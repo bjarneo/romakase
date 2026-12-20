@@ -1,15 +1,17 @@
-# Maintainer: Romakase <https://github.com/romakase>
+# Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-theme
 pkgver=1.0.0
 pkgrel=1
 pkgdesc="Romakase branding, icons and the romakase-es-de ES-DE theme"
 arch=('any')
-url="https://github.com/romakase/romakase"
+url="https://github.com/bjarneo/romakase"
 license=('MIT')
-depends=('emulationstation-de')
+depends=('emulationstation-de' 'ttf-jetbrains-mono')
 options=('!debug')
 # Assets live next to this PKGBUILD (makepkg cannot take directories as
-# sources), so package() reads them from $startdir.
+# sources), so package() reads them from $startdir. The theme's images are
+# cut from art/scenes by tools/build-scene-assets.sh and committed, so the
+# build needs no ImageMagick. cp -r keeps the assets/systems symlinks.
 
 package() {
   local b="$startdir/branding" size

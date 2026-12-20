@@ -1,0 +1,43 @@
+{
+  "title": "Romakase UI: the picker, three ways",
+  "question": "All three follow your steer: Omarchy's theme picker as a centred strip between a top and bottom bar. Pick the composition.",
+  "options": [
+    {
+      "id": "picker-details",
+      "label": "Picker + Details Line",
+      "kicker": "THE ROLL",
+      "lineage": "Omarchy theme picker, with the label growing a metadata line",
+      "thesis": "The picker strip, and under the name one quiet line that says what you are about to launch.",
+      "palette": ["#1a1b26", "#a9b1d6", "#7aa2f7", "#c0caf5", "#414868"],
+      "materials": ["skewed preview card", "dimmed slices", "display label + mono details line"],
+      "viewport": "Top bar (mark, clock, status); centred strip with a large skewed card; name in display type, then '2 games · snes'; bottom bar with button hints.",
+      "risk": "The extra line competes with the name if it is not kept small and dim.",
+      "comp": ".impeccable/mocks/decision/r1-details.png"
+    },
+    {
+      "id": "filmstrip",
+      "label": "Filmstrip",
+      "lineage": "Omarchy theme picker, straightened",
+      "thesis": "Unskewed: square-cut slices with even gaps either side of a large straight card, read like frames on a strip.",
+      "palette": ["#1a1b26", "#a9b1d6", "#7aa2f7", "#c0caf5", "#414868"],
+      "materials": ["straight 1px slices with gaps", "3px accent card border", "display label"],
+      "viewport": "Top bar; a straight row of evenly gapped slices with one big card in the middle; name below; bottom bar with hints.",
+      "risk": "Without the skew it reads less like Omarchy and more like a generic media carousel.",
+      "comp": ".impeccable/mocks/decision/r1-filmstrip.png"
+    },
+    {
+      "id": "fanned",
+      "label": "Fanned Deck",
+      "lineage": "Omarchy 4.6 theme picker, played exactly",
+      "thesis": "Omarchy's picker grammar verbatim: skewed slices overlapping like a fanned deck around a skewed selected card.",
+      "palette": ["#1a1b26", "#a9b1d6", "#7aa2f7", "#c0caf5", "#414868"],
+      "materials": ["parallelogram slices overlapping", "42% dim on unselected", "3px accent card border"],
+      "viewport": "Top bar; tightly overlapping skewed slices fanning out from a large skewed card; name below in display type; bottom bar with hints.",
+      "risk": "Unselected slices show little of each item, so a library without artwork looks uniform until you move.",
+      "comp": ".impeccable/mocks/decision/r1-fanned.png"
+    }
+  ],
+  "reroll": true,
+  "steer": true,
+  "buildPath": {"value": "comp", "toggle": true}
+}

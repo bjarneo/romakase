@@ -75,6 +75,13 @@ HOTKEY_KEYS = {
     "pause": "input_pause_toggle_btn",
 }
 
+# The same buttons on RetroArch's default player-1 keyboard layout, so the
+# hotkeys also work from a keyboard (hold Right Shift = Select, and so on).
+KEYBOARD = {
+    0: "z", 1: "x", 2: "a", 3: "s", 4: "rshift", 6: "enter",
+    9: "q", 10: "w", 11: "up", 12: "down", 13: "left", 14: "right",
+}
+
 # RetroPad → SDL GameController layout for every player, so pads work even
 # without a RetroArch autoconfig profile.
 PAD_BUTTONS = {
@@ -239,10 +246,12 @@ def retroarch_config(system, settings):
     hotkeys = settings.get("hotkeys") or {}
     for action, key in HOTKEY_KEYS.items():
         button = str(hotkeys.get(action, "")).strip().lower()
+        kb_key = key.removesuffix("_btn")
         if not button or button == "none":
-            cfg[key] = "nul"
+            cfg[key] = cfg[kb_key] = "nul"
         elif button in BUTTONS:
             cfg[key] = str(BUTTONS[button])
+            cfg[kb_key] = KEYBOARD.get(BUTTONS[button], "nul")
         else:
             die(f"unknown hotkey button '{button}' for '{action}' ({', '.join(BUTTONS)})")
 

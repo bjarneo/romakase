@@ -5,3 +5,11 @@ packages/*/src/
 packages/*/pkg/
 packages/*/*.tar.gz
 packages/*/*.zip
+__pycache__/
+assets/plates/
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/build/
+node_modules/
+site/dist/
+site/.astro/

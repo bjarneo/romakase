@@ -1,15 +1,28 @@
 #!/usr/bin/env python3
 """Generate the Romakase logo, app icon and PNG renditions.
 
-The mark is a maki roll seen from above — nori ring, rice, and a D-pad for
-the filling — drawn on a pixel grid. The wordmark uses a hand-drawn 5x7
-pixel font so the artwork never depends on installed fonts.
+The lettering is a 7x7 arcade title font drawn cell by cell: 2-cell vertical
+strokes, 1-cell horizontals, the way 8-bit title screens were set. Like a
+16-bit title it has two colour bands (light top, accent bottom) and a 1-cell
+drop shadow. Nothing depends on installed fonts.
 
-Usage: scripts/make-branding.py [output-dir]   (default: packages/romakase-theme/branding)
+  icon      the R alone on a dark tile (app icon, favicon)
+  wordmark  ROMAKASE
+
+Outputs (default packages/romakase-theme/branding):
+  romakase-icon.svg + PNGs 16..1024   app icon
+  romakase-mark.svg / -mark-mono.svg  the R on transparent / one-colour white R
+  romakase-wordmark.svg / -mono.svg   title wordmark / one-colour white wordmark
+  romakase-logo.svg / -dark-ink.svg   padded wordmark for dark / light grounds
+  romakase-mark-512.png, romakase-logo.png, romakase-wordmark.png
+
+Also writes the wordmark as three white layers (shadow, top band, bottom
+band) into the ES-DE theme, which tints each from the active colour scheme.
+
+Usage: scripts/make-branding.py [output-dir]
 Needs rsvg-convert for PNGs (skipped with a warning if missing).
 """
 
-import math
 import os
 import shutil
 import subprocess
@@ -17,178 +30,164 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "packages", "romakase-theme", "branding")
+THEME_BRAND = os.path.join(ROOT, "packages", "romakase-theme", "es-de", "romakase-es-de", "assets", "brand")
 
-PALETTE = {
-    "bg0": "#16161b",
-    "bg1": "#0b0b0e",
-    "N": "#22362a",   # nori
-    "n": "#36513f",   # nori highlight
-    "d": "#16231b",   # nori shadow
-    "R": "#f3efe4",   # rice
-    "r": "#ddd6c4",   # rice shadow
-    "w": "#ffffff",   # rice highlight
-    "S": "#ff6a4d",   # salmon (D-pad)
-    "s": "#ff9b80",   # salmon highlight
-    "x": "#d8462c",   # salmon shadow
-    "c": "#b8371f",   # D-pad centre dimple
-}
-INK = "#f3efe4"
-ACCENT = "#ff6a4d"
-GRID = 32
+# Tokyo Night, the Omarchy default theme.
+GROUND = "#1a1b26"
+TOP = "#c0caf5"      # bright foreground
+BOTTOM = "#7aa2f7"   # accent
+SHADOW = "#414868"   # muted
+WHITE = "#ffffff"
+# Light-ground variant.
+INK_TOP = "#1a1b26"
+INK_BOTTOM = "#3d59a1"
+INK_SHADOW = "#a9b1d6"
 
+BAND = 3   # rows 0-2 take the top colour
+GAP = 2    # cells between letters, so the shadow never bridges them
 
-def maki_pixels():
-    """Return {(col, row): colour-key} for the 32x32 icon grid."""
-    px = {}
-    cx = cy = GRID / 2
-    r_out, r_in = 13.0, 10.6
-    for row in range(GRID):
-        for col in range(GRID):
-            x, y = col + 0.5 - cx, row + 0.5 - cy
-            dist = math.hypot(x, y)
-            if dist > r_out:
-                continue
-            light = (-x - y) / (dist or 1)  # +1 towards top-left
-            if dist > r_in:
-                px[(col, row)] = "n" if light > 0.55 and dist > r_out - 1.2 else "d" if light < -0.55 else "N"
-            else:
-                edge = dist > r_in - 1.1
-                px[(col, row)] = "r" if edge and light < -0.2 else "R"
-
-    # D-pad: 6-wide arms, 16 long, centred, lit from the top-left.
-    lo, hi, a0, a1 = 8, 24, 13, 19
-    cross = {(c, r) for r in range(lo, hi) for c in range(lo, hi) if a0 <= c < a1 or a0 <= r < a1}
-    for col, row in cross:
-        if (col, row - 1) not in cross or (col - 1, row) not in cross:
-            px[(col, row)] = "s"
-        elif (col, row + 1) not in cross or (col + 1, row) not in cross:
-            px[(col, row)] = "x"
-        else:
-            px[(col, row)] = "S"
-    # Rounded arm tips.
-    for col, row in ((a0, lo), (a1 - 1, lo), (a0, hi - 1), (a1 - 1, hi - 1),
-                     (lo, a0), (lo, a1 - 1), (hi - 1, a0), (hi - 1, a1 - 1)):
-        px[(col, row)] = "R"
-    # Centre dimple.
-    for col, row in ((15, 15), (16, 15), (15, 16), (16, 16)):
-        px[(col, row)] = "c"
-    # Arrow notches on each arm.
-    for col, row in ((15, 10), (16, 10), (15, 21), (16, 21), (10, 15), (10, 16), (21, 15), (21, 16)):
-        px[(col, row)] = "x"
-    # A few rice grains catching the light.
-    for col, row in ((9, 7), (22, 9), (7, 20), (24, 21), (19, 25), (11, 24)):
-        if px.get((col, row)) == "R":
-            px[(col, row)] = "w"
-    return px
-
-
-def rects(pixels, unit, ox=0.0, oy=0.0):
-    """Merge horizontal runs of equal colour into <rect>s."""
-    out = []
-    rows = sorted({r for _, r in pixels})
-    for row in rows:
-        cols = sorted(c for c, r in pixels if r == row)
-        start = prev = None
-        key = None
-        for col in cols + [None]:
-            k = pixels.get((col, row)) if col is not None else None
-            if start is not None and (col != prev + 1 or k != key):
-                out.append(f'<rect x="{ox + start * unit:g}" y="{oy + row * unit:g}" width="{(prev - start + 1) * unit:g}" '
-                           f'height="{unit:g}" fill="{PALETTE.get(key, key)}"/>')
-                start = None
-            if col is not None and start is None:
-                start, key = col, k
-            prev = col
-    return "\n    ".join(out)
-
-
-# 5x7 pixel font, just the glyphs we need.
-FONT = {
-    "R": ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
-    "O": [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
-    "M": ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
-    "A": [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    "K": ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
-    "S": [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
-    "E": ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
-    " ": ["....."] * 7,
+GLYPHS = {
+    "R": ["######.",
+          "##...##",
+          "##...##",
+          "##..###",
+          "#####..",
+          "##.###.",
+          "##..###"],
+    "O": [".#####.",
+          "##...##",
+          "##...##",
+          "##...##",
+          "##...##",
+          "##...##",
+          ".#####."],
+    "M": ["##...##",
+          "###.###",
+          "#######",
+          "#######",
+          "##.#.##",
+          "##...##",
+          "##...##"],
+    "A": ["..###..",
+          ".##.##.",
+          "##...##",
+          "##...##",
+          "#######",
+          "##...##",
+          "##...##"],
+    "K": ["##...##",
+          "##..##.",
+          "##.##..",
+          "####...",
+          "#####..",
+          "##.###.",
+          "##..###"],
+    "S": [".#####.",
+          "##...##",
+          "##.....",
+          ".#####.",
+          ".....##",
+          "##...##",
+          ".#####."],
+    "E": ["#######",
+          "##.....",
+          "##.....",
+          "######.",
+          "##.....",
+          "##.....",
+          "#######"],
 }
 
 
-def word_pixels(text, colours):
-    px = {}
+def text_cells(text):
+    cells = set()
     x = 0
-    for i, ch in enumerate(text):
-        for row, line in enumerate(FONT[ch]):
-            for col, bit in enumerate(line):
+    for ch in text:
+        for y, row in enumerate(GLYPHS[ch]):
+            for c, bit in enumerate(row):
                 if bit == "#":
-                    px[(x + col, row)] = colours[i]
-        x += 6
-    return px, x - 1
+                    cells.add((x + c, y))
+        x += 7 + GAP
+    return cells, x - GAP, 7
+
+
+def rects(cells, unit, fill, ox=0.0, oy=0.0):
+    """Merge horizontal runs into <rect>s."""
+    if not cells:
+        return ""
+    out = []
+    for row in sorted({y for _, y in cells}):
+        cols = sorted(x for x, y in cells if y == row)
+        start = prev = cols[0]
+        for col in cols[1:] + [None]:
+            if col is None or col != prev + 1:
+                out.append(f'<rect x="{ox + start * unit:g}" y="{oy + row * unit:g}" '
+                           f'width="{(prev - start + 1) * unit:g}" height="{unit:g}"/>')
+                start = col
+            prev = col
+    return f'<g fill="{fill}">' + "".join(out) + "</g>"
+
+
+def title(cells, unit, ox, oy, top=TOP, bottom=BOTTOM, shadow=SHADOW):
+    """Banded fill with a 1-cell drop shadow down and to the right."""
+    drop = {(x + 1, y + 1) for x, y in cells} - cells
+    upper = {(x, y) for x, y in cells if y < BAND}
+    return (rects(drop, unit, shadow, ox, oy)
+            + rects(upper, unit, top, ox, oy)
+            + rects(cells - upper, unit, bottom, ox, oy))
+
+
+def svg(w, h, body, title_text="Romakase"):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w:g}" height="{h:g}" '
+            f'viewBox="0 0 {w:g} {h:g}" shape-rendering="crispEdges">\n'
+            f'  <title>{title_text}</title>\n  {body}\n</svg>\n')
 
 
 def icon_svg():
-    unit = 512 / GRID
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" shape-rendering="crispEdges">
-  <title>Romakase</title>
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="{PALETTE['bg0']}"/>
-      <stop offset="1" stop-color="{PALETTE['bg1']}"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" shape-rendering="geometricPrecision"/>
-  <rect x="1" y="1" width="510" height="510" rx="111" fill="none" stroke="#ffffff" stroke-opacity="0.06" stroke-width="2" shape-rendering="geometricPrecision"/>
-  <g>
-    {rects(maki_pixels(), unit)}
-  </g>
-</svg>
-'''
+    size, unit = 512, 40                 # R + shadow is 8x8 cells = 320px
+    cells, _, _ = text_cells("R")
+    off = (size - 8 * unit) / 2
+    return svg(size, size, f'<rect width="{size}" height="{size}" fill="{GROUND}"/>'
+               + title(cells, unit, off, off))
 
 
-def mark_svg():
-    """The maki alone on a transparent background."""
+def mark_svg(mono=False):
+    unit = 32
+    cells, _, _ = text_cells("R")
+    if mono:
+        return svg(7 * unit, 7 * unit, rects(cells, unit, WHITE))
+    return svg(8 * unit, 8 * unit, title(cells, unit, 0, 0))
+
+
+def wordmark_svg(mono=False):
     unit = 16
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="48 48 416 416" shape-rendering="crispEdges">
-  <title>Romakase</title>
-  <g>
-    {rects(maki_pixels(), unit)}
-  </g>
-</svg>
-'''
+    cells, w, h = text_cells("ROMAKASE")
+    if mono:
+        return svg(w * unit, h * unit, rects(cells, unit, WHITE))
+    return svg((w + 1) * unit, (h + 1) * unit, title(cells, unit, 0, 0))
 
 
-def logo_svg(ink=INK):
-    colours = [ACCENT] * 3 + [ink] * 5
-    word, width = word_pixels("ROMAKASE", colours)
-    mark_unit = 6            # 26 visible maki cells * 6 = 156 px tall
-    word_unit = 18           # 7 rows * 18 = 126 px tall
-    mark_size = 26 * mark_unit
-    gap = 56
-    pad = 24
-    total_w = pad + mark_size + gap + width * word_unit + pad
-    total_h = pad * 2 + mark_size
-    word_y = pad + (mark_size - 7 * word_unit) / 2
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{total_w:g}" height="{total_h:g}" viewBox="0 0 {total_w:g} {total_h:g}" shape-rendering="crispEdges">
-  <title>Romakase</title>
-  <g>
-    {rects(maki_pixels(), mark_unit, pad - 3 * mark_unit, pad - 3 * mark_unit)}
-  </g>
-  <g>
-    {rects(word, word_unit, pad + mark_size + gap, word_y)}
-  </g>
-</svg>
-'''
-
-
-def wordmark_svg(ink=INK):
-    word, width = word_pixels("ROMAKASE", [ACCENT] * 3 + [ink] * 5)
+def logo_svg(light_ground=False):
     unit = 16
-    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="{width * unit}" height="{7 * unit}" viewBox="0 0 {width * unit} {7 * unit}" shape-rendering="crispEdges">
-  <title>Romakase</title>
-  {rects(word, unit)}
-</svg>
-'''
+    pad = 3 * unit
+    cells, w, h = text_cells("ROMAKASE")
+    colours = dict(top=INK_TOP, bottom=INK_BOTTOM, shadow=INK_SHADOW) if light_ground else {}
+    return svg((w + 1) * unit + 2 * pad, (h + 1) * unit + 2 * pad,
+               title(cells, unit, pad, pad, **colours))
+
+
+def wordmark_layers():
+    """Shadow, top band and bottom band as separate white SVGs, same canvas."""
+    unit = 16
+    cells, w, h = text_cells("ROMAKASE")
+    drop = {(x + 1, y + 1) for x, y in cells} - cells
+    upper = {(x, y) for x, y in cells if y < BAND}
+    size = ((w + 1) * unit, (h + 1) * unit)
+    return {
+        "wordmark-shadow.svg": svg(*size, rects(drop, unit, WHITE)),
+        "wordmark-top.svg": svg(*size, rects(upper, unit, WHITE)),
+        "wordmark-bottom.svg": svg(*size, rects(cells - upper, unit, WHITE)),
+    }
 
 
 def write(name, text):
@@ -202,9 +201,16 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     icon = write("romakase-icon.svg", icon_svg())
     mark = write("romakase-mark.svg", mark_svg())
-    logo = write("romakase-logo.svg", logo_svg())
-    write("romakase-logo-dark-ink.svg", logo_svg(ink="#16161b"))
+    write("romakase-mark-mono.svg", mark_svg(mono=True))
     word = write("romakase-wordmark.svg", wordmark_svg())
+    write("romakase-wordmark-mono.svg", wordmark_svg(mono=True))
+    logo = write("romakase-logo.svg", logo_svg())
+    write("romakase-logo-dark-ink.svg", logo_svg(light_ground=True))
+    if len(sys.argv) <= 1:
+        os.makedirs(THEME_BRAND, exist_ok=True)
+        for name, text in wordmark_layers().items():
+            with open(os.path.join(THEME_BRAND, name), "w", encoding="utf-8") as fh:
+                fh.write(text)
 
     if not shutil.which("rsvg-convert"):
         print("make-branding: rsvg-convert not found, skipping PNGs", file=sys.stderr)
@@ -214,7 +220,7 @@ def main():
                         "-o", os.path.join(OUT, f"romakase-icon-{size}.png")], check=True)
     subprocess.run(["rsvg-convert", "-w", "512", mark, "-o", os.path.join(OUT, "romakase-mark-512.png")], check=True)
     subprocess.run(["rsvg-convert", "-h", "256", logo, "-o", os.path.join(OUT, "romakase-logo.png")], check=True)
-    subprocess.run(["rsvg-convert", "-h", "112", word, "-o", os.path.join(OUT, "romakase-wordmark.png")], check=True)
+    subprocess.run(["rsvg-convert", "-h", "128", word, "-o", os.path.join(OUT, "romakase-wordmark.png")], check=True)
     print(f"make-branding: wrote {OUT}")
 
 
