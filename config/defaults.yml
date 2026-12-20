@@ -64,6 +64,7 @@ global:
     video_font_size: "24"
     input_menu_toggle: f1
     input_exit_emulator: escape
+    quit_press_twice: "false"            # SELECT + START quits on the first press
     input_save_state: f2
     input_load_state: f4
     input_toggle_fast_forward: space

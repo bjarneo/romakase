@@ -1,0 +1,13 @@
+---
+interface Props {
+  lines: string[];
+  label?: string;
+}
+const { lines, label = 'Shell commands' } = Astro.props;
+---
+<figure class="shell" aria-label={label}>
+  <pre><code>{lines.map((l, i) => (
+    <>{i > 0 && '\n'}<span class="prompt">$ </span>{l}</>
+  ))}</code></pre>
+  <button type="button" class="copy" data-copy={lines.join('\n')}>copy</button>
+</figure>

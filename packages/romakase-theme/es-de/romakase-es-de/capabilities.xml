@@ -50,6 +50,7 @@
     </colorScheme>
 
     <transitions name="instant">
+        <label>Instant</label>
         <selectable>true</selectable>
         <systemToSystem>instant</systemToSystem>
         <systemToGamelist>instant</systemToGamelist>

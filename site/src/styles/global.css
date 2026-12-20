@@ -1,0 +1,214 @@
+@import "tailwindcss";
+
+/* Palette tokens. Swapped live by the colour-scheme picker; defaults are Tokyo Night. */
+:root {
+  --bg: #1a1b26;
+  --fg: #a9b1d6;
+  --bright-fg: #c0caf5;
+  --dark-fg: #565f89;
+  --muted: #414868;
+  --accent: #7aa2f7;
+  --selection: #292e42;
+
+  --rule: color-mix(in oklab, var(--accent) 38%, var(--bg));
+  --rule-quiet: color-mix(in oklab, var(--muted) 70%, var(--bg));
+  --well: color-mix(in oklab, var(--bg) 78%, black);
+  --dim: color-mix(in oklab, var(--fg) 82%, var(--bg));
+
+  /* 1px at 1920x1080; the hero scales from the smaller of the two axes. */
+  --k: min(calc(100vw / 1920), calc(100svh / 1080));
+  --skew: 12.407deg; /* atan(0.22) */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "JetBrains Mono", ui-monospace, monospace;
+  --color-bg: var(--bg);
+  --color-fg: var(--fg);
+  --color-bright: var(--bright-fg);
+  --color-darkfg: var(--dark-fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-selection: var(--selection);
+  --color-rule: var(--rule);
+  --color-rule-quiet: var(--rule-quiet);
+  --color-well: var(--well);
+  --color-dim: var(--dim);
+  --radius-*: initial;
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-mono);
+    font-feature-settings: "calt" 0;
+    -webkit-text-size-adjust: 100%;
+    scrollbar-color: var(--muted) var(--bg);
+    scroll-padding-top: 24px;
+  }
+
+  body {
+    min-height: 100svh;
+    font-size: 17px;
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+    transition: background-color 240ms var(--ease-out), color 240ms var(--ease-out);
+  }
+
+  ::selection {
+    background: var(--accent);
+    color: var(--bg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  a {
+    text-underline-offset: 0.22em;
+    text-decoration-thickness: 1px;
+  }
+
+  code, kbd, pre {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--bg);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--muted);
+    border: 3px solid var(--bg);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--dark-fg);
+  }
+
+  h1, h2, h3 {
+    color: var(--bright-fg);
+    text-wrap: balance;
+  }
+}
+
+@layer components {
+  .wrap {
+    width: min(100% - 40px, 1320px);
+    margin-inline: auto;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6em;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    border: 2px solid var(--accent);
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+  }
+  .btn-solid {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .btn-solid:hover {
+    background: var(--bright-fg);
+    border-color: var(--bright-fg);
+  }
+  .btn-line {
+    color: var(--accent);
+    background: transparent;
+  }
+  .btn-line:hover {
+    background: var(--selection);
+    color: var(--bright-fg);
+  }
+
+  .link {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+  }
+  .link:hover {
+    color: var(--bright-fg);
+    text-decoration-color: currentColor;
+  }
+
+  .kcap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2em;
+    height: 2em;
+    padding: 0 0.5em;
+    border: 1.5px solid currentColor;
+    border-radius: 3px;
+    font-size: 0.82em;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--bright-fg);
+    white-space: nowrap;
+  }
+  .kcap svg {
+    width: 1.05em;
+    height: 1.05em;
+  }
+
+  .shell {
+    display: flex;
+    align-items: stretch;
+    min-width: 0;
+    background: var(--well);
+    border: 1px solid var(--rule-quiet);
+    color: var(--bright-fg);
+    font-size: 15px;
+    line-height: 1.7;
+  }
+  .shell pre {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 16px 18px;
+    overflow-x: auto;
+    white-space: pre;
+    scrollbar-width: thin;
+  }
+  .shell .prompt {
+    color: var(--dark-fg);
+    user-select: none;
+  }
+  .copy {
+    flex: none;
+    align-self: flex-start;
+    padding: 4px 10px;
+    font-size: 13px;
+    color: var(--fg);
+    border-left: 1px solid var(--rule-quiet);
+    border-bottom: 1px solid var(--rule-quiet);
+    background: var(--bg);
+  }
+  .copy:hover {
+    color: var(--bright-fg);
+  }
+  .copy[data-done] {
+    color: var(--accent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0ms !important;
+    animation-duration: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}

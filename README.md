@@ -1,251 +1,678 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="packages/romakase-theme/branding/romakase-logo.svg">
-    <img alt="Romakase" src="packages/romakase-theme/branding/romakase-logo-dark-ink.svg" width="560">
-  </picture>
+  <img alt="Romakase" src="packages/romakase-theme/branding/romakase-logo.png" width="560">
 </p>
 
-<p align="center"><b>An immutable, console-style retro gaming OS built from Arch Linux.</b></p>
+<p align="center"><b>An immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux.</b></p>
 
-Romakase boots a UEFI x86_64 machine straight into
-[ES-DE](https://es-de.org) under [gamescope](https://github.com/ValveSoftware/gamescope).
-There is no desktop, no display manager and no setup wizard. It borrows
-[KNULLI](https://knulli.org)'s appliance architecture: a read-only SquashFS
-root, a RAM overlay on top, one persistent `SHARE` partition, and emulator
-configs generated at launch. It also takes [Omarchy](https://omarchy.org)'s
-*omakase* attitude: one carefully chosen set of defaults for shaders,
-scaling, hotkeys and theme, all of which you can override.
+<p align="center">
+  <a href="https://bjarneo.github.io/romakase/">Website</a> ·
+  <a href="https://github.com/bjarneo/romakase/releases/latest">Latest release</a>
+</p>
 
-## How it works
+Romakase turns an x86_64 PC with UEFI firmware into a games console. It is
+built from Arch Linux packages. It boots straight into
+[ES-DE](https://es-de.org), a game browser for the TV. There is no desktop
+and no setup wizard.
 
+The system is immutable. This means the operating system files are read-only
+and the same on every boot. Your games, saves and settings live on a separate
+partition that the system never replaces.
+
+Romakase follows the "omakase" idea from [Omarchy](https://omarchy.org):
+the project picks good defaults for shaders, scaling, hotkeys and theme, so
+you do not have to. You can still change every default in one text file.
+
+## Screenshots
+
+Both images are real captures from Romakase running in QEMU.
+
+<p align="center">
+  <img alt="System view: pick a console" src="docs/screenshots/system-view.png" width="800">
+  <br><em>System view: pick a system.</em>
+</p>
+
+<p align="center">
+  <img alt="Gamelist view: pick a game" src="docs/screenshots/gamelist-view.png" width="800">
+  <br><em>Gamelist view: pick a game.</em>
+</p>
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Supported systems](#supported-systems)
+- [Controls](#controls)
+- [Look and feel](#look-and-feel)
+- [Settings](#settings)
+- [How it works](#how-it-works)
+- [Build from source](#build-from-source)
+- [Test in QEMU](#test-in-qemu)
+- [Repository layout](#repository-layout)
+- [Credits and licences](#credits-and-licences)
+
+## Quick start
+
+You need:
+
+- An x86_64 PC that boots in UEFI mode.
+- A USB stick, SSD or other drive of at least 4610 MiB. Romakase erases it.
+- Your own games (ROM files) and, for some systems, BIOS files.
+
+> **Romakase never ships ROMs or BIOS files.** Use games you own, or free
+> homebrew games. You supply every game and BIOS file yourself.
+
+### 1. Download
+
+Download `romakase-x86_64.img.zst` from the
+[latest release](https://github.com/bjarneo/romakase/releases/latest).
+The file is a raw disk image compressed with zstd.
+
+### 2. Flash
+
+**Option A: command line (Linux).**
+
+> **Warning:** `dd` overwrites the target drive without asking. Pick the wrong
+> device and you lose the data on it. Run `lsblk` first and check the device
+> name and size twice. `/dev/sdX` below is a placeholder.
+
+```sh
+zstd -d romakase-x86_64.img.zst          # writes romakase-x86_64.img
+lsblk                                    # find your target drive
+sudo dd if=romakase-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
-UEFI ─▶ systemd-boot ─▶ vmlinuz-linux + initramfs-romakase.img
-                               │  romakase hook (busybox ash):
-                               │   mount ROMAKASE (FAT32, ro)
-                               │   romakase.sfs ──loop──▶ lower (squashfs, ro)
-                               │   tmpfs ──▶ upper/work  (+ overlay.tar.zst)
-                               ▼
-                        / = overlay(lower, upper)
-                               │
-   systemd ─▶ /userdata (SHARE, ext4) + binds for NetworkManager/bluetooth/ssh
-           ─▶ getty@tty1 autologin romakase ─▶ romakase-session
-                                                 └▶ gamescope -f -- es-de
-                                                     └▶ romakase-configgen ─▶ retroarch
+
+**Option B: a graphical tool.** Use
+[Impression](https://apps.gnome.org/Impression/) or
+[balenaEtcher](https://etcher.balena.io/). If your tool does not read `.zst`
+files, decompress the image first with `zstd -d`.
+
+### 3. Boot
+
+1. Plug the drive into the PC.
+2. Select the drive in the UEFI boot menu.
+3. The boot menu shows two entries: **Romakase** and **Romakase (Recovery)**.
+   It starts **Romakase** after 2 seconds.
+
+On the first boot, Romakase grows its data partition to fill the drive. It
+also creates one ROM folder for each supported system. Then ES-DE starts.
+
+The PC's host name is `romakase`. Ethernet needs no settings. To use Wi-Fi,
+see [Settings](#settings).
+
+### 4. Add games
+
+Put each game in the folder for its system: `/userdata/roms/<system>/`.
+The folder names are in [Supported systems](#supported-systems). For example,
+SNES games go in `/userdata/roms/snes/`.
+
+`/userdata` is the data partition, also called SHARE. You can reach it in
+three ways:
+
+| Method | How |
+|---|---|
+| SMB (Windows file sharing) | Open `\\romakase\share` (Windows) or `smb://romakase/share` (Linux, macOS). Guest access, no password. |
+| SSH / scp | `scp game.sfc romakase@romakase:/userdata/roms/snes/` (password `romakase`) |
+| Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot Romakase once first, so SHARE has grown and the folders exist. |
+
+ES-DE reads the ROM folders when it starts. After you add games, quit ES-DE
+from its main menu. Romakase logs in again and starts ES-DE, which then
+shows the new games. ES-DE only lists systems that have games.
+
+### 5. Add BIOS files
+
+Some systems need BIOS (firmware) files. Put them in `/userdata/bios/`. For
+example, PlayStation uses a file such as `scph5501.bin`. RetroArch looks for
+BIOS files in this folder.
+
+### Default login and security
+
+| | |
+|---|---|
+| User | `romakase` |
+| Password | `romakase` |
+| SSH | on, password login allowed, root login off |
+| SMB share | on, guest can read and write `/userdata` |
+
+The `romakase` user can use `sudo`. To change the password, log in over SSH
+and run:
+
+```sh
+passwd
+romakase-save-overlay        # keeps the change after a reboot
 ```
 
-* **Immutable root.** `/` is `romakase.sfs` (zstd SquashFS) with a tmpfs
-  OverlayFS on top. Anything written outside `/userdata` disappears on
-  reboot unless you persist it with `romakase-save-overlay`.
-* **Paired boot artifacts.** `vmlinuz-linux`, `initramfs-romakase.img` and
-  `romakase.sfs` are always built, installed and rotated as one set. The
-  previous set is kept as `*.prev`, and the **Romakase (Recovery)** boot
-  entry starts it.
-* **Your data lives on SHARE.** ROMs, BIOS files, saves, states, scraped
-  media, Wi-Fi profiles, Bluetooth pairings and SSH host keys all sit on the
-  ext4 `SHARE` partition, mounted at `/userdata`. On first boot SHARE grows to
-  fill the disk.
-* **Configs generated at launch.** ES-DE starts every game through
-  `romakase-configgen`. It merges the omakase defaults with your overrides,
-  writes `/tmp/retroarch-romakase.cfg` and `exec`s RetroArch with the right
-  core and shader.
+To turn off SSH or SMB, set `system.ssh.enabled=0` or
+`system.samba.enabled=0` in [`romakase.conf`](#settings).
 
-### Disk layout
+## Supported systems
 
-| Partition | Size / format | Role |
+Each row is one folder under `/userdata/roms/`. The core is the libretro
+core that runs the games. A libretro core is an emulator built as a plug-in
+for RetroArch. The shader is the visual filter applied on top of the game.
+All values come from [`config/defaults.yml`](config/defaults.yml).
+
+| Folder | Group | Core | Shader | Other defaults |
+|---|---|---|---|---|
+| `nes` | Nintendo | `nestopia` | `crt` | |
+| `famicom` | Nintendo | `nestopia` | `crt` | |
+| `fds` | Nintendo | `nestopia` | `crt` | |
+| `snes` | Nintendo | `snes9x` | `crt` | |
+| `sfc` | Nintendo | `snes9x` | `crt` | |
+| `n64` | Nintendo | `mupen64plus_next` | `sharp` | `scaling: fit`, `aspect: 4:3` |
+| `gb` | Nintendo | `mgba` | `lcd` | |
+| `gbc` | Nintendo | `mgba` | `lcd` | |
+| `gba` | Nintendo | `mgba` | `lcd` | |
+| `sg-1000` | Sega | `genesis_plus_gx` | `crt` | |
+| `mastersystem` | Sega | `genesis_plus_gx` | `crt` | |
+| `gamegear` | Sega | `genesis_plus_gx` | `lcd` | |
+| `megadrive` | Sega | `genesis_plus_gx` | `crt` | |
+| `genesis` | Sega | `genesis_plus_gx` | `crt` | |
+| `segacd` | Sega | `genesis_plus_gx` | `crt` | |
+| `megacd` | Sega | `genesis_plus_gx` | `crt` | |
+| `pcengine` | NEC | `mednafen_pce_fast` | `crt` | |
+| `pcenginecd` | NEC | `mednafen_pce_fast` | `crt` | |
+| `tg16` | NEC | `mednafen_pce_fast` | `crt` | |
+| `tg-cd` | NEC | `mednafen_pce_fast` | `crt` | |
+| `psx` | Sony | `mednafen_psx_hw` | `sharp` | `scaling: fit`, `aspect: 4:3` |
+
+The three shader names map to these presets:
+
+| Shader | Preset | Look |
 |---|---|---|
-| 1 `ROMAKASE` | 4096 MiB FAT32 (ESP) | `EFI/BOOT/BOOTX64.EFI` (systemd-boot), `vmlinuz-linux`, `initramfs-romakase.img`, `romakase.sfs`, their `.prev` backups, optional `overlay.tar.zst` |
-| root `/` | SquashFS (zstd) + tmpfs OverlayFS | lower layer read from `/run/romakase/boot/romakase.sfs` |
-| 2 `SHARE` | 512 MiB ext4, grown on first boot | mounted at `/userdata` |
+| `crt` | `shaders_slang/crt/crt-easymode.slangp` | CRT TV |
+| `lcd` | `shaders_slang/handheld/lcd3x.slangp` | handheld LCD grid |
+| `sharp` | none | raw pixels |
 
-## Repository
+Every system also uses the global defaults unless the table says otherwise:
+integer scaling, the core's own aspect ratio, no smoothing, no run-ahead, no
+rewind, and auto-save on exit with auto-load on start.
 
-```
-config/          pacman.conf (pinned Arch Linux Archive snapshot), packages.list, defaults.yml
-packages/        local PKGBUILDs built into out/repo:
-                   emulationstation-de, freeimage (AUR deps), romakase-configgen, romakase-theme
-overlay-rootfs/  files copied verbatim into the rootfs (initcpio hook, units, scripts, …)
-scripts/         build-repo.sh, build-rootfs.sh, build-image.sh,
-                 build-in-container.sh, run-qemu.sh, make-branding.py
-out/             build output (git-ignored)
-```
+Only the cores above ship in the image.
 
-## Building
+## Controls
 
-The output is `out/romakase-x86_64.img.zst`, a raw GPT disk image you can flash. Every
-package comes from the Arch Linux Archive snapshot pinned in
-`config/pacman.conf`, so a rebuild resolves the same package versions. To
-move to a newer snapshot, change the date in all three `Server =` lines.
+ES-DE handles menu navigation. In a game, RetroArch handles input. Romakase
+sets up gamepads with the SDL GameController layout, so button positions
+are the same on every pad that SDL knows. "South, east, west, north" mean the
+four face buttons by position. On an Xbox pad they are A, B, X and Y.
 
-### Option A: inside a container (any Linux host, no host sudo)
+### In-game hotkeys
 
-```sh
-./scripts/build-in-container.sh            # repo + rootfs + image
-./scripts/build-in-container.sh image      # just one stage (repo | rootfs | image)
-```
+Hold **SELECT** and press a second button. On a keyboard, hold **Right
+Shift** instead.
 
-This runs the pipeline in a privileged `archlinux:base-devel` container (Docker or
-Podman) whose own pacman is pinned to the same snapshot. Packages are cached
-in the `romakase-pacman-cache` volume and intermediate files in
-`romakase-work`. With a warm cache a full build takes about 15 minutes.
+| Action | Gamepad (hold SELECT) | Keyboard (hold Right Shift) |
+|---|---|---|
+| Quit to ES-DE | START | Enter |
+| RetroArch menu | A (south) | Z |
+| Save state | R1 | W |
+| Load state | L1 | Q |
+| Next / previous state slot | D-pad up / down | Up / Down |
+| Fast-forward | D-pad right | Right |
+| Rewind (only if `rewind=true`) | D-pad left | Left |
+| Screenshot | Y (north) | S |
+| Pause | X (west) | A |
 
-### Option B: on an Arch host
+### Keyboard mirror
 
-```sh
-sudo pacman -S --needed arch-install-scripts squashfs-tools dosfstools mtools \
-  e2fsprogs util-linux parted gptfdisk zstd qemu-desktop edk2-ovmf base-devel
+The keyboard works as player 1's pad:
 
-./scripts/build-repo.sh          # as a normal user: makepkg + repo-add → out/repo
-sudo ./scripts/build-rootfs.sh   # pacstrap, overlay-rootfs, user/services, mkinitcpio
-sudo ./scripts/build-image.sh    # mksquashfs, ESP + SHARE, GPT image, zstd
-```
+| Keyboard | Pad button |
+|---|---|
+| Right Shift | SELECT |
+| Enter | START |
+| Z, X, A, S | south, east, west, north |
+| Q, W | L1, R1 |
+| Arrow keys | D-pad |
 
-`build-image.sh` doesn't need loop devices. It fills the FAT ESP with
-`mtools`, builds SHARE with `mkfs.ext4 -d` and lays out the GPT with `sfdisk`,
-so it also works inside containers. It writes:
+So Right Shift + Enter quits a game, and Right Shift + Z opens the RetroArch
+menu.
 
-* `out/romakase-x86_64.img` and `.img.zst`: the disk image
-* `out/romakase.sfs`: the root filesystem
-* `out/update/`: an update bundle (kernel, initramfs, sfs, `romakase-release`, `SHA256SUMS`)
+To change a hotkey, set `hotkeys.<action>=<button>` in
+[`romakase.conf`](#settings). Button names are `south`, `east`, `west`,
+`north` (or `a`, `b`, `x`, `y`), `select`, `start`, `guide`, `l1`, `r1`,
+`l3`, `r3`, `dpad_up`, `dpad_down`, `dpad_left` and `dpad_right`. Use `none`
+to turn a hotkey off.
 
-Tunables: `SFS_LEVEL` (default 15), `IMG_LEVEL` (default 12), `NO_ZST=1`,
-`FORCE=1` (rebuild every local package).
+## Look and feel
 
-## Testing in QEMU
+Romakase ships its own ES-DE theme, `romakase-es-de`. It is styled after
+Omarchy's theme picker and made for a TV: a strip of skewed pixel-art slices,
+one per system, around a large card for the selected system. It uses square
+corners and the JetBrains Mono font.
 
-```sh
-./scripts/run-qemu.sh                 # GUI window (virtio-vga-gl), as in the spec
-./scripts/run-qemu.sh --headless      # VNC 127.0.0.1:5900, serial console on stdio
-./scripts/run-qemu.sh --grow 16G      # enlarge the image to watch SHARE expand on first boot
-```
+The theme has 12 colour schemes. Their palettes come from Omarchy's themes:
 
-If the host has no `qemu-system-x86_64`, the script runs QEMU headless in a
-container. SSH is forwarded to port 2222 (`ssh -p 2222 romakase@127.0.0.1`).
-The spec's command line also works:
+| | | |
+|---|---|---|
+| Tokyo Night (default) | Catppuccin | Gruvbox |
+| Nord | Everforest | Kanagawa |
+| Matte Black | Ristretto | Retro 82 |
+| Hackerman | Lumon | Ethereal |
 
-```sh
-cp /usr/share/edk2/x64/OVMF_VARS.4m.fd work/OVMF_VARS.fd
-qemu-system-x86_64 -enable-kvm -m 4G -smp 4 -cpu host \
-  -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
-  -drive if=pflash,format=raw,file=work/OVMF_VARS.fd \
-  -drive format=raw,file=out/romakase-x86_64.img \
-  -device virtio-vga-gl -display gtk,gl=on \
-  -audiodev pipewire,id=snd0 -device ich9-intel-hda -device hda-output,audiodev=snd0
-```
+To switch, open the ES-DE main menu and go to **UI Settings > Color
+scheme**.
 
-> **gamescope in VMs.** gamescope needs a Vulkan GPU that can scan out to
-> KMS, and QEMU can't provide one. With virgl there is no Vulkan device;
-> lavapipe isn't a valid device for gamescope; and Venus aborts on its
-> first scan-out (`Cannot import FB to DRM`). `romakase-session` detects
-> that gamescope died at startup and runs ES-DE under
-> [cage](https://github.com/cage-kiosk/cage), a minimal kiosk Wayland
-> compositor, for the rest of that boot. RetroArch then uses `glcore`
-> instead of `vulkan`. On real Intel/AMD hardware gamescope runs as normal.
-> You can force the fallback with `system.gamescope=0`.
+The theme supports 16:9 and 16:10 screens. To add other ES-DE themes, copy
+them into `/userdata/themes/`.
 
-## Flashing
+## Settings
 
-```sh
-zstdcat out/romakase-x86_64.img.zst | sudo dd of=/dev/sdX bs=4M conv=fsync status=progress
-```
+All your settings live in one file: `/userdata/system/romakase.conf`.
+Romakase creates it on first boot from a template that lists every key. The
+format is one `key=value` per line. If a key appears twice, the last line
+wins.
 
-On first boot SHARE grows to fill the disk (`romakase-firstboot-grow`) and
-`/userdata` is populated. Copy games into `/userdata/roms/<system>/` over SMB
-(`\\romakase\share`, guest access) or SSH.
+### How a setting is resolved
 
-**Default login:** `romakase` / `romakase`. The account has sudo, and SSH and
-Samba are on by default. To change the password, run `passwd`, then
-`romakase-save-overlay`.
+`romakase-configgen` is the program that starts every game. Before each
+launch it reads three layers. A later layer overrides an earlier one:
 
-## /userdata
+1. `global:` in `/usr/share/romakase/defaults.yml` (from
+   [`config/defaults.yml`](config/defaults.yml)): defaults for every system.
+2. `systems.<system>:` in the same file: defaults for one system.
+3. `/userdata/system/romakase.conf`: your settings. Inside this file,
+   `global.<key>` applies first, then `<system>.<key>`, then
+   `<system>["<rom file>"].<key>` for one game.
 
-```
-roms/<system>/        games, one folder per system (created from defaults.yml)
-bios/                 BIOS / firmware (never part of the image)
-saves/ states/        battery saves and save states, per system
-screenshots/ media/   screenshots, ES-DE scraped artwork and videos
-themes/               extra ES-DE themes
-system/romakase.conf  your settings
-system/es-de/         ES-DE settings, gamelists, custom systems (~/ES-DE links here)
-system/retroarch/     RetroArch config and remaps (~/.config/retroarch links here)
-system/{nm-connections,bluetooth,ssh}   bound over /etc and /var/lib
-```
+Then it writes a RetroArch config to `/tmp/retroarch-romakase.cfg` and starts
+RetroArch with the right core and shader.
 
-## Configuration
-
-`romakase-configgen` resolves every setting in three layers, and the last one
-wins:
-
-1. `global:` in `/usr/share/romakase/defaults.yml` (from [`config/defaults.yml`](config/defaults.yml))
-2. `systems.<name>:` in the same file
-3. `/userdata/system/romakase.conf`: first `global.<key>`, then `<system>.<key>`, then `<system>["<rom file>"].<key>`
+### Example
 
 ```ini
-global.shader=crt            # crt | lcd | sharp | /path/to/preset.slangp
+# Every system: CRT shader
+global.shader=crt
+# Game Boy Advance: raw pixels instead
 gba.shader=sharp
+# One game: one frame of run-ahead
 snes["Chrono Trigger.sfc"].runahead=1
-global.retroarch.video_frame_delay_auto=true   # any raw RetroArch option
-system.gamescope=auto        # 0 = always use the cage fallback
+# Any RetroArch option, passed through as-is
+global.retroarch.video_frame_delay_auto=true
+
+# Wi-Fi (applied at boot)
 wifi.enabled=1
 wifi.ssid=MyNetwork
 wifi.key=secret
 ```
 
-| Shader | Preset |
-|---|---|
-| `crt` | `shaders_slang/crt/crt-easymode.slangp` (NES, SNES, Mega Drive, PC Engine, …) |
-| `lcd` | `shaders_slang/handheld/lcd3x.slangp` (GB, GBC, GBA, Game Gear) |
-| `sharp` | none (raw pixels with integer scaling; N64, PSX) |
+### Keys
 
-The other keys are `scaling` (integer/fit/stretch), `aspect`, `smooth`,
-`runahead`, `rewind`, `autosave`, `show_fps`, `core` and `hotkeys.*`. The
-template copied to `/userdata/system/romakase.conf` documents all of them.
+| Key | Values | Meaning |
+|---|---|---|
+| `shader` | `crt`, `lcd`, `sharp`, or an absolute `.slangp` path | visual filter |
+| `scaling` | `integer`, `fit`, `stretch` | how the picture fills the screen |
+| `aspect` | `core`, `4:3`, `16:9`, `8:7`, `square`, `full` | aspect ratio |
+| `smooth` | `true`, `false` | bilinear filtering |
+| `runahead` | `0` to `4` | frames of run-ahead (lower input lag) |
+| `rewind` | `true`, `false` | allow rewind |
+| `autosave` | `true`, `false` | save on exit, load on start |
+| `show_fps` | `true`, `false` | show frame rate |
+| `core` | libretro core name | override the core |
+| `hotkeys.<action>` | button name | see [Controls](#controls) |
+| `retroarch.<option>` | any value | raw RetroArch option |
 
-Shipped cores: nestopia, snes9x, mgba, genesis_plus_gx, mupen64plus_next,
-mednafen_pce_fast and mednafen_psx_hw.
+Game settings apply the next time a game starts. These system keys apply at
+the next boot:
 
-### Hotkeys
+| Key | Default | Meaning |
+|---|---|---|
+| `system.hostname` | `romakase` | network name |
+| `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
+| `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
+| `system.ssh.enabled` | `1` | SSH server |
+| `system.samba.enabled` | `1` | SMB share |
+| `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network |
 
-Hold **Select**, then press:
+You can also set up networks over SSH with `nmtui`.
 
-| | |
-|---|---|
-| Start | quit to ES-DE |
-| A (south) | RetroArch menu |
-| R1 / L1 | save / load state |
-| D-pad ↑ / ↓ | state slot |
-| D-pad → / ← | fast-forward / rewind |
-| Y (north) | screenshot |
-| X (west) | pause |
-
-## Persistence, updates and recovery
+To check what a game will get without starting it, run:
 
 ```sh
-romakase-save-overlay             # persist the current RAM overlay → ROMAKASE/overlay.tar.zst
-romakase-save-overlay --discard   # drop it (next boot is pristine)
-
-romakase-update /path/to/update   # or https://host/update/: the out/update bundle
-romakase-update --status
-romakase-update --rollback        # swap current and .prev sets
+romakase-configgen --system snes --rom /userdata/roms/snes/game.sfc --dry-run
 ```
 
-`romakase-update` verifies `SHA256SUMS`, copies the new set to ROMAKASE
-as `*.new`, checks the copies again and only then rotates
-`current → .prev` and `.new → current` for all three files together. A saved
-overlay belongs to the old root, so it moves to `overlay.tar.zst.prev`.
+It prints the resolved RetroArch config and the command it would run.
 
-The **Romakase (Recovery)** boot entry adds
-`romakase.prev=1 romakase.nooverlay=1`. It boots the previous set (or the
-current one if no `.prev` exists yet) and ignores the saved overlay. Choose it
-in the boot menu, or over SSH run
-`sudo bootctl set-oneshot romakase-recovery.conf && sudo systemctl reboot`.
+## How it works
 
-## Branding
+### Disk layout
 
-The logo and app icon are pixel art: a maki roll whose filling is a D-pad,
-plus a `ROM`+`AKASE` wordmark in salmon and rice. The sources are SVG, and
-`scripts/make-branding.py` regenerates the PNGs in
-`packages/romakase-theme/branding/`. The `romakase-theme` package installs
-them as hicolor icons and ships the `romakase-es-de` ES-DE theme. The
-palette is ink `#0e0e11`, rice `#f3efe4` and salmon `#ff6a4d`.
+| Partition | Label | Size | Format | Contents |
+|---|---|---|---|---|
+| 1 | `ROMAKASE` | 4096 MiB | FAT32, EFI system partition | boot loader, kernel, initramfs, `romakase.sfs`, their `.prev` copies, optional `overlay.tar.zst` |
+| 2 | `SHARE` | 512 MiB, grows on first boot | ext4 | your data, mounted at `/userdata` |
 
-<p align="center"><img alt="Romakase icon" src="packages/romakase-theme/branding/romakase-icon-256.png" width="128"></p>
+The EFI system partition (ESP) is the partition that UEFI firmware reads to
+find a boot loader. Romakase mounts it read-only at `/run/romakase/boot`.
+
+The root filesystem `/` is not a partition. It is built in memory on every
+boot:
+
+- **Lower layer:** `romakase.sfs`, a SquashFS image. SquashFS is a compressed,
+  read-only filesystem. Romakase compresses it with zstd.
+- **Upper layer:** a tmpfs, a filesystem that lives in RAM.
+- **OverlayFS** joins the two. Reads come from the SquashFS image. Writes go
+  to RAM and are lost at power-off, unless you save them with
+  `romakase-save-overlay`.
+
+`/userdata` holds everything that persists:
+
+```
+roms/<system>/        games, one folder per system
+bios/                 BIOS and firmware files
+saves/<system>/       in-game battery saves
+states/<system>/      save states
+screenshots/          screenshots
+media/                ES-DE scraped artwork and videos
+themes/               extra ES-DE themes
+system/romakase.conf  your settings
+system/es-de/         ES-DE settings and gamelists (~/ES-DE points here)
+system/retroarch/     RetroArch core options and remaps (~/.config/retroarch points here)
+system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
+system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
+system/ssh            SSH host keys       (bind-mounted to /etc/ssh/host_keys)
+readme.txt            a short guide for users
+```
+
+### Boot flow
+
+```
+UEFI firmware
+  └─ systemd-boot (ROMAKASE/EFI/BOOT/BOOTX64.EFI, 2 s menu)
+       └─ vmlinuz-linux + initramfs-romakase.img
+            └─ romakase initramfs hook
+                 ├─ find the ROMAKASE partition, mount it read-only
+                 ├─ loop-mount romakase.sfs           → lower layer
+                 ├─ mount a tmpfs                     → upper layer
+                 ├─ unpack overlay.tar.zst, if saved  → upper layer
+                 └─ mount OverlayFS(lower, upper) as /
+  └─ systemd
+       ├─ mount SHARE at /userdata, bind-mount Wi-Fi, Bluetooth, SSH state
+       ├─ romakase-firstboot-grow   (first boot only)
+       ├─ romakase-userdata-init    (create folders, seed config)
+       ├─ romakase-system-setup     (apply system.* and wifi.* settings)
+       └─ getty on tty1, autologin as romakase
+            └─ romakase-session
+                 └─ gamescope -f -- es-de     (or cage -d -s -- es-de)
+                      └─ romakase-configgen → retroarch
+```
+
+- **systemd-boot** is the boot loader. It has two entries: **Romakase** and
+  **Romakase (Recovery)**.
+- The **initramfs** is the small early-boot filesystem that the kernel runs
+  first. Romakase adds its own hook, `romakase`, which builds the overlay
+  root.
+- **gamescope** is Valve's compositor for games. It needs a Vulkan GPU that
+  can drive the display directly.
+- **cage** is a minimal kiosk compositor that works on almost any display.
+  `romakase-session` uses it when gamescope exits within 20 seconds of start,
+  as it does in most VMs and on GPUs that gamescope cannot drive. The
+  fallback stays on until the next boot. Under cage, RetroArch uses the
+  `glcore` video driver instead of `vulkan`.
+- When you quit ES-DE, the login ends and autologin starts it again.
+
+ES-DE launches every game through `romakase-configgen`. On first boot,
+`romakase-userdata-init` writes a custom ES-DE systems file at
+`/userdata/system/es-de/custom_systems/es_systems.xml` that points each
+system at it. The file carries a "Managed by romakase-configgen" comment.
+Romakase regenerates the file on each boot while that comment is present.
+Remove the comment to keep your own edits.
+
+### Saving system changes: `romakase-save-overlay`
+
+Changes outside `/userdata` live in RAM. Examples: a new password, or a
+package installed with pacman. To keep them, run:
+
+```sh
+romakase-save-overlay             # save the RAM layer to ROMAKASE/overlay.tar.zst
+romakase-save-overlay --discard   # delete the saved layer; next boot is clean
+```
+
+The command skips logs, caches, `/tmp` and `/run`. A normal boot restores the
+saved layer. The Recovery entry ignores it.
+
+### Updates: `romakase-update`
+
+The kernel, the initramfs and `romakase.sfs` always move together as one set.
+`romakase-update` installs a new set and keeps the old one as `.prev`.
+
+```sh
+romakase-update /path/to/update        # a local update bundle
+romakase-update https://host/update/   # the same bundle over HTTP(S)
+romakase-update --status               # list installed files
+romakase-update --rollback             # swap the current and .prev sets
+```
+
+An update bundle is the `out/update/` folder from a build. It holds
+`vmlinuz-linux`, `initramfs-romakase.img`, `romakase.sfs`, `SHA256SUMS` and
+`romakase-release`.
+
+The update runs in this order:
+
+1. Download or copy the bundle to `/userdata/system/.update`.
+2. Check every file against `SHA256SUMS`.
+3. Check that ROMAKASE has enough free space.
+4. Copy the new files to ROMAKASE as `*.new` and check them again.
+5. Rename the current set to `*.prev`, then `*.new` to the current set.
+6. Move a saved overlay to `overlay.tar.zst.prev`, because it belongs to the
+   old system.
+7. Point the Recovery entry at the `.prev` set.
+
+If a check fails, the current system stays untouched. Reboot to start the
+new system.
+
+Because of step 6, changes you saved with `romakase-save-overlay` (such as a
+new password) do not carry over to the new system. Make them again after an
+update.
+
+### Recovery boot entry
+
+**Romakase (Recovery)** adds two kernel options:
+
+| Option | Effect |
+|---|---|
+| `romakase.prev=1` | boot `romakase.sfs.prev`, or `romakase.sfs` if no `.prev` exists |
+| `romakase.nooverlay=1` | ignore the saved `overlay.tar.zst` |
+
+Before the first update there is no `.prev` set. Recovery then boots the
+current system without the saved overlay. Use it when an update or a saved
+change breaks the boot. Pick it in the boot menu, or set it for the next boot
+only over SSH:
+
+```sh
+sudo bootctl set-oneshot romakase-recovery.conf && sudo systemctl reboot
+```
+
+### First-boot SHARE growth
+
+The image is small, so SHARE starts at 512 MiB. On the first boot,
+`romakase-firstboot-grow` runs once:
+
+1. Move the backup GPT header to the real end of the disk.
+2. Grow the SHARE partition to fill the disk (`growpart`).
+3. Grow the ext4 filesystem (`resize2fs`).
+4. Write the marker `/userdata/system/.grown`, so it never runs again.
+
+## Build from source
+
+The build produces a flashable disk image from this repository. Every Arch
+package comes from one dated snapshot of the
+[Arch Linux Archive](https://archive.archlinux.org/). The date is pinned in
+[`config/pacman.conf`](config/pacman.conf) (currently `2026/12/15`). The same
+commit therefore resolves the same package versions.
+
+To move to a newer snapshot, change the date in both `Server =` lines in
+`config/pacman.conf`. The container build and the image's own pacman
+mirrorlist read the date from that file.
+
+The build has three stages:
+
+| Stage | Script | Runs as | Does |
+|---|---|---|---|
+| repo | `scripts/build-repo.sh` | normal user | builds `packages/*` with makepkg into the local repo `out/repo` |
+| rootfs | `scripts/build-rootfs.sh` | root | pacstraps `config/packages.list`, copies `overlay-rootfs/`, creates the user, enables services, builds the initramfs |
+| image | `scripts/build-image.sh` | root | builds `romakase.sfs`, the ROMAKASE and SHARE partitions, the GPT disk image and the update bundle |
+
+### Option A: in a container (any Linux host)
+
+You need Docker or Podman. You do not need sudo on the host.
+
+```sh
+./scripts/build-in-container.sh              # all stages: repo, rootfs, image
+./scripts/build-in-container.sh image        # one stage: repo, rootfs or image
+```
+
+The script runs the stages in a privileged `archlinux:base-devel` container.
+It pins the container's pacman to the same snapshot. It keeps downloaded
+packages in the volume `romakase-pacman-cache` and build files in the volume
+`romakase-work`.
+
+| Variable | Effect |
+|---|---|
+| `ENGINE` | `docker` or `podman` (default: `docker` if installed) |
+| `FORCE=1` | rebuild every local package |
+| `ROMAKASE_BUILDER_IMAGE` | use another builder image |
+
+### Option B: natively on Arch Linux
+
+Install the build tools:
+
+```sh
+sudo pacman -S --needed base-devel arch-install-scripts squashfs-tools \
+  dosfstools e2fsprogs util-linux mtools zstd git
+```
+
+Then run the three stages. `build-repo.sh` must run as a normal user, because
+makepkg refuses to run as root. It uses `sudo` to install build dependencies.
+
+```sh
+./scripts/build-repo.sh            # normal user
+sudo ./scripts/build-rootfs.sh     # root
+sudo ./scripts/build-image.sh      # root
+```
+
+`build-image.sh` needs no loop devices or mounts. It fills the FAT32
+partition with mtools and the ext4 partition with `mkfs.ext4 -d`, so it also
+works inside containers.
+
+| Variable | Effect |
+|---|---|
+| `FORCE=1` | rebuild packages that are already in `out/repo` |
+| `ROMAKASE_WORK` | scratch folder (default: `work/`) |
+| `ROMAKASE_VERSION` | version string (default: snapshot date + git revision) |
+| `SFS_LEVEL` | zstd level for `romakase.sfs` (default: 15) |
+| `IMG_LEVEL` | zstd level for the `.img.zst` (default: 12) |
+| `NO_ZST=1` | skip compressing the disk image |
+
+To rebuild only some packages, pass their names:
+`./scripts/build-repo.sh romakase-theme`.
+
+### Output
+
+| Path | Contents |
+|---|---|
+| `out/repo/` | the local pacman repo with the packages from `packages/` |
+| `out/romakase.sfs` | the root filesystem |
+| `out/romakase-x86_64.img` | raw GPT disk image, for QEMU or `dd` |
+| `out/romakase-x86_64.img.zst` | the same image, compressed, for flashing |
+| `out/update/` | update bundle for `romakase-update` |
+
+`romakase.sfs` must stay below 4 GiB, the FAT32 file size limit. The build
+also warns when ROMAKASE cannot hold two boot sets, which updates need.
+
+## Test in QEMU
+
+`scripts/run-qemu.sh` boots `out/romakase-x86_64.img` in QEMU with UEFI
+firmware (OVMF). It gives the VM 4 GB of RAM and 4 CPUs, and uses KVM when
+`/dev/kvm` exists.
+
+```sh
+./scripts/run-qemu.sh                      # window with GL graphics and audio
+./scripts/run-qemu.sh --headless           # no window: VNC on 127.0.0.1:5900, serial console in the terminal
+./scripts/run-qemu.sh --snapshot           # throw away all disk writes on exit
+./scripts/run-qemu.sh --grow 16G           # enlarge the image first, to test SHARE growth
+./scripts/run-qemu.sh path/to/other.img    # boot another image
+```
+
+`--grow` resizes the image file in place.
+
+For the window mode the host needs QEMU with GTK display and OVMF (on Arch:
+`qemu-desktop` and `edk2-ovmf`). If the host has no `qemu-system-x86_64`,
+the script runs QEMU headless in an Arch container with Docker or Podman.
+In the serial console, press `Ctrl-a x` to quit.
+
+SSH into the VM on port 2222. The login is `romakase` / `romakase`.
+
+```sh
+ssh -p 2222 romakase@127.0.0.1
+```
+
+QEMU cannot give gamescope a Vulkan GPU that drives the display, so in a VM
+ES-DE runs under the cage fallback. On real Intel and AMD hardware gamescope
+runs as normal.
+
+## Repository layout
+
+```
+config/
+  defaults.yml        omakase defaults: global and per-system settings
+  packages.list       packages installed into the image
+  pacman.conf         pinned Arch Linux Archive snapshot
+packages/             PKGBUILDs built into out/repo
+  emulationstation-de/  ES-DE
+  freeimage/            ES-DE dependency
+  romakase-configgen/   defaults, romakase.conf template, ES-DE settings, user readme
+  romakase-theme/       logo, icons and the romakase-es-de theme
+overlay-rootfs/       files copied as-is into the root filesystem
+  etc/                  initramfs hook, fstab, systemd units, SSH, Samba, sudo
+  usr/local/bin/        romakase-* tools
+scripts/
+  build-in-container.sh build-repo.sh build-rootfs.sh build-image.sh
+  run-qemu.sh           boot the image in QEMU
+  make-branding.py      regenerate the branding PNGs
+docs/screenshots/     README screenshots
+```
+
+The tools in `overlay-rootfs/usr/local/bin/`:
+
+| Tool | Job |
+|---|---|
+| `romakase-session` | start ES-DE under gamescope, or cage as a fallback |
+| `romakase-configgen` | resolve settings, write the RetroArch config, start RetroArch |
+| `romakase-userdata-init` | create the `/userdata` folders and seed config files |
+| `romakase-system-setup` | apply `system.*` and `wifi.*` settings at boot |
+| `romakase-firstboot-grow` | grow SHARE on first boot |
+| `romakase-save-overlay` | save or discard the RAM layer |
+| `romakase-update` | install, inspect or roll back system updates |
+
+## Credits and licences
+
+Romakase builds on the work of these projects:
+
+- **[ES-DE](https://es-de.org)** (EmulationStation Desktop Edition): the game
+  browser. MIT. The Romakase package is based on the AUR recipe by Leon
+  Styhre.
+- **Linear theme system logos** (CC BY-NC-SA, ES-DE project): the
+  `romakase-es-de` theme shows the white system logos that ES-DE installs
+  with its bundled Linear theme, tinted to the active colour scheme. Romakase
+  does not copy these files; the theme links to ES-DE's installed copy.
+- **[RetroArch](https://www.retroarch.com/) and libretro cores**: the emulator
+  front end and the cores listed in [Supported systems](#supported-systems).
+  Each core keeps its own licence.
+- **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the theme font.
+  SIL Open Font License (OFL).
+- **[Omarchy](https://omarchy.org)**: the design language, the theme picker
+  layout and the 12 colour palettes, and the omakase idea of opinionated
+  defaults.
+- **[KNULLI](https://knulli.org)**: the inspiration for the architecture:
+  read-only root, RAM overlay, one data partition and configs generated at
+  launch.
+- **[gamescope](https://github.com/ValveSoftware/gamescope)** and
+  **[cage](https://github.com/cage-kiosk/cage)**: the compositors.
+- **FreeImage**: an ES-DE dependency, built in `packages/freeimage`
+  (licence field: `GPL-3.0-only`, `LicenseRef-FreeImage`).
+
+Romakase's own code and assets are under the **MIT licence**, as declared in
+the `license` field of `packages/romakase-configgen/PKGBUILD` and
+`packages/romakase-theme/PKGBUILD`. The repository has no separate `LICENSE`
+file yet.

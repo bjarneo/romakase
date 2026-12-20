@@ -37,7 +37,7 @@ Romakase is an immutable, console-style retro gaming OS built from Arch Linux: r
 
 - Name: Romakase (rom + omakase).
 - Visual world pinned by the user: look and feel like Omarchy 4.6, adapted for a console/TV context.
-- Logo: a fresh mark in Omarchy's stepped block-letter family (replaces the earlier pixel maki / D-pad mark). Needs a wordmark and an app icon.
+- Logo: ROMAKASE set in a retro arcade title font (7x7 pixel grid, banded fill, drop shadow); the app icon is the R alone in the same font. Replaces the earlier Omarchy-style wordmark and maki mark.
 
 ## Evidence on Hand
 
