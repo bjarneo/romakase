@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<string name="ROMDirectory" value="/userdata/roms" />
+<string name="MediaDirectory" value="/userdata/media" />
+<string name="UserThemeDirectory" value="/userdata/themes" />
+<string name="Theme" value="romakase-es-de" />
+<string name="ThemeVariant" value="romakase" />
+<string name="ThemeTransitions" value="instant" />
+<string name="ApplicationUpdaterFrequency" value="never" />
+<bool name="ShowQuitMenu" value="true" />
+<bool name="DisplayClock" value="true" />
+<bool name="SplashScreen" value="true" />
+<string name="SystemsSorting" value="default" />
+<string name="ScreensaverType" value="dim" />
+<int name="ScreensaverTimer" value="600000" />
+<bool name="ScraperRegionFallback" value="true" />

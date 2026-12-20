@@ -1,0 +1,354 @@
+#!/usr/bin/env python3
+"""romakase-configgen — the omakase emulator launcher.
+
+Resolves settings in three layers (last wins), mirroring KNULLI's
+batocera-configgen:
+
+  1. /usr/share/romakase/defaults.yml   global:
+  2. /usr/share/romakase/defaults.yml   systems.<system>:
+  3. /userdata/system/romakase.conf     global.<key>=…, <system>.<key>=…,
+                                        <system>["<rom file>"].<key>=…
+
+then writes /tmp/retroarch-romakase.cfg and execs
+
+  retroarch -L <core> --appendconfig /tmp/retroarch-romakase.cfg \
+            [--set-shader <preset>] <rom>
+
+`--es-systems` instead emits an ES-DE custom es_systems.xml that routes every
+configured system through this launcher.
+"""
+
+import argparse
+import copy
+import os
+import re
+import shutil
+import sys
+import xml.etree.ElementTree as ET
+
+import yaml
+
+DEFAULTS = os.environ.get("ROMAKASE_DEFAULTS", "/usr/share/romakase/defaults.yml")
+USER_CONF = os.environ.get("ROMAKASE_CONF", "/userdata/system/romakase.conf")
+OUT_CFG = os.environ.get("ROMAKASE_RA_CFG", "/tmp/retroarch-romakase.cfg")
+USERDATA = os.environ.get("ROMAKASE_USERDATA", "/userdata")
+CORE_DIR = "/usr/lib/libretro"
+SHADER_DIR = "/usr/share/libretro/shaders/shaders_slang"
+ESDE_SYSTEMS = "/usr/share/es-de/resources/systems/linux/es_systems.xml"
+
+SHADERS = {
+    "crt": f"{SHADER_DIR}/crt/crt-easymode.slangp",
+    "lcd": f"{SHADER_DIR}/handheld/lcd3x.slangp",
+    "sharp": None,
+    "none": None,
+}
+
+# RetroArch enum aspect_ratio (gfx/video_defines.h).
+ASPECT_INDEX = {"4:3": 0, "16:9": 1, "8:7": 15, "square": 21, "core": 22, "full": 24}
+
+# SDL GameController button indices, as exposed by RetroArch's sdl2 joypad
+# driver. SDL normalises every known pad to this layout.
+BUTTONS = {
+    "south": 0, "a": 0,
+    "east": 1, "b": 1,
+    "west": 2, "x": 2,
+    "north": 3, "y": 3,
+    "select": 4, "back": 4,
+    "guide": 5, "home": 5,
+    "start": 6,
+    "l3": 7, "r3": 8,
+    "l1": 9, "r1": 10,
+    "dpad_up": 11, "dpad_down": 12, "dpad_left": 13, "dpad_right": 14,
+}
+
+HOTKEY_KEYS = {
+    "enable": "input_enable_hotkey_btn",
+    "exit": "input_exit_emulator_btn",
+    "menu": "input_menu_toggle_btn",
+    "save_state": "input_save_state_btn",
+    "load_state": "input_load_state_btn",
+    "state_slot_up": "input_state_slot_increase_btn",
+    "state_slot_down": "input_state_slot_decrease_btn",
+    "fast_forward": "input_toggle_fast_forward_btn",
+    "rewind": "input_rewind_btn",
+    "screenshot": "input_screenshot_btn",
+    "pause": "input_pause_toggle_btn",
+}
+
+# RetroPad → SDL GameController layout for every player, so pads work even
+# without a RetroArch autoconfig profile.
+PAD_BUTTONS = {
+    "b": 0, "a": 1, "y": 2, "x": 3, "select": 4, "start": 6,
+    "l3": 7, "r3": 8, "l": 9, "r": 10,
+    "up": 11, "down": 12, "left": 13, "right": 14,
+}
+PAD_AXES = {
+    "l2": "+4", "r2": "+5",
+    "l_x_plus": "+0", "l_x_minus": "-0", "l_y_plus": "+1", "l_y_minus": "-1",
+    "r_x_plus": "+2", "r_x_minus": "-2", "r_y_plus": "+3", "r_y_minus": "-3",
+}
+
+
+def die(msg):
+    print(f"romakase-configgen: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def as_bool(value):
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def ra_bool(value):
+    return "true" if as_bool(value) else "false"
+
+
+def deep_merge(base, override):
+    out = copy.deepcopy(base)
+    for key, value in (override or {}).items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def set_dotted(target, dotted, value):
+    parts = dotted.split(".")
+    node = target
+    for part in parts[:-1]:
+        if not isinstance(node.get(part), dict):
+            node[part] = {}
+        node = node[part]
+    node[parts[-1]] = value
+
+
+# `snes.shader=crt`, `global.hotkeys.menu=north`, `snes["Zelda.sfc"].shader=lcd`
+CONF_LINE = re.compile(r'^(?P<scope>[A-Za-z0-9_+-]+)(?:\["(?P<game>[^"]+)"\])?\.(?P<key>[A-Za-z0-9_.]+)\s*=\s*(?P<value>.*)$')
+
+
+def load_user_conf(path):
+    """Return {scope: {key: value}} and {(scope, game): {key: value}}."""
+    scopes, games = {}, {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except FileNotFoundError:
+        return scopes, games
+    for lineno, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = CONF_LINE.match(line)
+        if not match:
+            print(f"romakase-configgen: {path}:{lineno}: ignoring '{line}'", file=sys.stderr)
+            continue
+        value = match["value"].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        bucket = games.setdefault((match["scope"], match["game"]), {}) if match["game"] else scopes.setdefault(match["scope"], {})
+        set_dotted(bucket, match["key"], value)
+    return scopes, games
+
+
+def load_defaults():
+    try:
+        with open(DEFAULTS, encoding="utf-8") as fh:
+            return yaml.safe_load(fh) or {}
+    except FileNotFoundError:
+        die(f"missing {DEFAULTS}")
+
+
+def resolve(system, rom):
+    defaults = load_defaults()
+    systems = defaults.get("systems") or {}
+    if system not in systems:
+        die(f"unknown system '{system}' (known: {', '.join(sorted(systems))})")
+    scopes, games = load_user_conf(USER_CONF)
+
+    settings = deep_merge(defaults.get("global") or {}, systems[system])
+    settings = deep_merge(settings, scopes.get("global"))
+    settings = deep_merge(settings, scopes.get(system))
+    if rom:
+        settings = deep_merge(settings, games.get((system, os.path.basename(rom))))
+    return settings
+
+
+def shader_path(name):
+    if not name:
+        return None
+    name = str(name)
+    if name in SHADERS:
+        return SHADERS[name]
+    if os.path.isabs(name):
+        return name
+    die(f"unknown shader '{name}' (use crt, lcd, sharp or an absolute .slangp path)")
+
+
+def retroarch_config(system, settings):
+    cfg = {}
+    for key, value in (settings.get("retroarch") or {}).items():
+        cfg[key] = str(value)
+    # In romakase-session's cage fallback there is no usable Vulkan device (that
+    # is why gamescope failed); the GL core driver works on every Mesa GPU and
+    # still runs slang shaders.
+    if os.environ.get("ROMAKASE_DISPLAY") == "cage" and cfg.get("video_driver") == "vulkan":
+        cfg["video_driver"] = "glcore"
+
+    saves = f"{USERDATA}/saves/{system}"
+    states = f"{USERDATA}/states/{system}"
+    ra_home = f"{USERDATA}/system/retroarch"
+    cfg.update({
+        "system_directory": f"{USERDATA}/bios",
+        "savefile_directory": saves,
+        "savestate_directory": states,
+        "screenshot_directory": f"{USERDATA}/screenshots",
+        "core_options_path": f"{ra_home}/retroarch-core-options.cfg",
+        "input_remapping_directory": f"{ra_home}/remaps",
+        "rgui_config_directory": f"{ra_home}/config",
+        "libretro_directory": CORE_DIR,
+        "libretro_info_path": "/usr/share/libretro/info",
+        "video_shader_dir": SHADER_DIR,
+        "savestate_auto_save": ra_bool(settings.get("autosave", True)),
+        "savestate_auto_load": ra_bool(settings.get("autosave", True)),
+        "rewind_enable": ra_bool(settings.get("rewind", False)),
+        "fps_show": ra_bool(settings.get("show_fps", False)),
+        "video_smooth": ra_bool(settings.get("smooth", False)),
+    })
+
+    runahead = int(settings.get("runahead", 0) or 0)
+    cfg["run_ahead_enabled"] = ra_bool(runahead > 0)
+    cfg["run_ahead_frames"] = str(max(runahead, 1))
+
+    scaling = str(settings.get("scaling", "integer"))
+    aspect = str(settings.get("aspect", "core"))
+    if scaling not in ("integer", "fit", "stretch"):
+        die(f"unknown scaling '{scaling}' (integer, fit, stretch)")
+    if aspect not in ASPECT_INDEX:
+        die(f"unknown aspect '{aspect}' ({', '.join(ASPECT_INDEX)})")
+    cfg["video_scale_integer"] = ra_bool(scaling == "integer")
+    cfg["aspect_ratio_index"] = str(ASPECT_INDEX["full" if scaling == "stretch" else aspect])
+
+    for player in range(1, 5):
+        for button, index in PAD_BUTTONS.items():
+            cfg.setdefault(f"input_player{player}_{button}_btn", str(index))
+        for axis, value in PAD_AXES.items():
+            cfg.setdefault(f"input_player{player}_{axis}_axis", value)
+
+    hotkeys = settings.get("hotkeys") or {}
+    for action, key in HOTKEY_KEYS.items():
+        button = str(hotkeys.get(action, "")).strip().lower()
+        if not button or button == "none":
+            cfg[key] = "nul"
+        elif button in BUTTONS:
+            cfg[key] = str(BUTTONS[button])
+        else:
+            die(f"unknown hotkey button '{button}' for '{action}' ({', '.join(BUTTONS)})")
+
+    shader = shader_path(settings.get("shader"))
+    cfg["video_shader_enable"] = ra_bool(bool(shader))
+    return cfg, shader
+
+
+def write_cfg(cfg, path):
+    tmp = f"{path}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("# Generated by romakase-configgen. Do not edit; use /userdata/system/romakase.conf.\n")
+        for key in sorted(cfg):
+            value = str(cfg[key]).replace('"', '\\"')
+            fh.write(f'{key} = "{value}"\n')
+    os.replace(tmp, path)
+
+
+def launch(args):
+    rom = os.path.abspath(args.rom)
+    if not os.path.exists(rom):
+        die(f"ROM not found: {rom}")
+    settings = resolve(args.system, rom)
+    core = settings.get("core")
+    if not core:
+        die(f"no core configured for '{args.system}'")
+    core_so = core if os.path.isabs(str(core)) else f"{CORE_DIR}/{core}_libretro.so"
+
+    cfg, shader = retroarch_config(args.system, settings)
+    command = ["retroarch", "-L", core_so, "--appendconfig", OUT_CFG]
+    if shader:
+        command += ["--set-shader", shader]
+    command.append(rom)
+
+    if args.dry_run:
+        for key in sorted(cfg):
+            print(f'{key} = "{cfg[key]}"')
+        print("#", " ".join(command))
+        return 0
+
+    if not os.path.exists(core_so):
+        die(f"core not installed: {core_so}")
+    if shader and not os.path.exists(shader):
+        print(f"romakase-configgen: shader missing, running without: {shader}", file=sys.stderr)
+        command = [c for c in command if c not in ("--set-shader", shader)]
+    for directory in (cfg["savefile_directory"], cfg["savestate_directory"], cfg["screenshot_directory"],
+                      cfg["input_remapping_directory"], cfg["rgui_config_directory"]):
+        os.makedirs(directory, exist_ok=True)
+
+    write_cfg(cfg, OUT_CFG)
+    retroarch = shutil.which("retroarch") or die("retroarch not installed")
+    os.execv(retroarch, command)
+    return 1
+
+
+def es_systems(args):
+    systems = load_defaults().get("systems") or {}
+    bundled = {}
+    try:
+        for node in ET.parse(args.esde_systems).getroot().findall("system"):
+            bundled[node.findtext("name")] = node
+    except (FileNotFoundError, ET.ParseError) as err:
+        die(f"cannot read ES-DE systems from {args.esde_systems}: {err}")
+
+    root = ET.Element("systemList")
+    root.append(ET.Comment(" Managed by romakase-configgen --es-systems. Remove this line to take ownership. "))
+    for name in systems:
+        node = bundled.get(name)
+        if node is None:
+            print(f"romakase-configgen: ES-DE does not know system '{name}', skipping", file=sys.stderr)
+            continue
+        out = ET.SubElement(root, "system")
+        for tag in ("name", "fullname", "path", "extension"):
+            ET.SubElement(out, tag).text = node.findtext(tag)
+        ET.SubElement(out, "command", label="Romakase (omakase)").text = (
+            f"/usr/local/bin/romakase-configgen --system {name} --rom %ROM%")
+        for tag in ("platform", "theme"):
+            ET.SubElement(out, tag).text = node.findtext(tag)
+
+    ET.indent(root, space="    ")
+    xml = '<?xml version="1.0"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
+    if args.output == "-":
+        sys.stdout.write(xml)
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+        with open(args.output, "w", encoding="utf-8") as fh:
+            fh.write(xml)
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--system", "-system", help="ES-DE system name, e.g. snes")
+    parser.add_argument("--rom", "-rom", help="path to the game")
+    parser.add_argument("--dry-run", action="store_true", help="print the resolved config and command")
+    parser.add_argument("--es-systems", action="store_true", help="emit an ES-DE custom es_systems.xml")
+    parser.add_argument("--esde-systems", default=ESDE_SYSTEMS, help=argparse.SUPPRESS)
+    parser.add_argument("--output", "-o", default="-", help="output file for --es-systems (default: stdout)")
+    args = parser.parse_args()
+
+    if args.es_systems:
+        return es_systems(args)
+    if not args.system or not args.rom:
+        parser.error("--system and --rom are required")
+    return launch(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

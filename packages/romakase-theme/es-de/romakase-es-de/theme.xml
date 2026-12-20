@@ -1,0 +1,258 @@
+<!--
+    Romakase for ES-DE (romakase-es-de)
+    The house theme of Romakase: warm near-black, rice-white type, salmon accents.
+    System logos are the white monochrome set installed with ES-DE's bundled
+    Linear theme (CC BY-NC-SA, ES-DE project); missing logos fall back to text.
+-->
+<theme>
+    <variables>
+        <bg>0e0e11</bg>
+        <surface>18181d</surface>
+        <ink>f3efe4</ink>
+        <muted>8d8a82</muted>
+        <faint>f3efe418</faint>
+        <accent>ff6a4d</accent>
+        <nori>22362a</nori>
+        <fontRegular>:/fonts/Akrobat-Regular.ttf</fontRegular>
+        <fontSemiBold>:/fonts/Akrobat-SemiBold.ttf</fontSemiBold>
+        <fontBold>:/fonts/Akrobat-Bold.ttf</fontBold>
+        <pixel>./assets/pixel.png</pixel>
+        <systemLogo>/usr/share/es-de/themes/linear-es-de/system/logos/${system.theme}.svg</systemLogo>
+    </variables>
+
+    <variant name="romakase">
+        <view name="system, gamelist">
+            <image name="background">
+                <pos>0 0</pos>
+                <size>1 1</size>
+                <path>${pixel}</path>
+                <color>${bg}</color>
+                <zIndex>0</zIndex>
+            </image>
+            <image name="watermark">
+                <pos>1.02 1.08</pos>
+                <maxSize>0.62 0.62</maxSize>
+                <origin>1 1</origin>
+                <path>./assets/romakase-mark.svg</path>
+                <opacity>0.045</opacity>
+                <interpolation>nearest</interpolation>
+                <zIndex>1</zIndex>
+            </image>
+            <image name="wordmark">
+                <pos>0.05 0.075</pos>
+                <maxSize>0.16 0.03</maxSize>
+                <origin>0 0.5</origin>
+                <path>./assets/romakase-wordmark.svg</path>
+                <interpolation>nearest</interpolation>
+                <zIndex>20</zIndex>
+            </image>
+            <clock name="clock">
+                <pos>0.95 0.075</pos>
+                <origin>1 0.5</origin>
+                <fontPath>${fontSemiBold}</fontPath>
+                <fontSize>0.032</fontSize>
+                <color>${ink}</color>
+                <format>%H:%M</format>
+            </clock>
+            <systemstatus name="systemStatus">
+                <pos>0.88 0.075</pos>
+                <origin>1 0.5</origin>
+                <height>0.03</height>
+                <color>${muted}</color>
+            </systemstatus>
+            <helpsystem name="help">
+                <pos>0.05 0.94</pos>
+                <origin>0 0.5</origin>
+                <fontPath>${fontSemiBold}</fontPath>
+                <fontSize>0.028</fontSize>
+                <textColor>${muted}</textColor>
+                <iconColor>${muted}</iconColor>
+                <textColorDimmed>${muted}</textColorDimmed>
+                <iconColorDimmed>${muted}</iconColorDimmed>
+                <letterCase>uppercase</letterCase>
+            </helpsystem>
+        </view>
+
+        <view name="system">
+            <image name="rule">
+                <pos>0 0.5</pos>
+                <size>1 0.24</size>
+                <origin>0 0.5</origin>
+                <path>${pixel}</path>
+                <color>${surface}</color>
+                <zIndex>5</zIndex>
+            </image>
+            <carousel name="systemCarousel">
+                <pos>0 0.5</pos>
+                <size>1 0.24</size>
+                <origin>0 0.5</origin>
+                <type>horizontal</type>
+                <staticImage>${systemLogo}</staticImage>
+                <maxItemCount>4.2</maxItemCount>
+                <itemSize>0.2 0.11</itemSize>
+                <itemScale>1.35</itemScale>
+                <imageFit>contain</imageFit>
+                <imageInterpolation>linear</imageInterpolation>
+                <imageColor>${ink}</imageColor>
+                <imageSelectedColor>${ink}</imageSelectedColor>
+                <unfocusedItemOpacity>0.28</unfocusedItemOpacity>
+                <fastScrolling>true</fastScrolling>
+                <color>00000000</color>
+                <text>${system.fullName}</text>
+                <textColor>${ink}</textColor>
+                <fontPath>${fontBold}</fontPath>
+                <fontSize>0.05</fontSize>
+                <letterCase>uppercase</letterCase>
+                <zIndex>10</zIndex>
+            </carousel>
+            <image name="accentBar">
+                <pos>0.05 0.705</pos>
+                <size>0.006 0.07</size>
+                <origin>0 0</origin>
+                <path>${pixel}</path>
+                <color>${accent}</color>
+                <zIndex>10</zIndex>
+            </image>
+            <text name="systemName">
+                <pos>0.066 0.7</pos>
+                <size>0.8 0.05</size>
+                <origin>0 0</origin>
+                <text>${system.fullName}</text>
+                <fontPath>${fontBold}</fontPath>
+                <fontSize>0.05</fontSize>
+                <color>${ink}</color>
+                <letterCase>uppercase</letterCase>
+                <zIndex>10</zIndex>
+            </text>
+            <text name="gameCount">
+                <pos>0.066 0.75</pos>
+                <size>0.8 0.03</size>
+                <origin>0 0</origin>
+                <systemdata>gamecount</systemdata>
+                <fontPath>${fontSemiBold}</fontPath>
+                <fontSize>0.03</fontSize>
+                <color>${muted}</color>
+                <letterCase>uppercase</letterCase>
+                <zIndex>10</zIndex>
+            </text>
+        </view>
+
+        <view name="gamelist">
+            <image name="systemLogo">
+                <pos>0.05 0.175</pos>
+                <maxSize>0.24 0.065</maxSize>
+                <origin>0 0.5</origin>
+                <path>${systemLogo}</path>
+                <color>${ink}</color>
+                <zIndex>10</zIndex>
+            </image>
+            <gamelistinfo name="gamelistInfo">
+                <pos>0.95 0.175</pos>
+                <size>0.4 0.03</size>
+                <origin>1 0.5</origin>
+                <fontPath>${fontSemiBold}</fontPath>
+                <fontSize>0.03</fontSize>
+                <color>${muted}</color>
+                <horizontalAlignment>right</horizontalAlignment>
+                <zIndex>10</zIndex>
+            </gamelistinfo>
+            <textlist name="gamelistTextlist">
+                <pos>0.05 0.25</pos>
+                <size>0.44 0.62</size>
+                <origin>0 0</origin>
+                <selectorHeight>0.05</selectorHeight>
+                <selectorColor>${accent}</selectorColor>
+                <primaryColor>${ink}</primaryColor>
+                <secondaryColor>${muted}</secondaryColor>
+                <selectedColor>${bg}</selectedColor>
+                <selectedSecondaryColor>${bg}</selectedSecondaryColor>
+                <fontPath>${fontSemiBold}</fontPath>
+                <fontSize>0.036</fontSize>
+                <horizontalAlignment>left</horizontalAlignment>
+                <horizontalMargin>0.012</horizontalMargin>
+                <lineSpacing>1.45</lineSpacing>
+                <letterCase>none</letterCase>
+                <indicators>symbols</indicators>
+                <zIndex>10</zIndex>
+            </textlist>
+            <image name="mediaFrame">
+                <pos>0.53 0.25</pos>
+                <size>0.42 0.38</size>
+                <origin>0 0</origin>
+                <path>${pixel}</path>
+                <color>${surface}</color>
+                <zIndex>8</zIndex>
+            </image>
+            <image name="md_image">
+                <pos>0.74 0.44</pos>
+                <maxSize>0.41 0.37</maxSize>
+                <origin>0.5 0.5</origin>
+                <imageType>miximage, screenshot, titlescreen, cover</imageType>
+                <scrollFadeIn>true</scrollFadeIn>
+                <interpolation>nearest</interpolation>
+                <zIndex>12</zIndex>
+            </image>
+            <video name="md_video">
+                <pos>0.74 0.44</pos>
+                <maxSize>0.41 0.37</maxSize>
+                <origin>0.5 0.5</origin>
+                <imageType>screenshot, titlescreen</imageType>
+                <delay>1.6</delay>
+                <scrollFadeIn>true</scrollFadeIn>
+                <interpolation>nearest</interpolation>
+                <zIndex>13</zIndex>
+            </video>
+            <image name="mediaAccent">
+                <pos>0.53 0.63</pos>
+                <size>0.42 0.004</size>
+                <origin>0 0</origin>
+                <path>${pixel}</path>
+                <color>${accent}</color>
+                <zIndex>14</zIndex>
+            </image>
+            <text name="md_name">
+                <pos>0.53 0.655</pos>
+                <size>0.42 0.045</size>
+                <origin>0 0</origin>
+                <metadata>name</metadata>
+                <fontPath>${fontBold}</fontPath>
+                <fontSize>0.042</fontSize>
+                <color>${ink}</color>
+                <zIndex>10</zIndex>
+            </text>
+            <text name="md_meta">
+                <pos>0.53 0.705</pos>
+                <size>0.42 0.03</size>
+                <origin>0 0</origin>
+                <metadata>developer</metadata>
+                <fontPath>${fontSemiBold}</fontPath>
+                <fontSize>0.026</fontSize>
+                <color>${muted}</color>
+                <letterCase>uppercase</letterCase>
+                <zIndex>10</zIndex>
+            </text>
+            <rating name="md_rating">
+                <pos>0.95 0.718</pos>
+                <size>0 0.026</size>
+                <origin>1 0.5</origin>
+                <color>${accent}</color>
+                <zIndex>10</zIndex>
+            </rating>
+            <text name="md_description">
+                <pos>0.53 0.75</pos>
+                <size>0.42 0.13</size>
+                <origin>0 0</origin>
+                <metadata>description</metadata>
+                <container>true</container>
+                <containerScrollSpeed>1</containerScrollSpeed>
+                <containerStartDelay>4</containerStartDelay>
+                <containerResetDelay>6</containerResetDelay>
+                <fontPath>${fontRegular}</fontPath>
+                <fontSize>0.027</fontSize>
+                <color>${ink}</color>
+                <lineSpacing>1.3</lineSpacing>
+                <zIndex>10</zIndex>
+            </text>
+        </view>
+    </variant>
+</theme>

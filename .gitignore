@@ -1,0 +1,7 @@
+out/
+work/
+*.pkg.tar.zst
+packages/*/src/
+packages/*/pkg/
+packages/*/*.tar.gz
+packages/*/*.zip

@@ -1,0 +1,13 @@
+[Unit]
+Description=Romakase: prepare /userdata (folders, ES-DE and RetroArch config)
+RequiresMountsFor=/userdata
+After=romakase-firstboot-grow.service
+Before=getty@tty1.service smb.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/romakase-userdata-init
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

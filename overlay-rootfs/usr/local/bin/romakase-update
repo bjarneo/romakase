@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Romakase A/B-style updater for the paired boot artifacts on ROMAKASE:
+#   vmlinuz-linux + initramfs-romakase.img + romakase.sfs
+# The running set becomes *.prev (bootable via the "Recovery" entry).
+#
+# Usage:
+#   romakase-update <dir|https://url/base>   install an update bundle
+#                                            (the three files + SHA256SUMS)
+#   romakase-update --rollback               swap current and .prev sets
+#   romakase-update --status                 show installed artifacts
+set -euo pipefail
+
+BOOT=/run/romakase/boot
+STAGE=/userdata/system/.update
+ARTIFACTS=(vmlinuz-linux initramfs-romakase.img romakase.sfs)
+ENTRY="$BOOT/loader/entries/romakase.conf"
+RECOVERY="$BOOT/loader/entries/romakase-recovery.conf"
+
+say() { printf 'romakase-update: %s\n' "$*"; }
+die() { printf 'romakase-update: %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+mountpoint -q "$BOOT" || die "$BOOT is not mounted (not running Romakase?)"
+
+remounted=0
+rw() { mount -o remount,rw "$BOOT"; remounted=1; }
+cleanup() {
+  ((remounted)) && mount -o remount,ro "$BOOT" || true
+}
+trap cleanup EXIT
+
+# Point the Recovery entry at the .prev set when it is complete, otherwise at
+# the current set (fresh installs). romakase.prev=1 makes the initramfs pick
+# romakase.sfs.prev, falling back to romakase.sfs if it is missing.
+write_recovery() {
+  local suffix="" a options
+  for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] || { suffix=""; break; }; suffix=".prev"; done
+  options="$(sed -n 's/^options[[:space:]]\+//p' "$ENTRY" 2>/dev/null | head -n1)"
+  cat >"$RECOVERY" <<EOF
+title   Romakase (Recovery)
+linux   /vmlinuz-linux$suffix
+initrd  /initramfs-romakase.img$suffix
+options $options romakase.prev=1 romakase.nooverlay=1
+EOF
+}
+
+status() {
+  local a
+  for a in "${ARTIFACTS[@]}" overlay.tar.zst; do
+    for f in "$BOOT/$a" "$BOOT/$a.prev"; do
+      [[ -e "$f" ]] && printf '%-36s %8s  %s\n' "${f#"$BOOT"/}" "$(du -h "$f" | cut -f1)" "$(date -r "$f" '+%F %T')"
+    done
+  done
+  [[ -f "$BOOT/romakase-release" ]] && sed 's/^/current: /' "$BOOT/romakase-release"
+  return 0
+}
+
+rollback() {
+  local a
+  for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] || die "no previous $a to roll back to"; done
+  rw
+  for a in "${ARTIFACTS[@]}" romakase-release overlay.tar.zst; do
+    if [[ -f "$BOOT/$a.prev" || -f "$BOOT/$a" ]]; then
+      [[ -f "$BOOT/$a" ]] && mv "$BOOT/$a" "$BOOT/$a.swap"
+      [[ -f "$BOOT/$a.prev" ]] && mv "$BOOT/$a.prev" "$BOOT/$a"
+      [[ -f "$BOOT/$a.swap" ]] && mv "$BOOT/$a.swap" "$BOOT/$a.prev"
+    fi
+  done
+  write_recovery
+  sync
+  say "rolled back; reboot to use the previous system"
+}
+
+fetch() {
+  local src="$1" f progress=(-sS)
+  [[ -t 2 ]] && progress=(--progress-bar)
+  rm -rf "$STAGE"
+  mkdir -p "$STAGE"
+  for f in "${ARTIFACTS[@]}" SHA256SUMS romakase-release; do
+    if [[ "$src" =~ ^https?:// ]]; then
+      if ! curl -fL --retry 3 "${progress[@]}" -o "$STAGE/$f" "${src%/}/$f"; then
+        [[ "$f" == romakase-release ]] || die "download failed: $f"
+      fi
+    elif [[ -f "$src/$f" ]]; then
+      cp "$src/$f" "$STAGE/$f"
+    elif [[ "$f" != romakase-release ]]; then
+      die "missing $src/$f"
+    fi
+  done
+  say "verifying checksums"
+  (cd "$STAGE" && sha256sum --check --strict --quiet SHA256SUMS) || die "checksum mismatch"
+}
+
+install_update() {
+  local a needed=0 free=0
+  fetch "$1"
+
+  for a in "${ARTIFACTS[@]}"; do needed=$((needed + $(stat -c %s "$STAGE/$a"))); done
+  free=$(($(stat -f -c '%a * %S' "$BOOT")))
+  for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] && free=$((free + $(stat -c %s "$BOOT/$a.prev"))); done
+  ((free > needed + 16 * 1024 * 1024)) || die "not enough space on ROMAKASE ($((needed / 1048576)) MiB needed)"
+
+  rw
+  for a in "${ARTIFACTS[@]}" romakase-release; do rm -f "$BOOT/$a.prev" "$BOOT/$a.new"; done
+
+  say "copying new system to ROMAKASE"
+  for a in "${ARTIFACTS[@]}"; do cp "$STAGE/$a" "$BOOT/$a.new"; done
+  sync
+  (cd "$BOOT" && for a in "${ARTIFACTS[@]}"; do printf '%s  %s\n' "$(grep " $a\$" "$STAGE/SHA256SUMS" | cut -d' ' -f1)" "$a.new"; done |
+    sha256sum --check --strict --quiet) || die "verification on ROMAKASE failed; current system untouched"
+
+  # Rotate as a set: current -> .prev, .new -> current.
+  for a in "${ARTIFACTS[@]}"; do
+    mv "$BOOT/$a" "$BOOT/$a.prev"
+    mv "$BOOT/$a.new" "$BOOT/$a"
+  done
+  [[ -f "$BOOT/romakase-release" ]] && mv "$BOOT/romakase-release" "$BOOT/romakase-release.prev"
+  [[ -f "$STAGE/romakase-release" ]] && cp "$STAGE/romakase-release" "$BOOT/romakase-release"
+
+  # A saved overlay belongs to the old root image; keep it with .prev.
+  if [[ -f "$BOOT/overlay.tar.zst" ]]; then
+    mv "$BOOT/overlay.tar.zst" "$BOOT/overlay.tar.zst.prev"
+    say "saved overlay moved to overlay.tar.zst.prev (it belonged to the old system)"
+  fi
+
+  write_recovery
+  sync
+  rm -rf "$STAGE"
+  say "update installed; reboot to start it (Recovery boots the previous system)"
+}
+
+case "${1:-}" in
+  --status) status ;;
+  --rollback) rollback ;;
+  "" | -h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -*) die "unknown option: $1" ;;
+  *) install_update "$1" ;;
+esac

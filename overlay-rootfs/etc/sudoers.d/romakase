@@ -1,0 +1,5 @@
+# Anything with the account password (SSH maintenance) ...
+%wheel ALL=(ALL:ALL) ALL
+# ... and the Romakase maintenance tools and power actions without one (ES-DE,
+# scripts). sudoers is last-match-wins, so this must come after the wheel rule.
+romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-save-overlay, /usr/local/bin/romakase-update, /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot

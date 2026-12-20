@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Grow the SHARE partition and its ext4 filesystem to fill the disk, once.
+set -euo pipefail
+
+marker=/userdata/system/.grown
+part="$(blkid -L SHARE)"
+disk="/dev/$(lsblk -no PKNAME "$part")"
+partnum="$(cat "/sys/class/block/$(basename "$part")/partition")"
+
+echo "romakase: growing $part (partition $partnum of $disk)"
+
+# Move the backup GPT header to the real end of the disk first; dd'ing the
+# image onto a larger drive leaves it in the middle.
+sgdisk --move-second-header "$disk" || true
+partx --update "$disk" || true
+
+rc=0
+growpart "$disk" "$partnum" || rc=$?
+case "$rc" in
+  0) echo "romakase: partition grown" ;;
+  1) echo "romakase: partition already fills the disk" ;;
+  *) echo "romakase: growpart failed ($rc)" >&2; exit "$rc" ;;
+esac
+
+resize2fs "$part"
+mkdir -p "$(dirname "$marker")"
+touch "$marker"
+sync

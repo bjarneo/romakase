@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The tty1 session: ES-DE fullscreen under gamescope.
+#
+# gamescope needs a Vulkan GPU that can scan out to KMS. Where it can't run
+# (software rendering, most VMs) it dies within a second; ES-DE is then started
+# under cage, a minimal kiosk Wayland compositor that works on any KMS device
+# (GLES or pixman). The fallback sticks for the rest of the boot, so getty never
+# ends up in a restart loop.
+#
+# romakase.conf: system.gamescope=auto (default) | 0 (always use the fallback)
+set -uo pipefail
+
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+CONF=/userdata/system/romakase.conf
+STAMP="$RUN/romakase-gamescope-failed"
+GRACE=20
+
+setting="$(sed -nE 's/^[[:space:]]*system\.gamescope[[:space:]]*=[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/p' "$CONF" 2>/dev/null | tail -n1)"
+
+if [[ ! "$setting" =~ ^(0|false|no|off)$ && ! -e "$STAMP" ]] && command -v gamescope >/dev/null; then
+  export ROMAKASE_DISPLAY=gamescope
+  start=$SECONDS
+  gamescope -f -- es-de >"$RUN/gamescope.log" 2>&1
+  rc=$?
+  # A clean exit, or a crash after a real session: let getty start us again.
+  if ((rc == 0 || SECONDS - start >= GRACE)); then
+    exit "$rc"
+  fi
+  echo "romakase-session: gamescope exited with $rc after $((SECONDS - start))s, falling back to cage (log: $RUN/gamescope.log)" >&2
+  : >"$STAMP"
+fi
+
+export ROMAKASE_DISPLAY=cage
+exec cage -d -s -- es-de >"$RUN/cage.log" 2>&1

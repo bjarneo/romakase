@@ -1,0 +1,23 @@
+ROMAKASE — your SHARE partition
+===============================
+
+Everything you own lives here. The operating system itself is read-only and
+is replaced wholesale on update; this partition is never touched.
+
+  roms/<system>/     Put games here (one folder per system, e.g. roms/snes).
+  bios/              BIOS / firmware files (e.g. scph5501.bin for psx).
+  saves/<system>/    In-game battery saves.
+  states/<system>/   Save states (hotkey: SELECT + R1 / SELECT + L1).
+  screenshots/       Screenshots.
+  media/             ES-DE scraped artwork and videos.
+  themes/            Extra ES-DE themes.
+  system/romakase.conf   Your settings. Open it for the full list.
+
+Hotkeys — hold SELECT, then press:
+  START quit · A menu · R1 save state · L1 load state · D-pad up/down slot
+  D-pad right fast-forward · D-pad left rewind (if enabled) · X pause
+  Y screenshot   (Xbox labels; south/east/west/north on other pads)
+
+Network: the share is reachable at \\romakase\share (SMB, guest) and via
+ssh romakase@romakase (password: romakase). To change it permanently run `passwd`, then
+`romakase-save-overlay` to persist the change.

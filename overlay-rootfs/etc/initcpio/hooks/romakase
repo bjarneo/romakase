@@ -1,0 +1,62 @@
+#!/usr/bin/ash
+# Romakase root mount handler. Runs under busybox ash: POSIX sh only.
+#
+# Mounts the ROMAKASE ESP read-only, loop-mounts romakase.sfs (or .prev with
+# romakase.prev=1) as the lower layer, a tmpfs as the upper layer, optionally
+# restores overlay.tar.zst (skipped with romakase.nooverlay=1), and assembles
+# the OverlayFS root at $newroot.
+
+run_hook() {
+  mount_handler="romakase_mount_handler"
+}
+
+romakase_mount_handler() {
+  newroot="$1"
+  boot_dev=""
+  i=0
+
+  while [ "$i" -lt 30 ]; do
+    boot_dev="$(blkid -L ROMAKASE 2>/dev/null || true)"
+    [ -n "$boot_dev" ] && break
+    sleep 0.5
+    i=$((i + 1))
+  done
+
+  [ -n "$boot_dev" ] || { echo "ROMAKASE partition not found"; launch_interactive_shell; }
+
+  mkdir -p /run/romakase/boot /run/romakase/lower /run/romakase/rw
+  mount -t vfat -o ro "$boot_dev" /run/romakase/boot
+
+  sfs_name="romakase.sfs"
+  case " $(cat /proc/cmdline) " in
+    *" romakase.prev=1 "*) [ -f /run/romakase/boot/romakase.sfs.prev ] && sfs_name="romakase.sfs.prev" ;;
+  esac
+  echo ":: romakase: root image $sfs_name"
+
+  if ! mount -t squashfs -o ro,loop "/run/romakase/boot/$sfs_name" /run/romakase/lower; then
+    echo "Failed to mount /run/romakase/boot/$sfs_name"
+    launch_interactive_shell
+  fi
+  mount -t tmpfs -o mode=0755 tmpfs /run/romakase/rw
+  mkdir -p /run/romakase/rw/upper /run/romakase/rw/work
+
+  case " $(cat /proc/cmdline) " in
+    *" romakase.nooverlay=1 "*)
+      echo ":: romakase: skipping saved overlay"
+      ;;
+    *)
+      if [ -f /run/romakase/boot/overlay.tar.zst ]; then
+        echo ":: romakase: restoring saved overlay"
+        zstd -dc /run/romakase/boot/overlay.tar.zst |
+          tar --xattrs --xattrs-include='trusted.overlay.*' -xpf - -C /run/romakase/rw/upper ||
+          echo ":: romakase: overlay restore failed, continuing with a clean overlay"
+      fi
+      ;;
+  esac
+
+  mount -t overlay overlay \
+    -o "lowerdir=/run/romakase/lower,upperdir=/run/romakase/rw/upper,workdir=/run/romakase/rw/work" \
+    "$newroot"
+}
+
+# vim: set ft=sh ts=2 sw=2 et:

@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Apply system.* / wifi.* settings from /userdata/system/romakase.conf.
+set -euo pipefail
+
+CONF=/userdata/system/romakase.conf
+
+get() {
+  local key="$1" default="${2:-}" value
+  value="$(sed -nE "s/^[[:space:]]*${key//./\\.}[[:space:]]*=[[:space:]]*(.*)$/\1/p" "$CONF" 2>/dev/null | tail -n1)"
+  value="${value%\"}"; value="${value#\"}"
+  printf '%s' "${value:-$default}"
+}
+
+enabled() { [[ "$1" =~ ^(1|true|yes|on)$ ]]; }
+
+hostname="$(get system.hostname romakase)"
+if [[ "$hostname" =~ ^[A-Za-z0-9-]{1,63}$ ]]; then
+  hostnamectl set-hostname "$hostname" 2>/dev/null || echo "$hostname" >/etc/hostname
+fi
+
+timezone="$(get system.timezone UTC)"
+if [[ -f "/usr/share/zoneinfo/$timezone" ]]; then
+  ln -sf "/usr/share/zoneinfo/$timezone" /etc/localtime
+fi
+
+toggle() {
+  local unit="$1" want="$2"
+  if enabled "$want"; then
+    systemctl start --no-block "$unit"
+  else
+    systemctl stop --no-block "$unit" 2>/dev/null || true
+  fi
+}
+toggle sshd.service "$(get system.ssh.enabled 1)"
+toggle smb.service "$(get system.samba.enabled 1)"
+
+ssid="$(get wifi.ssid)"
+if enabled "$(get wifi.enabled 0)" && [[ -n "$ssid" ]]; then
+  key="$(get wifi.key)"
+  # Written straight into the persistent keyfile directory (bound from SHARE).
+  file="/etc/NetworkManager/system-connections/romakase-wifi.nmconnection"
+  umask 077
+  {
+    printf '[connection]\nid=romakase-wifi\ntype=wifi\nautoconnect=true\n\n'
+    printf '[wifi]\nmode=infrastructure\nssid=%s\n\n' "$ssid"
+    if [[ -n "$key" ]]; then printf '[wifi-security]\nkey-mgmt=wpa-psk\npsk=%s\n\n' "$key"; fi
+    printf '[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n'
+  } >"$file.new"
+  if ! cmp -s "$file.new" "$file"; then
+    mv "$file.new" "$file"
+    nmcli connection reload 2>/dev/null || true
+  else
+    rm -f "$file.new"
+  fi
+fi

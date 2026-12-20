@@ -1,0 +1,13 @@
+[Unit]
+Description=Romakase: grow SHARE to fill the disk (first boot)
+RequiresMountsFor=/userdata
+ConditionPathExists=!/userdata/system/.grown
+Before=romakase-userdata-init.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/romakase-firstboot-grow
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

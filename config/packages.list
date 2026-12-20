@@ -1,0 +1,32 @@
+# Romakase runtime packages. One or more per line; '#' starts a comment.
+# Everything resolves from the pinned snapshot in config/pacman.conf, except
+# the [romakase] packages which are built from packages/ by build-repo.sh.
+
+# Base system
+base linux linux-firmware intel-ucode amd-ucode sudo
+
+# Graphics (vulkan-virtio: Venus for VMs; software Vulkan stays out since
+# gamescope can't scan out from it and RetroArch would pick it over GL)
+mesa vulkan-intel vulkan-radeon vulkan-icd-loader vulkan-virtio
+
+# Audio
+pipewire pipewire-alsa pipewire-pulse wireplumber
+
+# Network & sharing
+networkmanager polkit bluez bluez-utils openssh samba
+
+# Frontend & emulation (cage: kiosk compositor fallback for GPUs gamescope
+# can't drive, see romakase-session)
+gamescope cage retroarch retroarch-assets-ozone libretro-shaders-slang
+libretro-snes9x libretro-mgba libretro-genesis-plus-gx libretro-mupen64plus-next
+libretro-nestopia libretro-beetle-pce-fast libretro-beetle-psx-hw
+
+# Tooling
+python python-yaml foot btop jq
+squashfs-tools zstd cloud-guest-utils parted gptfdisk
+
+# Fonts
+ttf-jetbrains-mono terminus-font
+
+# Local [romakase] repo (packages/)
+emulationstation-de romakase-configgen romakase-theme

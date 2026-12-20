@@ -1,0 +1,100 @@
+# Romakase "omakase" defaults — the chef's choice for every system.
+#
+# Installed to /usr/share/romakase/defaults.yml by the romakase-configgen
+# package and resolved by romakase-configgen in three layers (last wins):
+#
+#   1. global:                 (this file)
+#   2. systems.<name>:          (this file)
+#   3. /userdata/system/romakase.conf  — `global.<key>=value`, then `<system>.<key>=value`
+#
+# Any key under `retroarch:` is written verbatim into the generated
+# RetroArch config, so power users can reach every RetroArch option with
+# e.g. `snes.retroarch.video_smooth=true` in romakase.conf.
+
+global:
+  # crt | lcd | sharp | /absolute/path/to/preset.slangp
+  shader: sharp
+  # integer: pixel-perfect integer scale
+  # fit:     largest size that keeps the aspect ratio
+  # stretch: fill the whole screen
+  scaling: integer
+  # core | 4:3 | 16:9 | 8:7 | square | full
+  aspect: core
+  # Bilinear filtering on top of the shader.
+  smooth: false
+  # Frames of run-ahead latency reduction (0 disables).
+  runahead: 0
+  rewind: false
+  # Resume where you left off: auto save on exit, auto load on start.
+  autosave: true
+  show_fps: false
+
+  # Hotkeys. Hold `enable` and press the second button. Button names follow
+  # the SDL GameController layout (south/east/west/north = A/B/X/Y on Xbox
+  # pads), so they map identically on every controller SDL recognises.
+  hotkeys:
+    enable: select
+    exit: start
+    menu: south
+    save_state: r1
+    load_state: l1
+    state_slot_up: dpad_up
+    state_slot_down: dpad_down
+    fast_forward: dpad_right
+    rewind: dpad_left
+    screenshot: north
+    pause: west
+
+  retroarch:
+    video_driver: vulkan
+    video_fullscreen: "true"
+    video_vsync: "true"
+    video_threaded: "false"
+    audio_driver: pipewire
+    audio_latency: "64"
+    input_joypad_driver: sdl2
+    input_autodetect_enable: "true"
+    menu_driver: ozone
+    ozone_menu_color_theme: "1"          # Basic Black
+    menu_show_core_updater: "false"
+    menu_show_online_updater: "false"
+    pause_nonactive: "false"
+    config_save_on_exit: "false"
+    notification_show_autoconfig: "false"
+    video_font_size: "24"
+    input_menu_toggle: f1
+    input_exit_emulator: escape
+    input_save_state: f2
+    input_load_state: f4
+    input_toggle_fast_forward: space
+    input_screenshot: f8
+
+systems:
+  # Nintendo
+  nes:          { core: nestopia,          shader: crt }
+  famicom:      { core: nestopia,          shader: crt }
+  fds:          { core: nestopia,          shader: crt }
+  snes:         { core: snes9x,            shader: crt }
+  sfc:          { core: snes9x,            shader: crt }
+  n64:          { core: mupen64plus_next,  shader: sharp, scaling: fit, aspect: 4:3 }
+  gb:           { core: mgba,              shader: lcd }
+  gbc:          { core: mgba,              shader: lcd }
+  gba:          { core: mgba,              shader: lcd }
+
+  # Sega
+  sg-1000:      { core: genesis_plus_gx,   shader: crt }
+  mastersystem: { core: genesis_plus_gx,   shader: crt }
+  gamegear:     { core: genesis_plus_gx,   shader: lcd }
+  megadrive:    { core: genesis_plus_gx,   shader: crt }
+  genesis:      { core: genesis_plus_gx,   shader: crt }
+  segacd:       { core: genesis_plus_gx,   shader: crt }
+  megacd:       { core: genesis_plus_gx,   shader: crt }
+
+  # NEC
+  pcengine:     { core: mednafen_pce_fast, shader: crt }
+  pcenginecd:   { core: mednafen_pce_fast, shader: crt }
+  tg16:         { core: mednafen_pce_fast, shader: crt }
+  tg-cd:        { core: mednafen_pce_fast, shader: crt }
+
+  # Sony
+  psx:          { core: mednafen_psx_hw,   shader: sharp, scaling: fit, aspect: 4:3 }

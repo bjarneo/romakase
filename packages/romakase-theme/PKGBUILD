@@ -1,0 +1,29 @@
+# Maintainer: Romakase <https://github.com/romakase>
+pkgname=romakase-theme
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Romakase branding, icons and the romakase-es-de ES-DE theme"
+arch=('any')
+url="https://github.com/romakase/romakase"
+license=('MIT')
+depends=('emulationstation-de')
+options=('!debug')
+# Assets live next to this PKGBUILD (makepkg cannot take directories as
+# sources), so package() reads them from $startdir.
+
+package() {
+  local b="$startdir/branding" size
+
+  install -d "$pkgdir/usr/share/es-de/themes"
+  cp -r --no-preserve=ownership "$startdir/es-de/romakase-es-de" "$pkgdir/usr/share/es-de/themes/"
+  find "$pkgdir/usr/share/es-de/themes" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+
+  install -Dm644 -t "$pkgdir/usr/share/romakase/branding" "$b"/*.svg "$b"/*.png
+
+  for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "$b/romakase-icon-$size.png" \
+      "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/romakase.png"
+  done
+  install -Dm644 "$b/romakase-icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/romakase.svg"
+  install -Dm644 "$b/romakase-icon-256.png" "$pkgdir/usr/share/pixmaps/romakase.png"
+}

@@ -1,0 +1,32 @@
+#!/bin/bash
+
+build() {
+  add_module squashfs
+  add_module overlay
+  add_module vfat
+  add_module ext4
+  add_module loop
+  add_module nls_cp437
+  add_module nls_iso8859_1
+  add_module nls_utf8
+
+  add_binary blkid
+  add_binary losetup
+  add_binary mount
+  add_binary tar
+  add_binary zstd
+  add_runscript
+}
+
+help() {
+  cat <<HELPEOF
+Boots Romakase: mounts romakase.sfs from the ROMAKASE partition as a
+read-only lower layer under a tmpfs OverlayFS, restoring overlay.tar.zst.
+
+Kernel parameters:
+  romakase.prev=1       boot romakase.sfs.prev
+  romakase.nooverlay=1  ignore the saved overlay.tar.zst
+HELPEOF
+}
+
+# vim: set ft=sh ts=2 sw=2 et:

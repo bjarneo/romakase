@@ -1,0 +1,13 @@
+[Unit]
+Description=Romakase: apply system settings from romakase.conf
+RequiresMountsFor=/userdata /etc/NetworkManager/system-connections
+After=romakase-userdata-init.service NetworkManager.service
+Wants=romakase-userdata-init.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/romakase-system-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Persist the current RAM overlay (everything changed outside /userdata since
+# boot) to ROMAKASE/overlay.tar.zst. It is restored on every normal boot and
+# skipped by the Recovery entry (romakase.nooverlay=1).
+#
+# Usage: romakase-save-overlay [--discard]
+set -euo pipefail
+
+BOOT=/run/romakase/boot
+UPPER=/run/romakase/rw/upper
+
+[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
+mountpoint -q "$BOOT" || { echo "romakase-save-overlay: $BOOT is not mounted" >&2; exit 1; }
+
+remount_ro() { mount -o remount,ro "$BOOT"; }
+mount -o remount,rw "$BOOT"
+trap remount_ro EXIT
+
+if [[ "${1:-}" == "--discard" ]]; then
+  rm -f "$BOOT/overlay.tar.zst"
+  echo "romakase-save-overlay: saved overlay removed; takes effect on next boot"
+  exit 0
+fi
+
+tar --xattrs --xattrs-include='trusted.overlay.*' --warning=no-file-ignored \
+    --exclude='var/log/*' --exclude='var/cache/*' --exclude='tmp/*' --exclude='run/*' \
+    --exclude='home/romakase/.cache/*' \
+    -C "$UPPER" -cf - . | zstd -q -T0 -9 >"$BOOT/overlay.tar.zst.new"
+mv "$BOOT/overlay.tar.zst.new" "$BOOT/overlay.tar.zst"
+sync
+echo "romakase-save-overlay: saved $(du -h "$BOOT/overlay.tar.zst" | cut -f1) to $BOOT/overlay.tar.zst"
