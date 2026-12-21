@@ -353,11 +353,19 @@ bool resolve_player_config(const std::string& system_id,
         }
     }
 
-    if (auto it = user_scopes.find("global"); it != user_scopes.end()) merge_settings(resolved, it->second);
-    if (auto it = user_scopes.find(system_id); it != user_scopes.end()) merge_settings(resolved, it->second);
+    bool user_set_vsync = false;
+    bool user_set_latency = false;
+    auto check_user_flat = [&](const Settings& s) {
+        if (s.flat.count("vsync")) user_set_vsync = true;
+        if (s.flat.count("audio_latency")) user_set_latency = true;
+    };
+
+    if (auto it = user_scopes.find("global"); it != user_scopes.end()) { merge_settings(resolved, it->second); check_user_flat(it->second); }
+    if (auto it = user_scopes.find(system_id); it != user_scopes.end()) { merge_settings(resolved, it->second); check_user_flat(it->second); }
     std::string rom_base = fs::path(rom_abs).filename().string();
     if (auto it = user_games.find({system_id, rom_base}); it != user_games.end()) {
         merge_settings(resolved, it->second);
+        check_user_flat(it->second);
     }
 
     auto get_flat = [&](const char* k, const char* def = "") -> std::string {
@@ -429,12 +437,10 @@ bool resolve_player_config(const std::string& system_id,
 
     // Graceful migration for users upgrading with legacy `*.retroarch.*` entries in romakase.conf.
     if (!resolved.legacy_ra.empty()) {
-        if (auto it = resolved.legacy_ra.find("video_vsync"); it != resolved.legacy_ra.end() &&
-            !resolved.flat.count("vsync")) {
+        if (auto it = resolved.legacy_ra.find("video_vsync"); it != resolved.legacy_ra.end() && !user_set_vsync) {
             out.vsync = as_bool(it->second, out.vsync);
         }
-        if (auto it = resolved.legacy_ra.find("audio_latency"); it != resolved.legacy_ra.end() &&
-            !resolved.flat.count("audio_latency")) {
+        if (auto it = resolved.legacy_ra.find("audio_latency"); it != resolved.legacy_ra.end() && !user_set_latency) {
             out.audio_latency_ms = std::clamp(as_int(it->second, out.audio_latency_ms), 16, 200);
         }
     }
