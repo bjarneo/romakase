@@ -179,8 +179,19 @@ const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t code
     return &ins->second;
 }
 
+float FontManager::readability_boost() const {
+    // Apply the full adjustment at 480 lines and none at 900 lines or above.
+    return std::clamp((900.0f - dpi_scale_ * GlRenderer::VH) / 420.0f, 0.0f, 1.0f);
+}
+
+int FontManager::pixel_size(float virtual_px) const {
+    const float boost = virtual_px >= 40 ? 0.16f : 0.32f;
+    const float pixels = virtual_px * dpi_scale_ * (1 + boost * readability_boost());
+    return std::max(10, static_cast<int>(std::lround(pixels)));
+}
+
 float FontManager::measure_width(FontWeight weight, float virtual_px, const std::string& utf8) {
-    int phys = std::max(10, static_cast<int>(std::lround(virtual_px * dpi_scale_)));
+    int phys = pixel_size(virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return 0.0f;
     float inv_scale = 1.0f / dpi_scale_;
@@ -202,7 +213,7 @@ std::string FontManager::ellipsize(FontWeight weight, float virtual_px, const st
     float dots_w = measure_width(weight, virtual_px, dots);
     if (dots_w >= max_width) return dots;
 
-    int phys = std::max(10, static_cast<int>(std::lround(virtual_px * dpi_scale_)));
+    int phys = pixel_size(virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return utf8;
     float inv_scale = 1.0f / dpi_scale_;
@@ -236,7 +247,7 @@ void FontManager::draw_text(
     float max_width) {
     if (utf8.empty()) return;
     std::string text = max_width > 0.0f ? ellipsize(weight, virtual_px, utf8, max_width) : utf8;
-    int phys = std::max(10, static_cast<int>(std::lround(virtual_px * dpi_scale_)));
+    int phys = pixel_size(virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return;
 
@@ -278,7 +289,7 @@ void FontManager::draw_text_rotated(
     float max_width) {
     if (utf8.empty()) return;
     std::string text = max_width > 0.0f ? ellipsize(weight, virtual_px, utf8, max_width) : utf8;
-    int phys = std::max(10, static_cast<int>(std::lround(virtual_px * dpi_scale_)));
+    int phys = pixel_size(virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return;
 

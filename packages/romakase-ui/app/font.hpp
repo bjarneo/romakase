@@ -35,6 +35,7 @@ public:
 
     bool init(const std::string& fonts_dir);
     void set_dpi_scale(float scale);
+    float readability_boost() const;
 
     float measure_width(FontWeight weight, float virtual_px, const std::string& utf8);
     std::string ellipsize(FontWeight weight, float virtual_px, const std::string& utf8, float max_width);
@@ -62,6 +63,7 @@ public:
         float max_width = 0.0f);
 
 private:
+    int pixel_size(float virtual_px) const;
     struct Glyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
         int w = 0, h = 0;

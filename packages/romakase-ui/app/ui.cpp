@@ -48,7 +48,7 @@ struct PickerGeom {
     int side_slots; // 3 on 16:9, 2 on 4:3, 1 on 1:1
 };
 
-PickerGeom compute_picker_geom(float vw) {
+PickerGeom compute_picker_geom(float vw, float boost) {
     PickerGeom g;
     g.cx = vw * 0.5f;
     if (vw < 1260.0f) {
@@ -73,6 +73,9 @@ PickerGeom compute_picker_geom(float vw) {
         g.gap = 16.0f;
         g.side_slots = 3;
     }
+    g.card_w *= 1 + 0.08f * boost;
+    g.card_h *= 1 + 0.08f * boost;
+    g.slice_h *= 1 + 0.08f * boost;
     // Keep a complete outer slice on 16:10 panels and widen it on wide TVs.
     g.slice_w = (vw - g.card_w - 2 * g.gap * g.side_slots -
                  GlRenderer::SLOPE * g.slice_h - 64) / (2 * g.side_slots);
@@ -1010,16 +1013,17 @@ void RomakaseUi::render_top_bar(double now_sec) {
 
     constexpr float y = kHeaderH / 2;
     renderer_.draw_full_rule(kHeaderH, 1.0f, sc.muted);
-    renderer_.draw_wordmark(margin, y, 40, sc.bright_fg, sc.accent, sc.muted, false, true);
+    const float boost = fonts_.readability_boost();
+    renderer_.draw_wordmark(margin, y, 40 + 8 * boost, sc.bright_fg, sc.accent, sc.muted, false, true);
     const bool games = view_ == ViewMode::Gamelist;
     const char* section = !games ? "Systems" : favorites_only_ ? "Favorites" : "Games";
-    fonts_.draw_text(renderer_, FontWeight::Bold, 28, section, margin + 68, y, sc.bright_fg);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, section, margin + 68 + 12 * boost, y, sc.bright_fg);
 
     std::time_t t = std::time(nullptr);
     std::tm tm{};
     localtime_r(&t, &tm);
     char clock_buf[32]{};
-    std::strftime(clock_buf, sizeof(clock_buf), "%a %d %b  %H:%M", &tm);
+    std::strftime(clock_buf, sizeof(clock_buf), vw < 1260 && boost > 0 ? "%H:%M" : "%a %d %b  %H:%M", &tm);
     fonts_.draw_text(renderer_, FontWeight::Medium, 25, clock_buf, vw / 2, y, sc.fg, TextAlign::Center);
 
     float right = vw - margin;
@@ -1043,39 +1047,41 @@ void RomakaseUi::render_top_bar(double now_sec) {
         draw_icon(renderer_, kPad, right - fonts_.measure_width(FontWeight::Medium, 25, count) - 62, y, 24, sc.fg);
         right -= fonts_.measure_width(FontWeight::Medium, 25, count) + 94;
     }
-    if (games && right > vw / 2 + 230) {
+    if (games && right > vw / 2 + 230 + 80 * boost) {
         const std::string count = std::to_string(favorite_count_);
         fonts_.draw_text(renderer_, FontWeight::Medium, 25, count, right, y, sc.fg, TextAlign::Right);
         draw_icon(renderer_, kStar, right - fonts_.measure_width(FontWeight::Medium, 25, count) - 42, y, 24, sc.fg);
     }
 }
 
-float RomakaseUi::draw_hint_pill(float x, float y, const std::string& cap, const std::string& label) {
+float RomakaseUi::draw_hint_pill(float x, float y, const std::string& cap, const std::string& label, bool measure) {
     const Scheme& sc = scheme();
     const bool compact = renderer_.vw() < 1500;
     const bool primary = cap == "A";
     const float cap_size = compact ? 21 : 22;
     const float label_size = compact ? 23 : 25;
     float cap_w = fonts_.measure_width(FontWeight::Bold, cap_size, cap);
-    float pill_w = std::max(36.0f, cap_w + 16.0f);
-    float pill_h = 36.0f;
+    float pill_h = 36.0f + 10 * fonts_.readability_boost();
+    float pill_w = std::max(pill_h, cap_w + 16.0f);
+    float label_x = x + pill_w + 10.0f;
+    float label_w = fonts_.measure_width(FontWeight::Medium, label_size, label);
+    float next = label_x + label_w + (compact ? 22 : 32);
+    if (measure) return next;
 
     renderer_.draw_rect(x, y - pill_h * 0.5f, pill_w, pill_h, primary ? sc.accent : sc.selection, 3.0f);
     fonts_.draw_text(renderer_, FontWeight::Bold, cap_size, cap,
                      x + pill_w * 0.5f, y, primary ? sc.bg : sc.bright_fg, TextAlign::Center);
 
-    float label_x = x + pill_w + 10.0f;
     fonts_.draw_text(renderer_, FontWeight::Medium, label_size, label,
                      label_x, y, primary ? sc.bright_fg : sc.fg, TextAlign::Left);
-    float label_w = fonts_.measure_width(FontWeight::Medium, label_size, label);
-    return label_x + label_w + (compact ? 22 : 32);
+    return next;
 }
 
 void RomakaseUi::render_bottom_bar() {
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
     const float margin = vw < 1500.0f ? 28.0f : 40.0f;
-    const bool compact = vw < 1400.0f;
+    const bool compact = vw < 1400.0f + 140 * fonts_.readability_boost();
 
     renderer_.draw_full_rule(kFooterY, 1.0f, sc.muted);
     float y = (kFooterY + GlRenderer::VH) / 2;
@@ -1133,11 +1139,14 @@ void RomakaseUi::render_bottom_bar() {
         if (count > 1 && !compact) x = draw_hint_pill(x, y, "←→", "Browse");
         x = draw_hint_pill(x, y, "Y", "Favorite");
         x = draw_hint_pill(x, y, "SELECT", favorites_only_ ? "All" : "Filter");
-        if (count > 1 && x + 395 < room) x = draw_hint_pill(x, y, "X", "Random");
-        if (systems_.size() > 1 && x + 420 < room) x = draw_hint_pill(x, y, "L/R", "System");
+        const float menu_width = draw_hint_pill(0, y, "START", "Menu", true);
+        if (count > 1 && draw_hint_pill(x, y, "X", "Random", true) + menu_width < room)
+            x = draw_hint_pill(x, y, "X", "Random");
+        if (systems_.size() > 1 && draw_hint_pill(x, y, "L/R", "System", true) + menu_width < room)
+            x = draw_hint_pill(x, y, "L/R", "System");
     }
-    draw_hint_pill(x, y, "START", "Menu");
-    if (count > 1 && x + 180 < room)
+    x = draw_hint_pill(x, y, "START", "Menu");
+    if (count > 1 && x < room)
         fonts_.draw_text(renderer_, FontWeight::Medium, 25, position, end, y, sc.fg, TextAlign::Right);
 }
 
@@ -1189,7 +1198,7 @@ void RomakaseUi::render_qr_modal() {
 
 void RomakaseUi::render_empty_state() {
     const Scheme& sc = scheme();
-    const PickerGeom geom = compute_picker_geom(renderer_.vw());
+    const PickerGeom geom = compute_picker_geom(renderer_.vw(), fonts_.readability_boost());
     Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.22f);
     Texture tex = textures_.get_async(scene_path("sushi-bar"), true, true);
 
@@ -1216,7 +1225,7 @@ void RomakaseUi::render_empty_state() {
 
 void RomakaseUi::render_system_view() {
     const Scheme& sc = scheme();
-    const PickerGeom geom = compute_picker_geom(renderer_.vw());
+    const PickerGeom geom = compute_picker_geom(renderer_.vw(), fonts_.readability_boost());
     const int n = static_cast<int>(systems_.size());
     Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.22f);
     Color slice_border = mix(sc.bg, sc.fg, 0.42f);
@@ -1289,11 +1298,11 @@ void RomakaseUi::render_system_view() {
     const bool built_in = cur.def.id == "romakase";
     Texture logo = built_in ? Texture{} : textures_.get_async(logo_path(cur.def.logo), false, true);
     if (built_in) {
-        renderer_.draw_wordmark(geom.cx, kTitleY + slide_y, 64, logo_col,
+        renderer_.draw_wordmark(geom.cx, kTitleY + slide_y, 64 + 10 * fonts_.readability_boost(), logo_col,
                                 sc.accent.with_alpha(meta_alpha_), sc.muted.with_alpha(meta_alpha_), true);
     } else if (logo.id && logo.width > 0 && logo.height > 0) {
-        float max_w = std::min(520.0f, renderer_.vw() * 0.55f);
-        float max_h = 74.0f;
+        float max_w = std::min(520.0f + 80 * fonts_.readability_boost(), renderer_.vw() * 0.55f);
+        float max_h = 74.0f + 10 * fonts_.readability_boost();
         float aspect = static_cast<float>(logo.width) / static_cast<float>(logo.height);
         float draw_w = max_h * aspect;
         float draw_h = max_h;
@@ -1317,7 +1326,7 @@ void RomakaseUi::render_system_view() {
 
 void RomakaseUi::render_gamelist_view() {
     const Scheme& sc = scheme();
-    const PickerGeom geom = compute_picker_geom(renderer_.vw());
+    const PickerGeom geom = compute_picker_geom(renderer_.vw(), fonts_.readability_boost());
     const auto& sys = systems_[selected_sys_];
     if (filtered_games_.empty()) return;
 
@@ -1413,7 +1422,7 @@ void RomakaseUi::render_wifi_page(float panel_x, float panel_w) {
         float cy = row_y + row_h * 0.5f;
         fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
                          net.ssid, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
-                         TextAlign::Left, panel_w - 318);
+                         TextAlign::Left, panel_w - 318 - 60 * fonts_.readability_boost());
 
         std::string right;
         if (net.active) right = "connected  ";
@@ -1457,7 +1466,7 @@ void RomakaseUi::render_bt_page(float panel_x, float panel_w) {
         float cy = row_y + row_h * 0.5f;
         fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
                          d.name, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
-                         TextAlign::Left, panel_w - 244);
+                         TextAlign::Left, panel_w - 244 - 40 * fonts_.readability_boost());
 
         std::string st = d.connected ? "connected" : (d.paired ? "paired" : "pair");
         fonts_.draw_text(renderer_, FontWeight::Medium, 23, st,
@@ -1526,7 +1535,7 @@ void RomakaseUi::render_menu_overlay() {
 
     renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.76f * t));
 
-    float panel_w = std::min(768.0f, vw * 0.82f);
+    float panel_w = std::min(768.0f + 160 * fonts_.readability_boost(), vw * 0.84f);
     float panel_x = vw - panel_w * t;
     renderer_.draw_rect(panel_x, 0, panel_w, kFooterY, sc.bg);
     renderer_.draw_rect(panel_x, 0, 2, kFooterY, sc.muted);
@@ -1560,8 +1569,9 @@ void RomakaseUi::render_menu_overlay() {
             Color lbl_col = focused ? sc.bright_fg : sc.fg;
             Color val_col = focused ? sc.bright_fg : mix(sc.fg, sc.bg, 0.13f);
 
-            fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
-                             menu_row_label(kind), panel_x + 36.0f, cy, lbl_col, TextAlign::Left);
+            const auto weight = focused ? FontWeight::Bold : FontWeight::Regular;
+            const auto label = menu_row_label(kind);
+            fonts_.draw_text(renderer_, weight, 25, label, panel_x + 36.0f, cy, lbl_col, TextAlign::Left);
 
             std::string val = menu_row_value(kind);
             if (!val.empty()) {
@@ -1579,8 +1589,9 @@ void RomakaseUi::render_menu_overlay() {
                     renderer_.draw_rect(sw_x + 38.0f, cy - 8.0f, 16.0f, 16.0f, sc.bright_fg);
                     right_x = sw_x - 14.0f;
                 }
+                const float label_end = panel_x + 36 + fonts_.measure_width(weight, 25, label);
                 fonts_.draw_text(renderer_, FontWeight::Medium, 24, shown,
-                                 right_x, cy, val_col, TextAlign::Right, 360);
+                                 right_x, cy, val_col, TextAlign::Right, right_x - label_end - 28);
             }
 
             row_y += row_h;

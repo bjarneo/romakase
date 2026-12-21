@@ -117,7 +117,7 @@ private:
     void render_osk_overlay();
     void render_toast(double now_sec);
 
-    float draw_hint_pill(float x, float y, const std::string& cap, const std::string& label);
+    float draw_hint_pill(float x, float y, const std::string& cap, const std::string& label, bool measure = false);
 
     Paths paths_;
     GlRenderer& renderer_;
