@@ -10,7 +10,7 @@ linux-firmware-intel linux-firmware-atheros linux-firmware-broadcom
 linux-firmware-mediatek linux-firmware-realtek linux-firmware-cirrus
 
 # Graphics (vulkan-virtio: Venus for VMs; software Vulkan stays out since
-# gamescope can't scan out from it and RetroArch would pick it over GL)
+# gamescope can't scan out from it)
 mesa vulkan-intel vulkan-radeon vulkan-icd-loader vulkan-virtio
 
 # Audio
@@ -19,9 +19,9 @@ pipewire pipewire-alsa pipewire-pulse wireplumber
 # Network & sharing
 networkmanager polkit bluez bluez-utils openssh
 
-# Frontend & emulation (cage: kiosk compositor fallback for GPUs gamescope
-# can't drive, see romakase-session)
-gamescope cage retroarch retroarch-assets-ozone libretro-shaders-slang love
+# Frontend, native player & emulation cores (cage: kiosk compositor fallback
+# for GPUs gamescope can't drive, see romakase-session)
+gamescope cage love
 libretro-snes9x libretro-mgba libretro-genesis-plus-gx libretro-mupen64plus-next
 libretro-nestopia libretro-beetle-pce-fast libretro-beetle-psx-hw
 

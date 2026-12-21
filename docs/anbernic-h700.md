@@ -92,25 +92,23 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 
 ## Performance defaults
 
-`overlay-h700/etc/profile.d/romakase-h700.sh` sets `ROMAKASE_HANDHELD=1` and `ROMAKASE_RA_VIDEO_DRIVER=gl`. These defaults prevent frame drops and audio crackles on the 2-core Mali-G31 GPU and quad-core Cortex-A53 CPU.
+`overlay-h700/etc/profile.d/romakase-h700.sh` sets `ROMAKASE_HANDHELD=1`. These defaults keep gameplay locked at 60 FPS with zero audio crackles on the 2-core Mali-G31 GPU and quad-core Cortex-A53 CPU.
 
 | Setting | H700 default | Reason |
 |---|---|---|
-| `video_driver` | `gl` | Arch Linux ARM builds RetroArch with OpenGL ES `gl` instead of `glcore`. |
-| `shader` | `sharp` | Multi-tap CRT shaders overload Mali-G31 on 16-bit systems such as SNES. |
-| `video_hard_sync` | `false` | `glFinish` every frame stalls the Panfrost tile-based GPU pipeline. |
-| `video_threaded` | `true` | Offloads frame presentation to another Cortex-A53 core. |
-| `audio_latency` | `64` | Prevents audio crackles under Wayland when frame times vary. |
+| Graphics API | OpenGL ES 3.0 | Native Panfrost GLES3 path in `romakase-ui` and `romakase-play` with zero `glFinish` stalls. |
+| `shader` | `sharp` | Single-pass zero-overhead presentation on Mali-G31; `crt` and `lcd` remain available live in the Game Menu. |
+| `audio_latency` | `64` ms | Prevents audio crackles under Wayland when frame times vary, paired with Dynamic Rate Control. |
+| `rewind_buffer_mb` | `32` MiB | Keeps rewind memory bounded on 1 GiB handhelds. |
+| PSX renderer | `software` | Consistent frame pacing on Mali-G31; overridable via `psx.core_opt.beetle_psx_hw_renderer`. |
 | CPU governor | `performance` | `romakase-h700-hwinit` locks CPU clocks high to avoid frame-pacing stutter. |
 | `MESA_EXTENSION_OVERRIDE` | disables `*_copy_image` | Avoids slow synchronous CPU untiling fallbacks on Mali-G31 Panfrost. |
 
-When `video_driver` is `gl`, `romakase-configgen` loads GLSL shader presets from `/usr/share/libretro/shaders` instead of Slang presets. The H700 image ships `crt/crt-easymode.glslp` and `handheld/lcd3x.glslp` from `libretro-shaders-glsl`.
-
-User settings in the `START` menu or `/userdata/system/romakase.conf` override the handheld defaults. To enable a shader on one system or change threaded video, edit `/userdata/system/romakase.conf`:
+User settings in the `START` menu, the in-game Game Menu, or `/userdata/system/romakase.conf` override the handheld defaults. To enable a shader on one system or change a core option, edit `/userdata/system/romakase.conf`:
 
 ```ini
 gba.shader=lcd
-snes.retroarch.video_threaded=false
+psx.core_opt.beetle_psx_hw_cd_fastload=4x
 ```
 
 ## Controls on H700
@@ -118,15 +116,15 @@ snes.retroarch.video_threaded=false
 Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, North is `X`, and West is `Y`.
 
 - `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` using standard positional SDL mapping so in-game buttons match the printed labels on Nintendo and Sega systems.
-- `ROMAKASE_SWAP_AB=1` swaps the face buttons inside `romakase-ui` only, so physical `A` confirms, `B` goes back, `X` opens live game search, and `Y` toggles favorites.
+- `ROMAKASE_SWAP_AB=1` swaps the face buttons inside menus (`romakase-ui` and the in-game Game Menu) only, so physical `A` confirms, `B` goes back, `X` opens live game search, and `Y` toggles favorites.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
 - Both `START` and the dedicated `M` menu button open and close the settings overlay in `romakase-ui`.
-- In RetroArch cores, hold `SELECT` and press `START` to quit, `B` for the RetroArch menu, `R1` to save state, and `L1` to load state.
+- In games, press `M` (or hold `SELECT + B`) to open the native Romakase Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.
 
 ## Hardware notes
 
-- **Display and compositor:** The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs `romakase-ui` natively on OpenGL ES 3.0 under `cage` and configures RetroArch to use the `gl` OpenGL ES driver.
+- **Display and compositor:** The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
 - **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot when present in the custom kernel.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
 - **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume.

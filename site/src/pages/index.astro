@@ -33,7 +33,7 @@ const games = [
 type Key = string | { icon: 'left' | 'right' | 'up' | 'down'; label: string };
 const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
   { pad: ['START'], does: 'Quit to romakase-ui', keys: ['Enter'] },
-  { pad: ['A / south'], does: 'RetroArch menu', keys: ['Z'] },
+  { pad: ['A / south'], does: 'Game Menu', keys: ['Z'] },
   { pad: ['R1'], does: 'Save state', keys: ['W'] },
   { pad: ['L1'], does: 'Load state', keys: ['Q'] },
   { pad: [{ icon: 'up', label: 'D-pad up' }, { icon: 'down', label: 'D-pad down' }], does: 'Next / previous state slot', keys: [{ icon: 'up', label: 'Up' }, { icon: 'down', label: 'Down' }] },
@@ -224,7 +224,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
       <div class="wrap sec-grid">
         <div class="sec-head">
           <h2 id="ctl-h">Controls</h2>
-          <p class="lede">In RetroArch, hold <span class="kcap">SELECT</span> and press a button. On a keyboard, hold right Shift instead.</p>
+          <p class="lede">In games, hold <span class="kcap">SELECT</span> and press a button. On a keyboard, hold right Shift instead.</p>
         </div>
 
         <div class="ctl">
@@ -359,7 +359,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
       <div>
         <h2 class="foot-h">Credits</h2>
         <ul class="credits">
-          <li><a class="link" href="https://www.retroarch.com">RetroArch</a> and the <a class="link" href="https://www.libretro.com">libretro</a> cores</li>
+          <li>The <a class="link" href="https://www.libretro.com">libretro</a> emulation cores, hosted natively by <code class="ic">romakase-play</code></li>
           <li><a class="link" href="https://love2d.org/">LÖVE</a> for the original games</li>
           <li><a class="link" href="https://www.libsdl.org">SDL2</a>, powering <code class="ic">romakase-ui</code></li>
           <li>Console logos from the <a class="link" href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a class="link" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a></li>

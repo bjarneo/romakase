@@ -1,18 +1,18 @@
 # Romakase "omakase" defaults — the chef's choice for every system.
 #
 # Installed to /usr/share/romakase/defaults.yml by the romakase-configgen
-# package and resolved by romakase-configgen in three layers (last wins):
+# package and resolved by romakase-play / romakase-configgen in three layers (last wins):
 #
 #   1. global:                 (this file)
 #   2. systems.<name>:          (this file)
-#   3. /userdata/system/romakase.conf  — `global.<key>=value`, then `<system>.<key>=value`
+#   3. /userdata/system/romakase.conf  — `global.<key>=value`, then `<system>.<key>=value`,
+#                                        then `<system>["<rom file>"].<key>=value`
 #
-# Any key under `retroarch:` is written verbatim into the generated
-# RetroArch config, so power users can reach every RetroArch option with
-# e.g. `snes.retroarch.video_smooth=true` in romakase.conf.
+# Power users can override any libretro core option with
+# `<system>.core_opt.<option>=<value>` in romakase.conf or live from the in-game Game Menu.
 
 global:
-  # crt | lcd | sharp | /absolute/path/to/preset.slangp
+  # crt | lcd | sharp | /absolute/path/to/shader.glsl
   shader: sharp
   # integer: pixel-perfect integer scale
   # fit:     largest size that keeps the aspect ratio
@@ -22,12 +22,19 @@ global:
   aspect: core
   # Bilinear filtering on top of the shader.
   smooth: false
-  # Frames of run-ahead latency reduction (0 disables).
+  # Frames of run-ahead latency reduction (0 disables, software cores only).
   runahead: 0
   rewind: false
   # Resume where you left off: auto save on exit, auto load on start.
   autosave: true
   show_fps: false
+
+  # Native player runtime tuning
+  player:
+    vsync: true
+    audio_latency: 48
+    fast_forward_rate: 4
+    rewind_buffer_mb: 64
 
   # Hotkeys. Hold `enable` and press the second button. Button names follow
   # the SDL GameController layout (south/east/west/north = A/B/X/Y on Xbox
@@ -45,36 +52,6 @@ global:
     screenshot: north
     pause: west
 
-  retroarch:
-    video_driver: vulkan
-    video_fullscreen: "true"
-    video_vsync: "true"
-    video_threaded: "false"
-    video_max_swapchain_images: "2"
-    video_hard_sync: "true"
-    video_hard_sync_frames: "0"
-    video_shader_watch_files: "false"
-    audio_driver: pipewire
-    audio_latency: "48"
-    input_joypad_driver: sdl2
-    input_autodetect_enable: "true"
-    menu_driver: ozone
-    desktop_menu_enable: "false"
-    ozone_menu_color_theme: "1"          # Basic Black
-    menu_show_core_updater: "false"
-    menu_show_online_updater: "false"
-    pause_nonactive: "false"
-    config_save_on_exit: "false"
-    notification_show_autoconfig: "false"
-    video_font_size: "24"
-    input_menu_toggle: f1
-    input_exit_emulator: escape
-    quit_press_twice: "false"            # SELECT + START quits on the first press
-    input_save_state: f2
-    input_load_state: f4
-    input_toggle_fast_forward: space
-    input_screenshot: f8
-
 systems:
   # Romakase Originals (built-in LÖVE games)
   romakase:
@@ -87,12 +64,33 @@ systems:
     theme: romakase
 
   # Nintendo
-  nes:          { core: nestopia,          shader: crt }
-  famicom:      { core: nestopia,          shader: crt }
-  fds:          { core: nestopia,          shader: crt }
+  nes:
+    core: nestopia
+    shader: crt
+    core_options:
+      nestopia_blargg_ntsc_filter: disabled
+  famicom:
+    core: nestopia
+    shader: crt
+    core_options:
+      nestopia_blargg_ntsc_filter: disabled
+  fds:
+    core: nestopia
+    shader: crt
+    core_options:
+      nestopia_blargg_ntsc_filter: disabled
   snes:         { core: snes9x,            shader: crt }
   sfc:          { core: snes9x,            shader: crt }
-  n64:          { core: mupen64plus_next,  shader: sharp, scaling: fit, aspect: "4:3" }
+  n64:
+    core: mupen64plus_next
+    shader: sharp
+    scaling: fit
+    aspect: "4:3"
+    core_options:
+      mupen64plus-cpucore: dynamic_recompiler
+      mupen64plus-rdp-plugin: gliden64
+      mupen64plus-rsp-plugin: hle
+      mupen64plus-43screensize: 960x720
   gb:           { core: mgba,              shader: lcd }
   gbc:          { core: mgba,              shader: lcd }
   gba:          { core: mgba,              shader: lcd }
@@ -113,4 +111,10 @@ systems:
   tg-cd:        { core: mednafen_pce_fast, shader: crt }
 
   # Sony
-  psx:          { core: mednafen_psx_hw,   shader: sharp, scaling: fit, aspect: "4:3" }
+  psx:
+    core: mednafen_psx_hw
+    shader: sharp
+    scaling: fit
+    aspect: "4:3"
+    core_options:
+      beetle_psx_hw_cd_access_method: async

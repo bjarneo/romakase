@@ -9,7 +9,7 @@ OWNER=romakase:romakase
 # Fast path: only create missing base directories to avoid redundant chown/stat on every boot.
 missing_base=()
 for d in "$U/roms" "$U/bios" "$U/saves" "$U/states" "$U/screenshots" "$U/media" \
-         "$U/system" "$U/system/retroarch"; do
+         "$U/system" "$U/system/core-options"; do
   [[ -d "$d" ]] || missing_base+=("$d")
 done
 if ((${#missing_base[@]})); then

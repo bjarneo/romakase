@@ -121,12 +121,6 @@ install -d -m 0755 /userdata
 awk '/^systems:/{s=1;next} s && /^[^ ]/{s=0} s && /^  [A-Za-z0-9_-]+:/{sub(/^  /,"");sub(/:.*/,"");print}' \
   /usr/share/romakase/defaults.yml >/usr/share/romakase/systems.list
 
-# Reuse JetBrains Mono for RetroArch Ozone pause menu (saves 5 MiB of Noto Sans).
-if [[ -d /usr/share/retroarch/assets/ozone ]]; then
-  ln -sf /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf /usr/share/retroarch/assets/ozone/regular.ttf
-  ln -sf /usr/share/fonts/TTF/JetBrainsMono-Bold.ttf /usr/share/retroarch/assets/ozone/bold.ttf
-fi
-
 # Grant CAP_SYS_NICE to gamescope for real-time compositor/compute scheduling.
 if [[ -x /usr/bin/gamescope ]]; then
   setcap cap_sys_nice=eip /usr/bin/gamescope

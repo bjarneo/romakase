@@ -1,8 +1,8 @@
 # Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-ui
 pkgver=1.0.0
-pkgrel=10
-pkgdesc="Native SDL2 and OpenGL ES 3.0 console frontend, configgen, and web drop server for Romakase"
+pkgrel=11
+pkgdesc="Native SDL2 and OpenGL console frontend, libretro runner, configgen, and web drop server for Romakase"
 arch=('x86_64' 'aarch64')
 url="https://github.com/bjarneo/romakase"
 license=('MIT')
@@ -10,6 +10,7 @@ depends=(
   'sdl2'
   'mesa'
   'freetype2'
+  'libarchive'
   'libwebp'
   'libpng'
   'libjpeg-turbo'
@@ -34,6 +35,7 @@ build() {
 
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  ln -s romakase-ui "$pkgdir/usr/bin/romakase-play"
   ln -s romakase-ui "$pkgdir/usr/bin/romakase-configgen"
   ln -s romakase-ui "$pkgdir/usr/bin/romakase-webdrop"
 

@@ -129,8 +129,8 @@ contain games.
 ### 5. Add BIOS files
 
 Some systems need BIOS (firmware) files. Put them in `/userdata/bios/`. For
-example, PlayStation uses a file such as `scph5501.bin`. RetroArch looks for
-BIOS files in this folder.
+example, PlayStation uses a file such as `scph5501.bin`. `romakase-play`
+passes this directory to every libretro core.
 
 ### Default login and security
 
@@ -155,8 +155,8 @@ To turn off SSH or Web Drop, set `system.ssh.enabled=0` or
 ## Supported systems
 
 Each row is one folder under `/userdata/roms/`. The core is the libretro
-core that runs the games. A libretro core is an emulator built as a plug-in
-for RetroArch. The shader is the visual filter applied on top of the game.
+core that runs the games inside Romakase's native player (`romakase-play`).
+The shader is the built-in visual filter applied on top of the game.
 All values come from [`config/defaults.yml`](config/defaults.yml).
 
 | Folder | Group | Core | Shader | Other defaults |
@@ -184,13 +184,13 @@ All values come from [`config/defaults.yml`](config/defaults.yml).
 | `tg-cd` | NEC | `mednafen_pce_fast` | `crt` | |
 | `psx` | Sony | `mednafen_psx_hw` | `sharp` | `scaling: fit`, `aspect: 4:3` |
 
-The three shader names map to these presets:
+The three built-in shader names map to these native GLSL shaders:
 
-| Shader | Preset | Look |
-|---|---|---|
-| `crt` | `shaders_slang/crt/crt-easymode.slangp` | CRT TV |
-| `lcd` | `shaders_slang/handheld/lcd3x.slangp` | handheld LCD grid |
-| `sharp` | none | raw pixels |
+| Shader | Look |
+|---|---|
+| `crt` | CRT TV scanlines and phosphor grille |
+| `lcd` | handheld LCD RGB subpixel grid |
+| `sharp` | razor-sharp pixels (anti-shimmer in `fit` mode) |
 
 Every system also uses the global defaults unless the table says otherwise:
 integer scaling, the core's own aspect ratio, no smoothing, no run-ahead, no
@@ -200,26 +200,28 @@ Only the cores above ship in the image.
 
 ## Controls
 
-`romakase-ui` handles menu navigation. In a game, RetroArch handles input. Romakase
-sets up gamepads with the SDL GameController layout, so button positions
-are the same on every pad that SDL knows. "South, east, west, north" mean the
-four face buttons by position. On an Xbox pad they are A, B, X and Y.
+`romakase-ui` handles menu navigation and `romakase-play` handles gameplay and
+the Omarchy-styled in-game Game Menu. Romakase sets up gamepads with the SDL
+GameController layout, so button positions are the same on every pad that SDL
+knows. "South, east, west, north" mean the four face buttons by position. On an
+Xbox pad they are A, B, X and Y.
 
 ### In-game hotkeys
 
 Hold **SELECT** and press a second button. On a keyboard, hold **Right
-Shift** instead.
+Shift** instead. On Anbernic H700 handhelds, the dedicated **M** button also
+opens the Game Menu directly.
 
 | Action | Gamepad (hold SELECT) | Keyboard (hold Right Shift) |
 |---|---|---|
 | Quit to `romakase-ui` | START | Enter |
-| RetroArch menu | A (south) | Z |
-| Save state | R1 | W |
-| Load state | L1 | Q |
+| Game Menu | A (south) / M | Z (or F1 / Esc) |
+| Save state | R1 | W (or F2) |
+| Load state | L1 | Q (or F4) |
 | Next / previous state slot | D-pad up / down | Up / Down |
-| Fast-forward | D-pad right | Right |
+| Fast-forward | D-pad right | Right (or Space) |
 | Rewind (only if `rewind=true`) | D-pad left | Left |
-| Screenshot | Y (north) | S |
+| Screenshot | Y (north) | S (or F8) |
 | Pause | X (west) | A |
 
 ### Keyboard mirror
@@ -234,8 +236,8 @@ The keyboard works as player 1's pad:
 | Q, W | L1, R1 |
 | Arrow keys | D-pad |
 
-So Right Shift + Enter quits a game, and Right Shift + Z opens the RetroArch
-menu.
+So Right Shift + Enter quits a game, and Right Shift + Z (or F1) opens the
+Game Menu.
 
 To change a hotkey, set `hotkeys.<action>=<button>` in
 [`romakase.conf`](#settings). Button names are `south`, `east`, `west`,
@@ -286,8 +288,8 @@ launch it reads three layers. A later layer overrides an earlier one:
    `global.<key>` applies first, then `<system>.<key>`, then
    `<system>["<rom file>"].<key>` for one game.
 
-Then it writes a RetroArch config to `/tmp/retroarch-romakase.cfg` and starts
-RetroArch with the right core and shader.
+Then it launches `romakase-play` (or `love` for `.love` originals) directly with
+the resolved core, shader, hotkeys, and core options.
 
 ### Example
 
@@ -298,8 +300,8 @@ global.shader=crt
 gba.shader=sharp
 # One game: one frame of run-ahead
 snes["Chrono Trigger.sfc"].runahead=1
-# Any RetroArch option, passed through as-is
-global.retroarch.video_frame_delay_auto=true
+# Any libretro core option
+psx.core_opt.beetle_psx_hw_internal_resolution=2x
 
 # Wi-Fi (applied at boot)
 wifi.enabled=1
@@ -311,17 +313,19 @@ wifi.key=secret
 
 | Key | Values | Meaning |
 |---|---|---|
-| `shader` | `crt`, `lcd`, `sharp`, or an absolute `.slangp` path | visual filter |
+| `shader` | `crt`, `lcd`, `sharp`, or an absolute `.glsl` path | visual filter |
 | `scaling` | `integer`, `fit`, `stretch` | how the picture fills the screen |
 | `aspect` | `core`, `4:3`, `16:9`, `8:7`, `square`, `full` | aspect ratio |
 | `smooth` | `true`, `false` | bilinear filtering |
+| `vsync` | `true`, `false` | sync swap to display refresh |
 | `runahead` | `0` to `4` | frames of run-ahead (lower input lag) |
 | `rewind` | `true`, `false` | allow rewind |
 | `autosave` | `true`, `false` | save on exit, load on start |
 | `show_fps` | `true`, `false` | show frame rate |
+| `audio_latency` | `16` to `200` | target audio buffer in ms |
 | `core` | libretro core name | override the core |
 | `hotkeys.<action>` | button name | see [Controls](#controls) |
-| `retroarch.<option>` | any value | raw RetroArch option |
+| `core_opt.<option>` | any value | libretro core option |
 
 Game settings apply the next time a game starts. These system keys apply at
 the next boot:
@@ -346,7 +350,7 @@ To check what a game will get without starting it, run:
 romakase-configgen --system snes --rom /userdata/roms/snes/game.sfc --dry-run
 ```
 
-It prints the resolved RetroArch config and the command it would run.
+It prints the resolved player config and the command it would run.
 
 ## How it works
 
@@ -381,7 +385,7 @@ screenshots/          screenshots
 media/                optional scraped artwork (<system>/covers, screenshots, ...)
 system/romakase.conf  your settings
 system/state.json     play history and favorites
-system/retroarch/     RetroArch core options and remaps (~/.config/retroarch points here)
+system/core-options/  per-core libretro options saved from the Game Menu
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
 system/ssh            SSH host keys       (bind-mounted to /etc/ssh/host_keys)
@@ -408,7 +412,7 @@ UEFI firmware
        └─ getty on tty1, autologin as romakase
             └─ romakase-session
                  └─ gamescope -f -- romakase-ui (or cage -d -s -- romakase-ui)
-                      └─ romakase-configgen → retroarch
+                      └─ romakase-configgen → romakase-play (or love)
 ```
 
 - **systemd-boot** is the boot loader. It has two entries: **Romakase** and
@@ -421,12 +425,12 @@ UEFI firmware
 - **cage** is a minimal kiosk compositor that works on almost any display.
   `romakase-session` uses it when gamescope exits within 20 seconds of start,
   as it does in most VMs and on GPUs that gamescope cannot drive. The
-  fallback stays on until the next boot. Under cage, RetroArch uses the
-  `glcore` video driver instead of `vulkan`.
+  fallback stays on until the next boot.
 - When you quit `romakase-ui`, the login ends and autologin starts it again.
 
-`romakase-ui` launches every game through `romakase-configgen`, releasing
-controllers and audio while RetroArch runs and resuming cleanly on exit.
+`romakase-ui` launches every game through `romakase-configgen` /
+`romakase-play`, releasing controllers and audio while the game runs and
+resuming cleanly on exit.
 
 ### Saving system changes: `romakase-save-overlay`
 
@@ -655,14 +659,14 @@ The tools in `overlay-rootfs/usr/local/bin/`:
 | `romakase-save-overlay` | save or discard the RAM layer |
 | `romakase-update` | install, inspect or roll back system updates |
 
-`romakase-configgen` and `romakase-webdrop` are symlinks to `/usr/bin/romakase-ui`.
+`romakase-play`, `romakase-configgen`, and `romakase-webdrop` are symlinks to `/usr/bin/romakase-ui`.
 
 ## Credits and licences
 
 Romakase builds on the work of these projects:
 
-- **[RetroArch](https://www.retroarch.com/) and libretro cores**: the emulator
-  front end and the cores listed in [Supported systems](#supported-systems).
+- **[libretro](https://www.libretro.com/) cores**: the emulator cores listed in
+  [Supported systems](#supported-systems), hosted natively by `romakase-play`.
   Each core keeps its own licence.
 - **[LÖVE](https://love2d.org/)**: the Lua game engine
   that runs the built-in Romakase original games.

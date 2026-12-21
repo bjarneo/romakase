@@ -69,9 +69,7 @@ stage_repo() {
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
         base-devel cmake pkgconf git python python-yaml \
-        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile \
-        wayland wayland-protocols alsa-lib dbus fontconfig libdrm \
-        libpipewire libpulse libxkbcommon openssl xz zlib >/dev/null
+        sdl2 extra/mesa freetype2 libarchive libwebp libpng libjpeg-turbo libsndfile >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/web-repo
@@ -102,7 +100,6 @@ stage_repo() {
         "
       }
 
-      build_as_builder retroarch
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
       build_as_builder romakase-games
@@ -149,7 +146,6 @@ SigLevel = Optional TrustAll
 NoExtract = usr/share/doc/* usr/share/man/* usr/share/gtk-doc/* usr/share/info/* usr/include/*
 NoExtract = usr/share/locale/* !usr/share/locale/en_US/* !usr/share/locale/locale.alias
 NoExtract = usr/share/qt6/translations/* usr/share/gir-1.0/* usr/lib/cmake/* usr/lib/pkgconfig/*
-NoExtract = usr/share/retroarch/assets/xmb/* usr/share/retroarch/assets/ozone/regular.ttf usr/share/retroarch/assets/ozone/bold.ttf
 NoExtract = usr/share/fonts/TTF/JetBrainsMono* !usr/share/fonts/TTF/JetBrainsMono-Regular.ttf !usr/share/fonts/TTF/JetBrainsMono-Medium.ttf !usr/share/fonts/TTF/JetBrainsMono-Bold.ttf
 NoExtract = usr/share/terminfo/* !usr/share/terminfo/x/xterm* !usr/share/terminfo/l/linux !usr/share/terminfo/v/vt100 !usr/share/terminfo/v/vt220 !usr/share/terminfo/d/dumb
 NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/oui.txt usr/share/kbd/* usr/share/libwacom/* usr/share/iana-etc/port-numbers.iana
@@ -172,7 +168,7 @@ EOF
         systemd systemd-sysvcompat dbus-broker-units shadow sudo
         seatd extra/mesa cage
         pipewire pipewire-alsa pipewire-pulse wireplumber
-        retroarch retroarch-assets-ozone love
+        love
         libretro-nestopia libretro-snes9x libretro-mgba libretro-genesis-plus-gx
         ttf-jetbrains-mono
         romakase-ui romakase-configgen romakase-theme romakase-games
@@ -180,12 +176,6 @@ EOF
 
       echo "==> web-rootfs: pacstrap (${#PKGS[@]} packages)"
       pacstrap -C /work/web-pacman.conf -c -G -M "$ROOTFS" "${PKGS[@]}"
-
-      # Reuse JetBrains Mono for RetroArch Ozone pause menu (saves 5 MiB).
-      if [[ -d "$ROOTFS/usr/share/retroarch/assets/ozone" ]]; then
-        ln -sf /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf "$ROOTFS/usr/share/retroarch/assets/ozone/regular.ttf"
-        ln -sf /usr/share/fonts/TTF/JetBrainsMono-Bold.ttf "$ROOTFS/usr/share/retroarch/assets/ozone/bold.ttf"
-      fi
 
       # Unkernel browser VM identification
       printf "romakase\n" >"$ROOTFS/usr/lib/kw-distro"
@@ -332,7 +322,7 @@ install -d -o romakase -g romakase \
   /userdata /userdata/{roms,bios,saves,states,screenshots,media,system} \
   /userdata/roms/{romakase,nes,snes,gbc,gba,megadrive} \
   /userdata/media/romakase/screenshots \
-  /userdata/system/retroarch
+  /userdata/system/core-options
 if [[ -d /usr/share/romakase/games ]]; then
   for cart in /usr/share/romakase/games/*.love; do
     [[ -f "$cart" ]] && ln -sfn "$cart" "/userdata/roms/romakase/$(basename "$cart")"
@@ -344,9 +334,6 @@ if [[ -d /usr/share/romakase/games ]]; then
   done
   chown -hR romakase:romakase /userdata/roms/romakase /userdata/media/romakase
 fi
-mkdir -p /home/romakase/.config
-ln -sfn /userdata/system/retroarch /home/romakase/.config/retroarch
-chown -h romakase:romakase /home/romakase/.config /home/romakase/.config/retroarch
 
 cat >/userdata/system/romakase.conf <<CONF
 # Romakase Web Demo defaults (tuned for WebGL2 virgl + Web Audio in a browser tab)
@@ -354,24 +341,13 @@ ui.scheme=tokyo-night
 global.shader=sharp
 global.scaling=fit
 global.autosave=false
-global.retroarch.video_driver=gl
-global.retroarch.video_context_driver=wayland
-global.retroarch.input_driver=wayland
-global.retroarch.desktop_menu_enable=false
-global.retroarch.video_threaded=false
-global.retroarch.video_hard_sync=false
-global.retroarch.video_vsync=false
-global.retroarch.audio_latency=96
-global.retroarch.audio_driver=sdl2
-global.retroarch.microphone_driver=null
-global.retroarch.midi_driver=null
-global.retroarch.camera_driver=null
-global.retroarch.location_driver=null
+global.vsync=false
+global.audio_latency=96
 CONF
 chown romakase:romakase /userdata/system/romakase.conf
 
 # Verify core binaries have no missing shared libs
-for bin in /usr/bin/cage /usr/bin/romakase-ui /usr/bin/retroarch /usr/bin/seatd /usr/bin/pipewire; do
+for bin in /usr/bin/cage /usr/bin/romakase-ui /usr/bin/seatd /usr/bin/pipewire; do
   if ldd "$bin" 2>&1 | grep -q "not found"; then
     echo "ERROR: broken lib in $bin:"
     ldd "$bin" | grep "not found"

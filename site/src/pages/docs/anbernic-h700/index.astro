@@ -215,7 +215,7 @@ const boards = [
     <section id="hardware" class="doc-sec" aria-labelledby="hardware-h">
       <h2 id="hardware-h">Hardware notes</h2>
       <ul class="doc-list">
-        <li><strong>Display and compositor:</strong> The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs <code class="ic">romakase-ui</code> natively on OpenGL ES 3.0 under <code class="ic">cage</code> and sets RetroArch to the <code class="ic">gl</code> OpenGL ES driver.</li>
+        <li><strong>Display and compositor:</strong> The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs both <code class="ic">romakase-ui</code> and <code class="ic">romakase-play</code> natively on OpenGL ES 3.0 under <code class="ic">cage</code>.</li>
         <li><strong>Audio:</strong> <code class="ic">romakase-h700-hwinit.service</code> sets the H616 <code class="ic">sun4i-codec</code> mixer to audible levels at boot (<code class="ic">DAC</code> and <code class="ic">Line Out</code> at 100%, <code class="ic">Speaker</code> on).</li>
         <li><strong>Volume keys:</strong> <code class="ic">romakase-h700-keys.service</code> maps the hardware Volume Up and Volume Down buttons to PipeWire volume.</li>
         <li><strong>Kernel panels:</strong> Stock Arch Linux ARM <code class="ic">linux-aarch64</code> includes upstream H700 DTBs for RG35XX models. Full LCD output on boards or panel revisions that need out-of-tree Allwinner DE33 or MIPI DSI patches requires a patched kernel through <code class="ic">H700_KERNEL_DIR</code>.</li>

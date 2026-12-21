@@ -1,14 +1,14 @@
 # Maintainer: Romakase <https://github.com/romakase/romakase>
-# Omakase defaults and config templates. The launcher binary itself
-# (/usr/bin/romakase-configgen) is provided by romakase-ui.
+# Omakase defaults and config templates. The launcher/player binaries
+# (/usr/bin/romakase-configgen, /usr/bin/romakase-play) are provided by romakase-ui.
 pkgname=romakase-configgen
 pkgver=1.0.0
-pkgrel=5
-pkgdesc="Romakase omakase defaults and RetroArch config generator data"
+pkgrel=6
+pkgdesc="Romakase omakase defaults and player config templates"
 arch=('any')
 url="https://github.com/romakase/romakase"
 license=('MIT')
-depends=('retroarch')
+depends=()
 options=('!debug')
 source=('defaults.yml' 'romakase.conf' 'userdata-readme.txt')
 sha256sums=('SKIP' 'SKIP' 'SKIP')

@@ -95,9 +95,7 @@ stage_repo() {
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
         base-devel cmake pkgconf git python python-yaml \
-        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile \
-        wayland wayland-protocols alsa-lib dbus fontconfig libdrm \
-        libpipewire libpulse libxkbcommon openssl xz zlib >/dev/null
+        sdl2 extra/mesa freetype2 libarchive libwebp libpng libjpeg-turbo libsndfile >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/h700/repo
@@ -128,7 +126,6 @@ stage_repo() {
         "
       }
 
-      build_as_builder retroarch
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
       build_as_builder romakase-games
@@ -318,11 +315,6 @@ install -d -m 0755 /userdata
 
 awk '\''/^systems:/{s=1;next} s && /^[^ ]/{s=0} s && /^  [A-Za-z0-9_-]+:/{sub(/^  /,"");sub(/:.*/,"");print}'\'' \
   /usr/share/romakase/defaults.yml >/usr/share/romakase/systems.list
-
-if [[ -d /usr/share/retroarch/assets/ozone ]]; then
-  ln -sf /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf /usr/share/retroarch/assets/ozone/regular.ttf
-  ln -sf /usr/share/fonts/TTF/JetBrainsMono-Bold.ttf /usr/share/retroarch/assets/ozone/bold.ttf
-fi
 
 unpack_zst_tree() {
   local base="$1" suffix="$2" ln target
@@ -531,7 +523,7 @@ EOF
       SKEL="$STAGE/share"
       install -d -o "${uid%:*}" -g "${uid#*:}" "$SKEL" \
         "$SKEL"/{roms,bios,saves,states,screenshots,media,system} \
-        "$SKEL"/system/retroarch
+        "$SKEL"/system/core-options
       install -d -m 0700 -o 0 -g 0 "$SKEL"/system/{nm-connections,bluetooth,ssh}
 
       mkfs.ext4 -q -F -L SHARE -m 0 -T default -E "root_owner=${uid}" \
