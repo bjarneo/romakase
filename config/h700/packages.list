@@ -1,0 +1,32 @@
+# Romakase runtime packages for Anbernic Allwinner H700 (aarch64).
+# Everything resolves from config/h700/pacman.conf, except [romakase]
+# packages built into out/h700/repo by scripts/build-h700.sh.
+
+# Base system and wireless firmware (RTL8821CS / Broadcom Wi-Fi and BT)
+base linux-aarch64 sudo
+linux-firmware-realtek linux-firmware-broadcom
+
+# Graphics (Mali-G31 MP2 uses Mesa Panfrost OpenGL ES 3.1 / GL 3.1)
+extra/mesa
+
+# Audio (alsa-utils initializes the H616 sun4i-codec mixer at boot)
+pipewire pipewire-alsa pipewire-pulse wireplumber alsa-utils
+
+# Network and sharing
+networkmanager polkit bluez bluez-utils openssh samba
+
+# Frontend and emulation (cage Wayland kiosk compositor; gamescope is omitted
+# because Mali-G31 does not expose the Vulkan extensions gamescope requires)
+cage retroarch retroarch-assets-ozone libretro-shaders-slang
+libretro-snes9x libretro-mgba libretro-genesis-plus-gx libretro-mupen64plus-next
+libretro-nestopia libretro-beetle-pce-fast libretro-beetle-psx-hw
+
+# Tooling
+python python-yaml foot btop jq
+squashfs-tools zstd cloud-guest-utils parted gptfdisk
+
+# Fonts
+ttf-jetbrains-mono terminus-font
+
+# Local [romakase] repo (out/h700/repo)
+romakase-ui romakase-configgen romakase-theme

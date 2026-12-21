@@ -21,6 +21,7 @@ configured system through this launcher.
 import argparse
 import copy
 import os
+import platform
 import re
 import shutil
 import sys
@@ -198,10 +199,11 @@ def retroarch_config(system, settings):
     for key, value in (settings.get("retroarch") or {}).items():
         cfg[key] = str(value)
     # In romakase-session's cage fallback there is no usable Vulkan device (that
-    # is why gamescope failed); the GL core driver works on every Mesa GPU and
-    # still runs slang shaders.
+    # is why gamescope failed). On x86_64, glcore works on every Mesa GPU and
+    # runs slang shaders. On ARM64 (such as Allwinner H700 Mali-G31 Panfrost),
+    # Arch Linux ARM builds RetroArch for OpenGL ES, which requires the gl driver.
     if os.environ.get("ROMAKASE_DISPLAY") == "cage" and cfg.get("video_driver") == "vulkan":
-        cfg["video_driver"] = "glcore"
+        cfg["video_driver"] = "glcore" if platform.machine() == "x86_64" else "gl"
 
     saves = f"{USERDATA}/saves/{system}"
     states = f"{USERDATA}/states/{system}"
@@ -256,6 +258,9 @@ def retroarch_config(system, settings):
             die(f"unknown hotkey button '{button}' for '{action}' ({', '.join(BUTTONS)})")
 
     shader = shader_path(settings.get("shader"))
+    # RetroArch's gl (OpenGL ES) driver cannot load .slangp shaders.
+    if cfg.get("video_driver") == "gl" and shader and shader.endswith(".slangp"):
+        shader = None
     cfg["video_shader_enable"] = ra_bool(bool(shader))
     return cfg, shader
 

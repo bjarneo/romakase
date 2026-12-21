@@ -12,9 +12,18 @@ set -euo pipefail
 
 BOOT=/run/romakase/boot
 STAGE=/userdata/system/.update
-ARTIFACTS=(vmlinuz-linux initramfs-romakase.img romakase.sfs)
+EXTLINUX="$BOOT/extlinux/extlinux.conf"
 ENTRY="$BOOT/loader/entries/romakase.conf"
 RECOVERY="$BOOT/loader/entries/romakase-recovery.conf"
+
+if [[ -f "$EXTLINUX" ]]; then
+  BOOTLOADER=extlinux
+  KERNEL=Image
+else
+  BOOTLOADER=systemd-boot
+  KERNEL=vmlinuz-linux
+fi
+ARTIFACTS=("$KERNEL" initramfs-romakase.img romakase.sfs)
 
 say() { printf 'romakase-update: %s\n' "$*"; }
 die() { printf 'romakase-update: %s\n' "$*" >&2; exit 1; }
@@ -33,8 +42,32 @@ trap cleanup EXIT
 # the current set (fresh installs). romakase.prev=1 makes the initramfs pick
 # romakase.sfs.prev, falling back to romakase.sfs if it is missing.
 write_recovery() {
-  local suffix="" a options
+  local suffix="" a options fdt
   for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] || { suffix=""; break; }; suffix=".prev"; done
+  if [[ "$BOOTLOADER" == extlinux ]]; then
+    options="$(sed -n '/^LABEL romakase$/,/^[[:space:]]*$/s/^[[:space:]]*APPEND[[:space:]]\+//p' "$EXTLINUX" 2>/dev/null | head -n1)"
+    fdt="$(sed -n '/^LABEL romakase$/,/^[[:space:]]*$/s/^[[:space:]]*FDT[[:space:]]\+//p' "$EXTLINUX" 2>/dev/null | head -n1)"
+    fdt="${fdt:-/dtb.img}"
+    cat >"$EXTLINUX" <<EOF
+TIMEOUT 10
+DEFAULT romakase
+
+LABEL romakase
+  MENU LABEL Romakase
+  LINUX /Image
+  INITRD /initramfs-romakase.img
+  FDT $fdt
+  APPEND $options
+
+LABEL romakase-recovery
+  MENU LABEL Romakase (Recovery)
+  LINUX /Image$suffix
+  INITRD /initramfs-romakase.img$suffix
+  FDT $fdt
+  APPEND $options romakase.prev=1 romakase.nooverlay=1
+EOF
+    return 0
+  fi
   options="$(sed -n 's/^options[[:space:]]\+//p' "$ENTRY" 2>/dev/null | head -n1)"
   cat >"$RECOVERY" <<EOF
 title   Romakase (Recovery)

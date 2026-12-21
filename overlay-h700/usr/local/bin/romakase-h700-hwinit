@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Hardware initialization for Anbernic Allwinner H700 handhelds.
+# Sets the H616 sun4i-codec mixer to audible defaults and ensures backlight is on.
+set -uo pipefail
+
+# Unmute and normalize the Allwinner H616 analog audio codec (defaults to -42 dB).
+if command -v amixer >/dev/null; then
+  for card in 0 1; do
+    if amixer -c "$card" scontrols 2>/dev/null | grep -qi "Line Out"; then
+      amixer -c "$card" -q sset 'DAC' 100% unmute 2>/dev/null || true
+      amixer -c "$card" -q sset 'Line Out' 100% unmute 2>/dev/null || true
+      amixer -c "$card" -q sset 'Line Out Source' 'Stereo' 2>/dev/null || true
+      amixer -c "$card" -q sset 'Speaker' on 2>/dev/null || true
+      break
+    fi
+  done
+fi
+
+# Ensure panel backlight is lit on boot if the driver initialized it to 0.
+for bl in /sys/class/backlight/*; do
+  [[ -d "$bl" && -r "$bl/max_brightness" && -w "$bl/brightness" ]] || continue
+  max_b="$(cat "$bl/max_brightness" 2>/dev/null || echo 0)"
+  cur_b="$(cat "$bl/brightness" 2>/dev/null || echo 0)"
+  if ((max_b > 0 && cur_b == 0)); then
+    echo $((max_b * 75 / 100)) >"$bl/brightness" 2>/dev/null || true
+  fi
+done

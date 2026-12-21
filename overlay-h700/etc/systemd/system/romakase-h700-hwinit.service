@@ -1,0 +1,12 @@
+[Unit]
+Description=Romakase Allwinner H700 hardware initialization
+After=systemd-udevd.service sound.target
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/romakase-h700-hwinit
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

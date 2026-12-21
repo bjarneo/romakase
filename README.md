@@ -46,6 +46,7 @@ Both images are real captures from Romakase running in QEMU.
 - [Settings](#settings)
 - [How it works](#how-it-works)
 - [Build from source](#build-from-source)
+- [Anbernic Allwinner H700](docs/anbernic-h700.md)
 - [Test in QEMU](#test-in-qemu)
 - [Repository layout](#repository-layout)
 - [Credits and licences](#credits-and-licences)
@@ -253,8 +254,8 @@ The theme has 12 colour schemes. Their palettes come from Omarchy's themes:
 To switch, open the ES-DE main menu and go to **UI Settings > Color
 scheme**.
 
-The theme supports 16:9 and 16:10 screens. To add other ES-DE themes, copy
-them into `/userdata/themes/`.
+The theme supports 16:9, 16:10, 4:3, 3:2 and 1:1 screens. To add other ES-DE
+themes, copy them into `/userdata/themes/`.
 
 ## Settings
 

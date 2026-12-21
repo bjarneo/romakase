@@ -1,0 +1,405 @@
+---
+import Base from '../../../layouts/Base.astro';
+import Brand from '../../../components/Brand.astro';
+import Shell from '../../../components/Shell.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const repo = 'https://github.com/bjarneo/romakase';
+const x = 'https://x.com/iamdothash';
+
+const boards = [
+  { id: 'rg35xx-plus', model: 'Anbernic RG35XX Plus', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-plus.dtb' },
+  { id: 'rg35xx-plus-rev6', model: 'Anbernic RG35XX Plus rev6 panel', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-plus-rev6-panel.dtb' },
+  { id: 'rg35xx-h', model: 'Anbernic RG35XX H', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-h.dtb' },
+  { id: 'rg35xx-h-rev6', model: 'Anbernic RG35XX H rev6 panel', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-h-rev6-panel.dtb' },
+  { id: 'rg35xx-sp', model: 'Anbernic RG35XX SP', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-sp.dtb' },
+  { id: 'rg35xx-sp-v2', model: 'Anbernic RG35XX SP v2 panel', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-sp-v2-panel.dtb' },
+  { id: 'rg35xx-2024', model: 'Anbernic RG35XX 2024', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-2024.dtb' },
+  { id: 'rg35xx-2024-rev6', model: 'Anbernic RG35XX 2024 rev6 panel', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-2024-rev6-panel.dtb' },
+  { id: 'rg35xx-pro', model: 'Anbernic RG35XX Pro', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-pro.dtb' },
+  { id: 'rg40xx-h', model: 'Anbernic RG40XX H', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg40xx-h.dtb' },
+  { id: 'rg40xx-v', model: 'Anbernic RG40XX V', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg40xx-v.dtb' },
+  { id: 'rg28xx', model: 'Anbernic RG28XX', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg28xx.dtb' },
+  { id: 'rg34xx', model: 'Anbernic RG34XX', screen: '3:2 · 720×480', dtb: 'sun50i-h700-anbernic-rg34xx.dtb' },
+  { id: 'rg34xx-sp', model: 'Anbernic RG34XX SP', screen: '3:2 · 720×480', dtb: 'sun50i-h700-anbernic-rg34xx-sp.dtb' },
+  { id: 'rgcubexx', model: 'Anbernic RG CubeXX', screen: '1:1 · 720×720', dtb: 'sun50i-h700-anbernic-rgcubexx.dtb' },
+];
+---
+<Base
+  title="Anbernic Allwinner H700 — Romakase Docs"
+  description="Build and flash Romakase on Anbernic Allwinner H700 handhelds including the RG35XX, RG40XX, RG28XX, RG34XX, and RG CubeXX series."
+>
+  <header class="doc-bar">
+    <nav class="wrap doc-nav" aria-label="Main">
+      <a href={base} class="doc-brand" aria-label="Romakase home"><Brand size="nav" /></a>
+      <ul class="doc-links">
+        <li><a href={base}>Home</a></li>
+        <li><a href={`${base}try/`}>Try in Browser</a></li>
+        <li><a href={repo}>GitHub</a></li>
+        <li><a href={x} aria-label="@iamdothash on X">X</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main class="wrap doc-main">
+    <header class="doc-hero">
+      <p class="doc-eyebrow">Docs · ARM64 Handhelds</p>
+      <h1>Anbernic Allwinner H700</h1>
+      <p class="doc-lede">
+        Romakase includes an <code class="ic">aarch64</code> build pipeline for Anbernic handhelds that use the Allwinner H700 SoC.
+        It builds an MBR microSD card image with mainline U-Boot, an Arch Linux ARM SquashFS root, and the native <code class="ic">romakase-ui</code> OpenGL ES 3.0 frontend.
+      </p>
+      <nav class="doc-toc" aria-label="On this page">
+        <a href="#models">Supported models</a>
+        <a href="#build">Build the image</a>
+        <a href="#flash">Flash and select DTB</a>
+        <a href="#layout">Disk layout</a>
+        <a href="#hardware">Hardware notes</a>
+      </nav>
+    </header>
+
+    <section id="models" class="doc-sec" aria-labelledby="models-h">
+      <h2 id="models-h">Supported models</h2>
+      <p>
+        Each model uses a specific device tree blob listed in <code class="ic">config/h700/boards.tsv</code>.
+        Pass any board ID below to <code class="ic">H700_BOARD</code> or <code class="ic">scripts/select-h700-board.sh</code>.
+      </p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Board ID</th>
+              <th>Model</th>
+              <th>Screen</th>
+              <th>DTB file</th>
+            </tr>
+          </thead>
+          <tbody>
+            {boards.map((b) => (
+              <tr>
+                <td><code class="ic">{b.id}</code></td>
+                <td>{b.model}</td>
+                <td>{b.screen}</td>
+                <td><code class="ic">{b.dtb}</code></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="build" class="doc-sec" aria-labelledby="build-h">
+      <h2 id="build-h">Build the SD card image</h2>
+      <p>
+        You need Docker or Podman with <code class="ic">linux/arm64</code> emulation enabled on x86_64 hosts, or a native <code class="ic">aarch64</code> Linux host.
+      </p>
+
+      <h3>1. Build with your board ID</h3>
+      <Shell
+        label="Build H700 image"
+        lines={[
+          'git clone https://github.com/bjarneo/romakase && cd romakase',
+          'H700_BOARD=rg35xx-h ./scripts/build-h700.sh',
+        ]}
+      />
+
+      <h3>2. Optional custom H700 kernel</h3>
+      <p>
+        To use a patched H700 kernel with out-of-tree Allwinner DE33 panel or rev6/v2 panel support, pass <code class="ic">H700_KERNEL_DIR</code>.
+        The directory must contain <code class="ic">Image</code>, <code class="ic">dtbs/*.dtb</code>, and <code class="ic">lib/modules/&lt;kver&gt;/</code>.
+      </p>
+      <Shell
+        label="Build with custom kernel"
+        lines={[
+          'H700_BOARD=rg40xx-h H700_KERNEL_DIR=/path/to/h700-kernel ./scripts/build-h700.sh',
+        ]}
+      />
+
+      <h3>3. Optional prebuilt U-Boot</h3>
+      <p>To reuse an existing <code class="ic">u-boot-sunxi-with-spl.bin</code> and skip cross-compiling TF-A and U-Boot, set <code class="ic">UBOOT_BIN</code>.</p>
+      <Shell
+        label="Build with prebuilt U-Boot"
+        lines={[
+          'UBOOT_BIN=/path/to/u-boot-sunxi-with-spl.bin ./scripts/build-h700.sh',
+        ]}
+      />
+
+      <p>The build writes these outputs under <code class="ic">out/h700/</code>:</p>
+      <ul class="doc-list">
+        <li><code class="ic">out/h700/u-boot-sunxi-with-spl.bin</code>: U-Boot with SPL and TF-A BL31 for <code class="ic">sun50i_h616</code></li>
+        <li><code class="ic">out/h700/romakase-h700.sfs</code>: read-only SquashFS root filesystem</li>
+        <li><code class="ic">out/h700/romakase-h700.img</code> and <code class="ic">.img.zst</code>: flashable MBR microSD card image</li>
+        <li><code class="ic">out/h700/update/</code>: update bundle for <code class="ic">romakase-update</code></li>
+      </ul>
+    </section>
+
+    <section id="flash" class="doc-sec" aria-labelledby="flash-h">
+      <h2 id="flash-h">Flash and select your board DTB</h2>
+      <p>Decompress the image and write it to your TF1 microSD card.</p>
+      <Shell
+        label="Flash SD card"
+        lines={[
+          'zstd -d out/h700/romakase-h700.img.zst',
+          'sudo dd if=out/h700/romakase-h700.img of=/dev/sdX bs=4M conv=fsync status=progress',
+        ]}
+      />
+      <p class="doc-warn" role="note">
+        <strong>dd does not ask.</strong> It overwrites whatever <code class="ic">/dev/sdX</code> is.
+        Run <code class="ic">lsblk</code> first and verify the device name twice.
+      </p>
+
+      <p>
+        To switch the active board DTB on a mounted <code class="ic">ROMAKASE</code> partition or directly inside the <code class="ic">.img</code> file, run <code class="ic">scripts/select-h700-board.sh</code>.
+      </p>
+      <Shell
+        label="Select board DTB"
+        lines={[
+          './scripts/select-h700-board.sh --list',
+          './scripts/select-h700-board.sh rg35xx-h /run/media/$USER/ROMAKASE',
+          './scripts/select-h700-board.sh rg35xx-sp out/h700/romakase-h700.img',
+        ]}
+      />
+      <p>
+        If the screen displays garbage on an RG35XX model, hold Power for 10 seconds to shut down, switch to the <code class="ic">rev6</code> or <code class="ic">v2</code> panel DTB, and boot again.
+      </p>
+    </section>
+
+    <section id="layout" class="doc-sec" aria-labelledby="layout-h">
+      <h2 id="layout-h">Disk layout</h2>
+      <p>
+        Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card.
+        GPT partition entries occupy that area, so the H700 image uses an MBR partition table instead of GPT.
+      </p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>Region</th>
+              <th>Label</th>
+              <th>Size</th>
+              <th>Format</th>
+              <th>Contents</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>0 to 4 MiB</td>
+              <td>unpartitioned</td>
+              <td>4 MiB</td>
+              <td>raw</td>
+              <td>MBR at LBA 0 and <code class="ic">u-boot-sunxi-with-spl.bin</code> at 8 KiB</td>
+            </tr>
+            <tr>
+              <td>Partition 1</td>
+              <td><code class="ic">ROMAKASE</code></td>
+              <td>2048 MiB</td>
+              <td>FAT32</td>
+              <td><code class="ic">extlinux/extlinux.conf</code>, <code class="ic">Image</code>, <code class="ic">initramfs-romakase.img</code>, <code class="ic">dtb.img</code>, <code class="ic">dtbs/</code>, <code class="ic">romakase.sfs</code></td>
+            </tr>
+            <tr>
+              <td>Partition 2</td>
+              <td><code class="ic">SHARE</code></td>
+              <td>512 MiB, grows on first boot</td>
+              <td>ext4</td>
+              <td><code class="ic">/userdata</code> for ROMs, BIOS, saves, states, themes, and <code class="ic">romakase.conf</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="hardware" class="doc-sec" aria-labelledby="hardware-h">
+      <h2 id="hardware-h">Hardware notes</h2>
+      <ul class="doc-list">
+        <li><strong>Display and compositor:</strong> The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs <code class="ic">romakase-ui</code> natively on OpenGL ES 3.0 under <code class="ic">cage</code> and sets RetroArch to the <code class="ic">gl</code> OpenGL ES driver.</li>
+        <li><strong>Audio:</strong> <code class="ic">romakase-h700-hwinit.service</code> sets the H616 <code class="ic">sun4i-codec</code> mixer to audible levels at boot (<code class="ic">DAC</code> and <code class="ic">Line Out</code> at 100%, <code class="ic">Speaker</code> on).</li>
+        <li><strong>Volume keys:</strong> <code class="ic">romakase-h700-keys.service</code> maps the hardware Volume Up and Volume Down buttons to PipeWire volume.</li>
+        <li><strong>Kernel panels:</strong> Stock Arch Linux ARM <code class="ic">linux-aarch64</code> includes upstream H700 DTBs for RG35XX models. Full LCD output on boards or panel revisions that need out-of-tree Allwinner DE33 or MIPI DSI patches requires a patched kernel through <code class="ic">H700_KERNEL_DIR</code>.</li>
+        <li><strong>Updates:</strong> <code class="ic">romakase-update</code> detects <code class="ic">extlinux/extlinux.conf</code> and updates <code class="ic">Image</code>, <code class="ic">initramfs-romakase.img</code>, and <code class="ic">romakase.sfs</code> as one set.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="doc-foot">
+    <div class="wrap doc-foot-inner">
+      <a href={base} class="link">Back to Romakase</a>
+      <a href={`${repo}/blob/main/docs/anbernic-h700.md`} class="link">View Markdown on GitHub</a>
+    </div>
+  </footer>
+</Base>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('.copy').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copy ?? '');
+        btn.textContent = 'copied';
+        btn.dataset.done = '';
+      } catch {
+        btn.textContent = 'select it';
+      }
+      setTimeout(() => {
+        btn.textContent = 'copy';
+        delete btn.dataset.done;
+      }, 1600);
+    });
+  });
+</script>
+
+<style>
+  .doc-bar {
+    border-bottom: 1px solid var(--rule-quiet);
+    background: var(--bg);
+  }
+  .doc-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    padding-block: 16px;
+  }
+  .doc-brand {
+    display: inline-flex;
+    align-items: center;
+  }
+  .doc-links {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 14px;
+  }
+  .doc-links a {
+    color: var(--fg);
+    text-decoration: none;
+  }
+  .doc-links a:hover {
+    color: var(--bright-fg);
+  }
+
+  .doc-main {
+    padding-block: 56px 80px;
+    max-width: 980px;
+  }
+  .doc-hero {
+    padding-bottom: 40px;
+    border-bottom: 1px solid var(--rule-quiet);
+  }
+  .doc-eyebrow {
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 12px;
+  }
+  .doc-hero h1 {
+    font-size: clamp(28px, 4vw, 44px);
+    font-weight: 700;
+    line-height: 1.15;
+    margin-bottom: 18px;
+  }
+  .doc-lede {
+    font-size: 17px;
+    color: var(--fg);
+    max-width: 72ch;
+    margin-bottom: 24px;
+  }
+  .doc-toc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    font-size: 14px;
+  }
+  .doc-toc a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, var(--accent) 45%, transparent);
+  }
+  .doc-toc a:hover {
+    color: var(--bright-fg);
+  }
+
+  .doc-sec {
+    padding-top: 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .doc-sec h2 {
+    font-size: 24px;
+    font-weight: 700;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--rule-quiet);
+  }
+  .doc-sec h3 {
+    font-size: 17px;
+    font-weight: 700;
+    margin-top: 10px;
+  }
+  .doc-list {
+    margin: 0;
+    padding-left: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .doc-list strong {
+    color: var(--bright-fg);
+  }
+  .ic {
+    padding: 1px 6px;
+    background: var(--selection);
+    color: var(--bright-fg);
+    font-size: 0.9em;
+  }
+  .doc-warn {
+    padding: 14px 16px;
+    border-left: 3px solid var(--accent);
+    background: var(--well);
+    font-size: 15px;
+  }
+  .doc-warn strong {
+    color: var(--bright-fg);
+  }
+
+  .tbl-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--rule-quiet);
+    background: var(--well);
+  }
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+    text-align: left;
+  }
+  .tbl th,
+  .tbl td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule-quiet);
+    vertical-align: top;
+  }
+  .tbl th {
+    color: var(--bright-fg);
+    font-weight: 700;
+    background: var(--selection);
+    white-space: nowrap;
+  }
+  .tbl tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .doc-foot {
+    border-top: 1px solid var(--rule-quiet);
+    padding-block: 28px;
+    font-size: 14px;
+  }
+  .doc-foot-inner {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 16px;
+  }
+</style>

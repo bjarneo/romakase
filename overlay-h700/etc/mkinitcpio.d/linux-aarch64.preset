@@ -1,0 +1,4 @@
+# mkinitcpio preset for Romakase on aarch64 (Allwinner H700).
+ALL_kver="/boot/Image"
+PRESETS=('default')
+default_image="/boot/initramfs-romakase.img"

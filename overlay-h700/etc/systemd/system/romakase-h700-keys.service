@@ -1,0 +1,12 @@
+[Unit]
+Description=Romakase Allwinner H700 hardware volume key handler
+After=systemd-udevd.service romakase-h700-hwinit.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/romakase-h700-keys
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

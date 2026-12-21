@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Hardware volume button handler for Anbernic Allwinner H700 handhelds.
+
+Reads KEY_VOLUMEUP (115) and KEY_VOLUMEDOWN (114) from gpio-keys-volume (or any
+input device matching volume keys) and adjusts the PipeWire default sink volume
+for the romakase user.
+"""
+
+import glob
+import os
+import pwd
+import select
+import struct
+import subprocess
+import time
+
+EV_KEY = 1
+KEY_VOLUMEDOWN = 114
+KEY_VOLUMEUP = 115
+# Linux struct input_event on 64-bit: timeval (16 bytes), type (H), code (H), value (i)
+EVENT_FMT = "llHHi"
+EVENT_SIZE = struct.calcsize(EVENT_FMT)
+
+
+def find_volume_devices():
+    paths = []
+    for sys_path in sorted(glob.glob("/sys/class/input/event*/device/name")):
+        try:
+            name = open(sys_path, encoding="utf-8").read().strip().lower()
+        except OSError:
+            continue
+        if "volume" in name or "gpio-keys" in name:
+            ev = os.path.basename(os.path.dirname(os.path.dirname(sys_path)))
+            dev = f"/dev/input/{ev}"
+            if os.path.exists(dev):
+                paths.append(dev)
+    return paths
+
+
+def adjust_volume(delta):
+    try:
+        pw = pwd.getpwnam("romakase")
+    except KeyError:
+        return
+    runtime = f"/run/user/{pw.pw_uid}"
+    if not os.path.isdir(runtime):
+        return
+    env = os.environ.copy()
+    env["XDG_RUNTIME_DIR"] = runtime
+    env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime}/bus"
+    subprocess.run(
+        ["runuser", "-u", "romakase", "--", "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", delta],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+
+
+def main():
+    fds = []
+    for _ in range(30):
+        devs = find_volume_devices()
+        if devs:
+            for dev in devs:
+                try:
+                    fds.append(os.open(dev, os.O_RDONLY | os.O_NONBLOCK))
+                except OSError:
+                    pass
+            break
+        time.sleep(1)
+
+    if not fds:
+        return
+
+    while True:
+        readable, _, _ = select.select(fds, [], [])
+        for fd in readable:
+            try:
+                data = os.read(fd, EVENT_SIZE * 16)
+            except OSError:
+                continue
+            for offset in range(0, len(data) - (len(data) % EVENT_SIZE), EVENT_SIZE):
+                _, _, ev_type, code, value = struct.unpack_from(EVENT_FMT, data, offset)
+                if ev_type != EV_KEY or value not in (1, 2):
+                    continue
+                if code == KEY_VOLUMEUP:
+                    adjust_volume("5%+")
+                elif code == KEY_VOLUMEDOWN:
+                    adjust_volume("5%-")
+
+
+if __name__ == "__main__":
+    main()
