@@ -1082,9 +1082,10 @@ void RomakaseUi::render_top_bar(double now_sec) {
     }
     if (controller_count_ > 0) {
         const std::string count = std::to_string(controller_count_);
+        const float cw = fonts_.measure_width(FontWeight::Medium, 25, count);
         fonts_.draw_text(renderer_, FontWeight::Medium, 25, count, right, y, sc.fg, TextAlign::Right);
-        draw_icon(renderer_, kPad, right - fonts_.measure_width(FontWeight::Medium, 25, count) - 62, y, 24, sc.fg);
-        right -= fonts_.measure_width(FontWeight::Medium, 25, count) + 94;
+        draw_icon(renderer_, kPad, right - cw - 62, y, 24, sc.fg);
+        right -= cw + 94;
     }
     if (games && right > vw / 2 + 230 + 80 * boost) {
         const std::string count = std::to_string(favorite_count_);
@@ -1225,12 +1226,13 @@ void RomakaseUi::render_qr_box(float cx, float cy, float box_size) {
     renderer_.draw_rect_outline(x0 - 2.0f, y0 - 2.0f, total + 4.0f, total + 4.0f, 2.0f, sc.accent);
     Color dark = Color{0.07f, 0.08f, 0.12f, 1.0f};
     for (int y = 0; y < n; ++y) {
-        for (int x = 0; x < n; ++x) {
-            if (webdrop_qr_.at(x, y)) {
-                renderer_.draw_rect(x0 + static_cast<float>(x + quiet) * cell,
-                                    y0 + static_cast<float>(y + quiet) * cell,
-                                    cell, cell, dark);
-            }
+        const float ry = y0 + static_cast<float>(y + quiet) * cell;
+        for (int x = 0; x < n;) {
+            if (!webdrop_qr_.at(x, y)) { ++x; continue; }
+            const int start = x;
+            while (x < n && webdrop_qr_.at(x, y)) ++x;
+            renderer_.draw_rect(x0 + static_cast<float>(start + quiet) * cell,
+                                ry, static_cast<float>(x - start) * cell, cell, dark);
         }
     }
 }
@@ -1599,7 +1601,13 @@ void RomakaseUi::rebuild_search_results() {
     auto cmp = [&](const SearchHit& a, const SearchHit& b) {
         const std::string& ta = systems_[static_cast<size_t>(a.sys_idx)].games[static_cast<size_t>(a.game_idx)].title;
         const std::string& tb = systems_[static_cast<size_t>(b.sys_idx)].games[static_cast<size_t>(b.game_idx)].title;
-        return lowercase_ascii(ta) < lowercase_ascii(tb);
+        const size_t n = std::min(ta.size(), tb.size());
+        for (size_t i = 0; i < n; ++i) {
+            unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(ta[i])));
+            unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(tb[i])));
+            if (ca != cb) return ca < cb;
+        }
+        return ta.size() < tb.size();
     };
     std::sort(prefix_hits.begin(), prefix_hits.end(), cmp);
     std::sort(sub_hits.begin(), sub_hits.end(), cmp);

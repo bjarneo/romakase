@@ -15,20 +15,18 @@ void main() {
 )";
 
 // Sharp pixel shader:
-// - When uSmooth == 1: hardware bilinear.
-// - When uSmooth == 0: sharp-bilinear (pixellate) anti-shimmer filter.
-//   At integer scales this is mathematically identical to GL_NEAREST;
-//   at non-integer scales (e.g. fit mode) it keeps pixel edges razor-sharp
-//   while eliminating uneven pixel-column shimmer during scrolling.
-//   Single texture fetch per fragment!
+// - When uSmooth > 0.5: hardware bilinear.
+// - When uSmooth <= 0.5: sharp-bilinear (pixellate) anti-shimmer filter.
+//   uSharpParams = (scale.x, scale.y, region_range.x, region_range.y) and
+//   uInvTexSize = 1.0 / uTexSize are precomputed on CPU (zero per-pixel divides).
 inline constexpr const char* kSharpFS = R"(
 in vec2 vUv;
 out vec4 fragColor;
 
 uniform sampler2D uTex;
 uniform vec2 uTexSize;
-uniform vec2 uInputSize;
-uniform vec2 uOutputSize;
+uniform vec2 uInvTexSize;
+uniform vec4 uSharpParams;
 uniform float uSmooth;
 
 void main() {
@@ -37,105 +35,84 @@ void main() {
         return;
     }
     vec2 texel = vUv * uTexSize;
-    vec2 scale = max(floor(uOutputSize / max(uInputSize, vec2(1.0))), vec2(1.0));
-    vec2 region_range = 0.5 - 0.5 / scale;
     vec2 f = fract(texel) - 0.5;
-    vec2 dist = f - clamp(f, -region_range, region_range);
-    vec2 uv = (floor(texel) + 0.5 + dist * scale) / uTexSize;
+    vec2 dist = f - clamp(f, -uSharpParams.zw, uSharpParams.zw);
+    vec2 uv = (floor(texel) + 0.5 + dist * uSharpParams.xy) * uInvTexSize;
     fragColor = vec4(texture(uTex, uv).rgb, 1.0);
 }
 )";
 
 // Fast single-pass CRT-Easymode inspired shader:
-// Crisp sharp-bilinear horizontal sampling + adaptive scanline beam +
-// subtle aperture-grille phosphor mask (auto-tapered at <=2x scale to prevent moire
-// on 640x480 handhelds) + linear-space gamma lift. 1 texture fetch per pixel!
+// Precomputed uInvTexSize and uCrtParams = (scanDepthScale, maskStrength),
+// branchless phosphor triad, and 1 texture fetch per pixel.
 inline constexpr const char* kCrtFS = R"(
 in vec2 vUv;
 out vec4 fragColor;
 
 uniform sampler2D uTex;
 uniform vec2 uTexSize;
-uniform vec2 uInputSize;
-uniform vec2 uOutputSize;
-uniform float uFrameCount;
+uniform vec2 uInvTexSize;
+uniform vec2 uCrtParams;
 
 void main() {
-    // Sharp horizontal / crisp vertical subpixel sampling (1 tap).
     vec2 texel = vUv * uTexSize;
     vec2 f = fract(texel);
     vec2 sharp = clamp((f - 0.5) * 2.2 + 0.5, 0.0, 1.0);
-    vec2 uv = (floor(texel) + sharp) / uTexSize;
+    vec2 uv = (floor(texel) + sharp) * uInvTexSize;
 
     vec3 col = texture(uTex, uv).rgb;
-    // Decode approx gamma 2.2 -> linear
     col = col * col;
 
-    // Adaptive scanlines: stronger at >=3x vertical scale, gentler on 480p handhelds
-    float scaleY = uOutputSize.y / max(uInputSize.y, 1.0);
-    float scanPhase = fract(vUv.y * uTexSize.y);
-    float beam = sin(scanPhase * 3.14159265);
+    float beam = sin(f.y * 3.14159265);
     beam = beam * beam;
     float luma = dot(col, vec3(0.299, 0.587, 0.114));
-    float scanDepth = mix(0.32, 0.14, luma) * smoothstep(1.35, 2.5, scaleY);
-    float scanWeight = mix(1.0 - scanDepth, 1.0, beam);
-    col *= scanWeight;
+    float scanDepth = mix(0.32, 0.14, luma) * uCrtParams.x;
+    col *= mix(1.0 - scanDepth, 1.0, beam);
 
-    // Subtle aperture grille phosphor triad (fades out below 2.5x to avoid moire)
-    float maskStrength = 0.14 * smoothstep(2.0, 3.5, scaleY);
+    float maskStrength = uCrtParams.y;
     if (maskStrength > 0.002) {
         float px = mod(floor(gl_FragCoord.x), 3.0);
-        vec3 mask = vec3(1.0 - maskStrength);
-        if (px < 0.5) mask.r = 1.0 + maskStrength * 0.7;
-        else if (px < 1.5) mask.g = 1.0 + maskStrength * 0.7;
-        else mask.b = 1.0 + maskStrength * 0.7;
-        col *= mask;
+        float r = step(px, 0.5);
+        float b = step(1.5, px);
+        vec3 triad = vec3(r, (1.0 - r) * (1.0 - b), b);
+        col *= mix(vec3(1.0 - maskStrength), vec3(1.0 + maskStrength * 0.7), triad);
     }
 
-    // Subtle brightness boost to compensate for scanlines + mask
     col *= 1.18;
-    // Encode back to display gamma
     col = sqrt(clamp(col, 0.0, 1.0));
     fragColor = vec4(col, 1.0);
 }
 )";
 
 // Fast single-pass LCD3x handheld shader (GB / GBC / GBA / Game Gear):
-// RGB subpixel triad emphasis + subtle pixel grid lines + brightness compensation.
-// Single texture fetch per pixel!
+// Precomputed uInvTexSize and uLcdParams = (effect, gain), branchless RGB triad.
 inline constexpr const char* kLcdFS = R"(
 in vec2 vUv;
 out vec4 fragColor;
 
 uniform sampler2D uTex;
 uniform vec2 uTexSize;
-uniform vec2 uInputSize;
-uniform vec2 uOutputSize;
+uniform vec2 uInvTexSize;
+uniform vec2 uLcdParams;
 
 void main() {
     vec2 texel = vUv * uTexSize;
     vec2 f = fract(texel);
-    // Crisp nearest texel center so subpixel grid aligns cleanly with source pixels
-    vec2 uv = (floor(texel) + 0.5) / uTexSize;
+    vec2 uv = (floor(texel) + 0.5) * uInvTexSize;
     vec3 col = texture(uTex, uv).rgb;
 
-    vec2 scale = uOutputSize / max(uInputSize, vec2(1.0));
-    float minScale = min(scale.x, scale.y);
-    float effect = smoothstep(1.5, 3.0, minScale);
-
-    // Subtle dark pixel borders on right/bottom edges of each handheld pixel
+    float effect = uLcdParams.x;
     float gridX = 1.0 - 0.16 * effect * smoothstep(0.78, 0.96, f.x);
     float gridY = 1.0 - 0.22 * effect * smoothstep(0.76, 0.96, f.y);
 
-    // RGB LCD subpixel triad across horizontal pixel width
     float sub = f.x * 3.0;
-    vec3 triad = vec3(0.88);
-    if (sub < 1.0) triad.r = 1.14;
-    else if (sub < 2.0) triad.g = 1.14;
-    else triad.b = 1.14;
+    float r = step(sub, 1.0);
+    float b = step(2.0, sub);
+    vec3 sel = vec3(r, (1.0 - r) * (1.0 - b), b);
+    vec3 triad = mix(vec3(0.88), vec3(1.14), sel);
     vec3 subMask = mix(vec3(1.0), triad, 0.55 * effect);
 
-    col = col * subMask * (gridX * gridY) * (1.0 + 0.12 * effect);
+    col = col * subMask * (gridX * gridY) * uLcdParams.y;
     fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 )";

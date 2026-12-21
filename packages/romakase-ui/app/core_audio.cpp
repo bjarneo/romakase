@@ -104,10 +104,16 @@ void CoreAudio::play_ui_sfx(SfxKind kind) {
             break;
     }
     std::lock_guard<std::mutex> lock(sfx_mutex_);
+    bool placed = false;
     for (auto& slot : sfx_voices_) {
-        if (!slot.active) { slot = v; return; }
+        if (!slot.active) { slot = v; placed = true; break; }
     }
-    sfx_voices_[0] = v;
+    if (!placed) sfx_voices_[0] = v;
+    uint8_t active = 0;
+    for (const auto& slot : sfx_voices_) {
+        if (slot.active) ++active;
+    }
+    sfx_active_.store(active, std::memory_order_release);
 }
 
 void CoreAudio::flush() {
@@ -174,32 +180,35 @@ size_t CoreAudio::push_batch(const int16_t* interleaved_s16, size_t frames) {
     uint32_t w = w_start;
     const uint32_t max_w = r_cur + (kRingFrames - 64);
 
+    float hl0 = hist_l_[0], hl1 = hist_l_[1], hl2 = hist_l_[2], hl3 = hist_l_[3];
+    float hr0 = hist_r_[0], hr1 = hist_r_[1], hr2 = hist_r_[2], hr3 = hist_r_[3];
+    double fp = frac_pos_;
+
     for (size_t i = 0; i < frames; ++i) {
-        // Shift 4-frame cubic history window.
-        hist_l_[0] = hist_l_[1];
-        hist_l_[1] = hist_l_[2];
-        hist_l_[2] = hist_l_[3];
-        hist_l_[3] = static_cast<float>(interleaved_s16[i * 2 + 0]) * kScale;
+        hl0 = hl1; hl1 = hl2; hl2 = hl3;
+        hl3 = static_cast<float>(interleaved_s16[i * 2 + 0]) * kScale;
 
-        hist_r_[0] = hist_r_[1];
-        hist_r_[1] = hist_r_[2];
-        hist_r_[2] = hist_r_[3];
-        hist_r_[3] = static_cast<float>(interleaved_s16[i * 2 + 1]) * kScale;
+        hr0 = hr1; hr1 = hr2; hr2 = hr3;
+        hr3 = static_cast<float>(interleaved_s16[i * 2 + 1]) * kScale;
 
-        while (frac_pos_ < 1.0) {
+        while (fp < 1.0) {
             if (w < max_w) {
-                float t = static_cast<float>(frac_pos_);
-                float ol = hermite4(hist_l_[0], hist_l_[1], hist_l_[2], hist_l_[3], t);
-                float or_ = hermite4(hist_r_[0], hist_r_[1], hist_r_[2], hist_r_[3], t);
+                float t = static_cast<float>(fp);
+                float ol = hermite4(hl0, hl1, hl2, hl3, t);
+                float or_ = hermite4(hr0, hr1, hr2, hr3, t);
                 uint32_t slot = (w & kRingMask) * 2u;
                 ring_[slot + 0] = std::clamp(ol, -1.0f, 1.0f);
                 ring_[slot + 1] = std::clamp(or_, -1.0f, 1.0f);
                 ++w;
             }
-            frac_pos_ += step;
+            fp += step;
         }
-        frac_pos_ -= 1.0;
+        fp -= 1.0;
     }
+
+    hist_l_[0] = hl0; hist_l_[1] = hl1; hist_l_[2] = hl2; hist_l_[3] = hl3;
+    hist_r_[0] = hr0; hist_r_[1] = hr1; hist_r_[2] = hr2; hist_r_[3] = hr3;
+    frac_pos_ = fp;
 
     write_pos_.store(w, std::memory_order_release);
     return frames;
@@ -222,24 +231,42 @@ void CoreAudio::drain_to_device(float* out, uint32_t frames) {
         // Consume queued samples silently so buffer does not stall, fading cleanly to 0.
         uint32_t skip = std::min(avail, frames);
         read_pos_.store(r + skip, std::memory_order_release);
-        for (uint32_t i = 0; i < frames; ++i) {
-            gain_ = std::max(0.0f, gain_ - (1.0f / 64.0f));
-            last_l_ *= 0.96f;
-            last_r_ *= 0.96f;
-            out[i * 2 + 0] = last_l_ * gain_;
-            out[i * 2 + 1] = last_r_ * gain_;
+        if (gain_ <= 0.0f && std::abs(last_l_) < 1e-6f && std::abs(last_r_) < 1e-6f) {
+            std::memset(out, 0, static_cast<size_t>(frames) * 2u * sizeof(float));
+        } else {
+            for (uint32_t i = 0; i < frames; ++i) {
+                gain_ = std::max(0.0f, gain_ - (1.0f / 64.0f));
+                last_l_ *= 0.96f;
+                last_r_ *= 0.96f;
+                out[i * 2 + 0] = last_l_ * gain_;
+                out[i * 2 + 1] = last_r_ * gain_;
+            }
         }
     } else {
         const uint32_t to_copy = std::min(avail, frames);
-        for (uint32_t i = 0; i < to_copy; ++i) {
-            uint32_t slot = ((r + i) & kRingMask) * 2u;
-            gain_ = std::min(1.0f, gain_ + (1.0f / 64.0f));
-            last_l_ = ring_[slot + 0];
-            last_r_ = ring_[slot + 1];
-            out[i * 2 + 0] = last_l_ * gain_;
-            out[i * 2 + 1] = last_r_ * gain_;
+        if (to_copy > 0) {
+            if (gain_ >= 1.0f) {
+                // Steady-state fast path: contiguous memcpy around ring wrap.
+                const uint32_t start = r & kRingMask;
+                const uint32_t first = std::min(to_copy, kRingFrames - start);
+                std::memcpy(out, &ring_[start * 2u], static_cast<size_t>(first) * 2u * sizeof(float));
+                if (to_copy > first) {
+                    std::memcpy(out + first * 2u, ring_, static_cast<size_t>(to_copy - first) * 2u * sizeof(float));
+                }
+                last_l_ = out[(to_copy - 1u) * 2u + 0];
+                last_r_ = out[(to_copy - 1u) * 2u + 1];
+            } else {
+                for (uint32_t i = 0; i < to_copy; ++i) {
+                    uint32_t slot = ((r + i) & kRingMask) * 2u;
+                    gain_ = std::min(1.0f, gain_ + (1.0f / 64.0f));
+                    last_l_ = ring_[slot + 0];
+                    last_r_ = ring_[slot + 1];
+                    out[i * 2 + 0] = last_l_ * gain_;
+                    out[i * 2 + 1] = last_r_ * gain_;
+                }
+            }
+            read_pos_.store(r + to_copy, std::memory_order_release);
         }
-        read_pos_.store(r + to_copy, std::memory_order_release);
 
         if (to_copy < frames) {
             underruns_.fetch_add(1, std::memory_order_relaxed);
@@ -253,9 +280,10 @@ void CoreAudio::drain_to_device(float* out, uint32_t frames) {
         }
     }
 
-    // Mix UI SFX (lock-free fast skip when no voice is active during gameplay).
-    if (sfx_mutex_.try_lock()) {
+    // Mix UI SFX (atomic zero check avoids mutex traffic completely during gameplay).
+    if (sfx_active_.load(std::memory_order_acquire) != 0 && sfx_mutex_.try_lock()) {
         const float inv_sr = 1.0f / static_cast<float>(std::max(8000.0, out_rate_));
+        uint8_t remaining = 0;
         for (auto& v : sfx_voices_) {
             if (!v.active) continue;
             for (uint32_t f = 0; f < frames; ++f) {
@@ -271,7 +299,9 @@ void CoreAudio::drain_to_device(float* out, uint32_t frames) {
                 out[f * 2 + 1] = std::clamp(out[f * 2 + 1] + sample, -0.98f, 0.98f);
                 ++v.pos;
             }
+            if (v.active) ++remaining;
         }
+        sfx_active_.store(remaining, std::memory_order_release);
         sfx_mutex_.unlock();
     }
 }

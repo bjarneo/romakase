@@ -39,12 +39,13 @@ public:
 
     // Live option updates (from pause menu)
     bool set_shader(const std::string& shader_name);
-    void set_scaling(const std::string& scaling) { scaling_ = scaling; }
-    void set_aspect(const std::string& aspect) { aspect_ = aspect; }
+    void set_scaling(const std::string& scaling);
+    void set_aspect(const std::string& aspect);
     void set_smooth(bool smooth);
     void set_geometry(unsigned base_w, unsigned base_h, float aspect_ratio);
-    void set_rotation(unsigned rot) { rotation_ = rot & 3u; }
+    void set_rotation(unsigned rot);
     void set_pixel_format(retro_pixel_format fmt);
+    void invalidate_gl_state() { gl_state_dirty_ = true; }
 
     // GL state isolation around HW core retro_run()
     void begin_hw_core_frame();
@@ -67,12 +68,29 @@ public:
 
 private:
     enum class ShaderKind { Sharp, Crt, Lcd, Custom };
+    enum class ScalingMode { Integer, Fit, Stretch };
+    enum class AspectMode { Core, R4_3, R16_9, R8_7, Square, Full };
 
+    struct Uniforms {
+        GLint tex = -1;
+        GLint tex_size = -1;
+        GLint inv_tex_size = -1;
+        GLint input_size = -1;
+        GLint output_size = -1;
+        GLint smooth = -1;
+        GLint frame_count = -1;
+        GLint sharp_params = -1;
+        GLint crt_params = -1;
+        GLint lcd_params = -1;
+    };
+
+    bool ensure_builtin_program(ShaderKind kind);
     bool ensure_sw_texture(unsigned w, unsigned h, retro_pixel_format fmt);
     bool ensure_hw_fbo(unsigned w, unsigned h);
     void apply_texture_filtering(GLuint tex) const;
     ViewportRect compute_viewport(int win_w, int win_h) const;
-    GLuint compile_program(const char* fs_body);
+    static GLuint compile_program(const char* fs_body);
+    static void cache_uniforms(GLuint prog, Uniforms& u);
 
     // Software frame texture
     GLuint sw_tex_ = 0;
@@ -92,7 +110,7 @@ private:
     unsigned hw_fbo_w_ = 0;
     unsigned hw_fbo_h_ = 0;
 
-    // Presentation geometry + shader programs
+    // Presentation geometry + lazily compiled shader programs
     GLuint vao_ = 0;
     GLuint vbo_ = 0;
     GLuint prog_sharp_ = 0;
@@ -101,20 +119,12 @@ private:
     GLuint prog_custom_ = 0;
     GLuint active_prog_ = 0;
 
-    struct Uniforms {
-        GLint tex = -1;
-        GLint tex_size = -1;
-        GLint input_size = -1;
-        GLint output_size = -1;
-        GLint smooth = -1;
-        GLint frame_count = -1;
-    };
     Uniforms u_sharp_{}, u_crt_{}, u_lcd_{}, u_custom_{};
 
     ShaderKind shader_kind_ = ShaderKind::Sharp;
     std::string shader_name_ = "sharp";
-    std::string scaling_ = "integer";
-    std::string aspect_ = "core";
+    ScalingMode scaling_mode_ = ScalingMode::Integer;
+    AspectMode aspect_mode_ = AspectMode::Core;
     bool smooth_ = false;
 
     retro_pixel_format pixel_fmt_ = RETRO_PIXEL_FORMAT_0RGB1555;
@@ -126,6 +136,33 @@ private:
     unsigned rotation_ = 0;
     bool has_frame_ = false;
     bool last_frame_hw_ = false;
+
+    // Cached presentation state to skip redundant VBO/viewport/uniform work per frame
+    bool gl_state_dirty_ = true;
+    bool verts_dirty_ = true;
+    bool last_verts_hw_ = false;
+    unsigned last_verts_fw_ = 0;
+    unsigned last_verts_fh_ = 0;
+    unsigned last_verts_tw_ = 0;
+    unsigned last_verts_th_ = 0;
+    unsigned last_verts_rot_ = 0;
+
+    mutable bool vp_dirty_ = true;
+    mutable int last_vp_win_w_ = 0;
+    mutable int last_vp_win_h_ = 0;
+    mutable ViewportRect cached_vp_{};
+
+    GLuint bound_prog_ = 0;
+    GLuint bound_tex_ = 0;
+    ViewportRect last_gl_vp_{0, 0, -1, -1};
+    unsigned last_u_tw_ = 0;
+    unsigned last_u_th_ = 0;
+    unsigned last_u_fw_ = 0;
+    unsigned last_u_fh_ = 0;
+    int last_u_vpw_ = 0;
+    int last_u_vph_ = 0;
+    bool last_u_smooth_ = false;
+    bool uniforms_dirty_ = true;
 };
 
 } // namespace rk

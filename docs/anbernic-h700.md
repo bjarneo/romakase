@@ -87,8 +87,8 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 | Region | Label | Size | Format | Contents |
 |---|---|---|---|---|
 | 0 to 4 MiB | unpartitioned | 4 MiB | raw | MBR at LBA 0 and `u-boot-sunxi-with-spl.bin` at 8 KiB |
-| Partition 1 | `ROMAKASE` | 2048 MiB | FAT32 | `extlinux/extlinux.conf`, `Image`, `initramfs-romakase.img`, `dtb.img`, `dtbs/`, `romakase.sfs` |
-| Partition 2 | `SHARE` | 512 MiB, grows on first boot | ext4 | `/userdata` |
+| Partition 1 | `ROMAKASE` | 1536 MiB | FAT32 | `extlinux/extlinux.conf`, `Image`, `initramfs-romakase.img`, `dtb.img`, `dtbs/`, `romakase.sfs` |
+| Partition 2 | `SHARE` | 256 MiB, grows on first boot | ext4 | `/userdata` |
 
 ## Performance defaults
 

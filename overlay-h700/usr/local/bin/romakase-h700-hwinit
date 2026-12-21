@@ -7,10 +7,12 @@ set -uo pipefail
 if command -v amixer >/dev/null; then
   for card in 0 1; do
     if amixer -c "$card" scontrols 2>/dev/null | grep -qi "Line Out"; then
-      amixer -c "$card" -q sset 'DAC' 100% unmute 2>/dev/null || true
-      amixer -c "$card" -q sset 'Line Out' 100% unmute 2>/dev/null || true
-      amixer -c "$card" -q sset 'Line Out Source' 'Stereo' 2>/dev/null || true
-      amixer -c "$card" -q sset 'Speaker' on 2>/dev/null || true
+      amixer -c "$card" -q -s >/dev/null 2>&1 <<'AMIX' || true
+sset 'DAC' 100% unmute
+sset 'Line Out' 100% unmute
+sset 'Line Out Source' 'Stereo'
+sset 'Speaker' on
+AMIX
       break
     fi
   done

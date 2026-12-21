@@ -48,11 +48,11 @@ target_include_directories(romakase-ui PRIVATE
 
 target_compile_options(romakase-ui PRIVATE
     -Wall -Wextra -Wpedantic -Wno-unused-parameter -Werror=return-type
-    $<$<CONFIG:Release>:-O3 -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden>
+    $<$<CONFIG:Release>:-O3 -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden -fvisibility-inlines-hidden -fno-rtti>
 )
 
 target_link_options(romakase-ui PRIVATE
-    $<$<CONFIG:Release>:-flto=auto -Wl,--gc-sections>
+    $<$<CONFIG:Release>:-flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,-O1>
 )
 
 target_link_libraries(romakase-ui PRIVATE

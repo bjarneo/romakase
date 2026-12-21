@@ -87,6 +87,7 @@ private:
     };
     std::mutex sfx_mutex_;
     std::array<UiVoice, 4> sfx_voices_{};
+    std::atomic<uint8_t> sfx_active_{0};
 };
 
 } // namespace rk

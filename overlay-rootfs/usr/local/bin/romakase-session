@@ -15,15 +15,49 @@ CONF=/userdata/system/romakase.conf
 STAMP="$RUN/romakase-gamescope-failed"
 GRACE=20
 
-setting="$(sed -nE 's/^[[:space:]]*system\.gamescope[[:space:]]*=[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/p' "$CONF" 2>/dev/null | tail -n1)"
+setting=""
+if [[ -r "$CONF" ]]; then
+  while IFS='=' read -r k v; do
+    k="${k#"${k%%[![:space:]]*}"}"
+    k="${k%"${k##*[![:space:]]}"}"
+    if [[ "$k" == "system.gamescope" ]]; then
+      v="${v#"${v%%[![:space:]]*}"}"
+      v="${v%"${v##*[![:space:]]}"}"
+      v="${v%\"}"; v="${v#\"}"
+      setting="$v"
+    fi
+  done <"$CONF"
+fi
 
-if [[ ! "$setting" =~ ^(0|false|no|off)$ && ! -e "$STAMP" ]] && command -v gamescope >/dev/null; then
-  # Wait for a DRM card node rather than blocking on unrelated udev probes
-  # (Linux 7.x simpledrm handoff may leave the active GPU on card1).
-  for _ in $(seq 1 60); do
-    compgen -G "/dev/dri/card[0-9]*" >/dev/null && break
-    sleep 0.05
+# Wait for a DRM card node rather than blocking on unrelated udev probes
+# (Linux 7.x simpledrm handoff may leave the active GPU on card1).
+for ((i = 0; i < 150; ++i)); do
+  compgen -G "/dev/dri/card[0-9]*" >/dev/null && break
+  sleep 0.02
+done
+
+# Skip doomed gamescope startup when every DRM card is a non-Vulkan VM driver.
+skip_gamescope=0
+if [[ "$setting" =~ ^(0|false|no|off)$ || -e "$STAMP" ]] || ! command -v gamescope >/dev/null; then
+  skip_gamescope=1
+else
+  cards_seen=0
+  vulkan_capable=0
+  for drv in /sys/class/drm/card[0-9]/device/driver; do
+    [[ -L "$drv" ]] || continue
+    cards_seen=1
+    name="$(basename "$(readlink "$drv")")"
+    case "$name" in
+      bochs-drm | cirrus | qxl | vboxvideo | hyperv_drm) ;;
+      *) vulkan_capable=1; break ;;
+    esac
   done
+  if ((cards_seen == 1 && vulkan_capable == 0)); then
+    skip_gamescope=1
+  fi
+fi
+
+if ((skip_gamescope == 0)); then
   export ROMAKASE_DISPLAY=gamescope
   start=$SECONDS
   gamescope -f -- romakase-ui >"$RUN/gamescope.log" 2>&1

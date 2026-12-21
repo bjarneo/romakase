@@ -205,6 +205,14 @@ int main(int argc, char** argv) {
         }
 
         rk::TextureCache textures(96 * 1024 * 1024);
+        {
+            int init_dw = req_w, init_dh = req_h;
+            SDL_GL_GetDrawableSize(window, &init_dw, &init_dh);
+            int max_dim = std::max(init_dw, init_dh);
+            if (max_dim > 0 && max_dim < 1536) {
+                textures.set_max_scene_dim(std::max(640, max_dim));
+            }
+        }
         rk::AudioPlayer audio;
         rk::InputManager input;
         input.open_controllers();

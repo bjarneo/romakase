@@ -54,6 +54,9 @@ public:
     // Uploads up to max_uploads decoded images to GL on the main thread. Returns count uploaded.
     int pump_uploads(int max_uploads = 2);
 
+    // Cap pinned scene decode size on low-res screens (0 = full resolution).
+    void set_max_scene_dim(int max_dim) { max_scene_dim_.store(max_dim, std::memory_order_relaxed); }
+
     bool has_pending() const;
     void clear();
 
@@ -99,7 +102,8 @@ private:
     std::unordered_set<std::string> inflight_;
     std::deque<ReadyItem> ready_;
     std::atomic<bool> stop_{false};
-    std::thread worker_;
+    std::atomic<int> max_scene_dim_{0};
+    std::vector<std::thread> workers_;
 };
 
 } // namespace rk

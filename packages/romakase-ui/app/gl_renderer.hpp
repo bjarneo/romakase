@@ -21,7 +21,7 @@ public:
     GlRenderer(const GlRenderer&) = delete;
     GlRenderer& operator=(const GlRenderer&) = delete;
 
-    bool init();
+    bool init(bool overlay_only = false);
     void begin_frame(int win_w, int win_h, Color clear_color);
     // Prepares virtual coordinate projection and GL blend state WITHOUT clearing the framebuffer
     // (used to render HUD and in-game pause menu directly over the live game frame).
@@ -146,8 +146,10 @@ private:
     GLuint batch_vao_ = 0;
     GLuint batch_vbo_ = 0;
     GLuint batch_ebo_ = 0;
-    GLuint single_vao_ = 0;
-    GLuint single_vbo_ = 0;
+    GLuint single_vao_4_ = 0;
+    GLuint single_vbo_4_ = 0;
+    GLuint single_vao_6_ = 0;
+    GLuint single_vbo_6_ = 0;
 
     // Pixel-field resources (192x108 FBO + precomputed static LUT) and wordmark
     GLuint noise_tex_ = 0;

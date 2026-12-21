@@ -246,7 +246,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         });
         if (recent_games.size() > 20) recent_games.resize(20);
 
-        std::string top_scene = "dusk-lake";
+        std::string top_scene = "sushi-bar";
         for (const auto& lib : result) {
             if (lib.def.id == recent_games[0].system_id) {
                 top_scene = lib.def.scene;

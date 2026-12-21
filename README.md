@@ -62,7 +62,7 @@ The steps below apply to PCs.
 You need:
 
 - An x86_64 PC that boots in UEFI mode.
-- A USB stick, SSD or other drive of at least 2562 MiB. Romakase erases it.
+- A USB stick, SSD or other drive of at least 1794 MiB. Romakase erases it.
 - Your own games (ROM files) and, for some systems, BIOS files.
 
 > **Romakase never ships commercial ROMs or BIOS files.** Use games you own, or
@@ -373,8 +373,8 @@ It prints the resolved player config and the command it would run.
 
 | Partition | Label | Size | Format | Contents |
 |---|---|---|---|---|
-| 1 | `ROMAKASE` | 2048 MiB | FAT32, EFI system partition | boot loader, kernel, initramfs, `romakase.sfs`, their `.prev` copies, optional `overlay.tar.zst` |
-| 2 | `SHARE` | 512 MiB, grows on first boot | ext4 | your data, mounted at `/userdata` |
+| 1 | `ROMAKASE` | 1536 MiB | FAT32, EFI system partition | boot loader, kernel, initramfs, `romakase.sfs`, their `.prev` copies, optional `overlay.tar.zst` |
+| 2 | `SHARE` | 256 MiB, grows on first boot | ext4 | your data, mounted at `/userdata` |
 
 The EFI system partition (ESP) is the partition that UEFI firmware reads to
 find a boot loader. Romakase mounts it read-only at `/run/romakase/boot`.
@@ -514,7 +514,7 @@ sudo bootctl set-oneshot romakase-recovery.conf && sudo systemctl reboot
 
 ### First-boot SHARE growth
 
-The image is small, so SHARE starts at 512 MiB. On the first boot,
+The image is small, so SHARE starts at 256 MiB. On the first boot,
 `romakase-firstboot-grow` runs once:
 
 1. Move the backup GPT header to the real end of the disk.

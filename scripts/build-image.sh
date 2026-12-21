@@ -7,8 +7,8 @@
 #   out/romakase-x86_64.img.zst   compressed image to flash
 #   out/update/                   update bundle for romakase-update
 #
-# Partition 1  ROMAKASE  2048 MiB  FAT32 ESP  systemd-boot + paired boot artifacts
-# Partition 2  SHARE      512 MiB  ext4       /userdata (grown on first boot)
+# Partition 1  ROMAKASE  1536 MiB  FAT32 ESP  systemd-boot + paired boot artifacts
+# Partition 2  SHARE      256 MiB  ext4       /userdata (grown on first boot)
 #
 # No loop devices or mounts are needed: the ESP is filled with mtools and
 # SHARE is populated with mkfs.ext4 -d, then both are written into the image.
@@ -30,8 +30,8 @@ OUT="$ROOT/out"
 IMG="$OUT/romakase-x86_64.img"
 SFS="$OUT/romakase.sfs"
 
-ESP_MIB=2048
-SHARE_MIB=512
+ESP_MIB=1536
+SHARE_MIB=256
 ESP_START_MIB=1
 SHARE_START_MIB=$((ESP_START_MIB + ESP_MIB))
 IMG_MIB=$((SHARE_START_MIB + SHARE_MIB + 1)) # +1 MiB for the backup GPT
@@ -64,7 +64,7 @@ export MTOOLS_SKIP_CHECK=1
 log "mksquashfs (zstd level ${SFS_LEVEL:-19})"
 mkdir -p "$OUT"
 rm -f "$SFS"
-mksquashfs "$ROOTFS" "$SFS" -noappend -quiet -no-progress \
+mksquashfs "$ROOTFS" "$SFS" -noappend -quiet -no-progress -no-exports \
   -comp zstd -Xcompression-level "${SFS_LEVEL:-19}" -b 1M \
   -wildcards -e 'boot/*' 'var/cache/pacman/pkg/*' 'var/lib/pacman/sync/*' 'tmp/*' 'run/*'
 

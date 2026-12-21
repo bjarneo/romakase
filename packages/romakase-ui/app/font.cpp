@@ -139,6 +139,8 @@ FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_p
     atlas.descender = static_cast<float>(face->size->metrics.descender) / 64.0f;
 
     if (renderer) renderer->flush_batch();
+    GLint prev_tex = 0;
+    if (!renderer) glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
     glGenTextures(1, &atlas.tex);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas.tex);
@@ -149,16 +151,24 @@ FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_p
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    if (renderer) renderer->invalidate_texture_binding();
+    if (renderer) {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        renderer->invalidate_texture_binding();
+    } else {
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
+    }
 
     auto [inserted, _] = atlases_.emplace(key, std::move(atlas));
     return &inserted->second;
 }
 
 const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t codepoint, GlRenderer* renderer) {
-    auto it = atlas.glyphs.find(codepoint);
-    if (it != atlas.glyphs.end()) return &it->second;
+    if (codepoint < 128) {
+        if (atlas.ascii_loaded[codepoint]) return &atlas.ascii_glyphs[codepoint];
+    } else {
+        auto it = atlas.glyphs.find(codepoint);
+        if (it != atlas.glyphs.end()) return &it->second;
+    }
 
     ensure_face_px(atlas.face, atlas.pixel_size);
     if (FT_Load_Char(atlas.face, codepoint, FT_LOAD_RENDER) != 0) {
@@ -180,13 +190,19 @@ const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t code
 
     if (bw > 0 && bh > 0) {
         if (renderer) renderer->flush_batch();
+        GLint prev_tex = 0;
+        if (!renderer) glGetIntegerv(GL_TEXTURE_BINDING_2D, &prev_tex);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, atlas.tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexSubImage2D(GL_TEXTURE_2D, 0, atlas.pen_x, atlas.pen_y, bw, bh,
                         GL_RED, GL_UNSIGNED_BYTE, slot->bitmap.buffer);
-        glBindTexture(GL_TEXTURE_2D, 0);
-        if (renderer) renderer->invalidate_texture_binding();
+        if (renderer) {
+            glBindTexture(GL_TEXTURE_2D, 0);
+            renderer->invalidate_texture_binding();
+        } else {
+            glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(prev_tex));
+        }
     }
 
     Glyph g;
@@ -203,6 +219,11 @@ const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t code
     atlas.pen_x += bw + 2;
     atlas.row_h = std::max(atlas.row_h, bh);
 
+    if (codepoint < 128) {
+        atlas.ascii_glyphs[codepoint] = g;
+        atlas.ascii_loaded[codepoint] = true;
+        return &atlas.ascii_glyphs[codepoint];
+    }
     auto [ins, _] = atlas.glyphs.emplace(codepoint, g);
     return &ins->second;
 }

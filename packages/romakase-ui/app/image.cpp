@@ -184,10 +184,12 @@ bool write_png_rgba(const std::string& path, int width, int height, const uint8_
         return false;
     }
     png_init_io(png, fp);
+    png_set_compression_level(png, 3);
     png_set_IHDR(png, info, static_cast<png_uint_32>(width), static_cast<png_uint_32>(height),
-                 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
+                 8, PNG_COLOR_TYPE_RGB, PNG_INTERLACE_NONE, PNG_COMPRESSION_TYPE_DEFAULT,
                  PNG_FILTER_TYPE_DEFAULT);
     png_write_info(png, info);
+    png_set_filler(png, 0, PNG_FILLER_AFTER);
 
     std::vector<png_const_bytep> rows(static_cast<size_t>(height));
     for (int y = 0; y < height; ++y) {
@@ -204,13 +206,20 @@ bool write_png_rgba(const std::string& path, int width, int height, const uint8_
 // --- TextureCache ---
 
 TextureCache::TextureCache(size_t max_bytes) : max_bytes_(max_bytes) {
-    worker_ = std::thread(&TextureCache::worker_loop, this);
+    unsigned hw = std::thread::hardware_concurrency();
+    size_t n_workers = (hw >= 2) ? 2 : 1;
+    workers_.reserve(n_workers);
+    for (size_t i = 0; i < n_workers; ++i) {
+        workers_.emplace_back(&TextureCache::worker_loop, this);
+    }
 }
 
 TextureCache::~TextureCache() {
     stop_ = true;
     cv_.notify_all();
-    if (worker_.joinable()) worker_.join();
+    for (auto& w : workers_) {
+        if (w.joinable()) w.join();
+    }
     clear();
 }
 
@@ -237,8 +246,8 @@ void TextureCache::worker_loop() {
         item.path = req.path;
         item.nearest = req.nearest;
         item.pinned = req.pinned;
-        // Cap unpinned user cover art at 1024px during decode; keep pinned scenes/logos crisp.
-        item.ok = decode_image_file(req.path, item.img, req.pinned ? 0 : 1024);
+        int cap = req.pinned ? max_scene_dim_.load(std::memory_order_relaxed) : 1024;
+        item.ok = decode_image_file(req.path, item.img, cap);
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ready_.push_back(std::move(item));
@@ -389,7 +398,8 @@ Texture TextureCache::get_sync(const std::string& path, bool nearest, bool pin) 
     if (failed_.count(path)) return {};
 
     DecodedImage img;
-    if (!decode_image_file(path, img, pin ? 0 : 1024)) {
+    int cap = pin ? max_scene_dim_.load(std::memory_order_relaxed) : 1024;
+    if (!decode_image_file(path, img, cap)) {
         failed_.insert(path);
         return {};
     }

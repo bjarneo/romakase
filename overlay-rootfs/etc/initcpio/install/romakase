@@ -1,6 +1,7 @@
 #!/bin/bash
 
 build() {
+  # Root filesystem and loop mount modules
   add_module squashfs
   add_module overlay
   add_module vfat
@@ -9,6 +10,23 @@ build() {
   add_module nls_cp437
   add_module nls_iso8859_1
   add_module nls_utf8
+
+  # Consumer PC storage (SATA/AHCI, NVMe, Intel VMD, USB/UAS, SD/eMMC, VMs)
+  # and emergency shell keyboards, without pulling bluetooth/sound/SAN bloat.
+  local mod
+  for mod in \
+    ahci libahci ata_piix ata_generic pata_sis \
+    sata_nv sata_sil sata_sil24 sata_sis sata_svw sata_uli sata_via sata_promise \
+    nvme vmd sd_mod sr_mod \
+    xhci_hcd xhci_pci xhci_pci_renesas ehci_hcd ehci_pci ohci_hcd ohci_pci uhci_hcd \
+    usb_storage uas \
+    mmc_block sdhci sdhci_pci sdhci_acpi cqhci \
+    rtsx_pci rtsx_pci_sdmmc rtsx_usb rtsx_usb_sdmmc alcor alcor_pci \
+    virtio_pci virtio_blk virtio_scsi vmw_pvscsi hv_storvsc \
+    usbhid hid_generic hid_apple hid_cherry hid_logitech hid_logitech_dj \
+    hid_logitech_hidpp hid_microsoft atkbd i8042; do
+    add_module "${mod}?"
+  done
 
   add_binary blkid
   add_binary losetup
@@ -19,14 +37,9 @@ build() {
 
   # udev's 13.4 MiB PCI/USB name database is not needed to locate LABEL=ROMAKASE
   # and mount SquashFS; the full hwdb.bin is loaded from SquashFS after switch_root.
-  # Also drop sound/bluetooth/infiniband/ceph modules transitively pulled in.
   rm -rf \
     "$BUILDROOT/usr/lib/udev/hwdb.bin" \
-    "$BUILDROOT/etc/udev/hwdb.bin" \
-    "$BUILDROOT"/usr/lib/modules/*/kernel/sound \
-    "$BUILDROOT"/usr/lib/modules/*/kernel/net/bluetooth \
-    "$BUILDROOT"/usr/lib/modules/*/kernel/net/ceph \
-    "$BUILDROOT"/usr/lib/modules/*/kernel/drivers/infiniband
+    "$BUILDROOT/etc/udev/hwdb.bin"
 }
 
 help() {

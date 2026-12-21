@@ -13,8 +13,8 @@
 #
 # Partition layout (MBR so U-Boot SPL at 8 KiB does not collide with GPT):
 #   0..4 MiB     MBR (LBA 0) + u-boot-sunxi-with-spl.bin at 8 KiB (seek=8 bs=1024)
-#   Partition 1  ROMAKASE  2048 MiB  FAT32  extlinux.conf, Image, initramfs, dtb.img, romakase.sfs
-#   Partition 2  SHARE      512 MiB  ext4   /userdata (grown on first boot)
+#   Partition 1  ROMAKASE  1536 MiB  FAT32  extlinux.conf, Image, initramfs, dtb.img, romakase.sfs
+#   Partition 2  SHARE      256 MiB  ext4   /userdata (grown on first boot)
 #
 # Usage: ./scripts/build-h700.sh [base] [repo] [uboot] [rootfs] [image]   (default: all)
 #
@@ -327,18 +327,46 @@ unpack_zst_tree() {
   done < <(find "$base" -type l -name "*$suffix" -print0)
 }
 
-# Prune enterprise/PCIe storage drivers BEFORE mkinitcpio.
+# Prune modules impossible on an Allwinner H700 handheld BEFORE mkinitcpio.
 for d in /usr/lib/modules/*/; do
   rm -rf \
+    "$d/kernel/drivers/accel" \
+    "$d/kernel/drivers/infiniband" \
+    "$d/kernel/drivers/iio" \
+    "$d/kernel/drivers/isdn" \
+    "$d/kernel/drivers/atm" \
+    "$d/kernel/drivers/comedi" \
+    "$d/kernel/drivers/fpga" \
+    "$d/kernel/drivers/target" \
     "$d/kernel/drivers/firewire" \
     "$d/kernel/drivers/memstick" \
     "$d/kernel/drivers/nvdimm" \
     "$d/kernel/drivers/ata" \
     "$d/kernel/drivers/message" \
+    "$d/kernel/drivers/md" \
+    "$d/kernel/drivers/hwmon" \
+    "$d/kernel/drivers/nfc" \
+    "$d/kernel/drivers/edac" \
+    "$d/kernel/drivers/vfio" \
+    "$d/kernel/drivers/vdpa" \
+    "$d/kernel/drivers/vhost" \
     "$d/kernel/drivers/nvme/target" \
     "$d/kernel/drivers/nvme/host"/nvme-{rdma,fc,tcp,fcloop}.ko* \
-    "$d/kernel/drivers/block"/{rbd.ko*,drbd,rnbd} \
-    "$d/kernel/drivers/scsi"/{qla2xxx,qla4xxx,qedf,qedi,bfa,lpfc,fcoe,bnx2fc,bnx2i,cxgbi,be2iscsi,csiostor,aic7xxx,aic94xx,esas2r,hpsa,isci,megaraid,mpt3sas,myrb,myrs,pm8001,pmcraid,smartpqi,aacraid,arcmsr,3w-*,elx,fnic,ibmvscsi,ipr,ips,mvsas,pcmcia,qlogicfas*,snic,sym53c8xx_2}
+    "$d/kernel/drivers/block"/{rbd.ko*,drbd,rnbd,floppy.ko*} \
+    "$d/kernel/drivers/scsi"/{qla2xxx,qla4xxx,qedf,qedi,bfa,lpfc,fcoe,bnx2fc,bnx2i,cxgbi,be2iscsi,csiostor,aic7xxx,aic94xx,esas2r,hpsa,isci,megaraid,mpt3sas,mpi3mr,leapraid,libfc,libsas,myrb,myrs,pm8001,pmcraid,smartpqi,aacraid,arcmsr,3w-*,elx,fnic,ibmvscsi,ipr,ips,mvsas,mvumi,pcmcia,qlogicfas*,snic,sym53c8xx_2,BusLogic,advansys,st,scsi_debug,scsi_transport_iscsi,libiscsi,iscsi_tcp}* \
+    "$d/kernel/drivers/usb/serial" \
+    "$d/kernel/drivers/usb/gadget"/{function,legacy} \
+    "$d/kernel/sound/firewire" \
+    "$d/kernel/drivers/gpu/drm"/{amd,nouveau,radeon,etnaviv,freedreno,lima,mediatek,meson,mxsfb,pl111,rockchip,tegra,tidss,vc4,v3d,virtio,vmwgfx,qxl,bochs,cirrus,mgag200,ast,hisilicon,hyperv,udl,vkms,xen} \
+    "$d/kernel/drivers/net"/{wwan,can,arcnet,fddi,hamradio,hippi,plip,ppp,slip,wan,dsa,bonding,team,vxlan,geneve,macsec,ieee802154} \
+    "$d/kernel/drivers/net/wireless"/{intel,ath,mediatek,marvell,intersil,atmel,admtek,cisco,microchip,morsemicro,nxp,purelifi,quantenna,rsi,silabs,st,ti,virtual,zydas} \
+    "$d/kernel/drivers/net/ethernet" \
+    "$d/kernel/net"/{atm,tipc,sctp,rxrpc,batman-adv,ceph,dccp,l2tp,mpls,nfc,openvswitch,rds,rose,9p,ieee802154,mac802154,smc,dlm,sunrpc,vmw_vsock} \
+    "$d/kernel/fs"/{9p,btrfs,xfs,ceph,gfs2,ocfs2,bcachefs,jfs,nilfs2,orangefs,nfsd,nfs,nfs_common,lockd,dlm,afs,ubifs,zonefs,omfs,romfs,ufs,f2fs,jffs2,hfs,hfsplus,cramfs,erofs} \
+    "$d/kernel/fs/smb/server"
+  if [[ -d "$d/kernel/drivers/media" ]]; then
+    find "$d/kernel/drivers/media" -mindepth 1 -maxdepth 1 ! -name cec ! -name mc -exec rm -rf {} +
+  fi
 done
 
 unpack_zst_tree /usr/lib/modules .ko.zst
@@ -349,33 +377,19 @@ done
 mkinitcpio -P
 rm -f /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
 
-# Drop kernel modules impossible on an Allwinner H700 handheld.
-for d in /usr/lib/modules/*/; do
-  rm -rf \
-    "$d/kernel/drivers/accel" \
-    "$d/kernel/drivers/media" \
-    "$d/kernel/drivers/infiniband" \
-    "$d/kernel/drivers/iio" \
-    "$d/kernel/drivers/isdn" \
-    "$d/kernel/drivers/atm" \
-    "$d/kernel/drivers/comedi" \
-    "$d/kernel/drivers/fpga" \
-    "$d/kernel/drivers/target" \
-    "$d/kernel/sound/firewire" \
-    "$d/kernel/drivers/gpu/drm"/{amd,nouveau,radeon,etnaviv,freedreno,lima,mediatek,meson,mxsfb,nouveau,pl111,rockchip,tegra,tidss,vc4,v3d,virtio,vmwgfx,qxl,bochs,cirrus,mgag200,ast,hisilicon,hyperv,udl,vkms,xen} \
-    "$d/kernel/drivers/net"/{wwan,can,arcnet,fddi,hamradio,hippi,plip,ppp,slip,wan,dsa} \
-    "$d/kernel/drivers/net/wireless"/{intel,ath,mediatek,marvell,intersil,atmel,admtek,cisco,microchip,morsemicro,nxp,purelifi,quantenna,rsi,silabs,st,ti,virtual,zydas} \
-    "$d/kernel/drivers/net/ethernet" \
-    "$d/kernel/net"/{tipc,sctp,rxrpc,batman-adv,ceph,dccp,l2tp,mpls,nfc,openvswitch,rds,rose,9p} \
-    "$d/kernel/fs"/{btrfs,xfs,ceph,gfs2,ocfs2,bcachefs,jfs,nilfs2,orangefs,nfsd,afs,ubifs,zonefs,omfs,romfs,ufs,f2fs} \
-    "$d/kernel/fs/smb/server"
-  depmod -a "$(basename "$d")"
-done
-
 find /usr/lib/firmware -xtype l -delete
 
 rm -f /usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,addr2line,c++filt,elfedit,size,strings} \
   /usr/lib/libbfd-*.so /usr/lib/libopcodes-*.so /usr/lib/libctf*.so* /usr/lib/libsframe*.so*
+
+for bin in /usr/bin/romakase-ui /usr/bin/cage /usr/bin/love /usr/bin/pipewire /usr/bin/NetworkManager /usr/bin/sshd; do
+  [[ -x "$bin" ]] || continue
+  if ldd "$bin" 2>&1 | grep -q "not found"; then
+    echo "ERROR: missing shared library in $bin:" >&2
+    ldd "$bin" | grep "not found" >&2
+    exit 1
+  fi
+done
 CHROOT
       umount "$ROOTFS"
 
@@ -386,7 +400,18 @@ CHROOT
         romakase-system-setup.service romakase-h700-hwinit.service romakase-h700-keys.service
       systemctl --root="$ROOTFS" mask \
         systemd-firstboot.service sshdgenkeys.service NetworkManager-wait-online.service \
-        systemd-journal-flush.service systemd-update-utmp.service
+        systemd-journal-flush.service systemd-update-utmp.service \
+        systemd-binfmt.service proc-sys-fs-binfmt_misc.automount \
+        systemd-hibernate-clear.service systemd-repart.service \
+        systemd-boot-random-seed.service systemd-random-seed.service \
+        systemd-hwdb-update.service ldconfig.service \
+        systemd-journal-catalog-update.service systemd-sysusers.service \
+        systemd-update-done.service systemd-machine-id-commit.service \
+        systemd-pcrphase.service systemd-pcrphase-sysinit.service \
+        systemd-pcrmachine.service systemd-pcrproduct.service \
+        systemd-pcrosseparator.service systemd-pcrnvdone.service \
+        systemd-tpm2-setup.service systemd-tpm2-setup-early.service \
+        remote-fs.target archlinux-keyring-wkd-sync.timer shadow.timer
       systemctl --root="$ROOTFS" --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
       : >"$ROOTFS/etc/machine-id"
 
@@ -436,9 +461,9 @@ stage_image() {
       [[ -d "$ROOTFS/usr" ]] || { echo "no rootfs at $ROOTFS; run rootfs stage first" >&2; exit 1; }
 
       BOOT_START_MIB=4
-      BOOT_MIB=2048
+      BOOT_MIB=1536
       SHARE_START_MIB=$((BOOT_START_MIB + BOOT_MIB))
-      SHARE_MIB=512
+      SHARE_MIB=256
       IMG_MIB=$((SHARE_START_MIB + SHARE_MIB))
 
       STAGE="$(mktemp -d /work/image.XXXXXX)"
@@ -448,7 +473,7 @@ stage_image() {
 
       echo "==> h700-image: mksquashfs (zstd level $SFS_LEVEL)"
       rm -f "$SFS"
-      mksquashfs "$ROOTFS" "$SFS" -noappend -quiet -no-progress \
+      mksquashfs "$ROOTFS" "$SFS" -noappend -quiet -no-progress -no-exports \
         -comp zstd -Xcompression-level "$SFS_LEVEL" -b 1M \
         -wildcards -e "boot/*" "var/cache/pacman/pkg/*" "var/lib/pacman/sync/*" "tmp/*" "run/*"
       echo "==> h700-image: romakase-h700.sfs: $(du -h "$SFS" | cut -f1)"

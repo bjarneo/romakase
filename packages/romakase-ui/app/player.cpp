@@ -33,12 +33,12 @@ int64_t monotonic_ns() {
     return static_cast<int64_t>(ts.tv_sec) * 1000000000LL + static_cast<int64_t>(ts.tv_nsec);
 }
 
-void sleep_until_ns(int64_t target_ns) {
+void sleep_until_ns(int64_t target_ns, int64_t spin_ns) {
     int64_t now = monotonic_ns();
     if (now >= target_ns) return;
 
-    // Sleep until 400us before deadline, then spin briefly for sub-50us frame jitter.
-    int64_t coarse_ns = target_ns - 400000LL;
+    // Sleep until spin_ns before deadline, then spin with CPU relax hint for tight pacing.
+    int64_t coarse_ns = target_ns - spin_ns;
     if (coarse_ns > now) {
         struct timespec ts{};
         ts.tv_sec = static_cast<time_t>(coarse_ns / 1000000000LL);
@@ -46,7 +46,11 @@ void sleep_until_ns(int64_t target_ns) {
         clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
     }
     while (monotonic_ns() < target_ns) {
-        // Short spin to hit exact deadline.
+#if defined(__x86_64__) || defined(__i386__)
+        __builtin_ia32_pause();
+#elif defined(__aarch64__) || defined(__arm__)
+        asm volatile("yield" ::: "memory");
+#endif
     }
 }
 
@@ -286,12 +290,22 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             video.end_hw_core_frame();
         }
 
+        // Lazily initialize HUD/Game Menu renderer & FreeType on first use for instant game startup.
         GlRenderer ui_renderer;
         FontManager fonts;
-        const bool ui_ready = ui_renderer.init() && fonts.init(cfg.fonts_dir);
-        if (!ui_ready) {
-            std::fprintf(stderr, "romakase-play: warning: HUD/pause menu renderer unavailable\n");
-        }
+        bool ui_attempted = false;
+        bool ui_ready = false;
+        auto ensure_ui = [&]() -> bool {
+            if (!ui_attempted) {
+                ui_attempted = true;
+                ui_ready = ui_renderer.init(true) && fonts.init(cfg.fonts_dir);
+                if (!ui_ready) {
+                    std::fprintf(stderr, "romakase-play: warning: HUD/pause menu renderer unavailable\n");
+                }
+                video.invalidate_gl_state();
+            }
+            return ui_ready;
+        };
 
         const bool skip_audio = (std::getenv("ROMAKASE_PLAY_HEADLESS") != nullptr);
         if (!skip_audio) {
@@ -346,11 +360,11 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         };
 
         auto render_hud = [&](int dw, int dh, bool rewinding) {
-            if (!ui_ready) return;
             const bool need_menu = pause_menu.anim() > 0.005f;
             const bool need_toast = (!toast_text.empty() && now_sec < toast_until);
             const bool need_badge = (paused && !pause_menu.is_open()) || fast_forward || rewinding;
             if (!need_menu && !need_toast && !need_badge && !cfg.show_fps) return;
+            if (!ensure_ui()) return;
 
             ui_renderer.begin_overlay(dw, dh);
             fonts.set_dpi_scale(ui_renderer.dpi_scale());
@@ -399,6 +413,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             }
 
             ui_renderer.end_frame();
+            video.invalidate_gl_state();
         };
 
         auto do_save_state = [&](int dw, int dh) {
@@ -434,6 +449,11 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             }
         };
 
+        int dw = 0, dh = 0;
+        SDL_GL_GetDrawableSize(window, &dw, &dh);
+        if (dw <= 0 || dh <= 0) { dw = 1280; dh = 720; }
+        const int64_t spin_ns = cfg.handheld ? 150000LL : 250000LL;
+
         while (running && !core.shutdown_requested()) {
             int64_t now_ns = monotonic_ns();
             now_sec = static_cast<double>(now_ns - t_start_ns) / 1e9;
@@ -447,11 +467,12 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 break;
             }
 
-            int dw = 0, dh = 0;
-            SDL_GL_GetDrawableSize(window, &dw, &dh);
-            if (dw <= 0 || dh <= 0) { dw = 1280; dh = 720; }
+            if (hk.window_resized) {
+                SDL_GL_GetDrawableSize(window, &dw, &dh);
+                if (dw <= 0 || dh <= 0) { dw = 1280; dh = 720; }
+            }
 
-            if (hk.menu_toggle && ui_ready) {
+            if (hk.menu_toggle && ensure_ui()) {
                 if (pause_menu.is_open()) {
                     pause_menu.close();
                     input.set_menu_open(false);
@@ -517,7 +538,11 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 video.present(dw, dh, frame_count);
                 render_hud(dw, dh, false);
                 SDL_GL_SwapWindow(window);
-                if (!use_vsync) {
+                const bool menu_idle = (pause_menu.anim() >= 0.999f) &&
+                                       (toast_text.empty() || now_sec >= toast_until);
+                if (menu_idle) {
+                    SDL_WaitEventTimeout(nullptr, 50);
+                } else if (!use_vsync) {
                     SDL_Delay(14);
                 }
                 continue;
@@ -613,7 +638,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                     render_clean_frame_for_capture(dw, dh);
                     video.save_screenshot(auto_shot, dw, dh);
                 }
-                if (!auto_menu_shot.empty() && ui_ready) {
+                if (!auto_menu_shot.empty() && ensure_ui()) {
                     pause_menu.open(active_slot);
                     for (int i = 0; i < 30; ++i) {
                         PauseMenuResult r{};
@@ -643,7 +668,13 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
             // Adaptive frame pacing
             if (paused) {
-                SDL_Delay(16);
+                const bool pause_idle = (pause_menu.anim() <= 0.005f) &&
+                                        (toast_text.empty() || now_sec >= toast_until);
+                if (pause_idle) {
+                    SDL_WaitEventTimeout(nullptr, 64);
+                } else {
+                    SDL_Delay(16);
+                }
                 next_frame_ns = monotonic_ns();
             } else if (!fast_forward && !use_vsync && !skip_audio) {
                 int64_t frame_ns = static_cast<int64_t>(1e9 / std::max(10.0, core_fps));
@@ -653,7 +684,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 if (cur > next_frame_ns + frame_ns * 3) {
                     next_frame_ns = cur;
                 } else {
-                    sleep_until_ns(next_frame_ns);
+                    sleep_until_ns(next_frame_ns, spin_ns);
                 }
             }
         }

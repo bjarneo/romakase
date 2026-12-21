@@ -5,6 +5,18 @@ set -euo pipefail
 
 U=/userdata
 OWNER=romakase:romakase
+STAMP="$U/system/.init-version"
+CUR_VER=""
+if [[ -f /etc/romakase-release ]]; then
+  CUR_VER="$(< /etc/romakase-release)"
+fi
+
+# Skip redundant directory and symlink checks on subsequent boots of the same OS version.
+if [[ -n "$CUR_VER" && -f "$STAMP" && -f "$U/system/romakase.conf" && -d "$U/roms/romakase" ]]; then
+  if [[ "$(< "$STAMP")" == "$CUR_VER" ]]; then
+    exit 0
+  fi
+fi
 
 # Fast path: only create missing base directories to avoid redundant chown/stat on every boot.
 missing_base=()
@@ -98,4 +110,8 @@ if [[ -d "$GAMES_SRC" ]]; then
       fi
     done
   fi
+fi
+
+if [[ -n "$CUR_VER" ]]; then
+  printf '%s\n' "$CUR_VER" >"$STAMP"
 fi

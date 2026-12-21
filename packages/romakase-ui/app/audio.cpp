@@ -179,15 +179,20 @@ void AudioPlayer::fill_buffer(float* out, int frames) {
             filled += static_cast<int>(got);
         }
 
-        const float step = (target_gain > current_gain_)
-            ? (kBaseVolume / (0.35f * static_cast<float>(std::max(1, out_rate_))))
-            : (kBaseVolume / (0.20f * static_cast<float>(std::max(1, out_rate_))));
+        if (current_gain_ == target_gain) {
+            const float g = current_gain_;
+            for (int i = 0; i < total; ++i) out[i] *= g;
+        } else {
+            const float step = (target_gain > current_gain_)
+                ? (kBaseVolume / (0.35f * static_cast<float>(std::max(1, out_rate_))))
+                : (kBaseVolume / (0.20f * static_cast<float>(std::max(1, out_rate_))));
 
-        for (int f = 0; f < frames; ++f) {
-            if (current_gain_ < target_gain) current_gain_ = std::min(target_gain, current_gain_ + step);
-            else if (current_gain_ > target_gain) current_gain_ = std::max(target_gain, current_gain_ - step);
-            float g = current_gain_;
-            for (int c = 0; c < ch; ++c) out[f * ch + c] *= g;
+            for (int f = 0; f < frames; ++f) {
+                if (current_gain_ < target_gain) current_gain_ = std::min(target_gain, current_gain_ + step);
+                else if (current_gain_ > target_gain) current_gain_ = std::max(target_gain, current_gain_ - step);
+                float g = current_gain_;
+                for (int c = 0; c < ch; ++c) out[f * ch + c] *= g;
+            }
         }
     }
 

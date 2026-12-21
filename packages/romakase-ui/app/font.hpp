@@ -3,6 +3,7 @@
 #include "gl_api.hpp"
 #include "types.hpp"
 
+#include <array>
 #include <cstdint>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -84,6 +85,8 @@ private:
         float ascender = 0;
         float descender = 0;
         FT_Face face = nullptr;
+        std::array<Glyph, 128> ascii_glyphs{};
+        std::array<bool, 128> ascii_loaded{};
         std::unordered_map<uint32_t, Glyph> glyphs;
     };
 

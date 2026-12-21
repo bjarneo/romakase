@@ -33,9 +33,10 @@ def load_meta(game_dir: Path) -> dict:
     return meta
 
 
-def pack_love_dir(game_dir: Path) -> bytes:
+def pack_love_dir(game_dir: Path, compressed: bool = True) -> bytes:
     buf = BytesIO()
-    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    mode = zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED
+    with zipfile.ZipFile(buf, "w", compression=mode) as zf:
         for path in sorted(game_dir.rglob("*")):
             if not path.is_file():
                 continue
@@ -46,11 +47,11 @@ def pack_love_dir(game_dir: Path) -> bytes:
     return buf.getvalue()
 
 
-def build_cart(game_dir: Path) -> tuple[bytes, dict, str]:
+def build_cart(game_dir: Path, compressed: bool = True) -> tuple[bytes, dict, str]:
     meta = load_meta(game_dir)
     if not (game_dir / "main.lua").is_file():
         die(f"{game_dir}: missing main.lua")
-    return pack_love_dir(game_dir), meta, ".love"
+    return pack_love_dir(game_dir, compressed=compressed), meta, ".love"
 
 
 def discover_games(games_dir: Path) -> list[Path]:
@@ -104,7 +105,9 @@ def cmd_build_all(args) -> int:
     entries = []
     for game_dir in discover_games(games_dir):
         slug = game_dir.name
-        cart, meta, ext = build_cart(game_dir)
+        # Store uncompressed inside .love so SquashFS/EROFS zstd solid-compresses
+        # Lua and WAV assets once and LÖVE skips zlib inflate at game launch.
+        cart, meta, ext = build_cart(game_dir, compressed=False)
         (out_dir / f"{slug}{ext}").write_bytes(cart)
         shot = game_dir / "screenshot.png"
         if shot.is_file():

@@ -148,9 +148,15 @@ NoExtract = usr/share/locale/* !usr/share/locale/en_US/* !usr/share/locale/local
 NoExtract = usr/share/qt6/translations/* usr/share/gir-1.0/* usr/lib/cmake/* usr/lib/pkgconfig/*
 NoExtract = usr/share/fonts/TTF/JetBrainsMono* !usr/share/fonts/TTF/JetBrainsMono-Regular.ttf !usr/share/fonts/TTF/JetBrainsMono-Medium.ttf !usr/share/fonts/TTF/JetBrainsMono-Bold.ttf
 NoExtract = usr/share/terminfo/* !usr/share/terminfo/x/xterm* !usr/share/terminfo/l/linux !usr/share/terminfo/v/vt100 !usr/share/terminfo/v/vt220 !usr/share/terminfo/d/dumb
-NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/oui.txt usr/share/kbd/* usr/share/libwacom/* usr/share/iana-etc/port-numbers.iana
+NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/* usr/share/kbd/* usr/share/libwacom/* usr/share/iana-etc/port-numbers.iana
+NoExtract = usr/share/libretro/info/* usr/share/mime/* usr/share/alsa/ucm2/* usr/share/bash-completion/* usr/share/wayland-protocols/* usr/share/grub/* usr/share/gettext/* usr/share/factory/* usr/share/libmysofa/* usr/share/vala/* usr/share/xcb/* usr/share/slsh/*
+NoExtract = usr/lib/udev/hwdb.d/*
+NoExtract = usr/share/zoneinfo/* !usr/share/zoneinfo/UTC
+NoExtract = usr/share/X11/locale/* !usr/share/X11/locale/locale.dir !usr/share/X11/locale/compose.dir !usr/share/X11/locale/C/* !usr/share/X11/locale/en_US.UTF-8/*
 NoExtract = usr/lib/libasan.so* usr/lib/libtsan.so* usr/lib/libhwasan.so* usr/lib/liblsan.so* usr/lib/libubsan.so* usr/lib/libgfortran.so* usr/lib/libobjc.so* usr/lib/libPyImath*
-NoExtract = usr/bin/xgettext usr/bin/rsvg-convert usr/bin/rav1e usr/bin/x264 usr/bin/sqlite3_expert usr/bin/sqldiff usr/bin/showdb usr/bin/index_usage usr/bin/dbhash usr/bin/ld.gold
+NoExtract = usr/lib/libteflon.so* usr/lib/ldscripts/* usr/lib/libgprofng.so* usr/lib/bash/*
+NoExtract = usr/lib/gconv/* !usr/lib/gconv/gconv-modules* !usr/lib/gconv/UTF-*.so !usr/lib/gconv/UNICODE.so !usr/lib/gconv/ISO8859-1.so !usr/lib/gconv/CP1252.so !usr/lib/gconv/IBM437.so
+NoExtract = usr/bin/xgettext usr/bin/rsvg-convert usr/bin/rav1e usr/bin/x264 usr/bin/sqlite3 usr/bin/sqlite3_expert usr/bin/sqlite3_rsync usr/bin/sqldiff usr/bin/showdb usr/bin/showstat4 usr/bin/showwal usr/bin/showjournal usr/bin/dbdump usr/bin/index_usage usr/bin/dbhash usr/bin/captree usr/bin/ld.gold usr/bin/dwp usr/bin/gprofng* usr/bin/gp-*
 
 [romakase]
 SigLevel = Optional TrustAll
@@ -241,16 +247,17 @@ pgrep -x cage >/dev/null && exit 0
 U=romakase
 UID_=$(id -u "$U")
 
-for _ in $(seq 1 100); do
-  [ -S /run/seatd.sock ] && break
-  sleep 0.05
-done
-
 systemctl start --no-block "user@${UID_}.service" 2>/dev/null || true
 install -d -m 0700 -o "$U" -g "$U" "/run/user/$UID_"
-for _ in $(seq 1 60); do
+
+for ((i = 0; i < 250; ++i)); do
+  [ -S /run/seatd.sock ] && break
+  sleep 0.02
+done
+
+for ((i = 0; i < 150; ++i)); do
   [ -S "/run/user/$UID_/bus" ] && break
-  sleep 0.05
+  sleep 0.02
 done
 
 LOG="/var/log/romakase-web.log"
@@ -382,13 +389,17 @@ CHROOT
       done
       : >"$ROOTFS/etc/machine-id"
 
-      # Final trim (browser VM has fixed virtual devices; PCI/USB hwdb is unused)
+      # Final trim (browser VM has fixed virtual devices and 6 demo systems)
       rm -rf "$ROOTFS"/var/cache/pacman/pkg/* "$ROOTFS"/var/lib/pacman/sync/* \
         "$ROOTFS"/var/log/* "$ROOTFS"/tmp/* "$ROOTFS"/root/.cache \
         "$ROOTFS"/usr/share/i18n/* "$ROOTFS"/usr/share/licenses/gcc-libs \
         "$ROOTFS"/usr/lib/udev/hwdb.bin "$ROOTFS"/usr/lib/udev/hwdb.d \
         "$ROOTFS"/usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,addr2line,c++filt,elfedit,size,strings} \
-        "$ROOTFS"/usr/lib/libbfd-*.so "$ROOTFS"/usr/lib/libopcodes-*.so "$ROOTFS"/usr/lib/libctf*.so*
+        "$ROOTFS"/usr/lib/libbfd-*.so "$ROOTFS"/usr/lib/libopcodes-*.so "$ROOTFS"/usr/lib/libctf*.so* "$ROOTFS"/usr/lib/libsframe*.so*
+      # Keep only the 6 preinstalled demo systems' scene WebPs inside the web demo.
+      find "$ROOTFS/usr/share/romakase/scenes" -maxdepth 1 -name '*.webp' \
+        ! -name 'sushi-bar.webp' ! -name 'nes.webp' ! -name 'snes.webp' \
+        ! -name 'gbc.webp' ! -name 'gba.webp' ! -name 'megadrive.webp' -delete 2>/dev/null || true
       find "$ROOTFS/usr/lib" -name "*.a" -delete
       mkdir -p "$ROOTFS"/{proc,sys,dev,run,tmp,data,mnt}
 
@@ -475,6 +486,7 @@ SPARSE_EXCLUDE = (
     "usr/lib/libicudata",
     "usr/lib/udev/hwdb",
     "userdata/roms/",
+    "usr/share/romakase/games/",
 )
 
 boot_files, cold_files = [], []
@@ -496,7 +508,9 @@ for dirpath, dirnames, filenames in os.walk(ROOT, followlinks=False):
             dirnames.remove(d)
     for name in filenames:
         rel = name if rel_dir == "." else os.path.join(rel_dir, name)
-        if any(rel.startswith(p) for p in SPARSE_EXCLUDE):
+        if name == "gamelist.xml":
+            boot_files.append(rel)
+        elif any(rel.startswith(p) for p in SPARSE_EXCLUDE):
             cold_files.append(rel)
         elif rel in hot_paths or any(rel.startswith(p) for p in HOT_PREFIXES):
             boot_files.append(rel)

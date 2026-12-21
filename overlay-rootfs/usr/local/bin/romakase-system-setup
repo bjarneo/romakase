@@ -3,24 +3,40 @@
 set -euo pipefail
 
 CONF=/userdata/system/romakase.conf
+declare -A CFG=()
+
+# Parse romakase.conf once in pure bash (avoids spawning sed/tail per key).
+if [[ -r "$CONF" ]]; then
+  while IFS='=' read -r k v; do
+    k="${k#"${k%%[![:space:]]*}"}"
+    [[ -z "$k" || "$k" == \#* ]] && continue
+    k="${k%"${k##*[![:space:]]}"}"
+    v="${v#"${v%%[![:space:]]*}"}"
+    v="${v%"${v##*[![:space:]]}"}"
+    v="${v%\"}"; v="${v#\"}"
+    CFG["$k"]="$v"
+  done <"$CONF"
+fi
 
 get() {
-  local key="$1" default="${2:-}" value
-  value="$(sed -nE "s/^[[:space:]]*${key//./\\.}[[:space:]]*=[[:space:]]*(.*)$/\1/p" "$CONF" 2>/dev/null | tail -n1)"
-  value="${value%\"}"; value="${value#\"}"
-  printf '%s' "${value:-$default}"
+  local val="${CFG[$1]:-}"
+  printf '%s' "${val:-${2:-}}"
 }
 
 enabled() { [[ "$1" =~ ^(1|true|yes|on)$ ]]; }
 
 hostname="$(get system.hostname romakase)"
-if [[ "$hostname" =~ ^[A-Za-z0-9-]{1,63}$ ]]; then
+cur_host="$(< /proc/sys/kernel/hostname)"
+if [[ "$hostname" =~ ^[A-Za-z0-9-]{1,63}$ && "$hostname" != "$cur_host" ]]; then
   hostnamectl set-hostname "$hostname" 2>/dev/null || echo "$hostname" >/etc/hostname
 fi
 
 timezone="$(get system.timezone UTC)"
 if [[ -f "/usr/share/zoneinfo/$timezone" ]]; then
-  ln -sf "/usr/share/zoneinfo/$timezone" /etc/localtime
+  cur_tz="$(readlink /etc/localtime 2>/dev/null || true)"
+  if [[ "$cur_tz" != "/usr/share/zoneinfo/$timezone" ]]; then
+    ln -sf "/usr/share/zoneinfo/$timezone" /etc/localtime
+  fi
 fi
 
 toggle() {

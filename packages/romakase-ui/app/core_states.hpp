@@ -81,6 +81,7 @@ private:
     uint32_t rewind_frame_counter_ = 0;
     std::vector<uint8_t> rewind_head_;  // latest full uncompressed state
     std::vector<uint8_t> rewind_tmp_;   // pre-allocated capture scratch
+    std::vector<uint32_t> rewind_scratch_; // reusable RLE encoding scratch
     std::deque<std::vector<uint32_t>> rewind_deltas_;
 };
 

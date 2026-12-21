@@ -20,7 +20,14 @@ constexpr size_t kMaxRunaheadStateBytes = 4 * 1024 * 1024;
 uint64_t CoreStates::fnv1a_64(const void* data, size_t size) {
     const auto* p = static_cast<const uint8_t*>(data);
     uint64_t h = 14695981039346656037ULL;
-    for (size_t i = 0; i < size; ++i) {
+    size_t i = 0;
+    for (; i + 8 <= size; i += 8) {
+        uint64_t w = 0;
+        std::memcpy(&w, p + i, 8);
+        h ^= w;
+        h *= 1099511628211ULL;
+    }
+    for (; i < size; ++i) {
         h ^= static_cast<uint64_t>(p[i]);
         h *= 1099511628211ULL;
     }
@@ -229,6 +236,15 @@ void CoreStates::encode_xor_rle(const std::vector<uint8_t>& prev,
     size_t i = 0;
     while (i < words) {
         size_t skip = 0;
+        // Fast-skip unchanged 64-bit word pairs (8 bytes per iteration).
+        while (i + 1 < words) {
+            uint64_t wa = 0, wb = 0;
+            std::memcpy(&wa, a + i, 8);
+            std::memcpy(&wb, b + i, 8);
+            if (wa != wb) break;
+            skip += 2;
+            i += 2;
+        }
         while (i < words && (a[i] ^ b[i]) == 0) {
             ++skip;
             ++i;
@@ -304,6 +320,7 @@ void CoreStates::rewind_clear() {
     rewind_deltas_.clear();
     rewind_head_.clear();
     rewind_tmp_.clear();
+    rewind_scratch_.clear();
     rewind_used_bytes_ = 0;
     rewind_frame_counter_ = 0;
     rewind_enabled_ = false;
@@ -327,9 +344,9 @@ void CoreStates::rewind_capture() {
         return;
     }
 
-    std::vector<uint32_t> delta;
-    encode_xor_rle(rewind_head_, rewind_tmp_, delta);
-    delta.shrink_to_fit();
+    // Encode into reusable scratch buffer, then copy once with exact capacity (no shrink_to_fit copy).
+    encode_xor_rle(rewind_head_, rewind_tmp_, rewind_scratch_);
+    std::vector<uint32_t> delta(rewind_scratch_.begin(), rewind_scratch_.end());
 
     size_t delta_bytes = delta.size() * sizeof(uint32_t) + sizeof(std::vector<uint32_t>);
     rewind_deltas_.push_back(std::move(delta));

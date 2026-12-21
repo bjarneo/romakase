@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <fcntl.h>
 #include <filesystem>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -73,10 +74,27 @@ int read_volume_percent() {
 
 void set_volume_percent(int pct) {
     pct = std::clamp(pct, 0, 100);
-    char cmd[128];
-    std::snprintf(cmd, sizeof(cmd), "wpctl set-volume @DEFAULT_AUDIO_SINK@ %d%% >/dev/null 2>&1", pct);
-    int rc = std::system(cmd);
-    (void)rc;
+    char arg[16];
+    std::snprintf(arg, sizeof(arg), "%d%%", pct);
+
+    // Double-fork so wpctl runs asynchronously without blocking UI frames or leaving zombies.
+    pid_t pid = fork();
+    if (pid < 0) return;
+    if (pid == 0) {
+        pid_t gc = fork();
+        if (gc == 0) {
+            int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) {
+                dup2(devnull, STDOUT_FILENO);
+                dup2(devnull, STDERR_FILENO);
+                close(devnull);
+            }
+            execlp("wpctl", "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", arg, nullptr);
+            _exit(127);
+        }
+        _exit(0);
+    }
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
 }
 
 void run_system_power_action(const char* systemctl_verb) {
