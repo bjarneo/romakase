@@ -118,7 +118,8 @@ snes.retroarch.video_threaded=false
 Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, North is `X`, and West is `Y`.
 
 - `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` using standard positional SDL mapping so in-game buttons match the printed labels on Nintendo and Sega systems.
-- `ROMAKASE_SWAP_AB=1` swaps the face buttons inside `romakase-ui` only, so physical `A` confirms, `B` goes back, `X` triggers `X`, and `Y` triggers `Y`.
+- `ROMAKASE_SWAP_AB=1` swaps the face buttons inside `romakase-ui` only, so physical `A` confirms, `B` goes back, `X` opens live game search, and `Y` toggles favorites.
+- In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
 - Both `START` and the dedicated `M` menu button open and close the settings overlay in `romakase-ui`.
 - In RetroArch cores, hold `SELECT` and press `START` to quit, `B` for the RetroArch menu, `R1` to save state, and `L1` to load state.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.

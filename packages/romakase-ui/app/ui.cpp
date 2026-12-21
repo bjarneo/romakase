@@ -38,6 +38,15 @@ constexpr const char* kOskUpper[4] = {
 };
 constexpr const char* kOskActionLabels[5] = {"SHIFT", "SPACE", "DEL", "CONNECT", "CANCEL"};
 
+constexpr int kSearchKeyRows = 5;
+constexpr const char* kSearchKeys[4] = {
+    "1234567890",
+    "qwertyuiop",
+    "asdfghjkl-",
+    "zxcvbnm.'!",
+};
+constexpr const char* kSearchActionLabels[4] = {"SPACE", "DEL", "CLEAR", "RESULTS"};
+
 struct PickerGeom {
     float cx;
     float card_w;
@@ -812,8 +821,14 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         if (act == Action::Quit) return false;
         if (act == Action::Rescan) {
             rescan_library();
+            if (search_open_) rebuild_search_results();
             toast_text_ = "library rescanned";
             toast_until_ = now_sec + 2.0;
+            continue;
+        }
+
+        if (search_open_) {
+            if (handle_search_action(act, now_sec, out_launch)) return true;
             continue;
         }
 
@@ -840,6 +855,9 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
                 case Action::Right:
                 case Action::PageNext:
                     select_system(selected_sys_ + 1, 1);
+                    break;
+                case Action::ActionX:
+                    open_search(true);
                     break;
                 case Action::Accept:
                     view_ = ViewMode::Gamelist;
@@ -921,12 +939,8 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
                     break;
                 }
                 case Action::ActionX: {
-                    int n = static_cast<int>(filtered_games_.size());
-                    if (n > 1) {
-                        int pick = selected_filtered_pos_;
-                        while (pick == selected_filtered_pos_) pick = std::rand() % n;
-                        select_game(pick, pick > selected_filtered_pos_ ? 1 : -1);
-                    }
+                    bool all = systems_[selected_sys_].def.id == "recent";
+                    open_search(all);
                     break;
                 }
                 case Action::Accept: {
@@ -994,6 +1008,10 @@ void RomakaseUi::render(double now_sec) {
         render_menu_overlay();
         if (menu_page_ == MenuPage::WifiOsk) render_osk_overlay();
         else if (menu_page_ == MenuPage::WebDropQr) render_qr_modal();
+    }
+
+    if (search_open_) {
+        render_search_overlay();
     }
 
     render_bottom_bar();
@@ -1087,6 +1105,25 @@ void RomakaseUi::render_bottom_bar() {
     float y = (kFooterY + GlRenderer::VH) / 2;
     float x = margin;
 
+    if (search_open_) {
+        if (search_in_results_) {
+            if (!search_hits_.empty()) {
+                x = draw_hint_pill(x, y, "A", "Play");
+                x = draw_hint_pill(x, y, "↑↓", "Pick");
+            }
+            x = draw_hint_pill(x, y, "Y", "Keys");
+            if (systems_.size() > 1) x = draw_hint_pill(x, y, "SELECT", search_all_systems_ ? "System" : "All");
+            draw_hint_pill(x, y, "B", "Back");
+        } else {
+            x = draw_hint_pill(x, y, "A", "Type");
+            x = draw_hint_pill(x, y, "X", "Del");
+            if (!search_hits_.empty()) x = draw_hint_pill(x, y, "Y", "Results");
+            if (systems_.size() > 1) x = draw_hint_pill(x, y, "SELECT", search_all_systems_ ? "System" : "All");
+            draw_hint_pill(x, y, "B", "Close");
+        }
+        return;
+    }
+
     if (menu_open_) {
         if (vw >= 1500 && menu_page_ == MenuPage::Main) {
             fonts_.draw_text(renderer_, FontWeight::Medium, 23, "Web Drop  " + webdrop_url(),
@@ -1133,15 +1170,16 @@ void RomakaseUi::render_bottom_bar() {
     if (systems) {
         x = draw_hint_pill(x, y, "A", "Open");
         if (count > 1) x = draw_hint_pill(x, y, "←→", "Browse");
+        x = draw_hint_pill(x, y, "X", "Search");
     } else {
         x = draw_hint_pill(x, y, "A", "Play");
         x = draw_hint_pill(x, y, "B", "Back");
         if (count > 1 && !compact) x = draw_hint_pill(x, y, "←→", "Browse");
+        x = draw_hint_pill(x, y, "X", "Search");
         x = draw_hint_pill(x, y, "Y", "Favorite");
-        x = draw_hint_pill(x, y, "SELECT", favorites_only_ ? "All" : "Filter");
         const float menu_width = draw_hint_pill(0, y, "START", "Menu", true);
-        if (count > 1 && draw_hint_pill(x, y, "X", "Random", true) + menu_width < room)
-            x = draw_hint_pill(x, y, "X", "Random");
+        if (draw_hint_pill(x, y, "SELECT", favorites_only_ ? "All" : "Filter", true) + menu_width < room)
+            x = draw_hint_pill(x, y, "SELECT", favorites_only_ ? "All" : "Filter");
         if (systems_.size() > 1 && draw_hint_pill(x, y, "L/R", "System", true) + menu_width < room)
             x = draw_hint_pill(x, y, "L/R", "System");
     }
@@ -1473,6 +1511,380 @@ void RomakaseUi::render_bt_page(float panel_x, float panel_w) {
                          panel_x + panel_w - 36.0f, cy, d.connected ? sc.bright_fg : sc.fg,
                          TextAlign::Right);
         row_y += row_h;
+    }
+}
+
+void RomakaseUi::open_search(bool all_systems) {
+    if (systems_.empty()) return;
+    search_open_ = true;
+    search_all_systems_ = all_systems || (systems_[selected_sys_].def.id == "recent");
+    search_in_results_ = false;
+    search_query_.clear();
+    search_row_ = 1;
+    search_col_ = 0;
+    search_cursor_ = 0;
+    rebuild_search_results();
+    audio_.play_sfx(SfxKind::Accept);
+}
+
+void RomakaseUi::close_search() {
+    search_open_ = false;
+    search_in_results_ = false;
+    audio_.play_sfx(SfxKind::Back);
+}
+
+void RomakaseUi::rebuild_search_results() {
+    search_hits_.clear();
+    if (systems_.empty()) {
+        search_cursor_ = 0;
+        return;
+    }
+    const std::string q = lowercase_ascii(search_query_);
+    std::vector<SearchHit> prefix_hits;
+    std::vector<SearchHit> sub_hits;
+
+    auto scan_sys = [&](int s_idx) {
+        const auto& sys = systems_[static_cast<size_t>(s_idx)];
+        for (int g_idx = 0; g_idx < static_cast<int>(sys.games.size()); ++g_idx) {
+            const auto& g = sys.games[static_cast<size_t>(g_idx)];
+            if (q.empty()) {
+                sub_hits.push_back(SearchHit{s_idx, g_idx});
+                continue;
+            }
+            const std::string tl = lowercase_ascii(g.title);
+            const size_t pos = tl.find(q);
+            if (pos == 0) {
+                prefix_hits.push_back(SearchHit{s_idx, g_idx});
+            } else if (pos != std::string::npos) {
+                sub_hits.push_back(SearchHit{s_idx, g_idx});
+            } else {
+                const std::string fl = lowercase_ascii(g.filename);
+                if (fl.find(q) != std::string::npos) {
+                    sub_hits.push_back(SearchHit{s_idx, g_idx});
+                }
+            }
+        }
+    };
+
+    if (search_all_systems_) {
+        for (int s = 0; s < static_cast<int>(systems_.size()); ++s) {
+            if (systems_[static_cast<size_t>(s)].def.id == "recent") continue;
+            scan_sys(s);
+        }
+    } else {
+        scan_sys(selected_sys_);
+    }
+
+    auto cmp = [&](const SearchHit& a, const SearchHit& b) {
+        const std::string& ta = systems_[static_cast<size_t>(a.sys_idx)].games[static_cast<size_t>(a.game_idx)].title;
+        const std::string& tb = systems_[static_cast<size_t>(b.sys_idx)].games[static_cast<size_t>(b.game_idx)].title;
+        return lowercase_ascii(ta) < lowercase_ascii(tb);
+    };
+    std::sort(prefix_hits.begin(), prefix_hits.end(), cmp);
+    std::sort(sub_hits.begin(), sub_hits.end(), cmp);
+
+    search_hits_.reserve(prefix_hits.size() + sub_hits.size());
+    search_hits_.insert(search_hits_.end(), prefix_hits.begin(), prefix_hits.end());
+    search_hits_.insert(search_hits_.end(), sub_hits.begin(), sub_hits.end());
+    search_cursor_ = 0;
+    if (search_hits_.empty()) search_in_results_ = false;
+}
+
+bool RomakaseUi::handle_search_action(Action act, double now_sec, LaunchRequest* out_launch) {
+    (void)now_sec;
+    if (act == Action::Filter && systems_.size() > 1) {
+        if (systems_[selected_sys_].def.id != "recent") {
+            search_all_systems_ = !search_all_systems_;
+            rebuild_search_results();
+            audio_.play_sfx(SfxKind::Move);
+        }
+        return false;
+    }
+
+    if (search_in_results_) {
+        const int n = static_cast<int>(search_hits_.size());
+        switch (act) {
+            case Action::Up:
+                if (n > 0) { search_cursor_ = wrap_index(search_cursor_ - 1, n); audio_.play_sfx(SfxKind::Move); }
+                break;
+            case Action::Down:
+                if (n > 0) { search_cursor_ = wrap_index(search_cursor_ + 1, n); audio_.play_sfx(SfxKind::Move); }
+                break;
+            case Action::PagePrev:
+                if (n > 0) { search_cursor_ = std::max(0, search_cursor_ - 5); audio_.play_sfx(SfxKind::Move); }
+                break;
+            case Action::PageNext:
+                if (n > 0) { search_cursor_ = std::min(n - 1, search_cursor_ + 5); audio_.play_sfx(SfxKind::Move); }
+                break;
+            case Action::ActionY:
+                search_in_results_ = false;
+                audio_.play_sfx(SfxKind::Move);
+                break;
+            case Action::ActionX:
+                if (!search_query_.empty()) {
+                    search_query_.pop_back();
+                    rebuild_search_results();
+                }
+                search_in_results_ = false;
+                audio_.play_sfx(SfxKind::Back);
+                break;
+            case Action::Back:
+                search_in_results_ = false;
+                audio_.play_sfx(SfxKind::Back);
+                break;
+            case Action::Menu:
+                close_search();
+                break;
+            case Action::Accept:
+                if (out_launch && n > 0) {
+                    const SearchHit hit = search_hits_[static_cast<size_t>(search_cursor_)];
+                    auto& sys = systems_[static_cast<size_t>(hit.sys_idx)];
+                    const auto& g = sys.games[static_cast<size_t>(hit.game_idx)];
+                    selected_sys_ = hit.sys_idx;
+                    sys.selected_game = hit.game_idx;
+                    view_ = ViewMode::Gamelist;
+                    favorites_only_ = false;
+                    rebuild_game_filter();
+                    search_open_ = false;
+                    search_in_results_ = false;
+                    out_launch->system_id = g.system_id.empty() ? sys.def.id : g.system_id;
+                    out_launch->rom_path = g.path;
+                    out_launch->rom_filename = g.filename;
+                    audio_.play_sfx(SfxKind::Accept);
+                    return true;
+                }
+                break;
+            default:
+                break;
+        }
+        return false;
+    }
+
+    const int cols = (search_row_ < 4) ? 10 : 4;
+    switch (act) {
+        case Action::Left:
+            search_col_ = wrap_index(search_col_ - 1, cols);
+            audio_.play_sfx(SfxKind::Move);
+            break;
+        case Action::Right:
+            search_col_ = wrap_index(search_col_ + 1, cols);
+            audio_.play_sfx(SfxKind::Move);
+            break;
+        case Action::Up:
+            if (search_row_ == 0 && !search_hits_.empty()) {
+                search_in_results_ = true;
+            } else {
+                search_row_ = wrap_index(search_row_ - 1, kSearchKeyRows);
+                search_col_ = std::min(search_col_, (search_row_ < 4 ? 9 : 3));
+            }
+            audio_.play_sfx(SfxKind::Move);
+            break;
+        case Action::Down:
+            search_row_ = wrap_index(search_row_ + 1, kSearchKeyRows);
+            search_col_ = std::min(search_col_, (search_row_ < 4 ? 9 : 3));
+            audio_.play_sfx(SfxKind::Move);
+            break;
+        case Action::PagePrev:
+            if (!search_hits_.empty()) {
+                search_cursor_ = wrap_index(search_cursor_ - 1, static_cast<int>(search_hits_.size()));
+                audio_.play_sfx(SfxKind::Move);
+            }
+            break;
+        case Action::PageNext:
+            if (!search_hits_.empty()) {
+                search_cursor_ = wrap_index(search_cursor_ + 1, static_cast<int>(search_hits_.size()));
+                audio_.play_sfx(SfxKind::Move);
+            }
+            break;
+        case Action::ActionX:
+            if (!search_query_.empty()) {
+                search_query_.pop_back();
+                rebuild_search_results();
+                audio_.play_sfx(SfxKind::Back);
+            }
+            break;
+        case Action::ActionY:
+            if (!search_hits_.empty()) {
+                search_in_results_ = true;
+                audio_.play_sfx(SfxKind::Move);
+            }
+            break;
+        case Action::Back:
+        case Action::Menu:
+            close_search();
+            break;
+        case Action::Accept:
+            if (search_row_ < 4) {
+                if (search_query_.size() < 32) {
+                    search_query_.push_back(kSearchKeys[search_row_][search_col_]);
+                    rebuild_search_results();
+                }
+                audio_.play_sfx(SfxKind::Move);
+            } else {
+                if (search_col_ == 0) {
+                    if (search_query_.size() < 32 && !search_query_.empty() && search_query_.back() != ' ') {
+                        search_query_.push_back(' ');
+                        rebuild_search_results();
+                    }
+                    audio_.play_sfx(SfxKind::Move);
+                } else if (search_col_ == 1) {
+                    if (!search_query_.empty()) {
+                        search_query_.pop_back();
+                        rebuild_search_results();
+                    }
+                    audio_.play_sfx(SfxKind::Back);
+                } else if (search_col_ == 2) {
+                    search_query_.clear();
+                    rebuild_search_results();
+                    audio_.play_sfx(SfxKind::Back);
+                } else if (search_col_ == 3) {
+                    if (!search_hits_.empty()) {
+                        search_in_results_ = true;
+                        audio_.play_sfx(SfxKind::Accept);
+                    }
+                }
+            }
+            break;
+        default:
+            break;
+    }
+    return false;
+}
+
+void RomakaseUi::render_search_overlay() {
+    const Scheme& sc = scheme();
+    const float vw = renderer_.vw();
+    renderer_.draw_rect(0.0f, 0.0f, vw, kFooterY, sc.bg.with_alpha(0.84f));
+
+    const float box_w = std::min(1160.0f, vw - 48.0f);
+    const float box_h = 776.0f;
+    const float bx = (vw - box_w) * 0.5f;
+    const float by = kHeaderH + (kFooterY - kHeaderH - box_h) * 0.5f;
+    const float pad = 26.0f;
+    const float inner_w = box_w - pad * 2.0f;
+
+    renderer_.draw_rect(bx, by, box_w, box_h, sc.bg);
+    renderer_.draw_rect_outline(bx, by, box_w, box_h, 2.0f, sc.accent);
+
+    // Header: title, scope badge, match count
+    const std::string scope_lbl = search_all_systems_
+        ? "ALL SYSTEMS"
+        : systems_[selected_sys_].def.name;
+    fonts_.draw_text(renderer_, FontWeight::Bold, 24.0f, "SEARCH  ·  " + scope_lbl,
+                     bx + pad, by + 30.0f, sc.bright_fg, TextAlign::Left, inner_w - 180.0f);
+    const int n_hits = static_cast<int>(search_hits_.size());
+    const std::string count_lbl = std::to_string(n_hits) + (n_hits == 1 ? " match" : " matches");
+    fonts_.draw_text(renderer_, FontWeight::Medium, 22.0f, count_lbl,
+                     bx + box_w - pad, by + 30.0f, sc.fg, TextAlign::Right);
+
+    // Query well
+    Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.28f);
+    const float qy = by + 56.0f;
+    const float qh = 52.0f;
+    renderer_.draw_rect(bx + pad, qy, inner_w, qh, well);
+    renderer_.draw_rect_outline(bx + pad, qy, inner_w, qh, search_in_results_ ? 1.0f : 2.0f,
+                                search_in_results_ ? sc.muted : sc.accent);
+    if (search_query_.empty()) {
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24.0f, "type to search games...",
+                         bx + pad + 16.0f, qy + qh * 0.5f, sc.muted, TextAlign::Left, inner_w - 32.0f);
+    } else {
+        fonts_.draw_text(renderer_, FontWeight::Bold, 25.0f, search_query_ + "_",
+                         bx + pad + 16.0f, qy + qh * 0.5f, sc.bright_fg, TextAlign::Left, inner_w - 32.0f);
+    }
+
+    // Results list (left) + live screenshot preview (right)
+    const float res_y = qy + qh + 16.0f;
+    const float res_h = 310.0f;
+    const float prev_w = std::min(380.0f, inner_w * 0.36f);
+    const float list_w = inner_w - prev_w - 16.0f;
+
+    renderer_.draw_rect(bx + pad, res_y, list_w, res_h, well);
+    renderer_.draw_rect_outline(bx + pad, res_y, list_w, res_h, search_in_results_ ? 2.0f : 1.0f,
+                                search_in_results_ ? sc.accent : sc.muted);
+
+    if (n_hits == 0) {
+        fonts_.draw_text(renderer_, FontWeight::Medium, 23.0f, "No matching games",
+                         bx + pad + list_w * 0.5f, res_y + res_h * 0.5f, sc.muted, TextAlign::Center);
+    } else {
+        constexpr int kVisibleRows = 5;
+        const float row_h = (res_h - 12.0f) / kVisibleRows;
+        int start = std::clamp(search_cursor_ - kVisibleRows / 2, 0, std::max(0, n_hits - kVisibleRows));
+        for (int i = 0; i < kVisibleRows && start + i < n_hits; ++i) {
+            const int idx = start + i;
+            const SearchHit hit = search_hits_[static_cast<size_t>(idx)];
+            const auto& sys = systems_[static_cast<size_t>(hit.sys_idx)];
+            const auto& g = sys.games[static_cast<size_t>(hit.game_idx)];
+            const bool active = (idx == search_cursor_);
+            const float ry = res_y + 6.0f + i * row_h;
+            if (active) {
+                Color row_bg = search_in_results_ ? sc.accent : sc.selection;
+                renderer_.draw_rect(bx + pad + 6.0f, ry + 2.0f, list_w - 12.0f, row_h - 4.0f, row_bg);
+            }
+            const Color title_col = (active && search_in_results_) ? sc.bg : (active ? sc.bright_fg : sc.fg);
+            const float tag_w = search_all_systems_ ? 100.0f : 0.0f;
+            fonts_.draw_text(renderer_, active ? FontWeight::Bold : FontWeight::Medium, 22.0f, g.title,
+                             bx + pad + 18.0f, ry + row_h * 0.5f, title_col, TextAlign::Left,
+                             list_w - 36.0f - tag_w);
+            if (search_all_systems_) {
+                const Color tag_col = (active && search_in_results_) ? sc.bg : sc.muted;
+                fonts_.draw_text(renderer_, FontWeight::Bold, 17.0f, sys.def.id,
+                                 bx + pad + list_w - 18.0f, ry + row_h * 0.5f, tag_col, TextAlign::Right);
+            }
+        }
+    }
+
+    // Preview box on the right
+    const float prev_x = bx + pad + list_w + 16.0f;
+    renderer_.draw_rect(prev_x, res_y, prev_w, res_h, well);
+    renderer_.draw_rect_outline(prev_x, res_y, prev_w, res_h, 1.0f, sc.muted);
+    if (n_hits > 0) {
+        const SearchHit hit = search_hits_[static_cast<size_t>(search_cursor_)];
+        const auto& sys = systems_[static_cast<size_t>(hit.sys_idx)];
+        const auto& g = sys.games[static_cast<size_t>(hit.game_idx)];
+        Texture tex = !g.cover_path.empty() ? textures_.get_async(g.cover_path, false) : Texture{};
+        if (!tex.id) tex = textures_.get_async(scene_path(sys.def.scene), true, true);
+        if (tex.id && tex.width > 0 && tex.height > 0) {
+            const float max_w = prev_w - 16.0f;
+            const float max_h = res_h - 16.0f;
+            const float aspect = static_cast<float>(tex.width) / static_cast<float>(tex.height);
+            float dw = max_w;
+            float dh = dw / aspect;
+            if (dh > max_h) { dh = max_h; dw = dh * aspect; }
+            renderer_.draw_texture(tex.id, prev_x + (prev_w - dw) * 0.5f,
+                                   res_y + (res_h - dh) * 0.5f, dw, dh, Color{1, 1, 1, 1});
+        }
+    }
+
+    // On-screen keyboard (5 rows: 4x10 chars + 1x4 action bar)
+    const float key_gap = 7.0f;
+    const float grid_x = bx + pad;
+    const float grid_y = res_y + res_h + 18.0f;
+    const float key_h = 54.0f;
+    const float key_w = (inner_w - key_gap * 9.0f) / 10.0f;
+
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 10; ++c) {
+            const bool foc = (!search_in_results_ && search_row_ == r && search_col_ == c);
+            const float kx = grid_x + c * (key_w + key_gap);
+            const float ky = grid_y + r * (key_h + key_gap);
+            renderer_.draw_rect(kx, ky, key_w, key_h, foc ? sc.accent : sc.selection);
+            fonts_.draw_text(renderer_, FontWeight::Bold, 23.0f, std::string(1, kSearchKeys[r][c]),
+                             kx + key_w * 0.5f, ky + key_h * 0.5f,
+                             foc ? sc.bg : sc.bright_fg, TextAlign::Center);
+        }
+    }
+
+    const float ay = grid_y + 4.0f * (key_h + key_gap);
+    const float act_w = (inner_w - key_gap * 3.0f) / 4.0f;
+    for (int c = 0; c < 4; ++c) {
+        const bool foc = (!search_in_results_ && search_row_ == 4 && search_col_ == c);
+        const float kx = grid_x + c * (act_w + key_gap);
+        const bool disabled = (c == 3 && n_hits == 0);
+        Color fill = foc ? sc.accent : sc.selection;
+        Color fg = foc ? sc.bg : (disabled ? sc.muted : sc.bright_fg);
+        renderer_.draw_rect(kx, ay, act_w, key_h, fill);
+        fonts_.draw_text(renderer_, FontWeight::Bold, 20.0f, kSearchActionLabels[c],
+                         kx + act_w * 0.5f, ay + key_h * 0.5f, fg, TextAlign::Center);
     }
 }
 

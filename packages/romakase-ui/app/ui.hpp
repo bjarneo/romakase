@@ -87,6 +87,12 @@ private:
     void select_system(int new_index, int delta_hint);
     void select_game(int new_pos, int delta_hint);
 
+    void open_search(bool all_systems);
+    void close_search();
+    void rebuild_search_results();
+    bool handle_search_action(Action act, double now_sec, LaunchRequest* out_launch);
+    void render_search_overlay();
+
     void open_menu();
     void close_menu();
     void build_menu_rows();
@@ -173,6 +179,19 @@ private:
     int osk_row_ = 0;
     int osk_col_ = 0;
     bool osk_shift_ = false;
+
+    struct SearchHit {
+        int sys_idx = 0;
+        int game_idx = 0;
+    };
+    bool search_open_ = false;
+    bool search_all_systems_ = true;
+    bool search_in_results_ = false;
+    std::string search_query_;
+    int search_row_ = 1;
+    int search_col_ = 0;
+    std::vector<SearchHit> search_hits_;
+    int search_cursor_ = 0;
 
     int controller_count_ = 0;
     double last_activity_ = 0.0;
