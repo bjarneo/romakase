@@ -28,6 +28,7 @@ add_executable(romakase-ui
     app/input.cpp
     app/launcher.cpp
     app/net_bt.cpp
+    app/qr.cpp
     app/webdrop.cpp
     app/ui.cpp
 )

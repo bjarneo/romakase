@@ -22,10 +22,6 @@ bool AudioPlayer::init(const std::string& bgm_path, bool enabled) {
     shutdown();
     enabled_.store(enabled, std::memory_order_relaxed);
     path_ = bgm_path;
-    if (path_.empty()) return false;
-
-    std::error_code ec;
-    if (!fs::is_regular_file(path_, ec)) return false;
 
     if ((SDL_WasInit(SDL_INIT_AUDIO) & SDL_INIT_AUDIO) == 0) {
         if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
@@ -33,20 +29,20 @@ bool AudioPlayer::init(const std::string& bgm_path, bool enabled) {
         }
     }
 
-    sf_info_ = {};
-    sf_ = sf_open(path_.c_str(), SFM_READ, &sf_info_);
-    if (!sf_ || sf_info_.channels <= 0 || sf_info_.samplerate <= 0) {
-        if (sf_) sf_close(sf_);
-        sf_ = nullptr;
-        return false;
+    std::error_code ec;
+    if (!path_.empty() && fs::is_regular_file(path_, ec)) {
+        sf_info_ = {};
+        sf_ = sf_open(path_.c_str(), SFM_READ, &sf_info_);
+        if (sf_ && (sf_info_.channels <= 0 || sf_info_.samplerate <= 0)) {
+            sf_close(sf_);
+            sf_ = nullptr;
+        }
     }
 
     initialized_ = true;
     current_gain_ = 0.0f;
-    if (enabled) {
-        open_device();
-    }
-    return true;
+    // Open device for UI SFX even if BGM starts muted.
+    return open_device();
 }
 
 void AudioPlayer::shutdown() {
@@ -56,18 +52,19 @@ void AudioPlayer::shutdown() {
         sf_close(sf_);
         sf_ = nullptr;
     }
+    for (auto& v : voices_) v.active = false;
     initialized_ = false;
     suspended_ = false;
     current_gain_ = 0.0f;
 }
 
 bool AudioPlayer::open_device() {
-    if (dev_ != 0 || !sf_) return dev_ != 0;
+    if (dev_ != 0) return true;
 
     SDL_AudioSpec want{};
-    want.freq = sf_info_.samplerate;
+    want.freq = sf_ ? sf_info_.samplerate : 48000;
     want.format = AUDIO_F32SYS;
-    want.channels = static_cast<Uint8>(std::clamp(sf_info_.channels, 1, 2));
+    want.channels = static_cast<Uint8>(sf_ ? std::clamp(sf_info_.channels, 1, 2) : 2);
     want.samples = 1024;
     want.callback = &AudioPlayer::sdl_callback;
     want.userdata = this;
@@ -92,11 +89,38 @@ void AudioPlayer::close_device() {
 void AudioPlayer::set_enabled(bool enabled) {
     bool prev = enabled_.exchange(enabled, std::memory_order_relaxed);
     if (prev == enabled || !initialized_ || suspended_) return;
-    if (enabled) {
-        open_device();
+    if (enabled) open_device();
+}
+
+void AudioPlayer::play_sfx(SfxKind kind) {
+    if (!initialized_ || suspended_ || dev_ == 0) return;
+    Voice v;
+    v.active = true;
+    v.pos = 0;
+    const float sr = static_cast<float>(std::max(8000, out_rate_));
+    switch (kind) {
+        case SfxKind::Move:
+            v.f0 = 420.0f; v.f1 = 520.0f; v.total = static_cast<int>(sr * 0.032f); v.amp = 0.09f;
+            break;
+        case SfxKind::Accept:
+            v.f0 = 523.25f; v.f1 = 783.99f; v.total = static_cast<int>(sr * 0.085f); v.amp = 0.13f;
+            break;
+        case SfxKind::Back:
+            v.f0 = 440.0f; v.f1 = 311.13f; v.total = static_cast<int>(sr * 0.068f); v.amp = 0.11f;
+            break;
+        case SfxKind::Favorite:
+            v.f0 = 659.25f; v.f1 = 1046.50f; v.total = static_cast<int>(sr * 0.110f); v.amp = 0.13f;
+            break;
     }
-    // When turning off, keep device open briefly while gain ramps smoothly to 0
-    // inside fill_buffer; zero CPU when silent.
+
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& slot : voices_) {
+        if (!slot.active) {
+            slot = v;
+            return;
+        }
+    }
+    voices_[0] = v;
 }
 
 void AudioPlayer::set_ducked(bool ducked) {
@@ -114,9 +138,7 @@ void AudioPlayer::resume() {
     if (!initialized_ || !suspended_) return;
     suspended_ = false;
     current_gain_ = 0.0f;
-    if (enabled_.load(std::memory_order_relaxed)) {
-        open_device();
-    }
+    open_device();
 }
 
 void AudioPlayer::sdl_callback(void* userdata, Uint8* stream, int len) {
@@ -139,41 +161,56 @@ void AudioPlayer::fill_buffer(float* out, int frames) {
     if (!sf_ || (!on && current_gain_ <= 0.0005f)) {
         current_gain_ = 0.0f;
         std::memset(out, 0, static_cast<size_t>(total) * sizeof(float));
-        return;
-    }
-
-    int filled = 0;
-    while (filled < frames) {
-        sf_count_t got = sf_readf_float(sf_, out + filled * ch, frames - filled);
-        if (got <= 0) {
-            // Seamless loop back to start of track.
-            if (sf_seek(sf_, 0, SEEK_SET) < 0) {
-                std::memset(out + filled * ch, 0, static_cast<size_t>((frames - filled) * ch) * sizeof(float));
-                break;
-            }
-            got = sf_readf_float(sf_, out + filled * ch, frames - filled);
+    } else {
+        int filled = 0;
+        while (filled < frames) {
+            sf_count_t got = sf_readf_float(sf_, out + filled * ch, frames - filled);
             if (got <= 0) {
-                std::memset(out + filled * ch, 0, static_cast<size_t>((frames - filled) * ch) * sizeof(float));
-                break;
+                if (sf_seek(sf_, 0, SEEK_SET) < 0) {
+                    std::memset(out + filled * ch, 0, static_cast<size_t>((frames - filled) * ch) * sizeof(float));
+                    break;
+                }
+                got = sf_readf_float(sf_, out + filled * ch, frames - filled);
+                if (got <= 0) {
+                    std::memset(out + filled * ch, 0, static_cast<size_t>((frames - filled) * ch) * sizeof(float));
+                    break;
+                }
             }
+            filled += static_cast<int>(got);
         }
-        filled += static_cast<int>(got);
+
+        const float step = (target_gain > current_gain_)
+            ? (kBaseVolume / (0.35f * static_cast<float>(std::max(1, out_rate_))))
+            : (kBaseVolume / (0.20f * static_cast<float>(std::max(1, out_rate_))));
+
+        for (int f = 0; f < frames; ++f) {
+            if (current_gain_ < target_gain) current_gain_ = std::min(target_gain, current_gain_ + step);
+            else if (current_gain_ > target_gain) current_gain_ = std::max(target_gain, current_gain_ - step);
+            float g = current_gain_;
+            for (int c = 0; c < ch; ++c) out[f * ch + c] *= g;
+        }
     }
 
-    // Smooth linear gain ramp (~350ms fade-in, ~200ms fade-out) to prevent clicks.
-    const float step = (target_gain > current_gain_)
-        ? (kBaseVolume / (0.35f * static_cast<float>(std::max(1, out_rate_))))
-        : (kBaseVolume / (0.20f * static_cast<float>(std::max(1, out_rate_))));
-
-    for (int f = 0; f < frames; ++f) {
-        if (current_gain_ < target_gain) {
-            current_gain_ = std::min(target_gain, current_gain_ + step);
-        } else if (current_gain_ > target_gain) {
-            current_gain_ = std::max(target_gain, current_gain_ - step);
-        }
-        float g = current_gain_;
-        for (int c = 0; c < ch; ++c) {
-            out[f * ch + c] *= g;
+    // Mix synthesized triangle-wave UI sound effects.
+    const float inv_sr = 1.0f / static_cast<float>(std::max(8000, out_rate_));
+    for (auto& v : voices_) {
+        if (!v.active) continue;
+        for (int f = 0; f < frames; ++f) {
+            if (v.pos >= v.total) {
+                v.active = false;
+                break;
+            }
+            float p = static_cast<float>(v.pos) / static_cast<float>(v.total);
+            float freq = v.f0 + (v.f1 - v.f0) * (p > 0.45f ? 1.0f : 0.0f);
+            v.phase += freq * inv_sr;
+            if (v.phase >= 1.0f) v.phase -= 1.0f;
+            float tri = 1.0f - 4.0f * std::abs(v.phase - 0.5f);
+            float env = (1.0f - p) * (1.0f - p);
+            float sample = tri * env * v.amp;
+            for (int c = 0; c < ch; ++c) {
+                out[f * ch + c] = std::clamp(out[f * ch + c] + sample, -0.98f, 0.98f);
+            }
+            ++v.pos;
         }
     }
 }

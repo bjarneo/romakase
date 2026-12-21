@@ -166,6 +166,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
                 continue;
             }
             GameEntry g;
+            g.system_id = def.id;
             g.filename = p.filename().string();
             g.path = p.string();
             std::string stem = p.stem().string();
@@ -197,6 +198,32 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         });
 
         result.push_back(std::move(lib));
+    }
+
+    // Prepend a virtual "Continue Playing" row when at least one game has play history.
+    std::vector<GameEntry> recent_games;
+    for (const auto& lib : result) {
+        for (const auto& g : lib.games) {
+            if (g.last_played > 0) recent_games.push_back(g);
+        }
+    }
+    if (!recent_games.empty()) {
+        std::sort(recent_games.begin(), recent_games.end(), [](const GameEntry& a, const GameEntry& b) {
+            return a.last_played > b.last_played;
+        });
+        if (recent_games.size() > 20) recent_games.resize(20);
+
+        std::string top_scene = "dusk-lake";
+        for (const auto& lib : result) {
+            if (lib.def.id == recent_games[0].system_id) {
+                top_scene = lib.def.scene;
+                break;
+            }
+        }
+        SystemLibrary recent;
+        recent.def = {"recent", "Continue Playing", top_scene, "recent", 0.50f, 0.50f, "", "", false, {}};
+        recent.games = std::move(recent_games);
+        result.insert(result.begin(), std::move(recent));
     }
 
     return result;

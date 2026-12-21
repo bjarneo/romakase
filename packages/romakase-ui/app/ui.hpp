@@ -8,6 +8,7 @@
 #include "input.hpp"
 #include "library.hpp"
 #include "net_bt.hpp"
+#include "qr.hpp"
 #include "types.hpp"
 
 #include <atomic>
@@ -53,7 +54,7 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, WifiOsk, Bluetooth };
+    enum class MenuPage { Main, Wifi, WifiOsk, Bluetooth, WebDropQr };
     enum class MenuRowKind {
         Scheme,
         Music,
@@ -68,6 +69,7 @@ private:
         Volume,
         Wifi,
         Bluetooth,
+        WebDropQr,
         Rescan,
         Reboot,
         Poweroff,
@@ -77,6 +79,8 @@ private:
     const Scheme& scheme() const;
     std::string scene_path(const std::string& scene_name) const;
     std::string logo_path(const std::string& logo_name) const;
+    std::string webdrop_url() const;
+    void refresh_qr();
 
     void rebuild_game_filter();
     void select_system(int new_index, int delta_hint);
@@ -91,7 +95,6 @@ private:
     std::string menu_row_label(MenuRowKind kind) const;
     std::string menu_row_value(MenuRowKind kind) const;
 
-    // Async Wi-Fi and Bluetooth actions
     void start_wifi_scan();
     void start_wifi_connect(const std::string& ssid, const std::string& pass);
     void start_bt_refresh(bool with_scan);
@@ -107,6 +110,8 @@ private:
     void render_menu_overlay();
     void render_wifi_page(float panel_x, float panel_w);
     void render_bt_page(float panel_x, float panel_w);
+    void render_qr_box(float cx, float cy, float box_size);
+    void render_qr_modal();
     void render_osk_overlay();
     void render_toast(double now_sec);
 
@@ -132,7 +137,6 @@ private:
     std::vector<int> filtered_games_;
     int selected_filtered_pos_ = 0;
 
-    // Animation state
     float sys_anim_ = 0.0f;
     float game_anim_ = 0.0f;
     float meta_alpha_ = 1.0f;
@@ -144,10 +148,13 @@ private:
     MenuScope menu_scope_ = MenuScope::Global;
     int volume_pct_ = -1;
     std::string lan_ip_;
+    QrCode webdrop_qr_;
+    int battery_pct_ = -1;
+    bool battery_charging_ = false;
+    double last_battery_poll_ = -100.0;
     MenuRowKind confirm_kind_ = MenuRowKind::Scheme;
     bool confirm_armed_ = false;
 
-    // Wi-Fi / Bluetooth / OSK state
     std::mutex async_mutex_;
     std::atomic<bool> async_busy_{false};
     std::string async_status_;

@@ -64,6 +64,7 @@ struct SystemDef {
 };
 
 struct GameEntry {
+    std::string system_id;
     std::string filename;
     std::string path;
     std::string title;

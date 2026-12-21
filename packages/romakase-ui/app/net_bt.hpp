@@ -22,6 +22,9 @@ struct BtDevice {
 // Returns first non-loopback IPv4 address (e.g. "192.168.1.42") or empty string.
 std::string get_lan_ip();
 
+// Returns battery percentage (0..100) from /sys/class/power_supply, or -1 if no battery exists.
+int read_battery_percent(bool& out_charging);
+
 // Wi-Fi helpers via nmcli (safe fork/execvp, no shell interpolation).
 std::vector<WifiNetwork> wifi_scan_networks();
 bool wifi_connect_network(const std::string& ssid, const std::string& password, std::string& out_msg);

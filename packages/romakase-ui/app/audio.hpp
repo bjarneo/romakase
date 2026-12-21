@@ -1,12 +1,20 @@
 #pragma once
 
 #include <SDL2/SDL.h>
+#include <array>
 #include <atomic>
 #include <mutex>
 #include <sndfile.h>
 #include <string>
 
 namespace rk {
+
+enum class SfxKind {
+    Move,
+    Accept,
+    Back,
+    Favorite,
+};
 
 class AudioPlayer {
 public:
@@ -16,22 +24,29 @@ public:
     AudioPlayer(const AudioPlayer&) = delete;
     AudioPlayer& operator=(const AudioPlayer&) = delete;
 
-    // Initializes SDL audio and opens the music file for streaming.
-    // Fails silently if no audio hardware or file exists.
     bool init(const std::string& bgm_path, bool enabled);
     void shutdown();
 
     void set_enabled(bool enabled);
     bool is_enabled() const { return enabled_.load(std::memory_order_relaxed); }
 
-    // Smoothly duck volume during screensaver dim.
+    void play_sfx(SfxKind kind);
     void set_ducked(bool ducked);
 
-    // Close and reopen the SDL audio device around RetroArch game launches.
     void suspend();
     void resume();
 
 private:
+    struct Voice {
+        bool active = false;
+        float phase = 0.0f;
+        float f0 = 440.0f;
+        float f1 = 440.0f;
+        int pos = 0;
+        int total = 1;
+        float amp = 0.12f;
+    };
+
     static void sdl_callback(void* userdata, Uint8* stream, int len);
     void fill_buffer(float* out, int frames);
     bool open_device();
@@ -45,6 +60,7 @@ private:
     int out_rate_ = 48000;
 
     std::mutex mutex_;
+    std::array<Voice, 4> voices_{};
     std::atomic<bool> enabled_{true};
     std::atomic<bool> ducked_{false};
     bool suspended_ = false;

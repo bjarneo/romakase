@@ -4,6 +4,8 @@
 #include <arpa/inet.h>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netinet/in.h>
@@ -79,6 +81,34 @@ std::string get_lan_ip() {
     }
     freeifaddrs(ifa);
     return best;
+}
+
+int read_battery_percent(bool& out_charging) {
+    out_charging = false;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path base("/sys/class/power_supply");
+    if (!fs::is_directory(base, ec)) return -1;
+
+    for (const auto& entry : fs::directory_iterator(base, ec)) {
+        fs::path dir = entry.path();
+        std::ifstream tf(dir / "type");
+        std::string type;
+        if (!tf || !std::getline(tf, type)) continue;
+        if (type != "Battery") continue;
+
+        std::ifstream cf(dir / "capacity");
+        int cap = -1;
+        if (!cf || !(cf >> cap)) continue;
+
+        std::ifstream sf(dir / "status");
+        std::string st;
+        if (sf && std::getline(sf, st)) {
+            out_charging = (st == "Charging" || st == "Full");
+        }
+        return std::clamp(cap, 0, 100);
+    }
+    return -1;
 }
 
 std::vector<WifiNetwork> wifi_scan_networks() {

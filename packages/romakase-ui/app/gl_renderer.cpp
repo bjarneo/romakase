@@ -376,8 +376,10 @@ bool GlRenderer::init() {
 void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
     win_w_ = std::max(1, win_w);
     win_h_ = std::max(1, win_h);
-    scale_ = std::min(static_cast<float>(win_w_) / VW, static_cast<float>(win_h_) / VH);
-    off_x_ = (static_cast<float>(win_w_) - VW * scale_) * 0.5f;
+    float aspect = static_cast<float>(win_w_) / static_cast<float>(win_h_);
+    vw_ = std::clamp(VH * aspect, 1080.0f, 2560.0f);
+    scale_ = std::min(static_cast<float>(win_w_) / vw_, static_cast<float>(win_h_) / VH);
+    off_x_ = (static_cast<float>(win_w_) - vw_ * scale_) * 0.5f;
     off_y_ = (static_cast<float>(win_h_) - VH * scale_) * 0.5f;
 
     glViewport(0, 0, win_w_, win_h_);
@@ -706,7 +708,7 @@ void GlRenderer::draw_parallelogram_strip(
     float strip_top = band_cy - h * 0.5f;
     auto make_v = [&](float vx, float vy, float lx, float ly, float out[6]) {
         to_ndc(vx, vy, out[0], out[1]);
-        float sx = vx / VW;
+        float sx = vx / vw_;
         float sy = (vy - strip_top) / h;
         out[2] = sx;
         out[3] = v_off + sy * v_span;

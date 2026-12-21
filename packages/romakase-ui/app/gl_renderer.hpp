@@ -23,6 +23,8 @@ public:
     bool init();
     void begin_frame(int win_w, int win_h, Color clear_color);
     float dpi_scale() const { return scale_; }
+    float vw() const { return vw_; }
+    float vh() const { return VH; }
 
     // Animated Bayer-8x8 dithered pixel field ported from build-pixel-field.py.
     void draw_pixel_field(float time_sec, Color accent, float opacity = 0.26f);
@@ -74,6 +76,7 @@ private:
 
     int win_w_ = 1920;
     int win_h_ = 1080;
+    float vw_ = 1920.0f;
     float scale_ = 1.0f;
     float off_x_ = 0.0f;
     float off_y_ = 0.0f;
