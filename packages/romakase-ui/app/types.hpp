@@ -54,9 +54,7 @@ struct SystemDef {
     std::string id;
     std::string name;
     std::string scene;
-    std::string logo;
     float slice_focus_x = 0.50f;
-    float strip_focus_y = 0.50f;
     std::string default_core;
     std::string default_shader;
     bool is_cd = false;
@@ -69,6 +67,9 @@ struct GameEntry {
     std::string path;
     std::string title;
     std::string cover_path;
+    std::string desc;
+    std::string genre;
+    std::string players;
     std::int64_t last_played = 0;
     int play_count = 0;
     bool favorite = false;

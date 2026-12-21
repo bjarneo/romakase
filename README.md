@@ -28,7 +28,7 @@ you do not have to. You can still change every default in one text file.
 
 ## Screenshots
 
-Both images are real captures from Romakase running in QEMU.
+Both images are captures from `romakase-ui`.
 
 <p align="center">
   <img alt="System view: pick a console" src="docs/screenshots/system-view.png" width="800">
@@ -209,6 +209,21 @@ GameController layout, so button positions are the same on every pad that SDL
 knows. "South, east, west, north" mean the four face buttons by position. On an
 Xbox pad they are A, B, X and Y.
 
+### Launcher
+
+| Action | Pad | Keyboard |
+|---|---|---|
+| Change system | D-pad left / right | Left / Right |
+| Open a system, play a game | A (south) | Z or Enter |
+| Back | B (east) | X or Backspace |
+| Previous / next game | D-pad up / down | Up / Down |
+| Move 7 games at a time | D-pad left / right in the game list | Left / Right |
+| Change system in the game list | L1 / R1 | Q / W |
+| Mark a favorite | Y (north) | S |
+| Show only favorites | SELECT | Right Shift |
+| Search | X (west) | A |
+| Settings | START | Tab or Esc |
+
 ### In-game hotkeys
 
 Hold **SELECT** and press a second button. On a keyboard, hold **Right
@@ -256,9 +271,16 @@ the launcher, software cores, H700 handhelds, and browser demo; OpenGL 3.3+
 Core for hardware-accelerated N64 and PSX on PC).
 
 - **Game browser (`romakase-ui`):** Styled after Omarchy's theme picker and
-  made for a TV—a strip of skewed pixel-art slices, one per system, around a
-  large card for the selected system, over a live Bayer-dithered pixel field.
-  Square corners, JetBrains Mono, live game search, and toggleable menu music.
+  made for a TV. A band of skewed pixel-art slices, one per system, runs the
+  full width of the screen around a large card for the selected system.
+  Cartridge pins at the bottom show the position in the band. A system opens
+  into a game list with a large capture and a description. The screens use
+  Jersey 15, a pixel font that snaps to whole display pixels. Settings and
+  search use JetBrains Mono.
+- **Game details:** The launcher reads `<name>`, `<desc>`, `<genre>` and
+  `<players>` from `roms/<system>/gamelist.xml`. It looks for captures in
+  `media/<system>/screenshots` first and for box art in
+  `media/<system>/covers` last. Games without a capture show the console.
 - **Native player & Game Menu (`romakase-play`):** Zero-copy texture streaming,
   built-in single-pass `sharp`, `crt`, and `lcd` shaders, lock-free Dynamic
   Rate Control (DRC) audio resampling, XOR-delta rewind, single-instance
@@ -650,7 +672,7 @@ config/
 packages/             PKGBUILDs built into out/repo
   romakase-configgen/   defaults, romakase.conf template, user readme
   romakase-games/       built-in Romakase original games
-  romakase-theme/       logo, icons, scenes, system logos, and menu music
+  romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
   romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, and Web Drop
 games/                source files for built-in Romakase LÖVE games
 overlay-rootfs/       files copied as-is into the root filesystem
@@ -689,10 +711,11 @@ Romakase builds on the work of these projects:
   **libwebp**, **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries
   powering `romakase-ui` and `romakase-play`.
 - **Linear system logos** (CC BY-NC-SA): monochrome white console logos
-  rasterized into `packages/romakase-theme/logos/` and tinted live to the
-  active colour scheme.
-- **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the UI font.
-  SIL Open Font License (OFL).
+  rasterized into `packages/romakase-theme/logos/`.
+- **[Jersey 15](https://github.com/scfried/soft-type-jersey)**: the pixel font
+  of the launcher screens. SIL Open Font License (OFL).
+- **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the font of the
+  settings, the search and the Game Menu. SIL Open Font License (OFL).
 - **[Omarchy](https://omarchy.org)**: the design language, the theme picker
   layout and the 12 colour palettes, and the omakase idea of opinionated
   defaults.

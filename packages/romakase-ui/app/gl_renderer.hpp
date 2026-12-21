@@ -50,9 +50,6 @@ public:
     // Single-channel R8 font glyph (batched by atlas texture).
     void draw_glyph(GLuint tex, float x, float y, float w, float h,
                     float u0, float v0, float u1, float v1, Color color);
-    void draw_glyph_rotated(GLuint tex, float cx, float cy, float w, float h, float angle_rad,
-                            float u0, float v0, float u1, float v1, Color color);
-
     // Skewed parallelogram tile (slope 0.22) with upright counter-skewed image cover sampling.
     void draw_parallelogram(
         GLuint tex, int tex_w, int tex_h,
@@ -68,10 +65,13 @@ public:
         float band_cy, float strip_focus_y,
         float opacity, float border_px, Color border_color, Color fallback_fill);
 
-    // Snap the arcade letters to whole display pixels (batched into 1 draw call).
-    void draw_wordmark(float x, float y_center, float height,
-                       Color top_color, Color bottom_color, Color shadow_color,
-                       bool centered = false, bool mark_only = false);
+    // Cartridge logo in scheme inks. Each cell covers whole display pixels (batched into 1 draw call).
+    void draw_logo(float x, float y_center, float height, const Scheme& scheme, float opacity = 1.0f,
+                   bool centered = false, bool mark_only = false);
+
+    // Ordered-dither edge that fades to the right. It is kDitherCols cells wide.
+    static constexpr int kDitherCols = 14;
+    void draw_dither_edge(float x, float y, float cell, float h, Color color);
 
     // Capture current framebuffer to PNG file.
     bool save_screenshot(const std::string& path);
@@ -151,12 +151,13 @@ private:
     GLuint single_vao_6_ = 0;
     GLuint single_vbo_6_ = 0;
 
-    // Pixel-field resources (192x108 FBO + precomputed static LUT) and wordmark
+    // Pixel-field resources (192x108 FBO + precomputed static LUT), logo and dither edge
     GLuint noise_tex_ = 0;
     GLuint cell_lut_tex_ = 0;
     GLuint field_fbo_ = 0;
     GLuint field_tex_ = 0;
-    GLuint wordmark_tex_ = 0;
+    GLuint logo_tex_ = 0;
+    GLuint dither_tex_ = 0;
     bool field_ready_ = false;
     float field_last_time_ = -100.0f;
     Color field_last_accent_{};

@@ -40,6 +40,9 @@ static std::string xml_unescape(const std::string& s) {
 
 struct XmlGameMeta {
     std::string name;
+    std::string desc;
+    std::string genre;
+    std::string players;
     std::int64_t last_played = 0;
     int play_count = 0;
     bool favorite = false;
@@ -98,6 +101,9 @@ static void parse_gamelist_xml(const std::string& xml_path, std::unordered_map<s
 
         XmlGameMeta meta;
         meta.name = extract_tag(block, "name");
+        meta.desc = extract_tag(block, "desc");
+        meta.genre = extract_tag(block, "genre");
+        meta.players = extract_tag(block, "players");
         meta.last_played = parse_es_datetime(extract_tag(block, "lastplayed"));
         std::string pc = extract_tag(block, "playcount");
         if (!pc.empty()) {
@@ -109,10 +115,11 @@ static void parse_gamelist_xml(const std::string& xml_path, std::unordered_map<s
     }
 }
 
-// Single-pass index of cover art per system: O(files) instead of O(games * 20 stat calls).
+// Single-pass index of game art per system. The launcher shows art in a wide frame, so captures win over box art.
+// O(files) instead of O(games * 20 stat calls).
 static std::unordered_map<std::string, std::string> build_cover_index(
     const std::string& media_dir, const std::string& sys_id) {
-    static const char* kBuckets[] = {"covers", "screenshots", "titlescreens", "miximages", "fanart"};
+    static const char* kBuckets[] = {"screenshots", "titlescreens", "miximages", "fanart", "covers"};
     std::unordered_map<std::string, std::pair<int, std::string>> best;
     std::error_code ec;
     fs::path sys_media = fs::path(media_dir) / sys_id;
@@ -199,6 +206,9 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             auto xit = xml_meta.find(g.filename);
             if (xit != xml_meta.end()) {
                 if (!xit->second.name.empty()) g.title = xit->second.name;
+                g.desc = xit->second.desc;
+                g.genre = xit->second.genre;
+                g.players = xit->second.players;
                 g.last_played = xit->second.last_played;
                 g.play_count = xit->second.play_count;
                 g.favorite = xit->second.favorite;
@@ -254,7 +264,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             }
         }
         SystemLibrary recent;
-        recent.def = {"recent", "Continue Playing", top_scene, "recent", 0.50f, 0.50f, "", "", false, {}};
+        recent.def = {"recent", "Continue Playing", top_scene, 0.50f, "", "", false, {}};
         recent.games = std::move(recent_games);
         result.insert(result.begin(), std::move(recent));
     }

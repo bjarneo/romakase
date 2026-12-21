@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """Generate the Romakase logo, app icon and PNG renditions.
 
-The lettering is a 7x7 arcade title font drawn cell by cell: 2-cell vertical
-strokes, 1-cell horizontals, the way 8-bit title screens were set. Like a
-16-bit title it has two colour bands (light top, accent bottom) and a 1-cell
-drop shadow. Nothing depends on installed fonts.
+The logo is a game cartridge. The letters are cut out of the shell label, two
+grip lines sit above them and a row of gold pins sits below. Each letter is a
+10x13 cell grid, so the logo needs no installed font.
 
-  icon      the R alone on a dark tile (app icon, favicon)
-  wordmark  ROMAKASE
+  icon      the cartridge with the R alone, on a dark tile (app icon, favicon)
+  wordmark  the cartridge with ROMAKASE
 
 Outputs (default packages/romakase-theme/branding):
-  romakase-icon.svg + PNGs 16..1024   app icon
-  romakase-mark.svg / -mark-mono.svg  the R on transparent / one-colour white R
-  romakase-wordmark.svg / -mono.svg   title wordmark / one-colour white wordmark
+  romakase-icon.svg + PNGs 16..1024   app icon (16 to 48 use a 16x16 drawing)
+  romakase-mark.svg / -mark-mono.svg  R cartridge on transparent / one-colour white
+  romakase-wordmark.svg / -mono.svg   ROMAKASE cartridge / one-colour white
   romakase-logo.svg / -dark-ink.svg   padded wordmark for dark / light grounds
   romakase-mark-512.png, romakase-logo.png, romakase-wordmark.png
 
@@ -30,115 +29,189 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "packages", "romakase-theme", "branding")
 
-# Tokyo Night, the Omarchy default theme.
-GROUND = "#1a1b26"
-TOP = "#c0caf5"      # bright foreground
-BOTTOM = "#7aa2f7"   # accent
-SHADOW = "#414868"   # muted
+GROUND = "#05182e"
 WHITE = "#ffffff"
+# Ink order matches the masks in wordmark.hpp: shell and letters, grip, label, neck, pins.
+INKS = ("#f6dcac", "#d9b97f", "#134e5a", "#0b3440", "#faa968")
 # Light-ground variant.
-INK_TOP = "#1a1b26"
-INK_BOTTOM = "#3d59a1"
-INK_SHADOW = "#a9b1d6"
+DARK_INKS = ("#134e5a", "#0b3440", "#f6dcac", "#0b3440", "#c9702b")
 
-BAND = 3
 GAP = 2
-# Lean into the slope of the picker. Keep each row on the pixel grid.
-LEAN = (2, 2, 1, 1, 1, 0, 0)
+GRIP_H = 8    # shell rows above the letters
+FOOT_H = 4    # shell rows below the letters
+PINS_H = 4
 
 GLYPHS = {
-    "R": ["######.",
-          "##...##",
-          "##...##",
-          "######.",
-          "##.##..",
-          "##..##.",
-          "##...##"],
-    "O": [".#####.",
-          "##...##",
-          "##...##",
-          "##...##",
-          "##...##",
-          "##...##",
-          ".#####."],
-    "M": ["##...##",
-          "###.###",
-          "#######",
-          "##.#.##",
-          "##.#.##",
-          "##...##",
-          "##...##"],
-    "A": [".#####.",
-          "##...##",
-          "##...##",
-          "##...##",
-          "#######",
-          "##...##",
-          "##...##"],
-    "K": ["##...##",
-          "##..##.",
-          "##.##..",
-          "####...",
-          "##.##..",
-          "##..##.",
-          "##...##"],
-    "S": [".######",
-          "##.....",
-          "##.....",
-          ".#####.",
-          ".....##",
-          ".....##",
-          "######."],
-    "E": ["#######",
-          "##.....",
-          "##.....",
-          "######.",
-          "##.....",
-          "##.....",
-          "#######"],
+    "R": ["#########.",
+          "##########",
+          "##########",
+          "####..####",
+          "####..####",
+          "####..####",
+          "##########",
+          "#########.",
+          "########..",
+          "####.####.",
+          "####..####",
+          "####..####",
+          "####..####"],
+    "O": [".########.",
+          "##########",
+          "##########",
+          "###....###",
+          "##......##",
+          "##......##",
+          "##......##",
+          "##......##",
+          "##......##",
+          "###....###",
+          "##########",
+          "##########",
+          ".########."],
+    "M": ["####....####",
+          "#####..#####",
+          "############",
+          "############",
+          "############",
+          "####.##.####",
+          "####.##.####",
+          "####....####",
+          "####....####",
+          "####....####",
+          "####....####",
+          "####....####",
+          "####....####"],
+    "A": [".########.",
+          "##########",
+          "##########",
+          "####..####",
+          "####..####",
+          "####..####",
+          "##########",
+          "##########",
+          "##########",
+          "####..####",
+          "####..####",
+          "####..####",
+          "####..####"],
+    "K": ["####..####",
+          "####..####",
+          "####.####.",
+          "########..",
+          "#######...",
+          "######....",
+          "######....",
+          "#######...",
+          "########..",
+          "####.####.",
+          "####..####",
+          "####..####",
+          "####..####"],
+    "S": [".#########",
+          "##########",
+          "##########",
+          "####......",
+          "####......",
+          "#########.",
+          "##########",
+          ".#########",
+          "......####",
+          "......####",
+          "##########",
+          "##########",
+          "#########."],
+    "E": ["##########",
+          "##########",
+          "##########",
+          "####......",
+          "####......",
+          "########..",
+          "########..",
+          "########..",
+          "####......",
+          "####......",
+          "##########",
+          "##########",
+          "##########"],
 }
 
+# Digits are ink indexes. The full cartridge has too many cells for a 16px icon.
+SMALL_ICON = [
+    "...0000000000...",
+    "..000000000000..",
+    "..011111111110..",
+    "..022222222220..",
+    "..022000002220..",
+    "..022002200220..",
+    "..022002200220..",
+    "..022000002220..",
+    "..022000022220..",
+    "..022002002220..",
+    "..022002200220..",
+    "..022222222220..",
+    "..000000000000..",
+    "...3333333333...",
+    "...3443443443...",
+    "...3443443443...",
+]
 
-def text_cells(text):
-    cells = set()
+
+def cartridge(text):
+    """Return rows of ink indexes, with None for empty cells."""
+    letters = set()
     x = 0
     for ch in text:
-        for y, row in enumerate(GLYPHS[ch]):
-            for c, bit in enumerate(row):
-                if bit == "#":
-                    cells.add((x + c + LEAN[y], y))
-        x += 7 + GAP
-    return cells, x - GAP + max(LEAN), 7
+        glyph = GLYPHS[ch]
+        letters |= {(x + c, y) for y, row in enumerate(glyph) for c, bit in enumerate(row) if bit == "#"}
+        x += len(glyph[0]) + GAP
+    side = 4 if len(text) > 1 else 5
+    width = x - GAP + 2 * side
+    letter_h = 13
+    shell_h = GRIP_H + letter_h + FOOT_H
+    rows = [[None] * width for _ in range(shell_h + PINS_H)]
+    for y in range(shell_h):
+        inset = max(0, 2 - y)
+        for col in range(inset, width - inset):
+            rows[y][col] = 0
+    for y in (2, 4):
+        for col in range(3, width - 3):
+            rows[y][col] = 1
+    for y in range(GRIP_H - 2, GRIP_H + letter_h + 2):
+        for col in range(2, width - 2):
+            rows[y][col] = 2
+    for col, y in letters:
+        rows[y + GRIP_H][col + side] = 0
+    for y in range(shell_h, shell_h + PINS_H):
+        for col in range(3, width - 3):
+            pin = y > shell_h and 4 <= col < width - 4 and (col - 4) % 3 != 2
+            rows[y][col] = 4 if pin else 3
+    return rows
 
 
-def rects(cells, unit, fill, ox=0.0, oy=0.0):
-    """Merge horizontal runs into <rect>s."""
-    if not cells:
-        return ""
+def paint(rows, unit, inks, ox=0.0, oy=0.0):
+    """Merge horizontal runs of one ink into <rect>s. An ink of None stays empty."""
     out = []
-    for row in sorted({y for _, y in cells}):
-        cols = sorted(x for x, y in cells if y == row)
-        start = prev = cols[0]
-        for col in cols[1:] + [None]:
-            if col is None or col != prev + 1:
-                out.append(f'<rect x="{ox + start * unit:g}" y="{oy + row * unit:g}" '
-                           f'width="{(prev - start + 1) * unit:g}" height="{unit:g}"/>')
+    for index, fill in enumerate(inks):
+        if fill is None:
+            continue
+        runs = []
+        for y, row in enumerate(rows):
+            col = 0
+            while col < len(row):
+                if row[col] != index:
+                    col += 1
+                    continue
                 start = col
-            prev = col
-    return f'<g fill="{fill}">' + "".join(out) + "</g>"
+                while col < len(row) and row[col] == index:
+                    col += 1
+                runs.append(f'<rect x="{ox + start * unit:g}" y="{oy + y * unit:g}" '
+                            f'width="{(col - start) * unit:g}" height="{unit:g}"/>')
+        out.append(f'<g fill="{fill}">' + "".join(runs) + "</g>")
+    return "".join(out)
 
 
-def layers(cells):
-    drop = {(x, y + 1) for x, y in cells} - cells
-    upper = {(x, y) for x, y in cells if y < BAND}
-    return drop, upper, cells - upper
-
-
-def title(cells, unit, ox, oy, top=TOP, bottom=BOTTOM, shadow=SHADOW):
-    drop, upper, lower = layers(cells)
-    return (rects(drop, unit, shadow, ox, oy)
-            + rects(upper, unit, top, ox, oy)
-            + rects(lower, unit, bottom, ox, oy))
+# The one-colour version keeps the shell, the letters and the pins.
+MONO = (WHITE, None, None, None, WHITE)
 
 
 def svg(w, h, body, title_text="Romakase"):
@@ -148,47 +221,48 @@ def svg(w, h, body, title_text="Romakase"):
 
 
 def icon_svg():
-    size, unit = 512, 40
-    cells, w, h = text_cells("R")
+    size, unit = 512, 16
+    rows = cartridge("R")
     return svg(size, size, f'<rect width="{size}" height="{size}" fill="{GROUND}"/>'
-               + title(cells, unit, (size - w * unit) / 2, (size - (h + 1) * unit) / 2))
+               + paint(rows, unit, INKS, (size - len(rows[0]) * unit) / 2, (size - len(rows) * unit) / 2))
+
+
+def small_icon_svg():
+    rows = [[None if c == "." else int(c) for c in row] for row in SMALL_ICON]
+    return svg(16, 16, f'<rect width="16" height="16" fill="{GROUND}"/>' + paint(rows, 1, INKS))
 
 
 def mark_svg(mono=False):
-    unit = 32
-    cells, w, h = text_cells("R")
+    unit = 16
+    rows = cartridge("R")
     if mono:
-        return svg(w * unit, h * unit, rects(cells, unit, WHITE))
-    return svg(w * unit, w * unit, title(cells, unit, 0, (w - h - 1) * unit / 2))
+        return svg(len(rows[0]) * unit, len(rows) * unit, paint(rows, unit, MONO))
+    side = len(rows) * unit
+    return svg(side, side, paint(rows, unit, INKS, (side - len(rows[0]) * unit) / 2))
 
 
 def wordmark_svg(mono=False):
     unit = 16
-    cells, w, h = text_cells("ROMAKASE")
-    if mono:
-        return svg(w * unit, h * unit, rects(cells, unit, WHITE))
-    return svg(w * unit, (h + 1) * unit, title(cells, unit, 0, 0))
+    rows = cartridge("ROMAKASE")
+    return svg(len(rows[0]) * unit, len(rows) * unit, paint(rows, unit, MONO if mono else INKS))
 
 
 def logo_svg(light_ground=False):
     unit = 16
     pad = 3 * unit
-    cells, w, h = text_cells("ROMAKASE")
-    colours = dict(top=INK_TOP, bottom=INK_BOTTOM, shadow=INK_SHADOW) if light_ground else {}
-    return svg(w * unit + 2 * pad, (h + 1) * unit + 2 * pad,
-               title(cells, unit, pad, pad, **colours))
+    rows = cartridge("ROMAKASE")
+    return svg(len(rows[0]) * unit + 2 * pad, len(rows) * unit + 2 * pad,
+               paint(rows, unit, DARK_INKS if light_ground else INKS, pad, pad))
 
 
 def native_wordmark():
-    cells, w, h = text_cells("ROMAKASE")
-    pixels = [['.' for _ in range(w)] for _ in range(h + 1)]
-    for index, layer in enumerate(layers(cells)):
-        for x, y in layer:
-            pixels[y][x] = str(index)
-    return ('// Regenerate with scripts/make-branding.py.\n#pragma once\n\nnamespace rk {\n'
-            f'inline constexpr int kMarkWidth = {text_cells("R")[1]};\n'
-            f'inline constexpr char kWordmark[][{w + 1}] = {{\n'
-            + ''.join(f'    "{"".join(row)}",\n' for row in pixels) + '};\n}\n')
+    def table(name, rows):
+        lines = "".join('    "' + "".join("." if c is None else str(c) for c in row) + '",\n' for row in rows)
+        return f"inline constexpr char {name}[][{len(rows[0]) + 1}] = {{\n{lines}}};\n"
+    return ("// Regenerate with scripts/make-branding.py.\n#pragma once\n\nnamespace rk {\n"
+            "// Ink indexes: 0 shell and letters, 1 grip, 2 label, 3 neck, 4 pins.\n"
+            f"inline constexpr int kLogoInks = {len(INKS)};\n"
+            + table("kWordmark", cartridge("ROMAKASE")) + table("kMark", cartridge("R")) + "}\n")
 
 
 def write(name, text):
@@ -201,6 +275,7 @@ def write(name, text):
 def main():
     os.makedirs(OUT, exist_ok=True)
     icon = write("romakase-icon.svg", icon_svg())
+    small = write("romakase-icon-small.svg", small_icon_svg())
     mark = write("romakase-mark.svg", mark_svg())
     write("romakase-mark-mono.svg", mark_svg(mono=True))
     word = write("romakase-wordmark.svg", wordmark_svg())
@@ -214,11 +289,11 @@ def main():
         print("make-branding: rsvg-convert not found, skipping PNGs", file=sys.stderr)
         return
     for size in (16, 24, 32, 48, 64, 128, 256, 512, 1024):
-        subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), icon,
+        subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), small if size < 64 else icon,
                         "-o", os.path.join(OUT, f"romakase-icon-{size}.png")], check=True)
     subprocess.run(["rsvg-convert", "-w", "512", mark, "-o", os.path.join(OUT, "romakase-mark-512.png")], check=True)
-    subprocess.run(["rsvg-convert", "-h", "256", logo, "-o", os.path.join(OUT, "romakase-logo.png")], check=True)
-    subprocess.run(["rsvg-convert", "-h", "128", word, "-o", os.path.join(OUT, "romakase-wordmark.png")], check=True)
+    subprocess.run(["rsvg-convert", "-w", "1040", logo, "-o", os.path.join(OUT, "romakase-logo.png")], check=True)
+    subprocess.run(["rsvg-convert", "-h", "116", word, "-o", os.path.join(OUT, "romakase-wordmark.png")], check=True)
     if len(sys.argv) == 1:
         subprocess.run(["rsvg-convert", mono, "-o", os.path.join(OUT, "../logos/romakase.png")], check=True)
     print(f"make-branding: wrote {OUT}")

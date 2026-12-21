@@ -12,6 +12,7 @@
 #include "types.hpp"
 
 #include <atomic>
+#include <initializer_list>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -81,7 +82,6 @@ private:
 
     const Scheme& scheme() const;
     std::string scene_path(const std::string& scene_name) const;
-    std::string logo_path(const std::string& logo_name) const;
     std::string webdrop_url() const;
     void refresh_qr();
 
@@ -111,7 +111,7 @@ private:
     void handle_menu_action(Action act, double now_sec, bool& out_quit);
     void handle_osk_action(Action act, double now_sec);
 
-    void render_top_bar(double now_sec);
+    void render_top_bar();
     void render_bottom_bar();
     void render_empty_state();
     void render_system_view();
@@ -124,6 +124,15 @@ private:
     void render_qr_modal();
     void render_osk_overlay();
     void render_toast(double now_sec);
+
+    struct Hint {
+        const char* cap;
+        const char* label;
+    };
+    // Draw the hints that fit in the width. Return the x position after the last one.
+    float draw_hints(std::initializer_list<Hint> hints, float x, float y, float size, float width);
+    // Draw the clock, the battery and the controller count from right to left, down to min_x.
+    void draw_status(float right, float y, float min_x);
 
     float draw_hint_pill(float x, float y, const std::string& cap, const std::string& label, bool measure = false);
 
@@ -146,6 +155,7 @@ private:
     bool favorites_only_ = false;
     int favorite_count_ = 0;
     std::vector<int> filtered_games_;
+    std::string shown_capture_;
     int selected_filtered_pos_ = 0;
 
     float sys_anim_ = 0.0f;
@@ -202,7 +212,6 @@ private:
     bool state_dirty_ = false;
     double state_dirty_since_ = 0.0;
     std::int64_t clock_minute_ = -1;
-    bool clock_compact_ = false;
     std::string clock_str_;
 
     std::string toast_text_;

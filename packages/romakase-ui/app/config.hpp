@@ -17,7 +17,6 @@ struct Paths {
     std::string conf_path = "/userdata/system/romakase.conf";
     std::string state_path = "/userdata/system/state.json";
     std::string scenes_dir = "/usr/share/romakase/scenes";
-    std::string logos_dir = "/usr/share/romakase/logos";
     std::string bgm_path = "/usr/share/romakase/audio/bgm.opus";
     std::string fonts_dir = "/usr/share/fonts/TTF";
     std::string configgen_bin = "/usr/local/bin/romakase-configgen";

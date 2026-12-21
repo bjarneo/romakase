@@ -25,6 +25,18 @@ FontManager::~FontManager() {
     if (ft_) FT_Done_FreeType(ft_);
 }
 
+// Jersey 15 draws each em on a 27-pixel grid. Whole multiples give sharp cells.
+static constexpr int kDisplayGrid = 27;
+
+static std::string find_display_font(const std::string& dir) {
+    std::error_code ec;
+    for (const std::string& d : {dir, std::string("/usr/share/romakase/fonts")}) {
+        const fs::path p = fs::path(d) / "Jersey15-Regular.ttf";
+        if (fs::is_regular_file(p, ec)) return p.string();
+    }
+    return {};
+}
+
 static std::string find_font_file(const std::string& dir, const char* weight_name) {
     std::error_code ec;
     const std::string names[] = {
@@ -65,11 +77,15 @@ bool FontManager::init(const std::string& fonts_dir) {
             FT_New_Face(ft_, path.c_str(), 0, &faces_[i]);
         }
     }
+    if (const auto path = find_display_font(fonts_dir); !path.empty()) {
+        FT_New_Face(ft_, path.c_str(), 0, &faces_[3]);
+    }
     if (!faces_[0]) return false;
-    for (int i = 1; i < 3; ++i) {
+    for (int i = 1; i < kFaces; ++i) {
         if (!faces_[i]) {
-            FT_Reference_Face(faces_[0]);
-            faces_[i] = faces_[0];
+            const int source = i == 3 ? 2 : 0;
+            FT_Reference_Face(faces_[source]);
+            faces_[i] = faces_[source];
         }
     }
     return true;
@@ -81,7 +97,7 @@ void FontManager::set_dpi_scale(float scale) {
 
 void FontManager::ensure_face_px(FT_Face face, int physical_px) {
     int idx = -1;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < kFaces; ++i) {
         if (faces_[i] == face) {
             idx = i;
             break;
@@ -89,7 +105,7 @@ void FontManager::ensure_face_px(FT_Face face, int physical_px) {
     }
     if (idx >= 0 && face_px_[idx] == physical_px) return;
     FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(physical_px));
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < kFaces; ++i) {
         if (faces_[i] == face) face_px_[i] = physical_px;
     }
 }
@@ -117,7 +133,7 @@ uint32_t FontManager::next_utf8(const std::string& s, size_t& i) {
 }
 
 FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_px, GlRenderer* renderer) {
-    physical_px = std::clamp(physical_px, 10, 144);
+    physical_px = std::clamp(physical_px, 10, 297);
     int w_idx = static_cast<int>(weight);
     uint64_t key = (static_cast<uint64_t>(w_idx) << 32) | static_cast<uint64_t>(physical_px);
     auto it = atlases_.find(key);
@@ -130,9 +146,10 @@ FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_p
     atlas.face = face;
     atlas.face_idx = w_idx;
     atlas.pixel_size = physical_px;
-    // Compact atlas sizes: 512x512 (256 KiB) for <= 36px, 1024x512 (512 KiB) for display titles.
-    atlas.width = (physical_px > 36) ? 1024 : 512;
-    atlas.height = 512;
+    // Compact atlas sizes: 512x512 (256 KiB) for <= 36px, 1024x512 (512 KiB) for headings,
+    // 1024x1024 for picker titles and 2048x1024 for the same titles at 4K.
+    atlas.width = physical_px > 160 ? 2048 : physical_px > 36 ? 1024 : 512;
+    atlas.height = physical_px > 96 ? 1024 : 512;
 
     ensure_face_px(face, physical_px);
     atlas.ascender = static_cast<float>(face->size->metrics.ascender) / 64.0f;
@@ -170,12 +187,25 @@ const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t code
         if (it != atlas.glyphs.end()) return &it->second;
     }
 
-    ensure_face_px(atlas.face, atlas.pixel_size);
-    if (FT_Load_Char(atlas.face, codepoint, FT_LOAD_RENDER) != 0) {
-        if (codepoint != '?' && FT_Load_Char(atlas.face, '?', FT_LOAD_RENDER) != 0) return nullptr;
+    FT_Face face = atlas.face;
+    int px = atlas.pixel_size;
+    FT_Int32 flags = FT_LOAD_RENDER;
+    if (atlas.face_idx == static_cast<int>(FontWeight::Display) && face != faces_[2]) {
+        if (FT_Get_Char_Index(face, codepoint) != 0) {
+            // The outlines already sit on the pixel grid. Hinting moves them off it.
+            flags |= FT_LOAD_NO_HINTING;
+        } else {
+            // Jersey 15 has Latin only. JetBrains Mono supplies arrows and other scripts.
+            face = faces_[2];
+            px = std::max(10, px * 4 / 5);
+        }
+    }
+    ensure_face_px(face, px);
+    if (FT_Load_Char(face, codepoint, flags) != 0) {
+        if (codepoint != '?' && FT_Load_Char(face, '?', flags) != 0) return nullptr;
     }
 
-    FT_GlyphSlot slot = atlas.face->glyph;
+    FT_GlyphSlot slot = face->glyph;
     int bw = static_cast<int>(slot->bitmap.width);
     int bh = static_cast<int>(slot->bitmap.rows);
 
@@ -233,14 +263,19 @@ float FontManager::readability_boost() const {
     return std::clamp((900.0f - dpi_scale_ * GlRenderer::VH) / 420.0f, 0.0f, 1.0f);
 }
 
-int FontManager::pixel_size(float virtual_px) const {
+int FontManager::pixel_size(FontWeight weight, float virtual_px) const {
+    if (weight == FontWeight::Display) {
+        const float pixels = std::max(virtual_px * dpi_scale_, static_cast<float>(kDisplayGrid));
+        const float snapped = std::round(pixels / kDisplayGrid) * kDisplayGrid;
+        return static_cast<int>(std::abs(snapped - pixels) <= 0.12f * pixels ? snapped : std::lround(pixels));
+    }
     const float boost = virtual_px >= 40 ? 0.16f : 0.32f;
     const float pixels = virtual_px * dpi_scale_ * (1 + boost * readability_boost());
     return std::max(10, static_cast<int>(std::lround(pixels)));
 }
 
 float FontManager::measure_width(FontWeight weight, float virtual_px, const std::string& utf8) {
-    int phys = pixel_size(virtual_px);
+    int phys = pixel_size(weight, virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return 0.0f;
     float inv_scale = 1.0f / dpi_scale_;
@@ -256,7 +291,7 @@ float FontManager::measure_width(FontWeight weight, float virtual_px, const std:
 
 std::string FontManager::ellipsize(FontWeight weight, float virtual_px, const std::string& utf8, float max_width) {
     if (max_width <= 0.0f) return utf8;
-    int phys = pixel_size(virtual_px);
+    int phys = pixel_size(weight, virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return utf8;
     float inv_scale = 1.0f / dpi_scale_;
@@ -289,6 +324,51 @@ std::string FontManager::ellipsize(FontWeight weight, float virtual_px, const st
     }
     while (last_good > 0 && utf8[last_good - 1] == ' ') --last_good;
     return utf8.substr(0, last_good) + "...";
+}
+
+float FontManager::actual_size(FontWeight weight, float virtual_px) const {
+    return pixel_size(weight, virtual_px) / dpi_scale_;
+}
+
+float FontManager::fit_display(float virtual_px, float min_px, const std::string& utf8, float max_width) {
+    int px = pixel_size(FontWeight::Display, virtual_px);
+    const int least = pixel_size(FontWeight::Display, min_px);
+    while (px > least && measure_width(FontWeight::Display, px / dpi_scale_, utf8) > max_width) {
+        px = std::max(least, (px - 1) / kDisplayGrid * kDisplayGrid);
+    }
+    return px / dpi_scale_;
+}
+
+std::vector<std::string> FontManager::wrap(FontWeight weight, float virtual_px, const std::string& utf8,
+                                           float max_width, int max_lines) {
+    std::vector<std::string> lines;
+    std::string line;
+    size_t pos = 0;
+    while ((pos = utf8.find_first_not_of(" \t\r\n", pos)) != std::string::npos) {
+        const size_t end = std::min(utf8.find_first_of(" \t\r\n", pos), utf8.size());
+        const std::string word = utf8.substr(pos, end - pos);
+        const std::string next = line.empty() ? word : line + " " + word;
+        if (!line.empty() && measure_width(weight, virtual_px, next) > max_width) {
+            if (static_cast<int>(lines.size()) + 1 == max_lines) {
+                // Drop whole words until the ellipsis fits.
+                while (measure_width(weight, virtual_px, line + "...") > max_width) {
+                    const size_t cut = line.find_last_of(' ');
+                    if (cut == std::string::npos) break;
+                    line.resize(cut);
+                }
+                line.erase(line.find_last_not_of(" ,;:.") + 1);
+                lines.push_back(ellipsize(weight, virtual_px, line + "...", max_width));
+                return lines;
+            }
+            lines.push_back(line);
+            line = word;
+        } else {
+            line = next;
+        }
+        pos = end;
+    }
+    if (!line.empty()) lines.push_back(ellipsize(weight, virtual_px, line, max_width));
+    return lines;
 }
 
 float FontManager::prepare_glyphs(FontAtlas& atlas, float inv_scale, const std::string& utf8,
@@ -346,7 +426,7 @@ void FontManager::draw_text(
     TextAlign align,
     float max_width) {
     if (utf8.empty()) return;
-    int phys = pixel_size(virtual_px);
+    int phys = pixel_size(weight, virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys, &renderer);
     if (!atlas) return;
 
@@ -371,45 +451,6 @@ void FontManager::draw_text(
             renderer.draw_glyph(atlas->tex, gx, gy, gw, gh, g->u0, g->v0, g->u1, g->v1, color);
         }
         pen_x += g->advance * inv_scale;
-    }
-}
-
-void FontManager::draw_text_rotated(
-    GlRenderer& renderer,
-    FontWeight weight,
-    float virtual_px,
-    const std::string& utf8,
-    float cx,
-    float cy,
-    float angle_rad,
-    Color color,
-    float max_width) {
-    if (utf8.empty()) return;
-    int phys = pixel_size(virtual_px);
-    FontAtlas* atlas = get_atlas(weight, phys, &renderer);
-    if (!atlas) return;
-
-    float inv_scale = 1.0f / dpi_scale_;
-    float total_w = prepare_glyphs(*atlas, inv_scale, utf8, max_width, &renderer);
-    if (scratch_glyphs_.empty()) return;
-
-    float cos_a = std::cos(angle_rad);
-    float sin_a = std::sin(angle_rad);
-    float local_baseline = (atlas->ascender + atlas->descender) * 0.5f * inv_scale;
-    float local_pen_x = -total_w * 0.5f;
-
-    for (const Glyph* g : scratch_glyphs_) {
-        if (g->w > 0 && g->h > 0) {
-            float gw = static_cast<float>(g->w) * inv_scale;
-            float gh = static_cast<float>(g->h) * inv_scale;
-            float lx = local_pen_x + static_cast<float>(g->bearing_x) * inv_scale + gw * 0.5f;
-            float ly = local_baseline - static_cast<float>(g->bearing_y) * inv_scale + gh * 0.5f;
-            float wx = cx + lx * cos_a - ly * sin_a;
-            float wy = cy + lx * sin_a + ly * cos_a;
-            renderer.draw_glyph_rotated(atlas->tex, wx, wy, gw, gh, angle_rad,
-                                        g->u0, g->v0, g->u1, g->v1, color);
-        }
-        local_pen_x += g->advance * inv_scale;
     }
 }
 

@@ -25,9 +25,7 @@ void draw_splash(rk::GlRenderer& r, const rk::Scheme& sc, float seconds, float o
     const float cx = r.vw() * 0.5f;
     r.draw_rect(0, 0, r.vw(), r.vh(), sc.bg.with_alpha(opacity));
     r.draw_pixel_field(seconds, sc.accent, 0.14f * opacity);
-    r.draw_wordmark(cx, 482, std::min(136.f, r.vw() * 0.078f),
-                    sc.bright_fg.with_alpha(opacity), sc.accent.with_alpha(opacity),
-                    sc.muted.with_alpha(opacity), true);
+    r.draw_logo(cx, 462, std::min(232.f, r.vw() * 0.145f), sc, opacity, true);
 
     // A bright pixel sweeps across the slanted tiles with a short, fading trail.
     const float unit = std::max(1.f, std::round(5 * r.dpi_scale())) / r.dpi_scale();
@@ -51,7 +49,6 @@ void print_usage() {
         "  --roms <dir>         ROM directory (default: /userdata/roms)\n"
         "  --media <dir>        Media directory (default: /userdata/media)\n"
         "  --scenes <dir>       Scene masters directory (default: /usr/share/romakase/scenes)\n"
-        "  --logos <dir>        System logos directory (default: /usr/share/romakase/logos)\n"
         "  --bgm <path>         Background music file (default: /usr/share/romakase/audio/bgm.opus)\n"
         "  --fonts <dir>        Fonts directory (default: /usr/share/fonts/TTF)\n"
         "  --conf <path>        romakase.conf path (default: /userdata/system/romakase.conf)\n"
@@ -112,7 +109,6 @@ int main(int argc, char** argv) {
         if (a == "--roms") paths.roms_dir = next("--roms");
         else if (a == "--media") paths.media_dir = next("--media");
         else if (a == "--scenes") paths.scenes_dir = next("--scenes");
-        else if (a == "--logos") paths.logos_dir = next("--logos");
         else if (a == "--bgm") { paths.bgm_path = next("--bgm"); bgm_override = true; }
         else if (a == "--fonts") paths.fonts_dir = next("--fonts");
         else if (a == "--conf") paths.conf_path = next("--conf");

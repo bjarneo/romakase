@@ -19,6 +19,7 @@ enum class FontWeight {
     Regular,
     Medium,
     Bold,
+    Display, // Jersey 15, a pixel face for the launcher screens
 };
 
 enum class TextAlign {
@@ -41,6 +42,13 @@ public:
 
     float measure_width(FontWeight weight, float virtual_px, const std::string& utf8);
     std::string ellipsize(FontWeight weight, float virtual_px, const std::string& utf8, float max_width);
+    // Break text at spaces into at most max_lines lines. The last line gets an ellipsis if text remains.
+    std::vector<std::string> wrap(FontWeight weight, float virtual_px, const std::string& utf8,
+                                  float max_width, int max_lines);
+    // The size that the font uses after readability and pixel-grid adjustments, in virtual pixels.
+    float actual_size(FontWeight weight, float virtual_px) const;
+    // The largest size, in whole grid steps, that fits max_width. It never goes below min_px.
+    float fit_display(float virtual_px, float min_px, const std::string& utf8, float max_width);
 
     void draw_text(
         GlRenderer& renderer,
@@ -53,19 +61,8 @@ public:
         TextAlign align = TextAlign::Left,
         float max_width = 0.0f);
 
-    void draw_text_rotated(
-        GlRenderer& renderer,
-        FontWeight weight,
-        float virtual_px,
-        const std::string& utf8,
-        float cx,
-        float cy,
-        float angle_rad,
-        Color color,
-        float max_width = 0.0f);
-
 private:
-    int pixel_size(float virtual_px) const;
+    int pixel_size(FontWeight weight, float virtual_px) const;
     struct Glyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
         int w = 0, h = 0;
@@ -98,8 +95,9 @@ private:
     static uint32_t next_utf8(const std::string& s, size_t& i);
 
     FT_Library ft_ = nullptr;
-    FT_Face faces_[3] = {nullptr, nullptr, nullptr};
-    int face_px_[3] = {0, 0, 0};
+    static constexpr int kFaces = 4;
+    FT_Face faces_[kFaces] = {};
+    int face_px_[kFaces] = {};
     float dpi_scale_ = 1.0f;
     std::unordered_map<uint64_t, FontAtlas> atlases_;
     std::vector<const Glyph*> scratch_glyphs_;

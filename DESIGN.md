@@ -293,3 +293,14 @@ A 64px navy masthead with the R icon, the ROMAKASE wordmark and 5 links at 108% 
 - **Don't** show colour as the only sign of selection.
 - **Don't** put screenshots in fake device mockups.
 - **Don't** show ROMs, BIOS files or invented game data.
+
+## Launcher
+
+`romakase-ui` is a separate surface. It draws on a virtual canvas that is 1080 units high, and it uses only the seven scheme roles.
+
+- **Logo:** The cartridge prints with `bright-fg` for the shell and the letters, `dark-fg` for the grip, `selection` for the label, `muted` for the neck and `accent` for the pins. Each cell covers whole display pixels. The compact game list shows the R cartridge.
+- **Type:** Jersey 15 sets the picker, the game list and the hints. Its em is a 27-pixel grid, so `FontManager` snaps a size to a multiple of 27 when it is within 12%. The smallest size is 27 display pixels. JetBrains Mono sets the settings, the search and the Game Menu.
+- **Picker:** A 1000 by 600 card stands on a full-width band of 250-unit slices with a slope of 0.22. The focused card has a doubled accent outline, so focus does not depend on color.
+- **Game list:** The list sits on the left. A capture and a description box sit on the right. An ordered-dither edge joins them. The selected game has an arrow and brighter text. On wide screens its name is also larger.
+- **Layouts:** Screens of 1660 units or more use the wide layout. 4:3, 3:2 and 1:1 handhelds use the compact layout, with the hints under both columns.
+- **Console scenes:** Each console fills the lower half of its 1536 by 1024 scene and has a light rim, so it reads against the background.

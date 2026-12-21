@@ -13,7 +13,10 @@ namespace rk {
 namespace {
 
 constexpr int kWordW = sizeof(kWordmark[0]) - 1;
-constexpr int kWordH = std::size(kWordmark);
+constexpr int kMarkW = sizeof(kMark[0]) - 1;
+constexpr int kLogoH = std::size(kWordmark);
+constexpr int kLogoTexW = kWordW + kMarkW;
+static_assert(std::size(kMark) == std::size(kWordmark));
 
 // Batched 2D shader with per-vertex RGBA color.
 // uMode: 0 = solid color, 1 = RGBA texture * color, 2 = R8 glyph * color
@@ -108,6 +111,8 @@ uniform float uBorderPx;
 uniform vec4 uBorderColor;
 
 void main() {
+    // cos(atan(0.22)) = 0.976654 converts horizontal offset to perpendicular edge distance
+    float distX = (0.5 - abs(vLocal.x)) * uInnerW * 0.976654;
     vec4 base;
     if (uHasTex != 0) {
         vec4 s = texture(uTex, vUv);
@@ -120,8 +125,6 @@ void main() {
     }
 
     if (uBorderPx > 0.0 && uBorderColor.a > 0.0) {
-        // cos(atan(0.22)) = 0.976654 converts horizontal offset to perpendicular edge distance
-        float distX = (0.5 - abs(vLocal.x)) * uInnerW * 0.976654;
         float distY = (0.5 - abs(vLocal.y)) * uHeight;
         float edgeDist = min(distX, distY);
         float borderMix = 1.0 - smoothstep(uBorderPx - 0.45, uBorderPx + 0.45, edgeDist);
@@ -132,6 +135,8 @@ void main() {
         }
     }
 
+    // Smooth the slanted edges over one display pixel.
+    base.a *= clamp(distX, 0.0, 1.0);
     fragColor = base;
 }
 )";
@@ -226,7 +231,8 @@ GlRenderer::GlRenderer() {
 }
 
 GlRenderer::~GlRenderer() {
-    if (wordmark_tex_) glDeleteTextures(1, &wordmark_tex_);
+    if (logo_tex_) glDeleteTextures(1, &logo_tex_);
+    if (dither_tex_) glDeleteTextures(1, &dither_tex_);
     if (field_fbo_) glDeleteFramebuffers(1, &field_fbo_);
     if (field_tex_) glDeleteTextures(1, &field_tex_);
     if (noise_tex_) glDeleteTextures(1, &noise_tex_);
@@ -502,22 +508,37 @@ bool GlRenderer::init(bool overlay_only) {
 
         build_noise_and_field_resources();
 
-        // Stack three masks in a single texture. Each theme supplies its own inks.
-        std::array<uint8_t, 3 * kWordW * kWordH> masks{};
-        for (int y = 0; y < kWordH; ++y) {
-            for (int x = 0; x < kWordW; ++x) {
-                const char ink = kWordmark[y][x];
-                if (ink != '.') masks[((ink - '0') * kWordH + y) * kWordW + x] = 255;
+        const auto make_mask = [](GLuint& tex, int w, int h, const uint8_t* data, GLint wrap_t) {
+            glGenTextures(1, &tex);
+            glBindTexture(GL_TEXTURE_2D, tex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, data);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        };
+
+        // Stack one mask per ink, with the wordmark at the left and the R mark at the right.
+        std::array<uint8_t, kLogoInks * kLogoTexW * kLogoH> masks{};
+        for (int y = 0; y < kLogoH; ++y) {
+            for (int x = 0; x < kLogoTexW; ++x) {
+                const char ink = x < kWordW ? kWordmark[y][x] : kMark[y][x - kWordW];
+                if (ink != '.') masks[((ink - '0') * kLogoH + y) * kLogoTexW + x] = 255;
             }
         }
-        glGenTextures(1, &wordmark_tex_);
-        glBindTexture(GL_TEXTURE_2D, wordmark_tex_);
-        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kWordW, 3 * kWordH, 0, GL_RED, GL_UNSIGNED_BYTE, masks.data());
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        make_mask(logo_tex_, kLogoTexW, kLogoInks * kLogoH, masks.data(), GL_CLAMP_TO_EDGE);
+
+        // One 4-row Bayer tile repeats down the edge.
+        constexpr int kBayer4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+        std::array<uint8_t, 4 * kDitherCols> edge{};
+        for (int y = 0; y < 4; ++y) {
+            for (int x = 0; x < kDitherCols; ++x) {
+                const float level = (1.0f - (x + 0.5f) / kDitherCols) * 16.0f;
+                edge[y * kDitherCols + x] = level > kBayer4[y][x % 4] + 0.5f ? 255 : 0;
+            }
+        }
+        make_mask(dither_tex_, kDitherCols, 4, edge.data(), GL_REPEAT);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
     return true;
@@ -800,34 +821,6 @@ void GlRenderer::draw_glyph(GLuint tex, float x, float y, float w, float h,
               color);
 }
 
-void GlRenderer::draw_glyph_rotated(GLuint tex, float cx, float cy, float w, float h, float angle_rad,
-                                    float u0, float v0, float u1, float v1, Color color) {
-    if (!tex) return;
-    float hw = w * 0.5f;
-    float hh = h * 0.5f;
-    float c = std::cos(angle_rad);
-    float s = std::sin(angle_rad);
-
-    auto rot_ndc = [&](float lx, float ly, float& ox, float& oy) {
-        float vx = cx + lx * c - ly * s;
-        float vy = cy + lx * s + ly * c;
-        to_ndc(vx, vy, ox, oy);
-    };
-
-    float x0, y0, x1, y1, x2, y2, x3, y3;
-    rot_ndc(-hw, -hh, x0, y0);
-    rot_ndc( hw, -hh, x1, y1);
-    rot_ndc(-hw,  hh, x2, y2);
-    rot_ndc( hw,  hh, x3, y3);
-
-    push_quad(2, tex,
-              x0, y0, u0, v0,
-              x1, y1, u1, v0,
-              x2, y2, u0, v1,
-              x3, y3, u1, v1,
-              color);
-}
-
 void GlRenderer::draw_para_common(
     GLuint tex, const float verts[4 * 6],
     float brightness, float saturation, float opacity,
@@ -951,20 +944,26 @@ void GlRenderer::draw_parallelogram_strip(
                      inner_w, h, border_px, border_color, fallback_fill);
 }
 
-void GlRenderer::draw_wordmark(float x, float y_center, float height,
-                               Color top_color, Color bottom_color, Color shadow_color,
-                               bool centered, bool mark_only) {
-    if (!wordmark_tex_) return;
-    const float cell = std::max(1.0f, std::round(height * scale_ / kWordH)) / scale_;
-    const float cols = mark_only ? kMarkWidth : kWordW;
-    const float w = cols * cell, h = kWordH * cell;
+void GlRenderer::draw_logo(float x, float y_center, float height, const Scheme& scheme, float opacity,
+                           bool centered, bool mark_only) {
+    if (!logo_tex_) return;
+    const float cell = std::max(1.0f, std::round(height * scale_ / kLogoH)) / scale_;
+    const float w = (mark_only ? kMarkW : kWordW) * cell, h = kLogoH * cell;
     const float left = std::round((x - (centered ? w * 0.5f : 0.0f)) * scale_) / scale_;
     const float top = std::round((y_center - h * 0.5f) * scale_) / scale_;
-    const Color inks[] = {shadow_color, top_color, bottom_color};
-    // All 3 passes share mode=2 and wordmark_tex_ -> automatically batched into 1 draw call.
-    for (int i = 0; i < 3; ++i) {
-        draw_glyph(wordmark_tex_, left, top, w, h, 0, i / 3.0f, cols / kWordW, (i + 1) / 3.0f, inks[i]);
+    const float split = static_cast<float>(kWordW) / kLogoTexW;
+    const float u0 = mark_only ? split : 0.0f, u1 = mark_only ? 1.0f : split;
+    const Color inks[kLogoInks] = {scheme.bright_fg, scheme.dark_fg, scheme.selection, scheme.muted, scheme.accent};
+    for (int i = 0; i < kLogoInks; ++i) {
+        draw_glyph(logo_tex_, left, top, w, h, u0, static_cast<float>(i) / kLogoInks,
+                   u1, static_cast<float>(i + 1) / kLogoInks, inks[i].with_alpha(opacity));
     }
+}
+
+void GlRenderer::draw_dither_edge(float x, float y, float cell, float h, Color color) {
+    if (!dither_tex_) return;
+    cell = std::max(1.0f, std::round(cell * scale_)) / scale_;
+    draw_glyph(dither_tex_, x, y, kDitherCols * cell, h, 0.0f, 0.0f, 1.0f, h / (4.0f * cell), color);
 }
 
 bool GlRenderer::save_screenshot(const std::string& path) {
