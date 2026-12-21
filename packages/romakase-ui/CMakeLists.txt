@@ -1,0 +1,44 @@
+cmake_minimum_required(VERSION 3.16)
+project(romakase-ui LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(PkgConfig REQUIRED)
+find_package(Threads REQUIRED)
+
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+pkg_check_modules(GLESV2 REQUIRED IMPORTED_TARGET glesv2)
+pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
+pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
+pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
+pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
+
+add_executable(romakase-ui
+    src/main.cpp
+    src/config.cpp
+    src/library.cpp
+    src/image.cpp
+    src/font.cpp
+    src/gl_renderer.cpp
+    src/input.cpp
+    src/launcher.cpp
+    src/ui.cpp
+)
+
+target_compile_options(romakase-ui PRIVATE
+    -Wall -Wextra -Wpedantic -Wno-unused-parameter -Werror=return-type
+)
+
+target_link_libraries(romakase-ui PRIVATE
+    PkgConfig::SDL2
+    PkgConfig::GLESV2
+    PkgConfig::FREETYPE
+    PkgConfig::WEBP
+    PkgConfig::PNG
+    PkgConfig::JPEG
+    Threads::Threads
+)
+
+install(TARGETS romakase-ui RUNTIME DESTINATION bin)

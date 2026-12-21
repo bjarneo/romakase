@@ -1,0 +1,31 @@
+# Maintainer: Romakase <https://github.com/bjarneo/romakase>
+pkgname=romakase-ui
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Native SDL2 and OpenGL ES 3.0 console frontend for Romakase"
+arch=('x86_64' 'aarch64')
+url="https://github.com/bjarneo/romakase"
+license=('MIT')
+depends=(
+  'sdl2'
+  'mesa'
+  'freetype2'
+  'libwebp'
+  'libpng'
+  'libjpeg-turbo'
+  'ttf-jetbrains-mono'
+  'romakase-theme'
+  'romakase-configgen'
+)
+makedepends=('cmake' 'pkgconf' 'make')
+options=('!debug')
+
+build() {
+  cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+    -B "$srcdir/build" -S "$startdir"
+  cmake --build "$srcdir/build" --parallel "$(nproc)"
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}

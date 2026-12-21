@@ -33,4 +33,4 @@ squashfs-tools zstd cloud-guest-utils parted gptfdisk
 ttf-jetbrains-mono terminus-font
 
 # Local [romakase] repo (packages/)
-emulationstation-de romakase-configgen romakase-theme
+romakase-ui romakase-configgen romakase-theme

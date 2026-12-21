@@ -1,17 +1,13 @@
 #!/usr/bin/env bash
 # Create the /userdata layout and seed per-user config. Idempotent: existing
-# user files are never overwritten (except ES-DE's custom systems file while
-# it still carries the "Managed by romakase-configgen" marker).
+# user files are never overwritten.
 set -euo pipefail
 
 U=/userdata
-OWNER=romakase:romakase
-SYSTEMS_XML="$U/system/es-de/custom_systems/es_systems.xml"
 
 install -d -o romakase -g romakase \
-  "$U/roms" "$U/bios" "$U/saves" "$U/states" "$U/screenshots" "$U/media" "$U/themes" \
-  "$U/system" "$U/system/es-de" "$U/system/es-de/settings" "$U/system/es-de/custom_systems" \
-  "$U/system/retroarch"
+  "$U/roms" "$U/bios" "$U/saves" "$U/states" "$U/screenshots" "$U/media" \
+  "$U/system" "$U/system/retroarch"
 install -d -m 0700 "$U/system/nm-connections" "$U/system/bluetooth" "$U/system/ssh"
 
 # One ROM folder per configured system (precomputed at build time to avoid
@@ -32,24 +28,6 @@ fi
 
 if [[ ! -f "$U/system/romakase.conf" ]]; then
   install -m 0644 -o romakase -g romakase /usr/share/romakase/romakase.conf "$U/system/romakase.conf"
-fi
-
-if [[ ! -f "$U/system/es-de/settings/es_settings.xml" ]]; then
-  install -m 0644 -o romakase -g romakase /usr/share/romakase/es_settings.xml \
-    "$U/system/es-de/settings/es_settings.xml"
-fi
-
-if [[ ! -f "$SYSTEMS_XML" ]] || grep -q 'Managed by romakase-configgen' "$SYSTEMS_XML"; then
-  if [[ -f /usr/share/romakase/es_systems.xml ]]; then
-    if ! cmp -s /usr/share/romakase/es_systems.xml "$SYSTEMS_XML" 2>/dev/null; then
-      install -m 0644 -o romakase -g romakase /usr/share/romakase/es_systems.xml "$SYSTEMS_XML.new"
-      mv "$SYSTEMS_XML.new" "$SYSTEMS_XML"
-    fi
-  else
-    /usr/local/bin/romakase-configgen --es-systems --output "$SYSTEMS_XML.new"
-    chown "$OWNER" "$SYSTEMS_XML.new"
-    mv "$SYSTEMS_XML.new" "$SYSTEMS_XML"
-  fi
 fi
 
 if [[ ! -f "$U/readme.txt" ]]; then

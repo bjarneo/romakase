@@ -69,8 +69,7 @@ stage_repo() {
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
         base-devel cmake pkgconf git \
-        libjpeg-turbo openexr openjpeg2 libwebp libraw libtiff jxrlib extra/mesa glu \
-        bluez-libs curl ffmpeg freetype2 gettext harfbuzz icu libgit2 poppler pugixml sdl2 >/dev/null
+        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/web-repo
@@ -101,11 +100,9 @@ stage_repo() {
         "
       }
 
-      build_as_builder freeimage
-      pacman -U --needed --noconfirm --asdeps /src/out/web-repo/freeimage-*.pkg.tar.* >/dev/null
-      build_as_builder emulationstation-de
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
+      build_as_builder romakase-ui
       chown -R "$HOST_UID:$HOST_GID" /src/out/web-repo
     '
 }
@@ -149,9 +146,6 @@ NoExtract = usr/share/doc/* usr/share/man/* usr/share/gtk-doc/* usr/share/info/*
 NoExtract = usr/share/locale/* !usr/share/locale/en_US/* !usr/share/locale/locale.alias
 NoExtract = usr/share/qt6/translations/* usr/share/gir-1.0/* usr/lib/cmake/* usr/lib/pkgconfig/*
 NoExtract = usr/share/retroarch/assets/xmb/*
-NoExtract = usr/share/es-de/themes/modern-es-de/* usr/share/es-de/themes/slate-es-de/*
-NoExtract = usr/share/es-de/themes/linear-es-de/* !usr/share/es-de/themes/linear-es-de/system/logos/* !usr/share/es-de/themes/linear-es-de/LICENSE !usr/share/es-de/themes/linear-es-de/CREDITS.md
-NoExtract = usr/share/es-de/resources/locale/* !usr/share/es-de/resources/locale/en_US/*
 NoExtract = usr/share/libretro/shaders/shaders_slang/bezel/* usr/share/libretro/shaders/shaders_slang/border/* usr/share/libretro/shaders/shaders_slang/reshade/* usr/share/libretro/shaders/shaders_slang/stereoscopic-3d/* usr/share/libretro/shaders/shaders_slang/hdr/* usr/share/libretro/shaders/shaders_slang/vhs/*
 NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/oui.txt usr/share/kbd/*
 NoExtract = usr/lib/libasan.so* usr/lib/libtsan.so* usr/lib/libhwasan.so* usr/lib/liblsan.so* usr/lib/libubsan.so* usr/lib/libgfortran.so* usr/lib/libobjc.so* usr/lib/libPyImath*
@@ -179,7 +173,7 @@ EOF
         retroarch retroarch-assets-ozone libretro-shaders-slang
         libretro-nestopia libretro-snes9x libretro-mgba libretro-genesis-plus-gx
         ttf-jetbrains-mono python python-yaml
-        emulationstation-de romakase-configgen romakase-theme
+        romakase-ui romakase-configgen romakase-theme
       )
 
       echo "==> web-rootfs: pacstrap (${#PKGS[@]} packages)"
@@ -296,18 +290,9 @@ exec runuser -u "$U" -- env -i \
   LANG=en_US.UTF-8 \
   TERM=xterm-256color \
   "${BUS_ENV[@]}" \
-  cage -d -s -- env MESA_GL_VERSION_OVERRIDE=3.3 MESA_GLSL_VERSION_OVERRIDE=330 es-de >>"$LOG" 2>&1
+  cage -d -s -- romakase-ui >>"$LOG" 2>&1
 SESS
       chmod 0755 "$ROOTFS/usr/local/bin/romakase-web-session"
-
-      # RetroArch on Arch Linux ARM is built for OpenGL ES, so clear Desktop-GL
-      # overrides before execing /usr/bin/retroarch.
-      cat >"$ROOTFS/usr/local/bin/retroarch" <<EOF
-#!/bin/sh
-unset MESA_GL_VERSION_OVERRIDE MESA_GLSL_VERSION_OVERRIDE SDL_RENDER_DRIVER
-exec /usr/bin/retroarch "\$@"
-EOF
-      chmod 0755 "$ROOTFS/usr/local/bin/retroarch"
 
       cat >"$ROOTFS/etc/systemd/system/romakase-web.service" <<EOF
 [Unit]
@@ -339,20 +324,16 @@ mkdir -p /var/lib/systemd/linger
 touch /var/lib/systemd/linger/romakase
 
 install -d -o romakase -g romakase \
-  /userdata /userdata/{roms,bios,saves,states,screenshots,media,themes,system} \
+  /userdata /userdata/{roms,bios,saves,states,screenshots,media,system} \
   /userdata/roms/{nes,snes,gbc,gba,megadrive} \
-  /userdata/system/{es-de,es-de/settings,es-de/custom_systems,retroarch}
-ln -sfn /userdata/system/es-de /home/romakase/ES-DE
+  /userdata/system/retroarch
 mkdir -p /home/romakase/.config
 ln -sfn /userdata/system/retroarch /home/romakase/.config/retroarch
-chown -h romakase:romakase /home/romakase/ES-DE /home/romakase/.config /home/romakase/.config/retroarch
-
-install -m 0644 -o romakase -g romakase /usr/share/romakase/es_settings.xml /userdata/system/es-de/settings/es_settings.xml
-/usr/local/bin/romakase-configgen --es-systems --output /userdata/system/es-de/custom_systems/es_systems.xml
-chown romakase:romakase /userdata/system/es-de/custom_systems/es_systems.xml
+chown -h romakase:romakase /home/romakase/.config /home/romakase/.config/retroarch
 
 cat >/userdata/system/romakase.conf <<CONF
 # Romakase Web Demo defaults (tuned for WebGL2 virgl + Web Audio in a browser tab)
+ui.scheme=tokyo-night
 global.shader=sharp
 global.scaling=fit
 global.autosave=false
@@ -372,13 +353,8 @@ global.retroarch.location_driver=null
 CONF
 chown romakase:romakase /userdata/system/romakase.conf
 
-# Stub MAME XMLs (4.4 MiB) for fast ES-DE boot
-[[ -f /usr/share/es-de/resources/MAME/mamenames.xml ]] && printf "<mamenames/>\n" >/usr/share/es-de/resources/MAME/mamenames.xml
-[[ -f /usr/share/es-de/resources/MAME/mamebioses.xml ]] && printf "<mamebioses/>\n" >/usr/share/es-de/resources/MAME/mamebioses.xml
-[[ -f /usr/share/es-de/resources/MAME/mamedevices.xml ]] && printf "<mamedevices/>\n" >/usr/share/es-de/resources/MAME/mamedevices.xml
-
 # Verify core binaries have no missing shared libs
-for bin in /usr/bin/cage /usr/bin/es-de /usr/bin/retroarch /usr/bin/seatd /usr/bin/pipewire; do
+for bin in /usr/bin/cage /usr/bin/romakase-ui /usr/bin/retroarch /usr/bin/seatd /usr/bin/pipewire; do
   if ldd "$bin" 2>&1 | grep -q "not found"; then
     echo "ERROR: broken lib in $bin:"
     ldd "$bin" | grep "not found"
@@ -441,7 +417,7 @@ seed_bins = [
     "/usr/bin/dbus-broker-launch",
     "/usr/bin/seatd",
     "/usr/bin/cage",
-    "/usr/bin/es-de",
+    "/usr/bin/romakase-ui",
     "/usr/bin/pipewire",
     "/usr/bin/wireplumber",
     "/usr/bin/bash",
@@ -486,7 +462,7 @@ HOT_PREFIXES = (
     "usr/lib/systemd/", "usr/lib/udev/", "usr/lib/tmpfiles.d/", "usr/lib/sysusers.d/",
     "usr/lib/security/", "usr/lib/pam.d/", "usr/lib/dbus-1.0/",
     "usr/lib/dri/", "usr/lib/gbm/", "usr/lib/pipewire-", "usr/lib/spa-", "usr/lib/wireplumber-",
-    "usr/share/es-de/", "usr/share/fonts/", "usr/share/romakase/",
+    "usr/share/fonts/", "usr/share/romakase/",
     "usr/share/dbus-1/", "usr/share/glvnd/", "usr/share/drirc.d/",
     "usr/share/pipewire/", "usr/share/wireplumber/", "usr/share/xkeyboard-config",
 )

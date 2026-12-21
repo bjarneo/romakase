@@ -30,7 +30,6 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "packages", "romakase-theme", "branding")
-THEME_BRAND = os.path.join(ROOT, "packages", "romakase-theme", "es-de", "romakase-es-de", "assets", "brand")
 
 # Tokyo Night, the Omarchy default theme.
 GROUND = "#1a1b26"
@@ -206,11 +205,6 @@ def main():
     write("romakase-wordmark-mono.svg", wordmark_svg(mono=True))
     logo = write("romakase-logo.svg", logo_svg())
     write("romakase-logo-dark-ink.svg", logo_svg(light_ground=True))
-    if len(sys.argv) <= 1:
-        os.makedirs(THEME_BRAND, exist_ok=True)
-        for name, text in wordmark_layers().items():
-            with open(os.path.join(THEME_BRAND, name), "w", encoding="utf-8") as fh:
-                fh.write(text)
 
     if not shutil.which("rsvg-convert"):
         print("make-branding: rsvg-convert not found, skipping PNGs", file=sys.stderr)

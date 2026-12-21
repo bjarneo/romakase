@@ -139,8 +139,8 @@ uid="$(awk -F: '$1 == "romakase" { print $3 ":" $4 }' "$ROOTFS/etc/passwd")"
 [[ -n "$uid" ]] || die "user romakase missing from rootfs"
 SKEL="$STAGE/share"
 install -d -o "${uid%:*}" -g "${uid#*:}" "$SKEL" \
-  "$SKEL"/{roms,bios,saves,states,screenshots,media,themes,system} \
-  "$SKEL"/system/{es-de,retroarch}
+  "$SKEL"/{roms,bios,saves,states,screenshots,media,system} \
+  "$SKEL"/system/retroarch
 # Bind-mount sources for /etc state must exist before fstab mounts run.
 install -d -m 0700 -o 0 -g 0 "$SKEL"/system/{nm-connections,bluetooth,ssh}
 

@@ -3,17 +3,17 @@
 # itself (/usr/local/bin/romakase-configgen) ships in overlay-rootfs/.
 pkgname=romakase-configgen
 pkgver=1.0.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Romakase omakase defaults and dynamic RetroArch config generator data"
 arch=('any')
 url="https://github.com/romakase/romakase"
 license=('MIT')
-depends=('python' 'python-yaml' 'retroarch' 'libretro-shaders-slang' 'emulationstation-de')
+depends=('python' 'python-yaml' 'retroarch' 'libretro-shaders-slang')
 options=('!debug')
-source=('defaults.yml' 'romakase.conf' 'es_settings.xml' 'userdata-readme.txt')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+source=('defaults.yml' 'romakase.conf' 'userdata-readme.txt')
+sha256sums=('SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -Dm644 -t "$pkgdir/usr/share/romakase" \
-    defaults.yml romakase.conf es_settings.xml userdata-readme.txt
+    defaults.yml romakase.conf userdata-readme.txt
 }

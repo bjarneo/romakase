@@ -116,9 +116,8 @@ chmod 0755 /home/romakase
 install -d -m 0700 /etc/NetworkManager/system-connections /var/lib/bluetooth /etc/ssh/host_keys
 install -d -m 0755 /userdata
 
-# Pre-generate ES-DE system files so romakase-userdata-init doesn't spawn
-# python3 on every boot's critical path before getty@tty1.
-/usr/local/bin/romakase-configgen --es-systems --output /usr/share/romakase/es_systems.xml
+# Pre-generate systems.list so romakase-userdata-init does not spawn python3 on
+# every boot's critical path before getty@tty1.
 python3 -c 'import yaml; print("\n".join((yaml.safe_load(open("/usr/share/romakase/defaults.yml")).get("systems") or {}).keys()))' \
   >/usr/share/romakase/systems.list
 
@@ -214,12 +213,6 @@ done
 
 # Remove dangling symlinks left by NoExtract firmware exclusions.
 find /usr/lib/firmware -xtype l -delete
-
-# Replace ES-DE's 4.4 MiB MAME XML tables with empty stubs (Romakase does not
-# ship MAME, and ES-DE parses all three files synchronously on every boot).
-for f in /usr/share/es-de/resources/MAME/{mamenames,mamebioses,mamedevices}.xml; do
-  [[ -f "$f" ]] && printf '<!-- trimmed for romakase -->\n' >"$f"
-done
 
 # binutils is only needed by mkinitcpio at build time, not at runtime.
 rm -f /usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,addr2line,c++filt,elfedit,size,strings} \

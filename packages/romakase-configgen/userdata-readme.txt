@@ -9,9 +9,9 @@ is replaced wholesale on update; this partition is never touched.
   saves/<system>/    In-game battery saves.
   states/<system>/   Save states (hotkey: SELECT + R1 / SELECT + L1).
   screenshots/       Screenshots.
-  media/             ES-DE scraped artwork and videos.
-  themes/            Extra ES-DE themes.
-  system/romakase.conf   Your settings. Open it for the full list.
+  media/             Optional scraped artwork (<system>/covers, screenshots, ...).
+  system/romakase.conf   Your settings. Open it or press START in the UI.
+  system/state.json      Play history and favorites.
 
 Hotkeys — hold SELECT, then press:
   START quit · A menu · R1 save state · L1 load state · D-pad up/down slot
