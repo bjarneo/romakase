@@ -6,7 +6,7 @@ pkgname=libretro-mupen64plus-next
 _commit=15bada85906593376e8fd697f1b0b3af3a20f512
 epoch=1
 pkgver=20261022.205042.g15bada859065
-pkgrel=2
+pkgrel=3
 pkgdesc="Nintendo 64 libretro core (ARM64 OpenGL ES 3.0 build for H700)"
 arch=('aarch64')
 url="https://github.com/libretro/mupen64plus-libretro-nx"
@@ -35,6 +35,59 @@ source=(
 sha256sums=(
   '0b739581f2610fa6967891a657c749557fa4f7555d6a7e2e3475c9b397302b13'
 )
+
+prepare() {
+  local src="mupen64plus-libretro-nx-${_commit}"
+
+  # On OpenGL ES 3.1 (e.g. Mali-G31 Panfrost), glDrawRangeElementsBaseVertex is
+  # exposed via EXT/OES rather than core 3.2. Resolve the EXT/OES entry points in
+  # glsm and prevent GLideN64's GLInfo::init() from overwriting
+  # ptrDrawRangeElementsBaseVertex / ptrBufferStorage with raw eglGetProcAddress()
+  # pointers that bypass glsm's lazy bindFBO(GL_FRAMEBUFFER) wrapper.
+  python - "$src" <<'PY'
+import pathlib, sys
+
+root = pathlib.Path(sys.argv[1])
+
+glsm = root / "libretro-common/glsm/glsm.c"
+txt = glsm.read_text()
+old = '   m_glDrawRangeElementsBaseVertex = (PFNGLDRAWRANGEELEMENTSBASEVERTEXPROC)glsm_get_proc_address("glDrawRangeElementsBaseVertex");'
+new = (
+    old + '\n'
+    '   if (m_glDrawRangeElementsBaseVertex == NULL)\n'
+    '      m_glDrawRangeElementsBaseVertex = (PFNGLDRAWRANGEELEMENTSBASEVERTEXPROC)glsm_get_proc_address("glDrawRangeElementsBaseVertexEXT");\n'
+    '   if (m_glDrawRangeElementsBaseVertex == NULL)\n'
+    '      m_glDrawRangeElementsBaseVertex = (PFNGLDRAWRANGEELEMENTSBASEVERTEXPROC)glsm_get_proc_address("glDrawRangeElementsBaseVertexOES");'
+)
+assert old in txt, "glsm.c anchor not found"
+glsm.write_text(txt.replace(old, new, 1))
+
+glinfo = root / "GLideN64/src/Graphics/OpenGLContext/opengl_GLInfo.cpp"
+txt = glinfo.read_text()
+old1 = (
+    '#ifdef EGL\n'
+    '\tif (isGLESX && Utils::isExtensionSupported(*this, "GL_EXT_draw_elements_base_vertex") && numericVersion < 32) {\n'
+    '\t\tptrDrawRangeElementsBaseVertex = (PFNGLDRAWRANGEELEMENTSBASEVERTEXPROC) eglGetProcAddress("glDrawRangeElementsBaseVertexEXT");\n'
+    '\t}\n'
+    '#endif'
+)
+new1 = (
+    '#if defined(EGL) && !defined(__LIBRETRO__)\n'
+    '\tif (isGLESX && Utils::isExtensionSupported(*this, "GL_EXT_draw_elements_base_vertex") && numericVersion < 32) {\n'
+    '\t\tptrDrawRangeElementsBaseVertex = (PFNGLDRAWRANGEELEMENTSBASEVERTEXPROC) eglGetProcAddress("glDrawRangeElementsBaseVertexEXT");\n'
+    '\t}\n'
+    '#endif'
+)
+assert old1 in txt, "opengl_GLInfo.cpp drawElementsBaseVertex anchor not found"
+txt = txt.replace(old1, new1, 1)
+
+old2 = '\tif (isGLESX && bufferStorage)\n\t\tptrBufferStorage = (PFNGLBUFFERSTORAGEPROC) eglGetProcAddress("glBufferStorageEXT");'
+new2 = '#ifndef __LIBRETRO__\n' + old2 + '\n#endif'
+assert old2 in txt, "opengl_GLInfo.cpp bufferStorage anchor not found"
+txt = txt.replace(old2, new2, 1)
+glinfo.write_text(txt)
+PY
+}
 
 build() {
   export CFLAGS+=' -I/usr/include/minizip'
