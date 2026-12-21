@@ -490,6 +490,8 @@ bool GlRenderer::init(bool overlay_only) {
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
     glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 
     if (!overlay_only) {
         // Preconfigured 6-float VAO (pos + uv + local) for parallelograms.
@@ -596,6 +598,8 @@ void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
 
 void GlRenderer::end_frame() {
     flush_batch();
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 void GlRenderer::flush_batch() {

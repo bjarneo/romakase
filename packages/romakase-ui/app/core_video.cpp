@@ -135,6 +135,10 @@ bool CoreVideo::init(const std::string& shader_name,
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
     glBindVertexArray(0);
+    // GL_ARRAY_BUFFER is global GL state, not VAO state; unbind it so HW cores
+    // (such as GLideN64 UnbufferedDrawer / glsm) never read client vertex pointers
+    // as offsets into CoreVideo::vbo_.
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     // Lazily compile only the active shader on startup; compile others on demand.
     if (!set_shader(shader_name) && !active_prog_) {
@@ -402,12 +406,17 @@ void CoreVideo::begin_hw_core_frame() {
     glBindFramebuffer(GL_FRAMEBUFFER, hw_fbo_);
     glUseProgram(0);
     glBindVertexArray(0);
+    glActiveTexture(GL_TEXTURE0);
     if (has_saved_core_gl_) {
-        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(saved_tex0_2d_));
         glBindSampler(0, static_cast<GLuint>(saved_sampler0_));
         glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(saved_array_buf_));
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(saved_elem_buf_));
+    } else {
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindSampler(0, 0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     }
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     gl_state_dirty_ = true;

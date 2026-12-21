@@ -15,6 +15,37 @@ namespace rk {
 namespace {
 constexpr size_t kMaxRewindStateBytes = 8 * 1024 * 1024;
 constexpr size_t kMaxRunaheadStateBytes = 4 * 1024 * 1024;
+
+bool is_state_compatible(const PlayerConfig& cfg, const std::vector<uint8_t>& bytes, std::string& reason) {
+    if (bytes.empty()) {
+        reason = "state file is empty";
+        return false;
+    }
+    // Reject compressed legacy RetroArch/frontend savestates (#RZIP, gzip, zstd) so
+    // cores expecting raw retro_unserialize buffers never hang or corrupt memory.
+    if (bytes.size() >= 8 && std::memcmp(bytes.data(), "#RZIPv", 6) == 0) {
+        reason = "compressed legacy RetroArch savestate is incompatible";
+        return false;
+    }
+    if (bytes.size() >= 2 && bytes[0] == 0x1fu && bytes[1] == 0x8bu) {
+        reason = "gzip-compressed savestate is incompatible";
+        return false;
+    }
+    if (bytes.size() >= 4 &&
+        bytes[0] == 0x28u && bytes[1] == 0xb5u && bytes[2] == 0x2fu && bytes[3] == 0xfdu) {
+        reason = "zstd-compressed savestate is incompatible";
+        return false;
+    }
+    // mupen64plus_next blocks indefinitely inside retro_unserialize() if passed data
+    // without a valid raw "M64+SAVE" header.
+    if (cfg.core_name == "mupen64plus_next") {
+        if (bytes.size() < 44 || std::memcmp(bytes.data(), "M64+SAVE", 8) != 0) {
+            reason = "invalid or incompatible Mupen64Plus savestate";
+            return false;
+        }
+    }
+    return true;
+}
 } // namespace
 
 uint64_t CoreStates::fnv1a_64(const void* data, size_t size) {
@@ -183,6 +214,10 @@ bool CoreStates::load_slot(int slot, std::string& err) {
         err = "slot " + std::to_string(slot) + " is empty";
         return false;
     }
+    if (!is_state_compatible(cfg_, bytes, err)) {
+        std::fprintf(stderr, "romakase-play: skipping %s: %s\n", path.c_str(), err.c_str());
+        return false;
+    }
     if (!core_->unserialize(bytes.data(), bytes.size())) {
         err = "state incompatible with core";
         return false;
@@ -207,8 +242,14 @@ bool CoreStates::save_auto() {
 
 bool CoreStates::load_auto() {
     if (!core_ || !cfg_.autosave) return false;
+    std::string path = auto_state_path();
     std::vector<uint8_t> bytes;
-    if (!read_file(auto_state_path(), bytes)) return false;
+    if (!read_file(path, bytes)) return false;
+    std::string reason;
+    if (!is_state_compatible(cfg_, bytes, reason)) {
+        std::fprintf(stderr, "romakase-play: skipping auto-state %s: %s\n", path.c_str(), reason.c_str());
+        return false;
+    }
     return core_->unserialize(bytes.data(), bytes.size());
 }
 
