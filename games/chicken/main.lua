@@ -3,12 +3,16 @@
 
 local VW, VH = 400, 225
 local GROUND_Y = 192
-local WORLD_W = 4400
+local world_width = 4400
 local GOAL_X = 4250
 
 local canvas
 local world
-local state = "title" -- title | play | win
+local state = 'title'
+local story = require('story')
+local run
+local checkpoint, bank, retries = 1, 0, 0
+local page_time = 0
 local t = 0
 local score = 0
 local best = 0
@@ -84,7 +88,7 @@ local function award(pts, x, y, label, col)
   combo_t = 2.6
   local total = pts * mult + (combo > 2 and combo * 10 or 0)
   score = score + total
-  if score > best then
+  if not run and score > best then
     best = score
     pcall(love.filesystem.write, "best.txt", tostring(best))
   end
@@ -216,7 +220,7 @@ local function add_static_box(x, y, w, h, kind)
   local shape = love.physics.newRectangleShape(w, h)
   local fix = love.physics.newFixture(body, shape)
   fix:setFriction(0.7)
-  fix:setUserData({kind = kind or "ground"})
+  fix:setUserData({kind = kind or 'ground', top = y})
   ground_bodies[#ground_bodies + 1] = {body = body, x = x, y = y, w = w, h = h, kind = kind or "ground"}
 end
 
@@ -231,21 +235,7 @@ local function add_crate_tower(x, cols, rows, with_barrel)
   end
 end
 
-local function build_world()
-  if world then world:destroy() end
-  love.physics.setMeter(32)
-  world = love.physics.newWorld(0, 680, true)
-
-  props, splinters, feathers, popups, rings, ground_bodies = {}, {}, {}, {}, {}, {}
-  score, combo, combo_t, chaos, rage_t, wrecked, total_props = 0, 0, 0, 0, 0, 0, 0
-  hitstop, shake = 0, 0
-
-  -- World floor & walls
-  add_static_box(-40, GROUND_Y, WORLD_W + 120, 80, "ground")
-  add_static_box(-30, -200, 30, 420, "wall")
-  add_static_box(WORLD_W, -200, 40, 420, "wall")
-
-  -- Elevated wooden ledges (Mario-style platforms you can jump onto and wreck from above!)
+local function build_arcade()
   add_static_box(520, GROUND_Y - 56, 110, 12, "ledge")
   add_static_box(1140, GROUND_Y - 64, 130, 12, "ledge")
   add_static_box(1760, GROUND_Y - 54, 100, 12, "ledge")
@@ -308,6 +298,24 @@ local function build_world()
   add_prop("barrel", 4064, GROUND_Y - 10, 16, 18)
   add_crate_tower(4090, 3, 4, true)
   add_prop("trophy", GOAL_X, GROUND_Y - 13, 26, 26)
+end
+
+local function build_world()
+  if world then world:destroy() end
+  love.physics.setMeter(32)
+  world = love.physics.newWorld(0, 680, true)
+  world_width = run and run.level.width or 4400
+  props, splinters, feathers, popups, rings, ground_bodies = {}, {}, {}, {}, {}, {}
+  score, combo, combo_t, chaos, rage_t, wrecked, total_props = run and bank or 0, 0, 0, 0, 0, 0, 0
+  hitstop, shake = 0, 0
+  add_static_box(-40, GROUND_Y, world_width + 120, 80, 'ground')
+  add_static_box(-30, -200, 30, 420, 'wall')
+  add_static_box(world_width, -200, 40, 420, 'wall')
+  if run then
+    story.build(run, add_static_box, add_crate_tower, add_prop)
+  else
+    build_arcade()
+  end
 
   -- Player: Punk Naughty Chicken
   local pbody = love.physics.newBody(world, 90, GROUND_Y - 24, "dynamic")
@@ -327,7 +335,15 @@ local function build_world()
 
   -- Keep the impact velocity. Box2D locks the world until the step ends.
   impacts = {}
+  local function pass_ledge(a,b)
+    if not run then return false end
+    local other = a == player.fix and b or b == player.fix and a
+    if not other or other:getUserData().kind ~= 'ledge' then return false end
+    local _, vy = player.body:getLinearVelocity()
+    return vy < 0 or player.body:getY()+8 > other:getUserData().top
+  end
   world:setCallbacks(function(a, b)
+    if pass_ledge(a,b) then return end
     local ua, ub = a:getUserData(), b:getUserData()
     if not ua or not ub then return end
     if ub.kind == 'player' then a,b,ua,ub = b,a,ub,ua end
@@ -344,6 +360,8 @@ local function build_world()
         end
       end
     end
+  end, nil, function(a,b,contact)
+    if pass_ledge(a,b) then contact:setEnabled(false) end
   end)
   cam_x = 0
 end
@@ -420,6 +438,10 @@ local function is_down(act)
     return love.keyboard.isDown("x", "lshift") or (pad and (pad:isGamepadDown("b") or pad:isGamepadDown("rightshoulder")))
   elseif act == "slam" then
     return love.keyboard.isDown("s", "c") or (pad and (pad:isGamepadDown("x") or pad:isGamepadDown("y")))
+  elseif act == 'accept' then
+    return love.keyboard.isDown('return')
+  elseif act == 'pause' then
+    return love.keyboard.isDown('p') or (pad and pad:isGamepadDown('leftshoulder'))
   elseif act == "quit_combo" then
     local kb = love.keyboard.isDown("rshift") and love.keyboard.isDown("return")
     local gp = pad and pad:isGamepadDown("back") and pad:isGamepadDown("start")
@@ -448,7 +470,9 @@ function love.load()
   for _, pad in ipairs(love.joystick.getJoysticks()) do
     if pad:isGamepad() then active_pad = pad break end
   end
-  build_world()
+  local data = love.filesystem.read('chapter.txt') or ''
+  local chapter, points, attempts = data:match('^([2-4]) (%d+) (%d+)$')
+  if chapter then checkpoint, bank, retries = tonumber(chapter), tonumber(points), tonumber(attempts) end
 end
 
 function love.joystickadded(j)
@@ -463,6 +487,39 @@ function love.joystickremoved(j)
   end
 end
 
+local function title()
+  run, state, cam_x, shake = nil, 'title', 0, 0
+  audio.start(false,true)
+end
+
+local function show_page()
+  page_time, state, cam_x, shake = 0, 'scene', 0, 0
+  audio.scene(run.level.pages[run.page][5])
+end
+
+local function start_level()
+  build_world()
+  state='play'
+  audio.start(run and run.index == 4)
+end
+
+local function advance()
+  bank = score
+  run = story.new(run.index+1)
+  if run.index <= 4 then
+    checkpoint = run.index
+    love.filesystem.write('chapter.txt', table.concat({checkpoint,bank,retries},' '))
+  end
+  show_page()
+end
+
+local function smash_target(x,y,text)
+  explode_at(x,y,72,245)
+  award(500,x,y,text)
+  spawn_feathers(x,y,12,.4)
+  audio.play('combo',1.35)
+end
+
 function love.update(dt)
   dt = math.min(dt, 1 / 30)
   t = t + dt
@@ -471,14 +528,56 @@ function love.update(dt)
   local p_jump = just_pressed("jump")
   local p_dash = just_pressed("dash")
   local p_slam = just_pressed("slam")
+  local accept = just_pressed('accept')
+  local pause = just_pressed('pause')
+  local p_down = just_pressed('down')
 
   if state == "title" then
     cam_x = cam_x + 15 * dt
-    if p_jump or p_dash or love.keyboard.isDown("return") then
-      build_world()
-      state = "play"
-      audio.start()
+    if p_jump or accept then
+      run = story.new(checkpoint)
+      show_page()
+    elseif p_dash then
+      start_level()
     end
+    return
+  end
+
+  if state == 'scene' then
+    page_time = page_time+dt
+    if page_time > .16 and (p_jump or accept or p_dash) then
+      if not p_dash and run.page < #run.level.pages then
+        run.page = run.page+1
+        show_page()
+      elseif run.index == 5 then
+        state='ending'
+        checkpoint, bank = 1,0
+        love.filesystem.remove('chapter.txt')
+        audio.finish()
+      else
+        start_level()
+      end
+    end
+    return
+  end
+
+  if state == 'ending' then
+    if p_jump or p_dash or accept then retries=0; title() end
+    return
+  end
+
+  if state == 'failed' or state == 'paused' then
+    if p_dash then title()
+    elseif p_jump or accept or pause then
+      if state=='failed' then
+        retries=retries+1
+        run=story.new(checkpoint)
+        start_level()
+      else state='play' end
+    end
+    return
+  elseif state == 'play' and pause then
+    state='paused'
     return
   end
 
@@ -486,11 +585,8 @@ function love.update(dt)
     if math.random() < 0.12 then
       spawn_feathers(cam_x + math.random(40, VW - 40), math.random(20, 120), 4, 0.5)
     end
-    if p_jump or p_dash then
-      build_world()
-      state = "play"
-      audio.start()
-    end
+    if p_dash then title(); return end
+    if p_jump or accept then start_level(); return end
   end
 
   if hitstop > 0 then
@@ -513,7 +609,7 @@ function love.update(dt)
     -- Ground detection via vertical velocity & contact check
     player.on_ground = false
     for _, c in ipairs(player.body:getContacts()) do
-      if c:isTouching() then
+      if c:isTouching() and c:isEnabled() then
         local nx, ny = c:getNormal()
         local fa, fb = c:getFixtures()
         local mul = (fa == player.fix) and -1 or 1
@@ -575,7 +671,7 @@ function love.update(dt)
     end
 
     -- Egg-Bomb Ground Slam!
-    if (p_slam or (just_pressed("down") and not player.on_ground)) and not player.on_ground and not player.slam then
+    if (p_slam or p_down) and not player.on_ground and not player.slam then
       player.slam = true
       player.dash_t = 0
       player.body:setLinearVelocity(vx * 0.2, 460)
@@ -599,14 +695,28 @@ function love.update(dt)
       end
     end
 
+    local slamming = player.slam
     step_world(dt)
     if player.body:getY() < 54 then
       player.body:setY(54)
       player.body:setLinearVelocity(player.body:getLinearVelocity(), 0)
     end
 
+    if run then
+      local result = story.update(run,player,dt,player.dash_t>0,slamming,smash_target)
+      if run.health <= 0 then
+        state='failed'
+        shake=0
+        audio.scene()
+        return
+      elseif result=='clear' then
+        advance()
+        return
+      end
+    end
     -- Smooth lookahead camera
-    local target_cx = math.max(0, math.min(WORLD_W - VW, player.body:getX() - VW * 0.35 + player.facing * 26))
+    local look = player.facing == 1 and 125 or 275
+    local target_cx = math.max(0, math.min(world_width - VW, player.body:getX() - look))
     cam_x = cam_x + (target_cx - cam_x) * math.min(1, dt * 7)
   end
 
@@ -646,9 +756,13 @@ function love.draw()
   g.setCanvas(canvas)
   local sx = math.floor((math.random() - 0.5) * shake + 0.5)
   local sy = math.floor((math.random() - 0.5) * shake + 0.5)
-  art.landscape(cam_x, t, sx, sy)
+  art.landscape(cam_x, t, sx, sy, run and run.index)
   if state == 'title' then
-    art.title(t, best, active_pad)
+    art.title(t, best, active_pad, checkpoint)
+  elseif state == 'scene' then
+    art.scene(run,page_time,active_pad)
+  elseif state == 'ending' then
+    art.ending(t,score,retries,active_pad)
   else
     g.push()
     g.translate(-math.floor(cam_x) + sx, sy)
@@ -660,12 +774,14 @@ function love.draw()
         art.prop(prop, t)
       end
     end
+    if run then art.mission(run,player) end
     art.effects(splinters, feathers, rings)
-    art.hero(player, t, rage_t)
+    if not run or math.floor(run.immune*12)%2 == 0 then art.hero(player, t, rage_t) end
     art.popups(popups)
     g.pop()
-    art.hud(score, combo, chaos, rage_t, wrecked, total_props)
+    art.hud(score, combo, chaos, rage_t, wrecked, total_props, run)
     if state == 'win' then art.win(score, wrecked, total_props, active_pad) end
+    if state == 'paused' or state == 'failed' then art.menu(state,active_pad) end
   end
   g.setCanvas()
   local ww, wh = g.getDimensions()

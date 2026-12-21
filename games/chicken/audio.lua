@@ -1,9 +1,10 @@
 local audio = {}
-local music, victory
+local music, victory, orchard, battle, cue
 local samples = {}
 local volume = {
   bok=.43, flap=.44, dash=.47, slam=.4, boing=.49,
   wood=.52, glass=.39, boom=.65, combo=.27, rage=.35,
+  tap=.7, hurt=.42,
 }
 
 function audio.load()
@@ -14,10 +15,16 @@ function audio.load()
   end
   victory = love.audio.newSource('audio/victory.ogg', 'static')
   victory:setVolume(.56)
-  music = love.audio.newSource('audio/orchard.ogg', 'stream')
-  music:setLooping(true)
-  music:setVolume(.32)
-  music:play()
+  orchard = love.audio.newSource('audio/orchard.ogg', 'stream')
+  battle = love.audio.newSource('audio/lock.ogg', 'stream')
+  orchard:setLooping(true)
+  battle:setLooping(true)
+  for _, name in ipairs({'knock','call','reply','home','solo'}) do
+    local extension = name == 'solo' and '.ogg' or '.wav'
+    samples[name] = love.audio.newSource('audio/'..name..extension, 'static')
+    samples[name]:setVolume(.66)
+  end
+  audio.start(false, true)
 end
 
 function audio.play(name, pitch)
@@ -29,14 +36,27 @@ function audio.play(name, pitch)
   source:play()
 end
 
-function audio.start()
+function audio.scene(sound)
+  if cue then cue:stop() end
+  music:setVolume(sound and 0 or .15)
+  cue = samples[sound]
+  if cue then cue:play() end
+end
+
+function audio.start(boss, quiet)
+  if cue then cue:stop() end
   victory:stop()
+  local nextTrack = boss and battle or orchard
+  if music and music ~= nextTrack then music:stop() end
+  music = nextTrack
   music:setPitch(1)
+  music:setVolume(.32)
   if not music:isPlaying() then music:play() end
-  audio.play('bok', 1.1)
+  if not quiet then audio.play('bok', 1.1) end
 end
 
 function audio.finish()
+  if cue then cue:stop() end
   music:stop()
   samples.rage:stop()
   victory:play()

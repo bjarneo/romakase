@@ -6,13 +6,14 @@ local images, frames = {}, {}
 local props = {crate=8, hay=9, barrel=10, glass=11, tire=12, milk=13, farmer=14, trophy=15}
 
 function art.load()
-  for _, name in ipairs({'sky','clouds','ridge','valley','orchard','meadow','sprites','logo'}) do
+  for _, name in ipairs({'sky','clouds','ridge','valley','orchard','meadow','sprites','logo',
+      'moon','sunset','mill','rail','brass','siren'}) do
     images[name] = g.newImage(name .. '.png')
   end
-  for i = 0, 19 do
+  for i = 0, 23 do
     frames[i] = g.newQuad(i%8 * 40, floor(i/8) * 40, 40, 40, images.sprites)
   end
-  g.setFont(g.newImageFont('type.png', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!:+/-? '))
+  g.setFont(g.newImageFont('type.png', "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!:+/-? .,'"))
   g.setLineStyle('rough')
 end
 
@@ -50,9 +51,28 @@ local function sparkle(x, y, size)
   box(white, x, y-size, 1, 2*size+1)
 end
 
-function art.landscape(cam, t, sx, sy)
+function art.landscape(cam, t, sx, sy, chapter)
+  if chapter == 3 or chapter == 4 then
+    g.setColor(1,1,1)
+    g.draw(images.moon)
+    g.setColor(.38,.3,.62)
+    scroll(images.ridge,cam*.14)
+    g.setColor(.86,.8,.96)
+    scroll(images.mill,cam*.45)
+    g.setColor(1,1,1)
+    scroll(images.rail,cam*.8,141)
+    g.setColor(.54,.42,.71)
+    scroll(images.meadow,floor(cam)-sx,186+sy)
+    for i=1,28 do
+      local x = floor((i*71-t*8-cam*.55)%400)
+      local y = floor(190-(t*14+i*39)%115)
+      if sin(t*4+i)>.3 then box(pink,x,y,1,2) end
+    end
+    return
+  end
   g.setColor(1,1,1)
-  g.draw(images.sky)
+  g.draw(chapter==2 and images.sunset or images.sky)
+  if chapter==2 then g.setColor(1,.64,.62,.68) end
   scroll(images.clouds, cam*.07 + t*4)
   for i = 1, 5 do
     local x = floor((t*13 + i*11 - cam*.16) % 480) - 18
@@ -75,6 +95,7 @@ function art.landscape(cam, t, sx, sy)
   end
   g.setColor(.81,.82,.9)
   scroll(images.orchard, cam*.66)
+  if chapter==2 then box({.62,.08,.26,.25},0,0,400,192) end
   g.setColor(1,1,1)
   scroll(images.meadow, floor(cam)-sx, 186+sy)
   for i = 1, 19 do
@@ -172,7 +193,17 @@ function art.popups(popups)
   end
 end
 
-function art.hud(score, combo, chaos, rage, wrecked, total)
+local function heart(x,y,color)
+  box(ink,x-1,y,13,8)
+  box(ink,x+2,y+8,7,2)
+  box(color,x,y+1,11,4)
+  box(color,x+1,y,4,1)
+  box(color,x+6,y,4,1)
+  for j=1,5 do box(color,x+j,y+4+j,11-2*j,1) end
+  box(white,x+1,y+1,2,1)
+end
+
+function art.hud(score, combo, chaos, rage, wrecked, total, run)
   g.setColor(1,1,1)
   sprite(19, 17, 16)
   label(('%06d'):format(score), 65, 9, yellow, 2)
@@ -187,17 +218,23 @@ function art.hud(score, combo, chaos, rage, wrecked, total)
     box(rage > 0 and yellow or pink, x, 12, w, 8)
     box({1,.85,.71}, x, 13, w, 2)
   end
-  g.setColor(1,1,1)
-  sprite(8, 304, 16)
-  label(('%03d'):format(wrecked), 337, 9, white, 2)
-  label('/' .. total, 372, 16, yellow)
+  if run then
+    for i=1,3 do heart(265+i*16,11,i<=run.health and pink or {.35,.28,.45}) end
+    if run.index==4 then label('LOCKS '..run.locks,360,12,yellow)
+    else label('ACT '..run.index..' '..run.cleared..'/'..#run.targets,359,12,yellow) end
+  else
+    g.setColor(1,1,1)
+    sprite(8, 304, 16)
+    label(('%03d'):format(wrecked), 337, 9, white, 2)
+    label('/' .. total, 372, 16, yellow)
+  end
 end
 
-local function prompt(pad)
-  return pad and 'A OR B' or 'Z OR X'
+local function buttons(pad,first,second)
+  return (pad and 'A ' or 'Z ')..first..'    '..(pad and 'B ' or 'X ')..second
 end
 
-function art.title(t, best, pad)
+function art.title(t, best, pad, checkpoint)
   local bob = floor(sin(t*3)*2)
   g.setColor(1,1,1)
   g.draw(images.logo,52,3+bob)
@@ -207,12 +244,12 @@ function art.title(t, best, pad)
   end
   g.setColor(1,1,1)
   sprite(5+floor(t*6)%2,200,115+bob,0,2,2)
-  if best > 0 then label('BEST ' .. best, 200, 156, yellow) end
-  box(ink, 118, 169, 164, 26)
-  box(pink, 120, 171, 160, 22)
-  box(ink, 122, 172, 156, 19)
-  label('PRESS ' .. prompt(pad), 200, 174, sin(t*5) > 0 and yellow or white, 2)
-  label(pad and 'A JUMP + FLAP    B DASH    DOWN SLAM' or 'Z JUMP + FLAP    X DASH    DOWN SLAM',200,206)
+  if best > 0 then label('ARCADE BEST ' .. best, 200, 156, yellow) end
+  box(ink, 45, 169, 310, 26)
+  box(pink, 47, 171, 306, 22)
+  box(ink, 49, 172, 302, 19)
+  label(buttons(pad,checkpoint>1 and 'ACT '..checkpoint or 'STORY','ARCADE'),200,174,yellow,2)
+  label(buttons(pad,'JUMP + FLAP','DASH')..'    DOWN SLAM    '..(pad and 'LB' or 'P')..' PAUSE',200,206)
 end
 
 function art.win(score, wrecked, total, pad)
@@ -224,7 +261,159 @@ function art.win(score, wrecked, total, pad)
   label('COOP WRECKED!',200,66,yellow,2)
   label('SCORE ' .. score .. '   WRECKED ' .. wrecked .. '/' .. total,200,94)
   label('GRADE ' .. grade,200,112,pink,2)
-  label('PRESS ' .. prompt(pad) .. ' TO RETRY',200,145,yellow)
+  label(buttons(pad,'RETRY','TITLE'),200,145,yellow)
+end
+
+local function panel(x,y,w,h)
+  box(ink,x,y,w,h)
+  box(pink,x+2,y+2,w-4,h-4)
+  box(ink,x+4,y+4,w-8,h-8)
+end
+
+local function brass(x,y,open)
+  g.setColor(1,1,1)
+  g.draw(images.brass,x,y)
+  if open then
+    box(yellow,x+17,y+69,38,36)
+    box(ink,x+19,y+71,34,32)
+    g.setColor(1,1,1)
+    sprite(20,x+36,y+86,0,-1,1)
+  end
+end
+
+local function concert(t,solo)
+  g.setColor(1,1,1)
+  sprite(0,116,102,0,1.8,1.8)
+  sprite(20,236,88+floor(sin(t*17)*2),0,-1.8,1.8)
+  for i=1,2 do
+    local x = 195+i*27
+    g.setColor(1,1,1)
+    sprite(10,x,119,0,1.5,1.5)
+    g.setColor(yellow)
+    g.setLineWidth(2)
+    g.line(x,99,x+(i==1 and -12 or 12),87+(solo and sin(t*26+i*3)*16 or 0))
+    g.setLineWidth(1)
+  end
+  if solo then
+    for i=1,6 do sparkle(165+i*20,50+sin(t*8+i)*8,2) end
+  end
+end
+
+function art.scene(run,t,pad)
+  local page = run.level.pages[run.page]
+  local scene = page[4]
+  local bob = floor(sin(t*5)*2)
+  local prefix = run.index<5 and 'ACT '..run.index..'  ' or ''
+  label(prefix..run.level.name,200,12,yellow,2)
+  box(ink,44,133,312,10)
+  box({.84,.4,.22},47,134,306,4)
+  for i=1,8 do box(yellow,34+i*37,135,2,2) end
+  g.setColor(1,1,1)
+  if scene=='brass' or scene=='trapped' then
+    sprite(scene=='brass' and 14 or 0,115,104,0,scene=='brass' and -2 or 1.5,2)
+    brass(200,32,scene=='trapped')
+  elseif scene=='fair' or scene=='solo' then
+    concert(t,scene=='solo')
+  elseif scene=='mayor' then
+    sprite(0,132,99,0,1.8,1.8)
+    sprite(14,260,107+bob,0,2,2)
+  else
+    sprite(0,136,99+bob,0,1.8,1.8)
+    if scene=='egg' then
+      g.setColor(ink)
+      g.ellipse('fill',246,109,20,25)
+      g.setColor(white)
+      g.ellipse('fill',246,109,18,23)
+      box(yellow,232,114,28,4)
+    elseif scene=='cage' then
+      sprite(21,252,100,0,-2,2)
+      sprite(22,252,96,0,2,2)
+    elseif scene=='bean' then sprite(21,252,108+bob,0,-2,2)
+    elseif scene=='siren' then g.draw(images.siren,219,60,0,2,2)
+    else
+      sprite(10,260,115,0,2,2)
+      box(yellow,188,130,29,3)
+    end
+  end
+  panel(10,142,380,80)
+  label(page[1],200,150,pink)
+  label(page[2],200,165)
+  label(page[3],200,178)
+  local last=run.page==#run.level.pages
+  label(buttons(pad,last and (run.index==5 and 'FINISH' or 'PLAY') or 'NEXT','SKIP'),200,203,yellow)
+  for i=1,#run.level.pages do box(i==run.page and yellow or {.34,.3,.52},20+i*6,205,4,4) end
+end
+
+local function battle(run)
+  local open = run.phase=='open'
+  brass(280,69+floor(sin(run.time*6)*2),open)
+  if run.phase=='warn' then
+    local y=run.height or 180
+    label(y==180 and 'LOW WAVE' or 'HIGH WAVE',192,42,yellow,2)
+    for x=4,302,12 do box(pink,x,y,6,2) end
+  elseif run.phase=='count' and run.taps > 0 then
+    label('PIP  '..run.taps..'/3',200,42,yellow,2)
+  elseif run.phase=='count' then label('LISTEN...',200,42,white,2)
+  elseif open then label('3/3   DASH!',200,42,yellow,2)
+  else label(run.locks==0 and 'PIP!' or 'CRACK!',200,42,pink,2) end
+  for _,wave in ipairs(run.waves) do
+    g.setColor(1,1,1)
+    sprite(23,wave.x,wave.y,-run.time*8)
+    label(wave.y==180 and 'JUMP' or 'STAY LOW',wave.x,wave.y-24,yellow)
+  end
+end
+
+function art.mission(run,player)
+  if run.index==4 then battle(run); return end
+  local t=run.time
+  local px=player.body:getX()
+  local closest
+  for _,gear in ipairs(run.gears) do
+    g.setColor(1,1,1)
+    sprite(23,gear.x,gear.y,t*5)
+  end
+  for _,obj in ipairs(run.targets) do
+    local x,y=obj.x,obj.y
+    if not obj.done then
+      if not closest or math.abs(px-x)<math.abs(px-closest.x) then closest=obj end
+      g.setColor(1,1,1)
+      if obj.action=='dash' then
+        sprite(21,x,y-17,0,-1,1)
+        sprite(22,x,y-19)
+      else g.draw(images.siren,x-21,y-38) end
+      label(obj.action=='dash' and 'DASH' or 'SLAM',x,y-54+sin(t*6)*2,yellow)
+    elseif obj.action=='dash' and t-obj.freed<1.4 then
+      local age=t-obj.freed
+      g.setColor(1,1,1)
+      sprite(21,x-110*age,y-24-32*math.abs(sin(age*8)),0,-1,1)
+    end
+  end
+  local goal=run.level.width-65
+  g.setColor(1,1,1)
+  sprite(15,goal,178)
+  if closest then
+    label('LOCKED',goal,143,pink)
+    if px > closest.x+58 then label('GO LEFT  '..math.abs(floor(px-closest.x)),px,63,yellow) end
+  else
+    label('EXIT',goal,143,yellow)
+    if px<goal-120 then label('GO RIGHT!',px,58,yellow) end
+  end
+end
+
+function art.menu(state,pad)
+  local failed=state=='failed'
+  panel(66,70,268,85)
+  label(failed and 'OUT OF HEARTS' or 'PAUSED',200,86,failed and pink or white,2)
+  label(buttons(pad,failed and 'RETRY ACT' or 'RESUME','TITLE'),200,124,yellow)
+end
+
+function art.ending(t,score,retries,pad)
+  label('THE END',200,14,yellow,3)
+  concert(t,true)
+  panel(18,137,364,81)
+  label('RIFF + PIP',200,148,pink,2)
+  label('SCORE '..score..'    RETRIES '..retries,200,176)
+  label(pad and 'A  TITLE' or 'Z  TITLE',200,198,yellow)
 end
 
 return art
