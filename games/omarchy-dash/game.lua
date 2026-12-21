@@ -1,9 +1,13 @@
 -- title:  Omarchy Dash
 -- author: Romakase
--- desc:   Rhythm obstacle runner starring the Omarchy square logo
+-- desc:   Omarchy-styled rhythm runner across floating tiling windows
 -- script: lua
 
-local GROUND = 112
+-- Palette (Omarchy Tokyo Night, set in meta.yml):
+-- 0:bg  1:surface  2:sel  3:muted  4:dim  5:fg  6:bright  7:white
+-- 8:emerald  9:mint  10:cyan  11:blue  12:purple  13:coral  14:amber  15:gold
+
+local GROUND = 114
 local PS = 13
 local PX = 54
 local SPD = 2.5
@@ -13,7 +17,7 @@ local PAD_V = -7.25
 local ORB_V = -5.55
 local LEVEL_END = 7600
 
--- 13x13 Omarchy square logo bitmap (1 = logo green, 0 = dark interior)
+-- 13x13 Omarchy square logo bitmap (1 = emerald, 0 = ink)
 local LOGO = {
  "1111111111111",
  "1000001000001",
@@ -30,10 +34,13 @@ local LOGO = {
  "1111111011111",
 }
 
-local TRAIL_ZONES = {
- {5, 6, 11, 10, 9, 5, 11},      -- Zone 1: Boot Sequence (emerald/cyan)
- {11, 10, 9, 1, 2, 11, 4},      -- Zone 2: Overclock (neon/purple/cyan)
- {4, 3, 2, 5, 11, 4, 12},       -- Zone 3: Kernel Rush (gold/crimson/lime)
+local ZONES = {
+ -- 1: Tokyo Night
+ {accent = 11, sub = 10, bar = 8,  trail = {8, 9, 10, 11, 12, 8, 10}, slat = 2},
+ -- 2: Hackerman
+ {accent = 8,  sub = 9,  bar = 10, trail = {8, 9, 10, 11, 8, 15, 9},  slat = 1},
+ -- 3: Ethereal / Retro 82
+ {accent = 12, sub = 14, bar = 15, trail = {12, 13, 14, 15, 10, 8, 7}, slat = 2},
 }
 
 local state = "title"
@@ -60,19 +67,16 @@ local last_step = -1
 local jump_buf = 0
 local orb_lock = false
 local land_sq = 0
-local last_crash_x = -1
 
--- Practice checkpoints
 local cp_x = 0
 local cp_y = GROUND - PS
 local cp_coins = 0
 
 local trail = {}
 local parts = {}
-local rings = {}
-local speed_lines = {}
-local stars = {}
-local buildings = {}
+local waves = {}
+local streaks = {}
+local dots = {}
 local obs = {}
 local coins = {}
 local coins_got = 0
@@ -91,7 +95,7 @@ local function mk_sfx(id, wave_id, vols, pitches, speed, oct, note)
  poke(base + 61, note & 15)
 end
 
--- 0: bass, 1: lead, 2: kick, 3: snare/hat, 4: jump, 5: pad/orb, 6: crash, 7: win, 8: coin
+-- 0: bass, 1: lead, 2: kick, 3: hat/snare, 4: jump, 5: boost, 6: crash, 7: win, 8: coin
 mk_sfx(0, 2, {11, 9, 7, 5, 3, 1}, {0, 0, 0, 0, 0, 0}, -1, 2, 0)
 mk_sfx(1, 1, {8, 7, 6, 4, 2, 1}, {0, 0, 0, 0, 0, 0}, -1, 4, 0)
 mk_sfx(2, 0, {13, 10, 7, 4, 1}, {3, -1, -5, -7, -7}, -2, 2, 0)
@@ -102,14 +106,11 @@ mk_sfx(6, 3, {15, 13, 10, 8, 6, 4, 2, 1}, {0, -1, -2, -3, -4, -5, -6, -7}, 0, 2,
 mk_sfx(7, 1, {13, 13, 11, 11, 9, 9, 7, 5, 3}, {0, 4, 7, 7, 4, 7, 7, 7, 7}, 0, 5, 0)
 mk_sfx(8, 0, {12, 12, 10, 8, 6, 3}, {0, 5, 7, 7, 7, 7}, -2, 6, 0)
 
-for i = 1, 42 do
- stars[i] = {x = (i * 41) % 240, y = 14 + (i * 19) % 68, c = (i % 3 == 0) and 13 or 14, sp = 0.08 + (i % 3) * 0.06}
-end
-for i = 1, 18 do
- buildings[i] = {x = (i - 1) * 26, w = 16 + (i * 7) % 14, h = 18 + (i * 13) % 34}
+for i = 1, 38 do
+ dots[i] = {x = (i * 37) % 240, y = 16 + (i * 23) % 86, c = (i % 3 == 0) and 4 or 3, sp = 0.08 + (i % 3) * 0.06}
 end
 for i = 1, 10 do
- speed_lines[i] = {x = math.random(0, 239), y = math.random(16, GROUND - 8), len = math.random(10, 26), sp = 4 + math.random(0, 3)}
+ streaks[i] = {x = math.random(0, 239), y = math.random(18, GROUND - 10), len = math.random(12, 28), sp = 4 + math.random(0, 3)}
 end
 
 local function add_spike(x, y)
@@ -135,7 +136,7 @@ local function build_level()
  obs = {}
  coins = {}
 
- -- Zone 1 (0% - 35%): Boot Sequence
+ -- Zone 1 (0% - 35%): Tokyo Night
  add_spike(340)
  add_spike(520)
  add_spikes(700, 2)
@@ -151,7 +152,7 @@ local function build_level()
  add_block(1610, GROUND - 48, 86, 16)
  add_spikes(1506, 13)
  add_spike(1660, GROUND - 60)
- add_coin(1632, GROUND - 68) -- Coin 1: high stairway reward
+ add_coin(1632, GROUND - 68)
 
  add_pad(1830, GROUND)
  add_spikes(1848, 5)
@@ -160,7 +161,7 @@ local function build_level()
  add_spikes(1995, 9)
  add_spikes(2220, 2)
 
- -- Zone 2 (35% - 70%): Overclock
+ -- Zone 2 (35% - 70%): Hackerman
  add_block(2400, GROUND - 16, 52, 16)
  add_orb(2492, GROUND - 40)
  add_spikes(2454, 9)
@@ -188,7 +189,7 @@ local function build_level()
  add_pad(3990, GROUND - 16)
  add_spikes(4010, 7)
  add_block(4065, GROUND - 54, 84, 14)
- add_coin(4100, GROUND - 76) -- Coin 2: sky pad arc
+ add_coin(4100, GROUND - 76)
  add_orb(4190, GROUND - 54)
  add_spikes(4150, 9)
  add_block(4255, GROUND - 34, 96, 14)
@@ -209,7 +210,7 @@ local function build_level()
  add_block(5465, GROUND - 16, 60, 16)
  add_spikes(5308, 13)
 
- -- Zone 3 (70% - 100%): Kernel Rush
+ -- Zone 3 (70% - 100%): Ethereal
  add_spikes(5690, 2)
  add_spike(5840)
  add_spikes(5980, 2)
@@ -220,7 +221,7 @@ local function build_level()
  add_spikes(6240, 9)
  add_block(6280, GROUND - 68, 116, 14)
  add_spike(6348, GROUND - 80)
- add_coin(6316, GROUND - 88) -- Coin 3: final skywalk
+ add_coin(6316, GROUND - 88)
 
  add_orb(6445, GROUND - 58)
  add_orb(6525, GROUND - 44)
@@ -246,14 +247,15 @@ local function spawn_parts(x, y, cols, n, spd)
   local v = (0.4 + math.random() * 0.9) * (spd or 2.2)
   parts[#parts + 1] = {
    x = x, y = y, vx = math.cos(a) * v, vy = math.sin(a) * v,
-   life = math.random(12, 28), col = cols[math.random(1, #cols)],
+   life = math.random(12, 26), col = cols[math.random(1, #cols)],
    sz = math.random(1, 3)
   }
  end
 end
 
-local function spawn_ring(x, y, col, max_r)
- rings[#rings + 1] = {x = x, y = y, r = 3, max_r = max_r or 20, col = col}
+-- Square-cornered Omarchy shockwave
+local function spawn_wave(x, y, col, max_r)
+ waves[#waves + 1] = {x = x, y = y, r = 4, max_r = max_r or 22, col = col}
 end
 
 local function reset_run(inc_attempt, full_reset)
@@ -287,7 +289,7 @@ local function reset_run(inc_attempt, full_reset)
  orb_lock = false
  trail = {}
  parts = {}
- rings = {}
+ waves = {}
  for _, o in ipairs(obs) do o.used = false end
  state = "play"
 end
@@ -326,12 +328,11 @@ local function crash()
   best_pct = pct
   pmem(0, best_pct)
  end
- last_crash_x = cam_x + PX
  state = "dead"
- dead_t = 26
- shake = 8
- spawn_ring(PX + PS / 2, py + PS / 2, 2, 26)
- spawn_parts(PX + PS / 2, py + PS / 2, {5, 6, 11, 12, 4, 2}, 32, 3.2)
+ dead_t = 24
+ shake = 7
+ spawn_wave(PX + PS / 2, py + PS / 2, 13, 26)
+ spawn_parts(PX + PS / 2, py + PS / 2, {8, 10, 11, 13, 7}, 28, 3.1)
  sfx(6, "C-2", 26, 3, 13)
 end
 
@@ -345,9 +346,9 @@ local function update_play()
  local z = current_zone(cam_x)
  if z ~= last_zone then
   last_zone = z
-  zone_flash = 14
-  shake = 4
-  spawn_ring(PX + PS / 2, py + PS / 2, (z == 3) and 4 or 11, 30)
+  zone_flash = 10
+  shake = 3
+  spawn_wave(PX + PS / 2, py + PS / 2, ZONES[z].accent, 30)
  end
 
  local holding = btn(4) or btn(5) or btn(0)
@@ -361,7 +362,6 @@ local function update_play()
  cam_x = cam_x + SPD
  local wx = cam_x + PX
 
- -- Practice mode auto-checkpoint on safe ground every ~1150 px
  if practice and on_ground and cam_x - cp_x >= 1150 then
   local safe = true
   for _, o in ipairs(obs) do
@@ -371,12 +371,12 @@ local function update_play()
    cp_x = cam_x
    cp_y = py
    cp_coins = coins_got
-   spawn_ring(PX + PS / 2, py + PS / 2, 11, 18)
+   spawn_wave(PX + PS / 2, py + PS / 2, 10, 18)
   end
  end
 
- -- Rich pixel-background mosaic trail behind the Omarchy square
- local tcols = TRAIL_ZONES[z]
+ -- Skewed pixel-background ribbon trailing off the Omarchy square
+ local tcols = ZONES[z].trail
  for i = 1, 3 do
   local row_band = math.random(0, PS - 3)
   local ci = ((math.floor(cam_x / 18) + math.floor(row_band / 2) + i) % #tcols) + 1
@@ -385,8 +385,7 @@ local function update_play()
    y = py + row_band,
    col = tcols[ci],
    sz = (i == 1) and 3 or 2,
-   life = math.random(20, 34),
-   maxl = 34
+   life = math.random(22, 36),
   }
  end
  for i = #trail, 1, -1 do
@@ -394,14 +393,13 @@ local function update_play()
   if trail[i].life <= 0 then table.remove(trail, i) end
  end
 
- -- Jump with 3-frame coyote time
  if (on_ground or coyote > 0) and (holding or jump_buf > 0) then
   vy = JUMP_V
   on_ground = false
   coyote = 0
   jump_buf = 0
   orb_lock = true
-  spawn_parts(PX + 2, py + PS, {5, 11, 12}, 6, 1.5)
+  spawn_parts(PX + 2, py + PS, {8, 10, 7}, 5, 1.4)
   sfx(4, "E-5", 6, 3, 8)
  end
 
@@ -415,7 +413,6 @@ local function update_play()
   on_ground = true
  end
 
- -- Obstacles
  local px1, py1, px2, py2 = wx + 2, py + 2, wx + PS - 2, py + PS - 1
  for _, o in ipairs(obs) do
   if o.x + o.w >= wx - 16 and o.x <= wx + 32 then
@@ -437,8 +434,8 @@ local function update_play()
      coyote = 0
      orb_lock = true
      shake = 3
-     spawn_ring(PX + PS / 2, py + PS, 4, 22)
-     spawn_parts(PX + PS / 2, py + PS, {4, 5, 12}, 12, 2.4)
+     spawn_wave(PX + PS / 2, py + PS, 15, 22)
+     spawn_parts(PX + PS / 2, py + PS, {15, 8, 7}, 10, 2.3)
      sfx(5, "G-5", 10, 3, 10)
     end
    elseif o.kind == "orb" then
@@ -451,8 +448,8 @@ local function update_play()
       jump_buf = 0
       orb_lock = true
       shake = 2
-      spawn_ring(o.x - cam_x + 7, o.y + 7, 11, 20)
-      spawn_parts(o.x - cam_x + 7, o.y + 7, {11, 12, 5}, 12, 2.2)
+      spawn_wave(o.x - cam_x + 7, o.y + 7, 10, 20)
+      spawn_parts(o.x - cam_x + 7, o.y + 7, {10, 8, 7}, 10, 2.1)
       sfx(5, "B-5", 10, 3, 11)
      end
     end
@@ -465,7 +462,6 @@ local function update_play()
   end
  end
 
- -- Coins
  for _, c in ipairs(coins) do
   if not c.got and math.abs(wx + PS / 2 - c.x) < 11 and math.abs(py + PS / 2 - c.y) < 11 then
    c.got = true
@@ -474,24 +470,22 @@ local function update_play()
     best_coins = coins_got
     pmem(1, best_coins)
    end
-   spawn_ring(c.x - cam_x, c.y, 4, 18)
-   spawn_parts(c.x - cam_x, c.y, {4, 12, 5}, 14, 2.2)
+   spawn_wave(c.x - cam_x, c.y, 15, 18)
+   spawn_parts(c.x - cam_x, c.y, {15, 14, 7}, 12, 2.2)
    sfx(8, "E-6", 14, 3, 11)
   end
  end
 
- -- Landing juice & coyote update
  if on_ground then
   coyote = 3
   if not was_ground then
-   land_sq = 4
-   spawn_parts(PX + 4, py + PS, {5, 13}, 4, 1.0)
+   land_sq = 3
+   spawn_parts(PX + 4, py + PS, {8, 5}, 4, 1.0)
   end
  else
   if coyote > 0 then coyote = coyote - 1 end
  end
 
- -- Rotation: smooth mid-air spin, clean 90-degree snap on landing
  if on_ground then
   local target = math.floor(ang / 90 + 0.5) * 90
   ang = ang + (target - ang) * 0.45
@@ -500,17 +494,16 @@ local function update_play()
   ang = (ang + 6.9) % 360
  end
 
- -- Update speed lines, rings, particles
- for _, sl in ipairs(speed_lines) do
-  sl.x = sl.x - sl.sp * (z == 3 and 1.6 or 1.0)
+ for _, sl in ipairs(streaks) do
+  sl.x = sl.x - sl.sp * (z == 3 and 1.5 or 1.0)
   if sl.x + sl.len < 0 then
    sl.x = 240 + math.random(0, 40)
-   sl.y = math.random(16, GROUND - 8)
+   sl.y = math.random(18, GROUND - 10)
   end
  end
- for i = #rings, 1, -1 do
-  rings[i].r = rings[i].r + 1.8
-  if rings[i].r >= rings[i].max_r then table.remove(rings, i) end
+ for i = #waves, 1, -1 do
+  waves[i].r = waves[i].r + 2.0
+  if waves[i].r >= waves[i].max_r then table.remove(waves, i) end
  end
  for i = #parts, 1, -1 do
   local p = parts[i]
@@ -521,7 +514,6 @@ local function update_play()
   if p.life <= 0 then table.remove(parts, i) end
  end
 
- -- Victory portal
  if cam_x >= LEVEL_END then
   if not practice then
    best_pct = 100
@@ -533,9 +525,9 @@ local function update_play()
   end
   state = "win"
   win_t = 0
-  shake = 6
-  spawn_ring(PX + PS / 2, py + PS / 2, 5, 36)
-  spawn_parts(PX + PS / 2, py + PS / 2, {5, 11, 4, 12, 6}, 40, 3.4)
+  shake = 5
+  spawn_wave(PX + PS / 2, py + PS / 2, 8, 36)
+  spawn_parts(PX + PS / 2, py + PS / 2, {8, 10, 11, 15, 7}, 36, 3.2)
   sfx(7, "C-5", 28, 3, 13)
  end
 end
@@ -551,96 +543,111 @@ local function draw_omarchy_square(sx, sy, deg, sq)
    local v = math.floor(-dx * sn + dy * cs + half + 0.5)
    if u >= 0 and u < PS and v >= 0 and v < PS then
     local bit = LOGO[v + 1]:sub(u + 1, u + 1)
-    pix(cx + dx, cy + dy, (bit == "1") and 5 or 0)
+    pix(cx + dx, cy + dy, (bit == "1") and 8 or 0)
    end
   end
  end
 end
 
+-- Omarchy skewed pixel-picker background slats + clean terminal dot-matrix
 local function draw_bg(ox, oy)
  local z = current_zone(cam_x)
- cls((zone_flash > 10) and 8 or 0)
+ local zt = ZONES[z]
+ cls((zone_flash > 6) and 1 or 0)
 
- -- Synthwave retro horizon sun in Zone 2 & 3
- if z >= 2 then
-  local sun_c = (z == 3) and 2 or 1
-  local sun_hi = (z == 3) and 3 or 9
-  local sun_r = 22 + (beat_flash > 3 and 2 or 0)
-  circ(186 + ox, 54 + oy, sun_r, sun_c)
-  circb(186 + ox, 54 + oy, sun_r, sun_hi)
-  for sy = 56, 76, 4 do
-   line(160 + ox, sy + oy, 212 + ox, sy + oy, 0)
-  end
+ -- Skewed Omarchy theme-picker slats drifting in parallax (slope 0.22)
+ local spacing = 54
+ local off = math.floor(cam_x * 0.22) % spacing
+ local y0, y1 = 16, GROUND - 2
+ local skew = math.floor((y1 - y0) * 0.22)
+ for i = -1, 6 do
+  local bx = i * spacing - off + ox
+  local sw = 24
+  local col = ((i + math.floor(cam_x * 0.22 / spacing)) % 2 == 0) and 1 or zt.slat
+  -- Parallelogram slat made of two triangles
+  tri(bx + skew, y0 + oy, bx + skew + sw, y0 + oy, bx, y1 + oy, col)
+  tri(bx + skew + sw, y0 + oy, bx + sw, y1 + oy, bx, y1 + oy, col)
+  local edge = (beat_flash > 3) and zt.accent or 3
+  line(bx + skew, y0 + oy, bx, y1 + oy, edge)
  end
 
- -- Twinkling pixel stars
- for _, s in ipairs(stars) do
-  local sx = (s.x - math.floor(cam_x * s.sp)) % 240
-  pix(sx + ox, s.y + oy, s.c)
+ -- Subtle floating pixel dots
+ for _, d in ipairs(dots) do
+  local sx = (d.x - math.floor(cam_x * d.sp)) % 240
+  pix(sx + ox, d.y + oy, d.c)
  end
 
- -- Speed lines in Overclock & Kernel Rush
+ -- Fast horizontal data streaks in Zone 2 & 3
  if z >= 2 and state == "play" then
-  local slc = (z == 3) and 3 or 9
-  for _, sl in ipairs(speed_lines) do
-   line(sl.x + ox, sl.y + oy, sl.x + sl.len + ox, sl.y + oy, slc)
+  for _, sl in ipairs(streaks) do
+   line(sl.x + ox, sl.y + oy, sl.x + sl.len + ox, sl.y + oy, 3)
+   pix(sl.x + ox, sl.y + oy, zt.sub)
   end
  end
 
- -- Parallax pixel skyline pulsing on beat
- local bcol = (beat_flash > 2) and ((z == 3) and 1 or 8) or 15
- local wcol = (z == 3) and 4 or ((z == 2) and 11 or 5)
- for _, b in ipairs(buildings) do
-  local bx = ((b.x - math.floor(cam_x * 0.25)) % 468) - 30
-  rect(bx + ox, GROUND - b.h + oy, b.w, b.h, bcol)
-  for wy = GROUND - b.h + 4, GROUND - 8, 6 do
-   for wx = bx + 3, bx + b.w - 5, 5 do
-    if ((wx + wy) % 3) ~= 0 then
-     rect(wx + ox, wy + oy, 2, 2, (beat_flash > 3) and wcol or 14)
-    end
-   end
-  end
- end
-
- -- Scrolling perspective pixel-grid floor
+ -- Clean architectural Omarchy floor rail
  rect(0, GROUND + oy, 240, 136 - GROUND, 0)
- local floor_line = (z == 3) and 3 or ((z == 2) and 11 or 5)
- line(0, GROUND + oy, 239, GROUND + oy, (beat_flash > 2) and 12 or floor_line)
- local gx = -(math.floor(cam_x) % 16)
- for x = gx, 240, 16 do
-  line(x + ox, GROUND + 1 + oy, x - 6 + ox, 135 + oy, 15)
+ line(0, GROUND + oy, 239, GROUND + oy, (beat_flash > 2) and zt.bar or zt.accent)
+ local gx = -(math.floor(cam_x) % 20)
+ for x = gx, 240, 20 do
+  line(x + ox, GROUND + 1 + oy, x - 5 + ox, 135 + oy, 2)
+  pix(x + ox, GROUND + 6 + oy, 3)
  end
- line(0, GROUND + 11 + oy, 239, GROUND + 11 + oy, 15)
+ line(0, GROUND + 11 + oy, 239, GROUND + 11 + oy, 2)
+end
+
+-- Draw a floating Hyprland / Omarchy tiling window platform
+local function draw_window(sx, sy, w, h, zt)
+ rect(sx, sy, w, h, 1)
+ -- Top titlebar strip
+ rect(sx + 1, sy + 1, w - 2, 3, 2)
+ rectb(sx, sy, w, h, zt.accent)
+ -- Corner focus ticks & tiny terminal prompt pips
+ pix(sx + 3, sy + 2, zt.bar)
+ if w >= 24 then pix(sx + 6, sy + 2, zt.sub) end
+ if w >= 36 then
+  rect(sx + 4, sy + 7, math.min(w - 10, 18), 1, 3)
+  if h >= 14 then rect(sx + 4, sy + 10, math.min(w - 14, 12), 1, 4) end
+ end
+end
+
+-- Draw a glitch-shard hazard (sharp square-stepped coral/amber fangs, no generic triangle)
+local function draw_shard(sx, sy, w, h)
+ local flick = ((t // 4 + sx) % 2 == 0)
+ rect(sx + 1, sy + h - 2, w - 2, 2, 13)
+ rect(sx + 2, sy + h - 5, w - 4, 3, 13)
+ rect(sx + 4, sy + h - 9, w - 8, 4, flick and 13 or 14)
+ rect(sx + 5, sy + h - 12, 2, 3, 7)
+ pix(sx + 3, sy + h - 6, 14)
+ pix(sx + w - 4, sy + h - 4, 15)
+end
+
+-- Draw an Omarchy diamond workspace node (square-rotated orb)
+local function draw_node(cx, cy, used, zt)
+ local r = 5 + ((t // 6) % 2)
+ local c = used and 3 or zt.sub
+ line(cx, cy - r, cx + r, cy, c)
+ line(cx + r, cy, cx, cy + r, c)
+ line(cx, cy + r, cx - r, cy, c)
+ line(cx - r, cy, cx, cy - r, c)
+ rect(cx - 1, cy - 1, 3, 3, used and 2 or 8)
+ if not used then pix(cx, cy, 7) end
 end
 
 local function draw_world()
  local ox = (shake > 0) and math.random(-shake, shake) // 2 or 0
  local oy = (shake > 0) and math.random(-shake, shake) // 2 or 0
  local z = current_zone(cam_x)
+ local zt = ZONES[z]
 
  draw_bg(ox, oy)
-
- -- Personal best flag marker & last crash X
- if best_pct > 0 and best_pct < 100 then
-  local bx = math.floor((best_pct / 100) * LEVEL_END + PX - cam_x)
-  if bx >= -4 and bx <= 244 then
-   line(bx + ox, 18 + oy, bx + ox, GROUND + oy, 4)
-   print("BEST", bx + 3 + ox, 20 + oy, 4, false, 1, true)
-  end
- end
- if last_crash_x > 0 then
-  local lx = math.floor(last_crash_x - cam_x)
-  if lx >= -8 and lx <= 244 then
-   print("X", lx + ox, GROUND - 10 + oy, 2)
-  end
- end
 
  -- Practice checkpoint diamond
  if practice and cp_x > 0 then
   local cx = math.floor(cp_x + PX - cam_x)
   if cx >= -8 and cx <= 248 then
-   tri(cx + ox, cp_y - 4 + oy, cx - 4 + ox, cp_y + 2 + oy, cx + 4 + ox, cp_y + 2 + oy, 11)
-   tri(cx + ox, cp_y + 8 + oy, cx - 4 + ox, cp_y + 2 + oy, cx + 4 + ox, cp_y + 2 + oy, 10)
+   rectb(cx - 3 + ox, cp_y + oy, 7, 7, 10)
+   rect(cx - 1 + ox, cp_y + 2 + oy, 3, 3, 8)
   end
  end
 
@@ -648,62 +655,57 @@ local function draw_world()
  for _, tr in ipairs(trail) do
   local sx = math.floor(tr.wx - cam_x)
   if sx >= -4 and sx <= 240 then
-   local sz = (tr.life > 16) and tr.sz or ((tr.life > 8) and 2 or 1)
+   local sz = (tr.life > 18) and tr.sz or ((tr.life > 9) and 2 or 1)
    rect(sx + ox, math.floor(tr.y) + oy, sz, sz, tr.col)
   end
  end
 
  -- Obstacles
- local blk_edge = (z == 3) and 4 or ((z == 2) and 11 or 5)
- local blk_fill = (z == 3) and 1 or 8
  for _, o in ipairs(obs) do
   local sx = math.floor(o.x - cam_x)
   if sx + o.w >= -8 and sx <= 248 then
    if o.kind == "block" then
-    rect(sx + ox, o.y + oy, o.w, o.h, blk_fill)
-    rectb(sx + ox, o.y + oy, o.w, o.h, blk_edge)
-    rect(sx + 2 + ox, o.y + 2 + oy, o.w - 4, 2, (z == 3) and 3 or 10)
+    draw_window(sx + ox, o.y + oy, o.w, o.h, zt)
    elseif o.kind == "spike" then
-    tri(sx + ox, o.y + o.h + oy, sx + o.w / 2 + ox, o.y + oy, sx + o.w + ox, o.y + o.h + oy, 2)
-    line(sx + ox, o.y + o.h + oy, sx + o.w / 2 + ox, o.y + oy, 12)
-    line(sx + o.w / 2 + ox, o.y + oy, sx + o.w + ox, o.y + o.h + oy, 4)
+    draw_shard(sx + ox, o.y + oy, o.w, o.h)
    elseif o.kind == "pad" then
-    rect(sx + ox, o.y + 1 + oy, o.w, 3, 4)
-    rect(sx + 2 + ox, o.y + oy, o.w - 4, 2, 12)
+    local up = (t // 4) % 3
+    rect(sx + ox, o.y + 2 + oy, o.w, 2, 15)
+    rect(sx + 2 + ox, o.y + 1 + oy, o.w - 4, 1, 7)
+    -- Animated upward chevron bar
+    line(sx + 3 + ox, o.y - up + oy, sx + o.w - 4 + ox, o.y - up + oy, 8)
    elseif o.kind == "orb" then
-    local pulse = ((t // 5) % 2)
-    circb(sx + 7 + ox, o.y + 7 + oy, 6 + pulse, o.used and 14 or 11)
-    circ(sx + 7 + ox, o.y + 7 + oy, 3, o.used and 15 or 5)
-    pix(sx + 7 + ox, o.y + 7 + oy, 12)
+    draw_node(sx + 7 + ox, o.y + 7 + oy, o.used, zt)
    end
   end
  end
 
- -- Collectible Gold Omarchy Coins
+ -- Square-framed Gold Omarchy Coins
  for _, c in ipairs(coins) do
   if not c.got then
    local sx = math.floor(c.x - cam_x)
    if sx >= -8 and sx <= 248 then
     local bob = math.floor(math.sin(t * 0.12 + c.x) * 2)
-    circ(sx + ox, c.y + bob + oy, 5, 4)
-    circb(sx + ox, c.y + bob + oy, 5, 12)
-    rect(sx - 2 + ox, c.y + bob - 2 + oy, 4, 4, 3)
-    pix(sx + ox, c.y + bob + oy, 12)
+    rect(sx - 4 + ox, c.y + bob - 4 + oy, 9, 9, 1)
+    rectb(sx - 4 + ox, c.y + bob - 4 + oy, 9, 9, 15)
+    rect(sx - 2 + ox, c.y + bob - 2 + oy, 5, 5, 14)
+    rect(sx - 1 + ox, c.y + bob - 1 + oy, 3, 3, 7)
    end
   end
  end
 
- -- Victory portal gate
+ -- Victory Omarchy Gate
  local portal_x = math.floor(LEVEL_END + PX - cam_x)
  if portal_x < 252 then
-  rect(portal_x + ox, 20 + oy, 12, GROUND - 20, 6)
-  rectb(portal_x - 1 + ox, 20 + oy, 14, GROUND - 20, 5)
-  rect(portal_x + 4 + ox, 24 + oy, 4, GROUND - 28, (t % 6 < 3) and 12 or 11)
+  rect(portal_x + ox, 18 + oy, 12, GROUND - 18, 1)
+  rectb(portal_x + ox, 18 + oy, 12, GROUND - 18, 8)
+  rect(portal_x + 4 + ox, 22 + oy, 4, GROUND - 26, (t % 6 < 3) and 7 or 9)
  end
 
- -- Expanding shockwave rings
- for _, rg in ipairs(rings) do
-  circb(rg.x + ox, rg.y + oy, math.floor(rg.r), rg.col)
+ -- Square Omarchy shockwaves
+ for _, wv in ipairs(waves) do
+  local r = math.floor(wv.r)
+  rectb(math.floor(wv.x - r) + ox, math.floor(wv.y - r) + oy, r * 2, r * 2, wv.col)
  end
 
  -- Player
@@ -716,15 +718,18 @@ local function draw_world()
   rect(p.x + ox, p.y + oy, p.sz, p.sz, p.col)
  end
 
- -- Top HUD: Attempt, Progress Bar, %, Coins
+ -- Minimal Waybar-style top HUD
+ rect(0, 0, 240, 12, 0)
+ line(0, 12, 239, 12, 3)
  local pct = math.min(100, math.floor((cam_x / LEVEL_END) * 100))
- rect(52, 5, 114, 5, 15)
- rect(53, 6, math.floor(112 * pct / 100), 3, (z == 3) and 4 or ((z == 2) and 11 or 5))
- print(pct .. "%", 170, 5, 12)
- print((practice and "PRAC " or "ATT ") .. attempts, 6, 5, practice and 11 or 13)
+ print((practice and "PRAC " or "RUN ") .. attempts, 5, 4, practice and 10 or 5, false, 1, true)
+ rect(56, 4, 110, 4, 2)
+ rect(56, 4, math.floor(110 * pct / 100), 4, zt.bar)
+ print(pct .. "%", 171, 4, 6, false, 1, true)
  for i = 1, 3 do
-  circ(206 + i * 9, 7, 3, (i <= coins_got) and 4 or 15)
-  if i <= coins_got then pix(206 + i * 9, 7, 12) end
+  local cx = 204 + i * 9
+  rect(cx, 3, 6, 6, (i <= coins_got) and 15 or 2)
+  rectb(cx, 3, 6, 6, (i <= coins_got) and 7 or 3)
  end
 end
 
@@ -735,43 +740,51 @@ function TIC()
  if btnp(6) or btnp(7) then muted = not muted end
 
  if state == "title" then
-  cam_x = (cam_x + 1.4) % 1200
+  cam_x = (cam_x + 1.2) % 1200
   draw_bg(0, 0)
   if btnp(0) or btnp(1) or btnp(2) or btnp(3) then
    practice = not practice
    sfx(4, "G-5", 5, 3, 7)
   end
 
-  -- Animated Omarchy logo & lush pixel trail on title
-  local ty = 50 + math.sin(t * 0.09) * 6
-  local tc = TRAIL_ZONES[1]
+  -- Clean top bar rule
+  rect(0, 0, 240, 12, 0)
+  line(0, 12, 239, 12, 3)
+  print("ROMAKASE // OMARCHY", 6, 4, 5, false, 1, true)
+
+  -- Animated Omarchy square & skewed pixel trail
+  local ty = 52 + math.sin(t * 0.08) * 5
+  local tc = ZONES[1].trail
   for i = 1, 20 do
    local ci = ((i + t // 3) % #tc) + 1
    local sz = (i < 12) and 3 or 2
-   local yy = ty + 2 + math.sin(t * 0.09 - i * 0.24) * 5 + (i % 3) * 2
+   local yy = ty + 2 + math.sin(t * 0.08 - i * 0.24) * 4 + (i % 3) * 2
    rect(112 - i * 4, yy, sz, sz, tc[ci])
   end
-  draw_omarchy_square(113, ty, (t * 2.2) % 360, 0)
+  draw_omarchy_square(113, ty, (t * 2) % 360, 0)
 
-  print("OMARCHY DASH", 48, 14, 5, false, 2)
-  print("OMARCHY DASH", 47, 13, 12, false, 2)
-  print("LEVEL 1 : BOOT SEQUENCE", 52, 34, 11)
+  print("OMARCHY DASH", 48, 22, 8, false, 2)
+  print("OMARCHY DASH", 47, 21, 6, false, 2)
 
-  -- Mode selector
-  print((not practice and "> " or "  ") .. "NORMAL", 48, 82, (not practice) and 5 or 14)
-  print((practice and "> " or "  ") .. "PRACTICE", 126, 82, practice and 11 or 14)
+  -- Square-framed mode pills
+  rect(44, 80, 68, 13, (not practice) and 2 or 1)
+  rectb(44, 80, 68, 13, (not practice) and 8 or 3)
+  print("NORMAL", 60, 84, (not practice) and 7 or 4)
+
+  rect(128, 80, 68, 13, practice and 2 or 1)
+  rectb(128, 80, 68, 13, practice and 10 or 3)
+  print("PRACTICE", 138, 84, practice and 7 or 4)
 
   if best_pct > 0 then
-   print("BEST " .. best_pct .. "%   COINS " .. best_coins .. "/3", 58, 96, 4)
+   print("BEST " .. best_pct .. "%   COINS " .. best_coins .. "/3", 58, 99, 15)
   else
-   print("HOLD A TO JUMP   X MUTE", 52, 96, 13)
+   print("A JUMP   X MUTE", 76, 99, 5)
   end
   if (t // 18) % 2 == 0 then
-   print("PRESS A TO DASH", 74, 118, 5)
+   print("PRESS A TO START", 72, 120, 8)
   end
   if btnp(4) or btnp(5) then
    attempts = 1
-   last_crash_x = -1
    reset_run(false, true)
    sfx(5, "C-5", 10, 3)
   end
@@ -784,9 +797,9 @@ function TIC()
  elseif state == "dead" then
   dead_t = dead_t - 1
   if shake > 0 then shake = shake - 1 end
-  for i = #rings, 1, -1 do
-   rings[i].r = rings[i].r + 2.0
-   if rings[i].r >= rings[i].max_r then table.remove(rings, i) end
+  for i = #waves, 1, -1 do
+   waves[i].r = waves[i].r + 2.2
+   if waves[i].r >= waves[i].max_r then table.remove(waves, i) end
   end
   for i = #parts, 1, -1 do
    local p = parts[i]
@@ -801,9 +814,9 @@ function TIC()
  elseif state == "win" then
   win_t = win_t + 1
   if shake > 0 then shake = shake - 1 end
-  for i = #rings, 1, -1 do
-   rings[i].r = rings[i].r + 1.8
-   if rings[i].r >= rings[i].max_r then table.remove(rings, i) end
+  for i = #waves, 1, -1 do
+   waves[i].r = waves[i].r + 2.0
+   if waves[i].r >= waves[i].max_r then table.remove(waves, i) end
   end
   for i = #parts, 1, -1 do
    local p = parts[i]
@@ -815,21 +828,20 @@ function TIC()
   end
   if win_t % 16 == 0 then
    local fx, fy = math.random(40, 200), math.random(22, 68)
-   spawn_ring(fx, fy, 4, 18)
-   spawn_parts(fx, fy, {5, 11, 4, 12, 3}, 16, 2.5)
+   spawn_wave(fx, fy, 8, 18)
+   spawn_parts(fx, fy, {8, 10, 11, 15, 7}, 14, 2.5)
   end
   draw_world()
-  rect(34, 32, 172, 68, 0)
-  rectb(34, 32, 172, 68, 5)
-  print("LEVEL COMPLETE", 52, 42, 5, false, 2)
-  print("100%   ATTEMPTS " .. attempts, 66, 62, 12)
-  print("COINS " .. coins_got .. "/3" .. (practice and " (PRACTICE)" or ""), 72, 74, 4)
+  rect(34, 32, 172, 68, 1)
+  rectb(34, 32, 172, 68, 8)
+  print("BOOT COMPLETE", 56, 42, 8, false, 2)
+  print("100%   RUNS " .. attempts, 74, 62, 6)
+  print("COINS " .. coins_got .. "/3" .. (practice and " (PRACTICE)" or ""), 72, 74, 15)
   if (t // 18) % 2 == 0 then
-   print("PRESS A TO PLAY AGAIN", 58, 88, 11)
+   print("PRESS A TO PLAY AGAIN", 58, 88, 10)
   end
   if btnp(4) or btnp(5) then
    attempts = 1
-   last_crash_x = -1
    reset_run(false, true)
   end
  end
