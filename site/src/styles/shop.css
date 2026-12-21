@@ -1,0 +1,214 @@
+/* The Boxed Release: the landing page is a lit shop shelf.
+   Loaded only by the index page, which sets data-world="shop" on <html>.
+   The palette tokens in global.css (--bg, --accent and the rest) still ink
+   the Romakase box, so the colour-scheme swatches re-ink it live. */
+
+html[data-world='shop'] {
+  --shelf: #e7ebf1;
+  --shelf-deep: #dbe1ea;
+  --board: #c6cfdb;
+  --board-edge: #8a96ab;
+  --paper: #fbfcfe;
+  --ink: #141a3a;
+  --ink-2: #444d70;
+  --rule-ink: color-mix(in oklab, var(--ink) 22%, var(--shelf));
+  --sticker: #ffd23f;
+  --link: #2448c4;
+  --font-display: 'Archivo Variable', 'Archivo', system-ui, sans-serif;
+  --spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-soft: cubic-bezier(0.3, 1.1, 0.5, 1);
+
+  background: var(--shelf);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-feature-settings: normal;
+  scrollbar-color: var(--board-edge) var(--shelf);
+  scroll-padding-top: 16px;
+}
+
+html[data-world='shop'] body {
+  font-size: 18px;
+  line-height: 1.55;
+  font-stretch: 100%;
+}
+
+html[data-world='shop'] ::selection {
+  background: var(--sticker);
+  color: var(--ink);
+}
+
+html[data-world='shop'] :focus-visible {
+  outline: 3px solid var(--link);
+  outline-offset: 3px;
+}
+
+html[data-world='shop'] h1,
+html[data-world='shop'] h2,
+html[data-world='shop'] h3 {
+  color: inherit;
+}
+
+html[data-world='shop'] ::-webkit-scrollbar-track {
+  background: var(--shelf);
+}
+html[data-world='shop'] ::-webkit-scrollbar-thumb {
+  background: var(--board-edge);
+  border-color: var(--shelf);
+}
+
+html[data-world='shop'] code,
+html[data-world='shop'] kbd,
+html[data-world='shop'] pre {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-feature-settings: 'calt' 0;
+}
+
+/* Page rhythm */
+.shop-sec {
+  padding-block: clamp(72px, 9vw, 136px);
+}
+.shop-h2 {
+  font-size: clamp(36px, 4.2vw, 64px);
+  font-weight: 900;
+  font-stretch: 116%;
+  line-height: 0.98;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.shop-lede {
+  margin-top: 20px;
+  max-width: 58ch;
+  font-size: clamp(18px, 1.35vw, 20px);
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+
+/* Buttons: printed shop labels. */
+.tag-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55em;
+  min-height: 56px;
+  padding: 0 26px;
+  font-size: 17px;
+  font-weight: 800;
+  font-stretch: 112%;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  border: 2px solid var(--ink);
+  transition:
+    transform 420ms var(--spring),
+    background-color 160ms var(--ease-out),
+    box-shadow 420ms var(--spring);
+}
+.tag-btn svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+.tag-btn-primary {
+  background: var(--sticker);
+  color: var(--ink);
+  box-shadow: 0 6px 14px -6px color-mix(in oklab, var(--ink) 55%, transparent);
+}
+.tag-btn-primary:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 18px -8px color-mix(in oklab, var(--ink) 55%, transparent);
+}
+.tag-btn-line {
+  background: var(--paper);
+  color: var(--ink);
+}
+.tag-btn-line:hover {
+  background: var(--ink);
+  color: #fff;
+}
+.tag-btn-dark {
+  background: var(--ink);
+  color: #fff;
+}
+.tag-btn-dark:hover {
+  background: color-mix(in oklab, var(--ink) 80%, white);
+}
+
+.ink-link {
+  color: var(--link);
+  font-weight: 650;
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  text-decoration-color: color-mix(in oklab, var(--link) 45%, transparent);
+}
+.ink-link:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+/* Inline code on the shelf. */
+.ic {
+  padding: 0.08em 0.36em;
+  background: color-mix(in oklab, var(--ink) 9%, var(--paper));
+  color: var(--ink);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+/* Keycaps and shell blocks, re-inked for the light shelf. */
+html[data-world='shop'] .kcap {
+  color: var(--ink);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+html[data-world='shop'] .shell {
+  background: var(--ink);
+  border: 0;
+  color: #f1f3fb;
+  font-size: 15px;
+}
+html[data-world='shop'] .shell .prompt {
+  color: #8f98c2;
+}
+html[data-world='shop'] .copy {
+  background: color-mix(in oklab, var(--ink) 80%, white);
+  color: #fff;
+  border-color: transparent;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+}
+html[data-world='shop'] .copy:hover {
+  background: var(--sticker);
+  color: var(--ink);
+}
+html[data-world='shop'] .copy[data-done] {
+  background: var(--sticker);
+  color: var(--ink);
+}
+
+/* Steel shelf board: a lit top face, a darker front lip and a soft contact
+   shadow. Boxes overlap the top face so they stand on it. */
+.shelf-board {
+  position: relative;
+  z-index: 1;
+  height: 42px;
+}
+.shelf-board::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 26px;
+  background: linear-gradient(#dce2ea, #bac4d1 85%);
+  box-shadow: inset 0 1px 0 #f2f5f9;
+}
+.shelf-board::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 26px;
+  height: 16px;
+  background: var(--board-edge);
+  box-shadow:
+    inset 0 1px 0 #aab4c4,
+    inset 0 -2px 0 color-mix(in oklab, var(--board-edge) 70%, black),
+    0 14px 20px -12px color-mix(in oklab, var(--ink) 50%, transparent);
+}

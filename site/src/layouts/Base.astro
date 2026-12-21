@@ -8,8 +8,11 @@ import { schemes } from '../data/schemes';
 interface Props {
   title: string;
   description: string;
+  /** Visual world of the page. The landing page uses 'shop'. */
+  world?: 'shop';
+  themeColor?: string;
 }
-const { title, description } = Astro.props;
+const { title, description, world, themeColor = '#1a1b26' } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const asset = (p: string) => `${base}${p}`;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
@@ -19,14 +22,14 @@ const palettes = Object.fromEntries(
 );
 ---
 <!doctype html>
-<html lang="en">
+<html lang="en" data-world={world}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    <meta name="theme-color" content="#1a1b26" />
+    <meta name="theme-color" content={themeColor} />
     <link rel="icon" href={asset('favicon.svg')} type="image/svg+xml" />
     <link rel="icon" href={asset('brand/romakase-icon-32.png')} sizes="32x32" type="image/png" />
     <link rel="icon" href={asset('brand/romakase-icon-64.png')} sizes="64x64" type="image/png" />
@@ -52,7 +55,7 @@ const palettes = Object.fromEntries(
           for (var i = 0; i < keys.length; i++) root.style.setProperty(keys[i], p[i]);
           root.dataset.scheme = id;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', p[0]);
+          if (meta && !root.dataset.world) meta.setAttribute('content', p[0]);
           return true;
         };
         try {

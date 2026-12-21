@@ -1,33 +1,35 @@
 ---
+import '@fontsource-variable/archivo/wdth.css';
+import '../styles/shop.css';
 import Base from '../layouts/Base.astro';
-import Storefront from '../components/Storefront.astro';
-import Systems from '../components/Systems.astro';
+import BigBox from '../components/BigBox.astro';
+import GameShelf from '../components/GameShelf.astro';
+import Box3D from '../components/Box3D.astro';
+import Barcode from '../components/Barcode.astro';
 import Shell from '../components/Shell.astro';
 import Icon from '../components/Icon.astro';
 import Brand from '../components/Brand.astro';
 import { schemes } from '../data/schemes';
+import { systems } from '../data/systems';
+import { brandWord } from '../lib/brand';
+import trailer from '../../../docs/romakase.mp4?url';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const asset = (p: string) => `${base}${p}`;
 const repo = 'https://github.com/bjarneo/romakase';
 const x = 'https://x.com/iamdothash';
-const readme = 'https://github.com/bjarneo/romakase#readme';
-const releases = 'https://github.com/bjarneo/romakase/releases/latest';
-
+const readme = `${repo}#readme`;
+const releases = `${repo}/releases/latest`;
 const handheld = asset('docs/anbernic-h700/');
+const tryHref = asset('try/');
+
+// Real captures from romakase-ui. The first two have responsive WebP sizes.
 const screens = [
-  ['Game picker', 'gamelist-view', 'Lava Chicken and its neighbours in the native game picker.'],
-  ['First boot', 'system-view', 'The night storefront spans the screen on first boot.'],
-  ['Systems', 'library', 'The launcher shows each system that has games in your library.'],
-  ['Handheld', 'handheld', 'Omarchy Dash selected at 640 × 480, the resolution of the RG35XX Pro.'],
-  ['Settings', 'menu', 'Press START to change colours, pair a controller or open Web Drop.'],
-];
-const games = [
-  ['Omarchy Dash', 'ember', 'Slow time and help Nori bring the last train home. Find three tickets for a second ending.'],
-  ['Lava Chicken', 'chicken', 'Unleash Lava Roar across eight wild worlds. Counter a titan twice and it fights the guardian with you.'],
-  ['Duel Tanks', 'duel-tanks', 'Escort a water convoy through four arenas. Reflect incoming shells or challenge a friend.'],
-  ['Maki Stack', 'maki-stack', 'Run four shifts at a family sushi bar. Clear rows to fill orders and earn tips.'],
-  ['Neon Drift', 'neon-drift', 'Guide six ships home through four boss battles. Use a pulse to clear enemy fire.'],
+  { title: 'Game picker', file: 'gamelist-view', sized: true, caption: 'Lava Chicken and its neighbours in the native game picker.' },
+  { title: 'First boot', file: 'system-view', sized: true, caption: 'The night storefront spans the screen on first boot.' },
+  { title: 'Systems', file: 'library', sized: false, caption: 'The launcher shows each system that has games in your library.' },
+  { title: 'Handheld', file: 'handheld', sized: false, caption: 'Omarchy Dash selected at 640 × 480, the resolution of the RG35XX Pro.' },
+  { title: 'Settings', file: 'menu', sized: false, caption: 'Press START to change colours, pair a controller or open Web Drop.' },
 ];
 
 type Key = string | { icon: 'left' | 'right' | 'up' | 'down'; label: string };
@@ -36,198 +38,257 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
   { pad: ['A / south'], does: 'Game Menu', keys: ['Z'] },
   { pad: ['R1'], does: 'Save state', keys: ['W'] },
   { pad: ['L1'], does: 'Load state', keys: ['Q'] },
-  { pad: [{ icon: 'up', label: 'D-pad up' }, { icon: 'down', label: 'D-pad down' }], does: 'Next / previous state slot', keys: [{ icon: 'up', label: 'Up' }, { icon: 'down', label: 'Down' }] },
+  { pad: [{ icon: 'up', label: 'D-pad up' }, { icon: 'down', label: 'D-pad down' }], does: 'Next or previous state slot', keys: [{ icon: 'up', label: 'Up' }, { icon: 'down', label: 'Down' }] },
   { pad: [{ icon: 'right', label: 'D-pad right' }], does: 'Fast-forward', keys: [{ icon: 'right', label: 'Right' }] },
-  { pad: [{ icon: 'left', label: 'D-pad left' }], does: 'Rewind, when rewind is enabled', keys: [{ icon: 'left', label: 'Left' }] },
+  { pad: [{ icon: 'left', label: 'D-pad left' }], does: 'Rewind, when rewind is on', keys: [{ icon: 'left', label: 'Left' }] },
   { pad: ['X / west'], does: 'Pause', keys: ['A'] },
   { pad: ['Y / north'], does: 'Screenshot', keys: ['S'] },
 ];
 ---
 <Base
   title="Romakase | Retro gaming OS for PCs and handhelds"
-  description="Play Lava Chicken and Omarchy Dash, add your own games or make one in Lua. Explore Romakase for UEFI PCs and Anbernic H700 handhelds including the RG35XX Pro."
+  description="Romakase boots a PC or an Anbernic H700 handheld straight into your games. Six original games come in the box. Try it in your browser."
+  world="shop"
+  themeColor="#141a3a"
 >
-  <Storefront repo={repo} />
+  <header class="masthead">
+    <nav class="wrap masthead-in" aria-label="Main">
+      <a href="#top" class="masthead-brand" aria-label="Romakase home"><Brand /></a>
+      <a href="#games">Games</a>
+      <a href="#install">Install</a>
+      <a href={handheld}>Handhelds</a>
+      <a href="#make">Make a game</a>
+      <a href={repo} class="masthead-gh">GitHub <Icon name="external" /></a>
+    </nav>
+  </header>
 
-  <main>
-    <section id="screens" class="sec" aria-labelledby="screens-h">
-      <div class="wrap showcase">
-        <div class="sec-head">
-          <h2 id="screens-h">Boot straight into your games</h2>
-          <p class="lede">Browse by artwork, mark favourites or jump back in with Continue Playing. The native launcher adapts from a 640 × 480 handheld to a 4K TV.</p>
-          <nav aria-label="Launcher screenshots" class="choices">
-            {screens.map(([title, file], i) => (
-              <a href={asset(`shots/${file}.${i < 2 ? 'png' : 'webp'}`)} aria-current={i === 0 ? 'true' : undefined}>{title}</a>
-            ))}
-          </nav>
-        </div>
-        <div aria-live="polite" class="captures">
-          {screens.map(([,file,caption], i) => (
-            <figure hidden={i !== 0}>
-              <a href={asset(`shots/${file}.${i < 2 ? 'png' : 'webp'}`)} aria-label={`Open full image: ${caption}`}>
-                <img src={asset(`shots/${file}${i < 2 ? '-1280' : ''}.webp`)}
-                  srcset={i < 2 ? [800,1280,1920].map(w => `${asset(`shots/${file}-${w}.webp`)} ${w}w`).join(', ') : undefined}
-                  sizes="(max-width:900px) 95vw, min(64vw,860px)" alt={caption} loading="lazy" />
-              </a>
-              <figcaption>{caption}</figcaption>
-            </figure>
-          ))}
-        </div>
-      </div>
-    </section>
-    <section class="sec originals" id="games" aria-labelledby="games-h">
-      <div class="wrap sec-head">
-        <h2 id="games-h">Five original games, ready to play</h2>
-        <div class="games">
-          {games.map(([title,file,desc]) => (
-            <article>
-              <img src={asset(`shots/${file}.webp`)} alt={`${title} gameplay`} loading="lazy" />
-              <h3>{title}</h3><p>{desc}</p>
-            </article>
-          ))}
-        </div>
-      </div>
-    </section>
-    <section id="create" class="sec" aria-labelledby="create-h">
-      <div class="wrap maker sec-head">
-        <div>
-          <h2 id="create-h">Make your own game</h2>
-          <p class="lede">Start with a playable LÖVE game. Run these commands from the project root. Edit <code class="ic">games/my-game/main.lua</code> and run the second command again to test your changes.</p>
-          <Shell label="Create and play a game" lines={['cp -r games/TEMPLATE games/my-game', './scripts/play-game.sh games/my-game']} />
-          <p>To play locally, install LÖVE 11.5. For a LÖVE example, see <a class="link" href={`${repo}/tree/main/games/chicken`}>Lava Chicken</a>.</p>
-          <a class="link" href={`${repo}/tree/main/games/TEMPLATE`}>Get the Lua template →</a>
-        </div>
-        <figure>
-          <img src={asset('shots/dash.webp')} alt="Omarchy Dash at Jade Canal" loading="lazy" />
-          <figcaption><a class="link" href={`${repo}/blob/main/games/omarchy-dash/main.lua#L6-L10`}>See how Omarchy Dash sets jump height →</a></figcaption>
-        </figure>
-      </div>
-    </section>
-    <Systems />
-    <section id="how" class="sec" aria-labelledby="how-h">
-      <div class="wrap sec-grid">
-        <div class="sec-head">
-          <h2 id="how-h" tabindex="-1">Install on a PC</h2>
-          <p class="lede">
-            Use the Arch Linux image below for an x86_64 UEFI PC. The system boots directly into <code class="ic">romakase-ui</code>.
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-h">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <h1 id="hero-h">Retro gaming OS for PCs and handhelds</h1>
+          <p class="hero-sub">Boots straight into your games. Six original games come in the box.</p>
+          <div class="hero-ctas">
+            <a class="tag-btn tag-btn-primary" href={tryHref}>Try in browser <Icon name="right" /></a>
+            <a class="tag-btn tag-btn-line" href={releases}><Icon name="download" />Download for PC</a>
+          </div>
+          <p class="hero-more">
+            <a class="ink-link" href={handheld}>Handheld setup</a>
+            <a class="promo" href={trailer} id="watch" aria-haspopup="dialog"><Icon name="play" /> Watch the promo <span class="promo-len">0:30</span></a>
           </p>
-          <aside><h3>Anbernic RG35XX Pro?</h3><p>H700 handhelds use a separate ARM64 microSD image. Choose your exact model before you flash.</p><a class="link" href={handheld}>Handheld setup guide →</a></aside>
         </div>
-
-        <ol class="steps">
-          <li class="step">
-            <h3><span class="kcap step-n">1</span>Download</h3>
-            <div class="step-body">
-              <p>Get <code class="ic">romakase-x86_64.img.zst</code> from the latest release on GitHub. It is a raw GPT disk image for any x86_64 PC that boots UEFI.</p>
-              <p><a class="link" href={releases}>Latest release on GitHub</a></p>
-            </div>
-          </li>
-          <li class="step">
-            <h3><span class="kcap step-n">2</span>Flash</h3>
-            <div class="step-body">
-              <p>Unpack the image, then write it to a USB stick, SSD or spare drive.</p>
-              <Shell
-                label="Flash commands"
-                lines={[
-                  'zstd -d romakase-x86_64.img.zst',
-                  'sudo dd if=romakase-x86_64.img of=/dev/sdX bs=4M status=progress conv=fsync',
-                ]}
-              />
-              <p class="warn" role="note">
-                <strong>dd does not ask.</strong> It overwrites whatever <code class="ic">/dev/sdX</code> is.
-                Run <code class="ic">lsblk</code> first and check the device name twice.
-              </p>
-              <p>
-                Rather click than type? Flash the unpacked <code class="ic">.img</code> with{' '}<a class="link" href="https://apps.gnome.org/Impression/">Impression</a>{' '}or{' '}<a class="link" href="https://etcher.balena.io/">balenaEtcher</a>.
-              </p>
-            </div>
-          </li>
-          <li class="step">
-            <h3><span class="kcap step-n">3</span>Boot</h3>
-            <div class="step-body">
-              <p>
-                Plug the drive into the PC and choose it in the UEFI boot menu. Romakase starts <code class="ic">romakase-ui</code> on its own.
-                On first boot the SHARE partition grows to fill the rest of the disk.
-              </p>
-            </div>
-          </li>
-          <li class="step">
-            <h3 id="add-games" tabindex="-1"><span class="kcap step-n">4</span>Add games</h3>
-            <div class="step-body">
-              <p>To add your own games, copy them into <code class="ic">/userdata/roms/&lt;system&gt;/</code>:</p>
-              <dl class="ways">
-                <div><dt>Web Drop</dt><dd>Open <code class="ic">http://romakase</code> (or scan the QR code in the <code class="ic">START</code> menu) from any phone or computer.</dd></div>
-                <div><dt>scp</dt><dd><code class="ic">scp *.sfc romakase@&lt;box-ip&gt;:/userdata/roms/snes/</code> (login <code class="ic">romakase</code> / <code class="ic">romakase</code>)</dd></div>
-                <div><dt>SHARE</dt><dd>Plug the drive into a Linux machine, mount the ext4 <code class="ic">SHARE</code> partition and copy into <code class="ic">roms/&lt;system&gt;/</code>.</dd></div>
-              </dl>
-              <p><code class="ic">romakase-ui</code> watches <code class="ic">/userdata/roms/</code> live and hides empty systems.</p>
-            </div>
-          </li>
-        </ol>
+        <div class="hero-box" data-tilt>
+          <BigBox tryHref={tryHref} />
+        </div>
       </div>
-      <p class="wrap noroms">
-        Romakase never ships commercial ROMs or BIOS files. Bring your own; BIOS files go in <code class="ic">/userdata/bios</code>.
-      </p>
+      <div class="hero-shelf">
+        <div class="shelf-board" aria-hidden="true"></div>
+        <div class="rail">
+          <div class="wrap rail-in">
+            <p class="price-tag">
+              <span class="pt-name">Romakase</span>
+              <span class="pt-spec"><span>x86_64 UEFI PC ·</span> <span>Anbernic H700</span></span>
+              <span class="pt-price">Free</span>
+            </p>
+            <p class="rail-note">MIT licence. Arch Linux base. Read-only system, with your saves on their own partition.</p>
+          </div>
+        </div>
+      </div>
     </section>
 
+    <section id="games" class="shop-sec games" aria-labelledby="games-h">
+      <div class="wrap">
+        <div class="games-head">
+          <h2 class="shop-h2" id="games-h">Six original games in the box</h2>
+          <p class="shop-lede">
+            Every Romakase image ships six MIT-licensed games made for it in LÖVE.
+            They are ready on first boot, before you add a single ROM. Pull a box to read its back.
+          </p>
+        </div>
+        <GameShelf repo={repo} />
+      </div>
+    </section>
 
-    <section id="immutable" class="sec" aria-labelledby="imm-h">
-      <div class="wrap sec-grid">
-        <div class="sec-head">
-          <h2 id="imm-h">Where your saves live</h2>
-          <p class="lede">
-            The system is one read-only image. What you change lands in a layer that is thrown away at reboot,
-            or on a partition the system never touches.
+    <section id="inside" class="shop-sec inside" aria-labelledby="inside-h">
+      <div class="wrap">
+        <div class="inside-head">
+          <h2 class="shop-h2" id="inside-h">Boots straight into your games</h2>
+          <p class="shop-lede">
+            <code class="ic">romakase-ui</code> is a native launcher for TVs and handhelds. Browse by artwork,
+            mark favourites or jump back in with Continue Playing.
           </p>
         </div>
 
-        <div class="layers">
-          <p class="layers-cap"><code>/</code> what the running system sees</p>
-          <div class="layer layer-ram">
-            <div class="layer-name">RAM overlay <span>tmpfs</span></div>
-            <p>Changes outside <code class="ic">/userdata</code> land here and vanish on reboot, unless you keep them with <code class="ic">romakase-save-overlay</code>.</p>
-          </div>
-          <div class="layer layer-sfs">
-            <div class="layer-name">Read-only system <span>SquashFS</span></div>
-            <p><code class="ic">romakase.sfs</code>, the whole OS in one zstd-compressed file. Mounted read-only; nothing writes to it.</p>
-          </div>
-
-          <p class="layers-cap"><code>/userdata</code> your stuff</p>
-          <div class="layer layer-share">
-            <div class="layer-name">SHARE partition <span>ext4</span></div>
-            <ul class="dirs">
-              <li>roms/</li><li>bios/</li><li>saves/</li><li>states/</li><li>system/</li><li>screenshots/</li>
-            </ul>
-          </div>
-
-          <p class="layers-cap">updates</p>
-          <div class="updates">
-            <div class="set set-cur">
-              <div class="set-name">current</div>
-              <div class="set-files">vmlinuz · initramfs · romakase.sfs</div>
-              <div class="set-boot">boots as <strong>Romakase</strong></div>
+        <div class="bx-stand">
+          <article class="bx" aria-label="Back of the Romakase box">
+            <div class="bx-band" aria-hidden="true">
+              <span class="bx-word" set:html={brandWord} />
+              <span class="bx-band-note">Retro gaming OS</span>
             </div>
-            <div class="set set-prev">
-              <div class="set-name">.prev</div>
-              <div class="set-files">the set before the last update</div>
-              <div class="set-boot">boots as <strong>Romakase (Recovery)</strong>, without the overlay</div>
+
+            <div class="bx-body">
+              <div class="bx-top">
+                <div class="captures">
+                  <div class="capture-frames">
+                    {screens.map((s, i) => (
+                      <figure id={`shot-${s.file}`} role="tabpanel" aria-labelledby={`shot-tab-${s.file}`} hidden={i !== 0}>
+                        <a href={asset(`shots/${s.file}.${s.sized ? 'png' : 'webp'}`)} aria-label={`Open the full image: ${s.caption}`}>
+                          <img
+                            src={asset(`shots/${s.file}${s.sized ? '-1280' : ''}.webp`)}
+                            srcset={s.sized ? [800, 1280, 1920].map((w) => `${asset(`shots/${s.file}-${w}.webp`)} ${w}w`).join(', ') : undefined}
+                            sizes="(max-width: 900px) 88vw, 680px"
+                            width="1920"
+                            height="1080"
+                            alt={s.caption}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        </a>
+                        <figcaption>{s.caption}</figcaption>
+                      </figure>
+                    ))}
+                  </div>
+                  <div class="capture-tabs" role="tablist" aria-label="Launcher screenshots">
+                    {screens.map((s, i) => (
+                      <button
+                        type="button"
+                        role="tab"
+                        id={`shot-tab-${s.file}`}
+                        aria-controls={`shot-${s.file}`}
+                        aria-selected={i === 0 ? 'true' : 'false'}
+                        tabindex={i === 0 ? 0 : -1}
+                      >{s.title}</button>
+                    ))}
+                  </div>
+                </div>
+
+                <ul class="bx-claims">
+                  <li><strong>No desktop. No setup.</strong> Power on and the game picker starts. Ethernet needs no settings.</li>
+                  <li><strong>Add games from your phone.</strong> Open <code class="ic">http://romakase</code> in any browser and drop files in with Web Drop.</li>
+                  <li><strong>Save, rewind, fast-forward.</strong> Hold <span class="kcap">SELECT</span> and press a button. Shaders and scaling come set for each system.</li>
+                  <li><strong>Handheld to 4K TV.</strong> The same launcher runs at 640 × 480 on an RG35XX Pro and at 4K on a living-room PC.</li>
+                </ul>
+              </div>
+
+              <div class="bx-cart">
+                <div class="bx-cart-text">
+                  <h3 id="cart-h"><span class="nowrap">Read-only</span> like a cartridge</h3>
+                  <p>The system is one read-only image, the same on every boot. Your games, saves and settings live on SHARE, a partition the system never replaces.</p>
+                </div>
+                <ol class="cart-stack">
+                  <li class="cs-ram"><strong>RAM overlay <span>tmpfs</span></strong><span>Changes outside <code>/userdata</code> vanish on reboot, unless you keep them with <code>romakase-save-overlay</code>.</span></li>
+                  <li class="cs-sfs"><strong>Read-only system <span>SquashFS</span></strong><span><code>romakase.sfs</code> holds the whole OS in one zstd-compressed file. Nothing writes to it.</span></li>
+                  <li class="cs-share"><strong>SHARE partition <span>ext4</span></strong><span><code>/userdata</code>: roms, bios, saves, states, system and screenshots.</span></li>
+                </ol>
+                <p class="cart-note">
+                  <code>romakase-update</code> keeps the previous system as <code>.prev</code> and swaps all three boot files together.
+                  If an update goes wrong, pick <strong>Romakase (Recovery)</strong> in the boot menu.
+                </p>
+              </div>
+
+              <div class="bx-systems">
+                <h3>Plays games for</h3>
+                <ul>
+                  {systems.map((s) => (
+                    <li title={`${s.name}: ${s.core} core, ${s.shader} shader`}>
+                      <span class="sys-logo" style={`--logo:url('${asset(`logos/${s.id}.svg`)}')`} aria-hidden="true"></span>
+                      <span class="sr-only">{s.name}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div class="bx-fine">
+                <div class="barcode">
+                  <Barcode value="ROMAKASE" />
+                  <span aria-hidden="true">* ROMAKASE *</span>
+                </div>
+                <div class="fine">
+                  <p><code>romakase-x86_64.img.zst</code> is a raw GPT disk image for x86_64 PCs that boot UEFI. Anbernic H700 handhelds use a separate ARM64 microSD image.</p>
+                  <p>Romakase never ships commercial ROMs or BIOS files. Bring your own. BIOS files go in <code>/userdata/bios</code>.</p>
+                  <p>Romakase code and assets are MIT licensed. Bundled software keeps its own licence. Console logos from the <a href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>.</p>
+                </div>
+              </div>
             </div>
-          </div>
-          <p class="layers-note">
-            <code class="ic">romakase-update</code> checks the new set, keeps the old one as <code class="ic">.prev</code>{' '}and swaps all three files together. If an update goes wrong, pick Recovery in the boot menu.
-          </p>
+          </article>
+          <div class="shelf-board" aria-hidden="true"></div>
         </div>
       </div>
     </section>
 
-    <section id="controls" class="sec" aria-labelledby="ctl-h">
-      <div class="wrap sec-grid">
-        <div class="sec-head">
-          <h2 id="ctl-h">Controls</h2>
-          <p class="lede">In games, hold <span class="kcap">SELECT</span> and press a button. On a keyboard, hold right Shift instead.</p>
+    <section id="install" class="shop-sec install" aria-labelledby="install-h">
+      <div class="wrap">
+        <div class="install-head">
+          <h2 class="shop-h2" id="install-h" tabindex="-1">Install on a PC in four steps</h2>
+          <p class="shop-lede">You need an x86_64 PC that boots UEFI and a drive of 2.5 GiB or more. Romakase erases the drive.</p>
         </div>
 
-        <div class="ctl">
+        <div class="inserts">
+          <ol class="insert steps">
+            <li class="step">
+              <h3><span class="step-n">1</span>Download</h3>
+              <div class="step-body">
+                <p>Get <code class="ic">romakase-x86_64.img.zst</code> from the latest release on GitHub.</p>
+                <p><a class="ink-link" href={releases}>Latest release on GitHub</a></p>
+              </div>
+            </li>
+            <li class="step">
+              <h3><span class="step-n">2</span>Flash</h3>
+              <div class="step-body">
+                <p>Unpack the image, then write it to a USB stick, SSD or spare drive.</p>
+                <Shell
+                  label="Flash commands"
+                  lines={[
+                    'zstd -d romakase-x86_64.img.zst',
+                    'sudo dd if=romakase-x86_64.img of=/dev/sdX bs=4M status=progress conv=fsync',
+                  ]}
+                />
+                <p class="warn" role="note">
+                  <strong>dd does not ask.</strong> It overwrites whatever <code class="ic">/dev/sdX</code> is.
+                  Run <code class="ic">lsblk</code> first and check the device name twice.
+                </p>
+                <p>
+                  To flash with a graphical tool, use <a class="ink-link" href="https://apps.gnome.org/Impression/">Impression</a>
+                  or <a class="ink-link" href="https://etcher.balena.io/">balenaEtcher</a> on the unpacked <code class="ic">.img</code>.
+                </p>
+              </div>
+            </li>
+            <li class="step">
+              <h3><span class="step-n">3</span>Boot</h3>
+              <div class="step-body">
+                <p>Choose the drive in the UEFI boot menu. On first boot the SHARE partition grows to fill the rest of the drive.</p>
+              </div>
+            </li>
+            <li class="step">
+              <h3 id="add-games"><span class="step-n">4</span>Add games</h3>
+              <div class="step-body">
+                <p>Copy your games into <code class="ic">/userdata/roms/&lt;system&gt;/</code>:</p>
+                <dl class="ways">
+                  <div><dt>Web Drop</dt><dd>Open <code class="ic">http://romakase</code> from any phone or computer, or scan the QR code in the <code class="ic">START</code> menu.</dd></div>
+                  <div><dt>scp</dt><dd><code class="ic">scp *.sfc romakase@&lt;box-ip&gt;:/userdata/roms/snes/</code>. The login is <code class="ic">romakase</code> with password <code class="ic">romakase</code>.</dd></div>
+                  <div><dt>SHARE</dt><dd>Mount the ext4 <code class="ic">SHARE</code> partition on a Linux machine and copy into <code class="ic">roms/&lt;system&gt;/</code>.</dd></div>
+                </dl>
+              </div>
+            </li>
+          </ol>
+
+          <aside class="insert handheld-card" aria-labelledby="hh-h">
+            <h3 id="hh-h">Anbernic H700 handhelds</h3>
+            <p>The RG35XX Pro and the other listed H700 handhelds use a separate ARM64 microSD image with tuned defaults.</p>
+            <p>Choose your exact model before you flash.</p>
+            <a class="tag-btn tag-btn-dark" href={handheld}>Handheld setup guide <Icon name="right" /></a>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="controls" class="shop-sec controls" aria-labelledby="ctl-h">
+      <div class="wrap split">
+        <div class="split-head">
+          <h2 class="shop-h2" id="ctl-h">Controls</h2>
+          <p class="shop-lede">In a game, hold <span class="kcap">SELECT</span> and press a button. On a keyboard, hold right Shift instead. On an H700 handheld, the M button also opens the Game Menu.</p>
+        </div>
+        <div class="card ctl">
           <table class="ctl-table">
             <thead>
               <tr><th scope="col">SELECT +</th><th scope="col">Does</th><th scope="col">Keyboard</th></tr>
@@ -260,84 +321,103 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+    </section>
 
-          <div class="mirror" aria-label="Keyboard mirror of the gamepad">
-            <div><span class="kcap">R Shift</span><span>SELECT</span></div>
-            <div><span class="kcap">Enter</span><span>START</span></div>
-            <div><span class="kcap">Z</span><span class="kcap">X</span><span class="kcap">A</span><span class="kcap">S</span><span>south east west north</span></div>
-            <div><span class="kcap">Q</span><span class="kcap">W</span><span>L1 R1</span></div>
-            <div>
-              <span class="kcap" aria-label="Left"><Icon name="left" /></span><span class="kcap" aria-label="Up"><Icon name="up" /></span><span class="kcap" aria-label="Down"><Icon name="down" /></span><span class="kcap" aria-label="Right"><Icon name="right" /></span><span>D-pad</span>
-            </div>
+    <section id="schemes" class="shop-sec schemes-sec" aria-labelledby="sch-h">
+      <div class="wrap schemes-grid">
+        <div class="mini-box" aria-hidden="true">
+          <BigBox class="minibox" />
+          <div class="shelf-board"></div>
+        </div>
+        <div>
+          <h2 class="shop-h2" id="sch-h">Twelve colour schemes</h2>
+          <p class="shop-lede">
+            The launcher ships Omarchy's twelve palettes. Pick one here and the Romakase box re-inks,
+            the way the TV does from <strong>START › Colour scheme</strong>.
+          </p>
+          <div class="schemes" role="group" aria-label="Colour schemes">
+            {schemes.map((s) => (
+              <button
+                type="button"
+                class="swatch"
+                data-scheme={s.id}
+                aria-pressed={s.id === 'tokyo-night' ? 'true' : 'false'}
+                style={`--s-bg:${s.bg};--s-fg:${s.fg};--s-bright:${s.brightFg};--s-muted:${s.muted};--s-accent:${s.accent};--s-sel:${s.selection}`}
+              >
+                <span class="chip" aria-hidden="true"><i></i><i class="chip-card"></i><i></i></span>
+                <span class="swatch-name">{s.label}</span>
+              </button>
+            ))}
           </div>
         </div>
       </div>
     </section>
 
-    <section id="schemes" class="sec" aria-labelledby="sch-h">
-      <div class="wrap">
-        <div class="sec-head sec-head-wide">
-          <h2 id="sch-h">Twelve colour schemes</h2>
-          <p class="lede">
-            The console UI ships Omarchy's twelve palettes. Pick one and this page repaints the way the TV does,
-            from the <strong>START › colour scheme</strong> menu.
-          </p>
+    <section id="make" class="shop-sec make" aria-labelledby="make-h">
+      <div class="wrap make-grid">
+        <div class="blank-wrap" aria-hidden="true">
+          <Box3D class="blankbox" ratio={0.762} depth={0.15}>
+            <div class="blank-front">
+              <span class="blank-band"></span>
+              <span class="blank-title">Your game</span>
+              <code>games/my-game</code>
+            </div>
+            <Fragment slot="side"><div class="blank-side"></div></Fragment>
+            <Fragment slot="top"><div class="blank-top"></div></Fragment>
+          </Box3D>
+          <div class="shelf-board"></div>
         </div>
-        <div class="schemes" role="group" aria-label="Colour schemes">
-          {schemes.map((s) => (
-            <button
-              type="button"
-              class="swatch"
-              data-scheme={s.id}
-              aria-pressed={s.id === 'tokyo-night' ? 'true' : 'false'}
-              style={`--s-bg:${s.bg};--s-fg:${s.fg};--s-bright:${s.brightFg};--s-muted:${s.muted};--s-accent:${s.accent};--s-sel:${s.selection}`}
-            >
-              <span class="mini" aria-hidden="true">
-                <i></i><i></i><i class="mini-card"></i><i></i><i></i>
-              </span>
-              <span class="swatch-name">{s.label}</span>
-              <span class="swatch-chips" aria-hidden="true">
-                <b style={`background:${s.fg}`}></b><b style={`background:${s.accent}`}></b><b style={`background:${s.muted}`}></b><b style={`background:${s.selection}`}></b>
-              </span>
-            </button>
-          ))}
+        <div class="make-copy">
+          <h2 class="shop-h2" id="make-h">Make the seventh box</h2>
+          <p class="shop-lede">
+            Each built-in game is a LÖVE 11.5 project in <code class="ic">games/&lt;slug&gt;</code>.
+            Copy the template, edit <code class="ic">main.lua</code> and play it on your machine.
+          </p>
+          <Shell label="Create and play a game" lines={['cp -r games/TEMPLATE games/my-game', './scripts/play-game.sh games/my-game']} />
+          <ul class="make-links">
+            <li><a class="ink-link" href={`${repo}/tree/main/games/TEMPLATE`}>The Lua template</a></li>
+            <li><a class="ink-link" href={`${repo}/blob/main/docs/game-spec.md`}>The game spec</a></li>
+            <li><a class="ink-link" href={`${repo}/tree/main/games/thornkeep`}>Thornkeep as a large example</a></li>
+          </ul>
         </div>
       </div>
     </section>
 
-    <section id="build" class="sec" aria-labelledby="build-h">
-      <div class="wrap sec-grid">
-        <div class="sec-head">
-          <h2 id="build-h">Build it yourself</h2>
-          <p class="lede">
+    <section id="build" class="shop-sec build" aria-labelledby="build-h">
+      <div class="wrap split">
+        <div class="split-head">
+          <h2 class="shop-h2" id="build-h">Build the image yourself</h2>
+          <p class="shop-lede">
             Every package comes from a pinned Arch Linux Archive snapshot, so a rebuild resolves the same versions.
-            The container build runs on any Linux host with Docker or Podman.
           </p>
         </div>
         <div class="build-body">
           <Shell
             label="Build commands"
             lines={[
-              'git clone https://github.com/bjarneo/romakase && cd romakase && ./scripts/build-in-container.sh',
+              'git clone https://github.com/bjarneo/romakase && cd romakase',
+              './scripts/build-in-container.sh',
               './scripts/run-qemu.sh',
             ]}
           />
           <p>
-            The image lands in <code class="ic">out/romakase-x86_64.img.zst</code>, and <code class="ic">run-qemu.sh</code> boots it in a window.
-            With a warm package cache a full build takes about 15 minutes.
+            The container build runs on any Linux host with Docker or Podman. The image lands in
+            <code class="ic">out/romakase-x86_64.img.zst</code>, and <code class="ic">run-qemu.sh</code> boots it in a window.
           </p>
-          <p><a class="link" href={readme}>Read the docs in the README</a>: disk layout, configuration, shaders, updates and recovery.</p>
-          <p>Running on an Anbernic RG35XX or RG40XX handheld? See the <a class="link" href={`${base}docs/anbernic-h700/`}>Anbernic Allwinner H700 guide</a>.</p>
+          <p><a class="ink-link" href={readme}>Read the README</a> for the disk layout, configuration, shaders, updates and recovery.</p>
         </div>
       </div>
     </section>
 
     <section class="close" aria-labelledby="close-h">
-      <div class="wrap close-inner">
-        <h2 id="close-h">Pick a system. Press A.</h2>
+      <div class="wrap close-in">
+        <h2 id="close-h">Plug in. Pick. Play.</h2>
         <div class="close-ctas">
-          <a class="btn btn-solid cta2" href={releases}><Icon name="download" class="ico" />Download for x86_64</a>
-          <a class="btn btn-line cta2" href={handheld}>Handheld setup</a>
+          <a class="tag-btn tag-btn-primary" href={tryHref}>Try in browser <Icon name="right" /></a>
+          <a class="tag-btn tag-btn-ghost" href={releases}><Icon name="download" />Download for PC</a>
+          <a class="tag-btn tag-btn-ghost" href={handheld}>Handheld setup</a>
         </div>
       </div>
     </section>
@@ -347,42 +427,92 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     <div class="wrap foot-grid">
       <div class="foot-brand">
         <Brand size="foot" />
-        <p>Retro gaming on PCs and Anbernic H700 handhelds.</p>
-        <p><a class="link" href="#controls">Controls</a> · <a class="link" href="#schemes">Colours</a> · <a class="link" href="#build">Build</a></p>
-        <p><a class="link" href={repo}>github.com/bjarneo/romakase</a></p>
-        <p>Made by <a class="link" href={x}>@iamdothash</a> on X</p>
+        <p>Retro gaming OS for PCs and Anbernic H700 handhelds.</p>
+        <p><a href={repo}>github.com/bjarneo/romakase</a></p>
+        <p>Made by <a href={x}>@iamdothash</a> on X</p>
       </div>
       <div>
         <h2 class="foot-h">Licence</h2>
-        <p>Romakase's own packages are MIT licensed. Everything it bundles keeps its own licence.</p>
+        <p>Romakase's own packages and games are MIT licensed. Everything it bundles keeps its own licence.</p>
       </div>
       <div>
         <h2 class="foot-h">Credits</h2>
         <ul class="credits">
-          <li>The <a class="link" href="https://www.libretro.com">libretro</a> emulation cores, hosted natively by <code class="ic">romakase-play</code></li>
-          <li><a class="link" href="https://love2d.org/">LÖVE</a> for the original games</li>
-          <li><a class="link" href="https://www.libsdl.org">SDL2</a>, powering <code class="ic">romakase-ui</code></li>
-          <li>Console logos from the <a class="link" href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a class="link" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a></li>
-          <li><a class="link" href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a>, SIL Open Font License</li>
-          <li><a class="link" href="https://omarchy.org">Omarchy</a> for the design language and palettes</li>
-          <li><a class="link" href="https://knulli.org">KNULLI</a> for the appliance architecture idea</li>
+          <li>The <a href="https://www.libretro.com">libretro</a> emulation cores, hosted natively by <code>romakase-play</code></li>
+          <li><a href="https://love2d.org/">LÖVE</a> for the original games</li>
+          <li><a href="https://www.libsdl.org">SDL2</a>, under <code>romakase-ui</code></li>
+          <li>Console logos from the <a href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a></li>
+          <li><a href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a> and <a href="https://github.com/Omnibus-Type/Archivo">Archivo</a>, SIL Open Font License</li>
+          <li><a href="https://omarchy.org">Omarchy</a> for the design language and palettes</li>
+          <li><a href="https://knulli.org">KNULLI</a> for the appliance architecture idea</li>
         </ul>
       </div>
     </div>
   </footer>
+
+  <dialog id="cinema" aria-label="Romakase promo">
+    <form method="dialog"><a href={trailer} download="Romakase.mp4">Download MP4</a><button autofocus>Close</button></form>
+    <video src={trailer} controls playsinline preload="none" width="1920" height="1080" aria-label="Romakase on PC and RG35XX Pro, Omarchy Dash, Lava Chicken and game creation. Music and game sounds only."></video>
+  </dialog>
 </Base>
 
 <script>
-  const choices = document.querySelectorAll<HTMLAnchorElement>('.choices a');
-  const captures = document.querySelectorAll<HTMLElement>('.captures figure');
-  choices.forEach((choice, index) => choice.addEventListener('click', event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  // Promo video in a dialog.
+  const cinema = document.querySelector<HTMLDialogElement>('#cinema')!;
+  const player = cinema.querySelector('video')!;
+  document.querySelector('#watch')!.addEventListener('click', (event) => {
+    if (!cinema.showModal) return;
     event.preventDefault();
-    choices.forEach((item, i) => {
-      item.setAttribute('aria-current', String(i === index));
-      captures[i].hidden = i !== index;
+    cinema.showModal();
+    player.play().catch(() => { /* The native controls stay available. */ });
+  });
+  cinema.addEventListener('close', () => player.pause());
+  cinema.addEventListener('click', (event) => { if (event.target === cinema) cinema.close(); });
+
+  // The hero box turns a little toward the pointer.
+  const tilt = document.querySelector<HTMLElement>('[data-tilt]');
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const hero = document.querySelector<HTMLElement>('.hero');
+  if (tilt && hero) {
+    hero.addEventListener('pointermove', (e) => {
+      if (still.matches || e.pointerType !== 'mouse') return;
+      const r = hero.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5;
+      const py = (e.clientY - r.top) / r.height - 0.5;
+      tilt.style.setProperty('--ry', `${-24 + px * 16}deg`);
+      tilt.style.setProperty('--rx', `${-7 - py * 6}deg`);
     });
-  }));
+    hero.addEventListener('pointerleave', () => {
+      tilt.style.removeProperty('--ry');
+      tilt.style.removeProperty('--rx');
+    });
+  }
+
+  // Launcher screenshot tabs.
+  const shotTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('.capture-tabs [role="tab"]'));
+  const showShot = (index: number, focus = false) => {
+    shotTabs.forEach((tab, i) => {
+      const on = i === index;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+      document.getElementById(tab.getAttribute('aria-controls')!)!.hidden = !on;
+    });
+    if (focus) shotTabs[index].focus();
+  };
+  shotTabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => showShot(i));
+    tab.addEventListener('keydown', (e) => {
+      const last = shotTabs.length - 1;
+      const next =
+        e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) :
+        e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1) :
+        e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
+      if (next < 0) return;
+      e.preventDefault();
+      showShot(next, true);
+    });
+  });
+
   // Copy buttons on shell blocks.
   document.querySelectorAll<HTMLButtonElement>('.copy').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -400,7 +530,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     });
   });
 
-  // Colour schemes: swap the palette tokens on <html>, as romakase-ui does on the TV.
+  // Colour schemes re-ink the Romakase box, as romakase-ui does on the TV.
   const swatches = Array.from(document.querySelectorAll<HTMLButtonElement>('.swatch'));
   const apply = (window as any).__romakaseApply as (id: string) => boolean;
   const mark = (id: string) =>
@@ -419,410 +549,893 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 </script>
 
 <style>
-  .sec {
-    border-top: 1px solid var(--rule-quiet);
-    padding-block: clamp(52px, 6vw, 100px);
+  /* Masthead: the shop's navy header strip. */
+  .masthead {
+    background: var(--ink);
+    color: #e3e7f5;
   }
-  .sec-grid {
+  .masthead-in {
+    display: flex;
+    align-items: center;
+    gap: clamp(18px, 2.6vw, 40px);
+    height: 64px;
+    font-size: 15px;
+    font-weight: 700;
+    font-stretch: 108%;
+  }
+  .masthead-brand {
+    margin-right: auto;
+    --k: calc(1px * 0.92);
+  }
+  .masthead a:not(.masthead-brand):hover {
+    color: var(--sticker);
+  }
+  .masthead-gh {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .masthead-gh :global(svg) {
+    width: 16px;
+    height: 16px;
+  }
+  .masthead :focus-visible {
+    outline-color: var(--sticker);
+  }
+
+  /* Box shadows reach past the box; keep them inside the page width. */
+  .hero,
+  .shop-sec {
+    position: relative;
+    overflow-x: clip;
+  }
+  .nowrap {
+    white-space: nowrap;
+  }
+  .hero-grid {
     display: grid;
-    grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    align-items: end;
+    gap: clamp(24px, 3vw, 48px);
+    padding-top: clamp(28px, 4vh, 48px);
+  }
+  .hero-copy {
+    align-self: center;
+    padding-bottom: clamp(32px, 6vh, 72px);
+  }
+  h1 {
+    font-size: clamp(44px, 4.9vw, 78px);
+    font-weight: 900;
+    font-stretch: 108%;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+  .hero-sub {
+    margin-top: 22px;
+    max-width: 30ch;
+    font-size: clamp(19px, 1.5vw, 22px);
+    line-height: 1.4;
+    color: var(--ink-2);
+  }
+  .hero-ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 30px;
+  }
+  .hero-ctas .tag-btn-primary {
+    min-height: 62px;
+    padding-inline: 30px;
+    font-size: 19px;
+  }
+  .hero-ctas .tag-btn-line {
+    min-height: 62px;
+  }
+  .hero-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 28px;
+    margin-top: 22px;
+  }
+  .promo {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    color: var(--ink-2);
+  }
+  .promo :global(svg) {
+    width: 18px;
+    height: 18px;
+  }
+  .promo:hover {
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 0.22em;
+  }
+  .promo-len {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  /* The box is the largest thing on screen and stands on the board's top face. */
+  .hero-box {
+    --bw: min(720px, 50vw, calc((100svh - 200px) / 0.88));
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    margin-bottom: -38px;
+    padding-right: clamp(0px, 2vw, 32px);
+  }
+  .hero-shelf {
+    position: relative;
+    z-index: 1;
+  }
+  /* The front shelf is deeper, so the turned box has room to stand on it. */
+  .hero-shelf .shelf-board {
+    height: 84px;
+  }
+  .hero-shelf .shelf-board::before {
+    height: 68px;
+  }
+  .hero-shelf .shelf-board::after {
+    top: 68px;
+  }
+  .rail {
+    background: var(--paper);
+    border-bottom: 1px solid var(--rule-ink);
+  }
+  .rail-in {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    min-height: 64px;
+  }
+  .price-tag {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    column-gap: 28px;
+    padding: 8px 16px;
+    margin-block: -6px 10px;
+    background: #fff;
+    border: 1.5px solid var(--ink);
+    box-shadow: 0 6px 12px -8px color-mix(in oklab, var(--ink) 60%, transparent);
+    line-height: 1.15;
+  }
+  .pt-name {
+    font-weight: 900;
+    font-stretch: 118%;
+    text-transform: uppercase;
+    font-size: 15px;
+  }
+  .pt-spec {
+    grid-row: 2;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+  .pt-spec span {
+    white-space: nowrap;
+  }
+  .pt-price {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+    font-size: 34px;
+    font-weight: 900;
+    font-stretch: 80%;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+  .rail-note {
+    font-size: 15px;
+    color: var(--ink-2);
+  }
+
+  /* Games */
+  .games-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 24px clamp(32px, 5vw, 80px);
+    align-items: end;
+    margin-bottom: clamp(40px, 5vw, 72px);
+  }
+  .games-head .shop-lede {
+    margin-top: 0;
+  }
+
+  /* The back of the Romakase box: a printed object on the shelf,
+     inked in the live colour scheme. */
+  .inside-head {
+    max-width: 880px;
+    margin-bottom: clamp(48px, 5vw, 72px);
+  }
+  .bx-stand {
+    --side: 28px;
+    --lift: 22px;
+    padding: var(--lift) var(--side) 0 0;
+  }
+  .bx {
+    position: relative;
+    z-index: 2;
+    margin-bottom: -18px;
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 30px 50px -30px color-mix(in oklab, var(--ink) 70%, transparent);
+    transition: background-color 400ms var(--ease-out), color 400ms var(--ease-out);
+  }
+  .bx::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 100%;
+    height: var(--lift);
+    background: color-mix(in oklab, var(--bg) 80%, white);
+    transform-origin: bottom;
+    transform: skewX(-51.8deg);
+  }
+  .bx::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 100%;
+    width: var(--side);
+    background: color-mix(in oklab, var(--bg) 78%, black);
+    transform-origin: left;
+    transform: skewY(-38.2deg);
+  }
+  .bx .ic {
+    background: var(--selection);
+    color: var(--bright-fg);
+  }
+  .bx .kcap {
+    color: var(--bright-fg);
+  }
+  .bx a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .bx :focus-visible {
+    outline-color: var(--accent);
+  }
+  .bx code {
+    color: var(--bright-fg);
+  }
+  .bx h3 {
+    font-size: 14px;
+    font-weight: 800;
+    font-stretch: 112%;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--bright-fg);
+  }
+  .bx-band {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    height: 72px;
+    padding-inline: clamp(24px, 3vw, 44px);
+    background: color-mix(in oklab, var(--bg) 82%, black);
+    border-bottom: 3px solid var(--accent);
+  }
+  .bx-word {
+    display: block;
+    width: min(320px, 50%);
+  }
+  .bx-word :global(svg) {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .bx-band-note {
+    font-size: 15px;
+    font-weight: 850;
+    font-stretch: 125%;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent);
+    white-space: nowrap;
+  }
+  .bx-body {
+    display: grid;
+    gap: clamp(36px, 4vw, 56px);
+    padding: clamp(24px, 3vw, 44px);
+  }
+  .bx-top {
+    display: grid;
+    grid-template-columns: minmax(0, 7fr) minmax(0, 4fr);
+    gap: clamp(28px, 3.5vw, 56px);
+  }
+  .capture-frames img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: contain;
+    background: color-mix(in oklab, var(--bg) 70%, black);
+    outline: 1px solid color-mix(in oklab, var(--fg) 25%, var(--bg));
+    cursor: zoom-in;
+  }
+  .capture-frames figcaption {
+    margin-top: 12px;
+    font-size: 15px;
+  }
+  .capture-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .capture-tabs button {
+    padding: 8px 14px;
+    font-size: 15px;
+    font-weight: 700;
+    font-stretch: 108%;
+    color: var(--fg);
+    border: 1px solid color-mix(in oklab, var(--fg) 30%, var(--bg));
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  }
+  .capture-tabs button:hover {
+    color: var(--bright-fg);
+    background: var(--selection);
+  }
+  .capture-tabs button[aria-selected='true'] {
+    color: var(--bg);
+    background: var(--accent);
+    border-color: var(--accent);
+    outline: 3px double var(--accent);
+    outline-offset: 3px;
+  }
+  .bx-claims {
+    display: grid;
+    align-content: start;
+    gap: 20px;
+    font-size: 17px;
+    line-height: 1.5;
+  }
+  .bx-claims li {
+    position: relative;
+    padding-left: 26px;
+  }
+  .bx-claims li::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0.4em;
+    width: 12px;
+    height: 12px;
+    background: var(--accent);
+  }
+  .bx-claims strong {
+    font-weight: 900;
+    font-stretch: 118%;
+    text-transform: uppercase;
+    color: var(--bright-fg);
+  }
+  .bx-cart {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+    gap: 16px clamp(28px, 3.5vw, 56px);
+    align-items: start;
+    padding-top: clamp(28px, 3vw, 40px);
+    border-top: 1px solid color-mix(in oklab, var(--fg) 22%, var(--bg));
+  }
+  .bx-cart h3 {
+    font-size: clamp(24px, 2.2vw, 32px);
+    font-weight: 900;
+    font-stretch: 116%;
+    letter-spacing: -0.01em;
+    line-height: 1.05;
+    text-transform: none;
+  }
+  .bx-cart-text p {
+    margin-top: 12px;
+    font-size: 17px;
+  }
+  .cart-stack {
+    display: grid;
+    gap: 8px;
+  }
+  .cart-stack li {
+    display: grid;
+    grid-template-columns: minmax(0, 12em) minmax(0, 1fr);
+    gap: 6px 22px;
+    padding: 14px 18px;
+    border: 2px solid color-mix(in oklab, var(--fg) 55%, var(--bg));
+    font-size: 16px;
+  }
+  .cart-stack strong {
+    font-weight: 850;
+    font-stretch: 112%;
+    color: var(--bright-fg);
+  }
+  .cart-stack strong span {
+    display: block;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--fg);
+  }
+  .cart-stack .cs-ram {
+    border-style: dashed;
+  }
+  .cart-stack .cs-sfs {
+    margin-top: -10px;
+    background: var(--selection);
+  }
+  .cart-stack .cs-share {
+    border: 6px double var(--accent);
+    padding: 10px 14px;
+  }
+  .cart-note {
+    grid-column: 2;
+    font-size: 15px;
+  }
+  .cart-note strong {
+    color: var(--bright-fg);
+  }
+  .bx-systems {
+    display: grid;
+    gap: 18px;
+    padding-top: clamp(28px, 3vw, 40px);
+    border-top: 1px solid color-mix(in oklab, var(--fg) 22%, var(--bg));
+  }
+  .bx-systems ul {
+    display: grid;
+    grid-template-columns: repeat(11, minmax(0, 1fr));
+    align-items: center;
+    gap: 18px 16px;
+  }
+  .sys-logo {
+    display: block;
+    width: 100%;
+    height: 30px;
+    background-color: var(--fg);
+    -webkit-mask: var(--logo) center / contain no-repeat;
+    mask: var(--logo) center / contain no-repeat;
+  }
+  .bx-fine {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
+    padding-top: 24px;
+    border-top: 1px solid color-mix(in oklab, var(--fg) 22%, var(--bg));
+  }
+  .barcode {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 10px 14px 8px;
+    background: #fff;
+    color: #000;
+  }
+  .barcode :global(svg) {
+    display: block;
+    width: 190px;
+    height: 58px;
+  }
+  .barcode span {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.2em;
+  }
+  .fine {
+    display: grid;
+    gap: 8px;
+    max-width: 92ch;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    color: color-mix(in oklab, var(--fg) 88%, var(--bg));
+  }
+
+  /* Shared split layout and paper cards. */
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
     gap: clamp(32px, 5vw, 88px);
     align-items: start;
   }
-  .sec-head h2 {
-    font-size: clamp(32px, 3.4vw, 48px);
-    font-weight: 700;
-    line-height: 1.1;
-    letter-spacing: -0.01em;
-  }
-  .sec-head h2:focus {
-    outline: none;
-  }
-  .sec-grid > .sec-head {
+  .split-head {
     position: sticky;
     top: 32px;
   }
-  .lede {
-    margin-top: 20px;
-    max-width: 46ch;
-    font-size: 18px;
-    color: var(--fg);
+  .card {
+    background: var(--paper);
+    border: 1px solid var(--rule-ink);
+    box-shadow: 0 22px 40px -26px color-mix(in oklab, var(--ink) 55%, transparent);
   }
-  .sec-head-wide {
+
+  /* Install inserts */
+  .install {
+    background: var(--shelf-deep);
+  }
+  .install-head {
+    max-width: 820px;
     margin-bottom: clamp(36px, 4vw, 56px);
   }
-  .sec-head-wide .lede {
-    max-width: 68ch;
+  .inserts {
+    display: grid;
+    grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+    gap: clamp(24px, 3vw, 48px);
+    align-items: start;
   }
-
-  .ic {
-    padding: 0.1em 0.35em;
-    background: var(--selection);
-    color: var(--bright-fg);
-    font-size: 0.92em;
-    overflow-wrap: anywhere;
+  .insert {
+    position: relative;
+    background: var(--paper);
+    box-shadow:
+      0 1px 0 color-mix(in oklab, var(--ink) 12%, transparent),
+      0 24px 40px -26px color-mix(in oklab, var(--ink) 60%, transparent);
   }
-
-  /* Steps */
+  /* Perforated tear-off stub along the left edge. */
+  .insert::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 30px;
+    background: color-mix(in oklab, var(--ink) 5%, var(--paper));
+    border-right: 2px dotted color-mix(in oklab, var(--ink) 35%, transparent);
+  }
+  /* The fold crease across the card. */
+  .insert::after {
+    content: '';
+    position: absolute;
+    left: 30px;
+    right: 0;
+    top: 50%;
+    height: 2px;
+    background: color-mix(in oklab, var(--ink) 7%, transparent);
+    box-shadow: 0 1px 0 #fff;
+    pointer-events: none;
+  }
   .steps {
-    border-top: 1px solid var(--rule-quiet);
+    padding: clamp(8px, 1.5vw, 16px) clamp(22px, 3vw, 40px) clamp(8px, 1.5vw, 16px) calc(30px + clamp(22px, 3vw, 40px));
   }
   .step {
     display: grid;
-    align-items: start;
-    grid-template-columns: 220px minmax(0, 1fr);
-    gap: 24px 40px;
-    padding-block: 36px;
-    border-bottom: 1px solid var(--rule-quiet);
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 16px 32px;
+    padding-block: 28px;
+    border-bottom: 1px solid var(--rule-ink);
+  }
+  .step:last-child {
+    border-bottom: 0;
   }
   .step h3 {
     display: flex;
     align-items: center;
-    gap: 16px;
-    font-size: 26px;
-    font-weight: 700;
-    line-height: 1.2;
+    gap: 14px;
+    font-size: 24px;
+    font-weight: 900;
+    font-stretch: 112%;
+    line-height: 1.1;
+  }
+  .step h3:focus {
+    outline: none;
   }
   .step-n {
-    font-size: 16px;
-    color: var(--accent);
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: var(--sticker);
+    border: 2px solid var(--ink);
+    font-size: 18px;
+    font-stretch: 90%;
   }
   .step-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
     min-width: 0;
-    gap: 18px;
-    max-width: 68ch;
+    font-size: 17px;
   }
   .warn {
     padding: 14px 18px;
-    border: 1px solid var(--accent);
-    color: var(--bright-fg);
-  }
-  .warn strong {
-    color: var(--accent);
+    border: 2px solid var(--ink);
+    background: color-mix(in oklab, var(--sticker) 30%, var(--paper));
   }
   .ways {
     display: grid;
-    border-top: 1px solid var(--rule-quiet);
+    border-top: 1px solid var(--rule-ink);
   }
   .ways > div {
     display: grid;
-    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-columns: 84px minmax(0, 1fr);
     gap: 16px;
     padding-block: 12px;
-    border-bottom: 1px solid var(--rule-quiet);
+    border-bottom: 1px solid var(--rule-ink);
   }
   .ways dt {
-    font-weight: 700;
-    color: var(--accent);
+    font-weight: 900;
+    font-stretch: 112%;
   }
-  .noroms {
-    margin-top: clamp(48px, 6vw, 80px);
-    padding-top: 28px;
-    border-top: 1px solid var(--rule-quiet);
-    font-size: clamp(20px, 2vw, 28px);
-    font-weight: 700;
-    line-height: 1.4;
-    color: var(--bright-fg);
-    text-wrap: balance;
-  }
-  .noroms .ic {
-    font-size: 0.8em;
-  }
-
-  .showcase, .maker {
-    display:grid;
-    grid-template-columns:minmax(0, 1fr) minmax(0, 2fr);
-    gap:clamp(24px,4vw,72px);
-    align-items:center;
-  }
-  .sec { overflow-wrap:anywhere; }
-  .maker {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .sec-head h2 {text-wrap:balance;color:var(--bright-fg)}
-  .choices {display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:22px;font-size:16px}
-  .choices a {padding:9px 0;border-bottom:3px solid transparent}
-  .choices a[aria-current=true], .choices a:hover {color:var(--accent);border-color:currentColor}
-  .captures img {width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--well);border:1px solid var(--rule);cursor:zoom-in}
-  figcaption {margin-top:12px;font-size:15px}
-  .originals {background:var(--well)}
-  .games {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:42px 26px;margin-top:38px}
-  article {grid-column:span 2}
-  article:nth-child(-n+2){grid-column:span 3}
-  article img,.maker img {width:100%;aspect-ratio:16/9;object-fit:cover;image-rendering:pixelated}
-  article h3,aside h3 {font-size:22px;font-weight:700;color:var(--bright-fg);margin:16px 0 6px}
-  article:nth-child(-n+2) h3 {font-size:clamp(25px,2.5vw,36px)}
-  aside {border-left:4px solid var(--accent);padding-left:20px;margin-top:32px}
-  aside p,.maker p {margin-bottom:16px}
-  .maker :global(.shell) {margin-bottom:20px}
-  @media(max-width:900px){
-    .showcase,.maker {grid-template-columns:minmax(0,1fr)}
-    .showcase .lede,.maker .lede {max-width:65ch}
-    .games {gap:28px 16px}
-  }
-  @media(max-width:680px){
-    .games {display:flex;flex-direction:column}
-    article:nth-child(n+3){display:grid;grid-template-columns:33% 1fr;gap:4px 14px;font-size:14px}
-    article:nth-child(n+3) img {grid-row:span 2;align-self:center}
-    article:nth-child(n+3) h3 {margin:0;font-size:18px}
-    .choices {font-size:14px;gap:0 14px}
-  }
-
-  /* Layers */
-  .layers {
+  .handheld-card {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-    gap: 10px;
+    gap: 14px;
+    padding: clamp(22px, 2.6vw, 32px) clamp(22px, 2.6vw, 32px) clamp(22px, 2.6vw, 32px) calc(30px + clamp(22px, 2.6vw, 32px));
+    transform: rotate(1.1deg);
+    margin-top: 28px;
+    font-size: 17px;
   }
-  .layers-cap {
-    margin-top: 22px;
-    color: var(--fg);
-    font-size: 15px;
+  .handheld-card::after {
+    display: none;
   }
-  .layers-cap:first-child {
-    margin-top: 0;
+  .handheld-card h3 {
+    font-size: 26px;
+    font-weight: 900;
+    font-stretch: 112%;
+    line-height: 1.05;
   }
-  .layers-cap code {
-    color: var(--accent);
-    font-weight: 700;
-    margin-right: 0.6em;
-  }
-  .layer {
-    display: grid;
-    grid-template-columns: minmax(0, 15em) minmax(0, 1fr);
-    gap: 10px 28px;
-    padding: 22px 24px;
-    border: 1px solid var(--muted);
-  }
-  .layer-name {
-    font-weight: 700;
-    font-size: 19px;
-    color: var(--bright-fg);
-    line-height: 1.3;
-  }
-  .layer-name span {
-    display: block;
-    margin-top: 4px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--fg);
-  }
-  .layer-ram {
-    border-style: dashed;
-    border-color: var(--dark-fg);
-  }
-  .layer-sfs {
-    margin-top: -11px;
-    background: var(--selection);
-  }
-  .layer-share {
-    border-color: var(--accent);
-  }
-  .layer-share .layer-name span {
-    color: var(--accent);
-  }
-  .dirs {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-content: start;
-  }
-  .dirs li {
-    padding: 2px 10px;
-    border: 1px solid var(--rule-quiet);
-    color: var(--bright-fg);
-  }
-  .updates {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .set {
-    display: grid;
-    gap: 6px;
-    padding: 20px 24px;
-    border: 1px solid var(--muted);
-  }
-  .set + .set {
-    border-left: 0;
-  }
-  .set-name {
-    font-weight: 700;
-    font-size: 19px;
-    color: var(--bright-fg);
-  }
-  .set-files {
-    color: var(--fg);
-  }
-  .set-boot {
-    color: var(--fg);
-    font-size: 15px;
-  }
-  .set-boot strong {
-    color: var(--accent);
-  }
-  .layers-note {
-    margin-top: 8px;
-    max-width: 68ch;
+  .handheld-card .tag-btn {
+    justify-self: start;
+    margin-top: 6px;
   }
 
   /* Controls */
   .ctl {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-    gap: 40px;
+    padding: clamp(18px, 2.6vw, 32px);
   }
   .ctl-table {
     width: 100%;
     border-collapse: collapse;
+    font-size: 17px;
   }
   .ctl-table th {
-    text-align: left;
-    font-weight: 500;
-    font-size: 15px;
-    color: var(--fg);
     padding: 0 16px 12px 0;
-    border-bottom: 1px solid var(--rule-quiet);
+    text-align: left;
+    font-size: 13px;
+    font-weight: 800;
+    font-stretch: 112%;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+    border-bottom: 2px solid var(--ink);
   }
   .ctl-table td {
-    padding: 12px 16px 12px 0;
-    border-bottom: 1px solid var(--rule-quiet);
+    padding: 11px 16px 11px 0;
+    border-bottom: 1px solid var(--rule-ink);
     vertical-align: middle;
   }
   .ctl-table td:nth-child(2) {
-    color: var(--bright-fg);
+    font-weight: 700;
   }
   .ctl-table td .kcap + .kcap {
     margin-left: 6px;
   }
   .plus {
     margin-inline: 6px;
-    color: var(--dark-fg);
-  }
-  .mirror {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 16px 36px;
-    padding-top: 24px;
-    border-top: 1px solid var(--rule-quiet);
-  }
-  .mirror > div {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .mirror > div > span:last-child {
-    margin-left: 6px;
-    color: var(--fg);
+    color: var(--ink-2);
   }
 
   /* Schemes */
+  .schemes-sec {
+    background: var(--shelf-deep);
+  }
+  .schemes-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+    gap: clamp(32px, 5vw, 88px);
+    align-items: center;
+  }
+  .mini-box {
+    --bw: min(340px, 28vw);
+    display: grid;
+    justify-items: center;
+  }
+  .mini-box .shelf-board {
+    width: 100%;
+    margin-top: -16px;
+  }
+  .mini-box :global(.box3d) {
+    position: relative;
+    z-index: 2;
+  }
   .schemes {
     display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 32px;
   }
   .swatch {
     display: grid;
-    gap: 12px;
-    padding: 14px 14px 16px;
+    gap: 10px;
+    padding: 10px 10px 12px;
     text-align: left;
-    background: var(--s-bg);
-    color: var(--s-fg);
-    border: 1px solid color-mix(in oklab, var(--s-muted) 80%, var(--s-bg));
-    outline-offset: 4px;
+    background: var(--paper);
+    border: 1px solid var(--rule-ink);
     cursor: pointer;
-    transition: border-color 160ms var(--ease-out);
+    transition: transform 420ms var(--spring), box-shadow 420ms var(--spring);
   }
   .swatch:hover {
-    border-color: var(--s-accent);
+    transform: translateY(-3px);
+    box-shadow: 0 10px 18px -12px color-mix(in oklab, var(--ink) 60%, transparent);
   }
   .swatch[aria-pressed='true'] {
-    border: 3px solid var(--s-accent);
-    padding: 12px 12px 14px;
+    outline: 6px double var(--ink);
+    outline-offset: 2px;
   }
-  .mini {
+  .chip {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    height: 56px;
+    gap: 5px;
+    height: 54px;
+    background: var(--s-bg);
   }
-  .mini i {
+  .chip i {
     display: block;
-    width: 12%;
-    height: 72%;
-    transform: skewX(calc(-1 * var(--skew)));
+    width: 14%;
+    height: 62%;
     background: var(--s-muted);
   }
-  .mini .mini-card {
-    width: 34%;
-    height: 100%;
+  .chip .chip-card {
+    width: 38%;
+    height: 78%;
     background: var(--s-sel);
     border: 2px solid var(--s-accent);
   }
   .swatch-name {
-    font-weight: 700;
-    color: var(--s-bright);
+    font-size: 15px;
+    font-weight: 800;
+    font-stretch: 105%;
   }
-  .swatch-chips {
+
+  /* Make */
+  .make-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    gap: clamp(32px, 5vw, 88px);
+    align-items: center;
+  }
+  .blank-wrap {
+    --bw: min(420px, 34vw);
+    --ry: -20deg;
+    display: grid;
+    justify-items: center;
+  }
+  .blank-wrap .shelf-board {
+    width: 100%;
+    margin-top: -16px;
+  }
+  .blank-wrap :global(.box3d) {
+    position: relative;
+    z-index: 2;
+  }
+  :global(.blankbox .box3d-front),
+  .blank-side,
+  .blank-top {
+    background: #fff;
+  }
+  .blank-front {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 10px;
+    height: 100%;
+    outline: 2px dashed color-mix(in oklab, var(--ink) 40%, transparent);
+    outline-offset: -12px;
+  }
+  .blank-band {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: calc(var(--bw) * 0.12);
+    background: repeating-linear-gradient(-45deg, var(--shelf-deep) 0 10px, #fff 10px 20px);
+  }
+  .blank-title {
+    font-size: calc(var(--bw) * 0.1);
+    font-weight: 900;
+    font-stretch: 125%;
+    text-transform: uppercase;
+    color: transparent;
+    -webkit-text-stroke: 1.5px var(--ink);
+  }
+  .blank-front code {
+    font-size: calc(var(--bw) * 0.04);
+    color: var(--ink-2);
+  }
+  .blank-side {
+    width: 100%;
+    height: 100%;
+    background: var(--shelf-deep);
+  }
+  .blank-top {
+    width: 100%;
+    height: 100%;
+  }
+  .make-copy :global(.shell) {
+    margin-top: 28px;
+  }
+  .make-links {
     display: flex;
-    gap: 4px;
-  }
-  .swatch-chips b {
-    width: 14px;
-    height: 14px;
+    flex-wrap: wrap;
+    gap: 10px 28px;
+    margin-top: 22px;
   }
 
   /* Build */
+  .build {
+    border-top: 1px solid var(--rule-ink);
+  }
   .build-body {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
     min-width: 0;
-    gap: 22px;
     max-width: 76ch;
   }
 
-  /* Close */
+  /* Close and footer, on navy. */
   .close {
-    border-top: 1px solid var(--rule-quiet);
     padding-block: clamp(80px, 10vw, 150px);
+    background: var(--ink);
+    color: #fff;
   }
-  .close-inner {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+  .close-in {
+    display: grid;
+    justify-items: center;
     text-align: center;
   }
   .close h2 {
-    font-size: clamp(30px, 4.4vw, 62px);
-    font-weight: 700;
-    line-height: 1.12;
-    letter-spacing: 0.01em;
+    font-size: clamp(44px, 6.4vw, 104px);
+    font-weight: 900;
+    font-stretch: 118%;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
   }
   .close-ctas {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 18px;
+    gap: 12px;
     margin-top: 40px;
   }
-  .cta2 {
-    height: 60px;
-    padding-inline: 40px;
-    font-size: 19px;
+  .close .tag-btn-primary {
+    border-color: var(--sticker);
   }
-  .cta2 :global(.ico) {
-    width: 22px;
-    height: 22px;
+  .tag-btn-ghost {
+    background: transparent;
+    color: #fff;
+    border-color: #fff;
   }
-
-  /* Footer */
+  .tag-btn-ghost:hover {
+    background: #fff;
+    color: var(--ink);
+  }
+  .close :focus-visible,
+  .foot :focus-visible {
+    outline-color: var(--sticker);
+  }
   .foot {
-    border-top: 1px solid var(--rule-quiet);
     padding-block: 56px 72px;
+    background: color-mix(in oklab, var(--ink) 88%, black);
+    color: #c9cee3;
     font-size: 15px;
+  }
+  .foot a {
+    color: #fff;
+    text-decoration: underline;
+    text-decoration-color: color-mix(in oklab, #fff 40%, transparent);
+    text-underline-offset: 0.2em;
+  }
+  .foot a:hover {
+    color: var(--sticker);
   }
   .foot-grid {
     display: grid;
@@ -833,53 +1446,155 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     margin-top: 14px;
   }
   .foot-h {
-    font-size: 15px;
-    font-weight: 700;
     margin-bottom: 12px;
+    font-size: 14px;
+    font-weight: 800;
+    font-stretch: 112%;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #fff;
   }
   .credits {
     display: grid;
     gap: 6px;
   }
+  .foot code {
+    font-size: 0.9em;
+  }
+
+  /* Promo dialog */
+  dialog {
+    margin: auto;
+    width: min(94vw, 145svh, 1320px);
+    background: var(--ink);
+    color: #fff;
+  }
+  dialog::backdrop {
+    background: color-mix(in oklab, var(--ink) 92%, black);
+  }
+  dialog form {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 18px;
+    font-weight: 700;
+  }
+  dialog form :is(a, button):hover {
+    color: var(--sticker);
+  }
+  dialog button {
+    cursor: pointer;
+  }
+  dialog video {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: black;
+  }
 
   @media (max-width: 1100px) {
-    .schemes {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
     .step {
       grid-template-columns: minmax(0, 1fr);
     }
+    .schemes {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
   @media (max-width: 900px) {
-    .sec-grid {
+    .hero-grid,
+    .games-head,
+    .bx-top,
+    .bx-cart,
+    .split,
+    .inserts,
+    .schemes-grid,
+    .make-grid,
+    .foot-grid {
       grid-template-columns: minmax(0, 1fr);
     }
-    .sec-grid > .sec-head {
+    .hero-box {
+      --bw: min(520px, 84vw);
+      --ry: -16deg;
+      padding-right: 0;
+      padding-top: 16px;
+    }
+    .hero-copy {
+      padding-bottom: 8px;
+    }
+    .split-head {
       position: static;
     }
-    .foot-grid {
-      grid-template-columns: 1fr;
+    .handheld-card {
+      transform: none;
+    }
+    .rail-note {
+      display: none;
+    }
+    .cart-note {
+      grid-column: 1;
+    }
+    .bx-systems ul {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .bx-stand {
+      --side: 14px;
+      --lift: 12px;
+    }
+    .capture-tabs {
+      gap: 6px;
+    }
+    .capture-tabs button {
+      padding: 7px 10px;
+      font-size: 14px;
+    }
+    .mini-box {
+      --bw: min(300px, 76vw);
+    }
+    .blank-wrap {
+      --bw: min(380px, 80vw);
     }
   }
   @media (max-width: 640px) {
-    .schemes {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 12px;
+    .masthead-in {
+      gap: 16px;
+      height: 58px;
+      font-size: 14px;
     }
-    .layer {
-      grid-template-columns: 1fr;
-      padding: 18px;
+    .masthead-in a:nth-child(3),
+    .masthead-in a:nth-child(4),
+    .masthead-in a:nth-child(5) {
+      display: none;
     }
-    .updates {
-      grid-template-columns: 1fr;
+    .masthead-brand {
+      --k: 0.75px;
     }
-    .set + .set {
-      border-left: 1px solid var(--muted);
-      border-top: 0;
+    .hero-ctas .tag-btn {
+      flex: 1 1 100%;
+    }
+    .rail-in {
+      justify-content: center;
     }
     .ways > div {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 4px;
+    }
+    .bx-fine {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .bx-band-note {
+      display: none;
+    }
+    .bx-word {
+      width: 100%;
+    }
+    .cart-stack li {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .barcode {
+      justify-self: start;
+    }
+    .schemes {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .ctl-table thead {
       display: none;
@@ -892,30 +1607,21 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     }
     .ctl-table tr {
       display: grid;
-      grid-template-columns: auto 1fr;
+      grid-template-columns: auto minmax(0, 1fr);
       gap: 8px 14px;
-      padding-block: 14px;
-      border-bottom: 1px solid var(--rule-quiet);
+      padding-block: 12px;
+      border-bottom: 1px solid var(--rule-ink);
     }
     .ctl-table td {
       padding: 0;
       border: 0;
     }
-    .ctl-table td:nth-child(2) {
-      align-self: center;
-    }
     .ctl-table td:nth-child(3) {
       grid-column: 1 / -1;
-      font-size: 14px;
+      font-size: 15px;
     }
-    .screen:nth-child(2) {
-      width: 100%;
-    }
-    .cta2 {
-      width: 100%;
-    }
-    .close-ctas {
-      align-self: stretch;
+    .close-ctas .tag-btn {
+      flex: 1 1 100%;
     }
   }
 </style>
