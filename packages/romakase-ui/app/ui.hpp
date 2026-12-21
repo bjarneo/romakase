@@ -37,7 +37,8 @@ public:
                TextureCache& textures, AudioPlayer& audio);
     ~RomakaseUi();
 
-    void init(const std::string& initial_scheme_override, ViewMode initial_view);
+    void load_settings(const std::string& initial_scheme_override);
+    void init_library(ViewMode initial_view);
     void rescan_library();
     void preload_visible_sync();
 

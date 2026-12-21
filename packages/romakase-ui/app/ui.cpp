@@ -164,12 +164,8 @@ void RomakaseUi::refresh_qr() {
     encode_qr_code(webdrop_url(), webdrop_qr_);
 }
 
-void RomakaseUi::init(const std::string& initial_scheme_override, ViewMode initial_view) {
+void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
     conf_.load(paths_.conf_path);
-    state_.load(paths_.state_path);
-    lan_ip_ = get_lan_ip();
-    refresh_qr();
-    battery_pct_ = read_battery_percent(battery_charging_);
 
     std::string scheme_id = initial_scheme_override;
     if (scheme_id.empty()) scheme_id = conf_.get("ui", "", "scheme");
@@ -177,7 +173,13 @@ void RomakaseUi::init(const std::string& initial_scheme_override, ViewMode initi
 
     std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));
     music_enabled_ = !(music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off");
+}
 
+void RomakaseUi::init_library(ViewMode initial_view) {
+    state_.load(paths_.state_path);
+    lan_ip_ = get_lan_ip();
+    refresh_qr();
+    battery_pct_ = read_battery_percent(battery_charging_);
     rescan_library();
     watcher_.reset(paths_.roms_dir);
 
