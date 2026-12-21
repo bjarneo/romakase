@@ -127,6 +127,17 @@ if [[ -x /usr/bin/gamescope ]]; then
   setcap cap_sys_nice=eip /usr/bin/gamescope
 fi
 
+# Prune enterprise SAN/RAID/FibreChannel storage drivers BEFORE mkinitcpio so
+# neither initramfs-romakase.img nor romakase.sfs carries them. Consumer PC
+# storage (ahci, nvme, usb-storage, uas, sd_mod, sr_mod, mmc/sdhci, virtio,
+# vmw_pvscsi, hv_storvsc) is kept intact.
+for d in /usr/lib/modules/*/; do
+  rm -rf \
+    "$d/kernel/drivers/firewire" \
+    "$d/kernel/drivers/scsi"/{qla2xxx,qla4xxx,qedf,qedi,bfa,lpfc,fcoe,bnx2fc,bnx2i,cxgbi,be2iscsi,csiostor,aic7xxx,aic94xx,esas2r,hpsa,megaraid,mpt3sas,myrb,myrs,pm8001,pmcraid,smartpqi,aacraid,arcmsr,3w-*,elx,fnic,ibmvscsi,ipr,ips,mvsas,pcmcia,qlogicfas*,snic,sym53c8xx_2}
+  depmod -a "$(basename "$d")"
+done
+
 mkinitcpio -P
 rm -f /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
 
@@ -172,7 +183,6 @@ if iwl_dir.is_dir() and iwl_ko:
     wanted = set(
         subprocess.check_output(["modinfo", "-F", "firmware", str(iwl_ko)], text=True).splitlines()
     )
-    # Also check legacy top-level iwlwifi-*.ucode names mapped into intel/iwlwifi/
     wanted_names = {Path(w).name for w in wanted if w}
     for p in list(iwl_dir.iterdir()):
         if p.name.endswith(".ucode") and p.name not in wanted_names:
@@ -180,9 +190,12 @@ if iwl_dir.is_dir() and iwl_ko:
 PYEOF
 
 # Drop kernel modules unused on a consumer x86_64 retro console (DVB TV tuners,
-# datacenter InfiniBand/ISDN/ATM/FPGA, industrial IIO sensors, cluster FSes).
+# datacenter InfiniBand/ISDN/ATM/FPGA/100GbE NICs, AI accelerators, industrial
+# IIO sensors, cluster filesystems, duplicate vmlinuz).
 for d in /usr/lib/modules/*/; do
   rm -rf \
+    "$d/vmlinuz" \
+    "$d/kernel/drivers/accel" \
     "$d/kernel/drivers/media" \
     "$d/kernel/drivers/infiniband" \
     "$d/kernel/drivers/iio" \
@@ -192,22 +205,25 @@ for d in /usr/lib/modules/*/; do
     "$d/kernel/drivers/staging" \
     "$d/kernel/drivers/fpga" \
     "$d/kernel/drivers/gpu/drm/nouveau" \
-    "$d/kernel/fs/btrfs" \
-    "$d/kernel/fs/xfs" \
-    "$d/kernel/fs/ceph" \
-    "$d/kernel/fs/gfs2" \
-    "$d/kernel/fs/ocfs2" \
-    "$d/kernel/fs/bcachefs" \
-    "$d/kernel/fs/jfs" \
-    "$d/kernel/fs/nilfs2" \
-    "$d/kernel/fs/orangefs" \
-    "$d/kernel/fs/nfsd" \
+    "$d/kernel/drivers/net"/{wwan,can,arcnet,fddi,hamradio,hippi,plip,ppp,slip,wan} \
+    "$d/kernel/drivers/net/ethernet"/{mellanox,chelsio,qlogic,netronome,pensando,cavium,sfc,cisco,emulex,huawei,myricom,neterion,oki-semi,packetengines,rocker,stmicro,sun,tehuti,ti,wangxun,xilinx,meta,google,amazon,alibaba,fungible,litex,ni,renesas,socionext,synopsys,xscale,cadence,cortina,dec,fealnx,fujitsu,hisilicon,ibm,microsemi,natsemi,pasemi,rdc,seeq,sgi,silan,smsc,toshiba,tundra,vertexcom,wiznet} \
+    "$d/kernel/fs"/{btrfs,xfs,ceph,gfs2,ocfs2,bcachefs,jfs,nilfs2,orangefs,nfsd} \
     "$d/kernel/fs/smb/server"
   depmod -a "$(basename "$d")"
 done
 
 # Remove dangling symlinks left by NoExtract firmware exclusions.
 find /usr/lib/firmware -xtype l -delete
+
+# Replace ES-DE's 4.4 MiB MAME XML tables with empty stubs (Romakase does not
+# ship MAME, and ES-DE parses all three files synchronously on every boot).
+for f in /usr/share/es-de/resources/MAME/{mamenames,mamebioses,mamedevices}.xml; do
+  [[ -f "$f" ]] && printf '<!-- trimmed for romakase -->\n' >"$f"
+done
+
+# binutils is only needed by mkinitcpio at build time, not at runtime.
+rm -f /usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,addr2line,c++filt,elfedit,size,strings} \
+  /usr/lib/libbfd-*.so /usr/lib/libopcodes-*.so /usr/lib/libctf*.so* /usr/lib/libsframe*.so*
 EOF
 umount "$ROOTFS"
 

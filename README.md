@@ -90,8 +90,8 @@ files, decompress the image first with `zstd -d`.
 
 1. Plug the drive into the PC.
 2. Select the drive in the UEFI boot menu.
-3. The boot menu shows two entries: **Romakase** and **Romakase (Recovery)**.
-   It starts **Romakase** after 2 seconds.
+3. It boots straight into **Romakase** (hold `Space` during startup to open
+   the boot menu and pick **Romakase (Recovery)**).
 
 On the first boot, Romakase grows its data partition to fill the drive. It
 also creates one ROM folder for each supported system. Then ES-DE starts.
@@ -379,7 +379,7 @@ readme.txt            a short guide for users
 
 ```
 UEFI firmware
-  └─ systemd-boot (ROMAKASE/EFI/BOOT/BOOTX64.EFI, 2 s menu)
+  └─ systemd-boot (ROMAKASE/EFI/BOOT/BOOTX64.EFI, instant boot; Space for menu)
        └─ vmlinuz-linux + initramfs-romakase.img
             └─ romakase initramfs hook
                  ├─ find the ROMAKASE partition, mount it read-only

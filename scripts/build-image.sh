@@ -100,11 +100,11 @@ cp "$SDBOOT" "$STAGE/esp/EFI/systemd/systemd-bootx64.efi"
 
 cat >"$STAGE/esp/loader/loader.conf" <<'EOF'
 default romakase.conf
-timeout 2
+timeout 0
 console-mode keep
 EOF
 
-OPTIONS="quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto"
+OPTIONS="quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto nowatchdog"
 cat >"$STAGE/esp/loader/entries/romakase.conf" <<EOF
 title   Romakase
 sort-key 10
