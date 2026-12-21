@@ -1,0 +1,267 @@
+#include "library.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <sys/inotify.h>
+#include <unistd.h>
+#include <unordered_map>
+#include <unordered_set>
+
+namespace fs = std::filesystem;
+
+namespace rk {
+
+static std::string to_lower(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+static std::string xml_unescape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '&') {
+            if (s.compare(i, 5, "&amp;") == 0) { out.push_back('&'); i += 4; }
+            else if (s.compare(i, 4, "&lt;") == 0) { out.push_back('<'); i += 3; }
+            else if (s.compare(i, 4, "&gt;") == 0) { out.push_back('>'); i += 3; }
+            else if (s.compare(i, 6, "&quot;") == 0) { out.push_back('"'); i += 5; }
+            else if (s.compare(i, 6, "&apos;") == 0) { out.push_back('\''); i += 5; }
+            else out.push_back(s[i]);
+        } else {
+            out.push_back(s[i]);
+        }
+    }
+    return out;
+}
+
+struct XmlGameMeta {
+    std::string name;
+    std::int64_t last_played = 0;
+    int play_count = 0;
+    bool favorite = false;
+};
+
+static std::int64_t parse_es_datetime(const std::string& s) {
+    // ES-DE format: YYYYMMDDTHHMMSS
+    if (s.size() < 15 || s[8] != 'T') return 0;
+    std::tm tm{};
+    try {
+        tm.tm_year = std::stoi(s.substr(0, 4)) - 1900;
+        tm.tm_mon = std::stoi(s.substr(4, 2)) - 1;
+        tm.tm_mday = std::stoi(s.substr(6, 2));
+        tm.tm_hour = std::stoi(s.substr(9, 2));
+        tm.tm_min = std::stoi(s.substr(11, 2));
+        tm.tm_sec = std::stoi(s.substr(13, 2));
+    } catch (...) {
+        return 0;
+    }
+    tm.tm_isdst = -1;
+    std::time_t t = std::mktime(&tm);
+    return t > 0 ? static_cast<std::int64_t>(t) : 0;
+}
+
+static std::string extract_tag(const std::string& block, const char* tag) {
+    std::string open = std::string("<") + tag + ">";
+    std::string close = std::string("</") + tag + ">";
+    size_t a = block.find(open);
+    if (a == std::string::npos) return {};
+    a += open.size();
+    size_t b = block.find(close, a);
+    if (b == std::string::npos) return {};
+    return xml_unescape(block.substr(a, b - a));
+}
+
+static void parse_gamelist_xml(const std::string& xml_path, std::unordered_map<std::string, XmlGameMeta>& out) {
+    std::ifstream in(xml_path);
+    if (!in) return;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    std::string text = ss.str();
+
+    size_t pos = 0;
+    while (true) {
+        size_t a = text.find("<game>", pos);
+        if (a == std::string::npos) break;
+        size_t b = text.find("</game>", a);
+        if (b == std::string::npos) break;
+        std::string block = text.substr(a + 6, b - (a + 6));
+        pos = b + 7;
+
+        std::string rel_path = extract_tag(block, "path");
+        if (rel_path.empty()) continue;
+        std::string fname = fs::path(rel_path).filename().string();
+        if (fname.empty()) continue;
+
+        XmlGameMeta meta;
+        meta.name = extract_tag(block, "name");
+        meta.last_played = parse_es_datetime(extract_tag(block, "lastplayed"));
+        std::string pc = extract_tag(block, "playcount");
+        if (!pc.empty()) {
+            try { meta.play_count = std::stoi(pc); } catch (...) {}
+        }
+        std::string fav = to_lower(extract_tag(block, "favorite"));
+        meta.favorite = (fav == "true" || fav == "1");
+        out[fname] = std::move(meta);
+    }
+}
+
+static std::string find_cover_art(const std::string& media_dir, const std::string& sys_id, const std::string& stem) {
+    static const char* kBuckets[] = {"covers", "screenshots", "titlescreens", "miximages", "fanart"};
+    static const char* kExts[] = {".webp", ".png", ".jpg", ".jpeg"};
+    std::error_code ec;
+    fs::path sys_media = fs::path(media_dir) / sys_id;
+    if (!fs::is_directory(sys_media, ec)) return {};
+
+    for (const char* bucket : kBuckets) {
+        fs::path dir = sys_media / bucket;
+        if (!fs::is_directory(dir, ec)) continue;
+        for (const char* ext : kExts) {
+            fs::path candidate = dir / (stem + ext);
+            if (fs::is_regular_file(candidate, ec)) {
+                return candidate.string();
+            }
+        }
+    }
+    return {};
+}
+
+std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& state) {
+    std::vector<SystemLibrary> result;
+    std::error_code ec;
+
+    for (const auto& def : all_systems()) {
+        fs::path sys_dir = fs::path(paths.roms_dir) / def.id;
+        if (!fs::is_directory(sys_dir, ec)) continue;
+
+        std::unordered_set<std::string> allowed(def.extensions.begin(), def.extensions.end());
+        std::vector<fs::path> raw_files;
+        bool has_cue_or_m3u = false;
+
+        for (const auto& entry : fs::directory_iterator(sys_dir, ec)) {
+            if (!entry.is_regular_file(ec) && !entry.is_symlink(ec)) continue;
+            fs::path p = entry.path();
+            std::string fname = p.filename().string();
+            if (fname.empty() || fname[0] == '.') continue;
+            std::string ext = to_lower(p.extension().string());
+            if (allowed.find(ext) == allowed.end()) continue;
+            if (ext == ".cue" || ext == ".m3u") has_cue_or_m3u = true;
+            raw_files.push_back(std::move(p));
+        }
+
+        if (raw_files.empty()) continue;
+
+        std::unordered_map<std::string, XmlGameMeta> xml_meta;
+        parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
+        parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
+
+        SystemLibrary lib;
+        lib.def = def;
+        for (const auto& p : raw_files) {
+            std::string ext = to_lower(p.extension().string());
+            if (def.is_cd && has_cue_or_m3u && (ext == ".bin" || ext == ".img")) {
+                continue;
+            }
+            GameEntry g;
+            g.filename = p.filename().string();
+            g.path = p.string();
+            std::string stem = p.stem().string();
+            g.title = stem;
+
+            auto xit = xml_meta.find(g.filename);
+            if (xit != xml_meta.end()) {
+                if (!xit->second.name.empty()) g.title = xit->second.name;
+                g.last_played = xit->second.last_played;
+                g.play_count = xit->second.play_count;
+                g.favorite = xit->second.favorite;
+            }
+
+            GameState st = state.get_game(def.id, g.filename);
+            if (st.last_played > g.last_played) g.last_played = st.last_played;
+            if (st.play_count > g.play_count) g.play_count = st.play_count;
+            if (state.games.find(UserState::game_key(def.id, g.filename)) != state.games.end()) {
+                g.favorite = st.favorite;
+            }
+
+            g.cover_path = find_cover_art(paths.media_dir, def.id, stem);
+            lib.games.push_back(std::move(g));
+        }
+
+        if (lib.games.empty()) continue;
+
+        std::sort(lib.games.begin(), lib.games.end(), [](const GameEntry& a, const GameEntry& b) {
+            return to_lower(a.title) < to_lower(b.title);
+        });
+
+        result.push_back(std::move(lib));
+    }
+
+    return result;
+}
+
+// --- InotifyWatcher ---
+
+InotifyWatcher::InotifyWatcher() {
+    fd_ = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+}
+
+InotifyWatcher::~InotifyWatcher() {
+    clear_watches();
+    if (fd_ >= 0) close(fd_);
+}
+
+void InotifyWatcher::clear_watches() {
+    if (fd_ < 0) return;
+    for (int wd : watch_fds_) {
+        inotify_rm_watch(fd_, wd);
+    }
+    watch_fds_.clear();
+}
+
+void InotifyWatcher::reset(const std::string& roms_dir) {
+    clear_watches();
+    pending_ = false;
+    if (fd_ < 0) return;
+
+    const uint32_t mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE;
+    int root_wd = inotify_add_watch(fd_, roms_dir.c_str(), mask);
+    if (root_wd >= 0) watch_fds_.push_back(root_wd);
+
+    std::error_code ec;
+    if (fs::is_directory(roms_dir, ec)) {
+        for (const auto& entry : fs::directory_iterator(roms_dir, ec)) {
+            if (entry.is_directory(ec)) {
+                int wd = inotify_add_watch(fd_, entry.path().c_str(), mask);
+                if (wd >= 0) watch_fds_.push_back(wd);
+            }
+        }
+    }
+}
+
+bool InotifyWatcher::poll_changed(double now_seconds) {
+    if (fd_ < 0) return false;
+
+    alignas(inotify_event) char buf[4096];
+    bool saw_event = false;
+    while (true) {
+        ssize_t n = read(fd_, buf, sizeof(buf));
+        if (n <= 0) break;
+        saw_event = true;
+    }
+
+    if (saw_event) {
+        pending_ = true;
+        last_event_time_ = now_seconds;
+    }
+
+    if (pending_ && (now_seconds - last_event_time_) >= 0.45) {
+        pending_ = false;
+        return true;
+    }
+    return false;
+}
+
+} // namespace rk

@@ -1,0 +1,239 @@
+#include "config.hpp"
+#include "font.hpp"
+#include "gl_renderer.hpp"
+#include "image.hpp"
+#include "input.hpp"
+#include "launcher.hpp"
+#include "ui.hpp"
+
+#include <SDL2/SDL.h>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <string>
+#include <vector>
+
+namespace {
+
+void print_usage() {
+    std::printf(
+        "Usage: romakase-ui [options]\n"
+        "  --roms <dir>         ROM directory (default: /userdata/roms)\n"
+        "  --media <dir>        Media directory (default: /userdata/media)\n"
+        "  --scenes <dir>       Scene masters directory (default: /usr/share/romakase/scenes)\n"
+        "  --logos <dir>        System logos directory (default: /usr/share/romakase/logos)\n"
+        "  --fonts <dir>        Fonts directory (default: /usr/share/fonts/TTF)\n"
+        "  --conf <path>        romakase.conf path (default: /userdata/system/romakase.conf)\n"
+        "  --state <path>       state.json path (default: /userdata/system/state.json)\n"
+        "  --configgen <path>   romakase-configgen path (default: /usr/local/bin/romakase-configgen)\n"
+        "  --scheme <id>        Initial colour scheme override\n"
+        "  --view <name>        Initial view: system | gamelist | menu\n"
+        "  --windowed           Run in a 1280x720 window instead of fullscreen\n"
+        "  --size <WxH>         Window size for --windowed or --screenshot\n"
+        "  --screenshot <path>  Render one frame to a PNG file and exit\n"
+    );
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    std::srand(static_cast<unsigned int>(std::time(nullptr)));
+
+    rk::Paths paths;
+    std::string scheme_override;
+    std::string view_arg = "system";
+    std::string screenshot_path;
+    bool windowed = false;
+    int req_w = 1920;
+    int req_h = 1080;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        auto next = [&](const char* flag) -> std::string {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "romakase-ui: missing value for %s\n", flag);
+                std::exit(2);
+            }
+            return argv[++i];
+        };
+
+        if (a == "--roms") paths.roms_dir = next("--roms");
+        else if (a == "--media") paths.media_dir = next("--media");
+        else if (a == "--scenes") paths.scenes_dir = next("--scenes");
+        else if (a == "--logos") paths.logos_dir = next("--logos");
+        else if (a == "--fonts") paths.fonts_dir = next("--fonts");
+        else if (a == "--conf") paths.conf_path = next("--conf");
+        else if (a == "--state") paths.state_path = next("--state");
+        else if (a == "--configgen") paths.configgen_bin = next("--configgen");
+        else if (a == "--scheme") scheme_override = next("--scheme");
+        else if (a == "--view") view_arg = next("--view");
+        else if (a == "--windowed") { windowed = true; req_w = 1280; req_h = 720; }
+        else if (a == "--screenshot") screenshot_path = next("--screenshot");
+        else if (a == "--size") {
+            std::string sz = next("--size");
+            if (std::sscanf(sz.c_str(), "%dx%d", &req_w, &req_h) != 2 || req_w <= 0 || req_h <= 0) {
+                std::fprintf(stderr, "romakase-ui: invalid --size '%s'\n", sz.c_str());
+                return 2;
+            }
+        } else if (a == "-h" || a == "--help") {
+            print_usage();
+            return 0;
+        }
+    }
+
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
+        std::fprintf(stderr, "romakase-ui: SDL_Init failed: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 8);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+    Uint32 win_flags = SDL_WINDOW_OPENGL | SDL_WINDOW_ALLOW_HIGHDPI;
+    if (!screenshot_path.empty()) {
+        win_flags |= SDL_WINDOW_HIDDEN;
+    } else if (windowed) {
+        win_flags |= SDL_WINDOW_RESIZABLE;
+    } else {
+        win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    }
+
+    SDL_Window* window = SDL_CreateWindow(
+        "Romakase",
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+        req_w, req_h, win_flags);
+    if (!window) {
+        std::fprintf(stderr, "romakase-ui: SDL_CreateWindow failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_GLContext gl_ctx = SDL_GL_CreateContext(window);
+    if (!gl_ctx) {
+        std::fprintf(stderr, "romakase-ui: SDL_GL_CreateContext (GLES 3.0) failed: %s\n", SDL_GetError());
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    SDL_GL_SetSwapInterval(1);
+    SDL_ShowCursor(SDL_DISABLE);
+
+    rk::GlRenderer renderer;
+    if (!renderer.init()) {
+        std::fprintf(stderr, "romakase-ui: GlRenderer init failed\n");
+        SDL_GL_DeleteContext(gl_ctx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    rk::FontManager fonts;
+    if (!fonts.init(paths.fonts_dir)) {
+        std::fprintf(stderr, "romakase-ui: FontManager init failed (missing JetBrains Mono in %s)\n",
+                     paths.fonts_dir.c_str());
+        SDL_GL_DeleteContext(gl_ctx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
+    rk::TextureCache textures(96 * 1024 * 1024);
+    rk::InputManager input;
+    input.open_controllers();
+
+    rk::ViewMode initial_view = (view_arg == "gamelist") ? rk::ViewMode::Gamelist : rk::ViewMode::System;
+    rk::RomakaseUi ui(paths, renderer, fonts, textures);
+    ui.init(scheme_override, initial_view);
+    if (view_arg == "menu") {
+        ui.open_menu_for_screenshot();
+    }
+
+    // Offscreen/hidden single-frame screenshot mode for verification.
+    if (!screenshot_path.empty()) {
+        int dw = req_w, dh = req_h;
+        SDL_GL_GetDrawableSize(window, &dw, &dh);
+        ui.preload_visible_sync();
+        // Settle initial animations.
+        std::vector<rk::Action> none;
+        for (int i = 0; i < 60; ++i) {
+            ui.update(1.4, 0.05, none, false, 1, nullptr);
+        }
+        renderer.begin_frame(dw, dh, ui.active_scheme().bg);
+        fonts.set_dpi_scale(renderer.dpi_scale());
+        ui.render(1.4);
+        glFinish();
+        bool ok = renderer.save_screenshot(screenshot_path);
+        textures.clear();
+        SDL_GL_DeleteContext(gl_ctx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return ok ? 0 : 1;
+    }
+
+    uint64_t freq = SDL_GetPerformanceFrequency();
+    uint64_t start_ticks = SDL_GetPerformanceCounter();
+    uint64_t prev_ticks = start_ticks;
+
+    std::vector<rk::Action> actions;
+    bool running = true;
+
+    while (running) {
+        uint64_t now_ticks = SDL_GetPerformanceCounter();
+        double now_sec = static_cast<double>(now_ticks - start_ticks) / static_cast<double>(freq);
+        double dt_sec = std::min(0.05, static_cast<double>(now_ticks - prev_ticks) / static_cast<double>(freq));
+        prev_ticks = now_ticks;
+
+        bool had_activity = input.poll(now_sec, actions);
+        textures.pump_uploads(2);
+
+        rk::LaunchRequest launch_req;
+        running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req);
+        if (!running) break;
+
+        if (!launch_req.rom_path.empty()) {
+            // Release controllers and pause rendering while RetroArch owns the display.
+            input.close_controllers();
+            int dw = 0, dh = 0;
+            SDL_GL_GetDrawableSize(window, &dw, &dh);
+            renderer.begin_frame(dw, dh, rk::Color{0.0f, 0.0f, 0.0f, 1.0f});
+            SDL_GL_SwapWindow(window);
+
+            rk::launch_game_blocking(paths.configgen_bin, launch_req.system_id, launch_req.rom_path);
+
+            ui.on_game_returned(launch_req);
+            input.open_controllers();
+            input.flush();
+            prev_ticks = SDL_GetPerformanceCounter();
+            continue;
+        }
+
+        int dw = 0, dh = 0;
+        SDL_GL_GetDrawableSize(window, &dw, &dh);
+        renderer.begin_frame(dw, dh, ui.active_scheme().bg);
+        fonts.set_dpi_scale(renderer.dpi_scale());
+        ui.render(now_sec);
+        SDL_GL_SwapWindow(window);
+
+        // Save power when dimmed by screensaver.
+        if (ui.is_screensaver_active() && !ui.is_animating()) {
+            SDL_Delay(150);
+        } else if (!ui.is_animating()) {
+            // Pixel field animates smoothly at ~30 fps when idle without wasting GPU/CPU.
+            SDL_Delay(16);
+        }
+    }
+
+    textures.clear();
+    SDL_GL_DeleteContext(gl_ctx);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+    return 0;
+}

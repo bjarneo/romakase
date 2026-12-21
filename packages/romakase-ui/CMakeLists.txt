@@ -16,15 +16,15 @@ pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 
 add_executable(romakase-ui
-    src/main.cpp
-    src/config.cpp
-    src/library.cpp
-    src/image.cpp
-    src/font.cpp
-    src/gl_renderer.cpp
-    src/input.cpp
-    src/launcher.cpp
-    src/ui.cpp
+    app/main.cpp
+    app/config.cpp
+    app/library.cpp
+    app/image.cpp
+    app/font.cpp
+    app/gl_renderer.cpp
+    app/input.cpp
+    app/launcher.cpp
+    app/ui.cpp
 )
 
 target_compile_options(romakase-ui PRIVATE

@@ -1,0 +1,96 @@
+#pragma once
+
+#include "types.hpp"
+
+#include <GLES3/gl3.h>
+#include <cstdint>
+#include <ft2build.h>
+#include FT_FREETYPE_H
+#include <string>
+#include <unordered_map>
+
+namespace rk {
+
+class GlRenderer;
+
+enum class FontWeight {
+    Regular,
+    Medium,
+    Bold,
+};
+
+enum class TextAlign {
+    Left,
+    Center,
+    Right,
+};
+
+class FontManager {
+public:
+    FontManager();
+    ~FontManager();
+
+    FontManager(const FontManager&) = delete;
+    FontManager& operator=(const FontManager&) = delete;
+
+    bool init(const std::string& fonts_dir);
+    void set_dpi_scale(float scale);
+
+    float measure_width(FontWeight weight, float virtual_px, const std::string& utf8);
+    std::string ellipsize(FontWeight weight, float virtual_px, const std::string& utf8, float max_width);
+
+    void draw_text(
+        GlRenderer& renderer,
+        FontWeight weight,
+        float virtual_px,
+        const std::string& utf8,
+        float x,
+        float y_center,
+        Color color,
+        TextAlign align = TextAlign::Left,
+        float max_width = 0.0f);
+
+    void draw_text_rotated(
+        GlRenderer& renderer,
+        FontWeight weight,
+        float virtual_px,
+        const std::string& utf8,
+        float cx,
+        float cy,
+        float angle_rad,
+        Color color,
+        float max_width = 0.0f);
+
+private:
+    struct Glyph {
+        float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
+        int w = 0, h = 0;
+        int bearing_x = 0, bearing_y = 0;
+        float advance = 0;
+    };
+
+    struct FontAtlas {
+        GLuint tex = 0;
+        int width = 1024;
+        int height = 1024;
+        int pen_x = 1;
+        int pen_y = 1;
+        int row_h = 0;
+        int pixel_size = 24;
+        float ascender = 0;
+        float descender = 0;
+        FT_Face face = nullptr;
+        std::unordered_map<uint32_t, Glyph> glyphs;
+    };
+
+    FontAtlas* get_atlas(FontWeight weight, int physical_px);
+    const Glyph* get_glyph(FontAtlas& atlas, uint32_t codepoint);
+    static uint32_t next_utf8(const std::string& s, size_t& i);
+
+    FT_Library ft_ = nullptr;
+    FT_Face faces_[3] = {nullptr, nullptr, nullptr};
+    float dpi_scale_ = 1.0f;
+    std::unordered_map<uint64_t, FontAtlas> atlases_;
+};
+
+} // namespace rk

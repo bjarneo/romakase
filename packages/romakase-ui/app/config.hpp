@@ -1,0 +1,67 @@
+#pragma once
+
+#include "types.hpp"
+
+#include <cstdint>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace rk {
+
+struct Paths {
+    std::string roms_dir = "/userdata/roms";
+    std::string media_dir = "/userdata/media";
+    std::string esde_gamelists_dir = "/userdata/system/es-de/gamelists";
+    std::string conf_path = "/userdata/system/romakase.conf";
+    std::string state_path = "/userdata/system/state.json";
+    std::string scenes_dir = "/usr/share/romakase/scenes";
+    std::string logos_dir = "/usr/share/romakase/logos";
+    std::string fonts_dir = "/usr/share/fonts/TTF";
+    std::string configgen_bin = "/usr/local/bin/romakase-configgen";
+};
+
+const std::vector<Scheme>& all_schemes();
+int find_scheme_index(const std::string& id);
+const std::vector<SystemDef>& all_systems();
+
+class RomakaseConf {
+public:
+    bool load(const std::string& path);
+    bool save(const std::string& path) const;
+
+    std::string get(const std::string& scope, const std::string& game, const std::string& key) const;
+    void set(const std::string& scope, const std::string& game, const std::string& key, const std::string& value);
+    void remove(const std::string& scope, const std::string& game, const std::string& key);
+
+private:
+    static std::string make_full_key(const std::string& scope, const std::string& game, const std::string& key);
+
+    std::vector<std::string> lines_;
+    std::unordered_map<std::string, std::string> values_;
+};
+
+struct GameState {
+    std::int64_t last_played = 0;
+    int play_count = 0;
+    bool favorite = false;
+};
+
+class UserState {
+public:
+    bool load(const std::string& path);
+    bool save(const std::string& path) const;
+
+    std::string last_system;
+    std::map<std::string, GameState> games; // key: "<system>/<filename>"
+
+    static std::string game_key(const std::string& system_id, const std::string& filename);
+    GameState get_game(const std::string& system_id, const std::string& filename) const;
+    void record_play(const std::string& system_id, const std::string& filename, std::int64_t timestamp);
+    bool toggle_favorite(const std::string& system_id, const std::string& filename);
+};
+
+std::string format_relative_time(std::int64_t epoch_seconds, std::int64_t now_seconds);
+
+} // namespace rk
