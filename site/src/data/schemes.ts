@@ -10,8 +10,7 @@ export interface Scheme {
   selection: string;
 }
 
-// Copied from the <colorScheme> blocks in
-// packages/romakase-theme/es-de/romakase-es-de/theme.xml.
+// Mirrors the 12 Omarchy palettes in packages/romakase-ui/app/config.cpp.
 export const schemes: Scheme[] = [
   { id: 'tokyo-night', label: 'Tokyo Night', bg: '#1a1b26', fg: '#a9b1d6', brightFg: '#c0caf5', darkFg: '#565f89', muted: '#414868', accent: '#7aa2f7', selection: '#292e42' },
   { id: 'catppuccin', label: 'Catppuccin', bg: '#1e1e2e', fg: '#cdd6f4', brightFg: '#cdd6f4', darkFg: '#6c7086', muted: '#585b70', accent: '#89b4fa', selection: '#45475a' },

@@ -18,7 +18,7 @@ const shotSrcset = (name: string) =>
 
 type Key = string | { icon: 'left' | 'right' | 'up' | 'down'; label: string };
 const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
-  { pad: ['START'], does: 'Quit to ES-DE', keys: ['Enter'] },
+  { pad: ['START'], does: 'Quit to romakase-ui', keys: ['Enter'] },
   { pad: ['A / south'], does: 'RetroArch menu', keys: ['Z'] },
   { pad: ['R1'], does: 'Save state', keys: ['W'] },
   { pad: ['L1'], does: 'Load state', keys: ['Q'] },
@@ -31,7 +31,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 ---
 <Base
   title="Romakase: plug in, pick, play"
-  description="Romakase is an immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux. It boots straight into ES-DE."
+  description="Romakase is an immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux. It boots straight into romakase-ui."
 >
   <Hero />
 
@@ -42,7 +42,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
           <h2 id="how-h" tabindex="-1">How it works</h2>
           <p class="lede">
             Romakase is an immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux.
-            It boots straight into ES-DE. No desktop, no login screen, no setup wizard.
+            It boots straight into <code class="ic">romakase-ui</code>, a native SDL2 and OpenGL ES 3.0 game browser. No desktop, no login screen, no setup wizard.
           </p>
         </div>
 
@@ -78,7 +78,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
             <h3><span class="kcap step-n">3</span>Boot</h3>
             <div class="step-body">
               <p>
-                Plug the drive into the PC and choose it in the UEFI boot menu. Romakase starts ES-DE on its own.
+                Plug the drive into the PC and choose it in the UEFI boot menu. Romakase starts <code class="ic">romakase-ui</code> on its own.
                 On first boot the SHARE partition grows to fill the rest of the disk.
               </p>
             </div>
@@ -86,19 +86,19 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
           <li class="step">
             <h3><span class="kcap step-n">4</span>Add games</h3>
             <div class="step-body">
-              <p>Copy your games into <code class="ic">/userdata/roms/&lt;system&gt;/</code>, one folder per system. Any of these works:</p>
+              <p>Romakase ships its own original MIT-licensed TIC-80 games ready to play. To add your own games, copy them into <code class="ic">/userdata/roms/&lt;system&gt;/</code>:</p>
               <dl class="ways">
-                <div><dt>SMB</dt><dd>Open <code class="ic">\\romakase\share</code> from another computer. Guest access, no password.</dd></div>
+                <div><dt>Web Drop</dt><dd>Open <code class="ic">http://romakase</code> (or scan the QR code in the <code class="ic">START</code> menu) from any phone or computer.</dd></div>
                 <div><dt>scp</dt><dd><code class="ic">scp *.sfc romakase@&lt;box-ip&gt;:/userdata/roms/snes/</code> (login <code class="ic">romakase</code> / <code class="ic">romakase</code>)</dd></div>
                 <div><dt>SHARE</dt><dd>Plug the drive into a Linux machine, mount the ext4 <code class="ic">SHARE</code> partition and copy into <code class="ic">roms/&lt;system&gt;/</code>.</dd></div>
               </dl>
-              <p>ES-DE hides systems with no games, so the picker shows only what you added.</p>
+              <p><code class="ic">romakase-ui</code> watches <code class="ic">/userdata/roms/</code> live and hides empty systems.</p>
             </div>
           </li>
         </ol>
       </div>
       <p class="wrap noroms">
-        Romakase never ships ROMs or BIOS files. Bring your own; BIOS files go in <code class="ic">/userdata/bios</code>.
+        Romakase never ships commercial ROMs or BIOS files. Bring your own; BIOS files go in <code class="ic">/userdata/bios</code>.
       </p>
     </section>
 
@@ -251,8 +251,8 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         <div class="sec-head sec-head-wide">
           <h2 id="sch-h">Twelve colour schemes</h2>
           <p class="lede">
-            The console theme ships Omarchy's twelve palettes. Pick one and this page repaints the way the TV does,
-            from ES-DE's <strong>UI Settings › Color scheme</strong>.
+            The console UI ships Omarchy's twelve palettes. Pick one and this page repaints the way the TV does,
+            from the <strong>START › colour scheme</strong> menu.
           </p>
         </div>
         <div class="schemes" role="group" aria-label="Colour schemes">
@@ -360,7 +360,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     });
   });
 
-  // Colour schemes: swap the palette tokens on <html>, as ES-DE does on the TV.
+  // Colour schemes: swap the palette tokens on <html>, as romakase-ui does on the TV.
   const swatches = Array.from(document.querySelectorAll<HTMLButtonElement>('.swatch'));
   const apply = (window as any).__romakaseApply as (id: string) => boolean;
   const mark = (id: string) =>

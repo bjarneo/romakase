@@ -302,7 +302,7 @@ function appendConsole(text) {
         setProgress(Math.max(bootProgressPct, 74));
       } else if (line.includes("Multi-User System") || line.includes("Romakase desktop") || line.includes("Seat management")) {
         setStep("desktop");
-        setProgress(Math.max(bootProgressPct, 86), "Launching Romakase (cage + ES-DE)…");
+        setProgress(Math.max(bootProgressPct, 86), "Launching Romakase (cage + romakase-ui)…");
       } else if (line.includes("renderer loaded")) {
         setProgress(Math.max(bootProgressPct, 92), "WebGL2 virgl renderer ready — launching desktop…");
       }
@@ -937,7 +937,7 @@ function updateClock() {
     if (firstGpuFrameAt) {
       maybeRevealDesktop(renderMode, now);
     }
-    // Gentle time-based progress creep during silent systemd/ES-DE init so progress never looks frozen
+    // Gentle time-based progress creep during silent systemd/romakase-ui init so progress never looks frozen
     if (vm && bootProgressPct >= 40 && bootProgressPct < 92) {
       const target = Math.min(92, 42 + Math.floor(s * 2.2));
       if (target > bootProgressPct) setProgress(target);
@@ -1212,7 +1212,7 @@ function cleanupVm() {
 }
 
 // ── Keyboard & pointer passthrough (evdev) ─────────────────────────
-// Host compositors (ES-DE/Romakase, GNOME, Windows, macOS) intercept physical
+// Host compositors (Romakase, GNOME, Windows, macOS) intercept physical
 // Super in windowed tabs, and Romakase Dictation / Superwhisper also bind Right Alt
 // and Ctrl+Alt+Space on many setups. We therefore:
 // 1. Capture physical Super natively in Fullscreen via Keyboard Lock (Wayland

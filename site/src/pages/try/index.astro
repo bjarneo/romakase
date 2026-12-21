@@ -8,6 +8,10 @@ const repo = 'https://github.com/bjarneo/romakase';
 const releases = 'https://github.com/bjarneo/romakase/releases/latest';
 
 const games = [
+  { sys: 'ROMAKASE', title: 'Omarchy Dash' },
+  { sys: 'ROMAKASE', title: 'Duel Tanks' },
+  { sys: 'ROMAKASE', title: 'Maki Stack' },
+  { sys: 'ROMAKASE', title: 'Neon Drift' },
   { sys: 'GBA', title: 'Anguna' },
   { sys: 'SNES', title: 'Super Boss Gaiden' },
   { sys: 'SNES', title: 'N-Warp Daisakusen' },
@@ -21,7 +25,7 @@ const games = [
 
 <Base
   title="Try Romakase in Your Browser"
-  description="Boot real Romakase (Arch Linux ARM, ES-DE, RetroArch, and 8 free homebrew games) locally inside a browser tab via WebAssembly Linux and WebGL2."
+  description="Boot real Romakase (Arch Linux ARM, romakase-ui, RetroArch, and free original and homebrew games) locally inside a browser tab via WebAssembly Linux and WebGL2."
 >
   <div class="app" data-state="idle">
     <header class="vm-topbar">
@@ -65,13 +69,13 @@ const games = [
             <p class="vm-kicker">WEBASSEMBLY LINUX 7 · WEBGL2 VIRTIO-GPU · 100% LOCAL IN YOUR TAB</p>
             <h1>Try Romakase right here.</h1>
             <p class="vm-lede">
-              Boots real Arch Linux ARM, ES-DE, RetroArch, and four libretro cores locally in your browser via{' '}
+              Boots real Arch Linux ARM, <code class="ic">romakase-ui</code>, RetroArch, and five libretro cores locally in your browser via{' '}
               <a class="link" href="https://github.com/bjarneo/omarchy-web">omarchy-web</a>.
               No cloud stream. Saves stay in your browser's IndexedDB.
             </p>
 
-            <div class="vm-games" aria-label="Preinstalled free homebrew games">
-              <p class="vm-games-h">8 free homebrew games preinstalled (web demo only)</p>
+            <div class="vm-games" aria-label="Preinstalled built-in and free homebrew games">
+              <p class="vm-games-h">12 built-in and free homebrew games preinstalled (web demo only)</p>
               <ul class="vm-games-list">
                 {games.map((g) => (
                   <li>
@@ -151,7 +155,7 @@ const games = [
               <li data-step="kernel">Load Linux 7 Wasm kernel</li>
               <li data-step="rootfs">Stream Romakase EROFS</li>
               <li data-step="systemd">Start systemd &amp; PipeWire</li>
-              <li data-step="desktop">Launch cage &amp; ES-DE</li>
+              <li data-step="desktop">Launch cage &amp; romakase-ui</li>
             </ol>
             <pre class="vm-tail" id="boot-tail"></pre>
             <div class="vm-cta-row">
