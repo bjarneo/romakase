@@ -134,6 +134,7 @@ private:
     ViewMode view_ = ViewMode::System;
 
     bool favorites_only_ = false;
+    int favorite_count_ = 0;
     std::vector<int> filtered_games_;
     int selected_filtered_pos_ = 0;
 

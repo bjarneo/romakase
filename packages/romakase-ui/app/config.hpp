@@ -60,7 +60,6 @@ public:
     static std::string game_key(const std::string& system_id, const std::string& filename);
     GameState get_game(const std::string& system_id, const std::string& filename) const;
     void record_play(const std::string& system_id, const std::string& filename, std::int64_t timestamp);
-    bool toggle_favorite(const std::string& system_id, const std::string& filename);
 };
 
 std::string format_relative_time(std::int64_t epoch_seconds, std::int64_t now_seconds);

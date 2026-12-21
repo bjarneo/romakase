@@ -15,7 +15,11 @@ namespace rk {
 
 namespace {
 
-constexpr float kBandY = 491.0f;
+constexpr float kBandY = 468.0f;
+constexpr float kTitleY = 792.0f;
+constexpr float kDetailsY = 872.0f;
+constexpr float kHeaderH = 88.0f;
+constexpr float kFooterY = 980.0f;
 constexpr float kSpineAngleRad = -77.6f * 3.14159265f / 180.0f;
 constexpr double kScreensaverSeconds = 600.0;
 
@@ -49,29 +53,29 @@ PickerGeom compute_picker_geom(float vw) {
     g.cx = vw * 0.5f;
     if (vw < 1260.0f) {
         // 1:1 handhelds (e.g. RG CubeXX 720x720)
-        g.card_w = 550.0f;
-        g.card_h = 416.0f;
-        g.slice_w = 148.0f;
+        g.card_w = 618.0f;
+        g.card_h = 458.0f;
         g.slice_h = 326.0f;
         g.gap = 18.0f;
         g.side_slots = 1;
     } else if (vw < 1660.0f) {
         // 4:3 and 3:2 handhelds (e.g. RG35XX 640x480, RG34XX 720x480)
-        g.card_w = 604.0f;
-        g.card_h = 436.0f;
-        g.slice_w = 158.0f;
+        g.card_w = 682.0f;
+        g.card_h = 474.0f;
         g.slice_h = 342.0f;
         g.gap = 18.0f;
         g.side_slots = 2;
     } else {
         // 16:10 and 16:9 TVs/monitors
-        g.card_w = 636.0f;
-        g.card_h = 446.0f;
-        g.slice_w = 167.0f;
-        g.slice_h = 351.0f;
-        g.gap = 20.0f;
+        g.card_w = 746.0f;
+        g.card_h = 496.0f;
+        g.slice_h = 380.0f;
+        g.gap = 16.0f;
         g.side_slots = 3;
     }
+    // Keep a complete outer slice on 16:10 panels and widen it on wide TVs.
+    g.slice_w = (vw - g.card_w - 2 * g.gap * g.side_slots -
+                 GlRenderer::SLOPE * g.slice_h - 64) / (2 * g.side_slots);
     return g;
 }
 
@@ -94,6 +98,30 @@ std::string lowercase_ascii(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
 }
+
+// A small pixel icon uses the same whole-pixel grid as the wordmark.
+template<size_t N>
+void draw_icon(GlRenderer& renderer, const char* const (&rows)[N], float x, float y, float size, Color ink) {
+    const float pitch = std::max(1.0f, std::round(size * renderer.dpi_scale() / N)) / renderer.dpi_scale();
+    const float top = y - N * pitch / 2;
+    for (size_t row = 0; row < N; ++row) {
+        const char* line = rows[row];
+        for (int i = 0; line[i];) {
+            if (line[i] != '#') { ++i; continue; }
+            const int start = i;
+            while (line[i] == '#') ++i;
+            renderer.draw_rect(x + start * pitch, top + row * pitch, (i - start) * pitch, pitch, ink);
+        }
+    }
+}
+
+constexpr const char* kPad[] = {
+    "..###.....###..", ".#############.", ".##.#######.##.", "##...####.#####",
+    "###.#######.###", "#####.....#####", "####.......####", ".##.........##."
+};
+constexpr const char* kStar[] = {
+    "....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".#.....#."
+};
 
 } // namespace
 
@@ -207,22 +235,28 @@ void RomakaseUi::preload_visible_sync() {
     for (int k = -3; k <= 3; ++k) {
         const auto& sys = systems_[wrap_index(selected_sys_ + k, n)];
         textures_.get_sync(scene_path(sys.def.scene), true, true);
+        if (sys.def.id == "recent" && !sys.games.empty()) textures_.get_sync(sys.games.front().cover_path, false);
     }
     const auto& cur = systems_[selected_sys_];
-    textures_.get_sync(logo_path(cur.def.logo), false, true);
+    if (cur.def.id != "romakase") textures_.get_sync(logo_path(cur.def.logo), false, true);
     if (view_ == ViewMode::Gamelist && !filtered_games_.empty()) {
-        const auto& g = cur.games[filtered_games_[selected_filtered_pos_]];
-        if (!g.cover_path.empty()) textures_.get_sync(g.cover_path, false, false);
+        const int n = static_cast<int>(filtered_games_.size());
+        for (int i = -std::min(n / 2, 3); i <= std::min(n / 2, 3); ++i) {
+            const auto& g = cur.games[filtered_games_[wrap_index(selected_filtered_pos_ + i, n)]];
+            if (!g.cover_path.empty()) textures_.get_sync(g.cover_path, false, false);
+        }
     }
 }
 
 void RomakaseUi::rebuild_game_filter() {
     filtered_games_.clear();
+    favorite_count_ = 0;
     selected_filtered_pos_ = 0;
     if (systems_.empty()) return;
 
     auto& sys = systems_[selected_sys_];
     for (int i = 0; i < static_cast<int>(sys.games.size()); ++i) {
+        if (sys.games[i].favorite) ++favorite_count_;
         if (!favorites_only_ || sys.games[i].favorite) filtered_games_.push_back(i);
     }
     if (filtered_games_.empty() && favorites_only_) {
@@ -242,7 +276,7 @@ void RomakaseUi::select_system(int new_index, int delta_hint) {
     if (systems_.empty()) return;
     int n = static_cast<int>(systems_.size());
     int wrapped = wrap_index(new_index, n);
-    if (wrapped == selected_sys_ && n > 1) return;
+    if (wrapped == selected_sys_) return;
     selected_sys_ = wrapped;
     if (n > 1) {
         sys_anim_ = std::clamp(sys_anim_ + static_cast<float>(delta_hint), -2.5f, 2.5f);
@@ -258,7 +292,7 @@ void RomakaseUi::select_game(int new_pos, int delta_hint) {
     if (systems_.empty() || filtered_games_.empty()) return;
     int n = static_cast<int>(filtered_games_.size());
     int wrapped = wrap_index(new_pos, n);
-    if (wrapped == selected_filtered_pos_ && n > 1) return;
+    if (wrapped == selected_filtered_pos_) return;
     selected_filtered_pos_ = wrapped;
     systems_[selected_sys_].selected_game = filtered_games_[selected_filtered_pos_];
     if (n > 1) {
@@ -398,24 +432,24 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
 
 std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
     switch (kind) {
-        case MenuRowKind::Scheme:    return "colour scheme";
-        case MenuRowKind::Music:     return "background music";
-        case MenuRowKind::Scope:     return "settings scope";
-        case MenuRowKind::Shader:    return "shader";
-        case MenuRowKind::Scaling:   return "scaling";
-        case MenuRowKind::Aspect:    return "aspect ratio";
-        case MenuRowKind::Runahead:  return "run-ahead frames";
-        case MenuRowKind::Rewind:    return "rewind";
-        case MenuRowKind::Autosave:  return "auto-save";
-        case MenuRowKind::ShowFps:   return "show fps";
-        case MenuRowKind::Volume:    return "volume";
-        case MenuRowKind::Wifi:      return "wi-fi";
-        case MenuRowKind::Bluetooth: return "bluetooth";
-        case MenuRowKind::WebDropQr: return "upload games qr";
-        case MenuRowKind::Rescan:    return "rescan games";
-        case MenuRowKind::Reboot:    return "reboot";
-        case MenuRowKind::Poweroff:  return "power off";
-        case MenuRowKind::Quit:      return "quit ui";
+        case MenuRowKind::Scheme:    return "Colour scheme";
+        case MenuRowKind::Music:     return "Background music";
+        case MenuRowKind::Scope:     return "Apply settings to";
+        case MenuRowKind::Shader:    return "Shader";
+        case MenuRowKind::Scaling:   return "Scaling";
+        case MenuRowKind::Aspect:    return "Aspect ratio";
+        case MenuRowKind::Runahead:  return "Run-ahead frames";
+        case MenuRowKind::Rewind:    return "Rewind";
+        case MenuRowKind::Autosave:  return "Auto-save";
+        case MenuRowKind::ShowFps:   return "Show FPS";
+        case MenuRowKind::Volume:    return "Volume";
+        case MenuRowKind::Wifi:      return "Wi-Fi";
+        case MenuRowKind::Bluetooth: return "Bluetooth";
+        case MenuRowKind::WebDropQr: return "Upload games";
+        case MenuRowKind::Rescan:    return "Rescan games";
+        case MenuRowKind::Reboot:    return "Restart";
+        case MenuRowKind::Poweroff:  return "Power off";
+        case MenuRowKind::Quit:      return "Quit launcher";
     }
     return {};
 }
@@ -435,9 +469,9 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::Scheme:    return scheme().label;
         case MenuRowKind::Music:     return music_enabled_ ? "on" : "off";
         case MenuRowKind::Scope:
-            if (menu_scope_ == MenuScope::Global) return "global";
-            if (menu_scope_ == MenuScope::System) return "system: " + scope;
-            return "game";
+            if (menu_scope_ == MenuScope::Global) return "All systems";
+            if (menu_scope_ == MenuScope::System) return "System: " + scope;
+            return "This game";
         case MenuRowKind::Shader:    return fmt_opt(conf_.get(scope, game, "shader"));
         case MenuRowKind::Scaling:   return fmt_opt(conf_.get(scope, game, "scaling"));
         case MenuRowKind::Aspect:    return fmt_opt(conf_.get(scope, game, "aspect"));
@@ -446,10 +480,10 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::Autosave:  return fmt_opt(conf_.get(scope, game, "autosave"));
         case MenuRowKind::ShowFps:   return fmt_opt(conf_.get(scope, game, "show_fps"));
         case MenuRowKind::Volume:    return std::to_string(volume_pct_) + "%";
-        case MenuRowKind::Wifi:      return "configure >";
-        case MenuRowKind::Bluetooth: return "pair pads >";
-        case MenuRowKind::WebDropQr: return "show qr >";
-        case MenuRowKind::Rescan:    return "run";
+        case MenuRowKind::Wifi:      return "Networks >";
+        case MenuRowKind::Bluetooth: return "Devices >";
+        case MenuRowKind::WebDropQr: return "QR code >";
+        case MenuRowKind::Rescan:    return "";
         case MenuRowKind::Reboot:
             return (confirm_armed_ && confirm_kind_ == kind) ? "press A to confirm" : "";
         case MenuRowKind::Poweroff:
@@ -494,6 +528,7 @@ void RomakaseUi::start_wifi_connect(const std::string& ssid, const std::string& 
         {
             std::lock_guard<std::mutex> lock(async_mutex_);
             wifi_nets_ = std::move(list);
+            wifi_cursor_ = 0;
             lan_ip_ = ip;
             refresh_qr();
             async_status_.clear();
@@ -535,6 +570,7 @@ void RomakaseUi::start_bt_toggle(const BtDevice& dev) {
         {
             std::lock_guard<std::mutex> lock(async_mutex_);
             bt_devs_ = std::move(list);
+            if (bt_cursor_ >= static_cast<int>(bt_devs_.size())) bt_cursor_ = 0;
             async_status_.clear();
             pending_toast_ = msg;
         }
@@ -619,13 +655,14 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
         if (act == Action::Back) { menu_page_ = MenuPage::Main; audio_.play_sfx(SfxKind::Back); return; }
         if (act == Action::Menu) { close_menu(); return; }
         if (act == Action::ActionX) { audio_.play_sfx(SfxKind::Accept); start_wifi_scan(); return; }
-        std::lock_guard<std::mutex> lock(async_mutex_);
+        std::unique_lock lock(async_mutex_);
         int n = static_cast<int>(wifi_nets_.size());
         if (n == 0) return;
         if (act == Action::Up) { wifi_cursor_ = wrap_index(wifi_cursor_ - 1, n); audio_.play_sfx(SfxKind::Move); }
         else if (act == Action::Down) { wifi_cursor_ = wrap_index(wifi_cursor_ + 1, n); audio_.play_sfx(SfxKind::Move); }
         else if (act == Action::Accept && !async_busy_) {
             WifiNetwork net = wifi_nets_[static_cast<size_t>(wifi_cursor_)];
+            lock.unlock();
             audio_.play_sfx(SfxKind::Accept);
             if (net.secured) {
                 osk_ssid_ = net.ssid;
@@ -645,13 +682,14 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
         if (act == Action::Back) { menu_page_ = MenuPage::Main; audio_.play_sfx(SfxKind::Back); return; }
         if (act == Action::Menu) { close_menu(); return; }
         if (act == Action::ActionX) { audio_.play_sfx(SfxKind::Accept); start_bt_refresh(true); return; }
-        std::lock_guard<std::mutex> lock(async_mutex_);
+        std::unique_lock lock(async_mutex_);
         int n = static_cast<int>(bt_devs_.size());
         if (n == 0) return;
         if (act == Action::Up) { bt_cursor_ = wrap_index(bt_cursor_ - 1, n); audio_.play_sfx(SfxKind::Move); }
         else if (act == Action::Down) { bt_cursor_ = wrap_index(bt_cursor_ + 1, n); audio_.play_sfx(SfxKind::Move); }
         else if (act == Action::Accept && !async_busy_) {
             BtDevice dev = bt_devs_[static_cast<size_t>(bt_cursor_)];
+            lock.unlock();
             audio_.play_sfx(SfxKind::Accept);
             start_bt_toggle(dev);
         }
@@ -835,12 +873,20 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
                         auto& sys = systems_[selected_sys_];
                         auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
                         std::string real_sys = g.system_id.empty() ? sys.def.id : g.system_id;
-                        g.favorite = state_.toggle_favorite(real_sys, g.filename);
+                        const bool favorite = !g.favorite;
+                        state_.games[UserState::game_key(real_sys, g.filename)].favorite = favorite;
+                        // Continue Playing and the source system share one favorite.
+                        for (auto& library : systems_) {
+                            if (library.def.id != "recent" && library.def.id != real_sys) continue;
+                            for (auto& item : library.games) {
+                                if (item.system_id == real_sys && item.filename == g.filename) item.favorite = favorite;
+                            }
+                        }
                         state_.save(paths_.state_path);
                         audio_.play_sfx(SfxKind::Favorite);
                         toast_text_ = g.favorite ? "added to favorites" : "removed from favorites";
                         toast_until_ = now_sec + 1.6;
-                        if (favorites_only_) rebuild_game_filter();
+                        rebuild_game_filter();
                     }
                     break;
                 }
@@ -929,14 +975,13 @@ bool RomakaseUi::is_animating() const {
 void RomakaseUi::render(double now_sec) {
     const Scheme& sc = scheme();
 
-    renderer_.draw_pixel_field(static_cast<float>(now_sec), sc.accent, 0.20f);
+    renderer_.draw_pixel_field(static_cast<float>(now_sec), sc.accent, 0.105f);
 
     if (systems_.empty()) render_empty_state();
     else if (view_ == ViewMode::System) render_system_view();
     else render_gamelist_view();
 
     render_top_bar(now_sec);
-    render_bottom_bar();
 
     if (menu_anim_ > 0.002f) {
         render_menu_overlay();
@@ -944,6 +989,7 @@ void RomakaseUi::render(double now_sec) {
         else if (menu_page_ == MenuPage::WebDropQr) render_qr_modal();
     }
 
+    render_bottom_bar();
     render_toast(now_sec);
 
     if (screensaver_dim_ > 0.005f) {
@@ -958,48 +1004,67 @@ void RomakaseUi::render_top_bar(double now_sec) {
     const float vw = renderer_.vw();
     const float margin = vw < 1500.0f ? 28.0f : 40.0f;
 
-    renderer_.draw_full_rule(63.0f, 1.0f, sc.muted);
-    renderer_.draw_wordmark(margin, 32.0f, 24.0f, sc.bright_fg, sc.accent, sc.muted);
+    constexpr float y = kHeaderH / 2;
+    renderer_.draw_full_rule(kHeaderH, 1.0f, sc.muted);
+    renderer_.draw_wordmark(margin, y, 40, sc.bright_fg, sc.accent, sc.muted, false, true);
+    const bool games = view_ == ViewMode::Gamelist;
+    const char* section = !games ? "Systems" : favorites_only_ ? "Favorites" : "Games";
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, section, margin + 68, y, sc.bright_fg);
 
     std::time_t t = std::time(nullptr);
     std::tm tm{};
     localtime_r(&t, &tm);
-    char clock_buf[16];
-    std::snprintf(clock_buf, sizeof(clock_buf), "%02d:%02d", tm.tm_hour, tm.tm_min);
-    fonts_.draw_text(renderer_, FontWeight::Medium, 22.0f, clock_buf,
-                     vw * 0.5f, 32.0f, sc.fg, TextAlign::Center);
+    char clock_buf[32]{};
+    std::strftime(clock_buf, sizeof(clock_buf), "%a %d %b  %H:%M", &tm);
+    fonts_.draw_text(renderer_, FontWeight::Medium, 25, clock_buf, vw / 2, y, sc.fg, TextAlign::Center);
 
-    std::string status;
-    if (favorites_only_ && view_ == ViewMode::Gamelist) status += "favorites";
-    if (controller_count_ > 0) {
-        if (!status.empty()) status += "  ·  ";
-        status += std::to_string(controller_count_) + (controller_count_ == 1 ? " pad" : " pads");
-    }
+    float right = vw - margin;
     if (battery_pct_ >= 0) {
-        if (!status.empty()) status += "  ·  ";
-        status += (battery_charging_ ? "chg " : "bat ") + std::to_string(battery_pct_) + "%";
+        const std::string charge = std::to_string(battery_pct_) + "%";
+        fonts_.draw_text(renderer_, FontWeight::Medium, 25, charge, right, y, sc.fg, TextAlign::Right);
+        right -= fonts_.measure_width(FontWeight::Medium, 25, charge) + 56;
+        renderer_.draw_rect_outline(right, y - 10, 36, 20, 3, sc.fg);
+        renderer_.draw_rect(right + 36, y - 4, 4, 8, sc.fg);
+        renderer_.draw_rect(right + 5, y - 5, 26 * battery_pct_ / 100.0f, 10, sc.fg);
+        if (battery_charging_) {
+            right -= 22;
+            renderer_.draw_rect(right, y - 2, 14, 4, sc.bright_fg);
+            renderer_.draw_rect(right + 5, y - 7, 4, 14, sc.bright_fg);
+        }
+        right -= 32;
     }
-    if (!status.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, status,
-                         vw - margin, 32.0f, sc.fg, TextAlign::Right);
+    if (controller_count_ > 0) {
+        const std::string count = std::to_string(controller_count_);
+        fonts_.draw_text(renderer_, FontWeight::Medium, 25, count, right, y, sc.fg, TextAlign::Right);
+        draw_icon(renderer_, kPad, right - fonts_.measure_width(FontWeight::Medium, 25, count) - 62, y, 24, sc.fg);
+        right -= fonts_.measure_width(FontWeight::Medium, 25, count) + 94;
+    }
+    if (games && right > vw / 2 + 230) {
+        const std::string count = std::to_string(favorite_count_);
+        fonts_.draw_text(renderer_, FontWeight::Medium, 25, count, right, y, sc.fg, TextAlign::Right);
+        draw_icon(renderer_, kStar, right - fonts_.measure_width(FontWeight::Medium, 25, count) - 42, y, 24, sc.fg);
     }
 }
 
 float RomakaseUi::draw_hint_pill(float x, float y, const std::string& cap, const std::string& label) {
     const Scheme& sc = scheme();
-    float cap_w = fonts_.measure_width(FontWeight::Bold, 16.0f, cap);
-    float pill_w = std::max(28.0f, cap_w + 16.0f);
-    float pill_h = 26.0f;
+    const bool compact = renderer_.vw() < 1500;
+    const bool primary = cap == "A";
+    const float cap_size = compact ? 21 : 22;
+    const float label_size = compact ? 23 : 25;
+    float cap_w = fonts_.measure_width(FontWeight::Bold, cap_size, cap);
+    float pill_w = std::max(36.0f, cap_w + 16.0f);
+    float pill_h = 36.0f;
 
-    renderer_.draw_rect(x, y - pill_h * 0.5f, pill_w, pill_h, sc.selection, 3.0f);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 16.0f, cap,
-                     x + pill_w * 0.5f, y, sc.bright_fg, TextAlign::Center);
+    renderer_.draw_rect(x, y - pill_h * 0.5f, pill_w, pill_h, primary ? sc.accent : sc.selection, 3.0f);
+    fonts_.draw_text(renderer_, FontWeight::Bold, cap_size, cap,
+                     x + pill_w * 0.5f, y, primary ? sc.bg : sc.bright_fg, TextAlign::Center);
 
     float label_x = x + pill_w + 10.0f;
-    fonts_.draw_text(renderer_, FontWeight::Medium, 21.0f, label,
-                     label_x, y, sc.fg, TextAlign::Left);
-    float label_w = fonts_.measure_width(FontWeight::Medium, 21.0f, label);
-    return label_x + label_w + (renderer_.vw() < 1400.0f ? 18.0f : 26.0f);
+    fonts_.draw_text(renderer_, FontWeight::Medium, label_size, label,
+                     label_x, y, primary ? sc.bright_fg : sc.fg, TextAlign::Left);
+    float label_w = fonts_.measure_width(FontWeight::Medium, label_size, label);
+    return label_x + label_w + (compact ? 22 : 32);
 }
 
 void RomakaseUi::render_bottom_bar() {
@@ -1008,11 +1073,15 @@ void RomakaseUi::render_bottom_bar() {
     const float margin = vw < 1500.0f ? 28.0f : 40.0f;
     const bool compact = vw < 1400.0f;
 
-    renderer_.draw_full_rule(988.0f, 1.0f, sc.muted);
-    float y = 1031.0f;
+    renderer_.draw_full_rule(kFooterY, 1.0f, sc.muted);
+    float y = (kFooterY + GlRenderer::VH) / 2;
     float x = margin;
 
     if (menu_open_) {
+        if (vw >= 1500 && menu_page_ == MenuPage::Main) {
+            fonts_.draw_text(renderer_, FontWeight::Medium, 23, "Web Drop  " + webdrop_url(),
+                             vw - margin, y, sc.fg, TextAlign::Right, vw - 940);
+        }
         if (menu_page_ == MenuPage::WebDropQr) {
             draw_hint_pill(x, y, "B", "close");
         } else if (menu_page_ == MenuPage::WifiOsk) {
@@ -1040,37 +1109,35 @@ void RomakaseUi::render_bottom_bar() {
         return;
     }
 
-    if (view_ == ViewMode::System) {
-        x = draw_hint_pill(x, y, "START", "menu");
-        x = draw_hint_pill(x, y, "A", "select");
-        draw_hint_pill(x, y, "←→", "choose");
+    const bool systems = view_ == ViewMode::System;
+    const int count = systems ? systems_.size() : filtered_games_.size();
+    const int index = systems ? selected_sys_ : selected_filtered_pos_;
+    const std::string position = std::to_string(index + 1) + " / " + std::to_string(count);
+    const float end = vw - margin;
+    const float room = end - fonts_.measure_width(FontWeight::Medium, 25, position) - 28;
+    if (systems) {
+        x = draw_hint_pill(x, y, "A", "Open");
+        if (count > 1) x = draw_hint_pill(x, y, "←→", "Browse");
     } else {
-        x = draw_hint_pill(x, y, "START", "menu");
-        x = draw_hint_pill(x, y, "A", "play");
-        x = draw_hint_pill(x, y, "B", "back");
-        x = draw_hint_pill(x, y, "Y", "fav");
-        if (!compact) {
-            x = draw_hint_pill(x, y, "X", "random");
-            draw_hint_pill(x, y, "L/R", "system");
-        }
-
-        const auto& sys = systems_[selected_sys_];
-        int favs = 0;
-        for (const auto& g : sys.games) if (g.favorite) ++favs;
-        std::string right_info = std::to_string(selected_filtered_pos_ + 1) + "/" +
-                                 std::to_string(filtered_games_.size()) +
-                                 "   ★ " + std::to_string(favs);
-        fonts_.draw_text(renderer_, FontWeight::Medium, 21.0f, right_info,
-                         vw - margin, y, sc.fg, TextAlign::Right);
+        x = draw_hint_pill(x, y, "A", "Play");
+        x = draw_hint_pill(x, y, "B", "Back");
+        if (count > 1 && !compact) x = draw_hint_pill(x, y, "←→", "Browse");
+        x = draw_hint_pill(x, y, "Y", "Favorite");
+        x = draw_hint_pill(x, y, "SELECT", favorites_only_ ? "All" : "Filter");
+        if (count > 1 && x + 395 < room) x = draw_hint_pill(x, y, "X", "Random");
+        if (systems_.size() > 1 && x + 420 < room) x = draw_hint_pill(x, y, "L/R", "System");
     }
+    draw_hint_pill(x, y, "START", "Menu");
+    if (count > 1) fonts_.draw_text(renderer_, FontWeight::Medium, 25, position, end, y, sc.fg, TextAlign::Right);
 }
 
 void RomakaseUi::render_qr_box(float cx, float cy, float box_size) {
     if (webdrop_qr_.size <= 0) return;
     const Scheme& sc = scheme();
     const int n = webdrop_qr_.size;
-    const int quiet = 2;
-    const float cell = std::floor(box_size / static_cast<float>(n + quiet * 2));
+    const int quiet = 4;
+    const float scale = renderer_.dpi_scale();
+    const float cell = std::max(1.0f, std::floor(box_size * scale / (n + quiet * 2))) / scale;
     const float total = cell * static_cast<float>(n + quiet * 2);
     const float x0 = cx - total * 0.5f;
     const float y0 = cy - total * 0.5f;
@@ -1093,21 +1160,21 @@ void RomakaseUi::render_qr_box(float cx, float cy, float box_size) {
 void RomakaseUi::render_qr_modal() {
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
-    float box_w = std::min(560.0f, vw - 80.0f);
-    float box_h = 540.0f;
+    float box_w = std::min(700.0f, vw - 80.0f);
+    float box_h = 600.0f;
     float bx = (vw - box_w) * 0.5f;
     float by = (GlRenderer::VH - box_h) * 0.5f - 16.0f;
 
     renderer_.draw_rect(bx, by, box_w, box_h, sc.bg);
     renderer_.draw_rect_outline(bx, by, box_w, box_h, 2.0f, sc.accent);
 
-    fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "UPLOAD GAMES",
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32.0f, "Upload games",
                      vw * 0.5f, by + 44.0f, sc.bright_fg, TextAlign::Center);
-    render_qr_box(vw * 0.5f, by + 266.0f, 320.0f);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 24.0f, webdrop_url(),
-                     vw * 0.5f, by + 462.0f, sc.accent, TextAlign::Center);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 18.0f, "scan with your phone to drop roms or bios",
-                     vw * 0.5f, by + 502.0f, sc.fg, TextAlign::Center);
+    render_qr_box(vw * 0.5f, by + 278.0f, 380.0f);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, webdrop_url(),
+                     vw * 0.5f, by + 506, sc.accent, TextAlign::Center);
+    fonts_.draw_text(renderer_, FontWeight::Regular, 24, "Scan to upload ROMs or BIOS files.",
+                     vw * 0.5f, by + 552, sc.fg, TextAlign::Center);
 }
 
 void RomakaseUi::render_empty_state() {
@@ -1131,11 +1198,10 @@ void RomakaseUi::render_empty_state() {
                                      3.0f, sc.accent, well);
     }
 
-    fonts_.draw_text(renderer_, FontWeight::Bold, 44.0f, "No games yet",
-                     geom.cx, 775.0f, sc.bright_fg, TextAlign::Center);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 22.0f,
-                     "open " + webdrop_url() + " in a browser  ·  games appear automatically",
-                     geom.cx, 845.0f, sc.fg, TextAlign::Center, renderer_.vw() - 80.0f);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 50, "No games yet",
+                     geom.cx, kTitleY, sc.bright_fg, TextAlign::Center);
+    fonts_.draw_text(renderer_, FontWeight::Medium, 26, "To add games, open " + webdrop_url(),
+                     geom.cx, kDetailsY, sc.fg, TextAlign::Center, renderer_.vw() - 80);
 }
 
 void RomakaseUi::render_system_view() {
@@ -1145,7 +1211,23 @@ void RomakaseUi::render_system_view() {
     Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.22f);
     Color slice_border = mix(sc.bg, sc.fg, 0.42f);
 
-    const int max_k = geom.side_slots + 1;
+    // One system has no neighbors. Extend its scene across the entire strip.
+    if (n == 1) {
+        const auto& def = systems_.front().def;
+        const Texture scene = textures_.get_async(scene_path(def.scene), true, true);
+        const float w = std::clamp(renderer_.vw() * 0.54f, 660.0f, 1140.0f);
+        const float h = 522;
+        const int sides = renderer_.vw() >= 1660 ? 2 : 1;
+        const float span = (renderer_.vw() - w - h * GlRenderer::SLOPE - 64) / (2 * sides);
+        for (int k = -sides; k <= sides; ++k) {
+            const float offset = k == 0 ? 0 : std::copysign(w / 2 + (std::abs(k) - 0.5f) * span + 8, k);
+            renderer_.draw_parallelogram_strip(scene.id, scene.width, scene.height,
+                geom.cx + offset, kBandY, k == 0 ? w : span - 16, h - 74 * std::abs(k),
+                kBandY, def.id == "romakase" ? 0.54f : def.strip_focus_y,
+                1.0f - 0.24f * std::abs(k), k == 0 ? 4 : 0, sc.accent, well);
+        }
+    }
+    const int max_k = n > 1 ? geom.side_slots + 1 : -1;
     for (int dist = max_k; dist >= 0; --dist) {
         int ks[2] = {-dist, dist};
         int count = (dist == 0) ? 1 : 2;
@@ -1157,17 +1239,24 @@ void RomakaseUi::render_system_view() {
 
             const auto& sys = systems_[wrap_index(selected_sys_ + k, n)];
             Texture tex = textures_.get_async(scene_path(sys.def.scene), true, true);
+            if (sys.def.id == "recent" && !sys.games.empty()) {
+                const auto last = textures_.get_async(sys.games.front().cover_path, false);
+                if (last.id) tex = last;
+            }
 
             float t = std::clamp(a, 0.0f, 1.0f);
             float cx = slot_center_x(geom, pos);
             float w = geom.card_w + (geom.slice_w - geom.card_w) * t;
             float h = geom.card_h + (geom.slice_h - geom.card_h) * t;
-            float brightness = 1.0f + (0.74f - 1.0f) * t;
+            float brightness = 1.0f - 0.24f * t - 0.08f * std::max(a - 1, 0.0f);
             float saturation = 1.0f + (0.92f - 1.0f) * t;
-            float border_px = 3.0f + (1.0f - 3.0f) * t;
+            float border_px = 4.0f - 3.0f * t;
             Color border_col = mix(sc.accent, slice_border, t);
             float fade_start = static_cast<float>(geom.side_slots);
             float opacity = a > fade_start ? std::clamp(fade_start + 1.0f - a, 0.0f, 1.0f) : 1.0f;
+
+            if (a > n / 2) opacity *= std::clamp(1.0f - (a - n / 2), 0.0f, 1.0f);
+            if (opacity <= 0) continue;
 
             renderer_.draw_parallelogram(
                 tex.id, tex.width, tex.height,
@@ -1182,12 +1271,14 @@ void RomakaseUi::render_system_view() {
     float slide_y = (1.0f - meta_alpha_) * 8.0f;
     Color logo_col = sc.bright_fg.with_alpha(meta_alpha_);
     Color fg_col = sc.fg.with_alpha(meta_alpha_);
-    Color dot_col = sc.dark_fg.with_alpha(meta_alpha_);
-
-    Texture logo = textures_.get_async(logo_path(cur.def.logo), false, true);
-    if (logo.id && logo.width > 0 && logo.height > 0) {
-        float max_w = std::min(440.0f, renderer_.vw() * 0.55f);
-        float max_h = 68.0f;
+    const bool built_in = cur.def.id == "romakase";
+    Texture logo = built_in ? Texture{} : textures_.get_async(logo_path(cur.def.logo), false, true);
+    if (built_in) {
+        renderer_.draw_wordmark(geom.cx, kTitleY + slide_y, 64, logo_col,
+                                sc.accent.with_alpha(meta_alpha_), sc.muted.with_alpha(meta_alpha_), true);
+    } else if (logo.id && logo.width > 0 && logo.height > 0) {
+        float max_w = std::min(520.0f, renderer_.vw() * 0.55f);
+        float max_h = 74.0f;
         float aspect = static_cast<float>(logo.width) / static_cast<float>(logo.height);
         float draw_w = max_h * aspect;
         float draw_h = max_h;
@@ -1195,21 +1286,18 @@ void RomakaseUi::render_system_view() {
             draw_w = max_w;
             draw_h = max_w / aspect;
         }
-        renderer_.draw_texture(logo.id, geom.cx - draw_w * 0.5f, 775.0f - draw_h * 0.5f + slide_y,
+        renderer_.draw_texture(logo.id, geom.cx - draw_w * 0.5f, kTitleY - draw_h * 0.5f + slide_y,
                                draw_w, draw_h, logo_col);
     } else {
-        fonts_.draw_text(renderer_, FontWeight::Bold, 44.0f, cur.def.name,
-                         geom.cx, 775.0f + slide_y, logo_col, TextAlign::Center, renderer_.vw() - 100.0f);
+        fonts_.draw_text(renderer_, FontWeight::Bold, 54.0f, cur.def.name,
+                         geom.cx, kTitleY + slide_y, logo_col, TextAlign::Center, renderer_.vw() - 100.0f);
     }
 
     int count = static_cast<int>(cur.games.size());
     std::string count_str = std::to_string(count) + (count == 1 ? " game" : " games");
-    fonts_.draw_text(renderer_, FontWeight::Regular, 24.0f, count_str,
-                     geom.cx - 18.0f, 845.0f + slide_y, fg_col, TextAlign::Right);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 24.0f, "·",
-                     geom.cx, 845.0f + slide_y, dot_col, TextAlign::Center);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 24.0f, lowercase_ascii(cur.def.id),
-                     geom.cx + 18.0f, 845.0f + slide_y, fg_col, TextAlign::Left);
+    if (!built_in && cur.def.id != "recent") count_str += "  ·  " + cur.def.id;
+    fonts_.draw_text(renderer_, FontWeight::Medium, 28, count_str,
+                     geom.cx, kDetailsY + slide_y, fg_col, TextAlign::Center);
 }
 
 void RomakaseUi::render_gamelist_view() {
@@ -1223,69 +1311,54 @@ void RomakaseUi::render_gamelist_view() {
     Texture scene_tex = textures_.get_async(scene_path(sys.def.scene), true, true);
     int n_games = static_cast<int>(filtered_games_.size());
 
-    for (int d = -geom.side_slots; d <= geom.side_slots; ++d) {
-        if (d == 0) continue;
-        float cx = slot_center_x(geom, static_cast<float>(d));
-        renderer_.draw_parallelogram_strip(
-            scene_tex.id, scene_tex.width, scene_tex.height,
-            cx, kBandY, geom.slice_w, geom.slice_h,
-            kBandY, sys.def.strip_focus_y,
-            0.32f, 1.0f, slat_border, well);
-
-        int max_distinct = geom.side_slots * 2 + 1;
-        bool show_spine = (n_games >= max_distinct) ||
-                          (n_games > 1 && std::abs(d) <= n_games / 2 &&
-                           (n_games % 2 == 1 || d != -(n_games / 2)));
-        if (show_spine) {
-            int g_pos = wrap_index(selected_filtered_pos_ + d, n_games);
-            const auto& ng = sys.games[filtered_games_[g_pos]];
-            float spine_alpha = std::abs(d) == 1 ? 0.88f : (std::abs(d) == 2 ? 0.62f : 0.42f);
-            float anim_shift = game_anim_ * 26.0f;
-            fonts_.draw_text_rotated(
-                renderer_, FontWeight::Medium, 22.0f, ng.title,
-                cx + anim_shift, kBandY, kSpineAngleRad,
-                sc.bright_fg.with_alpha(spine_alpha), geom.slice_h - 56.0f);
-        }
-    }
-
     const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
-    Texture card_tex = scene_tex;
-    float focus_x = 0.50f;
-    float focus_y = 0.50f;
-    if (!g.cover_path.empty()) {
-        Texture cov = textures_.get_async(g.cover_path, false, false);
-        if (cov.id) {
-            card_tex = cov;
-            focus_y = 0.35f;
+    // Request the selected cover first, then let its neighbors expand into place.
+    const auto selected = textures_.get_async(g.cover_path, false);
+    const int limit = std::min(geom.side_slots, n_games / 2);
+    for (int d = -limit - 1; d <= limit + 1; ++d) {
+        const float pos = d + game_anim_;
+        const float dist = std::abs(pos);
+        const float alpha = std::clamp(limit + 1 - dist, 0.0f, 1.0f);
+        if (alpha == 0) continue;
+        const int idx = wrap_index(selected_filtered_pos_ + d, n_games);
+        const auto& game = sys.games[filtered_games_[idx]];
+        const Texture cover = d == 0 ? selected : textures_.get_async(game.cover_path, false);
+        const Texture image = cover.id ? cover : scene_tex;
+        const float t = std::min(dist, 1.0f);
+        const float cx = slot_center_x(geom, pos);
+        const float w = std::lerp(geom.card_w, geom.slice_w, t);
+        const float h = std::lerp(geom.card_h, geom.slice_h, t);
+        const float dim = std::min(0.72f, 0.56f * t + 0.08f * std::max(0.0f, dist - 1));
+        renderer_.draw_parallelogram(image.id, image.width, image.height, cx, kBandY, w, h,
+                                    0.5f, cover.id ? 0.35f : sys.def.strip_focus_y,
+                                    1 - dim, 1 - t * 0.25f, alpha, 4 - 3 * t, mix(sc.accent, slat_border, t), well);
+        if (dist > 0.55f) {
+            const float opacity = alpha * std::min(1.0f, (dist - 0.55f) / 0.45f);
+            fonts_.draw_text_rotated(renderer_, FontWeight::Bold, 27, game.title,
+                                     cx, kBandY, kSpineAngleRad, sc.bright_fg.with_alpha(opacity), h - 44);
         }
     }
-
-    renderer_.draw_parallelogram(
-        card_tex.id, card_tex.width, card_tex.height,
-        geom.cx, kBandY, geom.card_w, geom.card_h,
-        focus_x, focus_y,
-        1.0f, 1.0f, 1.0f,
-        3.0f, sc.accent, well);
 
     float slide_y = (1.0f - meta_alpha_) * 8.0f;
     Color bright_col = sc.bright_fg.with_alpha(meta_alpha_);
     Color fg_col = sc.fg.with_alpha(meta_alpha_);
-    Color dot_col = sc.dark_fg.with_alpha(meta_alpha_);
-
-    std::string display_title = g.favorite ? ("★ " + g.title) : g.title;
-    fonts_.draw_text(renderer_, FontWeight::Bold, 48.0f, display_title,
-                     geom.cx, 775.0f + slide_y, bright_col, TextAlign::Center, renderer_.vw() - 120.0f);
+    const float max_width = renderer_.vw() - (g.favorite ? 180 : 120);
+    const float size = fonts_.measure_width(FontWeight::Bold, 56, g.title) <= max_width ? 56 : 42;
+    const auto title = fonts_.ellipsize(FontWeight::Bold, size, g.title, max_width);
+    const float center = geom.cx + (g.favorite ? 32 : 0);
+    if (g.favorite) {
+        const float left = center - fonts_.measure_width(FontWeight::Bold, size, title) / 2;
+        draw_icon(renderer_, kStar, left - 64, kTitleY + slide_y, 40, sc.accent.with_alpha(meta_alpha_));
+    }
+    fonts_.draw_text(renderer_, FontWeight::Bold, size, title,
+                     center, kTitleY + slide_y, bright_col, TextAlign::Center);
 
     std::int64_t now_epoch = static_cast<std::int64_t>(std::time(nullptr));
     std::string rel = format_relative_time(g.last_played, now_epoch);
     std::string left_label = (sys.def.id == "recent" && !g.system_id.empty()) ? g.system_id : sys.def.name;
 
-    fonts_.draw_text(renderer_, FontWeight::Regular, 24.0f, lowercase_ascii(left_label),
-                     geom.cx - 18.0f, 845.0f + slide_y, fg_col, TextAlign::Right, geom.cx - 60.0f);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 24.0f, "·",
-                     geom.cx, 845.0f + slide_y, dot_col, TextAlign::Center);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 24.0f, rel,
-                     geom.cx + 18.0f, 845.0f + slide_y, fg_col, TextAlign::Left, geom.cx - 60.0f);
+    fonts_.draw_text(renderer_, FontWeight::Medium, 28, left_label + "  ·  " + rel,
+                     geom.cx, kDetailsY + slide_y, fg_col, TextAlign::Center, renderer_.vw() - 80);
 }
 
 void RomakaseUi::render_wifi_page(float panel_x, float panel_w) {
@@ -1396,7 +1469,7 @@ void RomakaseUi::render_osk_overlay() {
     Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.25f);
     renderer_.draw_rect(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, well);
     renderer_.draw_rect_outline(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, 1.0f, sc.muted);
-    fonts_.draw_text(renderer_, FontWeight::Medium, 24.0f, osk_text_ + "_",
+    fonts_.draw_text(renderer_, FontWeight::Medium, 24.0f, std::string(osk_text_.size(), '*') + "_",
                      bx + 44.0f, by + 88.0f, sc.bright_fg, TextAlign::Left, box_w - 88.0f);
 
     float key_gap = 8.0f;
@@ -1436,45 +1509,47 @@ void RomakaseUi::render_menu_overlay() {
     const float vw = renderer_.vw();
     float t = menu_anim_;
 
-    renderer_.draw_rect(0.0f, 0.0f, vw, 988.0f, sc.bg.with_alpha(0.72f * t));
+    renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.76f * t));
 
-    float panel_w = std::min(640.0f, vw * 0.82f);
+    float panel_w = std::min(768.0f, vw * 0.82f);
     float panel_x = vw - panel_w * t;
-    renderer_.draw_rect(panel_x, 0.0f, panel_w, GlRenderer::VH, sc.bg);
-    renderer_.draw_rect(panel_x, 0.0f, 2.0f, GlRenderer::VH, sc.accent);
+    renderer_.draw_rect(panel_x, 0, panel_w, kFooterY, sc.bg);
+    renderer_.draw_rect(panel_x, 0, 2, kFooterY, sc.muted);
 
     if (menu_page_ == MenuPage::Wifi || menu_page_ == MenuPage::WifiOsk) {
         render_wifi_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Bluetooth) {
         render_bt_page(panel_x, panel_w);
     } else {
-        fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "SETTINGS",
+        fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Settings",
                          panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-        renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
+        renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
 
-        float row_y = 94.0f;
-        float row_h = 46.0f;
+        float row_y = 104;
+        const float row_h = std::min(52.0f, (kFooterY - row_y - 62) / menu_rows_.size());
 
         for (int i = 0; i < static_cast<int>(menu_rows_.size()); ++i) {
             MenuRowKind kind = menu_rows_[static_cast<size_t>(i)];
             bool focused = (i == menu_cursor_);
 
-            if (kind == MenuRowKind::Volume ||
+            if (kind == MenuRowKind::Scope || (kind == MenuRowKind::Shader && i == 2) ||
+                kind == MenuRowKind::Reboot || kind == MenuRowKind::Volume ||
                 (kind == MenuRowKind::Wifi && i > 0 && menu_rows_[static_cast<size_t>(i - 1)] != MenuRowKind::Volume)) {
-                renderer_.draw_rect(panel_x + 32.0f, row_y + 4.0f, panel_w - 64.0f, 1.0f, sc.muted);
-                row_y += 10.0f;
+                renderer_.draw_rect(panel_x + 36, row_y + 7, panel_w - 72, 2, sc.muted);
+                row_y += 16;
             }
 
             if (focused) {
                 renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
-                renderer_.draw_rect(panel_x + 2.0f, row_y, 5.0f, row_h, sc.accent);
+                renderer_.draw_parallelogram(0, 0, 0, panel_x + 19, row_y + row_h / 2,
+                    8, 24, 0, 0, 1, 1, 1, 0, sc.accent, sc.accent);
             }
 
             float cy = row_y + row_h * 0.5f;
             Color lbl_col = focused ? sc.bright_fg : sc.fg;
-            Color val_col = focused ? sc.accent : sc.dark_fg;
+            Color val_col = focused ? sc.bright_fg : mix(sc.fg, sc.bg, 0.13f);
 
-            fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 20.0f,
+            fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
                              menu_row_label(kind), panel_x + 36.0f, cy, lbl_col, TextAlign::Left);
 
             std::string val = menu_row_value(kind);
@@ -1493,17 +1568,16 @@ void RomakaseUi::render_menu_overlay() {
                     renderer_.draw_rect(sw_x + 38.0f, cy - 8.0f, 16.0f, 16.0f, sc.bright_fg);
                     right_x = sw_x - 14.0f;
                 }
-                fonts_.draw_text(renderer_, FontWeight::Medium, 19.0f, shown,
-                                 right_x, cy, val_col, TextAlign::Right, 260.0f);
+                fonts_.draw_text(renderer_, FontWeight::Medium, 24, shown,
+                                 right_x, cy, val_col, TextAlign::Right, 360);
             }
 
             row_y += row_h;
         }
     }
 
-    renderer_.draw_rect(panel_x + 2.0f, 988.0f, panel_w - 2.0f, 1.0f, sc.muted);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 18.0f, "web drop: " + webdrop_url(),
-                     panel_x + 36.0f, 1031.0f, sc.dark_fg, TextAlign::Left);
+    if (menu_page_ == MenuPage::WifiOsk || menu_page_ == MenuPage::WebDropQr)
+        renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.78f));
 }
 
 void RomakaseUi::render_toast(double now_sec) {
@@ -1511,15 +1585,16 @@ void RomakaseUi::render_toast(double now_sec) {
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
     float alpha = static_cast<float>(std::min(1.0, (toast_until_ - now_sec) * 2.5));
-    float tw = fonts_.measure_width(FontWeight::Medium, 20.0f, toast_text_);
+    const auto message = fonts_.ellipsize(FontWeight::Medium, 24, toast_text_, vw - 120);
+    float tw = fonts_.measure_width(FontWeight::Medium, 24, message);
     float box_w = tw + 44.0f;
-    float box_h = 44.0f;
+    float box_h = 56.0f;
     float bx = vw * 0.5f - box_w * 0.5f;
-    float by = 86.0f;
+    float by = 118.0f;
 
     renderer_.draw_rect(bx, by, box_w, box_h, sc.selection.with_alpha(0.95f * alpha));
     renderer_.draw_rect_outline(bx, by, box_w, box_h, 2.0f, sc.accent.with_alpha(alpha));
-    fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, toast_text_,
+    fonts_.draw_text(renderer_, FontWeight::Medium, 24, message,
                      vw * 0.5f, by + box_h * 0.5f, sc.bright_fg.with_alpha(alpha), TextAlign::Center);
 }
 

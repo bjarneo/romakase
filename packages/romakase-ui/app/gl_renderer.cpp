@@ -110,7 +110,7 @@ void main() {
         float edgeDist = min(distX, distY);
         float borderMix = 1.0 - smoothstep(uBorderPx - 0.45, uBorderPx + 0.45, edgeDist);
         if (borderMix > 0.001) {
-            float outA = max(base.a, uBorderColor.a * borderMix);
+            float outA = max(base.a, uBorderColor.a * borderMix * uOpacity);
             vec3 outRgb = mix(base.rgb, uBorderColor.rgb, borderMix * uBorderColor.a);
             base = vec4(outRgb, outA);
         }
@@ -159,11 +159,11 @@ void main() {
     float x = cell.x;
     float y = cell.y;
 
-    if (y < 7.0 || y > 98.0) {
+    if (y < 9.0 || y > 97.0) {
         discard;
     }
 
-    float edgeV = min(1.0, min((y - 6.0) / 8.0, (99.0 - y) / 8.0));
+    float edgeV = min(1.0, min((y - 8.0) / 8.0, (98.0 - y) / 8.0));
     float nx = (x / 192.0) * 2.0 - 1.0;
     float ny = (y / 108.0) * 2.0 - 1.0;
     float dx = nx * 1.15;
@@ -691,7 +691,7 @@ void GlRenderer::draw_parallelogram_strip(
 
     float v_off = 0.0f, v_span = 1.0f;
     if (tex && tex_w > 0 && tex_h > 0) {
-        float strip_aspect = VW / h;
+        float strip_aspect = vw_ / h;
         float tex_aspect = static_cast<float>(tex_w) / static_cast<float>(tex_h);
         if (tex_aspect < strip_aspect) {
             v_span = tex_aspect / strip_aspect;

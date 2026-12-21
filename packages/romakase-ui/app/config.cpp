@@ -460,12 +460,6 @@ void UserState::record_play(const std::string& system_id, const std::string& fil
     st.play_count += 1;
 }
 
-bool UserState::toggle_favorite(const std::string& system_id, const std::string& filename) {
-    auto& st = games[game_key(system_id, filename)];
-    st.favorite = !st.favorite;
-    return st.favorite;
-}
-
 std::string format_relative_time(std::int64_t epoch_seconds, std::int64_t now_seconds) {
     if (epoch_seconds <= 0) return "new";
     std::int64_t diff = now_seconds - epoch_seconds;
