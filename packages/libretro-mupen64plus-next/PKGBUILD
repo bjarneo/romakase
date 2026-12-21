@@ -1,0 +1,58 @@
+# ARM64 OpenGL ES 3.0 build of libretro-mupen64plus-next for Anbernic H700.
+# Upstream Arch Linux ARM builds this core against desktop OpenGL 3.3 Core,
+# which Mali-G31 Panfrost (OpenGL 3.1 / OpenGL ES 3.1) does not support.
+
+pkgname=libretro-mupen64plus-next
+_commit=15bada85906593376e8fd697f1b0b3af3a20f512
+epoch=1
+pkgver=20261022.205042.g15bada859065
+pkgrel=2
+pkgdesc="Nintendo 64 libretro core (ARM64 OpenGL ES 3.0 build for H700)"
+arch=('aarch64')
+url="https://github.com/libretro/mupen64plus-libretro-nx"
+license=('GPL-2.0-only')
+groups=('libretro')
+depends=(
+  'glibc'
+  'libgcc'
+  'libgl'
+  'libpng'
+  'libretro-core-info'
+  'libstdc++'
+  'minizip'
+  'xxhash'
+  'zlib'
+)
+makedepends=(
+  'mesa'
+  'pkgconf'
+)
+replaces=('libretro-mupen64plus')
+options=('!debug' '!lto')
+source=(
+  "${pkgname}-${_commit}.tar.gz::https://github.com/libretro/mupen64plus-libretro-nx/archive/${_commit}.tar.gz"
+)
+sha256sums=(
+  '0b739581f2610fa6967891a657c749557fa4f7555d6a7e2e3475c9b397302b13'
+)
+
+build() {
+  export CFLAGS+=' -I/usr/include/minizip'
+  export CXXFLAGS+=' -I/usr/include/minizip'
+  make \
+    platform=arm64_cortex_a53_gles3 \
+    HAVE_THR_AL=1 \
+    LLE=1 \
+    SYSTEM_LIBPNG=1 \
+    SYSTEM_MINIZIP=1 \
+    SYSTEM_XXHASH=1 \
+    SYSTEM_ZLIB=1 \
+    GIT_VERSION=" ${_commit:0:8}" \
+    -C "mupen64plus-libretro-nx-${_commit}"
+}
+
+package() {
+  install -Dm 644 \
+    "mupen64plus-libretro-nx-${_commit}/mupen64plus_next_libretro.so" \
+    -t "${pkgdir}/usr/lib/libretro/"
+}

@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <string>
@@ -98,14 +99,20 @@ bool create_gl_window_and_context(const PlayerConfig& cfg,
             int maj = hw.version_major ? static_cast<int>(hw.version_major) : 3;
             int min = hw.version_major ? static_cast<int>(hw.version_minor) : 3;
             attempts.push_back({SDL_GL_CONTEXT_PROFILE_CORE, maj, min, false});
-            attempts.push_back({SDL_GL_CONTEXT_PROFILE_CORE, 3, 3, false});
+            if (maj != 3 || min != 3) {
+                attempts.push_back({SDL_GL_CONTEXT_PROFILE_CORE, 3, 3, false});
+            }
         } else if (hw.context_type == RETRO_HW_CONTEXT_OPENGL) {
             attempts.push_back({SDL_GL_CONTEXT_PROFILE_COMPATIBILITY, 3, 2, false});
             attempts.push_back({SDL_GL_CONTEXT_PROFILE_CORE, 3, 3, false});
-        } else {
+        } else if (hw.context_type == RETRO_HW_CONTEXT_OPENGLES_VERSION) {
             int maj = hw.version_major ? static_cast<int>(hw.version_major) : 3;
             int min = hw.version_major ? static_cast<int>(hw.version_minor) : 0;
             attempts.push_back({SDL_GL_CONTEXT_PROFILE_ES, maj, min, true});
+            if (maj != 3 || min != 0) {
+                attempts.push_back({SDL_GL_CONTEXT_PROFILE_ES, 3, 0, true});
+            }
+        } else {
             attempts.push_back({SDL_GL_CONTEXT_PROFILE_ES, 3, 0, true});
         }
     } else {
@@ -156,6 +163,12 @@ bool create_gl_window_and_context(const PlayerConfig& cfg,
             SDL_GL_DeleteContext(ctx);
             SDL_DestroyWindow(win);
             continue;
+        }
+        if (const char* dbg = std::getenv("ROMAKASE_DEBUG"); dbg && *dbg && std::strcmp(dbg, "0") != 0) {
+            const auto* ver = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+            const auto* ren = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+            std::fprintf(stderr, "romakase-play: GL context ready (%s | %s)\n",
+                         ver ? ver : "unknown", ren ? ren : "unknown");
         }
         out_win = win;
         out_ctx = ctx;
@@ -252,8 +265,25 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             // If HW-render context failed (e.g. headless or limited GPU), retry software fallback.
             if (core.hw_render_enabled()) {
                 std::fprintf(stderr, "romakase-play: HW GL context failed, retrying software renderer\n");
+                // Detect available LLE RSP plugin before unloading mupen64plus_next for Angrylion fallback.
+                std::string n64_sw_rsp;
+                if (cfg.system_id == "n64" || cfg.core_name == "mupen64plus_next") {
+                    for (const auto& opt : core.options()) {
+                        if (opt.key != "mupen64plus-rsp-plugin") continue;
+                        for (const auto& [val, lbl] : opt.values) {
+                            if (val == "parallel") { n64_sw_rsp = "parallel"; break; }
+                            if (val == "cxd4" && n64_sw_rsp.empty()) n64_sw_rsp = "cxd4";
+                        }
+                    }
+                }
                 core.unload();
                 cfg.core_options["beetle_psx_hw_renderer"] = "software";
+                if (cfg.system_id == "n64" || cfg.core_name == "mupen64plus_next") {
+                    cfg.core_options["mupen64plus-rdp-plugin"] = "angrylion";
+                    if (!n64_sw_rsp.empty()) {
+                        cfg.core_options["mupen64plus-rsp-plugin"] = n64_sw_rsp;
+                    }
+                }
                 if (!core.load(cfg, false, err) || !create_gl_window_and_context(cfg, core, window, gl_ctx, is_gles)) {
                     std::fprintf(stderr, "romakase-play: failed to initialize GL context: %s\n", err.c_str());
                     exit_code = 1;
@@ -323,8 +353,9 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         if (cfg.autosave) {
             if (hw) video.begin_hw_core_frame();
             core.run_frame();
+            const bool loaded_auto = states.load_auto();
             if (hw) video.end_hw_core_frame();
-            if (states.load_auto()) {
+            if (loaded_auto) {
                 show_toast("Resumed auto-save", 1.8);
             }
         }
@@ -418,7 +449,10 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
         auto do_save_state = [&](int dw, int dh) {
             std::string serr;
-            if (states.save_slot(active_slot, serr)) {
+            if (hw) video.begin_hw_core_frame();
+            bool saved = states.save_slot(active_slot, serr);
+            if (hw) video.end_hw_core_frame();
+            if (saved) {
                 render_clean_frame_for_capture(dw, dh);
                 video.save_thumbnail(states.slot_thumb_path(active_slot), dw, dh, 320);
                 pause_menu.refresh_slot_preview();
@@ -430,7 +464,10 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
         auto do_load_state = [&]() {
             std::string lerr;
-            if (states.load_slot(active_slot, lerr)) {
+            if (hw) video.begin_hw_core_frame();
+            bool loaded = states.load_slot(active_slot, lerr);
+            if (hw) video.end_hw_core_frame();
+            if (loaded) {
                 audio.flush();
                 show_toast("Loaded state (slot " + std::to_string(active_slot) + ")");
             } else {
@@ -692,7 +729,9 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         // Clean shutdown while GL context is still current!
         states.save_battery_saves(true);
         if (cfg.autosave && max_frames == 0) {
+            if (hw) video.begin_hw_core_frame();
             states.save_auto();
+            if (hw) video.end_hw_core_frame();
         }
 
         if (max_frames > 0) {

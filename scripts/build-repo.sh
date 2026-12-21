@@ -38,13 +38,17 @@ trap 'rm -rf "$TMP"' EXIT
 
 # --- Discover packages and their local dependencies -------------------------
 
+HOST_ARCH="$(uname -m)"
 declare -A LOCAL_DEPS=()
 ALL=()
 for dir in "$PKG_SRC"/*/; do
   name="$(basename "$dir")"
   [[ -f "$dir/PKGBUILD" ]] || continue
-  ALL+=("$name")
   (cd "$dir" && makepkg --printsrcinfo) >"$TMP/$name.srcinfo"
+  if ! grep -qE "^[[:space:]]*arch = (any|${HOST_ARCH})$" "$TMP/$name.srcinfo"; then
+    continue
+  fi
+  ALL+=("$name")
 done
 
 for name in "${ALL[@]}"; do

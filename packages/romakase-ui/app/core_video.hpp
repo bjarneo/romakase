@@ -110,6 +110,13 @@ private:
     unsigned hw_fbo_w_ = 0;
     unsigned hw_fbo_h_ = 0;
 
+    // Saved core GL bindings restored before each HW core frame so frontend/HUD draws never corrupt glsm caches.
+    GLint saved_tex0_2d_ = 0;
+    GLint saved_array_buf_ = 0;
+    GLint saved_elem_buf_ = 0;
+    GLint saved_sampler0_ = 0;
+    bool has_saved_core_gl_ = false;
+
     // Presentation geometry + lazily compiled shader programs
     GLuint vao_ = 0;
     GLuint vbo_ = 0;

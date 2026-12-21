@@ -95,7 +95,8 @@ stage_repo() {
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
         base-devel cmake pkgconf git python python-yaml \
-        sdl2 extra/mesa freetype2 libarchive libwebp libpng libjpeg-turbo libsndfile >/dev/null
+        sdl2 extra/mesa freetype2 libarchive libwebp libpng libjpeg-turbo libsndfile \
+        minizip xxhash zlib >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/h700/repo
@@ -130,6 +131,7 @@ stage_repo() {
       build_as_builder romakase-theme
       build_as_builder romakase-games
       build_as_builder romakase-ui
+      build_as_builder libretro-mupen64plus-next
       chown -R "$HOST_UID:$HOST_GID" /src/out/h700/repo
     '
 }

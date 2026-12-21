@@ -168,6 +168,7 @@ void CoreVideo::shutdown() {
     sw_tex_w_ = sw_tex_h_ = 0;
     hw_fbo_w_ = hw_fbo_h_ = 0;
     has_frame_ = false;
+    has_saved_core_gl_ = false;
     gl_state_dirty_ = true;
     verts_dirty_ = true;
     vp_dirty_ = true;
@@ -401,11 +402,26 @@ void CoreVideo::begin_hw_core_frame() {
     glBindFramebuffer(GL_FRAMEBUFFER, hw_fbo_);
     glUseProgram(0);
     glBindVertexArray(0);
+    if (has_saved_core_gl_) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(saved_tex0_2d_));
+        glBindSampler(0, static_cast<GLuint>(saved_sampler0_));
+        glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(saved_array_buf_));
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLuint>(saved_elem_buf_));
+    }
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     gl_state_dirty_ = true;
 }
 
 void CoreVideo::end_hw_core_frame() {
+    // Save mutable GL bindings that our frontend/HUD modify so cached-state cores (GLideN64 glsm) stay coherent.
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &saved_tex0_2d_);
+    glGetIntegerv(GL_SAMPLER_BINDING, &saved_sampler0_);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &saved_array_buf_);
+    glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING, &saved_elem_buf_);
+    has_saved_core_gl_ = true;
+
     // Isolate all mutable GL state a 3D core (GLideN64 / Beetle PSX) may have modified.
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -422,6 +438,8 @@ void CoreVideo::end_hw_core_frame() {
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glUseProgram(0);
     gl_state_dirty_ = true;
 }
@@ -734,6 +752,14 @@ void CoreVideo::present(int win_w, int win_h, uint64_t frame_count) {
     }
 
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (use_hw) {
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glUseProgram(0);
+        bound_prog_ = 0;
+        bound_tex_ = 0;
+    }
 }
 
 bool CoreVideo::save_screenshot(const std::string& path, int win_w, int win_h) const {

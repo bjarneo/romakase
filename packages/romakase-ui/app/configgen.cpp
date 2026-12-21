@@ -341,7 +341,10 @@ bool resolve_player_config(const std::string& system_id,
             resolved.core_options["beetle_psx_hw_renderer"] = "software";
         }
         if (system_id == "n64") {
-            resolved.core_options["mupen64plus-43screensize"] = "640x480";
+            resolved.core_options["mupen64plus-43screensize"] = "320x240";
+            resolved.core_options["mupen64plus-HybridFilter"] = "False";
+            resolved.core_options["mupen64plus-MaxTxCacheSize"] = "1500";
+            resolved.core_options["mupen64plus-FrameDuping"] = "True";
         }
     } else {
         if (system_id == "psx" && !resolved.core_options.count("beetle_psx_hw_renderer")) {

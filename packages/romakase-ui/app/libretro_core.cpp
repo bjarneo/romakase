@@ -9,6 +9,7 @@
 #include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
+#include <time.h>
 
 namespace fs = std::filesystem;
 
@@ -17,6 +18,41 @@ namespace rk {
 LibretroCore* LibretroCore::active_ = nullptr;
 
 namespace {
+
+constexpr unsigned kRetroEnvGetClearAllThreadWaitsCb = (3u | 0x800000u);
+
+retro_time_t cb_perf_get_time_usec() {
+    struct timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<retro_time_t>(ts.tv_sec) * 1000000 + static_cast<retro_time_t>(ts.tv_nsec / 1000);
+}
+
+retro_perf_tick_t cb_perf_get_counter() {
+    struct timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<retro_perf_tick_t>(ts.tv_sec) * 1000000000ULL + static_cast<retro_perf_tick_t>(ts.tv_nsec);
+}
+
+uint64_t cb_perf_get_cpu_features() {
+    uint64_t cpu = 0;
+#if defined(__aarch64__)
+    cpu |= RETRO_SIMD_ASIMD | RETRO_SIMD_NEON;
+#elif defined(__ARM_NEON)
+    cpu |= RETRO_SIMD_NEON;
+#elif defined(__x86_64__)
+    cpu |= RETRO_SIMD_MMX | RETRO_SIMD_SSE | RETRO_SIMD_SSE2 | RETRO_SIMD_CMOV;
+#endif
+    return cpu;
+}
+
+void cb_perf_register(struct retro_perf_counter*) {}
+void cb_perf_start(struct retro_perf_counter*) {}
+void cb_perf_stop(struct retro_perf_counter*) {}
+void cb_perf_log() {}
+
+bool cb_clear_all_thread_waits(unsigned, void*) {
+    return true;
+}
 
 std::string trim(const std::string& s) {
     size_t a = 0;
@@ -295,15 +331,22 @@ void LibretroCore::hw_context_destroy() {
 }
 
 void LibretroCore::unload() {
-    if (game_loaded_ && fn_unload_game_) {
+    // Hardware-rendered cores (such as mupen64plus_next) expect context_reset() before
+    // unload_game()/deinit(). If GL context creation failed before context_reset() ran,
+    // calling deinit() invokes uninitialized graphics plugins and crashes.
+    const bool safe_core_teardown = (!hw_render_enabled_ || hw_context_live_);
+
+    if (safe_core_teardown && game_loaded_ && fn_unload_game_) {
         fn_unload_game_();
     }
     game_loaded_ = false;
 
-    if (inited_ && fn_deinit_) {
+    if (safe_core_teardown && inited_ && fn_deinit_) {
         fn_deinit_();
     }
     inited_ = false;
+    hw_render_enabled_ = false;
+    hw_context_live_ = false;
 
     loaded_rom_.cleanup();
 
@@ -753,6 +796,23 @@ bool LibretroCore::handle_environment(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE: {
             if (!data) return false;
             static_cast<retro_log_callback*>(data)->log = &LibretroCore::cb_log;
+            return true;
+        }
+        case RETRO_ENVIRONMENT_GET_PERF_INTERFACE: {
+            if (!data) return false;
+            auto* cb = static_cast<retro_perf_callback*>(data);
+            cb->get_time_usec = &cb_perf_get_time_usec;
+            cb->get_cpu_features = &cb_perf_get_cpu_features;
+            cb->get_perf_counter = &cb_perf_get_counter;
+            cb->perf_register = &cb_perf_register;
+            cb->perf_start = &cb_perf_start;
+            cb->perf_stop = &cb_perf_stop;
+            cb->perf_log = &cb_perf_log;
+            return true;
+        }
+        case kRetroEnvGetClearAllThreadWaitsCb: {
+            if (!data) return false;
+            *static_cast<retro_environment_t*>(data) = &cb_clear_all_thread_waits;
             return true;
         }
         case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE: {
