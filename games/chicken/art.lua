@@ -70,7 +70,9 @@ function art.landscape(cam, t, sx, sy)
       for blade = 0, 3 do sprite(17, x, 120, t*.72+blade*math.pi/2) end
     end
   end
-  box({1,.74,.69,.13}, 0, 92, 400, 100)
+  for strip = 1, 6 do
+    box({1,.74,.69,strip*.02}, 0, 84+6*strip, 400, strip == 6 and 72 or 6)
+  end
   g.setColor(.81,.82,.9)
   scroll(images.orchard, cam*.66)
   g.setColor(1,1,1)

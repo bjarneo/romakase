@@ -31,71 +31,9 @@ local popups = {}
 local rings = {}
 local impacts = {}
 local ground_bodies = {}
-local sfx = {}
+local audio = require('audio')
 local prev_btn = {}
 local active_pad = nil
-
--- ---------------------------------------------------------------------------
--- Procedural PCM Sound Synthesizer (zero external audio files needed)
--- ---------------------------------------------------------------------------
-local function gen_sound(dur, fn)
-  local rate = 22050
-  local n = math.floor(rate * dur)
-  local sd = love.sound.newSoundData(n, rate, 16, 1)
-  for i = 0, n - 1 do
-    local s = math.max(-1, math.min(1, fn(i / rate, i / n)))
-    sd:setSample(i, s * 0.6)
-  end
-  return love.audio.newSource(sd, "static")
-end
-
-local function init_audio()
-  sfx.bok = gen_sound(0.14, function(sec, p)
-    local f = 320 + math.sin(p * math.pi) * 420 - p * 140
-    local env = (1 - p) * math.min(1, p * 18)
-    return (math.sin(2 * math.pi * f * sec) > 0 and 0.6 or -0.6) * env
-  end)
-  sfx.flap = gen_sound(0.08, function(sec, p)
-    return (math.random() * 2 - 1) * (1 - p) * 0.35 + math.sin(2 * math.pi * (240 + p * 180) * sec) * (1 - p) * 0.25
-  end)
-  sfx.dash = gen_sound(0.18, function(sec, p)
-    local f = 520 * (1 - p * 0.65)
-    return ((math.sin(2 * math.pi * f * sec) > 0 and 0.5 or -0.5) + (math.random() * 2 - 1) * 0.35) * (1 - p)
-  end)
-  sfx.wood = gen_sound(0.16, function(sec, p)
-    local f = 140 * (1 - p * 0.5)
-    return ((math.random() * 2 - 1) * 0.7 + math.sin(2 * math.pi * f * sec) * 0.5) * (1 - p) ^ 1.5
-  end)
-  sfx.glass = gen_sound(0.22, function(sec, p)
-    local f1 = 2200 + math.sin(sec * 90) * 600
-    local f2 = 3400 - p * 1200
-    return ((math.sin(2 * math.pi * f1 * sec) + math.sin(2 * math.pi * f2 * sec)) * 0.35 + (math.random() * 2 - 1) * 0.4) * (1 - p) ^ 1.2
-  end)
-  sfx.boom = gen_sound(0.45, function(sec, p)
-    local f = 95 * (1 - p * 0.8)
-    return ((math.random() * 2 - 1) * 0.85 + math.sin(2 * math.pi * f * sec) * 0.9) * (1 - p) ^ 1.4
-  end)
-  sfx.boing = gen_sound(0.24, function(sec, p)
-    local f = 180 + math.sin(p * math.pi * 3) * 120 + p * 260
-    return math.sin(2 * math.pi * f * sec) * (1 - p) * 0.8
-  end)
-  sfx.rage = gen_sound(0.42, function(sec, p)
-    local f = 220 + p * 660 + math.sin(sec * 50) * 45
-    return (math.sin(2 * math.pi * f * sec) > 0 and 0.65 or -0.65) * (1 - p * 0.4)
-  end)
-  sfx.win = gen_sound(0.65, function(sec, p)
-    local notes = {523.25, 659.25, 783.99, 1046.5}
-    local f = notes[math.min(4, math.floor(p * 4) + 1)]
-    return (math.sin(2 * math.pi * f * sec) > 0 and 0.55 or -0.55) * (1 - p * 0.5)
-  end)
-end
-
-local function play_sfx(src, pitch)
-  if not src then return end
-  local clone = src:clone()
-  clone:setPitch(pitch or (0.92 + math.random() * 0.18))
-  clone:play()
-end
 
 -- ---------------------------------------------------------------------------
 -- Particles, Feathers, Shockwaves, Floating Popups
@@ -140,6 +78,9 @@ end
 local function award(pts, x, y, label, col)
   local mult = (rage_t > 0) and 2 or 1
   combo = math.min(20, combo + 1)
+  if combo > 1 and combo % 4 == 0 then
+    audio.play('combo', 2 ^ ((combo/4-3) / 6))
+  end
   combo_t = 2.6
   local total = pts * mult + (combo > 2 and combo * 10 or 0)
   score = score + total
@@ -155,7 +96,7 @@ local function award(pts, x, y, label, col)
       shake = math.max(shake, 8)
       add_ring(player.body:getX(), player.body:getY(), 80, {1, 0.2, 0.65})
       add_popup(player.body:getX(), player.body:getY() - 22, "PUNK RAGE!", {1, 0.2, 0.65})
-      play_sfx(sfx.rage, 1.0)
+      audio.play('rage', 1.0)
     end
   end
   add_popup(x, y - 6, label or ("+" .. total), col)
@@ -206,29 +147,29 @@ local function wreck_prop(p)
     award(150, px, py, "BOOM!", {1, 0.45, 0.15})
   elseif p.kind == "glass" then
     spawn_splinters(px, py, {0.72, 0.95, 1}, 14, 210)
-    play_sfx(sfx.glass)
+    audio.play('glass')
     award(80, px, py, "SHATTER!", {0.7, 0.95, 1})
   elseif p.kind == "farmer" then
     spawn_splinters(px, py, {0.95, 0.78, 0.3}, 12, 220)
     spawn_feathers(px, py, 6, 0.5)
-    play_sfx(sfx.bok, 0.75)
+    audio.play('bok', 0.75)
     award(200, px, py, "PUNTED!", {1, 0.35, 0.7})
   elseif p.kind == "trophy" then
     explode_at(px, py, 140, 520)
     award(1000, px, py, "COOP WRECKED!", {1, 0.9, 0.2})
     state = "win"
-    play_sfx(sfx.win, 1.0)
+    audio.finish()
   elseif p.kind == "hay" then
     spawn_splinters(px, py, {0.95, 0.8, 0.28}, 12, 175)
-    play_sfx(sfx.wood, 1.2)
+    audio.play('wood', 1.2)
     award(60, px, py, "HAY!", {1, 0.85, 0.3})
   elseif p.kind == "milk" then
     spawn_splinters(px, py, {0.96, 0.98, 1}, 10, 160)
-    play_sfx(sfx.glass, 1.3)
+    audio.play('glass', 1.3)
     award(75, px, py, "SPLASH!", {0.95, 0.98, 1})
   else
     spawn_splinters(px, py, {0.78, 0.52, 0.26}, 12, 190)
-    play_sfx(sfx.wood)
+    audio.play('wood')
     award(70, px, py, "SMASH!", {1, 0.8, 0.35})
   end
   p.body:destroy()
@@ -241,7 +182,7 @@ explode_at = function(x, y, radius, force)
   add_ring(x, y, radius * 0.6, {1, 0.95, 0.4})
   spawn_splinters(x, y, {1, 0.4, 0.1}, 18, 280)
   spawn_splinters(x, y, {1, 0.9, 0.3}, 12, 220)
-  play_sfx(sfx.boom)
+  audio.play('boom')
 
   local chain = {}
   for _, p in ipairs(props) do
@@ -422,7 +363,7 @@ local function handle_player_hit(other, vx, vy)
     player.slam = false
     player.sqx, player.sqy = 0.65, 1.45
     shake = math.max(shake, 4)
-    play_sfx(sfx.boing)
+    audio.play('boing')
     add_popup(other.body:getX(), other.body:getY() - 14, "BOING!", {0.4, 1, 0.6})
     return
   end
@@ -433,7 +374,7 @@ local function handle_player_hit(other, vx, vy)
       other.body:applyLinearImpulse(player.facing * 260, -240)
       other.body:applyAngularImpulse(player.facing * 180)
       shake = math.max(shake, 5)
-      play_sfx(sfx.bok, 1.2)
+      audio.play('bok', 1.2)
       add_popup(other.body:getX(), other.body:getY() - 14, "BOK!", {1, 0.3, 0.7})
     else
       wreck_prop(other)
@@ -502,10 +443,11 @@ function love.load()
   canvas = love.graphics.newCanvas(VW, VH)
   local saved = love.filesystem.read("best.txt")
   if saved then best = tonumber(saved) or 0 end
-  init_audio()
+  audio.load()
   art.load()
-  local pads = love.joystick.getJoysticks()
-  if #pads > 0 then active_pad = pads[1] end
+  for _, pad in ipairs(love.joystick.getJoysticks()) do
+    if pad:isGamepad() then active_pad = pad break end
+  end
   build_world()
 end
 
@@ -535,7 +477,7 @@ function love.update(dt)
     if p_jump or p_dash or love.keyboard.isDown("return") then
       build_world()
       state = "play"
-      play_sfx(sfx.bok, 1.1)
+      audio.start()
     end
     return
   end
@@ -547,7 +489,7 @@ function love.update(dt)
     if p_jump or p_dash then
       build_world()
       state = "play"
-      play_sfx(sfx.bok, 1.1)
+      audio.start()
     end
   end
 
@@ -564,6 +506,7 @@ function love.update(dt)
   if rage_t > 0 then rage_t = math.max(0, rage_t - dt) end
 
   if state == "play" then
+    audio.update(dt, rage_t > 0)
     local px, py = player.body:getX(), player.body:getY()
     local vx, vy = player.body:getLinearVelocity()
 
@@ -608,14 +551,14 @@ function love.update(dt)
         player.slam = false
         player.sqx, player.sqy = 0.72, 1.35
         spawn_feathers(px, py + 6, 4, 0.35)
-        play_sfx(sfx.bok, 1.15)
+        audio.play('bok', 1.15)
       elseif player.flap_cd <= 0 then
         player.body:setLinearVelocity(vx, math.min(vy, -145))
         player.flap_cd = 0.16
         player.slam = false
         player.sqx, player.sqy = 1.25, 0.8
         spawn_feathers(px, py + 4, 3, 0.5)
-        play_sfx(sfx.flap)
+        audio.play('flap')
       end
     end
 
@@ -628,7 +571,7 @@ function love.update(dt)
       shake = math.max(shake, 3)
       spawn_feathers(px, py, 6, 0.8)
       add_ring(px, py, 24, {1, 0.2, 0.65})
-      play_sfx(sfx.dash)
+      audio.play('dash')
     end
 
     -- Egg-Bomb Ground Slam!
@@ -637,7 +580,7 @@ function love.update(dt)
       player.dash_t = 0
       player.body:setLinearVelocity(vx * 0.2, 460)
       player.sqx, player.sqy = 0.65, 1.5
-      play_sfx(sfx.bok, 0.7)
+      audio.play('slam')
     end
 
     -- Squash/stretch recovery
@@ -657,8 +600,8 @@ function love.update(dt)
     end
 
     step_world(dt)
-    if player.body:getY() < 30 then
-      player.body:setY(30)
+    if player.body:getY() < 54 then
+      player.body:setY(54)
       player.body:setLinearVelocity(player.body:getLinearVelocity(), 0)
     end
 
