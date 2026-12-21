@@ -1,4 +1,10 @@
 local gear = {}
+gear.mounts={
+  {name='Bay Horse',stage=0,speed=35,charge=465,cooldown=1.2,damage=.8,skill='Gallop',effect='Long charge through foes'},
+  {name='Dire Wolf',stage=5,speed=45,charge=395,cooldown=.85,damage=1,skill='Pounce',effect='Fast charge recovery'},
+  {name='War Boar',stage=10,speed=20,charge=375,cooldown=1.65,damage=1.1,skill='Gore',effect='Stun foes on impact'},
+  {name='Nightmare',stage=20,speed=40,charge=445,cooldown=1.5,damage=1.6,skill='Soul Ride',effect='Heal 3 per foe struck'}
+}
 gear.regions = {
   {'BRIAR VALE','THE STAG','sky','The levy took our grain. Break their toll gate.'},
   {'COPPER PASS','CINDER MAUL','sunset','The smiths hide a seal in the pass.'},

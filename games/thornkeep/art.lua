@@ -103,24 +103,38 @@ function art.scene(cam,t,r)
   for i=-1,8 do
     local px=i*64-floor(cam*.63)%64
     local n=i+floor(cam*.63/64)
-    if r==3 or r==4 or r==1 and n%5<2 then pine(px,154,46+n*17%36,r) end
+    if r==3 or r==4 or r==1 and n%5<2 then pine(px,136,46+n*17%36,r) end
   end
   g.setColor(1,1,1)
   if r==4 then g.setColor(.7,.88,1) elseif r==5 then g.setColor(1,.45,.25) end
-  if r==6 or r==2 then box('312b48',0,151,400,10) else scroll('meadow',cam,147) end
+  if r==6 or r==2 then box('312b48',0,130,400,10) else scroll('meadow',cam,127) end
   local stone=({'b96547','995053','3c5d72','839abb','74415a','504269'})[r]
   local rim=({'e49360','d27554','668d94','d7f3ff','cb6150','876690'})[r]
-  box('59324b',0,158,400,67)
-  for row=0,7 do
+  box('59324b',0,138,400,87)
+  for row=0,10 do
     for col=0,18 do
       local a=col*24-(floor(cam)+row%2*12)%24
-      local b=159+row*8
+      local b=139+row*8
       local n=(floor((a+cam)/12)*13+row*7)%5
       box(stone,a,b,23,7)
       box(rim,a+1,b,21,2)
       box('5e3654',a+3+n*3,b+4,4,1,.5)
     end
   end
+  if r==1 or r==3 or r==4 then
+    local grass=r==1 and '86ae41' or r==3 and '37736a' or 'b7cfea'
+    box(grass,0,138,400,87)
+    for i=0,400 do
+      local x=i+floor(cam)
+      local a=151+floor(sin(x*.036)*6+sin(x*.43)*2)
+      local h=48+floor(sin(x*.081)*4)
+      box(stone,i,a,1,h+5) box(rim,i,a+2,1,h)
+      if x%4==0 then box(stone,i,a+5+x*23%37,2,1) end
+      if x%7==0 then box(stone,i,a+9+x*19%31,4,2,.58) end
+      if x%9==0 then box(ink,i,a-4,3,2,.28) box(gold,i,a-6,2,2) end
+    end
+  end
+  g.push() g.translate(0,-20)
   for i=-1,3 do
     local a=i*140-floor(cam)%140
     box(ink,a,111,4,44) box('f9c479',a+1,111,1,42)
@@ -133,6 +147,7 @@ function art.scene(cam,t,r)
     end
     box(gold,a+11,121,2,10) box(gold,a+8,124,8,2)
   end
+  g.pop()
   if sky=='moon' then box('241762',0,0,400,225,.44)
   elseif sky=='sunset' then box('e43f41',0,0,400,225,.18)
   elseif r==4 then box('aceaff',0,0,400,225,.3) end
@@ -201,6 +216,77 @@ local function weapon(id,angle)
   end
   g.pop()
 end
+local coats={
+  {'622c39','af5431','ed9850','392035'},
+  {'313359','727caa','cddcf5','242344'},
+  {'4b2533','884336','dd8661','352341'},
+  {'231b3b','49356b','9a69bd','fc4a33'}
+}
+local horse={
+  '..##....##.........','..#m#..#h#.........','..#hm##hm###.......',
+  '.#bbbhhhmmm##......','#bbbhmmmwmmmd#.....','#bbhmm##wmmmd#.....',
+  '#bbmmm#gwmmmm##....','#bbhmmmmwmmmhmm#...','#bhhmmdmmwmmhmmm#..',
+  '#bhmmmd#mmwmmdd#d#.','#bhmmd#.##gggddmd#.','#hmmmd#...#dddddd#.',
+  '#hmmdd#....######..','#hmmdd#............','#mmmd#.............'}
+local wolf={
+  '.##.....##..........','.#h#...#mh#.........','.#mh###mmh#.........',
+  '#hhmmmmmmm##........','.##mbbbmmmh#........','#hmmmd#rg#hm######..',
+  '.#hmmm###mmhhhhhhb#.','#hddmmmmmhhwwwwbb#..','.##dmhhhww######....',
+  '..#ddmhww#ww#w#.....','...#dmhwwwwww#......','....#########.......'}
+local boar={
+  '...#######.........','..#bbhhbhb##.......','.##bbbbbbbb##...#..',
+  '#hm#hhhhhhmmd#.#w#.','.#hmmmmmmmmmd##w#..','.#mmmd###mmmd#ww#..',
+  '#hmmmd#rg#mmmw######','#hmmmm###mmmww#hhhm#','#hmmmdmmmmwww#m#mm##',
+  '.#ddmdmmmmwwmm#mm#m#','..#dddmmmmmmmd#####.','...##dddddddd#......','.....########.......'}
+local function steed(e,t)
+  local id=e.mount
+  local coat=coats[id]
+  local p={['#']=ink,d=coat[1],m=coat[2],h=coat[3],b=coat[4],w=white,g=gold,r=red}
+  local horseBody=id==1 or id==4
+  local gallop=(e.roll or 0)>0
+  local stride=e.walk and sin(t*(gallop and 28 or 17)) or 0
+  local lift=horseBody and 11 or 8
+  local bob=floor(math.abs(stride)*2+sin(t*4)*.6)
+  tint(ink,.38) g.ellipse('fill',0,0,21,3)
+  for side=-1,1,2 do
+    for layer=-1,1,2 do
+      local swing=stride*side*layer
+      local x=side*11+layer*2
+      local foot=x+floor(swing*5)
+      local y=-3-floor(math.max(0,swing)*4)
+      box(ink,x-3,-lift-4,7,8) box(layer==1 and p.m or p.d,x-2,-lift-4,5,6)
+      local length=math.max(1,lift+y-1)
+      for j=0,length do
+        local a=x+(foot-x)*j/length
+        box(ink,a-2,-lift+1+j,5,3) box(layer==1 and p.h or p.d,a-1,-lift+1+j,3,2)
+      end
+      box(ink,foot-2,y,7,4) box(id==4 and red or p.d,foot-1,y,5,2)
+    end
+  end
+  g.translate(0,-lift-bob)
+  for i=0,13 do
+    local y=-12+floor(i*(horseBody and .9 or .38)+sin(t*7+i*.19)*2)
+    box(ink,-14-i,y,3,6) box(p.b,-14-i,y+1,2,4)
+    if id==4 then box(gold,-14-i,y+1,2,1) end
+  end
+  for i=-16,16 do
+    local d=math.max(0,math.abs(i)-12)
+    box(ink,i,-14+d,1,16-d*2) box(p.d,i,-13+d,1,13-d*2)
+    box(p.m,i,-13+d,1,10-d*2) box(p.h,i,-13+d,1,2)
+  end
+  if horseBody then
+    for i=0,13 do
+      local x=7+floor(i*.4)
+      box(ink,x,-10-i,10,3) box(p.m,x+1,-10-i,8,2) box(p.b,x,-10-i,3,2)
+      if id==4 then box(red,x-2-floor(sin(i+t*13)*2),-10-i,5,1) end
+    end
+    sprite(horse,p,11,-25)
+    if id==4 then box(red,18,-19,2,1) end
+  else sprite(id==2 and wolf or boar,p,10,-19) end
+  box(ink,-10,-15,20,15) box(gold,-9,-14,18,13) box('205096',-8,-14,16,12)
+  box('40d9ef',-7,-13,14,2) box('743045',-9,-16,18,3)
+  g.translate(-2,-6)
+end
 function art.knight(e,t,scale)
   local a=gear.armor[e.armor]
   local c=e.hero and '29ecff' or e.boss and gold or red
@@ -209,16 +295,17 @@ function art.knight(e,t,scale)
   g.push() g.translate(floor(e.x),floor(e.y))
   local z=scale or (e.boss and 1.45 or 1)
   g.scale(z*e.dir,z)
-  tint(ink,.44) g.ellipse('fill',0,-1,15,3)
-  if e.roll and e.roll>0 then
+  if e.mount then steed(e,t)
+  else tint(ink,.44) g.ellipse('fill',0,-1,15,3) end
+  if not e.mount and e.roll and e.roll>0 then
     g.translate(0,-17)
     g.rotate(-e.roll*math.pi*2/.18)
     g.scale(.84)
     g.translate(0,17)
   end
-  local step=e.walk and sin(t*18) or 0
-  for d=-1,1,2 do
-    local x,y=d*5-4+floor(step*d*3),-7-math.max(0,floor(step*d*3))
+  local step=not e.mount and e.walk and sin(t*18) or 0
+  for d=e.mount and 1 or -1,1,2 do
+    local x,y=e.mount and -2 or d*5-4+floor(step*d*3),-7-math.max(0,floor(step*d*3))
     box(ink,x,y,9,7) box(p.d,x+1,y,6,5) box(p.l,x+1,y+3,7,2)
   end
   g.translate(0,math.floor(sin(t*5)+math.abs(step)*2))
@@ -245,9 +332,16 @@ function art.knight(e,t,scale)
     end
     box(c,-10,-15,3,8) box(c,-13,-13,9,2)
   end
-  local strike=(e.swing or 0)>0
-  g.translate(strike and 15 or 10,-13)
-  weapon(e.weapon,gear.weapons[e.weapon][5]>100 and 0 or strike and 1.65 or e.wind and -.65 or .38)
+  local progress=math.max(0,e.swing or 0)/.17
+  local extension=math.sin(progress*math.pi)
+  local angle=.38
+  if (e.parry or 0)>0 then angle=-.48
+  elseif progress>0 then
+    local arc=e.reverse and progress or 1-progress
+    angle=.38+extension*(.6+arc*(e.heavy and 2.1 or 1.4))
+  end
+  g.translate(10+floor(extension*(e.heavy and 10 or 6)),-13)
+  weapon(e.weapon,gear.weapons[e.weapon][5]>100 and 0 or angle)
   box(ink,-3,-3,7,7) box(p.l,-2,-2,5,4) box(p.w,-2,-2,4,1)
   g.pop()
 end
