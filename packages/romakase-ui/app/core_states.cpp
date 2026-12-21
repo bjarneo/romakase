@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sys/stat.h>
+#include <zlib.h>
 
 namespace fs = std::filesystem;
 
@@ -15,16 +16,75 @@ namespace rk {
 namespace {
 constexpr size_t kMaxRewindStateBytes = 8 * 1024 * 1024;
 constexpr size_t kMaxRunaheadStateBytes = 4 * 1024 * 1024;
+constexpr size_t kMaxStateFileBytes = 64 * 1024 * 1024;
 
-bool is_state_compatible(const PlayerConfig& cfg, const std::vector<uint8_t>& bytes, std::string& reason) {
+uint32_t read_le32(const uint8_t* p) {
+    return static_cast<uint32_t>(p[0]) |
+           (static_cast<uint32_t>(p[1]) << 8) |
+           (static_cast<uint32_t>(p[2]) << 16) |
+           (static_cast<uint32_t>(p[3]) << 24);
+}
+
+uint64_t read_le64(const uint8_t* p) {
+    return static_cast<uint64_t>(read_le32(p)) |
+           (static_cast<uint64_t>(read_le32(p + 4)) << 32);
+}
+
+// Transparently decompress RetroArch #RZIPv1# chunked zlib savestates so users
+// migrating an existing /userdata/states directory keep their save states.
+bool try_decompress_rzip(std::vector<uint8_t>& bytes, std::string& reason) {
+    if (bytes.size() < 20 || std::memcmp(bytes.data(), "#RZIPv\x01#", 8) != 0) {
+        return true; // Not an RZIP file.
+    }
+    const uint32_t chunk_sz = read_le32(bytes.data() + 8);
+    const uint64_t total_sz = read_le64(bytes.data() + 12);
+    if (chunk_sz == 0 || chunk_sz > 4u * 1024u * 1024u ||
+        total_sz == 0 || total_sz > kMaxStateFileBytes) {
+        reason = "invalid RZIP savestate header";
+        return false;
+    }
+
+    std::vector<uint8_t> out;
+    out.resize(static_cast<size_t>(total_sz));
+    size_t in_pos = 20;
+    size_t out_pos = 0;
+
+    while (out_pos < out.size()) {
+        if (in_pos + 4 > bytes.size()) {
+            reason = "truncated RZIP savestate";
+            return false;
+        }
+        const uint32_t comp_len = read_le32(bytes.data() + in_pos);
+        in_pos += 4;
+        if (comp_len == 0 || in_pos + comp_len > bytes.size()) {
+            reason = "corrupt RZIP savestate chunk";
+            return false;
+        }
+        uLongf dst_len = static_cast<uLongf>(std::min<size_t>(chunk_sz, out.size() - out_pos));
+        if (uncompress(out.data() + out_pos, &dst_len, bytes.data() + in_pos, comp_len) != Z_OK || dst_len == 0) {
+            reason = "failed decompressing RZIP savestate";
+            return false;
+        }
+        in_pos += comp_len;
+        out_pos += static_cast<size_t>(dst_len);
+    }
+
+    bytes = std::move(out);
+    return true;
+}
+
+bool prepare_state_bytes(const PlayerConfig& cfg, std::vector<uint8_t>& bytes, std::string& reason) {
     if (bytes.empty()) {
         reason = "state file is empty";
         return false;
     }
-    // Reject compressed legacy RetroArch/frontend savestates (#RZIP, gzip, zstd) so
+    if (!try_decompress_rzip(bytes, reason)) {
+        return false;
+    }
+    // Reject unknown compressed formats (e.g. gzip, zstd, newer RZIP versions) so
     // cores expecting raw retro_unserialize buffers never hang or corrupt memory.
-    if (bytes.size() >= 8 && std::memcmp(bytes.data(), "#RZIPv", 6) == 0) {
-        reason = "compressed legacy RetroArch savestate is incompatible";
+    if (bytes.size() >= 6 && std::memcmp(bytes.data(), "#RZIPv", 6) == 0) {
+        reason = "unsupported RZIP savestate version";
         return false;
     }
     if (bytes.size() >= 2 && bytes[0] == 0x1fu && bytes[1] == 0x8bu) {
@@ -214,7 +274,7 @@ bool CoreStates::load_slot(int slot, std::string& err) {
         err = "slot " + std::to_string(slot) + " is empty";
         return false;
     }
-    if (!is_state_compatible(cfg_, bytes, err)) {
+    if (!prepare_state_bytes(cfg_, bytes, err)) {
         std::fprintf(stderr, "romakase-play: skipping %s: %s\n", path.c_str(), err.c_str());
         return false;
     }
@@ -246,7 +306,7 @@ bool CoreStates::load_auto() {
     std::vector<uint8_t> bytes;
     if (!read_file(path, bytes)) return false;
     std::string reason;
-    if (!is_state_compatible(cfg_, bytes, reason)) {
+    if (!prepare_state_bytes(cfg_, bytes, reason)) {
         std::fprintf(stderr, "romakase-play: skipping auto-state %s: %s\n", path.c_str(), reason.c_str());
         return false;
     }

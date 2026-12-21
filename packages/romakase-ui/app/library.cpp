@@ -175,6 +175,8 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             fs::path p = entry.path();
             std::string fname = p.filename().string();
             if (fname.empty() || fname[0] == '.') continue;
+            std::error_code sz_ec;
+            if (fs::file_size(p, sz_ec) == 0 && !sz_ec) continue;
             std::string ext = to_lower(p.extension().string());
             if (allowed.find(ext) == allowed.end()) continue;
             if (ext == ".cue" || ext == ".m3u") has_cue_or_m3u = true;

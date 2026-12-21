@@ -344,6 +344,10 @@ bool resolve_player_config(const std::string& system_id,
         if (system_id == "n64") {
             resolved.core_options["mupen64plus-43screensize"] = "320x240";
             resolved.core_options["mupen64plus-HybridFilter"] = "False";
+            resolved.core_options["mupen64plus-BilinearMode"] = "standard";
+            resolved.core_options["mupen64plus-EnableCopyColorToRDRAM"] = "Off";
+            resolved.core_options["mupen64plus-EnableCopyDepthToRDRAM"] = "Off";
+            resolved.core_options["mupen64plus-EnableLODEmulation"] = "False";
             resolved.core_options["mupen64plus-MaxTxCacheSize"] = "1500";
             resolved.core_options["mupen64plus-FrameDuping"] = "True";
         }

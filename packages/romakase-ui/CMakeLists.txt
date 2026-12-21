@@ -15,6 +15,7 @@ pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
 pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive)
+pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
 
 add_executable(romakase-ui
     app/main.cpp
@@ -63,6 +64,7 @@ target_link_libraries(romakase-ui PRIVATE
     PkgConfig::JPEG
     PkgConfig::SNDFILE
     PkgConfig::LIBARCHIVE
+    PkgConfig::ZLIB
     ${CMAKE_DL_LIBS}
     Threads::Threads
 )
