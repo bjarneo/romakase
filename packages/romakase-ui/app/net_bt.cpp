@@ -83,6 +83,28 @@ std::string get_lan_ip() {
     return best;
 }
 
+std::string get_mdns_host() {
+    char buf[128] = {};
+    if (gethostname(buf, sizeof(buf) - 1) != 0) return "romakase.local";
+    buf[sizeof(buf) - 1] = '\0';
+    std::string host(buf);
+    while (!host.empty() && (host.back() == '\n' || host.back() == '\r' || host.back() == ' ' || host.back() == '.')) {
+        host.pop_back();
+    }
+    if (host.empty() || host == "localhost" || host == "localhost.localdomain") {
+        return "romakase.local";
+    }
+    constexpr const char* kSuffix = ".local";
+    if (host.size() > 6 && host.compare(host.size() - 6, 6, kSuffix) == 0) {
+        return host;
+    }
+    if (size_t dot = host.find('.'); dot != std::string::npos) {
+        host.resize(dot);
+    }
+    if (host.empty() || host == "localhost") return "romakase.local";
+    return host + kSuffix;
+}
+
 int read_battery_percent(bool& out_charging) {
     out_charging = false;
     namespace fs = std::filesystem;

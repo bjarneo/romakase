@@ -105,8 +105,8 @@ On the first boot, Romakase grows its data partition to fill the drive. It
 also creates one ROM folder for each supported system. Then `romakase-ui`
 starts.
 
-The PC's host name is `romakase`. Ethernet needs no settings. To use Wi-Fi,
-see [Settings](#settings).
+The PC host name is `romakase`, and mDNS advertises it as `romakase.local`.
+Ethernet needs no settings. To use Wi-Fi, see [Settings](#settings).
 
 ### 4. Add games
 
@@ -119,8 +119,8 @@ three ways:
 
 | Method | How |
 |---|---|
-| Web Drop (browser) | Open `http://romakase` (or `http://<ip>` shown in the `START` menu) from any phone or computer, then drag and drop files. |
-| SSH / scp | `scp game.sfc romakase@romakase:/userdata/roms/snes/` (password `romakase`) |
+| Web Drop | Open `http://romakase.local` or the IP address in `START` > `Upload games` from any phone or computer, then drag files in. |
+| SSH and SCP | `scp game.sfc romakase@romakase.local:/userdata/roms/snes/` with password `romakase`. |
 | Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot Romakase once first, so SHARE has grown and the folders exist. |
 
 `romakase-ui` watches `/userdata/roms/` with `inotify`, so new games appear
@@ -139,8 +139,16 @@ passes this directory to every libretro core.
 |---|---|
 | User | `romakase` |
 | Password | `romakase` |
-| SSH | on, password login allowed, root login off |
-| Web Drop (`http://romakase`) | on, browser upload to `/userdata` on the local network |
+| SSH | on, password and key login allowed, root login off |
+| Web Drop (`http://romakase.local`) | on, browser upload to `/userdata` on the local network |
+
+To set up passwordless SSH across reboots and OS updates, copy your public key once:
+
+```sh
+ssh-copy-id romakase@romakase.local
+```
+
+Romakase stores user SSH keys in `/userdata/system/ssh-user` and mounts that folder at `/home/romakase/.ssh`.
 
 The `romakase` user can use `sudo`. To change the password, log in over SSH
 and run:
@@ -375,7 +383,7 @@ the next boot:
 | `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
 | `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
 | `system.ssh.enabled` | `1` | SSH server |
-| `system.webdrop.enabled` | `1` | browser upload portal at `http://romakase` |
+| `system.webdrop.enabled` | `1` | browser upload portal at `http://romakase.local` |
 | `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or press **START > wi-fi** in the UI) |
 
 You can configure Wi-Fi and Bluetooth controllers directly from the **START**
@@ -426,6 +434,7 @@ system/core-options/  per-core libretro options saved from the Game Menu
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
 system/ssh            SSH host keys       (bind-mounted to /etc/ssh/host_keys)
+system/ssh-user       SSH user keys       (bind-mounted to /home/romakase/.ssh)
 readme.txt            a short guide for users
 ```
 
@@ -497,6 +506,16 @@ romakase-update --rollback             # swap the current and .prev sets
 An update bundle is the `out/update/` folder from a build. It holds
 `vmlinuz-linux`, `initramfs-romakase.img`, `romakase.sfs`, `SHA256SUMS` and
 `romakase-release`.
+
+To update over the local network, serve `out/update/` over HTTP and run `romakase-update` over SSH:
+
+```sh
+# On your computer
+python3 -m http.server 8000 --directory out/update
+
+# From another terminal on your computer
+ssh romakase@romakase.local 'romakase-update http://<computer-ip>:8000/ && sudo systemctl reboot'
+```
 
 The update runs in this order:
 

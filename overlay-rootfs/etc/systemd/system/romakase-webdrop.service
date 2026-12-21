@@ -1,5 +1,5 @@
 [Unit]
-Description=Romakase browser upload portal (http://romakase)
+Description=Romakase browser upload portal (http://romakase.local)
 After=network.target romakase-userdata-init.service
 
 [Service]

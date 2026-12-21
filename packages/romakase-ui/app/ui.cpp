@@ -194,10 +194,11 @@ std::string RomakaseUi::scene_path(const std::string& scene_name) const {
 }
 
 std::string RomakaseUi::webdrop_url() const {
-    return lan_ip_.empty() ? "http://romakase" : ("http://" + lan_ip_);
+    return lan_ip_.empty() ? ("http://" + mdns_host_) : ("http://" + lan_ip_);
 }
 
 void RomakaseUi::refresh_qr() {
+    mdns_host_ = get_mdns_host();
     encode_qr_code(webdrop_url(), webdrop_qr_);
 }
 
@@ -1337,9 +1338,12 @@ void RomakaseUi::render_qr_modal() {
                      vw * 0.5f, by + 44.0f, sc.bright_fg, TextAlign::Center);
     render_qr_box(vw * 0.5f, by + 278.0f, 380.0f);
     fonts_.draw_text(renderer_, FontWeight::Bold, 28, webdrop_url(),
-                     vw * 0.5f, by + 506, sc.accent, TextAlign::Center);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 24, "Scan to upload ROMs or BIOS files.",
-                     vw * 0.5f, by + 552, sc.fg, TextAlign::Center);
+                     vw * 0.5f, by + 506, sc.accent, TextAlign::Center, box_w - 48.0f);
+    std::string subtitle = lan_ip_.empty()
+        ? "Scan to upload ROMs or BIOS files."
+        : ("Scan or open http://" + mdns_host_);
+    fonts_.draw_text(renderer_, FontWeight::Regular, 24, subtitle,
+                     vw * 0.5f, by + 552, sc.fg, TextAlign::Center, box_w - 48.0f);
 }
 
 void RomakaseUi::render_empty_state() {

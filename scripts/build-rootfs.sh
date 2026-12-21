@@ -114,6 +114,7 @@ chmod 0755 /home/romakase
 
 # Bind-mount targets for state kept on SHARE (see /etc/fstab).
 install -d -m 0700 /etc/NetworkManager/system-connections /var/lib/bluetooth /etc/ssh/host_keys
+install -d -m 0700 -o romakase -g romakase /home/romakase/.ssh
 install -d -m 0755 /userdata
 
 # Pre-generate systems.list so romakase-userdata-init creates every ROM folder
@@ -292,9 +293,10 @@ EOF
 umount "$ROOTFS"
 
 log "enabling services"
+ln -sf ../run/systemd/resolve/stub-resolv.conf "$ROOTFS/etc/resolv.conf"
 systemctl --root="$ROOTFS" set-default multi-user.target
 systemctl --root="$ROOTFS" enable \
-  NetworkManager.service bluetooth.service systemd-timesyncd.service \
+  NetworkManager.service systemd-resolved.service bluetooth.service systemd-timesyncd.service \
   romakase-firstboot-grow.service romakase-userdata-init.service romakase-system-setup.service
 # The root is reset every boot, so "first boot" would be every boot.
 # sshd/webdrop are started by romakase-system-setup when enabled in romakase.conf;
