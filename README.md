@@ -657,12 +657,17 @@ The tools in `overlay-rootfs/usr/local/bin/`:
 
 Romakase builds on the work of these projects:
 
-- **Linear system logos** (CC BY-NC-SA): monochrome white system logos
-  rasterized into `packages/romakase-theme/logos/` and tinted live to the
-  active colour scheme.
 - **[RetroArch](https://www.retroarch.com/) and libretro cores**: the emulator
   front end and the cores listed in [Supported systems](#supported-systems).
   Each core keeps its own licence.
+- **[TIC-80](https://tic80.com/)** (MIT): the fantasy computer libretro core
+  that runs the built-in Romakase original games.
+- **[SDL2](https://www.libsdl.org/)** (zlib), **FreeType**, **libwebp**,
+  **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries powering
+  `romakase-ui`.
+- **Linear system logos** (CC BY-NC-SA): monochrome white system logos
+  rasterized into `packages/romakase-theme/logos/` and tinted live to the
+  active colour scheme.
 - **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the UI font.
   SIL Open Font License (OFL).
 - **[Omarchy](https://omarchy.org)**: the design language, the theme picker
