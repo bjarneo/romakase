@@ -4,6 +4,8 @@
 set -euo pipefail
 
 U=/userdata
+OWNER=romakase:romakase
+OWNER=romakase:romakase
 
 install -d -o romakase -g romakase \
   "$U/roms" "$U/bios" "$U/saves" "$U/states" "$U/screenshots" "$U/media" \
@@ -32,4 +34,57 @@ fi
 
 if [[ ! -f "$U/readme.txt" ]]; then
   install -m 0644 -o romakase -g romakase /usr/share/romakase/userdata-readme.txt "$U/readme.txt"
+fi
+
+# Sync built-in Romakase games into /userdata/roms/romakase as symlinks so
+# updates add or retire games cleanly while user-added files stay untouched.
+GAMES_SRC=/usr/share/romakase/games
+if [[ -d "$GAMES_SRC" ]]; then
+  ROM_DIR="$U/roms/romakase"
+  install -d -o romakase -g romakase "$ROM_DIR"
+  for link in "$ROM_DIR"/*.tic; do
+    [[ -L "$link" ]] || continue
+    target="$(readlink "$link")"
+    if [[ "$target" == "$GAMES_SRC/"* && ! -e "$link" ]]; then
+      rm -f "$link"
+    fi
+  done
+  for cart in "$GAMES_SRC"/*.tic; do
+    [[ -f "$cart" ]] || continue
+    dest="$ROM_DIR/$(basename "$cart")"
+    if [[ ! -e "$dest" || -L "$dest" ]]; then
+      ln -sfn "$cart" "$dest"
+      chown -h "$OWNER" "$dest"
+    fi
+  done
+
+  if [[ -f "$GAMES_SRC/gamelist.xml" ]]; then
+    GL_FILE="$ROM_DIR/gamelist.xml"
+    if [[ ! -f "$GL_FILE" ]] || grep -q 'Managed by romakase-games' "$GL_FILE"; then
+      if ! cmp -s "$GAMES_SRC/gamelist.xml" "$GL_FILE" 2>/dev/null; then
+        install -m 0644 -o romakase -g romakase "$GAMES_SRC/gamelist.xml" "$GL_FILE.new"
+        mv "$GL_FILE.new" "$GL_FILE"
+      fi
+    fi
+  fi
+
+  if [[ -d "$GAMES_SRC/screenshots" ]]; then
+    SHOT_DIR="$U/media/romakase/screenshots"
+    install -d -o romakase -g romakase "$SHOT_DIR"
+    for link in "$SHOT_DIR"/*.png; do
+      [[ -L "$link" ]] || continue
+      target="$(readlink "$link")"
+      if [[ "$target" == "$GAMES_SRC/screenshots/"* && ! -e "$link" ]]; then
+        rm -f "$link"
+      fi
+    done
+    for shot in "$GAMES_SRC/screenshots"/*.png; do
+      [[ -f "$shot" ]] || continue
+      dest="$SHOT_DIR/$(basename "$shot")"
+      if [[ ! -e "$dest" || -L "$dest" ]]; then
+        ln -sfn "$shot" "$dest"
+        chown -h "$OWNER" "$dest"
+      fi
+    done
+  fi
 fi

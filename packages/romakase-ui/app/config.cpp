@@ -98,6 +98,8 @@ int find_scheme_index(const std::string& id) {
 const std::vector<SystemDef>& all_systems() {
     // Primary ring order matches DESIGN.md and Hero.astro; regional aliases follow.
     static const std::vector<SystemDef> kSystems = {
+        {"romakase", "Romakase", "sushi-bar", "romakase", 0.45f, 0.50f, "tic80", "crt", false,
+         {".tic"}},
         {"snes", "Super Nintendo", "dusk-lake", "snes", 0.50f, 0.55f, "snes9x", "crt", false,
          {".sfc", ".smc", ".swc", ".fig", ".bs", ".st", ".zip", ".7z"}},
         {"megadrive", "Mega Drive", "ruins", "megadrive", 0.62f, 0.50f, "genesis_plus_gx", "crt", false,

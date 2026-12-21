@@ -323,18 +323,28 @@ def es_systems(args):
 
     root = ET.Element("systemList")
     root.append(ET.Comment(" Managed by romakase-configgen --es-systems. Remove this line to take ownership. "))
-    for name in systems:
+    for name, spec in systems.items():
         node = bundled.get(name)
-        if node is None:
+        if node is not None:
+            out = ET.SubElement(root, "system")
+            for tag in ("name", "fullname", "path", "extension"):
+                ET.SubElement(out, tag).text = node.findtext(tag)
+            ET.SubElement(out, "command", label="Romakase (omakase)").text = (
+                f"/usr/local/bin/romakase-configgen --system {name} --rom %ROM%")
+            for tag in ("platform", "theme"):
+                ET.SubElement(out, tag).text = node.findtext(tag)
+        elif isinstance(spec, dict) and spec.get("extension"):
+            out = ET.SubElement(root, "system")
+            ET.SubElement(out, "name").text = name
+            ET.SubElement(out, "fullname").text = str(spec.get("fullname", name))
+            ET.SubElement(out, "path").text = str(spec.get("path", f"%ROMPATH%/{name}"))
+            ET.SubElement(out, "extension").text = str(spec["extension"])
+            ET.SubElement(out, "command", label="Romakase (omakase)").text = (
+                f"/usr/local/bin/romakase-configgen --system {name} --rom %ROM%")
+            ET.SubElement(out, "platform").text = str(spec.get("platform", name))
+            ET.SubElement(out, "theme").text = str(spec.get("theme", name))
+        else:
             print(f"romakase-configgen: ES-DE does not know system '{name}', skipping", file=sys.stderr)
-            continue
-        out = ET.SubElement(root, "system")
-        for tag in ("name", "fullname", "path", "extension"):
-            ET.SubElement(out, tag).text = node.findtext(tag)
-        ET.SubElement(out, "command", label="Romakase (omakase)").text = (
-            f"/usr/local/bin/romakase-configgen --system {name} --rom %ROM%")
-        for tag in ("platform", "theme"):
-            ET.SubElement(out, tag).text = node.findtext(tag)
 
     ET.indent(root, space="    ")
     xml = '<?xml version="1.0"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
