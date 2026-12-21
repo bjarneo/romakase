@@ -24,7 +24,7 @@ Use `love.load`, `love.update` and `love.draw` for a standalone game. Use the Lu
 Set a unique `t.identity` in `conf.lua`. Store progress with `love.filesystem`.
 The launcher sets `XDG_DATA_HOME` to `/userdata/saves/romakase` for original games.
 
-Chicken uses its own renderer and physics. The four other games share `games/studio.lua` for graphics, sound, controls and progress.
+Lava Chicken uses its own renderer and physics. It keeps the `chicken` package name and save directory. Four games share `games/studio.lua` for graphics, sound, controls and progress.
 `games/arcade.lua` manages acts, menus and music for Duel Tanks, Maki Stack and Neon Drift.
 The packer includes these files in each archive. Each game runs independently.
 
@@ -36,3 +36,15 @@ Support Escape as an alternative. Check both the 640 by 480 handheld layout and 
 
 The four games that use `studio.lua` map arrows to movement, Z and X to actions, S to the special action and P to pause.
 Duel Tanks maps player two to I, J, K and L for movement, N or M for fire and H for reflection.
+
+### Lava Chicken
+
+Use Left and Right to select a world. Press Z to start Wild Worlds, X for Story or S for Arcade.
+The gamepad equivalents are A, B and X.
+
+In Wild Worlds, press Z to flap. Hold X to dash. Press Down in the air to slam.
+Press C for Lava Roar. The gamepad equivalents are A, B, Down and Y.
+Press P or Start to pause.
+
+Dash through the titan's mark or use Lava Roar near it. Two counters earn the titan's help against the guardian.
+The chicken revives once per attempt. The game saves each world's best score in `worlds.txt`.

@@ -1,4 +1,4 @@
--- CHICKEN: Punk Naughty Chicken World-Wrecker (LÖVE 2D + Box2D)
+-- Lava Chicken
 -- 16-bit pixel-art canvas (400x225) with wild rigid-body physics chaos.
 
 local VW, VH = 400, 225
@@ -10,6 +10,8 @@ local canvas
 local world
 local state = 'title'
 local story = require('story')
+local Wild,realms=require 'wild',require 'realms'
+local wild,selection,records=nil,1,{}
 local run
 local checkpoint, bank, retries = 1, 0, 0
 local page_time = 0
@@ -66,6 +68,7 @@ local function spawn_feathers(x, y, n, pink_chance)
 end
 
 local function spawn_splinters(x, y, col, n, spd)
+  if wild then n=math.min(math.ceil(n*.65),180-#splinters) end
   for _ = 1, n do
     local a = math.random() * math.pi * 2
     local v = (0.35 + math.random() * 0.85) * (spd or 180)
@@ -88,7 +91,7 @@ local function award(pts, x, y, label, col)
   combo_t = 2.6
   local total = pts * mult + (combo > 2 and combo * 10 or 0)
   score = score + total
-  if not run and score > best then
+  if not run and not wild and score > best then
     best = score
     pcall(love.filesystem.write, "best.txt", tostring(best))
   end
@@ -99,7 +102,7 @@ local function award(pts, x, y, label, col)
       chaos = 0
       shake = math.max(shake, 8)
       add_ring(player.body:getX(), player.body:getY(), 80, {1, 0.2, 0.65})
-      add_popup(player.body:getX(), player.body:getY() - 22, "PUNK RAGE!", {1, 0.2, 0.65})
+      add_popup(player.body:getX(), player.body:getY() - 22, wild and 'PHOENIX RAGE!' or 'PUNK RAGE!', {1, 0.2, 0.65})
       audio.play('rage', 1.0)
     end
   end
@@ -180,6 +183,7 @@ local function wreck_prop(p)
 end
 
 explode_at = function(x, y, radius, force)
+  if wild then wild:blast(x,y,radius) end
   shake = math.max(shake, 10)
   hitstop = math.max(hitstop, 0.035)
   add_ring(x, y, radius, {1, 0.45, 0.15})
@@ -304,14 +308,16 @@ local function build_world()
   if world then world:destroy() end
   love.physics.setMeter(32)
   world = love.physics.newWorld(0, 680, true)
-  world_width = run and run.level.width or 4400
+  world_width = wild and wild.width or run and run.level.width or 4400
   props, splinters, feathers, popups, rings, ground_bodies = {}, {}, {}, {}, {}, {}
   score, combo, combo_t, chaos, rage_t, wrecked, total_props = run and bank or 0, 0, 0, 0, 0, 0, 0
   hitstop, shake = 0, 0
   add_static_box(-40, GROUND_Y, world_width + 120, 80, 'ground')
   add_static_box(-30, -200, 30, 420, 'wall')
   add_static_box(world_width, -200, 40, 420, 'wall')
-  if run then
+  if wild then
+    wild:build(add_static_box,add_crate_tower,add_prop)
+  elseif run then
     story.build(run, add_static_box, add_crate_tower, add_prop)
   else
     build_arcade()
@@ -336,7 +342,7 @@ local function build_world()
   -- Keep the impact velocity. Box2D locks the world until the step ends.
   impacts = {}
   local function pass_ledge(a,b)
-    if not run then return false end
+    if not run and not wild then return false end
     local other = a == player.fix and b or b == player.fix and a
     if not other or other:getUserData().kind ~= 'ledge' then return false end
     local _, vy = player.body:getLinearVelocity()
@@ -372,7 +378,12 @@ local function handle_player_hit(other, vx, vy)
     if player.slam then
       player.slam = false
       player.sqx, player.sqy = 1.55, 0.55
-      explode_at(player.body:getX(), player.body:getY() + 8, 92, 340)
+      local powered=wild and rage_t>0
+      explode_at(player.body:getX(), player.body:getY() + 8, powered and 132 or 92, powered and 490 or 340)
+      if wild then
+        player.dash_cd=0
+        for d=-1,1,2 do wild:fire(player.body:getX(),181,d*300,0,true,true) end
+      end
     end
     return
   end
@@ -437,7 +448,10 @@ local function is_down(act)
   elseif act == "dash" then
     return love.keyboard.isDown("x", "lshift") or (pad and (pad:isGamepadDown("b") or pad:isGamepadDown("rightshoulder")))
   elseif act == "slam" then
+    if wild then return love.keyboard.isDown('s') or (pad and pad:isGamepadDown('x')) end
     return love.keyboard.isDown("s", "c") or (pad and (pad:isGamepadDown("x") or pad:isGamepadDown("y")))
+  elseif act == 'roar' then
+    return love.keyboard.isDown('c') or (pad and pad:isGamepadDown('y'))
   elseif act == 'accept' then
     return love.keyboard.isDown('return')
   elseif act == 'pause' then
@@ -466,6 +480,10 @@ function love.load()
   canvas = love.graphics.newCanvas(VW, VH)
   local saved = love.filesystem.read("best.txt")
   if saved then best = tonumber(saved) or 0 end
+  for value in (love.filesystem.read('worlds.txt') or ''):gmatch('%d+') do
+    records[#records+1]=tonumber(value)
+  end
+  for i=1,#Wild.maps do records[i]=records[i] or 0 end
   audio.load()
   art.load()
   for _, pad in ipairs(love.joystick.getJoysticks()) do
@@ -489,7 +507,7 @@ function love.joystickremoved(j)
 end
 
 local function title()
-  run, state, cam_x, shake = nil, 'title', 0, 0
+  wild,run, state, cam_x, shake = nil,nil, 'title', 0, 0
   audio.start(false,true)
 end
 
@@ -501,7 +519,12 @@ end
 local function start_level()
   build_world()
   state='play'
-  audio.start(run and run.index == 4)
+  audio.start(wild and selection%2==1 or run and run.index == 4)
+end
+
+local function start_wild()
+  wild=Wild.new(selection,{award=award,chips=spawn_splinters,popup=add_popup,ring=add_ring,impact=explode_at})
+  start_level()
 end
 
 local function advance()
@@ -529,16 +552,23 @@ function love.update(dt)
   local p_jump = just_pressed("jump")
   local p_dash = just_pressed("dash")
   local p_slam = just_pressed("slam")
+  local p_roar = just_pressed('roar')
   local accept = just_pressed('accept')
   local pause = just_pressed('pause')
   local p_down = just_pressed('down')
+  local left,right=just_pressed('left'),just_pressed('right')
 
   if state == "title" then
     cam_x = cam_x + 15 * dt
-    if p_jump or accept then
+    if left or right then
+      selection=(selection-1+(left and -1 or 1))%#Wild.maps+1
+      audio.play('tap')
+    elseif p_jump or accept then
+      start_wild()
+    elseif p_dash then
       run = story.new(checkpoint)
       show_page()
-    elseif p_dash then
+    elseif p_slam then
       start_level()
     end
     return
@@ -567,10 +597,17 @@ function love.update(dt)
     return
   end
 
+  if state=='worldclear' then
+    if p_dash then title()
+    elseif p_jump or accept then selection=selection%#Wild.maps+1 start_wild() end
+    return
+  end
+
   if state == 'failed' or state == 'paused' then
     if p_dash then title()
     elseif p_jump or accept or pause then
       if state=='failed' then
+        if wild then start_wild() return end
         retries=retries+1
         run=story.new(checkpoint)
         start_level()
@@ -590,6 +627,12 @@ function love.update(dt)
     if p_jump or accept then start_level(); return end
   end
 
+  if wild then
+    if p_roar then player.roarQueued=true end
+    if p_dash then player.dashBuffer=.13 end
+    if p_jump then player.jumpQueued=true end
+    if p_slam or p_down then player.slamQueued=true end
+  end
   if hitstop > 0 then
     hitstop = hitstop - dt
     return
@@ -603,7 +646,12 @@ function love.update(dt)
   if rage_t > 0 then rage_t = math.max(0, rage_t - dt) end
 
   if state == "play" then
-    audio.update(dt, rage_t > 0)
+    if wild then
+      p_roar,p_jump,p_slam=player.roarQueued,player.jumpQueued,player.slamQueued
+      player.roarQueued,player.jumpQueued,player.slamQueued=nil,nil,nil
+      player.dashBuffer=math.max(0,(player.dashBuffer or 0)-dt)
+    end
+    audio.update(dt, rage_t > 0 or wild and wild.form~=nil)
     local px, py = player.body:getX(), player.body:getY()
     local vx, vy = player.body:getLinearVelocity()
 
@@ -622,9 +670,11 @@ function love.update(dt)
     -- Movement
     local move = (is_down("right") and 1 or 0) - (is_down("left") and 1 or 0)
     local max_spd = (rage_t > 0) and 250 or 185
+    if wild and wild.form==2 then max_spd=265 end
     if player.dash_t > 0 then
       player.dash_t = player.dash_t - dt
-      player.body:setLinearVelocity(player.facing * 380, vy * 0.25)
+      local speed=wild and rage_t>0 and 455 or 380
+      player.body:setLinearVelocity(player.facing * speed, wild and vy<0 and vy or vy*.25)
       if math.random() < 0.65 then spawn_feathers(px - player.facing * 8, py, 1, 0.7) end
     else
       if move ~= 0 then
@@ -650,7 +700,7 @@ function love.update(dt)
         spawn_feathers(px, py + 6, 4, 0.35)
         audio.play('bok', 1.15)
       elseif player.flap_cd <= 0 then
-        player.body:setLinearVelocity(vx, math.min(vy, -145))
+        player.body:setLinearVelocity(vx, math.min(vy, wild and wild.form==3 and -222 or -145))
         player.flap_cd = 0.16
         player.slam = false
         player.sqx, player.sqy = 1.25, 0.8
@@ -660,9 +710,12 @@ function love.update(dt)
     end
 
     -- Punk Dash-Ram!
-    if p_dash and player.dash_cd <= 0 then
+    local chain=wild and (player.dashBuffer>0 or is_down('dash') and not player.slam) and player.dash_t<=0
+    local startedDash=(p_dash or chain) and player.dash_cd<=0
+    if startedDash then
+      player.dashBuffer=0
       player.dash_t = 0.2
-      player.dash_cd = 0.42
+      player.dash_cd = wild and (rage_t>0 and .31 or .38) or .42
       player.slam = false
       player.sqx, player.sqy = 1.45, 0.68
       shake = math.max(shake, 3)
@@ -703,7 +756,22 @@ function love.update(dt)
       player.body:setLinearVelocity(player.body:getLinearVelocity(), 0)
     end
 
-    if run then
+    if wild then
+      local hadRevive=wild.revive
+      local result=wild:update(player,dt,slamming,rage_t>0,startedDash,p_roar)
+      if hadRevive and not wild.revive then rage_t,chaos=6,0 end
+      if result=='failed' then
+        state,shake='failed',0
+        audio.scene()
+        return
+      elseif result=='clear' then
+        records[selection]=math.max(records[selection],score)
+        love.filesystem.write('worlds.txt',table.concat(records,' '))
+        state,shake='worldclear',0
+        audio.finish()
+        return
+      end
+    elseif run then
       local result = story.update(run,player,dt,player.dash_t>0,slamming,smash_target)
       if run.health <= 0 then
         state='failed'
@@ -757,9 +825,12 @@ function love.draw()
   g.setCanvas(canvas)
   local sx = math.floor((math.random() - 0.5) * shake + 0.5)
   local sy = math.floor((math.random() - 0.5) * shake + 0.5)
-  art.landscape(cam_x, t, sx, sy, run and run.index)
+  if wild or state=='title' then
+    local map=wild and wild:realm() or selection
+    realms.scene(map,cam_x,wild and wild.time or t,sx,sy,wild and wild.titan,wild and player.body:getX())
+  else art.landscape(cam_x, t, sx, sy, run and run.index) end
   if state == 'title' then
-    art.title(t, best, active_pad, checkpoint)
+    realms.title(selection,t,active_pad,checkpoint,best,records)
   elseif state == 'scene' then
     art.scene(run,page_time,active_pad)
   elseif state == 'ending' then
@@ -768,7 +839,9 @@ function love.draw()
     g.push()
     g.translate(-math.floor(cam_x) + sx, sy)
     for _, ledge in ipairs(ground_bodies) do
-      if ledge.kind == 'ledge' then art.ledge(ledge) end
+      if ledge.kind == 'ledge' and ledge.x+ledge.w>cam_x-8 and ledge.x<cam_x+VW+8 then
+        if wild then realms.ledge(ledge,wild:realm()) else art.ledge(ledge) end
+      end
     end
     for _, prop in ipairs(props) do
       if not prop.dead and math.abs(prop.body:getX() - cam_x - VW / 2) < VW / 2 + 40 then
@@ -776,13 +849,17 @@ function love.draw()
       end
     end
     if run then art.mission(run,player) end
+    if wild then realms.actors(wild,cam_x) end
     art.effects(splinters, feathers, rings)
-    if not run or math.floor(run.immune*12)%2 == 0 then art.hero(player, t, rage_t) end
-    art.popups(popups)
+    local immune=wild and wild.immune or run and run.immune or 0
+    if wild or math.floor(immune*12)%2 == 0 then art.hero(player,wild and wild.time or t,rage_t,wild) end
+    art.popups(popups,wild and player)
     g.pop()
-    art.hud(score, combo, chaos, rage_t, wrecked, total_props, run)
+    art.hud(score, combo, chaos, rage_t, wrecked, total_props, run,wild)
+    if wild then realms.hud(wild,player,active_pad) end
+    if state=='worldclear' then realms.clear(wild,score,active_pad) end
     if state == 'win' then art.win(score, wrecked, total_props, active_pad) end
-    if state == 'paused' or state == 'failed' then art.menu(state,active_pad) end
+    if state == 'paused' or state == 'failed' then art.menu(state,active_pad,wild) end
   end
   g.setCanvas()
   local ww, wh = g.getDimensions()

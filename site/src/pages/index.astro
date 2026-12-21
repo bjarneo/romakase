@@ -16,7 +16,7 @@ const releases = 'https://github.com/bjarneo/romakase/releases/latest';
 
 const handheld = asset('docs/anbernic-h700/');
 const screens = [
-  ['Game picker', 'gamelist-view', 'Chicken and its four neighbours in the native game picker.'],
+  ['Game picker', 'gamelist-view', 'Lava Chicken and its neighbours in the native game picker.'],
   ['First boot', 'system-view', 'The night storefront spans the screen on first boot.'],
   ['Systems', 'library', 'The launcher shows each system that has games in your library.'],
   ['Handheld', 'handheld', 'Omarchy Dash selected at 640 × 480, the resolution of the RG35XX Pro.'],
@@ -24,7 +24,7 @@ const screens = [
 ];
 const games = [
   ['Omarchy Dash', 'ember', 'Slow time and help Nori bring the last train home. Find three tickets for a second ending.'],
-  ['Chicken', 'chicken', 'Smash crates, rescue Pip and face the Mayor in a four-act adventure. Chase a high score in Arcade mode.'],
+  ['Lava Chicken', 'chicken', 'Unleash Lava Roar across eight wild worlds. Counter a titan twice and it fights the guardian with you.'],
   ['Duel Tanks', 'duel-tanks', 'Escort a water convoy through four arenas. Reflect incoming shells or challenge a friend.'],
   ['Maki Stack', 'maki-stack', 'Run four shifts at a family sushi bar. Clear rows to fill orders and earn tips.'],
   ['Neon Drift', 'neon-drift', 'Guide six ships home through four boss battles. Use a pulse to clear enemy fire.'],
@@ -45,7 +45,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 ---
 <Base
   title="Romakase | Retro gaming OS for PCs and handhelds"
-  description="Play Chicken and Omarchy Dash, add your own games or make one in Lua. Explore Romakase for UEFI PCs and Anbernic H700 handhelds including the RG35XX Pro."
+  description="Play Lava Chicken and Omarchy Dash, add your own games or make one in Lua. Explore Romakase for UEFI PCs and Anbernic H700 handhelds including the RG35XX Pro."
 >
   <Storefront repo={repo} />
 
@@ -94,7 +94,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
           <h2 id="create-h">Make your own game</h2>
           <p class="lede">Start with a playable LÖVE game. Run these commands from the project root. Edit <code class="ic">games/my-game/main.lua</code> and run the second command again to test your changes.</p>
           <Shell label="Create and play a game" lines={['cp -r games/TEMPLATE games/my-game', './scripts/play-game.sh games/my-game']} />
-          <p>To play locally, install LÖVE 11.5. For a LÖVE example, see <a class="link" href={`${repo}/tree/main/games/chicken`}>Chicken</a>.</p>
+          <p>To play locally, install LÖVE 11.5. For a LÖVE example, see <a class="link" href={`${repo}/tree/main/games/chicken`}>Lava Chicken</a>.</p>
           <a class="link" href={`${repo}/tree/main/games/TEMPLATE`}>Get the Lua template →</a>
         </div>
         <figure>

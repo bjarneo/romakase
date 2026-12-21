@@ -1,4 +1,5 @@
 local art = {}
+local Wild = require 'wild'
 local g = love.graphics
 local floor, sin = math.floor, math.sin
 local ink, white, yellow, pink = {0.1,0.06,0.2}, {1,1,0.94}, {1,0.86,0.2}, {1,0.32,0.55}
@@ -50,6 +51,22 @@ local function sparkle(x, y, size)
   box(yellow, x-size, y, 2*size+1, 1)
   box(white, x, y-size, 1, 2*size+1)
 end
+
+-- The monster sprites use hex palettes. Cache each color after its first use.
+local palette={}
+function art.tint(hex,alpha)
+  if not palette[hex] then
+    palette[hex]={tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255}
+  end
+  local rgb=palette[hex]
+  g.setColor(rgb[1],rgb[2],rgb[3],alpha or 1)
+end
+function art.box(hex,x,y,w,h,alpha)
+  art.tint(hex,alpha)
+  g.rectangle('fill',floor(x),floor(y),w,h)
+end
+art.label,art.sprite=label,sprite
+art.images=images
 
 function art.landscape(cam, t, sx, sy, chapter)
   if chapter == 3 or chapter == 4 then
@@ -125,7 +142,71 @@ function art.prop(p, t)
   sprite(props[p.kind], x, y, p.body:getAngle(), sx, sy)
 end
 
-function art.hero(p, t, rage)
+local function plumage(id,t,color)
+  if id==2 then
+    for i=1,4 do
+      local x,y=-18+i*6,-38+floor(sin(t*5+i)*3)
+      g.setColor(ink) g.circle('fill',x,y,5)
+      g.setColor(color) g.circle('fill',x,y,4)
+      box(white,x-2,y-2,2,2)
+    end
+  elseif id==3 then
+    for i=0,2 do
+      for j=0,12 do
+        local x,y=-24+i*6+floor(j*.7),-36+i*6+j
+        local w=1+floor(j*.4)
+        box(ink,x-1,y,w+2,2) box(color,x,y,w,1) box(white,x,y,1,1)
+      end
+    end
+  elseif id==4 then
+    for i=0,15 do
+      local x=-20-floor(i*.6)+i%8
+      box(ink,x-1,-33+i,8,3) box(yellow,x,-32+i,6,1)
+    end
+    sparkle(-19,-35,3+floor(sin(t*18)*2))
+  else
+    for i=-2,1 do
+      local h=(id and 14 or 8)+floor(sin(t*15+i*2)*3)
+      for j=0,h do
+        local x=i*5-floor(j*.36)
+        local w=math.ceil(5*(1-j/h))
+        box(pink,x,-32-j,w+2,2) box(j<h*.65 and yellow or color,x+1,-32-j,w,1)
+      end
+    end
+  end
+end
+
+local function phoenixWings(t,color,spread)
+  for side=-1,1,2 do
+    g.push() g.scale(side*spread,spread)
+    for i=0,4 do
+      local tip=42-i*5
+      for j=0,tip,2 do
+        local x=6+j
+        local y=-12-floor(j*(.78-i*.24+.24*sin(t*16)))-floor(sin(j*.18)*2)
+        local h=2+floor((1-j/tip)*9)
+        box(ink,x,y-1,3,h+2)
+        box(pink,x,y,2,h) box(color,x,y,2,h*.68)
+        box(yellow,x,y,2,2)
+        if j<tip*.5 then box(white,x,y,2,1) end
+      end
+    end
+    g.pop()
+  end
+end
+
+local function comet(t,color)
+  for i=-10,10 do
+    local length=math.max(5,48-math.abs(i)*3+floor(sin(t*30+i*3)*10))
+    box(pink,-length,i-9,length,1)
+    box(color,-length*.84,i-9,length*.84,1)
+    if math.abs(i)<7 then box(yellow,-length*.65,i-9,length*.65,1) end
+    if math.abs(i)<4 then box(white,-length*.5,i-9,length*.5,1) end
+  end
+end
+
+function art.hero(p,t,rage,wild)
+  local form=wild and Wild.forms[wild.form]
   local x, y = p.body:getPosition()
   local vx = p.body:getLinearVelocity()
   local frame = 0
@@ -141,9 +222,34 @@ function art.hero(p, t, rage)
       sprite(frame, x-p.facing*i*7, y+10, 0, p.facing, 1, 39)
     end
   end
-  g.setColor(1,1,1)
   local bob = frame == 0 and floor(sin(t*5)*.9) or 0
-  sprite(frame, x, y+10+bob, 0, p.facing*p.sqx, p.sqy, 39)
+  local size=wild and (rage>0 and 1.28 or form and 1.16 or 1.06) or 1
+  if wild then
+    local color=form and form.color or Wild.forms[1].color
+    if wild.immune>0 then
+      g.setColor(1,.9,.45,.22+.1*sin(t*26))
+      g.circle('fill',x,y-10,24)
+      for j=0,11 do sparkle(x+sin(t*5+j*math.pi/6)*24,y-10+math.cos(t*5+j*math.pi/6)*24,1) end
+    end
+    g.push()
+    g.translate(floor(x),floor(y)) g.scale(p.facing,1)
+    if rage>0 or wild.pulse then phoenixWings(t,color,wild.pulse and 1.4 or .98) end
+    if p.dash_t>0 then comet(t,color)
+    elseif p.slam then g.rotate(math.pi/2) comet(t,color) end
+    g.pop()
+    for i=1,form and 8 or 4 do
+      local age=(t*2+i/8)%1
+      box(color,floor(x-p.facing*(10+age*22)),floor(y-9+sin(i*4)*7-age*9),3,2)
+    end
+    g.push()
+    g.translate(floor(x+.5),floor(y+10+bob+.5))
+    g.scale(p.facing*p.sqx*size,p.sqy*size)
+    plumage(wild.form,t,color)
+    g.pop()
+    if form then g.setColor(.24+.76*color[1],.24+.76*color[2],.24+.76*color[3])
+    else g.setColor(1,.84,.62) end
+  else g.setColor(1,1,1) end
+  sprite(frame, x, y+10+bob, 0, p.facing*p.sqx*size, p.sqy*size, 39)
 end
 
 function art.effects(chips, feathers, rings)
@@ -177,17 +283,21 @@ function art.effects(chips, feathers, rings)
   end
 end
 
-function art.popups(popups)
+function art.popups(popups,player)
   local visible = {}
   for i = #popups, 1, -1 do
     local p = popups[i]
-    local clear = true
+    local y=p.y-24
+    if player and math.abs(p.x-player.body:getX())<53 and math.abs(y-player.body:getY()+15)<28 then
+      y=player.body:getY()-52
+    end
+    local clear = not player or y>50
     for _, v in ipairs(visible) do
-      if math.abs(p.x-v.x)<54 and math.abs(p.y-v.y)<15 then clear = false end
+      if math.abs(p.x-v.x)<54 and math.abs(y-v.y)<15 then clear = false end
     end
     if clear then
-      label(p.text,p.x,p.y-24,p.col)
-      visible[#visible+1] = p
+      label(p.text,p.x,y,p.col)
+      visible[#visible+1] = {x=p.x,y=y}
       if #visible == 3 then break end
     end
   end
@@ -203,7 +313,7 @@ local function heart(x,y,color)
   box(white,x+1,y+1,2,1)
 end
 
-function art.hud(score, combo, chaos, rage, wrecked, total, run)
+function art.hud(score, combo, chaos, rage, wrecked, total, run,wild)
   g.setColor(1,1,1)
   sprite(19, 17, 16)
   label(('%06d'):format(score), 65, 9, yellow, 2)
@@ -218,7 +328,9 @@ function art.hud(score, combo, chaos, rage, wrecked, total, run)
     box(rage > 0 and yellow or pink, x, 12, w, 8)
     box({1,.85,.71}, x, 13, w, 2)
   end
-  if run then
+  if wild then
+    for i=1,Wild.maxHealth do heart(264+i*14,11,i<=wild.health and pink or {.35,.28,.45}) end
+  elseif run then
     for i=1,3 do heart(265+i*16,11,i<=run.health and pink or {.35,.28,.45}) end
     if run.index==4 then label('LOCKS '..run.locks,360,12,yellow)
     else label('ACT '..run.index..' '..run.cleared..'/'..#run.targets,359,12,yellow) end
@@ -234,23 +346,6 @@ local function buttons(pad,first,second)
   return (pad and 'A ' or 'Z ')..first..'    '..(pad and 'B ' or 'X ')..second
 end
 
-function art.title(t, best, pad, checkpoint)
-  local bob = floor(sin(t*3)*2)
-  g.setColor(1,1,1)
-  g.draw(images.logo,52,3+bob)
-  for i = 1, 7 do
-    local size = floor(sin(t*4+i*3)*5)
-    if size > 0 then sparkle(25+i*42, 16+i%2*47+bob, size) end
-  end
-  g.setColor(1,1,1)
-  sprite(5+floor(t*6)%2,200,115+bob,0,2,2)
-  if best > 0 then label('ARCADE BEST ' .. best, 200, 156, yellow) end
-  box(ink, 45, 169, 310, 26)
-  box(pink, 47, 171, 306, 22)
-  box(ink, 49, 172, 302, 19)
-  label(buttons(pad,checkpoint>1 and 'ACT '..checkpoint or 'STORY','ARCADE'),200,174,yellow,2)
-  label(buttons(pad,'JUMP + FLAP','DASH')..'    DOWN SLAM    '..(pad and 'LB' or 'P')..' PAUSE',200,206)
-end
 
 function art.win(score, wrecked, total, pad)
   local ratio = wrecked/total
@@ -400,11 +495,12 @@ function art.mission(run,player)
   end
 end
 
-function art.menu(state,pad)
+function art.menu(state,pad,wild)
   local failed=state=='failed'
   panel(66,70,268,85)
   label(failed and 'OUT OF HEARTS' or 'PAUSED',200,86,failed and pink or white,2)
-  label(buttons(pad,failed and 'RETRY ACT' or 'RESUME','TITLE'),200,124,yellow)
+  local retry=wild and 'RETRY WORLD' or 'RETRY ACT'
+  label(buttons(pad,failed and retry or 'RESUME','TITLE'),200,124,yellow)
 end
 
 function art.ending(t,score,retries,pad)
