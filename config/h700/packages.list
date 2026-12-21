@@ -17,7 +17,7 @@ networkmanager polkit bluez bluez-utils openssh
 
 # Frontend and emulation (cage Wayland kiosk compositor; gamescope is omitted
 # because Mali-G31 does not expose the Vulkan extensions gamescope requires)
-cage retroarch retroarch-assets-ozone libretro-shaders-slang
+cage retroarch retroarch-assets-ozone libretro-shaders-slang love
 libretro-snes9x libretro-mgba libretro-genesis-plus-gx libretro-mupen64plus-next
 libretro-nestopia libretro-beetle-pce-fast libretro-beetle-psx-hw
 

@@ -68,7 +68,7 @@ stage_repo() {
       pacman -Syy --noconfirm archlinux-keyring archlinuxarm-keyring >/dev/null 2>&1 || true
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
-        base-devel cmake pkgconf git \
+        base-devel cmake pkgconf git python python-yaml \
         sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
@@ -100,8 +100,10 @@ stage_repo() {
         "
       }
 
+      build_as_builder libretro-tic80
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
+      build_as_builder romakase-games
       build_as_builder romakase-ui
       chown -R "$HOST_UID:$HOST_GID" /src/out/web-repo
     '
@@ -170,10 +172,10 @@ EOF
         systemd systemd-sysvcompat dbus-broker-units shadow sudo
         seatd extra/mesa cage
         pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber
-        retroarch retroarch-assets-ozone libretro-shaders-slang
+        retroarch retroarch-assets-ozone libretro-shaders-slang love
         libretro-nestopia libretro-snes9x libretro-mgba libretro-genesis-plus-gx
         ttf-jetbrains-mono
-        romakase-ui romakase-configgen romakase-theme
+        romakase-ui libretro-tic80 romakase-configgen romakase-theme romakase-games
       )
 
       echo "==> web-rootfs: pacstrap (${#PKGS[@]} packages)"
@@ -322,8 +324,20 @@ touch /var/lib/systemd/linger/romakase
 
 install -d -o romakase -g romakase \
   /userdata /userdata/{roms,bios,saves,states,screenshots,media,system} \
-  /userdata/roms/{nes,snes,gbc,gba,megadrive} \
+  /userdata/roms/{romakase,nes,snes,gbc,gba,megadrive} \
+  /userdata/media/romakase/screenshots \
   /userdata/system/retroarch
+if [[ -d /usr/share/romakase/games ]]; then
+  for cart in /usr/share/romakase/games/*.tic /usr/share/romakase/games/*.love; do
+    [[ -f "$cart" ]] && ln -sfn "$cart" "/userdata/roms/romakase/$(basename "$cart")"
+  done
+  [[ -f /usr/share/romakase/games/gamelist.xml ]] && \
+    install -m 0644 -o romakase -g romakase /usr/share/romakase/games/gamelist.xml /userdata/roms/romakase/gamelist.xml
+  for shot in /usr/share/romakase/games/screenshots/*.png; do
+    [[ -f "$shot" ]] && ln -sfn "$shot" "/userdata/media/romakase/screenshots/$(basename "$shot")"
+  done
+  chown -hR romakase:romakase /userdata/roms/romakase /userdata/media/romakase
+fi
 mkdir -p /home/romakase/.config
 ln -sfn /userdata/system/retroarch /home/romakase/.config/retroarch
 chown -h romakase:romakase /home/romakase/.config /home/romakase/.config/retroarch
