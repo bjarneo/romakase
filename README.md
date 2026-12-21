@@ -2,7 +2,7 @@
   <img alt="Romakase" src="packages/romakase-theme/branding/romakase-logo.png" width="560">
 </p>
 
-<p align="center"><b>An immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux.</b></p>
+<p align="center"><b>An immutable retro gaming OS for PCs and Anbernic H700 handhelds.</b></p>
 
 <p align="center">
   <a href="docs/romakase.mp4?raw=1">Watch the 30-second promo</a> ·
@@ -11,10 +11,11 @@
   <a href="https://x.com/iamdothash">@iamdothash on X</a>
 </p>
 
-Romakase turns an x86_64 PC with UEFI firmware into a games console. It is
-built from Arch Linux packages. It boots straight into `romakase-ui`, a
-native SDL2 and OpenGL ES 3.0 game browser for the TV. There is no desktop
-and no setup wizard.
+Romakase turns an x86_64 PC with UEFI firmware into a games console.
+The [Anbernic H700 build](docs/anbernic-h700.md) supports the RG35XX Pro
+and other listed handhelds. Both builds use Arch Linux packages and boot
+straight into `romakase-ui`, a native SDL2 and OpenGL ES 3.0 game browser.
+There is no desktop and no setup wizard.
 
 The system is immutable. This means the operating system files are read-only
 and the same on every boot. Your games, saves and settings live on a separate
@@ -53,6 +54,9 @@ Both images are real captures from Romakase running in QEMU.
 - [Credits and licences](#credits-and-licences)
 
 ## Quick start
+
+For a handheld, follow the [Anbernic H700 microSD instructions](docs/anbernic-h700.md).
+The steps below apply to PCs.
 
 You need:
 
