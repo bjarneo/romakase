@@ -242,6 +242,14 @@ bool build_retroarch_plan(
 
     Settings resolved = global_def;
     merge_settings(resolved, sit->second);
+    if (as_bool(env_or("ROMAKASE_HANDHELD", "0"), false)) {
+        // Handheld GPUs (e.g. Mali-G31 Panfrost) stall on glFinish hard sync and
+        // multi-tap CRT shaders; use fast defaults that romakase.conf can still override.
+        resolved.flat["shader"] = "sharp";
+        resolved.retroarch["video_hard_sync"] = "false";
+        resolved.retroarch["video_threaded"] = "true";
+        resolved.retroarch["audio_latency"] = "64";
+    }
     if (auto it = user_scopes.find("global"); it != user_scopes.end()) merge_settings(resolved, it->second);
     if (auto it = user_scopes.find(system_id); it != user_scopes.end()) merge_settings(resolved, it->second);
     std::string rom_base = fs::path(out_rom_abs).filename().string();

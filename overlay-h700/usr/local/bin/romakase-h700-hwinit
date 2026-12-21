@@ -26,6 +26,11 @@ for bl in /sys/class/backlight/*; do
   fi
 done
 
+# Keep H700 Cortex-A53 cores at full clock to prevent emulation frame-pacing stutter.
+for gov in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+  [[ -w "$gov" ]] && echo performance >"$gov" 2>/dev/null || true
+done
+
 # RTL8821CS SDIO Wi-Fi sometimes fails its initial probe on H700; rebind once if unbound.
 if [[ -w /sys/bus/sdio/drivers/rtw88_8821cs/bind ]]; then
   for dev in /sys/bus/sdio/devices/*; do

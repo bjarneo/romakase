@@ -8,6 +8,7 @@ export SDL_GAMECONTROLLERCONFIG="1900f6a24b480000df14000000010000,H700 Gamepad,p
 # North=X, West=Y). Swap UI face buttons so physical A confirms and B goes back
 # while RetroArch and games keep standard positional SDL mapping.
 export ROMAKASE_SWAP_AB=1
+export ROMAKASE_HANDHELD=1
 export ROMAKASE_RA_VIDEO_DRIVER=gl
 
 # Avoid synchronous CPU untiling fallbacks on Mali-G31 Panfrost.
