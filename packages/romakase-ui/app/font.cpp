@@ -64,13 +64,17 @@ bool FontManager::init(const std::string& fonts_dir) {
         }
     }
     if (!faces_[0]) return false;
-    if (!faces_[1]) faces_[1] = faces_[0];
-    if (!faces_[2]) faces_[2] = faces_[0];
+    for (int i = 1; i < 3; ++i) {
+        if (!faces_[i]) {
+            FT_Reference_Face(faces_[0]);
+            faces_[i] = faces_[0];
+        }
+    }
     return true;
 }
 
 void FontManager::set_dpi_scale(float scale) {
-    dpi_scale_ = std::clamp(scale, 0.5f, 3.0f);
+    dpi_scale_ = std::clamp(scale, 0.25f, 3.0f);
 }
 
 uint32_t FontManager::next_utf8(const std::string& s, size_t& i) {
@@ -179,7 +183,7 @@ float FontManager::measure_width(FontWeight weight, float virtual_px, const std:
     int phys = std::max(10, static_cast<int>(std::lround(virtual_px * dpi_scale_)));
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return 0.0f;
-    float inv_scale = virtual_px / static_cast<float>(phys);
+    float inv_scale = 1.0f / dpi_scale_;
     float w = 0.0f;
     size_t i = 0;
     while (i < utf8.size()) {
@@ -201,7 +205,7 @@ std::string FontManager::ellipsize(FontWeight weight, float virtual_px, const st
     int phys = std::max(10, static_cast<int>(std::lround(virtual_px * dpi_scale_)));
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return utf8;
-    float inv_scale = virtual_px / static_cast<float>(phys);
+    float inv_scale = 1.0f / dpi_scale_;
 
     float w = 0.0f;
     size_t i = 0;
@@ -236,14 +240,16 @@ void FontManager::draw_text(
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return;
 
-    float inv_scale = virtual_px / static_cast<float>(phys);
+    float inv_scale = 1.0f / dpi_scale_;
     float total_w = measure_width(weight, virtual_px, text);
     float start_x = x;
     if (align == TextAlign::Center) start_x = x - total_w * 0.5f;
     else if (align == TextAlign::Right) start_x = x - total_w;
 
     float baseline_y = y_center + (atlas->ascender + atlas->descender) * 0.5f * inv_scale;
-    float pen_x = start_x;
+    // Align the whole run once. Keep the hinted glyphs at their raster size.
+    baseline_y = std::round(baseline_y * dpi_scale_) * inv_scale;
+    float pen_x = std::round(start_x * dpi_scale_) * inv_scale;
     size_t i = 0;
     while (i < text.size()) {
         uint32_t cp = next_utf8(text, i);
@@ -276,7 +282,7 @@ void FontManager::draw_text_rotated(
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return;
 
-    float inv_scale = virtual_px / static_cast<float>(phys);
+    float inv_scale = 1.0f / dpi_scale_;
     float total_w = measure_width(weight, virtual_px, text);
     float cos_a = std::cos(angle_rad);
     float sin_a = std::sin(angle_rad);

@@ -502,7 +502,7 @@ void RomakaseUi::start_wifi_scan() {
         std::lock_guard<std::mutex> lock(async_mutex_);
         async_status_ = "scanning networks...";
     }
-    std::thread([this]() {
+    device_worker_ = std::jthread([this]() {
         auto list = wifi_scan_networks();
         {
             std::lock_guard<std::mutex> lock(async_mutex_);
@@ -511,7 +511,7 @@ void RomakaseUi::start_wifi_scan() {
             async_status_.clear();
         }
         async_busy_ = false;
-    }).detach();
+    });
 }
 
 void RomakaseUi::start_wifi_connect(const std::string& ssid, const std::string& pass) {
@@ -520,7 +520,7 @@ void RomakaseUi::start_wifi_connect(const std::string& ssid, const std::string& 
         std::lock_guard<std::mutex> lock(async_mutex_);
         async_status_ = "connecting to " + ssid + "...";
     }
-    std::thread([this, ssid, pass]() {
+    device_worker_ = std::jthread([this, ssid, pass]() {
         std::string msg;
         wifi_connect_network(ssid, pass, msg);
         auto list = wifi_scan_networks();
@@ -529,13 +529,12 @@ void RomakaseUi::start_wifi_connect(const std::string& ssid, const std::string& 
             std::lock_guard<std::mutex> lock(async_mutex_);
             wifi_nets_ = std::move(list);
             wifi_cursor_ = 0;
-            lan_ip_ = ip;
-            refresh_qr();
+            pending_ip_ = std::move(ip);
             async_status_.clear();
             pending_toast_ = msg;
         }
         async_busy_ = false;
-    }).detach();
+    });
 }
 
 void RomakaseUi::start_bt_refresh(bool with_scan) {
@@ -544,7 +543,7 @@ void RomakaseUi::start_bt_refresh(bool with_scan) {
         std::lock_guard<std::mutex> lock(async_mutex_);
         async_status_ = with_scan ? "scanning bluetooth (5s)..." : "loading devices...";
     }
-    std::thread([this, with_scan]() {
+    device_worker_ = std::jthread([this, with_scan]() {
         if (with_scan) bt_scan_brief(5);
         auto list = bt_list_devices();
         {
@@ -554,7 +553,7 @@ void RomakaseUi::start_bt_refresh(bool with_scan) {
             async_status_.clear();
         }
         async_busy_ = false;
-    }).detach();
+    });
 }
 
 void RomakaseUi::start_bt_toggle(const BtDevice& dev) {
@@ -563,7 +562,7 @@ void RomakaseUi::start_bt_toggle(const BtDevice& dev) {
         std::lock_guard<std::mutex> lock(async_mutex_);
         async_status_ = (dev.connected ? "disconnecting " : "connecting ") + dev.name + "...";
     }
-    std::thread([this, dev]() {
+    device_worker_ = std::jthread([this, dev]() {
         std::string msg;
         bt_toggle_device(dev, msg);
         auto list = bt_list_devices();
@@ -575,7 +574,7 @@ void RomakaseUi::start_bt_toggle(const BtDevice& dev) {
             pending_toast_ = msg;
         }
         async_busy_ = false;
-    }).detach();
+    });
 }
 
 void RomakaseUi::handle_osk_action(Action act, double now_sec) {
@@ -778,6 +777,11 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
 
     {
         std::lock_guard<std::mutex> lock(async_mutex_);
+        if (pending_ip_) {
+            lan_ip_ = std::move(*pending_ip_);
+            pending_ip_.reset();
+            refresh_qr();
+        }
         if (!pending_toast_.empty()) {
             toast_text_ = pending_toast_;
             toast_until_ = now_sec + 2.5;
@@ -1083,29 +1087,34 @@ void RomakaseUi::render_bottom_bar() {
                              vw - margin, y, sc.fg, TextAlign::Right, vw - 940);
         }
         if (menu_page_ == MenuPage::WebDropQr) {
-            draw_hint_pill(x, y, "B", "close");
+            draw_hint_pill(x, y, "B", "Close");
         } else if (menu_page_ == MenuPage::WifiOsk) {
-            x = draw_hint_pill(x, y, "A", "type");
-            x = draw_hint_pill(x, y, "X", "delete");
-            x = draw_hint_pill(x, y, "Y", "shift");
-            draw_hint_pill(x, y, "B", "cancel");
+            x = draw_hint_pill(x, y, "A", "Type");
+            x = draw_hint_pill(x, y, "X", "Delete");
+            x = draw_hint_pill(x, y, "Y", "Shift");
+            draw_hint_pill(x, y, "B", "Cancel");
         } else if (menu_page_ == MenuPage::Wifi || menu_page_ == MenuPage::Bluetooth) {
-            x = draw_hint_pill(x, y, "↑↓", "move");
-            x = draw_hint_pill(x, y, "A", "connect");
-            x = draw_hint_pill(x, y, "X", "scan");
-            draw_hint_pill(x, y, "B", "back");
+            std::lock_guard lock(async_mutex_);
+            const bool wifi = menu_page_ == MenuPage::Wifi;
+            if (!(wifi ? wifi_nets_.empty() : bt_devs_.empty())) {
+                x = draw_hint_pill(x, y, "↑↓", "Move");
+                const bool disconnect = !wifi && bt_devs_[bt_cursor_].connected;
+                if (!async_busy_) x = draw_hint_pill(x, y, "A", disconnect ? "Disconnect" : "Connect");
+            }
+            if (!async_busy_) x = draw_hint_pill(x, y, "X", "Scan");
+            draw_hint_pill(x, y, "B", "Back");
         } else {
-            x = draw_hint_pill(x, y, "↑↓", "move");
-            x = draw_hint_pill(x, y, "←→", "change");
-            x = draw_hint_pill(x, y, "A", "select");
-            draw_hint_pill(x, y, "B", "close");
+            x = draw_hint_pill(x, y, "↑↓", "Move");
+            if (menu_rows_[menu_cursor_] < MenuRowKind::Wifi) x = draw_hint_pill(x, y, "←→", "Change");
+            x = draw_hint_pill(x, y, "A", confirm_armed_ ? "Confirm" : "Select");
+            draw_hint_pill(x, y, "B", "Close");
         }
         return;
     }
 
     if (systems_.empty()) {
-        x = draw_hint_pill(x, y, "START", "menu");
-        draw_hint_pill(x, y, "F5", "rescan");
+        x = draw_hint_pill(x, y, "START", "Menu");
+        draw_hint_pill(x, y, "F5", "Rescan");
         return;
     }
 
@@ -1128,7 +1137,8 @@ void RomakaseUi::render_bottom_bar() {
         if (systems_.size() > 1 && x + 420 < room) x = draw_hint_pill(x, y, "L/R", "System");
     }
     draw_hint_pill(x, y, "START", "Menu");
-    if (count > 1) fonts_.draw_text(renderer_, FontWeight::Medium, 25, position, end, y, sc.fg, TextAlign::Right);
+    if (count > 1 && x + 180 < room)
+        fonts_.draw_text(renderer_, FontWeight::Medium, 25, position, end, y, sc.fg, TextAlign::Right);
 }
 
 void RomakaseUi::render_qr_box(float cx, float cy, float box_size) {
@@ -1189,7 +1199,7 @@ void RomakaseUi::render_empty_state() {
                                      0.45f, 0.50f, 1.0f, 1.0f, 1.0f,
                                      3.0f, sc.accent, well);
         render_qr_box(geom.cx + 390.0f, kBandY, 260.0f);
-        fonts_.draw_text(renderer_, FontWeight::Medium, 18.0f, "scan to upload",
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24, "Scan to upload",
                          geom.cx + 390.0f, kBandY + 156.0f, sc.fg, TextAlign::Center);
     } else {
         renderer_.draw_parallelogram(tex.id, tex.width, tex.height,
@@ -1258,10 +1268,15 @@ void RomakaseUi::render_system_view() {
             if (a > n / 2) opacity *= std::clamp(1.0f - (a - n / 2), 0.0f, 1.0f);
             if (opacity <= 0) continue;
 
+            float focus = sys.def.slice_focus_x;
+            if (n % 2 == 0 && a > n / 2 - 1) {
+                // The two ends of a short ring share an entry. Show opposite sides of its scene.
+                focus += std::copysign(0.22f * std::min(1.0f, a - (n / 2 - 1)), pos);
+            }
             renderer_.draw_parallelogram(
                 tex.id, tex.width, tex.height,
                 cx, kBandY, w, h,
-                sys.def.slice_focus_x, 0.50f,
+                focus, 0.50f,
                 brightness, saturation, opacity,
                 border_px, border_col, well);
         }
@@ -1361,21 +1376,27 @@ void RomakaseUi::render_gamelist_view() {
                      geom.cx, kDetailsY + slide_y, fg_col, TextAlign::Center, renderer_.vw() - 80);
 }
 
+void RomakaseUi::draw_menu_focus(float x, float y, float w, float h) {
+    const auto& sc = scheme();
+    renderer_.draw_rect(x + 2, y, w - 2, h, sc.selection);
+    renderer_.draw_parallelogram(0, 0, 0, x + 19, y + h / 2, 8, 24, 0, 0, 1, 1, 1, 0, sc.accent, sc.accent);
+}
+
 void RomakaseUi::render_wifi_page(float panel_x, float panel_w) {
     const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "WI-FI",
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Wi-Fi",
                      panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
+    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
 
     std::lock_guard<std::mutex> lock(async_mutex_);
     if (!async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, async_status_,
-                         panel_x + 36.0f, 130.0f, sc.accent, TextAlign::Left);
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24, async_status_,
+                         panel_x + 36, 130, sc.bright_fg, TextAlign::Left, panel_w - 72);
     }
 
     if (wifi_nets_.empty() && async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Regular, 20.0f, "no wi-fi networks found (press X to scan)",
-                         panel_x + 36.0f, 130.0f, sc.dark_fg, TextAlign::Left);
+        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "No networks found. Press X to scan again.",
+                         panel_x + 36, 130, sc.fg, TextAlign::Left);
         return;
     }
 
@@ -1388,21 +1409,18 @@ void RomakaseUi::render_wifi_page(float panel_x, float panel_w) {
     for (int i = start; i < end; ++i) {
         const auto& net = wifi_nets_[static_cast<size_t>(i)];
         bool focused = (i == wifi_cursor_);
-        if (focused) {
-            renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
-            renderer_.draw_rect(panel_x + 2.0f, row_y, 5.0f, row_h, sc.accent);
-        }
+        if (focused) draw_menu_focus(panel_x, row_y, panel_w, row_h);
         float cy = row_y + row_h * 0.5f;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 20.0f,
+        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
                          net.ssid, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
-                         TextAlign::Left, panel_w - 240.0f);
+                         TextAlign::Left, panel_w - 318);
 
         std::string right;
         if (net.active) right = "connected  ";
-        else if (net.secured) right = "lock  ";
+        else if (net.secured) right = "secured  ";
         right += std::to_string(net.signal) + "%";
-        fonts_.draw_text(renderer_, FontWeight::Medium, 18.0f, right,
-                         panel_x + panel_w - 36.0f, cy, net.active ? sc.accent : sc.dark_fg,
+        fonts_.draw_text(renderer_, FontWeight::Medium, 23, right,
+                         panel_x + panel_w - 36.0f, cy, net.active ? sc.bright_fg : sc.fg,
                          TextAlign::Right);
         row_y += row_h;
     }
@@ -1410,19 +1428,19 @@ void RomakaseUi::render_wifi_page(float panel_x, float panel_w) {
 
 void RomakaseUi::render_bt_page(float panel_x, float panel_w) {
     const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "BLUETOOTH",
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Bluetooth",
                      panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
+    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
 
     std::lock_guard<std::mutex> lock(async_mutex_);
     if (!async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, async_status_,
-                         panel_x + 36.0f, 130.0f, sc.accent, TextAlign::Left);
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24, async_status_,
+                         panel_x + 36, 130, sc.bright_fg, TextAlign::Left, panel_w - 72);
     }
 
     if (bt_devs_.empty() && async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Regular, 20.0f, "no devices yet (press X to scan)",
-                         panel_x + 36.0f, 130.0f, sc.dark_fg, TextAlign::Left);
+        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "No devices found. Press X to scan again.",
+                         panel_x + 36, 130, sc.fg, TextAlign::Left);
         return;
     }
 
@@ -1435,18 +1453,15 @@ void RomakaseUi::render_bt_page(float panel_x, float panel_w) {
     for (int i = start; i < end; ++i) {
         const auto& d = bt_devs_[static_cast<size_t>(i)];
         bool focused = (i == bt_cursor_);
-        if (focused) {
-            renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
-            renderer_.draw_rect(panel_x + 2.0f, row_y, 5.0f, row_h, sc.accent);
-        }
+        if (focused) draw_menu_focus(panel_x, row_y, panel_w, row_h);
         float cy = row_y + row_h * 0.5f;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 20.0f,
+        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
                          d.name, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
-                         TextAlign::Left, panel_w - 220.0f);
+                         TextAlign::Left, panel_w - 244);
 
         std::string st = d.connected ? "connected" : (d.paired ? "paired" : "pair");
-        fonts_.draw_text(renderer_, FontWeight::Medium, 18.0f, st,
-                         panel_x + panel_w - 36.0f, cy, d.connected ? sc.accent : sc.dark_fg,
+        fonts_.draw_text(renderer_, FontWeight::Medium, 23, st,
+                         panel_x + panel_w - 36.0f, cy, d.connected ? sc.bright_fg : sc.fg,
                          TextAlign::Right);
         row_y += row_h;
     }
@@ -1539,11 +1554,7 @@ void RomakaseUi::render_menu_overlay() {
                 row_y += 16;
             }
 
-            if (focused) {
-                renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
-                renderer_.draw_parallelogram(0, 0, 0, panel_x + 19, row_y + row_h / 2,
-                    8, 24, 0, 0, 1, 1, 1, 0, sc.accent, sc.accent);
-            }
+            if (focused) draw_menu_focus(panel_x, row_y, panel_w, row_h);
 
             float cy = row_y + row_h * 0.5f;
             Color lbl_col = focused ? sc.bright_fg : sc.fg;

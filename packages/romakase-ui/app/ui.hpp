@@ -13,6 +13,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -108,6 +109,7 @@ private:
     void render_system_view();
     void render_gamelist_view();
     void render_menu_overlay();
+    void draw_menu_focus(float x, float y, float w, float h);
     void render_wifi_page(float panel_x, float panel_w);
     void render_bt_page(float panel_x, float panel_w);
     void render_qr_box(float cx, float cy, float box_size);
@@ -160,6 +162,7 @@ private:
     std::atomic<bool> async_busy_{false};
     std::string async_status_;
     std::string pending_toast_;
+    std::optional<std::string> pending_ip_;
     std::vector<WifiNetwork> wifi_nets_;
     int wifi_cursor_ = 0;
     std::vector<BtDevice> bt_devs_;
@@ -177,6 +180,8 @@ private:
 
     std::string toast_text_;
     double toast_until_ = 0.0;
+    // Join the worker before the data it updates goes out of scope.
+    std::jthread device_worker_;
 };
 
 } // namespace rk
