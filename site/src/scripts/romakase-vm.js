@@ -44,9 +44,6 @@ const bootBtn = document.getElementById("btn-boot");
 const bootBtnLabel = document.getElementById("btn-boot-label");
 const disarmBtn = document.getElementById("btn-disarm");
 const armHint = document.getElementById("arm-hint");
-const cfgCpus = document.getElementById("cfg-cpus");
-const cfgMem = document.getElementById("cfg-mem");
-const cfgRes = document.getElementById("cfg-res");
 
 const bootOverlay = document.getElementById("boot-overlay");
 const bootStageText = document.getElementById("boot-stage-text");
@@ -120,27 +117,9 @@ function parseRes(val) {
   ];
 }
 
-function setSelectValue(sel, val) {
-  if (!sel || !val) return;
-  if (![...sel.options].some((o) => o.value === val)) {
-    const opt = document.createElement("option");
-    opt.value = val;
-    if (sel === cfgCpus) {
-      opt.textContent = `${val} vCPU`;
-    } else if (sel === cfgMem) {
-      opt.textContent = `${(Number(val) / 1024).toFixed(Number(val) % 1024 === 0 ? 0 : 1)} GiB`;
-    } else {
-      opt.textContent = val;
-    }
-    opt.className = "bg-surface text-fg";
-    sel.add(opt);
-  }
-  sel.value = val;
+function displaySize() {
+  return parseRes(params.get("res") || pickDefaultRes(gpuProfile.tier));
 }
-
-setSelectValue(cfgCpus, params.get("cpus") || pickDefaultCpus());
-setSelectValue(cfgMem, params.get("mem") || pickDefaultMem());
-if (params.get("res")) setSelectValue(cfgRes, params.get("res"));
 
 let gpuProfile = {
   hasGl2: false,
@@ -484,7 +463,7 @@ function disarmBoot() {
   bootBtn.dataset.armed = "false";
   bootBtnLabel.textContent = "Boot Romakase";
   disarmBtn.hidden = true;
-  armHint.textContent = "Requires two clicks to prevent accidental downloads.";
+  armHint.hidden = true;
 }
 
 function armBoot() {
@@ -492,9 +471,10 @@ function armBoot() {
   showStatus("");
   launcherErr.hidden = true;
   bootBtn.dataset.armed = "true";
-  bootBtnLabel.textContent = `Click again to download & boot (~${fmtMB(estimatedBootBytes)})`;
+  bootBtnLabel.textContent = "Download and start";
   disarmBtn.hidden = false;
-  armHint.textContent = "Second click starts streaming the OS image. You can cancel at any time.";
+  armHint.hidden = false;
+  armHint.textContent = "You can cancel the download at any time.";
   clearTimeout(disarmTimer);
   disarmTimer = setTimeout(disarmBoot, 15000);
 }
@@ -576,9 +556,7 @@ async function runPreflight() {
 
   gpuProfile = detectGpuProfile();
   appEl.dataset.gpuTier = gpuProfile.tier;
-  if (!params.get("cpus")) setSelectValue(cfgCpus, pickDefaultCpus(gpuProfile.tier));
-  if (!params.get("res")) setSelectValue(cfgRes, pickDefaultRes(gpuProfile.tier));
-  const [initW, initH] = parseRes(cfgRes?.value);
+  const [initW, initH] = displaySize();
   displayW = initW;
   displayH = initH;
   telRes.textContent = `${displayW}×${displayH}`;
@@ -614,7 +592,7 @@ async function runPreflight() {
         pfDisk.dataset.ok = "true";
         pfDisk.textContent = "Romakase EROFS";
         downloadNoticeText.textContent =
-          `Streams ~${fmtMB(estimatedBootBytes)} on boot (${fmtMB(m.totalSize)} compressed, cached locally)`;
+          `First start downloads about ${fmtMB(estimatedBootBytes)}. Your browser caches the files.`;
       }
     }
   } catch {}
@@ -658,8 +636,7 @@ async function runPreflight() {
   bootBtn.disabled = !browserReady || !disksReady;
   if (!bootBtn.disabled) {
     bootBtnLabel.textContent = "Boot Romakase";
-    armHint.hidden = false;
-    armHint.textContent = "Requires two clicks to prevent accidental downloads.";
+    armHint.hidden = true;
   }
 }
 
@@ -993,9 +970,9 @@ async function boot() {
   timerId = setInterval(updateClock, 100);
 
   const worker = params.get("worker") !== "0" && crossOriginIsolated;
-  const cpus = worker ? Number(cfgCpus.value || 8) : 1;
-  const memoryMiB = Number(cfgMem.value || 4096);
-  const [reqW, reqH] = parseRes(cfgRes?.value);
+  const cpus = worker ? Number(params.get("cpus") || pickDefaultCpus(gpuProfile.tier)) : 1;
+  const memoryMiB = Number(params.get("mem") || pickDefaultMem());
+  const [reqW, reqH] = displaySize();
   displayW = reqW;
   displayH = reqH;
   telRes.textContent = `${displayW}×${displayH}`;
@@ -1711,13 +1688,6 @@ btnFullscreen.addEventListener("click", async () => {
     } catch {}
     if (shown) setCaptured(true);
   }
-});
-
-cfgRes?.addEventListener("change", () => {
-  const [w, h] = parseRes(cfgRes.value);
-  displayW = w;
-  displayH = h;
-  telRes.textContent = `${w}×${h}`;
 });
 
 function captureScreenBlob() {

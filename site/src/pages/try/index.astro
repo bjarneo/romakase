@@ -1,7 +1,7 @@
 ---
 import Base from '../../layouts/Base.astro';
 import Brand from '../../components/Brand.astro';
-import Icon from '../../components/Icon.astro';
+import street from '../../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const repo = 'https://github.com/bjarneo/romakase';
@@ -56,7 +56,7 @@ const games = [
         <button class="vm-btn vm-btn-danger" id="btn-stop" type="button" title="Power off virtual machine" hidden>
           <span>Power off</span>
         </button>
-        <a class="vm-btn" href={releases}>Download x86_64</a>
+        <a class="vm-btn" href={releases}>Download for PC</a>
       </div>
     </header>
 
@@ -65,18 +65,13 @@ const games = [
         <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="Romakase display"></canvas>
 
         <!-- Launcher overlay -->
-        <section class="vm-overlay" id="launcher" aria-label="Launch Romakase in browser">
+        <section class="vm-overlay" id="launcher" style={{backgroundImage:`url(${street})`}} aria-label="Launch Romakase in browser">
           <div class="vm-card">
-            <p class="vm-kicker">WEBASSEMBLY LINUX 7 · WEBGL2 VIRTIO-GPU · 100% LOCAL IN YOUR TAB</p>
-            <h1>Try Romakase right here.</h1>
-            <p class="vm-lede">
-              Boots real Arch Linux ARM, <code class="ic">romakase-ui</code>, RetroArch, and five libretro cores locally in your browser via{' '}
-              <a class="link" href="https://github.com/bjarneo/omarchy-web">omarchy-web</a>.
-              No cloud stream. Saves stay in your browser's IndexedDB.
-            </p>
+            <h1>Try Romakase</h1>
+            <p class="vm-lede">Play in this tab with a keyboard or gamepad. Your saves stay in this browser.</p>
 
-            <div class="vm-games" aria-label="Preinstalled built-in and free homebrew games">
-              <p class="vm-games-h">13 built-in and free homebrew games preinstalled (web demo only)</p>
+            <details class="vm-games">
+              <summary>See all {games.length} demo games</summary>
               <ul class="vm-games-list">
                 {games.map((g) => (
                   <li>
@@ -85,35 +80,7 @@ const games = [
                   </li>
                 ))}
               </ul>
-            </div>
-
-            <div class="vm-config">
-              <label>
-                <span>vCPUs</span>
-                <select id="cfg-cpus">
-                  <option value="2">2 vCPU</option>
-                  <option value="4" selected>4 vCPU</option>
-                  <option value="6">6 vCPU</option>
-                  <option value="8">8 vCPU</option>
-                </select>
-              </label>
-              <label>
-                <span>Memory</span>
-                <select id="cfg-mem">
-                  <option value="2048">2 GiB</option>
-                  <option value="3072">3 GiB</option>
-                  <option value="4096" selected>4 GiB</option>
-                </select>
-              </label>
-              <label>
-                <span>Display</span>
-                <select id="cfg-res">
-                  <option value="960x540">960×540</option>
-                  <option value="1280x720" selected>1280×720</option>
-                  <option value="1600x900">1600×900</option>
-                </select>
-              </label>
-            </div>
+            </details>
 
             <div class="vm-cta-row">
               <button class="btn btn-solid vm-boot-btn" id="btn-boot" type="button" disabled>
@@ -223,6 +190,7 @@ const games = [
     background: var(--bg);
     color: var(--fg);
   }
+  .app [hidden] {display:none}
 
   .vm-topbar {
     display: flex;
@@ -340,12 +308,11 @@ const games = [
     background: var(--bg);
     padding: 28px 32px;
   }
-  .vm-kicker {
-    font-size: 11px;
-    letter-spacing: 0.12em;
-    color: var(--accent);
-    margin-bottom: 10px;
-  }
+  #launcher { background-position:center; background-size:cover; }
+  .vm-card { margin-block:auto; min-width:0; overflow-wrap:anywhere; }
+  #launcher .vm-card { width:min(560px,100%); box-shadow:0 15px 48px #04082088; }
+  .app:not([data-state="running"]) .vm-telemetry { display:none; }
+  .app[data-state="idle"] #btn-console { display:none; }
   .vm-card h1 {
     font-size: clamp(24px, 3vw, 34px);
     font-weight: 700;
@@ -361,19 +328,15 @@ const games = [
   }
 
   .vm-games {
-    border: 1px solid var(--rule-quiet);
-    background: var(--well);
-    padding: 12px 14px;
-    margin-bottom: 18px;
+    margin-bottom: 22px;
   }
-  .vm-games-h {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--dark-fg);
-    margin-bottom: 8px;
+  .vm-games summary {
+    font-size: 14px;
+    color: var(--accent);
+    cursor:pointer;
   }
   .vm-games-list {
+    margin-top:12px;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
     gap: 6px 14px;
@@ -397,34 +360,8 @@ const games = [
     border: 1px solid var(--rule-quiet);
   }
 
-  .vm-config {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 18px;
-  }
-  .vm-config label {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    font-size: 11px;
-    color: var(--dark-fg);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-  }
-  .vm-config select {
-    height: 34px;
-    padding-inline: 8px;
-    border: 1px solid var(--rule-quiet);
-    background: var(--well);
-    color: var(--bright-fg);
-    font: inherit;
-    font-size: 13px;
-    text-transform: none;
-    letter-spacing: 0;
-  }
-
   .vm-cta-row {
+    flex-wrap:wrap;
     display: flex;
     gap: 12px;
     align-items: center;
@@ -445,7 +382,7 @@ const games = [
     color: var(--fg);
     margin-top: 6px;
   }
-  .vm-dim { color: var(--dark-fg); }
+  .vm-dim { color: var(--dim); }
   .vm-err {
     margin-top: 10px;
     padding: 10px 12px;
@@ -597,7 +534,14 @@ const games = [
   }
 
   @media (max-width: 760px) {
-    .vm-config { grid-template-columns: 1fr; }
+    .vm-pill, .vm-actions a {display:none}
+    .vm-topbar {padding-inline:10px;gap:8px}
+    .vm-back :global(.brand-word) {display:none}
+    .vm-actions {min-width:0;overflow-x:auto}
+    .vm-stage-wrap {padding:8px}
+    .vm-overlay {padding:10px}
+    .vm-frame:has(.vm-overlay:not([hidden])) {width:100%;height:100%}
+    .vm-boot-btn {padding-inline:12px}
     .vm-telemetry { display: none; }
     .vm-card { padding: 20px; }
   }
