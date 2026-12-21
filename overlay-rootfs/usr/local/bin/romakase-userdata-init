@@ -12,8 +12,7 @@ install -d -o romakase -g romakase \
   "$U/system" "$U/system/retroarch"
 install -d -m 0700 "$U/system/nm-connections" "$U/system/bluetooth" "$U/system/ssh"
 
-# One ROM folder per configured system (precomputed at build time to avoid
-# spawning python3 on the boot critical path).
+# One ROM folder per configured system (precomputed at build time).
 missing_roms=()
 if [[ -f /usr/share/romakase/systems.list ]]; then
   while IFS= read -r sys; do
@@ -22,7 +21,7 @@ if [[ -f /usr/share/romakase/systems.list ]]; then
 else
   while IFS= read -r sys; do
     [[ -n "$sys" && ! -d "$U/roms/$sys" ]] && missing_roms+=("$U/roms/$sys")
-  done < <(python3 -c 'import yaml; print("\n".join((yaml.safe_load(open("/usr/share/romakase/defaults.yml")).get("systems") or {}).keys()))')
+  done < <(awk '/^systems:/{s=1;next} s && /^[^ ]/{s=0} s && /^  [A-Za-z0-9_-]+:/{sub(/^  /,"");sub(/:.*/,"");print}' /usr/share/romakase/defaults.yml)
 fi
 if ((${#missing_roms[@]})); then
   install -d -o romakase -g romakase "${missing_roms[@]}"

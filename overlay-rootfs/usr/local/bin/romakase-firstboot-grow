@@ -10,7 +10,7 @@ disk="/dev/$diskbase"
 partnum="$(cat "/sys/class/block/$partbase/partition")"
 
 # Fast path: if partition 2 already ends within 2 MiB (4096 sectors) of the
-# end of the disk, skip sgdisk/partx/growpart/resize2fs completely.
+# end of the disk, skip sfdisk/partx/resize2fs completely.
 disk_sectors="$(cat "/sys/class/block/$diskbase/size")"
 part_start="$(cat "/sys/class/block/$partbase/start")"
 part_size="$(cat "/sys/class/block/$partbase/size")"
@@ -18,21 +18,12 @@ free_sectors=$((disk_sectors - (part_start + part_size)))
 
 if ((free_sectors > 4096)); then
   echo "romakase: growing $part (partition $partnum of $disk)"
-  # Move the backup GPT header to the real end of the disk first; dd'ing the
-  # image onto a larger drive leaves it in the middle.
-  sgdisk --move-second-header "$disk" || true
+  # sfdisk relocates the backup GPT header to the real end of the disk and
+  # expands the partition in one pass (uses util-linux only, no gptfdisk/growpart).
+  echo ", +" | sfdisk -N "$partnum" --no-reread --force --quiet "$disk"
   partx --update "$disk" || true
-
-  rc=0
-  growpart "$disk" "$partnum" || rc=$?
-  case "$rc" in
-    0)
-      echo "romakase: partition grown"
-      resize2fs "$part"
-      ;;
-    1) echo "romakase: partition already fills the disk" ;;
-    *) echo "romakase: growpart failed ($rc)" >&2; exit "$rc" ;;
-  esac
+  resize2fs "$part"
+  echo "romakase: partition grown"
 else
   echo "romakase: $part already fills $disk"
 fi

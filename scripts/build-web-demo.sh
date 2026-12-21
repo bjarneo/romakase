@@ -146,7 +146,7 @@ NoExtract = usr/share/doc/* usr/share/man/* usr/share/gtk-doc/* usr/share/info/*
 NoExtract = usr/share/locale/* !usr/share/locale/en_US/* !usr/share/locale/locale.alias
 NoExtract = usr/share/qt6/translations/* usr/share/gir-1.0/* usr/lib/cmake/* usr/lib/pkgconfig/*
 NoExtract = usr/share/retroarch/assets/xmb/*
-NoExtract = usr/share/libretro/shaders/shaders_slang/bezel/* usr/share/libretro/shaders/shaders_slang/border/* usr/share/libretro/shaders/shaders_slang/reshade/* usr/share/libretro/shaders/shaders_slang/stereoscopic-3d/* usr/share/libretro/shaders/shaders_slang/hdr/* usr/share/libretro/shaders/shaders_slang/vhs/*
+NoExtract = usr/share/libretro/shaders/shaders_slang/* !usr/share/libretro/shaders/shaders_slang/crt/crt-easymode.slangp !usr/share/libretro/shaders/shaders_slang/crt/shaders/crt-easymode.slang !usr/share/libretro/shaders/shaders_slang/handheld/lcd3x.slangp !usr/share/libretro/shaders/shaders_slang/handheld/shaders/lcd3x.slang
 NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/oui.txt usr/share/kbd/*
 NoExtract = usr/lib/libasan.so* usr/lib/libtsan.so* usr/lib/libhwasan.so* usr/lib/liblsan.so* usr/lib/libubsan.so* usr/lib/libgfortran.so* usr/lib/libobjc.so* usr/lib/libPyImath*
 NoExtract = usr/lib/qt6/plugins/sqldrivers/* usr/lib/qt6/plugins/printsupport/* usr/lib/qt6/plugins/tls/* usr/lib/qt6/plugins/networkinformation/* usr/lib/qt6/plugins/generic/* usr/lib/libQt6Sql.so* usr/lib/libQt6PrintSupport.so* usr/lib/libQt6Test.so* usr/lib/libQt6Xml.so*
@@ -172,15 +172,12 @@ EOF
         pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber
         retroarch retroarch-assets-ozone libretro-shaders-slang
         libretro-nestopia libretro-snes9x libretro-mgba libretro-genesis-plus-gx
-        ttf-jetbrains-mono python python-yaml
+        ttf-jetbrains-mono
         romakase-ui romakase-configgen romakase-theme
       )
 
       echo "==> web-rootfs: pacstrap (${#PKGS[@]} packages)"
       pacstrap -C /work/web-pacman.conf -c -G -M "$ROOTFS" "${PKGS[@]}"
-
-      # Core Romakase launcher
-      install -Dm755 /src/overlay-rootfs/usr/local/bin/romakase-configgen "$ROOTFS/usr/local/bin/romakase-configgen"
 
       # Unkernel browser VM identification
       printf "romakase\n" >"$ROOTFS/usr/lib/kw-distro"

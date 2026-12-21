@@ -116,10 +116,10 @@ chmod 0755 /home/romakase
 install -d -m 0700 /etc/NetworkManager/system-connections /var/lib/bluetooth /etc/ssh/host_keys
 install -d -m 0755 /userdata
 
-# Pre-generate systems.list so romakase-userdata-init does not spawn python3 on
-# every boot's critical path before getty@tty1.
-python3 -c 'import yaml; print("\n".join((yaml.safe_load(open("/usr/share/romakase/defaults.yml")).get("systems") or {}).keys()))' \
-  >/usr/share/romakase/systems.list
+# Pre-generate systems.list so romakase-userdata-init creates every ROM folder
+# on boot without parsing defaults.yml at runtime.
+awk '/^systems:/{s=1;next} s && /^[^ ]/{s=0} s && /^  [A-Za-z0-9_-]+:/{sub(/^  /,"");sub(/:.*/,"");print}' \
+  /usr/share/romakase/defaults.yml >/usr/share/romakase/systems.list
 
 # Grant CAP_SYS_NICE to gamescope for real-time compositor/compute scheduling.
 if [[ -x /usr/bin/gamescope ]]; then
@@ -142,51 +142,35 @@ rm -f /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
 
 # Unpack individually zstd-compressed kernel modules and firmware so SquashFS
 # compresses them once in shared blocks instead of double-compressing.
-python3 - <<'PYEOF'
-import os, subprocess
-from pathlib import Path
-
-def unpack_tree(base: Path, suffix: str):
-    if not base.exists():
-        return
-    files, links = [], []
-    for root, _, names in os.walk(base):
-        for name in names:
-            if not name.endswith(suffix):
-                continue
-            p = Path(root) / name
-            if p.is_symlink():
-                links.append(p)
-            elif p.is_file():
-                files.append(p)
-    for i in range(0, len(files), 256):
-        subprocess.run(["zstd", "-d", "-q", "-f", "--rm", "-T0",
-                        *[str(f) for f in files[i:i+256]]], check=True)
-    for ln in links:
-        target = os.readlink(ln)
-        new_target = target[:-4] if target.endswith(".zst") else target
-        new_link = Path(str(ln)[:-4])
-        ln.unlink()
-        if new_link.exists() or new_link.is_symlink():
-            new_link.unlink()
-        os.symlink(new_target, new_link)
-
-unpack_tree(Path("/usr/lib/modules"), ".ko.zst")
-unpack_tree(Path("/usr/lib/firmware"), ".zst")
+unpack_tree() {
+  local base="$1" suffix="$2"
+  [[ -d "$base" ]] || return 0
+  find "$base" -type f -name "*$suffix" -print0 | xargs -0 -r -n 256 zstd -d -q -f --rm -T0
+  while IFS= read -r -d '' ln; do
+    local target new_target new_link
+    target="$(readlink "$ln")"
+    new_target="${target%.zst}"
+    new_link="${ln%.zst}"
+    rm -f "$ln" "$new_link"
+    ln -s "$new_target" "$new_link"
+  done < <(find "$base" -type l -name "*$suffix" -print0)
+}
+unpack_tree /usr/lib/modules .ko.zst
+unpack_tree /usr/lib/firmware .zst
 
 # Prune old-kernel iwlwifi microcode revisions not declared by our kernel's
 # iwlwifi.ko (keeps every firmware filename from modinfo + all .pnvm files).
-iwl_dir = Path("/usr/lib/firmware/intel/iwlwifi")
-iwl_ko = next(Path("/usr/lib/modules").glob("*/kernel/drivers/net/wireless/intel/iwlwifi/iwlwifi.ko"), None)
-if iwl_dir.is_dir() and iwl_ko:
-    wanted = set(
-        subprocess.check_output(["modinfo", "-F", "firmware", str(iwl_ko)], text=True).splitlines()
-    )
-    wanted_names = {Path(w).name for w in wanted if w}
-    for p in list(iwl_dir.iterdir()):
-        if p.name.endswith(".ucode") and p.name not in wanted_names:
-            p.unlink(missing_ok=True)
-PYEOF
+iwl_ko="$(find /usr/lib/modules -path '*/net/wireless/intel/iwlwifi/iwlwifi.ko' -print -quit)"
+if [[ -d /usr/lib/firmware/intel/iwlwifi && -n "$iwl_ko" ]]; then
+  declare -A iwl_want=()
+  while IFS= read -r fw; do
+    [[ -n "$fw" ]] && iwl_want["$(basename "$fw")"]=1
+  done < <(modinfo -F firmware "$iwl_ko")
+  for p in /usr/lib/firmware/intel/iwlwifi/*.ucode; do
+    [[ -f "$p" ]] || continue
+    [[ -n "${iwl_want[$(basename "$p")]:-}" ]] || rm -f "$p"
+  done
+fi
 
 # Drop kernel modules unused on a consumer x86_64 retro console (DVB TV tuners,
 # datacenter InfiniBand/ISDN/ATM/FPGA/100GbE NICs, AI accelerators, industrial

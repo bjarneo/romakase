@@ -22,6 +22,7 @@ On a keyboard: Right Shift is SELECT, Enter is START, Z X A S are the face
 buttons (south, east, west, north), Q W are L1 R1, arrows are the D-pad.
 So Right Shift + Enter quits a game and Right Shift + Z opens the menu.
 
-Network: the share is reachable at \\romakase\share (SMB, guest) and via
-ssh romakase@romakase (password: romakase). To change it permanently run `passwd`, then
-`romakase-save-overlay` to persist the change.
+Network: open http://romakase (or http://<ip> shown in the START menu) from
+any phone or computer to upload games and BIOS files. You can also connect via
+ssh romakase@romakase (password: romakase). To change the password permanently,
+run `passwd`, then `romakase-save-overlay`.

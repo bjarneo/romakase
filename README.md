@@ -11,8 +11,8 @@
 </p>
 
 Romakase turns an x86_64 PC with UEFI firmware into a games console. It is
-built from Arch Linux packages. It boots straight into
-[ES-DE](https://es-de.org), a game browser for the TV. There is no desktop
+built from Arch Linux packages. It boots straight into `romakase-ui`, a
+native SDL2 and OpenGL ES 3.0 game browser for the TV. There is no desktop
 and no setup wizard.
 
 The system is immutable. This means the operating system files are read-only
@@ -96,7 +96,8 @@ files, decompress the image first with `zstd -d`.
    the boot menu and pick **Romakase (Recovery)**).
 
 On the first boot, Romakase grows its data partition to fill the drive. It
-also creates one ROM folder for each supported system. Then ES-DE starts.
+also creates one ROM folder for each supported system. Then `romakase-ui`
+starts.
 
 The PC's host name is `romakase`. Ethernet needs no settings. To use Wi-Fi,
 see [Settings](#settings).
@@ -112,13 +113,13 @@ three ways:
 
 | Method | How |
 |---|---|
-| SMB (Windows file sharing) | Open `\\romakase\share` (Windows) or `smb://romakase/share` (Linux, macOS). Guest access, no password. |
+| Web Drop (browser) | Open `http://romakase` (or `http://<ip>` shown in the `START` menu) from any phone or computer, then drag and drop files. |
 | SSH / scp | `scp game.sfc romakase@romakase:/userdata/roms/snes/` (password `romakase`) |
 | Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot Romakase once first, so SHARE has grown and the folders exist. |
 
-ES-DE reads the ROM folders when it starts. After you add games, quit ES-DE
-from its main menu. Romakase logs in again and starts ES-DE, which then
-shows the new games. ES-DE only lists systems that have games.
+`romakase-ui` watches `/userdata/roms/` with `inotify`, so new games appear
+automatically after you copy them. Empty systems stay hidden until they
+contain games.
 
 ### 5. Add BIOS files
 
@@ -133,7 +134,7 @@ BIOS files in this folder.
 | User | `romakase` |
 | Password | `romakase` |
 | SSH | on, password login allowed, root login off |
-| SMB share | on, guest can read and write `/userdata` |
+| Web Drop (`http://romakase`) | on, browser upload to `/userdata` on the local network |
 
 The `romakase` user can use `sudo`. To change the password, log in over SSH
 and run:
@@ -143,8 +144,8 @@ passwd
 romakase-save-overlay        # keeps the change after a reboot
 ```
 
-To turn off SSH or SMB, set `system.ssh.enabled=0` or
-`system.samba.enabled=0` in [`romakase.conf`](#settings).
+To turn off SSH or Web Drop, set `system.ssh.enabled=0` or
+`system.webdrop.enabled=0` in [`romakase.conf`](#settings).
 
 ## Supported systems
 
@@ -194,7 +195,7 @@ Only the cores above ship in the image.
 
 ## Controls
 
-ES-DE handles menu navigation. In a game, RetroArch handles input. Romakase
+`romakase-ui` handles menu navigation. In a game, RetroArch handles input. Romakase
 sets up gamepads with the SDL GameController layout, so button positions
 are the same on every pad that SDL knows. "South, east, west, north" mean the
 four face buttons by position. On an Xbox pad they are A, B, X and Y.
@@ -206,7 +207,7 @@ Shift** instead.
 
 | Action | Gamepad (hold SELECT) | Keyboard (hold Right Shift) |
 |---|---|---|
-| Quit to ES-DE | START | Enter |
+| Quit to `romakase-ui` | START | Enter |
 | RetroArch menu | A (south) | Z |
 | Save state | R1 | W |
 | Load state | L1 | Q |
@@ -239,12 +240,13 @@ to turn a hotkey off.
 
 ## Look and feel
 
-Romakase ships its own ES-DE theme, `romakase-es-de`. It is styled after
-Omarchy's theme picker and made for a TV: a strip of skewed pixel-art slices,
-one per system, around a large card for the selected system. It uses square
-corners and the JetBrains Mono font.
+Romakase ships its own native frontend, `romakase-ui`, written in C++20 with
+SDL2 and OpenGL ES 3.0. It is styled after Omarchy's theme picker and made
+for a TV: a strip of skewed pixel-art slices, one per system, around a large
+card for the selected system, over a live Bayer-dithered pixel field. It uses
+square corners, JetBrains Mono, and toggleable background music.
 
-The theme has 12 colour schemes. Their palettes come from Omarchy's themes:
+The UI has 12 colour schemes. Their palettes come from Omarchy's themes:
 
 | | | |
 |---|---|---|
@@ -253,11 +255,12 @@ The theme has 12 colour schemes. Their palettes come from Omarchy's themes:
 | Matte Black | Ristretto | Retro 82 |
 | Hackerman | Lumon | Ethereal |
 
-To switch, open the ES-DE main menu and go to **UI Settings > Color
-scheme**.
+To switch colour schemes, toggle background music, or adjust game defaults,
+press **START** to open the settings overlay. Changes save straight to
+`/userdata/system/romakase.conf`.
 
-The theme supports 16:9, 16:10, 4:3, 3:2 and 1:1 screens. To add other ES-DE
-themes, copy them into `/userdata/themes/`.
+The UI scales its virtual 1920x1080 layout cleanly to 16:9, 16:10, and 4K
+displays.
 
 ## Settings
 
@@ -320,14 +323,17 @@ the next boot:
 
 | Key | Default | Meaning |
 |---|---|---|
+| `ui.scheme` | `tokyo-night` | active colour scheme |
+| `ui.music` | `on` | menu background music |
 | `system.hostname` | `romakase` | network name |
 | `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
 | `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
 | `system.ssh.enabled` | `1` | SSH server |
-| `system.samba.enabled` | `1` | SMB share |
-| `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network |
+| `system.webdrop.enabled` | `1` | browser upload portal at `http://romakase` |
+| `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or press **START > wi-fi** in the UI) |
 
-You can also set up networks over SSH with `nmtui`.
+You can configure Wi-Fi and Bluetooth controllers directly from the **START**
+menu in `romakase-ui`, or over SSH with `nmtui` and `bluetoothctl`.
 
 To check what a game will get without starting it, run:
 
@@ -367,10 +373,9 @@ bios/                 BIOS and firmware files
 saves/<system>/       in-game battery saves
 states/<system>/      save states
 screenshots/          screenshots
-media/                ES-DE scraped artwork and videos
-themes/               extra ES-DE themes
+media/                optional scraped artwork (<system>/covers, screenshots, ...)
 system/romakase.conf  your settings
-system/es-de/         ES-DE settings and gamelists (~/ES-DE points here)
+system/state.json     play history and favorites
 system/retroarch/     RetroArch core options and remaps (~/.config/retroarch points here)
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
@@ -397,7 +402,7 @@ UEFI firmware
        ├─ romakase-system-setup     (apply system.* and wifi.* settings)
        └─ getty on tty1, autologin as romakase
             └─ romakase-session
-                 └─ gamescope -f -- es-de     (or cage -d -s -- es-de)
+                 └─ gamescope -f -- romakase-ui (or cage -d -s -- romakase-ui)
                       └─ romakase-configgen → retroarch
 ```
 
@@ -413,14 +418,10 @@ UEFI firmware
   as it does in most VMs and on GPUs that gamescope cannot drive. The
   fallback stays on until the next boot. Under cage, RetroArch uses the
   `glcore` video driver instead of `vulkan`.
-- When you quit ES-DE, the login ends and autologin starts it again.
+- When you quit `romakase-ui`, the login ends and autologin starts it again.
 
-ES-DE launches every game through `romakase-configgen`. On first boot,
-`romakase-userdata-init` writes a custom ES-DE systems file at
-`/userdata/system/es-de/custom_systems/es_systems.xml` that points each
-system at it. The file carries a "Managed by romakase-configgen" comment.
-Romakase regenerates the file on each boot while that comment is present.
-Remove the comment to keep your own edits.
+`romakase-ui` launches every game through `romakase-configgen`, releasing
+controllers and audio while RetroArch runs and resuming cleanly on exit.
 
 ### Saving system changes: `romakase-save-overlay`
 
@@ -612,8 +613,8 @@ ssh -p 2222 romakase@127.0.0.1
 ```
 
 QEMU cannot give gamescope a Vulkan GPU that drives the display, so in a VM
-ES-DE runs under the cage fallback. On real Intel and AMD hardware gamescope
-runs as normal.
+`romakase-ui` runs under the cage fallback. On real Intel and AMD hardware
+gamescope runs as normal.
 
 ## Repository layout
 
@@ -643,29 +644,26 @@ The tools in `overlay-rootfs/usr/local/bin/`:
 
 | Tool | Job |
 |---|---|
-| `romakase-session` | start ES-DE under gamescope, or cage as a fallback |
-| `romakase-configgen` | resolve settings, write the RetroArch config, start RetroArch |
+| `romakase-session` | start `romakase-ui` under gamescope, or cage as a fallback |
 | `romakase-userdata-init` | create the `/userdata` folders and seed config files |
 | `romakase-system-setup` | apply `system.*` and `wifi.*` settings at boot |
-| `romakase-firstboot-grow` | grow SHARE on first boot |
+| `romakase-firstboot-grow` | grow SHARE on first boot using `sfdisk` and `resize2fs` |
 | `romakase-save-overlay` | save or discard the RAM layer |
 | `romakase-update` | install, inspect or roll back system updates |
+
+`romakase-configgen` and `romakase-webdrop` are symlinks to `/usr/bin/romakase-ui`.
 
 ## Credits and licences
 
 Romakase builds on the work of these projects:
 
-- **[ES-DE](https://es-de.org)** (EmulationStation Desktop Edition): the game
-  browser. MIT. The Romakase package is based on the AUR recipe by Leon
-  Styhre.
-- **Linear theme system logos** (CC BY-NC-SA, ES-DE project): the
-  `romakase-es-de` theme shows the white system logos that ES-DE installs
-  with its bundled Linear theme, tinted to the active colour scheme. Romakase
-  does not copy these files; the theme links to ES-DE's installed copy.
+- **Linear system logos** (CC BY-NC-SA): monochrome white system logos
+  rasterized into `packages/romakase-theme/logos/` and tinted live to the
+  active colour scheme.
 - **[RetroArch](https://www.retroarch.com/) and libretro cores**: the emulator
   front end and the cores listed in [Supported systems](#supported-systems).
   Each core keeps its own licence.
-- **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the theme font.
+- **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the UI font.
   SIL Open Font License (OFL).
 - **[Omarchy](https://omarchy.org)**: the design language, the theme picker
   layout and the 12 colour palettes, and the omakase idea of opinionated
@@ -675,8 +673,6 @@ Romakase builds on the work of these projects:
   launch.
 - **[gamescope](https://github.com/ValveSoftware/gamescope)** and
   **[cage](https://github.com/cage-kiosk/cage)**: the compositors.
-- **FreeImage**: an ES-DE dependency, built in `packages/freeimage`
-  (licence field: `GPL-3.0-only`, `LicenseRef-FreeImage`).
 
 Romakase's own code and assets are under the **MIT licence**. See
 [`LICENSE`](LICENSE).

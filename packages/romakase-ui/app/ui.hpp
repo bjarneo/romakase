@@ -7,9 +7,13 @@
 #include "image.hpp"
 #include "input.hpp"
 #include "library.hpp"
+#include "net_bt.hpp"
 #include "types.hpp"
 
+#include <atomic>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace rk {
@@ -29,13 +33,12 @@ class RomakaseUi {
 public:
     RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
                TextureCache& textures, AudioPlayer& audio);
+    ~RomakaseUi();
 
     void init(const std::string& initial_scheme_override, ViewMode initial_view);
     void rescan_library();
     void preload_visible_sync();
 
-    // Processes user actions and advances animations.
-    // Sets out_launch if a game should be launched, returns false if UI should quit.
     bool update(double now_sec, double dt_sec, const std::vector<Action>& actions,
                 bool had_activity, int controller_count, LaunchRequest* out_launch);
 
@@ -50,6 +53,7 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
+    enum class MenuPage { Main, Wifi, WifiOsk, Bluetooth };
     enum class MenuRowKind {
         Scheme,
         Music,
@@ -62,6 +66,8 @@ private:
         Autosave,
         ShowFps,
         Volume,
+        Wifi,
+        Bluetooth,
         Rescan,
         Reboot,
         Poweroff,
@@ -72,7 +78,6 @@ private:
     std::string scene_path(const std::string& scene_name) const;
     std::string logo_path(const std::string& logo_name) const;
 
-    const std::vector<int>& visible_game_indices() const;
     void rebuild_game_filter();
     void select_system(int new_index, int delta_hint);
     void select_game(int new_pos, int delta_hint);
@@ -86,12 +91,23 @@ private:
     std::string menu_row_label(MenuRowKind kind) const;
     std::string menu_row_value(MenuRowKind kind) const;
 
+    // Async Wi-Fi and Bluetooth actions
+    void start_wifi_scan();
+    void start_wifi_connect(const std::string& ssid, const std::string& pass);
+    void start_bt_refresh(bool with_scan);
+    void start_bt_toggle(const BtDevice& dev);
+    void handle_menu_action(Action act, double now_sec, bool& out_quit);
+    void handle_osk_action(Action act, double now_sec);
+
     void render_top_bar(double now_sec);
     void render_bottom_bar();
     void render_empty_state();
     void render_system_view();
     void render_gamelist_view();
     void render_menu_overlay();
+    void render_wifi_page(float panel_x, float panel_w);
+    void render_bt_page(float panel_x, float panel_w);
+    void render_osk_overlay();
     void render_toast(double now_sec);
 
     float draw_hint_pill(float x, float y, const std::string& cap, const std::string& label);
@@ -122,12 +138,30 @@ private:
     float meta_alpha_ = 1.0f;
     float menu_anim_ = 0.0f;
     bool menu_open_ = false;
+    MenuPage menu_page_ = MenuPage::Main;
     std::vector<MenuRowKind> menu_rows_;
     int menu_cursor_ = 0;
     MenuScope menu_scope_ = MenuScope::Global;
     int volume_pct_ = -1;
+    std::string lan_ip_;
     MenuRowKind confirm_kind_ = MenuRowKind::Scheme;
     bool confirm_armed_ = false;
+
+    // Wi-Fi / Bluetooth / OSK state
+    std::mutex async_mutex_;
+    std::atomic<bool> async_busy_{false};
+    std::string async_status_;
+    std::string pending_toast_;
+    std::vector<WifiNetwork> wifi_nets_;
+    int wifi_cursor_ = 0;
+    std::vector<BtDevice> bt_devs_;
+    int bt_cursor_ = 0;
+
+    std::string osk_ssid_;
+    std::string osk_text_;
+    int osk_row_ = 0;
+    int osk_col_ = 0;
+    bool osk_shift_ = false;
 
     int controller_count_ = 0;
     double last_activity_ = 0.0;

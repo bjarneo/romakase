@@ -1,11 +1,13 @@
 #include "audio.hpp"
 #include "config.hpp"
+#include "configgen.hpp"
 #include "font.hpp"
 #include "gl_renderer.hpp"
 #include "image.hpp"
 #include "input.hpp"
 #include "launcher.hpp"
 #include "ui.hpp"
+#include "webdrop.hpp"
 
 #include <SDL2/SDL.h>
 #include <cstdio>
@@ -40,6 +42,22 @@ void print_usage() {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Multi-call dispatch before SDL init for headless CLI and web-drop daemon.
+    if (argc > 0 && argv[0]) {
+        std::string prog = std::filesystem::path(argv[0]).filename().string();
+        if (prog == "romakase-configgen") {
+            return rk::run_configgen_cli(argc, argv);
+        }
+        if (prog == "romakase-webdrop") {
+            return rk::run_webdrop_server(argc, argv);
+        }
+    }
+    if (argc > 1) {
+        std::string first = argv[1];
+        if (first == "--configgen") return rk::run_configgen_cli(argc, argv);
+        if (first == "--webdrop") return rk::run_webdrop_server(argc, argv);
+    }
+
     std::srand(static_cast<unsigned int>(std::time(nullptr)));
 
     rk::Paths paths;

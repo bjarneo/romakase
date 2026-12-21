@@ -24,6 +24,21 @@ constexpr float kGap = 20.0f;
 constexpr float kSpineAngleRad = -77.6f * 3.14159265f / 180.0f;
 constexpr double kScreensaverSeconds = 600.0;
 
+constexpr int kOskRows = 5;
+constexpr const char* kOskLower[4] = {
+    "1234567890-=",
+    "qwertyuiop[]",
+    "asdfghjkl;'/",
+    "zxcvbnm,._@#",
+};
+constexpr const char* kOskUpper[4] = {
+    "!@#$%^&*()_+",
+    "QWERTYUIOP{}",
+    "ASDFGHJKL:\"?",
+    "ZXCVBNM<>~`\\",
+};
+constexpr const char* kOskActionLabels[5] = {"SHIFT", "SPACE", "DEL", "CONNECT", "CANCEL"};
+
 int wrap_index(int i, int n) {
     if (n <= 0) return 0;
     int r = i % n;
@@ -53,6 +68,8 @@ RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
     : paths_(std::move(paths)), renderer_(renderer), fonts_(fonts),
       textures_(textures), audio_(audio) {}
 
+RomakaseUi::~RomakaseUi() = default;
+
 const Scheme& RomakaseUi::scheme() const {
     return all_schemes()[static_cast<size_t>(scheme_idx_)];
 }
@@ -68,6 +85,7 @@ std::string RomakaseUi::logo_path(const std::string& logo_name) const {
 void RomakaseUi::init(const std::string& initial_scheme_override, ViewMode initial_view) {
     conf_.load(paths_.conf_path);
     state_.load(paths_.state_path);
+    lan_ip_ = get_lan_ip();
 
     std::string scheme_id = initial_scheme_override;
     if (scheme_id.empty()) {
@@ -78,11 +96,7 @@ void RomakaseUi::init(const std::string& initial_scheme_override, ViewMode initi
     }
 
     std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));
-    if (music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off") {
-        music_enabled_ = false;
-    } else {
-        music_enabled_ = true;
-    }
+    music_enabled_ = !(music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off");
 
     rescan_library();
     watcher_.reset(paths_.roms_dir);
@@ -164,10 +178,6 @@ void RomakaseUi::preload_visible_sync() {
     }
 }
 
-const std::vector<int>& RomakaseUi::visible_game_indices() const {
-    return filtered_games_;
-}
-
 void RomakaseUi::rebuild_game_filter() {
     filtered_games_.clear();
     selected_filtered_pos_ = 0;
@@ -226,8 +236,10 @@ void RomakaseUi::select_game(int new_pos, int delta_hint) {
 
 void RomakaseUi::open_menu() {
     menu_open_ = true;
+    menu_page_ = MenuPage::Main;
     confirm_armed_ = false;
     volume_pct_ = read_volume_percent();
+    lan_ip_ = get_lan_ip();
     if (view_ == ViewMode::Gamelist && !systems_.empty() && !filtered_games_.empty()) {
         menu_scope_ = MenuScope::System;
     } else {
@@ -239,6 +251,7 @@ void RomakaseUi::open_menu() {
 
 void RomakaseUi::close_menu() {
     menu_open_ = false;
+    menu_page_ = MenuPage::Main;
     confirm_armed_ = false;
 }
 
@@ -259,6 +272,8 @@ void RomakaseUi::build_menu_rows() {
     if (volume_pct_ >= 0) {
         menu_rows_.push_back(MenuRowKind::Volume);
     }
+    menu_rows_.push_back(MenuRowKind::Wifi);
+    menu_rows_.push_back(MenuRowKind::Bluetooth);
     menu_rows_.push_back(MenuRowKind::Rescan);
     menu_rows_.push_back(MenuRowKind::Reboot);
     menu_rows_.push_back(MenuRowKind::Poweroff);
@@ -322,64 +337,41 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
     std::vector<std::string> opts;
 
     switch (kind) {
-        case MenuRowKind::Shader:
-            key = "shader";
-            opts = {"", "crt", "lcd", "sharp"};
-            break;
-        case MenuRowKind::Scaling:
-            key = "scaling";
-            opts = {"", "integer", "fit", "stretch"};
-            break;
-        case MenuRowKind::Aspect:
-            key = "aspect";
-            opts = {"", "core", "4:3", "16:9", "8:7", "square", "full"};
-            break;
-        case MenuRowKind::Runahead:
-            key = "runahead";
-            opts = {"", "0", "1", "2", "3", "4"};
-            break;
-        case MenuRowKind::Rewind:
-            key = "rewind";
-            opts = {"", "false", "true"};
-            break;
-        case MenuRowKind::Autosave:
-            key = "autosave";
-            opts = {"", "true", "false"};
-            break;
-        case MenuRowKind::ShowFps:
-            key = "show_fps";
-            opts = {"", "false", "true"};
-            break;
-        default:
-            return;
+        case MenuRowKind::Shader:   key = "shader";   opts = {"", "crt", "lcd", "sharp"}; break;
+        case MenuRowKind::Scaling:  key = "scaling";  opts = {"", "integer", "fit", "stretch"}; break;
+        case MenuRowKind::Aspect:   key = "aspect";   opts = {"", "core", "4:3", "16:9", "8:7", "square", "full"}; break;
+        case MenuRowKind::Runahead: key = "runahead"; opts = {"", "0", "1", "2", "3", "4"}; break;
+        case MenuRowKind::Rewind:   key = "rewind";   opts = {"", "false", "true"}; break;
+        case MenuRowKind::Autosave: key = "autosave"; opts = {"", "true", "false"}; break;
+        case MenuRowKind::ShowFps:  key = "show_fps"; opts = {"", "false", "true"}; break;
+        default: return;
     }
 
     std::string next = cycle_list(opts, conf_.get(scope, game, key), dir);
-    if (next.empty()) {
-        conf_.remove(scope, game, key);
-    } else {
-        conf_.set(scope, game, key, next);
-    }
+    if (next.empty()) conf_.remove(scope, game, key);
+    else conf_.set(scope, game, key, next);
     conf_.save(paths_.conf_path);
 }
 
 std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
     switch (kind) {
-        case MenuRowKind::Scheme:   return "colour scheme";
-        case MenuRowKind::Music:    return "background music";
-        case MenuRowKind::Scope:    return "settings scope";
-        case MenuRowKind::Shader:   return "shader";
-        case MenuRowKind::Scaling:  return "scaling";
-        case MenuRowKind::Aspect:   return "aspect ratio";
-        case MenuRowKind::Runahead: return "run-ahead frames";
-        case MenuRowKind::Rewind:   return "rewind";
-        case MenuRowKind::Autosave: return "auto-save";
-        case MenuRowKind::ShowFps:  return "show fps";
-        case MenuRowKind::Volume:   return "volume";
-        case MenuRowKind::Rescan:   return "rescan games";
-        case MenuRowKind::Reboot:   return "reboot";
-        case MenuRowKind::Poweroff: return "power off";
-        case MenuRowKind::Quit:     return "quit ui";
+        case MenuRowKind::Scheme:    return "colour scheme";
+        case MenuRowKind::Music:     return "background music";
+        case MenuRowKind::Scope:     return "settings scope";
+        case MenuRowKind::Shader:    return "shader";
+        case MenuRowKind::Scaling:   return "scaling";
+        case MenuRowKind::Aspect:    return "aspect ratio";
+        case MenuRowKind::Runahead:  return "run-ahead frames";
+        case MenuRowKind::Rewind:    return "rewind";
+        case MenuRowKind::Autosave:  return "auto-save";
+        case MenuRowKind::ShowFps:   return "show fps";
+        case MenuRowKind::Volume:    return "volume";
+        case MenuRowKind::Wifi:      return "wi-fi";
+        case MenuRowKind::Bluetooth: return "bluetooth";
+        case MenuRowKind::Rescan:    return "rescan games";
+        case MenuRowKind::Reboot:    return "reboot";
+        case MenuRowKind::Poweroff:  return "power off";
+        case MenuRowKind::Quit:      return "quit ui";
     }
     return {};
 }
@@ -396,23 +388,23 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
     std::string game = current_scope_game();
 
     switch (kind) {
-        case MenuRowKind::Scheme:
-            return scheme().label;
-        case MenuRowKind::Music:
-            return music_enabled_ ? "on" : "off";
+        case MenuRowKind::Scheme:    return scheme().label;
+        case MenuRowKind::Music:     return music_enabled_ ? "on" : "off";
         case MenuRowKind::Scope:
             if (menu_scope_ == MenuScope::Global) return "global";
             if (menu_scope_ == MenuScope::System) return "system: " + scope;
             return "game";
-        case MenuRowKind::Shader:   return fmt_opt(conf_.get(scope, game, "shader"));
-        case MenuRowKind::Scaling:  return fmt_opt(conf_.get(scope, game, "scaling"));
-        case MenuRowKind::Aspect:   return fmt_opt(conf_.get(scope, game, "aspect"));
-        case MenuRowKind::Runahead: return fmt_opt(conf_.get(scope, game, "runahead"));
-        case MenuRowKind::Rewind:   return fmt_opt(conf_.get(scope, game, "rewind"));
-        case MenuRowKind::Autosave: return fmt_opt(conf_.get(scope, game, "autosave"));
-        case MenuRowKind::ShowFps:  return fmt_opt(conf_.get(scope, game, "show_fps"));
-        case MenuRowKind::Volume:   return std::to_string(volume_pct_) + "%";
-        case MenuRowKind::Rescan:   return "run";
+        case MenuRowKind::Shader:    return fmt_opt(conf_.get(scope, game, "shader"));
+        case MenuRowKind::Scaling:   return fmt_opt(conf_.get(scope, game, "scaling"));
+        case MenuRowKind::Aspect:    return fmt_opt(conf_.get(scope, game, "aspect"));
+        case MenuRowKind::Runahead:  return fmt_opt(conf_.get(scope, game, "runahead"));
+        case MenuRowKind::Rewind:    return fmt_opt(conf_.get(scope, game, "rewind"));
+        case MenuRowKind::Autosave:  return fmt_opt(conf_.get(scope, game, "autosave"));
+        case MenuRowKind::ShowFps:   return fmt_opt(conf_.get(scope, game, "show_fps"));
+        case MenuRowKind::Volume:    return std::to_string(volume_pct_) + "%";
+        case MenuRowKind::Wifi:      return "configure >";
+        case MenuRowKind::Bluetooth: return "pair pads >";
+        case MenuRowKind::Rescan:    return "run";
         case MenuRowKind::Reboot:
             return (confirm_armed_ && confirm_kind_ == kind) ? "press A to confirm" : "";
         case MenuRowKind::Poweroff:
@@ -423,12 +415,257 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
     return {};
 }
 
+// --- Async Wi-Fi & Bluetooth workers ---
+
+void RomakaseUi::start_wifi_scan() {
+    if (async_busy_.exchange(true)) return;
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        async_status_ = "scanning networks...";
+    }
+    std::thread([this]() {
+        auto list = wifi_scan_networks();
+        {
+            std::lock_guard<std::mutex> lock(async_mutex_);
+            wifi_nets_ = std::move(list);
+            wifi_cursor_ = 0;
+            async_status_.clear();
+        }
+        async_busy_ = false;
+    }).detach();
+}
+
+void RomakaseUi::start_wifi_connect(const std::string& ssid, const std::string& pass) {
+    if (async_busy_.exchange(true)) return;
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        async_status_ = "connecting to " + ssid + "...";
+    }
+    std::thread([this, ssid, pass]() {
+        std::string msg;
+        wifi_connect_network(ssid, pass, msg);
+        auto list = wifi_scan_networks();
+        std::string ip = get_lan_ip();
+        {
+            std::lock_guard<std::mutex> lock(async_mutex_);
+            wifi_nets_ = std::move(list);
+            lan_ip_ = ip;
+            async_status_.clear();
+            pending_toast_ = msg;
+        }
+        async_busy_ = false;
+    }).detach();
+}
+
+void RomakaseUi::start_bt_refresh(bool with_scan) {
+    if (async_busy_.exchange(true)) return;
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        async_status_ = with_scan ? "scanning bluetooth (5s)..." : "loading devices...";
+    }
+    std::thread([this, with_scan]() {
+        if (with_scan) bt_scan_brief(5);
+        auto list = bt_list_devices();
+        {
+            std::lock_guard<std::mutex> lock(async_mutex_);
+            bt_devs_ = std::move(list);
+            if (bt_cursor_ >= static_cast<int>(bt_devs_.size())) bt_cursor_ = 0;
+            async_status_.clear();
+        }
+        async_busy_ = false;
+    }).detach();
+}
+
+void RomakaseUi::start_bt_toggle(const BtDevice& dev) {
+    if (async_busy_.exchange(true)) return;
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        async_status_ = (dev.connected ? "disconnecting " : "connecting ") + dev.name + "...";
+    }
+    std::thread([this, dev]() {
+        std::string msg;
+        bt_toggle_device(dev, msg);
+        auto list = bt_list_devices();
+        {
+            std::lock_guard<std::mutex> lock(async_mutex_);
+            bt_devs_ = std::move(list);
+            async_status_.clear();
+            pending_toast_ = msg;
+        }
+        async_busy_ = false;
+    }).detach();
+}
+
+void RomakaseUi::handle_osk_action(Action act, double now_sec) {
+    (void)now_sec;
+    int cols = (osk_row_ < 4) ? 12 : 5;
+    switch (act) {
+        case Action::Left:
+            osk_col_ = wrap_index(osk_col_ - 1, cols);
+            break;
+        case Action::Right:
+            osk_col_ = wrap_index(osk_col_ + 1, cols);
+            break;
+        case Action::Up:
+            osk_row_ = wrap_index(osk_row_ - 1, kOskRows);
+            osk_col_ = std::min(osk_col_, (osk_row_ < 4 ? 11 : 4));
+            break;
+        case Action::Down:
+            osk_row_ = wrap_index(osk_row_ + 1, kOskRows);
+            osk_col_ = std::min(osk_col_, (osk_row_ < 4 ? 11 : 4));
+            break;
+        case Action::ActionY:
+            osk_shift_ = !osk_shift_;
+            break;
+        case Action::ActionX:
+            if (!osk_text_.empty()) osk_text_.pop_back();
+            break;
+        case Action::Back:
+        case Action::Menu:
+            menu_page_ = MenuPage::Wifi;
+            break;
+        case Action::Accept:
+            if (osk_row_ < 4) {
+                const char* row_str = osk_shift_ ? kOskUpper[osk_row_] : kOskLower[osk_row_];
+                if (osk_text_.size() < 63) osk_text_.push_back(row_str[osk_col_]);
+            } else {
+                if (osk_col_ == 0) osk_shift_ = !osk_shift_;
+                else if (osk_col_ == 1) { if (osk_text_.size() < 63) osk_text_.push_back(' '); }
+                else if (osk_col_ == 2) { if (!osk_text_.empty()) osk_text_.pop_back(); }
+                else if (osk_col_ == 3) {
+                    menu_page_ = MenuPage::Wifi;
+                    start_wifi_connect(osk_ssid_, osk_text_);
+                } else {
+                    menu_page_ = MenuPage::Wifi;
+                }
+            }
+            break;
+        default:
+            break;
+    }
+}
+
+void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) {
+    if (menu_page_ == MenuPage::WifiOsk) {
+        handle_osk_action(act, now_sec);
+        return;
+    }
+
+    if (menu_page_ == MenuPage::Wifi) {
+        if (act == Action::Back) { menu_page_ = MenuPage::Main; return; }
+        if (act == Action::Menu) { close_menu(); return; }
+        if (act == Action::ActionX) { start_wifi_scan(); return; }
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        int n = static_cast<int>(wifi_nets_.size());
+        if (n == 0) return;
+        if (act == Action::Up) wifi_cursor_ = wrap_index(wifi_cursor_ - 1, n);
+        else if (act == Action::Down) wifi_cursor_ = wrap_index(wifi_cursor_ + 1, n);
+        else if (act == Action::Accept && !async_busy_) {
+            WifiNetwork net = wifi_nets_[static_cast<size_t>(wifi_cursor_)];
+            if (net.secured) {
+                osk_ssid_ = net.ssid;
+                osk_text_.clear();
+                osk_row_ = 1;
+                osk_col_ = 0;
+                osk_shift_ = false;
+                menu_page_ = MenuPage::WifiOsk;
+            } else {
+                start_wifi_connect(net.ssid, "");
+            }
+        }
+        return;
+    }
+
+    if (menu_page_ == MenuPage::Bluetooth) {
+        if (act == Action::Back) { menu_page_ = MenuPage::Main; return; }
+        if (act == Action::Menu) { close_menu(); return; }
+        if (act == Action::ActionX) { start_bt_refresh(true); return; }
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        int n = static_cast<int>(bt_devs_.size());
+        if (n == 0) return;
+        if (act == Action::Up) bt_cursor_ = wrap_index(bt_cursor_ - 1, n);
+        else if (act == Action::Down) bt_cursor_ = wrap_index(bt_cursor_ + 1, n);
+        else if (act == Action::Accept && !async_busy_) {
+            BtDevice dev = bt_devs_[static_cast<size_t>(bt_cursor_)];
+            start_bt_toggle(dev);
+        }
+        return;
+    }
+
+    // Main settings page
+    MenuRowKind cur = menu_rows_[static_cast<size_t>(menu_cursor_)];
+    switch (act) {
+        case Action::Up:
+            menu_cursor_ = wrap_index(menu_cursor_ - 1, static_cast<int>(menu_rows_.size()));
+            confirm_armed_ = false;
+            break;
+        case Action::Down:
+            menu_cursor_ = wrap_index(menu_cursor_ + 1, static_cast<int>(menu_rows_.size()));
+            confirm_armed_ = false;
+            break;
+        case Action::Left:
+            cycle_menu_value(cur, -1);
+            break;
+        case Action::Right:
+            cycle_menu_value(cur, 1);
+            break;
+        case Action::Accept:
+            if (cur == MenuRowKind::Wifi) {
+                menu_page_ = MenuPage::Wifi;
+                start_wifi_scan();
+            } else if (cur == MenuRowKind::Bluetooth) {
+                menu_page_ = MenuPage::Bluetooth;
+                start_bt_refresh(false);
+            } else if (cur == MenuRowKind::Rescan) {
+                rescan_library();
+                toast_text_ = "library rescanned";
+                toast_until_ = now_sec + 2.0;
+                close_menu();
+            } else if (cur == MenuRowKind::Reboot) {
+                if (confirm_armed_ && confirm_kind_ == cur) {
+                    run_system_power_action("reboot");
+                    out_quit = true;
+                    return;
+                }
+                confirm_armed_ = true;
+                confirm_kind_ = cur;
+            } else if (cur == MenuRowKind::Poweroff) {
+                if (confirm_armed_ && confirm_kind_ == cur) {
+                    run_system_power_action("poweroff");
+                    out_quit = true;
+                    return;
+                }
+                confirm_armed_ = true;
+                confirm_kind_ = cur;
+            } else if (cur == MenuRowKind::Quit) {
+                out_quit = true;
+            } else {
+                cycle_menu_value(cur, 1);
+            }
+            break;
+        case Action::Back:
+        case Action::Menu:
+            close_menu();
+            break;
+        default:
+            break;
+    }
+}
+
 bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>& actions,
                         bool had_activity, int controller_count, LaunchRequest* out_launch) {
     controller_count_ = controller_count;
     if (last_activity_ <= 0.0) last_activity_ = now_sec;
 
-    // Wake from screensaver without triggering an accidental game launch.
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        if (!pending_toast_.empty()) {
+            toast_text_ = pending_toast_;
+            toast_until_ = now_sec + 2.5;
+            pending_toast_.clear();
+        }
+    }
+
     if (had_activity) {
         bool was_dimmed = screensaver_dim_ > 0.2f;
         last_activity_ = now_sec;
@@ -438,7 +675,6 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         }
     }
 
-    // Live ROM folder detection via inotify.
     if (watcher_.poll_changed(now_sec)) {
         rescan_library();
         watcher_.reset(paths_.roms_dir);
@@ -456,55 +692,9 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         }
 
         if (menu_open_) {
-            MenuRowKind cur = menu_rows_[static_cast<size_t>(menu_cursor_)];
-            switch (act) {
-                case Action::Up:
-                    menu_cursor_ = wrap_index(menu_cursor_ - 1, static_cast<int>(menu_rows_.size()));
-                    confirm_armed_ = false;
-                    break;
-                case Action::Down:
-                    menu_cursor_ = wrap_index(menu_cursor_ + 1, static_cast<int>(menu_rows_.size()));
-                    confirm_armed_ = false;
-                    break;
-                case Action::Left:
-                    cycle_menu_value(cur, -1);
-                    break;
-                case Action::Right:
-                    cycle_menu_value(cur, 1);
-                    break;
-                case Action::Accept:
-                    if (cur == MenuRowKind::Rescan) {
-                        rescan_library();
-                        toast_text_ = "library rescanned";
-                        toast_until_ = now_sec + 2.0;
-                        close_menu();
-                    } else if (cur == MenuRowKind::Reboot) {
-                        if (confirm_armed_ && confirm_kind_ == cur) {
-                            run_system_power_action("reboot");
-                            return false;
-                        }
-                        confirm_armed_ = true;
-                        confirm_kind_ = cur;
-                    } else if (cur == MenuRowKind::Poweroff) {
-                        if (confirm_armed_ && confirm_kind_ == cur) {
-                            run_system_power_action("poweroff");
-                            return false;
-                        }
-                        confirm_armed_ = true;
-                        confirm_kind_ = cur;
-                    } else if (cur == MenuRowKind::Quit) {
-                        return false;
-                    } else {
-                        cycle_menu_value(cur, 1);
-                    }
-                    break;
-                case Action::Back:
-                case Action::Menu:
-                    close_menu();
-                    break;
-                default:
-                    break;
-            }
+            bool quit = false;
+            handle_menu_action(act, now_sec, quit);
+            if (quit) return false;
             continue;
         }
 
@@ -595,9 +785,7 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
                     int n = static_cast<int>(filtered_games_.size());
                     if (n > 1) {
                         int pick = selected_filtered_pos_;
-                        while (pick == selected_filtered_pos_) {
-                            pick = std::rand() % n;
-                        }
+                        while (pick == selected_filtered_pos_) pick = std::rand() % n;
                         select_game(pick, pick > selected_filtered_pos_ ? 1 : -1);
                     }
                     break;
@@ -619,7 +807,6 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         }
     }
 
-    // Exponential animation decay (smooth at any refresh rate).
     float decay = 1.0f - std::exp(-static_cast<float>(dt_sec) * 14.0f);
     sys_anim_ *= (1.0f - decay);
     if (std::abs(sys_anim_) < 0.001f) sys_anim_ = 0.0f;
@@ -658,7 +845,7 @@ void RomakaseUi::on_game_returned(const LaunchRequest& req) {
 
 bool RomakaseUi::is_animating() const {
     return sys_anim_ != 0.0f || game_anim_ != 0.0f || meta_alpha_ < 1.0f ||
-           (menu_anim_ > 0.0f && menu_anim_ < 1.0f) || textures_.has_pending();
+           (menu_anim_ > 0.0f && menu_anim_ < 1.0f) || textures_.has_pending() || async_busy_;
 }
 
 void RomakaseUi::render(double now_sec) {
@@ -679,6 +866,9 @@ void RomakaseUi::render(double now_sec) {
 
     if (menu_anim_ > 0.002f) {
         render_menu_overlay();
+        if (menu_page_ == MenuPage::WifiOsk) {
+            render_osk_overlay();
+        }
     }
 
     render_toast(now_sec);
@@ -704,9 +894,7 @@ void RomakaseUi::render_top_bar(double now_sec) {
                      960.0f, 32.0f, sc.fg, TextAlign::Center);
 
     std::string status;
-    if (favorites_only_ && view_ == ViewMode::Gamelist) {
-        status += "favorites";
-    }
+    if (favorites_only_ && view_ == ViewMode::Gamelist) status += "favorites";
     if (controller_count_ > 0) {
         if (!status.empty()) status += "  ·  ";
         status += std::to_string(controller_count_) + (controller_count_ == 1 ? " pad" : " pads");
@@ -741,10 +929,22 @@ void RomakaseUi::render_bottom_bar() {
     float x = 40.0f;
 
     if (menu_open_) {
-        x = draw_hint_pill(x, y, "↑↓", "move");
-        x = draw_hint_pill(x, y, "←→", "change");
-        x = draw_hint_pill(x, y, "A", "select");
-        draw_hint_pill(x, y, "B", "close");
+        if (menu_page_ == MenuPage::WifiOsk) {
+            x = draw_hint_pill(x, y, "A", "type");
+            x = draw_hint_pill(x, y, "X", "delete");
+            x = draw_hint_pill(x, y, "Y", "shift");
+            draw_hint_pill(x, y, "B", "cancel");
+        } else if (menu_page_ == MenuPage::Wifi || menu_page_ == MenuPage::Bluetooth) {
+            x = draw_hint_pill(x, y, "↑↓", "move");
+            x = draw_hint_pill(x, y, "A", "connect");
+            x = draw_hint_pill(x, y, "X", "scan");
+            draw_hint_pill(x, y, "B", "back");
+        } else {
+            x = draw_hint_pill(x, y, "↑↓", "move");
+            x = draw_hint_pill(x, y, "←→", "change");
+            x = draw_hint_pill(x, y, "A", "select");
+            draw_hint_pill(x, y, "B", "close");
+        }
         return;
     }
 
@@ -768,9 +968,7 @@ void RomakaseUi::render_bottom_bar() {
 
         const auto& sys = systems_[selected_sys_];
         int favs = 0;
-        for (const auto& g : sys.games) {
-            if (g.favorite) ++favs;
-        }
+        for (const auto& g : sys.games) if (g.favorite) ++favs;
         std::string right_info = std::to_string(selected_filtered_pos_ + 1) + "/" +
                                  std::to_string(filtered_games_.size()) +
                                  "   ★ " + std::to_string(favs);
@@ -790,8 +988,9 @@ void RomakaseUi::render_empty_state() {
 
     fonts_.draw_text(renderer_, FontWeight::Bold, 44.0f, "No games yet",
                      960.0f, 775.0f, sc.bright_fg, TextAlign::Center);
+    std::string url = lan_ip_.empty() ? "http://romakase" : ("http://" + lan_ip_);
     fonts_.draw_text(renderer_, FontWeight::Regular, 22.0f,
-                     "copy roms to \\\\romakase\\share\\roms\\<system>  ·  games appear automatically",
+                     "open " + url + " in a browser to drop roms  ·  games appear automatically",
                      960.0f, 845.0f, sc.fg, TextAlign::Center);
 }
 
@@ -801,7 +1000,6 @@ void RomakaseUi::render_system_view() {
     Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.22f);
     Color slice_border = mix(sc.bg, sc.fg, 0.42f);
 
-    // Draw outer slots first and the hero card last so it stays cleanly on top.
     static constexpr int kOrder[] = {-4, 4, -3, 3, -2, 2, -1, 1, 0};
     for (int k : kOrder) {
         float pos = static_cast<float>(k) + sys_anim_;
@@ -872,7 +1070,6 @@ void RomakaseUi::render_gamelist_view() {
     Color slat_border = mix(sc.bg, sc.fg, 0.34f);
     Texture scene_tex = textures_.get_async(scene_path(sys.def.scene), true, true);
 
-    // 6 panoramic slats behind the game spines (matches gamelist-view.png).
     static constexpr int kSlats[] = {-3, -2, -1, 1, 2, 3};
     int n_games = static_cast<int>(filtered_games_.size());
 
@@ -884,7 +1081,6 @@ void RomakaseUi::render_gamelist_view() {
             kBandY, sys.def.strip_focus_y,
             0.32f, 1.0f, slat_border, well);
 
-        // Show rotated game titles inside slats when there are distinct neighboring games.
         bool show_spine = (n_games >= 7) ||
                           (n_games > 1 && std::abs(d) <= n_games / 2 &&
                            (n_games % 2 == 1 || d != -(n_games / 2)));
@@ -900,7 +1096,6 @@ void RomakaseUi::render_gamelist_view() {
         }
     }
 
-    // Center hero card: scraped cover if available, else system's pixel-art scene.
     const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
     Texture card_tex = scene_tex;
     float focus_x = 0.50f;
@@ -920,7 +1115,6 @@ void RomakaseUi::render_gamelist_view() {
         1.0f, 1.0f, 1.0f,
         3.0f, sc.accent, well);
 
-    // Metadata below the card.
     float slide_y = (1.0f - meta_alpha_) * 8.0f;
     Color bright_col = sc.bright_fg.with_alpha(meta_alpha_);
     Color fg_col = sc.fg.with_alpha(meta_alpha_);
@@ -941,11 +1135,157 @@ void RomakaseUi::render_gamelist_view() {
                      978.0f, 845.0f + slide_y, fg_col, TextAlign::Left, 650.0f);
 }
 
+void RomakaseUi::render_wifi_page(float panel_x, float panel_w) {
+    const Scheme& sc = scheme();
+    fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "WI-FI",
+                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
+    renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
+
+    std::lock_guard<std::mutex> lock(async_mutex_);
+    if (!async_status_.empty()) {
+        fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, async_status_,
+                         panel_x + 36.0f, 130.0f, sc.accent, TextAlign::Left);
+    }
+
+    if (wifi_nets_.empty() && async_status_.empty()) {
+        fonts_.draw_text(renderer_, FontWeight::Regular, 20.0f, "no wi-fi networks found (press X to scan)",
+                         panel_x + 36.0f, 130.0f, sc.dark_fg, TextAlign::Left);
+        return;
+    }
+
+    float row_y = async_status_.empty() ? 104.0f : 164.0f;
+    float row_h = 54.0f;
+    int max_visible = 14;
+    int start = std::max(0, wifi_cursor_ - max_visible + 1);
+    int end = std::min(static_cast<int>(wifi_nets_.size()), start + max_visible);
+
+    for (int i = start; i < end; ++i) {
+        const auto& net = wifi_nets_[static_cast<size_t>(i)];
+        bool focused = (i == wifi_cursor_);
+        if (focused) {
+            renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
+            renderer_.draw_rect(panel_x + 2.0f, row_y, 5.0f, row_h, sc.accent);
+        }
+        float cy = row_y + row_h * 0.5f;
+        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 20.0f,
+                         net.ssid, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
+                         TextAlign::Left, 360.0f);
+
+        std::string right;
+        if (net.active) right = "connected  ";
+        else if (net.secured) right = "lock  ";
+        right += std::to_string(net.signal) + "%";
+        fonts_.draw_text(renderer_, FontWeight::Medium, 18.0f, right,
+                         panel_x + panel_w - 36.0f, cy, net.active ? sc.accent : sc.dark_fg,
+                         TextAlign::Right);
+        row_y += row_h;
+    }
+}
+
+void RomakaseUi::render_bt_page(float panel_x, float panel_w) {
+    const Scheme& sc = scheme();
+    fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "BLUETOOTH",
+                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
+    renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
+
+    std::lock_guard<std::mutex> lock(async_mutex_);
+    if (!async_status_.empty()) {
+        fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, async_status_,
+                         panel_x + 36.0f, 130.0f, sc.accent, TextAlign::Left);
+    }
+
+    if (bt_devs_.empty() && async_status_.empty()) {
+        fonts_.draw_text(renderer_, FontWeight::Regular, 20.0f, "no devices yet (press X to scan)",
+                         panel_x + 36.0f, 130.0f, sc.dark_fg, TextAlign::Left);
+        return;
+    }
+
+    float row_y = async_status_.empty() ? 104.0f : 164.0f;
+    float row_h = 54.0f;
+    int max_visible = 14;
+    int start = std::max(0, bt_cursor_ - max_visible + 1);
+    int end = std::min(static_cast<int>(bt_devs_.size()), start + max_visible);
+
+    for (int i = start; i < end; ++i) {
+        const auto& d = bt_devs_[static_cast<size_t>(i)];
+        bool focused = (i == bt_cursor_);
+        if (focused) {
+            renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
+            renderer_.draw_rect(panel_x + 2.0f, row_y, 5.0f, row_h, sc.accent);
+        }
+        float cy = row_y + row_h * 0.5f;
+        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 20.0f,
+                         d.name, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
+                         TextAlign::Left, 360.0f);
+
+        std::string st = d.connected ? "connected" : (d.paired ? "paired" : "pair");
+        fonts_.draw_text(renderer_, FontWeight::Medium, 18.0f, st,
+                         panel_x + panel_w - 36.0f, cy, d.connected ? sc.accent : sc.dark_fg,
+                         TextAlign::Right);
+        row_y += row_h;
+    }
+}
+
+void RomakaseUi::render_osk_overlay() {
+    const Scheme& sc = scheme();
+    float box_w = 1020.0f;
+    float box_h = 460.0f;
+    float bx = (GlRenderer::VW - box_w) * 0.5f;
+    float by = (GlRenderer::VH - box_h) * 0.5f - 20.0f;
+
+    renderer_.draw_rect(bx, by, box_w, box_h, sc.bg);
+    renderer_.draw_rect_outline(bx, by, box_w, box_h, 2.0f, sc.accent);
+
+    fonts_.draw_text(renderer_, FontWeight::Bold, 22.0f, "PASSWORD FOR " + osk_ssid_,
+                     bx + 28.0f, by + 34.0f, sc.bright_fg, TextAlign::Left, box_w - 56.0f);
+
+    // Input field
+    Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.25f);
+    renderer_.draw_rect(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, well);
+    renderer_.draw_rect_outline(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, 1.0f, sc.muted);
+    std::string shown = osk_text_ + "_";
+    fonts_.draw_text(renderer_, FontWeight::Medium, 24.0f, shown,
+                     bx + 44.0f, by + 88.0f, sc.bright_fg, TextAlign::Left, box_w - 88.0f);
+
+    // 4x12 key grid
+    float key_gap = 8.0f;
+    float grid_x = bx + 28.0f;
+    float grid_y = by + 134.0f;
+    float key_w = (box_w - 56.0f - key_gap * 11.0f) / 12.0f;
+    float key_h = 54.0f;
+
+    for (int r = 0; r < 4; ++r) {
+        const char* row_str = osk_shift_ ? kOskUpper[r] : kOskLower[r];
+        for (int c = 0; c < 12; ++c) {
+            bool foc = (osk_row_ == r && osk_col_ == c);
+            float kx = grid_x + c * (key_w + key_gap);
+            float ky = grid_y + r * (key_h + key_gap);
+            renderer_.draw_rect(kx, ky, key_w, key_h, foc ? sc.accent : sc.selection);
+            std::string ch(1, row_str[c]);
+            fonts_.draw_text(renderer_, FontWeight::Bold, 22.0f, ch,
+                             kx + key_w * 0.5f, ky + key_h * 0.5f,
+                             foc ? sc.bg : sc.bright_fg, TextAlign::Center);
+        }
+    }
+
+    // Bottom action row (5 wide keys)
+    float ay = grid_y + 4 * (key_h + key_gap);
+    float act_w = (box_w - 56.0f - key_gap * 4.0f) / 5.0f;
+    for (int c = 0; c < 5; ++c) {
+        bool foc = (osk_row_ == 4 && osk_col_ == c);
+        float kx = grid_x + c * (act_w + key_gap);
+        Color fill = foc ? sc.accent : ((c == 0 && osk_shift_) ? sc.muted : sc.selection);
+        renderer_.draw_rect(kx, ay, act_w, key_h, fill);
+        fonts_.draw_text(renderer_, FontWeight::Bold, 19.0f, kOskActionLabels[c],
+                         kx + act_w * 0.5f, ay + key_h * 0.5f,
+                         foc ? sc.bg : sc.bright_fg, TextAlign::Center);
+    }
+}
+
 void RomakaseUi::render_menu_overlay() {
     const Scheme& sc = scheme();
     float t = menu_anim_;
 
-    // Dim scrim above the bottom hint bar so menu hints stay full contrast.
     renderer_.draw_rect(0.0f, 0.0f, GlRenderer::VW, 988.0f,
                         sc.bg.with_alpha(0.72f * t));
 
@@ -954,63 +1294,68 @@ void RomakaseUi::render_menu_overlay() {
     renderer_.draw_rect(panel_x, 0.0f, panel_w, GlRenderer::VH, sc.bg);
     renderer_.draw_rect(panel_x, 0.0f, 2.0f, GlRenderer::VH, sc.accent);
 
-    // Header
-    fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "SETTINGS",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
+    if (menu_page_ == MenuPage::Wifi || menu_page_ == MenuPage::WifiOsk) {
+        render_wifi_page(panel_x, panel_w);
+    } else if (menu_page_ == MenuPage::Bluetooth) {
+        render_bt_page(panel_x, panel_w);
+    } else {
+        fonts_.draw_text(renderer_, FontWeight::Bold, 26.0f, "SETTINGS",
+                         panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
+        renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
 
-    float row_y = 100.0f;
-    float row_h = 52.0f;
+        float row_y = 96.0f;
+        float row_h = 48.0f;
 
-    for (int i = 0; i < static_cast<int>(menu_rows_.size()); ++i) {
-        MenuRowKind kind = menu_rows_[static_cast<size_t>(i)];
-        bool focused = (i == menu_cursor_);
+        for (int i = 0; i < static_cast<int>(menu_rows_.size()); ++i) {
+            MenuRowKind kind = menu_rows_[static_cast<size_t>(i)];
+            bool focused = (i == menu_cursor_);
 
-        if (kind == MenuRowKind::Volume || kind == MenuRowKind::Rescan) {
-            if (i > 0 && menu_rows_[static_cast<size_t>(i - 1)] != MenuRowKind::Volume) {
+            if (kind == MenuRowKind::Volume ||
+                (kind == MenuRowKind::Wifi && i > 0 && menu_rows_[static_cast<size_t>(i - 1)] != MenuRowKind::Volume)) {
                 renderer_.draw_rect(panel_x + 32.0f, row_y + 4.0f, panel_w - 64.0f, 1.0f, sc.muted);
-                row_y += 14.0f;
+                row_y += 12.0f;
             }
-        }
 
-        if (focused) {
-            renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
-            renderer_.draw_rect(panel_x + 2.0f, row_y, 5.0f, row_h, sc.accent);
-        }
-
-        float cy = row_y + row_h * 0.5f;
-        Color lbl_col = focused ? sc.bright_fg : sc.fg;
-        Color val_col = focused ? sc.accent : sc.dark_fg;
-
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 21.0f,
-                         menu_row_label(kind), panel_x + 36.0f, cy, lbl_col, TextAlign::Left);
-
-        std::string val = menu_row_value(kind);
-        if (!val.empty()) {
-            bool cyclable = (kind != MenuRowKind::Rescan && kind != MenuRowKind::Reboot &&
-                             kind != MenuRowKind::Poweroff && kind != MenuRowKind::Quit);
-            std::string shown = (focused && cyclable) ? ("< " + val + " >") : val;
-            float right_x = panel_x + panel_w - 36.0f;
-            if (kind == MenuRowKind::Scheme) {
-                // Draw mini 3-colour swatch next to scheme name.
-                float sw_x = right_x - 54.0f;
-                renderer_.draw_rect(sw_x, cy - 8.0f, 16.0f, 16.0f, sc.bg);
-                renderer_.draw_rect_outline(sw_x, cy - 8.0f, 16.0f, 16.0f, 1.0f, sc.muted);
-                renderer_.draw_rect(sw_x + 19.0f, cy - 8.0f, 16.0f, 16.0f, sc.accent);
-                renderer_.draw_rect(sw_x + 38.0f, cy - 8.0f, 16.0f, 16.0f, sc.bright_fg);
-                right_x = sw_x - 14.0f;
+            if (focused) {
+                renderer_.draw_rect(panel_x + 2.0f, row_y, panel_w - 2.0f, row_h, sc.selection);
+                renderer_.draw_rect(panel_x + 2.0f, row_y, 5.0f, row_h, sc.accent);
             }
-            fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, shown,
-                             right_x, cy, val_col, TextAlign::Right, 280.0f);
-        }
 
-        row_y += row_h;
+            float cy = row_y + row_h * 0.5f;
+            Color lbl_col = focused ? sc.bright_fg : sc.fg;
+            Color val_col = focused ? sc.accent : sc.dark_fg;
+
+            fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 20.0f,
+                             menu_row_label(kind), panel_x + 36.0f, cy, lbl_col, TextAlign::Left);
+
+            std::string val = menu_row_value(kind);
+            if (!val.empty()) {
+                bool cyclable = (kind != MenuRowKind::Wifi && kind != MenuRowKind::Bluetooth &&
+                                 kind != MenuRowKind::Rescan && kind != MenuRowKind::Reboot &&
+                                 kind != MenuRowKind::Poweroff && kind != MenuRowKind::Quit);
+                std::string shown = (focused && cyclable) ? ("< " + val + " >") : val;
+                float right_x = panel_x + panel_w - 36.0f;
+                if (kind == MenuRowKind::Scheme) {
+                    float sw_x = right_x - 54.0f;
+                    renderer_.draw_rect(sw_x, cy - 8.0f, 16.0f, 16.0f, sc.bg);
+                    renderer_.draw_rect_outline(sw_x, cy - 8.0f, 16.0f, 16.0f, 1.0f, sc.muted);
+                    renderer_.draw_rect(sw_x + 19.0f, cy - 8.0f, 16.0f, 16.0f, sc.accent);
+                    renderer_.draw_rect(sw_x + 38.0f, cy - 8.0f, 16.0f, 16.0f, sc.bright_fg);
+                    right_x = sw_x - 14.0f;
+                }
+                fonts_.draw_text(renderer_, FontWeight::Medium, 19.0f, shown,
+                                 right_x, cy, val_col, TextAlign::Right, 280.0f);
+            }
+
+            row_y += row_h;
+        }
     }
 
-    // Footer hint inside panel
     renderer_.draw_rect(panel_x + 2.0f, 988.0f, panel_w - 2.0f, 1.0f, sc.muted);
-    fonts_.draw_text(renderer_, FontWeight::Regular, 18.0f,
-                     "saved to /userdata/system/romakase.conf",
+    std::string footer = lan_ip_.empty()
+        ? "web drop: http://romakase"
+        : ("web drop: http://" + lan_ip_);
+    fonts_.draw_text(renderer_, FontWeight::Regular, 18.0f, footer,
                      panel_x + 36.0f, 1031.0f, sc.dark_fg, TextAlign::Left);
 }
 

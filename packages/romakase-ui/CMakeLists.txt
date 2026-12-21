@@ -20,12 +20,15 @@ add_executable(romakase-ui
     app/main.cpp
     app/audio.cpp
     app/config.cpp
+    app/configgen.cpp
     app/library.cpp
     app/image.cpp
     app/font.cpp
     app/gl_renderer.cpp
     app/input.cpp
     app/launcher.cpp
+    app/net_bt.cpp
+    app/webdrop.cpp
     app/ui.cpp
 )
 

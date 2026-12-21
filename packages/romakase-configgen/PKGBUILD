@@ -1,14 +1,14 @@
-# Maintainer: Romakase <https://github.com/romakase>
-# Data and dependencies for the Romakase emulator launcher. The launcher
-# itself (/usr/local/bin/romakase-configgen) ships in overlay-rootfs/.
+# Maintainer: Romakase <https://github.com/romakase/romakase>
+# Omakase defaults and config templates. The launcher binary itself
+# (/usr/bin/romakase-configgen) is provided by romakase-ui.
 pkgname=romakase-configgen
 pkgver=1.0.0
-pkgrel=2
-pkgdesc="Romakase omakase defaults and dynamic RetroArch config generator data"
+pkgrel=3
+pkgdesc="Romakase omakase defaults and RetroArch config generator data"
 arch=('any')
 url="https://github.com/romakase/romakase"
 license=('MIT')
-depends=('python' 'python-yaml' 'retroarch' 'libretro-shaders-slang')
+depends=('retroarch' 'libretro-shaders-slang')
 options=('!debug')
 source=('defaults.yml' 'romakase.conf' 'userdata-readme.txt')
 sha256sums=('SKIP' 'SKIP' 'SKIP')

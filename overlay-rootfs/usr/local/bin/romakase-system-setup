@@ -32,7 +32,11 @@ toggle() {
   fi
 }
 toggle sshd.service "$(get system.ssh.enabled 1)"
-toggle smb.service "$(get system.samba.enabled 1)"
+webdrop_want="$(get system.webdrop.enabled)"
+if [[ -z "$webdrop_want" ]]; then
+  webdrop_want="$(get system.samba.enabled 1)"
+fi
+toggle romakase-webdrop.service "$webdrop_want"
 
 ssid="$(get wifi.ssid)"
 if enabled "$(get wifi.enabled 0)" && [[ -n "$ssid" ]]; then

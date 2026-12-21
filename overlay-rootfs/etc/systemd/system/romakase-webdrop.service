@@ -1,0 +1,15 @@
+[Unit]
+Description=Romakase browser upload portal (http://romakase)
+After=network.target romakase-userdata-init.service
+
+[Service]
+Type=simple
+User=romakase
+Group=romakase
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+ExecStart=/usr/bin/romakase-webdrop --port 80 --userdata /userdata
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "configgen.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,20 +13,11 @@ namespace rk {
 int launch_game_blocking(const std::string& configgen_bin,
                          const std::string& system_id,
                          const std::string& rom_path) {
+    (void)configgen_bin;
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
-        const char* argv[] = {
-            configgen_bin.c_str(),
-            "--system",
-            system_id.c_str(),
-            "--rom",
-            rom_path.c_str(),
-            nullptr,
-        };
-        execvp(configgen_bin.c_str(), const_cast<char* const*>(argv));
-        std::perror("romakase-ui: exec romakase-configgen failed");
-        _exit(127);
+        exec_configgen_game(system_id, rom_path);
     }
 
     int status = 0;
