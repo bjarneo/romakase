@@ -1,0 +1,524 @@
+#include "core_input.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+
+namespace rk {
+
+namespace {
+
+constexpr int16_t kAnalogDeadzone = 2600;   // ~8% deadzone for smooth N64/PSX sticks
+constexpr int16_t kDpadThreshold = 15000;   // ~46% stick throw for digital D-pad emulation
+constexpr int16_t kTriggerThreshold = 5000; // ~15% analog trigger press for L2/R2
+
+inline int16_t apply_deadzone(int16_t v) {
+    int av = std::abs(static_cast<int>(v));
+    if (av < kAnalogDeadzone) return 0;
+    float norm = static_cast<float>(av - kAnalogDeadzone) / static_cast<float>(32767 - kAnalogDeadzone);
+    int scaled = std::clamp(static_cast<int>(std::lround(norm * 32767.0f)), 0, 32767);
+    return static_cast<int16_t>(v < 0 ? -scaled : scaled);
+}
+
+inline Action menu_dir_action(int d) {
+    switch (d) {
+        case 1: return Action::Left;
+        case 2: return Action::Right;
+        case 3: return Action::Up;
+        case 4: return Action::Down;
+        default: return Action::None;
+    }
+}
+
+} // namespace
+
+CoreInput::~CoreInput() {
+    shutdown();
+}
+
+CoreInput::PadBtn CoreInput::parse_btn(const std::string& name) {
+    if (name == "south" || name == "a") return PadBtn::South;
+    if (name == "east" || name == "b") return PadBtn::East;
+    if (name == "west" || name == "x") return PadBtn::West;
+    if (name == "north" || name == "y") return PadBtn::North;
+    if (name == "select" || name == "back") return PadBtn::Select;
+    if (name == "start") return PadBtn::Start;
+    if (name == "guide" || name == "home") return PadBtn::Guide;
+    if (name == "l1") return PadBtn::L1;
+    if (name == "r1") return PadBtn::R1;
+    if (name == "l2") return PadBtn::L2;
+    if (name == "r2") return PadBtn::R2;
+    if (name == "l3") return PadBtn::L3;
+    if (name == "r3") return PadBtn::R3;
+    if (name == "dpad_up") return PadBtn::DpadUp;
+    if (name == "dpad_down") return PadBtn::DpadDown;
+    if (name == "dpad_left") return PadBtn::DpadLeft;
+    if (name == "dpad_right") return PadBtn::DpadRight;
+    return PadBtn::None;
+}
+
+void CoreInput::init(const PlayerConfig& cfg, bool analog_to_dpad) {
+    shutdown();
+    analog_to_dpad_ = analog_to_dpad;
+    swap_ab_menu_ = cfg.swap_ab_menu;
+    menu_open_ = false;
+
+    auto bind = [&](const char* key, PadBtn def) -> PadBtn {
+        auto it = cfg.hotkeys.find(key);
+        return (it != cfg.hotkeys.end()) ? parse_btn(it->second) : def;
+    };
+
+    hk_enable_    = bind("enable",          PadBtn::Select);
+    hk_exit_      = bind("exit",            PadBtn::Start);
+    hk_menu_      = bind("menu",            PadBtn::South);
+    hk_save_      = bind("save_state",      PadBtn::R1);
+    hk_load_      = bind("load_state",      PadBtn::L1);
+    hk_slot_up_   = bind("state_slot_up",   PadBtn::DpadUp);
+    hk_slot_down_ = bind("state_slot_down", PadBtn::DpadDown);
+    hk_ff_        = bind("fast_forward",    PadBtn::DpadRight);
+    hk_rewind_    = bind("rewind",          PadBtn::DpadLeft);
+    hk_shot_      = bind("screenshot",      PadBtn::North);
+    hk_pause_     = bind("pause",           PadBtn::West);
+
+    open_initial_controllers();
+}
+
+void CoreInput::shutdown() {
+    for (auto& s : slots_) {
+        if (s.gc) {
+            SDL_GameControllerRumble(s.gc, 0, 0, 0);
+            SDL_GameControllerClose(s.gc);
+            s.gc = nullptr;
+            s.inst_id = -1;
+        }
+    }
+    pad_bits_.fill(0);
+    for (auto& p : analog_) for (auto& st : p) st.fill(0);
+    p1_raw_mask_ = 0;
+    p1_prev_mask_ = 0;
+    enable_was_held_ = false;
+    hotkey_combo_fired_ = false;
+    select_pulse_frames_ = 0;
+}
+
+void CoreInput::set_menu_open(bool open) {
+    if (menu_open_ == open) return;
+    menu_open_ = open;
+    for (bool& b : menu_dir_held_) b = false;
+    menu_active_dir_ = MenuDir::None;
+    menu_axis_l_ = menu_axis_r_ = menu_axis_u_ = menu_axis_d_ = false;
+    if (open) {
+        pad_bits_.fill(0);
+        for (auto& p : analog_) for (auto& st : p) st.fill(0);
+    }
+}
+
+void CoreInput::open_initial_controllers() {
+    int n = SDL_NumJoysticks();
+    for (int i = 0; i < n; ++i) {
+        add_controller(i);
+    }
+}
+
+void CoreInput::add_controller(int device_idx) {
+    if (!SDL_IsGameController(device_idx)) return;
+    SDL_GameController* gc = SDL_GameControllerOpen(device_idx);
+    if (!gc) return;
+    SDL_JoystickID id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(gc));
+
+    for (const auto& s : slots_) {
+        if (s.gc && s.inst_id == id) {
+            SDL_GameControllerClose(gc);
+            return;
+        }
+    }
+    for (auto& s : slots_) {
+        if (!s.gc) {
+            s.gc = gc;
+            s.inst_id = id;
+            s.rumble_strong = 0;
+            s.rumble_weak = 0;
+            return;
+        }
+    }
+    SDL_GameControllerClose(gc);
+}
+
+void CoreInput::remove_controller(SDL_JoystickID inst_id) {
+    for (auto& s : slots_) {
+        if (s.gc && s.inst_id == inst_id) {
+            SDL_GameControllerClose(s.gc);
+            s.gc = nullptr;
+            s.inst_id = -1;
+            return;
+        }
+    }
+}
+
+int CoreInput::controller_count() const {
+    int c = 0;
+    for (const auto& s : slots_) if (s.gc) ++c;
+    return c;
+}
+
+bool CoreInput::is_p1_btn_held(PadBtn btn) const {
+    if (btn == PadBtn::None) return false;
+    return (p1_raw_mask_ & (1u << static_cast<uint8_t>(btn))) != 0;
+}
+
+void CoreInput::set_menu_dir(MenuDir dir, bool held, double now_sec, std::vector<Action>& out) {
+    int idx = static_cast<int>(dir);
+    if (held == menu_dir_held_[idx]) return;
+    menu_dir_held_[idx] = held;
+    if (held) {
+        menu_active_dir_ = dir;
+        menu_next_repeat_ = now_sec + 0.28;
+        menu_repeat_count_ = 0;
+        out.push_back(menu_dir_action(idx));
+    } else if (menu_active_dir_ == dir) {
+        menu_active_dir_ = MenuDir::None;
+        for (int i = 1; i <= 4; ++i) {
+            if (menu_dir_held_[i]) {
+                menu_active_dir_ = static_cast<MenuDir>(i);
+                menu_next_repeat_ = now_sec + 0.28;
+                menu_repeat_count_ = 0;
+                break;
+            }
+        }
+    }
+}
+
+void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& out_menu) {
+    out_hk = HotkeyState{};
+    out_menu.clear();
+
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        switch (ev.type) {
+            case SDL_QUIT:
+                out_hk.quit = true;
+                break;
+
+            case SDL_WINDOWEVENT:
+                if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+                    ev.window.event == SDL_WINDOWEVENT_RESIZED) {
+                    out_hk.window_resized = true;
+                    out_hk.new_w = ev.window.data1;
+                    out_hk.new_h = ev.window.data2;
+                }
+                break;
+
+            case SDL_CONTROLLERDEVICEADDED:
+                add_controller(ev.cdevice.which);
+                break;
+
+            case SDL_CONTROLLERDEVICEREMOVED:
+                remove_controller(ev.cdevice.which);
+                break;
+
+            case SDL_CONTROLLERBUTTONDOWN: {
+                // Dedicated Guide / M button (e.g. Anbernic H700 M button) directly toggles pause menu.
+                if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) {
+                    out_hk.menu_toggle = true;
+                    break;
+                }
+                if (menu_open_) {
+                    switch (ev.cbutton.button) {
+                        case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  set_menu_dir(MenuDir::Left, true, now_sec, out_menu); break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: set_menu_dir(MenuDir::Right, true, now_sec, out_menu); break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_UP:    set_menu_dir(MenuDir::Up, true, now_sec, out_menu); break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  set_menu_dir(MenuDir::Down, true, now_sec, out_menu); break;
+                        case SDL_CONTROLLER_BUTTON_A:          out_menu.push_back(swap_ab_menu_ ? Action::Back : Action::Accept); break;
+                        case SDL_CONTROLLER_BUTTON_B:          out_menu.push_back(swap_ab_menu_ ? Action::Accept : Action::Back); break;
+                        case SDL_CONTROLLER_BUTTON_X:          out_menu.push_back(swap_ab_menu_ ? Action::ActionY : Action::ActionX); break;
+                        case SDL_CONTROLLER_BUTTON_Y:          out_menu.push_back(swap_ab_menu_ ? Action::ActionX : Action::ActionY); break;
+                        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  out_menu.push_back(Action::PagePrev); break;
+                        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: out_menu.push_back(Action::PageNext); break;
+                        case SDL_CONTROLLER_BUTTON_START:      out_menu.push_back(Action::Menu); break;
+                        default: break;
+                    }
+                }
+                break;
+            }
+
+            case SDL_CONTROLLERBUTTONUP:
+                if (menu_open_) {
+                    switch (ev.cbutton.button) {
+                        case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  set_menu_dir(MenuDir::Left, false, now_sec, out_menu); break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: set_menu_dir(MenuDir::Right, false, now_sec, out_menu); break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_UP:    set_menu_dir(MenuDir::Up, false, now_sec, out_menu); break;
+                        case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  set_menu_dir(MenuDir::Down, false, now_sec, out_menu); break;
+                        default: break;
+                    }
+                }
+                break;
+
+            case SDL_CONTROLLERAXISMOTION:
+                if (menu_open_) {
+                    if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+                        bool nl = ev.caxis.value < -kDpadThreshold;
+                        bool nr = ev.caxis.value > kDpadThreshold;
+                        if (nl != menu_axis_l_) { menu_axis_l_ = nl; set_menu_dir(MenuDir::Left, nl, now_sec, out_menu); }
+                        if (nr != menu_axis_r_) { menu_axis_r_ = nr; set_menu_dir(MenuDir::Right, nr, now_sec, out_menu); }
+                    } else if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
+                        bool nu = ev.caxis.value < -kDpadThreshold;
+                        bool nd = ev.caxis.value > kDpadThreshold;
+                        if (nu != menu_axis_u_) { menu_axis_u_ = nu; set_menu_dir(MenuDir::Up, nu, now_sec, out_menu); }
+                        if (nd != menu_axis_d_) { menu_axis_d_ = nd; set_menu_dir(MenuDir::Down, nd, now_sec, out_menu); }
+                    }
+                }
+                break;
+
+            case SDL_KEYDOWN:
+                if (ev.key.repeat) break;
+                if (ev.key.keysym.sym == SDLK_F1 || ev.key.keysym.sym == SDLK_ESCAPE) {
+                    out_hk.menu_toggle = true;
+                } else if (!menu_open_) {
+                    switch (ev.key.keysym.sym) {
+                        case SDLK_F2:    out_hk.save_state = true; break;
+                        case SDLK_F4:    out_hk.load_state = true; break;
+                        case SDLK_F8:    out_hk.screenshot = true; break;
+                        case SDLK_SPACE: out_hk.fast_forward_toggle = true; break;
+                        default: break;
+                    }
+                } else {
+                    switch (ev.key.keysym.sym) {
+                        case SDLK_LEFT:   set_menu_dir(MenuDir::Left, true, now_sec, out_menu); break;
+                        case SDLK_RIGHT:  set_menu_dir(MenuDir::Right, true, now_sec, out_menu); break;
+                        case SDLK_UP:     set_menu_dir(MenuDir::Up, true, now_sec, out_menu); break;
+                        case SDLK_DOWN:   set_menu_dir(MenuDir::Down, true, now_sec, out_menu); break;
+                        case SDLK_RETURN:
+                        case SDLK_KP_ENTER:
+                        case SDLK_z:      out_menu.push_back(Action::Accept); break;
+                        case SDLK_BACKSPACE:
+                        case SDLK_x:      out_menu.push_back(Action::Back); break;
+                        case SDLK_a:      out_menu.push_back(Action::ActionX); break;
+                        case SDLK_s:      out_menu.push_back(Action::ActionY); break;
+                        case SDLK_q:      out_menu.push_back(Action::PagePrev); break;
+                        case SDLK_w:      out_menu.push_back(Action::PageNext); break;
+                        default: break;
+                    }
+                }
+                break;
+
+            case SDL_KEYUP:
+                if (menu_open_) {
+                    switch (ev.key.keysym.sym) {
+                        case SDLK_LEFT:  set_menu_dir(MenuDir::Left, false, now_sec, out_menu); break;
+                        case SDLK_RIGHT: set_menu_dir(MenuDir::Right, false, now_sec, out_menu); break;
+                        case SDLK_UP:    set_menu_dir(MenuDir::Up, false, now_sec, out_menu); break;
+                        case SDLK_DOWN:  set_menu_dir(MenuDir::Down, false, now_sec, out_menu); break;
+                        default: break;
+                    }
+                }
+                break;
+
+            default:
+                break;
+        }
+    }
+
+    if (menu_open_) {
+        if (menu_active_dir_ != MenuDir::None && now_sec >= menu_next_repeat_) {
+            out_menu.push_back(menu_dir_action(static_cast<int>(menu_active_dir_)));
+            ++menu_repeat_count_;
+            double interval = std::max(0.055, 0.12 - menu_repeat_count_ * 0.008);
+            menu_next_repeat_ = now_sec + interval;
+        }
+        pad_bits_.fill(0);
+        for (auto& p : analog_) for (auto& st : p) st.fill(0);
+        return;
+    }
+
+    // Build all 4 players' RetroPad bitmasks and analog axes directly from SDL GameController state.
+    const Uint8* kb = SDL_GetKeyboardState(nullptr);
+    p1_raw_mask_ = 0;
+
+    auto set_p1_raw = [&](PadBtn b) {
+        p1_raw_mask_ |= (1u << static_cast<uint8_t>(b));
+    };
+
+    for (size_t p = 0; p < 4; ++p) {
+        uint16_t bits = 0;
+        int16_t lx = 0, ly = 0, rx = 0, ry = 0;
+        SDL_GameController* gc = slots_[p].gc;
+        if (gc) {
+            auto btn = [&](SDL_GameControllerButton b) -> bool {
+                return SDL_GameControllerGetButton(gc, b) != 0;
+            };
+            bool b_south = btn(SDL_CONTROLLER_BUTTON_A);
+            bool b_east  = btn(SDL_CONTROLLER_BUTTON_B);
+            bool b_west  = btn(SDL_CONTROLLER_BUTTON_X);
+            bool b_north = btn(SDL_CONTROLLER_BUTTON_Y);
+            bool b_sel   = btn(SDL_CONTROLLER_BUTTON_BACK);
+            bool b_start = btn(SDL_CONTROLLER_BUTTON_START);
+            bool b_guide = btn(SDL_CONTROLLER_BUTTON_GUIDE);
+            bool b_l1    = btn(SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
+            bool b_r1    = btn(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+            bool b_l3    = btn(SDL_CONTROLLER_BUTTON_LEFTSTICK);
+            bool b_r3    = btn(SDL_CONTROLLER_BUTTON_RIGHTSTICK);
+            bool b_up    = btn(SDL_CONTROLLER_BUTTON_DPAD_UP);
+            bool b_down  = btn(SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+            bool b_left  = btn(SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+            bool b_right = btn(SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+
+            bool b_l2 = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > kTriggerThreshold;
+            bool b_r2 = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > kTriggerThreshold;
+
+            lx = apply_deadzone(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX));
+            ly = apply_deadzone(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY));
+            rx = apply_deadzone(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX));
+            ry = apply_deadzone(SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY));
+
+            if (b_south) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_B);
+            if (b_east)  bits |= (1u << RETRO_DEVICE_ID_JOYPAD_A);
+            if (b_west)  bits |= (1u << RETRO_DEVICE_ID_JOYPAD_Y);
+            if (b_north) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_X);
+            if (b_sel)   bits |= (1u << RETRO_DEVICE_ID_JOYPAD_SELECT);
+            if (b_start) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_START);
+            if (b_l1)    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_L);
+            if (b_r1)    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_R);
+            if (b_l2)    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_L2);
+            if (b_r2)    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_R2);
+            if (b_l3)    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_L3);
+            if (b_r3)    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_R3);
+            if (b_up)    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_UP);
+            if (b_down)  bits |= (1u << RETRO_DEVICE_ID_JOYPAD_DOWN);
+            if (b_left)  bits |= (1u << RETRO_DEVICE_ID_JOYPAD_LEFT);
+            if (b_right) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT);
+
+            if (analog_to_dpad_) {
+                if (lx < -kDpadThreshold) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_LEFT);
+                if (lx >  kDpadThreshold) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT);
+                if (ly < -kDpadThreshold) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_UP);
+                if (ly >  kDpadThreshold) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_DOWN);
+            }
+
+            if (p == 0) {
+                if (b_south) set_p1_raw(PadBtn::South);
+                if (b_east)  set_p1_raw(PadBtn::East);
+                if (b_west)  set_p1_raw(PadBtn::West);
+                if (b_north) set_p1_raw(PadBtn::North);
+                if (b_sel)   set_p1_raw(PadBtn::Select);
+                if (b_start) set_p1_raw(PadBtn::Start);
+                if (b_guide) set_p1_raw(PadBtn::Guide);
+                if (b_l1)    set_p1_raw(PadBtn::L1);
+                if (b_r1)    set_p1_raw(PadBtn::R1);
+                if (b_l2)    set_p1_raw(PadBtn::L2);
+                if (b_r2)    set_p1_raw(PadBtn::R2);
+                if (b_l3)    set_p1_raw(PadBtn::L3);
+                if (b_r3)    set_p1_raw(PadBtn::R3);
+                if (b_up)    set_p1_raw(PadBtn::DpadUp);
+                if (b_down)  set_p1_raw(PadBtn::DpadDown);
+                if (b_left)  set_p1_raw(PadBtn::DpadLeft);
+                if (b_right) set_p1_raw(PadBtn::DpadRight);
+            }
+        }
+
+        // Player 1 keyboard mirror (matches README.md / defaults.yml)
+        if (p == 0 && kb) {
+            if (kb[SDL_SCANCODE_Z])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_B);      set_p1_raw(PadBtn::South); }
+            if (kb[SDL_SCANCODE_X])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_A);      set_p1_raw(PadBtn::East); }
+            if (kb[SDL_SCANCODE_A])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_Y);      set_p1_raw(PadBtn::West); }
+            if (kb[SDL_SCANCODE_S])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_X);      set_p1_raw(PadBtn::North); }
+            if (kb[SDL_SCANCODE_RSHIFT]) { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_SELECT); set_p1_raw(PadBtn::Select); }
+            if (kb[SDL_SCANCODE_RETURN] || kb[SDL_SCANCODE_KP_ENTER]) {
+                bits |= (1u << RETRO_DEVICE_ID_JOYPAD_START); set_p1_raw(PadBtn::Start);
+            }
+            if (kb[SDL_SCANCODE_Q])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_L);      set_p1_raw(PadBtn::L1); }
+            if (kb[SDL_SCANCODE_W])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_R);      set_p1_raw(PadBtn::R1); }
+            if (kb[SDL_SCANCODE_E])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_L2);     set_p1_raw(PadBtn::L2); }
+            if (kb[SDL_SCANCODE_R])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_R2);     set_p1_raw(PadBtn::R2); }
+            if (kb[SDL_SCANCODE_UP])     { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_UP);     set_p1_raw(PadBtn::DpadUp); }
+            if (kb[SDL_SCANCODE_DOWN])   { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_DOWN);   set_p1_raw(PadBtn::DpadDown); }
+            if (kb[SDL_SCANCODE_LEFT])   { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_LEFT);   set_p1_raw(PadBtn::DpadLeft); }
+            if (kb[SDL_SCANCODE_RIGHT])  { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT);  set_p1_raw(PadBtn::DpadRight); }
+        }
+
+        pad_bits_[p] = bits;
+        analog_[p][0][0] = lx;
+        analog_[p][0][1] = ly;
+        analog_[p][1][0] = rx;
+        analog_[p][1][1] = ry;
+    }
+
+    // Evaluate hotkey combinations on Player 1.
+    const uint32_t newly_pressed = p1_raw_mask_ & ~p1_prev_mask_;
+    auto edge = [&](PadBtn b) -> bool {
+        return b != PadBtn::None && (newly_pressed & (1u << static_cast<uint8_t>(b))) != 0;
+    };
+
+    const bool enable_held = (hk_enable_ != PadBtn::None) && is_p1_btn_held(hk_enable_);
+    if (enable_held) {
+        if (!enable_was_held_) {
+            enable_press_time_ = now_sec;
+            hotkey_combo_fired_ = false;
+        }
+        bool fired_now = false;
+        if (edge(hk_exit_))      { out_hk.quit = true;                fired_now = true; }
+        if (edge(hk_menu_))      { out_hk.menu_toggle = true;         fired_now = true; }
+        if (edge(hk_save_))      { out_hk.save_state = true;          fired_now = true; }
+        if (edge(hk_load_))      { out_hk.load_state = true;          fired_now = true; }
+        if (edge(hk_slot_up_))   { out_hk.slot_up = true;             fired_now = true; }
+        if (edge(hk_slot_down_)) { out_hk.slot_down = true;           fired_now = true; }
+        if (edge(hk_ff_))        { out_hk.fast_forward_toggle = true; fired_now = true; }
+        if (edge(hk_shot_))      { out_hk.screenshot = true;          fired_now = true; }
+        if (edge(hk_pause_))     { out_hk.pause_toggle = true;        fired_now = true; }
+        if (is_p1_btn_held(hk_rewind_)) {
+            out_hk.rewind_held = true;
+            fired_now = true;
+        }
+        if (fired_now) hotkey_combo_fired_ = true;
+
+        // Suppress hotkey buttons from reaching the game core while enable is held.
+        if (hotkey_combo_fired_ || (now_sec - enable_press_time_) < 0.22) {
+            pad_bits_[0] = 0;
+        }
+    } else {
+        // Quick tap on SELECT without pressing a hotkey -> inject clean 2-frame SELECT tap to the game.
+        if (enable_was_held_ && !hotkey_combo_fired_ &&
+            (now_sec - enable_press_time_) < 0.22 && hk_enable_ == PadBtn::Select) {
+            select_pulse_frames_ = 2;
+        }
+        hotkey_combo_fired_ = false;
+    }
+
+    if (select_pulse_frames_ > 0) {
+        pad_bits_[0] |= (1u << RETRO_DEVICE_ID_JOYPAD_SELECT);
+        --select_pulse_frames_;
+    }
+
+    enable_was_held_ = enable_held;
+    p1_prev_mask_ = p1_raw_mask_;
+}
+
+int16_t CoreInput::query_state(unsigned port, unsigned device, unsigned index, unsigned id) const {
+    if (port >= 4) return 0;
+    const unsigned base_dev = device & RETRO_DEVICE_MASK;
+    if (base_dev == RETRO_DEVICE_JOYPAD) {
+        if (id == RETRO_DEVICE_ID_JOYPAD_MASK) {
+            return static_cast<int16_t>(pad_bits_[port]);
+        }
+        if (id < 16) {
+            return (pad_bits_[port] & (1u << id)) ? 1 : 0;
+        }
+        return 0;
+    }
+    if (base_dev == RETRO_DEVICE_ANALOG) {
+        if (index < 2 && id < 2) {
+            return analog_[port][index][id];
+        }
+        return 0;
+    }
+    return 0;
+}
+
+bool CoreInput::set_rumble(unsigned port, retro_rumble_effect effect, uint16_t strength) {
+    if (port >= 4 || !slots_[port].gc) return false;
+    if (effect == RETRO_RUMBLE_STRONG) slots_[port].rumble_strong = strength;
+    else if (effect == RETRO_RUMBLE_WEAK) slots_[port].rumble_weak = strength;
+    SDL_GameControllerRumble(slots_[port].gc, slots_[port].rumble_strong, slots_[port].rumble_weak, 5000);
+    return true;
+}
+
+} // namespace rk

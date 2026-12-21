@@ -43,8 +43,10 @@ extern PFNGLATTACHSHADERPROC AttachShader;
 extern PFNGLBINDBUFFERPROC BindBuffer;
 extern PFNGLBINDFRAMEBUFFERPROC BindFramebuffer;
 extern PFNGLBINDRENDERBUFFERPROC BindRenderbuffer;
+extern PFNGLBINDSAMPLERPROC BindSampler;
 extern PFNGLBINDTEXTUREPROC BindTexture;
 extern PFNGLBINDVERTEXARRAYPROC BindVertexArray;
+extern PFNGLBLENDEQUATIONPROC BlendEquation;
 extern PFNGLBLENDFUNCSEPARATEPROC BlendFuncSeparate;
 extern PFNGLBUFFERDATAPROC BufferData;
 extern PFNGLBUFFERSUBDATAPROC BufferSubData;
@@ -116,8 +118,10 @@ extern PFNGLPOLYGONMODEPROC PolygonMode;
 #define glBindBuffer             rk::gl::BindBuffer
 #define glBindFramebuffer        rk::gl::BindFramebuffer
 #define glBindRenderbuffer       rk::gl::BindRenderbuffer
+#define glBindSampler            rk::gl::BindSampler
 #define glBindTexture            rk::gl::BindTexture
 #define glBindVertexArray        rk::gl::BindVertexArray
+#define glBlendEquation          rk::gl::BlendEquation
 #define glBlendFuncSeparate      rk::gl::BlendFuncSeparate
 #define glBufferData             rk::gl::BufferData
 #define glBufferSubData          rk::gl::BufferSubData

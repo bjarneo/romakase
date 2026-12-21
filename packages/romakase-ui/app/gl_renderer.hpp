@@ -23,6 +23,9 @@ public:
 
     bool init();
     void begin_frame(int win_w, int win_h, Color clear_color);
+    // Prepares virtual coordinate projection and GL blend state WITHOUT clearing the framebuffer
+    // (used to render HUD and in-game pause menu directly over the live game frame).
+    void begin_overlay(int win_w, int win_h);
     void end_frame();
     void flush_batch();
     void invalidate_texture_binding() { active_tex0_ = 0; }

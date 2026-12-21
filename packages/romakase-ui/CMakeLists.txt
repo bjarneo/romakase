@@ -22,6 +22,10 @@ add_executable(romakase-ui
     app/audio.cpp
     app/config.cpp
     app/configgen.cpp
+    app/core_audio.cpp
+    app/core_input.cpp
+    app/core_states.cpp
+    app/core_video.cpp
     app/font.cpp
     app/gl_api.cpp
     app/gl_renderer.cpp
@@ -29,7 +33,9 @@ add_executable(romakase-ui
     app/input.cpp
     app/launcher.cpp
     app/library.cpp
+    app/libretro_core.cpp
     app/net_bt.cpp
+    app/pause_menu.cpp
     app/player.cpp
     app/qr.cpp
     app/ui.cpp

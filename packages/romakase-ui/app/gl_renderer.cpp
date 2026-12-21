@@ -509,7 +509,7 @@ void GlRenderer::bind_tex0(GLuint tex) {
     }
 }
 
-void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
+void GlRenderer::begin_overlay(int win_w, int win_h) {
     win_w_ = std::max(1, win_w);
     win_h_ = std::max(1, win_h);
     float aspect = static_cast<float>(win_w_) / static_cast<float>(win_h_);
@@ -525,11 +525,21 @@ void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
     active_prog_ = 0;
     active_tex0_ = 0;
 
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, win_w_, win_h_);
+    glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glBindSampler(0, 0);
+    glBindSampler(1, 0);
+}
+
+void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
+    begin_overlay(win_w, win_h);
     glClearColor(clear_color.r, clear_color.g, clear_color.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 }
