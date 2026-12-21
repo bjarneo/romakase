@@ -82,7 +82,7 @@ systems:
     shader: crt
     fullname: Romakase
     path: "%ROMPATH%/romakase"
-    extension: ".tic .TIC"
+    extension: ".tic .TIC .love .LOVE"
     platform: tic80
     theme: romakase
 

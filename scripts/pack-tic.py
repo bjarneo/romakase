@@ -14,6 +14,8 @@ import shutil
 import struct
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
+from io import BytesIO
 from pathlib import Path
 
 import yaml
@@ -93,14 +95,29 @@ def pack_lua_to_tic(lua_text: str, meta: dict) -> bytes:
     return b"".join(chunks)
 
 
-def build_cart(game_dir: Path) -> tuple[bytes, dict]:
+def pack_love_dir(game_dir: Path) -> bytes:
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(game_dir.rglob("*")):
+            if not path.is_file():
+                continue
+            rel = path.relative_to(game_dir)
+            if rel.name in ("meta.yml", "screenshot.png") or rel.name.startswith("."):
+                continue
+            zf.write(path, rel.as_posix())
+    return buf.getvalue()
+
+
+def build_cart(game_dir: Path) -> tuple[bytes, dict, str]:
     meta = load_meta(game_dir)
+    if (game_dir / "main.lua").is_file():
+        return pack_love_dir(game_dir), meta, ".love"
     tic_src = game_dir / "game.tic"
     lua_src = game_dir / "game.lua"
     if tic_src.is_file():
-        return tic_src.read_bytes(), meta
+        return tic_src.read_bytes(), meta, ".tic"
     if not lua_src.is_file():
-        die(f"{game_dir}: missing game.lua or game.tic")
+        die(f"{game_dir}: missing main.lua, game.lua, or game.tic")
     lua_text = lua_src.read_text(encoding="utf-8")
     if "function TIC(" not in lua_text and "function TIC (" not in lua_text:
         die(f"{lua_src}: missing TIC() main loop function")
@@ -108,7 +125,7 @@ def build_cart(game_dir: Path) -> tuple[bytes, dict]:
         cart = pack_lua_to_tic(lua_text, meta)
     except ValueError as err:
         die(f"{game_dir}: {err}")
-    return cart, meta
+    return cart, meta, ".tic"
 
 
 def discover_games(games_dir: Path) -> list[Path]:
@@ -124,12 +141,12 @@ def discover_games(games_dir: Path) -> list[Path]:
     return result
 
 
-def write_gamelist(entries: list[tuple[str, dict]], out_path: Path) -> None:
+def write_gamelist(entries: list[tuple[str, str, dict]], out_path: Path) -> None:
     root = ET.Element("gameList")
     root.append(ET.Comment(" Managed by romakase-games. Remove this line to take ownership. "))
-    for slug, meta in entries:
+    for slug, ext, meta in entries:
         node = ET.SubElement(root, "game")
-        ET.SubElement(node, "path").text = f"./{slug}.tic"
+        ET.SubElement(node, "path").text = f"./{slug}{ext}"
         ET.SubElement(node, "name").text = str(meta["name"])
         ET.SubElement(node, "desc").text = str(meta["desc"]).strip()
         ET.SubElement(node, "developer").text = str(meta.get("developer", "Romakase"))
@@ -146,7 +163,7 @@ def write_gamelist(entries: list[tuple[str, dict]], out_path: Path) -> None:
 def cmd_pack(args) -> int:
     game_dir = Path(args.game_dir)
     out_file = Path(args.output)
-    cart, _ = build_cart(game_dir)
+    cart, _, _ = build_cart(game_dir)
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_bytes(cart)
     return 0
@@ -162,12 +179,12 @@ def cmd_build_all(args) -> int:
     entries = []
     for game_dir in discover_games(games_dir):
         slug = game_dir.name
-        cart, meta = build_cart(game_dir)
-        (out_dir / f"{slug}.tic").write_bytes(cart)
+        cart, meta, ext = build_cart(game_dir)
+        (out_dir / f"{slug}{ext}").write_bytes(cart)
         shot = game_dir / "screenshot.png"
         if shot.is_file():
             shutil.copy2(shot, shots_dir / f"{slug}.png")
-        entries.append((slug, meta))
+        entries.append((slug, ext, meta))
 
     write_gamelist(entries, out_dir / "gamelist.xml")
     print(f"pack-tic: built {len(entries)} games into {out_dir}")
@@ -181,8 +198,8 @@ def cmd_validate(args) -> int:
     if template.is_dir():
         games = [template, *games]
     for game_dir in games:
-        cart, meta = build_cart(game_dir)
-        print(f"OK  {game_dir.name:20s}  {len(cart):5d} B  {meta['name']}")
+        cart, meta, ext = build_cart(game_dir)
+        print(f"OK  {game_dir.name:20s}  {ext:5s}  {len(cart):6d} B  {meta['name']}")
     return 0
 
 

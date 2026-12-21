@@ -413,6 +413,32 @@ bool write_ra_cfg(const std::map<std::string, std::string>& cfg, const std::stri
 }
 
 int execute_configgen(const std::string& system_id, const std::string& rom_path, bool dry_run) {
+    // LÖVE 2D games (.love) launch directly via the native love runtime.
+    {
+        std::string ext = lower_str(fs::path(rom_path).extension().string());
+        if (ext == ".love") {
+            std::error_code ec;
+            std::string rom_abs = fs::weakly_canonical(rom_path, ec).string();
+            if (ec || rom_abs.empty()) rom_abs = fs::absolute(rom_path, ec).string();
+            if (!fs::exists(rom_abs, ec)) {
+                std::fprintf(stderr, "romakase-configgen: game not found: %s\n", rom_abs.c_str());
+                return 1;
+            }
+            if (dry_run) {
+                std::printf("# love %s\n", rom_abs.c_str());
+                return 0;
+            }
+            const std::string userdata = env_or("ROMAKASE_USERDATA", "/userdata");
+            std::string love_save = userdata + "/saves/" + system_id;
+            fs::create_directories(love_save, ec);
+            setenv("XDG_DATA_HOME", love_save.c_str(), 1);
+            char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};
+            execvp("love", argv);
+            std::perror("romakase-configgen: exec love failed");
+            return 127;
+        }
+    }
+
     std::map<std::string, std::string> cfg;
     std::string core_so, shader, rom_abs, err;
     if (!build_retroarch_plan(system_id, rom_path, cfg, core_so, shader, rom_abs, err)) {

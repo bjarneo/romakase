@@ -19,6 +19,14 @@ if [[ -z "$GAME_DIR" || ! -d "$GAME_DIR" ]]; then
   exit 1
 fi
 
+if [[ -f "$GAME_DIR/main.lua" ]]; then
+  if command -v love >/dev/null; then
+    exec love "$GAME_DIR"
+  fi
+  echo "play-game: $GAME_DIR is a LÖVE 2D game; install 'love' to run locally or test in QEMU." >&2
+  exit 1
+fi
+
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
