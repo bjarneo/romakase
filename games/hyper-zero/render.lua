@@ -4,12 +4,23 @@ local tracks = require('tracks')
 local M = {}
 
 local VW, VH = 480, 272
-local HORIZON_BASE = 114
 local ROAD_HALF = 1000
-local CAM_HEIGHT = 1280
-local PLAYER_DEPTH = 1080
-local DRAW_DIST = 112
 local SEG_LEN = tracks.SEG_LEN
+
+-- Chase camera. It sits high and far behind the craft, and it uses a narrow lens.
+-- This spreads the next seconds of road over the screen, not only the next few metres.
+local HORIZON_BASE = 88
+local GROUND_Y = 226 -- screen height of the ground under the craft
+local CAM_BACK = 2000
+local CAM_DEPTH = 1.30
+local CAM_LIFT = 0.9 -- how much of a jump the camera follows
+local CAM_FOLLOW_X = 0.85
+local ALT_GAIN = 2.2
+local DRAW_DIST = 260
+local FIRST_SEG = 3
+-- Arch height in road half-widths. A nearby crossbar stays above the horizon, also during a jump.
+local ARCH_RISE = 1.4
+local BLEED = 16 -- extra border, so screen shake does not show a gap
 
 M.VW = VW
 M.VH = VH
@@ -91,12 +102,11 @@ local function lerpColor(a, b, t)
 end
 
 -- Draw distinct sky, celestial body, and 2 parallax backdrop layers for each of the 10 maps
-local function drawBackdrop(g, eng, horizonY)
+local function drawBackdrop(g, eng, horizonY, scroll)
   local map = eng.map
   local pal = map.palette
   local style = map.bgStyle
   local t = eng.time
-  local scroll = eng.bgScroll
 
   -- Sky gradient bands
   local bands = 16
@@ -111,7 +121,7 @@ local function drawBackdrop(g, eng, horizonY)
       r, gr, b = lerpColor(pal.skyMid, pal.skyHorizon, (p - 0.55) / 0.45)
     end
     g.setColor(r, gr, b, 1)
-    g.rectangle('fill', 0, i * bh, VW, bh + 1)
+    g.rectangle('fill', -BLEED, i == 0 and -BLEED or i * bh, VW + BLEED * 2, bh + (i == 0 and BLEED or 0) + 1)
   end
 
   -- Stars / Aurora in upper sky
@@ -243,11 +253,11 @@ local function drawBackdrop(g, eng, horizonY)
 
   -- Horizon glow line
   g.setColor(pal.accent[1], pal.accent[2], pal.accent[3], 0.35)
-  g.rectangle('fill', 0, floor(horizonY - 2), VW, 4)
+  g.rectangle('fill', -BLEED, floor(horizonY - 2), VW + BLEED * 2, 4)
 
   -- Fill below horizon with dark base ground in case hills dip low
   g.setColor(pal.groundA)
-  g.rectangle('fill', 0, floor(horizonY), VW, VH - floor(horizonY) + 2)
+  g.rectangle('fill', -BLEED, floor(horizonY), VW + BLEED * 2, VH - floor(horizonY) + BLEED)
 end
 
 -- Draw a sharp quad strip between two projected scanlines
@@ -660,7 +670,7 @@ function M.drawCraft(g, cx, cy, scale, shape, colors, bank, boosting, muzzleFlas
 end
 
 -- Draw trackside 3D props and overhead gates clipped against hill horizon
-local function drawProp(g, prop, px, py, rw, scale, clipY, pal, t)
+local function drawProp(g, prop, px, py, rw, clipY, pal, t)
   local sx = px + rw * prop.side
   local sc = rw / 180
   if sc < 0.05 then return end
@@ -668,7 +678,7 @@ local function drawProp(g, prop, px, py, rw, scale, clipY, pal, t)
   if prop.kind == 'arch' or prop.kind == 'gantry' or prop.kind == 'warp' then
     local lx = px - rw * 1.16
     local rx = px + rw * 1.16
-    local h = (prop.kind == 'warp' and 128 or 94) * sc
+    local h = (prop.kind == 'warp' and 1.5 or ARCH_RISE) * rw
     local topY = py - h
     local botY = min(py, clipY)
     if botY <= topY + 2 then return end
@@ -698,6 +708,28 @@ local function drawProp(g, prop, px, py, rw, scale, clipY, pal, t)
         g.setColor(0.38, 0.96, 1.0, pulse)
         g.rectangle('fill', lx, topY + barH, rx - lx, max(0, botY - topY - barH))
       end
+    end
+    return
+  end
+
+  if prop.kind == 'chevron' then
+    -- Arrow board that points into the turn
+    local w = max(4, rw * 0.17)
+    local h = max(4, rw * 0.17)
+    local botY = py - rw * 0.06
+    local topY = botY - h
+    if botY > clipY + 1 then return end
+    g.setColor(0.07, 0.07, 0.15, 1)
+    g.rectangle('fill', sx - w, topY, w * 2, h)
+    g.setColor(1.0, 0.86, 0.22, 1)
+    if rw < 34 then
+      g.rectangle('fill', sx - w + 1, topY + 1, w * 2 - 2, h - 2)
+      return
+    end
+    local d = prop.dir
+    for i = -1, 1 do
+      local ax = sx + (i * 0.58 - d * 0.18) * w
+      g.polygon('fill', ax, topY + h * 0.15, ax + d * w * 0.36, topY + h * 0.5, ax, topY + h * 0.85)
     end
     return
   end
@@ -734,24 +766,84 @@ local function drawProp(g, prop, px, py, rw, scale, clipY, pal, t)
   end
 end
 
--- Project any 3D world (z, x, alt) onto the precomputed road segment array
-local function projectOnRoad(eng, proj, baseAbsIdx, objZ, objX, objAlt)
-  local dz = eng:wrapDeltaZ(objZ, eng.player.z)
-  local relSeg = dz / SEG_LEN + (PLAYER_DEPTH / SEG_LEN)
-  local k = floor(relSeg)
-  if k < 1 or k >= #proj then return nil end
-  local frac = relSeg - k
-  local a = proj[k]
-  local b = proj[k + 1]
-  if not a or not b then return nil end
-  local px = a.x1 + (b.x1 - a.x1) * frac
-  local py = a.y1 + (b.y1 - a.y1) * frac
-  local rw = a.w1 + (b.w1 - a.w1) * frac
-  local sc = a.s1 + (b.s1 - a.s1) * frac
-  local clipY = min(a.clipY, b.clipY)
-  local sx = px + rw * objX
-  local sy = py - (objAlt or 0) * sc * (VH * 0.5)
-  return sx, sy, rw, sc, clipY, k
+local function round(v)
+  return floor(v + 0.5)
+end
+
+-- Projected road nodes. Node n is the near edge of segment n. The arrays are reused in each frame.
+local view = { x = {}, y = {}, w = {}, wx = {}, wy = {}, clip = {}, seg = {} }
+
+-- Project the road ahead of the camera. This function has no LÖVE calls, so the tests can use it.
+function M.projectRoad(eng)
+  local p = eng.player
+  local v = view
+  local camZ = p.z - CAM_BACK
+  local baseAbsIdx = floor(camZ / SEG_LEN) + 1
+  local frac = (camZ % SEG_LEN) / SEG_LEN
+  local depth = CAM_DEPTH * (1 - eng.fovZoom * 0.4)
+  local horizonY = HORIZON_BASE + eng.lookPitch
+
+  v.frac = frac
+  v.scaleX = depth * VW * 0.5
+  v.scaleY = depth * VH * 0.5
+  v.horizonY = horizonY
+  v.camX = p.x * ROAD_HALF * CAM_FOLLOW_X
+  v.eye = eng:heightAtZ(p.z) + (GROUND_Y - horizonY) * CAM_BACK / v.scaleY + p.alt * CAM_LIFT
+
+  -- Integrate the curve, then note the road position and heading under the craft
+  local craftNode = CAM_BACK / SEG_LEN + frac
+  local k = floor(craftNode)
+  local f = craftNode - k
+  local offset, heading = 0, 0
+  local craftOffset, craftHeading = 0, 0
+  for n = 0, DRAW_DIST do
+    local seg = eng:getSegment(baseAbsIdx + n)
+    v.seg[n] = seg
+    v.wx[n] = offset
+    v.wy[n] = seg.y1
+    if n == k then
+      craftOffset = offset + heading * f
+      craftHeading = heading + seg.curve * tracks.CURVE_SCALE * f
+    end
+    offset = offset + heading
+    heading = heading + seg.curve * tracks.CURVE_SCALE
+  end
+
+  -- Pivot the road around the craft, so it leaves the craft straight and bends from there
+  local turn = craftHeading + eng.lookYaw * SEG_LEN
+  local maxY = VH + BLEED
+  for n = FIRST_SEG, DRAW_DIST do
+    local z = (n - frac) * SEG_LEN
+    local wx = v.wx[n] - craftOffset - turn * (n - craftNode)
+    v.wx[n] = wx
+    v.x[n] = VW * 0.5 + (wx - v.camX) * v.scaleX / z
+    v.y[n] = horizonY + (v.eye - v.wy[n]) * v.scaleY / z
+    v.w[n] = ROAD_HALF * v.scaleX / z
+    -- clip[n] is the lowest scanline that nearer hills leave free for segment n
+    if n > FIRST_SEG then maxY = min(maxY, round(v.y[n])) end
+    v.clip[n] = maxY
+  end
+  return v
+end
+
+M.CAM_BACK = CAM_BACK
+M.ARCH_RISE = ARCH_RISE
+M.FIRST_SEG = FIRST_SEG
+M.DRAW_DIST = DRAW_DIST
+
+-- Project one world point (z, x, alt) with the camera of the current road view
+local function projectOnRoad(eng, v, objZ, objX, objAlt)
+  local z = eng:wrapDeltaZ(objZ, eng.player.z) + CAM_BACK
+  local node = z / SEG_LEN + v.frac
+  local k = floor(node)
+  if k < FIRST_SEG or k >= DRAW_DIST then return nil end
+  local f = node - k
+  local wx = v.wx[k] + (v.wx[k + 1] - v.wx[k]) * f
+  local wy = v.wy[k] + (v.wy[k + 1] - v.wy[k]) * f
+  local rw = ROAD_HALF * v.scaleX / z
+  local sx = VW * 0.5 + (wx - v.camX) * v.scaleX / z + rw * objX
+  local sy = v.horizonY + (v.eye - wy - (objAlt or 0) * ALT_GAIN) * v.scaleY / z
+  return sx, sy, rw, v.scaleY / z, v.clip[k], k
 end
 
 local function drawWeatherAndSpeedLines(g, eng, spdRatio)
@@ -778,14 +870,14 @@ local function drawWeatherAndSpeedLines(g, eng, spdRatio)
     end
   end
 
-  -- Radial hyper-speed warp lines around screen borders above 92% top speed
-  if spdRatio > 0.94 then
-    local intensity = clamp((spdRatio - 0.94) * 2.1, 0, 1)
+  -- Radial warp lines at the screen edge while the craft is above its cruise speed
+  if spdRatio > 1.05 then
+    local intensity = clamp((spdRatio - 1.05) * 3, 0, 1)
     local t = eng.time
     g.setColor(0.65, 0.98, 1.0, intensity * 0.42)
     for i = 1, 14 do
       local a = (i / 14) * math.pi * 2 + sin(t * 2 + i) * 0.08
-      local r1 = 150 + ((t * 420 + i * 37) % 70)
+      local r1 = 205 + ((t * 300 + i * 37) % 50)
       local r2 = r1 + 26 + intensity * 26
       g.line(240 + cos(a) * r1, 136 + sin(a) * r1 * 0.62, 240 + cos(a) * r2, 136 + sin(a) * r2 * 0.62)
     end
@@ -809,140 +901,95 @@ function M.drawWorld(eng)
   g.push()
   g.translate(floor(shakeX), floor(shakeY))
 
-  -- Camera eye slightly behind player so road flows smoothly underneath
-  local camZ = p.z - PLAYER_DEPTH
-  if not eng.isEndless then
-    while camZ < 0 do camZ = camZ + eng.trackLength end
-    camZ = camZ % eng.trackLength
-  elseif camZ < 0 then
-    camZ = 0
-  end
-
-  local baseSeg, baseAbsIdx = eng:segmentAtZ(camZ)
-  local basePercent = (camZ % SEG_LEN) / SEG_LEN
-  local playerGroundY = eng:heightAtZ(p.z)
-  local camY = playerGroundY + CAM_HEIGHT + p.alt * 1.45
-  local camX = p.x * ROAD_HALF * 0.88
-  local camDepth = 0.84 - eng.fovZoom * 0.32
-
-  -- Dynamic horizon height shifts slightly with hill slope & altitude
-  local pSeg = eng:segmentAtZ(p.z)
-  local slopeTilt = clamp((pSeg.y2 - pSeg.y1) / SEG_LEN * 18, -22, 22)
-  local horizonY = HORIZON_BASE + slopeTilt - p.alt * 0.03
+  local v = M.projectRoad(eng)
+  local vx, vy, vw = v.x, v.y, v.w
 
   -- 1) Sky & 2-layer parallax world backdrop
-  drawBackdrop(g, eng, horizonY)
+  drawBackdrop(g, eng, v.horizonY, eng.bgScroll + eng.lookYaw * v.scaleX)
 
-  -- 2) Project road segments near-to-far and draw road polygons with hill occlusion!
-  local proj = {}
-  local maxY = VH + 10
-  local dx = -(baseSeg.curve * basePercent)
-  local xCurve = 0
-  local halfW = VW * 0.5
-  local halfH = VH * 0.5
-
-  for n = 0, DRAW_DIST - 1 do
-    local seg = eng:getSegment(baseAbsIdx + n)
-    local z1 = (n - basePercent) * SEG_LEN
-    local z2 = z1 + SEG_LEN
-    if z1 < 80 then z1 = 80 end
-    if z2 <= z1 then z2 = z1 + 1 end
-
-    local s1 = camDepth / z1
-    local s2 = camDepth / z2
-
-    local px1 = halfW + (0 - camX - xCurve) * s1 * halfW
-    local py1 = horizonY - (seg.y1 - camY) * s1 * halfH
-    local pw1 = ROAD_HALF * s1 * halfW
-
-    local nextCurveX = xCurve + dx
-    local px2 = halfW + (0 - camX - nextCurveX) * s2 * halfW
-    local py2 = horizonY - (seg.y2 - camY) * s2 * halfH
-    local pw2 = ROAD_HALF * s2 * halfW
-
-    xCurve = nextCurveX
-    dx = dx + seg.curve
-
-    local segClip = maxY
-    proj[n + 1] = {
-      seg = seg,
-      x1 = px1, y1 = py1, w1 = pw1, s1 = s1,
-      x2 = px2, y2 = py2, w2 = pw2, s2 = s2,
-      clipY = segClip,
-    }
-
-    if py2 < maxY and py1 > py2 then
-      local drawY1 = min(py1, maxY)
-      local drawY2 = py2
+  -- 2) Draw the road near to far. Segments thinner than one scanline merge into the next one.
+  for n = FIRST_SEG, DRAW_DIST - 1 do
+    local seg = v.seg[n]
+    local y1, y2 = vy[n], vy[n + 1]
+    local bottom = min(round(y1), v.clip[n])
+    local top = round(y2)
+    if top < bottom then
+      local cut = clamp((y1 - bottom) / (y1 - y2), 0, 1)
+      local xa, wa = vx[n] + (vx[n + 1] - vx[n]) * cut, vw[n] + (vw[n + 1] - vw[n]) * cut
+      local xb, wb = vx[n + 1], vw[n + 1]
       local alt = (seg.colorIdx == 0)
 
       -- Off-road terrain band
       g.setColor(alt and pal.groundA or pal.groundB)
-      g.rectangle('fill', 0, drawY2, VW, drawY1 - drawY2 + 1)
+      g.rectangle('fill', -BLEED, top, VW + BLEED * 2, bottom - top)
 
-      -- Magnetic outer barrier / elevated track glow edge
-      g.setColor(pal.rail[1], pal.rail[2], pal.rail[3], alt and 0.95 or 0.55)
-      quad(g, px1, drawY1, pw1 * 1.15, px2, drawY2, pw2 * 1.15)
-
-      -- Rumble strips
+      -- Track edge glow and rumble strips. A minimum width keeps both edges visible at the horizon.
+      g.setColor(pal.rail[1], pal.rail[2], pal.rail[3], alt and 0.95 or 0.7)
+      quad(g, xa, bottom, wa + max(2, wa * 0.15), xb, top, wb + max(2, wb * 0.15))
       g.setColor(alt and pal.rumbleA or pal.rumbleB)
-      quad(g, px1, drawY1, pw1 * 1.07, px2, drawY2, pw2 * 1.07)
+      quad(g, xa, bottom, wa + max(1, wa * 0.07), xb, top, wb + max(1, wb * 0.07))
 
       -- Main road surface
       if seg.isFinish then
         -- Checkered Start/Finish line
         g.setColor(1, 1, 1, 1)
-        quad(g, px1, drawY1, pw1, px2, drawY2, pw2)
+        quad(g, xa, bottom, wa, xb, top, wb)
         g.setColor(0.08, 0.08, 0.14, 1)
         for c = -4, 3, 2 do
-          local offA = c * 0.25 + (alt and 0 or 0.25)
-          quadOffset(g, px1, drawY1, pw1, offA, offA + 0.25, px2, drawY2, pw2, offA, offA + 0.25)
+          local offA = c * 0.25 + (seg.index % 2 == 0 and 0 or 0.25)
+          quadOffset(g, xa, bottom, wa, offA, offA + 0.25, xb, top, wb, offA, offA + 0.25)
         end
       else
         g.setColor(alt and pal.roadA or pal.roadB)
-        quad(g, px1, drawY1, pw1, px2, drawY2, pw2)
+        quad(g, xa, bottom, wa, xb, top, wb)
 
         -- Subtle cyber center track strip & dashed lane dividers
-        if alt then
+        if alt and wa > 12 then
           g.setColor(pal.lane[1], pal.lane[2], pal.lane[3], 0.55)
-          quad(g, px1, drawY1, pw1 * 0.025, px2, drawY2, pw2 * 0.025)
-          quadOffset(g, px1, drawY1, pw1, -0.35, -0.32, px2, drawY2, pw2, -0.35, -0.32)
-          quadOffset(g, px1, drawY1, pw1, 0.32, 0.35, px2, drawY2, pw2, 0.32, 0.35)
+          quad(g, xa, bottom, wa * 0.025, xb, top, wb * 0.025)
+          quadOffset(g, xa, bottom, wa, -0.35, -0.32, xb, top, wb, -0.35, -0.32)
+          quadOffset(g, xa, bottom, wa, 0.32, 0.35, xb, top, wb, 0.32, 0.35)
         end
       end
+    end
+  end
 
-      -- On-road pads: Boost Chevrons, Recharge Strips, Jump Ramps, Mines
+  -- On-road pads: Boost Chevrons, Recharge Strips, Jump Ramps.
+  -- A pad is at least one scanline high, so the player can see it at any distance.
+  for n = DRAW_DIST - 1, FIRST_SEG, -1 do
+    local seg = v.seg[n]
+    if #seg.pads > 0 and round(vy[n + 1]) < v.clip[n] then
+      local bottom = min(round(vy[n]), v.clip[n])
+      local top = min(round(vy[n + 1]), bottom - 1)
+      local xa, wa, xb, wb = vx[n], vw[n], vx[n + 1], vw[n + 1]
       for _, pad in ipairs(seg.pads) do
         local a = pad.x - pad.w
         local b = pad.x + pad.w
         if pad.kind == 'boost' then
           local pulse = 0.72 + 0.28 * sin(t * 18 + n)
           g.setColor(1.0, 0.92 * pulse, 0.18, 0.96)
-          quadOffset(g, px1, drawY1, pw1, a, b, px2, drawY2, pw2, a, b)
+          quadOffset(g, xa, bottom, wa, a, b, xb, top, wb, a, b)
           g.setColor(0.36, 0.98, 1.0, 0.95)
-          quadOffset(g, px1, drawY1, pw1, a + pad.w * 0.35, b - pad.w * 0.35, px2, drawY2, pw2, a + pad.w * 0.35, b - pad.w * 0.35)
+          quadOffset(g, xa, bottom, wa, a + pad.w * 0.35, b - pad.w * 0.35, xb, top, wb, a + pad.w * 0.35, b - pad.w * 0.35)
         elseif pad.kind == 'recharge' then
           local pulse = 0.65 + 0.35 * sin(t * 12 + n * 0.5)
           g.setColor(1.0, 0.28, 0.72, 0.88 * pulse)
-          quadOffset(g, px1, drawY1, pw1, a, b, px2, drawY2, pw2, a, b)
+          quadOffset(g, xa, bottom, wa, a, b, xb, top, wb, a, b)
           g.setColor(1.0, 0.85, 0.96, 0.75)
-          quadOffset(g, px1, drawY1, pw1, a + pad.w * 0.4, b - pad.w * 0.4, px2, drawY2, pw2, a + pad.w * 0.4, b - pad.w * 0.4)
+          quadOffset(g, xa, bottom, wa, a + pad.w * 0.4, b - pad.w * 0.4, xb, top, wb, a + pad.w * 0.4, b - pad.w * 0.4)
         elseif pad.kind == 'jump' then
           g.setColor(1.0, 0.52, 0.14, 0.96)
-          quadOffset(g, px1, drawY1, pw1, a, b, px2, drawY2, pw2, a, b)
+          quadOffset(g, xa, bottom, wa, a, b, xb, top, wb, a, b)
           g.setColor(1.0, 0.96, 0.68, 0.9)
-          quadOffset(g, px1, drawY1, pw1, a + pad.w * 0.25, b - pad.w * 0.25, px2, drawY2, pw2, a + pad.w * 0.25, b - pad.w * 0.25)
+          quadOffset(g, xa, bottom, wa, a + pad.w * 0.25, b - pad.w * 0.25, xb, top, wb, a + pad.w * 0.25, b - pad.w * 0.25)
         end
       end
-
-      maxY = drawY2
     end
   end
 
   -- 3) Collect all 3D billboards / entities into depth buckets (far-to-near painter's sort!)
   local buckets = {}
   local function pushBucket(k, item)
-    if k < 1 or k > #proj then return end
     local b = buckets[k]
     if not b then b = {}; buckets[k] = b end
     b[#b + 1] = item
@@ -951,7 +998,7 @@ function M.drawWorld(eng)
   -- AI Racing Bots
   for _, e in ipairs(eng.enemies) do
     if e.alive then
-      local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, proj, baseAbsIdx, e.z, e.x, 0)
+      local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, v, e.z, e.x, 0)
       if sx and sy < clipY + 14 then
         pushBucket(k, { kind = 'enemy', obj = e, sx = sx, sy = sy, rw = rw, sc = sc, clipY = clipY })
       end
@@ -960,7 +1007,7 @@ function M.drawWorld(eng)
 
   -- Player shots
   for _, s in ipairs(eng.shots) do
-    local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, proj, baseAbsIdx, s.z, s.x, s.alt or 0)
+    local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, v, s.z, s.x, s.alt or 0)
     if sx and sy < clipY + 8 then
       pushBucket(k, { kind = 'shot', obj = s, sx = sx, sy = sy, rw = rw, sc = sc, clipY = clipY })
     end
@@ -968,7 +1015,7 @@ function M.drawWorld(eng)
 
   -- Enemy shots
   for _, s in ipairs(eng.enemyShots) do
-    local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, proj, baseAbsIdx, s.z, s.x, 8)
+    local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, v, s.z, s.x, 8)
     if sx and sy < clipY + 8 then
       pushBucket(k, { kind = 'eshot', obj = s, sx = sx, sy = sy, rw = rw, sc = sc, clipY = clipY })
     end
@@ -977,7 +1024,7 @@ function M.drawWorld(eng)
   -- Energy Orbs
   for _, o in ipairs(eng.orbs) do
     if o.alive then
-      local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, proj, baseAbsIdx, o.z, o.x, 22 + sin(t * 8 + o.t) * 8)
+      local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, v, o.z, o.x, 22 + sin(t * 8 + o.t) * 8)
       if sx and sy < clipY + 8 then
         pushBucket(k, { kind = 'orb', obj = o, sx = sx, sy = sy, rw = rw, sc = sc, clipY = clipY })
       end
@@ -986,32 +1033,31 @@ function M.drawWorld(eng)
 
   -- Explosions
   for _, ex in ipairs(eng.explosions) do
-    local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, proj, baseAbsIdx, ex.z, ex.x, ex.alt or 16)
+    local sx, sy, rw, sc, clipY, k = projectOnRoad(eng, v, ex.z, ex.x, ex.alt or 16)
     if sx and sy < clipY + 24 then
       pushBucket(k, { kind = 'explosion', obj = ex, sx = sx, sy = sy, rw = rw, sc = sc, clipY = clipY })
     end
   end
 
   -- 4) Render far-to-near: trackside props, mines, orbs, bots, projectiles, explosions
-  for n = #proj, 1, -1 do
-    local pr = proj[n]
-    local seg = pr.seg
+  for n = DRAW_DIST - 1, FIRST_SEG, -1 do
+    local seg = v.seg[n]
 
     -- Trackside props
     for _, prop in ipairs(seg.props) do
-      drawProp(g, prop, pr.x1, pr.y1, pr.w1, pr.s1, pr.clipY, pal, t)
+      drawProp(g, prop, vx[n], vy[n], vw[n], v.clip[n], pal, t)
     end
 
     -- 3D Blinking Track Mines
     for _, pad in ipairs(seg.pads) do
-      if pad.kind == 'mine' and pad.alive and pr.y1 < pr.clipY + 4 then
-        local mx = pr.x1 + pr.w1 * pad.x
-        local r = max(1.5, pr.w1 * 0.07)
+      if pad.kind == 'mine' and pad.alive and vy[n] < v.clip[n] + 4 then
+        local mx = vx[n] + vw[n] * pad.x
+        local r = max(2, vw[n] * 0.07)
         g.setColor(0.20, 0.08, 0.28, 1)
-        g.circle('fill', mx, pr.y1 - r * 0.6, r)
+        g.circle('fill', mx, vy[n] - r * 0.6, r)
         local blink = sin(t * 14 + n) > 0
         g.setColor(blink and 0.78 or 1.0, blink and 1.0 or 0.25, 0.22, 1)
-        g.circle('fill', mx, pr.y1 - r * 0.8, r * 0.55)
+        g.circle('fill', mx, vy[n] - r * 0.8, r * 0.55)
       end
     end
 
@@ -1022,7 +1068,7 @@ function M.drawWorld(eng)
         local sc = it.rw / 170
         if it.kind == 'enemy' then
           local e = it.obj
-          local craftScale = clamp(sc * 1.15, 0.08, 1.55)
+          local craftScale = clamp(sc * 1.15, 0.08, 1.35)
           -- Shadow
           g.setColor(0, 0, 0, 0.42)
           g.ellipse('fill', it.sx, it.sy + 2 * craftScale, 22 * craftScale, 5 * craftScale)
@@ -1071,7 +1117,7 @@ function M.drawWorld(eng)
               g.setColor(e.kind == 'ace' and { 1.0, 0.84, 0.2 } or { 1.0, 0.30, 0.38 })
               g.rectangle('fill', it.sx - bw * 0.5, by, bw * max(0, e.hp / e.maxHp), 2)
             end
-            if (craftScale > 0.34 or isLocked or e.kind == 'ace') and e.callsign then
+            if craftScale > 0.34 and e.callsign then
               M.text(e.callsign, it.sx, by - 8, e.kind == 'ace' and { 1.0, 0.88, 0.3 } or (isLocked and { 1.0, 0.94, 0.4 } or { 0.86, 0.94, 1.0 }), 0.75, 'center')
             end
           end
@@ -1100,8 +1146,8 @@ function M.drawWorld(eng)
         elseif it.kind == 'explosion' then
           local ex = it.obj
           local u = ex.t / ex.duration
-          local r = max(4, (14 + u * 54) * sc * ex.size)
-          g.setColor(ex.color[1], ex.color[2], ex.color[3], (1 - u) * 0.85)
+          local r = max(4, (12 + u * 30) * sc * ex.size)
+          g.setColor(ex.color[1], ex.color[2], ex.color[3], (1 - u) * 0.6)
           g.circle('fill', it.sx, it.sy - r * 0.35, r)
           g.setColor(1.0, 0.94, 0.52, (1 - u) * 0.95)
           g.circle('fill', it.sx, it.sy - r * 0.35, r * 0.58)
@@ -1115,14 +1161,14 @@ function M.drawWorld(eng)
   -- 5) Player Hovercraft in crisp 3D foreground!
   if p.alive then
     local hoverBob = sin(t * 13) * 1.8
-    local px = VW * 0.5 + p.driftAngle * 16 + (p.bashTimer > 0 and p.bashDir * 14 or 0)
-    local groundPy = 228 + p.landSquash * 5
-    local altPx = min(78, p.alt * 0.24)
-    local py = groundPy - altPx + hoverBob
-    local pScale = 1.18 + (p.alt * 0.0005) - p.landSquash * 0.08
+    local px, groundPy, _, sy = projectOnRoad(eng, v, p.z, p.x, 0)
+    px = px + p.driftAngle * 16 + (p.bashTimer > 0 and p.bashDir * 14 or 0)
+    local altPx = p.alt * ALT_GAIN * sy
+    local py = groundPy - altPx + p.landSquash * 5 + hoverBob
+    local pScale = 1.05 + (p.alt * 0.0003) - p.landSquash * 0.08
 
     -- Ground shadow shrinks & separates when jumping!
-    local shScale = max(0.35, 1 - altPx / 110)
+    local shScale = max(0.45, 1 - altPx / 130)
     g.setColor(0, 0, 0, 0.45 * shScale)
     g.ellipse('fill', px, groundPy + 12, 34 * shScale, 7 * shScale)
 
@@ -1239,15 +1285,17 @@ function M.drawHUD(eng, isGamepad)
     M.text(string.format('%02d:%02d', m, s), 466, 22, { 0.82, 0.88, 0.96 }, 0.85, 'right')
   end
 
-  -- Upcoming Sharp Curve / Jump Warning Indicator
-  if abs(eng.upcomingTurn) > 2.4 then
-    local blink = floor(t * 12) % 2 == 0
-    if blink then
-      local label = eng.upcomingTurn > 0 and 'SHARP RIGHT >>>' or '<<< SHARP LEFT'
-      M.text(label, 240, 44, { 1.0, 0.86, 0.22 }, 1.1, 'center')
+  -- Upcoming turn or jump, in the sky above the road. A banner takes priority.
+  if eng.countdown <= 0 and eng.bannerTimer <= 0 then
+    local turn = abs(eng.upcomingTurn)
+    if turn > 1.6 then
+      local arrows = turn > 3.6 and 3 or (turn > 2.6 and 2 or 1)
+      local right = eng.upcomingTurn > 0
+      local label = right and ('RIGHT ' .. ('>'):rep(arrows)) or (('<'):rep(arrows) .. ' LEFT')
+      M.text(label, 240, 44, { 1.0, 0.86, 0.22, 0.8 + 0.2 * sin(t * 10) }, 1, 'center')
+    elseif eng.upcomingJump then
+      M.text('JUMP AHEAD', 240, 44, { 0.42, 0.98, 1.0 }, 1, 'center')
     end
-  elseif eng.upcomingJump then
-    M.text('^^^ HYPER JUMP ^^^', 240, 44, { 0.42, 0.98, 1.0 }, 1.0, 'center')
   end
 
   -- Bottom-left: LIVE AI BOT PACK RADAR
@@ -1307,17 +1355,17 @@ function M.drawHUD(eng, isGamepad)
   -- Countdown 3-2-1 overlay
   if eng.countdown > 0 then
     local stage = (eng.countdown > 1.7) and '3' or ((eng.countdown > 0.85) and '2' or '1')
-    M.text(stage, 240, 88, { 1.0, 0.90, 0.25 }, 4.0, 'center')
-    M.text(eng.map.name .. '  -  ' .. eng.map.world, 240, 128, pal.accent, 1.0, 'center')
+    M.text(stage, 240, 53, { 1.0, 0.90, 0.25 }, 4.0, 'center')
+    M.text(eng.map.name .. '  -  ' .. eng.map.world, 240, 42, pal.accent, 1.0, 'center')
   elseif eng.bannerTimer > 0 and eng.bannerText then
     local a = min(1, eng.bannerTimer * 1.5)
     g.setColor(0.05, 0.06, 0.15, 0.74 * a)
-    g.rectangle('fill', 96, 62, 288, 36)
+    g.rectangle('fill', 120, 40, 240, 25)
     g.setColor(pal.accent[1], pal.accent[2], pal.accent[3], 0.9 * a)
-    g.rectangle('line', 96.5, 62.5, 287, 35)
-    M.text(eng.bannerText, 240, 68, { 1.0, 0.95, 0.42, a }, 1.3, 'center')
+    g.rectangle('line', 120.5, 40.5, 239, 24)
+    M.text(eng.bannerText, 240, 43, { 1.0, 0.95, 0.42, a }, 1.3, 'center')
     if eng.bannerSub then
-      M.text(eng.bannerSub, 240, 84, { 0.85, 0.95, 1.0, a }, 0.9, 'center')
+      M.text(eng.bannerSub, 240, 54, { 0.85, 0.95, 1.0, a }, 0.9, 'center')
     end
   end
 

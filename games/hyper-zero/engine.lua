@@ -8,6 +8,17 @@ M.__index = M
 local SEG_LEN = tracks.SEG_LEN
 local floor, min, max, abs, sin, cos, sqrt = math.floor, math.min, math.max, math.abs, math.sin, math.cos, math.sqrt
 
+-- Speed added to the craft's top speed. The strongest source counts in full, the others in part.
+local PAD_BONUS = 2200
+local MINI_TURBO_BONUS = 1200
+local BOOST_STACK = 0.35
+
+-- The camera aims at the road this many segments ahead, about 1.3 seconds at cruise speed.
+local LOOK_SEGS = 52
+
+-- Rivals enter the track at this distance, where they are only a few pixels wide.
+local SPAWN_AHEAD = 20000
+
 local ENEMY_SPECS = {
   interceptor = {
     name = 'INTERCEPTOR',
@@ -205,6 +216,8 @@ function M.new(opts)
   self.bgScroll = 0
   self.fovZoom = 0
   self.camRoll = 0
+  self.lookYaw = 0
+  self.lookPitch = 0
   self.upcomingTurn = 0
   self.upcomingJump = false
   self.lightningFlash = 0
@@ -220,6 +233,7 @@ function M.new(opts)
   self.weather = {}
   self.spawnTimer = 0
   self.aceSpawnedSector = 0
+  self.sectorStart = 0
 
   -- Initialize weather particles
   for i = 1, 36 do
@@ -243,6 +257,7 @@ function M.new(opts)
   if self.mode == 'demo' then
     self.player.speed = self.craft.topSpeed * 0.85
   end
+  self:updateCamera(1)
 
   return self
 end
@@ -287,20 +302,22 @@ function M:showBanner(title, sub, duration)
   self.bannerTimer = duration or 2.2
 end
 
-function M:addPopup(text, x, y, color)
+-- Popups stack in a column above the speedometer, so they never cover the road
+function M:addPopup(text, color)
   if self.mode == 'demo' then return end
-  local py = y or 110
-  for _, existing in ipairs(self.popups) do
-    if abs(existing.y - py) < 13 and abs(existing.x - (x or 240)) < 68 then
-      py = existing.y - 13
-    end
-  end
   if #self.popups >= 4 then
     table.remove(self.popups, 1)
   end
+  local py = 200
+  local newest = self.popups[#self.popups]
+  if newest and newest.y > py - 13 then
+    for _, existing in ipairs(self.popups) do
+      existing.y = existing.y - (newest.y - (py - 13))
+    end
+  end
   self.popups[#self.popups + 1] = {
     text = text,
-    x = x or 240,
+    x = 418,
     y = py,
     vy = -24,
     life = 0.85,
@@ -471,7 +488,7 @@ function M:ensureEndlessRoad()
 
   local headAbs = self.segOffset + #self.segments
   -- Append next map's sector ahead of the player seamlessly
-  while headAbs - playerAbs < 160 do
+  while headAbs - playerAbs < 320 do
     local nextSector = self.sector + 1
     local genMapId = self.nextSectorMapId
     local localWarp = tracks.appendEndlessSector(self.segments, genMapId, nextSector, self.rng, self.segOffset)
@@ -521,10 +538,10 @@ function M:killEnemy(e)
   p.energy = min(p.maxEnergy, p.energy + energyGain)
   p.overdrive = min(100, p.overdrive + (e.kind == 'ace' and 100 or 26))
 
-  self.shake = max(self.shake, e.kind == 'ace' and 11 or 6.5)
+  self.shake = max(self.shake, e.kind == 'ace' and 8 or 3)
   self.hitstop = 0.025
   self:addExplosion(e.z, e.x, 0, e.kind == 'ace' and 1.7 or 1.25, ENEMY_SPECS[e.kind].colorA)
-  self:addPopup('+' .. pts .. (self.combo > 1 and (' X' .. self.combo) or ' KO!'), 240 + clamp((e.x - p.x) * 90, -110, 110), 108, { 1.0, 0.9, 0.28 })
+  self:addPopup('+' .. pts .. (self.combo > 1 and (' X' .. self.combo) or ' KO!'), { 1.0, 0.9, 0.28 })
   self.sound('explode')
 
   if e.kind == 'ace' then
@@ -700,15 +717,67 @@ end
 function M:updateUpcomingIndicator(absIdx)
   local sumCurve = 0
   local hasJump = false
-  for i = 8, 28 do
+  for i = 14, 64 do
     local seg = self:getSegment(absIdx + i)
     sumCurve = sumCurve + seg.curve
     for _, pad in ipairs(seg.pads) do
       if pad.kind == 'jump' then hasJump = true end
     end
   end
-  self.upcomingTurn = sumCurve / 21
+  self.upcomingTurn = sumCurve / 51
   self.upcomingJump = hasJump
+end
+
+-- Turn and tilt the camera toward the road ahead, so curves and slopes stay on the screen
+function M:updateCamera(dt)
+  local z = self.player.z
+  local absIdx = floor(z / SEG_LEN) + 1
+  local heading, offset = 0, 0
+  for i = 0, LOOK_SEGS - 1 do
+    heading = heading + self:getSegment(absIdx + i).curve * tracks.CURVE_SCALE
+    offset = offset + heading
+  end
+  local dist = LOOK_SEGS * SEG_LEN
+  local slope = (self:heightAtZ(z + dist) - self:heightAtZ(z)) / dist
+  local ease = min(1, dt * 4)
+  self.lookYaw = self.lookYaw + (clamp(offset / dist * 0.55, -0.34, 0.34) - self.lookYaw) * ease
+  self.lookPitch = self.lookPitch + (clamp(slope * 85, -24, 24) - self.lookPitch) * ease
+end
+
+-- Apply Boost, Recharge, Jump and Mine pads under the player
+function M:touchPads(seg, absIdx, dt, speedRatio)
+  local p = self.player
+  for _, pad in ipairs(seg.pads) do
+    if abs(p.x - pad.x) < pad.w + 0.12 then
+      if pad.kind == 'boost' then
+        if p.padBoost < 0.45 then
+          self.sound('pad')
+          self.score = self.score + 80
+          p.overdrive = min(100, p.overdrive + 5)
+          self:addPopup('BOOST!', { 1.0, 0.94, 0.35 })
+        end
+        p.padBoost = 0.85
+        p.speed = max(p.speed, self.craft.topSpeed + PAD_BONUS * 0.8)
+      elseif pad.kind == 'recharge' and not p.recharging then
+        p.recharging = true
+        local before = p.energy
+        p.energy = min(p.maxEnergy, p.energy + 54 * dt)
+        if before < p.maxEnergy - 1 and floor(self.time * 10) ~= floor((self.time - dt) * 10) then
+          self.sound('recharge')
+        end
+      elseif pad.kind == 'jump' and p.alt <= 4 and p.vz <= 0 then
+        p.vz = 920 + speedRatio * 260
+        p.padBoost = max(p.padBoost, 0.55)
+        self.sound('jump')
+        self:addPopup('HYPER JUMP!', { 0.45, 0.96, 1.0 })
+      elseif pad.kind == 'mine' and pad.alive then
+        pad.alive = false
+        self:addExplosion((absIdx - 1) * SEG_LEN, pad.x, 0, 1.1, { 0.72, 1.0, 0.25 })
+        self:damagePlayer(22, 'explode')
+        p.speed = p.speed * 0.72
+      end
+    end
+  end
 end
 
 function M:update(dt, input)
@@ -755,7 +824,7 @@ function M:update(dt, input)
       self.rocketUsed = true
       self.player.padBoost = 0.9
       self.player.speed = self.craft.topSpeed * 0.55
-      self:addPopup('ROCKET START!', 240, 124, { 0.45, 0.98, 1.0 })
+      self:addPopup('ROCKET START!', { 0.45, 0.98, 1.0 })
       self.sound('boost')
     end
     self:updateWeather(dt, 0.1)
@@ -770,6 +839,7 @@ function M:update(dt, input)
     p.speed = max(0, p.speed - c.accel * 0.9 * dt)
     p.z = p.z + p.speed * dt
     self:updateExplosionsAndFx(dt)
+    self:updateCamera(dt)
     self:updateWeather(dt, p.speed / c.topSpeed)
     return
   end
@@ -813,11 +883,13 @@ function M:update(dt, input)
   end
 
   -- Compute target top speed
-  local speedCap = c.topSpeed * (self.isEndless and (1.0 + min(0.28, (self.sector - 1) * 0.035)) or 1.0)
+  local speedCap = c.topSpeed * (self.isEndless and (1.0 + min(0.15, (self.sector - 1) * 0.02)) or 1.0)
   if input.up then speedCap = speedCap * 1.04 end
-  if p.boostTimer > 0 then speedCap = speedCap + c.boostBonus end
-  if p.padBoost > 0 then speedCap = speedCap + 4800 end
-  if p.miniTurbo > 0 then speedCap = speedCap + 2600 end
+  local turbo = p.boostTimer > 0 and c.boostBonus or 0
+  local pad = p.padBoost > 0 and PAD_BONUS or 0
+  local mini = p.miniTurbo > 0 and MINI_TURBO_BONUS or 0
+  local strongest = max(turbo, pad, mini)
+  speedCap = speedCap + strongest + (turbo + pad + mini - strongest) * BOOST_STACK
 
   -- Acceleration / Braking / Coasting
   local gasOn = self.autoGas or input.gas or input.up
@@ -837,7 +909,7 @@ function M:update(dt, input)
 
   -- Slight slope physics (downhill feels faster, steep uphill pushes engine)
   if p.alt <= 0 then
-    p.speed = clamp(p.speed - prevSlope * 320 * dt, 0, speedCap + 1800)
+    p.speed = clamp(p.speed - prevSlope * 320 * dt, 0, speedCap + 1000)
   end
 
   local speedRatio = clamp(p.speed / c.topSpeed, 0, 1.6)
@@ -868,7 +940,7 @@ function M:update(dt, input)
       p.miniTurbo = 0.65
       p.energy = min(p.maxEnergy, p.energy + 6)
       self.score = self.score + 150
-      self:addPopup('DRIFT BOOST!', 240, 178, { 0.48, 0.98, 1.0 })
+      self:addPopup('DRIFT BOOST!', { 0.48, 0.98, 1.0 })
       self.sound('pad')
     end
     p.drifting = false
@@ -877,7 +949,7 @@ function M:update(dt, input)
   end
 
   local grip = c.grip * self.map.gripMul
-  local turnAuthority = (isDrifting and c.driftTurn or 1.0) * (1.85 + 0.55 * grip)
+  local turnAuthority = (isDrifting and c.driftTurn or 1.0) * (1.6 + 0.55 * grip)
   local airControl = (p.alt > 0) and 0.65 or 1.0
   local targetVx = steerIn * turnAuthority * (0.35 + 0.72 * min(1.15, speedRatio)) * airControl
   local damp = (p.alt > 0) and 3.5 or (isDrifting and 7.2 or (6.0 * grip))
@@ -885,7 +957,7 @@ function M:update(dt, input)
 
   -- Centrifugal pull on curves (reduced when carving a hover-drift!)
   local driftRelief = isDrifting and 0.48 or 1.0
-  local cent = (speedRatio * speedRatio) * prevSeg.curve * c.centrifugal * 0.58 * driftRelief
+  local cent = (speedRatio * speedRatio) * prevSeg.curve * c.centrifugal * 0.46 * driftRelief
   if p.alt <= 0 then
     p.x = p.x + (p.vx - cent) * dt
   else
@@ -951,15 +1023,6 @@ function M:update(dt, input)
 
   -- Vertical jump / anti-grav suspension physics
   local curSeg, curAbsIdx = self:segmentAtZ(p.z)
-  local curSlope = (curSeg.y2 - curSeg.y1) / SEG_LEN
-  if p.alt <= 0 then
-    -- Launch naturally off steep hill crests at high speed!
-    local crestDrop = prevSlope - curSlope
-    if crestDrop > 0.16 and speedRatio > 0.85 then
-      p.vz = min(980, crestDrop * p.speed * 0.34)
-      self.sound('jump')
-    end
-  end
   if p.alt > 0 or p.vz > 0 then
     local dive = input.up and 1.45 or 1.0
     p.alt = p.alt + p.vz * dt
@@ -975,40 +1038,12 @@ function M:update(dt, input)
     end
   end
 
-  -- Process on-road pads (Boost, Recharge, Jump, Mines)
+  -- Process the pads of every segment crossed in this step, so a slow frame cannot skip one
   p.recharging = false
-  if p.alt < 32 then
-    for _, pad in ipairs(curSeg.pads) do
-      if abs(p.x - pad.x) < pad.w + 0.12 then
-        if pad.kind == 'boost' then
-          if p.padBoost < 0.45 then
-            self.sound('pad')
-            self.score = self.score + 80
-            p.overdrive = min(100, p.overdrive + 5)
-            self:addPopup('BOOST!', 240, 175, { 1.0, 0.94, 0.35 })
-          end
-          p.padBoost = 0.85
-          p.speed = max(p.speed, c.topSpeed + 4200)
-        elseif pad.kind == 'recharge' then
-          p.recharging = true
-          local before = p.energy
-          p.energy = min(p.maxEnergy, p.energy + 54 * dt)
-          if before < p.maxEnergy - 1 and floor(self.time * 10) ~= floor((self.time - dt) * 10) then
-            self.sound('recharge')
-          end
-        elseif pad.kind == 'jump' and p.alt <= 4 then
-          p.vz = max(p.vz, 920 + speedRatio * 260)
-          p.padBoost = max(p.padBoost, 0.55)
-          self.sound('jump')
-          self:addPopup('HYPER JUMP!', 240, 165, { 0.45, 0.96, 1.0 })
-        elseif pad.kind == 'mine' and pad.alive then
-          pad.alive = false
-          self:addExplosion(curSeg.z1, pad.x, 0, 1.1, { 0.72, 1.0, 0.25 })
-          self:damagePlayer(22, 'explode')
-          p.speed = p.speed * 0.72
-        end
-      end
-    end
+  local crossed = curAbsIdx - prevAbsIdx
+  if crossed < 0 then crossed = crossed + #self.segments end
+  for idx = curAbsIdx - max(0, crossed - 1), curAbsIdx do
+    if p.alt < 32 then self:touchPads(self:getSegment(idx), idx, dt, speedRatio) end
   end
 
   -- Check Endless Warp Gate crossing (seamless transition through all 10 maps!)
@@ -1018,6 +1053,7 @@ function M:update(dt, input)
       if seg.isWarp and not seg.warped then
         seg.warped = true
         self.sector = self.sector + 1
+        self.sectorStart = self.distance
         self.mapId = seg.nextMapId or ((self.mapId % #tracks.maps) + 1)
         self.map = tracks.get(self.mapId)
         self.warpFlash = 1.0
@@ -1044,6 +1080,7 @@ function M:update(dt, input)
   self:updateExplosionsAndFx(dt)
   self:updateWeather(dt, speedRatio)
   self:updateUpcomingIndicator(curAbsIdx)
+  self:updateCamera(dt)
 
   -- Endless enemy wave spawner + Sector Ace Boss
   if self.isEndless then
@@ -1054,12 +1091,12 @@ function M:update(dt, input)
     end
     if self.spawnTimer <= 0 and liveCount < min(11, 6 + self.sector) then
       self.spawnTimer = max(0.55, 1.45 - self.sector * 0.08)
-      self:spawnEndlessEnemy(p.z + 11000 + self.rng() * 7500)
+      self:spawnEndlessEnemy(p.z + SPAWN_AHEAD + self.rng() * 7500)
     end
     -- Spawn a Sector Ace near the middle of every sector
-    if self.aceSpawnedSector < self.sector and self.distance > (self.sector - 1) * 2000 + 600 then
+    if self.aceSpawnedSector < self.sector and self.distance > self.sectorStart + 1800 then
       self.aceSpawnedSector = self.sector
-      self:spawnEndlessEnemy(p.z + 9500, 'ace')
+      self:spawnEndlessEnemy(p.z + SPAWN_AHEAD, 'ace')
       if self.mode ~= 'demo' then
         self:showBanner('WARNING: SECTOR ACE!', 'DESTROY FOR MEGA BOUNTY', 1.6)
         self.sound('warning')
@@ -1095,7 +1132,7 @@ function M:updateEnemies(dt)
         if e.respawnTimer <= 0 then
           e.alive = true
           e.hp = e.maxHp
-          e.z = (p.z + 10000 + self.rng() * 5000) % self.trackLength
+          e.z = (p.z + SPAWN_AHEAD + self.rng() * 5000) % self.trackLength
           e.x = (self.rng() * 1.4) - 0.7
           e.speed = e.baseSpeed * 0.85
           e.boostTimer = 0
@@ -1206,7 +1243,7 @@ function M:updateEnemies(dt)
         e.overtaken = true
         self.score = self.score + 150
         p.overdrive = min(100, p.overdrive + 6)
-        self:addPopup('PASS! +150', 240 + clamp((e.x - p.x) * 60, -80, 80), 146, { 0.48, 0.98, 1.0 })
+        self:addPopup('PASS! +150', { 0.48, 0.98, 1.0 })
       elseif newDz > 600 then
         e.overtaken = false
       end
@@ -1229,7 +1266,7 @@ function M:updateEnemies(dt)
             self.enemyShots[#self.enemyShots + 1] = {
               x = clamp(e.x + ox, -0.85, 0.85),
               z = e.z - 180,
-              speed = max(2000, e.speed - 6200),
+              speed = max(1500, e.speed - 4000),
               life = 2.6,
               color = e.kind == 'ace' and { 1.0, 0.35, 0.95 } or { 1.0, 0.25, 0.25 },
             }
@@ -1268,7 +1305,7 @@ function M:updateEnemies(dt)
           if e.hp <= 0 then
             self:killEnemy(e)
           else
-            self:addPopup('BASH!', 240, 170, { 0.5, 0.98, 1.0 })
+            self:addPopup('BASH!', { 0.5, 0.98, 1.0 })
           end
         else
           -- Mutual bump
@@ -1390,7 +1427,7 @@ function M:updateOrbs(dt)
         p.energy = min(p.maxEnergy, p.energy + o.value)
         p.overdrive = min(100, p.overdrive + 12)
         self.score = self.score + 200
-        self:addPopup('+ENERGY', 240, 178, { 0.45, 1.0, 0.72 })
+        self:addPopup('+ENERGY', { 0.45, 1.0, 0.72 })
         self.sound('recharge')
       elseif dz > -600 and o.t < 18 then
         kept[#kept + 1] = o
@@ -1457,7 +1494,7 @@ function M:updateWeather(dt, speedRatio)
 end
 
 function M:speedKmh()
-  return floor(self.player.speed * 0.082)
+  return floor(self.player.speed * 0.125)
 end
 
 return M

@@ -4,6 +4,7 @@ package.path = 'games/hyper-zero/?.lua;' .. package.path
 local tracks = require('tracks')
 local crafts = require('crafts')
 local Engine = require('engine')
+local render = require('render')
 
 assert(#tracks.maps == 10, 'Expected exactly 10 maps')
 assert(#crafts.list == 4, 'Expected 4 playable hovercrafts')
@@ -42,7 +43,7 @@ for _, fps in ipairs({ 60, 120, 144 }) do
   for _ = 1, math.floor(fps * 0.6) do
     eng:update(dt, { gas = true, boost = true, steer = 0 })
   end
-  assert(eng.player.speed > preBoostSpeed + 1800, 'Turbo boost did not increase speed at ' .. fps .. ' FPS')
+  assert(eng.player.speed > preBoostSpeed + 1200, 'Turbo boost did not increase speed at ' .. fps .. ' FPS')
   assert(eng.player.energy < preEnergy, 'Turbo boost must consume shield energy')
 end
 
@@ -123,6 +124,12 @@ do
   local eng = Engine.new({ mode = 'endless', mapId = 1, craftId = 1, seed = 77 })
   eng.countdown = 0
   local seenMaps = { [1] = true }
+  local longestSector = 0
+  for id = 1, 10 do
+    local probe = {}
+    tracks.appendEndlessSector(probe, id, 11, function() return 0.999 end)
+    longestSector = math.max(longestSector, #probe)
+  end
   -- Drive rapidly through 11 sectors to verify full 10-world wrap and segment pruning!
   for _ = 1, 9000 do
     eng.player.energy = eng.player.maxEnergy
@@ -130,7 +137,9 @@ do
     eng.player.speed = eng.craft.topSpeed * 1.45
     eng:update(1 / 30, { gas = true, steer = 0 })
     seenMaps[eng.mapId] = true
-    assert(#eng.segments < 650, 'Endless segment buffer grew unbounded: ' .. #eng.segments)
+    assert(#eng.segments < longestSector + 450, 'Endless segment buffer grew unbounded: ' .. #eng.segments)
+    local ahead = eng.segOffset + #eng.segments - math.floor(eng.player.z / tracks.SEG_LEN)
+    assert(ahead > render.DRAW_DIST, 'Endless road ends inside the draw distance')
     if eng.sector >= 11 then break end
   end
   local mapCount = 0
@@ -160,7 +169,83 @@ do
   end
 end
 
--- 8) Full LÖVE API mock smoke test for main.lua, render.lua and audio.lua across all screens
+-- 8) Verify pace and visibility: readable laps, a clear view of the road, and turns that bend the correct way
+for id = 1, 10 do
+  local eng = Engine.new({ mode = 'race', mapId = id, craftId = 1, seed = 5 })
+  local name = eng.map.name
+  local cruise = eng.craft.topSpeed
+  local lap = eng.trackLength / cruise
+  assert(lap > 15 and lap < 25, name .. ' lap time is out of range: ' .. lap)
+
+  local sights = {}
+  for i = 1, #eng.segments, 2 do
+    eng.player.z = (i - 0.5) * tracks.SEG_LEN
+    eng:updateCamera(1)
+    local v = render.projectRoad(eng)
+    local craftNode = render.CAM_BACK / tracks.SEG_LEN + v.frac
+    local sight = render.DRAW_DIST - craftNode
+    for n = math.floor(craftNode) + 1, render.DRAW_DIST - 1 do
+      local hidden = v.y[n + 1] > v.clip[n] + 0.5
+      local offScreen = v.x[n + 1] < 0 or v.x[n + 1] > render.VW
+      if hidden or offScreen or v.w[n + 1] < 8 then
+        sight = n + 1 - craftNode
+        break
+      end
+    end
+    sights[#sights + 1] = sight * tracks.SEG_LEN / cruise
+
+    -- At the top of the highest jump, no nearby arch may drop its crossbar over the road
+    eng.player.alt = 1180 ^ 2 / (2 * 2250 * eng.map.gravityMul)
+    v = render.projectRoad(eng)
+    for n = render.FIRST_SEG, math.floor(craftNode) + 10 do
+      local crossbar = v.y[n] - v.w[n] * render.ARCH_RISE
+      assert(crossbar <= v.horizonY + 8, name .. ' arch covers the road by ' .. crossbar - v.horizonY)
+    end
+    eng.player.alt = 0
+  end
+  table.sort(sights)
+  assert(sights[1] >= 1.0, name .. ' hides road that is ' .. sights[1] .. ' seconds away')
+  assert(sights[math.floor(#sights / 2)] >= 3.0, name .. ' median view is too short')
+end
+
+for _, dir in ipairs({ -1, 1 }) do
+  local eng = Engine.new({ mode = 'race', mapId = 1, craftId = 1, seed = 5 })
+  for _, seg in ipairs(eng.segments) do seg.curve = 4 * dir end
+  eng:updateCamera(1)
+  eng.countdown = 0
+  local v = render.projectRoad(eng)
+  assert((v.x[60] - v.x[12]) * dir > 0, 'The road must bend toward the turn')
+  eng.player.speed = eng.craft.topSpeed
+  for _ = 1, 20 do eng:update(1 / 60, { gas = true, steer = 0 }) end
+  assert(eng.player.x * dir < 0, 'A turn must push the craft toward its outside')
+  assert(eng.upcomingTurn * dir > 0, 'The turn warning must match the turn')
+end
+
+-- Stacked boosts stay under the limit, and a slow frame does not skip a pad
+do
+  local eng = Engine.new({ mode = 'race', mapId = 1, craftId = 1, seed = 5 })
+  eng.countdown = 0
+  eng.enemies = {}
+  for _ = 1, 300 do
+    eng.player.energy, eng.player.padBoost, eng.player.miniTurbo = 100, 0.5, 0.5
+    eng.player.x = 0
+    eng:update(1 / 60, { gas = true, boost = true, steer = 0 })
+    assert(eng.player.speed < eng.craft.topSpeed * 1.65, 'Stacked boosts are too fast')
+  end
+
+  eng = Engine.new({ mode = 'race', mapId = 1, craftId = 1, seed = 5 })
+  eng.countdown = 0
+  eng.enemies = {}
+  for _, seg in ipairs(eng.segments) do seg.pads, seg.curve = {}, 0 end
+  eng.segments[41].pads[1] = { x = 0, w = 0.28, kind = 'boost' }
+  eng.player.z = 39.9 * tracks.SEG_LEN
+  eng.player.speed = eng.craft.topSpeed
+  eng:update(0.05, { gas = true, steer = 0 })
+  assert(eng.player.z > 41 * tracks.SEG_LEN, 'The test step must cross the pad segment')
+  assert(eng.player.padBoost > 0, 'A slow frame skipped a boost pad')
+end
+
+-- 9) Full LÖVE API mock smoke test for main.lua, render.lua and audio.lua across all screens
 do
   local noop = function() end
   local keys = {}

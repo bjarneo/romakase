@@ -3,7 +3,14 @@ local M = {}
 
 M.SEG_LEN = 200
 M.ROAD_W = 2000
-M.RUMBLE_LEN = 3
+M.RUMBLE_LEN = 5
+-- Each section entry is multiplied by STRETCH, so a turn lasts about two seconds at cruise speed.
+M.STRETCH = 2
+-- Hills stay low enough that a crest does not hide the road beyond it.
+M.HILL_SCALE = 0.3
+-- Screen bend for one unit of curve. The physics uses the unscaled curve.
+M.CURVE_SCALE = 0.34
+M.SHARP_CURVE = 2.6
 
 local function rgb(hex)
   local n = tonumber(hex, 16)
@@ -554,18 +561,26 @@ local function makeSegment(index, mapId, curve, y1, y2, props, pads, isWarp, isF
   }
 end
 
-local function decorateSegment(seg, localIdx, map, feature)
+local function decorateSegment(seg, n, map, feature)
   -- Trackside scenery rhythm
   local style = map.propStyle
-  if localIdx % 18 == 0 then
+  if n % 36 == 0 then
     seg.props[#seg.props + 1] = { side = 0, kind = 'arch', style = style }
-  elseif localIdx % 5 == 0 then
-    seg.props[#seg.props + 1] = { side = -1.28, kind = style }
-    seg.props[#seg.props + 1] = { side = 1.28, kind = style }
-  elseif localIdx % 5 == 2 then
-    local side = (localIdx % 10 == 2) and -1.85 or 1.85
+  elseif math.abs(seg.curve) >= M.SHARP_CURVE and n % 5 == 0 then
+    -- Arrow boards on the outside of a sharp turn show its direction from far away
+    local dir = seg.curve > 0 and 1 or -1
+    seg.props[#seg.props + 1] = { side = -dir * 1.34, kind = 'chevron', dir = dir }
+  elseif n % 6 == 0 then
+    -- Leave the outside of a sharp turn free for the arrow boards
+    if seg.curve < M.SHARP_CURVE then seg.props[#seg.props + 1] = { side = -1.28, kind = style } end
+    if seg.curve > -M.SHARP_CURVE then seg.props[#seg.props + 1] = { side = 1.28, kind = style } end
+  elseif n % 12 == 3 then
+    local side = (n % 24 == 3) and -1.85 or 1.85
     seg.props[#seg.props + 1] = { side = side, kind = 'beacon', style = style }
   end
+
+  -- Pads use the unstretched section index, so each pad covers STRETCH segments
+  local localIdx = math.floor(n / M.STRETCH)
 
   -- On-road features
   if feature == 'boost_l' and localIdx % 12 == 4 then
@@ -581,9 +596,9 @@ local function decorateSegment(seg, localIdx, map, feature)
     seg.pads[#seg.pads + 1] = { x = 0.76, w = 0.22, kind = 'recharge' }
   elseif feature == 'jump' and localIdx >= 14 and localIdx <= 19 then
     seg.pads[#seg.pads + 1] = { x = 0, w = 0.56, kind = 'jump' }
-  elseif feature == 'arch' and localIdx % 10 == 0 then
+  elseif feature == 'arch' and n % 36 == 18 then
     seg.props[#seg.props + 1] = { side = 0, kind = 'arch', style = style }
-  elseif feature == 'mines' and localIdx % 15 == 7 then
+  elseif feature == 'mines' and localIdx % 15 == 7 and n % M.STRETCH == 0 then
     local mx = ((localIdx % 30 == 7) and -0.36 or 0.36)
     seg.pads[#seg.pads + 1] = { x = mx, w = 0.16, kind = 'mine', alive = true }
   end
@@ -591,9 +606,10 @@ end
 
 local function appendRoad(segments, mapId, enter, hold, leave, curve, hillDelta, feature, segOffset)
   local map = M.get(mapId)
+  enter, hold, leave = enter * M.STRETCH, hold * M.STRETCH, leave * M.STRETCH
   local total = enter + hold + leave
   local startY = #segments > 0 and segments[#segments].y2 or 0
-  local endY = startY + hillDelta * M.SEG_LEN
+  local endY = startY + hillDelta * M.SEG_LEN * M.HILL_SCALE
   local y = startY
   local baseOff = segOffset or 0
 
@@ -644,7 +660,7 @@ function M.buildCircuit(mapId)
   return segments
 end
 
--- Procedural sector generator for Endless Highway (appends ~340 segments ending in a WARP GATE)
+-- Procedural sector generator for Endless Highway (appends about 770 segments ending in a WARP GATE)
 function M.appendEndlessSector(segments, mapId, sectorNum, rng, segOffset)
   local map = M.get(mapId)
   local rand = rng or math.random
