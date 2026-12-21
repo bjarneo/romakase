@@ -9,28 +9,35 @@ find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
-pkg_check_modules(GLESV2 REQUIRED IMPORTED_TARGET glesv2)
 pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
 pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
+pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive)
 
 add_executable(romakase-ui
     app/main.cpp
+    app/archive.cpp
     app/audio.cpp
     app/config.cpp
     app/configgen.cpp
-    app/library.cpp
-    app/image.cpp
     app/font.cpp
+    app/gl_api.cpp
     app/gl_renderer.cpp
+    app/image.cpp
     app/input.cpp
     app/launcher.cpp
+    app/library.cpp
     app/net_bt.cpp
+    app/player.cpp
     app/qr.cpp
-    app/webdrop.cpp
     app/ui.cpp
+    app/webdrop.cpp
+)
+
+target_include_directories(romakase-ui PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 
 target_compile_options(romakase-ui PRIVATE
@@ -44,12 +51,13 @@ target_link_options(romakase-ui PRIVATE
 
 target_link_libraries(romakase-ui PRIVATE
     PkgConfig::SDL2
-    PkgConfig::GLESV2
     PkgConfig::FREETYPE
     PkgConfig::WEBP
     PkgConfig::PNG
     PkgConfig::JPEG
     PkgConfig::SNDFILE
+    PkgConfig::LIBARCHIVE
+    ${CMAKE_DL_LIBS}
     Threads::Threads
 )
 

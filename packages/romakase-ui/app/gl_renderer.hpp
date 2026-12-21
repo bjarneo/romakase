@@ -1,8 +1,8 @@
 #pragma once
 
+#include "gl_api.hpp"
 #include "types.hpp"
 
-#include <GLES3/gl3.h>
 #include <cstdint>
 #include <string>
 #include <vector>

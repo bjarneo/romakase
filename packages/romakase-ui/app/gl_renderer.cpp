@@ -17,8 +17,7 @@ constexpr int kWordH = std::size(kWordmark);
 
 // Batched 2D shader with per-vertex RGBA color.
 // uMode: 0 = solid color, 1 = RGBA texture * color, 2 = R8 glyph * color
-const char* kBatchVS = R"(#version 300 es
-precision highp float;
+const char* kBatchVS = R"(
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 layout(location = 2) in vec4 aColor;
@@ -31,8 +30,7 @@ void main() {
 }
 )";
 
-const char* kBatchFS = R"(#version 300 es
-precision highp float;
+const char* kBatchFS = R"(
 in vec2 vUv;
 in vec4 vColor;
 out vec4 fragColor;
@@ -52,8 +50,7 @@ void main() {
 }
 )";
 
-const char* kRoundedVS = R"(#version 300 es
-precision highp float;
+const char* kRoundedVS = R"(
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 out vec2 vUv;
@@ -63,8 +60,7 @@ void main() {
 }
 )";
 
-const char* kRoundedFS = R"(#version 300 es
-precision highp float;
+const char* kRoundedFS = R"(
 in vec2 vUv;
 out vec4 fragColor;
 
@@ -82,8 +78,7 @@ void main() {
 }
 )";
 
-const char* kParaVS = R"(#version 300 es
-precision highp float;
+const char* kParaVS = R"(
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 layout(location = 2) in vec2 aLocal;
@@ -96,8 +91,7 @@ void main() {
 }
 )";
 
-const char* kParaFS = R"(#version 300 es
-precision highp float;
+const char* kParaFS = R"(
 in vec2 vUv;
 in vec2 vLocal;
 out vec4 fragColor;
@@ -142,8 +136,7 @@ void main() {
 }
 )";
 
-const char* kFieldVS = R"(#version 300 es
-precision highp float;
+const char* kFieldVS = R"(
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
 out vec2 vUv;
@@ -155,8 +148,7 @@ void main() {
 
 // Runs at native 192x108 cell resolution (20,736 cells) using a precomputed static
 // cell LUT (R = env, G = thresh, B = phase / 2pi, A = valid mask).
-const char* kFieldFS = R"(#version 300 es
-precision highp float;
+const char* kFieldFS = R"(
 in vec2 vUv;
 out vec4 fragColor;
 
@@ -252,7 +244,8 @@ GlRenderer::~GlRenderer() {
 
 GLuint GlRenderer::compile_shader(GLenum type, const char* src) {
     GLuint sh = glCreateShader(type);
-    glShaderSource(sh, 1, &src, nullptr);
+    const char* sources[2] = {rk::gl::shader_header(), src};
+    glShaderSource(sh, 2, sources, nullptr);
     glCompileShader(sh);
     GLint ok = 0;
     glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);

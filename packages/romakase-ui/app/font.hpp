@@ -1,8 +1,8 @@
 #pragma once
 
+#include "gl_api.hpp"
 #include "types.hpp"
 
-#include <GLES3/gl3.h>
 #include <cstdint>
 #include <ft2build.h>
 #include FT_FREETYPE_H

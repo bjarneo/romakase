@@ -1,6 +1,7 @@
 #pragma once
 
-#include <GLES3/gl3.h>
+#include "gl_api.hpp"
+
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>

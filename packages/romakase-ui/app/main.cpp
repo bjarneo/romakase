@@ -2,6 +2,7 @@
 #include "config.hpp"
 #include "configgen.hpp"
 #include "font.hpp"
+#include "gl_api.hpp"
 #include "gl_renderer.hpp"
 #include "image.hpp"
 #include "input.hpp"
@@ -42,11 +43,14 @@ void print_usage() {
 } // namespace
 
 int main(int argc, char** argv) {
-    // Multi-call dispatch before SDL init for headless CLI and web-drop daemon.
+    // Multi-call dispatch before SDL init for headless CLI, native game player, and web-drop daemon.
     if (argc > 0 && argv[0]) {
         std::string prog = std::filesystem::path(argv[0]).filename().string();
         if (prog == "romakase-configgen") {
             return rk::run_configgen_cli(argc, argv);
+        }
+        if (prog == "romakase-play") {
+            return rk::run_player_cli(argc, argv);
         }
         if (prog == "romakase-webdrop") {
             return rk::run_webdrop_server(argc, argv);
@@ -55,6 +59,7 @@ int main(int argc, char** argv) {
     if (argc > 1) {
         std::string first = argv[1];
         if (first == "--configgen") return rk::run_configgen_cli(argc, argv);
+        if (first == "--play") return rk::run_player_cli(argc, argv);
         if (first == "--webdrop") return rk::run_webdrop_server(argc, argv);
     }
 
@@ -146,139 +151,146 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    if (!rk::gl::load(true)) {
+        std::fprintf(stderr, "romakase-ui: GLES 3.0 function loader failed\n");
+        SDL_GL_DeleteContext(gl_ctx);
+        SDL_DestroyWindow(window);
+        SDL_Quit();
+        return 1;
+    }
+
     SDL_GL_SetSwapInterval(1);
     SDL_ShowCursor(SDL_DISABLE);
 
-    rk::GlRenderer renderer;
-    if (!renderer.init()) {
-        std::fprintf(stderr, "romakase-ui: GlRenderer init failed\n");
-        SDL_GL_DeleteContext(gl_ctx);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
-
-    rk::FontManager fonts;
-    if (!fonts.init(paths.fonts_dir)) {
-        std::fprintf(stderr, "romakase-ui: FontManager init failed (missing JetBrains Mono in %s)\n",
-                     paths.fonts_dir.c_str());
-        SDL_GL_DeleteContext(gl_ctx);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
-    }
-
-    rk::TextureCache textures(96 * 1024 * 1024);
-    rk::AudioPlayer audio;
-    rk::InputManager input;
-    input.open_controllers();
-
-    rk::ViewMode initial_view = (view_arg == "gamelist") ? rk::ViewMode::Gamelist : rk::ViewMode::System;
-    rk::RomakaseUi ui(paths, renderer, fonts, textures, audio);
-    ui.init(scheme_override, initial_view);
-    if (view_arg == "menu") {
-        ui.open_menu_for_screenshot();
-    }
-
-    // Offscreen/hidden single-frame screenshot mode for verification.
-    if (!screenshot_path.empty()) {
-        int dw = req_w, dh = req_h;
-        SDL_GL_GetDrawableSize(window, &dw, &dh);
-        ui.preload_visible_sync();
-        // Settle initial animations.
-        std::vector<rk::Action> none;
-        for (int i = 0; i < 60; ++i) {
-            ui.update(1.4, 0.05, none, false, 1, nullptr);
+    int exit_code = 0;
+    {
+        rk::GlRenderer renderer;
+        if (!renderer.init()) {
+            std::fprintf(stderr, "romakase-ui: GlRenderer init failed\n");
+            exit_code = 1;
+            goto cleanup_sdl;
         }
-        renderer.begin_frame(dw, dh, ui.active_scheme().bg);
-        fonts.set_dpi_scale(renderer.dpi_scale());
-        ui.render(1.4);
-        renderer.end_frame();
-        bool ok = renderer.save_screenshot(screenshot_path);
-        textures.clear();
-        SDL_GL_DeleteContext(gl_ctx);
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return ok ? 0 : 1;
-    }
 
-    // Allow a user override at /userdata/system/bgm.opus unless --bgm was passed.
-    std::string active_bgm = paths.bgm_path;
-    if (!bgm_override) {
-        std::error_code ec;
-        if (std::filesystem::is_regular_file("/userdata/system/bgm.opus", ec)) {
-            active_bgm = "/userdata/system/bgm.opus";
+        rk::FontManager fonts;
+        if (!fonts.init(paths.fonts_dir)) {
+            std::fprintf(stderr, "romakase-ui: FontManager init failed (missing JetBrains Mono in %s)\n",
+                         paths.fonts_dir.c_str());
+            exit_code = 1;
+            goto cleanup_sdl;
         }
-    }
-    audio.init(active_bgm, ui.is_music_enabled());
 
-    uint64_t freq = SDL_GetPerformanceFrequency();
-    uint64_t start_ticks = SDL_GetPerformanceCounter();
-    uint64_t prev_ticks = start_ticks;
+        rk::TextureCache textures(96 * 1024 * 1024);
+        rk::AudioPlayer audio;
+        rk::InputManager input;
+        input.open_controllers();
 
-    std::vector<rk::Action> actions;
-    bool running = true;
+        rk::ViewMode initial_view = (view_arg == "gamelist") ? rk::ViewMode::Gamelist : rk::ViewMode::System;
+        rk::RomakaseUi ui(paths, renderer, fonts, textures, audio);
+        ui.init(scheme_override, initial_view);
+        if (view_arg == "menu") {
+            ui.open_menu_for_screenshot();
+        }
 
-    while (running) {
-        uint64_t now_ticks = SDL_GetPerformanceCounter();
-        double now_sec = static_cast<double>(now_ticks - start_ticks) / static_cast<double>(freq);
-        double dt_sec = std::min(0.05, static_cast<double>(now_ticks - prev_ticks) / static_cast<double>(freq));
-        prev_ticks = now_ticks;
+        // Offscreen/hidden single-frame screenshot mode for verification.
+        if (!screenshot_path.empty()) {
+            int dw = req_w, dh = req_h;
+            SDL_GL_GetDrawableSize(window, &dw, &dh);
+            ui.preload_visible_sync();
+            // Settle initial animations.
+            std::vector<rk::Action> none;
+            for (int i = 0; i < 60; ++i) {
+                ui.update(1.4, 0.05, none, false, 1, nullptr);
+            }
+            renderer.begin_frame(dw, dh, ui.active_scheme().bg);
+            fonts.set_dpi_scale(renderer.dpi_scale());
+            ui.render(1.4);
+            renderer.end_frame();
+            bool ok = renderer.save_screenshot(screenshot_path);
+            textures.clear();
+            exit_code = ok ? 0 : 1;
+            goto cleanup_sdl;
+        }
 
-        bool had_activity = input.poll(now_sec, actions);
-        textures.pump_uploads(ui.is_animating() ? 1 : 2);
+        // Allow a user override at /userdata/system/bgm.opus unless --bgm was passed.
+        std::string active_bgm = paths.bgm_path;
+        if (!bgm_override) {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file("/userdata/system/bgm.opus", ec)) {
+                active_bgm = "/userdata/system/bgm.opus";
+            }
+        }
+        audio.init(active_bgm, ui.is_music_enabled());
 
-        rk::LaunchRequest launch_req;
-        running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req);
-        if (!running) break;
+        uint64_t freq = SDL_GetPerformanceFrequency();
+        uint64_t start_ticks = SDL_GetPerformanceCounter();
+        uint64_t prev_ticks = start_ticks;
 
-        if (!launch_req.rom_path.empty()) {
-            // Flush any debounced state before handing control to RetroArch.
-            ui.flush_state();
-            // Release controllers and audio device while RetroArch owns the display.
-            audio.suspend();
-            input.close_controllers();
+        std::vector<rk::Action> actions;
+        bool running = true;
+
+        while (running) {
+            uint64_t now_ticks = SDL_GetPerformanceCounter();
+            double now_sec = static_cast<double>(now_ticks - start_ticks) / static_cast<double>(freq);
+            double dt_sec = std::min(0.05, static_cast<double>(now_ticks - prev_ticks) / static_cast<double>(freq));
+            prev_ticks = now_ticks;
+
+            bool had_activity = input.poll(now_sec, actions);
+            textures.pump_uploads(ui.is_animating() ? 1 : 2);
+
+            rk::LaunchRequest launch_req;
+            running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req);
+            if (!running) break;
+
+            if (!launch_req.rom_path.empty()) {
+                // Flush any debounced state before handing control to the game process.
+                ui.flush_state();
+                // Release controllers and audio device while the game owns the display.
+                audio.suspend();
+                input.close_controllers();
+                int dw = 0, dh = 0;
+                SDL_GL_GetDrawableSize(window, &dw, &dh);
+                renderer.begin_frame(dw, dh, rk::Color{0.0f, 0.0f, 0.0f, 1.0f});
+                renderer.end_frame();
+                SDL_GL_SwapWindow(window);
+
+                rk::launch_game_blocking(paths.configgen_bin, launch_req.system_id, launch_req.rom_path);
+
+                ui.on_game_returned(launch_req);
+                input.open_controllers();
+                input.flush();
+                audio.resume();
+                prev_ticks = SDL_GetPerformanceCounter();
+                continue;
+            }
+
+            audio.set_ducked(ui.is_screensaver_active());
+
             int dw = 0, dh = 0;
             SDL_GL_GetDrawableSize(window, &dw, &dh);
-            renderer.begin_frame(dw, dh, rk::Color{0.0f, 0.0f, 0.0f, 1.0f});
+            renderer.begin_frame(dw, dh, ui.active_scheme().bg);
+            fonts.set_dpi_scale(renderer.dpi_scale());
+            textures.begin_frame();
+            ui.render(now_sec);
+            textures.end_frame(12);
             renderer.end_frame();
             SDL_GL_SwapWindow(window);
 
-            rk::launch_game_blocking(paths.configgen_bin, launch_req.system_id, launch_req.rom_path);
-
-            ui.on_game_returned(launch_req);
-            input.open_controllers();
-            input.flush();
-            audio.resume();
-            prev_ticks = SDL_GetPerformanceCounter();
-            continue;
+            // Event-driven idle pacing: pass nullptr so SDL wakes immediately without
+            // popping and re-pushing controller events (which drops gamepad presses under sdl2-compat).
+            if (!ui.is_animating()) {
+                int wait_ms = ui.is_screensaver_active() ? 150 : 32;
+                SDL_WaitEventTimeout(nullptr, wait_ms);
+            }
         }
 
-        audio.set_ducked(ui.is_screensaver_active());
-
-        int dw = 0, dh = 0;
-        SDL_GL_GetDrawableSize(window, &dw, &dh);
-        renderer.begin_frame(dw, dh, ui.active_scheme().bg);
-        fonts.set_dpi_scale(renderer.dpi_scale());
-        textures.begin_frame();
-        ui.render(now_sec);
-        textures.end_frame(12);
-        renderer.end_frame();
-        SDL_GL_SwapWindow(window);
-
-        // Event-driven idle pacing: pass nullptr so SDL wakes immediately without
-        // popping and re-pushing controller events (which drops gamepad presses under sdl2-compat).
-        if (!ui.is_animating()) {
-            int wait_ms = ui.is_screensaver_active() ? 150 : 32;
-            SDL_WaitEventTimeout(nullptr, wait_ms);
-        }
+        ui.flush_state();
+        audio.shutdown();
+        textures.clear();
     }
 
-    ui.flush_state();
-    audio.shutdown();
-    textures.clear();
+cleanup_sdl:
     SDL_GL_DeleteContext(gl_ctx);
     SDL_DestroyWindow(window);
     SDL_Quit();
-    return 0;
+    return exit_code;
 }

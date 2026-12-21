@@ -9,7 +9,7 @@
 #include <map>
 #include <string>
 #include <unistd.h>
-#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -65,21 +65,31 @@ bool as_bool(const std::string& v, bool fallback = false) {
     return fallback;
 }
 
-std::string ra_bool(bool b) {
-    return b ? "true" : "false";
+int as_int(const std::string& v, int fallback) {
+    if (v.empty()) return fallback;
+    try {
+        return std::stoi(trim(v));
+    } catch (...) {
+        return fallback;
+    }
 }
 
 struct Settings {
-    std::map<std::string, std::string> flat;      // shader, scaling, aspect, core, ...
-    std::map<std::string, std::string> hotkeys;   // enable, exit, menu, ...
-    std::map<std::string, std::string> retroarch; // verbatim retroarch options
+    std::map<std::string, std::string> flat;         // shader, scaling, aspect, core, vsync, ...
+    std::map<std::string, std::string> hotkeys;      // enable, exit, menu, ...
+    std::map<std::string, std::string> core_options; // libretro core option overrides
+    std::map<std::string, std::string> legacy_ra;    // graceful migration for old romakase.conf lines
 };
 
 void apply_kv(Settings& dst, const std::string& dotted, const std::string& val) {
     if (dotted.rfind("hotkeys.", 0) == 0) {
         dst.hotkeys[dotted.substr(8)] = val;
+    } else if (dotted.rfind("core_opt.", 0) == 0) {
+        dst.core_options[dotted.substr(9)] = val;
+    } else if (dotted.rfind("core_options.", 0) == 0) {
+        dst.core_options[dotted.substr(13)] = val;
     } else if (dotted.rfind("retroarch.", 0) == 0) {
-        dst.retroarch[dotted.substr(10)] = val;
+        dst.legacy_ra[dotted.substr(10)] = val;
     } else {
         dst.flat[dotted] = val;
     }
@@ -88,7 +98,8 @@ void apply_kv(Settings& dst, const std::string& dotted, const std::string& val) 
 void merge_settings(Settings& dst, const Settings& src) {
     for (const auto& [k, v] : src.flat) dst.flat[k] = v;
     for (const auto& [k, v] : src.hotkeys) dst.hotkeys[k] = v;
-    for (const auto& [k, v] : src.retroarch) dst.retroarch[k] = v;
+    for (const auto& [k, v] : src.core_options) dst.core_options[k] = v;
+    for (const auto& [k, v] : src.legacy_ra) dst.legacy_ra[k] = v;
 }
 
 // Lightweight parser for /usr/share/romakase/defaults.yml.
@@ -98,8 +109,9 @@ bool load_defaults_yml(const std::string& path,
     std::ifstream in(path);
     if (!in) return false;
 
-    std::string top_section;  // "global" or "systems"
-    std::string sub_section;  // "hotkeys", "retroarch", or system name
+    std::string top_section;   // "global" or "systems"
+    std::string sub_section;   // "hotkeys", "core_options", "retroarch", or system name
+    std::string nested_section; // e.g. "core_options" under a system
     std::string line;
 
     while (std::getline(in, line)) {
@@ -118,11 +130,13 @@ bool load_defaults_yml(const std::string& path,
         if (indent == 0) {
             top_section = key;
             sub_section.clear();
+            nested_section.clear();
             continue;
         }
 
         if (top_section == "global") {
             if (indent == 2) {
+                nested_section.clear();
                 if (val.empty()) {
                     sub_section = key;
                 } else {
@@ -132,13 +146,18 @@ bool load_defaults_yml(const std::string& path,
             } else if (indent >= 4 && !sub_section.empty()) {
                 if (sub_section == "hotkeys") {
                     out_global.hotkeys[key] = unquote(val);
+                } else if (sub_section == "core_options") {
+                    out_global.core_options[key] = unquote(val);
                 } else if (sub_section == "retroarch") {
-                    out_global.retroarch[key] = unquote(val);
+                    out_global.legacy_ra[key] = unquote(val);
+                } else if (sub_section == "player") {
+                    out_global.flat[key] = unquote(val);
                 }
             }
         } else if (top_section == "systems") {
             if (indent == 2) {
                 sub_section = key;
+                nested_section.clear();
                 auto& sys_set = out_systems[key];
                 // Inline YAML mapping: `{ core: snes9x, shader: crt }`
                 if (val.size() >= 2 && val.front() == '{' && val.back() == '}') {
@@ -160,8 +179,15 @@ bool load_defaults_yml(const std::string& path,
                     }
                     sub_section.clear();
                 }
-            } else if (indent >= 4 && !sub_section.empty()) {
-                apply_kv(out_systems[sub_section], key, unquote(val));
+            } else if (indent == 4 && !sub_section.empty()) {
+                if (val.empty()) {
+                    nested_section = key;
+                } else {
+                    nested_section.clear();
+                    apply_kv(out_systems[sub_section], key, unquote(val));
+                }
+            } else if (indent >= 6 && !sub_section.empty() && !nested_section.empty()) {
+                apply_kv(out_systems[sub_section], nested_section + "." + key, unquote(val));
             }
         }
     }
@@ -202,24 +228,85 @@ void load_user_conf(const std::string& path,
     }
 }
 
-bool build_retroarch_plan(
-    const std::string& system_id,
-    const std::string& rom_input,
-    std::map<std::string, std::string>& out_cfg,
-    std::string& out_core_so,
-    std::string& out_shader,
-    std::string& out_rom_abs,
-    std::string& err) {
+bool valid_button_name(const std::string& btn) {
+    static const std::unordered_set<std::string> kValid = {
+        "", "none",
+        "south", "a", "east", "b", "west", "x", "north", "y",
+        "select", "back", "guide", "home", "start",
+        "l1", "r1", "l2", "r2", "l3", "r3",
+        "dpad_up", "dpad_down", "dpad_left", "dpad_right",
+    };
+    return kValid.count(btn) > 0;
+}
+
+int launch_love_game(const std::string& system_id, const std::string& rom_path, bool dry_run) {
+    std::error_code ec;
+    std::string rom_abs = fs::weakly_canonical(rom_path, ec).string();
+    if (ec || rom_abs.empty()) rom_abs = fs::absolute(rom_path, ec).string();
+    if (!fs::exists(rom_abs, ec)) {
+        std::fprintf(stderr, "romakase-configgen: game not found: %s\n", rom_abs.c_str());
+        return 1;
+    }
+    if (dry_run) {
+        std::printf("# love %s\n", rom_abs.c_str());
+        return 0;
+    }
+    const std::string userdata = env_or("ROMAKASE_USERDATA", "/userdata");
+    std::string love_save = userdata + "/saves/" + system_id;
+    fs::create_directories(love_save, ec);
+    setenv("XDG_DATA_HOME", love_save.c_str(), 1);
+    char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};
+    execvp("love", argv);
+    std::perror("romakase-configgen: exec love failed");
+    return 127;
+}
+
+void print_dry_run(const PlayerConfig& cfg) {
+    std::printf("system = \"%s\"\n", cfg.system_id.c_str());
+    std::printf("core = \"%s\"\n", cfg.core_so_path.c_str());
+    std::printf("rom = \"%s\"\n", cfg.rom_path.c_str());
+    std::printf("shader = \"%s\"\n", cfg.shader.c_str());
+    std::printf("scaling = \"%s\"\n", cfg.scaling.c_str());
+    std::printf("aspect = \"%s\"\n", cfg.aspect.c_str());
+    std::printf("smooth = \"%s\"\n", cfg.smooth ? "true" : "false");
+    std::printf("vsync = \"%s\"\n", cfg.vsync ? "true" : "false");
+    std::printf("autosave = \"%s\"\n", cfg.autosave ? "true" : "false");
+    std::printf("rewind = \"%s\"\n", cfg.rewind ? "true" : "false");
+    std::printf("rewind_buffer_mb = \"%d\"\n", cfg.rewind_buffer_mb);
+    std::printf("runahead = \"%d\"\n", cfg.runahead);
+    std::printf("show_fps = \"%s\"\n", cfg.show_fps ? "true" : "false");
+    std::printf("audio_latency = \"%d\"\n", cfg.audio_latency_ms);
+    std::printf("fast_forward_rate = \"%d\"\n", cfg.fast_forward_rate);
+    std::printf("bios_dir = \"%s\"\n", cfg.bios_dir.c_str());
+    std::printf("saves_dir = \"%s\"\n", cfg.saves_dir.c_str());
+    std::printf("states_dir = \"%s\"\n", cfg.states_dir.c_str());
+    std::printf("screenshots_dir = \"%s\"\n", cfg.screenshots_dir.c_str());
+    std::printf("core_options_dir = \"%s\"\n", cfg.core_options_dir.c_str());
+    for (const auto& [k, v] : cfg.hotkeys) {
+        std::printf("hotkeys.%s = \"%s\"\n", k.c_str(), v.c_str());
+    }
+    for (const auto& [k, v] : cfg.core_options) {
+        std::printf("core_opt.%s = \"%s\"\n", k.c_str(), v.c_str());
+    }
+    std::printf("# romakase-play --system %s --rom %s\n", cfg.system_id.c_str(), cfg.rom_path.c_str());
+}
+
+} // namespace
+
+bool resolve_player_config(const std::string& system_id,
+                           const std::string& rom_input,
+                           PlayerConfig& out,
+                           std::string& err) {
     const std::string defaults_path = env_or("ROMAKASE_DEFAULTS", "/usr/share/romakase/defaults.yml");
     const std::string user_conf_path = env_or("ROMAKASE_CONF", "/userdata/system/romakase.conf");
     const std::string userdata = env_or("ROMAKASE_USERDATA", "/userdata");
-    const std::string core_dir = "/usr/lib/libretro";
+    const std::string core_dir = env_or("ROMAKASE_CORE_DIR", "/usr/lib/libretro");
 
     std::error_code ec;
     fs::path rom_p = fs::absolute(rom_input, ec);
-    out_rom_abs = ec ? rom_input : rom_p.string();
-    if (!fs::exists(out_rom_abs, ec)) {
-        err = "ROM not found: " + out_rom_abs;
+    std::string rom_abs = ec ? rom_input : rom_p.string();
+    if (!fs::exists(rom_abs, ec)) {
+        err = "ROM not found: " + rom_abs;
         return false;
     }
 
@@ -240,19 +327,35 @@ bool build_retroarch_plan(
     std::map<std::pair<std::string, std::string>, Settings> user_games;
     load_user_conf(user_conf_path, user_scopes, user_games);
 
+    const bool handheld = as_bool(env_or("ROMAKASE_HANDHELD", "0"), false);
+
     Settings resolved = global_def;
     merge_settings(resolved, sit->second);
-    if (as_bool(env_or("ROMAKASE_HANDHELD", "0"), false)) {
-        // Handheld GPUs (e.g. Mali-G31 Panfrost) stall on glFinish hard sync and
-        // multi-tap CRT shaders; use fast defaults that romakase.conf can still override.
+
+    // Hardware-appropriate baseline defaults (still overridable by romakase.conf).
+    if (handheld) {
         resolved.flat["shader"] = "sharp";
-        resolved.retroarch["video_hard_sync"] = "false";
-        resolved.retroarch["video_threaded"] = "true";
-        resolved.retroarch["audio_latency"] = "64";
+        resolved.flat["audio_latency"] = "64";
+        resolved.flat["rewind_buffer_mb"] = "32";
+        if (system_id == "psx") {
+            resolved.core_options["beetle_psx_hw_renderer"] = "software";
+        }
+        if (system_id == "n64") {
+            resolved.core_options["mupen64plus-43screensize"] = "640x480";
+        }
+    } else {
+        if (system_id == "psx" && !resolved.core_options.count("beetle_psx_hw_renderer")) {
+#if defined(__aarch64__) || defined(__arm__)
+            resolved.core_options["beetle_psx_hw_renderer"] = "software";
+#else
+            resolved.core_options["beetle_psx_hw_renderer"] = "hardware_gl";
+#endif
+        }
     }
+
     if (auto it = user_scopes.find("global"); it != user_scopes.end()) merge_settings(resolved, it->second);
     if (auto it = user_scopes.find(system_id); it != user_scopes.end()) merge_settings(resolved, it->second);
-    std::string rom_base = fs::path(out_rom_abs).filename().string();
+    std::string rom_base = fs::path(rom_abs).filename().string();
     if (auto it = user_games.find({system_id, rom_base}); it != user_games.end()) {
         merge_settings(resolved, it->second);
     }
@@ -267,256 +370,95 @@ bool build_retroarch_plan(
         err = "no core configured for '" + system_id + "'";
         return false;
     }
-    out_core_so = (!core.empty() && core[0] == '/') ? core : (core_dir + "/" + core + "_libretro.so");
 
-    out_cfg.clear();
-    for (const auto& [k, v] : resolved.retroarch) {
-        out_cfg[k] = v;
-    }
-    if (env_or("ROMAKASE_DISPLAY", "") == "cage" && out_cfg["video_driver"] == "vulkan") {
-#if defined(__aarch64__) || defined(__arm__)
-        out_cfg["video_driver"] = env_or("ROMAKASE_RA_VIDEO_DRIVER", "gl");
-#else
-        out_cfg["video_driver"] = env_or("ROMAKASE_RA_VIDEO_DRIVER", "glcore");
-#endif
-    }
-    const bool use_glsl = (out_cfg["video_driver"] == "gl");
-    const std::string shader_dir = use_glsl
-        ? "/usr/share/libretro/shaders"
-        : "/usr/share/libretro/shaders/shaders_slang";
-    const std::string shader_ext = use_glsl ? ".glslp" : ".slangp";
+    out = PlayerConfig{};
+    out.system_id = system_id;
+    out.rom_path = rom_abs;
+    out.rom_filename = rom_base;
+    out.rom_stem = fs::path(rom_abs).stem().string();
+    out.core_name = core;
+    out.core_so_path = (core[0] == '/') ? core : (core_dir + "/" + core + "_libretro.so");
 
-    std::string saves = userdata + "/saves/" + system_id;
-    std::string states = userdata + "/states/" + system_id;
-    std::string ra_home = userdata + "/system/retroarch";
+    out.userdata_dir = userdata;
+    out.bios_dir = userdata + "/bios";
+    out.saves_dir = userdata + "/saves/" + system_id;
+    out.states_dir = userdata + "/states/" + system_id;
+    out.screenshots_dir = userdata + "/screenshots";
+    out.core_options_dir = userdata + "/system/core-options";
+    out.conf_path = user_conf_path;
+    out.fonts_dir = env_or("ROMAKASE_FONTS", "/usr/share/fonts/TTF");
 
-    out_cfg["system_directory"] = userdata + "/bios";
-    out_cfg["savefile_directory"] = saves;
-    out_cfg["savestate_directory"] = states;
-    out_cfg["screenshot_directory"] = userdata + "/screenshots";
-    out_cfg["core_options_path"] = ra_home + "/retroarch-core-options.cfg";
-    out_cfg["input_remapping_directory"] = ra_home + "/remaps";
-    out_cfg["rgui_config_directory"] = ra_home + "/config";
-    out_cfg["libretro_directory"] = core_dir;
-    out_cfg["libretro_info_path"] = "/usr/share/libretro/info";
-    out_cfg["video_shader_dir"] = shader_dir;
-
-    bool autosave = as_bool(get_flat("autosave", "true"), true);
-    out_cfg["savestate_auto_save"] = ra_bool(autosave);
-    out_cfg["savestate_auto_load"] = ra_bool(autosave);
-    out_cfg["rewind_enable"] = ra_bool(as_bool(get_flat("rewind", "false"), false));
-    out_cfg["fps_show"] = ra_bool(as_bool(get_flat("show_fps", "false"), false));
-    out_cfg["video_smooth"] = ra_bool(as_bool(get_flat("smooth", "false"), false));
-
-    int runahead = 0;
-    try { runahead = std::stoi(get_flat("runahead", "0")); } catch (...) { runahead = 0; }
-    out_cfg["run_ahead_enabled"] = ra_bool(runahead > 0);
-    out_cfg["run_ahead_frames"] = std::to_string(std::max(runahead, 1));
-
-    static const std::unordered_map<std::string, int> kAspect = {
-        {"4:3", 0}, {"16:9", 1}, {"8:7", 15}, {"square", 21}, {"core", 22}, {"full", 24},
-    };
-    std::string scaling = get_flat("scaling", "integer");
-    std::string aspect = get_flat("aspect", "core");
-    if (scaling != "integer" && scaling != "fit" && scaling != "stretch") {
-        err = "unknown scaling '" + scaling + "' (integer, fit, stretch)";
-        return false;
-    }
-    if (!kAspect.count(aspect)) {
-        err = "unknown aspect '" + aspect + "'";
-        return false;
-    }
-    out_cfg["video_scale_integer"] = ra_bool(scaling == "integer");
-    out_cfg["aspect_ratio_index"] = std::to_string(kAspect.at(scaling == "stretch" ? "full" : aspect));
-
-    // RetroPad -> SDL GameController default mapping for players 1..4
-    static const std::pair<const char*, const char*> kPadBtns[] = {
-        {"b", "0"}, {"a", "1"}, {"y", "2"}, {"x", "3"}, {"select", "4"}, {"start", "6"},
-        {"l3", "7"}, {"r3", "8"}, {"l", "9"}, {"r", "10"},
-        {"up", "11"}, {"down", "12"}, {"left", "13"}, {"right", "14"},
-    };
-    static const std::pair<const char*, const char*> kPadAxes[] = {
-        {"l2", "+4"}, {"r2", "+5"},
-        {"l_x_plus", "+0"}, {"l_x_minus", "-0"}, {"l_y_plus", "+1"}, {"l_y_minus", "-1"},
-        {"r_x_plus", "+2"}, {"r_x_minus", "-2"}, {"r_y_plus", "+3"}, {"r_y_minus", "-3"},
-    };
-    for (int p = 1; p <= 4; ++p) {
-        std::string pref = "input_player" + std::to_string(p) + "_";
-        for (const auto& [b, idx] : kPadBtns) out_cfg.emplace(pref + b + "_btn", idx);
-        for (const auto& [a, val] : kPadAxes) out_cfg.emplace(pref + a + "_axis", val);
-    }
-
-    static const std::unordered_map<std::string, int> kButtons = {
-        {"south", 0}, {"a", 0}, {"east", 1}, {"b", 1}, {"west", 2}, {"x", 2}, {"north", 3}, {"y", 3},
-        {"select", 4}, {"back", 4}, {"guide", 5}, {"home", 5}, {"start", 6},
-        {"l3", 7}, {"r3", 8}, {"l1", 9}, {"r1", 10},
-        {"dpad_up", 11}, {"dpad_down", 12}, {"dpad_left", 13}, {"dpad_right", 14},
-    };
-    static const std::unordered_map<int, const char*> kKeyboard = {
-        {0, "z"}, {1, "x"}, {2, "a"}, {3, "s"}, {4, "rshift"}, {6, "enter"},
-        {9, "q"}, {10, "w"}, {11, "up"}, {12, "down"}, {13, "left"}, {14, "right"},
-    };
-    static const std::pair<const char*, const char*> kHotkeyKeys[] = {
-        {"enable", "input_enable_hotkey_btn"},
-        {"exit", "input_exit_emulator_btn"},
-        {"menu", "input_menu_toggle_btn"},
-        {"save_state", "input_save_state_btn"},
-        {"load_state", "input_load_state_btn"},
-        {"state_slot_up", "input_state_slot_increase_btn"},
-        {"state_slot_down", "input_state_slot_decrease_btn"},
-        {"fast_forward", "input_toggle_fast_forward_btn"},
-        {"rewind", "input_rewind_btn"},
-        {"screenshot", "input_screenshot_btn"},
-        {"pause", "input_pause_toggle_btn"},
-    };
-
-    for (const auto& [action, ra_key] : kHotkeyKeys) {
-        std::string btn = lower_str(trim(resolved.hotkeys.count(action) ? resolved.hotkeys[action] : ""));
-        std::string kb_key = ra_key;
-        if (kb_key.size() > 4 && kb_key.substr(kb_key.size() - 4) == "_btn") {
-            kb_key.resize(kb_key.size() - 4);
+    if (auto uit = user_scopes.find("ui"); uit != user_scopes.end()) {
+        auto sc = uit->second.flat.find("scheme");
+        if (sc != uit->second.flat.end() && !sc->second.empty()) {
+            out.scheme_id = sc->second;
         }
-        if (btn.empty() || btn == "none") {
-            out_cfg[ra_key] = "nul";
-            out_cfg[kb_key] = "nul";
-        } else if (auto it = kButtons.find(btn); it != kButtons.end()) {
-            out_cfg[ra_key] = std::to_string(it->second);
-            auto kit = kKeyboard.find(it->second);
-            out_cfg[kb_key] = kit != kKeyboard.end() ? kit->second : "nul";
-        } else {
+    }
+
+    out.shader = get_flat("shader", "sharp");
+    if (out.shader == "none" || out.shader.empty()) out.shader = "sharp";
+    if (out.shader != "sharp" && out.shader != "crt" && out.shader != "lcd" && out.shader[0] != '/') {
+        err = "unknown shader '" + out.shader + "' (sharp, crt, lcd, or /path/to/shader.glsl)";
+        return false;
+    }
+
+    out.scaling = get_flat("scaling", "integer");
+    if (out.scaling != "integer" && out.scaling != "fit" && out.scaling != "stretch") {
+        err = "unknown scaling '" + out.scaling + "' (integer, fit, stretch)";
+        return false;
+    }
+
+    out.aspect = get_flat("aspect", "core");
+    if (out.aspect != "core" && out.aspect != "4:3" && out.aspect != "16:9" &&
+        out.aspect != "8:7" && out.aspect != "square" && out.aspect != "full") {
+        err = "unknown aspect '" + out.aspect + "'";
+        return false;
+    }
+
+    out.smooth = as_bool(get_flat("smooth", "false"), false);
+    out.autosave = as_bool(get_flat("autosave", "true"), true);
+    out.rewind = as_bool(get_flat("rewind", "false"), false);
+    out.show_fps = as_bool(get_flat("show_fps", "false"), false);
+    out.vsync = as_bool(get_flat("vsync", "true"), true);
+    out.runahead = std::clamp(as_int(get_flat("runahead", "0"), 0), 0, 4);
+    out.audio_latency_ms = std::clamp(as_int(get_flat("audio_latency", handheld ? "64" : "48"), 48), 16, 200);
+    out.fast_forward_rate = std::clamp(as_int(get_flat("fast_forward_rate", "4"), 4), 0, 16);
+    out.rewind_buffer_mb = std::clamp(as_int(get_flat("rewind_buffer_mb", handheld ? "32" : "64"), 64), 8, 512);
+    out.handheld = handheld;
+    out.swap_ab_menu = as_bool(env_or("ROMAKASE_SWAP_AB", "0"), false);
+
+    // Graceful migration for users upgrading with legacy `*.retroarch.*` entries in romakase.conf.
+    if (!resolved.legacy_ra.empty()) {
+        if (auto it = resolved.legacy_ra.find("video_vsync"); it != resolved.legacy_ra.end() &&
+            !resolved.flat.count("vsync")) {
+            out.vsync = as_bool(it->second, out.vsync);
+        }
+        if (auto it = resolved.legacy_ra.find("audio_latency"); it != resolved.legacy_ra.end() &&
+            !resolved.flat.count("audio_latency")) {
+            out.audio_latency_ms = std::clamp(as_int(it->second, out.audio_latency_ms), 16, 200);
+        }
+    }
+
+    for (const auto& [action, raw_btn] : resolved.hotkeys) {
+        std::string btn = lower_str(trim(raw_btn));
+        if (!valid_button_name(btn)) {
             err = "unknown hotkey button '" + btn + "' for '" + action + "'";
             return false;
         }
+        out.hotkeys[action] = btn.empty() ? "none" : btn;
     }
 
-    std::string shader_name = get_flat("shader", "sharp");
-    out_shader.clear();
-    if (shader_name == "crt") {
-        out_shader = shader_dir + "/crt/crt-easymode" + shader_ext;
-    } else if (shader_name == "lcd") {
-        out_shader = shader_dir + "/handheld/lcd3x" + shader_ext;
-    } else if (shader_name == "sharp" || shader_name == "none" || shader_name.empty()) {
-        out_shader.clear();
-    } else if (shader_name[0] == '/') {
-        out_shader = shader_name;
-    } else {
-        err = "unknown shader '" + shader_name + "'";
-        return false;
-    }
-    out_cfg["video_shader_enable"] = ra_bool(!out_shader.empty());
+    out.core_options = resolved.core_options;
     return true;
 }
-
-bool write_ra_cfg(const std::map<std::string, std::string>& cfg, const std::string& path) {
-    std::string tmp = path + ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::trunc);
-        if (!out) return false;
-        out << "# Generated by romakase-configgen. Do not edit; use /userdata/system/romakase.conf.\n";
-        for (const auto& [k, v] : cfg) {
-            out << k << " = \"";
-            for (char c : v) {
-                if (c == '"') out << "\\\"";
-                else out << c;
-            }
-            out << "\"\n";
-        }
-        if (!out.good()) return false;
-    }
-    std::error_code ec;
-    fs::rename(tmp, path, ec);
-    return !ec;
-}
-
-int execute_configgen(const std::string& system_id, const std::string& rom_path, bool dry_run) {
-    // LÖVE 2D games (.love) launch directly via the native love runtime.
-    {
-        std::string ext = lower_str(fs::path(rom_path).extension().string());
-        if (ext == ".love") {
-            std::error_code ec;
-            std::string rom_abs = fs::weakly_canonical(rom_path, ec).string();
-            if (ec || rom_abs.empty()) rom_abs = fs::absolute(rom_path, ec).string();
-            if (!fs::exists(rom_abs, ec)) {
-                std::fprintf(stderr, "romakase-configgen: game not found: %s\n", rom_abs.c_str());
-                return 1;
-            }
-            if (dry_run) {
-                std::printf("# love %s\n", rom_abs.c_str());
-                return 0;
-            }
-            const std::string userdata = env_or("ROMAKASE_USERDATA", "/userdata");
-            std::string love_save = userdata + "/saves/" + system_id;
-            fs::create_directories(love_save, ec);
-            setenv("XDG_DATA_HOME", love_save.c_str(), 1);
-            char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};
-            execvp("love", argv);
-            std::perror("romakase-configgen: exec love failed");
-            return 127;
-        }
-    }
-
-    std::map<std::string, std::string> cfg;
-    std::string core_so, shader, rom_abs, err;
-    if (!build_retroarch_plan(system_id, rom_path, cfg, core_so, shader, rom_abs, err)) {
-        std::fprintf(stderr, "romakase-configgen: %s\n", err.c_str());
-        return 1;
-    }
-
-    const std::string out_cfg_path = env_or("ROMAKASE_RA_CFG", "/tmp/retroarch-romakase.cfg");
-
-    std::vector<std::string> cmd = {"retroarch", "-L", core_so, "--appendconfig", out_cfg_path};
-    if (!shader.empty()) {
-        cmd.push_back("--set-shader");
-        cmd.push_back(shader);
-    }
-    cmd.push_back(rom_abs);
-
-    if (dry_run) {
-        for (const auto& [k, v] : cfg) {
-            std::printf("%s = \"%s\"\n", k.c_str(), v.c_str());
-        }
-        std::printf("#");
-        for (const auto& arg : cmd) std::printf(" %s", arg.c_str());
-        std::printf("\n");
-        return 0;
-    }
-
-    std::error_code ec;
-    if (!fs::exists(core_so, ec)) {
-        std::fprintf(stderr, "romakase-configgen: core not installed: %s\n", core_so.c_str());
-        return 1;
-    }
-    if (!shader.empty() && !fs::exists(shader, ec)) {
-        std::fprintf(stderr, "romakase-configgen: shader missing, running without: %s\n", shader.c_str());
-        cmd = {"retroarch", "-L", core_so, "--appendconfig", out_cfg_path, rom_abs};
-        cfg["video_shader_enable"] = "false";
-    }
-
-    for (const char* dir_key : {"savefile_directory", "savestate_directory", "screenshot_directory",
-                                "input_remapping_directory", "rgui_config_directory"}) {
-        fs::create_directories(cfg[dir_key], ec);
-    }
-
-    if (!write_ra_cfg(cfg, out_cfg_path)) {
-        std::fprintf(stderr, "romakase-configgen: cannot write %s\n", out_cfg_path.c_str());
-        return 1;
-    }
-
-    std::vector<char*> argv;
-    argv.reserve(cmd.size() + 1);
-    for (auto& s : cmd) argv.push_back(s.data());
-    argv.push_back(nullptr);
-    execvp("retroarch", argv.data());
-    std::perror("romakase-configgen: exec retroarch failed");
-    return 127;
-}
-
-} // namespace
 
 int run_configgen_cli(int argc, char** argv) {
     std::string system_id;
     std::string rom_path;
     bool dry_run = false;
+    bool windowed = false;
+    int req_w = 1280;
+    int req_h = 720;
 
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -527,8 +469,12 @@ int run_configgen_cli(int argc, char** argv) {
             rom_path = argv[++i];
         } else if (a == "--dry-run") {
             dry_run = true;
+        } else if (a == "--windowed") {
+            windowed = true;
+        } else if (a == "--size" && i + 1 < argc) {
+            std::sscanf(argv[++i], "%dx%d", &req_w, &req_h);
         } else if (a == "-h" || a == "--help") {
-            std::printf("Usage: romakase-configgen --system <sys> --rom <path> [--dry-run]\n");
+            std::printf("Usage: romakase-configgen --system <sys> --rom <path> [--dry-run] [--windowed]\n");
             return 0;
         }
     }
@@ -537,12 +483,86 @@ int run_configgen_cli(int argc, char** argv) {
         std::fprintf(stderr, "romakase-configgen: --system and --rom are required\n");
         return 2;
     }
-    return execute_configgen(system_id, rom_path, dry_run);
+
+    // LÖVE 2D games (.love) launch directly via the native love runtime.
+    if (lower_str(fs::path(rom_path).extension().string()) == ".love") {
+        return launch_love_game(system_id, rom_path, dry_run);
+    }
+
+    PlayerConfig cfg;
+    std::string err;
+    if (!resolve_player_config(system_id, rom_path, cfg, err)) {
+        std::fprintf(stderr, "romakase-configgen: %s\n", err.c_str());
+        return 1;
+    }
+    cfg.windowed = windowed;
+    cfg.window_w = req_w;
+    cfg.window_h = req_h;
+
+    if (dry_run) {
+        print_dry_run(cfg);
+        return 0;
+    }
+
+    return run_player_with_config(cfg);
 }
 
-[[noreturn]] void exec_configgen_game(const std::string& system_id, const std::string& rom_path) {
-    int rc = execute_configgen(system_id, rom_path, false);
-    _exit(rc);
+int run_player_cli(int argc, char** argv) {
+    std::string system_id;
+    std::string rom_path;
+    std::string core_override;
+    std::string shader_override;
+    bool windowed = false;
+    int req_w = 1280;
+    int req_h = 720;
+
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--play") continue;
+        if ((a == "--system" || a == "-system") && i + 1 < argc) {
+            system_id = argv[++i];
+        } else if ((a == "--rom" || a == "-rom") && i + 1 < argc) {
+            rom_path = argv[++i];
+        } else if (a == "--core" && i + 1 < argc) {
+            core_override = argv[++i];
+        } else if (a == "--shader" && i + 1 < argc) {
+            shader_override = argv[++i];
+        } else if (a == "--windowed") {
+            windowed = true;
+        } else if (a == "--size" && i + 1 < argc) {
+            std::sscanf(argv[++i], "%dx%d", &req_w, &req_h);
+        } else if (a == "-h" || a == "--help") {
+            std::printf("Usage: romakase-play --system <sys> --rom <path> [--core <so>] [--shader <name>] [--windowed] [--size WxH]\n");
+            return 0;
+        }
+    }
+
+    if (system_id.empty() || rom_path.empty()) {
+        std::fprintf(stderr, "romakase-play: --system and --rom are required\n");
+        return 2;
+    }
+
+    if (lower_str(fs::path(rom_path).extension().string()) == ".love") {
+        return launch_love_game(system_id, rom_path, false);
+    }
+
+    PlayerConfig cfg;
+    std::string err;
+    if (!resolve_player_config(system_id, rom_path, cfg, err)) {
+        std::fprintf(stderr, "romakase-play: %s\n", err.c_str());
+        return 1;
+    }
+    if (!core_override.empty()) {
+        cfg.core_so_path = (core_override[0] == '/')
+            ? core_override
+            : (env_or("ROMAKASE_CORE_DIR", "/usr/lib/libretro") + "/" + core_override + "_libretro.so");
+    }
+    if (!shader_override.empty()) cfg.shader = shader_override;
+    cfg.windowed = windowed;
+    cfg.window_w = req_w;
+    cfg.window_h = req_h;
+
+    return run_player_with_config(cfg);
 }
 
 } // namespace rk

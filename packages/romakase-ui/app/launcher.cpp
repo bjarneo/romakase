@@ -1,10 +1,11 @@
 #include "launcher.hpp"
-#include "configgen.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -13,11 +14,38 @@ namespace rk {
 int launch_game_blocking(const std::string& configgen_bin,
                          const std::string& system_id,
                          const std::string& rom_path) {
-    (void)configgen_bin;
+    // Resolve executable path BEFORE fork() so the forked child only calls async-signal-safe execv().
+    std::string exe_path;
+    std::error_code ec;
+    auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (!ec && !self.empty()) {
+        exe_path = self.string();
+    } else if (!configgen_bin.empty()) {
+        exe_path = configgen_bin;
+    } else {
+        exe_path = "/usr/bin/romakase-ui";
+    }
+
+    std::string arg0 = "romakase-configgen";
+    std::string flag_sys = "--system";
+    std::string flag_rom = "--rom";
+    std::string sys_copy = system_id;
+    std::string rom_copy = rom_path;
+
+    char* const argv[] = {
+        arg0.data(),
+        flag_sys.data(),
+        sys_copy.data(),
+        flag_rom.data(),
+        rom_copy.data(),
+        nullptr,
+    };
+
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
-        exec_configgen_game(system_id, rom_path);
+        execv(exe_path.c_str(), argv);
+        _exit(127);
     }
 
     int status = 0;
