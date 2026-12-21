@@ -16,7 +16,7 @@ The [Anbernic H700 build](docs/anbernic-h700.md) supports the RG35XX Pro
 and other listed handhelds. Both builds use Arch Linux packages and boot
 straight into `romakase-ui`, a native C++20 SDL2 and OpenGL game browser
 paired with `romakase-play`, Romakase's built-in libretro game runner.
-There is no RetroArch, no desktop, and no setup wizard.
+There is no desktop and no setup wizard.
 
 The system is immutable. This means the operating system files are read-only
 and the same on every boot. Your games, saves and settings live on a separate
