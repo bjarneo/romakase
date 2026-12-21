@@ -409,6 +409,17 @@ CHROOT
       find "$ROOTFS/usr/lib" -name "*.a" -delete
       mkdir -p "$ROOTFS"/{proc,sys,dev,run,tmp,data,mnt}
 
+      # Build the linker cache now and mark /etc and /var as current for this /usr.
+      # Without the .updated stamps, ConditionNeedsUpdate= starts ldconfig.service on
+      # the first boot in each browser. ldconfig then streams every library and adds
+      # about 15 seconds before the desktop shows.
+      ldconfig -r "$ROOTFS"
+      usr_mtime=$(stat -c %Y "$ROOTFS/usr")
+      for d in etc var; do
+        printf "TIMESTAMP_NSEC=%s000000000\n" "$usr_mtime" >"$ROOTFS/$d/.updated"
+        touch -d "@$usr_mtime" "$ROOTFS/$d/.updated"
+      done
+
       echo "==> web-rootfs uncompressed size: $(du -sh "$ROOTFS" | cut -f1)"
 
       # Export boot-ordered Tier 0 (boot.tar) and Tier 1 (cold.tar) for 2-pass EROFS
