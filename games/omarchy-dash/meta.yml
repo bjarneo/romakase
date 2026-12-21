@@ -1,24 +1,7 @@
 name: Omarchy Dash
-desc: Race your own speed record to bring the last train home. Jump across terminal windows, ride launch pads and restore three missing stops in Story, or chase a perfect run in Normal and Practice.
+desc: Race your own record to bring the last train home. Slow time, ride launch pads and restore three stops. Find all three tickets for the second ending.
 genre: Platformer
 players: "1"
 developer: Romakase
 publisher: Romakase
 releasedate: "20261221T000000"
-palette:
-  - "#1a1b26" # 0  bg (Tokyo Night ink)
-  - "#24283b" # 1  surface (window fill)
-  - "#292e42" # 2  selection / deep slat
-  - "#414868" # 3  muted border / grid
-  - "#565f89" # 4  comment / dim text
-  - "#a9b1d6" # 5  fg
-  - "#c0caf5" # 6  bright fg
-  - "#ffffff" # 7  pure white highlight
-  - "#9ece6a" # 8  Omarchy emerald green
-  - "#73daca" # 9  mint / teal
-  - "#7dcfff" # 10 cyan
-  - "#7aa2f7" # 11 Tokyo Night blue
-  - "#bb9af7" # 12 purple
-  - "#f7768e" # 13 coral red (hazards)
-  - "#ff9e64" # 14 amber
-  - "#e0af68" # 15 gold (coins / pads)

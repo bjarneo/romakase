@@ -1,12 +1,5 @@
--- title:  Omarchy Dash
--- author: Romakase
--- desc:   Race a runaway record to bring the last train home.
--- script: lua
-
--- Palette (Omarchy Tokyo Night, set in meta.yml):
--- 0:bg  1:surface  2:sel  3:muted  4:dim  5:fg  6:bright  7:white
--- 8:emerald  9:mint  10:cyan  11:blue  12:purple  13:coral  14:amber  15:gold
-
+love.filesystem.setSymlinksEnabled(true)
+local studio=require('studio')
 local GROUND = 114
 local PS = 13
 local PX = 54
@@ -19,7 +12,7 @@ local LEVEL_END = 7600
 local mode, act = 1, 1 -- Story, Normal, Practice
 local campaign = false
 local page, page_t, lives = 1,0,3
-local saved_act = math.max(1,math.min(4,pmem(3)))
+local saved_act = math.max(1,math.min(4,studio.save(3)))
 local tickets, misses, reason = 0,0,''
 local stops={'TOKYO NIGHT','JADE CANAL','EMBER BRIDGE','THE GHOST LINE','LAST LOCAL'}
 local scenes={
@@ -83,9 +76,9 @@ local state = "title"
 local practice = false
 local t = 0
 local attempts = 1
-local best_pct = pmem(0)
-local best_coins = pmem(1)
-local muted = pmem(2)==1
+local best_pct = studio.save(0)
+local best_coins = studio.save(1)
+local muted = studio.save(2)==1
 
 local cam_x = 0
 local py = GROUND - PS
@@ -117,42 +110,8 @@ local coins = {}
 local coins_got = 0
 
 -- The train runs at 150 pixels per second. Each 60-pixel beat lasts 24 ticks.
--- Store 32 four-bit samples per instrument in the cartridge's waveform RAM.
-for i=0,31 do
- local a=i*math.pi/16
- local function wave(id,v)
-  poke4(0xFFE4*2+32*id+i,math.max(0,math.min(15,math.floor(8+v))))
- end
- wave(4,5*math.sin(a)+2*math.sin(2*a)+math.sin(3*a))
- wave(5,5*math.sin(a)+1.8*math.sin(3*a)+1.2*math.sin(5*a))
- wave(6,5*math.sin(a)+2*math.sin(4*a))
- wave(7,7.5*math.sin(a))
- wave(8,-8) -- noise
-end
-
-local function instrument(id,w,vol,arp,slide)
- local addr=0x100E4+66*id
- for i=1,30 do
-  poke(addr+i*2-2,(w<<4) | (15-(vol[i] or 0)))
-  poke(addr+i*2-1,(((slide and slide[i] or 0)&15)<<4) | (arp and arp[i] or 0))
- end
- poke(addr+60,slide and 8 or 0)
-end
-instrument(0,4,{15,15,14,13,12,11,10,8,6,5,3,1})
-instrument(1,5,{9,13,12,11,11,10,10,9,8,7,6,5,4,3,2,1})
-instrument(2,7,{15,15,14,13,9,7,5,3,2,1},nil,{7,4,2,1,0,-1,-1,-2,-2,-2})
-instrument(3,8,{11,7,4,2,1})
-instrument(4,5,{10,11,10,9,7,5,3,2},{0,2,4,5,7,9,11,12})
-instrument(5,6,{12,12,11,11,10,10,8,7,5,3,1},{0,0,4,4,7,7,12,12,12,12,12})
-instrument(6,8,{15,15,12,11,8,10,7,5,4,3,2,1},nil,{6,4,3,2,1,0,-1,-1})
-instrument(7,6,{14,13,12,11,14,13,12,11,14,13,12,11,14,13,12,10,8,6,4,2,1},
- {0,0,0,0,4,4,4,4,7,7,7,7,12,12,12,12,12,12,12,12,12})
-instrument(8,6,{13,12,10,9,8,11,10,9,7,6,5,4,3,2,1},{0,0,0,0,0,7,7,7,7,7,7,7,7,7,7})
-instrument(9,8,{15,12,10,7,6,4,3,2,1},nil,{4,2,0,-1,-2})
-instrument(10,6,{13,11,8,7,6,5,4,3,2,1})
-
 local function sound(...)
- if not muted then sfx(...) end
+ if not muted then studio.sound(...) end
 end
 
 -- Four arrangements share the same station melody. Zero means a rest.
@@ -168,7 +127,7 @@ local function music_tick(step,z,soft)
  if step==last_step then return end
  last_step=step
  local slot=step%16
- local root=roots[z][step//16%4+1]
+ local root=roots[z][math.floor(step/16)%4+1]
  if slot%4==0 then beat_flash=5 end
  if not soft then
   if slot%8==0 or slot==6 or (z==4 and slot==11) then sound(2,'C-2',11,2,15)
@@ -179,7 +138,7 @@ local function music_tick(step,z,soft)
   sound(0,root+(slot==6 and 7 or slot==11 and 12 or 0),12,0,soft and 6 or 11)
  end
  if slot%2==0 then
-  local lead=melody[z][(step//2)%16+1]
+  local lead=melody[z][(math.floor(step/2))%16+1]
   if lead>0 then sound(soft and 10 or 1,lead,15,1,soft and 7 or 9) end
  elseif not soft and step%4==3 then
   sound(10,root+36+(slot==7 and 7 or 0),6,1,4)
@@ -393,7 +352,9 @@ local function spawn_wave(x, y, col, max_r)
  waves[#waves + 1] = {x = x, y = y, r = 4, max_r = max_r or 22, col = col}
 end
 
+local focus,queued=120,false
 local function reset_run(inc_attempt, full_reset)
+ focus,queued=120,false
  if inc_attempt then attempts = attempts + 1 end
  if full_reset or not (practice or campaign) then
   cp_x = 0
@@ -458,7 +419,7 @@ local function crash(message)
   reason=message or 'SIGNAL LOST'
  elseif not practice and pct > best_pct then
   best_pct = pct
-  pmem(0, best_pct)
+  studio.save(0, best_pct)
  end
  state = "dead"
  dead_t = 24
@@ -492,8 +453,9 @@ local function update_play()
   spawn_wave(PX + PS / 2, py + PS / 2, ZONES[z].accent, 30)
  end
 
- local holding = btn(4) or btn(5) or btn(0)
- local pressed = btnp(4) or btnp(5) or btnp(0)
+ local holding = studio.down(4) or studio.down(5) or studio.down(0)
+ local pressed = queued or studio.pressed(4) or studio.pressed(5) or studio.pressed(0)
+ queued=false
  if pressed then jump_buf = 6 end
  if jump_buf > 0 then jump_buf = jump_buf - 1 end
  if not holding then orb_lock = false end
@@ -504,6 +466,7 @@ local function update_play()
  local wx = cam_x + PX
 
  if campaign and cam_x%720==0 and cam_x<LEVEL_END then
+  focus=120
   cp_x,cp_y,cp_coins=cam_x,GROUND-PS,coins_got
   spawn_wave(PX+6,py+6,9,18)
   sound(10,'C-5',10,3,10)
@@ -623,7 +586,7 @@ local function update_play()
    coins_got = coins_got + 1
    if not campaign and not practice and coins_got > best_coins then
     best_coins = coins_got
-    pmem(1, best_coins)
+    studio.save(1, best_coins)
    end
    spawn_wave(c.x - cam_x, c.y, 15, 18)
    spawn_parts(c.x - cam_x, c.y, {15, 14, 7}, 12, 2.2)
@@ -667,21 +630,21 @@ local function update_play()
    if act<4 then
     tickets=tickets+coins_got
     saved_act=act+1
-    pmem(3,saved_act);pmem(4,tickets);pmem(5,misses)
+    studio.save(3,saved_act);studio.save(4,tickets);studio.save(5,misses)
    else
     saved_act=1
-    pmem(3,0);pmem(4,0);pmem(5,0)
-    pmem(6,math.max(tickets,pmem(6)))
+    studio.save(3,0);studio.save(4,0);studio.save(5,0)
+    studio.save(6,math.max(tickets,studio.save(6)))
    end
    scene(act+1)
    return
   end
   if not practice then
    best_pct = 100
-   pmem(0, 100)
+   studio.save(0, 100)
    if coins_got > best_coins then
     best_coins = coins_got
-    pmem(1, best_coins)
+    studio.save(1, best_coins)
    end
   end
   state = "win"
@@ -704,7 +667,7 @@ local function draw_omarchy_square(sx, sy, deg, sq)
    local v = math.floor(-dx * sn + dy * cs + half + 0.5)
    if u >= 0 and u < PS and v >= 0 and v < PS then
     local bit = LOGO[v + 1]:sub(u + 1, u + 1)
-    pix(cx + dx, cy + dy, bit=='1' and (v==0 and 7 or v<6 and 8 or 9) or 0)
+    studio.pixel(cx + dx, cy + dy, bit=='1' and (v==0 and 7 or v<6 and 8 or 9) or 0)
    end
   end
  end
@@ -717,60 +680,56 @@ local skies={
  {0x20132e,0x392049,0x653263,0x98496b,0xd26a72,0xffad82},
  {0x110f25,0x241639,0x3d2453,0x67335e,0x99486e,0xc16c89},
 }
-local sky_id=0
+studio.palette({0,0,0,0,0,0,0xc0caf5,0xffffff,0x9ece6a,0x73daca,0x7dcfff,0x7aa2f7,0xbb9af7,0xf7768e,0xff9e64,0xe0af68})
 local function palette(z)
- if sky_id==z then return end
- sky_id=z
- for i,rgb in ipairs(skies[z]) do
-  for j=0,2 do poke(0x3fc0+(i-1)*3+j,(rgb>>(16-8*j))&255) end
- end
+ studio.palette(skies[z])
 end
 
 local function text(s,x,y,c,scale,small)
  scale=scale or 1
- local w=print(s,0,-32,0,false,scale,small or false)
+ local w=studio.text(s,0,-32,0,false,scale,small or false)
  x=math.floor(x-w/2)
- print(s,x+1,y+1,0,false,scale,small or false)
- print(s,x,y,c,false,scale,small or false)
+ studio.text(s,x+1,y+1,0,false,scale,small or false)
+ studio.text(s,x,y,c,false,scale,small or false)
 end
 
 local function tower(x,h,i,z)
  local y=99-h
- rect(x,y,19,h,1)
- rect(x+1,y+1,12,h-1,2)
- rect(x+3,y-4,9,4,1)
- line(x+4,y-11,x+4,y,1)
- pix(x+4,y-11,(t//30+i)%2==0 and 13 or 3)
+ studio.rect(x,y,19,h,1)
+ studio.rect(x+1,y+1,12,h-1,2)
+ studio.rect(x+3,y-4,9,4,1)
+ studio.line(x+4,y-11,x+4,y,1)
+ studio.pixel(x+4,y-11,(math.floor(t/30)+i)%2==0 and 13 or 3)
  local light=({11,9,14,12})[z]
- rect(x+16,y+2,1,h-3,3)
- for j=1,h//5 do
+ studio.rect(x+16,y+2,1,h-3,3)
+ for j=1,math.floor(h/5) do
   local k=(i*29+j*41+i*j)%13
   for p=0,2 do
    local on=(k+p*3)%7
-   rect(x+2+p*4,y+j*5-3,2,2,on==1 and light or on==3 and 5 or 1)
+   studio.rect(x+2+p*4,y+j*5-3,2,2,on==1 and light or on==3 and 5 or 1)
   end
  end
  if i%4==1 then
-  rect(x+13,y+4,8,20,0)
-  rectb(x+14,y+5,6,18,light)
+  studio.rect(x+13,y+4,8,20,0)
+  studio.border(x+14,y+5,6,18,light)
   for j=0,2 do
-   rect(x+16,y+7+j*5,2,3,light)
-   pix(x+16+j%2,y+8+j*5,1)
+   studio.rect(x+16,y+7+j*5,2,3,light)
+   studio.pixel(x+16+j%2,y+8+j*5,1)
   end
  end
 end
 
 local function shrine(x,y)
- line(x,y-14,x,y,1)
- circ(x,y-12,1,15)
+ studio.line(x,y-14,x,y,1)
+ studio.disc(x,y-12,1,15)
  for i=0,2 do
   local w=10+i*4
-  rect(x-w+5,y,w*2-9,12,1)
-  for j=x-w+7,x+w-6,4 do rect(j,y+2,2,4,14) end
-  tri(x-w,y+2,x,y-6,x+w,y+2,0)
-  line(x-w-2,y,x-w+3,y+2,0)
-  line(x+w-3,y+2,x+w+2,y,0)
-  line(x-w+1,y+3,x+w-1,y+3,2)
+  studio.rect(x-w+5,y,w*2-9,12,1)
+  for j=x-w+7,x+w-6,4 do studio.rect(j,y+2,2,4,14) end
+  studio.triangle(x-w,y+2,x,y-6,x+w,y+2,0)
+  studio.line(x-w-2,y,x-w+3,y+2,0)
+  studio.line(x+w-3,y+2,x+w+2,y,0)
+  studio.line(x-w+1,y+3,x+w-1,y+3,2)
   y=y+10
  end
 end
@@ -778,29 +737,29 @@ end
 local function train(x,y,c)
  for i=0,3 do
   local px=x-i*48
-  rect(px-1,y+2,49,15,0)
-  rect(px,y,45,15,6)
-  rect(px+5,y-2,28,2,3)
-  rect(px,y+2,45,8,1)
+  studio.rect(px-1,y+2,49,15,0)
+  studio.rect(px,y,45,15,6)
+  studio.rect(px+5,y-2,28,2,3)
+  studio.rect(px,y+2,45,8,1)
   for j=0,5 do
    local xx=px+2+j*7
-   rect(xx,y+3,5,5,j%3==0 and 15 or 10)
-   pix(xx+1,y+3,7)
-   if j%2==1 then rect(xx+2,y+6,2,2,2) end
+   studio.rect(xx,y+3,5,5,j%3==0 and 15 or 10)
+   studio.pixel(xx+1,y+3,7)
+   if j%2==1 then studio.rect(xx+2,y+6,2,2,2) end
   end
   for j=0,1 do
    local xx=px+9+j*21
-   rect(xx,y+1,6,14,3)
-   rect(xx+1,y+3,4,5,5)
-   line(xx+3,y+2,xx+3,y+14,1)
-   circ(xx+1,y+16,2,0)
+   studio.rect(xx,y+1,6,14,3)
+   studio.rect(xx+1,y+3,4,5,5)
+   studio.line(xx+3,y+2,xx+3,y+14,1)
+   studio.disc(xx+1,y+16,2,0)
   end
-  rect(px,y+11,45,2,c)
+  studio.rect(px,y+11,45,2,c)
   if i==0 then
-   tri(px+44,y,px+50,y+14,px+44,y+14,6)
-   rect(px+40,y+2,6,6,0)
-   rect(px+42,y+3,4,3,11)
-   rect(px+47,y+10,3,2,15)
+   studio.triangle(px+44,y,px+50,y+14,px+44,y+14,6)
+   studio.rect(px+40,y+2,6,6,0)
+   studio.rect(px+42,y+3,4,3,11)
+   studio.rect(px+47,y+10,3,2,15)
   end
  end
 end
@@ -809,160 +768,133 @@ local function draw_bg(ox,oy)
  local z=current_zone(cam_x)
  local accent=ZONES[z].accent
  palette(z)
- cls(1)
- for j=2,5 do
-  local y=16+(j-2)*17
-  rect(0,y,240,100-y,j)
-  for x=j%2,239,3 do pix(x,y-1,j) end
- end
+ studio.background(z)
  for _,d in ipairs(dots) do
   local x=(d.x-math.floor(cam_x*d.sp*.18))%240
   local y=d.y%49+3
-  pix(x,y,(t//15+d.x)%9==0 and 7 or 5)
+  if (math.floor(t/15)+d.x)%9==0 then studio.pixel(x,y,7) end
  end
- local mx=173-math.floor(cam_x*.007)%40
- local my=z==3 and 55 or 38
- circ(mx,my,20,4)
- circ(mx,my,17,5)
- circ(mx,my,15,z==3 and 15 or 6)
- circ(mx+1,my-1,13,z==3 and 14 or 7)
- if z==4 then circ(mx+3,my-3,13,3) end
- for i=1,16 do
-  local x=(i*63-math.floor(cam_x*.09+t*.15))%302-52
-  local y=32+i*17%37
-  local w=14+i*41%31
-  rect(x,y,w,1,4)
-  rect(x+w//4,y-2,w//2,2,5)
-  rect(x+w//3,y-3,w//5,1,5)
- end
- -- Mountain silhouettes, towers and pin lights reflected in the river.
- for i=-1,6 do
-  local x=i*52-math.floor(cam_x*.13)%52
-  local y=51+((i+math.floor(cam_x*.13/52))*17)%21
-  tri(x-52,88,x,y,x+52,88,3)
-  tri(x-18,y+13,x,y,x+11,y+8,4)
- end
- local far=math.floor(cam_x*.2)
- for i=0,23 do
-  local x=i*12-far%12
-  local id=i+far//12
-  local y=63+id*13%17
-  rect(x,y,11,34,2)
-  rect(x+2,y-3,5,4,2)
-  for j=0,3 do rect(x+1,y+2+j*3,2+id*j%8,1,3) end
+ -- Rain, fireflies, ash and the fragments of the old record.
+ for i=1,32 do
+  local x=(i*71-math.floor(cam_x*.23+t*.24))%240
+  local y=(i*37+t*(z==1 and 2 or -.3))%92
+  if z==1 then studio.line(x,y,x-1,y+3,4)
+  elseif z==2 then studio.pixel(x+math.sin(t*.05+i)*5,y,i%4==0 and 15 or 9)
+  elseif z==3 then studio.rect(x,y,i%2+1,1,i%3==0 and 14 or 5)
+  else studio.border(x,y,3,3,4) end
  end
  local near=math.floor(cam_x*.37)
  for i=-1,11 do
   local x=i*25-near%25
-  local id=i+near//25
+  local id=i+math.floor(near/25)
   if z==2 and id%4==2 then shrine(x+6,58)
   elseif z==3 and id%3==0 then
-   rect(x+2,45,3,52,1)
-   line(x-35,79,x+3,48,1)
-   line(x+3,48,x+40,79,1)
-   rect(x-35,79,75,3,1)
-   for j=-4,4 do line(x+3+j*7,49+math.abs(j)*6,x+3+j*7,78,2) end
-  elseif id%4~=2 then tower(x,20+id*19%32,id,z) end
+   studio.rect(x+2,45,3,52,1)
+   studio.line(x-35,79,x+3,48,1)
+   studio.line(x+3,48,x+40,79,1)
+   studio.rect(x-35,79,75,3,1)
+   for j=-4,4 do studio.line(x+3+j*7,49+math.abs(j)*6,x+3+j*7,78,2) end
+  elseif id%4==1 then tower(x,16+id*19%25,id,z) end
  end
- rect(0,91,240,24,2)
+ studio.rect(0,91,240,24,2)
  for i=1,70 do
   local x=(i*31-math.floor(cam_x*.37)+math.floor(math.sin(i+t*.07)*2))%240
-  rect(x,91+i*13%20,i%7+1,1,i%9==0 and accent or 3)
+  studio.rect(x,91+i*13%20,i%7+1,1,i%9==0 and accent or 3)
  end
  if z==4 or state=='title' or state=='scene' or state=='ending' then
-  train(240-(t//2)%48,90,accent)
+  train(240-(math.floor(t/2))%48,90,accent)
  else
   local tx=math.floor((cam_x*.54+70)%670)-180
   if tx>-60 and tx<400 then train(tx,87,accent) end
  end
- rect(0,105,240,9,1)
+ studio.rect(0,105,240,9,1)
  local offset=math.floor(cam_x*.7)%32
  for x=-offset,239,32 do
-  rect(x,94,3,20,0)
-  rect(x-1,93,5,2,0)
-  rect(x,93,3,1,accent)
-  rect(x,106,28,2,3)
+  studio.rect(x,94,3,20,0)
+  studio.rect(x-1,93,5,2,0)
+  studio.rect(x,93,3,1,accent)
+  studio.rect(x,106,28,2,3)
  end
- line(0,100,239,100,0)
- rect(0,GROUND+oy,240,26,0)
+ studio.line(0,100,239,100,0)
+ studio.rect(0,GROUND+oy,240,26,0)
  for x=-math.floor(cam_x)%24-24,240,24 do
   local y=GROUND+oy
-  rect(x,y+2,23,7,2)
-  rect(x+2,y+4,19,3,1)
-  rect(x+4,y+4,7,1,4)
-  pix(x+20,y+5,accent)
-  line(x,y+10,x+11,y+21,3)
-  line(x+11,y+21,x+22,y+10,3)
-  rect(x+7,y+11,9,1,beat_flash>2 and accent or 3)
+  studio.rect(x,y+2,23,7,2)
+  studio.rect(x+2,y+4,19,3,1)
+  studio.rect(x+4,y+4,7,1,4)
+  studio.pixel(x+20,y+5,accent)
+  studio.line(x,y+10,x+11,y+21,3)
+  studio.line(x+11,y+21,x+22,y+10,3)
+  studio.rect(x+7,y+11,9,1,beat_flash>2 and accent or 3)
  end
- rect(0,GROUND+oy,240,2,beat_flash>2 and 7 or ZONES[z].bar)
+ studio.rect(0,GROUND+oy,240,2,beat_flash>2 and 7 or ZONES[z].bar)
 end
 
 -- Draw a floating Hyprland / Omarchy tiling window platform
 local function draw_window(sx, sy, w, h, zt)
- rect(sx-1,sy-1,w+2,h+2,0)
- rect(sx, sy, w, h, 1)
- rect(sx,sy,w,2,7)
+ studio.rect(sx-1,sy-1,w+2,h+2,0)
+ studio.rect(sx, sy, w, h, 1)
+ studio.rect(sx,sy,w,2,7)
  -- Top titlebar strip
- rect(sx + 1, sy + 2, w - 2, 3, 3)
- rectb(sx, sy, w, h, zt.accent)
+ studio.rect(sx + 1, sy + 2, w - 2, 3, 3)
+ studio.border(sx, sy, w, h, zt.accent)
  -- Corner focus ticks & tiny terminal prompt pips
- pix(sx + 3, sy + 2, zt.bar)
- if w >= 24 then pix(sx + 6, sy + 2, zt.sub) end
+ studio.pixel(sx + 3, sy + 2, zt.bar)
+ if w >= 24 then studio.pixel(sx + 6, sy + 2, zt.sub) end
  if w >= 36 then
-  line(sx+4,sy+7,sx+6,sy+9,8)
-  line(sx+6,sy+9,sx+4,sy+11,8)
-  for j=1,3 do rect(sx+9,sy+5+j*2,({12,16,6})[j],1,j==2 and 4 or 3) end
-  for k=14,h-4,3 do rect(sx+5,sy+k,5+(k*7)%(w-12),1,2) end
-  rect(sx+w-6,sy+2,3,2,13)
+  studio.line(sx+4,sy+7,sx+6,sy+9,8)
+  studio.line(sx+6,sy+9,sx+4,sy+11,8)
+  for j=1,3 do studio.rect(sx+9,sy+5+j*2,({12,16,6})[j],1,j==2 and 4 or 3) end
+  for k=14,h-4,3 do studio.rect(sx+5,sy+k,5+(k*7)%(w-12),1,2) end
+  studio.rect(sx+w-6,sy+2,3,2,13)
  end
 end
 
 -- Draw a glitch-shard hazard (sharp square-stepped coral/amber fangs, no generic triangle)
 local function draw_shard(sx, sy, w, h)
- local flick = ((t // 4 + sx) % 2 == 0)
- tri(sx-1,sy+h,sx+6,sy-2,sx+w,sy+h,0)
- rect(sx + 1, sy + h - 2, w - 2, 2, 13)
- rect(sx + 2, sy + h - 5, w - 4, 3, 13)
- rect(sx + 4, sy + h - 9, w - 8, 4, flick and 13 or 14)
- rect(sx + 5, sy + h - 12, 2, 3, 7)
- pix(sx + 3, sy + h - 6, 14)
- pix(sx + w - 4, sy + h - 4, 15)
+ local flick = ((math.floor(t/4) + sx) % 2 == 0)
+ studio.triangle(sx-1,sy+h,sx+6,sy-2,sx+w,sy+h,0)
+ studio.rect(sx + 1, sy + h - 2, w - 2, 2, 13)
+ studio.rect(sx + 2, sy + h - 5, w - 4, 3, 13)
+ studio.rect(sx + 4, sy + h - 9, w - 8, 4, flick and 13 or 14)
+ studio.rect(sx + 5, sy + h - 12, 2, 3, 7)
+ studio.pixel(sx + 3, sy + h - 6, 14)
+ studio.pixel(sx + w - 4, sy + h - 4, 15)
 end
 
 -- Draw an Omarchy diamond workspace node (square-rotated orb)
 local function draw_node(cx, cy, used, zt)
- local r = 5 + ((t // 6) % 2)
+ local r = 5 + ((math.floor(t/6)) % 2)
  local c = used and 3 or 10
- circ(cx,cy,6,0)
- line(cx, cy - r, cx + r, cy, c)
- line(cx + r, cy, cx, cy + r, c)
- line(cx, cy + r, cx - r, cy, c)
- line(cx - r, cy, cx, cy - r, c)
- rect(cx - 1, cy - 1, 3, 3, used and 2 or 8)
- if not used then pix(cx, cy, 7) end
+ studio.disc(cx,cy,6,0)
+ studio.line(cx, cy - r, cx + r, cy, c)
+ studio.line(cx + r, cy, cx, cy + r, c)
+ studio.line(cx, cy + r, cx - r, cy, c)
+ studio.line(cx - r, cy, cx, cy - r, c)
+ studio.rect(cx - 1, cy - 1, 3, 3, used and 2 or 8)
+ if not used then studio.pixel(cx, cy, 7) end
 end
 
 local function ghost(x,y,locks)
  for i=1,9 do
-  local yy=y-11+(i*13+t//3)%24
-  rect(x+12+(t+i*9)%20,yy,4+i%5,1,i%2==0 and 13 or 12)
+  local yy=y-11+(i*13+math.floor(t/3))%24
+  studio.rect(x+12+(t+i*9)%20,yy,4+i%5,1,i%2==0 and 13 or 12)
  end
- rect(x-13,y-13,27,27,0)
- rectb(x-12,y-12,25,25,13)
- rectb(x-10,y-10,21,21,12)
+ studio.rect(x-13,y-13,27,27,0)
+ studio.border(x-12,y-12,25,25,13)
+ studio.border(x-10,y-10,21,21,12)
  for i=0,4 do
-  rect(x-8+i,y-5+i,4,3,13)
-  rect(x+5-i,y-5+i,4,3,13)
+  studio.rect(x-8+i,y-5+i,4,3,13)
+  studio.rect(x+5-i,y-5+i,4,3,13)
  end
- rect(x-5,y,3,2,7);rect(x+3,y,3,2,7)
- for i=1,3 do rect(x+i*5-11,y+5,3,3,i<=locks and 15 or 3) end
- if t%34<3 then rect(x-17,y-6,30,2,13) end
+ studio.rect(x-5,y,3,2,7);studio.rect(x+3,y,3,2,7)
+ for i=1,3 do studio.rect(x+i*5-11,y+5,3,3,i<=locks and 15 or 3) end
+ if t%34<3 then studio.rect(x-17,y-6,30,2,13) end
 end
 
 local function draw_world()
- local ox = (shake > 0) and math.random(-shake, shake) // 2 or 0
- local oy = (shake > 0) and math.random(-shake, shake) // 2 or 0
+ local ox = (shake > 0) and math.floor(math.random(-shake, shake)/2) or 0
+ local oy = (shake > 0) and math.floor(math.random(-shake, shake)/2) or 0
  local z = current_zone(cam_x)
  local zt = ZONES[z]
 
@@ -973,16 +905,16 @@ local function draw_world()
   ghost(gx,gy,3-coins_got)
   local bx,by=ghost_bolt()
   if bx then
-   for i=1,4 do rect(bx+4*i,by-5+i,5,11-i*2,13) end
-   circ(bx,by,8,0);circb(bx,by,7,13)
-   circ(bx,by,5,13);circ(bx,by,3,14);circ(bx,by,2,7)
+   for i=1,4 do studio.rect(bx+4*i,by-5+i,5,11-i*2,13) end
+   studio.disc(bx,by,8,0);studio.ring(bx,by,7,13)
+   studio.disc(bx,by,5,13);studio.disc(bx,by,3,14);studio.disc(bx,by,2,7)
    if bx>90 then text('JUMP',bx,by-18,7,1,true) end
   end
   for _,c in ipairs(coins) do
    local cx=math.floor(c.x-cam_x)
    if not c.got and cx<230 then
-    line(gx,gy+14,cx,68,13)
-    circb(cx,78,9+t//5%2,15)
+    studio.line(gx,gy+14,cx,68,13)
+    studio.ring(cx,78,9+math.floor(t/5)%2,15)
     text('JUMP',cx,56,7,1,true)
    end
   end
@@ -992,8 +924,8 @@ local function draw_world()
  if (practice or campaign) and cp_x > 0 then
   local cx = math.floor(cp_x + PX - cam_x)
   if cx >= -8 and cx <= 248 then
-   rectb(cx - 3 + ox, cp_y + oy, 7, 7, 10)
-   rect(cx - 1 + ox, cp_y + 2 + oy, 3, 3, 8)
+   studio.border(cx - 3 + ox, cp_y + oy, 7, 7, 10)
+   studio.rect(cx - 1 + ox, cp_y + 2 + oy, 3, 3, 8)
   end
  end
 
@@ -1002,7 +934,7 @@ local function draw_world()
   local sx = math.floor(tr.wx - cam_x)
   if sx >= -4 and sx <= 240 then
    local sz = (tr.life > 18) and tr.sz or ((tr.life > 9) and 2 or 1)
-   rect(sx + ox, math.floor(tr.y) + oy, sz, sz, tr.col)
+   studio.rect(sx + ox, math.floor(tr.y) + oy, sz, sz, tr.col)
   end
  end
 
@@ -1015,14 +947,14 @@ local function draw_world()
    elseif o.kind == "spike" then
     draw_shard(sx + ox, o.y + oy, o.w, o.h)
    elseif o.kind == "pad" then
-    local up = (t // 4) % 3
-    rect(sx-1+ox,o.y-1+oy,16,6,0)
-    line(sx+3,o.y-up-3,sx+7,o.y-up-6,15)
-    line(sx+7,o.y-up-6,sx+11,o.y-up-3,15)
-    rect(sx + ox, o.y + 2 + oy, o.w, 2, 15)
-    rect(sx + 2 + ox, o.y + 1 + oy, o.w - 4, 1, 7)
+    local up = (math.floor(t/4)) % 3
+    studio.rect(sx-1+ox,o.y-1+oy,16,6,0)
+    studio.line(sx+3,o.y-up-3,sx+7,o.y-up-6,15)
+    studio.line(sx+7,o.y-up-6,sx+11,o.y-up-3,15)
+    studio.rect(sx + ox, o.y + 2 + oy, o.w, 2, 15)
+    studio.rect(sx + 2 + ox, o.y + 1 + oy, o.w - 4, 1, 7)
     -- Animated upward chevron bar
-    line(sx + 3 + ox, o.y - up + oy, sx + o.w - 4 + ox, o.y - up + oy, 8)
+    studio.line(sx + 3 + ox, o.y - up + oy, sx + o.w - 4 + ox, o.y - up + oy, 8)
    elseif o.kind == "orb" then
     draw_node(sx + 7 + ox, o.y + 7 + oy, o.used, zt)
    end
@@ -1037,23 +969,23 @@ local function draw_world()
     local bob = math.floor(math.sin(t * 0.12 + c.x) * 2)
     local x,y=sx+ox,c.y+bob+oy
     if campaign and act<4 then
-     rect(x-8,y-5,17,11,0)
-     rect(x-7,y-4,15,9,15)
-     rect(x-7,y-4,15,1,7)
-     rect(x-7,y-1,2,3,0)
-     rect(x+6,y-1,2,3,0)
-     for dy=-3,3,2 do pix(x+3,y+dy,0) end
-     rect(x-3,y-2,3,5,1)
-     rect(x-4,y-1,5,3,1)
-     pix(x-2,y,7)
-     local shine=t//4%12
-     line(x-5+shine,y-8,x-5+shine,y-6,7)
-     line(x-6+shine,y-7,x-4+shine,y-7,7)
+     studio.rect(x-8,y-5,17,11,0)
+     studio.rect(x-7,y-4,15,9,15)
+     studio.rect(x-7,y-4,15,1,7)
+     studio.rect(x-7,y-1,2,3,0)
+     studio.rect(x+6,y-1,2,3,0)
+     for dy=-3,3,2 do studio.pixel(x+3,y+dy,0) end
+     studio.rect(x-3,y-2,3,5,1)
+     studio.rect(x-4,y-1,5,3,1)
+     studio.pixel(x-2,y,7)
+     local shine=math.floor(t/4)%12
+     studio.line(x-5+shine,y-8,x-5+shine,y-6,7)
+     studio.line(x-6+shine,y-7,x-4+shine,y-7,7)
     else
-     rect(x-4,y-4,9,9,1)
-     rectb(x-4,y-4,9,9,15)
-     rect(x-2,y-2,5,5,14)
-     rect(x-1,y-1,3,3,7)
+     studio.rect(x-4,y-4,9,9,1)
+     studio.border(x-4,y-4,9,9,15)
+     studio.rect(x-2,y-2,5,5,14)
+     studio.rect(x-1,y-1,3,3,7)
     end
    end
   end
@@ -1062,15 +994,15 @@ local function draw_world()
  -- Victory Omarchy Gate
  local portal_x = math.floor(LEVEL_END + PX - cam_x)
  if portal_x < 252 then
-  rect(portal_x + ox, 18 + oy, 12, GROUND - 18, 1)
-  rectb(portal_x + ox, 18 + oy, 12, GROUND - 18, 8)
-  rect(portal_x + 4 + ox, 22 + oy, 4, GROUND - 26, (t % 6 < 3) and 7 or 9)
+  studio.rect(portal_x + ox, 18 + oy, 12, GROUND - 18, 1)
+  studio.border(portal_x + ox, 18 + oy, 12, GROUND - 18, 8)
+  studio.rect(portal_x + 4 + ox, 22 + oy, 4, GROUND - 26, (t % 6 < 3) and 7 or 9)
  end
 
  -- Square Omarchy shockwaves
  for _, wv in ipairs(waves) do
   local r = math.floor(wv.r)
-  rectb(math.floor(wv.x - r) + ox, math.floor(wv.y - r) + oy, r * 2, r * 2, wv.col)
+  studio.border(math.floor(wv.x - r) + ox, math.floor(wv.y - r) + oy, r * 2, r * 2, wv.col)
  end
 
  -- Player
@@ -1080,27 +1012,27 @@ local function draw_world()
 
  -- Particles
  for _, p in ipairs(parts) do
-  rect(p.x + ox, p.y + oy, p.sz, p.sz, p.col)
+  studio.rect(p.x + ox, p.y + oy, p.sz, p.sz, p.col)
  end
 
  -- Minimal Waybar-style top HUD
- rect(0, 0, 240, 12, 0)
- line(0, 12, 239, 12, 3)
+ studio.rect(0, 0, 240, 12, 0)
+ studio.line(0, 12, 239, 12, 3)
  local pct = math.min(100, math.floor((cam_x / LEVEL_END) * 100))
- print(campaign and ('STOP '..act) or ((practice and 'PRAC ' or 'RUN ')..attempts),5,4,6,false,1,true)
- rect(56, 4, 110, 4, 2)
- rect(56, 4, math.floor(110 * pct / 100), 4, zt.bar)
- print(pct .. "%", 171, 4, 6, false, 1, true)
+ studio.text(campaign and ('STOP '..act) or ((practice and 'PRAC ' or 'RUN ')..attempts),5,4,6,false,1,true)
+ studio.rect(56, 4, 110, 4, 2)
+ studio.rect(56, 4, math.floor(110 * pct / 100), 4, zt.bar)
+ studio.text(pct .. "%", 171, 4, 6, false, 1, true)
  for i = 1, 3 do
   local cx = 204 + i * 9
   if campaign then
    local c=i<=lives and 13 or 3
-   rect(cx,4,7,3,c)
-   rect(cx+1,3,2,1,c);rect(cx+4,3,2,1,c)
-   rect(cx+1,7,5,1,c);rect(cx+2,8,3,1,c);pix(cx+3,9,c)
+   studio.rect(cx,4,7,3,c)
+   studio.rect(cx+1,3,2,1,c);studio.rect(cx+4,3,2,1,c)
+   studio.rect(cx+1,7,5,1,c);studio.rect(cx+2,8,3,1,c);studio.pixel(cx+3,9,c)
   else
-   rect(cx, 3, 6, 6, (i <= coins_got) and 15 or 2)
-   rectb(cx, 3, 6, 6, (i <= coins_got) and 7 or 3)
+   studio.rect(cx, 3, 6, 6, (i <= coins_got) and 15 or 2)
+   studio.border(cx, 3, 6, 6, (i <= coins_got) and 7 or 3)
   end
  end
  if campaign then
@@ -1140,18 +1072,18 @@ local function cat(x,y)
  for j,row in ipairs(conductor) do
   for i=1,#row do
    local c=tonumber(row:sub(i,i),16)
-   if c then rect(x+i*2-24,y+j*2-24,2,2,c) end
+   if c then studio.rect(x+i*2-24,y+j*2-24,2,2,c) end
   end
  end
  if t%130<6 then
-  for i=-1,1,2 do rect(x+i*9-3,y-2,6,4,14);rect(x+i*9-3,y+2,6,2,0) end
+  for i=-1,1,2 do studio.rect(x+i*9-3,y-2,6,4,14);studio.rect(x+i*9-3,y+2,6,2,0) end
  end
 end
 
 local function panel(x,y,w,h,c)
- rect(x,y,w,h,0)
- rectb(x+1,y+1,w-2,h-2,c)
- rect(x+4,y+4,w-8,h-8,1)
+ studio.rect(x,y,w,h,0)
+ studio.border(x+1,y+1,w-2,h-2,c)
+ studio.rect(x+4,y+4,w-8,h-8,1)
 end
 
 local letters={
@@ -1161,17 +1093,17 @@ local letters={
 }
 
 local function logo(word,y,size,ramp)
- local left=(240-(#word*6-1)*size)//2
+ local left=math.floor((240-(#word*6-1)*size)/2)
  for layer=1,3 do
   for n=1,#word do
    for row,bits in ipairs(letters[word:sub(n,n)]) do
     for k=0,4 do
-     if bits&(16>>k)~=0 then
-      local x=left+((n-1)*6+k)*size+(4-row)*size//3
+     if math.floor(bits/2^(4-k))%2==1 then
+      local x=left+((n-1)*6+k)*size+math.floor((4-row)*size/3)
       local v=y+(row-1)*size
-      if layer==1 then rect(x-2,v-2,size+4,size+7,0)
-      elseif layer==2 then rect(x-1,v+2,size+1,size+1,3)
-      else rect(x,v,size,size,ramp[row]) end
+      if layer==1 then studio.rect(x-2,v-2,size+4,size+7,0)
+      elseif layer==2 then studio.rect(x-1,v+2,size+1,size+1,3)
+      else studio.rect(x,v,size,size,ramp[row]) end
      end
     end
    end
@@ -1186,7 +1118,7 @@ local function draw_title()
  logo('DASH',39+dy,5,{7,9,9,8,8,8,9})
  local y=56+math.floor(math.sin(t*.08)*4)
  for i=1,15 do
-  rect(42-i*3,y+5+math.sin(i*.6+t*.08)*4,3,3,ZONES[1].trail[1+i%7])
+  studio.rect(42-i*3,y+5+math.sin(i*.6+t*.08)*4,3,3,ZONES[1].trail[1+i%7])
  end
  draw_omarchy_square(43,y,t*3,0)
  cat(206,62+dy)
@@ -1194,13 +1126,13 @@ local function draw_title()
  for i,s in ipairs(choices) do
   local x=44+(i-1)*76
   panel(x-36,85,72,19,i==mode and 8 or 3)
-  if i==mode then rect(x-33,88,66,13,8) end
-  print(s,x-#s*3,92,i==mode and 0 or 6,true)
+  if i==mode then studio.rect(x-33,88,66,13,8) end
+  studio.text(s,x-#s*3,92,i==mode and 0 or 6,true)
  end
  local hint=mode==1 and 'THE LAST LOCAL' or ('BEST '..best_pct..'%    COINS '..best_coins..'/3')
- if mode==1 and saved_act==1 and pmem(6)==3 then hint='THE LAST LOCAL  /  GOLD PASS' end
+ if mode==1 and saved_act==1 and studio.save(6)==3 then hint='THE LAST LOCAL  /  GOLD PASS' end
  text(hint,120,108,15)
- rect(0,119,240,17,0)
+ studio.rect(0,119,240,17,0)
  text('LEFT/RIGHT SELECT   A/B START   X '..(muted and 'SOUND' or 'MUTE')..'   Y PAUSE',120,124,7,1,true)
 end
 
@@ -1209,16 +1141,16 @@ local function draw_scene()
  local prop=line_data[4]
  local dy=math.floor(math.sin(t*.08)*2)
  draw_bg(0,0)
- rect(0,0,240,15,0)
+ studio.rect(0,0,240,15,0)
  text(stops[act],120,5,9)
  train(151,56,8)
  cat(178,48+dy)
  draw_omarchy_square(46,42-dy,dy*7,0)
  if prop=='cake' then
-  rect(90,44,34,12,0);rect(92,45,30,9,14)
-  rect(92,48,30,3,13);rect(91,44,32,3,7)
+  studio.rect(90,44,34,12,0);studio.rect(92,45,30,9,14)
+  studio.rect(92,48,30,3,13);studio.rect(91,44,32,3,7)
   for i=0,2 do
-   rect(98+i*8,38,2,6,10);circ(99+i*8,36,1,15);pix(99+i*8,34+dy%2,14)
+   studio.rect(98+i*8,38,2,6,10);studio.disc(99+i*8,36,1,15);studio.pixel(99+i*8,34+dy%2,14)
   end
  elseif prop=='ghost' then ghost(105,39+dy,3)
  elseif prop=='gate' then
@@ -1244,20 +1176,20 @@ local function menu(title,action)
  text('A / B  '..action..'      DOWN  TITLE',120,78,9,1,true)
 end
 
-function TIC()
+studio.start(function()
  t = t + 1
- local go=btnp(4) or btnp(5)
- if btnp(6) then
+ local go=studio.pressed(4) or studio.pressed(5)
+ if studio.pressed(6) then
   muted=not muted
-  pmem(2,muted and 1 or 0)
-  if muted then for i=0,3 do sfx(-1,0,0,i) end end
+  studio.save(2,muted and 1 or 0)
+  if muted then for i=0,3 do studio.stop(i) end end
  end
 
  if state == "title" then
   cam_x = (cam_x + .65) % 2400
-  music_tick(t//8,1,true)
-  if btnp(0) or btnp(1) or btnp(2) or btnp(3) then
-   mode=(mode-1+((btnp(2) or btnp(0)) and -1 or 1))%3+1
+  music_tick(math.floor(t/8),1,true)
+  if studio.pressed(0) or studio.pressed(1) or studio.pressed(2) or studio.pressed(3) then
+   mode=(mode-1+((studio.pressed(2) or studio.pressed(0)) and -1 or 1))%3+1
    sound(4,'G-4',6,3,8)
   end
   draw_title()
@@ -1265,7 +1197,7 @@ function TIC()
    attempts = 1
    campaign,practice=mode==1,mode==3
    if campaign then
-    tickets,misses=pmem(4),pmem(5)
+    tickets,misses=studio.save(4),studio.save(5)
     scene(saved_act)
    else start_stage() end
   end
@@ -1273,9 +1205,9 @@ function TIC()
  elseif state=='scene' then
   page_t=page_t+1
   draw_scene()
-  music_tick(t//10,current_zone(0),true)
-  if page_t>=10 and (go or btnp(1)) then
-   if page<#scenes[act] and not btnp(1) then
+  music_tick(math.floor(t/10),current_zone(0),true)
+  if page_t>=10 and (go or studio.pressed(1)) then
+   if page<#scenes[act] and not studio.pressed(1) then
     page=page+1;page_t=0;sound(10,'G-4',9,3,9)
    elseif act==5 then
     state='ending';sound(7,'C-4',22,3,14)
@@ -1284,7 +1216,7 @@ function TIC()
   return
  elseif state=='ending' then
   draw_bg(0,0)
-  music_tick(t//7,3,true)
+  music_tick(math.floor(t/7),3,true)
   panel(17,23,206,90,8)
   text('ALL HOME',120,35,8,2)
   text('Tickets '..tickets..'/3   Crashes '..misses,120,58,7)
@@ -1296,17 +1228,26 @@ function TIC()
   draw_world()
   local paused=state=='pause'
   menu(paused and 'PAUSED' or 'OUT OF LIVES',paused and 'RESUME' or 'RETRY STOP')
-  if btnp(1) then to_title()
-  elseif go or btnp(7) then
+  if studio.pressed(1) then to_title()
+  elseif go or studio.pressed(7) then
    if paused then state='play' else start_stage() end
   end
   return
  end
 
  if state == "play" then
-  if btnp(7) then state='pause';return end
-  update_play()
+  if studio.pressed(7) then state='pause';draw_world();return end
+  -- Slow the simulation only. The runner and every hazard use the same clock.
+  local slow=(campaign or practice) and studio.down(2) and focus>0
+  if slow then focus=focus-1 end
+  if slow and t%2==1 then
+   queued=studio.pressed(4) or studio.pressed(5) or studio.pressed(0)
+  else update_play() end
   if state=='scene' then draw_scene() else draw_world() end
+  if state=='play' and (campaign or practice) then
+   studio.rect(56,9,110,2,2);studio.rect(56,9,110*focus/120,2,slow and 15 or 9)
+   if cam_x<220 or slow then text('HOLD LEFT TO SLOW TIME',120,19,7,1,true) end
+  end
  elseif state == "dead" then
   dead_t = dead_t - 1
   if shake > 0 then shake = shake - 1 end
@@ -1348,18 +1289,18 @@ function TIC()
    spawn_parts(fx, fy, {8, 10, 11, 15, 7}, 14, 2.5)
   end
   draw_world()
-  rect(34, 32, 172, 68, 1)
-  rectb(34, 32, 172, 68, 8)
-  print("BOOT COMPLETE", 56, 42, 8, false, 2)
-  print("100%   RUNS " .. attempts, 74, 62, 6)
-  print("COINS " .. coins_got .. "/3" .. (practice and " (PRACTICE)" or ""), 72, 74, 15)
-  if (t // 18) % 2 == 0 then
+  studio.rect(34, 32, 172, 68, 1)
+  studio.border(34, 32, 172, 68, 8)
+  studio.text("BOOT COMPLETE", 56, 42, 8, false, 2)
+  studio.text("100%   RUNS " .. attempts, 74, 62, 6)
+  studio.text("COINS " .. coins_got .. "/3" .. (practice and " (PRACTICE)" or ""), 72, 74, 15)
+  if (math.floor(t/18)) % 2 == 0 then
    text('A / B  RETRY    DOWN  TITLE',120,88,10,1,true)
   end
-  if btnp(1) then to_title()
+  if studio.pressed(1) then to_title()
   elseif go then
    attempts = 1
    reset_run(false, true)
   end
  end
-end
+end)

@@ -100,7 +100,6 @@ stage_repo() {
         "
       }
 
-      build_as_builder libretro-tic80
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
       build_as_builder romakase-games
@@ -175,7 +174,7 @@ EOF
         retroarch retroarch-assets-ozone libretro-shaders-slang love
         libretro-nestopia libretro-snes9x libretro-mgba libretro-genesis-plus-gx
         ttf-jetbrains-mono
-        romakase-ui libretro-tic80 romakase-configgen romakase-theme romakase-games
+        romakase-ui romakase-configgen romakase-theme romakase-games
       )
 
       echo "==> web-rootfs: pacstrap (${#PKGS[@]} packages)"
@@ -328,7 +327,7 @@ install -d -o romakase -g romakase \
   /userdata/media/romakase/screenshots \
   /userdata/system/retroarch
 if [[ -d /usr/share/romakase/games ]]; then
-  for cart in /usr/share/romakase/games/*.tic /usr/share/romakase/games/*.love; do
+  for cart in /usr/share/romakase/games/*.love; do
     [[ -f "$cart" ]] && ln -sfn "$cart" "/userdata/roms/romakase/$(basename "$cart")"
   done
   [[ -f /usr/share/romakase/games/gamelist.xml ]] && \

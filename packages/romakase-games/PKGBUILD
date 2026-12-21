@@ -1,17 +1,17 @@
 # Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-games
 pkgver=1.0.0
-pkgrel=2
+pkgrel=3
 pkgdesc="Built-in original retro games for the Romakase section"
 arch=('any')
 url="https://github.com/bjarneo/romakase"
 license=('MIT')
-depends=('libretro-tic80')
+depends=('love')
 makedepends=('python' 'python-yaml')
 options=('!debug')
 
 package() {
   local out="$pkgdir/usr/share/romakase/games"
-  python3 "$startdir/pack-tic.py" build-all "$startdir/games" "$out"
+  python3 "$startdir/pack-games.py" build-all "$startdir/games" "$out"
   find "$out" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
 }

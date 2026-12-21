@@ -161,7 +161,7 @@ All values come from [`config/defaults.yml`](config/defaults.yml).
 
 | Folder | Group | Core | Shader | Other defaults |
 |---|---|---|---|---|
-| `romakase` | Romakase | `tic80` | `crt` | built-in original games |
+| `romakase` | Romakase | `love` | native | [built-in original games](docs/game-spec.md) |
 | `nes` | Nintendo | `nestopia` | `crt` | |
 | `famicom` | Nintendo | `nestopia` | `crt` | |
 | `fds` | Nintendo | `nestopia` | `crt` | |
@@ -629,12 +629,11 @@ config/
   packages.list       packages installed into the image
   pacman.conf         pinned Arch Linux Archive snapshot
 packages/             PKGBUILDs built into out/repo
-  libretro-tic80/       TIC-80 libretro core
   romakase-configgen/   defaults, romakase.conf template, user readme
   romakase-games/       built-in Romakase original games
   romakase-theme/       logo, icons, scenes, system logos, and menu music
   romakase-ui/          native SDL2 and OpenGL ES 3.0 console frontend
-games/                source files for built-in Romakase TIC-80 games
+games/                source files for built-in Romakase LÖVE games
 overlay-rootfs/       files copied as-is into the root filesystem
   etc/                  initramfs hook, fstab, systemd units, SSH, Samba, sudo
   usr/local/bin/        romakase-* tools
@@ -665,7 +664,7 @@ Romakase builds on the work of these projects:
 - **[RetroArch](https://www.retroarch.com/) and libretro cores**: the emulator
   front end and the cores listed in [Supported systems](#supported-systems).
   Each core keeps its own licence.
-- **[TIC-80](https://tic80.com/)** (MIT): the fantasy computer libretro core
+- **[LÖVE](https://love2d.org/)**: the Lua game engine
   that runs the built-in Romakase original games.
 - **[SDL2](https://www.libsdl.org/)** (zlib), **FreeType**, **libwebp**,
   **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries powering

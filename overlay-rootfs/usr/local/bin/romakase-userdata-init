@@ -41,14 +41,14 @@ GAMES_SRC=/usr/share/romakase/games
 if [[ -d "$GAMES_SRC" ]]; then
   ROM_DIR="$U/roms/romakase"
   install -d -o romakase -g romakase "$ROM_DIR"
-  for link in "$ROM_DIR"/*.tic "$ROM_DIR"/*.love; do
+  for link in "$ROM_DIR"/*; do
     [[ -L "$link" ]] || continue
     target="$(readlink "$link")"
     if [[ "$target" == "$GAMES_SRC/"* && ! -e "$link" ]]; then
       rm -f "$link"
     fi
   done
-  for cart in "$GAMES_SRC"/*.tic "$GAMES_SRC"/*.love; do
+  for cart in "$GAMES_SRC"/*.love; do
     [[ -f "$cart" ]] || continue
     dest="$ROM_DIR/$(basename "$cart")"
     if [[ ! -e "$dest" || -L "$dest" ]]; then

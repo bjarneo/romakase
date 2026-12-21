@@ -1,8 +1,6 @@
--- title:  Maki Stack
--- author: Romakase
--- desc:   Crisp falling-block arcade puzzle game
--- script: lua
-
+love.filesystem.setSymlinksEnabled(true)
+local studio=require('studio')
+local run=require('arcade')
 local COLS, ROWS = 10, 20
 local CELL = 6
 local BX, BY = 90, 8
@@ -17,9 +15,7 @@ local SHAPES = {
  {col = 3,  cells = {{2,0},{0,1},{1,1},{2,1}}, sz = 3}, -- L
 }
 
-local state = "title"
-local t = 0
--- include arcade.lua
+
 local board = {}
 local bag = {}
 local cur = nil
@@ -27,7 +23,7 @@ local next_id = 1
 local hold_id = nil
 local can_hold = true
 local score = 0
-local best = pmem(0)
+local best = studio.save(0)
 local lines = 0
 local level = 1
 local drop_t = 0
@@ -35,27 +31,6 @@ local clear_rows = {}
 local clear_t = 0
 local streak,toast,bonus=0,0,0
 local orders={3,5,7,10}
-
-local function mk_sfx(id, wave_id, vols, pitches, speed, oct, note)
- local base = 0x100E4 + id * 66
- for i = 0, 65 do poke(base + i, 0) end
- for i = 1, math.min(#vols, 30) do
-  local v = math.max(0, math.min(15, vols[i]))
-  local p = pitches and pitches[i] or 0
-  if p < 0 then p = p + 16 end
-  poke(base + (i - 1) * 2, ((wave_id & 15) << 4) | (15 - v))
-  poke(base + (i - 1) * 2 + 1, ((p & 15) << 4))
- end
- poke(base + 60, (oct & 7) | (((speed + 8) & 7) << 4))
- poke(base + 61, note & 15)
-end
-
--- 0: move, 1: rotate, 2: lock, 3: clear, 4: over
-mk_sfx(0, 0, {7, 4, 1}, {0, 0, 0}, -3, 5, 0)
-mk_sfx(1, 1, {9, 6, 3}, {0, 3, 5}, -3, 5, 2)
-mk_sfx(2, 3, {10, 6, 2}, {-2, -4, -6}, -2, 3, 0)
-mk_sfx(3, 1, {12, 12, 10, 10, 8, 6, 4, 2}, {0, 2, 4, 7, 7, 5, 7, 7}, -1, 5, 0)
-mk_sfx(4, 2, {12, 10, 8, 6, 4, 2}, {0, -2, -4, -5, -6, -7}, 1, 3, 0)
 
 local function refill_bag()
  local b = {1, 2, 3, 4, 5, 6, 7}
@@ -101,8 +76,8 @@ local function spawn_piece(id)
   x = math.floor((COLS - s.sz) / 2) + 1, y = 0
  }
  if not fits(cur.cells, cur.x, cur.y) then
-  state = "over"
-  sfx(4, "C-3", 28, 2)
+  run.state = "over"
+  run.sound(4, "C-3", 28, 2)
  end
 end
 
@@ -117,11 +92,11 @@ local function reset_game()
  refill_bag()
  score = 0
  lines = 0
- level = act
- if story then
+ level = run.act
+ if run.story then
   -- The kitchen starts with plates left by the previous shift.
-  for i=1,({0,2,4,6})[act] do
-   local gap=2+((i-1)//2*3+act)%7
+  for i=1,({0,2,4,6})[run.act] do
+   local gap=2+(math.floor((i-1)/2)*3+run.act)%7
    for x=1,COLS do
     if x~=gap and x~=gap+1 then board[ROWS-i+1][x]=SHAPES[1+(i+x)%7].col end
    end
@@ -134,7 +109,7 @@ local function reset_game()
  drop_t = 0
  next_id = pop_bag()
  spawn_piece(pop_bag())
- state = "play"
+ run.state = "play"
 end
 
 local function try_rotate(dir)
@@ -143,7 +118,7 @@ local function try_rotate(dir)
   if fits(nc, cur.x + kick, cur.y) then
    cur.cells = nc
    cur.x = cur.x + kick
-   sfx(1, "E-5", 6, 0, 8)
+   run.sound(1, "E-5", 6, 0, 8)
    return
   end
  end
@@ -151,7 +126,7 @@ end
 
 local function lock_piece()
  for _,c in ipairs(cur.cells) do
-  if cur.y+c[2]<1 then state='over';sfx(4,'C-3',28,2);return end
+  if cur.y+c[2]<1 then run.state='over';run.sound(4,'C-3',28,2);return end
  end
  for _, c in ipairs(cur.cells) do
   local x, y = cur.x + c[1], cur.y + c[2]
@@ -159,7 +134,7 @@ local function lock_piece()
    board[y][x] = cur.col
   end
  end
- sfx(2, "C-3", 8, 1, 9)
+ run.sound(2, "C-3", 8, 1, 9)
 
  clear_rows = {}
  for r = 1, ROWS do
@@ -172,7 +147,7 @@ local function lock_piece()
 
  if #clear_rows > 0 then
   clear_t = 14
-  sfx(3, "C-5", 20, 2, 11)
+  run.sound(3, "C-5", 20, 2, 11)
  else
   streak=0
   can_hold = true
@@ -190,10 +165,10 @@ local function finish_clear()
  toast=55
  score=score+bonus
  lines = lines + n
- level = act + lines // 10
+ level = run.act + math.floor(lines/10)
  if score > best then
   best = score
-  pmem(0, best)
+  studio.save(0, best)
  end
  for i = #clear_rows, 1, -1 do
   table.remove(board, clear_rows[i])
@@ -204,7 +179,7 @@ local function finish_clear()
   table.insert(board, 1, row)
  end
  clear_rows = {}
- if story and lines>=orders[act] then complete();return end
+ if run.story and lines>=orders[run.act] then run.complete();return end
  can_hold = true
  local id = next_id
  next_id = pop_bag()
@@ -213,13 +188,13 @@ end
 
 local function draw_cell(px, py, col, ghost)
  if ghost then
-  rectb(px, py, CELL, CELL, col)
+  studio.border(px, py, CELL, CELL, col)
   return
  end
- rect(px,py,6,6,15)
- rect(px,py+1,5,4,12);rect(px+1,py,3,5,12)
- rect(px+1,py+1,3,3,col);pix(px+1,py+1,12)
- pix(px+4,py+4,13)
+ studio.rect(px,py,6,6,15)
+ studio.rect(px,py+1,5,4,12);studio.rect(px+1,py,3,5,12)
+ studio.rect(px+1,py+1,3,3,col);studio.pixel(px+1,py+1,12)
+ studio.pixel(px+4,py+4,13)
 end
 
 local function draw_mini(id, mx, my)
@@ -238,18 +213,18 @@ local function update_play()
   return
  end
 
- if btnp(2, 10, 3) and fits(cur.cells, cur.x - 1, cur.y) then
+ if studio.pressed(2, 10, 3) and fits(cur.cells, cur.x - 1, cur.y) then
   cur.x = cur.x - 1
-  sfx(0, "C-5", 4, 0, 5)
- elseif btnp(3, 10, 3) and fits(cur.cells, cur.x + 1, cur.y) then
+  run.sound(0, "C-5", 4, 0, 5)
+ elseif studio.pressed(3, 10, 3) and fits(cur.cells, cur.x + 1, cur.y) then
   cur.x = cur.x + 1
-  sfx(0, "C-5", 4, 0, 5)
+  run.sound(0, "C-5", 4, 0, 5)
  end
 
- if btnp(4) then try_rotate(1) end
- if btnp(5) then try_rotate(-1) end
+ if studio.pressed(4) then try_rotate(1) end
+ if studio.pressed(5) then try_rotate(-1) end
 
- if btnp(6) and can_hold then
+ if studio.pressed(6) and can_hold then
   can_hold = false
   local prev = hold_id
   hold_id = cur.id
@@ -260,33 +235,33 @@ local function update_play()
    next_id = pop_bag()
    spawn_piece(id)
   end
-  sfx(1, "G-5", 8, 0, 8)
+  run.sound(1, "G-5", 8, 0, 8)
   return
  end
 
  -- Up: hard drop
- if btnp(0) then
+ if studio.pressed(0) then
   local dist = 0
   while fits(cur.cells, cur.x, cur.y + 1) do
    cur.y = cur.y + 1
    dist = dist + 1
   end
   score = score + dist * 2
-  if score > best then best = score pmem(0, best) end
+  if score > best then best = score studio.save(0, best) end
   lock_piece()
   return
  end
 
  local delay = math.max(5, 42 - (level - 1) * 4)
- if btn(1) then delay = math.min(delay, 3) end
+ if studio.down(1) then delay = math.min(delay, 3) end
  drop_t = drop_t + 1
  if drop_t >= delay then
   drop_t = 0
   if fits(cur.cells, cur.x, cur.y + 1) then
    cur.y = cur.y + 1
-   if btn(1) then
+   if studio.down(1) then
     score = score + 1
-    if score > best then best = score pmem(0, best) end
+    if score > best then best = score studio.save(0, best) end
    end
   else
    lock_piece()
@@ -295,19 +270,19 @@ local function update_play()
 end
 
 local function draw_play()
- background(story and act or (level-1)%4+1)
+ studio.background(run.story and run.act or (level-1)%4+1)
  for _,x in ipairs({15,157}) do
-  card(x,7,56,45,3);card(x,57,56,29,4);card(x,90,56,24,5)
+  run.card(x,7,56,45,3);run.card(x,57,56,29,4);run.card(x,90,56,24,5)
  end
- card(86,4,68,128,4)
+ run.card(86,4,68,128,4)
  -- Board frame
- rect(BX - 1, BY - 1, COLS * CELL + 2, ROWS * CELL + 2, 15)
- rect(BX, BY, COLS * CELL, ROWS * CELL, 0)
+ studio.rect(BX - 1, BY - 1, COLS * CELL + 2, ROWS * CELL + 2, 15)
+ studio.rect(BX, BY, COLS * CELL, ROWS * CELL, 0)
 
  -- Subtle grid dots
  for r = 1, ROWS do
   for c = 1, COLS do
-   pix(BX + (c - 1) * CELL + 2, BY + (r - 1) * CELL + 2, 15)
+   studio.pixel(BX + (c - 1) * CELL + 2, BY + (r - 1) * CELL + 2, 15)
   end
  end
 
@@ -319,14 +294,14 @@ local function draw_play()
    local col = board[r][c]
    if col ~= 0 then
     if clearing[r] then
-     col = ((clear_t // 2) % 2 == 0) and 12 or 4
+     col = ((math.floor(clear_t/2)) % 2 == 0) and 12 or 4
     end
     draw_cell(BX + (c - 1) * CELL, BY + (r - 1) * CELL, col, false)
    end
   end
  end
 
- if state == "play" and clear_t == 0 and cur then
+ if run.state == "play" and clear_t == 0 and cur then
   -- Ghost piece
   local gy = cur.y
   while fits(cur.cells, cur.x, gy + 1) do gy = gy + 1 end
@@ -346,29 +321,29 @@ local function draw_play()
  end
 
  -- Left panel: HOLD & stats
- print("HOLD", 26, 12, 13)
- rectb(22, 22, 42, 26, 15)
+ studio.text("HOLD", 26, 12, 13)
+ studio.border(22, 22, 42, 26, 15)
  draw_mini(hold_id, 30, 29)
 
- print("LEVEL", 26, 62, 13)
- print(tostring(level), 26, 72, 11, false, 2)
+ studio.text("LEVEL", 26, 62, 13)
+ studio.text(tostring(level), 26, 72, 11, false, 2)
 
- print(story and 'ORDER' or 'LINES', 26, 94, 13)
- print(lines..(story and '/'..orders[act] or ''),26,104,12)
+ studio.text(run.story and 'ORDER' or 'LINES', 26, 94, 13)
+ studio.text(lines..(run.story and '/'..orders[run.act] or ''),26,104,12)
 
  -- Right panel: NEXT & score
- print("NEXT", 168, 12, 13)
- rectb(164, 22, 42, 26, 15)
+ studio.text("NEXT", 168, 12, 13)
+ studio.border(164, 22, 42, 26, 15)
  draw_mini(next_id, 172, 29)
 
- print("SCORE", 166, 62, 13)
- print(tostring(score), 166, 72, 4)
+ studio.text("SCORE", 166, 62, 13)
+ studio.text(tostring(score), 166, 72, 4)
 
- print("BEST", 166, 92, 13)
- print(tostring(best), 166, 102, 5)
+ studio.text("BEST", 166, 92, 13)
+ studio.text(tostring(best), 166, 102, 5)
  if toast>0 then
-  card(157,116,56,14,4)
-  center('+'..bonus,120,4,1,185)
+  run.card(157,116,56,14,4)
+  run.center('+'..bonus,120,4,1,185)
  end
 end
 
@@ -384,10 +359,10 @@ local game={name='MAKI STACK',subtitle='THE MIDNIGHT COUNTER',color=4,
  result=function() return 'KITCHEN FULL','Score '..score..'   Best '..best,'Rows served: '..lines end,
  intro=function()
   for i=1,5 do
-   local x,y=30*i+30,69+math.floor(math.sin(t*.05+i)*3)
-   circ(x,y,11,0);circ(x,y,9,12);circ(x,y,6,SHAPES[i].col)
-   rect(x-4,y-2,2,3,0);rect(x+3,y-2,2,3,0);rect(x-1,y+2,3,1,0)
+   local x,y=30*i+30,69+math.floor(math.sin(run.t*.05+i)*3)
+   studio.disc(x,y,11,0);studio.disc(x,y,9,12);studio.disc(x,y,6,SHAPES[i].col)
+   studio.rect(x-4,y-2,2,3,0);studio.rect(x+3,y-2,2,3,0);studio.rect(x-1,y+2,3,1,0)
   end
  end}
 
-function TIC() arcade(game,reset_game,update_play,draw_play) end
+studio.start(function() run.frame(game,reset_game,update_play,draw_play) end)

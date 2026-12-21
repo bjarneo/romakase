@@ -76,14 +76,14 @@ global:
     input_screenshot: f8
 
 systems:
-  # Romakase Originals (built-in TIC-80 games)
+  # Romakase Originals (built-in LÖVE games)
   romakase:
-    core: tic80
+    core: love
     shader: crt
     fullname: Romakase
     path: "%ROMPATH%/romakase"
-    extension: ".tic .TIC .love .LOVE"
-    platform: tic80
+    extension: ".love .LOVE"
+    platform: love
     theme: romakase
 
   # Nintendo

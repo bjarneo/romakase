@@ -23,11 +23,11 @@ const screens = [
   ['Settings', 'menu', 'Press START to change colours, pair a controller or open Web Drop.'],
 ];
 const games = [
-  ['Omarchy Dash', 'ember', 'Jump across rooftops, collect three optional tickets and help Nori bring the last train home.'],
+  ['Omarchy Dash', 'ember', 'Slow time and help Nori bring the last train home. Find three tickets for a second ending.'],
   ['Chicken', 'chicken', 'Smash crates, rescue Pip and face the Mayor in a four-act adventure. Chase a high score in Arcade mode.'],
-  ['Duel Tanks', 'duel-tanks', 'Bounce shells around corners against a friend or the computer.'],
-  ['Maki Stack', 'maki-stack', 'Rotate falling blocks and clear rows as the pace picks up.'],
-  ['Neon Drift', 'neon-drift', 'Fly through waves of enemies and collect shields and weapon upgrades.'],
+  ['Duel Tanks', 'duel-tanks', 'Escort a water convoy through four arenas. Reflect incoming shells or challenge a friend.'],
+  ['Maki Stack', 'maki-stack', 'Run four shifts at a family sushi bar. Clear rows to fill orders and earn tips.'],
+  ['Neon Drift', 'neon-drift', 'Guide six ships home through four boss battles. Use a pulse to clear enemy fire.'],
 ];
 
 type Key = string | { icon: 'left' | 'right' | 'up' | 'down'; label: string };
@@ -92,14 +92,14 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
       <div class="wrap maker sec-head">
         <div>
           <h2 id="create-h">Make your own game</h2>
-          <p class="lede">Start with a playable TIC-80 cartridge. Run these commands from the project root. Edit <code class="ic">games/my-game/game.lua</code> and run the second command again to test your changes.</p>
+          <p class="lede">Start with a playable LÖVE game. Run these commands from the project root. Edit <code class="ic">games/my-game/main.lua</code> and run the second command again to test your changes.</p>
           <Shell label="Create and play a game" lines={['cp -r games/TEMPLATE games/my-game', './scripts/play-game.sh games/my-game']} />
-          <p>To play locally, install TIC-80 or RetroArch with the TIC-80 core. For a LÖVE example, see <a class="link" href={`${repo}/tree/main/games/chicken`}>Chicken</a>.</p>
+          <p>To play locally, install LÖVE 11.5. For a LÖVE example, see <a class="link" href={`${repo}/tree/main/games/chicken`}>Chicken</a>.</p>
           <a class="link" href={`${repo}/tree/main/games/TEMPLATE`}>Get the Lua template →</a>
         </div>
         <figure>
           <img src={asset('shots/dash.webp')} alt="Omarchy Dash at Jade Canal" loading="lazy" />
-          <figcaption><a class="link" href={`${repo}/blob/main/games/omarchy-dash/game.lua#L13-L16`}>See how Omarchy Dash sets jump height →</a></figcaption>
+          <figcaption><a class="link" href={`${repo}/blob/main/games/omarchy-dash/main.lua#L6-L10`}>See how Omarchy Dash sets jump height →</a></figcaption>
         </figure>
       </div>
     </section>
@@ -360,7 +360,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         <h2 class="foot-h">Credits</h2>
         <ul class="credits">
           <li><a class="link" href="https://www.retroarch.com">RetroArch</a> and the <a class="link" href="https://www.libretro.com">libretro</a> cores</li>
-          <li><a class="link" href="https://tic80.com">TIC-80</a> and <a class="link" href="https://love2d.org/">LÖVE</a> for the original games</li>
+          <li><a class="link" href="https://love2d.org/">LÖVE</a> for the original games</li>
           <li><a class="link" href="https://www.libsdl.org">SDL2</a>, powering <code class="ic">romakase-ui</code></li>
           <li>Console logos from the <a class="link" href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a class="link" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a></li>
           <li><a class="link" href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a>, SIL Open Font License</li>

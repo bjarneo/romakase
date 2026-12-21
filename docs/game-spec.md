@@ -1,84 +1,38 @@
-# Romakase game specification
+# Romakase games
 
-Romakase games are small, original retro titles written in Lua for TIC-80. Every game runs inside RetroArch through `tic80_libretro.so`, so it gets Romakase shaders, hotkeys, gamepad mapping, and save states automatically.
+Romakase launches each original game with LÖVE 11.5. A `.love` file is a ZIP archive with `main.lua` at its root.
 
-## Directory layout
+## Create a game
 
-Create one folder per game under `games/<slug>/`:
+1. Install LÖVE 11.5, Python 3 and PyYAML.
+2. Copy the template with `cp -r games/TEMPLATE games/my-game`.
+3. Set `name`, `desc`, `genre` and `players` in `games/my-game/meta.yml`.
+4. Edit `games/my-game/main.lua`.
+5. Run `./scripts/play-game.sh games/my-game`.
+6. Add a gameplay capture at `games/my-game/screenshot.png`. Use a 960 by 544 PNG for the library.
+7. Check the package with `./scripts/play-game.sh --validate`.
+8. Create the archive with `python3 scripts/pack-games.py pack games/my-game my-game.love`.
+9. Test the archive with `love my-game.love`.
 
-```text
-games/<slug>/
-  game.lua        # TIC-80 Lua source, up to 65535 bytes
-  meta.yml        # Gamelist metadata and optional 16-color palette
-  screenshot.png  # crisp gameplay image for the gamelist card
-```
+The package script reads each game directory and includes local assets and linked modules. It excludes `meta.yml` and `screenshot.png` from the archive.
+The OS package installs games, screenshots and `gamelist.xml` under `/usr/share/romakase/games`.
+To add a game manually, copy the archive to `/userdata/roms/romakase/`.
 
-Copy `games/TEMPLATE/` to start a new game.
+## Runtime
 
-## Metadata schema
+Use `love.load`, `love.update` and `love.draw` for a standalone game. Use the LuaJIT syntax that LÖVE 11.5 supports.
+Set a unique `t.identity` in `conf.lua`. Store progress with `love.filesystem`.
+The launcher sets `XDG_DATA_HOME` to `/userdata/saves/romakase` for original games.
 
-Every game requires a `meta.yml` file with four mandatory keys:
-
-```yaml
-name: Neon Drift
-desc: Dodge asteroid waves and chain combos in a fast retro space shooter.
-genre: Shooter
-players: "1"
-developer: Romakase
-publisher: Romakase
-releasedate: "20261221T000000"
-```
-
-You can also add a `palette:` key with 16 hex color strings to replace the default Sweetie-16 palette.
-
-## Hardware limits
-
-- **Screen**: 240x136 pixels, 16 colors, 60 frames per second.
-- **Code**: One `game.lua` file under 65535 bytes with a `function TIC()` loop.
-- **Audio**: 4 channels with triangle, square, saw, and noise waveforms. Write SFX slots to RAM at `0x100E4` during startup and trigger them with `sfx()`.
-- **Saves**: Store high scores or unlocks in `pmem(0)` through `pmem(255)`. RetroArch persists them under `/userdata/saves/romakase/`.
+Chicken uses its own renderer and physics. The four other games share `games/studio.lua` for graphics, sound, controls and progress.
+`games/arcade.lua` manages acts, menus and music for Duel Tanks, Maki Stack and Neon Drift.
+The packer includes these files in each archive. Each game runs independently.
 
 ## Controls
 
-Support gamepad input only. Never require a mouse or text typing.
+Support a D-pad and a keyboard. Accept either A or B to start and retry.
+Use Start to pause. Reserve Back plus Start and Right Shift plus Enter to quit.
+Support Escape as an alternative. Check both the 640 by 480 handheld layout and a widescreen layout.
 
-| Button | Player 1 ID | Player 2 ID | Keyboard mirror |
-|---|---|---|---|
-| Up | `0` | `8` | Up arrow |
-| Down | `1` | `9` | Down arrow |
-| Left | `2` | `10` | Left arrow |
-| Right | `3` | `11` | Right arrow |
-| A | `4` | `12` | Z |
-| B | `5` | `13` | X |
-| X | `6` | `14` | A |
-| Y | `7` | `15` | S |
-
-Do not bind `SELECT` or `START` for critical gameplay actions. RetroArch reserves `SELECT + START` to quit back to `romakase-ui`.
-
-## Design rules for TV play
-
-- Keep text large and high contrast so it stays legible at 3 meters on a 1080p TV.
-- Open on a clear title screen where pressing A starts play in one tap.
-- Show the score, lives, and current state without clutter.
-- Include instant restart on the game-over screen.
-- Add short sound effects for movement, actions, scoring, and hits.
-
-## Validate and test
-
-Validate all games in `games/`:
-
-```sh
-./scripts/play-game.sh --validate
-```
-
-Run a single game locally on your host:
-
-```sh
-./scripts/play-game.sh games/<slug>
-```
-
-Build the local package for the OS image:
-
-```sh
-./scripts/build-repo.sh romakase-games
-```
+The four games that use `studio.lua` map arrows to movement, Z and X to actions, S to the special action and P to pause.
+Duel Tanks maps player two to I, J, K and L for movement, N or M for fire and H for reflection.

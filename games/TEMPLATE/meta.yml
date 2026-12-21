@@ -1,5 +1,5 @@
 name: Starter Template
-desc: Minimal runnable TIC-80 starter cartridge for new Romakase games.
+desc: Playable LÖVE starter for new Romakase games.
 genre: Arcade
 players: "1"
 developer: Romakase

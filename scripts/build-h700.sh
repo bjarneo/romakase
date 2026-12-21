@@ -126,7 +126,6 @@ stage_repo() {
         "
       }
 
-      build_as_builder libretro-tic80
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
       build_as_builder romakase-games

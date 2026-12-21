@@ -28,4 +28,4 @@ python squashfs-tools zstd
 ttf-jetbrains-mono terminus-font
 
 # Local [romakase] repo (out/h700/repo)
-romakase-ui libretro-tic80 romakase-configgen romakase-theme romakase-games
+romakase-ui romakase-configgen romakase-theme romakase-games

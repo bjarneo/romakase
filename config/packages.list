@@ -32,4 +32,4 @@ squashfs-tools zstd
 ttf-jetbrains-mono terminus-font
 
 # Local [romakase] repo (packages/)
-romakase-ui libretro-tic80 romakase-configgen romakase-theme romakase-games
+romakase-ui romakase-configgen romakase-theme romakase-games

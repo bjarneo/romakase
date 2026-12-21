@@ -3,7 +3,7 @@
 # (/usr/bin/romakase-configgen) is provided by romakase-ui.
 pkgname=romakase-configgen
 pkgver=1.0.0
-pkgrel=4
+pkgrel=5
 pkgdesc="Romakase omakase defaults and RetroArch config generator data"
 arch=('any')
 url="https://github.com/romakase/romakase"
