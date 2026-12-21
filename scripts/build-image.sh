@@ -65,7 +65,7 @@ log "mksquashfs (zstd level ${SFS_LEVEL:-15})"
 mkdir -p "$OUT"
 rm -f "$SFS"
 mksquashfs "$ROOTFS" "$SFS" -noappend -quiet -no-progress \
-  -comp zstd -Xcompression-level "${SFS_LEVEL:-15}" -b 1M \
+  -comp zstd -Xcompression-level "${SFS_LEVEL:-15}" -b 256K \
   -wildcards -e 'boot/*' 'var/cache/pacman/pkg/*' 'var/lib/pacman/sync/*' 'tmp/*' 'run/*'
 
 sfs_bytes=$(stat -c %s "$SFS")

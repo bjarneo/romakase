@@ -116,6 +116,17 @@ chmod 0755 /home/romakase
 install -d -m 0700 /etc/NetworkManager/system-connections /var/lib/bluetooth /etc/ssh/host_keys
 install -d -m 0755 /userdata
 
+# Pre-generate ES-DE system files so romakase-userdata-init doesn't spawn
+# python3 on every boot's critical path before getty@tty1.
+/usr/local/bin/romakase-configgen --es-systems --output /usr/share/romakase/es_systems.xml
+python3 -c 'import yaml; print("\n".join((yaml.safe_load(open("/usr/share/romakase/defaults.yml")).get("systems") or {}).keys()))' \
+  >/usr/share/romakase/systems.list
+
+# Grant CAP_SYS_NICE to gamescope for real-time compositor/compute scheduling.
+if [[ -x /usr/bin/gamescope ]]; then
+  setcap cap_sys_nice=eip /usr/bin/gamescope
+fi
+
 mkinitcpio -P
 rm -f /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
 EOF
@@ -129,7 +140,8 @@ systemctl --root="$ROOTFS" enable \
 # The root is reset every boot, so "first boot" would be every boot.
 # sshd/smb are started by romakase-system-setup when enabled in romakase.conf;
 # host keys are generated on SHARE by the sshd.service drop-in.
-systemctl --root="$ROOTFS" mask systemd-firstboot.service sshdgenkeys.service
+# Never stall offline boots waiting for a network link.
+systemctl --root="$ROOTFS" mask systemd-firstboot.service sshdgenkeys.service NetworkManager-wait-online.service
 systemctl --root="$ROOTFS" --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
 
 # Empty machine-id: systemd generates a transient one each boot.

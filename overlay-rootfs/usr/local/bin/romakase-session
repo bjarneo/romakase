@@ -18,6 +18,9 @@ GRACE=20
 setting="$(sed -nE 's/^[[:space:]]*system\.gamescope[[:space:]]*=[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/p' "$CONF" 2>/dev/null | tail -n1)"
 
 if [[ ! "$setting" =~ ^(0|false|no|off)$ && ! -e "$STAMP" ]] && command -v gamescope >/dev/null; then
+  # Wait briefly for udev to finish probing DRM/KMS drivers (since kms is
+  # loaded from SquashFS after switch_root rather than bundled in initramfs).
+  udevadm settle --timeout=3 2>/dev/null || true
   export ROMAKASE_DISPLAY=gamescope
   start=$SECONDS
   gamescope -f -- es-de >"$RUN/gamescope.log" 2>&1

@@ -50,8 +50,12 @@ global:
     video_fullscreen: "true"
     video_vsync: "true"
     video_threaded: "false"
+    video_max_swapchain_images: "2"
+    video_hard_sync: "true"
+    video_hard_sync_frames: "0"
+    video_shader_watch_files: "false"
     audio_driver: pipewire
-    audio_latency: "64"
+    audio_latency: "48"
     input_joypad_driver: sdl2
     input_autodetect_enable: "true"
     menu_driver: ozone

@@ -14,12 +14,21 @@ install -d -o romakase -g romakase \
   "$U/system/retroarch"
 install -d -m 0700 "$U/system/nm-connections" "$U/system/bluetooth" "$U/system/ssh"
 
-# One ROM folder per configured system.
-python3 - <<'EOF' | while read -r sys; do install -d -o romakase -g romakase "$U/roms/$sys"; done
-import yaml
-for name in (yaml.safe_load(open("/usr/share/romakase/defaults.yml")).get("systems") or {}):
-    print(name)
-EOF
+# One ROM folder per configured system (precomputed at build time to avoid
+# spawning python3 on the boot critical path).
+missing_roms=()
+if [[ -f /usr/share/romakase/systems.list ]]; then
+  while IFS= read -r sys; do
+    [[ -n "$sys" && ! -d "$U/roms/$sys" ]] && missing_roms+=("$U/roms/$sys")
+  done </usr/share/romakase/systems.list
+else
+  while IFS= read -r sys; do
+    [[ -n "$sys" && ! -d "$U/roms/$sys" ]] && missing_roms+=("$U/roms/$sys")
+  done < <(python3 -c 'import yaml; print("\n".join((yaml.safe_load(open("/usr/share/romakase/defaults.yml")).get("systems") or {}).keys()))')
+fi
+if ((${#missing_roms[@]})); then
+  install -d -o romakase -g romakase "${missing_roms[@]}"
+fi
 
 if [[ ! -f "$U/system/romakase.conf" ]]; then
   install -m 0644 -o romakase -g romakase /usr/share/romakase/romakase.conf "$U/system/romakase.conf"
@@ -31,9 +40,16 @@ if [[ ! -f "$U/system/es-de/settings/es_settings.xml" ]]; then
 fi
 
 if [[ ! -f "$SYSTEMS_XML" ]] || grep -q 'Managed by romakase-configgen' "$SYSTEMS_XML"; then
-  /usr/local/bin/romakase-configgen --es-systems --output "$SYSTEMS_XML.new"
-  chown "$OWNER" "$SYSTEMS_XML.new"
-  mv "$SYSTEMS_XML.new" "$SYSTEMS_XML"
+  if [[ -f /usr/share/romakase/es_systems.xml ]]; then
+    if ! cmp -s /usr/share/romakase/es_systems.xml "$SYSTEMS_XML" 2>/dev/null; then
+      install -m 0644 -o romakase -g romakase /usr/share/romakase/es_systems.xml "$SYSTEMS_XML.new"
+      mv "$SYSTEMS_XML.new" "$SYSTEMS_XML"
+    fi
+  else
+    /usr/local/bin/romakase-configgen --es-systems --output "$SYSTEMS_XML.new"
+    chown "$OWNER" "$SYSTEMS_XML.new"
+    mv "$SYSTEMS_XML.new" "$SYSTEMS_XML"
+  fi
 fi
 
 if [[ ! -f "$U/readme.txt" ]]; then

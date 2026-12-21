@@ -15,17 +15,21 @@ romakase_mount_handler() {
   boot_dev=""
   i=0
 
-  while [ "$i" -lt 30 ]; do
+  while [ "$i" -lt 150 ]; do
+    if [ -b /dev/disk/by-label/ROMAKASE ]; then
+      boot_dev="/dev/disk/by-label/ROMAKASE"
+      break
+    fi
     boot_dev="$(blkid -L ROMAKASE 2>/dev/null || true)"
     [ -n "$boot_dev" ] && break
-    sleep 0.5
+    sleep 0.1
     i=$((i + 1))
   done
 
   [ -n "$boot_dev" ] || { echo "ROMAKASE partition not found"; launch_interactive_shell; }
 
   mkdir -p /run/romakase/boot /run/romakase/lower /run/romakase/rw
-  mount -t vfat -o ro "$boot_dev" /run/romakase/boot
+  mount -t vfat -o ro,noatime "$boot_dev" /run/romakase/boot
 
   sfs_name="romakase.sfs"
   case " $(cat /proc/cmdline) " in
