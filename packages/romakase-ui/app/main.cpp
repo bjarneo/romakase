@@ -193,7 +193,7 @@ int main(int argc, char** argv) {
         renderer.begin_frame(dw, dh, ui.active_scheme().bg);
         fonts.set_dpi_scale(renderer.dpi_scale());
         ui.render(1.4);
-        glFinish();
+        renderer.end_frame();
         bool ok = renderer.save_screenshot(screenshot_path);
         textures.clear();
         SDL_GL_DeleteContext(gl_ctx);
@@ -226,19 +226,22 @@ int main(int argc, char** argv) {
         prev_ticks = now_ticks;
 
         bool had_activity = input.poll(now_sec, actions);
-        textures.pump_uploads(2);
+        textures.pump_uploads(4);
 
         rk::LaunchRequest launch_req;
         running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req);
         if (!running) break;
 
         if (!launch_req.rom_path.empty()) {
+            // Flush any debounced state before handing control to RetroArch.
+            ui.flush_state();
             // Release controllers and audio device while RetroArch owns the display.
             audio.suspend();
             input.close_controllers();
             int dw = 0, dh = 0;
             SDL_GL_GetDrawableSize(window, &dw, &dh);
             renderer.begin_frame(dw, dh, rk::Color{0.0f, 0.0f, 0.0f, 1.0f});
+            renderer.end_frame();
             SDL_GL_SwapWindow(window);
 
             rk::launch_game_blocking(paths.configgen_bin, launch_req.system_id, launch_req.rom_path);
@@ -258,17 +261,21 @@ int main(int argc, char** argv) {
         renderer.begin_frame(dw, dh, ui.active_scheme().bg);
         fonts.set_dpi_scale(renderer.dpi_scale());
         ui.render(now_sec);
+        renderer.end_frame();
         SDL_GL_SwapWindow(window);
 
-        // Save power when dimmed by screensaver.
-        if (ui.is_screensaver_active() && !ui.is_animating()) {
-            SDL_Delay(150);
-        } else if (!ui.is_animating()) {
-            // Pixel field animates smoothly at ~30 fps when idle without wasting GPU/CPU.
-            SDL_Delay(16);
+        // Event-driven idle pacing: wakes immediately on any button/key event (0ms added
+        // input latency) while keeping idle CPU/GPU power low.
+        if (!ui.is_animating()) {
+            int wait_ms = ui.is_screensaver_active() ? 150 : 32;
+            SDL_Event ev;
+            if (SDL_WaitEventTimeout(&ev, wait_ms)) {
+                SDL_PushEvent(&ev);
+            }
         }
     }
 
+    ui.flush_state();
     audio.shutdown();
     textures.clear();
     SDL_GL_DeleteContext(gl_ctx);

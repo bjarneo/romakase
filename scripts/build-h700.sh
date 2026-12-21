@@ -27,7 +27,7 @@
 #   TFA_TAG          ARM Trusted Firmware git tag (default: v2.12.0)
 #   FORCE=1          rebuild local packages even when up to date
 #   SFS_LEVEL        zstd level for SquashFS (default: 19)
-#   IMG_LEVEL        zstd level for .img.zst (default: 15)
+#   IMG_LEVEL        zstd level for .img.zst (default: 19)
 #   NO_ZST=1         skip compressing the disk image
 #
 set -euo pipefail
@@ -95,7 +95,9 @@ stage_repo() {
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
         base-devel cmake pkgconf git python python-yaml \
-        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile >/dev/null
+        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile \
+        wayland wayland-protocols alsa-lib dbus fontconfig libdrm \
+        libpipewire libpulse libxkbcommon openssl xz zlib >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/h700/repo
@@ -126,6 +128,7 @@ stage_repo() {
         "
       }
 
+      build_as_builder retroarch
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
       build_as_builder romakase-games
@@ -230,7 +233,19 @@ stage_rootfs() {
       rm -f "$ROOTFS/etc/mkinitcpio.d/linux.preset"
       chmod 0750 "$ROOTFS/etc/sudoers.d"
       chmod 0440 "$ROOTFS/etc/sudoers.d/romakase"
-      chmod 0755 "$ROOTFS"/usr/local/bin/*
+      find "$ROOTFS/usr/local/bin" -maxdepth 1 -type f -exec chmod 0755 {} +
+
+      # Unpack stock zstd-compressed firmware before custom-kernel overlay and
+      # early-boot FILES discovery so rtw8821c_fw.bin is unpacked and SquashFS
+      # solid-compresses firmware in shared blocks.
+      if [[ -d "$ROOTFS/usr/lib/firmware" ]]; then
+        find "$ROOTFS/usr/lib/firmware" -type f -name "*.zst" -print0 | xargs -0 -r -n 256 zstd -d -q -f --rm -T0
+        while IFS= read -r -d "" ln; do
+          target="$(readlink "$ln")"
+          rm -f "$ln" "${ln%.zst}"
+          ln -s "${target%.zst}" "${ln%.zst}"
+        done < <(find "$ROOTFS/usr/lib/firmware" -type l -name "*.zst" -print0)
+      fi
 
       # Optional custom H700 kernel (e.g. ROCKNIX mainline-track DE33/panel kernel)
       if [[ -d /custom-kernel ]]; then
@@ -304,12 +319,71 @@ install -d -m 0755 /userdata
 awk '\''/^systems:/{s=1;next} s && /^[^ ]/{s=0} s && /^  [A-Za-z0-9_-]+:/{sub(/^  /,"");sub(/:.*/,"");print}'\'' \
   /usr/share/romakase/defaults.yml >/usr/share/romakase/systems.list
 
+if [[ -d /usr/share/retroarch/assets/ozone ]]; then
+  ln -sf /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf /usr/share/retroarch/assets/ozone/regular.ttf
+  ln -sf /usr/share/fonts/TTF/JetBrainsMono-Bold.ttf /usr/share/retroarch/assets/ozone/bold.ttf
+fi
+
+unpack_zst_tree() {
+  local base="$1" suffix="$2" ln target
+  [[ -d "$base" ]] || return 0
+  find "$base" -type f -name "*$suffix" -print0 | xargs -0 -r -n 256 zstd -d -q -f --rm -T0
+  while IFS= read -r -d "" ln; do
+    target="$(readlink "$ln")"
+    rm -f "$ln" "${ln%.zst}"
+    ln -s "${target%.zst}" "${ln%.zst}"
+  done < <(find "$base" -type l -name "*$suffix" -print0)
+}
+
+# Prune enterprise/PCIe storage drivers BEFORE mkinitcpio.
+for d in /usr/lib/modules/*/; do
+  rm -rf \
+    "$d/kernel/drivers/firewire" \
+    "$d/kernel/drivers/memstick" \
+    "$d/kernel/drivers/nvdimm" \
+    "$d/kernel/drivers/ata" \
+    "$d/kernel/drivers/message" \
+    "$d/kernel/drivers/nvme/target" \
+    "$d/kernel/drivers/nvme/host"/nvme-{rdma,fc,tcp,fcloop}.ko* \
+    "$d/kernel/drivers/block"/{rbd.ko*,drbd,rnbd} \
+    "$d/kernel/drivers/scsi"/{qla2xxx,qla4xxx,qedf,qedi,bfa,lpfc,fcoe,bnx2fc,bnx2i,cxgbi,be2iscsi,csiostor,aic7xxx,aic94xx,esas2r,hpsa,isci,megaraid,mpt3sas,myrb,myrs,pm8001,pmcraid,smartpqi,aacraid,arcmsr,3w-*,elx,fnic,ibmvscsi,ipr,ips,mvsas,pcmcia,qlogicfas*,snic,sym53c8xx_2}
+done
+
+unpack_zst_tree /usr/lib/modules .ko.zst
 for d in /usr/lib/modules/*/; do
   depmod -a "$(basename "$d")"
 done
 
 mkinitcpio -P
 rm -f /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
+
+# Drop kernel modules impossible on an Allwinner H700 handheld.
+for d in /usr/lib/modules/*/; do
+  rm -rf \
+    "$d/kernel/drivers/accel" \
+    "$d/kernel/drivers/media" \
+    "$d/kernel/drivers/infiniband" \
+    "$d/kernel/drivers/iio" \
+    "$d/kernel/drivers/isdn" \
+    "$d/kernel/drivers/atm" \
+    "$d/kernel/drivers/comedi" \
+    "$d/kernel/drivers/fpga" \
+    "$d/kernel/drivers/target" \
+    "$d/kernel/sound/firewire" \
+    "$d/kernel/drivers/gpu/drm"/{amd,nouveau,radeon,etnaviv,freedreno,lima,mediatek,meson,mxsfb,nouveau,pl111,rockchip,tegra,tidss,vc4,v3d,virtio,vmwgfx,qxl,bochs,cirrus,mgag200,ast,hisilicon,hyperv,udl,vkms,xen} \
+    "$d/kernel/drivers/net"/{wwan,can,arcnet,fddi,hamradio,hippi,plip,ppp,slip,wan,dsa} \
+    "$d/kernel/drivers/net/wireless"/{intel,ath,mediatek,marvell,intersil,atmel,admtek,cisco,microchip,morsemicro,nxp,purelifi,quantenna,rsi,silabs,st,ti,virtual,zydas} \
+    "$d/kernel/drivers/net/ethernet" \
+    "$d/kernel/net"/{tipc,sctp,rxrpc,batman-adv,ceph,dccp,l2tp,mpls,nfc,openvswitch,rds,rose,9p} \
+    "$d/kernel/fs"/{btrfs,xfs,ceph,gfs2,ocfs2,bcachefs,jfs,nilfs2,orangefs,nfsd,afs,ubifs,zonefs,omfs,romfs,ufs,f2fs} \
+    "$d/kernel/fs/smb/server"
+  depmod -a "$(basename "$d")"
+done
+
+find /usr/lib/firmware -xtype l -delete
+
+rm -f /usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,addr2line,c++filt,elfedit,size,strings} \
+  /usr/lib/libbfd-*.so /usr/lib/libopcodes-*.so /usr/lib/libctf*.so* /usr/lib/libsframe*.so*
 CHROOT
       umount "$ROOTFS"
 
@@ -318,14 +392,18 @@ CHROOT
         NetworkManager.service bluetooth.service systemd-timesyncd.service \
         romakase-firstboot-grow.service romakase-userdata-init.service \
         romakase-system-setup.service romakase-h700-hwinit.service romakase-h700-keys.service
-      systemctl --root="$ROOTFS" mask systemd-firstboot.service sshdgenkeys.service NetworkManager-wait-online.service
+      systemctl --root="$ROOTFS" mask \
+        systemd-firstboot.service sshdgenkeys.service NetworkManager-wait-online.service \
+        systemd-journal-flush.service systemd-update-utmp.service
       systemctl --root="$ROOTFS" --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
       : >"$ROOTFS/etc/machine-id"
 
       rm -rf "$ROOTFS"/var/cache/pacman/pkg/* "$ROOTFS"/var/lib/pacman/sync/* \
         "$ROOTFS"/var/log/* "$ROOTFS"/tmp/* "$ROOTFS"/root/.cache \
-        "$ROOTFS"/usr/share/i18n/* "$ROOTFS"/usr/lib/initcpio
+        "$ROOTFS"/usr/share/i18n/* "$ROOTFS"/usr/lib/initcpio \
+        "$ROOTFS"/usr/lib/udev/hwdb.d
       find "$ROOTFS/usr/lib" -name "*.a" -delete
+      find "$ROOTFS/usr/lib"/python3.* -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
 
       usr_ns="$(stat -c %.9Y "$ROOTFS/usr")"
       usr_ns="${usr_ns/./}"
@@ -351,7 +429,7 @@ stage_image() {
     -v romakase-h700-work:/work \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     -e BOARD_DTB="$BOARD_DTB" -e H700_BOARD="$H700_BOARD" \
-    -e SFS_LEVEL="${SFS_LEVEL:-19}" -e IMG_LEVEL="${IMG_LEVEL:-15}" \
+    -e SFS_LEVEL="${SFS_LEVEL:-19}" -e IMG_LEVEL="${IMG_LEVEL:-19}" \
     -e NO_ZST="${NO_ZST:-0}" \
     "$X86_BUILDER_IMG" bash -euo pipefail -c '
       pacman -Syy --noconfirm >/dev/null
@@ -420,9 +498,9 @@ stage_image() {
         fi
       fi
 
-      OPTIONS="console=ttyS0,115200 console=tty1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto"
+      OPTIONS="console=ttyS0,115200 console=tty1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto nowatchdog"
       cat >"$STAGE/boot/extlinux/extlinux.conf" <<EOF
-TIMEOUT 10
+TIMEOUT 1
 DEFAULT romakase
 
 LABEL romakase

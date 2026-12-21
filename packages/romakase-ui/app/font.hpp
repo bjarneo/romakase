@@ -8,6 +8,7 @@
 #include FT_FREETYPE_H
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace rk {
 
@@ -73,26 +74,32 @@ private:
 
     struct FontAtlas {
         GLuint tex = 0;
-        int width = 1024;
-        int height = 1024;
+        int width = 512;
+        int height = 512;
         int pen_x = 1;
         int pen_y = 1;
         int row_h = 0;
         int pixel_size = 24;
+        int face_idx = 0;
         float ascender = 0;
         float descender = 0;
         FT_Face face = nullptr;
         std::unordered_map<uint32_t, Glyph> glyphs;
     };
 
-    FontAtlas* get_atlas(FontWeight weight, int physical_px);
-    const Glyph* get_glyph(FontAtlas& atlas, uint32_t codepoint);
+    void ensure_face_px(FT_Face face, int physical_px);
+    FontAtlas* get_atlas(FontWeight weight, int physical_px, GlRenderer* renderer = nullptr);
+    const Glyph* get_glyph(FontAtlas& atlas, uint32_t codepoint, GlRenderer* renderer = nullptr);
+    float prepare_glyphs(FontAtlas& atlas, float inv_scale, const std::string& utf8,
+                         float max_width, GlRenderer* renderer);
     static uint32_t next_utf8(const std::string& s, size_t& i);
 
     FT_Library ft_ = nullptr;
     FT_Face faces_[3] = {nullptr, nullptr, nullptr};
+    int face_px_[3] = {0, 0, 0};
     float dpi_scale_ = 1.0f;
     std::unordered_map<uint64_t, FontAtlas> atlases_;
+    std::vector<const Glyph*> scratch_glyphs_;
 };
 
 } // namespace rk

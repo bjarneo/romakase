@@ -61,7 +61,7 @@ The steps below apply to PCs.
 You need:
 
 - An x86_64 PC that boots in UEFI mode.
-- A USB stick, SSD or other drive of at least 4610 MiB. Romakase erases it.
+- A USB stick, SSD or other drive of at least 2562 MiB. Romakase erases it.
 - Your own games (ROM files) and, for some systems, BIOS files.
 
 > **Romakase never ships commercial ROMs or BIOS files.** Use games you own, or
@@ -354,7 +354,7 @@ It prints the resolved RetroArch config and the command it would run.
 
 | Partition | Label | Size | Format | Contents |
 |---|---|---|---|---|
-| 1 | `ROMAKASE` | 4096 MiB | FAT32, EFI system partition | boot loader, kernel, initramfs, `romakase.sfs`, their `.prev` copies, optional `overlay.tar.zst` |
+| 1 | `ROMAKASE` | 2048 MiB | FAT32, EFI system partition | boot loader, kernel, initramfs, `romakase.sfs`, their `.prev` copies, optional `overlay.tar.zst` |
 | 2 | `SHARE` | 512 MiB, grows on first boot | ext4 | your data, mounted at `/userdata` |
 
 The EFI system partition (ESP) is the partition that UEFI firmware reads to
@@ -570,8 +570,8 @@ works inside containers.
 | `FORCE=1` | rebuild packages that are already in `out/repo` |
 | `ROMAKASE_WORK` | scratch folder (default: `work/`) |
 | `ROMAKASE_VERSION` | version string (default: snapshot date + git revision) |
-| `SFS_LEVEL` | zstd level for `romakase.sfs` (default: 15) |
-| `IMG_LEVEL` | zstd level for the `.img.zst` (default: 12) |
+| `SFS_LEVEL` | zstd level for `romakase.sfs` (default: 19) |
+| `IMG_LEVEL` | zstd level for the `.img.zst` (default: 19) |
 | `NO_ZST=1` | skip compressing the disk image |
 
 To rebuild only some packages, pass their names:

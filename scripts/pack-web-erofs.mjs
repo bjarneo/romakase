@@ -58,13 +58,13 @@ if (!existsSync(BOOT_TAR) || !existsSync(COLD_TAR)) {
 }
 
 rmSync(EROFS_PATH, { force: true });
-console.log("[pack] Pass 1: compressing boot.tar -> romakase.erofs (-zzstd,9)...");
-execFileSync(MKFS_EROFS, ["--tar=f", "-zzstd,9", "-d1", "-L", "kwroot", EROFS_PATH, BOOT_TAR], { stdio: "inherit" });
+console.log("[pack] Pass 1: compressing boot.tar -> romakase.erofs (-zzstd,19)...");
+execFileSync(MKFS_EROFS, ["--tar=f", "-zzstd,19", "-d1", "-L", "kwroot", EROFS_PATH, BOOT_TAR], { stdio: "inherit" });
 const pass1Size = statSync(EROFS_PATH).size;
 console.log(`[pack] Pass 1 size: ${(pass1Size / 1048576).toFixed(1)} MiB`);
 
-console.log("[pack] Pass 2: appending cold.tar (--incremental=data -zzstd,9)...");
-const r2 = spawnSync(MKFS_EROFS, ["--tar=f", "--incremental=data", "-zzstd,9", "-L", "kwroot", EROFS_PATH, COLD_TAR], {
+console.log("[pack] Pass 2: appending cold.tar (--incremental=data -zzstd,19)...");
+const r2 = spawnSync(MKFS_EROFS, ["--tar=f", "--incremental=data", "-zzstd,19", "-L", "kwroot", EROFS_PATH, COLD_TAR], {
   encoding: "utf8",
   maxBuffer: 128 * 1024 * 1024,
 });

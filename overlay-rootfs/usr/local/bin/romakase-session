@@ -18,9 +18,12 @@ GRACE=20
 setting="$(sed -nE 's/^[[:space:]]*system\.gamescope[[:space:]]*=[[:space:]]*"?([^"]*)"?[[:space:]]*$/\1/p' "$CONF" 2>/dev/null | tail -n1)"
 
 if [[ ! "$setting" =~ ^(0|false|no|off)$ && ! -e "$STAMP" ]] && command -v gamescope >/dev/null; then
-  # Wait briefly for udev to finish probing DRM/KMS drivers (since kms is
-  # loaded from SquashFS after switch_root rather than bundled in initramfs).
-  udevadm settle --timeout=3 2>/dev/null || true
+  # Wait for a DRM card node rather than blocking on unrelated udev probes
+  # (Linux 7.x simpledrm handoff may leave the active GPU on card1).
+  for _ in $(seq 1 60); do
+    compgen -G "/dev/dri/card[0-9]*" >/dev/null && break
+    sleep 0.05
+  done
   export ROMAKASE_DISPLAY=gamescope
   start=$SECONDS
   gamescope -f -- romakase-ui >"$RUN/gamescope.log" 2>&1
@@ -34,4 +37,6 @@ if [[ ! "$setting" =~ ^(0|false|no|off)$ && ! -e "$STAMP" ]] && command -v games
 fi
 
 export ROMAKASE_DISPLAY=cage
+# Force native Wayland so wlroots does not spawn Xwayland (saves ~62 MiB RAM).
+export SDL_VIDEODRIVER=wayland
 exec cage -d -s -- romakase-ui >"$RUN/cage.log" 2>&1

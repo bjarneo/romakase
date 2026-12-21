@@ -1,7 +1,7 @@
 # Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-ui
 pkgver=1.0.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Native SDL2 and OpenGL ES 3.0 console frontend, configgen, and web drop server for Romakase"
 arch=('x86_64' 'aarch64')
 url="https://github.com/bjarneo/romakase"
@@ -25,10 +25,19 @@ build() {
   cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
     -B "$srcdir/build" -S "$startdir"
   cmake --build "$srcdir/build" --parallel "$(nproc)"
+
+  if [[ "$CARCH" == "aarch64" ]]; then
+    cc $CFLAGS $LDFLAGS -O2 -Wall -Wextra \
+      "$startdir/h700_keys.c" -o "$srcdir/romakase-h700-keys"
+  fi
 }
 
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
   ln -s romakase-ui "$pkgdir/usr/bin/romakase-configgen"
   ln -s romakase-ui "$pkgdir/usr/bin/romakase-webdrop"
+
+  if [[ "$CARCH" == "aarch64" ]]; then
+    install -Dm755 "$srcdir/romakase-h700-keys" "$pkgdir/usr/bin/romakase-h700-keys"
+  fi
 }

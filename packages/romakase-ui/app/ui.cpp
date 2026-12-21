@@ -296,7 +296,8 @@ void RomakaseUi::select_system(int new_index, int delta_hint) {
         audio_.play_sfx(SfxKind::Move);
     }
     state_.last_system = systems_[selected_sys_].def.id;
-    state_.save(paths_.state_path);
+    state_dirty_ = true;
+    state_dirty_since_ = last_activity_;
     rebuild_game_filter();
 }
 
@@ -978,13 +979,24 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
     float target_dim = idle_timeout ? 0.72f : 0.0f;
     screensaver_dim_ += (target_dim - screensaver_dim_) * std::min(1.0f, static_cast<float>(dt_sec) * 3.0f);
 
+    if (state_dirty_ && (now_sec - state_dirty_since_) >= 1.5) {
+        flush_state();
+    }
+
     return true;
+}
+
+void RomakaseUi::flush_state() {
+    if (!state_dirty_) return;
+    state_.save(paths_.state_path);
+    state_dirty_ = false;
 }
 
 void RomakaseUi::on_game_returned(const LaunchRequest& req) {
     std::int64_t now_epoch = static_cast<std::int64_t>(std::time(nullptr));
     state_.record_play(req.system_id, req.rom_filename, now_epoch);
     state_.save(paths_.state_path);
+    state_dirty_ = false;
     rescan_library();
 }
 
@@ -1038,11 +1050,18 @@ void RomakaseUi::render_top_bar(double now_sec) {
     fonts_.draw_text(renderer_, FontWeight::Bold, 28, section, margin + 68 + 12 * boost, y, sc.bright_fg);
 
     std::time_t t = std::time(nullptr);
-    std::tm tm{};
-    localtime_r(&t, &tm);
-    char clock_buf[32]{};
-    std::strftime(clock_buf, sizeof(clock_buf), vw < 1260 && boost > 0 ? "%H:%M" : "%a %d %b  %H:%M", &tm);
-    fonts_.draw_text(renderer_, FontWeight::Medium, 25, clock_buf, vw / 2, y, sc.fg, TextAlign::Center);
+    std::int64_t minute = static_cast<std::int64_t>(t) / 60;
+    const bool compact_clock = (vw < 1260 && boost > 0);
+    if (minute != clock_minute_ || compact_clock != clock_compact_) {
+        clock_minute_ = minute;
+        clock_compact_ = compact_clock;
+        std::tm tm{};
+        localtime_r(&t, &tm);
+        char clock_buf[32]{};
+        std::strftime(clock_buf, sizeof(clock_buf), compact_clock ? "%H:%M" : "%a %d %b  %H:%M", &tm);
+        clock_str_ = clock_buf;
+    }
+    fonts_.draw_text(renderer_, FontWeight::Medium, 25, clock_str_, vw / 2, y, sc.fg, TextAlign::Center);
 
     float right = vw - margin;
     if (battery_pct_ >= 0) {

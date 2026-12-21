@@ -4,7 +4,7 @@ After=systemd-udevd.service romakase-h700-hwinit.service
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/romakase-h700-keys
+ExecStart=/usr/bin/romakase-h700-keys
 Restart=on-failure
 RestartSec=3
 

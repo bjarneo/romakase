@@ -27,7 +27,7 @@ struct Texture {
     int height = 0;
 };
 
-bool decode_image_file(const std::string& path, DecodedImage& out);
+bool decode_image_file(const std::string& path, DecodedImage& out, int max_dim = 0);
 bool write_png_rgba(const std::string& path, int width, int height, const uint8_t* rgba, bool flip_y);
 
 class TextureCache {

@@ -9,7 +9,9 @@ namespace fs = std::filesystem;
 
 namespace rk {
 
-FontManager::FontManager() = default;
+FontManager::FontManager() {
+    scratch_glyphs_.reserve(128);
+}
 
 FontManager::~FontManager() {
     for (auto& [k, a] : atlases_) {
@@ -77,6 +79,21 @@ void FontManager::set_dpi_scale(float scale) {
     dpi_scale_ = std::clamp(scale, 0.25f, 3.0f);
 }
 
+void FontManager::ensure_face_px(FT_Face face, int physical_px) {
+    int idx = -1;
+    for (int i = 0; i < 3; ++i) {
+        if (faces_[i] == face) {
+            idx = i;
+            break;
+        }
+    }
+    if (idx >= 0 && face_px_[idx] == physical_px) return;
+    FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(physical_px));
+    for (int i = 0; i < 3; ++i) {
+        if (faces_[i] == face) face_px_[i] = physical_px;
+    }
+}
+
 uint32_t FontManager::next_utf8(const std::string& s, size_t& i) {
     unsigned char c = static_cast<unsigned char>(s[i]);
     if (c < 0x80) {
@@ -99,7 +116,7 @@ uint32_t FontManager::next_utf8(const std::string& s, size_t& i) {
     return cp;
 }
 
-FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_px) {
+FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_px, GlRenderer* renderer) {
     physical_px = std::clamp(physical_px, 10, 144);
     int w_idx = static_cast<int>(weight);
     uint64_t key = (static_cast<uint64_t>(w_idx) << 32) | static_cast<uint64_t>(physical_px);
@@ -111,12 +128,19 @@ FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_p
 
     FontAtlas atlas;
     atlas.face = face;
+    atlas.face_idx = w_idx;
     atlas.pixel_size = physical_px;
-    FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(physical_px));
+    // Compact atlas sizes: 512x512 (256 KiB) for <= 36px, 1024x512 (512 KiB) for display titles.
+    atlas.width = (physical_px > 36) ? 1024 : 512;
+    atlas.height = 512;
+
+    ensure_face_px(face, physical_px);
     atlas.ascender = static_cast<float>(face->size->metrics.ascender) / 64.0f;
     atlas.descender = static_cast<float>(face->size->metrics.descender) / 64.0f;
 
+    if (renderer) renderer->flush_batch();
     glGenTextures(1, &atlas.tex);
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas.tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     std::vector<uint8_t> zeros(static_cast<size_t>(atlas.width) * static_cast<size_t>(atlas.height), 0);
@@ -126,16 +150,17 @@ FontManager::FontAtlas* FontManager::get_atlas(FontWeight weight, int physical_p
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glBindTexture(GL_TEXTURE_2D, 0);
+    if (renderer) renderer->invalidate_texture_binding();
 
     auto [inserted, _] = atlases_.emplace(key, std::move(atlas));
     return &inserted->second;
 }
 
-const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t codepoint) {
+const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t codepoint, GlRenderer* renderer) {
     auto it = atlas.glyphs.find(codepoint);
     if (it != atlas.glyphs.end()) return &it->second;
 
-    FT_Set_Pixel_Sizes(atlas.face, 0, static_cast<FT_UInt>(atlas.pixel_size));
+    ensure_face_px(atlas.face, atlas.pixel_size);
     if (FT_Load_Char(atlas.face, codepoint, FT_LOAD_RENDER) != 0) {
         if (codepoint != '?' && FT_Load_Char(atlas.face, '?', FT_LOAD_RENDER) != 0) return nullptr;
     }
@@ -154,11 +179,14 @@ const FontManager::Glyph* FontManager::get_glyph(FontAtlas& atlas, uint32_t code
     }
 
     if (bw > 0 && bh > 0) {
+        if (renderer) renderer->flush_batch();
+        glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, atlas.tex);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexSubImage2D(GL_TEXTURE_2D, 0, atlas.pen_x, atlas.pen_y, bw, bh,
                         GL_RED, GL_UNSIGNED_BYTE, slot->bitmap.buffer);
         glBindTexture(GL_TEXTURE_2D, 0);
+        if (renderer) renderer->invalidate_texture_binding();
     }
 
     Glyph g;
@@ -207,19 +235,26 @@ float FontManager::measure_width(FontWeight weight, float virtual_px, const std:
 
 std::string FontManager::ellipsize(FontWeight weight, float virtual_px, const std::string& utf8, float max_width) {
     if (max_width <= 0.0f) return utf8;
-    if (measure_width(weight, virtual_px, utf8) <= max_width) return utf8;
-
-    const std::string dots = "...";
-    float dots_w = measure_width(weight, virtual_px, dots);
-    if (dots_w >= max_width) return dots;
-
     int phys = pixel_size(virtual_px);
     FontAtlas* atlas = get_atlas(weight, phys);
     if (!atlas) return utf8;
     float inv_scale = 1.0f / dpi_scale_;
 
-    float w = 0.0f;
+    float total_w = 0.0f;
     size_t i = 0;
+    while (i < utf8.size()) {
+        uint32_t cp = next_utf8(utf8, i);
+        const Glyph* g = get_glyph(*atlas, cp);
+        if (g) total_w += g->advance * inv_scale;
+    }
+    if (total_w <= max_width) return utf8;
+
+    const Glyph* dot_g = get_glyph(*atlas, '.');
+    float dots_w = dot_g ? (dot_g->advance * 3.0f * inv_scale) : 0.0f;
+    if (dots_w >= max_width) return "...";
+
+    float w = 0.0f;
+    i = 0;
     size_t last_good = 0;
     while (i < utf8.size()) {
         size_t next_i = i;
@@ -232,7 +267,51 @@ std::string FontManager::ellipsize(FontWeight weight, float virtual_px, const st
         i = next_i;
     }
     while (last_good > 0 && utf8[last_good - 1] == ' ') --last_good;
-    return utf8.substr(0, last_good) + dots;
+    return utf8.substr(0, last_good) + "...";
+}
+
+float FontManager::prepare_glyphs(FontAtlas& atlas, float inv_scale, const std::string& utf8,
+                                  float max_width, GlRenderer* renderer) {
+    scratch_glyphs_.clear();
+    float total_w = 0.0f;
+    size_t i = 0;
+    while (i < utf8.size()) {
+        uint32_t cp = next_utf8(utf8, i);
+        const Glyph* g = get_glyph(atlas, cp, renderer);
+        if (!g) continue;
+        scratch_glyphs_.push_back(g);
+        total_w += g->advance * inv_scale;
+    }
+
+    if (max_width > 0.0f && total_w > max_width) {
+        const Glyph* dot_g = get_glyph(atlas, '.', renderer);
+        float dot_adv = dot_g ? (dot_g->advance * inv_scale) : 0.0f;
+        float dots_w = dot_adv * 3.0f;
+
+        if (dots_w >= max_width || !dot_g) {
+            scratch_glyphs_.clear();
+            total_w = 0.0f;
+            if (dot_g) {
+                for (int k = 0; k < 3; ++k) scratch_glyphs_.push_back(dot_g);
+                total_w = dots_w;
+            }
+            return total_w;
+        }
+
+        const Glyph* space_g = get_glyph(atlas, ' ', renderer);
+        while (!scratch_glyphs_.empty() && total_w + dots_w > max_width) {
+            total_w -= scratch_glyphs_.back()->advance * inv_scale;
+            scratch_glyphs_.pop_back();
+        }
+        while (!scratch_glyphs_.empty() && scratch_glyphs_.back() == space_g) {
+            total_w -= scratch_glyphs_.back()->advance * inv_scale;
+            scratch_glyphs_.pop_back();
+        }
+        for (int k = 0; k < 3; ++k) scratch_glyphs_.push_back(dot_g);
+        total_w += dots_w;
+    }
+
+    return total_w;
 }
 
 void FontManager::draw_text(
@@ -246,13 +325,14 @@ void FontManager::draw_text(
     TextAlign align,
     float max_width) {
     if (utf8.empty()) return;
-    std::string text = max_width > 0.0f ? ellipsize(weight, virtual_px, utf8, max_width) : utf8;
     int phys = pixel_size(virtual_px);
-    FontAtlas* atlas = get_atlas(weight, phys);
+    FontAtlas* atlas = get_atlas(weight, phys, &renderer);
     if (!atlas) return;
 
     float inv_scale = 1.0f / dpi_scale_;
-    float total_w = measure_width(weight, virtual_px, text);
+    float total_w = prepare_glyphs(*atlas, inv_scale, utf8, max_width, &renderer);
+    if (scratch_glyphs_.empty()) return;
+
     float start_x = x;
     if (align == TextAlign::Center) start_x = x - total_w * 0.5f;
     else if (align == TextAlign::Right) start_x = x - total_w;
@@ -261,11 +341,7 @@ void FontManager::draw_text(
     // Align the whole run once. Keep the hinted glyphs at their raster size.
     baseline_y = std::round(baseline_y * dpi_scale_) * inv_scale;
     float pen_x = std::round(start_x * dpi_scale_) * inv_scale;
-    size_t i = 0;
-    while (i < text.size()) {
-        uint32_t cp = next_utf8(text, i);
-        const Glyph* g = get_glyph(*atlas, cp);
-        if (!g) continue;
+    for (const Glyph* g : scratch_glyphs_) {
         if (g->w > 0 && g->h > 0) {
             float gx = pen_x + static_cast<float>(g->bearing_x) * inv_scale;
             float gy = baseline_y - static_cast<float>(g->bearing_y) * inv_scale;
@@ -288,24 +364,20 @@ void FontManager::draw_text_rotated(
     Color color,
     float max_width) {
     if (utf8.empty()) return;
-    std::string text = max_width > 0.0f ? ellipsize(weight, virtual_px, utf8, max_width) : utf8;
     int phys = pixel_size(virtual_px);
-    FontAtlas* atlas = get_atlas(weight, phys);
+    FontAtlas* atlas = get_atlas(weight, phys, &renderer);
     if (!atlas) return;
 
     float inv_scale = 1.0f / dpi_scale_;
-    float total_w = measure_width(weight, virtual_px, text);
+    float total_w = prepare_glyphs(*atlas, inv_scale, utf8, max_width, &renderer);
+    if (scratch_glyphs_.empty()) return;
+
     float cos_a = std::cos(angle_rad);
     float sin_a = std::sin(angle_rad);
-
     float local_baseline = (atlas->ascender + atlas->descender) * 0.5f * inv_scale;
     float local_pen_x = -total_w * 0.5f;
 
-    size_t i = 0;
-    while (i < text.size()) {
-        uint32_t cp = next_utf8(text, i);
-        const Glyph* g = get_glyph(*atlas, cp);
-        if (!g) continue;
+    for (const Glyph* g : scratch_glyphs_) {
         if (g->w > 0 && g->h > 0) {
             float gw = static_cast<float>(g->w) * inv_scale;
             float gh = static_cast<float>(g->h) * inv_scale;

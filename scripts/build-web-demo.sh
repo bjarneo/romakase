@@ -69,7 +69,9 @@ stage_repo() {
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
         base-devel cmake pkgconf git python python-yaml \
-        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile >/dev/null
+        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile \
+        wayland wayland-protocols alsa-lib dbus fontconfig libdrm \
+        libpipewire libpulse libxkbcommon openssl xz zlib >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/web-repo
@@ -100,6 +102,7 @@ stage_repo() {
         "
       }
 
+      build_as_builder retroarch
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
       build_as_builder romakase-games
@@ -146,32 +149,30 @@ SigLevel = Optional TrustAll
 NoExtract = usr/share/doc/* usr/share/man/* usr/share/gtk-doc/* usr/share/info/* usr/include/*
 NoExtract = usr/share/locale/* !usr/share/locale/en_US/* !usr/share/locale/locale.alias
 NoExtract = usr/share/qt6/translations/* usr/share/gir-1.0/* usr/lib/cmake/* usr/lib/pkgconfig/*
-NoExtract = usr/share/retroarch/assets/xmb/*
-NoExtract = usr/share/libretro/shaders/shaders_slang/* !usr/share/libretro/shaders/shaders_slang/crt/crt-easymode.slangp !usr/share/libretro/shaders/shaders_slang/crt/shaders/crt-easymode.slang !usr/share/libretro/shaders/shaders_slang/handheld/lcd3x.slangp !usr/share/libretro/shaders/shaders_slang/handheld/shaders/lcd3x.slang
-NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/oui.txt usr/share/kbd/*
+NoExtract = usr/share/retroarch/assets/xmb/* usr/share/retroarch/assets/ozone/regular.ttf usr/share/retroarch/assets/ozone/bold.ttf
+NoExtract = usr/share/fonts/TTF/JetBrainsMono* !usr/share/fonts/TTF/JetBrainsMono-Regular.ttf !usr/share/fonts/TTF/JetBrainsMono-Medium.ttf !usr/share/fonts/TTF/JetBrainsMono-Bold.ttf
+NoExtract = usr/share/terminfo/* !usr/share/terminfo/x/xterm* !usr/share/terminfo/l/linux !usr/share/terminfo/v/vt100 !usr/share/terminfo/v/vt220 !usr/share/terminfo/d/dumb
+NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/oui.txt usr/share/kbd/* usr/share/libwacom/* usr/share/iana-etc/port-numbers.iana
 NoExtract = usr/lib/libasan.so* usr/lib/libtsan.so* usr/lib/libhwasan.so* usr/lib/liblsan.so* usr/lib/libubsan.so* usr/lib/libgfortran.so* usr/lib/libobjc.so* usr/lib/libPyImath*
-NoExtract = usr/lib/qt6/plugins/sqldrivers/* usr/lib/qt6/plugins/printsupport/* usr/lib/qt6/plugins/tls/* usr/lib/qt6/plugins/networkinformation/* usr/lib/qt6/plugins/generic/* usr/lib/libQt6Sql.so* usr/lib/libQt6PrintSupport.so* usr/lib/libQt6Test.so* usr/lib/libQt6Xml.so*
-NoExtract = usr/lib/python3.*/idlelib/* usr/lib/python3.*/tkinter/* usr/lib/python3.*/ensurepip/* usr/lib/python3.*/pydoc_data/* usr/lib/python3.*/unittest/* usr/lib/python3.*/test/* usr/lib/python3.*/config-3.*/*
-NoExtract = usr/lib/python3.*/site-packages/vapoursynth/* usr/lib/python3.*/site-packages/imath* usr/lib/python3.*/site-packages/OpenEXR*
 NoExtract = usr/bin/xgettext usr/bin/rsvg-convert usr/bin/rav1e usr/bin/x264 usr/bin/sqlite3_expert usr/bin/sqldiff usr/bin/showdb usr/bin/index_usage usr/bin/dbhash usr/bin/ld.gold
+
+[romakase]
+SigLevel = Optional TrustAll
+Server = file:///src/out/web-repo
 
 [core]
 Server = https://arm-stable-mirror.omarchy.org/\$arch/\$repo
 
 [extra]
 Server = https://arm-stable-mirror.omarchy.org/\$arch/\$repo
-
-[romakase]
-SigLevel = Optional TrustAll
-Server = file:///src/out/web-repo
 EOF
 
       PKGS=(
         filesystem bash coreutils util-linux procps-ng grep sed findutils gawk
         systemd systemd-sysvcompat dbus-broker-units shadow sudo
         seatd extra/mesa cage
-        pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber
-        retroarch retroarch-assets-ozone libretro-shaders-slang love
+        pipewire pipewire-alsa pipewire-pulse wireplumber
+        retroarch retroarch-assets-ozone love
         libretro-nestopia libretro-snes9x libretro-mgba libretro-genesis-plus-gx
         ttf-jetbrains-mono
         romakase-ui romakase-configgen romakase-theme romakase-games
@@ -179,6 +180,12 @@ EOF
 
       echo "==> web-rootfs: pacstrap (${#PKGS[@]} packages)"
       pacstrap -C /work/web-pacman.conf -c -G -M "$ROOTFS" "${PKGS[@]}"
+
+      # Reuse JetBrains Mono for RetroArch Ozone pause menu (saves 5 MiB).
+      if [[ -d "$ROOTFS/usr/share/retroarch/assets/ozone" ]]; then
+        ln -sf /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf "$ROOTFS/usr/share/retroarch/assets/ozone/regular.ttf"
+        ln -sf /usr/share/fonts/TTF/JetBrainsMono-Bold.ttf "$ROOTFS/usr/share/retroarch/assets/ozone/bold.ttf"
+      fi
 
       # Unkernel browser VM identification
       printf "romakase\n" >"$ROOTFS/usr/lib/kw-distro"
@@ -399,10 +406,11 @@ CHROOT
       done
       : >"$ROOTFS/etc/machine-id"
 
-      # Final trim
+      # Final trim (browser VM has fixed virtual devices; PCI/USB hwdb is unused)
       rm -rf "$ROOTFS"/var/cache/pacman/pkg/* "$ROOTFS"/var/lib/pacman/sync/* \
         "$ROOTFS"/var/log/* "$ROOTFS"/tmp/* "$ROOTFS"/root/.cache \
         "$ROOTFS"/usr/share/i18n/* "$ROOTFS"/usr/share/licenses/gcc-libs \
+        "$ROOTFS"/usr/lib/udev/hwdb.bin "$ROOTFS"/usr/lib/udev/hwdb.d \
         "$ROOTFS"/usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,addr2line,c++filt,elfedit,size,strings} \
         "$ROOTFS"/usr/lib/libbfd-*.so "$ROOTFS"/usr/lib/libopcodes-*.so "$ROOTFS"/usr/lib/libctf*.so*
       find "$ROOTFS/usr/lib" -name "*.a" -delete

@@ -7,7 +7,7 @@
 #   out/romakase-x86_64.img.zst   compressed image to flash
 #   out/update/                   update bundle for romakase-update
 #
-# Partition 1  ROMAKASE  4096 MiB  FAT32 ESP  systemd-boot + paired boot artifacts
+# Partition 1  ROMAKASE  2048 MiB  FAT32 ESP  systemd-boot + paired boot artifacts
 # Partition 2  SHARE      512 MiB  ext4       /userdata (grown on first boot)
 #
 # No loop devices or mounts are needed: the ESP is filled with mtools and
@@ -18,7 +18,7 @@
 # Environment:
 #   ROMAKASE_WORK   scratch directory (default: <repo>/work)
 #   SFS_LEVEL       zstd level for the SquashFS (default: 19)
-#   IMG_LEVEL       zstd level for the .img.zst (default: 15)
+#   IMG_LEVEL       zstd level for the .img.zst (default: 19)
 #   NO_ZST=1        skip compressing the disk image
 #
 set -euo pipefail
@@ -30,7 +30,7 @@ OUT="$ROOT/out"
 IMG="$OUT/romakase-x86_64.img"
 SFS="$OUT/romakase.sfs"
 
-ESP_MIB=4096
+ESP_MIB=2048
 SHARE_MIB=512
 ESP_START_MIB=1
 SHARE_START_MIB=$((ESP_START_MIB + ESP_MIB))
@@ -104,7 +104,7 @@ timeout 0
 console-mode keep
 EOF
 
-OPTIONS="quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto nowatchdog"
+OPTIONS="quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto systemd.gpt_auto=0 nowatchdog"
 cat >"$STAGE/esp/loader/entries/romakase.conf" <<EOF
 title   Romakase
 sort-key 10
@@ -164,8 +164,8 @@ dd if="$STAGE/share.img" of="$IMG.part" bs=1M seek="$SHARE_START_MIB" conv=notru
 mv "$IMG.part" "$IMG"
 
 if [[ "${NO_ZST:-0}" != 1 ]]; then
-  log "compressing (zstd level ${IMG_LEVEL:-15})"
-  zstd -q -f -T0 "-${IMG_LEVEL:-15}" "$IMG" -o "$IMG.zst"
+  log "compressing (zstd level ${IMG_LEVEL:-19})"
+  zstd -q -f -T0 "-${IMG_LEVEL:-19}" "$IMG" -o "$IMG.zst"
 fi
 
 log "done:"

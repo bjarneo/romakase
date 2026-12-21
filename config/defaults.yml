@@ -92,7 +92,7 @@ systems:
   fds:          { core: nestopia,          shader: crt }
   snes:         { core: snes9x,            shader: crt }
   sfc:          { core: snes9x,            shader: crt }
-  n64:          { core: mupen64plus_next,  shader: sharp, scaling: fit, aspect: 4:3 }
+  n64:          { core: mupen64plus_next,  shader: sharp, scaling: fit, aspect: "4:3" }
   gb:           { core: mgba,              shader: lcd }
   gbc:          { core: mgba,              shader: lcd }
   gba:          { core: mgba,              shader: lcd }
@@ -113,4 +113,4 @@ systems:
   tg-cd:        { core: mednafen_pce_fast, shader: crt }
 
   # Sony
-  psx:          { core: mednafen_psx_hw,   shader: sharp, scaling: fit, aspect: 4:3 }
+  psx:          { core: mednafen_psx_hw,   shader: sharp, scaling: fit, aspect: "4:3" }

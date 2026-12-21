@@ -35,6 +35,11 @@ add_executable(romakase-ui
 
 target_compile_options(romakase-ui PRIVATE
     -Wall -Wextra -Wpedantic -Wno-unused-parameter -Werror=return-type
+    $<$<CONFIG:Release>:-O3 -flto=auto -ffunction-sections -fdata-sections -fvisibility=hidden>
+)
+
+target_link_options(romakase-ui PRIVATE
+    $<$<CONFIG:Release>:-flto=auto -Wl,--gc-sections>
 )
 
 target_link_libraries(romakase-ui PRIVATE

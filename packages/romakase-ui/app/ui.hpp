@@ -45,6 +45,7 @@ public:
                 bool had_activity, int controller_count, LaunchRequest* out_launch);
 
     void on_game_returned(const LaunchRequest& req);
+    void flush_state();
     void render(double now_sec);
 
     bool is_animating() const;
@@ -196,6 +197,12 @@ private:
     int controller_count_ = 0;
     double last_activity_ = 0.0;
     float screensaver_dim_ = 0.0f;
+
+    bool state_dirty_ = false;
+    double state_dirty_since_ = 0.0;
+    std::int64_t clock_minute_ = -1;
+    bool clock_compact_ = false;
+    std::string clock_str_;
 
     std::string toast_text_;
     double toast_until_ = 0.0;

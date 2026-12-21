@@ -86,7 +86,7 @@ install_local() {
   local name="$1" files
   mapfile -t files < <(cd "$PKG_SRC/$name" && makepkg --packagelist)
   log "installing local dependency $name"
-  sudo pacman -U --needed --noconfirm --asdeps "${files[@]}"
+  sudo pacman -U --needed --noconfirm --asdeps --nodeps "${files[@]}"
 }
 
 for name in "${ORDER[@]}"; do

@@ -22,7 +22,7 @@ libretro-snes9x libretro-mgba libretro-genesis-plus-gx libretro-mupen64plus-next
 libretro-nestopia libretro-beetle-pce-fast libretro-beetle-psx-hw
 
 # Tooling
-python squashfs-tools zstd
+squashfs-tools zstd
 
 # Fonts
 ttf-jetbrains-mono terminus-font

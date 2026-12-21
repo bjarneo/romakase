@@ -16,6 +16,17 @@ build() {
   add_binary tar
   add_binary zstd
   add_runscript
+
+  # udev's 13.4 MiB PCI/USB name database is not needed to locate LABEL=ROMAKASE
+  # and mount SquashFS; the full hwdb.bin is loaded from SquashFS after switch_root.
+  # Also drop sound/bluetooth/infiniband/ceph modules transitively pulled in.
+  rm -rf \
+    "$BUILDROOT/usr/lib/udev/hwdb.bin" \
+    "$BUILDROOT/etc/udev/hwdb.bin" \
+    "$BUILDROOT"/usr/lib/modules/*/kernel/sound \
+    "$BUILDROOT"/usr/lib/modules/*/kernel/net/bluetooth \
+    "$BUILDROOT"/usr/lib/modules/*/kernel/net/ceph \
+    "$BUILDROOT"/usr/lib/modules/*/kernel/drivers/infiniband
 }
 
 help() {

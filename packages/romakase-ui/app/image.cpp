@@ -22,9 +22,33 @@ static bool read_file_bytes(const std::string& path, std::vector<uint8_t>& out) 
     return static_cast<bool>(in.read(reinterpret_cast<char*>(out.data()), size));
 }
 
-static bool decode_webp(const std::vector<uint8_t>& bytes, DecodedImage& out) {
+static bool decode_webp(const std::vector<uint8_t>& bytes, DecodedImage& out, int max_dim) {
     int w = 0, h = 0;
     if (!WebPGetInfo(bytes.data(), bytes.size(), &w, &h) || w <= 0 || h <= 0) return false;
+
+    if (max_dim > 0 && (w > max_dim || h > max_dim)) {
+        float scale = std::min(static_cast<float>(max_dim) / static_cast<float>(w),
+                               static_cast<float>(max_dim) / static_cast<float>(h));
+        int tw = std::max(1, static_cast<int>(w * scale));
+        int th = std::max(1, static_cast<int>(h * scale));
+        WebPDecoderConfig config;
+        if (!WebPInitDecoderConfig(&config)) return false;
+        config.output.colorspace = MODE_RGBA;
+        config.options.use_scaling = 1;
+        config.options.scaled_width = tw;
+        config.options.scaled_height = th;
+        out.width = tw;
+        out.height = th;
+        out.rgba.resize(static_cast<size_t>(tw) * static_cast<size_t>(th) * 4);
+        config.output.u.RGBA.rgba = out.rgba.data();
+        config.output.u.RGBA.stride = tw * 4;
+        config.output.u.RGBA.size = out.rgba.size();
+        config.output.is_external_memory = 1;
+        VP8StatusCode st = WebPDecode(bytes.data(), bytes.size(), &config);
+        WebPFreeDecBuffer(&config.output);
+        return st == VP8_STATUS_OK;
+    }
+
     out.width = w;
     out.height = h;
     out.rgba.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
@@ -56,7 +80,7 @@ static void jpeg_error_exit(j_common_ptr cinfo) {
     longjmp(err->env, 1);
 }
 
-static bool decode_jpeg(const std::vector<uint8_t>& bytes, DecodedImage& out) {
+static bool decode_jpeg(const std::vector<uint8_t>& bytes, DecodedImage& out, int max_dim) {
     jpeg_decompress_struct cinfo{};
     JpegErrMgr jerr{};
     cinfo.err = jpeg_std_error(&jerr.pub);
@@ -71,7 +95,24 @@ static bool decode_jpeg(const std::vector<uint8_t>& bytes, DecodedImage& out) {
         jpeg_destroy_decompress(&cinfo);
         return false;
     }
+
+    // Use hardware-fast DCT downscaling when decoding oversized user cover art.
+    if (max_dim > 0) {
+        int biggest = static_cast<int>(std::max(cinfo.image_width, cinfo.image_height));
+        if (biggest > max_dim * 4) {
+            cinfo.scale_num = 1;
+            cinfo.scale_denom = 4;
+        } else if (biggest > max_dim * 2) {
+            cinfo.scale_num = 1;
+            cinfo.scale_denom = 2;
+        }
+    }
+
+#ifdef JCS_EXT_RGBA
+    cinfo.out_color_space = JCS_EXT_RGBA;
+#else
     cinfo.out_color_space = JCS_RGB;
+#endif
     jpeg_start_decompress(&cinfo);
 
     int w = static_cast<int>(cinfo.output_width);
@@ -83,8 +124,19 @@ static bool decode_jpeg(const std::vector<uint8_t>& bytes, DecodedImage& out) {
     out.width = w;
     out.height = h;
     out.rgba.resize(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
-    std::vector<uint8_t> row(static_cast<size_t>(w) * 3);
 
+#ifdef JCS_EXT_RGBA
+    // Direct SIMD RGBA output from libjpeg-turbo with zero RGB->RGBA copy loop.
+    std::vector<JSAMPROW> rows(static_cast<size_t>(h));
+    for (int y = 0; y < h; ++y) {
+        rows[static_cast<size_t>(y)] = out.rgba.data() + static_cast<size_t>(y) * static_cast<size_t>(w) * 4;
+    }
+    while (cinfo.output_scanline < cinfo.output_height) {
+        int rem = static_cast<int>(cinfo.output_height - cinfo.output_scanline);
+        jpeg_read_scanlines(&cinfo, &rows[cinfo.output_scanline], static_cast<JDIMENSION>(rem));
+    }
+#else
+    std::vector<uint8_t> row(static_cast<size_t>(w) * 3);
     while (cinfo.output_scanline < cinfo.output_height) {
         JSAMPROW row_ptr = row.data();
         int y = static_cast<int>(cinfo.output_scanline);
@@ -97,23 +149,24 @@ static bool decode_jpeg(const std::vector<uint8_t>& bytes, DecodedImage& out) {
             dst[x * 4 + 3] = 255;
         }
     }
+#endif
     jpeg_finish_decompress(&cinfo);
     jpeg_destroy_decompress(&cinfo);
     return true;
 }
 
-bool decode_image_file(const std::string& path, DecodedImage& out) {
+bool decode_image_file(const std::string& path, DecodedImage& out, int max_dim) {
     std::vector<uint8_t> bytes;
     if (!read_file_bytes(path, bytes) || bytes.size() < 12) return false;
 
     if (std::memcmp(bytes.data(), "RIFF", 4) == 0 && std::memcmp(bytes.data() + 8, "WEBP", 4) == 0) {
-        return decode_webp(bytes, out);
+        return decode_webp(bytes, out, max_dim);
     }
     if (bytes[0] == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') {
         return decode_png(bytes, out);
     }
     if (bytes[0] == 0xFF && bytes[1] == 0xD8) {
-        return decode_jpeg(bytes, out);
+        return decode_jpeg(bytes, out, max_dim);
     }
     return false;
 }
@@ -184,7 +237,8 @@ void TextureCache::worker_loop() {
         item.path = req.path;
         item.nearest = req.nearest;
         item.pinned = req.pinned;
-        item.ok = decode_image_file(req.path, item.img);
+        // Cap unpinned user cover art at 1024px during decode; keep pinned scenes/logos crisp.
+        item.ok = decode_image_file(req.path, item.img, req.pinned ? 0 : 1024);
         {
             std::lock_guard<std::mutex> lock(mutex_);
             ready_.push_back(std::move(item));
@@ -273,7 +327,7 @@ Texture TextureCache::get_sync(const std::string& path, bool nearest, bool pin) 
     if (failed_.count(path)) return {};
 
     DecodedImage img;
-    if (!decode_image_file(path, img)) {
+    if (!decode_image_file(path, img, pin ? 0 : 1024)) {
         failed_.insert(path);
         return {};
     }

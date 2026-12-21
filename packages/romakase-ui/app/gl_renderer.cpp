@@ -15,7 +15,44 @@ namespace {
 constexpr int kWordW = sizeof(kWordmark[0]) - 1;
 constexpr int kWordH = std::size(kWordmark);
 
-const char* kQuadVS = R"(#version 300 es
+// Batched 2D shader with per-vertex RGBA color.
+// uMode: 0 = solid color, 1 = RGBA texture * color, 2 = R8 glyph * color
+const char* kBatchVS = R"(#version 300 es
+precision highp float;
+layout(location = 0) in vec2 aPos;
+layout(location = 1) in vec2 aUv;
+layout(location = 2) in vec4 aColor;
+out vec2 vUv;
+out vec4 vColor;
+void main() {
+    vUv = aUv;
+    vColor = aColor;
+    gl_Position = vec4(aPos, 0.0, 1.0);
+}
+)";
+
+const char* kBatchFS = R"(#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec4 vColor;
+out vec4 fragColor;
+
+uniform int uMode;
+uniform sampler2D uTex;
+
+void main() {
+    if (uMode == 0) {
+        fragColor = vColor;
+    } else if (uMode == 1) {
+        fragColor = texture(uTex, vUv) * vColor;
+    } else {
+        float a = texture(uTex, vUv).r;
+        fragColor = vec4(vColor.rgb, vColor.a * a);
+    }
+}
+)";
+
+const char* kRoundedVS = R"(#version 300 es
 precision highp float;
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUv;
@@ -26,37 +63,22 @@ void main() {
 }
 )";
 
-// uMode: 0 = solid/rounded rect, 1 = RGBA texture * color, 2 = R8 glyph * color
-const char* kQuadFS = R"(#version 300 es
+const char* kRoundedFS = R"(#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 fragColor;
 
-uniform int uMode;
 uniform vec4 uColor;
 uniform vec2 uSize;
 uniform float uRadius;
-uniform sampler2D uTex;
 
 void main() {
-    if (uMode == 0) {
-        if (uRadius > 0.0) {
-            vec2 p = (vUv - 0.5) * uSize;
-            vec2 b = uSize * 0.5 - vec2(uRadius);
-            vec2 d = abs(p) - b;
-            float sdf = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - uRadius;
-            float alpha = 1.0 - smoothstep(-0.75, 0.75, sdf);
-            fragColor = vec4(uColor.rgb, uColor.a * alpha);
-        } else {
-            fragColor = uColor;
-        }
-    } else if (uMode == 1) {
-        vec4 s = texture(uTex, vUv);
-        fragColor = s * uColor;
-    } else {
-        float a = texture(uTex, vUv).r;
-        fragColor = vec4(uColor.rgb, uColor.a * a);
-    }
+    vec2 p = (vUv - 0.5) * uSize;
+    vec2 b = uSize * 0.5 - vec2(uRadius);
+    vec2 d = abs(p) - b;
+    float sdf = length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - uRadius;
+    float alpha = 1.0 - smoothstep(-0.75, 0.75, sdf);
+    fragColor = vec4(uColor.rgb, uColor.a * alpha);
 }
 )";
 
@@ -131,6 +153,8 @@ void main() {
 }
 )";
 
+// Runs at native 192x108 cell resolution (20,736 cells) using a precomputed static
+// cell LUT (R = env, G = thresh, B = phase / 2pi, A = valid mask).
 const char* kFieldFS = R"(#version 300 es
 precision highp float;
 in vec2 vUv;
@@ -140,51 +164,20 @@ uniform float uTime;
 uniform vec3 uAccent;
 uniform float uOpacity;
 uniform sampler2D uNoiseTex;
-uniform sampler2D uHashTex;
-
-const float BAYER8[64] = float[64](
-     0.0, 32.0,  8.0, 40.0,  2.0, 34.0, 10.0, 42.0,
-    48.0, 16.0, 56.0, 24.0, 50.0, 18.0, 58.0, 26.0,
-    12.0, 44.0,  4.0, 36.0, 14.0, 46.0,  6.0, 38.0,
-    60.0, 28.0, 52.0, 20.0, 62.0, 30.0, 54.0, 22.0,
-     3.0, 35.0, 11.0, 43.0,  1.0, 33.0,  9.0, 41.0,
-    51.0, 19.0, 59.0, 27.0, 49.0, 17.0, 57.0, 25.0,
-    15.0, 47.0,  7.0, 39.0, 13.0, 45.0,  5.0, 37.0,
-    63.0, 31.0, 55.0, 23.0, 61.0, 29.0, 53.0, 21.0
-);
+uniform sampler2D uCellLut;
 
 void main() {
-    vec2 grid = vec2(192.0, 108.0);
-    vec2 cell = floor(vUv * grid);
-    float x = cell.x;
-    float y = cell.y;
-
-    if (y < 9.0 || y > 97.0) {
-        discard;
+    vec4 lut = texture(uCellLut, vUv);
+    if (lut.a < 0.5) {
+        fragColor = vec4(0.0);
+        return;
     }
 
-    float edgeV = min(1.0, min((y - 8.0) / 8.0, (98.0 - y) / 8.0));
-    float nx = (x / 192.0) * 2.0 - 1.0;
-    float ny = (y / 108.0) * 2.0 - 1.0;
-    float dx = nx * 1.15;
-    float dy = (ny - 0.04) * 1.35;
-    float dist = sqrt(dx * dx + dy * dy);
-    float radial = clamp((dist - 0.36) / 0.72, 0.0, 1.0);
-    float env = (0.14 + 0.86 * radial * radial) * edgeV;
-    if (env <= 0.004) {
-        discard;
-    }
+    float env = lut.r;
+    float thresh = lut.g;
+    float phase = lut.b * 6.2831853;
 
-    int bx = int(mod(x, 8.0));
-    int by = int(mod(y, 8.0));
-    float b = (BAYER8[by * 8 + bx] + 0.5) / 64.0;
-    float h = texture(uHashTex, (cell + 0.5) / 64.0).r;
-    float thresh = 0.78 * b + 0.22 * h;
-
-    float phaseIdx = mod(y * 37.0 + x * 11.0, 4096.0);
-    vec2 phaseUv = (vec2(mod(phaseIdx, 64.0), floor(phaseIdx / 64.0)) + 0.5) / 64.0;
-    float phase = texture(uHashTex, phaseUv).r * 6.2831853;
-
+    vec2 cell = floor(vUv * vec2(192.0, 108.0));
     float ang = mod(uTime, 5.28) / 5.28 * 6.2831853;
     vec2 o1 = vec2(1.6 * cos(ang), 1.1 * sin(ang));
     vec2 o2 = vec2(-1.2 * sin(ang), 0.9 * cos(ang));
@@ -207,7 +200,8 @@ void main() {
     }
 
     if (val <= thresh) {
-        discard;
+        fragColor = vec4(0.0);
+        return;
     }
 
     float shade = 0.44;
@@ -218,17 +212,40 @@ void main() {
 }
 )";
 
+constexpr uint8_t kBayer8[64] = {
+     0, 32,  8, 40,  2, 34, 10, 42,
+    48, 16, 56, 24, 50, 18, 58, 26,
+    12, 44,  4, 36, 14, 46,  6, 38,
+    60, 28, 52, 20, 62, 30, 54, 22,
+     3, 35, 11, 43,  1, 33,  9, 41,
+    51, 19, 59, 27, 49, 17, 57, 25,
+    15, 47,  7, 39, 13, 45,  5, 37,
+    63, 31, 55, 23, 61, 29, 53, 21,
+};
+
+inline uint8_t to_u8(float v) {
+    return static_cast<uint8_t>(std::clamp(v * 255.0f + 0.5f, 0.0f, 255.0f));
+}
+
 } // namespace
 
-GlRenderer::GlRenderer() = default;
+GlRenderer::GlRenderer() {
+    batch_verts_.reserve(kMaxBatchQuads * 4);
+}
 
 GlRenderer::~GlRenderer() {
     if (wordmark_tex_) glDeleteTextures(1, &wordmark_tex_);
+    if (field_fbo_) glDeleteFramebuffers(1, &field_fbo_);
+    if (field_tex_) glDeleteTextures(1, &field_tex_);
     if (noise_tex_) glDeleteTextures(1, &noise_tex_);
-    if (hash_tex_) glDeleteTextures(1, &hash_tex_);
-    if (vbo_) glDeleteBuffers(1, &vbo_);
-    if (vao_) glDeleteVertexArrays(1, &vao_);
-    if (quad_prog_) glDeleteProgram(quad_prog_);
+    if (cell_lut_tex_) glDeleteTextures(1, &cell_lut_tex_);
+    if (batch_ebo_) glDeleteBuffers(1, &batch_ebo_);
+    if (batch_vbo_) glDeleteBuffers(1, &batch_vbo_);
+    if (batch_vao_) glDeleteVertexArrays(1, &batch_vao_);
+    if (single_vbo_) glDeleteBuffers(1, &single_vbo_);
+    if (single_vao_) glDeleteVertexArrays(1, &single_vao_);
+    if (batch_prog_) glDeleteProgram(batch_prog_);
+    if (rounded_prog_) glDeleteProgram(rounded_prog_);
     if (para_prog_) glDeleteProgram(para_prog_);
     if (field_prog_) glDeleteProgram(field_prog_);
 }
@@ -275,7 +292,7 @@ GLuint GlRenderer::link_program(const char* vs_src, const char* fs_src) {
     return prog;
 }
 
-void GlRenderer::build_noise_textures() {
+void GlRenderer::build_noise_and_field_resources() {
     // 128x128 periodic 2-pass blurred noise (matches build-pixel-field.py seed 10407530).
     constexpr int N = 128;
     std::vector<float> grid(N * N);
@@ -319,37 +336,151 @@ void GlRenderer::build_noise_textures() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
-    // 64x64 hash values (matches build-pixel-field.py seed 663316).
-    std::vector<uint8_t> hash_u8(64 * 64);
+    // Precompute the static 192x108 cell LUT (env, thresh, phase / 2pi, valid).
+    std::vector<float> hash(64 * 64);
     s = 663316u;
     for (int i = 0; i < 64 * 64; ++i) {
         s = s * 1664525u + 1013904223u;
-        hash_u8[i] = static_cast<uint8_t>(s >> 24);
+        hash[i] = static_cast<float>(s >> 24) / 255.0f;
     }
-    glGenTextures(1, &hash_tex_);
-    glBindTexture(GL_TEXTURE_2D, hash_tex_);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 64, 64, 0, GL_RED, GL_UNSIGNED_BYTE, hash_u8.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+    std::vector<uint8_t> lut_rgba(static_cast<size_t>(kFieldW * kFieldH) * 4, 0);
+    for (int y = 0; y < kFieldH; ++y) {
+        if (y < 9 || y > 97) continue;
+        float edgeV = std::min(1.0f, std::min(static_cast<float>(y - 8) / 8.0f,
+                                              static_cast<float>(98 - y) / 8.0f));
+        float ny = (static_cast<float>(y) / static_cast<float>(kFieldH)) * 2.0f - 1.0f;
+        float dy = (ny - 0.04f) * 1.35f;
+        for (int x = 0; x < kFieldW; ++x) {
+            size_t idx = (static_cast<size_t>(y * kFieldW + x)) * 4;
+            float nx = (static_cast<float>(x) / static_cast<float>(kFieldW)) * 2.0f - 1.0f;
+            float dx = nx * 1.15f;
+            float dist = std::sqrt(dx * dx + dy * dy);
+            float radial = std::clamp((dist - 0.36f) / 0.72f, 0.0f, 1.0f);
+            float env = (0.14f + 0.86f * radial * radial) * edgeV;
+            if (env <= 0.004f) continue;
+
+            float b = (static_cast<float>(kBayer8[(y & 7) * 8 + (x & 7)]) + 0.5f) / 64.0f;
+            float h = hash[(y & 63) * 64 + (x & 63)];
+            float thresh = 0.78f * b + 0.22f * h;
+
+            int phase_idx = (y * 37 + x * 11) & 4095;
+            float phase_norm = hash[phase_idx];
+
+            lut_rgba[idx + 0] = to_u8(env);
+            lut_rgba[idx + 1] = to_u8(thresh);
+            lut_rgba[idx + 2] = to_u8(phase_norm);
+            lut_rgba[idx + 3] = 255;
+        }
+    }
+
+    glGenTextures(1, &cell_lut_tex_);
+    glBindTexture(GL_TEXTURE_2D, cell_lut_tex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kFieldW, kFieldH, 0, GL_RGBA, GL_UNSIGNED_BYTE, lut_rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    // 192x108 offscreen FBO texture for the pixel field (81 KiB VRAM).
+    glGenTextures(1, &field_tex_);
+    glBindTexture(GL_TEXTURE_2D, field_tex_);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kFieldW, kFieldH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    glGenFramebuffers(1, &field_fbo_);
+    glBindFramebuffer(GL_FRAMEBUFFER, field_fbo_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, field_tex_, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        std::fprintf(stderr, "romakase-ui: pixel-field FBO incomplete, disabling FBO cache\n");
+        glDeleteFramebuffers(1, &field_fbo_);
+        field_fbo_ = 0;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 bool GlRenderer::init() {
-    quad_prog_ = link_program(kQuadVS, kQuadFS);
+    batch_prog_ = link_program(kBatchVS, kBatchFS);
+    rounded_prog_ = link_program(kRoundedVS, kRoundedFS);
     para_prog_ = link_program(kParaVS, kParaFS);
     field_prog_ = link_program(kFieldVS, kFieldFS);
-    if (!quad_prog_ || !para_prog_ || !field_prog_) return false;
+    if (!batch_prog_ || !rounded_prog_ || !para_prog_ || !field_prog_) return false;
 
-    glGenVertexArrays(1, &vao_);
-    glGenBuffers(1, &vbo_);
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 6 * 6, nullptr, GL_DYNAMIC_DRAW);
+    // Cache every uniform location once.
+    u_batch_mode_ = glGetUniformLocation(batch_prog_, "uMode");
+    u_batch_tex_ = glGetUniformLocation(batch_prog_, "uTex");
+    glUseProgram(batch_prog_);
+    glUniform1i(u_batch_tex_, 0);
+
+    u_round_color_ = glGetUniformLocation(rounded_prog_, "uColor");
+    u_round_size_ = glGetUniformLocation(rounded_prog_, "uSize");
+    u_round_radius_ = glGetUniformLocation(rounded_prog_, "uRadius");
+
+    u_para_has_tex_ = glGetUniformLocation(para_prog_, "uHasTex");
+    u_para_tex_ = glGetUniformLocation(para_prog_, "uTex");
+    u_para_fill_ = glGetUniformLocation(para_prog_, "uFillColor");
+    u_para_brightness_ = glGetUniformLocation(para_prog_, "uBrightness");
+    u_para_saturation_ = glGetUniformLocation(para_prog_, "uSaturation");
+    u_para_opacity_ = glGetUniformLocation(para_prog_, "uOpacity");
+    u_para_inner_w_ = glGetUniformLocation(para_prog_, "uInnerW");
+    u_para_height_ = glGetUniformLocation(para_prog_, "uHeight");
+    u_para_border_px_ = glGetUniformLocation(para_prog_, "uBorderPx");
+    u_para_border_color_ = glGetUniformLocation(para_prog_, "uBorderColor");
+    glUseProgram(para_prog_);
+    glUniform1i(u_para_tex_, 0);
+
+    u_field_time_ = glGetUniformLocation(field_prog_, "uTime");
+    u_field_accent_ = glGetUniformLocation(field_prog_, "uAccent");
+    u_field_opacity_ = glGetUniformLocation(field_prog_, "uOpacity");
+    u_field_noise_ = glGetUniformLocation(field_prog_, "uNoiseTex");
+    u_field_lut_ = glGetUniformLocation(field_prog_, "uCellLut");
+    glUseProgram(field_prog_);
+    glUniform1i(u_field_noise_, 0);
+    glUniform1i(u_field_lut_, 1);
+    glUseProgram(0);
+
+    // Static index buffer for batched quads (TL, TR, BL, BR -> 2 triangles).
+    std::vector<uint16_t> indices(kMaxBatchQuads * 6);
+    for (size_t q = 0; q < kMaxBatchQuads; ++q) {
+        uint16_t v = static_cast<uint16_t>(q * 4);
+        indices[q * 6 + 0] = v + 0;
+        indices[q * 6 + 1] = v + 1;
+        indices[q * 6 + 2] = v + 2;
+        indices[q * 6 + 3] = v + 2;
+        indices[q * 6 + 4] = v + 1;
+        indices[q * 6 + 5] = v + 3;
+    }
+
+    glGenVertexArrays(1, &batch_vao_);
+    glGenBuffers(1, &batch_vbo_);
+    glGenBuffers(1, &batch_ebo_);
+    glBindVertexArray(batch_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, batch_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, kMaxBatchQuads * 4 * sizeof(BatchVert), nullptr, GL_STREAM_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, batch_ebo_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(uint16_t), indices.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(BatchVert), reinterpret_cast<void*>(0));
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(BatchVert), reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(BatchVert), reinterpret_cast<void*>(4 * sizeof(float)));
     glBindVertexArray(0);
 
-    build_noise_textures();
+    glGenVertexArrays(1, &single_vao_);
+    glGenBuffers(1, &single_vbo_);
+    glBindVertexArray(single_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, single_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 4 * 6, nullptr, GL_STREAM_DRAW);
+    glBindVertexArray(0);
+
+    build_noise_and_field_resources();
+
     // Stack three masks in a single texture. Each theme supplies its own inks.
     std::array<uint8_t, 3 * kWordW * kWordH> masks{};
     for (int y = 0; y < kWordH; ++y) {
@@ -362,9 +493,27 @@ bool GlRenderer::init() {
     glBindTexture(GL_TEXTURE_2D, wordmark_tex_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kWordW, 3 * kWordH, 0, GL_RED, GL_UNSIGNED_BYTE, masks.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindTexture(GL_TEXTURE_2D, 0);
     return true;
+}
+
+void GlRenderer::use_program(GLuint prog) {
+    if (active_prog_ != prog) {
+        glUseProgram(prog);
+        active_prog_ = prog;
+    }
+}
+
+void GlRenderer::bind_tex0(GLuint tex) {
+    if (active_tex0_ != tex) {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex);
+        active_tex0_ = tex;
+    }
 }
 
 void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
@@ -376,6 +525,13 @@ void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
     off_x_ = (static_cast<float>(win_w_) - vw_ * scale_) * 0.5f;
     off_y_ = (static_cast<float>(win_h_) - VH * scale_) * 0.5f;
 
+    batch_verts_.clear();
+    batch_quads_ = 0;
+    batch_mode_ = -1;
+    batch_tex_ = 0;
+    active_prog_ = 0;
+    active_tex0_ = 0;
+
     glViewport(0, 0, win_w_, win_h_);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -383,6 +539,57 @@ void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glClearColor(clear_color.r, clear_color.g, clear_color.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
+}
+
+void GlRenderer::end_frame() {
+    flush_batch();
+}
+
+void GlRenderer::flush_batch() {
+    if (batch_quads_ == 0) return;
+
+    use_program(batch_prog_);
+    glUniform1i(u_batch_mode_, batch_mode_);
+    if (batch_mode_ != 0) {
+        bind_tex0(batch_tex_);
+    }
+
+    glBindVertexArray(batch_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, batch_vbo_);
+    // Orphan VBO with exact batch payload to avoid implicit driver synchronization stalls.
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(batch_verts_.size() * sizeof(BatchVert)),
+                 batch_verts_.data(), GL_STREAM_DRAW);
+    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(batch_quads_ * 6), GL_UNSIGNED_SHORT, nullptr);
+
+    batch_verts_.clear();
+    batch_quads_ = 0;
+}
+
+void GlRenderer::push_quad(int mode, GLuint tex,
+                           float x0, float y0, float u0, float v0,
+                           float x1, float y1, float u1, float v1,
+                           float x2, float y2, float u2, float v2,
+                           float x3, float y3, float u3, float v3,
+                           Color color) {
+    GLuint key_tex = (mode == 0) ? 0 : tex;
+    if (batch_quads_ > 0 &&
+        (batch_mode_ != mode || batch_tex_ != key_tex || batch_quads_ >= kMaxBatchQuads)) {
+        flush_batch();
+    }
+    batch_mode_ = mode;
+    batch_tex_ = key_tex;
+
+    uint8_t r = to_u8(color.r);
+    uint8_t g = to_u8(color.g);
+    uint8_t b = to_u8(color.b);
+    uint8_t a = to_u8(color.a);
+
+    batch_verts_.push_back({x0, y0, u0, v0, r, g, b, a});
+    batch_verts_.push_back({x1, y1, u1, v1, r, g, b, a});
+    batch_verts_.push_back({x2, y2, u2, v2, r, g, b, a});
+    batch_verts_.push_back({x3, y3, u3, v3, r, g, b, a});
+    ++batch_quads_;
 }
 
 void GlRenderer::to_ndc(float vx, float vy, float& nx, float& ny) const {
@@ -393,27 +600,86 @@ void GlRenderer::to_ndc(float vx, float vy, float& nx, float& ny) const {
 }
 
 void GlRenderer::draw_pixel_field(float time_sec, Color accent, float opacity) {
+    bool accent_changed = (accent.r != field_last_accent_.r ||
+                           accent.g != field_last_accent_.g ||
+                           accent.b != field_last_accent_.b ||
+                           opacity != field_last_opacity_);
+    bool need_update = !field_ready_ || accent_changed ||
+                       std::abs(time_sec - field_last_time_) >= 0.032f;
+
+    if (field_fbo_) {
+        if (need_update) {
+            flush_batch();
+            glBindFramebuffer(GL_FRAMEBUFFER, field_fbo_);
+            glViewport(0, 0, kFieldW, kFieldH);
+            glDisable(GL_BLEND);
+
+            // FBO orientation: row 0 (y=-1) maps to vUv.y=0 (top of screen), row 107 (y=+1) maps to vUv.y=1.
+            const float fbo_verts[4 * 4] = {
+                -1.0f, -1.0f, 0.0f, 0.0f,
+                 1.0f, -1.0f, 1.0f, 0.0f,
+                -1.0f,  1.0f, 0.0f, 1.0f,
+                 1.0f,  1.0f, 1.0f, 1.0f,
+            };
+
+            use_program(field_prog_);
+            glUniform1f(u_field_time_, time_sec);
+            glUniform3f(u_field_accent_, accent.r, accent.g, accent.b);
+            glUniform1f(u_field_opacity_, opacity);
+            bind_tex0(noise_tex_);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, cell_lut_tex_);
+
+            glBindVertexArray(single_vao_);
+            glBindBuffer(GL_ARRAY_BUFFER, single_vbo_);
+            glBufferData(GL_ARRAY_BUFFER, sizeof(fbo_verts), fbo_verts, GL_STREAM_DRAW);
+            glEnableVertexAttribArray(0);
+            glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+            glDisableVertexAttribArray(2);
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+            glActiveTexture(GL_TEXTURE0);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, win_w_, win_h_);
+            glEnable(GL_BLEND);
+
+            field_ready_ = true;
+            field_last_time_ = time_sec;
+            field_last_accent_ = accent;
+            field_last_opacity_ = opacity;
+        }
+
+        // Blit 192x108 field_tex_ across full window with GL_NEAREST (100% crisp grid cells).
+        push_quad(1, field_tex_,
+                  -1.0f,  1.0f, 0.0f, 0.0f,
+                   1.0f,  1.0f, 1.0f, 0.0f,
+                  -1.0f, -1.0f, 0.0f, 1.0f,
+                   1.0f, -1.0f, 1.0f, 1.0f,
+                  Color{1.0f, 1.0f, 1.0f, 1.0f});
+        return;
+    }
+
+    // Direct fallback if FBO unavailable.
+    flush_batch();
     const float verts[4 * 4] = {
         -1.0f,  1.0f, 0.0f, 0.0f,
          1.0f,  1.0f, 1.0f, 0.0f,
         -1.0f, -1.0f, 0.0f, 1.0f,
          1.0f, -1.0f, 1.0f, 1.0f,
     };
-
-    glUseProgram(field_prog_);
-    glUniform1f(glGetUniformLocation(field_prog_, "uTime"), time_sec);
-    glUniform3f(glGetUniformLocation(field_prog_, "uAccent"), accent.r, accent.g, accent.b);
-    glUniform1f(glGetUniformLocation(field_prog_, "uOpacity"), opacity);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, noise_tex_);
-    glUniform1i(glGetUniformLocation(field_prog_, "uNoiseTex"), 0);
+    use_program(field_prog_);
+    glUniform1f(u_field_time_, time_sec);
+    glUniform3f(u_field_accent_, accent.r, accent.g, accent.b);
+    glUniform1f(u_field_opacity_, opacity);
+    bind_tex0(noise_tex_);
     glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, hash_tex_);
-    glUniform1i(glGetUniformLocation(field_prog_, "uHashTex"), 1);
+    glBindTexture(GL_TEXTURE_2D, cell_lut_tex_);
 
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+    glBindVertexArray(single_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, single_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
     glEnableVertexAttribArray(1);
@@ -431,34 +697,30 @@ void GlRenderer::draw_full_rule(float y, float thickness, Color color) {
         y1 = y0 - 2.0f / static_cast<float>(win_h_);
     }
 
-    const float verts[4 * 4] = {
-        -1.0f, y0, 0.0f, 0.0f,
-         1.0f, y0, 1.0f, 0.0f,
-        -1.0f, y1, 0.0f, 1.0f,
-         1.0f, y1, 1.0f, 1.0f,
-    };
-
-    glUseProgram(quad_prog_);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uMode"), 0);
-    glUniform4f(glGetUniformLocation(quad_prog_, "uColor"), color.r, color.g, color.b, color.a);
-    glUniform2f(glGetUniformLocation(quad_prog_, "uSize"), static_cast<float>(win_w_), thickness);
-    glUniform1f(glGetUniformLocation(quad_prog_, "uRadius"), 0.0f);
-
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glDisableVertexAttribArray(2);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    push_quad(0, 0,
+              -1.0f, y0, 0.0f, 0.0f,
+               1.0f, y0, 1.0f, 0.0f,
+              -1.0f, y1, 0.0f, 1.0f,
+               1.0f, y1, 1.0f, 1.0f,
+              color);
 }
 
 void GlRenderer::draw_rect(float x, float y, float w, float h, Color color, float radius) {
     float x0, y0, x1, y1;
     to_ndc(x, y, x0, y0);
     to_ndc(x + w, y + h, x1, y1);
+
+    if (radius <= 0.0f) {
+        push_quad(0, 0,
+                  x0, y0, 0.0f, 0.0f,
+                  x1, y0, 1.0f, 0.0f,
+                  x0, y1, 0.0f, 1.0f,
+                  x1, y1, 1.0f, 1.0f,
+                  color);
+        return;
+    }
+
+    flush_batch();
     const float verts[4 * 4] = {
         x0, y0, 0.0f, 0.0f,
         x1, y0, 1.0f, 0.0f,
@@ -466,15 +728,14 @@ void GlRenderer::draw_rect(float x, float y, float w, float h, Color color, floa
         x1, y1, 1.0f, 1.0f,
     };
 
-    glUseProgram(quad_prog_);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uMode"), 0);
-    glUniform4f(glGetUniformLocation(quad_prog_, "uColor"), color.r, color.g, color.b, color.a);
-    glUniform2f(glGetUniformLocation(quad_prog_, "uSize"), w * scale_, h * scale_);
-    glUniform1f(glGetUniformLocation(quad_prog_, "uRadius"), radius * scale_);
+    use_program(rounded_prog_);
+    glUniform4f(u_round_color_, color.r, color.g, color.b, color.a);
+    glUniform2f(u_round_size_, w * scale_, h * scale_);
+    glUniform1f(u_round_radius_, radius * scale_);
 
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+    glBindVertexArray(single_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, single_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STREAM_DRAW);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
     glEnableVertexAttribArray(1);
@@ -496,29 +757,12 @@ void GlRenderer::draw_texture(GLuint tex, float x, float y, float w, float h, Co
     float x0, y0, x1, y1;
     to_ndc(x, y, x0, y0);
     to_ndc(x + w, y + h, x1, y1);
-    const float verts[4 * 4] = {
-        x0, y0, u0, v0,
-        x1, y0, u1, v0,
-        x0, y1, u0, v1,
-        x1, y1, u1, v1,
-    };
-
-    glUseProgram(quad_prog_);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uMode"), 1);
-    glUniform4f(glGetUniformLocation(quad_prog_, "uColor"), tint.r, tint.g, tint.b, tint.a);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uTex"), 0);
-
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glDisableVertexAttribArray(2);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    push_quad(1, tex,
+              x0, y0, u0, v0,
+              x1, y0, u1, v0,
+              x0, y1, u0, v1,
+              x1, y1, u1, v1,
+              tint);
 }
 
 void GlRenderer::draw_glyph(GLuint tex, float x, float y, float w, float h,
@@ -527,29 +771,12 @@ void GlRenderer::draw_glyph(GLuint tex, float x, float y, float w, float h,
     float x0, y0, x1, y1;
     to_ndc(x, y, x0, y0);
     to_ndc(x + w, y + h, x1, y1);
-    const float verts[4 * 4] = {
-        x0, y0, u0, v0,
-        x1, y0, u1, v0,
-        x0, y1, u0, v1,
-        x1, y1, u1, v1,
-    };
-
-    glUseProgram(quad_prog_);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uMode"), 2);
-    glUniform4f(glGetUniformLocation(quad_prog_, "uColor"), color.r, color.g, color.b, color.a);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uTex"), 0);
-
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glDisableVertexAttribArray(2);
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    push_quad(2, tex,
+              x0, y0, u0, v0,
+              x1, y0, u1, v0,
+              x0, y1, u0, v1,
+              x1, y1, u1, v1,
+              color);
 }
 
 void GlRenderer::draw_glyph_rotated(GLuint tex, float cx, float cy, float w, float h, float angle_rad,
@@ -572,28 +799,43 @@ void GlRenderer::draw_glyph_rotated(GLuint tex, float cx, float cy, float w, flo
     rot_ndc(-hw,  hh, x2, y2);
     rot_ndc( hw,  hh, x3, y3);
 
-    const float verts[4 * 4] = {
-        x0, y0, u0, v0,
-        x1, y1, u1, v0,
-        x2, y2, u0, v1,
-        x3, y3, u1, v1,
-    };
+    push_quad(2, tex,
+              x0, y0, u0, v0,
+              x1, y1, u1, v0,
+              x2, y2, u0, v1,
+              x3, y3, u1, v1,
+              color);
+}
 
-    glUseProgram(quad_prog_);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uMode"), 2);
-    glUniform4f(glGetUniformLocation(quad_prog_, "uColor"), color.r, color.g, color.b, color.a);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glUniform1i(glGetUniformLocation(quad_prog_, "uTex"), 0);
+void GlRenderer::draw_para_common(
+    GLuint tex, const float verts[4 * 6],
+    float brightness, float saturation, float opacity,
+    float inner_w, float h, float border_px,
+    Color border_color, Color fallback_fill) {
+    flush_batch();
 
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
+    use_program(para_prog_);
+    glUniform1i(u_para_has_tex_, tex ? 1 : 0);
+    glUniform4f(u_para_fill_, fallback_fill.r, fallback_fill.g, fallback_fill.b, fallback_fill.a);
+    glUniform1f(u_para_brightness_, brightness);
+    glUniform1f(u_para_saturation_, saturation);
+    glUniform1f(u_para_opacity_, opacity);
+    glUniform1f(u_para_inner_w_, inner_w * scale_);
+    glUniform1f(u_para_height_, h * scale_);
+    glUniform1f(u_para_border_px_, border_px * scale_);
+    glUniform4f(u_para_border_color_, border_color.r, border_color.g, border_color.b, border_color.a);
+
+    if (tex) bind_tex0(tex);
+
+    glBindVertexArray(single_vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, single_vbo_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 4 * 6, verts, GL_STREAM_DRAW);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glDisableVertexAttribArray(2);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
@@ -645,35 +887,8 @@ void GlRenderer::draw_parallelogram(
     make_v(bl_x, bot_y, -0.5f,  0.5f, &verts[12]);
     make_v(br_x, bot_y,  0.5f,  0.5f, &verts[18]);
 
-    glUseProgram(para_prog_);
-    glUniform1i(glGetUniformLocation(para_prog_, "uHasTex"), tex ? 1 : 0);
-    glUniform4f(glGetUniformLocation(para_prog_, "uFillColor"),
-                fallback_fill.r, fallback_fill.g, fallback_fill.b, fallback_fill.a);
-    glUniform1f(glGetUniformLocation(para_prog_, "uBrightness"), brightness);
-    glUniform1f(glGetUniformLocation(para_prog_, "uSaturation"), saturation);
-    glUniform1f(glGetUniformLocation(para_prog_, "uOpacity"), opacity);
-    glUniform1f(glGetUniformLocation(para_prog_, "uInnerW"), inner_w * scale_);
-    glUniform1f(glGetUniformLocation(para_prog_, "uHeight"), h * scale_);
-    glUniform1f(glGetUniformLocation(para_prog_, "uBorderPx"), border_px * scale_);
-    glUniform4f(glGetUniformLocation(para_prog_, "uBorderColor"),
-                border_color.r, border_color.g, border_color.b, border_color.a);
-
-    if (tex) {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glUniform1i(glGetUniformLocation(para_prog_, "uTex"), 0);
-    }
-
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    draw_para_common(tex, verts, brightness, saturation, opacity,
+                     inner_w, h, border_px, border_color, fallback_fill);
 }
 
 void GlRenderer::draw_parallelogram_strip(
@@ -716,35 +931,8 @@ void GlRenderer::draw_parallelogram_strip(
     make_v(bl_x, bot_y, -0.5f,  0.5f, &verts[12]);
     make_v(br_x, bot_y,  0.5f,  0.5f, &verts[18]);
 
-    glUseProgram(para_prog_);
-    glUniform1i(glGetUniformLocation(para_prog_, "uHasTex"), tex ? 1 : 0);
-    glUniform4f(glGetUniformLocation(para_prog_, "uFillColor"),
-                fallback_fill.r, fallback_fill.g, fallback_fill.b, fallback_fill.a);
-    glUniform1f(glGetUniformLocation(para_prog_, "uBrightness"), 1.0f);
-    glUniform1f(glGetUniformLocation(para_prog_, "uSaturation"), 1.0f);
-    glUniform1f(glGetUniformLocation(para_prog_, "uOpacity"), opacity);
-    glUniform1f(glGetUniformLocation(para_prog_, "uInnerW"), inner_w * scale_);
-    glUniform1f(glGetUniformLocation(para_prog_, "uHeight"), h * scale_);
-    glUniform1f(glGetUniformLocation(para_prog_, "uBorderPx"), border_px * scale_);
-    glUniform4f(glGetUniformLocation(para_prog_, "uBorderColor"),
-                border_color.r, border_color.g, border_color.b, border_color.a);
-
-    if (tex) {
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, tex);
-        glUniform1i(glGetUniformLocation(para_prog_, "uTex"), 0);
-    }
-
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(verts), verts);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    draw_para_common(tex, verts, 1.0f, 1.0f, opacity,
+                     inner_w, h, border_px, border_color, fallback_fill);
 }
 
 void GlRenderer::draw_wordmark(float x, float y_center, float height,
@@ -756,12 +944,15 @@ void GlRenderer::draw_wordmark(float x, float y_center, float height,
     const float left = std::round((x - (centered ? w * 0.5f : 0.0f)) * scale_) / scale_;
     const float top = std::round((y_center - h * 0.5f) * scale_) / scale_;
     const Color inks[] = {shadow_color, top_color, bottom_color};
+    // All 3 passes share mode=2 and wordmark_tex_ -> automatically batched into 1 draw call.
     for (int i = 0; i < 3; ++i) {
         draw_glyph(wordmark_tex_, left, top, w, h, 0, i / 3.0f, cols / kWordW, (i + 1) / 3.0f, inks[i]);
     }
 }
 
-bool GlRenderer::save_screenshot(const std::string& path) const {
+bool GlRenderer::save_screenshot(const std::string& path) {
+    flush_batch();
+    glFinish();
     std::vector<uint8_t> rgba(static_cast<size_t>(win_w_) * static_cast<size_t>(win_h_) * 4);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, win_w_, win_h_, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());

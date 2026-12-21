@@ -109,24 +109,46 @@ static void parse_gamelist_xml(const std::string& xml_path, std::unordered_map<s
     }
 }
 
-static std::string find_cover_art(const std::string& media_dir, const std::string& sys_id, const std::string& stem) {
+// Single-pass index of cover art per system: O(files) instead of O(games * 20 stat calls).
+static std::unordered_map<std::string, std::string> build_cover_index(
+    const std::string& media_dir, const std::string& sys_id) {
     static const char* kBuckets[] = {"covers", "screenshots", "titlescreens", "miximages", "fanart"};
-    static const char* kExts[] = {".webp", ".png", ".jpg", ".jpeg"};
+    std::unordered_map<std::string, std::pair<int, std::string>> best;
     std::error_code ec;
     fs::path sys_media = fs::path(media_dir) / sys_id;
     if (!fs::is_directory(sys_media, ec)) return {};
 
-    for (const char* bucket : kBuckets) {
-        fs::path dir = sys_media / bucket;
+    auto ext_rank = [](const std::string& ext) -> int {
+        if (ext == ".webp") return 0;
+        if (ext == ".png") return 1;
+        if (ext == ".jpg") return 2;
+        if (ext == ".jpeg") return 3;
+        return -1;
+    };
+
+    for (int b = 0; b < 5; ++b) {
+        fs::path dir = sys_media / kBuckets[b];
         if (!fs::is_directory(dir, ec)) continue;
-        for (const char* ext : kExts) {
-            fs::path candidate = dir / (stem + ext);
-            if (fs::is_regular_file(candidate, ec)) {
-                return candidate.string();
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (!entry.is_regular_file(ec) && !entry.is_symlink(ec)) continue;
+            fs::path p = entry.path();
+            int er = ext_rank(to_lower(p.extension().string()));
+            if (er < 0) continue;
+            int rank = b * 4 + er;
+            std::string stem = p.stem().string();
+            auto it = best.find(stem);
+            if (it == best.end() || rank < it->second.first) {
+                best[stem] = {rank, p.string()};
             }
         }
     }
-    return {};
+
+    std::unordered_map<std::string, std::string> out;
+    out.reserve(best.size());
+    for (auto& [stem, entry] : best) {
+        out.emplace(stem, std::move(entry.second));
+    }
+    return out;
 }
 
 std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& state) {
@@ -157,9 +179,11 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         std::unordered_map<std::string, XmlGameMeta> xml_meta;
         parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
         parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
+        auto cover_index = build_cover_index(paths.media_dir, def.id);
 
         SystemLibrary lib;
         lib.def = def;
+        lib.games.reserve(raw_files.size());
         for (const auto& p : raw_files) {
             std::string ext = to_lower(p.extension().string());
             if (def.is_cd && has_cue_or_m3u && (ext == ".bin" || ext == ".img")) {
@@ -187,14 +211,23 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
                 g.favorite = st.favorite;
             }
 
-            g.cover_path = find_cover_art(paths.media_dir, def.id, stem);
+            if (auto cit = cover_index.find(stem); cit != cover_index.end()) {
+                g.cover_path = cit->second;
+            }
             lib.games.push_back(std::move(g));
         }
 
         if (lib.games.empty()) continue;
 
+        // Sort case-insensitively without allocating lowered strings per comparison.
         std::sort(lib.games.begin(), lib.games.end(), [](const GameEntry& a, const GameEntry& b) {
-            return to_lower(a.title) < to_lower(b.title);
+            size_t n = std::min(a.title.size(), b.title.size());
+            for (size_t i = 0; i < n; ++i) {
+                unsigned char ca = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a.title[i])));
+                unsigned char cb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b.title[i])));
+                if (ca != cb) return ca < cb;
+            }
+            return a.title.size() < b.title.size();
         });
 
         result.push_back(std::move(lib));

@@ -5,12 +5,24 @@ set -euo pipefail
 
 U=/userdata
 OWNER=romakase:romakase
-OWNER=romakase:romakase
 
-install -d -o romakase -g romakase \
-  "$U/roms" "$U/bios" "$U/saves" "$U/states" "$U/screenshots" "$U/media" \
-  "$U/system" "$U/system/retroarch"
-install -d -m 0700 "$U/system/nm-connections" "$U/system/bluetooth" "$U/system/ssh"
+# Fast path: only create missing base directories to avoid redundant chown/stat on every boot.
+missing_base=()
+for d in "$U/roms" "$U/bios" "$U/saves" "$U/states" "$U/screenshots" "$U/media" \
+         "$U/system" "$U/system/retroarch"; do
+  [[ -d "$d" ]] || missing_base+=("$d")
+done
+if ((${#missing_base[@]})); then
+  install -d -o romakase -g romakase "${missing_base[@]}"
+fi
+
+missing_priv=()
+for d in "$U/system/nm-connections" "$U/system/bluetooth" "$U/system/ssh"; do
+  [[ -d "$d" ]] || missing_priv+=("$d")
+done
+if ((${#missing_priv[@]})); then
+  install -d -m 0700 "${missing_priv[@]}"
+fi
 
 # One ROM folder per configured system (precomputed at build time).
 missing_roms=()

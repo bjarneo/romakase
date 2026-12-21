@@ -15,14 +15,16 @@ romakase_mount_handler() {
   boot_dev=""
   i=0
 
-  while [ "$i" -lt 150 ]; do
+  while [ "$i" -lt 300 ]; do
     if [ -b /dev/disk/by-label/ROMAKASE ]; then
       boot_dev="/dev/disk/by-label/ROMAKASE"
       break
     fi
-    boot_dev="$(blkid -L ROMAKASE 2>/dev/null || true)"
-    [ -n "$boot_dev" ] && break
-    sleep 0.1
+    if [ $((i % 4)) -eq 3 ]; then
+      boot_dev="$(blkid -L ROMAKASE 2>/dev/null || true)"
+      [ -n "$boot_dev" ] && break
+    fi
+    sleep 0.05
     i=$((i + 1))
   done
 

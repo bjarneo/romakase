@@ -31,7 +31,7 @@ mkdir -p "$ROOT/out"
 # shellcheck disable=SC2016 # expanded inside the container
 exec "$ENGINE" run --rm --privileged \
   -v "$ROOT:/src" \
-  -v romakase-work:/work \
+  -v "${ROMAKASE_WORK_VOL:-romakase-work}:/work" \
   -v romakase-pacman-cache:/var/cache/pacman/pkg \
   -e SNAPSHOT="$SNAPSHOT" \
   -e STAGES="${STAGES[*]}" \

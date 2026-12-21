@@ -1,0 +1,177 @@
+# Maintainer: Romakase <https://github.com/bjarneo/romakase>
+# Lean console-appliance build of RetroArch: drops Qt6 desktop GUI, FFmpeg
+# video recording/playback, V4L2 camera, JACK, OSS, unused menus (XMB/MaterialUI),
+# online updaters, and multi-language string bloat while keeping Vulkan,
+# GLCore/GLES3, Wayland/KMS, PipeWire/ALSA/Pulse/SDL2, udev, slang/GLSL shaders,
+# Ozone/RGUI, 7zip/zlib/CHD, netplay, run-ahead, rewind, and RetroAchievements.
+# Eliminates ~75 transitive packages (~240 MiB).
+pkgname=retroarch
+pkgver=1.22.2
+pkgrel=10
+pkgdesc="Lean console-appliance build of RetroArch for Romakase"
+arch=('x86_64' 'aarch64')
+url="https://www.libretro.com/"
+license=('GPL-3.0-only')
+depends=(
+  'alsa-lib'
+  'dbus'
+  'fontconfig'
+  'freetype2'
+  'gcc-libs'
+  'glibc'
+  'libdrm'
+  'libgl'
+  'libpipewire'
+  'libpulse'
+  'libxkbcommon'
+  'mesa'
+  'openssl'
+  'sdl2'
+  'wayland'
+  'xz'
+  'zlib'
+)
+depends_x86_64=(
+  'libx11'
+  'libxcb'
+  'libxext'
+  'libxinerama'
+  'libxrandr'
+  'libxxf86vm'
+  'vulkan-icd-loader'
+)
+makedepends=(
+  'make'
+  'pkgconf'
+  'wayland-protocols'
+)
+makedepends_x86_64=(
+  'vulkan-icd-loader'
+)
+backup=('etc/retroarch.cfg')
+options=('!debug' 'lto')
+source=(
+  "RetroArch-${pkgver}.tar.gz::https://github.com/libretro/RetroArch/archive/refs/tags/v${pkgver}.tar.gz"
+)
+sha256sums=(
+  '245ef18c8fa8fbd9fbb5eb25cf43e17c6aace2f95c1ed99873cbd794012bb232'
+)
+
+prepare() {
+  cd "RetroArch-${pkgver}"
+  sed -i \
+    -e 's|^# menu_show_core_updater = true|menu_show_core_updater = false|' \
+    -e 's|^# assets_directory =|assets_directory = /usr/share/retroarch/assets|' \
+    -e 's|^# libretro_directory =|libretro_directory = /usr/lib/libretro|' \
+    -e 's|^# libretro_info_path =|libretro_info_path = /usr/share/libretro/info|' \
+    -e 's|^# video_filter_dir =|video_filter_dir = /usr/lib/retroarch/filters/video|' \
+    -e 's|^# audio_filter_dir =|audio_filter_dir = /usr/lib/retroarch/filters/audio|' \
+    -e 's|^# video_shader_dir =|video_shader_dir = /usr/share/libretro/shaders|' \
+    retroarch.cfg
+}
+
+build() {
+  cd "RetroArch-${pkgver}"
+
+  local arch_flags=()
+  if [[ "$CARCH" == "x86_64" ]]; then
+    arch_flags=(
+      --enable-vulkan
+      --enable-opengl
+      --enable-slang
+      --enable-builtinglslang
+      --enable-spirv_cross
+      --enable-x11
+      --enable-sse
+    )
+  else
+    # ARM64 (Allwinner H700 Mali-G31 Panfrost & WebGL2 virgl): OpenGL ES 3 + GLSL + Wayland/KMS.
+    arch_flags=(
+      --enable-opengles
+      --enable-opengles3
+      --enable-neon
+      --disable-vulkan
+      --disable-slang
+      --disable-glslang
+      --disable-spirv_cross
+      --disable-x11
+      --disable-xinerama
+      --disable-xrandr
+      --disable-xscrnsaver
+      --disable-xi2
+      --disable-glx
+    )
+  fi
+
+  ./configure \
+    --prefix=/usr \
+    --enable-builtinmbedtls \
+    --disable-flac \
+    --disable-builtinflac \
+    --disable-builtinzlib \
+    --disable-cg \
+    --disable-qt \
+    --disable-ffmpeg \
+    --disable-ssa \
+    --disable-v4l2 \
+    --disable-jack \
+    --disable-oss \
+    --disable-roar \
+    --disable-libusb \
+    --disable-sixel \
+    --disable-discord \
+    --disable-sdl \
+    --disable-xmb \
+    --disable-materialui \
+    --disable-parport \
+    --disable-cdrom \
+    --disable-libdecor \
+    --disable-opengl1 \
+    --disable-crtswitchres \
+    --disable-online_updater \
+    --disable-update_cores \
+    --disable-update_core_info \
+    --disable-update_assets \
+    --disable-imageviewer \
+    --disable-accessibility \
+    --disable-translate \
+    --disable-microphone \
+    --disable-test_drivers \
+    --disable-langextra \
+    --disable-rbmp \
+    --disable-rtga \
+    --disable-rwav \
+    --disable-ibxm \
+    --disable-dr_mp3 \
+    --disable-stb_vorbis \
+    --enable-dbus \
+    --enable-pipewire \
+    --enable-alsa \
+    --enable-pulse \
+    --enable-sdl2 \
+    --enable-udev \
+    --enable-wayland \
+    --enable-egl \
+    --enable-kms \
+    --enable-freetype \
+    --enable-ssl \
+    --enable-ozone \
+    --enable-rgui \
+    --enable-zlib \
+    "${arch_flags[@]}"
+
+  make -j"$(nproc)"
+}
+
+package() {
+  cd "RetroArch-${pkgver}"
+  make DESTDIR="$pkgdir" install
+  # Drop obsolete Nvidia Cg shader converter (requires Python) and desktop metadata.
+  rm -rf \
+    "$pkgdir/usr/bin/retroarch-cg2glsl" \
+    "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/metainfo" \
+    "$pkgdir/usr/share/pixmaps" \
+    "$pkgdir/usr/share/man" \
+    "$pkgdir/usr/share/doc"
+}
