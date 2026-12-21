@@ -1,3 +1,4 @@
+#include "audio.hpp"
 #include "config.hpp"
 #include "font.hpp"
 #include "gl_renderer.hpp"
@@ -10,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -22,6 +24,7 @@ void print_usage() {
         "  --media <dir>        Media directory (default: /userdata/media)\n"
         "  --scenes <dir>       Scene masters directory (default: /usr/share/romakase/scenes)\n"
         "  --logos <dir>        System logos directory (default: /usr/share/romakase/logos)\n"
+        "  --bgm <path>         Background music file (default: /usr/share/romakase/audio/bgm.opus)\n"
         "  --fonts <dir>        Fonts directory (default: /usr/share/fonts/TTF)\n"
         "  --conf <path>        romakase.conf path (default: /userdata/system/romakase.conf)\n"
         "  --state <path>       state.json path (default: /userdata/system/state.json)\n"
@@ -43,6 +46,7 @@ int main(int argc, char** argv) {
     std::string scheme_override;
     std::string view_arg = "system";
     std::string screenshot_path;
+    bool bgm_override = false;
     bool windowed = false;
     int req_w = 1920;
     int req_h = 1080;
@@ -61,6 +65,7 @@ int main(int argc, char** argv) {
         else if (a == "--media") paths.media_dir = next("--media");
         else if (a == "--scenes") paths.scenes_dir = next("--scenes");
         else if (a == "--logos") paths.logos_dir = next("--logos");
+        else if (a == "--bgm") { paths.bgm_path = next("--bgm"); bgm_override = true; }
         else if (a == "--fonts") paths.fonts_dir = next("--fonts");
         else if (a == "--conf") paths.conf_path = next("--conf");
         else if (a == "--state") paths.state_path = next("--state");
@@ -146,11 +151,12 @@ int main(int argc, char** argv) {
     }
 
     rk::TextureCache textures(96 * 1024 * 1024);
+    rk::AudioPlayer audio;
     rk::InputManager input;
     input.open_controllers();
 
     rk::ViewMode initial_view = (view_arg == "gamelist") ? rk::ViewMode::Gamelist : rk::ViewMode::System;
-    rk::RomakaseUi ui(paths, renderer, fonts, textures);
+    rk::RomakaseUi ui(paths, renderer, fonts, textures, audio);
     ui.init(scheme_override, initial_view);
     if (view_arg == "menu") {
         ui.open_menu_for_screenshot();
@@ -178,6 +184,16 @@ int main(int argc, char** argv) {
         return ok ? 0 : 1;
     }
 
+    // Allow a user override at /userdata/system/bgm.opus unless --bgm was passed.
+    std::string active_bgm = paths.bgm_path;
+    if (!bgm_override) {
+        std::error_code ec;
+        if (std::filesystem::is_regular_file("/userdata/system/bgm.opus", ec)) {
+            active_bgm = "/userdata/system/bgm.opus";
+        }
+    }
+    audio.init(active_bgm, ui.is_music_enabled());
+
     uint64_t freq = SDL_GetPerformanceFrequency();
     uint64_t start_ticks = SDL_GetPerformanceCounter();
     uint64_t prev_ticks = start_ticks;
@@ -199,7 +215,8 @@ int main(int argc, char** argv) {
         if (!running) break;
 
         if (!launch_req.rom_path.empty()) {
-            // Release controllers and pause rendering while RetroArch owns the display.
+            // Release controllers and audio device while RetroArch owns the display.
+            audio.suspend();
             input.close_controllers();
             int dw = 0, dh = 0;
             SDL_GL_GetDrawableSize(window, &dw, &dh);
@@ -211,9 +228,12 @@ int main(int argc, char** argv) {
             ui.on_game_returned(launch_req);
             input.open_controllers();
             input.flush();
+            audio.resume();
             prev_ticks = SDL_GetPerformanceCounter();
             continue;
         }
+
+        audio.set_ducked(ui.is_screensaver_active());
 
         int dw = 0, dh = 0;
         SDL_GL_GetDrawableSize(window, &dw, &dh);
@@ -231,6 +251,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    audio.shutdown();
     textures.clear();
     SDL_GL_DeleteContext(gl_ctx);
     SDL_DestroyWindow(window);

@@ -69,7 +69,7 @@ stage_repo() {
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
         base-devel cmake pkgconf git \
-        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo >/dev/null
+        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/web-repo

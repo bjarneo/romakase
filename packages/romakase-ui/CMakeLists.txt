@@ -14,9 +14,11 @@ pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
 pkg_check_modules(WEBP REQUIRED IMPORTED_TARGET libwebp)
 pkg_check_modules(PNG REQUIRED IMPORTED_TARGET libpng)
 pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
+pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
 
 add_executable(romakase-ui
     app/main.cpp
+    app/audio.cpp
     app/config.cpp
     app/library.cpp
     app/image.cpp
@@ -38,6 +40,7 @@ target_link_libraries(romakase-ui PRIVATE
     PkgConfig::WEBP
     PkgConfig::PNG
     PkgConfig::JPEG
+    PkgConfig::SNDFILE
     Threads::Threads
 )
 

@@ -48,8 +48,10 @@ std::string lowercase_ascii(std::string s) {
 
 } // namespace
 
-RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts, TextureCache& textures)
-    : paths_(std::move(paths)), renderer_(renderer), fonts_(fonts), textures_(textures) {}
+RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
+                       TextureCache& textures, AudioPlayer& audio)
+    : paths_(std::move(paths)), renderer_(renderer), fonts_(fonts),
+      textures_(textures), audio_(audio) {}
 
 const Scheme& RomakaseUi::scheme() const {
     return all_schemes()[static_cast<size_t>(scheme_idx_)];
@@ -73,6 +75,13 @@ void RomakaseUi::init(const std::string& initial_scheme_override, ViewMode initi
     }
     if (!scheme_id.empty()) {
         scheme_idx_ = find_scheme_index(scheme_id);
+    }
+
+    std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));
+    if (music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off") {
+        music_enabled_ = false;
+    } else {
+        music_enabled_ = true;
     }
 
     rescan_library();
@@ -236,6 +245,7 @@ void RomakaseUi::close_menu() {
 void RomakaseUi::build_menu_rows() {
     menu_rows_.clear();
     menu_rows_.push_back(MenuRowKind::Scheme);
+    menu_rows_.push_back(MenuRowKind::Music);
     if (!systems_.empty()) {
         menu_rows_.push_back(MenuRowKind::Scope);
     }
@@ -282,6 +292,13 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
     if (kind == MenuRowKind::Scheme) {
         scheme_idx_ = wrap_index(scheme_idx_ + dir, static_cast<int>(all_schemes().size()));
         conf_.set("ui", "", "scheme", scheme().id);
+        conf_.save(paths_.conf_path);
+        return;
+    }
+    if (kind == MenuRowKind::Music) {
+        music_enabled_ = !music_enabled_;
+        audio_.set_enabled(music_enabled_);
+        conf_.set("ui", "", "music", music_enabled_ ? "on" : "off");
         conf_.save(paths_.conf_path);
         return;
     }
@@ -349,6 +366,7 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
 std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
     switch (kind) {
         case MenuRowKind::Scheme:   return "colour scheme";
+        case MenuRowKind::Music:    return "background music";
         case MenuRowKind::Scope:    return "settings scope";
         case MenuRowKind::Shader:   return "shader";
         case MenuRowKind::Scaling:  return "scaling";
@@ -380,6 +398,8 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
     switch (kind) {
         case MenuRowKind::Scheme:
             return scheme().label;
+        case MenuRowKind::Music:
+            return music_enabled_ ? "on" : "off";
         case MenuRowKind::Scope:
             if (menu_scope_ == MenuScope::Global) return "global";
             if (menu_scope_ == MenuScope::System) return "system: " + scope;
@@ -939,8 +959,8 @@ void RomakaseUi::render_menu_overlay() {
                      panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
     renderer_.draw_rect(panel_x + 2.0f, 82.0f, panel_w - 2.0f, 1.0f, sc.muted);
 
-    float row_y = 104.0f;
-    float row_h = 56.0f;
+    float row_y = 100.0f;
+    float row_h = 52.0f;
 
     for (int i = 0; i < static_cast<int>(menu_rows_.size()); ++i) {
         MenuRowKind kind = menu_rows_[static_cast<size_t>(i)];

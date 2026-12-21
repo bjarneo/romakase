@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio.hpp"
 #include "config.hpp"
 #include "font.hpp"
 #include "gl_renderer.hpp"
@@ -26,7 +27,8 @@ struct LaunchRequest {
 
 class RomakaseUi {
 public:
-    RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts, TextureCache& textures);
+    RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
+               TextureCache& textures, AudioPlayer& audio);
 
     void init(const std::string& initial_scheme_override, ViewMode initial_view);
     void rescan_library();
@@ -42,6 +44,7 @@ public:
 
     bool is_animating() const;
     bool is_screensaver_active() const { return screensaver_dim_ > 0.01f; }
+    bool is_music_enabled() const { return music_enabled_; }
     const Scheme& active_scheme() const { return scheme(); }
     void open_menu_for_screenshot() { open_menu(); }
 
@@ -49,6 +52,7 @@ private:
     enum class MenuScope { Global, System, Game };
     enum class MenuRowKind {
         Scheme,
+        Music,
         Scope,
         Shader,
         Scaling,
@@ -96,6 +100,7 @@ private:
     GlRenderer& renderer_;
     FontManager& fonts_;
     TextureCache& textures_;
+    AudioPlayer& audio_;
 
     RomakaseConf conf_;
     UserState state_;
@@ -104,6 +109,7 @@ private:
     std::vector<SystemLibrary> systems_;
     int selected_sys_ = 0;
     int scheme_idx_ = 0;
+    bool music_enabled_ = true;
     ViewMode view_ = ViewMode::System;
 
     bool favorites_only_ = false;
