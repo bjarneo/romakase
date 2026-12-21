@@ -76,6 +76,16 @@ global:
     input_screenshot: f8
 
 systems:
+  # Romakase Originals (built-in TIC-80 games)
+  romakase:
+    core: tic80
+    shader: crt
+    fullname: Romakase
+    path: "%ROMPATH%/romakase"
+    extension: ".tic .TIC"
+    platform: tic80
+    theme: romakase
+
   # Nintendo
   nes:          { core: nestopia,          shader: crt }
   famicom:      { core: nestopia,          shader: crt }

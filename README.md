@@ -59,8 +59,9 @@ You need:
 - A USB stick, SSD or other drive of at least 4610 MiB. Romakase erases it.
 - Your own games (ROM files) and, for some systems, BIOS files.
 
-> **Romakase never ships ROMs or BIOS files.** Use games you own, or free
-> homebrew games. You supply every game and BIOS file yourself.
+> **Romakase never ships commercial ROMs or BIOS files.** Use games you own, or
+> free homebrew games. Romakase ships its own original MIT-licensed retro games
+> in the **Romakase** section so you can play on first boot.
 
 ### 1. Download
 
@@ -154,6 +155,7 @@ All values come from [`config/defaults.yml`](config/defaults.yml).
 
 | Folder | Group | Core | Shader | Other defaults |
 |---|---|---|---|---|
+| `romakase` | Romakase | `tic80` | `crt` | built-in original games |
 | `nes` | Nintendo | `nestopia` | `crt` | |
 | `famicom` | Nintendo | `nestopia` | `crt` | |
 | `fds` | Nintendo | `nestopia` | `crt` | |
@@ -621,10 +623,12 @@ config/
   packages.list       packages installed into the image
   pacman.conf         pinned Arch Linux Archive snapshot
 packages/             PKGBUILDs built into out/repo
-  emulationstation-de/  ES-DE
-  freeimage/            ES-DE dependency
-  romakase-configgen/   defaults, romakase.conf template, ES-DE settings, user readme
-  romakase-theme/       logo, icons and the romakase-es-de theme
+  libretro-tic80/       TIC-80 libretro core
+  romakase-configgen/   defaults, romakase.conf template, user readme
+  romakase-games/       built-in Romakase original games
+  romakase-theme/       logo, icons, scenes, system logos, and menu music
+  romakase-ui/          native SDL2 and OpenGL ES 3.0 console frontend
+games/                source files for built-in Romakase TIC-80 games
 overlay-rootfs/       files copied as-is into the root filesystem
   etc/                  initramfs hook, fstab, systemd units, SSH, Samba, sudo
   usr/local/bin/        romakase-* tools
