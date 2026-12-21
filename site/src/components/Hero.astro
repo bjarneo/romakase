@@ -21,6 +21,7 @@ const xk = (d: number) =>
 const first = systems[start];
 const releases = 'https://github.com/bjarneo/romakase/releases/latest';
 const repo = 'https://github.com/bjarneo/romakase';
+const x = 'https://x.com/iamdothash';
 const readme = 'https://github.com/bjarneo/romakase#readme';
 const srcset = (scene: string) =>
   [560, 800, 1536].map((w) => `${asset(`scenes/${scene}-${w}.webp`)} ${w}w`).join(', ');
@@ -35,6 +36,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
       <li class="hide-sm"><a href="#controls">Controls</a></li>
       <li><a href={readme}>Docs</a></li>
       <li><a href={repo}>GitHub</a></li>
+      <li><a href={x} aria-label="@iamdothash on X">X</a></li>
     </ul>
   </nav>
 

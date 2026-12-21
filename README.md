@@ -6,7 +6,8 @@
 
 <p align="center">
   <a href="https://bjarneo.github.io/romakase/">Website</a> ·
-  <a href="https://github.com/bjarneo/romakase/releases/latest">Latest release</a>
+  <a href="https://github.com/bjarneo/romakase/releases/latest">Latest release</a> ·
+  <a href="https://x.com/iamdothash">@iamdothash on X</a>
 </p>
 
 Romakase turns an x86_64 PC with UEFI firmware into a games console. It is
@@ -674,3 +675,6 @@ Romakase builds on the work of these projects:
 
 Romakase's own code and assets are under the **MIT licence**. See
 [`LICENSE`](LICENSE).
+
+Made by Bjarne Oeverli. Follow [@iamdothash](https://x.com/iamdothash) on X
+for updates.
