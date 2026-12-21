@@ -43,12 +43,15 @@ const boards = [
 
   <main class="wrap doc-main">
     <header class="doc-hero">
-      <p class="doc-eyebrow">Docs · ARM64 Handhelds</p>
       <h1>Anbernic Allwinner H700</h1>
       <p class="doc-lede">
-        Romakase includes an <code class="ic">aarch64</code> build pipeline for Anbernic handhelds that use the Allwinner H700 SoC.
-        It builds an MBR microSD card image with mainline U-Boot, an Arch Linux ARM SquashFS root, and the native <code class="ic">romakase-ui</code> OpenGL ES 3.0 frontend.
+        Use the ARM64 microSD image for the RG35XX Pro and other supported H700 models. Check your board ID and panel revision before you build.
+        The PC image cannot boot on these devices.
       </p>
+      <figure style="max-width:640px;margin-block:2rem">
+        <img src={`${base}shots/handheld.webp`} alt="Omarchy Dash selected in the native launcher" width="640" height="480" />
+        <figcaption>RG35XX Pro layout at 640 × 480</figcaption>
+      </figure>
       <nav class="doc-toc" aria-label="On this page">
         <a href="#models">Supported models</a>
         <a href="#build">Build the image</a>
@@ -95,11 +98,12 @@ const boards = [
       </p>
 
       <h3>1. Build with your board ID</h3>
+      <p>This example targets the RG35XX Pro. For another model, replace <code class="ic">rg35xx-pro</code> with its board ID.</p>
       <Shell
         label="Build H700 image"
         lines={[
           'git clone https://github.com/bjarneo/romakase && cd romakase',
-          'H700_BOARD=rg35xx-h ./scripts/build-h700.sh',
+          'H700_BOARD=rg35xx-pro ./scripts/build-h700.sh',
         ]}
       />
 
@@ -253,6 +257,7 @@ const boards = [
   }
   .doc-nav {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 24px;
@@ -264,6 +269,7 @@ const boards = [
   }
   .doc-links {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 22px;
     list-style: none;
@@ -280,19 +286,13 @@ const boards = [
   }
 
   .doc-main {
+    overflow-wrap: anywhere;
     padding-block: 56px 80px;
     max-width: 980px;
   }
   .doc-hero {
     padding-bottom: 40px;
     border-bottom: 1px solid var(--rule-quiet);
-  }
-  .doc-eyebrow {
-    font-size: 13px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--accent);
-    margin-bottom: 12px;
   }
   .doc-hero h1 {
     font-size: clamp(28px, 4vw, 44px);

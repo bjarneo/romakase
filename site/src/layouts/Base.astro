@@ -12,7 +12,7 @@ interface Props {
 const { title, description } = Astro.props;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const asset = (p: string) => `${base}${p}`;
-const canonical = new URL(base, Astro.site).href;
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const ogImage = new URL(`${base}og.png`, Astro.site).href;
 const palettes = Object.fromEntries(
   schemes.map((s) => [s.id, [s.bg, s.fg, s.brightFg, s.darkFg, s.muted, s.accent, s.selection]]),
@@ -41,7 +41,6 @@ const palettes = Object.fromEntries(
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={ogImage} />
-    <link rel="preload" as="image" href={asset('scenes/dusk-lake-800.webp')} fetchpriority="high" />
     <script is:inline define:vars={{ palettes }}>
       (function () {
         var keys = ['--bg', '--fg', '--bright-fg', '--dark-fg', '--muted', '--accent', '--selection'];

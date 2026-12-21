@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
-import Hero from '../components/Hero.astro';
+import Storefront from '../components/Storefront.astro';
+import Systems from '../components/Systems.astro';
 import Shell from '../components/Shell.astro';
 import Icon from '../components/Icon.astro';
 import Brand from '../components/Brand.astro';
@@ -13,8 +14,21 @@ const x = 'https://x.com/iamdothash';
 const readme = 'https://github.com/bjarneo/romakase#readme';
 const releases = 'https://github.com/bjarneo/romakase/releases/latest';
 
-const shotSrcset = (name: string) =>
-  [800, 1280, 1920].map((w) => `${asset(`shots/${name}-${w}.webp`)} ${w}w`).join(', ');
+const handheld = asset('docs/anbernic-h700/');
+const screens = [
+  ['Game picker', 'gamelist-view', 'Chicken and its four neighbours in the native game picker.'],
+  ['First boot', 'system-view', 'The night storefront spans the screen on first boot.'],
+  ['Systems', 'library', 'The launcher shows each system that has games in your library.'],
+  ['Handheld', 'handheld', 'Omarchy Dash selected at 640 × 480, the resolution of the RG35XX Pro.'],
+  ['Settings', 'menu', 'Press START to change colours, pair a controller or open Web Drop.'],
+];
+const games = [
+  ['Omarchy Dash', 'ember', 'Jump across rooftops, collect three optional tickets and help Nori bring the last train home.'],
+  ['Chicken', 'chicken', 'Smash crates, rescue Pip and face the Mayor in a four-act adventure. Chase a high score in Arcade mode.'],
+  ['Duel Tanks', 'duel-tanks', 'Bounce shells around corners against a friend or the computer.'],
+  ['Maki Stack', 'maki-stack', 'Rotate falling blocks and clear rows as the pace picks up.'],
+  ['Neon Drift', 'neon-drift', 'Fly through waves of enemies and collect shields and weapon upgrades.'],
+];
 
 type Key = string | { icon: 'left' | 'right' | 'up' | 'down'; label: string };
 const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
@@ -30,20 +44,74 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 ];
 ---
 <Base
-  title="Romakase: plug in, pick, play"
-  description="Romakase is an immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux. It boots straight into romakase-ui."
+  title="Romakase | Retro gaming OS for PCs and handhelds"
+  description="Play Chicken and Omarchy Dash, add your own games or make one in Lua. Explore Romakase for UEFI PCs and Anbernic H700 handhelds including the RG35XX Pro."
 >
-  <Hero />
+  <Storefront repo={repo} />
 
   <main>
+    <section id="screens" class="sec" aria-labelledby="screens-h">
+      <div class="wrap showcase">
+        <div class="sec-head">
+          <h2 id="screens-h">Boot straight into your games</h2>
+          <p class="lede">Browse by artwork, mark favourites or jump back in with Continue Playing. The native launcher adapts from a 640 × 480 handheld to a 4K TV.</p>
+          <nav aria-label="Launcher screenshots" class="choices">
+            {screens.map(([title, file], i) => (
+              <a href={asset(`shots/${file}.${i < 2 ? 'png' : 'webp'}`)} aria-current={i === 0 ? 'true' : undefined}>{title}</a>
+            ))}
+          </nav>
+        </div>
+        <div aria-live="polite" class="captures">
+          {screens.map(([,file,caption], i) => (
+            <figure hidden={i !== 0}>
+              <a href={asset(`shots/${file}.${i < 2 ? 'png' : 'webp'}`)} aria-label={`Open full image: ${caption}`}>
+                <img src={asset(`shots/${file}${i < 2 ? '-1280' : ''}.webp`)}
+                  srcset={i < 2 ? [800,1280,1920].map(w => `${asset(`shots/${file}-${w}.webp`)} ${w}w`).join(', ') : undefined}
+                  sizes="(max-width:900px) 95vw, min(64vw,860px)" alt={caption} loading="lazy" />
+              </a>
+              <figcaption>{caption}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </section>
+    <section class="sec originals" id="games" aria-labelledby="games-h">
+      <div class="wrap sec-head">
+        <h2 id="games-h">Five original games, ready to play</h2>
+        <div class="games">
+          {games.map(([title,file,desc]) => (
+            <article>
+              <img src={asset(`shots/${file}.webp`)} alt={`${title} gameplay`} loading="lazy" />
+              <h3>{title}</h3><p>{desc}</p>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+    <section id="create" class="sec" aria-labelledby="create-h">
+      <div class="wrap maker sec-head">
+        <div>
+          <h2 id="create-h">Make your own game</h2>
+          <p class="lede">Start with a playable TIC-80 cartridge. Run these commands from the project root. Edit <code class="ic">games/my-game/game.lua</code> and run the second command again to test your changes.</p>
+          <Shell label="Create and play a game" lines={['cp -r games/TEMPLATE games/my-game', './scripts/play-game.sh games/my-game']} />
+          <p>To play locally, install TIC-80 or RetroArch with the TIC-80 core. For a LÖVE example, see <a class="link" href={`${repo}/tree/main/games/chicken`}>Chicken</a>.</p>
+          <a class="link" href={`${repo}/tree/main/games/TEMPLATE`}>Get the Lua template →</a>
+        </div>
+        <figure>
+          <img src={asset('shots/dash.webp')} alt="Omarchy Dash at Jade Canal" loading="lazy" />
+          <figcaption><a class="link" href={`${repo}/blob/main/games/omarchy-dash/game.lua#L13-L16`}>See how Omarchy Dash sets jump height →</a></figcaption>
+        </figure>
+      </div>
+    </section>
+    <Systems />
     <section id="how" class="sec" aria-labelledby="how-h">
       <div class="wrap sec-grid">
         <div class="sec-head">
-          <h2 id="how-h" tabindex="-1">How it works</h2>
+          <h2 id="how-h" tabindex="-1">Install on a PC</h2>
           <p class="lede">
-            Romakase is an immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux.
-            It boots straight into <code class="ic">romakase-ui</code>, a native SDL2 and OpenGL ES 3.0 game browser. No desktop, no login screen, no setup wizard.
+            Use the Arch Linux image below for an x86_64 UEFI PC. The system boots directly into <code class="ic">romakase-ui</code>.
           </p>
+          <aside><h3>Anbernic RG35XX Pro?</h3><p>H700 handhelds use a separate ARM64 microSD image. Choose your exact model before you flash.</p><a class="link" href={handheld}>Handheld setup guide →</a></aside>
         </div>
 
         <ol class="steps">
@@ -84,9 +152,9 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
             </div>
           </li>
           <li class="step">
-            <h3><span class="kcap step-n">4</span>Add games</h3>
+            <h3 id="add-games" tabindex="-1"><span class="kcap step-n">4</span>Add games</h3>
             <div class="step-body">
-              <p>Romakase ships its own original MIT-licensed TIC-80 games ready to play. To add your own games, copy them into <code class="ic">/userdata/roms/&lt;system&gt;/</code>:</p>
+              <p>To add your own games, copy them into <code class="ic">/userdata/roms/&lt;system&gt;/</code>:</p>
               <dl class="ways">
                 <div><dt>Web Drop</dt><dd>Open <code class="ic">http://romakase</code> (or scan the QR code in the <code class="ic">START</code> menu) from any phone or computer.</dd></div>
                 <div><dt>scp</dt><dd><code class="ic">scp *.sfc romakase@&lt;box-ip&gt;:/userdata/roms/snes/</code> (login <code class="ic">romakase</code> / <code class="ic">romakase</code>)</dd></div>
@@ -102,51 +170,11 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
       </p>
     </section>
 
-    <section id="screens" class="sec" aria-labelledby="screens-h">
-      <div class="wrap">
-        <div class="sec-head sec-head-wide">
-          <h2 id="screens-h">What the TV shows</h2>
-          <p class="lede">Real 1920×1080 captures of Romakase running in QEMU. Not mockups.</p>
-        </div>
-      </div>
-      <div class="screens">
-        <figure class="screen">
-          <div class="bezel">
-            <img
-              src={asset('shots/system-view-1280.webp')}
-              srcset={shotSrcset('system-view')}
-              sizes="(max-width: 1440px) 96vw, 1380px"
-              width="1920"
-              height="1080"
-              loading="lazy"
-              decoding="async"
-              alt="Romakase system view: a Nintendo Entertainment System card with a meadow scene in the middle of a row of skewed scene slices, the logo and '2 games · nes' beneath it, and button hints along the bottom."
-            />
-          </div>
-          <figcaption><span>System view</span> Pick a console. Neighbours stay dim slices; the selection opens into a card.</figcaption>
-        </figure>
-        <figure class="screen">
-          <div class="bezel">
-            <img
-              src={asset('shots/gamelist-view-1280.webp')}
-              srcset={shotSrcset('gamelist-view')}
-              sizes="(max-width: 1440px) 96vw, 1380px"
-              width="1920"
-              height="1080"
-              loading="lazy"
-              decoding="async"
-              alt="Romakase gamelist view for Game Boy Advance: the homebrew game Anguna is selected and, with no scraped artwork, sits on the system's neon city scene, with button hints along the bottom."
-            />
-          </div>
-          <figcaption><span>Gamelist view</span> Pick a game. With no scraped artwork, the system's scene stands in.</figcaption>
-        </figure>
-      </div>
-    </section>
 
     <section id="immutable" class="sec" aria-labelledby="imm-h">
       <div class="wrap sec-grid">
         <div class="sec-head">
-          <h2 id="imm-h">Why it doesn't break</h2>
+          <h2 id="imm-h">Where your saves live</h2>
           <p class="lede">
             The system is one read-only image. What you change lands in a layer that is thrown away at reboot,
             or on a partition the system never touches.
@@ -196,7 +224,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
       <div class="wrap sec-grid">
         <div class="sec-head">
           <h2 id="ctl-h">Controls</h2>
-          <p class="lede">In a game, hold <span class="kcap">SELECT</span> and press a button. Every hotkey has a keyboard twin.</p>
+          <p class="lede">In RetroArch, hold <span class="kcap">SELECT</span> and press a button. On a keyboard, hold right Shift instead.</p>
         </div>
 
         <div class="ctl">
@@ -309,7 +337,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         <h2 id="close-h">Pick a system. Press A.</h2>
         <div class="close-ctas">
           <a class="btn btn-solid cta2" href={releases}><Icon name="download" class="ico" />Download for x86_64</a>
-          <a class="btn btn-line cta2" href={readme}>Read the docs</a>
+          <a class="btn btn-line cta2" href={handheld}>Handheld setup</a>
         </div>
       </div>
     </section>
@@ -319,7 +347,8 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     <div class="wrap foot-grid">
       <div class="foot-brand">
         <Brand size="foot" />
-        <p>An immutable retro gaming OS for x86_64 UEFI PCs.</p>
+        <p>Retro gaming on PCs and Anbernic H700 handhelds.</p>
+        <p><a class="link" href="#controls">Controls</a> · <a class="link" href="#schemes">Colours</a> · <a class="link" href="#build">Build</a></p>
         <p><a class="link" href={repo}>github.com/bjarneo/romakase</a></p>
         <p>Made by <a class="link" href={x}>@iamdothash</a> on X</p>
       </div>
@@ -331,7 +360,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         <h2 class="foot-h">Credits</h2>
         <ul class="credits">
           <li><a class="link" href="https://www.retroarch.com">RetroArch</a> and the <a class="link" href="https://www.libretro.com">libretro</a> cores</li>
-          <li><a class="link" href="https://tic80.com">TIC-80</a> for the built-in Romakase original games</li>
+          <li><a class="link" href="https://tic80.com">TIC-80</a> and <a class="link" href="https://love2d.org/">LÖVE</a> for the original games</li>
           <li><a class="link" href="https://www.libsdl.org">SDL2</a>, powering <code class="ic">romakase-ui</code></li>
           <li>Console logos from the <a class="link" href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a class="link" href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a></li>
           <li><a class="link" href="https://www.jetbrains.com/lp/mono/">JetBrains Mono</a>, SIL Open Font License</li>
@@ -344,6 +373,16 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 </Base>
 
 <script>
+  const choices = document.querySelectorAll<HTMLAnchorElement>('.choices a');
+  const captures = document.querySelectorAll<HTMLElement>('.captures figure');
+  choices.forEach((choice, index) => choice.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    choices.forEach((item, i) => {
+      item.setAttribute('aria-current', String(i === index));
+      captures[i].hidden = i !== index;
+    });
+  }));
   // Copy buttons on shell blocks.
   document.querySelectorAll<HTMLButtonElement>('.copy').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -382,7 +421,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 <style>
   .sec {
     border-top: 1px solid var(--rule-quiet);
-    padding-block: clamp(72px, 9vw, 136px);
+    padding-block: clamp(52px, 6vw, 100px);
   }
   .sec-grid {
     display: grid;
@@ -492,38 +531,41 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     font-size: 0.8em;
   }
 
-  /* Screens */
-  .screens {
-    display: grid;
-    gap: clamp(48px, 6vw, 96px);
-    width: min(100% - 24px, 1420px);
-    margin-inline: auto;
+  .showcase, .maker {
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) minmax(0, 2fr);
+    gap:clamp(24px,4vw,72px);
+    align-items:center;
   }
-  .screen:nth-child(2) {
-    width: min(100%, 1240px);
-    margin-left: auto;
+  .sec { overflow-wrap:anywhere; }
+  .maker {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sec-head h2 {text-wrap:balance;color:var(--bright-fg)}
+  .choices {display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:22px;font-size:16px}
+  .choices a {padding:9px 0;border-bottom:3px solid transparent}
+  .choices a[aria-current=true], .choices a:hover {color:var(--accent);border-color:currentColor}
+  .captures img {width:100%;aspect-ratio:16/9;object-fit:contain;background:var(--well);border:1px solid var(--rule);cursor:zoom-in}
+  figcaption {margin-top:12px;font-size:15px}
+  .originals {background:var(--well)}
+  .games {display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:42px 26px;margin-top:38px}
+  article {grid-column:span 2}
+  article:nth-child(-n+2){grid-column:span 3}
+  article img,.maker img {width:100%;aspect-ratio:16/9;object-fit:cover;image-rendering:pixelated}
+  article h3,aside h3 {font-size:22px;font-weight:700;color:var(--bright-fg);margin:16px 0 6px}
+  article:nth-child(-n+2) h3 {font-size:clamp(25px,2.5vw,36px)}
+  aside {border-left:4px solid var(--accent);padding-left:20px;margin-top:32px}
+  aside p,.maker p {margin-bottom:16px}
+  .maker :global(.shell) {margin-bottom:20px}
+  @media(max-width:900px){
+    .showcase,.maker {grid-template-columns:minmax(0,1fr)}
+    .showcase .lede,.maker .lede {max-width:65ch}
+    .games {gap:28px 16px}
   }
-  .bezel {
-    padding: clamp(8px, 1.2vw, 18px);
-    background: color-mix(in oklab, var(--bg) 55%, black);
-    border: 1px solid var(--rule-quiet);
-  }
-  .bezel img {
-    display: block;
-    width: 100%;
-    height: auto;
-    background: var(--well);
-  }
-  .screen figcaption {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 16px;
-    margin-top: 16px;
-    color: var(--fg);
-  }
-  .screen figcaption span {
-    font-weight: 700;
-    color: var(--bright-fg);
+  @media(max-width:680px){
+    .games {display:flex;flex-direction:column}
+    article:nth-child(n+3){display:grid;grid-template-columns:33% 1fr;gap:4px 14px;font-size:14px}
+    article:nth-child(n+3) img {grid-row:span 2;align-self:center}
+    article:nth-child(n+3) h3 {margin:0;font-size:18px}
+    .choices {font-size:14px;gap:0 14px}
   }
 
   /* Layers */

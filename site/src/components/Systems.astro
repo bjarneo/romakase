@@ -1,5 +1,4 @@
 ---
-import Brand from './Brand.astro';
 import Icon from './Icon.astro';
 import { systems } from '../data/systems';
 
@@ -19,28 +18,13 @@ const GAP = 16;
 const xk = (d: number) =>
   d === 0 ? 0 : Math.sign(d) * (CARD_W / 2 + GAP + SLICE_W / 2 + (Math.abs(d) - 1) * (SLICE_W + GAP));
 const first = systems[start];
-const releases = 'https://github.com/bjarneo/romakase/releases/latest';
-const tryUrl = `${base}try/`;
-const repo = 'https://github.com/bjarneo/romakase';
-const x = 'https://x.com/iamdothash';
-const readme = 'https://github.com/bjarneo/romakase#readme';
 const srcset = (scene: string) =>
   [560, 800, 1536].map((w) => `${asset(`scenes/${scene}-${w}.webp`)} ${w}w`).join(', ');
 const SIZES_CARD = '(max-width: 760px) 82vw, 39vw';
 const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
 ---
-<header class="hero" id="top" data-base={base}>
-  <nav class="topbar" aria-label="Main">
-    <a href="#top" class="topbar-brand" aria-label="Romakase, back to top"><Brand size="nav" /></a>
-    <ul class="topbar-links">
-      <li><a href={tryUrl}>Try in Browser</a></li>
-      <li class="hide-sm"><a href="#how">How it works</a></li>
-      <li class="hide-sm"><a href="#controls">Controls</a></li>
-      <li><a href={readme}>Docs</a></li>
-      <li><a href={repo}>GitHub</a></li>
-      <li><a href={x} aria-label="@iamdothash on X">X</a></li>
-    </ul>
-  </nav>
+<section class="hero" id="systems" data-base={base} aria-labelledby="systems-title">
+  <h2 id="systems-title">Explore supported systems</h2>
 
   <div class="hero-main">
     <div
@@ -71,7 +55,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
                 tabindex={d === 0 ? 0 : -1}
                 aria-hidden={far ? 'true' : undefined}
                 aria-current={d === 0 ? 'true' : undefined}
-                aria-label={d === 0 ? `${s.name}, selected. Open How it works` : `Select ${s.name}`}
+                aria-label={d === 0 ? `${s.name}, selected. Show how to add games` : `Select ${s.name}`}
               >
                 <img
                   src={asset(`scenes/${s.scene}-800.webp`)}
@@ -81,8 +65,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
                   width="1536"
                   height="1024"
                   decoding="async"
-                  loading={far ? 'lazy' : 'eager'}
-                  fetchpriority={d === 0 ? 'high' : undefined}
+                  loading="lazy"
                   draggable="false"
                 />
               </button>
@@ -100,12 +83,6 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
     </div>
     <p class="sr-only" aria-live="polite" data-live>{first.name}: {first.id}, {first.core}, {first.shader} shader</p>
 
-    <h1 class="headline">Plug in. Pick. Play.</h1>
-
-    <div class="ctas">
-      <a class="btn btn-solid cta" href={tryUrl}>Try in Browser</a>
-      <a class="btn btn-line cta" href={releases}>Download for x86_64</a>
-    </div>
   </div>
 
   <div class="hintbar">
@@ -118,7 +95,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
       <span class="hint"><span class="kcap">tap</span><span>select</span></span>
     </p>
   </div>
-</header>
+</section>
 
 <script>
   const hero = document.querySelector<HTMLElement>('.hero')!;
@@ -160,7 +137,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
     else tile.removeAttribute('aria-hidden');
     if (d === 0) tile.setAttribute('aria-current', 'true');
     else tile.removeAttribute('aria-current');
-    tile.setAttribute('aria-label', d === 0 ? `${name}, selected. Open How it works` : `Select ${name}`);
+    tile.setAttribute('aria-label', d === 0 ? `${name}, selected. Show how to add games` : `Select ${name}`);
     const img = slot.querySelector('img')!;
     img.sizes = d === 0 ? SIZES_CARD : SIZES_SLICE;
     if (!far) img.loading = 'eager';
@@ -203,20 +180,18 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
     render(step);
   }
 
-  function goHow() {
-    const how = document.getElementById('how');
-    if (!how) return;
-    how.scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'start' });
-    how.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  function showImport() {
+    const heading = document.getElementById('add-games');
+    heading?.scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'start' });
+    heading?.focus({ preventScroll: true });
   }
 
-  // Clicks and taps: a slice becomes the card; the card opens How it works.
   let swallowClick = false;
   slots.forEach((slot, i) => {
     slot.querySelector('.tile')!.addEventListener('click', () => {
       if (swallowClick) return;
       const d = offset(i);
-      if (d === 0) goHow();
+      if (d === 0) showImport();
       else move(d);
     });
   });
@@ -252,7 +227,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
   document.addEventListener('keydown', (e) => {
     if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     const t = e.target as HTMLElement;
-    if (t.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (t.closest('input, textarea, select, dialog, [contenteditable="true"]')) return;
     const inPicker = stage.contains(t);
     if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (inPicker || heroVisible)) {
       if (!inPicker && t !== document.body && t.closest('pre, [role="tablist"], .schemes')) return;
@@ -261,7 +236,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
       if (inPicker) slots[sel].querySelector<HTMLElement>('.tile')!.focus({ preventScroll: true });
     } else if (e.key === 'Enter' && heroVisible && (t === document.body || t === document.documentElement)) {
       e.preventDefault();
-      goHow();
+      showImport();
     }
   });
 </script>
@@ -289,38 +264,17 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: 100svh;
+    border-top: 1px solid var(--rule-quiet);
+    padding-top: clamp(44px,6vw,90px);
     overflow-x: clip;
   }
 
-  .topbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 24px;
-    height: max(56px, calc(68 * var(--k)));
-    padding-inline: max(20px, calc(36 * var(--k))) max(20px, calc(72 * var(--k)));
-    border-bottom: 1px solid var(--hero-rule);
-  }
-  .topbar-brand {
-    display: inline-flex;
-  }
-  .topbar-links {
-    display: flex;
-    gap: max(22px, calc(44 * var(--k)));
-    font-size: max(15px, calc(22 * var(--k)));
-    letter-spacing: 0.02em;
-  }
-  .topbar-links a {
-    color: color-mix(in oklab, var(--bright-fg) 72%, var(--accent));
-    text-decoration: underline;
-    text-decoration-color: transparent;
-    text-underline-offset: 0.35em;
-    transition: color 160ms var(--ease-out), text-decoration-color 160ms var(--ease-out);
-  }
-  .topbar-links a:hover {
-    color: var(--bright-fg);
-    text-decoration-color: var(--accent);
+  h2 {
+    text-align:center;
+    font-size:clamp(28px,3.4vw,48px);
+    font-weight:700;
+    line-height:1.15;
+    text-wrap:balance;
   }
 
   .hero-main {
@@ -447,27 +401,8 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
     color: var(--dark-fg);
   }
 
-  .headline {
-    margin-top: calc(34 * var(--k));
-    font-size: max(28px, calc(62 * var(--k)));
-    font-weight: 700;
-    line-height: 1.12;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-  }
-
-  .ctas {
-    display: flex;
-    gap: calc(22 * var(--k));
-    margin-top: calc(40 * var(--k));
-  }
-  .cta {
-    height: max(48px, calc(66 * var(--k)));
-    padding-inline: max(24px, calc(50 * var(--k)));
-    font-size: max(15px, calc(22 * var(--k)));
-  }
-
   .hintbar {
+    justify-content: center;
     display: flex;
     align-items: center;
     height: max(56px, calc(84 * var(--k)));
@@ -506,16 +441,6 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
     .hero {
       --k: calc(100vw / 820);
     }
-    .hide-sm {
-      display: none;
-    }
-    .topbar {
-      padding-inline: 20px;
-    }
-    .topbar-links {
-      gap: 20px;
-      font-size: 15px;
-    }
     .hero-main {
       padding: 40px 20px 36px;
     }
@@ -530,20 +455,6 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
       margin-top: 10px;
       font-size: 14px;
       letter-spacing: 0.04em;
-    }
-    .headline {
-      margin-top: 30px;
-      font-size: min(34px, calc((100vw - 40px) / 12.4));
-    }
-    .ctas {
-      flex-direction: column;
-      align-self: stretch;
-      gap: 12px;
-      margin-top: 30px;
-    }
-    .cta {
-      height: 54px;
-      font-size: 16px;
     }
     .hintbar {
       padding-inline: 20px;
