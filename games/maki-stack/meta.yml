@@ -1,7 +1,24 @@
 name: Maki Stack
-desc: Stack falling blocks with ghost preview, hold slot, and escalating speed levels in a crisp retro puzzle game.
+desc: Run a sushi bar through four shifts. Clear rows for customers, earn tips for consecutive clears or chase a high score in Arcade.
 genre: Puzzle
 players: "1"
 developer: Romakase
 publisher: Romakase
 releasedate: "20261221T000000"
+palette:
+  - "#111028"
+  - "#813b88"
+  - "#f44b68"
+  - "#ff925c"
+  - "#ffdf80"
+  - "#9cde66"
+  - "#369777"
+  - "#186075"
+  - "#243c91"
+  - "#5368cf"
+  - "#43a2ed"
+  - "#65efed"
+  - "#fff5db"
+  - "#abc2de"
+  - "#64658e"
+  - "#322d53"

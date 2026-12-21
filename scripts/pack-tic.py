@@ -119,10 +119,19 @@ def build_cart(game_dir: Path) -> tuple[bytes, dict, str]:
     if not lua_src.is_file():
         die(f"{game_dir}: missing main.lua, game.lua, or game.tic")
     lua_text = lua_src.read_text(encoding="utf-8")
+    if '-- include arcade.lua' in lua_text:
+        shared = (game_dir.parent / 'arcade.lua').read_text(encoding='utf-8')
+        lua_text = lua_text.replace('-- include arcade.lua', shared)
     if "function TIC(" not in lua_text and "function TIC (" not in lua_text:
         die(f"{lua_src}: missing TIC() main loop function")
     try:
         cart = pack_lua_to_tic(lua_text, meta)
+        # Each map bank holds one 240 by 136 background at four bits per pixel.
+        for bank, path in enumerate(sorted(game_dir.glob('scene-*.bin'))):
+            pixels = path.read_bytes()
+            if len(pixels) != 240 * 136 // 2:
+                die(f'{path}: invalid screen size')
+            cart += encode_chunk(CHUNK_MAP, pixels, bank)
     except ValueError as err:
         die(f"{game_dir}: {err}")
     return cart, meta, ".tic"

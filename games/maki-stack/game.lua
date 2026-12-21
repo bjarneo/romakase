@@ -19,6 +19,7 @@ local SHAPES = {
 
 local state = "title"
 local t = 0
+-- include arcade.lua
 local board = {}
 local bag = {}
 local cur = nil
@@ -32,6 +33,8 @@ local level = 1
 local drop_t = 0
 local clear_rows = {}
 local clear_t = 0
+local streak,toast,bonus=0,0,0
+local orders={3,5,7,10}
 
 local function mk_sfx(id, wave_id, vols, pitches, speed, oct, note)
  local base = 0x100E4 + id * 66
@@ -104,6 +107,7 @@ local function spawn_piece(id)
 end
 
 local function reset_game()
+ streak,toast,bonus=0,0,0
  board = {}
  for r = 1, ROWS do
   board[r] = {}
@@ -113,7 +117,16 @@ local function reset_game()
  refill_bag()
  score = 0
  lines = 0
- level = 1
+ level = act
+ if story then
+  -- The kitchen starts with plates left by the previous shift.
+  for i=1,({0,2,4,6})[act] do
+   local gap=2+((i-1)//2*3+act)%7
+   for x=1,COLS do
+    if x~=gap and x~=gap+1 then board[ROWS-i+1][x]=SHAPES[1+(i+x)%7].col end
+   end
+  end
+ end
  hold_id = nil
  can_hold = true
  clear_rows = {}
@@ -137,6 +150,9 @@ local function try_rotate(dir)
 end
 
 local function lock_piece()
+ for _,c in ipairs(cur.cells) do
+  if cur.y+c[2]<1 then state='over';sfx(4,'C-3',28,2);return end
+ end
  for _, c in ipairs(cur.cells) do
   local x, y = cur.x + c[1], cur.y + c[2]
   if y >= 1 and y <= ROWS then
@@ -158,6 +174,7 @@ local function lock_piece()
   clear_t = 14
   sfx(3, "C-5", 20, 2, 11)
  else
+  streak=0
   can_hold = true
   local id = next_id
   next_id = pop_bag()
@@ -168,9 +185,12 @@ end
 local function finish_clear()
  local n = #clear_rows
  local pts = ({100, 300, 500, 800})[n] or (n * 200)
- score = score + pts * level
+ streak=streak+1
+ bonus=(pts+(streak-1)*75)*level
+ toast=55
+ score=score+bonus
  lines = lines + n
- level = 1 + lines // 10
+ level = act + lines // 10
  if score > best then
   best = score
   pmem(0, best)
@@ -184,6 +204,7 @@ local function finish_clear()
   table.insert(board, 1, row)
  end
  clear_rows = {}
+ if story and lines>=orders[act] then complete();return end
  can_hold = true
  local id = next_id
  next_id = pop_bag()
@@ -195,9 +216,10 @@ local function draw_cell(px, py, col, ghost)
   rectb(px, py, CELL, CELL, col)
   return
  end
- rect(px, py, CELL, CELL, col)
- line(px, py, px + CELL - 1, py, 12)
- line(px, py + CELL - 1, px + CELL - 1, py + CELL - 1, 0)
+ rect(px,py,6,6,15)
+ rect(px,py+1,5,4,12);rect(px+1,py,3,5,12)
+ rect(px+1,py+1,3,3,col);pix(px+1,py+1,12)
+ pix(px+4,py+4,13)
 end
 
 local function draw_mini(id, mx, my)
@@ -209,6 +231,7 @@ local function draw_mini(id, mx, my)
 end
 
 local function update_play()
+ toast=math.max(0,toast-1)
  if clear_t > 0 then
   clear_t = clear_t - 1
   if clear_t == 0 then finish_clear() end
@@ -226,8 +249,7 @@ local function update_play()
  if btnp(4) then try_rotate(1) end
  if btnp(5) then try_rotate(-1) end
 
- -- X or Y: hold piece
- if (btnp(6) or btnp(7)) and can_hold then
+ if btnp(6) and can_hold then
   can_hold = false
   local prev = hold_id
   hold_id = cur.id
@@ -273,6 +295,11 @@ local function update_play()
 end
 
 local function draw_play()
+ background(story and act or (level-1)%4+1)
+ for _,x in ipairs({15,157}) do
+  card(x,7,56,45,3);card(x,57,56,29,4);card(x,90,56,24,5)
+ end
+ card(86,4,68,128,4)
  -- Board frame
  rect(BX - 1, BY - 1, COLS * CELL + 2, ROWS * CELL + 2, 15)
  rect(BX, BY, COLS * CELL, ROWS * CELL, 0)
@@ -326,8 +353,8 @@ local function draw_play()
  print("LEVEL", 26, 62, 13)
  print(tostring(level), 26, 72, 11, false, 2)
 
- print("LINES", 26, 94, 13)
- print(tostring(lines), 26, 104, 12)
+ print(story and 'ORDER' or 'LINES', 26, 94, 13)
+ print(lines..(story and '/'..orders[act] or ''),26,104,12)
 
  -- Right panel: NEXT & score
  print("NEXT", 168, 12, 13)
@@ -339,45 +366,28 @@ local function draw_play()
 
  print("BEST", 166, 92, 13)
  print(tostring(best), 166, 102, 5)
-end
-
-function TIC()
- t = t + 1
- cls(0)
-
- if state == "title" then
-  print("MAKI STACK", 62, 26, 4, false, 2)
-  print("MAKI STACK", 61, 25, 12, false, 2)
-  print("A / B  ROTATE", 78, 56, 13)
-  print("UP     HARD DROP", 78, 66, 13)
-  print("X      HOLD PIECE", 78, 76, 13)
-  if best > 0 then
-   print("HIGH SCORE " .. best, 74, 94, 5)
-  end
-  if (t // 20) % 2 == 0 then
-   print("PRESS A TO PLAY", 76, 112, 11)
-  end
-  if btnp(4) or btnp(5) then
-   reset_game()
-   sfx(3, "C-5", 10, 0)
-  end
-  return
- end
-
- if state == "play" then
-  update_play()
-  draw_play()
- else
-  draw_play()
-  rect(52, 44, 136, 52, 0)
-  rectb(52, 44, 136, 52, 2)
-  print("GAME OVER", 78, 52, 2, false, 2)
-  print("SCORE " .. score, 84, 70, 12)
-  if (t // 20) % 2 == 0 then
-   print("PRESS A TO RETRY", 74, 84, 4)
-  end
-  if btnp(4) or btnp(5) then
-   reset_game()
-  end
+ if toast>0 then
+  card(157,116,56,14,4)
+  center('+'..bonus,120,4,1,185)
  end
 end
+
+local game={name='MAKI STACK',subtitle='THE MIDNIGHT COUNTER',color=4,
+ help='A/B ROTATE   UP DROP   X HOLD',tempo=12,key=25,
+ chords={0,5,7,5},tune={4,7,12,-1,9,7,4,-1,2,4,7,9,7,-1,4,-1},
+ acts={
+  {'FIRST SHIFT','Grandma left me her sushi bar.','Fill 3 rows before the ferry docks.','My first customer paid in seashells.'},
+  {'LOW TIDE','The ferry brought a whole crew.','Fill 5 rows. Use X to save a piece.','They left a lantern on the pier.'},
+  {'FESTIVAL','A hundred lanterns lead to our door.','Fill 7 rows. Chain clears for tips.','One last order came from the hills.'},
+  {'SNOW DAY','Grandma is stuck at the station.','Fill 10 rows for her last train.','The train pulls in.'}},
+ ending={'TABLE FOR TWO','Grandma takes off her apron.','Tonight I cook for her.'},
+ result=function() return 'KITCHEN FULL','Score '..score..'   Best '..best,'Rows served: '..lines end,
+ intro=function()
+  for i=1,5 do
+   local x,y=30*i+30,69+math.floor(math.sin(t*.05+i)*3)
+   circ(x,y,11,0);circ(x,y,9,12);circ(x,y,6,SHAPES[i].col)
+   rect(x-4,y-2,2,3,0);rect(x+3,y-2,2,3,0);rect(x-1,y+2,3,1,0)
+  end
+ end}
+
+function TIC() arcade(game,reset_game,update_play,draw_play) end
