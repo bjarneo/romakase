@@ -220,9 +220,6 @@ stage_rootfs() {
       sed "s|/ABS_PATH_TO_REPO|/src|" /src/config/h700/pacman.conf >"$PACMAN_CONF"
       mapfile -t PACKAGES < <(sed -e "s/#.*//" /src/config/h700/packages.list | tr -s " \t" "\n" | sed "/^$/d")
 
-      install -Dm644 /src/overlay-h700/etc/mkinitcpio.d/linux-aarch64.preset \
-        "$ROOTFS/etc/mkinitcpio.d/linux-aarch64.preset"
-
       echo "==> h700-rootfs: pacstrap (${#PACKAGES[@]} packages)"
       pacstrap -C "$PACMAN_CONF" -c -G -M "$ROOTFS" "${PACKAGES[@]}"
 
@@ -248,6 +245,23 @@ stage_rootfs() {
           rm -rf "$ROOTFS/usr/lib/modules"/*
           cp -a /custom-kernel/lib/modules/. "$ROOTFS/usr/lib/modules/"
         fi
+        if [[ -d /custom-kernel/lib/firmware ]]; then
+          mkdir -p "$ROOTFS/usr/lib/firmware"
+          cp -a /custom-kernel/lib/firmware/. "$ROOTFS/usr/lib/firmware/"
+        fi
+      fi
+
+      # Bundle early-boot panel and Wi-Fi firmware into initramfs when present
+      # so built-in panel-mipi and rtw88_8821cs drivers succeed on first probe.
+      fw_files=()
+      shopt -s nullglob
+      for fw in "$ROOTFS"/usr/lib/firmware/panels/*.panel \
+                "$ROOTFS"/usr/lib/firmware/rtw88/rtw8821c_fw.bin; do
+        fw_files+=("${fw#"$ROOTFS"}")
+      done
+      shopt -u nullglob
+      if ((${#fw_files[@]})); then
+        sed -i "s|^FILES=.*|FILES=(${fw_files[*]})|" "$ROOTFS/etc/mkinitcpio.conf"
       fi
 
       echo "Server = https://arm-stable-mirror.omarchy.org/\$arch/\$repo" >"$ROOTFS/etc/pacman.d/mirrorlist"

@@ -25,3 +25,15 @@ for bl in /sys/class/backlight/*; do
     echo $((max_b * 75 / 100)) >"$bl/brightness" 2>/dev/null || true
   fi
 done
+
+# RTL8821CS SDIO Wi-Fi sometimes fails its initial probe on H700; rebind once if unbound.
+if [[ -w /sys/bus/sdio/drivers/rtw88_8821cs/bind ]]; then
+  for dev in /sys/bus/sdio/devices/*; do
+    [[ -d "$dev" && ! -e "$dev/driver" ]] || continue
+    case "$(cat "$dev/modalias" 2>/dev/null || true)" in
+      sdio:*v024CdC821*)
+        basename "$dev" >/sys/bus/sdio/drivers/rtw88_8821cs/bind 2>/dev/null || true
+        ;;
+    esac
+  done
+fi
