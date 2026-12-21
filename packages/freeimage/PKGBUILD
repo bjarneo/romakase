@@ -11,7 +11,7 @@ pkgname=freeimage
 pkgver=3.18.0
 pkgrel=26
 pkgdesc="Library project for developers who would like to support popular graphics image formats"
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 license=('GPL-3.0-only' 'LicenseRef-FreeImage')
 url="http://freeimage.sourceforge.net/"
 depends=('libjpeg-turbo' 'openexr' 'openjpeg2' 'libwebp' 'libraw' 'libtiff' 'jxrlib')
@@ -42,10 +42,12 @@ prepare() {
 
 build() {
   cd FreeImage
+  export CFLAGS="${CFLAGS:-} -fPIC"
+  export CXXFLAGS="${CXXFLAGS:-} -fPIC"
   sh gensrclist.sh
   sh genfipsrclist.sh
-  make -f Makefile.gnu
-  make -f Makefile.fip
+  make -j"$(nproc)" -f Makefile.gnu
+  make -j"$(nproc)" -f Makefile.fip
 }
 
 package() {

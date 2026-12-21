@@ -32,6 +32,19 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+      - name: Fetch Romakase Web Demo runtime and EROFS chunks
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view web-demo --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            mkdir -p /tmp/web-demo-dl site/dist/try
+            gh release download web-demo --repo "${{ github.repository }}" -D /tmp/web-demo-dl
+            tar -xzf /tmp/web-demo-dl/romakase-web-runtime.tar.gz -C site/dist/try
+            tar -xf /tmp/web-demo-dl/romakase-web-distros.tar -C site/dist/try
+            touch site/dist/.nojekyll
+          fi
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

@@ -172,6 +172,18 @@
                 <zIndex>0</zIndex>
             </image>
 
+            <!-- subtle animated Bayer-dithered pixel field behind the skewed covers -->
+            <animation name="pixelField">
+                <pos>0 0</pos>
+                <size>1 1</size>
+                <path>./assets/chrome/pixel-field.gif</path>
+                <color>${accent}</color>
+                <opacity>0.26</opacity>
+                <interpolation>nearest</interpolation>
+                <stationary>always</stationary>
+                <zIndex>5</zIndex>
+            </animation>
+
             <!-- top bar: wordmark, clock, status -->
             <image name="topRule">
                 <pos>0 0.058333</pos>

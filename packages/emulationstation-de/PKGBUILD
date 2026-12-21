@@ -4,9 +4,9 @@
 
 pkgname=emulationstation-de
 pkgver=3.5.0
-pkgrel=1
+pkgrel=2
 pkgdesc="ES-DE (EmulationStation Desktop Edition) game frontend"
-arch=('x86_64')
+arch=('x86_64' 'aarch64')
 url="https://es-de.org"
 license=('MIT')
 depends=('bluez-libs' 'curl' 'ffmpeg' 'freeimage' 'freetype2' 'gettext' 'harfbuzz' 'icu' 'libgit2' 'poppler' 'pugixml' 'sdl2')
@@ -15,10 +15,21 @@ options=('!debug')
 source=("https://packages.es-de.org/release/${pkgver}/es-de-frontend-${pkgver}.tar.gz")
 md5sums=('5e369db5235c1c4722a2e2c8230cd978')
 
+prepare() {
+  # Upstream opens GIF theme animations with "r+b" (read/write), which fails
+  # with EACCES/EROFS on system-installed themes in /usr/share/es-de/themes/.
+  sed -i 's/fopen(mPath.c_str(), "r+b")/fopen(mPath.c_str(), "rb")/' \
+    es-de-frontend/es-core/src/components/GIFAnimComponent.cpp
+}
+
 build() {
   # Upstream builds with empty CXXFLAGS; distro hardening flags break the build.
+  # Arch Linux ARM's libjxrglue.so omits DT_NEEDED for libjpegxr.so, so pull it
+  # in explicitly for libfreeimage's JXR plugin.
   export CXXFLAGS=""
-  cmake -DAUR_BUILD=on -DCMAKE_BUILD_TYPE=Release -B es-de-frontend -S es-de-frontend
+  cmake -DAUR_BUILD=on -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_EXE_LINKER_FLAGS="-Wl,--no-as-needed -ljpegxr -Wl,--as-needed" \
+    -B es-de-frontend -S es-de-frontend
   cmake --build es-de-frontend --parallel "$(nproc)"
 }
 

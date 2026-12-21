@@ -161,4 +161,6 @@ magick -size "${CARD_W}x${CARD_H}" xc:none -fill white \
   -draw "polygon $((CARD_W - 1)),0 $((CARD_W - 1)),$((CARD_H - 1)) $((CARD_W - 1 - CARD_DX)),$((CARD_H - 1))" \
   "$c/card-mask.png"
 
+python3 "$here/tools/build-pixel-field.py"
+
 echo "build-scene-assets: wrote $theme/{scenes,systems,chrome}"

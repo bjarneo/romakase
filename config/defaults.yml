@@ -59,6 +59,7 @@ global:
     input_joypad_driver: sdl2
     input_autodetect_enable: "true"
     menu_driver: ozone
+    desktop_menu_enable: "false"
     ozone_menu_color_theme: "1"          # Basic Black
     menu_show_core_updater: "false"
     menu_show_online_updater: "false"

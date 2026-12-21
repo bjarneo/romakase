@@ -1,0 +1,599 @@
+---
+import Base from '../../layouts/Base.astro';
+import Brand from '../../components/Brand.astro';
+import Icon from '../../components/Icon.astro';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const repo = 'https://github.com/bjarneo/romakase';
+const releases = 'https://github.com/bjarneo/romakase/releases/latest';
+
+const games = [
+  { sys: 'GBA', title: 'Anguna' },
+  { sys: 'SNES', title: 'Super Boss Gaiden' },
+  { sys: 'SNES', title: 'N-Warp Daisakusen' },
+  { sys: 'NES', title: 'Nova the Squirrel' },
+  { sys: 'NES', title: '240p Test Suite' },
+  { sys: 'GBC', title: 'uCity' },
+  { sys: 'MD', title: 'Miniplanets' },
+  { sys: 'MD', title: 'Old Towers' },
+];
+---
+
+<Base
+  title="Try Romakase in Your Browser"
+  description="Boot real Romakase (Arch Linux ARM, ES-DE, RetroArch, and 8 free homebrew games) locally inside a browser tab via WebAssembly Linux and WebGL2."
+>
+  <div class="app" data-state="idle">
+    <header class="vm-topbar">
+      <div class="vm-brand-row">
+        <a href={base} class="vm-back" aria-label="Back to Romakase home">
+          <Brand size="nav" />
+        </a>
+        <span class="vm-pill">
+          <span class="vm-dot" aria-hidden="true"></span>
+          <span id="state-label">Ready</span>
+        </span>
+      </div>
+
+      <div class="vm-actions">
+        <button class="vm-btn" id="btn-audio" type="button" title="Toggle guest audio" aria-pressed="false" hidden>
+          <span>Audio</span>
+        </button>
+        <button class="vm-btn" id="btn-console" type="button" aria-expanded="false" aria-controls="console-drawer">
+          <span>Console</span>
+        </button>
+        <button class="vm-btn" id="btn-shot" type="button" title="Save display screenshot" hidden>
+          <span>Capture</span>
+        </button>
+        <button class="vm-btn" id="btn-fullscreen" type="button" title="Enter fullscreen">
+          <span id="btn-fullscreen-label">Fullscreen</span>
+        </button>
+        <button class="vm-btn vm-btn-danger" id="btn-stop" type="button" title="Power off virtual machine" hidden>
+          <span>Power off</span>
+        </button>
+        <a class="vm-btn" href={releases}>Download x86_64</a>
+      </div>
+    </header>
+
+    <main class="vm-stage-wrap">
+      <div class="vm-frame" id="display-frame">
+        <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="Romakase display"></canvas>
+
+        <!-- Launcher overlay -->
+        <section class="vm-overlay" id="launcher" aria-label="Launch Romakase in browser">
+          <div class="vm-card">
+            <p class="vm-kicker">WEBASSEMBLY LINUX 7 · WEBGL2 VIRTIO-GPU · 100% LOCAL IN YOUR TAB</p>
+            <h1>Try Romakase right here.</h1>
+            <p class="vm-lede">
+              Boots real Arch Linux ARM, ES-DE, RetroArch, and four libretro cores locally in your browser via{' '}
+              <a class="link" href="https://github.com/bjarneo/omarchy-web">omarchy-web</a>.
+              No cloud stream. Saves stay in your browser's IndexedDB.
+            </p>
+
+            <div class="vm-games" aria-label="Preinstalled free homebrew games">
+              <p class="vm-games-h">8 free homebrew games preinstalled (web demo only)</p>
+              <ul class="vm-games-list">
+                {games.map((g) => (
+                  <li>
+                    <span class="vm-sys">{g.sys}</span>
+                    <span>{g.title}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div class="vm-config">
+              <label>
+                <span>vCPUs</span>
+                <select id="cfg-cpus">
+                  <option value="2">2 vCPU</option>
+                  <option value="4" selected>4 vCPU</option>
+                  <option value="6">6 vCPU</option>
+                  <option value="8">8 vCPU</option>
+                </select>
+              </label>
+              <label>
+                <span>Memory</span>
+                <select id="cfg-mem">
+                  <option value="2048">2 GiB</option>
+                  <option value="3072">3 GiB</option>
+                  <option value="4096" selected>4 GiB</option>
+                </select>
+              </label>
+              <label>
+                <span>Display</span>
+                <select id="cfg-res">
+                  <option value="960x540">960×540</option>
+                  <option value="1280x720" selected>1280×720</option>
+                  <option value="1600x900">1600×900</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="vm-cta-row">
+              <button class="btn btn-solid vm-boot-btn" id="btn-boot" type="button" disabled>
+                <span id="btn-boot-label">Checking browser…</span>
+              </button>
+              <button class="btn btn-line vm-boot-btn" id="btn-disarm" type="button" hidden>Cancel</button>
+            </div>
+
+            <p class="vm-note" id="arm-hint" hidden></p>
+            <p class="vm-note" id="download-notice-text">Checking Romakase web image…</p>
+            <p class="vm-note vm-dim" id="launcher-status"></p>
+            <p class="vm-err" id="launcher-error" hidden></p>
+
+            <!-- Hidden preflight placeholders read by romakase-vm.js -->
+            <div hidden>
+              <span id="pf-jspi"></span>
+              <span id="pf-coi"></span>
+              <span id="pf-gl"></span>
+              <span id="pf-disk"></span>
+              <select id="cfg-super-key"><option value="native" selected>Native</option></select>
+              <span id="super-hint"></span>
+              <button id="btn-super-sticky" type="button"></button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Boot progress overlay -->
+        <section class="vm-overlay" id="boot-overlay" hidden aria-live="polite">
+          <div class="vm-card vm-boot-card">
+            <div class="vm-boot-head">
+              <h2>Booting Romakase</h2>
+              <span class="vm-timer" id="boot-timer">0.0s</span>
+            </div>
+            <p class="vm-stage-text" id="boot-stage-text">Starting Linux 7 Wasm kernel…</p>
+            <div class="vm-bar" id="boot-progressbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="vm-bar-fill" id="boot-progress-fill"></div>
+            </div>
+            <p class="vm-meta" id="boot-progress-meta"></p>
+            <ol class="vm-steps" id="boot-steps">
+              <li data-step="kernel">Load Linux 7 Wasm kernel</li>
+              <li data-step="rootfs">Stream Romakase EROFS</li>
+              <li data-step="systemd">Start systemd &amp; PipeWire</li>
+              <li data-step="desktop">Launch cage &amp; ES-DE</li>
+            </ol>
+            <pre class="vm-tail" id="boot-tail"></pre>
+            <div class="vm-cta-row">
+              <button class="btn btn-line" id="btn-cancel-boot" type="button">Cancel boot</button>
+            </div>
+          </div>
+        </section>
+
+        <div class="vm-focus-hint" id="focus-hint" hidden>
+          Click display to focus · Plug in a USB/BT gamepad or use keyboard controls below
+        </div>
+      </div>
+    </main>
+
+    <footer class="vm-dock">
+      <div class="vm-hints">
+        <span><span class="kcap">← → ↑ ↓</span> D-pad</span>
+        <span><span class="kcap">↵</span> Select / Start</span>
+        <span><span class="kcap">Z</span><span class="kcap">X</span><span class="kcap">A</span><span class="kcap">S</span> Buttons</span>
+        <span><span class="kcap">Q</span><span class="kcap">W</span> L1 / R1</span>
+        <span><span class="kcap">RShift</span>+<span class="kcap">↵</span> Quit game</span>
+        <span><span class="kcap">RShift</span>+<span class="kcap">Z</span> Menu</span>
+      </div>
+      <div class="vm-telemetry">
+        <span id="tel-gpu">GPU: —</span>
+        <span id="tel-res">1280×720</span>
+        <span id="tel-uptime">00:00</span>
+      </div>
+    </footer>
+
+    <aside class="vm-console" id="console-drawer" hidden>
+      <div class="vm-console-bar">
+        <span>Guest serial console (hvc0)</span>
+        <div class="vm-console-btns">
+          <button class="vm-btn" id="btn-console-clear" type="button">Clear</button>
+          <button class="vm-btn" id="btn-console-close" type="button">Close</button>
+        </div>
+      </div>
+      <pre class="vm-console-out" id="console-output"></pre>
+      <form class="vm-console-form" id="console-form">
+        <span class="vm-prompt">$</span>
+        <input id="console-input" type="text" autocomplete="off" spellcheck="false" placeholder="Run command on guest console…" />
+      </form>
+    </aside>
+  </div>
+
+  <script>
+    import '../../scripts/romakase-vm.js';
+  </script>
+</Base>
+
+<style>
+  :global(html), :global(body) {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 52px minmax(0, 1fr) 42px;
+    height: 100dvh;
+    width: 100vw;
+    position: relative;
+    background: var(--bg);
+    color: var(--fg);
+  }
+
+  .vm-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-inline: 20px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--bg);
+  }
+
+  .vm-brand-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+  }
+  .vm-back { display: inline-flex; }
+
+  .vm-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    border: 1px solid var(--rule-quiet);
+    background: var(--well);
+    font-size: 12px;
+    color: var(--bright-fg);
+    letter-spacing: 0.04em;
+  }
+  .vm-dot {
+    width: 7px;
+    height: 7px;
+    background: var(--dark-fg);
+  }
+  .app[data-state='running'] .vm-dot { background: var(--accent); }
+  .app[data-state='booting'] .vm-dot { background: var(--bright-fg); }
+
+  .vm-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .vm-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding-inline: 10px;
+    border: 1px solid var(--rule-quiet);
+    background: var(--well);
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 140ms, color 140ms, background-color 140ms;
+  }
+  .vm-btn:hover,
+  .vm-btn[aria-pressed='true'] {
+    border-color: var(--accent);
+    color: var(--bright-fg);
+    background: var(--selection);
+  }
+  .vm-btn-danger:hover {
+    border-color: #f7768e;
+    color: #f7768e;
+  }
+
+  .vm-stage-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px 20px;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .vm-frame {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    width: min(100%, calc((100dvh - 126px) * 16 / 9));
+    max-height: 100%;
+    max-width: 100%;
+    border: 2px solid var(--rule);
+    background: var(--well);
+    overflow: hidden;
+  }
+  .vm-frame.captured {
+    border-color: var(--accent);
+  }
+  #screen {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    outline: none;
+    background: #000;
+  }
+
+  .vm-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: color-mix(in oklab, var(--bg) 94%, black);
+    overflow-y: auto;
+  }
+  .vm-overlay[hidden] { display: none; }
+
+  .vm-card {
+    width: min(720px, 100%);
+    border: 1px solid var(--rule);
+    background: var(--bg);
+    padding: 28px 32px;
+  }
+  .vm-kicker {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: var(--accent);
+    margin-bottom: 10px;
+  }
+  .vm-card h1 {
+    font-size: clamp(24px, 3vw, 34px);
+    font-weight: 700;
+    color: var(--bright-fg);
+    line-height: 1.15;
+    margin-bottom: 10px;
+  }
+  .vm-lede {
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--fg);
+    margin-bottom: 18px;
+  }
+
+  .vm-games {
+    border: 1px solid var(--rule-quiet);
+    background: var(--well);
+    padding: 12px 14px;
+    margin-bottom: 18px;
+  }
+  .vm-games-h {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--dark-fg);
+    margin-bottom: 8px;
+  }
+  .vm-games-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 6px 14px;
+    font-size: 13px;
+    color: var(--bright-fg);
+  }
+  .vm-games-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .vm-sys {
+    display: inline-block;
+    min-width: 38px;
+    text-align: center;
+    padding: 1px 5px;
+    font-size: 10px;
+    font-weight: 700;
+    background: var(--selection);
+    color: var(--accent);
+    border: 1px solid var(--rule-quiet);
+  }
+
+  .vm-config {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .vm-config label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--dark-fg);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .vm-config select {
+    height: 34px;
+    padding-inline: 8px;
+    border: 1px solid var(--rule-quiet);
+    background: var(--well);
+    color: var(--bright-fg);
+    font: inherit;
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .vm-cta-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .vm-boot-btn {
+    height: 44px;
+    padding-inline: 24px;
+    font-size: 14px;
+  }
+  .vm-boot-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .vm-note {
+    font-size: 12.5px;
+    color: var(--fg);
+    margin-top: 6px;
+  }
+  .vm-dim { color: var(--dark-fg); }
+  .vm-err {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px solid #f7768e;
+    color: #f7768e;
+    background: rgba(247, 118, 142, 0.08);
+    font-size: 12.5px;
+  }
+
+  .vm-boot-card { width: min(560px, 100%); }
+  .vm-boot-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 8px;
+  }
+  .vm-boot-head h2 {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--bright-fg);
+  }
+  .vm-timer { font-size: 14px; color: var(--accent); }
+  .vm-stage-text { font-size: 13px; color: var(--fg); margin-bottom: 10px; }
+  .vm-bar {
+    height: 6px;
+    background: var(--well);
+    border: 1px solid var(--rule-quiet);
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  .vm-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 160ms linear;
+  }
+  .vm-meta { font-size: 12px; color: var(--dark-fg); margin-bottom: 12px; min-height: 18px; }
+  .vm-steps {
+    list-style: none;
+    display: grid;
+    gap: 5px;
+    font-size: 12.5px;
+    color: var(--dark-fg);
+    margin-bottom: 12px;
+  }
+  .vm-steps li[data-status='active'] { color: var(--bright-fg); font-weight: 700; }
+  .vm-steps li[data-status='done'] { color: var(--accent); }
+  .vm-tail {
+    height: 74px;
+    overflow: hidden;
+    padding: 8px 10px;
+    border: 1px solid var(--rule-quiet);
+    background: var(--well);
+    color: var(--dark-fg);
+    font-size: 11px;
+    line-height: 1.45;
+    margin-bottom: 14px;
+    white-space: pre-wrap;
+  }
+
+  .vm-focus-hint {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    padding: 6px 10px;
+    border: 1px solid var(--rule);
+    background: color-mix(in oklab, var(--bg) 90%, black);
+    color: var(--fg);
+    font-size: 12px;
+    pointer-events: none;
+  }
+
+  .vm-dock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-inline: 20px;
+    border-top: 1px solid var(--rule);
+    font-size: 12px;
+    color: var(--fg);
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+  .vm-hints {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .vm-hints .kcap {
+    font-size: 11px;
+    margin-right: 4px;
+  }
+  .vm-telemetry {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--dark-fg);
+  }
+
+  .vm-console {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 42px;
+    height: 38vh;
+    display: flex;
+    flex-direction: column;
+    border-top: 2px solid var(--accent);
+    background: var(--well);
+    z-index: 30;
+  }
+  .vm-console[hidden] { display: none; }
+  .vm-console-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--rule-quiet);
+    font-size: 12px;
+    color: var(--bright-fg);
+  }
+  .vm-console-btns { display: flex; gap: 6px; }
+  .vm-console-out {
+    flex: 1;
+    overflow: auto;
+    padding: 10px 14px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--fg);
+    white-space: pre-wrap;
+  }
+  .vm-console-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-top: 1px solid var(--rule-quiet);
+  }
+  .vm-prompt { color: var(--accent); font-weight: 700; }
+  .vm-console-form input {
+    flex: 1;
+    background: transparent;
+    border: 0;
+    outline: none;
+    color: var(--bright-fg);
+    font: inherit;
+    font-size: 13px;
+  }
+
+  @media (max-width: 760px) {
+    .vm-config { grid-template-columns: 1fr; }
+    .vm-telemetry { display: none; }
+    .vm-card { padding: 20px; }
+  }
+</style>

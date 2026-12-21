@@ -20,6 +20,7 @@ const xk = (d: number) =>
   d === 0 ? 0 : Math.sign(d) * (CARD_W / 2 + GAP + SLICE_W / 2 + (Math.abs(d) - 1) * (SLICE_W + GAP));
 const first = systems[start];
 const releases = 'https://github.com/bjarneo/romakase/releases/latest';
+const tryUrl = `${base}try/`;
 const repo = 'https://github.com/bjarneo/romakase';
 const x = 'https://x.com/iamdothash';
 const readme = 'https://github.com/bjarneo/romakase#readme';
@@ -32,6 +33,7 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
   <nav class="topbar" aria-label="Main">
     <a href="#top" class="topbar-brand" aria-label="Romakase, back to top"><Brand size="nav" /></a>
     <ul class="topbar-links">
+      <li><a href={tryUrl}>Try in Browser</a></li>
       <li class="hide-sm"><a href="#how">How it works</a></li>
       <li class="hide-sm"><a href="#controls">Controls</a></li>
       <li><a href={readme}>Docs</a></li>
@@ -101,8 +103,8 @@ const SIZES_SLICE = '(max-width: 760px) 59vw, 28vw';
     <h1 class="headline">Plug in. Pick. Play.</h1>
 
     <div class="ctas">
-      <a class="btn btn-solid cta" href={releases}>Download for x86_64</a>
-      <a class="btn btn-line cta" href="#how">How it works</a>
+      <a class="btn btn-solid cta" href={tryUrl}>Try in Browser</a>
+      <a class="btn btn-line cta" href={releases}>Download for x86_64</a>
     </div>
   </div>
 
