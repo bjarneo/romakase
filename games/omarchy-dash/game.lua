@@ -218,7 +218,7 @@ local function build_story()
    else add_block(x+405,98,section==3 and 98 or 62,16) end
    if section==3 then add_spike(x+474,86) end
    add_spikes(x+600,section%2+1)
-   if section==2 then add_coin(x+610,79) end
+   if section==2 then add_coin(x+334,77) end
   elseif act==2 then
    if section==2 then
     add_pad(x+180)
@@ -233,7 +233,7 @@ local function build_story()
     add_block(x+403,87,section==3 and 98 or 71,27)
     if section==3 then add_spike(x+463,75) end
    end
-   if section==1 then add_coin(x+368,48) end
+   if section==1 then add_coin(x+487,50) end
    if section%2==0 then add_spikes(x+600,2)
    else add_block(x+584,98,52,16) end
   elseif act==3 then
@@ -243,7 +243,7 @@ local function build_story()
     add_spikes(x+344,4)
     add_block(x+387,86,73,28)
     if section==0 then add_block(x+493,99,48,15) end
-    if section==2 then add_coin(x+354,49) end
+    if section==2 then add_coin(x+245,60) end
    else
     add_block(x+320,98,48,16)
     add_orb(x+401,62)
@@ -1029,16 +1029,32 @@ local function draw_world()
   end
  end
 
- -- Square-framed Gold Omarchy Coins
+ -- Give each ticket a perforated edge so it stands apart from a switch.
  for _, c in ipairs(coins) do
   if not c.got then
    local sx = math.floor(c.x - cam_x)
    if sx >= -8 and sx <= 248 then
     local bob = math.floor(math.sin(t * 0.12 + c.x) * 2)
-    rect(sx - 4 + ox, c.y + bob - 4 + oy, 9, 9, 1)
-    rectb(sx - 4 + ox, c.y + bob - 4 + oy, 9, 9, 15)
-    rect(sx - 2 + ox, c.y + bob - 2 + oy, 5, 5, 14)
-    rect(sx - 1 + ox, c.y + bob - 1 + oy, 3, 3, 7)
+    local x,y=sx+ox,c.y+bob+oy
+    if campaign and act<4 then
+     rect(x-8,y-5,17,11,0)
+     rect(x-7,y-4,15,9,15)
+     rect(x-7,y-4,15,1,7)
+     rect(x-7,y-1,2,3,0)
+     rect(x+6,y-1,2,3,0)
+     for dy=-3,3,2 do pix(x+3,y+dy,0) end
+     rect(x-3,y-2,3,5,1)
+     rect(x-4,y-1,5,3,1)
+     pix(x-2,y,7)
+     local shine=t//4%12
+     line(x-5+shine,y-8,x-5+shine,y-6,7)
+     line(x-6+shine,y-7,x-4+shine,y-7,7)
+    else
+     rect(x-4,y-4,9,9,1)
+     rectb(x-4,y-4,9,9,15)
+     rect(x-2,y-2,5,5,14)
+     rect(x-1,y-1,3,3,7)
+    end
    end
   end
  end
