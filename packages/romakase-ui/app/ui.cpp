@@ -1393,17 +1393,17 @@ void RomakaseUi::render_gamelist_view() {
     int n_games = static_cast<int>(filtered_games_.size());
 
     const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
-    // Request the selected cover first, then let its neighbors expand into place.
-    const auto selected = textures_.get_async(g.cover_path, false);
+    // Request the selected cover first with priority, then only visible neighbors in viewport.
+    const auto selected = textures_.get_async(g.cover_path, false, false, true);
     const int limit = std::min(geom.side_slots, n_games / 2);
     for (int d = -limit - 1; d <= limit + 1; ++d) {
         const float pos = d + game_anim_;
         const float dist = std::abs(pos);
         const float alpha = std::clamp(limit + 1 - dist, 0.0f, 1.0f);
-        if (alpha == 0) continue;
+        if (alpha <= 0.05f) continue;
         const int idx = wrap_index(selected_filtered_pos_ + d, n_games);
         const auto& game = sys.games[filtered_games_[idx]];
-        const Texture cover = d == 0 ? selected : textures_.get_async(game.cover_path, false);
+        const Texture cover = (d == 0) ? selected : textures_.get_async(game.cover_path, false);
         const Texture image = cover.id ? cover : scene_tex;
         const float t = std::min(dist, 1.0f);
         const float cx = slot_center_x(geom, pos);
@@ -1860,7 +1860,7 @@ void RomakaseUi::render_search_overlay() {
         const SearchHit hit = search_hits_[static_cast<size_t>(search_cursor_)];
         const auto& sys = systems_[static_cast<size_t>(hit.sys_idx)];
         const auto& g = sys.games[static_cast<size_t>(hit.game_idx)];
-        Texture tex = !g.cover_path.empty() ? textures_.get_async(g.cover_path, false) : Texture{};
+        Texture tex = !g.cover_path.empty() ? textures_.get_async(g.cover_path, false, false, true) : Texture{};
         if (!tex.id) tex = textures_.get_async(scene_path(sys.def.scene), true, true);
         if (tex.id && tex.width > 0 && tex.height > 0) {
             const float max_w = prev_w - 16.0f;

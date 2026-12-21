@@ -292,8 +292,66 @@ void TextureCache::evict_if_needed() {
     }
 }
 
-Texture TextureCache::get_async(const std::string& path, bool nearest, bool pin) {
+void TextureCache::begin_frame() {
+    ++frame_id_;
+    frame_requested_.clear();
+}
+
+void TextureCache::end_frame(size_t max_unpinned) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        // Drop queued decode requests that left the viewport before decoding started.
+        std::deque<Request> kept_q;
+        for (auto& req : queue_) {
+            if (req.pinned || frame_requested_.count(req.path)) {
+                kept_q.push_back(std::move(req));
+            } else {
+                inflight_.erase(req.path);
+            }
+        }
+        queue_ = std::move(kept_q);
+
+        // Drop decoded items that left the viewport before GL upload.
+        std::deque<ReadyItem> kept_r;
+        for (auto& item : ready_) {
+            if (item.pinned || frame_requested_.count(item.path)) {
+                kept_r.push_back(std::move(item));
+            } else {
+                inflight_.erase(item.path);
+            }
+        }
+        ready_ = std::move(kept_r);
+    }
+
+    // Discard oldest off-viewport unpinned textures so VRAM stays small and bounded.
+    size_t unpinned = 0;
+    for (const auto& [k, e] : cache_) {
+        if (!e.pinned) ++unpinned;
+    }
+    while (unpinned > max_unpinned) {
+        std::string victim;
+        uint64_t oldest = UINT64_MAX;
+        for (const auto& [k, e] : cache_) {
+            if (e.pinned || frame_requested_.count(k)) continue;
+            if (e.last_used < oldest) {
+                oldest = e.last_used;
+                victim = k;
+            }
+        }
+        if (victim.empty()) break;
+        auto it = cache_.find(victim);
+        if (it != cache_.end()) {
+            if (it->second.tex.id) glDeleteTextures(1, &it->second.tex.id);
+            current_bytes_ -= it->second.bytes;
+            cache_.erase(it);
+            --unpinned;
+        }
+    }
+}
+
+Texture TextureCache::get_async(const std::string& path, bool nearest, bool pin, bool priority) {
     if (path.empty()) return {};
+    frame_requested_.insert(path);
     auto it = cache_.find(path);
     if (it != cache_.end()) {
         it->second.last_used = ++tick_;
@@ -305,12 +363,16 @@ Texture TextureCache::get_async(const std::string& path, bool nearest, bool pin)
     std::lock_guard<std::mutex> lock(mutex_);
     if (!inflight_.count(path)) {
         inflight_.insert(path);
-        // Keep queue bounded when scrolling rapidly through large lists.
-        if (queue_.size() > 16) {
-            inflight_.erase(queue_.front().path);
-            queue_.pop_front();
+        // Keep queue bounded to the visible viewport when scrolling rapidly.
+        if (queue_.size() >= 10) {
+            inflight_.erase(queue_.back().path);
+            queue_.pop_back();
         }
-        queue_.push_back({path, nearest, pin});
+        if (priority) {
+            queue_.push_front({path, nearest, pin});
+        } else {
+            queue_.push_back({path, nearest, pin});
+        }
         cv_.notify_one();
     }
     return {};

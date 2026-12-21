@@ -39,10 +39,16 @@ public:
     TextureCache& operator=(const TextureCache&) = delete;
 
     // Returns ready texture or {0,0,0} while queuing async decode.
-    Texture get_async(const std::string& path, bool nearest, bool pin = false);
+    // When priority is true, queues at the front so the focused item decodes first.
+    Texture get_async(const std::string& path, bool nearest, bool pin = false, bool priority = false);
 
     // Synchronous load for critical startup assets or screenshots.
     Texture get_sync(const std::string& path, bool nearest, bool pin = false);
+
+    // Viewport tracking: call begin_frame() before render and end_frame() after render
+    // to cancel off-screen decode requests and discard off-viewport unpinned textures.
+    void begin_frame();
+    void end_frame(size_t max_unpinned = 12);
 
     // Uploads up to max_uploads decoded images to GL on the main thread. Returns count uploaded.
     int pump_uploads(int max_uploads = 2);
@@ -80,9 +86,11 @@ private:
     size_t max_bytes_;
     size_t current_bytes_ = 0;
     uint64_t tick_ = 0;
+    uint64_t frame_id_ = 0;
 
     std::unordered_map<std::string, Entry> cache_;
     std::unordered_set<std::string> failed_;
+    std::unordered_set<std::string> frame_requested_;
 
     mutable std::mutex mutex_;
     std::condition_variable cv_;

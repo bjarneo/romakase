@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
         prev_ticks = now_ticks;
 
         bool had_activity = input.poll(now_sec, actions);
-        textures.pump_uploads(4);
+        textures.pump_uploads(ui.is_animating() ? 1 : 2);
 
         rk::LaunchRequest launch_req;
         running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req);
@@ -260,18 +260,17 @@ int main(int argc, char** argv) {
         SDL_GL_GetDrawableSize(window, &dw, &dh);
         renderer.begin_frame(dw, dh, ui.active_scheme().bg);
         fonts.set_dpi_scale(renderer.dpi_scale());
+        textures.begin_frame();
         ui.render(now_sec);
+        textures.end_frame(12);
         renderer.end_frame();
         SDL_GL_SwapWindow(window);
 
-        // Event-driven idle pacing: wakes immediately on any button/key event (0ms added
-        // input latency) while keeping idle CPU/GPU power low.
+        // Event-driven idle pacing: pass nullptr so SDL wakes immediately without
+        // popping and re-pushing controller events (which drops gamepad presses under sdl2-compat).
         if (!ui.is_animating()) {
             int wait_ms = ui.is_screensaver_active() ? 150 : 32;
-            SDL_Event ev;
-            if (SDL_WaitEventTimeout(&ev, wait_ms)) {
-                SDL_PushEvent(&ev);
-            }
+            SDL_WaitEventTimeout(nullptr, wait_ms);
         }
     }
 
