@@ -129,6 +129,85 @@ fi
 
 mkinitcpio -P
 rm -f /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
+
+# Unpack individually zstd-compressed kernel modules and firmware so SquashFS
+# compresses them once in shared blocks instead of double-compressing.
+python3 - <<'PYEOF'
+import os, subprocess
+from pathlib import Path
+
+def unpack_tree(base: Path, suffix: str):
+    if not base.exists():
+        return
+    files, links = [], []
+    for root, _, names in os.walk(base):
+        for name in names:
+            if not name.endswith(suffix):
+                continue
+            p = Path(root) / name
+            if p.is_symlink():
+                links.append(p)
+            elif p.is_file():
+                files.append(p)
+    for i in range(0, len(files), 256):
+        subprocess.run(["zstd", "-d", "-q", "-f", "--rm", "-T0",
+                        *[str(f) for f in files[i:i+256]]], check=True)
+    for ln in links:
+        target = os.readlink(ln)
+        new_target = target[:-4] if target.endswith(".zst") else target
+        new_link = Path(str(ln)[:-4])
+        ln.unlink()
+        if new_link.exists() or new_link.is_symlink():
+            new_link.unlink()
+        os.symlink(new_target, new_link)
+
+unpack_tree(Path("/usr/lib/modules"), ".ko.zst")
+unpack_tree(Path("/usr/lib/firmware"), ".zst")
+
+# Prune old-kernel iwlwifi microcode revisions not declared by our kernel's
+# iwlwifi.ko (keeps every firmware filename from modinfo + all .pnvm files).
+iwl_dir = Path("/usr/lib/firmware/intel/iwlwifi")
+iwl_ko = next(Path("/usr/lib/modules").glob("*/kernel/drivers/net/wireless/intel/iwlwifi/iwlwifi.ko"), None)
+if iwl_dir.is_dir() and iwl_ko:
+    wanted = set(
+        subprocess.check_output(["modinfo", "-F", "firmware", str(iwl_ko)], text=True).splitlines()
+    )
+    # Also check legacy top-level iwlwifi-*.ucode names mapped into intel/iwlwifi/
+    wanted_names = {Path(w).name for w in wanted if w}
+    for p in list(iwl_dir.iterdir()):
+        if p.name.endswith(".ucode") and p.name not in wanted_names:
+            p.unlink(missing_ok=True)
+PYEOF
+
+# Drop kernel modules unused on a consumer x86_64 retro console (DVB TV tuners,
+# datacenter InfiniBand/ISDN/ATM/FPGA, industrial IIO sensors, cluster FSes).
+for d in /usr/lib/modules/*/; do
+  rm -rf \
+    "$d/kernel/drivers/media" \
+    "$d/kernel/drivers/infiniband" \
+    "$d/kernel/drivers/iio" \
+    "$d/kernel/drivers/isdn" \
+    "$d/kernel/drivers/atm" \
+    "$d/kernel/drivers/comedi" \
+    "$d/kernel/drivers/staging" \
+    "$d/kernel/drivers/fpga" \
+    "$d/kernel/drivers/gpu/drm/nouveau" \
+    "$d/kernel/fs/btrfs" \
+    "$d/kernel/fs/xfs" \
+    "$d/kernel/fs/ceph" \
+    "$d/kernel/fs/gfs2" \
+    "$d/kernel/fs/ocfs2" \
+    "$d/kernel/fs/bcachefs" \
+    "$d/kernel/fs/jfs" \
+    "$d/kernel/fs/nilfs2" \
+    "$d/kernel/fs/orangefs" \
+    "$d/kernel/fs/nfsd" \
+    "$d/kernel/fs/smb/server"
+  depmod -a "$(basename "$d")"
+done
+
+# Remove dangling symlinks left by NoExtract firmware exclusions.
+find /usr/lib/firmware -xtype l -delete
 EOF
 umount "$ROOTFS"
 
@@ -151,7 +230,10 @@ systemctl --root="$ROOTFS" --global enable pipewire.socket pipewire-pulse.socket
 
 log "trimming"
 rm -rf "$ROOTFS"/var/cache/pacman/pkg/* "$ROOTFS"/var/lib/pacman/sync/* \
-  "$ROOTFS"/var/log/* "$ROOTFS"/tmp/* "$ROOTFS"/root/.cache
+  "$ROOTFS"/var/log/* "$ROOTFS"/tmp/* "$ROOTFS"/root/.cache \
+  "$ROOTFS"/usr/share/i18n/* "$ROOTFS"/usr/lib/initcpio \
+  "$ROOTFS"/usr/lib/firmware/intel-ucode "$ROOTFS"/usr/lib/firmware/amd-ucode
+find "$ROOTFS/usr/lib" -name '*.a' -delete
 
 # pacman hooks already ran ldconfig and the journal catalog update. Mark /etc
 # and /var as current for this /usr (systemd-update-done's format) so they

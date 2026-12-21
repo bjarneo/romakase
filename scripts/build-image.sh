@@ -17,8 +17,8 @@
 #
 # Environment:
 #   ROMAKASE_WORK   scratch directory (default: <repo>/work)
-#   SFS_LEVEL       zstd level for the SquashFS (default: 15)
-#   IMG_LEVEL       zstd level for the .img.zst (default: 12)
+#   SFS_LEVEL       zstd level for the SquashFS (default: 19)
+#   IMG_LEVEL       zstd level for the .img.zst (default: 15)
 #   NO_ZST=1        skip compressing the disk image
 #
 set -euo pipefail
@@ -61,11 +61,11 @@ export MTOOLS_SKIP_CHECK=1
 
 # --- SquashFS root -------------------------------------------------------------
 
-log "mksquashfs (zstd level ${SFS_LEVEL:-15})"
+log "mksquashfs (zstd level ${SFS_LEVEL:-19})"
 mkdir -p "$OUT"
 rm -f "$SFS"
 mksquashfs "$ROOTFS" "$SFS" -noappend -quiet -no-progress \
-  -comp zstd -Xcompression-level "${SFS_LEVEL:-15}" -b 256K \
+  -comp zstd -Xcompression-level "${SFS_LEVEL:-19}" -b 1M \
   -wildcards -e 'boot/*' 'var/cache/pacman/pkg/*' 'var/lib/pacman/sync/*' 'tmp/*' 'run/*'
 
 sfs_bytes=$(stat -c %s "$SFS")
@@ -164,8 +164,8 @@ dd if="$STAGE/share.img" of="$IMG.part" bs=1M seek="$SHARE_START_MIB" conv=notru
 mv "$IMG.part" "$IMG"
 
 if [[ "${NO_ZST:-0}" != 1 ]]; then
-  log "compressing (zstd level ${IMG_LEVEL:-12})"
-  zstd -q -f -T0 "-${IMG_LEVEL:-12}" "$IMG" -o "$IMG.zst"
+  log "compressing (zstd level ${IMG_LEVEL:-15})"
+  zstd -q -f -T0 "-${IMG_LEVEL:-15}" "$IMG" -o "$IMG.zst"
 fi
 
 log "done:"

@@ -2,8 +2,12 @@
 # Everything resolves from the pinned snapshot in config/pacman.conf, except
 # the [romakase] packages which are built from packages/ by build-repo.sh.
 
-# Base system
-base linux linux-firmware intel-ucode amd-ucode sudo
+# Base system (split linux-firmware packages: keeps AMD/Intel GPUs and
+# Wi-Fi/BT/audio/NICs while dropping ~130 MiB of NVIDIA/server-NIC blobs)
+base linux intel-ucode amd-ucode sudo
+linux-firmware-amd linux-firmware-amdgpu linux-firmware-radeon
+linux-firmware-intel linux-firmware-atheros linux-firmware-broadcom
+linux-firmware-mediatek linux-firmware-realtek linux-firmware-cirrus
 
 # Graphics (vulkan-virtio: Venus for VMs; software Vulkan stays out since
 # gamescope can't scan out from it and RetroArch would pick it over GL)
