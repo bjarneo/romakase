@@ -86,10 +86,10 @@ build() {
     )
   else
     # ARM64 (Allwinner H700 Mali-G31 Panfrost & WebGL2 virgl): OpenGL ES 3 + GLSL + Wayland/KMS.
+    # ASIMD/NEON is mandatory on aarch64; --enable-neon only checks 32-bit __ARM_NEON__.
     arch_flags=(
       --enable-opengles
       --enable-opengles3
-      --enable-neon
       --disable-vulkan
       --disable-slang
       --disable-glslang
