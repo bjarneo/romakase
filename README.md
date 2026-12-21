@@ -5,6 +5,7 @@
 <p align="center"><b>An immutable, console-style retro gaming OS for x86_64 UEFI PCs, built from Arch Linux.</b></p>
 
 <p align="center">
+  <a href="docs/romakase.mp4?raw=1">Watch the 30-second promo</a> ·
   <a href="https://bjarneo.github.io/romakase/">Website</a> ·
   <a href="https://github.com/bjarneo/romakase/releases/latest">Latest release</a> ·
   <a href="https://x.com/iamdothash">@iamdothash on X</a>
