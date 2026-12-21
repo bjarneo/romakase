@@ -672,7 +672,5 @@ Romakase builds on the work of these projects:
 - **FreeImage**: an ES-DE dependency, built in `packages/freeimage`
   (licence field: `GPL-3.0-only`, `LicenseRef-FreeImage`).
 
-Romakase's own code and assets are under the **MIT licence**, as declared in
-the `license` field of `packages/romakase-configgen/PKGBUILD` and
-`packages/romakase-theme/PKGBUILD`. The repository has no separate `LICENSE`
-file yet.
+Romakase's own code and assets are under the **MIT licence**. See
+[`LICENSE`](LICENSE).
