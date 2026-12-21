@@ -441,10 +441,11 @@ local function is_down(act)
   elseif act == 'accept' then
     return love.keyboard.isDown('return')
   elseif act == 'pause' then
-    return love.keyboard.isDown('p') or (pad and pad:isGamepadDown('leftshoulder'))
+    local mod = pad and (pad:isGamepadDown("back") or pad:isGamepadDown("guide"))
+    return love.keyboard.isDown('p') or (pad and (pad:isGamepadDown('leftshoulder') or (not mod and pad:isGamepadDown('start'))))
   elseif act == "quit_combo" then
     local kb = love.keyboard.isDown("rshift") and love.keyboard.isDown("return")
-    local gp = pad and pad:isGamepadDown("back") and pad:isGamepadDown("start")
+    local gp = pad and (pad:isGamepadDown("back") or pad:isGamepadDown("guide")) and pad:isGamepadDown("start")
     return kb or gp or love.keyboard.isDown("escape")
   end
   return false

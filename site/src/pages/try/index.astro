@@ -415,9 +415,11 @@ const games = [
   }
   .vm-bar-fill {
     height: 100%;
-    width: 0%;
+    width: 100%;
     background: var(--accent);
-    transition: width 160ms linear;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 160ms linear;
   }
   .vm-meta { font-size: 12px; color: var(--dark-fg); margin-bottom: 12px; min-height: 18px; }
   .vm-steps {

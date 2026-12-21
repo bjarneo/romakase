@@ -1,8 +1,17 @@
 #include "input.hpp"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 namespace rk {
+
+InputManager::InputManager() {
+    if (const char* v = std::getenv("ROMAKASE_SWAP_AB")) {
+        swap_ab_ = (std::strcmp(v, "1") == 0 || std::strcmp(v, "true") == 0 ||
+                    std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+    }
+}
 
 InputManager::~InputManager() {
     close_controllers();
@@ -115,13 +124,14 @@ bool InputManager::poll(double now_seconds, std::vector<Action>& out_actions) {
                     case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: set_dir_held(Dir::Right, true, now_seconds, out_actions); break;
                     case SDL_CONTROLLER_BUTTON_DPAD_UP:    set_dir_held(Dir::Up, true, now_seconds, out_actions); break;
                     case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  set_dir_held(Dir::Down, true, now_seconds, out_actions); break;
-                    case SDL_CONTROLLER_BUTTON_A:          out_actions.push_back(Action::Accept); break;
-                    case SDL_CONTROLLER_BUTTON_B:          out_actions.push_back(Action::Back); break;
-                    case SDL_CONTROLLER_BUTTON_X:          out_actions.push_back(Action::ActionX); break;
-                    case SDL_CONTROLLER_BUTTON_Y:          out_actions.push_back(Action::ActionY); break;
+                    case SDL_CONTROLLER_BUTTON_A:          out_actions.push_back(swap_ab_ ? Action::Back : Action::Accept); break;
+                    case SDL_CONTROLLER_BUTTON_B:          out_actions.push_back(swap_ab_ ? Action::Accept : Action::Back); break;
+                    case SDL_CONTROLLER_BUTTON_X:          out_actions.push_back(swap_ab_ ? Action::ActionY : Action::ActionX); break;
+                    case SDL_CONTROLLER_BUTTON_Y:          out_actions.push_back(swap_ab_ ? Action::ActionX : Action::ActionY); break;
                     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  out_actions.push_back(Action::PagePrev); break;
                     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: out_actions.push_back(Action::PageNext); break;
-                    case SDL_CONTROLLER_BUTTON_START:      out_actions.push_back(Action::Menu); break;
+                    case SDL_CONTROLLER_BUTTON_START:
+                    case SDL_CONTROLLER_BUTTON_GUIDE:      out_actions.push_back(Action::Menu); break;
                     case SDL_CONTROLLER_BUTTON_BACK:       out_actions.push_back(Action::Filter); break;
                     default: break;
                 }

@@ -26,7 +26,7 @@ enum class Action {
 
 class InputManager {
 public:
-    InputManager() = default;
+    InputManager();
     ~InputManager();
 
     void open_controllers();
@@ -54,6 +54,7 @@ private:
     bool axis_right_ = false;
     bool axis_up_ = false;
     bool axis_down_ = false;
+    bool swap_ab_ = false;
 };
 
 } // namespace rk

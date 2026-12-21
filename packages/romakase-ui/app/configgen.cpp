@@ -214,7 +214,6 @@ bool build_retroarch_plan(
     const std::string user_conf_path = env_or("ROMAKASE_CONF", "/userdata/system/romakase.conf");
     const std::string userdata = env_or("ROMAKASE_USERDATA", "/userdata");
     const std::string core_dir = "/usr/lib/libretro";
-    const std::string shader_dir = "/usr/share/libretro/shaders/shaders_slang";
 
     std::error_code ec;
     fs::path rom_p = fs::absolute(rom_input, ec);
@@ -267,8 +266,17 @@ bool build_retroarch_plan(
         out_cfg[k] = v;
     }
     if (env_or("ROMAKASE_DISPLAY", "") == "cage" && out_cfg["video_driver"] == "vulkan") {
-        out_cfg["video_driver"] = "glcore";
+#if defined(__aarch64__) || defined(__arm__)
+        out_cfg["video_driver"] = env_or("ROMAKASE_RA_VIDEO_DRIVER", "gl");
+#else
+        out_cfg["video_driver"] = env_or("ROMAKASE_RA_VIDEO_DRIVER", "glcore");
+#endif
     }
+    const bool use_glsl = (out_cfg["video_driver"] == "gl");
+    const std::string shader_dir = use_glsl
+        ? "/usr/share/libretro/shaders"
+        : "/usr/share/libretro/shaders/shaders_slang";
+    const std::string shader_ext = use_glsl ? ".glslp" : ".slangp";
 
     std::string saves = userdata + "/saves/" + system_id;
     std::string states = userdata + "/states/" + system_id;
@@ -376,9 +384,9 @@ bool build_retroarch_plan(
     std::string shader_name = get_flat("shader", "sharp");
     out_shader.clear();
     if (shader_name == "crt") {
-        out_shader = shader_dir + "/crt/crt-easymode.slangp";
+        out_shader = shader_dir + "/crt/crt-easymode" + shader_ext;
     } else if (shader_name == "lcd") {
-        out_shader = shader_dir + "/handheld/lcd3x.slangp";
+        out_shader = shader_dir + "/handheld/lcd3x" + shader_ext;
     } else if (shader_name == "sharp" || shader_name == "none" || shader_name.empty()) {
         out_shader.clear();
     } else if (shader_name[0] == '/') {

@@ -183,6 +183,7 @@ let lastRenderedPct = -1;
 let lastRenderedMeta = "";
 let lastRenderedStage = "";
 let lastRenderedStep = "";
+let stepStartedAt = 0;
 let lastRenderedUptime = "";
 let lastRenderedGpu = "";
 let downloadedBytes = 0;
@@ -233,13 +234,35 @@ function setProgress(pct, stageText) {
 function setStep(activeStep) {
   if (activeStep === lastRenderedStep) return;
   lastRenderedStep = activeStep;
+  stepStartedAt = performance.now();
   const order = ["kernel", "rootfs", "systemd", "desktop"];
   const idx = order.indexOf(activeStep);
   for (const el of bootStepEls) {
     const i = order.indexOf(el.dataset.step);
-    el.classList.toggle("done", i < idx);
-    el.classList.toggle("active", i === idx);
+    el.dataset.status = i < idx ? "done" : i === idx ? "active" : "";
   }
+}
+
+// Each boot step owns a band of the progress bar. While the guest is silent,
+// the bar moves toward the end of the active band. It halves the remaining
+// distance every half-life, so it slows down but never stops before the
+// next real milestone.
+const PROGRESS_BANDS = {
+  kernel: { from: 3, to: 35, halfLifeS: 6 },
+  rootfs: { from: 35, to: 62, halfLifeS: 10 },
+  systemd: { from: 62, to: 86, halfLifeS: 10 },
+  desktop: { from: 86, to: 95, halfLifeS: 6 },
+  shell: { from: 95, to: 100, halfLifeS: 10 },
+};
+
+function creepProgress(now) {
+  const band = PROGRESS_BANDS[firstGpuFrameAt ? "shell" : lastRenderedStep];
+  if (!band) return;
+  const since = firstGpuFrameAt || stepStartedAt;
+  const remaining = Math.pow(0.5, (now - since) / 1000 / band.halfLifeS);
+  // Stop 1% before the band end, so only a real milestone fills the band.
+  const target = Math.floor(band.from + (band.to - 1 - band.from) * (1 - remaining));
+  if (target > bootProgressPct) setProgress(target);
 }
 
 function flushConsoleDom() {
@@ -805,22 +828,12 @@ function maybeRevealDesktop(mode, now) {
     onFirstGpuFrame(mode, now);
   }
   if (usingGpuWorker) {
-    const waitedMs = now - firstGpuFrameAt;
-    if (waitedMs > 45000) {
-      markDisplayLive(mode);
-    } else if (waitedMs > 3000 && bootProgressPct < 99) {
-      setProgress(Math.min(99, 95 + Math.floor(waitedMs / 5000)));
-    }
+    if (now - firstGpuFrameAt > 45000) markDisplayLive(mode);
     return;
   }
   if (now - lastRevealProbeAt >= 250) {
     lastRevealProbeAt = now;
-    const waitedMs = now - firstGpuFrameAt;
-    if (hasDesktopPixels() || waitedMs > 45000) {
-      markDisplayLive(mode);
-    } else if (waitedMs > 3000 && bootProgressPct < 99) {
-      setProgress(Math.min(99, 95 + Math.floor(waitedMs / 5000)));
-    }
+    if (hasDesktopPixels() || now - firstGpuFrameAt > 45000) markDisplayLive(mode);
   }
 }
 
@@ -914,11 +927,7 @@ function updateClock() {
     if (firstGpuFrameAt) {
       maybeRevealDesktop(renderMode, now);
     }
-    // Gentle time-based progress creep during silent systemd/romakase-ui init so progress never looks frozen
-    if (vm && bootProgressPct >= 40 && bootProgressPct < 92) {
-      const target = Math.min(92, 42 + Math.floor(s * 2.2));
-      if (target > bootProgressPct) setProgress(target);
-    }
+    if (bootAbort) creepProgress(now);
   }
 }
 

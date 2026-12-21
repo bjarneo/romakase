@@ -3,12 +3,12 @@
 # (/usr/bin/romakase-configgen) is provided by romakase-ui.
 pkgname=romakase-configgen
 pkgver=1.0.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Romakase omakase defaults and RetroArch config generator data"
 arch=('any')
 url="https://github.com/romakase/romakase"
 license=('MIT')
-depends=('retroarch' 'libretro-shaders-slang')
+depends=('retroarch')
 options=('!debug')
 source=('defaults.yml' 'romakase.conf' 'userdata-readme.txt')
 sha256sums=('SKIP' 'SKIP' 'SKIP')
