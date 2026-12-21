@@ -61,9 +61,10 @@ public:
         float band_cy, float strip_focus_y,
         float opacity, float border_px, Color border_color, Color fallback_fill);
 
-    // 3-layer 71x8 pixel ROMAKASE arcade wordmark.
+    // Snap the arcade letters to whole display pixels.
     void draw_wordmark(float x, float y_center, float height,
-                       Color top_color, Color bottom_color, Color shadow_color);
+                       Color top_color, Color bottom_color, Color shadow_color,
+                       bool centered = false, bool mark_only = false);
 
     // Capture current framebuffer to PNG file.
     bool save_screenshot(const std::string& path) const;
@@ -89,6 +90,7 @@ private:
     GLuint vbo_ = 0;
     GLuint noise_tex_ = 0;
     GLuint hash_tex_ = 0;
+    GLuint wordmark_tex_ = 0;
 };
 
 } // namespace rk

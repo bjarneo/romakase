@@ -16,8 +16,7 @@ Outputs (default packages/romakase-theme/branding):
   romakase-logo.svg / -dark-ink.svg   padded wordmark for dark / light grounds
   romakase-mark-512.png, romakase-logo.png, romakase-wordmark.png
 
-Also writes the wordmark as three white layers (shadow, top band, bottom
-band) into the ES-DE theme, which tints each from the active colour scheme.
+The default build also writes the native launcher's palette masks and system logo.
 
 Usage: scripts/make-branding.py [output-dir]
 Needs rsvg-convert for PNGs (skipped with a warning if missing).
@@ -42,17 +41,19 @@ INK_TOP = "#1a1b26"
 INK_BOTTOM = "#3d59a1"
 INK_SHADOW = "#a9b1d6"
 
-BAND = 3   # rows 0-2 take the top colour
-GAP = 2    # cells between letters, so the shadow never bridges them
+BAND = 3
+GAP = 2
+# Lean into the slope of the picker. Keep each row on the pixel grid.
+LEAN = (2, 2, 1, 1, 1, 0, 0)
 
 GLYPHS = {
     "R": ["######.",
           "##...##",
           "##...##",
-          "##..###",
-          "#####..",
-          "##.###.",
-          "##..###"],
+          "######.",
+          "##.##..",
+          "##..##.",
+          "##...##"],
     "O": [".#####.",
           "##...##",
           "##...##",
@@ -63,12 +64,12 @@ GLYPHS = {
     "M": ["##...##",
           "###.###",
           "#######",
-          "#######",
+          "##.#.##",
           "##.#.##",
           "##...##",
           "##...##"],
-    "A": ["..###..",
-          ".##.##.",
+    "A": [".#####.",
+          "##...##",
           "##...##",
           "##...##",
           "#######",
@@ -78,16 +79,16 @@ GLYPHS = {
           "##..##.",
           "##.##..",
           "####...",
-          "#####..",
-          "##.###.",
-          "##..###"],
-    "S": [".#####.",
-          "##...##",
+          "##.##..",
+          "##..##.",
+          "##...##"],
+    "S": [".######",
+          "##.....",
           "##.....",
           ".#####.",
           ".....##",
-          "##...##",
-          ".#####."],
+          ".....##",
+          "######."],
     "E": ["#######",
           "##.....",
           "##.....",
@@ -105,9 +106,9 @@ def text_cells(text):
         for y, row in enumerate(GLYPHS[ch]):
             for c, bit in enumerate(row):
                 if bit == "#":
-                    cells.add((x + c, y))
+                    cells.add((x + c + LEAN[y], y))
         x += 7 + GAP
-    return cells, x - GAP, 7
+    return cells, x - GAP + max(LEAN), 7
 
 
 def rects(cells, unit, fill, ox=0.0, oy=0.0):
@@ -127,13 +128,17 @@ def rects(cells, unit, fill, ox=0.0, oy=0.0):
     return f'<g fill="{fill}">' + "".join(out) + "</g>"
 
 
-def title(cells, unit, ox, oy, top=TOP, bottom=BOTTOM, shadow=SHADOW):
-    """Banded fill with a 1-cell drop shadow down and to the right."""
-    drop = {(x + 1, y + 1) for x, y in cells} - cells
+def layers(cells):
+    drop = {(x, y + 1) for x, y in cells} - cells
     upper = {(x, y) for x, y in cells if y < BAND}
+    return drop, upper, cells - upper
+
+
+def title(cells, unit, ox, oy, top=TOP, bottom=BOTTOM, shadow=SHADOW):
+    drop, upper, lower = layers(cells)
     return (rects(drop, unit, shadow, ox, oy)
             + rects(upper, unit, top, ox, oy)
-            + rects(cells - upper, unit, bottom, ox, oy))
+            + rects(lower, unit, bottom, ox, oy))
 
 
 def svg(w, h, body, title_text="Romakase"):
@@ -143,19 +148,18 @@ def svg(w, h, body, title_text="Romakase"):
 
 
 def icon_svg():
-    size, unit = 512, 40                 # R + shadow is 8x8 cells = 320px
-    cells, _, _ = text_cells("R")
-    off = (size - 8 * unit) / 2
+    size, unit = 512, 40
+    cells, w, h = text_cells("R")
     return svg(size, size, f'<rect width="{size}" height="{size}" fill="{GROUND}"/>'
-               + title(cells, unit, off, off))
+               + title(cells, unit, (size - w * unit) / 2, (size - (h + 1) * unit) / 2))
 
 
 def mark_svg(mono=False):
     unit = 32
-    cells, _, _ = text_cells("R")
+    cells, w, h = text_cells("R")
     if mono:
-        return svg(7 * unit, 7 * unit, rects(cells, unit, WHITE))
-    return svg(8 * unit, 8 * unit, title(cells, unit, 0, 0))
+        return svg(w * unit, h * unit, rects(cells, unit, WHITE))
+    return svg(w * unit, w * unit, title(cells, unit, 0, (w - h - 1) * unit / 2))
 
 
 def wordmark_svg(mono=False):
@@ -163,7 +167,7 @@ def wordmark_svg(mono=False):
     cells, w, h = text_cells("ROMAKASE")
     if mono:
         return svg(w * unit, h * unit, rects(cells, unit, WHITE))
-    return svg((w + 1) * unit, (h + 1) * unit, title(cells, unit, 0, 0))
+    return svg(w * unit, (h + 1) * unit, title(cells, unit, 0, 0))
 
 
 def logo_svg(light_ground=False):
@@ -171,22 +175,20 @@ def logo_svg(light_ground=False):
     pad = 3 * unit
     cells, w, h = text_cells("ROMAKASE")
     colours = dict(top=INK_TOP, bottom=INK_BOTTOM, shadow=INK_SHADOW) if light_ground else {}
-    return svg((w + 1) * unit + 2 * pad, (h + 1) * unit + 2 * pad,
+    return svg(w * unit + 2 * pad, (h + 1) * unit + 2 * pad,
                title(cells, unit, pad, pad, **colours))
 
 
-def wordmark_layers():
-    """Shadow, top band and bottom band as separate white SVGs, same canvas."""
-    unit = 16
+def native_wordmark():
     cells, w, h = text_cells("ROMAKASE")
-    drop = {(x + 1, y + 1) for x, y in cells} - cells
-    upper = {(x, y) for x, y in cells if y < BAND}
-    size = ((w + 1) * unit, (h + 1) * unit)
-    return {
-        "wordmark-shadow.svg": svg(*size, rects(drop, unit, WHITE)),
-        "wordmark-top.svg": svg(*size, rects(upper, unit, WHITE)),
-        "wordmark-bottom.svg": svg(*size, rects(cells - upper, unit, WHITE)),
-    }
+    pixels = [['.' for _ in range(w)] for _ in range(h + 1)]
+    for index, layer in enumerate(layers(cells)):
+        for x, y in layer:
+            pixels[y][x] = str(index)
+    return ('// Regenerate with scripts/make-branding.py.\n#pragma once\n\nnamespace rk {\n'
+            f'inline constexpr int kMarkWidth = {text_cells("R")[1]};\n'
+            f'inline constexpr char kWordmark[][{w + 1}] = {{\n'
+            + ''.join(f'    "{"".join(row)}",\n' for row in pixels) + '};\n}\n')
 
 
 def write(name, text):
@@ -202,9 +204,11 @@ def main():
     mark = write("romakase-mark.svg", mark_svg())
     write("romakase-mark-mono.svg", mark_svg(mono=True))
     word = write("romakase-wordmark.svg", wordmark_svg())
-    write("romakase-wordmark-mono.svg", wordmark_svg(mono=True))
+    mono = write("romakase-wordmark-mono.svg", wordmark_svg(mono=True))
     logo = write("romakase-logo.svg", logo_svg())
     write("romakase-logo-dark-ink.svg", logo_svg(light_ground=True))
+    if len(sys.argv) == 1:
+        write("../../romakase-ui/app/wordmark.hpp", native_wordmark())
 
     if not shutil.which("rsvg-convert"):
         print("make-branding: rsvg-convert not found, skipping PNGs", file=sys.stderr)
@@ -215,6 +219,8 @@ def main():
     subprocess.run(["rsvg-convert", "-w", "512", mark, "-o", os.path.join(OUT, "romakase-mark-512.png")], check=True)
     subprocess.run(["rsvg-convert", "-h", "256", logo, "-o", os.path.join(OUT, "romakase-logo.png")], check=True)
     subprocess.run(["rsvg-convert", "-h", "128", word, "-o", os.path.join(OUT, "romakase-wordmark.png")], check=True)
+    if len(sys.argv) == 1:
+        subprocess.run(["rsvg-convert", mono, "-o", os.path.join(OUT, "../logos/romakase.png")], check=True)
     print(f"make-branding: wrote {OUT}")
 
 

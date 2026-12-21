@@ -1,7 +1,9 @@
 #include "gl_renderer.hpp"
 #include "image.hpp"
+#include "wordmark.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -9,6 +11,9 @@
 namespace rk {
 
 namespace {
+
+constexpr int kWordW = sizeof(kWordmark[0]) - 1;
+constexpr int kWordH = std::size(kWordmark);
 
 const char* kQuadVS = R"(#version 300 es
 precision highp float;
@@ -213,37 +218,12 @@ void main() {
 }
 )";
 
-// 71x8 grid rectangles extracted from wordmark-{shadow,top,bottom}.svg (divided by 16).
-struct PixelRect { uint8_t x, y, w, h; };
-
-constexpr PixelRect kWordmarkShadow[] = {
-    {2,1,3,1},{11,1,3,1},{25,1,1,1},{30,1,1,1},{38,1,1,1},{42,1,2,1},{48,1,1,1},{56,1,3,1},{65,1,6,1},
-    {2,2,1,1},{7,2,1,1},{11,2,1,1},{16,2,1,1},{25,2,1,1},{29,2,2,1},{38,2,1,1},{41,2,2,1},{47,2,2,1},{56,2,1,1},{60,2,2,1},{65,2,1,1},
-    {2,3,1,1},{7,3,1,1},{11,3,1,1},{16,3,1,1},{25,3,1,1},{29,3,1,1},{34,3,1,1},{40,3,2,1},{47,3,1,1},{52,3,1,1},
-    {5,4,3,1},{11,4,1,1},{16,4,1,1},{20,4,1,1},{22,4,1,1},{25,4,1,1},{34,4,1,1},{52,4,1,1},{56,4,3,1},{65,4,5,1},
-    {2,5,1,1},{11,5,1,1},{16,5,1,1},{20,5,1,1},{22,5,1,1},{25,5,1,1},{29,5,3,1},{34,5,1,1},{38,5,1,1},{47,5,3,1},{52,5,1,1},{61,5,1,1},{65,5,1,1},
-    {2,6,1,1},{15,6,2,1},{20,6,1,1},{25,6,1,1},{29,6,1,1},{34,6,1,1},{38,6,1,1},{47,6,1,1},{52,6,1,1},{60,6,2,1},
-    {1,7,2,1},{5,7,3,1},{11,7,5,1},{19,7,2,1},{24,7,2,1},{28,7,2,1},{33,7,2,1},{37,7,2,1},{41,7,3,1},{46,7,2,1},{51,7,2,1},{56,7,5,1},{64,7,7,1},
-};
-
-constexpr PixelRect kWordmarkTop[] = {
-    {0,0,6,1},{10,0,5,1},{18,0,2,1},{23,0,2,1},{29,0,3,1},{36,0,2,1},{41,0,2,1},{47,0,3,1},{55,0,5,1},{63,0,7,1},
-    {0,1,2,1},{5,1,2,1},{9,1,2,1},{14,1,2,1},{18,1,3,1},{22,1,3,1},{28,1,2,1},{31,1,2,1},{36,1,2,1},{40,1,2,1},{46,1,2,1},{49,1,2,1},{54,1,2,1},{59,1,2,1},{63,1,2,1},
-    {0,2,2,1},{5,2,2,1},{9,2,2,1},{14,2,2,1},{18,2,7,1},{27,2,2,1},{32,2,2,1},{36,2,2,1},{39,2,2,1},{45,2,2,1},{50,2,2,1},{54,2,2,1},{63,2,2,1},
-};
-
-constexpr PixelRect kWordmarkBottom[] = {
-    {0,3,2,1},{4,3,3,1},{9,3,2,1},{14,3,2,1},{18,3,7,1},{27,3,2,1},{32,3,2,1},{36,3,4,1},{45,3,2,1},{50,3,2,1},{55,3,5,1},{63,3,6,1},
-    {0,4,5,1},{9,4,2,1},{14,4,2,1},{18,4,2,1},{21,4,1,1},{23,4,2,1},{27,4,7,1},{36,4,5,1},{45,4,7,1},{59,4,2,1},{63,4,2,1},
-    {0,5,2,1},{3,5,3,1},{9,5,2,1},{14,5,2,1},{18,5,2,1},{23,5,2,1},{27,5,2,1},{32,5,2,1},{36,5,2,1},{39,5,3,1},{45,5,2,1},{50,5,2,1},{54,5,2,1},{59,5,2,1},{63,5,2,1},
-    {0,6,2,1},{4,6,3,1},{10,6,5,1},{18,6,2,1},{23,6,2,1},{27,6,2,1},{32,6,2,1},{36,6,2,1},{40,6,3,1},{45,6,2,1},{50,6,2,1},{55,6,5,1},{63,6,7,1},
-};
-
 } // namespace
 
 GlRenderer::GlRenderer() = default;
 
 GlRenderer::~GlRenderer() {
+    if (wordmark_tex_) glDeleteTextures(1, &wordmark_tex_);
     if (noise_tex_) glDeleteTextures(1, &noise_tex_);
     if (hash_tex_) glDeleteTextures(1, &hash_tex_);
     if (vbo_) glDeleteBuffers(1, &vbo_);
@@ -370,6 +350,20 @@ bool GlRenderer::init() {
     glBindVertexArray(0);
 
     build_noise_textures();
+    // Stack three masks in a single texture. Each theme supplies its own inks.
+    std::array<uint8_t, 3 * kWordW * kWordH> masks{};
+    for (int y = 0; y < kWordH; ++y) {
+        for (int x = 0; x < kWordW; ++x) {
+            const char ink = kWordmark[y][x];
+            if (ink != '.') masks[((ink - '0') * kWordH + y) * kWordW + x] = 255;
+        }
+    }
+    glGenTextures(1, &wordmark_tex_);
+    glBindTexture(GL_TEXTURE_2D, wordmark_tex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kWordW, 3 * kWordH, 0, GL_RED, GL_UNSIGNED_BYTE, masks.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     return true;
 }
 
@@ -386,7 +380,7 @@ void GlRenderer::begin_frame(int win_w, int win_h, Color clear_color) {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glClearColor(clear_color.r, clear_color.g, clear_color.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
 }
@@ -754,18 +748,17 @@ void GlRenderer::draw_parallelogram_strip(
 }
 
 void GlRenderer::draw_wordmark(float x, float y_center, float height,
-                               Color top_color, Color bottom_color, Color shadow_color) {
-    float cell = height / 8.0f;
-    float y0 = y_center - height * 0.5f;
-    auto draw_layer = [&](const PixelRect* rects, size_t n, Color c) {
-        for (size_t i = 0; i < n; ++i) {
-            draw_rect(x + rects[i].x * cell, y0 + rects[i].y * cell,
-                      rects[i].w * cell, rects[i].h * cell, c);
-        }
-    };
-    draw_layer(kWordmarkShadow, sizeof(kWordmarkShadow) / sizeof(PixelRect), shadow_color);
-    draw_layer(kWordmarkTop, sizeof(kWordmarkTop) / sizeof(PixelRect), top_color);
-    draw_layer(kWordmarkBottom, sizeof(kWordmarkBottom) / sizeof(PixelRect), bottom_color);
+                               Color top_color, Color bottom_color, Color shadow_color,
+                               bool centered, bool mark_only) {
+    const float cell = std::max(1.0f, std::round(height * scale_ / kWordH)) / scale_;
+    const float cols = mark_only ? kMarkWidth : kWordW;
+    const float w = cols * cell, h = kWordH * cell;
+    const float left = std::round((x - (centered ? w * 0.5f : 0.0f)) * scale_) / scale_;
+    const float top = std::round((y_center - h * 0.5f) * scale_) / scale_;
+    const Color inks[] = {shadow_color, top_color, bottom_color};
+    for (int i = 0; i < 3; ++i) {
+        draw_glyph(wordmark_tex_, left, top, w, h, 0, i / 3.0f, cols / kWordW, (i + 1) / 3.0f, inks[i]);
+    }
 }
 
 bool GlRenderer::save_screenshot(const std::string& path) const {
