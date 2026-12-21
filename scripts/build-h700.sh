@@ -94,8 +94,8 @@ stage_repo() {
       pacman -Syy --noconfirm archlinux-keyring archlinuxarm-keyring >/dev/null 2>&1 || true
       pacman -Syu --noconfirm >/dev/null
       pacman -S --noconfirm --needed \
-        base-devel cmake pkgconf git \
-        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo >/dev/null
+        base-devel cmake pkgconf git python python-yaml \
+        sdl2 extra/mesa freetype2 libwebp libpng libjpeg-turbo libsndfile >/dev/null
 
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/h700/repo
@@ -126,8 +126,10 @@ stage_repo() {
         "
       }
 
+      build_as_builder libretro-tic80
       build_as_builder romakase-configgen
       build_as_builder romakase-theme
+      build_as_builder romakase-games
       build_as_builder romakase-ui
       chown -R "$HOST_UID:$HOST_GID" /src/out/h700/repo
     '
@@ -208,7 +210,7 @@ stage_rootfs() {
       pacman-key --init >/dev/null 2>&1 || true
       pacman-key --populate archlinuxarm >/dev/null 2>&1 || true
       pacman -Syy --noconfirm archlinux-keyring archlinuxarm-keyring >/dev/null 2>&1 || true
-      pacman -S --noconfirm --needed arch-install-scripts python zstd >/dev/null
+      pacman -S --noconfirm --needed arch-install-scripts zstd >/dev/null
 
       ROOTFS=/work/rootfs
       PACMAN_CONF=/work/pacman.conf
@@ -286,8 +288,8 @@ chmod 0755 /home/romakase
 install -d -m 0700 /etc/NetworkManager/system-connections /var/lib/bluetooth /etc/ssh/host_keys
 install -d -m 0755 /userdata
 
-python3 -c '\''import yaml; print("\n".join((yaml.safe_load(open("/usr/share/romakase/defaults.yml")).get("systems") or {}).keys()))'\'' \
-  >/usr/share/romakase/systems.list
+awk '\''/^systems:/{s=1;next} s && /^[^ ]/{s=0} s && /^  [A-Za-z0-9_-]+:/{sub(/^  /,"");sub(/:.*/,"");print}'\'' \
+  /usr/share/romakase/defaults.yml >/usr/share/romakase/systems.list
 
 for d in /usr/lib/modules/*/; do
   depmod -a "$(basename "$d")"
@@ -437,8 +439,8 @@ EOF
       uid="$(awk -F: '\''$1 == "romakase" { print $3 ":" $4 }'\'' "$ROOTFS/etc/passwd")"
       SKEL="$STAGE/share"
       install -d -o "${uid%:*}" -g "${uid#*:}" "$SKEL" \
-        "$SKEL"/{roms,bios,saves,states,screenshots,media,themes,system} \
-        "$SKEL"/system/{es-de,retroarch}
+        "$SKEL"/{roms,bios,saves,states,screenshots,media,system} \
+        "$SKEL"/system/retroarch
       install -d -m 0700 -o 0 -g 0 "$SKEL"/system/{nm-connections,bluetooth,ssh}
 
       mkfs.ext4 -q -F -L SHARE -m 0 -T default -E "root_owner=${uid}" \

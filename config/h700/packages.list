@@ -13,7 +13,7 @@ extra/mesa
 pipewire pipewire-alsa pipewire-pulse wireplumber alsa-utils
 
 # Network and sharing
-networkmanager polkit bluez bluez-utils openssh samba
+networkmanager polkit bluez bluez-utils openssh
 
 # Frontend and emulation (cage Wayland kiosk compositor; gamescope is omitted
 # because Mali-G31 does not expose the Vulkan extensions gamescope requires)
@@ -22,11 +22,10 @@ libretro-snes9x libretro-mgba libretro-genesis-plus-gx libretro-mupen64plus-next
 libretro-nestopia libretro-beetle-pce-fast libretro-beetle-psx-hw
 
 # Tooling
-python python-yaml foot btop jq
-squashfs-tools zstd cloud-guest-utils parted gptfdisk
+squashfs-tools zstd
 
 # Fonts
 ttf-jetbrains-mono terminus-font
 
 # Local [romakase] repo (out/h700/repo)
-romakase-ui romakase-configgen romakase-theme
+romakase-ui libretro-tic80 romakase-configgen romakase-theme romakase-games
