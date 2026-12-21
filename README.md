@@ -14,8 +14,9 @@
 Romakase turns an x86_64 PC with UEFI firmware into a games console.
 The [Anbernic H700 build](docs/anbernic-h700.md) supports the RG35XX Pro
 and other listed handhelds. Both builds use Arch Linux packages and boot
-straight into `romakase-ui`, a native SDL2 and OpenGL ES 3.0 game browser.
-There is no desktop and no setup wizard.
+straight into `romakase-ui`, a native C++20 SDL2 and OpenGL game browser
+paired with `romakase-play`, Romakase's built-in libretro game runner.
+There is no RetroArch, no desktop, and no setup wizard.
 
 The system is immutable. This means the operating system files are read-only
 and the same on every boot. Your games, saves and settings live on a separate
@@ -194,7 +195,9 @@ The three built-in shader names map to these native GLSL shaders:
 
 Every system also uses the global defaults unless the table says otherwise:
 integer scaling, the core's own aspect ratio, no smoothing, no run-ahead, no
-rewind, and auto-save on exit with auto-load on start.
+rewind, and auto-save on exit with auto-load on start. Cartridge systems load
+`.zip` and `.7z` archives transparently via `libarchive`, and multi-disc CD
+games (`.m3u`) support in-game disc swapping from the Game Menu.
 
 Only the cores above ship in the image.
 
@@ -247,13 +250,25 @@ to turn a hotkey off.
 
 ## Look and feel
 
-Romakase ships its own native frontend, `romakase-ui`, written in C++20 with
-SDL2 and OpenGL ES 3.0. It is styled after Omarchy's theme picker and made
-for a TV: a strip of skewed pixel-art slices, one per system, around a large
-card for the selected system, over a live Bayer-dithered pixel field. It uses
-square corners, JetBrains Mono, and toggleable background music.
+Romakase ships its own native frontend and player inside a single C++20 binary
+(`romakase-ui` / `romakase-play`), built on SDL2 and OpenGL (OpenGL ES 3.0 for
+the launcher, software cores, H700 handhelds, and browser demo; OpenGL 3.3+
+Core for hardware-accelerated N64 and PSX on PC).
 
-The UI has 12 colour schemes. Their palettes come from Omarchy's themes:
+- **Game browser (`romakase-ui`):** Styled after Omarchy's theme picker and
+  made for a TV—a strip of skewed pixel-art slices, one per system, around a
+  large card for the selected system, over a live Bayer-dithered pixel field.
+  Square corners, JetBrains Mono, live game search, and toggleable menu music.
+- **Native player & Game Menu (`romakase-play`):** Zero-copy texture streaming,
+  built-in single-pass `sharp`, `crt`, and `lcd` shaders, lock-free Dynamic
+  Rate Control (DRC) audio resampling, XOR-delta rewind, single-instance
+  run-ahead, periodic atomic battery saves, and a matching Omarchy in-game
+  **Game Menu** (`SELECT + A`, `M` on H700, or `F1`/`Esc`) with save-state
+  thumbnail previews, live video toggles, controller switching (e.g. PSX
+  DualShock), multi-disc control, core options, and one-click persistence back
+  to `romakase.conf`.
+
+The UI and Game Menu share 12 colour schemes from Omarchy's themes:
 
 | | | |
 |---|---|---|
@@ -636,10 +651,10 @@ packages/             PKGBUILDs built into out/repo
   romakase-configgen/   defaults, romakase.conf template, user readme
   romakase-games/       built-in Romakase original games
   romakase-theme/       logo, icons, scenes, system logos, and menu music
-  romakase-ui/          native SDL2 and OpenGL ES 3.0 console frontend
+  romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, and Web Drop
 games/                source files for built-in Romakase LÖVE games
 overlay-rootfs/       files copied as-is into the root filesystem
-  etc/                  initramfs hook, fstab, systemd units, SSH, Samba, sudo
+  etc/                  initramfs hook, fstab, systemd units, SSH, sudo
   usr/local/bin/        romakase-* tools
 scripts/
   build-in-container.sh build-repo.sh build-rootfs.sh build-image.sh
@@ -670,9 +685,9 @@ Romakase builds on the work of these projects:
   Each core keeps its own licence.
 - **[LÖVE](https://love2d.org/)**: the Lua game engine
   that runs the built-in Romakase original games.
-- **[SDL2](https://www.libsdl.org/)** (zlib), **FreeType**, **libwebp**,
-  **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries powering
-  `romakase-ui`.
+- **[SDL2](https://www.libsdl.org/)** (zlib), **FreeType**, **libarchive**,
+  **libwebp**, **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries
+  powering `romakase-ui` and `romakase-play`.
 - **Linear system logos** (CC BY-NC-SA): monochrome white console logos
   rasterized into `packages/romakase-theme/logos/` and tinted live to the
   active colour scheme.
