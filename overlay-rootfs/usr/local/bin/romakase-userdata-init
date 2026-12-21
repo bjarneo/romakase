@@ -12,7 +12,8 @@ if [[ -f /etc/romakase-release ]]; then
 fi
 
 # Skip redundant directory and symlink checks on subsequent boots of the same OS version.
-if [[ -n "$CUR_VER" && -f "$STAMP" && -f "$U/system/romakase.conf" && -d "$U/roms/romakase" ]]; then
+if [[ -n "$CUR_VER" && -f "$STAMP" && -f "$U/system/romakase.conf" && -d "$U/roms/romakase" && -d "$U/system/ssh-user" ]] &&
+   mountpoint -q /home/romakase/.ssh; then
   if [[ "$(< "$STAMP")" == "$CUR_VER" ]]; then
     exit 0
   fi
@@ -34,6 +35,16 @@ for d in "$U/system/nm-connections" "$U/system/bluetooth" "$U/system/ssh"; do
 done
 if ((${#missing_priv[@]})); then
   install -d -m 0700 "${missing_priv[@]}"
+fi
+
+if [[ ! -d "$U/system/ssh-user" ]]; then
+  install -d -m 0700 -o romakase -g romakase "$U/system/ssh-user"
+fi
+if [[ ! -d /home/romakase/.ssh ]]; then
+  install -d -m 0700 -o romakase -g romakase /home/romakase/.ssh
+fi
+if ! mountpoint -q /home/romakase/.ssh; then
+  mount --bind "$U/system/ssh-user" /home/romakase/.ssh
 fi
 
 # One ROM folder per configured system (precomputed at build time).

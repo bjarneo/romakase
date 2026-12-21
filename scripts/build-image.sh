@@ -141,8 +141,9 @@ SKEL="$STAGE/share"
 install -d -o "${uid%:*}" -g "${uid#*:}" "$SKEL" \
   "$SKEL"/{roms,bios,saves,states,screenshots,media,system} \
   "$SKEL"/system/core-options
-# Bind-mount sources for /etc state must exist before fstab mounts run.
+# Bind-mount sources for /etc and user SSH state must exist before fstab mounts run.
 install -d -m 0700 -o 0 -g 0 "$SKEL"/system/{nm-connections,bluetooth,ssh}
+install -d -m 0700 -o "${uid%:*}" -g "${uid#*:}" "$SKEL"/system/ssh-user
 
 mkfs.ext4 -q -F -L SHARE -m 0 -T default -E "root_owner=${uid}" \
   -U "$(printf '%08x-0000-4000-8000-000000000002' $((SOURCE_DATE_EPOCH & 0xFFFFFFFF)))" \

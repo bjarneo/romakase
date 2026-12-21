@@ -4,3 +4,4 @@ LABEL=SHARE  /userdata  ext4  defaults,noatime  0  0
 /userdata/system/nm-connections  /etc/NetworkManager/system-connections  none  bind,nofail,x-systemd.requires=/userdata  0  0
 /userdata/system/bluetooth       /var/lib/bluetooth                      none  bind,nofail,x-systemd.requires=/userdata  0  0
 /userdata/system/ssh             /etc/ssh/host_keys                      none  bind,nofail,x-systemd.requires=/userdata  0  0
+/userdata/system/ssh-user        /home/romakase/.ssh                     none  bind,nofail,x-systemd.requires=/userdata  0  0

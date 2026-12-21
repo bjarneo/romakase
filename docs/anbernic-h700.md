@@ -80,6 +80,78 @@ You can also patch `dtb.img` directly inside the `.img` file without mounting it
 
 If the screen displays garbage on an RG35XX model, power off the unit by holding Power for 10 seconds, switch to the `rev6` or `v2` panel DTB, and boot again.
 
+## Connect over Wi-Fi
+
+After the first flash of the microSD card, manage games, BIOS files, saves, settings, and OS updates over Wi-Fi. Both `sshd.service` and `romakase-webdrop.service` run by default at boot, and `systemd-resolved` advertises the device over mDNS as `romakase.local`.
+
+### 1. Join your Wi-Fi network
+
+1. Press `START` or `M` on the handheld to open the settings menu.
+2. Select `Wi-Fi` to scan for networks.
+3. Select your network and enter the password with the on-screen keyboard.
+4. Select `Upload games` to view the QR code, the LAN IP address, and `http://romakase.local`.
+
+NetworkManager saves Wi-Fi profiles in `/userdata/system/nm-connections`. Profiles persist across reboots and OS updates.
+
+### 2. Upload games, BIOS files, and config
+
+Open `http://romakase.local` in a browser on your computer or phone, or scan the QR code in `Upload games`. Drop ROMs into `/userdata/roms/`, drop firmware into `bios`, or edit `/userdata/system/romakase.conf` in the browser. `romakase-ui` watches `/userdata/roms/` with `inotify` and lists new games automatically.
+
+### 3. Transfer files and run commands over SSH
+
+Connect over SSH with username `romakase` and default password `romakase`. SSH host keys live in `/userdata/system/ssh`, and user keys live in `/userdata/system/ssh-user`, which mounts at `/home/romakase/.ssh`.
+
+```sh
+ssh-copy-id romakase@romakase.local
+ssh romakase@romakase.local
+```
+
+Your SSH key persists across reboots and `romakase-update`. Use `scp` or any SFTP client pointed at `sftp://romakase@romakase.local/userdata` to copy games, BIOS files, saves, states, screenshots, or artwork:
+
+```sh
+scp game.sfc romakase@romakase.local:/userdata/roms/snes/
+scp scph5501.bin romakase@romakase.local:/userdata/bios/
+scp -r romakase@romakase.local:/userdata/saves/ ./backup-saves/
+```
+
+### 4. Update the OS over Wi-Fi
+
+`scripts/build-h700.sh` writes an update bundle to `out/h700/update/`. `romakase-update` detects `extlinux/extlinux.conf`, verifies SHA-256 hashes before and after the write to `ROMAKASE`, keeps the previous boot set as `*.prev`, and leaves `/userdata` untouched.
+
+To update over HTTP from your computer:
+
+```sh
+# On your computer
+python3 -m http.server 8000 --directory out/h700/update
+
+# From another terminal on your computer
+ssh romakase@romakase.local 'romakase-update http://<computer-ip>:8000/ && sudo systemctl reboot'
+```
+
+To push the bundle with `scp` instead of HTTP:
+
+```sh
+scp -r out/h700/update romakase@romakase.local:/userdata/system/update-bundle
+ssh romakase@romakase.local 'romakase-update /userdata/system/update-bundle && rm -rf /userdata/system/update-bundle && sudo systemctl reboot'
+```
+
+To inspect installed boot files or roll back to the previous OS set over SSH:
+
+```sh
+ssh romakase@romakase.local 'romakase-update --status'
+ssh romakase@romakase.local 'romakase-update --rollback && sudo systemctl reboot'
+```
+
+To test a rebuilt local package in RAM without a full image build:
+
+```sh
+./scripts/build-h700.sh repo
+scp out/h700/repo/romakase-ui-*.pkg.tar.* romakase@romakase.local:/tmp/
+ssh -t romakase@romakase.local 'sudo pacman -U --noconfirm /tmp/romakase-ui-*.pkg.tar.* && pkill romakase-ui'
+```
+
+You still need a microSD card reader for the first flash and for `u-boot-sunxi-with-spl.bin` updates at raw offset 8 KiB. You also need a card reader for recovery if a bad kernel or DTB stops boot before Wi-Fi starts.
+
 ## Disk layout
 
 Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT partition entries occupy that region, so the H700 image uses an MBR partition table instead of GPT.

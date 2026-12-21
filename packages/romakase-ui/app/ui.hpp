@@ -159,6 +159,7 @@ private:
     MenuScope menu_scope_ = MenuScope::Global;
     int volume_pct_ = -1;
     std::string lan_ip_;
+    std::string mdns_host_ = "romakase.local";
     QrCode webdrop_qr_;
     int battery_pct_ = -1;
     bool battery_charging_ = false;

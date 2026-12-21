@@ -22,6 +22,9 @@ struct BtDevice {
 // Returns first non-loopback IPv4 address (e.g. "192.168.1.42") or empty string.
 std::string get_lan_ip();
 
+// Returns the mDNS hostname (e.g. "romakase.local") derived from gethostname().
+std::string get_mdns_host();
+
 // Returns battery percentage (0..100) from /sys/class/power_supply, or -1 if no battery exists.
 int read_battery_percent(bool& out_charging);
 
