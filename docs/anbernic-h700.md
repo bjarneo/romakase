@@ -92,7 +92,7 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 
 ## Performance defaults
 
-`overlay-h700/etc/profile.d/romakase-h700.sh` sets `ROMAKASE_HANDHELD=1`. These defaults keep gameplay locked at 60 FPS with zero audio crackles on the 2-core Mali-G31 GPU and quad-core Cortex-A53 CPU.
+`overlay-h700/etc/profile.d/romakase-h700.sh` sets `ROMAKASE_HANDHELD=1`. These defaults keep 8-bit/16-bit/32-bit consoles locked at 60 FPS (120–288 FPS uncapped) and N64 smooth with zero audio crackles on the Mali-G31 GPU and quad-core Cortex-A53 CPU.
 
 | Setting | H700 default | Reason |
 |---|---|---|
@@ -101,7 +101,9 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 | `audio_latency` | `64` ms | Prevents audio crackles under Wayland when frame times vary, paired with Dynamic Rate Control. |
 | `rewind_buffer_mb` | `32` MiB | Keeps rewind memory bounded on 1 GiB handhelds. |
 | PSX renderer | `software` | Consistent frame pacing on Mali-G31; overridable via `psx.core_opt.beetle_psx_hw_renderer`. |
-| CPU governor | `performance` | `romakase-h700-hwinit` locks CPU clocks high to avoid frame-pacing stutter. |
+| N64 GLideN64 options | `320x240`, `BilinearMode=standard`, `EnableCopyColorToRDRAM=Off`, `EnableCopyDepthToRDRAM=Off`, `EnableLODEmulation=False`, `HybridFilter=False`, `MaxTxCacheSize=1500`, `FrameDuping=True` | Avoids costly per-frame Panfrost GPU→CPU readbacks and 3-point shader emulation while keeping `EnableFBEmulation=True` for accurate framebuffer effects (2–3× faster on Mali-G31: *Super Mario 64* 55→107 FPS, *Ocarina of Time* 28→91 FPS uncapped). Keep `ThreadedRenderer=False` on Panfrost. |
+| CPU & GPU governors | `performance` | `romakase-h700-hwinit` locks Cortex-A53 cores (1.416 GHz) and Mali-G31 devfreq (648 MHz instead of idling at 420 MHz under `simple_ondemand`) to prevent frame-pacing dips. |
+| Compressed swap (`zram`) | `512` MiB (`zstd`/`lz4`) | Zero RAM cost when idle; prevents OOM kills on 1 GiB handhelds when loading large ROMs or N64 savestates. |
 | `MESA_EXTENSION_OVERRIDE` | disables `*_copy_image` | Avoids slow synchronous CPU untiling fallbacks on Mali-G31 Panfrost. |
 
 User settings in the `START` menu, the in-game Game Menu, or `/userdata/system/romakase.conf` override the handheld defaults. To enable a shader on one system or change a core option, edit `/userdata/system/romakase.conf`:
@@ -115,19 +117,28 @@ psx.core_opt.beetle_psx_hw_cd_fastload=4x
 
 Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, North is `X`, and West is `Y`.
 
-- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b3,y:b2`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. Each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE 2D games, and libretro cores.
+- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b3,y:b2`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. The H700 device tree swaps the PA2/PA3 GPIOs relative to their printed labels, so hardware emits `b3` for physical `X` (North) and `b2` for physical `Y` (West), matching ROCKNIX's `gamecontrollerdb.txt`. With this mapping, each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE 2D games, and libretro cores.
 - `romakase-play` detects Nintendo-labeled controllers (H700, Switch Pro, Joy-Con) and maps them to RetroPad by physical diamond position so `A`, `B`, `X`, and `Y` match Nintendo consoles both by label and by position while Xbox and PlayStation controllers keep standard positional mapping.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
 - Both `START` and the dedicated `M` menu button open and close the settings overlay in `romakase-ui`.
 - In games, press `M` (or hold `SELECT + B`) to open the native Romakase Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.
 
+## Emulation & Panfrost GLES 3.1 notes
+
+Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Panfrost surfaced a few important platform details that Romakase handles automatically:
+
+- **N64 (`mupen64plus-next`) custom ARM64 GLES 3.0 build (`packages/libretro-mupen64plus-next/PKGBUILD`):** Built with `WITH_DYNAREC=aarch64 FORCE_GLES3=1` for Cortex-A53. Upstream `GLideN64` has an EGL/GLES 3.1 bug in `opengl_GLInfo.cpp` that overwrites `ptrDrawRangeElementsBaseVertex` with raw `eglGetProcAddress("glDrawRangeElementsBaseVertexEXT")`, bypassing `glsm`'s lazy `bindFBO(GL_FRAMEBUFFER)` wrapper on Mali-G31 (OpenGL ES 3.1). Our PKGBUILD patches `opengl_GLInfo.cpp` and `libretro-common/glsm/glsm.c` so `glsm` stays in the draw path.
+- **OpenGL `GL_ARRAY_BUFFER` isolation for `glsm` cores:** `GL_ARRAY_BUFFER` is global GL state rather than VAO state. `CoreVideo` and `GlRenderer` explicitly unbind `GL_ARRAY_BUFFER` (`0`) after VAO/quad setup and save/restore `GL_TEXTURE_BINDING_2D`, `GL_SAMPLER_BINDING`, `GL_ARRAY_BUFFER_BINDING`, and `GL_ELEMENT_ARRAY_BUFFER_BINDING` around HW-render cores. Without unbinding `GL_ARRAY_BUFFER`, `GLideN64`'s `UnbufferedDrawer` passes CPU pointers to `glVertexAttribPointer` while the frontend VBO is bound, causing all-black frames and Panfrost `JOB_BUS_FAULT` GPU page faults.
+- **Legacy RetroArch savestates (`#RZIPv1#`):** Users bringing an existing `/userdata/states` directory from RetroArch/Batocera/ROCKNIX often have chunked zlib `#RZIPv\x01#` compressed savestates. `romakase-play` transparently decompresses `#RZIPv1#` savestates before calling `retro_unserialize()`, validates raw `"M64+SAVE"` headers for `mupen64plus_next` (which otherwise deadlocks inside `retro_unserialize()` on invalid data), and cleanly skips corrupt or unsupported compressed states instead of hanging.
+- **Empty ROM stubs:** `romakase-ui` skips 0-byte ROM files during library scans so truncated/placeholder files on transferred SD cards do not clutter menus or fail on launch.
+
 ## Hardware notes
 
-- **Display and compositor:** The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
+- **Display and compositor:** The Mali-G31 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
 - **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot when present in the custom kernel.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
 - **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume.
 - **Wi-Fi:** `romakase-h700-hwinit.service` rebinds unbound RTL8821CS SDIO devices to `rtw88_8821cs` when the initial probe fails on boot.
 - **Kernel panels:** Stock Arch Linux ARM `linux-aarch64` includes upstream H700 DTBs for RG35XX models. Full LCD panel output on models or panel revisions that need out-of-tree Allwinner DE33 or MIPI DPI patches requires passing a patched H700 kernel through `H700_KERNEL_DIR`.
-- **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set.
+- **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set (keeping `.prev` bootable via the Recovery entry without touching `/userdata`). You can also push an update bundle over SSH with `scp -O -r out/h700/update romakase@<device-ip>:/tmp/h700-update` followed by `sudo romakase-update /tmp/h700-update`.

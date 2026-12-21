@@ -28,10 +28,27 @@ for bl in /sys/class/backlight/*; do
   fi
 done
 
-# Keep H700 Cortex-A53 cores at full clock to prevent emulation frame-pacing stutter.
+# Keep H700 Cortex-A53 cores and Mali-G31 GPU at full clock to prevent emulation frame-pacing stutter.
 for gov in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
   [[ -w "$gov" ]] && echo performance >"$gov" 2>/dev/null || true
 done
+for gov in /sys/class/devfreq/*.gpu/governor; do
+  [[ -w "$gov" ]] && echo performance >"$gov" 2>/dev/null || true
+done
+
+# Enable 512 MiB compressed zram swap on 1 GiB handhelds to prevent OOM kills under large ROMs/savestates.
+if [[ ! -e /dev/zram0 ]] && command -v modprobe >/dev/null; then
+  modprobe zram 2>/dev/null || true
+fi
+if [[ -b /dev/zram0 && -w /sys/block/zram0/disksize ]] && ! grep -q '^/dev/zram0 ' /proc/swaps 2>/dev/null; then
+  if [[ -w /sys/block/zram0/comp_algorithm ]]; then
+    for alg in zstd lz4 lzo-rle; do
+      echo "$alg" >/sys/block/zram0/comp_algorithm 2>/dev/null && break || true
+    done
+  fi
+  echo 536870912 >/sys/block/zram0/disksize 2>/dev/null || true
+  mkswap -q /dev/zram0 >/dev/null 2>&1 && swapon -p 100 /dev/zram0 2>/dev/null || true
+fi
 
 # RTL8821CS SDIO Wi-Fi sometimes fails its initial probe on H700; rebind once if unbound.
 if [[ -w /sys/bus/sdio/drivers/rtw88_8821cs/bind ]]; then
