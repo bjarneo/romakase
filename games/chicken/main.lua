@@ -4,7 +4,7 @@
 local VW, VH = 400, 225
 local GROUND_Y = 192
 local WORLD_W = 4400
-local GOAL_X = 4120
+local GOAL_X = 4250
 
 local canvas
 local world
@@ -21,7 +21,7 @@ local total_props = 0
 local hitstop = 0
 local shake = 0
 local cam_x = 0
-local cam_y = 0
+local art = require('art')
 
 local player = {}
 local props = {}
@@ -29,7 +29,7 @@ local splinters = {}
 local feathers = {}
 local popups = {}
 local rings = {}
-local clouds = {}
+local impacts = {}
 local ground_bodies = {}
 local sfx = {}
 local prev_btn = {}
@@ -167,8 +167,9 @@ end
 local explode_at -- forward declaration
 
 local function add_prop(kind, x, y, w, h)
-  local body = love.physics.newBody(world, x, y, "dynamic")
-  local shape = love.physics.newRectangleShape(w, h)
+  -- Anchor the coop so barrel blasts cannot throw it outside the level.
+  local body = love.physics.newBody(world, x, y, kind == 'trophy' and 'static' or 'dynamic')
+  local shape = kind == 'tire' and love.physics.newCircleShape(w / 2) or love.physics.newRectangleShape(w, h)
   local density = 1.0
   local rest = 0.25
   local hp = 1
@@ -195,7 +196,7 @@ local function add_prop(kind, x, y, w, h)
   return p
 end
 
-local function wreck_prop(p, ix, iy)
+local function wreck_prop(p)
   if p.dead or p.kind == "tire" then return end
   p.dead = true
   wrecked = wrecked + 1
@@ -244,7 +245,7 @@ explode_at = function(x, y, radius, force)
 
   local chain = {}
   for _, p in ipairs(props) do
-    if not p.dead and not p.body:isDestroyed() then
+    if not p.dead and p.kind ~= 'trophy' and not p.body:isDestroyed() then
       local px, py = p.body:getX(), p.body:getY()
       local dx, dy = px - x, py - y
       local dist = math.sqrt(dx * dx + dy * dy)
@@ -262,7 +263,7 @@ explode_at = function(x, y, radius, force)
     end
   end
   for _, p in ipairs(chain) do
-    wreck_prop(p, 0, 0)
+    wreck_prop(p)
   end
 end
 
@@ -365,7 +366,7 @@ local function build_world()
   add_prop("barrel", 4040, GROUND_Y - 10, 16, 18)
   add_prop("barrel", 4064, GROUND_Y - 10, 16, 18)
   add_crate_tower(4090, 3, 4, true)
-  add_prop("trophy", GOAL_X, GROUND_Y - 96, 26, 26)
+  add_prop("trophy", GOAL_X, GROUND_Y - 13, 26, 26)
 
   -- Player: Punk Naughty Chicken
   local pbody = love.physics.newBody(world, 90, GROUND_Y - 24, "dynamic")
@@ -383,72 +384,82 @@ local function build_world()
     flap_cd = 0, anim = 0, sqx = 1, sqy = 1,
   }
 
-  -- Box2D contact callback for wild smashing, bouncing, and chain reactions!
-  world:setCallbacks(function(a, b, coll)
+  -- Keep the impact velocity. Box2D locks the world until the step ends.
+  impacts = {}
+  world:setCallbacks(function(a, b)
     local ua, ub = a:getUserData(), b:getUserData()
     if not ua or not ub then return end
-
-    local function handle_player_hit(other)
-      if other.kind == "ground" or other.kind == "ledge" then
-        if player.slam then
-          player.slam = false
-          player.sqx, player.sqy = 1.55, 0.55
-          explode_at(player.body:getX(), player.body:getY() + 8, 92, 340)
-        end
-        return
-      end
-      if other.dead then return end
-      if other.kind == "tire" then
-        local vx, _ = player.body:getLinearVelocity()
-        player.body:setLinearVelocity(vx * 1.1, -360)
-        player.slam = false
-        player.sqx, player.sqy = 0.65, 1.45
-        shake = math.max(shake, 4)
-        play_sfx(sfx.boing)
-        add_popup(other.body:getX(), other.body:getY() - 14, "BOING!", {0.4, 1, 0.6})
-        return
-      end
-      local vx, vy = player.body:getLinearVelocity()
-      local speed = math.sqrt(vx * vx + vy * vy)
-      if player.dash_t > 0 or player.slam or rage_t > 0 or speed > 210 then
-        if other.kind == "farmer" and other.hp > 1 and rage_t <= 0 and not player.slam then
-          other.hp = other.hp - 1
-          other.body:applyLinearImpulse(player.facing * 260, -240)
-          other.body:applyAngularImpulse(player.facing * 180)
-          shake = math.max(shake, 5)
-          play_sfx(sfx.bok, 1.2)
-          add_popup(other.body:getX(), other.body:getY() - 14, "BOK!", {1, 0.3, 0.7})
-        else
-          local px, py = other.body:getX(), other.body:getY()
-          wreck_prop(other, vx, vy)
-          hitstop = math.max(hitstop, 0.025)
-          shake = math.max(shake, 5)
-          if player.slam then
-            player.body:setLinearVelocity(vx, -200)
-            player.slam = false
+    if ub.kind == 'player' then a,b,ua,ub = b,a,ub,ua end
+    local vx, vy = a:getBody():getLinearVelocity()
+    if ua.kind == 'player' then
+      impacts[#impacts+1] = {target=ub, vx=vx, vy=vy}
+    else
+      local bx, by = b:getBody():getLinearVelocity()
+      if (vx-bx)^2 + (vy-by)^2 > 210^2 then
+        for _, prop in ipairs({ua, ub}) do
+          if prop.kind == 'barrel' or prop.kind == 'glass' or prop.kind == 'milk' then
+            impacts[#impacts+1] = {target=prop}
           end
         end
-      else
-        -- Even casual bumps nudge props wildly!
-        other.body:applyLinearImpulse(vx * 0.65, -45)
-      end
-    end
-
-    if ua.kind == "player" then handle_player_hit(ub)
-    elseif ub.kind == "player" then handle_player_hit(ua)
-    else
-      -- Prop-vs-prop violent impact destroys barrels & glass in chain reactions!
-      local va_x, va_y = a:getBody():getLinearVelocity()
-      local vb_x, vb_y = b:getBody():getLinearVelocity()
-      local rel = math.sqrt((va_x - vb_x) ^ 2 + (va_y - vb_y) ^ 2)
-      if rel > 210 then
-        if ua.kind == "barrel" or ua.kind == "glass" or ua.kind == "milk" then wreck_prop(ua, 0, 0) end
-        if ub.kind == "barrel" or ub.kind == "glass" or ub.kind == "milk" then wreck_prop(ub, 0, 0) end
       end
     end
   end)
-
   cam_x = 0
+end
+
+local function handle_player_hit(other, vx, vy)
+  if other.kind == 'wall' or other.dead then return end
+  if other.kind == "ground" or other.kind == "ledge" then
+    if player.slam then
+      player.slam = false
+      player.sqx, player.sqy = 1.55, 0.55
+      explode_at(player.body:getX(), player.body:getY() + 8, 92, 340)
+    end
+    return
+  end
+  if other.kind == "tire" then
+    player.body:setLinearVelocity(vx * 1.1, -360)
+    player.slam = false
+    player.sqx, player.sqy = 0.65, 1.45
+    shake = math.max(shake, 4)
+    play_sfx(sfx.boing)
+    add_popup(other.body:getX(), other.body:getY() - 14, "BOING!", {0.4, 1, 0.6})
+    return
+  end
+  local speed = math.sqrt(vx * vx + vy * vy)
+  if other.kind == 'trophy' or player.dash_t > 0 or player.slam or rage_t > 0 or speed > 210 then
+    if other.kind == "farmer" and other.hp > 1 and rage_t <= 0 and not player.slam then
+      other.hp = other.hp - 1
+      other.body:applyLinearImpulse(player.facing * 260, -240)
+      other.body:applyAngularImpulse(player.facing * 180)
+      shake = math.max(shake, 5)
+      play_sfx(sfx.bok, 1.2)
+      add_popup(other.body:getX(), other.body:getY() - 14, "BOK!", {1, 0.3, 0.7})
+    else
+      wreck_prop(other)
+      hitstop = math.max(hitstop, 0.025)
+      shake = math.max(shake, 5)
+      if player.slam then
+        player.body:setLinearVelocity(vx, -200)
+        player.slam = false
+      end
+    end
+  else
+    -- Even casual bumps nudge props wildly!
+    other.body:applyLinearImpulse(vx * 0.65, -45)
+  end
+end
+
+local function step_world(dt)
+  world:update(dt)
+  for i, hit in ipairs(impacts) do
+    if hit.vx then
+      handle_player_hit(hit.target, hit.vx, hit.vy)
+    else
+      wreck_prop(hit.target)
+    end
+    impacts[i] = nil
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -492,15 +503,23 @@ function love.load()
   local saved = love.filesystem.read("best.txt")
   if saved then best = tonumber(saved) or 0 end
   init_audio()
-  for i = 1, 14 do
-    clouds[i] = {x = (i * 190) % 1400, y = 16 + (i * 27) % 64, w = 28 + (i % 3) * 14, sp = 5 + (i % 3) * 3}
-  end
+  art.load()
   local pads = love.joystick.getJoysticks()
   if #pads > 0 then active_pad = pads[1] end
   build_world()
 end
 
-function love.joystickadded(j) active_pad = j end
+function love.joystickadded(j)
+  if j:isGamepad() then active_pad = j end
+end
+
+function love.joystickremoved(j)
+  if active_pad ~= j then return end
+  active_pad = nil
+  for _, pad in ipairs(love.joystick.getJoysticks()) do
+    if pad ~= j and pad:isGamepad() then active_pad = pad break end
+  end
+end
 
 function love.update(dt)
   dt = math.min(dt, 1 / 30)
@@ -512,7 +531,7 @@ function love.update(dt)
   local p_slam = just_pressed("slam")
 
   if state == "title" then
-    cam_x = (cam_x + 28 * dt) % 800
+    cam_x = cam_x + 15 * dt
     if p_jump or p_dash or love.keyboard.isDown("return") then
       build_world()
       state = "play"
@@ -522,7 +541,6 @@ function love.update(dt)
   end
 
   if state == "win" then
-    world:update(dt)
     if math.random() < 0.12 then
       spawn_feathers(cam_x + math.random(40, VW - 40), math.random(20, 120), 4, 0.5)
     end
@@ -638,7 +656,11 @@ function love.update(dt)
       end
     end
 
-    world:update(dt)
+    step_world(dt)
+    if player.body:getY() < 30 then
+      player.body:setY(30)
+      player.body:setLinearVelocity(player.body:getLinearVelocity(), 0)
+    end
 
     -- Smooth lookahead camera
     local target_cx = math.max(0, math.min(WORLD_W - VW, player.body:getX() - VW * 0.35 + player.facing * 26))
@@ -676,326 +698,35 @@ function love.update(dt)
   end
 end
 
--- ---------------------------------------------------------------------------
--- 16-bit SNES-Style Pixel Art Renderer
--- ---------------------------------------------------------------------------
-local function draw_sky_and_parallax()
-  -- Multi-band 16-bit sunset sky gradient
-  local bands = {
-    {0.18, 0.24, 0.56}, {0.28, 0.36, 0.72}, {0.42, 0.52, 0.84},
-    {0.68, 0.58, 0.78}, {0.94, 0.62, 0.56}, {0.99, 0.78, 0.48},
-  }
-  local bh = math.ceil(GROUND_Y / #bands)
-  for i, c in ipairs(bands) do
-    love.graphics.setColor(c)
-    love.graphics.rectangle("fill", 0, (i - 1) * bh, VW, bh + 1)
-  end
-
-  -- Warm 16-bit sun
-  love.graphics.setColor(1, 0.94, 0.62)
-  love.graphics.circle("fill", 320, 56, 22)
-  love.graphics.setColor(1, 0.82, 0.42, 0.45)
-  love.graphics.circle("fill", 320, 56, 30)
-
-  -- Fluffy clouds
-  for _, cl in ipairs(clouds) do
-    local cx = ((cl.x - cam_x * 0.12 - t * cl.sp) % (VW + 80)) - 40
-    love.graphics.setColor(1, 0.95, 0.92, 0.85)
-    love.graphics.rectangle("fill", cx, cl.y, cl.w, 8, 3)
-    love.graphics.rectangle("fill", cx + 6, cl.y - 5, cl.w - 12, 7, 3)
-  end
-
-  -- Far rolling emerald hills + red barn silhouettes
-  local h_off = (cam_x * 0.22) % 160
-  for i = -1, 4 do
-    local hx = i * 160 - h_off
-    love.graphics.setColor(0.24, 0.52, 0.38)
-    love.graphics.circle("fill", hx + 55, GROUND_Y + 26, 78)
-    love.graphics.setColor(0.32, 0.64, 0.42)
-    love.graphics.circle("fill", hx + 130, GROUND_Y + 34, 68)
-    -- Distant red barn
-    love.graphics.setColor(0.68, 0.22, 0.22)
-    love.graphics.rectangle("fill", hx + 36, GROUND_Y - 26, 24, 26)
-    love.graphics.polygon("fill", hx + 33, GROUND_Y - 26, hx + 48, GROUND_Y - 38, hx + 63, GROUND_Y - 26)
-    love.graphics.setColor(0.95, 0.92, 0.85)
-    love.graphics.rectangle("line", hx + 42, GROUND_Y - 16, 12, 14)
-  end
-
-  -- Near wooden picket fence
-  local f_off = (cam_x * 0.55) % 24
-  love.graphics.setColor(0.86, 0.8, 0.7)
-  love.graphics.rectangle("fill", 0, GROUND_Y - 14, VW, 3)
-  for x = -f_off, VW + 24, 24 do
-    love.graphics.rectangle("fill", x, GROUND_Y - 20, 6, 20)
-    love.graphics.polygon("fill", x, GROUND_Y - 20, x + 3, GROUND_Y - 24, x + 6, GROUND_Y - 20)
-  end
-end
-
-local function draw_chicken(x, y, facing, sqx, sqy)
-  love.graphics.push()
-  love.graphics.translate(x, y + 8)
-  love.graphics.scale(facing * sqx, sqy)
-  love.graphics.translate(0, -8)
-
-  -- Punk Rage aura
-  if rage_t > 0 or player.dash_t > 0 then
-    love.graphics.setColor(1, 0.2, 0.65, 0.55)
-    love.graphics.circle("fill", 0, 0, 14 + math.sin(t * 30) * 2)
-  end
-
-  -- Kicking scaly yellow legs
-  local leg = math.sin(player.anim) * 4
-  love.graphics.setColor(1, 0.76, 0.14)
-  love.graphics.rectangle("fill", -4 + leg * 0.5, 6, 2, 5)
-  love.graphics.rectangle("fill", 2 - leg * 0.5, 6, 2, 5)
-
-  -- Plump white feathered body
-  love.graphics.setColor(0.98, 0.96, 0.9)
-  love.graphics.rectangle("fill", -8, -6, 16, 13, 3)
-  -- Tail feathers
-  love.graphics.polygon("fill", -8, -3, -13, -7, -11, 2)
-
-  -- Black punk leather vest + silver studs!
-  love.graphics.setColor(0.12, 0.12, 0.16)
-  love.graphics.rectangle("fill", -6, -1, 12, 8)
-  love.graphics.setColor(0.88, 0.92, 0.96)
-  love.graphics.rectangle("fill", -4, 1, 2, 2)
-  love.graphics.rectangle("fill", 0, 1, 2, 2)
-  love.graphics.rectangle("fill", 3, 1, 2, 2)
-
-  -- Flapping wing
-  local wing_y = player.on_ground and 0 or math.sin(t * 40) * 4
-  love.graphics.setColor(0.95, 0.92, 0.85)
-  love.graphics.rectangle("fill", -6, -2 + wing_y, 7, 5, 1)
-
-  -- Giant spiky neon-pink punk mohawk!
-  love.graphics.setColor((rage_t > 0 and math.floor(t * 20) % 2 == 0) and {1, 0.95, 0.2} or {1, 0.16, 0.58})
-  love.graphics.polygon("fill", -6, -6, -9, -14, -2, -7)
-  love.graphics.polygon("fill", -2, -6, -1, -16, 3, -7)
-  love.graphics.polygon("fill", 2, -6, 6, -14, 7, -6)
-
-  -- Angry eye + furrowed brow
-  love.graphics.setColor(1, 1, 1)
-  love.graphics.rectangle("fill", 3, -5, 4, 4)
-  love.graphics.setColor(0.08, 0.08, 0.12)
-  love.graphics.rectangle("fill", 5, -4, 2, 2)
-  love.graphics.line(2, -6, 7, -4)
-
-  -- Sharp orange beak + red wattle
-  love.graphics.setColor(1, 0.52, 0.12)
-  love.graphics.polygon("fill", 8, -4, 14, -1, 8, 2)
-  love.graphics.setColor(0.92, 0.16, 0.24)
-  love.graphics.rectangle("fill", 7, 1, 3, 3)
-
-  love.graphics.pop()
-end
-
-local function draw_prop(p)
-  if p.dead or p.body:isDestroyed() then return end
-  local x, y, a = p.body:getX(), p.body:getY(), p.body:getAngle()
-  if x < cam_x - 60 or x > cam_x + VW + 60 then return end
-  local w, h = p.w, p.h
-  love.graphics.push()
-  love.graphics.translate(x, y)
-  love.graphics.rotate(a)
-
-  if p.kind == "crate" then
-    love.graphics.setColor(0.76, 0.5, 0.24)
-    love.graphics.rectangle("fill", -w / 2, -h / 2, w, h)
-    love.graphics.setColor(0.5, 0.3, 0.12)
-    love.graphics.rectangle("line", -w / 2, -h / 2, w, h)
-    love.graphics.line(-w / 2 + 2, -h / 2 + 2, w / 2 - 2, h / 2 - 2)
-    love.graphics.line(w / 2 - 2, -h / 2 + 2, -w / 2 + 2, h / 2 - 2)
-  elseif p.kind == "hay" then
-    love.graphics.setColor(0.94, 0.78, 0.26)
-    love.graphics.rectangle("fill", -w / 2, -h / 2, w, h)
-    love.graphics.setColor(0.72, 0.52, 0.12)
-    love.graphics.rectangle("line", -w / 2, -h / 2, w, h)
-    love.graphics.rectangle("fill", -w / 2, -2, w, 2)
-  elseif p.kind == "barrel" then
-    love.graphics.setColor(0.86, 0.18, 0.2)
-    love.graphics.rectangle("fill", -w / 2, -h / 2, w, h, 2)
-    love.graphics.setColor(0.2, 0.2, 0.24)
-    love.graphics.rectangle("fill", -w / 2, -h / 2 + 3, w, 2)
-    love.graphics.rectangle("fill", -w / 2, h / 2 - 5, w, 2)
-    love.graphics.setColor(1, 0.9, 0.2)
-    love.graphics.polygon("fill", 0, -4, -3, 3, 3, 3)
-  elseif p.kind == "glass" then
-    love.graphics.setColor(0.62, 0.92, 1, 0.65)
-    love.graphics.rectangle("fill", -w / 2, -h / 2, w, h)
-    love.graphics.setColor(0.92, 0.98, 1)
-    love.graphics.rectangle("line", -w / 2, -h / 2, w, h)
-    love.graphics.line(-w / 2 + 2, -h / 2 + 4, w / 2 - 2, -h / 2 + 12)
-  elseif p.kind == "tire" then
-    love.graphics.setColor(0.16, 0.17, 0.2)
-    love.graphics.circle("fill", 0, 0, w / 2)
-    love.graphics.setColor(0.78, 0.8, 0.84)
-    love.graphics.circle("fill", 0, 0, w / 4)
-  elseif p.kind == "milk" then
-    love.graphics.setColor(0.95, 0.97, 1)
-    love.graphics.rectangle("fill", -w / 2, -h / 2 + 3, w, h - 3)
-    love.graphics.setColor(0.25, 0.55, 0.95)
-    love.graphics.rectangle("fill", -w / 2 + 1, -h / 2, w - 2, 3)
-  elseif p.kind == "farmer" then
-    -- Blue overalls, plaid shirt, straw hat, grumpy face!
-    love.graphics.setColor(0.2, 0.4, 0.8)
-    love.graphics.rectangle("fill", -w / 2, 0, w, h / 2)
-    love.graphics.setColor(0.85, 0.25, 0.25)
-    love.graphics.rectangle("fill", -w / 2, -5, w, 6)
-    love.graphics.setColor(0.98, 0.8, 0.65)
-    love.graphics.rectangle("fill", -4, -10, 8, 6)
-    love.graphics.setColor(0.95, 0.8, 0.3)
-    love.graphics.rectangle("fill", -8, -12, 16, 3)
-    love.graphics.rectangle("fill", -5, -15, 10, 3)
-  elseif p.kind == "trophy" then
-    love.graphics.setColor(1, 0.84, 0.18)
-    love.graphics.rectangle("fill", -w / 2, -h / 2, w, h, 2)
-    love.graphics.setColor(1, 0.98, 0.8)
-    love.graphics.rectangle("line", -w / 2, -h / 2, w, h)
-    love.graphics.polygon("fill", 0, -9, -6, 4, 6, 4)
-  end
-  love.graphics.pop()
-end
-
 function love.draw()
-  love.graphics.setCanvas(canvas)
-  love.graphics.clear(0.1, 0.1, 0.15)
-  draw_sky_and_parallax()
-
-  local sx = (shake > 0) and (math.random() - 0.5) * shake or 0
-  local sy = (shake > 0) and (math.random() - 0.5) * shake or 0
-
-  love.graphics.push()
-  love.graphics.translate(-math.floor(cam_x) + sx, sy)
-
-  -- Ground & wooden ledges
-  for _, g in ipairs(ground_bodies) do
-    if g.kind == "ground" then
-      love.graphics.setColor(0.42, 0.26, 0.16)
-      love.graphics.rectangle("fill", g.x, g.y, g.w, g.h)
-      love.graphics.setColor(0.28, 0.72, 0.26)
-      love.graphics.rectangle("fill", g.x, g.y, g.w, 8)
-      love.graphics.setColor(0.46, 0.88, 0.34)
-      love.graphics.rectangle("fill", g.x, g.y, g.w, 3)
-    elseif g.kind == "ledge" then
-      love.graphics.setColor(0.68, 0.42, 0.2)
-      love.graphics.rectangle("fill", g.x, g.y, g.w, g.h)
-      love.graphics.setColor(0.42, 0.24, 0.1)
-      love.graphics.rectangle("line", g.x, g.y, g.w, g.h)
-      love.graphics.setColor(0.32, 0.78, 0.28)
-      love.graphics.rectangle("fill", g.x, g.y, g.w, 3)
-    end
-  end
-
-  -- Props
-  for _, p in ipairs(props) do draw_prop(p) end
-
-  -- Player chicken
-  if state ~= "title" then
-    draw_chicken(player.body:getX(), player.body:getY(), player.facing, player.sqx, player.sqy)
-  end
-
-  -- Splinters, feathers, shockwave rings, floating popups
-  for _, s in ipairs(splinters) do
-    love.graphics.push()
-    love.graphics.translate(s.x, s.y)
-    love.graphics.rotate(s.rot)
-    love.graphics.setColor(s.col)
-    love.graphics.rectangle("fill", -s.w / 2, -s.h / 2, s.w, s.h)
-    love.graphics.pop()
-  end
-  for _, f in ipairs(feathers) do
-    love.graphics.push()
-    love.graphics.translate(f.x, f.y)
-    love.graphics.rotate(f.rot)
-    love.graphics.setColor(f.col)
-    love.graphics.ellipse("fill", 0, 0, 3, 1.5)
-    love.graphics.pop()
-  end
-  for _, r in ipairs(rings) do
-    love.graphics.setColor(r.col[1], r.col[2], r.col[3], math.max(0, 1 - r.r / r.max_r))
-    love.graphics.circle("line", r.x, r.y, r.r)
-  end
-  for _, pop in ipairs(popups) do
-    love.graphics.setColor(0, 0, 0, 0.7)
-    love.graphics.print(pop.text, pop.x - 16 + 1, pop.y + 1, 0, 0.75, 0.75)
-    love.graphics.setColor(pop.col)
-    love.graphics.print(pop.text, pop.x - 16, pop.y, 0, 0.75, 0.75)
-  end
-  love.graphics.pop()
-
-  -- HUD
-  if state == "title" then
-    draw_chicken(VW / 2, 108 + math.sin(t * 5) * 6, 1, 2.0, 2.0)
-    love.graphics.setColor(0.1, 0.08, 0.14, 0.8)
-    love.graphics.rectangle("fill", 56, 18, 288, 52, 4)
-    love.graphics.setColor(1, 0.16, 0.58)
-    love.graphics.printf("CHICKEN", 0, 24, VW, "center", 0, 1, 1)
-    love.graphics.setColor(1, 0.94, 0.4)
-    love.graphics.printf("PUNK FARM WRECKER  //  WILD PHYSICS", 0, 46, VW, "center", 0, 1, 1)
-    love.graphics.setColor(0.1, 0.08, 0.14, 0.82)
-    love.graphics.rectangle("fill", 36, 148, 328, 58, 4)
-    love.graphics.setColor(0.95, 0.96, 1)
-    love.graphics.printf("A JUMP & FLAP    B PUNK DASH    DOWN/X EGG SLAM", 0, 156, VW, "center")
-    love.graphics.setColor(1, 0.88, 0.3)
-    if best > 0 then love.graphics.printf("BEST CHAOS: " .. best, 0, 174, VW, "center") end
-    if math.floor(t * 3) % 2 == 0 then
-      love.graphics.setColor(0.5, 1, 0.55)
-      love.graphics.printf("PRESS A OR B TO WRECK THE WORLD", 0, 190, VW, "center")
-    end
+  local g = love.graphics
+  g.setCanvas(canvas)
+  local sx = math.floor((math.random() - 0.5) * shake + 0.5)
+  local sy = math.floor((math.random() - 0.5) * shake + 0.5)
+  art.landscape(cam_x, t, sx, sy)
+  if state == 'title' then
+    art.title(t, best, active_pad)
   else
-    love.graphics.setColor(0.08, 0.08, 0.12, 0.78)
-    love.graphics.rectangle("fill", 0, 0, VW, 20)
-    love.graphics.setColor(1, 0.95, 0.4)
-    love.graphics.print("CHAOS " .. score, 8, 4)
-    if combo > 1 then
-      love.graphics.setColor(1, 0.2, 0.65)
-      love.graphics.print("x" .. combo, 110, 4)
+    g.push()
+    g.translate(-math.floor(cam_x) + sx, sy)
+    for _, ledge in ipairs(ground_bodies) do
+      if ledge.kind == 'ledge' then art.ledge(ledge) end
     end
-    -- Chaos / Rage meter
-    love.graphics.setColor(0.22, 0.22, 0.3)
-    love.graphics.rectangle("fill", 156, 6, 96, 8)
-    if rage_t > 0 then
-      love.graphics.setColor(1, 0.16, 0.58)
-      love.graphics.rectangle("fill", 156, 6, 96 * (rage_t / 6.0), 8)
-      love.graphics.setColor(1, 1, 1)
-      love.graphics.print("RAGE!", 258, 4)
-    else
-      love.graphics.setColor(1, 0.6, 0.15)
-      love.graphics.rectangle("fill", 156, 6, 96 * (chaos / 100), 8)
-      love.graphics.setColor(0.85, 0.9, 1)
-      love.graphics.print("WRECK " .. wrecked .. "/" .. total_props, 264, 4)
+    for _, prop in ipairs(props) do
+      if not prop.dead and math.abs(prop.body:getX() - cam_x - VW / 2) < VW / 2 + 40 then
+        art.prop(prop, t)
+      end
     end
+    art.effects(splinters, feathers, rings)
+    art.hero(player, t, rage_t)
+    art.popups(popups)
+    g.pop()
+    art.hud(score, combo, chaos, rage_t, wrecked, total_props)
+    if state == 'win' then art.win(score, wrecked, total_props, active_pad) end
   end
-
-  if state == "win" then
-    love.graphics.setColor(0.08, 0.08, 0.14, 0.88)
-    love.graphics.rectangle("fill", 72, 54, 256, 112, 6)
-    love.graphics.setColor(1, 0.2, 0.65)
-    love.graphics.rectangle("line", 72, 54, 256, 112, 6)
-    love.graphics.setColor(1, 0.92, 0.25)
-    love.graphics.printf("WORLD WRECKED!", 0, 68, VW, "center")
-    local ratio = total_props > 0 and (wrecked / total_props) or 1
-    local grade = ratio >= 0.75 and "S" or (ratio >= 0.5 and "A" or (ratio >= 0.3 and "B" or "C"))
-    love.graphics.setColor(1, 1, 1)
-    love.graphics.printf("SCORE: " .. score .. "   WRECKED: " .. wrecked .. "/" .. total_props, 0, 94, VW, "center")
-    love.graphics.setColor(1, 0.25, 0.65)
-    love.graphics.printf("PUNK GRADE: " .. grade, 0, 116, VW, "center")
-    love.graphics.setColor(0.5, 1, 0.55)
-    love.graphics.printf("PRESS A TO RAMPAGE AGAIN", 0, 142, VW, "center")
-  end
-
-  -- Subtle 16-bit CRT scanline overlay
-  love.graphics.setColor(0, 0, 0, 0.14)
-  for y = 0, VH - 1, 2 do
-    love.graphics.line(0, y, VW, y)
-  end
-
-  love.graphics.setCanvas()
-  local ww, wh = love.graphics.getDimensions()
+  g.setCanvas()
+  local ww, wh = g.getDimensions()
   local scale = math.min(ww / VW, wh / VH)
-  local ox = math.floor((ww - VW * scale) / 2)
-  local oy = math.floor((wh - VH * scale) / 2)
-  love.graphics.setColor(1, 1, 1)
-  love.graphics.draw(canvas, ox, oy, 0, scale, scale)
+  g.setColor(1, 1, 1)
+  g.draw(canvas, math.floor((ww - VW * scale) / 2), math.floor((wh - VH * scale) / 2), 0, scale, scale)
 end
