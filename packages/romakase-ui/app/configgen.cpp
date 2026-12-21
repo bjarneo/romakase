@@ -338,6 +338,9 @@ bool resolve_player_config(const std::string& system_id,
         resolved.flat["shader"] = "sharp";
         resolved.flat["audio_latency"] = "64";
         resolved.flat["rewind_buffer_mb"] = "32";
+        if (system_id == "gba") {
+            resolved.flat["scaling"] = "fit";
+        }
         if (system_id == "psx") {
             resolved.core_options["beetle_psx_hw_renderer"] = "software";
         }

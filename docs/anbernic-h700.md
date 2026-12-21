@@ -170,6 +170,7 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 |---|---|---|
 | Graphics API | OpenGL ES 3.0 | Native Panfrost GLES3 path in `romakase-ui` and `romakase-play` with zero `glFinish` stalls. |
 | `shader` | `sharp` | Single-pass zero-overhead presentation on Mali-G31; `crt` and `lcd` remain available live in the Game Menu. |
+| `gba.scaling` | `fit` | Fills the full width (`640×427` sharp-bilinear on 4:3 panels, exact 3× `720×480` on 3:2/1:1 panels) instead of shrinking 240×160 to a 2× `480×320` box on 640×480 displays. |
 | `audio_latency` | `64` ms | Prevents audio crackles under Wayland when frame times vary, paired with Dynamic Rate Control. |
 | `rewind_buffer_mb` | `32` MiB | Keeps rewind memory bounded on 1 GiB handhelds. |
 | PSX renderer | `software` | Consistent frame pacing on Mali-G31; overridable via `psx.core_opt.beetle_psx_hw_renderer`. |
