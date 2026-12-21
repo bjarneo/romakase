@@ -3,10 +3,36 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 
 namespace rk {
 
 namespace {
+
+bool detect_nintendo_layout(SDL_GameController* gc) {
+    if (!gc) return false;
+    const SDL_GameControllerType type = SDL_GameControllerGetType(gc);
+    if (type == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO ||
+        type == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT ||
+        type == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT ||
+        type == SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR) {
+        return true;
+    }
+    const Uint16 vid = SDL_GameControllerGetVendor(gc);
+    const Uint16 pid = SDL_GameControllerGetProduct(gc);
+    // Anbernic H700 rocknix-singleadc-joypad ("H700 Gamepad")
+    if (vid == 0x484bu && pid == 0x14dfu) {
+        return true;
+    }
+    if (const char* name = SDL_GameControllerName(gc)) {
+        if (std::strstr(name, "H700") || std::strstr(name, "Nintendo") ||
+            std::strstr(name, "Switch") || std::strstr(name, "Joy-Con") ||
+            std::strstr(name, "SNES") || std::strstr(name, "Anbernic")) {
+            return true;
+        }
+    }
+    return false;
+}
 
 constexpr int16_t kAnalogDeadzone = 2600;   // ~8% deadzone for smooth N64/PSX sticks
 constexpr int16_t kDpadThreshold = 15000;   // ~46% stick throw for digital D-pad emulation
@@ -136,6 +162,7 @@ void CoreInput::add_controller(int device_idx) {
         if (!s.gc) {
             s.gc = gc;
             s.inst_id = id;
+            s.nintendo_layout = detect_nintendo_layout(gc);
             s.rumble_strong = 0;
             s.rumble_weak = 0;
             return;
@@ -150,6 +177,7 @@ void CoreInput::remove_controller(SDL_JoystickID inst_id) {
             SDL_GameControllerClose(s.gc);
             s.gc = nullptr;
             s.inst_id = -1;
+            s.nintendo_layout = false;
             return;
         }
     }
@@ -159,6 +187,10 @@ int CoreInput::controller_count() const {
     int c = 0;
     for (const auto& s : slots_) if (s.gc) ++c;
     return c;
+}
+
+bool CoreInput::p1_nintendo_layout() const {
+    return slots_[0].gc != nullptr && slots_[0].nintendo_layout;
 }
 
 bool CoreInput::is_p1_btn_held(PadBtn btn) const {
@@ -346,10 +378,15 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
             auto btn = [&](SDL_GameControllerButton b) -> bool {
                 return SDL_GameControllerGetButton(gc, b) != 0;
             };
-            bool b_south = btn(SDL_CONTROLLER_BUTTON_A);
-            bool b_east  = btn(SDL_CONTROLLER_BUTTON_B);
-            bool b_west  = btn(SDL_CONTROLLER_BUTTON_X);
-            bool b_north = btn(SDL_CONTROLLER_BUTTON_Y);
+            // SDL reports face buttons by physical printed label (USE_BUTTON_LABELS=1).
+            // Convert Nintendo-labeled pads (East=A, South=B, North=X, West=Y) and
+            // Xbox/PS pads (South=A, East=B, West=X, North=Y) to physical diamond positions
+            // so RetroPad matches both labels and positions on Nintendo pads and positions on Xbox/PS.
+            const bool nintendo = slots_[p].nintendo_layout;
+            bool b_south = btn(nintendo ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A);
+            bool b_east  = btn(nintendo ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B);
+            bool b_west  = btn(nintendo ? SDL_CONTROLLER_BUTTON_Y : SDL_CONTROLLER_BUTTON_X);
+            bool b_north = btn(nintendo ? SDL_CONTROLLER_BUTTON_X : SDL_CONTROLLER_BUTTON_Y);
             bool b_sel   = btn(SDL_CONTROLLER_BUTTON_BACK);
             bool b_start = btn(SDL_CONTROLLER_BUTTON_START);
             bool b_guide = btn(SDL_CONTROLLER_BUTTON_GUIDE);

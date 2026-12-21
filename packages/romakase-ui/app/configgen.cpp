@@ -255,6 +255,7 @@ int launch_love_game(const std::string& system_id, const std::string& rom_path, 
     std::string love_save = userdata + "/saves/" + system_id;
     fs::create_directories(love_save, ec);
     setenv("XDG_DATA_HOME", love_save.c_str(), 1);
+    setenv("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "1", 0);
     char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};
     execvp("love", argv);
     std::perror("romakase-configgen: exec love failed");

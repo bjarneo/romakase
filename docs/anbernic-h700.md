@@ -115,8 +115,8 @@ psx.core_opt.beetle_psx_hw_cd_fastload=4x
 
 Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, North is `X`, and West is `Y`.
 
-- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` using standard positional SDL mapping so in-game buttons match the printed labels on Nintendo and Sega systems.
-- `ROMAKASE_SWAP_AB=1` swaps the face buttons inside menus (`romakase-ui` and the in-game Game Menu) only, so physical `A` confirms, `B` goes back, `X` opens live game search, and `Y` toggles favorites.
+- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b2,y:b3`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. Each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE 2D games, and libretro cores.
+- `romakase-play` detects Nintendo-labeled controllers (H700, Switch Pro, Joy-Con) and maps them to RetroPad by physical diamond position so `A`, `B`, `X`, and `Y` match Nintendo consoles both by label and by position while Xbox and PlayStation controllers keep standard positional mapping.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
 - Both `START` and the dedicated `M` menu button open and close the settings overlay in `romakase-ui`.
 - In games, press `M` (or hold `SELECT + B`) to open the native Romakase Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.

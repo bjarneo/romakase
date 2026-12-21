@@ -135,6 +135,7 @@ int main(int argc, char** argv) {
     }
 
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
         std::fprintf(stderr, "romakase-ui: SDL_Init failed: %s\n", SDL_GetError());
         return 1;

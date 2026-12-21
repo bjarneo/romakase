@@ -675,18 +675,19 @@ void PauseMenu::render_controls_page(float panel_x, float panel_w) {
                      panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
     renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
 
+    const bool nin = nintendo_labels_ || cfg_.handheld;
     struct Row { std::string left; std::string right; bool header = false; };
     std::vector<Row> rows = {
         {"IN-GAME HOTKEYS (HOLD SELECT / RSHIFT)", "", true},
         {"Quit to launcher", "START / Enter", false},
-        {"Game menu", "A (south) / M / F1", false},
+        {"Game menu", nin ? "B (south) / M / F1" : "A (south) / M / F1", false},
         {"Save state", "R1 / F2", false},
         {"Load state", "L1 / F4", false},
         {"State slot +/-", "D-pad Up / Down", false},
         {"Fast-forward", "D-pad Right / Space", false},
         {"Rewind (if on)", "D-pad Left", false},
-        {"Screenshot", "Y (north) / F8", false},
-        {"Pause", "X (west)", false},
+        {"Screenshot", nin ? "X (north) / F8" : "Y (north) / F8", false},
+        {"Pause", nin ? "Y (west)" : "X (west)", false},
     };
 
     const auto& descs = core_.input_descriptors();
@@ -699,10 +700,10 @@ void PauseMenu::render_controls_page(float panel_x, float panel_w) {
         }
         const char* pad_name = "?";
         switch (d.id) {
-            case RETRO_DEVICE_ID_JOYPAD_B:      pad_name = "South (B/A)"; break;
-            case RETRO_DEVICE_ID_JOYPAD_A:      pad_name = "East (A/B)"; break;
-            case RETRO_DEVICE_ID_JOYPAD_Y:      pad_name = "West (Y/X)"; break;
-            case RETRO_DEVICE_ID_JOYPAD_X:      pad_name = "North (X/Y)"; break;
+            case RETRO_DEVICE_ID_JOYPAD_B:      pad_name = nin ? "B (South)" : "A (South)"; break;
+            case RETRO_DEVICE_ID_JOYPAD_A:      pad_name = nin ? "A (East)"  : "B (East)"; break;
+            case RETRO_DEVICE_ID_JOYPAD_Y:      pad_name = nin ? "Y (West)"  : "X (West)"; break;
+            case RETRO_DEVICE_ID_JOYPAD_X:      pad_name = nin ? "X (North)" : "Y (North)"; break;
             case RETRO_DEVICE_ID_JOYPAD_L:      pad_name = "L1"; break;
             case RETRO_DEVICE_ID_JOYPAD_R:      pad_name = "R1"; break;
             case RETRO_DEVICE_ID_JOYPAD_L2:     pad_name = "L2"; break;

@@ -184,6 +184,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
     PlayerConfig cfg = initial_cfg;
 
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "1");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER | SDL_INIT_AUDIO) != 0) {
         std::fprintf(stderr, "romakase-play: SDL_Init failed: %s\n", SDL_GetError());
         return 1;
@@ -517,6 +518,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                     audio.set_muted(paused);
                     next_frame_ns = monotonic_ns();
                 } else {
+                    pause_menu.set_nintendo_labels(input.p1_nintendo_layout());
                     pause_menu.open(active_slot);
                     input.set_menu_open(true);
                     audio.set_muted(true);

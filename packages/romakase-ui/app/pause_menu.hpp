@@ -44,6 +44,7 @@ public:
 
     void open(int current_slot);
     void close();
+    void set_nintendo_labels(bool nintendo) { nintendo_labels_ = nintendo; }
     bool is_open() const { return open_; }
     float anim() const { return anim_; }
     int active_slot() const { return slot_; }
@@ -107,6 +108,7 @@ private:
 
     int scheme_idx_ = 0;
     bool open_ = false;
+    bool nintendo_labels_ = false;
     float anim_ = 0.0f;
     Page page_ = Page::Main;
 

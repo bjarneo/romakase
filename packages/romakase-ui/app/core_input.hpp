@@ -51,6 +51,7 @@ public:
     bool set_rumble(unsigned port, retro_rumble_effect effect, uint16_t strength);
 
     int controller_count() const;
+    bool p1_nintendo_layout() const;
 
 private:
     enum class PadBtn : uint8_t {
@@ -74,6 +75,7 @@ private:
     struct ControllerSlot {
         SDL_GameController* gc = nullptr;
         SDL_JoystickID inst_id = -1;
+        bool nintendo_layout = false;
         uint16_t rumble_strong = 0;
         uint16_t rumble_weak = 0;
     };
