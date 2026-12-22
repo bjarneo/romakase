@@ -57,7 +57,7 @@ end
 local list,count={},0
 local scene={list=list,particles={},lights={},ambient={1,1,1},time=0,lampPower=0,count=0}
 local extra,extras={},0
-local cam={x=0,y=0}
+local cam={}
 local function push(e) count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y end
 local function temp()
   extras=extras+1
@@ -83,24 +83,36 @@ local function sortList()
 end
 local function visible(e) local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy return abs(x)<R.w/2+60 and abs(y)<R.h/2+110 end
 local cold,briar,hot,float={120,200,255},{120,200,90},{255,90,50},{255,80,70}
-local function buildScene(dt)
+local function follow(dt)
+  local h=G.hero
+  local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
+  if G.jump or not cam.x then
+    cam.x,cam.y,cam.lagX,cam.lagY=wantX,wantY,0,0
+    G.jump=nil
+  elseif dt>0 then
+    -- Integrate the follow distance for a moving target over this time step.
+    local decay=math.exp(-10*dt)
+    local k=(1-decay)/(10*dt)
+    cam.lagX=cam.lagX*decay+(wantX-cam.x)*k
+    cam.lagY=cam.lagY*decay+(wantY-cam.y)*k
+    cam.x,cam.y=wantX,wantY
+  end
+end
+local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
   local ids=R.sprites
-  local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
-  if G.jump then cam.x,cam.y,G.jump=wantX,wantY,nil end
-  local k=min(1,dt*9)
-  cam.x,cam.y=cam.x+(wantX-cam.x)*k,cam.y+(wantY-cam.y)*k
+  if G.jump then follow(0) end
   scene.x,scene.y,scene.time=h.x,h.y,G.time
-  local shake=G.shake*G.shake*6
-  scene.camx,scene.camy=cam.x+sin(G.time*61)*shake,cam.y+sin(G.time*47)*shake
-  local sx,sy=floor(R.w/2-scene.camx),floor(R.h/2-scene.camy)
+  local shake=G.shake*G.shake*3
+  scene.camx,scene.camy=cam.x-cam.lagX+sin(G.time*43)*shake,cam.y-cam.lagY+sin(G.time*32)*shake
   local here=World.at(h.x,h.y)
   scene.inside=World.build[here]
   if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
   h.lift=h.boat and 3 or h.mount and 0 or 0
   h.shadow=h.boat and nil or h.mount and 3 or 2
   if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) h.frame=h.casting and 6 or 1 end
+  H.update(h)
   push(h)
   scene.hero=(not h.boat and scene.inside==0) and h or nil
   local target,focus=G.target,G.focus
@@ -118,6 +130,7 @@ local function buildScene(dt)
   end
   for _,b in ipairs(G.bodies) do
     if not b.hidden and visible(b) then
+      if b.hero then H.update(b) end
       if b.icon then b.sprite,b.scale=ids[b.icon],.7 elseif b.thing then b.sprite=ids[b.thing] end
       b.ring=focus and focus.body==b and yellow or nil
       b.depth2=b.x+b.y-.3
@@ -147,17 +160,15 @@ local function buildScene(dt)
   G.ambient(scene.ambient)
   local am=scene.ambient
   local day=(am[1]+am[2]+am[3])/3
-  scene.lampPower=max(0,min(.95,(.76-day)*2.2))
+  scene.lampPower=max(0,min(.95,(.94-day)*1.6))
   local own=(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow
-  if day<.68 or own==lantern then lamp(h.x,h.y,h.z+8,own) end
+  if scene.lampPower>0 then lamp(h.x,h.y,h.z+8,own) end
   for i=lampCount+1,#scene.lights do scene.lights[i]=nil end
   scene.particles=G.particles
   scene.grey=h.shade and 1 or 0
   local w=G.weather
   scene.weather=h.y<LAND and scene.inside==0 and w.power>0 and w.show or nil
   scene.weatherPower=w.power
-  scene.fade=scene.fade or {}
-  scene.fade.o,scene.fade.x=floor(h.x+h.y),floor((h.x-h.y)*16)+sx
 end
 local function render()
   R.lights(scene)
@@ -186,7 +197,7 @@ local function titleScene()
   local t=clock
   local x,y=264+sin(t*.05)*7,263+sin(t*.037)*6
   scene.x,scene.y,scene.time,scene.camx,scene.camy=x,y,t,(x-y)*16,(x+y)*8-World.z(x,y)-10
-  scene.list,scene.count,scene.hero,scene.inside,scene.fade,scene.weather=crowd,#crowd,nil,0,nil,nil
+  scene.list,scene.count,scene.hero,scene.inside,scene.weather=crowd,#crowd,nil,0,nil
   scene.particles,scene.lights={},{}
   scene.ambient={.62,.52,.66} scene.lampPower=.8 scene.grey=0
 end
@@ -344,13 +355,15 @@ function love.focus(on)
   if not on and mode=='play' and not U.top() then U.open('menu',7) end
 end
 -- Choose the swap interval for the display. The low rate halves the work.
-local interval=1/60
+local interval,deadline
 local function pace()
   local _,_,flags=love.window.getMode()
   local rate=flags.refreshrate and flags.refreshrate>0 and flags.refreshrate or 60
-  local n=max(1,floor(rate/(U.slow and 30 or 60)+.1))
-  if flags.vsync~=n and flags.vsync~=0 then love.window.setVSync(n) end
-  interval=n/rate
+  local target=U.slow and 30 or 60
+  local n=max(1,floor(rate/target+.5))
+  if math.abs(rate/n-target)>1 then n=1 end
+  if flags.vsync~=0 and flags.vsync~=n then love.window.setVSync(n) end
+  interval,deadline=1/min(target,rate/n),nil
 end
 local rested=0
 function love.run()
@@ -375,9 +388,15 @@ function love.run()
     if love.graphics.isActive() and (wake>0 or rested>=pause-.004) then
       wake,rested=max(0,wake-1),0
       g.origin() g.clear(0,0,0) love.draw() g.present()
-      local left=interval*.96-(love.timer.getTime()-started)
+      -- Correct small timing errors on the next frame. Reset after a pause or a stall.
+      if not deadline or started-deadline>interval*.25 then deadline=started end
+      deadline=deadline+interval
+      local left=deadline-love.timer.getTime()
       if left>.001 then love.timer.sleep(left) end
-    else love.timer.sleep(.025) end
+    else
+      deadline=nil
+      love.timer.sleep(pause>rested and min(.025,pause-rested) or .025)
+    end
   end
 end
 function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop() end
@@ -395,14 +414,13 @@ function love.update(dt)
     if w then
       if w.update then w.update(dt) end
       if w.pan then local px,py=axes() if px~=0 or py~=0 then w.pan(px,py,dt) wake=1 end end
-      H.update(G.hero,3)
     else
       local ix,iy=axes()
       G.update(dt,ix,iy)
       M.update(dt)
+      follow(dt)
       U.explore()
       if held.a and not U.top() and not G.placing then M.act(true) end
-      H.update(G.hero,1)
       stale=true
       if G.hero.gather and G.hero.gather.t>5 then G.hero.gather=nil end
     end
@@ -412,7 +430,7 @@ function love.update(dt)
 end
 function love.draw()
   if mode=='play' then
-    if stale then buildScene(love.timer.getDelta()) render() end
+    if stale then buildScene() render() end
   else titleScene() render() end
   g.setColor(1,1,1)
   g.setBlendMode('alpha','premultiplied')
@@ -457,7 +475,10 @@ function love.draw()
       U.text(f[2],x+14,ry,f[1]=='begin' and '9ae05a' or 'fff8df')
       if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end
     end
-    if H.image then g.setColor(.05,.035,.08) g.rectangle('fill',x+pw-108,y+24,98,104) g.setColor(1,1,1) g.draw(H.image,x+pw-119,y+8,0,2,2) end
+    if H.image then
+      g.setColor(.05,.035,.08) g.rectangle('fill',x+pw-108,y+24,98,104)
+      g.setColor(1,1,1) g.draw(H.image,x+pw-59,y+112,0,2,2,D.heroCell.ox,D.heroCell.oy)
+    end
     U.text(c.text,x+10,y+138,'9ae05a')
     U.text(('Might %d   Grace %d   Wit %d'):format(c.might,c.grace,c.wit),x+10,y+150,'d8cce4')
     local s={} for _,k in ipairs(X.skills) do if c.skills[k.id] then s[#s+1]=k.name..' '..c.skills[k.id] end end

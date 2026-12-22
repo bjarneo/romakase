@@ -1,18 +1,11 @@
 -- Every figure in the game. Each model draws one pose into a sculpt surface.
 local S=require 'sculpt'
+local poses=require('motion').poses
 local M={}
 local sin,cos,pi,max=math.sin,math.cos,math.pi,math.max
 local limb,ball,egg,tri,quad,box,dot=S.limb,S.ball,S.egg,S.tri,S.quad,S.box,S.dot
 local ink,bone,steel,wood,gold=0x1a1026,0xf1e6c8,0xb9c4d6,0x8a5a34,0xf0b93a
--- Frames: 1 stand, 2 to 5 walk, 6 wind up, 7 strike, 8 recover, 9 fallen.
-M.frames=9
-local function pose(f)
-  local p={swing=0,bob=0,atk=0}
-  if f>=2 and f<=5 then
-    p.swing=({1,0,-1,0})[f-1] p.bob=({0,1.2,0,1.2})[f-1] p.lift=({0,1,0,-1})[f-1]
-  elseif f>=6 and f<=8 then p.atk=f-5 end
-  return p
-end
+local function pose(f) return poses[f] end
 
 -- Weapons start at the hand and point along dx,dy,dz.
 local function weapon(s,kind,x,y,z,dx,dy,dz,c,glow)
@@ -25,8 +18,12 @@ local function weapon(s,kind,x,y,z,dx,dy,dz,c,glow)
   end
   c=c or steel
   if kind=='sword' then
-    rod(-2,1,.8,.8,wood) rod(2,15,1.25,.75,c,glow)
-    local a,b,d=at(1.6) limb(s,a,b-2.4,d,a,b+2.4,d,.8,.8,gold)
+    rod(-3,2,.85,.85,wood) rod(-3,-2,1,1,gold)
+    rod(2,17,1.35,.45,c,glow)
+    local a,b,d=at(2)
+    limb(s,a-2.4*dz,b-1.5,d+2.4*dx,a+2.4*dz,b+1.5,d-2.4*dx,.8,.8,gold)
+    local u,v,w=at(16)
+    limb(s,a,b+.75,d+.55,u,v+.4,w+.3,.54,.38,0xfff7db,true)
   elseif kind=='knife' then rod(-1,1,.8,.8,wood) rod(1,8,1.1,.6,c,glow)
   elseif kind=='mace' then rod(-2,11,.9,.9,wood) local a,b,d=at(12) ball(s,a,b,d,2.9,c,glow) dot(s,a+1,b,d+1,0xffffff)
   elseif kind=='hammer' then
@@ -34,14 +31,12 @@ local function weapon(s,kind,x,y,z,dx,dy,dz,c,glow)
   elseif kind=='axe' or kind=='double' then
     rod(-3,14,.95,.95,wood)
     local a,b,d=at(11.5)
-    -- The blade lies in the plane of the swing.
-    local px,pz=dz,-dx
+    local function edge(r,z) return {a+r*dz+z*dx,b,d-r*dx+z*dz} end
     for side=kind=='double' and -1 or 1,1,2 do
-      for i=0,5 do
-        local r=1+i*.34
-        limb(s,a+px*side*i,b,d+pz*side*i,a+px*side*i,b,d+pz*side*i,r,r,i>3 and 0xe8f0ff or c,glow)
-      end
+      quad(s,edge(-1,1.6),edge(4*side,2.6),edge(5*side,-4),edge(-1,-1.6),c,1,glow)
+      quad(s,edge(4*side,2.6),edge(5*side,2),edge(6*side,-4),edge(5*side,-4),0xd6dada,1.2,true)
     end
+    ball(s,a,b,d,1.7,c)
   elseif kind=='spear' then rod(-9,15,.85,.85,wood) rod(15,20,1.7,.4,c,glow)
   elseif kind=='staff' then
     rod(-9,12,.95,.95,wood) local a,b,d=at(13.5) ball(s,a,b,d,2.2,c,true)
@@ -67,43 +62,65 @@ M.weapon=weapon
 function M.human(s,o,f)
   local p=pose(f)
   s.k=o.k or 1
+  -- Turn a side pose just enough to separate the arms and feet.
+  if math.abs(s.ca)<.01 then S.face(s,pi*(o.tusk and .38 or .44)) end
   if f==9 then s.lie=true end
   local skin,shirt,legs,boots=o.skin or 0xe0a878,o.shirt or 0x9a6a3c,o.legs or 0x5a4632,o.boots or 0x4a3222
   local arm=o.sleeve or shirt
   local w=o.wide or 1
   local thin=o.thin and .62 or 1
   local lean=o.lean or 0
-  local b=p.bob
+  local wind,hit,follow=p.wind,p.hit,p.follow
+  local action=wind+hit+follow
+  local b=p.bob-.7*wind-1.1*hit-1.5*follow
   local sw=p.swing
   local ride=o.mount and 1 or 0
   if ride==1 then b=b*.6+13 sw=0 end
-  local hip,sh=11+b,20.5+b
-  local fx=lean
-  if p.atk==1 then fx=fx-1 elseif p.atk==2 then fx=fx+1.8 end
+  local hip,sh=13+b,24+b
+  if o.tusk then sh=sh-1.4 end
+  local fx=lean-1.6*wind+2.6*hit+1.7*follow
   -- Legs or the skirt of a robe.
-  if o.robe then
-    for i=0,6 do
-      local u=i/6
-      egg(s,u*fx*.6+sw*(1-u)*.8,0,2+u*(hip-1),(5.2-1.7*u)*w,(5.4-1.4*u)*w,2.2,o.robe)
+  if o.robe and ride==0 then
+    local function pleat(i,t)
+      local a=i*pi/8
+      local r=(t==0 and 5.75 or 3.95)*w+(i%2)*.48
+      return {cos(a)*r+t*fx*.5+sw*(1-t)*.8,sin(a)*r,1+t*hip}
+    end
+    for i=0,15 do
+      quad(s,pleat(i,0),pleat(i+1,0),pleat(i+1,1),pleat(i,1),o.robe)
+      local a,b=pleat(i,0),pleat(i+1,0)
+      limb(s,a[1],a[2],1,b[1],b[2],1,.7,.7,o.trim or o.robe)
     end
   else
     for d=-1,1,2 do
       if ride==1 then
         limb(s,0,d*3,hip,3,d*6,hip-2,2.1,2,legs) limb(s,3,d*6,hip-2,1,d*6.4,hip-8,1.8,1.6,boots)
       else
-        local g=sw*d*3.6
-        local up=(p.lift or 0)*d>0 and 2 or 0
-        limb(s,0,d*2.4*w,hip,g*.6+.6,d*2.6*w,6+b*.4+up,2.3*thin*w,1.9*thin*w,legs)
-        limb(s,g*.6+.6,d*2.6*w,6+b*.4+up,g,d*2.7*w,1.8+up,1.9*thin,1.6*thin,o.greave or legs)
+        local g=d*(sw*3.8-((f==1 or action>0) and 3.15 or 0)-hit-follow*.8)
+        local up=max(0,p.lift*d)*2
+        local knee=7+b*.4+up
+        limb(s,0,d*2.4*w,hip,g*.6+.6,d*2.6*w,knee,2.3*thin*w,1.9*thin*w,legs)
+        limb(s,g*.6+.6,d*2.6*w,knee,g,d*2.7*w,1.8+up,1.9*thin,1.5*thin,o.greave or boots)
+        if not o.bones then
+          egg(s,g*.6+.6,d*2.6*w,knee,2.15,2.05,1.35,o.greave or boots)
+          egg(s,g,d*2.7*w,2.9+up,1.9,1.75,.7,o.greave or wood)
+        end
         egg(s,g+1.1,d*2.7*w,1.4+up,2.7*max(.8,thin),1.7*max(.8,thin),1.5,boots)
       end
     end
   end
   -- Cloak behind the back.
   if o.cloak then
-    for i=0,6 do
-      local u=i/6
-      egg(s,fx-3.2-u*2.2-math.abs(sw)*u,sw*u*.8,sh+1-u*15,1.5,3.4+u*2.2,2.2,o.cloak)
+    local function fold(i,t)
+      local wave=sin(i*2.3+sw*.6-wind*.5+follow*.8)
+      return {fx-2.2-t*(13+math.abs(sw)*2-i*1.4+hit*3)+wave*(1+2*t),
+              i*(1.25+t*1.9)+(sw*1.6+wind*2-follow*2)*t,sh+.5-t*(16+wave+i*1.5-hit*2-follow*3)+sin(t*pi)*wave*2}
+    end
+    for i=-3,2 do
+      quad(s,fold(i,0),fold(i+1,0),fold(i+1,.5),fold(i,.5),o.cloak)
+      quad(s,fold(i,.5),fold(i+1,.5),fold(i+1,1),fold(i,1),o.cloak)
+      local a,b=fold(i,1),fold(i+1,1)
+      limb(s,a[1],a[2],a[3],b[1],b[2],b[3],.65,.6,o.cloak)
     end
   end
   -- Torso.
@@ -116,8 +133,15 @@ function M.human(s,o,f)
     limb(s,0,-2.4,hip,0,2.4,hip,1.6,1.6,shirt)
   else
     egg(s,fx*.3,0,hip+1,3.3*w,4*w,3,o.belly or legs)
-    limb(s,fx*.4,0,hip+2,fx,0,sh-1.6,3.5*w,3.9*w,shirt)
-    egg(s,fx,0,sh-1.4,3.3*w,5.4*w,3,o.chest or shirt)
+    limb(s,fx*.4,0,hip+2,fx,0,sh-1.6,3*w,3.9*w,shirt)
+    egg(s,fx,0,sh-1.9,3.9*w,5.2*w,3.8,o.chest or shirt)
+    if o.chest then
+      for j=0,2 do egg(s,fx*.5,0,hip+3.2+j*1.45,3.6*w,4.05*w,.95,j==0 and shirt or o.chest) end
+    end
+    if o.quiver then
+      limb(s,fx-4,-2,hip,fx-4,3,sh+1,1.7,1.9,0x724526)
+      for j=-1,1 do limb(s,fx-4,3+j,sh+1,fx-4,5+j,sh+6-j%2,.48,.68,bone) end
+    end
     if o.belt then
       for d=-1,1 do egg(s,fx*.4+.4,d*2,hip+2,3.6*w,2.6*w,.9,o.belt) end
       dot(s,fx*.4+4*w,0,hip+2,gold,3,2,1)
@@ -125,31 +149,53 @@ function M.human(s,o,f)
     if o.trim then dot(s,fx+4*w,-.5,sh-2,o.trim,3,2,3) end
   end
   if o.apron then egg(s,fx*.4+1.8,0,hip-.5,2.6*w,3.5*w,6,o.apron) end
-  if o.pauldron then for d=-1,1,2 do egg(s,fx,d*5.6*w,sh+.4,2.8,2.6,2.3,o.pauldron) end end
+  if o.pauldron then for d=-1,1,2 do
+    egg(s,fx,d*5.5*w,sh-1.5,3.35,3,1.2,o.pauldron)
+    egg(s,fx,d*5.4*w,sh+.35,3.35,3.1,2.5,o.pauldron)
+    dot(s,fx+2.6,d*6.6*w,sh,gold,1)
+  end end
   -- Arms. The right hand is on the negative side.
-  local rx,ry,rz=2+sw*3.2,-6.6*w,12+b
-  local lx,ly,lz=2-sw*3.2,6.6*w,12+b
+  local rx,ry,rz=2+sw*3.2,-6.6*w,14+b
+  local lx,ly,lz=2-sw*3.2,6.6*w,14+b
   local dx,dy,dz=.5,-.1,.85
   local kind=o.weapon
   local ranged=kind=='bow' or kind=='cross'
   if o.weapon and not ranged then rx,rz=rx*.5+3,rz+1.5 end
-  if ranged and p.atk==0 then lx,lz=4,14+b end
-  if o.shield then lx,lz=4,14.5+b end
+  if ranged then lx,lz=4,14+b end
+  if o.shield then lx,lz=o.kite and 7 or 5,20+b end
   if ride==1 then lx,ly,lz=6,2.4,14.5+b-1 if not o.weapon then rx,ry,rz=6,-2.4,13.5+b end end
-  if ranged and p.atk>0 then
-    lx,ly,lz=8.5+fx,2,sh-1
-    rx,ry,rz=(p.atk==1 and 0 or p.atk==2 and 3 or 2)+fx,-2.5,sh-1
-  elseif o.cast and p.atk>0 then
-    rx,ry,rz=p.atk==1 and 2 or 7,-5,p.atk==1 and sh+7 or sh+2
-    lx,ly,lz=p.atk==1 and 2 or 7,5,p.atk==1 and sh+7 or sh+2
-    dx,dz=.3,1
-  elseif p.atk==1 then rx,ry,rz,dx,dy,dz=-2.5,-6*w,sh+5,-.55,-.2,.9
-  elseif p.atk==2 then
-    rx,ry,rz,dx,dy,dz=9+fx,-2.5,sh-3,1,.25,-.05
-    if kind=='spear' then rx,rz=10+fx,sh-5 end
-  elseif p.atk==3 then rx,ry,rz,dx,dy,dz=6+fx,2,13,.8,.75,-.35 end
-  if kind=='spear' and p.atk==0 then dx,dz=.12,1 end
-  if kind=='staff' and not o.cast then dx,dz=.1,1 end
+  if kind=='spear' then dx,dz=.12,1 end
+  if kind=='staff' then dx,dz=.1,1 end
+  if kind=='sword' then rx,ry,rz,dx,dy,dz=rx+2,-2.1*w,10+b,1,.36,-.37 end
+  if kind=='axe' then rx,ry,dx,dz=rx+4,-2,.11,.99 end
+  if o.tusk and kind=='axe' then lx,ly,lz=rx-1,1,rz-2 end
+  if action>0 then
+    local rest=1-action
+    local function blend(idle,back,out,across) return rest*idle+wind*back+hit*out+follow*across end
+    if ranged then
+      lx,ly,lz=blend(lx,9,9,8)+fx,blend(ly,1,1,2),blend(lz,sh,sh,sh-3)
+      rx,ry,rz=blend(rx,0,-1,2)+fx,blend(ry,-2,-3,-4),blend(rz,sh,sh,sh-4)
+    elseif o.cast then
+      rx,ry,rz=blend(rx,2,8,6),blend(ry,-5,-4,-4),blend(rz,sh+7,sh+2,sh-2)
+      lx,ly,lz=blend(lx,2,8,6),blend(ly,5,4,4),blend(lz,sh+7,sh+2,sh-2)
+      dx,dz=blend(dx,.3,.6,.45),blend(dz,1,1,1)
+    elseif kind=='spear' or kind=='knife' or not kind then
+      -- Keep the point level as the hand pulls back, then drive it straight ahead.
+      rx,ry,rz=blend(rx,-3,10,7)+fx,blend(ry,-5,-1.5,-2),blend(rz,sh-5,sh-4,sh-5)
+      dx,dy,dz=blend(dx,1,1,1),blend(dy,.2,.06,.06),blend(dz,.12,-.08,-.15)
+      if kind=='spear' then lx,ly,lz=blend(lx,5,6,5),blend(ly,-3,-2,-2),blend(lz,sh-4,sh-4,sh-5) end
+    else
+      rx,ry,rz=blend(rx,-2.5,9,6)+fx,blend(ry,-7*w,-2,3),blend(rz,sh+4,sh-4,sh-11)
+      -- Rotate the blade in an arc. Linear interpolation can reverse a blade at the top.
+      local pitch=blend(math.atan2(dz,dx),2.13,-.13,-.57)
+      dx,dy,dz=cos(pitch),blend(dy,-.22,.14,.63),sin(pitch)
+      if o.tip and hit>.2 then S.sweep(s,rx,ry,rz,pitch,dy,o.tip,hit,o.glow and o.metal or 0xffefcd) end
+      if kind=='double' or kind=='hammer' or kind=='staff' then
+        lx,ly,lz=lx*rest+(rx-2*dx)*action,ly*rest+(ry-2*dy)*action,lz*rest+(rz-2*dz)*action
+      end
+    end
+    if o.shield then lx,ly,lz=lx+wind-2*hit,ly+hit*2,lz+2*wind-1.5*follow end
+  end
   if o.reach then lx,rx,lz,rz=lx+o.reach,rx+o.reach,lz+3,rz+3 end
   local ar=(o.bones and .95 or 1.75)*(o.arm or 1)
   local function armTo(hx,hy,hz,d)
@@ -157,25 +203,45 @@ function M.human(s,o,f)
     local ex,ey,ez=(sx+hx)/2-1.2,(sy+hy)/2+d*1.3,(sz+hz)/2-.6
     limb(s,sx,sy,sz,ex,ey,ez,ar*1.12,ar,arm)
     limb(s,ex,ey,ez,hx,hy,hz,ar,ar*.88,o.bracer or arm)
+    if o.bracer or o.pauldron then
+      local t=.63
+      limb(s,ex,ey,ez,ex+t*(hx-ex),ey+t*(hy-ey),ez+t*(hz-ez),ar*1.15,ar*.95,o.bracer or boots)
+    end
     ball(s,hx,hy,hz,ar*1.05,o.glove or skin)
   end
   if kind and not ranged then weapon(s,kind,rx,ry,rz,dx,dy,dz,o.metal,o.glow) end
   if ranged then weapon(s,kind,lx,ly,lz,1,0,0,o.metal or wood) end
-  if ranged and p.atk==1 then limb(s,rx,ry+1,rz,lx+4,ly,lz,.6,.6,bone) end
+  if ranged and wind>0 then limb(s,rx,ry+1,rz,lx+4,ly,lz,.6,.6,bone) end
   armTo(lx,ly,lz,1) armTo(rx,ry,rz,-1)
-  if o.shield then
+  if o.kite then
+    local function point(u,v,k) return {lx+1.4-u*.66+k,ly+1+u*.74+k,lz+v} end
+    local function layer(w,h,k,col)
+      quad(s,point(-w,h,k),point(w,h,k),point(w,-2,k),point(-w,-2,k),col)
+      tri(s,point(-w,-2,k),point(w,-2,k),point(0,-h-2,k),col)
+    end
+    layer(5.2,6.6,0,steel) layer(4.3,5.5,.55,o.shield)
+    for d=-1,1,2 do dot(s,lx+2-d*2.7,ly+2+d*3,lz+5,gold,2) end
+    for j=-2,2 do dot(s,lx+2,ly+2,lz+j,gold,2) end
+    for d=-1,1,2 do dot(s,lx+2-d,ly+2+d,lz+1,gold,2) end
+  elseif o.shield then
     egg(s,lx+1.6,ly+.6,lz,1.3,4.6,5.4,o.shield) egg(s,lx+2.3,ly+.7,lz,1.2,2.6,3.2,o.crest or gold)
   end
   -- Head.
-  local hx,hz=fx+.6+lean*.5,sh+5.6
-  local hr=(o.head or 1)*3.9
+  local hx,hz=fx+.6+lean*.5,sh+5.1
+  local hr=(o.head or 1)*3.35
+  egg(s,fx,0,sh+1.6,2.6,2.8,2.1,o.cloak or shirt)
   local function face(y)
     egg(s,hx,y,hz,hr*.95,hr*.92,hr*1.06,o.skull or skin)
+    if o.tusk then egg(s,hx+hr*.5,y,hz-1.6,hr*.79,hr*.82,hr*.63,skin) end
     if o.snout then egg(s,hx+hr*.8,y,hz-1.2,hr*.55,hr*.55,hr*.42,o.snout) end
     for d=-1,1,2 do
       if o.bones or o.sockets then dot(s,hx+hr,y+d*hr*.42,hz+.3,ink,2,2,2) dot(s,hx+hr,y+d*hr*.42,hz+.1,o.eye or 0xff5a3c,3)
       else dot(s,hx+hr*.95,y+d*hr*.42,hz+.4,o.eye or ink,2) end
-      if o.tusk then limb(s,hx+hr*.9,y+d*1.9,hz-2.4,hx+hr*1.2,y+d*2.2,hz-.2,.7,.4,bone) end
+      if o.tusk then
+        limb(s,hx+hr,y+d*2.3,hz-2.4,hx+hr*1.38,y+d*2.6,hz-.2,.89,.42,bone)
+        dot(s,hx+hr*.8,y+d*2.5,hz+.3,ink,2,2,1)
+        dot(s,hx+hr*.87,y+d*2.4,hz+.3,o.eye or gold,3)
+      end
       if o.ear then tri(s,{hx,y+d*hr*.8,hz+1.4},{hx-.5,y+d*hr*.8,hz-1.2},{hx-1.4,y+d*(hr+o.ear),hz+2},skin,1) end
       if o.horn then
         limb(s,hx-.4,y+d*hr*.6,hz+2.6,hx-1,y+d*hr*1.3,hz+5,1.2,.9,o.horn) limb(s,hx-1,y+d*hr*1.3,hz+5,hx+.8,y+d*hr*1.15,hz+8,.9,.35,o.horn)
@@ -187,7 +253,7 @@ function M.human(s,o,f)
       end
     end
     if o.beard then egg(s,hx+hr*.55,y,hz-hr*.8,hr*.55,hr*.7,hr*.8,o.beard) end
-    if o.hair then
+    if o.hair and not o.helm then
       egg(s,hx-1,y,hz+1.3,hr*1.02,hr*1.06,hr*.95,o.hair)
       if o.long then egg(s,hx-hr*.75,y,hz-2.2,hr*.5,hr*.95,hr*1.15,o.hair) end
     end
@@ -199,9 +265,16 @@ function M.human(s,o,f)
     egg(s,hx-1.1,0,hz+.7,hr*1.16,hr*1.2,hr*1.2,hc) limb(s,hx-2,0,hz+3,hx-5.5,0,hz+1,2.2,.8,hc)
   elseif h=='cap' then egg(s,hx-.7,0,hz+1.8,hr*1.12,hr*1.14,hr*.86,hc)
   elseif h=='helm' then
-    egg(s,hx-.5,0,hz+1,hr*1.16,hr*1.18,hr*1.12,hc)
-    for d=-1,1,2 do dot(s,hx+hr*1.1,d*1.6,hz-.2,ink,3,2,1) end
-    limb(s,hx+hr*1.05,0,hz+3,hx+hr*1.2,0,hz-2,.7,.6,hc)
+    egg(s,hx-.5,0,hz+.25,hr*1.2,hr*1.18,hr*1.31,hc)
+    egg(s,hx,0,hz+1,hr*1.32,hr*1.3,.95,hc)
+    egg(s,hx+1,0,hz-.9,hr,hr*1.13,hr*.81,hc)
+    limb(s,hx+3.5,-2.8,hz,hx+3.5,2.8,hz,.91,.91,ink)
+    for d=-1,1,2 do
+      dot(s,hx+2.6,d*2.8,hz-1.5,ink,2)
+      dot(s,hx+.5,d*3.8,hz-.65,gold,1)
+      dot(s,hx+2.15,d*3.35,hz,ink,2)
+    end
+    limb(s,hx+4,0,hz+1,hx+4,0,hz-2.5,.55,.6,hc)
   elseif h=='great' then
     egg(s,hx-.3,0,hz+.4,hr*1.2,hr*1.2,hr*1.3,hc)
     for i=-2,2 do dot(s,hx+hr*1.15,i*.8,hz+.2,ink,3) end
@@ -228,7 +301,6 @@ function M.human(s,o,f)
   if o.tail then
     limb(s,-3,0,hip,-8,sw*2,hip-6,1.5,1,o.tail) limb(s,-8,sw*2,hip-6,-12,sw*3+1,hip-3,1,.4,o.tail)
   end
-  if o.quiver then limb(s,fx-4,-2,sh-6,fx-5,2.4,sh+3,1.7,1.7,wood) for i=-1,1 do limb(s,fx-5,2.4+i,sh+3,fx-5.2,2.8+i,sh+5.4,.6,.5,bone) end end
 end
 
 -- A four-legged animal.
@@ -239,28 +311,48 @@ function M.beast(s,o,f)
   local L,R,H=o.len or 9,o.girth or 4,o.leg or 8
   local c,belly=o.c,o.belly or o.c
   local b=p.bob
-  local lung=p.atk==1 and -2 or p.atk==2 and 4 or 0
+  local lung=-2*p.wind+4*p.hit+p.follow
   if f==9 then H,b=1.5,0 end
   local z=H+R*.5+b
   for i=-1,1,2 do for d=-1,1,2 do
-    local g=p.swing*i*d*3
+    local g=(p.swing*3+((f==1 or p.wind+p.hit+p.follow>0) and 1.75 or 0))*i*d
     if f==9 then limb(s,i*L*.6,d*R*.7,R*.7,i*L*.6+2,d*(R+4),1.2,o.lr or 1.5,1,o.legs or c)
     else
-      local up=(p.lift or 0)*i*d>0 and 1.6 or 0
+      local up=max(0,p.lift*i*d)*1.6
       limb(s,i*L*.68+lung*.3,d*R*.62,z,i*L*.68+g*.5+(i<0 and -1 or .4),d*R*.68,H*.5+up,(o.lr or 1.5)*1.35,o.lr or 1.5,o.legs or c)
       limb(s,i*L*.68+g*.5+(i<0 and -1 or .4),d*R*.68,H*.5+up,i*L*.68+g,d*R*.7,1.1+up,o.lr or 1.5,(o.lr or 1.5)*.9,o.sock or o.legs or c)
+      if o.tail=='bush' then egg(s,i*L*.68+g+.6,d*R*.7,1+up,1.65,1.1,.9,belly) end
     end
   end end
   limb(s,-L*.6+lung*.3,0,z+(o.rump or 0),L*.55+lung*.6,0,z+(o.hump or 0),R*(o.hind or 1),R*(o.front or 1.05),c)
+  if o.tail=='bush' then
+    for i=-1,1,2 do
+      egg(s,i*L*.58+lung*.4,0,z-.75,R*1.08,R*1.07,R*1.29,c)
+      for j=0,18 do
+        local a=j*.39-3.3
+        local x=i*L*.55+lung*.4+a
+        local t=z+R*.92-(j%4)*.71
+        limb(s,x,R*.72,t,x-1.2,R*.92,t-1,.72,.44,j%3==1 and belly or o.crest or c)
+      end
+    end
+  end
   if belly~=c then egg(s,lung*.4,0,z-R*.45,L*.75,R*.75,R*.62,belly) end
   if o.wool then for i=-2,2 do for d=-1,1 do ball(s,i*L*.32,d*R*.55,z+R*.45-math.abs(d)*1.2+(i%2)*.5,R*.62,o.wool) end end end
   if o.stripe then for i=-2,2 do limb(s,i*2.6,-R*.7,z+R*.65,i*2.6,R*.7,z+R*.65,.8,.8,o.stripe) end end
   local nx,nz=L*.7+lung,z+(o.hump or 0)+R*.3
   local hx,hz=nx+(o.neck or 4),nz+(o.neckz or 3)
   if f==9 then hz=R*.8 nz=R end
-  if p.atk==1 then hz=hz+2 elseif p.atk==2 then hz=hz-2 hx=hx+1 end
+  hz,hx=hz+2*p.wind-2*p.hit,p.hit+hx
   limb(s,nx-1,0,nz,hx,0,hz,(o.nr or R*.62)*1.2,o.nr or R*.62,o.mane or c)
-  if o.crest then for i=0,4 do local u=i/4 egg(s,nx-2+(hx-nx)*u,0,nz+1.6+(hz-nz)*u+(o.nr or 2),1.6,.9,2.3,o.crest) end end
+  if o.crest then
+    for i=0,9 do
+      local u=i/9
+      local x=nx-2+(hx-nx)*u
+      local top=nz+(hz-nz)*u+R*.78
+      limb(s,x,0,top,x-2-i%2,0,top+1,1.45,.45,o.crest)
+      for d=-1,1,2 do limb(s,x,d,top,x-2,d*R*.83,top-R*.95,1.2,.6,i%3==0 and o.crest or c) end
+    end
+  end
   local hr=o.head or 3
   egg(s,hx+hr*.3,0,hz,hr*1.05,hr*.88,hr*.92,o.face or c)
   limb(s,hx+hr*.7,0,hz-hr*.25,hx+hr*(o.snout or 1.7),0,hz-hr*.45,hr*.62,hr*.45,o.muzzle or o.face or c)
@@ -280,7 +372,9 @@ function M.beast(s,o,f)
     if o.tusk then limb(s,hx+hr*1.3,d*1.5,hz-hr*.7,hx+hr*1.7,d*2.3,hz+hr*.2,.7,.35,bone) end
   end
   local tz=z+(o.rump or 0)
-  if o.tail=='bush' then limb(s,-L*.8,0,tz+R*.3,-L-5,p.swing*1.5,tz-1,1.4,1.9,o.tailc or c) ball(s,-L-6,p.swing*1.5,tz-1.6,1.2,belly)
+  if o.tail=='bush' then
+    limb(s,-L*.8,0,tz+R*.3,-L-4,p.swing*1.5,tz-2,1.55,2.2,o.tailc or c)
+    limb(s,-L-4,p.swing*1.5,tz-2,-L-8,p.swing*2,tz-3.5,2,.45,o.crest or belly)
   elseif o.tail=='hair' then limb(s,-L*.85,0,tz+R*.5,-L-2.5,p.swing*1.2,tz-5,1.3,1.6,o.mane2 or c)
   elseif o.tail=='thin' then limb(s,-L*.8,0,tz,-L-6,p.swing*2,tz-2,.9,.7,o.tailc or c) limb(s,-L-6,p.swing*2,tz-2,-L-11,-p.swing*2,tz-3,.7,.4,o.tailc or c)
   elseif o.tail=='tuft' then ball(s,-L*.95,0,tz+R*.6,1.7,o.tailc or bone) end

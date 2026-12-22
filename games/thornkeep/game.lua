@@ -1,6 +1,7 @@
 -- The simulation: hero, creatures, combat, magic, loot and travel. This module draws nothing.
 local ffi=require 'ffi'
 local D,X,World=require 'defs',require 'data',require 'world'
+local motion=require 'motion'
 local G={}
 local floor,min,max,abs,sqrt,sin,cos,atan2,pi=math.floor,math.min,math.max,math.abs,math.sqrt,math.sin,math.cos,math.atan2,math.pi
 local rnd=math.random
@@ -404,7 +405,14 @@ function G.hurt(t,amount,source,o)
   end
   amount=max(o.pure and .2 or 1,amount)
   t.hp=t.hp-amount
-  t.flash=.13
+  t.flash=motion.flash
+  -- The recoil moves the picture only. Keep collision and aim on the same tile.
+  t.recoilX,t.recoilY,t.pushX,t.pushY=0,0,0,0
+  if source and not o.quiet then
+    local dx,dy=t.x-source.x,t.y-source.y
+    local k=(o.crit and 3.5 or 2)/max(.1,sqrt(dx*dx+dy*dy))
+    t.recoilX,t.recoilY=(dx-dy)*k,(dx+dy)*k*.5
+  end
   if not o.quiet then G.float(t,floor(amount+.5),isHero and 'ff6a7a' or o.crit and 'ffda48' or 'fff8df') G.burst(t.x,t.y,t.z+14,o.crit and 9 or 4,t.def and t.def.dead and 230 or 200,t.def and t.def.dead and 220 or 40,t.def and t.def.dead and 200 or 50,2) end
   if source and source~=t then
     if source==hero or source.pet then t.tagged=G.time end
@@ -528,22 +536,33 @@ local function strike()
           local leech=(marks.leech or 0)/100
           if leech>0 then hero.hp=min(hero.max,hero.hp+done*leech) end
           if d.stun and rnd()<d.stun then m.stun=.9 G.float(m,'Stun','65faff') end
-          if not m.dead and (m.def.size or 2)<4 then local push=d.hands==2 and .3 or .14 World.move(m,dx/max(.1,q)*push,dy/max(.1,q)*push,m.r,m.boat) end
+          if not m.dead and (m.def.size or 2)<4 then
+            local x,y=m.x,m.y
+            local push=d.hands==2 and .3 or .14
+            World.move(m,dx/max(.1,q)*push,dy/max(.1,q)*push,m.r,m.boat)
+            -- Resolve collision now. Ease the picture from the point of contact.
+            m.pushX,m.pushY=(x-m.x-y+m.y)*16,(x-m.x+y-m.y)*8
+          end
           if rnd()<.045 and it.id~='fists' then it.wear=min(100,(it.wear or 0)+1) if it.wear==100 then G.say(G.itemName(it)..' is worn out. A smith can mend it.','ff6a7a') end end
         end
       end
     end
   end
 end
+-- Distance from the hero to the end of each weapon, including the edge of the target.
+local reachPixels={spear=36,sword=31,knife=23}
 function G.attack()
   if hero.cool>0 or hero.shade or hero.casting or hero.boat or (hero.roll or 0)>0 then return end
   local d=X.items[G.weapon().id]
   G.target=G.aim(d.reach+(d.ranged and 0 or .7),true) or G.target
   if G.target and (G.target.dead or dist(G.target,hero)>d.reach+1.2) then G.target=nil end
   if G.target then face(hero,G.target.x,G.target.y) end
+  local distance=G.target and dist(G.target,hero) or d.reach*.8
+  local reach=reachPixels[d.style] or (d.id=='fists' and 17 or 27)
+  hero.lunge=d.ranged and 0 or clamp(distance*16*sqrt(2)-reach,3,10)
   local time=d.time*(1-min(.45,hero.stat.grace*.0022+(hero.sum.haste or 0)/100))
   if hero.stam<4 then time=time*1.5 else hero.stam=hero.stam-(d.hands==2 and 3.2 or 2) end
-  hero.cool,hero.swingT,hero.swingAt,hero.struck=time,time,time*.62,false
+  hero.cool,hero.swingT,hero.swingAt,hero.struck=time,time,time*motion.contact,false
   hero.gather=nil
 end
 function G.dodge()
@@ -685,6 +704,7 @@ local function gatherStep(dt)
   a.t=a.t-dt
   if a.t<=0 then
     if a.fn(a) then a.t=a.time else hero.gather=nil end
+    return not a.still
   end
 end
 function G.updateHero(dt,ix,iy)
@@ -741,19 +761,23 @@ function G.updateHero(dt,ix,iy)
   if moving and h.step==0 and h.load>h.maxLoad then G.train('forestry',0,0) end
   h.z=World.z(h.x,h.y)
   -- Swing and cast timers.
+  local contact=false
   if h.swingT then
     h.swingAt=h.swingAt-dt
-    if not h.struck and h.swingAt<=0 then h.struck=true strike() h.after=.16 end
+    if not h.struck and h.swingAt<=0 then h.struck,contact=true,true strike() end
     if h.cool<=0 then h.swingT=nil end
   end
   if h.casting then h.casting.t=h.casting.t-dt if h.casting.t<=0 then local s=h.casting.spell h.casting=nil h.cool=.25 h.after=.2 G.release(s) end end
   h.after=max(0,(h.after or 0)-dt)
-  gatherStep(dt)
+  local worked=gatherStep(dt)
+  h.moving=moving
   if h.casting then h.frame=6
-  elseif h.swingT and not h.struck then h.frame=6
-  elseif h.after>0 then h.frame=7 elseif h.swingT and h.cool>0 and h.struck and h.cool>h.swingT*.2 then h.frame=8
-  elseif h.gather then h.frame=(h.gather.t/h.gather.time)<.35 and 7 or 6 if h.gather.still then h.frame=1 end
-  elseif moving then h.frame=2+floor(h.walk)%4 else h.frame=1 end
+  elseif contact or worked or h.after>0 then h.frame=7
+  elseif h.swingT then h.frame=motion.strike(h.swingAt,h.swingT)
+  elseif h.gather then
+    local t=h.gather.t/h.gather.time
+    h.frame=h.gather.still and 1 or motion.strike(t>.7 and t-1 or t,1)
+  elseif moving then h.frame=motion.walk(h.walk) else h.frame=1 end
 end
 
 -- A breadth-first field leads creatures around walls to the hero.
@@ -895,7 +919,7 @@ function G.updateMob(m,dt)
   if m.wind then
     m.wind=m.wind-dt
     if m.wind<=0 then
-      m.wind=nil m.after=.18 m.cool=c.time*(m.slow>0 and 1 or .55)
+      m.wind=nil m.after=motion.recovery m.cool=c.time*(m.slow>0 and 1 or .55)
       local t=m.target
       if t and not t.dead then
         if c.shot and not (c.shot=='web_shot' and rnd()<.4) then
@@ -904,7 +928,10 @@ function G.updateMob(m,dt)
         elseif dist(m,t)<=c.reach+.55+(t.r or .26) then hitBy(m,t) end
       end
     end
-    m.frame=6 return
+    if not m.wind then m.frame=7
+    elseif m.wind<min(.11,c.time*.09) then m.frame=10
+    else m.frame=6 end
+    return
   end
   m.after=max(0,(m.after or 0)-dt)
   m.think=m.think-dt
@@ -926,7 +953,7 @@ function G.updateMob(m,dt)
     if m.pet and m.stay and d>c.reach+.4 then t=nil
     elseif m.cool<=0 and special(m,t,d) then
     elseif d<=c.reach+(t.r or .26) and (c.reach<3 or World.sight(m.x,m.y,t.x,t.y)) then
-      if m.cool<=0 then face(m,t.x,t.y) m.wind=c.time*.42
+      if m.cool<=0 then face(m,t.x,t.y) m.wind=c.time*motion.wind
       elseif c.reach>4 and d<3 then walk(m,m.x-t.x,m.y-t.y,c.speed*.8,dt)
       else face(m,t.x,t.y) end
     else
@@ -968,7 +995,10 @@ function G.updateMob(m,dt)
       end
     end
   end
-  if m.pose>0 then m.frame=7 elseif m.after>0 then m.frame=7 elseif m.moving>0 or c.fly then if c.fly then m.walk=m.walk+dt*6 end m.frame=2+floor(m.walk)%4 else m.frame=1 end
+  if m.pose>0 then m.frame=7
+  elseif m.after>0 then m.frame=m.after>motion.recovery*.5 and 7 or 8
+  elseif m.moving>0 or c.fly then if c.fly then m.walk=m.walk+dt*6 end m.frame=2+floor(m.walk)%4
+  else m.frame=1 end
 end
 
 -- Shots, zones, floats and particles ----------------------------------------
@@ -1029,7 +1059,7 @@ G.DAY=1440
 function G.hour() return (G.clock/60)%24 end
 function G.night() local h=G.hour() return h<5.5 or h>20.5 end
 local function mix(a,c,u) return a[1]+(c[1]-a[1])*u,a[2]+(c[2]-a[2])*u,a[3]+(c[3]-a[3])*u end
-local night,dawn,day,dusk={.25,.29,.5},{.92,.72,.66},{1,1,1},{.95,.66,.5}
+local night,dawn,day,dusk={.25,.29,.5},{.90,.77,.74},{1,1,1},{.86,.74,.62}
 function G.ambient(out)
   if hero.y>=LAND then
     local d=P.dungeons[max(1,World.region[World.at(hero.x,hero.y)]-200)]

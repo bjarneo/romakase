@@ -51,6 +51,19 @@ local function dropLight(x,y)
   if t then for i=#t,1,-1 do if t[i].x==x+.5 and t[i].y==y+.5 then table.remove(t,i) end end end
 end
 
+-- Shade the tile corners once. Tall objects cast shade to the lower right.
+local cover=ffi.new('uint8_t[256]')
+for i,t in ipairs(K) do
+  cover[i]=t.tall and 84 or t.wall and 65 or t.solid and 30 or 0
+end
+local function groundShade(i)
+  local x,y=i%W,floor(i/W)
+  local dx,dy=height[i+1]-height[i-1],height[i+W]-height[i-W]
+  local n=math.sin(x*.62+y*.82)*10+math.sin(y*.43-x*.75)*13+(i*7919%31)*.83
+  local shadow=max(cover[thing[i]]*.35,cover[thing[i-W]]*.42,cover[thing[i-1]],cover[thing[i-W-1]]*.85,cover[thing[i-2]]*.51)
+  return max(96,min(255,211+dx*8+dy*3+n-shadow))
+end
+
 function M.load(data)
   local p=1
   for _,n in ipairs(names) do
@@ -64,15 +77,13 @@ function M.load(data)
   for i=W+1,W*(H-1)-2 do
     local t=terrain[i]
     if t>0 or floors[i]>0 then
-      local dx,dy=height[i+1]-height[i-1],height[i+W]-height[i-W]
-      local n=(i*7919%31+floor(i/W)*104729%29)%9
-      local s=214+dx*8+dy*3+n-4
+      local s
       if wet(t) then
         s=212
         -- Water grows darker away from the shore.
         for k=1,4 do if wet(terrain[max(0,i-k*2)]) and wet(terrain[min(W*H-1,i+k*2)]) and wet(terrain[max(0,i-k*2*W)]) and wet(terrain[min(W*H-1,i+k*2*W)]) then s=s-13 else break end end
-      end
-      shade[i]=max(96,min(255,s))
+      else s=groundShade(i) end
+      shade[i]=s
     end
     block[i]=(i<W*(H-1)) and rule(i) or 1
     if thing[i]>0 and lights[thing[i]] then addLight(i%W,floor(i/W),thing[i]) end
@@ -146,6 +157,10 @@ function M.set(x,y,id)
   thing[i]=id or 0
   if id and lights[id] then addLight(x,y,id) end
   M.refresh(x,y)
+  for v=y,min(y+1,H-2) do for u=x,min(x+2,W-2) do
+    local k=v*W+u
+    if k>W and not wet(terrain[k]) then shade[k]=groundShade(k) end
+  end end
 end
 -- Timed changes, such as a felled tree. The map heals when the time runs out.
 M.timed={}

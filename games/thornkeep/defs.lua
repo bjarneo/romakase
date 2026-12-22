@@ -3,6 +3,8 @@ local D={}
 D.W,D.H=512,704          -- The land fills 512 by 512 tiles. Dungeons fill the rows below it.
 D.LAND=512
 D.HEIGHT=2               -- One height step is 2 pixels.
+-- Leave room for a raised weapon on horseback and the full length of a fallen mount.
+D.heroCell={w=72,h=84,ox=36,oy=64,columns=9,rows=5}
 -- Terrain sits on tile corners. Later rows cover earlier rows at a border.
 D.terrain={'water','murk','lava','ice','cobble','dirt','sand','mud','rock','ash','blight','dry','grass','forest','snow'}
 -- Floors fill whole tiles.
@@ -16,7 +18,7 @@ local function T(name,o)
 end
 local function solid(o) o.solid=true return o end
 -- Trees.
-for _,t in ipairs({{'oak',3},{'birch',2},{'pine',3},{'snowpine',2},{'deadtree',2},{'palm',2},{'willow',2},{'blightthorn',3},{'ashtree',2}}) do
+for _,t in ipairs({{'oak',4},{'birch',3},{'pine',3},{'snowpine',2},{'deadtree',2},{'palm',2},{'willow',2},{'blightthorn',3},{'ashtree',2}}) do
   T(t[1],solid{v=t[2],tall=true,use='chop'})
 end
 T('cactus',solid{v=2}) T('giantcap',solid{v=2,tall=true,light={120,200,255,44}}) T('stump')
@@ -26,7 +28,7 @@ T('copper_rock',solid{use='mine',ore='copper_ore'}) T('iron_rock',solid{use='min
 T('ember_rock',solid{use='mine',ore='ember_ore',light={255,130,50,34}}) T('frost_rock',solid{use='mine',ore='frost_ore',light={120,200,255,34}})
 T('crystal',solid{v=2,light={150,120,255,50}})
 -- Plants.
-T('bush',{v=2}) T('berries',{use='pick',gives='berries'}) T('flowers',{v=4}) T('fern',{v=2}) T('reeds',{v=2}) T('tallgrass',{v=2})
+T('bush',{v=3}) T('berries',{use='pick',gives='berries'}) T('flowers',{v=4}) T('fern',{v=2}) T('reeds',{v=2}) T('tallgrass',{v=2})
 T('redcap',{use='pick',gives='redcap'}) T('moonbell',{use='pick',gives='moonbell',light={170,150,255,26}})
 T('frostfern',{use='pick',gives='frostfern'}) T('emberbloom',{use='pick',gives='emberbloom',light={255,140,60,26}})
 T('wheat',{v=2,use='pick',gives='grain'}) T('cabbage',{use='pick',gives='cabbage'})

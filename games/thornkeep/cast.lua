@@ -22,8 +22,8 @@ add('adept','human',{skin=skins[1],shirt=0x7a3f8a,robe=0x5f3070,hair=0xc04a2a,lo
 add('bandit','human',{skin=skins[2],shirt=0x5a4a44,legs=0x3a3236,helm='hood',helmc=0x6a2f2f,weapon='knife',belt=0x2a1a1a,cloak=0x4a2424})
 add('brigand','human',{skin=skins[1],shirt=0x6a5240,legs=0x3f3630,helm='hood',helmc=0x4a4a3a,weapon='cross',belt=0x2a1a1a})
 -- Raiders.
-local moss,moss2=0x7aa84a,0x5f8a3e
-add('orc','human',{skin=moss,shirt=0x6a4630,legs=0x4a3426,sleeve=moss,head=1.12,wide=1.12,lean=1.2,arm=1.25,tusk=true,ear=2.6,eye=0xffe04a,weapon='axe',metal=0x9aa2b0,belt=0x3a2418,pauldron=0x7a5238})
+local moss,moss2=0x97a443,0x768e3c
+add('orc','human',{skin=moss,shirt=0x654127,legs=0x4a3426,sleeve=moss,head=1.24,wide=1.29,lean=2,arm=1.49,tusk=true,ear=2.6,eye=0xffe04a,weapon='axe',metal=0x9aa2b0,belt=0x3a2418,pauldron=0x7a5238,bracer=0x7c5030,k=1.1},56,54)
 add('orc_archer','human',{skin=moss2,shirt=0x54603a,legs=0x3e3a28,sleeve=moss2,head=1.1,lean=1,tusk=true,ear=2.6,eye=0xffe04a,weapon='bow',metal=0x7a4a2a,quiver=true,helm='cap',helmc=0x6a4a30})
 add('orc_shaman','human',{skin=0x8fb45a,shirt=0x7a3a3a,robe=0x6a3030,head=1.12,lean=1.6,tusk=true,ear=2.8,eye=0xff8a3a,weapon='staff',metal=0x9aff5a,cast=true,cloak=0xa88a5a})
 add('ogre','human',{skin=0xd0905a,shirt=0xc4844e,legs=0x6a4a34,sleeve=0xd0905a,belly=0xd89a64,head=1.02,wide=1.45,arm=1.7,k=1.28,lean=1.4,tusk=true,weapon='mace',metal=0x8a6a4a,belt=0x4a2e20},60,64)
@@ -49,7 +49,7 @@ local boar={c=0x6a4a40,belly=0x8a6656,len=9.4,girth=5,leg=6,lr=1.5,head=3.7,snou
 local mare={c=0x2c2238,belly=0x2c2238,len=10.4,girth=4,leg=10.4,lr=1.4,sock=0xff7a2a,head=3,snout=2.1,neck=4.4,neckz=7.6,nr=2.3,crest=0xff5a2a,mane2=0xff7a2a,tail='hair',eye=0xff5a2a,flame=true}
 C.mounts={horse=horse,wolf=dire,boar=boar,nightmare=mare}
 add('horse','beast',horse,56,56) add('dire_wolf','beast',dire,56,48) add('war_boar','beast',boar,52,46) add('nightmare','beast',mare,58,60)
-add('wolf','beast',{c=0x8a8478,belly=0xcac2b0,len=8,girth=3.1,leg=6.6,lr=1.1,head=2.8,snout=2,neck=3.2,neckz=2.4,tail='bush',crest=0x5e584e,eye=0xffc93c},48,40)
+add('wolf','beast',{c=0x828293,belly=0xd6cebe,len=9,girth=3.65,leg=7.7,lr=1.2,head=3.15,snout=2,neck=3.9,neckz=2.8,tail='bush',crest=0x544d5a,muzzle=0xc8bdae,sock=0xbcb2a5,eye=0xffc93c},52,42)
 add('frost_wolf','beast',{c=0xd4e0f0,belly=0xf4f8ff,len=8.6,girth=3.4,leg=7,lr=1.2,head=3,snout=2,neck=3.4,neckz=2.6,tail='bush',crest=0xa8bcd8,eye=0x4ac8ff},50,42)
 add('boar','beast',{c=0x7a5644,belly=0x9a7460,len=7.6,girth=4.2,leg=4.6,lr=1.2,head=3.2,snout=1.8,muzzle=0xb8907c,neck=2.2,neckz=-.4,hump=1.2,crest=0x3f2e30,tusk=true,tail='thin'},44,36)
 add('bear','beast',{c=0x6e4a30,belly=0x8a6244,len=9.4,girth=5.6,leg=6.4,lr=2.1,head=4,snout=1.6,muzzle=0xb48a62,neck=3,neckz=1.6,hump=1.4,ears='round',k=1.08},56,50)

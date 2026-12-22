@@ -18,7 +18,8 @@ local function ramp(c)
   local function mix(f,a,b,d,u)
     return {min(255,R*f*(1-u)+a*u),min(255,G*f*(1-u)+b*u),min(255,B*f*(1-u)+d*u)}
   end
-  r={mix(.34,24,14,46,.35),mix(.58,40,26,72,.22),mix(.82,70,50,90,.08),{R,G,B},mix(1.12,255,236,180,.14),mix(1.2,255,246,214,.38)}
+  r={mix(.19,22,16,32,.44),mix(.42,44,35,54,.26),mix(.69,62,53,74,.12),
+     mix(.93,166,131,79,.04),mix(1.13,255,231,169,.09),mix(1.28,255,244,201,.31)}
   ramps[c]=r
   return r
 end
@@ -50,8 +51,15 @@ local function shade(s,i,nx,ny,nz,c,glow)
   local d=nx*LX+ny*-LY+nz*LZ
   local level
   if glow then level=d>.55 and 6 or 5
-  else level=d<-.42 and 1 or d<-.02 and 2 or d<.34 and 3 or d<.74 and 4 or d<.93 and 5 or 6 end
-  local t=ramp(c)[level]
+  else level=d<-.32 and 1 or d<.06 and 2 or d<.36 and 3 or d<.73 and 4 or d<.92 and 5 or 6 end
+  local shades=ramp(c)
+  local t=shades[level]
+  -- A narrow reflection breaks up the broad bands on steel and silver.
+  if not glow and t[3]>t[1] and shades[4][2]>113 then
+    local h=nz*.92-nx*.29-ny*.31
+    if h>.967 then t=shades[6] elseif h>.89 then t=shades[5]
+    elseif level==4 and ny>-.2 then t=shades[3] end
+  end
   s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=t[1],t[2],t[3],255
 end
 -- A tapered capsule from a to b. Equal points give a sphere.
@@ -188,12 +196,33 @@ function S.dot(s,x,y,z,c,bias,w,h)
     end
   end end
 end
+-- Trace the tip back along the cut. Alpha levels 1 to 12 fade the streak behind the blade.
+function S.sweep(s,x,y,z,pitch,side,radius,power,c)
+  local r,g,b=rgb(c)
+  for i=24,0,-1 do
+    local t=i/24
+    local a=pitch+t*.92*power
+    local dx,dy,dz=cos(a),side-.15*t,sin(a)
+    local scale=1/sqrt(1+dy*dy)
+    for j=0,5 do
+      local length=(radius-j*.6)*scale
+      local u,v=project(s,x+dx*length-t*4,y+dy*length,z+dz*length+t*3)
+      local px,py=floor(s.ox+u),floor(s.oy+v)
+      if px>=0 and py>=0 and px<s.w and py<s.h then
+        local k=(py*s.w+px)*4
+        local alpha=floor((1-t)*power*(9-1.5*j)+.5)
+        if s.px[k+3]<alpha then s.px[k],s.px[k+1],s.px[k+2],s.px[k+3]=r,g,b,alpha end
+      end
+    end
+  end
+end
 -- Add an outline around the figure and darker lines where parts overlap.
 function S.outline(s,c,inner)
   local w,h=s.w,s.h
   local R,G,B=rgb(c or 0x1a1026)
-  local src=ffi.new('uint8_t[?]',w*h)
-  for i=0,w*h-1 do src[i]=s.px[i*4+3]>0 and 1 or 0 end
+  local src=s.mask or ffi.new('uint8_t[?]',w*h)
+  s.mask=src
+  for i=0,w*h-1 do src[i]=s.px[i*4+3]>12 and 1 or 0 end
   for y=0,h-1 do for x=0,w-1 do
     local i=y*w+x
     if src[i]==1 then
@@ -207,8 +236,14 @@ function S.outline(s,c,inner)
           s.px[i*4],s.px[i*4+1],s.px[i*4+2]=s.px[i*4]*.5+R*.2,s.px[i*4+1]*.5+G*.2,s.px[i*4+2]*.5+B*.3
         end
       end
-    elseif x>0 and src[i-1]==1 or x+1<w and src[i+1]==1 or y>0 and src[i-w]==1 or y+1<h and src[i+w]==1 then
-      s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=R,G,B,255
+    else
+      -- Pick up the material colour along the lit edge of the silhouette.
+      local lit=x+1<w and src[i+1]==1 and i+1 or y+1<h and src[i+w]==1 and i+w
+      local j=lit or x>0 and src[i-1]==1 and i-1 or y>0 and src[i-w]==1 and i-w
+      if j then
+        local k=lit and .43 or .12
+        s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=R*.55+s.px[j*4]*k,G*.55+s.px[j*4+1]*k,B*.6+s.px[j*4+2]*k,255
+      end
     end
   end end
 end

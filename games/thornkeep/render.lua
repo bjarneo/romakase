@@ -1,9 +1,10 @@
 -- Draw the scene. One vertex stream holds the ground, things and figures in painter's order.
 local ffi=require 'ffi'
 local D,A,World=require 'defs',require 'atlas',require 'world'
+local motion=require 'motion'
 local R={}
 local g=love.graphics
-local floor,ceil,min,max,abs,sin=math.floor,math.ceil,math.min,math.max,math.abs,math.sin
+local floor,ceil,min,max,sin=math.floor,math.ceil,math.min,math.max,math.sin
 local W,H,LAND=D.W,D.H,D.LAND
 ffi.cdef[[
 typedef struct { float x,y,u,v; uint8_t r,g,b,a; } tk_vertex;
@@ -33,20 +34,22 @@ function R.load()
   end
   A.data=nil
   R.heroBase=#list+1
-  S=ffi.new('tk_sprite[?]',#list+1+45)
+  local cell=D.heroCell
+  local slots=cell.columns*cell.rows
+  assert(#motion.poses<=slots and A.heroW==cell.columns*cell.w and A.heroH==cell.rows*cell.h,'Rebuild the Thornkeep atlas')
+  S=ffi.new('tk_sprite[?]',R.heroBase+slots)
   for i,r in ipairs(list) do
     ids[r[1]]=i
     local s=S[i]
     s.u0,s.v0,s.u1,s.v1=r[2]*U,r[3]*V,(r[2]+r[4])*U,(r[3]+r[5])*V
     s.w,s.h,s.ox,s.oy=r[4],r[5],r[6],r[7]
   end
-  -- The hero owns a strip of nine frames by five directions.
-  for d=0,4 do for f=0,8 do
-    local s=S[R.heroBase+d*9+f]
-    local x,y=f*60,d*64
-    s.u0,s.v0,s.u1,s.v1=x*U,y*V,(x+60)*U,(y+64)*V
-    s.w,s.h,s.ox,s.oy=60,64,30,52
-  end end
+  for i=0,slots-1 do
+    local s=S[R.heroBase+i]
+    local x,y=i%cell.columns*cell.w,floor(i/cell.columns)*cell.h
+    s.u0,s.v0,s.u1,s.v1=x*U,y*V,(x+cell.w)*U,(y+cell.h)*V
+    s.w,s.h,s.ox,s.oy=cell.w,cell.h,cell.ox,cell.oy
+  end
   R.S=S
   for t,name in ipairs(D.terrain) do for f=0,3 do for k=0,15 do
     local s=S[ids[(ids[name..f..'_'..k] and name..f or name)..'_'..k]]
@@ -68,12 +71,12 @@ function R.load()
   -- OpenGL ES gives a function argument medium precision, which is too coarse for this atlas.
   -- The varying has high precision, so both shaders read it directly.
   R.plain=g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return Texel(t,VaryingTexCoord.xy)*c; }')
-  -- Ground texels hold a noise value in alpha. The vertex alpha moves the border between two grounds.
+  -- Low alpha holds light or shadow falloff. Midrange alpha holds ground edge noise.
   shader=g.newShader([[
     extern number grey;
     vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
       vec4 p=Texel(t,VaryingTexCoord.xy);
-      number a=p.a>0.95 ? c.a : (p.a>0.05 ? step(1.0,c.a+p.a) : 0.0);
+      number a=p.a>0.95 ? c.a : (p.a>0.05 ? smoothstep(0.9,1.1,c.a+p.a) : p.a*21.25*c.a);
       vec3 q=p.rgb*c.rgb;
       number l=dot(q,vec3(0.3,0.55,0.15));
       return vec4(mix(q,vec3(l*0.92,l*0.98,l*1.1),grey),a);
@@ -153,25 +156,33 @@ local thingCount=ffi.new('uint8_t[256]')
 local lowSprite=ffi.new('int32_t[256]')
 local isWall,isDoor=ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]')
 local roofSprite=ffi.new('int32_t[8][16]')
-local shadows={}
+local shadows,meadow={},{}
+local baseShadow=ffi.new('uint8_t[256]')
 function R.prepare()
   for i,t in ipairs(D.things) do
     local v=t.v or 1
     thingCount[i]=v
+    baseShadow[i]=t.tall and 3 or (t.solid or t.name=='bush') and 2 or t.use=='pick' and 1 or 0
     for k=1,v do thingSprite[i][k-1]=assert(ids[v>1 and t.name..'_'..k or t.name],t.name) end
     if t.wall then lowSprite[i]=ids['low_'..D.walls[t.wall]] isWall[i]=1 isDoor[i]=t.door and 1 or 0 end
   end
   for s,name in ipairs(D.roofs) do for b=0,15 do roofSprite[s][b]=ids['roof_'..name..'_'..b] end end
-  for k=1,4 do shadows[k]=ids['shadow_'..k] end
+  for k=1,4 do
+    shadows[k]=ids['shadow_'..k]
+    meadow[k]=ids['meadow_'..k]
+  end
   R.looks={}
 end
--- Return nine frames by five directions for a baked figure.
+local frames=#motion.cast
+-- Creatures without a downswing hold their raised pose until they strike.
 function R.look(name)
   local l=R.looks[name]
   if not l then
-    l=ffi.new('int32_t[45]')
-    for d=0,4 do for f=1,9 do
-      l[d*9+f-1]=ids['c_'..name..'_'..(d*10+f)] or f==9 and ids['c_'..name..'_19'] or ids['c_'..name..'_'..(d*10+1)]
+    l=ffi.new('int32_t[?]',5*frames)
+    local prefix='c_'..name..'_'
+    for d=0,4 do for f=1,frames do
+      local fallback=f==9 and 19 or d*10+(f==10 and 6 or 1)
+      l[d*frames+f-1]=ids[prefix..(d*10+f)] or ids[prefix..fallback]
     end end
     R.looks[name]=l
   end
@@ -180,16 +191,38 @@ end
 
 local roofStyle={}
 for i,r in ipairs(D.roofs) do roofStyle[r]=i end
-local white=255
+local arch,ghostlamp,post=D.things.arch.id,D.things.ghostlamp.id,D.things.lamp.id
+local stone,pillar=D.things.wall_stone.id,D.things.pillar.id
+local function variation(x,y) return (x*73+y*173+x*y*13)%997 end
+-- A longer branch keeps the rear lantern clear of the arch. Its foot stays on the same tile.
+local function lampOffset(i)
+  if i%W<W-3 and i<(H-3)*W and World.thing[i+3*W+3]==arch then return -29 end
+  return 8
+end
+-- Check only figures already drawn and close enough to be under the canopy.
+local function coversFigure(scene,cursor,sx,sy,s,ox,oy,flip)
+  local edge=sx-(flip and s.w-s.ox or s.ox)
+  for j=cursor-1,1,-1 do
+    local e=scene.list[j]
+    if e.depth<(sy-oy)/8-13 then break end
+    if e==scene.hero or e.pet or e.ring or e.side=='foe' or e.side=='hunter' then
+      local x=(e.x-e.y)*16+ox
+      local y=(e.x+e.y)*8+oy-(e.z or 0)-(e.lift or 0)-12
+      if x>edge-3 and x<edge+s.w+3 and y>sy-s.oy-6 and y<sy+3 then return true end
+    end
+  end
+  return false
+end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
 function R.draw(scene)
   local terrain,height,floors,thing,build,shade=World.terrain,World.height,World.floor,World.thing,World.build,World.shade
   local vw,vh=R.w,R.h
   local camx,camy=scene.camx,scene.camy
-  local ox,oy=floor(vw/2-camx),floor(vh/2-camy)
+  -- Snap the ground as a unit. Round each moving figure only after the camera transform.
+  local viewX,viewY=vw/2-camx,vh/2-camy
+  local ox,oy=floor(viewX+.5),floor(viewY+.5)
   local frame=floor(scene.time*3)%4
   local under=scene.y>=LAND
-  local ground=LAND
   local inside=scene.inside or 0
   local list,count=scene.list,scene.count
   n=0
@@ -197,7 +230,7 @@ function R.draw(scene)
   local s0,s1=floor((camy-vh/2)/8)-3,ceil((camy+vh/2)/8)+(under and 9 or 22)
   local cursor=1
   local tiles=0
-  local water=D.t.water
+  local grass,forest=D.t.grass,D.t.forest
   local murk,lava=D.t.murk,D.t.lava
   local foam=(ids.snow_0)
   local buildings=World.places.buildings
@@ -226,7 +259,7 @@ function R.draw(scene)
                 local lift=f==dock and 2 or 0
                 local q=(f*16+k)*2
                 if f==lavaFloor then q=nil end
-                if q then tile(floorUV[q],floorUV[q+1],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,228,228,228,228,255,255,255,255)
+                if q then tile(floorUV[q],floorUV[q+1],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255)
                 else q=(lava*64+frame*16+k)*2 tile(terrainUV[q],terrainUV[q+1],sx,sy,h0,h1,h2,h3,255,255,255,255,255,255,255,255) end
               else
                 local t1,t2,t3=terrain[i+1],terrain[i+W+1],terrain[i+W]
@@ -251,6 +284,12 @@ function R.draw(scene)
                     tile(terrainUV[q],terrainUV[q+1],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0==nxt and 255 or 0,t1==nxt and 255 or 0,t2==nxt and 255 or 0,t3==nxt and 255 or 0)
                     last=nxt
                   end
+                elseif base==grass or base==forest then
+                  local seed=variation(x,y)
+                  if seed<84 then
+                    local tone=floor((a0+a2)*.5)
+                    sprite(meadow[seed%4+1],sx+seed%9-4,sy+8-(h0+h2)*.5,tone,tone,tone,255,seed%5<2)
+                  end
                 end
               end
             end
@@ -261,7 +300,7 @@ function R.draw(scene)
     -- Things lag two diagonals behind, so the ground in front never cuts their feet.
     local o=s-2
     while cursor<=count and list[cursor].depth<o+1 do
-      R.figure(list[cursor],ox,oy)
+      R.figure(list[cursor],viewX,viewY,scene.lampPower)
       cursor=cursor+1
     end
     for d=d0+(o+d0)%2,d1,2 do
@@ -279,21 +318,44 @@ function R.draw(scene)
               if isWall[th]==1 then
                 local id=thingSprite[th][0]
                 local open=under or b==inside and b>0
+                if th==stone and not open then
+                  local k=(x*11+y*17)%7
+                  if b==0 and (thing[i+W]==pillar or thing[i+1]==pillar or (x+y)%11==0) then id=ids.ivy_3
+                  elseif k==0 or k==3 then id=k==0 and ids.ivy_1 or ids.ivy_2 end
+                end
                 if open then
                   -- A wall with floor behind it hides that floor, so it stays low.
                   local p,q,r=i-1,i-W,i-W-1
                   if floors[p]>0 and isWall[thing[p]]==0 or floors[q]>0 and isWall[thing[q]]==0 or floors[r]>0 and isWall[thing[r]]==0 then id=lowSprite[th] end
                   if isDoor[th]==1 then id=0 end
                 end
-                if id>0 then sprite(id,sx,sy,235,235,235,255) end
+                if id>0 then
+                  local value=222+(x*7+y*19)%30
+                  sprite(id,sx,sy,value,value,value,255)
+                end
               else
                 local v=thingCount[th]
-                local id=thingSprite[th][v>1 and (x*7+y*13)%v or 0]
-                local e=scene.fade
+                local seed=variation(x,y)
+                local id=thingSprite[th][v>1 and floor(seed/3)%v or 0]
+                local tree=D.things[th].tall
+                local flip=tree and seed%7<3
+                local dx=th==ghostlamp and lampOffset(i)
+                if dx and dx<0 then id=ids.archlamp end
+                local size=baseShadow[th]
+                if size>0 then sprite(shadows[size],sx,sy,16,10,23,145) end
                 local a=255
-                -- A tree in front of the hero turns translucent.
-                if e and o>=e.o and o<e.o+9 and abs(sx-e.x)<18 and D.things[th].tall then a=120 end
-                sprite(id,sx,sy,235,235,235,a)
+                if tree and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip) then a=52 end
+                local value=tree and 203+seed%53 or 235
+                sprite(id,sx,sy,value,value,value,a,flip)
+                if th==arch then
+                  local glow=116+floor(18*sin(scene.time*4))
+                  sprite(ids.halo,sx-1,sy-61,255,176,41,glow)
+                  sprite(ids.halo,sx-1,sy-61,255,250,175,224,false,.33)
+                elseif th==ghostlamp then
+                  local lx=sx+dx
+                  sprite(ids.halo,lx,sy-22,96,255,172,102,false,.7)
+                  sprite(ids.halo,lx,sy-22,202,255,230,224,false,.24)
+                elseif th==post then sprite(ids.halo,sx,sy-31,255,200,100,76,false,.8) end
               end
             end
             if closed then
@@ -303,18 +365,19 @@ function R.draw(scene)
               local hn,he,hs,hw=min(x0,y0,x1,y1),min(x0+1,y0,x1-1,y1),min(x0+1,y0+1,x1-1,y1-1),min(x0,y0+1,x1,y1-1)
               local m=min(hn,he,hs,hw)
               local bits=(hn>m and 1 or 0)+(he>m and 2 or 0)+(hs>m and 4 or 0)+(hw>m and 8 or 0)
-              sprite(roofSprite[st][bits],sx,sy-D.WALL-m*D.PITCH,240,240,240,255)
+              local tone=217+(x*29+y*7)%34
+              sprite(roofSprite[st][bits],sx,sy-D.WALL-m*D.PITCH,tone,tone,tone,255)
             end
           end
         end
       end
     end
   end
-  while cursor<=count do R.figure(list[cursor],ox,oy) cursor=cursor+1 end
+  while cursor<=count do R.figure(list[cursor],viewX,viewY,scene.lampPower) cursor=cursor+1 end
   -- Draw the hero again with low alpha. The copy shows only where something covers the hero.
-  if scene.hero then local s=scene.hero.shadow scene.hero.shadow=nil scene.hero.ghost=80 R.figure(scene.hero,ox,oy) scene.hero.ghost=nil scene.hero.shadow=s end
+  if scene.hero then local s=scene.hero.shadow scene.hero.shadow=nil scene.hero.ghost=126 R.figure(scene.hero,viewX,viewY) scene.hero.ghost=nil scene.hero.shadow=s end
   for _,p in ipairs(scene.particles) do
-    local sx,sy=(p.x-p.y)*16+ox,(p.x+p.y)*8+oy-p.z
+    local sx,sy=(p.x-p.y)*16+viewX+.5,(p.x+p.y)*8+viewY+.5-p.z
     if sx>-8 and sy>-8 and sx<vw+8 and sy<vh+8 then sprite(ids.white,sx,sy,p.r,p.g,p.b,p.a or 255,false,(p.size or 1)/4) end
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
@@ -328,25 +391,48 @@ function R.draw(scene)
     g.setShader()
   end
   R.stats.quads,R.stats.tiles=n,tiles
-  R.ox,R.oy=ox,oy
+  R.ox,R.oy=viewX,viewY
 end
 -- Draw one figure, item or effect from its record.
-function R.figure(e,ox,oy)
+function R.figure(e,ox,oy,light)
   local sx,sy=(e.x-e.y)*16+ox,(e.x+e.y)*8+oy-(e.z or 0)
   if sx<-70 or sx>R.w+70 or sy<-40 or sy>R.h+110 then return end
+  if e.swingT then
+    local p=motion.poses[e.frame]
+    local step=(p.hit+.65*p.follow)*e.lunge/math.sqrt(2)
+    sx,sy=sx+(e.fx-e.fy)*step,sy+(e.fx+e.fy)*step*.5
+  end
+  if (e.flash or 0)>0 and e.pushX then
+    local back=(e.flash/motion.flash)^3
+    sx,sy=sx+e.pushX*back,sy+e.pushY*back
+  end
+  sx,sy=floor(sx+.5),floor(sy+.5)
   local a=e.ghost or e.alpha or 255
-  if e.shadow then sprite(shadows[e.shadow],sx,sy,0,0,0,floor(80*a/255)) end
+  if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
+    sprite(ids.lamplight,sx,sy,255,185,64,floor(56*min(1,light*4)))
+  end
+  if e.shadow then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*a/255)) end
   if e.ring then sprite(ids.cursor,sx,sy,e.ring[1],e.ring[2],e.ring[3],230) end
   local id,flip=e.sprite,e.flip
   if e.look then
     local d=e.dir
     if d>4 then d,flip=8-d,true end
-    id=e.look==true and R.heroBase+d*9+e.frame-1 or e.look[d*9+e.frame-1]
+    id=e.look==true and R.heroBase+e.frame-1 or e.look[d*frames+e.frame-1]
   end
   local r,gg,b=235,235,235
   if e.tint then r,gg,b=e.tint[1],e.tint[2],e.tint[3] end
-  if e.flash and e.flash>0 then r,gg,b=255,120,110 end
-  sprite(id,sx,sy-(e.lift or 0),r,gg,b,a,flip,e.scale)
+  local dx,dy=0,0
+  if e.def and (e.wind or (e.after or 0)>0) then
+    local lean=e.wind and -2*sin(math.pi*min(1,e.wind/(e.def.time*motion.wind))) or 3*(e.after/motion.recovery)^2
+    dx,dy=(e.fx-e.fy)*lean,(e.fx+e.fy)*lean*.5
+  end
+  if e.flash and e.flash>0 then
+    local t=e.flash/motion.flash
+    local kick=6.75*t*t*(1-t)
+    dx,dy=dx+(e.recoilX or 0)*kick,dy+(e.recoilY or 0)*kick-kick
+    r,gg,b=235+20*t,235-136*t,235-150*t
+  end
+  sprite(id,sx+floor(dx+.5),sy+floor(dy+.5)-(e.lift or 0),r,gg,b,a,flip,e.scale)
   if e.bar and not e.ghost then
     local y=floor(sy-(e.lift or 0)-36-(e.tall or 0))
     rect(floor(sx)-9,y,18,3,20,14,30,210) rect(floor(sx)-8,y+1,floor(16*max(0,min(1,e.bar))+.5),1,e.pet and 130 or 226,e.pet and 220 or 64,90,255)
@@ -356,8 +442,8 @@ end
 -- Fill the small light map before the scene, so that the frame changes its target only once.
 -- Return 0 for full daylight, 1 for plain dim light without lamps and 2 for a light map.
 local lampN=0
-local function lamp(x,y,l,z)
-  local sx,sy=((x-y)*16+R.ox)/4,((x+y)*8+R.oy-(z or 0)-10)/4
+local function lamp(x,y,l,z,dx)
+  local sx,sy=((x-y)*16+R.ox+(dx or 0))/4,((x+y)*8+R.oy-(z or 0)-10)/4
   local r=l[4]/4*(1+.03*sin(R.lampTime*7+x*3+y*5))
   if sx>-r and sy>-r and sx<lightW+r and sy<lightH+r then
     local p=R.lampPower/255
@@ -371,7 +457,7 @@ function R.lights(scene)
   if am[1]>.985 and am[2]>.985 and am[3]>.985 then R.lit=0 return end
   if scene.lampPower<=.02 then R.lit=1 return end
   local lights,built=World.lights,World.build
-  R.ox,R.oy=floor(R.w/2-scene.camx),floor(R.h/2-scene.camy)
+  R.ox,R.oy=floor(R.w/2-scene.camx+.5),floor(R.h/2-scene.camy+.5)
   R.lampPower,R.lampTime=scene.lampPower,scene.time
   g.setCanvas(lightMap)
   g.clear(am[1],am[2],am[3],1)
@@ -386,7 +472,14 @@ function R.lights(scene)
       local at=floor(q.y)*W+floor(q.x)
       local b=built[at]
       -- A closed building hides its lamps. Its windows still glow.
-      if b==0 or b==inside or D.things[q.id].win then lamp(q.x,q.y,q.l,World.height[at]*2) end
+      if b==0 or b==inside or D.things[q.id].win then
+        local z=World.height[at]*D.HEIGHT
+        if q.id==ghostlamp then lamp(q.x,q.y,q.l,z+12,lampOffset(at))
+        else
+          lamp(q.x,q.y,q.l,z)
+          if q.id==arch then lamp(q.x,q.y,q.l,z+51) end
+        end
+      end
     end end
   end end
   for k=1,#scene.lights do local q=scene.lights[k] lamp(q.x,q.y,q.l,q.z) end

@@ -153,7 +153,7 @@ function M.updateFishing(dt)
   local h=hero()
   local f=h.fishing
   if not f then return end
-  if h.frame>1 and h.frame<6 or h.swingT or h.roll and h.roll>0 then h.fishing=nil return end
+  if h.moving or h.swingT or h.roll and h.roll>0 then h.fishing=nil return end
   f.t=f.t-dt
   if f.t<=0 then
     if f.wait then f.wait=false f.t=.75+h.skills.fishing*.004 G.sound('bite') G.float(h,'!','ffda48') G.burst(f.x,f.y,World.z(f.x,f.y),8,200,230,255,1.2,{up=36})

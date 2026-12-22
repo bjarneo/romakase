@@ -24,6 +24,21 @@ local function strong()
 end
 local function clean() G.mobs,G.bodies,G.shots,G.zones={},{},{},{} G.spawnT=1e9 G.raidT=1e9 G.nightT=1e9 end
 
+-- The shade must change when a tree falls or grows back.
+do
+  local x,y=math.floor(P.start[1]),math.floor(P.start[2])
+  local i=World.at(x,y)
+  local old,lit=World.thing[i],World.shade[i+1]
+  World.set(x,y,'oak')
+  local shade=World.shade[i+1]
+  check('tree shade',shade<lit)
+  World.swap(x,y,'stump',1)
+  check('stump shade',World.shade[i+1]==lit)
+  World.update(2,x+2,y)
+  check('shade after regrowth',World.shade[i+1]==shade)
+  World.set(x,y,old)
+end
+
 -- Every person, arch and entrance has room for the hero.
 for i=1,#X.callings do new(i) check('calling '..i,h.hp==h.max and h.hp>40 and h.max>0 and World.clear(h.x,h.y,.26)) run(20) check('calm start '..i,h.hp==h.max) end
 new()
@@ -48,6 +63,46 @@ for i,l in ipairs(X.lords) do
 end
 
 -- Combat, armour, weapons and spells.
+local motion=require 'motion'
+check('hero poses fit the atlas',#motion.poses<=D.heroCell.columns*D.heroCell.rows)
+local strides={}
+for i=0,11 do strides[motion.walk(i/3)]=true end
+local steps=0 for _ in pairs(strides) do steps=steps+1 end
+check('walk cycle',steps==12 and motion.walk(4)==motion.walk(0))
+for _,fps in ipairs{30,60} do
+  new() strong() clean()
+  local m=G.spawn('orc',h.x+1,h.y)
+  m.hp,m.max=500,500
+  G.attack()
+  local duration,elapsed,damage,frames=h.swingT,0,0,0
+  local last=h.frame
+  while h.swingT and elapsed<duration+.1 do
+    local hp=m.hp
+    G.updateHero(1/fps,0,0)
+    elapsed=elapsed+1/fps
+    if h.frame~=last then frames=frames+1 last=h.frame end
+    if hp>m.hp then
+      damage=damage+1
+      check('contact pose at '..fps,h.frame==7 and m.flash>0 and m.recoilX>0)
+      check('contact time at '..fps,elapsed>=duration*.62 and elapsed<duration*.62+1/fps)
+    end
+  end
+  check('single hit at '..fps,damage==1 and h.cool==0 and h.frame==1)
+  check('swing poses at '..fps,frames>=18)
+  G.attack() G.updateHero(1/fps,0,0) G.dodge()
+  local hp=m.hp
+  run(1)
+  check('roll cancels attack at '..fps,not h.swingT and m.hp==hp)
+end
+new() clean()
+local orc=G.spawn('orc',h.x+1,h.y,{wind=.05,target=h})
+G.updateMob(orc,1/30)
+check('enemy downswing',orc.frame==10 and h.hp==h.max)
+G.updateMob(orc,1/30)
+check('enemy contact',orc.frame==7 and h.hp<h.max and h.recoilX<0)
+G.updateMob(orc,.1)
+check('enemy recovery',orc.frame==8)
+
 new() strong() clean()
 for id,d in pairs(X.items) do if d.kind=='weapon' then
   clean() h.gear.shield=nil h.gear.weapon=G.item(id,1,{mat='iron'}) G.recalc() h.hp=h.max h.stam=h.maxStam G.give('arrow',10)
