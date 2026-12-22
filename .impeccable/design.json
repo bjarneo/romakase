@@ -1,590 +1,365 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-21T18:14:02+00:00",
-  "title": "Design System: Romakase",
+  "generatedAt": "2026-12-22T16:37:50+00:00",
+  "title": "Design System: RomakaseOS",
   "extensions": {
     "colorMeta": {
-      "shelf": {
-        "role": "neutral",
-        "displayName": "Shelf Laminate",
-        "canonical": "oklch(93.9% 0.009 258.3)",
-        "tonalRamp": [
-          "#090b0f",
-          "#22252a",
-          "#3f4247",
-          "#5e6167",
-          "#7f8388",
-          "#a2a5ab",
-          "#c5c9cf",
-          "#ebeff5"
-        ]
-      },
-      "shelf-deep": {
-        "role": "neutral",
-        "displayName": "Deep Shelf",
-        "canonical": "oklch(90.8% 0.014 258.3)",
-        "tonalRamp": [
-          "#080b11",
-          "#21252c",
-          "#3e424a",
-          "#5c6269",
-          "#7d838b",
-          "#a0a5ae",
-          "#c4cad2",
-          "#e9eff8"
-        ]
-      },
-      "board": {
-        "role": "neutral",
-        "displayName": "Steel Board",
-        "canonical": "oklch(85.1% 0.019 255.5)",
-        "tonalRamp": [
-          "#060b13",
-          "#1f262f",
-          "#3b434c",
-          "#5a626c",
-          "#7b838e",
-          "#9da6b1",
-          "#c1cad6",
-          "#e6effc"
-        ]
-      },
-      "board-edge": {
-        "role": "neutral",
-        "displayName": "Board Lip",
-        "canonical": "oklch(67.1% 0.034 261.7)",
-        "tonalRamp": [
-          "#080b11",
-          "#1f2531",
-          "#384254",
-          "#576275",
-          "#778397",
-          "#99a6bb",
-          "#bdcadf",
-          "#e6effe"
-        ]
-      },
-      "paper": {
-        "role": "neutral",
-        "displayName": "Paper",
-        "canonical": "oklch(99.1% 0.003 264.5)",
-        "tonalRamp": [
-          "#0b0b0c",
-          "#242526",
-          "#414243",
-          "#606163",
-          "#818284",
-          "#a4a5a7",
-          "#c8c9cb",
-          "#edeef0"
-        ]
-      },
-      "ink": {
-        "role": "primary",
-        "displayName": "Navy Process Ink",
-        "canonical": "oklch(23.2% 0.062 272.7)",
-        "tonalRamp": [
-          "#080a16",
-          "#1e233a",
-          "#374063",
-          "#555f85",
-          "#7680a8",
-          "#98a3cd",
-          "#bcc7f1",
-          "#e5edff"
-        ]
-      },
-      "ink-2": {
-        "role": "neutral",
-        "displayName": "Second Ink",
-        "canonical": "oklch(42.8% 0.059 272.6)",
-        "tonalRamp": [
-          "#080a15",
-          "#1e2439",
-          "#374062",
-          "#565f83",
-          "#7680a7",
-          "#98a3cb",
-          "#bcc7f0",
-          "#e5edff"
-        ]
-      },
-      "sticker": {
-        "role": "primary",
-        "displayName": "Sticker Yellow",
-        "canonical": "oklch(87.9% 0.162 90.9)",
-        "tonalRamp": [
-          "#150800",
-          "#3a1f00",
-          "#623800",
-          "#835900",
-          "#a77c00",
-          "#cb9f00",
-          "#efc434",
-          "#ffec99"
-        ]
-      },
-      "link": {
-        "role": "secondary",
-        "displayName": "Catalogue Blue",
-        "canonical": "oklch(46.1% 0.197 266.0)",
-        "tonalRamp": [
-          "#01052c",
-          "#071767",
-          "#122ca8",
-          "#2c52cf",
-          "#4a77f7",
-          "#6a9cff",
-          "#8ec2ff",
-          "#c5edff"
-        ]
-      },
       "scheme-bg": {
-        "role": "secondary",
+        "role": "primary",
         "displayName": "Scheme Ground, live",
-        "canonical": "oklch(22.6% 0.021 280.5)",
+        "canonical": "oklch(20.7% 0.051 253.3)",
         "tonalRamp": [
-          "#0a0b0f",
-          "#23242c",
-          "#40414d",
-          "#5f606e",
-          "#80818f",
-          "#a2a4b3",
-          "#c6c8d7",
-          "#eceef8"
+          "#030c18",
+          "#192738",
+          "#35465c",
+          "#526882",
+          "#768ba5",
+          "#9cb0c8",
+          "#c5d6eb",
+          "#e4f4ff"
         ]
       },
       "scheme-fg": {
-        "role": "secondary",
-        "displayName": "Scheme Text, live",
-        "canonical": "oklch(76.7% 0.054 275.5)",
+        "role": "primary",
+        "displayName": "Scheme Ink, live",
+        "canonical": "oklch(90.4% 0.069 82.7)",
         "tonalRamp": [
-          "#090a14",
-          "#202337",
-          "#3a405f",
-          "#585f80",
-          "#7980a3",
-          "#9ba3c7",
-          "#bfc7ec",
-          "#e7edff"
+          "#130900",
+          "#322405",
+          "#54421e",
+          "#796338",
+          "#9c865d",
+          "#bfab87",
+          "#e3d2b2",
+          "#fff0d4"
         ]
       },
       "scheme-bright-fg": {
-        "role": "secondary",
-        "displayName": "Scheme Bright Text, live",
-        "canonical": "oklch(84.6% 0.061 274.8)",
+        "role": "neutral",
+        "displayName": "Scheme Bright Ink, live",
+        "canonical": "oklch(90.4% 0.069 82.7)",
         "tonalRamp": [
-          "#080a15",
-          "#1f233a",
-          "#383f62",
-          "#575f84",
-          "#7780a7",
-          "#99a3cc",
-          "#bdc7f1",
-          "#e6edff"
+          "#130900",
+          "#322405",
+          "#54421e",
+          "#796338",
+          "#9c865d",
+          "#bfab87",
+          "#e3d2b2",
+          "#fff0d4"
         ]
       },
       "scheme-dark-fg": {
-        "role": "secondary",
-        "displayName": "Scheme Dark Text, live",
-        "canonical": "oklch(49.6% 0.068 274.4)",
+        "role": "neutral",
+        "displayName": "Scheme Dark Ink, live",
+        "canonical": "oklch(59.9% 0.078 189.7)",
         "tonalRamp": [
-          "#080a17",
-          "#1e233c",
-          "#373f66",
-          "#555e88",
-          "#7680ac",
-          "#98a2d0",
-          "#bcc7f5",
-          "#e5edff"
+          "#00110f",
+          "#002f2c",
+          "#04504d",
+          "#25746f",
+          "#509793",
+          "#7fbbb6",
+          "#ade0dc",
+          "#cffcf8"
         ]
       },
       "scheme-muted": {
-        "role": "secondary",
+        "role": "neutral",
         "displayName": "Scheme Muted, live",
-        "canonical": "oklch(40.9% 0.055 274.3)",
+        "canonical": "oklch(49.2% 0.068 213.0)",
         "tonalRamp": [
-          "#080a14",
-          "#1f2438",
-          "#39405f",
-          "#575f81",
-          "#7880a4",
-          "#9aa3c8",
-          "#bec7ec",
-          "#e7edff"
+          "#000f15",
+          "#002c35",
+          "#184d57",
+          "#33707c",
+          "#5a93a0",
+          "#86b8c3",
+          "#b2dde7",
+          "#d4faff"
         ]
       },
       "scheme-accent": {
         "role": "secondary",
         "displayName": "Scheme Accent, live",
-        "canonical": "oklch(71.9% 0.132 264.2)",
+        "canonical": "oklch(80.1% 0.126 58.4)",
         "tonalRamp": [
-          "#020921",
-          "#0d2151",
-          "#1c3b87",
-          "#3a5dab",
-          "#597fd1",
-          "#7ba3f8",
-          "#9fc8ff",
-          "#d1efff"
+          "#1f0100",
+          "#441800",
+          "#6b3400",
+          "#96530f",
+          "#ba7740",
+          "#dc9f70",
+          "#fec89f",
+          "#ffe7c3"
         ]
       },
       "scheme-selection": {
-        "role": "secondary",
+        "role": "neutral",
         "displayName": "Scheme Selection, live",
-        "canonical": "oklch(30.6% 0.037 273.2)",
+        "canonical": "oklch(39.3% 0.061 214.5)",
         "tonalRamp": [
-          "#090b11",
-          "#212432",
-          "#3b4156",
-          "#5a6077",
-          "#7b8199",
-          "#9da4bd",
-          "#c1c8e1",
-          "#e9eeff"
+          "#000f15",
+          "#042c34",
+          "#1f4c56",
+          "#3b6f7b",
+          "#60929e",
+          "#8bb6c1",
+          "#b6dce5",
+          "#d8f9ff"
         ]
       },
-      "spot-thornkeep": {
+      "night": {
         "role": "tertiary",
-        "displayName": "Thornkeep Green",
-        "canonical": "oklch(83.1% 0.167 132.9)",
+        "displayName": "Night",
+        "canonical": "oklch(20.7% 0.051 253.3)",
         "tonalRamp": [
-          "#011000",
-          "#082f00",
-          "#155100",
-          "#377300",
-          "#58960e",
-          "#7aba41",
-          "#9fdf6b",
-          "#d2ffb2"
+          "#030c18",
+          "#192738",
+          "#35465c",
+          "#526882",
+          "#768ba5",
+          "#9cb0c8",
+          "#c5d6eb",
+          "#e4f4ff"
         ]
       },
-      "spot-omarchy-dash": {
+      "cream": {
         "role": "tertiary",
-        "displayName": "Omarchy Dash Violet",
-        "canonical": "oklch(75.1% 0.134 299.5)",
+        "displayName": "Cream",
+        "canonical": "oklch(90.4% 0.069 82.7)",
         "tonalRamp": [
-          "#0f051e",
-          "#2d164b",
-          "#4e2b7d",
-          "#6d4ca1",
-          "#8f6ec7",
-          "#b291ed",
-          "#d6b5ff",
-          "#f7e2ff"
+          "#130900",
+          "#322405",
+          "#54421e",
+          "#796338",
+          "#9c865d",
+          "#bfab87",
+          "#e3d2b2",
+          "#fff0d4"
         ]
       },
-      "spot-lava-chicken": {
+      "lamp": {
         "role": "tertiary",
-        "displayName": "Lava Chicken Yolk",
-        "canonical": "oklch(86.1% 0.159 86.4)",
+        "displayName": "Lamp",
+        "canonical": "oklch(80.1% 0.126 58.4)",
         "tonalRamp": [
-          "#160700",
-          "#3c1d00",
-          "#663500",
-          "#885600",
-          "#ac7800",
-          "#d09c00",
-          "#f5c139",
-          "#ffea9a"
+          "#1f0100",
+          "#441800",
+          "#6b3400",
+          "#96530f",
+          "#ba7740",
+          "#dc9f70",
+          "#fec89f",
+          "#ffe7c3"
         ]
       },
-      "spot-neon-drift": {
+      "sky-top": {
         "role": "tertiary",
-        "displayName": "Neon Drift Cyan",
-        "canonical": "oklch(87.6% 0.119 193.9)",
+        "displayName": "Sky, top",
+        "canonical": "oklch(20.4% 0.079 263.5)",
         "tonalRamp": [
-          "#001111",
-          "#003031",
-          "#005354",
-          "#007575",
-          "#009897",
-          "#1cbcbb",
-          "#5be1df",
-          "#aefffe"
+          "#030a1f",
+          "#182542",
+          "#324469",
+          "#4f6692",
+          "#7289b6",
+          "#99aed7",
+          "#c2d5f8",
+          "#e2f2ff"
         ]
       },
-      "spot-maki-stack": {
+      "sky": {
         "role": "tertiary",
-        "displayName": "Maki Stack Red",
-        "canonical": "oklch(65.8% 0.204 15.0)",
+        "displayName": "Sky",
+        "canonical": "oklch(29.0% 0.107 260.8)",
         "tonalRamp": [
-          "#240002",
-          "#57000c",
-          "#90001b",
-          "#b8003a",
-          "#e23859",
-          "#ff617b",
-          "#ff8b9f",
-          "#ffc8d1"
+          "#000825",
+          "#0f254b",
+          "#284474",
+          "#4365a0",
+          "#6789c5",
+          "#8fafe4",
+          "#b9d6ff",
+          "#daf3ff"
         ]
       },
-      "spot-duel-tanks": {
+      "dark-room": {
         "role": "tertiary",
-        "displayName": "Duel Tanks Orange",
-        "canonical": "oklch(76.6% 0.149 46.0)",
+        "displayName": "Dark Room",
+        "canonical": "oklch(17.1% 0.043 260.5)",
         "tonalRamp": [
-          "#1d0200",
-          "#4a0900",
-          "#7c1700",
-          "#a13d00",
-          "#c86027",
-          "#ef844e",
-          "#ffaa75",
-          "#ffdab6"
+          "#060b16",
+          "#1e2736",
+          "#3a4559",
+          "#59677e",
+          "#7c8aa2",
+          "#a2afc4",
+          "#c9d5e8",
+          "#e8f3ff"
+        ]
+      },
+      "wet-street": {
+        "role": "tertiary",
+        "displayName": "Wet Street",
+        "canonical": "oklch(19.2% 0.052 256.5)",
+        "tonalRamp": [
+          "#040b18",
+          "#1a2739",
+          "#36465c",
+          "#546783",
+          "#778ba6",
+          "#9db0c9",
+          "#c6d6ec",
+          "#e5f3ff"
         ]
       }
     },
     "typographyMeta": {
       "display": {
         "displayName": "Display",
-        "purpose": "The hero h1 and the closing line. Archivo 900 at 108% width. The closing line goes up to 104px at 118% width."
+        "purpose": "The hero h1. It stays on one line."
       },
       "headline": {
         "displayName": "Headline",
-        "purpose": "Section headings. Archivo 900 at 116% width, balanced across 2 lines."
+        "purpose": "Section headings."
       },
       "title": {
         "displayName": "Title",
-        "purpose": "Install steps, the handheld card and the box back titles. Box back titles are uppercase at 118% width."
+        "purpose": "Subheadings."
+      },
+      "button": {
+        "displayName": "Button",
+        "purpose": "Main buttons. Smaller controls use 24px to 28px."
       },
       "body": {
         "displayName": "Body",
-        "purpose": "Running copy at 18px and 100% width. Ledes are 18px to 20px in ink-2."
-      },
-      "label": {
-        "displayName": "Label",
-        "purpose": "Uppercase list labels, the table header and the footer headings. A label names the list or table under it."
-      },
-      "spine": {
-        "displayName": "Spine",
-        "purpose": "Uppercase game names set vertically on the spines, at 70% width. The price and the sticker headline use 72% to 80%."
+        "purpose": "Running text."
       },
       "mono": {
         "displayName": "Mono",
-        "purpose": "JetBrains Mono for commands, inline code, keycaps, barcode digits, the price tag spec line and the fine print."
+        "purpose": "Commands and inline code, without ligatures."
       }
     },
-    "shadows": [
-      {
-        "name": "box-contact",
-        "value": "blurred ellipse, color-mix(in oklab, var(--ink) 55%, transparent), filter: blur(calc(var(--bw) * 0.028))",
-        "purpose": "Under each 3D box, offset away from the light."
-      },
-      {
-        "name": "board-contact",
-        "value": "0 14px 20px -12px color-mix(in oklab, var(--ink) 50%, transparent)",
-        "purpose": "Under the front lip of each shelf board."
-      },
-      {
-        "name": "paper-lift",
-        "value": "0 22px 40px -26px color-mix(in oklab, var(--ink) 55%, transparent)",
-        "purpose": "Insert cards, the controls card and the price tag."
-      },
-      {
-        "name": "printed-object-lift",
-        "value": "0 30px 50px -30px color-mix(in oklab, var(--ink) 70%, transparent)",
-        "purpose": "The Romakase box back and the game box backs."
-      },
-      {
-        "name": "hover-lift",
-        "value": "0 10px 18px -8px color-mix(in oklab, var(--ink) 55%, transparent)",
-        "purpose": "The primary tag button and the swatches on hover."
-      }
-    ],
+    "shadows": [],
     "motion": [
       {
-        "name": "ease-out",
-        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
-        "purpose": "Colour changes on hover, 160ms. Scheme re-ink, 400ms. The box back slide-in, 520ms."
+        "name": "sprite-hover",
+        "value": "transform 0.12s steps(2)",
+        "purpose": "Buttons move up 4px on hover and down 2px on a press."
       },
       {
-        "name": "spring",
-        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
-        "purpose": "An exponential ease-out with no overshoot, despite the name. Hover lifts, 420ms to 520ms. The box turn, 900ms."
+        "name": "pop",
+        "value": "0.28s steps(4)",
+        "purpose": "A new chip and the sound of the cat drop 14px."
       },
       {
-        "name": "spring-soft",
-        "value": "cubic-bezier(0.3, 1.1, 0.5, 1)",
-        "purpose": "The damped spring. Only the box pull uses it, 820ms."
+        "name": "band",
+        "value": "flex-grow 0.42s cubic-bezier(0.2, 0.8, 0.2, 1)",
+        "purpose": "The selected slice grows."
       },
       {
         "name": "reduced-motion",
-        "value": "@media (prefers-reduced-motion: reduce) { transition-duration: 0ms; animation-duration: 0ms }",
-        "purpose": "Turns off the ease-out and the spring. The game shelf skips the pull."
+        "value": "@media (prefers-reduced-motion: reduce) { transition-duration: 0ms; animation: none }",
+        "purpose": "Stops every animation. The rain is a still picture."
       }
     ],
     "breakpoints": [
       {
-        "name": "page-lg",
-        "value": "1100px"
-      },
-      {
-        "name": "page-md",
-        "value": "900px"
-      },
-      {
-        "name": "page-sm",
-        "value": "640px"
-      },
-      {
-        "name": "shelf-sm",
-        "value": "560px"
+        "name": "page",
+        "value": "760px"
       }
     ]
   },
   "components": [
     {
-      "name": "Primary Tag Button",
+      "name": "Solid Button",
       "kind": "button",
-      "refersTo": "tag-btn-primary",
-      "description": "Sticker Yellow shop label for the primary action, such as Try in browser.",
-      "html": "<a class=\"ds-tag ds-tag-primary\" href=\"#\">Try in browser <svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></a>",
-      "css": ".ds-tag { display: inline-flex; align-items: center; justify-content: center; gap: 0.55em; min-height: 56px; padding: 0 26px; font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; font-size: 17px; font-weight: 800; font-stretch: 112%; letter-spacing: 0.01em; line-height: 1; text-decoration: none; white-space: nowrap; border: 2px solid #141a3a; transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 420ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-tag svg { width: 1.15em; height: 1.15em; } .ds-tag-primary { background: #ffd23f; color: #141a3a; box-shadow: 0 6px 14px -6px color-mix(in oklab, #141a3a 55%, transparent); } .ds-tag-primary:hover { transform: translateY(-2px); box-shadow: 0 10px 18px -8px color-mix(in oklab, #141a3a 55%, transparent); } .ds-tag:focus-visible { outline: 3px solid #2448c4; outline-offset: 3px; }"
+      "refersTo": "cta-solid",
+      "description": "The primary action on a night surface.",
+      "html": "<a class=\"ds-cta\" href=\"#\">Play in your browser</a>",
+      "css": ".ds-cta { display: inline-flex; align-items: center; min-height: 60px; padding: 0 28px; font-family: 'Jersey 15', 'Archivo Variable', sans-serif; font-weight: 400; line-height: 1; font-size: 30px; text-decoration: none; transition: transform 0.12s steps(2); border: 3px solid #faa968; background: #faa968; color: #05182e; } .ds-cta:hover { transform: translateY(-4px); } .ds-cta:active { transform: translateY(2px); } .ds-cta:focus-visible { outline: 3px solid #faa968; outline-offset: 4px; }"
     },
     {
-      "name": "Line Tag Button",
+      "name": "Line Button",
       "kind": "button",
-      "refersTo": "tag-btn-line",
-      "description": "Paper shop label for secondary actions, such as Download for PC.",
-      "html": "<a class=\"ds-tag-line\" href=\"#\">Download for PC</a>",
-      "css": ".ds-tag-line { display: inline-flex; align-items: center; min-height: 56px; padding: 0 26px; font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; font-size: 17px; font-weight: 800; font-stretch: 112%; line-height: 1; text-decoration: none; background: #fbfcfe; color: #141a3a; border: 2px solid #141a3a; transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), color 160ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-tag-line:hover { background: #141a3a; color: #fff; } .ds-tag-line:focus-visible { outline: 3px solid #2448c4; outline-offset: 3px; }"
+      "refersTo": "cta-line",
+      "description": "The second action on a night surface.",
+      "html": "<a class=\"ds-cta-line\" href=\"#\">Download for PC</a>",
+      "css": ".ds-cta-line { display: inline-flex; align-items: center; min-height: 60px; padding: 0 28px; font-family: 'Jersey 15', 'Archivo Variable', sans-serif; font-weight: 400; line-height: 1; font-size: 30px; text-decoration: none; transition: transform 0.12s steps(2); border: 3px solid #f6dcac; background: #05182e; color: #f6dcac; } .ds-cta-line:hover { transform: translateY(-4px); } .ds-cta-line:active { transform: translateY(2px); } .ds-cta-line:focus-visible { outline: 3px solid #faa968; outline-offset: 4px; }"
     },
     {
-      "name": "Ink Link",
+      "name": "Keycap",
       "kind": "custom",
-      "refersTo": "ink-link",
-      "description": "Inline link on the shelf.",
-      "html": "<a class=\"ds-ink-link\" href=\"#\">Handheld setup</a>",
-      "css": ".ds-ink-link { font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; color: #2448c4; font-weight: 650; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.22em; text-decoration-color: color-mix(in oklab, #2448c4 45%, transparent); } .ds-ink-link:hover { color: #141a3a; text-decoration-color: currentColor; } .ds-ink-link:focus-visible { outline: 3px solid #2448c4; outline-offset: 3px; }"
+      "refersTo": "keycap",
+      "description": "One button of the gamepad.",
+      "html": "<span class=\"ds-key\">START</span>",
+      "css": ".ds-key { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 56px; height: 52px; padding: 0 14px; border-bottom: 5px solid #041121; background: #134e5a; color: #f6dcac; font-family: 'Jersey 15', 'Archivo Variable', sans-serif; font-weight: 400; line-height: 1; font-size: 30px; }"
     },
     {
-      "name": "Shop Sticker",
+      "name": "Menu Row",
       "kind": "custom",
-      "refersTo": "sticker",
-      "description": "The round yellow sticker on the Romakase box. It is the Try in browser link.",
-      "html": "<a class=\"ds-sticker\" href=\"#\"><span class=\"ds-sticker-big\">Play the demo</span><span>in your browser</span></a>",
-      "css": ".ds-sticker { display: grid; place-content: center; justify-items: center; gap: 0.25em; width: 160px; aspect-ratio: 1; border-radius: 50%; padding: 0.6em; text-align: center; background: #ffd23f; color: #141a3a; font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; font-size: 19px; font-weight: 600; line-height: 1; text-decoration: none; box-shadow: inset 0 0 0 4px color-mix(in oklab, #ffd23f 70%, white), 0 5px 12px color-mix(in oklab, #141a3a 45%, transparent); transform: rotate(-11deg); transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-sticker:hover { transform: rotate(-5deg) scale(1.06); } .ds-sticker:focus-visible { outline: 3px solid #141a3a; outline-offset: 4px; } .ds-sticker-big { font-size: 1.45em; font-weight: 900; font-stretch: 72%; text-transform: uppercase; line-height: 0.95; max-width: 5.4em; }"
-    },
-    {
-      "name": "Game Spine",
-      "kind": "chip",
-      "refersTo": "spine",
-      "description": "A game box spine on the shelf. Selection is position plus a doubled outline.",
-      "html": "<div class=\"ds-spines\"><button class=\"ds-spine\" style=\"--spot:#9cde66\" aria-selected=\"false\"><span>Thornkeep</span></button><button class=\"ds-spine\" style=\"--spot:#ffc93c\" aria-selected=\"true\"><span>Lava Chicken</span></button><button class=\"ds-spine\" style=\"--spot:#65efed\" aria-selected=\"false\"><span>Neon Drift</span></button></div>",
-      "css": ".ds-spines { display: flex; align-items: flex-end; gap: 6px; padding-top: 32px; border-bottom: 16px solid #8a96ab; } .ds-spine { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 56px; height: 200px; padding: 12px 0; border: 0; background: var(--spot); color: #141a3a; box-shadow: inset -6px 0 0 color-mix(in oklab, var(--spot) 82%, black), 0 6px 10px -6px color-mix(in oklab, #141a3a 60%, transparent); cursor: pointer; transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-spine span { writing-mode: vertical-rl; font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; font-size: 20px; font-weight: 900; font-stretch: 70%; letter-spacing: 0.02em; line-height: 1; text-transform: uppercase; white-space: nowrap; } .ds-spine:hover { transform: translateY(-8px); } .ds-spine[aria-selected='true'] { transform: translateY(-22px); outline: 6px double #141a3a; outline-offset: 4px; } .ds-spine:focus-visible { outline: 3px solid #2448c4; outline-offset: 3px; }"
-    },
-    {
-      "name": "Insert Card",
-      "kind": "card",
-      "refersTo": "insert-card",
-      "description": "Paper insert with a perforated stub, a fold crease and a yellow step disc.",
-      "html": "<div class=\"ds-insert\"><h3><span class=\"ds-step-n\">1</span>Download</h3><p>Get the image from the latest release on GitHub.</p></div>",
-      "css": ".ds-insert { position: relative; padding: 28px 32px 28px 62px; background: #fbfcfe; color: #141a3a; font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; font-size: 17px; box-shadow: 0 1px 0 color-mix(in oklab, #141a3a 12%, transparent), 0 24px 40px -26px color-mix(in oklab, #141a3a 60%, transparent); } .ds-insert::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 30px; background: color-mix(in oklab, #141a3a 5%, #fbfcfe); border-right: 2px dotted color-mix(in oklab, #141a3a 35%, transparent); } .ds-insert h3 { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; font-size: 24px; font-weight: 900; font-stretch: 112%; line-height: 1.1; } .ds-step-n { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: #ffd23f; border: 2px solid #141a3a; font-size: 18px; font-stretch: 90%; }"
-    },
-    {
-      "name": "Game Box Back",
-      "kind": "card",
-      "refersTo": "box-back",
-      "description": "The back of a pulled game box, printed in ink with the game's spot colour.",
-      "html": "<div class=\"ds-back\" style=\"--spot:#ffc93c\"><h3>Lava Chicken</h3><p>Fight across eight wild worlds.</p><h4>Eight wild worlds</h4><a href=\"#\">Read the source of Lava Chicken</a></div>",
-      "css": ".ds-back { padding: 32px; background: #141a3a; color: #d8ddf0; border-top: 8px solid var(--spot); font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; font-size: 17px; box-shadow: 0 18px 34px -18px color-mix(in oklab, #141a3a 70%, transparent); } .ds-back h3 { margin: 0; font-size: 40px; font-weight: 900; font-stretch: 118%; text-transform: uppercase; line-height: 1; color: #fff; } .ds-back h4 { margin: 20px 0 8px; font-size: 13px; font-weight: 800; font-stretch: 112%; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; } .ds-back a { font-weight: 700; color: #fff; text-decoration: underline; text-decoration-color: var(--spot); text-underline-offset: 0.2em; } .ds-back a:hover { color: var(--spot); } .ds-back a:focus-visible { outline: 3px solid var(--spot); outline-offset: 3px; }"
-    },
-    {
-      "name": "Shelf Board",
-      "kind": "custom",
-      "refersTo": "shelf-board",
-      "description": "Steel shelf board with a lit top face, a darker lip and a soft contact shadow.",
-      "html": "<div class=\"ds-board\"></div>",
-      "css": ".ds-board { position: relative; height: 42px; } .ds-board::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 26px; background: linear-gradient(#dce2ea, #bac4d1 85%); box-shadow: inset 0 1px 0 #f2f5f9; } .ds-board::after { content: ''; position: absolute; left: 0; right: 0; top: 26px; height: 16px; background: #8a96ab; box-shadow: inset 0 1px 0 #aab4c4, inset 0 -2px 0 color-mix(in oklab, #8a96ab 70%, black), 0 14px 20px -12px color-mix(in oklab, #141a3a 50%, transparent); }"
-    },
-    {
-      "name": "Masthead",
-      "kind": "nav",
-      "refersTo": "masthead",
-      "description": "The navy shop header strip with the wordmark and the section links.",
-      "html": "<nav class=\"ds-mast\"><strong>ROMAKASE</strong><a href=\"#\">Games</a><a href=\"#\">Install</a><a href=\"#\">Handhelds</a><a href=\"#\">Make a game</a><a href=\"#\">GitHub</a></nav>",
-      "css": ".ds-mast { display: flex; align-items: center; gap: 32px; height: 64px; padding: 0 20px; background: #141a3a; color: #e3e7f5; font-family: 'Archivo Variable', 'Archivo', system-ui, sans-serif; font-size: 15px; font-weight: 700; font-stretch: 108%; } .ds-mast strong { margin-right: auto; font-weight: 900; font-stretch: 125%; } .ds-mast a { color: inherit; text-decoration: none; } .ds-mast a:hover { color: #ffd23f; } .ds-mast a:focus-visible { outline: 3px solid #ffd23f; outline-offset: 3px; }"
+      "refersTo": "dish-selected",
+      "description": "A selected game on the paper menu.",
+      "html": "<button class=\"ds-dish\" type=\"button\" aria-pressed=\"true\"><span>Thornkeep</span><span>Open world RPG</span></button>",
+      "css": ".ds-dish { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 72px; padding: 6px 16px; border: 0; background: #05182e; color: #f6dcac; font-family: 'Jersey 15', 'Archivo Variable', sans-serif; font-weight: 400; line-height: 1; font-size: 46px; text-align: left; } .ds-dish span + span { font-family: 'Archivo Variable', system-ui, sans-serif; font-size: 16px; font-weight: 600; }"
     }
   ],
   "narrative": {
-    "northStar": "The Boxed Release",
-    "overview": "The landing page is a lit shop shelf. Romakase stands boxed at the front of the shelf, and its six original games stand spine-out beside it. The visitor pulls a box and reads its back. Every surface is a printed object: a box, a box back, an insert card, a price tag or a sticker.\n\nThe shop has two inks. The shelf, the paper and the type use a fixed navy process ink on a pale cool ground. The Romakase box uses the seven live scheme roles, so the 12 Omarchy colour schemes re-ink the box front, the spine and the printed box back in `#inside`. Each game box prints in one spot colour from its own art.\n\nHierarchy comes from box size and position. The Romakase box is the largest object on screen. The game boxes are smaller, and the blank seventh box is a dashed outline. The page rejects the dark product hero with a screenshot beside a headline, and it rejects the feature-card grid.",
+    "northStar": "The Sushi Bar at Night",
+    "overview": "The landing page starts in front of a small sushi bar in the rain. The visitor sits down, picks a console, reads the menu and leaves along the wet street. The page uses the art, the font and the colour schemes of the launcher, so the website and the TV look like one product. The page has two kinds of surface. Scheme surfaces print with the live scheme tokens, and the 12 swatches re-ink them. Night surfaces show art, so their colours stay the same. These are the hero, the hardware section and the footer. Hierarchy comes from very large pixel type and from full-width art. The page has no cards, no rounded corners and no soft shadows.",
     "keyCharacteristics": [
-      "Pale cool shelf ground, navy ink, white paper.",
-      "Real 3D boxes on steel shelf boards, with soft contact shadows.",
-      "One spot colour per game box. Live scheme ink on the Romakase box.",
-      "Archivo with the width axis. Extended for bands and headings, condensed for spines.",
-      "JetBrains Mono only for code, fine print and data.",
-      "Selection by position plus a doubled outline.",
-      "Ease-out for hover and turn. A damped spring only for the box pull."
+      "Full-width pixel art in the hero, with rain, lantern light and a cat that reacts to a click.",
+      "Jersey 15 at a very large size for headings. Archivo for text. JetBrains Mono for code.",
+      "Retro 82 as the default scheme, and 12 schemes that re-ink the page.",
+      "Dark sections and paper sections that alternate. Paper swaps the ground and the ink.",
+      "3px rules and 3px borders.",
+      "Controls that behave like the launcher: a skewed system band with arrow keys."
     ],
     "rules": [
       {
-        "name": "The Two Inks Rule",
-        "body": "The shop prints with `ink` on `shelf` and `paper`. The Romakase box prints only with scheme roles. Never ink the Romakase box with a shop token or a fixed hex value, or a scheme swap stops at its edge.",
+        "name": "The Two Surfaces Rule",
+        "body": "A scheme surface uses scheme tokens only. A night surface uses night colours only. Do not mix them in one section.",
         "section": "colors"
       },
       {
-        "name": "The One Spot Rule",
-        "body": "Each game box gets one spot colour and no second accent. The spot colours belong to the games. Do not use them on shop surfaces.",
+        "name": "The Paper Rule",
+        "body": "A paper section swaps `--bg` and `--fg`. It adds no new colour.",
         "section": "colors"
       },
       {
-        "name": "The Sticker Rule",
-        "body": "Sticker Yellow marks the primary action. Do not use it as a section fill or as decoration.",
+        "name": "The One Accent Rule",
+        "body": "`--accent` marks the selected item, the primary action and links. Do not use it as a section fill.",
         "section": "colors"
       },
       {
-        "name": "The Width Axis Rule",
-        "body": "Width carries the role. Bands, headings, labels and buttons use 105% to 125%. Body copy uses 100%. Spines, the price and the sticker headline use 70% to 80%.",
+        "name": "The Pixel Font Rule",
+        "body": "Jersey 15 has one weight. Set it at `font-weight: 400`, because a browser smears a false bold. Do not set it below 23px.",
         "section": "typography"
       },
       {
-        "name": "The Fine Print Rule",
-        "body": "JetBrains Mono sets code, fine print and data only. It never sets a heading, a button or a paragraph of copy.",
-        "section": "typography"
+        "name": "The Sprite Rule",
+        "body": "Small movements use `steps()`. Only the system band moves smoothly, because the launcher does the same.",
+        "section": "motion"
       },
       {
-        "name": "The Lit Shelf Rule",
-        "body": "Every shadow is soft, falls downward and uses a negative spread tinted with ink. A shadow tells the visitor that an object stands in light on a shelf. Hard offset shadows are not part of this world.",
-        "section": "elevation"
-      },
-      {
-        "name": "The Square Cut Rule",
-        "body": "A surface is square unless it is a sticker, a disc or a keycap.",
-        "section": "shapes"
-      },
-      {
-        "name": "The Doubled Outline Rule",
-        "body": "Show selection by position plus a doubled outline, never by colour alone. The selected spine rises 22px and gets a 6px double ink outline. The pressed swatch and the selected capture tab get a double outline.",
-        "section": "components"
-      },
-      {
-        "name": "The Pull Rule",
-        "body": "Hover and turn use exponential ease-out: `--ease-out` for colour, `--spring` for movement. Only the box pull uses the damped spring `--spring-soft`. Under `prefers-reduced-motion` both are off, and the pull does not animate.",
-        "section": "components"
+        "name": "The Still Rule",
+        "body": "Under `prefers-reduced-motion`, the rain is a still picture, and no animation or transition runs.",
+        "section": "motion"
       }
     ],
     "dos": [
-      "Do ink the Romakase box, its spine and its box back with scheme roles and `color-mix()` steps of them, so all 12 schemes re-ink it.",
-      "Do give each game box one spot colour from its own art.",
-      "Do stand every box on a steel shelf board.",
-      "Do set the Archivo width for the role: extended for bands and headings, condensed for spines.",
-      "Do show uncropped plates and real captures, and keep pixel art at `image-rendering: pixelated`.",
-      "Do mark selection with position plus a doubled outline.",
-      "Do turn off the ease-out and the spring under `prefers-reduced-motion`."
+      "Do use the scenes from `packages/romakase-theme/art/scenes` and real captures from the games.",
+      "Do keep game captures at `image-rendering: pixelated`.",
+      "Do mark a selection with size, a border or swapped ink, and with `aria-pressed`.",
+      "Do check a new section in 3 schemes: Retro 82, Tokyo Night and Kanagawa.",
+      "Do compare facts on the page with `README.md`."
     ],
     "donts": [
-      "Don't ink the Romakase box with shop tokens or fixed hex values.",
-      "Don't give a game box a second accent, or use a spot colour on a shop surface.",
-      "Don't set headings, buttons or copy in JetBrains Mono.",
-      "Don't use the damped spring `--spring-soft` for hover. It belongs to the box pull.",
-      "Don't round cards, boxes or buttons.",
-      "Don't use hard offset shadows.",
-      "Don't add eyebrow or kicker labels above headings.",
-      "Don't show colour as the only sign of selection.",
-      "Don't put screenshots in fake device mockups.",
+      "Don't use a fixed hex value on a scheme surface.",
+      "Don't set body text or code in Jersey 15.",
+      "Don't round corners, or add soft shadows or card grids.",
+      "Don't add labels above headings.",
       "Don't show ROMs, BIOS files or invented game data."
     ]
   }

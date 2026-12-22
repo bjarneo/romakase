@@ -1,0 +1,34 @@
+---
+// The ROMAKASE cartridge logo. It prints with the active scheme, as in the
+// launcher. A parent can set --logo-shell and the other inks to fix a colour.
+interface Props {
+  class?: string;
+  /** Accessible name. Leave it out when the parent link has a label. */
+  label?: string;
+}
+const { class: cls = '', label } = Astro.props;
+---
+<svg
+  class:list={['logo', cls]}
+  viewBox="3 3 104 32"
+  shape-rendering="crispEdges"
+  role={label ? 'img' : undefined}
+  aria-label={label}
+  aria-hidden={label ? undefined : 'true'}
+  focusable="false"
+>
+  <path class="logo-neck" d="M6 29h1v3h-1zM6 28h98v1h-98zM9 29h1v3h-1zM12 29h1v3h-1zM15 29h1v3h-1zM18 29h1v3h-1zM21 29h1v3h-1zM24 29h1v3h-1zM27 29h1v3h-1zM30 29h1v3h-1zM33 29h1v3h-1zM36 29h1v3h-1zM39 29h1v3h-1zM42 29h1v3h-1zM45 29h1v3h-1zM48 29h1v3h-1zM51 29h1v3h-1zM54 29h1v3h-1zM57 29h1v3h-1zM60 29h1v3h-1zM63 29h1v3h-1zM66 29h1v3h-1zM69 29h1v3h-1zM72 29h1v3h-1zM75 29h1v3h-1zM78 29h1v3h-1zM81 29h1v3h-1zM84 29h1v3h-1zM87 29h1v3h-1zM90 29h1v3h-1zM93 29h1v3h-1zM96 29h1v3h-1zM99 29h1v3h-1zM102 29h2v3h-2z" />
+  <path class="logo-label" d="M5 11h2v13h-2zM5 9h100v2h-100zM5 24h100v2h-100zM11 20h1v1h-1zM11 14h2v3h-2zM11 21h2v3h-2zM15 19h4v1h-4zM16 18h3v1h-3zM16 20h3v1h-3zM16 11h4v1h-4zM17 12h2v6h-2zM17 21h2v2h-2zM17 23h3v1h-3zM21 15h6v5h-6zM22 14h4v1h-4zM22 20h4v1h-4zM28 11h3v1h-3zM28 23h3v1h-3zM29 12h2v11h-2zM35 16h1v2h-1zM35 11h4v1h-4zM35 18h4v6h-4zM36 12h2v1h-2zM38 16h1v2h-1zM43 12h2v12h-2zM43 11h3v1h-3zM49 14h2v3h-2zM49 20h2v4h-2zM54 11h3v1h-3zM55 12h2v12h-2zM61 13h1v1h-1zM61 20h1v1h-1zM61 11h2v2h-2zM61 21h2v3h-2zM63 16h6v2h-6zM64 15h5v1h-5zM64 18h5v1h-5zM65 14h4v1h-4zM65 19h4v1h-4zM66 13h3v1h-3zM66 20h3v1h-3zM67 12h2v1h-2zM67 21h2v3h-2zM67 11h3v1h-3zM73 14h2v3h-2zM73 20h2v4h-2zM78 11h4v1h-4zM79 12h2v6h-2zM79 21h2v3h-2zM79 18h3v1h-3zM79 19h8v2h-8zM85 14h8v2h-8zM90 16h3v1h-3zM90 23h3v1h-3zM91 11h2v3h-2zM91 17h2v6h-2zM97 14h8v2h-8zM97 19h8v2h-8zM101 16h4v3h-4zM103 11h2v3h-2zM103 21h2v3h-2z" />
+  <path class="logo-shell" d="M3 9h2v17h-2zM3 5h3v1h-3zM3 7h3v1h-3zM3 6h104v1h-104zM3 8h104v1h-104zM3 26h104v2h-104zM4 4h102v1h-102zM5 3h100v1h-100zM7 14h4v3h-4zM7 20h4v4h-4zM7 19h8v1h-8zM7 11h9v1h-9zM7 18h9v1h-9zM7 12h10v2h-10zM7 17h10v1h-10zM12 20h4v1h-4zM13 14h4v3h-4zM13 21h4v3h-4zM19 15h2v5h-2zM19 14h3v1h-3zM19 20h3v1h-3zM19 12h10v2h-10zM19 21h10v2h-10zM20 11h8v1h-8zM20 23h8v1h-8zM26 14h3v1h-3zM26 20h3v1h-3zM27 15h2v5h-2zM31 11h4v1h-4zM31 16h4v8h-4zM31 12h5v1h-5zM31 13h12v3h-12zM36 16h2v2h-2zM38 12h5v1h-5zM39 11h4v1h-4zM39 16h4v8h-4zM45 14h4v3h-4zM45 20h4v4h-4zM45 12h10v2h-10zM45 17h10v3h-10zM46 11h8v1h-8zM51 14h4v3h-4zM51 20h4v4h-4zM57 11h4v3h-4zM57 20h4v4h-4zM57 16h6v2h-6zM57 15h7v1h-7zM57 18h7v1h-7zM57 14h8v1h-8zM57 19h8v1h-8zM62 13h4v1h-4zM62 20h4v1h-4zM63 11h4v2h-4zM63 21h4v3h-4zM69 14h4v3h-4zM69 20h4v4h-4zM69 12h10v2h-10zM69 17h10v3h-10zM70 11h8v1h-8zM75 14h4v3h-4zM75 20h4v4h-4zM81 14h4v2h-4zM81 16h9v1h-9zM81 23h9v1h-9zM81 12h10v2h-10zM81 17h10v1h-10zM81 21h10v2h-10zM82 11h9v1h-9zM82 18h9v1h-9zM87 19h4v2h-4zM93 14h4v2h-4zM93 19h4v2h-4zM93 16h8v3h-8zM93 11h10v3h-10zM93 21h10v3h-10zM104 5h3v1h-3zM104 7h3v1h-3zM105 9h2v17h-2z" />
+  <path class="logo-grip" d="M6 5h98v1h-98zM6 7h98v1h-98z" />
+  <path class="logo-pins" d="M7 29h2v3h-2zM10 29h2v3h-2zM13 29h2v3h-2zM16 29h2v3h-2zM19 29h2v3h-2zM22 29h2v3h-2zM25 29h2v3h-2zM28 29h2v3h-2zM31 29h2v3h-2zM34 29h2v3h-2zM37 29h2v3h-2zM40 29h2v3h-2zM43 29h2v3h-2zM46 29h2v3h-2zM49 29h2v3h-2zM52 29h2v3h-2zM55 29h2v3h-2zM58 29h2v3h-2zM61 29h2v3h-2zM64 29h2v3h-2zM67 29h2v3h-2zM70 29h2v3h-2zM73 29h2v3h-2zM76 29h2v3h-2zM79 29h2v3h-2zM82 29h2v3h-2zM85 29h2v3h-2zM88 29h2v3h-2zM91 29h2v3h-2zM94 29h2v3h-2zM97 29h2v3h-2zM100 29h2v3h-2z" />
+</svg>
+
+<style>
+  .logo { display: block; aspect-ratio: 104 / 32; }
+  .logo-neck { fill: var(--logo-neck, var(--muted)); }
+  .logo-label { fill: var(--logo-label, var(--selection)); }
+  .logo-shell { fill: var(--logo-shell, var(--bright-fg)); }
+  .logo-grip { fill: var(--logo-grip, var(--dark-fg)); }
+  .logo-pins { fill: var(--logo-pins, var(--accent)); }
+</style>

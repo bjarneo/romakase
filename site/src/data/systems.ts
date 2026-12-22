@@ -1,22 +1,36 @@
+export type Shader = 'crt' | 'lcd' | 'sharp' | 'native';
+
 export interface System {
+  /** Folder name under /userdata/roms/. */
   id: string;
   name: string;
-  scene: string;
   core: string;
-  shader: 'crt' | 'lcd' | 'sharp';
+  shader: Shader;
+  /** True when the system fills the screen at 4:3. The default is integer scaling. */
+  fit?: boolean;
 }
 
-// Ring order: the neighbours either side of snes match the approved comp.
+// Mirrors the "Supported systems" table in README.md. The array order is the
+// order of the band on the landing page.
+// Each system except romakase has a scene in public/scenes/<id>.webp.
 export const systems: System[] = [
-  { id: 'snes', name: 'Super Nintendo', scene: 'snes', core: 'snes9x', shader: 'crt' },
-  { id: 'megadrive', name: 'Mega Drive', scene: 'megadrive', core: 'genesis_plus_gx', shader: 'crt' },
-  { id: 'n64', name: 'Nintendo 64', scene: 'n64', core: 'mupen64plus_next', shader: 'sharp' },
-  { id: 'mastersystem', name: 'Master System', scene: 'mastersystem', core: 'genesis_plus_gx', shader: 'crt' },
-  { id: 'gb', name: 'Game Boy', scene: 'gb', core: 'mgba', shader: 'lcd' },
-  { id: 'gamegear', name: 'Game Gear', scene: 'gamegear', core: 'genesis_plus_gx', shader: 'lcd' },
-  { id: 'pcengine', name: 'PC Engine', scene: 'pcengine', core: 'mednafen_pce_fast', shader: 'crt' },
-  { id: 'psx', name: 'PlayStation', scene: 'psx', core: 'mednafen_psx_hw', shader: 'sharp' },
-  { id: 'gba', name: 'Game Boy Advance', scene: 'gba', core: 'mgba', shader: 'lcd' },
-  { id: 'nes', name: 'Nintendo Entertainment System', scene: 'nes', core: 'nestopia', shader: 'crt' },
-  { id: 'gbc', name: 'Game Boy Color', scene: 'gbc', core: 'mgba', shader: 'lcd' },
+  { id: 'nes', name: 'NES', core: 'nestopia', shader: 'crt' },
+  { id: 'gb', name: 'Game Boy', core: 'mgba', shader: 'lcd' },
+  { id: 'megadrive', name: 'Mega Drive', core: 'genesis_plus_gx', shader: 'crt' },
+  { id: 'pcengine', name: 'PC Engine', core: 'mednafen_pce_fast', shader: 'crt' },
+  { id: 'romakase', name: 'Romakase', core: 'love', shader: 'native' },
+  { id: 'snes', name: 'Super Nintendo', core: 'snes9x', shader: 'crt' },
+  { id: 'n64', name: 'Nintendo 64', core: 'mupen64plus_next', shader: 'sharp', fit: true },
+  { id: 'gba', name: 'Game Boy Advance', core: 'mgba', shader: 'lcd' },
+  { id: 'mastersystem', name: 'Master System', core: 'genesis_plus_gx', shader: 'crt' },
+  { id: 'psx', name: 'PlayStation', core: 'mednafen_psx_hw', shader: 'sharp', fit: true },
+  { id: 'gamegear', name: 'Game Gear', core: 'genesis_plus_gx', shader: 'lcd' },
+  { id: 'gbc', name: 'Game Boy Color', core: 'mgba', shader: 'lcd' },
 ];
+
+export const shaderLook: Record<Shader, string> = {
+  crt: 'CRT scanlines',
+  lcd: 'LCD subpixel grid',
+  sharp: 'Sharp pixels',
+  native: 'None, drawn natively',
+};

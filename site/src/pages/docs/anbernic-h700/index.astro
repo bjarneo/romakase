@@ -1,6 +1,6 @@
 ---
 import Base from '../../../layouts/Base.astro';
-import Brand from '../../../components/Brand.astro';
+import Logo from '../../../components/Logo.astro';
 import Shell from '../../../components/Shell.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
@@ -31,7 +31,7 @@ const boards = [
 >
   <header class="doc-bar">
     <nav class="wrap doc-nav" aria-label="Main">
-      <a href={base} class="doc-brand" aria-label="RomakaseOS home"><Brand size="nav" /></a>
+      <a href={base} class="doc-brand" aria-label="RomakaseOS home"><Logo class="doc-logo" /></a>
       <ul class="doc-links">
         <li><a href={base}>Home</a></li>
         <li><a href={`${base}try/`}>Try in Browser</a></li>
@@ -333,9 +333,8 @@ const boards = [
     gap: 24px;
     padding-block: 16px;
   }
-  .doc-brand {
-    display: inline-flex;
-    align-items: center;
+  .doc-brand :global(.doc-logo) {
+    width: 146px;
   }
   .doc-links {
     display: flex;
@@ -345,7 +344,8 @@ const boards = [
     list-style: none;
     margin: 0;
     padding: 0;
-    font-size: 14px;
+    font-size: 17px;
+    font-weight: 600;
   }
   .doc-links a {
     color: var(--fg);
@@ -365,9 +365,8 @@ const boards = [
     border-bottom: 1px solid var(--rule-quiet);
   }
   .doc-hero h1 {
-    font-size: clamp(28px, 4vw, 44px);
-    font-weight: 700;
-    line-height: 1.15;
+    font-size: clamp(56px, 7.4vw, 96px);
+    line-height: 0.86;
     margin-bottom: 18px;
   }
   .doc-lede {
@@ -380,7 +379,7 @@ const boards = [
     display: flex;
     flex-wrap: wrap;
     gap: 10px 20px;
-    font-size: 14px;
+    font-size: 16px;
   }
   .doc-toc a {
     color: var(--accent);
@@ -398,15 +397,15 @@ const boards = [
     gap: 16px;
   }
   .doc-sec h2 {
-    font-size: 24px;
-    font-weight: 700;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--rule-quiet);
+    font-size: 46px;
+    line-height: 1;
+    padding-bottom: 14px;
+    border-bottom: 3px solid var(--rule-quiet);
   }
   .doc-sec h3 {
-    font-size: 17px;
-    font-weight: 700;
-    margin-top: 10px;
+    font-size: 32px;
+    line-height: 1.1;
+    margin-top: 14px;
   }
   .doc-list {
     margin: 0;

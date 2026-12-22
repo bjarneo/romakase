@@ -1,28 +1,16 @@
-// The six built-in RomakaseOS originals. Names, acts, regions and descriptions
-// come from games/<slug>/meta.yml and each game's main.lua, data.lua or wild.lua.
-// Scene art is games/<slug>/scene-<n>.png, converted to WebP in public/games/.
-
-export interface Act {
-  name: string;
-  /** Scene art for this act, when the game ships one. */
-  scene?: number;
-  /** Boss or detail line, when the game names one. */
-  detail?: string;
-}
+// The seven built-in RomakaseOS originals. The names, genres and descriptions
+// come from games/<slug>/meta.yml. Each capture is public/games/<slug>.webp.
 
 export interface Game {
   slug: string;
   name: string;
-  /** Campaign title from the game's own title screen, when it has one. */
-  subtitle?: string;
   genre: string;
-  players: string;
   desc: string;
-  /** One spot colour per box, from the game's own palette. */
-  spot: string;
-  /** Label above the act list on the back of the box. */
-  actsLabel: string;
-  acts: Act[];
+  /** The size of the game, in its own unit. */
+  count: string;
+  players: string;
+  /** Alternative text for the capture. */
+  alt: string;
 }
 
 export const games: Game[] = [
@@ -30,101 +18,63 @@ export const games: Game[] = [
     slug: 'thornkeep',
     name: 'Thornkeep',
     genre: 'Open world RPG',
-    players: '1',
-    desc: 'Live in an open realm seen from above. Master 18 skills, forge gear, cast spells, tame beasts, build a house and travel through thorn arches. Explore eight dungeons and win back six stolen seals.',
-    spot: '#9cde66',
-    actsLabel: 'One open realm, six lords',
-    acts: [
-      { name: 'Briar Vale', detail: 'Rowanmere' },
-      { name: 'Elder Weald', detail: 'The Stag' },
-      { name: 'Copper Pass', detail: 'Cinder Maul' },
-      { name: 'Night Fen', detail: 'Widow Wind' },
-      { name: 'Frostmark', detail: 'The White Pike' },
-      { name: 'Ash Wall', detail: 'Ember Fang' },
-      { name: 'The Blight', detail: 'The Hollow King' },
-      { name: 'Sunder Isle', detail: 'The dragon' },
-    ],
-  },
-  {
-    slug: 'omarchy-dash',
-    name: 'Omarchy Dash',
-    genre: 'Platformer',
-    players: '1',
-    desc: 'Race your own record to bring the last train home. Slow time, ride launch pads and restore three stops. Find all three tickets for the second ending.',
-    spot: '#bb9af7',
-    actsLabel: 'Four stops',
-    acts: [
-      { name: 'Tokyo Night', scene: 1 },
-      { name: 'Jade Canal', scene: 2 },
-      { name: 'Ember Bridge', scene: 3 },
-      { name: 'The Ghost Line', scene: 4 },
-    ],
+    desc: 'Live in an open realm seen from above. Master 18 skills, forge gear, tame beasts and build a house. Win back six stolen seals.',
+    count: 'Eight dungeons',
+    players: '1 player',
+    alt: 'A knight and goblins fighting in a pixel art forest',
   },
   {
     slug: 'chicken',
     name: 'Lava Chicken',
     genre: 'Platformer',
-    players: '1',
-    desc: 'Fight across eight wild worlds. Collect magic eggs and unleash Lava Roar. Counter a titan twice to win its help against the guardian.',
-    spot: '#ffc93c',
-    actsLabel: 'Eight wild worlds',
-    acts: [
-      { name: 'Lava Falls', detail: 'Surt' },
-      { name: 'Acid Bloom', detail: 'Bog King' },
-      { name: 'Jotunheim', detail: 'Hrim' },
-      { name: 'Thunder Fjord', detail: 'Nidhogg' },
-      { name: 'Trollwood', detail: 'Twin Tusk' },
-      { name: 'Hel Gates', detail: 'Hel' },
-      { name: 'Rainbow Bridge', detail: 'Rune Guard' },
-      { name: 'Ragnarok', detail: 'World Breaker' },
-    ],
+    desc: 'Fight across eight wild worlds. Collect magic eggs, unleash Lava Roar and counter a titan twice to win its help.',
+    count: 'Eight worlds',
+    players: '1 player',
+    alt: 'A chicken flying at a giant horned lava titan',
+  },
+  {
+    slug: 'hyper-zero',
+    name: 'Hyper Zero',
+    genre: 'Racing',
+    desc: 'Drift, boost and blast rivals in a high-speed anti-gravity racer. Play Endless Highway, Grand Prix or Single Race.',
+    count: 'Ten worlds',
+    players: '1 player',
+    alt: 'A red hovercraft racing down a neon track',
+  },
+  {
+    slug: 'omarchy-dash',
+    name: 'Omarchy Dash',
+    genre: 'Platformer',
+    desc: 'Race your own record to bring the last train home. Slow time, ride launch pads and find three tickets for the second ending.',
+    count: 'Four stops',
+    players: '1 player',
+    alt: 'A cube leaping over a train on a bridge at sunset',
   },
   {
     slug: 'neon-drift',
     name: 'Neon Drift',
-    subtitle: 'The Lighthouse Fleet',
     genre: 'Shooter',
-    players: '1',
-    desc: 'Guide six ships home through four boss battles. Fire a pulse to clear enemy shots or chase endless combos in Arcade.',
-    spot: '#65efed',
-    actsLabel: 'Four boss battles',
-    acts: [
-      { name: 'Lantern', scene: 1 },
-      { name: 'Manta', scene: 2 },
-      { name: 'Relay', scene: 3 },
-      { name: 'Daybreak', scene: 4 },
-    ],
+    desc: 'Guide six ships home. Fire a pulse to clear enemy shots, or chase endless combos in Arcade.',
+    count: 'Four boss battles',
+    players: '1 player',
+    alt: 'A small ship firing at enemies in front of a ringed planet',
   },
   {
     slug: 'maki-stack',
     name: 'Maki Stack',
-    subtitle: 'The Midnight Counter',
     genre: 'Puzzle',
-    players: '1',
-    desc: 'Run a sushi bar through four shifts. Clear rows for customers, earn tips for consecutive clears or chase a high score in Arcade.',
-    spot: '#f44b68',
-    actsLabel: 'Four shifts',
-    acts: [
-      { name: 'First Shift', scene: 1 },
-      { name: 'Low Tide', scene: 2 },
-      { name: 'Festival', scene: 3 },
-      { name: 'Snow Day', scene: 4 },
-    ],
+    desc: 'Run a sushi bar. Clear rows for customers, earn tips for consecutive clears or chase a high score in Arcade.',
+    count: 'Four shifts',
+    players: '1 player',
+    alt: 'Falling blocks stacked in front of a sushi bar at night',
   },
   {
     slug: 'duel-tanks',
     name: 'Duel Tanks',
-    subtitle: 'The Cinder Pass',
     genre: 'Action',
-    players: '1–2',
-    desc: 'Escort a water convoy through four arenas. Reflect enemy shells, break crates or duel a friend in local versus mode.',
-    spot: '#ff925c',
-    actsLabel: 'Four arenas',
-    acts: [
-      { name: 'The Quarry', scene: 1 },
-      { name: 'Low Fields', scene: 2 },
-      { name: 'Ice Road', scene: 3 },
-      { name: 'Cinder Pass', scene: 4 },
-    ],
+    desc: 'Escort a water convoy. Reflect enemy shells and break crates, or duel a friend in local versus mode.',
+    count: 'Four arenas',
+    players: '1 or 2 players',
+    alt: 'Two tanks facing off across an arena of crates',
   },
 ];

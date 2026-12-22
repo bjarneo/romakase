@@ -1,18 +1,20 @@
 ---
+import '@fontsource-variable/archivo/wght.css';
+import '@fontsource/jersey-15/400.css';
 import '@fontsource/jetbrains-mono/400.css';
 import '@fontsource/jetbrains-mono/500.css';
 import '@fontsource/jetbrains-mono/700.css';
 import '../styles/global.css';
-import { schemes } from '../data/schemes';
+import { defaultScheme, schemes } from '../data/schemes';
 
 interface Props {
   title: string;
   description: string;
-  /** Visual world of the page. The landing page uses 'shop'. */
-  world?: 'shop';
+  /** Fixed browser theme colour. Without it, the colour follows the scheme. */
   themeColor?: string;
 }
-const { title, description, world, themeColor = '#1a1b26' } = Astro.props;
+const { title, description, themeColor } = Astro.props;
+const defaultBg = schemes.find((s) => s.id === defaultScheme)!.bg;
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const asset = (p: string) => `${base}${p}`;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
@@ -22,14 +24,14 @@ const palettes = Object.fromEntries(
 );
 ---
 <!doctype html>
-<html lang="en" data-world={world}>
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
-    <meta name="theme-color" content={themeColor} />
+    <meta name="theme-color" content={themeColor ?? defaultBg} />
     <link rel="icon" href={asset('favicon.svg')} type="image/svg+xml" />
     <link rel="icon" href={asset('brand/romakase-icon-32.png')} sizes="32x32" type="image/png" />
     <link rel="icon" href={asset('brand/romakase-icon-64.png')} sizes="64x64" type="image/png" />
@@ -44,10 +46,9 @@ const palettes = Object.fromEntries(
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={ogImage} />
-    <script is:inline define:vars={{ palettes }}>
+    <script is:inline define:vars={{ palettes, defaultScheme, fixedTheme: Boolean(themeColor) }}>
       (function () {
         var keys = ['--bg', '--fg', '--bright-fg', '--dark-fg', '--muted', '--accent', '--selection'];
-        window.__romakasePalettes = palettes;
         window.__romakaseApply = function (id) {
           var p = palettes[id];
           if (!p) return false;
@@ -55,12 +56,12 @@ const palettes = Object.fromEntries(
           for (var i = 0; i < keys.length; i++) root.style.setProperty(keys[i], p[i]);
           root.dataset.scheme = id;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta && !root.dataset.world) meta.setAttribute('content', p[0]);
+          if (meta && !fixedTheme) meta.setAttribute('content', p[0]);
           return true;
         };
         try {
           var saved = localStorage.getItem('romakase-scheme');
-          if (saved && saved !== 'tokyo-night') window.__romakaseApply(saved);
+          if (saved && saved !== defaultScheme) window.__romakaseApply(saved);
         } catch (e) {}
       })();
     </script>

@@ -1,23 +1,21 @@
 @import "tailwindcss";
 
-/* Palette tokens. Swapped live by the colour-scheme picker; defaults are Tokyo Night. */
+/* Palette tokens. The swatches on the landing page swap them live. The defaults
+   are Retro 82, the defaultScheme in src/data/schemes.ts. */
 :root {
-  --bg: #1a1b26;
-  --fg: #a9b1d6;
-  --bright-fg: #c0caf5;
-  --dark-fg: #565f89;
-  --muted: #414868;
-  --accent: #7aa2f7;
-  --selection: #292e42;
+  --bg: #05182e;
+  --fg: #f6dcac;
+  --bright-fg: #f6dcac;
+  --dark-fg: #3f8f8a;
+  --muted: #2a6b78;
+  --accent: #faa968;
+  --selection: #134e5a;
 
   --rule: color-mix(in oklab, var(--accent) 38%, var(--bg));
   --rule-quiet: color-mix(in oklab, var(--muted) 70%, var(--bg));
   --well: color-mix(in oklab, var(--bg) 78%, black);
   --dim: color-mix(in oklab, var(--fg) 82%, var(--bg));
 
-  /* 1px at 1920x1080; the hero scales from the smaller of the two axes. */
-  --k: min(calc(100vw / 1920), calc(100svh / 1080));
-  --skew: 12.407deg; /* atan(0.22) */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   color-scheme: dark;
@@ -25,7 +23,8 @@
 
 @theme inline {
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
-  --font-sans: "JetBrains Mono", ui-monospace, monospace;
+  --font-sans: "Archivo Variable", Archivo, system-ui, sans-serif;
+  --font-pixel: "Jersey 15", "Archivo Variable", sans-serif;
   --color-bg: var(--bg);
   --color-fg: var(--fg);
   --color-bright: var(--bright-fg);
@@ -44,8 +43,7 @@
   html {
     background: var(--bg);
     color: var(--fg);
-    font-family: var(--font-mono);
-    font-feature-settings: "calt" 0;
+    font-family: var(--font-sans);
     -webkit-text-size-adjust: 100%;
     scrollbar-color: var(--muted) var(--bg);
     scroll-padding-top: 24px;
@@ -76,6 +74,7 @@
 
   code, kbd, pre {
     font-family: var(--font-mono);
+    font-variant-ligatures: none;
     font-variant-numeric: tabular-nums;
   }
 
@@ -96,6 +95,8 @@
 
   h1, h2, h3 {
     color: var(--bright-fg);
+    font-family: var(--font-pixel);
+    font-weight: 400;
     text-wrap: balance;
   }
 }
@@ -111,8 +112,8 @@
     align-items: center;
     justify-content: center;
     gap: 0.6em;
-    font-weight: 700;
-    letter-spacing: 0.01em;
+    font-family: var(--font-pixel);
+    font-weight: 400;
     white-space: nowrap;
     border: 2px solid var(--accent);
     transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), border-color 160ms var(--ease-out);

@@ -10,6 +10,10 @@ export interface Scheme {
   selection: string;
 }
 
+// The scheme of the website. The launcher starts with Tokyo Night. The values in
+// src/styles/global.css must match this scheme.
+export const defaultScheme = 'retro-82';
+
 // Mirrors the 12 Omarchy palettes in packages/romakase-ui/app/config.cpp.
 export const schemes: Scheme[] = [
   { id: 'tokyo-night', label: 'Tokyo Night', bg: '#1a1b26', fg: '#a9b1d6', brightFg: '#c0caf5', darkFg: '#565f89', muted: '#414868', accent: '#7aa2f7', selection: '#292e42' },

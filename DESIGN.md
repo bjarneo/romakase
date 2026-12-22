@@ -1,297 +1,210 @@
 ---
 name: RomakaseOS
-description: Retro gaming OS for PCs and handhelds. The landing page is a lit shop shelf, and RomakaseOS stands on it as a boxed release.
+description: Retro gaming OS for PCs and handhelds. The landing page is a sushi bar on a rainy night, and the page prints in the scheme of the launcher.
 colors:
-  shelf: "#e7ebf1"
-  shelf-deep: "#dbe1ea"
-  board: "#c6cfdb"
-  board-edge: "#8a96ab"
-  paper: "#fbfcfe"
-  ink: "#141a3a"
-  ink-2: "#444d70"
-  sticker: "#ffd23f"
-  link: "#2448c4"
-  scheme-bg: "#1a1b26"
-  scheme-fg: "#a9b1d6"
-  scheme-bright-fg: "#c0caf5"
-  scheme-dark-fg: "#565f89"
-  scheme-muted: "#414868"
-  scheme-accent: "#7aa2f7"
-  scheme-selection: "#292e42"
-  spot-thornkeep: "#9cde66"
-  spot-omarchy-dash: "#bb9af7"
-  spot-lava-chicken: "#ffc93c"
-  spot-neon-drift: "#65efed"
-  spot-maki-stack: "#f44b68"
-  spot-duel-tanks: "#ff925c"
+  scheme-bg: "#05182e"
+  scheme-fg: "#f6dcac"
+  scheme-bright-fg: "#f6dcac"
+  scheme-dark-fg: "#3f8f8a"
+  scheme-muted: "#2a6b78"
+  scheme-accent: "#faa968"
+  scheme-selection: "#134e5a"
+  night: "#05182e"
+  cream: "#f6dcac"
+  lamp: "#faa968"
+  sky-top: "#04133a"
+  sky: "#07275f"
+  dark-room: "#050f22"
+  wet-street: "#04142b"
 typography:
   display:
-    fontFamily: "Archivo Variable, Archivo, system-ui, sans-serif"
-    fontSize: "clamp(44px, 4.9vw, 78px)"
-    fontWeight: 900
-    lineHeight: 0.95
-    letterSpacing: "-0.03em"
-    fontVariation: "'wdth' 108"
+    fontFamily: "Jersey 15, Archivo Variable, sans-serif"
+    fontSize: "clamp(92px, 13.9vw, 202px)"
+    fontWeight: 400
+    lineHeight: 0.8
   headline:
-    fontFamily: "Archivo Variable, Archivo, system-ui, sans-serif"
-    fontSize: "clamp(36px, 4.2vw, 64px)"
-    fontWeight: 900
-    lineHeight: 0.98
-    letterSpacing: "-0.025em"
-    fontVariation: "'wdth' 116"
+    fontFamily: "Jersey 15, Archivo Variable, sans-serif"
+    fontSize: "clamp(56px, 7.4vw, 112px)"
+    fontWeight: 400
+    lineHeight: 0.86
   title:
-    fontFamily: "Archivo Variable, Archivo, system-ui, sans-serif"
-    fontSize: "24px"
-    fontWeight: 900
-    lineHeight: 1.1
-    fontVariation: "'wdth' 112"
+    fontFamily: "Jersey 15, Archivo Variable, sans-serif"
+    fontSize: "46px"
+    fontWeight: 400
+    lineHeight: 1
+  button:
+    fontFamily: "Jersey 15, Archivo Variable, sans-serif"
+    fontSize: "30px"
+    fontWeight: 400
+    lineHeight: 1
   body:
     fontFamily: "Archivo Variable, Archivo, system-ui, sans-serif"
     fontSize: "18px"
     fontWeight: 400
     lineHeight: 1.55
-    fontVariation: "'wdth' 100"
-  label:
-    fontFamily: "Archivo Variable, Archivo, system-ui, sans-serif"
-    fontSize: "14px"
-    fontWeight: 800
-    letterSpacing: "0.08em"
-    fontVariation: "'wdth' 112"
-  spine:
-    fontFamily: "Archivo Variable, Archivo, system-ui, sans-serif"
-    fontSize: "clamp(17px, 1.65vw, 23px)"
-    fontWeight: 900
-    lineHeight: 1
-    letterSpacing: "0.02em"
-    fontVariation: "'wdth' 70"
   mono:
     fontFamily: "JetBrains Mono, ui-monospace, monospace"
-    fontSize: "13px"
-    fontWeight: 500
-    lineHeight: 1.6
-    fontFeature: "'calt' 0"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.75
 rounded:
   none: "0px"
-  keycap: "3px"
-  round: "50%"
 spacing:
-  gutter: "20px"
-  container: "1320px"
-  section: "clamp(72px, 9vw, 136px)"
-  shelf-board: "42px"
-  stub: "30px"
+  gutter: "clamp(20px, 2.8vw, 40px)"
+  container: "1440px"
+  section: "clamp(64px, 5.8vw, 84px)"
 components:
-  tag-btn-primary:
-    backgroundColor: "{colors.sticker}"
-    textColor: "{colors.ink}"
+  cta-solid:
+    backgroundColor: "{colors.lamp}"
+    textColor: "{colors.night}"
+    typography: "{typography.button}"
     rounded: "{rounded.none}"
-    padding: "0 26px"
-    height: "56px"
-    typography: "{typography.title}"
-  tag-btn-line:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.ink}"
+    padding: "0 28px"
+    height: "60px"
+  cta-line:
+    backgroundColor: "{colors.night}"
+    textColor: "{colors.cream}"
+    typography: "{typography.button}"
     rounded: "{rounded.none}"
-    padding: "0 26px"
-    height: "56px"
-  tag-btn-line-hover:
-    backgroundColor: "{colors.ink}"
-    textColor: "#ffffff"
-  tag-btn-dark:
-    backgroundColor: "{colors.ink}"
-    textColor: "#ffffff"
+    padding: "0 28px"
+    height: "60px"
+  act:
+    textColor: "{colors.scheme-fg}"
     rounded: "{rounded.none}"
-    padding: "0 26px"
-    height: "56px"
-  ink-link:
-    textColor: "{colors.link}"
-  ink-link-hover:
-    textColor: "{colors.ink}"
-  sticker:
-    backgroundColor: "{colors.sticker}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.round}"
-  insert-card:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.none}"
-  box-back:
-    backgroundColor: "{colors.ink}"
-    textColor: "#d8ddf0"
-    rounded: "{rounded.none}"
-  romakase-box-back:
+    padding: "0 20px"
+    height: "52px"
+  dish-selected:
     backgroundColor: "{colors.scheme-bg}"
     textColor: "{colors.scheme-fg}"
     rounded: "{rounded.none}"
+    padding: "6px 16px"
   keycap:
-    textColor: "{colors.ink}"
-    rounded: "{rounded.keycap}"
-    height: "2em"
+    backgroundColor: "{colors.scheme-selection}"
+    textColor: "{colors.scheme-fg}"
+    rounded: "{rounded.none}"
+    height: "52px"
 ---
 
 # Design System: RomakaseOS
 
 ## Overview
 
-**Creative North Star: "The Boxed Release"**
+**Creative North Star: "The Sushi Bar at Night"**
 
-The landing page is a lit shop shelf. RomakaseOS stands boxed at the front of the shelf, and its six original games stand spine-out beside it. The visitor pulls a box and reads its back. Every surface is a printed object: a box, a box back, an insert card, a price tag or a sticker.
+The landing page starts in front of a small sushi bar in the rain. The visitor sits down, picks a console, reads the menu and leaves along the wet street. The page uses the art, the font and the colour schemes of the launcher, so the website and the TV look like one product.
 
-The shop has two inks. The shelf, the paper and the type use a fixed navy process ink on a pale cool ground. The RomakaseOS box uses the seven live scheme roles, so the 12 Omarchy colour schemes re-ink the box front, the spine and the printed box back in `#inside`. Each game box prints in one spot colour from its own art.
+The page has two kinds of surface. Scheme surfaces print with the live scheme tokens, and the 12 swatches re-ink them. Night surfaces show art, so their colours stay the same. These are the hero, the hardware section and the footer.
 
-Hierarchy comes from box size and position. The RomakaseOS box is the largest object on screen. The game boxes are smaller, and the blank seventh box is a dashed outline. The page rejects the dark product hero with a screenshot beside a headline, and it rejects the feature-card grid.
+Hierarchy comes from very large pixel type and from full-width art. The page has no cards, no rounded corners and no soft shadows.
 
 **Key Characteristics:**
-- Pale cool shelf ground, navy ink, white paper.
-- Real 3D boxes on steel shelf boards, with soft contact shadows.
-- One spot colour per game box. Live scheme ink on the RomakaseOS box.
-- Archivo with the width axis. Extended for bands and headings, condensed for spines.
-- JetBrains Mono only for code, fine print and data.
-- Selection by position plus a doubled outline.
-- Ease-out for hover and turn. A damped spring only for the box pull.
+- Full-width pixel art in the hero, with rain, lantern light and a cat that reacts to a click.
+- Jersey 15 at a very large size for headings. Archivo for text. JetBrains Mono for code.
+- Retro 82 as the default scheme, and 12 schemes that re-ink the page.
+- Dark sections and paper sections that alternate. Paper swaps the ground and the ink.
+- 3px rules and 3px borders.
+- Controls that behave like the launcher: a skewed system band with arrow keys.
 
 ## Colors
 
-The palette is a printed shop: navy ink on cool laminate and white paper, with one yellow sticker and one spot colour per game.
+### Scheme roles
+- **`--bg`**, **`--fg`**, **`--accent`**, **`--muted`**, **`--selection`**, **`--bright-fg`** and **`--dark-fg`**: The seven roles of the launcher. The frontmatter lists Retro 82, the default of the website. The values come from `site/src/data/schemes.ts`.
+- **`--soft`**: Ink 82% into the ground. Use it for support text. On paper it is ground 86% into ink.
+- **`--line`**: Ink 26% into the ground. Use it for 3px rules.
+- **`--deep`**: The ground 72% into black. Use it for code blocks and for the base of a keycap.
 
-### Primary
-- **Navy Process Ink** `ink`: Headings, body text, borders of the tag buttons, the masthead strip, the box backs of the games, the command blocks and the closing band. The shop prints with this ink.
-- **Sticker Yellow** `sticker`: The round Try in browser sticker, the primary tag button, the install step discs, the warning note tint, text selection and the copy confirmation. It marks the action that the shop wants the visitor to take.
-
-### Secondary
-- **Catalogue Blue** `link`: Inline links on the shelf, with a 45% underline that goes solid on hover. It is also the focus ring colour on the shelf.
-- **Live Scheme Roles** `scheme-bg`, `scheme-fg`, `scheme-bright-fg`, `scheme-dark-fg`, `scheme-muted`, `scheme-accent`, `scheme-selection`: The RomakaseOS box only. The frontmatter lists Tokyo Night, the default. The swatches in `site/src/data/schemes.ts` replace the seven values on `:root` live. The box top, side and band are `color-mix()` steps of `--bg` into white or black.
-
-### Tertiary
-- **Game Spot Colours** `spot-thornkeep`, `spot-omarchy-dash`, `spot-lava-chicken`, `spot-neon-drift`, `spot-maki-stack`, `spot-duel-tanks`: One per game, sampled from the game art and set as `--spot` from `site/src/data/games.ts`. The spot fills the front band and the spine, tops the box back with an 8px rule and colours the act names and the source link on that back.
-
-### Neutral
-- **Shelf Laminate** `shelf`: The page ground.
-- **Deep Shelf** `shelf-deep`: The ground of alternate sections, such as install and colour schemes.
-- **Steel Board** `board` and **Board Lip** `board-edge`: The shelf boards and the scrollbar thumb.
-- **Paper** `paper`: Insert cards, price rail, swatches, the line tag button and the blank box.
-- **Second Ink** `ink-2`: Ledes, support copy, table headers and secondary text.
-- `--rule-ink` is ink 22% into shelf. Use it for 1px rules and card borders.
+### Night colours
+- **Night** `night`, **Cream** `cream` and **Lamp** `lamp`: The ground, the ink and the accent on night surfaces.
+- **Sky** `sky-top` to `sky`: The gradient above the art in the hero.
+- **Dark Room** `dark-room`: The ground of the hardware section.
+- **Wet Street** `wet-street`: The ground of the footer.
 
 ### Named Rules
-**The Two Inks Rule.** The shop prints with `ink` on `shelf` and `paper`. The RomakaseOS box prints only with scheme roles. Never ink the RomakaseOS box with a shop token or a fixed hex value, or a scheme swap stops at its edge.
+**The Two Surfaces Rule.** A scheme surface uses scheme tokens only. A night surface uses night colours only. Do not mix them in one section.
 
-**The One Spot Rule.** Each game box gets one spot colour and no second accent. The spot colours belong to the games. Do not use them on shop surfaces.
+**The Paper Rule.** A paper section swaps `--bg` and `--fg`. It adds no new colour.
 
-**The Sticker Rule.** Sticker Yellow marks the primary action. Do not use it as a section fill or as decoration.
+**The One Accent Rule.** `--accent` marks the selected item, the primary action and links. Do not use it as a section fill.
 
 ## Typography
 
-**Display Font:** Archivo Variable with the width axis, with Archivo and system-ui as fallback
-**Body Font:** Archivo Variable at 100% width
-**Label/Mono Font:** JetBrains Mono, with `calt` off
-
-**Character:** Archivo reads like box copy. Its width axis gives one family the voice of a printed band, a running paragraph and a narrow spine.
+**Display Font:** Jersey 15, the pixel font of the launcher
+**Body Font:** Archivo Variable
+**Mono Font:** JetBrains Mono, without ligatures
 
 ### Hierarchy
-- **Display** `display`: The hero h1 and the closing line. The closing line goes up to 104px at 118% width.
-- **Headline** `headline`: Section headings. They balance across 2 lines and sit beside or above a lede of 58ch at most.
-- **Title** `title`: Install steps, the handheld card and the box back titles. The box back titles go up to 44px at 118% width and are uppercase.
-- **Body** `body`: Running copy at 18px. Ledes are 18px to 20px in `ink-2`. Cards and tables use 17px.
-- **Label** `label`: Uppercase list labels, the table header and the footer headings. A label names the list or table under it.
-- **Spine** `spine`: Uppercase game names, set vertically on the spines. The price and the sticker headline use the same condensed width, from 72% to 80%.
-- **Mono** `mono`: Commands, inline code, keycaps, the barcode digits, the price tag spec line, the fine print and the act numbers.
+- **Display** `display`: The hero h1. 202px is the largest size that stays on one line.
+- **Headline** `headline`: Section headings.
+- **Title** `title`: Subheadings, from 40px to 64px. Slab titles are 32px.
+- **Button** `button`: Main buttons at 30px. Smaller controls use 24px to 28px.
+- **Body** `body`: Running text at 18px. Genres, chips and footer text use 16px.
+- **Mono** `mono`: Commands. Inline code is 0.9em.
 
 ### Named Rules
-**The Width Axis Rule.** Width carries the role. Bands, headings, labels and buttons use 105% to 125%. Body copy uses 100%. Spines, the price and the sticker headline use 70% to 80%.
-
-**The Fine Print Rule.** JetBrains Mono sets code, fine print and data only. It never sets a heading, a button or a paragraph of copy.
+**The Pixel Font Rule.** Jersey 15 has one weight. Set it at `font-weight: 400`, because a browser smears a false bold. Do not set it below 23px.
 
 ## Layout
 
-The page is a sequence of shelves. Each section sits in a 1320px container with 20px gutters and uses the section padding. Alternate sections change the ground from `shelf` to `shelf-deep`.
+- **Container:** 1440px wide, with side padding from 20px to 40px.
+- **Section heads:** The heading is on the left. A lede of 480px at most is on the right and aligns with the bottom of the heading.
+- **Full-width art:** The hero art, the system band and the footer art ignore the container.
+- **System band:** 430px high. Slices have a skew of -10deg, and the scenes inside stay upright. The selected slice has a flex-grow of 10, and each other slice has 1.
+- **Wrapping:** Splits use flex-wrap with a flex-basis, so they need no breakpoint.
+- **Breakpoint:** At 760px the navigation keeps 2 links, the band is 300px high, and only the 2 nearest slices on each side stay.
 
-- **Hero:** A 5fr and 7fr grid. The copy is on the left. The RomakaseOS box is on the right and stands on an 84px front shelf board that runs full width. A paper price rail runs under the board.
-- **Splits:** Most sections use a 4fr and 7fr grid. The heading column is sticky at 32px from the top.
-- **Box sizes:** Each box sets `--bw`, and all box dimensions are fractions of it. The hero box is `min(720px, 50vw, calc((100svh - 200px) / 0.88))`. The scheme box is up to 340px and the blank box is up to 420px.
-- **Breakpoints:** 1100px, 900px and 640px on the page. 900px and 560px on the game shelf. At 900px the grids collapse to one column. At 640px the tag buttons fill the width and the controls table becomes stacked rows.
-- Grid tracks use `minmax(0, 1fr)`, so long commands scroll inside their block.
+## Motion
 
-## Elevation & Depth
+- **Rain:** `site/src/scripts/landing.ts` draws the rain on a canvas. One canvas pixel is 3 CSS pixels. The rain runs at 25 frames per second and stops off screen.
+- **Lanterns:** Three light spots flicker in steps.
+- **Buttons:** Hover moves a button up 4px in 2 steps. A press moves it down 2px.
+- **Chips:** A new chip drops 14px in 4 steps.
+- **Band:** The selected slice grows in 420ms with an ease-out.
 
-Depth is physical. Boxes are real 3D objects with a front, a side and a top, turned toward the viewer. They stand on steel shelf boards that have a lit top face, a darker front lip and a soft contact shadow. Paper objects lift off the shelf with soft shadows tinted with ink.
+**The Sprite Rule.** Small movements use `steps()`. Only the system band moves smoothly, because the launcher does the same.
 
-### Shadow Vocabulary
-- **Box contact** `box3d-shadow`: A blurred ink ellipse under each 3D box, offset away from the light.
-- **Board contact** `0 14px 20px -12px` ink 50%: Under the front lip of each shelf board.
-- **Paper lift** `0 22px 40px -26px` ink 55% to 60%: Insert cards, the controls card and the price tag.
-- **Printed object lift** `0 30px 50px -30px` ink 70%: The RomakaseOS box back and the game box backs.
-- **Hover lift** `0 10px 18px -8px` to `0 10px 18px -12px`, ink 55% to 60%: The primary tag button and the swatches on hover.
-
-### Named Rules
-**The Lit Shelf Rule.** Every shadow is soft, falls downward and uses a negative spread tinted with ink. A shadow tells the visitor that an object stands in light on a shelf. Hard offset shadows are not part of this world.
+**The Still Rule.** Under `prefers-reduced-motion`, the rain is a still picture, and no animation or transition runs.
 
 ## Shapes
 
-Printed objects are square-cut. Boxes, box backs, cards, tag buttons and swatches have no radius. Only 3 shapes are round: the yellow sticker, the install step discs and the contact shadow ellipses. Keycaps keep a 3px radius. The insert card has a 30px perforated stub with a dotted rule on its left edge and a fold crease across its middle. The handheld insert card is rotated 1.1deg. The blank seventh box uses a 2px dashed outline inset into its face.
-
-**The Square Cut Rule.** A surface is square unless it is a sticker, a disc or a keycap.
+Every surface is square. Borders and rules are 3px. The outline of the selected slice is 5px. A dashed border marks a thing that is not permanent, such as memory or the empty eighth seat.
 
 ## Components
 
-### Buttons
-Printed shop labels with a 2px ink border.
-- **Shape:** Square, 56px high, 26px side padding. Hero buttons are 62px high.
-- **Primary:** Sticker Yellow fill with ink text and a paper lift shadow. Hover raises it 2px and deepens the shadow.
-- **Line:** Paper fill with ink text. Hover fills it with ink and turns the text white.
-- **Dark and ghost:** Ink fill with white text, or a white outline on the navy closing band.
-- **Focus:** A 3px solid `link` outline at 3px offset. On navy bands the outline is Sticker Yellow.
+### Logo
+`Logo.astro` draws the ROMAKASE cartridge. It prints with the scheme roles by default. On night surfaces it uses fixed Retro 82 inks. The hero logo is 146px wide, and the footer logo is up to 728px wide.
 
-### Links
-Catalogue Blue at weight 650, with a 1.5px underline at 45% that goes solid on hover. On box backs the underline uses the spot colour.
+### System band
+Twelve buttons with the scenes of the launcher. A click, a tap, the arrow keys and the two named buttons below select a system. The selected slice shows its shader as an overlay. The facts below name the core, the shader, the scaling and the ROM folder.
 
-### Shelf board
-A 42px steel board. The top face is 26px with a lit gradient. The front lip is 16px in `board-edge`. Boxes overlap the top face so they stand on it.
+### Swatches
+Twelve buttons, each in its own scheme. A click re-inks the page, sets `aria-pressed` and saves the scheme in localStorage. The other pages of the site read the same value.
 
-### RomakaseOS box and sticker
-The big box shows its front and spine and carries the uncropped cover plate. The band, spine and box back use scheme roles only. The round yellow sticker sits on the front corner at -11deg and is the Try in browser link. Hover turns it to -5deg and scales it to 1.06.
+### Menu
+A list of seven games on paper. The selected row swaps the ground and the ink. The capture, the description and the size of the game are beside the list.
 
-### Game shelf
-Six spines in their spot colours plus a blank seventh spine that links to `#make`. A click, a tap or the arrow keys pull a box. The pulled box slides forward and turns face-out on a damped spring. Its back slides in beside it on ink, with the spot colour as an 8px top rule and on the act names.
+### Slabs
+Three stacked layers show the read-only system. Three buttons add a change, save an item and cut the power. A power cut empties the memory slab only.
 
-### Insert cards
-Paper cards with the perforated stub, the fold crease and the paper lift shadow. Install steps are numbered with yellow discs that have a 2px ink border.
+### Keycaps
+A square key in `--selection` with a 5px base in `--deep`. The first key uses `--accent`.
 
-### Scheme swatches
-Paper tiles, each with a mini picker drawn in its own scheme. A click re-inks the RomakaseOS box, sets `aria-pressed` and saves the choice in localStorage.
-
-### Command block
-An ink block with light text and a muted prompt. The copy button sits in its own column and turns yellow when the copy is done.
-
-### Navigation
-A 64px navy masthead with the R icon, the ROMAKASE wordmark and 5 links at 108% width. Hover turns a link yellow. At 640px the masthead keeps only 2 links.
-
-### Named Rules
-**The Doubled Outline Rule.** Show selection by position plus a doubled outline, never by colour alone. The selected spine rises 22px and gets a 6px double ink outline. The pressed swatch and the selected capture tab get a double outline.
-
-**The Pull Rule.** Hover and turn use exponential ease-out: `--ease-out` for colour, `--spring` for movement. Only the box pull uses the damped spring `--spring-soft`. Under `prefers-reduced-motion` both are off, and the pull does not animate.
+### Focus
+A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg` on paper and `lamp` on night surfaces.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** ink the RomakaseOS box, its spine and its box back with scheme roles and `color-mix()` steps of them, so all 12 schemes re-ink it.
-- **Do** give each game box one spot colour from its own art.
-- **Do** stand every box on a steel shelf board.
-- **Do** set the Archivo width for the role: extended for bands and headings, condensed for spines.
-- **Do** show uncropped plates and real captures, and keep pixel art at `image-rendering: pixelated`.
-- **Do** mark selection with position plus a doubled outline.
-- **Do** turn off the ease-out and the spring under `prefers-reduced-motion`.
+- **Do** use the scenes from `packages/romakase-theme/art/scenes` and real captures from the games.
+- **Do** keep game captures at `image-rendering: pixelated`.
+- **Do** mark a selection with size, a border or swapped ink, and with `aria-pressed`.
+- **Do** check a new section in 3 schemes: Retro 82, Tokyo Night and Kanagawa.
+- **Do** compare facts on the page with `README.md`.
 
 ### Don't:
-- **Don't** ink the RomakaseOS box with shop tokens or fixed hex values.
-- **Don't** give a game box a second accent, or use a spot colour on a shop surface.
-- **Don't** set headings, buttons or copy in JetBrains Mono.
-- **Don't** use the damped spring `--spring-soft` for hover. It belongs to the box pull.
-- **Don't** round cards, boxes or buttons.
-- **Don't** use hard offset shadows.
-- **Don't** add eyebrow or kicker labels above headings.
-- **Don't** show colour as the only sign of selection.
-- **Don't** put screenshots in fake device mockups.
+- **Don't** use a fixed hex value on a scheme surface.
+- **Don't** set body text or code in Jersey 15.
+- **Don't** round corners, or add soft shadows or card grids.
+- **Don't** add labels above headings.
 - **Don't** show ROMs, BIOS files or invented game data.
 
 ## Launcher

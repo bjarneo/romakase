@@ -1,6 +1,6 @@
 ---
 import Base from '../../layouts/Base.astro';
-import Brand from '../../components/Brand.astro';
+import Logo from '../../components/Logo.astro';
 import street from '../../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
@@ -32,7 +32,7 @@ const games = [
     <header class="vm-topbar">
       <div class="vm-brand-row">
         <a href={base} class="vm-back" aria-label="Back to RomakaseOS home">
-          <Brand size="nav" />
+          <Logo class="vm-logo" />
         </a>
         <span class="vm-pill">
           <span class="vm-dot" aria-hidden="true"></span>
@@ -208,7 +208,8 @@ const games = [
     gap: 16px;
     min-width: 0;
   }
-  .vm-back { display: inline-flex; }
+  .vm-back { display: inline-flex; flex: none; }
+  .vm-back :global(.vm-logo) { width: 104px; }
 
   .vm-pill {
     display: inline-flex;
@@ -314,14 +315,13 @@ const games = [
   .app:not([data-state="running"]) .vm-telemetry { display:none; }
   .app[data-state="idle"] #btn-console { display:none; }
   .vm-card h1 {
-    font-size: clamp(24px, 3vw, 34px);
-    font-weight: 700;
+    font-size: clamp(40px, 5vw, 60px);
     color: var(--bright-fg);
-    line-height: 1.15;
+    line-height: 0.95;
     margin-bottom: 10px;
   }
   .vm-lede {
-    font-size: 14px;
+    font-size: 16px;
     line-height: 1.55;
     color: var(--fg);
     margin-bottom: 18px;
@@ -368,9 +368,10 @@ const games = [
     margin-bottom: 12px;
   }
   .vm-boot-btn {
-    height: 44px;
+    height: 48px;
     padding-inline: 24px;
-    font-size: 14px;
+    font-size: 26px;
+    line-height: 1;
   }
   .vm-boot-btn:disabled {
     opacity: 0.55;
@@ -400,8 +401,8 @@ const games = [
     margin-bottom: 8px;
   }
   .vm-boot-head h2 {
-    font-size: 20px;
-    font-weight: 700;
+    font-size: 32px;
+    line-height: 1.1;
     color: var(--bright-fg);
   }
   .vm-timer { font-size: 14px; color: var(--accent); }
@@ -538,7 +539,6 @@ const games = [
   @media (max-width: 760px) {
     .vm-pill, .vm-actions a {display:none}
     .vm-topbar {padding-inline:10px;gap:8px}
-    .vm-back :global(.brand-word) {display:none}
     .vm-actions {min-width:0;overflow-x:auto}
     .vm-stage-wrap {padding:8px}
     .vm-overlay {padding:10px}
