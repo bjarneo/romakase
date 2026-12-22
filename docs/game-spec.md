@@ -69,6 +69,8 @@ Thornkeep is an open realm seen from above. Move with the arrows, the D-pad or t
 | Map | Tab | Back |
 
 Hold the action button to keep fighting, mining or felling. The menu stops the game.
+A creature with a ring of silver or gold is a champion. It has twice the health and one more deed, and it drops a good item. Its ring burns bright before the deed.
+A boss and each of the six lords show their health at the top of the screen. A fallen boss comes back to its lair after 3 days, which is 48 minutes of play. The journal lists the bosses below `Great foes`. A boss that cannot reach the hero goes home and heals.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -97,6 +99,14 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 `sky.lua` holds the clock, the light and the weather. One day takes 16 minutes and one year has 48 days.
 The sun is up for 16 hours in summer and for 10 hours in winter. The weather of a land comes from the list `lands`.
 `render.lua` draws the rain, the mist and the small movements of fires, lamps, banners and trees. They follow the clock, so they need no state.
+
+A row of `data.lua` can describe a great foe:
+
+- `body` is its radius in tiles, up to 1.6. Such a foe looks for a way that is wide enough, pushes smaller creatures and breaks trees.
+- `boss={days=3,title='...'}` gives it the bar, the place in the journal and the time of its return.
+- `phases={.66,.33}` sets the limits of health at which `G.on('phase',fn)` calls a function. The bar shows them as gold marks.
+
+A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
 
 On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
 `main.lua` collects garbage and prepares new figures in the time that a frame leaves free.

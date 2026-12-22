@@ -24,13 +24,13 @@ function G.findFocus()
   local best,f=1e9
   local function offer(d,x,y,item) local dot=d>.05 and ((x-h.x)*h.fx+(y-h.y)*h.fy)/d or 1 local s=d-dot*.7 if s<best then best,f=s,item end end
   if not h.shade then
-    for _,b in ipairs(G.bodies) do if not b.empty and #b.items>0 then local d=G.dist(b,h) if d<1.7 then offer(d-.6,b.x,b.y,{kind='body',label=b.small and 'Take' or 'Search',body=b,x=b.x,y=b.y,name=b.name}) end end end
+    for _,b in ipairs(G.bodies) do if not b.empty and #b.items>0 then local d=G.dist(b,h)-(b.wide or 0)*.7 if d<1.7 then offer(d-.6,b.x,b.y,{kind='body',label=b.small and 'Take' or 'Search',body=b,x=b.x,y=b.y,name=b.name}) end end end
   end
   -- A pet takes no commands from the action button while a foe is near.
   local fight=not h.shade and G.aim(5)
   for _,m in ipairs(G.mobs) do
     if m.npc or m.pet and not fight then
-      local d=G.dist(m,h)
+      local d=G.dist(m,h)-(m.wide or 0)
       if d<(m.npc and (m.npc.role~='folk' and 2.8 or 2) or 1.8) then offer(d+(m.pet and .8 or -.2),m.x,m.y,{kind='talk',label=m.pet and 'Command' or 'Talk',mob=m,x=m.x,y=m.y,name=m.name}) end
     end
   end
@@ -56,7 +56,7 @@ function G.findFocus()
     end
     if not f and h.y<LAND then
       -- Offer to tame a calm beast that stands close.
-      for _,m in ipairs(G.mobs) do if m.def.tame and not m.pet and not m.npc and G.dist(m,h)<2.2 and (m.side=='prey' and not m.angry) then f={kind='tame',label='Tame',mob=m,x=m.x,y=m.y,name=m.name} end end
+      for _,m in ipairs(G.mobs) do if m.def.tame and not m.pet and not m.npc and G.dist(m,h)-(m.wide or 0)<2.2 and (m.side=='prey' and not m.angry) then f={kind='tame',label='Tame',mob=m,x=m.x,y=m.y,name=m.name} end end
     end
   end
   -- A pack offers its own focus here. offer(distance,x,y,item) keeps the best one.
@@ -110,7 +110,7 @@ function A.chop(f)
       if not G.give('log',1+(rnd()<h.skills.forestry*.006 and 1 or 0)) then return deny('Your pack is full.') end
       G.float(h,'+ Log','e0bc8c') nodes[i]=nodes[i]-1
       if rnd()<.02+h.skills.forestry*.0004 then G.give('silk',1) end
-      if nodes[i]<=0 then nodes[i]=nil World.swap(f.tx,f.ty,'stump',260+rnd(120)) G.sound('fall') return false end
+      if nodes[i]<=0 then nodes[i]=nil World.swap(f.tx,f.ty,'stump',260+rnd(120)) G.topple(f.x,f.y,f.thing,f.x-h.x,f.y-h.y) G.sound('fall') return false end
     end
     return true
   end)
@@ -305,7 +305,7 @@ function A.tame(f)
   if h.skills.taming<c.tame-14 then return deny('A '..c.name..' needs about '..c.tame..' Taming.') end
   G.speak(h,pick{'Easy now.','Come here, friend.','Good. Stay calm.'})
   work(1.5,function(a)
-    if m.dead or G.dist(m,h)>4 then G.say('It moves away.') return false end
+    if m.dead or G.dist(m,h)-(m.wide or 0)>4 then G.say('It moves away.') return false end
     m.root=1.8 G.face(m,h.x,h.y)
     a.n=(a.n or 0)+1
     G.train('taming',c.tame+6,1.6) G.burst(m.x,m.y,m.z+18,4,255,160,190,1)
@@ -655,10 +655,10 @@ local function dump(v,out)
   elseif t=='number' then out[#out+1]=(v~=v or v==math.huge or v==-math.huge) and '0' or v==floor(v) and ('%d'):format(v) or ('%.3f'):format(v)
   else out[#out+1]=tostring(v) end
 end
-local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found'}
+local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found','bosses','champions','flags'}
 function M.pack()
   local h=hero()
-  local s={version=1,clock=G.clock,sky=Sky.save(G.weather),hero={},houses={},boats=G.boats}
+  local s={version=2,clock=G.clock,sky=Sky.save(G.weather),hero={},houses={},boats=G.boats}
   for _,k in ipairs(keep) do s.hero[k]=h[k] end
   for _,m in ipairs(G.mobs) do if m.pet then m.pet.hp=floor(m.hp) end end
   for i,p in ipairs(h.pets) do if p==h.mountPet then s.hero.mountIndex=i end end
@@ -671,16 +671,138 @@ function M.pack()
   local out={'return '} dump(s,out)
   return table.concat(out)
 end
+-- A number inside its limits, or else.
+local function num(v,lo,hi,other)
+  v=tonumber(v)
+  if not v or v~=v then return other end
+  return max(lo,min(hi,v))
+end
+local BIG=1e9
+-- The title page shows these three fields.
+local function label(s)
+  local h=s.hero
+  h.name,h.calling,s.clock=tostring(h.name or 'Wanderer'),tostring(h.calling or X.callings[1].name),num(s.clock,0,BIG,8*60)
+  return s
+end
 function M.parse(text)
   if not text or #text<20 or text:sub(1,8)~='return {' then return nil end
   local fn=(loadstring or load)(text)
   if not fn then return nil end
   setfenv(fn,{})
   local ok,s=pcall(fn)
-  if ok and type(s)=='table' and s.version==1 and type(s.hero)=='table' and s.hero.x then return s end
+  if ok and type(s)=='table' and (s.version==1 or s.version==2) and type(s.hero)=='table' and s.hero.x then return label(s) end
+end
+-- A save can hold content of another version of the game. Remove what this realm does not know, and return the names.
+-- A table or a number that is absent or damaged gets its first value.
+local tables={'base','skills','mode','pack','gear','bank','spells','arches','towns','seals','quests','pets','stable','lords','found','bosses','flags'}
+local numbers={hp=1,mana=0,stam=0,bankGold=0,gold=0,fame=0,honour=0,story=1,done=0,kills=0,deaths=0,play=0,champions=0}
+local modes={raise=true,hold=true,fade=true}
+local function sift(s)
+  local h,gone,named=label(s).hero,{},{}
+  for _,k in ipairs(tables) do if type(h[k])~='table' then h[k]={} end end
+  for k,v in pairs(numbers) do h[k]=num(h[k],k=='honour' and -BIG or 0,BIG,v) end
+  for _,k in ipairs{'lamp','fed','paid'} do h[k]=num(h[k],0,BIG) end
+  for _,k in ipairs{'might','grace','wit'} do h.base[k]=num(h.base[k],1,200,25) end
+  h.hp,h.story=h.shade and 0 or max(1,h.hp),max(1,min(4,floor(h.story)))
+  if type(h.style)~='table' then h.style={} end
+  local looks=require 'hero'
+  for k,list in pairs{skin=looks.skins,cut=looks.cuts,hair=looks.hairs,shirt=looks.shirts} do h.style[k]=floor(num(h.style[k],1,#list,1)) end
+  for _,k in ipairs{'houses','boats'} do if type(s[k])~='table' then s[k]={} end end
+  local function lose(name)
+    name=tostring(name):gsub('_',' ')
+    if not named[name] then named[name]=true gone[#gone+1]=name end
+    return false
+  end
+  local function item(it)
+    local d=type(it)=='table' and X.items[it.id]
+    if not d then return lose(type(it)=='table' and (it.name or it.id) or 'item') end
+    it.n,it.q,it.wear=max(1,floor(num(it.n,1,BIG,1))),num(it.q,0,2),num(it.wear,0,100)
+    if it.q then it.q=floor(it.q) end
+    if it.mat and not X.metal[it.mat] then it.mat=(d.metal or d.kind=='weapon') and 'iron' or nil end
+    if type(it.marks)~='table' then it.marks=nil else
+      for k,v in pairs(it.marks) do it.marks[k]=X.mark[k] and num(v,0,1000) or nil end
+      if not next(it.marks) then it.marks=nil end
+    end
+    -- A waystone needs a point inside the world.
+    local p=it.place
+    if type(p)=='table' and p.name and p.x and p.y and num(p.x,1,W-2)==p.x and num(p.y,1,D.H-2)==p.y then p.name=tostring(p.name) else it.place=nil end
+    if it.name then it.name=tostring(it.name) end
+    if it.maker then it.maker=tostring(it.maker) end
+    if it.dig and not P.digs[it.dig] then it.dig=nil end
+    return true
+  end
+  local function beast(p)
+    if type(p)~='table' or not X.creatures[p.mob] then return lose(type(p)=='table' and (p.name or p.mob) or 'beast') end
+    p.name,p.hp=tostring(p.name or X.creatures[p.mob].name),num(p.hp,1,BIG)
+    return true
+  end
+  local function job(q)
+    if type(q)~='table' then return lose('job') end
+    q.title,q.text,q.gold,q.have=tostring(q.title or 'Job'),tostring(q.text or ''),num(q.gold,0,BIG,0),num(q.have,0,BIG,0)
+    local known=P.towns[q.town] and (q.kind=='deliver' and P.towns[q.toTown] and q.to or num(q.n,1,BIG) and (q.kind=='hunt' and X.creatures[q.mob] or q.kind=='bring' and (X.items[q.item] or X.groups[q.item])))
+    return known and true or lose(q.title)
+  end
+  -- Remove the wrong entries of a list and close the gaps.
+  local function keepGood(list,good)
+    local keys,new={},{}
+    for k in pairs(list) do if type(k)=='number' then keys[#keys+1]=k end end
+    table.sort(keys)
+    for _,k in ipairs(keys) do if good(list[k]) then new[#new+1]=list[k] end end
+    for k in pairs(list) do list[k]=nil end
+    for i,v in ipairs(new) do list[i]=v end
+  end
+  -- The numbers of the map and the mount count in the lists before anything goes away.
+  h.dig,h.mountPet=h.digIndex and h.pack[h.digIndex],h.mountIndex and h.pets[h.mountIndex]
+  keepGood(h.pack,item) keepGood(h.bank,item) keepGood(h.pets,beast) keepGood(h.stable,beast) keepGood(h.quests,job)
+  for slot,it in pairs(h.gear) do if not item(it) then h.gear[slot]=nil elseif X.items[it.id].slot~=slot then h.gear[slot]=nil h.pack[#h.pack+1]=it end end
+  if not (type(h.dig)=='table' and X.items[h.dig.id] and h.dig.dig) then h.dig=nil end
+  for id,v in pairs(h.skills) do if not X.skill[id] then h.skills[id]=nil lose(id) else h.skills[id]=num(v,0,100,0) end end
+  for id,v in pairs(h.mode) do if not X.skill[id] or not modes[v] then h.mode[id]=nil end end
+  for id in pairs(h.spells) do if not X.spell[id] then h.spells[id]=nil lose(id) end end
+  if not X.spell[h.spell] then h.spell='spark' end
+  if not X.items[h.quick] then h.quick='bandage' end
+  for i in pairs(h.arches) do if not P.arches[i] then h.arches[i]=nil lose('arch '..i) end end
+  for i in pairs(h.towns) do if not P.towns[i] then h.towns[i]=nil lose('town '..i) end end
+  for i in pairs(h.found) do if not P.dungeons[i] then h.found[i]=nil lose('cave '..i) end end
+  for id,b in pairs(h.bosses) do if type(b)~='table' then h.bosses[id]=nil else b.n,b.back=num(b.n,0,BIG,0),num(b.back,0,BIG,0) end end
+  -- A mount without a kind in this game, or without its beast, leaves the hero on foot. The beast stands beside him.
+  if not (h.mount and X.mounts[h.mount]) then if h.mount then lose('saddle') end h.mount=nil end
+  if not (type(h.mountPet)=='table' and X.creatures[h.mountPet.mob] and h.mount) then h.mount,h.mountPet=nil,nil end
+  keepGood(s.houses,function(q)
+    if type(q)~='table' then return lose('house') end
+    q.store,q.add=type(q.store)=='table' and q.store or {},type(q.add)=='table' and q.add or {}
+    keepGood(q.store,item) keepGood(q.add,function(k) return D.things[k] and true or lose(k) end)
+    local p,x,y=X.houses[q.plan],num(q.x,0,BIG),num(q.y,0,BIG)
+    local fits=p and x and y and x>=4 and y>=4 and x+p.w+4<W and y+p.h+2<LAND
+    if fits then
+      q.x,q.y=floor(x),floor(y)
+      -- A town or a tower of this version can stand on the place of the house.
+      for j=q.y,q.y+p.h-1 do for i=q.x,q.x+p.w-1 do local b=World.build[j*W+i] if b>0 and b<=(World.stock or 0) then fits=false end end end
+    end
+    if fits then return true end
+    -- The bank keeps the goods of a house without a place, and the price of the house.
+    for _,it in ipairs(q.store) do h.bank[#h.bank+1]=it end
+    if p then h.bankGold=h.bankGold+p.price end
+    return lose(p and p.name or 'house')
+  end)
+  keepGood(s.boats,function(b) return type(b)=='table' and b.x and b.y and num(b.x,2,W-3)==b.x and num(b.y,2,LAND-3)==b.y end)
+  return gone
+end
+-- Bring the hero to open ground when the place of the save is a wall, water or outside the world.
+local function settle(h)
+  h.x,h.y=num(h.x,0,W,P.start[1]),num(h.y,0,D.H,P.start[2])
+  if h.x>2 and h.y>2 and h.x<W-3 and h.y<D.H-3 then
+    if World.clear(h.x,h.y,.26,h.boat) then return end
+    h.boat=nil
+    local x,y,open=G.place(h.x,h.y)
+    if open then h.x,h.y=x,y return end
+  end
+  local t=G.nearestTown()
+  h.x,h.y=G.place(t.x,t.y+3)
 end
 function M.unpack(s)
   local h=s.hero
+  local gone=sift(s)
   h.stat={might=h.base.might,grace=h.base.grace,wit=h.base.wit}
   h.z,h.fx,h.fy,h.look,h.shadow,h.hero,h.side,h.cool=0,.7,.7,true,2,true,'hero',0
   for _,sk in ipairs(X.skills) do h.skills[sk.id]=h.skills[sk.id] or 0 h.mode[sk.id]=h.mode[sk.id] or 'raise' end
@@ -689,13 +811,11 @@ function M.unpack(s)
   G.bind(h)
   G.reset()
   G.clock=s.clock
-  Sky.load(G.weather,s.sky)
+  if type(s.sky)=='table' then Sky.load(G.weather,s.sky) end
   for _,q in ipairs(s.houses) do G.houses[#G.houses+1]=q raise(q) end
   G.boats=s.boats or {}
   if h.shade then h.alpha=120 end
-  if h.digIndex then h.dig=h.pack[h.digIndex] end
-  -- An old save can hold the place of a mount without a rider. That mount stands on the map again.
-  if h.mount and h.mountIndex then h.mountPet=h.pets[h.mountIndex] else h.mount,h.mountIndex=nil,nil end
+  settle(h)
   local hp,mana,stam=h.hp,h.mana,h.stam
   G.recalc()
   h.hp,h.mana,h.stam=min(hp,h.max),min(mana,h.maxMana),min(stam,h.maxStam)
@@ -705,6 +825,7 @@ function M.unpack(s)
   G.jump=true
   G.populate(true) G.visit()
   G.say('Welcome back, '..h.name..'.','ffda48')
+  if #gone>0 then G.say('This realm does not know these things, so they are gone: '..table.concat(gone,', ',1,min(8,#gone))..(#gone>8 and ' and '..#gone-8 ..' more.' or '.'),'ffb0a0') end
 end
 -- Keep the last good save as a backup before a new one replaces it.
 function M.save()
@@ -724,6 +845,8 @@ function M.load()
     local text=fs.read(name)
     local s=M.parse(text)
     if s then M.saved=text return s end
+    -- Keep a save that this version cannot read. A new realm writes over the file.
+    if text and #text>20 then fs.write(name..'.old',text) end
   end
   M.saved=nil
 end

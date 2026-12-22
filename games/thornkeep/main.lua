@@ -86,7 +86,14 @@ local function sortList()
     list[j+1]=e
   end
 end
-local function visible(e) local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy return abs(x)<R.w/2+60 and abs(y)<R.h/2+110 end
+-- The view plus a margin. A large figure needs more room, because it spreads its wings and raises its head.
+local function visible(e)
+  local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy
+  -- A tree that falls lies on its side.
+  local look,wide,top=e.look,e.topple and 120 or 60,110
+  if type(look)=='table' and look.tall then wide,top=max(wide,look.wide*2.4,look.tall*1.2),max(top,look.tall*1.4+(e.lift or 0)+(e.drop or 0)) end
+  return abs(x)<R.w/2+wide and y>-R.h/2-110 and y<R.h/2+top
+end
 draw={push=push,temp=temp,lamp=lamp,visible=visible}
 local cold,briar,hot,float={120,200,255},{120,200,90},{255,90,50},{255,80,70}
 local function follow(dt)
@@ -139,10 +146,18 @@ local function buildScene()
       local b=World.build[World.at(m.x,m.y)]
       if b==0 or b==scene.inside then
         m.ring=m==target and red or focus and focus.mob==m and yellow or nil
-        m.bar=m~=target and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
+        m.bar=m~=target and m~=G.boss and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
         m.lift=(m.def.fly or 0)+(m.air or 0)+(m.hop or 0)
+        if m.broad then
+          -- The ring and the shadow of a large body are an entry of their own. It starts at the far edge of the shadow.
+          local e=temp()
+          e.x,e.y,e.z,e.r,e.spread,e.lift,e.alpha,e.ring,e.metal,e.heat=m.x,m.y,m.z,m.broad+.2,m.broad*1.2+.1,m.lift,m.alpha,m.ring,m.metal,m.heat
+          e.depth2,m.ring=m.x+m.y-e.spread*1.42,nil
+          push(e)
+        end
         figure(m,m.look,G.time)
         push(m)
+        if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
         if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
       end
     end
@@ -159,6 +174,7 @@ local function buildScene()
       push(b)
     end
   end
+  for _,f in ipairs(G.falls) do if visible(f) then push(f) end end
   for _,s in ipairs(G.shots) do s.sprite2=s.sprite local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=s.x,s.y,s.z,ids[s.sprite],1 if s.sprite=='arrow' then e.flip=(s.dx-s.dy)<0 end e.z,e.lift=World.z(s.x,s.y),14 push(e) if s.light then lamp(s.x,s.y,s.z,s.light) end end
   for _,b in ipairs(G.boats) do if visible(b) then local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=b.x,b.y,World.z(b.x,b.y)+sin(G.time*2),ids.boat,3 push(e) end end
   for _,z in ipairs(G.zones) do
@@ -412,7 +428,7 @@ function love.load()
   R.prepare()
   G,M,H,A,U=require 'game',require 'deeds',require 'hero',require 'audio',require 'ui'
   Motion,Stage=require 'motion',require 'stage'
-  G.look=R.look
+  G.look,G.grow=R.look,R.grow
   G.open=function(name,arg,...) if arg and name=='waystones' then return U.open(name,arg) end return U.open(name,arg,...) end
   G.sound=function(name,e)
     local v=1

@@ -227,6 +227,28 @@ local function goalLines()
   if h.story==1 then return 'Speak with the Warden in the hall of Rowanmere.' elseif h.story==2 then return n>=5 and 'Return to the Warden with the five seals.' or 'Recover the seals from the five lords. You hold '..n..' of 5.' elseif h.story==3 then return 'Enter Thornkeep in the Blight and end the Hollow King.' end
   return 'The realm is free. Walk where you like.'
 end
+-- One row in the journal for each boss that the hero knows, the weakest first.
+local function foes(l)
+  local h,ids=G.hero,{}
+  for id in pairs(h.bosses) do local c=X.creatures[id] if c and c.boss then ids[#ids+1]=id end end
+  if #ids==0 then return end
+  table.sort(ids,function(a,b) a,b=X.creatures[a],X.creatures[b] return a.xp<b.xp or a.xp==b.xp and a.id<b.id end)
+  l[#l+1]={text='Great foes',head=true}
+  for _,id in ipairs(ids) do
+    local n=h.bosses[id].n
+    l[#l+1]={text=X.creatures[id].boss.name or X.creatures[id].name,right=n==0 and 'not beaten' or n==1 and 'beaten once' or 'beaten '..n..' times',rc=n>0 and green or red,foe=id}
+  end
+end
+local function foeLines(id)
+  local c,b=X.creatures[id],G.hero.bosses[id]
+  local wait=b.back-G.hero.play
+  local l={{c.boss.name or c.name,gold}}
+  if c.boss.title then l[2]={c.boss.title} end
+  if b.n==0 then l[#l+1]={'It still waits for you.',red}
+  elseif wait>0 then l[#l+1]={'It returns after '..G.span(wait)..' of play.',dim}
+  else l[#l+1]={'It is back in its lair.',red} end
+  return l
+end
 make.menu=function(tab)
   local w
   w={title=function() return G.hero.name..', '..G.title() end,status=function() return G.hero.gold..' gold' end,tabs={'Pack','Worn','Skills','Spells','Recipes','Journal','System'},tab=tab or U.lastTab or 1,split=.44}
@@ -242,6 +264,7 @@ make.menu=function(tab)
       local l={{text='The six seals',goal=true,c=gold}}
       for _,q in ipairs(h.quests) do l[#l+1]={text=q.title,right=q.kind=='hunt' and q.have..'/'..q.n or q.kind=='bring' and min(q.n,G.count(q.item))..'/'..q.n or nil,quest=q,c=M.ready(q) and green or white} end
       l[#l+1]={text='Rumours',rumour=true} l[#l+1]={text='Deeds and fame',deeds=true} l[#l+1]={text='Recent events',log=true}
+      foes(l)
       return l
     end
     local A=U.audio
@@ -266,7 +289,8 @@ make.menu=function(tab)
     if r.quest then local q=r.quest local l={{q.title,white},{q.text},{'Pays '..q.gold..' gold',gold}} if M.ready(q) then l[#l+1]={'Return to the board in '..P.towns[q.town].name..'.',green} elseif q.toTown then l[#l+1]={'Go to '..P.towns[q.toTown].name..'.'} end return l end
     if r.goal then local l={{goalLines(),white}} for i,b in ipairs(X.lords) do l[#l+1]={(h.seals[i] and '* ' or '- ')..b.seal,h.seals[i] and green or dim} end return l end
     if r.rumour then local l={} local day=floor(G.clock/G.DAY) for i=0,3 do l[#l+1]={X.rumours[(day*3+i)%#X.rumours+1]} end return l end
-    if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
+    if r.foe then return foeLines(r.foe) end
+    if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills..(h.champions>0 and ', champions '..h.champions or '')},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
     if r.log then local l={} for i=max(1,#G.log-12),#G.log do l[#l+1]={G.log[i][1],G.log[i][3]} end return l end
     if r.id=='meter' then return {{'Frame meter',gold},{'Shows the speed in a corner.'},{'Frame: ms from picture to picture'},{'Work: ms that the game needs'},{'Late: late frames of the last 600'},{'Other numbers: load of a frame'}} end
     return {{'Thornkeep',gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{G.where or ''}}
@@ -792,7 +816,7 @@ local function minimap()
   g.draw(img,x-27,y-27,0,54/img:getWidth(),54/img:getHeight())
   g.setShader(R.plain)
   if not under then for i,a in ipairs(P.arches) do if h.arches[i] then dot(a.x,a.y,'ffa040',2) end end end
-  for _,m in ipairs(G.mobs) do if m.pet then dot(m.x,m.y,green,1) elseif not m.npc and (m.side=='foe' or m.side=='hunter') and G.dist(m,h)<13 then dot(m.x,m.y,red,1) end end
+  for _,m in ipairs(G.mobs) do if m.pet then dot(m.x,m.y,green,1) elseif not m.npc and (m.side=='foe' or m.side=='hunter') and G.dist(m,h)<13 then if m.boss or m.def.lord then dot(m.x,m.y,'ff6a4a',3) elseif m.metal then dot(m.x,m.y,m.metal.hex,2) else dot(m.x,m.y,red,1) end end end
   if not under then
     U.goalT=(U.goalT or 0)-1
     if U.goalT<=0 or not U.goalList then U.goalT=40 U.goalList=U.goals() local best local d=1e9 for _,q in ipairs(U.goalList) do local e=(q.x-h.x)^2+(q.y-h.y)^2 if e<d then best,d=q,e end end U.goalNear=best end
@@ -810,15 +834,108 @@ local function slot(x,y,id,key,count,disabled)
   if count then text(count,x+23,y+15,disabled and red or white,'r') end
   text(key,x,y-4,gold)
 end
+-- The bar of a lord or a boss ------------------------------------------------
+local crown,none={at=0,show=0},{}
+-- The light, the middle and the dark tone of the health, by the element of the creature.
+local tones={fire={'ffb35c','e2622a','8f2a1a'},cold={'b8ecff','56a8e0','2a5590'},poison={'c4ec7a','74b03c','39641f'},ghost={'dcc4ff','9a6ae0','543090'},blood={'ff8f78','cc3428','741a20'}}
+local function toneOf(c) return tones[c.fire and 'fire' or c.cold and 'cold' or c.poison and 'poison' or (c.ghost or c.dead) and 'ghost' or 'blood'] end
+local function gem(x,y,r,c)
+  color('120a10') g.polygon('fill',x-r-2,y,x,y-r-2,x+r+2,y,x,y+r+2)
+  color('e0b45c') g.polygon('fill',x-r,y,x,y-r,x+r,y,x,y+r)
+  color('8a5a24') g.polygon('fill',x-r,y,x,y+r,x+r,y)
+  r=r-3
+  color(c[2]) g.polygon('fill',x-r,y,x,y-r,x+r,y,x,y+r)
+  color(c[1]) g.polygon('fill',x-r,y,x,y-r,x,y)
+end
+-- Return the title of a lord or a boss, or nil when the name says it all.
+function U.bossTitle(m)
+  local t=m.boss and m.boss.title or m.def.title
+  return t~=m.name and t or nil
+end
+-- The bar opens from its middle and fills. Each blow leaves a pale part that follows slowly. The gold marks show the limits of the phases.
+-- After the fall, the empty bar stays for a moment.
+local function bossBar()
+  local c=crown
+  local dt=max(0,min(.1,G.time-c.at))
+  c.at=G.time
+  -- A journey or another realm ends the bar at once.
+  if c.hero~=G.hero or c.m and c.m.gone then c.hero,c.m,c.show=G.hero,nil,0 end
+  local m=G.boss
+  if m and m~=c.m then
+    c.show,c.fill,c.trail,c.wait,c.flash=c.m and c.show or 0,c.m and m.hp/m.max or 0,m.hp/m.max,0,0
+    c.m,c.phase,c.tone,c.name,c.title=m,m.phase or 1,toneOf(m.def),m.name,U.bossTitle(m)
+  end
+  local e=c.m
+  if not e then return end
+  if m then c.show=min(1,c.show+dt*2.4) else c.show=c.show-dt*(e.dead and .55 or 2.4) if c.show<=0 then c.m=nil return end end
+  local v=e.dead and 0 or max(0,e.hp/e.max)
+  if v>c.fill then c.fill=min(v,c.fill+dt*1.6) c.trail,c.wait=c.fill,0
+  elseif v<c.trail then c.fill,c.wait=v,c.wait+dt if c.wait>.45 then c.trail=max(v,c.trail-dt*max(.25,(c.trail-v)*2.6)) end
+  else c.fill,c.trail,c.wait=v,v,0 end
+  if (e.phase or 1)~=c.phase then c.phase,c.flash=e.phase or 1,1 end
+  c.flash=max(0,c.flash-dt*1.8)
+  -- A narrow screen has room between the portrait and the map only.
+  local w,mid=min(210,U.w-236),U.w/2
+  if w<150 then w,mid=U.w-198,U.w/2+20 end
+  local open=min(1,c.show*1.5)
+  open=1-(1-open)^3
+  local a=min(1,c.show*2)
+  local half,y=floor(w*open),44
+  g.push() g.scale(.5) g.translate(floor(mid)*2,0)
+  g.setColor(0,0,0,.42*a) g.rectangle('fill',-half-3,y-4,half*2+10,24)
+  color('120a10',a) g.rectangle('fill',-half-6,y-7,half*2+12,24)
+  color('8a5a24',a) g.rectangle('fill',-half-4,y-5,half*2+8,20)
+  color('e0b45c',a) g.rectangle('fill',-half-4,y-5,half*2+8,2)
+  color('c08c40',a) g.rectangle('fill',-half-4,y+13,half*2+8,2)
+  color('1c1018',a) g.rectangle('fill',-half,y-2,half*2,14)
+  color('34202e',a) g.rectangle('fill',-half,y+8,half*2,4)
+  local x,full=-half,half*2
+  if c.trail>c.fill then color('ffe2a8',a*.9) g.rectangle('fill',x+floor(full*c.fill),y-2,ceil(full*(c.trail-c.fill)),14) end
+  local n=floor(full*c.fill+.5)
+  if n>0 then
+    local t=c.tone
+    color(t[2],a) g.rectangle('fill',x,y-2,n,14)
+    color(t[1],a) g.rectangle('fill',x,y-2,n,3)
+    color(t[3],a) g.rectangle('fill',x,y+8,n,4)
+    -- A light runs along the bar from time to time.
+    local s=(G.time*.22%1)*1.6*full-full*.3
+    local p,q=max(0,s),min(n,s+26)
+    if q>p then g.setColor(1,1,1,.16*a) g.rectangle('fill',x+p,y-2,q-p,14) end
+    g.setColor(1,1,1,.5*a) g.rectangle('fill',x+n-2,y-2,2,14)
+  end
+  if c.flash>0 then g.setColor(1,.95,.75,c.flash*.75) g.rectangle('fill',x,y-2,full,14) end
+  for i,limit in ipairs(e.def.phases or none) do
+    local px=x+floor(full*limit)
+    local passed=c.phase>i
+    color('120a10',a) g.rectangle('fill',px-2,y-5,4,20)
+    color(passed and '8a6a40' or 'ffe08a',a) g.rectangle('fill',px-1,y-5,2,20)
+    if open>.95 then
+      color('120a10') g.polygon('fill',px-7,y-8,px,y-15,px+7,y-8,px,y-1)
+      color(passed and '6a5038' or 'ffd76e') g.polygon('fill',px-4.5,y-8,px,y-12.5,px+4.5,y-8,px,y-3.5)
+    end
+  end
+  gem(-half-7,y+5,10,c.tone) gem(half+7,y+5,10,c.tone)
+  if a>=1 or not m then
+    local k=e.def.phases and 21 or 24
+    F.label(c.name,2,k+2,'120a10',F.gilt,nil,w*2,1.25) F.label(c.name,0,k,'ffdb87',F.gilt,nil,w*2,1.25)
+    if c.title then F.label(c.title,1.5,y+31.5,'120a10',nil,nil,w*2,.86) F.label(c.title,0,y+30,'f0dcc0',nil,nil,w*2,.86) end
+  end
+  g.pop()
+end
+-- Keep the name of a tall creature out of the panels at the top.
+local function under(x,y)
+  local least=x<140 and 58 or x>U.w-100 and 84 or crown.m and 54 or 14
+  return y<least and y>least-90 and least or y
+end
 local function sign(sx,id,on) if on then icon(id,sx+8,53) return sx+17 end return sx end
 function U.hud()
   local h=G.hero
   -- Words and numbers over the figures.
-  for _,m in ipairs(G.mobs) do if (m.wordsT or 0)>0 and G.dist(m,h)<11 then local x,y=at(m) local l=wrap(m.words,120) for i,s in ipairs(l) do text(s,x,y-46-(m.tall or 0)-(#l-i)*10,m.npc and 'fff0c0' or 'ffb0a0','c',min(1,m.wordsT*2)) end end end
+  for _,m in ipairs(G.mobs) do if (m.wordsT or 0)>0 and G.dist(m,h)<11 then local x,y=at(m) local l=wrap(m.words,120) y=under(x,y-36-(m.tall or 0)-#l*10)+#l*10-10 for i,s in ipairs(l) do text(s,x,y-(#l-i)*10,m.npc and 'fff0c0' or 'ffb0a0','c',min(1,m.wordsT*2)) end end end
   if (h.wordsT or 0)>0 then local x,y=at(h) text(h.words,x,y-54,violet,'c',min(1,h.wordsT*2)) end
   for _,f in ipairs(G.floats) do local x,y=at(f) text(f.s,x+(f.dx or 0),y-f.t*22,f.c,'c',f.t<.7 and 1 or (1-f.t)/.3) end
   local f=G.focus
-  if f and (f.mob or f.name) and (not f.mob or f.mob~=G.target) then local x,y=at(f.mob or {x=f.x,y=f.y,z=World.z(f.x,f.y)}) if not (f.mob and (f.mob.wordsT or 0)>0) then text(f.name or f.mob.name,x,y-44-((f.mob or {}).tall or -18),f.mob and 'c8f0a0' or 'ffe8a0','c') end end
+  if f and (f.mob or f.name) and (not f.mob or f.mob~=G.target) then local x,y=at(f.mob or {x=f.x,y=f.y,z=World.z(f.x,f.y)}) if not (f.mob and (f.mob.wordsT or 0)>0) then text(f.name or f.mob.name,x,under(x,y-44-((f.mob or {}).tall or -18)),f.mob and 'c8f0a0' or 'ffe8a0','c') end end
   -- Health, mana and stamina.
   local hp=ceil(h.hp)
   if U.hpAt~=hp or U.maxAt~=h.max then U.hpAt,U.maxAt,U.hpText=hp,h.max,hp..'/'..h.max end
@@ -828,17 +945,14 @@ function U.hud()
   minimap()
   -- The target.
   local t=G.target
-  if t and not t.dead then
-    if t.def.lord then
-      local w=min(150,U.w-190)
-      bar((U.w-w)/2+15,25,w,4,t.hp/t.max,'c05af0') text(t.name,U.w/2+15,13,'f0c0ff','c')
-    elseif (t.wordsT or 0)<=0 then
-      local x,y=at(t)
-      y=y-39-(t.tall or 0)
-      bar(floor(x)-13,floor(y),26,2,t.hp/t.max,'c93027')
-      text(t.name,x,y-11,'ff9582','c')
-    end
+  if t and not t.dead and t~=G.boss and (t.wordsT or 0)<=0 then
+    local x,y=at(t)
+    y=under(x,y-50-(t.tall or 0))+11
+    local w=13+floor((t.broad or 0)*8)
+    bar(floor(x)-w,floor(y),w*2,2,t.hp/t.max,'c93027')
+    text(t.name,x,y-11,t.metal and t.metal.hex or 'ff9582','c')
   end
+  bossBar()
   -- Ready items.
   local by=U.h-30
   local s=X.spell[h.spell]

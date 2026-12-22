@@ -19,8 +19,8 @@ local water,murk,lava=T.water,T.murk,T.lava
 local lavapool,waterpool=F.lavapool,F.waterpool
 local function wet(t) return t==water or t==murk or t==lava end
 
-local function rule(i)
-  if thing[i]>0 and solid[thing[i]]==1 then return 1 end
+-- The rule for the ground alone, without the thing on it.
+local function ground(i)
   local f=floors[i]
   if f>0 then return (f==lavapool or f==waterpool) and 1 or 0 end
   local a,b,c,d=terrain[i],terrain[i+1],terrain[i+W],terrain[i+W+1]
@@ -35,6 +35,11 @@ local function rule(i)
   if max(p,q,r,s)-min(p,q,r,s)>8 then return 1 end
   return 0
 end
+local function rule(i) if thing[i]>0 and solid[thing[i]]==1 then return 1 end return ground(i) end
+-- A great body breaks these things in its way. The value names what is left.
+local wreck={}
+for i,t in ipairs(K) do if t.use=='chop' then wreck[i]='stump' end end
+for _,name in ipairs{'cactus','giantcap','boulder','snowrock','barrel','crate','table','hay','fence_x','fence_y','logs','trough','tent'} do wreck[K[name].id]='rubble' end
 -- Lights sit in 16 by 16 tile cells so that the renderer reads only the near ones.
 M.lights={}
 M.mapVersion=0
@@ -109,28 +114,70 @@ function M.z(x,y)
   local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
   return ((a+(b-a)*u)*(1-v)+(c+(d-c)*u)*v)*D.HEIGHT+(floors[i]==F.dock and 2 or 0)
 end
-local function free(x,y,boat)
+local function free(x,y,boat,force)
   if x<1 or y<1 or x>=W-1 or y>=H-1 then return false end
-  local b=block[floor(y)*W+floor(x)]
+  local i=floor(y)*W+floor(x)
+  local b=block[i]
   if boat then return b>=2 end
-  return b==0
+  return b==0 or force and wreck[thing[i]]~=nil and ground(i)==0 or false
 end
 M.free=free
-local function clear(x,y,r,boat)
-  return free(x-r,y-r,boat) and free(x+r,y-r,boat) and free(x-r,y+r,boat) and free(x+r,y+r,boat)
+-- A body below half a tile needs four free corners. A larger one needs each tile that its circle touches,
+-- so no tree or pillar can stand between its test points. With force set, trees and boulders do not count.
+local function clear(x,y,r,boat,force)
+  if r<.5 then return free(x-r,y-r,boat) and free(x+r,y-r,boat) and free(x-r,y+r,boat) and free(x+r,y+r,boat) end
+  for j=floor(y-r),floor(y+r) do
+    local v=max(j-y,y-j-1,0)
+    for i=floor(x-r),floor(x+r) do
+      local u=max(i-x,x-i-1,0)
+      if u*u+v*v<r*r and not free(i,j,boat,force) then return false end
+    end
+  end
+  return true
 end
 M.clear=clear
+-- Return true when a body can go along the straight line between two points.
+local function way(x1,y1,x2,y2,r,boat,force)
+  local dx,dy=x2-x1,y2-y1
+  local n=math.ceil(math.sqrt(dx*dx+dy*dy)*3)
+  for k=1,n do if not clear(x1+dx*k/n,y1+dy*k/n,r,boat,force) then return false end end
+  return true
+end
+M.way=way
+-- A large body can stand in a blocked place, for example when a tree grows again. It walks to the closest clear place.
+-- Its centre does not go through a wall. When no clear place is near, the body stays and the result is false.
+local function leave(e,step,r,boat)
+  local x,y=e.x,e.y
+  if not (e.outX and clear(e.outX,e.outY,r,boat) and (e.outX-x)^2+(e.outY-y)^2<9) then
+    local open=free(x,y,boat)
+    e.outX=nil
+    for k=1,8 do
+      for a=0,15 do
+        local u,v=x+math.cos(a*math.pi/8)*k*.25,y+math.sin(a*math.pi/8)*k*.25
+        if clear(u,v,r,boat) and (not open or way(x,y,u,v,.1,boat)) then e.outX,e.outY=u,v break end
+      end
+      if e.outX then break end
+    end
+    if not e.outX then return false end
+  end
+  local dx,dy=e.outX-x,e.outY-y
+  local k=min(1,step/max(.001,math.sqrt(dx*dx+dy*dy)))
+  e.x,e.y=x+dx*k,y+dy*k
+  return true
+end
 -- Move a round body. The body slides along walls and slips around corners.
 function M.move(e,dx,dy,r,boat)
   r=r or .28
   local x,y=e.x,e.y
   if not clear(x,y,r,boat) then
+    if r>=.5 then return leave(e,math.sqrt(dx*dx+dy*dy),r,boat) end
     -- Leave a blocked place by the shortest way.
     for k=1,6 do for a=0,7 do local nx,ny=x+math.cos(a*.785)*k*.25,y+math.sin(a*.785)*k*.25 if clear(nx,ny,r,boat) then e.x,e.y=nx,ny return true end end end
     -- Far from free ground, such as a shade at sea, the body moves on. It never leaves the land or the caves.
     local top,low=y<LAND and 0 or LAND,y<LAND and LAND or H
     e.x,e.y=max(1+r,min(W-1-r,x+dx)),max(top+1+r,min(low-1-r,y+dy)) return true
   end
+  if e.outX then e.outX=nil end
   local ox,oy=x,y
   if clear(x+dx,y,r,boat) then x=x+dx
   elseif dy==0 or math.abs(dx)>math.abs(dy)*2 then
@@ -158,9 +205,12 @@ function M.sight(x1,y1,x2,y2)
   return true
 end
 function M.refresh(x,y) local i=y*W+x block[i]=rule(i) end
+M.timed={}
 function M.set(x,y,id)
   local i=y*W+x
   if type(id)=='string' then id=K[id].id end
+  -- What the hero builds stays. A tree that fell here before does not come back through the floor.
+  M.timed[i]=nil
   -- Both surface maps show buildings, trees and the shade they cast.
   if y<LAND and cover[thing[i]]~=cover[id or 0] then M.mapVersion=M.mapVersion+1 M.changed[#M.changed+1]=i end
   dropLight(x,y)
@@ -173,12 +223,25 @@ function M.set(x,y,id)
   end end
 end
 -- Timed changes, such as a felled tree. The map heals when the time runs out.
-M.timed={}
 function M.swap(x,y,id,seconds)
   local i=y*W+x
   local old=M.timed[i] and M.timed[i].old or thing[i]
-  M.timed[i]={old=old,t=seconds,x=x,y=y}
   M.set(x,y,id)
+  M.timed[i]={old=old,t=seconds,x=x,y=y}
+end
+-- Break the trees and the boulders that a circle touches. They grow again later. fn gets the place and the thing of each one.
+function M.trample(x,y,r,fn)
+  for j=floor(y-r),floor(y+r) do
+    local v=max(j-y,y-j-1,0)
+    for i=floor(x-r),floor(x+r) do
+      local u=max(i-x,x-i-1,0)
+      local k=j*W+i
+      if u*u+v*v<r*r and i>0 and j>0 and i<W-1 and j<H-1 then
+        local t=thing[k]
+        if t>0 and wreck[t] and ground(k)==0 then M.swap(i,j,wreck[t],240+k%120) fn(i+.5,j+.5,K[t]) end
+      end
+    end
+  end
 end
 function M.update(dt,hx,hy)
   for i,c in pairs(M.timed) do

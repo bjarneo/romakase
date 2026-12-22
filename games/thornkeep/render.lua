@@ -350,10 +350,18 @@ function R.look(name)
   local l=R.looks[name]
   if not l then
     local c=Cast[name]
-    l=Models.look(c.model,c.o)
+    l=Models.measure(Models.look(c.model,c.o))
     R.looks[name]=l
   end
   return l
+end
+-- The larger look of a champion. It shares the shapes of the normal one, so it is ready at once.
+local grown={}
+function R.grow(look,k)
+  local t=grown[look]
+  if not t then t={} grown[look]=t end
+  if not t[k] then t[k]=Models.grow(look,k) end
+  return t[k]
 end
 -- Record one more look before a figure needs it. Return false when all are ready.
 local recorded=0
@@ -439,7 +447,9 @@ local function coversFigure(scene,cursor,sx,sy,s,ox,oy,flip,shop)
     if e==scene.hero or e.pet or e.ring and not seller or e.side=='foe' or e.side=='hunter' then
       local x=(e.x-e.y)*16+ox
       local y=(e.x+e.y)*8+oy-(e.z or 0)-(e.lift or 0)-12
-      if x>edge-3 and x<edge+s.w+3 and y>sy-s.oy-6 and y<sy+3 then return true end
+      -- A large body also shows at the side of a trunk.
+      local half=3+(e.broad or 0)*16
+      if x>edge-half and x<edge+s.w+half and y>sy-s.oy-6 and y<sy+3 then return true end
     end
   end
   return false
@@ -480,7 +490,8 @@ function R.draw(scene,dry)
   local dock=D.f.dock
   local lavaFloor=D.f.lavapool
   local minY,maxY=under and LAND or 0,under and H-2 or LAND-2
-  for s=s0,s1+2 do
+  local lag=R.lag(list,count)
+  for s=s0,s1+lag do
     -- Ground of this diagonal.
     if s<=s1 then
       for d=d0+(s+d0)%2,d1,2 do
@@ -534,8 +545,8 @@ function R.draw(scene,dry)
         end
       end
     end
-    -- Things lag two diagonals behind, so the ground in front never cuts their feet.
-    local o=s-2
+    -- Things lag two diagonals behind, so the ground in front never cuts their feet. A large figure in the view needs more.
+    local o=s-lag
     while cursor<=count and list[cursor].depth<o+1 do
       R.figure(list[cursor],viewX,viewY,scene.lampPower)
       cursor=cursor+1
@@ -647,14 +658,154 @@ function R.draw(scene,dry)
   R.stats.quads,R.stats.tiles=n,tiles
   R.ox,R.oy=viewX,viewY
 end
+-- Return the number of diagonals that the things wait for the ground. A picture that goes far below its place needs more than two.
+local held,till=2,0
+function R.lag(list,count)
+  local need=2
+  for i=1,count do
+    local e=list[i]
+    local low=0
+    if e.spread then low=e.spread*22.6
+    else
+      local c=e.look and e.figure and e.figure.cell
+      if c and c.id then local s=S[c.id] low=(s.h-s.oy)*(e.scale or 1)-(e.lift or 0) end
+    end
+    if low>8 then need=max(need,ceil(low/8)+1) end
+  end
+  -- Keep the larger number for a moment, so that the order does not change to and fro.
+  if need>=held or now>till or now<till-2 then held,till=need,now+1.5 end
+  return held
+end
+-- The ground below a large body: a soft shadow and a ring for the target. It is an entry of its own in the scene,
+-- because things that stand behind the middle of the body cover it.
+local ARC=24
+local arc=ffi.new('float[?]',(ARC+1)*2)
+for i=0,ARC do arc[i*2],arc[i*2+1]=cos(i*math.pi*2/ARC),sin(i*math.pi*2/ARC) end
+-- Draw a band between two ellipses around a place. r1 and r2 are the outer and the inner radius in tiles, and a1 and a2 their alpha.
+-- thick is the width of a ring in pixels, which replaces r2. Each corner takes the height of the land below it.
+local function band(e,ox,oy,r1,r2,thick,r,gg,b,a1,a2,first,last)
+  local s=S[ids.white]
+  local u,v=(s.u0+s.u1)*.5,(s.v0+s.v1)*.5
+  local x,y,z=e.x,e.y,e.z or 0
+  local w1,h1=r1*22.63,r1*11.31
+  local w2,h2=r2*22.63,r2*11.31
+  if thick then w2,h2=w1-thick,h1-thick*.75 end
+  local cx,cy=(x-y)*16+ox,(x+y)*8+oy
+  local ax,ay,bx,by
+  for i=first or 0,last or ARC do
+    if n>=MAXQ then return end
+    local c,q=arc[i*2],arc[i*2+1]
+    local px,py=w1*c,h1*q
+    local up=max(z-12,min(z+12,World.z(x+px/32+py/16,y+py/16-px/32)))
+    local dx,dy=cx+px,cy+py-up
+    px,py=w2*c,h2*q
+    if r2==0 then up=z elseif not thick then up=max(z-12,min(z+12,World.z(x+px/32+py/16,y+py/16-px/32))) end
+    local ex,ey=cx+px,cy+py-up
+    if ax then
+      local p=verts+n*4
+      n=n+1
+      p[0].x,p[0].y,p[0].u,p[0].v,p[0].r,p[0].g,p[0].b,p[0].a=ax,ay,u,v,r,gg,b,a1
+      p[1].x,p[1].y,p[1].u,p[1].v,p[1].r,p[1].g,p[1].b,p[1].a=dx,dy,u,v,r,gg,b,a1
+      p[2].x,p[2].y,p[2].u,p[2].v,p[2].r,p[2].g,p[2].b,p[2].a=ex,ey,u,v,r,gg,b,a2
+      p[3].x,p[3].y,p[3].u,p[3].v,p[3].r,p[3].g,p[3].b,p[3].a=bx,by,u,v,r,gg,b,a2
+    end
+    ax,ay,bx,by=dx,dy,ex,ey
+  end
+end
+-- e.r is the radius of the ring and e.spread the radius of the shadow. The shadow of a body in the air is weaker.
+local function ground(e,ox,oy)
+  local a=(e.alpha or 255)/255*(1-min(.6,(e.lift or 0)/220))
+  local r=e.spread
+  band(e,ox,oy,r*.42,0,nil,14,8,22,172*a,178*a)
+  band(e,ox,oy,r*.76,r*.42,nil,14,8,22,104*a,172*a)
+  band(e,ox,oy,r*1.08,r*.76,nil,14,8,22,0,104*a)
+  if e.metal then R.crown(e,ox,oy,e.r+.14) end
+  if e.ring then band(e,ox,oy,e.r,1,1.9,e.ring[1],e.ring[2],e.ring[3],235,235) end
+end
+-- The place of a point of a ring on the screen. r is its distance in tiles and a its angle. It follows the ground.
+local function spot(e,ox,oy,r,a)
+  local px,py,z=cos(a)*r*22.63,sin(a)*r*11.31,e.z or 0
+  local up=max(z-12,min(z+12,World.z(e.x+px/32+py/16,e.y+py/16-px/32)))
+  return (e.x-e.y)*16+ox+px,(e.x+e.y)*8+oy+py-up
+end
+-- Eight points around a ring. They turn slowly. wide is half the foot of a point and far its length, in tiles.
+local function points(e,ox,oy,r,wide,far,red,green,blue,alpha)
+  local s=S[ids.white]
+  local u,v=(s.u0+s.u1)*.5,(s.v0+s.v1)*.5
+  for i=0,7 do
+    if n>=MAXQ then return end
+    local a=now*.35+i*math.pi/4
+    local ax,ay=spot(e,ox,oy,r-.02,a-wide/r)
+    local bx,by=spot(e,ox,oy,r-.02,a+wide/r)
+    local tx,ty=spot(e,ox,oy,r+(i%2==0 and far or far*.53),a)
+    local p=verts+n*4
+    n=n+1
+    p[0].x,p[0].y,p[0].u,p[0].v,p[0].r,p[0].g,p[0].b,p[0].a=ax,ay,u,v,red,green,blue,alpha
+    p[1].x,p[1].y,p[1].u,p[1].v,p[1].r,p[1].g,p[1].b,p[1].a=tx,ty,u,v,red,green,blue,alpha
+    p[2].x,p[2].y,p[2].u,p[2].v,p[2].r,p[2].g,p[2].b,p[2].a=tx,ty,u,v,red,green,blue,alpha
+    p[3].x,p[3].y,p[3].u,p[3].v,p[3].r,p[3].g,p[3].b,p[3].a=bx,by,u,v,red,green,blue,alpha
+  end
+end
+-- The ring of a champion in silver or gold: a soft glow, a thin line and eight points.
+-- e.heat rises from 0 to 1 while the champion prepares its deed. The ring gets brighter and its points grow.
+function R.crown(e,ox,oy,r)
+  local c,hot=e.metal,e.heat or 0
+  local red,green,blue=c[1]+(255-c[1])*.6*hot,c[2]+(255-c[2])*.6*hot,c[3]+(255-c[3])*.6*hot
+  band(e,ox,oy,r,r*(.45-.3*hot),nil,red,green,blue,92+118*hot,0)
+  -- A dark edge keeps the ring clear on snow and sand.
+  points(e,ox,oy,r,.17,.44+.34*hot,30,22,38,150)
+  band(e,ox,oy,r+.05,1,3.6+1.2*hot,30,22,38,150,150)
+  band(e,ox,oy,r,1,1.6+1.2*hot,red,green,blue,250,250)
+  points(e,ox,oy,r,.1,.3+.3*hot,red,green,blue,250)
+end
+-- A tree on its way to the ground. a and b give the place of its tip when it lies. It uses the same picture as the tree on the map.
+local function topple(e,ox,oy)
+  if n>=MAXQ then return end
+  local th,x,y=e.thing,floor(e.x),floor(e.y)
+  local seed=variation(x,y)
+  local v=thingCount[th]
+  local s=S[thingSprite[th][v>1 and floor(seed/3)%v or 0]]
+  local u=min(1,e.t/e.time)
+  -- It leans slowly at first, falls fast and jumps once from the ground.
+  local angle=1.5*u*u*u
+  if e.t>e.time then angle=1.5-.09*sin(min(1,(e.t-e.time)/.22)*math.pi) end
+  local up,side=cos(angle),sin(angle)
+  local ux,uy=side*e.a,-up+side*e.b
+  local l=math.sqrt(ux*ux+uy*uy)
+  local rx,ry=-uy/l,ux/l
+  local px,py=(e.x-e.y)*16+ox,(e.x+e.y)*8-e.z+oy
+  local u0,u1,left=s.u0,s.u1,s.ox
+  if seed%7<3 then u0,u1,left=u1,u0,s.w-s.ox end
+  local tone,alpha=221+seed%35,floor(255*max(0,min(1,(e.life-e.t)/.7)))
+  local p=verts+n*4
+  n=n+1
+  for i=0,3 do
+    local across,high=(i==1 or i==2) and s.w-left or -left,i<2 and s.oy or s.oy-s.h
+    p[i].x,p[i].y=px+rx*across+ux*high,py+ry*across+uy*high
+    p[i].u,p[i].v=(i==1 or i==2) and u1 or u0,i<2 and s.v0 or s.v1
+    p[i].r,p[i].g,p[i].b,p[i].a=tone,tone,tone,alpha
+  end
+end
 -- Draw one figure, item or effect from its record.
 function R.figure(e,ox,oy,light)
+  if e.spread then return ground(e,R.gx,R.gy) end
+  if e.topple then return topple(e,R.gx,R.gy) end
   local sx,sy=(e.x-e.y)*16,(e.x+e.y)*8-(e.z or 0)
   local a=e.look and e.figure
   local q=R.density
   -- What stands still moves with the ground.
   if not e.hero and (not a or a.v<1) then sx,sy=floor(sx*q+.5)/q+R.gx,floor(sy*q+.5)/q+R.gy else sx,sy=sx+ox,sy+oy end
-  if sx<-70 or sx>R.w+70 or sy<-40 or sy>R.h+110 then return end
+  local id=e.sprite
+  if a then id=a.cell and a.cell.id end
+  -- A flier that dies drops to the ground.
+  local lift=e.drop and e.drop*(1-a.fall) or e.lift or 0
+  -- Leave out only a figure that shows no pixel. The rest of an entry, such as the bar and the shadow, stays close to its picture.
+  local side,top,low=70,60,40
+  if id then
+    local s,k=S[id],e.scale or 1
+    side,top,low=max(side,max(s.ox,s.w-s.ox)*k+12),max(top,s.oy*k+lift+24),max(low,(s.h-s.oy)*k-lift+12)
+  end
+  if sx<-side or sx>R.w+side or sy<-low or sy>R.h+top then return end
   local act=a and a.wind+a.hit+a.follow>0
   if act and (e.lunge or 0)>0 then
     -- The hero steps into the reach of the weapon.
@@ -670,7 +821,8 @@ function R.figure(e,ox,oy,light)
   if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
     sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)),false,1.32)
   end
-  if e.shadow then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*alpha/255)) end
+  if e.shadow and not e.broad then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*alpha/255)) end
+  if e.metal and not e.broad then R.crown(e,sx-(e.x-e.y)*16,sy-(e.x+e.y)*8+(e.z or 0),e.halo or .8) end
   if e.ring then sprite(ids.cursor,sx,sy,e.ring[1],e.ring[2],e.ring[3],230) end
   local r,gg,b=235,235,235
   if e.tint then r,gg,b=e.tint[1],e.tint[2],e.tint[3] end
@@ -685,16 +837,12 @@ function R.figure(e,ox,oy,light)
     dx,dy=dx+(e.recoilX or 0)*kick,dy+(e.recoilY or 0)*kick-kick
     r,gg,b=235+20*t,235-136*t,235-150*t
   end
-  local id=e.sprite
-  if a then id=a.cell and a.cell.id end
   if id then
-    -- A flier that dies drops to the ground.
-    local lift=e.drop and e.drop*(1-a.fall) or e.lift or 0
     sprite(id,sx+floor(dx*q+.5)/q,sy+floor((dy-lift)*q+.5)/q,r,gg,b,alpha,e.flip,e.scale)
   end
   if e.bar and not e.ghost then
-    local y=floor(sy-(e.lift or 0)-36-(e.tall or 0))
-    rect(floor(sx)-9,y,18,3,20,14,30,210) rect(floor(sx)-8,y+1,floor(16*max(0,min(1,e.bar))+.5),1,e.pet and 130 or 226,e.pet and 220 or 64,90,255)
+    local y,w=floor(sy-(e.lift or 0)-36-(e.tall or 0)),16+floor((e.wide or 0)*16)
+    rect(floor(sx-w/2)-1,y,w+2,3,20,14,30,210) rect(floor(sx-w/2),y+1,floor(w*max(0,min(1,e.bar))+.5),1,e.pet and 130 or 226,e.pet and 220 or 64,90,255)
   end
 end
 

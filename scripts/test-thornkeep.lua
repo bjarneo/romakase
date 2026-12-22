@@ -41,6 +41,9 @@ do
   World.update(2,x+2,y)
   check('shade after regrowth',World.shade[i+1]==shade)
   check('map after regrowth',World.mapVersion~=version)
+  -- What the hero builds on a stump stays. The tree does not come back through it.
+  World.swap(x,y,'stump',1) World.set(x,y,'forge') World.update(2,x+9,y)
+  check('a forge on a stump',D.things[World.thing[i]].name=='forge')
   World.set(x,y,old)
 end
 
@@ -284,6 +287,302 @@ clean() local archer=G.spawn('orc',h.x+6,h.y,{target=h})
 for i=1,3 do G.shots[i]={x=h.x,y=h.y,z=h.z+10,dx=1,dy=0,speed=1,life=1,source=archer,dmg=9999,sprite='arrow',o={pure=true}} end
 h.roll=0 G.updateShots(1/60) check('an arrow kills the hero',h.shade and #G.shots==0) M.do_.altar() clean()
 
+-- Large bodies: walls, reach and ways.
+do
+  local W=D.W
+  new() strong() clean()
+  -- The four corners of a small body stay the rule of the old game.
+  local same=true
+  for _=1,4000 do
+    local x,y,r=math.random()*(W-8)+4,math.random()*(D.H-8)+4,.2+math.random()*.28
+    same=same and World.clear(x,y,r)==(World.free(x-r,y-r) and World.free(x+r,y-r) and World.free(x-r,y+r) and World.free(x+r,y+r))
+  end
+  check('a small body has four corners',same)
+  -- A tree on any tile that the circle touches stops a large body. A tree beside the circle does not.
+  local ox,oy,open=G.place(300,300,1.6) check('a place for a body of 1.6',open and World.clear(ox,oy,1.6))
+  local r=1.6
+  for j=math.floor(oy)-2,math.floor(oy)+2 do for i=math.floor(ox)-2,math.floor(ox)+2 do
+    local u,v=math.max(i-ox,ox-i-1,0),math.max(j-oy,oy-j-1,0)
+    local k=World.at(i,j)
+    if World.thing[k]==0 then
+      local old=World.thing[k]
+      World.set(i,j,'oak') check('a tree at the edge',World.clear(ox,oy,r)==(u*u+v*v>=r*r)) World.set(i,j,nil)
+    end
+  end end
+  check('clear again',World.clear(ox,oy,r))
+  local sx,sy=G.place(P.pier[1],P.pier[2],1.6) check('a large body on the pier starts on land',World.clear(sx,sy,1.6))
+  -- Without a clear place near, a large body stays where it is.
+  local stone={x=ox,y=oy}
+  for j=math.floor(oy)-6,math.floor(oy)+6 do for i=math.floor(ox)-6,math.floor(ox)+6 do local k=World.at(i,j) stone[#stone+1]={i,j,World.thing[k]} World.set(i,j,'pillar') end end
+  check('no room to move',not World.move(stone,.1,0,1.2) and stone.x==ox and stone.y==oy)
+  for _,q in ipairs(stone) do World.set(q[1],q[2],q[3]>0 and q[3] or nil) end
+  -- G.gap counts from edge to edge.
+  check('gap',math.abs(G.gap({x=0,y=0,edge=1.2},{x=5,y=0,edge=.45})-3.35)<1e-9 and math.abs(G.gap({x=0,y=0},{x=1,y=0})-.48)<1e-9)
+  -- Each creature of the game starts its blow from the same distance as before.
+  h.x,h.y=ox,oy
+  for id,c in pairs(X.creatures) do if (c.side=='foe' or c.side=='hunter') and not c.body and not c.update and not c.deeds and c.reach<4 then
+    for _,k in ipairs{-.04,.04} do
+      clean() h.hp=h.max h.shade=nil
+      local m=G.spawn(id,ox+c.reach+.26+k,oy) m.x,m.y,m.root,m.cool,m.ability,m.target,m.met=ox+c.reach+.26+k,oy,9,0,9,h,true
+      G.updateMob(m,1/30) if not m.wind then G.updateMob(m,1/30) end
+      check('reach of '..id,(m.wind~=nil)==(k<0))
+    end
+  end end
+  -- A blow of the hero lands within .1 tile of the old rule for each size.
+  for id,far in pairs{orc=.15,troll=.5,golem=.5,rat=.15,wolf=.15,war_boar=.5} do
+    for _,k in ipairs{-.1,.1} do
+      clean() h.gear.weapon=G.item('longsword',1,{mat='iron'}) h.cool,h.swingT,h.stam,h.fx,h.fy=0,nil,h.maxStam,1,0
+      local d=X.items.longsword.reach+((X.creatures[id].size or 2)>2 and .5 or .15)+k
+      local m=G.spawn(id,ox+d,oy) m.x,m.y,m.z,m.cool,m.root=ox+d,oy,h.z,1e9,99 m.def=setmetatable({sight=0,regen=0},{__index=m.def})
+      G.target=m G.attack() h.lunge=0 local hp=m.hp for _=1,40 do m.x,m.y=ox+d,oy h.x,h.y=ox,oy G.updateHero(1/60,0,0) end
+      check(('a blow at %s from %.2f'):format(id,d),(m.hp<hp)==(k<0))
+    end
+  end
+  -- A large body gets the same treatment by its edge: reach, aim and shots.
+  X.creatures.trial={id='trial',name='Trial',hp=1e6,lo=1,hi=1,ar=0,speed=3.4,time=1.4,reach=1,sight=60,gold=0,side='foe',look='dragon',size=6,body=1.2,tall=70,xp=1,force=false}
+  clean() h.x,h.y=ox,oy h.cool,h.swingT,G.target=0,nil,nil
+  local big=G.spawn('trial',ox+1.2+.26+.9,oy) big.cool,big.root=1e9,99
+  check('the edge of a large body',math.abs(big.edge-1.2)<1e-9 and big.r==1.2 and big.wide==1.2 and big.tall==40)
+  big.x,big.y=ox+2.36,oy
+  check('aim at the edge',G.aim(1.6)==big and G.aim(1.2)~=big)
+  -- 60 seconds with a large body in each cave and in 4 towns. It never stands in a wall, and it comes to the hero.
+  math.randomseed(5)
+  local places={}
+  for _,d in ipairs(P.dungeons) do for l,v in ipairs(d.levels) do places[#places+1]={d.name..' '..l,v.ux+1,v.uy+1} end end
+  for i=1,4 do places[#places+1]={P.towns[i].name,P.towns[i].x,P.towns[i].y+3} end
+  local wall,near,ways=0,0,0
+  for _,p in ipairs(places) do
+    clean() h.x,h.y=G.place(p[2],p[3])
+    local x,y=G.place(p[2],p[3],1.2)
+    local m=G.spawn('trial',x,y) m.target,m.alert=h,1e9
+    local start=m.r
+    for _=1,12 do
+      local a,b
+      for _=1,60 do a,b=p[2]+math.random(-14,14)+.5,p[3]+math.random(-14,14)+.5 if World.clear(a,b,.26) then break end end
+      if World.clear(a,b,.26) then h.x,h.y=a,b end
+      a,b=h.x,h.y
+      for _=1,150 do h.x,h.y,h.hp,h.shade,m.hp=a,b,h.max,nil,m.max G.update(1/30,0,0) if not World.clear(m.x,m.y,m.r) then wall=wall+1 end end
+      ways=ways+1 if G.gap(m,h)<1.5 then near=near+1 end
+    end
+    check('a body of 1.2 has room in '..p[1],start==1.2 and m.r==1.2)
+  end
+  check('a large body never stands in a wall',wall==0,wall..' frames')
+  -- The hero also stands in places that are too narrow for the body.
+  check('a large body comes to the hero',near>ways/3,near..' of '..ways)
+  -- A great body with force fells the trees in its way. They grow again.
+  clean() h.x,h.y=ox,oy
+  local k=World.at(ox-3,oy) local old=World.thing[k]
+  X.creatures.trial.force=nil
+  for j=-2,2 do World.set(math.floor(ox-3),math.floor(oy)+j,'oak') end
+  local m=G.spawn('trial',ox-7,oy) check('a body with force',m.force)
+  G.focusT=1e9
+  for _=1,60 do G.walk(m,1,0,3,1/30) end check('it spares the trees without a foe',D.things[World.thing[k]].name=='oak')
+  m.target=h for _=1,120 do h.x,h.y=ox,oy h.hp=h.max G.update(1/30,0,0) if D.things[World.thing[k]] and D.things[World.thing[k]].name=='stump' then break end end
+  check('it fells a tree',D.things[World.thing[k]].name=='stump' and #G.falls>0)
+  clean() run(3) check('the falling trees go away',#G.falls==0)
+  for _=1,5 do World.update(400,ox+40,oy) end check('the trees grow again',D.things[World.thing[k]].name=='oak')
+  for j=-2,2 do World.set(math.floor(ox-3),math.floor(oy)+j,nil) end World.set(math.floor(ox-3),math.floor(oy),old>0 and old or nil)
+  X.creatures.trial=nil
+end
+
+-- Bosses and champions.
+do
+  local Models=require 'models'
+  X.creatures.trial=setmetatable({id='trial',name='Old Trial',look='dragon',hp=300,body=1.2,tall=70,xp=240,gold=50,side='foe',phases={.66,.33},boss={days=3,title='Terror of the Test'}},{__index=X.creatures.troll})
+  local seen,phases,ends={},{},{}
+  G.on('boss',function(m) seen[#seen+1]=m.name end)
+  G.on('phase',function(m,n) if m.mob=='trial' then phases[#phases+1]=n end end)
+  G.on('kill',function(m,_,_,first) if m.mob=='trial' then ends[#ends+1]=first and 1 or 0 end end)
+  new() strong() clean()
+  h.x,h.y=G.place(300,300)
+  local lair={k='trial',x=math.floor(h.x)+4,y=math.floor(h.y)+3,n=1,r=1,t=60,lord=true}
+  table.insert(P.spawns,lair)
+  local function boss() for _,m in ipairs(G.mobs) do if m.mob=='trial' then return m end end end
+  G.populate(true) local m=boss()
+  check('a boss waits in its lair',m and m.boss and m.boss.title=='Terror of the Test' and World.clear(m.x,m.y,m.r))
+  check('a boss is ready before the first fight',G.bossReady('trial') and not h.bosses.trial)
+  m.target=h run(.5) check('the bar of a boss',G.boss==m and seen[1]=='Old Trial' and h.bosses.trial and h.bosses.trial.n==0)
+  m.hp=m.max*.6 G.updateMob(m,1/30) m.hp=m.max*.9 G.updateMob(m,1/30) check('a phase does not go back',m.phase==2)
+  m.hp=m.max*.2 G.updateMob(m,1/30) check('phases',m.phase==3 and #phases==2 and phases[2]==3)
+  local fame,bodies=h.fame,#G.bodies
+  G.hurt(m,1e5,h,{pure=true})
+  local b=G.bodies[#G.bodies]
+  check('a boss falls',m.dead and #G.bodies==bodies+1 and b.t==600 and h.fame>fame+50 and h.bosses.trial.n==1 and ends[1]==1)
+  local good for _,it in ipairs(b.items) do if it.q and it.marks then good=it end end check('a boss has a good item',good)
+  check('the time of the return',h.bosses.trial.back==h.play+3*G.DAYTIME and not G.bossReady('trial'))
+  for _,s in ipairs(P.spawns) do if s==lair then s.alive,s.ready=0,nil end end
+  clean() run(1) check('the bar ends with the fight',not G.boss) G.populate(true) check('the lair is empty',not boss())
+  -- The save keeps the time of the return.
+  h.flags.door,h.champions={open=true},4
+  local s=M.parse(M.pack()) M.unpack(s) h=G.hero clean()
+  check('the save keeps bosses, champions and flags',h.bosses.trial.n==1 and not G.bossReady('trial') and h.flags.door.open and h.champions==4)
+  local lines=#G.log
+  h.play=h.bosses.trial.back run(.5) check('the boss returns',G.bossReady('trial'))
+  local told for i=lines+1,#G.log do if G.log[i][1]:find'Old Trial is back in its lair' then told=true end end check('a line tells of the return',told)
+  lines=#G.log run(1) check('the line comes once',#G.log==lines)
+  G.populate(true) m=boss() check('the boss is in its lair again',m) G.hurt(m,1e5,h,{pure=true}) check('the second victory',h.bosses.trial.n==2 and ends[2]==0)
+  table.remove(P.spawns) clean()
+  -- A creature that is a boss in its lair only.
+  local wild=G.spawn('dragon',h.x+3,h.y) check('a wild dragon is no boss',not wild.boss)
+  local hraun for _,s in ipairs(P.spawns) do if s.k=='dragon' and s.lord then hraun=G.spawn('dragon',h.x+3,h.y,{spawner={k='dragon',lord=true,alive=1,t=1}}) end end
+  check('the dragon of the lair',hraun and hraun.boss and hraun.name=='Old Hraun') clean()
+  -- The lords keep their seals and use the same bar.
+  for _,l in ipairs(X.lords) do check('title of '..l.name,type(X.creatures[l.id].title)=='string' and not X.creatures[l.id].boss) end
+  m=G.spawn('the_stag',h.x+3,h.y,{target=h}) run(.4) check('a lord has the bar',G.boss==m) clean()
+  -- The prize of a great foe is safe: a lich does not raise its body, and the body stays during a journey.
+  m=G.spawn('dragon',h.x+2,h.y,{spawner={k='dragon',lord=true,alive=1,t=1}}) G.hurt(m,1e6,h,{pure=true}) G.hurt(G.spawn('orc',h.x+1,h.y),1e6,h,{pure=true})
+  check('two bodies',#G.bodies==2) m=G.spawn('lich',h.x+3,h.y,{target=h,alert=60}) m.ability=0
+  for _=1,600 do h.hp,h.shade,m.hp=1e5,nil,m.max G.update(1/30,0,0) end
+  check('a lich raises the orc and not the boss',#G.bodies==1 and G.bodies[1].prize=='dragon' and #G.bodies[1].items>0,#G.bodies)
+  G.hurt(G.spawn('orc',h.x+1,h.y),1e6,h,{pure=true}) G.travel(P.towns[2].x,P.towns[2].y+4,true)
+  check('the prize stays during a journey',#G.bodies==1 and G.bodies[1].prize=='dragon') clean() h.hp=h.max
+  -- No seal gets lost. When the body of a lord goes away with its seal, the lord comes back.
+  local seals,lords=h.seals,h.lords
+  h.seals,h.lords={},{}
+  local den for _,s in ipairs(P.spawns) do if s.k=='the_stag' and s.lord then den=s end end
+  local function stag() den.alive,den.ready=0,nil G.mobs={} G.populate(true) for _,m in ipairs(G.mobs) do if m.mob=='the_stag' then return m end end end
+  h.x,h.y=G.place(den.x,den.y+5) G.hurt(stag(),1e6,h,{pure=true}) check('a fallen lord stays away',h.lords.the_stag and not stag())
+  G.bodies={} m=stag() check('a lord without a body comes back',m) G.hurt(m,1e6,h,{pure=true})
+  b=G.bodies[#G.bodies] M.takeAll(b) check('its seal comes back too',h.seals[1]) G.bodies={} check('with the seal the lord is gone for good',not stag())
+  h.seals,h.lords=seals,lords clean()
+  -- A great foe that cannot reach the hero goes home and heals. It fights on when the hero is in reach.
+  local ox,oy=G.place(300,300,1.6)
+  local wall={}
+  for j=-9,9 do for i=-9,9 do
+    local x,y=math.floor(ox)+i,math.floor(oy)+j
+    wall[#wall+1]={x,y,World.thing[World.at(x,y)]}
+    World.set(x,y,math.max(math.abs(i),math.abs(j))==2 and 'pillar' or nil)
+  end end
+  h.x,h.y=ox,oy
+  local hx,hy=h.x,h.y
+  local function stand(seconds,shoot) for i=1,seconds*30 do h.x,h.y,h.hp,h.shade=hx,hy,1e5,nil if shoot and i%30==0 then G.hurt(m,20,h,{pure=true}) end G.update(1/30,0,0) end end
+  m=G.spawn('trial',ox+6,oy) m.hx,m.hy,m.target,m.alert,m.r,m.force=ox+6,oy,h,60,1.2,nil m.hp=150
+  stand(4,true) check('it tries to reach the hero',not m.homeT and m.target==h and G.dist(m,h)<4.6,G.dist(m,h))
+  stand(6,true) local hp=m.hp check('it turns away from a hero out of reach',m.homeT and not m.target)
+  stand(5) check('it heals at home',m.hp>hp+60 and G.dist(m,{x=m.hx,y=m.hy})<1.2,m.hp-hp)
+  hx,hy=m.x+m.edge+.8,m.y m.hp=150 stand(1) check('it fights when the hero is in reach',not m.homeT and m.target==h)
+  -- The hero leaves his place. After 4 seconds the foe hunts him again.
+  hx,hy=ox,oy for _=1,15 do if not m.homeT then stand(1,true) end end local away=m.homeT hx,hy=ox+4,oy+6 stand(2) local early=m.homeT stand(4)
+  check('it hunts a hero that left his place',away and early and not m.homeT and m.target==h and G.dist(m,h)<4,G.dist(m,h))
+  for _,q in ipairs(wall) do World.set(q[1],q[2],q[3]>0 and q[3] or nil) end
+  -- A large pet leaves the people at their posts.
+  clean() local seller=G.person(P.people[1]) seller.x,seller.y=ox+.9,oy
+  local pet=G.spawn('trial',ox,oy,{pet={},side='ally',stay=true}) for _=1,30 do G.updateMob(pet,1/30) end check('a pet does not push people',seller.x==ox+.9 and seller.y==oy)
+  local wolf=G.spawn('wolf',ox+.9,oy) for _=1,30 do G.updateMob(pet,1/30) end check('a large body pushes a wolf',G.dist(wolf,pet)>1.3) clean()
+  X.creatures.trial=nil
+
+  -- Champions.
+  math.randomseed(3)
+  for id,c in pairs(X.creatures) do if (c.side=='foe' or c.side=='hunter') and not c.lord then
+    clean() m=G.spawn(id,h.x+2,h.y) local lo,edge=m.def.lo,m.edge
+    G.crown(m,3)
+    check('champion '..id,m.champion==true and m.hp==c.hp*2 and m.max==m.hp and math.abs(m.def.lo-lo*1.3)<1e-9 and math.abs(m.edge-edge*1.2)<1e-9 and m.name:find(c.name,1,true) and m.name~=c.name and m.def.id==id and X.creatures[id]==c and not m.def.tame)
+    check('a deed for champion '..id,({whirl=1,wave=1,volley=1,leap=1})[m.feat])
+    m.target=h m.known=true m.featT=0 h.hp=1e5
+    local late
+    for _=1,240 do
+      local before=m.featT
+      h.hp=1e5 h.shade=nil G.update(1/30,0,0)
+      -- The marks of this deed are new in the frame in which it starts.
+      if m.featT>before+5 then for _,z in ipairs(G.zones) do local time=z.time or z.delay if z.source==m and z.t>time-.05 and z.r>(time-.25)*4.7 then late=true end end end
+      if m.dead then break end
+    end
+    check('time to leave the marks of champion '..id,not late)
+    check('champion '..id..' lives',m.x==m.x and World.clear(m.x,m.y,math.min(m.r,.26)))
+    local n,fame=h.champions,h.fame G.hurt(m,1e6,h,{pure=true}) b=G.bodies[#G.bodies]
+    local good for _,it in ipairs(b.items) do if it.q and it.q>0 then good=true end end
+    check('the loot of champion '..id,h.champions==n+1 and h.fame>fame+9 and good and b.t==600)
+  end end
+  -- The deeds of a champion: the ring heats up first, shots follow a draw, and a leap ends before the hero.
+  local told=0 G.on('champion',function() told=told+1 end)
+  local far for y=100,440,17 do for x=60,460,13 do if not far and World.clear(x+.5,y+.5,.4) and World.way(x+.5,y+.5,x+5.5,y+.5,.5) then far={x+.5,y+.5} end end end
+  local function deed(id,stun)
+    clean() h.x,h.y,h.hp,h.shade=far[1],far[2],1e5,nil
+    m=G.crown(G.spawn(id,far[1]+4.6,far[2]),3) m.known,m.featT,m.target,m.cool,m.alert,m.think=true,0,h,0,60,9
+    local at,n,hot
+    for i=1,70 do
+      if stun and i==15 then m.stun=1 end
+      h.x,h.y=far[1],far[2] G.update(1/60,0,0)
+      if not at and (#G.shots>0 or m.jump and m.jump.t>=.72) then at,n,hot=i/60,#G.shots,m.heat end
+    end
+    return at,n,hot
+  end
+  local at,n,hot=deed('orc_archer') check('five shots after a draw',at and at>.6 and at<.75 and n==5 and hot>.9,(at or 0)..' '..(n or 0))
+  at=deed('orc_archer',true) check('a stun breaks off the draw',not at)
+  at,n,hot=deed('wolf') check('a leap ends before the hero',at and hot>.9 and G.dist(m,h)>.9 and G.gap(m,h)<=m.arm,G.dist(m,h))
+  for _=1,60 do m.featT=1e9 G.update(1/60,0,0) end check('the ring cools down',m.heat==0)
+  clean() m=G.crown(G.spawn('wolf',far[1]+1.4,far[2]),3) m.known,m.featT,m.target,m.cool,m.alert,m.think=true,0,h,0,60,9
+  local back=0 for _=1,45 do h.x,h.y=far[1],far[2] G.update(1/60,0,0) back=math.max(back,G.dist(m,h)) end
+  check('a champion springs back from a close fight and leaps',back>3 and #G.zones==1 and m.jump,back)
+  -- The hero comes after it at each step. Without a limit, the champion would spring back again and again.
+  clean() m=G.crown(G.spawn('wolf',far[1]+1.4,far[2]),3) m.known,m.featT,m.target,m.cool,m.alert,m.think=true,0,h,0,60,9
+  local springs,last=0
+  for _=1,360 do
+    local dx,dy=m.x-h.x,m.y-h.y
+    local step=G.dist(m,h)>.9 and 1 or 0
+    -- The step of the hero is a direction on the screen.
+    G.update(1/60,(dx-dy)*16*step,(dx+dy)*8*step) h.hp=h.max
+    if m.jump and m.jump~=last and m.jump.high then springs=springs+1 end
+    last=m.jump
+  end
+  check('a champion does not run away from a hero that comes after it',springs<=2,springs)
+  check('packs hear of each champion',told==5)
+  -- A champion of a large body stays below 1.6 tiles, and it does not leap.
+  X.creatures.trial=setmetatable({id='trial',name='Trial',body=1.5,reach=1,side='hunter'},{__index=X.creatures.wolf})
+  clean() m=G.crown(G.spawn('trial',G.place(300,300,1.6)),3) check('a large champion',m.wide==1.6 and m.edge==1.6 and m.r<=1.6 and m.feat=='wave') X.creatures.trial=nil
+  -- The creatures of the night have the same chance.
+  local many=0 for _=1,3000 do clean() m=G.spawn('wolf',far[1],far[2]) G.wild(m) if m.champion then many=many+1 end end
+  check('1 of 50 also at night',G.danger(far[1],far[2])<2 and many==0 or many>25 and many<100,many)
+  h.hp=h.max
+  -- 1 of 50 wild creatures at danger 2 and more, and none at danger 1 or in a town.
+  local count,crowned={},{}
+  for pass=1,3 do for _,s in ipairs(P.spawns) do
+    local c=X.creatures[s.k]
+    local x,y=s.x+.5,s.y+.5
+    local danger=G.danger(x,y)
+    if not s.lord and not s.on and (c.side=='foe' or c.side=='hunter') and (danger<2 and pass==1 or danger>1 and (s.x+s.y)%3==pass-1) then
+      clean() h.x,h.y=x+16,y s.alive,s.ready=0,nil
+      G.populate() for _,m in ipairs(G.mobs) do if m.spawner==s then local d=G.danger(m.x,m.y)>1 count[d]=(count[d] or 0)+1 if m.champion then crowned[d]=(crowned[d] or 0)+1 end end end
+      for _,m in ipairs(G.mobs) do if m.spawner then m.spawner.alive=0 end end
+    end
+  end end
+  check('no champion in a safe land',(count[false] or 0)>50 and not crowned[false],count[false])
+  check('1 of 50 is a champion',count[true]>800 and crowned[true]/count[true]>.005 and crowned[true]/count[true]<.04,(crowned[true] or 0)..' of '..count[true])
+  clean()
+  -- The larger look shares the shapes of the normal one, also below a rider.
+  for _,c in ipairs(cast) do
+    local look=models.measure(G.look(c.name))
+    check('height of '..c.name,look.tall>3 and look.tall<230 and look.wide>2 and look.wide<256)
+    local one=models.grow(look,1.2)
+    check('a larger '..c.name,one.shapes==look.shapes and math.abs(one.tall-look.tall*1.2)<1e-6)
+    local pose=rest()
+    models.trace(look,1,pose,shapes,0) local x0,y0,x1,y1=rig.bounds()
+    models.trace(one,1,pose,shapes,0) local u0,v0,u1,v1=rig.bounds()
+    check('the size of a larger '..c.name,math.abs((u1-u0)/(x1-x0)-1.2)<.05 and math.abs((v1-v0)/(y1-y0)-1.2)<.05,(u1-u0)/(x1-x0))
+  end
+end
+-- A fall from a mount.
+do
+  new() strong() clean()
+  local x,y=G.place(300,300,1.6) h.x,h.y=x,y
+  h.pets={{mob='horse',name='Horse'}} G.callPet(h.pets[1],x+1,y)
+  check('no fall without a mount',not G.throwRider(1,0))
+  G.ride() check('on the horse',h.mount==1)
+  h.air=20 check('a rider in the air keeps his seat',not G.throwRider(1,0) and h.mount==1) h.air=nil
+  x,y=h.x,h.y
+  check('a fall',G.throwRider(1,0) and not h.mount and not h.mountPet and #h.pets==1 and h.poseId=='flinch')
+  local horse for _,m in ipairs(G.mobs) do if m.pet then horse=m end end
+  G.attack() G.dodge() check('no roll in the fall',not h.rollX)
+  run(.5) check('the hero lands 1.5 tiles away',math.abs(G.dist(h,{x=x,y=y})-1.5)<.06 and World.clear(h.x,h.y,.26) and not h.fling and (h.hop or 0)==0,G.dist(h,{x=x,y=y}))
+  run(2.5) check('the horse runs away',G.dist(horse,{x=x,y=y})>5 and horse.bolted,G.dist(horse,{x=x,y=y}))
+  G.ride() check('nobody rides a horse that runs',not h.mount)
+  run(7.2) check('the horse calms down after 10 seconds',not horse.bolted) run(4) check('the horse comes back',G.dist(horse,h)<4,G.dist(horse,h))
+  G.ride() check('in the saddle again',h.mount==1)
+  -- A journey ends the run of the mount.
+  G.throwRider(1,0) run(.6) G.travel(P.towns[5].x,P.towns[5].y+4,true) G.spawnT=1e9
+  for _,m in ipairs(G.mobs) do if m.pet then horse=m end end run(4) check('the horse stays after a journey',G.dist(horse,h)<5 and not horse.bolted,G.dist(horse,h)) clean()
+end
+
 -- The day, the year and the weather.
 do
   local Sky=require 'sky'
@@ -477,6 +776,43 @@ check('save',h.gold==gold and math.abs(h.skills.blades-skills)<.01 and #G.houses
 run(3) check('second save',M.parse(M.pack()))
 check('a broken save',not M.parse('return {') and not M.parse('') and not M.parse(nil) and not M.parse('return {version=9}') and not M.parse(text:sub(1,#text-40)))
 check('a hostile save',not M.parse('return {version=1,hero=os.exit()}'))
+-- A save of version 1, and saves with things that this game does not know.
+do
+  local function load(change)
+    local s=assert(M.parse(text)) change(s,s.hero)
+    clean() if G.houses[1] then World.raze(G.houses[1].build) end
+    M.unpack(s) h=G.hero run(.5) check('the changed save packs again',M.parse(M.pack()))
+    return G.log
+  end
+  local function told(log,word) for _,l in ipairs(log) do if l[1]:find(word,1,true) then return true end end end
+  local log=load(function(s,q) s.version,q.bosses,q.champions,q.flags,s.sky=1 end)
+  check('a save of version 1',h.gold==gold and #G.houses==1 and h.bosses and h.flags and h.champions==0 and not told(log,'does not know'))
+  local n=#h.pack
+  log=load(function(s,q)
+    q.pack[#q.pack+1]={id='moon_blade',n=1} table.insert(q.pack,1,{id='old_horn',n=2}) q.pack[#q.pack+1]={id='dagger',n=1,mat='cheese',q=9,marks={flight=4,might=2}}
+    q.gear.head={id='crown_of_air',n=1} q.gear.shield={id='longsword',n=1,mat='iron'} q.spells.moonfall=true q.spell='moonfall' q.quick='moon_tea'
+    q.skills.juggling,q.mode.juggling,q.skills.blades=30,'raise','sharp' q.arches[99]=true q.towns[99]=true q.found[99]=true q.story=77
+    q.pets={{mob='moon_cow',name='Moo'},{mob='horse',name='Horse'}} q.stable={{mob='moon_cow',name='Moo'}} q.mount,q.mountIndex=77,2
+    q.bosses={moon_king={n=1,back=1e9},dragon='dead'} q.quests={{kind='hunt',mob='moon_cow',n=2,have=0,town=1,title='Hunt cows',gold=5},{kind='hunt',mob='wolf',n=2,have=0,town=1,title='Hunt wolves',gold=5}}
+    s.houses[1].add[#s.houses[1].add+1]='moon_forge' s.houses[2]={plan='moon_hut',x=300,y=300,store={{id='ruby',n=5},{id='moon_blade',n=1}},add={}} s.houses[3]={plan=1,x=1e7,y=20,store={},add={}} s.boats[#s.boats+1]={x=1e8,y=5}
+  end)
+  check('unknown items go away',#h.pack==n+2 and h.pack[#h.pack].id=='longsword' and not h.gear.shield and not h.gear.head)
+  local dagger=h.pack[#h.pack-1] check('an unknown metal and an unknown mark',dagger.id=='dagger' and dagger.mat=='iron' and dagger.q==2 and dagger.marks.might==2 and not dagger.marks.flight and #G.itemName(dagger)>0)
+  check('unknown spells and skills',not h.spells.moonfall and h.spell=='spark' and h.quick=='bandage' and not h.skills.juggling and h.skills.blades==0)
+  check('unknown places',not h.arches[99] and not h.towns[99] and not h.found[99] and h.story==4)
+  check('unknown beasts',#h.pets==1 and h.pets[1].mob=='horse' and #h.stable==0 and not h.mount and #h.quests==1 and not h.bosses.dragon)
+  check('unknown houses and boats',#G.houses==1 and #G.boats==1 and h.bank[#h.bank].id=='ruby' and h.bank[#h.bank].n==5 and h.bankGold>=X.houses[1].price)
+  check('a line names what is gone',told(log,'This realm does not know') and told(log,'moon blade'))
+  local horse for _,m in ipairs(G.mobs) do if m.pet then horse=m end end check('the horse waits beside the hero',horse and G.dist(horse,h)<4)
+  for _,q in ipairs{{1,1},{P.pier[1],P.pier[2]+9},{-50,1e6},{D.W*2,30},{P.buildings[1].x0+.5,P.buildings[1].y0+.5}} do load(function(_,k) k.x,k.y,k.boat,k.shade=q[1],q[2],nil,nil end) check('a save in a wall or in the sea',World.clear(h.x,h.y,.26)) end
+  load(function(s,q) for k in pairs(q) do if k~='x' and k~='y' then q[k]=nil end end s.houses,s.boats,s.clock,s.sky=nil,nil,nil,nil end)
+  check('a save with a place only',h.hp>0 and #h.name>0 and h.skills.blades==0 and h.gold==0) G.travel(P.towns[1].x,P.towns[1].y+4) run(1)
+  load(function(_,q) q.shade,q.hp=true,0 for i,it in ipairs{{id='waystone',n=1,place={name='Here'}},{id='waystone',n=1,place={name={},x=300,y=300}},{id='waystone',n=1,place={name='Far',x=1e9,y=2}},{id='dagger',n=1,mat='iron',maker={}}} do q.pack[i]=it end end)
+  check('broken waystones and makers',not h.pack[1].place and type(h.pack[2].place.name)=='string' and not h.pack[3].place and type(h.pack[4].maker)=='string')
+  check('a shade stays a shade',h.shade and h.hp==0,h.hp)
+  for _,k in ipairs{'hp','pack','gear','base','skills','quests','pets','style','spells','bosses','gold','play'} do for _,v in ipairs{'broken',-4,true} do load(function(_,q) q[k]=v end) check('a save with a broken '..k,h.hp>0 and h.gold>=0) end end
+  M.unpack(assert(M.parse(text))) h=G.hero
+end
 local house=G.houses[1]
 local site=World.at(house.x,house.y)
 local version=World.mapVersion

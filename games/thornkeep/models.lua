@@ -1261,6 +1261,30 @@ function M.look(kind,o)
   s.shapes=s.count+(s.mount and s.mount.count or 0)
   return s
 end
+-- The same figure in another size, such as a champion. Both share the recorded shapes, so this costs no time.
+function M.grow(s,k)
+  local q={}
+  for name,v in pairs(s) do q[name]=v end
+  q.grown,q.size,q.leg=(s.grown or 1)*k,s.size*k,s.leg*k
+  if not (s.mount or s).m.flap then q.flap=s.flap/sqrt(k) end
+  if s.tall then q.tall,q.wide=s.tall*k,s.wide*k end
+  return q
+end
+-- Measure a look at rest, in pixels: tall is its height above the ground, and wide is half of its width.
+-- The name and the bar of a creature stand above tall. The scene uses both for the margin of the view.
+function M.measure(s)
+  local motion=require 'motion'
+  local out=ffi.new('tk_shape[?]',s.shapes+1)
+  s.tall,s.wide=0,0
+  for k=0,2 do
+    local e={x=0,y=0,fx=cos(k*pi/2+pi/4),fy=sin(k*pi/2+pi/4),def={fly=s.o.wings and 1 or nil}}
+    local a=motion.update(e,s,0,8)
+    M.trace(s,a.angle,a.pose,out,0)
+    local x0,y0,x1,y1=Rig.bounds()
+    s.tall,s.wide=max(s.tall,-y0/2),max(s.wide,-x0/2,x1/2)
+  end
+  return s
+end
 -- Write the shapes of a look for one pose. Return the next free place in the list.
 function M.trace(s,angle,p,out,n)
   local mount=s.mount
@@ -1276,7 +1300,7 @@ function M.trace(s,angle,p,out,n)
     return Rig.trace(s,out,n)
   end
   -- The rider strikes, and the mount keeps its gait. In a movement of the mount, the rider sits still.
-  Rig.view(angle,2*(mount.m.size or 1))
+  Rig.view(angle,2*s.size)
   local act,wind,hit,follow=p.act,p.wind,p.hit,p.follow
   local carried=act and s.acts[act]>s.acts.own
   if carried then mount:move(p) p.act,p.wind,p.hit,p.follow=nil,0,0,0
@@ -1284,8 +1308,9 @@ function M.trace(s,angle,p,out,n)
   n=Rig.trace(mount,out,n)
   -- The rider sits on the back of the mount and follows half of its pitch.
   local q=mount.m.seat
-  if q then Rig.seat(q[1],q[2],q[3],q[4],2*(s.m.size or 1),s.m.hip)
-  else Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,2*(s.m.size or 1),s.m.hip) end
+  local k=2*(s.m.size or 1)*(s.grown or 1)
+  if q then Rig.seat(q[1],q[2],q[3],q[4],k,s.m.hip)
+  else Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,k,s.m.hip) end
   s:move(p)
   p.act,p.wind,p.hit,p.follow=act,wind,hit,follow
   return Rig.trace(s,out,n)
