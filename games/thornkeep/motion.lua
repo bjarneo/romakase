@@ -62,12 +62,12 @@ local function action(e)
     local cut=min(.13,at*.35)
     return e.wind,at,min(at-cut,max(.12,at*.55)),cut,.24
   end
-  -- A special deed of a creature. poseAt is the moment of the blow.
-  if (e.pose or 0)>0 then
+  -- A movement that the rules started with G.act. poseAt is the moment of its blow.
+  if (e.pose or 0)>0 and e.poseAt then
     local at,t=max(.08,e.poseAt),e.poseT-e.pose
     if t<at then
       local cut=min(.13,at*.35)
-      return at-t,at,min(at-cut,max(.12,at*.55)),cut,.24
+      return at-t,at,min(at-cut,max(.12,at*.55)),cut,e.poseId and max(.24,e.poseT-at-HOLD-SWEEP) or .24
     end
   end
 end
@@ -79,22 +79,22 @@ local function span(run)
   local g=run<1 and 0 or 1
   return spans[g]+(spans[g+1]-spans[g])*(run-g)
 end
--- For figures of other kinds: the length of one step cycle in pixels and the most cycles in one second.
+-- The packs add rows for their body plans here: the length of one step cycle in pixels and the most cycles in one second.
 local others={slime={20,2.6},spider={12.4,4.5},serpent={18.5,3.5},bird={7.3,4},golem={22.5,1.8},treant={9,1.5}}
 -- Return the ground that one stride covers at a speed in pixels per second, and the gait for that speed.
 -- gait is the present one, so an animal does not change to and fro at the limit.
 function M.stride(look,v,gait)
   local L=look.leg
-  if look.four or look.model=='dragon' then
+  if look.four then
     local q=v/sqrt(L)
     local g=q>(gait>1.5 and 18 or 20) and 2 or q>(gait>.5 and 8 or 9) and 1 or 0
-    if g==2 and look.model=='dragon' then g=1 end
+    if g==2 and look.trot then g=1 end
     return max(3.23*(L/15.5)^.7*v^.6,v/4.6),g
-  elseif look.model=='human' then
+  elseif look.body=='human' then
     local c=.8*L^.75*sqrt(v)
     return c,min(1,max(0,(c*13.6/L-27)/33))
   end
-  local k=others[look.model]
+  local k=others[look.body]
   if not k then return 40,0 end
   return max(k[1]*look.size,v/k[2]),0
 end
@@ -105,6 +105,40 @@ local clocks={human=.3,beast=.33,slime=.9,spider=.5,serpent=.55,bat=4.6,bird=.3,
 M.others,M.clocks=others,clocks
 require('more').each('motion',M)
 
+-- Movements ----------------------------------------------------------------------
+-- A movement has a name, such as roar, and a weight. The weight rises at the start and falls at the end,
+-- so each movement begins and ends in the normal pose. G.act starts one, and e.hold keeps one.
+local RISE,SINK,HELD=.1,.15,.2
+local function movement(a,e,look,dt)
+  local name,t,len
+  if not e.body then
+    if (e.pose or 0)>0 and e.poseId then name,len=e.poseId,e.poseT t=len-e.pose else name=e.hold end
+  end
+  local n=name and look.acts[name]
+  if not n and look.idle then
+    -- A figure at rest makes a small movement from time to time.
+    if a.pace>0 or a.t or a.air>0 or e.body or e.target or e.wind then a.idle,a.still=nil,0
+    else
+      a.still=a.still+dt
+      if a.idle and a.still>=a.idle[2] then a.idle,a.still=nil,0
+      elseif not a.idle and a.still>a.wait then
+        a.mood=(a.mood+.618034)%1
+        a.idle,a.still,a.wait=look.idle[floor(a.mood*#look.idle)+1],0,6+8*(a.mood*7%1)
+      end
+      if a.idle then n,t,len=look.acts[a.idle[1]],a.still,a.idle[2] end
+    end
+  end
+  if n~=a.act then
+    -- The last movement fades before the next one shows.
+    a.k=a.k-dt*(n and 16 or 8)
+    if a.k<=0 then a.act,a.k,a.u=n,0,0 end
+  end
+  if n and n==a.act then
+    a.u=t and min(1,t/len) or 1
+    a.k=max(0,min(1,a.k+dt/(t and RISE or HELD),t and (len-t)/SINK or 1))
+  end
+end
+
 -- State ------------------------------------------------------------------------
 local seed=0
 local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
@@ -112,7 +146,8 @@ local function fresh(e,now)
   -- Figures that appear together must not move together.
   seed=(seed+.618034)%1
   return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,
-    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false}}
+    k=0,u=0,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,
+    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0}}
 end
 local function near(v,n) return floor(v*n+.5) end
 -- Bring the state of a figure to the time now and write its pose. detail is the number of pictures in one stride.
@@ -140,18 +175,18 @@ function M.update(e,look,now,detail)
   local dx,dy=e.x-a.x,e.y-a.y
   local d=sqrt(dx*dx+dy*dy)*TILE
   a.x,a.y,a.beat=e.x,e.y,false
-  if d>40 or hero and e.boat then d=0 end
+  if d>40 or e.air or hero and e.boat then d=0 end
   if dt>0 then
     local v=d/dt
     -- The first step starts at once with a foot that leaves the ground.
     if a.v<4 and v>8 then a.step,a.lead=a.lead,1.06-a.lead end
     a.v=a.v+(v-a.v)*(1-exp(-dt*(hero and 26 or 14)))
-    local animal=look.four or look.model=='dragon'
+    local animal=look.four
     local c,run=M.stride(look,max(a.v,hero and v or 0,1),a.run)
     a.run=a.run+(run-a.run)*(1-exp(-dt*(animal and 9 or 22)))
     if abs(run-a.run)<.02 then a.run=run end
     -- Slow steps are short steps.
-    local pace=animal and c/(look.leg*span(a.run)) or look.model=='human' and c*13.6/look.leg/(27+33*a.run) or 1
+    local pace=animal and c/(look.leg*span(a.run)) or look.body=='human' and c*13.6/look.leg/(27+33*a.run) or 1
     a.pace=min(1.15,pace)*min(1,a.v/7)
     if a.v<1 then a.pace=0 end
     if d>0 then
@@ -159,6 +194,14 @@ function M.update(e,look,now,detail)
       for _,b in ipairs(animal and beats[floor(a.run+.5)] or beats.person) do if floor(to-b)>floor(from-b) then a.beat=true end end
       a.step=to%1
     end
+  end
+  -- In the air, the step is the beat of the wings. A glide holds them still.
+  local up=e.air and not e.body and 1 or 0
+  if up>0 or a.air>0 then
+    a.air=up>0 and min(1,a.air+dt*4) or max(0,a.air-dt*4)
+    local k=1-exp(-dt*6)
+    a.glide,a.bank=a.glide+((e.glide or 0)-a.glide)*k,a.bank+((e.bank or 0)-a.bank)*k
+    a.step=(a.step+dt*look.flap*(1-a.glide))%1
   end
   local fly=look.model=='human' and e.def and e.def.fly and not e.body
   a.time=(a.time+dt*(look.o.beat or fly and 3 or clocks[look.model] or .4))%4
@@ -193,6 +236,7 @@ function M.update(e,look,now,detail)
     a.t,a.wind,a.hit,a.follow=nil,a.wind*k,a.hit*k,a.follow*k
     if a.wind+a.hit+a.follow<.04 then a.wind,a.hit,a.follow=0,0,0 end
   end
+  movement(a,e,look,dt)
   local low=e.sneak and 1 or 0
   a.low=a.low+max(-dt*9,min(dt*9,low-a.low))
   if e.body then
@@ -213,7 +257,26 @@ function M.update(e,look,now,detail)
   a.angle=angle*TAU/64
   p.step,p.pace,p.run,p.time=step/192,pace/12,run/8,time/16
   p.fall,p.low,p.fly,p.cast,p.roll,p.trail=fall/24,crouch/6,fly and true or false,a.spell,roll,0
-  if hero and (a.t or w+h+f>0 or roll>0) then
+  p.act,p.u,p.k,p.air,p.glide,p.bank=nil,0,0,0,0,0
+  local moves=a.air>0 and a.air<1
+  if a.act then
+    -- The key has no room for all numbers at once, so a movement takes the places of numbers that it does not need.
+    -- Its progress takes the place of the slow clock, and its weight takes the place of the fall.
+    if pace==0 then step=time*3 else p.time=0 end
+    time,fall=near(a.u,63),near(a.k,30)
+    p.act,p.u,p.k=look.acts[a.act],time/63,fall/30
+    run=near(a.run,2)
+    p.run=run/2
+    run=17+(a.act-1)*5+run
+    moves=true
+  end
+  if a.air>0 then
+    pace,crouch=near(a.glide,12),near(a.bank*3,1)+3
+    step=floor(a.step*n+.5)%n*192/n
+    run=207+(a.act or 0)
+    p.step,p.pace,p.run,p.low,p.air,p.glide,p.bank=step/192,0,0,0,a.air,pace/12,(crouch-3)/3
+  end
+  if hero and (a.t or w+h+f>0 or roll>0 or moves) then
     -- Every picture of an action by the hero is exact.
     p.wind,p.hit,p.follow=a.wind,a.hit,a.follow
     if a.t and not a.cast and a.t>a.at-a.cut and a.t<a.at+HOLD+SWEEP then
@@ -224,7 +287,9 @@ function M.update(e,look,now,detail)
     a.key=-a.drawn
   else
     p.wind,p.hit,p.follow=w/14,h/14,f/14
-    a.key=(((((((((step*64+angle)*16+pace)*32+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
+    -- The key uses all 53 bits of a number.
+    a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
+    if a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
   end
   return a
 end

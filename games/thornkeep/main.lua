@@ -123,7 +123,8 @@ local function buildScene()
   local here=World.at(h.x,h.y)
   scene.inside=World.build[here]
   if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
-  h.lift=h.boat and 3 or h.mount and 0 or 0
+  -- air is the height of a flight in pixels, and hop is the height of a jump.
+  h.lift=(h.boat and 3 or 0)+(h.air or 0)+(h.hop or 0)
   h.shadow=h.boat and nil or h.mount and 3 or 2
   if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) end
   figure(h,H.look(h),G.time)
@@ -139,6 +140,7 @@ local function buildScene()
       if b==0 or b==scene.inside then
         m.ring=m==target and red or focus and focus.mob==m and yellow or nil
         m.bar=m~=target and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
+        m.lift=(m.def.fly or 0)+(m.air or 0)+(m.hop or 0)
         figure(m,m.look,G.time)
         push(m)
         if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end

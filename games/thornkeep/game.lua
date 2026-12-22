@@ -744,6 +744,7 @@ function G.updateHero(dt,ix,iy)
   h.flash=max(0,(h.flash or 0)-dt)
   h.slow=max(0,(h.slow or 0)-dt)
   h.wordsT=max(0,(h.wordsT or 0)-dt)
+  h.pose=max(0,(h.pose or 0)-dt)
   h.play=h.play+dt
   if h.lamp then h.lamp=h.lamp-dt end if h.wardT then h.wardT=h.wardT-dt end if h.swift then h.swift=h.swift-dt end if h.night then h.night=h.night-dt end
   if h.boost then h.boost.t=h.boost.t-dt if h.boost.t<=0 then h.boost=nil G.recalc() end end
@@ -879,8 +880,11 @@ local function walk(m,dx,dy,speed,dt)
 end
 G.walk=walk
 local function zone(x,y,r,delay,dmg,source,kind,o) G.zones[#G.zones+1]={x=x,y=y,r=r,t=delay,delay=delay,dmg=dmg,source=source,kind=kind,o=o or {}} end
--- Hold a creature in place for a special deed. The blow comes at the time at.
-local function deed(m,time,at) m.pose,m.poseT,m.poseAt=time,time,at end
+-- Start a movement that the figure shows, such as roar. time is its length, and at is the moment of its blow or nil.
+-- A creature stands still until the end. With the option move, it can walk on. The field hold keeps a pose, such as kneel.
+function G.act(e,id,time,at,o) e.pose,e.poseT,e.poseAt,e.poseId,e.poseMove=time,time,at,id,o and o.move end
+-- Hold a creature in place for a special deed. The figure shows a normal blow.
+local function deed(m,time,at) G.act(m,nil,time,at) end
 local zoneOption={fire={magic=true,fire=6},frost={magic=true,cold=6},thorns={magic=true,poison=3},slam={}}
 local function special(m,t,d)
   local c=m.def
@@ -980,7 +984,7 @@ function G.updateMob(m,dt)
   end
   local t=m.target
   if t and (t.dead or t==hero and hero.shade) then t,m.target=nil,nil end
-  local busy=m.after>0 or m.pose>0
+  local busy=m.after>0 or m.pose>0 and not m.poseMove
   if t and m.side=='prey' and not m.angry then t=nil end
   if t and m.side=='prey' and (c.size or 2)<3 then
     -- Small prey runs away.

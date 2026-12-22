@@ -1106,7 +1106,7 @@ end}
 local COIL,THROAT,SAIL=20,28,36
 M.dragon={build=function(s,o)
   local m=s.m
-  m.size=o.k or 1
+  m.size,m.four,m.trot=o.k or 1,true,true
   local c,b=o.c,o.belly or 0xe8c070
   for l=0,3 do
     bond(s,UPPER+l,0,0,0,LOWER+l,0,0,0,2.6,1.8,c) bond(s,LOWER+l,0,0,0,PAW+l,0,0,0,1.8,1.4,c)
@@ -1219,13 +1219,33 @@ require('more').each('models',M,M.kit)
 if jit then for _,model in pairs(M) do if type(model)=='table' and model.move then jit.off(model.move) end end end
 
 -- Looks ----------------------------------------------------------------------------
+-- A body plan lists its movements in acts. Their numbers go into the key of a picture, so a list has at most 20 rows.
+-- A rider uses his own movements first. The other ones move the mount.
+local lists={}
+local function movements(kind,mount)
+  local id=kind..'+'..(mount or '')
+  local t=lists[id]
+  if not t then
+    t={own=0}
+    lists[id]=t
+    for i,plan in ipairs{kind,mount} do
+      for _,name in ipairs(M[plan].acts or {}) do if not t[name] then t[#t+1]=name t[name]=#t end end
+      if i==1 then t.own=#t end
+    end
+    assert(#t<=38,'Too many movements in '..id)
+  end
+  return t
+end
 -- A look holds the recorded shapes of one figure. A rider also holds the shapes of the mount.
+-- The options of a mount can name its body plan in the field model. The plan of a beast is the normal one.
 local mounts=setmetatable({},{__mode='k'})
 function M.look(kind,o)
   local s=Rig.record(M[kind],o)
   local mount=o.mount
+  local body=kind
   if mount then
-    if not mounts[mount] then mounts[mount]=Rig.record(M.beast,mount) end
+    body=mount.model or 'beast'
+    if not mounts[mount] then mounts[mount]=Rig.record(M[body],mount) end
     s.mount=mounts[mount]
   end
   -- The length of a leg in pixels gives the length of a stride.
@@ -1233,7 +1253,11 @@ function M.look(kind,o)
   local m=q.m
   s.model,s.size=kind,m.size or 1
   s.leg=(m.leg and m.leg*13.6 or m.H and m.z-m.foot or 9)*s.size
-  s.four=m.H~=nil
+  -- The body that touches the ground gives the kind of step. flap is the number of wing beats in one second.
+  s.body,s.four,s.trot=body,m.H~=nil or m.four,m.trot
+  s.flap=m.flap or 1.7/math.sqrt(s.size)
+  s.acts=movements(kind,mount and body)
+  s.idle=not mount and (m.idle or M[kind].idle) or nil
   s.shapes=s.count+(s.mount and s.mount.count or 0)
   return s
 end
@@ -1251,16 +1275,19 @@ function M.trace(s,angle,p,out,n)
     s:move(p)
     return Rig.trace(s,out,n)
   end
-  -- The rider strikes, and the mount keeps its gait.
-  Rig.view(angle,2*mount.m.size)
-  local wind,hit,follow=p.wind,p.hit,p.follow
-  p.wind,p.hit,p.follow=0,0,0
-  mount:move(p)
-  p.wind,p.hit,p.follow=wind,hit,follow
+  -- The rider strikes, and the mount keeps its gait. In a movement of the mount, the rider sits still.
+  Rig.view(angle,2*(mount.m.size or 1))
+  local act,wind,hit,follow=p.act,p.wind,p.hit,p.follow
+  local carried=act and s.acts[act]>s.acts.own
+  if carried then mount:move(p) p.act,p.wind,p.hit,p.follow=nil,0,0,0
+  else p.act,p.wind,p.hit,p.follow=nil,0,0,0 mount:move(p) p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
   n=Rig.trace(mount,out,n)
   -- The rider sits on the back of the mount and follows half of its pitch.
-  Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,2*(s.m.size or 1),s.m.hip)
+  local q=mount.m.seat
+  if q then Rig.seat(q[1],q[2],q[3],q[4],2*(s.m.size or 1),s.m.hip)
+  else Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,2*(s.m.size or 1),s.m.hip) end
   s:move(p)
+  p.act,p.wind,p.hit,p.follow=act,wind,hit,follow
   return Rig.trace(s,out,n)
 end
 if jit then jit.off(M.trace) end

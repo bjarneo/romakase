@@ -18,7 +18,7 @@ typedef struct { float ax,ay,az,aw,bx,by,bz,bw,cx,cy,cz,cw,ox,oy; uint8_t r,g,b,
 R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK=0,1,2,3,4
 
 -- Nodes. Three rows turn the axes of a node into view axes: to the right, down and toward the camera.
-local NODES=160
+local NODES=192
 local N=ffi.new('float[?]',NODES*12)
 local Z=ffi.new('float[?]',NODES)          -- The size of the shapes on a node. Zero hides them.
 local whole=ffi.new('float[?]',NODES)
@@ -98,6 +98,7 @@ end
 -- Recorder --------------------------------------------------------------------
 -- These functions match sculpt.lua, but the numbers are relative to the node s.node.
 local function rgb(c) return floor(c/65536),floor(c/256)%256,c%256 end
+-- Two shapes that touch need different numbers, because the ink between them follows the numbers.
 local function nextId(s) s.n=s.n%120+1 return s.n end
 local function put(list,id,c,kind,glow,...)
   local r,g,b=rgb(c)
@@ -150,6 +151,10 @@ function R.record(model,o)
     return out,#list
   end
   local corners={'x1','y1','z1','x2','y2','z2','x3','y3','z3','bias','n1','n2','n3'}
+  -- A node above the limit writes over other memory.
+  for _,q in ipairs{{s.limbs,9,10},{s.eggs,7,7},{s.faces,11,13},{s.dots,7,7},{s.trails,11,13}} do
+    for _,p in ipairs(q[1]) do for k=q[2],q[3] do assert(p[k]>=0 and p[k]<NODES,'A shape uses a node above the limit') end end
+  end
   s.trailLevel=ffi.new('float[?]',max(1,#s.trails*3))
   for i,q in ipairs(s.trails) do for k=0,2 do s.trailLevel[(i-1)*3+k]=q[14+k] q[14+k]=nil end end
   s.limbs,s.limbCount=pack(s.limbs,'tk_limb',{'x1','y1','z1','r1','x2','y2','z2','r2','n1','n2'})

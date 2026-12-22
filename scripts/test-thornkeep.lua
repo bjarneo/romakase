@@ -408,6 +408,39 @@ G.travel(P.towns[1].x,P.towns[1].y+4) clean()
 local v=G.spawn('hen',h.x+1,h.y) v.def={name='x',hp=50,speed=3,side='ally',sight=0,ar=0} v.side='ally' v.npc={role='folk'}
 local e=M.escort(v) M.startEscort(v,e) local t=P.towns[e.toTown] G.travel(t.x,t.y+4) G.spawnT=1e9 run(1) check('escort',#h.quests==0)
 
+-- Movements with a name, on a trial figure and its rider.
+do
+  local Models=require 'models'
+  local Rig=Models.kit.Rig
+  Models.trial={acts={'roar','rear'},build=function(s) s.node=1 Rig.ball(s,0,0,5,4,0x808080) end,move=function(s,p) s.seen=p.act Rig.spot(1,0,0,0,5) end}
+  local look=Models.look('trial',{})
+  local e={x=300,y=300,fx=1,fy=0,def={time=1}}
+  local now,keys,most=0,{},0
+  local a
+  local function go(t) for _=1,math.floor(t*60+.5) do now=now+1/60 e.pose=math.max(0,(e.pose or 0)-1/60) a=motion.update(e,look,now) keys[a.key]=true check('the key of a picture is exact',a.key%1==0 and a.key<2^53) most=math.max(most,a.pose.k) end end
+  go(.1) check('no movement at first',not a.pose.act and a.pose.k==0)
+  G.act(e,'roar',1,.5) go(.4) check('a movement shows',a.pose.act=='roar' and a.pose.k==1 and math.abs(a.pose.u-.4)<.03 and a.pose.wind>.5)
+  go(.12) check('its blow lands',a.pose.hit>.8 or a.pose.follow>.5) go(.6) check('it ends in the normal pose',not a.pose.act and a.pose.k==0 and a.pose.hit==0)
+  G.act(e,'roar',2) go(.5) check('a movement without a blow',a.pose.act=='roar' and a.pose.wind==0)
+  G.act(e,'rear',1) go(.03) check('the last movement fades first',a.pose.act=='roar' and a.pose.k<1) go(.2) check('the next movement follows',a.pose.act=='rear')
+  G.act(e,'unknown',1,.5) go(.3) check('an unknown movement shows a normal blow',not a.pose.act and a.pose.wind>.5) go(1)
+  e.hold='rear' go(1) check('a pose stays',a.pose.act=='rear' and a.pose.k==1) e.hold=nil go(.3) check('the pose ends',not a.pose.act)
+  e.air=60 go(.5) check('in the air',a.pose.air==1 and a.pose.pace==0) local beat=a.step go(.2) check('the wings beat',a.step~=beat)
+  e.glide,e.bank=1,-1 go(1.5) check('a glide',a.pose.glide==1 and a.pose.bank==-1) G.act(e,'roar',1) go(.4) check('a movement in the air',a.pose.act=='roar' and a.pose.air==1)
+  e.air=nil go(1) check('back on the ground',a.pose.air==0) check('most',most==1)
+  -- The rider and the mount share one list. A movement that the rider does not know belongs to the mount.
+  local own=Models.human.acts Models.human.acts={'roar'}
+  local pair=Models.look('human',{mount={model='trial'}}) Models.human.acts=own
+  check('a rider on another body plan',pair.body=='trial' and pair.acts.own==1 and #pair.acts==2)
+  local out=require('ffi').new('tk_shape[?]',pair.shapes+4)
+  local pose=a.pose
+  pair.mount.m.seat={1,0,0,4}
+  pose.act='rear' Models.trace(pair,0,pose,out,0) check('the mount rears',pair.mount.seen=='rear' and pose.act=='rear')
+  pose.act='roar' Models.trace(pair,0,pose,out,0) check('the rider roars',pair.mount.seen==nil and pose.act=='roar')
+  check('a node above the limit',not pcall(Models.look,'trial2',{}) and not pcall(Rig.record,{build=function(s) s.node=192 Rig.ball(s,0,0,0,1,0) end},{}))
+  Models.trial=nil
+end
+
 -- Beasts.
 new() strong() clean() h.skills.taming=100
 local x,y=G.place(300,300) h.x,h.y=x,y

@@ -2,8 +2,9 @@
 -- Run from the repository root:
 --   luajit scripts/make-figure-sheet.lua OUT.png FIGURE[,FIGURE...] [ROW[,ROW...]] [frames=8] [scale=2] [angle=7]
 -- A figure is a name in cast.lua, or the hero with gear: hero:plate.silver+greataxe.ember+kite+mount.wolf
--- The rows are angles, rest, walk, run, gallop, blow, fall and sneak, or the name of a movement, such as roar.
--- heavy@0.8/1.3 is a movement of 1.3 seconds with its blow at 0.8 seconds. The angles count clockwise from 0, the bottom of the screen.
+-- The rows are angles, rest, walk, run, gallop, blow, fall, sneak, fly, glide and bank, or the name of a movement, such as roar.
+-- heavy@0.8/1.3 is a movement of 1.3 seconds with its blow at 0.8 seconds, and hold:kneel is a pose that stays.
+-- fly:roar shows a movement in the air. The angles count clockwise from 0, the bottom of the screen.
 -- The pictures have the size of the handheld at scale 1. The tile on the ground is 1 tile large.
 local ffi=require 'ffi'
 package.path='games/thornkeep/?.lua;'..package.path
@@ -49,8 +50,10 @@ local function film(name,row)
   local now=0
   e.x,e.y,e.z,e.cool=0,0,0,0
   local function step(dt) now=now+dt return Motion.update(e,look,now,64) end
+  local air=row:match('^fly:(.+)$')
+  if air then row,e.air=air,60 elseif row=='fly' or row=='glide' or row=='bank' then e.air=60 end
   local id,at,time=row:match('^([%a_][%w_]*)@([%d%.]+)/([%d%.]+)$')
-  id,at,time=id or row,tonumber(at or 0),tonumber(time or 1)
+  id,at,time=id or row,tonumber(at),tonumber(time or 1)
   face(e,set.angle) step(0)
   if row=='angles' then for i=0,7 do face(e,i) e.figure=nil list[#list+1]=copy(step(0)) end
   elseif row=='rest' then for _=1,n do for _=1,floor(60/n*3.3) do step(1/60) end list[#list+1]=copy(e.figure) end
@@ -66,12 +69,20 @@ local function film(name,row)
       list[#list+1]=copy(e.figure)
     end
   elseif row=='fall' then e.body=true for k=0,n-1 do e.age=k/(n-1)*.6 for _=1,3 do step(1/60) end list[#list+1]=copy(e.figure) end
+  elseif e.air and not air then
+    e.glide,e.bank=row=='fly' and 0 or .8,row=='bank' and 1 or 0
+    for _=1,60 do step(1/60) end
+    for _=1,n do for _=1,row=='fly' and floor(60/look.flap/n+.5) or 12 do step(1/60) end list[#list+1]=copy(e.figure) end
+  elseif row:match('^hold:') then e.hold=row:sub(6) for _=1,n do for _=1,8 do step(1/60) end list[#list+1]=copy(e.figure) end
   elseif row=='sneak' then e.sneak=true for _=1,30 do step(1/60) end for _=1,n do for _=1,8 do e.x,e.y=e.x+e.fx*.02,e.y+e.fy*.02 step(1/60) end list[#list+1]=copy(e.figure) end
   else
     local all
     if row=='blow' then
       if e.hero then local t=1.1 e.swingT,e.swingAt=t,t*Motion.contact all=t*Motion.contact+.35 else e.wind=e.def.time*Motion.wind all=e.wind+.4 end
-    else e.poseId,e.poseT,e.pose,e.poseAt=id,time,time,at all=time end
+    else
+      assert(look.acts[id],'The figure '..name..' has no movement '..id)
+      e.poseId,e.poseT,e.pose,e.poseAt=id,time,time,at all=time
+    end
     local taken=0
     for k=1,floor(all*120) do
       if e.wind then e.wind=e.wind-1/120 if e.wind<=0 then e.wind=nil end end
