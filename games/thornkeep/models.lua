@@ -1275,6 +1275,10 @@ end
 function M.measure(s)
   local motion=require 'motion'
   local out=ffi.new('tk_shape[?]',s.shapes+1)
+  -- The compiler learns the pose code from its first calls. These calls differ from the ones of a frame,
+  -- and with them each later frame needs a third more time for its figures. So the compiler must not see them.
+  local compile=jit and jit.status()
+  if compile then jit.off() end
   s.tall,s.wide=0,0
   for k=0,2 do
     local e={x=0,y=0,fx=cos(k*pi/2+pi/4),fy=sin(k*pi/2+pi/4),def={fly=s.o.wings and 1 or nil}}
@@ -1283,6 +1287,7 @@ function M.measure(s)
     local x0,y0,x1,y1=Rig.bounds()
     s.tall,s.wide=max(s.tall,-y0/2),max(s.wide,-x0/2,x1/2)
   end
+  if compile then jit.on() end
   return s
 end
 -- Write the shapes of a look for one pose. Return the next free place in the list.
