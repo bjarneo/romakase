@@ -195,6 +195,7 @@ function M.update(e,look,now,detail)
       a.step=to%1
     end
   end
+  local stood,slow=a.step,a.time
   -- In the air, the step is the beat of the wings. A glide holds them still.
   local up=e.air and not e.body and 1 or 0
   if up>0 or a.air>0 then
@@ -207,6 +208,9 @@ function M.update(e,look,now,detail)
   end
   local fly=look.model=='human' and e.def and e.def.fly and not e.body
   a.time=(a.time+dt*(look.o.beat or fly and 3 or clocks[look.model] or .4))%4
+  -- beat tells the scene that a foot meets the ground, and wing that the wings begin to go down, at .3 of a beat.
+  -- Small wings follow the slow clock.
+  a.wing=(up>0 or a.air>0) and (a.step-.3)%1<(stood-.3)%1 or (fly or look.model=='bat') and not e.body and (a.time-.3)%1<(slow-.3)%1
 
   -- Follow the rules up to the blow. After the blow the movement runs on by itself.
   local left,at,up,cut,rest,cast=action(e)

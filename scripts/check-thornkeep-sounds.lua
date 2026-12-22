@@ -1,0 +1,355 @@
+-- Build every sound of Thornkeep without a speaker, measure it and compare it with the limits.
+-- Run from the repository root:
+--   luajit scripts/check-thornkeep-sounds.lua [FOLDER] [NAME[,NAME...]]
+-- A name is a sound, such as wolf_call, or a family, such as wolf. Without names, the script checks all sounds.
+-- With a folder, the script writes each sound as a WAV file and draws a sheet for each family. The sheets need ImageMagick.
+-- To name sounds without a folder, write '' in its place.
+local ffi=require 'ffi'
+package.path='games/thornkeep/?.lua;'..package.path
+local floor,ceil,min,max,abs,sqrt,exp,log,sin,cos,pi=math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt,math.exp,math.log,math.sin,math.cos,math.pi
+-- The synthesizer writes into the buffers of LÖVE. This stand-in gives it plain memory.
+love={sound={newSoundData=function(n,rate)
+  local d={n=n,rate=rate,data=ffi.new('int16_t[?]',n)}
+  function d:getFFIPointer() return self.data end
+  return d
+end}}
+local S=require 'synth'
+local folder,wanted=arg[1]~='' and arg[1] or nil,arg[2]
+
+-- Limits -----------------------------------------------------------------------
+local MEMORY,TIME=3*1024,2         -- Kilobytes in the game, and seconds for all sounds together on a desktop computer.
+local FAMILY=200                   -- Kilobytes for the sounds of one family.
+local LONGEST=2.6                  -- Seconds.
+-- The least part of the energy below 400 Hz for a growl, and above 1500 Hz for a screech.
+local growls={wolf_blow=.65,bear_call=.6,bear_blow=.6,bear_fall=.6,giant_call=.75,giant_blow=.75,giant_hurt=.7,giant_fall=.75,daemon_call=.55,daemon_blow=.6,daemon_fall=.7,dragon_call=.65,dragon_blow=.5,drake_call=.35,drake_blow=.35,wyrm_call=.65,stone_call=.6,step_heavy=.9,step_giant=.9,mark_slam=.8}
+local screeches={bird_call=.95,bird_hurt=.95,bird_blow=.95,bird_fall=.95,horse_call=.75,horse_hurt=.9,boar_hurt=.9,rat_call=.95,snake_call=.9,bug_call=.85,cat_blow=.7}
+
+-- Measures ---------------------------------------------------------------------
+-- The transform of n numbers in place. n is a power of two.
+local function fft(re,im,n)
+  local j=0
+  for i=0,n-2 do
+    if i<j then re[i],re[j],im[i],im[j]=re[j],re[i],im[j],im[i] end
+    local m=n/2
+    while m<=j do j=j-m m=m/2 end
+    j=j+m
+  end
+  local l=1
+  while l<n do
+    local a,b=cos(pi/l),-sin(pi/l)
+    local r,q=1,0
+    for m=0,l-1 do
+      for i=m,n-1,l*2 do
+        local k=i+l
+        local x,y=r*re[k]-q*im[k],r*im[k]+q*re[k]
+        re[k],im[k]=re[i]-x,im[i]-y
+        re[i],im[i]=re[i]+x,im[i]+y
+      end
+      r,q=r*a-q*b,r*b+q*a
+    end
+    l=l*2
+  end
+end
+local N=1024
+local re,im,power=ffi.new('double[?]',N),ffi.new('double[?]',N),ffi.new('double[?]',N/2+1)
+-- Write the power spectrum around the sample at into the table power.
+local function spectrum(d,at)
+  for i=0,N-1 do
+    local k=at-N/2+i
+    re[i],im[i]=(k>=0 and k<d.n and d.data[k]/32768 or 0)*(.5-.5*cos(2*pi*i/N)),0
+  end
+  fft(re,im,N)
+  for i=0,N/2 do power[i]=re[i]*re[i]+im[i]*im[i] end
+end
+-- The loudest 60 ms after a filter, in decibels below full scale. The ear hears low tones badly, and a small speaker plays them badly.
+local function level(d,filter)
+  local w=floor(d.rate*.06)
+  local best,sum=0,0
+  local ring=ffi.new('double[?]',w)
+  for i=0,d.n+w-1 do
+    local v=i<d.n and filter(d.data[i]/32768) or 0
+    v=v*v
+    sum=sum+v-ring[i%w]
+    ring[i%w]=v
+    if sum>best then best=sum end
+  end
+  return 10*math.log10(best/w+1e-12)
+end
+local function high(rate,hz) local k,x0,y=exp(-2*pi*hz/rate),0,0 return function(x) y=k*(y+x-x0) x0=x return y end end
+local function measure(d)
+  local m={seconds=d.n/d.rate,bytes=d.n*2,rate=d.rate}
+  local peak,sum,flat,run=0,0,0,0
+  for i=0,d.n-1 do
+    local v=d.data[i]
+    local a=abs(v)
+    peak,sum=max(peak,a),sum+v
+    -- A clipped sound stays at its limit for a time.
+    if a>=29990 and i>0 and v==d.data[i-1] then run=run+1 flat=max(flat,run) else run=0 end
+  end
+  m.peak,m.dc,m.flat=peak/32768,abs(sum/d.n)/32768,flat
+  -- A sound that starts or ends away from zero makes a click. A blow rises fast, but its first number is zero.
+  local last=0
+  for i=1,max(1,floor(d.rate*.0005)) do last=max(last,abs(d.data[d.n-i])) end
+  m.first,m.last=abs(d.data[0])/32768,last/32768
+  local a,b=high(d.rate,107.7),high(d.rate,737.9)
+  m.ear=level(d,function(x) return b(a(x)) end)+2
+  local c,e,f=high(d.rate,350),high(d.rate,350),high(d.rate,350)
+  m.small=level(d,function(x) return f(e(c(x))) end)
+  local total,centre,low,treble=0,0,0,0
+  for at=0,d.n-1,N/4 do
+    spectrum(d,at)
+    for i=1,N/2 do
+      local hz,p=i*d.rate/N,power[i]
+      total,centre=total+p,centre+p*hz
+      if hz<400 then low=low+p elseif hz>1500 then treble=treble+p end
+    end
+  end
+  total=max(total,1e-12)
+  m.centre,m.low,m.treble=centre/total,low/total,treble/total
+  return m
+end
+
+-- Pictures and files ---------------------------------------------------------------
+local WIDE,HIGH=300,176
+local LOW,OCTAVES=50,math.log(10000/50)/math.log(2)
+local function wav(d,path)
+  local head=ffi.new('uint32_t[11]',0x46464952,36+d.n*2,0x45564157,0x20746d66,16,0x10001,d.rate,d.rate*2,0x100002,0x61746164,d.n*2)
+  local f=assert(io.open(path,'wb'))
+  f:write(ffi.string(head,44),ffi.string(d.data,d.n*2)) f:close()
+end
+-- The wave stands above the spectrum. The lines mark 100, 400, 1000 and 4000 Hz.
+local function draw(d,path)
+  local out=ffi.new('uint8_t[?]',WIDE*HIGH*3)
+  local top=44
+  local function dot(x,y,r,g,b) local o=(y*WIDE+x)*3 out[o],out[o+1],out[o+2]=r,g,b end
+  for x=0,WIDE-1 do
+    local a,b=floor(x/WIDE*d.n),min(d.n-1,floor((x+1)/WIDE*d.n))
+    local lo,hi=0,0
+    for i=a,b do lo,hi=min(lo,d.data[i]),max(hi,d.data[i]) end
+    for y=0,top-1 do local v=(1-(y+.5)/top*2)*32768 if v>=lo-300 and v<=hi+300 then dot(x,y,130,220,255) end end
+    spectrum(d,floor((x+.5)/WIDE*d.n))
+    for y=top+2,HIGH-1 do
+      local hz=LOW*2^(OCTAVES*(HIGH-1-y)/(HIGH-top-3))
+      local k=hz/d.rate*N
+      local i=floor(k)
+      if i<N/2 then
+        local v=power[i]*(1-k+i)+power[i+1]*(k-i)
+        v=max(0,min(1,(10*math.log10(v/(N*N/16)+1e-12)+72)/62))
+        dot(x,y,min(255,v*510),max(0,min(255,v*420-140)),max(0,min(255,v<.5 and v*300 or v*560-330)))
+      end
+    end
+  end
+  for _,hz in ipairs{100,400,1000,4000} do
+    local y=floor(HIGH-1-(HIGH-top-3)*math.log(hz/LOW)/math.log(2)/OCTAVES)
+    for x=0,WIDE-1,5 do dot(x,y,110,190,110) end
+  end
+  local f=assert(io.open(path,'wb'))
+  f:write(('P6\n%d %d\n255\n'):format(WIDE,HIGH),ffi.string(out,WIDE*HIGH*3)) f:close()
+end
+
+local names={}
+for name in pairs(S.specs) do
+  local ok=not wanted
+  if wanted then for q in wanted:gmatch('[^,]+') do if name==q or S.specs[name].family==q then ok=true end end end
+  if ok then names[#names+1]=name end
+end
+table.sort(names,function(a,b)
+  local p,q=S.specs[a].family or '',S.specs[b].family or ''
+  if p~=q then return p<q end
+  return a<b
+end)
+local all={}
+local time=0
+for _,name in ipairs(names) do
+  local t=os.clock()
+  local d=S.effect(name)
+  t=os.clock()-t
+  time=time+t
+  all[name]=measure(d)
+  all[name].data,all[name].time=d,t
+end
+print(('%-14s %5s %5s %5s %6s %6s %6s %6s %5s %5s %5s %5s %4s %5s'):format('sound','sec','KB','rate','peak','ear','small','centre','low','high','first','last','flat','ms'))
+local bytes=0
+for _,name in ipairs(names) do
+  local m=all[name]
+  bytes=bytes+m.bytes
+  print(('%-14s %5.2f %5.1f %5d %6.2f %6.1f %6.1f %6d %5.2f %5.2f %5.3f %5.3f %4d %5.1f'):format(name,m.seconds,m.bytes/1024,m.rate,m.peak,m.ear,m.small,m.centre,m.low,m.treble,m.first,m.last,m.flat,m.time*1000))
+end
+print(('%d sounds, %.0f KB, %.3f s'):format(#names,bytes/1024,time))
+if folder then
+  os.execute(('mkdir -p %q'):format(folder))
+  local sheets,order={},{}
+  for _,name in ipairs(names) do
+    local m=all[name]
+    local base=folder..'/'..name
+    wav(m.data,base..'.wav') draw(m.data,base..'.ppm')
+    local group=S.specs[name].family or 'other'
+    if not sheets[group] then sheets[group]={} order[#order+1]=group end
+    table.insert(sheets[group],("-label '%s  %.2f s  %d Hz' %q"):format(name,m.seconds,m.centre,base..'.ppm'))
+  end
+  for _,group in ipairs(order) do
+    os.execute(("magick montage -background '#181420' -fill '#fff8df' -font \"$(fc-match -f '%%{file}' sans)\" -pointsize 13 %s -tile %dx -geometry +4+3 %q"):format(table.concat(sheets[group],' '),group=='other' and 6 or 4,folder..'/sheet-'..group..'.png'))
+  end
+  for _,name in ipairs(names) do os.remove(folder..'/'..name..'.ppm') end
+  print(('%d sheets in %s'):format(#order,folder))
+end
+
+-- Compare with the limits ----------------------------------------------------------
+local failed=0
+local function check(name,ok,...) if not ok then failed=failed+1 print('FAILED: '..name:format(...)) end end
+for _,name in ipairs(names) do
+  local m,spec=all[name],S.specs[name]
+  check('%s starts at %.3f',m.first==0,name,m.first)
+  -- The first sounds of the game are louder than the limits, and they stay as they are.
+  if spec.family then
+    check('%s ends at %.3f',m.last<.002,name,m.last)
+    check('%s has a peak of %.2f',m.peak<.92 and m.flat==0,name,m.peak)
+    check('%s leaves the middle by %.3f',m.dc<.01,name,m.dc)
+    check('%s has a length of %.2f s',m.seconds>=.06 and m.seconds<=LONGEST,name,m.seconds)
+    -- A voice must come through a small speaker, and no voice hurts the ear.
+    local voice=S.families[spec.family].size
+    check('%s has a loudness of %.1f dB',m.ear<(voice and -13.5 or -15) and m.ear>(voice and -24.5 or -35),name,m.ear)
+    if voice then check('%s has %.1f dB on a small speaker',m.small>-27,name,m.small) end
+  end
+  if growls[name] then check('%s has %.2f of its energy below 400 Hz',m.low>=growls[name],name,m.low) end
+  if screeches[name] then check('%s has %.2f of its energy above 1500 Hz',m.treble>=screeches[name],name,m.treble) end
+end
+if wanted then os.exit(failed==0 and 0 or 1) end
+for id,f in pairs(S.families) do if f.size then
+  check('the family %s has no call, no hurt or no fall',f.call and f.hurt and f.fall,id)
+  check('the family %s names an unknown step or wing',(not f.step or S.specs[f.step]) and (not f.wing or S.specs[f.wing]),id)
+end end
+
+-- The sound module -------------------------------------------------------------------
+-- This stand-in has a clock of its own. A source plays for its length, and the function work does one job of the thread.
+local clock,queues=0,{}
+local function channel()
+  local q={}
+  local c={push=function(_,v) q[#q+1]=v end,pop=function() return table.remove(q,1) end,getCount=function() return #q end,clear=function() for i=#q,1,-1 do q[i]=nil end end}
+  queues[#queues+1]=c
+  return c
+end
+local released=0
+local function size(name) return all[name] and all[name].bytes or 3*2*11025 end
+local function data(name) return {name=name,release=function() released=released+1 end,getSize=function() return size(name) end} end
+local function length(name) return all[name] and all[name].seconds or 1 end
+-- made holds all sources. A copy of a source shares its memory.
+local made,used,peak={},0,0
+local function source(name,copy)
+  local s={name=name,over=0,speed=1}
+  made[#made+1]=s
+  if not copy and not name:find('^note') then used=used+size(name) peak=max(peak,used) end
+  function s:clone() return source(name,true) end
+  function s:release() self.over=0 self.gone=true if not copy then used=used-size(name) end end
+  function s:isPlaying() check('%s plays after its end',not self.gone,name) return clock<self.over end
+  function s:play() self.over=clock+length(name)/self.speed end
+  function s:stop() self.over=0 end
+  function s:setPitch(p) self.speed=p end
+  function s:setPosition(x) self.side=x end
+  function s:setVolume(v) self.volume=v end
+  s.setRelative,s.setLooping=function() end,function() end
+  return s
+end
+love.timer={getTime=function() return clock end}
+love.thread={newChannel=channel,newThread=function() return {start=function() end} end}
+love.audio={newSource=function(d) return source(d.name) end}
+-- Start a new copy of the module. room is the number of bytes for its sounds.
+local A,ask,got,jobs
+local function start(room)
+  package.loaded.audio=nil
+  for i=#queues,1,-1 do queues[i]=nil end
+  A=require 'audio'
+  A.room=room
+  used,peak,jobs=0,0,{}
+  A.start()
+  ask,got=queues[1],queues[2]
+end
+local function work() local job=ask:pop() if job then jobs[#jobs+1]=job got:push(job) got:push(data(job)) end end
+local GAME=require('audio').room
+-- The sounds of all packs together can be larger than the room in the game. Here each sound fits.
+local ALL=2^30
+start(ALL)
+local waiting=ask:getCount()
+check('a voice waits behind a sound of the game',waiting<#names)
+for _=1,waiting do work() A.collect() end
+for _,job in ipairs(jobs) do check('%s comes too early',not (S.specs[job] and S.specs[job].family),job) end
+-- A voice that the game needs now comes before the others, and a note of the music never waits for more than one voice.
+A.collect()
+check('%d jobs wait for the thread',ask:getCount()<=1,ask:getCount())
+check('a voice plays before it is ready',not A.play('dragon_call'))
+work()
+local at=#jobs
+for _=1,4 do A.collect() work() end
+for i=at+1,at+4 do check('the thread builds %s and not a dragon',jobs[i] and jobs[i]:find('^dragon_'),tostring(jobs[i])) end
+for _=1,#names*2 do A.collect() work() end
+check('the thread built %d of %d sounds',#jobs==#names+2 and released==#jobs,#jobs,#names+2)
+-- One family plays three sounds at once. A death takes the place of the oldest sound.
+local function call(name) clock=clock+.05 return A.play(name,1,1,0,{}) end
+clock=100
+check('three wolves call',call('wolf_call') and call('wolf_call') and call('wolf_blow'))
+check('a fourth wolf waits',not call('wolf_call') and not call('wolf_hurt'))
+check('another family is free',call('bear_call'))
+check('a death comes first',call('wolf_fall') and not call('wolf_call'))
+clock=110
+check('the wolves are free again',call('wolf_call') and call('wolf_call') and call('wolf_call') and not call('wolf_call'))
+check('two equal sounds in one moment',A.play('bear_blow',1,1) and not A.play('bear_blow',1,1))
+-- A creature has one throat. Its death breaks off its howl, and the howl of another wolf goes on.
+local function now(name) local n=0 for _,s in ipairs(made) do if s.name==name and s:isPlaying() then n=n+1 end end return n end
+clock=120
+local one,two={},{}
+A.play('wolf_call',1,1,0,one) clock=clock+.1 A.play('wolf_call',1,1,0,two) clock=clock+.1 A.play('step_paw',1,1,0,one)
+check('two wolves howl',now('wolf_call')==2)
+clock=clock+.05 A.play('step_giant',1,1,0,one) check('the feet of one body',now('step_paw')==1 and now('step_giant')==1)
+A.play('wolf_fall',1,1,0,one) check('one wolf still howls',now('wolf_call')==1 and now('wolf_fall')==1)
+A.volume=0 clock=130 check('silence',not A.play('bear_call',1,1))
+A.stop() A.collect() check('a stop ends the work',ask:pop()=='stop')
+-- The hero's own sounds come first. The paws of a crowd do not take the place of another kind of foot, and one mark does not silence another.
+start(ALL) for _=1,#names*3 do A.collect() work() end
+clock=200
+local function foot(name,owner) clock=clock+.05 return A.play(name,1,.1,0,owner) end
+check('three paws sound',foot('step_paw',{}) and foot('step_paw',{}) and foot('step_paw',{}) and not foot('step_paw',{}))
+check('the feet of a dragon sound between paws',foot('step_giant',{}))
+check('the hero hears his own mount',foot('step_paw'))
+check('each kind of mark sounds',foot('mark_fire',{}) and foot('mark_fire',{}) and foot('mark_fire',{}) and not foot('mark_fire',{}) and foot('mark_slam',{}))
+-- With little memory, the module holds the families that the game uses, and it builds the others again when a creature needs them.
+local large,fixed=0,0
+for _,name in ipairs(names) do large=max(large,all[name].bytes) if not S.specs[name].family then fixed=fixed+all[name].bytes end end
+local room=fixed+2*size('loop rain')+600*1024
+A.stop() start(room)
+-- The thread is much faster than the frames here, so many sounds could wait for the module at once.
+for _=1,#names*3 do A.collect() while ask:getCount()>0 do work() end end
+check('the module takes %.0f of %.0f KB',used<=room+2*large and used>=room-large,used/1024,room/1024)
+local quiet=#jobs
+for _=1,50 do A.collect() work() end
+check('the thread builds sounds that nobody needs',#jobs==quiet)
+local order={}
+for id,f in pairs(S.families) do if f.size then order[#order+1]=id end end
+table.sort(order)
+for round=1,2 do for _,id in ipairs(order) do
+  clock=clock+5
+  local heard=A.play(id..'_call',1,1,0,{})
+  for _=1,20 do A.collect() work() end
+  clock=clock+.1
+  check('the voice of %s is not ready again',heard or A.play(id..'_call',1,1,0,{}),id)
+  for _,part in ipairs{'hurt','fall'} do clock=clock+.1 check('%s_%s is not ready',A.play(id..'_'..part,1,1,0,{}),id,part) end
+end end
+check('the module took %.0f of %.0f KB',peak<=room+2*large,peak/1024,room/1024)
+-- Creatures of four kinds appear together. Their voices are ready before the first of them calls.
+for _,id in ipairs{'wolf','bear','dead','horse'} do clock=clock+.001 A.near(id) end
+A.near(false) A.near('a family without a sound')
+for _=1,30 do A.collect() work() end
+for _,id in ipairs{'wolf','bear','dead','horse'} do for _,part in ipairs{'call','hurt','blow','fall'} do clock=clock+3 check('%s_%s is late',A.play(id..'_'..part,1,1,0,{}),id,part) end end
+quiet=#jobs
+for _=1,50 do A.collect() work() end
+check('the thread rests again',#jobs==quiet and used<=room+2*large)
+
+-- The two loops of the weather take memory too. The voices share the rest, and no family can take too much of it.
+for _,kind in ipairs{'rain','wind'} do local t=os.clock() local n=S.loop(kind).n*2 bytes,fixed,time=bytes+n,fixed+n,time+os.clock()-t end
+check('the game can hold %.0f KB',(GAME+2*large)/1024<=MEMORY,(GAME+2*large)/1024)
+check('the sounds without a family take %.0f KB',fixed<=GAME*.5,fixed/1024)
+local families={}
+for _,name in ipairs(names) do local id=S.specs[name].family if id then families[id]=(families[id] or 0)+all[name].bytes end end
+for id,n in pairs(families) do check('the family %s takes %.0f KB',n<=FAMILY*1024,id,n/1024) end
+check('the thread works for %.2f s',time<=TIME,time)
+print(('With the rain and the wind: %.0f KB, %.2f of %d s. The game holds at most %.0f KB. %s'):format(bytes/1024,time,TIME,(GAME+2*large)/1024,failed==0 and 'All sounds keep the limits.' or failed..' checks failed.'))
+os.exit(failed==0 and 0 or 1)

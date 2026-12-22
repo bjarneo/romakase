@@ -96,6 +96,25 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `motion.lua` turns the state of a creature into a pose.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
 
+The game has no audio files. A background thread writes each sound from numbers.
+
+- `voices.lua` holds the voices in families, such as `wolf`. A voice has the parts `call`, `hurt`, `blow` and `fall`. The file also holds the sounds of feet, wings, burning blades and marks on the ground.
+- `synth.lua` turns the numbers into sound.
+- `audio.lua` plays the sounds and writes the music.
+
+The field `voice` of a creature in `data.lua` names its family. A larger body sounds lower, and the field `pitch` changes the voice of one creature.
+A content pack adds families with its function `voices(specs,families)`. A family can use a sound of another family.
+The game holds at most 3 MB of sounds, without the notes of the music. When the packs bring more, the family that was not in use for the longest time makes room.
+The thread builds that family again when such a creature appears.
+
+The check script measures all sounds without a speaker and compares them with the limits for loudness, memory and time.
+With a folder and a name, it also writes WAV files and draws the wave and the spectrum of one family.
+
+```sh
+luajit scripts/check-thornkeep-sounds.lua
+luajit scripts/check-thornkeep-sounds.lua out/sounds dragon
+```
+
 `sky.lua` holds the clock, the light and the weather. One day takes 16 minutes and one year has 48 days.
 The sun is up for 16 hours in summer and for 10 hours in winter. The weather of a land comes from the list `lands`.
 `render.lua` draws the rain, the mist and the small movements of fires, lamps, banners and trees. They follow the clock, so they need no state.

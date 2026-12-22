@@ -136,7 +136,7 @@ local function buildScene()
   if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) end
   figure(h,H.look(h),G.time)
   -- The sound of a step follows the feet.
-  if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and 'hoof' or 'step') end
+  if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and (X.mounts[h.mount].step or 'hoof') or 'step') elseif h.figure.wing then G.sound('wing_large') end
   push(h)
   scene.hero=(not h.boat and scene.inside==0) and h or nil
   local target,focus=G.target,G.focus
@@ -156,11 +156,12 @@ local function buildScene()
           push(e)
         end
         figure(m,m.look,G.time)
+        if m.figure.beat or m.figure.wing then G.tread(m) end
         push(m)
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
         if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
       end
-    end
+    elseif (m.def.size or 2)>4 and (m.moving or 0)>0 then G.tread(m,true) end
   end
   for _,b in ipairs(G.bodies) do
     if not b.hidden and visible(b) then
@@ -430,11 +431,21 @@ function love.load()
   Motion,Stage=require 'motion',require 'stage'
   G.look,G.grow=R.look,R.grow
   G.open=function(name,arg,...) if arg and name=='waystones' then return U.open(name,arg) end return U.open(name,arg,...) end
-  G.sound=function(name,e)
-    local v=1
-    if e and G.hero then v=1-G.dist(e,G.hero)/14 if v<=.05 then return end end
-    A.play(name,v)
+  -- e is the source of a sound, and far is the distance in tiles that it reaches.
+  G.sound=function(name,e,volume,pitch,far)
+    -- Each creature growls with its own voice.
+    if name=='growl' and e and e.def then return G.voice(e,'blow',volume) end
+    local h,v,side=G.hero,volume or 1,0
+    if e and h and e~=h then
+      v=v*(1-G.dist(e,h)/(far or 14))
+      if v<=.05 then return false end
+      -- The picture shows x minus y from left to right.
+      side=max(-.42,min(.42,(e.x-h.x-e.y+h.y)/28))
+    end
+    return A.play(name,v,pitch,side,e)
   end
+  -- The voice of a creature is ready before the creature comes near.
+  G.on('spawn',function(m) A.near(G.family(m)) end)
   U.audio=A
   A.start()
   U.toTitle=buildTitle

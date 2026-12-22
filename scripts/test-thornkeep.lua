@@ -251,6 +251,106 @@ check('body takes over the figure',body.figure==a and body.look==orc.look)
 for i=1,20 do G.update(1/30,0,0) a=motion.update(body,body.look,.2+i/30) end
 check('body lies on the ground',a.fall==1 and a.pose.fall==1)
 
+-- Voices. The test keeps each sound with its source and the time of the game.
+do
+  local synth=require 'synth'
+  local real,heard=G.sound,{}
+  G.sound=function(name,e,volume,pitch,far) heard[#heard+1]={name=name,e=e,volume=volume or 1,pitch=pitch or 1,far=far or 14,t=G.time} end
+  local function count(name,e) local n=0 for _,q in ipairs(heard) do if q.name==name and (not e or q.e==e) then n=n+1 end end return n end
+  local function alone(id,dx) clean() G.time,G.callT,G.restT,heard=G.time+30,0,1e9,{} return G.spawn(id,h.x+(dx or 3),h.y) end
+  new() strong() clean()
+  for id in ('wolf bear horse boar cat bird bug snake slime man orc giant ghost bone stone wood daemon drake dragon wyrm wisp'):gmatch('%a+') do
+    local f=synth.families[id]
+    check('voice '..id,f and f.size and f.call and f.hurt and f.blow and f.fall)
+  end
+  for id,c in pairs(X.creatures) do if c.voice~=false then
+    local m=alone(id)
+    for _,part in ipairs{'call','hurt','blow','fall'} do G.voice(m,part,1,true) end
+    check('voice of '..id,#heard==4)
+    local f=synth.families[c.voice]
+    for i,part in ipairs{'call','hurt','blow','fall'} do
+      local s=synth.specs[heard[i].name]
+      check('voice of '..id,s==(f[part] or f.hurt) and heard[i].pitch>=.48 and heard[i].pitch<=2.08 and heard[i].far>=14)
+    end
+    for _,s in ipairs{c.step or f.step or 'step',c.wing or f.wing or 'step'} do check('feet and wings of '..id,synth.specs[s]) end
+  end end
+  for _,m in ipairs(X.mounts) do check('feet of the mount '..m.id,synth.specs[m.step]) end
+  -- A larger body sounds lower, and a champion sounds lower still.
+  local m=alone('wolf') G.voice(m,'call',1,true) local high=heard[1].pitch
+  m=alone('dire_wolf') G.voice(m,'call',1,true) local low=heard[1].pitch
+  m=alone('dire_wolf') m.champion=true G.voice(m,'call',1,true) check('a large body has a low voice',low<high*.92 and heard[1].pitch<low)
+  -- The call at the first sight comes once.
+  m=alone('ogre',5) m.think=0 run(1.5) check('a call at the first sight',count('giant_call',m)==1) run(3) check('one call is enough',count('giant_call',m)==1)
+  -- A crowd takes turns.
+  m=alone('wolf',4) for i=1,11 do G.spawn('wolf',h.x+3+i%3,h.y-3+i*.5) end
+  for _=1,24 do h.hp=h.max run(.25) end
+  local calls,gap,before=0,9,-9
+  for _,q in ipairs(heard) do if q.name=='wolf_call' then calls,gap,before=calls+1,math.min(gap,q.t-before),q.t end end
+  check('a crowd takes turns',calls>=3 and calls<=15 and gap>=.399,calls)
+  -- Pain needs a hard hit, and one wound gives one cry.
+  m=alone('bear') G.hurt(m,m.max*.03,h,{pure=true}) check('a light hit',count('hit')==1 and count('bear_hurt')==0)
+  G.hurt(m,m.max*.3,h,{pure=true}) G.hurt(m,m.max*.2,h,{pure=true}) check('a hard hit',count('bear_hurt',m)==1)
+  G.time=G.time+1.3 G.hurt(m,m.max*.2,h,{pure=true}) check('the next cry',count('bear_hurt')==2)
+  G.hurt(m,m.max,h,{pure=true}) check('the last cry',m.dead and count('bear_fall',m)==1 and count('bear_hurt')==2)
+  -- A heavy deed starts with the voice, and its mark has a sound of its own.
+  m=alone('ogre',1.5) m.think=0
+  for _=1,300 do h.hp=h.max run(1/30) if count('mark_slam')>0 then break end end
+  local blow,mark for _,q in ipairs(heard) do if q.name=='giant_blow' then blow=blow or q.t elseif q.name=='mark_slam' then mark=q.t end end
+  check('a heavy deed',blow and mark and mark-blow>.3)
+  for _,kind in ipairs{'slam','fire','frost','thorns'} do check('sound of the mark '..kind,synth.specs['mark_'..kind]) end
+  -- Movements with a name.
+  m=alone('troll') G.act(m,'roar',1) check('a roar',count('giant_call',m)==1)
+  G.act(m,'flinch',.4) check('a flinch',count('giant_hurt',m)==1) G.act(m,'sit',2) G.act(m,'kneel',2) check('a quiet movement',#heard==2)
+  m=alone('horse') G.act(m,'rear',1) check('a horse that rears',count('horse_call',m)==1) G.act(m,'kick',1) check('a kick',count('horse_blow',m)==1)
+  for id,part in pairs{bite='blow',cast='blow',split='blow',grow='blow',rattle='call',burst='call'} do check('the movement '..id,G.cries[id]==part) end
+  -- A mount snorts when the hero climbs on it. A long call each time would disturb the player.
+  m=alone('horse',1) m.pet={mob='horse',name='Test'} G.ride(m) check('a mount snorts',h.mount==1 and count('horse_blow',m)==1 and count('horse_call')==0) h.mount,h.mountPet=nil,nil
+  -- A throat makes one sound at a time, but a deed does not wait.
+  m=alone('dragon') check('a roar plays',G.voice(m,'call')) check('one throat',not G.voice(m,'blow') and G.voice(m,'blow',1,true))
+  G.time=G.time+4 check('the throat is free',G.voice(m,'blow') and not G.voice(m,'call'))
+  -- A sound that does not play leaves the creature free to try again.
+  m=alone('wolf') local list=G.sound G.sound=function() return false end check('a silent call',not G.voice(m,'call') and not m.callT) G.sound=list check('the next try',G.voice(m,'call'))
+  -- The voice of a body plan, of people and of a creature without a voice.
+  for look,want in pairs{wolf='wolf_call',spider='bug_call',golem='stone_call',dragon='drake_call',farmer='man_call',weaver='woman_call'} do
+    m=alone('wolf') m.def,m.look={name=look},G.look(look) G.voice(m,'call') check('voice of the look '..look,count(want)==1)
+  end
+  m=alone('wolf') m.def={voice=false} check('no voice',not G.voice(m,'call') and #heard==0 and G.family(m)==false)
+  m=alone('wolf') m.def={name='Test'} check('the family of a body plan',G.family(m)=='wolf')
+  -- The row of a person can name the voice. The Warden is a woman with the look of an old man.
+  for want,p in pairs{woman={role='warden',look='warden'},man={role='smith',look='warden'},orc={role='smith',look='warden',voice='orc'}} do
+    clean() G.time,G.callT,heard=G.time+30,0,{} p.name,p.x,p.y='Test',h.x+2,h.y G.voice(G.person(p),'call') check('voice of a person: '..want,count(want..'_call')==1)
+  end
+  -- An animal at rest calls now and then, and a shy one does not.
+  m=alone('sheep',5) G.restT=0 run(.1) check('a sheep at rest',count('sheep_call',m)==1) run(4) check('a sheep is quiet for a time',count('sheep_call')==1)
+  m=alone('rabbit',9) G.restT=0 run(.1) check('a rabbit is shy',#heard==0)
+  -- The voices do not change the luck of the rules.
+  m=alone('wolf') math.randomseed(5) local a=math.random() math.randomseed(5) G.voice(m,'call',1,true) check('the luck stays',math.random()==a)
+  -- Feet and wings.
+  m=alone('dragon') m.figure,G.shake={beat=true,run=1},0 G.tread(m) check('the ground trembles',count('step_giant',m)==1 and G.shake>.3)
+  G.tread(m) check('giant feet are slow',#heard==1)
+  m.figure={wing=true,run=0} G.tread(m) check('a wing beat',count('wing_large',m)==1)
+  m=alone('dragon',14) m.figure,G.shake=nil,0 G.tread(m,true) check('steps from far away',count('step_giant',m)==1 and heard[1].far>14 and G.shake==0)
+  m=alone('sheep') m.figure={beat=true,run=0} G.tread(m) check('a sheep that grazes',#heard==0) m.figure.run=1 G.tread(m) check('a sheep that runs',count('hoof',m)==1)
+  -- A wing is at its top at a quarter of a beat. The sound comes when it begins to go down.
+  local function down(v) return v%1>=.3 and v%1<.45 end
+  for id,beats in pairs{bat=9.2,harpy=6} do
+    m=alone(id) local n,late=0,0
+    for i=0,120 do local a=motion.update(m,m.look,i/60) if a.wing then n=n+1 if not down(a.time) then late=late+1 end end end
+    check('wing beats of a '..id,math.abs(n-beats)<=1 and late==0,n)
+  end
+  m=alone('dragon') m.air=40 local beats,n,late=m.look.flap*3,0,0
+  for i=0,240 do local a=motion.update(m,m.look,i/60) if a.wing and i>60 then n=n+1 if not down(a.step) then late=late+1 end end end
+  check('wing beats in the air',beats>1 and math.abs(n-beats)<=1.5 and late==0,n)
+  m.glide=1 for i=241,300 do motion.update(m,m.look,i/60) end n=0 for i=301,420 do if motion.update(m,m.look,i/60).wing then n=n+1 end end check('a glide is quiet',n==0,n)
+  m=alone('rat') m.figure={beat=true,run=1} G.tread(m) check('the paws of a rat',count('step_paw',m)==1)
+  -- A blade of fire burns in the air, and plain iron does not.
+  for mat,want in pairs{ember=1,iron=0} do
+    m=alone('troll') m.cool=1e9 h.cool,h.swingT=0,nil h.gear.weapon=G.item('longsword',1,{mat=mat}) G.recalc() h.stam=h.maxStam
+    G.attack() run(.8) check('a blade of '..mat,count('swing')==1 and count('blade_fire')==want)
+  end
+  G.sound=real clean()
+end
+
 new() strong() clean()
 for id,d in pairs(X.items) do if d.kind=='weapon' then
   clean() h.gear.shield=nil h.gear.weapon=G.item(id,1,{mat='iron'}) G.recalc() h.hp=h.max h.stam=h.maxStam G.give('arrow',10)

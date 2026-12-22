@@ -1,10 +1,17 @@
 -- Play the sounds and write the music. The game stores no audio files.
 local synth=require 'synth'
-local M={volume=.8,music=.55}
-local floor,min,max=math.floor,math.min,math.max
+-- room is the number of bytes for all sounds without the music. Two sounds more can be on their way.
+local M={volume=.8,music=.55,room=2960*1024}
+local floor,min,max,sqrt=math.floor,math.min,math.max,math.sqrt
 local specs=synth.specs
 local sounds,last,notes,air={},{},{},{}
 local ask,got
+local kin={}               -- The names in each family, how many are ready, their bytes, the time of the last use, and whether the game waits for it.
+local later={}             -- The names of the voices that the thread has not built yet. The next one is at the end.
+local held=0               -- The bytes of all sounds.
+local groups={}            -- The sounds that play now, for each voice, and for each sound of feet, wings, blades and marks.
+local throat=setmetatable({},{__mode='kv'})  -- The creature that a sound comes from.
+local MOST=3               -- One group plays at most this many sounds at once.
 function M.start()
   if not love.audio or not love.thread then return end
   ask,got=love.thread.newChannel(),love.thread.newChannel()
@@ -19,34 +26,109 @@ function M.start()
       local kind,n=job:match('^note (%a+) (%-?%d+)$')
       got:push(job)
       local loop=job:match('^loop (%a+)$')
-      got:push(loop and synth.loop(loop) or kind and synth.note(kind,tonumber(n)) or synth.effect(job))
+      local data=loop and synth.loop(loop) or kind and synth.note(kind,tonumber(n)) or synth.effect(job)
+      got:push(data)
+      data:release()
     end]]):start(ask,got)
-  for k in pairs(specs) do ask:push(k) end
+  for k,v in pairs(specs) do
+    if v.family then
+      local f=kin[v.family]
+      if not f then f={ready=0,bytes=0,at=0,wait=false} kin[v.family]=f end
+      f[#f+1],later[#later+1]=k,k
+    else ask:push(k) end
+  end
   ask:push('loop rain') ask:push('loop wind')
+  table.sort(later)
 end
 function M.stop() if ask then ask:clear() ask:push('stop') ask=nil end end
+-- Make room for the family new. The family that was not in use for the longest time goes. The thread builds it again when the game needs it.
+local function drop(new)
+  local old
+  for id,f in pairs(kin) do if f.bytes>0 and id~=new and (not old or f.at<kin[old].at) then old=id end end
+  if not old then return false end
+  groups[old]=nil
+  for _,name in ipairs(kin[old]) do
+    for _,src in ipairs(sounds[name] or {}) do src:stop() src:release() end
+    if sounds[name] then sounds[name],groups[name]=nil,nil table.insert(later,1,name) end
+  end
+  local f=kin[old]
+  held,f.bytes,f.ready,f.wait=held-f.bytes,0,0,false
+  return true
+end
+-- Store a sound or a note that the thread sends.
+local function keep(job,data)
+  local src,bytes=love.audio.newSource(data),data:getSize()
+  data:release()           -- The source has a copy.
+  if job:sub(1,5)=='note ' then notes[job]=src return end
+  held=held+bytes
+  if job:sub(1,5)=='loop ' then src:setLooping(true) air[job:sub(6)]={src=src,at=0} return end
+  sounds[job]={src}
+  local f=kin[specs[job].family]
+  if f then f.bytes,f.ready=f.bytes+bytes,f.ready+1 if f.ready==#f then f.wait=false end end
+end
 -- Collect at most one finished sound in each frame.
 function M.collect()
-  if not got or got:getCount()<2 then return end
-  local job,data=got:pop(),got:pop()
-  local src=love.audio.newSource(data)
-  if job:sub(1,5)=='note ' then notes[job]=src
-  elseif job:sub(1,5)=='loop ' then src:setLooping(true) air[job:sub(6)]={src=src,at=0}
-  else sounds[job]={src} end
+  if not ask then return end
+  if got:getCount()>1 then keep(got:pop(),got:pop()) end
+  -- The thread builds the voices in its free time, so a note of the music does not wait for them.
+  local top=later[#later]
+  if top and ask:getCount()==0 and got:getCount()<2 then
+    local id=specs[top].family
+    while kin[id].wait and held>=M.room and drop(id) do end
+    if held<M.room then ask:push(table.remove(later)) end
+  end
 end
-function M.play(name,volume,pitch)
-  if not ask or M.volume<=0 then return end
-  local s=sounds[name]
-  if not s then return end
+-- The game needs a family soon. When it is not complete, the thread builds it next.
+function M.near(family)
+  local f=kin[family]
+  if not f then return end
+  f.at=love.timer.getTime()
+  if f.ready==#f then return end
+  for i=#later,1,-1 do
+    local name=later[i]
+    if specs[name].family==family then table.remove(later,i) later[#later+1]=name f.wait=true end
+  end
+end
+-- side is the place of the sound. At -.5 and .5 only one speaker plays. owner is the creature that makes the sound.
+-- Return true when the sound plays.
+function M.play(name,volume,pitch,side,owner)
+  if not ask or M.volume<=0 then return false end
+  local s,spec=sounds[name],specs[name]
+  if not s then if spec then M.near(spec.family) end return false end
   local t=love.timer.getTime()
-  if last[name] and t-last[name]<.045 then return end
+  if last[name] and t-last[name]<.045 then return false end
+  local g
+  if spec.family then
+    -- The cries of a family count together. Each kind of foot and mark counts alone, so paws do not silence a dragon.
+    local voice=synth.families[spec.family].size
+    local id=voice and spec.family or name
+    g=groups[id]
+    if not g then g={} groups[id]=g end
+    for i=#g,1,-1 do
+      -- A creature has one throat, so its new cry breaks off the last one.
+      if voice and owner and throat[g[i]]==owner then g[i]:stop() end
+      if not g[i]:isPlaying() then table.remove(g,i) end
+    end
+    if #g>=MOST then
+      -- The player must hear a death and his own deeds, so they take the place of the oldest sound.
+      if owner and spec.part~='fall' then return false end
+      table.remove(g,1):stop()
+    end
+    -- A creature that calls soon needs its other sounds.
+    M.near(spec.family)
+  end
   last[name]=t
   local src
   for i=1,#s do if not s[i]:isPlaying() then src=s[i] break end end
   if not src then if #s<3 then src=s[1]:clone() s[#s+1]=src else src=s[1] src:stop() end end
   src:setVolume(min(1,(volume or 1)*M.volume))
   src:setPitch(pitch or .94+math.random()*.12)
+  side=side or 0
+  src:setRelative(true)
+  src:setPosition(side,0,-sqrt(1-side*side))
   src:play()
+  if g then g[#g+1]=src throat[src]=owner end
+  return true
 end
 
 -- Bring the sound of the rain or the wind to a volume. The change takes a moment.

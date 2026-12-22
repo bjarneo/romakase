@@ -171,5 +171,15 @@ X.houses={
 X.stationThings={forge={'forge',450},bench={'bench',250},brew={'cauldron',300},anvil={'altar',800}}
 -- Add a spell to the end of the list.
 local function spell(o) o.n=#X.spells+1 X.spells[o.n],X.spell[o.id]=o,o end
+-- Voices --------------------------------------------------------------------
+-- voices.lua holds the families. pitch above 1 is higher than the family, and step names other feet.
+for voice,list in pairs{
+  wolf='wolf frost_wolf dire_wolf',bear='bear white_bear',cat='panther',horse='horse nightmare',boar='boar war_boar',ox='ox',sheep='sheep ram',stag='deer stag the_stag',hen='hen',rat='rat rabbit bat',bird='hawk harpy',
+  snake='snake sand_snake',wyrm='sea_serpent',slime='slime slime_small ember_slime',bug='spider widow scorpion',man='bandit brigand',orc='orc orc_archer orc_shaman',giant='ogre ettin troll cinder_maul',
+  bone='skeleton skeleton_archer',dead='drowned',ghost='wraith widow_wind',daemon='daemon imp lich white_pike hollow_king',stone='golem ice_golem ember_golem gargoyle',wood='treant blight',wisp='wisp',drake='drake frost_drake',dragon='dragon ember_fang'
+} do for id in list:gmatch('%S+') do C[id].voice=voice end end
+for id,pitch in pairs{white_bear=.92,nightmare=.76,ram=.86,deer=1.1,the_stag=.8,rabbit=.8,bat=1.35,harpy=.72,sand_snake=.9,ember_slime=.85,scorpion=.85,brigand=.9,orc_archer=1.08,orc_shaman=1.16,troll=1.14,ettin=.95,skeleton_archer=1.1,imp=1.25,lich=.8,white_pike=1.12,ice_golem=1.15,ember_golem=.88,gargoyle=1.2,blight=.85,frost_drake=1.1,ember_fang=1.08} do C[id].pitch=pitch end
+for id,step in pairs{the_stag='step_heavy',imp='step',lich='step'} do C[id].step=step end
+for i,step in ipairs{'hoof','step_paw','hoof','hoof'} do X.mounts[i].step=step end
 require('more').each('data',X,{add=add,weapon=weapon,armour=armour,supply=supply,make=make,mob=mob,spell=spell})
 return X

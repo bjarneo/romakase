@@ -8,7 +8,7 @@ local rnd=math.random
 local W,LAND=D.W,D.LAND
 local P=World.places
 G.look=function(name) return name end      -- The renderer replaces this.
-G.sound=function() end
+G.sound=function() end                     -- The sound module replaces this. It returns false when the sound does not play.
 G.open=function() end                      -- The interface replaces this.
 local function pick(t) return t[rnd(#t)] end
 local function clamp(v,a,b) return v<a and a or v>b and b or v end
@@ -235,6 +235,7 @@ function G.reset()
   G.lights,G.flow,G.spawnT,G.focusT,G.raidT,G.nightT,G.chatT=G.lights or {},nil,0,0,420,20,6
   G.falls={}
   G.weather,G.thunder=Sky.new(),nil
+  G.callT,G.restT=0,6
   G.shake,G.fade,G.flash=0,0,0
   G.target,G.focus,G.quiet,G.boss=nil,nil,0,nil
   G.live,G.jobs,G.openChests={},{},{}
@@ -406,6 +407,8 @@ function G.person(p)
     local t=P.towns[p.town]
     face(m,t.x+.5,t.y+.5)
   end
+  -- The look of the Warden is a man, but she is a woman.
+  m.def.voice=p.voice or p.role=='warden' and 'woman' or nil
   G.mobs[#G.mobs+1]=m
   return m
 end
@@ -461,6 +464,68 @@ local function hostile(a,b)
 end
 G.hostile=hostile
 
+-- Voices -------------------------------------------------------------------
+-- def.voice names the family of a voice in voices.lua, and false keeps a creature silent. def.pitch makes it higher or lower.
+-- A creature without the field gets the voice of its body plan. A pack can add its plans to this list.
+G.voiceOf={beast='wolf',bird='hen',bat='bird',slime='slime',spider='bug',serpent='snake',ghost='ghost',golem='stone',treant='wood',dragon='drake',wisp='wisp',gryphon='bird',wyrm='wyrm',necks='dragon',arm='wyrm',dome='wyrm'}
+local Synth=require 'synth'
+local none={}
+local function family(m)
+  local c=m.def
+  if c.voice==nil then
+    local look=type(m.look)=='table' and m.look or none
+    local o=look.o or none
+    c.voice=G.voiceOf[look.model] or o.bones and 'bone' or o.sockets and 'dead' or o.tusk and ((c.size or 2)>2 and 'giant' or 'orc') or o.wings and 'daemon' or o.long and not o.beard and 'woman' or 'man'
+  end
+  return Synth.families[c.voice] or none
+end
+-- The name of the family of a creature, or false for a silent one.
+function G.family(m) family(m) return m.def.voice end
+-- The voices use random numbers of their own, so they do not change the luck of the rules.
+local luck=11
+local function chance() luck=luck*16807%2147483647 return luck/2147483647 end
+-- A large body sounds lower than a small one.
+local function pitch(m,size)
+  return max(.5,min(2,((size or 2)/(m.def.size or 2))^.5*(m.def.pitch or 1)*(m.champion and .88 or 1)))*(.96+.08*chance())
+end
+-- The field of a creature that holds the time when it can use a part again, and the seconds until then.
+local again,waits={call='callT',hurt='hurtT',blow='blowT',fall='fallT'},{call=8,hurt=1.2,blow=2.5,fall=0}
+-- Play a part of the voice of a creature: call, hurt, blow or fall. now=true is for the start of a deed, so the creature does not wait.
+-- One creature calls at a time, so a crowd does not shout. Return true when the sound plays.
+function G.voice(m,part,volume,now)
+  local v=family(m)
+  local s=v[part] or part=='blow' and v.hurt
+  if not s or part=='call' and G.time<G.callT then return false end
+  -- A throat makes one sound at a time. Only pain comes before the end of the last sound.
+  if not now and G.time<max(m[again[part]] or 0,(part=='call' or part=='blow') and m.throatT or 0) then return false end
+  local p=pitch(m,v.size)
+  if G.sound(s.name,m,volume,p,s.far or max(14,6+4*(m.def.size or 2)))==false then return false end
+  m[again[part]],m.throatT=G.time+waits[part],G.time+s.len/p
+  if part=='call' then G.callT=G.time+.4 end
+  return true
+end
+-- The sound of the feet and the wings. The picture tells when a foot meets the ground and when a wing beats.
+-- far=true is for a body outside the picture. The scene asks only for the largest bodies, so the player hears a dragon before it comes.
+function G.tread(m,far)
+  local c,v,a=m.def,family(m),m.figure
+  local size=c.size or 2
+  if not far and a.wing then local s=c.wing or v.wing if s then G.sound(s,m,1,pitch(m),3*size+4) end return end
+  local s=c.step or v.step
+  if not s or c.fly or (m.air or 0)>0 or G.time<(m.treadT or 0) then return end
+  -- A walk is quiet, and an animal that grazes makes no sound. The feet of the largest bodies fall slowly.
+  local run=far and 1 or min(1,a.run)
+  if c.side=='prey' and run<.5 then return end
+  m.treadT=G.time+(far and .6 or size>3 and .1*size-.08 or .1)
+  G.sound(s,m,size>2 and 1 or .5+.5*run,pitch(m,(Synth.specs[s] or none).size),4*size-1)
+  -- The ground trembles near them.
+  if size>4 then G.shake=max(G.shake,.7-.09*dist(m,hero)) end
+end
+-- A blade that burns or freezes sounds with each swing.
+local function blade(it)
+  local a,b,c=X.items[it.id],it.mat and X.metal[it.mat] or none,it.marks or none
+  return (a.fire or b.fire or c.fire) and 'blade_fire' or (a.cold or b.cold or c.cold) and 'blade_frost'
+end
+
 -- Damage -------------------------------------------------------------------
 local function reward(m)
   local c=m.def
@@ -505,6 +570,7 @@ function G.kill(m,source)
   m.dead,m.killed=true,true
   local mine=source and (source==hero or source.pet) or m.tagged and G.time-m.tagged<20
   G.sound(m.def.size and m.def.size>3 and 'fallbig' or 'fall',m)
+  G.voice(m,'fall')
   G.burst(m.x,m.y,m.z+10,m.def.ghost and 20 or 9,m.def.dead and 220 or 190,m.def.dead and 210 or 40,m.def.dead and 180 or 50,1.8)
   if m.spawner then m.spawner.alive=m.spawner.alive-1 if m.spawner.alive<=0 then m.spawner.ready=G.time+m.spawner.t*(.8+rnd()*.5) end end
   if m.npc then G.live[m.npc]=nil m.npc.back=G.time+90 end
@@ -588,6 +654,8 @@ function G.hurt(t,amount,source,o)
     if hero.casting and amount>6 and rnd()<.45-hero.skills.focus*.003 then hero.casting=nil G.say('The spell slips away.','ff6a7a') end
     if hero.hp<=0 then G.die(source) end
   elseif t.hp<=0 then G.kill(t,source) else G.sound('hit',t) end
+  -- A creature cries at a hard hit.
+  if t.def and t.hp>0 and (amount>=t.max*.14 or o.crit) then G.voice(t,'hurt') end
   return amount
 end
 function G.die(source)
@@ -855,6 +923,7 @@ function G.ride(m)
   best.pet.hp=best.hp
   hero.mount,hero.mountPet=best.def.ride,best.pet
   best.dead=true hero.sneak=nil G.sound('mount')
+  G.voice(best,'blow',.6,true)
 end
 -- A hard blow throws the hero from the saddle. dx and dy give the direction of the fall.
 -- The mount runs 8 tiles away and comes back after 10 seconds. Return false when the hero does not ride.
@@ -994,7 +1063,12 @@ function G.updateHero(dt,ix,iy)
   -- Swing and cast timers.
   if h.swingT then
     h.swingAt=h.swingAt-dt
-    if not h.swung and h.swingAt<=.1 then h.swung=true G.sound(X.items[G.weapon().id].style=='hammer' and 'heavy' or 'swing') end
+    if not h.swung and h.swingAt<=.1 then
+      h.swung=true
+      local it=G.weapon()
+      G.sound(X.items[it.id].style=='hammer' and 'heavy' or 'swing')
+      local s=blade(it) if s then G.sound(s) end
+    end
     if not h.struck and h.swingAt<=0 then h.struck=true strike() end
     if h.cool<=0 then h.swingT=nil end
   end
@@ -1225,7 +1299,16 @@ end
 local function zone(x,y,r,delay,dmg,source,kind,o) G.zones[#G.zones+1]={x=x,y=y,r=r,t=delay,delay=delay,dmg=dmg,source=source,kind=kind,o=o or {}} end
 -- Start a movement that the figure shows, such as roar. time is its length, and at is the moment of its blow or nil.
 -- A creature stands still until the end. With the option move, it can walk on. The field hold keeps a pose, such as kneel.
-function G.act(e,id,time,at,o) e.pose,e.poseT,e.poseAt,e.poseId,e.poseMove=time,time,at,id,o and o.move end
+-- A creature uses its voice with the movement. cries names the part for each movement.
+local cries={flinch='hurt'}
+for id in ('roar howl screech scream rear wake burst rattle'):gmatch('%a+') do cries[id]='call' end
+for id in ('heavy sweep stomp leap pounce charge throw breath dive kick bite spit swoop grab claw raise reach root wing web cast split grow'):gmatch('%a+') do cries[id]='blow' end
+G.cries=cries
+function G.act(e,id,time,at,o)
+  e.pose,e.poseT,e.poseAt,e.poseId,e.poseMove=time,time,at,id,o and o.move
+  local part=id and cries[id] or not id and 'blow'
+  if part and e.def then G.voice(e,part,1,true) end
+end
 -- Hold a creature in place for a special deed. The figure shows a normal blow.
 local function deed(m,time,at) G.act(m,nil,time,at) end
 local zoneOption={fire={magic=true,fire=6},frost={magic=true,cold=6},thorns={magic=true,poison=3},slam={}}
@@ -1242,9 +1325,9 @@ local function special(m,t,d)
   end
   if c.call and (m.calls or 0)<6 then
     local n=0 for _,q in ipairs(G.mobs) do if q.caller==m and not q.dead then n=n+1 end end
-    if n<2 then for k=1,c.lord==6 and 1 or 2 do local x,y=G.place(m.x+rnd(-3,3),m.y+rnd(-3,3)) local q=G.spawn(c.call,x,y,{caller=m,target=t,alert=20}) G.burst(x,y,q.z+10,14,200,120,220,1.8) end m.calls=(m.calls or 0)+1 m.ability=6 speak(m,pick{'Rise!','To me!','Tear them down!'}) return true end
+    if n<2 then for k=1,c.lord==6 and 1 or 2 do local x,y=G.place(m.x+rnd(-3,3),m.y+rnd(-3,3)) local q=G.spawn(c.call,x,y,{caller=m,target=t,alert=20}) G.burst(x,y,q.z+10,14,200,120,220,1.8) end m.calls=(m.calls or 0)+1 m.ability=6 speak(m,pick{'Rise!','To me!','Tear them down!'}) G.voice(m,'call',1,true) return true end
   end
-  if c.raise then for i,b in ipairs(G.bodies) do if not b.hero and dist(b,m)<6 and not b.raised then b.raised=true table.remove(G.bodies,i) G.spawn(c.raise,b.x,b.y,{caller=m,target=t,alert=20}) G.burst(b.x,b.y,b.z+8,14,120,255,170,1.8) speak(m,'Stand again.') m.ability=9 return true end end end
+  if c.raise then for i,b in ipairs(G.bodies) do if not b.hero and dist(b,m)<6 and not b.raised then b.raised=true table.remove(G.bodies,i) G.spawn(c.raise,b.x,b.y,{caller=m,target=t,alert=20}) G.burst(b.x,b.y,b.z+8,14,120,255,170,1.8) speak(m,'Stand again.') G.voice(m,'call',1,true) m.ability=9 return true end end end
   if c.slam and d<2.6 then zone(m.x,m.y,c.slam+.5,.75,dmg*1.25,m,'slam',zoneOption.slam) m.ability,m.cool=6,1.2 deed(m,.75,.75) return true end
   if c.shot2 and d>2.5 and World.sight(m.x,m.y,t.x,t.y) then for k=-1,1 do local s=bolt(m,c.shot2,t,false,dmg*.7,{magic=true,fire=c.shot2=='bolt_fire' and 3 or nil,poison=c.shot2=='bolt_venom' and 4 or nil}) local a=atan2(s.dy,s.dx)+k*.28 s.dx,s.dy=cos(a),sin(a) end m.ability,m.cool=5,.9 deed(m,.4,0) G.sound('bolt',m) return true end
   if c.web and d>1.5 and d<6 and World.sight(m.x,m.y,t.x,t.y) then bolt(m,'web_shot',t,false,3,{magic=true,web=true}) m.ability,m.cool=6,.7 deed(m,.3,0) return true end
@@ -1259,7 +1342,7 @@ local function springBack(m,t,dx,dy)
     local x,y=m.x-(dx*cos(a)-dy*sin(a))*2.4,m.y-(dx*sin(a)+dy*cos(a))*2.4
     if World.way(m.x,m.y,x,y,m.r,m.boat) then
       m.jump={x0=m.x,y0=m.y,x1=x,y1=y,t=0,time=.5,high=15}
-      face(m,t.x,t.y) G.act(m,nil,.5) G.sound('growl',m)
+      face(m,t.x,t.y) G.act(m,nil,.5)
       m.sprung,m.featT,m.flare=true,G.time+.5,.6
       return true
     end
@@ -1300,7 +1383,7 @@ local function feat(m,t,d)
     m.jump={x0=m.x,y0=m.y,x1=t.x-dx*short,y1=t.y-dy*short,t=0,time=time}
     G.act(m,'leap',.95,time)
   end
-  face(m,t.x,t.y) G.sound('growl',m)
+  face(m,t.x,t.y)
   m.featT,m.cool,m.flare=G.time+6+rnd()*2,1,time
   return true
 end
@@ -1444,6 +1527,7 @@ function G.updateMob(m,dt)
     if m.wind<=0 then
       m.wind=nil m.after=motion.recovery m.cool=c.time*(m.slow>0 and 1 or .55)
       local t=m.target
+      if not c.shot then if (c.fire or 0)>3 then G.sound('blade_fire',m) elseif (c.cold or 0)>3 then G.sound('blade_frost',m) end end
       if t and not t.dead then
         if c.shot and not (c.shot=='web_shot' and rnd()<.4) then
           local s=bolt(m,c.shot,t,m.side=='ally',c.lo+rnd()*(c.hi-c.lo),{magic=c.shot~='arrow',fire=c.fire,cold=c.cold or c.shot=='bolt_frost' and 3 or nil,poison=c.poison or c.shot=='bolt_venom' and 2 or nil,web=c.shot=='web_shot'})
@@ -1464,9 +1548,13 @@ function G.updateMob(m,dt)
       if m.champion and not m.known then
         -- A champion names itself before its first fight.
         m.known,m.featT=true,G.time+2.5
-        G.say(m.name..' challenges you!','ffb46a') G.sound('growl',m) G.act(m,'roar',.9) face(m,hero.x,hero.y)
-      elseif c.xp>10 and rnd()<.4 then G.sound('growl',m) end
+        G.say(m.name..' challenges you!','ffb46a') G.act(m,'roar',.9) face(m,hero.x,hero.y)
+      -- A large creature always calls when it sees the hero. In a crowd it waits for its turn, at most 4 times.
+      else m.hail=((c.size or 2)>2 or c.lord or chance()<.6) and 4 or nil end
+    elseif m.target and not old then
+      if m.npc then G.voice(m,'call',.8) elseif m.pet then G.voice(m,'blow',.7) end
     end
+    if m.hail then m.hail=m.target==hero and not G.voice(m,'call') and m.hail>1 and m.hail-1 or nil end
   end
   local t=m.target
   if t and (t.dead or t==hero and hero.shade) then t,m.target=nil,nil end
@@ -1481,7 +1569,7 @@ function G.updateMob(m,dt)
     elseif m.feat and m.cool<=0 and G.time>=m.featT and feat(m,t,d) then
     elseif m.cool<=0 and special(m,t,d) then
     elseif gap(m,t)<=m.arm and (c.reach<3 and m.wide==0 or World.sight(m.x,m.y,t.x,t.y)) then
-      if m.cool<=0 then face(m,t.x,t.y) m.wind=c.time*motion.wind
+      if m.cool<=0 then face(m,t.x,t.y) m.wind=c.time*motion.wind if chance()<.3 then G.voice(m,'blow',.75) end
       elseif c.reach>4 and d<3 then walk(m,m.x-t.x,m.y-t.y,c.speed*.8,dt)
       else face(m,t.x,t.y) end
     else
@@ -1583,7 +1671,8 @@ function G.updateShots(dt)
     if z.t<=0 then
       table.remove(G.zones,i)
       local c=z.kind=='fire' and {255,140,50} or z.kind=='frost' and {160,225,255} or z.kind=='thorns' and {130,200,90} or {200,180,150}
-      G.burst(z.x,z.y,World.z(z.x,z.y)+3,14,c[1],c[2],c[3],z.r*2,{up=70}) G.shake=min(1,G.shake+.12) G.sound(z.kind=='slam' and 'boom' or 'burst',z)
+      G.burst(z.x,z.y,World.z(z.x,z.y)+3,14,c[1],c[2],c[3],z.r*2,{up=70}) G.shake=min(1,G.shake+.12)
+      local s='mark_'..z.kind G.sound(Synth.specs[s] and s or 'burst',z)
       local function try(e) if hostile(z.source,e) and (e.x-z.x)^2+(e.y-z.y)^2<=(z.r+max(.15,e.wide or 0))^2 then local o={} for k,v in pairs(z.o) do o[k]=v end G.hurt(e,z.dmg,z.source,o) end end
       try(hero) for k=#G.mobs,1,-1 do if G.mobs[k] then try(G.mobs[k]) end end
     end
@@ -1667,6 +1756,19 @@ local function events(dt)
         and World.build[World.at(m.x,m.y)]==here then list[#list+1]=m end
     end
     if #list>0 then local m=pick(list) speak(m,pick(X.talk[m.npc.role])) end
+  end
+  -- An animal at rest calls from time to time, and wolves howl in the night. A shy one stays silent.
+  G.restT=G.restT-dt
+  if G.restT<=0 then
+    G.restT=5+chance()*8
+    local best,near=nil,1e9
+    for _,m in ipairs(G.mobs) do
+      if not m.target and not m.pet and (m.def.side=='prey' or m.def.side=='hunter' and G.night()) and not family(m).shy then
+        local d=dist(m,hero)*(.4+chance())
+        if d<near then best,near=m,d end
+      end
+    end
+    if best then G.voice(best,'call',.55) end
   end
 end
 
