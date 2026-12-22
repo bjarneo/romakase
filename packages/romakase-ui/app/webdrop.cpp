@@ -52,19 +52,19 @@ const char* kIndexHtml = R"HTML(<!doctype html>
   :root{--bg:#1a1b26;--fg:#a9b1d6;--bright:#c0caf5;--dark:#565f89;--muted:#414868;--accent:#7aa2f7;--sel:#292e42;--well:#12131b}
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:var(--bg);color:var(--fg);font:15px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh}
-  header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid var(--muted)}
+  header{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid var(--muted)}
   .brand{color:var(--bright);font-weight:700;letter-spacing:.12em;font-size:18px}
   .brand span{color:var(--accent)}
-  .meta{color:var(--dark);font-size:13px}
-  main{max-width:960px;margin:0 auto;padding:24px;display:grid;gap:24px}
+  .meta{color:var(--dark);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+  main{max-width:960px;margin:0 auto;padding:24px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
   .tabs{display:flex;gap:8px}
   .tab{background:transparent;color:var(--fg);border:1px solid var(--muted);padding:8px 16px;font:inherit;cursor:pointer}
   .tab.active{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:700}
   .panel{display:none}
-  .panel.active{display:grid;gap:16px}
+  .panel.active{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
   .row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
   select,button,textarea{font:inherit;background:var(--well);color:var(--bright);border:1px solid var(--muted);padding:10px 12px}
-  select{min-width:240px}
+  select{flex:0 1 360px;min-width:0}
   button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:700;cursor:pointer}
   button.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);cursor:pointer;padding:6px 10px;font-size:13px}
   button.danger{background:transparent;color:#f7768e;border:1px solid #f7768e;cursor:pointer;padding:4px 8px;font-size:12px}
@@ -75,16 +75,15 @@ const char* kIndexHtml = R"HTML(<!doctype html>
   .bar{height:100%;width:0;background:var(--accent);transition:width .1s}
   .status{color:var(--bright);min-height:1.4em;font-size:13px}
   table{width:100%;border-collapse:collapse}
-  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--muted)}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--muted);overflow-wrap:anywhere}
   th{color:var(--dark);font-weight:400;font-size:13px}
   td.sz{color:var(--dark);text-align:right;white-space:nowrap}
-  td.act{text-align:right;width:80px}
+  td.act{text-align:right;white-space:nowrap}
   textarea{width:100%;min-height:360px;line-height:1.5;resize:vertical}
   [hidden]{display:none!important}
   #login{max-width:420px;margin:12vh auto 0;padding:24px;display:grid;gap:16px}
   #login h1{color:var(--bright);font-size:20px}
   #login input{font:inherit;font-size:18px;width:100%;background:var(--well);color:var(--bright);border:1px solid var(--muted);padding:12px}
-  .meta button{margin-left:16px}
 </style>
 </head>
 <body>
@@ -305,6 +304,7 @@ async function uploadFiles(list) {
   const files = Array.from(list);
   if (!files.length) return;
   barWrap.style.display = 'block';
+  const failed = [];
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     statusEl.textContent = `Uploading ${f.name} (${i + 1}/${files.length})...`;
@@ -316,10 +316,11 @@ async function uploadFiles(list) {
       xhr.onload = () => xhr.status < 300 ? resolve() : reject(xhr.responseText || xhr.statusText);
       xhr.onerror = () => reject('network error');
       xhr.send(f);
-    }).catch(err => { statusEl.textContent = 'Error: ' + err; });
+    }).catch(err => failed.push(`${f.name}: ${err}`));
   }
   barWrap.style.display = 'none';
-  statusEl.textContent = `Uploaded ${files.length} file${files.length === 1 ? '' : 's'}.`;
+  const done = files.length - failed.length;
+  statusEl.textContent = `Uploaded ${done} file${done === 1 ? '' : 's'}.` + failed.map(text => ' Error: ' + text.trim()).join('');
   refresh();
 }
 
