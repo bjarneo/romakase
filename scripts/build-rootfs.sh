@@ -88,7 +88,7 @@ VERSION_ID="$VERSION"
 BUILD_ID="$VERSION"
 ANSI_COLOR="38;2;255;106;77"
 LOGO=romakase
-HOME_URL="https://github.com/romakase/romakase"
+HOME_URL="https://github.com/bjarneo/romakase"
 EOF
 cat >"$ROOTFS/etc/romakase-release" <<EOF
 ROMAKASE_VERSION=$VERSION

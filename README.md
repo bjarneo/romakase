@@ -743,6 +743,17 @@ Romakase builds on the work of these projects:
   launch.
 - **[gamescope](https://github.com/ValveSoftware/gamescope)** and
   **[cage](https://github.com/cage-kiosk/cage)**: the compositors.
+- **[Arch Linux](https://archlinux.org)** and
+  **[Arch Linux ARM](https://archlinuxarm.org)**: the packages of the PC image
+  and the handheld image. Each package keeps its own licence.
+- **[ROCKNIX](https://rocknix.org)** (GPL-2.0): the H700 kernel patches, the
+  kernel configuration, the device trees, the panel files, the U-Boot patches
+  and the joypad driver.
+- **[h700-suspend-stub](https://github.com/MagnominusGit/h700-suspend-stub)**
+  (GPL-2.0-or-later): the program by kailashrs that lets a handheld sleep.
+- **[U-Boot](https://u-boot.org)** (GPL-2.0-or-later) and
+  **[Trusted Firmware-A](https://www.trustedfirmware.org)** (BSD-3-Clause): the
+  boot firmware of the handheld image.
 
 Romakase's own code and assets are under the **MIT licence**. See
 [`LICENSE`](LICENSE).

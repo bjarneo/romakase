@@ -1,12 +1,12 @@
-# Maintainer: Romakase <https://github.com/romakase/romakase>
+# Maintainer: Romakase <https://github.com/bjarneo/romakase>
 # Omakase defaults and config templates. The launcher/player binaries
 # (/usr/bin/romakase-configgen, /usr/bin/romakase-play) are provided by romakase-ui.
 pkgname=romakase-configgen
 pkgver=1.0.0
-pkgrel=7
+pkgrel=8
 pkgdesc="Romakase omakase defaults and player config templates"
 arch=('any')
-url="https://github.com/romakase/romakase"
+url="https://github.com/bjarneo/romakase"
 license=('MIT')
 depends=()
 options=('!debug')
