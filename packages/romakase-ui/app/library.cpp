@@ -321,7 +321,12 @@ bool InotifyWatcher::poll_changed(double now_seconds) {
     while (true) {
         ssize_t n = read(fd_, buf, sizeof(buf));
         if (n <= 0) break;
-        saw_event = true;
+        for (const char* p = buf; p < buf + n;) {
+            const auto* event = reinterpret_cast<const inotify_event*>(p);
+            // The kernel sends IN_IGNORED for each watch that reset() removes. The library did not change.
+            if (!(event->mask & IN_IGNORED)) saw_event = true;
+            p += sizeof(inotify_event) + event->len;
+        }
     }
 
     if (saw_event) {
