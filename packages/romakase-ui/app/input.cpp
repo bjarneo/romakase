@@ -85,8 +85,40 @@ void InputManager::set_dir_held(Dir dir, bool held, double now, std::vector<Acti
     }
 }
 
+void InputManager::set_text_mode(bool on) {
+    if (on == text_mode_) return;
+    text_mode_ = on;
+    if (on) SDL_StartTextInput();
+    else SDL_StopTextInput();
+}
+
+// Handles a key press in text mode. Returns false for keys that keep their normal action.
+bool InputManager::type_key(const SDL_KeyboardEvent& key, std::vector<Action>& out) {
+    switch (key.keysym.sym) {
+        case SDLK_LEFT:
+        case SDLK_RIGHT:
+        case SDLK_UP:
+        case SDLK_DOWN:
+        case SDLK_ESCAPE:
+            return false;
+        case SDLK_BACKSPACE:
+            typed_ += '\b';
+            return true;
+        case SDLK_RETURN:
+        case SDLK_KP_ENTER:
+            if (!key.repeat) typed_ += '\n';
+            return true;
+        case SDLK_TAB:
+            if (!key.repeat) out.push_back(Action::Filter);
+            return true;
+        default:
+            return true; // SDL_TEXTINPUT brings the character.
+    }
+}
+
 bool InputManager::poll(double now_seconds, std::vector<Action>& out_actions) {
     out_actions.clear();
+    typed_.clear();
     bool activity = false;
     SDL_Event ev;
     constexpr int kDeadzone = 15000;
@@ -163,7 +195,15 @@ bool InputManager::poll(double now_seconds, std::vector<Action>& out_actions) {
                 }
                 break;
 
+            case SDL_TEXTINPUT:
+                if (text_mode_) typed_ += ev.text.text;
+                break;
+
             case SDL_KEYDOWN:
+                if (text_mode_ && type_key(ev.key, out_actions)) {
+                    activity = true;
+                    break;
+                }
                 if (ev.key.repeat) break;
                 activity = true;
                 switch (ev.key.keysym.sym) {

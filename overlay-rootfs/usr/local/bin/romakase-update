@@ -98,6 +98,19 @@ read_source() { # file name, largest size in bytes
   fi
 }
 
+# Say why there is no file.
+source_error() { # exit status of read_source, file name
+  local reason="could not read $2 from $source"
+  if is_url "$source"; then
+    case "$1" in
+      5 | 6 | 7 | 28 | 35 | 52 | 56) reason="no connection to the update server. Check the network." ;;
+      22) reason="there is no signed release at $source" ;;
+      60) reason="the certificate of the update server is not valid. Check the date of this device." ;;
+    esac
+  fi
+  echo "$reason"
+}
+
 parse_manifest() {
   local key a b c _
   read -r key a _ <"$WORK/manifest"
@@ -120,8 +133,8 @@ parse_manifest() {
 
 load_signed() {
   local name="romakase-update-$TARGET.manifest"
-  read_source "$name" 65536 >"$WORK/manifest" || die "could not read $name from $source"
-  read_source "$name.sig" 65536 >"$WORK/manifest.sig" || die "could not read $name.sig from $source"
+  read_source "$name" 65536 >"$WORK/manifest" || die "$(source_error $? "$name")"
+  read_source "$name.sig" 65536 >"$WORK/manifest.sig" || die "$(source_error $? "$name.sig")"
   ssh-keygen -Y verify -f "$SIGNERS" -I romakase-update -n romakase-update \
     -s "$WORK/manifest.sig" <"$WORK/manifest" >/dev/null 2>&1 ||
     die "the signature of the update is not valid"
@@ -195,6 +208,9 @@ status() {
   return 0
 }
 
+# The power button can stop this program. Finish the change of the file names first.
+hold_signals() { trap '' HUP INT TERM; }
+
 remounted=0
 rw() { mount -o remount,rw "$BOOT"; remounted=1; }
 
@@ -241,6 +257,7 @@ rollback() {
   local a
   for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] || die "no previous $a to roll back to"; done
   rw
+  hold_signals
   for a in "${ARTIFACTS[@]}" romakase-release overlay.tar.zst; do
     if [[ -f "$BOOT/$a.prev" || -f "$BOOT/$a" ]]; then
       [[ -f "$BOOT/$a" ]] && mv "$BOOT/$a" "$BOOT/$a.swap"
@@ -325,7 +342,7 @@ install_update() {
   if ((from_url)); then
     for a in "${ARTIFACTS[@]}"; do needed=$((needed + SIZE[$a] - $(size_of "$STAGE/$a"))); done
     free=$(($(stat -f -c '%a * %S' /userdata)))
-    ((free > needed + 16 * 1024 * 1024)) || die "not enough space on /userdata ($((needed / 1048576)) MiB needed)"
+    ((free > needed + 16 * 1024 * 1024)) || die "not enough free space on SHARE. The update needs $((needed / 1048576 + 16)) MiB."
     say "downloading version $new_version"
     download
   fi
@@ -338,7 +355,7 @@ install_update() {
   done
   free=$(($(stat -f -c '%a * %S' "$BOOT")))
   for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] && free=$((free + $(size_of "$BOOT/$a.prev"))); done
-  ((free > needed + 16 * 1024 * 1024)) || die "not enough space on ROMAKASE ($((needed / 1048576)) MiB needed)"
+  ((free > needed + 16 * 1024 * 1024)) || die "not enough free space on ROMAKASE. The update needs $((needed / 1048576 + 16)) MiB."
 
   rw
   for a in "${ARTIFACTS[@]}" romakase-release; do rm -f "$BOOT/$a.prev" "$BOOT/$a.new"; done
@@ -366,6 +383,7 @@ install_update() {
   done
 
   # Rotate as a set: current -> .prev, .new -> current.
+  hold_signals
   for a in "${ARTIFACTS[@]}" romakase-release; do
     [[ -f "$BOOT/$a" ]] && mv "$BOOT/$a" "$BOOT/$a.prev"
     mv "$BOOT/$a.new" "$BOOT/$a"

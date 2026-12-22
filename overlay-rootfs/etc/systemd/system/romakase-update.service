@@ -1,0 +1,12 @@
+# The launcher starts this service. An install continues when the launcher stops.
+[Unit]
+Description=Install the newest Romakase release
+ConditionPathIsMountPoint=/run/romakase/boot
+
+[Service]
+# "exec" returns from systemctl start as soon as the program runs.
+Type=exec
+ExecStart=/usr/local/bin/romakase-update --install --porcelain
+# The launcher reads the progress from this file.
+StandardOutput=truncate:/run/romakase/update-progress
+Nice=10

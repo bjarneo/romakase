@@ -48,6 +48,7 @@ constexpr size_t kOskMaxText = 63;
 constexpr size_t kMinPassword = 8; // romakase-access has the same limits
 
 constexpr int kSearchKeyRows = 5;
+constexpr size_t kSearchMaxText = 32;
 constexpr const char* kSearchKeys[4] = {
     "1234567890",
     "qwertyuiop",
@@ -380,6 +381,7 @@ void RomakaseUi::open_menu() {
     confirm_armed_ = false;
     volume_pct_ = read_volume_percent();
     refresh_access();
+    load_update_state();
     if (view_ == ViewMode::Gamelist && !systems_.empty() && !filtered_games_.empty()) {
         menu_scope_ = MenuScope::System;
     } else {
@@ -416,6 +418,7 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.push_back(MenuRowKind::Bluetooth);
     menu_rows_.push_back(MenuRowKind::WebDropQr);
     menu_rows_.push_back(MenuRowKind::Access);
+    menu_rows_.push_back(MenuRowKind::Update);
     menu_rows_.push_back(MenuRowKind::Rescan);
     menu_rows_.push_back(MenuRowKind::Reboot);
     menu_rows_.push_back(MenuRowKind::Poweroff);
@@ -519,6 +522,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::Bluetooth: return "Bluetooth";
         case MenuRowKind::WebDropQr: return "Upload games";
         case MenuRowKind::Access:    return "Remote access";
+        case MenuRowKind::Update:    return "System update";
         case MenuRowKind::Rescan:    return "Rescan games";
         case MenuRowKind::Reboot:    return "Restart";
         case MenuRowKind::Poweroff:  return "Power off";
@@ -557,6 +561,11 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::Bluetooth: return "Devices >";
         case MenuRowKind::WebDropQr: return "QR code >";
         case MenuRowKind::Access:    return has_password_ ? "Password, SSH >" : "Set a password >";
+        case MenuRowKind::Update:
+            if (system_update_.state == SystemUpdate::State::Installing) return std::to_string(system_update_.percent) + "% >";
+            if (system_update_.state == SystemUpdate::State::Restart) return "Restart to finish >";
+            if (system_update_.state == SystemUpdate::State::Available) return "New: " + system_update_.version + " >";
+            return running_version_ + " >";
         case MenuRowKind::Rescan:    return "";
         case MenuRowKind::Reboot:
             return (confirm_armed_ && confirm_kind_ == kind) ? "press A to confirm" : "";
@@ -676,12 +685,75 @@ void RomakaseUi::start_apply_settings() {
     });
 }
 
+void RomakaseUi::load_update_state() {
+    running_version_ = running_version(paths_);
+    previous_version_ = previous_version(paths_);
+    if (update_busy_ || system_update_.state == SystemUpdate::State::Installing) return;
+    SystemUpdate state = read_update_state(paths_);
+    if (state.state == SystemUpdate::State::Installing || state.state == SystemUpdate::State::Restart) {
+        system_update_ = std::move(state);
+    } else if (system_update_.state == SystemUpdate::State::Restart) {
+        system_update_ = {};
+    }
+}
+
+void RomakaseUi::start_update_job(std::function<SystemUpdate(std::stop_token)> job) {
+    if (update_busy_.exchange(true)) return;
+    update_worker_ = std::jthread([this, job = std::move(job)](std::stop_token stop) {
+        SystemUpdate result = job(stop);
+        {
+            std::lock_guard<std::mutex> lock(async_mutex_);
+            pending_update_ = std::move(result);
+        }
+        update_busy_ = false;
+    });
+}
+
+void RomakaseUi::start_update_check() {
+    if (update_busy_) return;
+    system_update_ = {};
+    system_update_.state = SystemUpdate::State::Checking;
+    start_update_job([paths = paths_](std::stop_token stop) { return check_system_update(paths, stop); });
+}
+
+// Follows the install. It can continue while the menu is closed or while a game runs.
+void RomakaseUi::poll_update(double now_sec) {
+    using State = SystemUpdate::State;
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        if (pending_update_) {
+            system_update_ = std::move(*pending_update_);
+            pending_update_.reset();
+            previous_version_ = previous_version(paths_);
+        }
+    }
+    if (update_busy_ || system_update_.state != State::Installing || now_sec - last_update_poll_ < 0.5) return;
+    last_update_poll_ = now_sec;
+
+    SystemUpdate now = read_update_state(paths_);
+    if (now.state == State::Unknown) {
+        now.state = State::Failed;
+        now.error = "The update stopped. Install it again to continue.";
+    }
+    if (now.version.empty()) now.version = system_update_.version;
+    now.size = system_update_.size;
+    system_update_ = std::move(now);
+    if (system_update_.state == State::Installing) return;
+    previous_version_ = previous_version(paths_);
+    if (!menu_open_ || menu_page_ != MenuPage::Update) {
+        toast_text_ = system_update_.state == State::Restart ? "The update is installed. Restart to use it."
+                                                             : "The update did not finish.";
+        toast_until_ = now_sec + 5.0;
+    }
+}
+
 void RomakaseUi::open_osk(OskPurpose purpose) {
     osk_purpose_ = purpose;
     osk_text_.clear();
     osk_row_ = 1;
     osk_col_ = 0;
     osk_shift_ = false;
+    typing_ = false;
     menu_page_ = MenuPage::Osk;
 }
 
@@ -733,6 +805,58 @@ void RomakaseUi::handle_access_action(Action act) {
     conf_.save(paths_.conf_path);
     audio_.play_sfx(SfxKind::Move);
     start_apply_settings();
+}
+
+void RomakaseUi::handle_update_action(Action act, bool& out_quit) {
+    using State = SystemUpdate::State;
+    if (act == Action::Back) {
+        menu_page_ = MenuPage::Main;
+        confirm_armed_ = false;
+        audio_.play_sfx(SfxKind::Back);
+        return;
+    }
+    if (act == Action::Menu) { close_menu(); return; }
+    if (act == Action::Up || act == Action::Down) {
+        update_cursor_ = wrap_index(update_cursor_ + (act == Action::Up ? -1 : 1), previous_version_.empty() ? 1 : 2);
+        confirm_armed_ = false;
+        audio_.play_sfx(SfxKind::Move);
+        return;
+    }
+    if (act != Action::Accept || update_busy_ || system_update_.state == State::Installing) return;
+    audio_.play_sfx(SfxKind::Accept);
+
+    if (update_cursor_ == 1) {
+        if (!confirm_armed_) {
+            confirm_armed_ = true;
+            confirm_kind_ = MenuRowKind::Update;
+            return;
+        }
+        confirm_armed_ = false;
+        update_cursor_ = 0;
+        start_update_job([paths = paths_](std::stop_token) {
+            SystemUpdate result;
+            result.error = roll_back_system(paths);
+            if (result.error.empty()) result = read_update_state(paths);
+            else result.state = State::Failed;
+            return result;
+        });
+        return;
+    }
+
+    if (system_update_.state == State::Restart) {
+        run_system_power_action("reboot");
+        out_quit = true;
+    } else if (system_update_.state == State::Available) {
+        system_update_.state = State::Installing;
+        system_update_.percent = 0;
+        start_update_job([update = system_update_](std::stop_token) mutable {
+            update.error = start_system_update();
+            if (!update.error.empty()) update.state = State::Failed;
+            return update;
+        });
+    } else {
+        start_update_check();
+    }
 }
 
 void RomakaseUi::handle_osk_action(Action act, double now_sec) {
@@ -787,6 +911,39 @@ void RomakaseUi::handle_osk_action(Action act, double now_sec) {
     }
 }
 
+// Enter after typed text confirms the text. Enter after an arrow key presses the selected key.
+bool RomakaseUi::handle_typed(char c, double now_sec, LaunchRequest* out_launch) {
+    if (!wants_text()) return false;
+    if (search_open_) {
+        if (c == '\n') {
+            const bool results = typing_ && !search_in_results_;
+            return handle_search_action(results ? Action::ActionY : Action::Accept, now_sec, out_launch);
+        }
+        typing_ = true;
+        search_in_results_ = false;
+        if (c == '\b') return handle_search_action(Action::ActionX, now_sec, out_launch);
+        if (c < ' ' || c > '~' || search_query_.size() >= kSearchMaxText) return false;
+        if (c == ' ' && (search_query_.empty() || search_query_.back() == ' ')) return false;
+        search_query_.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        rebuild_search_results();
+        audio_.play_sfx(SfxKind::Move);
+        return false;
+    }
+    if (c == '\n') {
+        if (typing_) submit_osk(now_sec);
+        else handle_osk_action(Action::Accept, now_sec);
+        return false;
+    }
+    typing_ = true;
+    if (c == '\b') {
+        handle_osk_action(Action::ActionX, now_sec);
+    } else if (c >= ' ' && c <= '~' && osk_text_.size() < kOskMaxText) {
+        osk_text_.push_back(c);
+        audio_.play_sfx(SfxKind::Move);
+    }
+    return false;
+}
+
 void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) {
     if (menu_page_ == MenuPage::WebDropQr) {
         if (act == Action::Back || act == Action::Accept || act == Action::Menu) {
@@ -798,6 +955,11 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
 
     if (menu_page_ == MenuPage::Osk) {
         handle_osk_action(act, now_sec);
+        return;
+    }
+
+    if (menu_page_ == MenuPage::Update) {
+        handle_update_action(act, out_quit);
         return;
     }
 
@@ -883,11 +1045,24 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
                 menu_page_ = MenuPage::Access;
                 access_cursor_ = 0;
                 audio_.play_sfx(SfxKind::Accept);
+            } else if (cur == MenuRowKind::Update) {
+                load_update_state();
+                menu_page_ = MenuPage::Update;
+                update_cursor_ = 0;
+                toast_text_.clear();
+                audio_.play_sfx(SfxKind::Accept);
+                if (system_update_.state != SystemUpdate::State::Restart &&
+                    system_update_.state != SystemUpdate::State::Installing) start_update_check();
             } else if (cur == MenuRowKind::Rescan) {
                 rescan_library();
                 toast_text_ = "library rescanned";
                 toast_until_ = now_sec + 2.0;
                 close_menu();
+            } else if ((cur == MenuRowKind::Reboot || cur == MenuRowKind::Poweroff) &&
+                       system_update_.state == SystemUpdate::State::Installing) {
+                toast_text_ = "Wait until the update is installed.";
+                toast_until_ = now_sec + 2.5;
+                audio_.play_sfx(SfxKind::Back);
             } else if (cur == MenuRowKind::Reboot) {
                 if (confirm_armed_ && confirm_kind_ == cur) {
                     run_system_power_action("reboot");
@@ -922,7 +1097,8 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
 }
 
 bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>& actions,
-                        bool had_activity, int controller_count, LaunchRequest* out_launch) {
+                        bool had_activity, int controller_count, LaunchRequest* out_launch,
+                        const std::string& typed) {
     controller_count_ = controller_count;
     if (last_activity_ <= 0.0) last_activity_ = now_sec;
 
@@ -936,6 +1112,8 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         last_access_poll_ = now_sec;
         refresh_access();
     }
+
+    poll_update(now_sec);
 
     if (volume_osd_.poll(now_sec)) {
         volume_pct_ = volume_osd_.percent();
@@ -972,8 +1150,13 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         toast_until_ = now_sec + 2.2;
     }
 
+    for (char c : typed) {
+        if (handle_typed(c, now_sec, out_launch)) return true;
+    }
+
     for (Action act : actions) {
         if (act == Action::Quit) return false;
+        if (act == Action::Left || act == Action::Right || act == Action::Up || act == Action::Down) typing_ = false;
         if (act == Action::Rescan) {
             rescan_library();
             if (search_open_) rebuild_search_results();
@@ -1358,6 +1541,15 @@ void RomakaseUi::render_bottom_bar() {
             x = draw_hint_pill(x, y, "↑↓", "Move");
             const bool password = static_cast<AccessRow>(access_cursor_) == AccessRow::Password;
             if (!async_busy_) x = draw_hint_pill(x, y, "A", !password ? "Change" : has_password_ ? "New password" : "Set password");
+            draw_hint_pill(x, y, "B", "Back");
+        } else if (menu_page_ == MenuPage::Update) {
+            using State = SystemUpdate::State;
+            const State state = system_update_.state;
+            const bool idle = !update_busy_ && state != State::Installing;
+            if (!previous_version_.empty()) x = draw_hint_pill(x, y, "↑↓", "Move");
+            if (idle) x = draw_hint_pill(x, y, "A", update_cursor_ == 1 ? (confirm_armed_ ? "Confirm" : "Go back")
+                                                    : state == State::Available ? "Install"
+                                                    : state == State::Restart ? "Restart" : "Check");
             draw_hint_pill(x, y, "B", "Back");
         } else if (menu_page_ == MenuPage::Osk) {
             x = draw_hint_pill(x, y, "A", "Type");
@@ -1914,6 +2106,86 @@ void RomakaseUi::render_access_page(float panel_x, float panel_w) {
     if (!has_password_) line("One password opens SSH, sudo and Web Drop.", FontWeight::Regular, sc.fg, 44);
 }
 
+void RomakaseUi::render_update_page(float panel_x, float panel_w) {
+    using State = SystemUpdate::State;
+    const Scheme& sc = scheme();
+    const SystemUpdate& up = system_update_;
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "System update",
+                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
+    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
+
+    std::string label = "Check for updates", value, text;
+    switch (up.state) {
+        case State::Unknown: break;
+        case State::Checking:
+            value = "please wait";
+            break;
+        case State::Current:
+            value = "up to date";
+            text = "This is the newest version.";
+            break;
+        case State::Available:
+            label = "Install " + up.version;
+            value = std::to_string((up.size + 999999) / 1000000) + " MB";
+            text = "A new version is ready. Your games, saves and settings stay.";
+            break;
+        case State::Installing:
+            label = "Install " + up.version;
+            value = up.step == "copy" ? "copy" : up.step == "check" ? "check" : "download";
+            text = "You can play while the update installs. Do not turn off the device.";
+            break;
+        case State::Restart:
+            label = "Restart now";
+            text = "Restart to use " + up.version + ".";
+            break;
+        case State::Failed:
+            label = "Try again";
+            text = up.error;
+            break;
+    }
+
+    float y = 104.0f;
+    const float row_h = 54.0f, left = panel_x + 36.0f, right = panel_x + panel_w - 36.0f;
+    const auto row = [&](int index, const std::string& name, const std::string& info) {
+        const bool focused = index == update_cursor_;
+        const auto weight = focused ? FontWeight::Bold : FontWeight::Regular;
+        if (focused) draw_menu_focus(panel_x, y, panel_w, row_h);
+        const float cy = y + row_h * 0.5f, info_w = fonts_.measure_width(FontWeight::Medium, 24, info);
+        fonts_.draw_text(renderer_, weight, 25, name, left, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Left,
+                         right - left - info_w - 24.0f);
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24, info, right, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Right);
+        y += row_h;
+    };
+    row(0, label, value);
+    if (!previous_version_.empty()) {
+        row(1, "Go back to " + previous_version_, confirm_armed_ && update_cursor_ == 1 ? "press A to confirm" : "");
+    }
+    y += 20.0f;
+    renderer_.draw_rect(left, y, right - left, 2, sc.muted);
+
+    const auto line = [&](const std::string& s, FontWeight weight, const Color& color) {
+        y += 40.0f;
+        fonts_.draw_text(renderer_, weight, 24, s, left, y, color, TextAlign::Left, right - left);
+    };
+    y += 4.0f;
+    line("Current version: " + running_version_, FontWeight::Regular, sc.fg);
+    if (up.state == State::Available) line("New version: " + up.version + ", " + up.date, FontWeight::Regular, sc.fg);
+    y += 20.0f;
+
+    if (up.state == State::Installing) {
+        // Three steps of the same length make one bar.
+        const int step = up.step == "copy" ? 1 : up.step == "check" ? 2 : 0;
+        const float done = (step + up.percent * 0.01f) / 3.0f;
+        y += 32.0f;
+        renderer_.draw_rect(left, y, right - left, 14.0f, sc.selection);
+        renderer_.draw_rect(left, y, (right - left) * done, 14.0f, sc.accent);
+        y += 14.0f;
+        line("Step " + std::to_string(step + 1) + " of 3: " + std::to_string(up.percent) + "%", FontWeight::Medium, sc.bright_fg);
+        y += 12.0f;
+    }
+    for (const auto& part : fonts_.wrap(FontWeight::Medium, 24, text, right - left, 6)) line(part, FontWeight::Medium, sc.bright_fg);
+}
+
 void RomakaseUi::open_search(bool all_systems) {
     if (systems_.empty()) return;
     search_open_ = true;
@@ -1923,6 +2195,7 @@ void RomakaseUi::open_search(bool all_systems) {
     search_row_ = 1;
     search_col_ = 0;
     search_cursor_ = 0;
+    typing_ = false;
     rebuild_search_results();
     audio_.play_sfx(SfxKind::Accept);
 }
@@ -2121,14 +2394,14 @@ bool RomakaseUi::handle_search_action(Action act, double now_sec, LaunchRequest*
             break;
         case Action::Accept:
             if (search_row_ < 4) {
-                if (search_query_.size() < 32) {
+                if (search_query_.size() < kSearchMaxText) {
                     search_query_.push_back(kSearchKeys[search_row_][search_col_]);
                     rebuild_search_results();
                 }
                 audio_.play_sfx(SfxKind::Move);
             } else {
                 if (search_col_ == 0) {
-                    if (search_query_.size() < 32 && !search_query_.empty() && search_query_.back() != ' ') {
+                    if (search_query_.size() < kSearchMaxText && !search_query_.empty() && search_query_.back() != ' ') {
                         search_query_.push_back(' ');
                         rebuild_search_results();
                     }
@@ -2372,6 +2645,8 @@ void RomakaseUi::render_menu_overlay() {
         render_wifi_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Access || menu_page_ == MenuPage::Osk) {
         render_access_page(panel_x, panel_w);
+    } else if (menu_page_ == MenuPage::Update) {
+        render_update_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Bluetooth) {
         render_bt_page(panel_x, panel_w);
     } else {

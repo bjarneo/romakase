@@ -149,14 +149,19 @@ expect "refuse a changed file from the web" fail "is damaged" romakase-update "$
 expect "refuse a changed manifest" fail "signature of the update is not valid" romakase-update "$W/changed-manifest"
 expect "refuse an unknown key" fail "signature of the update is not valid" romakase-update "$W/other-key"
 expect "refuse a signature for another purpose" fail "signature of the update is not valid" romakase-update "$W/namespace"
-expect "refuse an update without a signature" fail "could not read" romakase-update "$W/plain"
+expect "refuse an update without a signature" fail "no signed release" romakase-update "$W/plain"
 expect "refuse an older release" fail "older than the installed" romakase-update "$W/old"
-expect "refuse an update for a handheld" fail "could not read" romakase-update "$W/handheld"
+expect "refuse an update for a handheld" fail "no signed release" romakase-update "$W/handheld"
+expect "say when there is no connection" fail "error no connection to the update server" \
+  romakase-update --check --porcelain http://127.0.0.1:9
 expect "--unsigned needs the password" fail "password is required" sudo -n romakase-update --unsigned "$W/plain"
 expect "--allow-older needs the password" fail "password is required" sudo -n romakase-update --allow-older "$W/old"
 expect "an option after the address needs the password" fail "password is required" sudo -n romakase-update "$W/plain" --unsigned
 expect "text after the address needs the password" fail "password is required" sudo -n romakase-update "$W/new --unsigned"
 same "the kernel did not change" "$BOOT/vmlinuz-linux" "old vmlinuz-linux"
+expect "the launcher can start the update service" fail "not been booted with systemd" \
+  sudo -n /usr/bin/systemctl start romakase-update.service
+expect "another service needs the password" fail "password is required" sudo -n /usr/bin/systemctl start sshd.service
 
 # A program of the launcher user replaces the download folder and the files.
 echo secret >/root/secret && chmod 600 /root/secret
@@ -166,6 +171,24 @@ before="$(sha256sum </etc/shadow)"
 expect "links in the download folder do not stop the update" pass "v2.0.0 is installed" romakase-update "$W/new"
 if [[ "$(sha256sum </etc/shadow)" == "$before" ]]; then ok "/etc/shadow did not change"; else bad "/etc/shadow did not change"; fi
 if grep -rqs secret "$BOOT"; then bad "no root file on ROMAKASE"; else ok "no root file on ROMAKASE"; fi
+
+# The power button stops the update at different moments. The boot files must stay one complete set.
+one_set() { [[ "$(cat "$BOOT"/{vmlinuz-linux,initramfs-romakase.img} | sha256sum)" == "$1" && "$(sha256sum <"$BOOT/romakase.sfs")" == "$2" ]]; }
+reset_device
+old_boot="$(cat "$BOOT"/{vmlinuz-linux,initramfs-romakase.img} | sha256sum)" old_root="$(sha256sum <"$BOOT/romakase.sfs")"
+new_boot="$(cat /srv/www/new/{vmlinuz-linux,initramfs-romakase.img} | sha256sum)" new_root="$(sha256sum </srv/www/new/romakase.sfs)"
+mixed=0 stopped=0
+for delay in 0.2 0.3 0.4 0.45 0.5 0.55 0.6 0.65 0.7 0.75 0.8 0.9 1.0 1.2; do
+  reset_device
+  setsid romakase-update /srv/www/new >/tmp/out 2>&1 &
+  sleep "$delay"
+  kill -TERM -- "-$!" 2>/dev/null && stopped=$((stopped + 1))
+  wait $! || true
+  one_set "$old_boot" "$old_root" || one_set "$new_boot" "$new_root" || mixed=$((mixed + 1))
+done
+echo "stopped $stopped times, $mixed mixed sets" >/tmp/out
+if ((stopped > 3 && mixed == 0)); then ok "a stop leaves one complete set"; else bad "a stop leaves one complete set"; fi
+expect "an update after a stop" pass "v2.0.0" romakase-update "$W/new"
 
 # --- Options for own builds -------------------------------------------------
 

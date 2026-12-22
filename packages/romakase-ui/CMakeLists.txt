@@ -40,6 +40,7 @@ add_executable(romakase-ui
     app/pause_menu.cpp
     app/player.cpp
     app/process.cpp
+    app/system_update.cpp
     app/qr.cpp
     app/ui.cpp
     app/volume_osd.cpp

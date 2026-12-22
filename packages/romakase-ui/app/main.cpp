@@ -288,12 +288,14 @@ int main(int argc, char** argv) {
             double dt_sec = std::min(0.05, static_cast<double>(now_ticks - prev_ticks) / static_cast<double>(freq));
             prev_ticks = now_ticks;
 
+            input.set_text_mode(ui.wants_text());
             bool had_activity = input.poll(now_sec, actions);
             if (had_activity || !actions.empty()) splash = false;
             textures.pump_uploads(ui.is_animating() ? 1 : 2);
 
             rk::LaunchRequest launch_req;
-            running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req);
+            running = ui.update(now_sec, dt_sec, actions, had_activity, input.controller_count(), &launch_req,
+                                input.typed());
             if (!running) break;
 
             if (!launch_req.rom_path.empty()) {

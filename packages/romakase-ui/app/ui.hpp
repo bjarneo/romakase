@@ -9,10 +9,12 @@
 #include "library.hpp"
 #include "net_bt.hpp"
 #include "qr.hpp"
+#include "system_update.hpp"
 #include "types.hpp"
 #include "volume_osd.hpp"
 
 #include <atomic>
+#include <functional>
 #include <initializer_list>
 #include <mutex>
 #include <optional>
@@ -45,13 +47,16 @@ public:
     void preload_visible_sync();
 
     bool update(double now_sec, double dt_sec, const std::vector<Action>& actions,
-                bool had_activity, int controller_count, LaunchRequest* out_launch);
+                bool had_activity, int controller_count, LaunchRequest* out_launch,
+                const std::string& typed = {});
 
     void on_game_returned(const LaunchRequest& req);
     void flush_state();
     void render(double now_sec);
 
     bool is_animating() const;
+    // True while a text field is open. The keyboard then types.
+    bool wants_text() const { return search_open_ || (menu_open_ && menu_page_ == MenuPage::Osk); }
     bool is_screensaver_active() const { return screensaver_dim_ > 0.01f; }
     bool is_music_enabled() const { return music_enabled_; }
     const Scheme& active_scheme() const { return scheme(); }
@@ -59,7 +64,7 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, Access };
+    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, Access, Update };
     enum class OskPurpose { Wifi, CurrentPassword, NewPassword };
     enum class AccessRow { Password, Ssh, WebDrop };
     enum class MenuRowKind {
@@ -78,6 +83,7 @@ private:
         Bluetooth,
         WebDropQr,
         Access,
+        Update,
         Rescan,
         Reboot,
         Poweroff,
@@ -90,6 +96,10 @@ private:
     void refresh_qr();
     void refresh_access();
     bool system_enabled(const char* key) const;
+    void load_update_state();
+    void poll_update(double now_sec);
+    void start_update_job(std::function<SystemUpdate(std::stop_token)> job);
+    void start_update_check();
 
     void rebuild_game_filter();
     void select_system(int new_index, int delta_hint);
@@ -120,7 +130,9 @@ private:
     void open_osk(OskPurpose purpose);
     void close_osk();
     void submit_osk(double now_sec);
+    void handle_update_action(Action act, bool& out_quit);
     void handle_osk_action(Action act, double now_sec);
+    bool handle_typed(char c, double now_sec, LaunchRequest* out_launch);
     void handle_access_action(Action act);
 
     void render_top_bar();
@@ -135,6 +147,7 @@ private:
     void render_access_page(float panel_x, float panel_w);
     void render_qr_box(float cx, float cy, float box_size);
     void render_qr_modal();
+    void render_update_page(float panel_x, float panel_w);
     void render_osk_overlay();
     void render_toast(double now_sec);
 
@@ -205,6 +218,14 @@ private:
     std::vector<BtDevice> bt_devs_;
     int bt_cursor_ = 0;
 
+    SystemUpdate system_update_;
+    std::optional<SystemUpdate> pending_update_; // from update_worker_, needs async_mutex_
+    std::atomic<bool> update_busy_{false};
+    std::string running_version_;
+    std::string previous_version_; // empty when there is no previous system
+    double last_update_poll_ = -100.0;
+    int update_cursor_ = 0;
+
     OskPurpose osk_purpose_ = OskPurpose::Wifi;
     std::string osk_ssid_;
     std::string osk_text_;
@@ -212,6 +233,7 @@ private:
     int osk_row_ = 0;
     int osk_col_ = 0;
     bool osk_shift_ = false;
+    bool typing_ = false; // the last input for the text field came from the keyboard
 
     struct SearchHit {
         int sys_idx = 0;
@@ -239,6 +261,7 @@ private:
     double toast_until_ = 0.0;
     // Join the worker before the data it updates goes out of scope.
     std::jthread device_worker_;
+    std::jthread update_worker_;
 };
 
 } // namespace rk

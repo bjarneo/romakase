@@ -1,6 +1,7 @@
 #pragma once
 
 #include <SDL2/SDL.h>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -37,10 +38,17 @@ public:
     bool poll(double now_seconds, std::vector<Action>& out_actions);
     int controller_count() const { return static_cast<int>(controllers_.size()); }
 
+    // While a text field is open, the keyboard types instead of starting actions. The arrow keys,
+    // Escape and Tab stay actions. typed() holds the text of the last poll, with '\b' for Backspace
+    // and '\n' for Enter.
+    void set_text_mode(bool on);
+    const std::string& typed() const { return typed_; }
+
 private:
     enum class Dir { None, Left, Right, Up, Down };
 
     void set_dir_held(Dir dir, bool held, double now, std::vector<Action>& out);
+    bool type_key(const SDL_KeyboardEvent& key, std::vector<Action>& out);
     static Action dir_to_action(Dir d);
 
     std::unordered_map<SDL_JoystickID, SDL_GameController*> controllers_;
@@ -55,6 +63,8 @@ private:
     bool axis_up_ = false;
     bool axis_down_ = false;
     bool swap_ab_ = false;
+    bool text_mode_ = false;
+    std::string typed_;
 };
 
 } // namespace rk

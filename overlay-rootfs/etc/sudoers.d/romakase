@@ -10,4 +10,5 @@ romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-access set, /usr/local/bin
 romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-update --install, \
   /usr/local/bin/romakase-update --install --porcelain, \
   /usr/local/bin/romakase-update --rollback, \
-  /usr/local/bin/romakase-update ^(https?\://|/)[^ ]+$
+  /usr/local/bin/romakase-update ^(https?\://|/)[^ ]+$, \
+  /usr/bin/systemctl start romakase-update.service

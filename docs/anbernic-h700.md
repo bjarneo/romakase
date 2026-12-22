@@ -119,7 +119,9 @@ scp -r romakase@romakase.local:/userdata/saves/ ./backup-saves/
 
 ### 4. Update the OS over Wi-Fi
 
-To install the newest release:
+To install the newest release, press `START` and open **System update**. Select **Install**, then **Restart now**.
+
+To do the same over SSH:
 
 ```sh
 ssh romakase@romakase.local 'romakase-update --install && sudo systemctl reboot'
@@ -153,7 +155,7 @@ scp -r out/h700/update romakase@romakase.local:/userdata/system/update-bundle
 ssh -t romakase@romakase.local 'romakase-update --unsigned /userdata/system/update-bundle && rm -rf /userdata/system/update-bundle && sudo systemctl reboot'
 ```
 
-To inspect installed boot files or roll back to the previous OS set over SSH:
+To return to the previous version, select **Go back to** on the **System update** page, then restart. To do this over SSH, or to list the installed boot files:
 
 ```sh
 ssh romakase@romakase.local 'romakase-update --status'

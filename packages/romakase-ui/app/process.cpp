@@ -1,6 +1,7 @@
 #include "process.hpp"
 
 #include <cerrno>
+#include <csignal>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -8,7 +9,8 @@
 namespace rk {
 
 int run_program(const std::vector<std::string>& args, const std::string& input,
-                const std::function<void(std::string_view)>& on_output) {
+                const std::function<void(std::string_view)>& on_output, std::stop_token stop) {
+    const bool group = stop.stop_possible();
     std::vector<char*> argv;
     argv.reserve(args.size() + 1);
     for (const auto& s : args) argv.push_back(const_cast<char*>(s.c_str()));
@@ -32,6 +34,7 @@ int run_program(const std::vector<std::string>& args, const std::string& input,
     }
     const pid_t pid = fork();
     if (pid == 0) {
+        if (group) setpgid(0, 0);
         if (infd >= 0) dup2(infd, STDIN_FILENO);
         close(pipefd[0]);
         dup2(pipefd[1], STDOUT_FILENO);
@@ -46,6 +49,10 @@ int run_program(const std::vector<std::string>& args, const std::string& input,
         close(pipefd[0]);
         return -1;
     }
+
+    // Both processes set the group, so it exists before the first signal.
+    if (group) setpgid(pid, pid);
+    const std::stop_callback on_stop(stop, [pid] { kill(-pid, SIGTERM); });
 
     char buf[1024];
     for (;;) {

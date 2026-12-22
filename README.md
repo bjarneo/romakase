@@ -260,6 +260,9 @@ Xbox pad they are A, B, X and Y.
 | Search | X (west) | A |
 | Settings | START | Tab or Esc |
 
+In the search and in the password fields, the keyboard types text. `Enter`
+confirms the text, and `Esc` closes the field.
+
 ### In-game hotkeys
 
 Hold **SELECT** and press a second button. On a keyboard, hold **Right
@@ -522,8 +525,16 @@ saved layer. The Recovery entry ignores it.
 
 ### Updates: `romakase-update`
 
-The kernel, the initramfs and `romakase.sfs` always move together as one set.
-`romakase-update` installs a new set and keeps the old one as `.prev`.
+To update from the launcher:
+
+1. Press **START** and open **System update**. The page looks for a newer release.
+2. Select **Install**. You can play while the update installs.
+3. Select **Restart now**.
+
+To return to the old version, select **Go back to** on the same page, then
+restart. Your games, saves and settings stay.
+
+The page uses `romakase-update`, which you can also run over SSH:
 
 ```sh
 romakase-update --check       # look for a newer release
@@ -531,6 +542,9 @@ romakase-update --install     # install the newest release
 romakase-update --status      # list installed files
 romakase-update --rollback    # swap the current and .prev sets
 ```
+
+The kernel, the initramfs and `romakase.sfs` always move together as one set.
+`romakase-update` installs a new set and keeps the old one as `.prev`.
 
 Each release has a signed manifest. It contains the device type, the version,
 the build date, and the size and SHA-256 hash of every file. The public key is
