@@ -477,6 +477,7 @@ UEFI firmware
   └─ systemd-boot (ROMAKASE/EFI/BOOT/BOOTX64.EFI, instant boot; Space for menu)
        └─ vmlinuz-linux + initramfs-romakase.img
             └─ romakase initramfs hook
+                 ├─ draw the boot picture (romakase-splash)
                  ├─ find the ROMAKASE partition, mount it read-only
                  ├─ loop-mount romakase.sfs           → lower layer
                  ├─ mount a tmpfs                     → upper layer
@@ -498,6 +499,8 @@ UEFI firmware
 - The **initramfs** is the small early-boot filesystem that the kernel runs
   first. RomakaseOS adds its own hook, `romakase`, which builds the overlay
   root.
+- **romakase-splash** draws the logo on the framebuffer until the launcher
+  starts. An error message on the console stays visible.
 - **gamescope** is Valve's compositor for games. It needs a Vulkan GPU that
   can drive the display directly.
 - **cage** is a minimal kiosk compositor that works on almost any display.
@@ -797,7 +800,7 @@ packages/             PKGBUILDs built into out/repo
   romakase-configgen/   defaults, romakase.conf template, user readme
   romakase-games/       built-in RomakaseOS original games
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
-  romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, and Web Drop
+  romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, and boot picture
 games/                source files for built-in RomakaseOS LÖVE games
 overlay-rootfs/       files copied as-is into the root filesystem
   etc/                  initramfs hook, fstab, systemd units, SSH, sudo

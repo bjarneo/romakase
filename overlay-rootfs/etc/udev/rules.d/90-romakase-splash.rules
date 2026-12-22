@@ -1,0 +1,3 @@
+# Draw the boot picture on each new framebuffer: in the initramfs, and again
+# when the graphics driver replaces the framebuffer of the firmware.
+ACTION=="add", SUBSYSTEM=="graphics", KERNEL=="fb[0-9]*", RUN+="/usr/bin/romakase-splash $devnode"

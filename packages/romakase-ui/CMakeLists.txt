@@ -75,4 +75,9 @@ target_link_libraries(romakase-ui PRIVATE
     Threads::Threads
 )
 
-install(TARGETS romakase-ui RUNTIME DESTINATION bin)
+# The boot picture. The initramfs contains this program, so it needs only libc.
+add_executable(romakase-splash splash.cpp)
+target_compile_options(romakase-splash PRIVATE -Os -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti)
+target_link_options(romakase-splash PRIVATE -Wl,--gc-sections -Wl,--as-needed)
+
+install(TARGETS romakase-ui romakase-splash RUNTIME DESTINATION bin)

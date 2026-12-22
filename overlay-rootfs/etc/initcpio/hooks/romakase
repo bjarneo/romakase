@@ -37,7 +37,7 @@ romakase_mount_handler() {
   case " $(cat /proc/cmdline) " in
     *" romakase.prev=1 "*) [ -f /run/romakase/boot/romakase.sfs.prev ] && sfs_name="romakase.sfs.prev" ;;
   esac
-  echo ":: romakase: root image $sfs_name"
+  msg ":: romakase: root image $sfs_name"
 
   if ! mount -t squashfs -o ro,loop "/run/romakase/boot/$sfs_name" /run/romakase/lower; then
     echo "Failed to mount /run/romakase/boot/$sfs_name"
@@ -48,11 +48,11 @@ romakase_mount_handler() {
 
   case " $(cat /proc/cmdline) " in
     *" romakase.nooverlay=1 "*)
-      echo ":: romakase: skipping saved overlay"
+      msg ":: romakase: skipping saved overlay"
       ;;
     *)
       if [ -f /run/romakase/boot/overlay.tar.zst ]; then
-        echo ":: romakase: restoring saved overlay"
+        msg ":: romakase: restoring saved overlay"
         zstd -dc /run/romakase/boot/overlay.tar.zst |
           tar --xattrs --xattrs-include='trusted.overlay.*' -xpf - -C /run/romakase/rw/upper ||
           echo ":: romakase: overlay restore failed, continuing with a clean overlay"

@@ -29,6 +29,9 @@ if [[ -r "$CONF" ]]; then
   done <"$CONF"
 fi
 
+# Show the boot picture until the compositor draws, also after a restart of the launcher.
+romakase-splash 2>/dev/null
+
 # Wait for a DRM card node rather than blocking on unrelated udev probes
 # (Linux 7.x simpledrm handoff may leave the active GPU on card1).
 for ((i = 0; i < 150; ++i)); do
@@ -66,8 +69,10 @@ if ((skip_gamescope == 0)); then
   if ((rc == 0 || SECONDS - start >= GRACE)); then
     exit "$rc"
   fi
-  echo "romakase-session: gamescope exited with $rc after $((SECONDS - start))s, falling back to cage (log: $RUN/gamescope.log)" >&2
+  echo "gamescope exited with $rc after $((SECONDS - start))s, falling back to cage (log: $RUN/gamescope.log)" |
+    systemd-cat -t romakase-session -p warning
   : >"$STAMP"
+  romakase-splash 2>/dev/null
 fi
 
 export ROMAKASE_DISPLAY=cage

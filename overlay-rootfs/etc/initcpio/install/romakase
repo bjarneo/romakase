@@ -33,6 +33,7 @@ build() {
   add_binary mount
   add_binary tar
   add_binary zstd
+  add_udev_rule /etc/udev/rules.d/90-romakase-splash.rules # also adds romakase-splash
   add_runscript
 
   # udev's 13.4 MiB PCI/USB name database is not needed to locate LABEL=ROMAKASE

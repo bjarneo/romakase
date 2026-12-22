@@ -360,6 +360,7 @@ for d in /usr/lib/modules/*/; do
     "$d/kernel/drivers/usb/serial" \
     "$d/kernel/drivers/usb/gadget"/{function,legacy} \
     "$d/kernel/sound/firewire" \
+        mkinitcpio-generate-shutdown-ramfs.service \
     "$d/kernel/drivers/gpu/drm"/{amd,nouveau,radeon,etnaviv,freedreno,lima,mediatek,meson,mxsfb,pl111,rockchip,tegra,tidss,vc4,v3d,virtio,vmwgfx,qxl,bochs,cirrus,mgag200,ast,hisilicon,hyperv,udl,vkms,xen} \
     "$d/kernel/drivers/net"/{wwan,can,arcnet,fddi,hamradio,hippi,plip,ppp,slip,wan,dsa,bonding,team,vxlan,geneve,macsec,ieee802154} \
     "$d/kernel/drivers/net/wireless"/{intel,ath,mediatek,marvell,intersil,atmel,admtek,cisco,microchip,morsemicro,nxp,purelifi,quantenna,rsi,silabs,st,ti,virtual,zydas} \
@@ -535,7 +536,7 @@ stage_image() {
         fi
       fi
 
-      OPTIONS="console=ttyS0,115200 console=tty1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto nowatchdog"
+      OPTIONS="console=ttyS0,115200 console=tty1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 nowatchdog"
       cat >"$STAGE/boot/extlinux/extlinux.conf" <<EOF
 TIMEOUT 1
 DEFAULT romakase

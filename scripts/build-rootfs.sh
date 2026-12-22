@@ -317,6 +317,7 @@ systemctl --root="$ROOTFS" mask \
   systemd-pcrmachine.service systemd-pcrproduct.service \
   systemd-pcrosseparator.service systemd-pcrnvdone.service \
   systemd-tpm2-setup.service systemd-tpm2-setup-early.service \
+  mkinitcpio-generate-shutdown-ramfs.service \
   remote-fs.target archlinux-keyring-wkd-sync.timer shadow.timer
 systemctl --root="$ROOTFS" --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
 
