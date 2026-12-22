@@ -1,5 +1,11 @@
 # Anything with the account password (SSH maintenance) ...
 %wheel ALL=(ALL:ALL) ALL
-# ... and the Romakase maintenance tools and power actions without one (ES-DE,
+# ... and the Romakase maintenance tools and power actions without one (launcher,
 # scripts). sudoers is last-match-wins, so this must come after the wheel rule.
-romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-save-overlay, /usr/local/bin/romakase-update, /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot
+romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-save-overlay, /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot
+# Without a password, romakase-update installs only a newer update with a valid
+# signature. --unsigned and --allow-older need the account password.
+romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-update --install, \
+  /usr/local/bin/romakase-update --install --porcelain, \
+  /usr/local/bin/romakase-update --rollback, \
+  /usr/local/bin/romakase-update ^(https?\://|/)[^ ]+$

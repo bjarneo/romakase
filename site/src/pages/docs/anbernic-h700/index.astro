@@ -200,14 +200,22 @@ const boards = [
 
       <h3>3. Install OS updates over Wi-Fi</h3>
       <p>
-        Serve <code class="ic">out/h700/update/</code> from your computer and run <code class="ic">romakase-update</code> over SSH.
-        The updater verifies SHA-256 checksums, keeps the previous boot set as <code class="ic">*.prev</code>, and leaves <code class="ic">/userdata</code> untouched.
+        <code class="ic">romakase-update</code> installs the newest release over SSH.
+        It checks the signature of the release, keeps the previous boot set as <code class="ic">*.prev</code>, and leaves <code class="ic">/userdata</code> untouched.
       </p>
       <Shell
-        label="Wireless OS update"
+        label="Install the newest release"
+        lines={["ssh romakase@romakase.local 'romakase-update --install && sudo systemctl reboot'"]}
+      />
+      <p>
+        Your own build has no signature. Serve <code class="ic">out/h700/update/</code> from your computer and add <code class="ic">--unsigned</code>.
+        This option needs the account password.
+      </p>
+      <Shell
+        label="Install your own build"
         lines={[
           'python3 -m http.server 8000 --directory out/h700/update',
-          "ssh romakase@romakase.local 'romakase-update http://<computer-ip>:8000/ && sudo systemctl reboot'",
+          "ssh -t romakase@romakase.local 'romakase-update --unsigned http://<computer-ip>:8000/ && sudo systemctl reboot'",
         ]}
       />
       <p>

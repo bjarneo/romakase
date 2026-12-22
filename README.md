@@ -497,32 +497,37 @@ The kernel, the initramfs and `romakase.sfs` always move together as one set.
 `romakase-update` installs a new set and keeps the old one as `.prev`.
 
 ```sh
-romakase-update /path/to/update        # a local update bundle
-romakase-update https://host/update/   # the same bundle over HTTP(S)
-romakase-update --status               # list installed files
-romakase-update --rollback             # swap the current and .prev sets
+romakase-update --check       # look for a newer release
+romakase-update --install     # install the newest release
+romakase-update --status      # list installed files
+romakase-update --rollback    # swap the current and .prev sets
 ```
 
-An update bundle is the `out/update/` folder from a build. It holds
-`vmlinuz-linux`, `initramfs-romakase.img`, `romakase.sfs`, `SHA256SUMS` and
-`romakase-release`.
+Each release has a signed manifest. It contains the device type, the version,
+the build date, and the size and SHA-256 hash of every file. The public key is
+in `/usr/share/romakase/update-signers` on the device. `romakase-update`
+refuses an update in these cases:
 
-To update over the local network, serve `out/update/` over HTTP and run `romakase-update` over SSH:
+- The signature is missing or not valid.
+- A file does not match its hash in the manifest.
+- The update is for another device type.
+- The update is older than the installed system.
+
+To install a signed update from another place, give a folder or a web address:
 
 ```sh
-# On your computer
-python3 -m http.server 8000 --directory out/update
-
-# From another terminal on your computer
-ssh romakase@romakase.local 'romakase-update http://<computer-ip>:8000/ && sudo systemctl reboot'
+romakase-update /path/to/update
+romakase-update https://host/update/
 ```
 
 The update runs in this order:
 
-1. Download or copy the bundle to `/userdata/system/.update`.
-2. Check every file against `SHA256SUMS`.
-3. Check that ROMAKASE has enough free space.
-4. Copy the new files to ROMAKASE as `*.new` and check them again.
+1. Download the manifest and check its signature.
+2. Check the battery and the free space.
+3. Download the files to `/userdata/system/.update`. If the connection stops,
+   the next run continues the download.
+4. Copy the new files to ROMAKASE as `*.new`, then read them back and check
+   them against the manifest.
 5. Rename the current set to `*.prev`, then `*.new` to the current set.
 6. Move a saved overlay to `overlay.tar.zst.prev`, because it belongs to the
    old system.
@@ -534,6 +539,32 @@ new system.
 Because of step 6, changes you saved with `romakase-save-overlay` (such as a
 new password) do not carry over to the new system. Make them again after an
 update.
+
+#### Update from version 0.5.2 or older
+
+These versions have an updater without signature checks and without `--install`.
+Give the address of the release once. A handheld needs
+[other commands](docs/anbernic-h700.md#4-update-the-os-over-wi-fi).
+
+```sh
+romakase-update https://github.com/bjarneo/romakase/releases/latest/download/
+```
+
+#### Install your own build
+
+A build has no signature. Use `--unsigned` to install it. This option needs the
+account password.
+
+```sh
+# On your computer
+python3 -m http.server 8000 --directory out/update
+
+# From another terminal on your computer
+ssh -t romakase@romakase.local 'romakase-update --unsigned http://<computer-ip>:8000/ && sudo systemctl reboot'
+```
+
+To install an older release, use `--allow-older`. This option also needs the
+account password.
 
 ### Recovery boot entry
 
@@ -649,6 +680,36 @@ To rebuild only some packages, pass their names:
 
 `romakase.sfs` must stay below 4 GiB, the FAT32 file size limit. The build
 also warns when ROMAKASE cannot hold two boot sets, which updates need.
+
+### Sign an update
+
+`scripts/sign-update.sh` writes the manifest of an update bundle and signs it
+with `ssh-keygen`:
+
+```sh
+./scripts/sign-update.sh out/update
+```
+
+The private key is not in this repository. The public key is in
+`overlay-rootfs/usr/share/romakase/update-signers`, and the build puts it in the
+image. A fork needs its own key pair:
+
+1. Create the key pair.
+
+   ```sh
+   install -d -m 0700 ~/.local/share/romakase
+   ssh-keygen -t ed25519 -N '' -C romakase-update -f ~/.local/share/romakase/update-signing-key
+   ```
+
+2. Replace the public key in `update-signers`.
+3. Save the private key as the repository secret `UPDATE_SIGNING_KEY`. The
+   release workflow reads it, and stops when it is missing.
+
+   ```sh
+   gh secret set UPDATE_SIGNING_KEY < ~/.local/share/romakase/update-signing-key
+   ```
+
+`scripts/test-update.sh` tests the updater in a container.
 
 ## Test in QEMU
 

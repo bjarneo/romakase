@@ -24,7 +24,24 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  ROMAKASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.tag }}
+
 jobs:
+  signing-key:
+    name: Check the signing key
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    steps:
+      - name: Stop early when the secret is missing
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          [[ -n "$UPDATE_SIGNING_KEY" ]] || {
+            echo "::error::Set the repository secret UPDATE_SIGNING_KEY. The README explains how to do this."
+            exit 1
+          }
+
   build-x86_64:
     name: Build PC (x86_64)
     runs-on: ubuntu-latest
@@ -132,9 +149,6 @@ jobs:
           rm -f out/h700/romakase-h700.img
           (cd out/h700 && sha256sum -c romakase-h700.img.zst.sha256)
           (cd out/h700/update && sha256sum -c SHA256SUMS)
-          tar -C out/h700/update -cf - Image initramfs-romakase.img romakase.sfs romakase-release SHA256SUMS | \
-            zstd -q -T0 -19 -o out/h700/romakase-h700-update.tar.zst
-          (cd out/h700 && sha256sum romakase-h700-update.tar.zst > romakase-h700-update.tar.zst.sha256)
 
       - name: Upload H700 release artifacts
         uses: actions/upload-artifact@v4
@@ -144,12 +158,15 @@ jobs:
           path: |
             out/h700/romakase-h700.img.zst
             out/h700/romakase-h700.img.zst.sha256
-            out/h700/romakase-h700-update.tar.zst
-            out/h700/romakase-h700-update.tar.zst.sha256
+            out/h700/update/Image
+            out/h700/update/initramfs-romakase.img
+            out/h700/update/romakase.sfs
+            out/h700/update/romakase-release
+            out/h700/update/SHA256SUMS
 
   publish:
     name: Publish GitHub Release
-    needs: [build-x86_64, build-h700]
+    needs: [signing-key, build-x86_64, build-h700]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     steps:
@@ -167,6 +184,17 @@ jobs:
           name: release-h700
           path: dist/h700
 
+      - name: Sign the update manifests
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          ROMAKASE_SIGNING_KEY: ${{ runner.temp }}/update-signing-key
+        run: |
+          set -euo pipefail
+          trap 'rm -f "$ROMAKASE_SIGNING_KEY"' EXIT
+          (umask 077 && printf '%s\n' "$UPDATE_SIGNING_KEY" >"$ROMAKASE_SIGNING_KEY")
+          ./scripts/sign-update.sh dist/x86_64/update
+          ./scripts/sign-update.sh dist/h700/update h700-
+
       - name: Verify checksums and publish release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -183,7 +211,14 @@ jobs:
           (cd dist/x86_64 && sha256sum -c romakase-x86_64.img.zst.sha256)
           (cd dist/x86_64/update && sha256sum -c SHA256SUMS)
           (cd dist/h700 && sha256sum -c romakase-h700.img.zst.sha256)
-          (cd dist/h700 && sha256sum -c romakase-h700-update.tar.zst.sha256)
+          (cd dist/h700/update && sha256sum -c SHA256SUMS)
+
+          # The updater downloads single files. The archive is for a manual update.
+          tar -C dist/h700/update -cf - . | zstd -q -T0 -3 -o dist/h700/romakase-h700-update.tar.zst
+          (cd dist/h700 && sha256sum romakase-h700-update.tar.zst >romakase-h700-update.tar.zst.sha256)
+          for f in Image initramfs-romakase.img romakase.sfs romakase-release; do
+            mv "dist/h700/update/$f" "dist/h700/h700-$f"
+          done
 
           ASSETS=(
             dist/x86_64/romakase-x86_64.img.zst
@@ -192,6 +227,14 @@ jobs:
             dist/h700/romakase-h700.img.zst.sha256
             dist/h700/romakase-h700-update.tar.zst
             dist/h700/romakase-h700-update.tar.zst.sha256
+            dist/h700/h700-Image
+            dist/h700/h700-initramfs-romakase.img
+            dist/h700/h700-romakase.sfs
+            dist/h700/h700-romakase-release
+            dist/h700/update/romakase-update-h700.manifest
+            dist/h700/update/romakase-update-h700.manifest.sig
+            dist/x86_64/update/romakase-update-x86_64.manifest
+            dist/x86_64/update/romakase-update-x86_64.manifest.sig
             dist/x86_64/update/vmlinuz-linux
             dist/x86_64/update/initramfs-romakase.img
             dist/x86_64/update/romakase.sfs

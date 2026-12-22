@@ -1,0 +1,2 @@
+# Public keys that can sign a Romakase update. scripts/sign-update.sh uses the private key.
+romakase-update namespaces="romakase-update" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK6TOuErXK1M1tKv3DiKWTcuCbLynzsRmKuVbYDN8dxd

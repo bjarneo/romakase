@@ -1,17 +1,27 @@
 #!/usr/bin/env bash
-# Romakase A/B-style updater for the paired boot artifacts on ROMAKASE:
-#   vmlinuz-linux + initramfs-romakase.img + romakase.sfs
-# The running set becomes *.prev (bootable via the "Recovery" entry).
+# Romakase updater for the paired boot files on the ROMAKASE partition:
+#   the kernel, initramfs-romakase.img and romakase.sfs
+# The running set becomes *.prev. The Recovery boot entry starts that set.
 #
 # Usage:
-#   romakase-update <dir|https://url/base>   install an update bundle
-#                                            (the three files + SHA256SUMS)
-#   romakase-update --rollback               swap current and .prev sets
-#   romakase-update --status                 show installed artifacts
+#   romakase-update --check [folder|url]   look for a newer signed release
+#   romakase-update --install              install the newest signed release
+#   romakase-update <folder|url>           install a signed update from another place
+#   romakase-update --rollback             swap the current set and the .prev set
+#   romakase-update --status               show the installed files
+#
+# Options for an install:
+#   --unsigned     accept an update without a signature, for your own builds
+#   --allow-older  accept an update that is older than the installed system
+#   --porcelain    print lines that a program can read
 set -euo pipefail
 
 BOOT=/run/romakase/boot
 STAGE=/userdata/system/.update
+CONF=/userdata/system/romakase.conf
+SIGNERS=/usr/share/romakase/update-signers
+RELEASES=https://github.com/bjarneo/romakase/releases/latest/download
+OWNER=romakase
 EXTLINUX="$BOOT/extlinux/extlinux.conf"
 ENTRY="$BOOT/loader/entries/romakase.conf"
 RECOVERY="$BOOT/loader/entries/romakase-recovery.conf"
@@ -19,24 +29,174 @@ RECOVERY="$BOOT/loader/entries/romakase-recovery.conf"
 if [[ -f "$EXTLINUX" ]]; then
   BOOTLOADER=extlinux
   KERNEL=Image
+  TARGET=h700
 else
   BOOTLOADER=systemd-boot
   KERNEL=vmlinuz-linux
+  TARGET=x86_64
 fi
 ARTIFACTS=("$KERNEL" initramfs-romakase.img romakase.sfs)
 
-say() { printf 'romakase-update: %s\n' "$*"; }
-die() { printf 'romakase-update: %s\n' "$*" >&2; exit 1; }
+action=install
+source=""
+porcelain=0
+unsigned=0
+allow_older=0
 
-[[ $EUID -eq 0 ]] || exec sudo "$0" "$@"
-mountpoint -q "$BOOT" || die "$BOOT is not mounted (not running Romakase?)"
+say() { ((porcelain)) || printf 'romakase-update: %s\n' "$*"; }
+die() {
+  ((porcelain)) && printf 'error %s\n' "$*"
+  printf 'romakase-update: %s\n' "$*" >&2
+  exit 1
+}
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# The user of the launcher owns /userdata. Root does not follow a path there,
+# because a program of that user can replace a file with a link. Root also does
+# not parse data from the network before the signature check.
+as_owner() {
+  if [[ $EUID -eq 0 ]]; then
+    setpriv --reuid "$OWNER" --regid "$OWNER" --init-groups --no-new-privs -- "$@"
+  else
+    "$@"
+  fi
+}
+
+is_url() { [[ "$1" =~ ^https?://[^[:space:]]+$ ]]; }
+
+last_percent=""
+report() { # phase, bytes done, bytes in total
+  local percent=0
+  (($3 > 0)) && percent=$(($2 * 100 / $3))
+  ((percent > 100)) && percent=100
+  [[ "$1 $percent" == "$last_percent" ]] && return 0
+  last_percent="$1 $percent"
+  if ((porcelain)); then
+    printf 'progress %s %d\n' "$1" "$percent"
+  elif [[ -t 1 ]]; then
+    printf '\r%-9s %3d%%' "$1" "$percent"
+    ((percent == 100)) && printf '\n'
+  fi
+  return 0
+}
+
+size_of() { stat -c %s -- "$1" 2>/dev/null || echo 0; }
+
+# --- Manifest ---------------------------------------------------------------
+
+declare -A SIZE=() HASH=()
+new_target="" new_version="" new_date="" prefix=""
+
+release_value() { sed -n "s/^$1=//p" "$2" 2>/dev/null | head -n1 || true; }
+
+read_source() { # file name, largest size in bytes
+  if is_url "$source"; then
+    as_owner curl --fail --silent --show-error --location --proto '=https,http' \
+      --connect-timeout 20 --max-time 60 --retry 2 --max-filesize "$2" -- "${source%/}/$1"
+  else
+    as_owner head -c "$2" -- "$source/$1"
+  fi
+}
+
+parse_manifest() {
+  local key a b c _
+  read -r key a _ <"$WORK/manifest"
+  [[ "$key $a" == "romakase-update 1" ]] || die "this update needs a newer version of romakase-update"
+  while read -r key a b c _; do
+    case "$key" in
+      target) new_target="$a" ;;
+      version) new_version="$a" ;;
+      date) new_date="$a" ;;
+      prefix) prefix="$a" ;;
+      file)
+        [[ "$b" =~ ^[0-9]{1,11}$ && "$c" =~ ^[0-9a-f]{64}$ ]] || die "the manifest has a wrong line for $a"
+        SIZE["$a"]="$b"
+        HASH["$a"]="$c"
+        ;;
+    esac
+  done <"$WORK/manifest"
+  [[ "$prefix" =~ ^[A-Za-z0-9._-]*$ ]] || die "the manifest has a wrong prefix"
+}
+
+load_signed() {
+  local name="romakase-update-$TARGET.manifest"
+  read_source "$name" 65536 >"$WORK/manifest" || die "could not read $name from $source"
+  read_source "$name.sig" 65536 >"$WORK/manifest.sig" || die "could not read $name.sig from $source"
+  ssh-keygen -Y verify -f "$SIGNERS" -I romakase-update -n romakase-update \
+    -s "$WORK/manifest.sig" <"$WORK/manifest" >/dev/null 2>&1 ||
+    die "the signature of the update is not valid"
+  parse_manifest
+}
+
+load_unsigned() {
+  local hash name
+  read_source SHA256SUMS 65536 >"$WORK/sums" || die "could not read SHA256SUMS from $source"
+  read_source romakase-release 65536 >"$WORK/release" || die "could not read romakase-release from $source"
+  while read -r hash name; do
+    [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || die "SHA256SUMS has a wrong line"
+    SIZE["${name#\*}"]=0
+    HASH["${name#\*}"]="$hash"
+  done <"$WORK/sums"
+  SIZE[romakase-release]="$(size_of "$WORK/release")"
+  HASH[romakase-release]="$(sha256sum <"$WORK/release" | cut -d' ' -f1)"
+  new_target="$(release_value ROMAKASE_TARGET "$WORK/release")"
+  new_target="${new_target:-x86_64}"
+  new_version="$(release_value ROMAKASE_VERSION "$WORK/release")"
+  new_date="$(release_value ROMAKASE_BUILD_DATE "$WORK/release")"
+}
+
+load_update() {
+  local name
+  if ((unsigned)); then load_unsigned; else load_signed; fi
+  [[ "$new_target" == "$TARGET" ]] || die "this update is for $new_target, and this device is $TARGET"
+  [[ "$new_version" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || die "the update has no version"
+  [[ "$new_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || die "the update has no build date"
+  for name in "${ARTIFACTS[@]}" romakase-release; do
+    [[ -n "${HASH[$name]:-}" ]] || die "the update has no $name"
+  done
+}
+
+# --- Actions ----------------------------------------------------------------
+
+installed_file() { [[ -f "$BOOT/romakase-release" ]] && echo "$BOOT/romakase-release" || echo /etc/romakase-release; }
+
+check() {
+  local installed installed_date running_date state=current name total=0
+  load_update
+  installed="$(release_value ROMAKASE_VERSION "$(installed_file)")"
+  installed_date="$(release_value ROMAKASE_BUILD_DATE "$(installed_file)")"
+  running_date="$(release_value ROMAKASE_BUILD_DATE /etc/romakase-release)"
+  for name in "${ARTIFACTS[@]}"; do total=$((total + SIZE[$name])); done
+  if [[ "$new_date" > "$installed_date" ]]; then
+    state=available
+  elif [[ "$installed_date" != "$running_date" ]]; then
+    state=restart
+  fi
+  if ((porcelain)); then
+    printf 'state %s\nversion %s\ndate %s\nsize %d\ninstalled %s\n' \
+      "$state" "$new_version" "${new_date%T*}" "$total" "$installed"
+    return 0
+  fi
+  case "$state" in
+    available) say "version $new_version is available ($((total / 1048576)) MiB). Installed: $installed." ;;
+    restart) say "version $installed is installed. Restart to use it." ;;
+    current) say "version $installed is the newest version" ;;
+  esac
+}
+
+status() {
+  local a f
+  for a in "${ARTIFACTS[@]}" overlay.tar.zst; do
+    for f in "$BOOT/$a" "$BOOT/$a.prev"; do
+      [[ -e "$f" ]] && printf '%-36s %8s  %s\n' "${f#"$BOOT"/}" "$(du -h "$f" | cut -f1)" "$(date -r "$f" '+%F %T')"
+    done
+  done
+  [[ -f "$BOOT/romakase-release" ]] && sed 's/^/current: /' "$BOOT/romakase-release"
+  return 0
+}
 
 remounted=0
 rw() { mount -o remount,rw "$BOOT"; remounted=1; }
-cleanup() {
-  ((remounted)) && mount -o remount,ro "$BOOT" || true
-}
-trap cleanup EXIT
 
 # Point the Recovery entry at the .prev set when it is complete, otherwise at
 # the current set (fresh installs). romakase.prev=1 makes the initramfs pick
@@ -77,17 +237,6 @@ options $options romakase.prev=1 romakase.nooverlay=1
 EOF
 }
 
-status() {
-  local a
-  for a in "${ARTIFACTS[@]}" overlay.tar.zst; do
-    for f in "$BOOT/$a" "$BOOT/$a.prev"; do
-      [[ -e "$f" ]] && printf '%-36s %8s  %s\n' "${f#"$BOOT"/}" "$(du -h "$f" | cut -f1)" "$(date -r "$f" '+%F %T')"
-    done
-  done
-  [[ -f "$BOOT/romakase-release" ]] && sed 's/^/current: /' "$BOOT/romakase-release"
-  return 0
-}
-
 rollback() {
   local a
   for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] || die "no previous $a to roll back to"; done
@@ -101,56 +250,128 @@ rollback() {
   done
   write_recovery
   sync
-  say "rolled back; reboot to use the previous system"
+  say "rolled back. Restart to use the previous system."
 }
 
-fetch() {
-  local src="$1" f progress=(-sS)
-  [[ -t 2 ]] && progress=(--progress-bar)
-  rm -rf "$STAGE"
-  mkdir -p "$STAGE"
-  for f in "${ARTIFACTS[@]}" SHA256SUMS romakase-release; do
-    if [[ "$src" =~ ^https?:// ]]; then
-      if ! curl -fL --retry 3 "${progress[@]}" -o "$STAGE/$f" "${src%/}/$f"; then
-        [[ "$f" == romakase-release ]] || die "download failed: $f"
-      fi
-    elif [[ -f "$src/$f" ]]; then
-      cp "$src/$f" "$STAGE/$f"
-    elif [[ "$f" != romakase-release ]]; then
-      die "missing $src/$f"
+# A power loss while the files change names can stop the next start.
+check_battery() {
+  local supply
+  for supply in /sys/class/power_supply/*; do
+    [[ "$(cat "$supply/type" 2>/dev/null)" == Battery && -r "$supply/capacity" ]] || continue
+    [[ "$(cat "$supply/scope" 2>/dev/null)" == Device ]] && continue
+    if [[ "$(cat "$supply/status" 2>/dev/null)" == Discharging ]] && (($(<"$supply/capacity") < 20)); then
+      die "the battery is below 20%. Connect the charger, then install the update again."
     fi
   done
-  say "verifying checksums"
-  (cd "$STAGE" && sha256sum --check --strict --quiet SHA256SUMS) || die "checksum mismatch"
 }
 
-install_update() {
-  local a needed=0 free=0
-  fetch "$1"
+# Wait for a background process and report the size of the file that it writes.
+follow() { # process, phase, file, bytes before this file, bytes in total
+  while kill -0 "$1" 2>/dev/null; do
+    report "$2" "$(($4 + $(size_of "$3")))" "$5"
+    sleep 0.3
+  done
+  wait "$1"
+}
 
-  for a in "${ARTIFACTS[@]}"; do needed=$((needed + $(stat -c %s "$STAGE/$a"))); done
+download() {
+  local name try before=0 total=0 ok rc
+  # The next run continues a download of the same release.
+  if ((unsigned)) || [[ "$(as_owner cat "$STAGE/.release" 2>/dev/null)" != "$new_date" ]]; then
+    as_owner rm -rf "$STAGE"
+    as_owner mkdir -p "$STAGE"
+    as_owner tee "$STAGE/.release" <<<"$new_date" >/dev/null
+  fi
+  for name in "${!SIZE[@]}"; do total=$((total + SIZE[$name])); done
+  for name in "${ARTIFACTS[@]}" romakase-release; do
+    ok=0
+    for try in 1 2 3 4 5; do
+      if ((SIZE[$name] > 0)) && (($(size_of "$STAGE/$name") == SIZE[$name])); then ok=1; break; fi
+      ((try > 1)) && sleep 2
+      as_owner curl --fail --silent --show-error --location --proto '=https,http' \
+        --connect-timeout 20 --speed-limit 1024 --speed-time 60 --continue-at - \
+        --output "$STAGE/$name" -- "${source%/}/$prefix$name" &
+      rc=0
+      follow $! download "$STAGE/$name" "$before" "$total" || rc=$?
+      if ((rc == 0)); then ok=1; break; fi
+      # 23: curl cannot write the file. 33: the server cannot continue a file.
+      ((rc == 23 || rc == 33)) && as_owner rm -f "$STAGE/$name"
+    done
+    ((ok)) || die "the download of $name failed. Install the update again to continue."
+    if [[ "$(as_owner sha256sum -- "$STAGE/$name" | cut -d' ' -f1)" != "${HASH[$name]}" ]]; then
+      as_owner rm -f "$STAGE/$name"
+      die "the download of $name is damaged. Install the update again."
+    fi
+    before=$((before + SIZE[$name]))
+  done
+  source="$STAGE"
+  SOURCE_IS_STAGE=1
+}
+
+SOURCE_IS_STAGE=0
+install_update() {
+  local a needed=0 free=0 written=0 installed_date from_url=0
+  load_update
+  installed_date="$(release_value ROMAKASE_BUILD_DATE "$(installed_file)")"
+  if ! ((allow_older)) && [[ "$new_date" < "$installed_date" ]]; then
+    die "version $new_version is older than the installed system. Use --allow-older to install it."
+  fi
+  if ! ((unsigned)) && [[ "$new_date" == "$installed_date" ]]; then
+    die "version $new_version is already installed"
+  fi
+  check_battery
+
+  is_url "$source" && from_url=1
+  if ((from_url)); then
+    for a in "${ARTIFACTS[@]}"; do needed=$((needed + SIZE[$a] - $(size_of "$STAGE/$a"))); done
+    free=$(($(stat -f -c '%a * %S' /userdata)))
+    ((free > needed + 16 * 1024 * 1024)) || die "not enough space on /userdata ($((needed / 1048576)) MiB needed)"
+    say "downloading version $new_version"
+    download
+  fi
+
+  needed=0
+  for a in "${ARTIFACTS[@]}"; do
+    as_owner test -f "$source/$a" || die "missing $source/$a"
+    ((SIZE[$a] > 0)) || SIZE["$a"]="$(size_of "$source/$a")"
+    needed=$((needed + SIZE[$a]))
+  done
   free=$(($(stat -f -c '%a * %S' "$BOOT")))
-  for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] && free=$((free + $(stat -c %s "$BOOT/$a.prev"))); done
+  for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] && free=$((free + $(size_of "$BOOT/$a.prev"))); done
   ((free > needed + 16 * 1024 * 1024)) || die "not enough space on ROMAKASE ($((needed / 1048576)) MiB needed)"
 
   rw
   for a in "${ARTIFACTS[@]}" romakase-release; do rm -f "$BOOT/$a.prev" "$BOOT/$a.new"; done
 
-  say "copying new system to ROMAKASE"
-  for a in "${ARTIFACTS[@]}"; do cp "$STAGE/$a" "$BOOT/$a.new"; done
-  sync
-  (cd "$BOOT" && for a in "${ARTIFACTS[@]}"; do printf '%s  %s\n' "$(grep " $a\$" "$STAGE/SHA256SUMS" | cut -d' ' -f1)" "$a.new"; done |
-    sha256sum --check --strict --quiet) || die "verification on ROMAKASE failed; current system untouched"
+  say "copying the new system to ROMAKASE"
+  for a in "${ARTIFACTS[@]}" romakase-release; do
+    # The limit stops a source file that grew after the size check.
+    as_owner head -c "${SIZE[$a]}" -- "$source/$a" >"$BOOT/$a.new" &
+    follow $! copy "$BOOT/$a.new" "$written" "$needed" || die "could not copy $a"
+    written=$((written + SIZE[$a]))
+  done
+
+  # Read the files back from the card. The hashes come from the checked manifest.
+  report check 0 "$needed"
+  sync -f "$BOOT"
+  written=0
+  for a in "${ARTIFACTS[@]}" romakase-release; do
+    dd of="$BOOT/$a.new" oflag=nocache conv=notrunc,fdatasync count=0 status=none 2>/dev/null || true
+    if [[ "$(sha256sum <"$BOOT/$a.new" | cut -d' ' -f1)" != "${HASH[$a]}" ]]; then
+      find "$BOOT" -maxdepth 1 -name '*.new' -delete
+      die "a file of the update is damaged. The current system did not change."
+    fi
+    written=$((written + SIZE[$a]))
+    report check "$written" "$needed"
+  done
 
   # Rotate as a set: current -> .prev, .new -> current.
-  for a in "${ARTIFACTS[@]}"; do
-    mv "$BOOT/$a" "$BOOT/$a.prev"
+  for a in "${ARTIFACTS[@]}" romakase-release; do
+    [[ -f "$BOOT/$a" ]] && mv "$BOOT/$a" "$BOOT/$a.prev"
     mv "$BOOT/$a.new" "$BOOT/$a"
   done
-  [[ -f "$BOOT/romakase-release" ]] && mv "$BOOT/romakase-release" "$BOOT/romakase-release.prev"
-  [[ -f "$STAGE/romakase-release" ]] && cp "$STAGE/romakase-release" "$BOOT/romakase-release"
 
-  # A saved overlay belongs to the old root image; keep it with .prev.
+  # A saved overlay belongs to the old root image. Keep it with the .prev set.
   if [[ -f "$BOOT/overlay.tar.zst" ]]; then
     mv "$BOOT/overlay.tar.zst" "$BOOT/overlay.tar.zst.prev"
     say "saved overlay moved to overlay.tar.zst.prev (it belonged to the old system)"
@@ -158,14 +379,54 @@ install_update() {
 
   write_recovery
   sync
-  rm -rf "$STAGE"
-  say "update installed; reboot to start it (Recovery boots the previous system)"
+  ((SOURCE_IS_STAGE)) && as_owner rm -rf "$STAGE"
+  ((porcelain)) && printf 'done %s\n' "$new_version"
+  say "version $new_version is installed. Restart to use it. Recovery starts the previous system."
 }
 
-case "${1:-}" in
-  --status) status ;;
-  --rollback) rollback ;;
-  "" | -h | --help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
-  -*) die "unknown option: $1" ;;
-  *) install_update "$1" ;;
+# --- Command line -----------------------------------------------------------
+
+args=("$@")
+while (($#)); do
+  case "$1" in
+    --check) action=check ;;
+    --install) action=install; source=default ;;
+    --rollback) action=rollback ;;
+    --status) action=status ;;
+    --unsigned) unsigned=1 ;;
+    --allow-older) allow_older=1 ;;
+    --porcelain) porcelain=1 ;;
+    -h | --help) usage; exit 0 ;;
+    -*) die "unknown option: $1" ;;
+    *) [[ -z "$source" ]] || die "more than one source: $1"; source="$1" ;;
+  esac
+  shift
+done
+[[ -n "$source" || "$action" != install ]] || { usage; exit 0; }
+
+if [[ -z "$source" || "$source" == default ]]; then
+  source="$(sed -n 's/^[[:space:]]*system\.update\.url[[:space:]]*=[[:space:]]*//p' "$CONF" 2>/dev/null | tail -n1 || true)"
+  is_url "$source" || source="$RELEASES"
+elif ! is_url "$source" && [[ "$source" != /* ]]; then
+  source="$PWD/$source"
+fi
+
+if [[ "$action" == install || "$action" == rollback ]] && [[ $EUID -ne 0 ]]; then
+  exec sudo "$0" "${args[@]}"
+fi
+mountpoint -q "$BOOT" || die "$BOOT is not mounted (not running Romakase?)"
+
+# Only root can change the checked manifest between the check and the install.
+if [[ $EUID -eq 0 ]]; then WORK="$(mktemp -d /run/romakase/update.XXXXXX)"; else WORK="$(mktemp -d)"; fi
+cleanup() {
+  ((remounted)) && mount -o remount,ro "$BOOT" || true
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+case "$action" in
+  check) check ;;
+  status) status ;;
+  rollback) rollback ;;
+  install) install_update ;;
 esac

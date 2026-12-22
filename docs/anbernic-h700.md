@@ -119,23 +119,38 @@ scp -r romakase@romakase.local:/userdata/saves/ ./backup-saves/
 
 ### 4. Update the OS over Wi-Fi
 
-`scripts/build-h700.sh` writes an update bundle to `out/h700/update/`. `romakase-update` detects `extlinux/extlinux.conf`, verifies SHA-256 hashes before and after the write to `ROMAKASE`, keeps the previous boot set as `*.prev`, and leaves `/userdata` untouched.
+To install the newest release:
 
-To update over HTTP from your computer:
+```sh
+ssh romakase@romakase.local 'romakase-update --install && sudo systemctl reboot'
+```
+
+`romakase-update` checks the signature of the release, keeps the previous boot set as `*.prev`, and leaves `/userdata` untouched. It refuses to start when the battery is below 20% and the charger is not connected.
+
+Version 0.5.2 and older do not have `--install`. On these versions, log in over SSH and install the release archive once:
+
+```sh
+mkdir -p /userdata/system/update-bundle
+curl -fL https://github.com/bjarneo/romakase/releases/latest/download/romakase-h700-update.tar.zst | zstd -d | tar -xf - -C /userdata/system/update-bundle
+romakase-update /userdata/system/update-bundle && rm -rf /userdata/system/update-bundle
+sudo systemctl reboot
+```
+
+`scripts/build-h700.sh` writes your own update bundle to `out/h700/update/`. A build has no signature, so use `--unsigned`. This option needs the account password:
 
 ```sh
 # On your computer
 python3 -m http.server 8000 --directory out/h700/update
 
 # From another terminal on your computer
-ssh romakase@romakase.local 'romakase-update http://<computer-ip>:8000/ && sudo systemctl reboot'
+ssh -t romakase@romakase.local 'romakase-update --unsigned http://<computer-ip>:8000/ && sudo systemctl reboot'
 ```
 
 To push the bundle with `scp` instead of HTTP:
 
 ```sh
 scp -r out/h700/update romakase@romakase.local:/userdata/system/update-bundle
-ssh romakase@romakase.local 'romakase-update /userdata/system/update-bundle && rm -rf /userdata/system/update-bundle && sudo systemctl reboot'
+ssh -t romakase@romakase.local 'romakase-update --unsigned /userdata/system/update-bundle && rm -rf /userdata/system/update-bundle && sudo systemctl reboot'
 ```
 
 To inspect installed boot files or roll back to the previous OS set over SSH:
@@ -217,4 +232,4 @@ Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Pa
 - **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in LÖVE games do not show the level.
 - **Wi-Fi:** `romakase-h700-hwinit.service` rebinds unbound RTL8821CS SDIO devices to `rtw88_8821cs` when the initial probe fails on boot.
 - **Kernel panels:** Stock Arch Linux ARM `linux-aarch64` includes upstream H700 DTBs for RG35XX models. Full LCD panel output on models or panel revisions that need out-of-tree Allwinner DE33 or MIPI DPI patches requires passing a patched H700 kernel through `H700_KERNEL_DIR`.
-- **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set (keeping `.prev` bootable via the Recovery entry without touching `/userdata`). You can also push an update bundle over SSH with `scp -O -r out/h700/update romakase@<device-ip>:/tmp/h700-update` followed by `sudo romakase-update /tmp/h700-update`.
+- **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set (keeping `.prev` bootable via the Recovery entry without touching `/userdata`).

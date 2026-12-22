@@ -92,6 +92,8 @@ HOME_URL="https://github.com/bjarneo/romakase"
 EOF
 cat >"$ROOTFS/etc/romakase-release" <<EOF
 ROMAKASE_VERSION=$VERSION
+ROMAKASE_TARGET=x86_64
+ROMAKASE_ARCH=x86_64
 ROMAKASE_SNAPSHOT=$SNAPSHOT
 ROMAKASE_GIT=$GIT_REV
 ROMAKASE_BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)

@@ -10,6 +10,7 @@
 # Environment:
 #   ENGINE   docker | podman (default: docker if available)
 #   FORCE=1  passed through to build-repo.sh
+#   ROMAKASE_VERSION  passed through to build-rootfs.sh
 #
 set -euo pipefail
 
@@ -37,6 +38,7 @@ exec "$ENGINE" run --rm --privileged \
   -e STAGES="${STAGES[*]}" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   -e FORCE="${FORCE:-0}" \
+  -e ROMAKASE_VERSION="${ROMAKASE_VERSION:-}" \
   -e ROMAKASE_WORK=/work \
   -w /src "$IMAGE" bash -euo pipefail -c '
     echo "==> container: pinning pacman to archive snapshot $SNAPSHOT"
