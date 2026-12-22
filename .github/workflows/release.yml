@@ -273,7 +273,7 @@ jobs:
             gh release create "$TAG" \
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
-              --title "Romakase $TAG" \
+              --title "RomakaseOS $TAG" \
               --generate-notes \
               "${ASSETS[@]}"
           fi
