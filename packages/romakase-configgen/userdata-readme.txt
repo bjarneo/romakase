@@ -21,6 +21,8 @@ Hotkeys — hold SELECT, then press:
 On a keyboard: Right Shift is SELECT, Enter is START, Z X A S are the face
 buttons (south, east, west, north), Q W are L1 R1, arrows are the D-pad.
 So Right Shift + Enter quits a game and Right Shift + Z opens the menu.
+In DOS, Commodore 64 and Amiga games, F12 opens the menu and all other keys go
+to the game.
 
 Network: to upload games and BIOS files, open START > Upload games and scan
 the QR code. On a computer, open http://romakase.local and type the login code

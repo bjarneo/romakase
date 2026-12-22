@@ -118,3 +118,23 @@ systems:
     aspect: "4:3"
     core_options:
       beetle_psx_hw_cd_access_method: async
+
+  # Computers. The core takes the keyboard and the mouse, and F12 opens the Game Menu.
+  dos:
+    core: dosbox_pure
+    shader: sharp
+    scaling: fit
+    aspect: "4:3"
+    core_options:
+      # L3 shows the on-screen keyboard first, not the menu of the core.
+      dosbox_pure_on_screen_keyboard: keyboard
+      # The OpenGL mode takes the GPU for each game, not only for a 3dfx game.
+      dosbox_pure_voodoo_perf: "1"
+  c64:
+    core: vice_x64
+    shader: crt
+    scaling: fit
+    core_options:
+      # A disk loads at the speed of 1982 without this. A loader with music keeps its speed.
+      vice_autoloadwarp: enabled
+  amiga:        { core: puae2021,          shader: crt, scaling: fit }

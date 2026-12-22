@@ -1,0 +1,32 @@
+# Commodore Amiga core. This is the 2.6.1 branch of PUAE, which is faster than
+# the main branch. The Cortex-A53 of the H700 needs that speed.
+
+pkgname=libretro-puae2021
+_commit=7cb57adb4b83f7d00c02c34f84a400afd4d0613e
+pkgver=20261214.054946.g7cb57adb4b83
+pkgrel=1
+pkgdesc="Commodore Amiga libretro core"
+arch=('x86_64' 'aarch64')
+url="https://github.com/libretro/libretro-uae"
+license=('GPL-2.0-or-later')
+groups=('libretro')
+depends=('glibc')
+options=('!debug' '!lto')
+source=("${pkgname}-${_commit}.tar.gz::${url}/archive/${_commit}.tar.gz"
+        "stopped-cpu-frame-end.patch")
+sha256sums=('9a1ac4b9f5e173fb847e032ff4a252f7ec31222cc6631faf44a60a3ccde16f2b'
+            'de6d6ffab3fbf9ce652b9422e01da3a17143e59448f44153a4d68013fefa915a')
+
+prepare() {
+  # Without the patch, a crashed game that stops the processor locks the player.
+  patch -Np1 -d "libretro-uae-${_commit}" -i "${srcdir}/stopped-cpu-frame-end.patch"
+}
+
+build() {
+  [[ "$CARCH" == aarch64 ]] && export CFLAGS+=" -mtune=cortex-a53" CXXFLAGS+=" -mtune=cortex-a53"
+  make -C "libretro-uae-${_commit}" platform=unix SILENT=1
+}
+
+package() {
+  install -Dm 644 "libretro-uae-${_commit}/puae2021_libretro.so" -t "${pkgdir}/usr/lib/libretro/"
+}

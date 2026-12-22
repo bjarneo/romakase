@@ -1,0 +1,25 @@
+# Commodore 64 core. x64 is the fast machine of VICE. x64sc copies the video
+# chip more exactly, but the Cortex-A53 of the H700 is too slow for it.
+
+pkgname=libretro-vice-x64
+_commit=cd72607de795d70fee50b77b8ada053c7847ef55
+pkgver=20261214.011328.gcd72607de795
+pkgrel=1
+pkgdesc="Commodore 64 libretro core"
+arch=('x86_64' 'aarch64')
+url="https://github.com/libretro/vice-libretro"
+license=('GPL-2.0-or-later')
+groups=('libretro')
+depends=('glibc' 'libgcc' 'libstdc++')
+options=('!debug' '!lto')
+source=("${pkgname}-${_commit}.tar.gz::${url}/archive/${_commit}.tar.gz")
+sha256sums=('de45f644e60d389cee7296390edbfd69d664d671d04d89604a25e2f857885868')
+
+build() {
+  [[ "$CARCH" == aarch64 ]] && export CFLAGS+=" -mtune=cortex-a53" CXXFLAGS+=" -mtune=cortex-a53"
+  make -C "vice-libretro-${_commit}" platform=unix EMUTYPE=x64 SILENT=1
+}
+
+package() {
+  install -Dm 644 "vice-libretro-${_commit}/vice_x64_libretro.so" -t "${pkgdir}/usr/lib/libretro/"
+}

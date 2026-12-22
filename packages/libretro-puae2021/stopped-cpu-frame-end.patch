@@ -1,0 +1,47 @@
+--- a/sources/src/newcpu.c
++++ b/sources/src/newcpu.c
+@@ -3945,6 +3945,20 @@
+ 			return 1;
+ 		}
+ 
++#ifdef __LIBRETRO__
++		{
++			/* With all interrupts off, nothing ends the STOP state. Leave it one
++			 * frame after the end of the frame. m68k_go() goes back to it. */
++			static int stopped_cnt;
++			if (!libretro_frame_end) {
++				stopped_cnt = 0;
++			} else if (++stopped_cnt > 20000) {
++				stopped_cnt = 0;
++				return 1;
++			}
++		}
++#endif
++
+ 		if (!uae_int_requested && currprefs.cpu_idle && currprefs.m68k_speed != 0 && (regs.spcflags & SPCFLAG_STOP)) {
+ 			/* sleep 1ms if STOP-instruction is executed
+ 			 * but only if we have free frametime left to prevent slowdown
+@@ -5085,6 +5099,12 @@
+ 
+ 		if (regs.halted) {
+ 			cpu_halt (regs.halted);
++#ifdef __LIBRETRO__
++			if (libretro_frame_end) {
++				libretro_frame_end = false;
++				return 0;
++			}
++#endif
+ 			continue;
+ 		}
+ #if 0
+@@ -5109,6 +5129,10 @@
+ #if 0
+ 		}
+ #endif
++#ifdef __LIBRETRO__
++		/* The last frame ended in the STOP state. */
++		if (!(regs.spcflags & SPCFLAG_STOP) || !do_specialties (0))
++#endif
+ 		run_func ();
+ 		unset_special (SPCFLAG_BRK | SPCFLAG_MODE_CHANGE);
+ 

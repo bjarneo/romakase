@@ -366,6 +366,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             const bool cursor_joystick = std::any_of(core.options().begin(), core.options().end(), [](const CoreOption& o) {
                 return o.key.ends_with("_physical_keyboard_pass_through");
             });
+            // VICE and PUAE leave a port empty until the player names a controller for it.
+            for (unsigned port = 0; port < 4; ++port) core.set_controller_device(port, RETRO_DEVICE_JOYPAD);
             input.set_computer(cursor_joystick, [&core](bool down, unsigned key, uint16_t modifiers) {
                 core.key_event(down, key, modifiers);
             });

@@ -33,3 +33,4 @@ ttf-jetbrains-mono terminus-font
 
 # Local [romakase] repo (packages/)
 romakase-ui romakase-configgen romakase-theme romakase-games
+libretro-dosbox-pure libretro-vice-x64 libretro-puae2021

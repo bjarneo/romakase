@@ -1,0 +1,27 @@
+# DOS core. Arch Linux has no package of it.
+
+pkgname=libretro-dosbox-pure
+_commit=e39497e7c2a32c67c26e6598dd14f6d58c384bfd
+pkgver=20261105.175926.ge39497e7c2a3
+pkgrel=1
+pkgdesc="MS-DOS libretro core"
+arch=('x86_64' 'aarch64')
+url="https://github.com/libretro/dosbox-pure"
+license=('GPL-2.0-or-later')
+groups=('libretro')
+depends=('glibc' 'libgcc' 'libstdc++')
+options=('!debug' '!lto')
+source=("${pkgname}-${_commit}.tar.gz::${url}/archive/${_commit}.tar.gz")
+sha256sums=('2ab3a532739450563a93e5cb833cfdff72c2aedb9aa8fe543694d1fd1dfc188c')
+
+build() {
+  # The makefile ignores CFLAGS. It finds the page size on ARM only when
+  # MAKE_CPUFLAGS is empty. The H700 kernel has pages of 4096 bytes.
+  local cpuflags="-march=x86-64 -mtune=generic"
+  [[ "$CARCH" == aarch64 ]] && cpuflags="-march=armv8-a+crc -mtune=cortex-a53 -DPAGESIZE=4096"
+  make -C "dosbox-pure-${_commit}" platform=unix MAKE_CPUFLAGS="$cpuflags"
+}
+
+package() {
+  install -Dm 644 "dosbox-pure-${_commit}/dosbox_pure_libretro.so" -t "${pkgdir}/usr/lib/libretro/"
+}
