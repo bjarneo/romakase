@@ -5,7 +5,7 @@
 <p align="center"><b>An immutable retro gaming OS for PCs and Anbernic H700 handhelds.</b></p>
 
 <p align="center">
-  <a href="docs/romakase.mp4?raw=1">Watch the 30-second promo</a> ·
+  <a href="docs/romakase.mp4?raw=1">Watch the 60-second promo</a> ·
   <a href="https://bjarneo.github.io/romakase/">Website</a> ·
   <a href="https://github.com/bjarneo/romakase/releases/latest">Latest release</a> ·
   <a href="https://x.com/iamdothash">@iamdothash on X</a>
