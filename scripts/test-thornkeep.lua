@@ -427,7 +427,8 @@ do
   e.hold='rear' go(1) check('a pose stays',a.pose.act=='rear' and a.pose.k==1) e.hold=nil go(.3) check('the pose ends',not a.pose.act)
   e.air=60 go(.5) check('in the air',a.pose.air==1 and a.pose.pace==0) local beat=a.step go(.2) check('the wings beat',a.step~=beat)
   e.glide,e.bank=1,-1 go(1.5) check('a glide',a.pose.glide==1 and a.pose.bank==-1) G.act(e,'roar',1) go(.4) check('a movement in the air',a.pose.act=='roar' and a.pose.air==1)
-  e.air=nil go(1) check('back on the ground',a.pose.air==0) check('most',most==1)
+  e.air=nil go(1) check('back on the ground',a.pose.air==0)
+  local old=a.key e.extra=3 go(1/60) check('a new state needs a new picture',a.key~=old and a.pose.extra==3) e.extra=nil go(.1) check('most',most==1)
   -- The rider and the mount share one list. A movement that the rider does not know belongs to the mount.
   local own=Models.human.acts Models.human.acts={'roar'}
   local pair=Models.look('human',{mount={model='trial'}}) Models.human.acts=own

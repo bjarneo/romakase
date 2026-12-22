@@ -258,6 +258,9 @@ function M.update(e,look,now,detail)
   p.step,p.pace,p.run,p.time=step/192,pace/12,run/8,time/16
   p.fall,p.low,p.fly,p.cast,p.roll,p.trail=fall/24,crouch/6,fly and true or false,a.spell,roll,0
   p.act,p.u,p.k,p.air,p.glide,p.bank=nil,0,0,0,0,0
+  -- A body with a state of its own, such as lost heads, keeps it in e.extra. A change needs a new picture.
+  local changed=e.extra~=a.extra
+  p.extra,a.extra=e.extra,e.extra
   local moves=a.air>0 and a.air<1
   if a.act then
     -- The key has no room for all numbers at once, so a movement takes the places of numbers that it does not need.
@@ -289,7 +292,7 @@ function M.update(e,look,now,detail)
     p.wind,p.hit,p.follow=w/14,h/14,f/14
     -- The key uses all 53 bits of a number.
     a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
-    if a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
+    if changed or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
   end
   return a
 end
