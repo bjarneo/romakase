@@ -232,6 +232,17 @@ bool RomakaseUi::system_enabled(const char* key) const {
     return value.empty() || value == "1" || value == "true" || value == "yes" || value == "on";
 }
 
+// The game menu and Web Drop write the same file, so an old copy here would delete their changes.
+void RomakaseUi::save_setting(const std::string& scope, const std::string& game, const std::string& key,
+                              const std::string& value) {
+    conf_.load(paths_.conf_path);
+    if (value.empty()) conf_.remove(scope, game, key);
+    else conf_.set(scope, game, key, value);
+    if (conf_.save(paths_.conf_path)) return;
+    std::lock_guard<std::mutex> lock(async_mutex_);
+    pending_toast_ = "Could not save romakase.conf";
+}
+
 void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
     conf_.load(paths_.conf_path);
 
@@ -387,6 +398,7 @@ void RomakaseUi::open_menu() {
     menu_open_ = true;
     menu_page_ = MenuPage::Main;
     confirm_armed_ = false;
+    conf_.load(paths_.conf_path);
     volume_pct_ = read_volume_percent();
     refresh_access();
     load_update_state();
@@ -411,15 +423,21 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.clear();
     menu_rows_.push_back(MenuRowKind::Scheme);
     menu_rows_.push_back(MenuRowKind::Music);
-    if (!systems_.empty() && systems_[selected_sys_].def.id != "recent") {
+    // The list of recent games has no system of its own. The scope then follows the selected game.
+    if (!systems_.empty() && (systems_[selected_sys_].def.id != "recent" || menu_scope_ != MenuScope::Global ||
+                              (view_ == ViewMode::Gamelist && !filtered_games_.empty()))) {
         menu_rows_.push_back(MenuRowKind::Scope);
     }
-    menu_rows_.push_back(MenuRowKind::Shader);
-    menu_rows_.push_back(MenuRowKind::Scaling);
-    menu_rows_.push_back(MenuRowKind::Aspect);
-    menu_rows_.push_back(MenuRowKind::Runahead);
-    menu_rows_.push_back(MenuRowKind::Rewind);
-    menu_rows_.push_back(MenuRowKind::Autosave);
+    // A .love game draws its own picture and saves its own progress, so only the frame rate applies to it.
+    if (!scope_has_love_games()) {
+        menu_rows_.push_back(MenuRowKind::Shader);
+        menu_rows_.push_back(MenuRowKind::Scaling);
+        menu_rows_.push_back(MenuRowKind::Aspect);
+        // Run-ahead needs a software core. The N64 core draws with the GPU.
+        if (current_scope_name() != "n64") menu_rows_.push_back(MenuRowKind::Runahead);
+        menu_rows_.push_back(MenuRowKind::Rewind);
+        menu_rows_.push_back(MenuRowKind::Autosave);
+    }
     menu_rows_.push_back(MenuRowKind::ShowFps);
     if (volume_pct_ >= 0) menu_rows_.push_back(MenuRowKind::Volume);
     menu_rows_.push_back(MenuRowKind::Wifi);
@@ -451,6 +469,22 @@ std::string RomakaseUi::current_scope_game() const {
     return systems_[selected_sys_].games[filtered_games_[selected_filtered_pos_]].filename;
 }
 
+bool RomakaseUi::scope_has_love_games() const {
+    const std::string scope = current_scope_name();
+    for (const auto& def : all_systems()) {
+        if (def.id == scope) return def.default_core == "love";
+    }
+    return false;
+}
+
+// The value that applies while the scope of the menu has no value of its own.
+std::string RomakaseUi::inherited_setting(const std::string& key) const {
+    std::string value;
+    if (menu_scope_ == MenuScope::Game) value = conf_.get(current_scope_name(), "", key);
+    if (value.empty() && menu_scope_ != MenuScope::Global) value = conf_.get("global", "", key);
+    return value;
+}
+
 static std::string cycle_list(const std::vector<std::string>& opts, const std::string& cur, int dir) {
     int idx = 0;
     for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
@@ -466,15 +500,13 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
 
     if (kind == MenuRowKind::Scheme) {
         scheme_idx_ = wrap_index(scheme_idx_ + dir, static_cast<int>(all_schemes().size()));
-        conf_.set("ui", "", "scheme", scheme().id);
-        conf_.save(paths_.conf_path);
+        save_setting("ui", "", "scheme", scheme().id);
         return;
     }
     if (kind == MenuRowKind::Music) {
         music_enabled_ = !music_enabled_;
         audio_.set_enabled(music_enabled_);
-        conf_.set("ui", "", "music", music_enabled_ ? "on" : "off");
-        conf_.save(paths_.conf_path);
+        save_setting("ui", "", "music", music_enabled_ ? "on" : "off");
         return;
     }
     if (kind == MenuRowKind::Scope) {
@@ -482,6 +514,7 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
         int count = has_game ? 3 : 2;
         int cur = static_cast<int>(menu_scope_);
         menu_scope_ = static_cast<MenuScope>(wrap_index(cur + dir, count));
+        build_menu_rows();
         return;
     }
     if (kind == MenuRowKind::Volume) {
@@ -508,9 +541,7 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
     }
 
     std::string next = cycle_list(opts, conf_.get(scope, game, key), dir);
-    if (next.empty()) conf_.remove(scope, game, key);
-    else conf_.set(scope, game, key, next);
-    conf_.save(paths_.conf_path);
+    save_setting(scope, game, key, next);
 }
 
 std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
@@ -540,15 +571,20 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
 }
 
 std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
-    auto fmt_opt = [](const std::string& v) -> std::string {
-        if (v.empty()) return "default";
+    std::string scope = current_scope_name();
+    std::string game = current_scope_game();
+
+    auto on_off = [](const std::string& v) -> std::string {
         if (v == "true") return "on";
         if (v == "false") return "off";
         return v;
     };
-
-    std::string scope = current_scope_name();
-    std::string game = current_scope_game();
+    auto setting = [&](const char* key) -> std::string {
+        const std::string own = conf_.get(scope, game, key);
+        if (!own.empty()) return on_off(own);
+        const std::string inherited = inherited_setting(key);
+        return inherited.empty() ? "default" : "default (" + on_off(inherited) + ")";
+    };
 
     switch (kind) {
         case MenuRowKind::Scheme:    return scheme().label;
@@ -557,13 +593,13 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
             if (menu_scope_ == MenuScope::Global) return "All systems";
             if (menu_scope_ == MenuScope::System) return "System: " + scope;
             return "This game";
-        case MenuRowKind::Shader:    return fmt_opt(conf_.get(scope, game, "shader"));
-        case MenuRowKind::Scaling:   return fmt_opt(conf_.get(scope, game, "scaling"));
-        case MenuRowKind::Aspect:    return fmt_opt(conf_.get(scope, game, "aspect"));
-        case MenuRowKind::Runahead:  return fmt_opt(conf_.get(scope, game, "runahead"));
-        case MenuRowKind::Rewind:    return fmt_opt(conf_.get(scope, game, "rewind"));
-        case MenuRowKind::Autosave:  return fmt_opt(conf_.get(scope, game, "autosave"));
-        case MenuRowKind::ShowFps:   return fmt_opt(conf_.get(scope, game, "show_fps"));
+        case MenuRowKind::Shader:    return setting("shader");
+        case MenuRowKind::Scaling:   return setting("scaling");
+        case MenuRowKind::Aspect:    return setting("aspect");
+        case MenuRowKind::Runahead:  return setting("runahead");
+        case MenuRowKind::Rewind:    return setting("rewind");
+        case MenuRowKind::Autosave:  return setting("autosave");
+        case MenuRowKind::ShowFps:   return setting("show_fps");
         case MenuRowKind::Volume:    return std::to_string(volume_pct_) + "%";
         case MenuRowKind::Wifi:      return "Networks >";
         case MenuRowKind::Bluetooth: return "Devices >";
@@ -809,8 +845,7 @@ void RomakaseUi::handle_access_action(Action act) {
         return;
     }
     const char* key = row == AccessRow::Ssh ? "ssh.enabled" : "webdrop.enabled";
-    conf_.set("system", "", key, system_enabled(key) ? "0" : "1");
-    conf_.save(paths_.conf_path);
+    save_setting("system", "", key, system_enabled(key) ? "0" : "1");
     audio_.play_sfx(SfxKind::Move);
     start_apply_settings();
 }
@@ -2783,7 +2818,7 @@ void RomakaseUi::render_menu_overlay() {
             MenuRowKind kind = menu_rows_[static_cast<size_t>(i)];
             bool focused = (i == menu_cursor_);
 
-            if (kind == MenuRowKind::Scope || (kind == MenuRowKind::Shader && i == 2) ||
+            if (kind == MenuRowKind::Scope || (i == 2 && kind <= MenuRowKind::ShowFps) ||
                 kind == MenuRowKind::Reboot || kind == MenuRowKind::Volume ||
                 (kind == MenuRowKind::Wifi && i > 0 && menu_rows_[static_cast<size_t>(i - 1)] != MenuRowKind::Volume)) {
                 renderer_.draw_rect(panel_x + 36, row_y + 7, panel_w - 72, 2, sc.muted);

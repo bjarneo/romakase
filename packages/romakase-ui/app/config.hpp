@@ -33,6 +33,9 @@ const std::vector<Scheme>& all_schemes();
 int find_scheme_index(const std::string& id);
 const std::vector<SystemDef>& all_systems();
 
+// The position of the '=' after the key of a romakase.conf line. The name of a game can contain a '=' too.
+size_t conf_separator(const std::string& line);
+
 class RomakaseConf {
 public:
     bool load(const std::string& path);

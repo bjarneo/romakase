@@ -102,6 +102,11 @@ private:
     void refresh_qr();
     void refresh_access();
     bool system_enabled(const char* key) const;
+    // Reads romakase.conf again, changes one value and saves it. An empty value goes back to the default.
+    void save_setting(const std::string& scope, const std::string& game, const std::string& key,
+                      const std::string& value);
+    std::string inherited_setting(const std::string& key) const;
+    bool scope_has_love_games() const;
     void load_update_state();
     void poll_update(double now_sec);
     void start_update_job(std::function<SystemUpdate(std::stop_token)> job);

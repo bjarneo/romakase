@@ -441,8 +441,13 @@ wifi.key=secret
 | `hotkeys.<action>` | button name | see [Controls](#controls) |
 | `core_opt.<option>` | any value | libretro core option |
 
-Game settings apply the next time a game starts. These system keys apply at
-the next boot:
+Game settings apply the next time a game starts. A `.love` game draws its own
+picture and saves its own progress, so only `show_fps` applies to it. The
+settings menu hides the other keys for the Romakase system.
+
+**Save settings** in the Game Menu saves only the settings that you changed.
+
+These system keys apply at the next boot:
 
 | Key | Default | Meaning |
 |---|---|---|

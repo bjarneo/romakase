@@ -9,6 +9,7 @@
 #include "libretro_core.hpp"
 #include "types.hpp"
 
+#include <set>
 #include <string>
 #include <vector>
 
@@ -91,6 +92,7 @@ private:
     void cycle_row(RowKind kind, int dir, PauseMenuResult& out);
     void activate_row(RowKind kind, PauseMenuResult& out);
     void persist_settings(bool per_game, PauseMenuResult& out);
+    void persist_core_option(const std::string& key, const std::string& value);
 
     void draw_focus_bar(float panel_x, float y, float w, float h);
     void render_main_page(float panel_x, float panel_w);
@@ -118,6 +120,7 @@ private:
     int slot_ = 0;
     int volume_pct_ = -1;
     bool save_per_game_ = false;
+    std::set<RowKind> changed_; // The settings that the player changed in this session.
     bool restart_armed_ = false;
 
     std::vector<size_t> visible_opt_indices_;

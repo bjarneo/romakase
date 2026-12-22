@@ -125,12 +125,8 @@ void PauseMenu::rebuild_rows() {
     rows_.push_back(RowKind::Scaling);
     rows_.push_back(RowKind::Aspect);
     rows_.push_back(RowKind::Smooth);
-    if (!core_.hw_render_enabled() && core_.serialize_size() > 0) {
-        rows_.push_back(RowKind::Runahead);
-    }
-    if (core_.serialize_size() > 0) {
-        rows_.push_back(RowKind::Rewind);
-    }
+    if (states_.can_runahead()) rows_.push_back(RowKind::Runahead);
+    if (states_.can_rewind()) rows_.push_back(RowKind::Rewind);
     rows_.push_back(RowKind::ShowFps);
     if (volume_pct_ >= 0) {
         rows_.push_back(RowKind::Volume);
@@ -242,6 +238,7 @@ std::string PauseMenu::row_value(RowKind kind) const {
 
 void PauseMenu::cycle_row(RowKind kind, int dir, PauseMenuResult& out) {
     restart_armed_ = false;
+    if (kind >= RowKind::Shader && kind <= RowKind::ShowFps) changed_.insert(kind);
     switch (kind) {
         case RowKind::StateSlot:
         case RowKind::SaveState:
@@ -299,22 +296,47 @@ void PauseMenu::cycle_row(RowKind kind, int dir, PauseMenuResult& out) {
 }
 
 void PauseMenu::persist_settings(bool per_game, PauseMenuResult& out) {
+    if (changed_.empty()) {
+        out.toast = "Change a setting first";
+        return;
+    }
+    // Save only what the player changed. Each other value would hide a later change for all systems.
     RomakaseConf conf;
     conf.load(cfg_.conf_path);
-    const std::string game = per_game ? cfg_.rom_filename : "";
-    conf.set(cfg_.system_id, game, "shader", cfg_.shader);
-    conf.set(cfg_.system_id, game, "scaling", cfg_.scaling);
-    conf.set(cfg_.system_id, game, "aspect", cfg_.aspect);
-    conf.set(cfg_.system_id, game, "smooth", cfg_.smooth ? "true" : "false");
-    conf.set(cfg_.system_id, game, "runahead", std::to_string(cfg_.runahead));
-    conf.set(cfg_.system_id, game, "rewind", cfg_.rewind ? "true" : "false");
-    conf.set(cfg_.system_id, game, "show_fps", cfg_.show_fps ? "true" : "false");
+    for (const RowKind kind : changed_) {
+        std::string key, value;
+        switch (kind) {
+            case RowKind::Shader:   key = "shader";   value = cfg_.shader; break;
+            case RowKind::Scaling:  key = "scaling";  value = cfg_.scaling; break;
+            case RowKind::Aspect:   key = "aspect";   value = cfg_.aspect; break;
+            case RowKind::Smooth:   key = "smooth";   value = cfg_.smooth ? "true" : "false"; break;
+            case RowKind::Runahead: key = "runahead"; value = std::to_string(cfg_.runahead); break;
+            case RowKind::Rewind:   key = "rewind";   value = cfg_.rewind ? "true" : "false"; break;
+            case RowKind::ShowFps:  key = "show_fps"; value = cfg_.show_fps ? "true" : "false"; break;
+            default: continue;
+        }
+        conf.set(cfg_.system_id, per_game ? cfg_.rom_filename : "", key, value);
+        // An older value for this game would hide the new value for the system.
+        if (!per_game) conf.remove(cfg_.system_id, cfg_.rom_filename, key);
+    }
     if (conf.save(cfg_.conf_path)) {
         out.toast = per_game ? "Saved settings for this game"
                              : ("Saved settings for " + cfg_.system_id);
     } else {
         out.toast = "Could not save romakase.conf";
     }
+}
+
+// The core reads its own file of options last, except for the options that defaults.yml or romakase.conf sets.
+// Save a change to one of those in romakase.conf, or the next start loses it.
+void PauseMenu::persist_core_option(const std::string& key, const std::string& value) {
+    if (!cfg_.core_options.count(key)) return;
+    RomakaseConf conf;
+    conf.load(cfg_.conf_path);
+    const std::string name = "core_opt." + key;
+    const bool for_game = !conf.get(cfg_.system_id, cfg_.rom_filename, name).empty();
+    conf.set(cfg_.system_id, for_game ? cfg_.rom_filename : "", name, value);
+    conf.save(cfg_.conf_path);
 }
 
 void PauseMenu::activate_row(RowKind kind, PauseMenuResult& out) {
@@ -432,6 +454,7 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
                         int nxt_i = wrap_idx(cur_i + dir, static_cast<int>(opt.values.size()));
                         if (core_.set_option_value(opt.key, opt.values[static_cast<size_t>(nxt_i)].first)) {
                             core_.save_core_options();
+                            persist_core_option(opt.key, opt.values[static_cast<size_t>(nxt_i)].first);
                             rebuild_visible_options();
                         }
                     }

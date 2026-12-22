@@ -46,6 +46,8 @@ public:
     void rewind_capture();
     bool rewind_pop();
     bool rewind_enabled() const { return rewind_enabled_; }
+    bool can_rewind() const;   // The state of the core is small enough for the buffer.
+    bool can_runahead() const; // The same for run-ahead, which needs a software core.
     size_t rewind_depth() const { return rewind_deltas_.size(); }
 
     // Single-instance run-ahead (zero per-frame heap allocation)

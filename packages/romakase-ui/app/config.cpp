@@ -148,6 +148,14 @@ const std::vector<SystemDef>& all_systems() {
     return kSystems;
 }
 
+size_t conf_separator(const std::string& line) {
+    const size_t eq = line.find('=');
+    const size_t game = line.find("[\"");
+    if (game == std::string::npos || game > eq) return eq;
+    const size_t end = line.find("\"].", game + 2);
+    return end == std::string::npos ? eq : line.find('=', end);
+}
+
 static std::string trim(const std::string& s) {
     size_t a = 0;
     while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
@@ -159,7 +167,7 @@ static std::string trim(const std::string& s) {
 static bool split_conf_line(const std::string& raw, std::string& out_key, std::string& out_val) {
     std::string line = trim(raw);
     if (line.empty() || line[0] == '#') return false;
-    size_t eq = line.find('=');
+    size_t eq = conf_separator(line);
     if (eq == std::string::npos) return false;
     out_key = trim(line.substr(0, eq));
     out_val = trim(line.substr(eq + 1));

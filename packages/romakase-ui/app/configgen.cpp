@@ -1,7 +1,9 @@
 #include "configgen.hpp"
+#include "config.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -204,7 +206,7 @@ void load_user_conf(const std::string& path,
     while (std::getline(in, raw)) {
         std::string line = trim(raw);
         if (line.empty() || line[0] == '#') continue;
-        size_t eq = line.find('=');
+        size_t eq = conf_separator(line);
         if (eq == std::string::npos) continue;
         std::string lhs = trim(line.substr(0, eq));
         std::string val = unquote(line.substr(eq + 1));

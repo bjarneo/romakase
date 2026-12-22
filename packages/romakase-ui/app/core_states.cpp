@@ -405,14 +405,19 @@ bool CoreStates::decode_xor_rle(std::vector<uint8_t>& state, const std::vector<u
     return true;
 }
 
+bool CoreStates::can_rewind() const {
+    const size_t sz = core_ ? core_->serialize_size() : 0;
+    return sz > 0 && sz <= kMaxRewindStateBytes;
+}
+
+bool CoreStates::can_runahead() const {
+    const size_t sz = core_ && !core_->hw_render_enabled() ? core_->serialize_size() : 0;
+    return sz > 0 && sz <= kMaxRunaheadStateBytes;
+}
+
 void CoreStates::rewind_init(size_t budget_mb) {
     rewind_clear();
-    if (!core_) return;
-    size_t sz = core_->serialize_size();
-    if (sz == 0 || sz > kMaxRewindStateBytes) {
-        rewind_enabled_ = false;
-        return;
-    }
+    if (!can_rewind()) return;
     rewind_budget_bytes_ = std::max<size_t>(8, budget_mb) * 1024 * 1024;
     rewind_enabled_ = true;
 }
