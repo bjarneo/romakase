@@ -57,7 +57,7 @@ function R.load()
   verts=ffi.cast('tk_vertex*',data:getFFIPointer())
   -- LÖVE sends a whole stream buffer at each change, so a small scene uses a small mesh.
   meshes={}
-  for k,count in ipairs{1000,2200,MAXQ} do
+  for k,count in ipairs{1000,2200,3200,MAXQ} do
     local map=ffi.new('uint16_t[?]',count*6)
     for q=0,count-1 do local b,i=q*4,q*6 map[i],map[i+1],map[i+2],map[i+3],map[i+4],map[i+5]=b,b+1,b+2,b,b+2,b+3 end
     local mesh=g.newMesh(count*4,'triangles','stream')
