@@ -827,6 +827,11 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         battery_pct_ = read_battery_percent(battery_charging_);
     }
 
+    if (volume_osd_.poll(now_sec)) {
+        volume_pct_ = volume_osd_.percent();
+        last_activity_ = now_sec;
+    }
+
     {
         std::lock_guard<std::mutex> lock(async_mutex_);
         if (pending_ip_) {
@@ -1044,6 +1049,7 @@ void RomakaseUi::on_game_returned(const LaunchRequest& req) {
     state_.record_play(req.system_id, req.rom_filename, now_epoch);
     state_.save(paths_.state_path);
     state_dirty_ = false;
+    volume_osd_.sync(); // Ignore the presses during the game.
     rescan_library();
 }
 
@@ -1076,6 +1082,11 @@ void RomakaseUi::render(double now_sec) {
         renderer_.draw_rect(0.0f, 0.0f, renderer_.vw(), GlRenderer::VH,
                             Color{0.0f, 0.0f, 0.0f, screensaver_dim_});
     }
+    // On compact screens the wordmark and the status fill the top bar, so the level goes below them.
+    const bool top = renderer_.vw() >= kWideMin || menu_open_ || search_open_;
+    const bool toast = !toast_text_.empty() && now_sec < toast_until_;
+    const float below = toast ? 186.0f : view_ == ViewMode::System ? 152.0f : 118.0f;
+    volume_osd_.render(renderer_, fonts_, scheme(), now_sec, top ? 24.0f : below);
 }
 
 void RomakaseUi::render_top_bar() {

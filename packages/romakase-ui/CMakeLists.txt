@@ -40,6 +40,7 @@ add_executable(romakase-ui
     app/player.cpp
     app/qr.cpp
     app/ui.cpp
+    app/volume_osd.cpp
     app/webdrop.cpp
 )
 

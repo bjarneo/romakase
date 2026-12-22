@@ -10,6 +10,7 @@
 #include "net_bt.hpp"
 #include "qr.hpp"
 #include "types.hpp"
+#include "volume_osd.hpp"
 
 #include <atomic>
 #include <initializer_list>
@@ -168,6 +169,7 @@ private:
     int menu_cursor_ = 0;
     MenuScope menu_scope_ = MenuScope::Global;
     int volume_pct_ = -1;
+    VolumeOsd volume_osd_;
     std::string lan_ip_;
     std::string mdns_host_ = "romakase.local";
     QrCode webdrop_qr_;

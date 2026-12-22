@@ -9,6 +9,7 @@
 #include "gl_renderer.hpp"
 #include "libretro_core.hpp"
 #include "pause_menu.hpp"
+#include "volume_osd.hpp"
 
 #include <SDL2/SDL.h>
 #include <algorithm>
@@ -362,6 +363,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         }
 
         PauseMenu pause_menu(cfg, core, states, ui_renderer, fonts);
+        VolumeOsd volume_osd;
         const Scheme& active_scheme = all_schemes()[static_cast<size_t>(find_scheme_index(cfg.scheme_id))];
 
         // Display & pacing setup
@@ -395,7 +397,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             const bool need_menu = pause_menu.anim() > 0.005f;
             const bool need_toast = (!toast_text.empty() && now_sec < toast_until);
             const bool need_badge = (paused && !pause_menu.is_open()) || fast_forward || rewinding;
-            if (!need_menu && !need_toast && !need_badge && !cfg.show_fps) return;
+            const bool need_volume = volume_osd.visible(now_sec);
+            if (!need_menu && !need_toast && !need_badge && !need_volume && !cfg.show_fps) return;
             if (!ensure_ui()) return;
 
             ui_renderer.begin_overlay(dw, dh);
@@ -443,6 +446,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                                 vw * 0.5f, by + box_h * 0.5f, active_scheme.bright_fg.with_alpha(alpha),
                                 TextAlign::Center);
             }
+
+            volume_osd.render(ui_renderer, fonts, active_scheme, now_sec);
 
             ui_renderer.end_frame();
             video.invalidate_gl_state();
@@ -499,6 +504,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             prev_tick_ns = now_ns;
 
             input.poll(now_sec, hk, menu_actions);
+            if (volume_osd.poll(now_sec)) pause_menu.set_volume(volume_osd.percent());
 
             if (hk.quit) {
                 running = false;
@@ -578,7 +584,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 render_hud(dw, dh, false);
                 SDL_GL_SwapWindow(window);
                 const bool menu_idle = (pause_menu.anim() >= 0.999f) &&
-                                       (toast_text.empty() || now_sec >= toast_until);
+                                       (toast_text.empty() || now_sec >= toast_until) &&
+                                       !volume_osd.visible(now_sec);
                 if (menu_idle) {
                     SDL_WaitEventTimeout(nullptr, 50);
                 } else if (!use_vsync) {
@@ -708,7 +715,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             // Adaptive frame pacing
             if (paused) {
                 const bool pause_idle = (pause_menu.anim() <= 0.005f) &&
-                                        (toast_text.empty() || now_sec >= toast_until);
+                                        (toast_text.empty() || now_sec >= toast_until) &&
+                                        !volume_osd.visible(now_sec);
                 if (pause_idle) {
                     SDL_WaitEventTimeout(nullptr, 64);
                 } else {

@@ -50,6 +50,7 @@ public:
     int active_slot() const { return slot_; }
     void set_active_slot(int slot);
     void refresh_slot_preview();
+    void set_volume(int percent) { volume_pct_ = percent; }
 
     void update(double dt_sec, const std::vector<Action>& actions, PauseMenuResult& out);
     void render(double now_sec);
