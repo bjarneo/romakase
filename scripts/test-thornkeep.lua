@@ -451,4 +451,6 @@ local listed=0 for _,i in ipairs(World.changed) do if World.build[i]==house.buil
 local b=P.buildings[house.build] check('the maps draw the house again',listed>=(b.x1-b.x0+1)*(b.y1-b.y0+1) or #World.changed==0)
 World.load(worldData)
 check('new realm clears the house',World.build[site]==0 and World.floor[site]==0 and World.mapVersion~=version)
+-- The content packs test their own rules.
+dofile('scripts/thornkeep/packs.lua')('test',{G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,hero=function() return h end})
 print(('thornkeep: %d checks passed'):format(passed))

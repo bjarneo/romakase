@@ -69,6 +69,7 @@ local themes={
   sand={'dorian',48,.27,'harp',97,{0,0,3,4,0,6,3,0}},sea={'major',52,.3,'flute',101,{0,3,4,3,0,5,3,4}},deep={'minor',38,.5,'bell',113,{0,0,5,0,3,0,4,0}},battle={'minor',45,.155,'horn',127,{0,0,5,6,0,3,4,4}},shade={'lydian',40,.6,'bell',131,{0,1,0,1,0,1,0,1}}
 }
 local lands={'vale','hills','fen','frost','ash','blight','weald','sand','sea','blight','sea','sea'}
+require('more').each('music',themes,lands)
 local keys={}
 -- Ask the thread for a note the first time. The tune goes on without it until the note is ready.
 local function ring(kind,n,vol)

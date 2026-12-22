@@ -102,6 +102,8 @@ end
 local beats={person={0,.5},[0]={0,.25,.5,.75},{0,.5},{0,.13,.5}}
 -- Cycles of the slow clock in one second.
 local clocks={human=.3,beast=.33,slime=.9,spider=.5,serpent=.55,bat=4.6,bird=.3,ghost=.55,golem=.35,treant=.3,dragon=.8,wisp=.7}
+M.others,M.clocks=others,clocks
+require('more').each('motion',M)
 
 -- State ------------------------------------------------------------------------
 local seed=0

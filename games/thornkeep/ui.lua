@@ -696,7 +696,6 @@ end
 -- The display during play --------------------------------------------------------
 -- The compass rotates the surface map and clips it to the brass rim.
 local mini={center={0,0,0,0}}
-local wall=D.things.wall_timber.id
 -- Draw the tiles from x,y into a block of w by h pixels.
 local function survey(x,y,w,h)
   local data=love.image.newImageData(w,h)
@@ -708,7 +707,7 @@ local function survey(x,y,w,h)
     local c=tones[D.terrain[t]] or tones.water
     local r,v,b=c[1],c[2],c[3]
     local th,house=World.thing[i],World.build[i]
-    if th>=wall then r,v,b=75,65,49
+    if th>0 and D.things[th].wall then r,v,b=75,65,49
     elseif house>0 then
       if P.buildings[house].roof=='slate' then r,v,b=88,94,110 else r,v,b=154,78,50 end
     elseif World.floor[i]>0 then r,v,b=150,137,108
@@ -867,4 +866,7 @@ function U.hud()
   end
   if h.shade and #U.stack==0 then text('You are a shade. Seek an altar or a healer.',U.w/2,30,'b8c8e8','c') end
 end
+U.make=make
+U.kit={rgb=rgb,color=color,width=width,text=text,dark=dark,fit=fit,wrap=wrap,icon=icon,panel=panel,hint=hint,bar=bar,itemRows=itemRows,itemDetail=itemDetail}
+require('more').each('ui',U,U.kit)
 return U

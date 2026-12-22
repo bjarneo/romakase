@@ -70,6 +70,7 @@ local function temp()
   return e
 end
 local lamps,lampCount={},0
+local draw                 -- The functions that a pack needs to add pictures to the scene.
 local function lamp(x,y,z,l) lampCount=lampCount+1 local q=lamps[lampCount] or {} lamps[lampCount]=q q.x,q.y,q.z,q.l=x,y,z,l scene.lights[lampCount]=q end
 local bolts={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
 local glow,lantern,fireglow={255,214,160,72},{255,226,170,118},{255,120,50,60}
@@ -86,6 +87,7 @@ local function sortList()
   end
 end
 local function visible(e) local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy return abs(x)<R.w/2+60 and abs(y)<R.h/2+110 end
+draw={push=push,temp=temp,lamp=lamp,visible=visible}
 local cold,briar,hot,float={120,200,255},{120,200,90},{255,90,50},{255,80,70}
 local function follow(dt)
   local h=G.hero
@@ -172,6 +174,7 @@ local function buildScene()
     local ok=M.canBuild(G.placing.plan,x0,y0)
     for y=y0,y0+p.h-1 do for x=x0,x0+p.w-1 do if x==x0 or y==y0 or x==x0+p.w-1 or y==y0+p.h-1 then local e=temp() e.x,e.y,e.z,e.sprite,e.alpha,e.tint=x+.5,y+.5,World.z(x+.5,y+.5),ids.diamond,150,ok and mark or red push(e) end end end
   end
+  G.tell('scene',scene,draw)
   Stage.finish()
   sortList()
   for i=count+1,#list do list[i]=nil end

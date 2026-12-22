@@ -70,6 +70,7 @@ local lands={
   {'clear',5,'cloudy',2,'rain',3,'storm',1},               -- Lantern Isles
   {'clear',5,'cloudy',2,'rain',2,'storm',1}}               -- Pearl Cay
 local towns={1,2,3,4,5,7,8,9}
+require('more').each('sky',S,lands,towns)
 local function fits(land,kind) local l=lands[land] for i=1,#l,2 do if l[i]==kind then return true end end end
 -- Return the land of a region. A dungeon has no weather of its own.
 function S.land(region) return lands[region] and region or towns[region-100] end

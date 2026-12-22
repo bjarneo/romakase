@@ -7,6 +7,7 @@ package.path=dir..'?.lua;'..package.path
 local S,M,D=require 'sculpt',require 'models',require 'defs'
 local floor,sin,cos,pi,min,max,abs,sqrt=math.floor,math.sin,math.cos,math.pi,math.min,math.max,math.abs,math.sqrt
 local ink=0x1a1026
+local packs=dofile('scripts/thornkeep/packs.lua')
 local function hash(a,b,c)
   local n=sin(a*127.1+b*311.7+(c or 0)*74.7)*43758.5453
   return n-floor(n)
@@ -205,6 +206,8 @@ local function terrain()
   liquid('water',{0x214962,0x255c73,0x2e7386,0x428e9c},0x90c8c8)
   liquid('murk',{0x3c4a3e,0x434f40,0x4a5744,0x515e48},0x6f7d58,{9,0x8fa05a})
   liquid('lava',{0x9a2a1e,0xc23f20,0xe25a24,0xf4802c},0xffd45a,{8,0xffef9a})
+  -- The content packs add their terrain, one texture for each name in D.terrain.
+  packs('ground',{D=D,texture=texture,tiles=tiles,tones=tones,lattice=lattice,scatter=scatter,tufts=tufts,leaves=leaves,pebbles=pebbles,cracks=cracks,liquid=liquid,hash=hash,mix=mix,mul=mul,N=N})
 end
 terrain()
 
@@ -265,6 +268,7 @@ floorTiles('cave',function(x,y,gx,gy) return hash(gx%64,gy%32,8)>.97 and 0x7d748
 local miref=tones({0x3c4238,0x464c3c,0x505442,0x4a4a3e},151)
 floorTiles('mire',function(x,y,gx,gy) return hash(gx%64,gy%32,9)>.965 and 0x78864e or miref(x,y,gx,gy) end)
 floorTiles('field',function(x,y) local v=x*3%1 return v<.3 and 0x5e4230 or v<.45 and 0x6d4d37 or mix(0x7d5a3e,0x8c6848,grain(x,y)) end)
+packs('floors',{D=D,floorTiles=floorTiles,boards=boards,slabs=slabs,tones=tones,grain=grain,hash=hash,mix=mix,mul=mul})
 
 -- Wall blocks. Each face gets its colour from u, v and the side.
 local WH=D.WALL
@@ -306,6 +310,7 @@ local styles={
   keepwall={face=brickwork(0x4a4164,0x5c5278,0x292240,8,6,0x7a2a4a),top=0x6d628a},
   palisade={face=function(u,v) local k=u%5 if k==0 then return 0x3a261c end return ({0xa87a4c,0x96683f,0x845a36,0x70492c})[k] end,top=0x8a6038}
 }
+packs('walls',{D=D,styles=styles,brickwork=brickwork,rough=rough,hash=hash,mix=mix,mul=mul,WH=WH})
 -- Large coping stones cap the town walls. Stagger the smaller courses below them.
 local masonry=brickwork(0x715951,0xb2a08f,0x382b28,15,9,0x535834)
 local function stoneBlock()
@@ -510,6 +515,7 @@ local roofs={
   adobe=function(u,h,l) return h*2%1<.1 and mul(0xb08a58,l) or mul(mix(0xd2ac72,0xe0bc82,hash(floor(u*12),floor(h*9),4)),l) end,
   dark=shingles(0x342939,0x605469)
 }
+packs('roofs',{D=D,roofs=roofs,shingles=shingles,hash=hash,mix=mix,mul=mul})
 for _,name in ipairs(D.roofs) do
   local fn=roofs[name]
   for bits=0,15 do
@@ -999,6 +1005,9 @@ rune('spark',0xffe27a,function(s,l) l(2,6,-2,1) l(-2,1,2,-1) l(2,-1,-2,-6) end) 
 rune('ember',0xff7a2a,function(s,l) l(0,-5,-3,0,1.6) l(-3,0,0,6,1.2) l(0,-5,3,-1,1.6) l(3,-1,1,3) end) rune('venom',0x9ae05a,function(s,l) l(0,6,0,0,1) ball(s,1,0,-2,3.4,0x9ae05a,true) end) rune('swift',0x7af0e8,function(s,l) for i=-1,1 do l(-5,i*3.4,3+i,i*3.4,.8) end l(3,0,6,0,1.2) end) rune('cure',0xf8e07a,function(s,l) l(-4,-1,-1,-4,1.2) l(-1,-4,5,4,1.2) end)
 rune('blink',0xc89aff,function(s,l) l(-5,-4,-1,-4) l(1,4,5,4) l(-3,-4,-3,1,.8) l(3,4,3,-1,.8) l(-2,1,2,-1,.6) end) rune('thorns',0x6acc5a,function(s,l) l(-5,-5,5,5) l(-2,-2,-4,2) l(1,1,4,-1) l(-3,5,2,-5) end) rune('homeward',0xffc060,function(s,l) l(-5,0,0,5) l(0,5,5,0) l(-3.4,0,-3.4,-5) l(3.4,0,3.4,-5) l(-3.4,-5,3.4,-5) end) rune('bind',0xffc93c,function(s,l) l(0,6,0,-1) l(-4,-1,4,-1) l(-4,-1,0,-6) l(4,-1,0,-6) end)
 rune('storm',0xa0c8ff,function(s,l) l(-5,3,5,3,1.8) l(-1,1,-3,-3) l(-3,-3,0,-3) l(0,-3,-2,-7) l(4,1,2,-4,.8) end) rune('rime',0x9ae8ff,function(s,l) for i=0,2 do local a=i*1.047 l(cos(a)*6,sin(a)*6,-cos(a)*6,-sin(a)*6,.9) end end) rune('wisp',0xc8f4ff,function(s,l) ball(s,1,0,1,3.4,0xc8f4ff,true) l(-2,-2,-4,-6,1.2) l(1,-3,0,-6,1) end) rune('archway',0xffab3a,function(s,l) for i=0,7 do local a=i*.449 local b=(i+1)*.449 if i<7 then l(cos(a)*4.6,sin(a)*4.6,cos(b)*4.6,sin(b)*4.6) end end l(-4.6,0,-4.6,-5) l(4.6,0,4.6,-5) end)
+
+-- The content packs draw their own sprites and icons.
+packs('art',{S=S,M=M,D=D,keep=keep,put=put,thing=thing,icon=icon,arm=arm,vest=vest,helm=helm,flask=flask,figure=figure,rune=rune,hash=hash,mul=mul,mix=mix,ink=ink,ISO=ISO})
 
 -- Pack the sprites on shelves, tallest first. Equal sprites share one place.
 local AW,AH=2048,2048

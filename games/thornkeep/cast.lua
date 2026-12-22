@@ -90,4 +90,5 @@ add('widow_wind','ghost',{c=0x7a5a9a,hood=0x4a3268,eye=0xff5a8a,claw=0xf0e0ff,cr
 add('white_pike','human',{skin=0xe4ecf8,shirt=0xa8bcd4,legs=0x7a90b0,greave=0xc8d8ec,helm='great',helmc=0xd8e6f8,plume=0x6ac8ff,pauldron=0xd8e6f8,chest=0xd0e0f4,cloak=0x4a7ab0,wide=1.22,arm=1.25,k=1.34,weapon='spear',metal=0xa0e8ff,glow=true,eye=0x6ac8ff},76,80)
 add('ember_fang','dragon',{c=0x4a2430,belly=0xff9a3a,wing=0xf0602a,spike=0xffc060,k=1.12,eye=0xffe14a},120,100)
 add('hollow_king','human',{skin=0x3a3048,shirt=0x3a3450,legs=0x2a2438,greave=0x5a5478,sockets=true,eye=0xff4a6a,helm='crown',helmc=0xe0b030,crownGlow=true,pauldron=0x6a5f8a,chest=0x544c74,cloak=0x7a1a3a,wide=1.3,arm=1.35,k=1.42,weapon='sword',metal=0xff4a6a,glow=true,shield=0x4a3a5a,crest=0xe0b030},84,88)
+require('more').each('cast',add,C)
 return C

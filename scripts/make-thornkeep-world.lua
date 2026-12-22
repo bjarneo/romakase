@@ -613,6 +613,12 @@ for n,d in ipairs(dungeonDefs) do
     end
   end
 end
+-- The content packs build on the finished land. Each one has its own random numbers,
+-- so a change in one pack does not move the places of another.
+dofile('scripts/thornkeep/packs.lua')('world',{D=D,R=R,T=T,F=F,K=K,places=places,rid=rid,hf=hf,terrain=terrain,floors=floors,things=things,region=region,build=build,keepout=keepout,
+  pick=pick,rnd=rnd,at=at,inside=inside,put=put,hash=hash,noise=noise,fbm=fbm,wet=wet,flatten=flatten,building=building,furnish=furnish,person=person,trees=trees,clearing=clearing,
+  spawn=spawn,chest=chest,near=near,arch=arch,route=route,lay=lay,roadPrice=roadPrice,steep=steep,wetTile=wetTile,sites=sites,towns=towns,anchors=anchors},
+  function(i) math.randomseed(7741+i*1009) end)
 -- Walls of old keeps glow at night in towns only. Dungeon halls get standing lights near the stairs.
 for i=0,W*H-1 do height[i]=max(0,min(255,floor(hf[i]+.5))) if wet(i) and i<W*LAND then height[i]=terrain[i]==T.lava and 9 or hf[i]>11 and floor(hf[i]) or 8 end end
 

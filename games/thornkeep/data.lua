@@ -160,4 +160,7 @@ X.houses={
   {name='Manor',w=11,h=10,wall='stone',roof='slate',floor='marble',price=9000,things={{'bed',1,1},{'shelf',2,1},{'chest',4,1},{'chest',5,1},{'hearth',9,1},{'shelf',7,1},{'table',2,8},{'chair',3,8},{'banner',6,1},{'brazier',9,8},{'statue',1,8}},slots={{1,3},{9,3},{9,5},{1,5}}}
 }
 X.stationThings={forge={'forge',450},bench={'bench',250},brew={'cauldron',300},anvil={'altar',800}}
+-- Add a spell to the end of the list.
+local function spell(o) o.n=#X.spells+1 X.spells[o.n],X.spell[o.id]=o,o end
+require('more').each('data',X,{add=add,weapon=weapon,armour=armour,supply=supply,make=make,mob=mob,spell=spell})
 return X

@@ -23,6 +23,7 @@ local specs={
   splash={{'noise',0,0,.3,.4,0,.35}},cast_line={{'noise',0,0,.12,.18,0,.6,'swell'},{'sine',420,300,.1,.2,.2}},bite={{'sine',880,440,.08,.3},{'sine',880,440,.08,.3,.12}},travel={{'sine',220,880,.7,.22},{'sine',330,1320,.7,.15,.05},{'noise',0,0,.7,.14,0,.3,'swell'}}
 }
 S.specs=specs
+require('more').each('voices',specs)
 local noise=1
 local function rand() noise=(noise*16807)%2147483647 return noise/1073741823.5-1 end
 function S.effect(name)

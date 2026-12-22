@@ -59,6 +59,8 @@ function G.findFocus()
       for _,m in ipairs(G.mobs) do if m.def.tame and not m.pet and not m.npc and G.dist(m,h)<2.2 and (m.side=='prey' and not m.angry) then f={kind='tame',label='Tame',mob=m,x=m.x,y=m.y,name=m.name} end end
     end
   end
+  -- A pack offers its own focus here. offer(distance,x,y,item) keeps the best one.
+  G.tell('focus',h,offer,f)
   G.focus=f
 end
 
@@ -358,6 +360,8 @@ function M.use(it)
   local d=X.items[it.id]
   if h.shade then return deny('The dead cannot use that.') end
   if d.slot then M.equip(it) return true end
+  -- An item of a pack can have its own use.
+  if d.use then return d.use(it,h) end
   if d.heal=='bandage' then
     if h.bandage then return false end
     if h.hp>=h.max and not h.poison then return deny('You have no wounds.') end
@@ -663,6 +667,7 @@ function M.pack()
   s.escorts=nil
   local quests={} for _,q in ipairs(h.quests) do if q.kind~='escort' then quests[#quests+1]=q end end
   s.hero.quests=quests
+  G.tell('save',s,h)
   local out={'return '} dump(s,out)
   return table.concat(out)
 end
@@ -696,6 +701,7 @@ function M.unpack(s)
   h.hp,h.mana,h.stam=min(hp,h.max),min(mana,h.maxMana),min(stam,h.maxStam)
   h.z=World.z(h.x,h.y)
   for _,p in ipairs(h.pets) do if p~=h.mountPet then local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) end end
+  G.tell('load',h,s)
   G.jump=true
   G.populate(true) G.visit()
   G.say('Welcome back, '..h.name..'.','ffda48')
@@ -726,4 +732,7 @@ function M.update(dt)
   M.watchEscort()
   if G.time-(G.savedAt or 0)>90 and G.quiet>8 then M.save() end
 end
+-- labels holds the word on button A for each use of a thing, and keep holds the fields of the hero in a save.
+M.kit={labels=labels,keep=keep,hero=hero,pick=pick,deny=deny,work=work,chips=chips}
+require('more').each('deeds',M,M.kit)
 return M

@@ -15,6 +15,10 @@ local function clamp(v,a,b) return v<a and a or v>b and b or v end
 local function dist(a,b) local dx,dy=a.x-b.x,a.y-b.y return sqrt(dx*dx+dy*dy) end
 G.dist=dist
 local hero
+-- Moments of the game. A pack asks for a moment with G.on('kill',fn), and G.tell calls each function in order.
+local calls={}
+function G.on(name,fn) local l=calls[name] if not l then l={} calls[name]=l end l[#l+1]=fn end
+function G.tell(name,...) local l=calls[name] if l then for i=1,#l do l[i](...) end end end
 
 function G.say(s,c) local l=G.log l[#l+1]={s,G.time,c or 'fff8df'} if #l>60 then table.remove(l,1) end end
 function G.float(e,s,c) G.floats[#G.floats+1]={dx=(#G.floats%3-1)*11,x=e.x,y=e.y,z=(e.z or 0)+30+(e.tall or 0),s=tostring(s),c=c or 'fff8df',t=0} if #G.floats>40 then table.remove(G.floats,1) end end
@@ -224,6 +228,7 @@ function G.new(calling,style)
   hero.z=World.z(hero.x,hero.y)
   G.say('Welcome to Rowanmere, '..hero.name..'.','ffda48')
   G.say('The Warden waits in the hall, north of the fountain.')
+  G.tell('new',hero)
   G.visit()
 end
 
@@ -263,6 +268,7 @@ function G.visit()
   hero.found=hero.found or {}
   for i,d in ipairs(P.dungeons) do if not hero.found[i] and (d.ex-hero.x)^2+(d.ey-hero.y)^2<120 then hero.found[i]=true G.say('You found '..d.name..'.','ffda48') end end
   for i,a in ipairs(P.arches) do if not hero.arches[i] and (a.x-hero.x)^2+(a.y-hero.y)^2<30 then hero.arches[i]=true G.say('The '..a.name..' now knows you.','ffda48') G.sound('rank') end end
+  G.tell('visit',r)
 end
 function G.enter(x,y)
   for i,d in ipairs(P.dungeons) do
@@ -285,6 +291,7 @@ function G.spawn(id,x,y,o)
   if c.ghost then m.alpha=170 end
   if o then for k,v in pairs(o) do m[k]=v end end
   G.mobs[#G.mobs+1]=m
+  G.tell('spawn',m)
   return m
 end
 function G.person(p)
@@ -301,6 +308,8 @@ function G.person(p)
   return m
 end
 function G.drop(m) if m.spawner then m.spawner.alive=max(0,(m.spawner.alive or 0)-1) if m.spawner.alive==0 and not m.killed then m.spawner.ready=nil end end if m.npc then G.live[m.npc]=nil end end
+-- A place with the field on has creatures only while its test is true, such as at night.
+G.gates={night=function() return G.night() end,day=function() return not G.night() end}
 -- Keep creatures and people only near the hero.
 function G.populate(first)
   local hx,hy=hero.x,hero.y
@@ -309,7 +318,7 @@ function G.populate(first)
   for _,s in ipairs(P.spawns) do
     local dx,dy=s.x+.5-hx,s.y+.5-hy
     local d=dx*dx+dy*dy
-    if d<900 and d>(s.lord and first and 2 or lo*lo) and (s.alive or 0)==0 and (not s.ready or s.ready<=G.time) and not (s.lord and (hero.lords or {})[s.k]) and (s.y>=LAND)==under then
+    if d<900 and d>(s.lord and first and 2 or lo*lo) and (s.alive or 0)==0 and (not s.ready or s.ready<=G.time) and not (s.lord and (hero.lords or {})[s.k]) and (s.y>=LAND)==under and (not s.on or G.gates[s.on](s)) then
       s.alive=s.n
       for _=1,s.n do
         local x,y=s.x+.5+(rnd()-.5)*s.r,s.y+.5+(rnd()-.5)*s.r
@@ -374,6 +383,7 @@ function G.kill(m,source)
   if m.escort then for i,q in ipairs(hero.quests) do if q==m.escort then table.remove(hero.quests,i) G.say('You failed to protect '..m.name..'.','ff6a7a') break end end end
   local first
   if mine and m.mob then first=reward(m) end
+  G.tell('kill',m,source,mine,first)
   if m.def.split then for k=-1,1,2 do local x,y=G.place(m.x+k*.7,m.y) G.spawn(m.def.split,x,y,{angry=m.angry}) end end
   -- The body takes over the figure, so the fall starts from the last pose.
   local body={body=true,x=m.x,y=m.y,z=m.z,look=m.look,figure=m.figure,fx=m.fx,fy=m.fy,age=0,drop=m.lift,t=m.def.lord and 600 or 110,name=m.name,items=(m.mob and not m.pet and mine) and G.lootOf(m,first) or {},alpha=m.alpha,tall=-8,lift=0}
@@ -399,6 +409,8 @@ function G.hurt(t,amount,source,o)
     if o.cold then if c.cold then o.cold=o.cold*.2 elseif c.fire then o.cold=o.cold*1.7 end amount=amount+o.cold t.slow=max(t.slow or 0,1.6) end
     if o.holy and c.dead then amount=amount*o.holy end
     if c.stone and o.skill then amount=amount*(o.skill=='hafted' and 1.35 or .8) end
+    -- A creature can have a rule of its own, such as a weakness to light.
+    if c.harm then amount=c.harm(t,amount,source,o) end
   else amount=amount+(o.fire or 0)+(o.cold or 0) if o.cold then hero.slow=max(hero.slow or 0,1.2) end end
   if isHero then
     if hero.block>0 and not o.magic and source and hero.cool<=.2 then
@@ -941,6 +953,8 @@ function G.updateMob(m,dt)
   G.poisonTick(m,dt)
   if m.dead then return end
   if m.stun>0 then m.wind=nil return end
+  -- A creature with a behaviour of its own returns true when this frame needs nothing more.
+  if c.update and c.update(m,dt) then return end
   -- Finish a swing that has started.
   if m.wind then
     m.wind=m.wind-dt
@@ -1100,13 +1114,15 @@ local function weather(dt)
   if G.thunder then G.thunder=G.thunder-dt if G.thunder<=0 then G.thunder=nil G.sound('thunder') end end
   if w.show=='rain' and w.power>1.4 and not G.thunder and rnd()<dt*.12 then G.flash,G.thunder=.12,.15+rnd()*1.3 end
 end
+G.raiders={}               -- The packs add the raiders of their towns here.
 function G.raid(force)
   -- Raiders attack the town where the hero stands.
   local r=World.region[World.at(hero.x,hero.y)]
   if r<=100 or r>200 then return false end
   local t=P.towns[r-100]
   local a=rnd()*2*pi
-  local kinds=({[1]={'orc','orc_archer','orc'},[2]={'orc','ogre','orc_shaman'},[3]={'drowned','skeleton','skeleton_archer'},[4]={'skeleton','frost_wolf','skeleton_archer'},[5]={'imp','ember_slime','orc'},[6]={'wolf','spider','orc'},[7]={'bandit','brigand','bandit'},[8]={'bandit','orc','brigand'}})[r-100]
+  local kinds=({[1]={'orc','orc_archer','orc'},[2]={'orc','ogre','orc_shaman'},[3]={'drowned','skeleton','skeleton_archer'},[4]={'skeleton','frost_wolf','skeleton_archer'},[5]={'imp','ember_slime','orc'},[6]={'wolf','spider','orc'},[7]={'bandit','brigand','bandit'},[8]={'bandit','orc','brigand'}})[r-100] or G.raiders[r-100]
+  if not kinds then return false end
   local n=0
   for k=1,7+floor(hero.fame/250) do
     if n>=12 then break end
@@ -1163,5 +1179,8 @@ function G.update(dt,ix,iy)
   G.focusT=G.focusT-dt
   if G.focusT<=0 then G.focusT=.1 if G.findFocus then G.findFocus() end end
   if G.target and (G.target.dead or dist(G.target,hero)>12) then G.target=nil end
+  G.tell('update',dt)
 end
+G.kit={pick=pick,clamp=clamp,dist=dist,speak=speak,face=face,hostile=hostile,threat=threat,walk=walk,flowStep=flowStep,zone=zone,deed=deed,bolt=bolt,hitBy=hitBy}
+require('more').each('game',G,G.kit)
 return G

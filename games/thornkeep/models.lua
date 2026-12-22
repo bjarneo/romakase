@@ -1210,9 +1210,13 @@ end,move=function(s,p)
   end
 end}
 
+-- The packs add models. They use the same helpers as the models in this file.
+M.kit={Rig=Rig,ROOT=ROOT,TAU=TAU,keys=keys,curve=curve,legs=legs,paws=paws,beats=beats,bend=bend,reachOut=reachOut,chop=chop,topple=topple,weapon=weapon}
+require('more').each('models',M,M.kit)
+
 -- The code of a pose is long and has many branches. The compiler would work on it for whole frames and gain little,
 -- so it compiles only the small functions that a pose calls.
-if jit then for _,model in pairs(M) do if type(model)=='table' then jit.off(model.move) end end end
+if jit then for _,model in pairs(M) do if type(model)=='table' and model.move then jit.off(model.move) end end end
 
 -- Looks ----------------------------------------------------------------------------
 -- A look holds the recorded shapes of one figure. A rider also holds the shapes of the mount.
