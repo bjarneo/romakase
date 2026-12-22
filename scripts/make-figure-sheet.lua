@@ -3,7 +3,7 @@
 --   luajit scripts/make-figure-sheet.lua OUT.png FIGURE[,FIGURE...] [ROW[,ROW...]] [frames=8] [scale=2] [angle=7]
 -- A figure is a name in cast.lua, or the hero with gear: hero:plate.silver+greataxe.ember+kite+mount.wolf
 -- The rows are angles, rest, walk, run, gallop, blow, fall, sneak, fly, glide and bank, or the name of a movement, such as roar.
--- heavy@0.8/1.3 is a movement of 1.3 seconds with its blow at 0.8 seconds, and hold:kneel is a pose that stays.
+-- heavy@0.8/1.3 is a movement of 1.3 seconds with its blow at 0.8 seconds, roar@/1.1 has no blow, and hold:kneel is a pose that stays.
 -- fly:roar shows a movement in the air. The angles count clockwise from 0, the bottom of the screen.
 -- The pictures have the size of the handheld at scale 1. The tile on the ground is 1 tile large.
 local ffi=require 'ffi'
@@ -52,7 +52,7 @@ local function film(name,row)
   local function step(dt) now=now+dt return Motion.update(e,look,now,64) end
   local air=row:match('^fly:(.+)$')
   if air then row,e.air=air,60 elseif row=='fly' or row=='glide' or row=='bank' then e.air=60 end
-  local id,at,time=row:match('^([%a_][%w_]*)@([%d%.]+)/([%d%.]+)$')
+  local id,at,time=row:match('^([%a_][%w_]*)@([%d%.]*)/([%d%.]+)$')
   id,at,time=id or row,tonumber(at),tonumber(time or 1)
   face(e,set.angle) step(0)
   if row=='angles' then for i=0,7 do face(e,i) e.figure=nil list[#list+1]=copy(step(0)) end
