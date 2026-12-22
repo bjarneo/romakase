@@ -300,6 +300,16 @@ bool CoreStates::save_auto() {
     return write_file_atomic(auto_state_path(), state_buf_.data(), sz);
 }
 
+bool CoreStates::has_auto() const {
+    std::error_code ec;
+    return cfg_.autosave && fs::exists(auto_state_path(), ec);
+}
+
+void CoreStates::remove_auto() const {
+    std::error_code ec;
+    fs::remove(auto_state_path(), ec);
+}
+
 bool CoreStates::load_auto() {
     if (!core_ || !cfg_.autosave) return false;
     std::string path = auto_state_path();

@@ -25,6 +25,7 @@ struct PauseMenuResult {
     bool video_changed = false;
     bool rewind_changed = false;
     bool controller_changed = false;
+    bool show_keyboard = false;
     unsigned new_controller_device = 0;
     int switch_disc = -1;
     int sfx = -1; // -1 none, else static_cast<int>(SfxKind)
@@ -60,6 +61,7 @@ private:
     enum class Page { Main, CoreOptions, Discs, Controls };
     enum class RowKind {
         Resume,
+        Keyboard,
         SaveState,
         LoadState,
         StateSlot,

@@ -39,6 +39,8 @@ public:
     bool load_slot(int slot, std::string& err);
     bool save_auto();
     bool load_auto();
+    bool has_auto() const;
+    void remove_auto() const;
 
     // Fast 64-bit XOR-delta + zero-run RLE rewind ring buffer
     void rewind_init(size_t budget_mb);

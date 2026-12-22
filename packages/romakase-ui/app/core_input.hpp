@@ -7,6 +7,7 @@
 #include <SDL2/SDL.h>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 namespace rk {
@@ -41,6 +42,14 @@ public:
     void set_analog_to_dpad(bool enabled) { analog_to_dpad_ = enabled; }
     void set_menu_open(bool open);
 
+    // A computer takes the keys and the mouse of the player, so only F12 and the gamepad have hotkeys.
+    // With `cursor_joystick`, the cursor keys and right Alt also move the joystick of the computer.
+    void set_computer(bool cursor_joystick, std::function<void(bool down, unsigned key, uint16_t modifiers)> on_key);
+    // Gives the core the mouse movement since the last frame.
+    void latch_mouse();
+    // Presses a RetroPad button for the player when the player holds no button.
+    void tap_button(unsigned retropad_id) { tap_button_ = static_cast<int>(retropad_id); tap_frames_ = 0; }
+
     // Polls SDL events, updates 4-player RetroPad + analog state, emits hotkey and menu actions.
     void poll(double now_sec, HotkeyState& out_hotkeys, std::vector<Action>& out_menu_actions);
 
@@ -70,6 +79,8 @@ private:
     void add_controller(int device_idx);
     void remove_controller(SDL_JoystickID inst_id);
     bool is_p1_btn_held(PadBtn btn) const;
+    void send_key(SDL_Scancode code, bool down);
+    void release_keys();
     void set_menu_dir(MenuDir dir, bool held, double now_sec, std::vector<Action>& out);
 
     struct ControllerSlot {
@@ -92,6 +103,18 @@ private:
     // Player 1 physical button mask (indexed by PadBtn) for hotkey evaluation
     uint32_t p1_raw_mask_ = 0;
     uint32_t p1_prev_mask_ = 0;
+
+    // Keyboard and mouse of a computer
+    bool computer_ = false;
+    bool cursor_joystick_ = false;
+    std::function<void(bool, unsigned, uint16_t)> on_key_;
+    std::array<bool, RETROK_LAST> keys_{};
+    int mouse_dx_ = 0, mouse_dy_ = 0, mouse_wheel_ = 0;
+    int16_t mouse_x_ = 0, mouse_y_ = 0;
+    int mouse_wheel_now_ = 0;
+    uint32_t mouse_buttons_ = 0;
+    int tap_button_ = -1;
+    int tap_frames_ = 0;
 
     // Configured hotkey bindings
     PadBtn hk_enable_ = PadBtn::Select;

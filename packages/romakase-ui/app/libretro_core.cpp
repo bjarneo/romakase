@@ -210,6 +210,8 @@ bool LibretroCore::load(const PlayerConfig& cfg, bool allow_hw_render, std::stri
     input_descs_.clear();
     controller_types_.clear();
     shutdown_requested_ = false;
+    keyboard_event_ = nullptr;
+    wants_fast_forward_ = false;
     serialization_quirks_ = 0;
     av_enable_mask_ = 1 | 2;
     fast_forwarding_ = false;
@@ -367,6 +369,10 @@ void LibretroCore::reset() {
     if (game_loaded_ && fn_reset_) {
         fn_reset_();
     }
+}
+
+void LibretroCore::key_event(bool down, unsigned key, uint16_t modifiers) const {
+    if (game_loaded_ && keyboard_event_) keyboard_event_(down, key, 0, modifiers);
 }
 
 size_t LibretroCore::serialize_size() const {
@@ -825,7 +831,13 @@ bool LibretroCore::handle_environment(unsigned cmd, void* data) {
             *static_cast<uint64_t*>(data) =
                 (1ULL << RETRO_DEVICE_JOYPAD) |
                 (1ULL << RETRO_DEVICE_ANALOG) |
-                (1ULL << RETRO_DEVICE_KEYBOARD);
+                (1ULL << RETRO_DEVICE_KEYBOARD) |
+                (1ULL << RETRO_DEVICE_MOUSE);
+            return true;
+        }
+        case RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK: {
+            if (!data) return false;
+            keyboard_event_ = static_cast<const retro_keyboard_callback*>(data)->callback;
             return true;
         }
         case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS: {
@@ -858,6 +870,11 @@ bool LibretroCore::handle_environment(unsigned cmd, void* data) {
         case RETRO_ENVIRONMENT_GET_FASTFORWARDING: {
             if (!data) return false;
             *static_cast<bool*>(data) = fast_forwarding_;
+            return true;
+        }
+        case RETRO_ENVIRONMENT_SET_FASTFORWARDING_OVERRIDE: {
+            // A core asks with no data if the player supports this command.
+            if (data) wants_fast_forward_ = static_cast<const retro_fastforwarding_override*>(data)->fastforward;
             return true;
         }
         case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS: {

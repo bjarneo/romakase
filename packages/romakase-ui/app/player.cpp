@@ -224,6 +224,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         CoreInput input;
         CoreStates states;
 
+        bool loading_auto = false;
         std::string toast_text;
         double toast_until = 0.0;
         double now_sec = 0.0;
@@ -243,8 +244,9 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         core.on_audio_batch = [&](const int16_t* data, size_t frames) -> size_t {
             return audio.push_batch(data, frames);
         };
-        core.on_input_poll = []() {
-            // Input is polled once per frame in our main loop before retro_run().
+        core.on_input_poll = [&]() {
+            // The main loop polls SDL once per frame before retro_run().
+            input.latch_mouse();
         };
         core.on_input_state = [&](unsigned port, unsigned dev, unsigned idx, unsigned id) -> int16_t {
             return input.query_state(port, dev, idx, id);
@@ -263,7 +265,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             audio.set_core_rate(av.timing.sample_rate);
         };
         core.on_message = [&](const std::string& msg, unsigned frames) {
-            show_toast(msg, std::clamp(static_cast<double>(frames) / 60.0, 1.5, 4.0));
+            if (!loading_auto) show_toast(msg, std::clamp(static_cast<double>(frames) / 60.0, 1.5, 4.0));
         };
 
         std::string err;
@@ -355,8 +357,19 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         }
 
         // Left stick mirrors D-pad on 8/16-bit consoles & handhelds; N64 uses native analog stick.
-        const bool analog_dpad = (cfg.system_id != "n64");
+        // A computer has its own use for the stick, such as the mouse.
+        const bool computer = core.has_keyboard();
+        const bool analog_dpad = (cfg.system_id != "n64") && !computer;
         input.init(cfg, analog_dpad);
+        if (computer) {
+            // VICE and PUAE expect that the cursor keys move the joystick. They have an option to change that.
+            const bool cursor_joystick = std::any_of(core.options().begin(), core.options().end(), [](const CoreOption& o) {
+                return o.key.ends_with("_physical_keyboard_pass_through");
+            });
+            input.set_computer(cursor_joystick, [&core](bool down, unsigned key, uint16_t modifiers) {
+                core.key_event(down, key, modifiers);
+            });
+        }
 
         states.init(cfg, core);
         states.load_battery_saves();
@@ -365,12 +378,16 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         if (cfg.autosave) {
             if (hw) video.begin_hw_core_frame();
             core.run_frame();
-            const bool loaded_auto = states.load_auto();
+            const bool loaded_auto = !computer && states.load_auto();
             if (hw) video.end_hw_core_frame();
             if (loaded_auto) {
                 show_toast("Resumed auto-save", 1.8);
             }
         }
+
+        // DOS accepts a state only while the game runs, so the player tries again until then.
+        bool auto_pending = computer && states.has_auto();
+        double next_auto_try = 0.0;
 
         PauseMenu pause_menu(cfg, core, states, ui_renderer, fonts);
         VolumeOsd volume_osd;
@@ -379,12 +396,16 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         // Display & pacing setup
         double display_hz = detect_display_hz(window);
         double core_fps = core.av_info().timing.fps;
-        bool use_vsync = cfg.vsync && !skip_audio && (std::abs(display_hz - core_fps) <= core_fps * 0.06);
+        auto vsync_fits = [&]() {
+            return cfg.vsync && !skip_audio && (std::abs(display_hz - core_fps) <= core_fps * 0.06);
+        };
+        bool use_vsync = vsync_fits();
         SDL_GL_SetSwapInterval(use_vsync ? 1 : 0);
 
         int active_slot = 0;
         bool paused = false;
         bool fast_forward = false;
+        bool fast = false; // The player or the core asks for full speed.
         bool running = true;
 
         int64_t t_start_ns = monotonic_ns();
@@ -568,7 +589,12 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 if (res.controller_changed) {
                     core.set_controller_device(0, res.new_controller_device);
                     const bool is_analog_dev = ((res.new_controller_device & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG);
-                    input.set_analog_to_dpad(cfg.system_id != "n64" && !is_analog_dev);
+                    input.set_analog_to_dpad(analog_dpad && !is_analog_dev);
+                }
+                if (res.show_keyboard) {
+                    // The button that shows the keyboard of the core: L3 in DOSBox Pure, SELECT in VICE and PUAE.
+                    const bool dos = !core.get_option_value("dosbox_pure_on_screen_keyboard").empty();
+                    input.tap_button(dos ? RETRO_DEVICE_ID_JOYPAD_L3 : RETRO_DEVICE_ID_JOYPAD_SELECT);
                 }
                 if (res.save_state) do_save_state(dw, dh);
                 if (res.load_state) do_load_state();
@@ -576,6 +602,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 if (res.restart_game) {
                     core.reset();
                     audio.flush();
+                    auto_pending = false;
                     show_toast("Game restarted");
                 }
                 if (res.switch_disc >= 0) {
@@ -636,15 +663,35 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             if (hk.fast_forward_toggle) {
                 fast_forward = !fast_forward;
                 core.set_fast_forwarding(fast_forward);
-                audio.set_fast_forward(fast_forward);
-                SDL_GL_SetSwapInterval((!fast_forward && use_vsync) ? 1 : 0);
+            }
+            const bool loading = !fast_forward && core.wants_fast_forward();
+            if (fast != (fast_forward || loading)) {
+                fast = !fast;
+                audio.set_fast_forward(fast);
+                SDL_GL_SetSwapInterval((!fast && use_vsync) ? 1 : 0);
                 next_frame_ns = monotonic_ns();
             }
 
             bool rewinding = false;
             if (!paused) {
-                core_fps = core.av_info().timing.fps;
+                if (core.av_info().timing.fps != core_fps) {
+                    // A DOS game changes the screen mode, for example from 60 to 70 Hz.
+                    core_fps = core.av_info().timing.fps;
+                    use_vsync = vsync_fits();
+                    SDL_GL_SetSwapInterval((!fast && use_vsync) ? 1 : 0);
+                    next_frame_ns = monotonic_ns();
+                }
                 video.set_rotation(core.rotation());
+                if (auto_pending && now_sec >= next_auto_try) {
+                    next_auto_try = now_sec + 0.5;
+                    loading_auto = true;
+                    if (hw) video.begin_hw_core_frame();
+                    const bool loaded = states.load_auto();
+                    if (hw) video.end_hw_core_frame();
+                    loading_auto = false;
+                    auto_pending = !loaded && now_sec < 120.0;
+                    if (loaded) show_toast("Resumed auto-save", 1.8);
+                }
 
                 if (hk.rewind_held && states.rewind_enabled()) {
                     rewinding = true;
@@ -658,12 +705,16 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                     }
                 } else {
                     audio.set_muted(false);
-                    const int steps = fast_forward ? std::max(2, cfg.fast_forward_rate ? cfg.fast_forward_rate : 6) : 1;
-                    for (int s = 0; s < steps; ++s) {
-                        const bool last_step = (s == steps - 1);
+                    // A load runs as fast as the CPU can, with one picture in about 14 ms.
+                    const int steps = loading ? 60 : fast ? std::max(2, cfg.fast_forward_rate ? cfg.fast_forward_rate : 6) : 1;
+                    const int64_t load_end_ns = monotonic_ns() + 12000000LL;
+                    bool last_step = false;
+                    for (int s = 0; s < steps && !last_step; ++s) {
+                        last_step = (s == steps - 1) ||
+                                    (loading && (monotonic_ns() >= load_end_ns || !core.wants_fast_forward()));
                         if (hw) video.begin_hw_core_frame();
 
-                        if (!fast_forward && cfg.runahead > 0 && !hw) {
+                        if (!fast && cfg.runahead > 0 && !hw) {
                             if (states.runahead_begin_frame(cfg.runahead)) {
                                 states.runahead_end_frame();
                             } else {
@@ -739,7 +790,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                     SDL_Delay(16);
                 }
                 next_frame_ns = monotonic_ns();
-            } else if (!fast_forward && !use_vsync && !skip_audio) {
+            } else if (!fast && !use_vsync && !skip_audio) {
                 int64_t frame_ns = static_cast<int64_t>(1e9 / std::max(10.0, core_fps));
                 next_frame_ns += frame_ns;
                 int64_t cur = monotonic_ns();
@@ -756,7 +807,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         states.save_battery_saves(true);
         if (cfg.autosave && max_frames == 0) {
             if (hw) video.begin_hw_core_frame();
-            states.save_auto();
+            // Without a new state, the old one would bring back a game that the player left.
+            if (!states.save_auto() && computer && !auto_pending) states.remove_auto();
             if (hw) video.end_hw_core_frame();
         }
 

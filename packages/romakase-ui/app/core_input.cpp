@@ -56,6 +56,79 @@ inline Action menu_dir_action(int d) {
     }
 }
 
+// The place of a key decides its code, not the layout of the player. The computer has its own layout.
+unsigned retro_key(SDL_Scancode c) {
+    if (c >= SDL_SCANCODE_A && c <= SDL_SCANCODE_Z) return RETROK_a + (c - SDL_SCANCODE_A);
+    if (c >= SDL_SCANCODE_1 && c <= SDL_SCANCODE_9) return RETROK_1 + (c - SDL_SCANCODE_1);
+    if (c >= SDL_SCANCODE_KP_1 && c <= SDL_SCANCODE_KP_9) return RETROK_KP1 + (c - SDL_SCANCODE_KP_1);
+    if (c >= SDL_SCANCODE_F1 && c <= SDL_SCANCODE_F12) return RETROK_F1 + (c - SDL_SCANCODE_F1);
+    switch (c) {
+        case SDL_SCANCODE_0:              return RETROK_0;
+        case SDL_SCANCODE_RETURN:         return RETROK_RETURN;
+        case SDL_SCANCODE_ESCAPE:         return RETROK_ESCAPE;
+        case SDL_SCANCODE_BACKSPACE:      return RETROK_BACKSPACE;
+        case SDL_SCANCODE_TAB:            return RETROK_TAB;
+        case SDL_SCANCODE_SPACE:          return RETROK_SPACE;
+        case SDL_SCANCODE_MINUS:          return RETROK_MINUS;
+        case SDL_SCANCODE_EQUALS:         return RETROK_EQUALS;
+        case SDL_SCANCODE_LEFTBRACKET:    return RETROK_LEFTBRACKET;
+        case SDL_SCANCODE_RIGHTBRACKET:   return RETROK_RIGHTBRACKET;
+        case SDL_SCANCODE_BACKSLASH:
+        case SDL_SCANCODE_NONUSHASH:      return RETROK_BACKSLASH;
+        case SDL_SCANCODE_NONUSBACKSLASH: return RETROK_OEM_102;
+        case SDL_SCANCODE_SEMICOLON:      return RETROK_SEMICOLON;
+        case SDL_SCANCODE_APOSTROPHE:     return RETROK_QUOTE;
+        case SDL_SCANCODE_GRAVE:          return RETROK_BACKQUOTE;
+        case SDL_SCANCODE_COMMA:          return RETROK_COMMA;
+        case SDL_SCANCODE_PERIOD:         return RETROK_PERIOD;
+        case SDL_SCANCODE_SLASH:          return RETROK_SLASH;
+        case SDL_SCANCODE_CAPSLOCK:       return RETROK_CAPSLOCK;
+        case SDL_SCANCODE_NUMLOCKCLEAR:   return RETROK_NUMLOCK;
+        case SDL_SCANCODE_SCROLLLOCK:     return RETROK_SCROLLOCK;
+        case SDL_SCANCODE_PRINTSCREEN:    return RETROK_PRINT;
+        case SDL_SCANCODE_PAUSE:          return RETROK_PAUSE;
+        case SDL_SCANCODE_INSERT:         return RETROK_INSERT;
+        case SDL_SCANCODE_DELETE:         return RETROK_DELETE;
+        case SDL_SCANCODE_HOME:           return RETROK_HOME;
+        case SDL_SCANCODE_END:            return RETROK_END;
+        case SDL_SCANCODE_PAGEUP:         return RETROK_PAGEUP;
+        case SDL_SCANCODE_PAGEDOWN:       return RETROK_PAGEDOWN;
+        case SDL_SCANCODE_UP:             return RETROK_UP;
+        case SDL_SCANCODE_DOWN:           return RETROK_DOWN;
+        case SDL_SCANCODE_LEFT:           return RETROK_LEFT;
+        case SDL_SCANCODE_RIGHT:          return RETROK_RIGHT;
+        case SDL_SCANCODE_KP_0:           return RETROK_KP0;
+        case SDL_SCANCODE_KP_PERIOD:      return RETROK_KP_PERIOD;
+        case SDL_SCANCODE_KP_DIVIDE:      return RETROK_KP_DIVIDE;
+        case SDL_SCANCODE_KP_MULTIPLY:    return RETROK_KP_MULTIPLY;
+        case SDL_SCANCODE_KP_MINUS:       return RETROK_KP_MINUS;
+        case SDL_SCANCODE_KP_PLUS:        return RETROK_KP_PLUS;
+        case SDL_SCANCODE_KP_ENTER:       return RETROK_KP_ENTER;
+        case SDL_SCANCODE_LSHIFT:         return RETROK_LSHIFT;
+        case SDL_SCANCODE_RSHIFT:         return RETROK_RSHIFT;
+        case SDL_SCANCODE_LCTRL:          return RETROK_LCTRL;
+        case SDL_SCANCODE_RCTRL:          return RETROK_RCTRL;
+        case SDL_SCANCODE_LALT:           return RETROK_LALT;
+        case SDL_SCANCODE_RALT:           return RETROK_RALT;
+        case SDL_SCANCODE_LGUI:           return RETROK_LSUPER;
+        case SDL_SCANCODE_RGUI:           return RETROK_RSUPER;
+        case SDL_SCANCODE_APPLICATION:    return RETROK_MENU;
+        default:                          return RETROK_UNKNOWN;
+    }
+}
+
+uint16_t retro_modifiers() {
+    const int m = SDL_GetModState();
+    uint16_t out = RETROKMOD_NONE;
+    if (m & KMOD_SHIFT) out |= RETROKMOD_SHIFT;
+    if (m & KMOD_CTRL) out |= RETROKMOD_CTRL;
+    if (m & KMOD_ALT) out |= RETROKMOD_ALT;
+    if (m & KMOD_GUI) out |= RETROKMOD_META;
+    if (m & KMOD_NUM) out |= RETROKMOD_NUMLOCK;
+    if (m & KMOD_CAPS) out |= RETROKMOD_CAPSLOCK;
+    return out;
+}
+
 } // namespace
 
 CoreInput::~CoreInput() {
@@ -125,6 +198,45 @@ void CoreInput::shutdown() {
     enable_was_held_ = false;
     hotkey_combo_fired_ = false;
     select_pulse_frames_ = 0;
+    if (computer_) SDL_SetRelativeMouseMode(SDL_FALSE);
+    computer_ = false;
+    on_key_ = nullptr;
+    keys_.fill(false);
+    tap_button_ = -1;
+}
+
+void CoreInput::set_computer(bool cursor_joystick, std::function<void(bool, unsigned, uint16_t)> on_key) {
+    computer_ = true;
+    cursor_joystick_ = cursor_joystick;
+    on_key_ = std::move(on_key);
+    if (!menu_open_) SDL_SetRelativeMouseMode(SDL_TRUE);
+}
+
+void CoreInput::send_key(SDL_Scancode code, bool down) {
+    const unsigned key = retro_key(code);
+    // A key that the player pressed in the Game Menu has no press in the computer.
+    if (key == RETROK_UNKNOWN || keys_[key] == down) return;
+    keys_[key] = down;
+    if (on_key_) on_key_(down, key, retro_modifiers());
+}
+
+void CoreInput::release_keys() {
+    for (unsigned key = 0; key < keys_.size(); ++key) {
+        if (!keys_[key]) continue;
+        keys_[key] = false;
+        if (on_key_) on_key_(false, key, RETROKMOD_NONE);
+    }
+    mouse_buttons_ = 0;
+    mouse_dx_ = mouse_dy_ = mouse_wheel_ = 0;
+}
+
+void CoreInput::latch_mouse() {
+    mouse_x_ = static_cast<int16_t>(std::clamp(mouse_dx_, -32767, 32767));
+    mouse_y_ = static_cast<int16_t>(std::clamp(mouse_dy_, -32767, 32767));
+    mouse_dx_ = mouse_dy_ = 0;
+    // One notch of the wheel is one press, so the core needs a frame without a press between two notches.
+    mouse_wheel_now_ = mouse_wheel_now_ ? 0 : (mouse_wheel_ > 0) - (mouse_wheel_ < 0);
+    mouse_wheel_ -= mouse_wheel_now_;
 }
 
 void CoreInput::set_menu_open(bool open) {
@@ -136,7 +248,9 @@ void CoreInput::set_menu_open(bool open) {
     if (open) {
         pad_bits_.fill(0);
         for (auto& p : analog_) for (auto& st : p) st.fill(0);
+        release_keys();
     }
+    if (computer_) SDL_SetRelativeMouseMode(open ? SDL_FALSE : SDL_TRUE);
 }
 
 void CoreInput::open_initial_controllers() {
@@ -301,8 +415,35 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
                 }
                 break;
 
+            case SDL_MOUSEMOTION:
+                if (computer_ && !menu_open_) {
+                    mouse_dx_ += ev.motion.xrel;
+                    mouse_dy_ += ev.motion.yrel;
+                }
+                break;
+
+            case SDL_MOUSEBUTTONDOWN:
+                if (computer_ && !menu_open_) mouse_buttons_ |= SDL_BUTTON(ev.button.button);
+                break;
+
+            case SDL_MOUSEBUTTONUP:
+                mouse_buttons_ &= ~static_cast<uint32_t>(SDL_BUTTON(ev.button.button));
+                break;
+
+            case SDL_MOUSEWHEEL:
+                if (computer_ && !menu_open_) mouse_wheel_ += ev.wheel.y;
+                break;
+
             case SDL_KEYDOWN:
                 if (ev.key.repeat) break;
+                if (computer_ && ev.key.keysym.sym == SDLK_F12) {
+                    out_hk.menu_toggle = true;
+                    break;
+                }
+                if (computer_ && !menu_open_) {
+                    send_key(ev.key.keysym.scancode, true);
+                    break;
+                }
                 if (ev.key.keysym.sym == SDLK_F1 || ev.key.keysym.sym == SDLK_ESCAPE) {
                     out_hk.menu_toggle = true;
                 } else if (!menu_open_) {
@@ -334,6 +475,7 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
                 break;
 
             case SDL_KEYUP:
+                if (computer_) send_key(ev.key.keysym.scancode, false);
                 if (menu_open_) {
                     switch (ev.key.keysym.sym) {
                         case SDLK_LEFT:  set_menu_dir(MenuDir::Left, false, now_sec, out_menu); break;
@@ -453,7 +595,15 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
         }
 
         // Player 1 keyboard mirror (matches README.md / defaults.yml)
-        if (p == 0 && kb) {
+        if (p == 0 && kb && computer_) {
+            if (cursor_joystick_) {
+                if (kb[SDL_SCANCODE_RALT])  bits |= (1u << RETRO_DEVICE_ID_JOYPAD_B);
+                if (kb[SDL_SCANCODE_UP])    bits |= (1u << RETRO_DEVICE_ID_JOYPAD_UP);
+                if (kb[SDL_SCANCODE_DOWN])  bits |= (1u << RETRO_DEVICE_ID_JOYPAD_DOWN);
+                if (kb[SDL_SCANCODE_LEFT])  bits |= (1u << RETRO_DEVICE_ID_JOYPAD_LEFT);
+                if (kb[SDL_SCANCODE_RIGHT]) bits |= (1u << RETRO_DEVICE_ID_JOYPAD_RIGHT);
+            }
+        } else if (p == 0 && kb) {
             if (kb[SDL_SCANCODE_Z])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_B);      set_p1_raw(PadBtn::South); }
             if (kb[SDL_SCANCODE_X])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_A);      set_p1_raw(PadBtn::East); }
             if (kb[SDL_SCANCODE_A])      { bits |= (1u << RETRO_DEVICE_ID_JOYPAD_Y);      set_p1_raw(PadBtn::West); }
@@ -525,6 +675,16 @@ void CoreInput::poll(double now_sec, HotkeyState& out_hk, std::vector<Action>& o
         --select_pulse_frames_;
     }
 
+    if (tap_button_ >= 0) {
+        // The player still holds the button that selected the row in the Game Menu.
+        if (tap_frames_ == 0 && p1_raw_mask_ != 0) {
+            pad_bits_[0] = 0;
+        } else {
+            pad_bits_[0] = static_cast<uint16_t>(1u << tap_button_);
+            if (++tap_frames_ > 3) tap_button_ = -1;
+        }
+    }
+
     enable_was_held_ = enable_held;
     p1_prev_mask_ = p1_raw_mask_;
 }
@@ -546,6 +706,23 @@ int16_t CoreInput::query_state(unsigned port, unsigned device, unsigned index, u
             return analog_[port][index][id];
         }
         return 0;
+    }
+    if (base_dev == RETRO_DEVICE_KEYBOARD) {
+        return id < keys_.size() && keys_[id] ? 1 : 0;
+    }
+    if (base_dev == RETRO_DEVICE_MOUSE && port == 0) {
+        switch (id) {
+            case RETRO_DEVICE_ID_MOUSE_X:         return mouse_x_;
+            case RETRO_DEVICE_ID_MOUSE_Y:         return mouse_y_;
+            case RETRO_DEVICE_ID_MOUSE_LEFT:      return (mouse_buttons_ & SDL_BUTTON_LMASK) != 0;
+            case RETRO_DEVICE_ID_MOUSE_RIGHT:     return (mouse_buttons_ & SDL_BUTTON_RMASK) != 0;
+            case RETRO_DEVICE_ID_MOUSE_MIDDLE:    return (mouse_buttons_ & SDL_BUTTON_MMASK) != 0;
+            case RETRO_DEVICE_ID_MOUSE_BUTTON_4:  return (mouse_buttons_ & SDL_BUTTON_X1MASK) != 0;
+            case RETRO_DEVICE_ID_MOUSE_BUTTON_5:  return (mouse_buttons_ & SDL_BUTTON_X2MASK) != 0;
+            case RETRO_DEVICE_ID_MOUSE_WHEELUP:   return mouse_wheel_now_ > 0;
+            case RETRO_DEVICE_ID_MOUSE_WHEELDOWN: return mouse_wheel_now_ < 0;
+            default: return 0;
+        }
     }
     return 0;
 }

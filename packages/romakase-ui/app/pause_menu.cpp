@@ -36,6 +36,11 @@ PauseMenu::PauseMenu(PlayerConfig& cfg,
                      FontManager& fonts)
     : cfg_(cfg), core_(core), states_(states), renderer_(renderer), fonts_(fonts) {
     scheme_idx_ = find_scheme_index(cfg_.scheme_id);
+    // A core starts with a gamepad, which is not the first type of each core.
+    const auto& types = core_.controller_types(0);
+    for (size_t i = 0; i < types.size(); ++i) {
+        if (types[i].id == RETRO_DEVICE_JOYPAD) { controller_type_idx_ = static_cast<int>(i); break; }
+    }
 }
 
 PauseMenu::~PauseMenu() {
@@ -111,6 +116,7 @@ void PauseMenu::rebuild_visible_options() {
 void PauseMenu::rebuild_rows() {
     rows_.clear();
     rows_.push_back(RowKind::Resume);
+    if (core_.has_keyboard()) rows_.push_back(RowKind::Keyboard);
     if (core_.serialize_size() > 0) {
         rows_.push_back(RowKind::SaveState);
         rows_.push_back(RowKind::LoadState);
@@ -167,6 +173,7 @@ void PauseMenu::close() {
 std::string PauseMenu::row_label(RowKind kind) const {
     switch (kind) {
         case RowKind::Resume:       return "Resume";
+        case RowKind::Keyboard:     return "On-screen keyboard";
         case RowKind::SaveState:    return "Save state";
         case RowKind::LoadState:    return "Load state";
         case RowKind::StateSlot:    return "State slot";
@@ -342,6 +349,10 @@ void PauseMenu::persist_core_option(const std::string& key, const std::string& v
 void PauseMenu::activate_row(RowKind kind, PauseMenuResult& out) {
     switch (kind) {
         case RowKind::Resume:
+            out.resume = true;
+            break;
+        case RowKind::Keyboard:
+            out.show_keyboard = true;
             out.resume = true;
             break;
         case RowKind::SaveState:
@@ -700,16 +711,19 @@ void PauseMenu::render_controls_page(float panel_x, float panel_w) {
 
     const bool nin = nintendo_labels_ || cfg_.handheld;
     struct Row { std::string left; std::string right; bool header = false; };
+    // A computer gets all keys except F12.
+    const bool pc = core_.has_keyboard();
+    auto keys = [&](const std::string& pad, const char* key) { return pc ? pad : pad + " / " + key; };
     std::vector<Row> rows = {
-        {"IN-GAME HOTKEYS (HOLD SELECT / RSHIFT)", "", true},
-        {"Quit to launcher", "START / Enter", false},
-        {"Game menu", nin ? "B (south) / M / F1" : "A (south) / M / F1", false},
-        {"Save state", "R1 / F2", false},
-        {"Load state", "L1 / F4", false},
+        {pc ? "IN-GAME HOTKEYS (HOLD SELECT)" : "IN-GAME HOTKEYS (HOLD SELECT / RSHIFT)", "", true},
+        {"Quit to launcher", keys("START", "Enter"), false},
+        {"Game menu", std::string(nin ? "B" : "A") + " (south) / M / " + (pc ? "F12" : "F1"), false},
+        {"Save state", keys("R1", "F2"), false},
+        {"Load state", keys("L1", "F4"), false},
         {"State slot +/-", "D-pad Up / Down", false},
-        {"Fast-forward", "D-pad Right / Space", false},
+        {"Fast-forward", keys("D-pad Right", "Space"), false},
         {"Rewind (if on)", "D-pad Left", false},
-        {"Screenshot", nin ? "X (north) / F8" : "Y (north) / F8", false},
+        {"Screenshot", keys(nin ? "X (north)" : "Y (north)", "F8"), false},
         {"Pause", nin ? "Y (west)" : "X (west)", false},
     };
 

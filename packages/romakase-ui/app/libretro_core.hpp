@@ -98,6 +98,10 @@ public:
     const std::vector<ControllerType>& controller_types(unsigned port) const;
     void set_controller_device(unsigned port, unsigned device_id);
 
+    // A core of a computer (DOS, Commodore 64, Amiga) takes each key itself.
+    bool has_keyboard() const { return keyboard_event_ != nullptr; }
+    void key_event(bool down, unsigned key, uint16_t modifiers) const;
+
     // Input descriptors for controls sheet
     const std::vector<InputDesc>& input_descriptors() const { return input_descs_; }
 
@@ -113,6 +117,8 @@ public:
 
     void set_av_enable_mask(int mask) { av_enable_mask_ = mask; }
     void set_fast_forwarding(bool ff) { fast_forwarding_ = ff; }
+    // A computer core asks for this while the machine reads a disk or a tape.
+    bool wants_fast_forward() const { return wants_fast_forward_; }
 
 private:
     static LibretroCore* active_;
@@ -135,6 +141,8 @@ private:
     void update_option_visibility();
 
     void* dl_handle_ = nullptr;
+    bool wants_fast_forward_ = false;
+    retro_keyboard_event_t keyboard_event_ = nullptr;
     bool inited_ = false;
     bool game_loaded_ = false;
     bool hw_context_live_ = false;
