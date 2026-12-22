@@ -1,4 +1,4 @@
-// Romakase in a browser tab — works on both GitHub Pages (chunked zstd EROFS
+// RomakaseOS in a browser tab — works on both GitHub Pages (chunked zstd EROFS
 // via sw.js + COOP/COEP, with direct-chunk fallback if SW is bypassed) and local serve.mjs.
 const unkernelUrl = new URL("./unkernel/web.mjs", location.href).href;
 const { BaseDisk, checkSupport, createAudioOut, createKernel, domCodeToLinux } = await import(/* @vite-ignore */ unkernelUrl);
@@ -296,7 +296,7 @@ function appendConsole(text) {
     if (!shown && vm) {
       if (line.includes("EXT4-fs") || line.includes("erofs") || line.includes("kwblk")) {
         setStep("rootfs");
-        setProgress(Math.max(bootProgressPct, 42), "Streaming Arch Linux ARM & Romakase rootfs…");
+        setProgress(Math.max(bootProgressPct, 42), "Streaming Arch Linux ARM & RomakaseOS rootfs…");
       } else if (line.includes("systemd[1]:")) {
         setStep("systemd");
         setProgress(Math.max(bootProgressPct, 62), "Starting systemd, udev, and seatd…");
@@ -304,7 +304,7 @@ function appendConsole(text) {
         setProgress(Math.max(bootProgressPct, 74));
       } else if (line.includes("Multi-User System") || line.includes("Romakase desktop") || line.includes("Seat management")) {
         setStep("desktop");
-        setProgress(Math.max(bootProgressPct, 86), "Launching Romakase (cage + romakase-ui)…");
+        setProgress(Math.max(bootProgressPct, 86), "Launching RomakaseOS (cage + romakase-ui)…");
       } else if (line.includes("renderer loaded")) {
         setProgress(Math.max(bootProgressPct, 92), "WebGL2 virgl renderer ready — launching desktop…");
       }
@@ -484,7 +484,7 @@ function disarmBoot() {
   clearTimeout(disarmTimer);
   disarmTimer = 0;
   bootBtn.dataset.armed = "false";
-  bootBtnLabel.textContent = "Boot Romakase";
+  bootBtnLabel.textContent = "Boot RomakaseOS";
   disarmBtn.hidden = true;
   armHint.hidden = true;
 }
@@ -613,7 +613,7 @@ async function runPreflight() {
         imageSource = { kind: "erofs", totalSize: m.totalSize, estBootBytes: estimatedBootBytes, manifest: m };
         disksReady = true;
         pfDisk.dataset.ok = "true";
-        pfDisk.textContent = "Romakase EROFS";
+        pfDisk.textContent = "RomakaseOS EROFS";
         downloadNoticeText.textContent =
           `First start downloads about ${fmtMB(estimatedBootBytes)}. Your browser caches the files.`;
       }
@@ -636,15 +636,15 @@ async function runPreflight() {
             estBootBytes: estimatedBootBytes,
           };
           pfDisk.dataset.ok = "true";
-          pfDisk.textContent = "Romakase 4.5 ready";
+          pfDisk.textContent = "RomakaseOS 4.5 ready";
           downloadNoticeText.textContent =
             `Streams ~${fmtMB(estimatedBootBytes)} on boot (11 MB Wasm kernel + lazy OS blocks)`;
         } else {
           pfDisk.dataset.ok = "warn";
           pfDisk.textContent = st.omarchy?.exists ? "Building image…" : "Run gpu/build.sh";
-          downloadNoticeText.textContent = "Waiting for local Romakase disk image build…";
+          downloadNoticeText.textContent = "Waiting for local RomakaseOS disk image build…";
           showError(st.omarchy?.exists
-            ? "Romakase disk image is still building. Reload once gpu/build.sh finishes."
+            ? "RomakaseOS disk image is still building. Reload once gpu/build.sh finishes."
             : "Disk image gpu/omarchy.img is not built yet. Run ./gpu/build.sh first, then reload.");
         }
       }
@@ -658,7 +658,7 @@ async function runPreflight() {
 
   bootBtn.disabled = !browserReady || !disksReady;
   if (!bootBtn.disabled) {
-    bootBtnLabel.textContent = "Boot Romakase";
+    bootBtnLabel.textContent = "Boot RomakaseOS";
     armHint.hidden = true;
   }
 }
@@ -795,7 +795,7 @@ function onFirstGpuFrame(mode, now) {
   renderMode = mode;
   setGpuLabel(mode);
   setStep("desktop");
-  setProgress(95, "Starting Romakase UI…");
+  setProgress(95, "Starting RomakaseOS UI…");
   log(`first GPU frame (${mode}) after ${((now - bootStartedAt) / 1000).toFixed(1)}s — waiting for desktop shell`);
 }
 
@@ -803,7 +803,7 @@ function markDisplayLive(mode) {
   if (shown) return;
   shown = true;
   renderMode = mode;
-  setProgress(100, "Romakase ready");
+  setProgress(100, "RomakaseOS ready");
   setGpuLabel(mode);
   bootOverlay.hidden = true;
   setState("running", "Running");
@@ -1764,7 +1764,7 @@ try {
 }
 
 
-// ── Web Gamepad API bridge (standard controller -> Romakase key layout) ──
+// ── Web Gamepad API bridge (standard controller -> RomakaseOS key layout) ──
 const GP_KEYMAP = [
   [0, 44],  // South (A) -> Z
   [1, 45],  // East  (B) -> X

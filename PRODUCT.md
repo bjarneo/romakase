@@ -12,7 +12,7 @@ One person on a couch with a gamepad, looking at a TV across the room, choosing 
 
 ## Product Purpose
 
-Romakase is an immutable, console-style retro gaming OS built from Arch Linux: read-only SquashFS root, RAM overlay, persistent `/userdata` share, emulator configs generated at launch. It boots straight into the game browser. Success is: power on, pick a system, pick a game, play, with no setup screens and no desktop.
+RomakaseOS is an immutable, console-style retro gaming OS built from Arch Linux: read-only SquashFS root, RAM overlay, persistent `/userdata` share, emulator configs generated at launch. It boots straight into the game browser. Success is: power on, pick a system, pick a game, play, with no setup screens and no desktop.
 
 ## Positioning
 
@@ -29,13 +29,13 @@ Romakase is an immutable, console-style retro gaming OS built from Arch Linux: r
 
 - Theme is ES-DE theme XML (`packages/romakase-theme/es-de/romakase-es-de/`), with variants, color schemes and aspect ratios as ES-DE supports them; no HTML/CSS/JS.
 - Switchable color schemes ported from Omarchy 4.6's stock themes; default Tokyo Night.
-- Third-party ROMs, BIOS and scraped media live only in `/userdata`; Romakase ships its own original MIT-licensed LÖVE games in the `romakase` section so first boot is immediately playable. The theme must still look complete for user games with no box art, screenshots or descriptions.
+- Third-party ROMs, BIOS and scraped media live only in `/userdata`; RomakaseOS ships its own original MIT-licensed LÖVE games in the `romakase` section so first boot is immediately playable. The theme must still look complete for user games with no box art, screenshots or descriptions.
 - Fonts must ship in the image (OFL/free licences only).
 - Systems present by default: `romakase` (built-in original games), plus whatever the user drops into `/userdata/roms/<system>`; `romakase-ui` hides empty systems.
 
 ## Brand Commitments
 
-- Name: Romakase (rom + omakase).
+- Name: RomakaseOS (rom + omakase).
 - Visual world pinned by the user: look and feel like Omarchy 4.6, adapted for a console/TV context.
 - Logo: ROMAKASE on a pixel-art game cartridge, with grip lines above the letters and gold pins below. The app icon is the same cartridge with the R alone. The launcher prints the logo in the inks of the active scheme. Replaces the earlier banded title font.
 

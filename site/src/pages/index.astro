@@ -46,14 +46,14 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 ];
 ---
 <Base
-  title="Romakase | Retro gaming OS for PCs and handhelds"
-  description="Romakase boots a PC or an Anbernic H700 handheld straight into your games. Six original games come in the box. Try it in your browser."
+  title="RomakaseOS | Retro gaming OS for PCs and handhelds"
+  description="RomakaseOS boots a PC or an Anbernic H700 handheld straight into your games. Six original games come in the box. Try it in your browser."
   world="shop"
   themeColor="#141a3a"
 >
   <header class="masthead">
     <nav class="wrap masthead-in" aria-label="Main">
-      <a href="#top" class="masthead-brand" aria-label="Romakase home"><Brand /></a>
+      <a href="#top" class="masthead-brand" aria-label="RomakaseOS home"><Brand /></a>
       <a href="#games">Games</a>
       <a href="#install">Install</a>
       <a href={handheld}>Handhelds</a>
@@ -86,7 +86,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         <div class="rail">
           <div class="wrap rail-in">
             <p class="price-tag">
-              <span class="pt-name">Romakase</span>
+              <span class="pt-name">RomakaseOS</span>
               <span class="pt-spec"><span>x86_64 UEFI PC ·</span> <span>Anbernic H700</span></span>
               <span class="pt-price">Free</span>
             </p>
@@ -101,7 +101,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         <div class="games-head">
           <h2 class="shop-h2" id="games-h">Six original games in the box</h2>
           <p class="shop-lede">
-            Every Romakase image ships six MIT-licensed games made for it in LÖVE.
+            Every RomakaseOS image ships six MIT-licensed games made for it in LÖVE.
             They are ready on first boot, before you add a single ROM. Pull a box to read its back.
           </p>
         </div>
@@ -120,7 +120,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         </div>
 
         <div class="bx-stand">
-          <article class="bx" aria-label="Back of the Romakase box">
+          <article class="bx" aria-label="Back of the RomakaseOS box">
             <div class="bx-band" aria-hidden="true">
               <span class="bx-word" set:html={brandWord} />
               <span class="bx-band-note">Retro gaming OS</span>
@@ -205,8 +205,8 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
                 </div>
                 <div class="fine">
                   <p><code>romakase-x86_64.img.zst</code> is a raw GPT disk image for x86_64 PCs that boot UEFI. Anbernic H700 handhelds use a separate ARM64 microSD image.</p>
-                  <p>Romakase never ships commercial ROMs or BIOS files. Bring your own. BIOS files go in <code>/userdata/bios</code>.</p>
-                  <p>Romakase code and assets are MIT licensed. Bundled software keeps its own licence. Console logos from the <a href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>.</p>
+                  <p>RomakaseOS never ships commercial ROMs or BIOS files. Bring your own. BIOS files go in <code>/userdata/bios</code>.</p>
+                  <p>RomakaseOS code and assets are MIT licensed. Bundled software keeps its own licence. Console logos from the <a href="https://gitlab.com/es-de/themes/linear-es-de">Linear theme</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA</a>.</p>
                 </div>
               </div>
             </div>
@@ -220,7 +220,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
       <div class="wrap">
         <div class="install-head">
           <h2 class="shop-h2" id="install-h" tabindex="-1">Install on a PC in four steps</h2>
-          <p class="shop-lede">You need an x86_64 PC that boots UEFI and a drive of 2.5 GiB or more. Romakase erases the drive.</p>
+          <p class="shop-lede">You need an x86_64 PC that boots UEFI and a drive of 2.5 GiB or more. RomakaseOS erases the drive.</p>
         </div>
 
         <div class="inserts">
@@ -334,7 +334,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
         <div>
           <h2 class="shop-h2" id="sch-h">Twelve colour schemes</h2>
           <p class="shop-lede">
-            The launcher ships Omarchy's twelve palettes. Pick one here and the Romakase box re-inks,
+            The launcher ships Omarchy's twelve palettes. Pick one here and the RomakaseOS box re-inks,
             the way the TV does from <strong>START › Colour scheme</strong>.
           </p>
           <div class="schemes" role="group" aria-label="Colour schemes">
@@ -433,7 +433,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
       </div>
       <div>
         <h2 class="foot-h">Licence</h2>
-        <p>Romakase's own packages and games are MIT licensed. Everything it bundles keeps its own licence.</p>
+        <p>The packages and games made for RomakaseOS are MIT licensed. Everything it bundles keeps its own licence.</p>
       </div>
       <div>
         <h2 class="foot-h">Credits</h2>
@@ -450,9 +450,9 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     </div>
   </footer>
 
-  <dialog id="cinema" aria-label="Romakase promo">
-    <form method="dialog"><a href={trailer} download="Romakase.mp4">Download MP4</a><button autofocus>Close</button></form>
-    <video src={trailer} controls playsinline preload="none" width="1920" height="1080" aria-label="Romakase on PC and RG35XX Pro, Omarchy Dash, Lava Chicken and game creation. Music and game sounds only."></video>
+  <dialog id="cinema" aria-label="RomakaseOS promo">
+    <form method="dialog"><a href={trailer} download="RomakaseOS.mp4">Download MP4</a><button autofocus>Close</button></form>
+    <video src={trailer} controls playsinline preload="none" width="1920" height="1080" aria-label="RomakaseOS on PC and RG35XX Pro, Omarchy Dash, Lava Chicken and game creation. Music and game sounds only."></video>
   </dialog>
 </Base>
 
@@ -530,7 +530,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     });
   });
 
-  // Colour schemes re-ink the Romakase box, as romakase-ui does on the TV.
+  // Colour schemes re-ink the RomakaseOS box, as romakase-ui does on the TV.
   const swatches = Array.from(document.querySelectorAll<HTMLButtonElement>('.swatch'));
   const apply = (window as any).__romakaseApply as (id: string) => boolean;
   const mark = (id: string) =>
@@ -748,7 +748,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
     margin-top: 0;
   }
 
-  /* The back of the Romakase box: a printed object on the shelf,
+  /* The back of the RomakaseOS box: a printed object on the shelf,
      inked in the live colour scheme. */
   .inside-head {
     max-width: 880px;

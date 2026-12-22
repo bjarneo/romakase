@@ -25,13 +25,13 @@ const games = [
 ---
 
 <Base
-  title="Try Romakase in Your Browser"
-  description="Boot real Romakase (Arch Linux ARM, romakase-ui, native romakase-play, and free original and homebrew games) locally inside a browser tab via WebAssembly Linux and WebGL2."
+  title="Try RomakaseOS in Your Browser"
+  description="Boot real RomakaseOS (Arch Linux ARM, romakase-ui, native romakase-play, and free original and homebrew games) locally inside a browser tab via WebAssembly Linux and WebGL2."
 >
   <div class="app" data-state="idle">
     <header class="vm-topbar">
       <div class="vm-brand-row">
-        <a href={base} class="vm-back" aria-label="Back to Romakase home">
+        <a href={base} class="vm-back" aria-label="Back to RomakaseOS home">
           <Brand size="nav" />
         </a>
         <span class="vm-pill">
@@ -62,12 +62,12 @@ const games = [
 
     <main class="vm-stage-wrap">
       <div class="vm-frame" id="display-frame">
-        <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="Romakase display"></canvas>
+        <canvas id="screen" width="1280" height="720" tabindex="0" aria-label="RomakaseOS display"></canvas>
 
         <!-- Launcher overlay -->
-        <section class="vm-overlay" id="launcher" style={{backgroundImage:`url(${street})`}} aria-label="Launch Romakase in browser">
+        <section class="vm-overlay" id="launcher" style={{backgroundImage:`url(${street})`}} aria-label="Launch RomakaseOS in browser">
           <div class="vm-card">
-            <h1>Try Romakase</h1>
+            <h1>Try RomakaseOS</h1>
             <p class="vm-lede">Play in this tab with a keyboard or gamepad. Your saves stay in this browser.</p>
 
             <details class="vm-games">
@@ -90,7 +90,7 @@ const games = [
             </div>
 
             <p class="vm-note" id="arm-hint" hidden></p>
-            <p class="vm-note" id="download-notice-text">Checking Romakase web image…</p>
+            <p class="vm-note" id="download-notice-text">Checking RomakaseOS web image…</p>
             <p class="vm-note vm-dim" id="launcher-status"></p>
             <p class="vm-err" id="launcher-error" hidden></p>
 
@@ -111,7 +111,7 @@ const games = [
         <section class="vm-overlay" id="boot-overlay" hidden aria-live="polite">
           <div class="vm-card vm-boot-card">
             <div class="vm-boot-head">
-              <h2>Booting Romakase</h2>
+              <h2>Booting RomakaseOS</h2>
               <span class="vm-timer" id="boot-timer">0.0s</span>
             </div>
             <p class="vm-stage-text" id="boot-stage-text">Starting Linux 7 Wasm kernel…</p>
@@ -121,7 +121,7 @@ const games = [
             <p class="vm-meta" id="boot-progress-meta"></p>
             <ol class="vm-steps" id="boot-steps">
               <li data-step="kernel">Load Linux 7 Wasm kernel</li>
-              <li data-step="rootfs">Stream Romakase EROFS</li>
+              <li data-step="rootfs">Stream RomakaseOS EROFS</li>
               <li data-step="systemd">Start systemd &amp; PipeWire</li>
               <li data-step="desktop">Launch cage &amp; romakase-ui</li>
             </ol>

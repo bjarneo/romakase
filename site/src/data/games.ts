@@ -1,4 +1,4 @@
-// The six built-in Romakase originals. Names, acts, regions and descriptions
+// The six built-in RomakaseOS originals. Names, acts, regions and descriptions
 // come from games/<slug>/meta.yml and each game's main.lua, data.lua or wild.lua.
 // Scene art is games/<slug>/scene-<n>.png, converted to WebP in public/games/.
 

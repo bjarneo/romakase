@@ -26,12 +26,12 @@ const boards = [
 ];
 ---
 <Base
-  title="Anbernic Allwinner H700 — Romakase Docs"
-  description="Build and flash Romakase on Anbernic Allwinner H700 handhelds including the RG35XX, RG40XX, RG28XX, RG34XX, and RG CubeXX series."
+  title="Anbernic Allwinner H700 — RomakaseOS Docs"
+  description="Build and flash RomakaseOS on Anbernic Allwinner H700 handhelds including the RG35XX, RG40XX, RG28XX, RG34XX, and RG CubeXX series."
 >
   <header class="doc-bar">
     <nav class="wrap doc-nav" aria-label="Main">
-      <a href={base} class="doc-brand" aria-label="Romakase home"><Brand size="nav" /></a>
+      <a href={base} class="doc-brand" aria-label="RomakaseOS home"><Brand size="nav" /></a>
       <ul class="doc-links">
         <li><a href={base}>Home</a></li>
         <li><a href={`${base}try/`}>Try in Browser</a></li>
@@ -278,7 +278,7 @@ const boards = [
     <section id="hardware" class="doc-sec" aria-labelledby="hardware-h">
       <h2 id="hardware-h">Hardware notes</h2>
       <ul class="doc-list">
-        <li><strong>Display and compositor:</strong> The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs both <code class="ic">romakase-ui</code> and <code class="ic">romakase-play</code> natively on OpenGL ES 3.0 under <code class="ic">cage</code>.</li>
+        <li><strong>Display and compositor:</strong> The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. RomakaseOS runs both <code class="ic">romakase-ui</code> and <code class="ic">romakase-play</code> natively on OpenGL ES 3.0 under <code class="ic">cage</code>.</li>
         <li><strong>Audio:</strong> <code class="ic">romakase-h700-hwinit.service</code> sets the H616 <code class="ic">sun4i-codec</code> mixer to audible levels at boot (<code class="ic">DAC</code> and <code class="ic">Line Out</code> at 100%, <code class="ic">Speaker</code> on).</li>
         <li><strong>Volume keys:</strong> <code class="ic">romakase-h700-keys.service</code> maps the hardware Volume Up and Volume Down buttons to PipeWire volume. The launcher and the emulated games show the new level on screen after each press.</li>
         <li><strong>Kernel panels:</strong> Stock Arch Linux ARM <code class="ic">linux-aarch64</code> includes upstream H700 DTBs for RG35XX models. Full LCD output on boards or panel revisions that need out-of-tree Allwinner DE33 or MIPI DSI patches requires a patched kernel through <code class="ic">H700_KERNEL_DIR</code>.</li>
@@ -289,7 +289,7 @@ const boards = [
 
   <footer class="doc-foot">
     <div class="wrap doc-foot-inner">
-      <a href={base} class="link">Back to Romakase</a>
+      <a href={base} class="link">Back to RomakaseOS</a>
       <a href={`${repo}/blob/main/docs/anbernic-h700.md`} class="link">View Markdown on GitHub</a>
     </div>
   </footer>

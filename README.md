@@ -1,5 +1,5 @@
 <p align="center">
-  <img alt="Romakase" src="packages/romakase-theme/branding/romakase-logo.png" width="560">
+  <img alt="RomakaseOS" src="packages/romakase-theme/branding/romakase-logo.png" width="560">
 </p>
 
 <p align="center"><b>An immutable retro gaming OS for PCs and Anbernic H700 handhelds.</b></p>
@@ -11,18 +11,18 @@
   <a href="https://x.com/iamdothash">@iamdothash on X</a>
 </p>
 
-Romakase turns an x86_64 PC with UEFI firmware into a games console.
+RomakaseOS turns an x86_64 PC with UEFI firmware into a games console.
 The [Anbernic H700 build](docs/anbernic-h700.md) supports the RG35XX Pro
 and other listed handhelds. Both builds use Arch Linux packages and boot
 straight into `romakase-ui`, a native C++20 SDL2 and OpenGL game browser
-paired with `romakase-play`, Romakase's built-in libretro game runner.
+paired with `romakase-play`, the built-in libretro game runner.
 There is no desktop and no setup wizard.
 
 The system is immutable. This means the operating system files are read-only
 and the same on every boot. Your games, saves and settings live on a separate
 partition that the system never replaces.
 
-Romakase follows the "omakase" idea from [Omarchy](https://omarchy.org):
+RomakaseOS follows the "omakase" idea from [Omarchy](https://omarchy.org):
 the project picks good defaults for shaders, scaling, hotkeys and theme, so
 you do not have to. You can still change every default in one text file.
 
@@ -62,11 +62,11 @@ The steps below apply to PCs.
 You need:
 
 - An x86_64 PC that boots in UEFI mode.
-- A USB stick, SSD or other drive of at least 1794 MiB. Romakase erases it.
+- A USB stick, SSD or other drive of at least 1794 MiB. RomakaseOS erases it.
 - Your own games (ROM files) and, for some systems, BIOS files.
 
-> **Romakase never ships commercial ROMs or BIOS files.** Use games you own, or
-> free homebrew games. Romakase ships its own original MIT-licensed retro games
+> **RomakaseOS never ships commercial ROMs or BIOS files.** Use games you own, or
+> free homebrew games. RomakaseOS ships its own original MIT-licensed retro games
 > in the **Romakase** section so you can play on first boot.
 
 ### 1. Download
@@ -98,10 +98,10 @@ files, decompress the image first with `zstd -d`.
 
 1. Plug the drive into the PC.
 2. Select the drive in the UEFI boot menu.
-3. It boots straight into **Romakase** (hold `Space` during startup to open
+3. It boots straight into **RomakaseOS** (hold `Space` during startup to open
    the boot menu and pick **Romakase (Recovery)**).
 
-On the first boot, Romakase grows its data partition to fill the drive. It
+On the first boot, RomakaseOS grows its data partition to fill the drive. It
 also creates one ROM folder for each supported system. Then `romakase-ui`
 starts.
 
@@ -121,7 +121,7 @@ three ways:
 |---|---|
 | Web Drop | Press `START`, select `Upload games` and scan the QR code with a phone. On a computer, open `http://romakase.local`, type the login code from the screen and drag files in. |
 | SSH and SCP | [Set a password](#login-and-security), then run `scp game.sfc romakase@romakase.local:/userdata/roms/snes/`. |
-| Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot Romakase once first, so SHARE has grown and the folders exist. |
+| Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot RomakaseOS once first, so SHARE has grown and the folders exist. |
 
 `romakase-ui` watches `/userdata/roms/` with `inotify`, so new games appear
 automatically after you copy them. Empty systems stay hidden until they
@@ -182,7 +182,7 @@ Set a password first, then copy your public key once:
 ssh-copy-id romakase@romakase.local
 ```
 
-Romakase stores the SSH keys in `/userdata/system/ssh-user` and mounts that
+RomakaseOS stores the SSH keys in `/userdata/system/ssh-user` and mounts that
 folder at `/home/romakase/.ssh`. The keys stay after a reboot and an OS update.
 
 To turn off SSH or Web Drop, open `Remote access` in the launcher. You can also
@@ -192,7 +192,7 @@ set `system.ssh.enabled=0` or `system.webdrop.enabled=0` in
 ## Supported systems
 
 Each row is one folder under `/userdata/roms/`. The core is the libretro
-core that runs the games inside Romakase's native player (`romakase-play`).
+core that runs the games inside the native player, `romakase-play`.
 The shader is the built-in visual filter applied on top of the game.
 All values come from [`config/defaults.yml`](config/defaults.yml).
 
@@ -240,7 +240,7 @@ Only the cores above ship in the image.
 ## Controls
 
 `romakase-ui` handles menu navigation and `romakase-play` handles gameplay and
-the Omarchy-styled in-game Game Menu. Romakase sets up gamepads with the SDL
+the Omarchy-styled in-game Game Menu. RomakaseOS sets up gamepads with the SDL
 GameController layout, so button positions are the same on every pad that SDL
 knows. "South, east, west, north" mean the four face buttons by position. On an
 Xbox pad they are A, B, X and Y.
@@ -304,7 +304,7 @@ to turn a hotkey off.
 
 ## Look and feel
 
-Romakase ships its own native frontend and player inside a single C++20 binary
+RomakaseOS ships its own native frontend and player inside a single C++20 binary
 (`romakase-ui` / `romakase-play`), built on SDL2 and OpenGL (OpenGL ES 3.0 for
 the launcher, software cores, H700 handhelds, and browser demo; OpenGL 3.3+
 Core for hardware-accelerated N64 and PSX on PC).
@@ -348,7 +348,7 @@ displays.
 ## Settings
 
 All your settings live in one file: `/userdata/system/romakase.conf`.
-Romakase creates it on first boot from a template that lists every key. The
+RomakaseOS creates it on first boot from a template that lists every key. The
 format is one `key=value` per line. If a key appears twice, the last line
 wins.
 
@@ -438,13 +438,13 @@ It prints the resolved player config and the command it would run.
 | 2 | `SHARE` | 256 MiB, grows on first boot | ext4 | your data, mounted at `/userdata` |
 
 The EFI system partition (ESP) is the partition that UEFI firmware reads to
-find a boot loader. Romakase mounts it read-only at `/run/romakase/boot`.
+find a boot loader. RomakaseOS mounts it read-only at `/run/romakase/boot`.
 
 The root filesystem `/` is not a partition. It is built in memory on every
 boot:
 
 - **Lower layer:** `romakase.sfs`, a SquashFS image. SquashFS is a compressed,
-  read-only filesystem. Romakase compresses it with zstd.
+  read-only filesystem. RomakaseOS compresses it with zstd.
 - **Upper layer:** a tmpfs, a filesystem that lives in RAM.
 - **OverlayFS** joins the two. Reads come from the SquashFS image. Writes go
   to RAM and are lost at power-off, unless you save them with
@@ -496,7 +496,7 @@ UEFI firmware
 - **systemd-boot** is the boot loader. It has two entries: **Romakase** and
   **Romakase (Recovery)**.
 - The **initramfs** is the small early-boot filesystem that the kernel runs
-  first. Romakase adds its own hook, `romakase`, which builds the overlay
+  first. RomakaseOS adds its own hook, `romakase`, which builds the overlay
   root.
 - **gamescope** is Valve's compositor for games. It needs a Vulkan GPU that
   can drive the display directly.
@@ -795,10 +795,10 @@ config/
   pacman.conf         pinned Arch Linux Archive snapshot
 packages/             PKGBUILDs built into out/repo
   romakase-configgen/   defaults, romakase.conf template, user readme
-  romakase-games/       built-in Romakase original games
+  romakase-games/       built-in RomakaseOS original games
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
   romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, and Web Drop
-games/                source files for built-in Romakase LÖVE games
+games/                source files for built-in RomakaseOS LÖVE games
 overlay-rootfs/       files copied as-is into the root filesystem
   etc/                  initramfs hook, fstab, systemd units, SSH, sudo
   usr/local/bin/        romakase-* tools
@@ -824,13 +824,13 @@ The tools in `overlay-rootfs/usr/local/bin/`:
 
 ## Credits and licences
 
-Romakase builds on the work of these projects:
+RomakaseOS builds on the work of these projects:
 
 - **[libretro](https://www.libretro.com/) cores**: the emulator cores listed in
   [Supported systems](#supported-systems), hosted natively by `romakase-play`.
   Each core keeps its own licence.
 - **[LÖVE](https://love2d.org/)**: the Lua game engine
-  that runs the built-in Romakase original games.
+  that runs the built-in RomakaseOS original games.
 - **[SDL2](https://www.libsdl.org/)** (zlib), **FreeType**, **libarchive**,
   **libwebp**, **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries
   powering `romakase-ui` and `romakase-play`.
@@ -860,7 +860,7 @@ Romakase builds on the work of these projects:
   **[Trusted Firmware-A](https://www.trustedfirmware.org)** (BSD-3-Clause): the
   boot firmware of the handheld image.
 
-Romakase's own code and assets are under the **MIT licence**. See
+The code and the assets of RomakaseOS are under the **MIT licence**. See
 [`LICENSE`](LICENSE).
 
 Made by Bjarne Oeverli. Follow [@iamdothash](https://x.com/iamdothash) on X

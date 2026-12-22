@@ -1,4 +1,4 @@
-// Service Worker for Romakase in a Tab (GitHub Pages + local compatible):
+// Service Worker for RomakaseOS in a Tab (GitHub Pages + local compatible):
 // 1. Injects COOP/COEP/CORP headers so SharedArrayBuffer & 4-vCPU SMP work on GitHub Pages.
 // 2. Serves virtual ./distros/romakase.erofs (including HTTP Range requests) by stitching
 //    <=45 MiB static chunks listed in ./distros/romakase.manifest.json, with pipelined

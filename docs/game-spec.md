@@ -1,6 +1,6 @@
-# Romakase games
+# RomakaseOS games
 
-Romakase launches each original game with LÖVE 11.5. A `.love` file is a ZIP archive with `main.lua` at its root.
+RomakaseOS launches each original game with LÖVE 11.5. A `.love` file is a ZIP archive with `main.lua` at its root.
 
 ## Create a game
 

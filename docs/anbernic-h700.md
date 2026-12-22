@@ -1,6 +1,6 @@
 # Anbernic Allwinner H700
 
-Romakase includes an ARM64 (`aarch64`) build pipeline for Anbernic handhelds that use the Allwinner H700 SoC.
+RomakaseOS includes an ARM64 (`aarch64`) build pipeline for Anbernic handhelds that use the Allwinner H700 SoC.
 
 ## Supported models
 
@@ -214,12 +214,12 @@ Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, Nor
 - `romakase-play` detects Nintendo-labeled controllers (H700, Switch Pro, Joy-Con) and maps them to RetroPad by physical diamond position so `A`, `B`, `X`, and `Y` match Nintendo consoles both by label and by position while Xbox and PlayStation controllers keep standard positional mapping.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
 - Both `START` and the dedicated `M` menu button open and close the settings overlay in `romakase-ui`.
-- In games, press `M` (or hold `SELECT + B`) to open the native Romakase Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
+- In games, press `M` (or hold `SELECT + B`) to open the native RomakaseOS Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.
 
 ## Emulation & Panfrost GLES 3.1 notes
 
-Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Panfrost surfaced a few important platform details that Romakase handles automatically:
+Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Panfrost surfaced a few important platform details that RomakaseOS handles automatically:
 
 - **N64 (`mupen64plus-next`) custom ARM64 GLES 3.0 build (`packages/libretro-mupen64plus-next/PKGBUILD`):** Built with `WITH_DYNAREC=aarch64 FORCE_GLES3=1` for Cortex-A53. Upstream `GLideN64` has an EGL/GLES 3.1 bug in `opengl_GLInfo.cpp` that overwrites `ptrDrawRangeElementsBaseVertex` with raw `eglGetProcAddress("glDrawRangeElementsBaseVertexEXT")`, bypassing `glsm`'s lazy `bindFBO(GL_FRAMEBUFFER)` wrapper on Mali-G31 (OpenGL ES 3.1). Our PKGBUILD patches `opengl_GLInfo.cpp` and `libretro-common/glsm/glsm.c` so `glsm` stays in the draw path.
 - **OpenGL `GL_ARRAY_BUFFER` isolation for `glsm` cores:** `GL_ARRAY_BUFFER` is global GL state rather than VAO state. `CoreVideo` and `GlRenderer` explicitly unbind `GL_ARRAY_BUFFER` (`0`) after VAO/quad setup and save/restore `GL_TEXTURE_BINDING_2D`, `GL_SAMPLER_BINDING`, `GL_ARRAY_BUFFER_BINDING`, and `GL_ELEMENT_ARRAY_BUFFER_BINDING` around HW-render cores. Without unbinding `GL_ARRAY_BUFFER`, `GLideN64`'s `UnbufferedDrawer` passes CPU pointers to `glVertexAttribPointer` while the frontend VBO is bound, causing all-black frames and Panfrost `JOB_BUS_FAULT` GPU page faults.
@@ -228,7 +228,7 @@ Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Pa
 
 ## Hardware notes
 
-- **Display and compositor:** The Mali-G31 GPU uses Mesa Panfrost with OpenGL ES 3.1. Romakase runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
+- **Display and compositor:** The Mali-G31 GPU uses Mesa Panfrost with OpenGL ES 3.1. RomakaseOS runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
 - **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot when present in the custom kernel.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
 - **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in LÖVE games do not show the level.

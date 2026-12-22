@@ -1,5 +1,5 @@
 ---
-// The boxed Romakase release. Its bands, spine and logo use the live palette
+// The boxed RomakaseOS release. Its bands, spine and logo use the live palette
 // tokens, so the colour-scheme swatches re-ink the box.
 import Box3D from './Box3D.astro';
 import Icon from './Icon.astro';
@@ -31,7 +31,7 @@ const { class: cls = '', tryHref } = Astro.props;
   <Fragment slot="side">
     <div class="bb-side">
       <span class="bb-side-icon" set:html={brandIcon} />
-      <span class="bb-side-name">Romakase</span>
+      <span class="bb-side-name">RomakaseOS</span>
       <span class="bb-side-stripe"></span>
     </div>
   </Fragment>
@@ -108,10 +108,10 @@ const { class: cls = '', tryHref } = Astro.props;
   }
   .bb-side-name {
     writing-mode: vertical-rl;
-    font-size: calc(var(--bw) * 0.06);
+    font-size: calc(var(--bw) * 0.054);
     font-weight: 900;
     font-stretch: 125%;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.03em;
     text-transform: uppercase;
     color: var(--bright-fg);
   }

@@ -1,6 +1,6 @@
 ---
-name: Romakase
-description: Retro gaming OS for PCs and handhelds. The landing page is a lit shop shelf, and Romakase stands on it as a boxed release.
+name: RomakaseOS
+description: Retro gaming OS for PCs and handhelds. The landing page is a lit shop shelf, and RomakaseOS stands on it as a boxed release.
 colors:
   shelf: "#e7ebf1"
   shelf-deep: "#dbe1ea"
@@ -129,22 +129,22 @@ components:
     height: "2em"
 ---
 
-# Design System: Romakase
+# Design System: RomakaseOS
 
 ## Overview
 
 **Creative North Star: "The Boxed Release"**
 
-The landing page is a lit shop shelf. Romakase stands boxed at the front of the shelf, and its six original games stand spine-out beside it. The visitor pulls a box and reads its back. Every surface is a printed object: a box, a box back, an insert card, a price tag or a sticker.
+The landing page is a lit shop shelf. RomakaseOS stands boxed at the front of the shelf, and its six original games stand spine-out beside it. The visitor pulls a box and reads its back. Every surface is a printed object: a box, a box back, an insert card, a price tag or a sticker.
 
-The shop has two inks. The shelf, the paper and the type use a fixed navy process ink on a pale cool ground. The Romakase box uses the seven live scheme roles, so the 12 Omarchy colour schemes re-ink the box front, the spine and the printed box back in `#inside`. Each game box prints in one spot colour from its own art.
+The shop has two inks. The shelf, the paper and the type use a fixed navy process ink on a pale cool ground. The RomakaseOS box uses the seven live scheme roles, so the 12 Omarchy colour schemes re-ink the box front, the spine and the printed box back in `#inside`. Each game box prints in one spot colour from its own art.
 
-Hierarchy comes from box size and position. The Romakase box is the largest object on screen. The game boxes are smaller, and the blank seventh box is a dashed outline. The page rejects the dark product hero with a screenshot beside a headline, and it rejects the feature-card grid.
+Hierarchy comes from box size and position. The RomakaseOS box is the largest object on screen. The game boxes are smaller, and the blank seventh box is a dashed outline. The page rejects the dark product hero with a screenshot beside a headline, and it rejects the feature-card grid.
 
 **Key Characteristics:**
 - Pale cool shelf ground, navy ink, white paper.
 - Real 3D boxes on steel shelf boards, with soft contact shadows.
-- One spot colour per game box. Live scheme ink on the Romakase box.
+- One spot colour per game box. Live scheme ink on the RomakaseOS box.
 - Archivo with the width axis. Extended for bands and headings, condensed for spines.
 - JetBrains Mono only for code, fine print and data.
 - Selection by position plus a doubled outline.
@@ -160,7 +160,7 @@ The palette is a printed shop: navy ink on cool laminate and white paper, with o
 
 ### Secondary
 - **Catalogue Blue** `link`: Inline links on the shelf, with a 45% underline that goes solid on hover. It is also the focus ring colour on the shelf.
-- **Live Scheme Roles** `scheme-bg`, `scheme-fg`, `scheme-bright-fg`, `scheme-dark-fg`, `scheme-muted`, `scheme-accent`, `scheme-selection`: The Romakase box only. The frontmatter lists Tokyo Night, the default. The swatches in `site/src/data/schemes.ts` replace the seven values on `:root` live. The box top, side and band are `color-mix()` steps of `--bg` into white or black.
+- **Live Scheme Roles** `scheme-bg`, `scheme-fg`, `scheme-bright-fg`, `scheme-dark-fg`, `scheme-muted`, `scheme-accent`, `scheme-selection`: The RomakaseOS box only. The frontmatter lists Tokyo Night, the default. The swatches in `site/src/data/schemes.ts` replace the seven values on `:root` live. The box top, side and band are `color-mix()` steps of `--bg` into white or black.
 
 ### Tertiary
 - **Game Spot Colours** `spot-thornkeep`, `spot-omarchy-dash`, `spot-lava-chicken`, `spot-neon-drift`, `spot-maki-stack`, `spot-duel-tanks`: One per game, sampled from the game art and set as `--spot` from `site/src/data/games.ts`. The spot fills the front band and the spine, tops the box back with an 8px rule and colours the act names and the source link on that back.
@@ -174,7 +174,7 @@ The palette is a printed shop: navy ink on cool laminate and white paper, with o
 - `--rule-ink` is ink 22% into shelf. Use it for 1px rules and card borders.
 
 ### Named Rules
-**The Two Inks Rule.** The shop prints with `ink` on `shelf` and `paper`. The Romakase box prints only with scheme roles. Never ink the Romakase box with a shop token or a fixed hex value, or a scheme swap stops at its edge.
+**The Two Inks Rule.** The shop prints with `ink` on `shelf` and `paper`. The RomakaseOS box prints only with scheme roles. Never ink the RomakaseOS box with a shop token or a fixed hex value, or a scheme swap stops at its edge.
 
 **The One Spot Rule.** Each game box gets one spot colour and no second accent. The spot colours belong to the games. Do not use them on shop surfaces.
 
@@ -206,7 +206,7 @@ The palette is a printed shop: navy ink on cool laminate and white paper, with o
 
 The page is a sequence of shelves. Each section sits in a 1320px container with 20px gutters and uses the section padding. Alternate sections change the ground from `shelf` to `shelf-deep`.
 
-- **Hero:** A 5fr and 7fr grid. The copy is on the left. The Romakase box is on the right and stands on an 84px front shelf board that runs full width. A paper price rail runs under the board.
+- **Hero:** A 5fr and 7fr grid. The copy is on the left. The RomakaseOS box is on the right and stands on an 84px front shelf board that runs full width. A paper price rail runs under the board.
 - **Splits:** Most sections use a 4fr and 7fr grid. The heading column is sticky at 32px from the top.
 - **Box sizes:** Each box sets `--bw`, and all box dimensions are fractions of it. The hero box is `min(720px, 50vw, calc((100svh - 200px) / 0.88))`. The scheme box is up to 340px and the blank box is up to 420px.
 - **Breakpoints:** 1100px, 900px and 640px on the page. 900px and 560px on the game shelf. At 900px the grids collapse to one column. At 640px the tag buttons fill the width and the controls table becomes stacked rows.
@@ -220,7 +220,7 @@ Depth is physical. Boxes are real 3D objects with a front, a side and a top, tur
 - **Box contact** `box3d-shadow`: A blurred ink ellipse under each 3D box, offset away from the light.
 - **Board contact** `0 14px 20px -12px` ink 50%: Under the front lip of each shelf board.
 - **Paper lift** `0 22px 40px -26px` ink 55% to 60%: Insert cards, the controls card and the price tag.
-- **Printed object lift** `0 30px 50px -30px` ink 70%: The Romakase box back and the game box backs.
+- **Printed object lift** `0 30px 50px -30px` ink 70%: The RomakaseOS box back and the game box backs.
 - **Hover lift** `0 10px 18px -8px` to `0 10px 18px -12px`, ink 55% to 60%: The primary tag button and the swatches on hover.
 
 ### Named Rules
@@ -248,7 +248,7 @@ Catalogue Blue at weight 650, with a 1.5px underline at 45% that goes solid on h
 ### Shelf board
 A 42px steel board. The top face is 26px with a lit gradient. The front lip is 16px in `board-edge`. Boxes overlap the top face so they stand on it.
 
-### Romakase box and sticker
+### RomakaseOS box and sticker
 The big box shows its front and spine and carries the uncropped cover plate. The band, spine and box back use scheme roles only. The round yellow sticker sits on the front corner at -11deg and is the Try in browser link. Hover turns it to -5deg and scales it to 1.06.
 
 ### Game shelf
@@ -258,7 +258,7 @@ Six spines in their spot colours plus a blank seventh spine that links to `#make
 Paper cards with the perforated stub, the fold crease and the paper lift shadow. Install steps are numbered with yellow discs that have a 2px ink border.
 
 ### Scheme swatches
-Paper tiles, each with a mini picker drawn in its own scheme. A click re-inks the Romakase box, sets `aria-pressed` and saves the choice in localStorage.
+Paper tiles, each with a mini picker drawn in its own scheme. A click re-inks the RomakaseOS box, sets `aria-pressed` and saves the choice in localStorage.
 
 ### Command block
 An ink block with light text and a muted prompt. The copy button sits in its own column and turns yellow when the copy is done.
@@ -274,7 +274,7 @@ A 64px navy masthead with the R icon, the ROMAKASE wordmark and 5 links at 108% 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** ink the Romakase box, its spine and its box back with scheme roles and `color-mix()` steps of them, so all 12 schemes re-ink it.
+- **Do** ink the RomakaseOS box, its spine and its box back with scheme roles and `color-mix()` steps of them, so all 12 schemes re-ink it.
 - **Do** give each game box one spot colour from its own art.
 - **Do** stand every box on a steel shelf board.
 - **Do** set the Archivo width for the role: extended for bands and headings, condensed for spines.
@@ -283,7 +283,7 @@ A 64px navy masthead with the R icon, the ROMAKASE wordmark and 5 links at 108% 
 - **Do** turn off the ease-out and the spring under `prefers-reduced-motion`.
 
 ### Don't:
-- **Don't** ink the Romakase box with shop tokens or fixed hex values.
+- **Don't** ink the RomakaseOS box with shop tokens or fixed hex values.
 - **Don't** give a game box a second accent, or use a spot colour on a shop surface.
 - **Don't** set headings, buttons or copy in JetBrains Mono.
 - **Don't** use the damped spring `--spring-soft` for hover. It belongs to the box pull.

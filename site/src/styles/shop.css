@@ -1,7 +1,7 @@
 /* The Boxed Release: the landing page is a lit shop shelf.
    Loaded only by the index page, which sets data-world="shop" on <html>.
    The palette tokens in global.css (--bg, --accent and the rest) still ink
-   the Romakase box, so the colour-scheme swatches re-ink it live. */
+   the RomakaseOS box, so the colour-scheme swatches re-ink it live. */
 
 html[data-world='shop'] {
   --shelf: #e7ebf1;
