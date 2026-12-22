@@ -1,17 +1,17 @@
 -- Draw the scene. One vertex stream holds the ground, things and figures in painter's order.
 local ffi=require 'ffi'
 local D,A,World=require 'defs',require 'atlas',require 'world'
-local motion=require 'motion'
+local motion,Stage,Models,Cast=require 'motion',require 'stage',require 'models',require 'cast'
 local R={}
 local g=love.graphics
-local floor,ceil,min,max,sin=math.floor,math.ceil,math.min,math.max,math.sin
+local floor,ceil,min,max,sin,cos=math.floor,math.ceil,math.min,math.max,math.sin,math.cos
 local W,H,LAND=D.W,D.H,D.LAND
 ffi.cdef[[
 typedef struct { float x,y,u,v; uint8_t r,g,b,a; } tk_vertex;
 typedef struct { float u0,v0,u1,v1,w,h,ox,oy; } tk_sprite;
 ]]
 local MAXQ=7000
-local data,verts,mesh,image,shader
+local data,verts,meshes,image,shader
 local n=0
 R.sprites={}
 local S                         -- Sprite records.
@@ -20,7 +20,8 @@ local terrainSprite=ffi.new('int32_t[?]',(#D.terrain+1)*64)
 local floorSprite=ffi.new('int32_t[?]',(#D.floors+1)*16)
 local U,V=1/A.w,1/A.h
 local lightMap,lightImage,lightW,lightH
-R.w,R.h=320,240
+local cloudImage,cloudQuad,mistImage,mistQuad
+R.w,R.h,R.density=320,240,1
 R.stats={quads=0,tiles=0}
 
 function R.load()
@@ -28,36 +29,21 @@ function R.load()
   image=g.newImage('atlas.png')
   image:setFilter('nearest','nearest')
   R.image=image
-  R.figures=g.newImage('figures.png')
-  R.figures:setFilter('nearest','nearest')
   local list={}
-  -- The second page contains the high resolution figures. Both pages use the same vertex stream.
-  local fu,fv=1/R.figures:getWidth(),1/R.figures:getHeight()
-  for page,records in ipairs{A.data,A.figures} do
-    local u,v=page==1 and U or fu,page==1 and V or fv
-    for hi,name,x,y,w,h,ox,oy in records:gmatch('(@?)(%S+) (%d+) (%d+) (%d+) (%d+) (%-?%d+) (%-?%d+)\n') do
-      local k=hi=='@' and .5 or 1
-      list[#list+1]={name,x*u+page-1,y*v,(x+w)*u+page-1,(y+h)*v,w*k,h*k,ox*k,oy*k}
-    end
+  for hi,name,x,y,w,h,ox,oy in A.data:gmatch('(@?)(%S+) (%d+) (%d+) (%d+) (%d+) (%-?%d+) (%-?%d+)\n') do
+    local k=hi=='@' and .5 or 1
+    list[#list+1]={name,x*U,y*V,(x+w)*U,(y+h)*V,w*k,h*k,ox*k,oy*k}
   end
-  A.data,A.figures=nil,nil
-  R.heroBase=#list+1
-  local cell=D.heroCell
-  local slots=cell.columns*cell.rows
-  assert(#motion.poses<=slots and A.heroW==cell.columns*cell.w*2 and A.heroH==cell.rows*cell.h*2,'Rebuild the Thornkeep atlas')
-  S=ffi.new('tk_sprite[?]',R.heroBase+slots)
+  A.data=nil
+  S=ffi.new('tk_sprite[?]',#list+1+Stage.MAXCELLS)
   for i,r in ipairs(list) do
     ids[r[1]]=i
     local s=S[i]
     s.u0,s.v0,s.u1,s.v1=r[2],r[3],r[4],r[5]
     s.w,s.h,s.ox,s.oy=r[6],r[7],r[8],r[9]
   end
-  for i=0,slots-1 do
-    local s=S[R.heroBase+i]
-    local x,y=i%cell.columns*cell.w,floor(i/cell.columns)*cell.h
-    s.u0,s.v0,s.u1,s.v1=1+x*2*fu,y*2*fv,1+(x+cell.w)*2*fu,(y+cell.h)*2*fv
-    s.w,s.h,s.ox,s.oy=cell.w,cell.h,cell.ox,cell.oy
-  end
+  -- The page of figures uses the same vertex stream. Its texture coordinates start at 1.
+  local page=Stage.load(S,#list+1)
   R.S=S
   for t,name in ipairs(D.terrain) do for f=0,3 do for k=0,15 do
     terrainSprite[t*64+f*16+k]=ids[name..f..'_'..k] or ids[name..'_'..k]
@@ -68,11 +54,18 @@ function R.load()
   end end
   data=love.data.newByteData(ffi.sizeof('tk_vertex')*MAXQ*4)
   verts=ffi.cast('tk_vertex*',data:getFFIPointer())
-  mesh=g.newMesh(MAXQ*4,'triangles','stream')
-  local map={}
-  for q=0,MAXQ-1 do local b,i=q*4,q*6 map[i+1],map[i+2],map[i+3],map[i+4],map[i+5],map[i+6]=b+1,b+2,b+3,b+1,b+3,b+4 end
-  mesh:setVertexMap(map)
-  mesh:setTexture(image)
+  -- LÖVE sends a whole stream buffer at each change, so a small scene uses a small mesh.
+  meshes={}
+  for k,count in ipairs{1000,2200,MAXQ} do
+    local map=ffi.new('uint16_t[?]',count*6)
+    for q=0,count-1 do local b,i=q*4,q*6 map[i],map[i+1],map[i+2],map[i+3],map[i+4],map[i+5]=b,b+1,b+2,b,b+2,b+3 end
+    local mesh=g.newMesh(count*4,'triangles','stream')
+    local bytes=love.data.newByteData(ffi.sizeof(map))
+    ffi.copy(bytes:getFFIPointer(),map,ffi.sizeof(map))
+    mesh:setVertexMap(bytes,'uint16')
+    mesh:setTexture(image)
+    meshes[k]={mesh=mesh,count=count}
+  end
   -- OpenGL ES gives a function argument medium precision, which is too coarse for this atlas.
   -- The varying has high precision, so both shaders read it directly.
   R.plain=g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return Texel(t,VaryingTexCoord.xy)*c; }')
@@ -89,11 +82,34 @@ function R.load()
       if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);
       return vec4(q,a);
     }]])
-  shader:send('figures',R.figures)
+  shader:send('figures',page)
   shader:send('grey',0)
   local id=love.image.newImageData(64,64)
   id:mapPixel(function(x,y) local d=math.sqrt((x-31.5)^2+(y-31.5)^2)/32 local v=max(0,1-d) v=v*v*(3-2*v) return v,v,v,1 end)
   lightImage=g.newImage(id) lightImage:setFilter('linear','linear')
+  -- Soft noise for the shadows of the clouds and for the mist. It repeats without a seam.
+  local function soft(low,high,least)
+    local image=love.image.newImageData(64,64)
+    local function grid(x,y,cells)
+      x,y=x/64*cells,y/64*cells
+      local a,b=floor(x),floor(y)
+      local u,v=x-a,y-b
+      u,v=u*u*(3-2*u),v*v*(3-2*v)
+      local function at(i,j) local h=sin(i%cells*127.1+j%cells*311.7+cells*7.3)*43758.5453 return h-floor(h) end
+      local p,q=at(a,b),at(a,b+1)
+      p,q=p+(at(a+1,b)-p)*u,q+(at(a+1,b+1)-q)*u
+      return p+(q-p)*v
+    end
+    image:mapPixel(function(x,y)
+      local v=grid(x,y,4)*.55+grid(x,y,9)*.3+grid(x,y,20)*.15
+      v=max(0,min(1,(v-low)/(high-low)))
+      return 1,1,1,least+(1-least)*v*v*(3-2*v)
+    end)
+    image=g.newImage(image) image:setFilter('linear','linear') image:setWrap('repeat','repeat')
+    return image
+  end
+  cloudImage,mistImage=soft(.42,.66,0),soft(.2,.8,.3)
+  cloudQuad,mistQuad=g.newQuad(0,0,1,1,64,64),g.newQuad(0,0,1,1,64,64)
 end
 function R.resize(w,h)
   R.w,R.h=w,h
@@ -110,7 +126,7 @@ local function sprite(id,x,y,r,gg,b,a,flip,k)
   local w,h,ox,oy=s.w,s.h,s.ox,s.oy
   if flip then u0,u1=u1,u0 ox=w-ox end
   if k then w,h,ox,oy=w*k,h*k,ox*k,oy*k end
-  x,y=floor(x)-ox,floor(y)-oy
+  x,y=x-ox,y-oy
   local v=verts+n*4
   n=n+1
   v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x,y,u0,s.v0,r,gg,b,a
@@ -129,23 +145,164 @@ local function rect(x,y,w,h,r,gg,b,a)
   for i=0,3 do local p=v[i] p.x,p.y=(i==1 or i==2) and x+w or x,i>1 and y+h or y p.u,p.v,p.r,p.g,p.b,p.a=u,q,r,gg,b,a end
 end
 R.rect=rect
--- Rain, snow and ash follow the clock and the camera, so they need no state.
+-- Small movements ---------------------------------------------------------------
+-- Fire, smoke, cloth and leaves follow the clock, the wind and their place, so they need no state.
+local now,wind,drift,haze=0,0,0,0         -- drift is the way of the wind until now, in pixels. haze is the way of the mist.
+local blaze,flame,wick=ffi.new('int32_t[8]'),ffi.new('int32_t[8]'),ffi.new('int32_t[8]')
+local cloth=ffi.new('int32_t[3][6]')
+local moves=ffi.new('uint8_t[256]')       -- How a thing moves.
+local bends=ffi.new('float[256]')         -- How far the wind moves the top of a plant, in pixels.
+-- Bend the last sprite. Its foot stays in place.
+local function lean(dx) if n>=MAXQ then return end local v=verts+(n-1)*4 v[0].x,v[1].x=v[0].x+dx,v[1].x+dx end
+-- Waves of wind go over the land from right to left.
+local function gust(x,y) return sin(now*1.8+(x-y)*.55+(x+y)*.21)*(.4+.35*wind)-wind*.45 end
+local function burn(list,x,y,seed,k) sprite(list[floor(now*11+seed)%8],x,y,250,250,250,255,seed%2==0,k) end
+local function sparks(x,y,seed,count,high,wide)
+  for j=1,count do
+    local u=(now*.7+seed*.17+j*.618)%1
+    rect(x+sin(j*17+seed+u*4)*wide*(.4+u)-wind*7*u*u,y-u*high,.5,1,255,226-110*u,90-60*u,255*(1-u))
+  end
+end
+local function smoke(x,y,seed,count,high,tone,a)
+  for j=1,count do
+    local u=(now*.15+seed*.13+j/count)%1
+    sprite(ids.halo,x+sin(u*6+j*2+seed)*1.6-(4+high*wind*.5)*u*u,y-u*high,tone,tone,tone+8,a*min(1,u*6)*(1-u*u),false,.26+.62*u)
+  end
+end
+-- Move one thing. x and y hold its foot on the screen. seed differs from place to place.
+local function stir(kind,x,y,seed,light)
+  local flick=sin(now*9+seed)*.6+sin(now*23+seed*2)*.4
+  if kind==1 then                         -- Campfire
+    sprite(ids.halo,x,y-7,255,132,40,84+14*flick,false,1.2)
+    burn(blaze,x,y-1,seed) sparks(x,y-10,seed,6,24,4) smoke(x,y-15,seed,6,38,138,120)
+  elseif kind==2 then                     -- Brazier
+    sprite(ids.halo,x,y-20,255,140,44,76+14*flick,false,.9)
+    burn(blaze,x,y-15,seed,.8) sparks(x,y-24,seed,4,16,3)
+  elseif kind==3 then                     -- Hearth
+    burn(flame,x-5,y-1.5,seed,.8) burn(flame,x-2,y,seed+3,.7)
+    sprite(ids.halo,x-4,y-4,255,140,44,66+16*flick,false,.6)
+  elseif kind==4 then                     -- Forge
+    burn(flame,x-2,y-11.5,seed,.7) burn(flame,x+3,y-11,seed+5,.8)
+    sprite(ids.halo,x+1,y-13,255,120,40,96+22*flick,false,.8) sparks(x+1,y-14,seed,5,20,5)
+  elseif kind==5 then                     -- Cauldron
+    burn(wick,x-3,y+1.5,seed) burn(wick,x+1,y+2.5,seed+3) burn(wick,x+4,y+1,seed+5)
+    for j=1,4 do
+      -- A bubble grows on the brew and breaks.
+      local u=(now*.9+j*.618+seed*.1)%1
+      local k=floor(now*.9+j*.618+seed*.1)*5+j*3
+      local size=u<.8 and .5+1.5*u or 2.5
+      rect(x-3+k%7-size/2,y-13+k%3-size/2,size,size*.7,200,255,214,u<.8 and 235 or 110)
+    end
+    smoke(x,y-15,seed,4,22,168,90)
+  elseif kind==6 then                     -- Candles
+    for j=0,3 do local a,b=cos(j*2)*4,sin(j*2)*4 burn(wick,x+(a+b)*.707,y+(a-b)*.354-(5+j%3*2)*.866,seed+j*3,.9) end
+    sprite(ids.halo,x,y-7,255,196,96,52+10*flick,false,.6)
+  elseif kind==7 then                     -- Altar
+    burn(wick,x-.7,y-14.3,seed,.9) burn(wick,x+7.8,y-18.5,seed+3,.9)
+    sprite(ids.halo,x-.7,y-17,255,214,130,54+10*flick,false,.4) sprite(ids.halo,x+7.8,y-21,255,214,130,54+10*flick,false,.4)
+    sprite(ids.halo,x-1.4,y-26,255,240,180,60+26*sin(now*1.6),false,.45)
+  elseif kind==8 then                     -- The torches of a cave
+    for j=0,1 do
+      local a,b=x-17+j*21.2,y-18.4+j*10.6
+      sprite(ids.halo,a,b-4,255,140,44,82+16*flick,false,.75) burn(flame,a,b,seed+j*3) sparks(a,b-7,seed+j*5,3,14,2)
+    end
+  elseif kind==9 then                     -- Street lamp
+    sprite(ids.halo,x,y-32,255,200,100,(32+116*light)*(1+.09*flick),false,.8)
+    -- Moths come to the light.
+    if light>.45 then for j=1,2 do local a=now*(2.1+j*.7)+seed+j*2 rect(x+sin(a)*(6+2*sin(a*.7)),y-33+cos(a*1.3)*5,1,sin(now*30+j)>0 and 1 or .5,244,232,206,210) end end
+  elseif kind==10 then                    -- Fountain
+    for j=1,16 do
+      local u=(now*1.15+j*.618)%1
+      local a=j*2.4
+      rect(x+cos(a)*(1+11*u),y-22+sin(a)*5*u-12*u+27*u*u,j%3==0 and 1 or .5,u<.75 and 1.5 or .5,u<.4 and 240 or 196,u<.4 and 252 or 234,255,230-90*u)
+    end
+    for j=1,5 do
+      local t=now*.8+j*.618
+      local u,k=t%1,floor(t)*3+j*5
+      local a=k*2.4
+      rect(x+cos(a)*8-1-2*u,y-5.5+sin(a)*3,2+4*u,.5,236,250,255,240*(1-u))
+    end
+  elseif kind==12 then                    -- Ghost lamp
+    local beat=1+.22*sin(now*1.7+seed)
+    sprite(ids.halo,x,y-23,96,244,240,67*beat,false,.75) sprite(ids.halo,x,y-23,192,255,254,150*beat,false,.16)
+    for j=1,3 do local u=(now*.3+j*.333+seed*.07)%1 rect(x+sin(u*7+j*2)*4,y-22-u*15,.5,.5,176,255,236,220*(1-u)) end
+  elseif kind==13 then                    -- Pedestal
+    for j=1,5 do local u=(now*.4+j*.618)%1 rect(x+sin(j*11)*6,y-15-u*20,.5,1,255,226,130,230*(1-u)*min(1,u*4)) end
+  elseif kind==14 then                    -- A spark of light on crystals, ore and herbs
+    local t=now*.45+seed*.137
+    local u=t%1
+    if u<.2 then
+      local k=floor(t)*7+seed
+      local a,b,c=x+k*3%9-4,y-4-k*5%9,255*sin(u*15.7)
+      rect(a-1,b,2.5,.5,255,255,240,c) rect(a,b-1,.5,2.5,255,255,240,c)
+    end
+  elseif kind==15 then                    -- The fire of an arch
+    sprite(ids.halo,x-4,y-68,255,154,24,76+floor(21*sin(now*4)))
+    sprite(ids.halo,x-4,y-68,255,255,190,230,false,.16)
+    for j=1,21 do
+      local t=(now*.56+j*.618)%1
+      rect(x-4+floor(sin(17*j+t*3)*(6+8*t)),y-65-floor(t*17),.5,1,255,215,74,255*(1-t))
+    end
+  end
+end
+local function prepareMoves()
+  for k=0,7 do blaze[k],flame[k],wick[k]=ids['blaze_'..k],ids['flame_'..k],ids['wick_'..k] end
+  for v=1,2 do for k=0,5 do cloth[v][k]=ids['banner_'..v..(k>0 and '_wave'..k or '')] end end
+  for name,k in pairs{campfire=1,brazier=2,hearth=3,forge=4,cauldron=5,candles=6,altar=7,cavemouth=8,lamp=9,fountain=10,banner=11,ghostlamp=12,pedestal=13,
+    crystal=14,ember_rock=14,frost_rock=14,silver_rock=14,moonbell=14,emberbloom=14,frostfern=14,arch=15} do moves[D.things[name].id]=k end
+  for _,t in ipairs(D.things) do if t.use=='chop' then bends[t.id]=1.5 end end
+  for name,k in pairs{bush=.9,berries=.9,flowers=.8,fern=.9,reeds=1.4,tallgrass=1.3,wheat=1.2,redcap=.3,moonbell=.7,frostfern=.6,emberbloom=.6,web=.5} do bends[D.things[name].id]=k end
+end
+-- Rain, snow, ash and sand follow the clock and the camera.
 local function weather(scene,ox,oy)
   local kind,power=scene.weather,scene.weatherPower
   local vw,vh=R.w,R.h
-  local count=floor(vw*vh/1500*power)
+  local count=floor(vw*vh/(kind=='snow' and 850 or kind=='ash' and 500 or 1200)*power)
   local t=scene.time
-  for i=1,count do
-    local a,b=(i*73.13)%1,(i*37.71)%1
-    a,b=(i*.61803)%1,(i*.75488)%1
-    if kind=='rain' then
-      local y=(b*vh+t*(300+i%5*30)+oy)%(vh+12)-12
-      rect(floor((a*vw-t*60+ox)%vw),floor(y),1,6+i%4,170,196,236,120)
-    else
-      local fall=kind=='snow' and 26+i%7*5 or 14+i%5*4
-      local x,y=(a*vw+sin(t*.9+i)*9-t*(kind=='snow' and 12 or 22)+ox)%vw,(b*vh+t*fall+oy)%vh
+  if kind=='rain' then
+    for i=1,count do
+      local a,b=(i*.61803)%1,(i*.75488)%1
+      local long=6+i%4+floor(power*1.5)
+      rect(floor((a*vw-drift*1.3+ox)%(vw+12)),floor((b*vh+t*(300+i%5*30)+oy)%(vh+12)-12),1,long,170,196,236,120)
+      lean(long*(.08+.2*wind))
+    end
+    -- The drops break on the ground. On water they leave a ring.
+    local terrain=World.terrain
+    local water,murk=D.t.water,D.t.murk
+    for i=1,floor(count*.45) do
+      local k=t*2.7+i*.618
+      local u=k%1
+      k=floor(k)*13+i*7
+      local x,y=((k*.61803%1)*vw+ox)%vw,((k*.75488%1)*vh+oy)%vh
+      local a,b=(x-ox)/32,(y-oy)/16
+      a,b=floor(a+b),floor(b-a)
+      local under=a>=0 and b>=0 and a<W and b<H and terrain[b*W+a] or 0
+      if under==water or under==murk then rect(x-1-3*u,y-.5-u,2+6*u,.5,214,236,255,150*(1-u)) rect(x-1-3*u,y+u,2+6*u,.5,214,236,255,110*(1-u))
+      elseif u<.55 then rect(x-1-3*u,y-3*u,.5,.5,206,224,250,210) rect(x+1+3*u,y-3*u,.5,.5,206,224,250,210) end
+    end
+  elseif kind=='dust' then
+    for i=1,count*2 do
+      local a,b=(i*.61803)%1,(i*.75488)%1
+      local x,y=(a*vw-drift*(1.5+i%5*.4)+ox)%(vw+8)-8,(b*vh+sin(t*2+i)*4+oy)%vh
+      rect(x,y,3+i%8,i%3==0 and 1 or .5,255,236,190,110+i%4*30)
+    end
+  else
+    local snow=kind=='snow'
+    local fast=snow and 1+wind*.8 or 1
+    for i=1,count do
+      local a,b=(i*.61803)%1,(i*.75488)%1
+      local fall=snow and 26+i%7*5 or 14+i%5*4
+      local x,y=(a*vw+sin(t*.9+i)*9-drift*(snow and .5+i%3*.12 or .5)+ox)%vw,(b*vh+t*fall*(snow and 1.2 or 1)+oy)%vh
       local k=i%4==0 and 2 or 1
-      if kind=='snow' then rect(floor(x),floor(y),k,k,240,246,255,220) else rect(floor(x),floor(y),k,k,i%9==0 and 255 or 120,i%9==0 and 150 or 108,i%9==0 and 60 or 118,190) end
+      if snow then rect(floor(x),floor(y),k*(fast>2 and 2 or 1),k,240,246,255,220)
+      elseif i%6==0 then
+        -- An ember glows and fades while it falls.
+        rect(floor(x),floor(y),1,1,255,150,60,150+105*sin(t*5+i))
+      else
+        -- A flake turns while it falls, so it is wide and then narrow.
+        local w=i%3==0 and 2 or 1.5 local tone=i%3*22
+        rect(floor(x*2)*.5,floor(y*2)*.5,w,.5+.5*floor(1.5+sin(t*4+i*2)),168+tone,160+tone,164+tone,215)
+      end
     end
   end
 end
@@ -185,26 +342,31 @@ function R.prepare()
     meadow[k]=ids['meadow_'..k]
   end
   R.looks={}
+  prepareMoves()
 end
-local frames=#motion.cast
--- Creatures without a downswing hold their raised pose until they strike.
+-- Record the shapes of a creature or a person at the first use.
 function R.look(name)
   local l=R.looks[name]
   if not l then
-    l=ffi.new('int32_t[?]',5*frames)
-    local prefix='c_'..name..'_'
-    for d=0,4 do for f=1,frames do
-      local fallback=f==9 and 19 or d*10+(f==10 and 6 or 1)
-      l[d*frames+f-1]=ids[prefix..(d*10+f)] or ids[prefix..fallback]
-    end end
+    local c=Cast[name]
+    l=Models.look(c.model,c.o)
     R.looks[name]=l
   end
   return l
 end
+-- Record one more look before a figure needs it. Return false when all are ready.
+local recorded=0
+function R.record()
+  if recorded>=#Cast then return false end
+  recorded=recorded+1
+  R.look(Cast[recorded].name)
+  return true
+end
 
 local roofStyle={}
 for i,r in ipairs(D.roofs) do roofStyle[r]=i end
-local arch,ghostlamp,post=D.things.arch.id,D.things.ghostlamp.id,D.things.lamp.id
+local adobe=roofStyle.adobe
+local arch,ghostlamp,banner=D.things.arch.id,D.things.ghostlamp.id,D.things.banner.id
 local stone,pillar,stall=D.things.wall_stone.id,D.things.pillar.id,D.things.stall.id
 local function framed(r)
   return r.wall=='timber' or r.wall=='stone' and r.kind~='smith' and r.kind~='heal'
@@ -238,7 +400,7 @@ local function facade(r,th,x,y,sx,sy)
   elseif x==r.x1 and y==r.y1-1 then sprite(ids.timberpile,sx+8,sy+6,222,217,204,255)
   elseif front and x==r.x0+1 and (r.kind=='inn' or r.kind=='goods') then sprite(ids.tavern,sx-5,sy-3,248,248,248,255)
   elseif front and hall and x==r.dx-2 then sprite(ids.tavern,sx-9,sy,255,255,255,255)
-  elseif front and hall and x==r.dx-4 then sprite(ids.banner_2,sx-10,sy+3,255,255,255,255)
+  elseif front and hall and x==r.dx-4 then sprite(cloth[2][floor(now*6+x)%6],sx-10,sy+3,255,255,255,255)
   elseif corner or not win and not nearDoor and span%3==0 then
     sprite(ids.vine,sx-1,sy+6,238,245,224,255,not front)
     sprite(meadow[span%3+1],sx,sy+9,225,222,183,255,front)
@@ -266,14 +428,24 @@ local function coversFigure(scene,cursor,sx,sy,s,ox,oy,flip,shop)
   return false
 end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
-function R.draw(scene)
+-- With dry set, only collect the quads. That lets the compiler meet a place before the player does.
+function R.draw(scene,dry)
   local terrain,height,floors,thing,build,shade=World.terrain,World.height,World.floor,World.thing,World.build,World.shade
   local vw,vh=R.w,R.h
   local camx,camy=scene.camx,scene.camy
-  -- Snap the ground as a unit. Round each moving figure only after the camera transform.
+  -- Snap the ground as a unit to the pixels of the display. Round each moving figure only after the camera transform.
   local viewX,viewY=vw/2-camx,vh/2-camy
-  local ox,oy=floor(viewX+.5),floor(viewY+.5)
-  local frame=floor(scene.time*3)%4
+  local q=R.density
+  local ox,oy=floor(viewX*q+.5)/q,floor(viewY*q+.5)/q
+  R.gx,R.gy=ox,oy
+  wind=scene.wind or .3
+  if not dry then
+    local way=max(0,min(.1,scene.time-now))*(20+60*wind)
+    -- Sand flies faster than mist.
+    drift,haze=drift+way,haze+way*(.35+1.25*(scene.sand or 0))
+  end
+  now=scene.time
+  local frame=floor(now*3)%4
   local under=scene.y>=LAND
   local inside=scene.inside or 0
   local list,count=scene.list,scene.count
@@ -336,6 +508,7 @@ function R.draw(scene)
                   if seed<114 then
                     local tone=floor((a0+a2)*.5)
                     sprite(meadow[seed%4+1],sx+seed%9-4,sy+8-(h0+h2)*.5,tone,tone,tone,255,seed%5<2)
+                    lean(gust(x,y)*.7)
                   end
                 end
               end
@@ -359,7 +532,8 @@ function R.draw(scene)
           local z=(height[i]+height[i+W+1])*HU/2
           if b>0 then local r=buildings[b] z=height[r.y0*W+r.x0]*HU end
           local sx,sy=d*16+ox,o*8+oy+8-z
-          if sy>-8 and sy<vh+110 then
+          -- The smoke of a chimney is higher than each thing.
+          if sy>-8 and sy<vh+(b>0 and 155 or 110) then
             local closed=b>0 and b~=inside
             if th>0 and (not closed or isWall[th]==1) then
               if isWall[th]==1 then
@@ -409,21 +583,11 @@ function R.draw(scene)
                     sprite(meadow[3],x-5,y+2,211,205,128,255,side<0)
                   end
                 end
+                local move,bend=moves[th],bends[th]
+                if th==banner then id=cloth[floor(seed/3)%v+1][floor(now*6+seed)%6] end
                 sprite(id,sx,sy,value,value,value,a,flip)
-                if th==arch then
-                  local glow=76+floor(21*sin(scene.time*4))
-                  sprite(ids.halo,sx-4,sy-68,255,154,24,glow)
-                  sprite(ids.halo,sx-4,sy-68,255,255,190,230,false,.16)
-                  for j=1,21 do
-                    local t=(scene.time*.56+j*.618)%1
-                    local dx=sin(17*j+t*3)*(6+8*t)
-                    rect(sx-4+floor(dx),sy-65-floor(t*17),.5,1,255,215,74,255*(1-t))
-                  end
-                elseif th==ghostlamp then
-                  local lx=sx+dx
-                  sprite(ids.halo,lx,sy-23,96,244,240,67,false,.75)
-                  sprite(ids.halo,lx,sy-23,192,255,254,164,false,.16)
-                elseif th==post then sprite(ids.halo,sx,sy-32,255,200,100,32+116*scene.lampPower,false,.8) end
+                if bend>0 and not under then lean(gust(x,y)*bend) end
+                if move>0 then stir(move,sx+(dx or 0),sy,seed,scene.lampPower) end
               end
             end
             if closed then
@@ -436,6 +600,11 @@ function R.draw(scene)
               local tone=217+(x*29+y*7)%34
               local wallHeight=framed(r) and upstairs(r) and 2*D.WALL or D.WALL
               sprite(roofSprite[st][bits],sx,sy-wallHeight-m*D.PITCH,tone,tone,tone,255)
+              -- Homes, inns and smiths have a chimney near the top of the roof.
+              if x==floor((r.x0+r.x1)/2) and y==floor((r.y0+r.y1)/2) and (r.kind=='smith' or r.kind=='inn' or r.kind=='home' and st~=adobe) then
+                local top=sy-wallHeight-m*D.PITCH
+                sprite(ids.chimney,sx,top+2,235,235,235,255) smoke(sx,top-18,x*7+y*13,8,46,r.kind=='smith' and 92 or 196,r.kind=='smith' and 215 or 190)
+              end
             end
           end
         end
@@ -446,17 +615,19 @@ function R.draw(scene)
   -- Draw the hero again with low alpha. The copy shows only where something covers the hero.
   if scene.hero then local s=scene.hero.shadow scene.hero.shadow=nil scene.hero.ghost=126 R.figure(scene.hero,viewX,viewY) scene.hero.ghost=nil scene.hero.shadow=s end
   for _,p in ipairs(scene.particles) do
-    local sx,sy=(p.x-p.y)*16+viewX+.5,(p.x+p.y)*8+viewY+.5-p.z
+    local sx,sy=floor(((p.x-p.y)*16+viewX)*q+.5)/q,floor(((p.x+p.y)*8+viewY-p.z)*q+.5)/q
     if sx>-8 and sy>-8 and sx<vw+8 and sy<vh+8 then sprite(ids.white,sx,sy,p.r,p.g,p.b,p.a or 255,false,(p.size or 1)/4) end
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
-  if n>0 then
-    mesh:setVertices(data,1,n*4)
-    mesh:setDrawRange(1,n*6)
+  if n>0 and not dry then
+    local m=meshes[1]
+    for k=2,#meshes do if n>m.count then m=meshes[k] end end
+    m.mesh:setVertices(data,1,n*4)
+    m.mesh:setDrawRange(1,n*6)
     g.setShader(shader)
     shader:send('grey',scene.grey or 0)
     g.setColor(1,1,1)
-    g.draw(mesh)
+    g.draw(m.mesh)
     g.setShader()
   end
   R.stats.quads,R.stats.tiles=n,tiles
@@ -464,36 +635,34 @@ function R.draw(scene)
 end
 -- Draw one figure, item or effect from its record.
 function R.figure(e,ox,oy,light)
-  local sx,sy=(e.x-e.y)*16+ox,(e.x+e.y)*8+oy-(e.z or 0)
+  local sx,sy=(e.x-e.y)*16,(e.x+e.y)*8-(e.z or 0)
+  local a=e.look and e.figure
+  local q=R.density
+  -- What stands still moves with the ground.
+  if not e.hero and (not a or a.v<1) then sx,sy=floor(sx*q+.5)/q+R.gx,floor(sy*q+.5)/q+R.gy else sx,sy=sx+ox,sy+oy end
   if sx<-70 or sx>R.w+70 or sy<-40 or sy>R.h+110 then return end
-  if e.swingT then
-    local p=motion.poses[e.frame]
-    local step=(p.hit+.65*p.follow)*e.lunge/math.sqrt(2)
+  local act=a and a.wind+a.hit+a.follow>0
+  if act and (e.lunge or 0)>0 then
+    -- The hero steps into the reach of the weapon.
+    local step=(a.hit+.65*a.follow)*e.lunge/math.sqrt(2)
     sx,sy=sx+(e.fx-e.fy)*step,sy+(e.fx+e.fy)*step*.5
   end
   if (e.flash or 0)>0 and e.pushX then
     local back=(e.flash/motion.flash)^3
     sx,sy=sx+e.pushX*back,sy+e.pushY*back
   end
-  sx,sy=floor(sx+.5),floor(sy+.5)
-  local a=e.ghost or e.alpha or 255
+  sx,sy=floor(sx*q+.5)/q,floor(sy*q+.5)/q
+  local alpha=e.ghost or e.alpha or 255
   if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
     sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)),false,1.32)
   end
-  if e.shadow then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*a/255)) end
+  if e.shadow then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*alpha/255)) end
   if e.ring then sprite(ids.cursor,sx,sy,e.ring[1],e.ring[2],e.ring[3],230) end
-  local id,flip=e.sprite,e.flip
-  if e.look then
-    local d=e.dir
-    if d>4 then d,flip=8-d,true end
-    local look=e.pet and e.mob=='horse' and R.look('saddled') or e.look
-    id=look==true and R.heroBase+e.frame-1 or look[d*frames+e.frame-1]
-  end
   local r,gg,b=235,235,235
   if e.tint then r,gg,b=e.tint[1],e.tint[2],e.tint[3] end
   local dx,dy=0,0
-  if e.def and (e.wind or (e.after or 0)>0) then
-    local lean=e.wind and -2*sin(math.pi*min(1,e.wind/(e.def.time*motion.wind))) or 3*(e.after/motion.recovery)^2
+  if act and e.def then
+    local lean=3*a.hit+1.5*a.follow-2*a.wind
     dx,dy=(e.fx-e.fy)*lean,(e.fx+e.fy)*lean*.5
   end
   if e.flash and e.flash>0 then
@@ -502,7 +671,13 @@ function R.figure(e,ox,oy,light)
     dx,dy=dx+(e.recoilX or 0)*kick,dy+(e.recoilY or 0)*kick-kick
     r,gg,b=235+20*t,235-136*t,235-150*t
   end
-  sprite(id,sx+floor(dx+.5),sy+floor(dy+.5)-(e.lift or 0),r,gg,b,a,flip,e.scale)
+  local id=e.sprite
+  if a then id=a.cell and a.cell.id end
+  if id then
+    -- A flier that dies drops to the ground.
+    local lift=e.drop and e.drop*(1-a.fall) or e.lift or 0
+    sprite(id,sx+floor(dx*q+.5)/q,sy+floor((dy-lift)*q+.5)/q,r,gg,b,alpha,e.flip,e.scale)
+  end
   if e.bar and not e.ghost then
     local y=floor(sy-(e.lift or 0)-36-(e.tall or 0))
     rect(floor(sx)-9,y,18,3,20,14,30,210) rect(floor(sx)-8,y+1,floor(16*max(0,min(1,e.bar))+.5),1,e.pet and 130 or 226,e.pet and 220 or 64,90,255)
@@ -512,9 +687,12 @@ end
 -- Fill the small light map before the scene, so that the frame changes its target only once.
 -- Return 0 for full daylight, 1 for plain dim light without lamps and 2 for a light map.
 local lampN=0
+local misty,sandy={.80,.85,.92},{.86,.70,.44}
 local function lamp(x,y,l,z,dx)
   local sx,sy=((x-y)*16+R.ox+(dx or 0))/4,((x+y)*8+R.oy-(z or 0)-10)/4
-  local r=l[4]/4*(1+.03*sin(R.lampTime*7+x*3+y*5))
+  -- The light of a fire is not steady.
+  local flick=l.fire and .08 or .03
+  local r=l[4]/4*(1+flick*(sin(R.lampTime*7+x*3+y*5)*.7+sin(R.lampTime*19+x*5)*.3))
   if sx>-r and sy>-r and sx<lightW+r and sy<lightH+r then
     local p=R.lampPower/255
     g.setColor(l[1]*p,l[2]*p,l[3]*p)
@@ -524,13 +702,21 @@ local function lamp(x,y,l,z,dx)
 end
 function R.lights(scene)
   local am=scene.ambient
-  if am[1]>.985 and am[2]>.985 and am[3]>.985 then R.lit=0 return end
-  if scene.lampPower<=.02 then R.lit=1 return end
+  local cloud=scene.cloud or 0
+  if cloud<.02 then
+    if am[1]>.985 and am[2]>.985 and am[3]>.985 then R.lit=0 return end
+    if scene.lampPower<=.02 then R.lit=1 return end
+  end
   local lights,built=World.lights,World.build
   R.ox,R.oy=floor(R.w/2-scene.camx+.5),floor(R.h/2-scene.camy+.5)
   R.lampPower,R.lampTime=scene.lampPower,scene.time
   g.setCanvas(lightMap)
   g.clear(am[1],am[2],am[3],1)
+  if cloud>=.02 then
+    -- The shadows of the clouds move with the wind. One pixel of the noise covers 8 by 4 pixels of the land.
+    cloudQuad:setViewport((scene.camx+drift*.8)/8%64,(scene.camy+drift*.25)/4%64,lightW/2,lightH,64,64)
+    g.setColor(.02,.02,.08,cloud) g.draw(cloudImage,cloudQuad,0,0,0,2,1)
+  end
   g.setBlendMode('add')
   lampN=0
   local cx,cy=floor(scene.x/16),floor(scene.y/16)
@@ -557,8 +743,14 @@ function R.lights(scene)
   R.lit=2
   R.stats.lamps=lampN
 end
--- Multiply the finished scene by the light.
+-- Draw the mist, then multiply the finished scene by the light.
 function R.shade(scene)
+  local mist=scene.mist or 0
+  if mist>.01 then
+    local k=scene.sand or 0
+    mistQuad:setViewport((scene.camx+haze+now*6)/6%64,(scene.camy+now*2)/3%64,R.w/6,R.h/3,64,64)
+    g.setColor(misty[1]+(sandy[1]-misty[1])*k,misty[2]+(sandy[2]-misty[2])*k,misty[3]+(sandy[3]-misty[3])*k,mist) g.draw(mistImage,mistQuad,0,0,0,6,3)
+  end
   if R.lit==0 then return end
   g.setBlendMode('multiply','premultiplied')
   if R.lit==1 then

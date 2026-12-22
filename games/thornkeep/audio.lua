@@ -3,7 +3,7 @@ local synth=require 'synth'
 local M={volume=.8,music=.55}
 local floor,min,max=math.floor,math.min,math.max
 local specs=synth.specs
-local sounds,last,notes={},{},{}
+local sounds,last,notes,air={},{},{},{}
 local ask,got
 function M.start()
   if not love.audio or not love.thread then return end
@@ -18,9 +18,11 @@ function M.start()
       if job=='stop' then return end
       local kind,n=job:match('^note (%a+) (%-?%d+)$')
       got:push(job)
-      got:push(kind and synth.note(kind,tonumber(n)) or synth.effect(job))
+      local loop=job:match('^loop (%a+)$')
+      got:push(loop and synth.loop(loop) or kind and synth.note(kind,tonumber(n)) or synth.effect(job))
     end]]):start(ask,got)
   for k in pairs(specs) do ask:push(k) end
+  ask:push('loop rain') ask:push('loop wind')
 end
 function M.stop() if ask then ask:clear() ask:push('stop') ask=nil end end
 -- Collect at most one finished sound in each frame.
@@ -28,7 +30,9 @@ function M.collect()
   if not got or got:getCount()<2 then return end
   local job,data=got:pop(),got:pop()
   local src=love.audio.newSource(data)
-  if job:sub(1,5)=='note ' then notes[job]=src else sounds[job]={src} end
+  if job:sub(1,5)=='note ' then notes[job]=src
+  elseif job:sub(1,5)=='loop ' then src:setLooping(true) air[job:sub(6)]={src=src,at=0}
+  else sounds[job]={src} end
 end
 function M.play(name,volume,pitch)
   if not ask or M.volume<=0 then return end
@@ -44,6 +48,17 @@ function M.play(name,volume,pitch)
   src:setPitch(pitch or .94+math.random()*.12)
   src:play()
 end
+
+-- Bring the sound of the rain or the wind to a volume. The change takes a moment.
+local function blow(a,goal,dt)
+  if not a then return end
+  goal=goal*M.volume
+  if a.at==goal then return end
+  a.at=a.at<goal and min(goal,a.at+dt*.25) or max(goal,a.at-dt*.4)
+  a.src:setVolume(min(1,a.at))
+  if a.at<=0 then a.src:stop() elseif not a.src:isPlaying() then a.src:play() end
+end
+function M.updateAir(dt,rain,wind) blow(air.rain,rain,dt) blow(air.wind,wind,dt) end
 
 -- Music --------------------------------------------------------------------
 -- Each land has a scale, a root, a tempo and voices. A seed writes the tune, so each land keeps its own.

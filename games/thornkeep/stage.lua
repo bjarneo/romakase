@@ -1,0 +1,387 @@
+-- Draw the figures. Each figure keeps its last picture in a cell of one page, and only a new pose draws the cell again.
+-- The GPU gets one record for each shape and finds its surface in the pixel shader. The page then feeds the scene.
+local ffi=require 'ffi'
+local Rig,Models=require 'rig',require 'models'
+local T={}
+local g=love.graphics
+local floor,ceil,max,min,pi=math.floor,math.ceil,math.max,math.min,math.pi
+local PAGE,STEP=1024,16
+local CELLS=PAGE/STEP
+local MAXS=4096             -- The most shapes in one batch.
+local MAXCELLS=255
+T.PAGE,T.MAXCELLS=PAGE,MAXCELLS
+T.most=950                  -- The most shapes for one frame, apart from the hero and new figures.
+T.budget=T.most
+T.stats={cells=0,shapes=0}
+
+local solidCode=[[
+varying highp vec4 A;
+varying highp vec4 B;
+varying highp vec4 C; // The place in the figure, the depth or the last matrix entry, and the number of the part.
+varying highp vec4 T; // The colour from 0 to 255 and the kind.
+#ifdef VERTEX
+attribute highp vec4 ShapeA;
+attribute highp vec4 ShapeB;
+attribute highp vec4 ShapeC;
+attribute highp vec2 ShapeO;
+attribute highp vec4 ShapeT;
+vec4 position(mat4 m, vec4 v) {
+  highp vec2 q=v.xy, p;
+  highp vec4 a=ShapeA, b=ShapeB, c=ShapeC;
+  T=floor(ShapeT*255.0+0.5);
+  float kind=floor(T.a/32.0+0.01);
+  A=a; B=b; C=vec4(0.0,0.0,0.0,c.x);
+  if (kind<0.5) {
+    // The box of a limb lies along the limb, so that few pixels miss it.
+    highp vec2 d=b.xy-a.xy;
+    highp float l=length(d);
+    d=l>0.01 ? d/l : vec2(1.0,0.0);
+    p=q.x<0.0 ? a.xy-d*(max(a.w,b.w-l)+0.7) : b.xy+d*(max(b.w,a.w-l)+0.7);
+    p+=vec2(-d.y,d.x)*q.y*(max(a.w,b.w)+0.7);
+  } else if (kind<1.5) {
+    // Invert the matrix of the turned axes. The result describes the surface.
+    highp vec3 s=vec3(b.z*c.y-b.w*b.w,b.y*b.w-b.x*c.y,b.x*b.w-b.y*b.z);
+    highp float i=1.0/(a.w*s.x+b.x*s.y+b.y*s.z);
+    A.w=s.x*i;
+    B=vec4(s.y,s.z,a.w*c.y-b.y*b.y,b.x*b.y-a.w*b.w)*i;
+    C.z=(a.w*b.z-b.x*b.x)*i;
+    p=a.xy+q*(c.zw+0.7);
+  } else if (kind<2.5) {
+    p=q.y>0.0 ? b.xy : q.x<0.0 ? a.xy : a.zw;
+    C.z=q.y>0.0 ? c.y : q.x<0.0 ? b.z : b.w;
+    A=vec4(c.zw,sqrt(max(0.0,1.0-dot(c.zw,c.zw))),0.0);
+  } else if (kind<3.5) {
+    p=a.xy+a.zw*(q*0.5+0.5);
+    C.z=b.x;
+  } else {
+    p=q.y>0.0 ? b.xy : q.x<0.0 ? a.xy : a.zw;
+    C.z=q.y>0.0 ? c.y : q.x<0.0 ? b.z : b.w;
+  }
+  C.xy=p;
+  return m*vec4(p+ShapeO,0.0,1.0);
+}
+#endif
+#ifdef PIXEL
+// Six shades of one colour. Shadows move toward violet and highlights move toward warm yellow.
+vec3 tone(vec3 c, float k) {
+  if (k<1.5) return c*0.1064+vec3(9.68,7.04,14.08);
+  if (k<2.5) return c*0.3108+vec3(11.44,9.1,14.04);
+  if (k<3.5) return c*0.6072+vec3(7.44,6.36,8.88);
+  if (k<4.5) return c*0.8928+vec3(6.64,5.24,3.16);
+  if (k<5.5) return c*1.0283+vec3(22.95,20.79,15.21);
+  return c*0.8832+vec3(79.05,75.64,62.31);
+}
+void effect() {
+  float kind=floor(T.a/32.0+0.01);
+  bool glow=T.a-kind*32.0>8.0;
+  highp float z=C.z;
+  vec3 n=A.xyz;
+  if (kind<0.5) {
+    highp vec2 d=B.xy-A.xy, p=C.xy-A.xy;
+    highp float l=dot(d,d);
+    highp float t=l>0.0001 ? clamp(dot(p,d)/l,0.0,1.0) : (B.z>A.z ? 1.0 : 0.0);
+    highp float r=mix(A.w,B.w,t);
+    p-=d*t;
+    highp float q=r*r-dot(p,p);
+    if (q<0.0) discard;
+    q=sqrt(q);
+    z=mix(A.z,B.z,t)+q;
+    n=vec3(p,q)/r;
+  } else if (kind<1.5) {
+    highp vec2 p=C.xy-A.xy;
+    highp float b=B.y*p.x+B.w*p.y;
+    highp float k=A.w*p.x*p.x+2.0*B.x*p.x*p.y+B.z*p.y*p.y-1.0;
+    highp float q=b*b-C.z*k;
+    if (q<0.0) discard;
+    highp float t=(sqrt(q)-b)/C.z;
+    z=A.z+t;
+    n=normalize(vec3(A.w*p.x+B.x*p.y+B.y*t,B.x*p.x+B.z*p.y+B.w*t,B.y*p.x+B.w*p.y+C.z*t));
+  } else if (kind>3.5) {
+    // The faint streak of a blade. Every solid shape covers it.
+    gl_FragDepth=0.001;
+    love_Canvases[0]=vec4(T.rgb/255.0,floor(z+0.5)/255.0);
+    love_Canvases[1]=vec4(0.0);
+    return;
+  }
+  gl_FragDepth=(z+256.0)/512.0;
+  if (kind>2.5) { love_Canvases[0]=vec4(T.rgb/255.0,1.0); love_Canvases[1]=vec4(0.0); return; }
+  float d=dot(n,vec3(-0.46,-0.62,0.64));
+  float k=glow ? (d>0.55 ? 6.0 : 5.0) : d<-0.32 ? 1.0 : d<0.06 ? 2.0 : d<0.36 ? 3.0 : d<0.73 ? 4.0 : d<0.92 ? 5.0 : 6.0;
+  vec3 c=tone(T.rgb,k);
+  // A narrow reflection breaks up the broad bands on steel and silver.
+  if (!glow && c.b>c.r && T.g*0.8928+5.24>113.0) {
+    float h=n.z*0.92-n.x*0.29-n.y*0.31;
+    if (h>0.967) c=tone(T.rgb,6.0); else if (h>0.89) c=tone(T.rgb,5.0); else if (k==4.0 && n.y>-0.2) c=tone(T.rgb,3.0);
+  }
+  if (!glow) {
+    // A fine grain sits on the part and moves with it.
+    highp vec2 s=floor(C.xy);
+    if (kind<1.5) s-=floor(A.xy);
+    c*=0.9+0.16*fract(sin(dot(s,vec2(12.9898,78.233))+floor(C.w+0.5))*43758.5453);
+  }
+  love_Canvases[0]=vec4(min(c,255.0)/255.0,1.0);
+  highp float e=clamp((z+256.0)/512.0,0.0,1.0)*255.0;
+  love_Canvases[1]=vec4(floor(e)/255.0,fract(e),C.w/255.0,1.0);
+}
+#endif
+]]
+-- Add the outline and the dark lines between parts.
+local inkCode=[[
+extern highp vec2 texel;
+extern Image info;
+highp float far(vec4 i) { return (i.r*255.0+i.g)*2.007843; }
+float part(vec4 i) { return floor(i.b*255.0+0.5); }
+vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
+  highp vec2 u=VaryingTexCoord.xy, X=vec2(texel.x,0.0), Y=vec2(0.0,texel.y);
+  vec4 p=Texel(t,u);
+  if (p.a>0.05) {
+    vec4 i=Texel(info,u), r=Texel(info,u+X), b=Texel(info,u+Y), l=Texel(info,u-X);
+    vec3 q=p.rgb;
+    highp float z=far(i), s=0.0;
+    float id=part(i);
+    if (r.a>0.5 && part(r)!=id) s=max(s,far(r)-z);
+    if (b.a>0.5 && part(b)!=id) s=max(s,far(b)-z);
+    if (l.a>0.5 && part(l)!=id) s=max(s,far(l)-z);
+    if (s>2.2) q=q*0.5+vec3(5.2,3.2,11.4)/255.0;
+    return vec4(q,1.0);
+  }
+  // The outline picks up the colour of the material, more so on the lit side.
+  vec4 r=Texel(t,u+X), b=Texel(t,u+Y);
+  float k=0.43;
+  vec4 j=r.a>0.05 ? r : b;
+  if (j.a<0.05) { k=0.12; j=Texel(t,u-X); if (j.a<0.05) j=Texel(t,u-Y); }
+  if (j.a<0.05) return p;
+  return vec4(vec3(14.3,8.8,22.8)/255.0+j.rgb*k,1.0);
+}
+]]
+
+local records,base          -- The sprite records of the renderer.
+local page,solid,ink,data,shapes,quad
+local raws,meshes
+local jobs,jobCount,shapeCount={},0,0
+local wants,wantCount={},0
+local list={}               -- Every cell that holds a picture.
+local free={}               -- Unused record numbers.
+local used=ffi.new('uint8_t[?]',CELLS*CELLS)
+local tick=0
+
+local function build()
+  assert(g.getSupported().instancing and g.getSystemLimits().multicanvas>1)
+  solid,ink=g.newShader(solidCode),g.newShader(inkCode)
+  raws,meshes={},{}
+  for i,s in ipairs{{256,192},{512,256},{1024,512}} do
+    local a,b=g.newCanvas(s[1],s[2]),g.newCanvas(s[1],s[2])
+    a:setFilter('nearest','nearest') b:setFilter('nearest','nearest')
+    raws[i]={w=s[1],h=s[2],color=a,info=b,target={a,b,depth=true},texel={1/s[1],1/s[2]}}
+  end
+  -- LÖVE sends a whole stream buffer at each change, so use the smallest that fits.
+  for i,n in ipairs{256,1024,MAXS} do
+    local corner=g.newMesh({{'VertexPosition','float',2}},{{-1,-1},{1,-1},{1,1},{-1,1}},'fan','static')
+    local shape=g.newMesh({{'ShapeA','float',4},{'ShapeB','float',4},{'ShapeC','float',4},{'ShapeO','float',2},{'ShapeT','byte',4}},n,'points','stream')
+    for _,a in ipairs{'ShapeA','ShapeB','ShapeC','ShapeO','ShapeT'} do corner:attachAttribute(a,shape,'perinstance') end
+    meshes[i]={n=n,corner=corner,shape=shape}
+  end
+  data=love.data.newByteData(ffi.sizeof('tk_shape')*MAXS)
+  shapes=ffi.cast('tk_shape*',data:getFFIPointer())
+  quad=g.newQuad(0,0,1,1,1,1)
+  page=g.newCanvas(PAGE,PAGE)
+end
+-- Set up the page. The renderer supplies room for MAXCELLS sprite records from the number first.
+function T.load(sprites,first)
+  records,base=sprites,first
+  for i=MAXCELLS-1,0,-1 do free[#free+1]=first+i end
+  local ok,why=pcall(build)
+  T.gpu=ok
+  if not ok then
+    -- An old GPU cannot draw the shapes, so the processor draws them.
+    T.why,T.most,T.budget=why,250,250
+    shapes=ffi.new('tk_shape[?]',MAXS)
+    page=g.newImage(love.image.newImageData(PAGE,PAGE))
+  end
+  page:setFilter('nearest','nearest')
+  return page
+end
+
+-- Page ---------------------------------------------------------------------------
+local function mark(c,v) for y=c.y,c.y+c.h-1 do for x=c.x,c.x+c.w-1 do used[y*CELLS+x]=v end end end
+local function place(w,h)
+  for y=0,CELLS-h do
+    local x=0
+    while x<=CELLS-w do
+      local hit
+      for j=y,y+h-1 do for i=x+w-1,x,-1 do if used[j*CELLS+i]~=0 then hit=i break end end if hit then break end end
+      if not hit then return x,y end
+      x=hit+1
+    end
+  end
+end
+local function release(c)
+  if c.w>0 then mark(c,0) end
+  free[#free+1]=c.id
+  for i,q in ipairs(list) do if q==c then list[i]=list[#list] list[#list]=nil break end end
+  c.id,c.key,c.w,c.h=nil,nil,0,0
+end
+-- Free the cells of figures that left the view. The oldest go first.
+local function sweep(age)
+  for i=#list,1,-1 do local c=list[i] if c and tick-c.seen>age then release(c) end end
+end
+local function reserve(c,w,h)
+  w,h=ceil(w/STEP),ceil(h/STEP)
+  if c.id and c.w>=w and c.h>=h then return true end
+  if not c.id then
+    if #free==0 then sweep(0) end
+    if #free==0 then return false end
+    c.id,c.w,c.h=table.remove(free),0,0
+    list[#list+1]=c
+  end
+  if c.w>0 then mark(c,0) end
+  w,h=max(w,c.w),max(h,c.h)
+  local x,y=place(w,h)
+  if not x then sweep(0) x,y=place(w,h) end
+  if not x then c.w,c.h=0,0 release(c) return false end
+  c.x,c.y,c.w,c.h=x,y,w,h
+  mark(c,1)
+  return true
+end
+-- Forget every picture, for example after a new window mode clears the page.
+function T.reset() for _,c in ipairs(list) do c.key=nil end end
+
+-- Batches -------------------------------------------------------------------------
+-- Place the cells of a batch in rows. Return the number of cells that fit.
+local function pack(from,w,h)
+  local x,y,row=0,0,0
+  for i=from,jobCount do
+    local j=jobs[i]
+    if x+j.w>w then x,y,row=0,y+row,0 end
+    if y+j.h>h or j.w>w then return i-from end
+    j.x,j.y=x,y
+    x,row=x+j.w,max(row,j.h)
+  end
+  return jobCount-from+1
+end
+local function batch(from,count,raw)
+  local first,last=jobs[from].from,jobs[from+count-1].to
+  local n=last-first
+  for i=from,from+count-1 do
+    local j=jobs[i]
+    local ox,oy=j.x-j.left,j.y-j.top
+    for k=j.from,j.to-1 do local s=shapes[k] s.ox,s.oy=ox,oy end
+  end
+  local m=meshes[1]
+  for i=2,#meshes do if n>m.n then m=meshes[i] end end
+  local size=ffi.sizeof('tk_shape')
+  m.shape:setVertices(first==0 and data or love.data.newDataView(data,first*size,n*size),1,n)
+  g.setCanvas(raw.target)
+  g.clear(T.none,T.none,false,0)
+  g.setDepthMode('greater',true)
+  g.setBlendMode('alpha','premultiplied')
+  g.setShader(solid)
+  g.drawInstanced(m.corner,n)
+  g.setDepthMode()
+  g.setCanvas(page)
+  g.setBlendMode('replace','premultiplied')
+  g.setShader(ink)
+  ink:send('texel',raw.texel) ink:send('info',raw.info)
+  -- The GPU loads and stores only the part of the page that changes.
+  local l,t,r,b=PAGE,PAGE,0,0
+  for i=from,from+count-1 do
+    local c=jobs[i].cell
+    l,t,r,b=min(l,c.x*STEP),min(t,c.y*STEP),max(r,(c.x+c.w)*STEP),max(b,(c.y+c.h)*STEP)
+  end
+  g.setScissor(l,t,r-l,b-t)
+  for i=from,from+count-1 do
+    local j=jobs[i]
+    quad:setViewport(j.x,j.y,j.w,j.h,raw.w,raw.h)
+    g.draw(raw.color,quad,j.cell.x*STEP,j.cell.y*STEP)
+  end
+  g.setScissor()
+end
+T.none={0,0,0,0}
+local surface
+local function sketch(j)
+  local S=require 'sculpt'
+  local room=max(65536,j.w*j.h)
+  if not surface or room>surface.room then
+    surface=S.new(room,1,0,0)
+    surface.density,surface.room,surface.mask=2,room,ffi.new('uint8_t[?]',room)
+  end
+  local s=surface
+  s.w,s.h,s.ox,s.oy=j.w,j.h,-j.left,-j.top
+  S.clear(s) S.paint(s,shapes,j.from,j.to) S.outline(s)
+  local pixels=love.image.newImageData(j.w,j.h)
+  ffi.copy(pixels:getFFIPointer(),s.px,j.w*j.h*4)
+  page:replacePixels(pixels,1,1,j.cell.x*STEP,j.cell.y*STEP)
+  pixels:release()
+end
+local function finish()
+  if jobCount==0 then return end
+  if T.gpu then
+    g.push('all') g.reset()
+    local from=1
+    while from<=jobCount do
+      local raw,n
+      for i=1,#raws do raw=raws[i] n=pack(from,raw.w,raw.h) if n==jobCount-from+1 then break end end
+      if n==0 then break end
+      batch(from,n,raw)
+      from=from+n
+    end
+    g.pop()
+  else for i=1,jobCount do sketch(jobs[i]) end end
+  T.stats.cells,T.stats.shapes=T.stats.cells+jobCount,T.stats.shapes+shapeCount
+  jobCount,shapeCount=0,0
+end
+-- Trace one figure and queue its cell.
+local function draw(q)
+  local c=q.cell
+  if shapeCount+q.look.shapes>MAXS then finish() end
+  local from=shapeCount
+  local to=Models.trace(q.look,q.angle,q.pose,shapes,from)
+  local x0,y0,x1,y1=Rig.bounds()
+  if to==from then return end
+  x0,y0,x1,y1=floor(x0)-2,floor(y0)-2,ceil(x1)+2,ceil(y1)+2
+  local w,h=min(x1-x0,1024),min(y1-y0,512)
+  if not reserve(c,w,h) then return end
+  jobCount=jobCount+1
+  local j=jobs[jobCount]
+  if not j then j={} jobs[jobCount]=j end
+  j.cell,j.from,j.to,j.left,j.top,j.w,j.h=c,from,to,x0,y0,w,h
+  shapeCount=to
+  c.key,c.drawn=q.key,tick
+  local s=records[c.id]
+  local x,y=c.x*STEP,c.y*STEP
+  s.u0,s.v0,s.u1,s.v1=1+x/PAGE,y/PAGE,1+(x+w)/PAGE,(y+h)/PAGE
+  s.w,s.h,s.ox,s.oy=w/2,h/2,-x0/2,-y0/2
+end
+function T.begin() tick,wantCount=tick+1,0 end
+-- part is the share of the frame that the work takes. Near the limit, a crowd gets fewer new pictures in one frame.
+function T.share(part) T.budget=T.most*(1-.6*min(1,max(0,(part-.7)*4))) end
+-- Ask for the picture of a figure. q holds the look, the angle, the pose, its key and the cell.
+-- The hero and a new figure always get a picture in this frame. Other figures can wait for a short time.
+function T.show(q,now)
+  local c=q.cell
+  if not c then c={w=0,h=0,drawn=0} q.cell=c end
+  c.seen=tick
+  if c.key==q.key and c.look==q.look then return end
+  if c.look~=q.look then c.key,c.look=nil,q.look end
+  if now or not c.id then draw(q)
+  else wantCount=wantCount+1 wants[wantCount]=q end
+end
+function T.finish()
+  -- The figure that waited longest goes first.
+  for i=2,wantCount do
+    local q=wants[i]
+    local j=i-1
+    while j>0 and wants[j].cell.drawn>q.cell.drawn do wants[j+1]=wants[j] j=j-1 end
+    wants[j+1]=q
+  end
+  local spent=0
+  for i=1,wantCount do
+    local q=wants[i]
+    if spent>0 and spent+q.look.shapes>T.budget then break end
+    spent=spent+q.look.shapes
+    draw(q)
+  end
+  finish()
+  if tick%240==0 then sweep(600) end
+end
+return T

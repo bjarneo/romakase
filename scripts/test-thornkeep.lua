@@ -69,70 +69,184 @@ end
 
 -- Combat, armour, weapons and spells.
 local motion=require 'motion'
-check('hero poses fit the atlas',#motion.poses<=D.heroCell.columns*D.heroCell.rows)
+local models,cast,hero=require 'models',require 'cast',require 'hero'
 do
   local atlas=require 'atlas'
-  local cell=D.heroCell
   local icons={}
-  local function size(file)
-    local png=assert(io.open('games/thornkeep/'..file,'rb'))
-    local header=assert(png:read(24))
-    png:close()
-    local function number(offset)
-      local a,b,c,d=header:byte(offset,offset+3)
-      return ((a*256+b)*256+c)*256+d
-    end
-    return number(17),number(21)
+  local png=assert(io.open('games/thornkeep/atlas.png','rb'))
+  local header=assert(png:read(24))
+  png:close()
+  local function number(offset)
+    local a,b,c,d=header:byte(offset,offset+3)
+    return ((a*256+b)*256+c)*256+d
   end
-  local w,h=size('atlas.png')
-  check('world atlas dimensions',w==atlas.w and h==atlas.h)
+  check('world atlas dimensions',number(17)==atlas.w and number(21)==atlas.h)
   for name in atlas.data:gmatch('@(i_%S+) ') do icons[name]=true end
   for id,item in pairs(X.items) do check('item icon '..id,icons[item.icon]) end
   for _,spell in ipairs(X.spells) do check('spell icon '..spell.id,icons['i_s_'..spell.id]) end
-  w,h=size('figures.png')
-  check('hero texture dimensions',atlas.heroW==2*cell.columns*cell.w and atlas.heroH==2*cell.rows*cell.h and w>=atlas.heroW and h>=atlas.heroH)
-  for name,x,y,sw,sh in atlas.figures:gmatch('(%S+) (%d+) (%d+) (%d+) (%d+) ') do
-    x,y=tonumber(x),tonumber(y)
-    check('figure bounds '..name,x+sw<=w and y+sh<=h and (x>=atlas.heroW or y>=atlas.heroH))
+end
+-- Every figure has a look, and every pose gives shapes with numbers inside a sane box.
+local ffi=require 'ffi'
+local rig=require 'rig'
+local shapes=ffi.new('tk_shape[?]',4096)
+local looks={}
+G.look=function(name) looks[name]=looks[name] or models.look(cast[name].model,cast[name].o) return looks[name] end
+local function sound(look,pose,angle)
+  local n=models.trace(look,angle or 0,pose,shapes,0)
+  local x0,y0,x1,y1=rig.bounds()
+  return n>0 and n<=look.shapes and x1>x0 and y1>y0 and x1-x0<700 and y1-y0<500 and x0>-400 and y0>-400
+end
+local function rest() return {step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false} end
+for _,c in ipairs(cast) do
+  local look=G.look(c.name)
+  check('size of '..c.name,look.shapes>0 and look.shapes<=400 and look.leg>0)
+  for _,change in ipairs{{},{step=.3,pace=1},{step=.7,pace=1.15,run=1},{step=.9,pace=1,run=2},{wind=1},{hit=1},{follow=1},{fall=1},{fall=.5,time=3.9},{fly=true,time=1.3}} do
+    local pose=rest()
+    for k,v in pairs(change) do pose[k]=v end
+    for a=0,7 do check('pose of '..c.name,sound(look,pose,a*math.pi/4)) end
   end
 end
-local strides={}
-for i=0,11 do strides[motion.walk(i/3)]=true end
-local steps=0 for _ in pairs(strides) do steps=steps+1 end
-check('walk cycle',steps==12 and motion.walk(4)==motion.walk(0))
+for id,c in pairs(X.creatures) do check('look of '..id,cast[c.look]) end
+for _,p in ipairs(P.people) do check('look of '..p.name,cast[p.look]) end
+new() strong()
+for id,d in pairs(X.items) do if d.slot then
+  h.gear[d.slot]=G.item(id,1,{mat='iron'})
+  for mount=0,#X.mounts do
+    h.mount,h.dirty=mount>0 and mount or nil,true
+    local pose=rest() pose.trail,pose.hit=1,1
+    check('hero with '..id,sound(hero.look(h),pose,1))
+  end
+  h.mount=nil
+  check('fallen hero with '..id,sound(hero.fallen(h),rest(),1))
+end end
+-- A stride covers the ground, so the feet do not slide. A person walks at a slow speed and runs at a high one.
+do
+  local man,horse=G.look('farmer'),G.look('horse')
+  local tile=motion.TILE
+  local slow,walk=motion.stride(man,1*tile,0)
+  local fast,run=motion.stride(man,4.7*tile,0)
+  check('person walks and runs',walk==0 and run>.9 and slow>20 and slow<32 and fast>50 and fast<70)
+  local gaits={}
+  for i,v in ipairs{1,2.5,7} do local c,g=motion.stride(horse,v*tile,i-1) gaits[i]=g check('stride of a horse',c>18 and c<90) end
+  check('gaits of a horse',gaits[1]==0 and gaits[2]==1 and gaits[3]==2)
+  local _,g=motion.stride(horse,8.4*math.sqrt(horse.leg),1) check('a horse keeps its gait',g==1)
+  for _,fps in ipairs{30,60} do
+    local e={x=10,y=10,fx=1,fy=0}
+    local steps,beats=0,0
+    local a=motion.update(e,man,0)
+    local last=a.step
+    for i=1,fps*4 do
+      e.x=e.x+4.7/fps
+      a=motion.update(e,man,i/fps)
+      if a.step<last then steps=steps+1 end last=a.step
+      if a.beat then beats=beats+1 end
+    end
+    local want=4*4.7*tile/fast
+    check('strides at '..fps,math.abs(steps-want)<=1.5 and math.abs(beats-2*want)<=2.5 and a.pace>.9)
+    for i=1,fps do a=motion.update(e,man,4+i/fps) end
+    check('stand at '..fps,a.pace==0 and a.pose.pace==0)
+    -- A turn takes the short way and ends exactly.
+    e.fx,e.fy=0,1
+    for i=1,fps do a=motion.update(e,man,5+i/fps) end
+    check('turn at '..fps,math.abs(a.heading-math.pi/4)<.001)
+  end
+end
+-- The weights of a blow stay between 0 and 1 and change without a jump.
+do
+  local last={0,0,0}
+  for i=0,1200 do
+    local t=i/1000
+    local w,s,f=motion.blow(t,.3,.13,.16,.25)
+    check('weights of a blow',w>=0 and s>=0 and f>=0 and w+s+f<=1.0001)
+    check('smooth blow',math.abs(w-last[1])<.05 and math.abs(s-last[2])<.05 and math.abs(f-last[3])<.05)
+    last={w,s,f}
+    if math.abs(t-.3)<.0001 then check('blow lands',s>.99) end
+  end
+end
 for _,fps in ipairs{30,60} do
   new() strong() clean()
   local m=G.spawn('orc',h.x+1,h.y)
   m.hp,m.max=500,500
+  G.time=0
+  local look=hero.look(h)
+  local a=motion.update(h,look,0)
   G.attack()
-  local duration,elapsed,damage,frames=h.swingT,0,0,0
-  local last=h.frame
+  local duration,elapsed,damage,pictures=h.swingT,0,0,0
+  local key=a.key
   while h.swingT and elapsed<duration+.1 do
     local hp=m.hp
     G.updateHero(1/fps,0,0)
     elapsed=elapsed+1/fps
-    if h.frame~=last then frames=frames+1 last=h.frame end
+    a=motion.update(h,look,elapsed)
+    if a.key~=key then pictures=pictures+1 key=a.key end
     if hp>m.hp then
       damage=damage+1
-      check('contact pose at '..fps,h.frame==7 and m.flash>0 and m.recoilX>0)
-      check('contact time at '..fps,elapsed>=duration*.62 and elapsed<duration*.62+1/fps)
+      check('contact pose at '..fps,a.hit==1 and m.flash>0 and m.recoilX>0)
+      check('contact time at '..fps,elapsed>=duration*motion.contact and elapsed<duration*motion.contact+1/fps+.001)
     end
   end
-  check('single hit at '..fps,damage==1 and h.cool==0 and h.frame==1)
-  check('swing poses at '..fps,frames>=18)
+  check('single hit at '..fps,damage==1 and h.cool==0)
+  check('swing pictures at '..fps,pictures>=fps*.4)
+  for i=1,fps/2 do a=motion.update(h,look,elapsed+i/fps) end
+  check('guard after a swing at '..fps,a.wind+a.hit+a.follow==0)
   G.attack() G.updateHero(1/fps,0,0) G.dodge()
   local hp=m.hp
   run(1)
   check('roll cancels attack at '..fps,not h.swingT and m.hp==hp)
 end
+-- A press that comes a moment too early waits for its turn.
+new() strong() clean()
+G.attack() h.cool,h.swingAt,h.struck=.2,-.5,true
+G.attack() check('early attack waits',h.want=='attack')
+run(.4) check('early attack starts',h.swingT and h.swingAt>-.5 and not h.want)
+h.cool,h.swingT=0,nil h.stam=h.maxStam
+G.dodge() local x0,y0=h.x,h.y check('roll starts',h.rollX and h.roll>0)
+G.attack() check('attack waits for the roll',h.want=='attack') run(.34) check('attack after the roll',h.swingT and not h.rollX)
+h.cool,h.swingT,h.want=0,nil,nil
+-- The hero walks away from the foe, but the waiting blow still goes to the foe.
+do
+  local m=G.spawn('orc',h.x+1,h.y) m.cool,m.max,m.hp=1e9,1e6,1e6
+  G.attack() h.cool,h.swingAt,h.struck=.1,-.5,true G.attack()
+  local hp,facing=m.hp,nil
+  for _=1,30 do m.x,m.y=h.x+1,h.y G.updateHero(1/60,-1,0) if h.swingT and not h.struck then facing=h.fx end end
+  check('a waiting blow faces the foe',facing and facing>.9 and m.hp<hp)
+  m.dead=true h.cool,h.swingT,h.want,G.target=0,nil,nil,nil clean() run(.1)
+  -- The second roll goes in the direction that the player holds.
+  h.stam,h.rollX=h.maxStam,nil h.fx,h.fy=1,0 G.dodge() local x1=h.rollX G.dodge() check('the second roll waits',h.want=='dodge')
+  for _=1,18 do G.updateHero(1/60,-1,0) end check('the second roll turns',h.rollX and x1*h.rollX<0)
+  run(.4) h.stam=h.maxStam
+  -- A held button gives one blow after another. It does not store a press, and it does not delete a waiting spell.
+  local swings,before=0,nil
+  G.focus,G.focusT=nil,1e9 M.act(false)
+  for _=1,math.floor((h.cool-.1)*60) do G.updateHero(1/60,0,0) M.act(true) if h.swingT and h.swingT~=before then swings=swings+1 end before=h.swingT end
+  for _=1,120 do G.updateHero(1/60,0,0) if h.swingT and h.swingT~=before then swings=swings+1 end before=h.swingT end
+  check('one press gives one blow',swings==1 and not h.want)
+  M.act(false) h.spells.spark,h.mana=true,h.maxMana G.cast('spark') M.act(true) check('a held button keeps the waiting spell',h.want=='cast')
+  h.cool,h.swingT,h.want,h.casting,G.focusT=0,nil,nil,nil,0
+end
+h.spells.spark,h.mana=true,h.maxMana G.spawn('troll',h.x+2,h.y).cool=1e9
+for _,p in ipairs(X.spell.spark.parts) do G.give(p[1],20) end
+G.cast('spark') check('cast starts',h.casting) h.stam=h.maxStam G.dodge() check('roll breaks off a spell',not h.casting and h.rollX)
+-- The hero can turn and walk on soon after a blow.
+new() strong() clean()
+h.fx,h.fy=1,0 G.attack()
+run(h.swingT*motion.contact*.5,0,1) check('facing holds before the blow',h.fx==1)
+for _=1,30 do if h.swingT and h.swingAt<=-.1 then break end run(1/30,0,1) end
+run(.1,0,1) check('facing is free after the blow',h.swingT and h.fx~=1)
 new() clean()
 local orc=G.spawn('orc',h.x+1,h.y,{wind=.05,target=h})
-G.updateMob(orc,1/30)
-check('enemy downswing',orc.frame==10 and h.hp==h.max)
-G.updateMob(orc,1/30)
-check('enemy contact',orc.frame==7 and h.hp<h.max and h.recoilX<0)
-G.updateMob(orc,.1)
-check('enemy recovery',orc.frame==8)
+local a=motion.update(orc,orc.look,0)
+G.updateMob(orc,1/30) a=motion.update(orc,orc.look,1/30)
+check('enemy downswing',a.wind>0 and a.hit>0 and h.hp==h.max)
+G.updateMob(orc,1/30) a=motion.update(orc,orc.look,2/30)
+check('enemy contact',a.hit==1 and h.hp<h.max and h.recoilX<0)
+for i=3,6 do G.updateMob(orc,1/30) a=motion.update(orc,orc.look,i/30) end
+check('enemy follow-through',a.follow>0 and a.hit<1)
+G.kill(orc,h)
+local body=G.bodies[#G.bodies]
+check('body takes over the figure',body.figure==a and body.look==orc.look)
+for i=1,20 do G.update(1/30,0,0) a=motion.update(body,body.look,.2+i/30) end
+check('body lies on the ground',a.fall==1 and a.pose.fall==1)
 
 new() strong() clean()
 for id,d in pairs(X.items) do if d.kind=='weapon' then
@@ -149,8 +263,8 @@ for _,s in ipairs(X.spells) do
   local m=G.spawn('troll',h.x+2,h.y) m.cool=1e9 m.root=30
   local before=h.mana
   h.skills.sorcery=100
-  opened=nil G.cast(s.id) check('cast '..s.id,h.casting) run(2)
-  check('mana for '..s.id,h.mana<before)
+  opened=nil G.cast(s.id) check('cast '..s.id,h.casting) run(h.casting.total+.1)
+  check('mana for '..s.id,h.mana<before) run(1.6)
   if s.aim=='foe' or s.dmg then check('damage of '..s.id,m.hp<m.max or m.dead) end
   if s.id=='archway' then check('arch opens',opened=='arches') end
   if s.id=='wisp' then local w for _,q in ipairs(G.mobs) do if q.follow then w=q end end check('wisp comes',w) end
@@ -165,16 +279,86 @@ G.hurt(h,9999,nil,{pure=true})
 check('death',h.shade and h.gold==50 and opened=='death' and G.count('tome')==1 and G.count('iron')==0)
 M.do_.altar() check('altar',not h.shade and h.hp>0)
 M.do_.body{body=G.bodies[#G.bodies]} check('remains',h.gold==100 and G.count('iron')==5)
+-- The death of the hero removes all shots while the game still goes through them.
+clean() local archer=G.spawn('orc',h.x+6,h.y,{target=h})
+for i=1,3 do G.shots[i]={x=h.x,y=h.y,z=h.z+10,dx=1,dy=0,speed=1,life=1,source=archer,dmg=9999,sprite='arrow',o={pure=true}} end
+h.roll=0 G.updateShots(1/60) check('an arrow kills the hero',h.shade and #G.shots==0) M.do_.altar() clean()
+
+-- The day, the year and the weather.
+do
+  local Sky=require 'sky'
+  local rise,set=Sky.sun(0) check('spring day',rise==6 and set==19)
+  local a,b=Sky.sun(12*G.DAY) local c,d=Sky.sun(36*G.DAY) check('summer days are longer',b-a>15.9 and d-c<10.1)
+  local w,o,last=Sky.new(),{},nil
+  local jump=0
+  for m=0,Sky.YEAR*G.DAY-1,3 do
+    Sky.light(m,w,o)
+    for i=1,3 do assert(o[i]>.2 and o[i]<=1,'light out of range') if last then jump=math.max(jump,math.abs(o[i]-last[i])) end end
+    last={o[1],o[2],o[3]}
+  end
+  check('the light changes slowly',jump<.04)
+  local function at(hour) Sky.light(hour*60,w,o) return o[1],o[2],o[3] end
+  local r,_,bl=at(2) check('the night is dark and blue',r<.3 and bl>r*1.5)
+  r,_,bl=at(18.7) check('the sunset is warm',r>.9 and bl<.6)
+  r,_,bl=at(12) check('noon is white',r==1 and bl==1)
+  check('night and day',Sky.night(1*60) and Sky.night(23*60) and not Sky.night(12*60))
+  for land=1,12 do
+    w=Sky.new()
+    local seen,changes,run,longest,kind,fall={},0,0,0,w.kind,true
+    for _=1,3600*5 do
+      Sky.update(w,.2,land) run=run+.2
+      if w.kind~=kind then changes,run,kind=changes+1,0,w.kind end
+      longest=math.max(longest,run) seen[kind]=true
+      if w.show and w.power>0 and not (w.show==Sky.kinds[kind].fall or w.power<=2.6) then fall=false end
+    end
+    check('weather changes in land '..land,changes>=12 and changes<=45 and longest<=301 and fall)
+    check('climate of land '..land,(not seen.snow or land==4) and (not seen.dust or land==8) and (not seen.ash or land==5 or land==10) and (land~=4 or not seen.rain))
+  end
+  -- The weather of a new land comes soon.
+  w=Sky.new() Sky.load(w,{kind='snow',t=200,land=4}) check('a saved weather is there at once',w.show=='snow' and w.power==1)
+  for _=1,300 do Sky.update(w,.1,107) end check('no snow in the desert',w.kind~='snow' and w.show~='snow')
+  local before=w.kind for _=1,100 do Sky.update(w,.1,201) end check('a dungeon keeps the land above it',w.land==8 and before)
+  Sky.load(w,{kind='toads',t=1,land=4}) Sky.load(w,nil) Sky.load(w,{kind='rain',t='x',land=99}) check('a wrong weather in a save',Sky.kinds[w.kind] and w.land==8)
+  -- The colour of the haze changes slowly, and the sand stays yellow until it is gone.
+  Sky.load(w,{kind='dust',t=200,land=8}) check('sand is yellow',w.sand==1)
+  w.kind,w.t='clear',200 for _=1,200 do Sky.update(w,.05,8) if w.mist>0 then assert(w.sand==1,'grey sand') end end check('the sand settles',w.mist==0 and w.sand==0)
+  Sky.load(w,{kind='dust',t=200,land=8}) w.kind,w.land,w.t='mist',1,200
+  local step,old=0,w.sand for _=1,200 do Sky.update(w,.05,1) step,old=math.max(step,math.abs(w.sand-old)),w.sand end check('sand turns to mist slowly',step<.02 and w.sand==0)
+end
+-- A bed: 4 hours in the day, and until the morning in the night.
+new() clean() G.quiet=99
+G.clock=12*60 M.sleep(true) check('a nap',math.abs(G.hour()-16)<.01)
+G.quiet=99 G.clock=23*60 M.sleep(true) check('a night',math.abs(G.hour()-6)<.01 and M.day()==2)
+G.quiet=99 G.clock=36*G.DAY+2*60 M.sleep(true) check('a winter night',math.abs(G.hour()-7.5)<.01 and not G.night())
+check('the hours of the sun',M.sun()=='Sun 07:30 to 17:30')
+G.quiet=99 G.clock=36*G.DAY+18*60 M.sleep(true) check('a winter evening',math.abs(G.hour()-7.5)<.01 and M.day()==38)
+-- The hero leaves the weather behind on a journey.
+do
+  local P,Sky=World.places,require 'sky'
+  local function go(k) G.travel(P.towns[k].x,P.towns[k].y+4,true) end
+  go(4) Sky.load(G.weather,{kind='blizzard',t=200,land=4})
+  go(7) check('no blizzard after a journey to the desert',G.weather.land==8 and G.weather.kind~='blizzard' and G.weather.show~='snow')
+  go(4) Sky.load(G.weather,{kind='cloudy',t=200,land=4}) go(1) check('clouds stay on a journey',G.weather.kind=='cloudy' and G.weather.land==1)
+end
 
 -- Gather, craft, trade.
 new() strong() clean()
 for _,id in ipairs({'hatchet','pickaxe','rod','shovel'}) do G.give(id) end
+-- The button that throws the line is still down in the next frame.
+G.focusT=1e9 M.do_.fish{x=h.x,y=h.y+2} M.act(true) check('a held button keeps the line',h.fishing) M.act(false) check('a new press pulls the line',not h.fishing) G.focusT=0
 local function find(use,ore) for y=30,480 do for x=30,480 do local t=World.thing[y*D.W+x] if t>0 and D.things[t].use==use and (not ore or D.things[t].ore==ore) and World.clear(x+.5,y+1.5,.27) then return x,y,D.things[t] end end end end
 local function work(use,ore) local x,y,t=find(use,ore) h.x,h.y=x+.5,y+1.5 h.fx,h.fy=0,-1 h.cool=0 M.do_[use]{kind=use,x=x+.5,y=y+.5,tx=x,ty=y,thing=t} run(use=='pick' and 1 or 25) clean() end
 work('chop') check('logs',G.count('log')>0)
+-- A step after each blow does not make the work faster.
+do
+  local real,blows,last,gap=G.sound,0,-9,9 G.sound=function(n,...) if n=='chop' then blows,gap,last=blows+1,math.min(gap,G.time-last),G.time end return real(n,...) end
+  local x,y,t=find('chop') h.x,h.y=x+.5,y+1.5
+  for i=1,600 do if not h.gather then M.do_.chop{kind='chop',x=x+.5,y=y+.5,tx=x,ty=y,thing=t} end G.update(1/60,0,0) M.update(1/60) if i%22==0 then h.gather=nil end end
+  G.sound=real h.gather=nil clean() check('steady work',blows>=4 and gap>.8)
+end
 for _,o in ipairs({'stone','copper_ore','iron_ore','silver_ore','ember_ore','frost_ore'}) do work('mine',o) check(o,G.count(o)>0) end
 local herbs=0 for _,id in ipairs({'redcap','moonbell','frostfern','emberbloom','berries','grain','cabbage'}) do herbs=herbs+G.count(id) end
-work('pick') local more=0 for _,id in ipairs({'redcap','moonbell','frostfern','emberbloom','berries','grain','cabbage'}) do more=more+G.count(id) end check('herbs',more>herbs)
+work('pick') check('the next plant does not wait',not h.nextBlow) local more=0 for _,id in ipairs({'redcap','moonbell','frostfern','emberbloom','berries','grain','cabbage'}) do more=more+G.count(id) end check('herbs',more>herbs)
 local caught=false
 for _=1,40 do M.do_.fish{x=h.x,y=h.y+2} for _=1,400 do run(1/30) if h.fishing and not h.fishing.wait then break end end if h.fishing then M.hook() end if G.count('anyfish')>0 then caught=true break end end check('fish',caught)
 for _,r in ipairs(X.recipes) do
@@ -221,6 +405,13 @@ local horse=G.spawn('horse',x+1,y) M.do_.tame{mob=horse} run(20) check('tame',ho
 G.ride(horse) check('mount',h.mount==1 and h.mountPet) run(1,1,0) G.ride() check('dismount',not h.mount)
 local pet for _,m in ipairs(G.mobs) do if m.pet then pet=m end end check('mount returns',pet)
 M.board(pet) check('stable',#h.stable==1 and #h.pets==0) run(.1) M.claim(1) check('claim',#h.pets==1)
+G.ride() check('ride again',h.mount==1) G.die() check('the horse outlives its rider',not h.mount and not h.mountPet and #h.pets==1)
+pet=nil for _,m in ipairs(G.mobs) do if m.pet and not m.dead then pet=m end end check('the horse waits beside the body',pet and G.dist(pet,h)<3) G.revive(1)
+-- A save of an older version can hold the place of a mount without a rider.
+G.ride() local old=M.parse(M.pack()) check('the save keeps the rider',old.hero.mount==1 and old.hero.mountIndex==1)
+old.hero.mount=nil M.unpack(old) h=G.hero
+pet=nil for _,m in ipairs(G.mobs) do if m.pet and not m.dead then pet=m end end check('an old save gives the horse back',pet and #h.pets==1 and not h.mount and not h.mountPet)
+G.focus={kind='talk',mob=pet,x=pet.x,y=pet.y} M.release(pet) check('no command for a free beast',not G.focus and not pet.pet and #h.pets==0)
 
 -- A house, a boat, a dig and the save.
 clean() local built
@@ -235,7 +426,9 @@ clean()
 local text=M.pack() local s=assert(M.parse(text),'save does not parse')
 World.raze(G.houses[1].build)
 local gold,skills=h.gold,h.skills.blades
+local kept,landOf=G.weather.kind,G.weather.land
 M.unpack(s) h=G.hero
+check('the weather in the save',G.weather.kind==kept and G.weather.land==landOf)
 check('save',h.gold==gold and math.abs(h.skills.blades-skills)<.01 and #G.houses==1 and G.houses[1].store[1].n==3 and h.name=='Test "quote" \\ end' and h.gear.weapon.mat=='ember' and #G.boats==1)
 run(3) check('second save',M.parse(M.pack()))
 check('a broken save',not M.parse('return {') and not M.parse('') and not M.parse(nil) and not M.parse('return {version=9}') and not M.parse(text:sub(1,#text-40)))
@@ -244,6 +437,8 @@ local house=G.houses[1]
 local site=World.at(house.x,house.y)
 local version=World.mapVersion
 check('house on the map',World.build[site]==house.build and World.floor[site]>0)
+local listed=0 for _,i in ipairs(World.changed) do if World.build[i]==house.build then listed=listed+1 end end
+local b=P.buildings[house.build] check('the maps draw the house again',listed>=(b.x1-b.x0+1)*(b.y1-b.y0+1) or #World.changed==0)
 World.load(worldData)
 check('new realm clears the house',World.build[site]==0 and World.floor[site]==0 and World.mapVersion~=version)
 print(('thornkeep: %d checks passed'):format(passed))

@@ -1,5 +1,5 @@
 -- Everything the hero does outside combat: gather, craft, trade, tame, build, travel, take jobs and save.
-local D,X,World,G=require 'defs',require 'data',require 'world',require 'game'
+local D,X,World,G,Sky=require 'defs',require 'data',require 'world',require 'game',require 'sky'
 local M={}
 local floor,min,max,sqrt=math.floor,math.min,math.max,math.sqrt
 local rnd=math.random
@@ -66,23 +66,33 @@ end
 function M.act(held)
   local h=hero()
   if h.casting then return end
-  if h.fishing then M.hook() return end
+  -- The button that throws the line is still down in the next frames.
+  if h.fishing then if not held then M.hook() end return end
+  -- A held button strikes again when the hero is ready. Only a new press waits for that moment.
+  local free=not held or h.cool<=0 and not h.rollX and not h.want
   if not h.shade and not h.boat then
     local d=X.items[G.weapon().id]
     local foe=G.aim(d.reach+(d.ranged and 0 or .6))
-    if foe and not (G.focus and G.focus.kind=='talk' and G.dist(foe,h)>4) then G.attack() return end
+    if foe and not (G.focus and G.focus.kind=='talk' and G.dist(foe,h)>4) then if free then G.attack() end return end
   end
-  if held and not (G.focus and (G.focus.kind=='chop' or G.focus.kind=='mine' or G.focus.kind=='pick' or G.focus.kind=='train')) then if not G.focus and not h.shade then G.attack() end return end
+  if held and not (G.focus and (G.focus.kind=='chop' or G.focus.kind=='mine' or G.focus.kind=='pick' or G.focus.kind=='train')) then if not G.focus and not h.shade and free then G.attack() end return end
   local f=G.focus
   if not f then if not h.shade then G.attack() end return end
   if h.gather or h.cool>0 and f.kind~='talk' then return end
   local dx,dy=f.x-h.x,f.y-h.y
-  if dx*dx+dy*dy>.02 then h.dir=G.direction(dx,dy) local l=sqrt(dx*dx+dy*dy) h.fx,h.fy=dx/l,dy/l end
+  if dx*dx+dy*dy>.02 then G.face(h,f.x,f.y) end
   M.do_[f.kind](f)
 end
 local A={}
 M.do_=A
-local function work(time,fn,o) local h=hero() h.gather={t=time*.7,time=time,fn=fn} if o then for k,v in pairs(o) do h.gather[k]=v end end h.sneak=nil end
+local function work(time,fn,o)
+  local h=hero()
+  h.gather={t=time*.7,time=time,fn=fn}
+  if o then for k,v in pairs(o) do h.gather[k]=v end end
+  -- The first blow with a tool comes quickly, but a short step does not make the work faster.
+  if not h.gather.still then h.gather.lead=min(h.gather.t,.32) h.gather.t=max(h.gather.lead,min(time,(h.nextBlow or 0)-G.time)) end
+  h.sneak,h.lunge=nil,0
+end
 local nodes={}
 local function chips(f,r,g,b) G.burst(f.x,f.y,World.z(f.x,f.y)+10,5,r,g,b,1.6) end
 function A.chop(f)
@@ -131,6 +141,8 @@ function A.pick(f)
     if not G.give(id,n) then return deny('Your pack is full.') end
     G.float(hero(),'+'..n..' '..X.items[id].name,'9ae05a') G.sound('pick') G.train('alchemy',12,.4)
     World.swap(f.tx,f.ty,nil,300+rnd(200)) G.focusT=0
+    -- The next plant does not wait for the last one.
+    hero().nextBlow=nil
     return false
   end)
 end
@@ -261,8 +273,11 @@ function A.sign(f) for _,q in ipairs(G.houses) do if q.sx==f.tx and q.sy==f.ty t
 function M.sleep(free)
   local h=hero()
   if G.quiet<6 then return deny('You cannot rest with foes near.') end
-  local hour=G.hour()
-  G.clock=G.clock+(hour>=6 and hour<19 and 60*4 or ((30-hour)%24)*60)
+  -- Sleep for 4 hours in the day, and until the sun is up in the night.
+  local hour,rise,set=G.hour(),Sky.sun(G.clock)
+  local up=max(6,rise)
+  G.clock=G.clock+(hour>=up and hour<min(19,set) and 4 or (up-hour)%24)*60
+  Sky.pass(G.weather)
   h.hp,h.mana,h.stam=h.max,h.maxMana,h.maxStam h.poison,h.poisonT=nil,0
   G.fade=1 G.sound('heal') G.say('You wake rested. It is '..M.clock()..'.')
   M.save()
@@ -289,7 +304,7 @@ function A.tame(f)
   G.speak(h,pick{'Easy now.','Come here, friend.','Good. Stay calm.'})
   work(1.5,function(a)
     if m.dead or G.dist(m,h)>4 then G.say('It moves away.') return false end
-    m.root=1.8 m.dir=G.direction(h.x-m.x,h.y-m.y)
+    m.root=1.8 G.face(m,h.x,h.y)
     a.n=(a.n or 0)+1
     G.train('taming',c.tame+6,1.6) G.burst(m.x,m.y,m.z+18,4,255,160,190,1)
     if rnd()<.16+(h.skills.taming-c.tame)*.016 then
@@ -297,6 +312,7 @@ function A.tame(f)
       h.pets[#h.pets+1]=p
       G.drop(m) m.spawner=nil
       m.pet,m.side,m.fighter,m.target,m.angry=p,'ally',true,nil,nil
+      G.saddle(m)
       G.say('The '..c.name..' trusts you.','ffda48') G.sound('rank')
       if c.ride then G.say('Ride it with the mount button.') end
       return false
@@ -308,7 +324,7 @@ end
 function A.talk(f)
   local m=f.mob
   local h=hero()
-  m.dir=G.direction(h.x-m.x,h.y-m.y) m.ai=5 m.wx=nil
+  G.face(m,h.x,h.y) m.ai=5 m.wx=nil
   if m.pet then G.open('pet',m) return end
   local r=m.npc.role
   if h.shade then if r=='heal' then G.revive(.6) else G.speak(m,'A shade! Keep away!') end return end
@@ -549,7 +565,7 @@ function M.watchEscort()
 end
 
 -- Pets ---------------------------------------------------------------------
-function M.release(m) local h=hero() for i,p in ipairs(h.pets) do if p==m.pet then table.remove(h.pets,i) end end m.pet=nil m.side=X.creatures[m.mob].side m.fighter=nil m.stay=nil m.angry=nil G.say('You set the '..m.name..' free.') h.honour=h.honour+3 end
+function M.release(m) local h=hero() for i,p in ipairs(h.pets) do if p==m.pet then table.remove(h.pets,i) end end m.pet,G.focus=nil,nil m.side=X.creatures[m.mob].side m.fighter=nil m.stay=nil m.angry=nil G.saddle(m) G.say('You set the '..m.name..' free.') h.honour=h.honour+3 end
 function M.board(m) local h=hero() if #h.stable>=8 then return deny('The stable is full.') end for i,p in ipairs(h.pets) do if p==m.pet then table.remove(h.pets,i) end end m.pet.hp=nil h.stable[#h.stable+1]=m.pet m.dead=true G.say('The stable takes the '..m.name..'.') G.sound('coin') end
 function M.claim(i) local h=hero() if #h.pets>=3 then return deny('Three beasts already follow you.') end local p=table.remove(h.stable,i) h.pets[#h.pets+1]=p local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) G.sound('coin') end
 function M.buyHorse() local h=hero() if h.gold<450 then return deny('You need 450 gold.') end if #h.pets>=3 then return deny('Three beasts already follow you.') end h.gold=h.gold-450 local p={mob='horse',name='Horse'} h.pets[#h.pets+1]=p local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) G.sound('coin') G.say('The horse is yours. Ride it with the mount button.','ffda48') end
@@ -624,6 +640,7 @@ end
 local clockAt,clockText
 function M.clock() local t=floor(G.clock%G.DAY) if t~=clockAt then clockAt,clockText=t,('%02d:%02d'):format(floor(t/60),t%60) end return clockText end
 function M.day() return floor(G.clock/G.DAY)+1 end
+function M.sun() local a,b=Sky.sun(G.clock) return ('Sun %02d:%02d to %02d:%02d'):format(floor(a),floor(a%1*60),floor(b),floor(b%1*60)) end
 local function dump(v,out)
   local t=type(v)
   if t=='table' then
@@ -637,7 +654,7 @@ end
 local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found'}
 function M.pack()
   local h=hero()
-  local s={version=1,clock=G.clock,hero={},houses={},boats=G.boats}
+  local s={version=1,clock=G.clock,sky=Sky.save(G.weather),hero={},houses={},boats=G.boats}
   for _,k in ipairs(keep) do s.hero[k]=h[k] end
   for _,m in ipairs(G.mobs) do if m.pet then m.pet.hp=floor(m.hp) end end
   for i,p in ipairs(h.pets) do if p==h.mountPet then s.hero.mountIndex=i end end
@@ -660,18 +677,20 @@ end
 function M.unpack(s)
   local h=s.hero
   h.stat={might=h.base.might,grace=h.base.grace,wit=h.base.wit}
-  h.z,h.dir,h.fx,h.fy,h.frame,h.look,h.shadow,h.hero,h.side,h.cool,h.walk=0,0,.7,.7,1,true,2,true,'hero',0,0
+  h.z,h.fx,h.fy,h.look,h.shadow,h.hero,h.side,h.cool=0,.7,.7,true,2,true,'hero',0
   for _,sk in ipairs(X.skills) do h.skills[sk.id]=h.skills[sk.id] or 0 h.mode[sk.id]=h.mode[sk.id] or 'raise' end
   G.hero=h
   G.houses={}
   G.bind(h)
   G.reset()
   G.clock=s.clock
+  Sky.load(G.weather,s.sky)
   for _,q in ipairs(s.houses) do G.houses[#G.houses+1]=q raise(q) end
   G.boats=s.boats or {}
   if h.shade then h.alpha=120 end
   if h.digIndex then h.dig=h.pack[h.digIndex] end
-  if h.mountIndex then h.mountPet=h.pets[h.mountIndex] else h.mount=nil end
+  -- An old save can hold the place of a mount without a rider. That mount stands on the map again.
+  if h.mount and h.mountIndex then h.mountPet=h.pets[h.mountIndex] else h.mount,h.mountIndex=nil,nil end
   local hp,mana,stam=h.hp,h.mana,h.stam
   G.recalc()
   h.hp,h.mana,h.stam=min(hp,h.max),min(mana,h.maxMana),min(stam,h.maxStam)

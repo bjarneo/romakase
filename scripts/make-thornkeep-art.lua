@@ -4,8 +4,7 @@
 local ffi=require 'ffi'
 local dir='games/thornkeep/'
 package.path=dir..'?.lua;'..package.path
-local S,M,C,D=require 'sculpt',require 'models',require 'cast',require 'defs'
-local motion=require 'motion'
+local S,M,D=require 'sculpt',require 'models',require 'defs'
 local floor,sin,cos,pi,min,max,abs,sqrt=math.floor,math.sin,math.cos,math.pi,math.min,math.max,math.abs,math.sqrt
 local ink=0x1a1026
 local function hash(a,b,c)
@@ -571,6 +570,28 @@ local function thing(name,w,h,fn,o)
   return keep(name,s)
 end
 local limb,ball,egg,box,tri,quad,dot=S.limb,S.ball,S.egg,S.box,S.tri,S.quad,S.dot
+-- Draw a person of stone at rest, with the feet at x,y,z.
+local function figure(s,o,x,y,z)
+  local pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0}
+  o.k=s.k/2
+  local look=M.look('human',o)
+  local list=ffi.new('tk_shape[?]',look.shapes)
+  local n=M.trace(look,ISO,pose,list,0)
+  local px,py,depth=S.project(s,x,y,z)
+  px,py=floor(px+.5),floor(py+.5)
+  for i=0,n-1 do
+    local p=list[i]
+    local kind=floor(p.a/32)
+    p.ax,p.ay=p.ax+px,p.ay+py
+    if kind==0 then p.az,p.bx,p.by,p.bz=p.az+depth,p.bx+px,p.by+py,p.bz+depth
+    elseif kind==1 then p.az=p.az+depth
+    elseif kind==2 then p.az,p.aw,p.bx,p.by=p.az+px,p.aw+py,p.bx+px,p.by+py p.bz,p.bw,p.cy=p.bz+depth,p.bw+depth,p.cy+depth
+    elseif kind==3 then p.bx=p.bx+depth end
+    local l=(p.r*.3+p.g*.59+p.b*.11)*.75+44
+    p.r,p.g,p.b=l*.98,l*.96,min(255,l*1.05)
+  end
+  S.paint(s,list,0,n)
+end
 local wood,wood2,stone,iron,gold,cloth=0x8a5a34,0xa87448,0x9a95a0,0x7d8498,0xf0b93a,0xe8dcc0
 -- The shader reserves partial alpha for terrain and light.
 local function painted(file,width,height)
@@ -779,11 +800,11 @@ thing('counter',42,36,function(s)
   for i=-2,2 do box(s,i*4.5,0,6,4,14.6,9,wood) end
   for i=-1,1 do box(s,0,i*5.4,12.6,U,5.2,1.8,i==0 and 0x976236 or wood2) end
 end)
-thing('hearth',46,58,function(s) box(s,0,2,10,19,14,20,stone) box(s,0,3,28,11,9,18,0x86818e) box(s,0,-4.6,7,11,2,11,0x241820) for i=-2,2 do limb(s,i*2,-5.4,2.4,i*2,-5.8,7+(i%2)*2.6,1.8,.4,i%2==0 and 0xffc93c or 0xff7a2a,true) end limb(s,-4,-6,2,4,-6,2,1.2,1.2,0x5a3a28) end)
+thing('hearth',46,58,function(s) box(s,0,2,10,19,14,20,stone) box(s,0,3,28,11,9,18,0x86818e) box(s,0,-4.6,7,11,2,11,0x241820) for i=-2,2 do ball(s,i*2,-5.4,2.6,1.2,i%2==0 and 0xffb03a or 0xe8541c,true) end limb(s,-4,-6,2,4,-6,2,1.2,1.2,0x5a3a28) end)
 thing('forge',50,56,function(s) box(s,0,1,6,21,17,12,stone) box(s,0,1,12.4,16,12,1.6,0x3a2a30) for i=1,12 do ball(s,cos(i*2.4)*6,1+sin(i*2.4)*4,13.2,1.6,i%3==0 and 0xffe27a or 0xff7a2a,true) end box(s,-3,6,24,11,6,24,0x86818e) limb(s,10,2,10,15,2,9,2.6,1,0x7a4a2c) end)
 thing('anvil',32,28,function(s) limb(s,0,0,0,0,0,5,5,4.6,wood) box(s,0,0,7,6,5,4,iron) box(s,0,0,10.6,12,6,4,0x9aa4b8) limb(s,6,0,11,11,0,11.4,2,.6,0x9aa4b8) end)
 thing('bench',42,38,function(s) for d=-1,1,2 do for e=-1,1,2 do limb(s,d*8,e*6,0,d*8,e*6,9,1.3,1.3,wood) end end box(s,0,0,10,21,16,2.6,wood2) limb(s,-6,-3,12.4,5,-1,12.4,.8,.7,0x9aa4b8) box(s,5,3,12.6,5,4,2,0xb9c4d6) limb(s,-5,4,12.4,2,5,12.4,1,1,0xd8b080) end)
-thing('cauldron',36,38,function(s) for i=0,2 do local a=i*2.1 limb(s,cos(a)*5,sin(a)*5,4,cos(a)*7,sin(a)*7,0,1.1,1,0x3a3a48) end egg(s,0,0,9,8,8,7,0x454556) egg(s,0,0,14.6,6.4,6.4,1.2,0x7aff9a,true) ball(s,2,2,15.6,1.4,0xc8ffd4,true) ball(s,-2,-1,16,1,0xc8ffd4,true) for i=1,5 do limb(s,cos(i*1.25)*4,sin(i*1.25)*4,0,cos(i*1.25)*2,sin(i*1.25)*2,3,1.4,.4,0xff8a3a,true) end end)
+thing('cauldron',36,38,function(s) for i=0,2 do local a=i*2.1 limb(s,cos(a)*5,sin(a)*5,4,cos(a)*7,sin(a)*7,0,1.1,1,0x3a3a48) end egg(s,0,0,9,8,8,7,0x454556) egg(s,0,0,14.6,6.4,6.4,1.2,0x7aff9a,true) ball(s,2,2,15.6,1.4,0xc8ffd4,true) ball(s,-2,-1,16,1,0xc8ffd4,true) for i=1,5 do ball(s,cos(i*1.25)*3,sin(i*1.25)*3,.6,1.2,i%2==0 and 0xffb03a or 0xe8541c,true) end end)
 local function chestBody(s,open,c,m) box(s,0,0,4.4,17,11,8.6,c) for d=-1,1 do box(s,d*7,0,4.4,1.8,11.6,8.8,m) end
   if open then box(s,0,0,8.4,14.6,9,1,0x201420) for i=1,6 do ball(s,cos(i*2.4)*4,sin(i*2.4)*2.4,8.6,1.2,0xf0c040) end box(s,0,6.6,12,17,2.6,8.6,c) else limb(s,-7.6,0,9,7.6,0,9,5.4,5.4,c) for d=-1,1 do limb(s,d*7-.6,0,9,d*7+.6,0,9,5.8,5.8,m) end box(s,0,-6,7.6,3.4,1.4,4,0xf0c040) end end
 thing('chest',36,34,function(s) chestBody(s,false,0x96603a,iron) end) thing('chest_open',36,38,function(s) chestBody(s,true,0x96603a,iron) end) thing('strongbox',36,34,function(s) chestBody(s,false,0x5a6a84,0xe0b040) end)
@@ -793,15 +814,23 @@ local function fence(name,ax) thing(name,40,32,function(s) local function p(a,z)
 fence('fence_x',true) fence('fence_y',false)
 for v=1,3 do thing('grave_'..v,30,34,function(s) egg(s,3,0,.8,9,5.4,1.6,0x6a5442) if v==1 then box(s,-5,0,7,3,9,13,stone) limb(s,-6,0,13.6,-4,0,13.6,4.6,4.6,stone) elseif v==2 then box(s,-5,0,9,2.6,3,18,stone) box(s,-5,0,12,2.6,10,3,stone) else box(s,-5,1,5,3,9,9,0x86818e,.2) end end,{grain=93+v}) end
 thing('statue',42,72,function(s) box(s,0,0,4,17,17,8,stone) box(s,0,0,9,13,13,3,0xb4afb8) local k={skin=0xb8b4c0,shirt=0xa8a4b0,legs=0xa8a4b0,boots=0x9894a0,cloak=0x9894a0,helm='helm',helmc=0xb8b4c0,weapon='sword',metal=0xc8c4d0,shield=0xa8a4b0,crest=0xc8c4d0,sleeve=0xa8a4b0,eye=0x6a6674}
-  local oy=s.oy s.oy=s.oy-10 M.human(s,k,1) s.oy=oy end,{grain=97})
-for v=1,2 do thing('banner_'..v,30,58,function(s) limb(s,0,0,0,0,0,46,1.1,1,wood) limb(s,0,-7,42,0,7,42,.9,.9,wood) ball(s,0,0,47.6,1.7,gold) local c=v==1 and 0x2f7a6a or 0x7a1a3a for i=0,5 do quad(s,{1.4+sin(i*.9)*.7,-6,41-i*4},{1.4+sin(i*.9)*.7,6,41-i*4},{1.4+sin(i*.9+.9)*.7,6,37-i*4},{1.4+sin(i*.9+.9)*.7,-6,37-i*4},c) end
-  for i=0,2 do limb(s,2.6,-2+i*2,33,2.6,-2+i*2,27+abs(i-1)*2,.8,.6,gold) end limb(s,2.6,-3,29,2.6,3,29,.7,.7,gold) end) end
-local function fire(s,z,r) for i=1,9 do local a=i*2.4 local q=r*sqrt(i/9) limb(s,cos(a)*q*.7,sin(a)*q*.7,z,cos(a)*q*.3,sin(a)*q*.3,z+5+(9-i)*r*.18,1.9,.4,i%3==0 and 0xffe27a or i%3==1 and 0xffa531 or 0xff6a2a,true) end end
-thing('campfire',34,34,function(s) for i=0,7 do local a=i*.785 ball(s,cos(a)*8,sin(a)*8,1.4,2,stone) end for i=0,2 do local a=i*1.047 limb(s,cos(a)*6,sin(a)*6,1.6,-cos(a)*6,-sin(a)*6,3,1.2,1.2,0x5a3a28) end fire(s,3,5) end)
+  figure(s,k,0,0,10) end,{grain=97})
+-- The cloth of a banner hangs from its rod, so the wave grows toward the lower end. Frame 0 also serves as the still picture.
+for v=1,2 do for f=0,5 do thing('banner_'..v..(f>0 and '_wave'..f or ''),30,58,function(s)
+  limb(s,0,0,0,0,0,46,1.1,1,wood) limb(s,0,-7,42,0,7,42,.9,.9,wood) ball(s,0,0,47.6,1.7,gold)
+  local c=v==1 and 0x2f7a6a or 0x7a1a3a
+  local function wave(i) return 1.4+sin(i*.9-f*pi/3)*(.35+i*.2) end
+  for i=0,5 do quad(s,{wave(i),-6,41-i*4},{wave(i),6,41-i*4},{wave(i+1),6,37-i*4},{wave(i+1),-6,37-i*4},c) end
+  local d=wave(2.4)-wave(0)
+  for i=0,2 do limb(s,2.6+d,-2+i*2,33,2.6+d,-2+i*2,27+abs(i-1)*2,.8,.6,gold) end limb(s,2.6+d,-3,29,2.6+d,3,29,.7,.7,gold)
+end,{grain=17}) end end
+-- The embers of a fire. The game draws the moving flames above them.
+local function embers(s,z,r) for i=1,9 do local a,q=i*2.4,r*sqrt(i/9) ball(s,cos(a)*q,sin(a)*q,z+(9-i)*.12,1.5,i%3==0 and 0xffb03a or i%3==1 and 0xe8541c or 0x9c2a18,true) end end
+thing('campfire',34,34,function(s) for i=0,7 do local a=i*.785 ball(s,cos(a)*8,sin(a)*8,1.4,2,stone) end for i=0,2 do local a=i*1.047 limb(s,cos(a)*6,sin(a)*6,1.6,-cos(a)*6,-sin(a)*6,3,1.2,1.2,0x5a3a28) end embers(s,2.6,3.6) end)
 thing('tent',70,56,function(s) quad(s,{-15,-13,0},{-15,0,24},{15,0,24},{15,-13,0},0xc8b088) quad(s,{-15,13,0},{-15,0,24},{15,0,24},{15,13,0},0xa89068) tri(s,{15,-13,0},{15,13,0},{15,0,24},0x9a8460) tri(s,{15.4,-5,0},{15.4,5,0},{15.4,0,17},0x2a1e20) limb(s,-17,0,24.6,17,0,24.6,.9,.9,wood) end)
 thing('cart',56,42,function(s) box(s,0,0,9,20,14,2,wood2) for d=-1,1,2 do box(s,0,d*7,12,20,1.4,6,wood) for i=0,9 do local a=i*.628 limb(s,cos(a)*6-2,d*8.6,6+sin(a)*6,cos(a+.63)*6-2,d*8.6,6+sin(a+.63)*6,1,1,wood) end for i=0,2 do local a=i*1.047 limb(s,cos(a)*6-2,d*8.6,6+sin(a)*6,-cos(a)*6-2,d*8.6,6-sin(a)*6,.6,.6,wood2) end limb(s,10,d*5,9,20,d*4,3,.9,.8,wood) end for i=1,7 do ball(s,cos(i*2.4)*5,sin(i*2.4)*4,12,3,i%2==0 and 0xd8b04a or 0xb8d06a) end end)
 thing('dummy',30,44,function(s) limb(s,0,0,0,0,0,12,1.3,1.3,wood) limb(s,0,0,12,0,0,24,4.4,4,0xd0a860) limb(s,0,-9,22,0,9,22,1.5,1.5,wood) ball(s,0,0,30,4,0xdcb870) dot(s,4,0,18,0xc83a3a,2,2,2) end,{grain=99})
-thing('altar',46,44,function(s) box(s,0,0,2,22,22,4,0xc8c4cc) box(s,0,0,9,14,14,10,0xdad6de) box(s,0,0,15,18,18,2,0xe8e4ea) for d=-1,1,2 do limb(s,5,d*6,16,5,d*6,21,1,1,0xfff4e0) ball(s,5,d*6,22.6,1.3,0xffc93c,true) end limb(s,-2,0,16,-2,0,28,1.3,1,gold) limb(s,-2,-4,24,-2,4,24,1,1,gold) ball(s,-2,0,30,2,0xfff4b0,true) end)
+thing('altar',46,44,function(s) box(s,0,0,2,22,22,4,0xc8c4cc) box(s,0,0,9,14,14,10,0xdad6de) box(s,0,0,15,18,18,2,0xe8e4ea) for d=-1,1,2 do limb(s,5,d*6,16,5,d*6,21,1,1,0xfff4e0) end limb(s,-2,0,16,-2,0,28,1.3,1,gold) limb(s,-2,-4,24,-2,4,24,1,1,gold) ball(s,-2,0,30,2,0xfff4b0,true) end)
 local signs={
   smith=function(s) box(s,1,1.6,27,7,1.4,2.6,0xc8d0e0) box(s,1,1.8,24.6,4,1.2,2.6,0xc8d0e0) end,
   bow=function(s) for i=-3,2 do limb(s,2-i*i*.3,1.8,25+i*1.4,2-(i+1)^2*.3,1.8,25+(i+1)*1.4,.7,.7,0xf0c060) end end,
@@ -822,15 +851,15 @@ for _,t in ipairs(D.things) do
 end
 thing('bones',28,18,function(s) for i=0,3 do limb(s,i*3-6,-4,1,i*3-5,4,1,.8,.8,0xe8dcc0) end limb(s,-7,0,1,6,0,1,.8,.8,0xe8dcc0) ball(s,8,2,2.4,2.6,0xf1e6c8) dot(s,10.4,1.4,2.6,ink,1) end)
 for v=1,2 do thing('web_'..v,36,36,function(s) for i=0,6 do local a=i*.45+v limb(s,0,0,14,cos(a)*13,sin(a)*4,14+sin(a*2)*13,.4,.4,0xdcd8e8) end for k=1,3 do for i=0,5 do local a=i*.45+v local r=k*3.6 limb(s,cos(a)*r,sin(a)*r*.3,14+sin(a*2)*r,cos(a+.45)*r,sin(a+.45)*r*.3,14+sin(a*2+.9)*r,.35,.35,0xc8c4dc) end end end,{outline=false}) end
-thing('candles',24,22,function(s) for i=0,3 do local x,y,z=cos(i*2)*4,sin(i*2)*4,5+i%3*2 limb(s,x,y,0,x,y,z,1.2,1.1,0xf4ecd8) ball(s,x,y,z+1.6,1.1,0xffc93c,true) end end)
+thing('candles',24,22,function(s) for i=0,3 do local x,y,z=cos(i*2)*4,sin(i*2)*4,5+i%3*2 limb(s,x,y,0,x,y,z,1.2,1.1,0xf4ecd8) end end)
 thing('pillar',36,62,function(s) box(s,0,0,2,14,14,4,0x86818e) for i=0,10 do egg(s,0,0,5+i*3.4,4.8,4.8,2.4,i%5==0 and 0xa8a3ae or stone) end box(s,0,0,43,13,13,3.4,0xb4afb8) end,{grain=101})
 for v=1,2 do thing('rubble_'..v,34,22,function(s) for i=1,7 do box(s,cos(i*2.4+v)*8,sin(i*2.4+v)*7,1.8,4,4,3.6,i%2==0 and stone or 0x74707e,i) end end,{grain=102+v}) end
 thing('sarcophagus',52,42,function(s) box(s,0,0,5,26,13,10,stone) box(s,0,0,11,27.6,14.6,2.4,0xb4afb8) limb(s,-6,0,13,6,0,13,2.4,2,0xc4c0c8) ball(s,-9,0,13.6,2.6,0xc4c0c8) end,{grain=105})
-thing('brazier',26,42,function(s) for i=0,2 do local a=i*2.1 limb(s,cos(a)*4.6,sin(a)*4.6,0,0,0,14,1,1,0x4a4a5c) end egg(s,0,0,16,6,6,3,0x5a5a6c) fire(s,18,4.6) end)
+thing('brazier',26,42,function(s) for i=0,2 do local a=i*2.1 limb(s,cos(a)*4.6,sin(a)*4.6,0,0,0,14,1,1,0x4a4a5c) end egg(s,0,0,16,6,6,3,0x5a5a6c) embers(s,18,3.6) end)
 thing('throne',44,66,function(s) box(s,0,0,2,20,20,4,0x4a4164) box(s,0,1,8,13,12,8,0x5c5278) box(s,0,7,22,13,3,34,0x4a4164) box(s,0,5.2,21,8,1,26,0x8a2444) for d=-1,1,2 do box(s,d*7,0,13,2.4,12,4,0x6d628a) limb(s,d*6,7,38,d*8,7,48,1.6,.4,gold) end limb(s,0,7,39,0,7,50,1.7,.4,gold) end)
 thing('cavemouth',92,78,function(s)
   for i=0,9 do local a=pi*i/9 local x,z=cos(a)*24,sin(a)*32 box(s,x,4+sin(i*2)*2,z*.8+4,15,16,14,i%2==0 and 0x74707e or 0x827e8c,i*.7) end
-  box(s,0,12,16,40,12,34,0x6a6674) egg(s,0,1,8,13,5,19,0x0e0a16) for d=-1,1,2 do limb(s,d*15,-9,0,d*15,-9,17,1.1,1,wood) ball(s,d*15,-9,19,2.4,0xffa531,true) end
+  box(s,0,12,16,40,12,34,0x6a6674) egg(s,0,1,8,13,5,19,0x0e0a16) for d=-1,1,2 do limb(s,d*15,-9,0,d*15,-9,16,1.1,1,wood) limb(s,d*15,-9,16,d*15,-9,18,1.7,1.9,0x3a2a30) ball(s,d*15,-9,18.8,1.3,0xffb03a,true) end
 end,{foot=16,grain=110})
 thing('down',40,30,function(s) box(s,0,0,.6,21,21,1.2,stone) for i=0,4 do box(s,-7+i*3.4,0,1.4-i*.02,3.4,16,1,mul(0x86818e,1-i*.19)) end box(s,8.6,0,1.6,3,16,.6,0x0e0a16) end)
 thing('up',46,46,function(s) for i=0,5 do box(s,8-i*3.4,0,(i+1)*1.7,3.4,18,(i+1)*3.4,mix(0x7a7584,0xc4c0c8,i/5)) end end)
@@ -840,6 +869,26 @@ thing('boat',64,44,function(s) for i=-6,6 do local w=6.4*(1-(i/7)^2) local z=2+a
 thing('trough',36,26,function(s) box(s,0,0,3.4,20,9,6.6,wood) box(s,0,0,6.8,17,6.4,.6,0x5ab0e0) end)
 thing('logs',40,30,function(s) for i=0,5 do local y,z=({-6,0,6,-3,3,0})[i+1],({3,3,3,8,8,13})[i+1] limb(s,-9,y,z,9,y,z,2.9,2.9,0x8a5f3c) egg(s,11,y,z,.8,2.5,2.5,0xe0bc8c) end end)
 thing('houseplot',30,38,function(s) limb(s,0,0,0,0,0,22,1.2,1.1,wood) box(s,0,0,18,1.8,14,9,wood2) box(s,1.2,0,18,.6,8,1,0x4a2c1e) box(s,1.2,0,20.6,.6,9,1,0x4a2c1e) end)
+-- Flames in fine pixels. The noise rises by one full period in the loop, so the frames repeat without a jump.
+local function flames(name,w,h,count,seed)
+  local n1,n2=lattice(seed,5),lattice(seed+1,13)
+  for f=0,count-1 do
+    local s=S.new(w,h,w/2,h-1) s.density=2
+    local rise=f/count*N
+    for y=0,h-1 do for x=0,w-1 do
+      local u,v=(x+.5)/w*2-1,(h-y-.5)/h                 -- v is 0 at the foot and 1 at the tip.
+      local bend=(n1(1.3,v*1.6-rise+N)-.5)*1.5*v
+      local wide=(1-v)^.8*(.3+.7*min(1,v*5+.2))
+      local heat=1-abs(u+bend)/max(.05,wide)+(n2(u*1.4+N,v*2.6-rise+N)-.5)*(.5+1.1*v)-v*.22
+      local c=heat>.74 and 0xfff4c0 or heat>.5 and 0xffd24a or heat>.27 and 0xff9a2a or heat>.1 and 0xe8541c or heat>.02 and 0x9c2a18
+      if c then put(s,x,y,c) end
+    end end
+    keep(name..'_'..f,s,true)
+  end
+end
+flames('blaze',22,34,8,711) flames('flame',14,20,8,723) flames('wick',6,10,8,737)
+-- A chimney stands on a roof.
+thing('chimney',24,34,function(s) box(s,0,0,8,6.6,6.6,16,stone) box(s,0,0,16.4,8,8,2,0x86818e) box(s,0,0,17.5,4.4,4.4,.6,0x1c1420) end,{grain=119})
 -- Effects.
 thing('bolt_fire',16,16,function(s) ball(s,0,0,0,4.4,0xff7a2a,true) ball(s,1,0,1,2.6,0xffe27a,true) end,{foot=8,outline=false})
 thing('bolt_frost',16,16,function(s) ball(s,0,0,0,4,0x6ac8ff,true) ball(s,1,0,1,2.2,0xffffff,true) end,{foot=8,outline=false})
@@ -865,6 +914,34 @@ do -- Alpha values 1 to 12 hold falloff for the light and shadow sprites.
   s=S.new(32,16,16,8) for y=0,15 do for x=0,31 do if abs(x+.5-16)/16+abs(y+.5-8)/8<=1 then put(s,x,y,0xffffff) end end end keep('diamond',s,true)
 end
 
+-- Signs for the sky beside the clock, 10 by 10 logical pixels in fine pixels.
+do
+  local function sign(name,fn)
+    local s=S.new(20,20,10,10) s.density=2
+    local function disc(x,y,r,c) for j=0,19 do for i=0,19 do if (i+.5-x)^2+(j+.5-y)^2<=r*r then put(s,i,j,c) end end end end
+    local function cloud(y,c,light) disc(6,y+2,3.6,c) disc(14,y+2.4,3.4,c) disc(10,y,4.6,c) for i=4,15 do put(s,i,y+5,c) end disc(9,y-1.4,2.6,light) end
+    fn(disc,cloud,function(x,y,c,a) put(s,x,y,c,a) end)
+    -- A dark edge keeps the sign clear on snow and on sand.
+    local edge={}
+    for y=0,19 do for x=0,19 do if s.px[(y*20+x)*4+3]==0 then
+      for d=0,3 do local a,b=x+({1,-1,0,0})[d+1],y+({0,0,1,-1})[d+1] if a>=0 and b>=0 and a<20 and b<20 and s.px[(b*20+a)*4+3]>0 then edge[#edge+1]={x,y} break end end
+    end end end
+    for _,q in ipairs(edge) do put(s,q[1],q[2],ink) end
+    keep('sky_'..name,s,true)
+  end
+  local pale,white2,grey,dark=0xc8d2e6,0xf4f8ff,0x9aa4bc,0x6a7088
+  local function sun(disc,p,x,y,r) for i=0,7 do local a=i*pi/4 for k=r+1.6,r+3.4,.5 do p(floor(x+cos(a)*k),floor(y+sin(a)*k),0xffc23a) end end disc(x,y,r,0xffd24a) disc(x-.8,y-.8,r*.55,0xfff2b0) end
+  sign('sun',function(disc,_,p) sun(disc,p,10,10,4.6) end)
+  sign('moon',function(disc,_,p) disc(10,10,7,0xdfe6ff) disc(8,8,3,0xffffff) for j=0,19 do for i=0,19 do if (i+.5-13.4)^2+(j+.5-7.6)^2<=5.6^2 then p(i,j,0,0) end end end end)
+  sign('cloudy',function(disc,cloud,p) sun(disc,p,13,6.4,3.2) cloud(11,pale,white2) end)
+  sign('dim',function(_,cloud) cloud(9,grey,pale) end)
+  sign('rain',function(_,cloud,p) cloud(6,grey,pale) for i=0,2 do for k=0,3 do p(5+i*4-floor(k/2),14+k+i%2,0x6ab8ff) end end end)
+  sign('storm',function(_,cloud,p) cloud(6,dark,grey) for i,q in ipairs{{11,11},{10,12},{10,13},{9,14},{10,14},{11,14},{10,15},{9,16},{9,17},{8,18}} do p(q[1],q[2],0xffe04a) p(q[1]+1,q[2],0xffe04a) end end)
+  sign('snow',function(_,cloud,p) cloud(6,pale,white2) for i=0,2 do local x,y=5+i*4,15+i%2*2 p(x,y,white2) p(x+1,y,white2) p(x,y+1,white2) p(x+1,y+1,white2) end end)
+  sign('mist',function(_,_,p) for k=0,2 do for i=1+k%2*2,16+k%2*2 do local y=floor(4.5+k*5+sin(i*.75)*1.3) p(i,y,white2) p(i,y+1,pale) end end end)
+  sign('ash',function(_,cloud,p) cloud(6,0x5c5866,0x847e90) for i,q in ipairs{{5,14},{9,16},{13,14},{7,18},{12,18}} do p(q[1],q[2],i%2==0 and 0xff8a3a or grey) p(q[1]+1,q[2],i%2==0 and 0xffb04a or grey) end end)
+  sign('dust',function(_,_,p) for k=0,2 do local y=5+k*5 for i=k%2*3+1,14 do p(i,y,0xf6d894) p(i,y+1,0xd8a858) end for j=0,9 do local a=pi/2-j*.42 p(floor(14.5+cos(a)*2.6),floor(y-1.6+sin(a)*2.4),0xf6d894) end end end)
+end
 -- The icons share the figure scale. The interface fits the trimmed sprite to its slot.
 local function icon(name,fn,o)
   thing('i_'..name,52,52,function(s) s.oy,s.k,s.density=26,2,2 fn(s) end,{face=(o or {}).face or math.rad(300),grain=(o or {}).grain})
@@ -873,15 +950,15 @@ local function arm(kind,k,offset,c)
   icon(kind,function(s)
     s.k=k
     S.face(s,math.rad(270))
-    M.weapon(s,kind,-offset,0,-offset,1,0,1,c)
+    M.weapon(S,s,kind,-offset,0,-offset,1,0,1,c)
   end)
 end
 arm('sword',2,4.5) arm('knife',4,2.5) arm('mace',2,4) arm('hammer',2,4)
 arm('axe',2,4) arm('double',1.7,5) arm('pick',2.3,3.5,0x9aa4b4)
 arm('staff',1.8,2,0x74e2ff) arm('spear',1.6,4)
-icon('bow',function(s) S.face(s,math.rad(270)) M.weapon(s,'bow',0,0,0,1,0,0,0xb07a44) limb(s,-1.4,0,-9,-1.4,0,9,.4,.4,0xf0ecdc) end)
-icon('cross',function(s) s.k=2.6 S.face(s,math.rad(236)) M.weapon(s,'cross',-3,0,0,1,0,0,0x9aa4b4) end)
-icon('rod',function(s) s.k=1.6 S.face(s,math.rad(270)) M.weapon(s,'rod',-8,0,-8,1,0,1.2) limb(s,3,0,5,8,0,-8,.4,.4,0xf0f0ff) ball(s,8,0,-9,1.8,0xe04a3a) end)
+icon('bow',function(s) S.face(s,math.rad(270)) M.weapon(S,s,'bow',0,0,0,1,0,0,0xb07a44) limb(s,-1.4,0,-9,-1.4,0,9,.4,.4,0xf0ecdc) end)
+icon('cross',function(s) s.k=2.6 S.face(s,math.rad(236)) M.weapon(S,s,'cross',-3,0,0,1,0,0,0x9aa4b4) end)
+icon('rod',function(s) s.k=1.6 S.face(s,math.rad(270)) M.weapon(S,s,'rod',-8,0,-8,1,0,1.2) limb(s,3,0,5,8,0,-8,.4,.4,0xf0f0ff) ball(s,8,0,-9,1.8,0xe04a3a) end)
 icon('shovel',function(s) S.face(s,math.rad(270)) limb(s,5,0,6,-2,0,-2,.9,.9,wood) egg(s,-4,0,-4,3,1.4,3.4,0x9aa4b4) end)
 icon('shield',function(s) S.face(s,0) egg(s,0,0,0,1.6,6,7,0x3a7a9a) egg(s,1.2,0,0,1.4,2.6,3.2,gold) end) icon('kite',function(s) S.face(s,0) for i=0,5 do egg(s,0,0,3-i*1.6,1.6,5.8-i*.9,3,0xa83a4a) end egg(s,1.6,0,1,1.2,2,3,0xf0d060) end)
 local function vest(name,c,t) icon(name,function(s) S.face(s,math.rad(20)) limb(s,0,0,-4,0,0,2,4,4.4,c) for d=-1,1,2 do limb(s,0,d*4,3,0,d*7,0,2.2,1.8,c) end dot(s,4,-.5,2,t,3,2,2) dot(s,4,-.5,-1,t,3,2,2) end) end
@@ -923,30 +1000,6 @@ rune('ember',0xff7a2a,function(s,l) l(0,-5,-3,0,1.6) l(-3,0,0,6,1.2) l(0,-5,3,-1
 rune('blink',0xc89aff,function(s,l) l(-5,-4,-1,-4) l(1,4,5,4) l(-3,-4,-3,1,.8) l(3,4,3,-1,.8) l(-2,1,2,-1,.6) end) rune('thorns',0x6acc5a,function(s,l) l(-5,-5,5,5) l(-2,-2,-4,2) l(1,1,4,-1) l(-3,5,2,-5) end) rune('homeward',0xffc060,function(s,l) l(-5,0,0,5) l(0,5,5,0) l(-3.4,0,-3.4,-5) l(3.4,0,3.4,-5) l(-3.4,-5,3.4,-5) end) rune('bind',0xffc93c,function(s,l) l(0,6,0,-1) l(-4,-1,4,-1) l(-4,-1,0,-6) l(4,-1,0,-6) end)
 rune('storm',0xa0c8ff,function(s,l) l(-5,3,5,3,1.8) l(-1,1,-3,-3) l(-3,-3,0,-3) l(0,-3,-2,-7) l(4,1,2,-4,.8) end) rune('rime',0x9ae8ff,function(s,l) for i=0,2 do local a=i*1.047 l(cos(a)*6,sin(a)*6,-cos(a)*6,-sin(a)*6,.9) end end) rune('wisp',0xc8f4ff,function(s,l) ball(s,1,0,1,3.4,0xc8f4ff,true) l(-2,-2,-4,-6,1.2) l(1,-3,0,-6,1) end) rune('archway',0xffab3a,function(s,l) for i=0,7 do local a=i*.449 local b=(i+1)*.449 if i<7 then l(cos(a)*4.6,sin(a)*4.6,cos(b)*4.6,sin(b)*4.6) end end l(-4.6,0,-4.6,-5) l(4.6,0,4.6,-5) end)
 
--- Figures. The game mirrors the three directions that face right.
-for _,c in ipairs(C) do
-  local human=c.model=='human'
-  local detailed=human and not (c.o.k or c.o.wings or c.o.bones or c.o.horn or c.o.snout)
-    or c.name=='orc' or c.name=='wolf' or c.name=='horse' or c.name=='saddled'
-  local k=detailed and 2 or 1
-  for d=0,4 do
-    for f,pose in ipairs(motion.cast) do
-      if f<8 or (f==8 or f==10) and human or f==9 and d==1 then
-        -- The packer trims this margin after the weapon and cloak reach full extension.
-        local s=S.new((c.w+32)*k,(c.h+32)*k,(c.w/2+16)*k,(c.h+7-(c.w>60 and floor(c.w*.09) or 0))*k)
-        if detailed then s.density=2 end
-        S.clear(s) S.face(s,d*pi/4)
-        M[c.model](s,c.o,pose) S.outline(s)
-        local r=keep('c_'..c.name..'_'..(d*10+f),s)
-        -- Keep the court on the first page to leave room for mounted poses.
-        r.figure=detailed and c.name~='knight' and c.name~='guard' and c.name~='warden'
-        local left,top=s.ox-r.ox,s.oy-r.oy
-        assert(left>0 and top>0 and left+r.w<s.w and top+r.h<s.h,'Check the sprite bounds for '..r.name)
-      end
-    end
-  end
-end
-
 -- Pack the sprites on shelves, tallest first. Equal sprites share one place.
 local AW,AH=2048,2048
 -- LuaJIT's file:close does not report the exit code of a pipe.
@@ -962,34 +1015,23 @@ local function writePNG(path,data,w,h)
   local count=ffi.C.fwrite(data,4,w*h,pipe)
   assert(ffi.C.pclose(pipe)==0 and count==w*h,'Could not write '..path)
 end
-local function pack(figures,file,freeW,freeH)
 local unique,list={},{}
-for _,r in ipairs(order) do if (r.figure or false)==figures then
+for _,r in ipairs(order) do
   local k=r.w..'x'..r.h..ffi.string(r.px,r.w*r.h*4)
   if unique[k] then r.same=unique[k] else unique[k]=r list[#list+1]=r end
-end end
+end
 table.sort(list,function(a,b) if a.h~=b.h then return a.h>b.h end if a.w~=b.w then return a.w>b.w end return a.name<b.name end)
 local buf=ffi.new('uint8_t[?]',AW*AH*4)
-local sub
-local nextY=freeH
--- Fill the space beside the hero strip first, then open new shelves.
-local side=freeH>0 and {x=freeW,y=0,h=0}
+local shelf
+local used=0
 for _,r in ipairs(list) do
-  local x,y
-  if side then
-    if side.h==0 then side.h=r.h end
-    if side.x+r.w+1>AW then side={x=freeW,y=side.y+side.h+1,h=r.h} end
-    if side.y+r.h>freeH then side=nil else x,y=side.x,side.y side.x=side.x+r.w+1 end
-  end
-  if not x then
-    if not sub or sub.x+r.w+1>AW then sub={x=0,y=nextY,h=r.h} nextY=nextY+r.h+1 end
-    x,y=sub.x,sub.y sub.x=sub.x+r.w+1
-  end
-  assert(y+r.h<=AH,file..' is full at '..r.name)
-  r.x,r.y=x,y
-  for j=0,r.h-1 do ffi.copy(buf+((y+j)*AW+x)*4,r.px+j*r.w*4,r.w*4) end
+  if not shelf or shelf.x+r.w+1>AW then shelf={x=0,y=used} used=used+r.h+1 end
+  r.x,r.y=shelf.x,shelf.y
+  shelf.x=shelf.x+r.w+1
+  assert(r.y+r.h<=AH,'The atlas is full at '..r.name)
+  for j=0,r.h-1 do ffi.copy(buf+((r.y+j)*AW+r.x)*4,r.px+j*r.w*4,r.w*4) end
 end
-local used=min(AH,nextY)
+used=min(AH,used)
 -- Round colours to 6 bits and the ground noise to 16 levels. The eye sees no change and the file shrinks.
 for i=0,AW*used-1 do
   local p=buf+i*4
@@ -1000,20 +1042,13 @@ for i=0,AW*used-1 do
     if a>12 and a<242 then p[3]=floor(a/16)*16+8 end
   end
 end
-writePNG(dir..file,buf,AW,used)
+writePNG(dir..'atlas.png',buf,AW,used)
 local out={}
-for _,r in ipairs(order) do if (r.figure or false)==figures then
+for _,r in ipairs(order) do
   local q=r.same or r
   out[#out+1]=('%s%s %d %d %d %d %d %d\n'):format(r.density==2 and '@' or '',r.name,q.x,q.y,r.w,r.h,floor(r.ox+.5),floor(r.oy+.5))
-end end
-print(('%s: %d sprites, %d unique, height %d of %d'):format(file,#out,#list,used,AH))
-return table.concat(out),used
 end
-
-local cell=D.heroCell
-local hw,hh=cell.columns*cell.w*2,cell.rows*cell.h*2
-local world,height=pack(false,'atlas.png',0,0)
-local figures=pack(true,'figures.png',hw,hh)
 local f=assert(io.open(dir..'atlas.lua','w'))
-f:write('-- Generated by scripts/make-thornkeep-art.lua. Do not edit this file.\nlocal A={}\nA.w,A.h,A.heroW,A.heroH=',AW,',',height,',',hw,',',hh,'\nA.data=[[\n',world,']]\nA.figures=[[\n',figures,']]\nreturn A\n')
+f:write('-- Generated by scripts/make-thornkeep-art.lua. Do not edit this file.\nlocal A={}\nA.w,A.h=',AW,',',used,'\nA.data=[[\n',table.concat(out),']]\nreturn A\n')
 f:close()
+print(('atlas.png: %d sprites, %d unique, height %d of %d'):format(#out,#list,used,AH))

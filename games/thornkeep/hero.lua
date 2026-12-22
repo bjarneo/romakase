@@ -1,6 +1,5 @@
--- Each pose keeps its most recent direction in one double resolution cell.
-local ffi=require 'ffi'
-local S,M,C,R,X=require 'sculpt',require 'models',require 'cast',require 'render',require 'data'
+-- The look of the hero follows the style and the gear.
+local M,C,X=require 'models',require 'cast',require 'data'
 local H={}
 H.skins={0xf0c8a4,0xe6b088,0xc98a5e,0xa06a44,0x8f5a3c,0x5f3a28}
 H.hairs={0x2a1a1a,0x5a3a22,0xa8562c,0xd9a34a,0xe8e8f0,0x7a2430,0x3a5a7a}
@@ -8,12 +7,8 @@ H.shirts={0x9a6a3c,0x4a6a8a,0x5a8a4a,0x9a3a4a,0x7a4a8a,0x4a4a54,0xd8d0c0}
 H.cuts={'Short','Long','Bald','Short, beard','Long, beard'}
 local metals={copper=0xd98a4e,iron=0xb9c4d6,silver=0xe8f0ff,ember=0xff8a4a,frost=0x8ae0ff}
 local tips={sword=17,mace=14,hammer=15,axe=14,double=14,staff=15}
-local cell=require('defs').heroCell
-local surface=S.new(cell.w*2,cell.h*2,cell.ox*2,cell.oy*2)
-surface.density=2
-local pixels
-local options,facing
-function H.options(h)
+-- fallen describes the body that the hero leaves behind. mount is the number of the mount.
+function H.options(h,mount,fallen)
   local st=h.style
   local shirt=H.shirts[st.shirt or 1]
   local o={skin=H.skins[st.skin or 1],shirt=shirt,legs=0x4a4238,hair=st.cut~=3 and H.hairs[st.hair or 1] or nil,long=st.cut==2 or st.cut==5 or nil,beard=(st.cut or 1)>=4 and H.hairs[st.hair or 1] or nil,belt=0x4a2a1a}
@@ -43,39 +38,31 @@ function H.options(h)
     o.shield=o.kite and 0xb41f27 or 0x7a5238
   end
   local w=gear.weapon
-  if w and not h.shade then
+  if w and (fallen or not h.shade) then
     local d=X.items[w.id]
     o.weapon=d.style o.metal=d.style=='bow' and 0xb07a44 or d.style=='staff' and 0x74e2ff or tone(w)
     o.tip=tips[d.style]
     o.glow=(w.mat=='ember' or w.mat=='frost' or w.marks and (w.marks.fire or w.marks.cold)) and true or nil
     if d.ammo then o.quiver=true end
   end
-  if h.mount then o.mount=C.mounts[X.mounts[h.mount].id] end
+  if mount then o.mount=C.mounts[X.mounts[mount].id] end
   return o
 end
-local function draw(o,d,f)
-  S.clear(surface) S.face(surface,d*math.pi/4)
-  M[o.mount and 'rider' or 'human'](surface,o,f)
-  S.outline(surface)
+-- Keep one look on foot and one for each mount. A change of gear or of the realm clears them.
+local looks={}
+function H.look(h,mount)
+  if h.dirty then h.dirty=nil looks={} end
+  mount=mount or h.mount
+  local k=mount or 0
+  local look=looks[k]
+  if not look then look=M.look('human',H.options(h,mount)) looks[k]=look end
+  return look
 end
-function H.now(h)
-  h.dirty=nil
-  options,facing=H.options(h),{}
-  if not pixels then pixels=love.image.newImageData(surface.w,surface.h) end
+-- Record the look on a mount before the hero rides it. Return false when it is ready.
+function H.ready(h,mount)
+  if h.dirty or looks[mount] then return false end
+  H.look(h,mount)
+  return true
 end
-function H.update(h)
-  if h.dirty then H.now(h) end
-  local d,f=h.dir,h.frame
-  if d>4 then d=8-d end
-  local cast=options.weapon=='staff' and (h.casting~=nil or (h.after or 0)>0)
-  local key=cast and d+5 or d
-  if facing[f]~=key then
-    options.cast=cast
-    draw(options,d,f)
-    ffi.copy(pixels:getFFIPointer(),surface.px,surface.w*surface.h*4)
-    local x,y=(f-1)%cell.columns,math.floor((f-1)/cell.columns)
-    R.figures:replacePixels(pixels,1,1,x*surface.w,y*surface.h)
-    facing[f]=key
-  end
-end
+function H.fallen(h) return M.look('human',H.options(h,nil,true)) end
 return H

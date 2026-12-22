@@ -43,7 +43,7 @@ add('ram','beast',{c=0xd2c6b0,wool=0xdcd2be,len=7.6,girth=4.2,leg=5.6,lr=1.2,leg
 add('ox','beast',{c=0x7a4e34,belly=0x9a6a4a,len=9.5,girth=5.2,leg=7,lr=1.8,sock=0xd8c8b0,head=3.4,snout=1.5,muzzle=0xd8b8a0,neck=2.6,neckz=1.2,horn='bull',ears='flop',tail='thin',hump=.8},52,46)
 add('deer','beast',{c=0xb4804a,belly=0xe0c49a,len=7.4,girth=3.1,leg=9,lr=1,head=2.3,snout=1.9,neck=3,neckz=6,nr=1.7,tail='tuft',ears='flop'},48,48)
 add('stag','beast',{c=0xa06a3a,belly=0xd8b888,len=8,girth=3.4,leg=9.6,lr=1.1,head=2.5,snout=1.9,neck=3.2,neckz=6.4,nr=2,tail='tuft',horn='antler',ears='flop'},54,58)
-local horse={c=0x955834,belly=0x76452c,len=10.8,girth=4.4,leg=12,lr=1.16,sock=0xe0d0b8,head=2.9,snout=2.1,neck=4.4,neckz=7.4,nr=2.3,crest=0x33221c,mane2=0x33221c,tail='hair',k=1.29}
+local horse={c=0x955834,belly=0x76452c,len=10.8,girth=4.2,leg=13.4,lr=1.16,sock=0xe0d0b8,head=2.9,snout=2.1,neck=4.4,neckz=7.4,nr=2.3,crest=0x33221c,mane2=0x33221c,tail='hair',k=1.29}
 local saddled={saddle=0x7b4127}
 for k,v in pairs(horse) do saddled[k]=v end
 local dire={c=0x7d86a0,belly=0xc8cede,len=10,girth=4,leg=8.4,lr=1.4,head=3.4,snout=2,neck=4,neckz=3.4,tail='bush',crest=0x5a627c,eye=0xffc93c,front=1.18,hind=.86,k=1.08}
@@ -63,7 +63,7 @@ add('snake','serpent',{c=0x7a9a3a,band=0x4a6a2e,k=.8},44,36)
 add('sand_snake','serpent',{c=0xd8a85a,band=0x9a5a34,k=.95},50,42)
 add('sea_serpent','serpent',{c=0x3a8a9a,band=0x2a6a84,fin=0x74d8c8,rise=6,k=1.5},84,78)
 add('bat','bat',{c=0x5a4468,wing=0x7a5a7e},44,40)
-add('hawk','bat',{c=0x8a5a34,wing=0xb07a48,eye=0xffd34a},44,40)
+add('hawk','bat',{c=0x8a5a34,wing=0xb07a48,eye=0xffd34a,beat=2.4},44,40)
 -- Monsters.
 add('slime','slime',{c=0x58c04a},32,30) add('slime_small','slime',{c=0x7ad860,k=.62},24,22)
 add('ember_slime','slime',{c=0xf07a2a,core=0xffe49a},32,30)

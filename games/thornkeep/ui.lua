@@ -1,6 +1,6 @@
 -- The interface: text, panels, the display during play and every window.
 local ffi=require 'ffi'
-local D,X,World,G,M,R,F=require 'defs',require 'data',require 'world',require 'game',require 'deeds',require 'render',require 'folio'
+local D,X,World,G,M,R,F,Sky=require 'defs',require 'data',require 'world',require 'game',require 'deeds',require 'render',require 'folio',require 'sky'
 local A=require 'atlas'
 local U={stack={},pad=false,w=320,h=240}
 local g=love.graphics
@@ -266,9 +266,9 @@ make.menu=function(tab)
     if r.quest then local q=r.quest local l={{q.title,white},{q.text},{'Pays '..q.gold..' gold',gold}} if M.ready(q) then l[#l+1]={'Return to the board in '..P.towns[q.town].name..'.',green} elseif q.toTown then l[#l+1]={'Go to '..P.towns[q.toTown].name..'.'} end return l end
     if r.goal then local l={{goalLines(),white}} for i,b in ipairs(X.lords) do l[#l+1]={(h.seals[i] and '* ' or '- ')..b.seal,h.seals[i] and green or dim} end return l end
     if r.rumour then local l={} local day=floor(G.clock/G.DAY) for i=0,3 do l[#l+1]={X.rumours[(day*3+i)%#X.rumours+1]} end return l end
-    if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
+    if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
     if r.log then local l={} for i=max(1,#G.log-12),#G.log do l[#l+1]={G.log[i][1],G.log[i][3]} end return l end
-    return {{'Thornkeep',gold},{'Day '..M.day()..', '..M.clock()},{G.where or ''}}
+    return {{'Thornkeep',gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{G.where or ''}}
   end
   w.hints=function(r)
     local t=w.tab
@@ -414,7 +414,7 @@ make.shop=function(arg)
     if shop.rest then l[#l+1]={text='Rent a room',right='12',id='rest',cost=12,lines={{'Rent a room',white},{'Sleep until morning, or through the afternoon. This also saves the realm.'}}} l[#l+1]={text='Hear a rumour',right='3',id='rumour',cost=3,lines={{'Hear a rumour',white},{'A small coin loosens the tongue.'}}} end
     if shop.stable then
       l[#l+1]={text='Buy a riding horse',right='450',id='horse',cost=450,lines={{'Riding horse',white},{'It carries you, follows you and fights a little.'}}}
-      for _,m in ipairs(G.mobs) do if m.pet and G.dist(m,h)<14 then l[#l+1]={text='Board: '..m.name,id='board',mob=m,lines={{'Leave '..m.name..' here.',white},{'Every stable can return it to you.'}}} end end
+      for _,m in ipairs(G.mobs) do if m.pet and not m.dead and G.dist(m,h)<14 then l[#l+1]={text='Board: '..m.name,id='board',mob=m,lines={{'Leave '..m.name..' here.',white},{'Every stable can return it to you.'}}} end end
       for i,p in ipairs(h.stable) do l[#l+1]={text='Claim: '..p.name,id='claim',i=i,c=green,lines={{'Claim '..p.name,white}}} end
     end
     return l
@@ -431,7 +431,7 @@ make.shop=function(arg)
       if h.gold<r.cost then G.say('You need '..r.cost..' gold.',red) G.sound('deny') return end
       if r.id=='mend' then local _,q=M.repairCost() if #q==0 then return end for _,it in ipairs(q) do it.wear=nil end G.recalc() G.sound('anvil') G.say('Your gear is sound again.')
       elseif r.id=='heal' then h.hp=h.max h.poison,h.poisonT=nil,0 G.sound('heal') G.say('Your wounds close.')
-      elseif r.id=='rest' then h.gold=h.gold-r.cost M.sleep() return 'close'
+      elseif r.id=='rest' then if G.quiet>=6 then h.gold=h.gold-r.cost end M.sleep() return 'close'
       elseif r.id=='rumour' then h.gold=h.gold-3 local s=X.rumours[math.random(#X.rumours)] U.open('say',{who=mob.name,text={s}}) G.sound('coin') return end
       h.gold=h.gold-r.cost
     end
@@ -554,31 +554,39 @@ end
 
 -- Maps -------------------------------------------------------------------------
 local tones={water={42,88,138},murk={58,92,78},lava={226,92,44},ice={176,214,240},cobble={156,148,164},dirt={166,130,90},sand={226,198,142},mud={110,94,70},rock={134,130,144},ash={94,86,98},blight={96,66,102},dry={178,164,92},grass={106,154,72},forest={66,116,58},snow={228,236,246}}
-local mapImage,radarImage,radarShader,mapVersion,radarVersion
+local mapImage,mapData,radarImage,radarShader,radarVersion
+local charted,fresh=0,false  -- The finished rows of the realm map. The second value is true when the image shows them.
+local landMap
+-- Draw the tile x,y on the realm map. The map shows one of four tiles.
+local function plot(x,y)
+  local u,v=(x-y-1)/2+256,(x+y-1)/4
+  if x<0 or y<0 or x>=W or y>=LAND or v%1~=0 or u%1~=0 then return end
+  local px=ffi.cast('uint8_t*',mapData:getFFIPointer())+(v*512+u)*4
+  local i=y*W+x
+  local t=World.terrain[i]
+  if t>0 then
+    local c=tones[D.terrain[t]]
+    local s=World.shade[i]/226
+    local th=World.thing[i]
+    if th>0 and D.things[th].tall then s=s*.78 end
+    local r,gg,bb=c[1],c[2],c[3]
+    if World.build[i]>0 then r,gg,bb=186,92,64 elseif World.floor[i]>0 then r,gg,bb=176,166,170 end
+    px[0],px[1],px[2],px[3]=min(255,r*s),min(255,gg*s),min(255,bb*s),255
+  else px[0],px[1],px[2],px[3]=30,62,98,255 end
+end
+-- Draw the next rows of the realm map. Return true when there was work. The whole map takes longer than one frame.
+function U.chart(rows)
+  if charted>255 then return false end
+  mapData=mapData or love.image.newImageData(512,256)
+  for v=charted,min(255,charted+rows-1) do for u=0,511 do plot(u-255+2*v,2*v-u+256) end end
+  charted,fresh=min(256,charted+rows),false
+  return true
+end
 function U.map()
-  if mapVersion==World.mapVersion then return mapImage end
-  local data=love.image.newImageData(512,256)
-  local px=ffi.cast('uint8_t*',data:getFFIPointer())
-  for v=0,255 do for u=0,511 do
-    local a,b=(u-256)*2+1,v*4+1
-    local x,y=floor((a+b)/2),floor((b-a)/2)
-    if x>=0 and y>=0 and x<W and y<LAND then
-      local i=y*W+x
-      local t=World.terrain[i]
-      local o=(v*512+u)*4
-      if t>0 then
-        local c=tones[D.terrain[t]]
-        local s=World.shade[i]/226
-        local th=World.thing[i]
-        if th>0 and D.things[th].tall then s=s*.78 end
-        local r,gg,bb=c[1],c[2],c[3]
-        if World.build[i]>0 then r,gg,bb=186,92,64 elseif World.floor[i]>0 then r,gg,bb=176,166,170 end
-        px[o],px[o+1],px[o+2],px[o+3]=min(255,r*s),min(255,gg*s),min(255,bb*s),255
-      else px[o],px[o+1],px[o+2],px[o+3]=30,62,98,255 end
-    end
-  end end
-  mapImage=g.newImage(data) mapImage:setFilter('linear','nearest')
-  mapVersion=World.mapVersion
+  landMap()
+  U.chart(256)
+  if not mapImage then mapImage=g.newImage(mapData) mapImage:setFilter('linear','nearest') elseif not fresh then mapImage:replacePixels(mapData) end
+  fresh=true
   return mapImage
 end
 -- Each dungeon level draws its own map as the hero explores.
@@ -688,12 +696,14 @@ end
 -- The display during play --------------------------------------------------------
 -- The compass rotates the surface map and clips it to the brass rim.
 local mini={center={0,0,0,0}}
-local function landMap()
-  if radarVersion==World.mapVersion then return radarImage end
-  local data=love.image.newImageData(W,LAND)
+local wall=D.things.wall_timber.id
+-- Draw the tiles from x,y into a block of w by h pixels.
+local function survey(x,y,w,h)
+  local data=love.image.newImageData(w,h)
   local px=ffi.cast('uint8_t*',data:getFFIPointer())
-  local wall=D.things.wall_timber.id
-  for i=0,W*LAND-1 do
+  for k=0,w*h-1 do
+    local u=k%w
+    local i=(y+(k-u)/w)*W+x+u
     local t=World.terrain[i]
     local c=tones[D.terrain[t]] or tones.water
     local r,v,b=c[1],c[2],c[3]
@@ -706,10 +716,33 @@ local function landMap()
     elseif t==D.t.grass then r,v,b=132,150,85
     elseif t==D.t.cobble then r,v,b=182,163,132 end
     local s=max(.72,World.shade[i]/223)
-    local o=i*4
+    local o=k*4
     px[o],px[o+1],px[o+2],px[o+3]=min(255,r*s),min(255,v*s),min(255,b*s),255
   end
-  radarImage=g.newImage(data)
+  return data
+end
+-- The whole realm takes longer than one frame, so a felled tree changes only its own tiles.
+local surveyed
+function landMap()
+  if radarVersion==World.mapVersion then return radarImage end
+  local list=World.changed
+  if surveyed~=list or #list>400 then
+    World.changed={}
+    surveyed,charted=World.changed,0
+    local data=survey(0,0,W,LAND)
+    if radarImage then radarImage:replacePixels(data) else radarImage=g.newImage(data) end
+    data:release()
+  else
+    -- A tree or a wall also throws a shade over two tiles.
+    for k=#list,1,-1 do
+      local x,y=min(W-3,list[k]%W),min(LAND-2,floor(list[k]/W))
+      local data=survey(x,y,3,2)
+      radarImage:replacePixels(data,1,1,x,y)
+      data:release()
+      if mapData then for v=y,y+1 do for u=x,x+2 do plot(u,v) end end fresh=false end
+      list[k]=nil
+    end
+  end
   radarVersion=World.mapVersion
   return radarImage
 end
@@ -725,6 +758,8 @@ local function dot(px,py,c,s,clamp)
   g.setColor(.04,.02,.07,1) g.rectangle('fill',x-s*.5-.5,y-s*.5-.5,s+1,s+1)
   color(c) g.rectangle('fill',x-s*.5,y-s*.5,s,s)
 end
+local skySigns={}
+for _,k in ipairs{'sun','moon','cloudy','dim','rain','storm','snow','blizzard','mist','ash','dust'} do skySigns[k]='sky_'..(k=='blizzard' and 'snow' or k) end
 local function minimap()
   local h=G.hero
   local x,y=U.w-36,36
@@ -765,6 +800,7 @@ local function minimap()
   g.push() g.translate(x,y) g.rotate(math.pi/4) marker(0,0,white,1) g.pop()
   F.draw('compass',x-33,y-33,66,74)
   text(M.clock(),x,y+26,G.night() and 'd2dbff' or gold,'c')
+  if not under then icon(skySigns[Sky.sign(G.weather,G.clock)],x-24,y+32,2/3) end
 end
 local function at(e) return (e.x-e.y)*16+R.ox,(e.x+e.y)*8+R.oy-(e.z or 0)-(e.lift or 0) end
 local function slot(x,y,id,key,count,disabled)

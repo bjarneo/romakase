@@ -1,0 +1,275 @@
+-- A figure is a list of small shapes on the nodes of a skeleton.
+-- models.lua records the shapes of a look once. For each pose it places the nodes, and trace() writes the shapes in view space.
+-- stage.lua draws the result with the GPU. sculpt.lua draws the same result with the CPU.
+-- Model axes: x points forward, y points to the left hand, z points up. One unit is one pixel.
+local ffi=require 'ffi'
+local R={}
+local sin,cos,floor,ceil,min,max,abs,sqrt=math.sin,math.cos,math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt
+-- The camera looks down at 30 degrees, which gives a 2:1 ground tile.
+local CE,SE=cos(math.rad(30)),sin(math.rad(30))
+ffi.cdef[[
+typedef struct { float x1,y1,z1,r1,x2,y2,z2,r2; int32_t n1,n2; float id; uint8_t r,g,b,a; } tk_limb;
+typedef struct { float x,y,z,rx,ry,rz; int32_t n; float id; uint8_t r,g,b,a; } tk_egg;
+typedef struct { float x1,y1,z1,x2,y2,z2,x3,y3,z3,bias; int32_t n1,n2,n3; float id; uint8_t r,g,b,a; } tk_face;
+typedef struct { float x,y,z,bias,w,h; int32_t n; uint8_t r,g,b,a; } tk_dot;
+// The meaning of the numbers depends on the kind. The alpha byte holds 32 times the kind, plus 16 for a glow.
+typedef struct { float ax,ay,az,aw,bx,by,bz,bw,cx,cy,cz,cw,ox,oy; uint8_t r,g,b,a; } tk_shape;
+]]
+R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK=0,1,2,3,4
+
+-- Nodes. Three rows turn the axes of a node into view axes: to the right, down and toward the camera.
+local NODES=160
+local N=ffi.new('float[?]',NODES*12)
+local Z=ffi.new('float[?]',NODES)          -- The size of the shapes on a node. Zero hides them.
+local whole=ffi.new('float[?]',NODES)
+for i=0,NODES-1 do whole[i]=1 end
+R.N,R.Z=N,Z
+local x0,y0,x1,y1=0,0,0,0                  -- The bounds of the traced shapes.
+
+-- Set the facing and the size. Angle 0 faces the bottom of the screen and angles turn clockwise.
+function R.view(angle,k)
+  local ca,sa=cos(angle)*k,sin(angle)*k
+  N[0],N[1],N[2],N[3]=-sa,ca,0,0
+  N[4],N[5],N[6],N[7]=ca*SE,sa*SE,-CE*k,0
+  N[8],N[9],N[10],N[11]=ca*CE,sa*CE,SE*k,0
+  R.k=k
+  ffi.copy(Z,whole,NODES*4)
+  x0,y0,x1,y1=1e9,1e9,-1e9,-1e9
+end
+function R.bounds() return x0,y0,x1,y1 end
+-- Move the root to a seat on another figure, and change the size. The rider keeps half of the pitch.
+function R.seat(n,x,y,z,k,hip)
+  local m=N+n*12
+  local s=k/R.k
+  local a,b,c=m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7],m[8]*x+m[9]*y+m[10]*z+m[11]
+  for i=0,8,4 do for j=i,i+2 do N[j]=(N[j]+m[j])*.5*s end end
+  N[3],N[7],N[11]=a-N[2]*hip,b-N[6]*hip,c-N[10]*hip
+  R.k=k
+  ffi.copy(Z,whole,NODES*4)
+end
+-- Place a node on its parent. Yaw turns to the left, pitch leans forward and roll lifts the left side.
+function R.joint(n,parent,x,y,z,yaw,pitch,roll)
+  local cw,sw,cp,sp,cr,sr=cos(yaw),sin(yaw),cos(pitch),sin(pitch),cos(roll),sin(roll)
+  local r1,r2,r3=cw*cp,cw*sp*sr-sw*cr,cw*sp*cr+sw*sr
+  local r4,r5,r6=sw*cp,sw*sp*sr+cw*cr,sw*sp*cr-cw*sr
+  local r7,r8,r9=-sp,cp*sr,cp*cr
+  local m,q=N+n*12,N+parent*12
+  local a,b,c,d=q[0],q[1],q[2],q[3]
+  m[0],m[1],m[2],m[3]=a*r1+b*r4+c*r7,a*r2+b*r5+c*r8,a*r3+b*r6+c*r9,a*x+b*y+c*z+d
+  a,b,c,d=q[4],q[5],q[6],q[7]
+  m[4],m[5],m[6],m[7]=a*r1+b*r4+c*r7,a*r2+b*r5+c*r8,a*r3+b*r6+c*r9,a*x+b*y+c*z+d
+  a,b,c,d=q[8],q[9],q[10],q[11]
+  m[8],m[9],m[10],m[11]=a*r1+b*r4+c*r7,a*r2+b*r5+c*r8,a*r3+b*r6+c*r9,a*x+b*y+c*z+d
+end
+-- Place a node with the axes of its parent.
+local function spot(n,parent,x,y,z)
+  local m,q=N+n*12,N+parent*12
+  local a,b,c=q[0],q[1],q[2]
+  m[3]=a*x+b*y+c*z+q[3] m[0],m[1],m[2]=a,b,c
+  a,b,c=q[4],q[5],q[6]
+  m[7]=a*x+b*y+c*z+q[7] m[4],m[5],m[6]=a,b,c
+  a,b,c=q[8],q[9],q[10]
+  m[11]=a*x+b*y+c*z+q[11] m[8],m[9],m[10]=a,b,c
+end
+R.spot=spot
+-- Place a node that points its x axis along a direction. Its y axis stays close to the y axis of the parent.
+function R.aim(n,parent,x,y,z,dx,dy,dz)
+  local l=1/max(1e-6,sqrt(dx*dx+dy*dy+dz*dz))
+  dx,dy,dz=dx*l,dy*l,dz*l
+  l=1/max(1e-4,sqrt(1-min(1,dy*dy)))
+  local ux,uy,uz=-dy*dx*l,(1-dy*dy)*l,-dy*dz*l
+  local wx,wy,wz=dy*uz-dz*uy,dz*ux-dx*uz,dx*uy-dy*ux
+  local m,q=N+n*12,N+parent*12
+  local a,b,c,d=q[0],q[1],q[2],q[3]
+  m[0],m[1],m[2],m[3]=a*dx+b*dy+c*dz,a*ux+b*uy+c*uz,a*wx+b*wy+c*wz,a*x+b*y+c*z+d
+  a,b,c,d=q[4],q[5],q[6],q[7]
+  m[4],m[5],m[6],m[7]=a*dx+b*dy+c*dz,a*ux+b*uy+c*uz,a*wx+b*wy+c*wz,a*x+b*y+c*z+d
+  a,b,c,d=q[8],q[9],q[10],q[11]
+  m[8],m[9],m[10],m[11]=a*dx+b*dy+c*dz,a*ux+b*uy+c*uz,a*wx+b*wy+c*wz,a*x+b*y+c*z+d
+end
+-- Stretch the axes of a node.
+function R.stretch(n,sx,sy,sz)
+  local m=N+n*12
+  m[0],m[1],m[2]=m[0]*sx,m[1]*sy,m[2]*sz
+  m[4],m[5],m[6]=m[4]*sx,m[5]*sy,m[6]*sz
+  m[8],m[9],m[10]=m[8]*sx,m[9]*sy,m[10]*sz
+end
+
+-- Recorder --------------------------------------------------------------------
+-- These functions match sculpt.lua, but the numbers are relative to the node s.node.
+local function rgb(c) return floor(c/65536),floor(c/256)%256,c%256 end
+local function nextId(s) s.n=s.n%120+1 return s.n end
+local function put(list,id,c,kind,glow,...)
+  local r,g,b=rgb(c)
+  list[#list+1]={id=id,r=r,g=g,b=b,a=kind*32+(glow and 16 or 0),...}
+end
+-- A tapered capsule between two nodes.
+function R.bond(s,n1,ax,ay,az,n2,bx,by,bz,r1,r2,c,glow)
+  put(s.limbs,nextId(s),c,0,glow,ax,ay,az,r1,bx,by,bz,r2 or r1,n1,n2)
+end
+function R.limb(s,ax,ay,az,bx,by,bz,r1,r2,c,glow) R.bond(s,s.node,ax,ay,az,s.node,bx,by,bz,r1,r2,c,glow) end
+function R.ball(s,x,y,z,r,c,glow) R.limb(s,x,y,z,x,y,z,r,r,c,glow) end
+function R.egg(s,x,y,z,rx,ry,rz,c,glow) put(s.eggs,nextId(s),c,1,glow,x,y,z,rx,ry,rz,s.node) end
+local function face(s,id,a,b,d,c,bias,glow)
+  put(s.faces,id,c,2,glow,a[1],a[2],a[3],b[1],b[2],b[3],d[1],d[2],d[3],bias or 0,a[4] or s.node,b[4] or s.node,d[4] or s.node)
+end
+-- Each corner is a point {x,y,z}. A fourth number selects a different node for that corner.
+function R.tri(s,a,b,d,c,bias,glow) face(s,nextId(s),a,b,d,c,bias,glow) end
+function R.quad(s,a,b,d,e,c,bias,glow) local id=nextId(s) face(s,id,a,b,d,c,bias,glow) face(s,id,a,d,e,c,bias,glow) end
+-- A box with its centre at x,y,z. Yaw turns the box around the vertical axis.
+function R.box(s,x,y,z,lx,ly,lz,c,yaw,glow)
+  local k,q=cos(yaw or 0),sin(yaw or 0)
+  local function v(i,j,m)
+    local a,b=i*lx/2,j*ly/2
+    return {x+a*k-b*q,y+a*q+b*k,z+m*lz/2}
+  end
+  R.quad(s,v(-1,-1,1),v(1,-1,1),v(1,1,1),v(-1,1,1),c,0,glow)
+  R.quad(s,v(-1,-1,-1),v(1,-1,-1),v(1,1,-1),v(-1,1,-1),c,0,glow)
+  for _,f in ipairs({{-1,-1,1,-1},{1,-1,1,1},{1,1,-1,1},{-1,1,-1,-1}}) do
+    R.quad(s,v(f[1],f[2],-1),v(f[3],f[4],-1),v(f[3],f[4],1),v(f[1],f[2],1),c,0,glow)
+  end
+end
+-- Pixels that sit just in front of a point, for eyes and gems.
+function R.dot(s,x,y,z,c,bias,w,h) put(s.dots,0,c,3,false,x,y,z,bias or 1.5,ceil(w or 1),ceil(h or 1),s.node) end
+-- One piece of the faint streak behind a blade. The fourth number of a corner is its node and the fifth its level from 0 to 12.
+function R.streak(s,a,b,d,c)
+  put(s.trails,0,c,4,false,a[1],a[2],a[3],b[1],b[2],b[3],d[1],d[2],d[3],0,a[4],b[4],d[4],a[5],b[5],d[5])
+end
+-- Record a look. The model keeps its measures in s.m.
+function R.record(model,o)
+  local s={o=o,n=0,node=0,m={},limbs={},eggs={},faces={},dots={},trails={},move=model.move}
+  model.build(s,o)
+  local function pack(list,kind,names)
+    local out=ffi.new(kind..'[?]',max(1,#list))
+    for i,q in ipairs(list) do
+      local p=out[i-1]
+      for k,name in ipairs(names) do p[name]=q[k] end
+      p.r,p.g,p.b,p.a=q.r,q.g,q.b,q.a
+      if kind~='tk_dot' then p.id=q.id end
+    end
+    return out,#list
+  end
+  local corners={'x1','y1','z1','x2','y2','z2','x3','y3','z3','bias','n1','n2','n3'}
+  s.trailLevel=ffi.new('float[?]',max(1,#s.trails*3))
+  for i,q in ipairs(s.trails) do for k=0,2 do s.trailLevel[(i-1)*3+k]=q[14+k] q[14+k]=nil end end
+  s.limbs,s.limbCount=pack(s.limbs,'tk_limb',{'x1','y1','z1','r1','x2','y2','z2','r2','n1','n2'})
+  s.eggs,s.eggCount=pack(s.eggs,'tk_egg',{'x','y','z','rx','ry','rz','n'})
+  s.faces,s.faceCount=pack(s.faces,'tk_face',corners)
+  s.dots,s.dotCount=pack(s.dots,'tk_dot',{'x','y','z','bias','w','h','n'})
+  s.trails,s.trailCount=pack(s.trails,'tk_face',corners)
+  s.count=s.limbCount+s.eggCount+s.faceCount+s.dotCount+s.trailCount
+  return s
+end
+
+-- Trace ------------------------------------------------------------------------
+-- Write every shape of a figure for the present nodes. Return the next free place.
+local function limbs(list,count,out,n,k)
+  local l,t,r,b=x0,y0,x1,y1
+  for i=0,count-1 do
+    local p=list[i]
+    local u,v=N+p.n1*12,N+p.n2*12
+    local r1,r2=p.r1*Z[p.n1]*k,p.r2*Z[p.n2]*k
+    if r1>0 then
+      local x,y,z=p.x1,p.y1,p.z1
+      local ax,ay,az=u[0]*x+u[1]*y+u[2]*z+u[3],u[4]*x+u[5]*y+u[6]*z+u[7],u[8]*x+u[9]*y+u[10]*z+u[11]
+      x,y,z=p.x2,p.y2,p.z2
+      local bx,by,bz=v[0]*x+v[1]*y+v[2]*z+v[3],v[4]*x+v[5]*y+v[6]*z+v[7],v[8]*x+v[9]*y+v[10]*z+v[11]
+      l,r=min(l,ax-r1,bx-r2),max(r,ax+r1,bx+r2)
+      t,b=min(t,ay-r1,by-r2),max(b,ay+r1,by+r2)
+      local q=out[n]
+      n=n+1
+      q.ax,q.ay,q.az,q.aw,q.bx,q.by,q.bz,q.bw,q.cx=ax,ay,az,r1,bx,by,bz,r2,p.id
+      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+    end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
+-- The surface of an egg is the set of points where v' inverse(E) v is 1. E sums the squares of the turned axes.
+local function eggs(list,count,out,n)
+  local l,t,r,b=x0,y0,x1,y1
+  for i=0,count-1 do
+    local p=list[i]
+    local m=N+p.n*12
+    local s=Z[p.n]
+    if s>0 then
+      local a1,a2,a3,b1,b2,b3,c1,c2,c3=m[0],m[1],m[2],m[4],m[5],m[6],m[8],m[9],m[10]
+      local x,y,z=p.x,p.y,p.z
+      local ex,ey,ez=a1*x+a2*y+a3*z+m[3],b1*x+b2*y+b3*z+m[7],c1*x+c2*y+c3*z+m[11]
+      x,y,z=p.rx*s,p.ry*s,p.rz*s
+      a1,a2,a3,b1,b2,b3,c1,c2,c3=a1*x,a2*y,a3*z,b1*x,b2*y,b3*z,c1*x,c2*y,c3*z
+      local xx,yy=a1*a1+a2*a2+a3*a3,b1*b1+b2*b2+b3*b3
+      local hx,hy=sqrt(xx),sqrt(yy)
+      l,r,t,b=min(l,ex-hx),max(r,ex+hx),min(t,ey-hy),max(b,ey+hy)
+      local q=out[n]
+      n=n+1
+      q.ax,q.ay,q.az,q.aw=ex,ey,ez,xx
+      q.bx,q.by,q.bz,q.bw=a1*b1+a2*b2+a3*b3,a1*c1+a2*c2+a3*c3,yy,b1*c1+b2*c2+b3*c3
+      q.cx,q.cy,q.cz,q.cw=p.id,c1*c1+c2*c2+c3*c3,hx,hy
+      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+    end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
+local function faces(list,count,out,n,k,levels)
+  local l,t,r,b=x0,y0,x1,y1
+  for i=0,count-1 do
+    local p=list[i]
+    local u,v,w=N+p.n1*12,N+p.n2*12,N+p.n3*12
+    if Z[p.n1]>0 then
+      local x,y,z=p.x1,p.y1,p.z1
+      local ax,ay,az=u[0]*x+u[1]*y+u[2]*z+u[3],u[4]*x+u[5]*y+u[6]*z+u[7],u[8]*x+u[9]*y+u[10]*z+u[11]
+      x,y,z=p.x2,p.y2,p.z2
+      local bx,by,bz=v[0]*x+v[1]*y+v[2]*z+v[3],v[4]*x+v[5]*y+v[6]*z+v[7],v[8]*x+v[9]*y+v[10]*z+v[11]
+      x,y,z=p.x3,p.y3,p.z3
+      local cx,cy,cz=w[0]*x+w[1]*y+w[2]*z+w[3],w[4]*x+w[5]*y+w[6]*z+w[7],w[8]*x+w[9]*y+w[10]*z+w[11]
+      local ux,uy,uz,vx,vy,vz=bx-ax,by-ay,bz-az,cx-ax,cy-ay,cz-az
+      local nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
+      -- A face that shows its edge covers no pixels.
+      if abs(nz)>.02 then
+        local s=(nz<0 and -1 or 1)/sqrt(nx*nx+ny*ny+nz*nz)
+        l,r=min(l,ax,bx,cx),max(r,ax,bx,cx)
+        t,b=min(t,ay,by,cy),max(b,ay,by,cy)
+        local q=out[n]
+        n=n+1
+        q.ax,q.ay,q.az,q.aw,q.bx,q.by=ax,ay,bx,by,cx,cy
+        if levels then q.bz,q.bw,q.cy=levels[i*3],levels[i*3+1],levels[i*3+2] q.cx,q.cz,q.cw=0,0,0
+        else
+          local bias=p.bias*k
+          q.bz,q.bw,q.cx,q.cy,q.cz,q.cw=az+bias,bz+bias,p.id,cz+bias,nx*s,ny*s
+        end
+        q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+      end
+    end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
+local function dots(list,count,out,n)
+  local l,t,r,b=x0,y0,x1,y1
+  for i=0,count-1 do
+    local p=list[i]
+    local m=N+p.n*12
+    if Z[p.n]>0 then
+      local x,y,z=p.x,p.y,p.z
+      local q=out[n]
+      n=n+1
+      q.ax,q.ay=floor(m[0]*x+m[1]*y+m[2]*z+m[3]),floor(m[4]*x+m[5]*y+m[6]*z+m[7])
+      q.az,q.aw,q.bx=p.w,p.h,m[8]*x+m[9]*y+m[10]*z+m[11]+p.bias*2
+      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+      l,r,t,b=min(l,q.ax),max(r,q.ax+p.w),min(t,q.ay),max(b,q.ay+p.h)
+    end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
+function R.trace(f,out,n)
+  local k=R.k
+  if f.trailCount>0 then n=faces(f.trails,f.trailCount,out,n,k,f.trailLevel) end
+  n=limbs(f.limbs,f.limbCount,out,n,k)
+  n=eggs(f.eggs,f.eggCount,out,n)
+  if f.faceCount>0 then n=faces(f.faces,f.faceCount,out,n,k) end
+  return dots(f.dots,f.dotCount,out,n)
+end
+return R

@@ -3,8 +3,6 @@ local D={}
 D.W,D.H=512,704          -- The land fills 512 by 512 tiles. Dungeons fill the rows below it.
 D.LAND=512
 D.HEIGHT=2               -- One height step is 2 pixels.
--- Leave room for a raised weapon on horseback and the full length of a fallen mount.
-D.heroCell={w=72,h=84,ox=36,oy=64,columns=9,rows=5}
 -- Terrain sits on tile corners. Later rows cover earlier rows at a border.
 D.terrain={'water','murk','lava','ice','cobble','dirt','sand','mud','rock','ash','blight','dry','grass','forest','snow'}
 -- Floors fill whole tiles.
@@ -34,14 +32,14 @@ T('frostfern',{use='pick',gives='frostfern'}) T('emberbloom',{use='pick',gives='
 T('wheat',{v=2,use='pick',gives='grain'}) T('cabbage',{use='pick',gives='cabbage'})
 -- Town and camp.
 T('well',solid{}) T('fountain',solid{light={120,200,255,40}}) T('lamp',solid{light={255,200,110,92}}) T('barrel',solid{}) T('crate',solid{})
-T('stall',solid{v=3}) T('table',solid{}) T('chair') T('bed',{use='bed'}) T('shelf',solid{v=2}) T('counter',solid{over=true}) T('hearth',solid{light={255,160,70,84},use='cook'})
-T('forge',solid{light={255,120,50,84},use='forge'}) T('anvil',solid{use='forge'}) T('bench',solid{use='bench'}) T('cauldron',solid{light={120,255,140,50},use='brew'})
+T('stall',solid{v=3}) T('table',solid{}) T('chair') T('bed',{use='bed'}) T('shelf',solid{v=2}) T('counter',solid{over=true}) T('hearth',solid{light={255,160,70,84,fire=true},use='cook'})
+T('forge',solid{light={255,120,50,84,fire=true},use='forge'}) T('anvil',solid{use='forge'}) T('bench',solid{use='bench'}) T('cauldron',solid{light={120,255,140,50},use='brew'})
 T('chest',solid{use='chest'}) T('chest_open',solid{}) T('strongbox',solid{use='bank'}) T('hay',solid{}) T('fence_x',solid{low=true}) T('fence_y',solid{low=true}) T('grave',solid{v=3})
-T('statue',solid{tall=true}) T('banner',solid{v=2}) T('campfire',solid{light={255,150,60,100},use='cook'}) T('tent',solid{}) T('cart',solid{}) T('dummy',solid{use='train'})
+T('statue',solid{tall=true}) T('banner',solid{v=2}) T('campfire',solid{light={255,150,60,100,fire=true},use='cook'}) T('tent',solid{}) T('cart',solid{}) T('dummy',solid{use='train'})
 T('altar',solid{light={255,220,140,80},use='altar'}) T('board',solid{use='board'})
 for _,s in ipairs({'smith','bow','mage','heal','inn','bank','stable','goods'}) do T('sign_'..s,solid{}) end
-T('bones') T('web',{v=2}) T('candles',{light={255,190,90,60}}) T('pillar',solid{tall=true}) T('rubble',{v=2}) T('sarcophagus',solid{}) T('brazier',solid{light={255,140,50,96}})
-T('throne',solid{}) T('arch',solid{gate=true,light={255,180,80,90},use='arch'}) T('cavemouth',solid{use='enter',light={90,80,140,40}}) T('down',{use='enter'}) T('up',{use='enter',light={200,210,255,70}})
+T('bones') T('web',{v=2}) T('candles',{light={255,190,90,60,fire=true}}) T('pillar',solid{tall=true}) T('rubble',{v=2}) T('sarcophagus',solid{}) T('brazier',solid{light={255,140,50,96,fire=true}})
+T('throne',solid{}) T('arch',solid{gate=true,light={255,180,80,90},use='arch'}) T('cavemouth',solid{use='enter',light={255,150,70,72,fire=true}}) T('down',{use='enter'}) T('up',{use='enter',light={200,210,255,70}})
 T('mound',{use='dig'}) T('pedestal',solid{light={255,220,120,60},use='seal'}) T('boat',solid{}) T('trough',solid{}) T('logs',solid{}) T('ghostlamp',solid{light={120,255,190,80}}) T('houseplot',solid{use='sign'})
 -- Walls. A wall has a tall form and a low form.
 D.walls={'timber','stone','log','sand','frostwall','brick','cavewall','cryptwall','basaltwall','mirewall','keepwall','palisade'}

@@ -38,6 +38,7 @@ end
 -- Lights sit in 16 by 16 tile cells so that the renderer reads only the near ones.
 M.lights={}
 M.mapVersion=0
+M.changed={}               -- The tiles that changed after the last full load. The maps of the interface follow them.
 local function cell(x,y) return floor(y/16)*64+floor(x/16) end
 local function addLight(x,y,id)
   local l=lights[id]
@@ -67,7 +68,7 @@ end
 
 function M.load(data)
   M.lights={}
-  M.mapVersion=M.mapVersion+1
+  M.mapVersion,M.changed=M.mapVersion+1,{}
   local p=1
   for _,n in ipairs(names) do
     local a,b,c=data:byte(p,p+2)
@@ -158,7 +159,7 @@ function M.set(x,y,id)
   local i=y*W+x
   if type(id)=='string' then id=K[id].id end
   -- Both surface maps show buildings, trees and the shade they cast.
-  if y<LAND and cover[thing[i]]~=cover[id or 0] then M.mapVersion=M.mapVersion+1 end
+  if y<LAND and cover[thing[i]]~=cover[id or 0] then M.mapVersion=M.mapVersion+1 M.changed[#M.changed+1]=i end
   dropLight(x,y)
   thing[i]=id or 0
   if id and lights[id] then addLight(x,y,id) end
@@ -200,6 +201,11 @@ function M.near(x,y,r,test)
   end end
   return bx,by
 end
+-- The maps of the interface draw all tiles of this building again.
+local function remap(b)
+  for y=b.y0,b.y1 do for x=b.x0,b.x1 do M.changed[#M.changed+1]=y*W+x end end
+  M.mapVersion=M.mapVersion+1
+end
 -- Raise a building from a record. Player houses use this.
 function M.raise(b)
   local list=P.buildings
@@ -217,11 +223,13 @@ function M.raise(b)
   M.set(b.dx,b.dy,'door_'..b.wall)
   for _,q in ipairs(b.things or {}) do M.set(b.x0+q[2],b.y0+q[3],q[1]) end
   for y=b.y0-1,b.y1+1 do for x=b.x0-1,b.x1+1 do M.refresh(x,y) end end
+  remap(b)
   return id
 end
 function M.raze(id)
   local b=P.buildings[id]
   for y=b.y0,b.y1 do for x=b.x0,b.x1 do local i=y*W+x build[i],floors[i]=0,0 M.set(x,y,nil) end end
   b.gone=true
+  remap(b)
 end
 return M

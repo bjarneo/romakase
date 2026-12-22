@@ -1,4 +1,5 @@
--- Sculpt small 3D shapes into pixel sprites. The art script and the game share this module.
+-- Sculpt small 3D shapes into pixel sprites with the CPU. The art script draws the world with this module.
+-- The game uses it for figures only when stage.lua cannot use the GPU. Keep the shading of both in step.
 -- Model axes: x points forward, y points to the left hand, z points up. One unit is one pixel.
 local ffi=require 'ffi'
 local S={}
@@ -28,7 +29,7 @@ function S.new(w,h,ox,oy)
   return {w=w,h=h,ox=ox,oy=oy,z=ffi.new('float[?]',w*h),px=ffi.new('uint8_t[?]',w*h*4),id=ffi.new('uint8_t[?]',w*h),n=0,k=1}
 end
 function S.clear(s)
-  s.k,s.lie=1,false
+  s.k=1
   ffi.fill(s.px,s.w*s.h*4) ffi.fill(s.id,s.w*s.h)
   for i=0,s.w*s.h-1 do s.z[i]=-1e9 end
   s.n=0
@@ -39,8 +40,6 @@ function S.face(s,a)
 end
 local function project(s,x,y,z)
   local k=s.k
-  -- A fallen figure lies on its back.
-  if s.lie then x,z=(14-z)*.9,x*.6+3 end
   x,y,z=x*k,y*k,z*k
   -- Forward maps to the screen bottom when the angle is 0.
   local wx=y*s.ca-x*s.sa
@@ -60,18 +59,18 @@ local function shade(s,i,nx,ny,nz,c,glow)
     if h>.967 then t=shades[6] elseif h>.89 then t=shades[5]
     elseif level==4 and ny>-.2 then t=shades[3] end
   end
-  -- A fine grain follows the figure. It stays in place as the camera moves.
-  local f=s.density and not glow and .84+(i*71+i%13*37)%97*.003 or 1
+  local f=1
+  if s.density and not glow then
+    if s.part then
+      -- A fine grain sits on the part of a figure and moves with it.
+      local x,y=i%s.w-s.ox-s.gx,floor(i/s.w)-s.oy-s.gy
+      local h=sin(x*12.9898+y*78.233+s.part)*43758.5453
+      f=.9+.16*(h-floor(h))
+    else f=.84+(i*71+i%13*37)%97*.003 end
+  end
   s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=min(255,t[1]*f),min(255,t[2]*f),min(255,t[3]*f),255
 end
--- A tapered capsule from a to b. Equal points give a sphere.
-function S.limb(s,x1,y1,z1,x2,y2,z2,r1,r2,c,glow)
-  r2=r2 or r1
-  r1,r2=r1*s.k,r2*s.k
-  local ax,ay,ad=project(s,x1,y1,z1)
-  local bx,by,bd=project(s,x2,y2,z2)
-  s.n=s.n%250+1
-  local id=s.n
+local function capsule(s,id,ax,ay,ad,bx,by,bd,r1,r2,c,glow)
   local R=max(r1,r2)
   local x0,x9=max(0,floor(min(ax,bx)-R+s.ox)),min(s.w-1,floor(max(ax,bx)+R+s.ox)+1)
   local y0,y9=max(0,floor(min(ay,by)-R+s.oy)),min(s.h-1,floor(max(ay,by)+R+s.oy)+1)
@@ -96,11 +95,18 @@ function S.limb(s,x1,y1,z1,x2,y2,z2,r1,r2,c,glow)
     end
   end
 end
+-- A tapered capsule from a to b. Equal points give a sphere.
+function S.limb(s,x1,y1,z1,x2,y2,z2,r1,r2,c,glow)
+  r2=r2 or r1
+  local ax,ay,ad=project(s,x1,y1,z1)
+  local bx,by,bd=project(s,x2,y2,z2)
+  s.n=s.n%250+1
+  capsule(s,s.n,ax,ay,ad,bx,by,bd,r1*s.k,r2*s.k,c,glow)
+end
 function S.ball(s,x,y,z,r,c,glow) S.limb(s,x,y,z,x,y,z,r,r,c,glow) end
 -- An axis-aligned ellipsoid in model space.
 function S.egg(s,x,y,z,rx,ry,rz,c,glow)
   local cx,cy,cd=project(s,x,y,z)
-  if s.lie then rx,rz=rz,rx end
   rx,ry,rz=rx*s.k,ry*s.k,rz*s.k
   s.n=s.n%250+1
   local id=s.n
@@ -134,11 +140,8 @@ function S.egg(s,x,y,z,rx,ry,rz,c,glow)
     end
   end
 end
--- A flat triangle. Both sides are visible. Bias moves it toward the camera.
-function S.tri(s,a,b,d,c,bias,glow)
-  local ax,ay,az=project(s,a[1],a[2],a[3])
-  local bx,by,bz=project(s,b[1],b[2],b[3])
-  local cx,cy,cz=project(s,d[1],d[2],d[3])
+local function nextId(s) s.n=s.n%250+1 return s.n end
+local function facet(s,id,ax,ay,az,bx,by,bz,cx,cy,cz,c,bias,glow)
   local ux,uy,uz=bx-ax,by-ay,bz-az
   local vx,vy,vz=cx-ax,cy-ay,cz-az
   local nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
@@ -148,15 +151,14 @@ function S.tri(s,a,b,d,c,bias,glow)
   nx,ny,nz=nx/l,ny/l,nz/l
   local det=ux*vy-uy*vx
   if abs(det)<.01 then return end
-  s.n=s.n%250+1
-  local id=s.n
+  id=id or nextId(s)
   for py=max(0,floor(min(ay,by,cy)+s.oy)),min(s.h-1,floor(max(ay,by,cy)+s.oy)+1) do
     for px=max(0,floor(min(ax,bx,cx)+s.ox)),min(s.w-1,floor(max(ax,bx,cx)+s.ox)+1) do
       local qx,qy=px+.5-s.ox-ax,py+.5-s.oy-ay
       local p=(qx*vy-qy*vx)/det
       local q=(ux*qy-uy*qx)/det
       if p>=-.04 and q>=-.04 and p+q<=1.04 then
-        local depth=az+p*uz+q*vz+(bias or 0)*(s.density or 1)
+        local depth=az+p*uz+q*vz+bias
         local i=py*s.w+px
         if depth>s.z[i] then
           s.z[i]=depth s.id[i]=id
@@ -165,6 +167,13 @@ function S.tri(s,a,b,d,c,bias,glow)
       end
     end
   end
+end
+-- A flat triangle. Both sides are visible. Bias moves it toward the camera.
+function S.tri(s,a,b,d,c,bias,glow)
+  local ax,ay,az=project(s,a[1],a[2],a[3])
+  local bx,by,bz=project(s,b[1],b[2],b[3])
+  local cx,cy,cz=project(s,d[1],d[2],d[3])
+  facet(s,nil,ax,ay,az,bx,by,bz,cx,cy,cz,c,(bias or 0)*(s.density or 1),glow)
 end
 function S.quad(s,a,b,c,d,col,bias,glow)
   local n=s.n
@@ -182,42 +191,75 @@ function S.box(s,x,y,z,lx,ly,lz,c,yaw,glow)
     S.quad(s,v(f[1],f[2],-1),v(f[3],f[4],-1),v(f[3],f[4],1),v(f[1],f[2],1),c,0,glow)
   end
 end
--- A single pixel that sits just in front of a model point, for eyes and gems.
-function S.dot(s,x,y,z,c,bias,w,h)
-  local px,py,d=project(s,x,y,z)
-  px,py=floor(px+s.ox),floor(py+s.oy)
+local function speck(s,px,py,d,near,c,w,h)
   local R,G,B=rgb(c)
-  for j=0,(h or 1)-1 do for i=0,(w or 1)-1 do
+  for j=0,h-1 do for i=0,w-1 do
     local a,b=px+i,py+j
     if a>=0 and b>=0 and a<s.w and b<s.h then
       local k=b*s.w+a
-      if d+(bias or 1.5)*(s.density or 1)>s.z[k] then
+      if near>s.z[k] then
         s.px[k*4],s.px[k*4+1],s.px[k*4+2],s.px[k*4+3]=R,G,B,255
         s.z[k]=max(s.z[k],d)
       end
     end
   end end
 end
--- Trace the tip back along the cut. Alpha levels 1 to 12 fade the streak behind the blade.
-function S.sweep(s,x,y,z,pitch,side,radius,power,c)
-  local r,g,b=rgb(c)
-  local steps=24*(s.density or 1)
-  for i=steps,0,-1 do
-    local t=i/steps
-    local a=pitch+t*.92*power
-    local dx,dy,dz=cos(a),side-.15*t,sin(a)
-    local scale=1/sqrt(1+dy*dy)
-    for j=0,5 do
-      local length=(radius-j*.6)*scale
-      local u,v=project(s,x+dx*length-t*4,y+dy*length,z+dz*length+t*3)
-      local px,py=floor(s.ox+u),floor(s.oy+v)
-      if px>=0 and py>=0 and px<s.w and py<s.h then
-        local k=(py*s.w+px)*4
-        local alpha=floor((1-t)*power*(9-1.5*j)+.5)
-        if s.px[k+3]<alpha then s.px[k],s.px[k+1],s.px[k+2],s.px[k+3]=r,g,b,alpha end
+-- A single pixel that sits just in front of a model point, for eyes and gems.
+function S.dot(s,x,y,z,c,bias,w,h)
+  local px,py,d=project(s,x,y,z)
+  speck(s,floor(px+s.ox),floor(py+s.oy),d,d+(bias or 1.5)*(s.density or 1),c,w or 1,h or 1)
+end
+-- An egg in view space. The six numbers describe its turned axes, as in rig.lua.
+local function oval(s,id,cx,cy,cd,xx,xy,xz,yy,yz,zz,hx,hy,c,glow)
+  local d=1/(xx*(yy*zz-yz*yz)-xy*(xy*zz-yz*xz)+xz*(xy*yz-yy*xz))
+  local A,B,C,D,E,F=(yy*zz-yz*yz)*d,(xz*yz-xy*zz)*d,(xy*yz-xz*yy)*d,(xx*zz-xz*xz)*d,(xy*xz-xx*yz)*d,(xx*yy-xy*xy)*d
+  for py=max(0,floor(cy-hy+s.oy)),min(s.h-1,floor(cy+hy+s.oy)+1) do
+    for px=max(0,floor(cx-hx+s.ox)),min(s.w-1,floor(cx+hx+s.ox)+1) do
+      local x,y=px+.5-s.ox-cx,py+.5-s.oy-cy
+      local b,k=C*x+E*y,A*x*x+2*B*x*y+D*y*y-1
+      local q=b*b-F*k
+      if q>=0 then
+        local z=(sqrt(q)-b)/F
+        local i=py*s.w+px
+        if cd+z>s.z[i] then
+          s.z[i]=cd+z s.id[i]=id
+          local nx,ny,nz=A*x+B*y+C*z,B*x+D*y+E*z,C*x+E*y+F*z
+          local l=1/sqrt(nx*nx+ny*ny+nz*nz)
+          shade(s,i,nx*l,ny*l,nz*l,c,glow)
+        end
       end
     end
   end
+end
+-- The faint streak behind a blade. Its alpha stays below 13, and every solid shape covers it.
+local function streak(s,p,c)
+  local ux,uy,vx,vy=p.az-p.ax,p.aw-p.ay,p.bx-p.ax,p.by-p.ay
+  local det=ux*vy-uy*vx
+  local r,g,b=rgb(c)
+  for py=max(0,floor(min(p.ay,p.aw,p.by)+s.oy)),min(s.h-1,floor(max(p.ay,p.aw,p.by)+s.oy)+1) do
+    for px=max(0,floor(min(p.ax,p.az,p.bx)+s.ox)),min(s.w-1,floor(max(p.ax,p.az,p.bx)+s.ox)+1) do
+      local x,y=px+.5-s.ox-p.ax,py+.5-s.oy-p.ay
+      local m,n=(x*vy-y*vx)/det,(ux*y-uy*x)/det
+      local i=(py*s.w+px)*4
+      if m>=0 and n>=0 and m+n<=1 and s.px[i+3]==0 then
+        s.px[i],s.px[i+1],s.px[i+2],s.px[i+3]=r,g,b,min(12,p.bz+m*(p.bw-p.bz)+n*(p.cy-p.bz)+.5)
+      end
+    end
+  end
+end
+-- Draw the shapes that rig.lua traced.
+function S.paint(s,list,from,to)
+  for i=from,to-1 do
+    local p=list[i]
+    local kind,glow,c=floor(p.a/32),p.a%32>=16,p.r*65536+p.g*256+p.b
+    s.part,s.gx,s.gy=p.cx,kind<2 and floor(p.ax) or 0,kind<2 and floor(p.ay) or 0
+    if kind==0 then capsule(s,p.cx,p.ax,p.ay,p.az,p.bx,p.by,p.bz,p.aw,p.bw,c,glow)
+    elseif kind==1 then oval(s,p.cx,p.ax,p.ay,p.az,p.aw,p.bx,p.by,p.bz,p.bw,p.cy,p.cz,p.cw,c,glow)
+    elseif kind==2 then facet(s,p.cx,p.ax,p.ay,p.bz,p.az,p.aw,p.bw,p.bx,p.by,p.cy,c,0,glow)
+    elseif kind==3 then speck(s,p.ax+s.ox,p.ay+s.oy,p.bx-3,p.bx,c,p.az,p.aw)
+    else streak(s,p,c) end
+  end
+  s.part=nil
 end
 -- Add an outline around the figure and darker lines where parts overlap.
 function S.outline(s,c,inner)

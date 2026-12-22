@@ -1,5 +1,13 @@
 -- LÖVE 11 turns the JIT compiler off on ARM64. In the interpreter, one frame takes 35 to 130 ms on a handheld.
-if jit then jit.on() end
+-- A full cache drops all code, and the next frames compile it again. These limits leave room for a long session.
+-- Side exits need more runs before they compile, because each new trace costs time in a frame.
+if jit then jit.on() jit.opt.start('maxtrace=30000','maxmcode=40000','hotexit=40') end
+-- On Wayland, ask SDL to wait for the display right after each picture. The picture then waits less, and love.run knows the time of the refresh.
+pcall(function()
+  local ffi=require 'ffi'
+  ffi.cdef 'int SDL_SetHint(const char*,const char*); const char *SDL_GetCurrentVideoDriver(void);'
+  ffi.C.SDL_SetHint('SDL_VIDEO_DOUBLE_BUFFER','1')
+end)
 function love.conf(t)
  t.identity='romakase-thornkeep'
  t.window.title='Thornkeep'

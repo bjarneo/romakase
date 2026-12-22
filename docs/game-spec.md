@@ -80,3 +80,18 @@ luajit scripts/test-thornkeep.lua
 ```
 
 `data.lua` holds the items, recipes, spells and creatures. `game.lua` holds combat and creature behaviour. `deeds.lua` holds gathering, crafts, trade, jobs, houses and saves.
+
+People and creatures have no sprites. The game draws each pose from shapes, so a movement has no fixed frames.
+
+- `cast.lua` lists the figures and their colours.
+- `models.lua` gives each kind of figure its shapes and joints.
+- `motion.lua` turns the state of a creature into a pose.
+- `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
+
+`sky.lua` holds the clock, the light and the weather. One day takes 16 minutes and one year has 48 days.
+The sun is up for 16 hours in summer and for 10 hours in winter. The weather of a land comes from the list `lands`.
+`render.lua` draws the rain, the mist and the small movements of fires, lamps, banners and trees. They follow the clock, so they need no state.
+
+On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
+`main.lua` collects garbage and prepares new figures in the time that a frame leaves free.
+On Wayland, `love.run` starts each frame a fixed time before the display takes the picture. This keeps the time between a press and its picture short.

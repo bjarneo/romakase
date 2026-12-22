@@ -2,7 +2,7 @@
 local g=love.graphics
 local fs=love.filesystem
 local D,X,World=require 'defs',require 'data',require 'world'
-local R,G,M,H,A,U,F
+local R,G,M,H,A,U,F,Motion,Stage
 local floor,min,max,abs,sin=math.floor,math.min,math.max,math.abs,math.sin
 local LAND=D.LAND
 local mode='title'
@@ -38,8 +38,8 @@ local function playing() return mode=='play' end
 local function setScreen()
   local w,h=g.getDimensions()
   zoom=max(1,min(floor(h/240),floor(w/320)))
-  -- A new window mode reloads the atlas file, so draw the hero into it again.
-  if G.hero then G.hero.dirty=true end
+  -- A new window mode clears the page of figures.
+  Stage.reset()
   -- A very wide window needs a larger zoom to limit the work for one frame.
   while floor(w/zoom)>640 do zoom=zoom+1 end
   local vw,vh=floor(w/zoom),floor(h/zoom)
@@ -48,6 +48,7 @@ local function setScreen()
   if canvas and density==pixels and U.w==vw and U.h==vh then return end
   if canvas then canvas:release() end
   density=pixels
+  R.density=density
   canvas=g.newCanvas(vw*density,vh*density)
   canvas:setFilter('nearest','nearest')
   R.resize(vw,vh)
@@ -59,6 +60,7 @@ end
 local list,count={},0
 local scene={list=list,particles={},lights={},ambient={1,1,1},time=0,lampPower=0,count=0}
 local extra,extras={},0
+local veil=1
 local cam={}
 local function push(e) count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y end
 local function temp()
@@ -100,10 +102,18 @@ local function follow(dt)
     cam.x,cam.y=wantX,wantY
   end
 end
+-- Move the pose of a figure on and ask for its picture. A crowd shares the work, so its steps are coarser.
+local figures,detail=0,32
+local function figure(e,look,now)
+  figures=figures+1
+  Stage.show(Motion.update(e,look,now,detail),e.hero)
+end
 local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
   local ids=R.sprites
+  detail,figures=figures<=7 and 48 or figures<=14 and 32 or 24,0
+  Stage.begin()
   if G.jump then follow(0) end
   scene.x,scene.y,scene.time=h.x,h.y,G.time
   local shake=G.shake*G.shake*3
@@ -113,8 +123,10 @@ local function buildScene()
   if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
   h.lift=h.boat and 3 or h.mount and 0 or 0
   h.shadow=h.boat and nil or h.mount and 3 or 2
-  if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) h.frame=h.casting and 6 or 1 end
-  H.update(h)
+  if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) end
+  figure(h,H.look(h),G.time)
+  -- The sound of a step follows the feet.
+  if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and 'hoof' or 'step') end
   push(h)
   scene.hero=(not h.boat and scene.inside==0) and h or nil
   local target,focus=G.target,G.focus
@@ -125,6 +137,7 @@ local function buildScene()
       if b==0 or b==scene.inside then
         m.ring=m==target and red or focus and focus.mob==m and yellow or nil
         m.bar=m~=target and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
+        figure(m,m.look,G.time)
         push(m)
         if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
       end
@@ -132,7 +145,10 @@ local function buildScene()
   end
   for _,b in ipairs(G.bodies) do
     if not b.hidden and visible(b) then
-      if b.hero then H.update(b) end
+      if b.look then
+        if b.look==true then b.look=H.fallen(h) end
+        figure(b,b.look,G.time)
+      end
       if b.icon then b.sprite,b.scale=ids[b.icon],.7 elseif b.thing then b.sprite=ids[b.thing] end
       b.ring=focus and focus.body==b and yellow or nil
       b.depth2=b.x+b.y-.3
@@ -156,6 +172,7 @@ local function buildScene()
     local ok=M.canBuild(G.placing.plan,x0,y0)
     for y=y0,y0+p.h-1 do for x=x0,x0+p.w-1 do if x==x0 or y==y0 or x==x0+p.w-1 or y==y0+p.h-1 then local e=temp() e.x,e.y,e.z,e.sprite,e.alpha,e.tint=x+.5,y+.5,World.z(x+.5,y+.5),ids.diamond,150,ok and mark or red push(e) end end end
   end
+  Stage.finish()
   sortList()
   for i=count+1,#list do list[i]=nil end
   scene.count=count
@@ -169,8 +186,12 @@ local function buildScene()
   scene.particles=G.particles
   scene.grey=h.shade and 1 or 0
   local w=G.weather
-  scene.weather=h.y<LAND and scene.inside==0 and w.power>0 and w.show or nil
-  scene.weatherPower=w.power
+  local open=h.y<LAND and scene.inside==0
+  -- The mist and the clouds fade when the hero goes under a roof.
+  veil=open and min(1,veil+.05) or h.y<LAND and max(0,veil-.05) or 0
+  scene.weather=open and w.power>0 and w.show or nil
+  scene.weatherPower,scene.wind=w.power,w.wind
+  scene.cloud,scene.mist,scene.sand=w.cloud*veil,w.mist*veil,w.sand
 end
 local function render(direct)
   R.lights(scene)
@@ -190,7 +211,7 @@ local function buildTitle()
   G.hero=nil
   U.stack={}
   crowd={}
-  for _,p in ipairs(World.places.people) do if p.town==1 and World.build[World.at(p.x,p.y)]==0 then crowd[#crowd+1]={x=p.x,y=p.y,z=World.z(p.x,p.y),look=R.look(p.look),dir=(#crowd*3)%8,frame=1,shadow=2,depth=p.x+p.y} end end
+  for _,p in ipairs(World.places.people) do if p.town==1 and World.build[World.at(p.x,p.y)]==0 then local a=#crowd*3*math.pi/4 crowd[#crowd+1]={x=p.x,y=p.y,z=World.z(p.x,p.y),look=R.look(p.look),fx=math.cos(a),fy=sin(a),shadow=2,depth=p.x+p.y} end end
   table.sort(crowd,function(a,b) return a.depth<b.depth end)
   title.save=M.load()
   title.items=title.save and {'Continue','New realm','Quit'} or {'New realm','Quit'}
@@ -203,7 +224,11 @@ local function titleScene()
   scene.x,scene.y,scene.time,scene.camx,scene.camy=x,y,t,(x-y)*16,(x+y)*8-World.z(x,y)-10
   scene.list,scene.count,scene.hero,scene.inside,scene.weather=crowd,#crowd,nil,0,nil
   scene.particles,scene.lights={},{}
+  scene.wind,scene.cloud,scene.mist=.4,0,0
   scene.ambient={.8,.72,.65} scene.lampPower=.7 scene.grey=0
+  Stage.begin()
+  for _,e in ipairs(crowd) do if visible(e) then figure(e,e.look,t) end end
+  Stage.finish()
 end
 local names={'Alva','Bryn','Corin','Dagny','Eskil','Freya','Gorm','Hedda','Ivar','Juna','Kaia','Leif','Mira','Njord','Oda','Perrin','Runa','Sten','Tove','Ulf','Vera','Ylva'}
 local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'shirt','Clothes'},{'begin','Begin the journey'}}
@@ -222,7 +247,7 @@ local function begin()
   scene.list=list
   World.timed={}
   U.forget()
-  H.now(G.hero)
+  G.hero.dirty=true
   G.sound('rank')
   mode='play'
   G.jump=true
@@ -240,6 +265,8 @@ local function resetWorld()
 end
 local dirtyWorld=false
 local function start(save)
+  -- Play has little free time between frames. Prepare the rest of the figures now.
+  while R.record() do end
   if dirtyWorld then resetWorld() end
   dirtyWorld=true
   if save then M.unpack(save) else
@@ -321,6 +348,56 @@ function love.gamepadaxis(j,axis,v)
 end
 function love.joystickadded(j) if j:isGamepad() then pad=j U.pad=true end end
 
+-- Free time ---------------------------------------------------------------------
+-- A frame leaves some time before the next one starts. Do the work there that would make another frame late.
+local places
+local visit={list={},count=0,particles={},lights={},ambient={1,1,1},inside=0,lampPower=0}
+-- Prepare one thing that play needs soon. Return true when more can wait.
+local function prepare()
+  if mode=='play' then
+    for _,m in ipairs(G.mobs) do if m.pet and m.def.ride and H.ready(G.hero,m.def.ride) then return true end end
+    return U.chart(4)
+  end
+  if R.record() then return true end
+  -- Visit the common places from the title screen, so that the compiler knows them.
+  if not places then
+    places={}
+    local P=World.places
+    for _,t in ipairs(P.towns) do places[#places+1]={t.x,t.y+4} places[#places+1]={t.x+t.r,t.y} end
+    for _,a in ipairs(P.arches) do places[#places+1]={a.x,a.y} end
+    for _,d in ipairs(P.dungeons) do places[#places+1]={d.levels[1].ux,d.levels[1].uy} end
+  end
+  local p=table.remove(places)
+  if not p then return end
+  visit.x,visit.y,visit.time,visit.camx,visit.camy=p[1],p[2],clock,(p[1]-p[2])*16,(p[1]+p[2])*8
+  R.draw(visit,true)
+  return true
+end
+-- Collect garbage in small steps. The automatic collector can take 100 ms from one frame, so it stays off.
+local kept,sweeping=0,false
+local last,fresh=0,0         -- The memory after the last step, and the new memory since the start of this pass.
+local function tidy(time)
+  local used=collectgarbage('count')
+  if sweeping then fresh=fresh+used-last elseif used<kept*1.3+6000 then return else sweeping,fresh=true,0 end
+  -- A long fight can leave no time. A short step still goes on in each frame, because the memory grows until the end of the pass.
+  local till=love.timer.getTime()+max(time,used<kept*2+32000 and .0005 or .002)
+  repeat
+    -- Only the next pass can free the new memory, so it does not count as kept.
+    if collectgarbage('step',0) then kept,sweeping=max(0,collectgarbage('count')-fresh),false break end
+  until love.timer.getTime()>till
+  last=collectgarbage('count')
+  -- A step turns the automatic collector on again.
+  collectgarbage('stop')
+end
+local function rest(time)
+  local till=love.timer.getTime()+time
+  local least=mode=='play' and .003 or .008
+  while till-love.timer.getTime()>least and prepare() do end
+  tidy(till-love.timer.getTime()-.0015)
+  local left=till-love.timer.getTime()
+  if left>.001 then love.timer.sleep(left) end
+end
+
 -- Loop ------------------------------------------------------------------------------
 function love.load()
   R=require 'render'
@@ -329,6 +406,7 @@ function love.load()
   World.stock=#World.places.buildings
   R.prepare()
   G,M,H,A,U=require 'game',require 'deeds',require 'hero',require 'audio',require 'ui'
+  Motion,Stage=require 'motion',require 'stage'
   G.look=R.look
   G.open=function(name,arg,...) if arg and name=='waystones' then return U.open(name,arg) end return U.open(name,arg,...) end
   G.sound=function(name,e)
@@ -350,7 +428,8 @@ function love.load()
   setScreen()
   buildTitle()
   -- Free the decoded pictures and the raw map.
-  collectgarbage() collectgarbage()
+  collectgarbage() collectgarbage() collectgarbage('stop')
+  kept=collectgarbage('count')
 end
 function love.resize() setScreen() end
 function love.focus(on)
@@ -359,6 +438,12 @@ function love.focus(on)
 end
 -- Choose the swap interval for the display. The low rate halves the work.
 local interval,deadline
+local synced=false           -- True when the display sets the pace. Each picture then stays for one refresh.
+-- With the hint of conf.lua, SDL waits for the refresh in present on Wayland. Other drivers can wait there for another reason.
+local function wayland()
+  local ok,name=pcall(function() local ffi=require 'ffi' return ffi.string(ffi.C.SDL_GetCurrentVideoDriver()) end)
+  return ok and name=='wayland'
+end
 local function pace()
   local _,_,flags=love.window.getMode()
   local rate=flags.refreshrate and flags.refreshrate>0 and flags.refreshrate or 60
@@ -367,8 +452,9 @@ local function pace()
   if math.abs(rate/n-target)>1 then n=1 end
   if flags.vsync~=0 and flags.vsync~=n then love.window.setVSync(n) end
   interval,deadline=1/min(target,rate/n),nil
+  synced=n==1 and flags.vsync~=0 and math.abs(rate*interval-1)<.02 and wayland()
 end
-local rested=0
+local rested,busy,locked,lag=0,0,false,0
 function love.run()
   love.load()
   pace()
@@ -383,6 +469,13 @@ function love.run()
     end
     local started=love.timer.getTime()
     local dt=love.timer.step()
+    -- The display shows a picture for whole refreshes, so the world moves by whole refreshes. The rest of the time goes to the next frame.
+    if locked then
+      lag=lag*.98+dt
+      -- A display that is faster than its reported rate cannot set the pace.
+      if lag<-2*interval then pace() synced,locked=false,false else dt=interval*max(1,floor(lag/interval+.5)) lag=lag-dt end
+    end
+    if not locked then lag=0 end
     rested=rested+dt
     love.update(dt)
     -- A menu keeps its last picture until something changes.
@@ -390,15 +483,26 @@ function love.run()
     local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or mode=='create' and .5 or 0
     if love.graphics.isActive() and (wake>0 or rested>=pause-.004) then
       wake,rested=max(0,wake-1),0
-      g.origin() g.clear(0,0,0) love.draw() g.present()
-      -- Correct small timing errors on the next frame. Reset after a pause or a stall.
-      if not deadline or started-deadline>interval*.25 then deadline=started end
-      deadline=deadline+interval
-      local left=deadline-love.timer.getTime()
-      if left>.001 then love.timer.sleep(left) end
+      g.origin() g.clear(0,0,0) love.draw()
+      local ready=love.timer.getTime()
+      g.present()
+      local shown=love.timer.getTime()
+      -- The longest work of the last frames. One long frame counts for about a second.
+      busy=max(ready-started,busy*.98)
+      Stage.share(busy/interval)
+      locked=synced and pause==0 and shown-ready>.001
+      if locked then
+        -- The display took this picture just now. Start the next frame late, so that it sees the newest input.
+        deadline=shown+max(0,interval-busy-.004)
+      else
+        -- Correct small timing errors on the next frame. Reset after a pause or a stall.
+        if not deadline or started-deadline>interval*.25 then deadline=started end
+        deadline=deadline+interval
+      end
+      rest(deadline-love.timer.getTime())
     else
-      deadline=nil
-      love.timer.sleep(pause>rested and min(.025,pause-rested) or .025)
+      deadline,locked=nil,false
+      rest(pause>rested and min(.025,pause-rested) or .025)
     end
   end
 end
@@ -429,12 +533,18 @@ function love.update(dt)
     end
     local foe=G.hero.lastFoe
     A.updateMusic(dt,G,not w and G.quiet<4 and foe~=nil)
-  else A.updateMusic(dt,nil,false) end
+    -- A roof makes the rain and the wind quiet.
+    local h,sky=G.hero,G.weather
+    local near=h.y>=LAND and 0 or (w or World.build[World.at(h.x,h.y)]>0) and .4 or 1
+    A.updateAir(dt,sky.show=='rain' and near*min(.42,sky.power*.17) or 0,near*max(0,sky.wind-.5)*.13)
+  else A.updateMusic(dt,nil,false) A.updateAir(dt,0,0) end
 end
 function love.draw()
   -- Draw directly at native resolution. Keep a snapshot for menus and larger displays.
   local direct=zoom==density and not U.top()
   if mode=='play' then
+    -- A menu stops the time, so a flash of lightning ends before it.
+    if U.top() then G.flash=0 end
     if direct or stale then buildScene() render(direct) end
   else titleScene() render(direct) end
   g.setColor(1,1,1)

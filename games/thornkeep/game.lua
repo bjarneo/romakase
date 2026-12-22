@@ -1,7 +1,7 @@
 -- The simulation: hero, creatures, combat, magic, loot and travel. This module draws nothing.
 local ffi=require 'ffi'
 local D,X,World=require 'defs',require 'data',require 'world'
-local motion=require 'motion'
+local motion,Sky=require 'motion',require 'sky'
 local G={}
 local floor,min,max,abs,sqrt,sin,cos,atan2,pi=math.floor,math.min,math.max,math.abs,math.sqrt,math.sin,math.cos,math.atan2,math.pi
 local rnd=math.random
@@ -32,9 +32,8 @@ function G.burst(x,y,z,n,r,g,b,power,o)
     G.particles[#G.particles+1]=p
   end
 end
-local function direction(dx,dy) return floor((atan2(-(dx-dy),dx+dy)/(pi/4))+.5)%8 end
-G.direction=direction
-local function face(e,x,y) local dx,dy=x-e.x,y-e.y if dx*dx+dy*dy>.0001 then e.dir=direction(dx,dy) e.fx,e.fy=dx,dy local l=sqrt(dx*dx+dy*dy) e.fx,e.fy=dx/l,dy/l end end
+local function face(e,x,y) local dx,dy=x-e.x,y-e.y if dx*dx+dy*dy>.0001 then local l=sqrt(dx*dx+dy*dy) e.fx,e.fy=dx/l,dy/l end end
+G.face=face
 
 -- Items --------------------------------------------------------------------
 function G.item(id,n,o) local it={id=id,n=n or 1} if o then for k,v in pairs(o) do it[k]=v end end return it end
@@ -202,7 +201,7 @@ function G.bind(h) hero=h end
 function G.reset()
   G.time,G.clock,G.mobs,G.bodies,G.shots,G.zones,G.floats,G.particles,G.log=0,8*60,{},{},{},{},{},{},{}
   G.lights,G.flow,G.spawnT,G.focusT,G.raidT,G.nightT,G.chatT=G.lights or {},nil,0,0,420,20,6
-  G.weather={kind='clear',t=120,power=0}
+  G.weather,G.thunder=Sky.new(),nil
   G.shake,G.fade,G.flash=0,0,0
   G.target,G.focus,G.quiet=nil,nil,0
   G.live,G.jobs,G.openChests={},{},{}
@@ -210,9 +209,9 @@ function G.reset()
 end
 function G.new(calling,style)
   local c=X.callings[calling]
-  hero={x=P.start[1],y=P.start[2],z=0,dir=0,fx=.7,fy=.7,frame=1,look=true,shadow=2,hero=true,side='hero',name=style.name,style=style,calling=c.name,
+  hero={x=P.start[1],y=P.start[2],z=0,fx=.7,fy=.7,look=true,shadow=2,hero=true,side='hero',name=style.name,style=style,calling=c.name,
     hp=999,mana=999,stam=999,base={might=c.might,grace=c.grace,wit=c.wit},stat={might=c.might,grace=c.grace,wit=c.wit},skills={},mode={},pack={},gear={},bank={},bankGold=0,gold=120,
-    fame=0,honour=0,spells={spark=true,mend=true},spell='spark',quick='bandage',arches={},towns={},story=1,seals={},quests={},done=0,kills=0,pets={},stable={},cool=0,walk=0,deaths=0,play=0}
+    fame=0,honour=0,spells={spark=true,mend=true},spell='spark',quick='bandage',arches={},towns={},story=1,seals={},quests={},done=0,kills=0,pets={},stable={},cool=0,deaths=0,play=0}
   for _,s in ipairs(X.skills) do hero.skills[s.id],hero.mode[s.id]=c.skills[s.id] or 0,'raise' end
   G.hero=hero
   G.houses={}
@@ -249,6 +248,7 @@ function G.travel(x,y,quiet)
   G.target,G.focus,G.flow=nil,nil,nil
   G.spawnT,G.fade=0,1
   G.jump=true
+  Sky.arrive(G.weather,World.region[World.at(nx,ny)])
   G.populate(true)
   if not quiet then G.sound('travel') end
   G.burst(nx,ny,hero.z+14,18,255,190,90,2)
@@ -280,7 +280,8 @@ end
 -- Creatures ----------------------------------------------------------------
 function G.spawn(id,x,y,o)
   local c=X.creatures[id]
-  local m={mob=id,def=c,name=c.name,x=x,y=y,z=World.z(x,y),hx=x,hy=y,hp=c.hp,max=c.hp,dir=rnd(0,7),fx=0,fy=1,frame=1,look=G.look(c.look),side=c.side,cool=rnd(),walk=0,think=rnd()*.4,ai=rnd()*3,lift=c.fly or 0,shadow=min(4,(c.size or 2)),tall=(c.size or 2)>3 and 26 or (c.size or 2)>2 and 12 or (c.size or 2)<2 and -14 or 0,r=(c.size or 2)>2 and .34 or .26,boat=c.swim}
+  local a=rnd(0,7)*pi/4
+  local m={mob=id,def=c,name=c.name,x=x,y=y,z=World.z(x,y),hx=x,hy=y,hp=c.hp,max=c.hp,fx=cos(a),fy=sin(a),look=G.look(c.look),side=c.side,cool=rnd(),think=rnd()*.4,ai=rnd()*3,lift=c.fly or 0,shadow=min(4,(c.size or 2)),tall=(c.size or 2)>3 and 26 or (c.size or 2)>2 and 12 or (c.size or 2)<2 and -14 or 0,r=(c.size or 2)>2 and .34 or .26,boat=c.swim}
   if c.ghost then m.alpha=170 end
   if o then for k,v in pairs(o) do m[k]=v end end
   G.mobs[#G.mobs+1]=m
@@ -289,7 +290,7 @@ end
 function G.person(p)
   local guard=p.role=='guard' or p.role=='adventurer'
   local m={npc=p,def={name=p.name,hp=guard and 320 or 90,lo=16,hi=28,ar=12,speed=guard and 3.6 or 2.4,time=1.1,reach=(p.look=='huntress' or p.look=='ranger') and 7 or p.look=='adept' and 6.5 or 1.9,sight=guard and 9 or 0,gold=0,side='ally',shot=(p.look=='huntress' or p.look=='ranger') and 'arrow' or p.look=='adept' and 'bolt_fire' or nil,xp=0,folk=true},
-    name=p.name,x=p.x,y=p.y,z=World.z(p.x,p.y),hx=p.x,hy=p.y,dir=0,fx=.7,fy=.7,frame=1,look=G.look(p.look),side='ally',fighter=guard,cool=0,walk=0,think=rnd(),ai=rnd()*4,lift=0,shadow=2,tall=0,r=.26}
+    name=p.name,x=p.x,y=p.y,z=World.z(p.x,p.y),hx=p.x,hy=p.y,fx=.7,fy=.7,look=G.look(p.look),side='ally',fighter=guard,cool=0,think=rnd(),ai=rnd()*4,lift=0,shadow=2,tall=0,r=.26}
   m.hp,m.max=m.def.hp,m.def.hp
   -- Face the market square before the first walk through town.
   if p.roam and p.town then
@@ -374,8 +375,8 @@ function G.kill(m,source)
   local first
   if mine and m.mob then first=reward(m) end
   if m.def.split then for k=-1,1,2 do local x,y=G.place(m.x+k*.7,m.y) G.spawn(m.def.split,x,y,{angry=m.angry}) end end
-  local body={body=true,x=m.x,y=m.y,z=m.z,look=m.look,dir=m.dir%4+(m.dir>4 and 4 or 0),frame=9,t=m.def.lord and 600 or 110,name=m.name,items=(m.mob and not m.pet and mine) and G.lootOf(m,first) or {},alpha=m.alpha,tall=-8,lift=0}
-  body.dir=m.dir
+  -- The body takes over the figure, so the fall starts from the last pose.
+  local body={body=true,x=m.x,y=m.y,z=m.z,look=m.look,figure=m.figure,fx=m.fx,fy=m.fy,age=0,drop=m.lift,t=m.def.lord and 600 or 110,name=m.name,items=(m.mob and not m.pet and mine) and G.lootOf(m,first) or {},alpha=m.alpha,tall=-8,lift=0}
   body.tint={200,185,190}
   G.bodies[#G.bodies+1]=body
   if m.def.lord and mine then
@@ -439,6 +440,8 @@ function G.hurt(t,amount,source,o)
   return amount
 end
 function G.die(source)
+  -- The mount stays on the map beside the body.
+  if hero.mount then G.ride() end
   hero.hp,hero.shade,hero.deaths=0,true,hero.deaths+1
   hero.mount,hero.sneak,hero.casting,hero.boat,hero.poison=nil,nil,nil,nil,nil
   hero.gather,hero.fishing,hero.swingT,hero.bandage=nil,nil,nil,nil
@@ -447,7 +450,7 @@ function G.die(source)
   local gold=floor(hero.gold/2)
   if gold>0 then lost[#lost+1]=G.item('gold',gold) end
   hero.gold,hero.pack=hero.gold-gold,kept
-  G.bodies[#G.bodies+1]={body=true,hero=true,x=hero.x,y=hero.y,z=hero.z,look=true,dir=1,frame=9,t=900,name='Your remains',items=lost,tall=-8,lift=0}
+  G.bodies[#G.bodies+1]={body=true,hero=true,x=hero.x,y=hero.y,z=hero.z,look=true,fx=hero.fx,fy=hero.fy,age=0,t=900,name='Your remains',items=lost,tall=-8,lift=0}
   hero.alpha=120
   G.target=nil G.shots={}
   G.weigh() hero.dirty=true
@@ -460,7 +463,8 @@ function G.revive(share)
   hero.shade,hero.alpha=nil,nil
   hero.hp,hero.mana,hero.stam=max(1,floor(hero.max*(share or .5))),floor(hero.maxMana*.4),hero.maxStam
   hero.dirty=true hero.poison=nil
-  hero.roll=1.4
+  -- No blow lands in the first moment of the new life.
+  hero.roll,hero.rollT,hero.rollX=1.4,nil,nil
   G.burst(hero.x,hero.y,hero.z+14,26,255,240,170,2.4) G.sound('heal') G.say('Life returns to you.','ffda48')
 end
 function G.nearestTown()
@@ -523,7 +527,6 @@ local function strike()
     G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=15,life=d.reach/15+.15,friend=true,source=hero,roll=roll,sprite='arrow',keep=.35,target=t}
     G.sound('shoot') return
   end
-  G.sound(d.style=='hammer' and 'heavy' or 'swing')
   local hits=0
   local reach=d.reach
   for _,m in ipairs(G.mobs) do
@@ -556,8 +559,11 @@ local function strike()
 end
 -- Distance from the hero to the end of each weapon, including the edge of the target.
 local reachPixels={spear=36,sword=31,knife=23}
+-- Keep a press that comes a moment too early, and act on it when the hero is free.
+local function want(kind,id) hero.want,hero.wantT,hero.wantId=kind,.35,id end
 function G.attack()
-  if hero.cool>0 or hero.shade or hero.casting or hero.boat or (hero.roll or 0)>0 then return end
+  if hero.shade or hero.casting or hero.boat then return end
+  if hero.cool>0 or hero.rollX then want('attack') return end
   local d=X.items[G.weapon().id]
   G.target=G.aim(d.reach+(d.ranged and 0 or .7),true) or G.target
   if G.target and (G.target.dead or dist(G.target,hero)>d.reach+1.2) then G.target=nil end
@@ -567,16 +573,19 @@ function G.attack()
   hero.lunge=d.ranged and 0 or clamp(distance*16*sqrt(2)-reach,3,10)
   local time=d.time*(1-min(.45,hero.stat.grace*.0022+(hero.sum.haste or 0)/100))
   if hero.stam<4 then time=time*1.5 else hero.stam=hero.stam-(d.hands==2 and 3.2 or 2) end
-  hero.cool,hero.swingT,hero.swingAt,hero.struck=time,time,time*motion.contact,false
-  hero.gather=nil
+  hero.cool,hero.swingT,hero.swingAt,hero.struck,hero.swung=time,time,time*motion.contact,false,d.ranged
+  hero.gather,hero.want=nil,nil
 end
 function G.dodge()
-  if hero.shade or hero.boat or (hero.roll or 0)>0 or hero.casting then return end
+  if hero.shade or hero.boat then return end
   if hero.mount then G.ride() return end
+  if hero.rollX then want('dodge') return end
   if hero.stam<14 then G.sound('deny') return end
   hero.stam=hero.stam-14
-  hero.roll,hero.rollX,hero.rollY=.26,hero.fx,hero.fy
-  hero.gather=nil hero.cool=min(hero.cool,.05) hero.swingT=nil
+  hero.roll,hero.rollT,hero.rollX,hero.rollY=.26,.26,hero.fx,hero.fy
+  -- A roll breaks off a swing and a spell.
+  hero.gather,hero.swingT,hero.casting,hero.want=nil,nil,nil,nil
+  hero.cool=min(hero.cool,.05)
   G.burst(hero.x,hero.y,hero.z+2,6,200,190,170,1.5,{up=14}) G.sound('dodge')
 end
 function G.heal(n) local k=min(n,hero.max-hero.hp) if k>.5 then hero.hp=hero.hp+k G.float(hero,'+'..floor(k+.5),'9ae05a') end end
@@ -592,7 +601,8 @@ end
 function G.spellChance(s) return clamp((hero.skills.sorcery-X.circleSkill[s.circle]+28)/48,.1,1) end
 function G.cast(id)
   local s=X.spell[id or hero.spell]
-  if not s or hero.casting or hero.cool>0 or hero.boat and s.aim=='bind' then return end
+  if not s or hero.casting or hero.boat and s.aim=='bind' then return end
+  if hero.cool>0 or hero.rollX then want('cast',id) return end
   local ok,why=G.canCast(s)
   if not ok then G.say(why,'ff6a7a') G.sound('deny') return end
   if s.aim=='foe' then
@@ -609,8 +619,9 @@ function G.cast(id)
     if G.count('waystone')==0 then G.say('You need a waystone.','ff6a7a') G.sound('deny') return end
     if hero.y>=LAND then G.say('The stone stays silent below ground.','ff6a7a') return end
   end
-  hero.sneak=nil hero.gather=nil
-  hero.casting={spell=s,t=.3+s.circle*.17,total=.3+s.circle*.17}
+  hero.sneak,hero.gather,hero.want,hero.lunge=nil,nil,nil,0
+  local time=.2+s.circle*.14
+  hero.casting={spell=s,t=time,total=time}
   speak(hero,s.words..'!')
   G.sound('cast')
 end
@@ -645,7 +656,7 @@ function G.release(s)
   elseif id=='blink' then
     G.burst(hero.x,hero.y,hero.z+12,14,200,150,255,2)
     for k=24,2,-1 do local x,y=hero.x+hero.fx*k*.25,hero.y+hero.fy*k*.25 if World.clear(x,y,.3) and World.sight(hero.x,hero.y,x,y) then hero.x,hero.y=x,y break end end
-    hero.z=World.z(hero.x,hero.y) hero.roll=.15 hero.rollX,hero.rollY=0,0
+    hero.z=World.z(hero.x,hero.y) hero.roll,hero.rollT=.15,nil hero.rollX,hero.rollY=0,0
     G.burst(hero.x,hero.y,hero.z+12,14,200,150,255,2) G.sound('blink')
   elseif id=='thorns' or id=='storm' or id=='rime' then
     local n,range=0,id=='storm' and 7 or 4
@@ -680,7 +691,7 @@ function G.ride(m)
   if hero.mount then
     local x,y=G.place(hero.x+1,hero.y)
     if hero.mountPet then G.callPet(hero.mountPet,x,y) end
-    hero.mount,hero.mountPet=nil,nil hero.dirty=true G.sound('mount') return
+    hero.mount,hero.mountPet=nil,nil G.sound('mount') return
   end
   if hero.boat or hero.y>=LAND and false then return end
   local best
@@ -688,10 +699,13 @@ function G.ride(m)
   if not best then G.say('You need a tame mount near you.','ff6a7a') G.sound('deny') return end
   best.pet.hp=best.hp
   hero.mount,hero.mountPet=best.def.ride,best.pet
-  best.dead=true hero.sneak=nil hero.dirty=true G.sound('mount')
+  best.dead=true hero.sneak=nil G.sound('mount')
 end
+-- A tame horse wears a saddle.
+function G.saddle(m) m.look=G.look(m.pet and m.mob=='horse' and 'saddled' or m.def.look) end
 function G.callPet(p,x,y)
   local m=G.spawn(p.mob,x,y,{pet=p,side='ally',fighter=true,name=p.name})
+  G.saddle(m)
   m.hp=min(m.max,p.hp or m.max)
   return m
 end
@@ -708,8 +722,8 @@ local function gatherStep(dt)
   if not a then return end
   a.t=a.t-dt
   if a.t<=0 then
+    a.lead,hero.nextBlow=nil,G.time+a.time
     if a.fn(a) then a.t=a.time else hero.gather=nil end
-    return not a.still
   end
 end
 function G.updateHero(dt,ix,iy)
@@ -744,45 +758,50 @@ function G.updateHero(dt,ix,iy)
   if h.load>h.maxLoad then speed=speed*.5 end
   speed=speed*(1-h.slowBy)
   if h.boat then speed=6.4 end
-  if h.swingT then speed=speed*.45 end
-  if h.casting then speed=speed*.35 end
   local moving=ix~=0 or iy~=0
-  if (h.roll or 0)>0 then
-    h.roll=h.roll-dt
-    if h.rollX then World.move(h,h.rollX*11*dt,h.rollY*11*dt,.26) end
-    if h.roll<=0 then h.rollX=nil end
+  -- Change the screen direction to a world direction.
+  local wx,wy=ix/32+iy/16,iy/16-ix/32
+  if moving then local l=sqrt(wx*wx+wy*wy) wx,wy=wx/l,wy/l end
+  if h.want then
+    h.wantT=h.wantT-dt
+    local kind,id=h.want,h.wantId
+    if h.wantT<=0 then h.want=nil
+    elseif not h.rollX and (kind=='dodge' or h.cool<=0) then
+      h.want=nil
+      -- The player can hold another direction than at the press.
+      if moving then h.fx,h.fy=wx,wy end
+      if kind=='dodge' then G.dodge() elseif kind=='cast' then G.cast(id) else G.attack() end
+    end
+  end
+  -- A swing holds the hero until just after the blow. Then the hero can turn and move on.
+  local held=h.swingT and h.swingAt>-.1
+  if held then speed=speed*.5 elseif h.swingT then speed=speed*.85 end
+  if h.casting then speed=speed*.4 end
+  if (h.roll or 0)>0 then h.roll=h.roll-dt end
+  if h.rollX then
+    -- The roll starts fast and slows down.
+    local k=h.rollT and 11*(1.35-.7*(1-max(0,h.roll)/h.rollT)) or 0
+    World.move(h,h.rollX*k*dt,h.rollY*k*dt,.26)
+    if h.roll<=0 then h.rollX,h.rollT=nil,nil end
   elseif moving then
-    -- Change the screen direction to a world direction.
-    local wx,wy=ix/32+iy/16,iy/16-ix/32
-    local l=sqrt(wx*wx+wy*wy)
-    wx,wy=wx/l,wy/l
     local ox,oy=h.x,h.y
     World.move(h,wx*speed*dt,wy*speed*dt,.26,h.boat)
-    if not h.swingT then h.fx,h.fy=wx,wy h.dir=direction(wx,wy) end
+    if not held then h.fx,h.fy=wx,wy end
     local d=sqrt((h.x-ox)^2+(h.y-oy)^2)
-    h.walk=h.walk+d*(h.mount and 1.5 or 2)
-    if d>0 then h.gather=nil h.step=(h.step or 0)+d if h.step>(h.mount and 1.5 or 1.05) then h.step=0 if not h.boat and not h.shade then G.sound(h.mount and 'hoof' or 'step') end if h.sneak then G.train('stealth',h.skills.stealth+10,.4) end end end
+    if d>0 then h.gather=nil h.step=(h.step or 0)+d if h.step>1.05 then h.step=0 if h.sneak then G.train('stealth',h.skills.stealth+10,.4) end end end
   end
   if moving and h.step==0 and h.load>h.maxLoad then G.train('forestry',0,0) end
   h.z=World.z(h.x,h.y)
   -- Swing and cast timers.
-  local contact=false
   if h.swingT then
     h.swingAt=h.swingAt-dt
-    if not h.struck and h.swingAt<=0 then h.struck,contact=true,true strike() end
+    if not h.swung and h.swingAt<=.1 then h.swung=true G.sound(X.items[G.weapon().id].style=='hammer' and 'heavy' or 'swing') end
+    if not h.struck and h.swingAt<=0 then h.struck=true strike() end
     if h.cool<=0 then h.swingT=nil end
   end
-  if h.casting then h.casting.t=h.casting.t-dt if h.casting.t<=0 then local s=h.casting.spell h.casting=nil h.cool=.25 h.after=.2 G.release(s) end end
-  h.after=max(0,(h.after or 0)-dt)
-  local worked=gatherStep(dt)
+  if h.casting then h.casting.t=h.casting.t-dt if h.casting.t<=0 then local s=h.casting.spell h.casting=nil h.cool=.2 G.release(s) end end
+  gatherStep(dt)
   h.moving=moving
-  if h.casting then h.frame=6
-  elseif contact or worked or h.after>0 then h.frame=7
-  elseif h.swingT then h.frame=motion.strike(h.swingAt,h.swingT)
-  elseif h.gather then
-    local t=h.gather.t/h.gather.time
-    h.frame=h.gather.still and 1 or motion.strike(t>.7 and t-1 or t,1)
-  elseif moving then h.frame=motion.walk(h.walk) else h.frame=1 end
 end
 
 -- A breadth-first field leads creatures around walls to the hero.
@@ -843,11 +862,13 @@ local function walk(m,dx,dy,speed,dt)
     if rnd()<dt*2 then m.side2=-m.side2 end
   end
   local d=sqrt((m.x-ox)^2+(m.y-oy)^2)
-  if d>0 then m.moving=.12 m.walk=m.walk+d*2.1 m.fx,m.fy=dx,dy m.dir=direction(dx,dy) m.z=World.z(m.x,m.y) end
+  if d>0 then m.moving=.12 m.fx,m.fy=dx,dy m.z=World.z(m.x,m.y) end
   return moved
 end
 G.walk=walk
 local function zone(x,y,r,delay,dmg,source,kind,o) G.zones[#G.zones+1]={x=x,y=y,r=r,t=delay,delay=delay,dmg=dmg,source=source,kind=kind,o=o or {}} end
+-- Hold a creature in place for a special deed. The blow comes at the time at.
+local function deed(m,time,at) m.pose,m.poseT,m.poseAt=time,time,at end
 local zoneOption={fire={magic=true,fire=6},frost={magic=true,cold=6},thorns={magic=true,poison=3},slam={}}
 local function special(m,t,d)
   local c=m.def
@@ -858,16 +879,16 @@ local function special(m,t,d)
   if c.breath and d<7 and World.sight(m.x,m.y,t.x,t.y) then
     local dx,dy=(t.x-m.x)/max(.1,d),(t.y-m.y)/max(.1,d)
     for k=1,5 do zone(m.x+dx*k*1.35,m.y+dy*k*1.35,.55+k*.17,.62+k*.09,dmg*.85,m,c.breath,zoneOption[c.breath]) end
-    m.ability,m.cool,m.pose=c.lord and 5 or 7,1.1,.75 face(m,t.x,t.y) G.sound('breath',m) return true
+    m.ability,m.cool=c.lord and 5 or 7,1.1 deed(m,.75,.55) face(m,t.x,t.y) G.sound('breath',m) return true
   end
   if c.call and (m.calls or 0)<6 then
     local n=0 for _,q in ipairs(G.mobs) do if q.caller==m and not q.dead then n=n+1 end end
     if n<2 then for k=1,c.lord==6 and 1 or 2 do local x,y=G.place(m.x+rnd(-3,3),m.y+rnd(-3,3)) local q=G.spawn(c.call,x,y,{caller=m,target=t,alert=20}) G.burst(x,y,q.z+10,14,200,120,220,1.8) end m.calls=(m.calls or 0)+1 m.ability=6 speak(m,pick{'Rise!','To me!','Tear them down!'}) return true end
   end
   if c.raise then for i,b in ipairs(G.bodies) do if not b.hero and dist(b,m)<6 and not b.raised then b.raised=true table.remove(G.bodies,i) G.spawn(c.raise,b.x,b.y,{caller=m,target=t,alert=20}) G.burst(b.x,b.y,b.z+8,14,120,255,170,1.8) speak(m,'Stand again.') m.ability=9 return true end end end
-  if c.slam and d<2.6 then zone(m.x,m.y,c.slam+.5,.75,dmg*1.25,m,'slam',zoneOption.slam) m.ability,m.cool,m.pose=6,1.2,.75 return true end
-  if c.shot2 and d>2.5 and World.sight(m.x,m.y,t.x,t.y) then for k=-1,1 do local s=bolt(m,c.shot2,t,false,dmg*.7,{magic=true,fire=c.shot2=='bolt_fire' and 3 or nil,poison=c.shot2=='bolt_venom' and 4 or nil}) local a=atan2(s.dy,s.dx)+k*.28 s.dx,s.dy=cos(a),sin(a) end m.ability,m.cool,m.pose=5,.9,.4 G.sound('bolt',m) return true end
-  if c.web and d>1.5 and d<6 and World.sight(m.x,m.y,t.x,t.y) then bolt(m,'web_shot',t,false,3,{magic=true,web=true}) m.ability,m.cool,m.pose=6,.7,.3 return true end
+  if c.slam and d<2.6 then zone(m.x,m.y,c.slam+.5,.75,dmg*1.25,m,'slam',zoneOption.slam) m.ability,m.cool=6,1.2 deed(m,.75,.75) return true end
+  if c.shot2 and d>2.5 and World.sight(m.x,m.y,t.x,t.y) then for k=-1,1 do local s=bolt(m,c.shot2,t,false,dmg*.7,{magic=true,fire=c.shot2=='bolt_fire' and 3 or nil,poison=c.shot2=='bolt_venom' and 4 or nil}) local a=atan2(s.dy,s.dx)+k*.28 s.dx,s.dy=cos(a),sin(a) end m.ability,m.cool=5,.9 deed(m,.4,0) G.sound('bolt',m) return true end
+  if c.web and d>1.5 and d<6 and World.sight(m.x,m.y,t.x,t.y) then bolt(m,'web_shot',t,false,3,{magic=true,web=true}) m.ability,m.cool=6,.7 deed(m,.3,0) return true end
   m.ability=1
   return false
 end
@@ -919,7 +940,7 @@ function G.updateMob(m,dt)
   if m.summon and m.follow then m.summon=m.summon-dt if m.summon<=0 then m.dead=true G.burst(m.x,m.y,m.z+12,12,150,225,255,1.4) return end end
   G.poisonTick(m,dt)
   if m.dead then return end
-  if m.stun>0 then m.wind=nil m.frame=1 return end
+  if m.stun>0 then m.wind=nil return end
   -- Finish a swing that has started.
   if m.wind then
     m.wind=m.wind-dt
@@ -933,9 +954,6 @@ function G.updateMob(m,dt)
         elseif dist(m,t)<=c.reach+.55+(t.r or .26) then hitBy(m,t) end
       end
     end
-    if not m.wind then m.frame=7
-    elseif m.wind<min(.11,c.time*.09) then m.frame=10
-    else m.frame=6 end
     return
   end
   m.after=max(0,(m.after or 0)-dt)
@@ -996,20 +1014,20 @@ function G.updateMob(m,dt)
       end
       if m.wx then
         local dx,dy=m.wx-m.x,m.wy-m.y
-        if dx*dx+dy*dy>.3 then if not walk(m,dx,dy,c.speed*(m.run and 1 or .42),dt) then m.wx=nil end else m.wx=nil end
+        -- An animal that grazes walks slowly.
+        local speed=m.run and c.speed or min(c.speed*.42,c.side=='prey' and 1.1 or 9)
+        if dx*dx+dy*dy>.3 then if not walk(m,dx,dy,speed,dt) then m.wx=nil end else m.wx=nil end
       end
     end
   end
-  if m.pose>0 then m.frame=7
-  elseif m.after>0 then m.frame=m.after>motion.recovery*.5 and 7 or 8
-  elseif m.moving>0 or c.fly then if c.fly then m.walk=m.walk+dt*6 end m.frame=2+floor(m.walk)%4
-  else m.frame=1 end
 end
 
 -- Shots, zones, floats and particles ----------------------------------------
 function G.updateShots(dt)
   for i=#G.shots,1,-1 do
     local s=G.shots[i]
+    -- The death of the hero removes all shots.
+    if not s then break end
     s.life=s.life-dt
     if s.target and not s.target.dead then local dx,dy=s.target.x-s.x,s.target.y-s.y local l=sqrt(dx*dx+dy*dy) if l>.2 then s.dx,s.dy=dx/l,dy/l end end
     s.x,s.y=s.x+s.dx*s.speed*dt,s.y+s.dy*s.speed*dt
@@ -1060,45 +1078,27 @@ function G.updateShots(dt)
 end
 
 -- The world clock, weather and events ---------------------------------------
-G.DAY=1440
+G.DAY=Sky.DAY
 function G.hour() return (G.clock/60)%24 end
-function G.night() local h=G.hour() return h<5.5 or h>20.5 end
-local function mix(a,c,u) return a[1]+(c[1]-a[1])*u,a[2]+(c[2]-a[2])*u,a[3]+(c[3]-a[3])*u end
-local night,dawn,day,dusk={.25,.29,.5},{.90,.77,.74},{1,1,1},{.82,.76,.73}
+function G.night() return Sky.night(G.clock) end
 function G.ambient(out)
   if hero.y>=LAND then
     local d=P.dungeons[max(1,World.region[World.at(hero.x,hero.y)]-200)]
     local k=(hero.night or 0)>0 and .3 or 0
     out[1],out[2],out[3]=d.dark[1]+k+.09,d.dark[2]+k+.09,d.dark[3]+k+.1 return
   end
-  local h=G.hour()
-  local r,g,b
-  if h<4.5 or h>=21.5 then r,g,b=night[1],night[2],night[3]
-  elseif h<6 then r,g,b=mix(night,dawn,(h-4.5)/1.5) elseif h<7.5 then r,g,b=mix(dawn,day,(h-6)/1.5)
-  elseif h<18 then r,g,b=1,1,1 elseif h<19.7 then r,g,b=mix(day,dusk,(h-18)/1.7) else r,g,b=mix(dusk,night,(h-19.7)/1.8) end
-  local w=G.weather
-  local dim=1-w.power*(w.kind=='rain' and .28 or w.kind=='snow' and .1 or w.kind=='ash' and .25 or 0)
-  local k=(hero.night or 0)>0 and .35 or 0
-  out[1],out[2],out[3]=min(1,r*dim+k),min(1,g*dim+k),min(1,b*dim*1.02+k)
+  Sky.light(G.clock,G.weather,out)
+  if (hero.night or 0)>0 then for i=1,3 do out[i]=min(1,out[i]+.35) end end
   if G.flash>0 then out[1],out[2],out[3]=1,1,1 end
 end
 local function weather(dt)
   local w=G.weather
-  w.t=w.t-dt
-  if w.t<=0 then
-    if w.next then w.kind,w.next=w.next,nil w.t=60+rnd()*120
-    elseif w.kind~='clear' then w.kind2=w.kind w.kind='clear' w.t=140+rnd()*220
-    else
-      local r=World.region[World.at(hero.x,hero.y)]
-      local kinds={[4]='snow',[5]='ash',[10]='ash',[8]='clear'}
-      local town={[104]=4,[105]=5,[107]=8}
-      w.kind=kinds[town[r] or r] or (rnd()<.6 and 'rain' or 'clear') w.t=60+rnd()*120
-    end
-  end
-  local goal=w.kind=='clear' and 0 or 1
-  w.power=w.power+clamp(goal-w.power,-dt*.25,dt*.25)
-  if w.kind~='clear' then w.show=w.kind end
-  if w.show=='rain' and w.power>.8 and hero.y<LAND and rnd()<dt*.03 then G.flash=.12 G.sound('thunder') end
+  local text=Sky.update(w,dt,World.region[World.at(hero.x,hero.y)])
+  if hero.y>=LAND then G.thunder=nil return end
+  if text then G.say(text,'b4c4ea') end
+  -- The thunder comes a moment after its lightning.
+  if G.thunder then G.thunder=G.thunder-dt if G.thunder<=0 then G.thunder=nil G.sound('thunder') end end
+  if w.show=='rain' and w.power>1.4 and not G.thunder and rnd()<dt*.12 then G.flash,G.thunder=.12,.15+rnd()*1.3 end
 end
 function G.raid(force)
   -- Raiders attack the town where the hero stands.
@@ -1153,7 +1153,7 @@ function G.update(dt,ix,iy)
   G.updateHero(dt,ix,iy)
   for i=1,#G.mobs do local m=G.mobs[i] if m and not m.dead then G.updateMob(m,dt) end end
   for i=#G.mobs,1,-1 do if G.mobs[i].dead then table.remove(G.mobs,i) end end
-  for i=#G.bodies,1,-1 do local b=G.bodies[i] b.t=b.t-dt if b.t<=0 or b.empty and b.t<100 then if b.empty and b.t>6 then b.t=6 end if b.t<=0 then table.remove(G.bodies,i) elseif b.t<3 then b.alpha=floor(85*b.t) end end end
+  for i=#G.bodies,1,-1 do local b=G.bodies[i] b.t,b.age=b.t-dt,(b.age or 9)+dt if b.t<=0 or b.empty and b.t<100 then if b.empty and b.t>6 then b.t=6 end if b.t<=0 then table.remove(G.bodies,i) elseif b.t<3 then b.alpha=floor(85*b.t) end end end
   G.updateShots(dt)
   World.update(dt,hero.x,hero.y)
   weather(dt) events(dt)

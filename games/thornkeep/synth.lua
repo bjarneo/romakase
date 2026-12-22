@@ -50,6 +50,34 @@ function S.effect(name)
   for i=0,n-1 do out[i]=max(-1,min(1,mix[i]))*32000 end
   return data
 end
+-- Three seconds of rain or wind. The end blends into the start, so the loop has no gap.
+function S.loop(kind)
+  local rate=11025
+  local n,fade=rate*3,floor(rate*.6)
+  local raw=ffi.new('float[?]',n+fade)
+  local low,slow,drop=0,0,0
+  for i=0,n+fade-1 do
+    local r=rand()
+    if kind=='rain' then
+      low,slow=low+(r-low)*.6,slow+(r-slow)*.06
+      if rand()>.9986 then drop=.5 end
+      drop=drop*.985
+      raw[i]=(low-slow)*(.42+drop)
+    else
+      -- Two gusts fill one loop.
+      low=low+(r-low)*.035 slow=slow+(low-slow)*.4
+      raw[i]=slow*3.4*(.62+.38*sin(i/n*4*pi))
+    end
+  end
+  local data=love.sound.newSoundData(n,rate,16,1)
+  local out=ffi.cast('int16_t*',data:getFFIPointer())
+  for i=0,n-1 do
+    local v=raw[i]
+    if i<fade then local u=i/fade v=v*u+raw[n+i]*(1-u) end
+    out[i]=max(-1,min(1,v))*30000
+  end
+  return data
+end
 function S.note(kind,n)
   local freq=440*2^((n-69)/12)
   local len=kind=='bell' and 1.3 or kind=='bass' and .8 or kind=='drum' and .22 or .62

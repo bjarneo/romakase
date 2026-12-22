@@ -1,53 +1,229 @@
--- The first nine poses also serve the figures in the atlas.
-local M={contact=.62,flash=.13,wind=.42,recovery=.18}
-local poses,walk={},{}
-local function add(swing,bob,lift,atk,wind,hit,follow)
-  poses[#poses+1]={swing=swing,bob=bob,lift=lift,atk=atk,wind=wind or 0,hit=hit or 0,follow=follow or 0}
-  return #poses
-end
-local function stride(i)
-  local a=math.pi*i/6
-  local lift=math.sin(a)
-  if math.abs(lift)<1e-6 then lift=0 end
-  walk[i]=add(math.cos(a),1.2*lift*lift,lift,0)
-end
-add(0,0,0,0) -- Stand.
-for i=0,9,3 do stride(i) end
-add(0,0,0,1,1,0,0) -- Wind up.
-add(0,0,0,2,0,1,0) -- Strike.
-add(0,0,0,3,0,0,1) -- Follow through.
-add(0,0,0,0) -- Fallen.
-for i=0,11 do if not walk[i] then stride(i) end end
+-- Turn the state of a figure into a pose. The rules know when a blow lands, and this module moves the figure there and back.
+-- Each figure keeps its own state in e.figure, so every movement starts from the last picture.
+local ffi=require 'ffi'
+-- contact is the part of the hero's swing before the blow. wind is the same for the swing of a creature.
+local M={contact=.22,flash=.13,wind=.42,recovery=.18}
+local floor,min,max,abs,exp,sqrt,sin,atan2,pi=math.floor,math.min,math.max,math.abs,math.exp,math.sqrt,math.sin,math.atan2,math.pi
+local TAU=2*pi
+local TILE=16*sqrt(2)      -- The length of one tile on the ground, in pixels.
+M.TILE=TILE
 
--- Each phase blends two poses. The cut accelerates into contact and slows past it.
-local function ease(t) return t*t*(3-2*t) end
-local function phase(count,from,to,curve)
-  local frames={[0]=from}
-  for i=1,count-1 do
-    local t=curve(i/count)
-    local a,b=poses[from],poses[to]
-    frames[i]=add(0,0,0,a.atk,(1-t)*a.wind+t*b.wind,(1-t)*a.hit+t*b.hit,(1-t)*a.follow+t*b.follow)
+-- Blows ----------------------------------------------------------------------
+local HOLD,SWEEP=.045,.09
+-- Return the weights of the wind-up, the strike and the follow-through. The blow lands at the time at.
+-- The arm rises in the time up, and the last part cut brings it down. rest is the time back to the guard.
+function M.blow(t,at,up,cut,rest)
+  if t<=0 then return 0,0,0 end
+  if t<at-cut then
+    local u=min(1,t/up)
+    return u*(2-u),0,0
+  elseif t<at then
+    -- The cut gains speed until it lands.
+    local u=1-(at-t)/cut
+    u=u*u*(1.6-.6*u)
+    return 1-u,u,0
   end
-  frames[count]=to
-  return frames
+  t=t-at
+  if t<HOLD then return 0,1,0 end
+  t=t-HOLD
+  if t<SWEEP then
+    local u=t/SWEEP
+    u=u*(2-u)
+    return 0,1-u,u
+  end
+  t=t-SWEEP
+  if t<rest then
+    local u=t/rest
+    return 0,0,1-u*u*(3-2*u)
+  end
+  return 0,0,0
 end
-local raise=phase(12,1,6,ease)
-local cut=phase(9,6,7,function(t) return t*t*(1.6-.6*t) end)
-local sweep=phase(4,7,8,function(t) return 1-(1-t)^2 end)
-local recover=phase(7,8,1,ease)
-M.poses=poses
--- The atlas holds one extra pose halfway through the downswing of a humanoid.
-M.cast={1,2,3,4,5,6,7,8,9,cut[6]}
-function M.walk(distance) return walk[math.floor(distance*3+.5)%12] end
-function M.strike(remaining,duration)
-  -- Use time relative to the damage event. A skipped frame must still show contact.
-  local t=remaining/duration
-  local frames,u
-  if t>.20 then frames,u=raise,(M.contact-t)/(M.contact-.20)
-  elseif t>0 then return cut[math.min(#cut-1,math.floor((1-t/.20)*#cut))]
-  elseif t>=-.055 then return 7
-  elseif t>-.17 then frames,u=sweep,(-t-.055)/.115
-  else frames,u=recover,(-t-.17)/(1-M.contact-.17) end
-  return frames[math.min(#frames,math.max(1,math.floor(u*#frames)+1))]
+local blow=M.blow
+-- Read the action from the rules: the time left to the blow, the time of the blow, the rise, the cut and the way back.
+local function action(e)
+  if e.body then return end
+  if e.casting then
+    local at=e.casting.total
+    return e.casting.t,at,min(.16,at*.5),.06,.22,true
+  end
+  if e.swingT then
+    if e.swingAt<=0 then return end
+    local at=e.swingT*M.contact
+    return e.swingAt,at,at*.45,at*.55,max(.06,min(.25,e.swingT-at-HOLD-SWEEP))
+  end
+  local g=e.gather
+  if g and not g.still then
+    local at=min(.42,g.time*.5,g.lead or 9)
+    if g.t<at then return g.t,at,at*.55,at*.4,.22 end
+    return
+  end
+  if e.wind then
+    local at=e.def.time*M.wind
+    local cut=min(.13,at*.35)
+    return e.wind,at,min(at-cut,max(.12,at*.55)),cut,.24
+  end
+  -- A special deed of a creature. poseAt is the moment of the blow.
+  if (e.pose or 0)>0 then
+    local at,t=max(.08,e.poseAt),e.poseT-e.pose
+    if t<at then
+      local cut=min(.13,at*.35)
+      return at-t,at,min(at-cut,max(.12,at*.55)),cut,.24
+    end
+  end
+end
+
+-- Steps ------------------------------------------------------------------------
+-- An animal covers this many leg lengths in one stride of a walk, a trot and a gallop.
+local spans={[0]=1.4,2.1,3.93}
+local function span(run)
+  local g=run<1 and 0 or 1
+  return spans[g]+(spans[g+1]-spans[g])*(run-g)
+end
+-- For figures of other kinds: the length of one step cycle in pixels and the most cycles in one second.
+local others={slime={20,2.6},spider={12.4,4.5},serpent={18.5,3.5},bird={7.3,4},golem={22.5,1.8},treant={9,1.5}}
+-- Return the ground that one stride covers at a speed in pixels per second, and the gait for that speed.
+-- gait is the present one, so an animal does not change to and fro at the limit.
+function M.stride(look,v,gait)
+  local L=look.leg
+  if look.four or look.model=='dragon' then
+    local q=v/sqrt(L)
+    local g=q>(gait>1.5 and 18 or 20) and 2 or q>(gait>.5 and 8 or 9) and 1 or 0
+    if g==2 and look.model=='dragon' then g=1 end
+    return max(3.23*(L/15.5)^.7*v^.6,v/4.6),g
+  elseif look.model=='human' then
+    local c=.8*L^.75*sqrt(v)
+    return c,min(1,max(0,(c*13.6/L-27)/33))
+  end
+  local k=others[look.model]
+  if not k then return 40,0 end
+  return max(k[1]*look.size,v/k[2]),0
+end
+-- The moments of a stride when a foot meets the ground.
+local beats={person={0,.5},[0]={0,.25,.5,.75},{0,.5},{0,.13,.5}}
+-- Cycles of the slow clock in one second.
+local clocks={human=.3,beast=.33,slime=.9,spider=.5,serpent=.55,bat=4.6,bird=.3,ghost=.55,golem=.35,treant=.3,dragon=.8,wisp=.7}
+
+-- State ------------------------------------------------------------------------
+local seed=0
+local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
+local function fresh(e,now)
+  -- Figures that appear together must not move together.
+  seed=(seed+.618034)%1
+  return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,
+    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false}}
+end
+local function near(v,n) return floor(v*n+.5) end
+-- Bring the state of a figure to the time now and write its pose. detail is the number of pictures in one stride.
+-- The key tells one picture from another. The hero gets a new picture for every small change.
+function M.update(e,look,now,detail)
+  local a=e.figure
+  local dt=a and now-a.now or 0
+  if not a then a=fresh(e,now) e.figure=a
+  elseif dt<0 or dt>.5 then
+    -- The figure was out of sight.
+    dt,a.x,a.y,a.v,a.t,a.heading=0,e.x,e.y,0,nil,facing(e)
+  end
+  a.now,a.look=now,look
+  local hero=e.hero and not e.body
+  local p=a.pose
+
+  -- Turn the short way. The hero turns by 45 degrees in about 45 ms.
+  local turn=(facing(e)-a.heading+pi)%TAU-pi
+  local least=dt*(hero and 6 or 2)
+  local s=turn*(1-exp(-dt*(hero and 26 or 11)))
+  if abs(s)<least then s=abs(turn)<=least and turn or turn<0 and -least or least end
+  a.heading=(a.heading+s)%TAU
+
+  -- The stride follows the ground that the figure covers, so the feet do not slide.
+  local dx,dy=e.x-a.x,e.y-a.y
+  local d=sqrt(dx*dx+dy*dy)*TILE
+  a.x,a.y,a.beat=e.x,e.y,false
+  if d>40 or hero and e.boat then d=0 end
+  if dt>0 then
+    local v=d/dt
+    -- The first step starts at once with a foot that leaves the ground.
+    if a.v<4 and v>8 then a.step,a.lead=a.lead,1.06-a.lead end
+    a.v=a.v+(v-a.v)*(1-exp(-dt*(hero and 26 or 14)))
+    local animal=look.four or look.model=='dragon'
+    local c,run=M.stride(look,max(a.v,hero and v or 0,1),a.run)
+    a.run=a.run+(run-a.run)*(1-exp(-dt*(animal and 9 or 22)))
+    if abs(run-a.run)<.02 then a.run=run end
+    -- Slow steps are short steps.
+    local pace=animal and c/(look.leg*span(a.run)) or look.model=='human' and c*13.6/look.leg/(27+33*a.run) or 1
+    a.pace=min(1.15,pace)*min(1,a.v/7)
+    if a.v<1 then a.pace=0 end
+    if d>0 then
+      local from,to=a.step,a.step+d/c
+      for _,b in ipairs(animal and beats[floor(a.run+.5)] or beats.person) do if floor(to-b)>floor(from-b) then a.beat=true end end
+      a.step=to%1
+    end
+  end
+  local fly=look.model=='human' and e.def and e.def.fly and not e.body
+  a.time=(a.time+dt*(look.o.beat or fly and 3 or clocks[look.model] or .4))%4
+
+  -- Follow the rules up to the blow. After the blow the movement runs on by itself.
+  local left,at,up,cut,rest,cast=action(e)
+  if left then
+    if not a.live or at-left<(a.t or 0) then
+      -- The last action can still be on its way back. Its pose fades while the new action starts.
+      a.w0,a.h0,a.f0,a.s0=a.wind,a.hit,a.follow,a.spell
+      a.fade=a.wind+a.hit+a.follow>0 and min(.1,up) or 0
+    end
+    a.t,a.at,a.up,a.cut,a.rest,a.cast,a.live=at-left,at,up,cut,rest,cast or false,true
+  elseif a.t then
+    a.t=a.t+dt
+    if a.live then
+      -- An action that stops before its blow was broken off.
+      if a.t>=a.at-.004 then a.t=max(a.t,a.at) else a.t=nil end
+      a.live=false
+    end
+    if a.t and a.t>a.at+HOLD+SWEEP+a.rest then a.t=nil end
+  end
+  local roll=hero and e.rollT and (e.roll or 0)>0 and 1-e.roll/e.rollT or 0
+  if a.t and not (e.body or roll>0) then
+    local w,h,f=blow(a.t,a.at,a.up,a.cut,a.rest)
+    local s=a.cast and 1 or 0
+    local k=a.t<a.fade and 1-a.t/a.fade or 0
+    k=k*k*(3-2*k)
+    a.wind,a.hit,a.follow,a.spell=w+(a.w0-w)*k,h+(a.h0-h)*k,f+(a.f0-f)*k,s+(a.s0-s)*k
+  else
+    local k=exp(-dt*24)
+    a.t,a.wind,a.hit,a.follow=nil,a.wind*k,a.hit*k,a.follow*k
+    if a.wind+a.hit+a.follow<.04 then a.wind,a.hit,a.follow=0,0,0 end
+  end
+  local low=e.sneak and 1 or 0
+  a.low=a.low+max(-dt*9,min(dt*9,low-a.low))
+  if e.body then
+    -- The fall gains speed, and the body settles after it meets the ground.
+    local t=e.age or 9
+    a.fall=t<.38 and (t/.38)^1.8 or 1-.05*sin(pi*min(1,(t-.38)/.16))
+  end
+
+  -- Write the pose in small steps. Equal steps give an equal picture.
+  local n=hero and 64 or detail or 32
+  local pace,run=near(a.pace,12),0
+  local step=0
+  if pace>0 then run,step=near(a.run,8),floor(a.step*n+.5)%n*192/n end
+  local angle=hero and near(a.heading/TAU,64)%64 or near(a.heading/TAU,32)%32*2
+  local time=floor(a.time*(fly and 16 or 8))*(fly and 1 or 2)
+  local w,h,f=near(a.wind,14),near(a.hit,14),near(a.follow,14)
+  local fall,crouch=near(a.fall,24),near(a.low,6)
+  a.angle=angle*TAU/64
+  p.step,p.pace,p.run,p.time=step/192,pace/12,run/8,time/16
+  p.fall,p.low,p.fly,p.cast,p.roll,p.trail=fall/24,crouch/6,fly and true or false,a.spell,roll,0
+  if hero and (a.t or w+h+f>0 or roll>0) then
+    -- Every picture of an action by the hero is exact.
+    p.wind,p.hit,p.follow=a.wind,a.hit,a.follow
+    if a.t and not a.cast and a.t>a.at-a.cut and a.t<a.at+HOLD+SWEEP then
+      p.trail=1
+      for j=0,8 do p.past[j*3],p.past[j*3+1],p.past[j*3+2]=blow(max(a.at-a.cut,a.t-j*.008),a.at,a.up,a.cut,a.rest) end
+    end
+    a.drawn=a.drawn+1
+    a.key=-a.drawn
+  else
+    p.wind,p.hit,p.follow=w/14,h/14,f/14
+    a.key=(((((((((step*64+angle)*16+pace)*32+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
+  end
+  return a
 end
 return M
