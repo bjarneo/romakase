@@ -1,0 +1,21 @@
+#!/usr/bin/ash
+# Runs under busybox ash: POSIX sh only.
+
+# The installer starts before udev finds the drives, so the picture is on the
+# screen at once. romakase.log=/dev/ttyS0 sends its messages to a serial port.
+run_earlyhook() {
+  installer_log="$(getarg romakase.log /run/installer.log)"
+  mount -t efivarfs -o nosuid,nodev,noexec efivarfs /sys/firmware/efi/efivars 2>/dev/null
+  romakase-installer 2>"$installer_log" &
+  installer_pid=$!
+}
+
+# The installer restarts the computer. It returns only when it cannot continue.
+run_hook() {
+  wait "$installer_pid"
+  [ -f "$installer_log" ] && cat "$installer_log"
+  echo ":: The installer stopped. Type 'reboot -f' to restart."
+  launch_interactive_shell
+}
+
+# vim: set ft=sh ts=2 sw=2 et:

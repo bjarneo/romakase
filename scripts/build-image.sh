@@ -30,9 +30,9 @@ OUT="$ROOT/out"
 IMG="$OUT/romakase-x86_64.img"
 SFS="$OUT/romakase.sfs"
 
-ESP_MIB=1536
+# shellcheck source=scripts/image-parts.sh
+source "$ROOT/scripts/image-parts.sh"
 SHARE_MIB=256
-ESP_START_MIB=1
 SHARE_START_MIB=$((ESP_START_MIB + ESP_MIB))
 IMG_MIB=$((SHARE_START_MIB + SHARE_MIB + 1)) # +1 MiB for the backup GPT
 
@@ -94,35 +94,7 @@ ESP="$STAGE/esp.img"
 mkfs.fat -F 32 -n ROMAKASE -i "$(printf '%08X' $((SOURCE_DATE_EPOCH & 0xFFFFFFFF)))" \
   -C "$ESP" $((ESP_MIB * 1024)) >/dev/null
 
-mkdir -p "$STAGE/esp/EFI/BOOT" "$STAGE/esp/EFI/systemd" "$STAGE/esp/loader/entries"
-cp "$SDBOOT" "$STAGE/esp/EFI/BOOT/BOOTX64.EFI"
-cp "$SDBOOT" "$STAGE/esp/EFI/systemd/systemd-bootx64.efi"
-
-cat >"$STAGE/esp/loader/loader.conf" <<'EOF'
-default romakase.conf
-timeout 0
-console-mode keep
-EOF
-
-OPTIONS="quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto systemd.gpt_auto=0 nowatchdog"
-cat >"$STAGE/esp/loader/entries/romakase.conf" <<EOF
-title   Romakase
-sort-key 10
-linux   /vmlinuz-linux
-initrd  /initramfs-romakase.img
-options $OPTIONS
-EOF
-# Until the first update there is no .prev set: Recovery boots the current
-# set without the saved overlay (the initramfs falls back to romakase.sfs).
-# romakase-update rewrites this entry to point at the .prev artifacts.
-cat >"$STAGE/esp/loader/entries/romakase-recovery.conf" <<EOF
-title   Romakase (Recovery)
-sort-key 20
-linux   /vmlinuz-linux
-initrd  /initramfs-romakase.img
-options $OPTIONS romakase.prev=1 romakase.nooverlay=1
-EOF
-
+stage_esp "$STAGE/esp" "$SDBOOT"
 cp "$OUT/update/vmlinuz-linux" "$OUT/update/initramfs-romakase.img" \
   "$OUT/update/romakase-release" "$STAGE/esp/"
 
@@ -135,15 +107,10 @@ mcopy -i "$ESP" -p -m "$SFS" ::/romakase.sfs
 # --- SHARE (ext4) ------------------------------------------------------------------
 
 log "SHARE: ext4 ${SHARE_MIB} MiB"
-uid="$(awk -F: '$1 == "romakase" { print $3 ":" $4 }' "$ROOTFS/etc/passwd")"
+uid="$(share_owner "$ROOTFS/etc/passwd")"
 [[ -n "$uid" ]] || die "user romakase missing from rootfs"
 SKEL="$STAGE/share"
-install -d -o "${uid%:*}" -g "${uid#*:}" "$SKEL" \
-  "$SKEL"/{roms,bios,saves,states,screenshots,media,system} \
-  "$SKEL"/system/core-options
-# Bind-mount sources for /etc and user SSH state must exist before fstab mounts run.
-install -d -m 0700 -o 0 -g 0 "$SKEL"/system/{nm-connections,bluetooth,ssh}
-install -d -m 0700 -o "${uid%:*}" -g "${uid#*:}" "$SKEL"/system/ssh-user
+stage_share "$SKEL" "$uid"
 
 mkfs.ext4 -q -F -L SHARE -m 0 -T default -E "root_owner=${uid}" \
   -U "$(printf '%08x-0000-4000-8000-000000000002' $((SOURCE_DATE_EPOCH & 0xFFFFFFFF)))" \

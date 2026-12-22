@@ -106,6 +106,37 @@ On the first boot, RomakaseOS grows its data partition to fill the drive. It
 also creates one ROM folder for each supported system. Then `romakase-ui`
 starts.
 
+#### Install on the internal drive
+
+The steps above run RomakaseOS from the USB stick. To install it on the internal
+drive of a laptop or PC, use the installer ISO. The ISO is not in the releases,
+so [build it first](#build-the-installer-iso).
+
+> **Warning:** The installer erases the full drive that you choose. This includes
+> Windows, Linux and all files on that drive.
+
+1. Write the ISO file to a USB stick of 1 GB or more. Replace `/dev/sdX` with the
+   stick that `lsblk` shows.
+
+   ```sh
+   sudo dd if=out/romakase-installer-x86_64.iso of=/dev/sdX bs=4M conv=fsync status=progress
+   ```
+
+2. Turn off Secure Boot in the firmware settings of the laptop. RomakaseOS has no
+   signed boot loader.
+3. Start the laptop from the stick.
+4. Select a drive and press `Enter`, or A on a gamepad.
+5. Hold `Enter` for about one second. A short press does not start the installation.
+
+The laptop restarts into RomakaseOS when the installation is complete. You can
+remove the stick when the screen shows **Ready to play**.
+
+The installer reads and checks the full system before it erases the drive. If the
+stick is damaged, the drive does not change. If the installer finds no drive, set
+the storage mode to AHCI in the firmware settings.
+
+#### Network
+
 The PC host name is `romakase`, and mDNS advertises it as `romakase.local`.
 Ethernet needs no settings. To use Wi-Fi, see [Settings](#settings).
 
@@ -657,21 +688,22 @@ To move to a newer snapshot, change the date in both `Server =` lines in
 `config/pacman.conf`. The container build and the image's own pacman
 mirrorlist read the date from that file.
 
-The build has three stages:
+The build has three stages, and a fourth stage for the installer:
 
 | Stage | Script | Runs as | Does |
 |---|---|---|---|
 | repo | `scripts/build-repo.sh` | normal user | builds `packages/*` with makepkg into the local repo `out/repo` |
 | rootfs | `scripts/build-rootfs.sh` | root | pacstraps `config/packages.list`, copies `overlay-rootfs/`, creates the user, enables services, builds the initramfs |
 | image | `scripts/build-image.sh` | root | builds `romakase.sfs`, the ROMAKASE and SHARE partitions, the GPT disk image and the update bundle |
+| iso | `scripts/build-iso.sh` | root | builds the installer ISO from the update bundle |
 
 ### Option A: in a container (any Linux host)
 
 You need Docker or Podman. You do not need sudo on the host.
 
 ```sh
-./scripts/build-in-container.sh              # all stages: repo, rootfs, image
-./scripts/build-in-container.sh image        # one stage: repo, rootfs or image
+./scripts/build-in-container.sh              # repo, rootfs and image
+./scripts/build-in-container.sh image        # one stage: repo, rootfs, image or iso
 ```
 
 The script runs the stages in a privileged `archlinux:base-devel` container.
@@ -720,6 +752,21 @@ works inside containers.
 To rebuild only some packages, pass their names:
 `./scripts/build-repo.sh romakase-theme`.
 
+### Build the installer ISO
+
+The iso stage needs `out/update` from the image stage:
+
+```sh
+./scripts/build-in-container.sh iso
+```
+
+The stage compiles `installer/` and packs it with the kernel into one EFI file.
+The installer runs from the initramfs and draws on the framebuffer of the
+firmware, so it needs no GPU driver. The drivers come from `romakase.sfs`.
+
+For a build without a container, also install `mkinitcpio`, `libisoburn`,
+`efibootmgr`, `libwebp` and `xxhash`. Then run `sudo ./scripts/build-iso.sh`.
+
 ### Output
 
 | Path | Contents |
@@ -729,6 +776,7 @@ To rebuild only some packages, pass their names:
 | `out/romakase-x86_64.img` | raw GPT disk image, for QEMU or `dd` |
 | `out/romakase-x86_64.img.zst` | the same image, compressed, for flashing |
 | `out/update/` | update bundle for `romakase-update` |
+| `out/romakase-installer-x86_64.iso` | installer for the internal drive, from the iso stage |
 
 `romakase.sfs` must stay below 4 GiB, the FAT32 file size limit. The build
 also warns when ROMAKASE cannot hold two boot sets, which updates need.
@@ -795,6 +843,20 @@ QEMU cannot give gamescope a Vulkan GPU that drives the display, so in a VM
 `romakase-ui` runs under the cage fallback. On real Intel and AMD hardware
 gamescope runs as normal.
 
+### Test the installer
+
+`scripts/test-iso.py` installs from the ISO to a virtual drive, restarts, and
+waits until the new system answers. It needs QEMU, OVMF and `/dev/kvm`.
+
+```sh
+./scripts/test-iso.py                      # USB stick to NVMe drive
+./scripts/test-iso.py --drive sata         # other drives: sata, virtio, emmc
+./scripts/test-iso.py --twice              # install over RomakaseOS
+./scripts/test-iso.py --fault iso          # damaged ISO: the drive must not change
+./scripts/test-iso.py --fault drive        # drive with write errors
+./scripts/test-iso.py --shots /tmp/shots   # save a picture of each screen
+```
+
 ## Repository layout
 
 ```
@@ -810,17 +872,21 @@ packages/             PKGBUILDs built into out/repo
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
   romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, and boot picture
 games/                source files for built-in RomakaseOS LÖVE games
+installer/            installer of the ISO: screens, drive setup and initramfs hook
 overlay-rootfs/       files copied as-is into the root filesystem
   etc/                  initramfs hook, fstab, systemd units, SSH, sudo
   usr/local/bin/        romakase-* tools
 scripts/
-  build-in-container.sh build-repo.sh build-rootfs.sh build-image.sh
+  build-in-container.sh build-repo.sh build-rootfs.sh build-image.sh build-iso.sh
+  image-parts.sh        partitions and boot files that the image and the ISO share
   run-qemu.sh           boot the image in QEMU
   build-h700.sh         build the handheld image
   build-h700-kernel.sh  build the handheld kernel and U-Boot from source
   h700-packages.sh      download or update the locked Arch Linux ARM packages
   sign-update.sh        sign a release for romakase-update
   test-*.sh             checks for updates, passwords and Web Drop
+  test-iso.py           install from the ISO in QEMU
+  make-installer-font.py  regenerate the font of the installer
   make-branding.py      regenerate the branding PNGs
 docs/screenshots/     README screenshots
 ```

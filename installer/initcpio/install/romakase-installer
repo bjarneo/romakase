@@ -1,0 +1,57 @@
+#!/bin/bash
+
+build() {
+  local mod
+
+  # The installer medium and the partitions of RomakaseOS.
+  map add_module isofs vfat ext4 loop nls_cp437 nls_iso8859_1 nls_utf8
+
+  # The storage drivers of the romakase hook, and the optical drives of virtual machines.
+  for mod in \
+    ahci libahci ata_piix ata_generic pata_sis \
+    sata_nv sata_sil sata_sil24 sata_sis sata_svw sata_uli sata_via sata_promise \
+    nvme vmd sd_mod sr_mod \
+    xhci_hcd xhci_pci xhci_pci_renesas ehci_hcd ehci_pci ohci_hcd ohci_pci uhci_hcd \
+    usb_storage uas \
+    mmc_block sdhci sdhci_pci sdhci_acpi cqhci \
+    rtsx_pci rtsx_pci_sdmmc rtsx_usb rtsx_usb_sdmmc alcor alcor_pci \
+    virtio_pci virtio_blk virtio_scsi vmw_pvscsi hv_storvsc; do
+    add_module "${mod}?"
+  done
+
+  # Keyboards. Some laptops connect the keyboard to I2C, to SPI or to a Surface controller.
+  for mod in \
+    usbhid hid_generic hid_apple hid_cherry hid_logitech hid_logitech_dj hid_logitech_hidpp \
+    hid_microsoft hid_lenovo hid_asus hid_multitouch atkbd i8042 \
+    i2c_hid_acpi intel_lpss_pci intel_lpss_acpi idma64 \
+    applespi spi_pxa2xx_platform spi_pxa2xx_pci intel_quicki2c intel_quickspi \
+    surface_aggregator surface_aggregator_registry surface_aggregator_hub surface_hid surface_kbd; do
+    add_module "${mod}?"
+  done
+  add_checked_modules '/drivers/pinctrl/intel/'
+
+  # Gamepads with a cable.
+  for mod in xpad hid_playstation hid_sony hid_nintendo hid_steam ff_memless; do
+    add_module "${mod}?"
+  done
+
+  # udev finds the label of an optical drive only with this rule.
+  add_udev_rule 60-cdrom_id.rules
+
+  map add_binary sfdisk mkfs.fat mkfs.ext4 efibootmgr tar
+  add_binary "$ROMAKASE_INSTALLER" /usr/bin/romakase-installer
+  add_file "$ROMAKASE_PICTURE" /usr/share/romakase/sushi-bar.webp
+  add_file /etc/mke2fs.conf
+  add_runscript
+
+  # udev finds the drives without the name database.
+  rm -f "$BUILDROOT/usr/lib/udev/hwdb.bin" "$BUILDROOT/etc/udev/hwdb.bin"
+}
+
+help() {
+  cat <<HELPEOF
+Starts romakase-installer in place of an installed system.
+HELPEOF
+}
+
+# vim: set ft=sh ts=2 sw=2 et:

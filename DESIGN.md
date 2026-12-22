@@ -217,3 +217,15 @@ A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg`
 - **Game list:** The list sits on the left. A capture and a description box sit on the right. An ordered-dither edge joins them. The selected game has an arrow and brighter text. On wide screens its name is also larger.
 - **Layouts:** Screens of 1660 units or more use the wide layout. 4:3, 3:2 and 1:1 handhelds use the compact layout, with the hints under both columns.
 - **Console scenes:** Each console fills the lower half of its 1536 by 1024 scene and has a light rim, so it reads against the background.
+
+## Installer
+
+`installer/` is the third surface. It is a night surface, so it uses the night colours and the art `sushi-bar.webp`.
+
+- **Bar:** The bar is dark when the installer starts. The lights come on from left to right as the installation progresses, and all lights are on at the end. A lamp flashes twice before it stays on.
+- **Belt:** The spinner is a conveyor belt with 4 kinds of sushi on coloured plates. It moves only while the player waits.
+- **Tiles:** The progress bar is the row of 15 slanted tiles from the boot picture.
+- **Panel:** The text sits on the left 42% of the screen. An ordered-dither edge joins the panel and the art, as in the game list.
+- **Type:** Jersey 15 at whole multiples of its 27-pixel em, from `installer/font.hpp`.
+- **Selection:** The selected drive swaps the ground and the ink and has an arrow.
+- **Danger:** The player holds the button for 1.2 seconds to erase a drive. The key fills with the accent during that time.
