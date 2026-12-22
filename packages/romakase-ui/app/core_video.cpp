@@ -480,7 +480,8 @@ void CoreVideo::submit_frame(const void* data, unsigned width, unsigned height, 
     // Software-rendered frame (also handles HW cores falling back to software mid-session).
     if (!ensure_sw_texture(width, height, pixel_fmt_)) return;
 
-    if (bound_tex_ != sw_tex_) {
+    // A menu, a message or the FPS display binds a texture of its own after the last frame.
+    if (gl_state_dirty_ || bound_tex_ != sw_tex_) {
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, sw_tex_);
         bound_tex_ = sw_tex_;
