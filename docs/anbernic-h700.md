@@ -54,7 +54,10 @@ The build writes these outputs:
 - `out/h700/romakase-h700.sfs`
 - `out/h700/romakase-h700.img`
 - `out/h700/romakase-h700.img.zst`
+- `out/h700/romakase-h700.img.zst.sha256`
 - `out/h700/update/`
+
+Automated GitHub Releases (`.github/workflows/release.yml`) build x86_64 on `ubuntu-latest` and H700 natively on `ubuntu-24.04-arm` whenever a `v*` tag is pushed (or via `workflow_dispatch`), pulling the prebuilt kernel and U-Boot bundle from the `h700-kernel` pre-release tag.
 
 ## Flash and select your board DTB
 

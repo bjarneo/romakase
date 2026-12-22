@@ -167,7 +167,9 @@ mv "$IMG.part" "$IMG"
 if [[ "${NO_ZST:-0}" != 1 ]]; then
   log "compressing (zstd level ${IMG_LEVEL:-19})"
   zstd -q -f -T0 "-${IMG_LEVEL:-19}" "$IMG" -o "$IMG.zst"
+  (cd "$OUT" && sha256sum "$(basename "$IMG.zst")" >"$(basename "$IMG.zst").sha256")
 fi
 
+chmod 0644 "$OUT"/update/* "$SFS" "$IMG"* 2>/dev/null || true
 log "done:"
 du -h --apparent-size "$IMG"* "$SFS" | sed 's/^/    /'

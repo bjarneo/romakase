@@ -67,7 +67,7 @@ stage_base() {
   local tar="$WORK/cache/alarm.tar.gz"
   if [[ ! -f "$tar" ]]; then
     log "downloading ArchLinuxARM-aarch64-latest.tar.gz"
-    curl -fL "$ALARM_URL" -o "$tar.part"
+    curl -fL --retry 5 --retry-delay 3 "$ALARM_URL" -o "$tar.part"
     mv "$tar.part" "$tar"
   fi
   log "importing $BASE_IMG (--platform linux/arm64)"
@@ -445,15 +445,31 @@ stage_image() {
   log "assembling out/h700/romakase-h700.img (default board: $H700_BOARD -> $BOARD_DTB)"
   [[ -f "$OUT/u-boot-sunxi-with-spl.bin" ]] || die "missing out/h700/u-boot-sunxi-with-spl.bin; run ./scripts/build-h700.sh uboot first"
 
+  local img_builder="$X86_BUILDER_IMG"
+  local extra_docker_args=()
+  if [[ "$(uname -m)" == "aarch64" ]]; then
+    img_builder="$BASE_IMG"
+    extra_docker_args=(--platform linux/arm64 -v romakase-h700-pacman-cache:/var/cache/pacman/pkg)
+  fi
+
   "$ENGINE" run --rm --privileged \
+    "${extra_docker_args[@]}" \
     -v "$ROOT:/src" \
     -v romakase-h700-work:/work \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     -e BOARD_DTB="$BOARD_DTB" -e H700_BOARD="$H700_BOARD" \
     -e SFS_LEVEL="${SFS_LEVEL:-19}" -e IMG_LEVEL="${IMG_LEVEL:-19}" \
     -e NO_ZST="${NO_ZST:-0}" \
-    "$X86_BUILDER_IMG" bash -euo pipefail -c '
-      pacman -Syy --noconfirm >/dev/null
+    "$img_builder" bash -euo pipefail -c '
+      if [[ "$(uname -m)" == "aarch64" ]]; then
+        echo "Server = https://arm-stable-mirror.omarchy.org/\$arch/\$repo" >/etc/pacman.d/mirrorlist
+        grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+        pacman-key --init >/dev/null 2>&1 || true
+        pacman-key --populate archlinuxarm >/dev/null 2>&1 || true
+        pacman -Syy --noconfirm archlinux-keyring archlinuxarm-keyring >/dev/null 2>&1 || true
+      else
+        pacman -Syy --noconfirm >/dev/null
+      fi
       pacman -S --noconfirm --needed squashfs-tools dosfstools e2fsprogs util-linux mtools zstd >/dev/null
 
       ROOTFS=/work/rootfs
@@ -577,8 +593,10 @@ EOF
       if [[ "$NO_ZST" != 1 ]]; then
         echo "==> h700-image: compressing (zstd level $IMG_LEVEL)"
         zstd -q -f -T0 "-${IMG_LEVEL}" "$IMG" -o "$IMG.zst"
+        (cd "$OUT" && sha256sum "$(basename "$IMG.zst")" >"$(basename "$IMG.zst").sha256")
       fi
 
+      chmod 0644 "$OUT"/update/* "$SFS" "$IMG"* 2>/dev/null || true
       chown -R "$HOST_UID:$HOST_GID" "$OUT"
       echo "==> h700-image: done:"
       du -h --apparent-size "$IMG"* "$SFS" | sed "s/^/    /"

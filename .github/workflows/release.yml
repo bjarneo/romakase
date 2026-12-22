@@ -1,0 +1,211 @@
+name: Build and Release Romakase Images
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.5.3). Leave empty for a dry-run build.'
+        required: false
+        default: ''
+        type: string
+      h700_board:
+        description: 'Default board DTB for the Anbernic H700 image'
+        required: false
+        default: 'rg35xx-pro'
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-x86_64:
+    name: Build PC (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore git commit timestamps for package cache checks
+        run: |
+          for p in packages/*; do
+            [ -d "$p" ] || continue
+            extra=""
+            [ "$(basename "$p")" = "romakase-games" ] && extra="games scripts/pack-games.py"
+            [ "$(basename "$p")" = "romakase-configgen" ] && extra="config"
+            ts="$(git log -1 --format=%ct -- "$p" $extra 2>/dev/null || true)"
+            [ -n "$ts" ] && find -L "$p" -exec touch -d "@$ts" {} + 2>/dev/null || true
+          done
+
+      - name: Cache x86_64 local package repo
+        uses: actions/cache@v4
+        with:
+          path: out/repo
+          key: x86_64-repo-${{ hashFiles('packages/**/PKGBUILD', 'packages/romakase-ui/**', 'packages/romakase-configgen/**', 'packages/romakase-theme/**', 'games/**', 'scripts/pack-games.py') }}
+          restore-keys: |
+            x86_64-repo-
+
+      - name: Build x86_64 repo, rootfs, and disk image
+        run: |
+          ./scripts/build-in-container.sh repo rootfs image
+          rm -f out/romakase-x86_64.img
+          (cd out && sha256sum -c romakase-x86_64.img.zst.sha256)
+          (cd out/update && sha256sum -c SHA256SUMS)
+
+      - name: Upload x86_64 release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-x86_64
+          retention-days: 2
+          path: |
+            out/romakase-x86_64.img.zst
+            out/romakase-x86_64.img.zst.sha256
+            out/update/vmlinuz-linux
+            out/update/initramfs-romakase.img
+            out/update/romakase.sfs
+            out/update/romakase-release
+            out/update/SHA256SUMS
+
+  build-h700:
+    name: Build Anbernic H700 (ARM64)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore git commit timestamps for package cache checks
+        run: |
+          for p in packages/*; do
+            [ -d "$p" ] || continue
+            extra=""
+            [ "$(basename "$p")" = "romakase-games" ] && extra="games scripts/pack-games.py"
+            [ "$(basename "$p")" = "romakase-configgen" ] && extra="config"
+            ts="$(git log -1 --format=%ct -- "$p" $extra 2>/dev/null || true)"
+            [ -n "$ts" ] && find -L "$p" -exec touch -d "@$ts" {} + 2>/dev/null || true
+          done
+
+      - name: Cache Arch Linux ARM base tarball
+        uses: actions/cache@v4
+        with:
+          path: work/h700/cache
+          key: h700-alarm-base-v1
+
+      - name: Cache H700 ARM64 local package repo
+        uses: actions/cache@v4
+        with:
+          path: out/h700/repo
+          key: h700-repo-${{ hashFiles('packages/**/PKGBUILD', 'packages/romakase-ui/**', 'packages/romakase-configgen/**', 'packages/romakase-theme/**', 'games/**', 'scripts/pack-games.py') }}
+          restore-keys: |
+            h700-repo-
+
+      - name: Download prebuilt H700 kernel and U-Boot bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          mkdir -p work/h700/rocknix-kernel /tmp/h700-kdl
+          gh release download h700-kernel --repo "${{ github.repository }}" -D /tmp/h700-kdl
+          (cd /tmp/h700-kdl && sha256sum -c rocknix-h700-kernel.tar.zst.sha256)
+          tar --zstd -xf /tmp/h700-kdl/rocknix-h700-kernel.tar.zst -C work/h700/rocknix-kernel
+          rm -rf /tmp/h700-kdl
+
+      - name: Build H700 base, repo, rootfs, and disk image
+        env:
+          H700_BOARD: ${{ inputs.h700_board || 'rg35xx-pro' }}
+        run: |
+          H700_KERNEL_DIR="$PWD/work/h700/rocknix-kernel" \
+          UBOOT_BIN="$PWD/work/h700/rocknix-kernel/u-boot-sunxi-with-spl.bin" \
+          ./scripts/build-h700.sh base repo uboot rootfs image
+          rm -f out/h700/romakase-h700.img
+          (cd out/h700 && sha256sum -c romakase-h700.img.zst.sha256)
+          (cd out/h700/update && sha256sum -c SHA256SUMS)
+          tar -C out/h700/update -cf - Image initramfs-romakase.img romakase.sfs romakase-release SHA256SUMS | \
+            zstd -q -T0 -19 -o out/h700/romakase-h700-update.tar.zst
+          (cd out/h700 && sha256sum romakase-h700-update.tar.zst > romakase-h700-update.tar.zst.sha256)
+
+      - name: Upload H700 release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-h700
+          retention-days: 2
+          path: |
+            out/h700/romakase-h700.img.zst
+            out/h700/romakase-h700.img.zst.sha256
+            out/h700/romakase-h700-update.tar.zst
+            out/h700/romakase-h700-update.tar.zst.sha256
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-x86_64, build-h700]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download x86_64 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-x86_64
+          path: dist/x86_64
+
+      - name: Download H700 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-h700
+          path: dist/h700
+
+      - name: Verify checksums and publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${INPUT_TAG}"
+          fi
+          [[ -n "$TAG" ]] || { echo "No release tag specified"; exit 1; }
+
+          (cd dist/x86_64 && sha256sum -c romakase-x86_64.img.zst.sha256)
+          (cd dist/x86_64/update && sha256sum -c SHA256SUMS)
+          (cd dist/h700 && sha256sum -c romakase-h700.img.zst.sha256)
+          (cd dist/h700 && sha256sum -c romakase-h700-update.tar.zst.sha256)
+
+          ASSETS=(
+            dist/x86_64/romakase-x86_64.img.zst
+            dist/x86_64/romakase-x86_64.img.zst.sha256
+            dist/h700/romakase-h700.img.zst
+            dist/h700/romakase-h700.img.zst.sha256
+            dist/h700/romakase-h700-update.tar.zst
+            dist/h700/romakase-h700-update.tar.zst.sha256
+            dist/x86_64/update/vmlinuz-linux
+            dist/x86_64/update/initramfs-romakase.img
+            dist/x86_64/update/romakase.sfs
+            dist/x86_64/update/romakase-release
+            dist/x86_64/update/SHA256SUMS
+          )
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" --repo "${{ github.repository }}" --clobber "${ASSETS[@]}"
+          else
+            gh release create "$TAG" \
+              --repo "${{ github.repository }}" \
+              --target "${{ github.sha }}" \
+              --title "Romakase $TAG" \
+              --generate-notes \
+              "${ASSETS[@]}"
+          fi
