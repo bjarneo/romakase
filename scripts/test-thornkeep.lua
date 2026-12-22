@@ -321,6 +321,8 @@ do
   Sky.load(w,{kind='toads',t=1,land=4}) Sky.load(w,nil) Sky.load(w,{kind='rain',t='x',land=99}) check('a wrong weather in a save',Sky.kinds[w.kind] and w.land==8)
   -- The colour of the haze changes slowly, and the sand stays yellow until it is gone.
   Sky.load(w,{kind='dust',t=200,land=8}) check('sand is yellow',w.sand==1)
+  Sky.load(w,{kind='clear',t=200,land=8}) w.kind,w.t='dust',200
+  for _=1,200 do Sky.update(w,.05,8) assert(w.sand==1,'a grey sandstorm') end check('a sandstorm starts yellow',w.mist>.4)
   w.kind,w.t='clear',200 for _=1,200 do Sky.update(w,.05,8) if w.mist>0 then assert(w.sand==1,'grey sand') end end check('the sand settles',w.mist==0 and w.sand==0)
   Sky.load(w,{kind='dust',t=200,land=8}) w.kind,w.land,w.t='mist',1,200
   local step,old=0,w.sand for _=1,200 do Sky.update(w,.05,1) step,old=math.max(step,math.abs(w.sand-old)),w.sand end check('sand turns to mist slowly',step<.02 and w.sand==0)
@@ -338,6 +340,8 @@ do
   local function go(k) G.travel(P.towns[k].x,P.towns[k].y+4,true) end
   go(4) Sky.load(G.weather,{kind='blizzard',t=200,land=4})
   go(7) check('no blizzard after a journey to the desert',G.weather.land==8 and G.weather.kind~='blizzard' and G.weather.show~='snow')
+  go(4) Sky.load(G.weather,{kind='blizzard',t=200,land=4}) G.weather.kind='clear'
+  go(7) check('the last snow stays behind too',G.weather.kind=='clear' and not G.weather.show and G.weather.mist==0)
   go(4) Sky.load(G.weather,{kind='cloudy',t=200,land=4}) go(1) check('clouds stay on a journey',G.weather.kind=='cloudy' and G.weather.land==1)
 end
 

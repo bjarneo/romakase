@@ -9,6 +9,7 @@ local W,H,LAND=D.W,D.H,D.LAND
 ffi.cdef[[
 typedef struct { float x,y,u,v; uint8_t r,g,b,a; } tk_vertex;
 typedef struct { float u0,v0,u1,v1,w,h,ox,oy; } tk_sprite;
+typedef struct { int16_t id,lift,tone,smoke; } tk_roof;
 ]]
 local MAXQ=7000
 local data,verts,meshes,image,shader
@@ -365,14 +366,30 @@ end
 
 local roofStyle={}
 for i,r in ipairs(D.roofs) do roofStyle[r]=i end
-local adobe=roofStyle.adobe
 local arch,ghostlamp,banner=D.things.arch.id,D.things.ghostlamp.id,D.things.banner.id
 local stone,pillar,stall=D.things.wall_stone.id,D.things.pillar.id,D.things.stall.id
-local function framed(r)
-  return r.wall=='timber' or r.wall=='stone' and r.kind~='smith' and r.kind~='heal'
-end
-local function upstairs(r)
-  return r.kind=='inn' or r.kind=='bank' or r.kind=='hall' or r.kind=='goods' or r.kind=='mage'
+-- The walls and the roof of a building do not change. Its record keeps what each of its tiles needs.
+local function survey(r)
+  local kind=r.kind
+  r.framed=r.wall=='timber' or r.wall=='stone' and kind~='smith' and kind~='heal'
+  r.upstairs=kind=='inn' or kind=='bank' or kind=='hall' or kind=='goods' or kind=='mage'
+  local wide=r.x1-r.x0+1
+  local style=roofSprite[roofStyle[r.roof]]
+  local wall=r.framed and r.upstairs and 2*D.WALL or D.WALL
+  -- Homes, inns and smiths have a chimney near the top of the roof.
+  local hearth=kind=='smith' or kind=='inn' or kind=='home' and r.roof~='adobe'
+  local midX,midY=floor((r.x0+r.x1)/2),floor((r.y0+r.y1)/2)
+  r.tiles=ffi.new('tk_roof[?]',wide*(r.y1-r.y0+1))
+  for y=r.y0,r.y1 do for x=r.x0,r.x1 do
+    local x0,y0,x1,y1=x-r.x0,y-r.y0,r.x1+1-x,r.y1+1-y
+    local hn,he,hs,hw=min(x0,y0,x1,y1),min(x0+1,y0,x1-1,y1),min(x0+1,y0+1,x1-1,y1-1),min(x0,y0+1,x1,y1-1)
+    local m=min(hn,he,hs,hw)
+    local t=r.tiles[y0*wide+x0]
+    t.id=style[(hn>m and 1 or 0)+(he>m and 2 or 0)+(hs>m and 4 or 0)+(hw>m and 8 or 0)]
+    t.lift=wall+m*D.PITCH
+    t.tone=217+(x*29+y*7)%34
+    t.smoke=hearth and x==midX and y==midY and (kind=='smith' and 92 or 196) or 0
+  end end
 end
 local function facade(r,th,x,y,sx,sy)
   local front=y==r.y1
@@ -387,7 +404,7 @@ local function facade(r,th,x,y,sx,sy)
   if front or x==r.x1 then sprite(shadows[3],sx,sy+3,30,19,20,145) end
   local id=door and ids.entry or win and ids.pane or timber and ids.brace or ids.plaster
   sprite(id,sx,sy,light,light,light,255)
-  if upstairs(r) then
+  if r.upstairs then
     local brace=span%4<2 and ids.upperbrace or ids.uppercross
     id=(door or win) and ids.upperpane or (timber or nearDoor) and brace or ids.upper
     sprite(id,sx,sy-D.WALL,light,light,light,255)
@@ -530,7 +547,11 @@ function R.draw(scene,dry)
         local th,b=thing[i],build[i]
         if th>0 or b>0 then
           local z=(height[i]+height[i+W+1])*HU/2
-          if b>0 then local r=buildings[b] z=height[r.y0*W+r.x0]*HU end
+          if b>0 then
+            local r=buildings[b]
+            z=height[r.y0*W+r.x0]*HU
+            if not r.tiles then survey(r) end
+          end
           local sx,sy=d*16+ox,o*8+oy+8-z
           -- The smoke of a chimney is higher than each thing.
           if sy>-8 and sy<vh+(b>0 and 155 or 110) then
@@ -539,7 +560,7 @@ function R.draw(scene,dry)
               if isWall[th]==1 then
                 local id=thingSprite[th][0]
                 local open=under or b==inside and b>0
-                if closed and framed(buildings[b]) then
+                if closed and buildings[b].framed then
                   facade(buildings[b],th,x,y,sx,sy)
                   id=0
                 elseif th==stone and not open then
@@ -592,18 +613,11 @@ function R.draw(scene,dry)
             end
             if closed then
               local r=buildings[b]
-              local st=roofStyle[r.roof]
-              local x0,y0,x1,y1=x-r.x0,y-r.y0,r.x1+1-x,r.y1+1-y
-              local hn,he,hs,hw=min(x0,y0,x1,y1),min(x0+1,y0,x1-1,y1),min(x0+1,y0+1,x1-1,y1-1),min(x0,y0+1,x1,y1-1)
-              local m=min(hn,he,hs,hw)
-              local bits=(hn>m and 1 or 0)+(he>m and 2 or 0)+(hs>m and 4 or 0)+(hw>m and 8 or 0)
-              local tone=217+(x*29+y*7)%34
-              local wallHeight=framed(r) and upstairs(r) and 2*D.WALL or D.WALL
-              sprite(roofSprite[st][bits],sx,sy-wallHeight-m*D.PITCH,tone,tone,tone,255)
-              -- Homes, inns and smiths have a chimney near the top of the roof.
-              if x==floor((r.x0+r.x1)/2) and y==floor((r.y0+r.y1)/2) and (r.kind=='smith' or r.kind=='inn' or r.kind=='home' and st~=adobe) then
-                local top=sy-wallHeight-m*D.PITCH
-                sprite(ids.chimney,sx,top+2,235,235,235,255) smoke(sx,top-18,x*7+y*13,8,46,r.kind=='smith' and 92 or 196,r.kind=='smith' and 215 or 190)
+              local t=r.tiles[(y-r.y0)*(r.x1-r.x0+1)+x-r.x0]
+              local top=sy-t.lift
+              sprite(t.id,sx,top,t.tone,t.tone,t.tone,255)
+              if t.smoke>0 then
+                sprite(ids.chimney,sx,top+2,235,235,235,255) smoke(sx,top-18,x*7+y*13,8,46,t.smoke,t.smoke==92 and 215 or 190)
               end
             end
           end

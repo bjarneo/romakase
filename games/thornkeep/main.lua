@@ -543,8 +543,8 @@ function love.draw()
   -- Draw directly at native resolution. Keep a snapshot for menus and larger displays.
   local direct=zoom==density and not U.top()
   if mode=='play' then
-    -- A menu stops the time, so a flash of lightning ends before it.
-    if U.top() then G.flash=0 end
+    -- A menu stops the time, so a flash of lightning ends before it. Draw the realm again without the flash.
+    if U.top() and G.flash>0 then G.flash,stale=0,true end
     if direct or stale then buildScene() render(direct) end
   else titleScene() render(direct) end
   g.setColor(1,1,1)

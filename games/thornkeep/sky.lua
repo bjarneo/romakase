@@ -95,10 +95,13 @@ function S.new()
 end
 -- The hero slept. Another weather is there after some hours.
 function S.pass(w) change(w) settle(w) end
--- The hero arrives in another land. A weather that this land does not have stays behind.
+-- The hero arrives in another land. What still falls from the sky of the old land stays behind.
 function S.arrive(w,region)
   local land=S.land(region) or w.land
-  if land~=w.land then w.land=land if not fits(land,w.kind) then S.pass(w) end end
+  if land==w.land then return end
+  w.land=land
+  if not fits(land,w.kind) then change(w) end
+  settle(w)
 end
 -- Return the name of the sign for this moment.
 function S.sign(w,clock)
@@ -129,11 +132,11 @@ function S.update(w,dt,region)
   end
   local q=S.kinds[w.kind]
   local d=dt*.1
-  w.sky,w.grey,w.cloud,w.mist=near(w.sky,q.sky,d*.6),near(w.grey,q.grey,d),near(w.cloud,q.cloud,d*.6),near(w.mist,q.mist,d*.8)
-  w.wind=near(w.wind,q.wind,d*2.5)
-  -- The haze of a sandstorm is yellow until it is gone.
+  -- The haze of a sandstorm is yellow from its start until it is gone. Set the colour before the haze grows.
   local sand=w.kind=='dust' and 1 or 0
   if w.mist==0 then w.sand=sand elseif sand==1 or q.mist>0 then w.sand=near(w.sand,sand,d*2) end
+  w.sky,w.grey,w.cloud,w.mist=near(w.sky,q.sky,d*.6),near(w.grey,q.grey,d),near(w.cloud,q.cloud,d*.6),near(w.mist,q.mist,d*.8)
+  w.wind=near(w.wind,q.wind,d*2.5)
   -- One kind of fall ends before another one starts.
   if w.show and w.show~=q.fall then w.power=max(0,w.power-dt*.3) if w.power==0 then w.show=nil end
   elseif q.fall then w.show,w.power=q.fall,near(w.power,q.power,dt*.25) end

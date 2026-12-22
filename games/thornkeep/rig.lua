@@ -228,7 +228,8 @@ local function faces(list,count,out,n,k,levels)
       local nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
       -- A face that shows its edge covers no pixels.
       if abs(nz)>.02 then
-        local s=(nz<0 and -1 or 1)/sqrt(nx*nx+ny*ny+nz*nz)
+        -- Turn the normal to the viewer. A choice between two values here stops the compiler.
+        local s=nz/(abs(nz)*sqrt(nx*nx+ny*ny+nz*nz))
         l,r=min(l,ax,bx,cx),max(r,ax,bx,cx)
         t,b=min(t,ay,by,cy),max(b,ay,by,cy)
         local q=out[n]
