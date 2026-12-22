@@ -1,7 +1,7 @@
 -- The interface: text, panels, the display during play and every window.
 local ffi=require 'ffi'
 local D,X,World,G,M,R,F,Sky=require 'defs',require 'data',require 'world',require 'game',require 'deeds',require 'render',require 'folio',require 'sky'
-local A=require 'atlas'
+local A,Meter=require 'atlas',require 'meter'
 local U={stack={},pad=false,w=320,h=240}
 local g=love.graphics
 local floor,ceil,min,max,sin,abs=math.floor,math.ceil,math.min,math.max,math.sin,math.abs
@@ -245,7 +245,7 @@ make.menu=function(tab)
       return l
     end
     local A=U.audio
-    return {{text='Save now',id='save'},{text='How to play',id='help'},{text='Sound',right=floor(A.volume*10+.5)..'',id='sound'},{text='Music',right=floor(A.music*10+.5)..'',id='music'},{text='Frame rate',right=U.slow and '30, saves power' or '60',id='rate'},{text='World map',id='map'},{text='Save and return to title',id='title'},{text='Save and quit',id='quit'}}
+    return {{text='Save now',id='save'},{text='How to play',id='help'},{text='Sound',right=floor(A.volume*10+.5)..'',id='sound'},{text='Music',right=floor(A.music*10+.5)..'',id='music'},{text='Frame rate',right=U.slow and '30, saves power' or '60',id='rate'},{text='Frame meter',right=Meter.on and 'On' or 'Off',id='meter'},{text='World map',id='map'},{text='Save and return to title',id='title'},{text='Save and quit',id='quit'}}
   end
   w.detail=function(r)
     local h=G.hero
@@ -268,6 +268,7 @@ make.menu=function(tab)
     if r.rumour then local l={} local day=floor(G.clock/G.DAY) for i=0,3 do l[#l+1]={X.rumours[(day*3+i)%#X.rumours+1]} end return l end
     if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
     if r.log then local l={} for i=max(1,#G.log-12),#G.log do l[#l+1]={G.log[i][1],G.log[i][3]} end return l end
+    if r.id=='meter' then return {{'Frame meter',gold},{'Shows the speed in a corner.'},{'Frame: ms from picture to picture'},{'Work: ms that the game needs'},{'Late: late frames of the last 600'},{'Other numbers: load of a frame'}} end
     return {{'Thornkeep',gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{G.where or ''}}
   end
   w.hints=function(r)
@@ -292,6 +293,7 @@ make.menu=function(tab)
     elseif w.tab==6 and r.quest and b=='x' then M.drop(r.quest)
     elseif w.tab==7 and b=='a' then
       if r.id=='rate' then U.slow=not U.slow U.pace() U.saveOptions() G.sound('select')
+      elseif r.id=='meter' then Meter.turn(not Meter.on) U.saveOptions() G.sound('select')
       elseif r.id=='save' then G.say(M.save() and 'The realm is saved.' or 'The save failed.','ffda48') G.sound('rank')
       elseif r.id=='map' then U.open('map') elseif r.id=='help' then U.open('help') elseif r.id=='title' then M.save() U.stack={} U.toTitle() elseif r.id=='quit' then love.event.quit()
       else local A=U.audio local k=r.id=='sound' and 'volume' or 'music' A[k]=floor(((A[k]*10+1.5)%11))/10 U.saveOptions() G.sound('select') end
@@ -865,6 +867,7 @@ function U.hud()
     g.push() g.scale(2) text(G.where,U.w/4,27,'ffe8a0','c',a) g.pop()
   end
   if h.shade and #U.stack==0 then text('You are a shade. Seek an altar or a healer.',U.w/2,30,'b8c8e8','c') end
+  if Meter.on then Meter.draw(U,font) end
 end
 U.make=make
 U.kit={rgb=rgb,color=color,width=width,text=text,dark=dark,fit=fit,wrap=wrap,icon=icon,panel=panel,hint=hint,bar=bar,itemRows=itemRows,itemDetail=itemDetail}

@@ -85,7 +85,7 @@ do
   for id,item in pairs(X.items) do check('item icon '..id,icons[item.icon]) end
   for _,spell in ipairs(X.spells) do check('spell icon '..spell.id,icons['i_s_'..spell.id]) end
 end
--- Every figure has a look, and every pose gives shapes with numbers inside a sane box.
+-- Every figure has a look, and every pose gives shapes with numbers inside the largest picture.
 local ffi=require 'ffi'
 local rig=require 'rig'
 local shapes=ffi.new('tk_shape[?]',4096)
@@ -94,7 +94,7 @@ G.look=function(name) looks[name]=looks[name] or models.look(cast[name].model,ca
 local function sound(look,pose,angle)
   local n=models.trace(look,angle or 0,pose,shapes,0)
   local x0,y0,x1,y1=rig.bounds()
-  return n>0 and n<=look.shapes and x1>x0 and y1>y0 and x1-x0<700 and y1-y0<500 and x0>-400 and y0>-400
+  return n>0 and n<=look.shapes and x1>x0 and y1>y0 and x1-x0<=1020 and y1-y0<=508 and x0>-1020 and y0>-508
 end
 local function rest() return {step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false} end
 for _,c in ipairs(cast) do
@@ -486,5 +486,8 @@ local b=P.buildings[house.build] check('the maps draw the house again',listed>=(
 World.load(worldData)
 check('new realm clears the house',World.build[site]==0 and World.floor[site]==0 and World.mapVersion~=version)
 -- The content packs test their own rules.
-dofile('scripts/thornkeep/packs.lua')('test',{G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,hero=function() return h end})
+local kit={G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,limits={},dense={},hero=function() return h end}
+dofile('scripts/thornkeep/packs.lua')('test',kit)
+-- The limits for the speed of the handheld come last, because they load the renderer. A pack can set limits for its own looks.
+dofile('scripts/thornkeep/limits.lua')(kit)
 print(('thornkeep: %d checks passed'):format(passed))

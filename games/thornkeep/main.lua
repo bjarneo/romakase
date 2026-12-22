@@ -2,7 +2,7 @@
 local g=love.graphics
 local fs=love.filesystem
 local D,X,World=require 'defs',require 'data',require 'world'
-local R,G,M,H,A,U,F,Motion,Stage
+local R,G,M,H,A,U,F,Motion,Stage,Meter
 local floor,min,max,abs,sin=math.floor,math.min,math.max,math.abs,math.sin
 local LAND=D.LAND
 local mode='title'
@@ -422,9 +422,10 @@ function love.load()
   U.audio=A
   A.start()
   U.toTitle=buildTitle
-  U.saveOptions=function() fs.write('options.txt',A.volume..' '..A.music..' '..(U.slow and 30 or 60)) end
-  local a,b,c=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*)')
-  if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' end
+  Meter=require 'meter'
+  U.saveOptions=function() fs.write('options.txt',A.volume..' '..A.music..' '..(U.slow and 30 or 60)..' '..(Meter.on and 1 or 0)) end
+  local a,b,c,d=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*) ?(%d*)')
+  if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' Meter.turn(d=='1') end
   U.load()
   F=require 'folio'
   love.mouse.setVisible(false)
@@ -458,6 +459,7 @@ local function pace()
   if flags.vsync~=0 and flags.vsync~=n then love.window.setVSync(n) end
   interval,deadline=1/min(target,rate/n),nil
   synced=n==1 and flags.vsync~=0 and math.abs(rate*interval-1)<.02 and wayland()
+  return interval
 end
 local rested,busy,locked,lag=0,0,false,0
 function love.run()
@@ -495,6 +497,7 @@ function love.run()
       -- The longest work of the last frames. One long frame counts for about a second.
       busy=max(ready-started,busy*.98)
       Stage.share(busy/interval)
+      local before=locked
       locked=synced and pause==0 and shown-ready>.001
       if locked then
         -- The display took this picture just now. Start the next frame late, so that it sees the newest input.
@@ -504,6 +507,8 @@ function love.run()
         if not deadline or started-deadline>interval*.25 then deadline=started end
         deadline=deadline+interval
       end
+      -- A display that sets the pace took the picture just now. On other displays, a picture that is ready early still fills its frame.
+      Meter.frame((locked or before) and shown or max(shown,deadline),ready-started,pause==0 and interval)
       rest(deadline-love.timer.getTime())
     else
       deadline,locked=nil,false
@@ -614,3 +619,5 @@ function love.draw()
   g.pop()
   g.setShader()
 end
+-- Fixed scenes measure the speed of the game. Normal play never loads this file.
+if (os.getenv 'THORNKEEP_TRIAL' or '')~='' then require 'trial' end

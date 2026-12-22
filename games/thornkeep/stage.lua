@@ -12,7 +12,7 @@ local MAXCELLS=255
 T.PAGE,T.MAXCELLS=PAGE,MAXCELLS
 T.most=950                  -- The most shapes for one frame, apart from the hero and new figures.
 T.budget=T.most
-T.stats={cells=0,shapes=0}
+T.stats={cells=0,shapes=0,pixels=0}
 
 local solidCode=[[
 varying highp vec4 A;
@@ -328,6 +328,7 @@ local function finish()
     g.pop()
   else for i=1,jobCount do sketch(jobs[i]) end end
   T.stats.cells,T.stats.shapes=T.stats.cells+jobCount,T.stats.shapes+shapeCount
+  for i=1,jobCount do T.stats.pixels=T.stats.pixels+jobs[i].w*jobs[i].h end
   jobCount,shapeCount=0,0
 end
 -- Trace one figure and queue its cell.

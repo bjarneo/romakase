@@ -71,6 +71,11 @@ Thornkeep is an open realm seen from above. Move with the arrows, the D-pad or t
 Hold the action button to keep fighting, mining or felling. The menu stops the game.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
+The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
+
+- `Frame` is the time from one picture to the next in ms, and `Work` is the time that the game needs for a picture.
+- `Late` counts the late frames of the last 600. A late frame takes more than 1.25 times its normal time.
+- `Quads` counts the parts of the scene, `Pictures` counts the figures that get a new picture, and `Shapes` counts the parts of these figures. These three numbers are for one frame.
 
 Two scripts generate the art and the map. The art script needs ImageMagick.
 
@@ -96,3 +101,23 @@ The sun is up for 16 hours in summer and for 10 hours in winter. The weather of 
 On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
 `main.lua` collects garbage and prepares new figures in the time that a frame leaves free.
 On Wayland, `love.run` starts each frame a fixed time before the display takes the picture. This keeps the time between a press and its picture short.
+
+Trial scenes measure the speed of the game. Each run of a scene shows the same frames, so you can compare two versions of the game.
+
+```sh
+./scripts/measure-thornkeep.sh town raid                 # On this computer, without a window
+./scripts/measure-thornkeep.sh romakase@romakase.local   # All scenes on a device
+```
+
+The script prints the frame times, the late frames, the work of each part of the game, the load of a frame and the broken limits.
+When other programs use more than 10 percent of the processor, the script says that the times do not count. Measure again when the computer is quiet.
+On a device, it copies the game to a new folder in `/tmp` and uses a save folder of its own. It does not change the installed game or the saves.
+To compare with an older run, set `AGAINST` to its folder. A low clock of the processor makes all times longer.
+The script names the scenes that do not compare for this reason. `./scripts/measure-thornkeep.sh --help` shows all settings.
+
+`trial.lua` holds the scenes. A content pack adds a scene with a function `trial(T)`. Normal play never loads this file.
+
+The rules test also checks the limits for the speed: the shapes and the picture of each figure in each movement, and the quads of one frame.
+`scripts/thornkeep/limits.lua` holds these limits. It also lists the figures that are above them, so that these figures cannot grow.
+The test of a content pack can set a limit for its own figures in `kit.limits`.
+A function in `kit.dense` adds what the pack shows at once in a fight, so that the test counts these quads too.

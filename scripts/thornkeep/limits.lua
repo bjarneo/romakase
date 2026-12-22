@@ -1,0 +1,262 @@
+-- The limits for the speed of the handheld: the shapes and the picture of each figure, and the quads of one frame.
+-- The rules test runs this file last. It prints the largest figures and the densest places of the map.
+local ffi=require 'ffi'
+local models,rig,motion,cast,hero=require 'models',require 'rig',require 'motion',require 'cast',require 'hero'
+local floor,max,min,abs,sqrt,pi=math.floor,math.max,math.min,math.abs,math.sqrt,math.pi
+-- The most shapes of a figure. People and creatures of size 1 or 2 come in groups. A creature of size 3 or 4 is strong.
+-- A boss is a lord, a creature with the field boss, or a creature of size 5. The hero has one limit on foot and on a mount.
+local GROUP,STRONG,BOSS,HERO=90,140,260,340
+-- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
+local own={noble=174,orc_shaman=166,warden=164,lich=161,adept=157,saddled=146,keeper=146,merchant=145,wolf=132,frost_wolf=132,guard=129,weaver=127,
+  knight=126,healer=120,banker=119,huntress=118,mage=111,bandit=103,ranger=100}
+-- Two drakes rarely come together, so they can have more shapes than other strong creatures.
+-- A pack can set a limit for its own looks too. Its test writes kit.limits.hydra=260.
+local agreed={drake=150,frost_drake=150}
+-- The page of stage.lua has room for 1024 by 512 pixels, and a picture has a border. The depth counts from the middle to both sides.
+local WIDE,HIGH,DEEP=1020,508,250
+-- The most quads of one frame for each view.
+local views={{w=320,h=240,most=2200},{w=360,h=360,most=3000}}
+local ROWS=12                -- The rows of the table.
+
+-- Movements ----------------------------------------------------------------------
+local function go(speed) return function(e,dt) e.x=e.x+speed*dt end end
+local function strike(e,dt)
+  if e.hero then e.swingT=e.swingT or 1.1 e.swingAt=(e.swingAt or e.swingT*motion.contact)-dt
+  else e.wind=(e.wind or e.def.time*motion.wind)-dt if e.wind<=0 then e.wind,e.def=nil,{time=1e9} end end
+end
+-- The name, the seconds before the first picture, the seconds between two pictures, their number, and the change of the figure in each step.
+local plays={
+  {'rest',.5,.8,2},{'walk',.4,.15,5,go(1.7)},{'run',.4,.12,5,go(4.6)},{'gallop',.4,.1,5,go(8)},
+  {'blow',.1,.08,10,strike},{'fall',.1,.15,4,function(e,dt) e.body,e.age=true,(e.age or 0)+dt end},
+  {'sneak',.3,.2,2,function(e,dt) e.sneak,e.x=true,e.x+.02 end},
+  {'fly',.5,.1,5,function(e) e.air=60 end},{'glide',.6,.1,1,function(e) e.air,e.glide,e.bank=60,1,0 end},{'bank',.6,.1,1,function(e) e.air,e.glide,e.bank=60,.8,1 end}}
+-- A movement of a body plan. at is the moment of its blow, and air tells whether the figure flies.
+local function act(name,at,air)
+  return {(air and 'fly:' or '')..name,.1,.15,6,function(e,dt)
+    e.air=air and 60 or nil
+    e.poseId,e.poseT,e.poseAt=name,1,at
+    e.pose=max(0,(e.pose or 1)-dt)
+  end}
+end
+local function hold(name) return {'hold:'..name,.5,0,1,function(e) e.hold=name end} end
+local out=ffi.new('tk_shape[?]',4096)
+local pictures=0
+-- Add the pictures of one pose to the record q. first is the first of the 8 sides, and step leads to the next one.
+local function measure(q,look,pose,name,first,step)
+  for i=first,7,step do
+    local n=models.trace(look,i*pi/4,pose,out,0)
+    local x0,y0,x1,y1=rig.bounds()
+    local w,h=x1-x0,y1-y0
+    -- A figure can hide for a moment, for example below the water. It has no picture then.
+    if n>0 then
+      if w*h>q.w*q.h then q.part=name end
+      q.w,q.h=max(q.w,w),max(q.h,h)
+      local deep,sum=q.deep,w+h
+      for k=0,n-1 do
+        local s=out[k]
+        local kind=floor(s.a/32)
+        local z=kind==0 and max(abs(s.az),abs(s.bz),s.az+s.aw,s.bz+s.bw) or kind==1 and abs(s.az)+sqrt(s.cy) or kind==2 and max(abs(s.bz),abs(s.bw),abs(s.cy)) or kind==3 and abs(s.bx) or 0
+        sum=sum+s.ax+s.ay+s.az+s.bx+s.by+z
+        if z>deep then deep=z end
+      end
+      q.deep=deep
+      -- One wrong number makes the whole sum wrong.
+      if not (w>0 and h>0 and abs(sum)<1e9) then q.broken=q.broken or name end
+    end
+    pictures=pictures+1
+  end
+end
+-- Play a movement with the rules of motion.lua and measure its pictures.
+local STEP=1/60
+local function play(q,look,o,p)
+  local e={x=0,y=0,z=0,fx=1,fy=0,cool=0}
+  for k,v in pairs(o) do e[k]=v end
+  local now,change=0,p[5]
+  local function step() now=now+STEP if change then change(e,STEP) end return motion.update(e,look,now,64) end
+  motion.update(e,look,0,64)
+  for _=1,p[2]/STEP do step() end
+  for i=1,p[4] do
+    if i>1 then for _=1,p[3]/STEP do step() end end
+    -- A small figure is far from the limits, so each pose shows only 4 of its sides, in turn. This halves the time of the test.
+    local small=p[4]>1 and q.w*2<WIDE and q.h*2<HIGH and q.deep*2<DEEP
+    measure(q,look,step().pose,p[1],small and i%2 or 0,small and 2 or 1)
+  end
+end
+local function film(name,look,most,o,only)
+  local q={name=name,shapes=look.shapes,class=most,most=own[name] or most,w=0,h=0,deep=0,part='-'}
+  if only then play(q,look,o,only) return q end
+  for _,p in ipairs(plays) do play(q,look,o,p) end
+  for _,id in ipairs(look.acts) do
+    play(q,look,o,act(id,.5)) play(q,look,o,act(id)) play(q,look,o,hold(id))
+    if o.def.fly then play(q,look,o,act(id,.5,true)) end
+  end
+  return q
+end
+
+-- Figures ------------------------------------------------------------------------
+-- Find the limit of each look. A look with more than one use gets the lowest limit. A look without a use can be a part of a boss.
+-- def holds the time of a blow and tells whether the creature flies.
+local function limits(X,P,given)
+  local most,def={},{}
+  local function add(look,n) most[look]=min(most[look] or n,n) end
+  for id,c in pairs(X.creatures) do
+    local size=c.size or 2
+    add(c.look,(c.lord or c.boss or size>4) and BOSS or size>2 and STRONG or GROUP)
+    -- The names have no order, so the first one in the alphabet gives the time of the blow.
+    if not def[c.look] or tostring(id)<def[c.look].id then def[c.look]={id=tostring(id),time=c.time or 1.2,fly=c.fly} end
+  end
+  for _,p in ipairs(P.people) do add(p.look,GROUP) end
+  for _,o in pairs(cast.mounts) do for _,c in ipairs(cast) do if c.o==o and not most[c.name] then add(c.name,STRONG) end end end
+  for _,c in ipairs(cast) do local k=c.name most[k]=given[k] or agreed[k] or most[k] or BOSS end
+  return most,def
+end
+-- Return the hero with the gear that has the most shapes. A weapon for two hands leaves no hand for a shield.
+local function heaviest(X)
+  local h={hero=true,style={skin=1,cut=5,hair=3,shirt=2},gear={},def={time=1.2}}
+  local function shapes() return models.look('human',hero.options(h)).shapes end
+  local function fill(slot,test)
+    local best,n
+    for id,d in pairs(X.items) do if d.slot==slot and (not test or test(d)) then
+      h.gear[slot]={id=id,mat='ember',n=1,marks={fire=10}}
+      local k=shapes()
+      if not n or k>n or k==n and id<best.id then best,n=h.gear[slot],k end
+    end end
+    h.gear[slot]=best
+  end
+  local slots={}
+  for _,d in pairs(X.items) do if d.slot and d.slot~='weapon' and d.slot~='shield' and not slots[d.slot] then slots[d.slot]=true slots[#slots+1]=d.slot end end
+  table.sort(slots)
+  for _,slot in ipairs(slots) do fill(slot) end
+  for cut=1,#hero.cuts do local old=h.style.cut local n=shapes() h.style.cut=cut if shapes()<=n then h.style.cut=old end end
+  fill('weapon',function(d) return d.hands==2 end)
+  local two,n=h.gear.weapon,shapes()
+  fill('weapon',function(d) return d.hands~=2 end) fill('shield')
+  if shapes()<n then h.gear.weapon,h.gear.shield=two,nil end
+  return h
+end
+local function figures(X,P,given)
+  local list={}
+  local most,def=limits(X,P,given)
+  for _,c in ipairs(cast) do list[#list+1]=film(c.name,models.look(c.model,c.o),most[c.name],{def=def[c.name] or {time=1.2}}) end
+  local h=heaviest(X)
+  list[#list+1]=film('hero',models.look('human',hero.options(h)),HERO,h)
+  for i,m in ipairs(X.mounts) do list[#list+1]=film('hero on '..m.id,models.look('human',hero.options(h,i)),HERO,h) end
+  -- The longest weapon gives the largest picture, so the hero strikes with each one.
+  local bare={hero=true,style=h.style,gear={},def=h.def}
+  local q
+  for id,d in pairs(X.items) do if d.slot=='weapon' then
+    bare.gear.weapon={id=id,mat='ember',n=1}
+    local r=film('hero with '..id,models.look('human',hero.options(bare)),HERO,bare,plays[5])
+    if not q or r.w*r.h>q.w*q.h or r.w*r.h==q.w*q.h and r.name<q.name then q=r end
+  end end
+  list[#list+1]=q
+  return list
+end
+
+-- Quads ---------------------------------------------------------------------------
+-- The renderer needs LÖVE only to load its pictures and to draw. A stand-in lets it collect the quads of a frame here.
+-- made keeps the memory of the renderer and the sizes of its buffers.
+local function renderer(made)
+  local thing
+  thing=setmetatable({},{__index=function() return function() return thing end end})
+  local function bytes(n) local b=ffi.new('uint8_t[?]',type(n)=='number' and n or #n) made[#made+1]=b return {getFFIPointer=function() return b end} end
+  local graphics={getSupported=function() return {instancing=true} end,getSystemLimits=function() return {multicanvas=4} end,
+    newMesh=function(n) if type(n)=='number' then made.sizes[n/4]=true end return thing end}
+  local before=love
+  love={graphics=setmetatable(graphics,{__index=function() return function() return thing end end}),data={newByteData=bytes},image={newImageData=function() return thing end}}
+  for _,name in ipairs{'render','stage','meter'} do package.loaded[name]=nil end
+  local R,Meter=require 'render',require 'meter'
+  R.load() R.prepare()
+  love=before
+  return R,Meter
+end
+-- Find the views with the most quads: a storm, a crowd of 38 figures with rings and bars, and the most particles that the game shows.
+-- A pack can add what else a fight shows at once. Its test puts a function(scene,x,y) into the list kit.dense. x and y are the place of the hero.
+local function density(R,World,D,dense)
+  local W,H,LAND=D.W,D.H,D.LAND
+  local storm=require('sky').kinds.storm
+  local list,particles={},{}
+  for i=1,38 do list[i]={sprite=R.sprites.i_gold,shadow=2,bar=.5,ring={255,90,90}} end
+  for i=1,220 do particles[i]={z=10,r=255,g=255,b=255} end
+  local scene={list=list,count=#list,particles=particles,lights={},ambient={1,1,1},lampPower=.95,time=3.3}
+  local function look(x,y)
+    local i=y*W+x
+    if World.block[i]>0 then return end
+    local a,b,open=x+.5,y+.5,y<LAND
+    local z=World.z(a,b)
+    scene.x,scene.y,scene.camx,scene.camy,scene.inside=a,b,(a-b)*16,(a+b)*8-z-14,World.build[i]
+    scene.weather,scene.weatherPower,scene.wind=open and storm.fall or nil,storm.power,open and storm.wind or .3
+    for k,e in ipairs(list) do local d=(k-20)*.2 e.x,e.y,e.z=a+d,b+d,z e.depth=e.x+e.y end
+    for k,p in ipairs(particles) do p.x,p.y=a+(k%15-7)*.2,b+(k%11-5)*.2 end
+    for _,add in ipairs(dense) do add(scene,a,b) end
+    R.draw(scene,true)
+    return {n=R.stats.quads,x=x,y=y}
+  end
+  -- The large view finds the dense places. A search with small steps around them follows for each view.
+  R.resize(views[2].w,views[2].h)
+  local places={}
+  for y=6,H-6,16 do for x=6,W-6,16 do places[#places+1]=look(x,y) end end
+  table.sort(places,function(a,b) if a.n~=b.n then return a.n>b.n end return a.y*W+a.x<b.y*W+b.x end)
+  for _,v in ipairs(views) do
+    R.resize(v.w,v.h)
+    v.best={n=0}
+    for i=1,min(8,#places) do local p=places[i]
+      for y=max(1,p.y-8),min(H-2,p.y+8),4 do for x=max(1,p.x-8),min(W-2,p.x+8),4 do local q=look(x,y) if q and q.n>v.best.n then v.best=q end end end
+    end
+  end
+  return #places
+end
+
+return function(kit)
+  local check=kit.check
+  local list=figures(kit.X,kit.P,kit.limits)
+  table.sort(list,function(a,b) if a.shapes~=b.shapes then return a.shapes>b.shapes end return a.name<b.name end)
+  print(('%-22s %6s  %6s %6s %6s %6s  %s'):format('largest figures','shapes','limit','width','height','depth','largest picture'))
+  local wide,high,deep=list[1],list[1],list[1]
+  for i,q in ipairs(list) do
+    if i<=ROWS then print(('%-22s %6d  %6d %6d %6d %6d  %s'):format(q.name,q.shapes,q.most,q.w,q.h,q.deep,q.part)) end
+    if q.w>wide.w then wide=q end if q.h>high.h then high=q end if q.deep>deep.deep then deep=q end
+  end
+  print(('widest %s %d of %d, highest %s %d of %d, deepest %s %d of %d, %d pictures of %d figures'):format(wide.name,wide.w,WIDE,high.name,high.h,HIGH,deep.name,deep.deep,DEEP,pictures,#list))
+  -- Collect all faults first, so that one run shows each figure that needs work.
+  local faults,rows,fewer,done={},{},{},{}
+  for _,q in ipairs(list) do
+    if q.shapes>q.most then faults[#faults+1]=('%s has %d shapes, and its limit is %d'):format(q.name,q.shapes,q.most) rows[#rows+1]=q.name..'='..q.shapes end
+    if q.broken or q.w==0 then faults[#faults+1]=('%s has no picture in the movement %s'):format(q.name,q.broken or 'rest') end
+    if q.w>WIDE or q.h>HIGH or q.deep>DEEP then faults[#faults+1]=('the picture of %s in the movement %s has %d by %d pixels and a depth of %d'):format(q.name,q.part,q.w,q.h,q.deep) end
+    if own[q.name] and q.shapes<=q.class then done[#done+1]=q.name
+    elseif q.shapes<q.most and own[q.name] then fewer[#fewer+1]=q.name..'='..q.shapes end
+  end
+  if #done>0 then print('remove from the list own of scripts/thornkeep/limits.lua, because these figures are now below the limit: '..table.concat(done,' ')) end
+  if #fewer>0 then print('write the new, lower numbers to the list own of scripts/thornkeep/limits.lua: '..table.concat(fewer,',')) end
+  if #rows>0 then faults[#faults+1]='with a good reason, write these numbers to the list own of scripts/thornkeep/limits.lua: '..table.concat(rows,',') end
+  check('limits of the figures',#faults==0,'\n  '..table.concat(faults,'\n  ')..'\n')
+  for _,q in ipairs(list) do check('limit of '..q.name,q.shapes<=q.most) end
+  for _,t in ipairs{own,agreed,kit.limits} do for name in pairs(t) do check('a figure for the limit of '..name,cast[name]) end end
+  for name,n in pairs(kit.limits) do check('limit of a pack',n<=BOSS,name..' '..n) end
+
+  local made={sizes={}}
+  local R,Meter=renderer(made)
+  check('places on the map',density(R,kit.World,kit.D,kit.dense)>300)
+  for _,v in ipairs(views) do
+    print(('most quads at %dx%d: %d of %d at %d,%d in %s'):format(v.w,v.h,v.best.n,v.most,v.best.x,v.best.y,(kit.World.regionName(v.best.x,v.best.y))))
+    check(('quads at %dx%d'):format(v.w,v.h),v.best.n<=v.most,v.best.n..' of '..v.most)
+    -- LÖVE sends a whole buffer at each change. A frame below the limit then costs one buffer that is not much larger.
+    local fits for n in pairs(made.sizes) do if n>=v.most and n<=v.most*1.1 then fits=true end end
+    check(('a buffer for %d quads'):format(v.most),fits)
+  end
+
+  -- The frame meter counts the late frames of the last 600 frames. A window stops the count.
+  local t=0
+  local function frames(n,k) for _=1,n do t=t+k/60 Meter.frame(t,.004,1/60) end end
+  frames(20,2) check('the meter is off',Meter.late==0)
+  Meter.turn(true) Meter.draw({w=320,color=function() end})
+  frames(100,1) check('frames on time',Meter.late==0)
+  frames(3,2) frames(100,1) check('late frames',Meter.late==3,Meter.late)
+  Meter.frame(t,.004,false) t=t+5 frames(2,1) check('a window is not a late frame',Meter.late==3,Meter.late)
+  Meter.draw({w=320,color=function() end})
+  frames(600,1) check('old frames leave the meter',Meter.late==0,Meter.late)
+  -- The meter rounds the time of this frame to the limit. The frame must not stay in the count.
+  frames(1,Meter.LATE+1e-9) frames(600,1) check('a frame at the limit leaves the meter',Meter.late==0,Meter.late)
+  frames(1,2) Meter.turn(true) check('a new count',Meter.late==0)
+end
