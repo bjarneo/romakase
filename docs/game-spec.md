@@ -23,6 +23,7 @@ To add a game manually, copy the archive to `/userdata/roms/romakase/`.
 Use `love.load`, `love.update` and `love.draw` for a standalone game. Use the LuaJIT syntax that LÖVE 11.5 supports.
 Set a unique `t.identity` in `conf.lua`. Store progress with `love.filesystem`.
 The launcher sets `XDG_DATA_HOME` to `/userdata/saves/romakase` for original games.
+The launcher draws the frame rate over the top right corner of the game when **Show FPS** is on. A game needs no code for it.
 The launcher shows its loading screen until the first picture of the game. Do slow work in `love.load`, before that picture.
 
 Lava Chicken uses its own renderer and physics. It keeps the `chicken` package name and save directory. Four games share `games/studio.lua` for graphics, sound, controls and progress.

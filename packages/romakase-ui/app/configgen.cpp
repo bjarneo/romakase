@@ -249,7 +249,17 @@ int launch_love_game(const std::string& system_id, const std::string& rom_path, 
         std::fprintf(stderr, "romakase-configgen: game not found: %s\n", rom_abs.c_str());
         return 1;
     }
+
+    // A .love game draws its own picture, so only show_fps applies to it. The game also starts when the
+    // settings have an error.
+    PlayerConfig cfg;
+    std::string err;
+    if (!resolve_player_config(system_id, rom_abs, cfg, err)) {
+        std::fprintf(stderr, "romakase-configgen: %s\n", err.c_str());
+        cfg = PlayerConfig{};
+    }
     if (dry_run) {
+        std::printf("show_fps = \"%s\"\n", cfg.show_fps ? "true" : "false");
         std::printf("# love %s\n", rom_abs.c_str());
         return 0;
     }
@@ -258,8 +268,21 @@ int launch_love_game(const std::string& system_id, const std::string& rom_path, 
     fs::create_directories(love_save, ec);
     setenv("XDG_DATA_HOME", love_save.c_str(), 1);
     setenv("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "1", 0);
-    const char* love_window = "/usr/lib/romakase/love-window.so"; // see love_window.cpp
-    if (env_or("ROMAKASE_DISPLAY", "") == "gamescope" && fs::exists(love_window, ec)) setenv("LD_PRELOAD", love_window, 1);
+
+    if (cfg.show_fps) {
+        const Scheme& scheme = all_schemes()[static_cast<size_t>(find_scheme_index(cfg.scheme_id))];
+        const auto hex = [](const Color& c) {
+            const auto part = [](float v) { return static_cast<unsigned>(std::lround(v * 255.0f)); };
+            return part(c.r) << 16 | part(c.g) << 8 | part(c.b);
+        };
+        char colors[24];
+        std::snprintf(colors, sizeof(colors), "%06x,%06x,%06x", hex(scheme.bg), hex(scheme.muted), hex(scheme.bright_fg));
+        setenv("ROMAKASE_LOVE_FPS", colors, 1);
+    }
+    const std::string hooks = env_or("ROMAKASE_LOVE_WINDOW", "/usr/lib/romakase/love-window.so"); // see love_window.cpp
+    if ((cfg.show_fps || env_or("ROMAKASE_DISPLAY", "") == "gamescope") && fs::exists(hooks, ec)) {
+        setenv("LD_PRELOAD", hooks.c_str(), 1);
+    }
     char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};
     execvp("love", argv);
     std::perror("romakase-configgen: exec love failed");
