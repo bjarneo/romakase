@@ -26,14 +26,16 @@ local function find(name)
     local def=X.creatures[name] or {}
     return M.look(c.model,c.o),{def={time=def.time or 1.2,fly=def.fly}}
   end
-  local h={hero=true,style={skin=1,cut=2,hair=3,shirt=2},gear={},def={time=1.2}}
+  local h,mount={hero=true,style={skin=1,cut=2,hair=3,shirt=2},gear={},def={time=1.2}},nil
   for _,q in ipairs(split(gear,'+')) do
     local id,mat=q:match('^([^.]+)%.?(.*)$')
-    if id=='mount' then for i,k in ipairs(X.mounts) do if k.id==mat then h.mount=i end end
+    if id=='mount' then mount=assert(Cast.mounts[mat],'No mount with the name '..mat)
     elseif id=='marks' then for _,it in pairs(h.gear) do if X.items[it.id].kind=='weapon' or X.items[it.id].slot=='shield' then it.marks={[mat]=X.mark[mat][4]} end end
     else local d=assert(X.items[id],'No item with the name '..id) h.gear[d.slot]={id=id,mat=mat~='' and mat or nil,n=1} end
   end
-  return M.look('human',H.options(h,h.mount)),h
+  local o=H.options(h)
+  o.mount=mount
+  return M.look('human',o),h
 end
 local function face(e,i) local a=i*pi/4 e.fx,e.fy=(cos(a)-sin(a))/math.sqrt(2),(cos(a)+sin(a))/math.sqrt(2) end
 -- Copy the pose, because the module uses the same table again.
@@ -71,6 +73,7 @@ local function film(name,row)
   elseif row=='fall' then e.body=true for k=0,n-1 do e.age=k/(n-1)*.6 for _=1,3 do step(1/60) end list[#list+1]=copy(e.figure) end
   elseif e.air and not air then
     e.glide,e.bank=row=='fly' and 0 or .8,row=='bank' and 1 or 0
+    if e.hero then e.lean=e.bank end
     for _=1,60 do step(1/60) end
     for _=1,n do for _=1,row=='fly' and floor(60/look.flap/n+.5) or 12 do step(1/60) end list[#list+1]=copy(e.figure) end
   elseif row:match('^hold:') then e.hold=row:sub(6) for _=1,n do for _=1,8 do step(1/60) end list[#list+1]=copy(e.figure) end

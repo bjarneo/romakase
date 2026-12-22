@@ -200,7 +200,9 @@ function M.update(e,look,now,detail)
   if up>0 or a.air>0 then
     a.air=up>0 and min(1,a.air+dt*4) or max(0,a.air-dt*4)
     local k=1-exp(-dt*6)
-    a.glide,a.bank=a.glide+((e.glide or 0)-a.glide)*k,a.bank+((e.bank or 0)-a.bank)*k
+    -- The field bank of the hero holds the things that he stores in a town, so his lean in a turn has the name lean.
+    local bank=e.hero and (e.lean or 0) or e.bank or 0
+    a.glide,a.bank=a.glide+((e.glide or 0)-a.glide)*k,a.bank+(bank-a.bank)*k
     a.step=(a.step+dt*look.flap*(1-a.glide))%1
   end
   local fly=look.model=='human' and e.def and e.def.fly and not e.body
@@ -286,10 +288,14 @@ function M.update(e,look,now,detail)
       p.trail=1
       for j=0,8 do p.past[j*3],p.past[j*3+1],p.past[j*3+2]=blow(max(a.at-a.cut,a.t-j*.008),a.at,a.up,a.cut,a.rest) end
     end
+    if a.act then p.u,p.k=a.u,a.k end
+    if a.air>0 then p.bank=a.bank end
     a.drawn=a.drawn+1
     a.key=-a.drawn
   else
     p.wind,p.hit,p.follow=w/14,h/14,f/14
+    -- Three steps to each side are visible in a turn. Without a movement the place of the fall is free for finer ones.
+    if a.air>0 and not a.act then fall=near(a.bank,15)+15 p.bank=(fall-15)/15 end
     -- The key uses all 53 bits of a number.
     a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
     if changed or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
