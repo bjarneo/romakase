@@ -95,8 +95,34 @@ jobs:
             out/update/romakase-release
             out/update/SHA256SUMS
 
+  build-h700-kernel:
+    name: Build the H700 kernel and U-Boot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the finished kernel
+        id: kernel
+        uses: actions/cache@v4
+        with:
+          path: h700-kernel.tar.zst
+          key: h700-kernel-${{ hashFiles('kernel/h700/**', 'scripts/build-h700-kernel.sh', 'config/pacman.conf') }}
+
+      - name: Build the kernel, the device trees and U-Boot
+        if: steps.kernel.outputs.cache-hit != 'true'
+        run: |
+          ./scripts/build-h700-kernel.sh
+          tar -C out/h700/kernel -cf - . | zstd -q -T0 -10 -o h700-kernel.tar.zst
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h700-kernel
+          retention-days: 2
+          path: h700-kernel.tar.zst
+
   build-h700:
     name: Build Anbernic H700 (ARM64)
+    needs: build-h700-kernel
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -114,11 +140,13 @@ jobs:
             [ -n "$ts" ] && find -L "$p" -exec touch -d "@$ts" {} + 2>/dev/null || true
           done
 
-      - name: Cache Arch Linux ARM base tarball
+      - name: Cache the locked Arch Linux ARM packages
         uses: actions/cache@v4
         with:
-          path: work/h700/cache
-          key: h700-alarm-base-v1
+          path: work/h700/packages
+          key: h700-packages-${{ hashFiles('config/h700/packages.lock') }}
+          restore-keys: |
+            h700-packages-
 
       - name: Cache H700 ARM64 local package repo
         uses: actions/cache@v4
@@ -128,24 +156,21 @@ jobs:
           restore-keys: |
             h700-repo-
 
-      - name: Download prebuilt H700 kernel and U-Boot bundle
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Download the kernel of the job build-h700-kernel
+        uses: actions/download-artifact@v4
+        with:
+          name: h700-kernel
+
+      - name: Install the kernel files
         run: |
-          command -v zstd >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
-          mkdir -p work/h700/rocknix-kernel /tmp/h700-kdl
-          gh release download h700-kernel --repo "${{ github.repository }}" -D /tmp/h700-kdl
-          (cd /tmp/h700-kdl && sha256sum -c rocknix-h700-kernel.tar.zst.sha256)
-          tar --zstd -xf /tmp/h700-kdl/rocknix-h700-kernel.tar.zst -C work/h700/rocknix-kernel
-          rm -rf /tmp/h700-kdl
+          mkdir -p out/h700/kernel
+          tar --zstd -xf h700-kernel.tar.zst -C out/h700/kernel
 
       - name: Build H700 base, repo, rootfs, and disk image
         env:
           H700_BOARD: ${{ inputs.h700_board || 'rg35xx-pro' }}
         run: |
-          H700_KERNEL_DIR="$PWD/work/h700/rocknix-kernel" \
-          UBOOT_BIN="$PWD/work/h700/rocknix-kernel/u-boot-sunxi-with-spl.bin" \
-          ./scripts/build-h700.sh base repo uboot rootfs image
+          ./scripts/build-h700.sh
           rm -f out/h700/romakase-h700.img
           (cd out/h700 && sha256sum -c romakase-h700.img.zst.sha256)
           (cd out/h700/update && sha256sum -c SHA256SUMS)

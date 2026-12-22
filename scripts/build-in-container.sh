@@ -11,6 +11,7 @@
 #   ENGINE   docker | podman (default: docker if available)
 #   FORCE=1  passed through to build-repo.sh
 #   ROMAKASE_VERSION  passed through to build-rootfs.sh
+#   SFS_LEVEL, IMG_LEVEL, NO_ZST  passed through to build-image.sh
 #
 set -euo pipefail
 
@@ -40,6 +41,7 @@ exec "$ENGINE" run --rm --privileged \
   -e FORCE="${FORCE:-0}" \
   -e ROMAKASE_VERSION="${ROMAKASE_VERSION:-}" \
   -e ROMAKASE_WORK=/work \
+  -e SFS_LEVEL -e IMG_LEVEL -e NO_ZST \
   -w /src "$IMAGE" bash -euo pipefail -c '
     echo "==> container: pinning pacman to archive snapshot $SNAPSHOT"
     echo "Server = https://archive.archlinux.org/repos/$SNAPSHOT/\$repo/os/\$arch" >/etc/pacman.d/mirrorlist

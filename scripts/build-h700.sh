@@ -5,6 +5,7 @@
 #
 # Produces:
 #   out/h700/repo/                    local aarch64 [romakase] pacman repo
+#   out/h700/kernel/                  kernel, modules, device trees and U-Boot
 #   out/h700/u-boot-sunxi-with-spl.bin  U-Boot + SPL + TF-A BL31 for sun50i_h616/H700
 #   out/h700/romakase-h700.sfs        read-only root (SquashFS, zstd)
 #   out/h700/romakase-h700.img        raw MBR SD card image (for dd / balenaEtcher)
@@ -16,15 +17,15 @@
 #   Partition 1  ROMAKASE  1536 MiB  FAT32  extlinux.conf, Image, initramfs, dtb.img, romakase.sfs
 #   Partition 2  SHARE      256 MiB  ext4   /userdata (grown on first boot)
 #
-# Usage: ./scripts/build-h700.sh [base] [repo] [uboot] [rootfs] [image]   (default: all)
+# Usage: ./scripts/build-h700.sh [kernel] [base] [repo] [uboot] [rootfs] [image]
+#        (default: all)
 #
 # Environment:
 #   ENGINE           docker | podman (default: docker if available)
 #   H700_BOARD       board ID from config/h700/boards.tsv (default: rg35xx-plus)
-#   H700_KERNEL_DIR  optional directory with custom H700 kernel (Image, dtbs/*.dtb, lib/modules/)
-#   UBOOT_BIN        optional prebuilt u-boot-sunxi-with-spl.bin (skips compiling U-Boot)
-#   UBOOT_TAG        mainline U-Boot git tag (default: v2025.04)
-#   TFA_TAG          ARM Trusted Firmware git tag (default: v2.12.0)
+#   H700_KERNEL_DIR  directory with another H700 kernel (Image, dtbs/*.dtb, lib/modules/,
+#                    u-boot-sunxi-with-spl.bin). The stage "kernel" then does nothing.
+#   UBOOT_BIN        another u-boot-sunxi-with-spl.bin
 #   FORCE=1          rebuild local packages even when up to date
 #   SFS_LEVEL        zstd level for SquashFS (default: 19)
 #   IMG_LEVEL        zstd level for .img.zst (default: 19)
@@ -39,16 +40,18 @@ OUT="$ROOT/out/h700"
 OUT_REPO="$OUT/repo"
 BOARDS_TSV="$ROOT/config/h700/boards.tsv"
 H700_BOARD="${H700_BOARD:-rg35xx-plus}"
-ALARM_URL="http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz"
-BASE_IMG="romakase-alarm-base:latest"
+PACKAGES="$ROOT/scripts/h700-packages.sh"
+# The build container holds the "build" packages of the lock, so its name follows the lock.
+BASE_IMG="romakase-h700-build:$(sha256sum "$ROOT/config/h700/packages.lock" | cut -c1-12)"
+WORK_VOL="${ROMAKASE_WORK_VOL:-romakase-h700-work}"
 X86_BUILDER_IMG="${ROMAKASE_BUILDER_IMAGE:-docker.io/library/archlinux:base-devel}"
-UBOOT_TAG="${UBOOT_TAG:-v2025.04}"
-TFA_TAG="${TFA_TAG:-v2.12.0}"
+CUSTOM_KERNEL="${H700_KERNEL_DIR:-}"
+KERNEL_DIR="${CUSTOM_KERNEL:-$OUT/kernel}"
 
 STAGES=("$@")
-((${#STAGES[@]})) || STAGES=(base repo uboot rootfs image)
+((${#STAGES[@]})) || STAGES=(kernel base repo uboot rootfs image)
 for s in "${STAGES[@]}"; do
-  case "$s" in base | repo | uboot | rootfs | image) ;; *) echo "unknown stage: $s" >&2; exit 1 ;; esac
+  case "$s" in kernel | base | repo | uboot | rootfs | image) ;; *) echo "unknown stage: $s" >&2; exit 1 ;; esac
 done
 
 log() { printf '\033[1;35m==> build-h700:\033[0m %s\n' "$*"; }
@@ -57,49 +60,60 @@ die() { printf '\033[1;31m==> build-h700:\033[0m %s\n' "$*" >&2; exit 1; }
 BOARD_DTB="$(awk -F'\t' -v b="$H700_BOARD" '$1 == b { print $2; exit }' "$BOARDS_TSV")"
 [[ -n "$BOARD_DTB" ]] || die "unknown H700_BOARD '$H700_BOARD' (see config/h700/boards.tsv)"
 
-mkdir -p "$WORK/cache" "$OUT" "$OUT_REPO"
+mkdir -p "$WORK" "$OUT" "$OUT_REPO"
 
-stage_base() {
-  if "$ENGINE" image inspect "$BASE_IMG" >/dev/null 2>&1 && [[ "${REBUILD_BASE:-0}" != 1 ]]; then
-    log "base image $BASE_IMG already imported"
+stage_kernel() {
+  if [[ -n "$CUSTOM_KERNEL" ]]; then
+    log "using the kernel in $CUSTOM_KERNEL"
     return 0
   fi
-  local tar="$WORK/cache/alarm.tar.gz"
-  if [[ ! -f "$tar" ]]; then
-    log "downloading ArchLinuxARM-aarch64-latest.tar.gz"
-    curl -fL --retry 5 --retry-delay 3 "$ALARM_URL" -o "$tar.part"
-    mv "$tar.part" "$tar"
+  ENGINE="$ENGINE" "$ROOT/scripts/build-h700-kernel.sh"
+}
+
+stage_base() {
+  "$PACKAGES" fetch
+  if "$ENGINE" image inspect "$BASE_IMG" >/dev/null 2>&1; then
+    log "$BASE_IMG is up to date"
+    return 0
   fi
-  log "importing $BASE_IMG (--platform linux/arm64)"
-  zcat "$tar" | "$ENGINE" import --platform linux/arm64 - "$BASE_IMG" >/dev/null
+  log "building $BASE_IMG from the locked packages"
+  local context file
+  context="$(mktemp -d "$WORK/base.XXXXXX")"
+  while read -r file; do ln "$WORK/packages/$file" "$context/"; done < <("$PACKAGES" list build)
+  # ADD unpacks each package. The build needs no pacman database, only these files.
+  "$ENGINE" build --quiet --platform linux/arm64 -t "$BASE_IMG" -f - "$context" <<'EOF' || { rm -rf "$context"; die "could not build $BASE_IMG"; }
+FROM scratch
+ADD *.pkg.tar.* /
+RUN rm -f /.BUILDINFO /.CHANGELOG /.INSTALL /.MTREE /.PKGINFO && ldconfig && update-ca-trust
+CMD ["/usr/bin/bash"]
+EOF
+  rm -rf "$context"
 }
 
 stage_repo() {
   log "building aarch64 local packages into out/h700/repo"
+  # Build all packages again when the libraries change.
+  local stamp="$OUT_REPO/.base"
+  [[ "$(cat "$stamp" 2>/dev/null)" == "$BASE_IMG" ]] || FORCE=1
   "$ENGINE" run --rm --platform linux/arm64 \
     -v "$ROOT:/src" \
-    -v romakase-h700-work:/work \
-    -v romakase-h700-pacman-cache:/var/cache/pacman/pkg \
+    -v "$WORK_VOL:/work" \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     -e FORCE="${FORCE:-0}" \
     -w /src "$BASE_IMG" bash -euo pipefail -c '
-      echo "Server = https://arm-stable-mirror.omarchy.org/\$arch/\$repo" >/etc/pacman.d/mirrorlist
-      grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
-      sed -i "s/^#\?ParallelDownloads.*/ParallelDownloads = 8/" /etc/pacman.conf
-      pacman-key --init >/dev/null 2>&1 || true
-      pacman-key --populate archlinuxarm >/dev/null 2>&1 || true
-      for p in $(pacman -Qq 2>/dev/null | grep -E "^(linux-aarch64|linux-firmware|mkinitcpio)" || true); do
-        pacman -Rdd --noconfirm "$p" >/dev/null 2>&1 || true
-      done
-      pacman -Syy --noconfirm archlinux-keyring archlinuxarm-keyring >/dev/null 2>&1 || true
-      pacman -Syu --noconfirm >/dev/null
-      pacman -S --noconfirm --needed \
-        base-devel cmake pkgconf git python python-yaml \
-        sdl2 extra/mesa freetype2 libarchive libwebp libpng libjpeg-turbo libsndfile \
-        minizip xxhash zlib >/dev/null
-
       id builder >/dev/null 2>&1 || useradd -m -u "$HOST_UID" -o builder
       mkdir -p /work/makepkg/build /work/makepkg/src /src/out/h700/repo
+
+      # Forget the packages that no longer exist in packages/. The image gets
+      # every package of this database.
+      REPO_DB=out/h700/repo/romakase.db.tar.zst
+      if [[ -f "$REPO_DB" ]]; then
+        mapfile -t known < <(tar -tf "$REPO_DB" | sed -n "s|-[^-]*-[^-]*/\$||p")
+        for name in "${known[@]}"; do
+          [[ -d "packages/$name" ]] || repo-remove --quiet "$REPO_DB" "$name"
+        done
+      fi
+
       chown -R builder /work/makepkg /src/out/h700/repo
 
       build_as_builder() {
@@ -134,65 +148,23 @@ stage_repo() {
       build_as_builder libretro-mupen64plus-next
       chown -R "$HOST_UID:$HOST_GID" /src/out/h700/repo
     '
+  echo "$BASE_IMG" >"$stamp"
 }
 
 stage_uboot() {
-  local target="$OUT/u-boot-sunxi-with-spl.bin"
-  if [[ -n "${UBOOT_BIN:-}" ]]; then
-    [[ -f "$UBOOT_BIN" ]] || die "UBOOT_BIN not found: $UBOOT_BIN"
-    log "using prebuilt U-Boot: $UBOOT_BIN"
-    cp "$UBOOT_BIN" "$target"
-    return 0
-  fi
-  if [[ -f "$target" && "${FORCE:-0}" != 1 ]]; then
-    log "u-boot-sunxi-with-spl.bin already built (set FORCE=1 to rebuild)"
-    return 0
-  fi
-
-  log "cross-compiling TF-A ($TFA_TAG, sun50i_h616) and U-Boot ($UBOOT_TAG, anbernic_rg35xx_h700_defconfig)"
-  "$ENGINE" run --rm \
-    -v "$ROOT:/src" \
-    -v romakase-h700-uboot:/uboot-work \
-    -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-    -e UBOOT_TAG="$UBOOT_TAG" -e TFA_TAG="$TFA_TAG" \
-    "$X86_BUILDER_IMG" bash -euo pipefail -c '
-      pacman -Syy --noconfirm >/dev/null
-      pacman -S --noconfirm --needed \
-        base-devel git bc dtc swig python python-setuptools python-pyelftools \
-        openssl gnutls aarch64-linux-gnu-gcc >/dev/null
-
-      mkdir -p /uboot-work
-      cd /uboot-work
-
-      if [[ ! -d trusted-firmware-a ]]; then
-        git clone --depth 1 --branch "$TFA_TAG" https://github.com/ARM-software/arm-trusted-firmware.git trusted-firmware-a
-      fi
-      make -C trusted-firmware-a -j"$(nproc)" \
-        CROSS_COMPILE=aarch64-linux-gnu- PLAT=sun50i_h616 DEBUG=0 bl31
-      BL31="/uboot-work/trusted-firmware-a/build/sun50i_h616/release/bl31.bin"
-
-      if [[ ! -d u-boot ]]; then
-        git clone --depth 1 --branch "$UBOOT_TAG" https://github.com/u-boot/u-boot.git u-boot
-      fi
-      make -C u-boot mrproper
-      make -C u-boot CROSS_COMPILE=aarch64-linux-gnu- anbernic_rg35xx_h700_defconfig
-      make -C u-boot -j"$(nproc)" CROSS_COMPILE=aarch64-linux-gnu- BL31="$BL31" u-boot-sunxi-with-spl.bin
-
-      install -Dm644 u-boot/u-boot-sunxi-with-spl.bin /src/out/h700/u-boot-sunxi-with-spl.bin
-      chown "$HOST_UID:$HOST_GID" /src/out/h700/u-boot-sunxi-with-spl.bin
-    '
+  local bin="${UBOOT_BIN:-$KERNEL_DIR/u-boot-sunxi-with-spl.bin}"
+  [[ -f "$bin" ]] || die "no U-Boot at $bin; run ./scripts/build-h700.sh kernel or set UBOOT_BIN"
+  cp "$bin" "$OUT/u-boot-sunxi-with-spl.bin"
 }
 
 stage_rootfs() {
   log "building aarch64 H700 rootfs"
   [[ -f "$OUT_REPO/romakase.db.tar.zst" ]] || die "local repo missing; run ./scripts/build-h700.sh repo first"
 
-  local kernel_mount=()
-  if [[ -n "${H700_KERNEL_DIR:-}" ]]; then
-    [[ -d "$H700_KERNEL_DIR" ]] || die "H700_KERNEL_DIR not found: $H700_KERNEL_DIR"
-    log "overlaying custom H700 kernel from $H700_KERNEL_DIR"
-    kernel_mount=(-v "$(realpath "$H700_KERNEL_DIR"):/custom-kernel:ro")
-  fi
+  local f
+  for f in Image dtbs lib/modules; do
+    [[ -e "$KERNEL_DIR/$f" ]] || die "no $f in $KERNEL_DIR; run ./scripts/build-h700.sh kernel first"
+  done
 
   local git_rev
   git_rev="$(git -C "$ROOT" -c safe.directory='*' describe --always --dirty 2>/dev/null || echo unknown)"
@@ -200,29 +172,22 @@ stage_rootfs() {
 
   "$ENGINE" run --rm --privileged --platform linux/arm64 \
     -v "$ROOT:/src" \
-    -v romakase-h700-work:/work \
-    -v romakase-h700-pacman-cache:/var/cache/pacman/pkg \
-    "${kernel_mount[@]}" \
+    -v "$WORK_VOL:/work" \
+    -v "$(realpath "$KERNEL_DIR"):/kernel:ro" \
     -e VERSION="$version" -e GIT_REV="$git_rev" \
     -w /src "$BASE_IMG" bash -euo pipefail -c '
-      echo "Server = https://arm-stable-mirror.omarchy.org/\$arch/\$repo" >/etc/pacman.d/mirrorlist
-      grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
-      sed -i "s/^#\?ParallelDownloads.*/ParallelDownloads = 8/" /etc/pacman.conf
-      pacman-key --init >/dev/null 2>&1 || true
-      pacman-key --populate archlinuxarm >/dev/null 2>&1 || true
-      pacman -Syy --noconfirm archlinux-keyring archlinuxarm-keyring >/dev/null 2>&1 || true
-      pacman -S --noconfirm --needed arch-install-scripts zstd >/dev/null
-
       ROOTFS=/work/rootfs
-      PACMAN_CONF=/work/pacman.conf
       rm -rf --one-file-system "$ROOTFS"
       mkdir -p "$ROOTFS"
 
-      sed "s|/ABS_PATH_TO_REPO|/src|" /src/config/h700/pacman.conf >"$PACMAN_CONF"
-      mapfile -t PACKAGES < <(sed -e "s/#.*//" /src/config/h700/packages.list | tr -s " \t" "\n" | sed "/^$/d")
-
-      echo "==> h700-rootfs: pacstrap (${#PACKAGES[@]} packages)"
-      pacstrap -C "$PACMAN_CONF" -c -G -M "$ROOTFS" "${PACKAGES[@]}"
+      # The files of the lock, and the packages from the stage "repo". No download.
+      mapfile -t files < <(
+        ./scripts/h700-packages.sh list image | sed "s|^|work/h700/packages/|"
+        tar -xOf out/h700/repo/romakase.db.tar.zst --wildcards "*/desc" |
+          sed -n "/^%FILENAME%\$/{n;s|^|out/h700/repo/|;p}"
+      )
+      echo "==> h700-rootfs: pacstrap (${#files[@]} packages)"
+      pacstrap -C config/h700/pacman.conf -c -G -M -U "$ROOTFS" "${files[@]}"
 
       echo "==> h700-rootfs: applying overlay-rootfs/ and overlay-h700/"
       tar -C /src/overlay-rootfs --owner=0 --group=0 --exclude=.keep -cf - . |
@@ -246,22 +211,13 @@ stage_rootfs() {
         done < <(find "$ROOTFS/usr/lib/firmware" -type l -name "*.zst" -print0)
       fi
 
-      # Optional custom H700 kernel (e.g. ROCKNIX mainline-track DE33/panel kernel)
-      if [[ -d /custom-kernel ]]; then
-        echo "==> h700-rootfs: installing custom H700 kernel from H700_KERNEL_DIR"
-        [[ -f /custom-kernel/Image ]] && install -Dm644 /custom-kernel/Image "$ROOTFS/boot/Image"
-        if [[ -d /custom-kernel/dtbs ]]; then
-          mkdir -p "$ROOTFS/boot/dtbs/allwinner"
-          cp -a /custom-kernel/dtbs/. "$ROOTFS/boot/dtbs/allwinner/"
-        fi
-        if [[ -d /custom-kernel/lib/modules ]]; then
-          rm -rf "$ROOTFS/usr/lib/modules"/*
-          cp -a /custom-kernel/lib/modules/. "$ROOTFS/usr/lib/modules/"
-        fi
-        if [[ -d /custom-kernel/lib/firmware ]]; then
-          mkdir -p "$ROOTFS/usr/lib/firmware"
-          cp -a /custom-kernel/lib/firmware/. "$ROOTFS/usr/lib/firmware/"
-        fi
+      echo "==> h700-rootfs: installing the H700 kernel"
+      install -Dm644 /kernel/Image "$ROOTFS/boot/Image"
+      mkdir -p "$ROOTFS/boot/dtbs/allwinner" "$ROOTFS/usr/lib/modules" "$ROOTFS/usr/lib/firmware"
+      cp -r /kernel/dtbs/. "$ROOTFS/boot/dtbs/allwinner/"
+      cp -r /kernel/lib/modules/. "$ROOTFS/usr/lib/modules/"
+      if [[ -d /kernel/lib/firmware ]]; then
+        cp -r /kernel/lib/firmware/. "$ROOTFS/usr/lib/firmware/"
       fi
 
       # Bundle early-boot panel and Wi-Fi firmware into initramfs when present
@@ -360,7 +316,6 @@ for d in /usr/lib/modules/*/; do
     "$d/kernel/drivers/usb/serial" \
     "$d/kernel/drivers/usb/gadget"/{function,legacy} \
     "$d/kernel/sound/firewire" \
-        mkinitcpio-generate-shutdown-ramfs.service \
     "$d/kernel/drivers/gpu/drm"/{amd,nouveau,radeon,etnaviv,freedreno,lima,mediatek,meson,mxsfb,pl111,rockchip,tegra,tidss,vc4,v3d,virtio,vmwgfx,qxl,bochs,cirrus,mgag200,ast,hisilicon,hyperv,udl,vkms,xen} \
     "$d/kernel/drivers/net"/{wwan,can,arcnet,fddi,hamradio,hippi,plip,ppp,slip,wan,dsa,bonding,team,vxlan,geneve,macsec,ieee802154} \
     "$d/kernel/drivers/net/wireless"/{intel,ath,mediatek,marvell,intersil,atmel,admtek,cisco,microchip,morsemicro,nxp,purelifi,quantenna,rsi,silabs,st,ti,virtual,zydas} \
@@ -416,6 +371,7 @@ CHROOT
         systemd-pcrmachine.service systemd-pcrproduct.service \
         systemd-pcrosseparator.service systemd-pcrnvdone.service \
         systemd-tpm2-setup.service systemd-tpm2-setup-early.service \
+        mkinitcpio-generate-shutdown-ramfs.service \
         remote-fs.target archlinux-keyring-wkd-sync.timer shadow.timer
       systemctl --root="$ROOTFS" --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
       : >"$ROOTFS/etc/machine-id"
@@ -446,32 +402,24 @@ stage_image() {
   log "assembling out/h700/romakase-h700.img (default board: $H700_BOARD -> $BOARD_DTB)"
   [[ -f "$OUT/u-boot-sunxi-with-spl.bin" ]] || die "missing out/h700/u-boot-sunxi-with-spl.bin; run ./scripts/build-h700.sh uboot first"
 
-  local img_builder="$X86_BUILDER_IMG"
-  local extra_docker_args=()
-  if [[ "$(uname -m)" == "aarch64" ]]; then
-    img_builder="$BASE_IMG"
-    extra_docker_args=(--platform linux/arm64 -v romakase-h700-pacman-cache:/var/cache/pacman/pkg)
-  fi
+  # An x86-64 computer assembles the image without emulation, with the tools of
+  # the PC snapshot. The aarch64 build container already has the tools.
+  local img_builder="$X86_BUILDER_IMG" platform=linux/amd64 snapshot
+  [[ "$(uname -m)" != "aarch64" ]] || { img_builder="$BASE_IMG"; platform=linux/arm64; }
+  snapshot="$(sed -nE 's|^Server = (https://archive.archlinux.org/repos/[0-9/]+)/.*|\1|p' "$ROOT/config/pacman.conf" | head -n1)"
 
-  "$ENGINE" run --rm --privileged \
-    "${extra_docker_args[@]}" \
+  "$ENGINE" run --rm --privileged --platform "$platform" -e SNAPSHOT="$snapshot" \
     -v "$ROOT:/src" \
-    -v romakase-h700-work:/work \
+    -v "$WORK_VOL:/work" \
     -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
     -e BOARD_DTB="$BOARD_DTB" -e H700_BOARD="$H700_BOARD" \
     -e SFS_LEVEL="${SFS_LEVEL:-19}" -e IMG_LEVEL="${IMG_LEVEL:-19}" \
     -e NO_ZST="${NO_ZST:-0}" \
     "$img_builder" bash -euo pipefail -c '
-      if [[ "$(uname -m)" == "aarch64" ]]; then
-        echo "Server = https://arm-stable-mirror.omarchy.org/\$arch/\$repo" >/etc/pacman.d/mirrorlist
-        grep -q "^DisableSandbox" /etc/pacman.conf || sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
-        pacman-key --init >/dev/null 2>&1 || true
-        pacman-key --populate archlinuxarm >/dev/null 2>&1 || true
-        pacman -Syy --noconfirm archlinux-keyring archlinuxarm-keyring >/dev/null 2>&1 || true
-      else
-        pacman -Syy --noconfirm >/dev/null
+      if [[ "$(uname -m)" == x86_64 ]]; then
+        echo "Server = $SNAPSHOT/\$repo/os/\$arch" >/etc/pacman.d/mirrorlist
+        pacman -Syy --noconfirm squashfs-tools dosfstools mtools >/dev/null
       fi
-      pacman -S --noconfirm --needed squashfs-tools dosfstools e2fsprogs util-linux mtools zstd >/dev/null
 
       ROOTFS=/work/rootfs
       OUT=/src/out/h700
@@ -518,7 +466,7 @@ stage_image() {
       # Copy all Anbernic H700 DTBs found in the kernel package
       DTB_SRC="$ROOTFS/boot/dtbs/allwinner"
       shopt -s nullglob
-      dtbs=("$DTB_SRC"/sun50i-h700-anbernic-*.dtb "$DTB_SRC"/sun50i-h616-*.dtb)
+      dtbs=("$DTB_SRC"/sun50i-h700-anbernic-*.dtb)
       shopt -u nullglob
       if ((${#dtbs[@]})); then
         cp "${dtbs[@]}" "$STAGE/boot/dtbs/"

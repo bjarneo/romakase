@@ -26,7 +26,7 @@ Each model uses a specific device tree blob in `config/h700/boards.tsv`.
 
 ## Build the SD card image
 
-You need Docker or Podman with `linux/arm64` emulation enabled on x86_64 hosts, or a native `aarch64` Linux host.
+You need an x86_64 computer with Docker or Podman and `linux/arm64` emulation. An `aarch64` computer works too when it can run `linux/amd64` containers, because the kernel compiles in an x86_64 container.
 
 1. Run the build script with your board ID:
 
@@ -34,15 +34,23 @@ You need Docker or Podman with `linux/arm64` emulation enabled on x86_64 hosts, 
 H700_BOARD=rg35xx-h ./scripts/build-h700.sh
 ```
 
-2. To use a custom patched H700 kernel such as a ROCKNIX mainline-track kernel with DE33 panel and rev6/v2 DTB support, pass `H700_KERNEL_DIR`:
+The first run compiles Linux 7.2, the device trees, Trusted Firmware-A and U-Boot from source. The result stays in `out/h700/kernel/`, and later runs use it again. [`kernel/h700/README.md`](../kernel/h700/README.md) lists the patches, their origin and their licences.
+
+2. To build only the kernel and U-Boot, run:
+
+```sh
+./scripts/build-h700-kernel.sh
+```
+
+3. To use another kernel, pass `H700_KERNEL_DIR`:
 
 ```sh
 H700_BOARD=rg40xx-h H700_KERNEL_DIR=/path/to/h700-kernel ./scripts/build-h700.sh
 ```
 
-`H700_KERNEL_DIR` expects `Image`, `dtbs/*.dtb`, `lib/modules/<kver>/`, and optional `lib/firmware/`. When `lib/firmware/panels/*.panel` or `lib/firmware/rtw88/rtw8821c_fw.bin` are present, `scripts/build-h700.sh` bundles them into `initramfs-romakase.img` so built-in display and Wi-Fi drivers load firmware on first probe.
+`H700_KERNEL_DIR` must contain `Image`, `dtbs/*.dtb`, `lib/modules/<version>/` and `u-boot-sunxi-with-spl.bin`. The folder `lib/firmware/` is optional. `scripts/build-h700.sh` puts `lib/firmware/panels/*.panel` and `lib/firmware/rtw88/rtw8821c_fw.bin` into `initramfs-romakase.img`, so built-in display and Wi-Fi drivers find them.
 
-3. To reuse an existing `u-boot-sunxi-with-spl.bin`, pass `UBOOT_BIN`:
+4. To use another `u-boot-sunxi-with-spl.bin`, pass `UBOOT_BIN`:
 
 ```sh
 UBOOT_BIN=/path/to/u-boot-sunxi-with-spl.bin ./scripts/build-h700.sh
@@ -50,6 +58,7 @@ UBOOT_BIN=/path/to/u-boot-sunxi-with-spl.bin ./scripts/build-h700.sh
 
 The build writes these outputs:
 
+- `out/h700/kernel/`
 - `out/h700/u-boot-sunxi-with-spl.bin`
 - `out/h700/romakase-h700.sfs`
 - `out/h700/romakase-h700.img`
@@ -57,7 +66,23 @@ The build writes these outputs:
 - `out/h700/romakase-h700.img.zst.sha256`
 - `out/h700/update/`
 
-Automated GitHub Releases (`.github/workflows/release.yml`) build x86_64 on `ubuntu-latest` and H700 natively on `ubuntu-24.04-arm` whenever a `v*` tag is pushed (or via `workflow_dispatch`), pulling the prebuilt kernel and U-Boot bundle from the `h700-kernel` pre-release tag.
+### Update the Arch Linux ARM packages
+
+Arch Linux ARM has no package archive. [`config/h700/packages.lock`](../config/h700/packages.lock) names each package file and its SHA-256, so each build uses the same files. The build container uses packages from the same lock.
+
+`scripts/build-h700.sh` downloads the files to `work/h700/packages/`. The [archive of dates](https://pkgmirror.sametimetomorrow.net/aarch64/repos/) keeps about 3 months. After that time, a build needs the files in this folder or a newer lock.
+
+To move to newer packages, choose a date from the archive:
+
+```sh
+./scripts/h700-packages.sh update 2026/12/21
+```
+
+The script checks that Arch Linux ARM signed each package, then writes the lock. Run it again after a change in `config/h700/packages.list` or in the dependencies of `packages/`.
+
+### Release builds
+
+`.github/workflows/release.yml` builds a release when you push a `v*` tag or start the workflow by hand. It builds the PC image and the H700 kernel on `ubuntu-latest`, and the H700 image on `ubuntu-24.04-arm`.
 
 ## Flash and select your board DTB
 
@@ -229,9 +254,9 @@ Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Pa
 ## Hardware notes
 
 - **Display and compositor:** The Mali-G31 GPU uses Mesa Panfrost with OpenGL ES 3.1. RomakaseOS runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
-- **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot when present in the custom kernel.
+- **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot. The kernel build compiles this driver from the ROCKNIX source.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
 - **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in LÖVE games do not show the level.
 - **Wi-Fi:** `romakase-h700-hwinit.service` rebinds unbound RTL8821CS SDIO devices to `rtw88_8821cs` when the initial probe fails on boot.
-- **Kernel panels:** Stock Arch Linux ARM `linux-aarch64` includes upstream H700 DTBs for RG35XX models. Full LCD panel output on models or panel revisions that need out-of-tree Allwinner DE33 or MIPI DPI patches requires passing a patched H700 kernel through `H700_KERNEL_DIR`.
+- **Kernel:** RomakaseOS builds Linux 7.2 with the H700 patches of ROCKNIX for the display engine, the panels, the joypad, the battery and suspend. The stock Arch Linux ARM kernel does not drive the panels of all models.
 - **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set (keeping `.prev` bootable via the Recovery entry without touching `/userdata`).

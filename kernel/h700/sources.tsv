@@ -1,0 +1,10 @@
+# file	sha256	url
+linux-7.2.tar.xz	f9fef3d14c0df53819026f4be74459835c2a0b0dcbf5b5bbd9ea19f0829402b3	https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.tar.xz
+u-boot-2026.01.tar.gz	03bb43c58d2343ee48dd191e0f181f0108425b179d84519add3a977071c3f654	https://github.com/u-boot/u-boot/archive/v2026.01.tar.gz
+trusted-firmware-a-2.12.0.tar.gz	d95aaf292792c98035910d7e6c64ebfb297c897fef510415db1612f6d39f9223	https://github.com/TrustedFirmware-A/trusted-firmware-a/archive/v2.12.0.tar.gz
+h700-suspend-stub.tar.gz	3698da9aad40c26c10f6aa31f8366158914e0a351d31f1084c6b8032147f4616	https://github.com/MagnominusGit/h700-suspend-stub/archive/712653d11230b2450061ddb8e25f31e072da7a48.tar.gz
+rocknix-joypad.tar.gz	fe66820546d4477a01c52363c11d2bd471eb36d036b8cc652f7ab8e123d294c9	https://github.com/ROCKNIX/rocknix-joypad/archive/ac1be0fa0c4e1f7feb9a900fc428d7ac6014029c.tar.gz
+wireless-regdb-2026.05.30.tar.xz	8a27bfc081bafed8c24dd70fab0d96f098e5a0bfcd08d3da672595f225ab8993	https://www.kernel.org/pub/software/network/wireless-regdb/wireless-regdb-2026.05.30.tar.xz
+rtl8821cs_config.bin	6ddeb15f23588053e00cb08d25588bd7cf98d60fa93d9478efcef4ae8064a7ac	https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20260309/rtl_bt/rtl8761b_config.bin
+rtl8821cs_fw.bin	3baa2eeaa43c959054687a67771e7435e73b2ff3e79dfb765121d8b7dc719391	https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20260309/rtl_bt/rtl8821cs_fw.bin
+rtw8821c_fw.bin	2ef409bc418549fcf294061dd0cae1fc22fd9da79b60524950b25de18732f3f0	https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20260309/rtw88/rtw8821c_fw.bin

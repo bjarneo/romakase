@@ -1,9 +1,10 @@
 # Romakase runtime packages for Anbernic Allwinner H700 (aarch64).
-# Everything resolves from config/h700/pacman.conf, except [romakase]
-# packages built into out/h700/repo by scripts/build-h700.sh.
+# config/h700/packages.lock pins the version of each package. After a change
+# here, run ./scripts/h700-packages.sh update.
 
-# Base system and wireless firmware (RTL8821CS / Broadcom Wi-Fi and BT)
-base linux-aarch64 sudo
+# Base system and wireless firmware (RTL8821CS / Broadcom Wi-Fi and BT).
+# scripts/build-h700-kernel.sh builds the kernel, so linux-aarch64 is not here.
+base mkinitcpio sudo
 linux-firmware-realtek linux-firmware-broadcom
 
 # Graphics (Mali-G31 MP2 uses Mesa Panfrost OpenGL ES 3.1 / GL 3.1)
@@ -27,5 +28,5 @@ squashfs-tools zstd
 # Fonts
 ttf-jetbrains-mono terminus-font
 
-# Local [romakase] repo (out/h700/repo)
+# Packages from packages/, which scripts/build-h700.sh builds
 romakase-ui romakase-configgen romakase-theme romakase-games

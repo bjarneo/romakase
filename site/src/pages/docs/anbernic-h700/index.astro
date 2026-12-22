@@ -95,7 +95,8 @@ const boards = [
     <section id="build" class="doc-sec" aria-labelledby="build-h">
       <h2 id="build-h">Build the SD card image</h2>
       <p>
-        You need Docker or Podman with <code class="ic">linux/arm64</code> emulation enabled on x86_64 hosts, or a native <code class="ic">aarch64</code> Linux host.
+        You need an x86_64 computer with Docker or Podman and <code class="ic">linux/arm64</code> emulation.
+        An <code class="ic">aarch64</code> computer works too when it can run <code class="ic">linux/amd64</code> containers, because the kernel compiles in an x86_64 container.
       </p>
 
       <h3>1. Build with your board ID</h3>
@@ -108,10 +109,16 @@ const boards = [
         ]}
       />
 
+      <p>
+        The first run compiles Linux 7.2, the device trees, Trusted Firmware-A and U-Boot from source.
+        <a href="https://github.com/bjarneo/romakase/tree/main/kernel/h700">kernel/h700</a> holds the patches and lists their origin.
+        The Arch Linux ARM packages come from <code class="ic">config/h700/packages.lock</code>, so each build uses the same files.
+      </p>
+
       <h3>2. Optional custom H700 kernel</h3>
       <p>
-        To use a patched H700 kernel with out-of-tree Allwinner DE33 panel or rev6/v2 panel support, pass <code class="ic">H700_KERNEL_DIR</code>.
-        The directory must contain <code class="ic">Image</code>, <code class="ic">dtbs/*.dtb</code>, and <code class="ic">lib/modules/&lt;kver&gt;/</code>.
+        To use another kernel, pass <code class="ic">H700_KERNEL_DIR</code>. The directory must contain
+        <code class="ic">Image</code>, <code class="ic">dtbs/*.dtb</code>, <code class="ic">lib/modules/&lt;version&gt;/</code> and <code class="ic">u-boot-sunxi-with-spl.bin</code>.
       </p>
       <Shell
         label="Build with custom kernel"
@@ -120,10 +127,10 @@ const boards = [
         ]}
       />
 
-      <h3>3. Optional prebuilt U-Boot</h3>
-      <p>To reuse an existing <code class="ic">u-boot-sunxi-with-spl.bin</code> and skip cross-compiling TF-A and U-Boot, set <code class="ic">UBOOT_BIN</code>.</p>
+      <h3>3. Optional other U-Boot</h3>
+      <p>To use another <code class="ic">u-boot-sunxi-with-spl.bin</code>, set <code class="ic">UBOOT_BIN</code>.</p>
       <Shell
-        label="Build with prebuilt U-Boot"
+        label="Build with another U-Boot"
         lines={[
           'UBOOT_BIN=/path/to/u-boot-sunxi-with-spl.bin ./scripts/build-h700.sh',
         ]}
@@ -281,7 +288,7 @@ const boards = [
         <li><strong>Display and compositor:</strong> The Mali-G31 MP2 GPU uses Mesa Panfrost with OpenGL ES 3.1. RomakaseOS runs both <code class="ic">romakase-ui</code> and <code class="ic">romakase-play</code> natively on OpenGL ES 3.0 under <code class="ic">cage</code>.</li>
         <li><strong>Audio:</strong> <code class="ic">romakase-h700-hwinit.service</code> sets the H616 <code class="ic">sun4i-codec</code> mixer to audible levels at boot (<code class="ic">DAC</code> and <code class="ic">Line Out</code> at 100%, <code class="ic">Speaker</code> on).</li>
         <li><strong>Volume keys:</strong> <code class="ic">romakase-h700-keys.service</code> maps the hardware Volume Up and Volume Down buttons to PipeWire volume. The launcher and the emulated games show the new level on screen after each press.</li>
-        <li><strong>Kernel panels:</strong> Stock Arch Linux ARM <code class="ic">linux-aarch64</code> includes upstream H700 DTBs for RG35XX models. Full LCD output on boards or panel revisions that need out-of-tree Allwinner DE33 or MIPI DSI patches requires a patched kernel through <code class="ic">H700_KERNEL_DIR</code>.</li>
+        <li><strong>Kernel:</strong> RomakaseOS builds Linux 7.2 with the H700 patches of ROCKNIX for the display engine, the panels, the joypad, the battery and suspend. The stock Arch Linux ARM kernel does not drive the panels of all models.</li>
         <li><strong>Updates:</strong> <code class="ic">romakase-update</code> detects <code class="ic">extlinux/extlinux.conf</code> and updates <code class="ic">Image</code>, <code class="ic">initramfs-romakase.img</code>, and <code class="ic">romakase.sfs</code> as one set.</li>
       </ul>
     </section>

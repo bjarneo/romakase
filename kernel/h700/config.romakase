@@ -1,0 +1,16 @@
+# Romakase changes to kernel/h700/config. scripts/build-h700-kernel.sh merges this file last.
+CONFIG_LOCALVERSION="-romakase"
+CONFIG_DEFAULT_HOSTNAME="romakase"
+
+# The image has its own initramfs file.
+CONFIG_INITRAMFS_SOURCE=""
+
+# The built-in Wi-Fi, Bluetooth and panel drivers load these files before the root exists.
+CONFIG_EXTRA_FIRMWARE="panels/anbernic,rg28xx-panel.panel panels/anbernic,rg34xx-panel.panel panels/anbernic,rg34xx-sp-panel.panel panels/anbernic,rg34xx-sp-v2-panel.panel panels/anbernic,rg35xx-plus-panel.panel panels/anbernic,rg35xx-plus-rev6-panel.panel panels/anbernic,rg35xx-sp-v2-panel.panel panels/anbernic,rg40xx-panel.panel panels/anbernic,rg40xx-v2-panel.panel panels/anbernic,rgcubexx-panel.panel rtl_bt/rtl8821cs_config.bin rtl_bt/rtl8821cs_fw.bin rtw88/rtw8821c_fw.bin regulatory.db regulatory.db.p7s"
+CONFIG_EXTRA_FIRMWARE_DIR="external-firmware"
+
+# The QEMU virt machine can start this kernel, so a computer can test the image.
+CONFIG_VIRTIO_MENU=y
+CONFIG_VIRTIO_MMIO=y
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_BLK=y

@@ -679,6 +679,7 @@ packages in the volume `romakase-pacman-cache` and build files in the volume
 | `ENGINE` | `docker` or `podman` (default: `docker` if installed) |
 | `FORCE=1` | rebuild every local package |
 | `ROMAKASE_BUILDER_IMAGE` | use another builder image |
+| `SFS_LEVEL`, `IMG_LEVEL`, `NO_ZST` | see [Option B](#option-b-natively-on-arch-linux); `SFS_LEVEL=3 NO_ZST=1` gives a fast test build |
 
 ### Option B: natively on Arch Linux
 
@@ -796,6 +797,8 @@ config/
   defaults.yml        omakase defaults: global and per-system settings
   packages.list       packages installed into the image
   pacman.conf         pinned Arch Linux Archive snapshot
+  h700/               boards, packages and package lock of the handheld image
+kernel/h700/          patches, configuration and device trees of the handheld kernel
 packages/             PKGBUILDs built into out/repo
   romakase-configgen/   defaults, romakase.conf template, user readme
   romakase-games/       built-in RomakaseOS original games
@@ -808,6 +811,11 @@ overlay-rootfs/       files copied as-is into the root filesystem
 scripts/
   build-in-container.sh build-repo.sh build-rootfs.sh build-image.sh
   run-qemu.sh           boot the image in QEMU
+  build-h700.sh         build the handheld image
+  build-h700-kernel.sh  build the handheld kernel and U-Boot from source
+  h700-packages.sh      download or update the locked Arch Linux ARM packages
+  sign-update.sh        sign a release for romakase-update
+  test-*.sh             checks for updates, passwords and Web Drop
   make-branding.py      regenerate the branding PNGs
 docs/screenshots/     README screenshots
 ```
@@ -822,6 +830,7 @@ The tools in `overlay-rootfs/usr/local/bin/`:
 | `romakase-firstboot-grow` | grow SHARE on first boot using `sfdisk` and `resize2fs` |
 | `romakase-save-overlay` | save or discard the RAM layer |
 | `romakase-update` | install, inspect or roll back system updates |
+| `romakase-access` | set the password for SSH, sudo and Web Drop |
 
 `romakase-play`, `romakase-configgen`, and `romakase-webdrop` are symlinks to `/usr/bin/romakase-ui`.
 
