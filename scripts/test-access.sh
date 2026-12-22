@@ -51,7 +51,8 @@ mount --bind "$SYSTEM/ssh-user" /home/romakase/.ssh
 
 ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/host_keys/ssh_host_ed25519_key
 ssh-keygen -q -t rsa -N '' -f /etc/ssh/host_keys/ssh_host_rsa_key
-/usr/bin/sshd -p 2222
+# The test makes many wrong logins. The penalties of OpenSSH would block this address after 5 fast ones.
+/usr/bin/sshd -p 2222 -o PerSourcePenalties=no
 
 printf '#!/bin/sh\ncat /tmp/password\n' >/tmp/askpass
 chmod 0755 /tmp/askpass
