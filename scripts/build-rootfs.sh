@@ -56,6 +56,13 @@ sed "s|/ABS_PATH_TO_REPO|$ROOT|" "$ROOT/config/pacman.conf" >"$PACMAN_CONF"
 # fallback image and the output is named initramfs-romakase.img.
 install -Dm644 "$ROOT/overlay-rootfs/etc/mkinitcpio.d/linux.preset" "$ROOTFS/etc/mkinitcpio.d/linux.preset"
 
+# The package cache can contain an older build of a local package with the same
+# name and other content. pacman stops when the checksum differs.
+for pkg in "$ROOT"/out/repo/*.pkg.tar.*; do
+  cached="/var/cache/pacman/pkg/${pkg##*/}"
+  if [[ -f "$cached" ]] && ! cmp -s "$pkg" "$cached"; then rm -f "$cached"; fi
+done
+
 log "pacstrap (${#PACKAGES[@]} packages, snapshot $SNAPSHOT)"
 # -c host package cache, -G don't copy host keyring, -M don't copy host mirrorlist.
 pacstrap -C "$PACMAN_CONF" -c -G -M "$ROOTFS" "${PACKAGES[@]}"
