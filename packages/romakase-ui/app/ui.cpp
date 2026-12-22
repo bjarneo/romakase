@@ -1139,7 +1139,7 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         last_activity_ = now_sec;
         if (was_dimmed) {
             screensaver_dim_ = 0.0f;
-            return true;
+            return std::find(actions.begin(), actions.end(), Action::Quit) == actions.end();
         }
     }
 
