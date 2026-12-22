@@ -2,11 +2,11 @@
 local g=love.graphics
 local fs=love.filesystem
 local D,X,World=require 'defs',require 'data',require 'world'
-local R,G,M,H,A,U
+local R,G,M,H,A,U,F
 local floor,min,max,abs,sin=math.floor,math.min,math.max,math.abs,math.sin
 local LAND=D.LAND
 local mode='title'
-local canvas,zoom,ox,oy=nil,1,0,0
+local canvas,zoom,ox,oy,density=nil,1,0,0,1
 local pad
 local held,repeatT={},0
 local ways={'up','down','left','right'}
@@ -44,9 +44,11 @@ local function setScreen()
   while floor(w/zoom)>640 do zoom=zoom+1 end
   local vw,vh=floor(w/zoom),floor(h/zoom)
   ox,oy=floor((w-vw*zoom)/2),floor((h-vh*zoom)/2)
-  if canvas and canvas:getWidth()==vw and canvas:getHeight()==vh then return end
+  local pixels=min(zoom,2)
+  if canvas and density==pixels and U.w==vw and U.h==vh then return end
   if canvas then canvas:release() end
-  canvas=g.newCanvas(vw,vh)
+  density=pixels
+  canvas=g.newCanvas(vw*density,vh*density)
   canvas:setFilter('nearest','nearest')
   R.resize(vw,vh)
   U.w,U.h=vw,vh
@@ -68,7 +70,7 @@ end
 local lamps,lampCount={},0
 local function lamp(x,y,z,l) lampCount=lampCount+1 local q=lamps[lampCount] or {} lamps[lampCount]=q q.x,q.y,q.z,q.l=x,y,z,l scene.lights[lampCount]=q end
 local bolts={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
-local glow,lantern,fireglow={255,214,160,50},{255,226,170,118},{255,120,50,60}
+local glow,lantern,fireglow={255,214,160,72},{255,226,170,118},{255,120,50,60}
 local deepglow={255,220,176,100}
 local red,yellow,mark={255,90,90},{255,220,90},{160,220,110}
 local function sortList()
@@ -122,7 +124,7 @@ local function buildScene()
       local b=World.build[World.at(m.x,m.y)]
       if b==0 or b==scene.inside then
         m.ring=m==target and red or focus and focus.mob==m and yellow or nil
-        m.bar=m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
+        m.bar=m~=target and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
         push(m)
         if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
       end
@@ -170,14 +172,16 @@ local function buildScene()
   scene.weather=h.y<LAND and scene.inside==0 and w.power>0 and w.show or nil
   scene.weatherPower=w.power
 end
-local function render()
+local function render(direct)
   R.lights(scene)
-  g.setCanvas(canvas)
+  if direct then g.setCanvas() else g.setCanvas(canvas) end
   g.clear(.05,.04,.08)
+  g.push() g.scale(density)
   R.draw(scene)
   R.shade(scene)
+  g.pop()
   g.setCanvas()
-  stale=false
+  stale=direct
 end
 
 -- Screens ---------------------------------------------------------------------
@@ -199,7 +203,7 @@ local function titleScene()
   scene.x,scene.y,scene.time,scene.camx,scene.camy=x,y,t,(x-y)*16,(x+y)*8-World.z(x,y)-10
   scene.list,scene.count,scene.hero,scene.inside,scene.weather=crowd,#crowd,nil,0,nil
   scene.particles,scene.lights={},{}
-  scene.ambient={.62,.52,.66} scene.lampPower=.8 scene.grey=0
+  scene.ambient={.8,.72,.65} scene.lampPower=.7 scene.grey=0
 end
 local names={'Alva','Bryn','Corin','Dagny','Eskil','Freya','Gorm','Hedda','Ivar','Juna','Kaia','Leif','Mira','Njord','Oda','Perrin','Runa','Sten','Tove','Ulf','Vera','Ylva'}
 local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'shirt','Clothes'},{'begin','Begin the journey'}}
@@ -212,8 +216,7 @@ local function dress()
   local c=X.callings[creation.calling]
   local gear={}
   for _,id in ipairs(c.gear) do gear[X.items[id].slot]={id=id,mat='iron',n=1} end
-  H.preview({style=creation,gear=gear},1)
-  creation.fresh=true
+  creation.gear=gear
 end
 local function begin()
   scene.list=list
@@ -229,7 +232,6 @@ local function resetWorld()
   -- Read the map again so that houses and felled trees of another realm go away.
   local b=World.places.buildings
   while #b>(World.stock or #b) do b[#b]=nil end
-  for k in pairs(World.lights) do World.lights[k]=nil end
   World.timed={}
   World.load(fs.read('world.bin'))
   for _,s in ipairs(World.places.spawns) do s.alive,s.ready=nil,nil end
@@ -341,6 +343,7 @@ function love.load()
   local a,b,c=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*)')
   if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' end
   U.load()
+  F=require 'folio'
   love.mouse.setVisible(false)
   pad=love.joystick.getJoysticks()[1]
   U.pad=connected() or false
@@ -429,13 +432,17 @@ function love.update(dt)
   else A.updateMusic(dt,nil,false) end
 end
 function love.draw()
+  -- Draw directly at native resolution. Keep a snapshot for menus and larger displays.
+  local direct=zoom==density and not U.top()
   if mode=='play' then
-    if stale then buildScene() render() end
-  else titleScene() render() end
+    if direct or stale then buildScene() render(direct) end
+  else titleScene() render(direct) end
   g.setColor(1,1,1)
-  g.setBlendMode('alpha','premultiplied')
-  g.draw(canvas,ox,oy,0,zoom,zoom)
-  g.setBlendMode('alpha')
+  if not direct then
+    g.setBlendMode('alpha','premultiplied')
+    g.draw(canvas,ox,oy,0,zoom/density,zoom/density)
+    g.setBlendMode('alpha')
+  end
   g.setShader(R.plain)
   g.push() g.translate(ox,oy) g.scale(zoom)
   local vw,vh=U.w,U.h
@@ -444,25 +451,31 @@ function love.draw()
     if G.flash>0 then g.setColor(.8,.88,1,G.flash*1.4) g.rectangle('fill',0,0,vw,vh) end
     local h=G.hero
     if h.hp<h.max*.25 and not h.shade then g.setColor(.8,.05,.1,.16+.08*sin(G.time*6)) g.rectangle('fill',0,0,vw,3) g.rectangle('fill',0,vh-3,vw,3) g.rectangle('fill',0,0,3,vh) g.rectangle('fill',vw-3,0,3,vh) end
-    U.hud()
+    if not U.stack[1] or U.stack[1].name~='menu' then U.hud() end
     for _,w in ipairs(U.stack) do if w==U.top() or w.draw==nil then U.drawWindow(w) end end
     if U.top() and #G.log>0 and G.log[#G.log][2]==G.time and U.top().name~='map' then
-      local s=G.log[#G.log][1] local w=U.font:getWidth(s)+12
-      U.panel(floor(vw/2-w/2),2,w,14) U.text(s,vw/2,5,G.log[#G.log][3],'c')
+      local s=G.log[#G.log][1] local w=min(vw-4,U.width(s)+12)
+      U.panel(floor(vw/2-w/2),2,w,16)
+      g.push() g.scale(.5) F.label(s,vw,20,G.log[#G.log][3],nil,nil,w*2-18) g.pop()
     end
   elseif mode=='title' then
-    g.setColor(.04,.02,.08,.45) g.rectangle('fill',0,0,vw,vh)
-    g.push() g.scale(4) U.text('THORNKEEP',vw/8,vh*.16/4,'ffda48','c') g.pop()
-    U.text('An open realm of steel, spells and thorns',vw/2,vh*.16+48,'d8f0b8','c')
+    g.setColor(.06,.035,.02,.46) g.rectangle('fill',0,0,vw,vh)
+    g.push() g.scale(.5)
+    F.draw('title',vw-290,floor(vh*.49)-57)
+    F.label('An open realm of steel, spells and thorns',vw,vh*.76,'fff3ce',F.gilt)
+    g.pop()
     for i,s in ipairs(title.items) do
-      local y=vh*.56+i*16
-      if i==title.sel then local w=U.font:getWidth(s)+20 g.setColor(.61,.87,.4,.92) g.rectangle('fill',floor(vw/2-w/2),y-2,w,12) U.dark(s,vw/2-U.font:getWidth(s)/2,y) else U.text(s,vw/2,y,'fff8df','c') end
+      local y=floor(vh*.51)+i*21
+      g.push() g.scale(.5)
+      F.draw(i==title.sel and 'active' or 'tab',vw-84,2*y,168,35)
+      F.label(s,vw,2*y+17,i==title.sel and 'ffdb87' or 'fff3ce',F.gilt)
+      g.pop()
     end
-    if title.save then local h=title.save.hero U.text(h.name..', '..h.calling..', day '..(floor(title.save.clock/1440)+1),vw/2,vh*.56,'a89cb8','c') end
+    if title.save then local h=title.save.hero U.text(h.name..', '..h.calling..', day '..(floor(title.save.clock/1440)+1),vw/2,vh*.52,'fff3ce','c') end
     if title.sure then U.text('This replaces your saved realm. Press again to go on.',vw/2,vh-26,'ff6a7a','c') end
     U.hint('a','Select',6,vh-13)
   else
-    g.setColor(.04,.02,.08,.6) g.rectangle('fill',0,0,vw,vh)
+    g.setColor(.06,.035,.02,.5) g.rectangle('fill',0,0,vw,vh)
     local pw,ph=min(vw-10,360),216
     local x,y=floor((vw-pw)/2),floor((vh-ph)/2)
     U.panel(x,y,pw,ph)
@@ -471,14 +484,12 @@ function love.draw()
     local values={name=names[creation.name],calling=c.name,skin='Tone '..creation.skin,cut=H.cuts[creation.cut],hair='Shade '..creation.hair,shirt='Dye '..creation.shirt}
     for i,f in ipairs(fields) do
       local ry=y+12+i*15
-      if i==creation.sel then g.setColor(.32,.22,.44) g.rectangle('fill',x+8,ry-2,pw-126,12) g.setColor(.61,.87,.4) g.rectangle('fill',x+8,ry-2,2,12) end
+      if i==creation.sel then U.color('78502a') g.rectangle('fill',x+8,ry-2,pw-126,13) U.color('ffdb87') g.rectangle('fill',x+8,ry-2,2,13) end
       U.text(f[2],x+14,ry,f[1]=='begin' and '9ae05a' or 'fff8df')
       if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end
     end
-    if H.image then
-      g.setColor(.05,.035,.08) g.rectangle('fill',x+pw-108,y+24,98,104)
-      g.setColor(1,1,1) g.draw(H.image,x+pw-59,y+112,0,2,2,D.heroCell.ox,D.heroCell.oy)
-    end
+    U.panel(x+pw-110,y+9,100,129)
+    F.doll({style=creation,gear=creation.gear},x+pw-103,y+14,.45)
     U.text(c.text,x+10,y+138,'9ae05a')
     U.text(('Might %d   Grace %d   Wit %d'):format(c.might,c.grace,c.wit),x+10,y+150,'d8cce4')
     local s={} for _,k in ipairs(X.skills) do if c.skills[k.id] then s[#s+1]=k.name..' '..c.skills[k.id] end end

@@ -5,12 +5,12 @@ local function add(name,model,o,w,h) C[#C+1]={name=name,model=model,o=o,w=w or 4
 local skins={0xe6b088,0xc98a5e,0x8f5a3c,0xf0c8a4}
 add('farmer','human',{skin=skins[2],shirt=0xb98a4a,legs=0x5b4a3a,hair=0x5a3a22,helm='brim',helmc=0xd9b45a})
 add('weaver','human',{skin=skins[1],shirt=0x7a9ec2,robe=0x5b7fa8,hair=0xa8562c,long=true,apron=0xe8dcc0})
-add('merchant','human',{skin=skins[4],shirt=0x8a3f5e,robe=0x74324f,hair=0x3a2a22,beard=0x3a2a22,belt=0xc99a3a,wide=1.12,helm='cap',helmc=0x4d7a5a})
+add('merchant','human',{skin=skins[4],shirt=0x995635,sleeve=0xe1c7a3,robe=0x803f2c,hair=0x3a2a22,beard=0x3a2a22,belt=0x593522,apron=0xdab478,wide=1.12,helm='cap',helmc=0x5d3926})
 add('smith','human',{skin=skins[3],shirt=0x6a5a52,sleeve=skins[3],legs=0x3f3a44,hair=0x201820,beard=0x201820,apron=0x7a4a2c,wide=1.15,weapon='hammer',metal=0x9aa4b4})
 add('healer','human',{skin=skins[1],shirt=0xe9e4d4,robe=0xd9d2c0,hair=0xc9a45a,long=true,belt=0x4d9a6a,trim=0x4d9a6a})
 add('mage','human',{skin=skins[4],shirt=0x4a4a9a,robe=0x3c3c82,hair=0xd8d8e4,beard=0xe4e4ee,helm='hat',helmc=0x4a4a9a,weapon='staff',metal=0x74e2ff,cast=true})
 add('banker','human',{skin=skins[2],shirt=0x2f4a4a,robe=0x28403f,hair=0x8a8a92,belt=0xe0b040,trim=0xe0b040})
-add('keeper','human',{skin=skins[3],shirt=0xc8783a,legs=0x4a3a5a,hair=0x2a1a1a,apron=0xe4d8c0,wide=1.1})
+add('keeper','human',{skin=skins[3],shirt=0x983e2f,sleeve=0xd4c0a6,robe=0x934335,trim=0xe0c080,belt=0x62341c,hair=0x2a1a1a,long=true,apron=0xe4d8c0})
 add('ranger','human',{skin=skins[2],shirt=0x4a6a3a,legs=0x5a4a34,helm='hood',helmc=0x3d5a32,cloak=0x3d5a32,weapon='bow',metal=0x9a6a3a,quiver=true})
 add('sailor','human',{skin=skins[1],shirt=0xe4e0d4,legs=0x34507a,hair=0x6a3a1e,beard=0x6a3a1e,helm='cap',helmc=0xb03a3a})
 add('noble','human',{skin=skins[4],shirt=0x9a2f4a,robe=0x7d2440,hair=0xd9a34a,long=true,cloak=0xe0c070,belt=0xf0c850,trim=0xf0c850})
@@ -43,11 +43,14 @@ add('ram','beast',{c=0xd2c6b0,wool=0xdcd2be,len=7.6,girth=4.2,leg=5.6,lr=1.2,leg
 add('ox','beast',{c=0x7a4e34,belly=0x9a6a4a,len=9.5,girth=5.2,leg=7,lr=1.8,sock=0xd8c8b0,head=3.4,snout=1.5,muzzle=0xd8b8a0,neck=2.6,neckz=1.2,horn='bull',ears='flop',tail='thin',hump=.8},52,46)
 add('deer','beast',{c=0xb4804a,belly=0xe0c49a,len=7.4,girth=3.1,leg=9,lr=1,head=2.3,snout=1.9,neck=3,neckz=6,nr=1.7,tail='tuft',ears='flop'},48,48)
 add('stag','beast',{c=0xa06a3a,belly=0xd8b888,len=8,girth=3.4,leg=9.6,lr=1.1,head=2.5,snout=1.9,neck=3.2,neckz=6.4,nr=2,tail='tuft',horn='antler',ears='flop'},54,58)
-local horse={c=0x8f5c36,belly=0x8f5c36,len=10,girth=4,leg=10,lr=1.4,sock=0xe0d0b8,head=2.9,snout=2.1,neck=4.4,neckz=7.4,nr=2.3,crest=0x33221c,mane2=0x33221c,tail='hair'}
+local horse={c=0x955834,belly=0x76452c,len=10.8,girth=4.4,leg=12,lr=1.16,sock=0xe0d0b8,head=2.9,snout=2.1,neck=4.4,neckz=7.4,nr=2.3,crest=0x33221c,mane2=0x33221c,tail='hair',k=1.29}
+local saddled={saddle=0x7b4127}
+for k,v in pairs(horse) do saddled[k]=v end
 local dire={c=0x7d86a0,belly=0xc8cede,len=10,girth=4,leg=8.4,lr=1.4,head=3.4,snout=2,neck=4,neckz=3.4,tail='bush',crest=0x5a627c,eye=0xffc93c,front=1.18,hind=.86,k=1.08}
 local boar={c=0x6a4a40,belly=0x8a6656,len=9.4,girth=5,leg=6,lr=1.5,head=3.7,snout=1.8,muzzle=0xb08474,neck=2.6,neckz=-.4,hump=1.6,crest=0x2f2230,tusk=true,tail='thin',k=1.08}
 local mare={c=0x2c2238,belly=0x2c2238,len=10.4,girth=4,leg=10.4,lr=1.4,sock=0xff7a2a,head=3,snout=2.1,neck=4.4,neckz=7.6,nr=2.3,crest=0xff5a2a,mane2=0xff7a2a,tail='hair',eye=0xff5a2a,flame=true}
-C.mounts={horse=horse,wolf=dire,boar=boar,nightmare=mare}
+C.mounts={horse=saddled,wolf=dire,boar=boar,nightmare=mare}
+add('saddled','beast',saddled,56,56)
 add('horse','beast',horse,56,56) add('dire_wolf','beast',dire,56,48) add('war_boar','beast',boar,52,46) add('nightmare','beast',mare,58,60)
 add('wolf','beast',{c=0x828293,belly=0xd6cebe,len=9,girth=3.65,leg=7.7,lr=1.2,head=3.15,snout=2,neck=3.9,neckz=2.8,tail='bush',crest=0x544d5a,muzzle=0xc8bdae,sock=0xbcb2a5,eye=0xffc93c},52,42)
 add('frost_wolf','beast',{c=0xd4e0f0,belly=0xf4f8ff,len=8.6,girth=3.4,leg=7,lr=1.2,head=3,snout=2,neck=3.4,neckz=2.6,tail='bush',crest=0xa8bcd8,eye=0x4ac8ff},50,42)

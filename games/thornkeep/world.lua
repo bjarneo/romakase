@@ -37,6 +37,7 @@ local function rule(i)
 end
 -- Lights sit in 16 by 16 tile cells so that the renderer reads only the near ones.
 M.lights={}
+M.mapVersion=0
 local function cell(x,y) return floor(y/16)*64+floor(x/16) end
 local function addLight(x,y,id)
   local l=lights[id]
@@ -65,13 +66,16 @@ local function groundShade(i)
 end
 
 function M.load(data)
+  M.lights={}
+  M.mapVersion=M.mapVersion+1
   local p=1
   for _,n in ipairs(names) do
     local a,b,c=data:byte(p,p+2)
     local size=a*65536+b*256+c
     local out,k=M[n],0
     local src=ffi.cast('const uint8_t*',data)+p+2
-    for i=0,size-2,2 do local r,v=src[i],src[i+1] if v~=0 then ffi.fill(out+k,r,v) end k=k+r end
+    -- Zero runs clear the floors, walls and house numbers from the last realm.
+    for i=0,size-2,2 do local r,v=src[i],src[i+1] ffi.fill(out+k,r,v) k=k+r end
     p=p+3+size
   end
   for i=W+1,W*(H-1)-2 do
@@ -153,6 +157,8 @@ function M.refresh(x,y) local i=y*W+x block[i]=rule(i) end
 function M.set(x,y,id)
   local i=y*W+x
   if type(id)=='string' then id=K[id].id end
+  -- Both surface maps show buildings, trees and the shade they cast.
+  if y<LAND and cover[thing[i]]~=cover[id or 0] then M.mapVersion=M.mapVersion+1 end
   dropLight(x,y)
   thing[i]=id or 0
   if id and lights[id] then addLight(x,y,id) end

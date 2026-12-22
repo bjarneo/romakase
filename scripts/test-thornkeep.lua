@@ -2,7 +2,8 @@
 package.path='games/thornkeep/?.lua;'..package.path
 local World,D,X=require 'world',require 'defs',require 'data'
 local f=assert(io.open('games/thornkeep/world.bin','rb'))
-World.load(f:read('*a')) f:close()
+local worldData=f:read('*a') f:close()
+World.load(worldData)
 local G,M=require 'game',require 'deeds'
 local P=World.places
 local opened,arg
@@ -32,10 +33,14 @@ do
   World.set(x,y,'oak')
   local shade=World.shade[i+1]
   check('tree shade',shade<lit)
+  local version=World.mapVersion
   World.swap(x,y,'stump',1)
   check('stump shade',World.shade[i+1]==lit)
+  check('map after felling a tree',World.mapVersion~=version)
+  version=World.mapVersion
   World.update(2,x+2,y)
   check('shade after regrowth',World.shade[i+1]==shade)
+  check('map after regrowth',World.mapVersion~=version)
   World.set(x,y,old)
 end
 
@@ -65,6 +70,32 @@ end
 -- Combat, armour, weapons and spells.
 local motion=require 'motion'
 check('hero poses fit the atlas',#motion.poses<=D.heroCell.columns*D.heroCell.rows)
+do
+  local atlas=require 'atlas'
+  local cell=D.heroCell
+  local icons={}
+  local function size(file)
+    local png=assert(io.open('games/thornkeep/'..file,'rb'))
+    local header=assert(png:read(24))
+    png:close()
+    local function number(offset)
+      local a,b,c,d=header:byte(offset,offset+3)
+      return ((a*256+b)*256+c)*256+d
+    end
+    return number(17),number(21)
+  end
+  local w,h=size('atlas.png')
+  check('world atlas dimensions',w==atlas.w and h==atlas.h)
+  for name in atlas.data:gmatch('@(i_%S+) ') do icons[name]=true end
+  for id,item in pairs(X.items) do check('item icon '..id,icons[item.icon]) end
+  for _,spell in ipairs(X.spells) do check('spell icon '..spell.id,icons['i_s_'..spell.id]) end
+  w,h=size('figures.png')
+  check('hero texture dimensions',atlas.heroW==2*cell.columns*cell.w and atlas.heroH==2*cell.rows*cell.h and w>=atlas.heroW and h>=atlas.heroH)
+  for name,x,y,sw,sh in atlas.figures:gmatch('(%S+) (%d+) (%d+) (%d+) (%d+) ') do
+    x,y=tonumber(x),tonumber(y)
+    check('figure bounds '..name,x+sw<=w and y+sh<=h and (x>=atlas.heroW or y>=atlas.heroH))
+  end
+end
 local strides={}
 for i=0,11 do strides[motion.walk(i/3)]=true end
 local steps=0 for _ in pairs(strides) do steps=steps+1 end
@@ -209,4 +240,10 @@ check('save',h.gold==gold and math.abs(h.skills.blades-skills)<.01 and #G.houses
 run(3) check('second save',M.parse(M.pack()))
 check('a broken save',not M.parse('return {') and not M.parse('') and not M.parse(nil) and not M.parse('return {version=9}') and not M.parse(text:sub(1,#text-40)))
 check('a hostile save',not M.parse('return {version=1,hero=os.exit()}'))
+local house=G.houses[1]
+local site=World.at(house.x,house.y)
+local version=World.mapVersion
+check('house on the map',World.build[site]==house.build and World.floor[site]>0)
+World.load(worldData)
+check('new realm clears the house',World.build[site]==0 and World.floor[site]==0 and World.mapVersion~=version)
 print(('thornkeep: %d checks passed'):format(passed))

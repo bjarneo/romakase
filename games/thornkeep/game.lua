@@ -291,6 +291,11 @@ function G.person(p)
   local m={npc=p,def={name=p.name,hp=guard and 320 or 90,lo=16,hi=28,ar=12,speed=guard and 3.6 or 2.4,time=1.1,reach=(p.look=='huntress' or p.look=='ranger') and 7 or p.look=='adept' and 6.5 or 1.9,sight=guard and 9 or 0,gold=0,side='ally',shot=(p.look=='huntress' or p.look=='ranger') and 'arrow' or p.look=='adept' and 'bolt_fire' or nil,xp=0,folk=true},
     name=p.name,x=p.x,y=p.y,z=World.z(p.x,p.y),hx=p.x,hy=p.y,dir=0,fx=.7,fy=.7,frame=1,look=G.look(p.look),side='ally',fighter=guard,cool=0,walk=0,think=rnd(),ai=rnd()*4,lift=0,shadow=2,tall=0,r=.26}
   m.hp,m.max=m.def.hp,m.def.hp
+  -- Face the market square before the first walk through town.
+  if p.roam and p.town then
+    local t=P.towns[p.town]
+    face(m,t.x+.5,t.y+.5)
+  end
   G.mobs[#G.mobs+1]=m
   return m
 end
@@ -1059,7 +1064,7 @@ G.DAY=1440
 function G.hour() return (G.clock/60)%24 end
 function G.night() local h=G.hour() return h<5.5 or h>20.5 end
 local function mix(a,c,u) return a[1]+(c[1]-a[1])*u,a[2]+(c[2]-a[2])*u,a[3]+(c[3]-a[3])*u end
-local night,dawn,day,dusk={.25,.29,.5},{.90,.77,.74},{1,1,1},{.86,.74,.62}
+local night,dawn,day,dusk={.25,.29,.5},{.90,.77,.74},{1,1,1},{.82,.76,.73}
 function G.ambient(out)
   if hero.y>=LAND then
     local d=P.dungeons[max(1,World.region[World.at(hero.x,hero.y)]-200)]
@@ -1131,7 +1136,12 @@ local function events(dt)
   G.chatT=G.chatT-dt
   if G.chatT<=0 then
     G.chatT=4+rnd()*6
-    local list={} for _,m in ipairs(G.mobs) do if m.npc and X.talk[m.npc.role] and dist(m,hero)<9 and (m.wordsT or 0)<=0 then list[#list+1]=m end end
+    local list={}
+    local here=World.build[World.at(hero.x,hero.y)]
+    for _,m in ipairs(G.mobs) do
+      if m.npc and X.talk[m.npc.role] and dist(m,hero)<10 and (m.wordsT or 0)<=0
+        and World.build[World.at(m.x,m.y)]==here then list[#list+1]=m end
+    end
     if #list>0 then local m=pick(list) speak(m,pick(X.talk[m.npc.role])) end
   end
 end

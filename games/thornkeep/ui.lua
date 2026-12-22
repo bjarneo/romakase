@@ -1,6 +1,6 @@
 -- The interface: text, panels, the display during play and every window.
 local ffi=require 'ffi'
-local D,X,World,G,M,R,H=require 'defs',require 'data',require 'world',require 'game',require 'deeds',require 'render',require 'hero'
+local D,X,World,G,M,R,F=require 'defs',require 'data',require 'world',require 'game',require 'deeds',require 'render',require 'folio'
 local A=require 'atlas'
 local U={stack={},pad=false,w=320,h=240}
 local g=love.graphics
@@ -8,76 +8,55 @@ local floor,ceil,min,max,sin,abs=math.floor,math.ceil,math.min,math.max,math.sin
 local P=World.places
 local W,LAND=D.W,D.LAND
 local font
-local ink,gold,ice,red,white,green,dim,violet='140e1e','ffda48','65faff','ff6a7a','fff8df','9ae05a','a89cb8','c89aff'
-U.colors={gold=gold,white=white,red=red}
+local ink,gold,ice,red,white,green,dim,violet='23160f','ffdb87','8beafd','ff9582','fff3ce','aade78','c7b599','d1a4ff'
 local cache={}
 local function rgb(c) local t=cache[c] if not t then local n=tonumber(c,16) t={floor(n/65536)/255,floor(n/256)%256/255,n%256/255} cache[c]=t end return t end
 local function color(c,a) local t=rgb(c) g.setColor(t[1],t[2],t[3],a or 1) end
 U.color=color
-U.ink=rgb(ink)
-local plain
--- Bake the shadow into the font, so that each text needs one draw.
+-- Each logical unit spans two pixels in the bitmap fonts.
 function U.load()
-  local src=love.image.newImageData('font.png')
-  plain=g.newImageFont(src,A.glyphs,1)
-  local w,h=src:getDimensions()
-  local out=love.image.newImageData(w+#A.glyphs+1,h+1)
-  local x2=0
-  local function sep(x) for y=0,h do out:setPixel(x,y,1,0,1,1) end end
-  local function solid(x,y) if x<0 or y<0 or y>=h then return false end local r,gg,_,a=src:getPixel(x,y) return a>.5 and gg>.5 and r>.5 end
-  for x=0,w-1 do
-    local r,gg=src:getPixel(x,0)
-    if r>.9 and gg<.1 then
-      -- One more column holds the shadow of the last one.
-      if x>0 then for y=0,h do if solid(x-1,y-1) then out:setPixel(x2,y,.04,.02,.07,.9) end end x2=x2+1 end
-      sep(x2)
-    else for y=0,h do if solid(x,y) then out:setPixel(x2,y,1,1,1,1) elseif solid(x-1,y-1) then out:setPixel(x2,y,.04,.02,.07,.9) end end end
-    x2=x2+1
-  end
-  font=g.newImageFont(out,A.glyphs,0)
-  for _,f in ipairs({font,plain}) do f:setFilter('nearest','nearest') f:setLineHeight(1) end
-  g.setFont(font) U.font=font
+  F.load(U)
+  font=F.font
+  g.setFont(font)
 end
--- Dark text on a bright field has no shadow.
-local function dark(s,x,y,a) g.setFont(plain) local t=U.ink g.setColor(t[1],t[2],t[3],a or 1) g.print(s,floor(x),floor(y)) g.setFont(font) end
-U.dark=dark
+local function width(s) return ceil(font:getWidth(s)*.5) end
+U.width=width
+local function dark(s,x,y,a) color(ink,a) g.print(s,F.vellum,floor(x),floor(y),0,.5) end
 local function text(s,x,y,c,align,a)
   s=tostring(s)
-  if align=='c' then x=x-floor(font:getWidth(s)/2) elseif align=='r' then x=x-font:getWidth(s) end
-  color(c or white,a) g.print(s,floor(x),floor(y))
+  if align=='c' then x=x-floor(width(s)/2) elseif align=='r' then x=x-width(s) end
+  color(c or white,a) g.print(s,font,floor(x),floor(y),0,.5)
 end
 U.text=text
 -- Cut text that is too wide for its place.
 local function fit(s,w)
-  if font:getWidth(s)<=w then return s end
-  while #s>1 and font:getWidth(s..'..')>w do s=s:sub(1,-2) end
+  if width(s)<=w then return s end
+  while #s>1 and width(s..'..')>w do s=s:sub(1,-2) end
   return s..'..'
 end
 local wraps,wrapCount={},0
 local function wrap(s,w)
   local k=w..s
   local t=wraps[k]
-  if not t then local _,l=font:getWrap(s,w) t=l if wrapCount>200 then wraps,wrapCount={},0 end wraps[k]=t wrapCount=wrapCount+1 end
+  if not t then local _,l=font:getWrap(s,w*2) t=l if wrapCount>200 then wraps,wrapCount={},0 end wraps[k]=t wrapCount=wrapCount+1 end
   return t
 end
 local quads={}
 local function icon(id,x,y,k,a)
+  if F.icon(id,x,y,15*(k or 1),a) then return end
   if type(id)=='string' then id=R.sprites[id] end
   if not id then return end
   local s=R.S[id]
   local q=quads[id]
-  if not q then q=g.newQuad(s.u0*A.w,s.v0*A.h,s.w,s.h,A.w,A.h) quads[id]=q end
-  k=k or 1
+  if not q then q=g.newQuad(s.u0*A.w,s.v0*A.h,s.w*2,s.h*2,A.w,A.h) quads[id]=q end
+  k=7.5*(k or 1)/max(s.w,s.h)
   g.setColor(1,1,1,a or 1)
-  g.draw(R.image,q,floor(x-s.w*k/2),floor(y-s.h*k/2),0,k,k)
+  g.draw(R.image,q,floor(x-s.w*k),floor(y-s.h*k),0,k,k)
 end
 U.icon=icon
-local function panel(x,y,w,h,a)
-  g.setColor(.03,.02,.05,.5) g.rectangle('fill',x+2,y+2,w,h)
-  g.setColor(.085,.06,.13,a or .96) g.rectangle('fill',x,y,w,h)
-  g.setColor(.48,.36,.2,1) g.rectangle('line',x+.5,y+.5,w-1,h-1)
-  g.setColor(.2,.14,.27,1) g.rectangle('line',x+1.5,y+1.5,w-3,h-3)
-  g.setColor(.61,.87,.4,1) for _,q in ipairs({{x,y},{x+w-2,y},{x,y+h-2},{x+w-2,y+h-2}}) do g.rectangle('fill',q[1],q[2],2,2) end
+local function panel(x,y,w,h)
+  g.setColor(.05,.025,.01,.52) g.rectangle('fill',x+2,y+2,w,h)
+  g.push() g.scale(.5) F.frame('stone',x*2,y*2,w*2,h*2) g.pop()
 end
 U.panel=panel
 local padNames={a='A',b='B',x='X',y='Y',l1='L1',r1='R1',l2='L2',r2='R2',start='START',back='BACK'}
@@ -85,11 +64,11 @@ local keyNames={a='Z',b='X',x='S',y='C',l1='A',r1='D',l2='Q',r2='E',start='P',ba
 function U.key(b) return (U.pad and padNames or keyNames)[b] end
 local function hint(b,label,x,y,a)
   local k=U.key(b)
-  local w=font:getWidth(k)+4
-  g.setColor(.61,.87,.4,.95*(a or 1)) g.rectangle('fill',x,y,w,10)
-  dark(k,x+2,y+1,a)
-  text(label,x+w+3,y+1,white,nil,a)
-  return x+w+font:getWidth(label)+9
+  local w=width(k)+4
+  color(gold,a) g.rectangle('fill',x,y,w,10)
+  dark(k,x+2,y,a)
+  text(label,x+w+3,y,white,nil,a)
+  return x+w+width(label)+9
 end
 U.hint=hint
 local function bar(x,y,w,h,v,c,back) g.setColor(.05,.03,.08,.85) g.rectangle('fill',x-1,y-1,w+2,h+2) color(back or '2c2238') g.rectangle('fill',x,y,w,h) color(c) g.rectangle('fill',x,y,floor(w*max(0,min(1,v))+.5),h) g.setColor(1,1,1,.22) g.rectangle('fill',x,y,floor(w*max(0,min(1,v))+.5),1) end
@@ -180,6 +159,7 @@ end
 U.lines=lines
 function U.drawWindow(w)
   if w.draw then w.draw(w) return end
+  if w.name=='menu' then F.menu(w,rowsOf(w)) return end
   local pw,ph=min(U.w-8,w.width or 440),min(U.h-8,w.height or 300)
   local x,y=floor((U.w-pw)/2),floor((U.h-ph)/2)
   panel(x,y,pw,ph)
@@ -188,11 +168,11 @@ function U.drawWindow(w)
   local top=y+18
   if w.tabs then
     local tx=x+6
-    local total=0 for _,t in ipairs(w.tabs) do total=total+font:getWidth(t) end
+    local total=0 for _,t in ipairs(w.tabs) do total=total+width(t) end
     local gap=min(14,floor((pw-12-total)/#w.tabs))
     for i,t in ipairs(w.tabs) do
-      local tw=font:getWidth(t)
-      if i==w.tab then g.setColor(.61,.87,.4,.9) g.rectangle('fill',tx-1,top-1,tw+gap-2,11) dark(t,tx+floor((gap-4)/2),top) else text(t,tx+floor((gap-4)/2),top,dim) end
+      local tw=width(t)
+      if i==w.tab then color(gold) g.rectangle('fill',tx-1,top-1,tw+gap-2,11) dark(t,tx+floor((gap-4)/2),top) else text(t,tx+floor((gap-4)/2),top,dim) end
       tx=tx+tw+gap
     end
     top=top+14
@@ -205,20 +185,20 @@ function U.drawWindow(w)
   local shown=floor((bottom-top)/rh)
   if w.sel<=w.scroll then w.scroll=w.sel-1 elseif w.sel>w.scroll+shown then w.scroll=w.sel-shown end
   if w.scroll==1 and list[1] and list[1].head then w.scroll=0 end
-  g.setColor(.05,.035,.08,.8) g.rectangle('fill',x+5,top-2,lw,bottom-top+2)
-  if #list>0 and not list[w.sel].head then g.setColor(.32,.22,.44,1) g.rectangle('fill',x+6,top+(w.sel-1-w.scroll)*rh-1,lw-2,rh-1) g.setColor(.61,.87,.4,1) g.rectangle('fill',x+6,top+(w.sel-1-w.scroll)*rh-1,2,rh-1) end
+  g.setColor(.09,.06,.035,.8) g.rectangle('fill',x+5,top-2,lw,bottom-top+2)
+  if #list>0 and not list[w.sel].head then color('78502a') g.rectangle('fill',x+6,top+(w.sel-1-w.scroll)*rh-1,lw-2,rh-1) color(gold) g.rectangle('fill',x+6,top+(w.sel-1-w.scroll)*rh-1,2,rh-1) end
   for k=1,shown do local r=list[k+w.scroll] if not r then break end if r.icon then icon(r.icon,x+17,top+(k-1)*rh+6) end if r.bar then bar(x+lw-46,top+(k-1)*rh+9,44,1,r.bar,green) end end
   for k=1,shown do
     local r=list[k+w.scroll]
     if not r then break end
     local ry=top+(k-1)*rh+2
     local tx=x+(r.icon and 29 or 11)
-    local rw=r.right and font:getWidth(r.right)+6 or 0
+    local rw=r.right and width(r.right)+6 or 0
     text(fit(r.text,lw-(tx-x)-rw),tx,ry,r.head and gold or r.c or white)
     if r.right then text(r.right,x+lw,ry,r.rc or 'd8cce4','r') end
   end
   if #list==0 then text(w.empty or 'Nothing here.',x+12,top+3,dim) end
-  if #list>shown then local th=bottom-top g.setColor(.61,.87,.4,.7) g.rectangle('fill',x+lw+3,top+floor(th*w.scroll/#list),2,max(6,floor(th*shown/#list))) end
+  if #list>shown then local th=bottom-top color(gold) g.rectangle('fill',x+lw+3,top+floor(th*w.scroll/#list),2,max(6,floor(th*shown/#list))) end
   if w.detail and list[w.sel] then lines(w.detail(list[w.sel],w),x+lw+11,top,dw-10,bottom-top) end
   local hx=x+6
   for _,q in ipairs(type(w.hints)=='function' and w.hints(list[w.sel] or {},w) or w.hints or {{'a','Select'},{'b','Close'}}) do hx=hint(q[1],q[2],hx,y+ph-13) end
@@ -574,9 +554,9 @@ end
 
 -- Maps -------------------------------------------------------------------------
 local tones={water={42,88,138},murk={58,92,78},lava={226,92,44},ice={176,214,240},cobble={156,148,164},dirt={166,130,90},sand={226,198,142},mud={110,94,70},rock={134,130,144},ash={94,86,98},blight={96,66,102},dry={178,164,92},grass={106,154,72},forest={66,116,58},snow={228,236,246}}
-local mapImage
+local mapImage,radarImage,radarShader,mapVersion,radarVersion
 function U.map()
-  if mapImage then return mapImage end
+  if mapVersion==World.mapVersion then return mapImage end
   local data=love.image.newImageData(512,256)
   local px=ffi.cast('uint8_t*',data:getFFIPointer())
   for v=0,255 do for u=0,511 do
@@ -598,9 +578,9 @@ function U.map()
     end
   end end
   mapImage=g.newImage(data) mapImage:setFilter('linear','nearest')
+  mapVersion=World.mapVersion
   return mapImage
 end
-function U.forgetMap() mapImage=nil end
 -- Each dungeon level draws its own map as the hero explores.
 World.seen=ffi.new('uint8_t[?]',W*(D.H-LAND))
 local level={data=nil,image=nil}
@@ -636,7 +616,7 @@ function U.explore()
   local cx,cy=floor(h.x),floor(h.y)
   if cx==level.cx and cy==level.cy then return end
   level.cx,level.cy=cx,cy
-  if not level.data then levelMap() end
+  if not level.sx then levelMap() end
   local sx,sy=level.sx,level.sy
   -- Draw only the cells that are new.
   for y=max(LAND,cy-8),min(D.H-1,cy+8) do for x=max(0,cx-8),min(W-1,cx+8) do
@@ -706,31 +686,75 @@ make.map=function()
 end
 
 -- The display during play --------------------------------------------------------
-local mini={w=66,h=40}
-local function onMini(px,py)
-  if mini.under then local u,v=px-mini.sx,py-mini.sy return u-v+64-mini.qx,(u+v)/2-mini.qy end
-  return (px-py)/2+256-mini.qx,(px+py)/4-mini.qy
+-- The compass rotates the surface map and clips it to the brass rim.
+local mini={center={0,0,0,0}}
+local function landMap()
+  if radarVersion==World.mapVersion then return radarImage end
+  local data=love.image.newImageData(W,LAND)
+  local px=ffi.cast('uint8_t*',data:getFFIPointer())
+  local wall=D.things.wall_timber.id
+  for i=0,W*LAND-1 do
+    local t=World.terrain[i]
+    local c=tones[D.terrain[t]] or tones.water
+    local r,v,b=c[1],c[2],c[3]
+    local th,house=World.thing[i],World.build[i]
+    if th>=wall then r,v,b=75,65,49
+    elseif house>0 then
+      if P.buildings[house].roof=='slate' then r,v,b=88,94,110 else r,v,b=154,78,50 end
+    elseif World.floor[i]>0 then r,v,b=150,137,108
+    elseif th>0 and D.things[th].tall then r,v,b=55,78,32
+    elseif t==D.t.grass then r,v,b=132,150,85
+    elseif t==D.t.cobble then r,v,b=182,163,132 end
+    local s=max(.72,World.shade[i]/223)
+    local o=i*4
+    px[o],px[o+1],px[o+2],px[o+3]=min(255,r*s),min(255,v*s),min(255,b*s),255
+  end
+  radarImage=g.newImage(data)
+  radarVersion=World.mapVersion
+  return radarImage
 end
 local function dot(px,py,c,s,clamp)
-  local u,v=onMini(px,py)
-  if clamp then u,v=max(2,min(mini.w-2,u)),max(2,min(mini.h-2,v)) elseif u<1 or v<1 or u>mini.w-1 or v>mini.h-1 then return end
-  color(c) g.rectangle('fill',floor(mini.x+u-s/2),floor(mini.y+v-s/2),s,s)
+  local dx,dy=px-G.hero.x,py-G.hero.y
+  local u,v=(dx-dy)*mini.k,(dx+dy)*mini.k
+  local d=u*u+v*v
+  if d>24*24 then
+    if not clamp then return end
+    local k=24/math.sqrt(d) u,v=u*k,v*k
+  end
+  local x,y=mini.x+floor(u+.5),mini.y+floor(v+.5)
+  g.setColor(.04,.02,.07,1) g.rectangle('fill',x-s*.5-.5,y-s*.5-.5,s+1,s+1)
+  color(c) g.rectangle('fill',x-s*.5,y-s*.5,s,s)
 end
 local function minimap()
   local h=G.hero
-  local mw,mh=mini.w,mini.h
-  local x,y=U.w-mw-5,5
-  g.setColor(.04,.02,.07,.85) g.rectangle('fill',x-1,y-1,mw+2,mh+2)
+  local x,y=U.w-36,36
   local under=h.y>=LAND
-  local img,cx,cy
-  if under then img,mini.sx,mini.sy=levelMap() cx,cy=floor(h.x-mini.sx-(h.y-mini.sy)+64),floor((h.x-mini.sx+h.y-mini.sy)/2) else img=U.map() cx,cy=floor((h.x-h.y)/2+256),floor((h.x+h.y)/4) end
-  local w,hh=under and 128 or 512,under and 64 or 256
-  if not U.mapQuad then U.mapQuad=g.newQuad(0,0,mw,mh,w,hh) end
-  -- Keep the view inside the picture.
-  mini.x,mini.y,mini.under=x,y,under
-  mini.qx,mini.qy=max(0,min(w-mw,cx-mw/2)),max(0,min(hh-mh,cy-mh/2))
-  U.mapQuad:setViewport(mini.qx,mini.qy,mw,mh,w,hh)
-  g.setColor(1,1,1,.95) g.draw(img,U.mapQuad,x,y)
+  if not radarShader then
+    radarShader=g.newShader([[
+      extern vec4 area;
+      vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
+        vec2 p=VaryingTexCoord.xy*2.0-1.0;
+        if (dot(p,p)>1.0) discard;
+        vec2 offset=area.w>0.0 ? p : vec2(p.x+p.y,p.y-p.x);
+        vec2 at=area.xy+offset*area.z;
+        vec4 ground=Texel(t,at);
+        if (ground.a<0.5 || min(at.x,at.y)<0.0 || max(at.x,at.y)>1.0) return vec4(0.08,0.06,0.04,1.0);
+        return ground;
+      }]])
+  end
+  local img,sx,sy
+  local a=mini.center
+  mini.x,mini.y,mini.k=x,y,under and 1.5 or .725
+  if under then
+    img,sx,sy=levelMap()
+    a[1],a[2],a[3],a[4]=(h.x-sx-h.y+sy+64)/128,(h.x-sx+h.y-sy)/128,27/(128*mini.k),1
+  else
+    img=landMap()
+    a[1],a[2],a[3],a[4]=h.x/W,h.y/LAND,27/(2*mini.k*W),0
+  end
+  g.setShader(radarShader) radarShader:send('area',a)
+  g.draw(img,x-27,y-27,0,54/img:getWidth(),54/img:getHeight())
+  g.setShader(R.plain)
   if not under then for i,a in ipairs(P.arches) do if h.arches[i] then dot(a.x,a.y,'ffa040',2) end end end
   for _,m in ipairs(G.mobs) do if m.pet then dot(m.x,m.y,green,1) elseif not m.npc and (m.side=='foe' or m.side=='hunter') and G.dist(m,h)<13 then dot(m.x,m.y,red,1) end end
   if not under then
@@ -738,18 +762,18 @@ local function minimap()
     if U.goalT<=0 or not U.goalList then U.goalT=40 U.goalList=U.goals() local best local d=1e9 for _,q in ipairs(U.goalList) do local e=(q.x-h.x)^2+(q.y-h.y)^2 if e<d then best,d=q,e end end U.goalNear=best end
     for _,q in ipairs(U.goalList) do dot(q.x,q.y,q.c,q==U.goalNear and 3 or 2,q==U.goalNear) end
   end
-  dot(h.x,h.y,white,2)
-  g.setColor(.48,.36,.2,1) g.rectangle('line',x-.5,y-.5,mw+1,mh+1)
-  text(M.clock(),U.w-6,y+mh+3,G.night() and 'a8b8f0' or 'ffe8a0','r')
+  g.push() g.translate(x,y) g.rotate(math.pi/4) marker(0,0,white,1) g.pop()
+  F.draw('compass',x-33,y-33,66,74)
+  text(M.clock(),x,y+26,G.night() and 'd2dbff' or gold,'c')
 end
 local function at(e) return (e.x-e.y)*16+R.ox,(e.x+e.y)*8+R.oy-(e.z or 0)-(e.lift or 0) end
-local function slot(x,y,id,key,count,c)
-  g.setColor(.05,.03,.08,.8) g.rectangle('fill',x,y,22,20) color(c or '7a5c33') g.rectangle('line',x+.5,y+.5,21,19)
-  if id then icon(id,x+11,y+10) end
-  if count then text(count,x+21,y+11,white,'r') end
-  text(key,x+2,y-6,green)
+local function slot(x,y,id,key,count,disabled)
+  F.draw('slot',x,y,25,25)
+  if id then icon(id,x+12.5,y+12.5,1.08,disabled and .45 or 1) end
+  if count then text(count,x+23,y+15,disabled and red or white,'r') end
+  text(key,x,y-4,gold)
 end
-local function sign(sx,id,on) if on then icon(id,sx+8,38) return sx+17 end return sx end
+local function sign(sx,id,on) if on then icon(id,sx+8,53) return sx+17 end return sx end
 function U.hud()
   local h=G.hero
   -- Words and numbers over the figures.
@@ -757,29 +781,36 @@ function U.hud()
   if (h.wordsT or 0)>0 then local x,y=at(h) text(h.words,x,y-54,violet,'c',min(1,h.wordsT*2)) end
   for _,f in ipairs(G.floats) do local x,y=at(f) text(f.s,x+(f.dx or 0),y-f.t*22,f.c,'c',f.t<.7 and 1 or (1-f.t)/.3) end
   local f=G.focus
-  if f and (f.mob or f.name) then local x,y=at(f.mob or {x=f.x,y=f.y,z=World.z(f.x,f.y)}) if not (f.mob and (f.mob.wordsT or 0)>0) then text(f.name or f.mob.name,x,y-44-((f.mob or {}).tall or -18),f.mob and 'c8f0a0' or 'ffe8a0','c') end end
+  if f and (f.mob or f.name) and (not f.mob or f.mob~=G.target) then local x,y=at(f.mob or {x=f.x,y=f.y,z=World.z(f.x,f.y)}) if not (f.mob and (f.mob.wordsT or 0)>0) then text(f.name or f.mob.name,x,y-44-((f.mob or {}).tall or -18),f.mob and 'c8f0a0' or 'ffe8a0','c') end end
   -- Health, mana and stamina.
-  bar(6,6,84,6,h.hp/h.max,h.poison and '7ab84a' or 'e0405a') bar(6,15,70,4,h.mana/h.maxMana,'4a8af0') bar(6,22,56,3,h.stam/h.maxStam,'e0b040')
   local hp=ceil(h.hp)
   if U.hpAt~=hp or U.maxAt~=h.max then U.hpAt,U.maxAt,U.hpText=hp,h.max,hp..'/'..h.max end
-  text(U.hpText,94,4,white)
+  F.status(h)
   local sx=6
   sx=sign(sx,'i_s_ward',(h.wardT or 0)>0) sx=sign(sx,'i_s_swift',(h.swift or 0)>0) sx=sign(sx,'i_s_lantern',(h.lamp or 0)>0) sx=sign(sx,'i_poison',h.poison) sx=sign(sx,'i_bandage',h.bandage) sx=sign(sx,'i_stew',h.boost) sx=sign(sx,'i_hood',h.sneak) sx=sign(sx,'i_stone',h.load>h.maxLoad)
   minimap()
   -- The target.
   local t=G.target
-  if t and not t.dead and t.hp<t.max or t and t.def.lord then
-    local w=t.def.lord and 150 or 90 local x=floor(U.w/2-w/2)+4
-    bar(x,40,w,4,t.hp/t.max,t.def.lord and 'c05af0' or 'e0405a') text(t.name,x+w/2,29,t.def.lord and 'f0c0ff' or white,'c')
+  if t and not t.dead then
+    if t.def.lord then
+      local w=min(150,U.w-190)
+      bar((U.w-w)/2+15,25,w,4,t.hp/t.max,'c05af0') text(t.name,U.w/2+15,13,'f0c0ff','c')
+    elseif (t.wordsT or 0)<=0 then
+      local x,y=at(t)
+      y=y-39-(t.tall or 0)
+      bar(floor(x)-13,floor(y),26,2,t.hp/t.max,'c93027')
+      text(t.name,x,y-11,'ff9582','c')
+    end
   end
   -- Ready items.
-  local by=U.h-25
+  local by=U.h-30
   local s=X.spell[h.spell]
-  slot(U.w-76,by,X.items[G.weapon().id].icon,U.key('a'),X.items[G.weapon().id].ammo and G.count('arrow') or nil)
-  slot(U.w-51,by,s and 'i_s_'..s.id,U.key('x'),s and s.mana,h.mana<(s and s.mana or 0) and '7a3040' or nil)
-  slot(U.w-26,by,X.items[h.quick] and X.items[h.quick].icon,U.key('y'),G.count(h.quick))
+  local weapon=X.items[G.weapon().id]
+  slot(U.w-83,by,weapon.icon,U.key('a'),weapon.ammo and G.count('arrow') or nil)
+  slot(U.w-56.5,by,s and 'i_s_'..s.id,U.key('x'),s and s.mana,h.mana<(s and s.mana or 0))
+  slot(U.w-30,by,X.items[h.quick] and X.items[h.quick].icon,U.key('y'),G.count(h.quick))
   if h.casting then bar(U.w/2-30,U.h-44,60,3,1-h.casting.t/h.casting.total,'c89aff') end
-  if f and not h.casting then local label=h.shade and f.kind=='altar' and 'Return to life' or f.label local w=font:getWidth(label)+16 local x,y=at(h) hint('a',label,floor(x-w/2),min(U.h-46,floor(y+14))) end
+  if f and not h.casting then local label=h.shade and f.kind=='altar' and 'Return to life' or f.label local w=width(label)+16 local x,y=at(h) hint('a',label,floor(x-w/2),min(U.h-46,floor(y+14))) end
   if h.fishing then text(h.fishing.wait and 'Wait...' or 'Pull now!',U.w/2,U.h-50,h.fishing.wait and 'd8cce4' or gold,'c') end
   if G.placing then
     local ok,why=M.canBuild(G.placing.plan,M.siteFor(G.placing.plan))
@@ -787,12 +818,12 @@ function U.hud()
   end
   -- The last messages fade away.
   local log=G.log
-  local ly=U.h-13
+  local ly=U.h-18
   for i=#log,max(1,#log-3),-1 do
     local age=G.time-log[i][2]
     if age>7 then break end
     local l=wrap(log[i][1],U.w-92)
-    for k=#l,1,-1 do text(l[k],5,ly,log[i][3],nil,min(1,(7-age)*1.5)) ly=ly-10 end
+    for k=#l,1,-1 do text(l[k],8,ly,log[i][3],nil,min(1,(7-age)*1.5)) ly=ly-10 end
   end
   if G.whereT then
     local a=min(1,G.whereT,(3.2-G.whereT)*2)

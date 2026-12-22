@@ -8,7 +8,7 @@ local floor,ceil,min,max,sin=math.floor,math.ceil,math.min,math.max,math.sin
 local W,H,LAND=D.W,D.H,D.LAND
 ffi.cdef[[
 typedef struct { float x,y,u,v; uint8_t r,g,b,a; } tk_vertex;
-typedef struct { float u0,v0,u1,v1; int16_t w,h,ox,oy; } tk_sprite;
+typedef struct { float u0,v0,u1,v1,w,h,ox,oy; } tk_sprite;
 ]]
 local MAXQ=7000
 local data,verts,mesh,image,shader
@@ -16,8 +16,8 @@ local n=0
 R.sprites={}
 local S                         -- Sprite records.
 local ids=R.sprites
-local terrainUV=ffi.new('float[?]',16*4*16*2)
-local floorUV=ffi.new('float[?]',32*16*2)
+local terrainSprite=ffi.new('int32_t[?]',(#D.terrain+1)*64)
+local floorSprite=ffi.new('int32_t[?]',(#D.floors+1)*16)
 local U,V=1/A.w,1/A.h
 local lightMap,lightImage,lightW,lightH
 R.w,R.h=320,240
@@ -28,38 +28,43 @@ function R.load()
   image=g.newImage('atlas.png')
   image:setFilter('nearest','nearest')
   R.image=image
+  R.figures=g.newImage('figures.png')
+  R.figures:setFilter('nearest','nearest')
   local list={}
-  for name,x,y,w,h,ox,oy in A.data:gmatch('(%S+) (%d+) (%d+) (%d+) (%d+) (%-?%d+) (%-?%d+)\n') do
-    list[#list+1]={name,tonumber(x),tonumber(y),tonumber(w),tonumber(h),tonumber(ox),tonumber(oy)}
+  -- The second page contains the high resolution figures. Both pages use the same vertex stream.
+  local fu,fv=1/R.figures:getWidth(),1/R.figures:getHeight()
+  for page,records in ipairs{A.data,A.figures} do
+    local u,v=page==1 and U or fu,page==1 and V or fv
+    for hi,name,x,y,w,h,ox,oy in records:gmatch('(@?)(%S+) (%d+) (%d+) (%d+) (%d+) (%-?%d+) (%-?%d+)\n') do
+      local k=hi=='@' and .5 or 1
+      list[#list+1]={name,x*u+page-1,y*v,(x+w)*u+page-1,(y+h)*v,w*k,h*k,ox*k,oy*k}
+    end
   end
-  A.data=nil
+  A.data,A.figures=nil,nil
   R.heroBase=#list+1
   local cell=D.heroCell
   local slots=cell.columns*cell.rows
-  assert(#motion.poses<=slots and A.heroW==cell.columns*cell.w and A.heroH==cell.rows*cell.h,'Rebuild the Thornkeep atlas')
+  assert(#motion.poses<=slots and A.heroW==cell.columns*cell.w*2 and A.heroH==cell.rows*cell.h*2,'Rebuild the Thornkeep atlas')
   S=ffi.new('tk_sprite[?]',R.heroBase+slots)
   for i,r in ipairs(list) do
     ids[r[1]]=i
     local s=S[i]
-    s.u0,s.v0,s.u1,s.v1=r[2]*U,r[3]*V,(r[2]+r[4])*U,(r[3]+r[5])*V
-    s.w,s.h,s.ox,s.oy=r[4],r[5],r[6],r[7]
+    s.u0,s.v0,s.u1,s.v1=r[2],r[3],r[4],r[5]
+    s.w,s.h,s.ox,s.oy=r[6],r[7],r[8],r[9]
   end
   for i=0,slots-1 do
     local s=S[R.heroBase+i]
     local x,y=i%cell.columns*cell.w,floor(i/cell.columns)*cell.h
-    s.u0,s.v0,s.u1,s.v1=x*U,y*V,(x+cell.w)*U,(y+cell.h)*V
+    s.u0,s.v0,s.u1,s.v1=1+x*2*fu,y*2*fv,1+(x+cell.w)*2*fu,(y+cell.h)*2*fv
     s.w,s.h,s.ox,s.oy=cell.w,cell.h,cell.ox,cell.oy
   end
   R.S=S
   for t,name in ipairs(D.terrain) do for f=0,3 do for k=0,15 do
-    local s=S[ids[(ids[name..f..'_'..k] and name..f or name)..'_'..k]]
-    local q=(t*64+f*16+k)*2
-    terrainUV[q],terrainUV[q+1]=s.u0,s.v0
+    terrainSprite[t*64+f*16+k]=ids[name..f..'_'..k] or ids[name..'_'..k]
   end end end
   for f,name in ipairs(D.floors) do for k=0,15 do
     local src=name=='lavapool' and 'lava0' or name=='waterpool' and 'water0' or 'f_'..name
-    local s=S[ids[src..'_'..k]]
-    floorUV[(f*16+k)*2],floorUV[(f*16+k)*2+1]=s.u0,s.v0
+    floorSprite[f*16+k]=ids[src..'_'..k]
   end end
   data=love.data.newByteData(ffi.sizeof('tk_vertex')*MAXQ*4)
   verts=ffi.cast('tk_vertex*',data:getFFIPointer())
@@ -74,13 +79,17 @@ function R.load()
   -- Low alpha holds light or shadow falloff. Midrange alpha holds ground edge noise.
   shader=g.newShader([[
     extern number grey;
+    extern Image figures;
     vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
-      vec4 p=Texel(t,VaryingTexCoord.xy);
+      vec4 p;
+      if (VaryingTexCoord.x<1.0) p=Texel(t,VaryingTexCoord.xy);
+      else p=Texel(figures,VaryingTexCoord.xy-vec2(1.0,0.0));
       number a=p.a>0.95 ? c.a : (p.a>0.05 ? smoothstep(0.9,1.1,c.a+p.a) : p.a*21.25*c.a);
       vec3 q=p.rgb*c.rgb;
-      number l=dot(q,vec3(0.3,0.55,0.15));
-      return vec4(mix(q,vec3(l*0.92,l*0.98,l*1.1),grey),a);
+      if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);
+      return vec4(q,a);
     }]])
+  shader:send('figures',R.figures)
   shader:send('grey',0)
   local id=love.image.newImageData(64,64)
   id:mapPixel(function(x,y) local d=math.sqrt((x-31.5)^2+(y-31.5)^2)/32 local v=max(0,1-d) v=v*v*(3-2*v) return v,v,v,1 end)
@@ -101,7 +110,7 @@ local function sprite(id,x,y,r,gg,b,a,flip,k)
   local w,h,ox,oy=s.w,s.h,s.ox,s.oy
   if flip then u0,u1=u1,u0 ox=w-ox end
   if k then w,h,ox,oy=w*k,h*k,ox*k,oy*k end
-  x,y=floor(x-ox),floor(y-oy)
+  x,y=floor(x)-ox,floor(y)-oy
   local v=verts+n*4
   n=n+1
   v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x,y,u0,s.v0,r,gg,b,a
@@ -141,14 +150,18 @@ local function weather(scene,ox,oy)
   end
 end
 -- A ground tile with four corner heights, four shades and four alphas.
-local function tile(u,v0,x,y,h0,h1,h2,h3,s0,s1,s2,s3,a0,a1,a2,a3)
+local function tile(id,x,y,h0,h1,h2,h3,s0,s1,s2,s3,a0,a1,a2,a3)
   if n>=MAXQ then return end
+  -- The diamond occupies 32 by 16 logical pixels with one pixel of padding.
+  local s=S[id]
+  local u,v0=s.u0,s.v0
+  local du,dv=(s.u1-u)/34,(s.v1-v0)/18
   local v=verts+n*4
   n=n+1
-  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x,y-h0,u+17*U,v0+1*V,s0,s0,s0,a0
-  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=x+16,y+8-h1,u+33*U,v0+9*V,s1,s1,s1,a1
-  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=x,y+16-h2,u+17*U,v0+17*V,s2,s2,s2,a2
-  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x-16,y+8-h3,u+1*U,v0+9*V,s3,s3,s3,a3
+  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x,y-h0,u+17*du,v0+dv,s0,s0,s0,a0
+  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=x+16,y+8-h1,u+33*du,v0+9*dv,s1,s1,s1,a1
+  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=x,y+16-h2,u+17*du,v0+17*dv,s2,s2,s2,a2
+  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x-16,y+8-h3,u+du,v0+9*dv,s3,s3,s3,a3
 end
 
 local thingSprite=ffi.new('int32_t[256][4]')
@@ -192,20 +205,59 @@ end
 local roofStyle={}
 for i,r in ipairs(D.roofs) do roofStyle[r]=i end
 local arch,ghostlamp,post=D.things.arch.id,D.things.ghostlamp.id,D.things.lamp.id
-local stone,pillar=D.things.wall_stone.id,D.things.pillar.id
+local stone,pillar,stall=D.things.wall_stone.id,D.things.pillar.id,D.things.stall.id
+local function framed(r)
+  return r.wall=='timber' or r.wall=='stone' and r.kind~='smith' and r.kind~='heal'
+end
+local function upstairs(r)
+  return r.kind=='inn' or r.kind=='bank' or r.kind=='hall' or r.kind=='goods' or r.kind=='mage'
+end
+local function facade(r,th,x,y,sx,sy)
+  local front=y==r.y1
+  local corner=(x==r.x1 or x==r.x0) and (front or y==r.y0)
+  local door=isDoor[th]==1
+  local span=front and x-r.x0 or y-r.y0
+  local nearDoor=math.abs(x-r.dx)+math.abs(y-r.dy)==1
+  local win=D.things[th].win and not nearDoor
+  local timber=corner or span%5==0 and not nearDoor
+  local light=233+(7*x+19*y)%23
+  local hall=r.kind=='hall'
+  if front or x==r.x1 then sprite(shadows[3],sx,sy+3,30,19,20,145) end
+  local id=door and ids.entry or win and ids.pane or timber and ids.brace or ids.plaster
+  sprite(id,sx,sy,light,light,light,255)
+  if upstairs(r) then
+    local brace=span%4<2 and ids.upperbrace or ids.uppercross
+    id=(door or win) and ids.upperpane or (timber or nearDoor) and brace or ids.upper
+    sprite(id,sx,sy-D.WALL,light,light,light,255)
+  end
+  -- These details sit against the walls and leave the door clear.
+  if door then
+    sprite(ids.steps,sx+(front and -8 or 8),sy+4,246,242,240,255,not front)
+  elseif front and x==(hall and r.dx+2 or r.x1-1) then
+    sprite(ids.casks,sx-10,sy+7,236,232,226,255)
+  elseif x==r.x1 and y==r.y1-1 then sprite(ids.timberpile,sx+8,sy+6,222,217,204,255)
+  elseif front and x==r.x0+1 and (r.kind=='inn' or r.kind=='goods') then sprite(ids.tavern,sx-5,sy-3,248,248,248,255)
+  elseif front and hall and x==r.dx-2 then sprite(ids.tavern,sx-9,sy,255,255,255,255)
+  elseif front and hall and x==r.dx-4 then sprite(ids.banner_2,sx-10,sy+3,255,255,255,255)
+  elseif corner or not win and not nearDoor and span%3==0 then
+    sprite(ids.vine,sx-1,sy+6,238,245,224,255,not front)
+    sprite(meadow[span%3+1],sx,sy+9,225,222,183,255,front)
+  end
+end
 local function variation(x,y) return (x*73+y*173+x*y*13)%997 end
 -- A longer branch keeps the rear lantern clear of the arch. Its foot stays on the same tile.
 local function lampOffset(i)
   if i%W<W-3 and i<(H-3)*W and World.thing[i+3*W+3]==arch then return -29 end
-  return 8
+  return 6
 end
 -- Check only figures already drawn and close enough to be under the canopy.
-local function coversFigure(scene,cursor,sx,sy,s,ox,oy,flip)
+local function coversFigure(scene,cursor,sx,sy,s,ox,oy,flip,shop)
   local edge=sx-(flip and s.w-s.ox or s.ox)
   for j=cursor-1,1,-1 do
     local e=scene.list[j]
     if e.depth<(sy-oy)/8-13 then break end
-    if e==scene.hero or e.pet or e.ring or e.side=='foe' or e.side=='hunter' then
+    local seller=shop and e.npc and e.npc.role=='goods'
+    if e==scene.hero or e.pet or e.ring and not seller or e.side=='foe' or e.side=='hunter' then
       local x=(e.x-e.y)*16+ox
       local y=(e.x+e.y)*8+oy-(e.z or 0)-(e.lift or 0)-12
       if x>edge-3 and x<edge+s.w+3 and y>sy-s.oy-6 and y<sy+3 then return true end
@@ -257,22 +309,18 @@ function R.draw(scene)
               tiles=tiles+1
               if f>0 then
                 local lift=f==dock and 2 or 0
-                local q=(f*16+k)*2
-                if f==lavaFloor then q=nil end
-                if q then tile(floorUV[q],floorUV[q+1],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255)
-                else q=(lava*64+frame*16+k)*2 tile(terrainUV[q],terrainUV[q+1],sx,sy,h0,h1,h2,h3,255,255,255,255,255,255,255,255) end
+                if f==lavaFloor then tile(terrainSprite[lava*64+frame*16+k],sx,sy,h0,h1,h2,h3,255,255,255,255,255,255,255,255)
+                else tile(floorSprite[f*16+k],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255) end
               else
                 local t1,t2,t3=terrain[i+1],terrain[i+W+1],terrain[i+W]
                 local a0,a1,a2,a3=shade[i],shade[i+1],shade[i+W+1],shade[i+W]
                 local base=min(t0,t1,t2,t3)
                 if base==0 then base=t0 end
-                local q=(base*64+frame*16+k)*2
-                tile(terrainUV[q],terrainUV[q+1],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,255,255,255,255)
+                tile(terrainSprite[base*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,255,255,255,255)
                 if t0~=base or t1~=base or t2~=base or t3~=base then
                   if base<=murk then
                     local c=floor(wave*255)
-                    local fs=S[foam]
-                    tile(fs.u0,fs.v0,sx,sy,h0,h1,h2,h3,236,236,236,236,t0~=base and 255 or c,t1~=base and 255 or c,t2~=base and 255 or c,t3~=base and 255 or c)
+                    tile(foam,sx,sy,h0,h1,h2,h3,236,236,236,236,t0~=base and 255 or c,t1~=base and 255 or c,t2~=base and 255 or c,t3~=base and 255 or c)
                   end
                   local last=base
                   for _=1,3 do
@@ -280,13 +328,12 @@ function R.draw(scene)
                     if t0>last and t0<nxt then nxt=t0 end if t1>last and t1<nxt then nxt=t1 end
                     if t2>last and t2<nxt then nxt=t2 end if t3>last and t3<nxt then nxt=t3 end
                     if nxt==99 then break end
-                    q=(nxt*64+frame*16+k)*2
-                    tile(terrainUV[q],terrainUV[q+1],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0==nxt and 255 or 0,t1==nxt and 255 or 0,t2==nxt and 255 or 0,t3==nxt and 255 or 0)
+                    tile(terrainSprite[nxt*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0==nxt and 255 or 0,t1==nxt and 255 or 0,t2==nxt and 255 or 0,t3==nxt and 255 or 0)
                     last=nxt
                   end
                 elseif base==grass or base==forest then
                   local seed=variation(x,y)
-                  if seed<84 then
+                  if seed<114 then
                     local tone=floor((a0+a2)*.5)
                     sprite(meadow[seed%4+1],sx+seed%9-4,sy+8-(h0+h2)*.5,tone,tone,tone,255,seed%5<2)
                   end
@@ -318,10 +365,14 @@ function R.draw(scene)
               if isWall[th]==1 then
                 local id=thingSprite[th][0]
                 local open=under or b==inside and b>0
-                if th==stone and not open then
-                  local k=(x*11+y*17)%7
+                if closed and framed(buildings[b]) then
+                  facade(buildings[b],th,x,y,sx,sy)
+                  id=0
+                elseif th==stone and not open then
+                  local k=variation(x,y)%7
                   if b==0 and (thing[i+W]==pillar or thing[i+1]==pillar or (x+y)%11==0) then id=ids.ivy_3
-                  elseif k==0 or k==3 then id=k==0 and ids.ivy_1 or ids.ivy_2 end
+                  elseif k<3 then id=k==0 and ids.ivy_1 or ids.ivy_2 end
+                  if b==0 then sprite(shadows[3],sx,sy+3,26,17,21,139) end
                 end
                 if open then
                   -- A wall with floor behind it hides that floor, so it stays low.
@@ -332,6 +383,10 @@ function R.draw(scene)
                 if id>0 then
                   local value=222+(x*7+y*19)%30
                   sprite(id,sx,sy,value,value,value,255)
+                  if closed and th==stone then
+                    local r=buildings[b]
+                    if y==r.y1 and x==r.x0+1 then sprite(ids.timberpile,sx-8,sy+6,222,217,204,255,true) end
+                  end
                 end
               else
                 local v=thingCount[th]
@@ -344,18 +399,31 @@ function R.draw(scene)
                 local size=baseShadow[th]
                 if size>0 then sprite(shadows[size],sx,sy,16,10,23,145) end
                 local a=255
-                if tree and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip) then a=52 end
-                local value=tree and 203+seed%53 or 235
+                if (tree or th==stall) and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip,th==stall) then a=52 end
+                local value=tree and 221+seed%35 or 242
+                if th==arch then
+                  sx,sy=sx+10,sy-12
+                  for side=-1,1,2 do
+                    local x,y=sx+side*21,sy+side*7-2
+                    sprite(shadows[2],x,y,26,12,18,194)
+                    sprite(meadow[3],x-5,y+2,211,205,128,255,side<0)
+                  end
+                end
                 sprite(id,sx,sy,value,value,value,a,flip)
                 if th==arch then
-                  local glow=116+floor(18*sin(scene.time*4))
-                  sprite(ids.halo,sx-1,sy-61,255,176,41,glow)
-                  sprite(ids.halo,sx-1,sy-61,255,250,175,224,false,.33)
+                  local glow=76+floor(21*sin(scene.time*4))
+                  sprite(ids.halo,sx-4,sy-68,255,154,24,glow)
+                  sprite(ids.halo,sx-4,sy-68,255,255,190,230,false,.16)
+                  for j=1,21 do
+                    local t=(scene.time*.56+j*.618)%1
+                    local dx=sin(17*j+t*3)*(6+8*t)
+                    rect(sx-4+floor(dx),sy-65-floor(t*17),.5,1,255,215,74,255*(1-t))
+                  end
                 elseif th==ghostlamp then
                   local lx=sx+dx
-                  sprite(ids.halo,lx,sy-22,96,255,172,102,false,.7)
-                  sprite(ids.halo,lx,sy-22,202,255,230,224,false,.24)
-                elseif th==post then sprite(ids.halo,sx,sy-31,255,200,100,76,false,.8) end
+                  sprite(ids.halo,lx,sy-23,96,244,240,67,false,.75)
+                  sprite(ids.halo,lx,sy-23,192,255,254,164,false,.16)
+                elseif th==post then sprite(ids.halo,sx,sy-32,255,200,100,32+116*scene.lampPower,false,.8) end
               end
             end
             if closed then
@@ -366,7 +434,8 @@ function R.draw(scene)
               local m=min(hn,he,hs,hw)
               local bits=(hn>m and 1 or 0)+(he>m and 2 or 0)+(hs>m and 4 or 0)+(hw>m and 8 or 0)
               local tone=217+(x*29+y*7)%34
-              sprite(roofSprite[st][bits],sx,sy-D.WALL-m*D.PITCH,tone,tone,tone,255)
+              local wallHeight=framed(r) and upstairs(r) and 2*D.WALL or D.WALL
+              sprite(roofSprite[st][bits],sx,sy-wallHeight-m*D.PITCH,tone,tone,tone,255)
             end
           end
         end
@@ -409,7 +478,7 @@ function R.figure(e,ox,oy,light)
   sx,sy=floor(sx+.5),floor(sy+.5)
   local a=e.ghost or e.alpha or 255
   if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
-    sprite(ids.lamplight,sx,sy,255,185,64,floor(56*min(1,light*4)))
+    sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)),false,1.32)
   end
   if e.shadow then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*a/255)) end
   if e.ring then sprite(ids.cursor,sx,sy,e.ring[1],e.ring[2],e.ring[3],230) end
@@ -417,7 +486,8 @@ function R.figure(e,ox,oy,light)
   if e.look then
     local d=e.dir
     if d>4 then d,flip=8-d,true end
-    id=e.look==true and R.heroBase+e.frame-1 or e.look[d*frames+e.frame-1]
+    local look=e.pet and e.mob=='horse' and R.look('saddled') or e.look
+    id=look==true and R.heroBase+e.frame-1 or look[d*frames+e.frame-1]
   end
   local r,gg,b=235,235,235
   if e.tint then r,gg,b=e.tint[1],e.tint[2],e.tint[3] end
@@ -477,7 +547,7 @@ function R.lights(scene)
         if q.id==ghostlamp then lamp(q.x,q.y,q.l,z+12,lampOffset(at))
         else
           lamp(q.x,q.y,q.l,z)
-          if q.id==arch then lamp(q.x,q.y,q.l,z+51) end
+          if q.id==arch then lamp(q.x,q.y,q.l,z+70,6) end
         end
       end
     end end

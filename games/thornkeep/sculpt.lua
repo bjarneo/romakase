@@ -60,7 +60,9 @@ local function shade(s,i,nx,ny,nz,c,glow)
     if h>.967 then t=shades[6] elseif h>.89 then t=shades[5]
     elseif level==4 and ny>-.2 then t=shades[3] end
   end
-  s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=t[1],t[2],t[3],255
+  -- A fine grain follows the figure. It stays in place as the camera moves.
+  local f=s.density and not glow and .84+(i*71+i%13*37)%97*.003 or 1
+  s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=min(255,t[1]*f),min(255,t[2]*f),min(255,t[3]*f),255
 end
 -- A tapered capsule from a to b. Equal points give a sphere.
 function S.limb(s,x1,y1,z1,x2,y2,z2,r1,r2,c,glow)
@@ -154,7 +156,7 @@ function S.tri(s,a,b,d,c,bias,glow)
       local p=(qx*vy-qy*vx)/det
       local q=(ux*qy-uy*qx)/det
       if p>=-.04 and q>=-.04 and p+q<=1.04 then
-        local depth=az+p*uz+q*vz+(bias or 0)
+        local depth=az+p*uz+q*vz+(bias or 0)*(s.density or 1)
         local i=py*s.w+px
         if depth>s.z[i] then
           s.z[i]=depth s.id[i]=id
@@ -189,7 +191,7 @@ function S.dot(s,x,y,z,c,bias,w,h)
     local a,b=px+i,py+j
     if a>=0 and b>=0 and a<s.w and b<s.h then
       local k=b*s.w+a
-      if d+(bias or 1.5)>s.z[k] then
+      if d+(bias or 1.5)*(s.density or 1)>s.z[k] then
         s.px[k*4],s.px[k*4+1],s.px[k*4+2],s.px[k*4+3]=R,G,B,255
         s.z[k]=max(s.z[k],d)
       end
@@ -199,8 +201,9 @@ end
 -- Trace the tip back along the cut. Alpha levels 1 to 12 fade the streak behind the blade.
 function S.sweep(s,x,y,z,pitch,side,radius,power,c)
   local r,g,b=rgb(c)
-  for i=24,0,-1 do
-    local t=i/24
+  local steps=24*(s.density or 1)
+  for i=steps,0,-1 do
+    local t=i/steps
     local a=pitch+t*.92*power
     local dx,dy,dz=cos(a),side-.15*t,sin(a)
     local scale=1/sqrt(1+dy*dy)

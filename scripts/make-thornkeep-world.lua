@@ -183,7 +183,13 @@ local function furnish(b,town)
     person('warden','warden',mx,y0+1,{town=town,name='Isolde Thorne',title='the Warden'}) person('noble','noble',mx+2,y0+2,{town=town,title='of the court',roam=2})
     person('guard','knight',mx-2,y1-1,{town=town,title='the hall guard'}) person('guard','knight',mx+2,y1-1,{town=town,title='the hall guard'})
   else back{rnd()<.5 and 'bed' or 'hearth',rnd()<.5 and 'shelf' or 'barrel','',rnd()<.5 and 'hearth' or 'bed'} put(x1,y1,'table') if x1-1>x0 then put(x1-1,y1,'chair') end
-    if rnd()<.8 then person('folk',pick{'farmer','weaver','keeper','merchant','sailor'},mx,my,{town=town,roam=9}) end
+    if rnd()<.8 then
+      -- Rowanmere residents start on the market streets outside their homes.
+      if town==1 then
+        if mx<262 then mx,my=260,254 else mx,my=265,261 end
+      end
+      person('folk',pick{'farmer','weaver','keeper','merchant','sailor'},mx,my,{town=town,roam=9})
+    end
   end
   -- Keep the way to the door open.
   local ix,iy=b.dx-(b.dx==b.x1 and 1 or 0),b.dy-(b.dy==b.y1 and 1 or 0)
@@ -265,9 +271,10 @@ for _,t in ipairs(towns) do
   for _,q in ipairs({{3,3},{-3,3},{3,-3},{-3,-3}}) do put(cx+q[1]*1,cy+q[2]*1,'lamp') end
   for d=-1,1,2 do for _,q in ipairs({{cx+2,cy+d*(r-7)},{cx+d*(r-7),cy+2}}) do if build[at(q[1],q[2])]==0 then put(q[1],q[2],'lamp') end end end
   put(cx+5,cy-2,'board') town.board={cx+5,cy-2} put(cx-5,cy+3,'stall') put(cx+4,cy+4,'stall') put(cx-4,cy-4,'dummy')
-  person('goods','merchant',cx-5,cy+4,{town=#places.towns,title='the stallholder'}) person('crier','keeper',cx+2,cy+3,{town=#places.towns,title='the crier',roam=3})
+  person('goods','merchant',cx+(t.hall and 3 or -5),cy+4,{town=#places.towns,title='the stallholder'})
+  person('crier','sailor',cx+(t.hall and 0 or 2),cy+3,{town=#places.towns,title='the crier',roam=3})
   for d=-1,1,2 do person('guard','guard',cx+d*(r-4),cy-2,{town=#places.towns,title='the guard',roam=4}) person('guard','guard',cx-2,cy+d*(r-4),{town=#places.towns,title='the guard',roam=4}) end
-  person('adventurer',pick{'knight','huntress','adept','ranger'},cx+3,cy-5,{town=#places.towns,roam=60}) if #places.towns%2==1 then person('adventurer',pick{'knight','huntress','adept'},cx-3,cy+6,{town=#places.towns,roam=60}) end
+  person('adventurer',pick{'knight','huntress','adept','ranger'},cx+3,cy-(t.hall and 11 or 5),{town=#places.towns,roam=60}) if #places.towns%2==1 then person('adventurer',pick{'knight','huntress','adept'},cx-3,cy+6,{town=#places.towns,roam=60}) end
   if t.ring then
     for k=-r,r do for _,q in ipairs({{k,-r},{k,r},{-r,k},{r,k}}) do
       local x,y=cx+q[1],cy+q[2]

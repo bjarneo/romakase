@@ -1,4 +1,4 @@
--- Each pose keeps its most recent direction in one cell of the atlas.
+-- Each pose keeps its most recent direction in one double resolution cell.
 local ffi=require 'ffi'
 local S,M,C,R,X=require 'sculpt',require 'models',require 'cast',require 'render',require 'data'
 local H={}
@@ -9,9 +9,9 @@ H.cuts={'Short','Long','Bald','Short, beard','Long, beard'}
 local metals={copper=0xd98a4e,iron=0xb9c4d6,silver=0xe8f0ff,ember=0xff8a4a,frost=0x8ae0ff}
 local tips={sword=17,mace=14,hammer=15,axe=14,double=14,staff=15}
 local cell=require('defs').heroCell
-local surface=S.new(cell.w,cell.h,cell.ox,cell.oy)
-local stride=cell.w*4
-local pixels,preview,previewData
+local surface=S.new(cell.w*2,cell.h*2,cell.ox*2,cell.oy*2)
+surface.density=2
+local pixels
 local options,facing
 function H.options(h)
   local st=h.style
@@ -61,7 +61,7 @@ end
 function H.now(h)
   h.dirty=nil
   options,facing=H.options(h),{}
-  if not pixels then pixels=love.image.newImageData(cell.w,cell.h) end
+  if not pixels then pixels=love.image.newImageData(surface.w,surface.h) end
 end
 function H.update(h)
   if h.dirty then H.now(h) end
@@ -72,19 +72,10 @@ function H.update(h)
   if facing[f]~=key then
     options.cast=cast
     draw(options,d,f)
-    ffi.copy(pixels:getFFIPointer(),surface.px,stride*cell.h)
+    ffi.copy(pixels:getFFIPointer(),surface.px,surface.w*surface.h*4)
     local x,y=(f-1)%cell.columns,math.floor((f-1)/cell.columns)
-    R.image:replacePixels(pixels,1,1,x*cell.w,y*cell.h)
+    R.figures:replacePixels(pixels,1,1,x*surface.w,y*surface.h)
     facing[f]=key
   end
-end
--- One picture for the menus.
-function H.preview(h,dir)
-  draw(H.options(h),dir or 1,1)
-  if not previewData then previewData=love.image.newImageData(cell.w,cell.h) end
-  ffi.copy(previewData:getFFIPointer(),surface.px,stride*cell.h)
-  if preview then preview:replacePixels(previewData) else preview=love.graphics.newImage(previewData) preview:setFilter('nearest','nearest') end
-  H.image=preview
-  return preview
 end
 return H

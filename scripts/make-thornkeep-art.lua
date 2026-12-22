@@ -1,6 +1,6 @@
--- Draw every Thornkeep sprite and pack the texture atlas and the font.
+-- Draw the world sprites and pack the texture atlas. The interface uses separate bitmap fonts.
 -- Run from the repository root: luajit scripts/make-thornkeep-art.lua
--- ImageMagick reads the woodland sheet and writes the atlas and font.
+-- ImageMagick reads the painted sheets and writes the atlas.
 local ffi=require 'ffi'
 local dir='games/thornkeep/'
 package.path=dir..'?.lua;'..package.path
@@ -33,7 +33,7 @@ local function keep(name,s,exact)
   local w,h=x1-x0+1,y1-y0+1
   local px=ffi.new('uint8_t[?]',w*h*4)
   for y=0,h-1 do ffi.copy(px+y*w*4,s.px+((y+y0)*s.w+x0)*4,w*4) end
-  local r={name=name,w=w,h=h,px=px,ox=s.ox-x0,oy=s.oy-y0}
+  local r={name=name,w=w,h=h,px=px,ox=s.ox-x0,oy=s.oy-y0,density=s.density}
   sprites[name]=r order[#order+1]=r
   return r
 end
@@ -59,32 +59,34 @@ local function lattice(seed,cells)
   end
 end
 local function world(gx,gy) return (gx/16+gy/8)/2,(gy/8-gx/16)/2 end
-local function wrap(gx,gy)
-  local tx,ty=world(gx+.5,gy+.5)
-  local a,b=floor(tx/N),floor(ty/N)
-  return gx-(a-b)*64,gy-(a+b)*32
-end
-local function texture(paint)
+local function texture(paint,density)
+  local k=density or 1
   local t={}
-  local function key(x,y) x,y=wrap(x,y) return x*1000+y end
-  local tex={}
+  local function key(x,y)
+    local tx,ty=world((x+.5)/k,(y+.5)/k)
+    local a,b=floor(tx/N),floor(ty/N)
+    return (x-(a-b)*64*k)*1000+y-(a+b)*32*k
+  end
+  local tex={density=k}
   function tex.set(x,y,c) t[key(x,y)]=c end
   function tex.get(x,y) return t[key(x,y)] end
-  for gy=0,63 do for gx=-64,63 do
-    local tx,ty=world(gx+.5,gy+.5)
-    if tx>=-.1 and ty>=-.1 and tx<=4.1 and ty<=4.1 then t[key(gx,gy)]=paint(tx,ty,gx,gy) end
+  for gy=0,64*k-1 do for gx=-64*k,64*k-1 do
+    local tx,ty=world((gx+.5)/k,(gy+.5)/k)
+    if tx>=0 and ty>=0 and tx<N and ty<N then t[key(gx,gy)]=paint(tx,ty,gx,gy) end
   end end
   return tex
 end
 local edge1,edge2=lattice(901,16),lattice(902,32)
 local function tiles(name,tex,flat)
+  local k=tex.density
   for j=0,N-1 do for i=0,N-1 do
-    local s=S.new(34,18,17,1)
-    for y=0,17 do for x=0,33 do
-      local gx,gy=(i-j)*16+x-17,(i+j)*8+y-1
-      local c=tex.get(gx,gy) or 0xff00ff
-      local tx,ty=world(gx+.5,gy+.5)
-      local a=flat and 255 or 28+clamp(200*(edge1(tx,ty)*.42+edge2(tx,ty)*.25+hash(gx%64,gy%32,5)*.33))
+    local s=S.new(34*k,18*k,17*k,k)
+    s.density=k
+    for y=0,s.h-1 do for x=0,s.w-1 do
+      local gx,gy=(i-j)*16*k+x-s.ox,(i+j)*8*k+y-s.oy
+      local c=assert(tex.get(gx,gy),name)
+      local tx,ty=world((gx+.5)/k,(gy+.5)/k)
+      local a=flat and 255 or 28+clamp(200*(edge1(tx,ty)*.42+edge2(tx,ty)*.25+hash(gx%(64*k),gy%(32*k),5)*.33))
       put(s,x,y,c,min(a,flat and 255 or 226))
     end end
     keep(name..'_'..(j*N+i),s,true)
@@ -101,17 +103,29 @@ end
 local function scatter(tex,seed,count,fn)
   for i=1,count do
     local a,b=hash(i,seed,1)*N,hash(i,seed,2)*N
-    fn(floor((a-b)*16),floor((a+b)*8),hash(i,seed,3),i)
+    fn(floor((a-b)*16*tex.density),floor((a+b)*8*tex.density),hash(i,seed,3),i)
   end
 end
 local function tufts(tex,seed,count,dark,light)
   scatter(tex,seed,count,function(x,y,r,i)
-    for j=0,floor(1+r*4) do
-      local u,v=x+j,y-floor(hash(i,j,seed)*2)
-      tex.set(u,v,dark)
-      tex.set(u,v-1,mix(dark,light,hash(j,i,seed)*.7+.3))
-      if r>.65 and j%2==1 then tex.set(u-1,v-2,light) end
+    -- Each blade catches the light on one side and casts a short shadow.
+    local n=1+floor(r*3)
+    local tip=mul(light,.71+.35*hash(i,0,seed))
+    for j=0,n do
+      local u,v=x+2*j,y-floor(hash(i,j,seed)*2)
+      local lean=j<n*.5 and -1 or 1
+      tex.set(u,v,dark) tex.set(u+1,v,dark)
+      tex.set(u,v-1,mix(dark,tip,.7))
+      tex.set(u+lean,v-2,tip)
     end
+  end)
+end
+local function leaves(tex,seed,count)
+  scatter(tex,seed,count,function(x,y,r,i)
+    local c=r>.8 and 0xffdb75 or r>.38 and 0xd07729 or 0x9f5021
+    tex.set(x,y,c) tex.set(x+1,y,c)
+    tex.set(x+1,y+1,0x52341e)
+    if i%3==0 then tex.set(x+2,y-1,0xfba536) end
   end)
 end
 local function pebbles(tex,seed,count,top,shade)
@@ -127,20 +141,18 @@ local function cracks(tex,seed,count,c)
   end)
 end
 local function terrain()
-  local t=texture(tones({0x415330,0x5e7337,0x758735,0x969e42,0xb0ab51},11,4,20))
-  tufts(t,12,44,0x344628,0xc7ce65)
-  scatter(t,13,49,function(x,y,r)
-    local c=r>.78 and 0xf4d992 or r>.52 and 0xc99b3b or 0x9b602c
-    t.set(x,y,c)
-    if r<.5 then t.set(x+1,y,c) t.set(x+1,y+1,0x554322) end
-  end)
+  local t=texture(tones({0x364f3c,0x55784d,0x72914e,0x95aa54,0xc3b762},11,4,23),2)
+  tufts(t,12,134,0x263a20,0xe6eb85)
+  leaves(t,13,92)
   tiles('grass',t)
-  t=texture(tones({0x343e25,0x46532a,0x53632d,0x647331,0x7b8636},21)) tufts(t,22,36,0x323d21,0x9ca744)
-  scatter(t,23,40,function(x,y,r) local c=r>.6 and 0xa06a3a or r>.3 and 0x7d5a32 or 0x8d7a3a t.set(x,y,c) t.set(x+1,y,c) end) tiles('forest',t)
-  t=texture(tones({0xa29150,0xad9b57,0xb7a55f,0xc0b06c},31)) tufts(t,32,44,0x8e7d44,0xd8c984) tiles('dry',t)
-  t=texture(tones({0x84502d,0xa66231,0xb5793b,0xc9924a,0xd9a35c},41))
-  pebbles(t,42,28,0xe5b974,0x754326)
-  scatter(t,44,16,function(x,y,r)
+  t=texture(tones({0x293b31,0x3d5237,0x486538,0x5c733f,0x7b883b},21),2)
+  tufts(t,22,105,0x1f2c17,0xc2d573)
+  leaves(t,23,164)
+  tiles('forest',t)
+  t=texture(tones({0x826233,0xab763a,0xc49348,0xceac65},31),2) tufts(t,32,127,0x5d5124,0xefd586) tiles('dry',t)
+  t=texture(tones({0x714328,0xa16330,0xbc7e43,0xcf964a,0xe9af62},41),2)
+  pebbles(t,42,72,0xf4c67f,0x653621)
+  scatter(t,44,46,function(x,y,r)
     local c=r<.45 and 0x83542f or 0xb28636
     for i=0,4 do t.set(x+i,y,c) end
   end)
@@ -154,23 +166,29 @@ local function terrain()
   t=texture(tones({0xcfdcea,0xdce7f2,0xe8f0f8,0xf4f9fd},101,6,14)) scatter(t,102,18,function(x,y,r) for i=0,5 do t.set(x+i,y,0xbfd0e4) end end)
   scatter(t,103,20,function(x,y) t.set(x,y,0xffffff) end) tiles('snow',t)
   t=texture(tones({0x9cc4de,0xa8d0e8,0xb4daee,0xc4e4f4},111,6,14)) cracks(t,112,22,0xe4f6ff) cracks(t,113,10,0x84aecc) tiles('ice',t)
-  -- Cobbles: jittered cells with a dark joint.
+  -- Offset each course and vary the bevel on each cobble.
   local pts={}
-  for i=0,255 do pts[i]={(i%16+.5+(hash(i,1,7)-.5)*.7)/4,(floor(i/16)+.5+(hash(i,2,7)-.5)*.7)/4,hash(i,3,7)} end
+  local count=17
+  for i=0,count*count-1 do
+    local row=floor(i/count)
+    pts[i]={i%count+.33+row%2*.34+(hash(i,1,7)-.5)*.62,row+.5+(hash(i,2,7)-.5)*.55,hash(i,3,7)}
+  end
   t=texture(function(x,y,gx,gy)
     local a,b,r,slope=9,9,0,0
-    local cx,cy=floor(x*4),floor(y*4)
+    x,y=x*count/N,y*count/N
+    local cx,cy=floor(x),floor(y)
     for j=-1,1 do for i=-1,1 do
-      local p=pts[(cx+i)%16+(cy+j)%16*16]
-      local dx=x-(p[1]+floor((cx+i)/16)*4) local dy=y-(p[2]+floor((cy+j)/16)*4)
-      local d=dx*dx+dy*dy
+      local p=pts[(cx+i)%count+(cy+j)%count*count]
+      local dx=x-(p[1]+floor((cx+i)/count)*count) local dy=y-(p[2]+floor((cy+j)/count)*count)
+      local d=max(abs(dx),abs(dy))*.55+sqrt(dx*dx+dy*dy)*.45
       if d<a then a,b,r,slope=d,a,p[3],-dx elseif d<b then b=d end
     end end
-    local e=sqrt(b)-sqrt(a)
-    if e<.032 then return mix(0x493935,0x705c44,r) end
-    local stone=mix(0x867469,0xc5b8a2,r)
-    return mul(stone,.91+hash(gx,gy,74)*.17+slope*(e<.09 and 2 or .5))
-  end) tiles('cobble',t)
+    local e=b-a
+    local grain=hash(gx,gy,74)
+    if e<.08+grain*.1 then return mix(0x433130,0x8e7968,r) end
+    local stone=mix(0x937e70,0xdac4ac,r)
+    return mul(stone,.85+grain*.32+slope*(e<.37 and 1.16 or .12))
+  end,2) tiles('cobble',t)
   -- Liquids move through four frames.
   local function liquid(name,list,crest,spots)
     for f=0,3 do
@@ -289,7 +307,38 @@ local styles={
   keepwall={face=brickwork(0x4a4164,0x5c5278,0x292240,8,6,0x7a2a4a),top=0x6d628a},
   palisade={face=function(u,v) local k=u%5 if k==0 then return 0x3a261c end return ({0xa87a4c,0x96683f,0x845a36,0x70492c})[k] end,top=0x8a6038}
 }
+-- Large coping stones cap the town walls. Stagger the smaller courses below them.
+local masonry=brickwork(0x715951,0xb2a08f,0x382b28,15,9,0x535834)
+local function stoneBlock()
+  local s=S.new(64,32+WH*2,32,WH*2+16)
+  s.density=2
+  for x=0,63 do
+    local side=x<32 and 1 or 2
+    local u=x%32
+    local ridge=floor(min(x,63-x)/2)
+    for y=15-ridge,16+ridge do
+      local px,py=world((x-31.5)/2,(y+.5)/2)
+      local d=min(px,py,1-px,1-py)
+      local r=hash(x,y,101)
+      local l=.56+.31*grain(px,py)+r*.49
+      if d<.066+.057*r then l=l*(d<.036 and .46 or (px>.9 or py>.9) and 1.24 or .77) end
+      if abs(px-.5)<.03 then l=l*(px<.5 and .61 or 1.26) end
+      put(s,x,y,mul(0xb59d85,l))
+    end
+    for v=0,WH*2-1 do
+      local c=masonry(u,v-8,side)
+      local light=side==1 and .96 or .66
+      if v<9 then
+        c=v==8 and 0x302524 or u<2 and 0x544336 or 0x927963
+        light=light*(v==0 and 1.49 or v<6 and 1 or .7)
+      elseif v<13 or v>53 then light=light*.71 end
+      put(s,x,16+ridge+v,mul(c,light*(.73+hash(u,v,21)*.54)))
+    end
+  end
+  return s
+end
 local function block(st,H,kind)
+  if st==styles.stone and H==WH and not kind then return stoneBlock() end
   local s=S.new(32,16+H,16,H+8)
   for px=0,31 do
     local side=px<16 and 1 or 2
@@ -347,34 +396,89 @@ for _,w in ipairs(D.walls) do
   if D.things['win_'..w] then keep('win_'..w,block(st,WH,'win')) end
 end
 
+-- Half-timbered facades have a stone sill, oak braces and leaded glass.
+-- Each storey fits the same two exposed faces as the stone wall below it.
+do
+  local sill=brickwork(0x75655e,0xbbafa2,0x392f2c,11,6,0x65713c)
+  local function beam(t,u,v)
+    if t<1 or t>=5 then return 0x30201b end
+    return mul(t<2 and 0xc79c6a or 0x835433,.67+hash(u,floor(v/7),3)*.63)
+  end
+  for _,kind in ipairs{'plaster','brace','pane','entry','upper','upperpane','upperbrace','uppercross'} do
+    local s=S.new(64,92,32,76) s.density=2
+    local upper=kind:sub(1,5)=='upper'
+    for x=0,63 do
+      local u=x%32
+      local side=x<32 and 1 or 2
+      local top=16+floor(min(x,63-x)/2)
+      for v=0,59 do
+        local c=mix(0xc3b4a4,0xfff8dc,hash(u,floor(v/2),side))
+        local post=(u+3)%32
+        local diagonal=(side==1 and u or 31-u)-v*.6+2
+        if kind=='uppercross' then diagonal=32-(side==1 and u or 31-u)-v*.6+2 end
+        if v>=58 then c=0x34251c
+        elseif not upper and v>=43 and kind~='entry' then c=sill(u,v-43,side)
+        elseif v<6 then c=beam(v,u,v)
+        elseif post<6 and kind~='plaster' then c=beam(post,u,v)
+        elseif upper and v>=52 then c=beam(v-52,u,v)
+        elseif (kind=='brace' or kind=='upperbrace' or kind=='uppercross') and abs(diagonal)<3.5 then c=beam(diagonal+3,u,v)
+        elseif (kind=='pane' or kind=='upperpane') and u>=2 and u<30 and v>=7 and v<=42 then
+          local edge=min(u-2,29-u,v-7,42-v)
+          if edge<=4 then c=beam(edge,u,v)
+          elseif edge==5 or u==15 or u==16 then c=0x241915
+          elseif (u+v)%7==0 or (u-v)%7==0 then c=0x9a8a72
+          else c=mix(0x181b26,0x534c42,hash(u,v,9)) end
+          if v==41 then c=0xbd8b53 end
+        elseif kind=='entry' and u>=3 and u<=28 then
+          if v<10 or u<6 or u>25 then c=beam(min(u-3,28-u,v-5),u,v)
+          elseif v>=56 then c=v==56 and 0xc2b5a6 or 0x77665c
+          elseif abs(u-22)+abs(v-34)<3 then c=(u==21 or v==33 and u<23) and 0xffcd69 or 0x231616
+          elseif v==19 or v==44 then c=0x171619
+          elseif v==18 or v==43 then c=u%5==2 and 0xdec189 or 0x716863
+          elseif u%4==1 then c=0x342119
+          else c=mul(0x99592d,.67+.32*hash(u,1,1)+.14*hash(u,v,1)) end
+        elseif post<8 and kind~='plaster' or v<10 then c=mul(c,.74) end
+        local l=.83+.34*hash(x,v,21)
+        if v<16 then l=l*(.59+v*.025) end
+        if not upper and v>33 then l=l*(1-.28*(v-33)/26) end
+        if side==2 then c=mul(c,.67,.69,.79) end
+        put(s,x,top+v,mul(c,l))
+      end
+    end
+    keep(kind,s)
+  end
+end
+
 -- Ivy follows the two exposed faces of the stone wall. The arch gates carry the thorn crest.
 do
   local function vine(s,x,y,length,seed)
     for j=0,length do
-      x=max(1,min(30,x+floor(hash(j,x,seed)*3)-1))
-      local c=mix(0x30401c,0x94a333,hash(j,seed,2))
-      put(s,x,y+j,0x34301b)
-      local u=x+(j%2==0 and 1 or -1)
-      put(s,u,y+j,c) put(s,u,y+j+1,mul(c,.52))
+      x=max(1,min(62,x+floor(hash(j,x,seed)*3)-1))
+      local c=mix(0x1a291d,0x95ae56,hash(j,seed,2))
+      put(s,x,y+j,0x292218)
+      local u=x+(j%2==0 and 2 or -2)
+      put(s,u,y+j,c) put(s,u+1,y+j,mul(c,.78)) put(s,u,y+j+1,mul(c,.4))
+      if j%3==0 then put(s,u-1,y+j,mul(c,1.21)) put(s,u-2,y+j+1,mul(c,.66)) end
     end
   end
   for variant=1,3 do
     local s=block(styles.stone,WH)
     for side=0,1 do
-      for j=1,5 do
-        local x=side*16+2+floor(hash(j,side,variant)*12)
-        local y=8+floor(min(x,31-x)/2)
-        vine(s,x,y-4,floor(hash(j,variant,side)*22)+5,j+variant)
-        vine(s,x,y+22,6,j)
+      for j=1,8 do
+        local x=side*32+4+floor(hash(j,side,variant)*24)
+        local y=16+floor(min(x,63-x)/2)
+        vine(s,x,y-8,floor(hash(j,variant,side)*43)+10,j+variant)
+        vine(s,x,y+38,18,j)
       end
       if variant==3 then
-        for u=2,13 do
-          local x=side*16+u
-          local y=8+floor(min(x,31-x)/2)
-          local h=26-floor(abs(u-7.5)*.65)
+        for u=2,29 do
+          local x=side*32+u
+          local y=16+floor(min(x,63-x)/2)
+          local h=52-floor(abs(u-15.5)*.65)
           for j=1,h do
-            local c=j==1 and 0xc29854 or j==h and 0xc57a39 or mul(0x9d1f28,.81+.18*sin(u*1.52))
-            if u==7 and j>6 and j<20 or abs(u-7)+(j%4)==3 and j>6 and j<17 then c=0xe6ae56 end
+            local c=j<=2 and 0xc29854 or j==h and 0xc57a39 or mul(0x9d1f28,.78+.18*sin(u*.7)+hash(u,j,2)*.15)
+            local d=abs(u-15.5)
+            if d<1 and j>12 and j<39 or abs(d+j%10-8)<1 and j>10 and j<30 then c=0xe6ae56 end
             put(s,x,y+j,c)
           end
         end
@@ -387,13 +491,16 @@ end
 -- Roof tiles. The name holds one bit for each raised corner: north, east, south, west.
 local P=D.PITCH
 local function shingles(a,b)
-  return function(u,h,l)
-    local row=floor(h*3)
-    local x=u*3+row%2*.5
-    local v=h*3%1
+  return function(u,h,l,far)
+    -- The far slope has only 14 pixels per tile for its courses of shingles.
+    local v=h*(far and 2 or 4)
+    local row=floor(v)
+    local x=u*2+row%2*.5
     local c=mix(a,b,hash(floor(x),row,3))
-    local f=v<.16 and .46 or v<.33 and 1.17 or .83
-    return mul(c,l*f*(x%1<.13 and .61 or 1.12))
+    local edge=min(x%1,1-x%1)
+    local lip=v%1-(edge<.12 and .08 or 0)
+    local f=lip<.11 and .48 or lip<.22 and 1.39 or .82+.25*lip
+    return mul(c,l*f*(x%1<.07 and .56 or x%1>.91 and 1.18 or 1.04))
   end
 end
 local roofs={
@@ -408,7 +515,9 @@ for _,name in ipairs(D.roofs) do
   local fn=roofs[name]
   for bits=0,15 do
     local h={N=bits%2,E=floor(bits/2)%2,S=floor(bits/4)%2,W=floor(bits/8)%2}
-    local s=S.new(32,16+P+1,16,P+9)
+    local k=(name=='slate' or name=='tile') and 2 or 1
+    local s=S.new(32*k,(16+P+1)*k,16*k,(P+9)*k)
+    s.density=k
     local n=h.N+h.E+h.S+h.W
     local ns=n==1 and (h.N==1 or h.S==1) or n==3 and (h.N==0 or h.S==0) or n==2 and h.N==h.S and h.N==1
     local at={N={0,0,h.N},E={1,0,h.E},S={1,1,h.S},W={0,1,h.W}}
@@ -425,13 +534,14 @@ for _,name in ipairs(D.roofs) do
         local l=gx==0 and gy==0 and 1.02 or .86-gy*.2+gx*.12+(gy<0 and .08 or 0)
         if gx<0 then l=.72 elseif gx>0 then l=1.1 end
         if gy<0 then l=1.0 elseif gy>0 then l=1.16 end
-        for y=0,s.h-1 do for x=0,31 do
-          local qx,qy=x+.5-ax,y+.5-ay
+        for y=0,s.h-1 do for x=0,s.w-1 do
+          local qx,qy=(x+.5)/k-ax,(y+.5)/k-ay
           local p=(qx*(cy-ay)-qy*(cx-ax))/det local q=((bx-ax)*qy-(by-ay)*qx)/det
           if p>=-.03 and q>=-.03 and p+q<=1.03 then
             local tx=a[1]+p*(b[1]-a[1])+q*(c[1]-a[1]) local ty=a[2]+p*(b[2]-a[2])+q*(c[2]-a[2])
             local z=a[3]+p*(b[3]-a[3])+q*(c[3]-a[3])
-            put(s,x,y,fn(gx~=0 and ty or tx,(gx==0 and gy==0) and ty or z,l*(.86+hash(x,y,16)*.28)))
+            local c=fn(gx~=0 and ty or tx,(gx==0 and gy==0) and ty or z,l*(.77+hash(x,y,16)*.46),gx>0 or gy>0)
+            put(s,x,y,c)
           end
         end end
       end
@@ -445,7 +555,10 @@ local U=22.627
 local ISO=math.rad(315)
 local function thing(name,w,h,fn,o)
   o=o or {}
-  local s=S.new(w,h,w/2,h-(o.foot or 10)) S.clear(s) S.face(s,o.face or ISO)
+  local k=o.density or 1
+  w,h=w*k,h*k
+  local s=S.new(w,h,w/2,h-(o.foot or 10)*k) S.clear(s) S.face(s,o.face or ISO)
+  s.k,s.density=k,o.density
   fn(s)
   local seed=o.grain or D.things[name:gsub('_%d+$','')] and 17
   if seed then
@@ -459,28 +572,46 @@ local function thing(name,w,h,fn,o)
 end
 local limb,ball,egg,box,tri,quad,dot=S.limb,S.ball,S.egg,S.box,S.tri,S.quad,S.dot
 local wood,wood2,stone,iron,gold,cloth=0x8a5a34,0xa87448,0x9a95a0,0x7d8498,0xf0b93a,0xe8dcc0
--- Each 80 by 88 cell has its foot at 40,75. The shader reserves partial alpha for terrain and light.
-do
-  local names={'oak_1','oak_2','oak_3','birch_1',
-               'birch_2','willow_1','willow_2','bush_1',
-               'bush_2','berries','arch','ghostlamp',
-               'oak_4','birch_3','bush_3','archlamp'}
-  local file=assert(io.popen('magick assets/thornkeep/woodland.png -format "%wx%h\\n" -write info:- -depth 8 rgba:-'))
-  local size=file:read('*l')
-  local raw=file:read('*a')
-  assert(file:close() and size=='320x352' and #raw==320*352*4,'Expected a 320 by 352 woodland sprite sheet')
+-- The shader reserves partial alpha for terrain and light.
+local function painted(file,width,height)
+  local src=assert(io.popen('magick assets/thornkeep/'..file..' -format "%wx%h\\n" -write info:- -depth 8 rgba:-'))
+  local size,raw=src:read('*l'),src:read('*a')
+  assert(src:close() and size==width..'x'..height and #raw==width*height*4,'Check the dimensions of '..file)
   local sheet=ffi.new('uint8_t[?]',#raw,raw)
-  for i=3,#raw-1,4 do
-    assert(sheet[i]==0 or sheet[i]==255,'Woodland sprites need binary alpha')
-  end
-  for i,name in ipairs(names) do
-    local x,y=(i-1)%4*80,floor((i-1)/4)*88
-    local s=S.new(80,88,40,75)
-    for j=0,87 do
-      ffi.copy(s.px+j*320,sheet+((y+j)*320+x)*4,320)
-    end
+  for i=3,#raw-1,4 do assert(sheet[i]==0 or sheet[i]==255,file..' needs binary alpha') end
+  return function(name,x,y,w,h,ox,oy,density)
+    local s=S.new(w,h,ox,oy)
+    s.density=density
+    for j=0,h-1 do ffi.copy(s.px+j*w*4,sheet+((y+j)*width+x)*4,w*4) end
     keep(name,s)
   end
+end
+do
+  local tree=painted('woodland.png',320,352)
+  tree('birch_2',0,88,80,88,40,75)
+  tree('willow_1',80,88,80,88,40,75)
+  tree('willow_2',160,88,80,88,40,75)
+  tree('berries',80,176,80,88,40,75)
+  tree('archlamp',240,264,80,88,40,75)
+  local prop=painted('market.png',512,640)
+  for i=1,3 do prop('stall_'..i,(i-1)*128,0,128,112,64,78,2) end
+  prop('arch',0,112,160,176,80,163,2)
+  prop('ghostlamp',172,210,40,84,12,80,2)
+  prop('lamp',213,175,42,112,21,107,2)
+  prop('steps',260,154,49,40,34,16,2)
+  prop('vine',319,133,24,62,12,61,2)
+  prop('fountain',392,113,74,66,37,50,2)
+  prop('board',464,112,48,72,24,60,2)
+  prop('casks',256,216,68,54,34,43,2)
+  prop('timberpile',334,216,56,52,28,39,2)
+  prop('tavern',416,184,52,74,44,76,2)
+  prop('oak_1',0,480,160,160,83,151,2)
+  prop('oak_2',0,320,160,160,87,151,2)
+  prop('oak_3',160,320,160,160,81,151,2)
+  prop('oak_4',320,320,160,160,54,139,2)
+  prop('birch_1',160,480,112,160,62,151,2)
+  prop('birch_3',272,480,160,160,90,151,2)
+  for i=1,3 do prop('bush_'..i,432,480+(i-1)*48,64,48,32,41,2) end
 end
 local function conifer(name,seed,H,c1,c2,snow)
   thing(name,54,96,function(s)
@@ -571,19 +702,22 @@ end) end
 -- Plants.
 -- Break up the repeating grass tiles with small groups of wildflowers and loose stones.
 for v=1,3 do
-  local s=S.new(24,14,12,9)
-  for i=1,24 do
-    local x=3+floor(hash(i,v,3)*17)
-    local y=6+floor(hash(i,v,4)*5)
-    local h=1+floor(hash(i,v,5)*4)
+  local s=S.new(48,28,24,18) s.density=2
+  for i=1,48 do
+    local x=6+floor(hash(i,v,3)*34)
+    local y=12+floor(hash(i,v,4)*10)
+    local h=2+floor(hash(i,v,5)*8)
+    local lean=hash(i,v,6)-.5
     put(s,x,y,0x3b4022)
     for j=1,h do
-      local c=mix(0x475826,0xa9b346,j/h*hash(x,y,i))
-      put(s,x+floor(j*.32),y-j,c)
+      local c=mix(0x304220,0xe1d757,j/h*hash(x,y,i))
+      put(s,x+floor(j*lean),y-j,c)
     end
-    if v<3 and i%3==0 then
-      put(s,x+1,y-h-1,v==1 and 0xffb237 or 0xffeac5)
-      put(s,x,y-h,v==1 and 0xcc5926 or 0xebb570)
+    if v<3 and i%4==0 then
+      x=x+floor(h*lean)
+      put(s,x-1,y-h-1,v==1 and 0xffed5e or 0xfffbee)
+      put(s,x,y-h-1,v==1 and 0xffb237 or 0xffeac5)
+      put(s,x+1,y-h,v==1 and 0xdc5827 or 0xebb570)
     end
   end
   keep('meadow_'..v,s)
@@ -592,12 +726,32 @@ thing('meadow_4',24,18,function(s)
   egg(s,2,1,1.6,3.5,3.3,2.8,0x93795a)
   egg(s,-2,-1,1.1,2.1,1.8,1.6,0x69544a)
   egg(s,2,-7,.55,1.3,1.6,.8,0xa78c6e)
-end,{ink=0x272119,grain=33})
-local function stems(name,w,h,n,fn,o) thing(name,w,h,function(s) for i=1,n do fn(s,i,cos(i*2.4)*sqrt(i/n),sin(i*2.4)*sqrt(i/n)) end end,o) end
-for v=1,4 do local c=({0xf0d050,0xe87aa0,0x8aa0f4,0xf4f0e8})[v] stems('flowers_'..v,28,22,7,function(s,i,a,b) local z=4+i%3*1.6 limb(s,a*8,b*8,0,a*8,b*8,z,.6,.5,0x4a7a36) ball(s,a*8,b*8,z+.6,1.5,c) dot(s,a*8,b*8,z+1.4,v==1 and 0xc87a2a or 0xffe08a,2) end,{outline=false}) end
+end,{ink=0x272119,grain=33,density=2})
+local function stems(name,w,h,n,fn,o)
+  o=o or {}
+  o.density=2
+  thing(name,w,h,function(s)
+    for i=1,n do fn(s,i,cos(i*2.4)*sqrt(i/n),sin(i*2.4)*sqrt(i/n)) end
+  end,o)
+end
+for v=1,4 do
+  local c=({0xffb72e,0xeb7592,0x8894ef,0xf8f2db})[v]
+  stems('flowers_'..v,28,24,13,function(s,i,a,b)
+    local x,y,z=a*8,b*8,2.5+hash(i,v,1)*5
+    limb(s,x,y,0,x+a,y+b,z,.42,.24,0x5f8233)
+    limb(s,x,y,1,x-1,y+1,z*.6,.65,.22,0x829832)
+    x,y=x+a,y+b
+    for j=1,4 do ball(s,x+cos(j*pi/2),y+sin(j*pi/2),z,.69,c) end
+    dot(s,x,y,z+.4,v==1 and 0xd64f22 or 0xffdc69,2)
+  end,{outline=false})
+end
 for v=1,2 do stems('fern_'..v,32,24,9,function(s,i) local a=i*.7+v limb(s,0,0,1,cos(a)*5,sin(a)*5,8,.8,.8,0x5a9246) limb(s,cos(a)*5,sin(a)*5,8,cos(a)*10,sin(a)*10,4,.9,.4,0x74aa54) end) end
 for v=1,2 do stems('reeds_'..v,30,36,11,function(s,i,a,b) local z=12+hash(i,v,3)*9 limb(s,a*8,b*8,0,a*9,b*9,z,.7,.5,i%2==0 and 0x7a8c4a or 0x94a05a) if i%3==0 then limb(s,a*9,b*9,z-1,a*9,b*9,z+3,1.2,1.1,0x7a4a2c) end end) end
-for v=1,2 do stems('tallgrass_'..v,28,22,14,function(s,i,a,b) limb(s,a*7,b*7,0,a*9,b*9,6+hash(i,v,5)*5,.7,.4,i%2==0 and 0x74a84c or 0x8abc58) end,{outline=false}) end
+for v=1,2 do stems('tallgrass_'..v,28,24,31,function(s,i,a,b)
+  local z=3+hash(i,v,5)*7
+  limb(s,a*7,b*7,0,a*8,b*8,z*.7,.65,.49,0x52692d)
+  limb(s,a*8,b*8,z*.7,a*10,b*10,z,.5,.22,i%2==0 and 0x96b14c or 0xd6c469)
+end,{outline=false}) end
 stems('redcap',28,24,4,function(s,i,a,b)
   local x,y=a*7,b*7
   local z=({6,4,3,2})[i]
@@ -613,22 +767,8 @@ thing('cabbage',28,20,function(s) for i=0,2 do local x,y=({-5,5,0})[i+1],({-4,-2
 -- Town.
 thing('well',44,50,function(s) for i=0,11 do local a=i*.5236 box(s,cos(a)*8,sin(a)*8,4,5,5,8,i%2==0 and stone or 0x86818e,a) end egg(s,0,0,7,6,6,1,0x2a4a7a) for d=-1,1,2 do limb(s,0,d*8,6,0,d*8,25,1.2,1.2,wood) end
   quad(s,{-8,-11,24},{0,-11,31},{0,11,31},{-8,11,24},0xb5483a) quad(s,{8,-11,24},{0,-11,31},{0,11,31},{8,11,24},0xb5483a) limb(s,0,-8,20,0,8,20,.9,.9,wood2) limb(s,0,1,20,0,1,13,.5,.5,cloth) box(s,0,1,11,4,4,4,wood2) end)
-thing('fountain',60,54,function(s) for i=0,15 do local a=i*.3927 box(s,cos(a)*13,sin(a)*13,3,6,6,6,0xc4c0c8,a) end egg(s,0,0,4,11,11,1,0x5ab0e0,true) limb(s,0,0,3,0,0,16,3,2.4,0xd4d0d8) egg(s,0,0,16,7,7,2,0xc4c0c8) egg(s,0,0,17.4,5.6,5.6,.8,0x7accf0,true) limb(s,0,0,17,0,0,24,1.4,1,0xb8ecff,true) for i=0,5 do local a=i*1.047 limb(s,cos(a)*2,sin(a)*2,23,cos(a)*7,sin(a)*7,17,.7,.6,0xd8f6ff,true) end end)
-thing('lamp',20,50,function(s) box(s,0,0,1.5,5,5,3,0x5a5a6c) limb(s,0,0,2,0,0,33,1,.9,0x4a4a5c) box(s,0,0,36,5,5,6,0xffdf80,0,true) box(s,0,0,40,6.4,6.4,1.4,0x3a3a4c) limb(s,0,0,40,0,0,43,1.4,.4,0x3a3a4c) end)
 thing('barrel',24,28,function(s) for i=0,8 do local u=i/8 egg(s,0,0,1.6+u*12,5+sin(u*pi)*1.3,5+sin(u*pi)*1.3,1.5,(i==2 or i==6) and iron or wood2) end egg(s,0,0,14.4,4.6,4.6,.8,wood) end)
 thing('crate',30,32,function(s) box(s,0,0,6.5,13,13,13,wood2) for d=-1,1,2 do limb(s,6.8,d*5.6,1,6.8,d*5.6,12.4,.8,.8,wood) limb(s,d*5.6,-6.8,1,d*5.6,-6.8,12.4,.8,.8,wood) end limb(s,6.8,-5.6,1.4,6.8,5.6,12,.7,.7,wood) limb(s,-5.6,-6.8,1.4,5.6,-6.8,12,.7,.7,wood) end)
-for v=1,3 do local a,b=({0x9d3030,0x376788,0x477343})[v],0xe3c894 thing('stall_'..v,60,60,function(s)
-  for j=0,3 do box(s,0,0,1.3+j*2.5,16,22,2.4,j%2==0 and wood or wood2) end
-  box(s,0,0,10,18,23,1.5,0x643e28)
-  for d=-1,1,2 do for e=-1,1,2 do limb(s,d*9,e*11,0,d*9,e*11,24+(d<0 and 6 or 0),1,1,wood) end end
-  for i=0,7 do
-    local y=-12+i*3
-    local c=i%2==0 and a or b
-    quad(s,{-10,y,31},{11,y,24},{11,y+3,24},{-10,y+3,31},c)
-    quad(s,{11,y,24},{11,y+3,24},{11,y+3,21},{11,y,21},c)
-    egg(s,11,y+1.5,21,.7,1.6,1.6,c)
-  end
-  for i=0,8 do ball(s,i%3*5-5,floor(i/3)*6-6,11.4,2,({{0xe04a3a,0xf0a83a,0x7ab84a},{0xd8c0a0,0xb8d0e8,0xe8d070},{0xb06ad0,0x6ad0b0,0xf0e0a0}})[v][i%3+1]) end end) end
 thing('table',40,34,function(s) for d=-1,1,2 do for e=-1,1,2 do limb(s,d*7,e*7,0,d*7,e*7,9,1.1,1.1,wood) end end box(s,0,0,10,19,19,2,wood2) egg(s,3,-3,12,2.6,2.6,.7,0xe8e0d0) limb(s,-4,4,11,-4,4,14.4,1.4,1.2,0xb8c0d0) ball(s,2.6,-3,12.8,1.3,0xb06a3a) end)
 thing('chair',24,30,function(s) for d=-1,1,2 do for e=-1,1,2 do limb(s,d*3.4,e*3.4,0,d*3.4,e*3.4,6,.8,.8,wood) end end box(s,0,0,6.6,9,9,1.6,wood2) box(s,0,4,12.4,8.4,1.4,10,wood2) end)
 thing('bed',50,42,function(s) box(s,0,0,3.5,24,15,5,wood) box(s,0,0,7,22,13.6,3,0xf0e8dc) box(s,3.5,0,8.4,15,14,2.4,0x4a6ab0) egg(s,-7.6,0,9.4,3,4.6,1.7,0xffffff) box(s,-12,0,8,1.6,15,13,wood2) end)
@@ -662,7 +802,6 @@ thing('tent',70,56,function(s) quad(s,{-15,-13,0},{-15,0,24},{15,0,24},{15,-13,0
 thing('cart',56,42,function(s) box(s,0,0,9,20,14,2,wood2) for d=-1,1,2 do box(s,0,d*7,12,20,1.4,6,wood) for i=0,9 do local a=i*.628 limb(s,cos(a)*6-2,d*8.6,6+sin(a)*6,cos(a+.63)*6-2,d*8.6,6+sin(a+.63)*6,1,1,wood) end for i=0,2 do local a=i*1.047 limb(s,cos(a)*6-2,d*8.6,6+sin(a)*6,-cos(a)*6-2,d*8.6,6-sin(a)*6,.6,.6,wood2) end limb(s,10,d*5,9,20,d*4,3,.9,.8,wood) end for i=1,7 do ball(s,cos(i*2.4)*5,sin(i*2.4)*4,12,3,i%2==0 and 0xd8b04a or 0xb8d06a) end end)
 thing('dummy',30,44,function(s) limb(s,0,0,0,0,0,12,1.3,1.3,wood) limb(s,0,0,12,0,0,24,4.4,4,0xd0a860) limb(s,0,-9,22,0,9,22,1.5,1.5,wood) ball(s,0,0,30,4,0xdcb870) dot(s,4,0,18,0xc83a3a,2,2,2) end,{grain=99})
 thing('altar',46,44,function(s) box(s,0,0,2,22,22,4,0xc8c4cc) box(s,0,0,9,14,14,10,0xdad6de) box(s,0,0,15,18,18,2,0xe8e4ea) for d=-1,1,2 do limb(s,5,d*6,16,5,d*6,21,1,1,0xfff4e0) ball(s,5,d*6,22.6,1.3,0xffc93c,true) end limb(s,-2,0,16,-2,0,28,1.3,1,gold) limb(s,-2,-4,24,-2,4,24,1,1,gold) ball(s,-2,0,30,2,0xfff4b0,true) end)
-thing('board',38,42,function(s) for d=-1,1,2 do limb(s,d*9,0,0,d*9,0,24,1.2,1.1,wood) end box(s,0,0,16,20,2,13,wood2) quad(s,{-12,-3,23},{12,-3,23},{12,0,27},{-12,0,27},0x7a4a2c) for i=0,3 do box(s,-6+i%2*8+i,-1.6,19-floor(i/2)*6,5,.6,4.6,i==1 and 0xf4e0a8 or 0xf4f0e4) end end)
 local signs={
   smith=function(s) box(s,1,1.6,27,7,1.4,2.6,0xc8d0e0) box(s,1,1.8,24.6,4,1.2,2.6,0xc8d0e0) end,
   bow=function(s) for i=-3,2 do limb(s,2-i*i*.3,1.8,25+i*1.4,2-(i+1)^2*.3,1.8,25+(i+1)*1.4,.7,.7,0xf0c060) end end,
@@ -726,14 +865,23 @@ do -- Alpha values 1 to 12 hold falloff for the light and shadow sprites.
   s=S.new(32,16,16,8) for y=0,15 do for x=0,31 do if abs(x+.5-16)/16+abs(y+.5-8)/8<=1 then put(s,x,y,0xffffff) end end end keep('diamond',s,true)
 end
 
--- Item icons, 18 by 18 pixels.
-local function icon(name,fn,o) thing('i_'..name,18,18,function(s) s.oy=9 fn(s) end,{face=(o or {}).face or math.rad(300),grain=(o or {}).grain}) end
-local function arm(name,kind,c,k,glow) icon(name,function(s) s.k=k or .62 S.face(s,math.rad(270)) M.weapon(s,kind,-7,0,-7,1,0,1,c,glow) end) end
-arm('sword','sword',nil,.66) arm('knife','knife',nil,.95) arm('mace','mace',nil,.72) arm('hammer','hammer',nil,.72) arm('axe','axe',nil,.7) arm('double','double',nil,.7) arm('pick','pick',0x9aa4b4,.8) arm('staff','staff',0x74e2ff,.62)
-icon('spear',function(s) s.k=.52 S.face(s,math.rad(270)) M.weapon(s,'spear',-3,0,-3,1,0,1) end)
-icon('bow',function(s) s.k=.82 S.face(s,math.rad(270)) M.weapon(s,'bow',0,0,0,1,0,0,0xb07a44) limb(s,-1.4,0,-9,-1.4,0,9,.4,.4,0xf0ecdc) end)
-icon('cross',function(s) s.k=.95 S.face(s,math.rad(250)) M.weapon(s,'cross',-3,0,0,1,0,0,0x9aa4b4) end)
-icon('rod',function(s) s.k=.5 S.face(s,math.rad(270)) M.weapon(s,'rod',-9,0,-9,1,0,1.2) limb(s,3,0,4,8,0,-8,.4,.4,0xf0f0ff) ball(s,8,0,-9,1.8,0xe04a3a) end)
+-- The icons share the figure scale. The interface fits the trimmed sprite to its slot.
+local function icon(name,fn,o)
+  thing('i_'..name,52,52,function(s) s.oy,s.k,s.density=26,2,2 fn(s) end,{face=(o or {}).face or math.rad(300),grain=(o or {}).grain})
+end
+local function arm(kind,k,offset,c)
+  icon(kind,function(s)
+    s.k=k
+    S.face(s,math.rad(270))
+    M.weapon(s,kind,-offset,0,-offset,1,0,1,c)
+  end)
+end
+arm('sword',2,4.5) arm('knife',4,2.5) arm('mace',2,4) arm('hammer',2,4)
+arm('axe',2,4) arm('double',1.7,5) arm('pick',2.3,3.5,0x9aa4b4)
+arm('staff',1.8,2,0x74e2ff) arm('spear',1.6,4)
+icon('bow',function(s) S.face(s,math.rad(270)) M.weapon(s,'bow',0,0,0,1,0,0,0xb07a44) limb(s,-1.4,0,-9,-1.4,0,9,.4,.4,0xf0ecdc) end)
+icon('cross',function(s) s.k=2.6 S.face(s,math.rad(236)) M.weapon(s,'cross',-3,0,0,1,0,0,0x9aa4b4) end)
+icon('rod',function(s) s.k=1.6 S.face(s,math.rad(270)) M.weapon(s,'rod',-8,0,-8,1,0,1.2) limb(s,3,0,5,8,0,-8,.4,.4,0xf0f0ff) ball(s,8,0,-9,1.8,0xe04a3a) end)
 icon('shovel',function(s) S.face(s,math.rad(270)) limb(s,5,0,6,-2,0,-2,.9,.9,wood) egg(s,-4,0,-4,3,1.4,3.4,0x9aa4b4) end)
 icon('shield',function(s) S.face(s,0) egg(s,0,0,0,1.6,6,7,0x3a7a9a) egg(s,1.2,0,0,1.4,2.6,3.2,gold) end) icon('kite',function(s) S.face(s,0) for i=0,5 do egg(s,0,0,3-i*1.6,1.6,5.8-i*.9,3,0xa83a4a) end egg(s,1.6,0,1,1.2,2,3,0xf0d060) end)
 local function vest(name,c,t) icon(name,function(s) S.face(s,math.rad(20)) limb(s,0,0,-4,0,0,2,4,4.4,c) for d=-1,1,2 do limb(s,0,d*4,3,0,d*7,0,2.2,1.8,c) end dot(s,4,-.5,2,t,3,2,2) dot(s,4,-.5,-1,t,3,2,2) end) end
@@ -776,62 +924,70 @@ rune('blink',0xc89aff,function(s,l) l(-5,-4,-1,-4) l(1,4,5,4) l(-3,-4,-3,1,.8) l
 rune('storm',0xa0c8ff,function(s,l) l(-5,3,5,3,1.8) l(-1,1,-3,-3) l(-3,-3,0,-3) l(0,-3,-2,-7) l(4,1,2,-4,.8) end) rune('rime',0x9ae8ff,function(s,l) for i=0,2 do local a=i*1.047 l(cos(a)*6,sin(a)*6,-cos(a)*6,-sin(a)*6,.9) end end) rune('wisp',0xc8f4ff,function(s,l) ball(s,1,0,1,3.4,0xc8f4ff,true) l(-2,-2,-4,-6,1.2) l(1,-3,0,-6,1) end) rune('archway',0xffab3a,function(s,l) for i=0,7 do local a=i*.449 local b=(i+1)*.449 if i<7 then l(cos(a)*4.6,sin(a)*4.6,cos(b)*4.6,sin(b)*4.6) end end l(-4.6,0,-4.6,-5) l(4.6,0,4.6,-5) end)
 
 -- Figures. The game mirrors the three directions that face right.
-local figures={}
 for _,c in ipairs(C) do
   local human=c.model=='human'
-  local set={}
+  local detailed=human and not (c.o.k or c.o.wings or c.o.bones or c.o.horn or c.o.snout)
+    or c.name=='orc' or c.name=='wolf' or c.name=='horse' or c.name=='saddled'
+  local k=detailed and 2 or 1
   for d=0,4 do
     for f,pose in ipairs(motion.cast) do
       if f<8 or (f==8 or f==10) and human or f==9 and d==1 then
         -- The packer trims this margin after the weapon and cloak reach full extension.
-        local s=S.new(c.w+32,c.h+32,c.w/2+16,c.h+7-(c.w>60 and floor(c.w*.09) or 0))
+        local s=S.new((c.w+32)*k,(c.h+32)*k,(c.w/2+16)*k,(c.h+7-(c.w>60 and floor(c.w*.09) or 0))*k)
+        if detailed then s.density=2 end
         S.clear(s) S.face(s,d*pi/4)
         M[c.model](s,c.o,pose) S.outline(s)
         local r=keep('c_'..c.name..'_'..(d*10+f),s)
+        -- Keep the court on the first page to leave room for mounted poses.
+        r.figure=detailed and c.name~='knight' and c.name~='guard' and c.name~='warden'
         local left,top=s.ox-r.ox,s.oy-r.oy
         assert(left>0 and top>0 and left+r.w<s.w and top+r.h<s.h,'Check the sprite bounds for '..r.name)
       end
     end
   end
-  figures[#figures+1]=c.name
 end
 
 -- Pack the sprites on shelves, tallest first. Equal sprites share one place.
 local AW,AH=2048,2048
+-- LuaJIT's file:close does not report the exit code of a pipe.
+ffi.cdef[[
+  void *popen(const char *command, const char *mode);
+  size_t fwrite(const void *data, size_t size, size_t count, void *stream);
+  int pclose(void *stream);
+]]
+local function writePNG(path,data,w,h)
+  local cmd=('magick -size %dx%d -depth 8 rgba:- -define png:compression-filter=0 -define png:compression-level=9 -define png:exclude-chunks=date,time -strip PNG32:%s'):format(w,h,path)
+  local pipe=ffi.C.popen(cmd,'w')
+  assert(pipe~=nil,'Could not start ImageMagick')
+  local count=ffi.C.fwrite(data,4,w*h,pipe)
+  assert(ffi.C.pclose(pipe)==0 and count==w*h,'Could not write '..path)
+end
+local function pack(figures,file,freeW,freeH)
 local unique,list={},{}
-for _,r in ipairs(order) do
+for _,r in ipairs(order) do if (r.figure or false)==figures then
   local k=r.w..'x'..r.h..ffi.string(r.px,r.w*r.h*4)
   if unique[k] then r.same=unique[k] else unique[k]=r list[#list+1]=r end
-end
+end end
 table.sort(list,function(a,b) if a.h~=b.h then return a.h>b.h end if a.w~=b.w then return a.w>b.w end return a.name<b.name end)
--- The top strip stays free for the hero, whose clothes change during the game.
-local HERO={w=D.heroCell.columns*D.heroCell.w,h=D.heroCell.rows*D.heroCell.h}
-local shelves={{x=HERO.w,y=0,h=HERO.h}}
 local buf=ffi.new('uint8_t[?]',AW*AH*4)
 local sub
-local nextY=HERO.h
+local nextY=freeH
 -- Fill the space beside the hero strip first, then open new shelves.
-local side={x=HERO.w,y=0,h=0}
+local side=freeH>0 and {x=freeW,y=0,h=0}
 for _,r in ipairs(list) do
   local x,y
   if side then
     if side.h==0 then side.h=r.h end
-    if side.x+r.w+1>AW then side={x=HERO.w,y=side.y+side.h+1,h=r.h} end
-    if side.y+r.h>HERO.h then side=nil else x,y=side.x,side.y side.x=side.x+r.w+1 end
+    if side.x+r.w+1>AW then side={x=freeW,y=side.y+side.h+1,h=r.h} end
+    if side.y+r.h>freeH then side=nil else x,y=side.x,side.y side.x=side.x+r.w+1 end
   end
   if not x then
     if not sub or sub.x+r.w+1>AW then sub={x=0,y=nextY,h=r.h} nextY=nextY+r.h+1 end
     x,y=sub.x,sub.y sub.x=sub.x+r.w+1
   end
-  assert(y+r.h<=AH,'The atlas is full')
+  assert(y+r.h<=AH,file..' is full at '..r.name)
   r.x,r.y=x,y
   for j=0,r.h-1 do ffi.copy(buf+((y+j)*AW+x)*4,r.px+j*r.w*4,r.w*4) end
-end
-local function writePNG(path,data,w,h)
-  local raw=os.tmpname()
-  local f=assert(io.open(raw,'wb')) f:write(ffi.string(data,w*h*4)) f:close()
-  assert(os.execute(('magick -size %dx%d -depth 8 rgba:%s -define png:compression-filter=0 -define png:compression-level=9 -define png:exclude-chunks=date,time -strip PNG32:%s'):format(w,h,raw,path)))
-  os.remove(raw)
 end
 local used=min(AH,nextY)
 -- Round colours to 6 bits and the ground noise to 16 levels. The eye sees no change and the file shrinks.
@@ -844,37 +1000,20 @@ for i=0,AW*used-1 do
     if a>12 and a<242 then p[3]=floor(a/16)*16+8 end
   end
 end
-writePNG(dir..'atlas.png',buf,AW,used)
-local out={'-- Generated by scripts/make-thornkeep-art.lua. Do not edit this file.\nlocal A={}\nA.w,A.h,A.heroW,A.heroH='..AW..','..used..','..HERO.w..','..HERO.h..'\nA.data=[[\n'}
-for _,r in ipairs(order) do local q=r.same or r out[#out+1]=('%s %d %d %d %d %d %d\n'):format(r.name,q.x,q.y,r.w,r.h,floor(r.ox+.5),floor(r.oy+.5)) end
-out[#out+1]=']]\nreturn A\n'
-
--- The font. Each row is five bits in base 32. The number is the glyph width.
-local glyphs={
-  A='5ehhvhhh',B='5uhhuhhu',C='5ehggghe',D='5uhhhhhu',E='5vgguggv',F='5vgguggg',G='5ehgnhhf',H='5hhhvhhh',I='3s88888s',J='472222ic',K='5hikokih',L='5ggggggv',M='5hrllhhh',
-  N='5hhpljhh',O='5ehhhhhe',P='5uhhuggg',Q='5ehhhlid',R='5uhhukih',S='5fgge11u',T='5v444444',U='5hhhhhhe',V='5hhhhha4',W='5hhhllrh',X='5hha4ahh',Y='5hha4444',Z='5v1248gv',
-  a='400c2eie',b='4ggsiiis',c='400eggge',d='422eiiie',e='400ciuge',f='3cgsgggg',g='400eiiie2c',h='4ggsiiii',i='1g0ggggg',j='280888888g',k='4ggikoki',l='2gggggg8',m='500qllll',
-  n='400siiii',o='400ciiic',p='400siiisgg',q='400eiiie22',r='300koggg',s='400egc2s',t='388s8884',u='400iiiie',v='500hhha4',w='500hllla',x='400iicii',y='400iiiie2c',z='400u2cgu',
-  ['0']='5ehjlphe',['1']='38o8888s',['2']='5eh1248v',['3']='5eh161he',['4']='526aiv22',['5']='5vgu11he',['6']='568guhhe',['7']='5v124888',['8']='5ehhehhe',['9']='5ehhf12c',
-  [' ']='30',['!']='1ggggg0g',['"']='3kk',['#']='5aavavaa',['%']='5pq248bj',['&']='5cik8lid',["'"]='1gg',['(']='28ggggg8',[')']='2g88888g',['*']='30k8k',['+']='30008s8',[',']='20000008g',
-  ['-']='3000s',['.']='1000000g',['/']='344888gg',[':']='100g000g',[';']='20080008g',['<']='3048g84',['=']='3000s0s',['>']='30g848g',['?']='5eh12404',['[']='2oggggggo',[']']='2o888888o',['_']='40000000u',['|']='1gggggggg',['~']='4000ak',
-}
-local chars=" ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!\"#%&'()*+,-./:;<=>?[]_|~"
-local fw=1
-for ch in chars:gmatch('.') do fw=fw+tonumber(glyphs[ch]:sub(1,1))+1 end
-local fb=ffi.new('uint8_t[?]',fw*10*4)
-local function sep(x) for y=0,9 do local i=(y*fw+x)*4 fb[i],fb[i+1],fb[i+2],fb[i+3]=255,0,255,255 end end
-sep(0)
-local fx=1
-for ch in chars:gmatch('.') do
-  local g=glyphs[ch] local w=tonumber(g:sub(1,1))
-  for r=2,#g do
-    local v=tonumber(g:sub(r,r),32)
-    for b=0,w-1 do if floor(v/2^(4-b))%2==1 then local i=((r-2)*fw+fx+b)*4 fb[i],fb[i+1],fb[i+2],fb[i+3]=255,255,255,255 end end
-  end
-  fx=fx+w sep(fx) fx=fx+1
+writePNG(dir..file,buf,AW,used)
+local out={}
+for _,r in ipairs(order) do if (r.figure or false)==figures then
+  local q=r.same or r
+  out[#out+1]=('%s%s %d %d %d %d %d %d\n'):format(r.density==2 and '@' or '',r.name,q.x,q.y,r.w,r.h,floor(r.ox+.5),floor(r.oy+.5))
+end end
+print(('%s: %d sprites, %d unique, height %d of %d'):format(file,#out,#list,used,AH))
+return table.concat(out),used
 end
-writePNG(dir..'font.png',fb,fw,10)
-out[#out]=(']]\nA.glyphs=%q\nreturn A\n'):format(chars)
-local f=assert(io.open(dir..'atlas.lua','w')) f:write(table.concat(out)) f:close()
-print(('atlas %d sprites, %d unique, height %d of %d'):format(#order,#list,used,AH))
+
+local cell=D.heroCell
+local hw,hh=cell.columns*cell.w*2,cell.rows*cell.h*2
+local world,height=pack(false,'atlas.png',0,0)
+local figures=pack(true,'figures.png',hw,hh)
+local f=assert(io.open(dir..'atlas.lua','w'))
+f:write('-- Generated by scripts/make-thornkeep-art.lua. Do not edit this file.\nlocal A={}\nA.w,A.h,A.heroW,A.heroH=',AW,',',height,',',hw,',',hh,'\nA.data=[[\n',world,']]\nA.figures=[[\n',figures,']]\nreturn A\n')
+f:close()

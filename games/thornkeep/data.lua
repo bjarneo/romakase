@@ -138,6 +138,7 @@ X.shops={
 }
 -- Talk ---------------------------------------------------------------------
 X.talk={
+  goods={'Look around.','Fresh bread today.','Need supplies for the road?'},
   folk={'Keep to the road after dark.','The arches open again. My mother never believed it.','I heard singing in the Elder Weald. Nobody lives there.','Bandits wear hoods. So do honest folk in the rain.','A good hatchet feeds a family.','The Warden wants fighters. Have you seen her in the hall?','Six seals held the thorns back. Six thieves took them.','The bloom on the arch glows amber when a storm comes.','My cousin tamed a bear. My cousin has nine fingers.','Fish bite best where the river meets the sea.'},
   crier={'Hear me! The Hollow King stirs in Thornkeep!','Work waits on the notice board!','The Warden of Rowanmere pays for the six seals!','Beware of raiders on the roads tonight!'},
   guard={'Move along, and keep your blade sheathed.','No trouble in my town.','Orcs again last night. We held the gate.','If you see smoke on the road, run toward the town.'},
