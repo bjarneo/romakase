@@ -109,8 +109,10 @@ starts.
 #### Install on the internal drive
 
 The steps above run RomakaseOS from the USB stick. To install it on the internal
-drive of a laptop or PC, use the installer ISO. The ISO is not in the releases,
-so [build it first](#build-the-installer-iso).
+drive of a laptop or PC, use the installer ISO. Download
+`romakase-installer-x86_64.iso` from the
+[latest release](https://github.com/bjarneo/romakase/releases/latest). If the
+release has no ISO, [build it](#build-the-installer-iso).
 
 > **Warning:** The installer erases the full drive that you choose. This includes
 > Windows, Linux and all files on that drive.
@@ -119,7 +121,7 @@ so [build it first](#build-the-installer-iso).
    stick that `lsblk` shows.
 
    ```sh
-   sudo dd if=out/romakase-installer-x86_64.iso of=/dev/sdX bs=4M conv=fsync status=progress
+   sudo dd if=romakase-installer-x86_64.iso of=/dev/sdX bs=4M conv=fsync status=progress
    ```
 
 2. Turn off Secure Boot in the firmware settings of the laptop. RomakaseOS has no
@@ -764,6 +766,18 @@ The stage compiles `installer/` and packs it with the kernel into one EFI file.
 The installer runs from the initramfs and draws on the framebuffer of the
 firmware, so it needs no GPU driver. The drivers come from `romakase.sfs`.
 
+The workflow `.github/workflows/iso.yml` builds the ISO on GitHub. It takes the
+system from a release, so it does not need the other stages. It also installs
+from the ISO in QEMU, and stops if the installation fails.
+
+```sh
+gh workflow run iso.yml                              # the latest release
+gh workflow run iso.yml -f tag=v0.6.0 -f attach=true # also add the ISO to the release
+```
+
+The ISO is in the artifact `installer-iso` of the run. The release workflow runs
+the same job and adds the ISO to each new release.
+
 For a build without a container, also install `mkinitcpio`, `libisoburn`,
 `efibootmgr`, `libwebp` and `xxhash`. Then run `sudo ./scripts/build-iso.sh`.
 
@@ -846,7 +860,8 @@ gamescope runs as normal.
 ### Test the installer
 
 `scripts/test-iso.py` installs from the ISO to a virtual drive, restarts, and
-waits until the new system answers. It needs QEMU, OVMF and `/dev/kvm`.
+waits until the new system answers. It needs QEMU, OVMF and `/dev/kvm`, on Arch
+Linux, Debian or Ubuntu.
 
 ```sh
 ./scripts/test-iso.py                      # USB stick to NVMe drive

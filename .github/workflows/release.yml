@@ -95,6 +95,13 @@ jobs:
             out/update/romakase-release
             out/update/SHA256SUMS
 
+  build-iso:
+    name: Installer ISO
+    needs: build-x86_64
+    uses: ./.github/workflows/iso.yml
+    with:
+      bundle: release-x86_64
+
   build-h700-kernel:
     name: Build the H700 kernel and U-Boot
     runs-on: ubuntu-latest
@@ -191,7 +198,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [signing-key, build-x86_64, build-h700]
+    needs: [signing-key, build-x86_64, build-iso, build-h700]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
     steps:
@@ -202,6 +209,12 @@ jobs:
         with:
           name: release-x86_64
           path: dist/x86_64
+
+      - name: Download the installer ISO
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-iso
+          path: dist/iso
 
       - name: Download H700 artifacts
         uses: actions/download-artifact@v4
@@ -235,6 +248,7 @@ jobs:
 
           (cd dist/x86_64 && sha256sum -c romakase-x86_64.img.zst.sha256)
           (cd dist/x86_64/update && sha256sum -c SHA256SUMS)
+          (cd dist/iso && sha256sum -c romakase-installer-x86_64.iso.sha256)
           (cd dist/h700 && sha256sum -c romakase-h700.img.zst.sha256)
           (cd dist/h700/update && sha256sum -c SHA256SUMS)
 
@@ -248,6 +262,8 @@ jobs:
           ASSETS=(
             dist/x86_64/romakase-x86_64.img.zst
             dist/x86_64/romakase-x86_64.img.zst.sha256
+            dist/iso/romakase-installer-x86_64.iso
+            dist/iso/romakase-installer-x86_64.iso.sha256
             dist/h700/romakase-h700.img.zst
             dist/h700/romakase-h700.img.zst.sha256
             dist/h700/romakase-h700-update.tar.zst

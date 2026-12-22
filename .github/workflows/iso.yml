@@ -1,0 +1,139 @@
+name: Build the installer ISO
+
+# The ISO installs a finished system, so this workflow does not build one. It
+# takes the update bundle from a release, or from the release workflow that
+# calls it. Then it builds the ISO and installs from it in QEMU.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release to put on the ISO (e.g. v0.6.0). Leave empty for the latest release.'
+        required: false
+        default: ''
+        type: string
+      attach:
+        description: 'Add the ISO to this release'
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      bundle:
+        description: 'Artifact of the same run that contains the folder update'
+        required: true
+        type: string
+  push:
+    branches: [main]
+    paths:
+      - 'installer/**'
+      - 'scripts/build-iso.sh'
+      - 'scripts/build-in-container.sh'
+      - 'scripts/image-parts.sh'
+      - 'scripts/test-iso.py'
+      - '.github/workflows/iso.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test the ISO
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get the system from this run
+        if: inputs.bundle != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.bundle }}
+          path: out
+
+      - name: Get the system from a release
+        id: release
+        if: inputs.bundle == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          TAG="${TAG:-$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)}"
+          echo "Release $TAG"
+          echo "tag=$TAG" >>"$GITHUB_OUTPUT"
+          manifest=romakase-update-x86_64.manifest
+          mkdir -p out/update
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir out/update \
+            -p vmlinuz-linux -p initramfs-romakase.img -p romakase.sfs -p romakase-release \
+            -p SHA256SUMS -p "$manifest" -p "$manifest.sig"
+          cd out/update
+          ssh-keygen -Y verify -f ../../overlay-rootfs/usr/share/romakase/update-signers \
+            -I romakase-update -n romakase-update -s "$manifest.sig" <"$manifest"
+          awk '$1 == "file" { print $4 "  " $2 }' "$manifest" | sha256sum -c --strict
+
+      - name: Build the ISO
+        run: |
+          ./scripts/build-in-container.sh iso
+          (cd out && sha256sum -c romakase-installer-x86_64.iso.sha256)
+
+      - name: Install QEMU
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' |
+            sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm --settle
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 ovmf fdisk e2fsprogs >/dev/null
+          mkdir -p shots/{usb,cdrom,fault}
+
+      - name: Install from a USB stick to an NVMe drive
+        run: ./scripts/test-iso.py --shots shots/usb
+
+      - name: Install from a CD-ROM drive to a SATA drive
+        run: ./scripts/test-iso.py --medium cdrom --drive sata --shots shots/cdrom
+
+      - name: Refuse a damaged ISO
+        run: ./scripts/test-iso.py --fault iso --shots shots/fault
+
+      - name: Upload the ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-iso
+          retention-days: 7
+          compression-level: 0
+          path: |
+            out/romakase-installer-x86_64.iso
+            out/romakase-installer-x86_64.iso.sha256
+
+      - name: Upload the pictures of the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-screens
+          retention-days: 7
+          if-no-files-found: ignore
+          path: shots
+
+  attach:
+    name: Add the ISO to the release
+    needs: build
+    if: inputs.attach && needs.build.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-iso
+          path: iso
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          (cd iso && sha256sum -c romakase-installer-x86_64.iso.sha256)
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber iso/romakase-installer-x86_64.iso*

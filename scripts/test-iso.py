@@ -14,7 +14,7 @@ Usage: scripts/test-iso.py [--medium usb|cdrom] [--drive nvme|sata|virtio|emmc]
                            [--twice] [--fault iso|drive] [--size 1920x1080]
                            [--shots <folder>] [iso]
 
-Needs qemu-system-x86_64, edk2-ovmf, sfdisk, mkfs.ext4 and /dev/kvm.
+Needs qemu-system-x86_64, OVMF, sfdisk, mkfs.ext4 and /dev/kvm.
 """
 
 import argparse
@@ -30,7 +30,11 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OVMF = "/usr/share/edk2/x64"
+# The firmware of Arch Linux, then of Debian and Ubuntu.
+OVMF = next((pair for pair in [
+    ("/usr/share/edk2/x64/OVMF_CODE.4m.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"),
+    ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+] if os.path.exists(pair[0])), None)
 
 parser = argparse.ArgumentParser(usage=__doc__.split("Usage: ")[1].split("\n\n")[0])
 parser.add_argument("iso", nargs="?", default=os.path.join(ROOT, "out", "romakase-installer-x86_64.iso"))
@@ -41,6 +45,9 @@ parser.add_argument("--fault", choices=["iso", "drive"])
 parser.add_argument("--size", default="1920x1080")
 parser.add_argument("--shots")
 args = parser.parse_args()
+
+if not OVMF:
+    sys.exit("test-iso: no OVMF firmware. Install edk2-ovmf (Arch Linux) or ovmf (Debian, Ubuntu).")
 
 work = tempfile.mkdtemp(prefix="romakase-iso-", dir=os.environ.get("TMPDIR"))
 disk = os.path.join(work, "disk.img")
@@ -58,7 +65,7 @@ class Machine:
         width, height = args.size.split("x")
         self.process = subprocess.Popen([
             "qemu-system-x86_64", "-machine", "q35", "-m", "2G", "-smp", "1", "-enable-kvm", "-cpu", "host",
-            "-drive", "if=pflash,format=raw,readonly=on,file=%s/OVMF_CODE.4m.fd" % OVMF,
+            "-drive", "if=pflash,format=raw,readonly=on,file=" + OVMF[0],
             "-drive", "if=pflash,format=raw,file=%s/vars.fd" % work,
             "-device", "%s,xres=%s,yres=%s" % (video, width, height), "-display", "none",
             "-serial", "file:" + self.log, "-qmp", "unix:%s,server=on,wait=off" % qmp,
@@ -227,7 +234,7 @@ def install(content):
 
 
 try:
-    shutil.copy(OVMF + "/OVMF_VARS.4m.fd", work + "/vars.fd")
+    shutil.copy(OVMF[1], work + "/vars.fd")
     os.chmod(work + "/vars.fd", 0o600)
     make_linux_drive()
     before = drive_start()
