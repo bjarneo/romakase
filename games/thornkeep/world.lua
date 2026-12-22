@@ -93,7 +93,8 @@ function M.load(data)
     block[i]=(i<W*(H-1)) and rule(i) or 1
     if thing[i]>0 and lights[thing[i]] then addLight(i%W,floor(i/W),thing[i]) end
   end
-  for x=0,W-1 do block[x]=1 block[(H-1)*W+x]=1 end
+  -- The last row of the land borders the caves, so it is closed too.
+  for x=0,W-1 do block[x]=1 block[(LAND-1)*W+x]=1 block[(H-1)*W+x]=1 end
   for y=0,H-1 do block[y*W]=1 block[y*W+W-1]=1 end
 end
 function M.at(x,y) return floor(y)*W+floor(x) end
@@ -126,7 +127,9 @@ function M.move(e,dx,dy,r,boat)
   if not clear(x,y,r,boat) then
     -- Leave a blocked place by the shortest way.
     for k=1,6 do for a=0,7 do local nx,ny=x+math.cos(a*.785)*k*.25,y+math.sin(a*.785)*k*.25 if clear(nx,ny,r,boat) then e.x,e.y=nx,ny return true end end end
-    e.x,e.y=x+dx,y+dy return true
+    -- Far from free ground, such as a shade at sea, the body moves on. It never leaves the land or the caves.
+    local top,low=y<LAND and 0 or LAND,y<LAND and LAND or H
+    e.x,e.y=max(1+r,min(W-1-r,x+dx)),max(top+1+r,min(low-1-r,y+dy)) return true
   end
   local ox,oy=x,y
   if clear(x+dx,y,r,boat) then x=x+dx

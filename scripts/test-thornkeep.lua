@@ -334,6 +334,12 @@ G.quiet=99 G.clock=23*60 M.sleep(true) check('a night',math.abs(G.hour()-6)<.01 
 G.quiet=99 G.clock=36*G.DAY+2*60 M.sleep(true) check('a winter night',math.abs(G.hour()-7.5)<.01 and not G.night())
 check('the hours of the sun',M.sun()=='Sun 07:30 to 17:30')
 G.quiet=99 G.clock=36*G.DAY+18*60 M.sleep(true) check('a winter evening',math.abs(G.hour()-7.5)<.01 and M.day()==38)
+-- A shade at sea and a boat stay on the map.
+for _,q in ipairs{{4.5,30.5,-1,0},{D.W-4.5,30.5,1,0},{60.5,4.5,0,-1},{60.5,D.LAND-4.5,0,1}} do for boat=0,1 do
+  local e={x=q[1],y=q[2]}
+  for _=1,300 do World.move(e,q[3]*.2,q[4]*.2,.26,boat==1) end
+  check('the edge of the map',e.x>=1 and e.y>=1 and e.x<D.W-1 and e.y<D.LAND-1)
+end end
 -- The hero leaves the weather behind on a journey.
 do
   local P,Sky=World.places,require 'sky'
