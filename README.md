@@ -254,6 +254,9 @@ All values come from [`config/defaults.yml`](config/defaults.yml).
 | `tg16` | NEC | `mednafen_pce_fast` | `crt` | |
 | `tg-cd` | NEC | `mednafen_pce_fast` | `crt` | |
 | `psx` | Sony | `mednafen_psx_hw` | `sharp` | `scaling: fit`, `aspect: 4:3` |
+| `dos` | Computer | `dosbox_pure` | `sharp` | `scaling: fit`, `aspect: 4:3` |
+| `c64` | Computer | `vice_x64` | `crt` | `scaling: fit`, fast disk loads |
+| `amiga` | Computer | `puae2021` | `crt` | `scaling: fit`, [Kickstart ROM](#amiga) |
 
 The three built-in shader names map to these native GLSL shaders:
 
@@ -270,6 +273,56 @@ rewind, and auto-save on exit with auto-load on start. Cartridge systems load
 games (`.m3u`) support in-game disc swapping from the Game Menu.
 
 Only the cores above ship in the image.
+
+## DOS, Commodore 64 and Amiga
+
+In these systems, the keyboard and the mouse belong to the computer. `F12`
+opens the Game Menu, and all other keys go to the game. The gamepad keeps its
+[hotkeys](#in-game-hotkeys). To type without a keyboard, open the Game Menu and
+select `On-screen keyboard`.
+
+### DOS
+
+Put each game in one `.zip` file in `roms/dos/`. You do not need to extract it.
+The core writes changed files, such as saved games, to `saves/dos/`. The `.zip`
+file stays the same.
+
+A game with more than one program shows a start menu. To skip the menu the next
+time, select the program, press right to set `Auto Start`, and start it.
+
+The gamepad presses keys of the keyboard. The layout for most games is:
+
+| Gamepad | Key |
+|---|---|
+| D-pad and left stick | Arrow keys |
+| START, SELECT | Enter, Esc |
+| South, east, west, north | Ctrl, Alt, Shift, Space |
+| L1, R1, L2, R2 | 1, 2, 3, 4 |
+
+### Commodore 64
+
+Disk, tape, program and cartridge files work, for example `.d64`, `.t64`,
+`.prg` and `.crt`. For a game with more than one disk, add an `.m3u` file with
+one disk name on each line.
+
+The gamepad is the joystick. On a keyboard, the arrow keys move the joystick
+and the right `Alt` key is the fire button. If the joystick does not move, press
+the right `Ctrl` key, which changes the joystick port.
+
+### Amiga
+
+Floppy, hard drive and CD games work, for example `.adf`, `.hdf`, `.lha` and
+`.cue`. The Amiga needs a Kickstart ROM, which is under copyright, so the image
+does not contain it. Copy the ROM from your own Amiga to `/userdata/bios/`:
+
+| Games | File name |
+|---|---|
+| Floppy games (Amiga 500) | `kick34005.A500` |
+| Hard drive and `.lha` games (Amiga 1200) | `kick40068.A1200` |
+| CD games (Amiga CD32) | `kick40060.CD32` and `kick40060.CD32.ext` |
+
+Without the file, the core uses the free AROS ROM, which runs only a part of the
+floppy games. CD32 games need both CD32 files.
 
 ## Controls
 
@@ -317,7 +370,8 @@ opens the Game Menu directly.
 
 ### Keyboard mirror
 
-The keyboard works as player 1's pad:
+The keyboard works as player 1's pad, except in
+[DOS, Commodore 64 and Amiga](#dos-commodore-64-and-amiga):
 
 | Keyboard | Pad button |
 |---|---|
@@ -363,7 +417,8 @@ Core for hardware-accelerated N64 and PSX on PC).
   Rate Control (DRC) audio resampling, XOR-delta rewind, single-instance
   run-ahead, periodic atomic battery saves, and a matching Omarchy in-game
   **Game Menu** (`SELECT + A`, `M` on H700, or `F1`/`Esc`) with save-state
-  thumbnail previews, live video toggles, controller switching (e.g. PSX
+  thumbnail previews, live video toggles, an on-screen keyboard for computers,
+  controller switching (e.g. PSX
   DualShock), multi-disc control, core options, and one-click persistence back
   to `romakase.conf`.
 
