@@ -1,5 +1,5 @@
 // The six built-in Romakase originals. Names, acts, regions and descriptions
-// come from games/<slug>/meta.yml and each game's main.lua, gear.lua or wild.lua.
+// come from games/<slug>/meta.yml and each game's main.lua, data.lua or wild.lua.
 // Scene art is games/<slug>/scene-<n>.png, converted to WebP in public/games/.
 
 export interface Act {
@@ -29,18 +29,20 @@ export const games: Game[] = [
   {
     slug: 'thornkeep',
     name: 'Thornkeep',
-    genre: 'Action RPG',
+    genre: 'Open world RPG',
     players: '1',
-    desc: 'Hunt orcs, trolls and ogres across six regions. Forge weapons, claim bounties and recover the six stolen seals.',
+    desc: 'Live in an open realm seen from above. Master 18 skills, forge gear, cast spells, tame beasts, build a house and travel through thorn arches. Explore eight dungeons and win back six stolen seals.',
     spot: '#9cde66',
-    actsLabel: 'Six regions, 30 battles',
+    actsLabel: 'One open realm, six lords',
     acts: [
-      { name: 'Briar Vale', detail: 'The Stag' },
+      { name: 'Briar Vale', detail: 'Rowanmere' },
+      { name: 'Elder Weald', detail: 'The Stag' },
       { name: 'Copper Pass', detail: 'Cinder Maul' },
       { name: 'Night Fen', detail: 'Widow Wind' },
       { name: 'Frostmark', detail: 'The White Pike' },
       { name: 'Ash Wall', detail: 'Ember Fang' },
-      { name: 'Thornkeep', detail: 'The Hollow King' },
+      { name: 'The Blight', detail: 'The Hollow King' },
+      { name: 'Sunder Isle', detail: 'The dragon' },
     ],
   },
   {

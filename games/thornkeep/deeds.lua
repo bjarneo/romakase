@@ -1,0 +1,710 @@
+-- Everything the hero does outside combat: gather, craft, trade, tame, build, travel, take jobs and save.
+local D,X,World,G=require 'defs',require 'data',require 'world',require 'game'
+local M={}
+local floor,min,max,sqrt=math.floor,math.min,math.max,math.sqrt
+local rnd=math.random
+local P=World.places
+local W,LAND=D.W,D.LAND
+local function hero() return G.hero end
+local function pick(t) return t[rnd(#t)] end
+local function deny(s) G.say(s,'ff6a7a') G.sound('deny') return false end
+
+-- Focus --------------------------------------------------------------------
+-- Find the one thing that button A acts on.
+local labels={chop='Chop',mine='Mine',pick='Gather',forge='Forge',bench='Craft',cook='Cook',brew='Brew',bed='Sleep',chest='Open',bank='Bank',altar='Pray',board='Read jobs',arch='Travel',enter='Enter',dig='Dig',seal='Touch',sign='Manage',train='Train'}
+function G.findFocus()
+  local h=hero()
+  G.focus=nil
+  if h.boat then
+    for k=1,3 do local x,y=h.x+h.fx*k*.7,h.y+h.fy*k*.7 if World.clear(x,y,.28) then G.focus={kind='land',label='Land',x=x,y=y} return end end
+    for a=0,7 do local x,y=h.x+math.cos(a*.785)*1.5,h.y+math.sin(a*.785)*1.5 if World.clear(x,y,.28) then G.focus={kind='land',label='Land',x=x,y=y} return end end
+    if G.count('rod')>0 then G.focus={kind='fish',label='Fish',x=h.x+h.fx*2,y=h.y+h.fy*2} end
+    return
+  end
+  local best,f=1e9
+  local function offer(d,x,y,item) local dot=d>.05 and ((x-h.x)*h.fx+(y-h.y)*h.fy)/d or 1 local s=d-dot*.7 if s<best then best,f=s,item end end
+  if not h.shade then
+    for _,b in ipairs(G.bodies) do if not b.empty and #b.items>0 then local d=G.dist(b,h) if d<1.7 then offer(d-.6,b.x,b.y,{kind='body',label=b.small and 'Take' or 'Search',body=b,x=b.x,y=b.y,name=b.name}) end end end
+  end
+  -- A pet takes no commands from the action button while a foe is near.
+  local fight=not h.shade and G.aim(5)
+  for _,m in ipairs(G.mobs) do
+    if m.npc or m.pet and not fight then
+      local d=G.dist(m,h)
+      if d<(m.npc and (m.npc.role~='folk' and 2.8 or 2) or 1.8) then offer(d+(m.pet and .8 or -.2),m.x,m.y,{kind='talk',label=m.pet and 'Command' or 'Talk',mob=m,x=m.x,y=m.y,name=m.name}) end
+    end
+  end
+  local cx,cy=floor(h.x),floor(h.y)
+  for y=cy-3,cy+3 do for x=cx-3,cx+3 do
+    if x>0 and y>0 and x<W and y<D.H then
+      local t=World.thing[y*W+x]
+      if t>0 then
+        local def=D.things[t]
+        local use=def.use
+        if use and (not h.shade or use=='altar' or use=='enter') and not (use=='chest' and G.openChests[y*W+x]) then
+          local d=sqrt((x+.5-h.x)^2+(y+.5-h.y)^2)
+          if d<(def.name=='cavemouth' and 2.6 or def.name=='arch' and 3.2 or use=='board' and 2.2 or 1.7) then offer(d+((use=='chop' or use=='mine') and .25 or 0),x+.5,y+.5,{kind=use,label=labels[use],x=x+.5,y=y+.5,tx=x,ty=y,thing=def}) end
+        end
+      end
+    end
+  end end
+  if not h.shade then
+    for _,b in ipairs(G.boats) do local d=G.dist(b,h) if d<2.4 then offer(d-.4,b.x,b.y,{kind='board_boat',label='Board',boat=b,x=b.x,y=b.y}) end end
+    if h.dig then local q=P.digs[h.dig.dig] if q and (q[1]+.5-h.x)^2+(q[2]+.5-h.y)^2<5 then offer(-1,h.x,h.y,{kind='treasure',label='Dig',x=q[1]+.5,y=q[2]+.5}) end end
+    if G.count('rod')>0 and not f then
+      for k=2,5 do local x,y=h.x+h.fx*k*.6,h.y+h.fy*k*.6 if World.block[World.at(x,y)]>=2 then f={kind='fish',label='Fish',x=h.x+h.fx*(k*.6+.8),y=h.y+h.fy*(k*.6+.8)} break end end
+    end
+    if not f and h.y<LAND then
+      -- Offer to tame a calm beast that stands close.
+      for _,m in ipairs(G.mobs) do if m.def.tame and not m.pet and not m.npc and G.dist(m,h)<2.2 and (m.side=='prey' and not m.angry) then f={kind='tame',label='Tame',mob=m,x=m.x,y=m.y,name=m.name} end end
+    end
+  end
+  G.focus=f
+end
+
+-- Button A -----------------------------------------------------------------
+function M.act(held)
+  local h=hero()
+  if h.casting then return end
+  if h.fishing then M.hook() return end
+  if not h.shade and not h.boat then
+    local d=X.items[G.weapon().id]
+    local foe=G.aim(d.reach+(d.ranged and 0 or .6))
+    if foe and not (G.focus and G.focus.kind=='talk' and G.dist(foe,h)>4) then G.attack() return end
+  end
+  if held and not (G.focus and (G.focus.kind=='chop' or G.focus.kind=='mine' or G.focus.kind=='pick' or G.focus.kind=='train')) then if not G.focus and not h.shade then G.attack() end return end
+  local f=G.focus
+  if not f then if not h.shade then G.attack() end return end
+  if h.gather or h.cool>0 and f.kind~='talk' then return end
+  local dx,dy=f.x-h.x,f.y-h.y
+  if dx*dx+dy*dy>.02 then h.dir=G.direction(dx,dy) local l=sqrt(dx*dx+dy*dy) h.fx,h.fy=dx/l,dy/l end
+  M.do_[f.kind](f)
+end
+local A={}
+M.do_=A
+local function work(time,fn,o) local h=hero() h.gather={t=time*.7,time=time,fn=fn} if o then for k,v in pairs(o) do h.gather[k]=v end end h.sneak=nil end
+local nodes={}
+local function chips(f,r,g,b) G.burst(f.x,f.y,World.z(f.x,f.y)+10,5,r,g,b,1.6) end
+function A.chop(f)
+  local h=hero()
+  local d=X.items[G.weapon().id]
+  if not d.chop and G.count('hatchet')==0 and G.count('axe')==0 then return deny('You need a hatchet or an axe.') end
+  work(.85,function()
+    local i=f.ty*W+f.tx
+    if World.thing[i]~=f.thing.id then return false end
+    nodes[i]=nodes[i] or rnd(4,7)
+    G.sound('chop') chips(f,170,120,70) G.train('forestry',25+h.skills.forestry*.6)
+    if rnd()<.38+h.skills.forestry*.006 then
+      if not G.give('log',1+(rnd()<h.skills.forestry*.006 and 1 or 0)) then return deny('Your pack is full.') end
+      G.float(h,'+ Log','e0bc8c') nodes[i]=nodes[i]-1
+      if rnd()<.02+h.skills.forestry*.0004 then G.give('silk',1) end
+      if nodes[i]<=0 then nodes[i]=nil World.swap(f.tx,f.ty,'stump',260+rnd(120)) G.sound('fall') return false end
+    end
+    return true
+  end)
+end
+function A.mine(f)
+  local h=hero()
+  if G.count('pickaxe')==0 then return deny('You need a pickaxe.') end
+  local ore=f.thing.ore
+  local need=({stone=0,copper_ore=0,iron_ore=10,silver_ore=40,ember_ore=60,frost_ore=60})[ore]
+  if h.skills.mining<need-12 then return deny(X.items[ore].name..' needs about '..need..' Mining.') end
+  work(.95,function()
+    local i=f.ty*W+f.tx
+    if World.thing[i]~=f.thing.id then return false end
+    nodes[i]=nodes[i] or rnd(4,8)
+    G.sound('mine') chips(f,190,190,205) G.train('mining',need+18)
+    if rnd()<.34+(h.skills.mining-need)*.007 then
+      if not G.give(ore,1) then return deny('Your pack is full.') end
+      G.float(h,'+ '..X.items[ore].name,'c8d0e8') nodes[i]=nodes[i]-1
+      if rnd()<.012+h.skills.mining*.0003 then local g=pick{'ruby','sapphire','emerald'} G.give(g,1) G.say('You find a '..X.items[g].name..'.','ffda48') end
+      if nodes[i]<=0 then nodes[i]=nil World.swap(f.tx,f.ty,'rubble',420+rnd(200)) G.sound('fall') return false end
+    end
+    return true
+  end)
+end
+function A.pick(f)
+  work(.5,function()
+    local id=f.thing.gives
+    local n=(id=='grain' or id=='berries') and rnd(2,4) or rnd(1,3)
+    if World.thing[f.ty*W+f.tx]~=f.thing.id then return false end
+    if not G.give(id,n) then return deny('Your pack is full.') end
+    G.float(hero(),'+'..n..' '..X.items[id].name,'9ae05a') G.sound('pick') G.train('alchemy',12,.4)
+    World.swap(f.tx,f.ty,nil,300+rnd(200)) G.focusT=0
+    return false
+  end)
+end
+function A.train(f)
+  local h=hero()
+  local d=X.items[G.weapon().id]
+  work(.9,function()
+    G.sound('hit') chips(f,220,180,100)
+    if h.skills[d.skill]<25 then G.train(d.skill,24,.8) else G.say('The dummy has nothing more to teach.') return false end
+    return true
+  end)
+end
+function A.fish(f)
+  local h=hero()
+  if h.mount then return deny('Dismount first.') end
+  h.fishing={t=1.6+rnd()*4.5-h.skills.fishing*.015,x=f.x,y=f.y,wait=true}
+  G.sound('cast_line') G.burst(f.x,f.y,World.z(f.x,f.y),6,190,220,255,1,{up=26})
+end
+function M.updateFishing(dt)
+  local h=hero()
+  local f=h.fishing
+  if not f then return end
+  if h.frame>1 and h.frame<6 or h.swingT or h.roll and h.roll>0 then h.fishing=nil return end
+  f.t=f.t-dt
+  if f.t<=0 then
+    if f.wait then f.wait=false f.t=.75+h.skills.fishing*.004 G.sound('bite') G.float(h,'!','ffda48') G.burst(f.x,f.y,World.z(f.x,f.y),8,200,230,255,1.2,{up=36})
+    else h.fishing=nil G.say('It got away.') end
+  end
+end
+function M.hook()
+  local h=hero()
+  local f=h.fishing
+  h.fishing=nil
+  if f.wait then G.say('Too soon.') return end
+  G.train('fishing',20+h.skills.fishing*.7,1.8)
+  if rnd()>.55+h.skills.fishing*.0045 then G.say('The line comes back empty.') return end
+  local r=rnd()*100-h.skills.fishing*.16
+  local id=r<-6 and pick{'pearl','treasure_map','goldfin'} or r<9 and 'goldfin' or r<32 and 'redfin' or 'fish'
+  local it=G.item(id) if id=='treasure_map' then it.dig=rnd(#P.digs) end
+  if G.add(it) then G.say('You catch: '..X.items[id].name..'.','65faff') G.float(h,X.items[id].name,'65faff') G.sound('splash') else deny('Your pack is full.') end
+  if h.boat and rnd()<.05 then local x,y=h.x+3,h.y+3 if World.block[World.at(x,y)]>=2 then G.spawn('sea_serpent',x,y,{target=h,alert=20}) G.say('Something large rises.','ff6a7a') end end
+end
+function A.body(f)
+  if f.body.small then for _,it in ipairs(f.body.items) do G.add(it) end f.body.items={} f.body.empty=true f.body.t=0 G.sound('pick') return end
+  if f.body.hero then M.takeAll(f.body) G.say('You recover your things.','ffda48') return end
+  G.open('loot',f.body)
+end
+function M.takeAll(b)
+  for i=#b.items,1,-1 do if G.add(b.items[i]) then local it=b.items[i] G.say('You take '..G.itemName(it)..'.') if it.id:find('^seal_') then M.gotSeal(it.id) end table.remove(b.items,i) else deny('Your pack is full.') break end end
+  if #b.items==0 then b.empty=true b.t=min(b.t,6) end
+  G.sound('coin')
+end
+function M.gotSeal(id)
+  local n=tonumber(id:match('%d'))
+  local h=hero()
+  if h.seals[n] then return end
+  h.seals[n]=true
+  local c=0 for k=1,6 do if h.seals[k] then c=c+1 end end
+  G.say('You hold '..c..' of 6 seals.','ffda48') G.sound('triumph')
+end
+local chestOf={}
+for _,c in ipairs(P.chests) do chestOf[c.y*W+c.x]=c end
+function A.chest(f)
+  local i=f.ty*W+f.tx
+  local h=hero()
+  local house=World.build[i]>0 and P.buildings[World.build[i]].house
+  if house then G.open('store',house) return end
+  local c=chestOf[i] or f.chest or {tier=1}
+  local hard=c.tier*13-6
+  if not c.open and h.skills.locks<100 then
+    if G.count('lockpick')==0 then return deny('The chest is locked. You need a lockpick.') end
+    G.train('locks',hard+8,1.6)
+    if rnd()>.32+(h.skills.locks-hard)*.02 then
+      if rnd()<.45 then G.take('lockpick',1) G.say('The lockpick breaks.') else G.say('The lock holds.') end
+      G.sound('deny') h.cool=.6 return
+    end
+  end
+  G.openChests[i]=true
+  World.swap(f.tx,f.ty,'chest_open',900)
+  G.sound('chest')
+  local items={G.item('gold',floor((25+rnd(40))*c.tier*(1+(h.sum.luck or 0)/100)))}
+  for _=1,1+floor(c.tier/2) do items[#items+1]=G.loot(c.tier+rnd(0,1),c.tier>2 and 1 or 0) end
+  for _=1,2 do local s=pick{'heal_potion','mana_potion','bandage','arrow','lockpick','redcap','moonbell','cure_potion'} items[#items+1]=G.item(s,s=='arrow' and rnd(10,30) or s=='bandage' and rnd(3,9) or rnd(1,3)) end
+  if rnd()<c.tier*.12 then items[#items+1]=G.item(pick{'ruby','sapphire','emerald','pearl'}) end
+  local b={body=true,x=f.x,y=f.y,z=World.z(f.x,f.y),name='Chest',items=items,t=500,hidden=true,lift=0}
+  G.bodies[#G.bodies+1]=b
+  G.open('loot',b)
+end
+function A.treasure(f)
+  local h=hero()
+  if G.count('shovel')==0 then return deny('You need a shovel.') end
+  work(.9,function(a)
+    a.n=(a.n or 0)+1
+    G.sound('dig') G.burst(h.x,h.y,h.z+4,8,150,110,70,1.6)
+    if a.n<4 then return true end
+    local map=h.dig
+    for i,it in ipairs(h.pack) do if it==map then table.remove(h.pack,i) break end end
+    h.dig=nil
+    local danger=P.digs[map.dig][3]
+    local tier=min(6,danger+1)
+    local items={G.item('gold',tier*rnd(90,170))}
+    for _=1,2+floor(tier/2) do items[#items+1]=G.loot(tier,1) end
+    items[#items+1]=G.item(pick{'ruby','sapphire','emerald','pearl'},rnd(1,3))
+    G.bodies[#G.bodies+1]={body=true,x=h.x+h.fx*.7,y=h.y+h.fy*.7,z=h.z,thing='chest_open',name='Buried chest',items=items,t=500,lift=0,tall=-8}
+    local kinds=({{'skeleton','drowned'},{'skeleton','orc'},{'wraith','drowned'},{'skeleton_archer','gargoyle'},{'daemon','lich'}})[danger]
+    for _=1,2+floor(danger/2) do local x,y=G.place(h.x+rnd(-4,4),h.y+rnd(-4,4)) G.spawn(pick(kinds),x,y,{target=h,alert=20}) G.burst(x,y,World.z(x,y)+8,12,150,110,70,2) end
+    G.say('You uncover a chest. Its guardians wake!','ffda48') G.sound('triumph') G.train('locks',tier*14,3)
+    return false
+  end)
+end
+function A.dig() G.say('Loose earth. Nothing more.') end
+function A.seal() G.say('The pedestal is empty. The seal is gone.') end
+function A.altar()
+  local h=hero()
+  if h.shade then G.revive(.6) return end
+  if (h.prayed or -999)>G.time-90 then G.say('The altar is quiet.') return end
+  h.prayed=G.time h.hp=min(h.max,h.hp+h.max*.4) h.poison,h.poisonT=nil,0 G.burst(h.x,h.y,h.z+14,18,255,240,170,2) G.sound('heal') G.say('A calm warmth fills you.','ffda48')
+end
+function A.enter(f) G.enter(f.tx,f.ty) end
+function A.arch() G.open('arches') end
+function A.forge() G.open('craft','forge') end
+function A.bench() G.open('craft','bench') end
+function A.cook() G.open('craft','cook') end
+function A.brew() G.open('craft','brew') end
+function A.bank() G.open('bank') end
+function A.board() G.open('jobs') end
+function A.sign(f) for _,q in ipairs(G.houses) do if q.sx==f.tx and q.sy==f.ty then G.open('house',q) return end end end
+function M.sleep(free)
+  local h=hero()
+  if G.quiet<6 then return deny('You cannot rest with foes near.') end
+  local hour=G.hour()
+  G.clock=G.clock+(hour>=6 and hour<19 and 60*4 or ((30-hour)%24)*60)
+  h.hp,h.mana,h.stam=h.max,h.maxMana,h.maxStam h.poison,h.poisonT=nil,0
+  G.fade=1 G.sound('heal') G.say('You wake rested. It is '..M.clock()..'.')
+  M.save()
+end
+function A.bed(f)
+  local b=World.build[f.ty*W+f.tx]
+  local r=b>0 and P.buildings[b]
+  if r and (r.house or r.kind=='home') then M.sleep() else G.say('Rent a room from the innkeeper.') end
+end
+function A.land(f) local h=hero() G.boats[#G.boats+1]={x=h.x,y=h.y} h.boat=nil h.x,h.y=f.x,f.y h.z=World.z(h.x,h.y) G.sound('splash') h.dirty=true end
+function A.board_boat(f)
+  local h=hero()
+  if h.mount then G.ride() end
+  for i,b in ipairs(G.boats) do if b==f.boat then table.remove(G.boats,i) end end
+  h.boat=true h.x,h.y=f.boat.x,f.boat.y h.sneak=nil G.sound('splash') h.dirty=true
+end
+function A.tame(f)
+  local h=hero()
+  local m=f.mob
+  local c=m.def
+  local slots=0 for _ in ipairs(h.pets) do slots=slots+1 end
+  if slots>=3 then return deny('Three beasts already follow you.') end
+  if h.skills.taming<c.tame-14 then return deny('A '..c.name..' needs about '..c.tame..' Taming.') end
+  G.speak(h,pick{'Easy now.','Come here, friend.','Good. Stay calm.'})
+  work(1.5,function(a)
+    if m.dead or G.dist(m,h)>4 then G.say('It moves away.') return false end
+    m.root=1.8 m.dir=G.direction(h.x-m.x,h.y-m.y)
+    a.n=(a.n or 0)+1
+    G.train('taming',c.tame+6,1.6) G.burst(m.x,m.y,m.z+18,4,255,160,190,1)
+    if rnd()<.16+(h.skills.taming-c.tame)*.016 then
+      local p={mob=m.mob,name=c.name,hp=m.hp}
+      h.pets[#h.pets+1]=p
+      G.drop(m) m.spawner=nil
+      m.pet,m.side,m.fighter,m.target,m.angry=p,'ally',true,nil,nil
+      G.say('The '..c.name..' trusts you.','ffda48') G.sound('rank')
+      if c.ride then G.say('Ride it with the mount button.') end
+      return false
+    end
+    if a.n>6 then if c.lo>3 and rnd()<.5 then m.angry,m.angryT=h,12 G.say('It turns on you!','ff6a7a') else G.say('It loses interest.') end return false end
+    return true
+  end,{still=true})
+end
+function A.talk(f)
+  local m=f.mob
+  local h=hero()
+  m.dir=G.direction(h.x-m.x,h.y-m.y) m.ai=5 m.wx=nil
+  if m.pet then G.open('pet',m) return end
+  local r=m.npc.role
+  if h.shade then if r=='heal' then G.revive(.6) else G.speak(m,'A shade! Keep away!') end return end
+  for _,q in ipairs(h.quests) do if q.kind=='deliver' and q.to==m.npc.name and G.count('letter')>0 then M.finish(q,m) return end end
+  if r=='warden' then G.open('story',m)
+  elseif X.shops[r] then G.open('shop',{mob=m,role=r}) G.speak(m,pick{'Welcome, '..h.name..'.','What do you need?','Look around.'})
+  elseif r=='bank' then G.open('bank')
+  elseif r=='folk' then
+    -- A villager may ask for an escort.
+    if not m.npc.asked and rnd()<.3 and #h.quests<6 then m.npc.asked=true G.open('escort',m) else G.speak(m,pick(X.talk.folk)) end
+  else G.speak(m,pick(X.talk[r] or X.talk.folk)) end
+end
+
+-- Items in use -------------------------------------------------------------
+function M.equip(it)
+  local h=hero()
+  local d=X.items[it.id]
+  if not d.slot then return end
+  for i,q in ipairs(h.pack) do if q==it then table.remove(h.pack,i) break end end
+  local old=h.gear[d.slot]
+  h.gear[d.slot]=it
+  if old then G.add(old) end
+  local w=h.gear.weapon
+  if d.slot=='weapon' and d.hands==2 and h.gear.shield then G.add(h.gear.shield) h.gear.shield=nil end
+  if d.slot=='shield' and w and X.items[w.id].hands==2 then G.add(w) h.gear.weapon=nil end
+  G.sound('equip') G.recalc()
+end
+function M.unequip(slot) local h=hero() local it=h.gear[slot] if not it then return end if #h.pack>=G.SLOTS then return deny('Your pack is full.') end h.gear[slot]=nil G.add(it) G.sound('equip') G.recalc() end
+function M.use(it)
+  local h=hero()
+  local d=X.items[it.id]
+  if h.shade then return deny('The dead cannot use that.') end
+  if d.slot then M.equip(it) return true end
+  if d.heal=='bandage' then
+    if h.bandage then return false end
+    if h.hp>=h.max and not h.poison then return deny('You have no wounds.') end
+    G.take(it.id,1) h.bandage=3.4-h.stat.grace*.014 G.sound('equip') G.say('You bind your wounds.') return true
+  elseif d.potion then
+    if (h.potionT or 0)>G.time then return deny('You must wait before the next potion.') end
+    local p=d.potion
+    if p=='heal' then if h.hp>=h.max then return deny('You have no wounds.') end G.heal(45+h.skills.alchemy*.3) elseif p=='mana' then h.mana=min(h.maxMana,h.mana+40+h.skills.alchemy*.3) elseif p=='cure' then h.poison,h.poisonT=nil,0 elseif p=='vigor' then h.stam=h.maxStam elseif p=='swift' then h.swift=40 elseif p=='night' then h.night=240 elseif p=='venom' then h.venom=12 end
+    h.potionT=G.time+4 G.take(it.id,1) G.sound('drink') return true
+  elseif d.food then
+    if (h.foodT or 0)>G.time then return deny('You are full for now.') end
+    h.foodT=G.time+3 h.fed=min(160,(h.fed or 0)+d.food) G.heal(d.food*.35) h.stam=min(h.maxStam,h.stam+d.food*.5)
+    if d.boost then h.boost={stat=d.boost[1],n=d.boost[2],t=300} G.recalc() G.say('You feel strong. +'..d.boost[2]..' '..X.markNames[d.boost[1]]..'.') end
+    G.take(it.id,1) G.sound('eat') return true
+  elseif it.id=='treasure_map' then
+    if not it.dig then it.dig=rnd(#P.digs) end
+    h.dig=it G.say('A red cross marks the place on your map.','ffda48') G.open('map') return true
+  elseif it.id=='boat' then
+    if h.y>=LAND then return deny('There is no open water here.') end
+    for k=2,6 do for a=0,7 do local x,y=h.x+math.cos(a*.785)*k*.6,h.y+math.sin(a*.785)*k*.6 if World.clear(x,y,.28,true) then G.boats[#G.boats+1]={x=x,y=y} for i,q in ipairs(h.pack) do if q==it then table.remove(h.pack,i) break end end G.weigh() G.sound('splash') G.say('Your boat floats beside you.','ffda48') return true end end end
+    return deny('Stand beside open water.')
+  elseif d.house then G.open('build',{item=it,plan=d.house}) return true
+  elseif it.id=='rod' then return deny('Face open water and press the action button.')
+  elseif it.id=='waystone' then if it.place then G.way=it G.cast('homeward') return true end return deny('Bind it with the Bind spell first.')
+  elseif it.id=='tome' then G.open('menu',4) return true
+  end
+  return deny(d.text or 'Nothing happens.')
+end
+M.quickList={'bandage','heal_potion','mana_potion','cure_potion','vigor_potion','swift_potion','night_potion','venom_flask','roast','cooked_fish','fish_stew','berry_pie','bread','berries'}
+function M.quick()
+  local h=hero()
+  if h.shade then return end
+  if G.count(h.quick)==0 then M.nextQuick() end
+  for _,it in ipairs(h.pack) do if it.id==h.quick then M.use(it) return end end
+  deny('Your quick items are gone.')
+end
+function M.nextQuick(back)
+  local h=hero()
+  local at=1 for i,id in ipairs(M.quickList) do if id==h.quick then at=i end end
+  for k=1,#M.quickList do local id=M.quickList[(at-1+(back and -k or k))%#M.quickList+1] if G.count(id)>0 then h.quick=id return end end
+end
+function M.nextSpell(back)
+  local h=hero()
+  local at=X.spell[h.spell] and X.spell[h.spell].n or 1
+  for k=1,#X.spells do local s=X.spells[(at-1+(back and -k or k))%#X.spells+1] if h.spells[s.id] then h.spell=s.id return end end
+end
+
+-- Craft --------------------------------------------------------------------
+function M.recipes(station) local l={} for _,r in ipairs(X.recipes) do if r.station==station then l[#l+1]=r end end return l end
+function M.partsFor(r,metal)
+  local l={}
+  for _,p in ipairs(r.parts) do l[#l+1]={p[1]=='metal' and metal or p[1],p[2],p[1]} end
+  return l
+end
+function M.canMake(r,metal)
+  for _,p in ipairs(M.partsFor(r,metal)) do if G.count(p[1])<p[2] then return false end end
+  return true
+end
+function M.chance(r,metal)
+  local hard=r.diff
+  for _,p in ipairs(r.parts) do if p[1]=='metal' then hard=max(hard,X.metal[metal].skill+r.diff*.3) end end
+  return math.max(.05,min(1,.55+(hero().skills[r.skill]-hard)*.025)),hard
+end
+function M.make(r,metal)
+  local h=hero()
+  if not M.canMake(r,metal) then return deny('You do not have the parts.') end
+  if #h.pack>=G.SLOTS then return deny('Your pack is full.') end
+  local chance,hard=M.chance(r,metal)
+  G.train(r.skill,hard+6,1.9)
+  local sound=({forge='anvil',bench='saw',brew='brew',cook='sizzle'})[r.station]
+  G.sound(sound)
+  if rnd()>chance then
+    -- A failure wastes about half of the parts.
+    for _,p in ipairs(M.partsFor(r,metal)) do G.take(p[1],max(1,floor(p[2]/2))) end
+    G.say('You fail to make the '..X.items[r.id].name..'.','ff6a7a') return false
+  end
+  for _,p in ipairs(M.partsFor(r,metal)) do G.take(p[1],p[2]) end
+  local it
+  local d=X.items[r.id]
+  if r.magic then it=G.loot(4,2) it.id=r.id it.mat=nil local ok={} for k,v in pairs(it.marks or {}) do for _,w in ipairs(X.mark[k][5]) do if w=='jewel' then ok[k]=v end end end if not next(ok) then ok.luck=10 end it.marks=ok it.q=nil
+  else
+    it=G.item(r.id,r.n)
+    if d.slot then
+      if metal and r.parts[1][1]=='metal' then it.mat=metal end
+      local fine=(h.skills[r.skill]-hard)*.012
+      if rnd()<fine*.35 then it.q=2 elseif rnd()<fine+.08 then it.q=1 end
+      if it.q==2 then G.say('A masterwork!','ffda48') G.sound('rank') it.maker=h.name end
+    end
+  end
+  G.add(it)
+  G.say('You make '..G.itemName(it)..'.','65faff')
+  return it
+end
+function M.repairCost() local c,l=0,{} for _,it in pairs(hero().gear) do if (it.wear or 0)>0 then c=c+G.value(it)*it.wear/260+2 l[#l+1]=it end end return floor(c),l end
+
+-- Trade --------------------------------------------------------------------
+function M.price(it,selling)
+  local h=hero()
+  local k=1-math.max(-.15,min(.15,h.honour/2500))
+  local v=G.value(it)
+  if selling then return max(0,floor(v*.45*(2-k))) end
+  return max(1,math.ceil(v*k*1.1))
+end
+function M.stock(role,mob)
+  -- Each shop keeps its stock for one day.
+  local day=floor(G.clock/G.DAY)
+  local n=mob.npc
+  if n.stockDay~=day then
+    n.stockDay,n.stock=day,{}
+    for _,id in ipairs(X.shops[role].sell) do
+      local d=X.items[id]
+      local it=G.item(id,d.stack and (d.kind=='ammo' and 100 or 20) or 1)
+      if (d.kind=='weapon' or d.metal) and d.style~='staff' and d.skill~='archery' then it.mat='iron' end
+      if id=='treasure_map' then it.dig=rnd(#P.digs) end
+      n.stock[#n.stock+1]=it
+    end
+    if role=='smith' or role=='bow' or role=='goods' then for _=1,2 do local it=G.loot(rnd(1,3),1) n.stock[#n.stock+1]=it end end
+  end
+  return n.stock
+end
+function M.buys(role,it) local k=X.items[it.id].kind if k=='key' then return false end for _,q in ipairs(X.shops[role].buy) do if q==k then return true end end return false end
+function M.buy(it,n,stock)
+  local h=hero()
+  local one=G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,dig=it.dig})
+  local cost=M.price(one)*n
+  if h.gold<cost then return deny('You need '..cost..' gold.') end
+  one.n=n
+  if not G.add(one) then return deny('Your pack is full.') end
+  h.gold=h.gold-cost G.sound('coin')
+  if it.marks then for i,q in ipairs(stock) do if q==it then table.remove(stock,i) end end end
+  return true
+end
+function M.sell(it,n)
+  local h=hero()
+  local one=G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,wear=it.wear})
+  h.gold=h.gold+M.price(one,true)*n
+  it.n=it.n-n
+  if it.n<=0 then for i,q in ipairs(h.pack) do if q==it then table.remove(h.pack,i) end end end
+  G.weigh() G.sound('coin')
+end
+function M.teachCost(id) return 40+floor(hero().skills[id]*9) end
+function M.teach(id)
+  local h=hero()
+  if h.skills[id]>=30 then return deny('Only practice can teach you more.') end
+  local c=M.teachCost(id)
+  if h.gold<c then return deny('You need '..c..' gold.') end
+  if G.skillTotal()+5>X.SKILLCAP then return deny('You cannot learn more. Let a skill fade first.') end
+  h.gold=h.gold-c h.skills[id]=min(30,h.skills[id]+5) G.sound('rank') G.say(X.skill[id].name..' rises to '..floor(h.skills[id])..'.','65faff')
+end
+function M.spellCost(s) return ({60,240,700,1600})[s.circle]+s.n*5 end
+function M.learn(s) local h=hero() local c=M.spellCost(s) if h.spells[s.id] then return deny('You know that spell.') end if h.gold<c then return deny('You need '..c..' gold.') end h.gold=h.gold-c h.spells[s.id]=true G.sound('rank') G.say('You learn '..s.name..'.','ffda48') end
+
+-- Jobs ---------------------------------------------------------------------
+local huntable={{'orc','wolf','rat','slime','bandit'},{'orc','ogre','bear','troll','orc_archer'},{'spider','drowned','snake','slime','wraith'},{'frost_wolf','skeleton','troll','ice_golem','ettin'},{'imp','ember_slime','scorpion','ember_golem','gargoyle'},{'spider','wolf','boar','bear','treant'},{'scorpion','sand_snake','bandit','harpy','golem'},{'slime','bandit','harpy','snake','orc'}}
+local wanted={{'log',12},{'iron',8},{'hide',10},{'redcap',12},{'wool',8},{'cooked_fish',6},{'board',14},{'moonbell',10},{'copper',10},{'silk',8},{'roast',8},{'heal_potion',4}}
+function M.townHere() local r=World.region[World.at(hero().x,hero().y)] return r>100 and r<200 and r-100 or 1 end
+function M.jobs(t)
+  local day=floor(G.clock/G.DAY)
+  local key=day..':'..t
+  if not G.jobs[key] then
+    local l={}
+    for k=1,5 do
+      local kind=k<=2 and 'hunt' or k==3 and 'bring' or k==4 and 'deliver' or pick{'hunt','bring'}
+      local q={kind=kind,town=t,have=0}
+      if kind=='hunt' then local id=pick(huntable[t]) local c=X.creatures[id] q.mob,q.n=id,c.xp>40 and rnd(2,3) or c.xp>20 and rnd(3,5) or rnd(5,8) q.gold=floor((c.xp*2.6+14)*q.n*.8) q.title='Hunt '..q.n..' '..c.name q.text='Kill '..q.n..' of these: '..c.name..'.'
+      elseif kind=='bring' then local w=pick(wanted) q.item,q.n=w[1],w[2] q.gold=floor(X.items[w[1]].value*w[2]*1.7+30) q.title='Bring '..w[2]..' '..X.items[w[1]].name q.text='Bring the goods back to this board.'
+      else local list={} for _,p in ipairs(P.people) do if p.town and p.town~=t and p.title and p.role~='guard' then list[#list+1]=p end end local p=pick(list) q.to,q.toTown=p.name,p.town local a,b=P.towns[t],P.towns[p.town] q.gold=60+floor(sqrt((a.x-b.x)^2+(a.y-b.y)^2)*.9) q.title='Letter to '..P.towns[p.town].name q.text='Take a letter to '..p.name..', '..p.title..' in '..P.towns[p.town].name..'.' end
+      l[k]=q
+    end
+    G.jobs[key]=l
+  end
+  return G.jobs[key]
+end
+function M.accept(q)
+  local h=hero()
+  for _,k in ipairs(h.quests) do if k==q then return deny('You have this job.') end end
+  if #h.quests>=6 then return deny('You carry six jobs already.') end
+  if q.taken then return deny('Someone has taken that job.') end
+  q.taken=true h.quests[#h.quests+1]=q
+  if q.kind=='deliver' then G.give('letter') end
+  G.sound('rank') G.say('New job: '..q.title..'.','ffda48')
+end
+function M.ready(q) if q.kind=='hunt' then return q.have>=q.n elseif q.kind=='bring' then return G.count(q.item)>=q.n end return false end
+function M.finish(q,m)
+  local h=hero()
+  if q.kind=='bring' then G.take(q.item,q.n) elseif q.kind=='deliver' then G.take('letter',1) if m then G.speak(m,'At last. Thank you.') end end
+  for i,k in ipairs(h.quests) do if k==q then table.remove(h.quests,i) end end
+  h.gold=h.gold+q.gold h.fame=h.fame+6+q.gold/40 h.honour=h.honour+8+q.gold/50 h.done=h.done+1
+  if m and m.escort then m.escort=nil end
+  G.sound('triumph') G.say('Job done: '..q.title..'. You earn '..q.gold..' gold.','ffda48')
+  if h.done%4==0 then local it=G.loot(min(6,1+floor(h.done/4)),1) if G.add(it) then G.say('A grateful town adds '..G.itemName(it)..'.','ffda48') end end
+end
+function M.drop(q) local h=hero() for i,k in ipairs(h.quests) do if k==q then table.remove(h.quests,i) end end if q.kind=='deliver' then G.take('letter',1) end q.taken=nil for _,m in ipairs(G.mobs) do if m.escort==q then m.escort=nil end end end
+function M.escort(m)
+  local here=M.townHere()
+  local t repeat t=rnd(#P.towns) until t~=here
+  local a,b=P.towns[here],P.towns[t]
+  return {kind='escort',town=here,toTown=t,have=0,title='Escort to '..b.name,gold=110+floor(sqrt((a.x-b.x)^2+(a.y-b.y)^2)*1.5),text='Bring '..m.name..' to '..b.name..'.',who=m.name}
+end
+function M.startEscort(m,q) local h=hero() h.quests[#h.quests+1]=q m.escort=q m.def.hp=160 m.max,m.hp=160,160 G.speak(m,'Lead on. I will keep close.') G.sound('rank') end
+function M.watchEscort()
+  local h=hero()
+  local r=World.region[World.at(h.x,h.y)]
+  for _,m in ipairs(G.mobs) do if m.escort and r==100+m.escort.toTown and G.dist(m,h)<6 then G.speak(m,'We made it!') m.hx,m.hy=m.x,m.y M.finish(m.escort,m) end end
+end
+
+-- Pets ---------------------------------------------------------------------
+function M.release(m) local h=hero() for i,p in ipairs(h.pets) do if p==m.pet then table.remove(h.pets,i) end end m.pet=nil m.side=X.creatures[m.mob].side m.fighter=nil m.stay=nil m.angry=nil G.say('You set the '..m.name..' free.') h.honour=h.honour+3 end
+function M.board(m) local h=hero() if #h.stable>=8 then return deny('The stable is full.') end for i,p in ipairs(h.pets) do if p==m.pet then table.remove(h.pets,i) end end m.pet.hp=nil h.stable[#h.stable+1]=m.pet m.dead=true G.say('The stable takes the '..m.name..'.') G.sound('coin') end
+function M.claim(i) local h=hero() if #h.pets>=3 then return deny('Three beasts already follow you.') end local p=table.remove(h.stable,i) h.pets[#h.pets+1]=p local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) G.sound('coin') end
+function M.buyHorse() local h=hero() if h.gold<450 then return deny('You need 450 gold.') end if #h.pets>=3 then return deny('Three beasts already follow you.') end h.gold=h.gold-450 local p={mob='horse',name='Horse'} h.pets[#h.pets+1]=p local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) G.sound('coin') G.say('The horse is yours. Ride it with the mount button.','ffda48') end
+
+-- Houses -------------------------------------------------------------------
+function M.siteFor(plan)
+  local h=hero()
+  local p=X.houses[plan]
+  local cx,cy=floor(h.x+h.fx*(p.w/2+2)),floor(h.y+h.fy*(p.h/2+2))
+  return cx-floor(p.w/2),cy-floor(p.h/2)
+end
+function M.canBuild(plan,x0,y0)
+  local p=X.houses[plan]
+  if y0+p.h+2>=LAND or x0<4 or y0<4 or x0+p.w+4>=W then return false,'The ground is not suitable.' end
+  local lo,hi=999,0
+  for y=y0-1,y0+p.h+1 do for x=x0-1,x0+p.w+1 do
+    local i=y*W+x
+    local r=World.region[i]
+    if r==0 or r>=100 then return false,'You cannot build in a town.' end
+    if World.floor[i]>0 or World.build[i]>0 or World.block[i]>=2 then return false,'Something is in the way.' end
+    local t=World.thing[i]
+    if t>0 and D.things[t].solid then return false,'Clear the trees and stones first.' end
+    lo,hi=min(lo,World.height[i]),max(hi,World.height[i])
+    if World.terrain[i]<=D.t.lava then return false,'The ground is too wet.' end
+  end end
+  if hi-lo>7 then return false,'The ground is too steep.' end
+  for _,q in ipairs(P.spawns) do if q.lord and (q.x-x0)^2+(q.y-y0)^2<200 then return false,'This land belongs to a lord.' end end
+  return true
+end
+local function raise(q)
+  local p=X.houses[q.plan]
+  local things={}
+  for _,t in ipairs(p.things) do things[#things+1]={t[1],t[2],t[3]} end
+  for i,s in ipairs(q.add) do local at=p.slots[i] if at then things[#things+1]={s,at[1],at[2]} end end
+  local b={x0=q.x,y0=q.y,x1=q.x+p.w-1,y1=q.y+p.h-1,roof=p.roof,wall=p.wall,floor=p.floor,dx=q.x+floor(p.w/2),dy=q.y+p.h-1,things=things,house=q,kind='house'}
+  q.build=World.raise(b)
+  q.sx,q.sy=b.dx+2,q.y+p.h
+  for x=q.x,q.x+p.w-1 do local i=(q.y+p.h)*W+x if World.thing[i]>0 then World.set(x,q.y+p.h,nil) end end
+  World.set(q.sx,q.sy,'houseplot')
+end
+function M.build(it,plan,x0,y0)
+  local ok,why=M.canBuild(plan,x0,y0)
+  if not ok then return deny(why) end
+  local h=hero()
+  for i,q in ipairs(h.pack) do if q==it then table.remove(h.pack,i) break end end
+  local q={plan=plan,x=x0,y=y0,store={},add={}}
+  G.houses[#G.houses+1]=q
+  raise(q)
+  G.sound('triumph') G.say('Your '..X.houses[plan].name..' stands. The sign manages it.','ffda48')
+  M.save()
+  return true
+end
+function M.addStation(q,k)
+  local h=hero()
+  local s=X.stationThings[k]
+  if #q.add>=#X.houses[q.plan].slots then return deny('The house has no more room.') end
+  if h.gold<s[2] then return deny('You need '..s[2]..' gold.') end
+  h.gold=h.gold-s[2] q.add[#q.add+1]=s[1]
+  local at=X.houses[q.plan].slots[#q.add]
+  World.set(q.x+at[1],q.y+at[2],s[1]) G.sound('anvil') G.say('The house gains a new station.')
+end
+function M.raze(q)
+  local h=hero()
+  for _,it in ipairs(q.store) do if not G.add(it) then return deny('Empty the chest first.') end end
+  q.store={}
+  World.raze(q.build) World.set(q.sx,q.sy,nil)
+  for i,k in ipairs(G.houses) do if k==q then table.remove(G.houses,i) end end
+  h.gold=h.gold+floor(X.houses[q.plan].price*.7) G.sound('fallbig') G.say('You sell the house for '..floor(X.houses[q.plan].price*.7)..' gold.')
+end
+
+-- Clock and saves ----------------------------------------------------------
+local clockAt,clockText
+function M.clock() local t=floor(G.clock%G.DAY) if t~=clockAt then clockAt,clockText=t,('%02d:%02d'):format(floor(t/60),t%60) end return clockText end
+function M.day() return floor(G.clock/G.DAY)+1 end
+local function dump(v,out)
+  local t=type(v)
+  if t=='table' then
+    out[#out+1]='{'
+    for k,x in pairs(v) do local tk=type(k) if (tk=='number' or tk=='string') and type(x)~='function' and type(x)~='cdata' and type(x)~='userdata' then out[#out+1]=tk=='number' and '['..k..']=' or ('[%q]='):format(k) dump(x,out) out[#out+1]=',' end end
+    out[#out+1]='}'
+  elseif t=='string' then out[#out+1]=('%q'):format(v)
+  elseif t=='number' then out[#out+1]=(v~=v or v==math.huge or v==-math.huge) and '0' or v==floor(v) and ('%d'):format(v) or ('%.3f'):format(v)
+  else out[#out+1]=tostring(v) end
+end
+local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found'}
+function M.pack()
+  local h=hero()
+  local s={version=1,clock=G.clock,hero={},houses={},boats=G.boats}
+  for _,k in ipairs(keep) do s.hero[k]=h[k] end
+  for _,m in ipairs(G.mobs) do if m.pet then m.pet.hp=floor(m.hp) end end
+  for i,p in ipairs(h.pets) do if p==h.mountPet then s.hero.mountIndex=i end end
+  for i,it in ipairs(h.pack) do if it==h.dig then s.hero.digIndex=i end end
+  for i,q in ipairs(G.houses) do s.houses[i]={plan=q.plan,x=q.x,y=q.y,store=q.store,add=q.add} end
+  s.escorts=nil
+  local quests={} for _,q in ipairs(h.quests) do if q.kind~='escort' then quests[#quests+1]=q end end
+  s.hero.quests=quests
+  local out={'return '} dump(s,out)
+  return table.concat(out)
+end
+function M.parse(text)
+  if not text or #text<20 or text:sub(1,8)~='return {' then return nil end
+  local fn=(loadstring or load)(text)
+  if not fn then return nil end
+  setfenv(fn,{})
+  local ok,s=pcall(fn)
+  if ok and type(s)=='table' and s.version==1 and type(s.hero)=='table' and s.hero.x then return s end
+end
+function M.unpack(s)
+  local h=s.hero
+  h.stat={might=h.base.might,grace=h.base.grace,wit=h.base.wit}
+  h.z,h.dir,h.fx,h.fy,h.frame,h.look,h.shadow,h.hero,h.side,h.cool,h.walk=0,0,.7,.7,1,true,2,true,'hero',0,0
+  for _,sk in ipairs(X.skills) do h.skills[sk.id]=h.skills[sk.id] or 0 h.mode[sk.id]=h.mode[sk.id] or 'raise' end
+  G.hero=h
+  G.houses={}
+  G.bind(h)
+  G.reset()
+  G.clock=s.clock
+  for _,q in ipairs(s.houses) do G.houses[#G.houses+1]=q raise(q) end
+  G.boats=s.boats or {}
+  if h.shade then h.alpha=120 end
+  if h.digIndex then h.dig=h.pack[h.digIndex] end
+  if h.mountIndex then h.mountPet=h.pets[h.mountIndex] else h.mount=nil end
+  local hp,mana,stam=h.hp,h.mana,h.stam
+  G.recalc()
+  h.hp,h.mana,h.stam=min(hp,h.max),min(mana,h.maxMana),min(stam,h.maxStam)
+  h.z=World.z(h.x,h.y)
+  for _,p in ipairs(h.pets) do if p~=h.mountPet then local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) end end
+  G.jump=true
+  G.populate(true) G.visit()
+  G.say('Welcome back, '..h.name..'.','ffda48')
+end
+-- Keep the last good save as a backup before a new one replaces it.
+function M.save()
+  if not love or not G.hero then return true end
+  local fs=love.filesystem
+  local text=M.pack()
+  if M.saved then fs.write('realm.bak',M.saved) end
+  local ok=fs.write('realm.sav',text)
+  if ok then M.saved=text end
+  if not ok then G.say('The save failed.','ff6a7a') end
+  G.savedAt=G.time
+  return ok
+end
+function M.load()
+  local fs=love.filesystem
+  for _,name in ipairs({'realm.sav','realm.bak'}) do
+    local text=fs.read(name)
+    local s=M.parse(text)
+    if s then M.saved=text return s end
+  end
+  M.saved=nil
+end
+function M.update(dt)
+  M.updateFishing(dt)
+  M.watchEscort()
+  if G.time-(G.savedAt or 0)>90 and G.quiet>8 then M.save() end
+end
+return M

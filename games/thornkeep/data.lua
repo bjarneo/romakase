@@ -1,0 +1,162 @@
+-- Items, recipes, skills, spells, creatures, shops and story text.
+local X={}
+-- Skills -------------------------------------------------------------------
+X.skills={
+  {'blades','Blades','Swords and knives','might'},{'hafted','Hafted','Axes, maces and hammers','might'},{'spears','Spears','Spears and long reach','grace'},
+  {'archery','Archery','Bows and crossbows','grace'},{'shields','Shields','Block blows with a shield','grace'},{'sorcery','Sorcery','Cast stronger spells','wit'},
+  {'focus','Focus','Recover mana faster','wit'},{'healing','Healing','Bind wounds, cure poison','wit'},{'mining','Mining','Break ore from stone','might'},
+  {'forestry','Forestry','Fell trees for logs','might'},{'fishing','Fishing','Catch fish and odd finds','grace'},{'smithing','Smithing','Forge metal at an anvil','might'},
+  {'carpentry','Carpentry','Shape wood and hide','grace'},{'alchemy','Alchemy','Brew potions','wit'},{'cooking','Cooking','Cook food that restores','wit'},
+  {'taming','Taming','Win the trust of beasts','wit'},{'stealth','Stealth','Move unseen, strike first','grace'},{'locks','Locks','Open locks, dig treasure','grace'}
+}
+X.skill={}
+for i,s in ipairs(X.skills) do s.id,s.name,s.text,s.stat,s.n=s[1],s[2],s[3],s[4],i X.skill[s.id]=s end
+X.SKILLCAP,X.STATCAP=900,225
+X.ranks={{0,'Untried'},{20,'Novice'},{35,'Apprentice'},{50,'Journeyman'},{65,'Expert'},{80,'Adept'},{90,'Master'},{99,'Grandmaster'}}
+X.callings={
+  {name='Warrior',text='Blade, shield and mail',might=35,grace=20,wit=10,skills={blades=35,shields=30,healing=20,hafted=15},gear={'broadsword','buckler','leather'},pack={{'bandage',12},{'bread',3}}},
+  {name='Ranger',text='Bow, beasts and woods',might=20,grace=35,wit=10,skills={archery=35,taming=30,stealth=15,forestry=20},gear={'bow','leather','hood'},pack={{'arrow',120},{'bandage',10},{'dagger',1},{'bread',3}}},
+  {name='Mage',text='Spells and herbs',might=12,grace=13,wit=40,skills={sorcery=35,focus=30,alchemy=25,healing=10},gear={'staff','robe','hat'},pack={{'redcap',14},{'moonbell',14},{'frostfern',8},{'emberbloom',30},{'mana_potion',2},{'bandage',8}}},
+  {name='Artisan',text='Ore, wood and steel',might=30,grace=20,wit=15,skills={mining=30,smithing=35,carpentry=20,forestry=15},gear={'warhammer','leather'},pack={{'iron',14},{'board',10},{'bandage',6},{'bread',3}}},
+  {name='Wanderer',text='A little of everything',might=24,grace=23,wit=18,skills={blades=20,fishing=20,cooking=20,locks=20,stealth=20},gear={'dagger','leather','cloak'},pack={{'lockpick',8},{'bandage',10},{'fish_stew',3}}}
+}
+-- Items --------------------------------------------------------------------
+local I={}
+X.items=I
+local function add(id,name,icon,kind,value,weight,o) o=o or {} o.id,o.name,o.icon,o.kind,o.value,o.weight=id,name,'i_'..icon,kind,value,weight I[id]=o return o end
+-- Damage, seconds for one swing, reach in tiles, skill, hands, might.
+local function weapon(id,name,icon,value,lo,hi,time,reach,skill,o) o=o or {} o.lo,o.hi,o.time,o.reach,o.skill=lo,hi,time,reach,skill o.slot='weapon' add(id,name,icon,'weapon',value,o.w or 5,o) end
+weapon('dagger','Dagger','knife',22,5,9,.62,1.5,'blades',{w=2,style='knife',stab=true}) weapon('scimitar','Scimitar','sword',58,8,14,.86,1.7,'blades',{style='sword',might=16})
+weapon('broadsword','Broadsword','sword',72,10,16,1,1.75,'blades',{style='sword',might=20}) weapon('longsword','Longsword','sword',140,13,20,1.12,1.9,'blades',{style='sword',might=30})
+weapon('mace','Mace','mace',64,10,17,1.06,1.65,'hafted',{style='mace',might=20,stun=.12}) weapon('axe','Axe','axe',60,11,18,1.12,1.65,'hafted',{style='axe',might=20,chop=true})
+weapon('greataxe','Great Axe','double',160,18,30,1.5,1.85,'hafted',{style='double',might=40,hands=2,w=9,chop=true}) weapon('warhammer','War Hammer','hammer',150,19,31,1.6,1.8,'hafted',{style='hammer',might=30,hands=2,w=10,stun=.22})
+weapon('spear','Spear','spear',66,10,17,1.1,2.5,'spears',{style='spear',hands=2,might=15}) weapon('pike','Pike','spear',150,15,24,1.3,2.9,'spears',{style='spear',hands=2,might=30,w=8})
+weapon('bow','Bow','bow',80,9,16,1.2,8,'archery',{style='bow',hands=2,ammo=true,ranged=true}) weapon('longbow','Longbow','bow',190,13,21,1.35,9.5,'archery',{style='bow',hands=2,ammo=true,ranged=true,might=25})
+weapon('crossbow','Crossbow','cross',170,17,29,1.85,8.5,'archery',{style='cross',hands=2,ammo=true,ranged=true,w=8,might=20}) weapon('staff','Staff','staff',90,7,12,1.05,1.9,'hafted',{style='staff',hands=2,power=12})
+weapon('runestaff','Rune Staff','staff',320,9,15,1.05,1.9,'hafted',{style='staff',hands=2,power=28,wit=35})
+local function armour(id,name,icon,slot,value,ar,w,o) o=o or {} o.slot,o.ar=slot,ar add(id,name,icon,'armor',value,w,o) end
+armour('cloth','Cloth Shirt','cloth','body',10,2,2) armour('robe','Robe','robe','body',40,3,2,{mana=12}) armour('leather','Leather Coat','leather','body',45,7,5) armour('studded','Studded Coat','studded','body',90,10,6)
+armour('ringmail','Ringmail','mail','body',150,14,10,{might=25,metal=true}) armour('chainmail','Chainmail','chain','body',240,18,13,{might=35,metal=true}) armour('plate','Plate Armour','plate','body',520,25,20,{might=55,metal=true,slow=.06}) armour('drakescale','Drakescale Coat','scale','body',900,29,12,{might=40})
+armour('cap','Leather Cap','cap','head',15,2,1) armour('hood','Hood','hood','head',18,1,1,{hide=8}) armour('hat','Wide Hat','hat','head',30,1,1,{mana=8}) armour('helm','Iron Helm','helm','head',60,4,4,{might=20,metal=true}) armour('greathelm','Great Helm','great','head',130,6,6,{might=40,metal=true}) armour('drakehelm','Drake Helm','dragonhelm','head',380,8,5,{might=35})
+armour('buckler','Buckler','shield','shield',35,3,4,{block=.14}) armour('kite','Kite Shield','kite','shield',110,5,8,{block=.22,might=25,metal=true})
+armour('cloak','Cloak','cloak','cloak',28,1,2) add('ring','Ring','ring','jewel',60,.1,{slot='ring'}) add('charm','Charm','charm','jewel',80,.1,{slot='charm'})
+-- Tools.
+add('pickaxe','Pickaxe','pick','tool',25,6,{text='Break ore rocks. Keep it in your pack.'}) add('hatchet','Hatchet','axe','tool',20,4,{text='Fell trees. Keep it in your pack.',chop=true}) add('rod','Fishing Rod','rod','tool',22,3,{text='Use it beside water.'}) add('shovel','Shovel','shovel','tool',20,5,{text='Dig at the mark on a treasure map.'})
+add('lockpick','Lockpick','picklock','tool',6,.1,{stack=true,text='Opens locked chests.'}) add('waystone','Waystone','waystone','tool',120,1,{text='The Bind spell stores a place in it.'}) add('tome','Spell Tome','tome','key',0,1,{text='It holds each spell you know.'})
+add('cabin_deed','Cabin Deed','deed','deed',1200,.1,{house=1,text='Use it on open ground to build a cabin.'}) add('lodge_deed','Lodge Deed','deed','deed',3600,.1,{house=2,text='Use it on open ground to build a lodge.'}) add('manor_deed','Manor Deed','deed','deed',9000,.1,{house=3,text='Use it on open ground to build a manor.'})
+add('boat','Boat Kit','boatkit','tool',650,12,{text='Use it beside water to launch a boat.'}) add('treasure_map','Treasure Map','map','map',60,.1,{text='Use it to mark the place on your map.'}) add('letter','Sealed Letter','letter','key',0,.1,{text='Take it to the person named in your journal.'})
+-- Supplies.
+local function supply(id,name,icon,value,w,o) o=o or {} o.stack=true add(id,name,icon,o.kind or 'use',value,w,o) end
+supply('gold','Gold','gold',1,0,{kind='gold'}) supply('arrow','Arrow','arrows',1,.05,{kind='ammo'}) supply('bandage','Bandage','bandage',3,.1,{heal='bandage',text='Restores health over a short time.'})
+supply('heal_potion','Red Potion','heal',28,.4,{potion='heal',text='Restores 45 health.'}) supply('mana_potion','Blue Potion','mana',32,.4,{potion='mana',text='Restores 40 mana.'}) supply('cure_potion','Gold Potion','cure',24,.4,{potion='cure',text='Cures poison.'}) supply('vigor_potion','Green Potion','vigor',20,.4,{potion='vigor',text='Restores all stamina.'})
+supply('swift_potion','Swift Potion','swift',45,.4,{potion='swift',text='Move faster for 40 seconds.'}) supply('night_potion','Night Potion','night',20,.4,{potion='night',text='See in the dark for 4 minutes.'}) supply('venom_flask','Venom Flask','poison',34,.4,{potion='venom',text='Coats your weapon with poison for 12 hits.'})
+supply('bread','Bread','bread',4,.3,{food=22}) supply('berries','Berries','berries',2,.1,{food=8}) supply('cabbage','Cabbage','cabbage',2,.3,{food=6}) supply('roast','Roast Meat','roast',8,.4,{food=34}) supply('cooked_fish','Cooked Fish','fish_cooked',7,.4,{food=30}) supply('fish_stew','Fish Stew','stew',16,.6,{food=55,boost={'might',5}}) supply('berry_pie','Berry Pie','pie',18,.6,{food=50,boost={'wit',5}})
+for _,r in ipairs({{'redcap','Redcap','redcap',4},{'moonbell','Moonbell','moonbell',4},{'frostfern','Frostfern','frostfern',5},{'emberbloom','Emberbloom','emberbloom',5},{'bonedust','Bone Dust','bonedust',5},{'silk','Spider Silk','silk',6}}) do supply(r[1],r[2],r[3],r[4],.05,{kind='herb'}) end
+for _,r in ipairs({{'stone','Stone','stone',1,1},{'copper_ore','Copper Ore','copper_ore',3,1},{'iron_ore','Iron Ore','iron_ore',5,1},{'silver_ore','Silver Ore','silver_ore',12,1},{'ember_ore','Ember Ore','ember_ore',22,1},{'frost_ore','Frost Ore','frost_ore',22,1},{'copper','Copper Ingot','copper',7,.5},{'iron','Iron Ingot','iron',11,.5},{'silver','Silver Ingot','silver',26,.5},{'ember','Ember Ingot','ember',48,.5},{'frost','Frost Ingot','frost',48,.5},
+  {'log','Log','log',3,1},{'board','Board','board',4,.4},{'hide','Hide','hide',6,.6},{'wool','Wool','wool',5,.4},{'fabric','Fabric','clothroll',9,.3},{'feather','Feather','feather',1,.01},{'scale','Drake Scale','scale_drake',45,.5},{'meat','Raw Meat','meat',3,.4},{'grain','Grain','grain',2,.2},{'fish','River Fish','fish',4,.5},{'redfin','Redfin','fish_red',9,.5},{'goldfin','Goldfin','fish_gold',30,.5},{'horn','Horn','horn',12,.4},{'trophy','Trophy Skull','trophy',25,1},{'ruby','Ruby','gem_red',90,.05},{'sapphire','Sapphire','gem_blue',90,.05},{'emerald','Emerald','gem_green',90,.05},{'pearl','Pearl','pearl',120,.05}}) do supply(r[1],r[2],r[3],r[4],r[5],{kind='good'}) end
+X.lords={{id='the_stag',name='The Stag',seal='Seal of Antler'},{id='cinder_maul',name='Cinder Maul',seal='Seal of Slag'},{id='widow_wind',name='Widow Wind',seal='Seal of Silk'},{id='white_pike',name='The White Pike',seal='Seal of Rime'},{id='ember_fang',name='Ember Fang',seal='Seal of Flame'},{id='hollow_king',name='The Hollow King',seal='Seal of Thorns'}}
+for i,l in ipairs(X.lords) do add('seal_'..i,l.seal,'seal_'..i,'key',0,.1,{text='One of the six stolen seals.'}) end
+-- Metals change a forged item. Damage, armour, value.
+X.metals={{id='copper',name='Copper',dmg=.92,ar=.9,value=.8,skill=0,tint={255,190,150}},{id='iron',name='',dmg=1,ar=1,value=1,skill=10},{id='silver',name='Silver',dmg=1.08,ar=1.08,value=1.9,skill=45,holy=1.5,tint={225,238,255}},{id='ember',name='Ember',dmg=1.22,ar=1.16,value=3,skill=68,fire=5,tint={255,150,90}},{id='frost',name='Frost',dmg=1.22,ar=1.22,value=3,skill=68,cold=5,tint={150,225,255}}}
+X.metal={} for i,m in ipairs(X.metals) do m.n=i X.metal[m.id]=m end
+X.quality={[0]='','Fine','Masterwork'}
+-- Magic marks on found items.
+X.marks={
+  {'might','of the Bull',2,8,{'jewel','armor'}},{'grace','of the Hare',2,8,{'jewel','armor'}},{'wit','of the Owl',2,8,{'jewel','armor'}},{'hp','of Oak',5,30,{'jewel','armor'}},{'mana','of Moonlight',5,30,{'jewel','armor'}},
+  {'crit','of the Hawk',3,14,{'weapon','jewel'}},{'leech','of Thirst',2,9,{'weapon'}},{'haste','of Swiftness',4,18,{'weapon','jewel'}},{'dmg','of Ruin',6,40,{'weapon'}},{'fire','of Embers',2,10,{'weapon'}},{'cold','of Rime',2,10,{'weapon'}},
+  {'ward','of Warding',1,7,{'armor','jewel'}},{'regen','of Moss',1,5,{'armor','jewel'}},{'luck','of Fortune',5,40,{'jewel','armor'}},{'power','of Sorcery',4,24,{'weapon','jewel'}}
+}
+X.mark={} for _,m in ipairs(X.marks) do X.mark[m[1]]=m end
+X.markNames={might='Might',grace='Grace',wit='Wit',hp='Health',mana='Mana',crit='Critical %',leech='Leech %',haste='Haste %',dmg='Damage %',fire='Fire damage',cold='Cold damage',ward='Ward',regen='Regeneration',luck='Luck',power='Spell power %'}
+-- Recipes ------------------------------------------------------------------
+-- Result, count, station, skill, difficulty, parts. "metal" stands for any ingot.
+X.recipes={}
+local function make(id,n,station,skill,diff,parts,o) o=o or {} o.id,o.n,o.station,o.skill,o.diff,o.parts=id,n,station,skill,diff,parts X.recipes[#X.recipes+1]=o end
+for _,o in ipairs({'copper','iron','silver','ember','frost'}) do make(o,1,'forge','mining',({copper=0,iron=12,silver=42,ember=64,frost=64})[o],{{o..'_ore',2}}) end
+make('dagger',1,'forge','smithing',5,{{'metal',3}}) make('scimitar',1,'forge','smithing',22,{{'metal',7}}) make('broadsword',1,'forge','smithing',28,{{'metal',9}}) make('longsword',1,'forge','smithing',48,{{'metal',13}}) make('mace',1,'forge','smithing',20,{{'metal',7},{'board',1}}) make('axe',1,'forge','smithing',24,{{'metal',8},{'board',1}}) make('greataxe',1,'forge','smithing',52,{{'metal',15},{'board',2}}) make('warhammer',1,'forge','smithing',50,{{'metal',15},{'board',2}}) make('spear',1,'forge','smithing',26,{{'metal',5},{'board',3}}) make('pike',1,'forge','smithing',54,{{'metal',9},{'board',5}})
+make('ringmail',1,'forge','smithing',34,{{'metal',14}}) make('chainmail',1,'forge','smithing',52,{{'metal',18}}) make('plate',1,'forge','smithing',74,{{'metal',28}}) make('helm',1,'forge','smithing',26,{{'metal',7}}) make('greathelm',1,'forge','smithing',58,{{'metal',12}}) make('kite',1,'forge','smithing',44,{{'metal',10},{'board',2}}) make('pickaxe',1,'forge','smithing',8,{{'iron',3},{'board',1}}) make('hatchet',1,'forge','smithing',8,{{'iron',3},{'board',1}}) make('shovel',1,'forge','smithing',8,{{'iron',3},{'board',1}}) make('lockpick',4,'forge','smithing',12,{{'iron',1}}) make('drakescale',1,'forge','smithing',85,{{'scale',14},{'silver',6}}) make('drakehelm',1,'forge','smithing',80,{{'scale',6},{'silver',3}}) make('ring',1,'forge','smithing',60,{{'silver',2},{'gem',1}},{magic=true}) make('charm',1,'forge','smithing',66,{{'silver',2},{'gem',1},{'horn',1}},{magic=true})
+make('board',2,'bench','carpentry',0,{{'log',1}}) make('arrow',15,'bench','carpentry',5,{{'board',1},{'feather',3}}) make('buckler',1,'bench','carpentry',12,{{'board',5}}) make('bow',1,'bench','carpentry',26,{{'board',7}}) make('longbow',1,'bench','carpentry',56,{{'board',12},{'silk',2}}) make('crossbow',1,'bench','carpentry',50,{{'board',8},{'iron',4}}) make('staff',1,'bench','carpentry',24,{{'board',6},{'moonbell',2}}) make('runestaff',1,'bench','carpentry',74,{{'board',10},{'sapphire',1},{'silver',3}}) make('rod',1,'bench','carpentry',10,{{'board',3},{'silk',1}}) make('boat',1,'bench','carpentry',55,{{'board',50},{'fabric',6}})
+make('fabric',1,'bench','carpentry',4,{{'wool',2}}) make('bandage',6,'bench','carpentry',0,{{'fabric',1}}) make('cloth',1,'bench','carpentry',6,{{'fabric',2}}) make('robe',1,'bench','carpentry',18,{{'fabric',5}}) make('cloak',1,'bench','carpentry',14,{{'fabric',4}}) make('hood',1,'bench','carpentry',10,{{'fabric',2}}) make('hat',1,'bench','carpentry',16,{{'fabric',3}}) make('cap',1,'bench','carpentry',10,{{'hide',2}}) make('leather',1,'bench','carpentry',20,{{'hide',8}}) make('studded',1,'bench','carpentry',38,{{'hide',10},{'iron',3}})
+make('heal_potion',1,'brew','alchemy',14,{{'redcap',3}}) make('mana_potion',1,'brew','alchemy',26,{{'moonbell',3}}) make('cure_potion',1,'brew','alchemy',10,{{'redcap',1},{'moonbell',1}}) make('vigor_potion',1,'brew','alchemy',8,{{'emberbloom',2}}) make('night_potion',1,'brew','alchemy',6,{{'moonbell',1},{'silk',1}}) make('swift_potion',1,'brew','alchemy',44,{{'frostfern',2},{'emberbloom',2}}) make('venom_flask',1,'brew','alchemy',40,{{'silk',2},{'redcap',2},{'bonedust',1}})
+make('bread',2,'cook','cooking',0,{{'grain',3}}) make('roast',1,'cook','cooking',4,{{'meat',1}}) make('cooked_fish',1,'cook','cooking',6,{{'anyfish',1}}) make('fish_stew',1,'cook','cooking',34,{{'anyfish',2},{'cabbage',1}}) make('berry_pie',1,'cook','cooking',42,{{'grain',3},{'berries',5}})
+X.groups={metal={'iron','copper','silver','ember','frost'},gem={'ruby','sapphire','emerald','pearl'},anyfish={'fish','redfin','goldfin'}}
+X.stations={forge='Forge',bench='Workbench',brew='Cauldron',cook='Fire'}
+-- Spells -------------------------------------------------------------------
+X.spells={
+  {id='spark',name='Spark',words='Gnist eld',circle=1,mana=5,parts={{'emberbloom',1}},text='A quick bolt of light.',aim='foe',dmg={9,15},bolt='bolt_star'},
+  {id='mend',name='Mend',words='Gro helan',circle=1,mana=8,parts={{'redcap',1}},text='Close wounds.',aim='self'},
+  {id='lantern',name='Lantern',words='Lys vaka',circle=1,mana=5,parts={{'moonbell',1}},text='A light follows you for 5 minutes.',aim='self'},
+  {id='ward',name='Ward',words='Skjol um',circle=1,mana=9,parts={{'moonbell',1},{'silk',1}},text='Absorbs damage for a minute.',aim='self'},
+  {id='ember',name='Emberfall',words='Brann falle',circle=2,mana=13,parts={{'emberbloom',2}},text='A bolt that bursts among foes.',aim='foe',dmg={18,28},bolt='bolt_fire',burst=1.7},
+  {id='venom',name='Venom',words='Eiter bit',circle=2,mana=11,parts={{'redcap',1},{'silk',1}},text='Poisons a foe.',aim='foe',dmg={5,9},bolt='bolt_venom',poison=4},
+  {id='swift',name='Fleetfoot',words='Rask fot',circle=2,mana=10,parts={{'frostfern',1}},text='Move faster for 40 seconds.',aim='self'},
+  {id='cure',name='Cleanse',words='Rein blod',circle=2,mana=8,parts={{'redcap',1},{'moonbell',1}},text='Removes poison.',aim='self'},
+  {id='blink',name='Blink',words='Hopp bort',circle=3,mana=13,parts={{'frostfern',1},{'moonbell',1}},text='Jump 6 tiles forward.',aim='dir'},
+  {id='thorns',name='Briar Snare',words='Klunger ris',circle=3,mana=17,parts={{'silk',1},{'redcap',2}},text='Thorns hold nearby foes.',aim='area'},
+  {id='homeward',name='Homeward',words='Heim no',circle=3,mana=18,parts={{'moonbell',2},{'bonedust',1}},text='Travel to a bound waystone.',aim='travel'},
+  {id='bind',name='Bind',words='Merk stad',circle=3,mana=22,parts={{'bonedust',2},{'moonbell',1}},text='Store this place in a waystone.',aim='bind'},
+  {id='storm',name='Stormcall',words='Toren slaa',circle=4,mana=26,parts={{'emberbloom',2},{'moonbell',2}},text='Lightning strikes up to 5 foes.',aim='area',dmg={30,46}},
+  {id='rime',name='Rimeburst',words='Rim taker',circle=4,mana=22,parts={{'frostfern',3}},text='Frost hurts and slows all near you.',aim='area',dmg={22,34}},
+  {id='wisp',name='Call Wisp',words='Vette kom',circle=4,mana=30,parts={{'moonbell',2},{'bonedust',2}},text='A wisp fights beside you.',aim='self'},
+  {id='archway',name='Open Arch',words='Port opne',circle=4,mana=36,parts={{'moonbell',2},{'silk',2},{'bonedust',2}},text='Travel to any arch you know.',aim='arch'}
+}
+X.spell={} for i,s in ipairs(X.spells) do s.n=i X.spell[s.id]=s end
+X.circleSkill={0,25,48,70}
+-- Creatures ----------------------------------------------------------------
+-- Health, damage low and high, armour, speed, swing time, reach, sight, gold, side, extra values.
+local C={}
+X.creatures=C
+local function mob(id,name,hp,lo,hi,ar,speed,time,reach,sight,gold,side,o) o=o or {} o.id,o.name,o.hp,o.lo,o.hi,o.ar,o.speed,o.time,o.reach,o.sight,o.gold,o.side=id,name,hp,lo,hi,ar,speed,time,reach,sight,gold,side o.look=o.look or id C[id]=o end
+mob('hen','Hen',5,1,1,0,2.2,1,1,3,0,'prey',{drops={{'feather',4,12},{'meat',1,1}},size=1,tame=0,xp=1}) mob('rabbit','Rabbit',6,1,1,0,4.4,1,1,5,0,'prey',{drops={{'meat',1,1},{'hide',1,1,.4}},size=1,tame=5,xp=1}) mob('sheep','Sheep',16,1,2,0,2,1.3,1,3,0,'prey',{drops={{'wool',2,4},{'meat',1,2}},tame=8,xp=2}) mob('ox','Ox',46,4,8,2,2.2,1.6,1.4,3,0,'prey',{drops={{'hide',3,5},{'meat',3,5}},tame=20,size=3,xp=5}) mob('ram','Ram',32,3,6,2,3,1.3,1.3,4,0,'prey',{drops={{'wool',1,3},{'horn',1,1,.5},{'meat',1,2}},tame=18,xp=4}) mob('deer','Deer',24,2,4,0,4.8,1.2,1.2,7,0,'prey',{drops={{'hide',2,3},{'meat',2,3}},tame=22,xp=3}) mob('stag','Great Stag',48,5,9,2,5,1.2,1.4,7,0,'prey',{drops={{'hide',3,5},{'meat',2,4},{'horn',1,2}},tame=38,size=3,xp=8})
+mob('horse','Wild Horse',52,4,8,1,5.4,1.3,1.4,6,0,'prey',{drops={{'hide',3,5},{'meat',2,3}},tame=30,size=3,ride=1,xp=5})
+mob('rat','Giant Rat',16,2,5,0,2.7,1,1.2,5,3,'foe',{drops={{'hide',1,1,.4}},tame=12,xp=4}) mob('bat','Cave Bat',14,2,5,0,3.6,.9,1.2,6,0,'foe',{fly=14,xp=4}) mob('hawk','Hawk',18,3,6,0,4.2,1,1.2,5,0,'prey',{fly=14,drops={{'feather',8,20}},tame=34,xp=4}) mob('snake','Adder',18,2,5,0,2.6,1.1,1.3,4,0,'foe',{poison=2,drops={{'hide',1,1,.5}},tame=28,xp=6}) mob('sand_snake','Sand Viper',34,4,9,2,3,1.1,1.4,5,0,'foe',{poison=3,drops={{'hide',1,2}},tame=45,xp=12})
+mob('boar','Boar',34,4,8,2,3.4,1.2,1.3,4,0,'foe',{drops={{'hide',2,3},{'meat',2,3}},tame=26,shy=true,xp=8}) mob('wolf','Wolf',34,4,9,1,4,1,1.4,7,0,'hunter',{drops={{'hide',2,3},{'meat',1,1}},tame=36,xp=10}) mob('panther','Panther',44,6,12,2,4.8,.9,1.4,7,0,'hunter',{drops={{'hide',2,4}},tame=50,xp=15}) mob('bear','Bear',78,8,15,4,3.2,1.4,1.5,5,0,'foe',{drops={{'hide',4,6},{'meat',3,5}},tame=52,size=3,shy=true,xp=18}) mob('white_bear','White Bear',120,11,20,6,3.2,1.4,1.6,6,0,'foe',{drops={{'hide',5,8},{'meat',3,5}},tame=68,size=3,xp=30}) mob('frost_wolf','Frost Wolf',58,7,14,3,4.2,1,1.4,8,0,'hunter',{drops={{'hide',2,4}},tame=58,cold=2,xp=20})
+mob('dire_wolf','Dire Wolf',90,9,17,4,4.6,1,1.5,7,0,'hunter',{drops={{'hide',3,6}},tame=62,ride=2,size=3,xp=26}) mob('war_boar','War Boar',110,10,18,8,3.8,1.3,1.5,5,0,'foe',{drops={{'hide',4,6},{'horn',1,2}},tame=66,ride=3,size=3,shy=true,xp=28}) mob('nightmare','Nightmare',190,14,26,10,5,1.1,1.6,8,0,'foe',{fire=6,tame=90,ride=4,size=3,xp=70,drops={{'emberbloom',3,8}}})
+mob('slime','Slime',28,3,6,0,2,1.3,1.2,5,4,'foe',{split='slime_small',poison=1,drops={{'moonbell',1,2,.3}},xp=7}) mob('slime_small','Slimeling',10,1,3,0,2.6,1.1,1.1,5,0,'foe',{size=1,xp=2}) mob('ember_slime','Ember Slime',52,6,12,2,2.2,1.2,1.3,5,8,'foe',{fire=3,drops={{'emberbloom',1,3,.6}},xp=17})
+mob('spider','Giant Spider',36,4,9,1,3.4,1,1.4,7,5,'foe',{poison=3,web=true,drops={{'silk',1,3}},tame=48,xp=13}) mob('widow','Brood Widow',170,12,22,6,3.2,1.2,1.9,8,60,'foe',{poison=5,web=true,size=4,drops={{'silk',6,10}},xp=60}) mob('scorpion','Scorpion',60,7,14,7,2.8,1.2,1.6,6,6,'foe',{poison=4,tame=56,size=3,xp=20})
+mob('bandit','Bandit',48,5,11,3,3.5,1,1.4,7,28,'foe',{folk=true,drops={{'bandage',1,4,.5},{'lockpick',1,3,.3}},gear=.14,xp=14}) mob('brigand','Brigand',42,6,12,2,3,1.7,7,8,28,'foe',{folk=true,shot='arrow',drops={{'arrow',5,15}},gear=.14,xp=15})
+mob('orc','Orc',54,6,13,4,3.2,1.15,1.6,7,20,'foe',{gear=.12,drops={{'meat',1,1,.3}},xp=16}) mob('orc_archer','Orc Archer',42,5,11,2,3,1.6,7,8,22,'foe',{shot='arrow',drops={{'arrow',6,18}},gear=.1,xp=17}) mob('orc_shaman','Orc Shaman',50,9,17,2,2.8,2.1,6.5,8,38,'foe',{shot='bolt_venom',mend=true,drops={{'redcap',2,5},{'bonedust',1,3}},gear=.18,xp=24})
+mob('ogre','Ogre',130,13,25,6,2.5,1.7,1.9,6,55,'foe',{size=3,slam=1.7,gear=.16,drops={{'trophy',1,1,.1}},xp=36}) mob('ettin','Ettin',180,15,29,8,2.6,1.6,2,6,80,'foe',{size=4,slam=1.9,gear=.2,drops={{'trophy',1,1,.15}},xp=50}) mob('troll','Troll',140,11,22,6,3.2,1.2,1.8,7,60,'foe',{size=3,regen=5,gear=.18,drops={{'trophy',1,1,.12}},xp=42})
+mob('skeleton','Skeleton',44,5,12,3,2.9,1.1,1.6,7,14,'foe',{dead=true,gear=.1,drops={{'bonedust',1,3}},xp=13}) mob('skeleton_archer','Bone Archer',38,6,12,2,2.7,1.6,7,8,16,'foe',{dead=true,shot='arrow',gear=.1,drops={{'bonedust',1,3},{'arrow',5,12}},xp=15}) mob('drowned','Drowned',62,6,13,1,1.9,1.4,1.5,6,12,'foe',{dead=true,poison=1,gear=.08,drops={{'bonedust',1,2}},xp=15}) mob('wraith','Wraith',66,9,17,2,3.4,1.2,1.5,8,30,'foe',{dead=true,ghost=true,leech=.5,gear=.16,drops={{'moonbell',1,4}},xp=26}) mob('lich','Lich',160,16,28,6,2.5,1.9,7.5,9,140,'foe',{dead=true,shot='bolt_frost',raise='skeleton',gear=.5,drops={{'bonedust',4,8},{'sapphire',1,1,.3}},xp=75})
+mob('golem','Stone Golem',150,14,24,14,2.1,1.7,1.7,6,0,'foe',{size=3,stone=true,drops={{'iron_ore',2,6},{'silver_ore',1,3,.5},{'emerald',1,1,.12}},xp=40}) mob('ice_golem','Ice Golem',170,14,25,13,2.1,1.7,1.7,6,0,'foe',{size=3,cold=4,stone=true,drops={{'frost_ore',2,5},{'sapphire',1,1,.12}},xp=46}) mob('ember_golem','Ember Golem',180,16,28,13,2.2,1.6,1.7,6,0,'foe',{size=3,fire=5,stone=true,drops={{'ember_ore',2,5},{'ruby',1,1,.12}},xp=50})
+mob('treant','Treant',150,12,22,9,1.9,1.6,1.9,5,0,'foe',{size=3,drops={{'log',4,9},{'redcap',1,4}},xp=36}) mob('blight','Blightwood',190,15,27,10,2.1,1.5,1.9,6,0,'foe',{size=3,poison=3,drops={{'log',3,6},{'moonbell',2,5}},xp=48}) mob('wisp','Wisp',40,8,14,0,3.8,1.7,6,6,0,'calm',{shot='bolt_star',fly=6,light={150,225,255,60},drops={{'moonbell',2,4}},xp=16})
+mob('imp','Imp',46,7,13,2,3.7,1.5,6,8,20,'foe',{shot='bolt_fire',fire=2,drops={{'emberbloom',1,3}},gear=.08,xp=22}) mob('gargoyle','Gargoyle',120,12,22,12,3.3,1.2,1.7,7,48,'foe',{size=3,stone=true,gear=.2,drops={{'silver_ore',1,4}},xp=44}) mob('harpy','Harpy',52,6,12,1,3.8,1.2,1.5,8,32,'foe',{fly=8,gear=.12,drops={{'feather',10,25}},xp=24}) mob('daemon','Daemon',280,20,36,14,3.4,1.4,2,8,180,'foe',{size=4,fire=8,shot2='bolt_fire',gear=.55,drops={{'ruby',1,1,.4}},xp=120})
+mob('drake','Drake',190,15,27,12,3.3,1.4,2,8,90,'foe',{size=4,breath='fire',fire=4,tame=84,gear=.3,drops={{'scale',2,5},{'meat',3,5}},xp=75}) mob('frost_drake','Frost Drake',200,15,28,12,3.3,1.4,2,8,95,'foe',{size=4,breath='frost',cold=4,tame=88,gear=.3,drops={{'scale',2,5}},xp=80}) mob('dragon','Dragon',620,28,48,20,3.5,1.5,2.5,10,700,'foe',{size=5,breath='fire',fire=10,gear=1,gifts=3,drops={{'scale',8,14},{'ruby',1,3},{'emerald',1,2}},xp=400}) mob('sea_serpent','Sea Serpent',150,14,26,8,3.4,1.5,2.4,9,60,'foe',{size=4,swim=true,gear=.25,drops={{'scale',1,3},{'pearl',1,1,.35},{'treasure_map',1,1,.3}},xp=55})
+-- The lords.
+mob('the_stag','The Stag',420,15,27,8,3.5,1.3,2.4,9,260,'foe',{lord=1,size=4,call='treant',breath='thorns',gear=1,gifts=2,xp=220}) mob('cinder_maul','Cinder Maul',560,20,36,14,2.9,1.6,2.2,9,360,'foe',{lord=2,size=4,slam=2.6,call='orc',fire=5,gear=1,gifts=2,xp=280}) mob('widow_wind','Widow Wind',520,17,30,8,3.6,1.5,6.5,10,380,'foe',{lord=3,size=4,ghost=true,shot='web_shot',web=true,poison=4,call='spider',leech=.4,gear=1,gifts=2,xp=320}) mob('white_pike','The White Pike',680,22,38,17,3.4,1.2,2.8,10,460,'foe',{lord=4,size=4,cold=8,breath='frost',call='skeleton',dead=true,gear=1,gifts=2,xp=380}) mob('ember_fang','Ember Fang',880,28,46,18,3.4,1.5,2.6,10,620,'foe',{lord=5,size=5,breath='fire',fire=12,call='imp',gear=1,gifts=3,drops={{'scale',10,16}},xp=480}) mob('hollow_king','The Hollow King',1250,30,52,22,3.6,1.2,2.4,12,1500,'foe',{lord=6,size=5,dead=true,leech=.25,shot2='bolt_venom',breath='thorns',call='lich',gear=1,gifts=4,xp=900})
+X.mounts={{id='horse',speed=1.55,name='Horse'},{id='wolf',speed=1.68,name='Dire Wolf'},{id='boar',speed=1.45,name='War Boar'},{id='nightmare',speed=1.85,name='Nightmare'}}
+-- Shops --------------------------------------------------------------------
+X.shops={
+  smith={sell={'dagger','scimitar','broadsword','longsword','mace','axe','greataxe','warhammer','spear','pike','ringmail','chainmail','plate','helm','greathelm','kite','pickaxe','hatchet','shovel','iron'},buy={'weapon','armor','tool','good'},teach={'smithing','mining','hafted','blades','shields'}},
+  bow={sell={'arrow','bow','longbow','crossbow','leather','studded','cap','hood','buckler','board','feather','hide'},buy={'weapon','armor','good','ammo'},teach={'archery','carpentry','forestry','spears'}},
+  mage={sell={'redcap','moonbell','frostfern','emberbloom','bonedust','silk','waystone','staff','robe','hat','mana_potion','night_potion'},buy={'herb','jewel','good','use'},teach={'sorcery','focus','alchemy'},spells=true},
+  heal={sell={'bandage','heal_potion','cure_potion','vigor_potion','redcap','moonbell'},buy={'herb','use'},teach={'healing','alchemy'},heals=true},
+  inn={sell={'bread','roast','cooked_fish','fish_stew','berry_pie','berries'},buy={'use','good'},teach={'cooking'},rest=true},
+  goods={sell={'bandage','bread','arrow','pickaxe','hatchet','rod','shovel','lockpick','cloth','cloak','fabric','cabin_deed','lodge_deed','manor_deed','treasure_map'},buy={'tool','good','herb','use','weapon','armor','jewel','map','ammo'},teach={'fishing','locks','stealth'}},
+  stable={sell={},buy={},teach={'taming'},stable=true},
+  boat={sell={'boat','rod'},buy={'good','tool'},teach={'fishing'}}
+}
+-- Talk ---------------------------------------------------------------------
+X.talk={
+  folk={'Keep to the road after dark.','The arches open again. My mother never believed it.','I heard singing in the Elder Weald. Nobody lives there.','Bandits wear hoods. So do honest folk in the rain.','A good hatchet feeds a family.','The Warden wants fighters. Have you seen her in the hall?','Six seals held the thorns back. Six thieves took them.','The bloom on the arch glows amber when a storm comes.','My cousin tamed a bear. My cousin has nine fingers.','Fish bite best where the river meets the sea.'},
+  crier={'Hear me! The Hollow King stirs in Thornkeep!','Work waits on the notice board!','The Warden of Rowanmere pays for the six seals!','Beware of raiders on the roads tonight!'},
+  guard={'Move along, and keep your blade sheathed.','No trouble in my town.','Orcs again last night. We held the gate.','If you see smoke on the road, run toward the town.'},
+  noble={'The hall is cold since the king fell silent.','Do you know what a deed costs? Land is the only honest wealth.','The Warden sleeps less than the guards do.'},
+  adventurer={'Watch my left side, friend.','I cleared a barrow once. Bring bandages.','Golems hate a hammer.','Skeletons fear silver. So do I, at these prices.','I will reach Sunder Isle one day.'}
+}
+X.rumours={'The Old Barrow lies west of Rowanmere. New fighters start there.','The Stag sleeps in a hollow in the Elder Weald.','Cinder Maul forges in the deeps above Copperholt.','Follow the ghost lamps in the Night Fen to find Widow Mire.','Bring fire to the Rime Vault. The White Pike hates it.','The Ember Stair goes down from the Ash Wall. Drink before you go.','A dragon keeps its cradle on Sunder Isle. You need a boat or a lucky arch.','At night an arch blooms wild. It may take you to an isle.','Silver bites the dead. Ember and frost bite everything.','A rider on a nightmare outruns every wolf.'}
+-- The first quest names stay the same as the lords and regions in the older game.
+X.story={
+  {'So you are the new blood. I am Isolde Thorne, Warden of Rowanmere.','Six seals bound the briar around Thornkeep. Six captains stole them.','Now the thorns spread, and the Hollow King wakes under his keep.','Bring me the first five seals. They open his door.'},
+  {'The seals call to each other. I can feel them from here.','The Stag, Cinder Maul, Widow Wind, the White Pike and Ember Fang hold them.','Your map shows each lair. Train, trade and choose your own order.'},
+  {'Five seals. I did not dare to hope for this.','The door of Thornkeep opens for you now. It stands in the Blight, to the west.','End him. Then come home.'},
+  {'The thorns loosen their grip. You did it.','The realm is yours to walk in peace, or in whatever trouble you prefer.','There is always work, and there is always a wilder road.'}
+}
+X.titles={{0,'Unknown'},{60,'Known'},{180,'Noted'},{420,'Famous'},{900,'Renowned'},{1800,'Legendary'}}
+X.houses={
+  {name='Cabin',w=6,h=6,wall='log',roof='thatch',price=1200,things={{'bed',1,1},{'chest',3,1},{'hearth',4,1}},slots={{1,3}}},
+  {name='Lodge',w=8,h=8,wall='timber',roof='tile',price=3600,things={{'bed',1,1},{'shelf',2,1},{'chest',4,1},{'hearth',6,1},{'table',1,6},{'chair',2,6}},slots={{1,3},{6,3},{6,6}}},
+  {name='Manor',w=11,h=10,wall='stone',roof='slate',floor='marble',price=9000,things={{'bed',1,1},{'shelf',2,1},{'chest',4,1},{'chest',5,1},{'hearth',9,1},{'shelf',7,1},{'table',2,8},{'chair',3,8},{'banner',6,1},{'brazier',9,8},{'statue',1,8}},slots={{1,3},{9,3},{9,5},{1,5}}}
+}
+X.stationThings={forge={'forge',450},bench={'bench',250},brew={'cauldron',300},anvil={'altar',800}}
+return X

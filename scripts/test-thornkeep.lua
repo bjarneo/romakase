@@ -1,137 +1,157 @@
--- Run from the repository root with luajit scripts/test-thornkeep.lua.
+-- Test the rules of Thornkeep without a window. Run from the repository root: luajit scripts/test-thornkeep.lua
 package.path='games/thornkeep/?.lua;'..package.path
-local B=require 'battle'
-local gear=require 'gear'
+local World,D,X=require 'world',require 'defs',require 'data'
+local f=assert(io.open('games/thornkeep/world.bin','rb'))
+World.load(f:read('*a')) f:close()
+local G,M=require 'game',require 'deeds'
+local P=World.places
+local opened,arg
+G.open=function(name,a) opened,arg=name,a end
+local passed=0
+local function check(name,ok,extra) if not ok then error('FAILED: '..name..(extra and ' ('..tostring(extra)..')' or ''),2) end passed=passed+1 end
+local function run(seconds,ix,iy) for _=1,seconds*30 do G.update(1/30,ix or 0,iy or 0) M.update(1/30) end end
+local h
+local function new(calling)
+  math.randomseed(11)
+  G.new(calling or 1,{name='Test'}) h=G.hero
+  return h
+end
+local function strong()
+  for k in pairs(h.skills) do h.skills[k]=90 end
+  h.base.might,h.base.grace,h.base.wit=90,80,80
+  h.gear.body=G.item('plate',1,{mat='ember',q=2}) h.gear.weapon=G.item('longsword',1,{mat='ember',q=2}) h.gear.shield=G.item('kite',1,{mat='ember',q=2})
+  G.recalc() h.hp,h.mana,h.stam=h.max,h.maxMana,h.maxStam
+end
+local function clean() G.mobs,G.bodies,G.shots,G.zones={},{},{},{} G.spawnT=1e9 G.raidT=1e9 G.nightT=1e9 end
 
-local function fight(mount,weapon)
-  local p={mount=mount,weapon=weapon or 1,armor=5,xp=0,vigor=0,edge=0}
-  return B.new(p,1,function() end)
+-- Every person, arch and entrance has room for the hero.
+for i=1,#X.callings do new(i) check('calling '..i,h.hp==h.max and h.hp>40 and h.max>0 and World.clear(h.x,h.y,.26)) run(20) check('calm start '..i,h.hp==h.max) end
+new()
+for i,a in ipairs(P.arches) do G.travel(a.x+1,a.y+3) check(a.name,World.clear(h.x,h.y,.26) and h.arches[i]) end
+for _,d in ipairs(P.dungeons) do h.won=true G.enter(d.ex,d.ey) check('enter '..d.name,h.y>=D.LAND) for l=1,#d.levels-1 do G.enter(d.levels[l].dx,d.levels[l].dy) end check('floor of '..d.name,World.clear(h.x,h.y,.26)) for _=1,#d.levels do local here for _,v in ipairs(d.levels) do if math.floor(v.uy/64)==math.floor(h.y/64) and math.floor(v.ux/64)==math.floor(h.x/64) then here=v end end if here then G.enter(here.ux,here.uy) end end check('leave '..d.name,h.y<D.LAND) end
+h.won=nil
+local last=P.dungeons[7]
+G.travel(last.ex,last.ey+3) G.enter(last.ex,last.ey) check('Thornkeep stays shut',h.y<D.LAND)
+
+-- The story: five lords, five seals, then the king.
+new() strong() clean()
+h.story=2
+for i,l in ipairs(X.lords) do
+  clean() h.hp=h.max h.cool=0
+  G.travel(P.towns[1].x,P.towns[1].y+3,true) clean()
+  local m=G.spawn(l.id,h.x+1.2,h.y) m.hp=5
+  G.hurt(m,50,h,{})
+  check(l.name..' falls',m.dead and #G.bodies>0)
+  M.takeAll(G.bodies[#G.bodies])
+  check(l.seal,h.seals[i])
+  if i==6 then check('the ending opens',opened=='ending' and h.won and h.story==4) end
 end
 
-for id,mount in ipairs(gear.mounts) do
-  for _,fps in ipairs({60,120,144}) do
-    local b=fight(id)
-    local h=b.h
-    local x=h.x
-    b:action('x',1,0)
-    for _=1,math.ceil(.2*fps) do b:update(1/fps,0,0) end
-    assert(math.abs(h.x-x-.18*mount.charge)<.001,mount.name..' charge distance')
-    b:action('x',1,0)
-    assert(b.roll==0,'Charge ignored its cooldown')
+-- Combat, armour, weapons and spells.
+new() strong() clean()
+for id,d in pairs(X.items) do if d.kind=='weapon' then
+  clean() h.gear.shield=nil h.gear.weapon=G.item(id,1,{mat='iron'}) G.recalc() h.hp=h.max h.stam=h.maxStam G.give('arrow',10)
+  local m=G.spawn('troll',h.x+1.1,h.y) m.def=setmetatable({regen=0,sight=0},{__index=X.creatures.troll}) m.cool=1e9
+  h.cool,h.swingT=0,nil h.fx,h.fy=1,0
+  for _=1,3 do G.attack() run(2.4) end
+  check('weapon '..id,m.hp<m.max)
+end end
+for _,s in ipairs(X.spells) do
+  clean() h.spells[s.id]=true h.mana=h.maxMana h.cool=0 h.shade=nil h.hp=h.max*.5 h.poison,h.poisonT=3,9
+  for _,p in ipairs(s.parts) do G.give(p[1],20) end
+  if s.id=='bind' or s.id=='homeward' then if G.count('waystone')==0 then G.give('waystone') end end
+  local m=G.spawn('troll',h.x+2,h.y) m.cool=1e9 m.root=30
+  local before=h.mana
+  h.skills.sorcery=100
+  opened=nil G.cast(s.id) check('cast '..s.id,h.casting) run(2)
+  check('mana for '..s.id,h.mana<before)
+  if s.aim=='foe' or s.dmg then check('damage of '..s.id,m.hp<m.max or m.dead) end
+  if s.id=='archway' then check('arch opens',opened=='arches') end
+  if s.id=='wisp' then local w for _,q in ipairs(G.mobs) do if q.follow then w=q end end check('wisp comes',w) end
+  h.skills.sorcery=90
+end
+-- Every creature can act for a while without a fault.
+for id in pairs(X.creatures) do clean() new() strong() clean() local m=G.spawn(id,h.x+2,h.y+1,{target=h,alert=20}) h.hp=h.max run(8) check('creature '..id,m.x==m.x and h.hp==h.hp) end
+
+-- Death and return.
+new() clean() G.give('iron',5) h.gold=100
+G.hurt(h,9999,nil,{pure=true})
+check('death',h.shade and h.gold==50 and opened=='death' and G.count('tome')==1 and G.count('iron')==0)
+M.do_.altar() check('altar',not h.shade and h.hp>0)
+M.do_.body{body=G.bodies[#G.bodies]} check('remains',h.gold==100 and G.count('iron')==5)
+
+-- Gather, craft, trade.
+new() strong() clean()
+for _,id in ipairs({'hatchet','pickaxe','rod','shovel'}) do G.give(id) end
+local function find(use,ore) for y=30,480 do for x=30,480 do local t=World.thing[y*D.W+x] if t>0 and D.things[t].use==use and (not ore or D.things[t].ore==ore) and World.clear(x+.5,y+1.5,.27) then return x,y,D.things[t] end end end end
+local function work(use,ore) local x,y,t=find(use,ore) h.x,h.y=x+.5,y+1.5 h.fx,h.fy=0,-1 h.cool=0 M.do_[use]{kind=use,x=x+.5,y=y+.5,tx=x,ty=y,thing=t} run(use=='pick' and 1 or 25) clean() end
+work('chop') check('logs',G.count('log')>0)
+for _,o in ipairs({'stone','copper_ore','iron_ore','silver_ore','ember_ore','frost_ore'}) do work('mine',o) check(o,G.count(o)>0) end
+local herbs=0 for _,id in ipairs({'redcap','moonbell','frostfern','emberbloom','berries','grain','cabbage'}) do herbs=herbs+G.count(id) end
+work('pick') local more=0 for _,id in ipairs({'redcap','moonbell','frostfern','emberbloom','berries','grain','cabbage'}) do more=more+G.count(id) end check('herbs',more>herbs)
+local caught=false
+for _=1,40 do M.do_.fish{x=h.x,y=h.y+2} for _=1,400 do run(1/30) if h.fishing and not h.fishing.wait then break end end if h.fishing then M.hook() end if G.count('anyfish')>0 then caught=true break end end check('fish',caught)
+for _,r in ipairs(X.recipes) do
+  h.pack={} G.weigh()
+  local ok
+  for _=1,25 do for _,p in ipairs(M.partsFor(r,'iron')) do local id=p[1]=='gem' and 'ruby' or p[1]=='anyfish' and 'fish' or p[1] G.give(id,p[2]) end ok=M.make(r,'iron') if ok then break end end
+  check('recipe '..r.id,ok and G.count(r.id)>0)
+end
+for role,shop in pairs(X.shops) do
+  local mob={npc={},name='x'}
+  if #shop.sell>0 then local st=M.stock(role,mob) check('stock of '..role,#st>0) h.gold=99999 h.pack={} for i=#st,1,-1 do check('buy '..st[i].id,M.buy(st[i],1,st)) end local g=h.gold for i=#h.pack,1,-1 do if M.buys(role,h.pack[i]) then M.sell(h.pack[i],h.pack[i].n) end end check('sell at '..role,h.gold>g and h.gold<99999) end
+end
+for _=1,400 do local it=G.loot(math.random(1,6),math.random(0,3)) check('loot',X.items[it.id] and G.value(it)>0 and #G.itemName(it)>0) end
+
+-- Skills stop at the cap and fade when asked.
+new() for k in pairs(h.skills) do h.skills[k]=50 end
+for _=1,3000 do G.train('blades',60) end check('skill cap',G.skillTotal()<=X.SKILLCAP+.001 and h.skills.blades<=50.001)
+h.mode.fishing='fade' for _=1,3000 do G.train('blades',h.skills.blades+5) end check('skill fades',h.skills.blades>60 and h.skills.fishing<40 and G.skillTotal()<=X.SKILLCAP+.001)
+
+-- Jobs.
+new() strong() clean()
+local kinds={}
+for t=1,8 do for d=0,6 do
+  G.clock=D.W and (d*1440+600)
+  for _,q in ipairs(M.jobs(t)) do
+    h.quests={} h.pack={} q.taken=nil M.accept(q) kinds[q.kind]=true
+    local gold=h.gold
+    if q.kind=='hunt' then for _=1,q.n do local m=G.spawn(q.mob,h.x+1,h.y) G.hurt(m,9999,h,{pure=true}) end check('hunt '..q.mob,M.ready(q)) M.finish(q)
+    elseif q.kind=='bring' then G.give(q.item,q.n) check('bring '..q.item,M.ready(q)) M.finish(q)
+    else local who for _,p in ipairs(P.people) do if p.name==q.to and p.town==q.toTown then who=p end end check('letter to '..q.to,who) M.do_.talk{mob={npc=who,name=who.name,x=h.x+1,y=h.y}} end
+    check('pay',h.gold>gold and #h.quests==0)
+    clean()
   end
-  local b=fight(id)
-  local h,e=b.h,b.foes[1]
-  h.hp=h.max-10
-  e.x,e.y=h.x+35,h.y
-  b:action('x',1,0)
-  for _=1,20 do b:update(1/60,0,0) end
-  assert(b.combo==1 and e.hp<e.max,'Charge must hit once per enemy')
-  assert((e.stun>0)==(id==3),'War Boar stun')
-  assert(h.hp==h.max-(id==4 and 7 or 10),'Nightmare heal')
-  for _,dir in ipairs({-1,1}) do
-    b=fight(id)
-    b.h.x=dir<0 and 35 or 365
-    b:action('x',dir,0)
-    b:update(1/60,0,0)
-    assert(b.h.x>=31 and b.h.x<=369 and b.h.dir==dir,'Screen boundary')
-  end
-end
+end end
+check('all job kinds',kinds.hunt and kinds.bring and kinds.deliver)
+G.travel(P.towns[1].x,P.towns[1].y+4) clean()
+local v=G.spawn('hen',h.x+1,h.y) v.def={name='x',hp=50,speed=3,side='ally',sight=0,ar=0} v.side='ally' v.npc={role='folk'}
+local e=M.escort(v) M.startEscort(v,e) local t=P.towns[e.toTown] G.travel(t.x,t.y+4) G.spawnT=1e9 run(1) check('escort',#h.quests==0)
 
-for id,w in ipairs(gear.weapons) do
-  local b=fight(1,id)
-  local e=b.foes[1]
-  e.x,e.y=b.h.x+28,b.h.y
-  b:attack(true)
-  if w[5]>100 then
-    local count=w[6]==5 and 5 or w[6]==2 and 2 or 1
-    assert(#b.shots==count and b.shots[1].lift>0,w[1]..' shot pattern')
-  end
-  for _=1,20 do b:projectiles(1/60) end
-  assert(e.hp<e.max,w[1]..' missed at close range')
-end
+-- Beasts.
+new() strong() clean() h.skills.taming=100
+local x,y=G.place(300,300) h.x,h.y=x,y
+local horse=G.spawn('horse',x+1,y) M.do_.tame{mob=horse} run(20) check('tame',horse.pet and #h.pets==1)
+G.ride(horse) check('mount',h.mount==1 and h.mountPet) run(1,1,0) G.ride() check('dismount',not h.mount)
+local pet for _,m in ipairs(G.mobs) do if m.pet then pet=m end end check('mount returns',pet)
+M.board(pet) check('stable',#h.stable==1 and #h.pets==0) run(.1) M.claim(1) check('claim',#h.pets==1)
 
-local b=fight(1,3)
-b.foes={}
-b:attack(false)
-for _=1,48 do b:projectiles(1/60) end
-assert(#b.shots==0,'Bow exceeded its range')
-
-b=fight(nil)
-b.h.cd=.08
-b:action('z',0,0)
-for _=1,6 do b:update(1/60,0,0) end
-assert(b.h.swing>0,'Buffered attack did not fire')
-
-local function incoming()
-  local battle=fight(1)
-  local orc=battle.foes[1]
-  orc.x,orc.y,orc.dir,orc.wind=battle.h.x+32,battle.h.y,-1,.01
-  battle.foes={orc}
-  battle:action('d',0,0)
-  return battle,orc
-end
-local guard,orc=incoming()
-guard:update(1/60,0,0)
-assert(guard.h.hp==guard.h.max and orc.stun>0 and math.floor(guard.focus)==85,'Melee parry failed')
-guard:attack(false)
-assert(orc.max-orc.hp>gear.weapons[1][3] and guard.counter==0,'Counter did not land')
-
-local early,lateOrc=incoming()
-lateOrc.wind=.31
-for _=1,20 do early:update(1/60,0,0) end
-assert(early.h.hp<early.h.max and early.guardCD>0,'Early guard blocked a late strike')
-
-local reflect,archer=incoming()
-archer.kind='Spider'
-reflect:shoot(archer,-147,0,5)
-for _=1,30 do reflect:projectiles(1/60) end
-assert(archer.hp<archer.max and reflect.slow==0 and reflect.h.hp==reflect.h.max,'Web reflection failed')
-
-local chain=fight(1)
-local brute=chain.foes[2]
-chain.foes={brute}
-brute.x,brute.y=chain.h.x+30,chain.h.y
-for _=1,3 do chain.h.cd=0 chain:attack(false) end
-assert(chain.h.heavy and chain.strikes==0 and brute.push>200,'Missing third strike')
-
-local function bossCast()
-  local battle=fight(1)
-  local boss=battle.foes[1]
-  boss.boss,boss.max,boss.hp=true,1000,690
-  battle.foes={boss}
-  battle:enemy(boss,1/60)
-  assert(boss.cast and boss.cast.y==battle.h.y,'Cast did not lock its lane')
-  return battle,boss
-end
-local interrupt,lord=bossCast()
-interrupt:hurt(lord,91)
-assert(not lord.cast and lord.stun>1 and interrupt.focus==100,'Cast did not break')
-for _,move in ipairs({false,true}) do
-  local battle,boss=bossCast()
-  if move then battle.h.y=141 end
-  for _=1,110 do battle:enemy(boss,1/60) end
-  assert(not boss.cast and (battle.h.hp==battle.h.max)==move,'Cast hit outside its lane or missed inside')
-end
--- A fallen enemy leaves combat immediately. Loot and resurrection must only happen once.
-local function lastEnemy(kind)
-  local battle=fight(1)
-  battle.wave=battle.waves
-  local enemy=battle.foes[1]
-  battle.foes={enemy}
-  enemy.kind=kind
-  battle:hurt(enemy,enemy.hp)
-  for _=1,5 do battle:update(1/60,0,0) end
-  return battle,enemy
-end
-local win=lastEnemy('Orc')
-assert(win.done=='won' and #win.foes==0 and win.finish>0,'Final blow lost its animation')
-for _=1,60 do win:animate(1/60) end
-assert(win.finish==0 and #win.fx==0 and win.gold==6 and win.kills==1,'Defeat did not settle cleanly')
-local split=lastEnemy('Slime')
-assert(#split.foes==2 and split.kills==1 and not split.done,'Slime split ended the wave')
-local revive,skeleton=lastEnemy('Skeleton')
-assert(skeleton.raised and revive.gold==0 and revive.kills==0,'Resurrection paid loot')
-revive:hurt(skeleton,skeleton.hp)
-for _=1,5 do revive:update(1/60,0,0) end
-assert(revive.kills==1 and revive.done=='won','Skeleton did not fall on its second defeat')
-print('Thornkeep combat tests passed')
+-- A house, a boat, a dig and the save.
+clean() local built
+for yy=280,330,3 do for xx=280,340,3 do h.x,h.y=xx+.5,yy+.5 local a,b=M.siteFor(1) if M.canBuild(1,a,b) then local deed=G.item('cabin_deed') h.pack={deed} built=M.build(deed,1,a,b) break end end if built then break end end
+check('house',built and #G.houses==1 and G.count('cabin_deed')==0)
+G.houses[1].store[1]=G.item('ruby',3) h.gold=5000 M.addStation(G.houses[1],'forge') check('station',#G.houses[1].add==1)
+h.x,h.y=G.place(P.pier[1],P.pier[2]) G.give('boat') local kit for _,it in ipairs(h.pack) do if it.id=='boat' then kit=it end end
+h.x,h.y=413.5,405.5 M.use(kit) check('boat',#G.boats==1) M.do_.board_boat{boat=G.boats[1]} check('board',h.boat) run(2,0,1) G.findFocus() M.do_.land{x=h.x,y=h.y} check('land',not h.boat and #G.boats==1)
+local map=G.item('treasure_map',1,{dig=1}) G.add(map) G.give('shovel') M.use(map) h.x,h.y=G.place(P.digs[1][1],P.digs[1][2]) M.do_.treasure{x=h.x,y=h.y} for _=1,150 do h.hp=h.max run(1/30) end check('treasure',G.count('treasure_map')==0 and #G.bodies>0)
+h.name='Test "quote" \\ end'
+clean()
+local text=M.pack() local s=assert(M.parse(text),'save does not parse')
+World.raze(G.houses[1].build)
+local gold,skills=h.gold,h.skills.blades
+M.unpack(s) h=G.hero
+check('save',h.gold==gold and math.abs(h.skills.blades-skills)<.01 and #G.houses==1 and G.houses[1].store[1].n==3 and h.name=='Test "quote" \\ end' and h.gear.weapon.mat=='ember' and #G.boats==1)
+run(3) check('second save',M.parse(M.pack()))
+check('a broken save',not M.parse('return {') and not M.parse('') and not M.parse(nil) and not M.parse('return {version=9}') and not M.parse(text:sub(1,#text-40)))
+check('a hostile save',not M.parse('return {version=1,hero=os.exit()}'))
+print(('thornkeep: %d checks passed'):format(passed))

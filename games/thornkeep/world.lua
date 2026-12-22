@@ -1,0 +1,206 @@
+-- The map: six byte layers, movement rules, height and changes that heal with time.
+local ffi=require 'ffi'
+local D,P=require 'defs',require 'places'
+local M={}
+local W,H,LAND=D.W,D.H,D.LAND
+local floor,min,max=math.floor,math.min,math.max
+local names={'terrain','height','floor','thing','region','build'}
+for _,n in ipairs(names) do M[n]=ffi.new('uint8_t[?]',W*H) end
+M.shade=ffi.new('uint8_t[?]',W*H)
+M.block=ffi.new('uint8_t[?]',W*H)   -- 1 blocks walkers, 2 lets a boat pass.
+local terrain,height,floors,thing,region,build=M.terrain,M.height,M.floor,M.thing,M.region,M.build
+local block,shade=M.block,M.shade
+local T,F,K=D.t,D.f,D.things
+M.places=P
+local solid,low,lights=ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]'),{}
+for i,t in ipairs(K) do solid[i]=t.solid and 1 or 0 low[i]=(t.low or t.over) and 1 or 0 if t.light then lights[i]=t.light end end
+M.solid,M.low=solid,low
+local water,murk,lava=T.water,T.murk,T.lava
+local lavapool,waterpool=F.lavapool,F.waterpool
+local function wet(t) return t==water or t==murk or t==lava end
+
+local function rule(i)
+  if thing[i]>0 and solid[thing[i]]==1 then return 1 end
+  local f=floors[i]
+  if f>0 then return (f==lavapool or f==waterpool) and 1 or 0 end
+  local a,b,c,d=terrain[i],terrain[i+1],terrain[i+W],terrain[i+W+1]
+  if a==0 then return 1 end
+  local n,sea=0,0
+  if wet(a) then n=n+1 end if wet(b) then n=n+1 end if wet(c) then n=n+1 end if wet(d) then n=n+1 end
+  if n>=3 then
+    if a~=lava and b~=lava and c~=lava and d~=lava then sea=2 end
+    return 1+sea
+  end
+  local p,q,r,s=height[i],height[i+1],height[i+W],height[i+W+1]
+  if max(p,q,r,s)-min(p,q,r,s)>8 then return 1 end
+  return 0
+end
+-- Lights sit in 16 by 16 tile cells so that the renderer reads only the near ones.
+M.lights={}
+local function cell(x,y) return floor(y/16)*64+floor(x/16) end
+local function addLight(x,y,id)
+  local l=lights[id]
+  if not l then return end
+  local c=cell(x,y)
+  local t=M.lights[c]
+  if not t then t={} M.lights[c]=t end
+  t[#t+1]={x=x+.5,y=y+.5,l=l,id=id}
+end
+local function dropLight(x,y)
+  local t=M.lights[cell(x,y)]
+  if t then for i=#t,1,-1 do if t[i].x==x+.5 and t[i].y==y+.5 then table.remove(t,i) end end end
+end
+
+function M.load(data)
+  local p=1
+  for _,n in ipairs(names) do
+    local a,b,c=data:byte(p,p+2)
+    local size=a*65536+b*256+c
+    local out,k=M[n],0
+    local src=ffi.cast('const uint8_t*',data)+p+2
+    for i=0,size-2,2 do local r,v=src[i],src[i+1] if v~=0 then ffi.fill(out+k,r,v) end k=k+r end
+    p=p+3+size
+  end
+  for i=W+1,W*(H-1)-2 do
+    local t=terrain[i]
+    if t>0 or floors[i]>0 then
+      local dx,dy=height[i+1]-height[i-1],height[i+W]-height[i-W]
+      local n=(i*7919%31+floor(i/W)*104729%29)%9
+      local s=214+dx*8+dy*3+n-4
+      if wet(t) then
+        s=212
+        -- Water grows darker away from the shore.
+        for k=1,4 do if wet(terrain[max(0,i-k*2)]) and wet(terrain[min(W*H-1,i+k*2)]) and wet(terrain[max(0,i-k*2*W)]) and wet(terrain[min(W*H-1,i+k*2*W)]) then s=s-13 else break end end
+      end
+      shade[i]=max(96,min(255,s))
+    end
+    block[i]=(i<W*(H-1)) and rule(i) or 1
+    if thing[i]>0 and lights[thing[i]] then addLight(i%W,floor(i/W),thing[i]) end
+  end
+  for x=0,W-1 do block[x]=1 block[(H-1)*W+x]=1 end
+  for y=0,H-1 do block[y*W]=1 block[y*W+W-1]=1 end
+end
+function M.at(x,y) return floor(y)*W+floor(x) end
+function M.name(i) return thing[i]>0 and K[thing[i]].name end
+function M.def(i) return K[thing[i]] end
+-- Return the ground height in pixels.
+function M.z(x,y)
+  local xi,yi=floor(x),floor(y)
+  if xi<0 or yi<0 or xi>=W-1 or yi>=H-1 then return 16 end
+  local i=yi*W+xi
+  local u,v=x-xi,y-yi
+  local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
+  return ((a+(b-a)*u)*(1-v)+(c+(d-c)*u)*v)*D.HEIGHT+(floors[i]==F.dock and 2 or 0)
+end
+local function free(x,y,boat)
+  if x<1 or y<1 or x>=W-1 or y>=H-1 then return false end
+  local b=block[floor(y)*W+floor(x)]
+  if boat then return b>=2 end
+  return b==0
+end
+M.free=free
+local function clear(x,y,r,boat)
+  return free(x-r,y-r,boat) and free(x+r,y-r,boat) and free(x-r,y+r,boat) and free(x+r,y+r,boat)
+end
+M.clear=clear
+-- Move a round body. The body slides along walls and slips around corners.
+function M.move(e,dx,dy,r,boat)
+  r=r or .28
+  local x,y=e.x,e.y
+  if not clear(x,y,r,boat) then
+    -- Leave a blocked place by the shortest way.
+    for k=1,6 do for a=0,7 do local nx,ny=x+math.cos(a*.785)*k*.25,y+math.sin(a*.785)*k*.25 if clear(nx,ny,r,boat) then e.x,e.y=nx,ny return true end end end
+    e.x,e.y=x+dx,y+dy return true
+  end
+  local ox,oy=x,y
+  if clear(x+dx,y,r,boat) then x=x+dx
+  elseif dy==0 or math.abs(dx)>math.abs(dy)*2 then
+    local step=math.abs(dx)
+    for k=1,-1,-2 do if clear(x+dx,y+k*.42,r,boat) and clear(x,y+k*step,r,boat) then y=y+k*step break end end
+  end
+  if clear(x,y+dy,r,boat) then y=y+dy
+  elseif dx==0 or math.abs(dy)>math.abs(dx)*2 then
+    local step=math.abs(dy)
+    for k=1,-1,-2 do if clear(x+k*.42,y+dy,r,boat) and clear(x+k*step,y,r,boat) then x=x+k*step break end end
+  end
+  e.x,e.y=x,y
+  return (x-ox)^2+(y-oy)^2>1e-7
+end
+-- A straight line of sight. Low things do not block it.
+function M.sight(x1,y1,x2,y2)
+  local dx,dy=x2-x1,y2-y1
+  local n=math.ceil(math.sqrt(dx*dx+dy*dy)*2)
+  for k=1,n-1 do
+    local i=floor(y1+dy*k/n)*W+floor(x1+dx*k/n)
+    local t=thing[i]
+    if t>0 and solid[t]==1 and low[t]==0 and (K[t].wall or K[t].tall) then return false end
+    if height[i]*2>max(M.z(x1,y1),M.z(x2,y2))+26 then return false end
+  end
+  return true
+end
+function M.refresh(x,y) local i=y*W+x block[i]=rule(i) end
+function M.set(x,y,id)
+  local i=y*W+x
+  if type(id)=='string' then id=K[id].id end
+  dropLight(x,y)
+  thing[i]=id or 0
+  if id and lights[id] then addLight(x,y,id) end
+  M.refresh(x,y)
+end
+-- Timed changes, such as a felled tree. The map heals when the time runs out.
+M.timed={}
+function M.swap(x,y,id,seconds)
+  local i=y*W+x
+  local old=M.timed[i] and M.timed[i].old or thing[i]
+  M.timed[i]={old=old,t=seconds,x=x,y=y}
+  M.set(x,y,id)
+end
+function M.update(dt,hx,hy)
+  for i,c in pairs(M.timed) do
+    c.t=c.t-dt
+    if c.t<=0 and (math.abs(c.x-hx)>1 or math.abs(c.y-hy)>1) then M.timed[i]=nil M.set(c.x,c.y,c.old) return end
+  end
+end
+function M.regionName(x,y)
+  local r=region[M.at(x,y)]
+  if r>200 then return P.dungeons[r-200].name,r end
+  if r>100 then return P.towns[r-100].name,r end
+  return r>0 and P.regions[r].name or 'The Sea',r
+end
+function M.dungeon(y) return y>=LAND end
+function M.near(x,y,r,test)
+  -- Return the closest thing that passes the test.
+  local best,bx,by=1e9
+  for j=floor(y-r),floor(y+r) do for i=floor(x-r),floor(x+r) do
+    if i>=0 and j>=0 and i<W and j<H then
+      local t=thing[j*W+i]
+      if t>0 and test(K[t],i,j) then local d=(i+.5-x)^2+(j+.5-y)^2 if d<best and d<=r*r then best,bx,by=d,i,j end end
+    end
+  end end
+  return bx,by
+end
+-- Raise a building from a record. Player houses use this.
+function M.raise(b)
+  local list=P.buildings
+  list[#list+1]=b
+  local id=#list
+  local base=height[b.y0*W+b.x0]
+  for y=b.y0,b.y1+1 do for x=b.x0,b.x1+1 do height[y*W+x]=base end end
+  for y=b.y0,b.y1 do for x=b.x0,b.x1 do
+    local i=y*W+x
+    build[i],floors[i]=id,F[b.floor or 'planks']
+    local edge=x==b.x0 or y==b.y0 or x==b.x1 or y==b.y1
+    local corner=(x==b.x0 or x==b.x1) and (y==b.y0 or y==b.y1)
+    M.set(x,y,edge and ((not corner and (x+y)%2==0 and K['win_'..b.wall] and 'win_' or 'wall_')..b.wall) or nil)
+  end end
+  M.set(b.dx,b.dy,'door_'..b.wall)
+  for _,q in ipairs(b.things or {}) do M.set(b.x0+q[2],b.y0+q[3],q[1]) end
+  for y=b.y0-1,b.y1+1 do for x=b.x0-1,b.x1+1 do M.refresh(x,y) end end
+  return id
+end
+function M.raze(id)
+  local b=P.buildings[id]
+  for y=b.y0,b.y1 do for x=b.x0,b.x1 do local i=y*W+x build[i],floors[i]=0,0 M.set(x,y,nil) end end
+  b.gone=true
+end
+return M

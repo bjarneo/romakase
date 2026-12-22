@@ -1,547 +1,469 @@
-local art,gear,B=require 'art',require 'gear',require 'battle'
-local music=require 'music'
-local atlas,monster=require 'atlas',require 'monsters'
-local hunt
-local g,fs=love.graphics,love.filesystem
-local box,text,tint=art.box,art.text,art.tint
-local floor,min,max=math.floor,math.min,math.max
-local ink,gold,ice,red,white='191332','ffda48','65faff','ff4969','fff8df'
-local mode,stage,tab,item,clock='title',1,1,1,0
-local p,b,canvas,pad,notice,untilTime
-local sounds={}
-local fields={'cleared','xp','gold','weapon','armor','charm','edge','vigor','score','crit','haste','drain','best','hunts','mount','onFoot'}
-local tabs={'WEAPONS','ARMOR','CHARMS','FORGE','STABLE'}
-local slots={'weapon','armor','charm',[5]='mount'}
-local sizes={24,6,6,2,#gear.mounts}
-local function notify(s)
-  notice,untilTime=s,clock+2
-end
-local function save(pendingSale)
-  local numbers={}
-  -- If the game closes on the reward screen, keep the sale value.
-  for i,k in ipairs(fields) do numbers[i]=k=='gold' and p.gold+(pendingSale or 0) or p[k] end
-  if not fs.write('campaign.txt',table.concat(numbers,' ')) then notify('SAVE FAILED') end
-end
-local function loadProgress()
-  local data=fs.read('campaign.txt') or ''
-  local values={}
-  for n in data:gmatch('%d+') do values[#values+1]=tonumber(n) end
-  local state={}
-  for i,k in ipairs(fields) do state[k]=values[i] or 0 end
-  local mount=gear.mounts[state.mount]
-  if not mount or mount.stage>state.cleared then state.mount=1 end
-  if (#values~=13 and #values~=14 and #values~=#fields) or state.cleared>30 or not gear.armor[state.armor] or not gear.weapons[state.weapon] or state.charm>6 then
-    return {cleared=0,xp=0,gold=0,weapon=1,armor=5,charm=0,edge=0,vigor=0,score=0,crit=0,haste=0,drain=0,best=0,hunts=0,mount=1,onFoot=0}
-  end
-  return state
-end
-local function sound(name)
-  local s=sounds[name]
-  if s then s:stop() s:play() end
-end
-local function audio()
-  if not love.audio then return end
-  for name,v in pairs({swing={300,40,.1},hit={174,50,.12},hurt={97,29,.3},loot={660,1320,.18},
-      guard={740,460,.09},parry={980,1750,.25},heavy={145,26,.25},warning={93,370,.65},
-      fall={250,45,.21},crash={155,30,.48},
-      power={150,930,.22},select={385,518,.08},won={392,1176,.72},lost={230,45,.86}}) do
-    local n=floor(22050*v[3])
-    local data=love.sound.newSoundData(n,22050,16,1)
-    local phase=0
-    for i=0,n-1 do
-      local u=i/n
-      phase=phase+(v[1]+u*(v[2]-v[1]))/22050
-      local a=math.sin(phase*math.pi*2)
-      if name=='swing' or name=='hit' or name=='fall' or name=='crash' then a=a*.4+math.random()-.5 end
-      data:setSample(i,.24*a*(1-u))
-    end
-    sounds[name]=love.audio.newSource(data)
-  end
-end
-function love.load()
-  art.load()
-  canvas=g.newCanvas(400,225)
-  love.mouse.setVisible(false)
-  audio()
-  p=loadProgress()
-  stage=min(30,p.cleared+1)
-  pad=love.joystick.getJoysticks()[1]
-end
-local function down(k,button)
-  return love.keyboard.isDown(k) or pad and pad:isConnected() and pad:isGamepadDown(button)
-end
+-- Thornkeep: an open realm seen from above. This file holds input, the camera and the screens.
+local g=love.graphics
+local fs=love.filesystem
+local D,X,World=require 'defs',require 'data',require 'world'
+local R,G,M,H,A,U
+local floor,min,max,abs,sin=math.floor,math.min,math.max,math.abs,math.sin
+local LAND=D.LAND
+local mode='title'
+local canvas,zoom,ox,oy=nil,1,0,0
+local pad
+local held,repeatT={},0
+local ways={'up','down','left','right'}
+local clock,stale,wake=0,true,2
+local title={sel=1}
+local creation
+
+-- Input --------------------------------------------------------------------
+local keymap={z='a',x='b',s='x',c='y',a='l1',d='r1',q='l2',e='r2',p='start',['return']='start',tab='back',up='up',down='down',left='left',right='right',space='a'}
+local padmap={a='a',b='b',x='x',y='y',leftshoulder='l1',rightshoulder='r1',start='start',back='back',dpup='up',dpdown='down',dpleft='left',dpright='right'}
+local function connected() return pad and pad:isConnected() and pad:isGamepad() end
 local function axes()
-  local x=(down('right','dpright') and 1 or 0)-(down('left','dpleft') and 1 or 0)
-  local y=(down('down','dpdown') and 1 or 0)-(down('up','dpup') and 1 or 0)
-  if x==0 and y==0 and pad and pad:isConnected() and pad:isGamepad() then
-    local function axis(name)
-      local value=pad:getGamepadAxis(name)
-      return value>.35 and 1 or value<-.35 and -1 or 0
+  local k=love.keyboard.isDown
+  local x=(k('right') and 1 or 0)-(k('left') and 1 or 0)
+  local y=(k('down') and 1 or 0)-(k('up') and 1 or 0)
+  if connected() then
+    if x==0 and y==0 then
+      x=(pad:isGamepadDown('dpright') and 1 or 0)-(pad:isGamepadDown('dpleft') and 1 or 0)
+      y=(pad:isGamepadDown('dpdown') and 1 or 0)-(pad:isGamepadDown('dpup') and 1 or 0)
+      -- A diagonal on the D-pad follows the tiles, which are twice as wide as they are high.
+      if x~=0 and y~=0 then return x,y*.5 end
+      if x==0 and y==0 then local a,b=pad:getGamepadAxis('leftx'),pad:getGamepadAxis('lefty') if a*a+b*b>.1 then return a,b end end
     end
-    x,y=axis('leftx'),axis('lefty')
   end
+  if x~=0 and y~=0 then y=y*.5 end
   return x,y
 end
-local function start(endless)
-  if endless then hunt=nil end
-  b=B.new(p,stage,sound,endless,hunt)
-  mode='battle'
-  notice=nil
+local function playing() return mode=='play' end
+local function setScreen()
+  local w,h=g.getDimensions()
+  zoom=max(1,min(floor(h/240),floor(w/320)))
+  -- A new window mode reloads the atlas file, so draw the hero into it again.
+  if G.hero then G.hero.dirty=true end
+  -- A very wide window needs a larger zoom to limit the work for one frame.
+  while floor(w/zoom)>640 do zoom=zoom+1 end
+  local vw,vh=floor(w/zoom),floor(h/zoom)
+  ox,oy=floor((w-vw*zoom)/2),floor((h-vh*zoom)/2)
+  if canvas and canvas:getWidth()==vw and canvas:getHeight()==vh then return end
+  if canvas then canvas:release() end
+  canvas=g.newCanvas(vw,vh)
+  canvas:setFilter('nearest','nearest')
+  R.resize(vw,vh)
+  U.w,U.h=vw,vh
+  stale=true
 end
-local function unlock(t,i)
-  if t==5 then return gear.mounts[i].stage end
-  if t==1 then return max(0,i-4) end
-  if t==2 then return i==6 and 25 or 0 end
-  if t==3 then return i*5 end
-  return 0
+
+-- Scene ---------------------------------------------------------------------
+local list,count={},0
+local scene={list=list,particles={},lights={},ambient={1,1,1},time=0,lampPower=0,count=0}
+local extra,extras={},0
+local cam={x=0,y=0}
+local function push(e) count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y end
+local function temp()
+  extras=extras+1
+  local e=extra[extras]
+  if not e then e={} extra[extras]=e else for k in pairs(e) do e[k]=nil end end
+  return e
 end
-local function forge(i)
-  local k=i==1 and 'edge' or 'vigor'
-  return k,55+p[k]*25
-end
-local function equip()
-  if unlock(tab,item)>p.cleared then notify('CLEAR BATTLE '..unlock(tab,item)..' FIRST') return end
-  if tab==4 then
-    local k,cost=forge(item)
-    if p[k]>=12 then notify('MAXIMUM RANK') return end
-    if p.gold<cost then notify('NEED '..(cost-p.gold)..' MORE GOLD') return end
-    p.gold,p[k]=p.gold-cost,p[k]+1
-  else
-    p[slots[tab]]=item
-    if tab==5 then p.onFoot=0 end
+local lamps,lampCount={},0
+local function lamp(x,y,z,l) lampCount=lampCount+1 local q=lamps[lampCount] or {} lamps[lampCount]=q q.x,q.y,q.z,q.l=x,y,z,l scene.lights[lampCount]=q end
+local bolts={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
+local glow,lantern,fireglow={255,214,160,50},{255,226,170,118},{255,120,50,60}
+local deepglow={255,220,176,100}
+local red,yellow,mark={255,90,90},{255,220,90},{160,220,110}
+local function sortList()
+  -- The order changes little between two frames, so an insertion sort is quick.
+  for i=2,count do
+    local e=list[i]
+    local d=e.depth
+    local j=i-1
+    while j>0 and list[j].depth>d do list[j+1]=list[j] j=j-1 end
+    list[j+1]=e
   end
-  sound('loot')
-  save()
 end
-local function input(k)
-  if k=='escape' or k=='return' and love.keyboard.isDown('rshift') then love.event.quit() return end
-  local go=k=='z' or k=='x' or k=='return'
-  local dx=k=='left' and -1 or k=='right' and 1 or 0
-  local dy=k=='up' and -1 or k=='down' and 1 or 0
-  if mode=='won' and b.finish>0 then return end
-  if mode=='battle' then
-    if k=='p' or k=='return' then mode='pause'
-    elseif k=='m' and b.roll<=0 then
-      p.onFoot=1-p.onFoot
-      b.h.mount=p.onFoot==0 and p.mount or nil
-      sound('select')
-      save()
-    else b:action(k,axes()) end
+local function visible(e) local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy return abs(x)<R.w/2+60 and abs(y)<R.h/2+110 end
+local cold,briar,hot,float={120,200,255},{120,200,90},{255,90,50},{255,80,70}
+local function buildScene(dt)
+  local h=G.hero
+  count,extras,lampCount=0,0,0
+  local ids=R.sprites
+  local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
+  if G.jump then cam.x,cam.y,G.jump=wantX,wantY,nil end
+  local k=min(1,dt*9)
+  cam.x,cam.y=cam.x+(wantX-cam.x)*k,cam.y+(wantY-cam.y)*k
+  scene.x,scene.y,scene.time=h.x,h.y,G.time
+  local shake=G.shake*G.shake*6
+  scene.camx,scene.camy=cam.x+sin(G.time*61)*shake,cam.y+sin(G.time*47)*shake
+  local sx,sy=floor(R.w/2-scene.camx),floor(R.h/2-scene.camy)
+  local here=World.at(h.x,h.y)
+  scene.inside=World.build[here]
+  if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
+  h.lift=h.boat and 3 or h.mount and 0 or 0
+  h.shadow=h.boat and nil or h.mount and 3 or 2
+  if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) h.frame=h.casting and 6 or 1 end
+  push(h)
+  scene.hero=(not h.boat and scene.inside==0) and h or nil
+  local target,focus=G.target,G.focus
+  for _,m in ipairs(G.mobs) do
+    if visible(m) then
+      -- A person inside a closed building stays out of sight.
+      local b=World.build[World.at(m.x,m.y)]
+      if b==0 or b==scene.inside then
+        m.ring=m==target and red or focus and focus.mob==m and yellow or nil
+        m.bar=m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
+        push(m)
+        if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
+      end
+    end
+  end
+  for _,b in ipairs(G.bodies) do
+    if not b.hidden and visible(b) then
+      if b.icon then b.sprite,b.scale=ids[b.icon],.7 elseif b.thing then b.sprite=ids[b.thing] end
+      b.ring=focus and focus.body==b and yellow or nil
+      b.depth2=b.x+b.y-.3
+      push(b)
+    end
+  end
+  for _,s in ipairs(G.shots) do s.sprite2=s.sprite local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=s.x,s.y,s.z,ids[s.sprite],1 if s.sprite=='arrow' then e.flip=(s.dx-s.dy)<0 end e.z,e.lift=World.z(s.x,s.y),14 push(e) if s.light then lamp(s.x,s.y,s.z,s.light) end end
+  for _,b in ipairs(G.boats) do if visible(b) then local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=b.x,b.y,World.z(b.x,b.y)+sin(G.time*2),ids.boat,3 push(e) end end
+  for _,z in ipairs(G.zones) do
+    local e=temp()
+    local u=1-z.t/z.delay
+    e.x,e.y,e.z,e.sprite,e.scale,e.alpha,e.depth2=z.x,z.y,World.z(z.x,z.y),ids.diamond,z.r*2,floor(70+90*u),z.x+z.y-2
+    e.tint=z.kind=='frost' and cold or z.kind=='thorns' and briar or hot
+    push(e)
+  end
+  if focus and not focus.mob and not focus.body and focus.kind~='fish' and focus.x then local e=temp() e.x,e.y,e.z,e.sprite,e.tint,e.depth2=focus.x,focus.y,World.z(focus.x,focus.y),ids.cursor,mark,focus.x+focus.y-1.2 push(e) end
+  if h.fishing then local f=h.fishing local e=temp() e.x,e.y,e.z,e.sprite,e.scale,e.tint=f.x,f.y,World.z(f.x,f.y)+(f.wait and sin(G.time*4) or -2),ids.white,.8,float push(e) end
+  if G.placing then
+    local p=X.houses[G.placing.plan]
+    local x0,y0=M.siteFor(G.placing.plan)
+    local ok=M.canBuild(G.placing.plan,x0,y0)
+    for y=y0,y0+p.h-1 do for x=x0,x0+p.w-1 do if x==x0 or y==y0 or x==x0+p.w-1 or y==y0+p.h-1 then local e=temp() e.x,e.y,e.z,e.sprite,e.alpha,e.tint=x+.5,y+.5,World.z(x+.5,y+.5),ids.diamond,150,ok and mark or red push(e) end end end
+  end
+  sortList()
+  for i=count+1,#list do list[i]=nil end
+  scene.count=count
+  G.ambient(scene.ambient)
+  local am=scene.ambient
+  local day=(am[1]+am[2]+am[3])/3
+  scene.lampPower=max(0,min(.95,(.76-day)*2.2))
+  local own=(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow
+  if day<.68 or own==lantern then lamp(h.x,h.y,h.z+8,own) end
+  for i=lampCount+1,#scene.lights do scene.lights[i]=nil end
+  scene.particles=G.particles
+  scene.grey=h.shade and 1 or 0
+  local w=G.weather
+  scene.weather=h.y<LAND and scene.inside==0 and w.power>0 and w.show or nil
+  scene.weatherPower=w.power
+  scene.fade=scene.fade or {}
+  scene.fade.o,scene.fade.x=floor(h.x+h.y),floor((h.x-h.y)*16)+sx
+end
+local function render()
+  R.lights(scene)
+  g.setCanvas(canvas)
+  g.clear(.05,.04,.08)
+  R.draw(scene)
+  R.shade(scene)
+  g.setCanvas()
+  stale=false
+end
+
+-- Screens ---------------------------------------------------------------------
+local crowd={}
+local function buildTitle()
+  G.hero=nil
+  U.stack={}
+  crowd={}
+  for _,p in ipairs(World.places.people) do if p.town==1 and World.build[World.at(p.x,p.y)]==0 then crowd[#crowd+1]={x=p.x,y=p.y,z=World.z(p.x,p.y),look=R.look(p.look),dir=(#crowd*3)%8,frame=1,shadow=2,depth=p.x+p.y} end end
+  table.sort(crowd,function(a,b) return a.depth<b.depth end)
+  title.save=M.load()
+  title.items=title.save and {'Continue','New realm','Quit'} or {'New realm','Quit'}
+  title.sel,title.sure=1,nil
+  mode='title'
+end
+local function titleScene()
+  local t=clock
+  local x,y=264+sin(t*.05)*7,263+sin(t*.037)*6
+  scene.x,scene.y,scene.time,scene.camx,scene.camy=x,y,t,(x-y)*16,(x+y)*8-World.z(x,y)-10
+  scene.list,scene.count,scene.hero,scene.inside,scene.fade,scene.weather=crowd,#crowd,nil,0,nil,nil
+  scene.particles,scene.lights={},{}
+  scene.ambient={.62,.52,.66} scene.lampPower=.8 scene.grey=0
+end
+local names={'Alva','Bryn','Corin','Dagny','Eskil','Freya','Gorm','Hedda','Ivar','Juna','Kaia','Leif','Mira','Njord','Oda','Perrin','Runa','Sten','Tove','Ulf','Vera','Ylva'}
+local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'shirt','Clothes'},{'begin','Begin the journey'}}
+local function newCreation()
+  creation={sel=1,name=love.math.random(#names),calling=1,skin=love.math.random(4),cut=love.math.random(2),hair=love.math.random(4),shirt=love.math.random(6)}
+  fields[3][3],fields[4][3],fields[5][3],fields[6][3]=#H.skins,#H.cuts,#H.hairs,#H.shirts
+  mode='create'
+end
+local function dress()
+  local c=X.callings[creation.calling]
+  local gear={}
+  for _,id in ipairs(c.gear) do gear[X.items[id].slot]={id=id,mat='iron',n=1} end
+  H.preview({style=creation,gear=gear},1)
+  creation.fresh=true
+end
+local function begin()
+  scene.list=list
+  World.timed={}
+  U.forget()
+  H.now(G.hero)
+  G.sound('rank')
+  mode='play'
+  G.jump=true
+  stale=true
+end
+local function resetWorld()
+  -- Read the map again so that houses and felled trees of another realm go away.
+  local b=World.places.buildings
+  while #b>(World.stock or #b) do b[#b]=nil end
+  for k in pairs(World.lights) do World.lights[k]=nil end
+  World.timed={}
+  World.load(fs.read('world.bin'))
+  for _,s in ipairs(World.places.spawns) do s.alive,s.ready=nil,nil end
+  for _,p in ipairs(World.places.people) do p.back,p.stock,p.stockDay,p.asked=nil,nil,nil,nil end
+  require('ffi').fill(World.seen,D.W*(D.H-LAND))
+end
+local dirtyWorld=false
+local function start(save)
+  if dirtyWorld then resetWorld() end
+  dirtyWorld=true
+  if save then M.unpack(save) else
+    G.new(creation.calling,{name=names[creation.name],skin=creation.skin,cut=creation.cut,hair=creation.hair,shirt=creation.shirt})
+    G.say('Press '..U.key('a')..' to act and '..U.key('start')..' for the menu.','9cde66')
+    M.save()
+  end
+  begin()
+end
+
+-- Button presses -----------------------------------------------------------------
+local function press(b)
+  wake=2
+  if mode=='title' then
+    local n=#title.items
+    if b=='up' then title.sel=(title.sel-2)%n+1 title.sure=nil G.sound('move') elseif b=='down' then title.sel=title.sel%n+1 title.sure=nil G.sound('move')
+    elseif b=='a' or b=='start' or b=='b' then
+      local k=title.items[title.sel]
+      G.sound('select')
+      if k=='Continue' then start(title.save) elseif k=='Quit' then love.event.quit()
+      elseif title.save and not title.sure then title.sure=true
+      else newCreation() dress() end
+    end
+    return
+  elseif mode=='create' then
+    local c=creation
+    local f=fields[c.sel]
+    if b=='up' then c.sel=(c.sel-2)%#fields+1 G.sound('move') elseif b=='down' then c.sel=c.sel%#fields+1 G.sound('move')
+    elseif b=='left' or b=='right' then if f[3] then c[f[1]]=(c[f[1]]-1+(b=='left' and -1 or 1))%f[3]+1 G.sound('move') dress() end
+    elseif b=='a' or b=='start' then if f[1]=='begin' or b=='start' then start() else c.sel=c.sel+1 G.sound('move') end
+    elseif b=='b' then buildTitle() G.sound('move') end
     return
   end
-  sound('select')
-  if mode=='title' and go then mode='camp'
-  elseif mode=='camp' then
-    if dx~=0 then
-      if hunt then hunt=nil else stage=max(1,min(30,stage+dx)) end
-    elseif dy~=0 then
-      local branch=dy<0 and 1 or 2
-      if hunt==branch then hunt=nil else hunt=branch end
-    end
-    if k=='x' then mode,tab,item='gear',1,p.weapon
-    elseif k=='s' then mode='help'
-    elseif go and atlas.locked(p,stage,hunt) then
-      notify('CLEAR BATTLE '..(p.cleared+1)..' FIRST')
-    elseif k=='c' and p.cleared>=5 and stage<=p.cleared+1 then start(true)
-    elseif go then start() end
-  elseif mode=='gear' then
-    if dx~=0 then
-      tab=(tab-1+dx)%#tabs+1
-      item=max(1,p[slots[tab]] or 1)
-    end
-    item=(item-1+dy)%sizes[tab]+1
-    if k=='x' then mode='camp' notice=nil elseif go then equip() end
-  elseif mode=='help' and (go or k=='s') then mode='camp'
-  elseif mode=='pause' then
-    if k=='x' then mode='camp' elseif go or k=='p' then mode='battle' end
-  elseif mode=='lost' then
-    if go then start(b.endless) elseif k=='s' then mode='camp' end
-  elseif mode=='won' and go then
-    if b.ring then
-      if k=='x' then p.gold=p.gold+b.ring.price
-      else p.crit,p.haste,p.drain=b.ring.crit,b.ring.haste,b.ring.drain end
-      save()
-    end
-    mode=stage==30 and not hunt and 'ending' or 'camp'
-    if hunt then hunt=nil else stage=min(30,stage+1) end
-  elseif mode=='ending' and go then mode='camp' end
+  if U.top() then U.press(b) if not U.top() then stale=true end return end
+  local h=G.hero
+  if G.placing then
+    if b=='a' then local p=G.placing if M.build(p.item,p.plan,M.siteFor(p.plan)) then G.placing=nil end elseif b=='b' then G.placing=nil end
+    if b=='a' or b=='b' then return end
+  end
+  if b=='a' then M.act()
+  elseif b=='b' then if h.fishing then h.fishing=nil else G.dodge() end
+  elseif b=='x' then G.cast()
+  elseif b=='y' then M.quick()
+  elseif b=='l1' then M.nextSpell() G.sound('move')
+  elseif b=='r1' then M.nextQuick() G.sound('move')
+  elseif b=='l2' then if h.mount or h.shade or h.boat then G.sound('deny') else h.sneak=not h.sneak or nil G.sound('move') end
+  elseif b=='r2' then G.ride()
+  elseif b=='start' then U.open('menu')
+  elseif b=='back' then U.open('map') end
 end
-function love.keypressed(k,_,repeatKey)
-  art.gamepad=false
-  if not repeatKey then input(k) end
+local function down(b,repeated)
+  if repeated and (not U.top() and mode=='play') then return end
+  held[b]=true
+  repeatT=.36
+  press(b)
 end
-local buttons={a='z',b='x',x='s',y='c',leftshoulder='d',rightshoulder='m',start='return',dpup='up',dpdown='down',dpleft='left',dpright='right'}
-function love.gamepadpressed(j,key)
+function love.keypressed(k,_,repeated)
+  if k=='escape' or k=='return' and love.keyboard.isDown('rshift') then love.event.quit() return end
+  if repeated then return end
+  U.pad=false
+  if keymap[k] then down(keymap[k]) end
+end
+function love.keyreleased(k) if keymap[k] then held[keymap[k]]=nil end end
+function love.gamepadpressed(j,b)
   pad=j
-  art.gamepad=true
-  if j:isGamepadDown('back') and j:isGamepadDown('start') then love.event.quit()
-  elseif buttons[key] then input(buttons[key]) end
+  U.pad=true
+  if j:isGamepadDown('back') and j:isGamepadDown('start') then love.event.quit() return end
+  if padmap[b] then down(padmap[b]) end
 end
-function love.focus(focused)
-  if not focused and mode=='battle' then mode='pause' end
-end
-local function reward()
-  local first=stage>p.cleared
-  b.reward=''
-  if hunt then
-    if not atlas.done(p,b.r,hunt) then
-      p.hunts=p.hunts+atlas.bit(b.r,hunt)
-      b.gold=b.gold+100
-      b.reward='BOUNTY PAID'
-    end
-  elseif first then
-    p.cleared=stage
-    b.gold=b.gold+30+stage*2
-    if stage<=20 then b.reward='NEW: '..gear.weapons[stage+4][1] end
-    if stage%5==0 then b.reward=b.reward..' + '..gear.charms[stage/5]:match('%a+') end
-    if stage==25 then b.reward='DRAGON SCALE'..b.reward end
-    for _,mount in ipairs(gear.mounts) do
-      if mount.stage==stage then b.newMount=mount.name end
-    end
+function love.gamepadreleased(_,b) if padmap[b] then held[padmap[b]]=nil end end
+function love.gamepadaxis(j,axis,v)
+  local b=axis=='triggerleft' and 'l2' or axis=='triggerright' and 'r2'
+  if b then if v>.5 and not held[b] then pad,U.pad=j,true down(b) elseif v<.3 then held[b]=nil end return end
+  -- The stick also moves through the menus.
+  if (axis=='leftx' or axis=='lefty') and (mode~='play' or U.top()) then
+    local neg,pos=axis=='leftx' and 'left' or 'up',axis=='leftx' and 'right' or 'down'
+    if v>.6 then if not held[pos] then pad,U.pad=j,true down(pos) end elseif v<-.6 then if not held[neg] then pad,U.pad=j,true down(neg) end elseif abs(v)<.35 then held[neg],held[pos]=nil,nil end
   end
-  p.gold,p.xp=p.gold+b.gold,p.xp+b.xp
-  p.score=p.score+b.kills*100+b.h.hp*5+stage*25
-  if hunt or b.m==3 or b.m==5 then
-    local rank=b.r+(b.m==5 and 2 or 0)
-    local crit=math.random(0,rank*2)
-    local drain=math.random(0,floor((rank*2-crit)/3))
-    b.ring={crit=crit,drain=drain,haste=rank*2-crit-drain*3,price=rank*18}
-  end
-  save(b.ring and b.ring.price)
 end
+function love.joystickadded(j) if j:isGamepad() then pad=j U.pad=true end end
+
+-- Loop ------------------------------------------------------------------------------
+function love.load()
+  R=require 'render'
+  R.load()
+  World.load(fs.read('world.bin'))
+  World.stock=#World.places.buildings
+  R.prepare()
+  G,M,H,A,U=require 'game',require 'deeds',require 'hero',require 'audio',require 'ui'
+  G.look=R.look
+  G.open=function(name,arg,...) if arg and name=='waystones' then return U.open(name,arg) end return U.open(name,arg,...) end
+  G.sound=function(name,e)
+    local v=1
+    if e and G.hero then v=1-G.dist(e,G.hero)/14 if v<=.05 then return end end
+    A.play(name,v)
+  end
+  U.audio=A
+  A.start()
+  U.toTitle=buildTitle
+  U.saveOptions=function() fs.write('options.txt',A.volume..' '..A.music..' '..(U.slow and 30 or 60)) end
+  local a,b,c=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*)')
+  if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' end
+  U.load()
+  love.mouse.setVisible(false)
+  pad=love.joystick.getJoysticks()[1]
+  U.pad=connected() or false
+  setScreen()
+  buildTitle()
+  -- Free the decoded pictures and the raw map.
+  collectgarbage() collectgarbage()
+end
+function love.resize() setScreen() end
+function love.focus(on)
+  -- The realm waits when the player looks at another window.
+  if not on and mode=='play' and not U.top() then U.open('menu',7) end
+end
+-- Choose the swap interval for the display. The low rate halves the work.
+local interval=1/60
+local function pace()
+  local _,_,flags=love.window.getMode()
+  local rate=flags.refreshrate and flags.refreshrate>0 and flags.refreshrate or 60
+  local n=max(1,floor(rate/(U.slow and 30 or 60)+.1))
+  if flags.vsync~=n and flags.vsync~=0 then love.window.setVSync(n) end
+  interval=n/rate
+end
+local rested=0
+function love.run()
+  love.load()
+  pace()
+  U.pace=pace
+  love.timer.step()
+  return function()
+    love.event.pump()
+    for name,a,b,c,d,e,f in love.event.poll() do
+      if name=='quit' and not (love.quit and love.quit()) then return a or 0 end
+      if love.handlers[name] then love.handlers[name](a,b,c,d,e,f) end
+      if name~='joystickaxis' and name~='gamepadaxis' and name~='mousemoved' then wake=2 end
+    end
+    local started=love.timer.getTime()
+    local dt=love.timer.step()
+    rested=rested+dt
+    love.update(dt)
+    -- A menu keeps its last picture until something changes.
+    local w=mode=='play' and U.top()
+    local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or mode=='create' and .5 or 0
+    if love.graphics.isActive() and (wake>0 or rested>=pause-.004) then
+      wake,rested=max(0,wake-1),0
+      g.origin() g.clear(0,0,0) love.draw() g.present()
+      local left=interval*.96-(love.timer.getTime()-started)
+      if left>.001 then love.timer.sleep(left) end
+    else love.timer.sleep(.025) end
+  end
+end
+function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop() end
 function love.update(dt)
+  dt=min(dt,.05)
   clock=clock+dt
-  if mode~='pause' then music(dt,mode=='battle',math.ceil(stage/5)) end
-  if notice and clock>=untilTime then notice=nil end
-  if mode=='won' and b.finish>0 then
-    dt=min(dt,.1)
-    b:animate(dt)
-    b.h.swing=b.h.swing-dt
-    b.h.flash=b.h.flash-dt
-    b.roll=max(0,b.roll-dt)
-    if b.finish==0 then sound('won') end
+  A.collect()
+  local w=U.top()
+  -- A held direction repeats in menus.
+  if mode~='play' or w then
+    repeatT=repeatT-dt
+    if repeatT<=0 then repeatT=.09 for i=1,4 do local b=ways[i] if held[b] then press(b) wake=1 break end end end
   end
-  if mode~='battle' then return end
-  local dx,dy=axes()
-  dt=min(dt,.1)
-  while dt>0 do
-    local step=min(dt,1/60)
-    b:update(step,dx,dy,down('z','a'),down('s','x'))
-    dt=dt-step
-    if b.done then
-      mode=b.done
-      if mode=='won' then reward() end
-      if b.endless then
-        p.best=max(p.best,b.kills)
-        p.gold=p.gold+b.gold
-        p.xp=p.xp+b.xp
-        save()
-      end
-      if mode~='won' or b.finish==0 then sound(mode) end
-      break
-    end
-  end
-end
-
-local function panel(x,y,w,h)
-  box(ink,x-2,y-2,w+4,h+5)
-  box('a87556',x,y,w,h)
-  box('ffe39a',x,y,w,1)
-  box('33254b',x+1,y+1,w-2,h-2)
-  box('211938',x+3,y+3,w-6,h-6)
-  for _,i in ipairs({x,x+w-3}) do for _,j in ipairs({y,y+h-3}) do box(gold,i,j,3,3) end end
-end
-local function bar(x,y,w,h,f,c)
-  box(ink,x-2,y-2,w+4,h+4)
-  box('513356',x,y,w,h)
-  local n=floor(w*max(0,min(1,f)))
-  box(c,x,y,n,h) box(white,x,y,n,1,.66)
-end
-local function model(x,y,z,w,a)
-  art.knight({hero=true,x=x,y=y,weapon=w or p.weapon,armor=a or p.armor,dir=1},clock,z)
-end
-local function title()
-  text('THORNKEEP',200,9,gold,5)
-  text('THE SIX STOLEN SEALS',200,51,white,1)
-  for i=-2,2 do model(190+i*67,181-math.abs(i)*6,3-math.abs(i)*.6,({3,6,1,7,2})[i+3],({1,4,5,3,2})[i+3]) end
-  panel(92,192,216,22)
-  text(p.cleared>0 and 'Z / X    CONTINUE CAMPAIGN' or 'Z / X    START CAMPAIGN',200,199,ice)
-end
-local function camp()
-  atlas.draw(stage,hunt,p,clock)
-end
-local function ringStats(r)
-  return 'CRIT '..r.crit..'  HASTE '..r.haste..'  DRAIN '..r.drain
-end
-local function armory()
-  panel(12,11,376,201)
-  for i,name in ipairs(tabs) do text(name,52+(i-1)*74,22,i==tab and gold or 'ab91ba') end
-  local a=gear.armor[tab==2 and item or p.armor]
-  local w=gear.weapons[tab==1 and item or p.weapon]
-  if tab==5 then
-    art.knight({hero=true,x=78,y=151,weapon=p.weapon,armor=p.armor,dir=1,mount=item,walk=true},clock,2)
-  else model(80,151,2.5,tab==1 and item or p.weapon,tab==2 and item or p.armor) end
-  text('GOLD '..p.gold,82,164,gold)
-  text('UP/DOWN   '..item..'/'..sizes[tab],267,47,ice)
-  local lines
-  if tab==1 then
-    lines={w[1],'POWER '..w[3]..'   REACH '..w[5],string.format('%.2F SEC PER HIT',w[4]),gear.moves[w[6]],gear.effects[w[6]]}
-  elseif tab==2 then lines={a[1],'BLOCK '..a[2]..' PCT','SPEED '..a[3]}
-  elseif tab==3 then lines={gear.charms[item]:match('%a+'),gear.charms[item]:match(': (.+)'), 'ONE CHARM AT A TIME','WORN RING',ringStats(p)}
-  elseif tab==5 then
-    local mount=gear.mounts[item]
-    lines={mount.name,'+'..mount.speed..' PCT SPEED',mount.skill..'   '..mount.cooldown..' SEC',mount.effect,'M / RB   MOUNT OR DISMOUNT'}
-  else
-    local k,cost=forge(item)
-    lines={item==1 and 'EDGE' or 'VIGOR','RANK '..p[k]..'/12',item==1 and '+12 PCT BASE DAMAGE' or '+12 MAX HEALTH',p[k]==12 and 'MAX' or cost..' GOLD','ALL LOADOUTS'}
-  end
-  for i,s in ipairs(lines) do text(s,266,68+(i-1)*19,i==1 and gold or i==4 and ice or white,i==1 and #s<17 and 2 or 1) end
-  local req=unlock(tab,item)
-  local equipped=p[slots[tab]]==item and (tab~=5 or p.onFoot==0)
-  text(req>p.cleared and 'CLEAR BATTLE '..req or equipped and 'EQUIPPED' or tab==4 and 'Z UPGRADE' or 'Z EQUIP',266,170,ice)
-  text('LEFT/RIGHT CATEGORY     X RETURN',200,194)
-end
-local function guide()
-  panel(25,14,350,196)
-  text('FIELD GUIDE',200,26,gold,2)
-  for i,s in ipairs({'ARROWS OR D-PAD   MOVE AND CHANGE LANES','Z / A   HOLD TO ATTACK THE NEAREST FOE',
-    'X / B   CHARGE OR ROLL ON FOOT','S / PAD X   SPECIAL COSTS 50 FOCUS','C / PAD Y   DRINK A RED POTION',
-    'P / START   PAUSE OR RETREAT','M / RB   MOUNT OR DISMOUNT','D / LB   PARRY JUST BEFORE IMPACT',
-    'PARRY SHOTS TO REFLECT THEM. DODGE FIRE.', 'HIT THREE TIMES FOR A HEAVY MELEE STRIKE.',
-    'TAKE THE CHEST OR VISIT THE SHRINE.'}) do text(s,200,39+i*13,i<=8 and white or ice) end
-  text('Z / X   RETURN',200,193,gold)
-end
-
-local function potion(x,y)
-  box(ink,x-5,y-9,11,10) box(ink,x-3,y-13,7,5) box(gold,x-2,y-12,5,2)
-  box(red,x-3,y-7,7,6) box(white,x-3,y-7,2,3)
-end
-local function crossroads(f)
-  local x=f.x
-  box(ink,x-13,137,26,18) box('9a432e',x-11,139,22,14)
-  box(gold,x-11,140,22,2) box(gold,x-11,145,22,1)
-  for i=-9,9,18 do box('ffd053',x+i-1,139,2,14) end
-  box(ink,x-3,143,6,7) box(gold,x-2,144,4,5)
-  box(ink,x-13,198,26,5) box('9890bf',x-11,199,22,2)
-  box(ink,x-9,185,18,13) box('6f6a94',x-7,187,14,11)
-  box(ice,x-1,188,2,9) box(ice,x-4,190,8,2)
-  for i=-6,6 do
-    local w=6-math.abs(i)
-    box(ink,x-w-2,174+i+math.sin(b.time*4)*2,2*w+4,1)
-    box(ice,x-w,174+i+math.sin(b.time*4)*2,2*w+1,1)
-  end
-  text('+'..f.price..'G',x,124,gold) text('HEAL',x,205,ice)
-end
-local fragments={Slime='95f153',Skeleton='fff6cf',Golem='b5abd9',Lich='a284ff',Daemon='ff6145',Drake='ff9535'}
-local function falling(f,cam)
-  local e=f.v
-  local u=1-f.t/f.max
-  local fly=min(1,u/.62)
-  local travel=e.kind=='Slime' and 0 or e.boss and 12 or 27
-  local x=max(cam+15,min(cam+385,f.x+e.fallDir*travel*fly*(2-fly)))
-  if u<.64 then
-    g.push() g.translate(floor(x-f.x),0)
-    monster(e,b.time,u)
-    g.pop()
-  end
-  if u>.5 then
-    local age=(u-.5)*2
-    local color=fragments[e.kind] or 'f3c08c'
-    for i=1,e.boss and 23 or 12 do
-      local vx=math.cos(i*2.4)*(16+i%5*4)*age
-      local vy=(8+i%7*4)*4*age*(1-age)
-      local size=math.ceil(3*(1-age))
-      box(i%4==0 and white or color,x+vx,f.y-5-vy,size,size,1-age*age)
-    end
-  end
-  if u>.22 then
-    local age=(u-.22)/.78
-    local y=f.y-8-32*4*age*(1-age)
-    local w=1+floor(2*math.abs(math.cos(age*10)))
-    box(ink,x-w-1,y-5,2*w+3,10) box(gold,x-w,y-4,2*w+1,8)
-    box(white,x-w,y-3,1,4)
-  end
-end
-local function field()
-  local h=b.h
-  h.roll=b.roll
-  h.parry=b.parry
-  local cam=floor(b.cam)
-  g.push() g.translate(-cam,0)
-  for _,f in ipairs(b.fx) do if f.kind=='fall' then falling(f,cam) end end
-  if b.fork and not b.fork.taken then crossroads(b.fork) end
-  for _,a in ipairs(b.hazards) do
-    box(red,a.x-a.w,a.y-a.h,2*a.w,2*a.h,.45)
-    for i=-1,1,2 do box(gold,a.x-a.w,a.y+i*a.h,2*a.w,1) end
-    text('!',a.x,a.y-7,a.t<.4 and red or gold,2)
-  end
-  if b.crystal then
-    local c=b.crystal
-    for i=-16,16 do
-      local w=10-floor(math.abs(i)*.58)
-      box(ink,c.x-w-2,c.y-21+i,w*2+5,1) box('2472df',c.x-w,c.y-21+i,w*2,1) box(ice,c.x-w,c.y-21+i,w,1)
-    end
-    bar(177,135,46,4,c.hp/c.max,ice)
-  end
-  for _,d in ipairs(b.drops) do potion(d.x,d.y) end
-  local actors,warnings={},{}
-  for _,e in ipairs(b.foes) do
-    actors[#actors+1]=e
-    if e.cast then
-      local y=e.cast.y
-      box(red,cam,y-22,400,44,.3+.13*math.sin(b.time*16))
-      for side=-1,1,2 do
-        box(gold,cam,y+side*22,400,2)
-        local edge=22*e.cast.left/1.8
-        box(red,cam,y+side*edge,400,2)
-      end
-    elseif e.wind and e.charge then
-      box(red,math.min(e.x,e.x+110*e.dir),e.y-11,110,22,.45)
-    elseif e.wind and (e.kind=='Ogre' or e.kind=='Golem') then
-      tint(red,.42) g.ellipse('fill',e.x,e.y,67,28)
-      tint(gold) g.ellipse('line',e.x,e.y,67,28)
-    elseif e.wind and gear.weapons[e.weapon][5]>100 then
-      for i=10,gear.weapons[e.weapon][5],9 do
-        local y=e.y+i*e.aim/147
-        if y>=138 and y<=210 then box(red,e.x+i*e.dir,y,4,2,.8) end
-      end
-    elseif e.wind then
-      local reach=gear.weapons[e.weapon][5]+6
-      box(red,math.min(e.x,e.x+reach*e.dir),e.y-16,reach,32,.28)
-    end
-  end
-  table.sort(actors,function(a,c) return a.y<c.y end)
-  actors[#actors+1]=h
-  for _,e in ipairs(actors) do
-    if e.hero then
-      art.knight(h,b.time)
-      local cue=b.parry>0 and 'GUARD' or b.counter>0 and 'COUNTER' or b.slow>0 and 'WEB' or 'P1'
-      text(cue,e.x,e.y-(e.mount and 68 or 51),b.counter>0 and gold or ice)
-      if b.parry>0 then
-        tint(ice,.2) g.ellipse('fill',h.x,h.y-22,30,32)
-        tint(ice) g.ellipse('line',h.x,h.y-22,30,32)
-      end
-      if (b.recover or 0)>0 then bar(e.x-10,e.y+1,20,2,1-b.recover/b.cooldown,ice) end
+  if mode=='play' then
+    if w then
+      if w.update then w.update(dt) end
+      if w.pan then local px,py=axes() if px~=0 or py~=0 then w.pan(px,py,dt) wake=1 end end
+      H.update(G.hero,3)
     else
-      local y=monster(e,b.time)
-      if not e.boss then bar(e.x-13,y,26,3,e.hp/e.max,e.captain and gold or red) end
-      if e.wind then warnings[e]=y-19
-      elseif e.stun>0 then text('STUN',e.x,y-11,ice)
-      elseif e.captain then text('CAPTAIN',e.x,y-12,gold)
-      elseif not e.boss and not e.small and b.time<2 then text(e.kind,e.x,y-12) end
+      local ix,iy=axes()
+      G.update(dt,ix,iy)
+      M.update(dt)
+      U.explore()
+      if held.a and not U.top() and not G.placing then M.act(true) end
+      H.update(G.hero,1)
+      stale=true
+      if G.hero.gather and G.hero.gather.t>5 then G.hero.gather=nil end
     end
-  end
-  for _,s in ipairs(b.shots) do
-    if s.kind=='Drake' or s.kind=='Lich' or s.kind=='Spider' then
-      local c=s.kind=='Drake' and 'ff7033' or s.kind=='Lich' and '59ff99' or white
-      box(ink,s.x-5,s.y-19,10,10) box(c,s.x-4,s.y-18,8,8) box(white,s.x-2,s.y-16,4,4)
-    else
-      g.push()
-      g.translate(floor(s.x),floor(s.y-14-s.lift))
-      g.rotate(math.atan2(s.dy,s.dx))
-      box(ink,-8,-2,16,4) box(s.friend and ice or red,-7,-1,14,2)
-      box(white,4,-2,2,4)
-      g.pop()
-    end
-  end
-  for _,f in ipairs(b.fx) do
-    local u=1-f.t/f.max
-    if f.kind=='text' then
-      local pad=g.getFont():getWidth(tostring(f.v))/2+2
-      text(f.v,max(cam+pad,min(cam+400-pad,f.x)),f.y-u*15,f.c)
-    elseif f.kind=='fire' then
-      for i=-f.v,f.v,5 do box(f.c,f.x+i,f.y-38,4,40,1-u) end
-    elseif f.kind=='burst' then
-      for i=1,11 do box(f.c,f.x+math.cos(i*13)*f.v*u,f.y+math.sin(i*13)*f.v*u,2,2,1-u) end
-    elseif f.kind=='slash' then
-      tint(f.c,1-u)
-      g.setLineWidth(3)
-      if f.v==0 then g.ellipse('line',f.x,f.y,88,33)
-      else
-        local angle=f.v<0 and math.pi or 0
-        g.arc('line','open',f.x,f.y,math.abs(f.v),angle-.61,angle+.61)
-      end
-      g.setLineWidth(1)
-    end
-  end
-  for e,y in pairs(warnings) do
-    if math.abs(e.x-h.x)<32 then y=math.min(y,h.y-(h.mount and 72 or 56)) end
-    local imminent=e.wind<=.21 and not e.charge and gear.weapons[e.weapon][5]<100
-    text('!',e.x,math.max(63,y),imminent and ice or red,2)
-  end
-  g.pop()
-  bar(11,10,104,8,h.hp/h.max,red) bar(11,24,104,5,b.focus/100,ice)
-  box(ink,62,23,2,7)
-  text(h.hp..'/'..h.max,63,10)
-  text(gear.moves[gear.weapons[h.weapon][6]],63,35,b.focus>=50 and ice or white)
-  text(gear.regions[b.r][1],204,9,gold,2)
-  text(b.endless and 'ENDLESS   '..b.kills..' KILLS' or b.hunt and 'BOUNTY HUNT' or gear.missions[b.m],204,30)
-  if b.combo>=3 then text(b.combo..' HITS',60,49,gold) bar(30,60,60,2,b.chain/1.25,gold) end
-  potion(302,22) text(b.pots,317,11)
-  text(b.goldTime>0 and '+'..b.goldGain..'G' or 'G '..b.gold,360,11,b.goldTime>.45 and white or gold)
-  text('WAVE '..b.wave..(b.endless and '' or '/'..b.waves),346,29)
-  local guardLabel=art.gamepad and 'LB' or 'D'
-  text(b.counter>0 and 'COUNTER' or guardLabel..' PARRY',346,45,b.guardCD>0 and 'b6a9c4' or ice)
-  bar(320,56,52,3,b.counter>0 and b.counter/1.4 or 1-b.guardCD/.86,b.counter>0 and gold or ice)
-  if b.strikes==2 then text('HEAVY READY',60,65,gold) end
-  if b.duel and not b.done and b.foes[1] and b.foes[1].boss then
-    local lord=b.foes[1]
-    text(lord.cast and 'BREAK CAST OR LEAVE RED LANE' or b.hunt and lord.kind or gear.regions[b.r][2]..' / '..lord.kind,200,45,red)
-    bar(140,56,120,4,lord.hp/lord.max,red)
-    if lord.cast then bar(140,64,120,3,(lord.cast.start-lord.hp)/lord.cast.goal,ice) end
-  end
-  if b.fork and b.finish<.3 then
-    text('GO RIGHT +',307,73,gold,2)
-    if not b.fork.taken then text('UP GOLD / DOWN HEAL + FOCUS',290,95) end
-  end
-  if b.stage==1 and b.wave==1 and not b.endless then
-    text('Z HIT   X '..(h.mount and 'CHARGE' or 'ROLL')..'   S SPECIAL   C HEAL   '..(art.gamepad and 'RB' or 'M')..' RIDE',200,214)
-  end
-end
-local function overlay()
-  if mode=='won' and b.ring then panel(33,39,334,128) else panel(59,60,282,107) end
-  if mode=='pause' then
-    text('PAUSED',200,72,gold,2) text('D / LB   PARRY ON A BLUE WARNING',200,99,ice)
-    text('P / START   RESUME',200,120) text('X / B   LEAVE AND LOSE LOOT',200,142,red)
-  elseif mode=='lost' then
-    text('DEFEAT',200,76,red,2)
-    text(b.endless and b.kills..' KILLS   +'..b.gold..' GOLD   +'..b.xp..' XP' or b.h.hp==0 and 'YOUR WARRIOR FELL' or 'THE CRYSTAL BROKE',200,109)
-    text('Z / X RETRY     S CAMP',200,139,ice)
-  elseif b.ring then
-    text('VICTORY',200,48,gold,2)
-    text('+'..b.gold..' GOLD   +'..b.xp..' XP    '..b.reward,200,74,ice)
-    text('FOUND RING: '..ringStats(b.ring),200,96,gold)
-    text('WORN RING: '..ringStats(p),200,112)
-    text('Z REPLACE    X SELL FOR '..b.ring.price..' GOLD',200,141,ice)
-    if b.newMount then text('NEW IN STABLE: '..b.newMount,200,155,gold) end
-  else
-    text('VICTORY',200,72,gold,2) text('+'..b.gold..' GOLD   +'..b.xp..' XP',200,98)
-    text(b.reward,200,115,ice) text('SCORE '..p.score..'    Z CONTINUE',200,143)
-  end
+    local foe=G.hero.lastFoe
+    A.updateMusic(dt,G,not w and G.quiet<4 and foe~=nil)
+  else A.updateMusic(dt,nil,false) end
 end
 function love.draw()
-  g.setCanvas(canvas)
-  g.clear()
-  local combat=mode=='battle' or mode=='won' or mode=='lost' or mode=='pause'
-  g.push()
-  if combat and b.shake>0 and mode=='battle' then g.translate(math.random(-2,2),0) end
-  if mode~='camp' then art.scene(combat and b.cam or clock*4,clock,mode=='title' and 1 or math.ceil(stage/5)) end
-  if combat then field() end
-  g.pop()
-  if mode=='title' then title()
-  elseif mode=='camp' then camp()
-  elseif mode=='gear' then armory()
-  elseif mode=='help' then guide()
-  elseif mode=='ending' then
-    panel(32,38,336,132)
-    text('THE SEALS ARE ONE',200,59,gold,2)
-    text('THE KING FALLS. THE SIX ROADS OPEN.',200,96)
-    text('SCORE '..p.score,200,116,ice) text('Z REPLAY ANY BATTLE',200,144)
-  elseif mode~='battle' and not (mode=='won' and b.finish>0) then overlay() end
-  if notice then text(notice,200,mode=='camp' and 36 or 215,red) end
-  g.setCanvas()
+  if mode=='play' then
+    if stale then buildScene(love.timer.getDelta()) render() end
+  else titleScene() render() end
   g.setColor(1,1,1)
-  local w,h=g.getDimensions()
-  local z=min(w/400,h/225)
-  g.draw(canvas,floor((w-400*z)/2),floor((h-225*z)/2),0,z,z)
+  g.setBlendMode('alpha','premultiplied')
+  g.draw(canvas,ox,oy,0,zoom,zoom)
+  g.setBlendMode('alpha')
+  g.setShader(R.plain)
+  g.push() g.translate(ox,oy) g.scale(zoom)
+  local vw,vh=U.w,U.h
+  if mode=='play' then
+    if G.fade>0 then g.setColor(0,0,0,min(1,G.fade)) g.rectangle('fill',0,0,vw,vh) end
+    if G.flash>0 then g.setColor(.8,.88,1,G.flash*1.4) g.rectangle('fill',0,0,vw,vh) end
+    local h=G.hero
+    if h.hp<h.max*.25 and not h.shade then g.setColor(.8,.05,.1,.16+.08*sin(G.time*6)) g.rectangle('fill',0,0,vw,3) g.rectangle('fill',0,vh-3,vw,3) g.rectangle('fill',0,0,3,vh) g.rectangle('fill',vw-3,0,3,vh) end
+    U.hud()
+    for _,w in ipairs(U.stack) do if w==U.top() or w.draw==nil then U.drawWindow(w) end end
+    if U.top() and #G.log>0 and G.log[#G.log][2]==G.time and U.top().name~='map' then
+      local s=G.log[#G.log][1] local w=U.font:getWidth(s)+12
+      U.panel(floor(vw/2-w/2),2,w,14) U.text(s,vw/2,5,G.log[#G.log][3],'c')
+    end
+  elseif mode=='title' then
+    g.setColor(.04,.02,.08,.45) g.rectangle('fill',0,0,vw,vh)
+    g.push() g.scale(4) U.text('THORNKEEP',vw/8,vh*.16/4,'ffda48','c') g.pop()
+    U.text('An open realm of steel, spells and thorns',vw/2,vh*.16+48,'d8f0b8','c')
+    for i,s in ipairs(title.items) do
+      local y=vh*.56+i*16
+      if i==title.sel then local w=U.font:getWidth(s)+20 g.setColor(.61,.87,.4,.92) g.rectangle('fill',floor(vw/2-w/2),y-2,w,12) U.dark(s,vw/2-U.font:getWidth(s)/2,y) else U.text(s,vw/2,y,'fff8df','c') end
+    end
+    if title.save then local h=title.save.hero U.text(h.name..', '..h.calling..', day '..(floor(title.save.clock/1440)+1),vw/2,vh*.56,'a89cb8','c') end
+    if title.sure then U.text('This replaces your saved realm. Press again to go on.',vw/2,vh-26,'ff6a7a','c') end
+    U.hint('a','Select',6,vh-13)
+  else
+    g.setColor(.04,.02,.08,.6) g.rectangle('fill',0,0,vw,vh)
+    local pw,ph=min(vw-10,360),216
+    local x,y=floor((vw-pw)/2),floor((vh-ph)/2)
+    U.panel(x,y,pw,ph)
+    U.text('Who walks into Rowanmere?',x+10,y+8,'ffda48')
+    local c=X.callings[creation.calling]
+    local values={name=names[creation.name],calling=c.name,skin='Tone '..creation.skin,cut=H.cuts[creation.cut],hair='Shade '..creation.hair,shirt='Dye '..creation.shirt}
+    for i,f in ipairs(fields) do
+      local ry=y+12+i*15
+      if i==creation.sel then g.setColor(.32,.22,.44) g.rectangle('fill',x+8,ry-2,pw-126,12) g.setColor(.61,.87,.4) g.rectangle('fill',x+8,ry-2,2,12) end
+      U.text(f[2],x+14,ry,f[1]=='begin' and '9ae05a' or 'fff8df')
+      if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end
+    end
+    if H.image then g.setColor(.05,.035,.08) g.rectangle('fill',x+pw-108,y+24,98,104) g.setColor(1,1,1) g.draw(H.image,x+pw-119,y+8,0,2,2) end
+    U.text(c.text,x+10,y+138,'9ae05a')
+    U.text(('Might %d   Grace %d   Wit %d'):format(c.might,c.grace,c.wit),x+10,y+150,'d8cce4')
+    local s={} for _,k in ipairs(X.skills) do if c.skills[k.id] then s[#s+1]=k.name..' '..c.skills[k.id] end end
+    U.lines({{table.concat(s,', ')},{'You can learn every skill later.','a89cb8'}},x+10,y+163,pw-20,40)
+    U.hint('b','Back',U.hint('a','Next',x+8,y+ph-13),y+ph-13)
+  end
+  g.pop()
+  g.setShader()
 end

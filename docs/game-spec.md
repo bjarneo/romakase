@@ -48,3 +48,34 @@ Press P or Start to pause.
 
 Dash through the titan's mark or use Lava Roar near it. Two counters earn the titan's help against the guardian.
 The chicken revives once per attempt. The game saves each world's best score in `worlds.txt`.
+
+### Thornkeep
+
+Thornkeep is an open realm seen from above. Move with the arrows, the D-pad or the left stick.
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Strike, talk, open, gather or travel | Z | A |
+| Roll, dismount or go back | X | B |
+| Cast the ready spell | S | X |
+| Use the quick item | C | Y |
+| Next spell | A | L1 |
+| Next quick item | D | R1 |
+| Sneak | Q | L2 |
+| Mount a tame beast | E | R2 |
+| Menu | P | Start |
+| Map | Tab | Back |
+
+Hold the action button to keep fighting, mining or felling. The menu stops the game.
+The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
+The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
+
+Two scripts generate the art and the map. The art script needs ImageMagick.
+
+```sh
+luajit scripts/make-thornkeep-art.lua
+luajit scripts/make-thornkeep-world.lua
+luajit scripts/test-thornkeep.lua
+```
+
+`data.lua` holds the items, recipes, spells and creatures. `game.lua` holds combat and creature behaviour. `deeds.lua` holds gathering, crafts, trade, jobs, houses and saves.
