@@ -53,12 +53,13 @@ uniform sampler2D uTex;
 uniform vec2 uTexSize;
 uniform vec2 uInvTexSize;
 uniform vec2 uCrtParams;
+uniform float uSmooth;
 
 void main() {
     vec2 texel = vUv * uTexSize;
     vec2 f = fract(texel);
     vec2 sharp = clamp((f - 0.5) * 2.2 + 0.5, 0.0, 1.0);
-    vec2 uv = (floor(texel) + sharp) * uInvTexSize;
+    vec2 uv = uSmooth > 0.5 ? vUv : (floor(texel) + sharp) * uInvTexSize;
 
     vec3 col = texture(uTex, uv).rgb;
     col = col * col;
@@ -94,11 +95,12 @@ uniform sampler2D uTex;
 uniform vec2 uTexSize;
 uniform vec2 uInvTexSize;
 uniform vec2 uLcdParams;
+uniform float uSmooth;
 
 void main() {
     vec2 texel = vUv * uTexSize;
     vec2 f = fract(texel);
-    vec2 uv = (floor(texel) + 0.5) * uInvTexSize;
+    vec2 uv = uSmooth > 0.5 ? vUv : (floor(texel) + 0.5) * uInvTexSize;
     vec3 col = texture(uTex, uv).rgb;
 
     float effect = uLcdParams.x;

@@ -300,8 +300,8 @@ void CoreVideo::set_pixel_format(retro_pixel_format fmt) {
 
 void CoreVideo::apply_texture_filtering(GLuint tex) const {
     if (!tex) return;
-    // Sharp-bilinear and CRT both rely on GL_LINEAR sampling; LCD samples nearest texel centers.
-    GLint filter = (shader_kind_ == ShaderKind::Lcd) ? GL_NEAREST : GL_LINEAR;
+    // Sharp-bilinear and CRT both rely on GL_LINEAR sampling. LCD samples nearest texel centers without smooth.
+    GLint filter = (shader_kind_ == ShaderKind::Lcd && !smooth_) ? GL_NEAREST : GL_LINEAR;
     glBindTexture(GL_TEXTURE_2D, tex);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
