@@ -1,3 +1,5 @@
+-- LÖVE 11 turns the JIT compiler off on ARM64. In the interpreter, one frame takes 35 to 130 ms on a handheld.
+if jit then jit.on() end
 function love.conf(t)
  t.identity='romakase-thornkeep'
  t.window.title='Thornkeep'

@@ -9,6 +9,7 @@ function M.start()
   if not love.audio or not love.thread then return end
   ask,got=love.thread.newChannel(),love.thread.newChannel()
   love.thread.newThread([[
+    if jit then jit.on() end
     require 'love.sound'
     local synth=require 'synth'
     local ask,got=...
