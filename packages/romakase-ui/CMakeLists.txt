@@ -80,4 +80,12 @@ add_executable(romakase-splash splash.cpp)
 target_compile_options(romakase-splash PRIVATE -Os -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti)
 target_link_options(romakase-splash PRIVATE -Wl,--gc-sections -Wl,--as-needed)
 
+# Keeps the window of LÖVE transparent until its first picture. See love_window.cpp.
+add_library(love-window MODULE app/love_window.cpp)
+set_target_properties(love-window PROPERTIES PREFIX "")
+target_compile_options(love-window PRIVATE -Os -Wall -Wextra -Wpedantic -fno-exceptions -fno-rtti -fno-threadsafe-statics)
+target_link_options(love-window PRIVATE -Wl,--as-needed)
+target_link_libraries(love-window PRIVATE PkgConfig::SDL2 ${CMAKE_DL_LIBS})
+
 install(TARGETS romakase-ui romakase-splash RUNTIME DESTINATION bin)
+install(TARGETS love-window LIBRARY DESTINATION lib/romakase)

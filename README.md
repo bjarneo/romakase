@@ -321,6 +321,10 @@ Core for hardware-accelerated N64 and PSX on PC).
   `<players>` from `roms/<system>/gamelist.xml`. It looks for captures in
   `media/<system>/screenshots` first and for box art in
   `media/<system>/covers` last. Games without a capture show the console.
+- **Loading screen:** While a game loads, the launcher shows its capture, its
+  title and the buttons for the Game Menu and the exit. The loading screen
+  stays until the first picture of the game. When a game cannot start, the
+  launcher returns to the list and shows `<title> did not start`.
 - **Native player & Game Menu (`romakase-play`):** Zero-copy texture streaming,
   built-in single-pass `sharp`, `crt`, and `lcd` shaders, lock-free Dynamic
   Rate Control (DRC) audio resampling, XOR-delta rewind, single-instance

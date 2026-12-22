@@ -73,6 +73,13 @@ public:
     static constexpr int kDitherCols = 14;
     void draw_dither_edge(float x, float y, float cell, float h, Color color);
 
+    // The busy sign: a row of slanted tiles in whole display pixels. A light runs over them.
+    // `head` is the tile under the light, and `trail` is the length of its tail in tiles.
+    // x and y are the top left corner of the middle row of the first tile.
+    float tile_unit(float px) const { return std::max(1.0f, std::round(px * scale_)) / scale_; }
+    void draw_tiles(float x, float y, int count, float unit, float head, float trail, const Scheme& scheme,
+                    float opacity = 1.0f);
+
     // Capture current framebuffer to PNG file.
     bool save_screenshot(const std::string& path);
 

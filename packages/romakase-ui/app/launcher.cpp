@@ -14,9 +14,7 @@
 
 namespace rk {
 
-int launch_game_blocking(const std::string& configgen_bin,
-                         const std::string& system_id,
-                         const std::string& rom_path) {
+pid_t start_game(const std::string& configgen_bin, const std::string& system_id, const std::string& rom_path) {
     // Resolve executable path BEFORE fork() so the forked child only calls async-signal-safe execv().
     std::string exe_path;
     std::error_code ec;
@@ -44,19 +42,25 @@ int launch_game_blocking(const std::string& configgen_bin,
         nullptr,
     };
 
-    pid_t pid = fork();
-    if (pid < 0) return -1;
+    const pid_t pid = fork();
     if (pid == 0) {
         execv(exe_path.c_str(), argv);
         _exit(127);
     }
+    return pid;
+}
 
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) return -1;
-    }
-    if (WIFEXITED(status)) return WEXITSTATUS(status);
-    return -1;
+bool game_ended(pid_t game, bool wait, int& status) {
+    status = -1;
+    if (game <= 0) return true;
+    int raw = 0;
+    pid_t got;
+    do {
+        got = waitpid(game, &raw, wait ? 0 : WNOHANG);
+    } while (got < 0 && errno == EINTR);
+    if (got == 0) return false;
+    if (got == game && WIFEXITED(raw)) status = WEXITSTATUS(raw);
+    return true;
 }
 
 int read_volume_percent() {

@@ -23,6 +23,7 @@ constexpr float kBandY = 470.0f;
 constexpr float kTitleY = 866.0f;
 constexpr float kStatusY = 84.0f;
 constexpr float kHintY = 1012.0f;
+constexpr float kLoadingArtH = 700.0f; // the picture on the loading screen
 
 // Overlays
 constexpr float kHeaderH = 88.0f;
@@ -83,6 +84,7 @@ PickerGeom compute_picker_geom(float vw) {
 
 struct GamesGeom {
     float panel_w;      // solid list panel, before the dither edge
+    float edge_right;   // right end of the dither edge of the panel
     float column_right; // right end of the text in the panel
     float cell = 8.0f;  // dither cell
     float shot_x;       // the capture starts under the dither edge
@@ -99,6 +101,7 @@ GamesGeom compute_games_geom(float vw) {
     // Very wide screens give the list more room and keep the capture near 16:9.
     g.shot_x = wide ? std::max(560.0f, vw - 1400.0f) : vw * 0.36f;
     g.panel_w = g.shot_x + 40.0f;
+    g.edge_right = g.panel_w + GlRenderer::kDitherCols * g.cell;
     g.column_right = g.panel_w - (wide ? 30.0f : 12.0f);
     g.shot_h = wide ? std::min(771.0f, (vw - g.shot_x) * 0.567f) : (vw - g.shot_x) * 0.58f;
     g.box_bottom = wide ? GlRenderer::VH : kHintY - 60.0f;
@@ -106,6 +109,11 @@ GamesGeom compute_games_geom(float vw) {
     g.list_top = 236.0f;
     g.list_bottom = wide ? 960.0f : g.box_bottom - 12.0f;
     return g;
+}
+
+// The middle of the visible capture, where tall box art stands.
+float list_box_x(const GamesGeom& g, float vw) {
+    return (g.edge_right + vw) * 0.5f;
 }
 
 float slot_center_x(const PickerGeom& g, float pos) {
@@ -1337,11 +1345,16 @@ void RomakaseUi::flush_state() {
     state_dirty_ = false;
 }
 
-void RomakaseUi::on_game_returned(const LaunchRequest& req) {
-    std::int64_t now_epoch = static_cast<std::int64_t>(std::time(nullptr));
-    state_.record_play(req.system_id, req.rom_filename, now_epoch);
-    state_.save(paths_.state_path);
-    state_dirty_ = false;
+void RomakaseUi::on_game_returned(const LaunchRequest& req, bool failed) {
+    if (failed) {
+        std::lock_guard lock(async_mutex_);
+        pending_toast_ = systems_[selected_sys_].games[filtered_games_[selected_filtered_pos_]].title + " did not start";
+    } else {
+        std::int64_t now_epoch = static_cast<std::int64_t>(std::time(nullptr));
+        state_.record_play(req.system_id, req.rom_filename, now_epoch);
+        state_.save(paths_.state_path);
+        state_dirty_ = false;
+    }
     volume_osd_.sync(); // Ignore the presses during the game.
     rescan_library();
 }
@@ -1382,17 +1395,17 @@ void RomakaseUi::render(double now_sec) {
     volume_osd_.render(renderer_, fonts_, scheme(), now_sec, top ? 24.0f : below);
 }
 
-void RomakaseUi::render_top_bar() {
+void RomakaseUi::render_top_bar(float dx) {
     const float vw = renderer_.vw();
     const float margin = screen_margin(vw);
     const bool wide = vw >= kWideMin;
     const bool games = !systems_.empty() && view_ == ViewMode::Gamelist;
     // The compact games column has no room for the wordmark. It shows the R cartridge.
     const bool mark = games && !wide;
-    renderer_.draw_logo(margin, kStatusY, wide ? 88.0f : 112.0f, scheme(), 1.0f, false, mark);
+    renderer_.draw_logo(margin + dx, kStatusY, wide ? 88.0f : 112.0f, scheme(), 1.0f, false, mark);
 
-    const float right = games ? compute_games_geom(vw).column_right : vw - margin;
-    draw_status(right, kStatusY, margin + (mark ? 110.0f : games ? 324.0f : 520.0f));
+    const float right = dx + (games ? compute_games_geom(vw).column_right : vw - margin);
+    draw_status(right, kStatusY, dx + margin + (mark ? 110.0f : games ? 324.0f : 520.0f));
 }
 
 void RomakaseUi::draw_status(float right, float y, float min_x) {
@@ -1583,14 +1596,7 @@ void RomakaseUi::render_bottom_bar() {
     }
 
     if (view_ == ViewMode::Gamelist) {
-        // The hints sit in the list column on wide screens and under both columns on compact screens.
-        if (vw >= kWideMin) {
-            draw_hints({{"A", "Play"}, {"B", "Back"}, {"Y", "Favorite"}}, x, kHintY, 34,
-                       compute_games_geom(vw).panel_w + 8 - x);
-        } else {
-            draw_hints({{"A", "Play"}, {"B", "Back"}, {"Y", "Favorite"}, {"X", "Search"}, {"START", "Menu"}},
-                       x, kHintY, 40, width);
-        }
+        render_list_hints();
         return;
     }
 
@@ -1611,6 +1617,19 @@ void RomakaseUi::render_bottom_bar() {
         const float h = on ? 68 : 44;
         renderer_.draw_rect(right - body_w + pad + i * pitch, GlRenderer::VH - h, pitch - space, h,
                             on ? sc.accent : sc.muted);
+    }
+}
+
+void RomakaseUi::render_list_hints(float dx) {
+    // The hints sit in the list column on wide screens and under both columns on compact screens.
+    const float vw = renderer_.vw();
+    const float x = screen_margin(vw);
+    if (vw >= kWideMin) {
+        draw_hints({{"A", "Play"}, {"B", "Back"}, {"Y", "Favorite"}}, x + dx, kHintY, 34,
+                   compute_games_geom(vw).panel_w + 8 - x);
+    } else {
+        draw_hints({{"A", "Play"}, {"B", "Back"}, {"Y", "Favorite"}, {"X", "Search"}, {"START", "Menu"}},
+                   x + dx, kHintY, 40, vw - 2 * x);
     }
 }
 
@@ -1833,7 +1852,6 @@ void RomakaseUi::render_system_view() {
 
 void RomakaseUi::render_gamelist_view() {
     if (filtered_games_.empty()) return;
-    const Scheme& sc = scheme();
     const float vw = renderer_.vw();
     const GamesGeom geom = compute_games_geom(vw);
     const auto& sys = systems_[selected_sys_];
@@ -1849,26 +1867,41 @@ void RomakaseUi::render_gamelist_view() {
     else if (g.cover_path.empty()) shown_capture_.clear();
     else if (textures_.has_pending()) shot = textures_.get_async(shown_capture_, false); // Hold the last one for now.
 
-    const float shot_w = vw - geom.shot_x;
+    render_game_art(shot, sys.def.scene, geom.shot_x, vw - geom.shot_x, geom.shot_h, list_box_x(geom, vw));
+    render_game_panels();
+}
+
+void RomakaseUi::render_game_art(const Texture& shot, const std::string& scene, float x, float w, float h,
+                                 float box_x, float light) {
     const float aspect = shot.id && shot.height > 0 ? static_cast<float>(shot.width) / shot.height : 0.0f;
-    if (aspect < 1.2f) {
-        // No capture, or tall box art. The console scene fills the frame.
-        const Texture scene = textures_.get_async(scene_path(sys.def.scene), true, true);
-        const float light = shot.id ? 0.35f : 1.0f;
-        draw_cover(renderer_, scene, geom.shot_x, 0, shot_w, geom.shot_h, 0.58f, Color{light, light, light, 1});
+    const Color tint{light, light, light, 1};
+    if (aspect >= 1.2f) {
+        draw_cover(renderer_, shot, x, 0, w, h, 0.5f, tint);
+        return;
     }
-    if (shot.id && aspect < 1.2f) {
-        const float h = geom.shot_h - 64, w = h * aspect;
-        const float center = (geom.panel_w + GlRenderer::kDitherCols * geom.cell + vw) * 0.5f;
-        renderer_.draw_texture(shot.id, center - w * 0.5f, 32, w, h, Color{1, 1, 1, 1});
-    } else {
-        draw_cover(renderer_, shot, geom.shot_x, 0, shot_w, geom.shot_h, 0.5f, Color{1, 1, 1, 1});
+    // No capture, or tall box art. The console scene fills the frame.
+    const float dim = shot.id ? 0.35f * light : light;
+    draw_cover(renderer_, textures_.get_async(scene_path(scene), true, true), x, 0, w, h, 0.58f, Color{dim, dim, dim, 1});
+    if (shot.id) {
+        const float box_h = h - 64, box_w = box_h * aspect;
+        renderer_.draw_texture(shot.id, box_x - box_w * 0.5f, 32, box_w, box_h, tint);
     }
+}
+
+void RomakaseUi::render_game_panels(float open) {
+    const Scheme& sc = scheme();
+    const float vw = renderer_.vw();
+    const GamesGeom geom = compute_games_geom(vw);
+    const float dx = -open * geom.edge_right;
+    const float dy = open * (GlRenderer::VH - geom.shot_h);
+    const auto& sys = systems_[selected_sys_];
+    const int n = static_cast<int>(filtered_games_.size());
+    const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
 
     // Description box, list panel and the dither edge that joins them.
-    renderer_.draw_rect(geom.shot_x, geom.shot_h, shot_w, geom.box_bottom - geom.shot_h, sc.selection);
-    renderer_.draw_rect(0, 0, geom.panel_w, GlRenderer::VH, sc.bg);
-    renderer_.draw_dither_edge(geom.panel_w, 0, geom.cell, geom.box_bottom, sc.bg);
+    renderer_.draw_rect(geom.shot_x, geom.shot_h + dy, vw - geom.shot_x, geom.box_bottom - geom.shot_h, sc.selection);
+    renderer_.draw_rect(dx, 0, geom.panel_w, GlRenderer::VH, sc.bg);
+    renderer_.draw_dither_edge(geom.panel_w + dx, 0, geom.cell, geom.box_bottom, sc.bg);
 
     const float text_x = geom.panel_w + GlRenderer::kDitherCols * geom.cell * 0.9f + 12;
     const float text_w = vw - screen_margin(vw) - text_x;
@@ -1898,8 +1931,17 @@ void RomakaseUi::render_gamelist_view() {
     const float facts_w = fonts_.measure_width(FontWeight::Display, 44, facts);
     const float title_room = wide ? text_w - facts_w - 32 : text_w;
     const float title_px = fonts_.fit_display(wide ? 108 : 122, 54, g.title, title_room);
-    float y = geom.shot_h + 36 + title_px * 7.5f / 27.0f;
-    fonts_.draw_text(renderer_, FontWeight::Display, title_px, g.title, text_x, y, ink, TextAlign::Left, title_room);
+    float y = geom.shot_h + dy + 36 + title_px * 7.5f / 27.0f;
+    if (open > 0.0f) {
+        // The title goes to its place on the loading screen. The other text leaves with the box.
+        const float margin = screen_margin(vw);
+        const auto move = [open](float from, float to) { return from + (to - from) * open; };
+        fonts_.draw_text(renderer_, FontWeight::Display, move(title_px, loading_title_px(g.title)), g.title,
+                         move(text_x, margin), move(y - dy, kTitleY), ink, TextAlign::Left,
+                         move(title_room, vw - 2 * margin));
+    } else {
+        fonts_.draw_text(renderer_, FontWeight::Display, title_px, g.title, text_x, y, ink, TextAlign::Left, title_room);
+    }
     if (wide) {
         fonts_.draw_text(renderer_, FontWeight::Display, 44, facts, vw - screen_margin(vw),
                          y + (title_px - body) * 7.5f / 27.0f, ink, TextAlign::Right);
@@ -1912,20 +1954,20 @@ void RomakaseUi::render_gamelist_view() {
     }
     const std::string desc = g.desc.empty() ? "No description. The file is " + g.filename + "." : g.desc;
     const float line_h = body * 1.1f;
-    const int max_lines = std::max(1, static_cast<int>((geom.box_bottom - 24 - y) / line_h + 0.5f));
+    const int max_lines = std::max(1, static_cast<int>((geom.box_bottom + dy - 24 - y) / line_h + 0.5f));
     for (const auto& line : fonts_.wrap(FontWeight::Display, 44, desc, text_w, max_lines)) {
         fonts_.draw_text(renderer_, FontWeight::Display, 44, line, text_x, y, ink);
         y += line_h;
     }
 
     // List header
-    const float left = screen_margin(vw);
+    const float left = screen_margin(vw) + dx;
+    const float right = geom.column_right + dx;
     const std::string position = std::to_string(selected_filtered_pos_ + 1) + " / " + std::to_string(n);
     const float position_w = fonts_.measure_width(FontWeight::Display, 44, position);
-    fonts_.draw_text(renderer_, FontWeight::Display, 44, position, geom.column_right, geom.header_y, sc.fg,
-                     TextAlign::Right);
+    fonts_.draw_text(renderer_, FontWeight::Display, 44, position, right, geom.header_y, sc.fg, TextAlign::Right);
     fonts_.draw_text(renderer_, FontWeight::Display, 44, favorites_only_ ? "Favorites" : sys.def.name,
-                     left, geom.header_y, sc.fg, TextAlign::Left, geom.column_right - left - position_w - 24);
+                     left, geom.header_y, sc.fg, TextAlign::Left, right - left - position_w - 24);
 
     // List. The cursor eases to its row, and a long list scrolls to keep it in the middle.
     const float region = geom.list_bottom - geom.list_top;
@@ -1943,7 +1985,7 @@ void RomakaseUi::render_gamelist_view() {
         const bool on = i == selected_filtered_pos_;
         const float size = on ? 66 : 54;
         const float row_y = top + row * pitch;
-        const float room = geom.column_right - name_x - (game.favorite ? 52 : 0);
+        const float room = right - name_x - (game.favorite ? 52 : 0);
         const auto name = fonts_.ellipsize(FontWeight::Display, size, game.title, room);
         fonts_.draw_text(renderer_, FontWeight::Display, size, name, name_x, row_y,
                          (on ? sc.bright_fg : sc.fg).with_alpha(alpha));
@@ -1953,6 +1995,85 @@ void RomakaseUi::render_gamelist_view() {
         }
     }
     draw_icon(renderer_, kArrow, left, top + (cursor - first) * pitch, 40, sc.accent);
+}
+
+void RomakaseUi::begin_loading(const LaunchRequest& req) {
+    loading_ = {};
+    loading_.from_search = req.from_search;
+    meta_alpha_ = 1.0f;
+    // After a search, these pictures are not in memory yet. The game starts at the same time.
+    const auto& sys = systems_[selected_sys_];
+    const Texture shot = textures_.get_sync(sys.games[filtered_games_[selected_filtered_pos_]].cover_path, false);
+    if (!shot.id || shot.width < shot.height * 1.2f) textures_.get_sync(scene_path(sys.def.scene), true, true);
+
+    // Show the default buttons only. Leave out an action when romakase.conf changes its button.
+    const auto is_default = [&](const char* action) {
+        for (const char* name : {"enable", action}) {
+            const std::string key = std::string("hotkeys.") + name;
+            if (!conf_.get("global", "", key).empty() || !conf_.get(req.system_id, "", key).empty() ||
+                !conf_.get(req.system_id, req.rom_filename, key).empty()) return false;
+        }
+        return true;
+    };
+    const bool love = lowercase_ascii(fs::path(req.rom_filename).extension().string()) == ".love";
+    const char* handheld = std::getenv("ROMAKASE_HANDHELD");
+    loading_.menu_button = !love && handheld && std::string_view(handheld) == "1";
+    loading_.game_menu = !love && (loading_.menu_button || is_default("menu"));
+    loading_.quit_hint = love || is_default("exit");
+}
+
+float RomakaseUi::loading_title_px(const std::string& title) {
+    const float vw = renderer_.vw();
+    return fonts_.fit_display(vw < kWideMin ? 182 : 135, 54, title, vw - 2 * screen_margin(vw));
+}
+
+void RomakaseUi::render_loading(float seconds) {
+    const Scheme& sc = scheme();
+    const float vw = renderer_.vw();
+    const float margin = screen_margin(vw), room = vw - 2 * margin;
+    const GamesGeom geom = compute_games_geom(vw);
+    const auto& sys = systems_[selected_sys_];
+    const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
+
+    const float rest = 1.0f - std::min(1.0f, seconds / kLoadingOpen);
+    const float eased = 1.0f - rest * rest * rest * rest;
+    // The list was not on the screen before a start from the search. The picture then only gets brighter.
+    const float open = loading_.from_search ? 1.0f : eased;
+    const float light = loading_.from_search ? eased : 1.0f;
+
+    // The picture grows from its place in the list to the full width.
+    const float art_x = geom.shot_x * (1.0f - open);
+    const float art_h = geom.shot_h + (kLoadingArtH - geom.shot_h) * open;
+    const float box_x = list_box_x(geom, vw) * (1.0f - open) + vw * 0.5f * open;
+    render_game_art(textures_.get_async(g.cover_path, false, false, true), sys.def.scene,
+                    art_x, vw - art_x, art_h, box_x, light);
+
+    // The tiles of the boot splash run along the lower edge of the picture, from side to side.
+    constexpr float kTrail = 12, kTilesPerSecond = 44;
+    const float unit = renderer_.tile_unit(6);
+    const int tiles = static_cast<int>(std::ceil(vw / (6 * unit))) + 1;
+    renderer_.draw_tiles(-2 * unit, art_h + 5 * unit, tiles, unit,
+                         std::fmod(seconds * kTilesPerSecond, tiles + kTrail), kTrail, sc);
+
+    const char* status = "Loading";
+    const float status_w = fonts_.measure_width(FontWeight::Display, 40, status);
+    fonts_.draw_text(renderer_, FontWeight::Display, 40, status, vw - margin, kHintY, sc.fg, TextAlign::Right);
+    const float hints_end = vw - margin - status_w - 40;
+    float x = margin;
+    if (loading_.game_menu) {
+        x = draw_hints({{loading_.menu_button ? "M" : "SELECT + A", "Game Menu"}}, x, kHintY, 40, hints_end - x);
+    }
+    if (loading_.quit_hint) draw_hints({{"SELECT + START", "Quit"}}, x, kHintY, 40, hints_end - x);
+
+    if (open < 1.0f) {
+        // The list leaves to the left with its dither edge, and the description box leaves downward.
+        render_game_panels(open);
+        render_top_bar(-open * geom.edge_right);
+        if (vw >= kWideMin) render_list_hints(-open * geom.edge_right);
+    } else {
+        fonts_.draw_text(renderer_, FontWeight::Display, loading_title_px(g.title), g.title, margin, kTitleY,
+                         sc.bright_fg, TextAlign::Left, room);
+    }
 }
 
 void RomakaseUi::draw_menu_focus(float x, float y, float w, float h) {
@@ -2329,6 +2450,7 @@ bool RomakaseUi::handle_search_action(Action act, double now_sec, LaunchRequest*
                     out_launch->system_id = g.system_id.empty() ? sys.def.id : g.system_id;
                     out_launch->rom_path = g.path;
                     out_launch->rom_filename = g.filename;
+                    out_launch->from_search = true;
                     audio_.play_sfx(SfxKind::Accept);
                     return true;
                 }

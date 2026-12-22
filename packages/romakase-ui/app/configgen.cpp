@@ -256,6 +256,8 @@ int launch_love_game(const std::string& system_id, const std::string& rom_path, 
     fs::create_directories(love_save, ec);
     setenv("XDG_DATA_HOME", love_save.c_str(), 1);
     setenv("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "1", 0);
+    const char* love_window = "/usr/lib/romakase/love-window.so"; // see love_window.cpp
+    if (env_or("ROMAKASE_DISPLAY", "") == "gamescope" && fs::exists(love_window, ec)) setenv("LD_PRELOAD", love_window, 1);
     char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};
     execvp("love", argv);
     std::perror("romakase-configgen: exec love failed");

@@ -964,6 +964,19 @@ void GlRenderer::draw_logo(float x, float y_center, float height, const Scheme& 
     }
 }
 
+void GlRenderer::draw_tiles(float x, float y, int count, float unit, float head, float trail,
+                            const Scheme& scheme, float opacity) {
+    for (int i = 0; i < count; ++i) {
+        const float d = head - i;
+        const float light = std::clamp(1.0f - std::max(-d, d / trail), 0.0f, 1.0f);
+        Color ink = mix(scheme.muted, scheme.accent, light);
+        ink = mix(ink, scheme.bright_fg, std::max(0.0f, 4.0f * light - 3.0f));
+        for (int row = -1; row <= 1; ++row) {
+            draw_rect(x + (6 * i - row) * unit, y + row * 2 * unit, 4 * unit, 2 * unit, ink.with_alpha(opacity));
+        }
+    }
+}
+
 void GlRenderer::draw_dither_edge(float x, float y, float cell, float h, Color color) {
     if (!dither_tex_) return;
     cell = std::max(1.0f, std::round(cell * scale_)) / scale_;

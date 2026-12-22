@@ -134,6 +134,12 @@ bool create_gl_window_and_context(const PlayerConfig& cfg,
     const int req_w = cfg.windowed || headless ? cfg.window_w : 1920;
     const int req_h = cfg.windowed || headless ? cfg.window_h : 1080;
 
+    // gamescope uses X11 windows. X11 shows a window before it has a picture, as a black screen. Keep the
+    // window transparent until its first picture, so that the loading screen of the launcher stays visible.
+    const char* driver = SDL_GetCurrentVideoDriver();
+    const bool transparent = !headless && driver && std::strcmp(driver, "x11") == 0;
+    if (transparent) win_flags |= SDL_WINDOW_HIDDEN;
+
     for (const auto& a : attempts) {
         SDL_GL_ResetAttributes();
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, a.profile);
@@ -154,6 +160,10 @@ bool create_gl_window_and_context(const PlayerConfig& cfg,
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
             req_w, req_h, win_flags);
         if (!win) continue;
+        if (transparent) {
+            SDL_SetWindowOpacity(win, 0);
+            SDL_ShowWindow(win);
+        }
 
         SDL_GLContext ctx = SDL_GL_CreateContext(win);
         if (!ctx) {
@@ -496,6 +506,12 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         SDL_GL_GetDrawableSize(window, &dw, &dh);
         if (dw <= 0 || dh <= 0) { dw = 1280; dh = 720; }
         const int64_t spin_ns = cfg.handheld ? 150000LL : 250000LL;
+        float opacity = 1.0f;
+        SDL_GetWindowOpacity(window, &opacity);
+        auto swap = [&]() {
+            SDL_GL_SwapWindow(window);
+            if (opacity < 1.0f) SDL_SetWindowOpacity(window, opacity = 1.0f); // now it has a picture
+        };
 
         while (running && !core.shutdown_requested()) {
             int64_t now_ns = monotonic_ns();
@@ -582,7 +598,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
                 video.present(dw, dh, frame_count);
                 render_hud(dw, dh, false);
-                SDL_GL_SwapWindow(window);
+                swap();
                 const bool menu_idle = (pause_menu.anim() >= 0.999f) &&
                                        (toast_text.empty() || now_sec >= toast_until) &&
                                        !volume_osd.visible(now_sec);
@@ -676,7 +692,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             // Present game + HUD
             video.present(dw, dh, frame_count);
             render_hud(dw, dh, rewinding);
-            SDL_GL_SwapWindow(window);
+            swap();
 
             // Automated test exit & capture hooks
             if (max_frames > 0 && static_cast<int>(frame_count) >= max_frames) {

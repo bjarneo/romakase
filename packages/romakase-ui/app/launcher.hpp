@@ -1,14 +1,17 @@
 #pragma once
 
 #include <string>
+#include <sys/types.h>
 
 namespace rk {
 
-// Spawns romakase-configgen --system <sys> --rom <rom> and blocks until exit.
-// Returns child exit status or -1 on fork/exec failure.
-int launch_game_blocking(const std::string& configgen_bin,
-                         const std::string& system_id,
-                         const std::string& rom_path);
+// Start romakase-configgen --system <sys> --rom <rom>, which becomes the game.
+// Returns the process, or -1 when it cannot start.
+pid_t start_game(const std::string& configgen_bin, const std::string& system_id, const std::string& rom_path);
+
+// Returns true when the game has ended. `status` then has its exit code, or -1 after a crash.
+// With `wait`, the function returns only after the end of the game.
+bool game_ended(pid_t game, bool wait, int& status);
 
 // System helper commands for the appliance overlay.
 int read_volume_percent();

@@ -33,6 +33,7 @@ public:
     void play_sfx(SfxKind kind);
     void set_ducked(bool ducked);
 
+    void fade_out(); // the music, until resume()
     void suspend();
     void resume();
 
@@ -63,6 +64,7 @@ private:
     std::array<Voice, 4> voices_{};
     std::atomic<bool> enabled_{true};
     std::atomic<bool> ducked_{false};
+    std::atomic<bool> faded_{false};
     bool suspended_ = false;
     bool initialized_ = false;
     float current_gain_ = 0.0f;

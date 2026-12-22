@@ -33,6 +33,7 @@ struct LaunchRequest {
     std::string system_id;
     std::string rom_path;
     std::string rom_filename;
+    bool from_search = false;
 };
 
 class RomakaseUi {
@@ -50,7 +51,12 @@ public:
                 bool had_activity, int controller_count, LaunchRequest* out_launch,
                 const std::string& typed = {});
 
-    void on_game_returned(const LaunchRequest& req);
+    // The loading screen lies behind the game list. The list moves away from it.
+    static constexpr float kLoadingOpen = 0.36f; // seconds
+    void begin_loading(const LaunchRequest& req); // right after the request, while the game is selected
+    void render_loading(float seconds);
+    // `failed` is true when the game ended before it drew a picture.
+    void on_game_returned(const LaunchRequest& req, bool failed);
     void flush_state();
     void render(double now_sec);
 
@@ -135,11 +141,17 @@ private:
     bool handle_typed(char c, double now_sec, LaunchRequest* out_launch);
     void handle_access_action(Action act);
 
-    void render_top_bar();
+    void render_top_bar(float dx = 0.0f);
     void render_bottom_bar();
+    void render_list_hints(float dx = 0.0f);
     void render_empty_state();
     void render_system_view();
     void render_gamelist_view();
+    void render_game_art(const Texture& shot, const std::string& scene, float x, float w, float h, float box_x,
+                         float light = 1.0f);
+    // `open` runs from 0, the game list, to 1, the loading screen.
+    void render_game_panels(float open = 0.0f);
+    float loading_title_px(const std::string& title);
     void render_menu_overlay();
     void draw_menu_focus(float x, float y, float w, float h);
     void render_wifi_page(float panel_x, float panel_w);
@@ -259,6 +271,14 @@ private:
 
     std::string toast_text_;
     double toast_until_ = 0.0;
+
+    struct Loading {
+        bool from_search = false;
+        bool game_menu = false; // LÖVE games have no Game Menu
+        bool quit_hint = false;
+        bool menu_button = false; // the M button of the H700 handhelds
+    } loading_;
+
     // Join the worker before the data it updates goes out of scope.
     std::jthread device_worker_;
     std::jthread update_worker_;

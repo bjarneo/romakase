@@ -140,6 +140,7 @@ function M.start(frame)
   font=g.newImageFont('pixel.png',"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!:+/-? .,'%><()@")
   g.setFont(font)
   love.mouse.setVisible(false)
+  love.update(1/60) -- The window opens with the first picture, not with an empty one.
  end
  function love.update(dt)
   accumulator=math.min(accumulator+dt,5/60)

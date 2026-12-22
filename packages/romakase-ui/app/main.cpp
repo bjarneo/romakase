@@ -27,20 +27,8 @@ void draw_splash(rk::GlRenderer& r, const rk::Scheme& sc, float seconds, float o
     r.draw_pixel_field(seconds, sc.accent, 0.14f * opacity);
     r.draw_logo(cx, 462, std::min(232.f, r.vw() * 0.145f), sc, opacity, true);
 
-    // A bright pixel sweeps across the slanted tiles with a short, fading trail.
-    const float unit = std::max(1.f, std::round(5 * r.dpi_scale())) / r.dpi_scale();
-    const float head = std::fmod(seconds * 18, 20.f);
-    for (int i = 0; i < 15; ++i) {
-        const float d = head - i;
-        const float light = std::clamp(1.f - std::max(-d, d / 5), 0.f, 1.f);
-        auto ink = rk::mix(sc.muted, sc.accent, light);
-        ink = rk::mix(ink, sc.bright_fg, std::max(0.f, 4 * light - 3));
-        const float x = cx + (6 * (i - 7) - 2) * unit;
-        for (int row = -1; row <= 1; ++row) {
-            r.draw_rect(x - row * unit, 647 + row * 2 * unit, 4 * unit, 2 * unit,
-                        ink.with_alpha(opacity));
-        }
-    }
+    const float unit = r.tile_unit(5);
+    r.draw_tiles(cx - 44 * unit, 647, 15, unit, std::fmod(seconds * 18, 20.f), 5, sc, opacity);
 }
 
 void print_usage() {
@@ -55,7 +43,8 @@ void print_usage() {
         "  --state <path>       state.json path (default: /userdata/system/state.json)\n"
         "  --configgen <path>   romakase-configgen path (default: /usr/local/bin/romakase-configgen)\n"
         "  --scheme <id>        Initial colour scheme override\n"
-        "  --view <name>        Initial view: system | gamelist | menu | splash (screenshot only)\n"
+        "  --view <name>        Initial view: system | gamelist | menu | splash | loading (screenshot only)\n"
+        "  --at <seconds>       Time of the picture for --view loading (default: 0.9)\n"
         "  --windowed           Run in a 1280x720 window instead of fullscreen\n"
         "  --size <WxH>         Window size for --windowed or --screenshot\n"
         "  --screenshot <path>  Render one frame to a PNG file and exit\n"
@@ -93,6 +82,7 @@ int main(int argc, char** argv) {
     std::string screenshot_path;
     bool bgm_override = false;
     bool windowed = false;
+    float loading_at = 0.9f; // seconds, for --view loading
     int req_w = 1920;
     int req_h = 1080;
 
@@ -116,6 +106,7 @@ int main(int argc, char** argv) {
         else if (a == "--configgen") paths.configgen_bin = next("--configgen");
         else if (a == "--scheme") scheme_override = next("--scheme");
         else if (a == "--view") view_arg = next("--view");
+        else if (a == "--at") loading_at = std::strtof(next("--at").c_str(), nullptr);
         else if (a == "--windowed") { windowed = true; req_w = 1280; req_h = 720; }
         else if (a == "--screenshot") screenshot_path = next("--screenshot");
         else if (a == "--size") {
@@ -214,7 +205,8 @@ int main(int argc, char** argv) {
         rk::InputManager input;
         input.open_controllers();
 
-        rk::ViewMode initial_view = (view_arg == "gamelist") ? rk::ViewMode::Gamelist : rk::ViewMode::System;
+        const bool view_list = view_arg == "gamelist" || view_arg == "loading";
+        rk::ViewMode initial_view = view_list ? rk::ViewMode::Gamelist : rk::ViewMode::System;
         rk::RomakaseUi ui(paths, renderer, fonts, textures, audio);
         ui.load_settings(scheme_override);
         const auto splash_start = SDL_GetTicks64();
@@ -252,9 +244,15 @@ int main(int argc, char** argv) {
                     ui.update(1.4, 0.05, none, false, 1, nullptr);
                 }
             }
+            if (view_arg == "loading") {
+                rk::LaunchRequest req;
+                ui.update(1.4, 0.05, {rk::Action::Accept}, false, 1, &req);
+                ui.begin_loading(req);
+            }
             renderer.begin_frame(dw, dh, ui.active_scheme().bg);
             fonts.set_dpi_scale(renderer.dpi_scale());
             if (view_arg == "splash") draw_splash(renderer, ui.active_scheme(), 0.55f, 1);
+            else if (view_arg == "loading") ui.render_loading(loading_at);
             else ui.render(1.4);
             renderer.end_frame();
             bool ok = renderer.save_screenshot(screenshot_path);
@@ -282,6 +280,18 @@ int main(int argc, char** argv) {
         bool splash = true;
         const float startup = (SDL_GetTicks64() - splash_start) * 0.001f;
 
+        const auto draw_frame = [&](const auto& paint) {
+            int dw = 0, dh = 0;
+            SDL_GL_GetDrawableSize(window, &dw, &dh);
+            renderer.begin_frame(dw, dh, ui.active_scheme().bg);
+            fonts.set_dpi_scale(renderer.dpi_scale());
+            textures.begin_frame();
+            paint();
+            textures.end_frame(12);
+            renderer.end_frame();
+            SDL_GL_SwapWindow(window);
+        };
+
         while (running) {
             uint64_t now_ticks = SDL_GetPerformanceCounter();
             double now_sec = static_cast<double>(now_ticks - start_ticks) / static_cast<double>(freq);
@@ -301,18 +311,35 @@ int main(int argc, char** argv) {
             if (!launch_req.rom_path.empty()) {
                 // Flush any debounced state before handing control to the game process.
                 ui.flush_state();
-                // Release controllers and audio device while the game owns the display.
-                audio.suspend();
                 input.close_controllers();
-                int dw = 0, dh = 0;
-                SDL_GL_GetDrawableSize(window, &dw, &dh);
-                renderer.begin_frame(dw, dh, rk::Color{0.0f, 0.0f, 0.0f, 1.0f});
-                renderer.end_frame();
-                SDL_GL_SwapWindow(window);
+                audio.fade_out();
+                const pid_t game = rk::start_game(paths.configgen_bin, launch_req.system_id, launch_req.rom_path);
+                ui.begin_loading(launch_req);
 
-                rk::launch_game_blocking(paths.configgen_bin, launch_req.system_id, launch_req.rom_path);
+                // Draw the loading screen until the window of the game opens and takes the focus away.
+                const uint64_t opened = SDL_GetTicks64();
+                bool ended = false, covered = false;
+                int status = -1;
+                while (!ended && !covered) {
+                    const float seconds = (SDL_GetTicks64() - opened) * 0.001f;
+                    textures.pump_uploads(1);
+                    draw_frame([&] { ui.render_loading(seconds); });
+                    if (seconds > rk::RomakaseUi::kLoadingOpen) {
+                        audio.suspend();
+                        SDL_Delay(16); // Half of the frames leave the processor to the game.
+                    }
+                    SDL_PumpEvents();
+                    covered = !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS);
+                    ended = rk::game_ended(game, false, status);
+                }
+                audio.suspend();
+                if (!ended) {
+                    // Put the list behind the game, so that the player sees it at once after the game.
+                    draw_frame([&] { ui.render(now_sec); });
+                    rk::game_ended(game, true, status);
+                }
 
-                ui.on_game_returned(launch_req);
+                ui.on_game_returned(launch_req, status != 0 && !covered);
                 input.open_controllers();
                 input.flush();
                 audio.resume();
@@ -322,21 +349,14 @@ int main(int argc, char** argv) {
 
             audio.set_ducked(ui.is_screensaver_active());
 
-            int dw = 0, dh = 0;
-            SDL_GL_GetDrawableSize(window, &dw, &dh);
-            renderer.begin_frame(dw, dh, ui.active_scheme().bg);
-            fonts.set_dpi_scale(renderer.dpi_scale());
-            textures.begin_frame();
-            ui.render(now_sec);
-            if (splash) {
+            draw_frame([&] {
+                ui.render(now_sec);
+                if (!splash) return;
                 const float elapsed = startup + now_sec;
                 const float fade = std::clamp((elapsed - std::max(0.85f, startup)) / 0.2f, 0.f, 1.f);
                 splash = fade < 1;
                 if (splash) draw_splash(renderer, ui.active_scheme(), elapsed, 1 - fade);
-            }
-            textures.end_frame(12);
-            renderer.end_frame();
-            SDL_GL_SwapWindow(window);
+            });
 
             // Event-driven idle pacing: pass nullptr so SDL wakes immediately without
             // popping and re-pushing controller events (which drops gamepad presses under sdl2-compat).

@@ -127,6 +127,10 @@ void AudioPlayer::set_ducked(bool ducked) {
     ducked_.store(ducked, std::memory_order_relaxed);
 }
 
+void AudioPlayer::fade_out() {
+    faded_.store(true, std::memory_order_relaxed);
+}
+
 void AudioPlayer::suspend() {
     if (!initialized_ || suspended_) return;
     suspended_ = true;
@@ -137,6 +141,7 @@ void AudioPlayer::suspend() {
 void AudioPlayer::resume() {
     if (!initialized_ || !suspended_) return;
     suspended_ = false;
+    faded_.store(false, std::memory_order_relaxed);
     current_gain_ = 0.0f;
     open_device();
 }
@@ -154,7 +159,7 @@ void AudioPlayer::fill_buffer(float* out, int frames) {
     const int ch = std::max(1, out_channels_);
     const int total = frames * ch;
 
-    const bool on = enabled_.load(std::memory_order_relaxed);
+    const bool on = enabled_.load(std::memory_order_relaxed) && !faded_.load(std::memory_order_relaxed);
     const bool duck = ducked_.load(std::memory_order_relaxed);
     const float target_gain = on ? (duck ? (kBaseVolume * kDuckVolume) : kBaseVolume) : 0.0f;
 
