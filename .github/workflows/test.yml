@@ -16,3 +16,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/test-update.sh
+
+  access:
+    name: Test romakase-access
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-access.sh
+
+  webdrop:
+    name: Test the Web Drop login
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-webdrop.sh

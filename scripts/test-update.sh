@@ -5,34 +5,12 @@
 #
 # Usage: ./scripts/test-update.sh
 #
-# Environment:
-#   ENGINE   docker | podman (default: docker if available)
-#
 set -euo pipefail
-
-if [[ "${1:-}" != --in-container ]]; then
-  ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-  ENGINE="${ENGINE:-$(command -v docker >/dev/null && echo docker || echo podman)}"
-  exec "$ENGINE" run --rm --privileged \
-    -v "$ROOT:/src:ro" -v romakase-pacman-cache:/var/cache/pacman/pkg \
-    "${ROMAKASE_BUILDER_IMAGE:-docker.io/library/archlinux:base-devel}" \
-    bash /src/scripts/test-update.sh --in-container
-fi
+source "$(dirname "${BASH_SOURCE[0]}")/test-lib.sh"
 
 pacman -Sy --noconfirm --needed openssh dosfstools python >/dev/null 2>&1
 
 BOOT=/run/romakase/boot
-fails=0
-ok() { printf 'PASS  %s\n' "$1"; }
-bad() { printf 'FAIL  %s\n' "$1"; sed 's/^/      /' /tmp/out; fails=$((fails + 1)); }
-# Run a command as the launcher user. Compare the result and a text in the output.
-expect() { # name, pass | fail, text, command...
-  local name="$1" want="$2" text="$3" got=pass
-  shift 3
-  runuser -u romakase -- "$@" >/tmp/out 2>&1 || got=fail
-  if [[ "$got" == "$want" ]] && grep -qF -- "$text" /tmp/out; then ok "$name"; else bad "$name"; fi
-}
-same() { if [[ "$(cat "$2" 2>/dev/null)" == "$3" ]]; then ok "$1"; else echo "$2: $(head -c 80 "$2" 2>&1)" >/tmp/out; bad "$1"; fi; }
 
 # --- A small device ---------------------------------------------------------
 
@@ -41,6 +19,9 @@ install -d -o romakase -g romakase /userdata /userdata/system
 install -Dm755 -t /usr/local/bin /src/overlay-rootfs/usr/local/bin/romakase-update
 install -Dm440 /src/overlay-rootfs/etc/sudoers.d/romakase /etc/sudoers.d/romakase
 visudo -cq || { echo "FAIL  sudoers"; exit 1; }
+
+# /dev has only the loop devices from the start of the container.
+for i in {0..31}; do [[ -b "/dev/loop$i" ]] || mknod "/dev/loop$i" b 7 "$i"; done
 
 mkdir -p "$BOOT" /keys
 ssh-keygen -q -t ed25519 -N '' -C test -f /keys/good
@@ -193,5 +174,4 @@ if romakase-update --unsigned "$W/plain" >/tmp/out 2>&1; then ok "root can insta
 same "the unsigned kernel is current" "$BOOT/vmlinuz-linux" "new kernel v2.1.0"
 if romakase-update --allow-older /srv/www/old >/tmp/out 2>&1; then ok "root can install an older release"; else bad "root can install an older release"; fi
 
-echo "failures: $fails"
-exit "$((fails > 0))"
+finish

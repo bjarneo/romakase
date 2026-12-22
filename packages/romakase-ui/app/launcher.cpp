@@ -1,4 +1,5 @@
 #include "launcher.hpp"
+#include "process.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -7,6 +8,7 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
+#include <string_view>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -103,6 +105,21 @@ void run_system_power_action(const char* systemctl_verb) {
         execlp("systemctl", "systemctl", systemctl_verb, nullptr);
         _exit(127);
     }
+}
+
+std::string set_access_password(const std::string& current, const std::string& password) {
+    std::string out;
+    run_capture({"sudo", "-n", "/usr/local/bin/romakase-access", "set"}, out, current + "\n" + password + "\n");
+    while (!out.empty() && out.back() == '\n') out.pop_back();
+    if (const auto line = out.rfind('\n'); line != std::string::npos) out.erase(0, line + 1);
+    constexpr std::string_view kPrefix = "romakase-access: ";
+    if (out.starts_with(kPrefix)) out.erase(0, kPrefix.size());
+    return out.empty() ? "Could not set the password." : out;
+}
+
+void apply_system_settings() {
+    std::string out;
+    run_capture({"sudo", "-n", "/usr/local/bin/romakase-system-setup"}, out);
 }
 
 } // namespace rk

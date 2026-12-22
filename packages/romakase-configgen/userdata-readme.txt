@@ -22,9 +22,11 @@ On a keyboard: Right Shift is SELECT, Enter is START, Z X A S are the face
 buttons (south, east, west, north), Q W are L1 R1, arrows are the D-pad.
 So Right Shift + Enter quits a game and Right Shift + Z opens the menu.
 
-Network: open http://romakase.local or the IP address in START > Upload games
-from any phone or computer to upload games and BIOS files. Connect over SSH
-with `ssh romakase@romakase.local` using password `romakase`. Install an SSH
-key with `ssh-copy-id romakase@romakase.local`. Keys persist in
-`/userdata/system/ssh-user` across reboots and updates. To keep a new password
-across reboots, run `passwd`, then `romakase-save-overlay`.
+Network: to upload games and BIOS files, open START > Upload games and scan
+the QR code. On a computer, open http://romakase.local and type the login code
+from the screen.
+
+SSH starts when you set a password in START > Remote access. The user name is
+`romakase`. The same password opens Web Drop. To use an SSH key, run
+`ssh-copy-id romakase@romakase.local`. The password and the keys stay after
+reboots and updates.

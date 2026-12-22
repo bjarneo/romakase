@@ -3,6 +3,8 @@
 # ... and the Romakase maintenance tools and power actions without one (launcher,
 # scripts). sudoers is last-match-wins, so this must come after the wheel rule.
 romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-save-overlay, /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot
+# romakase-access asks for the current password by itself.
+romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-access set, /usr/local/bin/romakase-system-setup ""
 # Without a password, romakase-update installs only a newer update with a valid
 # signature. --unsigned and --allow-older need the account password.
 romakase ALL=(root) NOPASSWD: /usr/local/bin/romakase-update --install, \

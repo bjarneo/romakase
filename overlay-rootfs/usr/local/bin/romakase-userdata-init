@@ -29,6 +29,12 @@ if ((${#missing_base[@]})); then
   install -d -o romakase -g romakase "${missing_base[@]}"
 fi
 
+# The passwords, the networks and the SSH host keys in system/ belong to root.
+# With the sticky bit, the player can create files here, but cannot replace
+# the files and folders of root.
+chown root:romakase "$U" "$U/system"
+chmod 1775 "$U" "$U/system"
+
 missing_priv=()
 for d in "$U/system/nm-connections" "$U/system/bluetooth" "$U/system/ssh"; do
   [[ -d "$d" ]] || missing_priv+=("$d")

@@ -20,6 +20,8 @@ struct Paths {
     std::string bgm_path = "/usr/share/romakase/audio/bgm.opus";
     std::string fonts_dir = "/usr/share/fonts/TTF";
     std::string configgen_bin = "/usr/local/bin/romakase-configgen";
+    std::string password_flag = "/run/romakase/has-password";     // from romakase-access
+    std::string webdrop_code_path = "/run/romakase-webdrop/code"; // from romakase-webdrop
 };
 
 const std::vector<Scheme>& all_schemes();

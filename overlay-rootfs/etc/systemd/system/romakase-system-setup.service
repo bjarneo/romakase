@@ -6,6 +6,7 @@ Wants=romakase-userdata-init.service
 
 [Service]
 Type=oneshot
+ExecStartPre=-/usr/local/bin/romakase-access apply
 ExecStart=/usr/local/bin/romakase-system-setup
 RemainAfterExit=yes
 

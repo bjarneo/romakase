@@ -85,24 +85,24 @@ If the screen displays garbage on an RG35XX model, power off the unit by holding
 
 ## Connect over Wi-Fi
 
-After the first flash of the microSD card, manage games, BIOS files, saves, settings, and OS updates over Wi-Fi. Both `sshd.service` and `romakase-webdrop.service` run by default at boot, and `systemd-resolved` advertises the device over mDNS as `romakase.local`.
+After the first flash of the microSD card, manage games, BIOS files, saves, settings, and OS updates over Wi-Fi. `romakase-webdrop.service` starts at boot, `sshd.service` starts when you set a password, and `systemd-resolved` advertises the device over mDNS as `romakase.local`.
 
 ### 1. Join your Wi-Fi network
 
 1. Press `START` or `M` on the handheld to open the settings menu.
 2. Select `Wi-Fi` to scan for networks.
 3. Select your network and enter the password with the on-screen keyboard.
-4. Select `Upload games` to view the QR code, the LAN IP address, and `http://romakase.local`.
+4. Select `Upload games` to view the QR code, the LAN IP address, and the login code.
 
 NetworkManager saves Wi-Fi profiles in `/userdata/system/nm-connections`. Profiles persist across reboots and OS updates.
 
 ### 2. Upload games, BIOS files, and config
 
-Open `http://romakase.local` in a browser on your computer or phone, or scan the QR code in `Upload games`. Drop ROMs into `/userdata/roms/`, drop firmware into `bios`, or edit `/userdata/system/romakase.conf` in the browser. `romakase-ui` watches `/userdata/roms/` with `inotify` and lists new games automatically.
+Scan the QR code in `Upload games` with your phone. On a computer, open `http://romakase.local` and type the login code from the screen. Drop ROMs into `/userdata/roms/`, drop firmware into `bios`, or edit `/userdata/system/romakase.conf` in the browser. `romakase-ui` watches `/userdata/roms/` with `inotify` and lists new games automatically.
 
 ### 3. Transfer files and run commands over SSH
 
-Connect over SSH with username `romakase` and default password `romakase`. SSH host keys live in `/userdata/system/ssh`, and user keys live in `/userdata/system/ssh-user`, which mounts at `/home/romakase/.ssh`.
+The image has no password, and SSH is off until you set one. Press `START`, select `Remote access`, then `Password`. The user name is `romakase`, and the same password opens Web Drop. SSH host keys live in `/userdata/system/ssh`, and user keys live in `/userdata/system/ssh-user`, which mounts at `/home/romakase/.ssh`.
 
 ```sh
 ssh-copy-id romakase@romakase.local

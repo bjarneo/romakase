@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# The password for SSH, sudo and Web Drop.
+#
+# Usage:
+#   romakase-access set      set or change the password
+#   romakase-access apply    restore the password at boot
+#   romakase-access ready    succeed when someone can log in over SSH
+#
+# The image has no password. The root filesystem forgets /etc/shadow at power
+# off, so the hashes stay in /userdata/system/access:
+#   shadow    the hash for SSH and sudo
+#   webdrop   the key for the Web Drop login
+#
+# To remove a forgotten password, put an empty file with the name
+# reset-password on the ROMAKASE partition. Then start Romakase.
+set -euo pipefail
+
+ACCOUNT=romakase
+SYSTEM=/userdata/system
+STORE="$SYSTEM/access"
+BOOT=/run/romakase/boot
+FLAG=/run/romakase/has-password # the launcher reads it
+MIN=8
+MAX=63 # the launcher keyboard has the same limit
+
+die() { printf 'romakase-access: %s\n' "$*" >&2; exit 1; }
+
+need_root() { [[ $EUID -eq 0 ]] || exec sudo /usr/local/bin/romakase-access "$1"; }
+
+has_password() { [[ "$(getent shadow "$ACCOUNT" | cut -d: -f2)" == '$'* ]]; }
+
+update_flag() {
+  if has_password; then : >"$FLAG"; else rm -f "$FLAG"; fi
+}
+
+# The launcher account can write to /userdata, so make sure that it did not
+# create the folder. Only root can change a folder that root owns.
+open_store() {
+  if [[ -L "$STORE" || ! -d "$STORE" || "$(stat -c %u "$STORE")" != 0 ]]; then
+    rm -rf "$STORE"
+    install -d -m 0750 -o root -g "$ACCOUNT" "$STORE"
+  fi
+}
+
+save_file() { # name, mode; the text comes from stdin
+  (umask 077 && cat >"$STORE/$1.new")
+  chown "root:$ACCOUNT" "$STORE/$1.new"
+  chmod "$2" "$STORE/$1.new"
+  sync "$STORE/$1.new"
+  mv "$STORE/$1.new" "$STORE/$1"
+}
+
+apply() {
+  local file marker=""
+  open_store
+  for file in "$BOOT"/reset-password "$BOOT"/reset-password.txt; do
+    [[ -f "$file" ]] && marker="$file"
+  done
+  if [[ -n "$marker" ]]; then
+    # An entry without a password also replaces the one from a saved overlay.
+    echo '*' | save_file shadow 0600
+    rm -f "$STORE/webdrop"
+    sync "$STORE"
+    if mount -o remount,rw "$BOOT"; then
+      rm -f "$BOOT"/reset-password "$BOOT"/reset-password.txt
+      mount -o remount,ro "$BOOT"
+    fi
+    echo "romakase-access: removed the password"
+  fi
+  if [[ -s "$STORE/shadow" ]]; then
+    printf '%s:%s\n' "$ACCOUNT" "$(<"$STORE/shadow")" | chpasswd -e
+  fi
+  update_flag
+}
+
+ready() {
+  has_password || grep -qsE '^[^#[:space:]]' "$SYSTEM/ssh-user/authorized_keys"
+}
+
+# Read one line. In a terminal, show a question and hide the text.
+ask() { # question, name of the result
+  if [[ -t 0 ]]; then
+    IFS= read -rsp "$1: " "$2" || true
+    echo >&2
+  else
+    IFS= read -r "$2" || true
+  fi
+}
+
+set_password() {
+  local current="" password="" again=""
+  exec 9>/run/romakase/access.lock
+  flock 9 # one attempt at a time
+
+  # The launcher always gives 2 lines: the current password and the new one.
+  if has_password || [[ ! -t 0 ]]; then ask "Current password" current; fi
+  if has_password && ! printf '%s\0' "$current" | unix_chkpwd "$ACCOUNT" nonull; then
+    sleep 2
+    die "The current password is not correct."
+  fi
+  ask "New password" password
+  if [[ -t 0 ]]; then
+    ask "New password again" again
+    [[ "$password" == "$again" ]] || die "The 2 passwords are different."
+  fi
+  ((${#password} >= MIN)) || die "Use $MIN characters or more."
+  ((${#password} <= MAX)) || die "Use $MAX characters or fewer."
+  [[ "$password" != *[[:cntrl:]]* ]] || die "Use only characters that you can see."
+  [[ "${password,,}" != romakase ]] || die "Everyone knows this password. Use another one."
+
+  open_store
+  local key hash
+  key="$(printf '%s\n' "$password" |
+    setpriv --reuid="$ACCOUNT" --regid="$ACCOUNT" --clear-groups --no-new-privs romakase-webdrop --hash-password)"
+  printf '%s:%s\n' "$ACCOUNT" "$password" | chpasswd
+  hash="$(getent shadow "$ACCOUNT" | cut -d: -f2)"
+  [[ "$hash" == '$'* && -n "$key" ]] || die "Could not save the password."
+  printf '%s\n' "$hash" | save_file shadow 0600
+  printf '%s\n' "$key" | save_file webdrop 0640
+  sync "$STORE"
+  update_flag
+  faillock --user "$ACCOUNT" --reset || true # wrong logins block the account for a time
+
+  # A restart ends the old Web Drop sessions. SSH can start now.
+  systemctl try-restart romakase-webdrop.service || true
+  romakase-system-setup || true
+  echo "The password is set. SSH and Web Drop use it now."
+}
+
+case "${1:-}" in
+  set) need_root set; set_password ;;
+  apply) need_root apply; apply ;;
+  ready) need_root ready; ready ;;
+  *) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//p}' "$0"; exit 2 ;;
+esac

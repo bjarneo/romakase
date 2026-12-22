@@ -47,7 +47,9 @@ toggle() {
     systemctl stop --no-block "$unit" 2>/dev/null || true
   fi
 }
-toggle sshd.service "$(get system.ssh.enabled 1)"
+ssh_want="$(get system.ssh.enabled 1)"
+romakase-access ready || ssh_want=0 # no password and no key, so nobody can log in
+toggle sshd.service "$ssh_want"
 webdrop_want="$(get system.webdrop.enabled)"
 if [[ -z "$webdrop_want" ]]; then
   webdrop_want="$(get system.samba.enabled 1)"

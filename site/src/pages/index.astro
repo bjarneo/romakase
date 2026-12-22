@@ -164,7 +164,7 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
 
                 <ul class="bx-claims">
                   <li><strong>No desktop. No setup.</strong> Power on and the game picker starts. Ethernet needs no settings.</li>
-                  <li><strong>Add games from your phone.</strong> Open <code class="ic">http://romakase.local</code> in any browser and drop files in with Web Drop.</li>
+                  <li><strong>Add games from your phone.</strong> Scan the QR code on the screen and drop files in with Web Drop.</li>
                   <li><strong>Save, rewind, fast-forward.</strong> Hold <span class="kcap">SELECT</span> and press a button. Shaders and scaling come set for each system.</li>
                   <li><strong>Handheld to 4K TV.</strong> The same launcher runs at 640 × 480 on an RG35XX Pro and at 4K on a living-room PC.</li>
                 </ul>
@@ -264,8 +264,8 @@ const controls: { pad: Key[]; does: string; keys: Key[] }[] = [
               <div class="step-body">
                 <p>Copy your games into <code class="ic">/userdata/roms/&lt;system&gt;/</code>:</p>
                 <dl class="ways">
-                  <div><dt>Web Drop</dt><dd>Open <code class="ic">http://romakase.local</code> from any phone or computer, or scan the QR code in the <code class="ic">START</code> menu.</dd></div>
-                  <div><dt>scp</dt><dd><code class="ic">scp *.sfc romakase@romakase.local:/userdata/roms/snes/</code>. The login is <code class="ic">romakase</code> with password <code class="ic">romakase</code>.</dd></div>
+                  <div><dt>Web Drop</dt><dd>Scan the QR code under <code class="ic">Upload games</code> in the <code class="ic">START</code> menu. On a computer, open <code class="ic">http://romakase.local</code> and type the login code from the screen.</dd></div>
+                  <div><dt>scp</dt><dd><code class="ic">scp *.sfc romakase@romakase.local:/userdata/roms/snes/</code>. Set your password under <code class="ic">Remote access</code> in the <code class="ic">START</code> menu first.</dd></div>
                   <div><dt>SHARE</dt><dd>Mount the ext4 <code class="ic">SHARE</code> partition on a Linux machine and copy into <code class="ic">roms/&lt;system&gt;/</code>.</dd></div>
                 </dl>
               </div>

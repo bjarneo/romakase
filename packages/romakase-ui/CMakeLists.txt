@@ -16,6 +16,7 @@ pkg_check_modules(JPEG REQUIRED IMPORTED_TARGET libjpeg)
 pkg_check_modules(SNDFILE REQUIRED IMPORTED_TARGET sndfile)
 pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive)
 pkg_check_modules(ZLIB REQUIRED IMPORTED_TARGET zlib)
+pkg_check_modules(CRYPTO REQUIRED IMPORTED_TARGET libcrypto)
 
 add_executable(romakase-ui
     app/main.cpp
@@ -38,10 +39,12 @@ add_executable(romakase-ui
     app/net_bt.cpp
     app/pause_menu.cpp
     app/player.cpp
+    app/process.cpp
     app/qr.cpp
     app/ui.cpp
     app/volume_osd.cpp
     app/webdrop.cpp
+    app/webdrop_auth.cpp
 )
 
 target_include_directories(romakase-ui PRIVATE
@@ -66,6 +69,7 @@ target_link_libraries(romakase-ui PRIVATE
     PkgConfig::SNDFILE
     PkgConfig::LIBARCHIVE
     PkgConfig::ZLIB
+    PkgConfig::CRYPTO
     ${CMAKE_DL_LIBS}
     Threads::Threads
 )

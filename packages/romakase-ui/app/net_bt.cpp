@@ -1,4 +1,5 @@
 #include "net_bt.hpp"
+#include "process.hpp"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -10,55 +11,10 @@
 #include <net/if.h>
 #include <netinet/in.h>
 #include <sstream>
-#include <sys/wait.h>
 #include <unistd.h>
 #include <unordered_map>
 
 namespace rk {
-
-namespace {
-
-int run_capture(const std::vector<std::string>& args, std::string& out) {
-    out.clear();
-    int pipefd[2];
-    if (pipe(pipefd) != 0) return -1;
-
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(pipefd[0]);
-        close(pipefd[1]);
-        return -1;
-    }
-    if (pid == 0) {
-        close(pipefd[0]);
-        dup2(pipefd[1], STDOUT_FILENO);
-        dup2(pipefd[1], STDERR_FILENO);
-        close(pipefd[1]);
-        std::vector<char*> argv;
-        argv.reserve(args.size() + 1);
-        for (const auto& s : args) argv.push_back(const_cast<char*>(s.c_str()));
-        argv.push_back(nullptr);
-        execvp(argv[0], argv.data());
-        _exit(127);
-    }
-
-    close(pipefd[1]);
-    char buf[1024];
-    while (true) {
-        ssize_t n = read(pipefd[0], buf, sizeof(buf));
-        if (n <= 0) break;
-        out.append(buf, static_cast<size_t>(n));
-    }
-    close(pipefd[0]);
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0) {
-        if (errno != EINTR) return -1;
-    }
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
-} // namespace
 
 std::string get_lan_ip() {
     struct ifaddrs* ifa = nullptr;

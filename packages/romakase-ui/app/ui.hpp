@@ -59,7 +59,9 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, WifiOsk, Bluetooth, WebDropQr };
+    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, Access };
+    enum class OskPurpose { Wifi, CurrentPassword, NewPassword };
+    enum class AccessRow { Password, Ssh, WebDrop };
     enum class MenuRowKind {
         Scheme,
         Music,
@@ -75,6 +77,7 @@ private:
         Wifi,
         Bluetooth,
         WebDropQr,
+        Access,
         Rescan,
         Reboot,
         Poweroff,
@@ -85,6 +88,8 @@ private:
     std::string scene_path(const std::string& scene_name) const;
     std::string webdrop_url() const;
     void refresh_qr();
+    void refresh_access();
+    bool system_enabled(const char* key) const;
 
     void rebuild_game_filter();
     void select_system(int new_index, int delta_hint);
@@ -109,8 +114,14 @@ private:
     void start_wifi_connect(const std::string& ssid, const std::string& pass);
     void start_bt_refresh(bool with_scan);
     void start_bt_toggle(const BtDevice& dev);
+    void start_set_password(const std::string& current, const std::string& password);
+    void start_apply_settings();
     void handle_menu_action(Action act, double now_sec, bool& out_quit);
+    void open_osk(OskPurpose purpose);
+    void close_osk();
+    void submit_osk(double now_sec);
     void handle_osk_action(Action act, double now_sec);
+    void handle_access_action(Action act);
 
     void render_top_bar();
     void render_bottom_bar();
@@ -121,6 +132,7 @@ private:
     void draw_menu_focus(float x, float y, float w, float h);
     void render_wifi_page(float panel_x, float panel_w);
     void render_bt_page(float panel_x, float panel_w);
+    void render_access_page(float panel_x, float panel_w);
     void render_qr_box(float cx, float cy, float box_size);
     void render_qr_modal();
     void render_osk_overlay();
@@ -173,6 +185,10 @@ private:
     std::string lan_ip_;
     std::string mdns_host_ = "romakase.local";
     QrCode webdrop_qr_;
+    std::string webdrop_code_; // empty when Web Drop does not run
+    bool has_password_ = false;
+    double last_access_poll_ = -100.0;
+    int access_cursor_ = 0;
     int battery_pct_ = -1;
     bool battery_charging_ = false;
     double last_battery_poll_ = -100.0;
@@ -189,8 +205,10 @@ private:
     std::vector<BtDevice> bt_devs_;
     int bt_cursor_ = 0;
 
+    OskPurpose osk_purpose_ = OskPurpose::Wifi;
     std::string osk_ssid_;
     std::string osk_text_;
+    std::string current_password_;
     int osk_row_ = 0;
     int osk_col_ = 0;
     bool osk_shift_ = false;

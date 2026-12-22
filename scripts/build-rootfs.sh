@@ -109,7 +109,7 @@ locale-gen >/dev/null
 if ! id romakase >/dev/null 2>&1; then
   useradd -M -d /home/romakase -s /bin/bash -U -G wheel,video,input,audio,render romakase
 fi
-echo 'romakase:romakase' | chpasswd
+usermod -p '*' romakase # no password; romakase-access sets one
 [[ -f /home/romakase/.bashrc ]] || cp /etc/skel/.bashrc /home/romakase/.bashrc
 chown -hR romakase:romakase /home/romakase
 chmod 0755 /home/romakase

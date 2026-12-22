@@ -119,8 +119,8 @@ three ways:
 
 | Method | How |
 |---|---|
-| Web Drop | Open `http://romakase.local` or the IP address in `START` > `Upload games` from any phone or computer, then drag files in. |
-| SSH and SCP | `scp game.sfc romakase@romakase.local:/userdata/roms/snes/` with password `romakase`. |
+| Web Drop | Press `START`, select `Upload games` and scan the QR code with a phone. On a computer, open `http://romakase.local`, type the login code from the screen and drag files in. |
+| SSH and SCP | [Set a password](#login-and-security), then run `scp game.sfc romakase@romakase.local:/userdata/roms/snes/`. |
 | Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot Romakase once first, so SHARE has grown and the folders exist. |
 
 `romakase-ui` watches `/userdata/roms/` with `inotify`, so new games appear
@@ -133,33 +133,61 @@ Some systems need BIOS (firmware) files. Put them in `/userdata/bios/`. For
 example, PlayStation uses a file such as `scph5501.bin`. `romakase-play`
 passes this directory to every libretro core.
 
-### Default login and security
+### Login and security
+
+The image has no password. You set your own on the device.
 
 | | |
 |---|---|
 | User | `romakase` |
-| Password | `romakase` |
-| SSH | on, password and key login allowed, root login off |
-| Web Drop (`http://romakase.local`) | on, browser upload to `/userdata` on the local network |
+| Password | none until you set one |
+| SSH | starts when you set a password or add an SSH key, root login off |
+| Web Drop (`http://romakase.local`) | on, needs the login code on the screen or the password |
 
-To set up passwordless SSH across reboots and OS updates, copy your public key once:
+#### Set the password
+
+1. Press `START` and select `Remote access`.
+2. Select `Password` and type 8 characters or more.
+
+One password opens SSH, `sudo` and Web Drop. It stays after a reboot and after
+an OS update. To change it over SSH, run:
+
+```sh
+romakase-access set
+```
+
+`passwd` changes the password only until the next reboot.
+
+If you forget the password, put an empty file with the name `reset-password` on
+the `ROMAKASE` partition. Any computer can write to this partition. The next
+start removes the password and the file.
+
+#### Log in to Web Drop
+
+1. Press `START` and select `Upload games`.
+2. Scan the QR code with a phone. The code logs you in.
+
+On a computer, open `http://romakase.local` and type the login code from the
+screen, or your password. The login code changes when Web Drop starts again.
+
+Web Drop has no HTTPS. The browser sends a proof of the password, never the
+password. Other people on the same network can still read the files that you
+copy, so use Web Drop only on a network that you trust.
+
+#### Use an SSH key
+
+Set a password first, then copy your public key once:
 
 ```sh
 ssh-copy-id romakase@romakase.local
 ```
 
-Romakase stores user SSH keys in `/userdata/system/ssh-user` and mounts that folder at `/home/romakase/.ssh`.
+Romakase stores the SSH keys in `/userdata/system/ssh-user` and mounts that
+folder at `/home/romakase/.ssh`. The keys stay after a reboot and an OS update.
 
-The `romakase` user can use `sudo`. To change the password, log in over SSH
-and run:
-
-```sh
-passwd
-romakase-save-overlay        # keeps the change after a reboot
-```
-
-To turn off SSH or Web Drop, set `system.ssh.enabled=0` or
-`system.webdrop.enabled=0` in [`romakase.conf`](#settings).
+To turn off SSH or Web Drop, open `Remote access` in the launcher. You can also
+set `system.ssh.enabled=0` or `system.webdrop.enabled=0` in
+[`romakase.conf`](#settings).
 
 ## Supported systems
 
@@ -382,7 +410,7 @@ the next boot:
 | `system.hostname` | `romakase` | network name |
 | `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
 | `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
-| `system.ssh.enabled` | `1` | SSH server |
+| `system.ssh.enabled` | `1` | SSH server, starts only with a password or an SSH key |
 | `system.webdrop.enabled` | `1` | browser upload portal at `http://romakase.local` |
 | `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or press **START > wi-fi** in the UI) |
 
@@ -433,6 +461,7 @@ system/state.json     play history and favorites
 system/core-options/  per-core libretro options saved from the Game Menu
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
+system/access         password hashes     (only root can change them)
 system/ssh            SSH host keys       (bind-mounted to /etc/ssh/host_keys)
 system/ssh-user       SSH user keys       (bind-mounted to /home/romakase/.ssh)
 readme.txt            a short guide for users
@@ -480,8 +509,8 @@ resuming cleanly on exit.
 
 ### Saving system changes: `romakase-save-overlay`
 
-Changes outside `/userdata` live in RAM. Examples: a new password, or a
-package installed with pacman. To keep them, run:
+Changes outside `/userdata` live in RAM. An example is a package that you
+installed with pacman. To keep these changes, run:
 
 ```sh
 romakase-save-overlay             # save the RAM layer to ROMAKASE/overlay.tar.zst
@@ -536,9 +565,9 @@ The update runs in this order:
 If a check fails, the current system stays untouched. Reboot to start the
 new system.
 
-Because of step 6, changes you saved with `romakase-save-overlay` (such as a
-new password) do not carry over to the new system. Make them again after an
-update.
+Because of step 6, changes you saved with `romakase-save-overlay` do not carry
+over to the new system. Make them again after an update. The password from
+`romakase-access` stays, because it is on SHARE.
 
 #### Update from version 0.5.2 or older
 
@@ -732,7 +761,8 @@ For the window mode the host needs QEMU with GTK display and OVMF (on Arch:
 the script runs QEMU headless in an Arch container with Docker or Podman.
 In the serial console, press `Ctrl-a x` to quit.
 
-SSH into the VM on port 2222. The login is `romakase` / `romakase`.
+To use SSH in the VM, [set a password](#login-and-security) in the launcher
+first. The SSH server has port 2222 on the host.
 
 ```sh
 ssh -p 2222 romakase@127.0.0.1

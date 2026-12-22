@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <string_view>
 
 namespace fs = std::filesystem;
@@ -42,7 +43,9 @@ constexpr const char* kOskUpper[4] = {
     "ASDFGHJKL:\"?",
     "ZXCVBNM<>~`\\",
 };
-constexpr const char* kOskActionLabels[5] = {"SHIFT", "SPACE", "DEL", "CONNECT", "CANCEL"};
+constexpr const char* kOskActionLabels[5] = {"SHIFT", "SPACE", "DEL", nullptr, "CANCEL"};
+constexpr size_t kOskMaxText = 63;
+constexpr size_t kMinPassword = 8; // romakase-access has the same limits
 
 constexpr int kSearchKeyRows = 5;
 constexpr const char* kSearchKeys[4] = {
@@ -199,7 +202,25 @@ std::string RomakaseUi::webdrop_url() const {
 
 void RomakaseUi::refresh_qr() {
     mdns_host_ = get_mdns_host();
-    encode_qr_code(webdrop_url(), webdrop_qr_);
+    // The page logs in with the code after the #. A browser does not send that part.
+    if (webdrop_code_.empty()) webdrop_qr_ = {};
+    else encode_qr_code(webdrop_url() + "/#" + webdrop_code_, webdrop_qr_);
+}
+
+void RomakaseUi::refresh_access() {
+    std::error_code ec;
+    has_password_ = fs::exists(paths_.password_flag, ec);
+    webdrop_code_.clear();
+    if (std::ifstream in(paths_.webdrop_code_path); in) in >> webdrop_code_;
+    lan_ip_ = get_lan_ip();
+    refresh_qr();
+}
+
+// The same rules as in romakase-system-setup.
+bool RomakaseUi::system_enabled(const char* key) const {
+    std::string value = conf_.get("system", "", key);
+    if (value.empty() && std::string_view(key) == "webdrop.enabled") value = conf_.get("system", "", "samba.enabled");
+    return value.empty() || value == "1" || value == "true" || value == "yes" || value == "on";
 }
 
 void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
@@ -215,8 +236,7 @@ void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
 
 void RomakaseUi::init_library(ViewMode initial_view) {
     state_.load(paths_.state_path);
-    lan_ip_ = get_lan_ip();
-    refresh_qr();
+    refresh_access();
     battery_pct_ = read_battery_percent(battery_charging_);
     rescan_library();
     watcher_.reset(paths_.roms_dir);
@@ -359,8 +379,7 @@ void RomakaseUi::open_menu() {
     menu_page_ = MenuPage::Main;
     confirm_armed_ = false;
     volume_pct_ = read_volume_percent();
-    lan_ip_ = get_lan_ip();
-    refresh_qr();
+    refresh_access();
     if (view_ == ViewMode::Gamelist && !systems_.empty() && !filtered_games_.empty()) {
         menu_scope_ = MenuScope::System;
     } else {
@@ -396,6 +415,7 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.push_back(MenuRowKind::Wifi);
     menu_rows_.push_back(MenuRowKind::Bluetooth);
     menu_rows_.push_back(MenuRowKind::WebDropQr);
+    menu_rows_.push_back(MenuRowKind::Access);
     menu_rows_.push_back(MenuRowKind::Rescan);
     menu_rows_.push_back(MenuRowKind::Reboot);
     menu_rows_.push_back(MenuRowKind::Poweroff);
@@ -498,6 +518,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::Wifi:      return "Wi-Fi";
         case MenuRowKind::Bluetooth: return "Bluetooth";
         case MenuRowKind::WebDropQr: return "Upload games";
+        case MenuRowKind::Access:    return "Remote access";
         case MenuRowKind::Rescan:    return "Rescan games";
         case MenuRowKind::Reboot:    return "Restart";
         case MenuRowKind::Poweroff:  return "Power off";
@@ -535,6 +556,7 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::Wifi:      return "Networks >";
         case MenuRowKind::Bluetooth: return "Devices >";
         case MenuRowKind::WebDropQr: return "QR code >";
+        case MenuRowKind::Access:    return has_password_ ? "Password, SSH >" : "Set a password >";
         case MenuRowKind::Rescan:    return "";
         case MenuRowKind::Reboot:
             return (confirm_armed_ && confirm_kind_ == kind) ? "press A to confirm" : "";
@@ -629,8 +651,91 @@ void RomakaseUi::start_bt_toggle(const BtDevice& dev) {
     });
 }
 
+void RomakaseUi::start_set_password(const std::string& current, const std::string& password) {
+    if (async_busy_.exchange(true)) return;
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        async_status_ = "setting the password...";
+    }
+    device_worker_ = std::jthread([this, current, password]() {
+        std::string msg = set_access_password(current, password);
+        {
+            std::lock_guard<std::mutex> lock(async_mutex_);
+            async_status_.clear();
+            pending_toast_ = std::move(msg);
+        }
+        async_busy_ = false;
+    });
+}
+
+void RomakaseUi::start_apply_settings() {
+    if (async_busy_.exchange(true)) return;
+    device_worker_ = std::jthread([this]() {
+        apply_system_settings();
+        async_busy_ = false;
+    });
+}
+
+void RomakaseUi::open_osk(OskPurpose purpose) {
+    osk_purpose_ = purpose;
+    osk_text_.clear();
+    osk_row_ = 1;
+    osk_col_ = 0;
+    osk_shift_ = false;
+    menu_page_ = MenuPage::Osk;
+}
+
+void RomakaseUi::close_osk() {
+    menu_page_ = osk_purpose_ == OskPurpose::Wifi ? MenuPage::Wifi : MenuPage::Access;
+    osk_text_.clear();
+    current_password_.clear();
+}
+
+void RomakaseUi::submit_osk(double now_sec) {
+    if (osk_purpose_ == OskPurpose::NewPassword && osk_text_.size() < kMinPassword) {
+        toast_text_ = "Use " + std::to_string(kMinPassword) + " characters or more.";
+        toast_until_ = now_sec + 2.5;
+        audio_.play_sfx(SfxKind::Back);
+        return;
+    }
+    audio_.play_sfx(SfxKind::Accept);
+    if (osk_purpose_ == OskPurpose::CurrentPassword) {
+        current_password_ = osk_text_;
+        open_osk(OskPurpose::NewPassword);
+        return;
+    }
+    if (osk_purpose_ == OskPurpose::Wifi) start_wifi_connect(osk_ssid_, osk_text_);
+    else start_set_password(current_password_, osk_text_);
+    close_osk();
+}
+
+void RomakaseUi::handle_access_action(Action act) {
+    constexpr int kRows = 3;
+    if (act == Action::Back) { menu_page_ = MenuPage::Main; audio_.play_sfx(SfxKind::Back); return; }
+    if (act == Action::Menu) { close_menu(); return; }
+    if (act == Action::Up || act == Action::Down) {
+        access_cursor_ = wrap_index(access_cursor_ + (act == Action::Up ? -1 : 1), kRows);
+        audio_.play_sfx(SfxKind::Move);
+        return;
+    }
+    const bool change = act == Action::Left || act == Action::Right;
+    if ((act != Action::Accept && !change) || async_busy_) return;
+
+    const auto row = static_cast<AccessRow>(access_cursor_);
+    if (row == AccessRow::Password) {
+        if (change) return;
+        audio_.play_sfx(SfxKind::Accept);
+        open_osk(has_password_ ? OskPurpose::CurrentPassword : OskPurpose::NewPassword);
+        return;
+    }
+    const char* key = row == AccessRow::Ssh ? "ssh.enabled" : "webdrop.enabled";
+    conf_.set("system", "", key, system_enabled(key) ? "0" : "1");
+    conf_.save(paths_.conf_path);
+    audio_.play_sfx(SfxKind::Move);
+    start_apply_settings();
+}
+
 void RomakaseUi::handle_osk_action(Action act, double now_sec) {
-    (void)now_sec;
     int cols = (osk_row_ < 4) ? 12 : 5;
     switch (act) {
         case Action::Left:
@@ -661,26 +766,20 @@ void RomakaseUi::handle_osk_action(Action act, double now_sec) {
             break;
         case Action::Back:
         case Action::Menu:
-            menu_page_ = MenuPage::Wifi;
+            close_osk();
             audio_.play_sfx(SfxKind::Back);
             break;
         case Action::Accept:
             if (osk_row_ < 4) {
                 const char* row_str = osk_shift_ ? kOskUpper[osk_row_] : kOskLower[osk_row_];
-                if (osk_text_.size() < 63) osk_text_.push_back(row_str[osk_col_]);
+                if (osk_text_.size() < kOskMaxText) osk_text_.push_back(row_str[osk_col_]);
                 audio_.play_sfx(SfxKind::Move);
             } else {
                 if (osk_col_ == 0) { osk_shift_ = !osk_shift_; audio_.play_sfx(SfxKind::Move); }
-                else if (osk_col_ == 1) { if (osk_text_.size() < 63) osk_text_.push_back(' '); audio_.play_sfx(SfxKind::Move); }
+                else if (osk_col_ == 1) { if (osk_text_.size() < kOskMaxText) osk_text_.push_back(' '); audio_.play_sfx(SfxKind::Move); }
                 else if (osk_col_ == 2) { if (!osk_text_.empty()) osk_text_.pop_back(); audio_.play_sfx(SfxKind::Back); }
-                else if (osk_col_ == 3) {
-                    menu_page_ = MenuPage::Wifi;
-                    audio_.play_sfx(SfxKind::Accept);
-                    start_wifi_connect(osk_ssid_, osk_text_);
-                } else {
-                    menu_page_ = MenuPage::Wifi;
-                    audio_.play_sfx(SfxKind::Back);
-                }
+                else if (osk_col_ == 3) { submit_osk(now_sec); }
+                else { close_osk(); audio_.play_sfx(SfxKind::Back); }
             }
             break;
         default:
@@ -697,8 +796,13 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
         return;
     }
 
-    if (menu_page_ == MenuPage::WifiOsk) {
+    if (menu_page_ == MenuPage::Osk) {
         handle_osk_action(act, now_sec);
+        return;
+    }
+
+    if (menu_page_ == MenuPage::Access) {
+        handle_access_action(act);
         return;
     }
 
@@ -717,11 +821,7 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
             audio_.play_sfx(SfxKind::Accept);
             if (net.secured) {
                 osk_ssid_ = net.ssid;
-                osk_text_.clear();
-                osk_row_ = 1;
-                osk_col_ = 0;
-                osk_shift_ = false;
-                menu_page_ = MenuPage::WifiOsk;
+                open_osk(OskPurpose::Wifi);
             } else {
                 start_wifi_connect(net.ssid, "");
             }
@@ -775,9 +875,13 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
                 audio_.play_sfx(SfxKind::Accept);
                 start_bt_refresh(false);
             } else if (cur == MenuRowKind::WebDropQr) {
-                lan_ip_ = get_lan_ip();
-                refresh_qr();
+                refresh_access();
                 menu_page_ = MenuPage::WebDropQr;
+                audio_.play_sfx(SfxKind::Accept);
+            } else if (cur == MenuRowKind::Access) {
+                refresh_access();
+                menu_page_ = MenuPage::Access;
+                access_cursor_ = 0;
                 audio_.play_sfx(SfxKind::Accept);
             } else if (cur == MenuRowKind::Rescan) {
                 rescan_library();
@@ -825,6 +929,12 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
     if (now_sec - last_battery_poll_ >= 10.0) {
         last_battery_poll_ = now_sec;
         battery_pct_ = read_battery_percent(battery_charging_);
+    }
+
+    // The address and the login code can change while the player looks at them.
+    if ((menu_open_ || systems_.empty()) && now_sec - last_access_poll_ >= 2.0) {
+        last_access_poll_ = now_sec;
+        refresh_access();
     }
 
     if (volume_osd_.poll(now_sec)) {
@@ -1067,7 +1177,7 @@ void RomakaseUi::render(double now_sec) {
 
     if (menu_anim_ > 0.002f) {
         render_menu_overlay();
-        if (menu_page_ == MenuPage::WifiOsk) render_osk_overlay();
+        if (menu_page_ == MenuPage::Osk) render_osk_overlay();
         else if (menu_page_ == MenuPage::WebDropQr) render_qr_modal();
     }
 
@@ -1238,13 +1348,18 @@ void RomakaseUi::render_bottom_bar() {
     }
 
     if (menu_open_) {
-        if (vw >= 1500 && menu_page_ == MenuPage::Main) {
+        if (vw >= 1500 && menu_page_ == MenuPage::Main && !webdrop_code_.empty()) {
             fonts_.draw_text(renderer_, FontWeight::Medium, 23, "Web Drop  " + webdrop_url(),
                              vw - margin, y, sc.fg, TextAlign::Right, vw - 940);
         }
         if (menu_page_ == MenuPage::WebDropQr) {
             draw_hint_pill(x, y, "B", "Close");
-        } else if (menu_page_ == MenuPage::WifiOsk) {
+        } else if (menu_page_ == MenuPage::Access) {
+            x = draw_hint_pill(x, y, "↑↓", "Move");
+            const bool password = static_cast<AccessRow>(access_cursor_) == AccessRow::Password;
+            if (!async_busy_) x = draw_hint_pill(x, y, "A", !password ? "Change" : has_password_ ? "New password" : "Set password");
+            draw_hint_pill(x, y, "B", "Back");
+        } else if (menu_page_ == MenuPage::Osk) {
             x = draw_hint_pill(x, y, "A", "Type");
             x = draw_hint_pill(x, y, "X", "Delete");
             x = draw_hint_pill(x, y, "Y", "Shift");
@@ -1338,7 +1453,7 @@ void RomakaseUi::render_qr_modal() {
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
     float box_w = std::min(700.0f, vw - 80.0f);
-    float box_h = 600.0f;
+    float box_h = webdrop_code_.empty() ? 200.0f : 640.0f;
     float bx = (vw - box_w) * 0.5f;
     float by = (GlRenderer::VH - box_h) * 0.5f - 16.0f;
 
@@ -1347,14 +1462,23 @@ void RomakaseUi::render_qr_modal() {
 
     fonts_.draw_text(renderer_, FontWeight::Bold, 32.0f, "Upload games",
                      vw * 0.5f, by + 44.0f, sc.bright_fg, TextAlign::Center);
+    if (webdrop_code_.empty()) {
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24, "Web Drop is off.",
+                         vw * 0.5f, by + 104, sc.bright_fg, TextAlign::Center);
+        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "Open Remote access to turn it on.",
+                         vw * 0.5f, by + 146, sc.fg, TextAlign::Center, box_w - 48.0f);
+        return;
+    }
     render_qr_box(vw * 0.5f, by + 278.0f, 380.0f);
     fonts_.draw_text(renderer_, FontWeight::Bold, 28, webdrop_url(),
                      vw * 0.5f, by + 506, sc.accent, TextAlign::Center, box_w - 48.0f);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, "Login code " + webdrop_code_,
+                     vw * 0.5f, by + 550, sc.bright_fg, TextAlign::Center, box_w - 48.0f);
     std::string subtitle = lan_ip_.empty()
         ? "Scan to upload ROMs or BIOS files."
         : ("Scan or open http://" + mdns_host_);
     fonts_.draw_text(renderer_, FontWeight::Regular, 24, subtitle,
-                     vw * 0.5f, by + 552, sc.fg, TextAlign::Center, box_w - 48.0f);
+                     vw * 0.5f, by + 596, sc.fg, TextAlign::Center, box_w - 48.0f);
 }
 
 void RomakaseUi::render_empty_state() {
@@ -1378,8 +1502,14 @@ void RomakaseUi::render_empty_state() {
     const float room = renderer_.vw() - 2 * screen_margin(renderer_.vw());
     fonts_.draw_text(renderer_, FontWeight::Display, 108, "No games yet",
                      geom.cx, 836, sc.bright_fg, TextAlign::Center, room);
-    fonts_.draw_text(renderer_, FontWeight::Display, 54, "To add games, open " + webdrop_url(),
-                     geom.cx, 916, sc.fg, TextAlign::Center, room);
+    std::string how = "Open Settings to turn on Web Drop";
+    if (!webdrop_code_.empty()) {
+        how = "Open " + webdrop_url() + " with code " + webdrop_code_;
+        if (fonts_.measure_width(FontWeight::Display, 54, how) > room) {
+            how = "Open " + (lan_ip_.empty() ? mdns_host_ : lan_ip_) + ", code " + webdrop_code_;
+        }
+    }
+    fonts_.draw_text(renderer_, FontWeight::Display, 54, how, geom.cx, 916, sc.fg, TextAlign::Center, room);
 }
 
 void RomakaseUi::render_system_view() {
@@ -1722,6 +1852,66 @@ void RomakaseUi::render_bt_page(float panel_x, float panel_w) {
                          TextAlign::Right);
         row_y += row_h;
     }
+}
+
+void RomakaseUi::render_access_page(float panel_x, float panel_w) {
+    const Scheme& sc = scheme();
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Remote access",
+                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
+    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
+
+    std::string status;
+    {
+        std::lock_guard<std::mutex> lock(async_mutex_);
+        status = async_status_;
+    }
+    const bool ssh = system_enabled("ssh.enabled");
+    const char* home = std::getenv("HOME");
+    std::error_code ec;
+    const auto keys = fs::file_size(fs::path(home ? home : "/") / ".ssh/authorized_keys", ec);
+    const bool ssh_login = has_password_ || (!ec && keys > 0);
+    const struct { const char* label; std::string value; } rows[] = {
+        {"Password", has_password_ ? "set >" : "not set >"},
+        {"SSH", !ssh ? "off" : ssh_login ? "on" : "needs a password"},
+        {"Web Drop", system_enabled("webdrop.enabled") ? "on" : "off"},
+    };
+
+    float y = 104.0f;
+    const float row_h = 54.0f;
+    for (int i = 0; i < 3; ++i) {
+        const bool focused = i == access_cursor_;
+        if (focused) draw_menu_focus(panel_x, y, panel_w, row_h);
+        const float cy = y + row_h * 0.5f;
+        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25, rows[i].label,
+                         panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Left);
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24, rows[i].value,
+                         panel_x + panel_w - 36.0f, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Right);
+        y += row_h;
+    }
+    y += 20.0f;
+    renderer_.draw_rect(panel_x + 36, y, panel_w - 72, 2, sc.muted);
+
+    const auto line = [&](const std::string& text, FontWeight weight, const Color& color, float step) {
+        y += step;
+        fonts_.draw_text(renderer_, weight, 24, text, panel_x + 36.0f, y, color, TextAlign::Left, panel_w - 72.0f);
+    };
+    if (!status.empty()) {
+        line(status, FontWeight::Medium, sc.bright_fg, 44);
+        return;
+    }
+    const std::string host = lan_ip_.empty() ? mdns_host_ : lan_ip_;
+    if (!webdrop_code_.empty()) {
+        line("Web Drop: copy games with a browser", FontWeight::Regular, sc.fg, 44);
+        line(webdrop_url(), FontWeight::Bold, sc.bright_fg, 40);
+        line("Login code " + webdrop_code_ + (has_password_ ? ", or the password" : ""), FontWeight::Medium, sc.bright_fg, 40);
+        y += 20.0f;
+    }
+    if (ssh && ssh_login) {
+        line("SSH: use a terminal", FontWeight::Regular, sc.fg, 44);
+        line("ssh romakase@" + host, FontWeight::Bold, sc.bright_fg, 40);
+        y += 20.0f;
+    }
+    if (!has_password_) line("One password opens SSH, sudo and Web Drop.", FontWeight::Regular, sc.fg, 44);
 }
 
 void RomakaseUi::open_search(bool all_systems) {
@@ -2115,13 +2305,21 @@ void RomakaseUi::render_osk_overlay() {
     renderer_.draw_rect(bx, by, box_w, box_h, sc.bg);
     renderer_.draw_rect_outline(bx, by, box_w, box_h, 2.0f, sc.accent);
 
-    fonts_.draw_text(renderer_, FontWeight::Bold, 22.0f, "PASSWORD FOR " + osk_ssid_,
+    const bool wifi = osk_purpose_ == OskPurpose::Wifi;
+    const bool create = osk_purpose_ == OskPurpose::NewPassword;
+    const std::string title = wifi ? "PASSWORD FOR " + osk_ssid_
+                            : create ? "NEW PASSWORD, " + std::to_string(kMinPassword) + " CHARACTERS OR MORE"
+                                     : "CURRENT PASSWORD";
+    fonts_.draw_text(renderer_, FontWeight::Bold, 22.0f, title,
                      bx + 28.0f, by + 34.0f, sc.bright_fg, TextAlign::Left, box_w - 56.0f);
 
     Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.25f);
     renderer_.draw_rect(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, well);
     renderer_.draw_rect_outline(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, 1.0f, sc.muted);
-    fonts_.draw_text(renderer_, FontWeight::Medium, 24.0f, std::string(osk_text_.size(), '*') + "_",
+    // A new password stays visible, because nobody can check stars. Long text shows its end.
+    const std::string shown = create ? osk_text_ : std::string(osk_text_.size(), '*');
+    const size_t room = static_cast<size_t>((box_w - 88.0f) / fonts_.measure_width(FontWeight::Medium, 24.0f, "0")) - 1;
+    fonts_.draw_text(renderer_, FontWeight::Medium, 24.0f, shown.substr(shown.size() - std::min(shown.size(), room)) + "_",
                      bx + 44.0f, by + 88.0f, sc.bright_fg, TextAlign::Left, box_w - 88.0f);
 
     float key_gap = 8.0f;
@@ -2150,7 +2348,8 @@ void RomakaseUi::render_osk_overlay() {
         float kx = grid_x + c * (act_w + key_gap);
         Color fill = foc ? sc.accent : ((c == 0 && osk_shift_) ? sc.muted : sc.selection);
         renderer_.draw_rect(kx, ay, act_w, key_h, fill);
-        fonts_.draw_text(renderer_, FontWeight::Bold, 19.0f, kOskActionLabels[c],
+        const char* label = c != 3 ? kOskActionLabels[c] : wifi ? "CONNECT" : create ? "SAVE" : "NEXT";
+        fonts_.draw_text(renderer_, FontWeight::Bold, 19.0f, label,
                          kx + act_w * 0.5f, ay + key_h * 0.5f,
                          foc ? sc.bg : sc.bright_fg, TextAlign::Center);
     }
@@ -2168,8 +2367,11 @@ void RomakaseUi::render_menu_overlay() {
     renderer_.draw_rect(panel_x, 0, panel_w, kFooterY, sc.bg);
     renderer_.draw_rect(panel_x, 0, 2, kFooterY, sc.muted);
 
-    if (menu_page_ == MenuPage::Wifi || menu_page_ == MenuPage::WifiOsk) {
+    const bool wifi_osk = menu_page_ == MenuPage::Osk && osk_purpose_ == OskPurpose::Wifi;
+    if (menu_page_ == MenuPage::Wifi || wifi_osk) {
         render_wifi_page(panel_x, panel_w);
+    } else if (menu_page_ == MenuPage::Access || menu_page_ == MenuPage::Osk) {
+        render_access_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Bluetooth) {
         render_bt_page(panel_x, panel_w);
     } else {
@@ -2203,10 +2405,7 @@ void RomakaseUi::render_menu_overlay() {
 
             std::string val = menu_row_value(kind);
             if (!val.empty()) {
-                bool cyclable = (kind != MenuRowKind::Wifi && kind != MenuRowKind::Bluetooth &&
-                                 kind != MenuRowKind::WebDropQr && kind != MenuRowKind::Rescan &&
-                                 kind != MenuRowKind::Reboot && kind != MenuRowKind::Poweroff &&
-                                 kind != MenuRowKind::Quit);
+                bool cyclable = kind < MenuRowKind::Wifi;
                 std::string shown = (focused && cyclable) ? ("< " + val + " >") : val;
                 float right_x = panel_x + panel_w - 36.0f;
                 if (kind == MenuRowKind::Scheme) {
@@ -2226,7 +2425,7 @@ void RomakaseUi::render_menu_overlay() {
         }
     }
 
-    if (menu_page_ == MenuPage::WifiOsk || menu_page_ == MenuPage::WebDropQr)
+    if (menu_page_ == MenuPage::Osk || menu_page_ == MenuPage::WebDropQr)
         renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.78f));
 }
 
