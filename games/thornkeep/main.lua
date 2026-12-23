@@ -62,7 +62,11 @@ local scene={list=list,particles={},lights={},ambient={1,1,1},time=0,lampPower=0
 local extra,extras={},0
 local veil=1
 local cam={}
-local function push(e) count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y end
+local function push(e)
+  -- A pack can draw a figure as a part of something larger, such as a person on a ship.
+  if G.carry and G.carry(e) then return end
+  count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y
+end
 local function temp()
   extras=extras+1
   local e=extra[extras]
@@ -251,7 +255,8 @@ local function bound(e)
   scene.sheet=true
 end
 local function follow(dt)
-  local h=G.hero
+  -- G.eye is a place that the camera follows in place of the hero.
+  local h=G.eye or G.hero
   local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
   if G.jump or not cam.x then
     cam.x,cam.y,cam.lagX,cam.lagY=wantX,wantY,0,0
@@ -523,6 +528,8 @@ local function press(b)
     if b=='a' then local p=G.placing if M.build(p.item,p.plan,M.siteFor(p.plan)) then G.placing=nil end elseif b=='b' then G.placing=nil end
     if b=='a' or b=='b' then return end
   end
+  -- A pack can give the buttons another meaning, for example at the wheel of a ship.
+  if G.button and G.button(b,h) then return end
   if b=='a' then M.act()
   elseif b=='b' then if h.fishing then h.fishing=nil else G.dodge() end
   elseif b=='x' then G.cast()

@@ -110,6 +110,30 @@ The blows that a creature shows first are its deeds. They stand in `data.lua`, o
 To add a deed to a creature, add a table to its line `deeds` in `data.lua`. Then run `scripts/test-thornkeep.lua`.
 The test checks that a hero who reacts after a quarter of a second can leave the mark by foot.
 
+`ship.lua` holds the rules of the large ships, and `fleet.lua` draws them. The pack `more/ship.lua` holds their shapes, sounds and deeds, such as the wheel, the chest and the bed.
+No ship appears in the normal game yet. A content pack launches one with the names of its crew:
+
+```lua
+local Ship=require 'ship'
+local pirate=Ship.new('pirate',396,470,{name='Black Thorn',crew={'bandit','bandit','bandit'}})
+Ship.course(pirate,'patrol')
+G.on('ship_sunk',function(ship,source) if ship==pirate then G.say('The sea is quiet again.') end end)
+```
+
+The kinds are `pirate`, `trader`, `royal`, `ghost` and `own`. The comment at the top of `ship.lua` lists the options, the functions and the moments.
+`crew` and `Ship.hire` accept the name of a creature, the plain data of a person or the result of `G.person`. One of the crew stands at the wheel, and the people speak the lines of `X.talk.sailor`. The field `talk` in the data of a person names other lines.
+People in the crew of a foe are enemies of the hero. `Ship.take` gives a ship to the hero, and its living crew joins the hero too.
+`keep=true` puts the ship of a pack into the save with its crew, its goods and its plan. The option `style` gives a ship the look of another kind. A new row in `styles` of `more/ship.lua` makes a new look.
+
+At the wheel, the pad steers and L1 and R1 fire the cannons of one side. X fires the side that aims at a foe. A moors the ship near a shore and throws the hooks beside a foe.
+The balls hit ships, hostile creatures in the sea and foes on the shore.
+
+A pack can also change how the game draws and steers. Each of these fields of `G` holds one function or one place, so a second pack must call the function that it replaces.
+
+- `G.carry(e)` returns true when the pack draws the figure `e` as a part of something larger.
+- `G.button(name,hero)` returns true when a button has another meaning, for example at the wheel.
+- `G.eye` is a place with `x`, `y` and `z` that the camera follows in place of the hero.
+
 People and creatures have no sprites. The game draws each pose from shapes, so a movement has no fixed frames.
 
 - `cast.lua` lists the figures and their colours.

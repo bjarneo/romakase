@@ -1910,10 +1910,11 @@ local function events(dt)
     local list={}
     local here=World.build[World.at(hero.x,hero.y)]
     for _,m in ipairs(G.mobs) do
-      if m.npc and X.talk[m.npc.role] and dist(m,hero)<10 and (m.wordsT or 0)<=0
+      -- The field talk names other lines than those of the role.
+      if m.npc and X.talk[m.talk or m.npc.role] and dist(m,hero)<10 and (m.wordsT or 0)<=0
         and World.build[World.at(m.x,m.y)]==here then list[#list+1]=m end
     end
-    if #list>0 then local m=pick(list) speak(m,pick(X.talk[m.npc.role])) end
+    if #list>0 then local m=pick(list) speak(m,pick(X.talk[m.talk or m.npc.role])) end
   end
   -- An animal at rest calls from time to time, and wolves howl in the night. A shy one stays silent.
   G.restT=G.restT-dt

@@ -370,7 +370,7 @@ function A.talk(f)
   local h=hero()
   G.face(m,h.x,h.y) m.ai=5 m.wx=nil
   if m.pet then G.open('pet',m) return end
-  local r=m.npc.role
+  local r=m.talk or m.npc.role
   if h.shade then if r=='heal' then G.revive(.6) else G.speak(m,'A shade! Keep away!') end return end
   for _,q in ipairs(h.quests) do if q.kind=='deliver' and q.to==m.npc.name and G.count('letter')>0 then M.finish(q,m) return end end
   if r=='warden' then G.open('story',m)

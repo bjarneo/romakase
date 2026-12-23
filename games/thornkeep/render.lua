@@ -134,6 +134,19 @@ function R.resize(w,h)
   lightMap:setFilter('linear','linear')
 end
 
+-- One quad with free corners. Each corner has a place and a texture coordinate. a is the alpha of the first two corners and a2 of the last two. a1 and a3 change the second and the fourth corner.
+function R.corners(x0,y0,u0,v0,x1,y1,u1,v1,x2,y2,u2,v2,x3,y3,u3,v3,r,gg,b,a,a2,a1,a3)
+  if n>=MAXQ then return end
+  local v=verts+n*4
+  n=n+1
+  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x0,y0,u0,v0,r,gg,b,a
+  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=x1,y1,u1,v1,r,gg,b,a1 or a
+  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=x2,y2,u2,v2,r,gg,b,a2 or a
+  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x3,y3,u3,v3,r,gg,b,a3 or a2 or a
+end
+-- A pack can take each upright quad for a time, for example to cut a person at the edge of a column. nil ends it.
+local taker
+function R.take(fn) taker=fn end
 local function sprite(id,x,y,r,gg,b,a,flip,k)
   if n>=MAXQ then return end
   local s=S[id]
@@ -142,6 +155,7 @@ local function sprite(id,x,y,r,gg,b,a,flip,k)
   if flip then u0,u1=u1,u0 ox=w-ox end
   if k then w,h,ox,oy=w*k,h*k,ox*k,oy*k end
   x,y=x-ox,y-oy
+  if taker then return taker(x,y,w,h,u0,s.v0,u1,s.v1,r,gg,b,a) end
   local v=verts+n*4
   n=n+1
   v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x,y,u0,s.v0,r,gg,b,a
@@ -155,6 +169,7 @@ local function rect(x,y,w,h,r,gg,b,a)
   if n>=MAXQ then return end
   local s=S[ids.white]
   local u,q=(s.u0+s.u1)/2,(s.v0+s.v1)/2
+  if taker then return taker(x,y,w,h,u,q,u,q,r,gg,b,a) end
   local v=verts+n*4
   n=n+1
   for i=0,3 do local p=v[i] p.x,p.y=(i==1 or i==2) and x+w or x,i>1 and y+h or y p.u,p.v,p.r,p.g,p.b,p.a=u,q,r,gg,b,a end
@@ -892,10 +907,11 @@ local function topple(e,ox,oy)
     p[i].r,p[i].g,p[i].b,p[i].a=tone,tone,tone,alpha
   end
 end
--- Draw one figure, item or effect from its record.
+-- Draw one figure, item or effect from its record. A record with the function paint draws itself.
 function R.figure(e,ox,oy,light)
   if e.spread then return ground(e,R.gx,R.gy) end
   if e.topple then return topple(e,R.gx,R.gy) end
+  if e.paint then return e.paint(e,ox,oy,light) end
   local sx,sy=(e.x-e.y)*16,(e.x+e.y)*8-(e.z or 0)
   local a=e.look and e.figure
   local q=R.density

@@ -8,6 +8,8 @@ local floor,ceil,max,min,pi=math.floor,math.ceil,math.max,math.min,math.pi
 local TAU=2*pi
 local PAGE,STEP=1024,16
 local CELLS=PAGE/STEP
+local TALL=2048             -- The height of the page. It has room for 3 large ships beside a crowd.
+local ROWS=TALL/STEP
 local MAXS=4096             -- The most shapes in one batch.
 local MAXCELLS=255
 T.PAGE,T.MAXCELLS=PAGE,MAXCELLS
@@ -210,7 +212,7 @@ local jobs,jobCount,shapeCount={},0,0
 local wants,wantCount={},0
 local list={}               -- Every cell that holds a picture.
 local free={}               -- Unused record numbers.
-local used=ffi.new('uint8_t[?]',CELLS*CELLS)
+local used=ffi.new('uint8_t[?]',CELLS*ROWS)
 local tick=0
 
 local function build()
@@ -232,7 +234,7 @@ local function build()
   data=love.data.newByteData(ffi.sizeof('tk_shape')*MAXS)
   shapes=ffi.cast('tk_shape*',data:getFFIPointer())
   quad=g.newQuad(0,0,1,1,1,1)
-  page=g.newCanvas(PAGE,PAGE)
+  page=g.newCanvas(PAGE,TALL)
 end
 -- Set up the page. The renderer supplies room for MAXCELLS sprite records from the number first.
 function T.load(sprites,first)
@@ -244,7 +246,7 @@ function T.load(sprites,first)
     -- An old GPU cannot draw the shapes, so the processor draws them.
     T.why,T.most,T.budget=why,250,250
     shapes=ffi.new('tk_shape[?]',MAXS)
-    page=g.newImage(love.image.newImageData(PAGE,PAGE))
+    page=g.newImage(love.image.newImageData(PAGE,TALL))
   end
   page:setFilter('nearest','nearest')
   return page
@@ -253,7 +255,7 @@ end
 -- Page ---------------------------------------------------------------------------
 local function mark(c,v) for y=c.y,c.y+c.h-1 do for x=c.x,c.x+c.w-1 do used[y*CELLS+x]=v end end end
 local function place(w,h)
-  for y=0,CELLS-h do
+  for y=0,ROWS-h do
     local x=0
     while x<=CELLS-w do
       local hit
@@ -337,7 +339,7 @@ local function batch(from,count,raw)
   g.setShader(ink)
   ink:send('texel',raw.texel) ink:send('info',raw.info)
   -- The GPU loads and stores only the part of the page that changes.
-  local l,t,r,b=PAGE,PAGE,0,0
+  local l,t,r,b=PAGE,TALL,0,0
   for i=from,from+count-1 do
     local c=jobs[i].cell
     l,t,r,b=min(l,c.x*STEP),min(t,c.y*STEP),max(r,(c.x+c.w)*STEP),max(b,(c.y+c.h)*STEP)
@@ -408,7 +410,7 @@ local function draw(q)
   c.key,c.drawn=q.key,tick
   local s=records[c.id]
   local x,y=c.x*STEP,c.y*STEP
-  s.u0,s.v0,s.u1,s.v1=1+x/PAGE,y/PAGE,1+(x+w)/PAGE,(y+h)/PAGE
+  s.u0,s.v0,s.u1,s.v1=1+x/PAGE,y/TALL,1+(x+w)/PAGE,(y+h)/TALL
   s.w,s.h,s.ox,s.oy=w/2,h/2,-x0/2,-y0/2
 end
 function T.begin() tick,wantCount=tick+1,0 end
