@@ -467,7 +467,7 @@ function P.data(X,kit)
   C.dead_mate.deeds={{id='grip',act='raise',form='circle',from='target',r=1.4,kind='water',time=1,rest=.6,wait=8,near=1.2,far=6,dmg=1,hit={root=1,push=0},words='Mine. Still mine.'},
     {id='cleave',act='sweep',form='cone',r=2.4,half=1,time=1,rest=.7,wait=5,far=2.3,cut=2,shape=false,dmg=1.9,push=.6}}
   C.orla_marr.deeds={
-    {id='swing',act='leap',opens=2,form='circle',from='target',track=true,r=1.7,leap=64,time=1.35,rest=.9,wait=9,near=1.8,far=9,dmg=2.1,push=1.3,throw=true,sound='captain_rope',can=function(m) return P.ropes(m) end,start=function(m) m.rope=1.35 end},
+    {id='swing',act='leap',opens=2,form='circle',from='target',track=true,r=1.7,leap=64,time=1.35,rest=.9,wait=9,near=1.8,far=9,dmg=2.1,push=1.3,throw=true,sound='captain_rope',can=function(m) return P.ropes(m) end,start=function(m) m.rope=1.35 m.extra=m.ship and 1 or nil end},
     {id='shot',act='throw',form='line',r=9,half=.34,time=1.35,rest=.7,wait=6,near=2,far=9,dmg=2.2,push=1,shape=false,streak='shot_ball',life=.5,sound='captain_cock',land=bang},
     {id='fan',act='sweep',form='cone',r=2.5,half=1.2,time=1.05,rest=.55,wait=5,far=2.4,cut=2,shape=false,dmg=1.7,push=.7},
     {id='rush',act='heavy',opens=3,form='line',r=4.4,half=.45,charge=14,time=.9,rest=.6,wait=7,near=1.8,far=4.4,dmg=1.9,push=.8,words={'Dance with me!','Too slow!','Mind the rail!'}}}
@@ -573,14 +573,14 @@ local loads=setmetatable({},{__mode='k'})
 local function carry(m,what)
   if m.ownLook and m.load then m.look,m.ownLook,m.load=m.ownLook,nil,nil end
   local l=m.look
-  if not what or type(l)~='table' or l.model~='human' then m.load=what return end
+  if not what or type(l)~='table' or not (l.model=='human' or l.model=='pirate') then m.load=what return end
   local set=loads[l]
   if not set then set={} loads[l]=set end
   if not set[what] then
     local o={}
     for k,v in pairs(l.o) do o[k]=v end
-    o.weapon,o.shield,o.pistol,o.haul=nil,nil,nil,what
-    set[what]=require('models').look('human',o)
+    o.weapon,o.shield,o.pistol,o.ladle,o.haul=nil,nil,nil,nil,what
+    set[what]=require('models').look(l.model,o)
   end
   m.ownLook,m.look,m.load=l,set[what],what
 end
@@ -1378,6 +1378,9 @@ local function deckhand(s,u,v)
   S.aboard(s,m,S.spot(s,u,v))
   m.air,m.target=70,G.hero
   m.job='swing'
+  -- The slide takes 0.8 seconds, and the feet land with the end of the movement. The rope of the ship is there, so the figure draws none.
+  m.extra=1
+  G.act(m,'swing',1.1,.8)
   return m
 end
 -- A deckhand slides down a rope onto the deck.

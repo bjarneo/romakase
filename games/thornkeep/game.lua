@@ -549,7 +549,7 @@ function G.crown(m,danger)
   m.arm=body and c.reach or c.reach*(c.reach<3 and 1.1 or 1)-m.edge
   -- halo is the radius of its ring. heat rises to 1 while it prepares its deed, and the ring burns brighter.
   m.halo,m.heat=m.broad or m.edge+.55,0
-  local human=type(m.look)=='table' and m.look.body=='human'
+  local human=type(m.look)=='table' and (m.look.body=='human' or m.look.m and m.look.m.human)
   local heavy=c.stone or c.id=='ogre' or c.id=='ettin' or c.id=='treant' or c.id=='blight'
   -- A large body does not leap. It sends a wave over the ground.
   m.feat=c.shot and 'volley' or not body and c.side=='hunter' and 'leap' or heavy and 'wave' or (human or c.dead or (c.size or 2)>2) and 'whirl' or body and 'wave' or 'leap'

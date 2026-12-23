@@ -275,13 +275,13 @@ function P.models(M,kit)
   function S.dress(m,on)
     local l=m.look
     if not on then if m.ownLook then m.look,m.ownLook=m.ownLook,nil end return end
-    if type(l)~='table' or l.model~='human' then return end
+    if type(l)~='table' or not (l.model=='human' or l.model=='pirate') then return end
     local q=dressed[l]
     if not q then
       local o={}
       for k,v in pairs(l.o) do o[k]=v end
       o.weapon,o.shield,o.steer=nil,nil,true
-      q=M.look('human',o)
+      q=M.look(l.model,o)
       dressed[l]=q
     end
     m.ownLook,m.look=l,q

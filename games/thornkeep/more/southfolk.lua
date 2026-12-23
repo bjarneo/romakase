@@ -17,6 +17,7 @@
 --                      more changes the pose by code, for example for a shake.
 --     {up=,hit=,back=} the rise, the pose of the blow and the way back. The blow is as fast as each other blow.
 --     {enter=,stay=}   a pose that stays. enter leads into it and out of it, stay is a loop of four cycles, and go is a stride.
+--                      rate=1 plays the loop once in each cycle.
 local P={}
 local ffi=require 'ffi'
 local pi,max,min,floor,sqrt=math.pi,math.max,math.min,math.floor,math.sqrt
@@ -33,7 +34,8 @@ local own={
   'ear','tail','lift','fist','palm',         -- the ears, the tail to the side and up, and the closed right and left hand
   'point','stow',                            -- a finger that points, and a weapon that hangs on the back
   'puff','heave','rock','jar','earth','sink', -- steam, a deep breath, what the hands hold, loose earth, and the way into the ground
-  'wing','flap','sail','stare','flare','pull','melt'}-- the pack greatfoes: wings, snakes, light, the string of a bow, and a body of water
+  'wing','flap','sail','stare','flare','pull','melt', -- the pack greatfoes: wings, snakes, light, the string of a bow, and a body of water
+  'prop','rope'}                             -- the pack peoples: a thing in the hands, and the way of a rope
 local W,names={},{}
 for _,list in ipairs{person,{'f0','f1','f2','f3','f4','f5','f6','f7','f8','f9'},own} do for _,q in ipairs(list) do names[#names+1]=q W[q]=#names end end
 local COUNT=#names+1
@@ -143,6 +145,7 @@ local function prepare(m,base,moves)
     elseif q.up then f={up=row(q.up,true),hit=compile(m,base,q.hit),back=row(q.back,false,true)}
     elseif q.enter or q.stay then
       f={enter=row(q.enter,true),stay=q.stay and track(m,base,q.stay,true),go=q.go and track(m,base,q.go,true)}
+      f.rate=q.rate or .25
       if q.blow then f.blow={} for i,b in ipairs(q.blow) do f.blow[i]=compile(m,base,b) end end
     elseif type(q[1][1])=='number' then f=row(q,true,true)
     elseif type(q[1][1])=='table' then f={} for i,b in ipairs(q) do f[i]={} for j,c in ipairs(b) do f[i][j]=compile(m,base,c) end end
@@ -206,7 +209,8 @@ local function sum(C,s,p,lag)
       local e=q.stay and ease((v-.7)/.3) or 0
       local pace=q.go and min(1,p.pace)*e or 0
       if e<1 then play(C,q.enter,v,g*part*(1-e)) end
-      if e>pace then play(C,q.stay,(p.time-lag)/4,g*part*(e-pace)) end
+      if e>pace then play(C,q.stay,(p.time-lag)*q.rate,g*part*(e-pace)) end
+      if e>pace and q.more then q.more(C,((p.time-lag)*q.rate)%1,g*part*(e-pace),p) end
       if pace>0 then play(C,q.go,p.step-lag,g*part*pace) end
       strike(C,q.blow or T.blow[(p.blows or 0)%#T.blow+1],g,p,w,h,f)
       left=left-g
@@ -244,6 +248,9 @@ local function sum(C,s,p,lag)
   end
   if set then C[W.lid]=max(C[W.lid],set.lid) end
 end
+
+-- more/peoples plays its movements with the same tracks.
+P.person,P.prepare,P.sum=person,prepare,sum
 
 function P.models(M,kit)
   local Rig=kit.Rig
@@ -393,7 +400,7 @@ function P.models(M,kit)
   end
   for _,name in ipairs{'sown','cyclops','minotaur','giant'} do require('more.southfolk_'..name)(M,B) end
   -- A later pack takes these tools for bodies of its own. It adds its words to the list own.
-  P.kit=B
+  P.kit,P.tools=B,B
 end
 
 function P.cast(add)

@@ -291,6 +291,8 @@ local pen={on=on,body=body,head=head,orb=orb,bar=bar,stud=stud,pane=pane,flat=fl
   ring=ring,bodice=bodice,belt=belt,strap=strap,shawl=shawl,cuff=cuff,collar=collar,plate=plate,mix=mix,shade=shade,light=light,strand=strand,cloth=cloth,limb=limb,egg=egg,ball=ball,bond=bond,quad=quad,W=W,
   ink=ink,linen=linen,gold=gold,hide=hide,HIP=HIP,GUT=GUT,CHEST=CHEST,HEAD=HEAD,THIGH=THIGH,SHIN=SHIN,FOOT=FOOT,ARM=ARM,FORE=FORE,HAND=HAND}
 
+C.pen=pen
+
 -- Forms ------------------------------------------------------------------------------
 -- C.form(part,name,draw,o) adds a form. draw gets the pen. These options change a row:
 --   c f              The colours of the piece without a dye.
@@ -811,12 +813,16 @@ end
 -- style and whiskers. y is the place of the head, because an ettin has two.
 C.styles={'short','long','bald','tied','braids','curls','topknot'}
 C.beards={'none','stubble','full','braided','moustache'}
+-- A pack adds a cut with C.cuts. Its function gets the pen, the options, the place y of the head and the mode of the hat.
+C.cuts={}
 local function hair(o,y)
   local h=o.helm and forms.head[o.helm]
   local mode=h and h.hair or o.helm and 'none' or o.mantle=='hoodcloak' and not o.hoodless and 'front' or 'full'
   if not o.hair or mode=='none' then return end
   local style=o.style or o.long and 'long' or 'short'
   if style=='bald' then return end
+  pen.s=s
+  if C.cuts[style] then return C.cuts[style](pen,o,y,mode) end
   local k=s.m.brow
   local a,b,dark=strand(o.hair),strand(light(o.hair,.14)),strand(shade(o.hair,.3))
   local function lock(x,j,z,p,q,h,col) egg(s,x*k,y+j*k,z*k,p*k,q*k,h*k,col or a) end

@@ -56,7 +56,7 @@ function T.test(kit)
   local needs={
     centaur={'scrape','charge','heavy','sweep','rear','kick','throw','drink','sway','cheer','greet','sit','roar','flinch','look'},
     ridge_lizard={'stomp','ram','charge','fan','roar','flinch','leap','sleep','drink','look','shake'},
-    reedfolk={'roar','flinch','heavy','throw'},
+    reedfolk={'roar','flinch','heavy','throw'},ashkai={'roar','flinch','heavy','sweep','throw','rope'},
     crocodile={'lurk','leap','heavy','roll','sweep','gape','roar','flinch'},
     giant_frog={'tongue','swallow','leap','swell','lurk','heavy','flinch','roar'},
     hyena={'laugh','bite','leap','circle','heavy','howl','roar','flinch','dig'},

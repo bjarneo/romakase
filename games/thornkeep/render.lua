@@ -755,8 +755,10 @@ function R.look(name,person)
   if person and person.role then
     local l=people[person]
     if l==nil then
-      local o=Wardrobe.dress(person)
-      l=o and Models.measure(Models.look('human',o)) or false
+      -- A pack can give one person a look of the cast by the name of the person.
+      local own=Cast.persons and Cast.persons[person.name]
+      local o=not own and Wardrobe.dress(person)
+      l=own and record(own) or o and Models.measure(Models.look('human',o)) or false
       people[person]=l
     end
     if l then return l end
