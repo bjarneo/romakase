@@ -108,7 +108,8 @@ local function relax(limit)
   end
 end
 relax(8)
-local function wet(i) local t=terrain[i] return t==T.water or t==T.murk or t==T.lava end
+local liquids={} for name in pairs(D.wet) do liquids[T[name]]=true end
+local function wet(i) return liquids[terrain[i]]==true end
 local function flatten(cx,cy,r,ground,soft)
   if kit then return kit.field(cx,cy,r,{ground=ground,soft=soft,square=true}) end
   local sum,n=0,0

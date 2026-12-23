@@ -13,7 +13,7 @@ return function(kit)
   local step=1/60
   local hurt,hits=G.hurt,0
   G.hurt=function(e,...) if e==h then hits=hits+1 end return hurt(e,...) end
-  local function field(x,y) clean() h.x,h.y=x or FX,y or FY h.z=World.z(h.x,h.y) h.hp,h.root,h.stun,h.slow,h.shove,h.rollX,h.roll,h.poison,h.mount=h.max,0,0,0,nil,nil,0,nil,nil h.burnT,h.gloom,h.bleed=nil,nil,nil hits=0 end
+  local function field(x,y) clean() h.x,h.y=x or FX,y or FY h.z=World.z(h.x,h.y) h.hp,h.root,h.stun,h.slow,h.shove,h.rollX,h.roll,h.poison,h.mount=h.max,0,0,0,nil,nil,0,nil,nil h.burnT,h.gloom,h.bleed,h.bleedT=nil,nil,nil,nil hits=0 end
   -- A creature that does only what the test starts.
   local function calm(id,x,y,o) local m=G.spawn(id,x,y,o) m.ability,m.cool,m.target,m.alert=1e9,1e9,h,1e9 m.straight=true if m.side=='prey' or m.side=='calm' then m.angry=h end return m end
   local function wait(seconds,fn) for _=1,floor(seconds/step+.5) do G.update(step,0,0) if fn and fn() then return true end end end

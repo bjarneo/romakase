@@ -983,10 +983,10 @@ function G.hurt(t,amount,source,o)
   if t.dead or t.hp<=0 or t.under and source then return 0 end
   local isHero=t==hero
   -- o.link is the link of a wyrm that takes the blow. The blood and the number show there.
-  local tx,ty,tz,links=t.x,t.y,t.z,t.links
+  local tx,ty,tz,links,at=t.x,t.y,t.z,t.links
   if links then
     if not o.link and source then local _,_,_,i=touch(t,source.x,source.y) o.link=i end
-    if o.link then tx,ty=links[o.link*3],links[o.link*3+1] tz=World.z(tx,ty) spot.x,spot.y,spot.z,spot.def=tx,ty,tz,t.def end
+    if o.link then at,tx,ty=true,links[o.link*3],links[o.link*3+1] tz=World.z(tx,ty) spot.x,spot.y,spot.z,spot.def=tx,ty,tz,t.def end
   end
   if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
   -- No blow from the ground reaches a hero in the air. A shot, a mark in the sky and a creature in the sky do.
@@ -1006,7 +1006,13 @@ function G.hurt(t,amount,source,o)
     if o.holy and (c.dead or c.daemon) then amount=amount*o.holy end
     if c.stone and o.skill then amount=amount*(o.skill=='hafted' and 1.35 or .8) end
     -- A creature can have a rule of its own, such as a weakness to light. The value 0 means that the blow does nothing.
-    if c.harm then amount=c.harm(t,amount,source,o) if amount<=0 then return 0 end end
+    -- It can also return the place of the wound, such as one head of many. The blood and the number show there.
+    if c.harm then
+      local x,y
+      amount,x,y=c.harm(t,amount,source,o)
+      if amount<=0 then return 0 end
+      if x and not links then at,tx,ty,tz=true,x,y,World.z(x,y) spot.x,spot.y,spot.z,spot.def=tx,ty,tz,c end
+    end
     if hero.gear.steed and G.isSteed(t) then amount=G.guardSteed(amount,o) end
   else
     amount=amount+(o.fire or 0)+(o.cold or 0)
@@ -1039,9 +1045,9 @@ function G.hurt(t,amount,source,o)
   end
   if not o.quiet then
     G.float(t,floor(amount+.5),isHero and 'ff6a7a' or o.tone or o.crit and 'ffda48' or 'fff8df')
-    if links and o.link then local f=G.floats[#G.floats] f.x,f.y,f.z=tx,ty,tz+24 end
+    if at then local f=G.floats[#G.floats] f.x,f.y,f.z=tx,ty,tz+24 end
     -- A blocked blow strikes sparks from the shield. A critical hit and a heavy blow knock more from the body.
-    if blocked then shed(Sheds.metal,t,6,1,source) else shed(Sheds.parts(t),links and o.link and spot or t,(o.crit and 12 or 5)+floor(min(5,amount/t.max*15)),o.crit and 1.35 or 1,source) end
+    if blocked then shed(Sheds.metal,t,6,1,source) else shed(Sheds.parts(t),at and spot or t,(o.crit and 12 or 5)+floor(min(5,amount/t.max*15)),o.crit and 1.35 or 1,source) end
   end
   -- A beast that kneels can still have an arrow or a mark on its way. Nobody becomes angry with it for that.
   if source and source~=t and not source.yield then
@@ -2381,7 +2387,8 @@ local function watch()
   if hero.shade then return end
   local best,t=20
   for _,m in ipairs(G.mobs) do
-    if (m.boss or m.def.lord) and not m.dead and not m.pet then
+    -- m.secret marks a boss that still hides, such as a hill that sleeps.
+    if (m.boss or m.def.lord) and not m.dead and not m.pet and not m.secret then
       local d=gap(hero,m)
       local fights=m.target==hero or m==G.target or m.tagged and G.time-m.tagged<12
       -- The bar stays until the hero is well away.

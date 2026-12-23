@@ -185,6 +185,8 @@ local function near(v,n) return floor(v*n+.5) end
 -- Loose cloth follows the body like a weight on a spring. It comes late, it swings on at a stop, and then it hangs still.
 -- main.lua writes the wind of the weather here, from 0 to about 2. Under a roof it is 0.
 M.air=0
+-- main.lua writes here how cold the air is, from 0 to 1. The breath of a large beast shows in cold air only.
+M.chill=0
 local PULL,DRAG=8.5,.3
 local FREE=PULL*sqrt(1-DRAG*DRAG)
 -- Return the place and the speed of the spring after the time dt. The result does not depend on the frame rate.
@@ -221,7 +223,7 @@ end
 -- The fields of a pose that this file writes. All other fields belong to the body plan, which can keep a state there from one picture
 -- to the next. The thread of worker.lua sends such a state back to the game.
 M.writes={}
-for k in ('step pace run time fall low fly cast roll trail past act at u k air glide bank turn hop form free stand anger extra flow swing gust flap wind hit follow which striker before start joined blows far goal afoot'):gmatch '%a+' do M.writes[k]=true end
+for k in ('step pace run time fall low fly cast roll trail past act at u k air glide bank turn hop form free stand anger extra flow swing gust flap wind hit follow which striker before start joined blows far goal afoot chill'):gmatch '%a+' do M.writes[k]=true end
 local seed=0
 -- Set the point of the stride at which the next figure starts, and return the old one.
 function M.seed(v) local old=seed seed=v return old end
@@ -231,7 +233,7 @@ local function fresh(e,now)
   seed=(seed+.618034)%1
   return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,late=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,form=1,
     turn=0,k=0,u=0,stand=1,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,flow=0,flowing=0,swing=0,swinging=0,gust=min(1.2,M.air*.37),flap=seed*4,fluttered=-1,
-    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1,flow=0,swing=0,gust=0,flap=0}}
+    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1,flow=0,swing=0,gust=0,flap=0,chill=0}}
 end
 -- Bring the state of a figure to the time now and write its pose. detail is the number of pictures in one stride.
 -- The key tells one picture from another. The hero gets a new picture for every small change.
@@ -440,6 +442,7 @@ function M.update(e,look,now,detail)
   p.step,p.pace,p.run,p.time=step/192,pace/12,run/8,time/16
   p.fall,p.low,p.fly,p.cast,p.roll,p.trail=fall/24,crouch/6,fly and true or false,a.spell,roll,0
   p.act,p.u,p.k,p.air,p.glide,p.bank,p.turn=nil,0,0,0,0,0,round*pi/6
+  p.chill=M.chill
   p.hop,p.form,p.free,p.stand=0,1,a.free,a.stand
   -- An animal does not sneak, so the direction of its steps takes that place in the key.
   if look.tread then crouch,p.low=round+3,0 end

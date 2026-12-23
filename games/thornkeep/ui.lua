@@ -1263,7 +1263,16 @@ local function bossBar()
   local open=min(1,c.show*1.5)
   open=1-(1-open)^3
   local a=min(1,c.show*2)
-  local half,y=floor(w*open),44
+  -- A tall boss or one in the air can have its head below the bar. The bar then moves to the edge of the screen and keeps only the health.
+  local over=false
+  if m then
+    local hx,hy=at(m)
+    hy=hy-(m.air or 0)-(m.hop or 0)-30-(m.tall or 0)
+    over=abs(hx-mid)<w/2+26 and hy<(c.duck and c.duck>0 and 64 or 52) and hy>-34
+  end
+  c.duck=max(0,min(1,(c.duck or 0)+(over and dt*4 or -dt*2)))
+  local duck=c.duck*c.duck*(3-2*c.duck)
+  local half,y=floor(w*open),44-floor(28*duck+.5)
   g.push() g.scale(.5) g.translate(floor(mid)*2,0)
   g.setColor(0,0,0,.42*a) g.rectangle('fill',-half-3,y-4,half*2+10,24)
   color('120a10',a) g.rectangle('fill',-half-6,y-7,half*2+12,24)
@@ -1298,7 +1307,7 @@ local function bossBar()
     end
   end
   gem(-half-7,y+5,10,c.tone) gem(half+7,y+5,10,c.tone)
-  if a>=1 or not m then
+  if (a>=1 or not m) and duck<.3 then
     local k=e.def.phases and 21 or 24
     F.label(c.name,2,k+2,'120a10',F.gilt,nil,w*2,1.25) F.label(c.name,0,k,'ffdb87',F.gilt,nil,w*2,1.25)
     if c.title then F.label(c.title,1.5,y+31.5,'120a10',nil,nil,w*2,.86) F.label(c.title,0,y+30,'f0dcc0',nil,nil,w*2,.86) end
@@ -1307,7 +1316,7 @@ local function bossBar()
   -- A narrow screen has no room beside the bar, so the signs of a boss stand in the middle below its title.
   if m then
     local n=(m.poison and 1 or 0)+(m.bleed and 1 or 0)+(m.sunder and 2 or 0)
-    if n>0 then wounds(m,floor(mid)-floor((n-1)*4.5),c.title and 48 or 36) end
+    if n>0 then wounds(m,floor(mid)-floor((n-1)*4.5),duck>=.3 and 20 or c.title and 48 or 36) end
   end
 end
 -- Keep the name of a tall creature out of the panels at the top.

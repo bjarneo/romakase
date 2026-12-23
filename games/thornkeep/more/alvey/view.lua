@@ -32,11 +32,24 @@ return function(A,G,R)
   local crown={}
   local function base(e) return floor((e.x-e.y)*16)+R.gx,floor((e.x+e.y)*8-e.z)+R.gy end
   tree.paint=function(e) local x,y=base(e) sprite(ids.great_linden,x,y,WHITE,WHITE,WHITE,e.alpha) end
+  -- The great linden blooms when a pack writes G.bloom, a number from 0 to 1. Each part of the crown has places for 5 bunches of flowers.
+  local blooms={}
+  for i,list in ipairs(A.tree.clumps) do
+    local l={}
+    for k=1,5 do
+      local c=list[floor(hash(i*3,k)*#list)+1]
+      local a,r=hash(i*5,k)*2*pi,sqrt(hash(i*7,k))*.8
+      l[k]={c[1]+cos(a)*c[3]*r,c[2]+sin(a)*c[4]*r,hash(i*9,k)<.7 and 'root_bloom_2' or 'root_bloom_1'}
+    end
+    blooms[i]=l
+  end
   local function paintCrown(e)
     local x,y=base(e)
     local g=gust(e.x+e.seed,e.y)
     local dx,dy=sin(now*.9+e.seed*2)*.45+g*.5,sin(now*.7+e.seed)*.35
     sprite(e.id,x+dx,y+dy,WHITE,WHITE,WHITE,e.alpha) lean(g*1.5)
+    local l=G.bloom and blooms[e.part]
+    if l then for k=1,floor(#l*G.bloom) do local q=l[k] sprite(ids[q[3]] or 0,x+dx+q[1],y+dy-q[2],255,255,255,e.alpha) end end
     for k=1,#e.lamps do
       local q=e.lamps[k]
       q.sx,q.sy,q.at=x+q[1]+dx+sin(now*1.3+q[1])*.6+g*.8,y-q[2]+dy,now
@@ -44,7 +57,7 @@ return function(A,G,R)
     end
   end
   for i,list in ipairs(A.tree.clumps) do
-    local e={x=tree.x,y=tree.y,depth2=tree.x+tree.y+.5+i*.12,alpha=255,low=0,id=ids['great_crown_'..i],seed=i*1.7,list=list,lamps={},paint=paintCrown}
+    local e={x=tree.x,y=tree.y,depth2=tree.x+tree.y+.5+i*.12,alpha=255,low=0,part=i,id=ids['great_crown_'..i],seed=i*1.7,list=list,lamps={},paint=paintCrown}
     for _,q in ipairs(hung) do if q[3]==i then q.e=e e.lamps[#e.lamps+1]=q end end
     crown[i]=e
   end

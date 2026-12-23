@@ -137,7 +137,7 @@ function P.cast(add,C)
     local m=s.m
     local wind=p.pace*(1-p.fall)*min(1,.4+.4*p.run)
     local v=((p.time*(wind>.3 and 2 or 1)+.3)%1)/.7
-    if v<1 and p.fall<.3 then
+    if v<1 and p.fall<.3 and (p.chill or 1)>.5 then
       drift(MIST,SKULL,q.face,m.nose+.5,0,m.drop-.4,1.4+4.2*v-9*v*wind,sin(v*3)*.5,-.6+2.8*v*v-1.5*v*wind)
       float(MIST,1.1+2.5*v,v*.8)
       Z[MIST]=1

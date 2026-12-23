@@ -257,7 +257,7 @@ local function bound(e)
   if (e.root or 0)<=0 then e.bind=nil return end
   local b=temp()
   local size=e.def and (e.def.size or 2) or e.mount and 3 or 2
-  b.x,b.y,b.z,b.sprite=e.x+.04,e.y+.04,e.z,shapes.bind[e.bind]
+  b.x,b.y,b.z,b.sprite=e.x+.04,e.y+.04,e.z,shapes.bind[e.bind] or R.sprites[e.bind]
   b.scale,b.rise=size>3 and 1.9 or size>2 and 1.4 or 1,min(1,e.root/.2)
   push(b)
   scene.sheet=true
@@ -344,7 +344,7 @@ local function buildScene()
   -- air is the height of a flight in pixels, and hop is the height of a jump.
   h.lift=(h.boat and 3 or 0)+(h.air or 0)+(h.hop or 0)
   h.shadow=not (h.boat or h.wings and (h.air or 0)>0) and (h.mount and 3 or 2) or nil
-  if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids[h.hull] or ids.boat,4 push(b) end
+  if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow,b.flip=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids[h.hull] or ids.boat,4,h.hullFlip push(b) end
   figure(h,H.look(h),G.time)
   -- The sound of a step follows the feet.
   if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and (X.mounts[h.mount].step or 'hoof') or 'step') elseif h.figure.wing then if h.wings then G.wingbeat(h) else G.sound('wing_large') end end
@@ -404,7 +404,7 @@ local function buildScene()
     if orbs[s.sprite] then showBolt(e,s) else push(e) end
     if s.light then lamp(s.x,s.y,s.z,s.light) end
   end
-  for _,b in ipairs(G.boats) do if visible(b) then local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=b.x,b.y,World.z(b.x,b.y)+sin(G.time*2),ids.boat,3 push(e) end end
+  for _,b in ipairs(G.boats) do if visible(b) then local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=b.x,b.y,World.z(b.x,b.y)+sin(G.time*2),ids[b.hull] or ids.boat,3 push(e) end end
   scene.zones,scene.traces=G.zones,G.traces
   for _,q in ipairs(G.zones) do
     shine(q)
@@ -463,6 +463,7 @@ local function buildScene()
   scene.weather=open and w.power>0 and w.show or nil
   scene.weatherPower,scene.wind=w.power,w.wind
   Motion.air=open and w.wind or 0
+  Motion.chill=G.cold(h.x,h.y) and scene.inside==0 and 1 or 0
   -- dew is the mist of a morning, which a pack sets.
   scene.cloud,scene.mist,scene.sand=w.cloud*veil,max(w.mist,w.dew or 0)*veil,w.sand
 end

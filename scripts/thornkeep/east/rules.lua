@@ -99,7 +99,7 @@ return function(kit)
   check('the coffins stand on Cloudstair',region(P.coffins[1].x,P.coffins[1].y)==region(606,258),region(P.coffins[1].x,P.coffins[1].y))
   check('two old trees in Elder Weald',region(P.trees[1].x,P.trees[1].y)=='Elder Weald' and region(P.trees[2].x,P.trees[2].y)=='Elder Weald',region(P.trees[2].x,P.trees[2].y))
   check('the brook is on the Lantern Isles',region(floor(P.brook.shore[1]),floor(P.brook.shore[2]))=='Lantern Isles')
-  check('the new cave is the last one',P.cave.number==#places.dungeons and places.dungeons[#places.dungeons].name=='Salt Mouth')
+  check('the number of the new cave',P.cave.number==20 and places.dungeons[20].name=='Salt Mouth')
   -- No foe has its home close to the square.
   for _,s in ipairs(places.spawns) do local c=X.creatures[s.k] if c and (c.side=='foe' or c.side=='hunter') and s.y<D.LAND and not s.on then check('no foe lives near the market',(s.x-P.market.x)^2+(s.y-P.market.y)^2>=Fair.CALM^2,s.k..' '..s.x..','..s.y) end end
 

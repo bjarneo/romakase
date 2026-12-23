@@ -763,6 +763,12 @@ function P.game(G,kit)
     local q=fan(o)
     return world(m,o,q,q.px[i],q.py[i])
   end
+  -- The place in the world of a head that lies on the ground.
+  function N.bed(m,i)
+    local o=options(m)
+    local q=fan(o)
+    return world(m,o,q,q.gx[i],q.gy[i])
+  end
   -- The middle of a neck, for blood and light. The third number is its height in pixels.
   function N.middle(m,i)
     local o=options(m)

@@ -19,6 +19,7 @@
 --   hop           The height of a jump, from 0 to 1. 1 is 12 pixels or more.
 --   free          The rules gave no moment for the blow of a movement, so its curve sets the moment.
 --   stand         1 lets the feet take the stance of a movement, and 0 keeps them in the step.
+--   chill         1 in cold air, where a breath shows, and 0 in all other lands.
 --   flow, swing, gust, flap   Loose cloth: the air of the way ahead, the lag in a turn, the strength of the wind and the phase of its waves.
 local ffi=require 'ffi'
 local Rig=require 'rig'

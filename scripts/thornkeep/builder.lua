@@ -617,7 +617,7 @@ return function(kit)
     taken[s]=true
     return s%across*SLOT,LAND+floor(s/across)*SLOT
   end
-  local liquid={water=true,murk=true,lava=true}
+  local liquid=D.wet
   -- Write one level into the map. v is the row of the pack with the fields of its look, and b is the level of levels.lua.
   local function emit(what,number,v,b,ox,oy)
     local N,ROCK,GROUND,POOL,BRIDGE=levels.N,levels.ROCK,levels.GROUND,levels.POOL,levels.BRIDGE

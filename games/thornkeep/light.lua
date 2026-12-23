@@ -100,6 +100,20 @@ function L.game(G,kit)
     end
     return max(0,min(1,(sum-.34)*2))
   end
+  -- Tell whether the air is cold: snow falls, the ground of the place is snow or ice, or the land is Frostmark. It is colder below the ice too.
+  local cold={}
+  for _,name in ipairs{'snow','ice'} do if D.t[name] then cold[D.t[name]]=true end end
+  local icy={}
+  for _,name in ipairs{'frost','whiteice','blackice','tunnelfloor','bonefloor'} do if D.f[name] then icy[D.f[name]]=true end end
+  local frost for i,r in ipairs(World.places.regions) do if r.name=='Frostmark' then frost=i end end
+  function G.cold(x,y)
+    local i=World.at(x,y)
+    if y<LAND and G.weather.show=='snow' then return true end
+    if cold[World.terrain[i]] or icy[World.floor[i]] then return true end
+    if y>=LAND then return false end
+    -- The land of snow is cold also on its roads, its rocks and its piers.
+    return World.region[i]==frost
+  end
   -- What the hero holds.
   function G.torch()
     local it=G.hero.gear.shield

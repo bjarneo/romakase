@@ -123,6 +123,13 @@ Hyenas wait until you are weak. A herd of bison or antelopes runs in one directi
 A winged tiger leaps at the head. Roll below it, and its back is open for two seconds. You can tame it, and it carries you through the air.
 Medusa lives on the isle south-west of the steppe. When all her snakes point at you, turn away from her. Who looks into her light is stone after two seconds. A shield of silver, a Mirror Shield and the still pool show her own face to her.
 Three drops of her blood wake three people of stone. After that they stand at the landing of the Long Land, and one of them trades.
+A door below the great linden of Alvey leads to The Hollow Root, a cave with three levels. The elder opens it for a Friend of the elves.
+Light opens the curtains of roots in the first level. In the second level, golden sap heals you, but it holds your feet when you stand still. Two boats of bark go with the sap.
+Nidhogg eats the root in the last level. Hide from his breath behind a wall of roots, and let him run into one. When he eats, he heals. Stop him with fire in a basin of sap or with two blows on the last part of his tail.
+After his fall, the linden blooms and the elves call you Kin. The dead trees of the west wood become green over three days. His seed grows beside your house.
+The hydra sleeps as a hill of reeds in the swamp Lantern Mire. Two heads grow from a cut neck after five seconds, unless fire touches it. Wick Fenn waits on the shore with a torch and helps you. No blade hurts the gold head. Lure it under a hanging rock and cut the rope.
+The Serpent with Eight Heads sleeps as a hill behind the gate with eight knots on Redgate Isle. Mother Osa opens the gate after you put out the lights of the mountain. Pour strong wine into the barrels. A head that drinks falls asleep, and only a head that sleeps takes the full blow.
+A head of the serpent that you cut off stays off for three days, also when you leave the valley. A sword without a name lies in its tail, and you choose the name.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -582,6 +589,20 @@ Other packs can use these points:
 - `World.places.firstfire` holds the levels, the wheels, the winches, the ballistas, the pillars and the way up in tiles of the map.
 - `N.friends` in `more/firstfire/dawn.lua` lists the guests of the feast in Rowanmere. At most `N.most` guests come. A row with `act` is a dancer or a musician.
 - The trial scene `surtar` shows the third phase of the last fight with all effects.
+
+The content pack `more/root.lua` holds The Hollow Root, Nidhogg, the hydra and the serpent with eight heads. Its parts are in the folder `more/root`.
+Other packs can use these points:
+
+- `require('more.root').rules` holds the parts: `cellar`, `nidhogg`, `after`, `hydra`, `serpent` and `gear`.
+- `G.bloom` is a number from 0 to 1. It puts flowers on the crown of the great linden.
+- The flags `root_nid`, `root_hydra` and `root_eight` of the hero tell which of the three is beaten.
+- `D.wet` lists the grounds that carry a boat. The field `hull` of a boat in `G.boats` names its picture.
+- `e.root` holds the feet of a body, and `e.bind` shows with what. It is a number of the list `shapes.bind` in `main.lua` or the name of a sprite.
+- `def.harm(m,amount,source,o)` can return a place after the amount: `return amount,x,y`. The blood and the number then show there.
+- `m.secret=true` hides the bar of a boss, for example while it sleeps as a hill.
+- `G.necks.place(m,i)` is the place in front of a head on the ground, and `G.necks.bed(m,i)` is the place of this head.
+- `G.cold(x,y)` tells if the air is cold. The breath of a wolf shows only there.
+- The plan `larva` draws a grub with seven rings.
 
 A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
 
