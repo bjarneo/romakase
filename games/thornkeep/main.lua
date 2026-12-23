@@ -228,7 +228,8 @@ local function showFlight(q)
   if q.cast=='rock' then
     local e=temp()
     e.x,e.y,e.z,e.lift=x,y,World.z(x,y),high
-    e.sprite,e.shadow=shapes.rock[floor(u*11)%8+1],2
+    -- A deed can throw a rock of its own: q.thrown is a list of 8 pictures.
+    e.sprite,e.shadow=(q.thrown or shapes.rock)[floor(u*11)%8+1],2
     e.tint=q.kind=='fire' and ember or q.kind=='frost' and rime or nil
     e.scale=.55+q.r*.32
     push(e)

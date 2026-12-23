@@ -639,6 +639,21 @@ The body of a wyrm sets the fields `wedged` and `passes` of the hero and of each
 `breath=true` in a blow lets the property `breathproof` lower its damage. Each deed with a `mouth` has this field.
 `places.wyrms` holds the places of the cave and the nine beds of the land. A bed has a trail, and `L.bed(id)` in `more/wyrms/lair.lua` returns the bed of a wyrm for this day.
 
+The content pack `more/greek.lua` holds the sown men, the cyclops, the minotaur and the headless dancer. Its places are The Sunken Court with three levels, The Shepherd's Hollow, The Rock of the Harpies, The Camp of One Eye and The Drum Ring.
+Other packs can use these fields and functions:
+
+- `nomap='A text'` in the row of a cave level turns off both maps there. The window of the map shows the text. `World.nomap(x,y)` returns it. The world script writes the field into `places.dungeons[n].levels[l]`.
+- `q.thrown` in a mark with `cast='rock'` is a list of 8 pictures. They replace the usual rock in the air. The function `start` of a deed can set it.
+- `drinks=36` in the row of a creature is the time in seconds that a jar of strong wine lets it sleep. The value `true` gives a normal time. A pack that sets `update` after the pack `greek` calls `G.thirst(m,dt)` there. It returns true while the wine leads the creature. The ogre, the ettin and the troll have this field.
+- `G.noise(x,y,r,kind)` tells that a place made a sound. `r` is how far it carries in tiles. The hero makes such a sound with each step, but not while he sneaks.
+- `G.listen(m,since)` returns the last sound that a creature could hear after a time: `x`, `y`, the time and the kind.
+- `G.on('stone',fn)` tells where a stone from the hand of the hero falls. Set `s.used=true` in the third value to keep the stone from doing damage.
+- `X.names` holds the pages of the Book of Names. A row has `id`, `name`, `look`, `text`, `sign`, `against`, `source` and the function `have`.
+
+```lua
+X.creatures.my_giant.drinks=20
+```
+
 The map keeps a thing in two bytes. The game can have at most 1023 things, and `D.MOST` in `defs.lua` sets this limit. A table with a row for each thing has the size `D.MOST`.
 
 The art script packs all sprites into `atlas.png`, which is 4096 pixels wide and can have at most 4096 rows. Each row costs 16 KB of memory on the GPU.

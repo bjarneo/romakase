@@ -934,6 +934,8 @@ function U.explore()
   if cx==level.cx and cy==level.cy then return end
   level.cx,level.cy=cx,cy
   if not level.sx then levelMap() end
+  -- A level without a map stays dark.
+  if World.nomap(h.x,h.y) then return end
   local sx,sy=level.sx,level.sy
   -- Draw only the cells that are new. The next cave place stays dark.
   local x0,y0,x1,y1=World.bounds(h.x,h.y)
@@ -1018,7 +1020,7 @@ make.map=function()
   local zoom=under and 3 or 1
   local cx,cy
   if under then local _,sx,sy=levelMap() cx,cy=(h.x-sx)-(h.y-sy)+SLOT,((h.x-sx)+(h.y-sy))/2 else cx,cy=(h.x-h.y)/2+MX,(h.x+h.y)/4 end
-  local cave=World.level(h.x,h.y)
+  local cave,none=World.level(h.x,h.y),World.nomap(h.x,h.y)
   local lairs=under and {} or M.lairs()
   local title=fit(under and G.where..(cave and #cave.levels>1 and ', level '..G.level..' of '..#cave.levels or '') or 'The realm of Norn',U.w-90)
   return {press=function(b)
@@ -1032,7 +1034,8 @@ make.map=function()
       local ox,oy=floor(U.w/2-cx*zoom),floor(U.h/2-cy*zoom)
       if zoom==.5 then ox,oy=floor((U.w-MW/2)/2),floor((U.h-MH/2)/2) end
       g.setColor(1,1,1)
-      if under then
+      if none then text(none,U.w/2,U.h/2-6,white,'c')
+      elseif under then
         local img,sx,sy=levelMap()
         g.draw(img,ox,oy,0,zoom,zoom)
         names.n=0
@@ -1080,7 +1083,7 @@ make.map=function()
       end
       g.setColor(.05,.03,.08,.82) g.rectangle('fill',0,0,U.w,14) g.rectangle('fill',0,U.h-15,U.w,15)
       text(title,6,3,gold) text('Day '..M.day()..', '..M.clock(),U.w-6,3,'d8cce4','r')
-      hint('b','Close',hint('x','Zoom',6,U.h-13),U.h-13) text(under and 'Gold: ways  Blue: chests' or 'White: you  Gold: story  Green: jobs  Skull: lair',U.w-6,U.h-12,dim,'r')
+      hint('b','Close',none and 6 or hint('x','Zoom',6,U.h-13),U.h-13) text(none and '' or under and 'Gold: ways  Blue: chests' or 'White: you  Gold: story  Green: jobs  Skull: lair',U.w-6,U.h-12,dim,'r')
     end}
 end
 
@@ -1183,7 +1186,8 @@ local function minimap()
   g.draw(img,x-27,y-27,0,54/img:getWidth(),54/img:getHeight())
   g.setShader(R.plain)
   if not under then for i,a in ipairs(P.arches) do if h.arches[i] then dot(a.x,a.y,'ffa040',2) end end end
-  for _,m in ipairs(G.mobs) do if m.pet then dot(m.x,m.y,green,1) elseif not m.npc and (m.side=='foe' or m.side=='hunter') and G.dist(m,h)<13 then if m.boss or m.def.lord then dot(m.x,m.y,'ff6a4a',3) elseif m.metal then dot(m.x,m.y,m.metal.hex,2) else dot(m.x,m.y,red,1) end end end
+  local dark=under and World.nomap(h.x,h.y)
+  for _,m in ipairs(G.mobs) do if m.pet then dot(m.x,m.y,green,1) elseif not dark and not m.npc and (m.side=='foe' or m.side=='hunter') and G.dist(m,h)<13 then if m.boss or m.def.lord then dot(m.x,m.y,'ff6a4a',3) elseif m.metal then dot(m.x,m.y,m.metal.hex,2) else dot(m.x,m.y,red,1) end end end
   if not under then
     sx,sy=0,0
   end

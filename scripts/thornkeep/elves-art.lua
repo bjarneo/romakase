@@ -173,12 +173,6 @@ local function icons(k)
     for i=0,5 do local a=i*1.05 S.egg(s,cos(a)*3.4,sin(a)*3.4,2,1.4,.8,.7,0xfbeed0) end
     S.limb(s,4.6,-3,0,5.6,-3.6,-3.6,1,.7,0xf8b83a,true) S.ball(s,0,0,2.4,1.1,0xd8485a)
   end)
-  k.icon('strong_wine',function(s)
-    -- A round jar of clay with a wax seal and a cord.
-    S.egg(s,0,0,-3,5.6,5.6,5.4,0x9a4a34) S.egg(s,.6,-.6,-1.2,4.6,4.6,3.8,0xb86044) S.limb(s,0,0,1.4,0,0,5.4,2.4,1.9,0xa85440) S.egg(s,0,0,5.8,2.6,2.6,1.2,0x7a1f3a)
-    for d=-1,1,2 do S.limb(s,0,d*2,4.6,0,d*5,2.6,.8,.8,0x8a4030) S.limb(s,0,d*5,2.6,0,d*5.2,-.6,.8,.8,0x8a4030) end
-    for i=0,7 do local a=i*.8 S.ball(s,cos(a)*5.2,sin(a)*5.2,-2.6,.7,0xf0dcae) end S.limb(s,2.2,1,5,3.4,1.6,1.4,.7,.3,0x7a1f3a)
-  end)
   k.icon('red_beans',function(s)
     S.egg(s,-1,0,-3.6,6,6,3.6,0xb89a6a) S.egg(s,-1,0,-1.4,5,5,1.4,0x8a6a44)
     for i=0,10 do local a,r=i*2.4,sqrt(i/10)*4.6 S.egg(s,cos(a)*r-1,sin(a)*r,-.2+(1-r/5)*2.2,1.5,1,1,i%3==0 and 0xe85a4a or 0xb8242c) end

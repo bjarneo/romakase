@@ -3,7 +3,7 @@
 return function(A,G,kit)
   local World,P=require 'world',require 'places'
   local floor,sin,cos,min,max,pi=math.floor,math.sin,math.cos,math.min,math.max,math.pi
-  local J,L=A.jobs,A.foes
+  local J=A.jobs
   local ids
   local lit,warm,pageglow={150,205,255,40},{255,214,120,60},{240,230,190,26}
   local function put(draw,x,y,z,id,lift,depth,scale)
@@ -18,8 +18,6 @@ return function(A,G,kit)
     if not R then return end
     ids=R.sprites
     local h,t=G.hero,G.time
-    local jar=L.jar
-    if jar and draw.visible(jar) then put(draw,jar.x,jar.y,jar.z,ids.i_strong_wine,1) end
     if not A.near(h) then return end
     local p=J.page
     if p and p.x then

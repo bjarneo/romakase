@@ -335,8 +335,9 @@ function A.test(kit)
   for _,id in ipairs{'blight_beetle','rotten_treant','dark_stag'} do for _=1,2 do arena() hour(1) local m=foe(id,4,0) m.asleep=nil m.target=h local least=h.hp for _=1,600 do h.hp=max(h.hp,60) G.update(1/30,math.random(-1,1),math.random(-1,1)) M.update(1/30) least=min(least,h.hp) end check(id..' hurts',least<h.max,least) check(id..' stands on free ground',World.clear(m.x,m.y,.2)) end end
   -- Wine and beans.
   arena() do
-    local m=foe('ogre',5,0) m.target=h h.pack={G.item('strong_wine',2),G.item('red_beans',5)} check('wine is an item to use',M.use(h.pack[1])~=false and L.jar) for _=1,240 do h.hp=h.max h.x,h.y=fx-3,fy G.update(1/30,0,0) if m.drunk then break end end check('the ogre drinks',m.drunk and not L.jar) run(1) check('and it sleeps',m.drunk and m.hold and not m.target)
-    local hp=m.hp G.hurt(m,20,h,{pure=true}) check('the first blow counts double and wakes it',not m.drunk and hp-m.hp>=30,hp-m.hp) M.use(h.pack[1]) check('it is not thirsty again at once',(function() run(3) return L.jar end)()) L.jar=nil
+    local jars=require 'more.greek.core'.jars
+    local m=foe('ogre',5,0) m.target=h h.pack={G.item('strong_wine',2),G.item('red_beans',5)} check('wine is an item to use',M.use(h.pack[1])~=false and jars[1]) for _=1,240 do h.hp=h.max h.x,h.y=fx-3,fy G.update(1/30,0,0) if m.asleep then break end end check('the ogre drinks',m.asleep and not jars[1]) run(1) check('and it sleeps',m.wine and m.hold and not m.target)
+    local hp=m.hp G.hurt(m,20,h,{pure=true}) check('the first blow counts double and wakes it',not m.asleep and hp-m.hp>=30,hp-m.hp) M.use(h.pack[1]) check('it is not thirsty again at once',(function() run(3) return jars[1] and not jars[1].by end)()) jars[1]=nil
     clean() local i=foe('imp',2.5,0) i.target=h G.face(h,i.x,i.y) h.beanT=0 local n=count 'red_beans' local at for k,it in ipairs(h.pack) do if it.id=='red_beans' then at=k end end M.use(h.pack[at]) check('a bean for the imp',count 'red_beans'==n-1 and (i.fear or 0)>0 and not i.target)
     clean() local w=foe('wolf',2.5,0) w.target=h h.beanT=0 G.face(h,w.x,w.y) for k,it in ipairs(h.pack) do if it.id=='red_beans' then at=k end end M.use(h.pack[at]) check('no wolf fears beans',(w.fear or 0)==0)
   end

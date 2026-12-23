@@ -3,8 +3,8 @@
 --   Rotten Treant   Its wounds close in the dark. Fire or a light near it keeps them open.
 --   Dark Stag       It has no eyes for the hero, only ears. A hero who stands still or sneaks is not there, and a blow then hurts more.
 --                   Who knows its name can stop it.
--- The file also holds two gifts for the creatures of the old tales: strong wine and red beans. A row in X.creatures with drinks=true cannot pass
--- a jar of wine, and one with beans=true runs from red beans. Each pack can write these fields into its own rows.
+-- The file also holds a gift for the creatures of the old tales: red beans. A row in X.creatures with beans=true runs from them.
+-- The rule for strong wine and the field drinks is in more/greek/core.lua. Each pack can write these fields into its own rows.
 local F={}
 
 function F.data(A,X,kit)
@@ -230,50 +230,6 @@ function F.game(A,G,kit)
     end
   end)
 
-  -- Strong wine ----------------------------------------------------------------------------------
-  -- A jar stands on the ground for 25 seconds. The first creature that drinks from it sleeps, and the first blow wakes it.
-  L.jar=nil
-  X.items.strong_wine.use=X.items.strong_wine.use or function(_,h)
-    if h.boat then G.say('Not in a boat.',BAD) return false end
-    G.take('strong_wine',1)
-    L.jar={x=h.x+h.fx*.7,y=h.y+h.fy*.7,t=25}
-    if not World.free(L.jar.x,L.jar.y) then L.jar.x,L.jar.y=h.x,h.y end
-    L.jar.z=World.z(L.jar.x,L.jar.y)
-    G.sound('drink') G.say('You put the jar down. The smell goes far.',GOLD)
-    G.tell('wine',L.jar)
-    return true
-  end
-  local NAP=8
-  local function wake(m) m.drunk,m.hold=nil,nil m.sated=G.time+30 m.cool=.5 G.act(m,'roar',.8) end
-  local function thirst(m,dt)
-    if m.drunk then
-      m.drunk=m.drunk-dt
-      m.target,m.wind=nil,nil
-      if m.drunk<=0 then wake(m) return true end
-      m.snoreT=(m.snoreT or 0)-dt
-      if m.snoreT<=0 then m.snoreT=1.6 G.word(m,'Zzz','c8d8ff') end
-      return true
-    end
-    local j=L.jar
-    if not j or m.pet or m.yield or m.asleep or (m.sated or 0)>G.time or (m.dryT or 0)>G.time then return end
-    local dx,dy=j.x-m.x,j.y-m.y
-    local d=sqrt(dx*dx+dy*dy)-(m.wide or 0)
-    if d>11 or not World.together(m.x,m.y,j.x,j.y) then return end
-    if d>1.1 then
-      m.wind,m.target=nil,nil
-      if not walk(m,dx,dy,m.def.speed,dt) then m.tryT=(m.tryT or 0)+dt if m.tryT>2 then m.tryT,m.dryT=0,G.time+12 end end
-      return true
-    end
-    L.jar=nil
-    face(m,j.x,j.y)
-    m.drunk=m.def.lord and 3.5 or NAP
-    local acts=type(m.look)=='table' and m.look.acts
-    m.hold=acts and (acts.sit and 'sit' or acts.kneel and 'kneel' or acts.sleep and 'sleep') or 'kneel'
-    m.snoreT=1
-    G.sound('drink',m) G.word(m,'Wine','ffda48') G.burst(j.x,j.y,j.z+8,10,150,30,70,1.4)
-    teach('wine','It drinks, and it sleeps. The first blow wakes it, and that blow counts double.',GOLD)
-    return true
-  end
   -- Red beans ------------------------------------------------------------------------------------
   X.items.red_beans.use=X.items.red_beans.use or function(_,h)
     if (h.beanT or 0)>G.time then return false end
@@ -300,18 +256,7 @@ function F.game(A,G,kit)
     if some then teach('beans','A daemon runs from red beans.',GOLD) elseif not h.flags.elves_t_beans then G.say('The beans roll away. Nobody here fears them.','c8c0b0') end
     return true
   end
-  for _,c in pairs(C) do
-    if c.drinks then
-      local update,harm=c.update,c.harm
-      c.update=function(m,dt) return thirst(m,dt) or update and update(m,dt) end
-      c.harm=function(m,amount,source,o)
-        if m.drunk and source then wake(m) o.crit=true amount=amount*2 end
-        return harm and harm(m,amount,source,o) or amount
-      end
-    end
-  end
-  G.on('update',function(dt) local j=L.jar if j then j.t=j.t-dt if j.t<=0 or not World.together(j.x,j.y,G.hero.x,G.hero.y) then L.jar=nil end end end)
-  local function clear() L.jar=nil heardAt=-99 px,py=G.hero.x,G.hero.y woodT=-1 end
+  local function clear() heardAt=-99 px,py=G.hero.x,G.hero.y woodT=-1 end
   G.on('new',clear) G.on('load',clear)
   A.onDeeds[#A.onDeeds+1]=function(M,o) o.labels.elves_name='Say its name' M.do_.elves_name=function(f) if f.mob and not f.mob.dead then L.sayName(f.mob) end end end
 end

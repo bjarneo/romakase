@@ -356,6 +356,8 @@ function M.level(x,y)
   local q=y>=LAND and levels[slot(x,y)]
   if q then return q[1],q[2] end
 end
+-- A level with the field nomap has no map. Return its text for the player, or nil.
+function M.nomap(x,y) local d,l=M.level(x,y) return d and d.levels[l].nomap end
 -- Return the door on the land that is closest to a level of a cave, or nil. A point on the land is its own door.
 function M.door(x,y)
   while y>=LAND do
