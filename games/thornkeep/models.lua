@@ -2677,7 +2677,7 @@ local poses={rest={8,8.4,1.4,11.6,7.4,-1,-.3,.05,.42},back={5.8,10.4,3.4,7.6,12,
 local G={0,0,0,0,0,0,0,0,0}
 local function toward(t,w) for i=1,9 do G[i]=G[i]+(t[i]-G[i])*w end end
 -- Place the claws and the tail of a scorpion.
-local function grip(s,p,act,k,wind,hit,follow,w0,h0,f0,still,slow,sink)
+local function grip(s,p,act,k,wind,hit,follow,w0,h0,f0,still,slow,sink,tall)
   local u,fall=p.u or 0,p.fall
   -- The first link of the tail rises from the back at the angle base, and each next link bends by curl. lash turns the tail to the side.
   local base,curl,lash,flick=.62,.47,.07*sin(slow)*still+.06*cos(TAU*p.step)*p.pace,.1*sin(slow+1)*still
@@ -2705,12 +2705,20 @@ local function grip(s,p,act,k,wind,hit,follow,w0,h0,f0,still,slow,sink)
     -- The claws and the tail lie on the ground.
     toward(poses.low,k)
     base,curl,lash,open=base+(.1-base)*k,curl+(.09-curl)*k,lash+.9*k,open-(open+.3)*k
+  elseif act=='stuck' then
+    -- The sting is in the ground before the head. The body goes back when it pulls, and these numbers keep the point at its place.
+    local q=max(0,sin(slow*3))
+    toward(poses.low,k)
+    base,curl,long,lash,flick=base+(1.46+.23*q)*k,curl-(.105+.0525*q)*k,long+2.4*k,lash*(1-k),flick*(1-k)
   elseif act=='snap' then toward(poses.back,.5*k) open=open-(open+max(0,sin(u*TAU*2.5)))*k
   elseif act=='clean' then toward(poses.tuck,k) wipe=1.6*sin(u*TAU*4)*k end
   if fall>0 then
     toward(poses.low,fall)
     base,curl,lash=base+(.06-base)*fall,curl+(.05-curl)*fall,lash+1*fall
   end
+  -- The body of a scorpion that kneels, pulls at its sting or dies is low. The claws and the elbows lie on the ground then, and not in it.
+  local down=max(fall,(act=='kneel' or act=='stuck') and k or 0)
+  if down>0 then G[3],G[6],G[8]=G[3]+(max(G[3],1.3-tall)-G[3])*down,G[6]+(max(G[6],(act=='stuck' and 3.9 or 2.7)-tall)-G[6])*down,G[8]*(1-down) end
   for i=0,1 do
     local d=1-2*i
     spot(ELBOW+i,BODY,G[1],G[2]*d,G[3])
@@ -2774,7 +2782,7 @@ end
 -- An old spinner has more: spindles, a collar, rags below the legs, bundles that hang from its back, and weaves for a net between its
 -- front feet. rod is the colour of the spindles and the needles. head makes the head larger and gives it eyes that glow, spurs adds a thorn
 -- to each knee, shards adds splinters of ice, and tiny leaves out what nobody sees on a small one.
-M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burrow','tap','clean','snap','kneel','weave'},build=function(s,o)
+M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burrow','tap','clean','snap','kneel','weave','stuck'},joins={stuck='heavy'},build=function(s,o)
   local m=s.m
   local k,c=o.k or 1,o.c
   local claws=o.sting or o.claws
@@ -2906,6 +2914,10 @@ end,move=function(s,p)
     elseif act=='sweep' then yaw,x,z=yaw+.5*wind-.55*hit-.25*follow,x-wind+1.5*hit,z-.8*(wind+hit)
     elseif act=='burrow' then sink=k z,fold,pitch=z-(z+2)*k,.8*k,pitch*(1-k)
     elseif act=='kneel' then z,pitch,wide=z+(2.6-z)*k,pitch+.06*k,1+.12*k
+    elseif act=='stuck' then
+      -- It pulls at its sting with the whole body.
+      local q=max(0,sin(slow*3))
+      x,z,pitch,tail=x+(7.5-2.6*q)*k,z+(m.z-.4+.7*q-z)*k,pitch+(.18-.1*q-pitch)*k,tail+(.1-tail)*k
     elseif act=='tap' then rise,rx,ry,rz,side=k,10.5,11.5,6,99
     -- A scorpion has no silk. It sways in place of the weaving.
     elseif act=='weave' then x,z,pitch,yaw,roll=x-1.5*k,z+1.8*k,pitch-.18*k,yaw+.2*sin(u*TAU*2)*k,roll+.1*sin(u*TAU*2-1)*k end
@@ -2956,6 +2968,10 @@ end,move=function(s,p)
     -- The spider lies down with a low head, and its front legs point to the hero.
     x,z,pitch,tail=x-2*k,z+(3.7-z)*k,pitch+.34*k,tail-.04*k
     rise,rx,ry,rz,jaw=k,19,4.4,0,jaw*(1-k)
+  elseif act=='stuck' then
+    -- The two front legs are deep in the ground, and the spider pulls at them.
+    local q=max(0,sin(slow*3))*k
+    x,z,pitch,stab,sx,sy=x+3.4*k-2.6*q,z-.8*k+.8*q,pitch+.12*k-.12*q,k,21,4.2
   elseif act=='tap' then rise,rx,ry,rz,side,z,pitch=k,16.5,9,13,99,z+.6*k,pitch-.1*k
   elseif act=='clean' then
     pitch,z=pitch-.14*k,z+.5*k
@@ -3014,7 +3030,7 @@ end,move=function(s,p)
     if sink>0 then spot(MOUND,ROOT,0,0,0) end
     if sink>.7 then for n=0,7 do Z[LEG+n],Z[TOE+n],Z[FOOT+n]=0,0,0 end end
     joint(JAW,BODY,5.6,1.1,-.3,.3*jaw,.1,0) joint(JAW+1,BODY,5.6,-1.1,-.3,-.3*jaw,.1,0)
-    return grip(s,p,act,k,wind,hit,follow,w0,h0,f0,still,slow,sink)
+    return grip(s,p,act,k,wind,hit,follow,w0,h0,f0,still,slow,sink,z)
   end
   for i=0,1 do
     local d=1-2*i

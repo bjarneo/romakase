@@ -1322,7 +1322,7 @@ local function sign(sx,id,on) if on then icon(id,sx+8,53) return sx+17 end retur
 function U.hud()
   local h=G.hero
   -- Words and numbers over the figures. A line of words is at most 120 pixels wide and stays on the screen.
-  for _,m in ipairs(G.mobs) do if (m.wordsT or 0)>0 and G.dist(m,h)<11 then local x,y=at(m) local l=wrap(m.words,120) x=max(62,min(U.w-62,x)) y=under(x,y-36-(m.tall or 0)-#l*10)+#l*10-10 for i,s in ipairs(l) do text(s,x,y-(#l-i)*10,m.npc and 'fff0c0' or 'ffb0a0','c',min(1,m.wordsT*2)) end end end
+  for _,m in ipairs(G.mobs) do if (m.wordsT or 0)>0 and G.dist(m,h)<11 then local x,y=at(m) local l=wrap(m.words,120) x=max(62,min(U.w-62,x)) y=under(x,y-36-(m.tall or 0)-#l*10)+#l*10-10 for i,s in ipairs(l) do text(s,x,y-(#l-i)*10,(m.npc or m.side=='calm' or m.side=='ally') and 'fff0c0' or 'ffb0a0','c',min(1,m.wordsT*2)) end end end
   if (h.wordsT or 0)>0 then local x,y=at(h) text(h.words,x,y-54,violet,'c',min(1,h.wordsT*2)) end
   for _,f in ipairs(G.floats) do if f.on then f.x,f.y=f.on.x,f.on.y end local x,y=at(f) text(f.s,x+(f.dx or 0),y-f.t*22,f.c,'c',f.t<.7 and 1 or (1-f.t)/.3) end
   local f=G.focus

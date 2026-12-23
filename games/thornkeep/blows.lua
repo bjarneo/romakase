@@ -550,7 +550,7 @@ local function back(m,t,d,dt)
   if d<row.near+(row.charge and 1.6 or .5) and m.backT>0 and walk(m,m.x-t.x,m.y-t.y,m.def.speed*1.15,dt) then return true end
   m.back=nil
   -- The target can follow. Then a shorter way is enough, or the creature fights on.
-  if d>row.near*.6 and sees(m,t) then G.startDeed(m,row,t,d) return true end
+  if d>row.near*.6 and sees(m,t) and (not row.can or row.can(m,t,d,row)) then G.startDeed(m,row,t,d) return true end
   m.ability=1.5
   return false
 end

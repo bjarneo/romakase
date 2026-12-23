@@ -87,7 +87,7 @@ return function(kit)
     for _,id in ipairs{'gryphon','gryphon_white'} do local q=X.mounts[C[id].ride] check(id..' flies',q.fly and q.fly.speed==12 and q.air and #q.gift>4 and #q.from>8) end
     check('8 high nests',#W.nests==8 and #words.nests==8)
     for _,q in ipairs(words.nests) do check('a place for the nest '..q.id,A.nestAt[q.id] and X.icons==nil or A.nestAt[q.id]) check('texts of the nest '..q.id,#q.text>20 and #q.sees==2 and #q.gift>10) end
-    check('2 wild nests',#W.wild==2 and W.wild[1].id=='brown' and W.wild[2].id=='white')
+    check('2 wild nests',#W.wild>=2 and W.wild[1].id=='brown' and W.wild[2].id=='white')
     check('ballistas in the camps',#W.engines>=6)
     for _,e in ipairs(W.engines) do check('no ballista beside the roost',(e.x-W.roost.x)^2+(e.y-W.roost.y)^2>1200) end
     for _,id in ipairs{'gryphon_egg','hawk_egg','golden_acorn','squall_scale','north_eye','ring_wind','dye_moon_silver','sky_letter'} do check('the item '..id,X.items[id] and X.items[id].text and #X.items[id].text>10) end

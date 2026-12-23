@@ -87,11 +87,12 @@ moves.sniff={act='sniff'}
 moves.shake={act='shake'}
 moves.sit={act='sit'}
 moves.lie={act='lie'}
+moves.kneel={act='kneel'}
 moves.sweep={act='sweep',blow=true}
 moves.scratch={act='scratch'}
-local low={sit=true,lie=true}
+local low={sit=true,lie=true,kneel=true}
 H.animal('hyena',{
-  acts={'flinch','roar','heavy','bite','leap','laugh','circle','howl','dig','sweep','look','sniff','shake','scratch','sit','lie'},
+  acts={'flinch','roar','heavy','bite','leap','laugh','circle','howl','dig','sweep','look','sniff','shake','scratch','sit','lie','kneel'},
   moves=moves,
   look={kind='wolf',ears='round',ear=1.3,tail='bush',tailk=.62,claws=false,snoot={.68,.54},skull={1.02,.98,.92},gape=1.02,
     len=8.4,girth=3.95,leg=8.4,lr=1.3,front=1.12,hind=.82,hump=1.5,rump=-.9,neck=4.3,neckz=1.7,nr=2.75,head=3.45,snout=1.75,

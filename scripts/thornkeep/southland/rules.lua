@@ -96,7 +96,9 @@ return function(kit,B)
     for _,job in ipairs{'smith','stable','tailor','inn','heal','bank','mage','hall'} do check('Dustwall has the shop '..job,dust[job]) end
     for _,job in ipairs{'herbs','bow','cook','boat','bank','inn','mage'} do check('Reedholm has the shop '..job,reed[job]) end
     for i,q in ipairs(P.arches) do if q.x>520 then check('a way to the '..q.name,near(q.x,q.y,3)) end end
-    for _,q in ipairs(P.people) do if q.x>520 and q.y<LAND then check('a way to '..q.name,near(q.x,q.y,2),q.x..','..q.y) end end
+    -- A person on an isle needs a boat too, as the place does.
+    local function apart(q) for _,l in ipairs(P.southland) do if isle[l.key] and (q.x-l.x)^2+(q.y-l.y)^2<(l.r+3)^2 then return true end end end
+    for _,q in ipairs(P.people) do if q.x>520 and q.y<LAND and not apart(q) then check('a way to '..q.name,near(q.x,q.y,2),q.x..','..q.y) end end
     local boat={} for _,q in ipairs(P.finds) do if q.key=='tree' or q.key=='wreck' or q.key=='cove' then boat[q.key]=q check('only a boat reaches the '..q.key,not near(q.x,q.y,2)) end end
     -- The sea or the dark water leads to the three places without a path.
     for key,q in pairs(boat) do

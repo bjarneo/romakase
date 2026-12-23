@@ -117,6 +117,12 @@ Three creatures of the west wood have one rule each. A Blight Beetle that runs a
 The Book of Names in the library tells the sign and the weakness of a creature. After a victory you can write a page, and then you read another page without a price.
 An ogre, an ettin or a troll cannot pass a jar of strong wine. An imp or a gloamling runs from red beans. Both stand in the quick items.
 Kin can raise a young hippogriff in the stable on three days. It needs a cooked fish, a brush and a walk to the Nest Cliff.
+The herd of the centaurs has a camp in the south-east of the Bonewind Steppe. A hero who strikes nobody is a guest there. He can trade, race against Swift Ylva, run against the chief and look for a lost foal.
+A centaur scrapes the ground three times before its charge, and it cannot turn. An open jar of strong wine pulls the whole group. Then they hit harder, but they guard nothing.
+Hyenas wait until you are weak. A herd of bison or antelopes runs in one direction. The sting of the queen at the Quiet Well sticks in the ground when it hits nobody.
+A winged tiger leaps at the head. Roll below it, and its back is open for two seconds. You can tame it, and it carries you through the air.
+Medusa lives on the isle south-west of the steppe. When all her snakes point at you, turn away from her. Who looks into her light is stone after two seconds. A shield of silver, a Mirror Shield and the still pool show her own face to her.
+Three drops of her blood wake three people of stone. After that they stand at the landing of the Long Land, and one of them trades.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -282,6 +288,13 @@ X.names[#X.names+1]={id='hills',name='Tales of the Hills',rows={
   {id='old_tusk',name='Old Tusk',look='war_boar',text='It broke a tusk on a gate, and it still looks for the gate.',
     sign='A furrow in the turf',against='A rock behind you.'}}}
 ```
+
+The content pack `more/plains.lua` holds the herd, the animals of the steppe and Medusa. Its parts are in the folder `more/plains`. Other packs can use these points:
+
+- `G.rep 'herd'` is the favour of the herd, and `require('more.plains').herd.feud()` is true during a feud.
+- `bright=true` in the row of a shield throws the gaze of Medusa back. `stare` holds the seconds that a block turns a foe to stone.
+- `gallop` in the row of a weapon adds a part to its blows from the saddle, in percent.
+- `require('more.plains').medusa.looks(m,h)` tells if the gaze of `m` reaches the hero `h`.
 
 These lists take the look and the light of a land:
 

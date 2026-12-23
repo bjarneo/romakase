@@ -274,6 +274,7 @@ return function(M,B,K)
     local seated={hip=-7,fore=-1.4,left=0,lean=.12,turn=-.16,nod=.05,gaze=.1,r={-.05,.5,-.55,.35},l={-1.05,.72,1.1,.2},stow=1,fist=.3,palm=-.3,fl={6.6,.5,-.05},fr={8.4,.2,-.1}}
     local shy={hip=-2.4,fore=-1.6,lean=.12,turn=.5,yaw=.2,side=.06,nod=.3,gaze=.42,lid=1,stare=-.95,stow=1,wing=.42,sail=.5,flap=.1,palm=-.9,fist=-.5,r={.92,.56,-.12,.9},l={1,.56,.3,.9},fl={1.4,.3},fr={-3.4,.8,.3}}
     local aimed={hip=-.8,turn=-.95,yaw=-.5,lean=-.04,gaze=.62,nod=0,stare=.55,brow=1,r={.62,.27,-.02,1},l={.1,.64,3.5,.25},shield={0,.02,.14},pull=1,fist=.55,fl={3.4,.2},fr={-3,1.2}}
+    local open={hip=.6,fore=.6,lean=0,nod=-.08,stare=1.1,flare=1.1,wing=1,flap=.22,jaw=.15,r={-.78,.86,-2.3,.6},l={-.78,.94,2.4,.6},fl={1.6,.2},fr={-1.6,.8,.1},puff=.15}
     local loosed=also(aimed,{pull=0,r={.35,.42,-1.3,1},fist=-.5,stare=.8,turn=-1.02})
     local float={pz=6.4,hip=.4,wing=1,fl={-1,.1,.7,0},fr={-3.4,.4,.95,.6},puff=.5}
     local function hover(flap,t) return also(also(t,float),{flap=flap,pz=6.4+1.3*-flap}) end
@@ -324,6 +325,8 @@ return function(M,B,K)
         {.78,{hip=-5.4,fore=2,lean=.7,nod=-.3,stare=1.5,stow=1,jaw=1,wing=1,flap=-.7,fist=-.5,palm=-.9,r={-.8,1,-.8,.4},l={-.8,1,.8,.4},fl={3.4,.8},fr={-3.4,1.2,.6},puff=.5},2.4,0},{.88,{hip=-4,fore=1.4,lean=.5,nod=-.2,stare=.8,stow=1,wing=.5,flap=-.3,r={-1,.9,-1.1,.4},l={-1,.9,1.1,.4},fl={3.2,.6},fr={-3,1.1,.5}}}},
       hiss={{.25,{hip=-.8,fore=-1,lean=-.12,nod=-.2,stare=-.6,wing=.5,flap=.3,r={-1,.75,-1.9,.6},l={-1.1,.9,2,.4},shield={.3,.3,.2},fist=-.5}},{.42,{hip=-2.2,fore=2.2,lean=.5,nod=-.24,stare=1.35,jaw=1,wing=.8,flap=.5,r={-1.6,.8,-2.1,.7},l={-1.7,.9,2.1,.5},shield={.2,.6,.2},fist=-.6,fl={4.4,.4},fr={-3,1,.3}},1.8,0},{.8,{hip=-2,fore=2,lean=.46,nod=-.22,stare=1.2,jaw=.9,wing=.75,flap=.45,r={-1.6,.8,-2.1,.7},l={-1.7,.9,2.1,.5},shield={.2,.6,.2},fist=-.6,fl={4.4,.4},fr={-3,1,.3}},0,0},
         more=function(C,u,g) local k=g*ease((u-.4)/.05)*ease((.84-u)/.08) C[W.stare]=C[W.stare]+.16*k*sin(u*80) C[W.cock]=C[W.cock]+.05*k*sin(u*47) end},
+      -- The gaze that lasts: the eyes stay open, and the snakes stay still while the light is there.
+      stare={enter={{1,open}},stay={{0,open},{1/4,also(open,{flare=1.2,flap=.24})},{2/4,open},{3/4,also(open,{flare=1.24,flap=.2})}}},
       -- She sees her own image. The hands and the wings go before the face, and the snakes hide behind the head.
       hide={enter={{.4,{hip=.4,fore=-1.6,lean=-.24,turn=.2,nod=-.3,jaw=1,stare=-.4,stow=.6,wing=.4,palm=-1,fist=-.6,r={.3,.7,-.9,.6},l={.3,.7,.9,.6},fl={1,.3},fr={-3.4,.8,.2}}},{1,shy}},
         stay={{0,shy},{1/4,also(shy,{lean=.16,cock=.06,turn=.54})},{2/4,shy},{3/4,also(shy,{lean=.15,cock=-.06,turn=.46})}}},
@@ -342,7 +345,7 @@ return function(M,B,K)
         {.56,{hip=0,lean=-.06,nod=-.2,pitch=-1.55,px=14,pz=4.4,jaw=.3,lid=.6,r={-.7,.96,-2.4,.2},l={-.9,.95,2.6,.2},palm=-.8,fist=-.4,fl={.4,.3,.3,1.2},fr={-1,.4,.4,.4}},2,0},{.61,{hip=0,lean=-.06,nod=-.1,pitch=-1.5,px=14,pz=5,lid=1,jaw=.2,r={-1,.96,-2.5,.2},l={-1,.95,2.7,.2},palm=-.6,fist=-.3,fl={.4,.3,.3,.8},fr={-1,.4,.4,.2}}},{.68,{hip=0,lean=-.05,nod=-.08,gaze=.25,pitch=-1.56,px=14,pz=3.7,lid=1,jaw=.12,r={-1.2,.96,-2.5,.2},l={-1.2,.95,2.7,.2},palm=-.6,fist=-.3,fl={.2,.4,.5,.2},fr={-1.2,.5,.6,0}},0,0},{1,{hip=0,lean=-.05,nod=-.08,gaze=.32,pitch=-1.57,px=14,pz=3.6,lid=1,jaw=.1,r={-1.25,.96,-2.5,.2},l={-1.25,.95,2.7,.2},palm=-.6,fist=-.3,fl={.2,.4,.5,.2},fr={-1.2,.5,.6,0}},0,0}}
     }
   end
-  M.medusa=B.plan{acts={'flinch','roar','heavy','sweep','shot','volley','gaze','cast','raise','wing','leap','hiss','hide','sit','comb','look','stretch'},
+  M.medusa=B.plan{acts={'flinch','roar','heavy','sweep','shot','volley','gaze','stare','cast','raise','wing','leap','hiss','hide','sit','comb','look','stretch'},joins={stare='gaze'},
     idle={{'comb',4.2},{'look',3},{'stretch',2},{'comb',4.2}},held=.6,
     base=base,moves=moves,draw=draw,place=place,falls=3.2,anger=true,fine=true,gait={34,60,1.9},fast=.8,face=.26,
     measure=function(m,o) return {step=.86,hip=17,sh=28.4,shin=7.3,arm=6.9,w=.8} end}

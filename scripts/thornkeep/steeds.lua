@@ -150,6 +150,7 @@ function T.test(kit)
         local x,y=h.x,h.y wait(1,1,0) check(id..' runs',(h.x-x)^2+(h.y-y)^2>16)
         M.unpack(assert(M.parse(M.pack()))) h=G.hero clean()
         check('a save in the saddle of '..id,h.mount==c.ride and h.mountPet==h.steeds[id] and h.steed==id and #h.pets==3)
+        -- With wings the button starts a flight, so the hero leaves the saddle in the menu.
         if X.mounts[c.ride].fly then G.getOff() else G.ride() end wait(.6) check('the way down from '..id,not h.mount and body(h.steeds[id]) and G.dist(body(h.steeds[id]),h)<1.5)
       else check(id..' is a pet',#h.pets==1 and not m.steed) end
     end
