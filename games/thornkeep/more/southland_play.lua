@@ -65,7 +65,7 @@ function Q.data(X,kit)
   jewel('choirstone','Choirstone','ring',640,{power=10,mana=14,regen=2},'Hold it to your ear. It hums five notes.')
   jewel('nameday_lamp','Nameday Lamp','charm',480,{ward=5,hp=12,wit=3},'A small lamp of jade. Somebody wrote your name on it.')
   -- The Bellwarden. The sound of his bell runs outward, so the ground behind the first wave is safe.
-  mob('bell_warden','The Bellwarden',820,22,38,14,3,1.6,2.3,11,520,'foe',{title='Keeper of the Low City',size=4,dead=true,cold=3,gear=1,gifts=3,xp=430,relic='knell',boss={days=3,title='Keeper of the Low City',lair=true},light={120,226,210,58}})
+  mob('bell_warden','The Bellwarden',1290,48,83,14,3,1.6,2.3,11,520,'foe',{title='Keeper of the Low City',size=4,dead=true,cold=3,gear=1,gifts=3,xp=430,relic='knell',boss={days=3,title='Keeper of the Low City',lair=true},light={120,226,210,58}})
   C.bell_warden.voice='toll'
   C.bell_warden.deeds={
     {id='toll',act='heavy',form='circle',r=2.1,kind='water',time=1.3,rest=1.7,wait=7,far=3.8,dmg=2.2,push=1.2,throw=true,sound='toll_call',start=function(m,t,d,row) Q.waves(m,row) end},
@@ -77,7 +77,7 @@ function Q.data(X,kit)
   C.rustler.deeds={
     {id='rope',act='throw',form='line',r=5.5,half=.34,time=.95,rest=.5,wait=8,near=2.2,far=5.5,dmg=.4,shape=false,hit={pull=4,push=0},words={'Hup!','Come here!'}},
     {id='slash',act='heavy',form='cone',r=2,half=.7,time=.85,rest=.6,wait=6,far=2,cut=2,shape=false,dmg=2}}
-  mob('red_tolly','Red Tolly',330,14,24,8,3.9,1.1,1.8,11,180,'foe',{title='Chief of the Rustlers',size=3,gear=1,gifts=1,xp=150,boss={days=3,title='Chief of the Rustlers',lair=true}})
+  mob('red_tolly','Red Tolly',630,37,62,8,3.9,1.1,1.8,11,180,'foe',{title='Chief of the Rustlers',size=3,gear=1,gifts=1,xp=150,boss={days=3,title='Chief of the Rustlers',lair=true}})
   C.red_tolly.deeds={
     {id='rope',act='throw',form='line',r=7,half=.42,time=1,rest=.35,wait=6,near=2.4,far=7,dmg=.5,shape=false,hit={pull=6,push=0},words={'Got you!','Nobody walks out of my camp.'}},
     {id='fell',act='heavy',form='circle',from='ahead',r=1.5,time=1.2,rest=1,wait=5,far=2.4,dmg=2.3,push=.8},

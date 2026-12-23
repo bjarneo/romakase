@@ -289,7 +289,8 @@ function T.test(kit)
       now=now+1/60
       e.pose=max(0,(e.pose or 0)-1/60)
       if e.wind then e.wind=e.wind-1/60 if e.wind<=0 then e.wind=nil end end
-      each(e,f)
+      -- A foe that goes back to its lair starts again with all heads at once, and nobody sees that. Then each returns true.
+      if each(e,f) then old={} end
       local p=motion.update(e,look,now,48).pose
       -- The comparison starts at the frame from, so the heads need no place before it.
       if f>=from then place(look,p) end
@@ -509,15 +510,17 @@ function T.test(kit)
     local acts={'heavy','roar','breath','sweep','flinch','stomp','look','quarrel','shake'}
     math.randomseed(5)
     local far=film(look,90,0,function(e,f)
+      local again
       K.update(e,1/60)
       if f%13==0 and f<4500 then
         local q,i=math.random(1,14),math.random(1,n)
         if q<3 then K.cut(e,i) elseif q==3 then K.burn(e,i) elseif q==4 then K.drink(e,i,2.4) elseif q==5 then K.drink(e) elseif q==6 then K.wake(e) elseif q==7 then K.wake(e,i)
-        elseif q==8 and not due(e) then G.act(e,acts[math.random(1,#acts)],1.6,.8) elseif q==9 and not e.wind and (e.pose or 0)<=0 then e.wind=.7 elseif q==10 and math.random()<.2 then K.start(e,math.random(1,n)) end
+        elseif q==8 and not due(e) then G.act(e,acts[math.random(1,#acts)],1.6,.8) elseif q==9 and not e.wind and (e.pose or 0)<=0 then e.wind=.7 elseif q==10 and math.random()<.2 then K.start(e,math.random(1,n)) again=true end
       end
       local count=0
       for i=1,n do local s=K.state(e,i) if s~='none' then count=count+1 end if i==gold and s~='awake' and s~='asleep' then good,why=false,'the gold head is '..s end end
       if count<1 or count>n or e.extra and (e.extra%1~=0 or e.extra<0) then good,why=false,count end
+      return again
     end,e)
     check('a long play of '..name,good,why) check('no head of '..name..' jumps',far<22,far)
     check('nothing stays open in '..name,not due(e) and not e.which and not e.goal and K.count(e,'small')==0 and K.count(e,'stump')==0,K.count(e,'stump'))

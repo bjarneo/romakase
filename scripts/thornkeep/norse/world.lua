@@ -24,14 +24,15 @@ return function(kit)
   local function rune(key,x,y) find(key,'read','runestone',x,y) end
 
   -- The draugr -----------------------------------------------------------------------
-  -- Five lie in the Old Barrow, and their chief stands before the hall of the lich.
+  -- Five lie in the Old Barrow, and their chief stands in the room before the hall of the lich. A new hero meets one strong foe at a
+  -- time here, so no draugr lies in the hall itself.
   local barrow
   for _,d in ipairs(places.dungeons) do if d.name=='The Old Barrow' then barrow=d end end
-  for _,q in ipairs{{2,24,587},{2,19,608},{3,15,674},{3,30,672},{3,35,690}} do
+  for _,q in ipairs{{2,24,587},{2,19,608},{3,15,674},{3,46,647},{3,35,690}} do
     local x,y=kit.spot('The Old Barrow',q[1],q[2],q[3],0)
     kit.spawn('draugr',x,y,1,{r=1,t=300})
   end
-  do local x,y=kit.spot('The Old Barrow',3,31,667,0) kit.spawn('draugr_chief',x,y,1,{r=1,t=900}) P.chief={x=x,y=y} end
+  do local x,y=kit.spot('The Old Barrow',3,46,673,0) kit.spawn('draugr_chief',x,y,1,{r=1,t=900}) P.chief={x=x,y=y} end
   rune('barrow',barrow.ex-3,barrow.ey+2)
   -- In the grave fields they lie in the grass until somebody comes close. They are there only at night.
   P.yards={}

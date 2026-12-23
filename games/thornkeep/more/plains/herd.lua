@@ -297,9 +297,9 @@ return function(A,G,kit)
   end
 
   -- The race ------------------------------------------------------------------------------------------------------
-  -- Three posts, and back to the fire. The mare looks at the legs of her guest, so her pace depends on his steed.
+  -- Four posts, and back to the fire. The mare looks at the legs of her guest, so her pace depends on his steed.
   local posts=place.posts or {}
-  local colours={'red','white','blue'}
+  local colours={'red','white','blue','yellow'}
   local function goal(k) return posts[k] or camp end
   -- With this pace, a guest wins who starts within half a second and knows the way. Who starts one second late and rests at each post loses.
   function H.pace()
@@ -318,7 +318,7 @@ return function(A,G,kit)
   local function prize(m)
     local f=flags()
     G.sound('triumph') G.hero.cheer=true
-    G.addRep('herd',f.plains_won and 4 or 12,'You beat Swift Ylva around three posts.')
+    G.addRep('herd',f.plains_won and 4 or 12,'You beat Swift Ylva around four posts.')
     speak(m,words.mare.won[1])
     if not f.plains_won then
       f.plains_won=true G.hero.fame=G.hero.fame+20
@@ -345,11 +345,11 @@ return function(A,G,kit)
     r.t=r.t+dt
     if r.t>150 then endRace('Ylva is home, and her tail is combed. The race is over.',BAD) return end
     local q=goal(r.k)
-    if (h.x-q.x)^2+(h.y-q.y)^2<(r.k>3 and 9 or 4.8) then
-      if r.k>3 then endRace() prize(m) return end
+    if (h.x-q.x)^2+(h.y-q.y)^2<(r.k>#posts and 9 or 4.8) then
+      if r.k>#posts then endRace() prize(m) return end
       G.sound('plains_post',q) G.burst(q.x,q.y,World.z(q.x,q.y)+26,14,255,214,120,1.6)
       r.k=r.k+1
-      G.say(r.k>3 and 'All three posts. Back to the fire!' or 'Next is the '..colours[r.k]..' post.',GOOD)
+      G.say(r.k>#posts and 'All four posts. Back to the fire!' or 'Next is the '..colours[r.k]..' post.',GOOD)
     end
   end
   -- The way of the mare. The search runs one time for each part of the race.
@@ -369,7 +369,7 @@ return function(A,G,kit)
     if not walk(m,dx,dy,v,dt) then r.stuck=(r.stuck or 0)+dt if r.stuck>.6 then r.stuck=0 r.at=r.at+1 end end
     if r.at>#r.way or dist(m,q)<2 then
       r.way,r.mk=nil,r.mk+1
-      if r.mk>4 then
+      if r.mk>#posts+1 then
         endRace()
         G.addRep('herd',1,'Ylva is first at the fire. She waits, and she smiles.') speak(m,pick(words.mare.lost)) G.act(m,'cheer',1.4)
       elseif r.mk==r.k+1 then G.say('Ylva passes the '..colours[r.mk-1]..' post before you.',BAD) end
@@ -651,7 +651,7 @@ return function(A,G,kit)
 
   A.goals[#A.goals+1]=function(l)
     local r=H.race
-    if r then local q=goal(r.k) l[#l+1]={x=q.x,y=q.y,name=r.k>3 and 'The fire' or 'The '..colours[r.k]..' post',c=GOLD} end
+    if r then local q=goal(r.k) l[#l+1]={x=q.x,y=q.y,name=r.k>#posts and 'The fire' or 'The '..colours[r.k]..' post',c=GOLD} end
     local f=flags()
     if f.plains_told and not f.plains_foal and place.foal and G.hero.y<LAND then
       local at=place.foal

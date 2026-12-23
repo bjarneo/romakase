@@ -93,12 +93,12 @@ function P.data(X,kit)
       {id='heavy',act='heavy',form='line',r=3.6,half=.75,kind='fire',time=1.15,rest=1.9,wait=5,far=3.3,dmg=2,push=1},
       {id='sweep',act='sweep',form='cone',r=3.1,half=1.15,time=1.14,rest=1.7,wait=7,far=2.8,cut=2,shape=false,dmg=1.6,push=1.2},
       {id='stomp',act='stomp',form='circle',r=2.7,time=1.05,rest=1.5,wait=9,far=2.4,below=.7,dmg=1.5,push=1.6,throw=true}}})
-  mob('gloam_lord','Gloam Lord',380,24,38,12,3,1.5,2.6,12,420,'foe',{size=5,view=30,body=.55,daemon=true,gloam=true,dry=true,force=false,sheds='gloom',gear=1,gifts=2,xp=360,voice='gloam',pitch=.74,sounds='gloom',tune='bale',
+  mob('gloam_lord','Gloam Lord',380,89,141,12,3,1.5,2.6,12,420,'foe',{size=5,view=30,body=.55,daemon=true,gloam=true,dry=true,force=false,sheds='gloom',gear=1,gifts=2,xp=360,voice='gloam',pitch=.74,sounds='gloom',tune='bale',
     boss={days=3,lair=true,title='He who puts out the lights'},drops={{'gloam_shard',5,8},{'sapphire',1,2}},deeds={
       {id='heavy',act='heavy',form='circle',from='ahead',r=1.7,kind='shadow',time=1.22,rest=1.1,wait=4,far=3,dmg=1.5,push=.8},
       {id='reach',act='reach',form='line',r=7.5,half=.8,kind='shadow',time=1.35,rest=1.2,wait=6,near=2,far=7.5,dmg=1.6,hit={slow=1.4}},
       {id='split',act='split',form='circle',from='target',n=4,spread=2.4,each=.18,r=1.25,kind='shadow',time=1.4,rest=1.2,wait=9,near=1,far=9,dmg=1.4}}})
-  mob('ash_priest','Ash Priest',240,14,22,8,2.9,1.6,6.5,11,240,'foe',{size=3,body=.4,fire=3,daemon=true,shot='bolt_fire',force=true,gear=.8,gifts=1,xp=210,voice='seer',pitch=.8,sounds='deep',light={255,140,60,56,fire=true},
+  mob('ash_priest','Ash Priest',380,26,40,8,2.9,1.6,6.5,11,240,'foe',{size=3,body=.4,fire=3,daemon=true,shot='bolt_fire',force=true,gear=.8,gifts=1,xp=210,voice='seer',pitch=.8,sounds='deep',light={255,140,60,56,fire=true},
     drops={{'ember',2,5},{'ruby',1,1,.5}},deeds={
       {id='fan',act='cast',bolts={sprite='bolt_fire',n=3,spread=.34,dmg=.8},time=.8,rest=.6,wait=5,near=2.2,far=9},
       {id='ash',act='cast',form='circle',from='target',r=1.6,kind='fire',time=1.3,rest=.8,wait=7,far=9,dmg=1.5},
@@ -107,13 +107,13 @@ function P.data(X,kit)
   local function winged(id,name,hp,lo,hi,o) mob(id,name,hp,lo,hi,8,3.6,1.3,2,14,o.gold,'foe',{size=o.size,body=.4,fire=5,daemon=true,hall=true,gear=o.gear,gifts=o.gifts,xp=o.xp,voice='bale',pitch=o.pitch,step='step_giant',sounds='deep',light={255,128,48,60,fire=true},drops=o.drops,
     deeds={{id='chop',act='heavy',form='circle',from='ahead',r=1.4,kind='fire',time=1.09,rest=1,wait=4,far=2.6,dmg=1.5,push=.8},{id='sweep',act='sweep',form='cone',r=2.6,half=1,kind='fire',time=1.05,rest=.9,wait=6,far=2.5,cut=2,dmg=1.4,push=1}}}) end
   winged('balewing_young','Young Balewing',120,14,22,{size=3,gold=70,xp=80,pitch=1.32,drops={horns}})
-  winged('balewing_old','Old Wing',420,24,36,{size=4,gold=260,gear=1,gifts=1,xp=260,pitch=1.04,drops={{'bale_horn',2,2}}})
+  winged('balewing_old','Old Wing',680,44,66,{size=4,gold=260,gear=1,gifts=1,xp=260,pitch=1.04,drops={{'bale_horn',2,2}}})
   local C=X.creatures
   C.balewing_old.look='balewing'
   C.bale_guard.tall,C.gloam_lord.tall=52,62
 
   -- Surtar. His blows start in surtar.lua, because each phase has rules of its own. These rows are the plain ones.
-  mob('surtar','Surtar',2600,44,64,22,3.3,1.5,3,16,2400,'foe',{size=7,view=64,body=.95,fire=9,daemon=true,force=false,light={255,136,52,150,fire=true},phases={.65,.35,words={}},gear=1,gifts=4,xp=1500,voice='surtar',step='step_giant',tune='ff_fight',sounds='deep',relic='bale_sword',
+  mob('surtar','Surtar',2600,39,57,22,3.3,1.5,3,16,2400,'foe',{size=7,view=64,body=.95,fire=9,daemon=true,force=false,light={255,136,52,150,fire=true},phases={.65,.35,words={}},gear=1,gifts=4,xp=1500,voice='surtar',step='step_giant',tune='ff_fight',sounds='deep',relic='bale_sword',
     boss={days=3,lair=true,title='The First Fire',away='He does not come back.'},drops={{'surtar_ember',4,4},{'bale_horn',4,4},{'ruby',2,3}},deeds={
       {id='cleave',act='heavy',till=3,form='line',r=6,half=1,kind='fire',time=1.25,rest=1.2,wait=4,far=5.6,dmg=1.5,push=1.2,sound='ff_sword',can=function(m) return part'surtar'.armed(m) end,land=function(m) part'surtar'.cleaved(m) end},
       {id='sweep',act='sweep',till=3,form='cone',r=5.4,half=1.15,kind='fire',time=1.6,rest=1.15,wait=6,far=4.6,cut=2,dmg=1.4,push=1.6,throw=true,sound='ff_sword',can=function(m) return part'surtar'.armed(m) end},

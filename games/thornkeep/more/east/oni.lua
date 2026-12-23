@@ -93,7 +93,7 @@ function R.start()
     m.root=k*1.9-1.1
     G.burst(x,y,m.z+6,16,170,220,236,2.4)
   end
-  G.raidOn={town=q.town,n=5}
+  G.raidOn={town=q.town,n=5,band=true}
   G.say('Drums on the water. Oni wade out of the '..(q.x and 'sea' or 'water')..' at '..q.name..'!',C.BAD) G.sound('greek_drum') G.sound('horn')
   return true
 end
@@ -136,14 +136,14 @@ function R.game(g)
     -- The raid. The band comes to a harbour that knows the name of the hero.
     if R.raid then
       if not G.raidOn then
-        local won=R.raid.down>=R.raid.n
+        local won,mine=R.raid.down>=R.raid.n,R.raid.mine
         R.raid=nil
         -- The raid also ends when the hero leaves the town. Then nobody thanks him.
-        if won then
+        if won and mine then
           C.set('raid_won',(C.flag 'raid_won' or 0)+1)
           C.hand(G.item('red_beans',5))
           G.say('The last horn sinks behind the pier. A child gives you a bag of beans for the next time.',C.GOLD)
-        else G.say('The drums go away over the water. The band took what it wanted.',C.BAD) end
+        elseif not won then G.say('The drums go away over the water. The band took what it wanted.',C.BAD) end
       else
         R.raid.next=R.raid.next-.5
         if R.raid.next<=0 then
@@ -163,8 +163,8 @@ function R.game(g)
       if G.quiet>6 then R.start() end
     end
   end)
-  G.on('kill',function(m)
-    if R.raid and m.raid and m.def.oni then R.raid.down=R.raid.down+1 end
+  G.on('kill',function(m,_,mine)
+    if R.raid and m.raid and m.def.oni then R.raid.down,R.raid.mine=R.raid.down+1,R.raid.mine or mine end
     if m.mob=='oni_chief' then C.set('chief',(C.flag 'chief' or 0)+1) G.say('The drum on the rock is silent. The harbours will sleep well for some days.',C.GOLD) C.set('raid_next',G.hero.play+9*G.DAYTIME) end
   end)
 end
@@ -181,7 +181,7 @@ function R.data(X,kit)
   end
   row('oni_red','Red Oni','oni_red',310,18,28,64,{xp=150,drops={{'iron',2,5},{'hide',1,3},{'strong_wine',1,1,.25}},gear=.16})
   row('oni_blue','Blue Oni','oni_blue',350,17,26,70,{xp=160,drops={{'iron',2,5},{'strong_wine',1,1,.5}},gear=.16})
-  row('oni_chief','Oni Chief','oni_chief',760,25,36,240,{xp=520,phases={.5},boss={days=3,title='The one who beats the drum',name='Old Ironclub'},drops={{'oni_club',1,1},{'gold',160,260},{'ruby',1,2}},gear=1,
+  row('oni_chief','Oni Chief','oni_chief',1050,42,61,240,{xp=520,phases={.5},boss={days=3,title='The one who beats the drum',name='Old Ironclub'},drops={{'oni_club',1,1},{'gold',160,260},{'ruby',1,2}},gear=1,
     deeds={crack,sweep,stomp,rock,
       {id='cracks',phase=2,opens=2,act='heavy',form='line',r=6,half=.55,time=1.3,rest=.5,wait=9,far=6,dmg=1.8,push=1.6,sound='east_stamp'},
       {id='ring',phase=2,act='stomp',form='ring',r=4.6,r0=1.7,time=1.25,rest=.7,wait=10,far=4.6,dmg=1.2,push=1.8}}})

@@ -213,14 +213,20 @@ function A.test(kit)
       local d=sqrt((p.x-h.x)^2+(p.y-h.y)^2) if p.n>=6 and not p.to and d<1.5 then break end
       if not p.to then h.x,h.y=G.place(p.x+1,p.y) end run(1/10)
     end
-    check('the page flies from a hasty hero',flew>5 and J.page.n==6,J.page.n) G.findFocus() check('the button catches it',G.focus and G.focus.kind=='elves_page',G.focus and G.focus.kind)
+    check('the page flies from a hasty hero',flew>5 and J.page.n==6,J.page.n)
+    -- An elf on his way can stand closer than the page. The hero waits until he is gone.
+    for _=1,200 do G.findFocus() if G.focus and G.focus.kind=='elves_page' then break end h.x,h.y=G.place(J.page.x+.4,J.page.y) run(.1) end
+    check('the button catches it',G.focus and G.focus.kind=='elves_page',G.focus and G.focus.kind)
     M.do_.elves_page(G.focus) check('the page is in the pack',count 'song_page'==1) local q=done 'page' check('Linnet takes it',count 'song_page'==0) check('the job comes back later',J.state(q)=='later') nextDay() nextDay() check('it is open again',J.state(q)=='open')
   end
   start(0) hour(11) give 'page' do run(.2) local p=J.page h.sneak=true h.x,h.y=G.place(p.x+2.6,p.y) for _=1,6 do run(.3) h.x=h.x+(p.x-h.x)*.4 h.y=h.y+(p.y-h.y)*.4 end check('the page waits for soft feet',J.page.n==0 and not J.page.to) end
   -- The child.
   start(0) hour(11) give 'child' do
     local q=spots.hides[h.flags.elves_hide] goto_(q.x+4,q.y) run(3) check('the child hides',J.kid and J.kid.name=='Wren Rushlight') check('one child in the world',(function() local n=0 for _,m in ipairs(G.mobs) do if m.name=='Wren Rushlight' then n=n+1 end end return n end)()==1)
-    check('it giggles',heard.elves_giggle) h.x,h.y=G.place(q.x+.5,q.y+1.6) G.findFocus() check('the button finds it',G.focus and (G.focus.kind=='elves_found' or G.focus.kind=='talk'),G.focus and G.focus.kind) M.do_[G.focus.kind](G.focus) local job=done 'child' check('a day of rest',select(2,J.state(job))==1)
+    check('it giggles',heard.elves_giggle)
+    -- A tree can stand beside a hide, and then the button chops from one side. The hero finds the child from most sides.
+    local sides,x,y=0 for a=0,7 do local u,v=q.x+.5+math.cos(a*math.pi/4)*1.2,q.y+.5+math.sin(a*math.pi/4)*1.2 if World.clear(u,v,.26) then h.x,h.y=u,v G.face(h,q.x+.5,q.y+.5) G.findFocus() if G.focus and (G.focus.kind=='elves_found' or G.focus.kind=='talk') then sides,x,y=sides+1,u,v end end end
+    check('the button finds it',sides>=2,sides) h.x,h.y=x,y G.face(h,q.x+.5,q.y+.5) G.findFocus() M.do_[G.focus.kind](G.focus) local job=done 'child' check('a day of rest',select(2,J.state(job))==1)
   end
   for i,q in ipairs(spots.hides) do check('a place to hide '..i,World.clear(q.x+.5,q.y+.5,.2)) end
   -- A no and a riddle that waits do not close the shop of the scholar.
@@ -315,7 +321,7 @@ function A.test(kit)
   end
   -- The dark stag hears.
   arena() hour(1) do
-    local m=foe('dark_stag',5,0) h.sneak=nil
+    local m=foe('dark_stag',5,0) h.sneak=nil m.grazeT=99 -- A stag that grazes can push the hero, and it hears that.
     for _=1,20 do G.update(1/30,0,0) end run(2) check('a still hero is not there',not m.target,m.target and 'target')
     for k=1,60 do G.update(1/30,k%20<10 and 1 or -1,0) h.hp=h.max end check('steps wake it',m.target==h or m.deed or m.alert)
     local hit=h.hp for _=1,200 do G.update(1/30,0,0) h.hp=h.max if m.lost then break end end check('it loses a quiet hero',m.lost,m.target and 'target')
@@ -324,7 +330,7 @@ function A.test(kit)
   end
   -- A blade without a sound: the stag does not find the hero, but it kicks around itself.
   arena() hour(1) do
-    local m=foe('dark_stag',1.4,0) h.gear.weapon=G.item('leaf_blade') G.recalc() run(2) check('it does not find the hero',not m.target and not L.hears()) m.x,m.y,m.wx,m.root=h.x+1.4,h.y,nil,9
+    local m=foe('dark_stag',1.4,0) m.grazeT=99 h.gear.weapon=G.item('leaf_blade') G.recalc() run(2) check('it does not find the hero',not m.target and not L.hears()) m.x,m.y,m.wx,m.root=h.x+1.4,h.y,nil,9
     G.face(h,m.x,m.y) G.attack() local hp,kick=m.hp for _=1,24 do G.update(1/30,0,0) kick=kick or m.deed and m.deed.row.id if kick then break end end check('the blow lands',m.hp<hp) check('nobody hears it',not L.hears()) check('the stag kicks around itself',kick=='hooves',kick) check('the player learns why',h.flags.elves_t_kick)
   end
   -- No step sounds from the sky.

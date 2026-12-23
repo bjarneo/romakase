@@ -54,7 +54,7 @@ return function(kit)
   check('the relics',X.items.last_ring.named and X.items.lamplight_bow.named and X.items.crawling_shield.named and X.items.gate_charm.named)
   for _,id in ipairs{'stone_dwarf','stone_dwarf_guard','ring_thief','red_crab','fafnir','omukade'} do check('the creature '..id,X.creatures[id] and cast[X.creatures[id].look or id]) end
   for _,look in ipairs{'stone_dwarf_smith','stone_dwarf_stone','stone_dwarf_guard_stone','stone_dwarf_smith_stone'} do check('the look '..look,cast[look]) end
-  check('the health of the lords',X.creatures.fafnir.hp==1300 and X.creatures.omukade.hp==1100)
+  check('the health of the lords',X.creatures.fafnir.hp==1300 and X.creatures.omukade.hp==1170)
   -- The stone of a dwarf is one grey.
   if not require('more.hoard').stand then
     local ffi=require 'ffi'

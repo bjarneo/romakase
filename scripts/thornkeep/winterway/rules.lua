@@ -59,7 +59,7 @@ return function(kit)
     local names={'The Copper Gate','The Silk Camp','The Long Bridge','The Coil Camp','The Ice Gate'}
     for l=1,5 do check('the title of level '..l,row.levels[l].title==names[l],row.levels[l].title) end
   end
-  for id,hp in pairs{silk_drone=60,silk_blade=130,silk_matron=260,coil_spear=140,coil_seer=110,coil_mother=300,deep_eye=150} do check('health of '..id,X.creatures[id].hp==hp) end
+  for id,hp in pairs{silk_drone=60,silk_blade=130,silk_matron=460,coil_spear=140,coil_seer=110,coil_mother=770,deep_eye=150} do check('health of '..id,X.creatures[id].hp==hp) end
   for id in pairs(W.people) do check('the clan of '..id,X.creatures[id].clan==W.people[id]) end
   for _,s in ipairs(P.spawns) do check('no fighter lives in the spawn list',not W.people[s.k]) end
   for role,shop in pairs(X.shops) do for _,list in ipairs{shop.sell,shop.buy} do for _,id in ipairs(list) do check('nobody trades the story',id~='ember_2' and id~='first_egg',role) end end end

@@ -54,7 +54,7 @@ return function(kit)
   -- The rows and the texts --------------------------------------------------------------------------------------
   for id in pairs(H.kin) do check('the creature '..id,C[id] and C[id].voice=='centaur') check('no wine rule of another pack for '..id,not C[id].drinks) end
   for _,id in ipairs{'mirror_shield','medusa_shield','herd_bow','queen_sting','tiger_fang','vow_ring','sun_coin','gorgon_blood','herd_horn'} do check('the item '..id,X.items[id] and #X.items[id].text>20) end
-  check('the health of Medusa',C.medusa.hp==900 and C.medusa.boss and C.medusa.relic=='medusa_shield')
+  check('the health of Medusa',C.medusa.hp==1400 and C.medusa.boss and C.medusa.relic=='medusa_shield')
   for _,id in ipairs{'medusa','scorpion_queen','centaur_chief'} do local b=C[id].boss check('the boss '..id..' comes back',b and b.days>=2 and #b.title>4) end
   check('the tiger is the last mount',X.mounts[C.winged_tiger.ride].id=='winged_tiger' and X.mounts[C.winged_tiger.ride].fly)
   do
@@ -260,12 +260,12 @@ return function(kit)
     wait(4) check('it starts after three words',H.race.count<=0)
     local l={} for _,fn in ipairs(A.goals) do fn(l) end check('the map shows the red post',l[1] and l[1].x==Q.posts[1].x)
     -- A hero who stands still loses.
-    wait(90,function() return not H.race end) check('she runs around the three posts',not H.race and said 'first at the fire' and d2(ylva,Q.camp)<6,d2(ylva,Q.camp))
+    wait(90,function() return not H.race end) check('she runs around the four posts',not H.race and said 'first at the fire' and d2(ylva,Q.camp)<6,d2(ylva,Q.camp))
     talk(ylva) check('one race each day',not shown or shown.a.yes~='Run')
     -- A hero at the posts before her wins, and she gives her bow.
     G.clock=G.clock+G.DAY talk(ylva) answer() wait(4)
     local n=G.rep 'herd'
-    for i=1,3 do h.x,h.y=Q.posts[i].x,Q.posts[i].y wait(.4) check('the post '..i..' counts',H.race and H.race.k==i+1) end
+    for i=1,4 do h.x,h.y=Q.posts[i].x,Q.posts[i].y wait(.4) check('the post '..i..' counts',H.race and H.race.k==i+1) end
     h.x,h.y=Q.camp.x,Q.camp.y wait(.4) check('the hero wins',not H.race and h.flags.plains_won and G.rep 'herd'==n+12) check('she gives a prize',shown and shown.name=='say')
     answer() check('her bow',G.count('herd_bow')==1)
     G.clock=G.clock+G.DAY talk(ylva) answer() wait(4) h.wings={} wait(.05) check('no wings in the race',not H.race) h.wings=nil

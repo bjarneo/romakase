@@ -16,14 +16,14 @@ C.fields={[[
   hp max cool think ai after wind pose poseT poseAt poseId poseMove moving flash root stun slow fear bind dead killed gone
   recoilX recoilY pushX pushY shove shoveX shoveY firm hop air lift tall shadow alpha extra hold depth2 flip beside
   poison poisonN poisonT bleed bleedN bleedT sunder sunderT sunderWord words wordsT hurtT blowT callT fallT throatT hail lull
-  links wyrm passes wedged deed deeds lastDeed waits ability back backT backTo calls met alert tagged hunt look2 look3 direct straight open wx wy run
-  wayT wayX wayY lostT lostX lostY homeT vain vainAt vainX vainY markX markY markT trapped outX outY crashT force boat
+  links limbs wyrm passes wedged deed deeds lastDeed waits ability back backT backTo calls met alert tagged hunt look2 look3 direct straight open wx wy run
+  wayT wayX wayY creepT lostT lostX lostY homeT vain vainAt vainX vainY markX markY markT trapped outX outY crashT force boat
   champion danger metal halo heat flare feat featT known jump sprung volley phase raid follow stay summon escort bolted runX runY
   fighter arrows bowed bowedAt spared waited yield meek flee leaves calm steed under windA windH windR windT]],
   -- The hero shares the layout, because the same rules move and hurt him.
   [[hero style calling stam mana maxStam maxMana base stat skills mode pack gear bank bankGold gold load maxLoad fame honour
   spells spell quick arches towns story seals quests done kills pets stable deaths play bosses flags champions found form dirty
-  ar slowBy block nimble fireproof sum boost fed bandage swingT swingAt swung struck lunge step chain roll rollT rollX rollY
+  ar slowBy block nimble fireproof sum boost fed bandage loose looseT swingT swingAt swung struck lunge step chain roll rollT rollX rollY
   fling gather casting fishing sneak shade mount mountPet want wantT lastHit lastFoe wardT wardHP swift venom night warned
   steeds tries burn burnN burnT vx vy wetT won worn seat sets pullBy pullT pace kneelT openX openY steedT]],
   -- The daemons, the Gloam and the beasts of the packs.
@@ -59,7 +59,7 @@ function C.kind(t) row=row or template(C.traits) return copy(row(),t) end
 local SLACK=.3
 local size,n=0,0
 local X,Y,R,E             -- The place, the reach for the rules of a crowd, and the reach for a shot.
-local L                   -- The length of a body in links. The place of a wyrm is only its head, so each test must look at its links.
+local L                   -- The length of a body in links. The place of a wyrm is only its head, so each test must look at its links or limbs.
 local LONG=1e9
 local list,last           -- The table that the arrays show, and its last body.
 local function grow(k)
@@ -70,8 +70,9 @@ local function grow(k)
 end
 -- Two small bodies keep a distance of .84 tiles, and a large body keeps .3 tiles from its edge.
 local function put(i,m)
-  X[i],Y[i],R[i],E[i]=m.x,m.y,max(.26,m.r or .26)+.32+SLACK,m.links and LONG or (m.edge or .26)+.28+SLACK
-  L[i]=m.links and LONG or 0
+  local long=m.links or m.limbs
+  X[i],Y[i],R[i],E[i]=m.x,m.y,max(.26,m.r or .26)+.32+SLACK,long and LONG or (m.edge or .26)+.28+SLACK
+  L[i]=long and LONG or 0
 end
 local function fill(mobs)
   list,n=mobs,#mobs

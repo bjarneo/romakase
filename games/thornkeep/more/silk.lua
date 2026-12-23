@@ -53,7 +53,7 @@ function A.data(X,kit)
   for _,q in ipairs{{'silk_victim','Somebody in silk'},{'silk_dead','A bundle of silk'},{'silk_brood','A bundle of silk'},{'silk_weaver','Somebody in silk'}} do
     mob(q[1],q[2],10,0,0,0,0,1,0,0,0,'still',{size=1,dry=true,sheds={'feather',0xe8e2f0},xp=1,voice=false})
   end
-  mob('old_spindle','Old Spindle',900,24,38,12,3.3,1.5,2.4,11,560,'foe',{size=5,body=.95,poison=6,sheds={'slime',0xd09a34},gear=1,gifts=2,xp=420,drops={{'spindle_silk',3,4},{'silk',10,16}},
+  mob('old_spindle','Old Spindle',900,46,72,12,3.3,1.5,2.4,11,560,'foe',{size=5,body=.95,poison=6,sheds={'slime',0xd09a34},gear=1,gifts=2,xp=420,drops={{'spindle_silk',3,4},{'silk',10,16}},
     boss={days=3,title='The Weaver below the Weald',lair=true},
     phases={.66,.33,words={[2]='Old Spindle shakes the roof and climbs into the dark. Watch the ground.',[3]='Her strings are dry. Fire takes them now.'}},
     deeds={{id='web',act='weave',form='cone',r=6.2,half=.5,kind='silk',time=1.55,rest=.9,wait=8,near=1.4,far=7,dmg=.45,hit={root=1.4}},

@@ -14,7 +14,7 @@ J.beats={.4,1.2,2}
 J.LINE=6.2                      -- The first dance begins when the hero steps over this line.
 local bash={id='bash',act='bash',form='cone',r=2.7,half=.8,time=1,rest=.6,wait=5,far=2.6,dmg=1.2,push=2.2}
 function J.data(X,kit)
-  kit.mob('headless_giant','The Headless Dancer',780,24,34,14,2.2,1.6,2.6,12,0,'still',{size=5,peace=true,body=.6,view=30,voice='headless',sounds='greek',xp=420})
+  kit.mob('headless_giant','The Headless Dancer',1000,46,66,14,2.2,1.6,2.6,12,0,'still',{size=5,peace=true,body=.6,view=30,voice='headless',sounds='greek',xp=420})
   X.creatures.headless_giant.deeds=nil
 end
 function J.game(G,kit)

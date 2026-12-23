@@ -1,4 +1,4 @@
--- The sprites of the pack plains: three posts for the race, the jars and the hides of the camp, and the icons.
+-- The sprites of the pack plains: four posts for the race, the jars and the hides of the camp, and the icons.
 return function(k)
   local floor,min,sin,cos,pi=math.floor,math.min,math.sin,math.cos,math.pi
   local S=require 'sculpt'
@@ -14,7 +14,7 @@ return function(k)
   end
   -- A leaning trunk with a skull of a bison, a long cloth in the wind and rings of rope. The colour of the cloth tells the number.
   local bark,bone,rope=0x7a5636,0xeee2c4,0xd8b878
-  for i,c in ipairs{{0xc23a30,0xe86a50},{0xe8e2d2,0xffffff},{0x2f63a8,0x5a94d8}} do small(i==1 and 'herdpost' or 'herdpost'..i,40,74,8,function(s)
+  for i,c in ipairs{{0xc23a30,0xe86a50},{0xe8e2d2,0xffffff},{0x2f63a8,0x5a94d8},{0xd8a428,0xffd866}} do small(i==1 and 'herdpost' or 'herdpost'..i,40,74,8,function(s)
     for j=0,7 do local a=j*pi/4+i S.egg(s,cos(a)*5,sin(a)*4,.8,2,1.7,1.5,j%2==0 and 0xa8947a or 0x8c7a64) end
     S.limb(s,0,0,0,1.2,0,26,2.5,2.1,bark) S.limb(s,1.2,0,26,.4,0,56,2.1,1.4,0x8a6644)
     for j=0,3 do S.limb(s,1.1-2.2,0,20+j*1.7,1.1+2.2,-.2,20.6+j*1.7,1,1,j%2==0 and rope or c[1]) end

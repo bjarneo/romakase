@@ -137,9 +137,9 @@ function P.data(X,kit)
   weapon('balebrand','Balebrand','balebrand',2500,24,35,1.12,2.05,'blades',{style='sword',w=7,might=54,named=true,fixed={fire=8,crit=7,might=6},light={255,150,64,108,fire=true},text='Grimbrand kept it warm for a thousand years. It lights the way.'})
 
   -- Creatures: health, damage, armour, speed, time, reach, sight, gold.
-  mob('balewing','Balewing',760,26,44,16,3.4,1.5,2.5,11,460,'foe',{size=5,view=38,body=.7,heat=1.55,fire=9,daemon=true,light=bale,phases={.75,.5,.25},gear=1,gifts=2,xp=440,voice='bale',step='step_giant',tune='bale',sounds='deep',
+  mob('balewing','Balewing',1210,65,111,16,3.4,1.5,2.5,11,460,'foe',{size=5,view=38,body=.7,heat=1.55,fire=9,daemon=true,light=bale,phases={.75,.5,.25},gear=1,gifts=2,xp=440,voice='bale',step='step_giant',tune='bale',sounds='deep',
     boss={lair=true,days=2,title='A daemon of fire and horn',away='The bale nest stays cold for %s of play.',again='A Balewing nests in Dragon\'s Cradle again.'},drops={{'bale_horn',1,1,.4},{'gloam_shard',2,4}}})
-  mob('grimbrand','Grimbrand',980,28,46,18,3.2,1.5,2.6,12,900,'foe',{size=5,view=38,body=.72,heat=1.6,fire=9,daemon=true,light=grim,phases={.66,.33},gear=1,gifts=3,xp=780,voice='bale',pitch=.86,step='step_giant',tune='bale',sounds='deep',relic='balebrand',
+  mob('grimbrand','Grimbrand',1000,60,99,18,3.2,1.5,2.6,12,900,'foe',{size=5,view=38,body=.72,heat=1.6,fire=9,daemon=true,light=grim,phases={.66,.33},gear=1,gifts=3,xp=780,voice='bale',pitch=.86,step='step_giant',tune='bale',sounds='deep',relic='balebrand',
     boss={lair=true,days=3,title='Keeper of the Ember Stair',away='No fire burns in his hall for %s of play.',again='Grimbrand sits by his fires again.'},drops={{'bale_horn',1,1},{'gloam_shard',3,6},{'ruby',1,2}}})
   mob('gloam_daemon','Gloam Daemon',260,18,30,8,3.4,1.25,1.9,9,150,'foe',{size=3,gloam=true,daemon=true,dry=true,sheds='gloom',gear=.4,xp=110,voice='gloam',sounds='gloom',drops={{'gloam_shard',1,2,.7}}})
   mob('gloamling','Gloamling',44,6,12,1,4.3,.95,1.35,8,6,'foe',{size=1,gloam=true,daemon=true,dry=true,sheds='gloom',xp=16,voice='gloamling',drops={{'gloam_shard',1,1,.12}}})

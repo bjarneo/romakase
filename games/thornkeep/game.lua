@@ -21,12 +21,14 @@ G.dist=dist
 -- A body has an edge around its place, in tiles. def.body is the radius of a large body. Other creatures have an edge by their size.
 local function edgeOf(c) local n=c.size or 2 return c.body or n>3 and .62 or n>2 and .45 or .26 end
 -- A wyrm lies in links behind its place, and a blow meets the closest one. Return the place, the radius and the number of this link.
--- Each other body has one place.
+-- Each other body has one place. A pack can give a body more places with c.limbs(c,x,y), such as a head that lies on the ground.
+-- It returns the place and the radius of the closest one.
 local function touch(c,x,y)
   if c.links then
     local link,_,a,b,r=G.wyrm.near(c,x,y)
     if link then return a,b,r,link end
   end
+  if c.limbs then return c.limbs(c,x,y) end
   return c.x,c.y,c.edge or .26
 end
 G.touch=touch
@@ -45,6 +47,7 @@ local function before(m,reach)
     local link,_,x,y,r=G.wyrm.aim(m,hero.x,hero.y,hero.fx,hero.fy,reach)
     if link then return x,y,r,link end
   end
+  if m.limbs then return m.limbs(m,hero.x,hero.y) end
   return m.x,m.y,m.edge or .26
 end
 -- Moments of the game. A pack asks for a moment with G.on('kill',fn), and G.tell calls each function in order.
@@ -54,7 +57,8 @@ function G.on(name,fn) local l=calls[name] if not l then l={} calls[name]=l end 
 -- The compiler cannot work on a call with an open list of values, so a moment has at most five.
 function G.tell(name,a,b,c,d,e) local l=calls[name] if l then for i=1,#l do l[i](a,b,c,d,e) end end end
 
-function G.say(s,c) local l=G.log l[#l+1]={s,G.time,c or 'fff8df'} if #l>60 then table.remove(l,1) end end
+-- The same line does not come again within 3 seconds. It stays longer instead, so a button that stays down does not push the other lines away.
+function G.say(s,c) local l=G.log local q=l[#l] if q and q[1]==s and G.time-q[2]<3 then q[2]=G.time return end l[#l+1]={s,G.time,c or 'fff8df'} if #l>60 then table.remove(l,1) end end
 function G.float(e,s,c) G.floats[#G.floats+1]={dx=(#G.floats%3-1)*11,x=e.x,y=e.y,z=(e.z or 0)+30+(e.tall or 0)+(e.air or 0),s=tostring(s),c=c or 'fff8df',t=0} if #G.floats>40 then table.remove(G.floats,1) end end
 -- A word goes with its figure. It stands above the numbers of the hero.
 -- Beside a foe, it stands on the side away from the hero, so it covers no face, name or sign.
@@ -351,6 +355,8 @@ function G.reset()
   G.live,G.jobs,G.openChests={},{},{}
   G.houses,G.boats=G.houses or {},{}
   G.veil=nil
+  -- A person who fell in another realm waits by the clock of that realm.
+  for _,p in ipairs(P.people or {}) do p.back=nil end
   G.tell('reset')
 end
 function G.new(calling,style)
@@ -368,7 +374,9 @@ function G.new(calling,style)
   G.recalc()
   hero.hp,hero.mana,hero.stam=hero.max,hero.maxMana,hero.maxStam
   hero.z=World.z(hero.x,hero.y)
-  G.say('Welcome to Rowanmere, '..hero.name..'.','ffda48')
+  -- He knows the first town, so the game starts with one line less.
+  hero.towns[1]=true
+  G.say('Welcome to Rowanmere, '..hero.name..'. '..P.towns[1].blurb..'.','ffda48')
   G.say('The Warden waits in the hall, north of the fountain.')
   G.tell('new',hero)
   G.visit()
@@ -975,6 +983,9 @@ function G.firmSeat()
   G.word(hero,'Firm seat','b8d0f0') G.sound('block')
   return true
 end
+-- What a bandage heals. Each hard blow of a lord or a boss during the work halves it. A hard blow takes this part of the health.
+G.HARD=.1
+function G.binding() return (16+hero.skills.healing*.55+hero.stat.wit*.1)*.5^(hero.loose or 0) end
 -- Reduce damage by armour, apply elements and return the final value.
 -- o.arrow marks an arrow, o.skill a weapon of the hero, and o.hidden a blow from hiding. X.proofs lists what armour can stop.
 local spot={wide=.4}       -- The place of a blow at a link of a wyrm.
@@ -1031,6 +1042,12 @@ function G.hurt(t,amount,source,o)
   end
   amount=max(o.pure and .2 or 1,amount)
   t.hp=t.hp-amount
+  -- A hard blow of a lord or a boss makes the bandage slip, and then it heals less. So a hero steps back before he binds a wound.
+  if isHero and t.bandage and source and (source.boss or source.def and source.def.lord) and not o.quiet and amount>=t.max*G.HARD then
+    t.loose=(t.loose or 0)+1
+    G.word(t,'The bandage slips','ffb84a')
+    if G.time>=(t.looseT or 0) then t.looseT=G.time+240 G.say('The blow of a lord pulls at the bandage, and it heals only half. Step back, and then bind your wounds.','ffb84a') end
+  end
   -- A hero in the air does not die there. His steed brings him down.
   if isHero and hero.wings and hero.hp<1 then hero.hp=1 end
   -- A beast that the hero can tame kneels instead of a fight to the end.
@@ -1063,7 +1080,7 @@ function G.hurt(t,amount,source,o)
   if kneels then t.angry,t.angryT,t.target,t.alert=nil,nil,nil,nil elseif source and not o.quiet and t.hp>0 then flinch(t,amount,o.crit) end
   -- A block keeps the poison and the wound away, and a dead body takes none.
   if not blocked and t.hp>0 and not kneels then
-    if o.poison and rnd()<.35 then t.poison=max(t.poison or 0,o.poison) t.poisonT=9 if isHero then G.say('Poison burns in your blood.','9ae05a') end end
+    if o.poison and rnd()<.35 then local new=not t.poison t.poison=max(t.poison or 0,o.poison) t.poisonT=9 if isHero and new then G.say('Poison burns in your blood.','9ae05a') end end
     if o.bleed then G.wound(t,o.bleed) end
     if o.sunder then G.dent(t,o.sunder) end
     if o.ignite and G.ignite then G.ignite(t,o.ignite) end
@@ -1475,7 +1492,7 @@ function G.updateHero(dt,ix,iy)
     if h.mana<h.maxMana*.95 and rnd()<dt*.5 then G.train('focus',h.skills.focus+5,.6) end
     if h.bandage then
       h.bandage=h.bandage-dt
-      if h.bandage<=0 then h.bandage=nil G.heal(16+h.skills.healing*.55+h.stat.wit*.1) if h.poison and rnd()*100<h.skills.healing then h.poison,h.poisonT=nil,0 G.say('You draw out the poison.') end G.train('healing',30+h.skills.healing*.6,1.5) G.sound('heal') end
+      if h.bandage<=0 then h.bandage=nil G.heal(G.binding()) if h.poison and rnd()*100<h.skills.healing then h.poison,h.poisonT=nil,0 G.say('You draw out the poison.') end G.train('healing',30+h.skills.healing*.6,1.5) G.sound('heal') end
     end
   end
   -- Movement.
@@ -1766,6 +1783,7 @@ local function broken(x,y,t)
   G.focusT,G.flow=0,nil
 end
 local function trample(m,dx,dy) breaker=m World.trample(m.x+dx*.3,m.y+dy*.3,m.r+.02,broken) end
+-- Return false when the body cannot move, and also when it only creeps along an obstacle for half a second. The caller then takes another way.
 function walk(m,dx,dy,speed,dt)
   local l=sqrt(dx*dx+dy*dy)
   if l<.01 or (m.root or 0)>0 or (m.stun or 0)>0 then return false end
@@ -1781,7 +1799,9 @@ function walk(m,dx,dy,speed,dt)
   end
   local d=sqrt((m.x-ox)^2+(m.y-oy)^2)
   if d>0 then m.moving=.12 m.fx,m.fy=dx,dy m.z=World.z(m.x,m.y) end
-  return moved
+  if (m.x-ox)*dx+(m.y-oy)*dy>.25*speed*dt then m.creepT=nil return true end
+  m.creepT=(m.creepT or 0)+dt
+  return moved and m.creepT<.5
 end
 G.walk=walk
 -- A mount that lost its rider runs to its place and waits there.
@@ -2331,12 +2351,66 @@ function G.raid(force)
   G.say('Raiders attack '..t.name..'!','ff6a7a') G.sound('horn')
   return true
 end
+-- The danger of a foe for this hero, from its largest blow through his armour. 0 is a normal foe. 1 takes half of his health with one
+-- blow, and 2 takes four fifths of it. The interface gives the name of the foe another colour, so a new hero sees it in time.
+function G.peril(m)
+  local c,ar=m.def,hero.ar
+  if not c or not c.hi or c.hi<=0 then return 0 end
+  local guard=46/(46+ar*1.6)
+  local worst,mean=c.hi*guard,(c.lo+c.hi)/2
+  local rows=m.deeds or c.deeds
+  if rows then for i=1,#rows do
+    local d=rows[i]
+    if d.form or d.bolts then
+      local magic=d.bolts or d.kind and d.kind~='slam'
+      worst=max(worst,mean*(d.dmg or 1)*(d.bolts and d.bolts.dmg or 1)*(magic and 46/(46+ar*.8) or guard)+((d.kind=='fire' or d.kind=='frost') and 6 or 0))
+    end
+  end end
+  worst=worst/hero.max
+  return worst>=.8 and 2 or worst>=.5 and 1 or 0
+end
+-- One hint for each kind of such a foe, when the hero can still turn around. Two hints never come together.
+-- Outside, the player sees a close foe over a tree, so only a cave asks for a free line of sight there.
+local perilT=0
+local perilKey=setmetatable({},{__index=function(t,k) local s='peril_'..k t[k]=s return s end})
+local function perils(dt)
+  perilT=perilT-dt
+  if perilT>0 or hero.shade or hero.wings then return end
+  perilT=.5
+  for i=1,#G.mobs do
+    local m=G.mobs[i]
+    if (m.side=='foe' or m.side=='hunter') and m.mob and dist(m,hero)<13 and not (m.dead or m.under or m.pet or m.npc or m.secret or m.yield) and not hero.flags[perilKey[m.mob]] and G.peril(m)==2 and (not G.level and dist(m,hero)<9 or World.sight(hero.x,hero.y,m.x,m.y)) then
+      hero.flags[perilKey[m.mob]]=true
+      G.say('Danger: '..m.name..'. One heavy blow of this foe can end your life. Turn around, and come back later.','dca0ff') G.sound('deny')
+      perilT=20
+      return
+    end
+  end
+end
+-- A town pays for the raiders that fell by the hand of the hero, and the full sum for half of the band. Who ran away gets nothing.
+G.on('kill',function(m,_,mine)
+  local q=G.raidOn
+  if q and m.raid then q.fell=(q.fell or 0)+1 if mine then q.mine=(q.mine or 0)+1 end end
+end)
+function G.raidEnds(q)
+  local part=min(1,2*(q.mine or 0)/max(1,q.n))
+  if part<=0 then
+    -- A band with words of its own says them when it leaves. more/east/oni.lua has one.
+    local broken=(q.fell or 0)*2>=q.n
+    if broken or not q.band then G.say(broken and 'The raid is broken. The town thanks its guards.' or 'The raiders leave with what they wanted. Nobody pays you for it.','c8d8e8') end
+    return
+  end
+  local pay=floor((120+hero.fame*.2)*part)
+  hero.gold,hero.fame,hero.honour=hero.gold+pay,hero.fame+floor(15*part),hero.honour+floor(15*part)
+  G.say('The raid is broken. The town pays you '..pay..' gold.','ffda48') G.sound('triumph')
+end
 local function events(dt)
+  perils(dt)
   G.raidT=G.raidT-dt
   if G.raidT<=0 then if G.raid() then G.raidT=700+rnd(0,500) else G.raidT=30 end end
   if G.raidOn then
     local n=0 for _,m in ipairs(G.mobs) do if m.raid and not m.dead then n=n+1 end end
-    if n==0 then local pay=120+floor(hero.fame*.2) G.raidOn=nil hero.gold=hero.gold+pay hero.fame=hero.fame+15 hero.honour=hero.honour+15 G.say('The raid is broken. The town pays you '..pay..' gold.','ffda48') G.sound('triumph') end
+    if n==0 then G.raidEnds(G.raidOn) G.raidOn=nil end
   end
   G.nightT=G.nightT-dt
   if G.nightT<=0 then

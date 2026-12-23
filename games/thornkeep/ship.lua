@@ -662,11 +662,17 @@ function S.near(s) local h=G.hero return h and max(0,1-sqrt((s.x-h.x)^2+(s.y-h.y
 -- A ship that sticks in a narrow place gets help: the crew pulls it on ropes toward the wanted course and turns it there.
 -- The hull turns the long way round when a shore blocks the short way.
 local ways={0,.8,-.8,1.5,-1.5}
+-- A hull between two shores can fit in none of these directions. Then the crew pulls it back for a moment, and tries again from there.
+local back={2.3,-2.3,pi}
 -- Test the water in a direction from the middle of the ship.
 local function wide(s,a)
   local c,n=cos(a),sin(a)
   for k=0,9,1.5 do for j=-1.6,1.6,1.6 do if not sea(s.x+c*k-n*j,s.y+n*k+c*j) then return false end end end
   return true
+end
+local function shift(s,dt,a)
+  local x,y=s.x+cos(a)*1.3*dt,s.y+sin(a)*1.3*dt
+  if fits(s,x,y,s.fx,s.fy) then set(s,x,y,s.a,dt) return true end
 end
 local function pull(s,dt,wx,wy)
   s.tryT=(s.tryT or 0)+dt
@@ -678,9 +684,12 @@ local function pull(s,dt,wx,wy)
   if not s.pulled then s.turnT=nil return false end
   local c=atan2(wy,wx)
   local turn=(c-s.a+pi)%TAU-pi
+  -- A gap can be too narrow for the turn. After the second step back, the crew pulls the hull out stern first.
+  local stern=s.sternT and s.sternT>G.time
+  if stern then turn=(turn+TAU)%TAU-pi end
   -- The crew stops when the ship has room to sail. A ship that sticks again after a short time gets the full help.
   s.freeT=(s.freeT or .4)-dt
-  if s.freeT<=0 and (s.freed or 0)<G.time then
+  if s.freeT<=0 and (s.freed or 0)<G.time and not stern then
     s.freeT=.4
     if abs(turn)<1.6 then
       local x,y,a,ok=s.x,s.y,s.a,true
@@ -693,16 +702,17 @@ local function pull(s,dt,wx,wy)
     end
   end
   s.v,s.w,s.touch=0,0,G.time
+  if s.awayT and s.awayT>G.time and shift(s,dt,s.awayA) then return true end
   local side=turn<0 and -1 or 1
-  if s.turnT and s.turnT>G.time then side=s.turnSide end
+  if s.turnT and s.turnT>G.time and not stern then side=s.turnSide end
   local step=min(.45*dt,side*turn>0 and abs(turn) or 9)
-  for n=1,2 do
+  for n=1,stern and 1 or 2 do
     local a=s.a+side*step
     local fx,fy=cos(a),sin(a)
     for i=1,#ways do
       local x,y=s.x+cos(c+ways[i])*1.3*dt,s.y+sin(c+ways[i])*1.3*dt
       local turned=step>0 and fits(s,x,y,fx,fy)
-      if turned or fits(s,x,y,s.fx,s.fy) then set(s,x,y,turned and a or s.a,dt) return true end
+      if turned or not (stern and step>.1*dt) and fits(s,x,y,s.fx,s.fy) then set(s,x,y,turned and a or s.a,dt) return true end
     end
     if step>0 and fits(s,s.x,s.y,fx,fy) then set(s,s.x,s.y,a,dt) return true end
     -- Keep the other side for a time.
@@ -710,6 +720,12 @@ local function pull(s,dt,wx,wy)
     s.turnT,s.turnSide=G.time+4,side
     step=.45*dt
   end
+  for i=1,#back do if shift(s,dt,c+back[i]) then
+    s.awayN=s.awayT and G.time-s.awayT<12 and (s.awayN or 0)+1 or 1
+    s.awayT,s.awayA=G.time+1.2,c+back[i]
+    if s.awayN>=2 then s.sternT,s.awayN=G.time+12,0 end
+    return true
+  end end
   return false
 end
 -- Steer toward a world direction. wx and wy are zero when nobody steers. Return false when the ship rests.

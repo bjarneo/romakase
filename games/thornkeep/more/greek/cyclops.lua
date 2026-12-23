@@ -19,7 +19,7 @@ local throw={id='rock',act='throw',form='circle',from='target',r=1.6,cast='rock'
 local guess={id='guess',act='throw',form='circle',from='target',r=1.7,cast='rock',time=1.4,rest=.5,wait=0,far=20,dmg=2.2,push=1.4,throw=true,start=throw.start}
 local grab={id='grope',act='sweep',form='cone',r=3.1,half=1.2,time=1,rest=.5,wait=0,far=3,cut=1,dmg=1.7,push=1.6}
 function Y.data(X,kit)
-  kit.mob('cyclops','Cyclops',520,21,34,8,2.5,1.7,2.5,10,150,'foe',{size=5,body=.6,view=30,gear=.6,gifts=1,voice='cyclops',sounds='greek',drinks=36,
+  kit.mob('cyclops','Cyclops',830,60,97,8,2.5,1.7,2.5,10,150,'foe',{size=5,body=.6,view=30,gear=.6,gifts=1,voice='cyclops',sounds='greek',drinks=36,
     drops={{'wool',2,4},{'goat_cheese',1,3},{'strong_wine',1,1,.4}},xp=190})
   X.creatures.cyclops.deeds={throw,
     {id='club',act='heavy',form='circle',from='ahead',r=1.9,time=1.35,rest=1.4,wait=5,far=3.2,dmg=2.5,push=1.2,throw=true,sound='growl'},

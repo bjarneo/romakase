@@ -323,7 +323,7 @@ function A.test(kit)
   local function seated() local n=0 for _,g in ipairs(Q.guests) do local m=G.live[g.p] if m and m.sat and (m.x-g.seat[1])^2+(m.y-g.seat[2])^2<2.5 then n=n+1 end end return n end
   check('eight guests for the evening',#Q.guests==8 and #place.dusk==8,#Q.guests)
   for _,q in ipairs(place.dusk) do check('a seat on dry ground',World.clear(q[1],q[2],.2) and World.build[World.at(q[1],q[2])]==0,q[1]..','..q[2]) end
-  start() guest() solar(20) G.travel(56.5,60.5,true) run(1.2) -- One guest can be late, because the numbers of chance decide when he comes into the realm.
+  start() guest() solar(20) G.travel(56.5,60.5,true) run(3) -- One guest can be late, because the numbers of chance decide when he comes into the realm.
   check('the evening is alive when the hero arrives',seated()>=7,seated())
   heard={} run(30) check('the elves sing',heard.elf_song_verse and heard.elf_song_refrain and heard.elf_song_close)
   check('they stay',seated()>=7,seated())
@@ -337,7 +337,8 @@ function A.test(kit)
   -- The work of the town ----------------------------------------------------------------
   -- A wolf of the evening can reach the innkeeper. Each person is back for this part.
   for _,p in ipairs(P.people) do p.back=nil end
-  start() guest() hour(10) G.travel(place.lake.x+10,place.lake.y+10,true) run(.2)
+  -- A new figure comes into the realm in a step of its own, so a full town needs a moment.
+  start() guest() hour(10) G.travel(place.lake.x+10,place.lake.y+10,true) run(2)
   for role,shop in pairs{elf_smith='smith',elf_bowyer='bow',elf_herbalist='heal',elf_innkeeper='inn',elf_stable='stable',elf_weaver='elf_weaver'} do
     talk(role) check('the work of '..role,shown and shown.name=='elfshop' and shown.a.role==role,shown and shown.name)
     local ok,stock=pcall(M.stock,shop,person(role)) check('the goods of '..role,ok,stock)

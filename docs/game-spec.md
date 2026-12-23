@@ -97,6 +97,7 @@ A creature with a ring of silver or gold is a champion. It has twice the health 
 A boss and each of the six lords show their health at the top of the screen. A fallen boss comes back to its lair after 3 days, which is 48 minutes of play. The journal lists the bosses below `Great foes`. A boss that cannot reach the hero goes home and heals.
 The gold lines of a weapon or a shield name its properties. For example, an axe breaks armour, and a toothed blade opens a wound.
 The signs beside the bar of a foe show poison, a wound and broken armour. A bandage closes your own wound.
+A blow that takes a tenth of the health of the hero is a hard blow. Each hard blow of a lord or a boss during the work halves what the bandage heals. The blows of other creatures do not change it. `G.binding()` returns this number, and `G.HARD` is the part of the health.
 Stars, thorns or a skull on a figure show that it is stunned, held or in fear.
 Each of the six lords leaves a weapon that nobody can make. It stays with you when you die.
 The menu shows the hero as he stands in the realm, with all his gear. The portrait beside the bars is painted for a hero in plain mail or plate. In all other clothes it shows the live figure. In the Worn tab, the button for the ready spell turns him by 45 degrees.
@@ -281,6 +282,23 @@ luajit scripts/compare-thornkeep-world.lua /tmp/old
 The rules test runs its parts at the same time: `base`, `limits`, one part for each file in `scripts/thornkeep/rules/` and one for each content pack.
 The files in `rules` test the figures and the marks: `people`, `beasts`, `crawlers`, `dragons`, `arms`, `plates`, `marks` and `moves`. To add a part, add a file there and its name to `blocks` in `scripts/test-thornkeep.lua`.
 To run one part, add its name, as in `luajit scripts/test-thornkeep.lua people`.
+To run a part with other chance numbers, add a seed, as in `TK_SEED=7 luajit scripts/test-thornkeep.lua people`.
+
+`scripts/thornkeep/balance.lua` plays fights without pictures and counts the victories. The rules test does not load it.
+The hero wears what a player has at that place, and he misses one mark in four.
+
+```bash
+luajit scripts/thornkeep/balance.lua list                  # The foes with the gear that fits
+luajit scripts/thornkeep/balance.lua fight minotaur 50     # 50 fights with one foe
+TK_HP=1.2 TK_BLOW=1.1 luajit scripts/thornkeep/balance.lua fight minotaur 50   # The same fights with other numbers
+luajit scripts/thornkeep/balance.lua tune minotaur 40      # Look for the health and the blows that give the wanted victories
+luajit scripts/thornkeep/balance.lua blows                 # The part of the health that each blow takes
+luajit scripts/thornkeep/balance/money.lua trades          # What each recipe costs and brings
+```
+
+Run `fight` after each change of health or damage. A normal blow takes at most half of the health of a fitting hero, and a marked blow at most 80 percent.
+`G.peril(m)` returns 1 or 2 for a foe that is too strong for the hero, and the name of the foe then has another colour.
+A body with more than one place, such as a head on the ground, sets `m.limbs=function(m,x,y)`. It returns the place and the radius of the closest part.
 The content pack `more/alvey.lua` holds the Elf Isle and its town Lindenhall. Its folder has the rules, the scene and the texts.
 Another pack can use the same fields for a land or a town of its own. The world script writes these fields into the rows of `places.lua`:
 

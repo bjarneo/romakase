@@ -34,7 +34,7 @@ function Y.game(G,C)
     local x,y,z=N.middle(m,i)
     G.sound('root_sear',m) G.burst(x,y,z,14,90,80,90,1,{up=40,life=1.3})
     m.hp=max(m.max*Y.LAST,m.hp-m.max*Y.CLOSE)
-    C.word(m,'Closed',C.GOOD,x,y,z+12)
+    C.word(m,'Closed',C.GOOD,x,y,z-4)
     if Y.open(m)==0 then
       m.hp=min(m.hp,m.max*Y.LAST)
       G.say('Only the gold head is left, and no blade bites it. Lure it under a rock, and cut the rope.',C.GOLD) G.voice(m,'call',1.1,true) G.shake=min(1,G.shake+.4)
@@ -63,7 +63,8 @@ function Y.game(G,C)
     G.sound('root_cut',m) G.shake=min(1,G.shake+.25) G.voice(m,'hurt',.9,true)
     if hot then Y.burn(m,i) else
       local x,y,z=N.middle(m,i)
-      C.word(m,'A neck falls','ffb46a',x,y,z+12)
+      -- The word Closed can follow at once, and it has its place below this one.
+      C.word(m,'A neck falls','ffb46a',x,y,z+24)
       C.once('t_neck','The stump swells and glows. In 5 seconds two heads grow. Bring fire to it.')
     end
     keep(m)

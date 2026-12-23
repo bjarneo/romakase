@@ -295,7 +295,7 @@ end
 I.lives={['Mother Osa']=true,['Pip Halyard']=true,['Renn Gull']=true,['Tamsa Weir']=true}
 
 function I.data(X,kit)
-  kit.mob('omukade','Omukade',1100,24,38,16,3.4,1.4,2.2,12,420,'foe',{size=5,body=.6,look='centipede',phases={.5},sheds='ichor',gear=1,gifts=3,xp=720,voice='omukade',relic='crawling_shield',
+  kit.mob('omukade','Omukade',1170,91,144,16,3.4,1.4,2.2,12,420,'foe',{size=5,body=.6,look='centipede',phases={.5},sheds='ichor',gear=1,gifts=3,xp=720,voice='omukade',relic='crawling_shield',
     boss={lair=true,days=4,title='The lights on the mountain',away='No lights come down the mountain for %s of play.',again='Two rows of lights move on the mountain again.'},
     drops={{'red_plate',2,4},{'silk',2,4},{'pearl',1,3}}})
   local c=X.creatures.omukade

@@ -1,4 +1,5 @@
 -- The bow of the hero. A kappa that greets him must bow too, and an elf likes a guest with good manners.
+-- Anywhere else, the hero bows with button A while he sneaks and no foe is near.
 -- G.salute() makes the hero bow. The moment bow tells it: G.on('bow',function(h,m) end). m is the one before him, or nil.
 local B={}
 local C=require 'more.east.core'
@@ -14,7 +15,7 @@ function B.bow(m)
   if not B.can(h) then return false end
   wait=G.time+B.TIME
   if m then G.face(h,m.x,m.y) end
-  h.cool=math.max(h.cool or 0,B.TIME*.7)
+  h.cool,h.sneak=math.max(h.cool or 0,B.TIME*.7),nil
   G.act(h,'bow',B.TIME)
   C.stillT=0
   G.sound('east_cloth',h)

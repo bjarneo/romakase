@@ -139,7 +139,7 @@ function R.data(X,kit)
     mob(id,name,hp,lo,hi,ar,speed,time,reach,sight,gold,'foe',o)
   end
   row('draugr','Draugr',128,13,21,8,2.3,1.5,1.85,8,38,{size=3,xp=58,gear=.3,carries={'broadsword','axe','round_shield','mace'},drops={{'bonedust',1,3},{'silver_ore',1,2,.25}}})
-  row('draugr_chief','Barrow Chief',205,15,24,12,2.2,1.6,2,9,120,{size=3,xp=125,gear=.8,pitch=.86,carries={'greataxe','axe','longsword'},drops={{'bonedust',2,5},{'silver_ore',2,4,.6}}})
+  row('draugr_chief','Barrow Chief',280,17,28,12,2.2,1.6,2,9,120,{size=3,xp=125,gear=.8,pitch=.86,carries={'greataxe','axe','longsword'},drops={{'bonedust',2,5},{'silver_ore',2,4,.6}}})
   X.creatures.draugr.deeds={
     {id='chop',act='heavy',form='circle',from='ahead',r=1.2,time=1.05,rest=.8,wait=6,far=2.4,dmg=1.8,push=.7},
     {id='cut',act='sweep',form='cone',r=2.5,half=1,cut=1,time=1,rest=.7,wait=7,far=2.4,dmg=1.5,push=.8},

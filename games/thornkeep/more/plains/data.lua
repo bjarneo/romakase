@@ -43,7 +43,7 @@ function Z.data(A,X,kit)
   mob('centaur_bow','Centaur Archer',100,9,15,6,5.2,1.5,7.6,10,14,'foe',with{xp=34,shot='arrow',pitch=1.06,deeds=bow})
   mob('centaur_mare','Swift Ylva',150,10,16,8,5.4,1.4,7.6,10,20,'calm',with{xp=40,shot='arrow',pitch=1.28,deeds=bow})
   mob('centaur_foal','Pim',60,1,2,2,5,1.2,1.2,5,0,'calm',{size=2,folk=true,voice='centaur',pitch=1.7,step='hoof',xp=0})
-  mob('centaur_chief','Horrun Longmane',660,22,37,14,4.6,1.55,2.5,10,240,'foe',with{size=4,body=.45,xp=260,gear=1,gifts=2,pitch=.74,title='First of the Herd',phases={.5,words={[2]='Side by side now. Nobody turns.'}},
+  mob('centaur_chief','Horrun Longmane',680,52,88,14,4.6,1.55,2.5,10,240,'foe',with{size=4,body=.45,xp=260,gear=1,gifts=2,pitch=.74,title='First of the Herd',phases={.5,words={[2]='Side by side now. Nobody turns.'}},
     boss={days=3,title='First of the Herd',again='Horrun Longmane is back with the herd.',away='The herd waits %s of play for its first runner.'},drops={{'horn',2,4},{'strong_wine',1,2}}})
   C.centaur_chief.deeds={charge{r=12,half=.7,charge=13,time=1.5,rest=1.2,dmg=2.3,push=2.4},
     {id='trunk',act='heavy',form='circle',from='ahead',r=1.9,time=1.35,rest=1,wait=5,far=3.2,dmg=2.4,push=1.4,throw=true},
@@ -65,7 +65,7 @@ function Z.data(A,X,kit)
     {id='charge',act='charge',form='line',r=8,half=.6,charge=11,time=1.15,rest=1,wait=5,near=2.2,far=8,share=2,dmg=2,push=1.8,throw=true,sound='bison_blow'},
     {id='horns',act='sweep',form='cone',r=2.3,half=.85,time=.95,rest=.7,wait=5,far=2.2,cut=-1,shape=false,dmg=1.7,push=1}}
 
-  mob('scorpion_queen','The Queen Below',640,20,33,14,2.7,1.5,2.4,10,160,'foe',{size=5,body=.85,dry=true,xp=280,voice='bug',pitch=.5,step='step_heavy',gear=1,gifts=2,relic='queen_sting',light={255,138,58,46},title='She Sleeps under the Well',
+  mob('scorpion_queen','The Queen Below',640,37,60,14,2.7,1.5,2.4,10,160,'foe',{size=5,body=.85,dry=true,xp=280,voice='bug',pitch=.5,step='step_heavy',gear=1,gifts=2,relic='queen_sting',light={255,138,58,46},title='She Sleeps under the Well',
     phases={.5,words={[2]='The sand moves in many places.'}},boss={days=2,title='She Sleeps under the Well',again='The sand beside the Quiet Well moves again.'},drops={{'silk',4,8},{'emerald',1,2}},
     sleep={pose='burrow',part=1,chips={226,196,140},text='The sand beside the well stands up.'}})
   C.scorpion_queen.deeds={
@@ -89,7 +89,7 @@ function Z.data(A,X,kit)
 
   -- Medusa ----------------------------------------------------------------------------------------------
   -- medusa.lua has her gaze, because it is no blow: it lasts, and the hero can look away.
-  mob('medusa','Medusa',900,20,33,12,3.1,1.7,7.5,11,0,'foe',{size=4,body=.4,xp=520,shot='arrow',voice='medusa',step='step',gear=1,gifts=3,relic='medusa_shield',title='Of the Still Garden',light={190,240,170,40},
+  mob('medusa','Medusa',1400,76,125,12,3.1,1.7,7.5,11,0,'foe',{size=4,body=.4,xp=520,shot='arrow',voice='medusa',step='step',gear=1,gifts=3,relic='medusa_shield',title='Of the Still Garden',light={190,240,170,40},
     phases={.55,words={[2]='Look at me. Somebody has to.'}},boss={days=3,title='Of the Still Garden',again='Somebody walks in the Still Garden again.',away='The garden stays empty for %s of play.'},drops={{'gorgon_blood',3,3},{'emerald',1,3}}})
   C.medusa.deeds={
     {id='volley',act='volley',form='circle',from='target',r=1.25,n=3,spread=2.1,each=.44,cast='arrows',time=1.1,rest=1.65,wait=8,near=2.6,far=9.5,dmg=1.5},
@@ -109,7 +109,7 @@ function Z.data(A,X,kit)
     {id='medusa',name='Medusa',look='medusa',price=4,text='She has the best garden of the south, and nobody visits it twice.',sign='Statues that look afraid',against='Look away, or carry a bright shield. She fears one face, and it is hers.'}}}
   X.book[#X.book+1]={id='plains',name='The steppe',rows={
     {id='herd',name='The Herd',look='centaur_mare',text='Guests of the herd leave their blade in its sheath. The tents stand in the south-east of the Bonewind Steppe.',have=function(h) return h.flags.plains_met and true or false end},
-    {id='race',name='Three Posts',icon='i_herd_bow',text='Swift Ylva runs around three posts against each guest who asks.',have=function(h) return h.flags.plains_won and true or false end},
+    {id='race',name='Four Posts',icon='i_herd_bow',text='Swift Ylva runs around four posts against each guest who asks.',have=function(h) return h.flags.plains_won and true or false end},
     {id='foal',name='Pim',look='centaur_foal',text='A foal that knows each path away from home.',have=function(h) return h.flags.plains_foal and true or false end},
     {id='garden',name='The Still Garden',look='medusa',text='Three people of stone on the temple isle wait for a drop of pale blood.',have=function(h) return h.flags.plains_free3 and true or false end},
     {id='tiger',name='Winged Tiger',look='winged_tiger',text='Few people ride one. Nobody rides one twice without a scar.',have=function(h) return h.steeds.winged_tiger and true or false end}}}

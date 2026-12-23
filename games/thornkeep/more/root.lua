@@ -78,7 +78,7 @@ function P.data(X,kit)
   mob('root_grub','Wood Grub',52,9,16,3,3.9,1.1,1.5,6,0,'foe',{size=2,xp=22,voice='grub',drops={{'bonedust',1,2,.4}},
     deeds={{id='rear',act='heavy',form='circle',from='ahead',r=1.1,time=1.05,rest=.7,wait=6,far=1.7,dmg=1.6,hit={slow=1}}}})
   -- Nidhogg. His marks are long and slow, and each of his blows misses who stands behind a wall of roots.
-  mob('nidhogg','Nidhogg',1200,34,52,18,4.3,1.5,2.7,14,700,'foe',{size=6,body=.6,force=false,voice='gnawer',tune='root_gnaw',gear=1,gifts=2,xp=560,drops={{'nid_tooth',3,5},{'ruby',1,2},{'emerald',1,2}},
+  mob('nidhogg','Nidhogg',1200,107,164,18,4.3,1.5,2.7,14,700,'foe',{size=6,body=.6,force=false,voice='gnawer',tune='root_gnaw',gear=1,gifts=2,xp=560,drops={{'nid_tooth',3,5},{'ruby',1,2},{'emerald',1,2}},
     boss={days=3,title='The Hunger at the Root'},phases={.66,.33,words={[2]='Nidhogg shakes the roof. New roots grow, and he is still hungry.',[3]='Nidhogg no longer looks at the root. He looks at you.'}},
     deeds={{id='bite',act='bite',form='circle',from='ahead',r=1.6,time=1.2,rest=.8,wait=4,far=3.4,dmg=1.5,push=1},
       {id='splinters',act='breath',form='cone',r=7.6,half=.42,kind='slam',mouth={3,20},time=1.6,rest=1,wait=9,near=1.8,far=8.5,dmg=1.35,hit={bleed=3},sound='breath'},
@@ -86,7 +86,7 @@ function P.data(X,kit)
       {id='quake',act='heavy',opens=2,form='ring',r=5.4,r0=2.2,time=1.6,rest=.9,wait=11,far=5.2,dmg=1.5,push=1}}})
   C.nidhogg.tall=70
   -- The hydra. Each neck that is awake gives her one more way to bite.
-  mob('hydra','The Hydra of the Mire',1200,24,38,14,2.1,1.5,3.6,10,520,'foe',{size=6,body=1,force=false,swim=false,poison=5,voice='hydra',tune='root_necks',gear=1,gifts=2,xp=520,drops={{'hydra_gall',2,4},{'scale',4,8},{'emerald',1,2}},
+  mob('hydra','The Hydra of the Mire',1200,22,35,14,2.1,1.5,3.6,10,520,'foe',{size=6,body=1,force=false,swim=false,poison=5,voice='hydra',tune='root_necks',gear=1,gifts=2,xp=520,drops={{'hydra_gall',2,4},{'scale',4,8},{'emerald',1,2}},
     boss={days=3,title='Nine Ways to Bite'},phases={.66,.33,words={[2]='The hydra hisses with all her mouths.',[3]='The gold head rises. It wants to end this itself.'}},
     deeds={{id='bite',act='bite',form='circle',from='ahead',r=1.7,kind='venom',time=1.25,rest=.7,wait=4,far=3.9,dmg=1.4,hit={poison=5}},
       {id='snaps',act='sweep',form='cone',r=4.4,half=1.05,time=1.45,rest=.9,wait=7,far=4,dmg=1.35,push=1.4},
@@ -95,7 +95,7 @@ function P.data(X,kit)
       {id='stomp',act='stomp',form='circle',r=3,time=1.4,rest=.9,wait=9,far=2.6,dmg=1.5,push=2.2,throw=true}}})
   C.hydra.tall=92
   -- The serpent with eight heads. Its feet are as heavy as a hill.
-  mob('eight_serpent','The Serpent with Eight Heads',1600,40,60,22,2.5,1.6,4,12,800,'foe',{size=6,body=1.5,force=false,voice='eightfold',tune='root_eight',gear=1,gifts=3,xp=680,drops={{'scale',8,12},{'pearl',3,5},{'sapphire',2,3}},
+  mob('eight_serpent','The Serpent with Eight Heads',1600,92,139,22,2.5,1.6,4,12,800,'foe',{size=6,body=1.5,force=false,voice='eightfold',tune='root_eight',gear=1,gifts=3,xp=680,drops={{'scale',8,12},{'pearl',3,5},{'sapphire',2,3}},
     boss={days=4,title='The Hill that Drinks'},phases={.6,.3,words={[2]='The ground of the valley shakes. The hill is angry now.',[3]='The last heads look at you, and no other thing.'}},
     deeds={{id='bite',act='bite',form='circle',from='ahead',r=2,time=1.4,rest=.7,wait=4,far=4.4,dmg=1.5,push=1.2},
       {id='snaps',act='sweep',form='cone',r=5.4,half=1.2,time=1.65,rest=.9,wait=7,far=4.8,dmg=1.35,push=1.6},

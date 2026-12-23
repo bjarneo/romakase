@@ -69,7 +69,7 @@ function R.creatures(X,kit)
   for _,q in ipairs(d.deeds) do
     if q.id=='stoop' then q.laps,q.wide,q.pace,q.aloft=2,4.4,10,8
     elseif q.id=='rain' then
-      rows[#rows+1]=line{phase=3,opens=3,kind='fire',r=12,half=1.1,fly=50,wide=4.4,pace=10,strafe=14,dmg=2.6,time=1.5,mouth={2.1,9}}
+      rows[#rows+1]=line{phase=3,opens=3,kind='fire',r=12,half=1.1,fly=50,wide=4.4,pace=10,strafe=14,dmg=2.2,time=1.5,mouth={2.1,9}}
     elseif q.id=='firefall' then q.opens=nil q.wait=20 end
     rows[#rows+1]=q
   end
@@ -85,16 +85,16 @@ function R.creatures(X,kit)
     {id='call',act='raise',call='imp',time=.9,rest=.6,wait=16,far=12,words={'Rise!','To me!','Burn them!'},sound='growl'}}
 
   -- The White Elder. Her breath leaves ice on the ground, and a hero slides on it. Fire takes the ice away.
-  mob('white_elder','Vetra',760,24,41,18,3.5,1.5,2.5,11,560,'foe',{size=5,body=.8,cold=9,voice='dragon',pitch=1.14,gear=1,gifts=3,xp=430,look='white_wyrm',
+  mob('white_elder','Vetra',1150,70,116,18,3.5,1.5,2.5,11,560,'foe',{size=5,body=.8,cold=9,voice='dragon',pitch=1.14,gear=1,gifts=3,xp=430,look='white_wyrm',
     drops={{'frost_scale',8,14},{'elder_horn',1,1},{'dragon_tooth',1,1,.5},{'sapphire',1,3}},boss={days=3,title='The White Elder of Frostmark',lair=true},
     phases={.6,.3,words={[2]='Vetra goes up into the white sky. No blade reaches her there.',[3]='The snow around Vetra stands still in the air.'}},deeds={
-    {id='breath',act='breath',mouth={2.1,10},form='cone',r=7.6,half=.42,kind='frost',time=1.65,rest=1.3,wait=7,near=2,far=8.6,dmg=2.3,hit={slow=2.6},sound='breath',land=fight.freeze},
-    tail{r=4.3,half=1,time=1.4,far=4.3,dmg=2.2,push=2.2},wings{r=4,time=1.2,far=4,dmg=1.2,push=3},claw{act='heavy',r=2.1,time=1.45,rest=1,far=4,dmg=2.8,push=1.4},
-    line{phase=2,opens=2,kind='frost',r=12,half=1,wide=4.4,pace=10,strafe=14,dmg=2.2,time=1.45,mouth={2.1,10},fly=50,land=fight.glaze},
-    fall{phase=3,opens=3,kind='frost',r=3.1,time=1.85,wide=4.4,pace=10,dmg=2.8,push=2,fly=50,land=fight.ring},
+    {id='breath',act='breath',mouth={2.1,10},form='cone',r=7.6,half=.42,kind='frost',time=1.65,rest=1.3,wait=7,near=2,far=8.6,dmg=1.7,hit={slow=2.6},sound='breath',land=fight.freeze},
+    tail{r=4.3,half=1,time=1.4,far=4.3,dmg=1.7,push=2.2},wings{r=4,time=1.2,far=4,dmg=1.2,push=3},claw{act='heavy',r=2.1,time=1.45,rest=1,far=4,dmg=2,push=1.4},
+    line{phase=2,opens=2,kind='frost',r=12,half=1,wide=4.4,pace=10,strafe=14,dmg=1.7,time=1.45,mouth={2.1,10},fly=50,land=fight.glaze},
+    fall{phase=3,opens=3,kind='frost',r=3.1,time=1.85,wide=4.4,pace=10,dmg=1.85,push=2,fly=50,land=fight.ring},
     {id='blizzard',act='roar',phase=2,form='circle',n=7,spread=3.4,each=.2,r=1.5,kind='frost',time=1.2,rest=1,wait=12,near=1,far=10,dmg=1.6}}})
   -- Eldorm, the great dragon of the Ash Wall. A blow at his scales does little, and his head is low only after a landing.
-  mob('eldorm','Eldorm',1500,34,55,24,3.4,1.5,2.7,12,1100,'foe',{size=6,body=.95,fire=12,voice='dragon',pitch=.8,gear=1,gifts=4,xp=900,look='great_dragon',tall=86,tune='drakes_fight',
+  mob('eldorm','Eldorm',1900,61,99,24,3.4,1.5,2.7,12,1100,'foe',{size=6,body=.95,fire=12,voice='dragon',pitch=.8,gear=1,gifts=4,xp=900,look='great_dragon',tall=86,tune='drakes_fight',
     drops={{'scale',14,20},{'elder_horn',1,2},{'dragon_tooth',2,3},{'ruby',2,4}},boss={days=5,title='The Night over the Ash Wall',lair=true},
     phases={.6,.3,words={[2]='Eldorm opens his wings, and the day goes out.',[3]='The ground below Eldorm cracks. Fire looks out of it.'}},deeds={
     {id='breath',act='breath',till=2,mouth={2.7,13},form='cone',r=9.4,half=.4,kind='fire',time=1.9,rest=1.4,wait=7,near=2.2,far=9.6,dmg=2.6,sound='breath'},

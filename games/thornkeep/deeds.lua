@@ -103,7 +103,13 @@ function M.act(held)
   if G.insist(held) then return end
   if held and not (G.focus and (G.focus.kind=='chop' or G.focus.kind=='mine' or G.focus.kind=='pick' or G.focus.kind=='train')) then if not G.focus and not h.shade and free then G.attack() end return end
   local f=G.focus
-  if not f then if not h.shade then G.attack() end return end
+  if not f then
+    -- A hero who sneaks and has nobody before him bows. more/east/bow.lua has the bow. The blow or the shot from hiding comes first, also
+    -- at a deer that does not see him.
+    local d=X.items[G.weapon().id]
+    if not held and h.sneak and G.salute and not (h.shade or h.mount or h.boat) and not G.aim(7) and not G.aim(max(2.6,d.reach+(d.ranged and .6 or 1)),true) then G.salute() elseif not h.shade then G.attack() end
+    return
+  end
   -- A beast does not kneel for long, so the hand does not wait for the weapon.
   if h.gather or h.cool>0 and f.kind~='talk' and not (f.kind=='tame' and f.mob.yield) then return end
   local dx,dy=f.x-h.x,f.y-h.y
@@ -481,7 +487,7 @@ function M.use(it)
     if h.bandage then return false end
     if h.hp>=h.max and not h.poison and not h.bleed then return deny('You have no wounds.') end
     h.bleed=nil
-    G.take(it.id,1) h.bandage=3.4-h.stat.grace*.014 G.sound('equip') G.say('You bind your wounds.') return true
+    G.take(it.id,1) h.bandage,h.loose=3.4-h.stat.grace*.014,0 G.sound('equip') G.say('You bind your wounds.') return true
   elseif d.potion then
     if (h.potionT or 0)>G.time then return deny('You must wait before the next potion.') end
     local p=d.potion
@@ -553,12 +559,19 @@ function M.chance(r,metal)
 end
 -- The part of a recipe that a failure does not waste, or nil. The row of the item has the field safe.
 function M.safePart(r) for _,p in ipairs(r.parts) do if X.items[p[1]] and X.items[p[1]].safe then return p[1] end end end
+-- How hard a recipe is as a lesson. The hardest recipe of each skill teaches up to 100, also when the kitchen and the kettle know nothing that
+-- is as hard as a plate of ember.
+local top
+function M.lesson(r,hard)
+  if not top then top={} for _,q in ipairs(X.recipes) do top[q.skill]=max(top[q.skill] or 1,q.diff) end end
+  return max(hard+6,min(hero().skills[r.skill],hard+6+max(0,94-top[r.skill])*r.diff/top[r.skill]))
+end
 function M.make(r,metal)
   local h=hero()
   if not M.canMake(r,metal) then return deny('You do not have the parts.') end
   if #h.pack>=G.SLOTS then return deny('Your pack is full.') end
   local chance,hard=M.chance(r,metal)
-  G.train(r.skill,hard+6,1.9)
+  G.train(r.skill,M.lesson(r,hard),1.9)
   G.sound(({forge='anvil',bench='saw',brew='brew',cook='sizzle',weave='loom'})[r.station] or 'saw')
   if rnd()>chance then
     -- A failure wastes about half of the parts. The trophy of a great foe stays whole.
@@ -583,6 +596,7 @@ function M.make(r,metal)
       if it.q==2 then G.say('A masterwork!','ffda48') G.sound('rank') it.maker=h.name end
     end
   end
+  if not d.stack then it.made=r.magic and 'magic' or true end
   G.add(it)
   G.say('You make '..G.itemName(it)..'.','65faff')
   return it
@@ -590,13 +604,49 @@ end
 function M.repairCost() local c,l=0,{} for _,s in ipairs(X.slots) do local it=hero().gear[s.id] if it and (it.wear or 0)>0 then c=c+G.value(it)*it.wear/260+2 l[#l+1]=it end end return floor(c),l end
 
 -- Trade --------------------------------------------------------------------
+-- What the shops ask for all parts of an item, or nil when a part comes only from the land. A part can have parts of its own.
+local sold
+local function parts(it,h)
+  if not sold then sold={} for _,s in pairs(X.shops) do for _,list in ipairs{s.sell or {},s.more or {}} do for _,id in ipairs(list) do sold[id]=true end end end end
+  if h>3 then return end
+  local best
+  for _,r in ipairs(X.recipes) do if r.id==it.id then
+    local sum=0
+    for _,p in ipairs(r.parts) do
+      local least
+      for _,id in ipairs(p[1]=='metal' and {it.mat or 'iron'} or X.groups[p[1]] or {p[1]}) do
+        local c=sold[id] and M.price{id=id,n=1} or parts({id=id},h+1)
+        if c and (not least or c<least) then least=c end
+      end
+      if not least then sum=nil break end
+      sum=sum+least*p[2]
+    end
+    if sum then sum=sum/(r.n or 1) best=best and min(best,sum) or sum end
+  end end
+  return best
+end
+function M.partsPrice(it) return parts(it,1) end
 function M.price(it,selling)
   local h=hero()
   local k=1-math.max(-.15,min(.15,h.honour/2500))
   local v=G.value(it)
   -- Fine clothes make a better price, up to a fifth. A trader still never pays more than he asks.
   local deal=min(20,h.worn.deal or 0)/100
-  if selling then return max(0,floor(v*.45*(2-k)*(1+deal))) end
+  if selling then
+    local rate=.45*(2-k)*(1+deal)
+    -- A trader knows what the parts of a thing cost. When all of them lie in the shops, he never pays that much, also
+    -- when the hero wears clothes that save parts and money. So nobody gets rich between two shops, and wood, ore and hides from the land keep
+    -- their worth. The marks of a find keep their price.
+    if it.made or X.items[it.id].stack then
+      local cost=M.partsPrice(it)
+      if cost then
+        local plain=v
+        if it.marks and it.made~='magic' then plain=G.value{id=it.id,mat=it.mat,q=it.q,wear=it.wear} end
+        v=v-max(0,plain-cost/(1-deal)*.63/rate)
+      end
+    end
+    return max(0,floor(v*rate))
+  end
   return max(1,math.ceil(v*k*1.1*(1-deal)))
 end
 function M.stock(role,mob)

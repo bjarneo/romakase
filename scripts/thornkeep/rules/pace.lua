@@ -112,11 +112,16 @@ return function(kit)
   end
   -- A large body pushes each smaller one in its circle, in the order of the list, and nobody else.
   do
-    crowd(40,6)
-    local m for _,q in ipairs(G.mobs) do if not q.dead and (not m or q.r>m.r) then m=q end end
+    local m
     local plain,pushed={},{}
-    for _,q in ipairs(G.mobs) do
-      if q~=m and not q.dead and q.r<m.r and (q.lift or 0)<=0 and not q.air and not q.jump and (q.x-m.x)^2+(q.y-m.y)^2<(m.r+(q.r or .26))^2 then plain[#plain+1]=q end
+    -- The places of the bodies come from chance, so in one crowd nobody can stand beside the large one.
+    for _=1,20 do
+      crowd(40,6) m=nil
+      for _,q in ipairs(G.mobs) do if not q.dead and (not m or q.r>m.r) then m=q end end
+      for _,q in ipairs(G.mobs) do
+        if q~=m and not q.dead and q.r<m.r and (q.lift or 0)<=0 and not q.air and not q.jump and (q.x-m.x)^2+(q.y-m.y)^2<(m.r+(q.r or .26))^2 then plain[#plain+1]=q end
+      end
+      if #plain>0 then break end
     end
     Crowd.shove(m,function(a,q) if (q.x-m.x)^2+(q.y-m.y)^2<(m.r+(q.r or .26))^2 then pushed[#pushed+1]=q end end,4,step)
     local same=#plain==#pushed

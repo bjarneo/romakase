@@ -120,10 +120,10 @@ function R.harm(m,n,source,o)
   return n
 end
 function R.data(X,kit)
-  kit.mob('rime_giant','Rime Giant',440,20,31,12,2.2,2.1,2.3,9,190,'foe',{size=4,body=.8,cold=3,xp=190,folk=true,voice='rime_giant',step='step_giant',light={186,220,255,88},gear=1,gifts=2,
+  kit.mob('rime_giant','Rime Giant',900,66,102,12,2.2,2.1,2.3,9,190,'foe',{size=4,body=.8,cold=3,xp=190,folk=true,voice='rime_giant',step='step_giant',light={186,220,255,88},gear=1,gifts=2,
     carries={'warhammer','greataxe','kite'},drops={{'frost_ore',2,5},{'hide',2,4},{'sapphire',1,1,.4}},update=R.update,harm=R.harm,deeds={
-      {id='gaze',act='gaze',form='line',r=FAR,half=HALF,kind='frost',time=1.45,rest=1,wait=6.5,near=1.6,far=8.6,share=3,dmg=2.3,push=.8,throw=true,sound='norse_rattle',hit={cold=8,slow=2.4},land=look},
-      {id='club',act='heavy',form='circle',from='ahead',r=1.6,time=1.35,rest=.9,wait=6,far=3,dmg=1.8,push=1.4,throw=true},
+      {id='gaze',act='gaze',form='line',r=FAR,half=HALF,kind='frost',time=1.45,rest=1,wait=6.5,near=1.6,far=8.6,share=3,dmg=1.45,push=.8,throw=true,sound='norse_rattle',hit={cold=8,slow=2.4},land=look},
+      {id='club',act='heavy',form='circle',from='ahead',r=1.6,time=1.35,rest=.9,wait=6,far=3,dmg=1.4,push=1.4,throw=true},
       {id='swing',act='sweep',form='cone',r=3.6,half=1.15,cut=1,time=1.25,rest=.9,wait=7,far=3.2,dmg=1.5,push=2},
       {id='stamp',act='stomp',form='ring',r=4.4,r0=1.7,kind='frost',time=1.3,rest=.9,wait=11,far=4.4,dmg=1.3,hit={slow=2}},
       {id='block',act='throw',form='circle',from='target',r=1.3,kind='frost',cast='rock',track=true,time=1.4,rest=.8,wait=9,near=4.5,far=10,dmg=1.4}}})

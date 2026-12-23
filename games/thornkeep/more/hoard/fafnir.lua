@@ -276,7 +276,7 @@ local function update(m,dt)
 end
 
 function F.data(X,kit)
-  kit.mob('fafnir','Fafnir',1300,26,42,20,3.1,1.5,2.4,13,700,'foe',{size=5,body=.78,tall=60,phases={.5},gear=1,gifts=3,xp=760,voice='fafnir',step='step_giant',relic='last_ring',
+  kit.mob('fafnir','Fafnir',1300,46,74,20,3.1,1.5,2.4,13,700,'foe',{size=5,body=.78,tall=60,phases={.5},gear=1,gifts=3,xp=760,voice='fafnir',step='step_giant',relic='last_ring',
     boss={lair=true,days=4,title='Who lay down on the gold',away='The gold lies alone for %s of play.',again='The green track is wet again. Fafnir is back.'},
     drops={{'wyrm_blood',1,1},{'hoard_band',1,2},{'scale',4,8},{'ruby',1,3},{'emerald',1,2}}})
   local c=X.creatures.fafnir

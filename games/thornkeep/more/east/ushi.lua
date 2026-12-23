@@ -124,9 +124,14 @@ function R.game(g)
   end)
 end
 function R.deeds(M)
-  -- A cure potion ends the fever at once.
+  -- A cure potion ends the fever at once. A potion or a bandage that heals nothing stays in the pack.
   local use=M.use
   function M.use(it,...)
+    local h,d=G.hero,it and C.X.items[it.id]
+    if R.fever>0 and d and not h.shade and (d.potion=='heal' or d.heal=='bandage' and not h.poison and not h.bleed) then
+      G.say('No '..(d.potion and 'red potion' or 'bandage')..' helps against the fever. It ends in '..math.ceil(R.fever)..' seconds, and a cure potion ends it at once.',C.BAD) G.sound('deny')
+      return false
+    end
     local before=G.count 'cure_potion'
     local r=use(it,...)
     if R.fever>0 and it and it.id=='cure_potion' and G.count 'cure_potion'<before then R.fever=0 G.say('The cure cools your blood. The fever is over.',C.GOOD) end

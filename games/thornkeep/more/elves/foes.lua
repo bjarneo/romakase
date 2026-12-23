@@ -21,7 +21,7 @@ function F.data(A,X,kit)
     {id='roots',act='root',form='circle',from='target',r=1.7,kind='thorns',time=1.05,rest=.8,wait=6,near=1.5,far=7,dmg=1.4,hit={root=1.2}},
     {id='rot',act='heavy',form='cone',r=3.4,half=.6,kind='venom',time=1.15,rest=.9,wait=7,far=3.4,dmg=1.6},
     {id='sweep',act='sweep',form='cone',r=2.8,half=1.1,time=1.2,rest=.9,wait=5,far=2.7,cut=1,dmg=2,push=1.4,throw=true}}
-  mob('dark_stag','The Dark Stag',420,15,27,7,5.2,1.2,1.7,9,0,'foe',{title='It hears you',size=3,xp=110,voice='stag',pitch=.66,step='step_heavy',phases={.5,words={[2]='The Dark Stag strikes the ground, and the roots answer.'}},gear=1,gifts=1,
+  mob('dark_stag','The Dark Stag',760,42,76,7,5.2,1.2,1.7,9,0,'foe',{title='It hears you',size=3,xp=110,voice='stag',pitch=.66,step='step_heavy',phases={.5,words={[2]='The Dark Stag strikes the ground, and the roots answer.'}},gear=1,gifts=1,
     light={140,76,224,44},boss={days=2,title='The Ear of the Root'},drops={{'horn',2,3},{'hide',3,6},{'moonbell',3,6}}})
   C.dark_stag.deeds={
     {id='charge',act='charge',form='line',r=10,half=.65,kind='shadow',charge=15,time=1.05,rest=1.2,wait=5,near=2.6,far=10,share=2,dmg=2.4,push=2,throw=true,sound='growl'},

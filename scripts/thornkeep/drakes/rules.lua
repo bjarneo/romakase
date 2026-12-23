@@ -66,7 +66,7 @@ return function(kit)
       check('the four places around '..id,front and behind and side and head,('%s %s %s %s'):format(tostring(front),tostring(behind),tostring(side),tostring(head)))
       check('the flights of '..id,two and three)
     end
-    for id,hp in pairs{bog_drake=210,squall_drake=260,marsh_wyvern=170,white_elder=760,eldorm=1500} do check('the health of '..id,C[id].hp==hp) end
+    for id,hp in pairs{bog_drake=210,squall_drake=260,marsh_wyvern=170,white_elder=1150,eldorm=1900} do check('the health of '..id,C[id].hp==hp) end
     check('the days of the great dragon',C.eldorm.boss.days==5 and C.white_elder.boss.days==3 and #C.eldorm.phases==2)
     for id,v in pairs{drake=84,frost_drake=88,squall_drake=92} do
       local q=X.mounts[C[id].ride]

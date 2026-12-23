@@ -23,6 +23,13 @@ function G.shove(e,dx,dy,far)
   if not e.shove then flung[#flung+1]=e end
   e.shove,e.shoveX,e.shoveY=far,dx/l,dy/l
 end
+-- The last clear place on the line of a leap.
+local function stopAt(m,x,y)
+  local dx,dy=x-m.x,y-m.y
+  local n=math.ceil(sqrt(dx*dx+dy*dy)*8)
+  for k=1,n do if not World.clear(m.x+dx*k/n,m.y+dy*k/n,m.r,m.boat) then return m.x+dx*(k-1)/n,m.y+dy*(k-1)/n end end
+  return x,y
+end
 local function stepShoves(dt)
   for i=#flung,1,-1 do
     local e=flung[i]
@@ -800,10 +807,12 @@ local function strafe(m,deed,dt)
   blow(m,deed)
 end
 -- A target that stands beside or behind the creature at the end of its rest gets a blow to that side at once.
+-- A pack can start one deed for a creature that has no list of its own.
 local function flank(m,t)
-  if m.turns or t.dead or t==G.hero and t.shade then return end
+  local rows=m.deeds or m.def.deeds
+  if not rows or m.turns or t.dead or t==G.hero and t.shade then return end
   local d=dist(m,t)
-  for _,row in ipairs(m.deeds or m.def.deeds) do
+  for _,row in ipairs(rows) do
     if row.turn and row.id~=m.lastDeed and can(m,row,t,d) then G.startDeed(m,row,t,d) return end
   end
 end
@@ -859,6 +868,8 @@ function G.stepDeed(m,dt)
       local l=max(.01,sqrt(a*a+b*b))
       local short=min(l,q.r*.45,.4+(m.def.body or .1))
       local x,y=perch(m,q.x+a/l*short,q.y+b/l*short)
+      -- A small body does not leap through the corner of a wall. It lands in front of the wall.
+      if row.leap and m.r<.5 and World.clear(m.x,m.y,m.r,m.boat) then x,y=stopAt(m,x or m.x,y or m.y) end
       deed.from={x=m.x,y=m.y,z=m.z,tx=x or m.x,ty=y or m.y,t=deed.t}
       deed.from.tz=World.z(deed.from.tx,deed.from.ty)
       q.track=nil

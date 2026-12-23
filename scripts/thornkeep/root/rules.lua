@@ -211,6 +211,8 @@ return function(kit)
     local bot=function()
       t=t+step cd=cd-step
       h.stun,h.root,h.max,h.hp=0,0,1e6,1e6
+      -- The circle of his steps and the pushes must not carry him out of the hall, because the foe then goes to rest.
+      if (h.x-nid.x)^2+(h.y-nid.y)^2>(nid.r-1)^2 then put(G.place(nid.x+5,nid.y+5,.3)) end
       local dx,dy,near=m.x-h.x,m.y-h.y
       local d=sqrt(dx*dx+dy*dy)
       if cd<=0 then
@@ -411,7 +413,11 @@ return function(kit)
         local k=NK.near(m,h.x,h.y,'asleep')
         if k then local x,y=NK.place(m,k) local a2,b2=G.place(x+.7,y+.7,.3) put(a2,b2) face(x,y) G.hurt(m,34,h,IRON)
         elseif jars>0 and S.count()<4 then for j=1,8 do if not S.full(j) then S.fill(j,true) jars=jars-1 break end end
-        else local x,y=G.place(m.x+4,m.y+4,.3) put(x,y) face(m.x,m.y) G.hurt(m,34,h,IRON) end
+        else
+          -- He stands on the side of the barrels, because the serpent follows him and drinks only there.
+          local out=(m.x-v.cx)^2+(m.y-v.cy)^2>49
+          local x,y=G.place(m.x+(out and m.x>v.cx and -4 or 4),m.y+(out and m.y>v.cy and -4 or 4),.3) put(x,y) face(m.x,m.y) G.hurt(m,34,h,IRON)
+        end
       end
     end
     check('the fight with the serpent ends in round '..round,m.dead,S.alive(m)..' heads '..m.hp..' '..S.count()) took[#took+1]=floor(t)

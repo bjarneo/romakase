@@ -956,6 +956,7 @@ P.late={
 {name="Post 1 of the race",x0=679,x1=681,y0=138,y1=140},
 {name="Post 2 of the race",x0=682,x1=684,y0=161,y1=163},
 {name="Post 3 of the race",x0=648,x1=650,y0=164,y1=166},
+{name="Post 4 of the race",x0=642,x1=644,y0=140,y1=142},
 {name="The lair of a winged tiger 1",x0=700,x1=708,y0=77,y1=85},
 {name="The lair of a winged tiger 2",x0=678,x1=686,y0=205,y1=213},
 {name="The nest of the red cliffs",x0=678,x1=688,y0=49,y1=59},
@@ -1108,7 +1109,7 @@ P.links={
 {179,944,302,235},
 }
 P.longhunt={arenas={hrym={x=95.5,y=151.5},queen={fires={{188,420},{196,412},{202,419},{195,426}},x=195.5,y=419.5},scree={x=269.5,y=74.5}},posts={drowned_queen={202,426},hrym={102,158},old_scree={276,81},thunder_ox={431,365}},shore={{sx=429.5,sy=375.5,x=429.5,y=365.5},{sx=339.5,sy=380.5,x=349.5,y=380.5},{sx=353.5,sy=471.5,x=353.5,y=461.5},{sx=393.5,sy=435.5,x=386.5,y=428.5},{sx=312.5,sy=463.5,x=312.5,y=453.5},{sx=420.5,sy=417.5,x=410.5,y=417.5}},spots={aska_red={{484,59},{469,19},{468,68},{485,35}},glasstail={{451,221},{356,231},{395,335},{342,297}},greywhisker={{190,350},{112,407},{152,267},{77,337}},hoarback={{69,144},{153,58},{112,77}},lampwing={{40,430},{86,476},{88,453},{73,488}},mother_murk={{288,348},{148,448},{196,336},{298,448}},old_bramble={{206,186},{294,199},{277,322},{211,296}},old_skrik={{439,354},{338,458},{326,376},{322,397}},old_soot={{335,110},{429,144},{349,59},{356,121}},pearlback={{441,466},{480,470},{458,443},{468,483}},slagtooth={{336,51},{296,121},{214,174},{214,69}},thornhorn={{26,41},{63,18},{46,21}}}}
-P.norse={chief={x=36,y=670},finds={{act="read",key="barrow",x=202,y=234},{act="read",key="yard1",x=228,y=279},{act="read",key="yard2",x=234,y=418},{act="read",key="yard3",x=66,y=288},{act="bell",key="bell1",x=282,y=89},{act="read",key="pass1",x=279,y=104},{act="bell",key="bell2",x=193,y=132},{act="read",key="pass2",x=191,y=121},{act="read",key="hall",x=194,y=109},{act="read",key="vault",x=97,y=102},{act="read",key="weald",x=132,y=358},{act="read",key="fen",x=264,y=349}},giants={{x=185,y=105},{x=107,y=96}},lakes={{deep={128,364},shore={133,365},turn={133,374},x=127,y=364},{deep={264,342},shore={267,346},turn={267,355},x=263,y=342}},passes={{bell={282,89},x=283.5,y=94.5},{bell={193,132},x=196.5,y=127.5}},smith={anvil={271,116},x=270,y=116},watch={{276.5,107.5},{275.5,111.5},{274.5,115.5}},yards={{x=228,y=279},{x=234,y=418},{x=66,y=288}}}
+P.norse={chief={x=51,y=674},finds={{act="read",key="barrow",x=202,y=234},{act="read",key="yard1",x=228,y=279},{act="read",key="yard2",x=234,y=418},{act="read",key="yard3",x=66,y=288},{act="bell",key="bell1",x=282,y=89},{act="read",key="pass1",x=279,y=104},{act="bell",key="bell2",x=193,y=132},{act="read",key="pass2",x=191,y=121},{act="read",key="hall",x=194,y=109},{act="read",key="vault",x=97,y=102},{act="read",key="weald",x=132,y=358},{act="read",key="fen",x=264,y=349}},giants={{x=185,y=105},{x=107,y=96}},lakes={{deep={128,364},shore={133,365},turn={133,374},x=127,y=364},{deep={264,342},shore={267,346},turn={267,355},x=263,y=342}},passes={{bell={282,89},x=283.5,y=94.5},{bell={193,132},x=196.5,y=127.5}},smith={anvil={271,116},x=270,y=116},watch={{276.5,107.5},{275.5,111.5},{274.5,115.5}},yards={{x=228,y=279},{x=234,y=418},{x=66,y=288}}}
 P.people={
 {look="warden",name="Isolde Thorne",role="warden",title="the Warden",town=1,x=262.5,y=239.5},
 {look="noble",name="Nils Garrow",roam=2,role="noble",title="of the court",town=1,x=264.5,y=240.5},
@@ -1411,7 +1412,7 @@ P.people={
 {look="harbour_master",name="Harro Cask",role="harbour",title="harbour master",x=588.5,y=70.5},
 }
 P.pier={413,399}
-P.plains={camp={x=663.5,y=151.8},foal={x=641.5,y=173.5},pool={r=1.15,x=546,y=239},posts={{x=680.5,y=140.2},{x=683.5,y=163.2},{x=649.5,y=166.2}},queen={x=639.5,y=93.5},stones={{key="trader",x=549.5,y=240.5},{key="knight",x=543.5,y=237.5},{key="thief",x=547.5,y=245.5}},tigers={{x=704.5,y=81.5},{x=682.5,y=209.5}}}
+P.plains={camp={x=663.5,y=151.8},foal={x=641.5,y=173.5},pool={r=1.15,x=546,y=239},posts={{x=680.5,y=140.2},{x=683.5,y=163.2},{x=649.5,y=166.2},{x=643.5,y=142.2}},queen={x=639.5,y=93.5},stones={{key="trader",x=549.5,y=240.5},{key="knight",x=543.5,y=237.5},{key="thief",x=547.5,y=245.5}},tigers={{x=704.5,y=81.5},{x=682.5,y=209.5}}}
 P.props={
 {s="watchtower",x=648,y=440},
 {s="ranchgate_x",x=653,y=434},
@@ -4258,9 +4259,9 @@ P.spawns={
 {k="draugr",n=1,r=1,t=300,x=24,y=587},
 {k="draugr",n=1,r=1,t=300,x=28,y=608},
 {k="draugr",n=1,r=1,t=300,x=15,y=675},
-{k="draugr",n=1,r=1,t=300,x=28,y=672},
+{k="draugr",n=1,r=1,t=300,x=32,y=649},
 {k="draugr",n=1,r=1,t=300,x=36,y=690},
-{k="draugr_chief",n=1,r=1,t=900,x=36,y=670},
+{k="draugr_chief",n=1,r=1,t=900,x=51,y=674},
 {k="draugr",n=1,on="night",r=1,t=420,x=222,y=277},
 {k="draugr",n=1,on="night",r=1,t=420,x=228,y=411},
 {k="draugr",n=1,on="night",r=1,t=420,x=233,y=414},
@@ -4359,8 +4360,8 @@ P.spawns={
 {k="centaur_foal",n=1,on="plains_pim",r=3,t=20,x=664,y=153},
 {k="centaur_foal",n=1,on="plains_lost",r=1,t=20,x=641,y=173},
 {k="hyena",n=3,on="plains_lost",r=2,t=200,x=645,y=174},
-{k="centaur_spear",n=2,on="plains_out",r=2,t=320,x=637,y=136},
-{k="centaur_bow",n=1,on="plains_out",r=2,t=320,x=638,y=137},
+{k="centaur_spear",n=2,on="plains_out",r=2,t=320,x=637,y=135},
+{k="centaur_bow",n=1,on="plains_out",r=2,t=320,x=638,y=136},
 {k="centaur_spear",n=2,on="plains_out",r=2,t=320,x=693,y=130},
 {k="centaur_bow",n=1,on="plains_out",r=2,t=320,x=694,y=131},
 {k="centaur_spear",n=2,on="plains_out",r=2,t=320,x=689,y=172},

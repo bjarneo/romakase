@@ -284,10 +284,23 @@ function S.game(G,C)
     if asleep>0 then m.root=max(m.root or 0,.15) end
     return false
   end
+  -- A head that sleeps lies some tiles before the body. A blow, a shot and a pet reach it there.
+  local function limbs(m,x,y)
+    local a,b,r=m.x,m.y,m.edge or .26
+    local best=sqrt((a-x)^2+(b-y)^2)-r
+    for i=1,S.HEADS do
+      if N.state(m,i)=='asleep' then
+        local u,v=N.bed(m,i)
+        local d=sqrt((u-x)^2+(v-y)^2)-.7
+        if d<best then best,a,b,r=d,u,v,.7 end
+      end
+    end
+    return a,b,r
+  end
   -- Moments ----------------------------------------------------------------------------------------------------
   G.on('spawn',function(m)
     if m.mob~='eight_serpent' then return end
-    m.pool,m.naps={},{}
+    m.pool,m.naps,m.limbs={},{},limbs
     for i=1,S.HEADS do m.pool[i]=PART end
     N.start(m,S.HEADS)
     if not m.spawner then return end

@@ -14,7 +14,7 @@ M.live=nil                     -- The bull that lives now.
 
 local charge={id='charge',act='scrape',form='line',r=12,half=.75,charge=12.5,time=1.45,rest=.8,wait=5,near=2.6,far=12,dmg=2.5,push=2.4,throw=true,sound='greek_scrape',share=2.4}
 function M.data(X,kit)
-  kit.mob('minotaur','The Minotaur',1000,24,38,14,2.7,1.5,2.6,12,520,'foe',{size=5,body=.55,view=30,voice='minotaur',sounds='greek',gear=1,gifts=1,xp=560,
+  kit.mob('minotaur','The Minotaur',1000,52,82,14,2.7,1.5,2.6,12,520,'foe',{size=5,body=.55,view=30,voice='minotaur',sounds='greek',gear=1,gifts=1,xp=560,
     boss={days=3,title='He knows each corner, and he hears each step',away='The maze stays silent for %s of play.',again='Someone hears hooves below The Sunken Court again.'}})
   X.creatures.minotaur.deeds={charge,
     {id='gore',act='gore',form='cone',r=2.5,half=.7,time=.95,rest=.7,wait=6,far=2.6,dmg=1.9,push=1.8,throw=true},

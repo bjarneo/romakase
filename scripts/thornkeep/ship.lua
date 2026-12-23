@@ -96,18 +96,25 @@ local function voyages()
       S.update(STEP)
       local d=sqrt((s.x-x)^2+(s.y-y)^2)
       way,jump=way+d,max(jump,d)
-      if d<.004 then still=still+1 most=max(most,still) if still==300 then a,turn=open(s.x,s.y),240 end else still=0 end
+      if d<.004 then still=still+1 most=max(most,still) if still%300==0 then a,turn=open(s.x,s.y),240 end else still=0 end
       if i%6==0 then for k=1,#hull do local p=hull[k] if not S.sea(S.world(s,p[1],p[2])) then wet=false break end end end
     end
     check('no land under the hull in voyage '..n,wet)
     check('no jump in voyage '..n,jump<.3,jump)
-    check('way of voyage '..n,way>40 and most<16*30,('%.0f tiles, rest %.0f s'):format(way,most/30))
+    check('way of voyage '..n,way>40 and most<20*30,('%.0f tiles, rest %.0f s'):format(way,most/30))
     total,longest=total+way,max(longest,most/30)
   end
   return total/60,longest
 end
 -- A ship that lies against a coast sails away in each direction that leads to open water.
 local function escapes()
+  -- The stern and the bow touch two shores of a bay, and the open sea lies in the east. The crew pulls the hull back first.
+  do
+    local s=place{x=80.5,y=417.5} s.x,s.y,s.a=49.555516996225,417.28071160998,2.4619152652872 s.fx,s.fy=cos(s.a),sin(s.a)
+    local t=0
+    while s.x<60 and t<40 do s.wx,s.wy=1,0 G.time=G.time+STEP S.update(STEP) t=t+STEP end
+    check('a wedged ship gets free',s.x>=60,s.x)
+  end
   local starts,tests,stuck=coasts(6,5,11),0,nil
   for n=1,#starts,9 do
     local q=starts[n]

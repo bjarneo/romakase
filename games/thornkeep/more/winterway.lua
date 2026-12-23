@@ -81,11 +81,11 @@ function P.data(X,kit)
   end
   people('silk_drone','Silk Drone',60,6,12,2,4,1,1.5,8,16,'silk',{size=2,webwalk=true,sheds={'slime',0xb8c84a},xp=20,drops={{'silk',1,2,.6}}})
   people('silk_blade','Silk Blade',130,9,17,5,4.3,1.05,1.7,8,40,'silk',{size=2,webwalk=true,sheds={'slime',0xb8c84a},gear=.16,xp=44,drops={{'silk',2,4}}})
-  people('silk_matron','Silk Matron',260,16,27,8,3.5,1.35,2.2,10,320,'silk',{size=4,body=.62,webwalk=true,sheds={'slime',0xb02c40},gear=.8,gifts=1,xp=190,drops={{'silk',8,12},{'ruby',1,1,.5}},
+  people('silk_matron','Silk Matron',460,55,89,8,3.5,1.35,2.2,10,320,'silk',{size=4,body=.62,webwalk=true,sheds={'slime',0xb02c40},gear=.8,gifts=1,xp=190,drops={{'silk',8,12},{'ruby',1,1,.5}},
     phases={.5,words={[2]='The Silk Matron tears the red cloth from her shoulders.'}},boss={days=3,title='Queen of The Silk Camp',away='The Silk Camp has no queen. The snake people take the road.'}})
   people('coil_spear','Coil Spear',140,10,18,5,3.4,1.2,2.1,8,36,'coil',{size=2,sheds={'slime',0x5ac86a},gear=.14,xp=44,drops={{'coil_fang',1,1,.3},{'scale',1,2,.5}}})
   people('coil_seer','Coil Seer',110,8,15,3,3.1,1.7,6.5,8,44,'coil',{size=2,shot='bolt_venom',sheds={'slime',0x5ac86a},gear=.14,xp=46,drops={{'coil_fang',1,1,.3},{'moonbell',1,2,.4}}})
-  people('coil_mother','Coil Mother',300,15,26,8,3,1.4,2.3,10,340,'coil',{size=4,body=.62,sheds={'slime',0x7ac8f0},gear=.8,gifts=1,xp=200,drops={{'coil_fang',2,3},{'sapphire',1,1,.5}},
+  people('coil_mother','Coil Mother',770,50,85,8,3,1.4,2.3,10,340,'coil',{size=4,body=.62,sheds={'slime',0x7ac8f0},gear=.8,gifts=1,xp=200,drops={{'coil_fang',2,3},{'sapphire',1,1,.5}},
     phases={.5,words={[2]='The Coil Mother rises to her full height.'}},boss={days=3,title='Queen of The Coil Camp',away='The Coil Camp has no queen. The spider people take the road.'}})
   -- The Deep Eye and the four spirits. Each one has one clear rule, and beasts.lua holds it.
   mob('deep_eye','Deep Eye',150,10,17,6,1.7,1.5,1.8,9,0,'foe',{size=3,sheds={'slime',0xb070ff},xp=60,drops={{'deep_lens',1,1}},

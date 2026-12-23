@@ -43,7 +43,7 @@ function A.data(X,kit)
   C.orc_rider.deeds={{id='spear',act='charge',form='line',r=9,half=.6,charge=14,time=1.05,rest=1.1,wait=6,near=2.5,far=9,share=1.6,dmg=2.4,push=1.8,throw=true,sound='growl'},
     {id='sweep',act='sweep',form='cone',r=2.5,half=.9,time=1,rest=.6,wait=5,far=2.4,cut=2,shape=false,dmg=1.8,push=.7},
     {id='tusks',act='heavy',form='circle',from='ahead',r=1.3,time=1.1,rest=.7,wait=7,far=2.3,dmg=2.1,push=1}}
-  mob('pale_knight','The Pale Knight',560,19,32,14,4.7,1.3,2.2,11,240,'foe',{size=3,dead=true,fire=2,gear=1,gifts=1,xp=170,voice='ghost',pitch=.7,step='hoof',joust=true,phases={.5},
+  mob('pale_knight','The Pale Knight',890,60,100,14,4.7,1.3,2.2,11,240,'foe',{size=3,dead=true,fire=2,gear=1,gifts=1,xp=170,voice='ghost',pitch=.7,step='hoof',joust=true,phases={.5},
     boss={days=4,title='Rider of the Blight',away='No hoofs ring over the Blight for %s of play.',again='The Pale Knight rides again.'},light={120,235,190,54},drops={{'bonedust',3,6},{'emberbloom',2,5}}})
   -- opens is the phase that begins with this deed.
   C.pale_knight.deeds={{id='lance',act='charge',form='line',r=12,half=.65,kind='shadow',charge=17,time=1.2,rest=1.4,wait=5,near=3,far=12,share=2.4,dmg=2.3,push=2.2,throw=true,sound='growl'},

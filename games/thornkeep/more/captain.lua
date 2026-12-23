@@ -450,7 +450,7 @@ function P.data(X,kit)
   mob('pirate_gunner','Pirate Gunner',66,7,13,4,2.8,1.5,1.5,9.5,36,'foe',{folk=true,drops={{'lead_shot',4,10},{'tricorn',1,1,.14},{'pirate_sash',1,1,.1}},gear=.12,carries={'hand_cannon','cutlass'},xp=24})
   mob('pirate_bosun','Pirate Bosun',210,12,21,8,2.9,1.35,2,9,90,'foe',{folk=true,drops={{'pirate_sash',1,1},{'lead_shot',5,12,.5},{'heal_potion',1,2,.5}},gear=.7,carries={'boarding_axe','cutlass'},xp=62})
   mob('pirate_lookout','Lookout',40,5,10,2,3.7,.9,1.4,10,18,'foe',{folk=true,drops={{'pirate_sash',1,1,.1},{'bandage',1,2,.4}},gear=.06,xp=13})
-  mob('orla_marr','Red Orla Marr',620,17,29,11,4,1,1.75,12,340,'foe',{folk=true,drops={{'pearl',1,2},{'ruby',1,1}},gear=1,gifts=2,xp=520,phases={.66,.3,sound='captain_laugh'},boss={days=100000,title='Captain of the Black Gull'},carries={'hand_cannon','cutlass'}})
+  mob('orla_marr','Red Orla Marr',1140,63,108,11,4,1,1.75,12,340,'foe',{folk=true,drops={{'pearl',1,2},{'ruby',1,1}},gear=1,gifts=2,xp=520,phases={.66,.3,sound='captain_laugh'},boss={days=100000,title='Captain of the Black Gull'},carries={'hand_cannon','cutlass'}})
   -- A cook who hides his bones is still a foe: a guard of a chest, long dead.
   mob('dead_mate','The Dead Mate',190,13,23,6,2.8,1.2,1.7,7,0,'foe',{dead=true,drops={{'bonedust',3,6}},xp=70})
 

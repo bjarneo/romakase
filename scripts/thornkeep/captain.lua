@@ -479,7 +479,7 @@ function P.test(kit)
   for _,p in ipairs{{474.8,459},{474.9,455},{475,451.5},{478.5,452.5},{477,446},{475,441.4},{474.9,434}} do h.x,h.y=p[1],p[2] run(1.2) end
   local calm=true for _,m in ipairs(C.camp.mobs) do if m.side~='calm' or m.awake or m.target then calm=false end end
   check('the camp is calm',calm and h.hp==h.max)
-  local talker=C.camp.mobs[1] h.x,h.y=talker.x-.2,talker.y+1 check('a talk at the fire',focus('captain_talk')) M.do_.captain_talk(G.focus) check('the words of a pirate',talker.words)
+  local talker=C.camp.mobs[1] h.x,h.y=talker.x-.2,talker.y+1 local f=focus('captain_talk') check('a talk at the fire',f) M.do_.captain_talk(f) check('the words of a pirate',f.mob.words)
   check('the dice',focus('captain_dice',470.6,452.2))
   -- The camp works: a deckhand carries goods over the pier.
   local hauler for _,m in ipairs(C.camp.mobs) do if m.post.haul then hauler=m end end
@@ -522,7 +522,7 @@ function P.test(kit)
   -- The fight. Her crew falls first, then she climbs, calls three deckhands and lights the barrel.
   local function duel(o) s,m=board(o) S.aboard(s,h,.6,.2) check('she speaks before the fight',wait(2,function() return m.introT end) and not m.target) check('the fight starts',wait(6,function() return m.target==h or m.deed or m.wind end,0,0,heal)) for _,q in ipairs(s.crew) do if q~=m then G.hurt(q,1e6,h,{pure=true}) end end run(.2) return s,m end
   duel()
-  check('the captain is a boss',m.boss and m.max==620)
+  check('the captain is a boss',m.boss and m.max==1140)
   G.hurt(m,m.hp-m.max*.6,h,{pure=true})
   check('three deckhands come down',wait(1,function() local n=0 for _,q in ipairs(G.mobs) do if q.mob=='pirate_deckhand' and q.ship==s and not q.dead then n=n+1 end end return n==3 end,0,0,heal))
   check('they land on the deck',wait(4,function() for _,q in ipairs(G.mobs) do if q.mob=='pirate_deckhand' and (q.air or 0)>0 then return false end end return true end,0,0,heal))
@@ -601,7 +601,7 @@ function P.test(kit)
   local b=r.boats[1] f=focus('captain_join',b.land[1]-1,b.land[2]) check('a seat in the boat',f) M.do_.captain_join(f) check('the hero sits',h.hold=='sit' and C.rider==b)
   check('the hero comes to the cove',wait(90,function() return not C.raiding() end) and C.last=='followed' and far(h,476,438)<8 and World.clear(h.x,h.y,.26) and not h.hold,('%.1f %.1f %s'):format(h.x,h.y,tostring(C.last))) run(1) check('the camp does not count the hats',C.masked() and C.camp and C.camp.mobs[1].side=='calm')
   -- Late: the hero sits down when the pirates already run, and nobody stays behind on a seat.
-  start(396,404,{mask=true}) C.raid() r=C.raiding() check('the pirates turn back',wait(120,function() return r.stage=='leave' end,0,0,heal)) wait(4,function() return false end,0,0,heal)
+  start(396,404,{mask=true}) C.raid() r=C.raiding() check('the pirates turn back',wait(120,function() return r.stage=='leave' end,0,0,heal)) wait(1,function() return false end,0,0,heal)
   b=r.boats[1].state=='beach' and r.boats[1] or r.boats[2] f=focus('captain_join',b.land[1]-1,b.land[2]) check('a late seat',f) M.do_.captain_join(f)
   check('the last boat takes the hero along',wait(40,function() return not C.raiding() end,0,0,heal) and C.last=='followed' and not h.hold and not C.rider,('%s %s'):format(tostring(C.last),tostring(h.hold)))
   -- The hero gets up again, and an empty boat takes nobody along.
@@ -629,7 +629,7 @@ function P.test(kit)
   s,m=board() S.leave(h) h.x,h.y=G.place(475,452) run(.2) S.hurt(s,1e6,h) run(14)
   check('the captain swims ashore',m.dead and not m.killed and not C.orla and not h.flags.captain_won and not (h.bosses.orla_marr and h.bosses.orla_marr.n>0)) check('the berth is empty',not C.gull())
   h.x,h.y=G.place(420,460) run(1) h.x,h.y=G.place(475,466) run(1) check('the berth stays empty',C.camp and not C.gull())
-  h.x,h.y=G.place(420,460) run(1) h.play=h.play+2.1*G.DAYTIME h.x,h.y=G.place(475,466) run(1) check('the Black Gull is back',C.gull() and C.orla and C.orla.hp==620)
+  h.x,h.y=G.place(420,460) run(1) h.play=h.play+2.1*G.DAYTIME h.x,h.y=G.place(475,466) run(1) check('the Black Gull is back',C.gull() and C.orla and C.orla.hp==1140)
   -- A barrel and a fire do not sink the prize.
   s,m=board() m.awake=true s.hp=50 C.barrel(m) C.keg.t=.2 heal() run(1) check('the barrel leaves the hull afloat',not C.keg and not s.sunk and s.hp>0,s.hp) heal() m.side='foe' s.burn=1 G.hurt(m,1e5,h) check('the fire ends with the fight',m.yields and s.burn==0)
 

@@ -32,7 +32,7 @@ function N.game(G,kit,P)
     {'Cass Merrow','sailor',sailors,'We saw the smoke stop from the sea. I turned the ship around for this.','Cass Merrow of the south coast'},
     {'Jinny','pirate_deckhand_2',sailors,'Come in! The floor is firm. I am not used to that.',woman=true,act='dance',at={-1.7,.9}},
     {'Keld','pirate_deckhand',sailors,'I danced on three ships, and two of them sank.',act='dance',at={.3,2}},
-    {'Mirth Osier','reed_woman_3',reeds,'At home we dance until the drum sleeps. This drum does not sleep.','Mirth Osier of Reedholm',woman=true,act='dance1',at={1.9,.4}},
+    {'Junia Osier','reed_woman_3',reeds,'At home we dance until the drum sleeps. This drum does not sleep.','Junia Osier of Reedholm',woman=true,act='dance1',at={1.9,.4}},
     {'Nesta','ashkai_singer',reeds,'Four beats for the reeds, and four for you.',woman=true,act='drum',at={-1,-2.4}}}
   -- The captives of The Chain Works in the order of works.lua.
   for i,line in ipairs{'No chain. I looked at my hands all morning.','They kept a plate for me for two years. It was still warm, they say.','I sit at a table. I sat on a floor for two years.',

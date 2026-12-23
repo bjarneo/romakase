@@ -95,7 +95,7 @@ function A.data(X,kit)
     kit.make(r[1],1,r[7],r[8],r[9],r[10])
   end
   for id,o in pairs(older) do for k,v in pairs(o) do X.items[id][k]=v end end
-  X.items.bandage.text='Closes a wound and restores health over a short time.'
+  X.items.bandage.text='Closes a wound and restores health after a short time. A hard blow of a lord during the work halves what it heals.'
   for id,o in pairs(creatures) do for k,v in pairs(o) do X.creatures[id][k]=v end end
   for role,l in pairs(shops) do
     local shop=X.shops[role]

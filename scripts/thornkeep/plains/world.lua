@@ -60,9 +60,9 @@ return function(kit)
     kit.spawn('centaur_spear',cx-2,cy+6,1,{r=2,t=60,on='plains_camp'})
     kit.spawn('centaur_spear',cx+5,cy-3,1,{r=2,t=60,on='plains_camp'})
     kit.spawn('centaur_foal',cx+1,cy+3,1,{r=3,t=20,on='plains_pim'})
-    -- The three posts of the race: north-east, south-east and south-west. The tiles around a post stay free.
+    -- The four posts of the race: north-east, south-east, south-west and north-west. The tiles around a post stay free.
     mark.posts={}
-    for i,q in ipairs{{cx+17,cy-11,'herdpost'},{cx+20,cy+12,'herdpost2'},{cx-14,cy+15,'herdpost3'}} do
+    for i,q in ipairs{{cx+17,cy-11,'herdpost'},{cx+20,cy+12,'herdpost2'},{cx-14,cy+15,'herdpost3'},{cx-20,cy-9,'herdpost4'}} do
       local x,y=spot(q[1],q[2],2,walk,6)
       kit.late('Post '..i..' of the race',x-1,y-1,x+1,y+1)
       kit.put(x,y,q[3]) kit.keepout[at(x,y)]=2

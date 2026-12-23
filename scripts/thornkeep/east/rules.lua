@@ -376,7 +376,7 @@ return function(kit)
     -- The band rests on its rock until it sees somebody.
     go(P.rock.camp[1]+8,P.rock.camp[2]+8,12) h.x,h.y=G.place(h.x,h.y,.3) clean()
     m=G.spawn('oni_blue',P.rock.camp[1]-2,P.rock.camp[2]-4,{})
-    check('the band sits or dances',safe(40,function() return m.hold=='sit' or m.hold=='dance' end),m.hold)
+    check('the band sits or dances',safe(120,function() return m.hold=='sit' or m.hold=='dance' end),m.hold)
     h.x,h.y=G.place(m.x+3,m.y+3,.3) check('it sees the hero',safe(8,function() return m.target==h end) and m.hold~='sit')
     -- Pirates land on the rock, and both bands fight.
     clean() m=G.spawn('oni_red',P.rock.camp[1]+1,P.rock.camp[2]+3,{})

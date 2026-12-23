@@ -13,8 +13,8 @@ local function part(name) return require('more.plains.'..name) end
 
 function A.defs(D,kit)
   local T,solid=kit.thing,kit.solid
-  -- The three posts of the race, and the jars and the hides of the camp.
-  T('herdpost',solid{tall=true}) T('herdpost2',solid{tall=true}) T('herdpost3',solid{tall=true})
+  -- The four posts of the race, and the jars and the hides of the camp.
+  T('herdpost',solid{tall=true}) T('herdpost2',solid{tall=true}) T('herdpost3',solid{tall=true}) T('herdpost4',solid{tall=true})
   T('herdjars',solid{v=2}) T('herdskins',solid{tall=true})
   -- The altar of the Still Garden is a bowl of water with a snake of bronze around its foot.
   T('stillbowl',solid{light={190,240,190,70},use='altar'})

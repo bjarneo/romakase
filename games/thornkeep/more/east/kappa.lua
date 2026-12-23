@@ -235,7 +235,7 @@ function R.game(g)
     if h.bandage then bound=h.bandage
     elseif bound>0 then
       if bound<.1 and C.flag 'bones' and not h.shade then
-        G.heal((16+h.skills.healing*.55+h.stat.wit*.1)*.6)
+        G.heal(G.binding()*.6)
         h.bleed,h.root=nil,0
         G.burst(h.x,h.y,h.z+16,8,150,230,170,1)
       end

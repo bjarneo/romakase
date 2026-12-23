@@ -113,24 +113,24 @@ function P.data(X,kit)
   X.traits[#X.traits+1]={'breathproof','A breath hurts you %d%% less','c8f09a'}
 
   -- The breath of each wyrm has a mark. Its other blows have marks too, and a rest after each blow gives the hero his turn.
-  mob('rime_wyrm','Rime Wyrm',760,20,34,12,3.7,1.5,2.5,11,300,'foe',{size=5,body=.5,cold=4,voice='wyrm',gear=1,gifts=2,xp=290,drops={{'wyrm_scale',3,5},{'frost_ore',3,6},{'meat',3,6}},
+  mob('rime_wyrm','Rime Wyrm',760,41,69,12,3.7,1.5,2.5,11,300,'foe',{size=5,body=.5,cold=4,voice='wyrm',gear=1,gifts=2,xp=290,drops={{'wyrm_scale',3,5},{'frost_ore',3,6},{'meat',3,6}},
     boss={days=2,title='The Cold below the Snow',lair=true},
     deeds={{id='breath',act='breath',form='line',r=9,half=.85,kind='frost',mouth={2.4,16},time=1.5,rest=1.3,wait=7,near=1.6,far=9,dmg=1.5,share=1.5,hit={slow=3},sound='breath'},
       {id='bite',act='bite',form='circle',from='ahead',r=1.4,kind='frost',time=1.1,rest=1,wait=4,far=3,dmg=1.6,push=.6},
       {id='lash',act='sweep',form='circle',r=3.2,time=1.5,rest=1.1,wait=8,far=2.6,dmg=1.5,push=2.2,throw=true},
       {id='shards',act='heavy',form='circle',from='target',r=1.15,n=5,spread=2.2,each=.14,kind='frost',time=1.35,rest=1.1,wait=10,near=2.4,far=9,below=.7,dmg=1.3}}})
-  mob('blind_wyrm','Blind Wyrm',340,15,26,8,4.2,1.3,2.4,0,120,'foe',{size=5,body=.5,buried=true,voice='wyrm',pitch=1.25,gear=.6,gifts=1,xp=130,drops={{'wyrm_scale',1,2},{'meat',3,6},{'pearl',1,1,.3}},
+  mob('blind_wyrm','Blind Wyrm',850,60,102,8,4.2,1.3,2.4,0,120,'foe',{size=5,body=.5,buried=true,voice='wyrm',pitch=1.25,gear=.6,gifts=1,xp=130,drops={{'wyrm_scale',1,2},{'meat',3,6},{'pearl',1,1,.3}},
     boss={days=1,title='The Ear below the Sand',lair=true},
     deeds={{id='bite',act='bite',form='circle',from='ahead',r=1.35,time=1.1,rest=.9,wait=4,far=2.9,dmg=1.7,push=.8},
       {id='thrash',act='sweep',form='circle',r=3,time=1.35,rest=1.1,wait=7,far=2.6,dmg=1.5,push=2,throw=true},
       {id='maw',act='heavy',form='line',r=5,half=.7,time=1.15,rest=1.1,wait=6,near=1.8,far=5.4,dmg=1.6,push=1}}})
-  mob('gloam_wyrm','Gloam Wyrm',820,20,34,12,3.8,1.5,2.5,11,340,'foe',{size=5,body=.5,poison=6,voice='wyrm',pitch=.92,gear=1,gifts=2,xp=295,drops={{'wyrm_scale',3,5},{'gloam_shard',1,3,.6},{'sapphire',1,2,.5}},
+  mob('gloam_wyrm','Gloam Wyrm',1110,65,110,12,3.8,1.5,2.5,11,340,'foe',{size=5,body=.5,poison=6,voice='wyrm',pitch=.92,gear=1,gifts=2,xp=295,drops={{'wyrm_scale',3,5},{'gloam_shard',1,3,.6},{'sapphire',1,2,.5}},
     boss={days=2,title='The Dark that Eats Lamps',lair=true},
     deeds={{id='breath',act='breath',form='cone',r=7.4,half=.44,kind='venom',mouth={2.4,16},time=1.65,rest=1.3,wait=8,near=1.4,far=8,dmg=1.3,share=1.4,hit={poison=7},sound='breath'},
       {id='bite',act='bite',form='circle',from='ahead',r=1.4,kind='venom',time=1.1,rest=1,wait=4,far=3,dmg=1.5,hit={poison=6}},
       {id='stars',act='roar',form='circle',from='target',r=1.25,n=5,spread=2.4,each=.15,kind='shadow',time=1.55,rest=1.1,wait=9,near=2,far=9,dmg=1.4},
       {id='lash',act='sweep',form='circle',r=3.2,kind='shadow',time=1.5,rest=1.1,wait=8,far=2.6,dmg=1.4,push=2}}})
-  mob('orm','Orm the Elder',1600,42,62,20,4.1,1.5,2.7,14,900,'foe',{size=6,body=.6,voice='elder',tune='wyrm_fight',gear=1,gifts=3,xp=640,drops={{'wyrm_scale',9,12},{'skysilver_ore',4,7},{'ruby',1,2}},
+  mob('orm','Orm the Elder',1600,95,140,20,4.1,1.5,2.7,14,900,'foe',{size=6,body=.6,voice='elder',tune='wyrm_fight',gear=1,gifts=3,xp=640,drops={{'wyrm_scale',9,12},{'skysilver_ore',4,7},{'ruby',1,2}},
     boss={days=3,title='The Ring below the Snow',lair=true},phases={.66,.33,words={[2]='Orm strikes the floor. He looks for a place to lie, and you stand in it.',[3]='Orm strikes the roof. The hall falls in.'}},
     deeds={{id='bite',act='bite',form='circle',from='ahead',r=1.6,time=1.2,rest=.8,wait=4,far=3.4,dmg=1.5,push=1},
       {id='breath',act='breath',form='cone',r=8.6,half=.4,kind='venom',mouth={3,20},time=1.75,rest=1,wait=9,near=1.8,far=9.5,dmg=1.5,hit={poison=4},sound='breath'},

@@ -189,6 +189,8 @@ function U.open(name,arg)
   if not make[name] then return end
   local w=make[name](arg)
   if not w then return end
+  -- All packs have put their pages into the journal here.
+  if name=='menu' then local rows=w.rows w.rows=function(a,t) local l=rows(a,t) return t==6 and U.journal(l) or l end end
   w.name,w.tab,w.sel,w.scroll=name,w.tab or 1,w.sel or 1,0
   U.stack[#U.stack+1]=w
   G.sound('select')
@@ -354,17 +356,38 @@ local function goalLines()
   if h.story==1 then return 'Speak with the Warden in the hall of Rowanmere.' elseif h.story==2 then return n>=5 and 'Return to the Warden with the five seals.' or 'Recover the seals from the five lords. You hold '..n..' of 5.' elseif h.story==3 then return 'Enter Thornkeep in the Blight and end the Hollow King. He holds the sixth seal.' end
   return 'The realm is free. Walk where you like.'
 end
--- One row in the journal for each boss that the hero knows, the weakest first.
+-- One row in the journal for each boss that the hero knows, the ones that wait first, and then the weakest first.
 local function foes(l)
   local h,ids=G.hero,{}
   for id in pairs(h.bosses) do local c=X.creatures[id] if c and c.boss then ids[#ids+1]=id end end
   if #ids==0 then return end
-  table.sort(ids,function(a,b) a,b=X.creatures[a],X.creatures[b] return a.xp<b.xp or a.xp==b.xp and a.id<b.id end)
+  -- A foe that still waits comes before a foe that fell.
+  local function won(id) return h.bosses[id].n>0 and 1 or 0 end
+  table.sort(ids,function(a,b) local p,q=won(a),won(b) if p~=q then return p<q end a,b=X.creatures[a],X.creatures[b] return a.xp<b.xp or a.xp==b.xp and a.id<b.id end)
   l[#l+1]={text='Great foes',head=true}
   for _,id in ipairs(ids) do
     local n=h.bosses[id].n
     l[#l+1]={text=X.creatures[id].boss.name or X.creatures[id].name,right=n==0 and 'not beaten' or n==1 and 'beaten once' or 'beaten '..n..' times',rc=n>0 and green or red,foe=id}
   end
+end
+-- The journal in groups: the way of the hero and his jobs, then a page for each land, then his life, then the great foes. Each pack adds the
+-- page of its land in front of the rumours, so the groups come from the whole list. A short list needs no groups.
+function U.journal(l)
+  local own,lands,life={},{},{}
+  local rest
+  for i,r in ipairs(l) do
+    if r.head then rest=i break end
+    local q=(r.goal or r.quest) and own or (r.beasts or r.rumour or r.deeds or r.log) and life or lands
+    -- Only the names of the groups are gold.
+    if q==lands then r.c=white end
+    q[#q+1]=r
+  end
+  if #lands==0 then return l end
+  local all={}
+  local function group(name,q) if name then all[#all+1]={text=name,head=true} end for _,r in ipairs(q) do all[#all+1]=r end end
+  group(nil,own) group('Tales of the lands',lands) group('Your days',life)
+  for i=rest or #l+1,#l do all[#all+1]=l[i] end
+  return all
 end
 local function foeLines(id)
   local c,b=X.creatures[id],G.hero.bosses[id]
@@ -513,11 +536,11 @@ make.slot=function(slot)
 end
 make.help=function()
   local pages={
-    {'Move and fight',{'Move with the D-pad or the stick. {a} acts: it strikes a foe, talks, opens, chops, mines and gathers.','Hold {a} to keep fighting or working. {b} rolls away from a blow. {l2} sneaks, and a strike from hiding hurts more.','{x} casts the ready spell and {l1} changes it. {y} uses the quick item and {r1} changes it. {r2} calls your steed, and {r2} again lets you get off.'}},
-    {'Arms and wounds',{'The gold lines of a weapon or a shield tell what it can do. An axe breaks armour, a toothed blade makes a deep wound, and a spear hurts a foe that runs at you twice as much.','A drop beside a bar means that a wound bleeds. A broken shield means that armour is lost. A block keeps wounds and poison away, and a bandage closes your own wound.','Stars above a head mean that a foe is stunned or blind. Thorns hold its feet, and a skull means that it runs away in fear.','Each lord carries a weapon that nobody can make. It stays with you when you die.'}},
+    {'Move and fight',{'Move with the D-pad or the stick. {a} acts: it strikes a foe, talks, opens, chops, mines and gathers.','Hold {a} to keep fighting or working. {b} rolls away from a blow. {l2} sneaks, and a strike from hiding hurts more. {a} makes a bow while you sneak and no foe is near.','{x} casts the ready spell and {l1} changes it. {y} uses the quick item and {r1} changes it. {r2} calls your steed, and {r2} again lets you get off.'}},
+    {'Arms and wounds',{'The gold lines of a weapon or a shield tell what it can do. An axe breaks armour, a toothed blade makes a deep wound, and a spear hurts a foe that runs at you twice as much.','A drop beside a bar means that a wound bleeds. A broken shield means that armour is lost. A block keeps wounds and poison away, and a bandage closes your own wound. A hard blow of a lord halves what it heals, so step back first.','Stars above a head mean that a foe is stunned or blind. Thorns hold its feet, and a skull means that it runs away in fear.','Each lord carries a weapon that nobody can make. It stays with you when you die.'}},
     {'Armour',{'The page Worn of the menu shows each place for your gear. Press {y} there to change a piece.','A small diamond beside a name stands for one magic mark. The colour of the name tells the same.','Two pieces of one set give a small bonus, and four pieces give the full one. The text of a piece shows the next bonus.','A beast that carries you can wear armour too. It often keeps you in the saddle.','A piece in poor condition still helps. A worn-out piece does little, so visit a smith.'}},
     {'Clothes and dyes',{'Cloth has a use too. A Mage Coat holds mana, a Tunic hides you, and a Fine Robe makes a trader friendly. The gold lines of an item tell what it does.','Brew a pot of dye from herbs at a cauldron. A weaver in a town puts it on your gear, and gives one piece the look of another.','Press {l2} on the page Worn to save two outfits. {r2} on that page changes your clothes at once.'}},
-    {'Heavy blows',{'A mark on the ground shows where a blow lands. It fills until the blow. Walk out of it, or roll with {b} at the last moment.','A creature rests after a heavy blow. Strike it then.','Stand in front of a wall when a beast charges, and step aside. The wall stuns the beast.','Briars, silk and the drowned can hold your feet. A roll frees them, and a rider can leave the saddle.'}},
+    {'Heavy blows',{'A mark on the ground shows where a blow lands. It fills until the blow. Walk out of it, or roll with {b} at the last moment.','A creature rests after a heavy blow. Strike it then.','The colour of a name tells the danger. An orange foe takes half of your health with one blow, and a violet foe takes almost all of it.','Stand in front of a wall when a beast charges, and step aside. The wall stuns the beast.','Briars, silk and the drowned can hold your feet. A roll frees them, and a rider can leave the saddle.'}},
     {'Grow',{'There are no levels. Each skill rises when you use it, from the anvil to the bow.','All skills share one limit. Set a skill to fade when you want room for another.','Trainers in shops teach the first 30 points. Hard tasks teach more than easy ones.'}},
     {'Live in the realm',{'Mine ore, fell trees, gather herbs and cook what you catch. Make goods at forges, benches, cauldrons and fires.','Notice boards pay for hunts, goods and letters. A deed raises your own house on open ground.','A thorn arch, a steed and a good pair of boots all lead to the same places.'}},
     {'Beasts and steeds',{'A beast that is almost beaten kneels. Press {a} beside it to tame it. Each try makes it more sure of you, and the twelfth never fails. Hold {a} to strike on.','Pets fight beside you and share 3 places. A beast that can carry you is a steed. It needs no place, and it does not fight.','{r2} calls your steed on land and in caves. {b} is a gallop. The first blow after a run hurts half as much again.','A hard blow throws you from the saddle. A steed that falls rests for one day, and your sleep counts.'}},
@@ -1021,9 +1044,10 @@ make.map=function()
   local zoom=under and 3 or 1
   local cx,cy
   if under then local _,sx,sy=levelMap() cx,cy=(h.x-sx)-(h.y-sy)+SLOT,((h.x-sx)+(h.y-sy))/2 else cx,cy=(h.x-h.y)/2+MX,(h.x+h.y)/4 end
-  local cave,none=World.level(h.x,h.y),World.nomap(h.x,h.y)
+  local cave,depth=World.level(h.x,h.y)
+  local none=World.nomap(h.x,h.y)
   local lairs=under and {} or M.lairs()
-  local title=fit(under and G.where..(cave and #cave.levels>1 and ', level '..G.level..' of '..#cave.levels or '') or 'The realm of Norn',U.w-90)
+  local title=fit(under and G.where..(cave and #cave.levels>1 and ', level '..depth..' of '..#cave.levels or '') or 'The realm of Norn',U.w-90)
   return {press=function(b)
       if b=='x' or b=='y' then if under then zoom=zoom==2 and 3 or 2 else zoom=zoom==1 and 2 or zoom==2 and .5 or 1 end G.sound('move')
       elseif b=='b' or b=='back' or b=='start' or b=='a' then U.close() end
@@ -1237,6 +1261,11 @@ local function wounds(t,x,y)
   if t.bleed then icon('i_bleed',x,y,.6) x=x+9 end
   if t.sunder then icon('i_sunder',x,y,.6) text(t.sunderWord,x+6,y-5,'d8e0f0') end
 end
+-- The colour of the name of a foe that is too strong for this hero.
+local function perilTone(m,normal)
+  local n=m and m.side~='calm' and G.peril(m) or 0
+  return n==2 and 'dca0ff' or n==1 and 'ffb84a' or normal
+end
 local function bossBar()
   local c=crown
   local dt=max(0,min(.1,G.time-c.at))
@@ -1309,7 +1338,7 @@ local function bossBar()
   gem(-half-7,y+5,10,c.tone) gem(half+7,y+5,10,c.tone)
   if (a>=1 or not m) and duck<.3 then
     local k=e.def.phases and 21 or 24
-    F.label(c.name,2,k+2,'120a10',F.gilt,nil,w*2,1.25) F.label(c.name,0,k,'ffdb87',F.gilt,nil,w*2,1.25)
+    F.label(c.name,2,k+2,'120a10',F.gilt,nil,w*2,1.25) F.label(c.name,0,k,perilTone(m,'ffdb87'),F.gilt,nil,w*2,1.25)
     if c.title then F.label(c.title,1.5,y+31.5,'120a10',nil,nil,w*2,.86) F.label(c.title,0,y+30,'f0dcc0',nil,nil,w*2,.86) end
   end
   g.pop()
@@ -1357,7 +1386,7 @@ function U.hud()
     local w=13+floor((t.broad or 0)*8)
     bar(floor(x)-w,floor(y),w*2,2,t.hp/t.max,'c93027')
     wounds(t,floor(x)+w+7,floor(y)+1)
-    text(t.name,x,y-11,t.metal and t.metal.hex or 'ff9582','c')
+    text(t.name,x,y-11,t.metal and t.metal.hex or perilTone(t,'ff9582'),'c')
   end
   U.beastSigns(at)
   bossBar()

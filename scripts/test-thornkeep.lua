@@ -1,11 +1,14 @@
 -- Test the rules of Norn without a window. Run from the repository root:
 --   luajit scripts/test-thornkeep.lua           All parts. Each part is a process of its own, and 6 of them run at the same time.
 --   luajit scripts/test-thornkeep.lua giants    One part: base, limits, a name in blocks below, or the name of a content pack with a test
+--   TK_SEED=7 luajit scripts/test-thornkeep.lua giants    The same with other numbers of chance. A check must not fail with any seed.
 package.path='games/thornkeep/?.lua;'..package.path
 local part=...
+local other=tonumber(os.getenv 'TK_SEED' or '')
+if other then local seed=math.randomseed math.randomseed=function(n) seed((n or 0)+other*7919) end end
 local packs=dofile('scripts/thornkeep/packs.lua')
 -- The tests of the figures and the marks need the most time. Each one is a file in scripts/thornkeep/rules, and a part of its own.
-local blocks={'worker','people','crawlers','dragons','arms','marks','moves','beasts','plates','pace'}
+local blocks={'worker','people','crawlers','dragons','arms','marks','moves','beasts','plates','pace','fair'}
 if not part then
   -- A script that loads this file without the name of a part must not start all parts again in each part.
   assert(not os.getenv 'THORNKEEP_PART','A part of the rules test cannot start all parts. Give the name of a part.')
@@ -751,16 +754,24 @@ do
     local a,b=hit(id,{}),hit(id,{crit=true})
     check('a critical hit on '..id..' draws more',a>=4 and b>=a*2,a..' '..b)
   end
-  local n,m=hit('orc',{crit=true})
-  local red,away=0,0
-  for _,p in ipairs(G.particles) do if p.r>p.g*3 then red=red+1 end away=away+p.vx end
-  check('an orc bleeds red',red==n) check('the pieces fly away from the blow',away/n>1,away/n)
+  -- One hit has only a few pieces, so the middle of their way comes from 12 hits.
+  local all,away=0,0
+  for _=1,12 do clean() hit('orc',{crit=true}) for _,p in ipairs(G.particles) do all,away=all+1,away+p.vx end end
+  clean() local n,m=hit('orc',{crit=true})
+  local red=0
+  for _,p in ipairs(G.particles) do if p.r>p.g*3 then red=red+1 end end
+  check('an orc bleeds red',red==n) check('the pieces fly away from the blow',away/all>1,away/all)
+  -- Each piece has its own time in the air, so the count takes the most that lie there at one time.
   local down=0
   clean()
-  for _=1,40 do G.update(1/60,0,0) end
-  for _,p in ipairs(G.particles) do if p.down>0 then down=down+1 check('a piece lies on the ground',math.abs(p.z-World.z(p.x,p.y))<6 and p.vx==0) end end
+  for i=1,80 do
+    G.update(1/60,0,0)
+    local lie=0
+    for _,p in ipairs(G.particles) do if p.down>0 then lie=lie+1 if i==40 then check('a piece lies on the ground',math.abs(p.z-World.z(p.x,p.y))<6 and p.vx==0) end end end
+    down=math.max(down,lie)
+  end
   check('pieces land',down>5,down)
-  for _=1,180 do G.update(1/60,0,0) end check('the pieces go away',#G.particles==0,#G.particles)
+  for _=1,140 do G.update(1/60,0,0) end check('the pieces go away',#G.particles==0,#G.particles)
   G.burst(h.x,h.y,h.z,12,255,255,255) check('a plain spark has no form',count()==0 and #G.particles==12)
   G.particles={} m=G.spawn('orc',h.x+2,h.y) G.kill(m,h) check('the fall draws more',count()>=14,count())
   -- A wound that bleeds has the kind of the body.
@@ -891,6 +902,7 @@ do
   big.x,big.y=ox+2.36,oy
   check('aim at the edge',G.aim(1.6)==big and G.aim(1.2)~=big)
   -- 60 seconds with a large body in each cave and in 4 towns. It never stands in a wall, and it comes to the hero.
+  -- A block that a pack puts on the map below the body is no fault. The body leaves it in 0.3 seconds.
   math.randomseed(5)
   local places={}
   for _,d in ipairs(P.dungeons) do for l,v in ipairs(d.levels) do places[#places+1]={d.name..' '..l,v.ux+1,v.uy+1} end end
@@ -906,7 +918,7 @@ do
       for _=1,60 do a,b=p[2]+math.random(-14,14)+.5,p[3]+math.random(-14,14)+.5 if World.clear(a,b,.26) then break end end
       if World.clear(a,b,.26) then h.x,h.y=a,b end
       a,b=h.x,h.y
-      for _=1,150 do h.x,h.y,h.hp,h.shade,m.hp=a,b,h.max,nil,m.max G.update(1/30,0,0) if not World.clear(m.x,m.y,m.r) then wall=wall+1 end end
+      for _=1,150 do h.x,h.y,h.hp,h.shade,m.hp=a,b,h.max,nil,m.max G.update(1/30,0,0) if not World.clear(m.x,m.y,m.r) and (m.trapped or 0)>.3 then wall=wall+1 end end
       ways=ways+1 if G.gap(m,h)<1.5 then near=near+1 end
     end
     check('a body of 1.2 has room in '..p[1],start==1.2 and m.r==1.2)
@@ -977,7 +989,8 @@ do
   -- The prize of a great foe is safe: a lich does not raise its body, and the body stays during a journey.
   m=G.spawn('dragon',h.x+2,h.y,{spawner={k='dragon',lord=true,alive=1,t=1}}) G.hurt(m,1e6,h,{pure=true}) G.hurt(G.spawn('orc',h.x+1,h.y),1e6,h,{pure=true})
   check('two bodies',#G.bodies==2) m=G.spawn('lich',h.x+3,h.y,{target=h,alert=60}) m.ability=0
-  for _=1,600 do h.hp,h.shade,m.hp=1e5,nil,m.max G.update(1/30,0,0) end
+  -- Chance decides when it does that. After the orc, it has 15 seconds more for the body of the dragon.
+  local late=2400 for k=1,2400 do h.hp,h.shade,m.hp=1e5,nil,m.max G.update(1/30,0,0) if late==2400 and #G.bodies<2 then late=k+450 end if k>=late then break end end
   check('a lich raises the orc and not the boss',#G.bodies==1 and G.bodies[1].prize=='dragon' and #G.bodies[1].items>0,#G.bodies)
   G.hurt(G.spawn('orc',h.x+1,h.y),1e6,h,{pure=true}) G.travel(P.towns[2].x,P.towns[2].y+4,true)
   check('the prize stays during a journey',#G.bodies==1 and G.bodies[1].prize=='dragon') clean() h.hp=h.max
@@ -1003,7 +1016,7 @@ do
   local function stand(seconds,shoot) for i=1,seconds*30 do h.x,h.y,h.hp,h.shade=hx,hy,1e5,nil if shoot and i%30==0 then G.hurt(m,20,h,{pure=true}) end G.update(1/30,0,0) end end
   m=G.spawn('trial',ox+6,oy) m.hx,m.hy,m.target,m.alert,m.r,m.force=ox+6,oy,h,60,1.2,nil m.hp=150
   stand(4,true) check('it tries to reach the hero',not m.homeT and m.target==h and G.dist(m,h)<4.6,G.dist(m,h))
-  stand(6,true) local hp=m.hp check('it turns away from a hero out of reach',m.homeT and not m.target)
+  for _=1,14 do if not m.homeT then m.hp=150 stand(1,true) end end local hp=m.hp check('it turns away from a hero out of reach',m.homeT and not m.target)
   stand(5) check('it heals at home',m.hp>hp+60 and G.dist(m,{x=m.hx,y=m.hy})<1.2,m.hp-hp)
   hx,hy=m.x+m.edge+.8,m.y m.hp=150 stand(1) check('it fights when the hero is in reach',not m.homeT and m.target==h)
   -- The hero leaves his place. After 4 seconds the foe hunts him again.
@@ -1050,9 +1063,11 @@ do
     local i=World.at(math.floor(m.x),math.floor(m.y))
     check('champion '..id..' lives',m.x==m.x and (m.boat or World.clear(m.x,m.y,math.min(m.r,.26))),('%.2f,%.2f beside the thing %d, the creature before was %s'):format(m.x,m.y,World.thing[i],tostring(former)))
     former=id
+    -- One that has died or gone home in these 8 seconds makes room for another.
+    if m.dead or m.gone then m=G.spawn(id,h.x+2,h.y) G.crown(m,3) end
     local n,fame=h.champions,h.fame G.hurt(m,1e6,h,{pure=true}) b=G.bodies[#G.bodies]
     local good for _,it in ipairs(b.items) do if it.q and it.q>0 then good=true end end
-    check('the loot of champion '..id,h.champions==n+1 and h.fame>fame+9 and good and b.t==600)
+    check('the loot of champion '..id,h.champions==n+1 and h.fame>fame+9 and good and b.t==600,('%d of %d, %d fame, a good thing %s'):format(h.champions-n,1,h.fame-fame,tostring(good)))
   end end
   -- The deeds of a champion: the ring heats up first, shots follow a draw, and a leap ends before the hero.
   local told=0 G.on('champion',function() told=told+1 end)

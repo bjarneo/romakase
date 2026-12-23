@@ -279,7 +279,7 @@ function R.data(X,kit)
     if R.ring(h.x,h.y)==0 then C.once('bell_quiet','A clear note. Nothing near you minds it.') end
     return true
   end
-  kit.mob('three_troll','Three-Headed Troll',1100,25,38,14,2.4,2.1,2.9,11,420,'foe',{size=5,body=1,xp=420,folk=true,troll=true,dark=true,voice='three_troll',step='step_giant',tune='norse_troll',light={255,206,158,92},gear=1,gifts=3,
+  kit.mob('three_troll','Three-Headed Troll',1100,66,99,14,2.4,2.1,2.9,11,420,'foe',{size=5,body=1,xp=420,folk=true,troll=true,dark=true,voice='three_troll',step='step_giant',tune='norse_troll',light={255,206,158,92},gear=1,gifts=3,
     boss={days=2,title='three heads and one belly',name='The Old Three',away='The pass stays quiet for %s of play.'},phases={.55,words={[2]='Three voices agree for the first time. They are angry.'}},
     carries={'greataxe','warhammer','greathelm'},drops={{'ruby',1,2,.6},{'silver_ore',3,8}},update=R.update,harm=R.harm,deeds={
       {id='shout',act='shout',form='cone',r=5.2,half=.75,kind='wind',time=1.45,rest=.8,wait=4,far=5.2,dmg=.9,push=2.6,throw=true,hit=shoutHit,can=by(1)},

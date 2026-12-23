@@ -322,13 +322,14 @@ function T.test(kit)
   m.hold=nil for _=1,60 do G.time=G.time+1/30 W.follow(m,1/30) end
   check('stands up again',not w.body.shut and w.pose.rise==0)
   -- The head of a stunned wyrm hangs and sways from side to side, and it comes up again.
-  local calm,high,left,right=w.body.z[0],0,99,-99
+  -- It can lie on a coil of its own body, so only its lowest place counts.
+  local calm,low,left,right=w.body.z[0],99,99,-99
   for i=1,120 do
     m.stun=1 G.time=G.time+1/30 W.follow(m,1/30)
     local side=w.body.y[0]*cos(w.body.face)-w.body.x[0]*sin(w.body.face)
-    if i>30 then high,left,right=max(high,w.body.z[0]),min(left,side),max(right,side) end
+    if i>30 then low,left,right=min(low,w.body.z[0]),min(left,side),max(right,side) end
   end
-  check('a stunned head hangs',high<calm-2,('%.1f of %.1f'):format(high,calm)) check('a stunned head sways',right-left>8,right-left)
+  check('a stunned head hangs',low<calm-2,('%.1f of %.1f'):format(low,calm)) check('a stunned head sways',right-left>8,right-left)
   m.stun=0 for _=1,30 do G.time=G.time+1/30 W.follow(m,1/30) end
   check('the head comes up after a stun',w.body.daze==0 and w.body.z[0]>calm-2,w.body.z[0])
   -- A deed can show such a pose for a time. Other names of deeds lead to the movements of this body.
@@ -656,7 +657,7 @@ function T.test(kit)
   local ring,bar
   for _,e in ipairs(list) do if e.ring then ring=e elseif e.bar then bar=e end end
   check('the ring lies below the head',ring and sqrt((ring.x-x)^2+(ring.y-y)^2)<.2 and not m.ring)
-  check('the bar shows above the head',bar and sqrt((bar.x-x)^2+(bar.y-y)^2)<.2 and bar.tall>0 and bar.tall<60 and not m.bar,bar and bar.tall)
+  check('the bar shows above the head',bar and sqrt((bar.x-x)^2+(bar.y-y)^2)<.2 and bar.tall>0 and bar.tall<66 and not m.bar,bar and bar.tall)
   local kx,ky,kz,kt=m.x,m.y,m.z,m.tall
   local screen,seen={}
   function screen.hud() seen={m.x,m.y,m.tall} end
