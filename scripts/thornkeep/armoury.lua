@@ -172,7 +172,7 @@ function T.test(kit)
         maxStam=math.floor(50+(base+(s.grace or 0))*.7),nimble=d.nimble,fireproof=d.fireproof,sum=s}
     end
     local new={} for _,d in ipairs(all) do new[d.id]=true end
-    local by={} for id,d in pairs(X.items) do if d.slot and not new[id] and d.slot~='steed' then by[d.slot]=by[d.slot] or {} table.insert(by[d.slot],id) end end
+    local by={} for id,d in pairs(X.items) do if d.slot and not new[id] and not X.setOf[id] and d.slot~='steed' then by[d.slot]=by[d.slot] or {} table.insert(by[d.slot],id) end end
     for _,l in pairs(by) do table.sort(l) end
     start()
     for k=1,400 do
@@ -420,7 +420,7 @@ function T.test(kit)
   -- The new gear stays near the old one: the armour of the strongest pieces, and no more than 15 percent less damage.
   do
     local new={} for _,d in ipairs(all) do new[d.id]=true end
-    local function strongest(old,ward) local ar=0 for _,s in ipairs(X.slots) do if not s.apart then local best=0 for id,d in pairs(X.items) do if d.slot==s.id and (d.ar or d.kind=='jewel') and not (old and new[id]) then
+    local function strongest(old,ward) local ar=0 for _,s in ipairs(X.slots) do if not s.apart then local best=0 for id,d in pairs(X.items) do if d.slot==s.id and (d.ar or d.kind=='jewel') and not (old and (new[id] or X.setOf[id])) then
       local v=d.ar and G.armour(G.item(id,1,{mat=d.metal and 'frost' or nil,q=not d.named and 2 or nil})) or 0 if ward and not d.named then v=v+(s.small and math.floor(X.mark.ward[4]/2) or X.mark.ward[4]) end best=max(best,v) end end ar=ar+best end end return ar end
     local function part(ar) return 46/(46+ar*1.6) end
     for _,ward in ipairs{false,true} do local a,b=strongest(true,ward),strongest(false,ward) local k=part(b)/part(a) check('at most 15 percent less damage',k<.95 and k>=.85,k) end

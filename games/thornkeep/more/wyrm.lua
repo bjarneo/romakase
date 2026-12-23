@@ -1544,6 +1544,8 @@ local function burrow(w,m,dt)
         if w.up.fn then w.up.fn(m,w.x,w.y) end
       elseif w.broke and w.pitch<0 and w.z<=.8 then
         w.z,w.pitch,w.phase,w.s,w.high=0,0,'slide',0,true
+        -- The head falls on a tree or a boulder and breaks it.
+        if not World.free(w.x,w.y) then World.trample(w.x,w.y,k*.7,function(x,y) dust(x,y,12,1.8,60,.3*k) end) end
         dust(w.x,w.y,16,2.2,40,.35*k) quake(w,.5) crash(w,'fallbig')
         break
       end
@@ -1609,16 +1611,18 @@ local function read(w,m,dt)
   stance(b,p)
   p.rise=raised
 end
--- The places of the links in the world, for the rules of the later parts.
+-- The places of the links in the world, for the rules. x0 to y1 is the ground that the body covers.
 local function share(w)
   local b,l,k=w.body,w.links,w.k/32
   local shown=false
+  local x0,y0,x1,y1=1e9,1e9,-1e9,-1e9
   for i=0,N do
     local X,Y=b.x[i]*k,b.y[i]*k
-    l[i*3],l[i*3+1],l[i*3+2]=w.x+X+Y,w.y+X-Y,b.s[i]>0 and b.z[i]*w.k*UP/TILE or -DEEP*w.k
-    if b.s[i]>0 then shown=true end
+    local x,y=w.x+X+Y,w.y+X-Y
+    l[i*3],l[i*3+1],l[i*3+2]=x,y,b.s[i]>0 and b.z[i]*w.k*UP/TILE or -DEEP*w.k
+    if b.s[i]>0 then shown,x0,y0,x1,y1=true,min(x0,x),min(y0,y),max(x1,x),max(y1,y) end
   end
-  w.shown=shown
+  w.shown,w.x0,w.y0,w.x1,w.y1=shown,x0-w.wide,y0-w.wide,x1+w.wide,y1+w.wide
 end
 -- The name, the ring and the bar show at the head, or at the hole while the head is below the ground.
 -- Their place follows slowly, so a bite does not shake them.
@@ -1749,6 +1753,66 @@ local function fall(w,dt)
   pierce(w)
 end
 
+-- Solid links -----------------------------------------------------------------------------------------
+-- Nobody walks through a wyrm. A link moves a person out of the body, and the person slides along it. World.move does this step,
+-- so it ends at each wall. When a person is between a link and a wall, the body lets him through after a moment.
+local HEAD=15              -- A person walks below a part that is this high above the ground, in pixels.
+local TIGHT,SLIP=.3,.9     -- The seconds until the body lets a person through, and the seconds to leave it.
+local function press(m,w,e,dt)
+  local r=e.r or .26
+  if e.x<w.x0-r or e.x>w.x1+r or e.y<w.y0-r or e.y>w.y1+r then return end
+  local l,k=w.links,w.k/TILE
+  local deep,nx,ny=.02,nil,nil
+  for i=0,N do
+    local a=i*3
+    local thick=girth(w.o,i)*k
+    if l[a+2]>-2 and l[a+2]-thick*UP<HEAD then
+      local px,py=l[a],l[a+1]
+      if i<N and l[a+5]>-2 then
+        local dx,dy=l[a+3]-px,l[a+4]-py
+        local u=max(0,min(1,((e.x-px)*dx+(e.y-py)*dy)/max(1e-6,dx*dx+dy*dy)))
+        px,py=px+dx*u,py+dy*u
+      end
+      local dx,dy=e.x-px,e.y-py
+      local d=sqrt(dx*dx+dy*dy)
+      if thick+r*.75-d>deep then
+        deep=thick+r*.75-d
+        if d>.01 then nx,ny=dx/d,dy/d else nx,ny=-(e.fx or 1),-(e.fy or 0) end
+      end
+    end
+  end
+  if not nx then e.wedged=nil return end
+  if (e.passes or 0)>G.time then return end
+  -- A step is short, so it cannot pass through a wall.
+  local left,x,y=min(deep,max(.1,16*dt)),e.x,e.y
+  while left>0 do
+    local q=min(.2,left)
+    left=left-q
+    World.move(e,nx*q,ny*q,r)
+  end
+  e.z=World.z(e.x,e.y)
+  -- Something behind the person stops him.
+  if deep>.12 and (e.x-x)*nx+(e.y-y)*ny<.02 then
+    e.wedged=(e.wedged or 0)+dt
+    if e.wedged>TIGHT then e.wedged,e.passes=nil,G.time+SLIP end
+  else e.wedged=nil end
+end
+-- The hero, his pets and all small creatures on the ground feel the body.
+local function solid(m,dt)
+  local w,h=m.wyrm,G.hero
+  if m.under or m.pet then return end
+  if not (h.shade or h.boat or h.air or h.fling) and h.hp>0 then
+    -- The body gives way while a mark of this wyrm lies below the hero or close to him. No body holds him in a mark or moves him into one.
+    local held=false
+    for i=1,#G.zones do local q=G.zones[i] if q.source==m and G.inMark(q,h.x,h.y,.9) then held=true end end
+    if held then h.passes=max(h.passes or 0,G.time+.5) else press(m,w,h,dt) end
+  end
+  for i=1,#G.mobs do
+    local q=G.mobs[i]
+    if not (q.wyrm or q.dead or q.boat or q.air or q.jump) and q.r<.5 and (q.lift or 0)<=0 and not (q.deed and q.deed.from) then press(m,w,q,dt) end
+  end
+end
+
 -- Helpers -----------------------------------------------------------------------------------------------
 -- Lead a wyrm onto a circle around x,y with the radius r in tiles. It runs around until its body lies on the circle, and holds there.
 -- A second call with another radius or another middle changes the ring, and the body slides along. W.free ends it.
@@ -1798,6 +1862,8 @@ function W.dig(m,x,y,o)
   end
   return true
 end
+-- Put the whole body below the ground at once, for a wyrm that waits there. W.burst brings it up.
+function W.bury(m) if m.wyrm then m.under=true bury(m.wyrm,m) end end
 -- Come out of the ground at x,y. A wyrm above the ground digs there first.
 -- o: time of the tremble before it, dx and dy for the direction, fn(m,x,y) when the head breaks the ground,
 -- warn(m,x,y,time) when the tremble starts. time is the time until the head comes, so a pack can put a mark there.
@@ -1832,6 +1898,23 @@ function W.near(m,x,y)
   end
   if not link then return end
   return link,sqrt(best),bx,by,W.girth(m,at)
+end
+-- The part that a blow from x,y in the direction fx,fy meets, with the results of W.near. Inside a ring, the blow meets the link in front.
+-- The weak place wins when it is in front and in reach. reach is the greatest distance to the edge of the body, in tiles.
+function W.aim(m,x,y,fx,fy,reach)
+  local link,d,a,b,r=W.near(m,x,y)
+  local l=m.links
+  if not (link and l) then return link,d,a,b,r end
+  local s=m.wyrm.body.soft
+  if s and l[s*3+2]>-2 then
+    local u,v=l[s*3]-x,l[s*3+1]-y
+    local far,q=sqrt(u*u+v*v),W.girth(m,s)
+    if far-q-.26<=reach and u*fx+v*fy>.25*far then return s,far,l[s*3],l[s*3+1],q end
+  end
+  local i,_,u,v,q=W.near(m,x+fx*.8,y+fy*.8)
+  local far=sqrt((u-x)^2+(v-y)^2)
+  if far-q-.26<=reach then return i,far,u,v,q end
+  return link,d,a,b,r
 end
 -- The radius of the body at a link, in tiles.
 function W.girth(m,i) local w=m.wyrm return w and girth(w.o,i)*w.k/TILE or m.r or .3 end
@@ -2124,7 +2207,7 @@ function P.game(game,kit)
   local D=require 'defs'
   soilOf,floorOf={},{field='earth',mire='earth',planks='earth',dock='water',waterpool='water',frost='snow',lavapool='ash'}
   for name,i in pairs(D.t) do soilOf[i]=kinds[name] end
-  for i,name in ipairs(D.floors) do floorOf[i]=floorOf[name] end
+  for i,name in ipairs(D.floors) do floorOf[i]=floorOf[name] or D.soils and D.soils[name] end
   G.wyrm=W
   W.follow=follow
   -- The ground is whole again in a new game.
@@ -2151,7 +2234,7 @@ function P.game(game,kit)
   -- The body on the ground keeps the figure of the creature, and the figure leads to the links.
   G.on('kill',function(m) local w=m.wyrm if w and m.figure then w.dead=0 m.figure.wyrm=w end end)
   G.on('update',function(dt)
-    for i=1,#G.mobs do local m=G.mobs[i] if m.wyrm then follow(m,dt) end end
+    for i=1,#G.mobs do local m=G.mobs[i] if m.wyrm then follow(m,dt) solid(m,dt) end end
     for i=1,#G.bodies do
       local q=G.bodies[i]
       local w=q.figure and q.figure.wyrm
@@ -2263,7 +2346,7 @@ function P.cast(add)
   add('blind_wyrm','wyrm',{head='blind',c=0xc08a68,c2=0x9a6650,c3=0xe0b088,belly=0xe8c8a4,lip=0xb04a50,glow=0xffd080,skin='ring',back='none',tilt=-.32,neck=1,thick=7.4,k=1.2})
   add('gloam_wyrm','wyrm',{c=0x2e2654,c2=0x1c1736,belly=0x4c3a80,spike=0x8a6ad8,horn=0x6a58a0,eye=0xf07aff,glow=0xc070ff,stars={0xf2f4ff,0xb48aff,0x8ae4ff},lamp={140,120,255,44},back='star',tail='star',k=1.25})
   -- The great ones.
-  add('orm','wyrm',{c=0x4a6a4e,c2=0x34503e,belly=0xf4d480,band=0xb8923c,spike=0xd8ccb0,eye=0xffb02a,glow=0xb8f04a,crown=true,broken=true,beard=0xb8b098,tail='blade',big=1.08,k=1.6})
+  add('orm','wyrm',{c=0x4a6a4e,c2=0x34503e,belly=0xf4d480,band=0xb8923c,spike=0xd8ccb0,eye=0xffb02a,glow=0xb8f04a,crown=true,broken=true,beard=0xb8b098,tail='blade',big=1.08,k=1.76})
   add('fafnir','wyrm',{c=0x565e74,c2=0x3c4056,belly=0xc88a2c,spike=0xe0ac3c,horn=0xf1e6c8,helm=0xd89a2c,trim=0xffe48a,gold=0xffc83c,eye=0x9aff4a,glow=0x9aff4a,legs='short',claw=0x2c2620,taper=.5,thick=7.6,k=1.35})
   add('nidhogg','wyrm',{c=0x3a343c,c2=0x262028,belly=0x7a2e36,band=0x7a2e36,spike=0xcabfa0,horn=0xcabfa0,eye=0xd8ff4a,glow=0xd8ff4a,back='thorn',ram=true,chew=0xe8dcb8,tail='blade',k=1.4})
   -- The water and the east.

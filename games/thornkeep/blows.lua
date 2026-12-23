@@ -74,8 +74,8 @@ function G.unmark(q) if q.age<0 and not q.from and not q.spent then q.out=true e
 local binds={thorns=1,silk=2,water=3,frost=4}
 local function victim(q,e)
   local s=q.source
-  -- A blow on the ground does not reach a body in the air.
-  if e.dead or q.kind=='slam' and G.aloft(e) then return false end
+  -- A blow on the ground does not reach a body in the air. No blow reaches a wyrm below the ground.
+  if e.dead or e.under or q.kind=='slam' and G.aloft(e) then return false end
   if not s then return true end
   if s==G.hero then return e~=s and not e.pet and not e.npc and e.side~='ally' and (threat(e) or e==G.target) end
   -- The dead have no enemies, but a rock that is in the air still knows them.
@@ -85,11 +85,28 @@ local function victim(q,e)
   s.dead=dead
   return foe
 end
--- Hurt one body with a mark, then do what the kind of the mark does. dx,dy is the direction of a push.
-local function strike(q,e,dx,dy)
+-- Return the place where a mark meets a body, and nil outside. A wyrm takes the blow with its weak link, or with the link closest to the middle.
+-- from and to limit the place along a line.
+local function meets(q,e,pad,from,to)
+  local l=e.links
+  local best,x,y,link=1e9
+  for i=0,l and 16 or 0 do
+    local a,b,r=e.x,e.y,pad
+    if l then a,b,r=l[i*3],l[i*3+1],G.wyrm.girth(e,i) end
+    if not (l and l[i*3+2]<=-2) and Marks.inside(q,a,b,r) then
+      local p,d=(a-q.x)*q.dx+(b-q.y)*q.dy,l and i==e.wyrm.body.soft and -1 or (a-q.x)^2+(b-q.y)^2
+      if d<best and not (from and (p<from or p>to)) then best,x,y,link=d,a,b,l and i or nil end
+    end
+  end
+  return x,y,link
+end
+-- Hurt one body with a mark, then do what the kind of the mark does. dx,dy is the direction of a push, and link is the link of a wyrm.
+local function strike(q,e,dx,dy,link)
   local h=G.hero
-  local o={}
+  local o={link=link}
   for k,v in pairs(q.hit) do o[k]=v end
+  -- Armour can hold back a breath. q.breath is the place of the mouth.
+  if q.breath then o.breath=true end
   -- A bite poisons with a chance. The poison of a mark always works, because the body can leave the mark.
   local venom=o.poison
   o.poison=nil
@@ -131,7 +148,8 @@ local function strike(q,e,dx,dy)
 end
 -- Tell if a shape at x,y stands in front of a body on the screen.
 local function covers(e,x,y)
-  local a,b=x-e.x,y-e.y
+  local a,b=G.touch(e,x,y)
+  a,b=x-a,y-b
   return a+b>0 and a+b<3 and abs(a-b)<1.2
 end
 -- Choose the places of the shapes that a blow shows. main.lua draws them. Stones, briars and flames need firm ground.
@@ -178,7 +196,10 @@ local function land(q)
     if victim(q,h) and Marks.inside(q,h.x,h.y) then strike(q,h,h.x-q.x,h.y-q.y) end
     for i=#G.mobs,1,-1 do
       local e=G.mobs[i]
-      if e and victim(q,e) and Marks.inside(q,e.x,e.y,e.def.body or (e.def.size or 2)>3 and .4 or 0) then strike(q,e,e.x-q.x,e.y-q.y) end
+      if e and victim(q,e) then
+        local x,y,link=meets(q,e,e.def.body or (e.def.size or 2)>3 and .4 or 0)
+        if x then strike(q,e,x-q.x,y-q.y,link) end
+      end
     end
   end
   if q.kind=='fire' then G.tell('fire',q.x,q.y,q.r,q.source,q) end
@@ -330,7 +351,8 @@ local function way(m,dx,dy,far)
 end
 local function beside(m,row,t)
   local half=row.form=='cone' and row.half or .8
-  local a=atan2(t.y-m.y,t.x-m.x)-atan2(m.fy,m.fx)
+  local x,y=G.touch(t,m.x,m.y)
+  local a=atan2(y-m.y,x-m.x)-atan2(m.fy,m.fx)
   for i=1,row.n or 1 do
     local d=(a-(i==2 and -row.turn or row.turn)+pi)%(2*pi)-pi
     if abs(d)<half then return true end
@@ -586,14 +608,14 @@ local function blow(m,deed)
 end
 -- Hurt a body that a charge passes in this frame, once for each body. The frame covers the line between from and to.
 local function pass(q,deed,e,pad,from,to)
-  if deed.struck[e] or not victim(q,e) or not Marks.inside(q,e.x,e.y,pad) then return end
-  local a,b=e.x-q.x,e.y-q.y
-  local p=a*q.dx+b*q.dy
-  if p<from or p>to then return end
+  if deed.struck[e] or not victim(q,e) then return end
+  local a,b,link=meets(q,e,pad,from,to)
+  if not a then return end
+  a,b=a-q.x,b-q.y
   deed.struck[e]=true
   -- The body flies forward and to its side of the line.
   local side=b*q.dx-a*q.dy<0 and -1 or 1
-  strike(q,e,q.dx-q.dy*side*.9,q.dy+q.dx*side*.9)
+  strike(q,e,q.dx-q.dy*side*.9,q.dy+q.dx*side*.9,link)
 end
 -- A charge hits each body when the creature passes it.
 local function run(m,deed,dt)

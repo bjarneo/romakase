@@ -19,10 +19,33 @@ local function dist(a,b) local dx,dy=a.x-b.x,a.y-b.y return sqrt(dx*dx+dy*dy) en
 G.dist=dist
 -- A body has an edge around its place, in tiles. def.body is the radius of a large body. Other creatures have an edge by their size.
 local function edgeOf(c) local n=c.size or 2 return c.body or n>3 and .62 or n>2 and .45 or .26 end
+-- A wyrm lies in links behind its place, and a blow meets the closest one. Return the place, the radius and the number of this link.
+-- Each other body has one place.
+local function touch(c,x,y)
+  if c.links then
+    local link,_,a,b,r=G.wyrm.near(c,x,y)
+    if link then return a,b,r,link end
+  end
+  return c.x,c.y,c.edge or .26
+end
+G.touch=touch
 -- The distance between the edges of two bodies. The rules for reach use it, so a large body needs no rule of its own.
-local function gap(a,b) return dist(a,b)-(a.edge or .26)-(b.edge or .26) end
+-- a strikes from its place, and each link of b counts.
+local function gap(a,b)
+  local x,y,r=touch(b,a.x,a.y)
+  local dx,dy=a.x-x,a.y-y
+  return sqrt(dx*dx+dy*dy)-(a.edge or .26)-r
+end
 G.gap=gap
 local hero
+-- The part of a body that a blow of the hero meets. Inside the ring of a wyrm, he strikes the link that he looks at.
+local function before(m,reach)
+  if m.links then
+    local link,_,x,y,r=G.wyrm.aim(m,hero.x,hero.y,hero.fx,hero.fy,reach)
+    if link then return x,y,r,link end
+  end
+  return m.x,m.y,m.edge or .26
+end
 -- Moments of the game. A pack asks for a moment with G.on('kill',fn), and G.tell calls each function in order.
 -- The moment spawn also comes for a person of a town. Such a body has m.npc and no m.mob, and its m.def is a row of its own.
 local calls={}
@@ -918,10 +941,17 @@ function G.firmSeat()
 end
 -- Reduce damage by armour, apply elements and return the final value.
 -- o.arrow marks an arrow, o.skill a weapon of the hero, and o.hidden a blow from hiding. X.proofs lists what armour can stop.
+local spot={wide=.4}       -- The place of a blow at a link of a wyrm.
 function G.hurt(t,amount,source,o)
   o=o or {}
   if t.dead or t.hp<=0 or t.under and source then return 0 end
   local isHero=t==hero
+  -- o.link is the link of a wyrm that takes the blow. The blood and the number show there.
+  local tx,ty,tz,links=t.x,t.y,t.z,t.links
+  if links then
+    if not o.link and source then local _,_,_,i=touch(t,source.x,source.y) o.link=i end
+    if o.link then tx,ty=links[o.link*3],links[o.link*3+1] tz=World.z(tx,ty) spot.x,spot.y,spot.z,spot.def=tx,ty,tz,t.def end
+  end
   if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
   -- Only the hero can strike a beast that kneels. It has no guard, so the blow is hard.
   if t.yield or t.meek then
@@ -962,15 +992,16 @@ function G.hurt(t,amount,source,o)
   -- The recoil moves the picture only. Keep collision and aim on the same tile. A wound that bleeds does not move the body.
   if not o.soft then t.flash,t.recoilX,t.recoilY,t.pushX,t.pushY=motion.flash,0,0,0,0 end
   if source and not o.quiet then
-    local dx,dy=t.x-source.x,t.y-source.y
+    local dx,dy=tx-source.x,ty-source.y
     -- A blow moves a heavy body less.
-    local k=(o.crit and 3.5 or 2)/max(.1,sqrt(dx*dx+dy*dy))/(1+(t.wide or 0)*1.6)
+    local k=(o.crit and 3.5 or 2)/max(.1,sqrt(dx*dx+dy*dy))/(1+(links and .8 or t.wide or 0)*1.6)
     t.recoilX,t.recoilY=(dx-dy)*k,(dx+dy)*k*.5
   end
   if not o.quiet then
     G.float(t,floor(amount+.5),isHero and 'ff6a7a' or o.tone or o.crit and 'ffda48' or 'fff8df')
+    if links and o.link then local f=G.floats[#G.floats] f.x,f.y,f.z=tx,ty,tz+24 end
     -- A blocked blow strikes sparks from the shield. A critical hit and a heavy blow knock more from the body.
-    if blocked then shed(Sheds.metal,t,6,1,source) else shed(Sheds.parts(t),t,(o.crit and 12 or 5)+floor(min(5,amount/t.max*15)),o.crit and 1.35 or 1,source) end
+    if blocked then shed(Sheds.metal,t,6,1,source) else shed(Sheds.parts(t),links and o.link and spot or t,(o.crit and 12 or 5)+floor(min(5,amount/t.max*15)),o.crit and 1.35 or 1,source) end
   end
   -- A beast that kneels can still have an arrow or a mark on its way. Nobody becomes angry with it for that.
   if source and source~=t and not source.yield then
@@ -1060,13 +1091,14 @@ function G.aim(range,any)
   local best,t=1e9
   for _,m in ipairs(G.mobs) do
     if not m.dead and not m.under and not m.pet and not m.npc and (threat(m) or any and m.side~='ally' and (not m.yield or hero.mean and G.time-m.bowedAt>1)) then
-      local dx,dy=m.x-hero.x,m.y-hero.y
+      local x,y=touch(m,hero.x,hero.y)
+      local dx,dy=x-hero.x,y-hero.y
       local d=sqrt(dx*dx+dy*dy)
-      if gap(m,hero)<=range-.55 and (range>4.5 or not G.aloft(m)) then
+      if gap(hero,m)<=range-.55 and (range>4.5 or not G.aloft(m)) then
         local dot=d>.01 and (dx*hero.fx+dy*hero.fy)/d or 1
         d=d-(m.wide or 0)
         local score=d-dot*1.6-(m==G.target and .8 or 0)+(threat(m) and 0 or 3)
-        if score<best and (d<2.4 or World.sight(hero.x,hero.y,m.x,m.y)) then best,t=score,m end
+        if score<best and (d<2.4 or World.sight(hero.x,hero.y,x,y)) then best,t=score,m end
       end
     end
   end
@@ -1107,11 +1139,11 @@ local function strike()
     local gun=d.shoots or bow
     if not G.take(gun.ammo,1) then G.say(gun.none,'ff6a7a') G.sound('deny') hero.cool=.8 return end
     local t=G.target
-    local dx,dy=hero.fx,hero.fy
-    if t then dx,dy=t.x-hero.x,t.y-hero.y end
+    local dx,dy,link=hero.fx,hero.fy,nil
+    if t then local x,y,_,i=before(t,d.reach) dx,dy,link=x-hero.x,y-hero.y,i end
     local l=max(.01,sqrt(dx*dx+dy*dy))
     local v=d.flight or 15
-    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite=gun.sprite,keep=.35,target=t,through=d.through,stun=gun~=bow and d.stun or nil,hot=hot}
+    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite=gun.sprite,keep=.35,target=t,link=link,through=d.through,stun=gun~=bow and d.stun or nil,hot=hot}
     G.tell('shoot',G.shots[#G.shots],d)
     if gun.fn then gun.fn(G,hero,dx/l,dy/l) end
     G.sound(gun.sound) return
@@ -1122,19 +1154,21 @@ local function strike()
   -- A rider reaches a little farther. He passes his target fast, so he takes the best one at the moment of the blow.
   local ride=hero.mount and X.mounts[hero.mount]
   local reach=d.reach+(ride and .3 or 0)
-  local function near(m) return gap(m,hero)<=reach-.3 and not G.aloft(m) end
+  local function near(m) return gap(hero,m)<=reach-.3 and not G.aloft(m) end
   if ride and not (G.target and not G.target.dead and near(G.target)) then G.target=G.aim(reach+.25) or G.target end
   local rush=ride and (hero.run or 0)>=G.RUSH
   -- The target has a place in the swing only when the weapon reaches it.
   if G.target and near(G.target) then most=most-1 end
   for _,m in ipairs(G.mobs) do
     if not m.dead and not m.pet and not m.npc and (threat(m) or m==G.target) then
-      local dx,dy=m.x-hero.x,m.y-hero.y
+      local x,y,_,link=before(m,reach-.3)
+      local dx,dy=x-hero.x,y-hero.y
       local q=sqrt(dx*dx+dy*dy)
       if near(m) then
         local dot=q>.01 and (dx*hero.fx+dy*hero.fy)/q or 1
         if m==G.target or dot>(d.hands==2 and .1 or .55) and hits<most then
           local dmg,o=roll(m)
+          o.link=link
           if m~=G.target then dmg=dmg*share hits=hits+1 end
           if rush then dmg=dmg*1.5 end
           hero.lastHit=G.time
@@ -1168,10 +1202,10 @@ function G.attack()
   -- A rider starts his swing before he is there. The mount keeps its way.
   local ahead=hero.mount and not d.ranged and min(3,(hero.pace or 0)*.3) or 0
   G.target=G.aim(d.reach+ahead+(d.ranged and 0 or .7),true) or G.target
-  if G.target and (G.target.dead or gap(G.target,hero)>d.reach+ahead+.68 or not d.ranged and G.aloft(G.target)) then G.target=nil end
-  if G.target and not (hero.mount and (hero.pace or 0)>2) then face(hero,G.target.x,G.target.y) end
+  if G.target and (G.target.dead or gap(hero,G.target)>d.reach+ahead+.68 or not d.ranged and G.aloft(G.target)) then G.target=nil end
+  if G.target and not (hero.mount and (hero.pace or 0)>2) then face(hero,before(G.target,d.reach)) end
   -- The step of the hero ends at the edge of the target.
-  local distance=G.target and gap(G.target,hero)+.52 or d.reach*.8
+  local distance=G.target and gap(hero,G.target)+.52 or d.reach*.8
   local reach=reachPixels[d.style] or (d.id=='fists' and 17 or 27)
   hero.lunge=d.ranged and 0 or clamp(distance*16*sqrt(2)-reach,3,10)
   local time=d.time*(1-min(.45,hero.stat.grace*.0022+(hero.sum.haste or 0)/100))
@@ -1219,7 +1253,7 @@ function G.cast(id)
     G.target=G.aim(9,false) or G.aim(9,true)
     hero.mean=nil
     if not G.target then G.say('No target in sight.','ff6a7a') G.sound('deny') return end
-    face(hero,G.target.x,G.target.y)
+    face(hero,before(G.target,9))
   elseif s.aim=='travel' then
     local list={} for _,it in ipairs(hero.pack) do if it.place then list[#list+1]=it end end
     if #list==0 then G.say('You have no bound waystone. Homeward takes you to the nearest town.') end
@@ -1240,10 +1274,12 @@ end
 local glints={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
 G.glints=glints
 local function bolt(source,s,target,friend,dmg,o)
-  local dx,dy=target.x-source.x,target.y-source.y
+  local x,y,_,link=touch(target,source.x,source.y)
+  if source==hero then x,y,_,link=before(target,9) end
+  local dx,dy=x-source.x,y-source.y
   local l=max(.01,sqrt(dx*dx+dy*dy))
   local near=.4+(source.wide or 0)*.8
-  local shot={x=source.x+dx/l*near,y=source.y+dy/l*near,z=(source.z or 0)+16+(source.lift or 0)*.6,dx=dx/l,dy=dy/l,speed=friend and 11 or 7.5,life=friend and 1.2 or 1.6,friend=friend,source=source,dmg=dmg,o=o,sprite=s,target=friend and target or nil,light=glints[s]}
+  local shot={x=source.x+dx/l*near,y=source.y+dy/l*near,z=(source.z or 0)+16+(source.lift or 0)*.6,dx=dx/l,dy=dy/l,speed=friend and 11 or 7.5,life=friend and 1.2 or 1.6,friend=friend,source=source,dmg=dmg,o=o,sprite=s,target=friend and target or nil,link=link,light=glints[s]}
   G.shots[#G.shots+1]=shot
   return shot
 end
@@ -1284,11 +1320,12 @@ function G.release(s)
   elseif id=='thorns' or id=='storm' or id=='rime' then
     local n,range=0,id=='storm' and 7 or 4
     for _,m in ipairs(G.mobs) do
-      if n<(id=='storm' and 5 or 12) and not m.dead and not m.pet and not m.npc and (threat(m)) and dist(m,hero)<=range+(m.wide or 0) then
+      local x,y=touch(m,hero.x,hero.y)
+      if n<(id=='storm' and 5 or 12) and not m.dead and not m.pet and not m.npc and (threat(m)) and sqrt((x-hero.x)^2+(y-hero.y)^2)<=range+(m.wide or 0) then
         n=n+1
-        if id=='thorns' then m.root,m.bind=5,1 G.burst(m.x,m.y,m.z+4,10,110,200,90,1.2,{up=26}) G.hurt(m,6*power,hero,{magic=true})
+        if id=='thorns' then m.root,m.bind=5,1 G.burst(x,y,m.z+4,10,110,200,90,1.2,{up=26}) G.hurt(m,6*power,hero,{magic=true})
         else
-          if id=='storm' then G.burst(m.x,m.y,m.z+30,18,170,205,255,1.4,{up=60}) else G.burst(m.x,m.y,m.z+10,14,160,230,255,1.8) end
+          if id=='storm' then G.burst(x,y,m.z+30,18,170,205,255,1.4,{up=60}) else G.burst(x,y,m.z+10,14,160,230,255,1.8) end
           G.hurt(m,(s.dmg[1]+rnd()*(s.dmg[2]-s.dmg[1]))*power,hero,{magic=true,cold=id=='rime' and 4 or nil})
           if id=='rime' then m.slow=5 end
         end
@@ -1816,6 +1853,8 @@ local function detect(m)
   if m.alert and m.alert>0 then r=r+6 end
   return r
 end
+-- The distance from the place of a creature to the closest part of a body.
+local function far(m,q) local x,y=touch(q,m.x,m.y) return sqrt((x-m.x)^2+(y-m.y)^2) end
 local function choose(m)
   local best,t=1e9
   if hostile(m,hero) then
@@ -1828,11 +1867,11 @@ local function choose(m)
   if m.pet or m.follow or m.escort then r=7 end
   if r>0 then for _,q in ipairs(G.mobs) do
     if q~=m and hostile(m,q) then
-      local d=dist(m,q)
+      local d=far(m,q)
       if d<=r and d<best and not (q.def.shy and not q.target and not m.pet) then best,t=d,q end
     end
   end end
-  if (m.pet or m.follow) and not m.stay and G.target and not (G.target.dead or G.target.yield) and hero.lastHit and G.time-hero.lastHit<6 and dist(m,G.target)<9 then t=G.target end
+  if (m.pet or m.follow) and not m.stay and G.target and not (G.target.dead or G.target.yield) and hero.lastHit and G.time-hero.lastHit<6 and far(m,G.target)<9 then t=G.target end
   if m.angry and not m.angry.dead and dist(m,m.angry)<12 and not (m.angry==hero and hero.shade) then t=m.angry end
   return t
 end
@@ -1888,6 +1927,7 @@ local function hitBy(m,t)
   if d and d.spikes then G.hurt(m,d.spikes,hero,{pure=true}) end
   if c.leech and done>0 then m.hp=min(m.max,m.hp+done*c.leech) end
 end
+local link={}              -- The place of the link that a large body walks to.
 function G.updateMob(m,dt)
   local c=m.def
   m.cool=max(0,m.cool-dt) m.flash=max(0,(m.flash or 0)-dt) m.moving=max(0,(m.moving or 0)-dt)
@@ -1992,20 +2032,26 @@ function G.updateMob(m,dt)
     walk(m,m.x-t.x,m.y-t.y,c.speed,dt)
   elseif t and not busy then
     local d=dist(m,t)
+    -- A creature bites the closest link of a wyrm. The mark of a deed lies at its place.
+    local tx,ty=touch(t,m.x,m.y)
     if m.pet and m.stay and gap(m,t)>m.arm+.14 then t=nil
     elseif m.feat and m.cool<=0 and G.time>=m.featT and feat(m,t,d) then
     elseif m.cool<=0 and G.wantDeed(m,t,d,dt) then
-    elseif gap(m,t)<=m.arm and (c.reach<3 and m.wide==0 or World.sight(m.x,m.y,t.x,t.y)) then
-      if m.cool<=0 then face(m,t.x,t.y) m.wind=c.time*motion.wind if chance()<.3 then G.voice(m,'blow',.75) end
-      elseif c.reach>4 and d<3 then walk(m,m.x-t.x,m.y-t.y,c.speed*.8,dt)
-      else face(m,t.x,t.y) end
+    elseif gap(m,t)<=m.arm and (c.reach<3 and m.wide==0 or World.sight(m.x,m.y,tx,ty)) then
+      if m.cool<=0 then face(m,tx,ty) m.wind=c.time*motion.wind if chance()<.3 then G.voice(m,'blow',.75) end
+      elseif c.reach>4 and d<3 then walk(m,m.x-tx,m.y-ty,c.speed*.8,dt)
+      else face(m,tx,ty) end
     else
       if t==hero and not m.boat then across(m,dt) end
-      local dx,dy=t.x-m.x,t.y-m.y
+      local dx,dy=tx-m.x,ty-m.y
+      local pace=c.speed
       if m.r>=.5 then
         -- A large body that can come no closer waits and looks at its target.
-        local a,b=stride(m,t)
-        if a then dx,dy=a,b else dx,dy=0,0 face(m,t.x,t.y) end
+        if t.links then link.x,link.y=tx,ty end
+        local a,b=stride(m,t.links and link or t)
+        if a then dx,dy=a,b else dx,dy=0,0 face(m,tx,ty) end
+        -- Between two trees only the middle of a tile has room for the body. It stops there and does not tremble around the place.
+        if a and not m.open then pace=min(pace,sqrt(a*a+b*b)/dt) end
       elseif t==hero and not m.boat and d>1.6 and not (d<9 and m.straight) then
         m.look2=(m.look2 or 0)-dt
         -- The next step must be clear for the whole body. Otherwise the creature trembles at a corner.
@@ -2024,9 +2070,9 @@ function G.updateMob(m,dt)
           if s<room*room and s>.0001 then local d=sqrt(s) local k=3*length*(1-d/room)/d dx,dy=dx+ax*k,dy+ay*k end
         end
       end end
-      if dx~=0 or dy~=0 then walk(m,dx,dy,c.speed,dt) end
+      if dx~=0 or dy~=0 then walk(m,dx,dy,pace,dt) end
       if t==hero and not m.pet and (m.wide>0 or m.boss or c.lord) then stuck(m) end
-      if d>c.sight+8 and not m.pet then m.target=nil end
+      if (t.links and far(m,t) or d)>c.sight+8 and not m.pet then m.target=nil end
     end
   elseif not busy then
     local f=(m.pet and not m.stay or m.follow or m.escort) and hero
@@ -2071,6 +2117,23 @@ function G.updateMob(m,dt)
 end
 
 -- Shots, marks, floats and particles ----------------------------------------
+-- A shot flies to the link that it started for. When this link is below the ground, the shot turns to the closest one.
+local function goal(s)
+  local t,i=s.target,s.link
+  local l=t.links
+  if not l then return t.x,t.y end
+  if not i or l[i*3+2]<=-2 then
+    local x,y,_,k=touch(t,s.x,s.y)
+    s.link=k
+    return x,y
+  end
+  return l[i*3],l[i*3+1]
+end
+-- Return true and the link when a shot meets a body.
+local function meets(s,m)
+  local x,y,r,link=touch(m,s.x,s.y)
+  return (x-s.x)^2+(y-s.y)^2<(r+.28)^2,link
+end
 function G.updateShots(dt)
   for i=#G.shots,1,-1 do
     local s=G.shots[i]
@@ -2078,7 +2141,8 @@ function G.updateShots(dt)
     if not s then break end
     s.life=s.life-dt
     if s.target and not s.target.dead then
-      local dx,dy=s.target.x-s.x,s.target.y-s.y
+      local x,y=goal(s)
+      local dx,dy=x-s.x,y-s.y
       local l=sqrt(dx*dx+dy*dy)
       if l>.2 then s.dx,s.dy=dx/l,dy/l end
       -- The picture of the shot rises to a target in the air and arrives with it.
@@ -2092,11 +2156,11 @@ function G.updateShots(dt)
     -- Fire burns the webs on its way.
     local hot=s.hot or s.o and s.o.fire
     if hot and th>0 and D.things[th].web then G.tell('fire',s.x,s.y,.5,s.source) end
-    local hit
-    if s.friend then for _,m in ipairs(G.mobs) do if not m.dead and m~=s.passed and not m.pet and m.side~='ally' and (threat(m) or m==s.target) and (m.x-s.x)^2+(m.y-s.y)^2<((m.edge or .26)+.28)^2 then hit=m break end end
+    local hit,at,link
+    if s.friend then for _,m in ipairs(G.mobs) do if not m.dead and m~=s.passed and not m.pet and m.side~='ally' and (threat(m) or m==s.target) then at,link=meets(s,m) if at then hit=m break end end end
     else
       if hostile(s.source,hero) and (hero.x-s.x)^2+(hero.y-s.y)^2<.29 and (hero.roll or 0)<=0 then hit=hero end
-      if not hit then for _,m in ipairs(G.mobs) do if hostile(s.source,m) and (m.x-s.x)^2+(m.y-s.y)^2<((m.edge or .26)+.28)^2 then hit=m break end end end
+      if not hit then for _,m in ipairs(G.mobs) do if hostile(s.source,m) then at,link=meets(s,m) if at then hit=m break end end end end
     end
     if hit==hero and G.stops(s) then hit,gone=nil,true end
     if hit then
@@ -2108,6 +2172,7 @@ function G.updateShots(dt)
       if s.roll then dmg,o=s.roll(hit) end
       local copy={} for k,v in pairs(o or {}) do copy[k]=v end
       copy.arrow=s.sprite=='arrow' or nil
+      copy.link=hit~=hero and link or nil
       if s.source==hero then hero.lastHit=G.time end
       G.hurt(hit,dmg,s.source,copy)
       if s.stun and not hit.dead and rnd()<s.stun then hit.stun=.9 G.word(hit,'Stun','65faff') end
@@ -2115,7 +2180,7 @@ function G.updateShots(dt)
       if s.land and hit~=hero then s.land(hit,s) end
       -- A creature may carry an arrow that struck it.
       if s.source==hero and s.sprite=='arrow' and hit~=hero and rnd()<.5 then hit.arrows=(hit.arrows or 0)+1 end
-      if s.burst then for _,m in ipairs(G.mobs) do if m~=hit and not m.dead and threat(m) and (m.x-s.x)^2+(m.y-s.y)^2<(s.burst+(m.wide or 0))^2 then G.hurt(m,dmg*.6,s.source,{magic=true,fire=3}) end end G.burst(s.x,s.y,s.z-6,24,255,150,60,3.4) G.sound('boom') end
+      if s.burst then for _,m in ipairs(G.mobs) do local x,y,_,i=touch(m,s.x,s.y) if m~=hit and not m.dead and threat(m) and (x-s.x)^2+(y-s.y)^2<(s.burst+(m.wide or 0))^2 then G.hurt(m,dmg*.6,s.source,{magic=true,fire=3,link=i}) end end G.burst(s.x,s.y,s.z-6,24,255,150,60,3.4) G.sound('boom') end
     elseif gone and s.sprite=='arrow' and s.friend and rnd()<.6 then G.bodies[#G.bodies+1]={body=true,x=s.x-s.dx*.5,y=s.y-s.dy*.5,z=World.z(s.x,s.y),icon='i_arrows',t=60,name='Arrow',items={G.item('arrow')},tall=-10,lift=0,small=true} end
     if s.light and rnd()<dt*40 then G.burst(s.x,s.y,s.z,1,s.light[1],s.light[2],s.light[3],.3,{up=6,life=.3,fall=10}) end
     if gone then table.remove(G.shots,i) G.tell('shot',s,hit) if hot then G.tell('fire',s.x,s.y,s.burst or .8,s.source) end end
@@ -2249,7 +2314,7 @@ local function watch()
   local best,t=20
   for _,m in ipairs(G.mobs) do
     if (m.boss or m.def.lord) and not m.dead and not m.pet then
-      local d=gap(m,hero)
+      local d=gap(hero,m)
       local fights=m.target==hero or m==G.target or m.tagged and G.time-m.tagged<12
       -- The bar stays until the hero is well away.
       if d<best and (fights or d<(m==G.boss and 11 or 7) and World.sight(m.x,m.y,hero.x,hero.y)) then best,t=d-(m==G.boss and 2 or 0),m end
@@ -2275,7 +2340,7 @@ function G.update(dt,ix,iy)
   if G.whereT then G.whereT=G.whereT-dt if G.whereT<=0 then G.whereT=nil end end
   G.focusT=G.focusT-dt
   if G.focusT<=0 then G.focusT=.1 if G.findFocus then G.findFocus() end end
-  if G.target and (G.target.dead or gap(G.target,hero)>11.5) then G.target=nil end
+  if G.target and (G.target.dead or gap(hero,G.target)>11.5) then G.target=nil end
   G.bossT=(G.bossT or 0)-dt
   if G.bossT<=0 or G.boss and G.boss.dead then G.bossT=.2 G.boss=watch() end
   G.tell('update',dt)

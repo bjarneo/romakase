@@ -463,6 +463,20 @@ The content pack `more/silk.lua` holds The Silk Deeps, a cave with four levels, 
 - `G.on('swing',fn)`, `G.on('shoot',fn)` and `G.on('fire',fn)` tell of a blow, an arrow and the end of a fire.
 - `views` in the table `silk` of the cave holds places with a view. The camera moves up or down while the hero stands there.
 
+The content packs `more/wyrm.lua` and `more/wyrms.lua` hold the wyrms. The first pack has the long body, and the second one has the four wyrms, The Wyrm Stair and Wyrmscale.
+A wyrm has 17 links, and each link is solid. A blow, an arrow, a spell and a mark hit the link that is closest. A pack leads a wyrm with these functions of `G.wyrm`:
+
+- `near(m,x,y)` returns the closest link, its distance, its place and its radius.
+- `ring(m,x,y,r,o)` leads the wyrm onto a circle. A second call with another radius makes the ring smaller or larger.
+- `dig(m,x,y,o)` sends the wyrm below the ground to a place, and `burst(m,x,y,o)` brings it up again. `bury(m)` puts it below the ground at once.
+- `free(m)` ends a ring or a pose.
+
+`o.link` in the call of `G.hurt` names the link that a blow hit. The body gives way to a hero who stands in a mark of the same wyrm, so no body holds him there.
+The body of a wyrm sets the fields `wedged` and `passes` of the hero and of each creature that it presses. A pack must not use these two names for its own values.
+`D.soils` names the ground that a wyrm throws up from a floor, such as `D.soils.blackice='snow'`.
+`breath=true` in a blow lets the property `breathproof` lower its damage. Each deed with a `mouth` has this field.
+`places.wyrms` holds the places of the cave and the nine beds of the land. A bed has a trail, and `L.bed(id)` in `more/wyrms/lair.lua` returns the bed of a wyrm for this day.
+
 The map keeps a thing in two bytes. The game can have at most 1023 things, and `D.MOST` in `defs.lua` sets this limit. A table with a row for each thing has the size `D.MOST`.
 
 The art script packs all sprites into `atlas.png`, which is 2048 pixels wide and can have at most 4096 rows. Each row costs 8 KB of memory on the GPU.

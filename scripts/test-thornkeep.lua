@@ -670,7 +670,7 @@ do
   -- The voices do not change the luck of the rules.
   m=alone('wolf') math.randomseed(5) local a=math.random() math.randomseed(5) G.voice(m,'call',1,true) check('the luck stays',math.random()==a)
   -- Feet and wings.
-  m=alone('dragon') m.figure,G.shake={beat=true,run=1},0 G.tread(m) check('the ground trembles',count('step_giant',m)==1 and G.shake>.3)
+  m=alone('dragon') m.x,m.y=h.x+3,h.y m.figure,G.shake={beat=true,run=1},0 G.tread(m) check('the ground trembles',count('step_giant',m)==1 and G.shake>.3)
   G.tread(m) check('giant feet are slow',#heard==1)
   m.figure={wing=true,run=0} G.tread(m) check('a wing beat',count('wing_large',m)==1)
   m=alone('dragon',14) m.figure,G.shake=nil,0 G.tread(m,true) check('steps from far away',count('step_giant',m)==1 and heard[1].far>14 and G.shake==0)

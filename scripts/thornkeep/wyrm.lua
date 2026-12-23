@@ -636,7 +636,8 @@ function T.test(kit)
   check('the belly turns from the head to the tail',headLow<tailLow,headLow) rule(2)
   scene() check('a dead wyrm shows',#parts()==5 and w.body.fall==1)
   drawn=0 for _=1,20 do rule(1/30) scene() end check('a dead wyrm lies still',drawn==0,drawn)
-  for i=0,N do if w.body.z[i]*w.k>16 then error('a dead link hangs in the air') end end
+  -- A link can lie on another one.
+  for i=0,N do if w.body.on[i]==0 and w.body.lift[i]<1 and w.body.z[i]*w.k>16 then error('a dead link hangs in the air') end end
   -- The hero can search a dead wyrm at each link. The body stays where it is.
   local ox,oy=w.x,w.y
   for _,i in ipairs{0,7,14} do
