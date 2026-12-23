@@ -142,8 +142,10 @@ local function orb(x,y,lift,kind,scale,alpha,frame)
   push(e)
   return e
 end
+-- A pack draws its own streams of fire with it.
+function draw.orb(...) scene.sheet=true return orb(...) end
 -- A breath goes from the mouth over its cone. It starts before the blow, so that it comes to the end of the cone in time.
--- t is the time since its start.
+-- t is the time since its start. A round mark has no cone. Its shot flies on its own way and needs no stream.
 local BREATH=Marks.BREATH
 local function showBreath(q,t)
   local s,near=q.source,min(q.r*.5,q.breath[1])
@@ -156,15 +158,18 @@ local function showBreath(q,t)
     if u then x,y,high=u*k,v*k,z*k end
   end
   x,y,high=s.x+x,s.y+y,high+(s.lift or 0)
+  -- The breath along a line keeps the width of the line.
+  local wide,size=q.half,.3+q.r*.16
+  if q.n==3 then wide,size=q.half/q.r*1.15,.3+q.half*.7 end
   for i=1,30 do
     local p=(t-i*.014)/.36
     if p>0 and p<1 then
       -- The stream is dense in the middle and thin at its sides.
       local u=i*.618034%1*2-1
-      local side=u*abs(u)^.4*q.half*.86
+      local side=u*abs(u)^.4*wide*.86
       local c,s=math.cos(side),sin(side)
       local far,k=q.r*(.84+.16*(i*.37%1)),p^.85
-      orb(x+(q.x+(q.dx*c-q.dy*s)*far-x)*k,y+(q.y+(q.dy*c+q.dx*s)*far-y)*k,high*(1-p)+9*p,q.kind,.42+p*(.3+q.r*.16),floor(240*min(1,(1-p)*2.8)),floor(t*20)+i)
+      orb(x+(q.x+(q.dx*c-q.dy*s)*far-x)*k,y+(q.y+(q.dy*c+q.dx*s)*far-y)*k,high*(1-p)+9*p,q.kind,.42+p*size,floor(240*min(1,(1-p)*2.8)),floor(t*20)+i)
     end
   end
 end
@@ -404,7 +409,7 @@ local function buildScene()
   for _,q in ipairs(G.zones) do
     shine(q)
     if q.from or q.shapes then showFlight(q) end
-    if q.breath and q.t<BREATH then showBreath(q,BREATH-q.t) end
+    if q.breath and q.half and q.t<BREATH and not q.held then showBreath(q,BREATH-q.t) end
   end
   for _,q in ipairs(G.traces) do
     if q.age<.8 then shine(q) end
@@ -418,7 +423,7 @@ local function buildScene()
       push(e)
     end
     if q.shapes and q.age<(q.shape=='dart' and 2.2 or 1.2) then showBlow(q) end
-    if q.breath and q.age<.6 then showBreath(q,BREATH+q.age) end
+    if q.breath and q.half and q.age<.6 and not q.run then showBreath(q,BREATH+q.age) end
   end
   if focus and not focus.mob and not focus.body and focus.kind~='fish' and focus.x then local e=temp() e.x,e.y,e.z,e.sprite,e.tint,e.depth2=focus.x,focus.y,World.z(focus.x,focus.y),ids.cursor,mark,focus.x+focus.y-1.2 push(e) end
   if h.fishing then local f=h.fishing local e=temp() e.x,e.y,e.z,e.sprite,e.scale,e.tint=f.x,f.y,World.z(f.x,f.y)+(f.wait and sin(G.time*4) or -2),ids.white,.8,float push(e) end

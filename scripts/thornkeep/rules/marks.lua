@@ -192,7 +192,7 @@ return function(kit)
 
   -- The rows of all creatures.
   local forms=Marks.forms
-  local rowKeys={} for k in ('id act form r r0 half kind hit from track turn back n spread step each time rest wait near far below share dmg push throw leap fade charge bolts call most crowd away raise mend reach cut cast streak mouth shape life ahead sound words start land can phase till opens fly aloft burn after'):gmatch'%S+' do rowKeys[k]=true end
+  local rowKeys={} for k in ('id act form r r0 half kind hit from track turn back n spread step each time rest wait near far below share dmg push throw leap fade charge bolts call most crowd away raise mend reach cut cast streak mouth shape life ahead sound words start land can phase till opens fly aloft burn after laps wide pace strafe'):gmatch'%S+' do rowKeys[k]=true end
   -- A blow to the side needs its target there.
   local function side(m,row) if row.turn then local a=math.atan2(h.y-m.y,h.x-m.x)-row.turn m.fx,m.fy=math.cos(a),math.sin(a) end end
   local function start(id,row,l,live)
@@ -213,7 +213,11 @@ return function(kit)
     -- The heat of a great daemon is no mark. Frost keeps it cold here.
     m.coolT=9
     local t,gx,gy=0,nil,nil
-    while (#G.zones>0 or #G.shots>0 or m.deed and m.deed.sky) and t<8 do
+    -- Two circles in the air take their time.
+    local most=row.laps and 20 or 8
+    -- The ice of a breath stays, and it does not hurt.
+    local function marks() for _,q in ipairs(G.zones) do if q.what~='ice' then return true end end return false end
+    while (marks() or #G.shots>0 or m.deed and m.deed.sky) and t<most do
       local ix,iy=0,0
       if t>=.25 then
         if gx and not free(gx,gy) then gx=nil end
@@ -228,7 +232,7 @@ return function(kit)
       G.update(step,ix,iy) t=t+step
       if hits>0 then return false,('%.2f'):format(t) end
     end
-    return t<8,t
+    return t<most,t
   end
   local kinds,rows=0,0
   local Cast,Plans=require 'cast',require 'models'
@@ -244,7 +248,7 @@ return function(kit)
     end
     local knows={blow=true} for _,name in ipairs(moves or {}) do knows[name]=true end
     for flag in ('breath slam call raise mend shot2 web'):gmatch'%S+' do check('the old flag '..flag..' of '..id,c[flag]==nil) end
-    if c.lord then check('deeds of the lord '..id,#c.deeds>=3 and #c.deeds<=4) end
+    if c.lord then check('deeds of the lord '..id,#c.deeds>=3 and #c.deeds<=(c.dragon and 9 or 4)) end
     local heavy,seen=false,{}
     for _,row in ipairs(c.deeds) do
       local name=row.id..' of '..id
@@ -266,7 +270,7 @@ return function(kit)
         check('the damage of '..name,math.abs(first.dmg-(c.lo+c.hi)/2*(row.dmg or 1))<1e-6)
         -- A hero who stands still gets the blow, and the others can leave in time from each distance.
         local landed=false
-        for i=0,4 do start(id,row,near+(far-near)*i/4) wait(row.time+(row.n or 1)*(row.each or 0)+(row.charge and row.r/row.charge or 0)+.1) if hits>0 then landed=true break end end
+        for i=0,4 do start(id,row,near+(far-near)*i/4) wait(row.time+(row.n or 1)*(row.each or 0)+((row.charge or row.strafe) and row.r/(row.charge or row.strafe) or 0)+.1) if hits>0 then landed=true break end end
         check('the blow of '..name..' lands',landed)
         for i=0,4 do local ok,t=flee(id,row,near+(far-near)*i/4) check('the hero can leave '..name,ok,('distance %.1f, after %s s'):format(near+(far-near)*i/4,tostring(t))) end
       end
@@ -447,7 +451,7 @@ return function(kit)
     local m=start('dragon',rowOf('dragon','stoop'),3,true) wait(1.6)
     G.kill(m,h) local b=G.bodies[#G.bodies] check('a dragon falls from the sky',not m.air and not m.deed and World.clear(b.x,b.y,.3) and b.look==G.look('dragon'))
     m=start('dragon',rowOf('dragon','firefall'),3,true) wait(2) G.stopDeed(m) check('a flight that ends',not m.air and not m.hop and not m.deed and World.clear(m.x,m.y,m.r))
-    m=start('dragon',rowOf('dragon','stoop'),3,true) wait(1.4) h.hp=.5 G.hurt(h,99,nil,{pure=true}) check('the hero falls below it',h.shade) wait(6) check('and it lands',not m.air and not m.hop and not m.deed) G.revive(1) h=G.hero
+    m=start('dragon',rowOf('dragon','stoop'),3,true) wait(1.4) h.hp=.5 G.hurt(h,99,nil,{pure=true}) check('the hero falls below it',h.shade) wait(12) check('and it lands',not m.air and not m.hop and not m.deed) G.revive(1) h=G.hero
   end
   -- The phases of a dragon: each one begins once, with a roar and its own deeds, and the deeds of the last one stay away.
   do
@@ -458,19 +462,19 @@ return function(kit)
     fight(1) check('the first phase',m.phase==1 and #order==0 and m.boss)
     G.startDeed(m,rowOf('dragon','breath'),h,3) last=m.deed wait(.3)
     m.hp=m.max*.6 G.log={} wait(.05) check('the second phase breaks off a deed',m.phase==2 and not m.deed and m.poseId=='roar' and (#G.zones==0 or G.zones[1].out))
-    check('a line for the second phase',#G.log>0 and G.log[#G.log][1]:find('wings',1,true))
-    fight(9) check('the deeds that open it',order[1]=='gale' and order[2]=='stoop',table.concat(order,' ')) check('the same look',m.look==G.look('dragon'))
-    order={} m.waits,m.ability,m.cool={},1e9,1e9 wait(6) order={} last=m.deed
+    do local said for _,l in ipairs(G.log) do said=said or l[1]:find('wings',1,true) end check('a line for the second phase',said) end
+    fight(12) check('the deeds that open it',order[1]=='gale' and order[2]=='stoop',table.concat(order,' ')) check('the same look',m.look==G.look('dragon'))
+    order={} m.waits,m.ability,m.cool={},1e9,1e9 wait(8) order={} last=m.deed
     m.hp=m.max*.3 wait(.05) check('the last phase',m.phase==3 and m.look==G.look('dragon_hot'))
-    fight(10) check('the deeds that open it',order[1]=='rain' and order[2]=='firefall',table.concat(order,' '))
+    fight(16) check('the deeds that open it',order[1]=='fireline' and order[2]=='rain',table.concat(order,' '))
     m.hp=m.max wait(.1) check('a phase begins once',m.phase==3 and n[1]==0 and n[2]==1 and n[3]==1)
     local seen={}
     for _=1,200 do for _,l in ipairs{1.2,3,6,9} do m.waits,m.ability,m.lastDeed,m.deed,m.turns,G.zones={},0,nil,nil,nil,{} G.wantDeed(m,h,l) if m.deed then seen[m.deed.row.id]=true G.stopDeed(m) end end end
-    check('the deeds of the last phase',seen.inferno and seen.rain and seen.firefall and seen.claw and seen.gale and not seen.breath and not seen.crash and not seen.stoop)
+    check('the deeds of the last phase',seen.inferno and seen.fireline and seen.rain and seen.firefall and seen.claw and seen.gale and not seen.breath and not seen.crash and not seen.stoop)
     m.hp=0 G.kill(m,h) check('the fire goes out',G.bodies[#G.bodies].look==G.look('dragon'))
     -- A phase that begins in the air waits for the ground.
     m=start('dragon',rowOf('dragon','stoop'),3,true) m.ability,m.cool=0,0 wait(1.5) m.phase,m.hp=2,m.max*.3 wait(.1) check('a new phase in the air',m.phase==3 and G.aloft(m) and m.deed.row.id=='stoop' and #m.turns==2)
-    h.max,h.hp=1e6,1e6 last=m.deed order={} fight(9) check('its deeds come after the landing',order[1]=='rain',table.concat(order,' '))
+    h.max,h.hp=1e6,1e6 last=m.deed order={} fight(12) check('its deeds come after the landing',order[1]=='fireline',table.concat(order,' '))
   end
   -- Each lord has phases. Each one begins with a line and with deeds of its own, in the order of the list.
   for id,c in pairs(fighters) do
@@ -488,7 +492,7 @@ return function(kit)
       m.hp,m.waits,G.log=m.max*(c.phases[n-1]-.01),{},{}
       for _,row in ipairs(c.deeds) do m.waits[row.id]=1e9 end
       local got,last={},nil
-      wait(14,function() h.hp,h.x,h.y=h.max,FX,FY m.hp=m.max*(c.phases[n-1]-.01) if m.deed and m.deed~=last then last=m.deed got[#got+1]=last.row.id end return #got>=#want end)
+      wait(c.dragon and 26 or 14,function() h.hp,h.x,h.y=h.max,FX,FY m.hp=m.max*(c.phases[n-1]-.01) if m.deed and m.deed~=last then last=m.deed got[#got+1]=last.row.id end return #got>=#want end)
       check('the deeds that open phase '..n..' of '..id,table.concat(got,' ')==table.concat(want,' '),table.concat(got,' '))
       if c.lord then check('its line',c.phases.words[n] and G.log[1] and G.log[1][1]==c.phases.words[n]) end
     end

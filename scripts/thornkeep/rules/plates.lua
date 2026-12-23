@@ -4,8 +4,8 @@ return function(kit)
   local models,cast,motion,hero,rig=require 'models',require 'cast',require 'motion',require 'hero',require 'rig'
   local plates=require 'plates'
   local icons=require('atlas').data
-  local names={body='leather studded ringmail chainmail plate fluted warden dusk bale rime bone drakescale leafsteel firstfire wyrmscale',
-    head='helm great visored winged horned warden dusk bale rime bone dragon leafsteel firstfire wyrmscale',
+  local names={body='leather studded ringmail chainmail plate fluted warden dusk bale rime bone drakescale leafsteel firstfire wyrmscale frostscale bogscale squallscale',
+    head='helm great visored winged horned warden dusk bale rime bone dragon leafsteel firstfire wyrmscale frostscale bogscale squallscale',
     hands='iron fluted warden dusk bale rime bone leafsteel firstfire wyrmscale plain soft',barding='steel warden dusk bale rime bone leafsteel firstfire wyrmscale'}
   names.shins,names.feet=names.hands,names.hands
   local slots={body='body',head='head',hands='hands',shins='legs',feet='feet',barding='steed'}

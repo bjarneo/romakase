@@ -24,6 +24,7 @@
 --   G.sink(h,why)    The soft fall to the closest free ground.      G.grounded(h)   The end of a flight at once.
 --   air.takeoff(h,quiet)   air.land(h)   air.landing(h)   The place of the landing, or nil and the reason.
 --   air.closed(x,y)  Why nobody can fly at this place, or nil.      air.skies[region]=function(hero) return open,text end
+--   air.fall=function(x,y) return x,y end   The place for the next body that falls from the sky, when the hero is on the ground.
 --   air.climb(m,dt,alt)    Move a creature with m.sky up or down.   air.skyMob       The flight of a harpy, as an example.
 --   Moments          takeoff(hero), land(hero,why), sink(hero,why) and dive(hero,x,y).
 local P={}

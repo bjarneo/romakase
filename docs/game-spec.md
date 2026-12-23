@@ -148,6 +148,15 @@ In a storm, leave the ring before the lightning strikes. Below 20 percent of you
 Eight high nests stand on rocks that only a flyer reaches. The page `The Sky` in the Book of Deeds lists them.
 A wild gryphon attacks only a visitor who comes close to its eggs. Bring a stolen egg back to its nest in Frostmark, and a White Gryphon is yours without a trial.
 A save in the air loads on the ground.
+
+A dragon is dangerous in four places. The breath reaches the front, the wings strike both sides, the tail sweeps the ground behind, and the claws reach a hero beside the head. Brenna Ashcloak in Copperholt teaches these places, and she pays once for each kind that you defeat.
+At 60 and at 30 percent of its health, a dragon takes off and circles twice. Then it burns a line or falls on a mark. Arrows, bolts and spells reach it in the air. After each landing its head hangs low for 1.5 seconds or more, so strike then.
+The breath of Vetra leaves ice, and you slide on it. A roll does not slide, and fire melts the ice. The breath of a Bog Drake stays as a cloud of poison.
+Four dragons sleep on gold: Old Hraun, Ember Fang, Vetra and Eldorm. Each bed shows one thing that is certain. Sneak to it and take it, or defeat the dragon. Each step on the gold makes a sound, and a dragon that wakes roars first.
+Pull the copper wire in Copper Pass to call a storm for two minutes. It works once in a game day, and it brings the Squall Drake to its rock.
+A Drake, a Frost Drake and a Squall Drake can carry you through the air. They need 84, 88 and 92 Taming. A drake that gives up in the air flies down and kneels, so land beside it. In the saddle, A gives the breath of the drake every 8 seconds. A scale below the bars is dim until the next breath is ready. The Drake lights the night, the Frost Drake crosses water on ice, and the Squall Drake is faster in a storm.
+A smith makes a coat, a helm and a shield from the scales of each kind. Each set protects from the breath of its dragon. A dragon tooth makes the best spear, and an Elder Horn makes the best bow.
+From 45 fame on, a drake can visit a town, at most once in 4 game days. Its shadow passes 8 seconds before it lands. The guards fight beside you, and the town pays for the victory. For a hero with less than 112 health, the drake only flies past.
 The arrows go from picture to picture. At the left or right edge, they change the tab.
 
 Three scripts generate the art, the marks and the map. The art scripts need ImageMagick.
@@ -314,8 +323,8 @@ A mount flies when its row in `X.mounts` has the table `fly` and `air=true`:
 - `skyward=true` in the row of a creature says that it can fight a hero in the air.
 - `air.skies[region]=function(hero) return open,text end` closes the sky of a land. The text tells the reason.
 
-The scenes `flight` and `dragonflight` of the frame meter fly over the Elder Weald and over Cloudstair.
-A rider on a steed that flies can have 366 shapes. All other riders have at most 340.
+The scenes `flight` and `dragonflight` of the frame meter fly over the Elder Weald and over Cloudstair. The scenes `dragons` and `dragonfoot` show Eldorm from the air and Vetra on foot.
+A rider on a steed that flies can have 372 shapes. All other riders have at most 340.
 The test of the flight uses the same luck in each run. To play it with other luck, run `WINGS_SEED=7 luajit scripts/test-thornkeep.lua wings`.
 
 The blows that a creature shows first are its deeds. They stand in `data.lua`, one line for each deed.

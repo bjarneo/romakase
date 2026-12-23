@@ -140,7 +140,8 @@ function G.kneel(m,dt)
   local h=G.hero
   if not m.hold then m.hold,m.pose,m.poseId='kneel',0,nil end
   local d=dist(m,h)
-  if h.shade or h.boat or h.hp<=0 or d>16 or not World.together(m.x,m.y,h.x,h.y) then rise(m) return true end
+  -- A hero in the air needs a wide turn before he lands beside it.
+  if h.shade or h.boat or h.hp<=0 or d>(h.wings and 34 or 16) or not World.together(m.x,m.y,h.x,h.y) then rise(m) return true end
   if d>.4 and not m.free then face(m,h.x,h.y) end
   if m.waited<28 and busy(m) then m.waited=m.waited+dt return true end
   m.yield=m.yield-dt

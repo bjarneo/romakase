@@ -331,6 +331,7 @@ for _,id in ipairs{'harpy','gargoyle'} do
   end
 end
 -- A foe that dies in the sky falls to ground that the hero can reach. Above the open sea, the hero catches what it held.
+-- P.fall is a function that a pack sets when a body falls from the sky and the hero is on the ground. It returns the place for the body.
 local slides={}
 local function fallen()
   for i=#G.bodies,1,-1 do
@@ -338,7 +339,8 @@ local function fallen()
     if b.age and b.age>.12 or b.slid then if (b.age or 9)>.12 then break end
     elseif (b.drop or 0)>24 and b.items then
       b.slid=true
-      local x,y=P.ground(b.x,b.y,8)
+      local x,y
+      if P.fall then x,y=P.fall(b.x,b.y) else x,y=P.ground(b.x,b.y,8) end
       if x then slides[#slides+1]={b=b,x0=b.x,y0=b.y,x1=x,y1=y}
       elseif #b.items>0 then
         local names={}
@@ -348,6 +350,7 @@ local function fallen()
       end
     end
   end
+  P.fall=nil
 end
 local function slide(dt)
   for i=#slides,1,-1 do
@@ -430,15 +433,15 @@ end
 local waits={}
 function P.later(t,fn) waits[#waits+1]={t=t,fn=fn} end
 
-G.on('reset',function() waits,slides,aims,bolt,meet,turn={},{},{},6,35,0 P.quiet=nil end)
+G.on('reset',function() waits,slides,aims,bolt,meet,turn={},{},{},6,35,0 P.quiet,P.fall=nil,nil end)
 G.on('update',function(dt)
   for i=#waits,1,-1 do local q=waits[i] q.t=q.t-dt if q.t<=0 then table.remove(waits,i) q.fn() end end
   if #slides>0 then slide(dt) end
   if #aims>0 then follow(dt) end
   local h=G.hero
   local W=h.wings
+  if W or P.fall then fallen() end
   if not W then return end
-  fallen()
   storm(h,W,dt)
   patrol(h,W,dt)
 end)

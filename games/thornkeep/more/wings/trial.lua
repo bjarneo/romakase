@@ -57,13 +57,9 @@ return function(T,P)
     for i=1,2 do local m=G.spawn('harpy',h.x+3*i,h.y-3,{target=h,alert=1e9,hp=1e6,max=1e6}) A.lift(m) end
     return tour({{154,358},{138,318},{112,330},{128,356},{170,372}},function() G.attack() end)
   end)
-  T.scene('dragonflight','the heaviest rider on a young dragon over Cloudstair in a storm',function()
-    local X=require 'data'
-    -- No pack sells the young dragon yet, so the scene has a row of its own.
-    local n
-    for i,q in ipairs(X.mounts) do if q.id=='dragon_mount_storm' then n=i end end
-    if not n then n=#X.mounts+1 X.mounts[n]={id='dragon_mount_storm',name='Young Dragon',speed=1.6,air=true,fly=P.fly{},mob='gryphon'} end
-    rise(690,262,n)
+  T.scene('dragonflight','the heaviest rider on a Frost Drake over Cloudstair in a storm',function()
+    -- The Frost Drake has the most shapes of all steeds that fly.
+    rise(690,262,require('data').creatures.frost_drake.ride)
     T.hour(20) T.weather 'storm'
     return tour{{702,250},{684,236},{668,252},{690,270}}
   end)

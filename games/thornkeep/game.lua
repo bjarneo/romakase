@@ -659,7 +659,8 @@ local function hostile(a,b)
   if a.clan and b.clan then return a.clan~=b.clan end
   if s=='foe' then return t=='ally' and not b.calm end
   if s=='hunter' then return t=='prey' or t=='ally' and not b.calm end
-  if s=='ally' then return a.fighter and (t=='foe' or t=='hunter') or b.angry==a end
+  -- A pet leaves a foe that sleeps alone, so it does not wake a dragon beside a thief. G.target still sends it into the fight.
+  if s=='ally' then return a.fighter and (t=='foe' or t=='hunter') and not b.asleep or b.angry==a end
   return a.angry==b
 end
 G.hostile=hostile

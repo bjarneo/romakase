@@ -150,7 +150,7 @@ function T.test(kit)
         local x,y=h.x,h.y wait(1,1,0) check(id..' runs',(h.x-x)^2+(h.y-y)^2>16)
         M.unpack(assert(M.parse(M.pack()))) h=G.hero clean()
         check('a save in the saddle of '..id,h.mount==c.ride and h.mountPet==h.steeds[id] and h.steed==id and #h.pets==3)
-        G.ride() wait(.6) check('the way down from '..id,not h.mount and body(h.steeds[id]) and G.dist(body(h.steeds[id]),h)<1.5)
+        if X.mounts[c.ride].fly then G.getOff() else G.ride() end wait(.6) check('the way down from '..id,not h.mount and body(h.steeds[id]) and G.dist(body(h.steeds[id]),h)<1.5)
       else check(id..' is a pet',#h.pets==1 and not m.steed) end
     end
   end
@@ -443,7 +443,8 @@ function T.test(kit)
   check('no gold and no cloth',not M.buyCloth(p,1) and p.cloth==6) M.unpack(assert(M.parse(M.pack()))) h=G.hero p=h.steeds.horse check('a save keeps the cloth',p.cloth==6) check('the cloth goes back',M.buyCloth(p) and not p.cloth)
   G.toPet(p) check('a steed fights as a pet',#h.pets==1 and not h.steeds.horse and body(p).fighter) G.toSteed(p) check('and it is a steed again',#h.pets==0 and h.steeds.horse==p and not body(p).fighter)
   M.setFree(p) check('a free horse',not h.steeds.horse and not h.steed and not body(p))
-  h.steeds={} h.stable={{mob='horse',name='Horse'},{mob='drake',name='Drake'},{mob='wolf',name='Wolf'}} h.pets={} M.claim(1) check('a horse from an old stable is a steed',h.steeds.horse and #h.stable==2) M.claim(1) check('a drake takes 3 places',#h.pets==1 and #h.stable==1) M.claim(1) check('a full group',#h.pets==1 and #h.stable==1)
+  h.steeds={} h.stable={{mob='horse',name='Horse'},{mob='drake',name='Drake'},{mob='wolf',name='Wolf'}} h.pets={} M.claim(1) check('a horse from an old stable is a steed',h.steeds.horse and #h.stable==2) M.claim(1) check('a drake from an old stable is a steed',h.steeds.drake and #h.stable==1)
+  h.stable[2]={mob='drake',name='Second'} M.claim(2) check('a second drake takes 3 places',#h.pets==1 and G.placesUsed()==3 and #h.stable==1) M.claim(1) check('a full group',#h.pets==1 and #h.stable==1)
 
   -- The Book of Deeds ---------------------------------------------------------------------------------------------------------------------------
   start()

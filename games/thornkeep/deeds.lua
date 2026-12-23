@@ -86,6 +86,8 @@ end
 -- Button A -----------------------------------------------------------------
 -- A foe in reach takes the button, but not when it is farther than this number of tiles and the hero can do one of these things.
 local first={talk=4,kindle=1.9,ignite=1.9,silk_tip=1.5,elves_name=0}
+-- A pack adds its own kinds here. A number below 0 always gives the button to the thing.
+M.first=first
 function M.act(held)
   local h=hero()
   if h.casting then if not held then h.pressT=G.time end return end

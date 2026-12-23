@@ -405,7 +405,7 @@ function T.test(kit)
     for _=1,24000 do
       local forced=rnd(0,3) local it=G.loot(rnd(1,6),forced) local d=X.items[it.id] local n=0 for k,v in pairs(it.marks or {}) do n=n+1 if X.slot[d.slot].small then check('half a mark',v<=max(1,X.mark[k][4]/2)) end end
       if X.slot[d.slot].small then found[d.id]=true check('one weak mark on '..d.id,n<=1 and forced<2) end
-      check('no set and no steed armour in the finds',(d.sewn or not X.setOf[d.id]) and d.slot~='steed') found[d.id]=true
+      check('no set and no steed armour in the finds',(d.sewn or not X.setOf[d.id] or X.setOf[d.id].finds) and d.slot~='steed') found[d.id]=true
     end
     for _,id in ipairs{'gauntlets','greaves','warboots','visored_helm','winged_helm','horned_helm','fluted_plate'} do check('a find: '..id,found[id]) end
     for _=1,600 do local it=G.prize(rnd(3,6),1) check('a prize is never small',not X.slot[X.items[it.id].slot].small and it.q>=1 and it.marks) end

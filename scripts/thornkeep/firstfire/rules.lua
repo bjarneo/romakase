@@ -348,7 +348,7 @@ return function(kit)
   -- The rewards ----------------------------------------------------------------------------------------------------------------------------------
   new()
   for _,id in ipairs(Pack.set) do check('the item '..id,X.items[id]) local made for _,r in ipairs(X.recipes or {}) do if r.id==id or r.out==id then made=r end end if X.recipes then check('a recipe for '..id,made) end end
-  check('the set has four pieces',#X.sets[#X.sets].pieces==4) check('The Bale Sword needs two hands',X.items.bale_sword.hands==2)
+  check('the set has four pieces',#X.setOf[Pack.set[1]].pieces==4) check('The Bale Sword needs two hands',X.items.bale_sword.hands==2)
   check('the bosses have their health',X.creatures.surtar.hp==2600 and X.creatures.bale_guard.hp==420 and X.creatures.gloam_lord.hp==380)
   G.open=open
 end

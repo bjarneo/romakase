@@ -10,7 +10,7 @@ local MOUNT=111              -- The part of the limit of the hero that his mount
 -- The rider of a steed that flies can have more shapes, because few other figures are close to him in the air. The scene dragonflight of
 -- more/wings/trial.lua has a rider of this weight. The laptop shows it with 60 pictures in one second.
 -- A steed with the field hall flies only below the roof of The First Fire.
-local FLYER=366
+local FLYER=372
 -- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
 -- A long weapon, a shield or a quiver takes 25 to 45 of the shapes of a person.
 local own={knight=115,warden=102,huntress=98,mage=97,guard=94}

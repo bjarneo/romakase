@@ -1017,6 +1017,7 @@ do
   -- Champions.
   math.randomseed(3)
   local px,py=h.x,h.y
+  local former
   -- A boss of the wild is never a champion.
   for id,c in pairs(X.creatures) do if (c.side=='foe' or c.side=='hunter') and not c.lord and not (c.boss and not c.boss.lair) then
     -- The blows of the champion before this one have pushed the hero away.
@@ -1034,7 +1035,9 @@ do
       if m.dead then break end
     end
     check('time to leave the marks of champion '..id,not late)
-    check('champion '..id..' lives',m.x==m.x and (m.boat or World.clear(m.x,m.y,math.min(m.r,.26))))
+    local i=World.at(math.floor(m.x),math.floor(m.y))
+    check('champion '..id..' lives',m.x==m.x and (m.boat or World.clear(m.x,m.y,math.min(m.r,.26))),('%.2f,%.2f beside the thing %d, the creature before was %s'):format(m.x,m.y,World.thing[i],tostring(former)))
+    former=id
     local n,fame=h.champions,h.fame G.hurt(m,1e6,h,{pure=true}) b=G.bodies[#G.bodies]
     local good for _,it in ipairs(b.items) do if it.q and it.q>0 then good=true end end
     check('the loot of champion '..id,h.champions==n+1 and h.fame>fame+9 and good and b.t==600)
