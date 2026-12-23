@@ -614,6 +614,14 @@ end
 G.gone=gone
 -- Tell if the figure of a person is ready. render.lua knows it.
 G.drawn=function() return true end
+-- Tell if a creature stands on a tile or beside it.
+local function taken(x,y)
+  for _,m in ipairs(G.mobs) do
+    local r=max(.4,m.r or 0)
+    if m.x>x-r and m.x<x+1+r and m.y>y-r and m.y<y+1+r then return true end
+  end
+  return false
+end
 -- Keep creatures and people only near the hero. The fighters of a clan stay on the whole level of a cave, because their war goes on there.
 function G.populate(first)
   local hx,hy=hero.x,hero.y
@@ -2393,7 +2401,7 @@ function G.update(dt,ix,iy)
   for i=#G.bodies,1,-1 do local b=G.bodies[i] b.t,b.age=b.t-dt,(b.age or 9)+dt if b.t<=0 or b.empty and b.t<100 then if b.empty and b.t>6 then b.t=6 end if b.t<=0 then table.remove(G.bodies,i) elseif b.t<3 then b.alpha=floor(85*b.t) end end end
   G.updateShots(dt)
   Crowd.rest()
-  World.update(dt,hero.x,hero.y)
+  World.update(dt,hero.x,hero.y,taken)
   weather(dt) events(dt)
   G.spawnT=G.spawnT-dt
   if G.spawnT<=0 then G.spawnT=.6 G.populate() G.visit() end

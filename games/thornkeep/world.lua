@@ -332,10 +332,14 @@ function M.trample(x,y,r,fn)
     end
   end
 end
-function M.update(dt,hx,hy)
+-- A thing comes back when its time is over and nobody stands on its tile. taken(x,y) tells if a creature is there.
+function M.update(dt,hx,hy,taken)
   for i,c in pairs(M.timed) do
     c.t=c.t-dt
-    if c.t<=0 and (math.abs(c.x-hx)>1 or math.abs(c.y-hy)>1) then M.timed[i]=nil M.set(c.x,c.y,c.old) return end
+    if c.t<=0 and (math.abs(c.x-hx)>1 or math.abs(c.y-hy)>1) then
+      if not taken or not taken(c.x,c.y) then M.timed[i]=nil M.set(c.x,c.y,c.old) return end
+      c.t=2
+    end
   end
 end
 function M.regionName(x,y)

@@ -1017,6 +1017,16 @@ do
   -- Champions.
   math.randomseed(3)
   local px,py=h.x,h.y
+  -- A tree does not grow again on a creature.
+  do
+    clean() m=G.spawn('wolf',h.x+6,h.y,{meek=1e9}) m.root=1e9
+    local tx,ty=math.floor(m.x),math.floor(m.y) local i=World.at(tx,ty) local before=World.thing[i]
+    World.set(tx,ty,World.D and World.D.things.oak.id or require('defs').things.oak.id) World.swap(tx,ty,'stump',1)
+    m.x,m.y=tx+.5,ty+.5 for _=1,150 do G.update(1/30,0,0) m.x,m.y=tx+.5,ty+.5 end
+    check('a tree waits for the creature on its place',World.name(i)=='stump',World.name(i))
+    clean() run(3) check('the tree grows when the place is free',World.name(i)=='oak',World.name(i))
+    World.set(tx,ty,before)
+  end
   local former
   -- A boss of the wild is never a champion.
   for id,c in pairs(X.creatures) do if (c.side=='foe' or c.side=='hunter') and not c.lord and not (c.boss and not c.boss.lair) then
