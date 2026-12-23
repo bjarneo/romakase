@@ -223,6 +223,8 @@ end
 M.writes={}
 for k in ('step pace run time fall low fly cast roll trail past act at u k air glide bank turn hop form free stand anger extra flow swing gust flap wind hit follow which striker before start joined blows far goal afoot'):gmatch '%a+' do M.writes[k]=true end
 local seed=0
+-- Set the point of the stride at which the next figure starts, and return the old one.
+function M.seed(v) local old=seed seed=v return old end
 local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
 local function fresh(e,now)
   -- Figures that appear together must not move together.

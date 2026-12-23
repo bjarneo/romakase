@@ -7,6 +7,7 @@ local floor,min,max,abs,sqrt,sin,cos,atan2,pi=math.floor,math.min,math.max,math.
 local rnd=math.random
 local W,LAND=D.W,D.LAND
 local P=World.places
+local Crowd,Ways=require 'crowd',require 'ways'
 G.look=function(name) return name end      -- The renderer replaces this.
 G.sound=function() end                     -- The sound module replaces this. It returns false when the sound does not play.
 G.open=function() end                      -- The interface replaces this.
@@ -50,7 +51,8 @@ end
 -- The moment spawn also comes for a person of a town. Such a body has m.npc and no m.mob, and its m.def is a row of its own.
 local calls={}
 function G.on(name,fn) local l=calls[name] if not l then l={} calls[name]=l end l[#l+1]=fn end
-function G.tell(name,...) local l=calls[name] if l then for i=1,#l do l[i](...) end end end
+-- The compiler cannot work on a call with an open list of values, so a moment has at most five.
+function G.tell(name,a,b,c,d,e) local l=calls[name] if l then for i=1,#l do l[i](a,b,c,d,e) end end end
 
 function G.say(s,c) local l=G.log l[#l+1]={s,G.time,c or 'fff8df'} if #l>60 then table.remove(l,1) end end
 function G.float(e,s,c) G.floats[#G.floats+1]={dx=(#G.floats%3-1)*11,x=e.x,y=e.y,z=(e.z or 0)+30+(e.tall or 0),s=tostring(s),c=c or 'fff8df',t=0} if #G.floats>40 then table.remove(G.floats,1) end end
@@ -70,10 +72,11 @@ local pool={}
 local function piece(x,y,z,r,g,b,power,o)
   local list=G.particles
   if #list>=220 then return end
-  local p=table.remove(pool) or {}
+  local p=table.remove(pool) or Sheds.piece()
   local a,q=rnd()*6.283,(.3+rnd()*.7)*power
   p.x,p.y,p.z,p.vx,p.vy,p.vz=x,y,z,cos(a)*q+(o and o.dx or 0),sin(a)*q+(o and o.dy or 0),(o and o.up or 40)*(.4+rnd()*.8)
-  p.r,p.g,p.b,p.t,p.life,p.fall,p.form=r,g,b,0,(o and o.life or .5)*(.6+rnd()*.6),o and o.fall or 130,nil
+  p.r,p.g,p.b,p.t,p.life,p.fall,p.form=r,g,b,0,(o and o.life or .5)*(.6+rnd()*.6),o and o.fall or 130,0
+  p.a,p.down=255,0
   if o and o.form then Sheds.shape(p,o,World.z(x,y)) else p.size=rnd(1,o and o.size or 2) end
   list[#list+1]=p
   return p
@@ -350,7 +353,7 @@ function G.reset()
 end
 function G.new(calling,style)
   local c=X.callings[calling]
-  hero={x=P.start[1],y=P.start[2],z=0,fx=.7,fy=.7,look=true,shadow=2,hero=true,side='hero',name=style.name,style=style,calling=c.name,
+  hero=Crowd.body{x=P.start[1],y=P.start[2],z=0,fx=.7,fy=.7,look=true,shadow=2,hero=true,side='hero',name=style.name,style=style,calling=c.name,
     hp=999,mana=999,stam=999,base={might=c.might,grace=c.grace,wit=c.wit},stat={might=c.might,grace=c.grace,wit=c.wit},skills={},mode={},pack={},gear={},bank={},bankGold=0,gold=120,
     fame=0,honour=0,spells={spark=true,mend=true},spell='spark',quick='bandage',arches={},towns={},story=1,seals={},quests={},done=0,kills=0,pets={},steeds={},tries={},stable={},cool=0,deaths=0,play=0,bosses={},flags={},champions=0}
   for _,s in ipairs(X.skills) do hero.skills[s.id],hero.mode[s.id]=c.skills[s.id] or 0,'raise' end
@@ -502,7 +505,7 @@ function G.spawn(id,x,y,o)
   local look=G.look(c.look)
   -- r is the radius for walls, edge the radius for reach, and arm the reach from the edge. wide is more than 0 for a large body only.
   -- broad is the radius of the shadow and the ring when the sprites for them are too small. A body with force breaks trees.
-  local m={tall=above(c,look),broad=c.body and max(.5,c.body) or size>5 and min(1.8,size*.2) or nil,force=r>=.9 and c.force~=false and not c.swim or nil,
+  local m=Crowd.body{tall=above(c,look),broad=c.body and max(.5,c.body) or size>5 and min(1.8,size*.2) or nil,force=r>=.9 and c.force~=false and not c.swim or nil,
     mob=id,def=c,name=c.name,x=x,y=y,z=World.z(x,y),hx=x,hy=y,hp=c.hp,max=c.hp,fx=cos(a),fy=sin(a),look=look,side=c.side,cool=rnd(),think=rnd()*.4,ai=rnd()*3,lift=c.fly or 0,shadow=min(4,size),r=r,edge=edge,arm=c.body and c.reach or c.reach-edge,wide=c.body or 0,boat=c.swim}
   if c.ghost then m.alpha=170 end
   if c.phases then m.phase=1 end
@@ -576,6 +579,7 @@ function G.person(p)
   end
   -- The Warden is a woman in each look.
   m.def.voice=p.voice or p.role=='warden' and 'woman' or nil
+  m.def,m=Crowd.kind(m.def),Crowd.body(m)
   G.mobs[#G.mobs+1]=m
   G.tell('spawn',m)
   return m
@@ -1085,6 +1089,7 @@ function G.reach() local d=X.items[G.weapon().id] return d.reach end
 -- Tell if a creature flies so high that no blade reaches it. Arrows, bolts and spells do.
 function G.aloft(m) return m~=hero and (m.air or 0)>20 end
 local function threat(m) return not (m.under or m.yield or m.meek) and (hostile(m,hero) or m.angry==hero or (m.side=='foe' or m.side=='hunter') and not m.pet) end
+Crowd.rules(G,hostile,threat)
 -- Choose the foe that fits the facing and the distance best. The range is the distance to the middle of a small creature.
 -- A beast that kneels is a target only when the hero means it. hero.mean is true then.
 function G.aim(range,any)
@@ -1484,35 +1489,13 @@ function G.updateHero(dt,ix,iy)
 end
 
 -- A breadth-first field leads creatures around walls to the hero. It covers a whole cave level, because the way around a gorge is long.
-local FR=31
-local FN=FR*2+1
-local field=ffi.new('int16_t[?]',FN*FN)
-local queue=ffi.new('int32_t[?]',FN*FN)
+local FR,FN,field=Ways.FR,Ways.FN,Ways.field
 local function updateField()
   local cx,cy=floor(hero.x),floor(hero.y)
-  ffi.fill(field,FN*FN*2,255)
   G.flow={x=cx-FR,y=cy-FR}
   -- A steed that comes from outside the picture needs a wide field on land too. G.wide is the time until then.
   -- During a raid the field covers the land up to the gates of the town.
-  local reach=(cy>=LAND or G.raidOn or G.time<(G.wide or 0)) and FR or 15
-  local lo,hi=FR-reach,FR+reach
-  local a,b=0,1
-  queue[0]=FR*FN+FR field[queue[0]]=0
-  local block=World.block
-  local bx,by=cx-FR,cy-FR
-  while a<b do
-    local i=queue[a] a=a+1
-    local x,y=i%FN,floor(i/FN)
-    local d=field[i]+1
-    for k=0,3 do
-      local nx,ny=x+(k==0 and 1 or k==1 and -1 or 0),y+(k==2 and 1 or k==3 and -1 or 0)
-      if nx>=lo and ny>=lo and nx<=hi and ny<=hi then
-        local j=ny*FN+nx
-        local wx,wy=bx+nx,by+ny
-        if field[j]<0 and wx>0 and wy>0 and wx<W and wy<D.H and block[wy*W+wx]==0 then field[j]=d queue[b]=j b=b+1 end
-      end
-    end
-  end
+  Ways.flood(cx,cy,(cy>=LAND or G.raidOn or G.time<(G.wide or 0)) and FR or 15)
 end
 local flowAt=-1
 -- Compute the field only when a creature needs it, at most four times per second.
@@ -1560,12 +1543,17 @@ local function seek(m,t)
   -- A blocked tile takes the room from each place whose circle touches it.
   local free,at,count=World.free,circle(r)
   ffi.fill(from,SN*SN*4,255) ffi.fill(full,SN*SN)
-  for y=0,SN-1 do for x=0,SN-1 do
-    if not free(bx+x,by+y,boat,force) then
-      local k=y*SN+x
-      for i=0,count-1 do local q=k+at[i] if q>=0 and q<SN*SN then full[q]=1 end end
+  local block=World.block
+  for y=0,SN-1 do
+    -- Most tiles are open, so only the others need the exact test.
+    local safe,row=by+y>=1 and by+y<D.H-1 and bx>=1 and bx+SN<W and not boat,(by+y)*W+bx
+    for x=0,SN-1 do
+      if (not safe or block[row+x]~=0) and not free(bx+x,by+y,boat,force) then
+        local k=y*SN+x
+        for i=0,count-1 do local q=k+at[i] if q>=0 and q<SN*SN then full[q]=1 end end
+      end
     end
-  end end
+  end
   local a,b=0,0
   for y=SR+RIM-1,SR+RIM+1 do for x=SR+RIM-1,SR+RIM+1 do
     local k=y*SN+x
@@ -1672,7 +1660,7 @@ local function push(m,e,pace,dt)
 end
 local function shove(m,dt)
   if (m.lift or 0)>0 or (m.air or 0)>0 or m.jump then return end
-  for _,q in ipairs(G.mobs) do if q~=m and not q.dead and q.r<m.r and (q.lift or 0)<=0 and not q.air and not q.jump and not (m.pet and q.npc) then push(m,q,4,dt) end end
+  Crowd.shove(m,push,4,dt)
   if hostile(m,hero) and not (hero.rollX or hero.boat or hero.air or hero.fling) then push(m,hero,2.6,dt) end
 end
 -- Put a large body that has no room, for example after a tree grew again below it, back on clear ground.
@@ -1865,12 +1853,7 @@ local function choose(m)
   end
   local r=m.def.sight+(m.alert and m.alert>0 and 3 or 0)
   if m.pet or m.follow or m.escort then r=7 end
-  if r>0 then for _,q in ipairs(G.mobs) do
-    if q~=m and hostile(m,q) then
-      local d=far(m,q)
-      if d<=r and d<best and not (q.def.shy and not q.target and not m.pet) then best,t=d,q end
-    end
-  end end
+  if r>0 then best,t=Crowd.nearest(m,r,best,t) end
   if (m.pet or m.follow) and not m.stay and G.target and not (G.target.dead or G.target.yield) and hero.lastHit and G.time-hero.lastHit<6 and far(m,G.target)<9 then t=G.target end
   if m.angry and not m.angry.dead and dist(m,m.angry)<12 and not (m.angry==hero and hero.shade) then t=m.angry end
   return t
@@ -2059,17 +2042,7 @@ function G.updateMob(m,dt)
         if not m.direct then local a,b=flowStep(m) if a then dx,dy=a,b end end
       end
       -- Spread out around the target.
-      local length=sqrt(dx*dx+dy*dy)
-      for _,q in ipairs(G.mobs) do if q~=m and not q.dead then
-        local ax,ay=m.x-q.x,m.y-q.y
-        local s=ax*ax+ay*ay
-        if (m.wide or 0)+(q.wide or 0)==0 then if s<.7 and s>.0001 then local k=.55/s dx,dy=dx+ax*k,dy+ay*k end
-        elseif m.r<=q.r and length>0 then
-          -- The smaller body goes around a large one.
-          local room=m.r+q.r+.3
-          if s<room*room and s>.0001 then local d=sqrt(s) local k=3*length*(1-d/room)/d dx,dy=dx+ax*k,dy+ay*k end
-        end
-      end end
+      dx,dy=Crowd.apart(m,dx,dy)
       if dx~=0 or dy~=0 then walk(m,dx,dy,pace,dt) end
       if t==hero and not m.pet and (m.wide>0 or m.boss or c.lord) then stuck(m) end
       if (t.links and far(m,t) or d)>c.sight+8 and not m.pet then m.target=nil end
@@ -2129,11 +2102,6 @@ local function goal(s)
   end
   return l[i*3],l[i*3+1]
 end
--- Return true and the link when a shot meets a body.
-local function meets(s,m)
-  local x,y,r,link=touch(m,s.x,s.y)
-  return (x-s.x)^2+(y-s.y)^2<(r+.28)^2,link
-end
 function G.updateShots(dt)
   for i=#G.shots,1,-1 do
     local s=G.shots[i]
@@ -2156,12 +2124,9 @@ function G.updateShots(dt)
     -- Fire burns the webs on its way.
     local hot=s.hot or s.o and s.o.fire
     if hot and th>0 and D.things[th].web then G.tell('fire',s.x,s.y,.5,s.source) end
-    local hit,at,link
-    if s.friend then for _,m in ipairs(G.mobs) do if not m.dead and m~=s.passed and not m.pet and m.side~='ally' and (threat(m) or m==s.target) then at,link=meets(s,m) if at then hit=m break end end end
-    else
-      if hostile(s.source,hero) and (hero.x-s.x)^2+(hero.y-s.y)^2<.29 and (hero.roll or 0)<=0 then hit=hero end
-      if not hit then for _,m in ipairs(G.mobs) do if hostile(s.source,m) then at,link=meets(s,m) if at then hit=m break end end end end
-    end
+    local hit,link
+    if not s.friend and hostile(s.source,hero) and (hero.x-s.x)^2+(hero.y-s.y)^2<.29 and (hero.roll or 0)<=0 then hit=hero end
+    if not hit then hit,link=Crowd.hit(s) end
     if hit==hero and G.stops(s) then hit,gone=nil,true end
     if hit then
       gone=true
@@ -2195,7 +2160,7 @@ function G.updateShots(dt)
     if p.t>p.life then parts[i]=parts[#parts] parts[#parts]=nil pool[#pool+1]=p
     else
       p.x,p.y,p.z,p.vz=p.x+p.vx*dt,p.y+p.vy*dt,p.z+p.vz*dt,p.vz-p.fall*dt
-      if p.form then Sheds.move(p,dt,#parts>140) else p.a=255*(1-p.t/p.life) end
+      if p.form>0 then Sheds.move(p,dt,#parts>140) else p.a=255*(1-p.t/p.life) end
     end
   end
 end
@@ -2329,10 +2294,10 @@ function G.update(dt,ix,iy)
   G.clock=G.clock+dt*1.5
   G.shake=max(0,G.shake-dt*2.4) G.fade=max(0,G.fade-dt*2.2) G.flash=max(0,G.flash-dt)
   G.updateHero(dt,ix,iy)
-  for i=1,#G.mobs do local m=G.mobs[i] if m and not m.dead then G.updateMob(m,dt) end end
-  for i=#G.mobs,1,-1 do if G.mobs[i].dead then table.remove(G.mobs,i) end end
+  Crowd.step(dt)
   for i=#G.bodies,1,-1 do local b=G.bodies[i] b.t,b.age=b.t-dt,(b.age or 9)+dt if b.t<=0 or b.empty and b.t<100 then if b.empty and b.t>6 then b.t=6 end if b.t<=0 then table.remove(G.bodies,i) elseif b.t<3 then b.alpha=floor(85*b.t) end end end
   G.updateShots(dt)
+  Crowd.rest()
   World.update(dt,hero.x,hero.y)
   weather(dt) events(dt)
   G.spawnT=G.spawnT-dt

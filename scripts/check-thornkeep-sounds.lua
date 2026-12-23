@@ -8,7 +8,7 @@ local ffi=require 'ffi'
 package.path='games/thornkeep/?.lua;'..package.path
 local floor,ceil,min,max,abs,sqrt,exp,log,sin,cos,pi=math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt,math.exp,math.log,math.sin,math.cos,math.pi
 -- The synthesizer writes into the buffers of LÖVE. This stand-in gives it plain memory.
-love={sound={newSoundData=function(n,rate)
+love={math={random=math.random},sound={newSoundData=function(n,rate)
   local d={n=n,rate=rate,data=ffi.new('int16_t[?]',n)}
   function d:getFFIPointer() return self.data end
   return d

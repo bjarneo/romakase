@@ -1,9 +1,14 @@
 -- What a blow knocks from a body: drops of blood, chips of stone, splinters and leaves, bones, slime, sparks, ice or mist.
 -- The field sheds in the row of a creature names its kind. sheds={'slime',0x6a8a78} also gives the colour.
 -- A creature without the field takes the kind of its body plan or of its nature. A pack can add kinds and plans to the lists.
+local ffi=require 'ffi'
 local S={}
 local min,max,floor,cos=math.min,math.max,math.floor,math.cos
 local rnd=math.random
+-- A piece is a row of numbers in one small block of memory. A large fight moves 220 of them in each frame, and the tables of Lua
+-- would need ten times the memory. form is 0 for a plain particle, down is 1 for a piece on the ground, and slim is 0 for a normal leaf.
+ffi.cdef 'typedef struct { double x,y,z,vx,vy,vz,t,life,fall,a,r,g,b,size,floor,stay,slim,spin,turn; int32_t form,down; } tk_piece;'
+S.piece=ffi.typeof 'tk_piece'
 -- The forms of a piece. render.lua draws them.
 local DROP,CHIP,SPLINTER,LEAF,MIST,SPARK=1,2,3,4,5,6
 S.forms={drop=DROP,chip=CHIP,splinter=SPLINTER,leaf=LEAF,mist=MIST,spark=SPARK}
@@ -102,9 +107,11 @@ function S.pick(l)
 end
 -- Give a new piece its form. ground is the height of the land below it.
 function S.shape(p,o,ground)
-  p.form,p.floor,p.stay,p.slim,p.down=o.form,ground,o.stay or 0,o.slim,false
+  p.form,p.floor,p.stay,p.slim=o.form,ground,o.stay or 0,o.slim or 0
   p.size=(o.size or 2)*(.55+.45*rnd())
   p.spin,p.turn=rnd()*6.283,(rnd()-.5)*26
+  -- Mist grows out of nothing. The other pieces show from their first frame.
+  p.a=p.form==MIST and 0 or 255
 end
 -- Move a piece. Drops, chips and splinters fall to the ground and stay there for a moment. full=true shortens this time in a large fight.
 function S.move(p,dt,full)
@@ -120,11 +127,11 @@ function S.move(p,dt,full)
     local side=cos(p.t*5+p.turn)*3*dt
     p.vx,p.vy,p.vz=p.vx+side,p.vy-side,-16
   end
-  if p.down or p.vz>=0 or p.z>p.floor then return end
+  if p.down>0 or p.vz>=0 or p.z>p.floor then return end
   p.z=p.floor
   -- A hard piece jumps once more.
   if (form==CHIP or form==SPLINTER) and p.vz<-70 then p.vz,p.vx,p.vy,p.turn=-.34*p.vz,p.vx*.6,p.vy*.6,p.turn*.6 return end
-  p.down,p.vx,p.vy,p.vz,p.fall,p.turn=true,0,0,0,0,0
+  p.down,p.vx,p.vy,p.vz,p.fall,p.turn=1,0,0,0,0,0
   p.life=p.t+p.stay*(full and .3 or .6+.6*rnd())
 end
 return S

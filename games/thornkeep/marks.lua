@@ -52,10 +52,13 @@ function M.aim(q,dx,dy)
   if l>1e-6 then q.dx,q.dy=dx/l,dy/l end
 end
 -- Make a mark. mine tells that it cannot hurt the hero, so its time can be short.
+-- The empty fields give all marks one layout, so the compiler needs its code for them only once. See crowd.lua.
 function M.new(form,x,y,o,mine)
   local n=assert(M.forms[form],'No form with this name')
   local q={form=form,n=n,x=x,y=y,dx=1,dy=0,kind=o.kind or 'slam',dmg=o.dmg or 0,source=o.source,follow=o.follow,track=o.track,ahead=o.ahead or 0,
-    fn=o.fn,mine=mine or false,cut=0,hand=1,shape=o.shape,age=-1,strength=0,hit={}}
+    fn=o.fn,mine=mine or false,cut=0,hand=1,shape=o.shape,age=-1,strength=0,hit={},
+    look=nil,life=nil,r=nil,a=nil,b=nil,r0=nil,half=nil,c=nil,s=nil,time=nil,t=nil,tiles=nil,room=nil,walled=nil,count=nil,heavy=nil,cast=nil,streak=nil,turn=nil,breath=nil,
+    held=nil,run=nil,spent=nil,out=nil,from=nil,mote=nil,minds=nil,shapes=nil,settled=nil}
   -- A wide swing goes from the right hand of its source to the left hand. A negative cut goes the other way.
   if n==2 and o.cut then q.cut,q.hand=abs(o.cut),o.cut<0 and 1 or -1 end
   local look=assert(M.kinds[q.kind],'No kind of mark with this name')
@@ -107,8 +110,11 @@ end
 -- Tiles ----------------------------------------------------------------------------
 -- The dark line around a mark needs a little more room than the mark.
 local RIM=.09
+-- This number changes with the place or the size of each mark.
+M.version=0
 -- Find the tiles that a mark covers. Each point of a tile is at most .7072 tiles from its centre.
 function M.cover(q)
+  M.version=M.version+1
   local r=q.r+RIM
   local x0,y0,x1,y1=q.x-r,q.y-r,q.x+r,q.y+r
   if q.n==3 then

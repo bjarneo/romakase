@@ -166,7 +166,8 @@ X.circleSkill={0,25,48,70}
 --   title   The line below the name of a lord in the bar.
 local C={}
 X.creatures=C
-local function mob(id,name,hp,lo,hi,ar,speed,time,reach,sight,gold,side,o) o=o or {} o.id,o.name,o.hp,o.lo,o.hi,o.ar,o.speed,o.time,o.reach,o.sight,o.gold,o.side=id,name,hp,lo,hi,ar,speed,time,reach,sight,gold,side o.look=o.look or id C[id]=o end
+local kind=require('crowd').kind
+local function mob(id,name,hp,lo,hi,ar,speed,time,reach,sight,gold,side,o) o=o or {} o.id,o.name,o.hp,o.lo,o.hi,o.ar,o.speed,o.time,o.reach,o.sight,o.gold,o.side=id,name,hp,lo,hi,ar,speed,time,reach,sight,gold,side o.look=o.look or id C[id]=kind(o) end
 mob('hen','Hen',5,1,1,0,2.2,1,1,3,0,'prey',{drops={{'feather',4,12},{'meat',1,1}},size=1,tame=0,xp=1}) mob('rabbit','Rabbit',6,1,1,0,4.4,1,1,5,0,'prey',{drops={{'meat',1,1},{'hide',1,1,.4}},size=1,tame=5,xp=1}) mob('sheep','Sheep',16,1,2,0,2,1.3,1,3,0,'prey',{drops={{'wool',2,4},{'meat',1,2}},tame=8,xp=2}) mob('ox','Ox',46,4,8,2,2.2,1.6,1.4,3,0,'prey',{drops={{'hide',3,5},{'meat',3,5}},tame=20,size=3,xp=5}) mob('ram','Ram',32,3,6,2,3,1.3,1.3,4,0,'prey',{drops={{'wool',1,3},{'horn',1,1,.5},{'meat',1,2}},tame=18,xp=4}) mob('deer','Deer',24,2,4,0,4.8,1.2,1.2,7,0,'prey',{drops={{'hide',2,3},{'meat',2,3}},tame=22,xp=3}) mob('stag','Great Stag',48,5,9,2,5,1.2,1.4,7,0,'prey',{drops={{'hide',3,5},{'meat',2,4},{'horn',1,2}},tame=38,size=3,xp=8})
 mob('horse','Wild Horse',52,4,8,1,5.4,1.3,1.4,6,0,'prey',{drops={{'hide',3,5},{'meat',2,3}},tame=30,size=3,ride=1,xp=5})
 mob('rat','Giant Rat',16,2,5,0,2.7,1,1.2,5,3,'foe',{drops={{'hide',1,1,.4}},tame=12,xp=4}) mob('bat','Cave Bat',14,2,5,0,3.6,.9,1.2,6,0,'foe',{fly=14,xp=4}) mob('hawk','Hawk',18,3,6,0,4.2,1,1.2,5,0,'prey',{fly=14,drops={{'feather',8,20}},tame=34,xp=4}) mob('snake','Adder',18,2,5,0,2.6,1.1,1.3,4,0,'foe',{poison=2,drops={{'hide',1,1,.5}},tame=28,xp=6}) mob('sand_snake','Sand Viper',34,4,9,2,3,1.1,1.4,5,0,'foe',{poison=3,drops={{'hide',1,2}},tame=45,xp=12})

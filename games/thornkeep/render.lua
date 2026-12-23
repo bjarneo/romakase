@@ -16,6 +16,10 @@ local MAXQ=7000
 local GLOWS=600                 -- The most quads of the lights that the dark does not dim.
 local lightMesh
 local data,verts,meshes,image,shader
+-- The same memory as plain numbers: 5 floats and 20 bytes for each vertex. The colour is in the last 4 bytes.
+-- A reference such as verts[i] is a new object until the compiler knows the code. A number that goes into an array never is,
+-- so the writers that run hundreds of times in a frame use these two and leave no garbage.
+local dots,tints
 local n=0
 R.sprites={}
 local S                         -- Sprite records.
@@ -61,6 +65,7 @@ function R.load()
   end end
   data=love.data.newByteData(ffi.sizeof('tk_vertex')*MAXQ*4)
   verts=ffi.cast('tk_vertex*',data:getFFIPointer())
+  dots,tints=ffi.cast('float*',verts),ffi.cast('uint8_t*',verts)
   -- LÖVE sends a whole stream buffer at each change, so a small scene uses a small mesh.
   meshes={}
   for k,count in ipairs{1000,2200,3200,MAXQ,GLOWS} do
@@ -139,15 +144,21 @@ function R.resize(w,h)
   lightMap:setFilter('linear','linear')
 end
 
+-- Write the corner k of the quad q.
+local function put(q,k,x,y,u,v,r,gg,b,a)
+  local i=q*20+k*5
+  local j=i*4+16
+  dots[i],dots[i+1],dots[i+2],dots[i+3]=x,y,u,v
+  tints[j],tints[j+1],tints[j+2],tints[j+3]=r,gg,b,a
+end
 -- One quad with free corners. Each corner has a place and a texture coordinate. a is the alpha of the first two corners and a2 of the last two. a1 and a3 change the second and the fourth corner.
 function R.corners(x0,y0,u0,v0,x1,y1,u1,v1,x2,y2,u2,v2,x3,y3,u3,v3,r,gg,b,a,a2,a1,a3)
   if n>=MAXQ then return end
-  local v=verts+n*4
+  put(n,0,x0,y0,u0,v0,r,gg,b,a)
+  put(n,1,x1,y1,u1,v1,r,gg,b,a1 or a)
+  put(n,2,x2,y2,u2,v2,r,gg,b,a2 or a)
+  put(n,3,x3,y3,u3,v3,r,gg,b,a3 or a2 or a)
   n=n+1
-  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x0,y0,u0,v0,r,gg,b,a
-  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=x1,y1,u1,v1,r,gg,b,a1 or a
-  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=x2,y2,u2,v2,r,gg,b,a2 or a
-  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x3,y3,u3,v3,r,gg,b,a3 or a2 or a
 end
 -- A pack can take each upright quad for a time, for example to cut a person at the edge of a column. nil ends it.
 local taker
@@ -161,12 +172,16 @@ local function sprite(id,x,y,r,gg,b,a,flip,k)
   if k then w,h,ox,oy=w*k,h*k,ox*k,oy*k end
   x,y=x-ox,y-oy
   if taker then return taker(x,y,w,h,u0,s.v0,u1,s.v1,r,gg,b,a) end
-  local v=verts+n*4
+  local i,j,v0,v1=n*20,n*80,s.v0,s.v1
   n=n+1
-  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x,y,u0,s.v0,r,gg,b,a
-  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=x+w,y,u1,s.v0,r,gg,b,a
-  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=x+w,y+h,u1,s.v1,r,gg,b,a
-  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x,y+h,u0,s.v1,r,gg,b,a
+  dots[i],dots[i+1],dots[i+2],dots[i+3]=x,y,u0,v0
+  dots[i+5],dots[i+6],dots[i+7],dots[i+8]=x+w,y,u1,v0
+  dots[i+10],dots[i+11],dots[i+12],dots[i+13]=x+w,y+h,u1,v1
+  dots[i+15],dots[i+16],dots[i+17],dots[i+18]=x,y+h,u0,v1
+  tints[j+16],tints[j+17],tints[j+18],tints[j+19]=r,gg,b,a
+  tints[j+36],tints[j+37],tints[j+38],tints[j+39]=r,gg,b,a
+  tints[j+56],tints[j+57],tints[j+58],tints[j+59]=r,gg,b,a
+  tints[j+76],tints[j+77],tints[j+78],tints[j+79]=r,gg,b,a
 end
 R.sprite=sprite
 -- Draw a part of a sprite on four free corners, such as a mirror image on the tiles of a lake.
@@ -175,9 +190,8 @@ function R.patch(id,q,r,gg,b,a)
   if n>=MAXQ then return end
   local s=S[id]
   local du,dv=(s.u1-s.u0)/s.w,(s.v1-s.v0)/s.h
-  local v=verts+n*4
+  for k=0,3 do local c=k*4 put(n,k,q[c],q[c+1],s.u0+q[c+2]*du,s.v0+q[c+3]*dv,r,gg,b,a) end
   n=n+1
-  for k=0,3 do local p,c=v[k],k*4 p.x,p.y,p.u,p.v,p.r,p.g,p.b,p.a=q[c],q[c+1],s.u0+q[c+2]*du,s.v0+q[c+3]*dv,r,gg,b,a end
 end
 -- A plain rectangle in the same stream.
 local function rect(x,y,w,h,r,gg,b,a)
@@ -185,9 +199,16 @@ local function rect(x,y,w,h,r,gg,b,a)
   local s=S[ids.white]
   local u,q=(s.u0+s.u1)/2,(s.v0+s.v1)/2
   if taker then return taker(x,y,w,h,u,q,u,q,r,gg,b,a) end
-  local v=verts+n*4
+  local i,j=n*20,n*80
   n=n+1
-  for i=0,3 do local p=v[i] p.x,p.y=(i==1 or i==2) and x+w or x,i>1 and y+h or y p.u,p.v,p.r,p.g,p.b,p.a=u,q,r,gg,b,a end
+  dots[i],dots[i+1],dots[i+2],dots[i+3]=x,y,u,q
+  dots[i+5],dots[i+6],dots[i+7],dots[i+8]=x+w,y,u,q
+  dots[i+10],dots[i+11],dots[i+12],dots[i+13]=x+w,y+h,u,q
+  dots[i+15],dots[i+16],dots[i+17],dots[i+18]=x,y+h,u,q
+  tints[j+16],tints[j+17],tints[j+18],tints[j+19]=r,gg,b,a
+  tints[j+36],tints[j+37],tints[j+38],tints[j+39]=r,gg,b,a
+  tints[j+56],tints[j+57],tints[j+58],tints[j+59]=r,gg,b,a
+  tints[j+76],tints[j+77],tints[j+78],tints[j+79]=r,gg,b,a
 end
 R.rect=rect
 -- A plain quad around a place. ax,ay is half of its length and bx,by half of its width. With tip, it is a leaf with a point at both ends:
@@ -196,28 +217,26 @@ local function slab(x,y,ax,ay,bx,by,r,gg,b,a,tip)
   if n>=MAXQ then return end
   local s=S[ids.white]
   local u,q=(s.u0+s.u1)*.5,(s.v0+s.v1)*.5
-  local v=verts+n*4
-  n=n+1
   if tip then
-    v[0].x,v[0].y=x-ax*(1+tip),y-ay*(1+tip)
-    v[1].x,v[1].y=x+ax*tip-bx,y+ay*tip-by
-    v[2].x,v[2].y=x+ax,y+ay
-    v[3].x,v[3].y=x+ax*tip+bx,y+ay*tip+by
+    put(n,0,x-ax*(1+tip),y-ay*(1+tip),u,q,r,gg,b,a)
+    put(n,1,x+ax*tip-bx,y+ay*tip-by,u,q,r,gg,b,a)
+    put(n,2,x+ax,y+ay,u,q,r,gg,b,a)
+    put(n,3,x+ax*tip+bx,y+ay*tip+by,u,q,r,gg,b,a)
   else
-    v[0].x,v[0].y=x-ax-bx,y-ay-by
-    v[1].x,v[1].y=x+ax-bx,y+ay-by
-    v[2].x,v[2].y=x+ax+bx,y+ay+by
-    v[3].x,v[3].y=x-ax+bx,y-ay+by
+    put(n,0,x-ax-bx,y-ay-by,u,q,r,gg,b,a)
+    put(n,1,x+ax-bx,y+ay-by,u,q,r,gg,b,a)
+    put(n,2,x+ax+bx,y+ay+by,u,q,r,gg,b,a)
+    put(n,3,x-ax+bx,y-ay+by,u,q,r,gg,b,a)
   end
-  for i=0,3 do local p=v[i] p.u,p.v,p.r,p.g,p.b,p.a=u,q,r,gg,b,a end
+  n=n+1
 end
 -- Draw a piece that a blow knocks from a body. sheds.lua tells the forms and moves the pieces.
 local forms=require('sheds').forms
 local DROP,CHIP,SPLINTER,MIST,SPARK=forms.drop,forms.chip,forms.splinter,forms.mist,forms.spark
 local function shard(p,x,y)
-  local form,k,r,gg,b,a=p.form,p.size,p.r,p.g,p.b,p.a or 255
+  local form,k,r,gg,b,a=p.form,p.size,p.r,p.g,p.b,p.a
   if form==MIST then sprite(ids.halo,x,y,r,gg,b,a,false,k*(.55+.75*p.t/p.life))
-  elseif form==DROP and p.down then slab(x,y,k*.95,0,0,max(.6,k*.45),r,gg,b,a,0)
+  elseif form==DROP and p.down>0 then slab(x,y,k*.95,0,0,max(.6,k*.45),r,gg,b,a,0)
   elseif form==DROP or form==SPARK then
     -- A drop and a spark stretch along their way on the screen.
     local vx,vy=(p.vx-p.vy)*16,(p.vx+p.vy)*8-p.vz
@@ -231,7 +250,7 @@ local function shard(p,x,y)
     end
   else
     -- The other forms turn in the air, so their width and their light change.
-    local c,s,turn,flat=cos(p.spin),sin(p.spin),sin(p.spin*1.7+k),p.down and .6 or 1
+    local c,s,turn,flat=cos(p.spin),sin(p.spin),sin(p.spin*1.7+k),p.down>0 and .6 or 1
     local tone=.84+.3*turn
     local red,green,blue=min(255,r*tone),min(255,gg*tone),min(255,b*tone)
     if form==CHIP then
@@ -243,7 +262,7 @@ local function shard(p,x,y)
       local long,thin=k*1.25,.5+.12*k
       slab(x,y,c*long,s*long*flat,-s*thin,c*thin*flat,red,green,blue,a)
     else
-      local long,thin=k*(p.slim and 1.25 or .95),k*(p.slim or .75)*(.25+.75*turn*turn)
+      local long,thin=k*(p.slim>0 and 1.25 or .95),k*(p.slim>0 and p.slim or .75)*(.25+.75*turn*turn)
       slab(x,y,c*long,s*long*flat,-s*thin,c*thin*flat,red,green,blue,a,.1)
     end
   end
@@ -257,22 +276,24 @@ local cold=ffi.new('int32_t[20]')          -- The pictures of lamps and fires th
 local moves=ffi.new('uint8_t[?]',D.MOST)       -- How a thing moves.
 local bends=ffi.new('float[?]',D.MOST)         -- How far the wind moves the top of a plant, in pixels.
 -- Bend the last sprite. Its foot stays in place.
-local function lean(dx) if n>=MAXQ then return end local v=verts+(n-1)*4 v[0].x,v[1].x=v[0].x+dx,v[1].x+dx end
+local function lean(dx) if n>=MAXQ then return end local i=(n-1)*20 dots[i],dots[i+5]=dots[i]+dx,dots[i+5]+dx end
 -- The trunk of a thin tree still blocks the way, so the foot of a tree in front of a mark or of the hero stays solid.
 -- y is the place of the foot on the screen, and a is its alpha.
 -- The last sprite splits 16 pixels above that place. The lower part fades out toward the crown.
 function R.foot(y,a)
   if n>=MAXQ then return end
-  local v=verts+(n-1)*4
-  local w,k=v+4,(y-16-v[0].y)/(v[2].y-v[0].y)
+  local v=(n-1)*20
+  local k=(y-16-dots[v+1])/(dots[v+11]-dots[v+1])
   if k<=0 then return end
-  n=n+1
   for i=0,1 do
-    local top,low,cut,base=v[i],v[3-i],w[i],w[3-i]
-    base.x,base.y,base.u,base.v,base.r,base.g,base.b,base.a=low.x,low.y,low.u,low.v,low.r,low.g,low.b,a
-    low.x,low.y,low.v=top.x+(low.x-top.x)*k,top.y+(low.y-top.y)*k,top.v+(low.v-top.v)*k
-    cut.x,cut.y,cut.u,cut.v,cut.r,cut.g,cut.b,cut.a=low.x,low.y,low.u,low.v,low.r,low.g,low.b,low.a
+    local top,low=v+i*5,v+15-i*5
+    local j=low*4+16
+    local lx,ly,lu,lv,r,gg,b=dots[low],dots[low+1],dots[low+2],dots[low+3],tints[j],tints[j+1],tints[j+2]
+    put(n,3-i,lx,ly,lu,lv,r,gg,b,a)
+    dots[low],dots[low+1],dots[low+3]=dots[top]+(lx-dots[top])*k,dots[top+1]+(ly-dots[top+1])*k,dots[top+3]+(lv-dots[top+3])*k
+    put(n,i,dots[low],dots[low+1],lu,dots[low+3],r,gg,b,tints[j+3])
   end
+  n=n+1
 end
 -- Waves of wind go over the land from right to left.
 local function gust(x,y) return sin(now*1.8+(x-y)*.55+(x+y)*.21)*(.4+.35*wind)-wind*.45 end
@@ -478,12 +499,16 @@ local function tile(id,x,y,h0,h1,h2,h3,s0,s1,s2,s3,a0,a1,a2,a3)
   local s=S[id]
   local u,v0=s.u0,s.v0
   local du,dv=(s.u1-u)/34,(s.v1-v0)/18
-  local v=verts+n*4
+  local i,j=n*20,n*80
   n=n+1
-  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=x,y-h0,u+17*du,v0+dv,s0,s0,s0,a0
-  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=x+16,y+8-h1,u+33*du,v0+9*dv,s1,s1,s1,a1
-  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=x,y+16-h2,u+17*du,v0+17*dv,s2,s2,s2,a2
-  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x-16,y+8-h3,u+du,v0+9*dv,s3,s3,s3,a3
+  dots[i],dots[i+1],dots[i+2],dots[i+3]=x,y-h0,u+17*du,v0+dv
+  dots[i+5],dots[i+6],dots[i+7],dots[i+8]=x+16,y+8-h1,u+33*du,v0+9*dv
+  dots[i+10],dots[i+11],dots[i+12],dots[i+13]=x,y+16-h2,u+17*du,v0+17*dv
+  dots[i+15],dots[i+16],dots[i+17],dots[i+18]=x-16,y+8-h3,u+du,v0+9*dv
+  tints[j+16],tints[j+17],tints[j+18],tints[j+19]=s0,s0,s0,a0
+  tints[j+36],tints[j+37],tints[j+38],tints[j+39]=s1,s1,s1,a1
+  tints[j+56],tints[j+57],tints[j+58],tints[j+59]=s2,s2,s2,a2
+  tints[j+76],tints[j+77],tints[j+78],tints[j+79]=s3,s3,s3,a3
 end
 
 -- Marks lie on the ground. Each tile draws its marks directly after its ground, so the ground in front never covers them.
@@ -496,12 +521,16 @@ local function paint(x,y,sx,sy,h0,h1,h2,h3)
     local dx,dy,ex,ey,a,b=p.dx,p.dy,p.ex,p.ey,x-p.x,y-p.y
     local u,w=p.u+a*dx+b*dy,p.v+b*ex-a*ey
     local r,gg,bb,aa=p.r,p.g,p.b,p.a
-    local v=verts+n*4
+    local i,j=n*20,n*80
     n=n+1
-    v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=sx,sy-h0,u,w,r,gg,bb,aa
-    v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=sx+16,sy+8-h1,u+dx,w-ey,r,gg,bb,aa
-    v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=sx,sy+16-h2,u+dx+dy,w-ey+ex,r,gg,bb,aa
-    v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=sx-16,sy+8-h3,u+dy,w+ex,r,gg,bb,aa
+    dots[i],dots[i+1],dots[i+2],dots[i+3]=sx,sy-h0,u,w
+    dots[i+5],dots[i+6],dots[i+7],dots[i+8]=sx+16,sy+8-h1,u+dx,w-ey
+    dots[i+10],dots[i+11],dots[i+12],dots[i+13]=sx,sy+16-h2,u+dx+dy,w-ey+ex
+    dots[i+15],dots[i+16],dots[i+17],dots[i+18]=sx-16,sy+8-h3,u+dy,w+ex
+    tints[j+16],tints[j+17],tints[j+18],tints[j+19]=r,gg,bb,aa
+    tints[j+36],tints[j+37],tints[j+38],tints[j+39]=r,gg,bb,aa
+    tints[j+56],tints[j+57],tints[j+58],tints[j+59]=r,gg,bb,aa
+    tints[j+76],tints[j+77],tints[j+78],tints[j+79]=r,gg,bb,aa
     k=after[k]
   end
 end
@@ -527,24 +556,24 @@ end
 -- Show only the upper part k of the last sprite, so that it rises from the ground.
 local function rise(k)
   if n>=MAXQ then return end
-  local v=verts+(n-1)*4
-  local y,t=v[0].y+(v[2].y-v[0].y)*(1-k),v[0].v+(v[2].v-v[0].v)*k
-  v[0].y,v[1].y,v[2].v,v[3].v=y,y,t,t
+  local v=(n-1)*20
+  local y,t=dots[v+1]+(dots[v+11]-dots[v+1])*(1-k),dots[v+3]+(dots[v+13]-dots[v+3])*k
+  dots[v+1],dots[v+6],dots[v+13],dots[v+18]=y,y,t,t
 end
 
 -- Press the last sprite down to the part k of its height. Smoke grows in this way, because a straight cut shows at its foot.
 local function grow(k)
   if n>=MAXQ then return end
-  local v=verts+(n-1)*4
-  local y=v[0].y+(v[2].y-v[0].y)*(1-k)
-  v[0].y,v[1].y=y,y
+  local v=(n-1)*20
+  local y=dots[v+1]+(dots[v+11]-dots[v+1])*(1-k)
+  dots[v+1],dots[v+6]=y,y
 end
 -- Turn the last sprite upside down.
 local function over()
   if n>=MAXQ then return end
-  local v=verts+(n-1)*4
-  local t,b=v[0].v,v[2].v
-  v[0].v,v[1].v,v[2].v,v[3].v=b,b,t,t
+  local v=(n-1)*20
+  local t,b=dots[v+3],dots[v+13]
+  dots[v+3],dots[v+8],dots[v+13],dots[v+18]=b,b,t,t
 end
 
 -- Decks and rock faces -----------------------------------------------------------
@@ -555,8 +584,8 @@ local rock=ffi.new('int32_t[256][6]')     -- The picture of the rock, the height
 -- Move the lower end of the last sprite down by dy pixels. left names the end that lies on the left.
 local function slant(left,dy)
   if dy==0 or n>=MAXQ then return end
-  local v=verts+(n-1)*4
-  if left then v[0].y,v[3].y=v[0].y+dy,v[3].y+dy else v[1].y,v[2].y=v[1].y+dy,v[2].y+dy end
+  local v=(n-1)*20
+  if left then dots[v+1],dots[v+16]=dots[v+1]+dy,dots[v+16]+dy else dots[v+6],dots[v+11]=dots[v+6]+dy,dots[v+11]+dy end
 end
 -- Draw the sides of the decks around the tile i. A side starts at its upper end. The deck in front of a rail comes later,
 -- and a figure on the deck behind a near side came earlier, so both stand in the right order.
@@ -624,12 +653,11 @@ local function face(q,i,x,y,sx,sy,h0,h1,h2,h3,a0,a1,a2,a3)
   local k=l*.26/(high-low)
   l=l*.74
   local a,b,c,d=floor(l+k*(h0-low)),floor(l+k*(h1-low)),floor(l+k*(h2-low)),floor(l+k*(h3-low))
-  local v=verts+n*4
+  put(n,0,sx,sy-h0,u+16*du,v0+max(0,min(most,top-h0))*dv,a,a,a,a0)
+  put(n,1,sx+16,sy+8-h1,u+32*du,v0+max(0,min(most,top-h1))*dv,b,b,b,a1)
+  put(n,2,sx,sy+16-h2,u+16*du,v0+max(0,min(most,top-h2))*dv,c,c,c,a2)
+  put(n,3,sx-16,sy+8-h3,u,v0+max(0,min(most,top-h3))*dv,d,d,d,a3)
   n=n+1
-  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=sx,sy-h0,u+16*du,v0+max(0,min(most,top-h0))*dv,a,a,a,a0
-  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=sx+16,sy+8-h1,u+32*du,v0+max(0,min(most,top-h1))*dv,b,b,b,a1
-  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=sx,sy+16-h2,u+16*du,v0+max(0,min(most,top-h2))*dv,c,c,c,a2
-  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=sx-16,sy+8-h3,u,v0+max(0,min(most,top-h3))*dv,d,d,d,a3
   -- Plants hang over the upper edge, where the tile behind it is not steep.
   if q[3]>0 then
     if h0-h3>7 and h1-h2>7 then if flat(i-W) then sprite(q[4],sx,sy-h0,a,a,a,255) slant(false,h0-h1) end
@@ -1106,7 +1134,7 @@ function R.draw(scene,dry)
   for _,p in ipairs(scene.particles) do
     local sx,sy=floor(((p.x-p.y)*16+viewX)*q+.5)/q,floor(((p.x+p.y)*8+viewY-p.z)*q+.5)/q
     if sx>-8 and sy>-8 and sx<vw+8 and sy<vh+8 then
-      if p.form then shard(p,sx,sy) else sprite(ids.white,sx,sy,p.r,p.g,p.b,p.a or 255,false,(p.size or 1)/4) end
+      if p.form>0 then shard(p,sx,sy) else sprite(ids.white,sx,sy,p.r,p.g,p.b,p.a,false,p.size/4) end
     end
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
@@ -1170,12 +1198,16 @@ local function band(e,ox,oy,r1,r2,thick,r,gg,b,a1,a2,first,last)
     if r2==0 then up=z elseif not thick then up=max(z-12,min(z+12,World.z(x+px/32+py/16,y+py/16-px/32))) end
     local ex,ey=cx+px,cy+py-up
     if ax then
-      local p=verts+n*4
+      local i,j=n*20,n*80
       n=n+1
-      p[0].x,p[0].y,p[0].u,p[0].v,p[0].r,p[0].g,p[0].b,p[0].a=ax,ay,u,v,r,gg,b,a1
-      p[1].x,p[1].y,p[1].u,p[1].v,p[1].r,p[1].g,p[1].b,p[1].a=dx,dy,u,v,r,gg,b,a1
-      p[2].x,p[2].y,p[2].u,p[2].v,p[2].r,p[2].g,p[2].b,p[2].a=ex,ey,u,v,r,gg,b,a2
-      p[3].x,p[3].y,p[3].u,p[3].v,p[3].r,p[3].g,p[3].b,p[3].a=bx,by,u,v,r,gg,b,a2
+      dots[i],dots[i+1],dots[i+2],dots[i+3]=ax,ay,u,v
+      dots[i+5],dots[i+6],dots[i+7],dots[i+8]=dx,dy,u,v
+      dots[i+10],dots[i+11],dots[i+12],dots[i+13]=ex,ey,u,v
+      dots[i+15],dots[i+16],dots[i+17],dots[i+18]=bx,by,u,v
+      tints[j+16],tints[j+17],tints[j+18],tints[j+19]=r,gg,b,a1
+      tints[j+36],tints[j+37],tints[j+38],tints[j+39]=r,gg,b,a1
+      tints[j+56],tints[j+57],tints[j+58],tints[j+59]=r,gg,b,a2
+      tints[j+76],tints[j+77],tints[j+78],tints[j+79]=r,gg,b,a2
     end
     ax,ay,bx,by=dx,dy,ex,ey
   end
@@ -1226,12 +1258,11 @@ local function points(e,ox,oy,r,wide,far,red,green,blue,alpha)
     local ax,ay=spot(e,ox,oy,r-.02,a-wide/r)
     local bx,by=spot(e,ox,oy,r-.02,a+wide/r)
     local tx,ty=spot(e,ox,oy,r+(i%2==0 and far or far*.53),a)
-    local p=verts+n*4
+    put(n,0,ax,ay,u,v,red,green,blue,alpha)
+    put(n,1,tx,ty,u,v,red,green,blue,alpha)
+    put(n,2,tx,ty,u,v,red,green,blue,alpha)
+    put(n,3,bx,by,u,v,red,green,blue,alpha)
     n=n+1
-    p[0].x,p[0].y,p[0].u,p[0].v,p[0].r,p[0].g,p[0].b,p[0].a=ax,ay,u,v,red,green,blue,alpha
-    p[1].x,p[1].y,p[1].u,p[1].v,p[1].r,p[1].g,p[1].b,p[1].a=tx,ty,u,v,red,green,blue,alpha
-    p[2].x,p[2].y,p[2].u,p[2].v,p[2].r,p[2].g,p[2].b,p[2].a=tx,ty,u,v,red,green,blue,alpha
-    p[3].x,p[3].y,p[3].u,p[3].v,p[3].r,p[3].g,p[3].b,p[3].a=bx,by,u,v,red,green,blue,alpha
   end
 end
 -- The ring of a champion in silver or gold: a deep tone inside, a thin line and eight points.
@@ -1267,14 +1298,11 @@ local function topple(e,ox,oy)
   local u0,u1,left=s.u0,s.u1,s.ox
   if seed%7<3 then u0,u1,left=u1,u0,s.w-s.ox end
   local tone,alpha=221+seed%35,floor(255*max(0,min(1,(e.life-e.t)/.7)))
-  local p=verts+n*4
-  n=n+1
   for i=0,3 do
     local across,high=(i==1 or i==2) and s.w-left or -left,i<2 and s.oy or s.oy-s.h
-    p[i].x,p[i].y=px+rx*across+ux*high,py+ry*across+uy*high
-    p[i].u,p[i].v=(i==1 or i==2) and u1 or u0,i<2 and s.v0 or s.v1
-    p[i].r,p[i].g,p[i].b,p[i].a=tone,tone,tone,alpha
+    put(n,i,px+rx*across+ux*high,py+ry*across+uy*high,(i==1 or i==2) and u1 or u0,i<2 and s.v0 or s.v1,tone,tone,tone,alpha)
   end
+  n=n+1
 end
 -- A tall body between the hero and the viewer gets thin, so that the player still sees his hero and the marks at his feet.
 local TALL,THIN=50,.72          -- The height of such a body in pixels, and what is left of it from 0 to 1.

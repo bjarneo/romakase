@@ -5,7 +5,7 @@ package.path='games/thornkeep/?.lua;'..package.path
 local part=...
 local packs=dofile('scripts/thornkeep/packs.lua')
 -- The tests of the figures and the marks need the most time. Each one is a file in scripts/thornkeep/rules, and a part of its own.
-local blocks={'worker','people','crawlers','dragons','arms','marks','moves','beasts','plates'}
+local blocks={'worker','people','crawlers','dragons','arms','marks','moves','beasts','plates','pace'}
 if not part then
   -- A script that loads this file without the name of a part must not start all parts again in each part.
   assert(not os.getenv 'THORNKEEP_PART','A part of the rules test cannot start all parts. Give the name of a part.')
@@ -737,7 +737,7 @@ do
   -- A critical hit draws more. The pieces fall to the ground, stay there and go away. The pool gives them back without their form.
   new() strong() clean()
   G.particles={}
-  local function count() local n=0 for _,p in ipairs(G.particles) do if p.form then n=n+1 end end return n end
+  local function count() local n=0 for _,p in ipairs(G.particles) do if p.form>0 then n=n+1 end end return n end
   local function hit(id,o) G.particles={} local m=G.spawn(id,h.x+2,h.y) m.max=1000 m.hp=1000 G.hurt(m,10,h,o) return count(),m end
   for _,id in ipairs{'orc','golem','slime','wraith','skeleton'} do
     local a,b=hit(id,{}),hit(id,{crit=true})
@@ -750,7 +750,7 @@ do
   local down=0
   clean()
   for _=1,40 do G.update(1/60,0,0) end
-  for _,p in ipairs(G.particles) do if p.down then down=down+1 check('a piece lies on the ground',math.abs(p.z-World.z(p.x,p.y))<6 and p.vx==0) end end
+  for _,p in ipairs(G.particles) do if p.down>0 then down=down+1 check('a piece lies on the ground',math.abs(p.z-World.z(p.x,p.y))<6 and p.vx==0) end end
   check('pieces land',down>5,down)
   for _=1,180 do G.update(1/60,0,0) end check('the pieces go away',#G.particles==0,#G.particles)
   G.burst(h.x,h.y,h.z,12,255,255,255) check('a plain spark has no form',count()==0 and #G.particles==12)

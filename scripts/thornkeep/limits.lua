@@ -209,7 +209,7 @@ local function density(R,World,D,dense)
   local storm=require('sky').kinds.storm
   local list,particles={},{}
   for i=1,38 do list[i]={sprite=R.sprites.i_gold,shadow=2,bar=.5,ring={255,90,90}} end
-  for i=1,220 do particles[i]={z=10,r=255,g=255,b=255} end
+  for i=1,220 do particles[i]={z=10,r=255,g=255,b=255,a=255,size=1,form=0} end
   local crowd,fight=#list,blows(R,World,list)
   local scene={list=list,count=#list,particles=particles,lights={},ambient={1,1,1},lampPower=.95,time=3.3}
   local function look(x,y)

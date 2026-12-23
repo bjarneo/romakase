@@ -519,6 +519,19 @@ On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
 `main.lua` collects garbage and prepares new figures in the time that a frame leaves free.
 On Wayland, `love.run` starts each frame a fixed time before the display takes the picture. This keeps the time between a press and its picture short.
 
+A raid with 32 creatures needs about 0.7 ms for the rules of one frame on a laptop. These rules keep it there:
+
+- `crowd.lua` holds the place and the size of each body in arrays. To find the bodies near a place, a new rule adds a function there.
+  A loop over `G.mobs` for each creature is slow.
+- Each creature starts as a copy of one table. A field that many creatures use goes into `C.fields`, and a field of a row in `X.creatures` goes into `C.traits`.
+- `ways.lua` finds the way to the hero.
+- `warm.lua` plays short fights without a picture on the title screen, so that the compiler knows the rules before the first real fight.
+  A new way to fight can get a creature in `W.parts`. The trial fight leaves no body, no sound and no change of the map.
+- `G.tell` gives at most 5 values to its listeners.
+- `math.random` belongs to the rules. A sound takes its random numbers from `love.math.random`, because real time decides when it plays.
+- A piece that a blow knocks loose is a block of numbers. `p.form` is 0 for a plain particle, `p.down` is 1 for a piece on the ground, and `p.slim` is 0 for a normal leaf.
+- The code of one frame makes no table, no string and no function. The rules test measures this in the part `pace`.
+
 Trial scenes measure the speed of the game. Each run of a scene shows the same frames, so you can compare two versions of the game.
 
 ```sh
@@ -526,7 +539,7 @@ Trial scenes measure the speed of the game. Each run of a scene shows the same f
 ./scripts/measure-thornkeep.sh romakase@romakase.local   # All scenes on a device
 ```
 
-The script prints the frame times, the late frames, the work of each part of the game, the load of a frame and the broken limits.
+The script prints the frame times, the late frames, the work of each part of the game, the longest time of the rules, the load of a frame and the broken limits.
 When other programs use more than 10 percent of the processor, the script says that the times do not count. Measure again when the computer is quiet.
 On a device, it copies the game to a new folder in `/tmp` and uses a save folder of its own. It does not change the installed game or the saves.
 To compare with an older run, set `AGAINST` to its folder. A low clock of the processor makes all times longer.

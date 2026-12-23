@@ -531,6 +531,7 @@ local dirtyWorld=false
 local function start(save)
   -- Play has little free time between frames. Prepare the rest of the figures now.
   while R.record() do end
+  require('warm').finish()
   if dirtyWorld then resetWorld() end
   dirtyWorld=true
   if save then M.unpack(save) else
@@ -635,6 +636,8 @@ local function prepare()
     return U.chart(4)
   end
   if R.record() then return true end
+  -- A fight without a picture shows the rules to the compiler.
+  if require('warm').step(.004) then return true end
   -- Visit the common places from the title screen, so that the compiler knows them.
   if not places then
     places={}

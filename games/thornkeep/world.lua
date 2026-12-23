@@ -192,12 +192,25 @@ M.free=free
 -- A body below half a tile needs four free corners. A larger one needs each tile that its circle touches,
 -- so no tree or pillar can stand between its test points. With force set, trees and boulders do not count.
 local function clear(x,y,r,boat,force)
-  if r<.5 then return free(x-r,y-r,boat) and free(x+r,y-r,boat) and free(x-r,y+r,boat) and free(x+r,y+r,boat) end
+  if r<.5 then
+    local x0,y0,x1,y1=x-r,y-r,x+r,y+r
+    if x0<1 or y0<1 or x1>=W-1 or y1>=H-1 then return false end
+    x0,y0,x1,y1=floor(x0),floor(y0)*W,floor(x1),floor(y1)*W
+    if boat then return min(block[y0+x0],block[y0+x1],block[y1+x0],block[y1+x1])>=2 end
+    if block[y0+x0]+block[y0+x1]+block[y1+x0]+block[y1+x1]>0 then return false end
+    return true
+  end
+  local x0,x1=floor(x-r),floor(x+r)
   for j=floor(y-r),floor(y+r) do
     local v=max(j-y,y-j-1,0)
-    for i=floor(x-r),floor(x+r) do
-      local u=max(i-x,x-i-1,0)
-      if u*u+v*v<r*r and not free(i,j,boat,force) then return false end
+    local row=j*W
+    -- Most tiles around a body are open, so only the others need the exact test.
+    local safe=j>=1 and j<H-1 and x0>=1 and x1<W-1 and not boat
+    for i=x0,x1 do
+      if not safe or block[row+i]~=0 then
+        local u=max(i-x,x-i-1,0)
+        if u*u+v*v<r*r and not free(i,j,boat,force) then return false end
+      end
     end
   end
   return true

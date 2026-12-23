@@ -273,9 +273,26 @@ end
 -- Friends -----------------------------------------------------------------------------
 -- A pet or a guard that stands in a mark of a foe leaves it, with a chance of 70 percent. It then waits outside until the blow.
 local HEED=.7
+-- The box around all marks of the foes. Most friends stand outside it, so they do not look at each mark.
+-- A ship moves the marks on its deck without Marks.cover, so each frame makes the box again.
+local seen,since,number,left,right,top,low=-1,-1,0,0,0,0,0
+local function box(zones)
+  seen,since,number,left,right,top,low=Marks.version,G.time,#zones,1e9,-1e9,1e9,-1e9
+  for i=1,number do
+    local q=zones[i]
+    if not q.mine and q.source then
+      local r=q.r+1
+      left,right,top,low=min(left,q.x-r),max(right,q.x+r),min(top,q.y-r),max(low,q.y+r)
+    end
+  end
+end
 function G.heed(m,dt)
-  for _,q in ipairs(G.zones) do
-    if not q.mine and not q.out and q.source and abs(m.x-q.x)<=q.r+1 and abs(m.y-q.y)<=q.r+1 and hostile(q.source,m) then
+  local zones,x,y=G.zones,m.x,m.y
+  if since~=G.time or seen~=Marks.version or number~=#zones then box(zones) end
+  if x<left or x>right or y<top or y>low then return false end
+  for i=1,#zones do
+    local q=zones[i]
+    if not q.mine and not q.out and q.source and max(abs(x-q.x),abs(y-q.y))<=q.r+1 and hostile(q.source,m) then
       local pad=m.def.body or .15
       local d=Marks.edge(q,m.x,m.y)
       if d<pad+.5 then

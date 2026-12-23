@@ -5619,6 +5619,8 @@ function M.measure(s)
   -- and with them each later frame needs a third more time for its figures. So the compiler must not see them.
   local compile=jit and jit.status()
   if compile then jit.off() end
+  -- The size of a look must not depend on the number of the figures that came before.
+  local seed=motion.seed(0)
   s.tall,s.wide=0,0
   -- A person with wings has three more views, with the wings open. They count for the width only, because a name stands above the head.
   for k=0,s.model=='human' and s.o.wings and 5 or 2 do
@@ -5628,6 +5630,7 @@ function M.measure(s)
     local x0,y0,x1,y1=Rig.bounds()
     s.tall,s.wide=max(s.tall,k<3 and -y0/2 or 0),max(s.wide,-x0/2,x1/2)
   end
+  motion.seed(seed)
   if compile then jit.on() end
   return s
 end

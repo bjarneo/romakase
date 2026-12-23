@@ -408,7 +408,7 @@ local function trace()
   return ('%06x'):format(k)
 end
 -- The columns of the report. The times are in ms, and each one counts for one frame. The pixels are in units of 1000.
-local columns={'scene','frames','seconds','fps','mean','p95','p99','max','late','row','work','work95','work99','workmax','rules','figures','scenery','interface','other','show','free','quads','quadsmax','shapes','shapesmax','pictures','picturesmax','pixels','pixelsmax','budget','rate','wait','seen','memory','mhz','cpu','others','check'}
+local columns={'scene','frames','seconds','fps','mean','p95','p99','max','late','row','work','work95','work99','workmax','rules','rules99','rulesmax','figures','scenery','interface','other','show','free','quads','quadsmax','shapes','shapesmax','pictures','picturesmax','pixels','pixelsmax','budget','rate','wait','seen','memory','mhz','cpu','others','check'}
 local headed
 local function close()
   local d,n=rec.data,rec.n
@@ -416,6 +416,7 @@ local function close()
   local function part(l,share) return l[max(1,ceil(n*share))] end
   local function mean(k) local s=0 for i=0,n-1 do s=s+d[i*WIDE+at[k]] end return s/n end
   local gaps,work,quads,shapes,pictures,pixels=sorted 'gap',sorted 'work',sorted 'quads',sorted 'shapes',sorted 'pictures',sorted 'pixels'
+  local rules=sorted 'rules'
   local late,run,most,slow=0,0,0,{}
   for i=0,n-1 do
     if d[i*WIDE+at.late]>0 then late,run=late+1,run+1 slow[#slow+1]=i else run=0 end
@@ -423,7 +424,7 @@ local function close()
   end
   local v={scene=current.name,frames=n,seconds=('%.1f'):format(rec.time),fps=('%.1f'):format(n/rec.time),late=('%.2f'):format(late/n*100),row=most,
     mean=mean 'gap',p95=part(gaps,.95),p99=part(gaps,.99),max=gaps[n],work=mean 'work',work95=part(work,.95),work99=part(work,.99),workmax=work[n],
-    rules=mean 'rules',figures=mean 'figures',scenery=mean 'scenery',interface=mean 'interface',show=mean 'show',free=mean 'free',
+    rules=mean 'rules',rules99=part(rules,.99),rulesmax=rules[n],figures=mean 'figures',scenery=mean 'scenery',interface=mean 'interface',show=mean 'show',free=mean 'free',
     quads=floor(mean 'quads'+.5),quadsmax=quads[n],shapes=floor(mean 'shapes'+.5),shapesmax=shapes[n],pictures=('%.1f'):format(mean 'pictures'),picturesmax=pictures[n],
     pixels=('%.0f'):format(mean 'pixels'),pixelsmax=('%.0f'):format(pixels[n]),
     budget=floor(rec.budget),rate=rec.rate or '-',wait=rec.wait,seen=rec.seen,memory=('%.1f'):format(rec.memory/1024),mhz=rec.clocks>0 and floor(rec.mhz/rec.clocks/1000+.5) or '-',check=trace()}
@@ -527,6 +528,10 @@ local function trial()
   say(('# refresh %d Hz, vsync %d, one frame in %.2f ms%s'):format(flags.refreshrate or 0,flags.vsync or 0,interval*1000,fast and ', without waits' or ''))
   if not jit or not jit.status() then say '! the JIT compiler is off' end
   -- A player also waits on the title. The game prepares its figures there, and the compiler learns the common places.
+  -- The trial fight of the title moves clocks in the packs. It always runs to its end here, so each scene starts with the same clocks.
+  math.randomseed(SEED)
+  while R.record() do end
+  while require('warm').step(1) do end
   for _=1,90 do yield() end
   local seconds=tonumber(env 'THORNKEEP_SECONDS' or '') or 10
   for _,k in ipairs(list) do say('# '..k..': '..scenes[k].text) play(scenes[k],max(60,floor(seconds/STEP+.5))) end

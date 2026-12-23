@@ -220,6 +220,8 @@ for size in "${sizes[@]}"; do
   sed -n '/^# [a-z0-9_]*: /!s/^# //p' "$report" | grep -v '^\(stack traceback\|	\)' || true
   table 'Time of a frame in ms' "$report" frames seconds fps mean 95%=p95 99%=p99 longest=max late%=late 'in a row=row'
   table 'Work for a frame in ms' "$report" mean=work 95%=work95 99%=work99 longest=workmax rules figures scenery interface other show free processor=cpu
+  # The rules have a goal of their own: a raid needs at most .7 ms for a frame on the laptop, and no frame more than 3 ms.
+  table 'Rules for a frame in ms' "$report" mean=rules 99%=rules99 longest=rulesmax
   table 'Load of a frame' "$report" quads most=quadsmax shapes most=shapesmax pictures most=picturesmax pixels most=pixelsmax 'lowest budget=budget' 'lowest rate=rate' 'longest wait=wait' figures=seen MB=memory MHz=mhz 'other programs%=others'
   if [[ -n "$AGAINST" ]]; then
     old="$AGAINST/$size/report.txt"

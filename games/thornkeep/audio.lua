@@ -128,7 +128,7 @@ function M.play(name,volume,pitch,side,owner)
   for i=1,#s do if not s[i]:isPlaying() then src=s[i] break end end
   if not src then if #s<3 then src=s[1]:clone() s[#s+1]=src else src=s[1] src:stop() end end
   src:setVolume(min(1,(volume or 1)*M.volume))
-  src:setPitch(pitch or .94+math.random()*.12)
+  src:setPitch(pitch or .94+love.math.random()*.12)
   side=side or 0
   src:setRelative(true)
   src:setPosition(side,0,-sqrt(1-side*side))
@@ -160,7 +160,7 @@ function M.updateCave(dt,share,damp)
   if deep~=below then
     below=deep
     -- The effect is new each time, so each source connects to it again.
-    if deep then wet=setmetatable({},{__mode='k'}) M.near('cave') dripT=2+math.random()*4 end
+    if deep then wet=setmetatable({},{__mode='k'}) M.near('cave') dripT=2+love.math.random()*4 end
     if love.audio.isEffectsSupported() then love.audio.setEffect('cave',deep and stone or false) end
   end
   gust=gust+dt
@@ -168,8 +168,8 @@ function M.updateCave(dt,share,damp)
   if not deep then return end
   dripT=dripT-dt
   if dripT>0 then return end
-  dripT=2+math.random()*7
-  if damp() then M.play(math.random()<.7 and 'cave_drip' or 'cave_plop',share*(.35+.65*math.random()),.75+.6*math.random(),math.random()*.8-.4) end
+  dripT=2+love.math.random()*7
+  if damp() then M.play(love.math.random()<.7 and 'cave_drip' or 'cave_plop',share*(.35+.65*love.math.random()),.75+.6*love.math.random(),love.math.random()*.8-.4) end
 end
 
 -- Music --------------------------------------------------------------------
