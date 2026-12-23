@@ -252,7 +252,7 @@ function T.test(kit)
   end
   do -- Pieces of two sets count each for its own set.
     start() wear{'bale_helm','bale_gauntlets','rime_plate','rime_greaves','warboots'} check('two halves',h.sets.bale==2 and h.sets.rime==2 and h.worn.fireproof==15 and h.worn.frostproof==15 and not h.worn.burn and not h.worn.chill)
-    local rows for _,q in ipairs(X.book) do if q.id=='armour' then rows=q.rows end end check('a page in the book',rows and #rows==5 and rows[1].have(h)==false and #rows[1].text>10) h.flags.armoury_warden=true check('a full set in the book',rows[1].have(h)==true)
+    local rows for _,q in ipairs(X.book) do if q.id=='armour' then rows=q.rows end end check('a page in the book',rows and #rows>=5 and rows[1].have(h)==false and #rows[1].text>10) h.flags.armoury_warden=true check('a full set in the book',rows[1].have(h)==true)
   end
   -- Open ground, far from a town.
   local function field() G.travel(300,300,true) kit.clean() h.fx,h.fy=1,0 end

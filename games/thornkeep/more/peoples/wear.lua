@@ -112,7 +112,8 @@ return function(K)
     p.head()
     p.orb(-.45,0,2.05,3.42,3.3,.5,p.c)
     for y=-1,1,2 do p.bar(1,y*3,2.3,-1,y*3.5,3.2,.9,1.05,p.f) p.bar(-1,y*3.5,3.2,-3.6,y*3.9,4.6,1.05,.12,p.f) end
-    p.stud(2.9,0,2.2,p.s.o.gem or p.e,2,2)
+    -- A rider has no room for the stone. The limit of the shapes counts each one.
+    if not p.s.o.mount then p.stud(2.9,0,2.2,p.s.o.gem or p.e,2,2) end
   end,{c=0xe8c868,f=0x8fc06a,hair='full',up=2})
 
   -- The hair of the elves is long and smooth. It hangs behind the ears and swings in one piece.

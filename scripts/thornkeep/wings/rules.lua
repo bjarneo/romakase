@@ -82,7 +82,8 @@ return function(kit)
   -- The rows --------------------------------------------------------------------------------------------------
   do
     local n=C.gryphon.ride
-    check('the gryphons are the last mounts',n==#X.mounts-1 and C.gryphon_white.ride==#X.mounts)
+    -- A later pack can add mounts behind them, but the numbers of these two stay.
+    check('the gryphons stand behind the older mounts',n==C.gryphon_white.ride-1 and X.mounts[n-1].id=='unicorn',X.mounts[n-1].id)
     for _,id in ipairs{'gryphon','gryphon_white'} do local q=X.mounts[C[id].ride] check(id..' flies',q.fly and q.fly.speed==12 and q.air and #q.gift>4 and #q.from>8) end
     check('8 high nests',#W.nests==8 and #words.nests==8)
     for _,q in ipairs(words.nests) do check('a place for the nest '..q.id,A.nestAt[q.id] and X.icons==nil or A.nestAt[q.id]) check('texts of the nest '..q.id,#q.text>20 and #q.sees==2 and #q.gift>10) end

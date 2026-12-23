@@ -103,13 +103,20 @@ The menu shows the hero as he stands in the realm, with all his gear. The portra
 The Worn tab has places for hands, legs and feet. A place for the armour of a steed shows when you have a beast to ride.
 A small diamond beside the name of an item stands for one magic mark. An item shows at most four diamonds.
 A place `Over` holds a tabard, a surcoat, a sash or an apron above the other clothes. Clothes protect little, but each piece has a use: mana, stealth, better prices, more weight to carry or help with a trade.
-Brew a pot of dye from three herbs at a cauldron. A weaver in Rowanmere, Saltmarket, Gullhaven, Dustwall or Lindenhall puts it on your gear for 15 gold. She also gives one piece the look of another piece for 100 gold.
+Brew a pot of dye from three herbs at a cauldron. A weaver in Rowanmere, Saltmarket, Gullhaven or Dustwall puts it on your gear for 15 gold. She also gives one piece the look of another piece for 100 gold. The weaver of Lindenhall takes a leaf for a new colour.
 Press `L2` on the Worn tab to save two outfits, and press `R2` there to change to the other one. You cannot change your clothes in a fight.
 A guard calls a hero in a black hood. Talk to him and show your face, or take the hood off. A hero who walks away loses honour.
 Five sets of armour have four pieces each: a helm, a plate, gauntlets and greaves. Two worn pieces give a small bonus, and four pieces give the full bonus. The details of a piece show its set, the worn pieces and the next bonus.
 The Warden of Rowanmere gives you one piece of her own set for each seal from the second to the fifth. An older save gets these gifts when you talk to her.
 A messenger in Whitepike has a letter for you. It lets you sail to Alvey, the Elf Isle, from the pier on the north coast of Frostmark. Without the letter, the mist turns your boat or your ship back. With the letter, a gold mark on the maps shows the pier, and later the hall of the elder.
-The Star Pool on the isle restores your health and your mana, and it saves the game. The arch of the isle knows you after your first talk with the elder.
+The Star Pool on the isle restores your health and your mana, and it saves the game. The arch of the isle knows you when you are a Guest of the elves and talk to the elder.
+The elves take no gold. Their money is the Linden Leaf, and only their jobs pay it. Each leaf that you spend raises your favour by one.
+Favour has four levels: Stranger, Guest at 10, Friend at 40 and Kin at 100. A higher level lowers the prices, opens doors and adds goods. The row `The elves of Alvey` in the journal shows it.
+The board on the square and the elves with a note above the head have seven jobs. To fell a linden or to hit an elf lowers your favour.
+Three creatures of the west wood have one rule each. A Blight Beetle that runs against a tree lies on its back. The wounds of a Rotten Treant close in the dark. The Dark Stag hears you, but it does not see you. A blow of the Leaf Blade makes no sound, but the stag kicks around itself after it.
+The Book of Names in the library tells the sign and the weakness of a creature. After a victory you can write a page, and then you read another page without a price.
+An ogre, an ettin or a troll cannot pass a jar of strong wine. An imp or a gloamling runs from red beans. Both stand in the quick items.
+Kin can raise a young hippogriff in the stable on three days. It needs a cooked fish, a brush and a walk to the Nest Cliff.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -247,6 +254,25 @@ Another pack can use the same fields for a land or a town of its own. The world 
 - `calm=true` in the row of a region keeps the creatures of the night away from it.
 - `locked` in the row of an arch names a flag of the hero, and the arch knows him only after that. `hidden=true` leaves the arch out of the list until then.
 - `skin` in the row of a building means that the pack draws the closed house itself.
+
+The content pack `more/elves.lua` holds the people of Lindenhall, their favour, their jobs and the Book of Names. Its parts are in the folder `more/elves`.
+Other packs can use these points:
+
+- `hero.rep` holds the favour of each people. A row in `G.reps` gives a people its levels, and `G.rep(key)`, `G.addRep(key,n,why)`, `G.raiseRep(key,least)` and `G.repLevel(key)` read and change it. The moment `rep` comes after each change.
+- A table in `X.names` adds a page to the Book of Names. The comment at the top of `more/elves/names.lua` lists the fields of a row.
+- `G.knowsName(id)` tells if the hero knows the name of a creature, and `G.learnName(id,name)` teaches it.
+- `drinks=true` in the row of a creature sends it to a jar of strong wine. `beans=true` makes it run from red beans.
+- `G.on('fell',function(thing,x,y) end)` runs when the hero fells a tree.
+- The property `leafy` of a cloak hides the hero between trees, and `mute` makes the blow of a weapon silent. `G.wooded()` is true between trees.
+
+This row in the function `data` of a pack adds a page about one creature:
+
+```lua
+X.names=X.names or {}
+X.names[#X.names+1]={id='hills',name='Tales of the Hills',rows={
+  {id='old_tusk',name='Old Tusk',look='war_boar',text='It broke a tusk on a gate, and it still looks for the gate.',
+    sign='A furrow in the turf',against='A rock behind you.'}}}
+```
 
 These lists take the look and the light of a land:
 

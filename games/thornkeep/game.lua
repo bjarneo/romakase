@@ -1894,10 +1894,11 @@ function G.dark()
   end
   return dark
 end
--- What the gear leaves of the sight of the creature m. dim counts in the dark, and veil counts for the dead.
+-- What the gear leaves of the sight of the creature m. dim counts in the dark, veil counts for the dead, and leafy counts between trees.
+-- A pack that knows the trees gives G.wooded.
 local function unseen(m)
   local w=hero.worn
-  return (w.dim and G.dark() and 1-w.dim/100 or 1)*(w.veil and m.def.dead and 1-w.veil/100 or 1)
+  return (w.dim and G.dark() and 1-w.dim/100 or 1)*(w.veil and m.def.dead and 1-w.veil/100 or 1)*(w.leafy and G.wooded and G.wooded() and 1-w.leafy/100 or 1)
 end
 local function detect(m)
   -- Sneaking and distance lower the chance that a creature sees the hero.

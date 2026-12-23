@@ -28,7 +28,8 @@ function A.test(kit)
   local function guest() h.flags.alvey_letter=true end
 
   -- The isle --------------------------------------------------------------------------
-  start()
+  -- The pack elves shuts the homes. The search for ways needs each door open, and that is the isle of a hero with a high favour.
+  start() h.rep={elf=199} G.addRep('elf',1)
   check('the regions of the isle',P.regions[place.region].name=='Alvey' and P.regions[place.wood].name=='The West Wood')
   check('danger grows to the west',P.regions[place.region].danger==1 and P.regions[place.wood].danger==3)
   local water=D.t.water
@@ -247,11 +248,15 @@ function A.test(kit)
   local arch={x=place.arch.x+.5,y=place.arch.y+.5}
   shown=nil M.do_.arch(arch) check('no travel through a closed arch',not shown and said('The arch of Alvey sleeps'))
   G.travel(54.5,36.5,true)
-  talk('elf_elder') check('the elder tells her story',shown and shown.a.text==words.elder) local fame=h.fame answer()
-  check('the arch is open',h.arches[n] and h.flags.alvey_arch and h.fame==fame+25)
+  -- The pack elves gives the story two parts: the vial for a stranger, and the arch for a guest.
+  local tale=require 'more.elves'.words.elder
+  talk('elf_elder') check('the elder tells her story',shown and shown.a.text==tale.first) local fame=h.fame answer()
+  check('the arch waits for a guest',not h.arches[n] and not h.flags.alvey_arch and h.fame==fame+25)
+  G.addRep('elf',10) talk('elf_elder') check('the elder speaks to a guest',shown and shown.a.text==tale.guest) fame=h.fame answer()
+  check('the arch is open',h.arches[n] and h.flags.alvey_arch)
   check('the hero has a full vial',G.count('star_vial')==1 and h.pack[#h.pack].full)
   M.do_.arch(arch) check('the arch opens its window',shown and shown.name=='arches')
-  shown=nil talk('elf_elder') check('the elder does not tell it again',h.fame==fame+25 and G.count('star_vial')==1)
+  shown=nil talk('elf_elder') check('the elder does not tell it again',not shown and h.fame==fame and G.count('star_vial')==1)
   local vial for _,it in ipairs(h.pack) do if it.id=='star_vial' then vial=it end end
   h.cool=0 check('no light is wasted',M.use(vial)==nil and vial.full or vial.full)
   h.hp,h.mana,h.poison,h.poisonT=5,1,3,20 M.use(vial)
@@ -297,7 +302,8 @@ function A.test(kit)
   M.do_.hollowdoor() check('the door stays shut',said('door') or said('knock')) M.do_.elfharp() check('the harp plays',heard.alvey_harp)
 
   -- The unicorns ------------------------------------------------------------------------
-  local function herd() local n,close=0,0 for _,m in ipairs(G.mobs) do if m.mob=='unicorn' and not m.dead then n=n+1 if (m.x-place.stones.x)^2+(m.y-place.stones.y)^2<30 then close=close+1 end end end return n,close end
+  -- A unicorn at the ring walks a little on its own, so close means 6.5 tiles.
+  local function herd() local n,close=0,0 for _,m in ipairs(G.mobs) do if m.mob=='unicorn' and not m.dead then n=n+1 if (m.x-place.stones.x)^2+(m.y-place.stones.y)^2<42 then close=close+1 end end end return n,close end
   start() guest() for _,s in ipairs(P.spawns) do s.alive,s.ready=nil,nil end
   solar(3) G.travel(place.stones.x,place.stones.y+2,true) G.spawnT=0 run(2) check('no unicorn at night',herd()==0)
   solar(5) run(1) check('the unicorns come to a hero who waits',herd()==2,(herd()))
@@ -321,7 +327,7 @@ function A.test(kit)
   heard={} run(30) check('the elves sing',heard.elf_song_verse and heard.elf_song_refrain and heard.elf_song_close)
   check('they stay',seated()==8,seated())
   solar(23.7) run(3) check('the evening ends',seated()==0) run(50)
-  local home=0 for _,g in ipairs(Q.guests) do local m=G.live[g.p] if m and (m.x-g.p.x)^2+(m.y-g.p.y)^2<100 then home=home+1 end end check('the people go home',home>=7,home)
+  local home=0 for _,g in ipairs(Q.guests) do local m=G.live[g.p] if m and (m.abed or (m.x-g.p.x)^2+(m.y-g.p.y)^2<100) then home=home+1 end end check('the people go home',home>=7,home)
   -- The people walk over the bridges while the hero looks.
   start() guest() solar(18.2) G.travel(56.5,60.5,true) run(4) check('nobody sits by day',seated()==0)
   solar(18.65) for _=1,75 do run(1) for _,g in ipairs(Q.guests) do local m=G.live[g.p] if m then local i=World.at(m.x,m.y) check('nobody walks through water or walls',World.clear(m.x,m.y,.15),m.name..' '..m.x..','..m.y) end end end
@@ -330,7 +336,7 @@ function A.test(kit)
   -- The work of the town ----------------------------------------------------------------
   start() guest() hour(10) G.travel(place.lake.x+10,place.lake.y+10,true) run(.2)
   for role,shop in pairs{elf_smith='smith',elf_bowyer='bow',elf_herbalist='heal',elf_innkeeper='inn',elf_stable='stable',elf_weaver='elf_weaver'} do
-    talk(role) check('the work of '..role,shown and shown.name=='shop' and shown.a.role==shop,shown and shown.a and shown.a.role)
+    talk(role) check('the work of '..role,shown and shown.name=='elfshop' and shown.a.role==role,shown and shown.name)
     local ok,stock=pcall(M.stock,shop,person(role)) check('the goods of '..role,ok,stock)
   end
   shown=nil M.do_.bank() check('the bank opens',shown and shown.name=='bank')

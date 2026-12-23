@@ -85,7 +85,7 @@ end
 
 -- Button A -----------------------------------------------------------------
 -- A foe in reach takes the button, but not when it is farther than this number of tiles and the hero can do one of these things.
-local first={talk=4,kindle=1.9,ignite=1.9,silk_tip=1.5}
+local first={talk=4,kindle=1.9,ignite=1.9,silk_tip=1.5,elves_name=0}
 function M.act(held)
   local h=hero()
   if h.casting then if not held then h.pressT=G.time end return end
@@ -135,7 +135,7 @@ function A.chop(f)
       if not G.give('log',1+(rnd()<h.skills.forestry*.006 and 1 or 0)) then return deny('Your pack is full.') end
       G.float(h,'+ Log','e0bc8c') nodes[i]=nodes[i]-1
       if rnd()<.02+h.skills.forestry*.0004 then G.give('silk',1) end
-      if nodes[i]<=0 then nodes[i]=nil World.swap(f.tx,f.ty,'stump',260+rnd(120)) G.topple(f.x,f.y,f.thing,f.x-h.x,f.y-h.y) G.sound('fall') return false end
+      if nodes[i]<=0 then nodes[i]=nil World.swap(f.tx,f.ty,'stump',260+rnd(120)) G.topple(f.x,f.y,f.thing,f.x-h.x,f.y-h.y) G.sound('fall') G.tell('fell',f.thing,f.tx,f.ty) return false end
     end
     return true
   end)

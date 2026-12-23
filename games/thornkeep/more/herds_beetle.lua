@@ -13,6 +13,7 @@ local BODY,REAR,LEG,TOE,CLAW,FOOT,ELBOW,THUMB=1,2,8,16,31,40,49,51
 -- The parts of a beetle. A pair holds the left side first.
 local HORN,COVER,WING,FEEL,HEAD,BASE,OLD=70,72,74,76,78,190,191
 local TALL=4.8
+local OVER=.76                 -- The part of the fall at which the beetle lies on its back and its legs still move.
 -- For the front, the middle and the hind pair of legs: the hip on the body and the point of the foot on the ground
 local pairs3={{2.2,3.6,-.7,8.8,9.6},{-2.9,4.1,-.8,-2.4,11.6},{-7,3.7,-.8,-13.4,10}}
 -- The three parts of a leg. The last one lies on the ground.
@@ -118,13 +119,18 @@ local function move(s,p)
   local m=s.m
   local act,k,u,fall=p.act,p.k or 0,p.u or 0,p.fall
   local wind,hit,follow,step,pace=p.wind,p.hit,p.follow,p.step,p.pace
+  local dead=fall
+  -- In the pose over it lies on its back and works with its legs. One that dies there stays there, and the rules set e.extra for this.
+  if fall>0 and p.extra==1 then fall=max(fall,OVER) elseif act=='over' then fall=max(fall,OVER*k) step=(p.time*1.7)%1 end
   local still=(1-pace)*(1-fall)
   local slow=TAU*p.time
   local w,h,f=wind,hit,follow
+  -- No blow moves a body that lies on its back.
+  if fall>dead then w,h,f=0,0,0 end
   if act=='shrug' then p.act=nil end
   if fall>0 then
     -- The legs work in the air until it lies on its back.
-    p.fall,p.act,p.step,p.pace=0,nil,(fall*2.4)%1,.7*(1-ease(.6,1,fall))
+    p.fall,p.act,p.step,p.pace=0,nil,act=='over' and step or (fall*2.4)%1,act=='over' and .9 or .7*(1-ease(.6,1,fall))
     p.wind,p.hit,p.follow=0,0,0
     local b=ease(.08,.72,fall)
     copy(BASE,ROOT)
@@ -132,7 +138,7 @@ local function move(s,p)
   end
   M.spider.move(s,p)
   if fall>0 then copy(ROOT,BASE) end
-  p.fall,p.act,p.step,p.pace,p.wind,p.hit,p.follow=fall,act,step,pace,wind,hit,follow
+  p.fall,p.act,p.step,p.pace,p.wind,p.hit,p.follow=dead,act,step,pace,wind,hit,follow
   -- open is the angle of the horns, lift their pitch, cover the wings and buzz their beat. fx, up and rear move the body ahead, up
   -- and turn its front down. The feet stay on the ground, but the front ones leave it when the body rears.
   local open,lift,cover,buzz,nod=.1+.07*sin(slow)*still,0,0,0,.05*sin(slow+1)*still
@@ -194,6 +200,6 @@ end
 if jit then jit.off(build) jit.off(legs) end
 local acts={}
 for i,n in ipairs(M.spider.acts) do acts[i]=n end
-acts[#acts+1]='shrug'
+acts[#acts+1]='shrug' acts[#acts+1]='over'
 M.beetle={build=build,move=move,acts=acts}
 end

@@ -51,7 +51,7 @@ return function(A,G,kit)
   end
 
   -- The elder ----------------------------------------------------------------------
-  -- The arch opens after this talk. The job of the elves replaces A.trust when the favour of a guest exists.
+  -- The arch opens after this talk. The pack elves replaces A.trust, and there the arch opens for a Guest.
   function Q.seen() local n,left=0 for _,p in ipairs(words.places) do if G.hero.flags['alvey_'..p.id] then n=n+1 else left=left or p end end return n,left end
   function A.trust(m)
     local h=G.hero
@@ -389,13 +389,15 @@ return function(A,G,kit)
     if h.shade and dist2(h.x,h.y,place.pool.x,place.pool.y)<9 then offer(0,place.pool.x,place.pool.y,{kind='starpool',label='Drink',x=place.pool.x,y=place.pool.y,tx=52,ty=52}) end
   end)
   -- The maps show the next step to a hero with the letter: first the pier of Frostmark, then the hall of the elder.
+  -- A.wants(hero) tells if the elder has something for him now. The pack of the elves has a rule of its own.
+  function A.wants(h) return not h.flags.alvey_arch end
   function Q.ui(U,o)
     A.unveil=U.unveil
     local goals=U.goals
     function U.goals(...)
       local l=goals(...)
       local h=G.hero
-      if h.y<LAND and h.flags.alvey_letter and not h.flags.alvey_arch then
+      if h.y<LAND and h.flags.alvey_letter and A.wants(h) then
         local hall=P.towns[place.town].hall
         l[#l+1]=h.flags.alvey_found and {x=hall[1]+.5,y=hall[2]+.5,name='The elder',c=gold} or {x=place.north.x+.5,y=place.north.y+.5,name='The white boat',c=gold}
       end

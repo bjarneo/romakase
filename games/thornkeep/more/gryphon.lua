@@ -46,6 +46,7 @@ function P.models(M,kit)
   --   tailEnd       'tuft', 'hair' or 'fan', with the colours tuft and hair2.
   --   stripes       The colour of the stripes. dapple is the colour of the spots on the hind legs.
   --   saddle, cloth, strap, trim        The gear for a rider. With ridden, the reins go to his hands.
+  --   young         A young one has a large head, a short beak and small wings. The number is the size of its head.
   --   k             The size. flap is the number of wing beats in one second.
   -- A look has at most 140 shapes. The saddle adds 13, the stripes 21, the spots 6, the ears 4 and the crest 4, so a look cannot have them all.
   local function build(s,o)
@@ -174,11 +175,19 @@ function P.models(M,kit)
     end
 
     -- Head.
+    local egg,limb,dot=egg,limb,dot
+    local grow=o.young
+    if grow then
+      local a,b,c=egg,limb,dot
+      egg=function(q,x,y,z,rx,ry,rz,col) return a(q,x*grow,y*grow,z*grow,rx*grow,ry*grow,rz*grow,col) end
+      limb=function(q,x,y,z,u,v,w,r1,r2,col) return b(q,x*grow,y*grow,z*grow,u*grow,v*grow,w*grow,r1*grow,r2*grow,col) end
+      dot=function(q,x,y,z,...) return c(q,x*grow,y*grow,z*grow,...) end
+    end
     s.node=SKULL
     if eagle then
       egg(s,.4,0,.1,3.9,3.1,3.2,hood)
-      limb(s,2.8,0,.1,6.2,0,-.7,2,1.35,beak)
-      limb(s,6.2,0,-.8,7.3,0,-3.4,1.25,.25,o.hook or beak)
+      if grow then limb(s,2.7,0,-.1,4.9,0,-.7,1.9,1.2,beak) limb(s,4.9,0,-.7,5.7,0,-2.4,1.1,.25,o.hook or beak)
+      else limb(s,2.8,0,.1,6.2,0,-.7,2,1.35,beak) limb(s,6.2,0,-.8,7.3,0,-3.4,1.25,.25,o.hook or beak) end
       for d=-1,1,2 do
         s.node=SKULL
         limb(s,3.6,d*1.8,1.2,-.2,d*2.7,2,.8,.6,o.brow or ruff)
@@ -190,8 +199,8 @@ function P.models(M,kit)
         end
       end
       s.node=JAW
-      limb(s,1.6,0,0,5.2,0,-.6,1.2,.55,beak)
-      limb(s,2,0,.7,4.6,0,.2,.6,.4,0xc23b34)
+      limb(s,1.6,0,0,grow and 4 or 5.2,0,-.6,1.2,.55,beak)
+      limb(s,2,0,.7,grow and 3.5 or 4.6,0,.2,.6,.4,0xc23b34)
     else
       local white=o.bib or belly
       egg(s,0,0,0,3.9,3.7,3.5,hood)
@@ -219,6 +228,7 @@ function P.models(M,kit)
       limb(s,1.8,0,.3,4.4,0,0,.8,.6,0xc23b34)
     end
 
+    if grow then grow=.66 end
     -- Wings. Small feathers cover the arm, longer ones hang from the middle row, and the long tips spread like fingers.
     for i=0,1 do
       local q=QUILL+i*PLUMES

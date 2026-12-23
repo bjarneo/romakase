@@ -424,6 +424,7 @@ P.dungeons={
 {dark={0.29,0.23,0.21},doors={{level=5,tx=312,ty=864,x=174,y=127}},ex=292,ey=96,levels={{dark={0.29,0.23,0.21},dx=56,dy=863,title="The Copper Gate",ux=7,uy=864},{dark={0.24,0.21,0.31},dx=120,dy=865,title="The Silk Camp",ux=71,uy=865},{dark={0.22,0.24,0.36},dx=186,dy=857,title="The Long Bridge",ux=134,uy=859},{dark={0.33,0.23,0.18},dx=248,dy=864,title="The Coil Camp",ux=199,uy=864},{dark={0.27,0.34,0.47},title="The Ice Gate",ux=263,uy=863}},name="The Winterway",tier=3,title="The road below the mountains",tune="winterway"},
 }
 P.eight_valley={barrels={{27,401},{23,404},{18,404},{14,401},{14,396},{18,393},{23,393},{27,396}},cx=20.5,cy=398.5,gate={35,397,35,400},x0=9,x1=32,y0=387,y1=410}
+P.elves={beds={{x=29,y=58},{x=35,y=71},{x=38,y=75},{x=31,y=67},{x=42,y=83}},book={x=36,y=55},hides={{x=64,y=76},{x=76,y=65},{x=77,y=52},{x=61,y=31},{x=39,y=37},{x=30,y=51},{x=34,y=76},{x=52,y=78}},house={x=44,y=30},lamps={{x=31,y=73},{x=27,y=72},{x=23,y=77},{x=17,y=66}},nest={x=60,y=72},pages={{x=57,y=68},{x=66,y=64},{x=72,y=56},{x=67,y=44},{x=58,y=40},{x=45,y=40},{x=39,y=48},{x=43,y=61},{x=50,y=66}},patrol={{x=65,y=66},{x=69,y=73},{x=58,y=79},{x=46,y=76},{x=36,y=72},{x=33,y=60},{x=41,y=52},{x=42,y=62},{x=54,y=68}},snare={x=38,y=86},stag={x=25,y=79}}
 P.finds={
 {gx=688,gy=113,key="bell",x=685,y=109},
 {key="skull",x=674,y=85},
@@ -758,6 +759,19 @@ P.late={
 {name="The roost",x0=287,x1=311,y0=263,y1=287},
 {name="The way to the roost",x0=287,x1=297,y0=258,y1=276},
 {name="The way to the roost",x0=287,x1=297,y0=266,y1=280},
+{name="The Book of Names",x0=36,x1=36,y0=55,y1=55},
+{name="The nest of the foal",x0=60,x1=60,y0=72,y1=72},
+{name="The house of the kin",x0=44,x1=44,y0=30,y1=30},
+{name="A bed for a sapling",x0=29,x1=29,y0=58,y1=58},
+{name="A bed for a sapling",x0=35,x1=35,y0=71,y1=71},
+{name="A bed for a sapling",x0=38,x1=38,y0=75,y1=75},
+{name="A bed for a sapling",x0=31,x1=31,y0=67,y1=67},
+{name="A bed for a sapling",x0=42,x1=42,y0=83,y1=83},
+{name="A lamp of the watch",x0=31,x1=31,y0=73,y1=73},
+{name="A lamp of the watch",x0=27,x1=27,y0=72,y1=72},
+{name="A lamp of the watch",x0=23,x1=23,y0=77,y1=77},
+{name="A lamp of the watch",x0=17,x1=17,y0=66,y1=66},
+{name="The snare",x0=38,x1=38,y0=86,y1=86},
 }
 P.people={
 {look="warden",name="Isolde Thorne",role="warden",title="the Warden",town=1,x=262.5,y=239.5},
@@ -3961,6 +3975,14 @@ P.spawns={
 {k="ballista_bandit",n=1,r=0,t=900,x=96,y=324},
 {k="ballista_bandit",n=1,r=0,t=900,x=418,y=252},
 {k="ballista",n=1,r=0,t=900,x=357,y=350},
+{k="blight_beetle",n=2,r=3,t=300,x=27,y=75},
+{k="blight_beetle",n=1,r=3,t=300,x=21,y=62},
+{k="blight_beetle",n=2,r=3,t=300,x=31,y=77},
+{k="blight_beetle",n=1,r=3,t=300,x=32,y=84},
+{k="rotten_treant",n=1,r=2,t=420,x=20,y=74},
+{k="rotten_treant",n=1,r=2,t=420,x=29,y=80},
+{k="rotten_treant",n=1,r=2,t=420,x=20,y=59},
+{k="dark_stag",n=1,on="night",r=1,t=600,x=25,y=79},
 }
 P.start={266.5,268.5}
 P.towns={
