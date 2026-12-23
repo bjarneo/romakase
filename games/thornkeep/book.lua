@@ -9,6 +9,10 @@
 --   own(hero) returns the words that take the place of text when the hero has it.
 --   verb(hero) returns the word on button A for a row that the hero has, or nil, and act(hero) runs when he presses it.
 --   mark(hero) returns true for a row that gets a gold star, such as the chosen steed.
+--   item is an item for the icon, so a dye or a metal shows its colour.
+--   The field draw of a page takes the place of the pictures: draw(w,list,x,y,width,height). press(b,w,p) comes before the arrows.
+--   hint() gives the word on button Y when the page uses it.
+--   sum(p) gives the number at the top when a row of the page is not one thing to find.
 local X,G,R,F,Stage,Motion=require 'data',require 'game',require 'render',require 'folio',require 'stage',require 'motion'
 local g=love.graphics
 local floor,ceil,max,min=math.floor,math.ceil,math.max,math.min
@@ -33,7 +37,7 @@ local function fit(look,w,h,most)
     q={a or 80,b or 80}
     size[look]=q
   end
-  return max(.4,min(most,floor(min(w/q[1],h/q[2])*10)/10))
+  return max(.2,min(most,floor(min(w/q[1],h/q[2])*10)/10))
 end
 -- Draw a figure of the look at the place id. x,y is the ground below it, and w by h is its room, all in units of F.
 --   go     the speed on the spot in tiles for a second      dark    true shows only its shape
@@ -112,7 +116,10 @@ function B.hints(r)
   local word=q and r.have and q.act and (q.verb and q.verb(G.hero) or not q.verb and 'Select')
   local l={}
   if word then l[1]={'a',word} end
-  if #X.book>1 then l[#l+1]={'x','Next page'} end
+  if #X.book>1 then l[#l+1]={'x',word and 'Next' or 'Next page'} end
+  local p=B.page()
+  local own=p.hint and p.hint()
+  if own then l[#l+1]={'y',own} elseif X.book[1].home and B.at>1 then l[#l+1]={'y','Contents'} end
   l[#l+1]={'b','Close'}
   return l
 end
@@ -132,13 +139,17 @@ end
 -- Button X turns the page of the window w, and the arrows go from picture to picture. Return true when the press is used.
 -- At the left and the right edge, the menu gets the press and changes its tab.
 local arrows={left=true,right=true,up=true,down=true}
+-- A first page with the field home lists all pages. Button Y goes back to it, to the row of the page that the player leaves.
+function B.back(w) local n=B.at B.turn(1) w.list=nil w.sel=min(max(1,n-1),max(1,#B.page().rows)) end
 function B.press(b,w)
   if b=='x' then
     if #X.book>1 then B.turn(B.at+1) w.sel,w.list=1,nil G.sound('move') end
     return true
   end
-  local p=arrows[b] and B.page()
-  if not p or #p.rows==0 then return false end
+  local p=B.page()
+  if p and p.press and p.press(b,w,p) then return true end
+  if b=='y' and X.book[1].home and B.at>1 then B.back(w) G.sound('move') return true end
+  if not p or not arrows[b] or #p.rows==0 then return false end
   local to=B.step(b,w.sel,#p.rows,w.cols or 4)
   if to then w.sel=to G.sound('move') end
   return to~=nil
@@ -164,8 +175,12 @@ function B.draw(w,list,x,y,width,height)
   local have=0
   for _,r in ipairs(list) do if r.have then have=have+1 end end
   F.label(p.name,x+16,y+20,gold,F.gilt,'l')
+  if p.sum then have=p.sum(p) end
   F.label(have..' of '..#list,x+width-16,y+20,have==#list and #list>0 and green or cream,nil,'r')
-  if #X.book>1 then for i=1,#X.book do local d=x+width-92-(#X.book-i)*13 U.color(i==B.at and gold or '6a5138') g.circle('fill',d,y+20,i==B.at and 3.5 or 2.5) end end
+  -- More than 12 pages have no room for a point each, so a number shows the place.
+  if #X.book>12 then if #p.name<18 then F.label(B.at..' / '..#X.book,x+width-92,y+20,dim,nil,'r') end
+  elseif #X.book>1 then for i=1,#X.book do local d=x+width-92-(#X.book-i)*13 U.color(i==B.at and gold or '6a5138') g.circle('fill',d,y+20,i==B.at and 3.5 or 2.5) end end
+  if p.draw then return p.draw(w,list,x,y,width,height) end
   if #list==0 then F.label(p.empty or 'Nothing here.',x+width/2,y+height/2,dim) return end
   local top,room=y+34,height-42
   local cols=max(3,floor((width-16)/76))
@@ -182,7 +197,7 @@ function B.draw(w,list,x,y,width,height)
   local cx,foot=x+width/2,top+stage-floor(stage*.2)
   plate(x+8,top,width-16,stage-4,r.have and .62 or .4)
   shade(cx,foot,stage*.42)
-  if r.book.icon then U.icon(r.book.icon,cx,top+stage/2,stage*.045,r.have and 1 or .3)
+  if r.book.icon then U.icon(r.book.icon,cx,top+stage/2,stage*.045,r.have and 1 or .3,r.book.item)
   else
     large.go,large.dark,large.still=r.have and (r.book.go or 2.4) or 0,not r.have,not r.have
     B.figure('stage',lookOf(r.book),cx,foot,width-60,stage*.9,large)
@@ -195,7 +210,7 @@ function B.draw(w,list,x,y,width,height)
       local mx,my=ax+cw/2,ay+ch-14
       plate(ax+2,ay+2,cw-4,ch-4,i==w.sel and .75 or q.have and .5 or .3)
       if i==w.sel then U.color('ffedab') g.setLineWidth(2) g.rectangle('line',ax+2,ay+2,cw-4,ch-4,4) g.setLineWidth(1) end
-      if q.book.icon then U.icon(q.book.icon,mx,ay+ch/2,ch*.045,q.have and 1 or .3)
+      if q.book.icon then U.icon(q.book.icon,mx,ay+ch/2,ch*.045,q.have and 1 or .3,q.book.item)
       else
         shade(mx,my,cw*.28)
         small.dark=not q.have

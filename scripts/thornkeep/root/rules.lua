@@ -297,7 +297,7 @@ return function(kit)
     local all=0 for i=1,9 do local k=NK.state(m,i) if k~='none' and k~='burnt' then all=all+1 end end check('at most nine necks',all<=9 and heads(m)<=8,all)
     -- A save in the fight keeps each head.
     local before,hp={},m.hp Y.keep(m) for i=1,9 do before[i]=NK.state(m,i) end hp=m.hp
-    save() m=wake 'hydra' check('she is awake after the save',m and m.hold~='sleep')
+    save() put(h.x,h.y+2.5) m=wake 'hydra' check('she is awake after the save',m and m.hold~='sleep')
     for i=1,9 do check('the head '..i..' survives the save',NK.state(m,i)==before[i] or NK.state(m,i)=='awake' and before[i]=='small',before[i]..' '..NK.state(m,i)) end check('her health survives the save',abs(m.hp-hp)<30,m.hp-hp)
     -- The gold head: no blade, and a rock with open necks only stuns.
     local r=Y.rocks[1]

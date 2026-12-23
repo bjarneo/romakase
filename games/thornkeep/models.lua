@@ -4762,7 +4762,8 @@ local function build(s,o)
       for i=0,3 do s.node=LINK+i local r=neckR[i+1]*g egg(s,1.5,d*r*.72,r*.34,1.5,r*.36,r*.5,i%2==0 and plate or plate2) end
       s.node=CHEST
       for i=0,1 do egg(s,1.8-i*2.4,d*3.6*g,(2.1-i*.6)*g,2.2,1.05,1.2,i==0 and plate2 or plate) end
-      for i=0,1 do
+      -- A wyvern has no front thighs.
+      for i=0,two and 0 or 1 do
         s.node=THIGH+i*2+(d>0 and 0 or 1)
         egg(s,.3,d*1.7,.3,2.7,1.45,2,plate) egg(s,-.2,d*1.75,-1.9,2.2,1.4,1.7,plate2)
       end

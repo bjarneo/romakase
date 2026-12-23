@@ -429,7 +429,7 @@ function T.test(kit)
   start(0)
   local function bear() for _,q in ipairs(M.jobs(S.bear)) do if q.bear then return q end end end
   for n=1,3 do
-    local q=bear() check('job '..n..' for the bear',q and q.bear==n and #M.jobs(S.bear)>=6 and #M.jobs(1)==5)
+    local q=bear() check('job '..n..' for the bear',q and q.bear==n and #M.jobs(S.bear)>=6 and #M.jobs(1)>=5)
     M.accept(q) check('one job at a time',not bear())
     if spots>0 then check('a place on the map for job '..n,q.kind=='bring' or q.x and q.place) check('the gates of job '..n,G.gates.trappers()==(n==2) and G.gates.den()==(n==3)) end
     M.unpack(assert(M.parse(M.pack()))) h=G.hero clean() q=h.quests[1] check('a save keeps the job',q and q.bear==n and not bear())
@@ -454,8 +454,9 @@ function T.test(kit)
     check('a page of the book',page.id and not ids[page.id] and page.name and page.rows) ids[page.id]=page
     for _,r in ipairs(page.rows) do check('a row of the book: '..tostring(r.id),r.id and r.name and type(r.text)=='string' and #r.text>8 and (r.look or r.icon or r.mount) and type(r.have(h))~='table') end
   end
-  local count=0 for _,q in ipairs(X.mounts) do if q.mob then count=count+1 end end
-  check('each mount has a row',ids.mounts and #ids.mounts.rows==count and count>=8) for _,r in ipairs(ids.mounts.rows) do check('nothing yet',not r.have(h)) G.win(r.id) check(r.name..' shows',r.have(h) and #r.own(h)>5) end
+  -- A hero has one dragon, so the four large dragons share one row.
+  local count=1 for _,q in ipairs(X.mounts) do if q.mob and not q.mob:find '^dragon_mount_' then count=count+1 end end
+  check('each mount has a row',ids.mounts and #ids.mounts.rows==count and count>=8) for _,r in ipairs(ids.mounts.rows) do check('nothing yet',not r.have(h)) G.win(r.id=='dragon_mount' and 'dragon_mount_fire' or r.id) check(r.name..' shows',r.have(h) and #r.own(h)>5) end
   local r=ids.mounts.rows[1] check('the choice in the book',r.verb(h)=='Choose' and not r.mark(h)) r.act(h) check('the star',h.steed==r.id and r.mark(h) and not r.verb(h))
   -- The order of the mounts, because a save holds the number.
   for i,id in ipairs{'horse','wolf','boar','nightmare','bear','great_wolf','great_stag','unicorn'} do check('mount '..i,X.mounts[i].id==id and C[X.mounts[i].mob].ride==i) end

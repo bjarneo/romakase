@@ -169,8 +169,8 @@ function W.ui(U,kit,P)
   -- The scale of the steed beside the other signs. It is dim while the drake draws a new breath, and its bar shows how much is left.
   if U.signs then
     local X=require 'data'
-    local scales={fire=X.items.scale.icon,frost=X.items.frost_scale.icon,storm=X.items.squall_scale.icon}
-    local colors={fire='ff9a4a',frost='a8e4ff',storm='ffe27a'}
+    local scales={fire=X.items.scale.icon,frost=X.items.frost_scale.icon,storm=X.items.squall_scale.icon,venom=X.items.bog_scale.icon}
+    local colors={fire='ff9a4a',frost='a8e4ff',storm='ffe27a',venom='b8e060'}
     local sign={c='ff9a4a'}
     function sign.of(h)
       local row=h.wings and h.mount and X.mounts[h.mount]

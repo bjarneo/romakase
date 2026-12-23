@@ -335,6 +335,8 @@ function A.test(kit)
   check('the people reach the pool on foot',seated()>=7,seated())
 
   -- The work of the town ----------------------------------------------------------------
+  -- A wolf of the evening can reach the innkeeper. Each person is back for this part.
+  for _,p in ipairs(P.people) do p.back=nil end
   start() guest() hour(10) G.travel(place.lake.x+10,place.lake.y+10,true) run(.2)
   for role,shop in pairs{elf_smith='smith',elf_bowyer='bow',elf_herbalist='heal',elf_innkeeper='inn',elf_stable='stable',elf_weaver='elf_weaver'} do
     talk(role) check('the work of '..role,shown and shown.name=='elfshop' and shown.a.role==role,shown and shown.name)

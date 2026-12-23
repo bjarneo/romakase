@@ -44,7 +44,7 @@ function N.game(A,G,kit)
     local l,seen={},{}
     B.row={}
     for _,p in ipairs(X.names) do
-      local q={id=p.id,name=p.name,rows={}}
+      local q={id=p.id,name=p.name,tab=p.tab,rows={}}
       for _,r in ipairs(p.rows) do if not seen[r.id] then seen[r.id]=true q.rows[#q.rows+1]=r B.row[r.id]=r end end
       if #q.rows>0 then l[#l+1]=q end
     end

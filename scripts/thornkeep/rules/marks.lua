@@ -312,10 +312,12 @@ return function(kit)
   local function rowOf(id,name) for _,r in ipairs(X.creatures[id].deeds) do if r.id==name then return r end end error('no deed '..name..' of '..id) end
 
   -- Each deed can come, and the same deed does not come twice when another one is ready.
+  -- Sunlight turns a troll to stone, so a check has night, unless the creature needs the sun.
+  local function hour(c) G.clock=floor(G.clock/G.DAY)*G.DAY+(c.sunlit and 12 or 22)*60 end
   for id,c in pairs(fighters) do
     for _,row in ipairs(c.deeds) do
       local near,far=row.near or .8,math.min(row.far or 6,9)
-      field() if c.dark then G.clock=floor(G.clock/G.DAY)*G.DAY+22*60 end
+      field() hour(c)
       local l=(near+far)/2
       local m=calm(id,FX+l,FY)
       if row.below then m.hp=m.max*row.below*.9 end
@@ -489,7 +491,7 @@ return function(kit)
     for n=2,most do
       local want={} for _,row in ipairs(c.deeds) do if row.opens==n then want[#want+1]=row.id end end
       check('phase '..n..' of '..id..' begins with a deed',#want>0)
-      field() h.max,h.hp=1e6,1e6
+      field() hour(c) h.max,h.hp=1e6,1e6
       local m=G.spawn(id,FX+2.4,FY) m.target,m.alert,m.met,m.phase,m.cool,m.ability,m.max=h,1e9,true,n-1,1e9,1e9,1e6
       m.hp,m.waits,G.log=m.max*(c.phases[n-1]-.01),{},{}
       for _,row in ipairs(c.deeds) do m.waits[row.id]=1e9 end

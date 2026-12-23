@@ -130,6 +130,18 @@ After his fall, the linden blooms and the elves call you Kin. The dead trees of 
 The hydra sleeps as a hill of reeds in the swamp Lantern Mire. Two heads grow from a cut neck after five seconds, unless fire touches it. Wick Fenn waits on the shore with a torch and helps you. No blade hurts the gold head. Lure it under a hanging rock and cut the rope.
 The Serpent with Eight Heads sleeps as a hill behind the gate with eight knots on Redgate Isle. Mother Osa opens the gate after you put out the lights of the mountain. Pour strong wine into the barrels. A head that drinks falls asleep, and only a head that sleeps takes the full blow.
 A head of the serpent that you cut off stays off for three days, also when you leave the valley. A sword without a name lies in its tail, and you choose the name.
+Each region has one rare creature with a sign of its own, such as roses that grew over night. The people in the towns tell its story in three rumours, and the third one tells its rule.
+The first victory over a rare creature gives an item with a name. The creature comes back after 90 minutes of play. The row `The long hunt` in the journal opens a list of all that you know.
+Old Scree sleeps as a hill in Copper Pass. Knock on the rock to wake him. His plates stop a blade, but after his great blow he kneels.
+Hrym of the Ice stands on a lake in Frostmark. His shield stops each blow from the front. Break it with fire, or go around him.
+The Drowned Queen sings at night in Night Fen. In the dark she is mist, and in the light she has a body. Light the four braziers around her pool again when she puts one out.
+Three people of the region come and help against each of these foes. A post beside the place tells the rule.
+The thunder ox comes out of the sea to the Gull Shore in heavy rain. Roll through the rings of each landing. After three leaps it stands still for a moment. Its hide makes a drum that stuns the foes around you.
+Eldorm leaves an egg. Warm it beside lava, at a fire in the snow, at the hearth of a house or in the sun on a ship. The place decides the colour and the breath of the dragon. It opens after two days of the realm.
+The young dragon follows you. Each of six foods teaches it a trick. With food on five more days it grows two times. The large dragon is a steed that flies. A dragon without health flies home and rests for one day.
+The first page of the Book of Deeds lists all pages. Button A opens a page, and button Y goes back to the list. A full page gives a title, a pot of dye or a banner. Button Y on the first page changes your title.
+The bowyer makes heads and small statues of foes that you defeated. The sign of your house gives each piece a place on the walls.
+The first plain job on each notice board is the hunt of the day. The map shows the place.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -314,6 +326,18 @@ Other packs can use these points:
 - `B.sinks(e,dt)` in `more/reedfolk/beasts.lua` lets a figure of `ridge_lizard` wade. It sets `e.extra` from 0 to 1 for the depth of the water.
 - `Q.pace` in `more/reedfolk/games.lua` is the speed of the first rival in the race, in tiles for each second.
 - The seconds of the peace sign are `WAIT`, `FLY`, `HALT` and `GRACE` at the top of `more/reedfolk/trust.lua`.
+
+The content pack `more/longhunt.lua` holds the rare creatures, three great foes, the thunder ox, the dragon of the hero, the trophies and the daily hunt. Its parts are in the folder `more/longhunt`.
+Other packs can use these points:
+
+- A new creature gets its row in the Book of Deeds by itself, from its place on the map. A row in `X.names` puts it on the page `Old Tales`.
+- `V.rewards` in `more/longhunt/ledger.lua` holds the gift of a full page: `title`, `dye` or `banner`. The key is the `id` of the page.
+- A row in `V.list` of `more/longhunt/trophies.lua` adds a head, a statue or a banner. Its picture is the sprite `lh_` with the name of the row.
+- `hero.longhunt.kills[id]` counts the victories over each creature.
+- A page of `X.book` can draw itself with `draw(w,list,x,y,width,height)`. `press(b,w,p)` takes its buttons, and `sum(p)` gives the number at its top.
+- The field `item` of a row in the Book shows the icon with the dye or the metal of this item.
+
+To find new places for the rare creatures and the arenas, run `luajit scripts/make-thornkeep-world.lua`. The script `scripts/thornkeep/longhunt/world.lua` holds the rules for the places.
 
 These lists take the look and the light of a land:
 

@@ -226,7 +226,7 @@ return function(A,U,o)
     local tabs={} for i,p in ipairs(pages) do tabs[i]=p.name end
     local w=frame{title='The Book of Names',tabs=tabs,split=.56}
     -- Two pages have room for their full names, and more pages get short ones.
-    if #tabs>2 then for i,p in ipairs(pages) do tabs[i]=p.name:gsub('^Tales of the ',''):gsub('^Old Tales of the ',''):gsub('^Tales of ','') end end
+    if #tabs>2 then for i,p in ipairs(pages) do tabs[i]=p.tab or p.name:gsub('^Tales of the ',''):gsub('^Old Tales of the ',''):gsub('^Tales of ','') end end
     w.rows=function(_,t)
       local l={}
       for _,r in ipairs(pages[t].rows) do

@@ -409,6 +409,8 @@ function Q.game(game)
   function G.lootOf(m,first)
     local items=lootOf(m,first)
     local id=first and m.def.relic
+    -- game.lua gives the relic of a boss already, so this one does not come a second time.
+    for _,it in ipairs(items) do if it.id==id then id=nil break end end
     if id and not (G.hero.named and G.hero.named[id]) then items[#items+1]=G.relic(id) end
     return items
   end

@@ -240,11 +240,12 @@ return function(kit)
     for _=1,40 do m.target=nil L.rest(m,1) if m.asleep then break end end
     check('it goes back to sleep with its full health',m.asleep and m.hp==m.max and m.phase==1)
   end
-  -- The first victory over Eldorm gives the egg, and the second one does not.
+  -- A victory over Eldorm gives the egg, and the next one does not when the hero has it.
   do
     local q,m=lair(4) L.wake(m) G.kill(m,h)
     local n=0 for _,b in ipairs(G.bodies) do for _,it in ipairs(b.items or {}) do if it.id=='dragon_egg' then n=n+1 end end end
     check('the egg of Eldorm',n==1 and h.flags.drakes_slew_eldorm,n) check('it is warm',X.items.dragon_egg.text:find('warm',1,true))
+    G.give('dragon_egg',1)
     m=G.spawn('eldorm',q.x,q.y) G.bodies={} G.kill(m,h) n=0 for _,b in ipairs(G.bodies) do for _,it in ipairs(b.items or {}) do if it.id=='dragon_egg' then n=n+1 end end end check('only one egg',n==0)
   end
 
