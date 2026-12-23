@@ -261,11 +261,16 @@ local function follow(dt)
   local h=G.eye or G.hero
   local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
   if dt>0 then Lean.update(dt,h,G.boss,G.target,R.w,R.h) end
+  -- A rider is fast, so the camera looks ahead of him. He sees about a third more of his way.
+  local far,high=0,0
+  if h.mount and (h.pace or 0)>2 then far,high=max(-60,min(60,(h.vx-h.vy)*4.8)),max(-38,min(38,(h.vx+h.vy)*2.6)) end
   if G.jump or not cam.x then
-    cam.x,cam.y,cam.lagX,cam.lagY=wantX,wantY,0,0
+    cam.x,cam.y,cam.lagX,cam.lagY,cam.aheadX,cam.aheadY=wantX,wantY,0,0,0,0
     G.jump=nil
     Lean.reset()
   elseif dt>0 then
+    local slow=1-math.exp(-2.4*dt)
+    cam.aheadX,cam.aheadY=cam.aheadX+(far-cam.aheadX)*slow,cam.aheadY+(high-cam.aheadY)*slow
     -- Integrate the follow distance for a moving target over this time step.
     local decay=math.exp(-10*dt)
     local k=(1-decay)/(10*dt)
@@ -311,7 +316,7 @@ local function buildScene()
   if G.jump then follow(0) end
   scene.x,scene.y,scene.time=h.x,h.y,G.time
   local shake=G.shake*G.shake*3
-  scene.camx,scene.camy=cam.x-cam.lagX+sin(G.time*43)*shake+Lean.x,cam.y-cam.lagY+sin(G.time*32)*shake+Lean.y
+  scene.camx,scene.camy=cam.x-cam.lagX+cam.aheadX+sin(G.time*43)*shake+Lean.x,cam.y-cam.lagY+cam.aheadY+sin(G.time*32)*shake+Lean.y
   local here=World.at(h.x,h.y)
   scene.inside=World.build[here]
   if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
@@ -333,7 +338,7 @@ local function buildScene()
       local b=World.build[World.at(m.x,m.y)]
       if b==0 or b==scene.inside then
         m.ring=m==target and red or focus and focus.mob==m and yellow or nil
-        m.bar=m~=target and m~=G.boss and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
+        m.bar=m~=target and m~=G.boss and m.hp<m.max and not m.yield and (not m.npc or m.fighter) and m.hp/m.max or nil
         m.lift=(m.def.fly or 0)+(m.air or 0)+(m.hop or 0)
         if m.broad then
           -- The ring and the shadow of a large body are an entry of their own. It starts at the far edge of the shadow.
@@ -342,7 +347,7 @@ local function buildScene()
           e.of,e.depth2,m.ring=m,m.x+m.y-e.spread*1.42,nil
           push(e)
         end
-        figure(m,(m.pet or m.steed) and H.steed(h,m) or m.look,G.time)
+        figure(m,m.look,G.time)
         if m.figure.beat or m.figure.wing then G.tread(m) end
         push(m)
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
@@ -524,8 +529,10 @@ local function start(save)
 end
 
 -- Button presses -----------------------------------------------------------------
+local spurs                  -- True while button B went down in the saddle. The same button closes a window, and that is no gallop.
 local function press(b)
   wake=2
+  if b=='b' then spurs=false end
   if mode=='title' then
     local n=#title.items
     if b=='up' then title.sel=(title.sel-2)%n+1 title.sure=nil G.sound('move') elseif b=='down' then title.sel=title.sel%n+1 title.sure=nil G.sound('move')
@@ -560,7 +567,7 @@ local function press(b)
   -- A pack can give the buttons another meaning, for example at the wheel of a ship.
   if G.button and G.button(b,h) then return end
   if b=='a' then M.act()
-  elseif b=='b' then if h.fishing then h.fishing=nil else G.dodge() end
+  elseif b=='b' then if h.fishing then h.fishing=nil else spurs=h.mount~=nil G.dodge() end
   elseif b=='x' then G.cast()
   elseif b=='y' then M.quick()
   elseif b=='l1' then M.nextSpell() G.sound('move')
@@ -608,7 +615,9 @@ local visit={list={},count=0,particles={},lights={},ambient={1,1,1},inside=0,lam
 -- Prepare one thing that play needs soon. Return true when more can wait.
 local function prepare()
   if mode=='play' then
-    for _,m in ipairs(G.mobs) do if m.pet and m.def.ride and H.ready(G.hero,m.def.ride) then return true end end
+    -- The hero can call his steed at each moment, so its pictures wait for him.
+    local n,p=G.nextSteed()
+    if n and (H.leading(G.hero,p) or H.ready(G.hero,n)) then return true end
     return U.chart(4)
   end
   if R.record() then return true end
@@ -670,6 +679,12 @@ function love.load()
   G,M,H,A,U=require 'game',require 'deeds',require 'hero',require 'audio',require 'ui'
   Motion,Stage=require 'motion',require 'stage'
   G.look,G.grow=R.look,R.grow
+  G.key=U.key
+  -- A steed starts its run outside the picture, so the rules know the size of the picture.
+  G.view=function() return R.w,R.h end
+  -- Tell if the figure of the hero knows a movement, on foot or on the mount with this number.
+  G.knows=function(id,mount) return H.look(G.hero,mount).acts[id] end
+  G.steedLook=function(p) return H.led(G.hero,p) end
   G.open=function(name,arg,...) if arg and name=='waystones' then return U.open(name,arg) end return U.open(name,arg,...) end
   -- e is the source of a sound, and far is the distance in tiles that it reaches.
   G.sound=function(name,e,volume,pitch,far)
@@ -707,7 +722,7 @@ end
 function love.resize() setScreen() end
 function love.focus(on)
   -- The realm waits when the player looks at another window.
-  if not on and mode=='play' and not U.top() then U.open('menu',7) end
+  if not on and mode=='play' and not U.top() then U.open('menu',U.system) end
 end
 -- Choose the swap interval for the display. The low rate halves the work.
 local interval,deadline
@@ -812,6 +827,8 @@ function love.update(dt)
       follow(dt)
       U.explore()
       if held.a and not U.top() and not G.placing then M.act(true) end
+      -- The gallop goes on while the button stays down.
+      if held.b and spurs and G.hero.mount and not U.top() then G.gallop(true) end
       stale=true
       if G.hero.gather and G.hero.gather.t>5 then G.hero.gather=nil end
     end

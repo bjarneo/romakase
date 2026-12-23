@@ -422,6 +422,8 @@ function S.cross(e,s,after)
   s=s or e.ship
   local p=s and s.plank
   if not p or e.cross or e.dead then return false end
+  -- A rider walks over the plank, and his steed waits on the shore.
+  if e==G.hero then G.getOff('boat') end
   local q=p.to and p.to.plank
   local c={t=-(after or 0),time=.3+.17*p.long,long=p.long,x0=e.x,y0=e.y,z0=e.z or World.z(e.x,e.y),t3=0}
   if e.ship==s then
@@ -534,7 +536,8 @@ local function crossings(dt)
     end
   end
 end
-local function companion(m) return (m.pet and not m.stay or m.follow or m.escort) and not m.dead and not (m.def.swim) end
+-- A steed stays on the shore. It comes when the hero calls it on land.
+local function companion(m) return (m.pet and not m.stay and not m.steed or m.follow or m.escort) and not m.dead and not (m.def.swim) end
 S.companion=companion
 -- Bring the beasts and the people who follow the hero to the same deck.
 function S.fetch(s,all)
@@ -551,7 +554,7 @@ function S.arrive(s)
   s.fetch=2.6
   G.focusT=0
   s.back=nil
-  if G.hero.mount then G.ride() end
+  G.getOff('boat')
 end
 
 -- Sailing -------------------------------------------------------------------------
@@ -1129,8 +1132,6 @@ function S.toBoat(s)
   local x,y=h.x,h.y
   S.leave(h)
   h.cross=nil
-  -- A rider on the plank swims beside the mount. The beast waits for the next shore.
-  if h.mount then h.boat=true G.ride() end
   -- The side near the viewer comes first, so that the hull does not hide the boat.
   local side=s.fx-s.fy>0 and -1 or 1
   for r=0,30 do for k=0,15 do
@@ -1639,7 +1640,7 @@ local function adopt()
     local s=S.at(h.x,h.y)
     if s and not s.sunk then S.aboard(s,h) S.arrive(s)
     -- A hero who comes to life on the open sea sits in the small boat.
-    elseif h.y<LAND then h.boat,h.z=true,SEA if h.mount then G.ride() end end
+    elseif h.y<LAND then h.boat,h.z=true,SEA G.getOff('boat') end
   end
   if #list==0 then return end
   for _,m in ipairs(G.mobs) do
@@ -1784,7 +1785,7 @@ end
 -- Bring the hero to the deck of a ship that can be far away.
 function S.embark(s)
   local h=G.hero
-  if h.mount then G.ride() end
+  G.getOff('boat')
   G.travel(s.x,s.y)
   S.aboard(s,h,S.spot(s,-1.4,.6))
   rest(s,false)

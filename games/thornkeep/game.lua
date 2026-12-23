@@ -10,6 +10,9 @@ local P=World.places
 G.look=function(name) return name end      -- The renderer replaces this.
 G.sound=function() end                     -- The sound module replaces this. It returns false when the sound does not play.
 G.open=function() end                      -- The interface replaces this.
+G.view=function() return 320,240 end       -- The size of the picture in pixels. main.lua replaces this.
+G.knows=function() return false end        -- G.knows(id,mount) tells if the figure of the hero has the movement id. main.lua replaces this.
+G.key=function(b) return b:upper() end     -- The name of a button for the player. main.lua replaces this.
 local function pick(t) return t[rnd(#t)] end
 local function clamp(v,a,b) return v<a and a or v>b and b or v end
 local function dist(a,b) local dx,dy=a.x-b.x,a.y-b.y return sqrt(dx*dx+dy*dy) end
@@ -303,6 +306,7 @@ function G.bind(h) hero=h end
 function G.reset()
   G.time,G.clock,G.mobs,G.bodies,G.shots,G.zones,G.floats,G.particles,G.log=0,8*60,{},{},{},{},{},{},{}
   G.traces={}                -- The marks that have struck. Their traces fade on the ground.
+  G.wide=0
   G.lights,G.flow,G.spawnT,G.focusT,G.raidT,G.nightT,G.chatT=G.lights or {},nil,0,0,420,20,6
   G.falls={}
   G.weather,G.thunder=Sky.new(),nil
@@ -316,7 +320,7 @@ function G.new(calling,style)
   local c=X.callings[calling]
   hero={x=P.start[1],y=P.start[2],z=0,fx=.7,fy=.7,look=true,shadow=2,hero=true,side='hero',name=style.name,style=style,calling=c.name,
     hp=999,mana=999,stam=999,base={might=c.might,grace=c.grace,wit=c.wit},stat={might=c.might,grace=c.grace,wit=c.wit},skills={},mode={},pack={},gear={},bank={},bankGold=0,gold=120,
-    fame=0,honour=0,spells={spark=true,mend=true},spell='spark',quick='bandage',arches={},towns={},story=1,seals={},quests={},done=0,kills=0,pets={},stable={},cool=0,deaths=0,play=0,bosses={},flags={},champions=0}
+    fame=0,honour=0,spells={spark=true,mend=true},spell='spark',quick='bandage',arches={},towns={},story=1,seals={},quests={},done=0,kills=0,pets={},steeds={},tries={},stable={},cool=0,deaths=0,play=0,bosses={},flags={},champions=0}
   for _,s in ipairs(X.skills) do hero.skills[s.id],hero.mode[s.id]=c.skills[s.id] or 0,'raise' end
   G.hero=hero
   G.houses={}
@@ -349,6 +353,7 @@ end
 -- The boat stays on the water when the hero leaves it by magic or by death.
 local function moor() if hero.boat then G.boats[#G.boats+1]={x=hero.x,y=hero.y} end end
 function G.travel(x,y,quiet)
+  G.settleRide()
   local nx,ny=G.place(x,y)
   -- A place that an old waystone knows can be deep in rock or water now.
   if not World.clear(nx,ny,.26) then local a,b=World.shore(x,y) nx,ny=a or nx,b or ny end
@@ -583,6 +588,8 @@ end
 
 -- Nobody can reach a creature with the field under, such as a wyrm below the ground.
 local function hostile(a,b)
+  -- Nobody fights a beast that kneels, and one that the hero let go stays calm for a time. taming.lua sets both fields.
+  if a.yield or b.yield or a.meek or b.meek then return false end
   local s,t=a.side,b.side
   if a.dead or b.dead or b.under then return false end
   if t=='hero' then return hero.hp>0 and not hero.shade and (s=='foe' or s=='hunter' or a.angry) end
@@ -757,13 +764,17 @@ G.on('kill',function(_,source,mine)
 end)
 
 -- Damage -------------------------------------------------------------------
+-- One creature less for the jobs of the hero: he killed it, or he tamed it.
+function G.hunted(m)
+  for _,q in ipairs(hero.quests) do if q.kind=='hunt' and q.mob==m.mob and q.have<q.n then q.have=q.have+1 G.say(('%s: %d of %d.'):format(X.creatures[m.mob].name,q.have,q.n),'65faff') if q.have==q.n then G.sound('rank') G.say('The job is done. Return to '..P.towns[q.town].name..'.','ffda48') end end end
+end
 local function reward(m)
   local c=m.def
   local first=c.lord and not hero.seals[c.lord]
   hero.kills=hero.kills+1
   hero.fame=hero.fame+c.xp/12*(hero.fame>1200 and .4 or 1)
   if c.side=='foe' then hero.honour=hero.honour+c.xp/40 elseif c.side=='calm' then hero.honour=hero.honour-12 G.say('The wild remembers that.','ff6a7a') end
-  for _,q in ipairs(hero.quests) do if q.kind=='hunt' and q.mob==m.mob and q.have<q.n then q.have=q.have+1 G.say(('%s: %d of %d.'):format(c.name,q.have,q.n),'65faff') if q.have==q.n then G.sound('rank') G.say('The job is done. Return to '..P.towns[q.town].name..'.','ffda48') end end end
+  G.hunted(m)
   if first then hero.lords=hero.lords or {} hero.lords[m.mob]=true end
   if m.boss then
     local b=hero.bosses[m.mob] or {n=0}
@@ -809,7 +820,7 @@ function G.kill(m,source)
   G.shed(m,8+4*(m.def.size or 2),1,source,true)
   if m.spawner then m.spawner.alive=m.spawner.alive-1 if m.spawner.alive<=0 then m.spawner.ready=G.time+m.spawner.t*(.8+rnd()*.5) end end
   if m.npc then G.live[m.npc]=nil m.npc.back=G.time+90 end
-  if m.pet then G.say(m.name..' has died.','ff6a7a') for i,p in ipairs(hero.pets) do if p==m.pet then table.remove(hero.pets,i) break end end end
+  if m.pet and not m.steed then G.say(m.name..' has died.','ff6a7a') for i,p in ipairs(hero.pets) do if p==m.pet then table.remove(hero.pets,i) break end end end
   if m.escort then for i,q in ipairs(hero.quests) do if q==m.escort then table.remove(hero.quests,i) G.say('You failed to protect '..m.name..'.','ff6a7a') break end end end
   local first
   if mine and m.mob then first=reward(m) end
@@ -823,7 +834,7 @@ function G.kill(m,source)
   G.bodies[#G.bodies+1]=body
   if (m.def.lord or m.boss) and mine then
     G.say(m.name..' falls!','ffda48') G.sound('triumph') G.shake=1
-    if m.boss then G.say('The lair stays empty for '..G.span((m.boss.days or 3)*DAYTIME)..' of play.') end
+    if m.boss then G.say((m.boss.away or 'The lair stays empty for %s of play.'):format(G.span((m.boss.days or 3)*DAYTIME))) end
     hero.cheer=true
     if m.def.lord==6 and not hero.won then hero.won=true hero.fame=hero.fame+800 hero.story=4 G.open('ending') end
   end
@@ -892,6 +903,11 @@ function G.hurt(t,amount,source,o)
   if t.dead or t.hp<=0 or t.under and source then return 0 end
   local isHero=t==hero
   if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
+  -- Only the hero can strike a beast that kneels. It has no guard, so the blow is hard.
+  if t.yield or t.meek then
+    if t.yield and source~=hero then return 0 end
+    if source and (source==hero or source.pet) then if t.yield then amount=amount*2.5 end G.defy(t) end
+  end
   local blocked
   local ar=max(0,(isHero and hero.ar or t.def.ar)-(t.sunder or 0))*(o.pierce and .5 or 1)*(1-(o.keen or 0)/100)
   if not o.pure then amount=amount*46/(46+ar*(o.magic and .8 or 1.6)) end
@@ -901,8 +917,8 @@ function G.hurt(t,amount,source,o)
     if o.cold then if c.cold then o.cold=o.cold*.2 elseif c.fire then o.cold=o.cold*1.7 end amount=amount+o.cold t.slow=max(t.slow or 0,1.6) end
     if o.holy and c.dead then amount=amount*o.holy end
     if c.stone and o.skill then amount=amount*(o.skill=='hafted' and 1.35 or .8) end
-    -- A creature can have a rule of its own, such as a weakness to light.
-    if c.harm then amount=c.harm(t,amount,source,o) end
+    -- A creature can have a rule of its own, such as a weakness to light. The value 0 means that the blow does nothing.
+    if c.harm then amount=c.harm(t,amount,source,o) if amount<=0 then return 0 end end
     if hero.gear.steed and G.isSteed(t) then amount=G.guardSteed(amount,o) end
   else
     amount=amount+(o.fire or 0)+(o.cold or 0)
@@ -921,6 +937,8 @@ function G.hurt(t,amount,source,o)
   end
   amount=max(o.pure and .2 or 1,amount)
   t.hp=t.hp-amount
+  -- A beast that the hero can tame kneels instead of a fight to the end.
+  local kneels=c and c.tame and t.hp<t.max*.4 and G.yields(t,source)
   -- The recoil moves the picture only. Keep collision and aim on the same tile. A wound that bleeds does not move the body.
   if not o.soft then t.flash,t.recoilX,t.recoilY,t.pushX,t.pushY=motion.flash,0,0,0,0 end
   if source and not o.quiet then
@@ -934,7 +952,8 @@ function G.hurt(t,amount,source,o)
     -- A blocked blow strikes sparks from the shield. A critical hit and a heavy blow knock more from the body.
     if blocked then shed(Sheds.metal,t,6,1,source) else shed(Sheds.parts(t),t,(o.crit and 12 or 5)+floor(min(5,amount/t.max*15)),o.crit and 1.35 or 1,source) end
   end
-  if source and source~=t then
+  -- A beast that kneels can still have an arrow or a mark on its way. Nobody becomes angry with it for that.
+  if source and source~=t and not source.yield then
     if source==hero or source.pet then t.tagged=G.time end
     if not isHero then
       if t.side=='prey' or t.side=='calm' then t.angry=source if source==hero then t.angryT=14 end
@@ -944,9 +963,9 @@ function G.hurt(t,amount,source,o)
       hero.lastFoe=source
     end
   end
-  if source and not o.quiet and t.hp>0 then flinch(t,amount,o.crit) end
+  if kneels then t.angry,t.angryT,t.target,t.alert=nil,nil,nil,nil elseif source and not o.quiet and t.hp>0 then flinch(t,amount,o.crit) end
   -- A block keeps the poison and the wound away, and a dead body takes none.
-  if not blocked and t.hp>0 then
+  if not blocked and t.hp>0 and not kneels then
     if o.poison and rnd()<.35 then t.poison=max(t.poison or 0,o.poison) t.poisonT=9 if isHero then G.say('Poison burns in your blood.','9ae05a') end end
     if o.bleed then G.wound(t,o.bleed) end
     if o.sunder then G.dent(t,o.sunder) end
@@ -956,6 +975,7 @@ function G.hurt(t,amount,source,o)
     G.shake=min(1,G.shake+amount/60) G.sound('hurt')
     if hero.casting and amount>6 and rnd()<.45-hero.skills.focus*.003 then hero.casting=nil G.say('The spell slips away.','ff6a7a') end
     if hero.hp<=0 then G.die(source) elseif not blocked and not o.soft and (amount>=t.max*.1 or o.crit) then G.cry('hurt') end
+    if hero.hp>0 and hero.mount and source and source~=hero then G.steedHurt(amount,source) end
   elseif t.hp<=0 then G.kill(t,source) elseif not o.soft then G.sound('hit',t) end
   -- The packs hear of each blow that the hero takes and lives through, and of each blow of his weapon.
   if isHero and source and hero.hp>0 then G.tell('hit',source,amount,o) end
@@ -967,7 +987,7 @@ end
 function G.die(source)
   G.cry('fall')
   -- The mount stays on the map beside the body.
-  if hero.mount then G.ride() end
+  G.getOff('death')
   -- Nobody can search the deep water, so the sea carries the remains to the closest shore.
   local bx,by,drift=hero.x,hero.y,hero.boat
   if drift then local a,b=World.shore(bx,by) bx,by=a or bx,b or by moor() end
@@ -1010,14 +1030,15 @@ end
 function G.weapon() return hero.gear.weapon or {id='fists'} end
 X.items.fists=X.items.fists or {id='fists',name='Fists',icon='i_leash',kind='none',value=0,weight=0,lo=3,hi=6,time=.8,reach=1.4,skill='hafted'}
 function G.reach() local d=X.items[G.weapon().id] return d.reach end
-local function threat(m) return not m.under and (hostile(m,hero) or m.angry==hero or (m.side=='foe' or m.side=='hunter') and not m.pet) end
 -- Tell if a creature flies so high that no blade reaches it. Arrows, bolts and spells do.
 function G.aloft(m) return m~=hero and (m.air or 0)>20 end
+local function threat(m) return not (m.under or m.yield or m.meek) and (hostile(m,hero) or m.angry==hero or (m.side=='foe' or m.side=='hunter') and not m.pet) end
 -- Choose the foe that fits the facing and the distance best. The range is the distance to the middle of a small creature.
+-- A beast that kneels is a target only when the hero means it. hero.mean is true then.
 function G.aim(range,any)
   local best,t=1e9
   for _,m in ipairs(G.mobs) do
-    if not m.dead and not m.under and not m.pet and not m.npc and (threat(m) or any and m.side~='ally') then
+    if not m.dead and not m.under and not m.pet and not m.npc and (threat(m) or any and m.side~='ally' and (not m.yield or hero.mean and G.time-m.bowedAt>1)) then
       local dx,dy=m.x-hero.x,m.y-hero.y
       local d=sqrt(dx*dx+dy*dy)
       if gap(m,hero)<=range-.55 then
@@ -1069,8 +1090,12 @@ local function strike()
   -- The target takes the full blow. The others take a part of it, and all of it from a weapon with cleave.
   local hits=0
   local most,share=d.cleave and 5 or d.hands==2 and 4 or 2,d.cleave and 1 or .6
-  local reach=d.reach
+  -- A rider reaches a little farther. He passes his target fast, so he takes the best one at the moment of the blow.
+  local ride=hero.mount and X.mounts[hero.mount]
+  local reach=d.reach+(ride and .3 or 0)
   local function near(m) return gap(m,hero)<=reach-.3 and not G.aloft(m) end
+  if ride and not (G.target and not G.target.dead and near(G.target)) then G.target=G.aim(reach+.25) or G.target end
+  local rush=ride and (hero.run or 0)>=G.RUSH
   -- The target has a place in the swing only when the weapon reaches it.
   if G.target and near(G.target) then most=most-1 end
   for _,m in ipairs(G.mobs) do
@@ -1082,12 +1107,14 @@ local function strike()
         if m==G.target or dot>(d.hands==2 and .1 or .55) and hits<most then
           local dmg,o=roll(m)
           if m~=G.target then dmg=dmg*share hits=hits+1 end
+          if rush then dmg=dmg*1.5 end
           hero.lastHit=G.time
           if d.brace and G.rushes(m) then dmg=dmg*2 o.crit=true G.word(m,'Braced','ffda48') G.sound('brace',m) end
           local done=G.hurt(m,dmg,hero,o)
           local leech=(marks.leech or 0)/100
           if leech>0 then hero.hp=min(hero.max,hero.hp+done*leech) end
-          if d.stun and not m.dead and rnd()<d.stun then m.stun=.9 G.word(m,'Stun','65faff') end
+          if d.stun and not m.dead and not m.yield and rnd()<d.stun then m.stun=.9 G.word(m,'Stun','65faff') end
+          if rush then G.rushHit(m,ride,dx,dy) end
           if not m.dead and (m.def.size or 2)<4 and (m.wide or 0)==0 then
             local x,y=m.x,m.y
             local push=d.hands==2 and .3 or .14
@@ -1109,9 +1136,11 @@ function G.attack()
   if hero.shade or hero.casting or hero.boat then return end
   if hero.cool>0 or hero.rollX or (hero.stun or 0)>0 then want('attack') return end
   local d=X.items[G.weapon().id]
-  G.target=G.aim(d.reach+(d.ranged and 0 or .7),true) or G.target
-  if G.target and (G.target.dead or gap(G.target,hero)>d.reach+.68) then G.target=nil end
-  if G.target then face(hero,G.target.x,G.target.y) end
+  -- A rider starts his swing before he is there. The mount keeps its way.
+  local ahead=hero.mount and not d.ranged and min(3,(hero.pace or 0)*.3) or 0
+  G.target=G.aim(d.reach+ahead+(d.ranged and 0 or .7),true) or G.target
+  if G.target and (G.target.dead or gap(G.target,hero)>d.reach+ahead+.68) then G.target=nil end
+  if G.target and not (hero.mount and (hero.pace or 0)>2) then face(hero,G.target.x,G.target.y) end
   -- The step of the hero ends at the edge of the target.
   local distance=G.target and gap(G.target,hero)+.52 or d.reach*.8
   local reach=reachPixels[d.style] or (d.id=='fists' and 17 or 27)
@@ -1126,8 +1155,8 @@ function G.attack()
 end
 function G.dodge()
   if hero.shade or hero.boat or hero.fling then return end
-  -- What holds the feet of the mount does not hold the rider.
-  if hero.mount then G.ride() hero.root=0 return end
+  -- In the saddle, the same button starts a gallop.
+  if hero.mount then G.gallop() return end
   if hero.rollX or (hero.stun or 0)>0 then want('dodge') return end
   local cost=14-(hero.nimble or 0)
   if hero.stam<cost then G.sound('deny') return end
@@ -1157,7 +1186,9 @@ function G.cast(id)
   local ok,why=G.canCast(s)
   if not ok then G.say(why,'ff6a7a') G.sound('deny') return end
   if s.aim=='foe' then
+    hero.mean=true
     G.target=G.aim(9,false) or G.aim(9,true)
+    hero.mean=nil
     if not G.target then G.say('No target in sight.','ff6a7a') G.sound('deny') return end
     face(hero,G.target.x,G.target.y)
   elseif s.aim=='travel' then
@@ -1246,65 +1277,6 @@ function G.release(s)
 end
 
 -- Hero update --------------------------------------------------------------
-function G.ride(m)
-  if hero.shade then return end
-  if hero.mount then
-    local x,y=G.place(hero.x+1,hero.y)
-    if hero.mountPet then G.callPet(hero.mountPet,x,y) end
-    hero.mount,hero.mountPet=nil,nil G.sound('mount') return
-  end
-  if hero.boat or hero.y>=LAND and false then return end
-  local best
-  local shy
-  if m then best=m else for _,q in ipairs(G.mobs) do if q.pet and q.def.ride and (q.bolted or dist(q,hero)-(q.wide or 0)<4) then if q.bolted then shy=q elseif not best or q.def.ride>best.def.ride then best=q end end end end
-  if best and best.bolted then best,shy=nil,best end
-  if not best then G.say(shy and shy.name..' still runs from the fight.' or 'You need a tame mount near you.','ff6a7a') G.sound('deny') return end
-  best.pet.hp=best.hp
-  hero.mount,hero.mountPet=best.def.ride,best.pet
-  best.dead=true hero.sneak=nil G.sound('mount')
-  G.voice(best,'blow',.6,true)
-end
--- A hard blow throws the hero from the saddle. dx and dy give the direction of the fall.
--- The mount runs 8 tiles away and comes back after 10 seconds. Return false when the hero does not ride.
--- A rider in the air keeps his seat, because no ground is sure below him.
-function G.throwRider(dx,dy)
-  if not hero.mount or (hero.air or 0)>0 then return false end
-  if G.firmSeat() then return false end
-  local l=sqrt(dx*dx+dy*dy)
-  if l<.01 then dx,dy,l=-hero.fx,-hero.fy,1 end
-  dx,dy=dx/l,dy/l
-  local p,x,y=hero.mountPet,hero.x,hero.y
-  hero.mount,hero.mountPet=nil,nil
-  hero.rollX,hero.rollT,hero.gather,hero.swingT,hero.casting,hero.want,hero.fishing=nil,nil,nil,nil,nil,nil,nil
-  hero.fling,hero.cool={x=dx,y=dy,t=0},max(hero.cool,.55)
-  G.act(hero,'flinch',.45)
-  G.burst(x,y,hero.z+6,12,200,180,150,2,{up=30}) G.shake=min(1,G.shake+.35) G.sound('mount')
-  G.say('You fall from the saddle!','ff6a7a') G.cry('hurt')
-  if p then
-    local m=G.callPet(p,x,y)
-    -- Of 16 directions, take the one with the longest free way that leads away from the fall.
-    local best,bx,by=-1e9,x,y
-    for k=0,15 do
-      local a=k*pi/8
-      local cx,cy=cos(a),sin(a)
-      local far=0
-      for s=1,8 do if World.way(x,y,x+cx*s,y+cy*s,m.r,m.boat) then far=s else break end end
-      local score=far-2*(cx*dx+cy*dy)
-      if score>best then best,bx,by=score,x+cx*far,y+cy*far end
-    end
-    m.bolted,m.runX,m.runY=10,bx,by
-    face(m,bx,by)
-  end
-  return true
-end
--- A tame horse wears a saddle.
-function G.saddle(m) m.look=G.look(m.pet and m.mob=='horse' and 'saddled' or m.def.look) end
-function G.callPet(p,x,y)
-  local m=G.spawn(p.mob,x,y,{pet=p,side='ally',fighter=true,name=p.name})
-  G.saddle(m)
-  m.hp=min(m.max,p.hp or m.max)
-  return m
-end
 function G.poisonTick(e,dt)
   if not e.poison then e.poisonT=0 return end
   if (e.poisonT or 0)>0 then
@@ -1343,7 +1315,7 @@ function G.updateHero(dt,ix,iy)
     if h.hp<h.max*.25 and G.quiet<9 then h.pantT=(h.pantT or 1.2)-dt if h.pantT<=0 then h.pantT=G.cry('low') and 4+chance()*2 or .4 end else h.pantT=nil end
     if (h.poisonT or 0)<=0 then h.hp=min(h.max,h.hp+dt*(.35+(h.sum.regen or 0)*.4+(h.fed or 0)*.02)*(.4+calm)) end
     h.fed=max(0,(h.fed or 0)-dt*.5)
-    h.stam=min(h.maxStam,h.stam+dt*((h.cool>0 or (h.roll or 0)>0) and 3 or 13)*(1+(h.worn.breath or 0)/100))
+    h.stam=min(h.maxStam,h.stam+dt*((h.cool>0 or (h.roll or 0)>0 or h.dash) and 3 or 13)*(1+(h.worn.breath or 0)/100))
     h.mana=min(h.maxMana,h.mana+dt*(.5+h.stat.wit*.012+h.skills.focus*.022)*(.5+calm*.8))
     if h.mana<h.maxMana*.95 and rnd()<dt*.5 then G.train('focus',h.skills.focus+5,.6) end
     if h.bandage then
@@ -1353,11 +1325,13 @@ function G.updateHero(dt,ix,iy)
   end
   -- Movement.
   local speed=h.shade and 7 or 4.7+h.stat.grace*.008
-  if h.mount then speed=speed*X.mounts[h.mount].speed end
+  local ride=h.mount and X.mounts[h.mount]
+  if ride then speed=G.ridePace(h,ride,speed,dt) end
   if (h.swift or 0)>0 then speed=speed*1.3 end
   if h.sneak then speed=speed*.52 end
-  if h.slow>0 then speed=speed*.55 end
-  if h.load>h.maxLoad then speed=speed*.5 end
+  -- A steady mount carries its rider through the cold and with a heavy pack.
+  if h.slow>0 and not (ride and ride.steady) then speed=speed*.55 end
+  if h.load>h.maxLoad and not (ride and ride.steady) then speed=speed*.5 end
   speed=speed*(1-h.slowBy)
   if h.boat then speed=6.4 end
   if h.fling then
@@ -1370,6 +1344,11 @@ function G.updateHero(dt,ix,iy)
     h.hop=14*(1-u)+sin(u*pi)*9
     if f.t>=.2999 then h.fling,h.hop=nil,nil G.burst(h.x,h.y,h.z+2,8,190,170,140,1.6,{up=16}) end
     ix,iy=0,0
+  end
+  -- On the way into the saddle or out of it, the hero cannot steer.
+  if h.seat then
+    if G.seatStep(h,dt) then ix,iy=0,0 end
+    if not h.mount then ride=nil end
   end
   local moving=(ix~=0 or iy~=0) and h.stun<=0
   -- Change the screen direction to a world direction.
@@ -1391,14 +1370,18 @@ function G.updateHero(dt,ix,iy)
   end
   -- A swing holds the hero until just after the blow. Then the hero can turn and move on.
   local held=h.swingT and h.swingAt>-.1
-  if held then speed=speed*.5 elseif h.swingT then speed=speed*.85 end
-  if h.casting then speed=speed*.4 end
+  if ride then if held or h.casting then speed=speed*.88 end
+  else
+    if held then speed=speed*.5 elseif h.swingT then speed=speed*.85 end
+    if h.casting then speed=speed*.4 end
+  end
   if (h.roll or 0)>0 then h.roll=h.roll-dt end
   if h.rollX then
     -- The roll starts fast and slows down.
     local k=h.rollT and 11*(1.35-.7*(1-max(0,h.roll)/h.rollT)) or 0
     World.move(h,h.rollX*k*dt,h.rollY*k*dt,.26,h.boat)
     if h.roll<=0 then h.rollX,h.rollT=nil,nil end
+  elseif ride then G.rideStep(h,ride,moving and wx or 0,moving and wy or 0,speed,dt)
   elseif moving and h.root>0 then
     -- Something holds the feet. The hero can turn, and a roll breaks free.
     if not held then h.fx,h.fy=wx,wy end
@@ -1423,7 +1406,7 @@ function G.updateHero(dt,ix,iy)
       -- The last blow of a row is heavy, and so is each blow with two hands.
       if h.form==(motion.forms[d.style] or 3) then G.cry('blow') elseif d.hands==2 then G.cry('blow',.4) end
     end
-    if not h.struck and h.swingAt<=0 then h.struck=true strike() end
+    if not h.struck and (h.swingAt<=0 or h.mount and h.swingAt<.24 and G.passes(h)) then h.struck=true strike() end
     if h.cool<=0 then h.swingT=nil end
   end
   if h.casting then h.casting.t=h.casting.t-dt if h.casting.t<=0 then local s=h.casting.spell h.casting=nil h.cool=.2 G.release(s) end end
@@ -1440,7 +1423,8 @@ local function updateField()
   local cx,cy=floor(hero.x),floor(hero.y)
   ffi.fill(field,FN*FN*2,255)
   G.flow={x=cx-FR,y=cy-FR}
-  local reach=cy>=LAND and FR or 15
+  -- A steed that comes from outside the picture needs a wide field on land too. G.wide is the time until then.
+  local reach=(cy>=LAND or G.time<(G.wide or 0)) and FR or 15
   local lo,hi=FR-reach,FR+reach
   local a,b=0,1
   queue[0]=FR*FN+FR field[queue[0]]=0
@@ -1465,6 +1449,14 @@ local flowAt=-1
 local function flow()
   if not G.flow or G.time-flowAt>.25 or G.time<flowAt then flowAt=G.time updateField() end
   return G.flow
+end
+-- The number of steps from a tile to the hero, or nil where no way leads to him.
+local function steps(x,y)
+  local f=flow()
+  local i,j=floor(x)-f.x,floor(y)-f.y
+  if i<0 or j<0 or i>=FN or j>=FN then return end
+  local v=field[j*FN+i]
+  return v>=0 and v or nil
 end
 -- A large body needs a clear circle at each step, so it finds a way of its own. The search starts at the body and goes over
 -- the tiles on which it can stand. It ends at the tile with the shortest way to the target.
@@ -1784,6 +1776,8 @@ local function detect(m)
   -- Sneaking and distance lower the chance that a creature sees the hero.
   local r=m.def.sight*unseen(m)
   if hero.sneak then r=r*(1-min(.85,.35+hero.skills.stealth*.005+(X.items[(hero.gear.head or {}).id or 'cap'].hide or 0)*.01)) end
+  -- A quiet mount comes closer before a creature sees its rider.
+  if hero.mount and X.mounts[hero.mount].quiet then r=r*.6 end
   if m.def.shy and not m.angry then r=min(r,2.4) end
   if m.def.swim and not hero.boat then r=min(r,4) end
   if m.alert and m.alert>0 then r=r+6 end
@@ -1805,7 +1799,7 @@ local function choose(m)
       if d<=r and d<best and not (q.def.shy and not q.target and not m.pet) then best,t=d,q end
     end
   end end
-  if (m.pet or m.follow) and not m.stay and G.target and not G.target.dead and hero.lastHit and G.time-hero.lastHit<6 and dist(m,G.target)<9 then t=G.target end
+  if (m.pet or m.follow) and not m.stay and G.target and not (G.target.dead or G.target.yield) and hero.lastHit and G.time-hero.lastHit<6 and dist(m,G.target)<9 then t=G.target end
   if m.angry and not m.angry.dead and dist(m,m.angry)<12 and not (m.angry==hero and hero.shade) then t=m.angry end
   return t
 end
@@ -1842,10 +1836,16 @@ local function goHome(m,dt)
   end
   return true
 end
+-- The factor for the blows of a pet at the target t. The leader of a pack makes the others brave. A lord shakes off a part of each bite,
+-- so no group of pets beats him without the hero.
+function G.petPower(t)
+  local ride=hero.mount and X.mounts[hero.mount]
+  return (.8+hero.skills.taming*.006)*(ride and ride.pack or 1)*(t and t.def and t.def.lord and .66 or 1)
+end
 local function hitBy(m,t)
   local c=m.def
   local dmg=c.lo+rnd()*(c.hi-c.lo)
-  if m.pet then dmg=dmg*(.8+hero.skills.taming*.006) end
+  if m.pet then dmg=dmg*G.petPower(t) end
   local o={fire=c.fire,cold=c.cold,poison=c.poison}
   if c.bleed and rnd()<.35 then o.bleed=c.bleed end
   if c.sunder and rnd()<.35 then o.sunder=c.sunder end
@@ -1874,10 +1874,12 @@ function G.updateMob(m,dt)
     m.flare=max(0,(m.flare or 0)-dt)
     m.heat=clamp((m.heat or 0)+(m.flare>0 and 6 or -2.5)*dt,0,1)
   end
+  if m.meek then m.meek=m.meek-dt if m.meek<=0 then m.meek=nil end end
   if m.jump then jump(m,dt) return end
   -- A creature in the leap of a deed is above the others. It does not push them, and a stun waits for its landing.
   local leap=m.deed and m.deed.from and not m.deed.done
   if m.r>=.5 and not leap then rescue(m,dt) shove(m,dt) end
+  if m.yield and G.kneel(m,dt) then return end
   -- A stun breaks off a blow and a deed.
   if m.stun>0 and not leap then
     m.wind=nil
@@ -1897,6 +1899,8 @@ function G.updateMob(m,dt)
   if m.deed then G.stepDeed(m,dt) return end
   if m.volley then volley(m,dt) return end
   if m.bolted then bolted(m,dt) return end
+  if m.steed then G.steedStep(m,dt) return end
+  if m.leaves then G.depart(m,dt) return end
   if m.side=='ally' and #G.zones>0 and G.heed(m,dt) then return end
   if m.homeT and goHome(m,dt) then return end
   -- A creature with a behaviour of its own returns true when this frame needs nothing more.
@@ -2002,7 +2006,7 @@ function G.updateMob(m,dt)
       end
     else
       m.ai=m.ai-dt
-      if c.side=='prey' and not hero.sneak and not hero.shade and (c.id=='deer' or c.id=='stag' or c.id=='rabbit') and dist(m,hero)<4 then m.wx,m.wy,m.ai=m.x+(m.x-hero.x)*2,m.y+(m.y-hero.y)*2,1.2 m.run=true end
+      if c.side=='prey' and not hero.sneak and not hero.shade and (c.id=='deer' or c.id=='stag' or c.id=='rabbit') and not (hero.mount and X.mounts[hero.mount].gentle) and dist(m,hero)<4 then m.wx,m.wy,m.ai=m.x+(m.x-hero.x)*2,m.y+(m.y-hero.y)*2,1.2 m.run=true end
       if m.ai<=0 then
         m.ai=m.npc and 1.5+rnd()*4 or 8 m.run=nil
         local roam=m.npc and (m.npc.roam or 0) or 5
@@ -2015,7 +2019,8 @@ function G.updateMob(m,dt)
       if m.wx then
         local dx,dy=m.wx-m.x,m.wy-m.y
         -- An animal that grazes walks slowly.
-        local speed=m.run and c.speed or min(c.speed*.42,c.side=='prey' and 1.1 or 9)
+        -- run is true for the full speed, or a speed in tiles for one second.
+        local speed=m.run and (m.run==true and c.speed or m.run) or min(c.speed*.42,c.side=='prey' and 1.1 or 9)
         local far=sqrt(dx*dx+dy*dy)
         if far<.55 or not walk(m,dx,dy,speed,dt) or not (m.npc or m.run) and sqrt((m.wx-m.x)^2+(m.wy-m.y)^2)>far-.3*speed*dt then
           m.wx=nil
@@ -2181,7 +2186,7 @@ local function watch()
     if b.n>0 and not b.told and hero.play>=b.back then
       b.told=true
       local c=X.creatures[id]
-      if c then G.say((c.boss and c.boss.name or c.name)..' is back in its lair.','f0c0ff') end
+      if c then G.say(c.boss and c.boss.again or (c.boss and c.boss.name or c.name)..' is back in its lair.','f0c0ff') end
     end
   end
   if hero.shade then return end
@@ -2219,7 +2224,9 @@ function G.update(dt,ix,iy)
   if G.bossT<=0 or G.boss and G.boss.dead then G.bossT=.2 G.boss=watch() end
   G.tell('update',dt)
 end
-G.kit={pick=pick,clamp=clamp,dist=dist,gap=gap,place=G.place,speak=speak,face=face,hostile=hostile,threat=threat,walk=walk,flowStep=flowStep,deed=deed,bolt=bolt,hitBy=hitBy}
+G.kit={pick=pick,clamp=clamp,dist=dist,gap=gap,place=G.place,speak=speak,face=face,hostile=hostile,threat=threat,walk=walk,flowStep=flowStep,steps=steps,deed=deed,bolt=bolt,hitBy=hitBy}
 require 'blows'(G,G.kit)
+require 'taming'(G,G.kit)
+require 'riding'(G,G.kit)
 require('more').each('game',G,G.kit)
 return G

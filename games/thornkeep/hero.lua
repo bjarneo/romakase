@@ -36,6 +36,30 @@ function H.form(it)
   local form=part and shape(it)
   if form and Plates.forms[part][form] then return part,form end
 end
+-- The options of the mount with this number. cloth is the number of a cloth in X.cloths below the saddle, or nil.
+-- The recorded picture of a mount belongs to its table of options, so each mount has one table for each cloth.
+local tacks={}
+function H.tack(mount,cloth)
+  local o,q=C.mounts[X.mounts[mount].id],cloth and X.cloths[cloth]
+  if not q then return o end
+  local list=tacks[mount] or {}
+  tacks[mount]=list
+  if not list[cloth] then
+    local t={}
+    for k,v in pairs(o) do t[k]=v end
+    -- A dragon wears its cloth on top. The other mounts have it below the leather.
+    if o.model=='dragon' then t.saddle,t.trim=q.c,q.trim else t.saddle,t.cloth,t.trim=o.saddle or 0x60321f,q.c,q.trim end
+    list[cloth]=t
+  end
+  return list[cloth]
+end
+-- The options of the mount with this number for the hero h: its saddle, the cloth of the steed p, and the armour of a steed.
+-- H.barded(options,item) adds that armour, when the game has it. Only the chosen steed wears it.
+local function dressed(h,mount,p)
+  local o=H.tack(mount,p and p.cloth)
+  local it=(not p or h.steed==p.mob) and h.gear and h.gear.steed
+  return it and H.barded and H.barded(o,it) or o
+end
 -- fallen describes the body that the hero leaves behind. mount is the number of the mount, and 0 is the look on foot of a hero who rides.
 function H.options(h,mount,fallen)
   local st=h.style
@@ -93,7 +117,7 @@ function H.options(h,mount,fallen)
     if not d.ammo then o.tip,o.streak=row.tip,o.venom and venom or d.style=='staff' and o.metal or row.streak or streaks[mat] end
     if d.ammo then o.quiver=true end
   end
-  if (mount or 0)>0 then o.mount=H.barded(C.mounts[X.mounts[mount].id],gear.steed) end
+  if (mount or 0)>0 then o.mount=dressed(h,mount,h.steeds and h.steeds[X.mounts[mount].mob]) end
   return o
 end
 -- Put the armour it on a mount with the options q. The look of a mount belongs to its table of options, so each pair has one table.
@@ -119,21 +143,6 @@ function H.barded(q,it)
   end
   return list[key]
 end
--- The look of a beast of the hero that wears the armour of his steed. Other beasts return nil. The scene asks in each frame, so each kind
--- of beast keeps its last answer.
-local steeds={}
-function H.steed(h,m)
-  local it=h.gear.steed
-  if not it or not m.def.ride or h.steed and h.steed~=m.mob then return end
-  local q=C.mounts[X.mounts[m.def.ride].id]
-  local last=steeds[q] or {}
-  if last.id~=it.id or last.mat~=it.mat or last.dye~=it.dye or last.guise~=it.guise then
-    local o=H.barded(q,it)
-    last.id,last.mat,last.dye,last.guise,last.look=it.id,it.mat,it.dye,it.guise,o~=q and M.look('beast',o) or nil
-    steeds[q]=last
-  end
-  return last.look
-end
 -- Give a look the light of its weapon.
 local function lit(look) look.light=look.m.flame and lights.flame or look.m.mist and lights.mist or nil return look end
 -- Keep one look on foot and one for each mount, and the same looks with venom on the blade. A change of gear or of the realm clears them.
@@ -151,6 +160,23 @@ end
 function H.ready(h,mount)
   if h.dirty or looks[key(h,mount)] then return false end
   H.look(h,mount)
+  return true
+end
+-- The look of a steed of the hero h on the ground. It wears its saddle, and nobody holds the reins.
+local led={}
+function H.led(h,p)
+  local o=dressed(h,X.creatures[p.mob].ride,p)
+  if not led[o] then
+    local q=o
+    if o.ridden then q={} for k,v in pairs(o) do q[k]=v end q.ridden=nil end
+    led[o]=M.look(o.model or 'beast',q)
+  end
+  return led[o]
+end
+-- Record the look of a steed on the ground before it comes. Return false when it is ready.
+function H.leading(h,p)
+  if led[dressed(h,X.creatures[p.mob].ride,p)] then return false end
+  H.led(h,p)
   return true
 end
 function H.fallen(h) return M.look('human',H.options(h,nil,true)) end

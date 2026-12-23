@@ -2448,6 +2448,10 @@ local function grip(s,p,act,k,wind,hit,follow,w0,h0,f0,still,slow,sink)
   elseif act=='flinch' then toward(poses.tuck,.9*k) base,curl,lash,flick=base-.3*k,curl-.17*k,lash+.35*k,flick+.2*k
   elseif act=='leap' then toward(poses.back,wind) toward(poses.grab,hit) base=base+.2*wind
   elseif act=='burrow' then toward(poses.dig,k) base,curl=base+.2*k,curl+.1*k
+  elseif act=='kneel' then
+    -- The claws and the tail lie on the ground.
+    toward(poses.low,k)
+    base,curl,lash,open=base+(.1-base)*k,curl+(.09-curl)*k,lash+.9*k,open-(open+.3)*k
   elseif act=='snap' then toward(poses.back,.5*k) open=open-(open+max(0,sin(u*TAU*2.5)))*k
   elseif act=='clean' then toward(poses.tuck,k) wipe=1.6*sin(u*TAU*4)*k end
   if fall>0 then
@@ -2514,7 +2518,7 @@ local function armoured(s,o,c,l,joints,tip,mark,px)
 end
 -- The options of a spider: long makes the legs longer, and sign names the mark on the back. hair, fur, spikes and brood add
 -- hairs, bristles on the legs, thorns and young ones. sting makes a scorpion, claws a scorpion without a tail, and shell a beetle.
-M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burrow','tap','clean','snap'},build=function(s,o)
+M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burrow','tap','clean','snap','kneel'},build=function(s,o)
   local m=s.m
   local k,c=o.k or 1,o.c
   local claws=o.sting or o.claws
@@ -2620,6 +2624,7 @@ end,move=function(s,p)
       x,z,pitch,jumps=x-1.5*c,z-2.4*c+1.2*f-2.2*hit-follow,pitch-.1*c-.12*f+.1*hit,f
     elseif act=='sweep' then yaw,x,z=yaw+.5*wind-.55*hit-.25*follow,x-wind+1.5*hit,z-.8*(wind+hit)
     elseif act=='burrow' then sink=k z,fold,pitch=z-(z+2)*k,.8*k,pitch*(1-k)
+    elseif act=='kneel' then z,pitch,wide=z+(2.6-z)*k,pitch+.06*k,1+.12*k
     elseif act=='tap' then rise,rx,ry,rz,side=k,10.5,11.5,6,99 end
   elseif act=='roar' then
     local q=sin(u*TAU*5)*k
@@ -2657,6 +2662,10 @@ end,move=function(s,p)
   elseif act=='burrow' then
     -- A spider presses itself flat on the ground and lies in wait.
     z,wide,pitch,tail=z+(3.2-z)*k,1+.16*k,pitch*(1-k),tail-.1*k
+  elseif act=='kneel' then
+    -- The spider lies down with a low head, and its front legs point to the hero.
+    x,z,pitch,tail=x-2*k,z+(3.7-z)*k,pitch+.34*k,tail-.04*k
+    rise,rx,ry,rz,jaw=k,19,4.4,0,jaw*(1-k)
   elseif act=='tap' then rise,rx,ry,rz,side,z,pitch=k,16.5,9,13,99,z+.6*k,pitch-.1*k
   elseif act=='clean' then
     pitch,z=pitch-.14*k,z+.5*k
@@ -2745,7 +2754,7 @@ end
 local X,Y,H={},{},{}
 -- The options of a snake: sign is rings or diamonds. hood, fin, horn and rattle add these parts in their colour. A snake that
 -- swims shows its loops above the water, and rise adds links to its neck.
-M.serpent={acts={'flinch','roar','heavy','coil','spit','dive','sweep','leap','taste','rattle'},idle={{'taste',2.2}},build=function(s,o)
+M.serpent={acts={'flinch','roar','heavy','coil','spit','dive','sweep','leap','taste','rattle','kneel'},idle={{'taste',2.2}},build=function(s,o)
   local m=s.m
   local k,c,band=o.k or 1,o.c,o.band or o.c
   local belly,px=o.belly or band,max(1,floor(k+.3))
@@ -2796,7 +2805,7 @@ end,move=function(s,p)
   local low,high,links,long=1.2-.65*pace+.07*sin(slow)*still,.12-.12*pace,9,1
   -- The rear body: the shift of the front, how close the links lie, and the size of the wave.
   local shift,pack,wave,sway=0,1,1,.1*sin(slow-.7)*still
-  local nod,jaw,hood,coil,under,whip=.05,0,.12,0,0,0
+  local nod,jaw,hood,coil,under,whip,bow=.05,0,.12,0,0,0,0
   if swim then low,high,links=1.5-.2*pace+.06*sin(slow)*still,.35-.1*pace,9+m.rise,1 end
   if w0+h0+f0>0 then
     -- A bite: the neck draws back in the shape of an S, then the head shoots forward.
@@ -2818,6 +2827,7 @@ end,move=function(s,p)
     links,low,high=links+3*(wind+hit+follow*.5),low+1*wind+.5*hit+.2*follow,high+.8*wind-.35*hit
     shift,nod,jaw,hood=shift-2*wind+3*hit+follow,nod-.3*wind+.15*hit,jaw+.25*wind+1.1*hit+.4*follow,hood+.6*(wind+hit)
   elseif act=='coil' then coil,hood=k,hood+.35*k
+  elseif act=='kneel' then coil,bow=k,k        -- The head lies on the coils.
   elseif act=='dive' then
     -- The snake goes into the ground or into the water and comes out again. In a pose that stays, it is out of sight.
     under=u==1 and k or max(0,min(1,u<.5 and u/.42 or (1-u)/.42))*k
@@ -2874,7 +2884,7 @@ end,move=function(s,p)
         cx,cy,cz=cos(g)*r-1.5,sin(g)*r,thick[i]+max(0,3.4-j*.32)
       else
         local v=-j/7
-        cx,cy,cz=1.6*(1-v)^2-5*v*(1-v)+4.6*v*v,2*(1-v)^2+sway*v*v*10,5.6+v*9.5+.5*sin(slow)*v
+        cx,cy,cz=1.6*(1-v)^2-5*v*(1-v)*(1-bow)+(4.6+3.6*bow)*v*v,2*(1-v)^2+sway*v*v*10,5.6+v*(9.5-9.1*bow)+(.5-.3*bow)*sin(slow)*v
       end
       X[i],Y[i],H[i]=X[i]+(cx-X[i])*coil,Y[i]+(cy-Y[i])*coil,H[i]+(cz-H[i])*coil
     end
@@ -2949,7 +2959,7 @@ end,move=function(s,p)
     Z[HEAP]=heap>0 and 1 or 0
     if heap>0 then spot(HEAP,ROOT,hx,hy,.3*sin(slow*2)) stretch(HEAP,heap,heap,heap) end
   end
-  local yaw,tilt=sway*1.6+.16*cos(a+N*rear*TAU/WAVE)*pace*(1-coil),nod+.12*sin(slow+1)*still+.05*coil
+  local yaw,tilt=sway*1.6+.16*cos(a+N*rear*TAU/WAVE)*pace*(1-coil),nod+.12*sin(slow+1)*still*(1-bow)+.05*coil+.1*bow
   if gone>0 then
     -- The head follows the track.
     local dx,dy,w=X[N]-X[N-1],Y[N]-Y[N-1],min(1,gone*.4)

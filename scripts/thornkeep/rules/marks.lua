@@ -22,7 +22,7 @@ return function(kit)
   -- A creature that hunts or that is large needs deeds. A small animal can live without them.
   local fighters={}
   for id,c in pairs(X.creatures) do
-    check('deeds of '..id,type(c.deeds)=='table' and #c.deeds>0 or c.deeds==nil and (c.size or 2)<3 and c.side~='foe' and c.side~='hunter')
+    check('deeds of '..id,type(c.deeds)=='table' and #c.deeds>0 or c.deeds==nil and (c.peace or (c.size or 2)<3 and c.side~='foe' and c.side~='hunter'))
     if c.deeds then fighters[id]=c end
   end
   -- The glow around the hero gives way to a mark near him, but not to one that is far away or old.
@@ -147,7 +147,8 @@ return function(kit)
   local function effect(hit,kind) field() local m=calm('wolf',FX-2,FY) m.hp,m.max,m.root=5000,5000,9 h.stam=h.maxStam G.mark('circle',FX+.5,FY,{r=1.2,time=.6,dmg=4,source=m,kind=kind or 'slam',hit=hit}) wait(.7) local after=h.x-FX wait(.2) return h.x-FX,m,after end
   check('a push',effect{push=1.5}<-.8) check('a pull goes to the source',effect{push=0,pull=1.5}<-.6,h.x-FX)
   effect{root=1} check('a root holds the hero',h.root>.5) local x0=h.x for _=1,20 do G.update(step,1,0) end check('no step with a root',math.abs(h.x-x0)<1e-9) G.dodge() check('a roll breaks free',h.root==0 and h.rollX)
-  effect{root=1} h.mount=1 G.dodge() check('a rider leaves the saddle and is free',not h.mount and h.root==0)
+  effect{root=1} h.mount=1 G.dodge() check('a gallop breaks free',h.mount==1 and h.root==0 and h.dash)
+  effect{root=1} h.mount=1 G.ride() check('a rider leaves the saddle and is free',not h.mount and h.root==0)
   effect{root=1} check('each root shows what holds the feet',h.bind==1) effect({root=1},'silk') check('silk holds the feet',h.bind==2)
   effect{stun=3} check('a stun of the hero is short',h.stun>0 and h.stun<=.8) x0=h.x G.attack() for _=1,10 do G.update(step,1,0) end check('no step and no blow with a stun',h.x==x0 and not h.swingT) wait(.8) check('the stun ends',h.stun==0)
   effect{slow=2} check('a slow step',h.slow>1) effect({}, 'venom') check('poison',(h.poison or 0)>0 and h.poisonT>0)
@@ -232,6 +233,12 @@ return function(kit)
     -- The movements that the body of this creature knows.
     local plan=Cast[c.look or id]
     local moves=plan and Plans[plan.model].acts
+    -- A rider can also use the movements of his mount. A mount without a list takes each name.
+    local below=plan and plan.o.mount
+    if moves and below then
+      local more=Plans[below.model or 'beast'].acts
+      if more then local all={} for _,l in ipairs{moves,more} do for _,name in ipairs(l) do all[#all+1]=name end end moves=all else moves=nil end
+    end
     local knows={blow=true} for _,name in ipairs(moves or {}) do knows[name]=true end
     for flag in ('breath slam call raise mend shot2 web'):gmatch'%S+' do check('the old flag '..flag..' of '..id,c[flag]==nil) end
     if c.lord then check('deeds of the lord '..id,#c.deeds>=3 and #c.deeds<=4) end

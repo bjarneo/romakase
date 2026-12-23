@@ -488,4 +488,20 @@ function T.card(c,q,k,w,h,x,y)
   finish(c.image)
   return c.image
 end
+-- The width and the height of the last picture of the figure q, in pixels of the page.
+function T.box(q)
+  local s=q.cell and q.cell.id and records[q.cell.id]
+  if s then return s.w*2,s.h*2 end
+end
+-- Draw the last picture of the figure q into a window. x,y is the place of its feet, and k is the size of one pixel of the page.
+local window
+function T.stamp(q,x,y,k)
+  local c=q.cell
+  local s=c and c.id and records[c.id]
+  if not s then return false end
+  window=window or g.newQuad(0,0,1,1,page:getDimensions())
+  window:setViewport(c.x*STEP,c.y*STEP,s.w*2,s.h*2)
+  g.draw(page,window,x,y,0,k,k,s.ox*2,s.oy*2)
+  return true
+end
 return T

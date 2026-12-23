@@ -996,7 +996,8 @@ do
   -- Champions.
   math.randomseed(3)
   local px,py=h.x,h.y
-  for id,c in pairs(X.creatures) do if (c.side=='foe' or c.side=='hunter') and not c.lord then
+  -- A boss of the wild is never a champion.
+  for id,c in pairs(X.creatures) do if (c.side=='foe' or c.side=='hunter') and not c.lord and not (c.boss and not c.boss.lair) then
     -- The blows of the champion before this one have pushed the hero away.
     clean() h.x,h.y=px,py m=G.spawn(id,h.x+2,h.y) local lo,edge=m.def.lo,m.edge
     G.crown(m,3)
@@ -1124,19 +1125,19 @@ end
 do
   new() strong() clean()
   local x,y=G.place(300,300,1.6) h.x,h.y=x,y
-  h.pets={{mob='horse',name='Horse'}} G.callPet(h.pets[1],x+1,y)
+  G.callPet(G.win('horse'),x+1,y)
   check('no fall without a mount',not G.throwRider(1,0))
   G.ride() check('on the horse',h.mount==1)
   h.air=20 check('a rider in the air keeps his seat',not G.throwRider(1,0) and h.mount==1) h.air=nil
   x,y=h.x,h.y
-  check('a fall',G.throwRider(1,0) and not h.mount and not h.mountPet and #h.pets==1 and h.poseId=='flinch')
+  check('a fall',G.throwRider(1,0) and not h.mount and not h.mountPet and h.steeds.horse and h.poseId=='flinch')
   local horse for _,m in ipairs(G.mobs) do if m.pet then horse=m end end
   G.attack() G.dodge() check('no roll in the fall',not h.rollX)
   run(.5) check('the hero lands 1.5 tiles away',math.abs(G.dist(h,{x=x,y=y})-1.5)<.06 and World.clear(h.x,h.y,.26) and not h.fling and (h.hop or 0)==0,G.dist(h,{x=x,y=y}))
   run(2.5) check('the horse runs away',G.dist(horse,{x=x,y=y})>5 and horse.bolted,G.dist(horse,{x=x,y=y}))
   G.ride() check('nobody rides a horse that runs',not h.mount)
   run(7.2) check('the horse calms down after 10 seconds',not horse.bolted) run(4) check('the horse comes back',G.dist(horse,h)<4,G.dist(horse,h))
-  G.ride() check('in the saddle again',h.mount==1)
+  G.ride() run(2) check('in the saddle again',h.mount==1)
   -- A journey ends the run of the mount.
   G.throwRider(1,0) run(.6) G.travel(P.towns[5].x,P.towns[5].y+4,true) G.spawnT=1e9
   for _,m in ipairs(G.mobs) do if m.pet then horse=m end end run(4) check('the horse stays after a journey',G.dist(horse,h)<5 and not horse.bolted,G.dist(horse,h)) clean()
@@ -1246,8 +1247,8 @@ new() for k in pairs(h.skills) do h.skills[k]=50 end
 for _=1,3000 do G.train('blades',60) end check('skill cap',G.skillTotal()<=X.SKILLCAP+.001 and h.skills.blades<=50.001)
 h.mode.fishing='fade' for _=1,3000 do G.train('blades',h.skills.blades+5) end check('skill fades',h.skills.blades>60 and h.skills.fishing<40 and G.skillTotal()<=X.SKILLCAP+.001)
 
--- Jobs.
-new() strong() clean()
+-- Jobs. No beast kneels before a hunter without Taming.
+new() strong() clean() h.skills.taming=0
 local kinds={}
 for t=1,8 do for d=0,6 do
   G.clock=D.W and (d*1440+600)
@@ -1353,17 +1354,21 @@ end
 -- Beasts.
 new() strong() clean() h.skills.taming=100
 local x,y=G.place(300,300) h.x,h.y=x,y
-local horse=G.spawn('horse',x+1,y) M.do_.tame{mob=horse} run(20) check('tame',horse.pet and #h.pets==1)
-G.ride(horse) check('mount',h.mount==1 and h.mountPet) run(1,1,0) G.ride() check('dismount',not h.mount)
+local horse=G.spawn('horse',x+1,y) M.do_.tame{mob=horse} run(20) check('tame',horse.pet and horse.steed and h.steeds.horse==horse.pet and h.steed=='horse' and #h.pets==0)
+G.ride(horse) run(2) check('mount',h.mount==1 and h.mountPet) run(1,1,0) G.ride() check('dismount',not h.mount)
 local pet for _,m in ipairs(G.mobs) do if m.pet then pet=m end end check('mount returns',pet)
-M.board(pet) check('stable',#h.stable==1 and #h.pets==0) run(.1) M.claim(1) check('claim',#h.pets==1)
-G.ride() check('ride again',h.mount==1) G.die() check('the horse outlives its rider',not h.mount and not h.mountPet and #h.pets==1)
+M.board(pet) check('no stable for a steed',#h.stable==0 and h.steeds.horse)
+G.toPet(pet.pet) check('a steed becomes a pet',#h.pets==1 and not h.steeds.horse and not h.steed and pet.fighter and not pet.steed)
+M.board(pet) check('stable',#h.stable==1 and #h.pets==0) run(.1) M.claim(1) check('claim',#h.pets==0 and h.steeds.horse and h.steed=='horse')
+G.ride() run(2) check('ride again',h.mount==1) G.die() check('the horse outlives its rider',not h.mount and not h.mountPet and h.steeds.horse)
 pet=nil for _,m in ipairs(G.mobs) do if m.pet and not m.dead then pet=m end end check('the horse waits beside the body',pet and G.dist(pet,h)<3) G.revive(1)
 -- A save of an older version can hold the place of a mount without a rider.
-G.ride() local old=M.parse(M.pack()) check('the save keeps the rider',old.hero.mount==1 and old.hero.mountIndex==1)
-old.hero.mount=nil M.unpack(old) h=G.hero
-pet=nil for _,m in ipairs(G.mobs) do if m.pet and not m.dead then pet=m end end check('an old save gives the horse back',pet and #h.pets==1 and not h.mount and not h.mountPet)
-G.focus={kind='talk',mob=pet,x=pet.x,y=pet.y} M.release(pet) check('no command for a free beast',not G.focus and not pet.pet and #h.pets==0)
+G.ride() run(2) local old=M.parse(M.pack()) check('the save keeps the rider',old.hero.mount==1 and old.hero.steed=='horse' and old.hero.steeds.horse.name=='Horse')
+M.unpack(old) h=G.hero check('and he still rides after the load',h.mount==1 and h.mountPet==h.steeds.horse)
+-- Before the steeds, the beast below the rider was one of his pets.
+old=M.parse(M.pack()) old.hero.mount,old.hero.steeds,old.hero.steed,old.hero.pets,old.hero.mountIndex=nil,nil,nil,{{mob='horse',name='Horse'}},1 M.unpack(old) h=G.hero
+pet=nil for _,m in ipairs(G.mobs) do if m.pet and not m.dead then pet=m end end check('an old save gives the horse back',pet and pet.steed and #h.pets==0 and h.steeds.horse==pet.pet and h.steed=='horse' and not h.mount and not h.mountPet)
+G.focus={kind='talk',mob=pet,x=pet.x,y=pet.y} M.release(pet) check('no command for a free beast',not G.focus and not pet.pet and #h.pets==0 and not h.steeds.horse and not h.steed)
 
 -- A house, a boat, a dig and the save.
 clean() local built
@@ -1409,7 +1414,7 @@ do
   local dagger=h.pack[#h.pack-1] check('an unknown metal and an unknown mark',dagger.id=='dagger' and dagger.mat=='iron' and dagger.q==2 and dagger.marks.might==2 and not dagger.marks.flight and #G.itemName(dagger)>0)
   check('unknown spells and skills',not h.spells.moonfall and h.spell=='spark' and h.quick=='bandage' and not h.skills.juggling and h.skills.blades==0)
   check('unknown places',not h.arches[99] and not h.towns[99] and not h.found[99] and h.story==4)
-  check('unknown beasts',#h.pets==1 and h.pets[1].mob=='horse' and #h.stable==0 and not h.mount and #h.quests==1 and not h.bosses.dragon)
+  check('unknown beasts',#h.pets==0 and h.steeds.horse.mob=='horse' and #h.stable==0 and not h.mount and #h.quests==1 and not h.bosses.dragon)
   check('unknown houses and boats',#G.houses==1 and #G.boats==1 and h.bank[#h.bank].id=='ruby' and h.bank[#h.bank].n==5 and h.bankGold>=X.houses[1].price)
   check('a line names what is gone',told(log,'This realm does not know') and told(log,'moon blade'))
   local horse for _,m in ipairs(G.mobs) do if m.pet then horse=m end end check('the horse waits beside the hero',horse and G.dist(horse,h)<4)

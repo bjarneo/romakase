@@ -58,13 +58,13 @@ Thornkeep is an open realm seen from above. Move with the arrows, the D-pad or t
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
 | Strike, talk, open, gather or travel | Z | A |
-| Roll away, dismount, stop fishing or close a window | X | B |
+| Roll away, gallop in the saddle, stop fishing or close a window | X | B |
 | Cast the ready spell | S | X |
 | Use the quick item | C | Y |
 | Next spell | A | L1 |
 | Next quick item | D | R1 |
 | Sneak | Q | L2 |
-| Mount a tame beast or dismount | E | R2 |
+| Call your steed, or get off it | E | R2 |
 | Menu | P | Start |
 | Map | Tab | Back |
 
@@ -111,6 +111,16 @@ The switch `Frame meter` in this tab shows six numbers in a corner. It is off by
 A heavy blow marks its place on the ground first. Leave the mark before it is full, or roll at the moment of the blow.
 An arrow in a mark shows the direction of a charge. A creature that runs into a wall is stunned for a moment.
 A tree that hides a mark becomes thin until the blow. Its trunk still blocks the way.
+
+A beast that is almost beaten kneels for 12 seconds. The hero needs 10 Taming, and more for a strong beast. Press the action button beside it to tame it, or hold the button to strike on.
+The label shows the chance. Each bad try raises it, and the twelfth try never fails. To stop the kneel, turn off `Beaten beasts kneel` in the journal below `Your beasts`.
+Your pets share 3 places, and a strong pet takes 2 or 3 of them. A stable keeps the others.
+
+A beast that can carry you is a steed. It needs no place and it does not fight. Your chosen steed comes when you call it, on land and in caves. It does not come on the water, into a house or near most of the bosses.
+A gallop lasts about one second and costs stamina. The first blow after a run hurts half as much again. A hard blow throws you from the saddle.
+A steed that loses all its health rests for one day, which is 16 minutes of play. A stable sells the horse and the cloths for the saddle.
+The Book of Deeds is a tab of the menu. It shows each mount as a dark shape with a hint, until you own it.
+The arrows go from picture to picture. At the left or right edge, they change the tab.
 
 Three scripts generate the art, the marks and the map. The art scripts need ImageMagick.
 
@@ -211,6 +221,9 @@ The files in `rules` test the figures and the marks: `people`, `beasts`, `crawle
 To run one part, add its name, as in `luajit scripts/test-thornkeep.lua people`.
 
 `data.lua` holds the items, recipes, spells and creatures. `game.lua` holds combat and creature behaviour. `deeds.lua` holds gathering, crafts, trade, jobs, houses and saves.
+
+`riding.lua` holds the steeds, the call, the saddle and the gallop. `taming.lua` holds the kneel and the places of the pets. The comment at the top of each file lists its functions.
+`book.lua` draws the Book of Deeds. A content pack adds a page or a row to the list `X.book`.
 
 The blows that a creature shows first are its deeds. They stand in `data.lua`, one line for each deed.
 

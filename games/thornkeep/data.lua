@@ -159,6 +159,7 @@ X.circleSkill={0,25,48,70}
 -- Extra values of a boss:
 --   boss    {days=3,title='...',name='...',lair=true}: a bar, a good item and a saved time of the return. The days count the time of play.
 --           name replaces the name of the kind. With lair, only the creature in the lair of a cave is the boss.
+--           away and again are the two lines for a boss without a lair: after its fall, with %s for the time, and at its return.
 --   phases  {.66,.33}: marks on the bar. m.phase starts at 1 and rises at each mark, and G.on('phase',fn) tells it.
 --           The deeds of a phase have the fields phase, till and opens, see blows.lua. words={[2]='...'} is the line of a lord or a boss
 --           at the start of phase 2, and looks={[2]='...'} is its look from then on, a name in cast.lua.
@@ -350,7 +351,15 @@ C.white_pike.phases={.5,words={[2]='The White Pike calls the dead of the vault.'
 C.ember_fang.phases={.65,words={[2]='Ember Fang opens its wings. Fire falls from the roof.'}}
 C.hollow_king.phases={.66,.33,words={[2]='The Hollow King calls his court.',[3]='The crown of the Hollow King burns. His blows come faster now.'}}
 C.dragon.phases={.66,.33,looks={[3]='dragon_hot'},words={[2]='Old Hraun spreads his wings. No blade reaches him in the air.',[3]='The fire in the chest of Old Hraun burns white.'}}
-X.mounts={{id='horse',speed=1.55,name='Horse'},{id='wolf',speed=1.68,name='Dire Wolf'},{id='boar',speed=1.45,name='War Boar'},{id='nightmare',speed=1.85,name='Nightmare'}}
+-- The mounts. A save holds the number of a row, so a new one goes to the end. The field ride of a creature is its number.
+-- id is the name of the body in C.mounts of cast.lua. The head of riding.lua explains the other fields. gift tells the player what is special.
+X.mounts={
+  {id='horse',speed=1.55,name='Horse',tireless=true,gift='A gallop takes little of your stamina.'},
+  {id='wolf',speed=1.68,name='Dire Wolf',quiet=true,gift='It is quiet. Creatures see you later.'},
+  {id='boar',speed=1.45,name='War Boar',push=2,gift='Its charge throws a foe back.'},
+  {id='nightmare',speed=1.85,name='Nightmare',fire=true,gift='Its hoofs leave fire that burns foes.'}}
+-- The places that a pet takes beside the hero. The others take one.
+for id,n in pairs{bear=2,white_bear=2,dire_wolf=2,war_boar=2,nightmare=3,drake=3,frost_drake=3} do C[id].places=n end
 -- Shops --------------------------------------------------------------------
 X.shops={
   smith={sell={'dagger','scimitar','broadsword','longsword','mace','axe','greataxe','warhammer','spear','pike','ringmail','chainmail','plate','helm','greathelm','kite','pickaxe','hatchet','shovel','iron'},buy={'weapon','armor','tool','good'},teach={'smithing','mining','hafted','blades','shields'}},
@@ -402,6 +411,8 @@ for id,pitch in pairs{white_bear=.92,nightmare=.76,ram=.86,deer=1.1,the_stag=.8,
 for id,step in pairs{the_stag='step_heavy',imp='step',lich='step'} do C[id].step=step end
 for i,step in ipairs{'hoof','step_paw','hoof','hoof'} do X.mounts[i].step=step end
 require('more').each('data',X,{add=add,weapon=weapon,armour=armour,supply=supply,make=make,mob=mob,spell=spell})
+-- Each mount knows its creature.
+for id,c in pairs(X.creatures) do if c.ride and X.mounts[c.ride] then X.mounts[c.ride].mob=id end end
 -- Find a slot by its name, and the set of a piece.
 X.slot,X.setOf={},{}
 for i,s in ipairs(X.slots) do s.n=i X.slot[s.id]=s end

@@ -493,14 +493,18 @@ local function cases()
   wait(14,function() h.hp=h.max for _,q in ipairs(e.crew) do if q.cross and not q.ship then return true end end end)
   G.travel(kit.P.towns[1].x,kit.P.towns[1].y+3,true) run(1) S.embark(s) run(2)
   t=0 for _,q in ipairs(e.crew) do for _,o in ipairs(G.mobs) do if o==q and q.ship then t=t+1 end end end check('no lost member of a crew',t==#e.crew,t)
-  -- A rider goes on board on foot, and the horse follows both ways.
+  -- A rider goes on board on foot. His steed stays on the shore, and it comes at each shore when he calls it.
   start() S.leave(h) h.x,h.y=416.5,399.9 s=S.call(h.x,h.y) wait(6,function() return s.plank and s.plank.t>=1 end)
-  m=G.spawn('horse',h.x+1,h.y,{pet={mob='horse',name='Bess',hp=50},side='ally',fighter=true}) h.pets={m.pet} G.ride(m) check('a rider at the pier',h.mount)
-  h.x,h.y=s.plank.x,s.plank.y M.do_.gangway{ship=s} check('a rider goes on board on foot',wait(6,function() return h.ship==s end) and not h.mount)
-  run(4) t=nil for _,q in ipairs(G.mobs) do if q.pet==h.pets[1] then t=q end end check('the horse comes on board',t and t.ship==s)
+  local bess=G.win('horse','Bess') h.pets={{mob='wolf',name='Ash',hp=60}} m=G.callPet(h.pets[1],h.x-1,h.y) t=G.callPet(bess,h.x+1,h.y)
+  G.ride(t) check('a rider at the pier',wait(3,function() return h.mount and not h.seat end))
+  h.x,h.y=s.plank.x,s.plank.y M.do_.gangway{ship=s} check('a rider leaves the saddle at the plank',not h.mount and h.cross)
+  check('a rider goes on board on foot',wait(6,function() return h.ship==s end) and not h.mount)
+  run(4) check('the wolf comes on board',m.ship==s) t=G.findPet(bess) check('the steed stays ashore',not t or not t.ship and not t.cross and not wet(t))
+  G.ride() G.callSteed(bess) run(2) t=G.findPet(bess) check('no steed on a deck',not h.mount and (not t or not t.ship and not t.comes))
   S.cross(h) wait(6,function() return not h.ship and not h.cross end) h.x,h.y=413.5,399.5
-  check('the horse goes ashore',wait(14,function() return not t.ship and not t.cross end) and not wet(t))
-  S.leave(h) h.x,h.y=s.plank.x,s.plank.y G.ride(t) S.cross(h,s) run(.3) S.sink(s) run(.2) check('no rider in the small boat',not (h.boat and h.mount))
+  check('the wolf goes ashore',wait(14,function() return not m.ship and not m.cross end) and not wet(m))
+  G.ride() check('the steed comes at the shore',wait(5,function() return h.mount and not h.seat end))
+  h.x,h.y=s.plank.x,s.plank.y S.cross(h,s) run(.3) S.sink(s) run(.2) check('no rider in the small boat',not (h.boat and h.mount))
   -- Pirates come to a pier. Their ship stays there with its helmsman, and the others go ashore, one after the other.
   start() S.clear() S.leave(h) h.boat=nil h.x,h.y=413.5,399.5
   e=S.new('pirate',421,391,{crew={'bandit','brigand','bandit','bandit','bandit'}})

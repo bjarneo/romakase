@@ -98,7 +98,7 @@ local function strike(q,e,dx,dy)
   if done<=0 and (q.dmg>0 or e==h and (h.shade or (h.roll or 0)>0)) then return false end
   local s=q.source
   if o.leech and s and s~=h and not s.dead then s.hp=min(s.max,s.hp+done*o.leech) G.burst(s.x,s.y,s.z+14,6,255,80,90,1.4) end
-  if e.dead or e.hp<=0 then return true end
+  if e.dead or e.hp<=0 or e.yield then return true end
   local l=sqrt(dx*dx+dy*dy)
   if l<.05 then
     if s and s~=e and (e.x-s.x)^2+(e.y-s.y)^2>.01 then dx,dy=e.x-s.x,e.y-s.y else dx,dy=q.dx,q.dy end
@@ -416,7 +416,7 @@ function G.startDeed(m,row,t,d)
   local c=m.def
   if row.back then face(m,2*m.x-t.x,2*m.y-t.y) elseif not row.turn then face(m,t.x,t.y) end
   local time,rest=row.time or .8,row.rest or .3
-  local deed={row=row,target=t,time=time,rest=rest,marks={},dmg=(c.lo+c.hi)/2*(row.dmg or 1)*(m.pet and .8+G.hero.skills.taming*.006 or 1)}
+  local deed={row=row,target=t,time=time,rest=rest,marks={},dmg=(c.lo+c.hi)/2*(row.dmg or 1)*(m.pet and G.petPower(t) or 1)}
   if row.form and not row.fly then
     local turned=rnd()*2*pi
     for i=1,row.n or 1 do

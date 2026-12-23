@@ -159,14 +159,15 @@ return function(kit)
   check('no armour for a dragon',hero.barded({model='dragon'},trial('barding','steel')).barding==nil)
   local rider=person{steed=trial('barding','rime'),body=trial('body','rime')}
   check('the look of a rider',look(rider,1).mount.o.barding=='rime' and look(person(),1).mount.o.barding==nil)
-  local beast={def={ride=1},mob='horse'}
-  check('a beast with its armour',hero.steed(rider,beast).o.barding=='rime' and hero.steed(rider,beast)==hero.steed(rider,beast) and not hero.steed(person(),beast) and not hero.steed(rider,{def={},mob='wolf'}))
+  local horse={mob='horse'}
+  rider.steed='horse'
+  check('a steed with its armour',hero.led(rider,horse).o.barding=='rime' and hero.led(rider,horse)==hero.led(rider,horse) and not hero.led(person(),horse).o.barding)
   local coat=rider.gear.steed
-  local cold=hero.steed(rider,beast)
-  rider.gear.steed={id=coat.id,n=1} check('the same armour keeps its look',hero.steed(rider,beast)==cold)
-  trial('barding','bale') rider.gear.steed={id=coat.id,n=1,guise='trial_barding_bale'} check('a guise on the armour of a steed',hero.steed(rider,beast).o.barding=='bale')
-  rider.gear.steed=coat check('the first armour again',hero.steed(rider,beast).o.barding=='rime')
-  rider.steed='bear' check('only the chosen steed wears armour',not hero.steed(rider,beast)) rider.steed=nil
+  local cold=hero.led(rider,horse)
+  rider.gear.steed={id=coat.id,n=1} check('the same armour keeps its look',hero.led(rider,horse)==cold)
+  trial('barding','bale') rider.gear.steed={id=coat.id,n=1,guise='trial_barding_bale'} check('a guise on the armour of a steed',hero.led(rider,horse).o.barding=='bale')
+  rider.gear.steed=coat check('the first armour again',hero.led(rider,horse).o.barding=='rime')
+  rider.steed='white_bear' check('only the chosen steed wears armour',not hero.led(rider,horse).o.barding) rider.steed=nil
   -- The menu shows a rider on foot, and it does not record his look again.
   rider.mount,rider.dirty=1,true
   local up,foot=hero.look(rider),hero.look(rider,0)

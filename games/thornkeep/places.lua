@@ -237,7 +237,16 @@ P.dungeons={
 {dark={0.27,0.18,0.32},ex=76,ey=203,levels={{dx=399,dy=522,ux=411,uy=564},{dx=402,dy=584,ux=417,uy=616},{bx=416,by=671,ux=395,uy=694}},lord="hollow_king",name="Thornkeep",px=416,py=665,seal=6,tier=5},
 {dark={0.36,0.22,0.2},ex=468,ey=34,levels={{dx=492,dy=518,ux=458,uy=550},{dx=482,dy=629,ux=481,uy=590},{bx=480,by=671,ux=455,uy=688}},lord="dragon",name="Dragon's Cradle",px=480,py=665,tier=5},
 }
-P.late={}
+P.late={
+{name="Den of a great wolf 1",x0=147,x1=157,y0=51,y1=61},
+{name="Den of a great wolf 2",x0=64,x1=74,y0=138,y1=148},
+{name="Den of a great wolf 3",x0=199,x1=209,y0=85,y1=95},
+{name="Den of a great wolf 4",x0=128,x1=138,y0=256,y1=266},
+{name="Den of a great wolf 5",x0=180,x1=190,y0=328,y1=338},
+{name="Den of a great wolf 6",x0=67,x1=77,y0=349,y1=359},
+{name="The trappers",x0=164,x1=174,y0=142,y1=152},
+{name="The den of the bear",x0=98,x1=108,y0=131,y1=141},
+}
 P.people={
 {look="warden",name="Isolde Thorne",role="warden",title="the Warden",town=1,x=262.5,y=239.5},
 {look="noble",name="Nils Garrow",roam=2,role="noble",title="of the court",town=1,x=264.5,y=240.5},
@@ -2505,6 +2514,31 @@ P.spawns={
 {k="sea_serpent",n=1,r=4,t=240,x=616,y=506},
 {k="sea_serpent",n=1,r=4,t=240,x=707,y=502},
 {k="sea_serpent",n=1,r=4,t=240,x=738,y=503},
+{k="great_wolf",n=1,r=1,t=900,x=152,y=56},
+{k="frost_wolf",n=3,r=4,t=900,x=153,y=57},
+{k="great_wolf",n=1,r=1,t=900,x=69,y=143},
+{k="frost_wolf",n=3,r=4,t=900,x=70,y=144},
+{k="great_wolf",n=1,r=1,t=900,x=204,y=90},
+{k="frost_wolf",n=3,r=4,t=900,x=205,y=91},
+{k="great_wolf",n=1,r=1,t=900,x=133,y=261},
+{k="wolf",n=3,r=4,t=900,x=134,y=262},
+{k="great_wolf",n=1,r=1,t=900,x=185,y=333},
+{k="wolf",n=3,r=4,t=900,x=186,y=334},
+{k="great_wolf",n=1,r=1,t=900,x=72,y=354},
+{k="wolf",n=3,r=4,t=900,x=73,y=355},
+{k="orc_rider",n=1,r=2,t=300,x=203,y=174},
+{k="orc_rider",n=1,r=2,t=300,x=343,y=70},
+{k="orc_rider",n=2,r=2,t=300,x=140,y=168},
+{k="orc_rider",n=2,r=2,t=300,x=339,y=97},
+{k="unicorn",n=1,on="dawn",r=1,t=120,x=143,y=393},
+{k="orc_rider",n=1,r=2,t=300,x=358,y=351},
+{k="pale_knight",n=1,on="pale",r=1,t=600,x=107,y=207},
+{k="pale_knight",n=1,on="pale",r=1,t=600,x=167,y=225},
+{k="pale_knight",n=1,on="pale",r=1,t=600,x=106,y=248},
+{k="pale_knight",n=1,on="pale",r=1,t=600,x=144,y=250},
+{k="bandit",n=4,on="trappers",r=3,t=45,x=170,y=148},
+{k="brigand",n=1,on="trappers",r=3,t=45,x=168,y=148},
+{k="troll",n=2,on="den",r=3,t=45,x=104,y=137},
 }
 P.start={266.5,268.5}
 P.towns={

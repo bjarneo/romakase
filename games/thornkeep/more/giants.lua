@@ -32,7 +32,7 @@ function A.data(X)
 end
 
 function A.game(G)
-  local World,LAND=require 'world',require('defs').LAND
+  local World,X,LAND=require 'world',require 'data',require('defs').LAND
   local rnd,max,min,sin,cos,pi=math.random,math.max,math.min,math.sin,math.cos,math.pi
   -- A treant walks at night. In a cave it does not know the hour. A champion never sleeps, because its ring shows its place.
   local function tired(m) return not m.champion and (not m.def.sleep.day or m.y>=LAND or not G.night()) end
@@ -62,7 +62,7 @@ function A.game(G)
     local dx,dy=h.x-m.x,h.y-m.y
     local d=dx*dx+dy*dy
     if m.asleep then
-      local near=h.sneak and SNEAK or h.mount and RIDE or NEAR
+      local near=h.sneak and SNEAK or h.mount and not X.mounts[h.mount].quiet and RIDE or NEAR
       if (m.alert or 0)>0 or h.hp>0 and not h.shade and d<near*near and World.sight(m.x,m.y,h.x,h.y) then wake(m,true)
       elseif not tired(m) then wake(m) end
       return true

@@ -29,11 +29,21 @@ function G.findFocus()
   -- A pet takes no commands from the action button while a foe is near.
   local fight=not h.shade and G.aim(5)
   for _,m in ipairs(G.mobs) do
-    if m.npc or m.pet and not fight then
+    if m.yield then
+      -- A beast that kneels comes before the things around it.
+      local d=G.dist(m,h)-(m.wide or 0)
+      if d<2.4 and not h.shade and not m.dead then offer(d-1.6,m.x,m.y,{kind='tame',label=G.tameLabel(m),mob=m,x=m.x,y=m.y,name=m.name}) end
+    elseif m.npc or m.pet and not fight and not m.comes then
       local d=G.dist(m,h)-(m.wide or 0)
       if d<(m.npc and (m.npc.role~='folk' and 2.8 or 2) or 1.8) then offer(d+(m.pet and .8 or -.2),m.x,m.y,{kind='talk',label=m.pet and 'Command' or 'Talk',mob=m,x=m.x,y=m.y,name=m.name}) end
+    elseif m.def.tame and m.side=='prey' and not (m.angry or m.dead or h.shade) and h.y<LAND and G.canTame(m.mob) and G.canKeep(m.mob) then
+      -- A calm beast that the hero can have comes before a tree at the same distance.
+      local d=G.dist(m,h)-(m.wide or 0)
+      if d<2.2 then offer(d-.4,m.x,m.y,{kind='tame',label=G.tameLabel(m),mob=m,x=m.x,y=m.y,name=m.name}) end
     end
   end
+  -- A rider who gallops past trees, rocks, herbs and water gets no offer for them.
+  local fast=h.mount and (h.pace or 0)>5
   local cx,cy=floor(h.x),floor(h.y)
   for y=cy-3,cy+3 do for x=cx-3,cx+3 do
     if x>0 and y>0 and x<W and y<D.H then
@@ -41,7 +51,7 @@ function G.findFocus()
       if t>0 then
         local def=D.things[t]
         local use=def.use
-        if use and (not h.shade or use=='altar' or use=='enter' or use=='rope') and not (use=='chest' and G.openChests[y*W+x]) then
+        if use and (not h.shade or use=='altar' or use=='enter' or use=='rope') and not (use=='chest' and G.openChests[y*W+x]) and not (fast and (use=='chop' or use=='mine' or use=='pick')) then
           local d=sqrt((x+.5-h.x)^2+(y+.5-h.y)^2)
           if d<(def.name=='cavemouth' and 2.6 or def.name=='arch' and 3.2 or use=='board' and 2.2 or 1.7) then offer(d+((use=='chop' or use=='mine') and .25 or 0),x+.5,y+.5,{kind=use,label=labels[use],x=x+.5,y=y+.5,tx=x,ty=y,thing=def}) end
         end
@@ -51,12 +61,12 @@ function G.findFocus()
   if not h.shade then
     for _,b in ipairs(G.boats) do local d=G.dist(b,h) if d<2.4 then offer(d-.4,b.x,b.y,{kind='board_boat',label='Board',boat=b,x=b.x,y=b.y}) end end
     if h.dig then local q=P.digs[h.dig.dig] if q and (q[1]+.5-h.x)^2+(q[2]+.5-h.y)^2<5 then offer(-1,h.x,h.y,{kind='treasure',label='Dig',x=q[1]+.5,y=q[2]+.5}) end end
-    if G.count('rod')>0 and not f then
+    if G.count('rod')>0 and not f and not fast then
       for k=2,5 do local x,y=h.x+h.fx*k*.6,h.y+h.fy*k*.6 if World.block[World.at(x,y)]>=2 then f={kind='fish',label='Fish',x=h.x+h.fx*(k*.6+.8),y=h.y+h.fy*(k*.6+.8)} break end end
     end
     if not f and h.y<LAND then
-      -- Offer to tame a calm beast that stands close.
-      for _,m in ipairs(G.mobs) do if m.def.tame and not m.pet and not m.npc and G.dist(m,h)-(m.wide or 0)<2.2 and (m.side=='prey' and not m.angry) then f={kind='tame',label='Tame',mob=m,x=m.x,y=m.y,name=m.name} end end
+      -- A calm beast that the hero cannot have yet shows its name.
+      for _,m in ipairs(G.mobs) do if m.def.tame and not m.pet and not m.npc and G.dist(m,h)-(m.wide or 0)<2.2 and (m.side=='prey' and not m.angry) then f={kind='tame',label=G.tameLabel(m),mob=m,x=m.x,y=m.y,name=m.name} end end
     end
   end
   -- A pack offers its own focus here. offer(distance,x,y,item) keeps the best one.
@@ -67,7 +77,7 @@ end
 -- Button A -----------------------------------------------------------------
 function M.act(held)
   local h=hero()
-  if h.casting then return end
+  if h.casting then if not held then h.pressT=G.time end return end
   -- The button that throws the line is still down in the next frames.
   if h.fishing then if not held then M.hook() end return end
   -- A held button strikes again when the hero is ready. Only a new press waits for that moment.
@@ -77,10 +87,12 @@ function M.act(held)
     local foe=G.aim(d.reach+(d.ranged and 0 or .6))
     if foe and not (G.focus and G.focus.kind=='talk' and G.dist(foe,h)>4) then if free then G.attack() end return end
   end
+  if G.insist(held) then return end
   if held and not (G.focus and (G.focus.kind=='chop' or G.focus.kind=='mine' or G.focus.kind=='pick' or G.focus.kind=='train')) then if not G.focus and not h.shade and free then G.attack() end return end
   local f=G.focus
   if not f then if not h.shade then G.attack() end return end
-  if h.gather or h.cool>0 and f.kind~='talk' then return end
+  -- A beast does not kneel for long, so the hand does not wait for the weapon.
+  if h.gather or h.cool>0 and f.kind~='talk' and not (f.kind=='tame' and f.mob.yield) then return end
   local dx,dy=f.x-h.x,f.y-h.y
   if dx*dx+dy*dy>.02 then G.face(h,f.x,f.y) end
   M.do_[f.kind](f)
@@ -350,39 +362,46 @@ end
 function A.land(f) local h=hero() G.boats[#G.boats+1]={x=h.x,y=h.y} h.boat=nil h.x,h.y=f.x,f.y h.z=World.z(h.x,h.y) G.sound('splash') h.dirty=true end
 function A.board_boat(f)
   local h=hero()
-  if h.mount then G.ride() end
+  G.getOff('boat')
   for i,b in ipairs(G.boats) do if b==f.boat then table.remove(G.boats,i) end end
   h.boat=true h.x,h.y=f.boat.x,f.boat.y h.sneak=nil G.sound('splash') h.dirty=true
 end
+local function an(name) return (name:find('^[AEIOU]') and 'An ' or 'A ')..name end
 function A.tame(f)
   local h=hero()
   local m=f.mob
   local c=m.def
-  local slots=0 for _ in ipairs(h.pets) do slots=slots+1 end
-  if slots>=3 then return deny('Three beasts already follow you.') end
-  if h.skills.taming<c.tame-14 then return deny('A '..c.name..' needs about '..c.tame..' Taming.') end
-  G.speak(h,pick{'Easy now.','Come here, friend.','Good. Stay calm.'})
-  work(1.5,function(a)
+  local knelt=m.yield
+  if not G.canKeep(m.mob) then return deny(G.noPlace(m.mob)) end
+  if not m.free and not G.canTame(m.mob) then return deny(an(c.name)..' needs about '..c.tame..' Taming.') end
+  G.speak(h,pick(m.free and (c.greets or {'You are free now.','Easy. The fight is over.'}) or {'Easy now.','Come here, friend.','Good. Stay calm.'}))
+  local long=m.free and 1 or 1.5
+  work(long,function(a)
+    -- A button that stays down can become a blow, so the try waits for it.
+    a.time=long
+    if knelt and m.yield and G.insists() then a.time=.05 return true end
     if m.dead or G.dist(m,h)-(m.wide or 0)>4 then G.say('It moves away.') return false end
+    -- The time of a beast that kneels is over.
+    if knelt and not m.yield then return false end
     m.root=1.8 G.face(m,h.x,h.y)
     a.n=(a.n or 0)+1
     -- The beast stands still, but nothing binds its feet.
     m.bind=nil
-    G.train('taming',c.tame+6,1.6) G.burst(m.x,m.y,m.z+18,4,255,160,190,1)
-    if rnd()<.16+(h.skills.taming-c.tame)*.016 then
-      local p={mob=m.mob,name=c.name,hp=m.hp}
-      h.pets[#h.pets+1]=p
-      G.drop(m) m.spawner=nil
-      G.stopDeed(m)
-      m.pet,m.side,m.fighter,m.target,m.angry=p,'ally',true,nil,nil
-      G.saddle(m)
-      G.say('The '..c.name..' trusts you.','ffda48') G.sound('rank')
-      if c.ride then G.say('Ride it with the mount button.') end
+    G.burst(m.x,m.y,m.z+18,4,255,160,190,1)
+    if not m.free then G.train('taming',c.tame+6,1.6) end
+    if m.free or rnd()<G.tameChance(m.mob) then
+      local steed=c.ride and not h.steeds[m.mob]
+      local p=G.adopt(m)
+      G.burst(m.x,m.y,m.z+18,14,255,170,200,1.5) G.sound('rank')
+      G.say(c.accepts or G.steedName(p)..(steed and ' is your steed now. ' or ' trusts you.')..(steed and 'Press '..G.key('r2')..' to call it.' or ''),'ffda48')
       return false
     end
+    h.tries[m.mob]=(h.tries[m.mob] or 0)+1
+    G.focusT=0
+    if knelt then G.word(m,'Not yet','c8d0e0') return true end
     if a.n>6 then if c.lo>3 and rnd()<.5 then m.angry,m.angryT=h,12 G.say('It turns on you!','ff6a7a') else G.say('It loses interest.') end return false end
     return true
-  end,{still=true})
+  end,{still=true,beast=m})
 end
 function A.talk(f)
   local m=f.mob
@@ -648,6 +667,7 @@ function M.finish(q,m)
   for i,k in ipairs(h.quests) do if k==q then table.remove(h.quests,i) end end
   h.gold=h.gold+q.gold h.fame=h.fame+6+q.gold/40 h.honour=h.honour+8+q.gold/50 h.done=h.done+1
   if m and m.escort then m.escort=nil end
+  G.tell('job',q,m)
   G.sound('triumph') G.say('Job done: '..q.title..'. You earn '..q.gold..' gold.','ffda48')
   if h.done%4==0 then local it=G.loot(min(6,1+floor(h.done/4)),1) if G.add(it) then G.say('A grateful town adds '..G.itemName(it)..'.','ffda48') end end
 end
@@ -666,10 +686,60 @@ function M.watchEscort()
 end
 
 -- Pets ---------------------------------------------------------------------
-function M.release(m) local h=hero() for i,p in ipairs(h.pets) do if p==m.pet then table.remove(h.pets,i) end end m.pet,G.focus=nil,nil m.side=X.creatures[m.mob].side m.fighter=nil m.stay=nil m.angry=nil G.saddle(m) G.say('You set the '..m.name..' free.') h.honour=h.honour+3 end
-function M.board(m) local h=hero() if #h.stable>=8 then return deny('The stable is full.') end for i,p in ipairs(h.pets) do if p==m.pet then table.remove(h.pets,i) end end m.pet.hp=nil h.stable[#h.stable+1]=m.pet m.dead=true G.say('The stable takes the '..m.name..'.') G.sound('coin') end
-function M.claim(i) local h=hero() if #h.pets>=3 then return deny('Three beasts already follow you.') end local p=table.remove(h.stable,i) h.pets[#h.pets+1]=p local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) G.sound('coin') end
-function M.buyHorse() local h=hero() if h.gold<450 then return deny('You need 450 gold.') end if #h.pets>=3 then return deny('Three beasts already follow you.') end h.gold=h.gold-450 local p={mob='horse',name='Horse'} h.pets[#h.pets+1]=p local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) G.sound('coin') G.say('The horse is yours. Ride it with the mount button.','ffda48') end
+-- Take the record of a creature out of the pets or the steeds.
+local function forget(p) for i,q in ipairs(hero().pets) do if q==p then table.remove(hero().pets,i) return end end if hero().steeds[p.mob]==p then G.lose(p) end end
+-- Set the beast of this record free. It can be far from the hero, or below him.
+function M.setFree(p)
+  local h=hero()
+  local name=G.steedName(p)
+  forget(p)
+  local m=G.findPet(p)
+  if m then
+    m.pet,m.steed,m.calm,m.comes=nil,nil,nil,nil
+    m.side,m.fighter,m.stay,m.angry,m.meek=X.creatures[m.mob].side,nil,nil,nil,60
+    G.saddle(m)
+  end
+  G.focus=nil
+  G.say('You set '..name:gsub('^The','the')..' free.') h.honour=h.honour+3
+end
+function M.release(m) M.setFree(m.pet) end
+function M.board(m)
+  local h=hero()
+  if m.steed then return deny('A steed needs no place here. It waits for your call.') end
+  if #h.stable>=8 then return deny('The stable is full.') end
+  forget(m.pet)
+  m.pet.hp=nil h.stable[#h.stable+1]=m.pet m.dead=true G.say('The stable takes the '..m.name..'.') G.sound('coin')
+end
+-- A beast from the stable that can carry a rider is a steed again, when the hero has none of its kind.
+function M.claim(i)
+  local h=hero()
+  local p=h.stable[i]
+  local steed=X.creatures[p.mob].ride and not h.steeds[p.mob]
+  if not steed and not G.hasPlace(p.mob) then return deny(G.noPlace(p.mob)) end
+  table.remove(h.stable,i)
+  if steed then h.steeds[p.mob],h.steed=p,p.mob G.say(G.steedName(p)..' is your steed.') else h.pets[#h.pets+1]=p end
+  G.callPet(p,G.place(h.x+1,h.y+1)) G.sound('coin')
+end
+function M.buyHorse()
+  local h=hero()
+  if h.steeds.horse then return deny('You have a horse already.') end
+  if h.gold<450 then return deny('You need 450 gold.') end
+  h.gold=h.gold-450
+  G.callPet(G.win('horse'),G.place(h.x+1,h.y+1))
+  G.sound('coin') G.say('The horse is yours. Press '..G.key('r2')..' to call it.','ffda48')
+end
+-- Buy the cloth i of X.cloths for the steed p. Without i, the steed gives its cloth back.
+function M.buyCloth(p,i)
+  local h,c=hero(),i and X.cloths[i]
+  if p.cloth==i then return deny(i and 'It wears this cloth already.' or 'It wears no cloth.') end
+  if c and h.gold<c.price then return deny('You need '..c.price..' gold.') end
+  if c then h.gold=h.gold-c.price end
+  p.cloth,h.dirty=i,true
+  local m=G.findPet(p)
+  if m then G.saddle(m) end
+  G.sound(c and 'coin' or 'equip') G.say(c and p.name..' wears the '..c.name:lower()..' cloth with pride.' or p.name..' feels the wind again.','ffda48')
+  return true
+end
 
 -- Houses -------------------------------------------------------------------
 function M.siteFor(plan)
@@ -811,12 +881,12 @@ local function dump(v,out)
 end
 local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found','bosses','champions','flags'}
 keep[#keep+1]='warned'      -- The hero has read the hint about the marks on the ground.
+for _,k in ipairs{'steeds','steed','tries'} do keep[#keep+1]=k end
 function M.pack()
   local h=hero()
   local s={version=2,clock=G.clock,sky=Sky.save(G.weather),hero={},houses={},boats=G.boats}
   for _,k in ipairs(keep) do s.hero[k]=h[k] end
   for _,m in ipairs(G.mobs) do if m.pet then m.pet.hp=floor(m.hp) end end
-  for i,p in ipairs(h.pets) do if p==h.mountPet then s.hero.mountIndex=i end end
   for i,it in ipairs(h.pack) do if it==h.dig then s.hero.digIndex=i end end
   for i,q in ipairs(G.houses) do s.houses[i]={plan=q.plan,x=q.x,y=q.y,store=q.store,add=q.add} end
   s.hero.ropes=h.ropes
@@ -850,7 +920,7 @@ function M.parse(text)
 end
 -- A save can hold content of another version of the game. Remove what this realm does not know, and return the names.
 -- A table or a number that is absent or damaged gets its first value.
-local tables={'base','skills','mode','pack','gear','bank','spells','arches','towns','seals','quests','pets','stable','lords','found','bosses','flags'}
+local tables={'base','skills','mode','pack','gear','bank','spells','arches','towns','seals','quests','pets','stable','lords','found','bosses','flags','steeds','tries'}
 local numbers={hp=1,mana=0,stam=0,bankGold=0,gold=0,fame=0,honour=0,story=1,done=0,kills=0,deaths=0,play=0,champions=0}
 local modes={raise=true,hold=true,fade=true}
 local function sift(s)
@@ -926,7 +996,30 @@ local function sift(s)
   for id,b in pairs(h.bosses) do if type(b)~='table' then h.bosses[id]=nil else b.n,b.back=num(b.n,0,BIG,0),num(b.back,0,BIG,0) end end
   -- A mount without a kind in this game, or without its beast, leaves the hero on foot. The beast stands beside him.
   if not (h.mount and X.mounts[h.mount]) then if h.mount then lose('saddle') end h.mount=nil end
-  if not (type(h.mountPet)=='table' and X.creatures[h.mountPet.mob] and h.mount) then h.mount,h.mountPet=nil,nil end
+  -- The steeds have a list of their own. In an older save, the beast below the hero and his first horse are among the pets.
+  local steeds,first={},nil
+  for mob,p in pairs(h.steeds) do
+    local c=X.creatures[mob]
+    if type(p)=='table' then p.mob=mob end
+    if c and c.ride and X.mounts[c.ride] and beast(p) then
+      -- fled is a time of the last play.
+      p.fled,p.rest=nil,num(p.rest,0,s.clock+1440)
+      steeds[mob],first=p,first or mob
+    elseif not c or not c.ride then lose(type(p)=='table' and p.name or mob) end
+  end
+  h.steeds=steeds
+  local function promote(p)
+    if steeds[p.mob] or not X.creatures[p.mob].ride then return end
+    for i,q in ipairs(h.pets) do if q==p then table.remove(h.pets,i) steeds[p.mob],first=p,first or p.mob return end end
+  end
+  if h.mount and type(h.mountPet)=='table' and X.creatures[h.mountPet.mob] then promote(h.mountPet) end
+  for _,p in ipairs(h.pets) do if p.mob=='horse' then promote(p) break end end
+  if not steeds[h.steed] then h.steed=first end
+  -- An older version called a tame horse a Wild Horse.
+  for mob,p in pairs(steeds) do if p.name==X.creatures[mob].name then p.name=G.tameName(mob) end end
+  if h.mount then h.mountPet=steeds[X.mounts[h.mount].mob] end
+  if not (h.mount and h.mountPet) then h.mount,h.mountPet=nil,nil end
+  for mob,n in pairs(h.tries) do h.tries[mob]=X.creatures[mob] and num(n,0,99) or nil end
   keepGood(s.houses,function(q)
     if type(q)~='table' then return lose('house') end
     q.store,q.add=type(q.store)=='table' and q.store or {},type(q.add)=='table' and q.add or {}
@@ -992,7 +1085,8 @@ function M.unpack(s)
   h.hp,h.mana,h.stam=min(hp,h.max),min(mana,h.maxMana),min(stam,h.maxStam)
   h.z=World.z(h.x,h.y)
   for _,text in ipairs(moved) do G.say(text,'ffda48') end
-  for _,p in ipairs(h.pets) do if p~=h.mountPet then local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) end end
+  for _,p in ipairs(h.pets) do local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) end
+  G.waits()
   G.tell('load',h,s)
   G.jump=true
   G.populate(true) G.visit()

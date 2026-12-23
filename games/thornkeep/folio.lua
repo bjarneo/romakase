@@ -429,19 +429,21 @@ function F.menu(w,list)
   draw('panel',0,0)
   if h.shade then g.setColor(.6,.72,.86) else g.setColor(1,1,1) end
   w.lively=figure(worn,H.look(h,0),17,81,217,290,.93,3,U.clock) and 0 or .1
-  for i=1,#w.tabs do draw(i==w.tab and 'active' or 'tab',248,78+(i-1)*44) end
+  -- The panel has room for eight tabs.
+  local step=min(44,264/(#w.tabs-1))
+  for i=1,#w.tabs do draw(i==w.tab and 'active' or 'tab',248,78+(i-1)*step) end
   g.pop()
   local function title(s,tx,ty,c,f,limit,k) label(s,left+tx*scale,py+ty*scale,c,f,nil,limit*scale,k) end
   title(h.name,183,28,gold,F.gilt,135,1.24)
   title(G.title():gsub('^Unknown ',''),183,52,cream,F.font,322)
   for i,t in ipairs(w.tabs) do
     local active=i==w.tab
-    title(t,active and 306 or 300,96+(i-1)*44,active and gold or cream,F.gilt,active and 73 or 85)
+    title(t,active and 306 or 300,96+(i-1)*step,active and gold or cream,F.gilt,active and 73 or 85)
   end
   local sw=min(rw,405)
   local lines=description(w,selected,sw)
   local lineHeight=#lines<=2 and 26 or 20
-  local sh=max(78,min(rh-223,18+#lines*lineHeight))
+  local sh=max(w.tab==U.book and 98 or 78,min(rh-223,18+#lines*lineHeight))
   local worn=list[1] and list[1].side
   local n=worn and slots(list)
   -- The slots keep their size, and the parchment takes the rest.
@@ -452,6 +454,7 @@ function F.menu(w,list)
     gear(w,list,x,top,rw,sy-top-8)
     local low=py+floor(391*scale)+6
     sums(list,left,low,floor(366*scale),height-low-8)
+  elseif w.tab==U.book then require'book'.draw(w,list,x,top,rw,sy-top-8) w.lively=1/30
   else rows(w,list,x,top,rw,sy-top-8) end
   local cx=x+floor(rw/2)
   frame('scroll',cx-floor(sw/2),sy,sw,sh)
