@@ -1067,6 +1067,7 @@ function G.aim(range,any)
   end
   return t
 end
+local bow={ammo='arrow',sprite='arrow',sound='shoot',none='You have no arrows.'}
 local function strike()
   local it=G.weapon()
   local d=X.items[it.id]
@@ -1094,14 +1095,17 @@ local function strike()
   hero.sneak=nil
   G.train(d.skill,G.target and min(100,sqrt(G.target.def.xp)*9) or 5,G.target and 1 or .1)
   if d.ranged then
-    if not G.take('arrow',1) then G.say('You have no arrows.','ff6a7a') G.sound('deny') hero.cool=.8 return end
+    -- A weapon with the field shoots has its own ammunition, picture and sound.
+    local gun=d.shoots or bow
+    if not G.take(gun.ammo,1) then G.say(gun.none,'ff6a7a') G.sound('deny') hero.cool=.8 return end
     local t=G.target
     local dx,dy=hero.fx,hero.fy
     if t then dx,dy=t.x-hero.x,t.y-hero.y end
     local l=max(.01,sqrt(dx*dx+dy*dy))
     local v=d.flight or 15
-    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite='arrow',keep=.35,target=t,through=d.through}
-    G.sound('shoot') return
+    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite=gun.sprite,keep=.35,target=t,through=d.through,stun=gun~=bow and d.stun or nil}
+    if gun.fn then gun.fn(G,hero,dx/l,dy/l) end
+    G.sound(gun.sound) return
   end
   -- The target takes the full blow. The others take a part of it, and all of it from a weapon with cleave.
   local hits=0
@@ -2094,6 +2098,7 @@ function G.updateShots(dt)
       copy.arrow=s.sprite=='arrow' or nil
       if s.source==hero then hero.lastHit=G.time end
       G.hurt(hit,dmg,s.source,copy)
+      if s.stun and not hit.dead and rnd()<s.stun then hit.stun=.9 G.word(hit,'Stun','65faff') end
       -- A creature may carry an arrow that struck it.
       if s.source==hero and s.sprite=='arrow' and hit~=hero and rnd()<.5 then hit.arrows=(hit.arrows or 0)+1 end
       if s.burst then for _,m in ipairs(G.mobs) do if m~=hit and not m.dead and threat(m) and (m.x-s.x)^2+(m.y-s.y)^2<(s.burst+(m.wide or 0))^2 then G.hurt(m,dmg*.6,s.source,{magic=true,fire=3}) end end G.burst(s.x,s.y,s.z-6,24,255,150,60,3.4) G.sound('boom') end

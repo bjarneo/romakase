@@ -1335,7 +1335,7 @@ function U.hud()
   local by=U.h-30
   local s=X.spell[h.spell]
   local weapon=X.items[G.weapon().id]
-  slot(U.w-83,by,weapon.icon,U.key('a'),weapon.ammo and G.count('arrow') or nil,nil,G.weapon())
+  slot(U.w-83,by,weapon.icon,U.key('a'),weapon.ammo and G.count(weapon.shoots and weapon.shoots.ammo or 'arrow') or nil,nil,G.weapon())
   slot(U.w-56.5,by,s and 'i_s_'..s.id,U.key('x'),s and s.mana,h.mana<(s and s.mana or 0))
   slot(U.w-30,by,X.items[h.quick] and X.items[h.quick].icon,U.key('y'),G.count(h.quick))
   if h.casting then bar(U.w/2-30,U.h-44,60,3,1-h.casting.t/h.casting.total,'c89aff') end

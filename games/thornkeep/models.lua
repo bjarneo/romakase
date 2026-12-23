@@ -417,7 +417,9 @@ local function mirror(t)
   if t.tool then o.tool={t.tool[1],-(t.tool[2] or 0),-(t.tool[3] or 0)} end
   return o
 end
+-- A pack can wrap one of these functions for a person with gear of its own, such as a gun that nobody throws.
 local plans={}
+M.gestures=plans
 local function twoHands(m,o) return (m.heavy or m.both or o.weapon=='spear') and not m.guard end
 -- A spear and a staff reach far behind the hand.
 local function shaft(o) return o.weapon=='spear' or o.weapon=='staff' end
@@ -547,7 +549,7 @@ function plans.cheer(m,o,pose)
 end
 function plans.whistle(m,o,pose)
   local side,_,pass,near=free(m,o,pose)
-  return {curve=function(u) return 1,hump(u,.3,.42,.72,.86) end,
+  return {own=true,curve=function(u) return 1,hump(u,.3,.42,.72,.86) end,
     side{r={.72,near,-.14,.6},nod=.05,pass=pass,tool=pass and {1.3,.3} or nil},
     side{lean=-.1,nod=-.24,hip=.3,fore=.6}}
 end

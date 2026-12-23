@@ -263,6 +263,8 @@ P.chests={
 {tier=4,x=480,y=764},
 {tier=3,x=678,y=405},
 {tier=4,x=597,y=177},
+{tier=3,x=465,y=390},
+{tier=4,x=430,y=488},
 }
 P.digs={
 {116,177,5},
@@ -313,6 +315,14 @@ P.digs={
 {185,90,3},
 {325,59,2},
 {220,59,2},
+{428,370,2,chart=1},
+{374,443,2,chart=2},
+{453,477,2,chart=3},
+{484,369,2,chart=4},
+{457,318,3,chart=5},
+{72,431,2,chart=6},
+{300,56,2,chart=7},
+{456,171,4,chart=8},
 }
 P.dungeons={
 {dark={0.2,0.2,0.32},ex=205,ey=232,levels={{dx=56,dy=559,ux=21,uy=545},{dx=56,dy=629,ux=10,uy=584},{bx=32,by=671,ux=56,uy=654}},lord="lich",name="The Old Barrow",px=32,py=665,tier=1},
@@ -567,6 +577,20 @@ P.late={
 {name="A trail of the Long Land",x0=632,x1=648,y0=347,y1=358},
 {name="A trail of the Long Land",x0=651,x1=669,y0=401,y1=417},
 {name="A trail of the Long Land",x0=650,x1=661,y0=406,y1=417},
+{name="Marrow Cove",x0=456,x1=496,y0=427,y1=467},
+{name="Marrow Cove",x0=453,x1=497,y0=421,y1=470},
+{name="The bell of Gullhaven",x0=410,x1=410,y0=402,y1=402},
+{name="Keelbreak",x0=451,x1=473,y0=381,y1=403},
+{name="Saltbone Rock",x0=419,x1=441,y0=479,y1=501},
+{name="Candle Key",x0=473,x1=495,y0=357,y1=379},
+{name="A share of the pirates 1",x0=424,x1=432,y0=366,y1=374},
+{name="A share of the pirates 2",x0=370,x1=378,y0=439,y1=447},
+{name="A share of the pirates 3",x0=449,x1=457,y0=473,y1=481},
+{name="A share of the pirates 4",x0=480,x1=488,y0=365,y1=373},
+{name="A share of the pirates 5",x0=453,x1=461,y0=314,y1=322},
+{name="A share of the pirates 6",x0=68,x1=76,y0=427,y1=435},
+{name="A share of the pirates 7",x0=296,x1=304,y0=52,y1=60},
+{name="A share of the pirates 8",x0=452,x1=460,y0=167,y1=175},
 }
 P.people={
 {look="warden",name="Isolde Thorne",role="warden",title="the Warden",town=1,x=262.5,y=239.5},
@@ -801,6 +825,7 @@ P.people={
 {look="ranger",name="Quill",role="hermit",title="who lives alone",x=588.5,y=208.5},
 {look="foreman",name="Dag Holloway",roam=3,role="dust_folk",title="the foreman of the mine",x=362.5,y=726.5},
 {look="drover",name="Nell Tapper",roam=4,role="miner",title="who digs copper",x=365.5,y=745.5},
+{look="old_salt",name="Barnaby Reef",roam=0,role="salt",title="an old sailor",town=8,x=370.5,y=386.5},
 }
 P.pier={413,399}
 P.props={
@@ -855,6 +880,9 @@ P.regions={
 {danger=5,name="Cloudstair",tune="southland_hills"},
 {danger=4,name="Lantern Mire",tune="southland_mire"},
 {danger=2,name="Redpan",tune="southland_valley"},
+{danger=2,like=12,name="Keelbreak"},
+{danger=2,like=12,name="Saltbone Rock"},
+{danger=2,like=12,name="Candle Key"},
 }
 P.seagates={
 {r=6.5,tx=533,ty=371.5,x=486.5,y=405.5},
@@ -1945,7 +1973,6 @@ P.spawns={
 {k="rabbit",n=2,r=4,t=120,x=352,y=367},
 {k="harpy",n=1,r=4,t=120,x=361,y=365},
 {k="horse",n=2,r=4,t=120,x=394,y=368},
-{k="sea_serpent",n=1,r=4,t=240,x=486,y=366},
 {k="sea_serpent",n=1,r=4,t=240,x=40,y=379},
 {k="sea_serpent",n=1,r=4,t=240,x=42,y=376},
 {k="panther",n=1,r=4,t=120,x=68,y=375},
@@ -2150,9 +2177,6 @@ P.spawns={
 {k="horse",n=2,r=4,t=120,x=368,y=438},
 {k="hen",n=2,r=4,t=120,x=375,y=439},
 {k="sea_serpent",n=1,r=4,t=240,x=437,y=439},
-{k="bandit",n=2,r=4,t=120,x=465,y=442},
-{k="hen",n=2,r=4,t=120,x=465,y=443},
-{k="hen",n=2,r=4,t=120,x=469,y=437},
 {k="sea_serpent",n=1,r=4,t=240,x=495,y=440},
 {k="sea_serpent",n=1,r=4,t=240,x=10,y=452},
 {k="hen",n=1,r=4,t=120,x=18,y=450},
@@ -2187,7 +2211,6 @@ P.spawns={
 {k="sea_serpent",n=1,r=4,t=240,x=425,y=452},
 {k="hen",n=2,r=4,t=120,x=441,y=451},
 {k="bandit",n=1,r=4,t=120,x=451,y=450},
-{k="harpy",n=1,r=4,t=120,x=475,y=447},
 {k="hen",n=1,r=4,t=120,x=15,y=454},
 {k="stag",n=1,r=4,t=120,x=44,y=460},
 {k="stag",n=1,r=4,t=120,x=50,y=458},
@@ -2212,7 +2235,6 @@ P.spawns={
 {k="sea_serpent",n=1,r=4,t=240,x=427,y=454},
 {k="hen",n=2,r=4,t=120,x=453,y=454},
 {k="hen",n=1,r=4,t=120,x=471,y=460},
-{k="harpy",n=1,r=4,t=120,x=484,y=458},
 {k="panther",n=1,r=4,t=120,x=27,y=466},
 {k="wisp",n=1,r=4,t=120,x=38,y=461},
 {k="treant",n=1,r=4,t=120,x=62,y=463},
@@ -2272,7 +2294,6 @@ P.spawns={
 {k="sea_serpent",n=1,r=4,t=240,x=329,y=484},
 {k="sea_serpent",n=1,r=4,t=240,x=349,y=483},
 {k="sea_serpent",n=1,r=4,t=240,x=375,y=478},
-{k="sea_serpent",n=1,r=4,t=240,x=424,y=481},
 {k="hen",n=2,r=4,t=120,x=451,y=481},
 {k="hen",n=1,r=4,t=120,x=447,y=480},
 {k="bandit",n=1,r=4,t=120,x=453,y=482},
@@ -3561,6 +3582,8 @@ P.spawns={
 {k="cow",n=2,r=4,t=120,x=621,y=495},
 {k="goat",n=2,r=4,t=120,x=648,y=495},
 {k="rabbit",n=2,r=4,t=120,x=659,y=494},
+{k="hen",n=1,r=4,t=120,x=469,y=395},
+{k="snake",n=1,r=4,t=120,x=433,y=485},
 }
 P.start={266.5,268.5}
 P.towns={

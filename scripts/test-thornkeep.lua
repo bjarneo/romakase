@@ -687,7 +687,7 @@ end
 
 new() strong() clean()
 for id,d in pairs(X.items) do if d.kind=='weapon' then
-  clean() h.gear.shield=nil h.gear.weapon=G.item(id,1,{mat='iron'}) G.recalc() h.hp=h.max h.stam=h.maxStam G.give('arrow',10)
+  clean() h.gear.shield=nil h.gear.weapon=G.item(id,1,{mat='iron'}) G.recalc() h.hp=h.max h.stam=h.maxStam G.give(d.shoots and d.shoots.ammo or 'arrow',10)
   local m=G.spawn('troll',h.x+1.1,h.y) m.def=setmetatable({regen=0,sight=0},{__index=X.creatures.troll}) m.cool=1e9
   h.cool,h.swingT=0,nil h.fx,h.fy=1,0
   for _=1,3 do G.attack() run(2.4) end

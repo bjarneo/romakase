@@ -343,6 +343,8 @@ local function stoneBlock()
 end
 local function block(st,H,kind)
   if st==styles.stone and H==WH and not kind then return stoneBlock() end
+  -- A style can draw its whole wall itself, for example one with a top that is not flat.
+  if st.block and H==WH and not kind then return st.block(S,put) end
   local s=S.new(32,16+H,16,H+8)
   for px=0,31 do
     local side=px<16 and 1 or 2

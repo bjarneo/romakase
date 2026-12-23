@@ -772,8 +772,8 @@ local function painter()
     return ok
   end
   for kind in pairs(P.styles) do
-    local s=start{kind=kind}
-    s.set=1
+    local s=start{kind=S.kinds[kind] and kind}
+    s.set,s.style=1,kind
     G.zones={{n=2,x=s.x,y=s.y,r=1.6,half=.5,dx=1,dy=0,t=1,time=2}} s.holes={true,true,true,true,true,true,true}
     local ok=true
     for k=0,47,(kind=='own' or kind=='pirate') and 1 or 3 do

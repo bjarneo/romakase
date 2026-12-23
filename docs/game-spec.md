@@ -263,7 +263,7 @@ To add a deed to a creature, add a table to its line `deeds` in `data.lua`. Then
 The test checks that a hero who reacts after a quarter of a second can leave the mark by foot.
 
 `ship.lua` holds the rules of the large ships, and `fleet.lua` draws them. The pack `more/ship.lua` holds their shapes, sounds and deeds, such as the wheel, the chest and the bed.
-No ship appears in the normal game yet. A content pack launches one with the names of its crew:
+A content pack launches a ship with the names of its crew:
 
 ```lua
 local Ship=require 'ship'
@@ -286,6 +286,22 @@ A pack can also change how the game draws and steers. Each of these fields of `G
 - `G.button(name,hero)` returns true when a button has another meaning, for example at the wheel.
 - `G.eye` is a place with `x`, `y` and `z` that the camera follows in place of the hero.
 
+The content pack `more/captain.lua` holds the pirates of Pearl Cay: the raid on Gullhaven, the hideout Marrow Cove, Red Orla Marr, the ship Black Gull with its crew, and the treasure of the islets.
+The tables at its top hold all places. `scripts/thornkeep/captain.lua` builds the land from the same tables, so change a place there and then run `scripts/make-thornkeep-world.lua`.
+A raid starts when the hero is near the harbour, at most one time in 3 days of the realm. After the victory over Red Orla Marr, 8 days pass between two raids. To see one at once, call `P.raid` beside the pier:
+
+```lua
+local Pirates=require 'more.captain'
+Pirates.raid()                       -- The Salt Wolf comes to the pier of Gullhaven, and two boats row to the shore.
+Pirates.letter()                     -- The letter of the bosun with the first part of the map.
+Pirates.chart()                      -- A chart to one of the 8 places that only pirates know.
+Pirates.masked()                     -- True when the hero wears a tricorn and a red sash, and no pirate knows better.
+Pirates.salvage()                    -- Raise the sunk Black Gull of the hero with her name, her sail and her crew.
+```
+
+A Black Gull that sinks is not lost. The flag `captain_sunk` stays in the save, and the shipwright of Gullhaven raises the ship for 600 gold.
+When the hero sinks her before the duel, Red Orla Marr swims ashore. The ship is back at her pier after 2 days.
+
 People and creatures have no sprites. The game draws each pose from shapes, so a movement has no fixed frames.
 
 - `cast.lua` lists the figures and their colours.
@@ -293,6 +309,7 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons and the icons use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.
 - `plates.lua` holds the shapes of the armour: the forms for the body, the head, the hands, the shins, the feet and a steed. The figures, the dropped armour and the icons use it.
 - `motion.lua` turns the state of a creature into a pose.
+- `M.gestures` in `models.lua` holds one function with key poses for each movement of a person. A pack wraps such a function in `models(M,kit)` for a person with gear of its own. `more/captain.lua` does this for `throw`, so a gunner aims and shoots, and nobody holds a stone.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
 
 A mount is an animal of the plan `beast` in the list `mounts` of `cast.lua`. The content pack `more/mounts.lua` holds the wolf, the boar, the nightmare, the white bear, the great wolf, the great stag and the unicorn.
