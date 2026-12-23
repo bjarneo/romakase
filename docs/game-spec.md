@@ -76,6 +76,10 @@ The signs beside the bar of a foe show poison, a wound and broken armour. A band
 Stars, thorns or a skull on a figure show that it is stunned, held or in fear.
 Each of the six lords leaves a weapon that nobody can make. It stays with you when you die.
 The menu shows the hero as he stands in the realm, with all his gear. The portrait beside the bars is painted for the plain gear, and it shows the live figure when the hero wears a piece of a set. In the Worn tab, the button for the ready spell turns him by 45 degrees.
+The Worn tab has places for hands, legs and feet. A place for the armour of a steed shows when you have a beast to ride.
+A small diamond beside the name of an item stands for one magic mark. An item shows at most four diamonds.
+Five sets of armour have four pieces each: a helm, a plate, gauntlets and greaves. Two worn pieces give a small bonus, and four pieces give the full bonus. The details of a piece show its set, the worn pieces and the next bonus.
+The Warden of Rowanmere gives you one piece of her own set for each seal from the second to the fifth. An older save gets these gifts when you talk to her.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -258,6 +262,24 @@ luajit scripts/make-figure-sheet.lua out/rime.png hero:set.rime+runeblade,hero:s
 The content pack `more/arsenal.lua` holds weapons and shields with their recipes, shops and finds. A property is a key in the row of an item, such as `bleed=3`.
 `X.traits` in `data.lua` holds its line of text. The section `Properties of weapons and shields` in `game.lua` holds its rule.
 To add a weapon, add a row to the pack. Then run `scripts/test-thornkeep.lua`. The test checks its blow, its price and its recipe.
+
+The content pack `more/armoury.lua` holds the armour for the hands, the legs and the feet. It also holds the sets, the armour of a steed and the deep metals.
+`data.lua` has a list for each part of the rules, and a pack adds rows to these lists:
+
+- `X.slots` holds the places for gear. The numbers of the hero, the wear, the repair, the saves and the Worn tab read it.
+- `X.powers` holds the properties that count from each worn piece. A value of the kind `sum` adds up. A value of the kind `part` takes a percentage away. `hero.worn` holds the result.
+- `X.proofs` names the property that lowers a kind of damage, such as `fire='fireproof'`.
+- `X.sets` holds the sets. The row of a set lists its pieces, and its fields `[2]` and `[4]` hold the properties for that many worn pieces. `hero.sets` counts the worn pieces. With `show='frost'`, a mark of frost rises around the hero when he wears the last piece.
+- `X.gifts` holds the gifts of the Warden and the number of seals for each one.
+- `X.metals` holds the metals. The forge shows a metal with `rare=true` after the hero has held its ore or its ingot.
+
+This row in the function `data` of a pack adds a set of two pieces that stops 30 percent of the cold:
+
+```lua
+X.sets[#X.sets+1]={id='elk',name='Elk',pieces={'elk_helm','elk_plate'},[2]={frostproof=30}}
+```
+
+`G.on` tells a pack about the gear: `gear(slot,item)` after a change, `hit(source,amount,o)` after a blow on the hero, and `strike(target,amount,o)` after a blow of his weapon.
 
 On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
 `main.lua` collects garbage and prepares new figures in the time that a frame leaves free.

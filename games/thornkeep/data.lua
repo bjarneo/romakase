@@ -55,12 +55,44 @@ supply('bread','Bread','bread',4,.3,{food=22}) supply('berries','Berries','berri
 for _,r in ipairs({{'redcap','Redcap','redcap',4},{'moonbell','Moonbell','moonbell',4},{'frostfern','Frostfern','frostfern',5},{'emberbloom','Emberbloom','emberbloom',5},{'bonedust','Bone Dust','bonedust',5},{'silk','Spider Silk','silk',6}}) do supply(r[1],r[2],r[3],r[4],.05,{kind='herb'}) end
 for _,r in ipairs({{'stone','Stone','stone',1,1},{'copper_ore','Copper Ore','copper_ore',3,1},{'iron_ore','Iron Ore','iron_ore',5,1},{'silver_ore','Silver Ore','silver_ore',12,1},{'ember_ore','Ember Ore','ember_ore',22,1},{'frost_ore','Frost Ore','frost_ore',22,1},{'copper','Copper Ingot','copper',7,.5},{'iron','Iron Ingot','iron',11,.5},{'silver','Silver Ingot','silver',26,.5},{'ember','Ember Ingot','ember',48,.5},{'frost','Frost Ingot','frost',48,.5},
   {'log','Log','log',3,1},{'board','Board','board',4,.4},{'hide','Hide','hide',6,.6},{'wool','Wool','wool',5,.4},{'fabric','Fabric','clothroll',9,.3},{'feather','Feather','feather',1,.01},{'scale','Drake Scale','scale_drake',45,.5},{'meat','Raw Meat','meat',3,.4},{'grain','Grain','grain',2,.2},{'fish','River Fish','fish',4,.5},{'redfin','Redfin','fish_red',9,.5},{'goldfin','Goldfin','fish_gold',30,.5},{'horn','Horn','horn',12,.4},{'trophy','Trophy Skull','trophy',25,1},{'ruby','Ruby','gem_red',90,.05},{'sapphire','Sapphire','gem_blue',90,.05},{'emerald','Emerald','gem_green',90,.05},{'pearl','Pearl','pearl',120,.05}}) do supply(r[1],r[2],r[3],r[4],r[5],{kind='good'}) end
+-- The skill Mining that a miner needs for an ore. Without it, a miner breaks only stone and copper.
+for id,n in pairs{iron_ore=10,silver_ore=40,ember_ore=60,frost_ore=60} do I[id].mining=n end
 X.lords={{id='the_stag',name='The Stag',seal='Seal of Antler'},{id='cinder_maul',name='Cinder Maul',seal='Seal of Slag'},{id='widow_wind',name='Widow Wind',seal='Seal of Silk'},{id='white_pike',name='The White Pike',seal='Seal of Rime'},{id='ember_fang',name='Ember Fang',seal='Seal of Flame'},{id='hollow_king',name='The Hollow King',seal='Seal of Thorns'}}
 for i,l in ipairs(X.lords) do add('seal_'..i,l.seal,'seal_'..i,'key',0,.1,{text='One of the six stolen seals.'}) end
 -- Metals change a forged item. Damage, armour, value.
 X.metals={{id='copper',name='Copper',dmg=.92,ar=.9,value=.8,skill=0,tint={255,190,150}},{id='iron',name='',dmg=1,ar=1,value=1,skill=10},{id='silver',name='Silver',dmg=1.08,ar=1.08,value=1.9,skill=45,holy=1.5,tint={225,238,255}},{id='ember',name='Ember',dmg=1.22,ar=1.16,value=3,skill=68,fire=5,tint={255,150,90}},{id='frost',name='Frost',dmg=1.22,ar=1.22,value=3,skill=68,cold=5,tint={150,225,255}}}
 X.metal={} for i,m in ipairs(X.metals) do m.n=i X.metal[m.id]=m end
 X.quality={[0]='','Fine','Masterwork'}
+-- Slots -----------------------------------------------------------------------
+-- The places for gear, in the order of the Worn tab. The rules, the repair, the saves and the menu read this list, so a pack adds a slot with one row.
+--   side    The column in the Worn tab: 1 holds the pieces on the body, and 2 holds the others.
+--   wears   A blow on the hero can wear this piece down.
+--   small   A find for this slot has at most one magic mark, and the mark has half of its strength.
+--   apart   A beast wears the piece, so it changes no number of the hero. text then replaces the line of the armour.
+--   shown   A function of the hero. The tab shows the empty slot only when it returns true.
+--   like    An empty slot shows a pale picture of this item.
+X.slots={
+  {id='head',name='Head',side=1,wears=true,like='helm'},
+  {id='body',name='Body',side=1,wears=true,like='plate'},
+  {id='hands',name='Hands',side=1,wears=true,small=true,like='gauntlets'},
+  {id='legs',name='Legs',side=1,wears=true,small=true,like='greaves'},
+  {id='feet',name='Feet',side=1,wears=true,small=true,like='warboots'},
+  {id='weapon',name='Weapon',side=2,like='broadsword'},
+  {id='shield',name='Shield',side=2,wears=true,like='buckler'},
+  {id='cloak',name='Cloak',side=2,wears=true,like='cloak'},
+  {id='ring',name='Ring',side=2,like='ring'},
+  {id='charm',name='Charm',side=2,like='charm'}
+}
+-- The properties that count for the hero from each worn piece and from each set. hero.worn holds the result.
+-- The values of sum add up. A value of part takes that percentage away, so 2 pieces with 40 stop 64 percent and never all.
+X.powers={mana='sum',haste='sum',power='sum',slow='sum',block='sum',guard='sum',nimble='sum',fireproof='part'}
+-- The property that lowers each kind of damage. A blow names its kind, such as {fire=5}.
+X.proofs={fire='fireproof'}
+-- Sets of armour. A row is {id='rime',name='Rime',pieces={'rime_helm','rime_plate'},[2]={frostproof=15},[4]={frostproof=40}}.
+-- A number is a count of worn pieces, and its table holds properties from X.powers. Only the highest step that the hero reaches counts.
+-- Three fields shape the moment of the last piece. full is the line of text, and glow is the colour of the sparks.
+-- show is the kind of the mark that rises around the hero, such as 'frost'.
+X.sets={}
 -- Magic marks on found items.
 X.marks={
   {'might','of the Bull',2,8,{'jewel','armor'}},{'grace','of the Hare',2,8,{'jewel','armor'}},{'wit','of the Owl',2,8,{'jewel','armor'}},{'hp','of Oak',5,30,{'jewel','armor'}},{'mana','of Moonlight',5,30,{'jewel','armor'}},
@@ -76,6 +108,12 @@ X.traits={
   {'bash','A block pushes the foe back'},{'spikes','Spikes return %d damage'},{'nimble','A roll costs %d less stamina'},{'snare','A block holds the foe for %d seconds'},{'wall','Stops each arrow from the front'},{'haste','Blows are %d%% faster'},{'feast','+%d health for each kill'},
   {'blind','A block blinds the dead'},{'dread','A block frightens a small foe'},{'bolts','Can block bolts of magic'},{'fireproof','Fire hurts you %d%% less'}
 }
+-- The lines for the properties of an item or of a step of a set. Each line is {text,colour}.
+function X.traitLines(d)
+  local l={}
+  for _,q in ipairs(X.traits) do local v=d[q[1]] if v then l[#l+1]={q[2]:format(v==true and 0 or v),q[3]} end end
+  return l
+end
 -- Recipes ------------------------------------------------------------------
 -- Result, count, station, skill, difficulty, parts. "metal" stands for any ingot.
 X.recipes={}
@@ -322,6 +360,9 @@ X.story={
   {'Five seals. I did not dare to hope for this.','The door of Thornkeep opens for you now. It stands in the Blight, to the west.','End him. Then come home.'},
   {'The thorns loosen their grip. You did it.','The realm is yours to walk in peace, or in whatever trouble you prefer.','There is always work, and there is always a wilder road.'}
 }
+-- The Warden gives an item for a number of seals of the first 5 lords. A row is {seals=2,id='warden_gauntlets',text={...}}, and text holds her words.
+-- The hero gets each gift once. An old save gets its gifts at the next talk.
+X.gifts={}
 X.titles={{0,'Unknown'},{60,'Known'},{180,'Noted'},{420,'Famous'},{900,'Renowned'},{1800,'Legendary'}}
 X.houses={
   {name='Cabin',w=6,h=6,wall='log',roof='thatch',price=1200,things={{'bed',1,1},{'chest',3,1},{'hearth',4,1}},slots={{1,3}}},
@@ -342,4 +383,8 @@ for id,pitch in pairs{white_bear=.92,nightmare=.76,ram=.86,deer=1.1,the_stag=.8,
 for id,step in pairs{the_stag='step_heavy',imp='step',lich='step'} do C[id].step=step end
 for i,step in ipairs{'hoof','step_paw','hoof','hoof'} do X.mounts[i].step=step end
 require('more').each('data',X,{add=add,weapon=weapon,armour=armour,supply=supply,make=make,mob=mob,spell=spell})
+-- Find a slot by its name, and the set of a piece.
+X.slot,X.setOf={},{}
+for i,s in ipairs(X.slots) do s.n=i X.slot[s.id]=s end
+for i,q in ipairs(X.sets) do q.n=i for _,id in ipairs(q.pieces) do X.setOf[id]=q end end
 return X

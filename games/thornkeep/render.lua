@@ -298,6 +298,8 @@ local function prepareMoves()
     crystal=14,ember_rock=14,frost_rock=14,silver_rock=14,moonbell=14,emberbloom=14,frostfern=14,arch=15} do moves[D.things[name].id]=k end
   for _,t in ipairs(D.things) do if t.use=='chop' then bends[t.id]=1.5 end end
   for name,k in pairs{bush=.9,berries=.9,flowers=.8,fern=.9,reeds=1.4,tallgrass=1.3,wheat=1.2,redcap=.3,moonbell=.7,frostfern=.6,emberbloom=.6,web=.5} do bends[D.things[name].id]=k end
+  -- The row of a rock can ask for the glint of a crystal.
+  for _,t in ipairs(D.things) do if t.glint then moves[t.id]=14 end end
 end
 -- Rain, snow, ash and sand follow the clock and the camera.
 local function weather(scene,ox,oy)

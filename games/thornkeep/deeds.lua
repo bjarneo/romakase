@@ -119,7 +119,7 @@ function A.mine(f)
   local h=hero()
   if G.count('pickaxe')==0 then return deny('You need a pickaxe.') end
   local ore=f.thing.ore
-  local need=({stone=0,copper_ore=0,iron_ore=10,silver_ore=40,ember_ore=60,frost_ore=60})[ore]
+  local need=X.items[ore].mining or 0
   if h.skills.mining<need-12 then return deny(X.items[ore].name..' needs about '..need..' Mining.') end
   work(.95,function()
     local i=f.ty*W+f.tx
@@ -129,6 +129,7 @@ function A.mine(f)
     if rnd()<.34+(h.skills.mining-need)*.007 then
       if not G.give(ore,1) then return deny('Your pack is full.') end
       G.float(h,'+ '..X.items[ore].name,'c8d0e8') nodes[i]=nodes[i]-1
+      G.tell('mine',ore)
       if rnd()<.012+h.skills.mining*.0003 then local g=pick{'ruby','sapphire','emerald'} G.give(g,1) G.say('You find a '..X.items[g].name..'.','ffda48') end
       if nodes[i]<=0 then nodes[i]=nil World.swap(f.tx,f.ty,'rubble',420+rnd(200)) G.sound('fall') return false end
     end
@@ -209,6 +210,7 @@ function M.gotSeal(id)
   h.seals[n]=true
   local c=0 for k=1,6 do if h.seals[k] then c=c+1 end end
   G.say('You hold '..c..' of 6 seals.','ffda48') G.sound('triumph')
+  if #M.gifts()>0 then G.say('The Warden of Rowanmere keeps a gift for you.','ffda48') end
 end
 -- Call this when the hero takes an item. The first time that he holds the seal or the weapon of a lord is a great moment.
 -- hero.named lists the weapons that he has held.
@@ -222,7 +224,7 @@ function M.got(it)
   if h.named and h.named[it.id] then return end
   h.named=h.named or {}
   h.named[it.id]=true
-  G.say(X.items[it.id].name..' is yours.','ffda48') G.sound('triumph')
+  G.say(X.items[it.id].name..(X.items[it.id].plural and ' are' or ' is')..' yours.','ffda48') G.sound('triumph')
 end
 -- The treasures of the fallen lords that the hero never held. The scouts of the Warden bring them to her.
 -- A save from before the named weapons has a seal without its weapon.
@@ -239,6 +241,21 @@ end
 function M.giveOwed()
   for _,id in ipairs(M.owed()) do
     local it=X.items[id].named and G.relic(id) or G.item(id)
+    if not G.add(it) then return deny('Your pack is full. The Warden keeps the rest for you.') end
+    M.got(it)
+  end
+  if #M.gifts()>0 then G.say('Talk to the Warden again. She keeps a gift for you.','ffda48') end
+end
+-- The gifts of the Warden that the hero earned with his seals and never held.
+function M.gifts()
+  local h,l,n=hero(),{},0
+  for i=1,5 do if h.seals[i] then n=n+1 end end
+  for _,q in ipairs(X.gifts) do if n>=q.seals and not (h.named and h.named[q.id]) then l[#l+1]=q end end
+  return l
+end
+function M.giveGifts()
+  for _,q in ipairs(M.gifts()) do
+    local it=G.relic(q.id)
     if not G.add(it) then return deny('Your pack is full. The Warden keeps the rest for you.') end
     M.got(it)
   end
@@ -396,9 +413,21 @@ function M.equip(it)
   local w=h.gear.weapon
   if d.slot=='weapon' and d.hands==2 then stow('shield') end
   if d.slot=='shield' and w and X.items[w.id].hands==2 then stow('weapon') end
-  G.sound('equip') G.recalc()
+  G.sound('equip') G.recalc() G.tell('gear',d.slot,it)
 end
-function M.unequip(slot) local h=hero() local it=h.gear[slot] if not it then return end if #h.pack>=G.SLOTS then return deny('Your pack is full.') end h.gear[slot]=nil G.add(it) G.sound('equip') G.recalc() end
+function M.unequip(slot) local h=hero() local it=h.gear[slot] if not it then return end if #h.pack>=G.SLOTS then return deny('Your pack is full.') end h.gear[slot]=nil G.add(it) G.sound('equip') G.recalc() G.tell('gear',slot) end
+-- The items of the pack for one slot, the strongest first.
+local function worth(it)
+  local d=X.items[it.id]
+  if d.kind=='weapon' then local a,b=G.damage(it) return (a+b)/d.time end
+  return d.ar and G.armour(it) or d.kind=='jewel' and G.value(it) or 0
+end
+function M.fitting(slot)
+  local l={}
+  for _,it in ipairs(hero().pack) do if X.items[it.id].slot==slot then l[#l+1]=it end end
+  table.sort(l,function(a,b) local p,q=worth(a),worth(b) if p~=q then return p>q end return G.itemName(a)<G.itemName(b) end)
+  return l
+end
 function M.use(it)
   local h=hero()
   local d=X.items[it.id]
@@ -455,7 +484,15 @@ function M.nextSpell(back)
 end
 
 -- Craft --------------------------------------------------------------------
-function M.recipes(station) local l={} for _,r in ipairs(X.recipes) do if r.station==station then l[#l+1]=r end end return l end
+-- A rare metal shows in the forge after the hero has held its ore or its ingot.
+function M.knowsMetal(id)
+  local h,flag=hero(),'armoury_'..id
+  if not X.metal[id].rare or h.flags[flag] then return true end
+  if G.count(id)+G.count(id..'_ore')==0 then return false end
+  h.flags[flag]=true
+  return true
+end
+function M.recipes(station) local l={} for _,r in ipairs(X.recipes) do if r.station==station and (not r.rare or M.knowsMetal(r.rare)) then l[#l+1]=r end end return l end
 function M.partsFor(r,metal)
   local l={}
   for _,p in ipairs(r.parts) do l[#l+1]={p[1]=='metal' and metal or p[1],p[2],p[1]} end
@@ -470,6 +507,8 @@ function M.chance(r,metal)
   for _,p in ipairs(r.parts) do if p[1]=='metal' then hard=max(hard,X.metal[metal].skill+r.diff*.3) end end
   return math.max(.05,min(1,.55+(hero().skills[r.skill]-hard)*.025)),hard
 end
+-- The part of a recipe that a failure does not waste, or nil. The row of the item has the field safe.
+function M.safePart(r) for _,p in ipairs(r.parts) do if X.items[p[1]] and X.items[p[1]].safe then return p[1] end end end
 function M.make(r,metal)
   local h=hero()
   if not M.canMake(r,metal) then return deny('You do not have the parts.') end
@@ -479,9 +518,10 @@ function M.make(r,metal)
   local sound=({forge='anvil',bench='saw',brew='brew',cook='sizzle'})[r.station]
   G.sound(sound)
   if rnd()>chance then
-    -- A failure wastes about half of the parts.
-    for _,p in ipairs(M.partsFor(r,metal)) do G.take(p[1],max(1,floor(p[2]/2))) end
-    G.say('You fail to make the '..X.items[r.id].name..'.','ff6a7a') return false
+    -- A failure wastes about half of the parts. The trophy of a great foe stays whole.
+    local whole=M.safePart(r)
+    for _,p in ipairs(M.partsFor(r,metal)) do if p[1]~=whole then G.take(p[1],max(1,floor(p[2]/2))) end end
+    G.say('You fail to make the '..X.items[r.id].name..'.'..(whole and ' The '..X.items[whole].name..' is still whole.' or ''),'ff6a7a') return false
   end
   for _,p in ipairs(M.partsFor(r,metal)) do G.take(p[1],p[2]) end
   local it
@@ -500,7 +540,7 @@ function M.make(r,metal)
   G.say('You make '..G.itemName(it)..'.','65faff')
   return it
 end
-function M.repairCost() local c,l=0,{} for _,it in pairs(hero().gear) do if (it.wear or 0)>0 then c=c+G.value(it)*it.wear/260+2 l[#l+1]=it end end return floor(c),l end
+function M.repairCost() local c,l=0,{} for _,s in ipairs(X.slots) do local it=hero().gear[s.id] if it and (it.wear or 0)>0 then c=c+G.value(it)*it.wear/260+2 l[#l+1]=it end end return floor(c),l end
 
 -- Trade --------------------------------------------------------------------
 function M.price(it,selling)
@@ -530,7 +570,13 @@ function M.stock(role,mob)
   end
   return n.stock
 end
-function M.buys(role,it) local k=X.items[it.id].kind if k=='key' or X.items[it.id].named then return false end for _,q in ipairs(X.shops[role].buy) do if q==k then return true end end return false end
+-- A shop buys the kinds of items in its list, and each single item that the list names.
+function M.buys(role,it)
+  local d=X.items[it.id]
+  if d.kind=='key' or d.named then return false end
+  for _,q in ipairs(X.shops[role].buy) do if q==d.kind or q==d.id then return true end end
+  return false
+end
 function M.buy(it,n,stock)
   local h=hero()
   local one=G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,dig=it.dig})
@@ -842,7 +888,8 @@ local function sift(s)
   -- The numbers of the map and the mount count in the lists before anything goes away.
   h.dig,h.mountPet=h.digIndex and h.pack[h.digIndex],h.mountIndex and h.pets[h.mountIndex]
   keepGood(h.pack,item) keepGood(h.bank,item) keepGood(h.pets,beast) keepGood(h.stable,beast) keepGood(h.quests,job)
-  for slot,it in pairs(h.gear) do if not item(it) then h.gear[slot]=nil elseif X.items[it.id].slot~=slot then h.gear[slot]=nil h.pack[#h.pack+1]=it end end
+  -- An item without its slot goes to the pack.
+  for slot,it in pairs(h.gear) do if not item(it) then h.gear[slot]=nil elseif not X.slot[slot] or X.items[it.id].slot~=slot then h.gear[slot]=nil h.pack[#h.pack+1]=it end end
   if not (type(h.dig)=='table' and X.items[h.dig.id] and h.dig.dig) then h.dig=nil end
   for id,v in pairs(h.skills) do if not X.skill[id] then h.skills[id]=nil lose(id) else h.skills[id]=num(v,0,100,0) end end
   for id,v in pairs(h.mode) do if not X.skill[id] or not modes[v] then h.mode[id]=nil end end

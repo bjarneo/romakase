@@ -12,6 +12,8 @@ local metals={copper=0xd98a4e,iron=0xb9c4d6,silver=0xe8f0ff,ember=0xff8a4a,frost
 local fittings={copper=0x6a5a62,iron=0xc8963c,silver=0xf0b93a,ember=0x54404c,frost=0x4a78c0}
 local crests={copper=0xf0bc84,iron=0xe0a83c,silver=0xf0b93a,ember=0xffc04a,frost=0xcdeeff}
 local streaks={copper=0xff9466,iron=0xffffff,silver=0xb4ccff,ember=0xff8420,frost=0x6ad4ff}
+-- A metal of a pack brings its own colours.
+for _,m in ipairs(X.metals) do if m.hue then metals[m.id],fittings[m.id],crests[m.id],streaks[m.id]=m.hue,m.fit,m.fit,m.streak end end
 local venom=0x86f04a
 -- A burning weapon and a cold one give light by night: the colour and the size.
 local lights={flame={255,104,32,58,fire=true},mist={70,150,255,54}}

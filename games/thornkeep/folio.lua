@@ -51,11 +51,13 @@ function F.load(ui)
   end
 end
 
+-- The colour of an item comes from its metal, or from the field tint of its row.
 local function tint(item)
-  local m=item and X.metal[item.mat]
-  return m and m.tint
+  if not item then return end
+  local m,d=X.metal[item.mat],X.items[item.id]
+  return m and m.tint or d and d.tint
 end
--- Set the colour for a picture of an item. Its metal gives the tint.
+-- Set the colour for a picture of an item.
 function F.paint(item,a)
   local t=tint(item)
   if t then g.setColor(t[1]/255,t[2]/255,t[3]/255,a or 1) else g.setColor(1,1,1,a or 1) end
@@ -107,8 +109,21 @@ local function label(s,x,y,c,f,align,limit,k)
   if align~='l' then x=x-w*sx*(align=='r' and 1 or .5) end
   U.color(c or cream)
   g.print(s,f,floor(x+.5),floor(y-k*f:getHeight()/2+.5),0,sx,k)
+  return w*sx
 end
 F.label=label
+-- One pip for each magic mark, so that the colour of a name is not the only sign. x,y is the middle of the first pip, and the next ones follow
+-- to the right, or to the left when dir is -1.
+local function pips(n,x,y,c,r,dir)
+  r=r or 4
+  for i=0,min(n,4)-1 do
+    local px=x+i*(r*2+1)*(dir or 1)
+    local o=r+r*.4
+    U.color('1c1018') g.polygon('fill',px-o,y,px,y-o,px+o,y,px,y+o)
+    U.color(c) g.polygon('fill',px-r,y,px,y-r,px+r,y,px,y+r)
+  end
+end
+F.pips=pips
 
 -- A number for the marks that change the look: how many, fire and cold.
 local function sign(item)
@@ -293,7 +308,8 @@ local function pack(w,list,h,x,y,width,height)
       local cy=floor(y+ph*.53+(floor((k-1)/cols)-(rows-1)/2)*ch)
       if not coins and i==w.sel then bracket(cx,cy,floor(min(cw,ch)*.44)) end
       U.icon(id,cx,cy,size/15,1,not coins and r.item or nil)
-      if coins or n>1 then label(n,cx+size*.52,cy+size*.38,cream,nil,'r',cw-4) end
+      if coins or n>1 then label(n,cx+size*.52,cy+size*.38,cream,nil,'r',cw-4)
+      elseif r.pips then pips(r.pips,cx+size*.5,cy+size*.42,r.c,max(3.5,size*.075),-1) end
     end
   end
   if #list>per then label((page+1)..' / '..math.ceil(#list/per),x+pw/2,y+ph*.895,gold) end
@@ -319,11 +335,64 @@ local function rows(w,list,x,y,width,height)
       tx=tx+32
     end
     local rw=r.right and F.font:getWidth(r.right)+10 or 0
-    label(r.text,tx,cy,r.head and gold or r.c,nil,'l',x+width-tx-18-rw)
+    local n=r.pips or 0
+    local long=label(r.text,tx,cy,r.head and gold or r.c,nil,'l',x+width-tx-18-rw-n*10)
+    if n>0 then pips(n,tx+long+9,cy+1,r.c) end
     if r.right then label(r.right,x+width-18,cy,r.rc,nil,'r') end
     if r.bar then U.color('98bc6e') g.rectangle('fill',x+width-101,cy+10,83*r.bar,2) end
   end
   if #list>shown then U.color(gold) g.rectangle('fill',x+width-10,y+8+(height-16)*w.scroll/#list,3,(height-16)*shown/#list) end
+end
+
+-- The slots for gear in two columns: the pieces on the body, then the weapons and the rest. The list has the same order, so up and down walk
+-- through the first column and then through the second one. Left and right step between the columns.
+-- An empty slot shows a pale picture of what belongs there.
+local cells={0,0}
+local function slots(list) cells[1],cells[2]=0,0 for _,r in ipairs(list) do cells[r.side]=cells[r.side]+1 end return max(cells[1],cells[2]) end
+local function gear(w,list,x,y,width,height)
+  frame('stone',x,y,width,height)
+  local line=(height-14)/slots(list)
+  local cw,s=floor((width-16)/2),floor(min(36,line-2))
+  U.color('8a6a40',.5) g.rectangle('fill',x+8+cw,y+12,1,height-24)
+  cells[1],cells[2]=0,0
+  for i,r in ipairs(list) do
+    local left,cy=x+8+(r.side-1)*cw,floor(y+7+(cells[r.side]+.5)*line)
+    cells[r.side]=cells[r.side]+1
+    if i==w.sel then
+      U.color('78502a') g.rectangle('fill',left+1,cy-floor(line/2),cw-2,floor(line))
+      U.color(gold) g.rectangle('fill',left+1,cy-floor(line/2),3,floor(line))
+    end
+    draw('slot',left+7,cy-s/2,s,s)
+    local it=r.item
+    U.icon(it and r.icon or r.like,left+7+s/2,cy,(s-6)/15,it and 1 or .3,it)
+    local tx,room=left+s+14,cw-s-20
+    local n,wear=r.pips or 0,it and it.wear or 0
+    -- The pips and the condition stand on a line of their own below the name.
+    local below=n>0 or wear>0
+    label(r.short,tx,below and cy-5 or cy,r.c,nil,'l',room)
+    if n>0 then pips(n,tx+5,cy+10,r.c) end
+    if wear>0 then
+      local bx=tx+(n>0 and n*9+8 or 0)
+      local long=tx+room-bx-4
+      U.color('1c1018') g.rectangle('fill',bx-1,cy+7,long+2,5)
+      U.color(wear>70 and 'e0503c' or wear>40 and 'e8b04a' or '98bc6e') g.rectangle('fill',bx,cy+8,max(1,long*(1-wear/100)),3)
+    end
+  end
+end
+-- The sums of the worn gear, on a plate of their own below the panel of the hero. U.sums gives pairs of texts.
+-- The list of the slots keeps them, because each change makes a new list.
+local function sums(list,x,y,width,height)
+  local l=list.sums or U.sums()
+  list.sums=l
+  local n=min(#l,floor((height-14)/20))
+  if n<1 then return end
+  frame('stone',x,y,width,14+n*20)
+  for i=1,n do
+    local r=l[i]
+    local cy=y+7+(i-.5)*20
+    label(r[1],x+14,cy,r[3],nil,'l',width-28)
+    if r[2] then label(r[2],x+width-14,cy,r[4],nil,'r',width/2) end
+  end
 end
 
 -- The colours of the dark windows as dark ink: red, green, ice, gold, orange and violet.
@@ -336,9 +405,9 @@ local function description(w,r,width)
     local text=v[1]
     if i==1 and r and r.item then text=text:gsub(' x(%d+)$',' ×%1') end
     local _,wrapped=F.vellum:getWrap(text,width-56)
-    for _,s in ipairs(wrapped) do
+    for k,s in ipairs(wrapped) do
       local c=v[2]
-      result[#result+1]={s,inks[c] or '392418'}
+      result[#result+1]={s,inks[c] or '392418',pips=k==#wrapped and v.pips or nil}
     end
   end
   return result
@@ -373,15 +442,25 @@ function F.menu(w,list)
   local lines=description(w,selected,sw)
   local lineHeight=#lines<=2 and 26 or 20
   local sh=max(78,min(rh-223,18+#lines*lineHeight))
+  local worn=list[1] and list[1].side
+  local n=worn and slots(list)
+  -- The slots keep their size, and the parchment takes the rest.
+  if worn then sh=rh-52-14-n*(n>5 and 29 or 33) end
   local sy=top+rh-sh-44
   if w.tab==1 then pack(w,list,h,x,top,rw,sy-top-4)
+  elseif worn then
+    gear(w,list,x,top,rw,sy-top-8)
+    local low=py+floor(391*scale)+6
+    sums(list,left,low,floor(366*scale),height-low-8)
   else rows(w,list,x,top,rw,sy-top-8) end
   local cx=x+floor(rw/2)
   frame('scroll',cx-floor(sw/2),sy,sw,sh)
   lineHeight=min(lineHeight,(sh-14)/max(1,#lines))
   for i,v in ipairs(lines) do
     local k=min(lineHeight/20,1.15)
-    label(v[1],cx,sy+sh/2+(i-(#lines+1)/2)*lineHeight,v[2],F.vellum,nil,sw-50,k*(i==1 and 1.12 or 1))
+    local n,ly=v.pips or 0,sy+sh/2+(i-(#lines+1)/2)*lineHeight
+    local long=label(v[1],cx-n*5,ly,v[2],F.vellum,nil,sw-50-n*11,k*(i==1 and 1.12 or 1))
+    if n>0 then pips(n,cx-n*5+long/2+10,ly+1,v[2]) end
   end
   local hints=w.hints(selected or {})
   local hw=min(rw,386)

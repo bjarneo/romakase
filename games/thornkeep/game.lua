@@ -139,7 +139,7 @@ function G.give(id,n,o) return G.add(G.item(id,n,o)) end
 function G.weigh()
   local w=0
   for _,it in ipairs(hero.pack) do w=w+X.items[it.id].weight*it.n end
-  for _,it in pairs(hero.gear) do w=w+X.items[it.id].weight*.5 end
+  for _,q in ipairs(X.slots) do local it=hero.gear[q.id] if it and not q.apart then w=w+X.items[it.id].weight*.5 end end
   hero.load=w
   hero.maxLoad=70+(hero.stat.might)*4
 end
@@ -149,7 +149,8 @@ G.pools=pools                                -- The packs add their items.
 -- id asks for an item of this kind.
 function G.loot(tier,forced,id)
   tier=clamp(tier,1,6)
-  id=id or pick(pools[tier])
+  -- A small piece holds one weak mark, so a find with 2 marks or more is another piece.
+  while not id do id=pick(pools[tier]) if (forced or 0)>1 and X.slot[X.items[id].slot].small then id=nil end end
   local d=X.items[id]
   local it=G.item(id)
   if (d.kind=='weapon' or d.metal) and d.skill~='archery' and d.style~='staff' then
@@ -159,6 +160,9 @@ function G.loot(tier,forced,id)
   if rnd()<.1+tier*.03 then it.q=rnd()<.25 and 2 or 1 end
   local n=forced or d.kind=='jewel' and 1 or 0
   if rnd()<.18+tier*.07+luck then n=n+1 end if rnd()<tier*.05+luck then n=n+1 end if rnd()<tier*.025 then n=n+1 end
+  -- Three more pieces with full marks would change each fight, so a small piece has one mark of half the strength.
+  local small=X.slot[d.slot].small
+  if small then n=min(1,n) end
   if n>0 then
     it.marks={}
     for _=1,n*3 do
@@ -166,43 +170,61 @@ function G.loot(tier,forced,id)
       local m=pick(X.marks)
       local ok=false
       for _,k in ipairs(m[5]) do if k==d.kind then ok=true end end
-      if ok and not it.marks[m[1]] then it.marks[m[1]]=max(1,floor(m[3]+(m[4]-m[3])*clamp((tier-1)/5*.7+rnd()*.45,0,1)+.5)) n=n-1 end
+      if ok and not it.marks[m[1]] then
+        local v=floor(m[3]+(m[4]-m[3])*clamp((tier-1)/5*.7+rnd()*.45,0,1)+.5)
+        it.marks[m[1]]=max(1,small and floor(v/2) or v) n=n-1
+      end
     end
     if not next(it.marks) then it.marks=nil end
   end
   return it
 end
--- A named weapon with its fixed marks.
+-- A named item with its fixed marks.
 function G.relic(id)
   local marks={}
-  for k,v in pairs(X.items[id].fixed) do marks[k]=v end
-  return G.item(id,1,{marks=marks})
+  for k,v in pairs(X.items[id].fixed or {}) do marks[k]=v end
+  return G.item(id,1,{marks=next(marks) and marks})
 end
 
 -- Hero statistics ----------------------------------------------------------
-function G.recalc()
-  local s={}
-  for _,it in pairs(hero.gear) do for k,v in pairs(it.marks or {}) do s[k]=(s[k] or 0)+v end end
-  local ar=s.ward or 0
-  local slow=0
-  local block=0
-  for _,it in pairs(hero.gear) do
-    local d=X.items[it.id]
-    if d.ar then ar=ar+G.armour(it) end
-    if d.mana then s.mana=(s.mana or 0)+d.mana end
-    if d.slow then slow=slow+d.slow end
-    if d.block then block=block+d.block end
-    if d.guard then block=block+d.guard/100 end
-    if d.haste then s.haste=(s.haste or 0)+d.haste end
-    if d.power then s.power=(s.power or 0)+d.power end
+-- Add the properties of a piece or of a set to hero.worn. X.powers tells how. Armour of a light metal does not slow the hero.
+local function wear(w,d,light)
+  for k,how in pairs(X.powers) do
+    local v=d[k]
+    if v and not (light and k=='slow') then w[k]=how=='part' and 100-(100-(w[k] or 0))*(100-v)/100 or (w[k] or 0)+v end
   end
+end
+-- The properties that n pieces of the set q give, or nil.
+function G.setStep(q,n) for k=min(n,#q.pieces),1,-1 do if q[k] then return q[k],k end end end
+function G.recalc()
+  local s,w,sets={},{},{}
+  local ar=0
+  for _,q in ipairs(X.slots) do
+    local it=hero.gear[q.id]
+    if it and not q.apart then
+      local d=X.items[it.id]
+      for k,v in pairs(it.marks or {}) do s[k]=(s[k] or 0)+v end
+      if d.ar then ar=ar+G.armour(it) end
+      local metal=it.mat and X.metal[it.mat]
+      wear(w,d,metal and metal.light)
+      if metal and d.slot=='weapon' then wear(w,metal) end
+    end
+  end
+  for _,q in ipairs(X.sets) do
+    local n=0
+    for _,id in ipairs(q.pieces) do local it=hero.gear[X.items[id].slot] if it and it.id==id then n=n+1 end end
+    if n>0 then sets[q.id]=n wear(w,G.setStep(q,n) or {}) end
+  end
+  ar=ar+(s.ward or 0)
+  for _,k in ipairs{'mana','haste','power'} do if w[k] then s[k]=(s[k] or 0)+w[k] end end
+  -- hero.sets counts the worn pieces of each set.
+  hero.worn,hero.sets=w,sets
+  hero.nimble,hero.fireproof=w.nimble,w.fireproof
   hero.sum=s
   if hero.boost then s[hero.boost.stat]=(s[hero.boost.stat] or 0)+hero.boost.n end
   local st=hero.stat
   st.might,st.grace,st.wit=hero.base.might+(s.might or 0),hero.base.grace+(s.grace or 0),hero.base.wit+(s.wit or 0)
-  hero.ar,hero.slowBy,hero.block=ar,slow,block
-  local d=hero.gear.shield and X.items[hero.gear.shield.id] or {}
-  hero.nimble,hero.fireproof=d.nimble,d.fireproof
+  hero.ar,hero.slowBy,hero.block=ar,w.slow or 0,(w.block or 0)+(w.guard or 0)/100
   hero.max=floor(56+st.might*.9+(s.hp or 0))
   hero.maxMana=floor(18+st.wit*1.25+(s.mana or 0))
   hero.maxStam=floor(50+st.grace*.7)
@@ -647,7 +669,7 @@ function G.rushes(m)
   return dx*m.fx+dy*m.fy>.7*sqrt(dx*dx+dy*dy)
 end
 -- The blow carries the properties of its weapon.
-local function edge(d,o) o.pierce,o.bleed,o.sunder=d.pierce,d.bleed,d.sunder if d.venom then o.poison=max(o.poison or 0,d.venom) end end
+local function edge(d,o,metal) o.pierce,o.bleed,o.sunder,o.keen=d.pierce,d.bleed,d.sunder,metal and metal.keen if d.venom then o.poison=max(o.poison or 0,d.venom) end end
 local function shield() local it=hero.gear.shield return it and X.items[it.id] end
 -- What the shield does to the foe m after a block. A boss and a wide body stand firm, but light blinds them too.
 local leaf,light={up=26},{up=50,life=.4}
@@ -705,7 +727,9 @@ local function reward(m)
 end
 -- A good item. It is fine or better, and it has n magic marks or more.
 function G.prize(tier,n)
-  local it=G.loot(tier,n)
+  local it,k
+  -- A small piece holds only one weak mark, so it is no prize. A find can also miss a mark, because not each mark fits each item.
+  repeat it,k=G.loot(tier,n),0 for _ in pairs(it.marks or {}) do k=k+1 end until k>=n and not X.slot[X.items[it.id].slot].small
   it.q=max(it.q or 0,rnd()<.3 and 2 or 1)
   return it
 end
@@ -774,14 +798,47 @@ local function flinch(t,amount,crit)
   t.firm=G.time+1.2
   G.act(t,'flinch',.3)
 end
+-- One of 80 blows wears a piece of armour down. A piece loses most of its use when it is worn out.
+local wears
+local function wearDown(it)
+  if not it or not X.items[it.id].ar then return end
+  it.wear=min(100,(it.wear or 0)+1)
+  if it.wear==100 then G.say(G.itemName(it)..' is worn out.','ff6a7a') G.recalc() end
+end
+local function wearGear()
+  if not wears then wears={} for _,q in ipairs(X.slots) do if q.wears then wears[#wears+1]=q.id end end end
+  if rnd()<.0125*#wears then wearDown(hero.gear[pick(wears)]) end
+end
+-- True for a beast of the hero that carries him.
+function G.isSteed(m) return m.pet and m.def.ride and (not hero.steed or m.mob==hero.steed) and true or false end
+-- What the steed wears: the row of the item, and the part of its work that it still does. A better metal does more, and a worn piece does less.
+function G.barding()
+  local it=hero.gear.steed
+  if it then return X.items[it.id],G.armour(it)/X.items[it.id].ar,it end
+end
+-- The part of a blow that goes through the armour of the steed. The blow can wear the armour down.
+function G.guardSteed(amount,o)
+  local d,k,it=G.barding()
+  if not d then return amount end
+  if not (o and o.pure) and rnd()<.0125 then wearDown(it) end
+  return amount*(1-min(.5,d.ar*k/100))
+end
+-- True when the armour of the steed keeps the rider in the saddle at a heavy blow.
+function G.firmSeat()
+  local d,k=G.barding()
+  if not d or rnd()*100>=(d.seat or 0)*min(1,k) then return false end
+  G.word(hero,'Firm seat','b8d0f0') G.sound('block')
+  return true
+end
 -- Reduce damage by armour, apply elements and return the final value.
+-- o.arrow marks an arrow, o.skill a weapon of the hero, and o.hidden a blow from hiding. X.proofs lists what armour can stop.
 function G.hurt(t,amount,source,o)
   o=o or {}
   if t.dead or t.hp<=0 or t.under and source then return 0 end
   local isHero=t==hero
   if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
   local blocked
-  local ar=max(0,(isHero and hero.ar or t.def.ar)-(t.sunder or 0))*(o.pierce and .5 or 1)
+  local ar=max(0,(isHero and hero.ar or t.def.ar)-(t.sunder or 0))*(o.pierce and .5 or 1)*(1-(o.keen or 0)/100)
   if not o.pure then amount=amount*46/(46+ar*(o.magic and .8 or 1.6)) end
   local c=t.def
   if c then
@@ -791,9 +848,11 @@ function G.hurt(t,amount,source,o)
     if c.stone and o.skill then amount=amount*(o.skill=='hafted' and 1.35 or .8) end
     -- A creature can have a rule of its own, such as a weakness to light.
     if c.harm then amount=c.harm(t,amount,source,o) end
+    if hero.gear.steed and G.isSteed(t) then amount=G.guardSteed(amount,o) end
   else
-    amount=amount+(o.fire or 0)+(o.cold or 0) if o.cold then hero.slow=max(hero.slow or 0,1.2) end
-    if o.fire and hero.fireproof then amount=amount*(1-hero.fireproof/100) end
+    amount=amount+(o.fire or 0)+(o.cold or 0)
+    if o.cold then hero.slow=max(hero.slow or 0,1.2*(1-(hero.worn.frostproof or 0)/100)) end
+    for kind,proof in pairs(X.proofs) do if o[kind] and hero.worn[proof] then amount=amount*(1-hero.worn[proof]/100) end end
   end
   if isHero then
     if hero.block>0 and not o.magic and source and hero.cool<=.2 then
@@ -803,7 +862,7 @@ function G.hurt(t,amount,source,o)
       if rnd()<chance then amount,blocked=amount*.2,true G.word(hero,'Block','b8d0f0') G.sound('block') G.parry(source) end
     end
     if hero.wardT and hero.wardT>0 then local k=min(hero.wardHP,amount) hero.wardHP=hero.wardHP-k amount=amount-k if hero.wardHP<=0 then hero.wardT=0 end G.burst(hero.x,hero.y,hero.z+14,5,120,180,255,2) end
-    if o.pure==nil and rnd()<.05 then local slot=pick{'body','head','shield','cloak'} local g=hero.gear[slot] if g and X.items[g.id].ar then g.wear=min(100,(g.wear or 0)+1) if g.wear==100 then G.say(G.itemName(g)..' is worn out.','ff6a7a') G.recalc() end end end
+    if o.pure==nil then wearGear() end
   end
   amount=max(o.pure and .2 or 1,amount)
   t.hp=t.hp-amount
@@ -839,6 +898,9 @@ function G.hurt(t,amount,source,o)
     if hero.casting and amount>6 and rnd()<.45-hero.skills.focus*.003 then hero.casting=nil G.say('The spell slips away.','ff6a7a') end
     if hero.hp<=0 then G.die(source) end
   elseif t.hp<=0 then G.kill(t,source) elseif not o.soft then G.sound('hit',t) end
+  -- The packs hear of each blow that the hero takes and lives through, and of each blow of his weapon.
+  if isHero and source and hero.hp>0 then G.tell('hit',source,amount,o) end
+  if o.skill and source==hero then G.tell('strike',t,amount,o) end
   -- A creature cries at a hard hit.
   if t.def and not o.soft and t.hp>0 and (amount>=t.max*.14 or o.crit) then G.voice(t,'hurt') end
   return amount
@@ -915,6 +977,7 @@ local function strike()
   local st=hero.stat
   local power=(.7+skill*.0075)*(1+(d.skill=='archery' and st.grace or d.skill=='spears' and (st.grace+st.might)/2 or st.might)*.004)
   if d.might and st.might<d.might then power=power*.7 end
+  if hero.worn.fury and hero.hp<hero.max*.5 then power=power*(1+hero.worn.fury/100) end
   local marks=it.marks or {}
   local metal=it.mat and X.metal[it.mat]
   local crit=.04+skill*.0008+(hero.sum.crit or 0)/100
@@ -924,9 +987,9 @@ local function strike()
     local o={skill=d.skill,fire=((metal and metal.fire or 0)+(marks.fire or 0)+(d.fire or 0)),cold=((metal and metal.cold or 0)+(marks.cold or 0)),holy=metal and metal.holy}
     if o.fire==0 then o.fire=nil end if o.cold==0 then o.cold=nil end
     if rnd()<crit then dmg=dmg*1.8 o.crit=true end
-    if hidden and not m.target then dmg=dmg*(1.6+hero.skills.stealth*.012)*(d.stab and 1.4 or 1) o.crit=true G.say('You strike from hiding.','c89aff') G.train('stealth',60) end
+    if hidden and not m.target then dmg=dmg*(1.6+hero.skills.stealth*.012)*(d.stab and 1.4 or 1) o.crit,o.hidden=true,true G.say('You strike from hiding.','c89aff') G.train('stealth',60) end
     if (hero.venom or 0)>0 then o.poison=5 hero.venom=hero.venom-1 end
-    edge(d,o)
+    edge(d,o,metal)
     return dmg,o
   end
   hero.sneak=nil
@@ -1144,6 +1207,7 @@ end
 -- A rider in the air keeps his seat, because no ground is sure below him.
 function G.throwRider(dx,dy)
   if not hero.mount or (hero.air or 0)>0 then return false end
+  if G.firmSeat() then return false end
   local l=sqrt(dx*dx+dy*dy)
   if l<.01 then dx,dy,l=-hero.fx,-hero.fy,1 end
   dx,dy=dx/l,dy/l
@@ -1214,7 +1278,7 @@ function G.updateHero(dt,ix,iy)
     local calm=G.quiet>5 and 1 or .25
     if (h.poisonT or 0)<=0 then h.hp=min(h.max,h.hp+dt*(.35+(h.sum.regen or 0)*.4+(h.fed or 0)*.02)*(.4+calm)) end
     h.fed=max(0,(h.fed or 0)-dt*.5)
-    h.stam=min(h.maxStam,h.stam+dt*((h.cool>0 or (h.roll or 0)>0) and 3 or 13))
+    h.stam=min(h.maxStam,h.stam+dt*((h.cool>0 or (h.roll or 0)>0) and 3 or 13)*(1+(h.worn.breath or 0)/100))
     h.mana=min(h.maxMana,h.mana+dt*(.5+h.stat.wit*.012+h.skills.focus*.022)*(.5+calm*.8))
     if h.mana<h.maxMana*.95 and rnd()<dt*.5 then G.train('focus',h.skills.focus+5,.6) end
     if h.bandage then
@@ -1633,9 +1697,24 @@ local function phase(m)
   for _,v in ipairs(m.def.phases) do if m.hp<=m.max*v then n=n+1 end end
   if n>(m.phase or 1) then m.phase=n G.tell('phase',m,n) end
 end
+-- True when the hero stands in the dark: at night, or in a cave. Where G.lightAt measures the light of a place, a lamp ends the dark too.
+-- Each creature asks, so an answer counts for half a second.
+local dark,darkT=false,0
+function G.dark()
+  if G.time>=darkT or G.time<darkT-1 then
+    darkT=G.time+.5
+    if G.lightAt then dark=G.lightAt(hero.x,hero.y)<(G.LIT or .5) else dark=hero.y>=LAND or G.night() end
+  end
+  return dark
+end
+-- What the gear leaves of the sight of the creature m. dim counts in the dark, and veil counts for the dead.
+local function unseen(m)
+  local w=hero.worn
+  return (w.dim and G.dark() and 1-w.dim/100 or 1)*(w.veil and m.def.dead and 1-w.veil/100 or 1)
+end
 local function detect(m)
   -- Sneaking and distance lower the chance that a creature sees the hero.
-  local r=m.def.sight
+  local r=m.def.sight*unseen(m)
   if hero.sneak then r=r*(1-min(.85,.35+hero.skills.stealth*.005+(X.items[(hero.gear.head or {}).id or 'cap'].hide or 0)*.01)) end
   if m.def.shy and not m.angry then r=min(r,2.4) end
   if m.def.swim and not hero.boat then r=min(r,4) end
@@ -1908,6 +1987,7 @@ function G.updateShots(dt)
       local dmg,o=s.dmg,s.o
       if s.roll then dmg,o=s.roll(hit) end
       local copy={} for k,v in pairs(o or {}) do copy[k]=v end
+      copy.arrow=s.sprite=='arrow' or nil
       if s.source==hero then hero.lastHit=G.time end
       G.hurt(hit,dmg,s.source,copy)
       -- A creature may carry an arrow that struck it.
