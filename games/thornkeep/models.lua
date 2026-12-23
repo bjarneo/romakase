@@ -1001,107 +1001,903 @@ end,move=function(s,p)
     spot(LEG+i,ROOT,-.2,d*1.2,z-1.6) spot(TOE+i,ROOT,a*2.2*p.pace,d*1.2,.6+h)
   end
 end}
-M.ghost={build=function(s,o)
-  s.m.size=o.k or 1
-  for i=0,7 do local u=i/7 s.node=LINK+i egg(s,0,0,0,1.2+u*3.2,1.4+u*4,2.2,o.c) end
+-- Giants of cloth, stone and wood ------------------------------------------------------
+-- The left part of a pair comes first. A limb has two bones at n and n+2, and its hand or foot is at n+4.
+do
+local BASE,UPPER,FACE,JAW,EYES,CORE,PAD,ARM,LEG,LUMP,GIRTH,VEIN,BIT,FIRE,CROWN,ROOTS=1,2,3,4,5,6,7,10,16,22,23,25,30,36,42,48
+local N=Rig.N
+local function tone(c,k)
+  local function f(v) return min(255,floor(v*k+.5)) end
+  return f(floor(c/65536))*65536+f(floor(c/256)%256)*256+f(c%256)
+end
+local function chance(i,seed) local v=sin(i*12.9898+seed*78.233)*43758.5453 return v-floor(v) end
+-- Place the end of a bone or the corner of a cloth. It has no axes, so this takes half the time of spot.
+local function point(n,parent,x,y,z)
+  n,parent=n*12,parent*12
+  N[n+3]=N[parent]*x+N[parent+1]*y+N[parent+2]*z+N[parent+3]
+  N[n+7]=N[parent+4]*x+N[parent+5]*y+N[parent+6]*z+N[parent+7]
+  N[n+11]=N[parent+8]*x+N[parent+9]*y+N[parent+10]*z+N[parent+11]
+end
+-- A hewn stone. Each row is one ring of corners from the base to the top: the height, the back, the front and the half width.
+-- The corners move a little, so each side breaks into two planes. cap closes the top at 1, the base at -1 and both at 0. At 2 both stay open.
+-- A fifth field names the sides that show above a ring: 1 right, 2 front, 3 left, 4 back.
+local function rock(s,c,seed,cap,...)
+  local rings={...}
+  local n=#rings
+  for i,q in ipairs(rings) do
+    local w,r=(q[3]-q[2]+2*q[4])*.055,{}
+    for k=0,3 do
+      local j=i*16+k*3
+      r[k+1]={((k==0 or k==3) and q[2] or q[3])+(chance(j,seed)-.5)*2*w,(k<2 and -q[4] or q[4])+(chance(j+1,seed)-.5)*2*w,q[1]+(chance(j+2,seed)-.5)*2*w}
+    end
+    r.sides=q[5] or '1234'
+    rings[i]=r
+  end
+  local mx,my,mz=0,0,0
+  for i=1,n do for k=1,4 do local p=rings[i][k] mx,my,mz=mx+p[1]/n/4,my+p[2]/n/4,mz+p[3]/n/4 end end
+  -- The fold of a side points out.
+  local function side(a,b,d,e,j)
+    local function far(p,q) return ((p[1]+q[1])/2-mx)^2+((p[2]+q[2])/2-my)^2+((p[3]+q[3])/2-mz)^2 end
+    local col=tone(c,.93+.14*chance(j,seed+7))
+    if far(a,d)>=far(b,e) then quad(s,a,b,d,e,col) else quad(s,b,d,e,a,col) end
+  end
+  for i=1,n-1 do for k=1,4 do if rings[i].sides:find(k,1,true) then side(rings[i][k],rings[i][k%4+1],rings[i+1][k%4+1],rings[i+1][k],i*4+k) end end end
+  if cap==0 or cap==1 then local r=rings[n] side(r[1],r[2],r[3],r[4],97) end
+  if cap<=0 then local r=rings[1] side(r[1],r[2],r[3],r[4],98) end
+end
+-- Bend two bones of the lengths a and b from a joint to a point, in the axes of the root. The middle joint turns to px,py,pz.
+-- Return the places of the middle joint and of the end.
+local function reach(n,sx,sy,sz,x,y,z,a,b,px,py,pz)
+  local vx,vy,vz=x-sx,y-sy,z-sz
+  local D=max(.1,sqrt(vx*vx+vy*vy+vz*vz))
+  local most=(a+b)*.995
+  if D>most then local k=most/D vx,vy,vz,D=vx*k,vy*k,vz*k,most end
+  local ux,uy,uz=vx/D,vy/D,vz/D
+  local k=px*ux+py*uy+pz*uz
+  px,py,pz=px-k*ux,py-k*uy,pz-k*uz
+  local u=max(-a,min(a,(a*a-b*b+D*D)/(2*D)))
+  local h=sqrt(a*a-u*u)/max(.05,sqrt(px*px+py*py+pz*pz))
+  local ex,ey,ez=ux*u+px*h,uy*u+py*h,uz*u+pz*h
+  aim(n,ROOT,sx,sy,sz,ex,ey,ez)
+  aim(n+2,ROOT,sx+ex,sy+ey,sz+ez,vx-ex,vy-ey,vz-ez)
+  return sx+ex,sy+ey,sz+ez,sx+vx,sy+vy,sz+vz
+end
+-- The upper body in the axes of the root. from() turns a point of the upper body into a point of the root.
+local ox,oy,oz,cw,sw,cp,sp,cr,sr=0,0,0,1,0,1,0,1,0
+local function torso(x,y,z,yaw,pitch,roll)
+  ox,oy,oz,cw,sw,cp,sp,cr,sr=x,y,z,cos(yaw),sin(yaw),cos(pitch),sin(pitch),cos(roll),sin(roll)
+  joint(UPPER,ROOT,x,y,z,yaw,pitch,roll)
+end
+local function from(x,y,z)
+  y,z=cr*y-sr*z,sr*y+cr*z
+  local a=cp*x+sp*z
+  return ox+cw*a-sw*y,oy+sw*a+cw*y,oz-sp*x+cp*z
+end
+-- Let a part drop to a place and a turn in the axes of the root. f goes from 0 to 1. The part hops up between.
+local SPARE=191
+local function drop(n,f,x,y,z,yaw,pitch,roll,hop)
+  if f<=0 then return end
+  joint(SPARE,ROOT,x,y,z+4*hop*(1-f),yaw,pitch,roll)
+  local m,q=N+n*12,N+SPARE*12
+  for i=0,11 do m[i]=m[i]+(q[i]-m[i])*f end
+  if f>=1 then return end
+  -- The mix of two turns is not a turn. Make its axes straight again.
+  local k=sqrt(q[0]*q[0]+q[4]*q[4]+q[8]*q[8])
+  local a,b,c,d,e,g=m[0],m[4],m[8],m[1],m[5],m[9]
+  local l=1/max(.01,sqrt(a*a+b*b+c*c))
+  a,b,c=a*l,b*l,c*l
+  l=a*d+b*e+c*g
+  d,e,g=d-a*l,e-b*l,g-c*l
+  l=1/max(.01,sqrt(d*d+e*e+g*g))
+  d,e,g=d*l,e*l,g*l
+  m[0],m[4],m[8],m[1],m[5],m[9]=a*k,b*k,c*k,d*k,e*k,g*k
+  -- The view axes are left-handed.
+  m[2],m[6],m[10]=(c*e-b*g)*k,(a*g-c*d)*k,(b*d-a*e)*k
+end
+-- A giant moves between key poses. A row holds the change of each measure from the pose at rest:
+--   1 to 3 the hips forward, left and up, 4 to 6 the turn, the bend and the tilt of the chest, 7 and 8 the chest forward and up,
+--   9 and 10 the turn and the bend of the head, 11 the mouth, 12 the shoulders up, 13 to 16 the left and the right foot forward and up.
+-- Six more numbers are the places of the left and the right hand in the axes of the root. They replace the hands at rest.
+local F=ffi.new('float[26]')
+local function blend(row,w)
+  if w<=0 then return end
+  local n=#row
+  for i=1,n do F[i]=F[i]+row[i]*w end
+  if n>16 then F[0]=F[0]+w end
+end
+-- The heavy step of a golem covers 38 pixels in one stride. The foot goes up, moves forward and meets the ground flat.
+local tread={x=keys{11.4,7.6,3.8,0,-3.8,-7.6,-11.2,-9,1.5,10.5},z=keys{0,0,0,0,0,.1,.8,4.6,6.4,3.8},p=keys{-.06,0,0,0,.02,.12,.4,.5,.1,-.16}}
+-- Return the place of a foot ahead of the hips and its height in a stride. v is the place in the stride, way its direction from
+-- around(), and rest the place of the foot when the body stands. The last step of a walk lifts the foot to that place.
+local function stride(v,way,rest,gait)
+  if gait<=0 then return rest,0 end
+  local x,z=curve(tread.x,v)*way,max(0,curve(tread.z,v))*gait
+  return x*gait+rest*(1-gait),z+12*gait*(1-gait)*min(1,abs(x-rest)/8)
+end
+-- A giant that turns on the spot takes steps. TREAD is the way from the middle of its body to a foot, and it sets the speed of the
+-- turn. Its look has the field leg for the length of these steps. Return the way of the left and of the right foot in one stride:
+-- 1 is ahead and -1 is back. p.turn is the direction of the steps: 0 is ahead, and pi/2 is around to the right.
+local TREAD=10
+local function around(p)
+  local turn=p.turn or 0
+  if turn==0 then return 1,1 end
+  local on,round=cos(turn),.65*sin(turn)
+  return on+round,on-round
+end
+-- A curve that rises from 0 to 1 between a and b.
+local function ease(u,a,b)
+  u=(u-a)/(b-a)
+  u=u<0 and 0 or u>1 and 1 or u
+  return u*u*(3-2*u)
+end
+-- The rise before a slow blow does not stand still at its top. It gains its last part in the time until the blow.
+local function strain(u,at) return .8+.2*ease(u/at,.3,.95) end
+-- The feet of a giant go to the stand of its pose one after the other, and each foot leaves the ground. F[0] is the part of the way
+-- to the pose. F[23] and F[24] get the same number for the left and the right foot.
+local function steps(high)
+  local q=F[0]
+  if q<=0 then return end
   for i=0,1 do
-    bond(s,BODY,.5,(1-2*i)*4.4,12.5,LEG+16+i,0,0,0,1.6,.9,o.c)
-    s.node=LEG+16+i
-    for k=-1,1 do limb(s,0,0,0,3,k*1.6,-1,.6,.35,o.claw or bone) end
+    local j,g=13+2*i,ease(q,.4*i,.6+.4*i)
+    local far=F[j]/q
+    F[j],F[j+1],F[23+i]=far*g,F[j+1]+high*min(1,abs(far)/3)*sin(pi*g),g
   end
-  s.node=BODY+1
-  egg(s,1,0,18,3.6,3.5,4.2,o.hood or o.c) egg(s,2.6,0,17.6,2.6,2.5,3,0x181024)
-  for d=-1,1,2 do dot(s,5.4,d*1.2,18,o.eye or 0x8ff7ff,3,1,2) end
-  if o.crown then for i=0,5 do local a=i*pi/3 limb(s,1+cos(a)*3.2,sin(a)*3.2,21,1+cos(a)*3.8,sin(a)*3.8,25,.9,.4,o.crown) end end
-end,move=function(s,p)
-  local a=TAU*p.time
-  local z=(6+1.3*sin(a))*(1-p.fall)+p.fall
-  local lean=.16*p.pace-.12*p.wind+.3*p.hit+.2*p.follow
-  local down=1-.55*p.fall
-  joint(BODY,ROOT,0,0,z,0,lean,0) stretch(BODY,1,1,down)
-  joint(BODY+1,ROOT,0,0,z,0,lean+.04*sin(a-.6),0) stretch(BODY+1,1,1,down)
-  for i=0,7 do
-    local u=i/7
-    local v=1-u
-    spot(LINK+i,BODY,-3+u*3-p.pace*3*v+sin(i*1.2-a)*1.1*v,sin(i*1.5-a*1.3)*1.9*v,u*13)
-  end
-  for i=0,1 do
-    local d=1-2*i
-    spot(LEG+16+i,BODY,5-4*p.wind+4.5*p.hit+2*p.follow,d*(5-1.2*p.hit),10+6*p.wind+.8*sin(a+d))
-  end
-end}
-M.golem={build=function(s,o)
-  s.m.size=o.k or 1
-  local c,h=o.c,o.core or 0x74f2ff
-  for i=0,1 do
-    s.node=LEG+i box(s,0,0,3.4,6,5,7,c)
-    s.node=TOE+i box(s,0,0,0,6.4,6.4,8.6,c)
-  end
-  s.node=BODY box(s,0,0,0,7,10,7,c)
-  s.node=BODY+1
-  box(s,0,0,0,9,15,10,c)
-  for d=-1,1,2 do box(s,0,d*9.6,1,6,6,6,c) end
-  ball(s,4.4,0,.5,2,h,true)
-  if o.spike then for i=-1,1 do limb(s,-2,i*5,5,-4,i*6.4,12-abs(i)*2,2,.4,o.spike) end end
-  if o.flame then for i=0,8 do local a=i*2.4 bond(s,BODY+1,cos(a)*4,sin(a)*6,5,STING+i%3,cos(a)*4-1,sin(a)*6,10,1.8,.4,i%2==0 and 0xff7a2a or 0xffc93c,true) end end
-  s.node=BODY+2
-  box(s,0,0,0,7,8,6,c)
-  for d=-1,1,2 do dot(s,4.6,d*1.8,.5,h,3,2,1) end
-end,move=function(s,p)
-  topple(p,16,5)
-  local a=TAU*p.step
-  local c=cos(a)*p.pace
-  local sway=sin(a)*p.pace
-  local lean=.06*p.pace-.12*p.wind+.24*p.hit+.16*p.follow
-  local z=11-.7*p.pace*(1-abs(sway))+.25*sin(TAU*p.time)*(1-p.pace)
-  joint(BODY,ROOT,0,sway*1.2,z,-.12*c,lean*.4,-.05*sway)
-  joint(BODY+1,BODY,lean*6,0,8,.3*c,lean*.8,-.02*sway)
-  joint(BODY+2,BODY+1,2,0,7.5,-.2*c,-lean*.6,.05*sway)
-  for i=0,1 do
-    local d=1-2*i
-    local u=p.step+i*.5
-    joint(LEG+i,ROOT,curve(legs.walk.x,u)*.9*p.pace+(d*-1.2)*(1-p.pace),d*4.4,max(0,curve(legs.walk.z,u))*1.1*p.pace,0,curve(legs.walk.p,u)*.35*p.pace,0)
-    -- Both fists rise over the head and fall together.
-    local x,y,h=2-d*c*4.2+1*p.wind+8*p.hit+7*p.follow,d*(10.4-3*(p.wind+p.hit+p.follow)),-6.5+16*p.wind-3*p.hit-9*p.follow
-    joint(TOE+i,BODY+1,x,y,h,0,d*c*.35-.5*p.wind+.4*p.hit,0)
-  end
-  for i=0,2 do spot(STING+i,BODY+1,sin(TAU*(p.time*3+i*.33))*.9-c,0,sin(TAU*(p.time*4+i*.4))*2) end
-end}
-M.treant={build=function(s,o)
-  s.m.size=o.k or 1
-  local c,l=o.c or 0x6b4a2e,o.leaf or 0x5f8f3a
-  for i=0,3 do bond(s,BODY,0,0,6,LEG+i,0,0,0,2,1,c) end
-  bond(s,BODY,0,0,5,BODY+1,0,0,-1,3.6,4.2,c)
-  for i=0,1 do
-    local d=1-2*i
-    bond(s,BODY+1,0,d*3,-4,TOE+i,0,0,0,1.8,1.4,c) bond(s,TOE+i,0,0,0,TOE+2+i,0,0,0,1.4,1.1,c)
-    s.node=TOE+2+i for k=-1,1 do limb(s,0,0,0,4,k*2.6,-2,.8,.4,c) end
-  end
-  s.node=BODY+1
-  for i=0,8 do local a=i*2.4 ball(s,cos(a)*(i%3+2)*1.7-1,sin(a)*(i%3+2)*1.9,3+i%3*2.2,3.3,i%2==0 and l or o.leaf2 or l) end
-  for d=-1,1,2 do dot(s,4,d*1.7,-5.5,0xffd34a,3,2,2) end
-  dot(s,4,-1,-9.5,ink,3,3,1)
-end,move=function(s,p)
-  topple(p,16,4)
-  local a=TAU*p.step
-  local c,q=cos(a)*p.pace,sin(a)*p.pace
-  local lean=.05*p.pace-.1*p.wind+.26*p.hit+.16*p.follow
-  joint(BODY,ROOT,0,q*.8,0,0,lean*.3,-.05*q)
-  joint(BODY+1,BODY,0,0,23+.4*sin(TAU*p.time),.12*c,lean,-.03*q+.02*sin(TAU*p.time-1))
+end
+-- Blend the two poses of a roar. A body gathers, then it opens up, and it goes back slowly. With a blow, it gathers and trembles
+-- until the blow and opens at that moment. Return how far it is open, how much it trembles, and the time since it began to open.
+local function roar(gather,proud,k,u,at)
+  local g,q,from,rise=ease(u,.1,.29),0,.1,1
+  if at<1 then g,from,rise=ease(u,at-.06,at+.03),at,strain(u,at) q=u<at and .55*u/at or 0 end
+  k=k*(1-ease(u,max(.7,min(.9,from+.2)),1))
+  blend(gather,k*(1-g)*rise) blend(proud,k*g)
+  return k*g,k*max(g,q),u-from
+end
+
+-- A ghost. Its robe is a net of points in rings, so waves run through the cloth from the chest to the ragged hem.
+local ROBE,TIP,MIST,DRAPE,HOOD,SKULL,ORB,PUFF,HAIR,CLAW=40,90,100,22,24,25,26,28,115,135
+-- Mist is a cloud that always faces the camera. The points n to n+3 are its middle line: the top, the head, the belly and the tail
+-- near the ground. The points n+4 to n+9 are the soft edges to the left and the right of the top, the head and the belly.
+-- size is its width, lift its height, and turn rolls the cloud from side to side. The cloud leans to the hood, so the eyes are in it.
+local function smoke(n,x,y,z,size,lift,turn)
+  local k=Rig.k
+  local px,py,pz=N[0]*x+N[1]*y+N[2]*z+N[3],N[4]*x+N[5]*y+N[6]*z+N[7],N[8]*x+N[9]*y+N[10]*z+N[11]-6*k
+  local lean=(N[FACE*12+3]-px)/27
   for i=0,3 do
-    local r=i*pi/2+.6
-    local u=p.step+i*.25
-    u=u-floor(u)
-    local x=u<.7 and 1-u/.35 or -1+(u-.7)/.15
-    spot(LEG+i,ROOT,cos(r)*7+x*2.6*p.pace,sin(r)*6,.8+(u<.7 and 0 or sin((u-.7)/.3*pi)*2.4*p.pace))
+    local h=i==0 and 38 or i==1 and 25 or i==2 and 11 or -4
+    local mx,o=px+lean*min(27,h)+2.2*size*k*sin(turn-i*1.7),(n+i)*12
+    N[o+3],N[o+7],N[o+11]=mx,py-h*lift*k,pz
+    if i<3 then
+      local w=(i==0 and 5.6 or i==1 and 9.8 or 10.6)*size*k
+      for e=0,1 do
+        o=(n+4+2*i+e)*12
+        N[o+3],N[o+7],N[o+11]=mx+(2*e-1)*w*(1+.22*sin(turn*1.5+i*2.1+e*2)),py-(h+(i==0 and -2.6 or 2.6*sin(turn+i*2+e*3)))*lift*k,pz
+      end
+    end
   end
+end
+-- Hang the robe between the chest and the hem. way is the direction of the cloth, 0 for down and pi/2 for back, and it grows
+-- by flow toward the hem. lag is the turn of the hem from the chest, while the body spins. calm and quick are the strengths of the
+-- waves at rest and in flight. shown is the last ring that shows.
+local function hang(s,p,x,y,z,way,flow,yaw,spin,lag,wide,calm,quick,fall,shown)
+  local m=s.m
+  local C,R,ca,sa=m.cols,m.rows,m.ca,m.sa
+  local t,q=TAU*p.time*.5,TAU*p.step
+  local l=m.long/R
+  local ux,uz,dx,dz=0,0,0,0
+  -- The points of the cloth have no axes, as in point. All of them use the numbers of the root, so this code reads those once.
+  local a1,a2,a3,a4,b1,b2,b3,b4,c1,c2,c3,c4=N[0],N[1],N[2],N[3],N[4],N[5],N[6],N[7],N[8],N[9],N[10],N[11]
+  for r=0,R do
+    local v=r/R
+    local a=way+flow*v
+    ux,uz=sin(a),cos(a)
+    if r>0 then x,z=x-l*ux,z-l*uz end
+    local cy=y+v*v*(1.2*calm*sin(t-3.2*v)+2.4*quick*sin(q-4.4*v))
+    -- A second wave lifts the cloth away from its own direction.
+    local up=v*v*(.5*calm*sin(t*.5-3*v)+2.6*quick*sin(q-4.8*v+1.6))
+    local rx,ry=(3+3.1*v*v+.6*v)*wide,(4.3+2.9*v*v+.3*v)*wide
+    local turn=yaw*(1-.7*v)+spin+lag*v
+    local cw,sw=cos(turn),sin(turn)
+    local node=ROBE+r*C
+    local high=max(.8,z)*(1-fall)+fall*(3-2.6*v)
+    local far=1-fall+fall*(1.35+.75*v)
+    for j=0,C-1 do
+      local w=1+v*((calm~=0 and .17*calm*sin(t-4*v+j*2.4) or 0)+(quick~=0 and .24*quick*sin(q-5.2*v+j*2.4) or 0)+.09*(j%2*2-1))
+      local ex,ey=ca[j]*rx*w*far,sa[j]*ry*w*far
+      local e=ex*(uz*(1-fall)+fall)
+      local px,py,pz=x+uz*up+cw*e-sw*ey,cy+sw*e+cw*ey,max(.4,high+(up-ex)*ux*(1-fall)+fall*(j%2)*.9*(1-v))
+      local o=(node+j)*12
+      N[o+3],N[o+7],N[o+11]=a1*px+a2*py+a3*pz+a4,b1*px+b2*py+b3*pz+b4,c1*px+c2*py+c3*pz+c4
+      if r>=shown then Z[node+j]=0 end
+    end
+    dx,dz=ux,uz
+  end
+  -- The hem breaks into points of different length, and mist follows them.
+  local a=ROBE+R*C
+  for j=0,C-1 do
+    local e,f=(a+j)*12,(a+(j+1)%C)*12
+    local mx,my,mz=(N[e+3]+N[f+3])*.5,(N[e+7]+N[f+7])*.5,(N[e+11]+N[f+11])*.5
+    local far=m.tip[j]*(1+.3*fall)
+    local w=(calm~=0 and calm*sin(t-5.6+j*2.4) or 0)+(quick~=0 and quick*sin(q-5.6+j*2.4) or 0)
+    for g=1,2 do
+      local h=g==1 and far or far+6+3*quick
+      local px,py,pz=-dx*h*(1-fall)+fall*ca[j]*far,w*1.3*g+fall*sa[j]*far,-dz*h*(1-fall)
+      local o=((g==1 and TIP or MIST)+j)*12
+      N[o+3],N[o+7],N[o+11]=mx+a1*px+a2*py+a3*pz,my+b1*px+b2*py+b3*pz,mz+c1*px+c2*py+c3*pz
+    end
+    if shown<=R then Z[TIP+j]=0 end
+  end
+end
+-- The options of a ghost: c the robe, hood, claw, eye, face the skull, and k the size. With crown it is a lord, who has six
+-- limbs of a spider on the back, a crown of spikes and long hair.
+M.ghost={build=function(s,o)
+  local m=s.m
+  m.size=o.k or 1
+  local lady=o.crown~=nil
+  local C,R=lady and 9 or 7,lady and 4 or 3
+  m.cols,m.rows,m.long,m.lady=C,R,lady and 18 or 15.5,lady
+  m.ca,m.sa,m.tip={},{},{}
+  for j=0,C-1 do m.ca[j],m.sa[j],m.tip[j]=cos((j+.5)*TAU/C),sin((j+.5)*TAU/C),2.6+3.4*chance(j,4) end
+  local c,hood=o.c,o.hood or tone(o.c,.8)
+  local claw,eye,face,hair=o.claw or bone,o.eye or 0x8ff7ff,o.face or bone,o.hair or 0xc9bbe4
+  for r=0,R do for j=0,C-1 do
+    local a,b=ROBE+r*C+j,ROBE+r*C+(j+1)%C
+    local col=tone(c,(1.06-.36*r/R)*(j%2==0 and 1 or .88))
+    if r<R then quad(s,{0,0,0,a},{0,0,0,b},{0,0,0,b+C},{0,0,0,a+C},col)
+    else
+      tri(s,{0,0,0,a},{0,0,0,b},{0,0,0,TIP+j},col)
+      if lady or j%2==0 then streak(s,{0,0,0,a,7},{0,0,0,b,7},{0,0,0,MIST+j,0},tone(c,1.2)) end
+    end
+  end end
+  s.node=UPPER
+  egg(s,-.3,0,1.4,3.5,5.3,3.7,tone(c,1.04))
+  if lady then
+    -- The red mark of a widow spider on the chest.
+    tri(s,{3.7,-2,2},{3.7,2,2},{4.1,0,-.6},eye,1.6) tri(s,{3.7,-2,-3.2},{3.7,2,-3.2},{4.1,0,-.6},eye,1.6)
+    -- Six long limbs of a spider come out of her back, with webs between them.
+    for i=0,5 do
+      local n=CLAW+i*3
+      bond(s,UPPER,-2.4,(1-2*(i%2))*1.6,2.4-floor(i/2)*1.6,n,0,0,0,1.5,1.25,hood)
+      bond(s,n,0,0,0,n+1,0,0,0,1.25,.95,tone(hood,1.15)) bond(s,n+1,0,0,0,n+2,0,0,0,.95,.15,tone(hood,1.4))
+      if i<4 then
+        streak(s,{-2.4,0,2,UPPER,3},{0,0,0,n,6},{0,0,0,n+6,6},o.crown)
+        streak(s,{0,0,0,n,6},{0,0,0,n+1,4},{0,0,0,n+6,6},o.crown) streak(s,{0,0,0,n+1,4},{0,0,0,n+7,4},{0,0,0,n+6,6},o.crown)
+      end
+    end
+  end
+  -- The hood with a thick rim around a dark hole.
+  local rim=tone(hood,1.14)
+  s.node=HOOD
+  egg(s,-1,0,.4,4.5,4.4,5.1,hood)
+  if not lady then limb(s,-2.8,0,3.6,-7.6,0,2.2,2.5,.3,hood) end
+  for d=-1,1,2 do limb(s,1.3,d*3.3,-3.8,2.7,d*3.2,1,1.2,1.1,rim) limb(s,2.7,d*3.2,1,1.8,0,4.5,1.1,1.3,rim) end
+  if lady then
+    -- A crown of seven spikes with threads between them, and long hair.
+    for i=-3,3 do
+      local a=i*.36
+      local h=i%2==0 and 7.4 or 5
+      limb(s,-.4-abs(i)*.3,sin(a)*4.2,.6+cos(a)*4.6,-1.4-abs(i)*.5,sin(a)*(4.2+h),.6+cos(a)*(4.6+h),1.05,.25,o.crown)
+      if i<3 then
+        local e=(i+1)*.36
+        streak(s,{-1.2,sin(a)*8,.6+cos(a)*8.4,HOOD,9},{-1.2,sin(e)*8,.6+cos(e)*8.4,HOOD,9},{-.6,sin((a+e)/2)*5.6,.6+cos((a+e)/2)*6,HOOD,4},o.crown)
+      end
+    end
+    for i=0,4 do
+      local n=HAIR+i*3
+      local y=(i-2)*1.7
+      bond(s,HOOD,-3.6+abs(i-2)*.5,y,1,n,0,0,0,1.2,1.1,hair) bond(s,n,0,0,0,n+1,0,0,0,1.1,.8,i%2==0 and hair or tone(hair,.86)) bond(s,n+1,0,0,0,n+2,0,0,0,.8,.1,hair)
+    end
+  end
+  s.node=FACE
+  egg(s,.7,0,-.5,3,3.1,4,0x150d1d)
+  -- The skull stays in the dark until the hood opens.
+  s.node=SKULL
+  egg(s,1.5,0,.7,2.6,2.7,2.9,face)
+  for d=-1,1,2 do dot(s,3.5,d*1.3,.5,0x1c1018,1,4,4) end
+  s.node=JAW
+  limb(s,2.5,-1.1,-2.3,2.5,1.1,-2.3,1.2,1.2,face)
+  -- The eyes come after the holes of the skull, because the first dot stays below the next one.
+  s.node=EYES
+  for d=-1,1,2 do dot(s,3.4,d*1.3,.2,eye,1.4,3,2) end
+  if lady then s.node=ORB for d=-1,1,2 do dot(s,3.4,d*.8,2.4,eye,1.4,2,2) dot(s,3,d*2.3,2,eye,1.4,2,2) end
+  else s.node=ORB ball(s,0,0,0,2.4,eye,true) end
   for i=0,1 do
     local d=1-2*i
-    local up=12*p.wind+1*p.hit-6*p.follow
-    spot(TOE+i,BODY+1,3+2*p.hit,d*9,-6+up*.5+d*q)
-    spot(TOE+2+i,BODY+1,5+7*p.hit+5*p.follow-d*c*2,d*8,-10+up+.5*sin(TAU*p.time+d))
+    s.node=ARM+i limb(s,0,0,0,6.5,0,0,2.2,1.8,c)
+    -- A wide sleeve hangs from the forearm.
+    s.node=ARM+2+i limb(s,0,0,0,6,0,0,1.8,2.8,tone(c,.92))
+    tri(s,{.5,0,0},{6.6,0,-.6},{0,0,0,DRAPE+i},tone(c,.72))
+    s.node=ARM+4+i
+    local n=lady and 4 or 3
+    for k=0,n-1 do local y=(k-(n-1)/2)*(lady and .9 or 1.1) limb(s,-.6,y,0,5.2-abs(y)*.5,y*1.9,-1.2,.8,.22,claw) end
   end
-end}
+  -- The smoke that takes the place of the body.
+  local fog=tone(c,1.35)
+  local function q(i,level) return {0,0,0,PUFF+i,level} end
+  for e=0,1 do
+    streak(s,q(1,11),q(4+e,0),q(0,0),fog) streak(s,q(1,11),q(6+e,0),q(4+e,0),fog) streak(s,q(1,11),q(2,9),q(6+e,0),fog)
+    streak(s,q(2,9),q(8+e,0),q(6+e,0),fog) streak(s,q(2,9),q(3,0),q(8+e,0),fog)
+  end
+end,acts={'flinch','roar','heavy','sweep','reach','raise','cast','web','leap','fade','look','shiver'},idle={{'look',2.6},{'shiver',1.2}},
+move=(function()
+  -- The rows of a ghost use these places: 11 the hood opens, 12 the robe grows wide, 13 the robe flows back, 14 the limbs of the
+  -- spider spread, 15 they strike.
+  local slash={{-2,0,2,-.5,-.15,-.1,0,0,.3,.05,.15,.05,.1,.2,.1,0,9,6,17,-4,-10,33},{6,0,-2.5,.55,.5,.05,0,0,-.4,-.2,.5,0,.5,.1,.8,0,3,8,15,19,3,13},{3,0,-1.5,.5,.3,.05,0,0,-.3,-.05,.2,.1,.2,0,.4,0,6,7,14,13,7,9}}
+  local blows={
+    heavy={{-3,0,7,0,-.35,0,0,0,0,.1,.5,.4,-.1,.8,.3,0,1,12,43,1,-12,43},{8,0,-6,0,.8,0,0,0,0,-.4,1,.1,.7,.5,1,0,22,3,7,22,-3,7},{6,0,-5,0,.6,0,0,0,0,-.2,.5,.15,.4,.2,.7,0,18,-2,8,18,2,8}},
+    sweep={{-1,0,1.5,-.9,0,-.1,0,0,.5,0,.2,.2,0,.4,.1,0,3,9,24,-7,-14,23},{2,0,0,0,.12,0,0,0,0,0,.6,.55,0,.6,.3,0,3,15,20,6,-15,18},{1,0,0,0,.05,0,0,0,0,0,.2,.35,0,.3,.1,0,4,13,20,7,-13,18}},
+    reach={{-4,0,1,-.55,-.1,0,0,0,.4,0,.2,.1,0,.3,0,0,8,6,17,-5,-6,25},{5,0,0,.5,.32,0,0,0,-.4,-.1,.6,0,.35,.1,.3,0,0,8,16,30,-1,21},{4,0,0,.45,.28,0,0,0,-.35,-.1,.4,0,.2,.1,.2,0,1,8,16,27,-1,20}},
+    raise={{0,0,-3,0,.4,0,0,0,0,.2,0,-.1,0,0,0,0,10,6,9,10,-6,9},{0,0,6,0,-.25,0,0,0,0,-.2,.6,.45,0,1,0,0,3,14,41,3,-14,41},{0,0,5,0,-.2,0,0,0,0,-.15,.4,.35,0,.8,0,0,4,13,39,4,-13,39}},
+    cast={{-1,0,1,0,-.1,0,0,0,0,.1,.1,.1,0,.4,0,0,7,3.4,25,7,-3.4,25},{3,0,1,0,.25,0,0,0,0,-.1,.6,.1,.2,.7,.2,0,16,5,25,16,-5,25},{2,0,1,0,.15,0,0,0,0,0,.3,.1,.1,.4,.1,0,14,6,24,14,-6,24}},
+    web={{-3,0,3,0,-.25,0,0,0,0,.2,.2,.2,0,.2,-.2,0,2,2,27,2,-2,27},{5,0,1,0,.4,0,0,0,0,-.2,1,.2,.3,1,.6,0,16,11,27,16,-11,27},{3,0,1,0,.2,0,0,0,0,-.1,.6,.2,.1,.7,.3,0,14,11,24,14,-11,24}},
+    leap={{-5,0,5,0,-.3,0,0,0,0,.1,.3,.2,-.1,.5,0,0,2,8,30,2,-8,30},{9,0,-3,0,1,0,0,0,0,-.5,1,-.2,.6,.2,1,0,26,4,18,26,-4,18},{5,0,-2,0,.6,0,0,0,0,-.3,.6,0,.4,.1,.6,0,20,5,14,20,-5,14}}}
+  local flinch={-5,1,2,.3,-.4,.15,0,0,.3,-.2,.5,.3,.5,.3,0,0,6,13,27,-1,-12,30}
+  local gather={0,0,-3,0,.5,0,0,0,0,.35,0,-.2,0,-.3,0,0,8,1,17,8,-1,17}
+  local proud={1,0,5,0,-.3,0,0,0,0,-.05,1,.6,.1,1,0,0,-1,15,31,-1,-15,31}
+  local dead={0,0,0,.2,.2,0,0,0,0,0,.5,0,0,-.7,0,0,7,11,1.4,3,-13,1.4}
+  -- The limbs of the lady for one side: the direction of each bone, up and forward, at rest, spread and in a blow.
+  local function limbs(open,strike,fall,t)
+    for i=0,5 do
+      local d,r=1-2*(i%2),floor(i/2)
+      local x,y,z=-2.4,d*1.6,2.4-r*1.6
+      local twitch=.09*sin(t*(.5+.25*r)+i*1.9)*(1-fall)
+      local e=(1.25-.5*r)+.12*open+twitch
+      local ahead=-.5+.25*r
+      for g=0,2 do
+        -- Each bone bends down from the last one. The bend is small when the limbs spread.
+        local bend=(g==0 and 0 or g==1 and .85-.5*open or 1.9-1.15*open)+(g>0 and .5*strike or 0)
+        local a=(e-bend)*(1-fall)+fall*(1.5+g*1.35)
+        local f=ahead*(1-strike)+strike*(g==0 and .3 or 1.2)
+        local l=(g==0 and 8 or g==1 and 9 or 8.5)*(1-.2*fall)
+        local ca=cos(a)
+        x,y,z=x+l*sin(f)*(g==0 and 1 or .8),y+d*l*ca*cos(f),z+l*sin(a)
+        point(CLAW+i*3+g,UPPER,x,y,z)
+      end
+    end
+  end
+  return function(s,p)
+    local act,k,u,at,fall=p.act,p.k or 0,p.u or 0,max(.01,p.at or 1),p.fall
+    local wind,hit,follow=p.wind,p.hit,p.follow
+    local gait=p.pace*(1-fall)
+    local lady=s.m.lady
+    local t,n=TAU*p.time,1-k
+    -- dim turns the body into mist. grow is the length of the right arm. spin turns the whole body, and the hem comes after it.
+    local dim,grow,spin,lag,tremble,glow=0,1,0,0,0,0
+    ffi.fill(F,104)
+    blend(slash[1],wind*n) blend(slash[2],hit*n) blend(slash[3],follow*n)
+    if k>0 then
+      local odd=floor(u*63)%2*2-1
+      local rows=blows[act]
+      if act=='fade' then
+        -- The body goes away and comes back. With a blow it comes back with both claws up and strikes. In a pose that stays, it stays away.
+        if at<1 then dim,rows=k*ease(u,.12*at,.45*at)*(1-ease(u,.62*at,.82*at)),blows.heavy
+        else dim=k*(u<1 and ease(u,0,.34)*(1-ease(u,.66,1)) or 1) end
+        F[12]=-.3*dim F[3]=2*dim
+      end
+      if rows then
+        blend(rows[1],wind*k*strain(u,at)) blend(rows[2],hit*k) blend(rows[3],follow*k)
+        if act=='sweep' then
+          spin=TAU*ease(u,at-.12,min(.88,at+.34))
+          lag=TAU*ease(u,at-.05,min(.97,at+.42))-spin
+        elseif act=='reach' then grow=1+.75*k*max(hit,follow)
+        elseif act=='cast' then glow=k*wind elseif act=='raise' then tremble=odd*k*max(hit,follow)*.5 end
+      elseif act=='flinch' then blend(flinch,k) dim=k*sin(pi*min(1,u*1.15))
+      elseif act=='roar' then
+        local _,q=roar(gather,proud,k,u,at)
+        tremble=odd*q
+      elseif act=='look' then F[9]=k*.8*sin(TAU*u) F[4]=F[4]+k*.3*sin(TAU*u-.6) F[10]=F[10]+.12*k*sin(TAU*2*u)
+      elseif act=='shiver' then
+        -- The head snaps to the side two times.
+        local g=u<.5 and ease(u,.1,.16)*(1-ease(u,.38,.46)) or -ease(u,.5,.56)*(1-ease(u,.8,.95))
+        F[9],F[10],F[12],F[14]=k*.5*g,F[10]+.2*k*abs(g),F[12]+.15*k*sin(pi*u),.4*k*abs(g) F[6]=F[6]+.12*k*g
+      end
+    end
+    if fall>0 then blend(dead,fall) end
+    -- The arms and the chest go first, and the hood goes last. It goes in one step, because small parts of a hood come apart.
+    local full,cap=min(1,1.7-4.5*dim),dim<.56 and 1 or 0
+    if full<.3 then full=0 end
+    local open,stay=F[11],1-fall
+    local bob=(1.3*sin(t*.25)+.5*tremble)*stay
+    local yaw,pitch=F[4],.12+.2*gait+F[5]
+    local hz=max(12,20.5+bob+F[3])*stay+2.6*fall
+    local hx,hy=F[1],F[2]+.7*sin(t*.25-1)*stay
+    torso(hx,hy,hz,yaw+spin,pitch,F[6]+.04*sin(TAU*p.step)*gait)
+    joint(FACE,UPPER,1.8+1.2*open,0,8.4-.5*open,F[9]-.5*yaw,F[10]-.8*pitch+.05*sin(t*.25-1)+.08*tremble,.05*sin(t*.25+1))
+    -- The empty hood lies on the robe. The skull rolls out of it.
+    drop(FACE,fall,3,0,4.6,.35,-.5,.15,1)
+    joint(HOOD,FACE,-1.8*open,0,-.7*open,0,-.55*open,0)
+    joint(SKULL,FACE,2.4*open-.9,0,.2-.4*open,0,-.12*open,0)
+    if not lady then drop(SKULL,max(0,fall*1.6-.6),10.5,-4,2.7,-.7,.1,.35,2) end
+    joint(JAW,SKULL,0,0,-1.7*open*(1-.7*fall),0,.25*open,0)
+    spot(EYES,SKULL,.9*(1-open),0,0)
+    local bones=(lady or open>.3) and cap or 0
+    Z[SKULL],Z[JAW],Z[EYES]=bones,bones,fall<.5 and 1 or 0
+    Z[UPPER],Z[HOOD],Z[FACE]=full*(1-.4*fall),cap,cap
+    if lady then spot(ORB,SKULL,0,0,0) Z[ORB]=open>.3 and fall<.5 and 1 or 0
+    else spot(ORB,ROOT,(F[17]+F[20])*.5+3,0,(F[19]+F[22])*.5) Z[ORB]=glow*(1+.2*sin(t*3)) end
+    local x,y,z=from(-.4,0,-1.4)
+    hang(s,p,x,y,z,pitch,.5*gait+F[13]-.3*pitch*n*(1-gait),yaw,spin,lag,(1-.12*gait+F[12])*(1-.35*dim),1-gait,gait+.35*abs(tremble)+.3*F[13],fall,dim>.3 and 0 or dim>.08 and s.m.rows or 99)
+    for i=0,1 do
+      local d=1-2*i
+      local sx,sy,sz=from(0,d*4.4,2.4)
+      -- At rest the hands hang before the body. In flight they reach forward.
+      local g,j=F[0],17+i*3
+      local hx=(sx+6+4*gait)*(1-g)+F[j]
+      local hy=(sy+d*(1.6-2*gait))*(1-g)+F[j+1]
+      local hz=(sz-7.5+4.8*gait+.7*sin(t*.5+i*2))*(1-g)+F[j+2]
+      if spin~=0 then local c,q=cos(spin),sin(spin) hx,hy=c*hx-q*hy,q*hx+c*hy end
+      hz=max(1.4,hz)
+      local l=6.5*(i==1 and grow or 1)
+      local ex,ey,ez,wx,wy,wz=reach(ARM+i,sx,sy,sz,hx,hy,hz,l,l,-.5,d*.8,-.4)
+      if l~=6.5 then stretch(ARM+i,l/6.5,1,1) stretch(ARM+2+i,l/6.5,1,1) end
+      joint(ARM+4+i,ARM+2+i,6.2,0,0,0,(.5-.4*gait)*(1-min(1,g))+.3*wind-.25*open,0)
+      -- The end of the sleeve swings late.
+      local low=5.5+1.5*F[12]
+      point(DRAPE+i,ROOT,(ex+wx)/2-1.5-2.5*gait-3*F[13],(ey+wy)/2+d+.8*sin(t*.5-1+i),max(.6,(ez+wz)/2-low+1.5*gait+.5*sin(t*.5-1+i*2)))
+      Z[ARM+i],Z[ARM+2+i],Z[ARM+4+i]=full,full,full
+    end
+    if lady then
+      limbs(F[14],F[15],fall,t)
+      for i=0,17 do Z[CLAW+i]=full end
+      -- The hair flows behind the head.
+      local bx,by,bz=from(-.6,0,9)
+      for i=0,4 do
+        local x,y,z=bx-2,by+(i-2)*1.7,bz
+        for g=0,2 do
+          local a=.25+.75*gait+.5*F[13]+.45*open+.25*sin(t*.5-g*1.1+i*.9)
+          local l=g==2 and 7 or 5.5
+          x,y,z=x-l*sin(a),y+(i-2)*.55+.9*sin(t*.5-g*1.3+i*2),z-l*cos(a)
+          if fall>0 then x,y,z=x*stay+(-4-g*4)*fall,y*stay+(i-2)*(2+g*1.6)*fall,z*stay+fall end
+          point(HAIR+i*3+g,ROOT,x,y,max(.8,z)) Z[HAIR+i*3+g]=cap
+        end
+      end
+    end
+    -- The smoke takes the place of the body, and it goes up from a robe that falls.
+    local mist=max(dim,1.3*sin(pi*fall)-.3)
+    if mist<=.03 then for i=0,9 do Z[PUFF+i]=0 end
+    else smoke(PUFF,hx-2-3*dim,hy,.5+5*fall,.35+.75*mist,(.6+.5*mist)*(1-.45*fall),t*.5+u*5) end
+  end
+end)()}
+-- The options of a golem: c the stone, core the eyes and the heart, and k the size. moss grows on an old golem, vein glows between
+-- the stones, spike puts crystals on the shoulders, and flame lets the back burn.
+M.golem={build=function(s,o)
+  local m=s.m
+  m.size,m.tread,m.leg=o.k or 1,TREAD,2.22
+  local c,core=o.c,o.core or 0x74f2ff
+  local c2,c3=tone(c,.8),tone(c,1.09)
+  -- vein is the glow of molten stone or of old ice in the joints between the blocks.
+  local v,hot=o.vein or c2,o.vein~=nil
+  -- Hips and waist.
+  s.node=BASE
+  egg(s,0,0,-.6,5,6.6,4,c2)
+  bond(s,GIRTH,0,0,3,GIRTH+1,.4,0,-7,4.4,4.2,o.vein or tone(c,.9),hot)
+  -- The chest grows wide toward the shoulders. The shoulders cover its sides.
+  s.node=UPPER
+  rock(s,c,3,1,{-8.4,-4.6,4.4,6},{-.6,-7,7.4,9.8,'24'},{8,-6,4.8,8.6})
+  egg(s,-4.6,0,6,4.6,7.8,4.6,c2)
+  s.node=CORE
+  egg(s,-.3,0,0,1.6,3.3,3.3,0x1c1420)
+  ball(s,0,0,0,2.1,core,true)
+  for i=0,1 do
+    s.node=PAD+i
+    rock(s,c3,11+i*5,1,{-4.4,-5,5,4.8,i==0 and '234' or '124'},{5.6,-3.8,3.8,3.8})
+    -- A boulder at the elbow, one for the forearm, and the fist.
+    s.node=ARM+i limb(s,0,0,0,9,0,0,3.7,2.8,v,hot)
+    s.node=ARM+2+i ball(s,0,0,0,3.7,c3) egg(s,5.4,0,0,5.2,4.3,4.5,c)
+    s.node=ARM+4+i rock(s,c3,31+i*3,-1,{-9.8,-5,5.6,4.9},{-.4,-4,4.4,4})
+    s.node=LEG+i egg(s,2.8,0,0,5.8,4.2,4.4,c)
+    s.node=LEG+2+i limb(s,0,0,0,6.6,0,0,3.6,3.4,v,hot)
+    -- The front of a foot slopes up to the shin.
+    s.node=LEG+4+i rock(s,c,41+i*3,2,{-4.4,-4.6,6.8,4.6},{2.8,-2.4,1.4,2.6})
+  end
+  s.node=FACE
+  rock(s,c3,23,1,{-3.2,-3.6,4,3.2},{3.6,-3.2,3,3})
+  limb(s,3.7,-3.1,1,3.7,3.1,1,1.1,1.1,c2)
+  s.node=EYES
+  for d=-1,1,2 do dot(s,4.6,d*1.7,-.5,core,2.5,3,2) end
+  s.node=JAW
+  limb(s,2.4,-1.9,-1.2,2.4,1.9,-1.2,1.8,1.8,c2)
+  -- Moss grows on the old stones, and runes hold them together.
+  if o.moss then
+    local g,g2=o.moss,tone(o.moss,.82)
+    s.node=PAD egg(s,-.6,.4,5.4,4.4,4,1.6,g)
+    s.node=PAD+1 egg(s,-1.8,-.6,5.5,3,3.4,1.2,g2)
+    s.node=UPPER egg(s,-5.4,2.6,10.2,3.4,4.4,1.1,g)
+    s.node=FACE egg(s,-.8,.6,3.7,2.8,2.6,.9,g)
+    s.node=VEIN
+    for d=-1,1,2 do limb(s,7.9,d*3.8,-.7,6.8+.2*d,d*7,3,.5,.45,core,true) end
+    s.node=VEIN+1
+    limb(s,5.3,-1.8,-3,5.6,1.8,-7,.45,.45,core,true) limb(s,5.4,1.6,-3,5.4,-.4,-4.8,.4,.4,core,true)
+    s.node=VEIN+2
+    limb(s,5.6,-1.8,-6.8,5.4,1.6,-3,.45,.45,core,true)
+  end
+  if o.spike then
+    for i,q in ipairs{{0,0,3,-3,4,14,2.6},{0,2.4,2.6,1,8,10.5,2},{0,-2,2.6,-6,1,10,1.8},{1,-1,3,-4,-5,13,2.4},{1,2.2,2.6,2,-7,9,1.8}} do
+      s.node=PAD+q[1] limb(s,q[2],0,q[3],q[4],q[5],q[6],q[7],.3,i%2==1 and o.spike or tone(o.spike,.86))
+    end
+    s.node=UPPER limb(s,-5,2,8,-10,3,17,2.2,.3,o.spike) limb(s,-5,-3,8,-11,-5,14,1.9,.3,tone(o.spike,.86))
+    s.node=VEIN
+    for d=-1,1,2 do limb(s,7.9,d*3.6,-.7,6.6+.2*d,d*7.2,3.6,.5,.45,core,true) end
+    for i=0,1 do s.node=VEIN+1+i limb(s,5.5,2.2,-3.2,5.5,-1.6,-7.4,.55,.5,core,true) end
+  end
+  if o.flame then
+    s.node=VEIN
+    for d=-1,1,2 do limb(s,8,d*3.4,-.8,7.4+.15*d,d*5.2,1.4,.55,.5,core,true) limb(s,7.4+.15*d,d*5.2,1.4,6.4+.2*d,d*7.6,4.6,.5,.45,core,true) end
+    for i=0,1 do s.node=VEIN+1+i limb(s,5.6,-2.4,-7.4,5.2,1.8,-3,.55,.5,core,true) end
+    for i=0,4 do local y=(i-2)*4.4 bond(s,VEIN,-5+abs(i-2),y,7,FIRE+i,0,0,0,2.6,.4,i%2==0 and 0xff7a2a or 0xffc93c,true) end
+  end
+  -- A stone to throw, and small stones that a hard hit breaks off.
+  s.node=LUMP egg(s,0,0,0,7,6.6,6,c)
+  for i=0,2 do s.node=BIT+i ball(s,0,0,0,1.6-i*.15,i%2==0 and c or c3) end
+end,acts={'flinch','roar','heavy','sweep','stomp','throw','kneel','wake','look','knock'},idle={{'look',2.8},{'knock',2}},held=.8,joins={wake='kneel'},
+move=(function()
+  local punch={{-2,-1,-1,-.8,-.12,-.08,0,0,.1,-.05,.2,1,5,0,0,0,14,12,22,-8,-22,34},{4,1,-2.4,.7,.34,.06,3,-1,-.2,-.05,.6,0,5,0,0,0,-1,20,18,31,-1,19},{2,1,-2.4,.85,.34,.08,1.5,-1,-.2,0,.3,0,5,0,0,0,-2,20,16,21,11,11}}
+  local heavy={{-2,0,1.2,0,-.42,0,-1.5,1,0,-.1,.5,3,2,0,-2,0,-3,6.5,56,-3,-6.5,56},{5,0,-6,0,.95,0,5,-4,0,-.3,1,-1,2,0,-2,0,25,5.5,9,25,-5.5,9},{4.5,0,-6,0,.9,0,5,-4,0,-.2,.4,0,2,0,-2,0,25,5.5,8.6,25,-5.5,8.6}}
+  local sweep={{-1,-1,-2.5,-1.3,.15,-.05,0,0,.3,0,.2,0,3,0,-3,0,9,6,20,-24,-17,20},{1,0,-3,.1,.22,0,0,0,0,0,.7,0,3,0,-3,0,-2,19,18,28,-12,18},{1,1,-3,1.35,.2,.05,0,0,-.3,0,.3,0,3,0,-3,0,-14,8,20,14,25,17}}
+  local stomp={{-3,-4,1.4,.1,-.24,.2,-1,0,0,.35,.2,1,8,15,0,0,6,25,37,6,-25,31},{4,1,-5,-.1,.4,.03,1,-2,0,.1,.8,-1,5,0,0,0,9,23,12,9,-22,12},{3,1,-4.4,-.1,.34,.03,1,-2,0,.1,.3,-1,5,0,0,0,8,23,13,8,-22,13}}
+  local throw={{4,0,-7,0,1,0,5,-4,0,0,0,0,4,0,-3,0,21,7.5,8,21,-7.5,8},{-2,0,1,0,-.4,0,-1,1,0,-.1,.4,3,4,0,-3,0,-4,7.5,52,-4,-7.5,52},{6,0,-2,0,.6,0,4,-1,0,-.3,.8,0,4,0,-3,0,35,8,34,35,-8,34},{4,0,-3,0,.6,0,4,-2,0,-.2,.2,0,4,0,-3,0,28,9,15,28,-9,15}}
+  local flinch={-4,1,-1.5,-.35,-.4,-.1,-2,0,.2,.3,.7,2,0,0,0,0,15,3,39,-8,-22,18}
+  local gather={0,0,-3,0,.35,0,0,-1,0,.3,0,1,2,0,-2,0,13,7,20,13,-7,20}
+  local proud={1,0,1,0,-.5,0,1,1,0,-.4,1,2,2,0,-2,0,3,24,46,3,-24,46}
+  local heap={-1,0,-10.6,0,.8,0,3,-6,0,.3,0,-1,6,0,6,0,17,12,9,17,-12,9}
+  local push={3,0,-7,0,.8,0,3,-4,0,-.3,.3,2,6,0,6,0,20,11,9,20,-11,9}
+  local knock={1,0,-.6,0,.05,0,0,0,0,.35,.1,1,0,0,0,0}
+  return function(s,p)
+    local act,k,u,at,fall=p.act,p.k or 0,p.u or 0,max(.01,p.at or 1),p.fall
+    local wind,hit,follow=p.wind,p.hit,p.follow
+    local gait=p.pace*(1-fall)
+    local shake,glow,awake=0,1,1
+    -- The time of the small stones from 0 to 1, their place, and the power that throws them.
+    local loose,bx,by,bz,out,up=0,0,0,0,0,0
+    -- The parts come loose one after the other: the shoulders, the arms and the head. A dead golem lies in a wide heap.
+    local f1,f2,f3,wide=0,0,0,1
+    local lump=0
+    ffi.fill(F,104)
+    -- A blow takes the place of a small movement that goes away slowly.
+    if act=='look' or act=='knock' then k=k*(1-max(wind,hit,follow)) end
+    local n=1-k
+    blend(punch[1],wind*n) blend(punch[2],hit*n) blend(punch[3],follow*n)
+    if k>0 then
+      local odd=floor(u*63)%2*2-1
+      if act=='heavy' or act=='sweep' or act=='stomp' then
+        local rows=act=='heavy' and heavy or act=='sweep' and sweep or stomp
+        blend(rows[1],wind*k*strain(u,at)) blend(rows[2],hit*k) blend(rows[3],follow*k)
+        if act~='sweep' then
+          shake=odd*(follow*follow*.8+.6*wind*ease(u/at,.5,.9))
+          if u>at then loose=(u-at)/max(.05,1-at)*2 bx,by,bz,out,up=act=='heavy' and 25 or 9,act=='heavy' and 0 or 6,2,15,46 end
+        end
+      elseif act=='throw' then
+        local v=u/at
+        if v<1 then
+          local g=ease(v,.42,.8)
+          blend(throw[1],ease(v,0,.38)*(1-g)*k) blend(throw[2],g*(1-hit)*k)
+          if v>.3 then lump=min(1,(v-.3)*8) end
+        end
+        blend(throw[3],hit*k) blend(throw[4],follow*k)
+        if v>.4 then loose=(v-.4)*1.4 bx,by,bz,out,up=20,0,4,9,20 end
+      elseif act=='flinch' then
+        blend(flinch,k) loose,bx,by,bz,out,up=u,3,0,34,14,10
+      elseif act=='roar' then
+        local g,q,since=roar(gather,proud,k,u,at)
+        shake,glow=odd*q*.5,1+.7*g
+        if since>0 then loose,bx,by,bz,out,up=since*1.7,0,0,34,17,6 end
+      elseif act=='kneel' then
+        blend(heap,k) f1,f2,f3,wide=k,ease(k,0,.7),ease(k,.2,1),0
+        glow,awake=1-k,k<.5 and 1 or 0
+      elseif act=='wake' then
+        local g,h=ease(u,.16,.5),ease(u,.5,.9)
+        blend(heap,k*(1-g)) blend(push,k*g*(1-h))
+        f1,f2,f3,wide=1-g,1-ease(u,.22,.52),1-ease(u,.46,.74),0
+        shake,glow,awake=u<.25 and odd*.4 or 0,ease(u,.1,.5)+.8*sin(pi*ease(u,.6,1)),u>.7 and 1 or 0
+        if u>.2 then loose=(u-.2)*1.6 bx,by,bz,out,up=4,0,14,16,24 end
+      elseif act=='look' then F[9]=k*.75*sin(TAU*u) F[4]=F[4]+k*.2*sin(TAU*u-.5) F[10]=F[10]-.1*k
+      elseif act=='knock' then
+        -- The fists meet two times before the chest.
+        local g=k*sin(pi*u)^.5
+        local b=max(0,sin(TAU*2.5*u))
+        blend(knock,g)
+        F[0]=F[0]+g
+        for i=0,1 do local j,d=17+i*3,1-2*i F[j]=F[j]+16*g F[j+1]=F[j+1]+d*(4.6+9*b)*g F[j+2]=F[j+2]+27*g end
+        shake=u>.3 and u<.8 and b<.1 and odd*.4*k or 0
+        if u>.4 then loose,bx,by,bz,out,up=(u-.4)*1.6,16,0,20,9,8 end
+      end
+    end
+    if fall>0 then
+      blend(heap,fall)
+      f1,f2,f3=max(f1,fall),max(f2,ease(fall,0,.8)),max(f3,ease(fall,.15,1))
+      glow,awake=glow*max(0,1-1.1*fall),fall<.4 and awake or 0
+    end
+    steps(3.2)
+    local a=TAU*p.step
+    local c,q=cos(a),sin(a)
+    local left,right=around(p)
+    -- The body sinks when a foot lands, and the shoulders follow a moment later.
+    local w=2*p.step
+    w=w-floor(w)
+    local sink=(w<.15 and w/.15 or max(0,1-(w-.15)*2.2))*gait
+    local late=max(0,1-abs(w-.3)*3.4)*gait
+    local breath=sin(TAU*p.time)*(1-gait)*n*(1-fall)
+    local hx,hy,hz=F[1],F[2]+2*sin(a-.3)*gait,15.6-.6*gait-1.8*sink+F[3]+shake*.6
+    local yaw,pitch,roll=.2*c*gait+F[4],.26+.05*gait+F[5]+shake*.03,-.06*q*gait+F[6]
+    joint(BASE,ROOT,hx,hy,hz,-.16*c*gait+.3*F[4],.35*F[5],.05*q*gait)
+    local lean=.1+.42*(pitch-.26)
+    torso(hx+1.5+14*sin(lean)+F[7],hy*.7,hz+14*cos(lean)+F[8]+.35*breath,yaw,pitch,roll)
+    joint(FACE,UPPER,7.4,0,8.6+.3*F[12],F[9]-.75*yaw,F[10]-.75*pitch+.08,-roll*.5)
+    drop(FACE,f3,20+3*wide,-1-5*wide,3.4,-.25-.6*wide,-.05,.08+.3*wide,6)
+    joint(JAW,FACE,0,0,-.7*F[11],0,.6*F[11],0)
+    spot(EYES,FACE,0,0,0) Z[EYES]=awake
+    spot(GIRTH,BASE,0,0,0) spot(GIRTH+1,UPPER,0,0,0) Z[GIRTH],Z[GIRTH+1]=min(1,.2+glow),min(1,.2+glow)
+    spot(CORE,UPPER,7.2,0,-1.9) Z[CORE]=glow*(1+.1*breath)
+    spot(VEIN,UPPER,0,0,0) Z[VEIN]=glow*(1+.12*breath)
+    for i=0,1 do
+      local d=1-2*i
+      local sx,sy,sz=from(0,d*13.4,3+F[12]-.8*late)
+      local x,y,h=sx+5-d*cos(a-.45)*6*gait,sy+d*2.4,max(13.4,sz-18.3)-.6*late
+      local g,j=F[0],17+i*3
+      x,y,h=x*(1-g)+F[j],y*(1-g)+F[j+1],h*(1-g)+F[j+2]
+      local over=max(0,min(1,(h-sz+6)/22))
+      joint(PAD+i,UPPER,0,d*13,4+F[12]-.9*late+.3*breath-1.4*f1,0,.12*f1,d*(.4*over-.14*f1))
+      reach(ARM+i,sx,sy,sz,x,y,h,9.5,9.5,-.6+over,d*.8,-.2)
+      Z[ARM+i]=max(0,1-1.5*f2)
+      -- A forearm keeps its fist.
+      drop(ARM+2+i,f2,5-8*wide*i,d*(19-wide),4.2,d*(-.35+1.3*wide)+.5*i*wide,.02,0,3)
+      joint(ARM+4+i,ARM+2+i,9.5,0,0,0,-pi/2,0)
+      spot(VEIN+1+i,ARM+4+i,0,0,0) Z[VEIN+1+i]=glow
+      local v=p.step+i*.5
+      local way=i==0 and left or right
+      local fx,lift=stride(v,way,1.5-4*i,gait)
+      fx,lift=fx+F[13+2*i],lift+F[14+2*i]
+      local fy=d*(6.2+.35*F[14+2*i])
+      reach(LEG+i,hx,hy+d*4.6,hz-1,fx,fy,4.4+lift,7.8,7.8,1,d*.25,.3)
+      Z[LEG+2+i]=min(1,.3+glow)
+      joint(LEG+4+i,ROOT,fx,fy,4.4+lift,d*.14,curve(tread.p,v)*way*gait-.03*F[14+2*i],0)
+    end
+    -- The stone lies between the fists on the ground, and on top of them above the head.
+    spot(LUMP,ROOT,(F[17]+F[20])*.5+2,0,(F[19]+F[22])*.5+9*ease(F[19],14,34)) Z[LUMP]=lump*min(1,3*k)
+    for i=0,2 do
+      local t=loose*(1+i*.12)
+      local r,g=i*2.4+.6,out*t*(.6+.15*i)
+      local h=bz+up*t-(bz+up)*t*t
+      spot(BIT+i,ROOT,bx+cos(r)*g,by+sin(r)*g,max(1,h)) Z[BIT+i]=t>.02 and t<.98 and min(1,3*k) or 0
+    end
+    if s.o.flame then
+      local t=p.time
+      for i=0,4 do
+        point(FIRE+i,UPPER,-8-4*gait+sin(TAU*(t+i*.3)),(i-2)*4.6,14+sin(TAU*(t*2+i*.37))*1.8-abs(i-2)*1.2+3*max(0,glow-1))
+      end
+    end
+  end
+end)()}
+-- Leaves lie on a ball of leaves like the shingles of a roof, and their tips stand off. way is the free side of the ball, and
+-- wide is the angle to each side of it that has leaves.
+local function leaves(s,n,seed,way,wide,x,y,z,rx,ry,rz,...)
+  local colors={...}
+  for i=0,n-1 do
+    local t=.5+1.35*((i*.618034+seed*.37)%1)
+    local a=way+(((i+.5)/n)*2-1)*wide
+    local function at(t,a,k) return {x+rx*k*sin(t)*cos(a),y+ry*k*sin(t)*sin(a),z+rz*k*cos(t)} end
+    local w=.34/max(.45,sin(t))
+    tri(s,at(t-.2,a-w,1),at(t-.2,a+w,1),at(t+.5,a+(chance(i,seed)-.5)*.5,1.24),colors[i%#colors+1],.4)
+  end
+end
+-- The options of a treant: c the bark, leaf leaf2 leaf3 the crown, beard, eye, and k the size. With bare the tree is sick, so it
+-- has boughs with thorns and only the last leaves.
+M.treant={build=function(s,o)
+  local m=s.m
+  m.size,m.tread,m.leg=o.k or 1,TREAD,2
+  local c=o.c or 0x6b4a2e
+  local c2,c3=tone(c,.76),tone(c,1.16)
+  local l=o.leaf or 0x55833a
+  local l2,l3=o.leaf2 or tone(l,.8),o.leaf3 or tone(l,1.22)
+  local eye,moss=o.eye or 0xffd34a,o.beard or 0x86a04a
+  -- The trunk: long ridges of bark that turn around a dark core.
+  bond(s,BASE,0,0,-1,UPPER,0,0,2,6.4,6.6,c2)
+  for i=0,6 do
+    local a=i*TAU/7+.35
+    bond(s,BASE,cos(a)*5.2,sin(a)*5.8,-2,UPPER,cos(a+.5)*4.6,sin(a+.5)*5.6,5+chance(i,5)*3,2.3+.5*chance(i,2),2.2,i%3==1 and c3 or i%2==0 and c or tone(c,.88))
+  end
+  s.node=UPPER
+  egg(s,-.6,0,6,5.6,7.4,5,c)
+  -- The face. It has its own node, because it goes back into the bark when the treant sleeps.
+  s.node=FACE
+  for d=-1,1,2 do
+    egg(s,6.2,d*2.9,2.2,1.4,2,1.7,0x1c1018)
+    limb(s,7.3,d*.7,3.4,5.2,d*5.4,6.4,1.5,1.2,c3)
+  end
+  limb(s,6.4,0,3,9.4,0,-.4,1.5,1.7,c3)
+  limb(s,6.7,-3.6,-2.6,6.7,3.6,-2.6,1.2,1.2,c)
+  s.node=EYES
+  for d=-1,1,2 do dot(s,7.5,d*2.8,2,eye,3,3,2) end
+  s.node=CORE
+  egg(s,6,0,-4.2,1.6,3.4,2.2,0x1c1018)
+  for i=-1,1 do tri(s,{7.4,i*2-.9,-3},{7.4,i*2+.9,-3},{7.6,i*2,-5.4},0xd8c08a,1) end
+  s.node=JAW
+  limb(s,6.6,-3.4,-5.2,6.6,3.4,-5.2,1.5,1.5,c)
+  for i=-2,2 do limb(s,7.4,i*1.6,-5.8,8.4-abs(i)*.7,i*1.9,-12.6+abs(i)*2,1.4,.4,i%2==0 and moss or tone(moss,.8)) end
+  for i=0,1 do
+    local d=1-2*i
+    -- A leg stands on five roots.
+    s.node=LEG+i limb(s,0,0,0,8,0,0,4.6,3.9,c) limb(s,1,d*2,1.4,8,d*1.4,2,2.9,2,c3)
+    s.node=LEG+2+i limb(s,0,0,0,8,0,0,3.7,3.3,c2) limb(s,.5,d*1.6,1.6,7.4,d*1.2,1.8,1.7,1.4,c)
+    s.node=LEG+4+i
+    for k,q in ipairs{{8,-1,1.9},{5.4,5,1.7},{4.6,-5.4,1.7},{-5.6,d*1.4,1.6}} do limb(s,0,0,0,q[1],q[2],-3,q[3],.5,k%2==0 and c2 or c) end
+    -- A branch for an arm, with a knot at the elbow, a twig and four fingers.
+    s.node=PAD+i egg(s,0,0,0,4.4,4.2,4.6,c3)
+    s.node=ARM+i limb(s,0,0,0,10.5,0,0,3.3,2.5,c)
+    s.node=ARM+2+i ball(s,0,0,0,3.1,c3) limb(s,0,0,0,10.5,0,0,2.4,3,c2) limb(s,4,0,1.4,6.6,d*3.4,6,1,.4,c)
+    s.node=ARM+4+i
+    for k=-1,1 do limb(s,0,k*1.5,.3,6.2-abs(k)*.8,k*2.9,-.5,1.3,.4,k==0 and c or c3) end
+    limb(s,-.6,-d*1.6,-.6,3.6,-d*3.8,-1.8,1.2,.4,c)
+  end
+  if o.bare then
+    -- The crown of a sick tree: bare boughs with thorns, and the last leaves at their ends.
+    for i,q in ipairs{{0,-1,2,7,-3,6,17},{1,0,5,6,3,16,12},{2,1,-5,6,0,-15,14},{3,-4,0,6,-13,-4,12},{0,3,-1,8,7,-5,15},{1,-3,4,6,-9,12,15}} do
+      local n,x,y,z=CROWN+q[1],q[5],q[6],q[7]
+      s.node=n
+      -- A bough goes up, then it bends out.
+      local mx,my,mz=q[2]+(x-q[2])*.35,q[3]+(y-q[3])*.35,z*.55
+      bond(s,UPPER,q[2],q[3],q[4],n,mx,my,mz,2.4,1.6,c) limb(s,mx,my,mz,x,y,z,1.6,.4,c)
+      limb(s,mx,my,mz,mx-(y-my)*.35,my+(x-mx)*.35,mz+8,1.1,.2,c3)
+      limb(s,(mx+x)/2,(my+y)/2,(mz+z)/2,(mx+x)/2+(chance(i,3)-.5)*4,(my+y)/2+(chance(i,4)-.5)*4,(mz+z)/2+5.4,.9,.2,c2)
+      for k=0,5 do
+        local a,h=k*2.39996+i,.9-k*.34
+        local dx,dy=cos(a)*sqrt(1-h*h),sin(a)*sqrt(1-h*h)
+        local g=4.4+2*chance(i*7+k,3)
+        tri(s,{x-dy*1.5,y+dx*1.5,z+.6},{x+dy*1.5,y-dx*1.5,z-.6},{x+dx*g,y+dy*g,z+h*g-.8},k%3==0 and l3 or k%3==1 and l or l2)
+      end
+    end
+  else
+    -- The crown: balls of leaves on four nodes that follow the trunk late.
+    for i,q in ipairs{{0,0,0,9,9.6,11,7,6,pi,1.5},{1,1,9.6,5.6,7,7,5.6,8,1.4,1.65},{2,-.4,-10,7,7.4,7,5.6,8,-1.5,1.65},{3,6.6,.6,7.4,6,7.6,5,8,0,1.65},{1,-6.4,5.4,5,6,6.4,5.2,7,2.6,1.65},{2,-6.8,-5,6.6,6,6.4,5.2,6,-2.7,1.65},{0,-.8,1,14.2,6.6,7.6,4.6,13,.3,pi}} do
+      s.node=CROWN+q[1]
+      local a,b=i%3==0 and l3 or i%2==0 and l or l2,i%2==0 and l2 or l
+      egg(s,q[2],q[3],q[4],q[5],q[6],q[7],a)
+      leaves(s,q[8],i*1.7,q[9],q[10],q[2],q[3],q[4],q[5],q[6],q[7],b,l3,a)
+    end
+    for i,q in ipairs{{1,0,3.6,8,1,9,5},{2,0,-4,8,0,-9,6},{3,2.4,0,9,5,1,6}} do bond(s,UPPER,q[2],q[3],q[4],CROWN+q[1],q[5],q[6],q[7],2.5,1.8,c) end
+  end
+  -- Leaves that fall, and roots that come out of the ground.
+  for i=0,5 do s.node=BIT+i limb(s,-1.3,0,0,2.9,0,0,1.35,.15,i%2==0 and l or l3) end
+  for i=0,2 do s.node=ROOTS+i limb(s,0,0,-1,2.4,0,8,2.6,1.9,c2) limb(s,2.4,0,8,-2,1,16.5,1.9,.2,c3) end
+end,acts={'flinch','roar','heavy','sweep','stomp','root','raise','sleep','wake','look','rustle'},idle={{'look',3},{'rustle',1.4},{'rustle',1.4}},held=.9,joins={wake='sleep'},
+move=(function()
+  local rake={{-2,-1,-.5,-.75,-.1,-.1,0,0,.2,-.15,.3,1,5,0,0,0,13,13,20,-7,-21,42},{4,1,-2,.65,.3,.06,2,-1,-.2,.2,.7,0,5,0,0,0,-2,17,20,27,1,19},{2,1,-2,.9,.28,.08,1,-1,-.3,.25,.3,0,5,0,0,0,-3,16,18,17,14,13}}
+  local blows={
+    heavy={{-3,0,1.4,0,-.38,0,-1,1,0,-.3,.6,3,3,0,-3,0,1,8,56,1,-8,56},{6,0,-6,0,.85,0,4,-4,0,.4,1,-1,3,0,-3,0,28,6,5,28,-6,5},{5,0,-6,0,.8,0,4,-4,0,.3,.3,0,3,0,-3,0,27,7,5,27,-7,5}},
+    sweep={{-1,-1,-2.5,-1.25,.1,-.05,0,0,.3,0,.3,0,3,0,-3,0,9,11,22,-22,-16,26},{1,0,-3,.15,.2,0,0,0,0,0,.8,0,3,0,-3,0,-3,17,20,34,-12,15},{1,1,-3,1.3,.2,.05,0,0,-.3,0,.3,0,3,0,-3,0,-13,8,22,16,30,16}},
+    stomp={{-3,-4,1.4,.1,-.2,.2,-1,0,0,.1,.3,1,8,14,0,0,4,22,42,4,-22,36},{4,1,-5,-.1,.4,.03,1,-2,0,.3,.8,-1,5,0,0,0,9,21,15,9,-20,15},{3,1,-4.4,-.1,.34,.03,1,-2,0,.2,.3,-1,5,0,0,0,8,21,16,8,-20,16}},
+    root={{-2,0,1,.2,-.25,.05,0,0,0,-.1,.3,2,4,0,-4,0,10,14,22,6,-9,56},{6,-2,-7,.35,.75,-.1,4,-3,0,.3,.7,0,4,0,-4,0,8,17,14,25,-7,2.6},{6,-2,-7,.35,.72,-.1,4,-3,0,.2,.2,0,4,0,-4,0,8,17,14,25,-7,2.6}},
+    raise={{1,0,-4,0,.4,0,1,-1,0,.2,.1,1,0,0,0,0,15,12,9,15,-12,9},{-1,0,1.4,0,-.25,0,0,1,0,-.25,.8,2,0,0,0,0,4,18,51,4,-18,51},{-1,0,1,0,-.2,0,0,1,0,-.1,.5,2,0,0,0,0,5,18,50,5,-18,50}}}
+  local flinch={-4,1,-1,-.3,-.35,-.08,-1,0,.2,-.35,.7,2,0,0,0,0,13,5,43,-6,-21,24}
+  local gather={1,0,-2.5,0,.35,0,0,-1,0,.2,0,1,2,0,-2,0,15,8,20,15,-8,20}
+  local proud={0,0,1,0,-.35,0,0,1,0,-.2,1,2,2,0,-2,0,3,24,41,3,-24,41}
+  local tree={0,0,3.7,0,-.12,0,0,0,0,0,0,0,-1.5,0,2.5,0,-6,6,51,-6,-6,51}
+  local push={2,0,-3,0,.3,0,1,-1,0,.2,1,1,0,0,0,0,15,16,16,15,-16,16}
+  local dead={0,0,1.4,.1,-.12,0,0,0,0,0,.7,0,-1.5,0,2.5,0,-5,21,36,-6,-18,24}
+  return function(s,p)
+    local act,k,u,at,fall=p.act,p.k or 0,p.u or 0,max(.01,p.at or 1),p.fall
+    local wind,hit,follow=p.wind,p.hit,p.follow
+    local gait=p.pace*(1-fall)
+    -- quake moves the crown to and fro, and the trunk a little. shed is the time of the leaves that fall, from 0 to 1.
+    -- grow is the length of the right arm. hide moves the face back into the bark.
+    local quake,shed,grow,awake,still,sprout,hide=0,0,1,1,0,0,0
+    -- A blow takes the place of a small movement that goes away slowly.
+    if act=='look' or act=='rustle' then k=k*(1-max(wind,hit,follow)) end
+    local n=1-k
+    ffi.fill(F,104)
+    blend(rake[1],wind*n) blend(rake[2],hit*n) blend(rake[3],follow*n)
+    if k>0 then
+      local odd=floor(u*63)%2*2-1
+      local rows=blows[act]
+      if rows then
+        blend(rows[1],wind*k*strain(u,at)) blend(rows[2],hit*k) blend(rows[3],follow*k)
+        if act=='sweep' then grow=1+.45*k*max(.6*wind,hit,follow)
+        elseif act=='root' then
+          grow=1+.25*k*max(hit,follow)
+          sprout=ease(u,at,at+.12)*(1-ease(u,.86,1))*k
+        end
+        quake=odd*k*(act=='raise' and max(hit,follow) or follow*follow)
+        if u>at then shed=(u-at)/max(.05,1-at) end
+      elseif act=='flinch' then blend(flinch,k) quake,shed=odd*k*.7,u*.5
+      elseif act=='roar' then
+        local _,q,since=roar(gather,proud,k,u,at)
+        quake,shed=odd*q*1.3,max(0,since)*1.2
+      elseif act=='sleep' then blend(tree,k) still,awake,hide=k,k<.5 and 1 or 0,ease(k,.4,1)
+      elseif act=='wake' then
+        -- The face comes out of the bark first. Then the arms come down, and one foot after the other leaves the ground.
+        local g,h=ease(u,.34,.62),ease(u,.7,.98)
+        blend(tree,k*(1-g)) blend(push,k*g*(1-h))
+        still,awake,hide=1-g,u>.14 and 1 or 0,1-ease(u,.04,.26)
+        quake=u>.2 and u<.7 and odd*k or 0
+        shed=max(0,u-.24)*1.4
+      elseif act=='look' then F[4]=F[4]+k*.42*sin(TAU*u) F[9]=F[9]-k*.25*sin(TAU*u-.7) F[11]=.3*k*max(0,sin(TAU*u*1.5))
+      elseif act=='rustle' then quake,shed=odd*k*sin(pi*u)*.8,u F[12]=k*sin(pi*u) end
+    end
+    if fall>0 then blend(dead,fall) awake=fall<.5 and awake or 0 end
+    steps(3)
+    -- The feet of a tree stand close together. From here, F[23] and F[24] say how close.
+    if act~='sleep' then F[23],F[24]=0,0 end
+    -- The arms of a tree without leaves are two more boughs.
+    if s.o.bare then F[18],F[21]=F[18]+8*still,F[21]-8*still end
+    if act=='wake' then
+      for i=0,1 do
+        local g=ease(u,.3+.17*i,.5+.17*i)
+        F[13+2*i],F[14+2*i],F[23+i]=(4*i-1.5)*(1-g)*k,6*sin(pi*g)*k,(1-g)*k
+      end
+    end
+    -- A leaf swings from side to side while it falls. The ground is the place of the root before the body falls.
+    for i=0,5 do
+      local t=fall>.7 and (fall-.7)/.3 or shed*(1+.15*(i%3))-.06*i
+      local n=BIT+i
+      if t<=0 or t>=1 and fall==0 or i>3 and act=='rustle' then Z[n]=0
+      else
+        local r,b=9+i%3*4,i*2.4+.5
+        local x,y,z=cos(b)*r,sin(b)*r,46-44*t+3*sin(t*9+i)
+        if fall>0 then x,y,z=x*1.3-24,y*1.4,max(.4,(1-t)*(16+i*3)) else x,y=x+5*sin(t*8+i),y+4*cos(t*7+i*2) end
+        joint(n,ROOT,x,y,z,b+t*4,fall>0 and .1 or sin(t*9+i)*.9,fall>0 and .15 or cos(t*8+i)*.8) Z[n]=fall>0 and 1 or min(1,3*k)
+      end
+    end
+    -- The dead tree falls on its back.
+    if fall>0 then joint(ROOT,ROOT,25*fall,0,7*fall,0,-pi/2*fall,0) end
+    local a=TAU*p.step
+    local c,q=cos(a),sin(a)
+    local left,right=around(p)
+    local w=2*p.step
+    w=w-floor(w)
+    local sink=(w<.15 and w/.15 or max(0,1-(w-.15)*2.2))*gait
+    local late=max(0,1-abs(w-.3)*3.4)*gait
+    local sway=(1-gait)*(1-still)*(1-fall)
+    local breath=sin(TAU*p.time)
+    -- The trunk is stiff, so the whole body leans from foot to foot.
+    local hx,hy,hz=F[1],F[2]+2.2*sin(a-.3)*gait,16.4-.4*gait-1.5*sink+F[3]+.3*quake
+    local yaw,pitch,roll=.18*c*gait+F[4],.12+.05*gait+F[5]+.012*quake,-.09*sin(a-.3)*gait+F[6]+.012*breath*sway
+    joint(BASE,ROOT,hx,hy,hz,-.16*c*gait+.3*F[4],.3*F[5],.5*roll)
+    torso(hx+13*sin(pitch*.5)+F[7],hy+.4*sin(a-.8)*gait,hz+13*cos(pitch*.5)+F[8]+.3*breath*sway,yaw,pitch,roll)
+    local mouth=F[11]
+    spot(FACE,UPPER,-2.9*hide,0,0)
+    spot(EYES,FACE,0,0,0) Z[EYES]=awake
+    spot(CORE,FACE,0,0,-1.8*mouth+1.6) stretch(CORE,1,1,.35+.9*mouth) Z[CORE]=hide<.6 and 1 or 0
+    joint(JAW,UPPER,-1.3*hide,0,1.8-4.6*mouth,0,.12*mouth,0)
+    -- The crown follows the trunk late. On the ground it bends up behind the head, so its leaves show and not its lower side.
+    local lie=s.o.bare and 0 or fall
+    local cw,cp,cr=F[9]-.1*c*gait,F[10]-.3*hit+.12*follow+.05*sin(2*a-1)*gait-.06*late,.1*sin(a-1.3)*gait
+    for i=0,3 do
+      local e=p.time+i*.27
+      joint(CROWN+i,UPPER,-2-2*still+4*fall-9*lie,0,10-2.6*still-.6*late+.4*sin(TAU*e)*sway+9*lie,cw+quake*.05*(i%2*2-1),cp+.025*sin(TAU*e)*(1-fall)+1.4*lie,cr+.02*sin(TAU*e-1)*(1-fall)+quake*.07)
+      stretch(CROWN+i,1+.12*still-.2*fall,1+.14*still+.06*fall,1-.06*fall)
+    end
+    for i=0,1 do
+      local d=1-2*i
+      local sx,sy,sz=from(0,d*7.8,5+F[12]-.8*late)
+      local x,y,h=sx+6-d*cos(a-.45)*6.5*gait+.4*sin(TAU*p.time+i*2)*sway,sy+d*6.4,max(13,sz-17.6)-.5*late
+      local g,j=F[0],17+i*3
+      x,y,h=x*(1-g)+F[j],y*(1-g)+F[j+1],h*(1-g)+F[j+2]
+      local over=max(0,min(1,(h-sz+6)/22))
+      spot(PAD+i,UPPER,0,d*7.4,5.4+F[12]-.8*late)
+      local l=i==1 and grow or 1
+      -- The elbows of a sleeping tree hide in the leaves too.
+      reach(ARM+i,sx,sy,sz,x,y,h,10.5*l,10.5*l,-.6+over*(1-still),d*.8,-.2)
+      if l~=1 then stretch(ARM+i,l,1,1) stretch(ARM+2+i,l,1,1) end
+      -- The fingers open in a roar and close around a blow. Under the ground they do not show.
+      joint(ARM+4+i,ARM+2+i,10.5,0,0,0,.25-.5*F[11]*(1-hit)+.3*wind,0)
+      -- The hands of a sleeping tree hide in the leaves.
+      Z[ARM+4+i]=(i==1 and act=='root' and max(hit,follow)>.5 or still>.6 and not s.o.bare) and 0 or 1
+      local v=p.step+i*.5
+      local way=.9*(i==0 and left or right)
+      local fx,lift=stride(v,way,1.5-4*i,gait)
+      fx,lift=fx+F[13+2*i],lift+F[14+2*i]
+      local fy=d*(6.6-3.4*F[23+i]+.35*F[14+2*i])
+      reach(LEG+i,hx,hy+d*4,hz-1,fx,fy,3.4+lift,8,8,1,d*.25,0)
+      joint(LEG+4+i,ROOT,fx,fy,3.4+lift,d*(.2+.3*still),curve(tread.p,v)*way*gait-.03*F[14+2*i]+.5*fall,0)
+    end
+    for i=0,2 do
+      local e=min(1,max(0,sprout*1.5-.25*i))
+      Z[ROOTS+i]=e
+      if e>0 then joint(ROOTS+i,ROOT,27+i%2*7,-15+i*8,0,i*2.4+.6,.2,.12*i) stretch(ROOTS+i,e,e,e*(1.08-.16*(i%2))) end
+    end
+  end
+end)()}
+end
+
 -- A dragon with a long neck and two wings.
 local COIL,THROAT,SAIL=20,28,36
 M.dragon={build=function(s,o)
@@ -1258,6 +2054,8 @@ function M.look(kind,o)
   s.flap=m.flap or 1.7/math.sqrt(s.size)
   s.acts=movements(kind,mount and body)
   s.idle=not mount and (m.idle or M[kind].idle) or nil
+  -- A pose that stays takes held seconds, for one look or for the whole plan.
+  s.held,s.joins=m.held or M[kind].held,M[kind].joins
   s.shapes=s.count+(s.mount and s.mount.count or 0)
   return s
 end

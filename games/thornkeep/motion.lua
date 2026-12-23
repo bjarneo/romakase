@@ -80,7 +80,7 @@ local function span(run)
   return spans[g]+(spans[g+1]-spans[g])*(run-g)
 end
 -- The packs add rows for their body plans here: the length of one step cycle in pixels and the most cycles in one second.
-local others={slime={20,2.6},spider={12.4,4.5},serpent={18.5,3.5},bird={7.3,4},golem={22.5,1.8},treant={9,1.5}}
+local others={slime={20,2.6},spider={12.4,4.5},serpent={18.5,3.5},bird={7.3,4},golem={38,1.6},treant={34.2,1.6},ghost={36,3}}
 -- Return the ground that one stride covers at a speed in pixels per second, and the gait for that speed.
 -- gait is the present one, so an animal does not change to and fro at the limit.
 function M.stride(look,v,gait)
@@ -101,7 +101,7 @@ end
 -- The moments of a stride when a foot meets the ground.
 local beats={person={0,.5},[0]={0,.25,.5,.75},{0,.5},{0,.13,.5}}
 -- Cycles of the slow clock in one second.
-local clocks={human=.3,beast=.33,slime=.9,spider=.5,serpent=.55,bat=4.6,bird=.3,ghost=.55,golem=.35,treant=.3,dragon=.8,wisp=.7}
+local clocks={human=.3,beast=.33,slime=.9,spider=.5,serpent=.55,bat=4.6,bird=.3,ghost=1.6,golem=.35,treant=.3,dragon=.8,wisp=.7}
 M.others,M.clocks=others,clocks
 require('more').each('motion',M)
 
@@ -115,6 +115,8 @@ local function movement(a,e,look,dt)
     if (e.pose or 0)>0 and e.poseId then name,len=e.poseId,e.poseT t=len-e.pose else name=e.hold end
   end
   local n=name and look.acts[name]
+  -- A movement of the rules ends a small movement, so the plan gets the moment of its blow.
+  if n then a.idle,a.still=nil,0 end
   if not n and look.idle then
     -- A figure at rest makes a small movement from time to time.
     if a.pace>0 or a.t or a.air>0 or e.body or e.target or e.wind then a.idle,a.still=nil,0
@@ -128,14 +130,22 @@ local function movement(a,e,look,dt)
       if a.idle then n,t,len=look.acts[a.idle[1]],a.still,a.idle[2] end
     end
   end
+  -- A figure that comes into view in a pose that stays shows this pose at once.
+  if n and not t and dt==0 and a.k<=0 then a.act,a.k=n,1 end
+  -- A movement can start in the pose that it follows, such as wake after sleep. Its weight stays.
+  if n and n~=a.act and a.act and look.joins and look.joins[look.acts[n]]==look.acts[a.act] then a.act,a.u=n,0 end
+  local held=look.held or HELD
   if n~=a.act then
-    -- The last movement fades before the next one shows.
-    a.k=a.k-dt*(n and 16 or 8)
+    -- The last movement fades before the next one shows. A body with its own time for a pose leaves the pose as slowly.
+    a.k=a.k-dt*(n and 16 or a.kept and look.held and not e.body and 1/held or 8)
     if a.k<=0 then a.act,a.k,a.u=n,0,0 end
   end
   if n and n==a.act then
-    a.u=t and min(1,t/len) or 1
-    a.k=max(0,min(1,a.k+dt/(t and RISE or HELD),t and (len-t)/SINK or 1))
+    -- A plan can tell a movement with an end from a pose that stays, because only the pose reaches 1.
+    a.u,a.kept=t and min(.99,t/len) or 1,not t
+    a.k=max(0,min(1,a.k+dt/(t and RISE or held),t and (len-t)/SINK or 1))
+    -- The plan needs the moment of the blow for a movement with more than one part, such as a throw.
+    a.pose.at=t and not a.idle and e.poseAt and min(1,e.poseAt/len) or 1
   end
 end
 
