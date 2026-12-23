@@ -148,6 +148,29 @@ function patterns.silk(x,y)
   local ring=abs(fract(far*7)-.5)/7
   return max(line(e,.03),line((.5-ray)*d*.78,.022),line(ring,.017)*.75),.25+.4*cloud(x,y,6),one(floor(x*42)+13,floor(y*42)+13)>.99 and 1 or 0
 end
+-- Wind: streaks that run forward. Each one gets thin at its end, and every second one ends in a curl.
+function patterns.wind(x,y)
+  local l,b=0,0
+  for k=0,8 do
+    local s,n=one(k+3,5),one(k+7,11)
+    local u=fract(x-s)
+    local long=.42+.3*n
+    local c=(k+.5)/9+.018*sin(2*pi*(x+n))
+    local d=y-c d=abs(d-floor(d+.5))
+    if u<long then
+      local w=.02*sin(pi*min(1,u/long*(k%2==0 and .62 or .97)+.03))
+      l=max(l,line(d,w))
+      b=max(b,(1-smooth(0,.05,d))*u/long)
+    end
+    if k%2==0 then
+      local p,q=u-long,y-c-.036 q=q-floor(q+.5)
+      if p>.5 then p=p-1 end
+      local a=atan2(q,p)
+      if p>-.006 or q>0 then l=max(l,line(abs(sqrt(p*p+q*q)-.036+.006*max(0,a)),.013)) end
+    end
+  end
+  return l,.18+.5*b+.2*cloud(x,y,5),one(floor(x*40)+17,floor(y*40)+17)>.988 and 1 or 0
+end
 -- Red holds the lines, green the body and blue the points. Alpha holds the order in which a trace fades.
 for k,name in ipairs(Sheet.kinds) do
   local fn=assert(patterns[name],name)

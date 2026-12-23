@@ -25,6 +25,7 @@ kind('holy',{250,184,52},{255,253,226},{255,234,164},'spell',{hit={magic=true,ho
 kind('water',{12,140,160},{198,255,246},{96,226,232},'splash',{hit={magic=true,push=1.2},shake=.12,move={.14,0,0,.2},life=1.3,shape='splash',many=.6,up=.46})
 kind('blood',{172,12,32},{255,156,144},{255,84,84},'hit',{hit={leech=.5},shake=.1,move={0,0,0,.5},life=2,shape='splash',many=.34,up=.44})
 kind('silk',{146,146,176},{255,255,255},{214,214,236},'swing',{hit={magic=true,slow=3},shake=.02,move={0,0,0,0},life=2,firm=true,many=0,up=0})
+kind('wind',{104,132,150},{244,250,252},{186,208,220},'swing',{hit={push=1.6},shake=.1,move={.62,0,0,0},life=.6,many=0,up=0})
 
 -- Forms ------------------------------------------------------------------------
 -- A circle has the radius r. A ring also has the inner radius r0, and the ground inside it is safe.

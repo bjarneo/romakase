@@ -90,7 +90,9 @@ return function(kit)
     check('shapes of '..name,n>0 and n<=20,n)
     icon(name,32) icon(name,48)
     check('pose with '..name,sound(models.look('human',{skin=0xf0c8a4,shirt=0x9a6a3c,shield=0x24508a,board=name}),rest(),1))
-    check('the marks of '..name,count(arms.board,{board=name,wards=2})==n+2 and count(arms.board,{board=name,wards=7})==n+3)
+    -- A torch has a flame in the place of the marks.
+    if arms.shields[name].torch then check('a cold '..name,count(arms.board,{board=name,out=true})==n-3)
+    else check('the marks of '..name,count(arms.board,{board=name,wards=2})==n+2 and count(arms.board,{board=name,wards=7})==n+3) end
   end
   -- The slow clock starts again at 4 and the stride at 1. A shape that moves by itself must not jump then.
   do

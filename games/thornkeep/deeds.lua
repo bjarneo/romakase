@@ -75,6 +75,8 @@ function G.findFocus()
 end
 
 -- Button A -----------------------------------------------------------------
+-- A foe in reach takes the button, but not when it is farther than this number of tiles and the hero can do one of these things.
+local first={talk=4,kindle=1.9,ignite=1.9}
 function M.act(held)
   local h=hero()
   if h.casting then if not held then h.pressT=G.time end return end
@@ -85,7 +87,7 @@ function M.act(held)
   if not h.shade and not h.boat then
     local d=X.items[G.weapon().id]
     local foe=G.aim(d.reach+(d.ranged and 0 or .6))
-    if foe and not (G.focus and G.focus.kind=='talk' and G.dist(foe,h)>4) then if free then G.attack() end return end
+    if foe and not (G.focus and G.dist(foe,h)-(foe.wide or 0)>(first[G.focus.kind] or 1e9)) then if free then G.attack() end return end
   end
   if G.insist(held) then return end
   if held and not (G.focus and (G.focus.kind=='chop' or G.focus.kind=='mine' or G.focus.kind=='pick' or G.focus.kind=='train')) then if not G.focus and not h.shade and free then G.attack() end return end
@@ -548,7 +550,9 @@ function M.make(r,metal)
   for _,p in ipairs(M.partsFor(r,metal)) do G.take(p[1],p[2]) end
   local it
   local d=X.items[r.id]
-  if r.magic then it=G.loot(4,2) it.id=r.id it.mat=nil local ok={} for k,v in pairs(it.marks or {}) do for _,w in ipairs(X.mark[k][5]) do if w=='jewel' then ok[k]=v end end end if not next(ok) then ok.luck=10 end it.marks=ok it.q=nil
+  -- A jewel of the deep has marks of its own.
+  if d.fixed then it=G.relic(r.id)
+  elseif r.magic then it=G.loot(4,2) it.id=r.id it.mat=nil local ok={} for k,v in pairs(it.marks or {}) do for _,w in ipairs(X.mark[k][5]) do if w=='jewel' then ok[k]=v end end end if not next(ok) then ok.luck=10 end it.marks=ok it.q=nil
   else
     it=G.item(r.id,r.n)
     if d.slot then

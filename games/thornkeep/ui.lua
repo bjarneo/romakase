@@ -318,7 +318,8 @@ local function partLines(r,metal,wide)
   -- The numbers and the properties of a weapon or an armour.
   local d=X.items[r.id]
   if d.slot and not r.magic then
-    local it=G.item(r.id,1,{mat=r.parts[1][1]=='metal' and metal or nil})
+    -- A thing with marks of its own shows them.
+    local it=d.fixed and G.relic(r.id) or G.item(r.id,1,{mat=r.parts[1][1]=='metal' and metal or nil})
     if wide then l[#l+1]={' '} end
     for i,q in ipairs(U.itemLines(it,nil,wide)) do if i>1 and q[2]~=dim then l[#l+1]=q end end
   end
@@ -1293,6 +1294,9 @@ local function under(x,y)
   local least=x<140 and 58 or x>U.w-100 and 84 or crown.m and 54 or 14
   return y<least and y>least-90 and least or y
 end
+-- Signs below the health of the hero. A pack adds {icon=,c=,of=function(hero)}. of returns the part of the time that is left, from 0 to 1, or
+-- nil when the sign is off. A second value makes the sign dim.
+U.signs={}
 local function sign(sx,id,on) if on then icon(id,sx+8,53) return sx+17 end return sx end
 function U.hud()
   local h=G.hero
@@ -1308,6 +1312,12 @@ function U.hud()
   F.status(h)
   local sx=6
   sx=sign(sx,'i_s_ward',(h.wardT or 0)>0) sx=sign(sx,'i_s_swift',(h.swift or 0)>0) sx=sign(sx,'i_s_lantern',(h.lamp or 0)>0) sx=sign(sx,'i_poison',h.poison) sx=sign(sx,'i_bleed',h.bleed) sx=sign(sx,'i_sunder',h.sunder) sx=sign(sx,'i_bandage',h.bandage) sx=sign(sx,'i_stew',h.boost) sx=sign(sx,'i_hood',h.sneak) sx=sign(sx,'i_stone',h.load>h.maxLoad)
+  -- The signs of the packs. The bar shows the time that is left.
+  for i=1,#U.signs do
+    local q=U.signs[i]
+    local part,dim=q.of(h)
+    if part then icon(q.icon,sx+8,53,1,dim and .4 or 1) if part<1 then bar(sx+2,62,12,1,part,dim and '8a7a6a' or q.c) end sx=sx+17 end
+  end
   minimap()
   -- The target.
   local t=G.target

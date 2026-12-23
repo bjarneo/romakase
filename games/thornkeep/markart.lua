@@ -2,7 +2,7 @@
 -- scripts/make-thornkeep-marks.lua draws the sheet. marks.lua holds the rules that the shader follows.
 local A={W=512,H=880,CELL=128,count=0}
 -- The patterns fill the top of the sheet. One cell holds one kind and covers 4 by 4 tiles.
-A.kinds={'slam','fire','frost','thorns','venom','shadow','storm','holy','water','blood','silk'}
+A.kinds={'slam','fire','frost','thorns','venom','shadow','storm','holy','water','blood','silk','wind'}
 -- The shapes that rise at a blow. v is the number of variants, which stand side by side. foot is the room below the foot.
 A.shapes={}
 local function shape(name,v,x,y,w,h,foot) A.shapes[name]={v=v,x=x,y=y,w=w,h=h,foot=foot} A.count=A.count+v end

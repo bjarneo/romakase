@@ -561,6 +561,8 @@ end
 -- Shields ----------------------------------------------------------------------------
 -- c is the metal of the iron parts and p the colour of the field. A dark disc closes the back, where the hand holds the shield.
 -- The option ring gives the half width, the half height and the middle of the path of the magic lights, when the usual path does not fit.
+-- With the option torch, it is no shield but a torch: the number is the height of its flame over the hand. hold is the place of the hand
+-- before the chest. The flame uses the nodes of the magic lights.
 local B={}
 A.shields,A.shieldOrder=B,{}
 local p
@@ -731,6 +733,17 @@ function A.board(rec,o)
   m.board,s.node=.42,GUARD
   pen.s,pen.c,pen.e,pen.d,pen.f,pen.r,pen.p=s,c,e,d,f,r,p
   w.draw(pen)
+  if w.torch then
+    -- A torch that is out has a head of coal.
+    m.torch,m.burns,s.fine=w.torch,not o.out,true
+    ball(s,0,0,w.torch-.4,1.5,o.out and 0x2a2024 or 0xffd070,not o.out)
+    if m.burns then
+      -- The foot of the flame is yellow and wide, so each side shows it. The tongue and a small one beside it are orange.
+      bond(s,WARD,0,0,-.4,WARD+2,0,0,0,2,1.95,0xffd84a,true) bond(s,WARD+2,0,0,-.3,WARD+1,0,0,0,2.05,.15,0xff8420,true)
+      bond(s,WARD+2,0,0,-1.2,WARD+3,0,0,0,1.5,.1,0xff6a1a,true)
+    end
+    return
+  end
   -- Each magic mark is a small light with a tail that circles around the shield.
   local n=min(3,o.wards or 0)
   if n>0 then
@@ -881,7 +894,16 @@ end
 -- Call this after the pose placed the nodes TOOL and GUARD.
 function A.move(rec,p)
   local m=rec.m
-  if m.board then joint(GUARD,GUARD,1.2,-.6,0,m.board,0,0) stretch(GUARD,1,1.08,1.08) end
+  if m.torch then
+    -- The torch leans away from the body. Its flame always rises, and it bends back when the hero walks.
+    if m.board then joint(GUARD,GUARD,0,0,0,0,.2,-.2) end
+    if m.burns then
+      local t=p.time*4.7+p.step*2
+      local wave,low,back=sin(TAU*t),sin(TAU*(t*1.7+.3)),-(1.3*p.pace+1.5*p.run)*N[0]/Rig.k
+      for i=0,3 do spot(WARD+i,GUARD,0,0,m.torch) Z[WARD+i]=Z[GUARD] end
+      lift(WARD+2,back*.5+wave*.25,2.3+.4*low) lift(WARD+1,wave*1.1+back*1.7,7.4+1.6*low) lift(WARD+3,back*1.3-1.5*wave,4.4-1.4*low)
+    end
+  elseif m.board then joint(GUARD,GUARD,1.2,-.6,0,m.board,0,0) stretch(GUARD,1,1.08,1.08) end
   if m.wards then
     local q=m.ring
     for i=0,m.wards-1 do

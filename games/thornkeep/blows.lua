@@ -110,6 +110,7 @@ local function strike(q,e,dx,dy)
   if (o.pull or 0)>0 and s then
     local a,b=s.x-e.x,s.y-e.y
     G.shove(e,a,b,min(o.pull,sqrt(a*a+b*b)-1))
+    e.pullT,e.pullBy=.55,s
   end
   if o.slow then e.slow=max(e.slow or 0,o.slow) end
   if venom then
@@ -179,6 +180,7 @@ local function land(q)
     end
   end
   if q.fn then q.fn(q) end
+  G.tell('blow',q)
 end
 function G.updateMarks(dt)
   local zones,traces,h=G.zones,G.traces,G.hero

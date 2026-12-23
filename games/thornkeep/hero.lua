@@ -148,6 +148,8 @@ function H.options(h,mount,fallen)
     o.shield,o.rim,o.crest,o.rimGlow=dyed(q,Arms.guard(o.board).field,true),tone(q),crests[q.mat or 'iron'],hot(q)
     o.wards=0
     for _ in pairs(q.marks or {}) do o.wards=min(3,o.wards+1) end
+    -- A torch that lies on the ground does not burn.
+    o.out=q.out or fallen or nil
   end
   local w=gear.weapon
   if w and (fallen or not h.shade) then
@@ -195,8 +197,8 @@ function H.barded(q,it)
   end
   return list[key]
 end
--- Give a look the light of its weapon.
-local function lit(look) look.light=look.m.flame and lights.flame or look.m.mist and lights.mist or look.o.embers and lights.ember or nil return look end
+-- Give a look the light of its weapon or of its burning cloth. The row of a weapon can have a light of its own.
+local function lit(look,it) look.light=it and X.items[it.id].light or look.m.flame and lights.flame or look.m.mist and lights.mist or look.o.embers and lights.ember or nil return look end
 -- Keep one look on foot and one for each mount, and the same looks with venom on the blade. A change of gear or of the realm clears them.
 local looks={}
 local function key(h,mount) return (mount or 0)+((h.venom or 0)>0 and .5 or 0) end
@@ -205,7 +207,7 @@ function H.look(h,mount)
   mount=mount or h.mount
   local k=key(h,mount)
   local look=looks[k]
-  if not look then look=lit(M.look('human',H.options(h,mount))) looks[k]=look end
+  if not look then look=lit(M.look('human',H.options(h,mount)),h.gear and h.gear.weapon) looks[k]=look end
   return look
 end
 -- Record the look on a mount before the hero rides it. Return false when it is ready.
@@ -240,7 +242,7 @@ end
 -- The look of a weapon, a shield, a piece of armour or a piece of cloth that lies on the ground. Other items have no model, so they show their icon.
 function H.lying(item)
   local slot=X.items[item.id].slot
-  if slot=='weapon' or slot=='shield' then return lit(M.look('lying',H.alone(item))) end
+  if slot=='weapon' or slot=='shield' then return lit(M.look('lying',H.alone(item)),slot=='weapon' and item) end
   local plate,part=H.form(item),H.cloth(item)
   if not plate and not part then return end
   local o=H.alone(item)

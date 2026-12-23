@@ -79,7 +79,7 @@ local lamps,lampCount={},0
 local draw                 -- The functions that a pack needs to add pictures to the scene.
 local function lamp(x,y,z,l) lampCount=lampCount+1 local q=lamps[lampCount] or {} lamps[lampCount]=q q.x,q.y,q.z,q.l=x,y,z,l scene.lights[lampCount]=q end
 local bolts={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
-local glow,lantern,fireglow={255,214,160,72},{255,226,170,118},{255,120,50,60}
+local glow,lantern={255,214,160,72},{255,226,170,118}
 local deepglow={255,220,176,100}
 local red,yellow,mark={255,90,90},{255,220,90},{160,220,110}
 local function sortList()
@@ -134,7 +134,7 @@ local shapes
 -- The tint of a shape that holds heat is the number of its kind. The shader then finds the colours.
 local tone={} for _,k in ipairs(Marks.kinds) do tone[k.name]={k.n,0,0} end
 -- Bolts of magic are burning balls with a tail.
-local orbs={bolt_fire='fire',bolt_frost='frost',bolt_venom='venom',bolt_star='holy'}
+local orbs={bolt_fire='fire',bolt_frost='frost',bolt_venom='venom',bolt_star='holy',bolt_gloam='shadow'}
 local function orb(x,y,lift,kind,scale,alpha,frame)
   local e=temp()
   e.x,e.y,e.z,e.lift=x,y,World.z(x,y),lift
@@ -261,7 +261,7 @@ local function follow(dt)
   -- A pack can look up from the hero: G.lookUp is the height in pixels.
   local h=G.eye or G.hero
   local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14-(G.eye and 0 or G.lookUp or 0)
-  if dt>0 then Lean.update(dt,h,G.boss,G.target,R.w,R.h) end
+  if dt>0 then Lean.update(dt,h,G.boss,G.target,R.w,R.h) R.thin(G.hero,G.mobs,dt) end
   -- A rider is fast, so the camera looks ahead of him. He sees about a third more of his way.
   local far,high=0,0
   if h.mount and (h.pace or 0)>2 then far,high=max(-60,min(60,(h.vx-h.vy)*4.8)),max(-38,min(38,(h.vx+h.vy)*2.6)) end
@@ -353,8 +353,8 @@ local function buildScene()
         push(m)
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
         if m.bind then bound(m) end
-        local light=m.def.light or m.def.fire and (m.def.size or 2)>3 and fireglow
-        if light then light=kindle(m,light) if light then lamp(m.x,m.y,m.z+(m.def.light and 10 or 12),light) end end
+        local light=G.lampOf(m)
+        if light then light=kindle(m,light) if light then lamp(m.x,m.y,m.z+(m.def.light and 10 or 12)+(m.air or 0),light) end end
       end
     elseif (m.def.size or 2)>4 and (m.moving or 0)>0 then G.tread(m,true) end
   end
@@ -424,7 +424,7 @@ local function buildScene()
   local am=scene.ambient
   local day=(am[1]+am[2]+am[3])/3
   scene.lampPower=max(0,min(.95,(.94-day)*1.6))
-  local own=(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow
+  local own=G.glow(h,(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow)
   if scene.lampPower>0 then
     lamp(h.x,h.y,h.z+8,own)
     local blade=not h.shade and not h.boat and H.look(h).light
@@ -709,7 +709,8 @@ function love.load()
     return A.play(name,v,pitch,side,e)
   end
   -- The voice of a creature is ready before the creature comes near.
-  G.on('spawn',function(m) A.near(G.family(m)) if m.boss or m.def.lord then A.warm(m.def.tune) end end)
+  G.near=A.near
+  G.on('spawn',function(m) A.near(G.family(m)) if m.def.sounds then A.near(m.def.sounds) end if m.boss or m.def.lord then A.warm(m.def.tune) end end)
   U.audio=A
   A.start()
   U.toTitle=buildTitle

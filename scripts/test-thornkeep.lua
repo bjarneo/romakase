@@ -1120,7 +1120,9 @@ do
   most,step,jerk=view(4,nil,b) check('the view goes to a new target',Lean.x>10 and most<=24.01 and step<60 and jerk<10,step..' '..jerk)
   b.dead=true view(4,nil,b) check('a dead foe lets the view go',Lean.x==0 and Lean.y==0)
   -- A flier takes the view with it, but never by more than the limit.
-  Lean.reset() north.lift=60 view(3,north) check('the limit of the view',math.abs(Lean.y+24)<.5) Lean.reset()
+  Lean.reset() north.lift=60 view(3,north) check('the limit of the view',math.abs(Lean.y+24)<.5)
+  -- A row can set a longer way, and the air adds half of its height.
+  Lean.reset() north.def={view=38} view(3,north) check('the longer way to a very tall lord',Lean.y<-60 and Lean.y>-68.1,Lean.y) Lean.reset()
 end
 -- A fall from a mount.
 do

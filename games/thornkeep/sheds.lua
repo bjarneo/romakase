@@ -30,6 +30,8 @@ S.kinds={
   mist={{MIST,5,.5,{1.25,1,1.5},power=2.4,up=26,fall=-30,life=1},{SPARK,3,1,{0xe8f8ff},power=2.7,up=58,fall=-20}},
   -- The dark mist of a cursed body, with the red light that holds it together.
   shade={{MIST,4,.6,{0x4a3c66,0x2c2440,0x6a4a7a},power=2,up=24,fall=-26,life=1.1},{SPARK,3,1.3,{0xff5a74,0xff9aa8,0xd02c4c}}},
+  -- The gloom of the deep: a violet mist with pale sparks.
+  gloom={{MIST,4,.6,{0x3c2a78,0x241a4c,0x5a3c9a},power=2.2,up=24,fall=-26,life=1.1},{SPARK,4,1.4,{0xe0b8ff,0xb07cff,0x8a5cf0}}},
   ichor={{DROP,5,2.7,{0x9ad83c,0x6cac24,0xc4ee7a},stay=.9}},
   ink={{DROP,5,2.9,{0x2c3c6e,0x44588e,0x1c2448},stay=.9}},
   slime={{DROP,4,3.6,{1,1.25,.75},stay=1.1},{DROP,3,1.9,{1.4,1.1},power=4.4,up=100}},

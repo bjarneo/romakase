@@ -241,7 +241,12 @@ local function buildHuman(s,o)
     r.x,r.y,r.z,r.dx,r.dy,r.dz,l.y,m.both=6.4,-2.8*w,-8,.2,-.49,.85,-1.2*w,true
   end
   if o.tusk and kind=='axe' then l.x,l.y,l.z,m.both=7,1,r.z-2,true end
-  if o.shield then l.x,l.z=5.4,18.6-m.sh m.guard=true end
+  if o.shield then
+    -- A torch stands beside the shoulder, so that its flame is free.
+    local hold=Arms.guard(o.board).hold
+    l.x,l.z,m.guard=5.4,18.6-m.sh,true
+    if hold then l.x,l.y,l.z=hold[1],hold[2]*w,hold[3]-m.sh end
+  end
   if m.ranged then l.x,l.z=4,14-m.sh end
   m.r,m.l=r,l
   m.armed=kind and not m.ranged

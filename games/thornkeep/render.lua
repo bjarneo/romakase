@@ -251,6 +251,7 @@ end
 local now,wind,drift,haze=0,0,0,0         -- drift is the way of the wind until now, in pixels. haze is the way of the mist.
 local blaze,flame,wick=ffi.new('int32_t[8]'),ffi.new('int32_t[8]'),ffi.new('int32_t[8]')
 local cloth=ffi.new('int32_t[3][6]')
+local cold=ffi.new('int32_t[20]')          -- The pictures of lamps and fires that are out.
 local moves=ffi.new('uint8_t[256]')       -- How a thing moves.
 local bends=ffi.new('float[256]')         -- How far the wind moves the top of a plant, in pixels.
 -- Bend the last sprite. Its foot stays in place.
@@ -368,6 +369,16 @@ local function stir(kind,x,y,seed,light)
     -- A pack can move its own things. The field stir in the row of the thing is the name of a function in R.stirs.
     local f=R.stirs[stirs[kind-31]]
     if f then f(x,y,seed,light) end
+  elseif kind>15 then                     -- A lamp or a fire that is out: 16 brazier, 17 campfire, 18 lamp, 19 candles
+    sprite(cold[kind],x,y,34,30,52,158)
+    if kind<18 then
+      -- The coals breathe below the ash.
+      local beat=.55+.45*sin(now*1.4+seed)
+      local top=y-(kind==16 and 15.5 or 2)
+      sprite(ids.halo,x,top,255,64,20,34+44*beat,false,.42)
+      for j=0,4 do local v=.5+.5*sin(now*2.1+j*2.3+seed) rect(x-3.5+j*3%5*1.6,top-.5+j%2*1.4,1,.5,255,86+70*v,30,90+150*v*beat) end
+      smoke(x,top-2,seed,3,22,126,74)
+    else smoke(x,y-(kind==18 and 32 or 8),seed,2,13,120,46) end
   end
 end
 R.stirs={}
@@ -375,7 +386,12 @@ local function prepareMoves()
   for k=0,7 do blaze[k],flame[k],wick[k]=ids['blaze_'..k],ids['flame_'..k],ids['wick_'..k] end
   for v=1,2 do for k=0,5 do cloth[v][k]=ids['banner_'..v..(k>0 and '_wave'..k or '')] end end
   for name,k in pairs{campfire=1,brazier=2,hearth=3,forge=4,cauldron=5,candles=6,altar=7,cavemouth=8,lamp=9,fountain=10,banner=11,ghostlamp=12,pedestal=13,
-    crystal=14,ember_rock=14,frost_rock=14,silver_rock=14,moonbell=14,emberbloom=14,frostfern=14,arch=15} do moves[D.things[name].id]=k end
+    crystal=14,ember_rock=14,frost_rock=14,silver_rock=14,moonbell=14,emberbloom=14,frostfern=14,arch=15,
+    brazier_out=16,campfire_out=17,lamp_out=18,candles_out=19} do
+    local t=D.things[name]
+    moves[t.id]=k
+    if t.like then cold[k]=ids[t.like] end
+  end
   for _,t in ipairs(D.things) do if t.use=='chop' then bends[t.id]=1.5 end end
   for name,k in pairs{bush=.9,berries=.9,flowers=.8,fern=.9,reeds=1.4,tallgrass=1.3,wheat=1.2,redcap=.3,moonbell=.7,frostfern=.6,emberbloom=.6,web=.5} do bends[D.things[name].id]=k end
   -- The row of a rock can ask for the glint of a crystal.
@@ -533,7 +549,9 @@ function R.prepare()
     local v=t.v or 1
     thingCount[i]=v
     baseShadow[i]=t.shadow or t.tall and 3 or (t.solid or t.name=='bush') and 2 or t.use=='pick' and 1 or 0
-    for k=1,v do thingSprite[i][k-1]=assert(ids[v>1 and t.name..'_'..k or t.name],t.name) end
+    -- A thing can use the picture of another one, such as a lamp that is out.
+    local name=t.like or t.name
+    for k=1,v do thingSprite[i][k-1]=assert(ids[v>1 and name..'_'..k or name],name) end
     if t.wall then lowSprite[i]=ids['low_'..D.walls[t.wall]] isWall[i]=1 isDoor[i]=t.door and 1 or 0 end
   end
   for s,name in ipairs(D.roofs) do for b=0,15 do roofSprite[s][b]=ids['roof_'..name..'_'..b] end end
@@ -1086,6 +1104,27 @@ local function topple(e,ox,oy)
     p[i].r,p[i].g,p[i].b,p[i].a=tone,tone,tone,alpha
   end
 end
+-- A tall body between the hero and the viewer gets thin, so that the player still sees his hero and the marks at his feet.
+local TALL,THIN=50,.72          -- The height of such a body in pixels, and what is left of it from 0 to 1.
+-- Return true when the body of m covers the hero h. The wings do not count.
+function R.covers(h,m)
+  local look=m.look
+  if type(look)~='table' or not look.tall or look.tall<TALL or m.x+m.y<h.x+h.y+.15 then return false end
+  -- The feet of m on the screen, from the feet of the hero.
+  local x,y=((m.x-m.y)-(h.x-h.y))*16,((m.x+m.y)-(h.x+h.y))*8-(m.z or 0)+(h.z or 0)-(m.lift or 0)
+  return math.abs(x)<min(30,(look.wide or 0)*.6)+4 and y>-26 and y-look.tall<-10
+end
+-- Set thin of each creature, the part of its body that shows, or nil for a full one. It changes in a quarter of a second.
+function R.thin(h,mobs,dt)
+  for i=1,#mobs do
+    local m=mobs[i]
+    local now,want=m.thin or 1,R.covers(h,m) and THIN or 1
+    if now~=want then
+      now=now>want and max(want,now-dt*1.6) or min(want,now+dt*1.6)
+      m.thin=now<1 and now or nil
+    end
+  end
+end
 -- Draw one figure, item or effect from its record. A record with the function paint draws itself.
 function R.figure(e,ox,oy,light)
   if e.spread then return ground(e,R.gx,R.gy) end
@@ -1119,6 +1158,7 @@ function R.figure(e,ox,oy,light)
   end
   sx,sy=floor(sx*q+.5)/q,floor(sy*q+.5)/q
   local alpha=e.ghost or e.alpha or 255
+  if e.thin and not e.ghost then alpha=floor(alpha*e.thin) end
   if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
     sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)*(1-.85*R.dim)),false,1.32)
   end

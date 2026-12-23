@@ -366,7 +366,8 @@ function T.test(kit)
     for id in ('bandit brigand drowned harpy imp orc orc_archer orc_shaman skeleton skeleton_archer wraith ettin gargoyle ogre sea_serpent troll daemon drake frost_drake lich'):gmatch('%S+') do base[id]=true end
     for id,c in pairs(X.creatures) do if c.gear and not c.lord then
       local tier,m,gear,n=min(6,max(1,floor(sqrt(c.xp)/2.6+.7))),{def=c,mob=id},0,0
-      for _=1,1000 do for _,it in ipairs(G.lootOf(m)) do if X.items[it.id].slot then gear=gear+1 if new[it.id] then n=n+1 end end end end
+      -- A torch goes into the hand of the shield, but it is no find.
+      for _=1,1000 do for _,it in ipairs(G.lootOf(m)) do if X.items[it.id].slot and not X.items[it.id].burns then gear=gear+1 if new[it.id] then n=n+1 end end end end
       -- Six times the usual spread, so that no luck stops the test.
       local want,spread=c.gear*(c.gifts or 1)*1000,6*(c.gifts or 1)*sqrt(1000*c.gear*(1-c.gear))
       check('finds of '..id,math.abs(gear-want)<=spread,gear) check('new finds of '..id,(n>0 or not base[id]) and n<want*.7+spread,n)
