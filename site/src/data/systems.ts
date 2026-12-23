@@ -24,8 +24,11 @@ export const systems: System[] = [
   { id: 'gba', name: 'Game Boy Advance', core: 'mgba', shader: 'lcd' },
   { id: 'mastersystem', name: 'Master System', core: 'genesis_plus_gx', shader: 'crt' },
   { id: 'psx', name: 'PlayStation', core: 'mednafen_psx_hw', shader: 'sharp', fit: true },
+  { id: 'dos', name: 'MS-DOS', core: 'dosbox_pure', shader: 'sharp', fit: true },
   { id: 'gamegear', name: 'Game Gear', core: 'genesis_plus_gx', shader: 'lcd' },
+  { id: 'c64', name: 'Commodore 64', core: 'vice_x64', shader: 'crt', fit: true },
   { id: 'gbc', name: 'Game Boy Color', core: 'mgba', shader: 'lcd' },
+  { id: 'amiga', name: 'Amiga', core: 'puae2021', shader: 'crt', fit: true },
 ];
 
 export const shaderLook: Record<Shader, string> = {
