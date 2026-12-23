@@ -311,6 +311,29 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `motion.lua` turns the state of a creature into a pose.
 - `M.gestures` in `models.lua` holds one function with key poses for each movement of a person. A pack wraps such a function in `models(M,kit)` for a person with gear of its own. `more/captain.lua` does this for `throw`, so a gunner aims and shoots, and nobody holds a stone.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
+- `worker.lua` turns the poses into shapes on a second core of the processor.
+
+The stage sends each pose to the worker and draws its shapes in the next frame. Until then, the figure keeps its last picture.
+The hero gets the picture of his pose in the same frame. A figure that comes into view gets its first picture at once.
+In a large crowd with little free time, a pose rests for one frame while the worker draws the last one. The hero and the place of each figure do not rest.
+When the worker is late, the game takes the work back. When the worker stops, or when the computer has no threads, the game does all the work itself.
+Only `love.load` starts the worker. The rules test and the art scripts trace each figure at once.
+
+The worker loads the same content packs and records each look from the same options, so a pack needs no code for it.
+A new body plan must follow these rules:
+
+- The shapes follow from the look, the angle and the pose alone. A plan does not read the state of the game, and it sets each node that it uses.
+- A plan can keep a state in a field of the pose, such as the last movement of a body that dies. A state is a number, a string or a boolean. The worker sends it back, so the next picture knows it. A state in the look or in a local variable does not reach the other core.
+- A plan does not keep a state in a field that `motion.lua` writes. `M.writes` in this file has the names. A new field of `motion.lua` needs its name there.
+- The options and the pose hold only numbers, strings, booleans, lists of numbers and tables of these. A function in the options must stand in `cast.lua` or in the cast of a pack. The game traces a figure with other values itself.
+- `M.own` in `models.lua` names the fields that `M.trace` sets before each picture. They do not go to the worker, and they do not come back. A table that `M.trace` puts into the pose must stand there.
+- A figure that must not be one frame late, such as a part of a long body, calls `Stage.show(q,'soon')`.
+
+This test draws each figure one time only in the worker and one time only in the game, and it compares the pictures:
+
+```sh
+luajit scripts/test-thornkeep.lua worker
+```
 
 A mount is an animal of the plan `beast` in the list `mounts` of `cast.lua`. The content pack `more/mounts.lua` holds the wolf, the boar, the nightmare, the white bear, the great wolf, the great stag and the unicorn.
 

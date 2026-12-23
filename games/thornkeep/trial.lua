@@ -366,8 +366,9 @@ local function watch()
       if a.key~=q.key then q.asked,q.key,q.still=q.asked+1,a.key,0 end
       -- A figure moves when it asked for a picture in one of the last 4 frames.
       if q.still<4 then q.moves=q.moves+1 end
+      -- With the second core, a picture can be one frame older than its figure. A figure with a new picture does not wait.
+      q.wait=(c.key==a.key or c.drawn~=q.drawn) and 0 or q.wait+1
       if c.drawn~=q.drawn then q.new,q.drawn=q.new+1,c.drawn end
-      q.wait=c.key==a.key and 0 or q.wait+1
       rec.wait=max(rec.wait,q.wait)
     end
     if second and q then
@@ -544,7 +545,8 @@ love.run=function()
   clock(R,'lights','scenery') clock(R,'draw','scenery') clock(R,'shade','scenery')
   clock(U,'hud','interface') clock(U,'drawWindow','interface')
   local begin,finish,start=Stage.begin,Stage.finish,0
-  Stage.begin=function() start=now() begin() end
+  -- On some computers the first drawing of a frame costs half a millisecond, whatever it shows. It must not count for the figures.
+  Stage.begin=function() g.points(-9,-9) start=now() begin() end
   Stage.finish=function() finish() cost.figures=now()-start end
   local frame=Meter.frame
   Meter.frame=function(t,...) out=t frame(t,...) end

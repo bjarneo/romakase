@@ -218,6 +218,10 @@ local function flutter(a,e,n)
 end
 
 -- State ------------------------------------------------------------------------
+-- The fields of a pose that this file writes. All other fields belong to the body plan, which can keep a state there from one picture
+-- to the next. The thread of worker.lua sends such a state back to the game.
+M.writes={}
+for k in ('step pace run time fall low fly cast roll trail past act at u k air glide bank turn hop form free stand anger extra flow swing gust flap wind hit follow which striker before start joined blows far goal afoot'):gmatch '%a+' do M.writes[k]=true end
 local seed=0
 local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
 local function fresh(e,now)
@@ -577,4 +581,7 @@ function M.update(e,look,now,detail)
   if e.body and look.falls then a.fall=min(1,(a.fall/.84)^2) end
   return a
 end
+-- The compiler gives up on a function with so many cases, but it tries again for each new one. In a crowd this takes more time than
+-- it saves. The small functions above still compile.
+if jit then jit.off(M.update) end
 return M

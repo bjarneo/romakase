@@ -15,6 +15,7 @@ local MAXCELLS=255
 T.PAGE,T.MAXCELLS=PAGE,MAXCELLS
 T.most=1300                 -- The most shapes that show in one frame, apart from the hero and new figures.
 T.budget=T.most
+local SHARE=.6              -- A shape that the worker traces takes this part of the budget, because the main thread only sends it to the GPU.
 T.stats={cells=0,shapes=0,pixels=0}
 
 local solidCode=[[
@@ -320,7 +321,8 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
 ]]
 
 local records,base          -- The sprite records of the renderer.
-local page,solid,ink,data,shapes,quad
+local page,solid,ink,data,shapes
+local tiles,tileData,corners -- One rectangle on the page for each cell of a batch.
 local raws,meshes
 local jobs,jobCount,shapeCount={},0,0
 local wants,wantCount={},0
@@ -339,7 +341,7 @@ local function build()
     raws[i]={w=s[1],h=s[2],color=a,info=b,target={a,b,depth=true},texel={1/s[1],1/s[2]}}
   end
   -- LÖVE sends a whole stream buffer at each change, so use the smallest that fits.
-  for i,n in ipairs{256,1024,1600,MAXS} do
+  for i,n in ipairs{256,1024,1600,2400,MAXS} do
     local corner=g.newMesh({{'VertexPosition','float',2}},{{-1,-1},{1,-1},{1,1},{-1,1}},'fan','static')
     local shape=g.newMesh({{'ShapeA','float',4},{'ShapeB','float',4},{'ShapeC','float',4},{'ShapeO','float',2},{'ShapeT','byte',4}},n,'points','stream')
     for _,a in ipairs{'ShapeA','ShapeB','ShapeC','ShapeO','ShapeT'} do corner:attachAttribute(a,shape,'perinstance') end
@@ -347,7 +349,12 @@ local function build()
   end
   data=love.data.newByteData(ffi.sizeof('tk_shape')*MAXS)
   shapes=ffi.cast('tk_shape*',data:getFFIPointer())
-  quad=g.newQuad(0,0,1,1,1,1)
+  tiles=g.newMesh({{'VertexPosition','float',2},{'VertexTexCoord','float',2}},MAXCELLS*4,'triangles','stream')
+  local map={}
+  for i=0,MAXCELLS*4-4,4 do for _,k in ipairs{1,2,3,1,3,4} do map[#map+1]=i+k end end
+  tiles:setVertexMap(map)
+  tileData=love.data.newByteData(MAXCELLS*4*16)
+  corners=ffi.cast('float*',tileData:getFFIPointer())
   page=g.newCanvas(PAGE,TALL)
 end
 -- Set up the page. The renderer supplies room for MAXCELLS sprite records from the number first.
@@ -414,8 +421,9 @@ local function reserve(c,w,h)
   return true
 end
 -- Forget every picture, for example after a new window mode clears the page.
+-- Each figure in view then gets its picture at once, because its cell is empty.
 local cards={}
-function T.reset() for _,c in ipairs(list) do c.key=nil end for _,c in ipairs(cards) do c.key=nil end end
+function T.reset() for _,c in ipairs(list) do c.key,c.blank=nil,true end for _,c in ipairs(cards) do c.key=nil end end
 
 -- Batches -------------------------------------------------------------------------
 -- Place the cells of a batch in rows. Return the number of cells that fit.
@@ -455,16 +463,29 @@ local function batch(from,count,raw,card)
   ink:send('texel',raw.texel) ink:send('info',raw.info) ink:send('faint',card and 21.25 or 1)
   -- The GPU loads and stores only the part of the page that changes.
   local l,t,r,b=PAGE,TALL,0,0
-  for i=from,from+count-1 do
-    local c=jobs[i].cell
-    l,t,r,b=min(l,c.x*STEP),min(t,c.y*STEP),max(r,(c.x+c.w)*STEP),max(b,(c.y+c.h)*STEP)
-  end
-  g.setScissor(l,t,r-l,b-t)
+  local k,u,v=0,1/raw.w,1/raw.h
   for i=from,from+count-1 do
     local j=jobs[i]
-    quad:setViewport(j.x,j.y,j.w,j.h,raw.w,raw.h)
-    g.draw(raw.color,quad,j.cell.x*STEP,j.cell.y*STEP)
+    local c=j.cell
+    if c.job==j then
+      local x0,y0=c.x*STEP,c.y*STEP
+      local x1,y1=x0+j.w,y0+j.h
+      l,t,r,b=min(l,x0),min(t,y0),max(r,x0+c.w*STEP),max(b,y0+c.h*STEP)
+      local u0,v0,u1,v1=j.x*u,j.y*v,(j.x+j.w)*u,(j.y+j.h)*v
+      local q=corners+k*16
+      q[0],q[1],q[2],q[3]=x0,y0,u0,v0
+      q[4],q[5],q[6],q[7]=x1,y0,u1,v0
+      q[8],q[9],q[10],q[11]=x1,y1,u1,v1
+      q[12],q[13],q[14],q[15]=x0,y1,u0,v1
+      k=k+1
+    end
   end
+  if k==0 then return end
+  g.setScissor(l,t,r-l,b-t)
+  tiles:setVertices(tileData,1,k*4)
+  tiles:setTexture(raw.color)
+  tiles:setDrawRange(1,k*6)
+  g.draw(tiles)
   g.setScissor()
 end
 T.none={0,0,0,0}
@@ -498,39 +519,148 @@ local function finish(card)
       from=from+n
     end
     g.pop()
-  else for i=1,jobCount do sketch(jobs[i],card) end end
+  else for i=1,jobCount do if jobs[i].cell.job==jobs[i] then sketch(jobs[i],card) end end end
   T.stats.cells,T.stats.shapes=T.stats.cells+jobCount,T.stats.shapes+shapeCount
   for i=1,jobCount do T.stats.pixels=T.stats.pixels+jobs[i].w*jobs[i].h end
   jobCount,shapeCount=0,0
 end
--- Trace one figure and queue its cell. Return the number of shapes that show.
-local function draw(q)
-  local c=q.cell
-  -- A person can show up to 5 shapes more than the look counts, such as a stone.
-  if shapeCount+q.look.shapes+5>MAXS then finish() end
-  local from=shapeCount
-  local to=Models.trace(q.look,q.angle,q.pose,shapes,from)
-  local x0,y0,x1,y1=Rig.bounds()
-  c.shown=to-from
-  if to==from then return 0 end
+-- Queue the cell of a figure. Its shapes are in the list from the place from to the place before to.
+local function queue(c,key,angle,from,to,x0,y0,x1,y1,turn,side,top)
   x0,y0,x1,y1=floor(x0)-2,floor(y0)-2,ceil(x1)+2,ceil(y1)+2
   local w,h=min(x1-x0,1024),min(y1-y0,512)
-  if not reserve(c,w,h) then return to-from end
+  if not reserve(c,w,h) then return end
   jobCount=jobCount+1
   local j=jobs[jobCount]
   if not j then j={} jobs[jobCount]=j end
   j.cell,j.from,j.to,j.left,j.top,j.w,j.h=c,from,to,x0,y0,w,h
+  -- A cell can get two pictures in one frame. Only the last one goes to the page.
+  c.job=j
   -- The side of a ship travels to the shader in the part after the point of each place.
-  j.angle,j.side,j.rail,j.ex,j.ey=q.angle+Rig.turn,Rig.side,Rig.top,0,0
-  if Rig.top>0 then j.ex,j.ey=(floor(j.angle*64/TAU+.5)%64+min(63,floor(Rig.top/2+.5))/64)/64,min(4095,floor(Rig.side*8+.5))/4096 end
+  j.angle,j.side,j.rail,j.ex,j.ey=angle+turn,side,top,0,0
+  if top>0 then j.ex,j.ey=(floor(j.angle*64/TAU+.5)%64+min(63,floor(top/2+.5))/64)/64,min(4095,floor(side*8+.5))/4096 end
   shapeCount=to
-  c.key,c.drawn=q.key,tick
+  c.key,c.drawn,c.blank=key,tick,nil
   local s=records[c.id]
   local x,y=c.x*STEP,c.y*STEP
   s.u0,s.v0,s.u1,s.v1=1+x/PAGE,y/TALL,1+(x+w)/PAGE,(y+h)/TALL
   s.w,s.h,s.ox,s.oy=w/2,h/2,-x0/2,-y0/2
+end
+-- Trace one figure and queue its cell. Return the number of shapes that show.
+local function draw(q)
+  local c=q.cell
+  -- A picture that the worker still has is older than this one.
+  local wait=c.wait
+  if wait then wait.cell,c.wait=nil,nil end
+  -- A person can show up to 5 shapes more than the look counts, such as a stone.
+  if shapeCount+q.look.shapes+5>MAXS then finish() end
+  local from=shapeCount
+  local to=Models.trace(q.look,q.angle,q.pose,shapes,from)
+  c.shown=to-from
+  if to==from then return 0 end
+  local x0,y0,x1,y1=Rig.bounds()
+  queue(c,q.key,q.angle,from,to,x0,y0,x1,y1,Rig.turn,Rig.side,Rig.top)
   return to-from
 end
+
+-- The second core --------------------------------------------------------------------
+-- worker.lua traces most figures in a thread. The stage sends the jobs at the end of a frame and draws the pictures in the next one.
+-- Until then a figure keeps its last picture. The hero and the parts of a long body get their pictures in the same frame.
+local worker                -- The module, while its thread works.
+local sent,away={},0        -- The jobs by their number, and how many the thread has.
+local near=0                -- The jobs that this frame needs.
+local silent=0              -- The frames since the last answer of the thread, while it had work.
+local LATE,LOST=2,180       -- After so many frames without an answer, the stage takes a job back, and it goes on without the thread.
+-- Start the thread. Only the game calls this. The tests and the tools trace each figure at once.
+function T.start()
+  local w=require 'worker'
+  if w.start() then worker,silent=w,0 end
+  return worker~=nil
+end
+-- Work without the thread from now on. No figure waits for a picture that never comes.
+local function alone()
+  for _,j in pairs(sent) do if j.cell then j.cell.wait,j.cell=nil,nil end end
+  worker,away,near=nil,0,0
+end
+function T.stop() if worker then worker.stop() alone() end end
+-- Ask the thread for a picture. Return false when it cannot trace this figure now.
+local function send(q,now)
+  local n=worker.post(q.look,q.angle,q.pose)
+  if not n then return false end
+  local j=sent[n]
+  if not j then j={} sent[n]=j end
+  local c=q.cell
+  j.q,j.cell,j.look,j.key,j.angle,j.at,j.now=q,c,q.look,q.key,q.angle,tick,now
+  c.wait,away=j,away+1
+  if now then near=near+1 end
+  return true
+end
+-- Take a finished job from the thread and queue its cell.
+local function adopt(n)
+  local j=sent[n]
+  local c,q=j.cell,j.q
+  away,silent=away-1,0
+  if c then
+    j.cell,c.wait=nil,nil
+    if j.now then near=near-1 end
+    -- The figure can have another look now.
+    if c.look==j.look then
+      local count,x0,y0,x1,y1,turn,side,top=worker.result(n,q.pose)
+      if count>=0 then c.shown=count end
+      -- A figure that left the view needs no picture.
+      if tick-c.seen>1 then count=0 end
+      if count>0 then
+        c.seen=tick
+        if shapeCount+count>MAXS then finish() end
+        worker.copy(n,shapes,shapeCount,count)
+        queue(c,j.key,j.angle,shapeCount,shapeCount+count,x0,y0,x1,y1,turn,side,top)
+      elseif count<0 and j.now then draw(q) end
+    end
+  end
+  worker.free(n)
+end
+-- Take back the jobs that the thread did not begin, and draw their pictures. A job of an older frame gets the pose of this frame.
+-- Return the shapes of these figures.
+local function recall()
+  local spent=0
+  local n=worker.take()
+  while n do
+    local j=sent[n]
+    local c,q=j.cell,j.q
+    away=away-1
+    if c then
+      j.cell,c.wait=nil,nil
+      if j.now then near=near-1 draw(q)
+      elseif c.seen==tick and c.key~=q.key and spent<T.budget then spent=spent+draw(q) end
+    end
+    worker.free(n)
+    n=worker.take()
+  end
+  return spent
+end
+-- Queue all pictures that the thread finished. Return the part of the budget that is in use.
+local function collect()
+  local spent=0
+  if away>0 then silent=silent+1 end
+  local n=worker.next()
+  while n do adopt(n) n=worker.next() end
+  if near>0 then
+    spent=recall()
+    -- The thread works on the last one now, and that takes less time than a new start.
+    n=near>0 and worker.next(.001)
+    while n do adopt(n) n=near>0 and worker.next(.001) end
+    if near>0 then for _,j in pairs(sent) do if j.now and j.cell then near=near-1 draw(j.q) end end end
+  end
+  local old,more=tick,0
+  if away>0 then
+    for _,j in pairs(sent) do if j.cell then more,old=more+(j.cell.shown or j.look.shapes)*SHARE,min(old,j.at) end end
+    if tick-old>=LATE then more=recall() end
+  end
+  if silent>LOST then worker.stop 'no answer' end
+  if not worker.on then alone() return 0 end
+  if tick%60==0 then worker.clean() end
+  return spent+more
+end
+
 function T.begin() tick,wantCount=tick+1,0 end
 -- part is the share of a frame that the work of the last frame took. load is above this share in 9 of 10 frames, so one long frame
 -- does not count much. A frame with free time draws more new pictures, and near the limit a crowd gets fewer of them.
@@ -540,17 +670,27 @@ function T.share(part)
   T.budget=T.most*(load<.7 and .73+.27*min(1,(.7-load)*8) or .73-.44*min(1,(load-.7)*4))
 end
 -- Ask for the picture of a figure. q holds the look, the angle, the pose, its key and the cell.
--- The hero and a new figure always get a picture in this frame. Other figures can wait for a short time.
+-- With now, the picture is ready at once. The word soon asks for it before the end of T.finish. A new figure always gets its picture
+-- at once. Other figures can wait for a short time.
 function T.show(q,now)
   local c=q.cell
   if not c then c={w=0,h=0,drawn=0} q.cell=c end
   c.seen=tick
   if c.key==q.key and c.look==q.look then return end
   if c.look~=q.look then c.key,c.look,c.shown=nil,q.look,nil end
-  if now or not c.id then draw(q)
+  -- A figure without a picture cannot wait, also when the worker has its pose.
+  if not c.id or c.blank then draw(q) return end
+  local wait=c.wait
+  if wait and wait.key==q.key and wait.look==q.look and (wait.now or not now) then return end
+  if now and now~='soon' then draw(q)
+  elseif now then
+    if wait or not worker or not send(q,true) then draw(q) end
   else wantCount=wantCount+1 wants[wantCount]=q end
 end
+-- Return true when a new pose of the figure q can rest: the worker still has the last one, and a frame has little free time.
+function T.rests(q) local c=q.cell return T.budget<T.most and c~=nil and c.wait~=nil end
 function T.finish()
+  local spent=worker and collect() or 0
   -- The figure that waited longest goes first.
   for i=2,wantCount do
     local q=wants[i]
@@ -558,12 +698,17 @@ function T.finish()
     while j>0 and wants[j].cell.drawn>q.cell.drawn do wants[j+1]=wants[j] j=j-1 end
     wants[j+1]=q
   end
-  -- A look counts all its parts, and a pose shows only some of them. The last picture of the figure tells how many.
-  local spent=0
   for i=1,wantCount do
     local q=wants[i]
-    if spent>0 and spent+(q.cell.shown or q.look.shapes)>T.budget then break end
-    spent=spent+draw(q)
+    local c=q.cell
+    if not c.wait and c.key~=q.key then
+      -- A look counts all its parts, and a pose shows only some of them. The last picture of the figure tells how many.
+      local n=c.shown or q.look.shapes
+      if spent>0 and spent+n*SHARE>T.budget then break end
+      if worker and send(q) then spent=spent+n*SHARE
+      elseif spent>0 and spent+n>T.budget then break
+      else spent=spent+draw(q) end
+    end
   end
   finish()
   if tick%240==0 then sweep(600) end
@@ -595,6 +740,7 @@ function T.card(c,q,k,w,h,x,y)
   local j=jobs[1] or {}
   jobs[1]=j
   j.cell,j.from,j.to,j.left,j.top,j.w,j.h=c,0,n,-x,-y,w,h
+  c.job=j
   jobCount,shapeCount=1,n
   finish(c.image)
   return c.image

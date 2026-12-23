@@ -2074,7 +2074,7 @@ local function part(w,p,draw)
     s.ax,s.ay,s.az=(px-w.sx)*2,(py-w.sy)*2,cam/count*2*k
     q.key=q.key+1
     spent,w.new=spent+p.look.shapes,w.new+1
-    Stage.show(q,true)
+    Stage.show(q,'soon')
   end
 end
 -- Lamps for the dark: one at the eyes, and one at each foot of a centipede that glows.

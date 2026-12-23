@@ -1691,6 +1691,8 @@ local function buildBeast(s,o)
     end
   end
   if o.more then o.more(s,m) end
+  -- The hero puts an armour on his steed. A field tells it, because a new function cannot go to the thread of worker.lua.
+  if o.plated then Plates.bard(s,o) end
   if jit and o.moves then jit.off(o.moves) end
   -- flat brings the neck in line with the back, and sag is the bend that lays the head of a dead animal on the ground.
   local width=max(ay,by,R*(.5+.62*hind),R*.62+lr*1.5,ay*.78+(o.fur or 0)*R*.55,o.saddle and out+1.2 or 0)
@@ -5502,6 +5504,8 @@ function Seat.fit(s)
   if compile then jit.off() end
   local a=require('motion').update({x=0,y=0,fx=1,fy=0,def={}},s,0,8)
   local p=a.pose
+  -- Each run of the game and the thread of worker.lua must find the same seat, so the mount stands at the start of its step.
+  p.step,p.time=0,0
   p.ride,p.gaze,p.under,p.seat=true,0,0,mount.m.saddle or Seat.easy
   Rig.view(0,1)
   local up=N[11]
@@ -5628,7 +5632,7 @@ function M.measure(s)
   return s
 end
 -- The node that carries the body of a plan. At rest it stands above the place of the figure. A pack can add its plan.
-M.trunks={human=1,ghost=1,beast=1,slime=1,spider=1,bat=1,bird=1,golem=1,treant=1,dragon=1,wisp=1,gryphon=1,necks=1,serpent=20}
+M.trunks={human=1,ghost=2,beast=1,slime=1,spider=1,bat=1,bird=1,golem=1,treant=1,dragon=1,wisp=1,gryphon=1,necks=1,serpent=20}
 local N=Rig.N
 -- Write into the pose how far the body is away from its place on the ground, in pixels of the screen. The scene moves the shadow
 -- and the rings with it. The sway of a gait stays below 2 pixels, and the shadow does not follow it.
@@ -5642,6 +5646,11 @@ local function stray(plan,p)
   local d=sqrt(x*x+y*y)
   if d>2 then local k=1-2/d p.wayx,p.wayy=x*k,y*k*.5 end
 end
+-- Each trace writes these fields into the pose before it reads them, so a pose does not take them to the thread of worker.lua.
+-- The scene reads the ones in tells, so they come back. The ones in own serve one trace. What a plan keeps for its next picture
+-- does not belong here.
+M.tells={'under','wayx','wayy'}
+M.own={'gaze','ride','seat','rider','held','pull','slope','heel','tip','rock'}
 -- Write the shapes of a look for one pose. Return the next free place in the list.
 function M.trace(s,angle,p,out,n)
   local mount=s.mount

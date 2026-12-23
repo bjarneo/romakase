@@ -281,10 +281,15 @@ local function follow(dt)
   end
 end
 -- Move the pose of a figure on and ask for its picture. A crowd shares the work, so its steps are coarser.
+local CROWD=24
 local figures,detail=0,32
 local function figure(e,look,now)
   figures=figures+1
-  Stage.show(Motion.update(e,look,now,detail),e.hero)
+  local a=e.figure
+  -- In a large crowd, a pose can rest for one frame while the second core draws the last one. The next pose makes up for the time.
+  if detail==CROWD and a and a.look==look and not e.hero and Stage.rests(a) then a.beat,a.wing=false,false
+  else a=Motion.update(e,look,now,detail) end
+  Stage.show(a,e.hero and 'soon')
 end
 -- Show the shot s as an arrow that points along its path. It is a body in the air, so it makes no steps. It does not count for the detail of the figures.
 local function showArrow(e,s)
@@ -312,7 +317,7 @@ local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
   local ids=R.sprites
-  detail,figures=figures<=7 and 48 or figures<=14 and 32 or 24,0
+  detail,figures=figures<=7 and 48 or figures<=14 and 32 or CROWD,0
   Stage.begin()
   if G.jump then follow(0) end
   scene.x,scene.y,scene.time=h.x,h.y,G.time
@@ -724,6 +729,7 @@ function love.load()
   pad=love.joystick.getJoysticks()[1]
   U.pad=connected() or false
   setScreen()
+  Stage.start()
   buildTitle()
   -- Free the decoded pictures and the raw map.
   collectgarbage() collectgarbage() collectgarbage('stop')
@@ -808,7 +814,7 @@ function love.run()
     end
   end
 end
-function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop() end
+function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop() Stage.stop() end
 -- No water falls near lava.
 local function damp()
   local x,y,pool=floor(G.hero.x),floor(G.hero.y),D.f.lavapool

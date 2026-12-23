@@ -192,8 +192,7 @@ function H.barded(q,it)
     local row=Plates.forms.barding[form] or Plates.forms.barding.steel
     if it.dye or not row.c then o.bardc=dyed(it,row.c or tone(it)) end
     if not row.f then o.bardf=fittings[mat] end
-    local more=q.more
-    o.more=function(s,m) if more then more(s,m) end Plates.bard(s,o) end
+    o.plated=true
     list[key]=o
   end
   return list[key]
