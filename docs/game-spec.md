@@ -83,10 +83,15 @@ The switch `Frame meter` in this tab shows six numbers in a corner. It is off by
 - `Late` counts the late frames of the last 600. A late frame takes more than 1.25 times its normal time.
 - `Quads` counts the parts of the scene, `Pictures` counts the figures that get a new picture, and `Shapes` counts the parts of these figures. These three numbers are for one frame.
 
-Two scripts generate the art and the map. The art script needs ImageMagick.
+A heavy blow marks its place on the ground first. Leave the mark before it is full, or roll at the moment of the blow.
+An arrow in a mark shows the direction of a charge. A creature that runs into a wall is stunned for a moment.
+A tree that hides a mark becomes thin until the blow. Its trunk still blocks the way.
+
+Three scripts generate the art, the marks and the map. The art scripts need ImageMagick.
 
 ```sh
 luajit scripts/make-thornkeep-art.lua
+luajit scripts/make-thornkeep-marks.lua
 luajit scripts/make-thornkeep-world.lua
 luajit scripts/test-thornkeep.lua
 ```
@@ -95,6 +100,15 @@ The rules test runs its parts at the same time: `base`, `limits` and one part fo
 To run one part, add its name, as in `luajit scripts/test-thornkeep.lua giants`.
 
 `data.lua` holds the items, recipes, spells and creatures. `game.lua` holds combat and creature behaviour. `deeds.lua` holds gathering, crafts, trade, jobs, houses and saves.
+
+The blows that a creature shows first are its deeds. They stand in `data.lua`, one line for each deed.
+
+- `blows.lua` holds the deeds and the end of a mark. A comment there explains each field of a deed.
+- `marks.lua` holds the kinds and the forms of the marks. The rule for the damage and the picture use the same numbers.
+- `markart.lua` holds the pixel shader for the marks and the places on `marks.png`.
+
+To add a deed to a creature, add a table to its line `deeds` in `data.lua`. Then run `scripts/test-thornkeep.lua`.
+The test checks that a hero who reacts after a quarter of a second can leave the mark by foot.
 
 People and creatures have no sprites. The game draws each pose from shapes, so a movement has no fixed frames.
 

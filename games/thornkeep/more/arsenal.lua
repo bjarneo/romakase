@@ -122,7 +122,6 @@ end
 local function states(draw,e,ids,time,target)
   local top=(e.lift or 0)+29+(e.tall or 0)
   if (e.stun or 0)>0 then for k=0,2 do local a=time*5+k*2.0944 local x,y=cos(a)*.3,sin(a)*.3 sign(draw,e,ids.state_star,x,y,top,x+y) end end
-  if e.bind==1 and (e.root or 0)>0 then sign(draw,e,ids.state_snare,0,0,0,.02) end
   if (e.fear or 0)>0 then sign(draw,e,ids.state_fear,0,0,top+(e==target and 28 or 11)+sin(time*8)*1.5,.02) end
 end
 local Game,World
@@ -132,7 +131,7 @@ function A.scene(scene,draw)
   if not R then return end
   if not G.hero.shade then states(draw,G.hero,R.sprites,G.time) end
   for _,m in ipairs(G.mobs) do
-    if ((m.stun or 0)>0 or m.bind==1 and (m.root or 0)>0 or (m.fear or 0)>0) and draw.visible(m) then
+    if ((m.stun or 0)>0 or (m.fear or 0)>0) and draw.visible(m) then
       -- The scene hides a person inside a closed building.
       local b=World.build[World.at(m.x,m.y)]
       if b==0 or b==scene.inside then states(draw,m,R.sprites,G.time,G.target) end

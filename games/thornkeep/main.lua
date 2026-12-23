@@ -95,7 +95,161 @@ local function visible(e)
   return abs(x)<R.w/2+wide and y>-R.h/2-110 and y<R.h/2+top
 end
 draw={push=push,temp=temp,lamp=lamp,visible=visible}
-local cold,briar,hot,float={120,200,255},{120,200,90},{255,90,50},{255,80,70}
+local float={255,80,70}
+local Marks,Models=require 'marks',require 'models'
+-- The light of a mark in the night. It grows until the blow, and it goes out with the trace.
+local function shine(q)
+  local l,c=q.lit,q.look.lamp
+  if not l then l={0,0,0,0,fire=q.kind=='fire' or q.kind=='storm'} q.lit=l end
+  -- The blow is a short flash, and then a weak light stays for a moment.
+  local k=q.age<0 and .7+.4*(1-max(0,q.t)/q.time) or max(0,1-q.age/.8)*(.85+max(0,1-q.age/.16))
+  k=k*q.strength
+  if k<.03 then return end
+  l[1],l[2],l[3]=c[1]*k,c[2]*k,c[3]*k
+  if q.n<2 then
+    l[4]=q.r*46+30
+    lamp(q.x,q.y,World.z(q.x,q.y)-6,l)
+  else
+    -- Lamps along the way light a cone or a line. Their light overlaps, so each one is weaker.
+    local wide=q.n==2 and q.r*min(1,q.half)*.7 or q.half
+    local count=q.n==2 and 2 or min(6,1+floor(q.r/1.8))
+    k=q.n==2 and .75 or count>1 and .6 or 1
+    l[1],l[2],l[3]=l[1]*k,l[2]*k,l[3]*k
+    l[4]=wide*42+44
+    for i=1,count do
+      local p=q.r*(i-.35)/count
+      local x,y=q.x+q.dx*p,q.y+q.dy*p
+      lamp(x,y,World.z(x,y)-6,l)
+    end
+  end
+end
+-- The shapes that rise from the ground at a blow.
+local shapes
+-- The tint of a shape that holds heat is the number of its kind. The shader then finds the colours.
+local tone={} for _,k in ipairs(Marks.kinds) do tone[k.name]={k.n,0,0} end
+-- Bolts of magic are burning balls with a tail.
+local orbs={bolt_fire='fire',bolt_frost='frost',bolt_venom='venom',bolt_star='holy'}
+local function orb(x,y,lift,kind,scale,alpha,frame)
+  local e=temp()
+  e.x,e.y,e.z,e.lift=x,y,World.z(x,y),lift
+  e.sprite,e.tint,e.scale,e.alpha=shapes.ball[frame%4+1],tone[kind],scale,alpha
+  push(e)
+  return e
+end
+-- A breath goes from the mouth over its cone. It starts before the blow, so that it comes to the end of the cone in time.
+-- t is the time since its start.
+local BREATH=Marks.BREATH
+local function showBreath(q,t)
+  local s,near=q.source,min(q.r*.5,q.breath[1])
+  local a=s.figure
+  local x,y,high=q.dx*near,q.dy*near,q.breath[2]
+  -- Some body plans know the place of the mouth in the pose on the screen. The stream then follows the head.
+  if Models.mouth and a then
+    local u,v,z=Models.mouth(a.look,a.angle,a.pose)
+    local k=a.look.grown or 1
+    if u then x,y,high=u*k,v*k,z*k end
+  end
+  x,y,high=s.x+x,s.y+y,high+(s.lift or 0)
+  for i=1,30 do
+    local p=(t-i*.014)/.36
+    if p>0 and p<1 then
+      -- The stream is dense in the middle and thin at its sides.
+      local u=i*.618034%1*2-1
+      local side=u*abs(u)^.4*q.half*.86
+      local c,s=math.cos(side),sin(side)
+      local far,k=q.r*(.84+.16*(i*.37%1)),p^.85
+      orb(x+(q.x+(q.dx*c-q.dy*s)*far-x)*k,y+(q.y+(q.dy*c+q.dx*s)*far-y)*k,high*(1-p)+9*p,q.kind,.42+p*(.3+q.r*.16),floor(240*min(1,(1-p)*2.8)),floor(t*20)+i)
+    end
+  end
+end
+-- An arrow falls on its place in t seconds.
+local function arrow(s,t)
+  local e=temp()
+  e.x,e.y,e.z,e.sprite,e.lift=s.x,s.y,s.z,R.sprites.mark_arrow_1,t*820
+  push(e)
+end
+local function variants(name,n) local t={} for i=1,n do t[i]=R.sprites[name..i] end return t end
+local function showBlow(q)
+  local k=q.look
+  local kind=q.shape or k.shape
+  for i=1,#q.shapes do
+    local s=q.shapes[i]
+    local t,up=q.age-s.late,kind=='dart' and 2 or k.up
+    if kind=='dart' and t<=0 then arrow(s,-t) end
+    if t>0 and t<up then
+      local list=shapes[kind]
+      local e=temp()
+      e.x,e.y,e.z,e.scale=s.x,s.y,s.z,s.size
+      if kind=='dart' then e.sprite=list[s.v%#list+1] e.alpha=floor(255*min(1,(up-t)/.3)) e.scale=1
+      elseif kind=='splash' then e.sprite=list[min(8,1+floor(t/up*8))] e.tint=tone[q.kind]
+      elseif kind=='blaze' then e.sprite=list[(floor(G.time*14)+s.v*3)%8+1] e.rise=min(1,t/.1) e.scale=s.size*1.15*min(1,(up-t)/.3) e.tint=k.hot
+      elseif kind=='flash' then e.sprite=list[(s.v+floor(t*28))%3+1] e.alpha=floor(255*min(1,2-2*t/up)) e.scale=1
+      elseif kind=='shade' then e.sprite=list[(floor(t*13)+s.v)%4+1] e.grow=min(1,.2+t/.15) e.alpha=floor(240*min(1,(up-t)/.35)) e.scale=s.size*(1+.25*t/up)
+      elseif kind=='beam' then e.sprite=list[1] e.tint=k.hot e.alpha=floor(230*min(1,t/.08)*min(1,(up-t)/.45)) e.scale=.7+.5*t/up
+      else
+        e.sprite=list[s.v%#list+1]
+        e.rise=min(1,t/.08)*min(1,(up-t)/.22)
+      end
+      e.flip=s.v%2==0
+      push(e)
+    end
+  end
+end
+-- What flies to a mark before its blow.
+local ember,rime={255,150,96},{160,220,255}
+local function showFlight(q)
+  if q.shape=='dart' then
+    -- Arrows go up from the bow and fall on the mark.
+    local since=q.from.t-q.t
+    if since<.3 and q.cast=='arrows' then
+      for i=1,5 do
+        local t=since-i*.025
+        if t>0 then
+          local e=temp()
+          e.x,e.y,e.sprite=q.from.x+(q.x-q.from.x)*t*.5+(i-3)*.12,q.from.y+(q.y-q.from.y)*t*.5+i%2*.2,R.sprites.mark_arrow_1
+          e.z,e.lift,e.over=World.z(q.from.x,q.from.y),28+t*760,true
+          push(e)
+        end
+      end
+    end
+    for i=1,q.shapes and #q.shapes or 0 do
+      local s=q.shapes[i]
+      if q.t+s.late<.26 then arrow(s,q.t+s.late) end
+    end
+    return
+  end
+  local x,y,high,u=Marks.flight(q)
+  if q.cast=='rock' then
+    local e=temp()
+    e.x,e.y,e.z,e.lift=x,y,World.z(x,y),high
+    e.sprite,e.shadow=shapes.rock[floor(u*11)%8+1],2
+    e.tint=q.kind=='fire' and ember or q.kind=='frost' and rime or nil
+    e.scale=.55+q.r*.32
+    push(e)
+  else
+    local size,frame=.55+q.r*.16,floor(G.time*16)
+    orb(x,y,high,q.kind,size,255,frame).shadow=1
+  end
+  if q.kind~='slam' then local l=q.lit if l then lamp(x,y,World.z(x,y)+high,l) end end
+end
+-- Turn the picture of a shot into a burning ball with a tail.
+local function showBolt(e,s)
+  local kind,frame=orbs[s.sprite],floor(G.time*20)
+  for i=3,1,-1 do orb(s.x-s.dx*i*.17,s.y-s.dy*i*.17,14,kind,.5-i*.09,210-i*45,frame+i) end
+  e.sprite,e.tint,e.scale=shapes.ball[frame%4+1],tone[kind],.58
+  push(e)
+  scene.sheet=true
+end
+-- Show what holds the feet of a body.
+local function bound(e)
+  if (e.root or 0)<=0 then e.bind=nil return end
+  local b=temp()
+  local size=e.def and (e.def.size or 2) or e.mount and 3 or 2
+  b.x,b.y,b.z,b.sprite=e.x+.04,e.y+.04,e.z,shapes.bind[e.bind]
+  b.scale,b.rise=size>3 and 1.9 or size>2 and 1.4 or 1,min(1,e.root/.2)
+  push(b)
+  scene.sheet=true
+end
 local function follow(dt)
   local h=G.hero
   local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
@@ -146,6 +300,8 @@ local function buildScene()
   if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and (X.mounts[h.mount].step or 'hoof') or 'step') elseif h.figure.wing then G.sound('wing_large') end
   push(h)
   scene.hero=(not h.boat and scene.inside==0) and h or nil
+  scene.sheet=nil
+  if h.bind and not h.shade then bound(h) end
   local target,focus=G.target,G.focus
   for _,m in ipairs(G.mobs) do
     if visible(m) then
@@ -166,6 +322,7 @@ local function buildScene()
         if m.figure.beat or m.figure.wing then G.tread(m) end
         push(m)
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
+        if m.bind then bound(m) end
         if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
       end
     elseif (m.def.size or 2)>4 and (m.moving or 0)>0 then G.tread(m,true) end
@@ -193,16 +350,29 @@ local function buildScene()
     local e=temp()
     e.x,e.y,e.z,e.lift,e.sprite,e.shadow=s.x,s.y,World.z(s.x,s.y),14,ids[s.sprite],1
     if s.sprite=='arrow' then showArrow(e,s) end
-    push(e)
+    if orbs[s.sprite] then showBolt(e,s) else push(e) end
     if s.light then lamp(s.x,s.y,s.z,s.light) end
   end
   for _,b in ipairs(G.boats) do if visible(b) then local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=b.x,b.y,World.z(b.x,b.y)+sin(G.time*2),ids.boat,3 push(e) end end
-  for _,z in ipairs(G.zones) do
-    local e=temp()
-    local u=1-z.t/z.delay
-    e.x,e.y,e.z,e.sprite,e.scale,e.alpha,e.depth2=z.x,z.y,World.z(z.x,z.y),ids.diamond,z.r*2,floor(70+90*u),z.x+z.y-2
-    e.tint=z.kind=='frost' and cold or z.kind=='thorns' and briar or hot
-    push(e)
+  scene.zones,scene.traces=G.zones,G.traces
+  for _,q in ipairs(G.zones) do
+    shine(q)
+    if q.from or q.shapes then showFlight(q) end
+    if q.breath and q.t<BREATH then showBreath(q,BREATH-q.t) end
+  end
+  for _,q in ipairs(G.traces) do
+    if q.age<.8 then shine(q) end
+    -- A shot runs along its line.
+    if q.streak and q.age<.2 then
+      local e=temp()
+      local p=q.r*q.age/.2
+      e.x,e.y=q.x+q.dx*p,q.y+q.dy*p
+      e.z,e.lift,e.sprite,e.shadow=World.z(e.x,e.y),14,ids[q.streak],1
+      if q.streak=='arrow' then showArrow(e,q) end
+      push(e)
+    end
+    if q.shapes and q.age<(q.shape=='dart' and 2.2 or 1.2) then showBlow(q) end
+    if q.breath and q.age<.6 then showBreath(q,BREATH+q.age) end
   end
   if focus and not focus.mob and not focus.body and focus.kind~='fish' and focus.x then local e=temp() e.x,e.y,e.z,e.sprite,e.tint,e.depth2=focus.x,focus.y,World.z(focus.x,focus.y),ids.cursor,mark,focus.x+focus.y-1.2 push(e) end
   if h.fishing then local f=h.fishing local e=temp() e.x,e.y,e.z,e.sprite,e.scale,e.tint=f.x,f.y,World.z(f.x,f.y)+(f.wait and sin(G.time*4) or -2),ids.white,.8,float push(e) end
@@ -267,10 +437,12 @@ local function titleScene()
   local t=clock
   local x,y=264+sin(t*.05)*7,263+sin(t*.037)*6
   scene.x,scene.y,scene.time,scene.camx,scene.camy=x,y,t,(x-y)*16,(x+y)*8-World.z(x,y)-10
-  scene.list,scene.count,scene.hero,scene.inside,scene.weather=crowd,#crowd,nil,0,nil
+  scene.list,scene.count,scene.hero,scene.inside,scene.weather,scene.zones=crowd,#crowd,nil,0,nil,nil
   scene.particles,scene.lights={},{}
   scene.wind,scene.cloud,scene.mist=.4,0,0
   scene.ambient={.8,.72,.65} scene.lampPower=.7 scene.grey=0
+  -- The first pictures use the shader of the marks, so that its first use does not stop a fight.
+  scene.sheet=t<.4
   Stage.begin()
   for _,e in ipairs(crowd) do if visible(e) then figure(e,e.look,t) end end
   Stage.finish()
@@ -396,7 +568,7 @@ function love.joystickadded(j) if j:isGamepad() then pad=j U.pad=true end end
 -- Free time ---------------------------------------------------------------------
 -- A frame leaves some time before the next one starts. Do the work there that would make another frame late.
 local places
-local visit={list={},count=0,particles={},lights={},ambient={1,1,1},inside=0,lampPower=0}
+local visit={list={},count=0,particles={},lights={},ambient={1,1,1},inside=0,lampPower=0,zones={},traces={}}
 -- Prepare one thing that play needs soon. Return true when more can wait.
 local function prepare()
   if mode=='play' then
@@ -415,6 +587,13 @@ local function prepare()
   local p=table.remove(places)
   if not p then return end
   visit.x,visit.y,visit.time,visit.camx,visit.camy=p[1],p[2],clock,(p[1]-p[2])*16,(p[1]+p[2])*8
+  -- A fight brings marks to the ground, and trees become thin in front of them. Two marks can lie on one tile.
+  local form=({'circle','ring','cone','line'})[#places%4+1]
+  for i=1,3 do
+    local q=Marks.new(form,p[1]+i-2,p[2],{r=2+i,half=.5,dx=.8,dy=.6})
+    q.strength=1
+    if i<3 then visit.zones[i]=q else q.age,visit.traces[1]=.3,q end
+  end
   R.draw(visit,true)
   return true
 end
@@ -450,6 +629,8 @@ function love.load()
   World.load(fs.read('world.bin'))
   World.stock=#World.places.buildings
   R.prepare()
+  shapes={stone=variants('mark_stone_',3),ice=variants('mark_ice_',3),thorn=variants('mark_thorn_',3),shade=variants('mark_shade_',4),splash=variants('mark_splash_',8),dart=variants('mark_dart_',2),rock=variants('mark_rock_',8),ball=variants('mark_ball_',4),bind=variants('mark_bind_',4),flash=variants('mark_flash_',3),beam=variants('mark_beam_',1)}
+  shapes.blaze={} for i=0,7 do shapes.blaze[i+1]=R.sprites['blaze_'..i] end
   G,M,H,A,U=require 'game',require 'deeds',require 'hero',require 'audio',require 'ui'
   Motion,Stage=require 'motion',require 'stage'
   G.look,G.grow=R.look,R.grow

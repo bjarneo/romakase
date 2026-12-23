@@ -354,6 +354,7 @@ function A.tame(f)
       local p={mob=m.mob,name=c.name,hp=m.hp}
       h.pets[#h.pets+1]=p
       G.drop(m) m.spawner=nil
+      G.stopDeed(m)
       m.pet,m.side,m.fighter,m.target,m.angry=p,'ally',true,nil,nil
       G.saddle(m)
       G.say('The '..c.name..' trusts you.','ffda48') G.sound('rank')
@@ -702,6 +703,7 @@ local function dump(v,out)
   else out[#out+1]=tostring(v) end
 end
 local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found','bosses','champions','flags'}
+keep[#keep+1]='warned'      -- The hero has read the hint about the marks on the ground.
 function M.pack()
   local h=hero()
   local s={version=2,clock=G.clock,sky=Sky.save(G.weather),hero={},houses={},boats=G.boats}

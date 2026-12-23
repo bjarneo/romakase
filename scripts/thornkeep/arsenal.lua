@@ -25,20 +25,11 @@ function T.art(kit)
       end
     end end
   end)
-  -- A star of a stunned head, the thorns around the feet, and the skull of a foe in fear.
+  -- A star of a stunned head, and the skull of a foe in fear.
   thing('state_star',14,14,function(s)
     for i=0,4 do local a=math.pi/2+i*math.pi*.4 limb(s,0,0,0,0,math.cos(a)*3.1,math.sin(a)*3.1,1.5,.35,0xffd23c,true) end
     ball(s,1,0,0,1.3,0xfff6c0,true)
   end,{density=2,face=0,foot=7})
-  thing('state_snare',36,22,function(s)
-    for i=0,6 do
-      local a,b=i*.898,i*.898+1.25
-      local x,y,u,v=math.cos(a)*7,math.sin(a)*7,math.cos(b)*6,math.sin(b)*6
-      local z=3.4+i%3*1.5
-      limb(s,x,y,0,(x+u)/2*1.12,(y+v)/2*1.12,z,1,.85,0x3f8a34) limb(s,(x+u)/2*1.12,(y+v)/2*1.12,z,u,v,.6,.85,.5,0x5cb046)
-      limb(s,(x+u)/2*1.12,(y+v)/2*1.12,z,(x+u)/2*1.3,(y+v)/2*1.3,z+2.4,.5,.12,0xd8e08a)
-    end
-  end,{density=2,foot=8})
   thing('state_fear',14,16,function(s)
     egg(s,0,0,2,2.6,3.3,3,0xb58cff) egg(s,.6,0,-1.4,1.8,1.9,1.5,0xa77cf2)
     for k=-1,1,2 do ball(s,2.6,k*1.35,1.7,.92,0x1c0c30) limb(s,2.2,k*.7,-1.4,2.2,k*.7,-2.6,.32,.32,0x2a1444) end
@@ -285,15 +276,15 @@ function T.test(kit)
     check('a word goes with its figure',a.on==east and c.on==h) run(1.1) check('a word ends',#G.floats==0)
   end
   do -- The signs of a state, with a list in place of the scene.
-    start() local old,list,free=package.loaded.render,{},{} package.loaded.render={sprites={state_star=1,state_snare=2,state_fear=3}}
+    start() local old,list,free=package.loaded.render,{},{} package.loaded.render={sprites={state_star=1,state_fear=3}}
     local draw={temp=function() return {} end,push=function(e) list[#list+1]=e end,visible=function(m) return m~=free[1] end}
     local function signs() list={} pack.scene({inside=0},draw) return #list end
-    local m=foe('orc',2) m.root=0 check('no sign',signs()==0) m.stun=1 check('three stars',signs()==3) m.root=1 check('a hold without thorns',signs()==3) m.bind=1 check('thorns',signs()==4 and list[4].sprite==2) m.stun,m.root,m.fear=0,0,1 check('a skull',signs()==1 and list[1].sprite==3)
+    local m=foe('orc',2) m.root=0 check('no sign',signs()==0) m.stun=1 check('three stars',signs()==3) m.root=1 check('a hold without thorns',signs()==3) m.bind=1 check('the scene draws the thorns and not the pack',signs()==3) m.bind=nil m.stun,m.root,m.fear=0,0,1 check('a skull',signs()==1 and list[1].sprite==3)
     local z=list[1].lift G.target=m signs() check('the skull of the target stands higher',list[1].lift>z) free[1]=m check('no sign out of view',signs()==0) free[1]=nil h.stun=1 check('stars of the hero',signs()==4) h.stun=nil
     -- The thorn spell binds the feet. A beast stands still while the hero tames it, and no thorns hold it.
     start() h.skills.sorcery,h.skills.taming=100,100 h.spells.thorns=true for _,s in ipairs(X.spells) do if s.id=='thorns' then for _,p in ipairs(s.parts) do G.give(p[1],20) end end end
-    local troll,horse=foe('troll',2),foe('horse',1) troll.root,horse.root,horse.bind=0,0,1 G.cast('thorns') run(h.casting.total+.2) check('the thorn spell',troll.root>4 and signs()==1 and list[1].x==troll.x)
-    troll.root=0 M.do_.tame{mob=horse} local held for _=1,60 do run(1/30) held=held or horse.root>0 if signs()>0 then held='thorns' end end check('no thorns around a tame beast',held==true,tostring(held))
+    local troll,horse=foe('troll',2),foe('horse',1) troll.root,horse.root,horse.bind=0,0,1 G.cast('thorns') run(h.casting.total+.2) check('the thorn spell',troll.root>4 and troll.bind==1)
+    troll.root=0 M.do_.tame{mob=horse} local held for _=1,60 do run(1/30) held=held or horse.root>0 if horse.bind and horse.root>0 then held='thorns' end end check('no thorns around a tame beast',held==true,tostring(held))
     package.loaded.render={sprites={}} check('an atlas without signs',signs()==0) package.loaded.render=nil check('no renderer',signs()==0) package.loaded.render=old
   end
 
@@ -308,6 +299,10 @@ function T.test(kit)
     h.skills.sorcery=100 G.wound(h,2) for _=1,9 do h.mana=h.maxMana G.release(X.spell.mend) end check('the spell Mend closes a wound',not h.bleed)
     G.wound(h,2) run(6) check('the wound of the hero closes',not h.bleed and h.hp>h.max-14)
     G.wound(h,2) G.dent(h,2) h.hp=1 run(2) check('a wound can kill the hero',h.shade and not h.bleed and not h.sunder) M.do_.altar()
+    -- The player holds a direction while the hero dies. After a new life, no blow lands for a moment.
+    local function walk() for _=1,150 do G.update(1/30,1,0) if h.shade then return true end end end
+    G.wound(h,2) h.hp=1 check('a wound can kill a hero who walks',walk()) M.do_.altar()
+    h.poison,h.poisonT,h.hp=4,5,1 check('poison can kill a hero who walks',walk()) M.do_.altar()
   end
 
   -- The six weapons of the lords come once each.

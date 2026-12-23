@@ -2,6 +2,7 @@
 local ffi=require 'ffi'
 local D,A,World=require 'defs',require 'atlas',require 'world'
 local motion,Stage,Models,Cast=require 'motion',require 'stage',require 'models',require 'cast'
+local Marks,Art=require 'marks',require 'markart'
 local R={}
 local g=love.graphics
 local floor,ceil,min,max,sin,cos=math.floor,math.ceil,math.min,math.max,math.sin,math.cos
@@ -35,6 +36,7 @@ function R.load()
     local k=hi=='@' and .5 or 1
     list[#list+1]={name,x*U,y*V,(x+w)*U,(y+h)*V,w*k,h*k,ox*k,oy*k}
   end
+  Art.sprites(list)
   A.data=nil
   S=ffi.new('tk_sprite[?]',#list+1+Stage.MAXCELLS)
   for i,r in ipairs(list) do
@@ -71,20 +73,32 @@ function R.load()
   -- The varying has high precision, so both shaders read it directly.
   R.plain=g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return Texel(t,VaryingTexCoord.xy)*c; }')
   -- Low alpha holds light or shadow falloff. Midrange alpha holds ground edge noise.
-  shader=g.newShader([[
+  local function scene(before,sheet)
+    local code=([[
     extern number grey;
     extern Image figures;
+    BEFORE
     vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
       vec4 p;
       if (VaryingTexCoord.x<1.0) p=Texel(t,VaryingTexCoord.xy);
+      SHEET
       else p=Texel(figures,VaryingTexCoord.xy-vec2(1.0,0.0));
       number a=p.a>0.95 ? c.a : (p.a>0.05 ? smoothstep(0.9,1.1,c.a+p.a) : p.a*21.25*c.a);
       vec3 q=p.rgb*c.rgb;
       if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);
       return vec4(q,a);
-    }]])
-  shader:send('figures',page)
-  shader:send('grey',0)
+    }]]):gsub('BEFORE',function() return before end):gsub('SHEET',function() return sheet end)
+    local made=g.newShader(code)
+    made:send('figures',page)
+    made:send('grey',0)
+    return made
+  end
+  shader=scene('','')
+  -- Only a scene with marks pays for them. The second shader also draws the marks and the shapes of their blows.
+  R.marked=scene(Art.shader,[[
+      else if (VaryingTexCoord.x>=64.0) { p=mark(c); if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15))); return p; }
+      else if (VaryingTexCoord.x>=2.0) { p=VaryingTexCoord.x<34.0 ? Texel(signs,VaryingTexCoord.xy-vec2(2.0,0.0))*c : heat(c); if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15))); return p; }]])
+  R.marked:send('signs',Art.load(Marks.kinds))
   local id=love.image.newImageData(64,64)
   id:mapPixel(function(x,y) local d=math.sqrt((x-31.5)^2+(y-31.5)^2)/32 local v=max(0,1-d) v=v*v*(3-2*v) return v,v,v,1 end)
   lightImage=g.newImage(id) lightImage:setFilter('linear','linear')
@@ -155,6 +169,22 @@ local moves=ffi.new('uint8_t[256]')       -- How a thing moves.
 local bends=ffi.new('float[256]')         -- How far the wind moves the top of a plant, in pixels.
 -- Bend the last sprite. Its foot stays in place.
 local function lean(dx) if n>=MAXQ then return end local v=verts+(n-1)*4 v[0].x,v[1].x=v[0].x+dx,v[1].x+dx end
+-- The trunk of a thin tree still blocks the way, so the foot of a tree in front of a mark stays solid.
+-- y is the place of the foot on the screen, and a is its alpha.
+-- The last sprite splits 16 pixels above that place. The lower part fades out toward the crown.
+function R.foot(y,a)
+  if n>=MAXQ then return end
+  local v=verts+(n-1)*4
+  local w,k=v+4,(y-16-v[0].y)/(v[2].y-v[0].y)
+  if k<=0 then return end
+  n=n+1
+  for i=0,1 do
+    local top,low,cut,base=v[i],v[3-i],w[i],w[3-i]
+    base.x,base.y,base.u,base.v,base.r,base.g,base.b,base.a=low.x,low.y,low.u,low.v,low.r,low.g,low.b,a
+    low.x,low.y,low.v=top.x+(low.x-top.x)*k,top.y+(low.y-top.y)*k,top.v+(low.v-top.v)*k
+    cut.x,cut.y,cut.u,cut.v,cut.r,cut.g,cut.b,cut.a=low.x,low.y,low.u,low.v,low.r,low.g,low.b,low.a
+  end
+end
 -- Waves of wind go over the land from right to left.
 local function gust(x,y) return sin(now*1.8+(x-y)*.55+(x+y)*.21)*(.4+.35*wind)-wind*.45 end
 local function burn(list,x,y,seed,k) sprite(list[floor(now*11+seed)%8],x,y,250,250,250,255,seed%2==0,k) end
@@ -320,6 +350,67 @@ local function tile(id,x,y,h0,h1,h2,h3,s0,s1,s2,s3,a0,a1,a2,a3)
   v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=x+16,y+8-h1,u+33*du,v0+9*dv,s1,s1,s1,a1
   v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=x,y+16-h2,u+17*du,v0+17*dv,s2,s2,s2,a2
   v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x-16,y+8-h3,u+du,v0+9*dv,s3,s3,s3,a3
+end
+
+-- Marks lie on the ground. Each tile draws its marks directly after its ground, so the ground in front never covers them.
+-- The corners carry their place in the mark, and the pixel shader finds the exact edge.
+local grid,after,owner,marks,GRID=Marks.grid,Marks.after,Marks.owner,Marks.list,Marks.GRID
+local function paint(x,y,sx,sy,h0,h1,h2,h3)
+  local k=grid[y%GRID*GRID+x%GRID]
+  while k>0 and n<MAXQ do
+    local p=marks[owner[k]]
+    local dx,dy,ex,ey,a,b=p.dx,p.dy,p.ex,p.ey,x-p.x,y-p.y
+    local u,w=p.u+a*dx+b*dy,p.v+b*ex-a*ey
+    local r,gg,bb,aa=p.r,p.g,p.b,p.a
+    local v=verts+n*4
+    n=n+1
+    v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=sx,sy-h0,u,w,r,gg,bb,aa
+    v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=sx+16,sy+8-h1,u+dx,w-ey,r,gg,bb,aa
+    v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=sx,sy+16-h2,u+dx+dy,w-ey+ex,r,gg,bb,aa
+    v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=sx-16,sy+8-h3,u+dy,w+ex,r,gg,bb,aa
+    k=after[k]
+  end
+end
+local eyeX,eyeY=0,0
+local function near(q)
+  local r=q.r+1
+  return math.abs((q.x-q.y)*16-eyeX)<R.w/2+r*23 and math.abs((q.x+q.y)*8-eyeY)<R.h/2+r*12+60
+end
+-- Collect the marks of one frame. Return the function that draws them, or nil when the view has none.
+function R.lay(scene)
+  local zones,traces=scene.zones,scene.traces
+  R.dim=0                  -- The part of the glow around the hero that gives way to a mark.
+  if not zones or #zones+#traces==0 then
+    if Marks.on then Marks.lay({},{},near) end
+    return nil,scene.sheet and R.marked or shader
+  end
+  eyeX,eyeY=scene.camx,scene.camy
+  Marks.lay(zones,traces,near)
+  if scene.lampPower>0 then R.dim=Marks.strength(zones,traces,scene.x,scene.y) end
+  R.marked:send('beat',scene.time%1000)
+  return Marks.on and paint or nil,R.marked
+end
+-- Show only the upper part k of the last sprite, so that it rises from the ground.
+local function rise(k)
+  if n>=MAXQ then return end
+  local v=verts+(n-1)*4
+  local y,t=v[0].y+(v[2].y-v[0].y)*(1-k),v[0].v+(v[2].v-v[0].v)*k
+  v[0].y,v[1].y,v[2].v,v[3].v=y,y,t,t
+end
+
+-- Press the last sprite down to the part k of its height. Smoke grows in this way, because a straight cut shows at its foot.
+local function grow(k)
+  if n>=MAXQ then return end
+  local v=verts+(n-1)*4
+  local y=v[0].y+(v[2].y-v[0].y)*(1-k)
+  v[0].y,v[1].y=y,y
+end
+-- Turn the last sprite upside down.
+local function over()
+  if n>=MAXQ then return end
+  local v=verts+(n-1)*4
+  local t,b=v[0].v,v[2].v
+  v[0].v,v[1].v,v[2].v,v[3].v=b,b,t,t
 end
 
 local thingSprite=ffi.new('int32_t[256][4]')
@@ -488,6 +579,7 @@ function R.draw(scene,dry)
   local inside=scene.inside or 0
   local list,count=scene.list,scene.count
   n=0
+  local paint,use=R.lay(scene)
   local d0,d1=floor((camx-vw/2)/16)-3,ceil((camx+vw/2)/16)+3
   local s0,s1=floor((camy-vh/2)/8)-3,ceil((camy+vh/2)/8)+(under and 9 or 22)
   local cursor=1
@@ -551,6 +643,7 @@ function R.draw(scene,dry)
                   end
                 end
               end
+              if paint then local lift=f==dock and 2 or 0 paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
             end
           end
         end
@@ -613,10 +706,11 @@ function R.draw(scene,dry)
                 local flip=tree and seed%7<3
                 local dx=th==ghostlamp and lampOffset(i)
                 if dx and dx<0 then id=ids.archlamp end
-                local size=baseShadow[th]
-                if size>0 then sprite(shadows[size],sx,sy,16,10,23,145) end
-                local a=255
-                if (tree or th==stall) and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip,th==stall) then a=52 end
+                -- The shadow of a tree fades with its crown, so it does not darken a mark.
+                local size,veil=baseShadow[th],tree and paint and Marks.veil(x,y,S[id].oy) or 255
+                if size>0 and veil>60 then sprite(shadows[size],sx,sy,16,10,23,145*veil/255) end
+                local a=veil
+                if (tree or th==stall) and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip,th==stall) then a=min(52,veil) end
                 local value=tree and 221+seed%35 or 242
                 if th==arch then
                   sx,sy=sx+10,sy-12
@@ -630,6 +724,7 @@ function R.draw(scene,dry)
                 if th==banner then id=cloth[floor(seed/3)%v+1][floor(now*6+seed)%6] end
                 sprite(id,sx,sy,value,value,value,a,flip)
                 if bend>0 and not under then lean(gust(x,y)*bend) end
+                if veil<255 then R.foot(sy,min(255,a+255-veil)) end
                 if move>0 then stir(move,sx+(dx or 0),sy,seed,scene.lampPower) end
               end
             end
@@ -660,8 +755,8 @@ function R.draw(scene,dry)
     for k=2,#meshes do if n>m.count then m=meshes[k] end end
     m.mesh:setVertices(data,1,n*4)
     m.mesh:setDrawRange(1,n*6)
-    g.setShader(shader)
-    shader:send('grey',scene.grey or 0)
+    g.setShader(use)
+    use:send('grey',scene.grey or 0)
     g.setColor(1,1,1)
     g.draw(m.mesh)
     g.setShader()
@@ -830,7 +925,7 @@ function R.figure(e,ox,oy,light)
   sx,sy=floor(sx*q+.5)/q,floor(sy*q+.5)/q
   local alpha=e.ghost or e.alpha or 255
   if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
-    sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)),false,1.32)
+    sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)*(1-.85*R.dim)),false,1.32)
   end
   if e.shadow and not e.broad then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*alpha/255*(1-(a and a.pose.under or 0)))) end
   if e.metal and not e.broad then R.crown(e,sx-(e.x-e.y)*16,sy-(e.x+e.y)*8+(e.z or 0),e.halo or .8) end
@@ -850,6 +945,7 @@ function R.figure(e,ox,oy,light)
   end
   if id then
     sprite(id,sx+floor(dx*q+.5)/q,sy+floor((dy-lift)*q+.5)/q,r,gg,b,alpha,e.flip,e.scale)
+    if e.rise then rise(e.rise) elseif e.grow then grow(e.grow) elseif e.over then over() end
   end
   if e.bar and not e.ghost then
     local y,w=floor(sy-(e.lift or 0)-36-(e.tall or 0)),16+floor((e.wide or 0)*16)

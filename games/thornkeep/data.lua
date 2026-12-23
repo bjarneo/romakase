@@ -129,17 +129,169 @@ mob('rat','Giant Rat',16,2,5,0,2.7,1,1.2,5,3,'foe',{drops={{'hide',1,1,.4}},tame
 mob('boar','Boar',34,4,8,2,3.4,1.2,1.3,4,0,'foe',{drops={{'hide',2,3},{'meat',2,3}},tame=26,shy=true,xp=8}) mob('wolf','Wolf',34,4,9,1,4,1,1.4,7,0,'hunter',{drops={{'hide',2,3},{'meat',1,1}},tame=36,xp=10}) mob('panther','Panther',44,6,12,2,4.8,.9,1.4,7,0,'hunter',{drops={{'hide',2,4}},tame=50,xp=15}) mob('bear','Bear',78,8,15,4,3.2,1.4,1.5,5,0,'foe',{drops={{'hide',4,6},{'meat',3,5}},tame=52,size=3,shy=true,xp=18}) mob('white_bear','White Bear',120,11,20,6,3.2,1.4,1.6,6,0,'foe',{drops={{'hide',5,8},{'meat',3,5}},tame=68,size=3,xp=30}) mob('frost_wolf','Frost Wolf',58,7,14,3,4.2,1,1.4,8,0,'hunter',{drops={{'hide',2,4}},tame=58,cold=2,xp=20})
 mob('dire_wolf','Dire Wolf',90,9,17,4,4.6,1,1.5,7,0,'hunter',{drops={{'hide',3,6}},tame=62,ride=2,size=3,xp=26}) mob('war_boar','War Boar',110,10,18,8,3.8,1.3,1.5,5,0,'foe',{drops={{'hide',4,6},{'horn',1,2}},tame=66,ride=3,size=3,shy=true,xp=28}) mob('nightmare','Nightmare',190,14,26,10,5,1.1,1.6,8,0,'foe',{fire=6,tame=90,ride=4,size=3,xp=70,drops={{'emberbloom',3,8}}})
 mob('slime','Slime',28,3,6,0,2,1.3,1.2,5,4,'foe',{split='slime_small',poison=1,drops={{'moonbell',1,2,.3}},xp=7}) mob('slime_small','Slimeling',10,1,3,0,2.6,1.1,1.1,5,0,'foe',{size=1,xp=2}) mob('ember_slime','Ember Slime',52,6,12,2,2.2,1.2,1.3,5,8,'foe',{fire=3,drops={{'emberbloom',1,3,.6}},xp=17})
-mob('spider','Giant Spider',36,4,9,1,3.4,1,1.4,7,5,'foe',{poison=3,web=true,drops={{'silk',1,3}},tame=48,xp=13}) mob('widow','Brood Widow',170,12,22,6,3.2,1.2,1.9,8,60,'foe',{poison=5,web=true,size=4,drops={{'silk',6,10}},xp=60}) mob('scorpion','Scorpion',60,7,14,7,2.8,1.2,1.6,6,6,'foe',{poison=4,tame=56,size=3,xp=20})
+mob('spider','Giant Spider',36,4,9,1,3.4,1,1.4,7,5,'foe',{poison=3,drops={{'silk',1,3}},tame=48,xp=13}) mob('widow','Brood Widow',170,12,22,6,3.2,1.2,1.9,8,60,'foe',{poison=5,size=4,drops={{'silk',6,10}},xp=60}) mob('scorpion','Scorpion',60,7,14,7,2.8,1.2,1.6,6,6,'foe',{poison=4,tame=56,size=3,xp=20})
 mob('bandit','Bandit',48,5,11,3,3.5,1,1.4,7,28,'foe',{folk=true,drops={{'bandage',1,4,.5},{'lockpick',1,3,.3}},gear=.14,xp=14}) mob('brigand','Brigand',42,6,12,2,3,1.7,7,8,28,'foe',{folk=true,shot='arrow',drops={{'arrow',5,15}},gear=.14,xp=15})
-mob('orc','Orc',54,6,13,4,3.2,1.15,1.6,7,20,'foe',{gear=.12,drops={{'meat',1,1,.3}},xp=16}) mob('orc_archer','Orc Archer',42,5,11,2,3,1.6,7,8,22,'foe',{shot='arrow',drops={{'arrow',6,18}},gear=.1,xp=17}) mob('orc_shaman','Orc Shaman',50,9,17,2,2.8,2.1,6.5,8,38,'foe',{shot='bolt_venom',mend=true,drops={{'redcap',2,5},{'bonedust',1,3}},gear=.18,xp=24})
-mob('ogre','Ogre',130,13,25,6,2.5,1.7,1.9,6,55,'foe',{size=3,slam=1.7,gear=.16,drops={{'trophy',1,1,.1}},xp=36}) mob('ettin','Ettin',180,15,29,8,2.6,1.6,2,6,80,'foe',{size=4,slam=1.9,gear=.2,drops={{'trophy',1,1,.15}},xp=50}) mob('troll','Troll',140,11,22,6,3.2,1.2,1.8,7,60,'foe',{size=3,regen=5,gear=.18,drops={{'trophy',1,1,.12}},xp=42})
-mob('skeleton','Skeleton',44,5,12,3,2.9,1.1,1.6,7,14,'foe',{dead=true,gear=.1,drops={{'bonedust',1,3}},xp=13}) mob('skeleton_archer','Bone Archer',38,6,12,2,2.7,1.6,7,8,16,'foe',{dead=true,shot='arrow',gear=.1,drops={{'bonedust',1,3},{'arrow',5,12}},xp=15}) mob('drowned','Drowned',62,6,13,1,1.9,1.4,1.5,6,12,'foe',{dead=true,poison=1,gear=.08,drops={{'bonedust',1,2}},xp=15}) mob('wraith','Wraith',66,9,17,2,3.4,1.2,1.5,8,30,'foe',{dead=true,ghost=true,leech=.5,gear=.16,drops={{'moonbell',1,4}},xp=26}) mob('lich','Lich',160,16,28,6,2.5,1.9,7.5,9,140,'foe',{dead=true,shot='bolt_frost',raise='skeleton',gear=.5,drops={{'bonedust',4,8},{'sapphire',1,1,.3}},xp=75})
+mob('orc','Orc',54,6,13,4,3.2,1.15,1.6,7,20,'foe',{gear=.12,drops={{'meat',1,1,.3}},xp=16}) mob('orc_archer','Orc Archer',42,5,11,2,3,1.6,7,8,22,'foe',{shot='arrow',drops={{'arrow',6,18}},gear=.1,xp=17}) mob('orc_shaman','Orc Shaman',50,9,17,2,2.8,2.1,6.5,8,38,'foe',{shot='bolt_venom',drops={{'redcap',2,5},{'bonedust',1,3}},gear=.18,xp=24})
+mob('ogre','Ogre',130,13,25,6,2.5,1.7,1.9,6,55,'foe',{size=3,gear=.16,drops={{'trophy',1,1,.1}},xp=36}) mob('ettin','Ettin',180,15,29,8,2.6,1.6,2,6,80,'foe',{size=4,gear=.2,drops={{'trophy',1,1,.15}},xp=50}) mob('troll','Troll',140,11,22,6,3.2,1.2,1.8,7,60,'foe',{size=3,regen=5,gear=.18,drops={{'trophy',1,1,.12}},xp=42})
+mob('skeleton','Skeleton',44,5,12,3,2.9,1.1,1.6,7,14,'foe',{dead=true,gear=.1,drops={{'bonedust',1,3}},xp=13}) mob('skeleton_archer','Bone Archer',38,6,12,2,2.7,1.6,7,8,16,'foe',{dead=true,shot='arrow',gear=.1,drops={{'bonedust',1,3},{'arrow',5,12}},xp=15}) mob('drowned','Drowned',62,6,13,1,1.9,1.4,1.5,6,12,'foe',{dead=true,poison=1,gear=.08,drops={{'bonedust',1,2}},xp=15}) mob('wraith','Wraith',66,9,17,2,3.4,1.2,1.5,8,30,'foe',{dead=true,ghost=true,leech=.5,gear=.16,drops={{'moonbell',1,4}},xp=26}) mob('lich','Lich',160,16,28,6,2.5,1.9,7.5,9,140,'foe',{dead=true,shot='bolt_frost',gear=.5,drops={{'bonedust',4,8},{'sapphire',1,1,.3}},xp=75})
 mob('golem','Stone Golem',150,14,24,14,2.1,1.7,1.7,6,0,'foe',{size=3,stone=true,drops={{'iron_ore',2,6},{'silver_ore',1,3,.5},{'emerald',1,1,.12}},xp=40}) mob('ice_golem','Ice Golem',170,14,25,13,2.1,1.7,1.7,6,0,'foe',{size=3,cold=4,stone=true,drops={{'frost_ore',2,5},{'sapphire',1,1,.12}},xp=46}) mob('ember_golem','Ember Golem',180,16,28,13,2.2,1.6,1.7,6,0,'foe',{size=3,fire=5,stone=true,drops={{'ember_ore',2,5},{'ruby',1,1,.12}},xp=50})
 mob('treant','Treant',150,12,22,9,1.9,1.6,1.9,5,0,'foe',{size=3,drops={{'log',4,9},{'redcap',1,4}},xp=36}) mob('blight','Blightwood',190,15,27,10,2.1,1.5,1.9,6,0,'foe',{size=3,poison=3,drops={{'log',3,6},{'moonbell',2,5}},xp=48}) mob('wisp','Wisp',40,8,14,0,3.8,1.7,6,6,0,'calm',{shot='bolt_star',fly=6,light={150,225,255,60},drops={{'moonbell',2,4}},xp=16})
-mob('imp','Imp',46,7,13,2,3.7,1.5,6,8,20,'foe',{shot='bolt_fire',fire=2,drops={{'emberbloom',1,3}},gear=.08,xp=22}) mob('gargoyle','Gargoyle',120,12,22,12,3.3,1.2,1.7,7,48,'foe',{size=3,stone=true,gear=.2,drops={{'silver_ore',1,4}},xp=44}) mob('harpy','Harpy',52,6,12,1,3.8,1.2,1.5,8,32,'foe',{fly=8,gear=.12,drops={{'feather',10,25}},xp=24}) mob('daemon','Daemon',280,20,36,14,3.4,1.4,2,8,180,'foe',{size=4,fire=8,shot2='bolt_fire',gear=.55,drops={{'ruby',1,1,.4}},xp=120})
-mob('drake','Drake',190,15,27,12,3.3,1.4,2,8,90,'foe',{size=4,body=.45,breath='fire',fire=4,tame=84,gear=.3,drops={{'scale',2,5},{'meat',3,5}},xp=75}) mob('frost_drake','Frost Drake',200,15,28,12,3.3,1.4,2,8,95,'foe',{size=4,body=.45,breath='frost',cold=4,tame=88,gear=.3,drops={{'scale',2,5}},xp=80}) mob('dragon','Dragon',620,28,48,20,3.5,1.5,2.5,10,700,'foe',{size=5,body=.8,breath='fire',fire=10,gear=1,gifts=3,drops={{'scale',8,14},{'ruby',1,3},{'emerald',1,2}},boss={days=3,name='Old Hraun',title='Terror of Sunder Isle',lair=true},xp=400}) mob('sea_serpent','Sea Serpent',150,14,26,8,3.4,1.5,2.4,9,60,'foe',{size=4,swim=true,gear=.25,drops={{'scale',1,3},{'pearl',1,1,.35},{'treasure_map',1,1,.3}},xp=55})
+mob('imp','Imp',46,7,13,2,3.7,1.5,6,8,20,'foe',{shot='bolt_fire',fire=2,drops={{'emberbloom',1,3}},gear=.08,xp=22}) mob('gargoyle','Gargoyle',120,12,22,12,3.3,1.2,1.7,7,48,'foe',{size=3,stone=true,gear=.2,drops={{'silver_ore',1,4}},xp=44}) mob('harpy','Harpy',52,6,12,1,3.8,1.2,1.5,8,32,'foe',{fly=8,gear=.12,drops={{'feather',10,25}},xp=24}) mob('daemon','Daemon',280,20,36,14,3.4,1.4,2,8,180,'foe',{size=4,fire=8,gear=.55,drops={{'ruby',1,1,.4}},xp=120})
+mob('drake','Drake',190,15,27,12,3.3,1.4,2,8,90,'foe',{size=4,body=.45,fire=4,tame=84,gear=.3,drops={{'scale',2,5},{'meat',3,5}},xp=75}) mob('frost_drake','Frost Drake',200,15,28,12,3.3,1.4,2,8,95,'foe',{size=4,body=.45,cold=4,tame=88,gear=.3,drops={{'scale',2,5}},xp=80}) mob('dragon','Dragon',620,28,48,20,3.5,1.5,2.5,10,700,'foe',{size=5,body=.8,fire=10,gear=1,gifts=3,drops={{'scale',8,14},{'ruby',1,3},{'emerald',1,2}},boss={days=3,name='Old Hraun',title='Terror of Sunder Isle',lair=true},xp=400}) mob('sea_serpent','Sea Serpent',150,14,26,8,3.4,1.5,2.4,9,60,'foe',{size=4,swim=true,gear=.25,drops={{'scale',1,3},{'pearl',1,1,.35},{'treasure_map',1,1,.3}},xp=55})
 -- The lords.
-mob('the_stag','The Stag',420,15,27,8,3.5,1.3,2.4,9,260,'foe',{lord=1,title='Lord of Stag Hollow',size=4,call='treant',breath='thorns',gear=1,gifts=2,xp=220}) mob('cinder_maul','Cinder Maul',560,20,36,14,2.9,1.6,2.2,9,360,'foe',{lord=2,title='Smith of the Maul Deeps',size=4,slam=2.6,call='orc',fire=5,gear=1,gifts=2,xp=280}) mob('widow_wind','Widow Wind',520,17,30,8,3.6,1.5,6.5,10,380,'foe',{lord=3,title='Weaver of Widow Mire',size=4,ghost=true,shot='web_shot',web=true,poison=4,call='spider',leech=.4,gear=1,gifts=2,xp=320}) mob('white_pike','The White Pike',680,22,38,17,3.4,1.2,2.8,10,460,'foe',{lord=4,title='Warden of the Rime Vault',size=4,cold=8,breath='frost',call='skeleton',dead=true,gear=1,gifts=2,xp=380}) mob('ember_fang','Ember Fang',880,28,46,18,3.4,1.5,2.6,10,620,'foe',{lord=5,title='Flame of the Ember Stair',size=5,body=.8,breath='fire',fire=12,call='imp',gear=1,gifts=3,drops={{'scale',10,16}},xp=480}) mob('hollow_king','The Hollow King',1250,30,52,22,3.6,1.2,2.4,12,1500,'foe',{lord=6,title='Lord of Thornkeep',size=5,dead=true,leech=.25,shot2='bolt_venom',breath='thorns',call='lich',gear=1,gifts=4,xp=900})
+mob('the_stag','The Stag',420,15,27,8,3.5,1.3,2.4,9,260,'foe',{lord=1,title='Lord of Stag Hollow',size=4,gear=1,gifts=2,xp=220}) mob('cinder_maul','Cinder Maul',560,20,36,14,2.9,1.6,2.2,9,360,'foe',{lord=2,title='Smith of the Maul Deeps',size=4,fire=5,gear=1,gifts=2,xp=280}) mob('widow_wind','Widow Wind',520,17,30,8,3.6,1.5,6.5,10,380,'foe',{lord=3,title='Weaver of Widow Mire',size=4,ghost=true,shot='web_shot',poison=4,leech=.4,gear=1,gifts=2,xp=320}) mob('white_pike','The White Pike',680,22,38,17,3.4,1.2,2.8,10,460,'foe',{lord=4,title='Warden of the Rime Vault',size=4,cold=8,dead=true,gear=1,gifts=2,xp=380}) mob('ember_fang','Ember Fang',880,28,46,18,3.4,1.5,2.6,10,620,'foe',{lord=5,title='Flame of the Ember Stair',size=5,body=.8,fire=12,gear=1,gifts=3,drops={{'scale',10,16}},xp=480}) mob('hollow_king','The Hollow King',1250,30,52,22,3.6,1.2,2.4,12,1500,'foe',{lord=6,title='Lord of Thornkeep',size=5,dead=true,leech=.25,gear=1,gifts=4,xp=900})
+-- Deeds --------------------------------------------------------------------
+-- The blows that a creature shows first. blows.lua explains the fields of a row.
+-- A creature of size 3 or more has a heavy deed. It rests after that blow, and the hero can hit it then.
+-- A mark needs a fair time. Marks.least gives it, and the rules test checks each row.
+-- act is a movement of the body plan. The movement blow is the normal blow, such as the shot of a bow or the thrust of a pike.
+local function deeds(id,...) C[id].deeds={...} end
+local shout={'Rise!','To me!','Tear them down!'}
+-- Farm and wild animals.
+deeds('hen',{id='peck',act='blow',form='cone',r=1.1,half=.6,time=.75,rest=.2,wait=6,far=1.2,dmg=1.8})
+deeds('rabbit',{id='kick',act='kick',back=true,form='line',r=1.3,half=.35,time=.7,rest=.2,wait=6,far=1.3,dmg=1.9})
+deeds('sheep',{id='butt',act='heavy',form='line',r=1.9,half=.4,time=.75,rest=.4,wait=6,far=1.7,dmg=1.8,push=.6})
+deeds('ram',{id='charge',act='charge',form='line',r=5.5,half=.45,charge=11,time=.85,rest=.7,wait=8,near=2,far=5.5,dmg=2,push=1.2,sound='growl'},
+  {id='butt',act='heavy',form='line',r=1.9,half=.45,time=.75,rest=.4,wait=5,far=1.7,dmg=1.6,push=.8})
+deeds('ox',{id='charge',act='charge',form='line',r=6,half=.65,charge=10,time=.95,rest=1,wait=8,near=2,far=6,dmg=2.1,push=1.6,throw=true,sound='growl'},
+  {id='stomp',act='stomp',form='circle',r=1.7,time=.8,rest=.6,wait=6,far=1.9,dmg=1.5})
+deeds('deer',{id='kick',act='kick',back=true,form='cone',r=1.7,half=.6,time=.8,rest=.3,wait=6,far=1.6,dmg=1.8})
+deeds('stag',{id='charge',act='charge',form='line',r=6.5,half=.55,charge=12,time=.9,rest=.9,wait=8,near=2,far=6.5,dmg=2.5,push=1.4,sound='growl'},
+  {id='antlers',act='sweep',form='cone',r=2.2,half=.9,time=1,rest=.5,wait=5,far=2.1,cut=-3,shape=false,dmg=1.9,push=.8})
+deeds('horse',{id='hooves',act='rear',form='circle',from='ahead',r=1.3,time=1.1,rest=.7,wait=6,far=2.1,dmg=2,push=.8},
+  {id='kick',act='kick',back=true,form='cone',r=1.8,half=.7,time=.9,rest=.3,wait=6,far=1.7,shape=false,dmg=1.5,push=1})
+deeds('rat',{id='gnaw',act='pounce',form='circle',from='target',track=true,r=.7,leap=10,time=.85,rest=.4,wait=6,near=1.2,far=3.2,dmg=2.5})
+deeds('bat',{id='dive',act='dive',form='line',r=4,half=.3,kind='blood',charge=10,time=.7,rest=.4,wait=6,near=1.4,far=4,dmg=2.6})
+deeds('hawk',{id='dive',act='dive',form='line',r=5,half=.35,charge=13,time=.75,rest=.4,wait=6,near=1.6,far=5,dmg=1.9})
+deeds('snake',{id='strike',act='heavy',form='line',r=2.3,half=.3,kind='venom',time=.7,rest=.45,wait=5,far=2.2,dmg=1.7,sound='growl'})
+deeds('sand_snake',{id='strike',act='heavy',form='line',r=2.7,half=.32,kind='venom',time=.72,rest=.5,wait=5,far=2.6,dmg=1.8},
+  {id='spit',act='spit',form='circle',from='target',r=1.2,kind='venom',cast='bolt_venom',time=.95,rest=.35,wait=7,near=2,far=5.5,dmg=.8})
+-- Beasts of prey.
+deeds('boar',{id='charge',act='charge',form='line',r=6,half=.5,charge=11,time=.85,rest=.8,wait=7,near=2,far=6,dmg=2.6,push=1.1,sound='growl'})
+deeds('wolf',{id='pounce',act='pounce',form='circle',from='target',track=true,r=.95,leap=14,time=.95,rest=.5,wait=6,near=1.7,far=4.5,dmg=2.5,push=.4})
+deeds('panther',{id='pounce',act='pounce',form='circle',from='target',track=true,r=1,leap=18,time=.97,rest=.5,wait=5,near=1.8,far=6,dmg=2.6,push=.4},
+  {id='rake',act='sweep',form='cone',r=1.8,half=.9,time=.9,rest=.3,wait=5,far=1.8,cut=-3,shape=false,dmg=2.3})
+deeds('bear',{id='maul',act='heavy',form='circle',from='ahead',r=1.5,time=1.2,rest=1,wait=6,far=2.4,dmg=2.5,push=.9,sound='growl'},
+  {id='swipe',act='sweep',form='cone',r=2.2,half=1,time=1,rest=.5,wait=5,far=2.1,cut=-3,shape=false,dmg=1.7,push=.6})
+deeds('white_bear',{id='maul',act='heavy',form='circle',from='ahead',r=1.7,kind='frost',time=1.3,rest=1,wait=6,far=2.6,dmg=2,push=1,sound='growl'},
+  {id='charge',act='charge',form='line',r=6,half=.6,charge=10,time=.95,rest=.9,wait=9,near=2.5,far=6,dmg=2,push=1.4,throw=true,sound='growl'},
+  {id='swipe',act='sweep',form='cone',r=2.3,half=1,time=1,rest=.5,wait=5,far=2.2,cut=-3,shape=false,dmg=1.5,push=.6})
+deeds('frost_wolf',{id='pounce',act='pounce',form='circle',from='target',track=true,r=1.1,kind='frost',leap=15,time=1,rest=.5,wait=6,near=1.8,far=5,dmg=1.6},
+  {id='breath',act='breath',mouth={.7,6},form='cone',r=3.2,half=.38,kind='frost',time=.95,rest=.5,wait=8,near=1.2,far=3.2,dmg=1.1,sound='breath'})
+deeds('dire_wolf',{id='pounce',act='pounce',form='circle',from='target',track=true,r=1.35,leap=20,time=1.15,rest=.8,wait=6,near=2,far=5.5,dmg=2.6,push=1,throw=true,sound='growl'},
+  {id='rend',act='sweep',form='cone',r=2.1,half=.9,time=.95,rest=.5,wait=5,far=2,cut=-3,shape=false,dmg=2.1},
+  {id='howl',act='howl',call='wolf',n=2,away=8,most=1,below=.6,time=.8,rest=.6,wait=30,sound='growl'})
+deeds('war_boar',{id='charge',act='charge',form='line',r=8,half=.7,charge=12,time=.95,rest=1.1,wait=7,near=2,far=8,dmg=2.6,push=2,throw=true,sound='growl'},
+  {id='gore',act='heavy',form='cone',r=2.1,half=.8,time=1,rest=.6,wait=5,far=2.1,shape=false,dmg=2.2,push=1})
+deeds('nightmare',{id='charge',act='charge',form='line',r=8,half=.6,kind='fire',charge=15,time=.95,rest=1,wait=7,near=2,far=8,dmg=2.6,push=1.8,throw=true,sound='growl'},
+  {id='hooves',act='rear',form='circle',r=2.3,kind='fire',time=.95,rest=.8,wait=6,far=2.5,dmg=2.3,push=1})
+-- Slimes, spiders and what crawls with them.
+deeds('slime',{id='hop',act='leap',form='circle',from='target',track=true,r=1.1,kind='venom',leap=26,time=1.05,rest=.9,wait=5,near=1,far=4.2,dmg=1.8})
+deeds('slime_small',{id='hop',act='leap',form='circle',from='target',track=true,r=.7,leap=14,time=.85,rest=.5,wait=5,near=1,far=3,dmg=2.6})
+deeds('ember_slime',{id='hop',act='leap',form='circle',from='target',track=true,r=1.3,kind='fire',leap=30,time=1.15,rest=.9,wait=5,near=1,far=4.5,dmg=2.6},
+  {id='spit',act='spit',form='circle',from='target',r=1.1,kind='fire',cast='bolt_fire',time=.95,rest=.4,wait=7,near=2.5,far=6,dmg=1.5})
+deeds('spider',{id='web',act='web',bolts={sprite='web_shot',dmg=.45,hit={web=true}},time=.45,rest=.3,wait=7,near=1.5,far=6},
+  {id='pounce',act='leap',form='circle',from='target',track=true,r=.95,kind='venom',leap=20,time=.95,rest=.5,wait=6,near=1.7,far=4.2,dmg=1.8})
+deeds('widow',{id='web',act='web',form='cone',r=5,half=.5,kind='silk',time=1.3,rest=.7,wait=8,near=1.5,far=5.5,dmg=.5,hit={root=1.4}},
+  {id='pounce',act='leap',form='circle',from='target',track=true,r=2,kind='venom',leap=34,time=1.45,rest=1,wait=7,near=2.5,far=7,dmg=2.6,throw=true},
+  {id='stab',act='heavy',form='circle',from='ahead',r=1.4,time=1.15,rest=.8,wait=5,far=2.8,dmg=2.6,push=.8},
+  {id='brood',act='roar',call='spider',n=2,most=2,below=.65,time=.8,rest=.6,wait=18})
+deeds('scorpion',{id='sting',act='heavy',form='line',r=3,half=.4,kind='venom',time=.8,rest=.8,wait=6,far=3,dmg=2},
+  {id='claws',act='sweep',form='cone',r=2.1,half=1.1,time=1,rest=.5,wait=5,far=2.1,cut=-3,shape=false,dmg=1.2})
+-- People and orcs.
+deeds('bandit',{id='lunge',act='heavy',form='line',r=3.2,half=.4,charge=12,time=.75,rest=.6,wait=7,near=1.3,far=3.2,dmg=2.6,push=.5},
+  {id='dust',act='cast',form='cone',r=2.4,half=.5,time=.95,rest=.4,wait=14,far=2.3,share=.5,dmg=.3,hit={slow=1.8,push=0},shape=false,words='Eat dust!'})
+deeds('brigand',{id='aim',act='blow',form='line',r=8,half=.28,time=1,rest=.6,wait=7,near=2.5,far=8,dmg=2,shape=false,streak='arrow',life=.5},
+  {id='volley',act='blow',bolts={sprite='arrow',n=3,spread=.17,dmg=.8,speed=11},time=.6,rest=.4,wait=9,near=2,far=7})
+deeds('orc',{id='cleave',act='sweep',form='cone',r=2.2,half=.8,time=.95,rest=.6,wait=6,far=2.2,cut=2,shape=false,dmg=1.8,push=.6},
+  {id='chop',act='heavy',form='circle',from='ahead',r=1.1,time=1.02,rest=.7,wait=8,far=2,dmg=2.2})
+deeds('orc_archer',{id='rain',act='blow',form='circle',from='target',r=1.6,time=1.1,rest=.5,wait=8,near=3,far=8,dmg=1.6,cast='arrows'})
+deeds('orc_shaman',{id='mend',act='raise',mend=.35,time=.7,rest=.4,wait=7,share=3,words='Grosh nak!'},
+  {id='bog',act='raise',form='circle',from='target',r=1.6,kind='venom',cast='bolt_venom',time=1,rest=.5,wait=8,near=1.5,far=7,dmg=1.4,sound='cast'})
+-- Giants.
+deeds('ogre',{id='slam',act='heavy',form='circle',r=2.2,time=.95,rest=1.1,wait=6,far=2.4,dmg=2.5,push=1.1,throw=true,sound='growl'},
+  {id='sweep',act='sweep',form='cone',r=2.7,half=1,time=1.1,rest=.7,wait=6,far=2.6,cut=1,dmg=2.2,push=1.2},
+  {id='rock',act='throw',form='circle',from='target',r=1.4,cast='rock',time=1.1,rest=.6,wait=8,near=3,far=8,dmg=2})
+deeds('ettin',{id='slam',act='heavy',form='circle',from='ahead',r=1.8,time=1.35,rest=1.2,wait=6,far=2.8,dmg=2.6,push=1.2,throw=true,sound='growl'},
+  {id='stomp',act='stomp',form='ring',r=3.7,r0=1.5,time=1.05,rest=.8,wait=8,far=4,dmg=2.3,push=1.4,throw=true},
+  {id='sweep',act='sweep',form='cone',r=3,half=1.2,time=1.2,rest=.7,wait=6,far=2.9,cut=1,dmg=2.5,push=1.2})
+deeds('troll',{id='smash',act='heavy',form='circle',from='ahead',r=1.6,time=1.25,rest=1,wait=6,far=2.6,dmg=2.6,push=1,sound='growl'},
+  {id='sweep',act='sweep',form='cone',r=2.8,half=1.1,time=1.15,rest=.6,wait=5,far=2.7,cut=1,dmg=2.5,push=1.2,throw=true},
+  {id='rock',act='throw',form='circle',from='target',r=1.4,cast='rock',time=1.1,rest=.6,wait=8,near=3,far=8,dmg=2.3})
+-- The dead.
+deeds('skeleton',{id='cleave',act='heavy',form='cone',r=2,half=.6,time=.9,rest=.6,wait=7,far=2,cut=2,shape=false,dmg=2.6})
+deeds('skeleton_archer',{id='rain',act='blow',form='circle',from='target',r=1.5,time=1.05,rest=.5,wait=8,near=3,far=8,dmg=2.3,cast='arrows'})
+deeds('drowned',{id='grasp',act='raise',form='circle',from='target',r=1.3,kind='water',time=.95,rest=.6,wait=8,near=1.2,far=6,dmg=.9,hit={root=1,push=0}},
+  {id='claw',act='heavy',form='cone',r=1.8,half=.7,time=.9,rest=.5,wait=6,far=1.8,cut=3,shape=false,dmg=1.7})
+deeds('wraith',{id='reach',act='reach',form='line',r=4,half=.45,kind='shadow',time=.85,rest=.6,wait=6,far=4,dmg=1.7,hit={leech=.5}},
+  {id='drift',act='fade',form='circle',from='target',track=true,r=1.4,kind='shadow',leap=0,fade=true,time=1.15,rest=.7,wait=8,near=.8,far=7,dmg=1.7})
+deeds('lich',{id='raise',act='raise',raise='skeleton',time=.9,rest=.5,wait=9,share=2,words='Stand again.'},
+  {id='rime',act='raise',form='circle',n=4,spread=2.9,each=.22,r=1.3,kind='frost',time=1,rest=.7,wait=8,near=1.5,far=9,dmg=1.9,sound='cast'},
+  {id='ring',act='heavy',form='ring',r=3.5,r0=1.3,kind='shadow',time=1,rest=.8,wait=8,far=3.4,dmg=2.1,push=1})
+-- Stone and wood.
+deeds('golem',{id='slam',act='heavy',form='circle',r=2.3,time=1.05,rest=1.3,wait=6,far=2.4,dmg=2.6,push=1.3,throw=true},
+  {id='sweep',act='sweep',form='cone',r=2.5,half=1,time=1.1,rest=.8,wait=6,far=2.4,cut=1,dmg=2.2,push=1.4},
+  {id='rock',act='throw',form='circle',from='target',r=1.4,cast='rock',time=1.15,rest=.7,wait=7,near=2.8,far=7,dmg=2.1})
+deeds('ice_golem',{id='slam',act='heavy',form='circle',r=2.3,kind='frost',time=1.05,rest=1.3,wait=6,far=2.4,dmg=2.2,push=1.1,throw=true},
+  {id='spikes',act='stomp',form='circle',n=5,step=1.45,ahead=1.2,each=.12,r=.95,kind='frost',time=.9,rest=1,wait=7,near=2,far=7.5,dmg=1.9})
+deeds('ember_golem',{id='slam',act='heavy',form='circle',r=2.4,kind='fire',time=1.05,rest=1.3,wait=6,far=2.5,dmg=2,push=1.1,throw=true},
+  {id='rock',act='throw',form='circle',from='target',r=1.5,kind='fire',cast='rock',time=1.15,rest=.7,wait=7,near=2.8,far=7,dmg=1.6})
+deeds('treant',{id='roots',act='root',form='circle',from='target',r=1.6,kind='thorns',time=1,rest=.8,wait=7,near=1.5,far=6.5,dmg=1.4,hit={root=1.2}},
+  {id='sweep',act='sweep',form='cone',r=2.8,half=1.1,time=1.2,rest=.9,wait=5,far=2.7,cut=1,dmg=2,push=1.4,throw=true})
+deeds('blight',{id='spores',act='heavy',form='circle',r=2.6,kind='venom',time=1.05,rest=1,wait=6,far=2.8,dmg=2},
+  {id='roots',act='root',form='circle',n=5,step=1.45,ahead=1.2,each=.12,r=.95,kind='thorns',time=.9,rest=.9,wait=7,near=2,far=7.5,dmg=1.7},
+  {id='sweep',act='sweep',form='cone',r=2.8,half=1.1,time=1.2,rest=.8,wait=6,far=2.7,cut=1,dmg=2.1,push=1.4,throw=true})
+-- Spirits, daemons and what flies.
+deeds('wisp',{id='spark',act='heavy',form='circle',from='target',r=1.25,kind='storm',time=.95,rest=.6,wait=6,near=1.4,far=7,dmg=1.5},
+  {id='flare',act='heavy',form='circle',r=1.7,kind='storm',time=.8,rest=.7,wait=7,far=2,dmg=1.7})
+deeds('imp',{id='cinder',act='cast',form='circle',from='target',r=1.2,kind='fire',cast='bolt_fire',time=.95,rest=.4,wait=6,near=1.8,far=6.5,dmg=1.2},
+  {id='hop',act='leap',form='circle',from='target',track=true,r=1,kind='fire',leap=24,time=1,rest=.5,wait=8,near=2,far=5,dmg=1.4})
+deeds('gargoyle',{id='leap',act='leap',form='circle',from='target',track=true,r=1.9,leap=46,time=1.4,rest=1,wait=7,near=2.5,far=7,dmg=2.6,push=1.3,throw=true,sound='growl'},
+  {id='claws',act='sweep',form='cone',r=2.3,half=1,time=1.05,rest=.6,wait=5,far=2.2,cut=3,shape=false,dmg=2.5,push=.8})
+deeds('harpy',{id='dive',act='heavy',form='line',r=5.5,half=.42,charge=13,time=.85,rest=.6,wait=6,near=1.8,far=5.5,dmg=2.3,push=.6},
+  {id='screech',act='roar',form='cone',r=3.4,half=.5,kind='shadow',time=1.05,rest=.5,wait=10,near=1,far=3.4,shape=false,dmg=1.1,hit={stun=.5,slow=1},sound='growl'})
+deeds('daemon',{id='fan',act='cast',bolts={sprite='bolt_fire',n=3,spread=.28,dmg=.7,hit={fire=3}},time=.55,rest=.4,wait=5,near=2.5,far=8},
+  {id='slam',act='stomp',form='circle',r=2.8,kind='fire',time=1.1,rest=1.1,wait=7,far=3,dmg=2.1,push=1.4,throw=true,sound='growl'},
+  {id='lash',act='heavy',form='line',r=5.5,half=.55,kind='fire',time=.95,rest=.7,wait=6,near=1.5,far=5.5,dmg=1.8},
+  {id='cinders',act='raise',form='circle',n=7,spread=2.9,each=.16,r=1.3,kind='fire',time=1,rest=.9,wait=12,below=.5,near=1,far=9,dmg=1.2,sound='breath'})
+deeds('drake',{id='breath',act='breath',mouth={1.6,6},form='cone',r=5.5,half=.42,kind='fire',time=1.3,rest=1,wait=7,near=1.3,far=6,dmg=2.6,sound='breath'},
+  {id='tail',act='sweep',form='circle',r=2.6,time=.95,rest=.9,wait=6,far=2.7,dmg=2.3,push=1.6,throw=true},
+  {id='wing',act='wing',form='cone',r=3.4,half=.9,time=1.35,rest=.5,wait=9,far=3.2,share=.6,dmg=.5,push=2.6,throw=true,shape=false,life=.6})
+deeds('frost_drake',{id='breath',act='breath',mouth={1.6,6},form='cone',r=5.5,half=.42,kind='frost',time=1.3,rest=1,wait=7,near=1.3,far=6,dmg=2.5,sound='breath'},
+  {id='tail',act='sweep',form='circle',r=2.6,time=.95,rest=.9,wait=6,far=2.7,dmg=1.9,push=1.6,throw=true},
+  {id='rime',act='stomp',form='ring',r=3.8,r0=1.5,kind='frost',time=1.1,rest=.7,wait=9,far=4,dmg=1.7})
+deeds('dragon',{id='breath',act='breath',mouth={2.1,9},form='cone',r=8,half=.4,kind='fire',time=1.7,rest=1.3,wait=7,near=2,far=9,dmg=3,sound='breath'},
+  {id='tail',act='sweep',form='circle',r=3.8,time=1.15,rest=1.1,wait=6,far=3.8,dmg=2.3,push=2,throw=true},
+  {id='claw',act='heavy',form='circle',from='ahead',r=2.1,time=1.45,rest=1,wait=5,far=4,dmg=3,push=1.4,throw=true},
+  {id='crash',act='leap',form='circle',from='target',track=true,r=3,kind='slam',leap=90,time=1.9,rest=1.4,wait=12,near=1.5,far=10,dmg=3,push=2,throw=true,sound='growl'},
+  {id='rain',act='roar',form='circle',n=7,spread=3.3,each=.17,r=1.5,kind='fire',time=1.1,rest=.9,wait=13,below=.55,near=1,far=10,dmg=1.9,sound='growl'})
+deeds('sea_serpent',{id='surge',act='dive',form='line',r=7,half=.8,kind='water',time=1,rest=1,wait=7,near=1.5,far=7,dmg=1.9,push=2},
+  {id='spout',act='spit',form='circle',from='target',r=1.7,kind='water',cast='bolt_frost',time=1,rest=.5,wait=6,near=2,far=9,dmg=1.2})
+-- The lords.
+deeds('the_stag',{id='briar',act='stomp',form='cone',r=6.5,half=.42,kind='thorns',time=1.45,rest=1,wait=6,near=1.5,far=7.5,dmg=2.7,sound='breath'},
+  {id='charge',act='charge',form='line',r=10,half=.9,charge=14,time=1.05,rest=1.2,wait=8,near=3,far=10,dmg=3,push=2,throw=true,sound='growl'},
+  {id='ring',act='roar',form='ring',r=4.5,r0=1.7,kind='thorns',time=1.2,rest=.9,wait=9,below=.7,far=4.5,dmg=2.3,sound='growl'},
+  {id='call',act='roar',call='treant',time=.9,rest=.6,wait=14,far=12,words=shout,sound='growl'})
+deeds('cinder_maul',{id='slam',act='heavy',form='circle',r=3.1,time=1.1,rest=1.3,wait=6,far=3.2,dmg=2.4,push=1.7,throw=true,sound='growl'},
+  {id='sweep',act='sweep',form='cone',r=3.6,half=1.1,kind='fire',time=1.4,rest=.9,wait=6,far=3.4,cut=1,dmg=1.9,push=1.4},
+  {id='cinders',act='stomp',form='circle',n=7,spread=3.1,each=.16,r=1.4,kind='fire',time=1,rest=1,wait=9,below=.75,near=1,far=9,dmg=1.6},
+  {id='call',act='roar',call='orc',away=7,time=.9,rest=.6,wait=14,far=12,words=shout,sound='growl'})
+deeds('widow_wind',{id='web',act='web',form='cone',r=6,half=.5,kind='silk',time=1.5,rest=.8,wait=7,near=1.5,far=6.5,dmg=.5,hit={root=1.5}},
+  {id='wail',act='roar',form='ring',r=4.6,r0=1.6,kind='shadow',time=1.2,rest=1,wait=7,far=4.8,dmg=2.2,sound='growl'},
+  {id='drift',act='fade',form='circle',from='target',track=true,r=2,kind='shadow',leap=0,fade=true,time=1.45,rest=1,wait=8,near=1,far=9,dmg=2.5},
+  {id='call',act='raise',call='spider',time=.9,rest=.6,wait=14,far=12,words=shout})
+deeds('white_pike',{id='pike',act='blow',form='line',r=8,half=.55,kind='frost',time=.95,rest=1.1,wait=5,near=1.5,far=8,dmg=3},
+  {id='rime',act='stomp',form='ring',r=4.6,r0=1.5,kind='frost',time=1.15,rest=1,wait=7,far=4.6,dmg=2.3},
+  {id='breath',act='breath',mouth={.7,27},form='cone',r=6,half=.45,kind='frost',time=1.4,rest=1,wait=7,near=1.5,far=6.5,dmg=2.5,sound='breath'},
+  {id='call',act='raise',call='skeleton',time=.9,rest=.6,wait=14,far=12,words=shout})
+deeds('ember_fang',{id='breath',act='breath',mouth={2.1,9},form='cone',r=8.5,half=.42,kind='fire',time=1.8,rest=1.3,wait=6,near=2,far=9.5,dmg=2.8,sound='breath'},
+  {id='tail',act='sweep',form='circle',r=3.8,time=1.15,rest=1.1,wait=6,far=3.8,dmg=2.3,push=2,throw=true},
+  {id='rain',act='roar',form='circle',n=7,spread=3.3,each=.16,r=1.5,kind='fire',time=1.1,rest=1,wait=11,below=.65,near=1,far=10,dmg=1.9,sound='growl'},
+  {id='call',act='raise',call='imp',time=.9,rest=.6,wait=14,far=12,words=shout,sound='growl'})
+deeds('hollow_king',{id='briar',act='raise',form='cone',r=7,half=.45,kind='thorns',time=1.55,rest=1,wait=6,near=1.5,far=8,dmg=1.8,sound='breath'},
+  {id='doom',act='heavy',form='circle',r=3.4,kind='shadow',time=1.2,rest=1.2,wait=6,far=3.5,dmg=2.4,push=1.6,throw=true,sound='growl'},
+  {id='fan',act='cast',bolts={sprite='bolt_venom',n=5,spread=.22,dmg=.6,hit={poison=4}},time=.6,rest=.5,wait=5,near=2.5,far=10},
+  {id='call',act='raise',call='lich',n=1,time=1,rest=.8,wait=16,far=14,words=shout,sound='growl'})
 X.mounts={{id='horse',speed=1.55,name='Horse'},{id='wolf',speed=1.68,name='Dire Wolf'},{id='boar',speed=1.45,name='War Boar'},{id='nightmare',speed=1.85,name='Nightmare'}}
 -- Shops --------------------------------------------------------------------
 X.shops={

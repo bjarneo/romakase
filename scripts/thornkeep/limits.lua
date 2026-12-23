@@ -171,7 +171,26 @@ local function renderer(made)
   love=before
   return R,Meter
 end
--- Find the views with the most quads: a storm, a crowd of 38 figures with rings and bars, and the most particles that the game shows.
+-- Return a function that puts a fight with large foes into a scene: 3 marks before their blows, the traces of 4 blows, and 64 shapes
+-- that rise from the ground or fly to a mark.
+local function blows(R,World,list)
+  local Marks=require 'marks'
+  local zones,traces,shapes={},{},{}
+  for i=1,7 do
+    local form=({'cone','ring','circle'})[i%3+1]
+    local q=Marks.new(form,9,9,{r=form=='cone' and 6 or form=='ring' and 3.7 or 2.4,half=.42,dx=math.cos(i*2.1),dy=math.sin(i*2.1),kind=Marks.kinds[i].name})
+    q.strength=1
+    if i<4 then zones[i]=q else q.age,traces[i-3]=.3,q end
+  end
+  for i=1,64 do shapes[i]={sprite=R.sprites.i_gold} list[#list+1]=shapes[i] end
+  return function(scene,x,y)
+    scene.zones,scene.traces=zones,traces
+    for i=1,7 do local q=zones[i] or traces[i-3] q.x,q.y=x+math.cos(i*2.1)*1.5,y+math.sin(i*2.1)*1.5 Marks.cover(q) end
+    for i,e in ipairs(shapes) do e.x,e.y=x+math.cos(i*2.4)*i*.05,y+math.sin(i*2.4)*i*.05 e.z=World.z(e.x,e.y) e.depth=e.x+e.y end
+  end
+end
+-- Find the views with the most quads: a storm, a crowd of 38 figures with rings and bars, the marks of a fight, and the most particles
+-- that the game shows.
 -- A pack can add what else a fight shows at once. Its function limits(kit) puts a function(scene,x,y) into the list kit.dense.
 -- x and y are the place of the hero.
 local function density(R,World,D,dense)
@@ -180,6 +199,7 @@ local function density(R,World,D,dense)
   local list,particles={},{}
   for i=1,38 do list[i]={sprite=R.sprites.i_gold,shadow=2,bar=.5,ring={255,90,90}} end
   for i=1,220 do particles[i]={z=10,r=255,g=255,b=255} end
+  local crowd,fight=#list,blows(R,World,list)
   local scene={list=list,count=#list,particles=particles,lights={},ambient={1,1,1},lampPower=.95,time=3.3}
   local function look(x,y)
     local i=y*W+x
@@ -188,7 +208,8 @@ local function density(R,World,D,dense)
     local z=World.z(a,b)
     scene.x,scene.y,scene.camx,scene.camy,scene.inside=a,b,(a-b)*16,(a+b)*8-z-14,World.build[i]
     scene.weather,scene.weatherPower,scene.wind=open and storm.fall or nil,storm.power,open and storm.wind or .3
-    for k,e in ipairs(list) do local d=(k-20)*.2 e.x,e.y,e.z=a+d,b+d,z e.depth=e.x+e.y end
+    for k=1,crowd do local e,d=list[k],(k-20)*.2 e.x,e.y,e.z=a+d,b+d,z e.depth=e.x+e.y end
+    fight(scene,a,b)
     for k,p in ipairs(particles) do p.x,p.y=a+(k%15-7)*.2,b+(k%11-5)*.2 end
     for _,add in ipairs(dense) do add(scene,a,b) end
     R.draw(scene,true)
