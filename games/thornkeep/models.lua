@@ -99,6 +99,8 @@ local function buildHuman(s,o)
   m.leg=(m.thigh+m.shin)/13.6
   m.arm=(m.sh-14.6)/2+.3
   local ride=o.mount
+  -- A mount that swims takes its rider into the water. The water then hides his feet too.
+  m.wet=ride and ride.wet
   local T=m.sh-m.hip
   -- Legs. A robe hides them down to the shins.
   local covered=not ride and o.robe or dress.covered

@@ -535,6 +535,16 @@ Other packs can use these points:
 - `lace=40` in the row of a bow gives each arrow a chance of 40 percent to slow its target.
 - The item `ember_2` is the second of the three embers of The First Fire.
 
+The content pack `more/norse.lua` holds the old tales of the north: the draugr, the night dwarfs of Copper Pass, the rime giant, the troll with three heads
+and the water horse. Its parts are in the folder `more/norse`. Other packs can use these points:
+
+- `G.learnName(id,name)` saves a name that the hero learned. `G.knowsName(id)` tells if he knows it. The flag is `norse_name_` with the id.
+- `troll=true` in the row of a creature makes it hold its ears at the sound of a bell. `require('more.norse.troll').ring(x,y)` rings one.
+- `X.names` holds the pages of the Book of Names. A page has the form of a page of `X.book`. Its rows also have `sign` and `against`.
+- `on='norse_pass1'` in the row of a spawn sets the number of the pass. A troll of that pass who fights until dawn leaves his stone there.
+- The troll forgets the time after 20 seconds of fight, or when he lost a tenth of his health. Before that, he goes home at dawn.
+- `wet=true` in the options of a mount ends the picture of the mount and its rider at the water. `h.extra` from 1 to 3 pulls the water horse and its rider below it.
+
 A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
 
 The field `form` in the row of an armour names its form in `plates.lua`. The colour of the piece is its metal, unless the form has colours of its own.

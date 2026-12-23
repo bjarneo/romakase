@@ -25,12 +25,15 @@ function H.models(M,kit)
   -- flight is 1 for a swimmer in the air. The foam stays below, so it does not show.
   local flight=0
   local base,ride,moment=0,false,nil
+  -- An extra above 1 pulls a horse with its rider below the water. The water then hides both of them.
+  local sunk=0
   local function before(s,p)
     deep,down,wind,spray,splash,shiver,out,rear=0,0,0,-1,0,0,0,0
     flight=0
     base=s.o.water and 1 or max(0,min(1,p.extra or 0))
     if p.joined and p.act then base=1 end
     ride,moment=p.ride,p.at
+    sunk=ride and max(0,(p.extra or 0)-1) or 0
     deep=base
     -- A swimmer does not let its head hang after a big blow.
     if base>0 and p.act then p.at=1 end
@@ -255,7 +258,7 @@ function H.models(M,kit)
     s.fine=true
     m.held,m.wild,m.lake,m.nr=.5,o.wild,o.water,nr
     m.mouth={B.skull,m.nose,0,m.drop}
-    m.reach=nz+hr*2+R
+    m.reach=nz+hr*2+R m.wet=o.wet
     -- The mane: long wet locks on both sides with weed between them.
     for i=0,LOCKS-1 do
       local u,d=i/(LOCKS-1),i%2==0 and 1 or -1
@@ -277,7 +280,7 @@ function H.models(M,kit)
     for l=0,3 do s.node=B.paw+l limb(s,-.2,0,.7,-1.5,0,-1.5,m.lr*.92,.3,l%3==0 and o.weed2 or o.crest) end
     if o.spots then
       for d=-1,1,2 do
-        s.node=B.rump egg(s,-R*.3,d*R*.66,R*.34,R*.3,R*.4,R*.28,o.spots) egg(s,R*.5,d*R*.7,R*.08,R*.24,R*.3,R*.22,o.spots) egg(s,-R*.75,d*R*.52,-R*.12,R*.22,R*.4,R*.22,o.spots)
+        s.node=B.rump egg(s,-R*.3,d*R*.66,R*.34,R*.3,R*.4,R*.28,o.spots) egg(s,R*.5,d*R*.7,R*.08,R*.24,R*.3,R*.22,o.spots) if not o.ridden then egg(s,-R*.75,d*R*.52,-R*.12,R*.22,R*.4,R*.22,o.spots) end
         s.node=B.front egg(s,-R*.95,d*R*.62,R*.3,R*.24,R*.3,R*.22,o.spots)
       end
     end
@@ -315,10 +318,10 @@ function H.models(M,kit)
       for d=-1,1,2 do dot(s,hr*.94,d*hr*.6,hr*.28,0x16141f,2.6,3,3) dot(s,hr*1.02,d*hr*.56,hr*.42,0xe8f4ff,3.4,1,1) end
     end
     for i=0,DROPS-1 do s.node=DROP+i limb(s,0,0,-.35,0,0,1.15,.62,.16,o.dew,true) end
-    if not o.wild then for i=0,3 do s.node=GLINT+i dot(s,0,0,0,o.shine2,2.2,3,1) dot(s,.7,.2,.1,o.shine2,2.2,1,2) end end
+    if not o.wild then for i=0,3 do s.node=GLINT+i dot(s,0,0,0,o.shine2,2.2,3,1) if not o.ridden then dot(s,.7,.2,.1,o.shine2,2.2,1,2) end end end
     for i=0,RING-1 do s.node=FOAM+i egg(s,0,0,0,2-(i%3)*.36,2-(i%3)*.36,.42,i%2==1 and o.foam2 or o.foam) end
     if o.wild then for i=0,RILLS-1 do s.node=RILL+i limb(s,0,-.7,0,0,.9,0,.24,.42,o.dew,true) end end
-    for i=0,2 do s.node=POOL+i egg(s,0,0,0,i==0 and L*1.25 or L*.6,i==0 and R*1.95 or R*1.1,.32,i==0 and o.pool or o.pool2) end
+    if not o.ridden then for i=0,2 do s.node=POOL+i egg(s,0,0,0,i==0 and L*1.25 or L*.6,i==0 and R*1.95 or R*1.1,.32,i==0 and o.pool or o.pool2) end end
   end
   -- Where the lights sit on the wet coat: the node and the place in parts of the girth.
   local glints={{B.rump,-.2,.42,1},{B.front,-.4,-.5,1.05},{B.rump,.55,-.5,.86},{NAPE,.9,.3,.9}}
@@ -354,7 +357,7 @@ function H.models(M,kit)
     local flow=max(gait*(.12+.44*run),wind*(.35+.65*gait))*(1-.6*deep)
     -- Lower the whole body into the water. The nodes hold places in the picture, so all of them go down by the same way.
     local level=m.lake and -R*.3 or R*.34
-    local depth=deep*(m.z-level-(R*.85-level)*out)+down*m.reach
+    local depth=deep*(m.z-level-(R*.85-level)*out)+(down+sunk)*m.reach
     if wet then
       local g=GROUND*12
       shift(1,27,N[g+2]*depth,N[g+6]*depth,N[g+10]*depth)
@@ -528,6 +531,7 @@ function H.models(M,kit)
         x,y,rx,ry=x+(a-x)*out,y+(b-y)*out,rx+(R*1.45-rx)*out,ry+(R*1.3-ry)*out
       end
       -- While the body goes down, the ring closes around the neck and then around the last bubbles.
+      local down=max(down,min(1,sunk*.5))
       if down>0 then
         local nx,ny=where(NAPE,m.nx*down,0,0)
         local g=min(1,down*2.2)
@@ -580,7 +584,9 @@ function H.cast(add,C)
   local lake={water=true,neck=3.6,neckz=10.6,nr=2.25,k=1.42,idle={{'look',3},{'shake',1.2},{'look',2.6},{'sink',3.6}}}
   add('water_horse_lake','waterhorse',with(grey,with(lake,{c=0x6d7f92,back=false,belly=0x6d7f92,face=0x7a8c9e,muzzle=0x4a5a6e,bridge=0x8696a6,spots=false})),110,100)
   add('water_horse_true_lake','waterhorse',with(with(grey,wild),with(lake,{back=false})),110,100)
-  C.mounts.water_horse=grey
+  -- The rider and his heaviest clothes need shapes too. So a horse with a rider has fewer spots and lights, and no water below a dead body.
+  -- wet cuts the figure at the water, also the feet of the rider.
+  C.mounts.water_horse=with(grey,{ridden=true,wet=true,model='waterhorse'})
   grey.model='waterhorse'
 end
 function H.motion(T) T.clocks.waterhorse=.5 end
