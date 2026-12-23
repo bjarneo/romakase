@@ -7,6 +7,9 @@
 --   time          A slow clock in cycles, for breath, wings and flames.
 --   fall          0 stands and 1 lies on the ground.
 --   roll          The position in a dodge roll, from 0 to 1. low bends the knees of a figure that sneaks.
+--   turn          The direction of the steps of an animal. 0 is ahead, and pi/2 is a turn to the right on the spot.
+--   anger         1 for a dragon with a foe, which holds its wings half open.
+--   at            The part of a movement at which its blow lands, from 0 to 1. A movement without a blow has 1.
 local ffi=require 'ffi'
 local Rig=require 'rig'
 local M={}
@@ -1897,100 +1900,792 @@ move=(function()
   end
 end)()}
 end
+-- A dragon -------------------------------------------------------------------------
+-- One plan carries the drakes, the dragons, the wyvern, the young dragon and the mounts that fly. The options are:
+--   c belly wing arm bone back eye fire smoke   The colours of the scales, the belly, the skin and the bones of the wings,
+--                the horns and claws, the crest, the eyes, the breath and the smoke.
+--   k            The size, from 1.2 for a drake to 3 for the greatest dragon. scale is a second name for it.
+--   horns        back, curled, crown, antler or none. horn is their length, where 1 is normal.
+--   crest        spikes, plates, sail or none. ridge is its height.
+--   tailEnd      spade, spikes, club, fin, sting or none
+--   legs=2       A wyvern, which walks on the wrists of its wings.
+--   head snout neck tail span girth   The size of one part, where 1 is normal.
+--   young        From 0 for a grown dragon to 1 for one out of the egg, which has a large head, short wings and small horns.
+--   frill        The colour of the fins behind the jaw.
+--   rich         More horns, teeth, claws and scales for a boss.
+--   hot flame    The belly glows, and fire burns on the back.
+--   saddle trim  The colours of the saddle of a mount.
+do
+local BODY,HIPS,CHEST,SKULL,JAW,FIRE,EYES,LIDS=1,2,3,4,5,6,7,8
+local THIGH,SHANK,HOCK,TOES=10,14,18,22      -- Hind left, hind right, front left and front right.
+local LINK,TAIL=28,36                        -- 7 nodes for the neck and 10 nodes for the tail.
+local ARM,PUFF,FLAME,REIN=48,84,88,94        -- 16 nodes for each wing, 3 clouds of smoke, 6 flames and 2 ends of the reins.
+local feet,ceil=paws,math.ceil
+local NL,TL=2.95,3.35                        -- The length of one link of the neck and of the tail.
+local neckR={4.1,3.55,3.05,2.65,2.35,2.15,2}
+local tailR={3,2.65,2.3,1.95,1.62,1.32,1.06,.82,.6,.4}
+local TREAD=6.7                              -- The way from the middle of the body to a foot.
+local function dim(c,k) return min(255,floor(floor(c/65536)*k))*65536+min(255,floor(floor(c/256)%256*k))*256+min(255,floor(c%256*k)) end
 
--- A dragon with a long neck and two wings.
-local COIL,THROAT,SAIL=20,28,36
-M.dragon={build=function(s,o)
-  local m=s.m
-  m.size,m.four,m.trot=o.k or 1,true,true
-  local c,b=o.c,o.belly or 0xe8c070
-  for l=0,3 do
-    bond(s,UPPER+l,0,0,0,LOWER+l,0,0,0,2.6,1.8,c) bond(s,LOWER+l,0,0,0,PAW+l,0,0,0,1.8,1.4,c)
-    s.node=PAW+l egg(s,.8,0,-.3,2.2,1.6,1,c)
+-- Shapes ------------------------------------------------------------------------
+-- One horn or one half of a crown. d is the side, h the size of the head and l the length.
+local horns={none=function() end}
+function horns.back(s,d,h,l,c)
+  limb(s,-.4*h,d*1.4*h,1.7*h,-3.4*h*l,d*2.5*h,(1.7+1.8*l)*h,1.05*h,.75*h,c)
+  limb(s,-3.4*h*l,d*2.5*h,(1.7+1.8*l)*h,-6.8*h*l,d*2.7*h,(1.7+2.2*l)*h,.75*h,.18*h,c)
+end
+-- The horn goes back, down and forward around the ear, and its point stands away from the cheek. Each row is a place and a radius.
+local curl={{-.4,1.3,1.6,1.3},{-2.6,2.2,3.1,1.25},{-4.7,3,2.6,1.1},{-5.5,3.7,.6,.95},{-4.7,4.3,-1.2,.75},{-2.9,4.9,-2,.5},{-.6,5.6,-1.6,.14}}
+local hook={{-.4,1.3,1.6,1.15},{-3.4,2.5,3.1,1},{-5.4,3.7,.6,.75},{-3.6,4.9,-2.4,.14}}
+function horns.curled(s,d,h,l,c,rich)
+  local t=rich and curl or hook
+  for i=1,#t-1 do
+    local a,b=t[i],t[i+1]
+    limb(s,a[1]*h,d*a[2]*h,a[3]*h,b[1]*h,d*b[2]*h,b[3]*h,a[4]*h,b[4]*h,rich and i%2==0 and dim(c,.84) or c)
   end
-  s.node=BODY
-  limb(s,-7,0,1,7,0,2,4.6,5.2,c) egg(s,1,0,-1,8,3.8,3.4,b)
-  local pr=3.6
-  for i=0,6 do
-    local r=3.2-i*.4
-    if i==0 then bond(s,BODY,-9,0,1,COIL,0,0,0,pr,r,c) else bond(s,COIL+i-1,0,0,0,COIL+i,0,0,0,pr,r,c) end
-    s.node=COIL+i
-    if i%2==0 then limb(s,0,0,r,-1,0,r+2.6,.9,.3,o.spike or bone) end
-    pr=r
+end
+function horns.crown(s,d,h,l,c)
+  for i=0,2 do
+    local a=.36+i*.62
+    limb(s,-.8*h,d*sin(a)*1.7*h,(.7+cos(a)*1.4)*h,(-4.6+.8*i)*h*l,d*sin(a)*(4.6-.3*i)*h*l,(1+cos(a)*4.8*l)*h,.75*h,.14*h,c)
   end
-  pr=3.8
-  for i=0,4 do
-    local r=3.4-i*.2
-    if i==0 then bond(s,BODY,8,0,4,THROAT,0,0,0,pr,r,c) else bond(s,THROAT+i-1,0,0,0,THROAT+i,0,0,0,pr,r,c) end
-    s.node=THROAT+i
-    limb(s,-1.4,0,2.4,-3,0,5,.9,.3,o.spike or bone)
-    pr=r
+end
+function horns.antler(s,d,h,l,c)
+  limb(s,-.4*h,d*1.3*h,1.7*h,-3*h*l,d*2.7*h,4.2*h,.95*h,.65*h,c)
+  limb(s,-3*h*l,d*2.7*h,4.2*h,-7.2*h*l,d*3.5*h,6.4*h,.65*h,.14*h,c)
+  limb(s,-3*h*l,d*2.7*h,4.2*h,-2.4*h*l,d*4.1*h,7.4*h,.58*h,.14*h,c)
+end
+-- The end of the tail.
+local ends={none=function() end}
+function ends.spade(s,o,horn,wing)
+  for d=-1,1,2 do
+    tri(s,{1.6,0,.3},{-1.2,d*2.9,.1},{-6.2,0,0},d>0 and wing or dim(wing,.84),.5)
+    tri(s,{1.6,0,.3},{-1.2,d*2.9,.1},{2.6,d*2.2,.1},d>0 and dim(wing,.84) or wing,.5)
   end
+  if o.rich then limb(s,1.6,0,.4,-5.6,0,.3,.7,.2,o.arm or dim(o.c,.86)) end
+end
+function ends.spikes(s,o,horn)
+  for i=0,o.rich and 2 or 1 do for d=-1,1,2 do limb(s,1.6+i*2.6,d*.4,.3+i*.2,-1.4+i*2.2,d*(3.6+i*.3),2+i*.5,.75,.14,horn) end end
+end
+function ends.club(s,o,horn)
+  egg(s,-1.4,0,.2,2.9,2.4,2.1,o.c)
+  for d=-1,1,2 do limb(s,-1,d*1.2,.8,-1.8,d*3.5,1.7,.95,.2,horn) end
+  limb(s,-1.8,0,1.4,-3.4,0,3.5,.9,.2,horn)
+end
+function ends.fin(s,o,horn,wing)
+  local arm=o.arm or dim(o.c,.86)
+  limb(s,1.4,0,.2,-4,0,4,.5,.14,arm) limb(s,1.4,0,.2,-4.8,0,-.4,.5,.14,arm)
+  tri(s,{3,0,.3},{-4,0,4},{-2.6,0,1.4},wing) tri(s,{1.4,0,.2},{-2.6,0,1.4},{-4.8,0,-.4},dim(wing,.84))
+end
+function ends.sting(s,o,horn)
+  egg(s,-1.2,0,.4,2.3,1.6,1.6,o.c)
+  limb(s,-2.8,0,1,-4.8,0,2.8,.9,.55,horn) limb(s,-4.8,0,2.8,-4.4,0,5,.55,.12,horn)
+  ball(s,-1.2,0,1.7,.8,o.fire or 0x9bd84a,true)
+end
+
+local function build(s,o)
+  assert(horns[o.horns or 'back'] and ends[o.tailEnd or 'spade'],'The horns or the tailEnd of a dragon have an unknown name')
+  local m,rich=s.m,o.rich
+  local c,belly=o.c,o.belly or 0xe8c070
+  local horn,back,wing=o.bone or bone,o.back or dim(o.c,.66),o.wing or o.c
+  local arm,skin,belly2=o.arm or dim(c,.86),dim(wing,.84),dim(belly,.86)
+  local young=o.young or 0
+  local g,h,l=(o.girth or 1)*(1+.06*young),1.12*(o.head or 1)*(1+.5*young),(o.snout or 1)*(1-.3*young)
+  local two=o.legs==2
+  m.size,m.four,m.two=o.scale or o.k or 1,true,two
+  -- The height of the middle of the body, the height of a foot, the circle of the feet and the beats of the wings.
+  m.z,m.foot,m.H,m.tread,m.flap=two and 11.2 or 10.4,1.6,8,TREAD,1.5/sqrt(m.size)
+  -- A heavy body lies down slowly and dies slowly.
+  m.held,m.falls,m.anger=.35+.25*m.size,.4+.34*m.size,true
+  -- A large body breathes slowly.
+  m.breath=m.size>1.6 and .25 or .5
+  -- The fingers of a closed wing lie under the skin. Those of a small wing vanish.
+  m.thin=young>.4 and .6 or .45
+  m.span,m.neck,m.tail,m.head,m.girth=(o.span or 1)*(1-.3*young),NL*(o.neck or 1)*(1-.25*young),TL*(o.tail or 1)*(1-.3*young),h,g
+  m.seat={BODY,5.4,0,5.1}
+  -- The least height of the end of each link of the neck. The head needs more room than the neck.
+  m.least={}
+  for i=1,6 do m.least[i]=max(neckR[i+1]*.8*g,(i-4)*.95*h) end
+  -- The chest is deep and the waist is narrow.
+  s.node=CHEST
+  egg(s,0,0,0,5.3,4.6*g,5.2*g,c)
+  bond(s,BODY,1,0,.9,HIPS,0,0,.5,3.8*g,2.7*g,c)
+  s.node=HIPS
+  egg(s,-1.6,0,.2,4,3.2*g,3.4*g,c)
+  for j=0,2 do
+    s.node=j<2 and CHEST or BODY
+    egg(s,2.7-j*2.7,0,-1.4-j*.5,3.1,(3.6-j*.3)*g,4.2*g,j%2==0 and belly or belly2,o.hot)
+  end
+  -- Neck, from the chest to the head. Each link has a plate at the throat.
+  for i=0,5 do
+    local r,q=neckR[i+1]*g,neckR[i+2]*g
+    bond(s,LINK+i,0,0,0,LINK+i+1,0,0,0,r,q,c)
+    s.node=LINK+i
+    egg(s,m.neck*.5,0,-r*.42,m.neck*.62,r*.78,r*.72,i%2==0 and belly or belly2,o.hot and i<4)
+  end
+  for i=0,8 do bond(s,TAIL+i,0,0,0,TAIL+i+1,0,0,0,tailR[i+1]*g,tailR[i+2]*g,c) end
+  -- The crest runs from the head to the tail. Each row is a node, a place on it, the height of the skin there and a length.
+  local rows={{LINK+5,.6,2,1.7},{LINK+4,.6,2.1,2.1},{LINK+3,.6,2.3,2.4},{LINK+2,.6,2.6,2.6},{LINK+1,.8,3,2.8},{LINK,.8,3.5,2.9},{BODY,4.4,4.4,3},{BODY,.6,4,3},{HIPS,-.4,3.5,2.8},
+    {TAIL,-1,2.8,2.6},{TAIL+1,-1.6,2.5,2.3},{TAIL+2,-1.6,2.1,2.1},{TAIL+3,-1.6,1.8,1.9},{TAIL+4,-1.6,1.5,1.7},{TAIL+5,-1.6,1.2,1.5},{TAIL+6,-1.6,.9,1.3},{TAIL+7,-1.6,.7,1.1}}
+  local crest,step,ridge=o.crest or 'spikes',rich and 1 or 2,(o.ridge or 1)*(1-.55*young)
+  for i,q in ipairs(rows) do
+    local x,z,e=q[2],q[3]*g*.86,q[4]*ridge
+    s.node=q[1]
+    if crest=='spikes' and (rich or i<10 or i%2==1 and i<16) then limb(s,x+.5,0,z-.2,x-e*.75,0,z+e,.95-.02*i,.14,back)
+    elseif crest=='plates' and (rich or i<13) then
+      local d=i%2*2-1
+      tri(s,{x+1.7,d*.3,z-.2},{x-1.7,d*.7,z-.2},{x-1.3,d*1.5,z+e*1.25},i%4<2 and back or dim(back,1.2))
+    elseif crest=='sail' and i%step==1%step and i<(rich and 14 or 9) then
+      local n=rows[i+step]
+      local w,f=n[3]*g*.86,n[4]*ridge
+      e,f=e*1.7,f*1.7
+      limb(s,x+.3,0,z-.2,x-e*.55,0,z+e,.5,.16,arm)
+      tri(s,{x+.3,0,z},{x-e*.55,0,z+e},{n[2]-f*.3,0,w+f*.55,n[1]},wing) tri(s,{x+.3,0,z},{n[2]-f*.3,0,w+f*.55,n[1]},{n[2],0,w-.2,n[1]},skin)
+    end
+  end
+  s.node=TAIL+9
+  ends[o.tailEnd or 'spade'](s,o,horn,wing)
+  -- Head.
+  local eye,tip=o.eye or 0xffe14a,(3+4.4*l)*h
+  m.mouth={SKULL,tip-1.2*h,0,-1.1*h}
+  local large=m.size>=1.7
   s.node=SKULL
-  egg(s,2,0,.4,4,3,2.8,c) limb(s,4,0,0,9,0,-1.2,2.3,1.6,c)
-  for d=-1,1,2 do limb(s,0,d*2,2,-5,d*3.4,5.6,1.1,.3,o.spike or bone) dot(s,5,d*2,1.6,o.eye or 0xffe14a,3,1,1) end
-  -- The lower jaw opens for a bite and for fire.
-  s.node=MANE
-  limb(s,3,0,-1.4,8,0,-2.6,1.4,1,c)
-  s.node=NECK
-  ball(s,9,0,-3,1.7,0xffc93c,true)
-  local wing=o.wing or c
+  egg(s,1*h,0,.5*h,3.1*h,2.5*h,2.2*h,c)
+  limb(s,2.6*h,0,.35*h,(2.6+4.6*l)*h,0,-.3*h,1.85*h,1.25*h,c)
+  egg(s,tip,0,.1*h,1.35*h,1.35*h,1*h,c)
+  for d=-1,1,2 do
+    limb(s,.1*h,d*1.8*h,1.8*h,(4-1.4*young)*h,d*(1.15+.3*young)*h,1.35*h,(.85-.4*young)*h,(.5-.2*young)*h,young>.4 and dim(c,.8) or back)
+    dot(s,tip+.7*h,d*.7*h,.8*h,dim(c,.4),1.5,1,1)
+    horns[o.horns or 'back'](s,d,h*(1-.5*young),(o.horn or 1)*(1-.3*young),horn,rich)
+    limb(s,tip-.8*h,d*1*h,-.7*h,tip-.6*h,d*1.05*h,-2.1*h,.45*h,.12*h,bone)
+    if o.frill then
+      -- The fins behind the jaw.
+      for i=0,rich and 1 or 0 do
+        limb(s,-.6*h,d*2.1*h,(.4-i)*h,-4.6*h,d*(4.9-.6*i)*h,(2.9-4.2*i)*h,.5*h,.14*h,arm)
+        tri(s,{-.6*h,d*2*h,(.9-i)*h},{-4.6*h,d*(4.9-.6*i)*h,(2.9-4.2*i)*h},{-3*h,d*3.4*h,(-1-i)*h},o.frill)
+      end
+    end
+    if rich then
+      -- A smaller pair of horns, spikes at the jaw and a row of teeth.
+      limb(s,-.6*h,d*2*h,.6*h,-4.6*h,d*3.7*h,1.3*h,.75*h,.14*h,horn)
+      limb(s,-.2*h,d*1.9*h,-.9*h,-2.8*h,d*3.1*h,-1.6*h,.75*h,.15*h,horn)
+      for i=1,2 do limb(s,tip-(.8+1.7*i)*h,d*(1.05+.2*i)*h,-.7*h,tip-(.7+1.7*i)*h,d*(1.1+.2*i)*h,-1.75*h,.34*h,.1*h,bone) end
+    end
+  end
+  if rich then limb(s,tip-.4*h,0,.7*h,tip-1.1*h,0,2.9*h,.75*h,.14*h,horn) end
+  -- Large eyes glow and have a dark slit. Small eyes are bright pixels, and a young dragon has large round ones.
+  s.node=EYES
+  for d=-1,1,2 do
+    if large then egg(s,3*h,d*1.62*h,.7*h,.95*h,.5*h,.4*h,eye,true) dot(s,3.3*h,d*1.95*h,.8*h,ink,2.4,1,ceil(m.size))
+    elseif young>.4 then dot(s,2.7*h,d*1.8*h,1.05*h,eye,2.4,3,3) dot(s,2.7*h,d*1.8*h,1.05*h,ink,2.6,1,2)
+    else dot(s,3.1*h,d*1.75*h,.75*h,eye,2.4,2,m.size>1.1 and 2 or 1) end
+  end
+  if large or young>.4 then
+    s.node=LIDS
+    for d=-1,1,2 do dot(s,(large and 3.1 or 2.7)*h,d*1.75*h,(large and .6 or .9)*h,ink,2.6,large and ceil(m.size*1.5) or 3,1) end
+  end
+  s.node=JAW
+  limb(s,.4*h,0,-.6*h,tip-1.4*h,0,-.8*h,1.4*h,.9*h,c)
+  egg(s,tip*.45,0,-.3*h,tip*.42,1*h,.6*h,0x6a1a26)
+  if rich then
+    for d=-1,1,2 do
+      limb(s,tip-1.6*h,d*.65*h,-.4*h,tip-1.4*h,d*.7*h,.8*h,.4*h,.1*h,bone)
+      limb(s,1.6*h,d*1.1*h,-1.1*h,-.6*h,d*1.7*h,-3*h,.6*h,.14*h,horn)
+    end
+    limb(s,tip-2.4*h,0,-1.3*h,tip-3.4*h,0,-3.1*h,.6*h,.14*h,horn)
+  end
+  s.node=FIRE
+  egg(s,0,0,0,1.5*h,1.5*h,1.5*h,o.fire or 0xffc93c,true)
+  for i=0,rich and 2 or 1 do s.node=PUFF+i ball(s,0,0,0,1.6,o.smoke or 0xa8a2a6,true) end
+  -- Legs. A wyvern has only the hind legs, and they are larger.
+  for i=0,two and 1 or 3 do
+    local f=(two and 1.15 or 1)*g
+    bond(s,THIGH+i,0,0,0,SHANK+i,0,0,0,(i<2 and 3.1 or 2.7)*f,1.75*f,c)
+    bond(s,SHANK+i,0,0,0,HOCK+i,0,0,0,1.65*f,1.1*f,c)
+    bond(s,HOCK+i,0,0,0,TOES+i,0,0,0,1.15*f,1*f,c)
+    f=two and 1.15 or 1
+    s.node=TOES+i
+    egg(s,.7,0,-.1,1.7*f,1.5*f,.9,c)
+    for j=-1,1 do limb(s,1.4*f,j*.95*f,-.1,3.2*f,j*1.55*f,-.65,.64,.14,horn) end
+    if rich or two then limb(s,-.6,0,0,-2.1,0,-.6,.6,.14,horn) end
+    if rich then s.node=SHANK+i limb(s,-.4,0,.4,-2.6,0,1.6,.8,.14,horn) end
+  end
+  -- Wings: an arm, a claw at the wrist and four fingers with the skin between them.
+  -- The triangles of one piece of skin share a number, so there is no ink between them. The small wing of a young dragon has one number.
+  local soft=young>.4
+  local function same(on) if on then s.n=s.n-1 end end
+  local function sheet(a,b,e,w,on) same(on or soft) tri(s,a,b,e,w,-.35) end
   for i=0,1 do
-    local d=1-2*i
-    local a,b={0,0,0,SAIL+i},{0,0,0,SAIL+2+i}
-    local w1,w2,w3={0,0,0,SAIL+4+i},{0,0,0,SAIL+6+i},{-9,d*9,1,BODY}
-    tri(s,a,b,w2,wing) tri(s,b,w1,w2,wing) tri(s,a,w2,w3,wing)
-    bond(s,SAIL+i,0,0,0,SAIL+2+i,0,0,0,1.5,1.2,c) bond(s,SAIL+2+i,0,0,0,SAIL+4+i,0,0,0,1.1,.5,c) bond(s,SAIL+2+i,0,0,0,SAIL+6+i,0,0,0,.8,.4,c)
+    local d,n=1-2*i,ARM+i*16
+    local function at(j) return {0,0,0,n+j} end
+    bond(s,BODY,3.4,d*2.6,3.3,n,0,0,0,1.7,1.2,arm) bond(s,n,0,0,0,n+1,0,0,0,1.2,.95,arm)
+    if two then s.node=n+1 egg(s,.2,0,-.1,1.4,1.2,.9,arm) for j=-1,1,2 do limb(s,.6,j*.6,-.1,2.4,j*1.1,-.5,.65,.14,horn) end
+    else bond(s,n+1,0,0,0,n+14,0,0,0,.85,.14,horn) end
+    for j=0,3 do
+      same(soft and j>0) bond(s,n+1,0,0,0,n+2+j,0,0,0,.8-.08*j,.6-.05*j,arm) same(soft) bond(s,n+2+j,0,0,0,n+6+j,0,0,0,.6-.05*j,.16,arm)
+    end
+    for j=0,2 do
+      local w=(j%2==0 or soft) and wing or skin
+      sheet(at(1),at(2+j),at(3+j),w) sheet(at(2+j),at(6+j),at(10+j),w,true) sheet(at(2+j),at(10+j),at(3+j),w,true) sheet(at(3+j),at(10+j),at(7+j),w,true)
+    end
+    local hip={-7,d*2.3,1.8,BODY}
+    local w=soft and wing or skin
+    sheet(at(1),at(5),at(0),w) sheet(at(5),at(9),at(13),w,true) sheet(at(5),at(13),at(0),w,true) sheet(at(0),at(13),hip,wing,true) sheet(at(0),hip,{3.4,d*2.8,3.4,BODY},wing,true)
+    if rich then sheet({5,d*2.2,3,BODY},at(0),at(1),wing) end
   end
-end,move=function(s,p)
-  local t,gait,fall=p.step,p.pace*(1-p.fall),p.fall
-  local a,b=TAU*t,TAU*p.time
-  local z=9*(1-fall)+4.4*fall+(.5*sin(2*a)-.6)*gait+.3*sin(b)*(1-gait)*(1-fall)-1.2*p.wind
-  local pitch=.02*sin(2*a+1)*gait-.08*p.wind+.1*p.hit
-  joint(BODY,ROOT,-1.5*p.wind+3*p.hit+p.follow,0,z,.05*sin(a)*gait,pitch,.05*sin(a+.5)*gait+.5*fall)
-  local walk,trot=paws[0],paws[1]
-  local u=min(1,p.run)
-  for l=0,3 do
-    local i,d=l<2 and -1 or 1,l%2==0 and 1 or -1
-    local v=t-(beats[0][l+1]+(beats[1][l+1]-beats[0][l+1])*u)
-    local x=(curve(walk.x,v)*(1-u)+curve(trot.x,v)*u)*9*gait-i*d*.8*(1-gait)
-    local h=max(0,curve(walk.z,v)*(1-u)+curve(trot.z,v)*u)*9*gait
-    local hx,hz=i*6,z-i*6*sin(pitch)
-    x,h=i*6+x+(i<0 and .6 or .4)+fall*i*3,1.3+h
-    local kx,kz
-    kx,kz,x,h=bend(hx,hz,x,h,4.9,4.3,i<0 and -1 or 1)
-    spot(UPPER+l,ROOT,hx,d*4,hz) spot(LOWER+l,ROOT,kx,d*6,kz)
-    joint(PAW+l,ROOT,x,d*6,h,0,.5*gait*min(1,(h-1.3)/2),0)
+  -- Large scales lie on the neck, the shoulders and the thighs, each one over the next one.
+  if rich then
+    local plate,plate2=o.scales or dim(c,1.22),o.scales and dim(o.scales,.84) or dim(c,1.08)
+    for d=-1,1,2 do
+      for i=0,3 do s.node=LINK+i local r=neckR[i+1]*g egg(s,1.5,d*r*.72,r*.34,1.5,r*.36,r*.5,i%2==0 and plate or plate2) end
+      s.node=CHEST
+      for i=0,1 do egg(s,1.8-i*2.4,d*3.6*g,(2.1-i*.6)*g,2.2,1.05,1.2,i==0 and plate2 or plate) end
+      for i=0,1 do
+        s.node=THIGH+i*2+(d>0 and 0 or 1)
+        egg(s,.3,d*1.7,.3,2.7,1.45,2,plate) egg(s,-.2,d*1.75,-1.9,2.2,1.4,1.7,plate2)
+      end
+    end
   end
-  -- The tail follows the body with a wave that grows toward its end.
-  for i=0,6 do
-    spot(COIL+i,ROOT,-12-i*2.8+.3*i*sin(b)*.3,sin(i*.6-a-.5)*(i*.65)*(.35+.65*gait)+sin(b*.5-i*.4)*i*.35*(1-fall),max(1.2,z-i*1.7))
+  if o.flame then
+    -- Each flame has a yellow root and an orange point.
+    for i=0,5 do s.node=FLAME+i limb(s,.3,0,-.8,-.3,0,1,1.5,1.25,0xffdc5a,true) limb(s,-.4,0,1.5,-2.2,0,5.4,1.1,.14,0xff8a2a,true) end
   end
-  local rear=6*p.wind-6*p.hit-1*p.follow
-  local far=-4*p.wind+5*p.hit+3*p.follow
-  local x,h
-  for i=0,4 do
-    local v=(i+1)/5
-    x,h=8+v*8+far*v+.7*sin(2*a-v*2)*gait*v,z+4+sin(v*1.7)*12*(1-fall)+rear*v+.5*sin(b-v)*v*(1-fall)
-    if fall>0 then x,h=x+v*5*fall,h+(3.4-h)*fall end
-    spot(THROAT+i,ROOT,x,0,h)
+  if o.saddle then
+    -- A cloth with a border lies over the shoulders. The seat, a collar and the reins complete the saddle.
+    local cloth,trim,hide=o.saddle,o.trim or gold,0x4a2e22
+    s.node=CHEST
+    egg(s,.2,0,.8,4.7,4.75*g,4.9*g,trim) egg(s,.2,0,1,4,4.95*g,4.95*g,cloth)
+    s.node=BODY
+    egg(s,5,0,5.1*g,2.9,2.2,.95,hide) limb(s,2.5,-1.5,5.7*g,2.5,1.5,5.7*g,.95,.95,hide) limb(s,7.6,0,5*g,8.1,0,6.8*g,.75,.6,trim)
+    s.node=LINK
+    egg(s,1,0,.1,.8,4.3*g,4.35*g,hide)
+    for d=-1,1,2 do bond(s,REIN,tip*.62,d*1.45*h,-.6*h,REIN+1,9.6,d*1.5,6.4,.26,.26,hide) end
   end
-  joint(SKULL,ROOT,x,0,h,0,-.18*p.wind+.12*p.hit+.05*sin(b)*(1-fall),0)
-  joint(MANE,SKULL,0,0,0,0,.42*p.hit+.1*p.wind+.15*fall,0)
-  spot(NECK,SKULL,0,0,0)
-  Z[NECK]=p.hit>.25 and 1 or 0
-  -- The wings beat with the slow clock. A wing folds a little on the way up.
-  local flap=sin(b)*(1-fall)
-  local lag=sin(b-.9)*(1-fall)
-  local up=9*p.wind-6*p.hit-9*fall
+end
+
+-- Pose --------------------------------------------------------------------------
+-- frame places the body and out turns a point of the body into root coordinates.
+local bx,by,bz,a1,a2,a3,b1,b2,b3,c1,c2,c3=0,0,0,1,0,0,0,1,0,0,0,1
+local function frame(x,y,z,yaw,pitch,roll)
+  local cw,sw,cp,sp,cr,sr=cos(yaw),sin(yaw),cos(pitch),sin(pitch),cos(roll),sin(roll)
+  bx,by,bz=x,y,z
+  a1,a2,a3=cw*cp,cw*sp*sr-sw*cr,cw*sp*cr+sw*sr
+  b1,b2,b3=sw*cp,sw*sp*sr+cw*cr,sw*sp*cr-cw*sr
+  c1,c2,c3=-sp,cp*sr,cp*cr
+  -- A dragon reaches farther toward the camera than away from it. This shift keeps the largest one inside the depth of a picture.
+  Rig.N[11]=Rig.N[11]-3.6*Rig.k
+  joint(BODY,ROOT,x,y,z,yaw,pitch,roll)
+end
+local function out(x,y,z) return bx+a1*x+a2*y+a3*z,by+b1*x+b2*y+b3*z,bz+c1*x+c2*y+c3*z end
+-- Return a number that rises smoothly from 0 to 1 while u goes from a to b.
+local function ramp(u,a,b) u=(u-a)/(b-a) return u<=0 and 0 or u>=1 and 1 or u*u*(3-2*u) end
+-- Place one link of the neck or the tail and return its end. way is 1 for the neck and -1 for the tail, because all links face forward.
+-- rise is the angle above the ground. A link that would go below the height r lies flat.
+local function link(n,x,y,z,way,l,rise,yaw,roll,r)
+  local s=min(.999,max(sin(rise),(r-z)/l,-.999))
+  local c=sqrt(1-s*s)*l
+  joint(n,ROOT,x,y,z,yaw,-way*atan2(s*l,c),roll)
+  return x+way*c*cos(yaw),y+way*c*sin(yaw),z+s*l
+end
+-- The rise of each link of the neck in radians: at rest, in the air, low, drawn back, high, and in a kneel.
+local REST,AIR={.3,.85,1.4,1.55,1.05,.3},{.45,.7,.6,.3,-.05,-.2}
+local LOW,BACK,HIGH,BOW={-.15,-.3,-.2,-.05,.05,.05},{1.1,1.85,2.25,1.95,1.05,.1},{.75,1.2,1.45,1.35,1,.6},{-.35,-.1,.35,.3,-.05,-.35}
+-- The rise of each link of the tail: at rest, in a step and straight in the air.
+local DROP,STEP,LINE={-.2,-.55,-.8,-.72,-.4,-.12,0,.05,.12},{-.05,-.3,-.42,-.4,-.3,-.14,0,.1,.2},{-.02,-.05,-.05,-.03,0,0,0,.02,.04}
+-- One wing: the length of the arm, of the forearm and of the two parts of each finger. spread is the way of each finger in an open wing.
+local REACH,FORE=6.6,8.2
+local first,second={9.6,9.8,9.4,8.4},{9,9.2,8.6,7.8}
+local spread={-.1,-.5,-.92,-1.36}
+-- The ways of the arm, the forearm and the two parts of each finger in a closed wing: against the body, on the ground below a wyvern,
+-- on the ground in anger, to the outer side while the claw of a wyvern strikes, along the back in sleep, over the body in death and
+-- flat on the ground in death.
+local closed={
+  fold={-.86,.42,-.28,.68,.04,.74,-.98,-.08,-.14,-.98,-.08,-.24,-.93,-.03,-.34,-.93,-.03,-.44,-.84,.02,-.54,-.84,.02,-.64,-.7,.06,-.72,-.7,.06,-.82},
+  grip={-.5,.6,-.4,.3,.2,-.9,-.6,.24,.76,-.86,.02,.5,-.76,.18,.62,-.95,0,.3,-.88,.12,.45,-1,0,.1,-.96,.06,.26,-1,0,-.1},
+  flare={-.5,.6,-.4,.3,.2,-.9,-.05,.36,.93,-.15,.3,.94,-.35,.34,.87,-.52,.28,.8,-.64,.3,.7,-.8,.2,.56,-.86,.22,.46,-.97,.08,.22},
+  swipe={-.3,.8,.2,.8,.4,0,.1,.82,.56,-.15,.92,.36,-.3,.88,.36,-.45,.88,.1,-.55,.82,.12,-.72,.68,-.12,-.78,.62,.02,-.88,.44,-.2},
+  tuck={-.9,.36,-.1,.72,.16,.28,-.97,-.12,.06,-.95,-.2,-.1,-.97,-.08,-.12,-.95,-.15,-.28,-.94,0,-.3,-.9,-.05,-.45,-.86,.05,-.5,-.8,0,-.6},
+  drape={-.35,.75,-.3,.26,-.25,-.93,-.1,-.35,-.93,-.1,-.85,-.5,-.5,-.3,-.8,-.45,-.78,-.4,-.78,-.2,-.56,-.75,-.6,-.2,-.95,-.1,-.2,-.92,-.4,.1},
+  flat={-.4,.22,.89,.5,.21,.84,.05,.25,.96,-.1,.25,.96,-.42,.22,.88,-.55,.2,.81,-.76,.16,.63,-.85,.13,.5,-.95,.06,.28,-.98,.04,.14}}
+-- The movements in which a wyvern stands on its hind legs and shows its open wings.
+local rears={roar=true,raise=true,land=true,stretch=true}
+local way={}
+-- Bring the shape in the table way closer to another one. e is the weight of the other one.
+local function shape(T,e) for j=1,30 do way[j]=way[j]+(T[j]-way[j])*e end end
+local tx,ty,tz={},{},{}
+local ground=.3                              -- No bone of a wing goes below this height.
+local gripX,gripY,gripZ={},{},{}             -- The places of the wrists of a wyvern on the ground.
+local function put(n,x,y,z) spot(n,ROOT,x,y,z<ground and ground or z) end
+-- fold is 1 for a wing that is closed as in the table F and 0 for a wide open one. up lifts the arm and late lifts the fingers.
+-- ahead turns the wing forward, droop bends the fingers down, and push presses the edge of the skin up or down.
+-- tilt is 1 for a wing that stands upright and pushes to the front.
+local function wing(i,k,fold,up,late,ahead,droop,push,tilt,F,grip,thin)
+  local d,n,open=1-2*i,ARM+i*16,1-fold
+  local a=ahead-.3
+  local x,y,z=3.4,2.6*d,3.3
+  local u,v,w=open*sin(a)+F[1]*fold,open*cos(a)*cos(up)+F[2]*fold,open*cos(a)*sin(up)+F[3]*fold
+  local l=REACH*k/sqrt(u*u+v*v+w*w)
+  x,y,z=out(x+u*l,y+v*l*d,z+w*l)
+  local px,py,pz=x,y,z
+  a=ahead+.42
+  local mid=(up+late)*.5
+  u,v,w=open*sin(a)+F[4]*fold,open*cos(a)*cos(mid)+F[5]*fold,open*cos(a)*sin(mid)+F[6]*fold
+  l=FORE*k/sqrt(u*u+v*v+w*w)
+  u,v,w=u*l,v*l*d,w*l
+  x,y,z=x+a1*u+a2*v+a3*w,y+b1*u+b2*v+b3*w,z+c1*u+c2*v+c3*w
+  if grip>0 then
+    -- The wrist stands on the ground, and the elbow points up and back.
+    local sx,sy,sz=out(3.4,2.6*d,3.3)
+    local gx,gy,gz=gripX[i],gripY[i],gripZ[i]
+    local ex,ey,ez=gx-sx,gy-sy,gz-sz
+    local h=sqrt(max(0,(REACH+FORE)^2*k*k-ex*ex-ey*ey-ez*ez))*.5
+    x,y,z=x+(gx-x)*grip,y+(gy-y)*grip,z+(gz-z)*grip
+    px,py,pz=px+(sx+ex*.5-h*.66-px)*grip,py+(sy+ey*.5+h*.45*d-py)*grip,pz+(sz+ez*.5+h*.6-pz)*grip
+  end
+  put(n,px,py,pz) put(n+1,x,y,z) put(n+14,x+a1*1.8+a2*.5*d+a3*1.6,y+b1*1.8+b2*.5*d+b3*1.6,z+c1*1.8+c2*.5*d+c3*1.6)
+  for j=1,4 do
+    a=spread[j]*(1-tilt)+ahead
+    local q=late-.1*j*open+(spread[j]+.4)*tilt
+    local f=j*6
+    u,v,w=open*sin(a)+F[f+1]*fold,open*cos(a)*cos(q)+F[f+2]*fold,open*(cos(a)*sin(q)-push*sin(a))+F[f+3]*fold
+    l=first[j]*k/sqrt(u*u+v*v+w*w)
+    u,v,w=u*l,v*l*d,w*l
+    local ex,ey,ez=x+a1*u+a2*v+a3*w,y+b1*u+b2*v+b3*w,z+c1*u+c2*v+c3*w
+    put(n+1+j,ex,ey,ez) Z[n+1+j]=thin
+    a,q=a-.24*(1-tilt),q-droop-.24*tilt
+    u,v,w=open*sin(a)+F[f+4]*fold,open*cos(a)*cos(q)+F[f+5]*fold,open*(cos(a)*sin(q)-push*1.4*sin(a))+F[f+6]*fold
+    l=second[j]*k/sqrt(u*u+v*v+w*w)
+    u,v,w=u*l,v*l*d,w*l
+    ex,ey,ez=ex+a1*u+a2*v+a3*w,ey+b1*u+b2*v+b3*w,ez+c1*u+c2*v+c3*w
+    tx[j],ty[j],tz[j]=ex,ey,ez
+    put(n+5+j,ex,ey,ez) Z[n+5+j]=thin
+  end
+  tx[5],ty[5],tz[5]=out(-7,2.3*d,1.8)
+  -- The edge of the skin hangs in a curve between two fingers.
+  for j=1,4 do
+    if j==4 then x,y,z=px,py,pz end
+    put(n+9+j,(tx[j]+tx[j+1])*.41+x*.18,(ty[j]+ty[j+1])*.41+y*.18,(tz[j]+tz[j+1])*.41+z*.18)
+  end
+end
+
+local function move(s,p)
+  local m,o=s.m,s.o
+  local two=m.two
+  local fall,air=p.fall,p.air or 0
+  local still=1-air
+  -- A dragon dies in parts. It throws its head up, its legs give way, it falls to its side, the head follows, and one wing comes down last.
+  local cry,limp,drop,veil=0,0,fall,fall
+  if fall>0 and fall<1 then
+    cry,limp,drop,veil=ramp(fall,0,.3)*(1-ramp(fall,.32,.62))*still,ramp(fall,.2,.5)*still,ramp(fall,.5,.92),ramp(fall,.62,1)
+    -- In the air it falls to its side at once. The body settles after it meets the ground.
+    fall=fall<.84 and max(0,(fall-.34*still)/(.84-.34*still))^1.7 or 1-.05*sin(pi*(fall-.84)/.16)
+  end
+  local up=1-fall
+  local wind,hit,follow=p.wind*up,p.hit*up,p.follow*up
+  local act,k,u=p.act,(p.k or 0)*up,p.u or 0
+  local gait,run=p.pace*up*still,min(2,p.run)
+  local g=run<1 and 0 or 1
+  local slow,mid,fast=max(0,1-run),1-abs(run-1),max(0,run-1)
+  local t,a,b=p.step,TAU*p.step,TAU*p.time*m.breath
+  local calm,flap=(1-gait)*up*still,1-(p.glide or 0)
+  local beat,bank,on,round=air*flap*up,(p.bank or 0)*air,cos(p.turn or 0),sin(p.turn or 0)*gait
+  local leg=m.z-m.foot
+  -- The body. It sinks while the wings rise, and it rises with the beat.
+  local x,y,z=0,0,m.z-4*air+.25*sin(b)*calm-1.5*sin(a-.5)*beat
+  z=z+leg*gait*(slow*(-.035-.012*cos(2*a-1))+mid*(-.05-.035*cos(2*a-2.6))+fast*(-.07+.075*cos(a-5.4)))
+  local pitch=gait*(slow*.012*sin(2*a)+mid*.015*sin(2*a+1)+fast*.135*sin(a-1.1))+.06*cos(a)*beat-.05*air
+  local yaw,roll,arch=gait*slow*.05*sin(a),gait*slow*.04*sin(a+.6)+.6*bank,gait*fast*cos(a-5.6)
+  -- The weights of the shapes of the neck, then the turn of the neck, the angle of the head and the jaw.
+  local low,back,high,bow,turn,nod,jaw,fire,gulp=0,0,0,0,-.3*bank-.45*round,.14-.1*air,0,0,0
+  -- The tail turns to the right hand and rises. curl rolls it up.
+  local swing,whip,lift,curl=.4*round,0,0,0
+  -- The wings.
+  -- In a turn without a beat they stand in a V. Flat wings would lie in the line of the camera and become a thin line.
+  local vee=abs(bank)*(1-flap)
+  local fold,rise,late=still,air*(.12+.72*sin(a)*flap)+.42*vee,air*(.14+.86*sin(a-1)*flap)+.7*vee
+  local ahead,push,droop,tilt=0,-.22*cos(a)*beat,.18+.1*sin(a-1.6)*beat,0
+  -- rage is the anger. An angry dragon has its wings open already, and spare is the part that is left for a flinch or a bite.
+  -- If the outer part of such a wing rises more, the wing becomes a thin line from the side. A wyvern has its wings on the ground.
+  local rage=(p.anger or 0)*up*still
+  local spare=two and 1 or 1-rage
+  if not two then
+    local loose=gait*min(1,run)*(1-.8*rage)
+    fold,rise,late=fold-.16*loose,rise+(.2+.08*sin(2*a))*loose,late+(.2+.12*sin(2*a-1))*loose
+  end
+  -- paws lifts the front feet to a place in front of the chest. down bends all legs. pivot turns the body around the hips. spin turns the feet too.
+  -- hang lets the legs hang down below a body that leaves the ground, and kick draws the hind legs back.
+  local paws,pawx,pawz,down,pivot,spin,hang,kick=0,8,-3,0,0,0,0,0
+  local puff,shut=0,0
+  -- A jump and a dive end with their blow. This number is 1 before the blow and 0 after it.
+  local before=wind>0 and 1-hit or hit+follow>0 and 0 or u<1 and 1-ramp(u,.8,.93) or 1
+
+  if act=='roar' then
+    local fill,shout=ramp(u,0,.2)*(1-ramp(u,.2,.34))*k,ramp(u,.2,.34)*k
+    back,high=.8*fill,shout
+    jaw,nod=shout,nod+.25*fill-.55*shout
+    turn=turn+.14*sin(u*26)*shout
+    pitch,x,down=pitch+.12*fill-.24*shout,-1.4*fill+1*shout,1.6*fill
+    fold,rise,late=fold+(.32-fold)*shout-.2*fill*fold,rise+(.95-rise)*shout+.2*fill,late+(1.2-late)*shout+.2*fill+.07*sin(u*60)*shout
+    -- The skin of the wings faces the foe.
+    lift,swing,tilt=.5*shout,swing+.25*sin(u*19)*shout,.95*shout
+  elseif act=='flinch' then
+    back,turn,nod,jaw=.55*k,turn+.55*k,nod-.5*k,.6*k
+    x,pitch,down=-2*k,pitch-.12*k,.8*k
+    fold,rise,late=fold*(1-.35*k*spare),rise+.45*k,late+.6*k*spare
+    swing=swing-.4*k
+  elseif act=='heavy' then
+    -- The body turns up around the hips, then both front legs stamp.
+    pitch,pivot=pitch-wind+.12*hit+.06*follow,wind+hit+follow
+    paws,pawx,pawz=wind,7.5,-3.4
+    back,low,nod=.35*wind,.7*hit+.45*follow,nod+.75*wind-.1*hit
+    jaw=.7*wind+.5*hit+.3*follow
+    down=2.4*hit+1.6*follow+.7*sin(follow*17)*follow
+    x=1.8*hit+1.2*follow
+    fold,rise,late=fold*(1-.72*wind-.45*hit-.3*follow),rise+1.15*wind+.1*hit,late+1.35*wind-.25*hit
+    lift=.25*(hit+follow)
+  elseif act=='stomp' then
+    -- The wings lift the whole body off the ground. Then it falls flat, and the feet and both wings hit the ground at once.
+    local crouch,flat,q=ramp(wind,0,.3)*(1-ramp(wind,.35,.8)),hit+.85*follow,u*25
+    hang=ramp(wind,.35,1)
+    -- A heavy body rises less. The largest one also needs room in its picture.
+    z=z+(min(9.8-m.size,14-3*m.size)*still+2*air-1.1*sin(q-.6))*hang-2*air*hit
+    down=3.2*crouch+4.2*hit+3*follow+.7*sin(follow*17)*follow
+    pitch=pitch-.1*crouch-(two and .1 or .28)*hang+.04*flat
+    fold=fold*(1-max(.45*crouch,hang,two and 0 or flat))
+    rise,late=rise+.7*crouch,late+.9*crouch
+    rise,late=rise+(.3+.62*sin(q)-rise)*hang,late+(.45+.8*sin(q-1)-late)*hang
+    rise,late,droop,push=rise-(.42+rise)*flat,late-(.5+late)*flat,droop*(1-flat),push-.22*cos(q)*hang
+    back,low,nod,jaw=.4*crouch+.45*hang,.75*flat,nod+.5*hang-.1*flat,.25*hang+.95*hit+.5*follow
+    lift,tilt,ahead=.3*hang+.1*flat,.9*hang,.4*hang
+  elseif act=='sweep' then
+    -- The tail draws back to the right hand and goes around to the left one. The body turns against it, and the feet follow.
+    local e=wind+hit+follow
+    swing,whip=swing+1.1*wind-.9*hit-1.3*follow,1.5*wind+1.1*hit-1.5*follow
+    spin=-.55*wind+.25*hit+.6*follow
+    turn=.55*wind-.25*hit-.5*follow
+    down,low,jaw,nod=1.2*wind+2*hit+1.3*follow,.3*e,.35*wind+.6*hit+.2*follow,nod-.1*wind
+    lift=.1*wind+.16*hit+.1*follow
+    fold,rise,late=fold*(1-.2*wind-.45*hit-.3*follow),rise+.4*(hit+follow),late+.5*(hit+follow)
+    roll=roll-.16*wind+.2*hit+.12*follow
+  elseif act=='breath' then
+    -- The chest fills, and a glow climbs up the throat until the blow. The last glow shows between the teeth.
+    -- Then the head goes forward and turns from the left hand to the right hand.
+    -- The turn covers a cone with a half angle of about .45 radians.
+    local e=hit+follow
+    local stay,wide=ramp(e,0,.3),ramp(e,0,.6)
+    back,low=1.05*wind,.8*stay
+    if hit+follow==0 and u<(p.at or 1) then gulp=u/(p.at or 1) end
+    turn=turn+stay*.45*(1-2*min(1,1.4-1.4*e))
+    jaw,fire,nod=.12*wind+.26*ramp(gulp,.74,.86)+stay,(hit>0 and 1 or stay)*(1.1+.2*sin(u*70)),nod-.45*wind+(.08+.3*air)*stay
+    pitch,x,down=pitch-.2*wind+.06*stay,-2*wind+1.4*stay,1.1*stay
+    fold,rise,late=fold*(1-.35*wind-.75*wide),rise+.35*wind+.6*wide*still,late+.45*wind+(.8*still+.04*sin(u*70))*wide
+    lift,tilt=.2*stay,.9*wide*still
+  elseif act=='wing' then
+    -- The wings go up and back, then both beat to the front.
+    fold=fold*(1-wind-hit-.75*follow)
+    rise,late=rise+(.8-rise)*wind+(.3-rise)*hit+.15*follow,late+(.95-late)*wind+(.35-late)*hit+.1*follow
+    ahead,tilt=-.6*wind+.85*hit+.65*follow,hit+.8*follow
+    push=push+.35*wind
+    pitch,x=pitch-.45*wind-.12*hit,-1.8*wind+1.2*hit+.6*follow
+    paws,pawx,pawz=.6*wind,7,-6
+    pivot=wind+hit
+    back,low,jaw,nod=.55*wind,.3*hit+.2*follow,.4*wind+.8*hit+.3*follow,nod+.25*wind
+    lift=.3*wind+.1*hit
+  elseif act=='claw' then
+    -- The body rears, and one front foot strikes. In the air the hind feet strike.
+    -- The neck sways to the left hand, so that the raised foot is free.
+    back,jaw=(.95*wind+.4*hit)*still+.7*air*(wind+hit),.5*wind+.3*hit
+    turn=turn+(.55*wind-.4*hit-.2*follow)*still
+    pitch,yaw,roll=pitch-(.56*wind+.02*hit)*still-(.35*wind+.75*hit+.35*follow)*air,yaw+(-.2*wind+.4*hit+.3*follow)*still,roll+(-.2*wind+.14*hit)*still
+    x,pivot=x+(-1.4*wind+3.6*hit+1.6*follow)*still,max(pivot,wind*still)
+    nod=nod+(.2*wind+.6*hit+.2*follow)*air
+    if not two or air>0 then fold=fold*(1-.35*(wind+hit)-.2*follow) end
+    rise,late=rise+.5*(wind+hit)*still+(.5*hit+.3*wind)*air,late+.6*(wind+hit)*still+(.6*hit+.3*wind)*air
+    down=.8*wind+1.2*hit
+  elseif act=='kneel' then
+    bow,down,pitch=k,5.6*k,pitch+.1*k
+    nod=nod+.1*k
+  elseif act=='sleep' then
+    -- The neck and the tail lie in a ring on the left side.
+    curl,down,puff=k,5.6*k,k
+    if k>.5 then shut=1 end
+    low,turn,nod=k,2.75*k,.05*(1-k)
+    roll=roll-.06*k
+    z=z+.35*sin(b)*k
+  elseif act=='takeoff' then
+    -- A crouch with the wings up, then the wings and the legs push at once.
+    local crouch,leap=ramp(u,0,.34)*(1-ramp(u,.4,.56))*k,ramp(u,.4,.56)*k
+    down=4.4*crouch-1.9*leap*still
+    pitch=pitch-.1*crouch-.34*leap*(1-ramp(u,.75,1))
+    fold=fold*(1-crouch-leap)
+    rise,late=rise*(1-k)+1.05*crouch-.45*leap*(1-ramp(u,.7,1)),late*(1-k)+1.25*crouch-.2*leap*(1-ramp(u,.8,1))
+    push,tilt=push-.35*leap*(1-ramp(u,.7,1)),.9*crouch
+    low,back,nod=.3*leap,.3*crouch,nod-.3*crouch-.15*leap
+    lift,z=.15*leap,z+4*air*k
+  elseif act=='land' then
+    -- The body rears, the legs reach for the ground and the wings brake. The knees take the weight.
+    local reach,meet=ramp(u,0,.3)*(1-ramp(u,.6,.75))*k,ramp(u,.6,.75)*(1-ramp(u,.82,1))*k
+    pitch=pitch-.6*reach
+    fold,rise,late=fold*(1-reach-.75*meet),rise+(.55+.3*sin(u*38)-rise)*reach+.5*meet,late+(.75+.35*sin(u*38-1)-late)*reach+.7*meet
+    ahead,push,tilt=.3*reach,push-.3*reach*cos(u*38),.9*reach+.6*meet
+    down=3.4*meet
+    high,nod,jaw=.3*reach,nod+.45*reach,.2*reach+.3*meet
+    lift,z=.2*reach,z+4*air*k
+  elseif act=='leap' then
+    -- A jump to a point: the wings beat down once, the hind legs trail behind, and the weight comes down on the front feet.
+    local jump,drop=ramp(u,.12,.3)*before*k,ramp(u,.36,.58)
+    local crouch=k*(1-ramp(u,.12,.3))
+    down=3.6*crouch+2.6*hit+1.8*follow-4*jump
+    pitch,x=pitch-.12*crouch-(.45-.65*drop)*jump+.1*hit,-1.6*crouch+1.4*hit+follow
+    paws,pawx,pawz,hang,kick=jump,9.5,-5,jump,4.4-6*drop
+    local beat,after=ramp(u,.2,.34)*(1-ramp(u,.4,.54)),ramp(u,.25,.4)*(1-ramp(u,.46,.6))
+    fold=fold*(1-.72*crouch-jump-.5*hit-.3*follow)
+    rise=rise+.7*crouch+(.85-1.25*beat-rise)*jump+.5*hit+.2*follow
+    late=late+.9*crouch+(1-1.6*after-late)*jump+.8*hit+.3*follow
+    back,low,jaw=.6*crouch,.35*jump+.8*hit+.5*follow,.7*jump+.4*hit
+    lift,tilt=.3*jump,.9*crouch*ramp(u,0,.12)+.9*jump*drop
+  elseif act=='raise' then
+    -- A call: the head goes up and the wings stand wide open.
+    high,nod,jaw=k,nod-.75*k,.7*k
+    pitch,pivot=pitch-.3*k,k
+    fold,rise,late=fold*(1-.95*k),rise+(1.2-rise)*k,late+(.95+.05*sin(TAU*p.time)-late)*k
+    lift,tilt,ahead=.3*k,k,.45*k
+  elseif act=='pant' then
+    -- A tired dragon: the head hangs and the wings lie on the ground.
+    local heave=sin(TAU*p.time)
+    low,nod,jaw,down=.92*k,nod+.35*k,(.45+.15*heave)*k,(1.8+.35*heave)*k
+    if not two then fold,rise,late,ahead=fold*(1-.6*k),rise-.1*k,late-.5*k,-.35*k end
+    swing=swing*(1-k)
+  elseif act=='eat' then
+    low,nod,jaw=1.35*k,nod+.55*k,(.35+.3*sin(TAU*p.time*2))*k
+    down,turn,pitch=1.4*k,turn+.12*sin(TAU*p.time)*k,pitch+.1*k
+  elseif act=='dive' then
+    -- The body falls with narrow wings. The blow opens them, and all claws go forward.
+    local e=before*k
+    pitch=pitch+.8*e-.55*hit-.3*follow
+    fold,rise,late,ahead,push=fold*(1-k)+.5*e,rise*(1-k)+.7*e+.75*hit+.4*follow,late*(1-k)+.5*e+.9*hit+.5*follow,-.45*e,push*(1-k)
+    low,back,nod,jaw=.7*e,.5*hit,nod-.3*e+.5*hit,.3*e+.8*hit
+  elseif act=='look' then
+    turn,nod=turn+.95*sin(u*TAU)*k,nod-.08*sin(u*TAU*2)*k
+    high=.3*k
+  elseif act=='stretch' then
+    local open=sin(pi*min(1,u*1.05))
+    open=open*open*k
+    fold,rise,late=fold*(1-.8*open),rise+.75*open,late+.8*open+.08*sin(u*50)*open
+    high,nod,pitch,tilt=.5*open,nod-.2*open,pitch-.05*open,.9*open
+  elseif act=='snort' then
+    local dip=sin(pi*u)*k
+    low,turn,nod,jaw=.35*dip,turn+.22*sin(u*22)*dip,nod+.25*dip,.25*dip
+    puff=min(1,2*dip)
+  end
+  if limp>0 or cry>0 then
+    high,jaw,nod,turn=high+.9*cry,max(jaw,.95*cry),nod-.5*cry,turn+.16*sin(p.fall*34)*cry
+    fold,rise,late,ahead,tilt=fold*(1-.6*cry),rise+.75*cry,late+.95*cry,ahead+.4*cry,tilt+(.8-tilt)*cry
+    down,pitch=down+4.6*limp,pitch+.1*limp*up-.1*cry
+  end
+  -- The normal blow is a bite.
+  if wind+hit+follow>0 and k<1 then
+    local w=1-k
+    wind,hit,follow=wind*w,hit*w,follow*w
+    back,low=back+.95*wind,low+hit+.7*follow
+    jaw=jaw+.95*wind+.12*hit+.1*follow
+    nod=nod-.12*wind+(.12+.25*air)*hit
+    x,down=x-1.6*wind+2.8*hit+1.6*follow,down+.8*wind+1*hit+.4*follow
+    pitch=pitch-.12*wind+.1*hit
+    if not two then fold,rise,late=fold*(1-(.28*wind+.2*hit+.12*follow)*spare),rise+.35*wind+.25*hit,late+(.45*wind+.3*hit)*spare end
+  end
+  -- An angry dragon holds its wings half open, draws its neck back and shows its teeth. A wyvern lifts the fingers of its wings.
+  -- Every movement except a flinch takes over from this pose: a blow with its own weight, and the other ones in their first part.
+  local snarl=0
+  if rage>0 then
+    local w=min(1,p.wind+p.hit+p.follow)
+    if act and act~='flinch' then rage=rage*(1-k*((p.at or 1)<1 and w or min(1,5*u))) end
+    -- A fast runner holds the wings closer.
+    rage=rage*(1-.45*fast*gait)
+    snarl=rage*(1-w)
+    local sway=sin(b/m.breath*.5)*calm*snarl
+    back,jaw,nod,turn=back+.42*snarl,jaw+.2*snarl,nod+.1*snarl,turn+.1*sway
+    lift,swing=lift+.12*snarl,swing+.18*sway
+    if not two then
+      fold,rise,late=fold*(1-.52*rage),rise+.6*rage,late+.6*rage
+      ahead,tilt=ahead+.6*rage,tilt+(.9-tilt)*rage
+    end
+  end
+  -- A wyvern stands on its wrists. It rises on the hind legs when the wings open.
+  local grip=0
+  if two then
+    grip=max(0,1-1.6*(1-fold))*(1-curl)*up*still
+    local e=(1-grip-curl)*still*up
+    pitch,pivot,nod,down=pitch-.16*still*up*(1-curl)-.42*e,max(pivot,still),nod+.3*e,down+.8*curl
+    -- The body leans back, and the open wings turn against this lean. Without it they become a thin line from behind.
+    if rears[act] then ahead,tilt,late=max(ahead,.65*e),tilt*(1-.6*e),late+.1*e end
+  end
+
+  if pivot>0 then x,z=x-5.4*(1-cos(pitch))*pivot,z-5.4*sin(pitch)*pivot end
+  z,yaw=z-down*still,yaw+spin
+  frame(x,y,z+(3.9*m.girth-z)*fall,yaw,pitch,roll+1.32*fall)
+  joint(HIPS,BODY,-4+arch*.5,0,.2-abs(arch)*.3,0,-arch*.12,0)
+  joint(CHEST,BODY,4,0,.1,0,0,0)
+  Z[CHEST]=1+.03*sin(b)*calm+(act=='breath' and .1*wind or act=='pant' and .05*sin(TAU*p.time)*k or 0)
+
+  -- Legs.
+  local from,to=feet[g],feet[min(2,g+1)]
+  local ba,bb=beats[g],beats[min(2,g+1)]
+  local w=run-g
+  -- When the feet turn with the body, two of them leave the ground at a time.
+  local cs,sn,hop,hop2=1,0,0,0
+  if spin~=0 then
+    local e=9*hit*(1-hit)
+    cs,sn=cos(spin),sin(spin)
+    hop,hop2=hit==0 and 1.8*sin(pi*wind) or follow>0 and e or 0,hit==0 and 1.8*sin(pi*follow) or wind>0 and e or 0
+  end
+  -- The front foot at the right hand rises beside the head and strikes across. A wyvern strikes with the claws of its wrist.
+  local swipe,ox,oy,oz=0,0,0,0
+  if act=='claw' and still*up>0 then
+    local w,h,f=p.wind,p.hit,p.follow
+    local q=1/max(.01,w+h+f)
+    swipe=min(1,w+h+f)*k*still
+    w,h,f=w*q,h*q,f*q
+    if two then ox,oy,oz=out(7*w+16*h+10.5*f,-12*w+1.5*h+4.5*f,8*w-2*h-7.5*f)
+    else ox,oy,oz=out(12.5*w+15.4*h+11*f,-6.5*w+2*h+4.5*f,6.5*w-.5*h-6.5*f) end
+    oz=max(.9,oz)
+  end
+  for i=0,3 do
+    local hind,d=i<2,1-i%2*2
+    local strike=i==3 and swipe or 0
+    local v=t-ba[i+1]-(bb[i+1]-ba[i+1])*w
+    local dx=(curve(from.x,v)+(curve(to.x,v)-curve(from.x,v))*w)*leg*gait
+    local dz=max(0,curve(from.z,v)+(curve(to.z,v)-curve(from.z,v))*w)*leg*gait
+    local fx,fy=(hind and (two and -2.8 or -4.6) or two and 7.2 or 5.8)+(hind and -.9 or .9)*d*(1-gait),d*(two and not hind and 6.2 or 4.3)
+    -- In a turn on the spot each foot goes around the middle of the body.
+    fx,fy=fx+dx*(on+round*fy/TREAD),fy-dx*round*fx/TREAD
+    fx,fy=fx*cs-fy*sn,fx*sn+fy*cs
+    local fz=.9+dz+(hind==(d>0) and hop or hop2)
+    if two and not hind then gripX[i-2],gripY[i-2],gripZ[i-2]=fx+(ox-fx)*strike,fy+(oy-fy)*strike,fz-.2+(oz-fz)*strike
+    else
+      local hx,hy,hz=out(hind and -5.4+arch*1.4 or 5-arch*.5,d*2.9,-.3)
+      local heel=hind and .64+.05*dx+.12*dz or .3+.1*dz
+      local point=min(1.1,.3*dz)
+      -- In the air the front legs fold and the hind legs lie along the tail.
+      local off,px,pz,tilt=air,hind and -10.5 or 7.4,hind and -2.4 or -4.6,hind and -1.2 or -.8
+      if act=='land' then
+        local reach=ramp(u,0,.3)*k
+        px,pz,tilt=px+((hind and -3 or 9)-px)*reach,pz+((hind and -9.5 or -6)-pz)*reach,tilt+((hind and .4 or .1)-tilt)*reach
+      elseif air>0 and (act=='claw' or act=='dive') then
+        -- The claws go forward below the body.
+        local e=min(1,(act=='claw' and wind or 0)+hit+.6*follow)
+        px,pz,tilt=px+((hind and 2.5+4*hit or 9.5)-px)*e,pz+((hind and -8.5 or -4)-pz)*e,tilt+((hind and 1.1 or .2)-tilt)*e
+      end
+      if hang>0 then off,px,pz,tilt=max(off,hang),px+((hind and -5.2-kick or 6.4)-px)*hang,pz+((hind and -10.2+.5*kick or -9.2)-pz)*hang,tilt+((hind and .35-.2*kick or .2)-tilt)*hang end
+      if not hind and paws>0 then off,px,pz,tilt=max(off,paws),pawx,pawz+.8*d*sin(t*TAU),.5 end
+      if off>0 then
+        local e,f,q=out(px,d*3.4,pz)
+        if air<1 then q=max(.9,q) end
+        fx,fy,fz,heel,point=fx+(e-fx)*off,fy+(f-fy)*off,fz+(q-fz)*off,heel+(tilt-heel)*off,point+(1-point)*off
+      end
+      if strike>0 then fx,fy,fz,heel,point=fx+(ox-fx)*strike,fy+(oy-fy)*strike,fz+(oz-fz)*strike,heel+(.9-heel)*strike,point-.9*strike end
+      local bone,over=hind and 2.9 or 1.6,hind and 4.9 or 4.5
+      local ex,ez=fx-bone*sin(heel),fz+bone*cos(heel)
+      local kx,kz
+      kx,kz,ex,ez=bend(hx,hz,ex,ez,over,over,hind and 1 or -1)
+      local ky,ey=(hy+fy)*.5+d*1,fy-d*.1
+      if fall>0 then
+        -- The body lies on its right side, and the legs stretch to the left hand.
+        local e,f=hind and -7.5 or 6.5,d>0 and 2.2 or .9
+        kx,ky,kz=kx+(e+1.5-kx)*fall,ky+(hy+3.6-ky)*fall,kz+(f+1.4-kz)*fall
+        ex,ey,ez=ex+(e+d*1.6-ex)*fall,ey+(hy+6.6-ey)*fall,ez+(f+.6-ez)*fall
+        fx,fy,fz=fx+(e+d*1.6+.8-fx)*fall,fy+(hy+8.6-fy)*fall,fz+(f-fz)*fall
+      end
+      spot(THIGH+i,ROOT,hx,hy,hz) spot(SHANK+i,ROOT,kx,ky,kz) spot(HOCK+i,ROOT,ex,ey,ez)
+      joint(TOES+i,ROOT,fx,fy,fz,d*.08+yaw+1.2*fall,point,0)
+    end
+  end
+
+  -- Neck. No link of the neck or the tail goes below the ground. A body in the air has room below its feet, and a fall closes this room.
+  local deep=min(99*air,p.fall>0 and 40*max(0,1-(p.fall/.84)^2) or 99)
+  local px,py,pz=out(7.2,0,1.8)
+  local rest=max(0,1-low-back-high-bow)*up
+  local aim=act=='breath' and .22*air*low or 0
+  local sink=p.ride and .3*rest or 0
+  low=low+drop
+  for i=1,6 do
+    local e=(REST[i]+(AIR[i]-REST[i])*air)*rest+LOW[i]*low+BACK[i]*back+HIGH[i]*high+BOW[i]*bow-sink-aim
+    e=e+.04*sin(b-i*.4)*calm+.05*sin(a-.4-i*.3)*beat+gait*(.05*slow*sin(2*a-i*.3)-.1*fast*sin(a-1.2-i*.15))+(i>4 and .5*curl or 0)
+    px,py,pz=link(LINK+i-1,px,py,pz,1,m.neck,e,yaw+turn*i/6+.5*fall,1.2*fall,m.least[i]-deep)
+  end
+  joint(LINK+6,ROOT,px,py,pz,yaw+turn+.5*fall,-.2,1.2*fall)
+  joint(SKULL,ROOT,px,py,pz,yaw+turn*1.1+.7*fall,nod*up+.1*fall,1.25*fall-(act=='snort' and .12*sin(u*22)*puff or 0))
+  if fall>.9 then shut=1 end
+  spot(EYES,SKULL,0,0,0) spot(LIDS,SKULL,0,0,0)
+  Z[EYES],Z[LIDS]=1-shut,shut
+  joint(JAW,SKULL,0,0,-.5,0,.03+.62*jaw+.25*fall,0)
+  -- The glow of a breath lies on the throat like one of its plates. Then the fire stands in the open mouth.
+  if gulp>0 and gulp<.8 then
+    local q=gulp*6.5
+    local i=floor(q)
+    local r,e=(neckR[i+1]+(neckR[i+2]-neckR[i+1])*(q-i))*m.girth,1/(1.5*m.head)
+    joint(FIRE,LINK+i,m.neck*(q-i),0,-r*.42,0,0,0) stretch(FIRE,m.neck*1.2*e,r*.96*e,r*.92*e)
+    Z[FIRE]=min(1,gulp*9)*k*(1+.07*sin(u*80))
+  else spot(FIRE,SKULL,4.6*m.head,0,-1.1*m.head) Z[FIRE]=gulp>0 and (.95+.1*sin(u*80))*k or fire end
+  -- Smoke rises from the nose.
+  for i=0,2 do
+    if puff>0 then
+      local q=((act=='snort' and u*1.6 or p.time*.5)+i/3)%1
+      local e=yaw+turn*1.1
+      -- The way of the smoke does not grow with the size of the body.
+      local r=8*m.head+q*3/m.size
+      spot(PUFF+i,ROOT,px+cos(e)*r+sin(q*7+i*2)*.8,py+sin(e)*r,pz+1+q*(4+8/m.size))
+      Z[PUFF+i]=puff*min(1,5*q,3*(1-q))*(.35+.85*q)
+    else Z[PUFF+i]=0 end
+  end
+
+  -- Tail. A wave runs to its end.
+  px,py,pz=out(-8.4,0,.3)
+  local sway=b/m.breath*.5
+  for i=1,9 do
+    local q=i/9
+    local e=DROP[i]+(STEP[i]-DROP[i])*gait
+    e=(e+(LINE[i]-e)*air)*up-.9*fall*still+lift*(.1+.09*i)+.09*sin(a-i*.55)*beat-.6*curl
+    local v=yaw+swing*(.45+.55*q)+whip*q*q+.32*sin(i*.62+sway)*calm*(1-curl)+(.06+.025*i)*sin(a-i*.55)*gait+bank*.06*i-.12*i*fall-(.5+.4*i)*curl
+    px,py,pz=link(TAIL+i-1,px,py,pz,-1,m.tail,e,v,1.2*fall,tailR[i+1]*m.girth-deep)
+    if i==9 then joint(TAIL+9,ROOT,px,py,pz,v,-e*.5,0) end
+  end
+
+  -- Wings. When the body lies down, one wing falls over it and the other one lies on the ground.
+  ground=.3-deep
   for i=0,1 do
-    local d=1-2*i
-    spot(SAIL+i,ROOT,3,d*4,z+5)
-    spot(SAIL+2+i,ROOT,-2,d*15,z+16+6.5*flap+up)
-    spot(SAIL+4+i,ROOT,-7-1.5*lag,d*(27-1.5*flap),z+9+9.5*lag+up)
-    spot(SAIL+6+i,ROOT,-11,d*19,z+3+4*lag+up*.4)
+    local d,F,f=1-2*i,closed.fold,fold
+    if fall+curl+grip>0 then
+      for j=1,30 do way[j]=F[j] end
+      F=way
+      if grip>0 then
+        shape(closed.grip,grip)
+        if rage>0 then shape(closed.flare,rage*grip) end
+        if i==1 and swipe>0 then shape(closed.swipe,swipe) end
+      end
+      if fall>0 then local e=i==0 and veil or fall shape(i==0 and closed.drape or closed.flat,e) f=f+(1-f)*e elseif curl>0 then shape(closed.tuck,curl) end
+    end
+    wing(i,m.span,f,rise-bank*d*.12,late-bank*d*.1,ahead,droop,push,tilt,F,grip,1-m.thin*f)
   end
-end}
+  if o.saddle then
+    spot(REIN,SKULL,0,0,0) spot(REIN+1,BODY,0,0,0)
+    local r=max(0,1-2*curl)*(1-fall)
+    Z[REIN],Z[REIN+1]=r,r
+  end
+  if o.flame then
+    for i=0,5 do
+      local q=i<3 and LINK+i*2 or i==3 and BODY or i==4 and HIPS or TAIL+1
+      local r=(.85+.25*sin(TAU*(p.time*1.5+i*.37)))*(1-fall)
+      joint(FLAME+i,q,i==3 and 1.5 or i==5 and -2 or 0,0,i<3 and neckR[i*2+1]*.9 or i==3 and 4 or 2.8,0,-.25*sin(TAU*(p.time*.5+i*.21)),.3*sin(TAU*(p.time*.75+i*.4)))
+      stretch(FLAME+i,r,r,r) Z[FLAME+i]=r>.1 and r or 0
+    end
+  end
+end
+M.dragon={build=build,move=move,
+  nodes={body=BODY,skull=SKULL,jaw=JAW,fire=FIRE,eyes=EYES,toes=TOES,neck=LINK,tail=TAIL,arm=ARM},
+  acts={'flinch','roar','heavy','stomp','sweep','breath','wing','claw','leap','raise','kneel','sleep','pant','eat','takeoff','land','dive','look','stretch','snort'},
+  idle={{'look',2.6},{'stretch',2.4},{'snort',1.4}}}
+end
 M.wisp={build=function(s,o)
   s.m.size=o.k or 1
   for i=0,6 do s.node=LINK+i ball(s,0,0,0,1.8-i*.18,o.c2 or o.c,true) end
@@ -2052,11 +2747,14 @@ function M.look(kind,o)
   -- The body that touches the ground gives the kind of step. flap is the number of wing beats in one second.
   s.body,s.four,s.trot=body,m.H~=nil or m.four,m.trot
   s.flap=m.flap or 1.7/math.sqrt(s.size)
+  -- tread is the way from the middle of an animal to its feet. anger tells that the plan has a pose for a figure with a foe.
+  s.tread,s.anger=m.tread and m.tread*s.size,m.anger
   s.acts=movements(kind,mount and body)
   s.idle=not mount and (m.idle or M[kind].idle) or nil
-  -- A pose that stays takes held seconds, for one look or for the whole plan.
-  s.held,s.joins=m.held or M[kind].held,M[kind].joins
+  -- A pose that stays takes held seconds, for one look or for the whole plan. Only a number in this field is a time.
+  s.held,s.joins=tonumber(m.held) or M[kind].held,M[kind].joins
   s.shapes=s.count+(s.mount and s.mount.count or 0)
+  s.falls=not mount and m.falls or nil       -- The seconds of a long fall. A rider has the normal one.
   return s
 end
 -- The same figure in another size, such as a champion. Both share the recorded shapes, so this costs no time.
@@ -2065,6 +2763,7 @@ function M.grow(s,k)
   for name,v in pairs(s) do q[name]=v end
   q.grown,q.size,q.leg=(s.grown or 1)*k,s.size*k,s.leg*k
   if not (s.mount or s).m.flap then q.flap=s.flap/sqrt(k) end
+  if s.tread then q.tread=s.tread*k end
   if s.tall then q.tall,q.wide=s.tall*k,s.wide*k end
   return q
 end
@@ -2104,9 +2803,9 @@ function M.trace(s,angle,p,out,n)
   end
   -- The rider strikes, and the mount keeps its gait. In a movement of the mount, the rider sits still.
   Rig.view(angle,2*s.size)
-  local act,wind,hit,follow=p.act,p.wind,p.hit,p.follow
+  local act,wind,hit,follow,trail=p.act,p.wind,p.hit,p.follow,p.trail
   local carried=act and s.acts[act]>s.acts.own
-  if carried then mount:move(p) p.act,p.wind,p.hit,p.follow=nil,0,0,0
+  if carried then mount:move(p) p.act,p.wind,p.hit,p.follow,p.trail=nil,0,0,0,0
   else p.act,p.wind,p.hit,p.follow=nil,0,0,0 mount:move(p) p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
   n=Rig.trace(mount,out,n)
   -- The rider sits on the back of the mount and follows half of its pitch.
@@ -2115,8 +2814,25 @@ function M.trace(s,angle,p,out,n)
   if q then Rig.seat(q[1],q[2],q[3],q[4],k,s.m.hip)
   else Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,k,s.m.hip) end
   s:move(p)
-  p.act,p.wind,p.hit,p.follow=act,wind,hit,follow
+  p.act,p.wind,p.hit,p.follow,p.trail=act,wind,hit,follow,trail
   return Rig.trace(s,out,n)
 end
 if jit then jit.off(M.trace) end
+-- Return the place where a breath starts: the way from the feet to the mouth in tiles along x and y, and the lift in the picture.
+-- The build function gives the mouth as a node and a place on it. Other figures return nil.
+-- The numbers belong to the normal size of the figure. For a larger look, multiply them by its field grown.
+function M.mouth(look,angle,p)
+  local s=look.mount or look
+  local q,N=s.m.mouth,Rig.N
+  if not q then return end
+  p.gaze,p.ride=0,look.mount~=nil
+  for i=0,11 do N[i]=i%5==0 and 1 or 0 end
+  Rig.k=0
+  s:move(p)
+  local o,k=q[1]*12,s.m.size or 1
+  local x,y,z=(N[o]*q[2]+N[o+1]*q[3]+N[o+2]*q[4]+N[o+3])*k,(N[o+4]*q[2]+N[o+5]*q[3]+N[o+6]*q[4]+N[o+7])*k,(N[o+8]*q[2]+N[o+9]*q[3]+N[o+10]*q[4]+N[o+11])*k
+  -- A tile is 32 pixels wide in the picture, and the camera shows .866 of a height.
+  local c,d=cos(angle)/32,sin(angle)/32
+  return x*(c-d)+y*(c+d),x*(c+d)+y*(d-c),z*.866
+end
 return M

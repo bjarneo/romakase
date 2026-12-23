@@ -156,8 +156,8 @@ local function fresh(e,now)
   -- Figures that appear together must not move together.
   seed=(seed+.618034)%1
   return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,
-    k=0,u=0,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,
-    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0}}
+    turn=0,k=0,u=0,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,
+    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0}}
 end
 local function near(v,n) return floor(v*n+.5) end
 -- Bring the state of a figure to the time now and write its pose. detail is the number of pictures in one stride.
@@ -174,18 +174,35 @@ function M.update(e,look,now,detail)
   local hero=e.hero and not e.body
   local p=a.pose
 
+  local dx,dy=e.x-a.x,e.y-a.y
+  local d=sqrt(dx*dx+dy*dy)*TILE
+  a.x,a.y,a.beat=e.x,e.y,false
+  if d>40 or e.air or hero and e.boat then d=0 end
+
   -- Turn the short way. The hero turns by 45 degrees in about 45 ms.
   local turn=(facing(e)-a.heading+pi)%TAU-pi
   local least=dt*(hero and 6 or 2)
   local s=turn*(1-exp(-dt*(hero and 26 or 11)))
   if abs(s)<least then s=abs(turn)<=least and turn or turn<0 and -least or least end
+  -- An animal turns with its paws. tread is the way from the middle of its body to a paw.
+  local tread=not e.air and not e.body and look.tread or 0
+  if tread>0 then
+    -- It has no limit while it runs, and it turns faster for a blow.
+    if not hero then
+      local most=((a.t and 80 or 42)*dt+6*d)/tread
+      s=max(-most,min(most,s))
+    end
+    -- The feet cover the way ahead and the way around the middle of the body. turn is the angle between the two.
+    local round=s*tread
+    if d>4*dt then a.spin=false elseif round~=0 then a.spin=true end
+    if d>0 or round~=0 then
+      a.turn=a.pace==0 and atan2(round,d) or a.turn+(atan2(round,d)-a.turn)*(1-exp(-dt*18))
+      d=sqrt(d*d+round*round)
+    end
+  end
   a.heading=(a.heading+s)%TAU
 
   -- The stride follows the ground that the figure covers, so the feet do not slide.
-  local dx,dy=e.x-a.x,e.y-a.y
-  local d=sqrt(dx*dx+dy*dy)*TILE
-  a.x,a.y,a.beat=e.x,e.y,false
-  if d>40 or e.air or hero and e.boat then d=0 end
   if dt>0 then
     local v=d/dt
     -- The first step starts at once with a foot that leaves the ground.
@@ -193,11 +210,13 @@ function M.update(e,look,now,detail)
     a.v=a.v+(v-a.v)*(1-exp(-dt*(hero and 26 or 14)))
     local animal=look.four
     local c,run=M.stride(look,max(a.v,hero and v or 0,1),a.run)
-    a.run=a.run+(run-a.run)*(1-exp(-dt*(animal and 9 or 22)))
+    -- A turn on the spot has short steps with two feet at a time.
+    if a.spin then c,run=look.leg*1.26,1 end
+    a.run=a.pace==0 and animal and run or a.run+(run-a.run)*(1-exp(-dt*(animal and 9 or 22)))
     if abs(run-a.run)<.02 then a.run=run end
     -- Slow steps are short steps.
     local pace=animal and c/(look.leg*span(a.run)) or look.body=='human' and c*13.6/look.leg/(27+33*a.run) or 1
-    a.pace=min(1.15,pace)*min(1,a.v/7)
+    a.pace=min(1.15,pace)*min(1,a.v/(a.spin and 18 or 7))
     if a.v<1 then a.pace=0 end
     if d>0 then
       local from,to=a.step,a.step+d/c
@@ -209,7 +228,7 @@ function M.update(e,look,now,detail)
   -- In the air, the step is the beat of the wings. A glide holds them still.
   local up=e.air and not e.body and 1 or 0
   if up>0 or a.air>0 then
-    a.air=up>0 and min(1,a.air+dt*4) or max(0,a.air-dt*4)
+    a.air=up>0 and min(1,a.air+dt*4) or max(0,a.air-dt*(e.body and look.falls and 1/look.falls or 4))
     local k=1-exp(-dt*6)
     -- The field bank of the hero holds the things that he stores in a town, so his lean in a turn has the name lean.
     local bank=e.hero and (e.lean or 0) or e.bank or 0
@@ -255,10 +274,18 @@ function M.update(e,look,now,detail)
   movement(a,e,look,dt)
   local low=e.sneak and 1 or 0
   a.low=a.low+max(-dt*9,min(dt*9,low-a.low))
+  -- A heavy body needs a part of a second to reach its pace. Without it, the tail and the wings move too far in the first picture.
+  if look.held then a.pace=min(a.pace,(a.went or 0)+dt*6/look.held) a.went=a.pace end
+  -- A look with a pose for anger shows it while the figure has a foe. The pose comes in .3 seconds and leaves in one second.
+  if look.anger then
+    local q=a.anger or 0
+    a.anger=(e.target or e.wind) and not e.body and min(1,q+dt*3.5) or max(0,q-dt)
+  end
   if e.body then
     -- The fall gains speed, and the body settles after it meets the ground.
-    local t=e.age or 9
-    a.fall=t<.38 and (t/.38)^1.8 or 1-.05*sin(pi*min(1,(t-.38)/.16))
+    -- A body plan with a long fall, such as many necks, gives its time in falls and shapes the fall on its own.
+    local t,long=e.age or 9,look.falls
+    a.fall=long and min(1,t/long) or t<.38 and (t/.38)^1.8 or 1-.05*sin(pi*min(1,(t-.38)/.16))
   end
 
   -- Write the pose in small steps. Equal steps give an equal picture.
@@ -266,14 +293,24 @@ function M.update(e,look,now,detail)
   local pace,run=near(a.pace,12),0
   local step=0
   if pace>0 then run,step=near(a.run,8),floor(a.step*n+.5)%n*192/n end
-  local angle=hero and near(a.heading/TAU,64)%64 or near(a.heading/TAU,32)%32*2
+  -- The part of a turn in the steps of an animal, from -3 to 3. A turn needs more angles.
+  local round=pace>0 and tread>0 and near(a.turn/pi,6) or 0
+  local angle=(hero or round~=0 and not a.act) and near(a.heading/TAU,64)%64 or near(a.heading/TAU,32)%32*2
   local time=floor(a.time*(fly and 16 or 8))*(fly and 1 or 2)
   local w,h,f=near(a.wind,14),near(a.hit,14),near(a.follow,14)
   local fall,crouch=near(a.fall,24),near(a.low,6)
   a.angle=angle*TAU/64
   p.step,p.pace,p.run,p.time=step/192,pace/12,run/8,time/16
   p.fall,p.low,p.fly,p.cast,p.roll,p.trail=fall/24,crouch/6,fly and true or false,a.spell,roll,0
-  p.act,p.u,p.k,p.air,p.glide,p.bank=nil,0,0,0,0,0
+  p.act,p.u,p.k,p.air,p.glide,p.bank,p.turn=nil,0,0,0,0,0,round*pi/6
+  -- An animal does not sneak, so the direction of its steps takes that place in the key.
+  if look.tread then crouch,p.low=round+3,0 end
+  if look.anger then
+    -- A fall needs only the numbers up to 24. The anger of a living figure has 7 steps above them.
+    local q=near(a.anger,7)
+    p.anger=q/7
+    if q>0 and fall==0 then fall=24+q end
+  end
   -- A body with a state of its own, such as lost heads, keeps it in e.extra. A change needs a new picture.
   local changed=e.extra~=a.extra
   p.extra,a.extra=e.extra,e.extra
@@ -308,12 +345,28 @@ function M.update(e,look,now,detail)
     a.key=-a.drawn
   else
     p.wind,p.hit,p.follow=w/14,h/14,f/14
+    -- The way back after the blow of a movement follows the progress of the movement, because that has finer steps.
+    if f>0 and w+h==0 and p.act and p.act==e.poseId and (e.pose or 0)>0 and a.at==e.poseAt then
+      local _,_,q=blow(p.u*e.poseT,a.at,a.up,a.cut,a.rest)
+      p.follow=q
+    end
     -- Three steps to each side are visible in a turn. Without a movement the place of the fall is free for finer ones.
-    if a.air>0 and not a.act then fall=near(a.bank,15)+15 p.bank=(fall-15)/15 end
+    if a.air>0 and not a.act then
+      fall=near(a.bank,15)+15 p.bank=(fall-15)/15
+      -- The anger then takes the place of the rough steps of the turn.
+      if look.anger then crouch=near(a.anger,7) end
+    end
     -- The key uses all 53 bits of a number.
     a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
     if changed or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
   end
+  -- The key has too few steps for a long fall, so the fall has 40 pictures in one second. After it, the picture stays.
+  if e.body and look.falls and not changed then
+    local n=floor(a.fall*look.falls*40)
+    p.fall,a.key=a.fall<1 and n/40/look.falls or 1,-1e9-n
+  end
+  -- A flier that dies meets the ground at .84 of a long fall, and it gains speed until then.
+  if e.body and look.falls then a.fall=min(1,(a.fall/.84)^2) end
   return a
 end
 return M

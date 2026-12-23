@@ -80,15 +80,27 @@ add('imp','human',{skin=0xd84a3a,shirt=0xc03e34,legs=0x9a2e2c,boots=0x5a1c22,hor
 add('gargoyle','human',{skin=0x8a94a8,shirt=0x7a8498,legs=0x6a7488,boots=0x5a6478,horn=0xc8d0e0,wings=0x5c6680,tail=0x6a7488,wide=1.1,arm=1.2,eye=0xffb03a,ear=2.6},68,60)
 add('daemon','human',{skin=0xb02e4a,shirt=0x9a2440,legs=0x6a1a34,boots=0x2a1020,horn=0xf1e6c8,wings=0x4a1430,tail=0x9a2440,wide=1.25,arm=1.4,k=1.32,eye=0xffe14a,tusk=true,weapon='sword',metal=0xff8a3a,glow=true},84,80)
 add('harpy','human',{skin=0xe0b090,shirt=0x9a7a5a,legs=0xb8925e,boots=0xe0a030,hair=0x5a3a6a,long=true,wings=0xb08a5e,k=.92,eye=0xffe14a},64,56)
-add('drake','dragon',{c=0xc8542e,belly=0xf0b050,wing=0xe07a3a,k=.78},84,72)
-add('frost_drake','dragon',{c=0x6aa4d8,belly=0xe4f4ff,wing=0x9ad0f4,k=.8},84,72)
-add('dragon','dragon',{c=0x9a2434,belly=0xe8a848,wing=0xc0383e,k=1.2},128,108)
+-- Dragons. The number k is the size. The drakes are smaller, and the larger ones have more horns, teeth and scales.
+add('drake','dragon',{c=0xc8542e,belly=0xf0b050,wing=0xe07a3a,back=0xf0c070,k=1.2},84,72)
+add('frost_drake','dragon',{c=0x5a94cc,belly=0xe4f4ff,wing=0x9ad0f4,back=0xe4f6ff,bone=0xf4fbff,horns='crown',tailEnd='spikes',fire=0xbfeeff,smoke=0xa8bccc,eye=0xe8fbff,k=1.22},84,72)
+add('bog_drake','dragon',{c=0x5f7a34,belly=0xd0b468,wing=0x8a5a3a,arm=0x54682e,back=0x8a4a2e,bone=0xd8c890,horns='curled',crest='plates',ridge=1.3,tailEnd='club',fire=0xa8e04a,smoke=0x9cb46c,eye=0xffb03a,girth=1.1,neck=.92,tail=.94,k=1.24},84,72)
+add('squall_drake','dragon',{c=0x5a6c92,belly=0xd4e2ee,wing=0x58b4e4,arm=0x46587e,back=0x46587e,bone=0xffe9a0,horns='antler',crest='sail',tailEnd='fin',fire=0xe4f6ff,smoke=0xa0aebe,eye=0xfff08a,ridge=1.15,girth=.94,neck=1.06,k=1.24},84,72)
+add('wyvern','dragon',{c=0x6a5a8a,belly=0xd8b8a8,wing=0x9a5a7a,arm=0x584a74,back=0xc8a8c0,bone=0xe8dcc0,legs=2,horns='back',horn=.8,tailEnd='sting',fire=0xa8f04a,eye=0xb8ff5a,girth=.92,neck=1.05,k=1.25},84,72)
+add('dragon','dragon',{c=0x9c2630,belly=0xe8a848,wing=0xb02e20,back=0xe0b060,rich=true,k=1.85},128,108)
+add('white_wyrm','dragon',{c=0xbcd8f4,belly=0x84bcec,wing=0x6cb0ea,arm=0xa4c4e8,back=0x5aa4e0,bone=0x8ac8f0,scales=0xa4ccf4,horns='crown',tailEnd='spikes',frill=0x9ad4f4,fire=0xc8f2ff,smoke=0xa8bccc,eye=0x5ad0ff,rich=true,neck=1.1,tail=1.05,k=2.1},128,108)
+add('great_dragon','dragon',{c=0x2e2a34,belly=0xb88a3a,wing=0x862818,arm=0x3a3440,back=0xc89a44,bone=0xd8b060,horns='crown',horn=1.15,crest='plates',ridge=1.25,tailEnd='spikes',frill=0x8a2a1c,fire=0xffb03a,eye=0xff9a2a,scales=0x4a4452,rich=true,girth=1.08,k=2.4},128,108)
+-- The drakes that carry a rider. The cloth of the saddle and its trim have their own colours.
+for name,q in pairs{drake={0x1f5058,0xe8b84a},frost_drake={0x8a2c3c,0xf4e0b0},squall_drake={0xa8702a,0xffe9a0}} do
+  local o={model='dragon',saddle=q[1],trim=q[2]}
+  for k,v in pairs(C[name].o) do o[k]=v end
+  C.mounts[name]=o
+end
 -- The six lords.
 add('the_stag','human',{skin=0xd8c4a0,shirt=0x4a5a34,legs=0x3a4228,skull=0xe8dcc0,snout=0xe0d2b0,sockets=true,eye=0xa0ff5a,antler=0xe8d8b0,cloak=0x5a7a3a,wide=1.25,arm=1.35,k=1.34,weapon='spear',metal=0xa0e05a,pauldron=0x6a8a44},76,88)
 add('cinder_maul','human',{skin=0xb06a4a,shirt=0x5a4a4e,sleeve=0xb06a4a,legs=0x3a3036,helm='great',helmc=0x6a5458,plume=0xff7a2a,pauldron=0x7a5a54,chest=0x6a5458,wide=1.5,arm=1.7,k=1.36,weapon='hammer',metal=0xff8a3a,glow=true,belt=0x2a1a1a},76,80)
 add('widow_wind','ghost',{c=0x7a5a9a,hood=0x4a3268,eye=0xff5a8a,claw=0xf0e0ff,face=0xe9dcf2,hair=0xbfb0dc,crown=0xc8a0f0,k=1.5},64,72)
 add('white_pike','human',{skin=0xe4ecf8,shirt=0xa8bcd4,legs=0x7a90b0,greave=0xc8d8ec,helm='great',helmc=0xd8e6f8,plume=0x6ac8ff,pauldron=0xd8e6f8,chest=0xd0e0f4,cloak=0x4a7ab0,wide=1.22,arm=1.25,k=1.34,weapon='spear',metal=0xa0e8ff,glow=true,eye=0x6ac8ff},76,80)
-add('ember_fang','dragon',{c=0x4a2430,belly=0xff9a3a,wing=0xf0602a,spike=0xffc060,k=1.12,eye=0xffe14a},120,100)
+add('ember_fang','dragon',{c=0x4a2430,belly=0xff9a3a,wing=0xf0602a,arm=0x5a2a30,back=0xffc060,bone=0xdcae6c,horns='curled',tailEnd='spade',eye=0xffe14a,fire=0xffd84a,hot=true,flame=true,scales=0x6a2c34,rich=true,k=1.9},120,100)
 add('hollow_king','human',{skin=0x3a3048,shirt=0x3a3450,legs=0x2a2438,greave=0x5a5478,sockets=true,eye=0xff4a6a,helm='crown',helmc=0xe0b030,crownGlow=true,pauldron=0x6a5f8a,chest=0x544c74,cloak=0x7a1a3a,wide=1.3,arm=1.35,k=1.42,weapon='sword',metal=0xff4a6a,glow=true,shield=0x4a3a5a,crest=0xe0b030},84,88)
 require('more').each('cast',add,C)
 return C

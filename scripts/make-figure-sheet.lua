@@ -4,6 +4,7 @@
 -- A figure is a name in cast.lua, or the hero with gear: hero:plate.silver+greataxe.ember+kite+mount.wolf
 -- The rows are angles, rest, walk, run, gallop, blow, fall, sneak, fly, glide and bank, or the name of a movement, such as roar.
 -- heavy@0.8/1.3 is a movement of 1.3 seconds with its blow at 0.8 seconds, roar@/1.1 has no blow, and hold:kneel is a pose that stays.
+-- foe:walk shows a figure that has a foe, so a dragon opens its wings halfway. The row fall takes the time that the look gives.
 -- fly:roar shows a movement in the air. The angles count clockwise from 0, the bottom of the screen.
 -- The pictures have the size of the handheld at scale 1. The tile on the ground is 1 tile large.
 local ffi=require 'ffi'
@@ -52,11 +53,14 @@ local function film(name,row)
   local now=0
   e.x,e.y,e.z,e.cool=0,0,0,0
   local function step(dt) now=now+dt return Motion.update(e,look,now,64) end
+  local foe=row:match('^foe:(.+)$')
+  if foe then row,e.target=foe,{x=9,y=9} end
   local air=row:match('^fly:(.+)$')
   if air then row,e.air=air,60 elseif row=='fly' or row=='glide' or row=='bank' then e.air=60 end
   local id,at,time=row:match('^([%a_][%w_]*)@([%d%.]*)/([%d%.]+)$')
   id,at,time=id or row,tonumber(at),tonumber(time or 1)
   face(e,set.angle) step(0)
+  if foe then for _=1,60 do step(1/60) end end
   if row=='angles' then for i=0,7 do face(e,i) e.figure=nil list[#list+1]=copy(step(0)) end
   elseif row=='rest' then for _=1,n do for _=1,floor(60/n*3.3) do step(1/60) end list[#list+1]=copy(e.figure) end
   elseif speeds[row] then
@@ -70,7 +74,7 @@ local function film(name,row)
       for _=1,600 do if floor(e.figure.step*n)==k%n then break end go() end
       list[#list+1]=copy(e.figure)
     end
-  elseif row=='fall' then e.body=true for k=0,n-1 do e.age=k/(n-1)*.6 for _=1,3 do step(1/60) end list[#list+1]=copy(e.figure) end
+  elseif row=='fall' then e.body=true for k=0,n-1 do e.age=k/(n-1)*(look.falls or .6) for _=1,3 do step(1/60) end list[#list+1]=copy(e.figure) end
   elseif e.air and not air then
     e.glide,e.bank=row=='fly' and 0 or .8,row=='bank' and 1 or 0
     if e.hero then e.lean=e.bank end
