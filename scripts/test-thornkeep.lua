@@ -122,7 +122,7 @@ for _,t in ipairs(P.towns) do for _,k in ipairs{'hunts','raiders'} do for _,id i
 -- The size of the map, its lists and its spaces. scripts/test-thornkeep-world.lua tests the tools that build new places.
 do
   local W,H,LAND,SLOT=D.W,D.H,D.LAND,D.SLOT
-  check('one byte holds each number of the map',#D.things<256 and #P.buildings<=255 and #P.regions<=100 and #P.towns<100 and #P.dungeons<=55)
+  check('the map has room for each number',#D.things<D.MOST and #P.buildings<=255 and #P.regions<=100 and #P.towns<100 and #P.dungeons<=55)
   check('the light cells and the cave places',W<=64*16 and W%SLOT==0 and (H-LAND)%SLOT==0)
   -- Each level of a cave fills one place below the land. The hero and the creatures never leave it on foot.
   local used={}

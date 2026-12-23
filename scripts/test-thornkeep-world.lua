@@ -148,6 +148,9 @@ local function build(kit)
   kit.isle{name='High Nest',x=nest[1],y=nest[2],r=9,like='Copper Pass',danger=2,mount=0,flora={rubble=1},fauna={{'rat',0,1}}}
   for y=326,334 do for x=556,564 do if (x-560)^2+(y-330)^2<17 then kit.hf[kit.at(x,y)]=60 end end end
   kit.chest(nest[1],nest[2],4) kit.skip(nest[1],nest[2],'a nest')
+  -- A thing with a number above 255 needs the eighth layer of the map.
+  for i=#kit.K+1,300 do local t={name='spare_'..i,id=i,solid=true} kit.K[i],kit.K[t.name]=t,t end
+  kit.put(nest[1]+3,nest[2],'spare_300')
   -- A cave with 5 levels and 3 ropes, a road with two doors, and a cave below an old cave.
   local x,y=kit.near(7,112,344,6)
   cave=kit.dungeon{name='The Trial Deeps',title='An old mine',ex=x,ey=y,tier=3,boss='ettin',path=true,tune='deep_song',levels={
@@ -260,7 +263,7 @@ do
     local function graves() local x,y=kit.near(1,262,330,9) kit.site('graves',x,y,nil,nil,{path=false}) local s={} for b=-7,7 do for c=-7,7 do s[#s+1]=kit.things[kit.at(x+c,y+b)] end end return table.concat(s,' ') end
     local one=graves() check('two places without a name differ',one~=graves())
     local size=kit.D.W*kit.D.LAND
-    local towns={} for _,name in ipairs{'terrain','floors','things','build'} do towns[name]=ffi.new('uint8_t[?]',size) ffi.copy(towns[name],kit[name],size) end
+    local towns={} for _,name in ipairs{'terrain','floors','things','build'} do local wide=name=='things' towns[name]=ffi.new(wide and 'uint16_t[?]' or 'uint8_t[?]',size) ffi.copy(towns[name],kit[name],wide and size*2 or size) end
     local ground={} for i=0,size-1 do if kit.region[i]>100 or kit.build[i]>0 then ground[i]=kit.hf[i] end end
     kit.isle{name='Hill Isle',x=640,y=130,rx=80,ry=90,like='Copper Pass',danger=3,mount=.7}
     math.randomseed(3) kit.town{name='Hilltown',x=640,y=130,r=24,path=false}
@@ -303,7 +306,8 @@ local D,P=require 'defs',require 'places'
 local W,LAND,SLOT=D.W,D.LAND,D.SLOT
 local function layers(data)
   local out,p={},1
-  for n=1,6 do
+  for n=1,8 do
+    if p>#data then break end
     local a,b,c=data:byte(p,p+2)
     local size=a*65536+b*256+c
     local l,k=ffi.new('uint8_t[?]',W*D.H),0
@@ -314,7 +318,7 @@ local function layers(data)
 end
 local function pack(l)
   local parts={}
-  for n=1,6 do
+  for n=1,#l do
     local o,i,a={},0,l[n]
     while i<W*D.H do local v,k=a[i],1 while i+k<W*D.H and k<255 and a[i+k]==v do k=k+1 end o[#o+1]=string.char(k,v) i=i+k end
     local s=table.concat(o)
@@ -399,6 +403,7 @@ local function near(x,y) return (h.x-x-.5)^2+(h.y-y-.5)^2<9 end
 new()
 check('nine and ten towns',#P.towns==10 and P.towns[9].name=='Lowmoor' and P.towns[10].name=='Postham')
 check('eleven caves',#P.dungeons==11)
+check('a thing with a number above 255',World.thing[World.at(nest[1]+3,nest[2])]==300,World.thing[World.at(nest[1]+3,nest[2])])
 
 -- The generator and the map agree on each tile. So the checks of the generator are true on the map.
 for _,c in ipairs{cave,road,under} do for l,v in ipairs(c.levels) do

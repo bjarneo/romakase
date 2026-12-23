@@ -463,7 +463,7 @@ The content pack `more/silk.lua` holds The Silk Deeps, a cave with four levels, 
 - `G.on('swing',fn)`, `G.on('shoot',fn)` and `G.on('fire',fn)` tell of a blow, an arrow and the end of a fire.
 - `views` in the table `silk` of the cave holds places with a view. The camera moves up or down while the hero stands there.
 
-The map keeps a thing in one byte, so the game can have at most 255 things. A thing that no map uses takes a number from the other packs.
+The map keeps a thing in two bytes. The game can have at most 1023 things, and `D.MOST` in `defs.lua` sets this limit. A table with a row for each thing has the size `D.MOST`.
 
 The art script packs all sprites into `atlas.png`, which is 2048 pixels wide and can have at most 4096 rows. Each row costs 8 KB of memory on the GPU.
 A floor or a wall of a pack can ask for fine pixels with the density 2. Such a floor needs 4 times the room.

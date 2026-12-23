@@ -24,9 +24,9 @@ local function read(dir)
   local data=f:read('*a') f:close()
   local p=1
   v.layers={}
-  -- The seventh layer has the heights of the decks. An older map does not have it.
-  for n=1,7 do
-    if p>#data then v.layers[n]=ffi.new('uint8_t[?]',v.W*v.H) break end
+  -- The seventh layer has the heights of the decks, and the eighth layer has the upper byte of each thing. An older map ends before them.
+  for n=1,8 do
+    if p>#data then for k=n,8 do v.layers[k]=ffi.new('uint8_t[?]',v.W*v.H) end break end
     local a,b,c=data:byte(p,p+2)
     local size=a*65536+b*256+c
     local out,k=ffi.new('uint8_t[?]',v.W*v.H),0
@@ -35,6 +35,9 @@ local function read(dir)
     v.layers[n]=out
     p=p+3+size
   end
+  local thing=ffi.new('uint16_t[?]',v.W*v.H)
+  for i=0,v.W*v.H-1 do thing[i]=v.layers[4][i]+v.layers[8][i]*256 end
+  v.layers[4]=thing
   return v
 end
 

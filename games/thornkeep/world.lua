@@ -1,12 +1,12 @@
--- The map: seven byte layers, movement rules, height and changes that heal with time.
+-- The map: eight layers, movement rules, height and changes that heal with time.
 local ffi=require 'ffi'
 local D,P=require 'defs',require 'places'
 local M={}
 local W,H,LAND=D.W,D.H,D.LAND
 local floor,min,max=math.floor,math.min,math.max
--- deck holds the heights of the corners of decks. A map without decks has only the first six layers.
-local names={'terrain','height','floor','thing','region','build','deck'}
-for _,n in ipairs(names) do M[n]=ffi.new('uint8_t[?]',W*H) end
+-- deck holds the heights of the corners of decks, and high holds the upper byte of each thing. An older map ends before them.
+local names={'terrain','height','floor','thing','region','build','deck','high'}
+for _,n in ipairs(names) do M[n]=n~='high' and ffi.new(n=='thing' and 'uint16_t[?]' or 'uint8_t[?]',W*H) or nil end
 M.edge=ffi.new('uint8_t[?]',W*H)    -- The sides of a tile where a deck ends: 1 at low x, 2 at low y, 4 at high x and 8 at high y.
 M.shade=ffi.new('uint8_t[?]',W*H)
 M.block=ffi.new('uint8_t[?]',W*H)   -- 1 blocks walkers, 2 lets a boat pass.
@@ -17,7 +17,7 @@ local decks=ffi.new('uint8_t[256]')
 for name in pairs(D.decks) do decks[F[name]]=1 end
 M.places=P
 local RIM=D.RIM
-local solid,low,lit,lights=ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]'),{}
+local solid,low,lit,lights=ffi.new('uint8_t[?]',D.MOST),ffi.new('uint8_t[?]',D.MOST),ffi.new('uint8_t[?]',D.MOST),{}
 for i,t in ipairs(K) do solid[i]=t.solid and 1 or 0 low[i]=(t.low or t.over) and 1 or 0 if t.light then lights[i],lit[i]=t.light,1 end end
 M.solid,M.low=solid,low
 local lava=T.lava
@@ -68,7 +68,7 @@ local function dropLight(x,y)
 end
 
 -- Shade the tile corners once. Tall objects cast shade to the lower right.
-local cover=ffi.new('uint8_t[256]')
+local cover=ffi.new('uint8_t[?]',D.MOST)
 for i,t in ipairs(K) do
   cover[i]=t.tall and 84 or t.wall and 65 or t.solid and 30 or 0
 end
@@ -114,16 +114,20 @@ function M.load(data)
   M.lights={}
   M.mapVersion,M.changed=M.mapVersion+1,{}
   local p=1
+  -- The two bytes of a thing are in two layers of the file. They wait in block and edge, which get their own values later.
+  local into={thing=block,high=edge}
+  ffi.fill(deck,W*H) ffi.fill(edge,W*H)
   for _,n in ipairs(names) do
-    if p>#data then ffi.fill(M[n],W*H) break end
+    if p>#data then break end
     local a,b,c=data:byte(p,p+2)
     local size=a*65536+b*256+c
-    local out,k=M[n],0
+    local out,k=into[n] or M[n],0
     local src=ffi.cast('const uint8_t*',data)+p+2
     -- Zero runs clear the floors, walls and house numbers from the last realm.
     for i=0,size-2,2 do local r,v=src[i],src[i+1] ffi.fill(out+k,r,v) k=k+r end
     p=p+3+size
   end
+  for i=0,W*H-1 do thing[i]=block[i]+edge[i]*256 end
   rims()
   -- An empty tile is dark and closed. Most cave places are empty.
   ffi.fill(shade,W*H) ffi.fill(block,W*H,1)

@@ -14,7 +14,8 @@ math.randomseed(7741)
 local rnd=math.random
 local function pick(t) return t[rnd(#t)] end
 local function layer() return ffi.new('uint8_t[?]',W*H) end
-local terrain,height,floors,things,region,build=layer(),layer(),layer(),layer(),layer(),layer()
+-- A thing has two bytes, because the game has more than 255 of them.
+local terrain,height,floors,things,region,build=layer(),layer(),layer(),ffi.new('uint16_t[?]',W*H),layer(),layer()
 local deck=layer()          -- The heights of the corners of decks. kit.deck in builder.lua writes them.
 local keepout=layer()
 local function at(x,y) return y*W+x end
@@ -683,7 +684,7 @@ end
 -- The content packs build on the finished land. Each one has its own random numbers,
 -- so a change in one pack does not move the places of another.
 places.late={}
-local old={} for _,a in ipairs{terrain,height,floors,things,region,build,deck} do local c=layer() ffi.copy(c,a,W*H) old[#old+1]=c end
+local old={} for _,a in ipairs{terrain,height,floors,things,region,build,deck} do local size=ffi.sizeof(a) local c=ffi.new(a==things and 'uint16_t[?]' or 'uint8_t[?]',W*H) ffi.copy(c,a,size) old[#old+1]=c end
 east=W
 kit={D=D,R=R,T=T,F=F,K=K,places=places,rid=rid,hf=hf,terrain=terrain,height=height,floors=floors,things=things,region=region,build=build,deck=deck,keepout=keepout,roadmap=roadmap,
   pick=pick,rnd=rnd,at=at,inside=inside,put=put,hash=hash,noise=noise,fbm=fbm,wet=wet,flatten=flatten,building=building,furnish=furnish,person=person,name=name,trees=trees,clearing=clearing,
@@ -806,9 +807,12 @@ local function rle(a)
   return table.concat(out)
 end
 local parts,total={},0
--- A map without decks has six layers.
-local layers={terrain,height,floors,things,region,build}
-for i=0,W*H-1 do if deck[i]>0 then layers[7]=deck break end end
+-- A map without decks has six layers. The eighth layer has the upper byte of each thing, when a thing needs it.
+local lower,upper,far=layer(),layer(),false
+for i=0,W*H-1 do lower[i]=things[i]%256 upper[i]=floor(things[i]/256) far=far or upper[i]>0 end
+local layers={terrain,height,floors,lower,region,build}
+for i=0,W*H-1 do if far or deck[i]>0 then layers[7]=deck break end end
+if far then layers[8]=upper end
 for _,a in ipairs(layers) do local s=rle(a) parts[#parts+1]=string.char(floor(#s/65536),floor(#s/256)%256,#s%256)..s total=total+#s end
 dir=trial and trial.out or dir
 local f=assert(io.open(dir..'world.bin','wb')) f:write(table.concat(parts)) f:close()

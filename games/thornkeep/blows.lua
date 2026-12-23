@@ -5,7 +5,7 @@ local floor,ceil,min,max,abs,sqrt,sin,cos,exp,atan2,pi=math.floor,math.ceil,math
 local rnd=math.random
 return function(G,kit)
 local hostile,threat,dist,face,speak,bolt,walk=kit.hostile,kit.threat,kit.dist,kit.face,kit.speak,kit.bolt,kit.walk
-local wall=ffi.new('uint8_t[256]')        -- 1 for each thing that stops a charge with a blow of its own.
+local wall=ffi.new('uint8_t[?]',D.MOST)        -- 1 for each thing that stops a charge with a blow of its own.
 for i,t in ipairs(D.things) do wall[i]=t.solid and 1 or 0 end
 -- How the particles of a mark fly: a spark in the air, a light over the ground, the dust of a runner, and the two parts of a blow.
 local spark,mote,dust={up=8,life=.4,fall=30},{up=26,life=.7,fall=-18},{up=26,life=.45}

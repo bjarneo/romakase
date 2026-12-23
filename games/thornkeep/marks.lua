@@ -86,7 +86,7 @@ M.edge=edge
 
 -- Walls --------------------------------------------------------------------------
 -- A wall stops a mark, and an open door lets it pass. The test goes from tile to tile, so the picture and the rule agree.
-local wall=ffi.new('uint8_t[256]')
+local wall=ffi.new('uint8_t[?]',D.MOST)
 for i,t in ipairs(D.things) do wall[i]=t.wall and not t.door and 1 or 0 end
 local function open(x,y,tx,ty)
   local dx,dy=tx+.5-x,ty+.5-y

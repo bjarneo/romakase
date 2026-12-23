@@ -129,7 +129,7 @@ function T.test(kit)
     check('point of '..id,o.pierce==d.pierce and (o.fire or 0)==(d.fire or 0))
     if d.venom or d.stun then
       local venom,stun
-      for _=1,300 do m.stun,m.x,m.y=0,h.x+1.1,h.y blow() venom,stun=venom or (m.poison or 0)==d.venom,stun or m.stun>0 if (venom or not d.venom) and (stun or not d.stun) then break end end
+      for _=1,300 do m.stun,m.x,m.y=0,h.x+1.1,h.y if d.ammo then G.give(d.shoots and d.shoots.ammo or 'arrow',1) end blow() venom,stun=venom or (m.poison or 0)==d.venom,stun or m.stun>0 if (venom or not d.venom) and (stun or not d.stun) then break end end
       check('venom of '..id,venom or not d.venom) check('stun of '..id,stun or not d.stun)
     end
     if d.guard then check('guard of '..id,near(h.block,d.guard/100)) end

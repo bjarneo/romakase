@@ -53,7 +53,7 @@ T('mound',{use='dig'}) T('pedestal',solid{light={255,220,120,60},use='seal'}) T(
 -- Walls. A wall has a tall form and a low form.
 D.walls={}
 -- Add a wall and its door. window adds a wall with a window, and light is the light behind the glass. v is the number of its pictures.
--- With cave, the wall has no door. The map keeps a thing in one byte, so each thing that nobody uses takes a number from the others.
+-- With cave, the wall has no door.
 local lit={255,190,100,30}
 function D.wall(name,window,light,v,cave)
   local i=#D.walls+1
@@ -76,5 +76,7 @@ D.t,D.f={},{}
 for i,n in ipairs(D.terrain) do D.t[n]=i end
 D.lift={[0]=0}
 for i,n in ipairs(D.floors) do D.f[n]=i D.lift[i]=D.raised[n] or 0 end
-assert(#D.things<256)
+-- The tables with a row for each thing have this size.
+D.MOST=1024
+assert(#D.things<D.MOST)
 return D

@@ -252,11 +252,11 @@ local now,wind,drift,haze=0,0,0,0         -- drift is the way of the wind until 
 local blaze,flame,wick=ffi.new('int32_t[8]'),ffi.new('int32_t[8]'),ffi.new('int32_t[8]')
 local cloth=ffi.new('int32_t[3][6]')
 local cold=ffi.new('int32_t[20]')          -- The pictures of lamps and fires that are out.
-local moves=ffi.new('uint8_t[256]')       -- How a thing moves.
-local bends=ffi.new('float[256]')         -- How far the wind moves the top of a plant, in pixels.
+local moves=ffi.new('uint8_t[?]',D.MOST)       -- How a thing moves.
+local bends=ffi.new('float[?]',D.MOST)         -- How far the wind moves the top of a plant, in pixels.
 -- Bend the last sprite. Its foot stays in place.
 local function lean(dx) if n>=MAXQ then return end local v=verts+(n-1)*4 v[0].x,v[1].x=v[0].x+dx,v[1].x+dx end
--- The trunk of a thin tree still blocks the way, so the foot of a tree in front of a mark stays solid.
+-- The trunk of a thin tree still blocks the way, so the foot of a tree in front of a mark or of the hero stays solid.
 -- y is the place of the foot on the screen, and a is its alpha.
 -- The last sprite splits 16 pixels above that place. The lower part fades out toward the crown.
 function R.foot(y,a)
@@ -664,13 +664,13 @@ local function weld(from,odd,i,x,y,sx,sy,h0,h1,h2,h3)
 end
 
 R.still=0
-local thingSprite=ffi.new('int32_t[256][8]')
-local thingCount=ffi.new('uint8_t[256]')
-local lowSprite=ffi.new('int32_t[256]')
-local isWall,isDoor=ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]')
+local thingSprite=ffi.new('int32_t[?][8]',D.MOST)
+local thingCount=ffi.new('uint8_t[?]',D.MOST)
+local lowSprite=ffi.new('int32_t[?]',D.MOST)
+local isWall,isDoor=ffi.new('uint8_t[?]',D.MOST),ffi.new('uint8_t[?]',D.MOST)
 local roofSprite=ffi.new('int32_t[32][16]')
 local shadows,meadow={},{}
-local baseShadow=ffi.new('uint8_t[256]')
+local baseShadow=ffi.new('uint8_t[?]',D.MOST)
 function R.prepare()
   for i,t in ipairs(D.things) do
     local v=t.v or 1
@@ -1057,7 +1057,7 @@ function R.draw(scene,dry)
                 local size,veil=baseShadow[th],tree and paint and Marks.veil(x,y,S[id].oy) or 255
                 if size>0 and veil>60 then sprite(shadows[size],sx,sy,16,10,23,145*veil/255) end
                 local a=veil
-                if (tree or th==stall) and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip,th==stall) then a=min(52,veil) end
+                if (tree or th==stall) and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip,th==stall) then a=min(64,veil) end
                 local value=tree and 221+seed%35 or 242
                 if th==arch then
                   sx,sy=sx+10,sy-12
@@ -1071,7 +1071,7 @@ function R.draw(scene,dry)
                 if th==banner then id=cloth[floor(seed/3)%v+1][floor(now*6+seed)%6] end
                 sprite(id,sx,sy,value,value,value,a,flip)
                 if bend>0 and not under then lean(gust(x,y)*bend) end
-                if veil<255 then R.foot(sy,min(255,a+255-veil)) end
+                if tree and a<255 then R.foot(sy,255) end
                 if move>0 then stir(move,sx+(dx or 0),sy,seed,scene.lampPower) end
               end
             end
