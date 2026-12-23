@@ -346,7 +346,7 @@ function R.prepare()
   prepareMoves()
 end
 -- Record the shapes of a creature or a person at the first use.
-function R.look(name)
+local function record(name)
   local l=R.looks[name]
   if not l then
     local c=Cast[name]
@@ -354,6 +354,17 @@ function R.look(name)
     R.looks[name]=l
   end
   return l
+end
+-- A row with other looks gives them in turn, so the members of a group are not all the same.
+local turns={}
+function R.look(name)
+  local others=Cast[name].others
+  if others then
+    local k=(turns[name] or 0)%(#others+1)
+    turns[name]=k+1
+    name=others[k] or name
+  end
+  return record(name)
 end
 -- The larger look of a champion. It shares the shapes of the normal one, so it is ready at once.
 local grown={}
@@ -368,7 +379,7 @@ local recorded=0
 function R.record()
   if recorded>=#Cast then return false end
   recorded=recorded+1
-  R.look(Cast[recorded].name)
+  record(Cast[recorded].name)
   return true
 end
 

@@ -1,40 +1,51 @@
 -- The look of every baked figure. Each row holds the model, its options and the cell size.
 local C={}
 local function add(name,model,o,w,h) C[#C+1]={name=name,model=model,o=o,w=w or 44,h=h or 48} C[name]=C[#C] end
+-- Add one more look for a row. It changes some options, and the creatures take the looks in turn.
+local function other(name,as,o)
+  local c=C[name]
+  for k,v in pairs(c.o) do if o[k]==nil then o[k]=v end end
+  add(as,c.model,o,c.w,c.h)
+  c.others=c.others or {}
+  c.others[#c.others+1]=as
+end
 -- People.
 local skins={0xe6b088,0xc98a5e,0x8f5a3c,0xf0c8a4}
 add('farmer','human',{skin=skins[2],shirt=0xb98a4a,legs=0x5b4a3a,hair=0x5a3a22,helm='brim',helmc=0xd9b45a})
 add('weaver','human',{skin=skins[1],shirt=0x7a9ec2,robe=0x5b7fa8,hair=0xa8562c,long=true,apron=0xe8dcc0})
 add('merchant','human',{skin=skins[4],shirt=0x995635,sleeve=0xe1c7a3,robe=0x803f2c,hair=0x3a2a22,beard=0x3a2a22,belt=0x593522,apron=0xdab478,wide=1.12,helm='cap',helmc=0x5d3926})
-add('smith','human',{skin=skins[3],shirt=0x6a5a52,sleeve=skins[3],legs=0x3f3a44,hair=0x201820,beard=0x201820,apron=0x7a4a2c,wide=1.15,weapon='hammer',metal=0x9aa4b4})
+add('smith','human',{skin=skins[3],shirt=0x6a5a52,sleeve=skins[3],legs=0x3f3a44,hair=0x201820,beard=0x201820,apron=0x7a4a2c,wide=1.15,weapon='mace',shape='forge_hammer',metal=0x9aa4b4})
 add('healer','human',{skin=skins[1],shirt=0xe9e4d4,robe=0xd9d2c0,hair=0xc9a45a,long=true,belt=0x4d9a6a,trim=0x4d9a6a})
-add('mage','human',{skin=skins[4],shirt=0x4a4a9a,robe=0x3c3c82,hair=0xd8d8e4,beard=0xe4e4ee,helm='hat',helmc=0x4a4a9a,weapon='staff',metal=0x74e2ff,cast=true})
+add('mage','human',{skin=skins[4],shirt=0x4a4a9a,robe=0x3c3c82,hair=0xd8d8e4,beard=0xe4e4ee,helm='hat',helmc=0x4a4a9a,weapon='staff',shape='runestaff',metal=0x74e2ff,cast=true})
 add('banker','human',{skin=skins[2],shirt=0x2f4a4a,robe=0x28403f,hair=0x8a8a92,belt=0xe0b040,trim=0xe0b040})
 add('keeper','human',{skin=skins[3],shirt=0x983e2f,sleeve=0xd4c0a6,robe=0x934335,trim=0xe0c080,belt=0x62341c,hair=0x2a1a1a,long=true,apron=0xe4d8c0})
 add('ranger','human',{skin=skins[2],shirt=0x4a6a3a,legs=0x5a4a34,helm='hood',helmc=0x3d5a32,cloak=0x3d5a32,weapon='bow',metal=0x9a6a3a,quiver=true})
 add('sailor','human',{skin=skins[1],shirt=0xe4e0d4,legs=0x34507a,hair=0x6a3a1e,beard=0x6a3a1e,helm='cap',helmc=0xb03a3a})
 add('noble','human',{skin=skins[4],shirt=0x9a2f4a,robe=0x7d2440,hair=0xd9a34a,long=true,cloak=0xe0c070,belt=0xf0c850,trim=0xf0c850})
-add('warden','human',{skin=skins[3],shirt=0xcfd4e0,robe=0x3a5a8a,hair=0xe8e8f0,beard=0xe8e8f0,cloak=0x2c4870,helm='crown',helmc=0xf0c040,weapon='staff',metal=0xffc93c})
-add('guard','human',{skin=skins[1],shirt=0x8f9cb4,sleeve=0x6a7890,legs=0x4a5468,greave=0x8f9cb4,cloak=0x2f7a6a,helm='helm',helmc=0xa9b6cc,pauldron=0xa9b6cc,weapon='spear',shield=0x2f7a6a,chest=0xa9b6cc})
-add('knight','human',{skin=skins[2],shirt=0x8a94a8,legs=0x5a6478,greave=0x9aa6bc,cloak=0xa83a4a,helm='great',helmc=0xb4c0d6,pauldron=0xb4c0d6,weapon='sword',shield=0xa83a4a,chest=0xb4c0d6})
-add('huntress','human',{skin=skins[3],shirt=0x7a4a2e,legs=0x4a3a2e,hair=0x1e1620,long=true,cloak=0x6a5a34,weapon='bow',metal=0xb07a44,quiver=true,belt=0x4a2a1a})
-add('adept','human',{skin=skins[1],shirt=0x7a3f8a,robe=0x5f3070,hair=0xc04a2a,long=true,weapon='staff',metal=0xff9a3a,cast=true,cloak=0x43224f})
+add('warden','human',{skin=skins[3],shirt=0xcfd4e0,robe=0x3a5a8a,hair=0xe8e8f0,beard=0xe8e8f0,cloak=0x2c4870,helm='crown',helmc=0xf0c040,weapon='staff',shape='runestaff',metal=0xffc93c})
+add('guard','human',{skin=skins[1],shirt=0x8f9cb4,sleeve=0x6a7890,legs=0x4a5468,greave=0x8f9cb4,cloak=0x2f7a6a,helm='helm',helmc=0xa9b6cc,pauldron=0xa9b6cc,weapon='spear',shape='halberd',metal=0xdfe8fa,shield=0x2f7a6a,board='round_shield',chest=0xa9b6cc})
+add('knight','human',{skin=skins[2],shirt=0x8a94a8,legs=0x5a6478,greave=0x9aa6bc,cloak=0xa83a4a,helm='great',helmc=0xb4c0d6,pauldron=0xb4c0d6,weapon='sword',shape='longsword',metal=0xdfe8fa,shield=0xa83a4a,board='kite',rim=0xdfe8fa,chest=0xb4c0d6})
+add('huntress','human',{skin=skins[3],shirt=0x7a4a2e,legs=0x4a3a2e,hair=0x1e1620,long=true,cloak=0x6a5a34,weapon='bow',shape='longbow',metal=0xb07a44,quiver=true,belt=0x4a2a1a})
+add('adept','human',{skin=skins[1],shirt=0x7a3f8a,robe=0x5f3070,hair=0xc04a2a,long=true,weapon='staff',shape='shard_staff',metal=0xff9a3a,cast=true,cloak=0x43224f})
 add('bandit','human',{skin=skins[2],shirt=0x5a4a44,legs=0x3a3236,helm='hood',helmc=0x6a2f2f,weapon='knife',belt=0x2a1a1a,cloak=0x4a2424})
-add('brigand','human',{skin=skins[1],shirt=0x6a5240,legs=0x3f3630,helm='hood',helmc=0x4a4a3a,weapon='cross',belt=0x2a1a1a})
+other('bandit','bandit_cutlass',{helmc=0x4a5a44,cloak=0x33402f,weapon='sword',shape='scimitar',fit=0x9a6a3a})
+add('brigand','human',{skin=skins[1],shirt=0x6a5240,legs=0x3f3630,helm='hood',helmc=0x4a4a3a,weapon='cross',quiver=true,belt=0x2a1a1a})
 -- Raiders.
 local moss,moss2=0x97a443,0x768e3c
-add('orc','human',{skin=moss,shirt=0x654127,legs=0x4a3426,sleeve=moss,head=1.24,wide=1.29,lean=2,arm=1.49,tusk=true,ear=2.6,eye=0xffe04a,weapon='axe',metal=0x9aa2b0,belt=0x3a2418,pauldron=0x7a5238,bracer=0x7c5030,k=1.1},56,54)
-add('orc_archer','human',{skin=moss2,shirt=0x54603a,legs=0x3e3a28,sleeve=moss2,head=1.1,lean=1,tusk=true,ear=2.6,eye=0xffe04a,weapon='bow',metal=0x7a4a2a,quiver=true,helm='cap',helmc=0x6a4a30})
-add('orc_shaman','human',{skin=0x8fb45a,shirt=0x7a3a3a,robe=0x6a3030,head=1.12,lean=1.6,tusk=true,ear=2.8,eye=0xff8a3a,weapon='staff',metal=0x9aff5a,cast=true,cloak=0xa88a5a})
-add('ogre','human',{skin=0xd0905a,shirt=0xc4844e,legs=0x6a4a34,sleeve=0xd0905a,belly=0xd89a64,head=1.02,wide=1.45,arm=1.7,k=1.28,lean=1.4,tusk=true,weapon='mace',metal=0x8a6a4a,belt=0x4a2e20},60,64)
-add('ettin','human',{skin=0xc0785a,shirt=0x7a5a48,legs=0x54402f,sleeve=0xc0785a,head=.95,wide=1.5,arm=1.6,k=1.34,twin=true,tusk=true,weapon='hammer',metal=0x7a7280,belt=0x3a2418},64,68)
-add('troll','human',{skin=0x4a9a8a,shirt=0x3f8878,legs=0x5a4a3a,sleeve=0x4a9a8a,head=1.05,arm=1.45,wide=1.1,k=1.22,lean=2.6,ear=3.4,snout=0x5aae9c,tusk=true,eye=0xffb03a,hair=0x9a4a2a,weapon='mace',metal=0x7a5a3a},60,64)
+add('orc','human',{skin=moss,shirt=0x654127,legs=0x4a3426,sleeve=moss,head=1.24,wide=1.29,lean=2,arm=1.49,tusk=true,ear=2.6,eye=0xffe04a,weapon='axe',shape='cleaver',metal=0x9aa2b0,belt=0x3a2418,pauldron=0x7a5238,bracer=0x7c5030,k=1.1},56,54)
+other('orc','orc_axe',{shirt=0x5a4a3a,pauldron=0x6a5a62,bracer=0x5a4a4a,shape='crude_axe',metal=0xa8a4b0})
+add('orc_archer','human',{skin=moss2,shirt=0x54603a,legs=0x3e3a28,sleeve=moss2,head=1.1,lean=1,tusk=true,ear=2.6,eye=0xffe04a,weapon='bow',shape='horn_bow',metal=0x7a4a2a,fit=0x6a5a62,quiver=true,helm='cap',helmc=0x6a4a30})
+add('orc_shaman','human',{skin=0x8fb45a,shirt=0x7a3a3a,robe=0x6a3030,head=1.12,lean=1.6,tusk=true,ear=2.8,eye=0xff8a3a,weapon='staff',shape='skull_staff',metal=0x9aff5a,cast=true,cloak=0xa88a5a})
+add('ogre','human',{skin=0xd0905a,shirt=0xc4844e,legs=0x6a4a34,sleeve=0xd0905a,belly=0xd89a64,head=1.02,wide=1.45,arm=1.7,k=1.28,lean=1.4,tusk=true,weapon='mace',shape='spiked_club',metal=0xa8a4b0,belt=0x4a2e20},60,64)
+add('ettin','human',{skin=0xc0785a,shirt=0x7a5a48,legs=0x54402f,sleeve=0xc0785a,head=.95,wide=1.5,arm=1.6,k=1.34,twin=true,tusk=true,weapon='hammer',shape='boulder_maul',metal=0x7a7280,belt=0x3a2418},64,68)
+add('troll','human',{skin=0x4a9a8a,shirt=0x3f8878,legs=0x5a4a3a,sleeve=0x4a9a8a,head=1.05,arm=1.45,wide=1.1,k=1.22,lean=2.6,ear=3.4,snout=0x5aae9c,tusk=true,eye=0xffb03a,hair=0x9a4a2a,weapon='mace',shape='bone_club',metal=0xe8dcc0},60,64)
 -- The dead.
-add('skeleton','human',{skin=0xf1e6c8,shirt=0xe4d8b8,legs=0xe4d8b8,boots=0xd4c6a4,bones=true,thin=true,weapon='sword',metal=0xa89a8a})
-add('skeleton_archer','human',{skin=0xf1e6c8,shirt=0xe4d8b8,legs=0xe4d8b8,boots=0xd4c6a4,bones=true,thin=true,weapon='bow',metal=0x6a5a4a,eye=0x7ae8ff})
+add('skeleton','human',{skin=0xf1e6c8,shirt=0xe4d8b8,legs=0xe4d8b8,boots=0xd4c6a4,bones=true,thin=true,weapon='sword',shape='worn_sword',metal=0xa89a8a})
+other('skeleton','skeleton_shield',{shield=0x6a4a34,board='buckler',rim=0x9a8a7a,crest=0x7a6a4a})
+add('skeleton_archer','human',{skin=0xf1e6c8,shirt=0xe4d8b8,legs=0xe4d8b8,boots=0xd4c6a4,bones=true,thin=true,weapon='bow',metal=0x6a5a4a,fit=0x4a3a34,quiver=true,eye=0x7ae8ff})
 add('drowned','human',{skin=0x8aa88a,shirt=0x5a6a5a,legs=0x3e4a44,sleeve=0x7a9a80,lean=2.2,reach=4,eye=0xe8ffe0,sockets=true,hair=0x4a5a40,long=true})
 add('wraith','ghost',{c=0x8aa8c8,hood=0x6a84a8,eye=0x8ff7ff})
-add('lich','human',{skin=0xe8dcc0,shirt=0x4a2a6a,robe=0x3c2058,bones=false,sockets=true,eye=0x5affa0,thin=true,helm='crown',helmc=0xd0a030,weapon='staff',metal=0x5affa0,cast=true,cloak=0x2a1440,k=1.08},52,56)
+add('lich','human',{skin=0xe8dcc0,shirt=0x4a2a6a,robe=0x3c2058,bones=false,sockets=true,eye=0x5affa0,thin=true,helm='crown',helmc=0xd0a030,weapon='staff',shape='skull_staff',metal=0x5affa0,cast=true,cloak=0x2a1440,k=1.08},52,56)
 -- Beasts of the wild.
 add('hen','bird',{c=0xe8ddc8,wing=0xd4c4a4,tip=0xa88a64,fan=0xc8b088,comb=0xe04a3a,neck=3.6,tent=true,tail=4.6,arm=4,hand=5.4,k=.85},28,28)
 add('rabbit','beast',{kind='hare',c=0xb89a78,belly=0xe8dcc8,len=3.2,girth=2.2,leg=2.4,lr=.9,head=1.9,snout=1.2,neck=1.6,neckz=1.4,hind=1.15,inner=0xd89a90},28,28)
@@ -78,7 +89,7 @@ add('blight','treant',{c=0x4a3a44,leaf=0x8a3450,leaf2=0x6a2a48,leaf3=0xb04a5a,be
 add('wisp','wisp',{c=0x78d0ff,c2=0x3f7ae6},32,40)
 add('imp','human',{skin=0xd84a3a,shirt=0xc03e34,legs=0x9a2e2c,boots=0x5a1c22,horn=0xf1e6c8,wings=0x8a2430,tail=0xc03e34,k=.72,eye=0xffe14a,ear=2.4},48,40)
 add('gargoyle','human',{skin=0x8a94a8,shirt=0x7a8498,legs=0x6a7488,boots=0x5a6478,horn=0xc8d0e0,wings=0x5c6680,tail=0x6a7488,wide=1.1,arm=1.2,eye=0xffb03a,ear=2.6},68,60)
-add('daemon','human',{skin=0xb02e4a,shirt=0x9a2440,legs=0x6a1a34,boots=0x2a1020,horn=0xf1e6c8,wings=0x4a1430,tail=0x9a2440,wide=1.25,arm=1.4,k=1.32,eye=0xffe14a,tusk=true,weapon='sword',metal=0xff8a3a,glow=true},84,80)
+add('daemon','human',{skin=0xb02e4a,shirt=0x9a2440,legs=0x6a1a34,boots=0x2a1020,horn=0xf1e6c8,wings=0x4a1430,tail=0x9a2440,wide=1.25,arm=1.4,k=1.32,eye=0xffe14a,tusk=true,weapon='sword',shape='hell_blade',metal=0xff8a3a,glow=true,tip=true,streak=0xff8420},84,80)
 add('harpy','human',{skin=0xe0b090,shirt=0x9a7a5a,legs=0xb8925e,boots=0xe0a030,hair=0x5a3a6a,long=true,wings=0xb08a5e,k=.92,eye=0xffe14a},64,56)
 -- Dragons. The number k is the size. The drakes are smaller, and the larger ones have more horns, teeth and scales.
 add('drake','dragon',{c=0xc8542e,belly=0xf0b050,wing=0xe07a3a,back=0xf0c070,k=1.2},84,72)
@@ -96,11 +107,11 @@ for name,q in pairs{drake={0x1f5058,0xe8b84a},frost_drake={0x8a2c3c,0xf4e0b0},sq
   C.mounts[name]=o
 end
 -- The six lords.
-add('the_stag','human',{skin=0xd8c4a0,shirt=0x4a5a34,legs=0x3a4228,skull=0xe8dcc0,snout=0xe0d2b0,sockets=true,eye=0xa0ff5a,antler=0xe8d8b0,cloak=0x5a7a3a,wide=1.25,arm=1.35,k=1.34,weapon='spear',metal=0xa0e05a,pauldron=0x6a8a44},76,88)
-add('cinder_maul','human',{skin=0xb06a4a,shirt=0x5a4a4e,sleeve=0xb06a4a,legs=0x3a3036,helm='great',helmc=0x6a5458,plume=0xff7a2a,pauldron=0x7a5a54,chest=0x6a5458,wide=1.5,arm=1.7,k=1.36,weapon='hammer',metal=0xff8a3a,glow=true,belt=0x2a1a1a},76,80)
+add('the_stag','human',{skin=0xd8c4a0,shirt=0x4a5a34,legs=0x3a4228,skull=0xe8dcc0,snout=0xe0d2b0,sockets=true,eye=0xa0ff5a,antler=0xe8d8b0,cloak=0x5a7a3a,wide=1.25,arm=1.35,k=1.34,weapon='spear',shape='antlerfall',metal=0xa0e05a,tip=true,streak=0xa0e05a,pauldron=0x6a8a44},76,88)
+add('cinder_maul','human',{skin=0xb06a4a,shirt=0x5a4a4e,sleeve=0xb06a4a,legs=0x3a3036,helm='great',helmc=0x6a5458,plume=0xff7a2a,pauldron=0x7a5a54,chest=0x6a5458,wide=1.5,arm=1.7,k=1.36,weapon='hammer',shape='slagheart',metal=0xff8a3a,glow=true,tip=true,streak=0xff8420,belt=0x2a1a1a},76,80)
 add('widow_wind','ghost',{c=0x7a5a9a,hood=0x4a3268,eye=0xff5a8a,claw=0xf0e0ff,face=0xe9dcf2,hair=0xbfb0dc,crown=0xc8a0f0,k=1.5},64,72)
-add('white_pike','human',{skin=0xe4ecf8,shirt=0xa8bcd4,legs=0x7a90b0,greave=0xc8d8ec,helm='great',helmc=0xd8e6f8,plume=0x6ac8ff,pauldron=0xd8e6f8,chest=0xd0e0f4,cloak=0x4a7ab0,wide=1.22,arm=1.25,k=1.34,weapon='spear',metal=0xa0e8ff,glow=true,eye=0x6ac8ff},76,80)
+add('white_pike','human',{skin=0xe4ecf8,shirt=0xa8bcd4,legs=0x7a90b0,greave=0xc8d8ec,helm='great',helmc=0xd8e6f8,plume=0x6ac8ff,pauldron=0xd8e6f8,chest=0xd0e0f4,cloak=0x4a7ab0,wide=1.22,arm=1.25,k=1.34,weapon='spear',shape='rimepike',metal=0xa0e8ff,glow=true,tip=true,streak=0x6ad4ff,eye=0x6ac8ff},76,80)
 add('ember_fang','dragon',{c=0x4a2430,belly=0xff9a3a,wing=0xf0602a,arm=0x5a2a30,back=0xffc060,bone=0xdcae6c,horns='curled',tailEnd='spade',eye=0xffe14a,fire=0xffd84a,hot=true,flame=true,scales=0x6a2c34,rich=true,k=1.9},120,100)
-add('hollow_king','human',{skin=0x3a3048,shirt=0x3a3450,legs=0x2a2438,greave=0x5a5478,sockets=true,eye=0xff4a6a,helm='crown',helmc=0xe0b030,crownGlow=true,pauldron=0x6a5f8a,chest=0x544c74,cloak=0x7a1a3a,wide=1.3,arm=1.35,k=1.42,weapon='sword',metal=0xff4a6a,glow=true,shield=0x4a3a5a,crest=0xe0b030},84,88)
+add('hollow_king','human',{skin=0x3a3048,shirt=0x3a3450,legs=0x2a2438,greave=0x5a5478,sockets=true,eye=0xff4a6a,helm='crown',helmc=0xe0b030,crownGlow=true,pauldron=0x6a5f8a,chest=0x544c74,cloak=0x7a1a3a,wide=1.3,arm=1.35,k=1.42,weapon='sword',shape='thornreign',metal=0xb8b0d8,tip=true,streak=0xff4a6a,shield=0x4a3a5a,board='dread_shield',rim=0xa89ad0,crest=0xe0b030},84,88)
 require('more').each('cast',add,C)
 return C

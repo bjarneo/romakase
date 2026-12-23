@@ -438,9 +438,11 @@ function M.update(e,look,now,detail)
     if held then time,fall=floor(a.time*8),31 p.time=time/8 elseif a.act and not ends then p.time=0 end
     p.step,p.pace,p.run,p.low,p.air,p.glide,p.bank,p.turn=step/192,0,0,0,a.air,pace/12,(crouch-3)/3,0
   end
-  if hero and (a.t or w+h+f>0 or roll>0 or moves) then
+  -- A strong creature also leaves a streak behind its weapon.
+  local swing=look.swing and a.t and not a.cast and a.t>a.at-a.cut and a.t<a.at+HOLD+SWEEP
+  if hero and (a.t or w+h+f>0 or roll>0 or moves) or swing then
     -- Every picture of an action by the hero is exact.
-    p.wind,p.hit,p.follow,p.form=a.wind,a.hit,a.follow,a.form
+    p.time,p.wind,p.hit,p.follow,p.form=a.time,a.wind,a.hit,a.follow,a.form
     if a.t and not a.cast and a.t>a.at-a.cut and a.t<a.at+HOLD+SWEEP then
       p.trail=1
       for j=0,8 do p.past[j*3],p.past[j*3+1],p.past[j*3+2]=blow(max(a.at-a.cut,a.t-j*.008),a.at,a.up,a.cut,a.rest) end
@@ -462,6 +464,9 @@ function M.update(e,look,now,detail)
       -- The anger then takes the place of the rough steps of the turn.
       if look.anger then crouch=near(a.anger,7) end
     end
+    -- At rest the hero and the strong creatures show their flames, mist and chains with 14 pictures in one second.
+    -- The number of the step is free then, because a stride needs it only on the way.
+    if (hero or look.swing) and look.fine and pace==0 and a.air==0 then step=floor(a.time*48) p.time=step/48 end
     -- The key uses all 53 bits of a number.
     a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
     if changed or ends or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end

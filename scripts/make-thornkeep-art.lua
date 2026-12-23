@@ -4,7 +4,7 @@
 local ffi=require 'ffi'
 local dir='games/thornkeep/'
 package.path=dir..'?.lua;'..package.path
-local S,M,D=require 'sculpt',require 'models',require 'defs'
+local S,M,D,Arms=require 'sculpt',require 'models',require 'defs',require 'arms'
 local floor,sin,cos,pi,min,max,abs,sqrt=math.floor,math.sin,math.cos,math.pi,math.min,math.max,math.abs,math.sqrt
 local ink=0x1a1026
 local packs=dofile('scripts/thornkeep/packs.lua')
@@ -819,7 +819,7 @@ local function fence(name,ax) thing(name,40,32,function(s) local function p(a,z)
   for d=-1,1,2 do local x,y=p(d*6,0) limb(s,x,y,0,x,y,13,1.3,1.1,wood) end for k=0,1 do local x,y,z=p(-U/2,5+k*5) local a,b,c=p(U/2,5+k*5) limb(s,x,y,z,a,b,c,.95,.95,wood2) end end) end
 fence('fence_x',true) fence('fence_y',false)
 for v=1,3 do thing('grave_'..v,30,34,function(s) egg(s,3,0,.8,9,5.4,1.6,0x6a5442) if v==1 then box(s,-5,0,7,3,9,13,stone) limb(s,-6,0,13.6,-4,0,13.6,4.6,4.6,stone) elseif v==2 then box(s,-5,0,9,2.6,3,18,stone) box(s,-5,0,12,2.6,10,3,stone) else box(s,-5,1,5,3,9,9,0x86818e,.2) end end,{grain=93+v}) end
-thing('statue',42,72,function(s) box(s,0,0,4,17,17,8,stone) box(s,0,0,9,13,13,3,0xb4afb8) local k={skin=0xb8b4c0,shirt=0xa8a4b0,legs=0xa8a4b0,boots=0x9894a0,cloak=0x9894a0,helm='helm',helmc=0xb8b4c0,weapon='sword',metal=0xc8c4d0,shield=0xa8a4b0,crest=0xc8c4d0,sleeve=0xa8a4b0,eye=0x6a6674}
+thing('statue',42,72,function(s) box(s,0,0,4,17,17,8,stone) box(s,0,0,9,13,13,3,0xb4afb8) local k={skin=0xb8b4c0,shirt=0xa8a4b0,legs=0xa8a4b0,boots=0x9894a0,cloak=0x9894a0,helm='helm',helmc=0xb8b4c0,weapon='sword',shape='longsword',metal=0xc8c4d0,fit=0xa8a4b0,shield=0x9894a0,board='kite',rim=0xc8c4d0,crest=0xc8c4d0,sleeve=0xa8a4b0,eye=0x6a6674}
   figure(s,k,0,0,10) end,{grain=97})
 -- The cloth of a banner hangs from its rod, so the wave grows toward the lower end. Frame 0 also serves as the still picture.
 for v=1,2 do for f=0,5 do thing('banner_'..v..(f>0 and '_wave'..f or ''),30,58,function(s)
@@ -952,21 +952,17 @@ end
 local function icon(name,fn,o)
   thing('i_'..name,52,52,function(s) s.oy,s.k,s.density=26,2,2 fn(s) end,{face=(o or {}).face or math.rad(300),grain=(o or {}).grain})
 end
-local function arm(kind,k,offset,c)
-  icon(kind,function(s)
-    s.k=k
-    S.face(s,math.rad(270))
-    M.weapon(S,s,kind,-offset,0,-offset,1,0,1,c)
-  end)
+-- A weapon or a shield in two sizes, from the same model as the figures. The slots of the screen show the small one, and the pack shows the big one.
+-- as gives the icon another name.
+local function arm(kind,name,as)
+  for _,size in ipairs{32,48} do
+    keep('i_'..(as or name)..(size>32 and '_big' or ''),(Arms.picture(kind,name,{},Arms.scale(kind,name,size),size+2,size+2)))
+  end
 end
-arm('sword',2,4.5) arm('knife',4,2.5) arm('mace',2,4) arm('hammer',2,4)
-arm('axe',2,4) arm('double',1.7,5) arm('pick',2.3,3.5,0x9aa4b4)
-arm('staff',1.8,2,0x74e2ff) arm('spear',1.6,4)
-icon('bow',function(s) S.face(s,math.rad(270)) M.weapon(S,s,'bow',0,0,0,1,0,0,0xb07a44) limb(s,-1.4,0,-9,-1.4,0,9,.4,.4,0xf0ecdc) end)
-icon('cross',function(s) s.k=2.6 S.face(s,math.rad(236)) M.weapon(S,s,'cross',-3,0,0,1,0,0,0x9aa4b4) end)
-icon('rod',function(s) s.k=1.6 S.face(s,math.rad(270)) M.weapon(S,s,'rod',-8,0,-8,1,0,1.2) limb(s,3,0,5,8,0,-8,.4,.4,0xf0f0ff) ball(s,8,0,-9,1.8,0xe04a3a) end)
+for _,name in ipairs(Arms.order) do arm('weapon',name) end
+for _,name in ipairs(Arms.shieldOrder) do arm('shield',name) end
+arm('weapon','pick') arm('weapon','rod') arm('weapon','forge_hammer','hammer')
 icon('shovel',function(s) S.face(s,math.rad(270)) limb(s,5,0,6,-2,0,-2,.9,.9,wood) egg(s,-4,0,-4,3,1.4,3.4,0x9aa4b4) end)
-icon('shield',function(s) S.face(s,0) egg(s,0,0,0,1.6,6,7,0x3a7a9a) egg(s,1.2,0,0,1.4,2.6,3.2,gold) end) icon('kite',function(s) S.face(s,0) for i=0,5 do egg(s,0,0,3-i*1.6,1.6,5.8-i*.9,3,0xa83a4a) end egg(s,1.6,0,1,1.2,2,3,0xf0d060) end)
 local function vest(name,c,t) icon(name,function(s) S.face(s,math.rad(20)) limb(s,0,0,-4,0,0,2,4,4.4,c) for d=-1,1,2 do limb(s,0,d*4,3,0,d*7,0,2.2,1.8,c) end dot(s,4,-.5,2,t,3,2,2) dot(s,4,-.5,-1,t,3,2,2) end) end
 vest('cloth',0xc8b088,0x8a6a4a) vest('leather',0x9a6238,0xe0b070) vest('studded',0x6a5a54,0xd8dce8) vest('mail',0x9a8a5a,0xf0e0a0) vest('chain',0x8a94a8,0xd8e0f0) vest('plate',0xb4c0d6,0xffffff) vest('scale',0xb03040,0xffc860) vest('robe',0x4a4a9a,0xf0d060)
 local function helm(name,c,p) icon(name,function(s) S.face(s,math.rad(25)) egg(s,0,0,0,5.6,5.4,5.8,c) for d=-1,1,2 do dot(s,5.6,d*2,-.6,ink,3,2,1) end if p then for i=0,3 do ball(s,-1-i,0,5.6-i*.3,1.4,p) end end end) end

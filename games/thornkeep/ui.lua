@@ -42,15 +42,31 @@ local function wrap(s,w)
   return t
 end
 local quads={}
-local function icon(id,x,y,k,a)
-  if F.icon(id,x,y,15*(k or 1),a) then return end
-  if type(id)=='string' then id=R.sprites[id] end
-  if not id then return end
+-- Weapons and shields have a second icon for the large cells of the pack.
+local big=setmetatable({},{__index=function(t,id) t[id]=R.sprites[id..'_big'] or false return t[id] end})
+-- An icon that is near its own size keeps its pixels, so that no line gets lost. dot is the number of pixels for one unit.
+local function crisp(k,dot,large) return k*dot>(large and .7 or .8) and k*dot<(large and 1.25 or 1.1) and 1/dot or k end
+-- item gives the icon the look of its metal and of its marks.
+local function icon(id,x,y,k,a,item)
+  k=k or 1
+  local dot=g.transformPoint(1,0)-g.transformPoint(0,0)
+  local wide=k*15*dot>34
+  local own=item and F.own(item,wide)
+  if own then
+    k=crisp(15*k/own.size,dot,wide)
+    g.setColor(1,1,1,a or 1)
+    g.draw(own.image,floor(x),floor(y),0,k,k,own.x,own.y)
+    return
+  end
+  if F.icon(id,x,y,15*k,a,item) then return end
+  local large=wide and type(id)=='string' and big[id]
+  id=large or type(id)=='string' and R.sprites[id] or id
+  if not id or type(id)=='string' then return end
   local s=R.S[id]
   local q=quads[id]
   if not q then q=g.newQuad(s.u0*A.w,s.v0*A.h,s.w*2,s.h*2,A.w,A.h) quads[id]=q end
-  k=7.5*(k or 1)/max(s.w,s.h)
-  g.setColor(1,1,1,a or 1)
+  k=crisp(7.5*k/max(s.w,s.h),dot,large)
+  F.paint(item,a)
   g.draw(R.image,q,floor(x-s.w*k),floor(y-s.h*k),0,k,k)
 end
 U.icon=icon
@@ -187,7 +203,7 @@ function U.drawWindow(w)
   if w.scroll==1 and list[1] and list[1].head then w.scroll=0 end
   g.setColor(.09,.06,.035,.8) g.rectangle('fill',x+5,top-2,lw,bottom-top+2)
   if #list>0 and not list[w.sel].head then color('78502a') g.rectangle('fill',x+6,top+(w.sel-1-w.scroll)*rh-1,lw-2,rh-1) color(gold) g.rectangle('fill',x+6,top+(w.sel-1-w.scroll)*rh-1,2,rh-1) end
-  for k=1,shown do local r=list[k+w.scroll] if not r then break end if r.icon then icon(r.icon,x+17,top+(k-1)*rh+6) end if r.bar then bar(x+lw-46,top+(k-1)*rh+9,44,1,r.bar,green) end end
+  for k=1,shown do local r=list[k+w.scroll] if not r then break end if r.icon then icon(r.icon,x+17,top+(k-1)*rh+6,1,1,r.item) end if r.bar then bar(x+lw-46,top+(k-1)*rh+9,44,1,r.bar,green) end end
   for k=1,shown do
     local r=list[k+w.scroll]
     if not r then break end
@@ -307,7 +323,9 @@ make.menu=function(tab)
       elseif b=='x' then
         if X.items[r.item.id].kind=='key' then G.say('You keep that.') return end
         for i,q in ipairs(h.pack) do if q==r.item then table.remove(h.pack,i) break end end
-        G.bodies[#G.bodies+1]={body=true,x=h.x+h.fx*.4,y=h.y+h.fy*.4,z=h.z,icon=X.items[r.item.id].icon,t=240,name=G.itemName(r.item),items={r.item},tall=-10,lift=0,small=true} G.weigh() G.sound('equip')
+        -- An item is not a dead body, so no creature can raise it.
+        local look=require'hero'.lying(r.item)
+        G.bodies[#G.bodies+1]={body=true,x=h.x+h.fx*.4,y=h.y+h.fy*.4,z=h.z,fx=h.fx,fy=h.fy,age=0,look=look,icon=not look and X.items[r.item.id].icon or nil,t=240,name=G.itemName(r.item),items={r.item},tall=-10,lift=0,small=true,raised=true} G.weigh() G.sound('equip')
       elseif b=='y' then for _,id in ipairs(M.quickList) do if id==r.item.id then h.quick=id G.say(X.items[id].name..' is ready on '..U.key('y')..'.') G.sound('equip') return end end G.sound('deny') end
     elseif w.tab==2 and r.item and b=='a' then M.unequip(r.slot)
     elseif w.tab==3 and b=='a' then h.mode[r.skill.id]=modes[h.mode[r.skill.id]] G.sound('move')
@@ -413,6 +431,13 @@ make.craft=function(station)
       G.sound('anvil') G.recalc() G.say('You mend your gear.') return
     end
     for _=1,b=='x' and 5 or b=='a' and 1 or 0 do if not M.canMake(r.recipe,metal) then if b=='a' then M.make(r.recipe,metal) end break end M.make(r.recipe,metal) end
+  end
+  -- The icon of a weapon or a shield shows the metal that the player selects.
+  local rows=w.rows
+  w.rows=function(...)
+    local l=rows(...)
+    for _,q in ipairs(l) do local r=q.recipe if r and r.parts[1][1]=='metal' and X.items[r.id].slot then q.item={id=r.id,mat=metal} end end
+    return l
   end
   return w
 end
@@ -828,9 +853,9 @@ local function minimap()
   if not under then icon(skySigns[Sky.sign(G.weather,G.clock)],x-24,y+32,2/3) end
 end
 local function at(e) return (e.x-e.y)*16+R.ox,(e.x+e.y)*8+R.oy-(e.z or 0)-(e.lift or 0) end
-local function slot(x,y,id,key,count,disabled)
+local function slot(x,y,id,key,count,disabled,item)
   F.draw('slot',x,y,25,25)
-  if id then icon(id,x+12.5,y+12.5,1.08,disabled and .45 or 1) end
+  if id then icon(id,x+12.5,y+12.5,1.08,disabled and .45 or 1,item) end
   if count then text(count,x+23,y+15,disabled and red or white,'r') end
   text(key,x,y-4,gold)
 end
@@ -957,7 +982,7 @@ function U.hud()
   local by=U.h-30
   local s=X.spell[h.spell]
   local weapon=X.items[G.weapon().id]
-  slot(U.w-83,by,weapon.icon,U.key('a'),weapon.ammo and G.count('arrow') or nil)
+  slot(U.w-83,by,weapon.icon,U.key('a'),weapon.ammo and G.count('arrow') or nil,nil,G.weapon())
   slot(U.w-56.5,by,s and 'i_s_'..s.id,U.key('x'),s and s.mana,h.mana<(s and s.mana or 0))
   slot(U.w-30,by,X.items[h.quick] and X.items[h.quick].icon,U.key('y'),G.count(h.quick))
   if h.casting then bar(U.w/2-30,U.h-44,60,3,1-h.casting.t/h.casting.total,'c89aff') end

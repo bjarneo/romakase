@@ -117,6 +117,13 @@ local function figure(e,look,now)
   figures=figures+1
   Stage.show(Motion.update(e,look,now,detail),e.hero)
 end
+-- Show the shot s as an arrow that points along its path. It is a body in the air, so it makes no steps. It does not count for the detail of the figures.
+local function showArrow(e,s)
+  if not s.arrow then s.arrow=H.arrow(s) s.light=s.light or s.arrow.light end
+  e.look,e.fx,e.fy,e.body,e.air,e.figure=s.arrow,s.dx,s.dy,true,true,s.figure
+  Stage.show(Motion.update(e,s.arrow,G.time))
+  s.figure=e.figure
+end
 local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
@@ -165,9 +172,15 @@ local function buildScene()
   end
   for _,b in ipairs(G.bodies) do
     if not b.hidden and visible(b) then
+      -- One arrow on the ground is an arrow that missed. The place gives its direction. It is not a dead body, so no creature can raise it.
+      if b.icon=='i_arrows' and b.items[1] and b.items[1].n==1 then
+        local a=(b.x*5+b.y*3)%6.28
+        b.look,b.icon,b.raised,b.fx,b.fy=H.arrow(),nil,true,math.cos(a),math.sin(a)
+      end
       if b.look then
         if b.look==true then b.look=H.fallen(h) end
         figure(b,b.look,G.time)
+        if b.look.light then lamp(b.x,b.y,b.z+3,b.look.light) end
       end
       if b.icon then b.sprite,b.scale=ids[b.icon],.7 elseif b.thing then b.sprite=ids[b.thing] end
       b.ring=focus and focus.body==b and yellow or nil
@@ -176,7 +189,13 @@ local function buildScene()
     end
   end
   for _,f in ipairs(G.falls) do if visible(f) then push(f) end end
-  for _,s in ipairs(G.shots) do s.sprite2=s.sprite local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=s.x,s.y,s.z,ids[s.sprite],1 if s.sprite=='arrow' then e.flip=(s.dx-s.dy)<0 end e.z,e.lift=World.z(s.x,s.y),14 push(e) if s.light then lamp(s.x,s.y,s.z,s.light) end end
+  for _,s in ipairs(G.shots) do
+    local e=temp()
+    e.x,e.y,e.z,e.lift,e.sprite,e.shadow=s.x,s.y,World.z(s.x,s.y),14,ids[s.sprite],1
+    if s.sprite=='arrow' then showArrow(e,s) end
+    push(e)
+    if s.light then lamp(s.x,s.y,s.z,s.light) end
+  end
   for _,b in ipairs(G.boats) do if visible(b) then local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=b.x,b.y,World.z(b.x,b.y)+sin(G.time*2),ids.boat,3 push(e) end end
   for _,z in ipairs(G.zones) do
     local e=temp()
@@ -203,7 +222,11 @@ local function buildScene()
   local day=(am[1]+am[2]+am[3])/3
   scene.lampPower=max(0,min(.95,(.94-day)*1.6))
   local own=(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow
-  if scene.lampPower>0 then lamp(h.x,h.y,h.z+8,own) end
+  if scene.lampPower>0 then
+    lamp(h.x,h.y,h.z+8,own)
+    local blade=not h.shade and not h.boat and H.look(h).light
+    if blade then lamp(h.x+h.fx*.7,h.y+h.fy*.7,h.z+6,blade) end
+  end
   for i=lampCount+1,#scene.lights do scene.lights[i]=nil end
   scene.particles=G.particles
   scene.grey=h.shade and 1 or 0
@@ -600,6 +623,7 @@ function love.draw()
     if h.hp<h.max*.25 and not h.shade then g.setColor(.8,.05,.1,.16+.08*sin(G.time*6)) g.rectangle('fill',0,0,vw,3) g.rectangle('fill',0,vh-3,vw,3) g.rectangle('fill',0,0,3,vh) g.rectangle('fill',vw-3,0,3,vh) end
     if not U.stack[1] or U.stack[1].name~='menu' then U.hud() end
     for _,w in ipairs(U.stack) do if w==U.top() or w.draw==nil then U.drawWindow(w) end end
+    if F.waits() then wake=1 end
     if U.top() and #G.log>0 and G.log[#G.log][2]==G.time and U.top().name~='map' then
       local s=G.log[#G.log][1] local w=min(vw-4,U.width(s)+12)
       U.panel(floor(vw/2-w/2),2,w,16)

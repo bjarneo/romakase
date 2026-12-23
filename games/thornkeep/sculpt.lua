@@ -21,6 +21,7 @@ local function ramp(c)
   end
   r={mix(.19,22,16,32,.44),mix(.42,44,35,54,.26),mix(.69,62,53,74,.12),
      mix(.93,166,131,79,.04),mix(1.13,255,231,169,.09),mix(1.28,255,244,201,.31)}
+  r[7]={(r[3][1]+r[4][1])/2,(r[3][2]+r[4][2])/2,(r[3][3]+r[4][3])/2}
   ramps[c]=r
   return r
 end
@@ -51,6 +52,8 @@ local function shade(s,i,nx,ny,nz,c,glow)
   local level
   if glow then level=d>.55 and 6 or 5
   else level=d<-.32 and 1 or d<.06 and 2 or d<.36 and 3 or d<.73 and 4 or d<.92 and 5 or 6 end
+  -- Polished metal and thin cloth keep their colour in the shadow.
+  if level<4 and s.part and s.sheen then level=7 end
   local shades=ramp(c)
   local t=shades[level]
   -- A narrow reflection breaks up the broad bands on steel and silver.
@@ -253,6 +256,7 @@ function S.paint(s,list,from,to)
     local p=list[i]
     local kind,glow,c=floor(p.a/32),p.a%32>=16,p.r*65536+p.g*256+p.b
     s.part,s.gx,s.gy=p.cx,kind<2 and floor(p.ax) or 0,kind<2 and floor(p.ay) or 0
+    s.sheen=p.a%4>=2
     if kind==0 then capsule(s,p.cx,p.ax,p.ay,p.az,p.bx,p.by,p.bz,p.aw,p.bw,c,glow)
     elseif kind==1 then oval(s,p.cx,p.ax,p.ay,p.az,p.aw,p.bx,p.by,p.bz,p.bw,p.cy,p.cz,p.cw,c,glow)
     elseif kind==2 then facet(s,p.cx,p.ax,p.ay,p.bz,p.az,p.aw,p.bw,p.bx,p.by,p.cy,c,0,glow)

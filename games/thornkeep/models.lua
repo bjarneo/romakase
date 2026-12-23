@@ -21,6 +21,7 @@
 --   stand         1 lets the feet take the stance of a movement, and 0 keeps them in the step.
 local ffi=require 'ffi'
 local Rig=require 'rig'
+local Arms=require 'arms'
 local M={}
 local sin,cos,pi,max,min,abs,floor,sqrt,atan2=math.sin,math.cos,math.pi,math.max,math.min,math.abs,math.floor,math.sqrt,math.atan2
 local TAU=2*pi
@@ -57,58 +58,6 @@ local paws={
 }
 -- The time at which each foot touches the ground: hind left, hind right, front left, front right.
 local beats={[0]={0,.5,.25,.75},{0,.5,.5,1},{0,.13,.44,.57}}
-
--- Weapons start at the hand and point along dx,dy,dz. kit is rig.lua or sculpt.lua.
-local function weapon(kit,s,kind,x,y,z,dx,dy,dz,c,glow)
-  local limb,ball,quad,dot=kit.limb,kit.ball,kit.quad,kit.dot
-  local l=sqrt(dx*dx+dy*dy+dz*dz)
-  dx,dy,dz=dx/l,dy/l,dz/l
-  local function at(d) return x+dx*d,y+dy*d,z+dz*d end
-  local function rod(a,b,r1,r2,col,g)
-    local x1,y1,z1=at(a) local x2,y2,z2=at(b)
-    limb(s,x1,y1,z1,x2,y2,z2,r1,r2,col,g)
-  end
-  c=c or steel
-  if kind=='sword' then
-    rod(-3,2,.85,.85,wood) rod(-3,-2,1,1,gold)
-    rod(2,17,1.13,.32,c,glow)
-    local a,b,d=at(2)
-    limb(s,a-2.4*dz,b-1.5,d+2.4*dx,a+2.4*dz,b+1.5,d-2.4*dx,.8,.8,gold)
-    local u,v,w=at(16)
-    limb(s,a,b+.75,d+.55,u,v+.4,w+.3,.4,.28,0xfff7db,true)
-  elseif kind=='knife' then rod(-1,1,.8,.8,wood) rod(1,8,1.1,.6,c,glow)
-  elseif kind=='mace' then rod(-2,11,.9,.9,wood) local a,b,d=at(12) ball(s,a,b,d,2.9,c,glow) dot(s,a+1,b,d+1,0xffffff)
-  elseif kind=='hammer' then
-    rod(-3,13,.95,.95,wood) local a,b,d=at(13) limb(s,a,b-3.6,d,a,b+3.6,d,2.5,2.5,c,glow)
-  elseif kind=='axe' or kind=='double' then
-    rod(-3,14,.95,.95,wood)
-    local a,b,d=at(11.5)
-    local function edge(r,z) return {a+r*dz+z*dx,b,d-r*dx+z*dz} end
-    for side=kind=='double' and -1 or 1,1,2 do
-      quad(s,edge(-1,1.6),edge(4*side,2.6),edge(5*side,-4),edge(-1,-1.6),c,1,glow)
-      quad(s,edge(4*side,2.6),edge(5*side,2),edge(6*side,-4),edge(5*side,-4),0xd6dada,1.2,true)
-    end
-    ball(s,a,b,d,1.7,c)
-  elseif kind=='spear' then rod(-9,15,.85,.85,wood) rod(15,20,1.7,.4,c,glow)
-  elseif kind=='staff' then
-    rod(-9,12,.95,.95,wood) local a,b,d=at(13.5) ball(s,a,b,d,2.2,c,true)
-  elseif kind=='bow' then
-    local px,py,pz
-    for i=-5,4 do
-      local function q(j) local u=j/5 return x+2.4-u*u*4,y,z+u*9 end
-      px,py,pz=q(i) local a,b,d=q(i+1)
-      limb(s,px,py,pz,a,b,d,.9,.9,c)
-    end
-  elseif kind=='cross' then
-    limb(s,x-2,y,z,x+7,y,z,1.1,1,wood) limb(s,x+6,y,z,x+3.5,y-5,z,.9,.7,c) limb(s,x+6,y,z,x+3.5,y+5,z,.9,.7,c)
-  elseif kind=='pick' then
-    rod(-3,11,.9,.9,wood) local a,b,d=at(11)
-    limb(s,a+dz*5,b,d-dx*5-dz,a,b,d,.6,1.3,c) limb(s,a-dz*5,b,d+dx*5-dz,a,b,d,.6,1.3,c)
-  elseif kind=='rod' then rod(-2,17,.8,.5,wood)
-  elseif kind=='torch' then rod(-2,7,1,1.1,wood) local a,b,d=at(9) ball(s,a,b,d,2.4,0xffa531,true) ball(s,a,b,d+2,1.4,0xffe27a,true)
-  end
-end
-M.weapon=weapon
 
 -- A person -----------------------------------------------------------------------
 -- Nodes for a pair hold the left side first.
@@ -216,10 +165,6 @@ local function buildHuman(s,o)
       end
     end
     s.node=CHEST
-    if o.quiver then
-      limb(s,-4,-2,-T,-4,3,1,1.7,1.9,0x724526)
-      for j=-1,1 do limb(s,-4,3+j,1,-4,5+j,6-j%2,.48,.68,bone) end
-    end
     if o.trim then dot(s,4*w,-.5,-2,o.trim,3,2,3) end
     if o.belt then
       s.node=HIP
@@ -232,6 +177,7 @@ local function buildHuman(s,o)
       end
     end
   end
+  if o.quiver then s.node=CHEST Arms.quiver(s,o,T) end
   if o.apron then
     m.apron=true
     local function top(i) local a,r=(i-3)*pi/10,(3.8+(i+1)%2*.32)*w return {cos(a)*r,sin(a)*r,1.5,HIP} end
@@ -265,38 +211,21 @@ local function buildHuman(s,o)
   local kind=o.weapon
   m.ranged=kind=='bow' or kind=='cross'
   if kind then
-    s.node=TOOL
-    weapon(Rig,s,kind,0,0,0,1,0,0,o.metal or m.ranged and wood or nil,o.glow)
-    if m.ranged then bond(s,NOCK,0,0,0,TOOL,6,0,0,.5,.45,bone) end
-    if kind=='bow' then for d=-1,1,2 do bond(s,TOOL,-1.6,0,d*9,WIRE,0,0,0,.3,.3,bone) end end
+    Arms.arm(s,o)
+    -- A creature takes the length of its streak from the shape of its weapon.
+    if o.tip==true then o.tip=m.held.tip end
   end
   if o.tip then
     -- The streak joins the last places of the blade.
-    local c=o.glow and o.metal or 0xffefcd
+    local c=o.streak or 0xffefcd
+    s.swing=true
     for j=0,7 do
       local a,b,u,v=TRAIL+j*2,TRAIL+j*2+2,1-j/8,1-(j+1)/8
       streak(s,{0,0,0,a,12*u},{0,0,0,b,12*v},{0,0,0,b+1,4*v},c)
       streak(s,{0,0,0,a,12*u},{0,0,0,b+1,4*v},{0,0,0,a+1,4*u},c)
     end
   end
-  s.node=GUARD
-  if o.kite then
-    local function point(u,v,k) return {1.4-u*.32+k,-1+u*.95+k*.32,v} end
-    local function layer(w,h,k,col)
-      quad(s,point(-w,h,k),point(w,h,k),point(w,-2,k),point(-w,-2,k),col)
-      tri(s,point(-w,-2,k),point(w,-2,k),point(0,-h-2,k),col)
-    end
-    layer(5.1,6.3,0,0xd09642) layer(4.45,5.6,.48,o.shield)
-    local function branch(x,y,u,v)
-      local a,b=point(x,y,.85),point(u,v,.85)
-      limb(s,a[1],a[2],a[3],b[1],b[2],b[3],.35,.22,gold)
-    end
-    branch(0,-4,0,3.5)
-    for d=-1,1,2 do branch(0,-1,2.65*d,1.8) branch(0,1,2.2*d,3.4) end
-    for d=-1,1,2 do local p=point(d*3.6,4.6,.7) dot(s,p[1],p[2],p[3],gold,1) end
-  elseif o.shield then
-    egg(s,1.6,.6,0,1.3,4.6,5.4,o.shield) egg(s,2.3,.7,0,1.2,2.6,3.2,o.crest or gold)
-  end
+  if o.shield then Arms.board(s,o) end
   -- Head.
   local hr=(o.head or 1)*(human and 2.78 or 3.35)
   s.node=CHEST
@@ -403,14 +332,18 @@ local function buildHuman(s,o)
   local l={x=2,y=6.6*w,z=14-m.sh}
   if kind=='spear' then r.dx,r.dz=.12,1 elseif kind=='staff' then r.dx,r.dz=.1,1
   elseif kind=='sword' and not ride then r.x,r.y,r.z,r.dx,r.dy,r.dz=3.2,-6*w,14-m.sh,1,.23,-.44
-  elseif kind=='axe' then r.x,r.y,r.dx,r.dz=8,-2,.11,.99 end
+  elseif kind=='axe' then r.x,r.y,r.dx,r.dz=8,-2,.11,.99
+  elseif (kind=='double' or kind=='hammer') and not ride then
+    -- Both hands hold a great weapon across the body.
+    r.x,r.y,r.z,r.dx,r.dy,r.dz,l.y,m.both=6.4,-2.8*w,-8,.2,-.49,.85,-1.2*w,true
+  end
   if o.tusk and kind=='axe' then l.x,l.y,l.z,m.both=7,1,r.z-2,true end
-  if o.shield then l.x,l.z=o.kite and 5.5 or 5,(o.kite and 19 or 18)-m.sh m.guard=true end
+  if o.shield then l.x,l.z=5.4,18.6-m.sh m.guard=true end
   if m.ranged then l.x,l.z=4,14-m.sh end
   m.r,m.l=r,l
   m.armed=kind and not m.ranged
   -- The length of the weapon in front of the hand.
-  m.long=o.tip or ({knife=8,spear=20,sword=17})[kind or ''] or 15
+  m.long=m.held and m.held.tip or 15
   -- Small movements at rest. A rider only looks around. Only an empty hand reaches for the head, and only a long weapon
   -- carries a person who rests. An entry holds the time and the part of it in which the body does not move.
   m.idle={{'look',2.6}}
@@ -466,6 +399,28 @@ local function chop(r,w,wind,hit,follow)
   local q=rest*sqrt(x*x+z*z)+8*wind+11.2*hit+9.8*follow
   local b=rest*atan2(r.dz,r.dx)+2.55*wind-.13*hit-.8*follow
   return q*cos(a),rest*r.y-7*w*wind-2*hit+3*follow,q*sin(a)-.6,cos(b),rest*r.dy-.22*wind+.14*hit+.63*follow,sin(b)
+end
+-- The same for a thrust. The first six numbers are the hand and the tool at rest.
+local function poke(x,y,z,a,b,c,wind,hit,follow)
+  local rest=1-wind-hit-follow
+  return rest*x-3*wind+10.5*hit+7*follow,rest*y-5*wind-1.5*hit-2*follow,rest*z-5*wind-4*hit-5*follow,
+    rest*a+1-rest,rest*b+.2*wind+.06*(hit+follow),rest*c+.12*wind-.08*hit-.15*follow
+end
+-- The path of a thrust is a line, so its streak is a narrow leaf of light around the point. way is the last part of the path.
+-- The third of the nine places lies on the point.
+local function flash(x,y,z,a,b,c,tip,way)
+  local l=1/sqrt(a*a+b*b+c*c)
+  a,b,c=a*l,b*l,c*l
+  for j=0,8 do
+    local q,g=tip+way*(.6-j*.3),sin(pi*(j+.3)/8.6)*way*.38
+    spot(TRAIL+2*j,CHEST,x+a*q,y+b*q,z+c*q+g) spot(TRAIL+2*j+1,CHEST,x+a*q,y+b*q,z+c*q-g)
+  end
+end
+-- The streak of the normal thrust. e and f turn it with the hands, and past holds the last places of the blow.
+local function dart(r,past,e,f,tip)
+  local x,y,z,a,b,c=poke(r.x,r.y,r.z,r.dx,r.dy,r.dz,past[0],past[1],past[2])
+  local way=max(0,x-poke(r.x,r.y,r.z,r.dx,r.dy,r.dz,past[24],past[25],past[26]))
+  flash(x*e+y*f,y*e-x*f,z,a*e+b*f,b*e-a*f,c,tip,way)
 end
 local pleatX,pleatY={},{}
 for i=0,PLEATS-1 do pleatX[i],pleatY[i]=cos(i*TAU/PLEATS),sin(i*TAU/PLEATS) end
@@ -834,6 +789,14 @@ local function arc(x,y,z,W,a,q,Y)
   a,q=a+r*atan2(z+.6,x),q+r*sqrt(x*x+(z+.6)*(z+.6))
   return q*cos(a),Y+r*y,q*sin(a)-.6
 end
+-- Lift a weapon that would go into the ground. x, y and z are its direction, a, b and c the direction up, and least is the lowest slope.
+local function lifted(x,y,z,a,b,c,least)
+  local v=a*x+b*y+c*z
+  if v>=least or least>=.9 then return x,y,z end
+  local k=sqrt((1-least*least)/max(.02,1-v*v))
+  local u=least-v*k
+  return x*k+a*u,y*k+b*u,z*k+c*u
+end
 
 local function moveHuman(s,p)
   local m,o=s.m,s.o
@@ -1047,8 +1010,7 @@ local function moveHuman(s,p)
       local u,v,q=rest*dx+.3*wind+.6*hit+.45*follow,dy,rest*dz+act
       if m.thrust then
         -- Keep the point level as the hand pulls back, then drive it straight ahead.
-        rx,ry,rz=rest*rx-3*wind+10.5*hit+7*follow,rest*ry-5*wind-1.5*hit-2*follow,rest*rz-5*wind-4*hit-5*follow
-        dx,dy,dz=rest*dx+act,rest*dy+.2*wind+.06*(hit+follow),rest*dz+.12*wind-.08*hit-.15*follow
+        rx,ry,rz,dx,dy,dz=poke(rx,ry,rz,dx,dy,dz,wind,hit,follow)
         if o.weapon=='spear' then lx,ly,lz=rest*lx+5*wind+6*hit+5*follow,rest*ly-3*wind-2*hit-2*follow,rest*lz-4*(wind+hit)-5*follow end
       else
         rx,ry,rz,dx,dy,dz=chop(r,w,wind,hit,follow)
@@ -1063,7 +1025,9 @@ local function moveHuman(s,p)
     rx,ry,dx,dy,lx,ly=rx*e+ry*f,ry*e-rx*f,dx*e+dy*f,dy*e-dx*f,lx*e+ly*f,ly*e-lx*f
   end
   if o.reach then lx,rx,lz,rz=lx+o.reach,rx+o.reach,lz+3,rz+3 end
-  if move then
+  -- The direction up on the axes of the chest.
+  local ux,uy,uz
+  if move or m.armed then
     -- The key poses measure the angles from the horizon, and the axes of the chest lean with it.
     local g=1-act
     local L=2*arm*.995
@@ -1077,18 +1041,14 @@ local function moveHuman(s,p)
       dx,dy,dz=cos(e)*cos(b),sin(e),cos(e)*sin(b)
     end
     if m.armed then
-      -- Lift a weapon that would go into the ground. a, b and c are the direction up on the axes of the chest.
       local side=q.side-tilt
-      local a,b,c=-sin(lean),cos(lean)*sin(side),cos(lean)*cos(side)
+      ux,uy,uz=-sin(lean),cos(lean)*sin(side),cos(lean)*cos(side)
       local l,u=1/sqrt(dx*dx+dy*dy+dz*dz),q.pass
       dx,dy,dz=dx*l,dy*l,dz*l
-      local v=a*dx+b*dy+c*dz
-      local least=(.8-sz-a*(rx+(lx-rx)*u)-b*(ry+(ly-ry)*u)-c*(rz+(lz-rz)*u))/(m.long+q.slip)
-      if v<least and least<.9 then
-        local s=sqrt((1-least*least)/max(.02,1-v*v))
-        local u=1-mass
-        dx,dy,dz=dx*u+((dx-v*a)*s+least*a)*mass,dy*u+((dy-v*b)*s+least*b)*mass,dz*u+((dz-v*c)*s+least*c)*mass
-      end
+      local a,b,c=dx,dy,dz
+      dx,dy,dz=lifted(a,b,c,ux,uy,uz,(.8-sz-ux*(rx+(lx-rx)*u)-uy*(ry+(ly-ry)*u)-uz*(rz+(lz-rz)*u))/(m.long+q.slip))
+      -- The second hand stays on the shaft.
+      if act>0 and (m.heavy or m.both) and not m.guard then lx,ly,lz=lx-2*act*(dx-a),ly-2*act*(dy-b),lz-2*act*(dz-c) end
     end
     if q.gw~=0 then local u=q.gw*g local far=q.far/q.gw lx,ly,lz=lx+(rx-far*dx-lx)*u,ly+(ry-far*dy-ly)*u,lz+(rz-far*dz-lz)*u end
   end
@@ -1106,12 +1066,15 @@ local function moveHuman(s,p)
   if m.ranged then
     aim(TOOL,CHEST,lx,ly,lz,cos(turn*act),-sin(turn*act),fall>0 and -.5*fall or 0)
     local pull=min(1,wind*1.4)
-    Z[NOCK]=wind>.2 and 1 or 0
+    -- At the release the string takes the arrow along, until the shot leaves the bow.
+    local loose=hit>0 and wind>0 and follow==0
+    Z[NOCK]=(wind>.2 or loose) and 1 or 0
     spot(NOCK,CHEST,rx,ry+1,rz)
     spot(WIRE,TOOL,-1.6,0,0)
     if pull>0 then
       local e,f=cos(turn*act),sin(turn*act)
       spot(WIRE,CHEST,(lx-1.6*e)*(1-pull)+rx*pull,(ly+1.6*f)*(1-pull)+(ry+1)*pull,lz*(1-pull)+rz*pull)
+      if loose then spot(NOCK,WIRE,0,0,0) end
     end
   elseif m.armed then
     local u=q.pass
@@ -1136,6 +1099,7 @@ local function moveHuman(s,p)
     Z[FLASK]=min(1,abs(q.flask)*1.5)
   end
   if m.guard then joint(GUARD,CHEST,lx,ly,lz,-(twist-q.turn)*.6,-lean*.8,0) end
+  if o.weapon or m.guard then Arms.move(s,p) end
   if o.wings then
     local big=fly and .5 or .1+.1*gait
     local beat=sin(TAU*time)
@@ -1154,12 +1118,14 @@ local function moveHuman(s,p)
   end
   -- The streak comes last, because the places of its past replace the sums of the movement.
   if o.tip then
-    if p.trail>0 and blade then
+    if p.trail>0 and own==0 and m.thrust then dart(r,p.past,cos(turn*act),sin(turn*act),o.tip)
+    elseif p.trail>0 and blade then
       local e,f=cos(turn*act),sin(turn*act)
       local now=q.turn
       -- The hand and the blade of this moment. The streak turns with the hands and starts there.
       local l=(o.tip+q.slip)/sqrt(dx*dx+dy*dy+dz*dz)
       local hx,hy,hz,vx,vy,vz=rx,ry,rz,dx*l,dy*l,dz*l
+      local x0,y0,z0,a0,b0,c0
       for j=0,8 do
         local w1,h1,g1=p.past[j*3],p.past[j*3+1],p.past[j*3+2]
         local x,y,z,a,b,c
@@ -1172,14 +1138,22 @@ local function moveHuman(s,p)
           a,b,c=cos(e1)*cos(b1),sin(e1),cos(e1)*sin(b1)
           e,f=cos(now-q.turn),sin(now-q.turn)
         else x,y,z,a,b,c=chop(r,w,w1,h1,g1) end
-        l=(o.tip+(own>0 and Q.slip or 0))/sqrt(a*a+b*b+c*c)
+        l=1/sqrt(a*a+b*b+c*c)
         x,y,a,b,c=x*e+y*f,y*e-x*f,(a*e+b*f)*l,(b*e-a*f)*l,c*l
-        -- The hand has a limit, and the ground lifts a long weapon. The older places take less of this change.
+        l=o.tip+(own>0 and Q.slip or 0)
+        if ux then a,b,c=lifted(a,b,c,ux,uy,uz,(.8-sz-ux*x-uy*y-uz*z)/l) end
+        a,b,c=a*l,b*l,c*l
+        -- The hand has a limit. The older places take less of this change.
         if j==0 then hx,hy,hz,vx,vy,vz=hx-x,hy-y,hz-z,vx-a,vy-b,vz-c end
         local k=1-j/8
         x,y,z,a,b,c=x+hx*k,y+hy*k,z+hz*k,a+vx*k,b+vy*k,c+vz*k
-        -- The path of a thrust is a line, so its streak is a narrow band behind the point.
-        if move and move.line then spot(TRAIL+2*j,CHEST,x+a,y+b,z+c+.9) spot(TRAIL+2*j+1,CHEST,x+a,y+b,z+c-.9)
+        if move and move.line then
+          -- The light of a thrust needs the first place and the way of the point since the last one.
+          if j==0 then x0,y0,z0,a0,b0,c0=x,y,z,a,b,c
+          elseif j==8 then
+            local tip=sqrt(a0*a0+b0*b0+c0*c0)
+            flash(x0,y0,z0,a0,b0,c0,tip,max(0,((x0+a0-x-a)*a0+(y0+b0-y-b)*b0+(z0+c0-z-c)*c0)/tip))
+          end
         else spot(TRAIL+2*j,CHEST,x+a,y+b,z+c) spot(TRAIL+2*j+1,CHEST,x+a*.45,y+b*.45,z+c*.45) end
       end
     else for j=0,7 do Z[TRAIL+2*j]=0 end end
@@ -1188,6 +1162,7 @@ end
 M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','drink','cheer','whistle','look','shift','scratch','fold'},
   -- Movements for a mount that knows them too: 1 moves it together with the rider, and 2 moves it alone.
   shared={roar=1,leap=1,charge=1,breath=2,stomp=2,kneel=2}}
+M.lying=Arms.lying
 
 -- An animal with four legs --------------------------------------------------------
 -- The four legs follow the order hind left, hind right, front left, front right.
@@ -5085,7 +5060,7 @@ end}
 end
 
 -- The packs add models. They use the same helpers as the models in this file.
-M.kit={Rig=Rig,ROOT=ROOT,TAU=TAU,keys=keys,curve=curve,legs=legs,paws=paws,beats=beats,bend=bend,reachOut=reachOut,chop=chop,topple=topple,weapon=weapon}
+M.kit={Rig=Rig,ROOT=ROOT,TAU=TAU,keys=keys,curve=curve,legs=legs,paws=paws,beats=beats,bend=bend,reachOut=reachOut,chop=chop,topple=topple,Arms=Arms}
 require('more').each('models',M,M.kit)
 
 -- The code of a pose is long and has many branches. The compiler would work on it for whole frames and gain little,

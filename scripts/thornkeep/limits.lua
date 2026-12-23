@@ -7,8 +7,9 @@ local floor,max,min,abs,sqrt,pi=math.floor,math.max,math.min,math.abs,math.sqrt,
 -- A boss is a lord, a creature with the field boss, or a creature of size 5. The hero has one limit on foot and on a mount.
 local GROUP,STRONG,BOSS,HERO=90,140,260,340
 -- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
-local own={noble=174,orc_shaman=166,warden=164,lich=161,adept=157,keeper=146,merchant=145,guard=129,weaver=127,
-  knight=126,healer=120,banker=119,huntress=118,mage=111,bandit=103,ranger=100}
+-- Ten of them have more shapes than before, because arms.lua gave them a new weapon, shield or quiver.
+local own={warden=186,orc_shaman=182,lich=177,noble=174,adept=170,guard=168,knight=159,keeper=146,merchant=145,mage=133,
+  huntress=130,weaver=127,healer=120,banker=119,bandit=116,ranger=110}
 -- Two drakes rarely come together, so they can have more shapes than other strong creatures.
 -- A pack can set a limit for its own looks too. The function limits(kit) in its file of this folder writes kit.limits.hydra=260.
 local agreed={drake=150,frost_drake=150}

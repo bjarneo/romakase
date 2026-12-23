@@ -105,9 +105,12 @@ end
 local function rgb(c) return floor(c/65536),floor(c/256)%256,c%256 end
 -- Two shapes that touch need different numbers, because the ink between them follows the numbers.
 local function nextId(s) s.n=s.n%120+1 return s.n end
+-- glow=true draws a shape in its two brightest shades. glow=R.SHEEN is for polished metal and thin cloth, which get only a little darker in the shadow.
+local SHEEN=2
+R.SHEEN=SHEEN
 local function put(list,id,c,kind,glow,...)
   local r,g,b=rgb(c)
-  list[#list+1]={id=id,r=r,g=g,b=b,a=kind*32+(glow and 16 or 0),...}
+  list[#list+1]={id=id,r=r,g=g,b=b,a=kind*32+(glow==SHEEN and SHEEN or glow and 16 or 0),...}
 end
 -- A tapered capsule between two nodes.
 function R.bond(s,n1,ax,ay,az,n2,bx,by,bz,r1,r2,c,glow)

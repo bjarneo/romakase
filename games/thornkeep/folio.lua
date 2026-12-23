@@ -1,24 +1,21 @@
 -- Interface art uses two pixels per world pixel. The last two fields place a layer on the paper doll.
-local X,H,G=require 'data',require 'hero',require 'game'
+local X,H,G,Arms=require 'data',require 'hero',require 'game',require 'arms'
+local ffi=require 'ffi'
 local g=love.graphics
 local floor,max,min=math.floor,math.max,math.min
 local F={}
 local art={
   panel={1,1,366,391}, satchel={369,1,460,342},
-  spear={831,1,69,227,23,24}, staff={902,1,57,224,34,27},
   cloak={1,394,154,187,0,40}, plate={157,394,116,187,43,44},
   leather={275,394,116,187,43,44}, studded={393,394,116,187,43,44},
   chainmail={511,394,116,187,43,44}, ringmail={629,394,116,187,43,44},
   drakescale={747,394,116,187,43,44}, shirt={865,394,116,187,43,44},
-  bow={1,583,42,165,20,67}, compass={45,583,132,148}, skirt={179,583,104,116,48,119},
-  mace={285,583,48,114,47,64}, hammer={335,583,56,113,47,65},
-  axe={393,583,38,112,45,66}, double={433,583,63,112,45,66}, cross={498,583,103,104,23,83},
-  stone={603,583,160,100}, kite={765,583,54,97,135,79}, sword={821,583,119,96,36,135},
-  scroll={1,750,405,78}, status={408,750,204,78}, knife={614,750,65,67,41,132},
-  hood={681,750,64,63,72,0}, i_heal={747,750,41,60}, i_sword={790,750,58,60},
+  compass={45,583,132,148}, skirt={179,583,104,116,48,119}, stone={603,583,160,100},
+  scroll={1,750,405,78}, status={408,750,204,78},
+  hood={681,750,64,63,72,0}, i_heal={747,750,41,60},
   i_s_spark={850,750,37,60}, i_mana={889,750,41,60}, i_cure={932,750,41,60},
   i_vigor={975,750,41,60}, i_swift={1,830,41,60}, i_night={44,830,41,60},
-  i_poison={87,830,41,60}, buckler={130,830,50,59,122,98}, i_tome={182,830,60,57},
+  i_poison={87,830,41,60}, i_tome={182,830,60,57},
   i_gold={244,830,60,53}, helm={306,830,46,52,83,0}, greathelm={354,830,45,52,85,1},
   drakehelm={401,830,46,52,83,0}, i_bandage={449,830,60,51}, slot={511,830,50,50},
   face={563,830,39,49,88,3}, boots={604,830,88,48,65,216}, long={694,830,42,47,75,12},
@@ -53,9 +50,18 @@ function F.load(ui)
   end
 end
 
-local function draw(name,x,y,w,h,a)
+local function tint(item)
+  local m=item and X.metal[item.mat]
+  return m and m.tint
+end
+-- Set the colour for a picture of an item. Its metal gives the tint.
+function F.paint(item,a)
+  local t=tint(item)
+  if t then g.setColor(t[1]/255,t[2]/255,t[3]/255,a or 1) else g.setColor(1,1,1,a or 1) end
+end
+local function draw(name,x,y,w,h,a,item)
   local s=art[name]
-  g.setColor(1,1,1,a or 1)
+  F.paint(item,a)
   g.draw(image,s.quad,x,y,0,w and w/s[3] or 1,h and h/s[4] or 1)
 end
 F.draw=draw
@@ -103,9 +109,80 @@ local function label(s,x,y,c,f,align,limit,k)
 end
 F.label=label
 
-local function tint(item)
-  local m=item and X.metal[item.mat]
-  return m and m.tint
+-- A number for the marks that change the look: how many, fire and cold.
+local function sign(item)
+  local n,m=0,item.marks
+  if m then for _ in pairs(m) do n=n+1 end n=min(3,n)+(m.fire and 4 or 0)+(m.cold and 8 or 0) end
+  return n
+end
+-- Make a texture of a surface.
+local function texture(s,filter)
+  local q=g.newImage(love.image.newImageData(s.w,s.h,'rgba8',ffi.string(s.px,s.w*s.h*4)))
+  q:setFilter(filter,filter)
+  return q
+end
+-- A weapon or a shield of a special metal or with marks gets an icon of its own from its model, so that it burns or freezes in the pack.
+-- seen finds the icon of an item, and own finds it by its name, because a list makes its items again and again.
+local weak={__mode='k'}
+local seen,own,made=setmetatable({},weak),{},0
+-- One frame makes new icons for 4 ms at most, so a full pack opens at once. The other items show their plain icon until a later frame.
+local spent,late=0,false
+-- End the frame. Return true when icons are still absent.
+function F.waits() local l=late spent,late=0,false return l end
+function F.own(item,large)
+  local d=X.items[item.id]
+  local slot=d and d.slot
+  if slot~='weapon' and slot~='shield' then return end
+  local mat,marks=item.mat or 'iron',sign(item)
+  if marks==0 and mat=='iron' then return end
+  local p=seen[item]
+  if not p or p.mat~=mat or p.marks~=marks or p.large~=large then
+    local id=item.id..' '..mat..' '..marks..(large and ' big' or '')
+    p=own[id]
+    if not p then
+      if spent>.004 then late=true return end
+      local start=love.timer.getTime()
+      -- Forget all icons at once. The memory of a picture that is still on the screen stays until the next frames.
+      if made>=120 then seen,own,made=setmetatable({},weak),{},0 end
+      local o,size=H.options({style={},gear={[slot]=item}},nil,true),large and 48 or 32
+      local name=slot=='shield' and Arms.guard(o.board).name or Arms.find(o.weapon,o.shape).name
+      local k,x,y=Arms.scale(slot,name,size)
+      local s=Arms.picture(slot,name,o,k,size+20,size+20)
+      p={mat=mat,marks=marks,large=large,size=size,x=s.ox+x,y=s.oy+y,image=texture(s,'nearest')}
+      own[id],made=p,made+1
+      spent=spent+love.timer.getTime()-start
+    end
+    seen[item]=p
+  end
+  return p
+end
+-- The painted figure holds the true weapon and shield. Each is a picture of its model, and other gear needs a new one.
+-- A row holds the turn and the tilt of a weapon in the hand, for a style or for one shape. Other weapons stand upright.
+local holds={sword={-39,20},knife={-39,20},bow={180,20},cross={52,62},war_flail={140,20}}
+local held={}
+local function arm(h,slot)
+  local item=h.gear[slot]
+  if not item then return end
+  local marks=sign(item)
+  local p=held[slot]
+  if not p or p.item~=item or p.mat~=item.mat or p.marks~=marks then
+    if p then p.image:release() end
+    local d,o,k,s=X.items[item.id],H.options(h,nil,true),5
+    local slide=0
+    o.venom,o.mist=nil,nil
+    if slot=='shield' then s=Arms.picture('shield',Arms.guard(o.board).name,o,k,200,200,-20,12)
+    else
+      local w=Arms.find(d.style,o.shape)
+      local v=holds[w.name] or holds[w.style]
+      s=Arms.picture('weapon',w.name,o,k,210,210,v and v[1] or 84,v and v[2] or 20,true)
+      -- A long shaft slides down in the hand, so that its point stays inside the frame.
+      if not v then slide=max(0,floor(w.tip*5.1-127)) end
+    end
+    p={item=item,mat=item.mat,marks=marks,ox=s.ox,oy=s.oy-slide,image=texture(s,'linear')}
+    held[slot]=p
+  end
+  g.setColor(1,1,1)
+  if slot=='shield' then g.draw(p.image,161,128,0,1.14,1.14,p.ox,p.oy) else g.draw(p.image,60,153,0,1.24,1.24,p.ox,p.oy) end
 end
 -- The portrait and the equipment screen use the same set of layers.
 function F.doll(h,x,y,k,portrait)
@@ -144,8 +221,7 @@ function F.doll(h,x,y,k,portrait)
     if head then layer(head,head~='cap' and shirt) end
   end
   if e.charm then layer('charm') end
-  if e.shield then layer(e.shield.id,tint(e.shield)) end
-  if e.weapon then layer(X.items[e.weapon.id].style,tint(e.weapon)) end
+  arm(h,'shield') arm(h,'weapon')
   if portrait then g.setScissor()
   else
     layer('glove')
@@ -154,15 +230,13 @@ function F.doll(h,x,y,k,portrait)
   g.pop()
 end
 
-local equipment={i_kite='kite',i_shield='buckler',i_helm='helm',i_dragonhelm='drakehelm',i_great='greathelm',i_cap='cap',i_knife='knife',i_cloak='cloak'}
-local weapons={i_hammer='hammer',i_mace='mace',i_double='double',i_axe='axe',i_cross='cross',i_bow='bow'}
-function F.icon(id,x,y,size,alpha)
-  -- The small atlas icons keep a wider handle and bowstring at handheld sizes.
-  local name=equipment[id] or size>=40 and weapons[id] or id
+local equipment={i_helm='helm',i_dragonhelm='drakehelm',i_great='greathelm',i_cap='cap',i_cloak='cloak'}
+function F.icon(id,x,y,size,alpha,item)
+  local name=equipment[id] or id
   local s=art[name]
   if not s then return false end
   local k=size/max(s[3],s[4])
-  draw(name,floor(x-s[3]*k/2),floor(y-s[4]*k/2),s[3]*k,s[4]*k,alpha)
+  draw(name,floor(x-s[3]*k/2),floor(y-s[4]*k/2),s[3]*k,s[4]*k,alpha,item)
   return true
 end
 
@@ -208,8 +282,8 @@ local function pack(w,list,h,x,y,width,height)
       local n=coins and h.gold or r.item.n
       local cx=floor(x+pw*.5+((k-1)%cols-(cols-1)/2)*cw)
       local cy=floor(y+ph*.53+(floor((k-1)/cols)-(rows-1)/2)*ch)
-      if not coins and i==w.sel then bracket(cx,cy,floor(size*.67)) end
-      U.icon(id,cx,cy,size/15)
+      if not coins and i==w.sel then bracket(cx,cy,floor(min(cw,ch)*.44)) end
+      U.icon(id,cx,cy,size/15,1,not coins and r.item or nil)
       if coins or n>1 then label(n,cx+size*.52,cy+size*.38,cream,nil,'r',cw-4) end
     end
   end
@@ -232,7 +306,7 @@ local function rows(w,list,x,y,width,height)
     end
     local tx=x+20
     if r.icon then
-      U.icon(r.icon,tx+9,cy,1.6)
+      U.icon(r.icon,tx+9,cy,2,1,r.item)
       tx=tx+32
     end
     local rw=r.right and F.font:getWidth(r.right)+10 or 0

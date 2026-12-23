@@ -96,6 +96,7 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 
 - `cast.lua` lists the figures and their colours.
 - `models.lua` gives each kind of figure its shapes and joints.
+- `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons, the icons and the painted figure in the menu use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.
 - `motion.lua` turns the state of a creature into a pose.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
 

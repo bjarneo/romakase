@@ -108,6 +108,8 @@ void effect() {
   float d=dot(n,vec3(-0.46,-0.62,0.64));
   float k=glow ? (d>0.55 ? 6.0 : 5.0) : d<-0.32 ? 1.0 : d<0.06 ? 2.0 : d<0.36 ? 3.0 : d<0.73 ? 4.0 : d<0.92 ? 5.0 : 6.0;
   vec3 c=tone(T.rgb,k);
+  // Polished metal and thin cloth keep their colour in the shadow.
+  if (k<4.0 && mod(T.a,4.0)>1.0) c=T.rgb*0.75+vec3(7.04,5.8,6.02);
   // A narrow reflection breaks up the broad bands on steel and silver.
   if (!glow && c.b>c.r && T.g*0.8928+5.24>113.0) {
     float h=n.z*0.92-n.x*0.29-n.y*0.31;
