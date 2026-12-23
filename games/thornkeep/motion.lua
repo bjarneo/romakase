@@ -3,6 +3,8 @@
 local ffi=require 'ffi'
 -- contact is the part of the hero's swing before the blow. wind is the same for the swing of a creature.
 local M={contact=.22,flash=.13,wind=.42,recovery=.18}
+-- The number of forms of a blow for each kind of weapon. The other ones and the fists have three.
+M.forms={double=2,hammer=2,staff=2,spear=2,bow=1,cross=1}
 local floor,min,max,abs,exp,sqrt,sin,atan2,pi=math.floor,math.min,math.max,math.abs,math.exp,math.sqrt,math.sin,math.atan2,math.pi
 local TAU=2*pi
 local TILE=16*sqrt(2)      -- The length of one tile on the ground, in pixels.
@@ -46,8 +48,7 @@ local function action(e)
     local at=e.casting.total
     return e.casting.t,at,min(.16,at*.5),.06,.22,true
   end
-  if e.swingT then
-    if e.swingAt<=0 then return end
+  if e.swingT and e.swingAt>0 then
     local at=e.swingT*M.contact
     return e.swingAt,at,at*.45,at*.55,max(.06,min(.25,e.swingT-at-HOLD-SWEEP))
   end
@@ -108,7 +109,7 @@ require('more').each('motion',M)
 -- Movements ----------------------------------------------------------------------
 -- A movement has a name, such as roar, and a weight. The weight rises at the start and falls at the end,
 -- so each movement begins and ends in the normal pose. G.act starts one, and e.hold keeps one.
-local RISE,SINK,HELD=.1,.15,.2
+local RISE,SINK,HELD=.1,.15,.3
 local function movement(a,e,look,dt)
   local name,t,len
   if not e.body then
@@ -118,8 +119,8 @@ local function movement(a,e,look,dt)
   -- A movement of the rules ends a small movement, so the plan gets the moment of its blow.
   if n then a.idle,a.still=nil,0 end
   if not n and look.idle then
-    -- A figure at rest makes a small movement from time to time.
-    if a.pace>0 or a.t or a.air>0 or e.body or e.target or e.wind then a.idle,a.still=nil,0
+    -- A figure at rest makes a small movement from time to time, but not while it works, hides or watches a foe.
+    if a.pace>0 or a.t or a.air>0 or a.low>0 or e.body or e.target or e.wind or (e.flash or 0)>0 or e.gather or e.fishing or e.bandage or e.boat then a.idle,a.still=nil,0
     else
       a.still=a.still+dt
       if a.idle and a.still>=a.idle[2] then a.idle,a.still=nil,0
@@ -130,17 +131,24 @@ local function movement(a,e,look,dt)
       if a.idle then n,t,len=look.acts[a.idle[1]],a.still,a.idle[2] end
     end
   end
+  -- The rules can start a movement without the moment of its blow. Such a movement has a time of its own for the blow.
+  local free=not a.idle and not (t and e.poseAt)
+  local again=(free or a.free) and t and t/len<a.u-.1
   -- A figure that comes into view in a pose that stays shows this pose at once.
   if n and not t and dt==0 and a.k<=0 then a.act,a.k=n,1 end
   -- A movement can start in the pose that it follows, such as wake after sleep. Its weight stays.
-  if n and n~=a.act and a.act and look.joins and look.joins[look.acts[n]]==look.acts[a.act] then a.act,a.u=n,0 end
+  if n and n~=a.act and a.act and look.joins and look.joins[look.acts[n]]==look.acts[a.act] then a.act,a.u,again=n,0,nil end
   local held=look.held or HELD
-  if n~=a.act then
-    -- The last movement fades before the next one shows. A body with its own time for a pose leaves the pose as slowly.
+  if n~=a.act or again then
+    -- The last movement fades before the next one shows, also when the same movement starts again.
+    -- A body with its own time for a pose leaves the pose as slowly.
     a.k=a.k-dt*(n and 16 or a.kept and look.held and not e.body and 1/held or 8)
-    if a.k<=0 then a.act,a.k,a.u=n,0,0 end
+    if a.k<=0 then a.act,a.k,a.u,again=n,0,0,nil end
   end
-  if n and n==a.act then
+  -- The feet of a wide stance need a moment to come into the step, and to leave it.
+  a.stand=max(0,min(1,a.stand+(a.pace>0 and -9 or 9)*dt))
+  if n and n==a.act and not again then
+    a.free=free
     -- A plan can tell a movement with an end from a pose that stays, because only the pose reaches 1.
     a.u,a.kept=t and min(.99,t/len) or 1,not t
     a.k=max(0,min(1,a.k+dt/(t and RISE or held),t and (len-t)/SINK or 1))
@@ -155,9 +163,9 @@ local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
 local function fresh(e,now)
   -- Figures that appear together must not move together.
   seed=(seed+.618034)%1
-  return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,
-    turn=0,k=0,u=0,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,
-    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0}}
+  return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,form=1,
+    turn=0,k=0,u=0,stand=1,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,
+    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1}}
 end
 local function near(v,n) return floor(v*n+.5) end
 -- Bring the state of a figure to the time now and write its pose. detail is the number of pictures in one stride.
@@ -244,10 +252,13 @@ function M.update(e,look,now,detail)
   -- Follow the rules up to the blow. After the blow the movement runs on by itself.
   local left,at,up,cut,rest,cast=action(e)
   if left then
-    if not a.live or at-left<(a.t or 0) then
-      -- The last action can still be on its way back. Its pose fades while the new action starts.
+    if not a.live or at~=a.at or at-left<(a.t or 0) then
+      -- The last action can still be on its way back, or it hid the start of the new one. The last pose fades from this moment.
       a.w0,a.h0,a.f0,a.s0=a.wind,a.hit,a.follow,a.spell
       a.fade=a.wind+a.hit+a.follow>0 and min(.1,up) or 0
+      a.from=max(0,at-left-dt)
+      -- The hero has more than one form of a blow. The form stays until the arm is back.
+      a.form=e.swingT and e.swingAt>0 and e.form or 1
     end
     a.t,a.at,a.up,a.cut,a.rest,a.cast,a.live=at-left,at,up,cut,rest,cast or false,true
   elseif a.t then
@@ -263,7 +274,7 @@ function M.update(e,look,now,detail)
   if a.t and not (e.body or roll>0) then
     local w,h,f=blow(a.t,a.at,a.up,a.cut,a.rest)
     local s=a.cast and 1 or 0
-    local k=a.t<a.fade and 1-a.t/a.fade or 0
+    local k=a.t-a.from<a.fade and 1-(a.t-a.from)/a.fade or 0
     k=k*k*(3-2*k)
     a.wind,a.hit,a.follow,a.spell=w+(a.w0-w)*k,h+(a.h0-h)*k,f+(a.f0-f)*k,s+(a.s0-s)*k
   else
@@ -303,6 +314,7 @@ function M.update(e,look,now,detail)
   p.step,p.pace,p.run,p.time=step/192,pace/12,run/8,time/16
   p.fall,p.low,p.fly,p.cast,p.roll,p.trail=fall/24,crouch/6,fly and true or false,a.spell,roll,0
   p.act,p.u,p.k,p.air,p.glide,p.bank,p.turn=nil,0,0,0,0,0,round*pi/6
+  p.hop,p.form,p.free,p.stand=0,1,a.free,a.stand
   -- An animal does not sneak, so the direction of its steps takes that place in the key.
   if look.tread then crouch,p.low=round+3,0 end
   if look.anger then
@@ -319,12 +331,20 @@ function M.update(e,look,now,detail)
     -- The key has no room for all numbers at once, so a movement takes the places of numbers that it does not need.
     -- Its progress takes the place of the slow clock, and its weight takes the place of the fall.
     if pace==0 then step=time*3 else p.time=0 end
-    time,fall=near(a.u,63),near(a.k,30)
+    if a.idle then
+      -- A small movement at rest takes 15 pictures in one second, also for the hero. The body does not move between
+      -- the parts 3 and 4 of the entry, so that time needs no picture.
+      local i,u=a.idle,a.u
+      if i[3] and u>i[3] and u<i[4] then u=i[3] end
+      local c=floor(i[2]*15)
+      time,fall=near(near(u,c)/c,63),near(a.k,3)*10
+    else time,fall=near(a.u,63),near(a.k,30) moves=true end
     p.act,p.u,p.k=look.acts[a.act],time/63,fall/30
     run=near(a.run,2)
     p.run=run/2
     run=17+(a.act-1)*5+run
-    moves=true
+    -- hop is 0 on the ground and 1 from the height of 12 pixels. It takes the place of the bent knees.
+    if e.hop then crouch=near(min(1,e.hop/12),7) p.low,p.hop=0,crouch/7 end
   end
   if a.air>0 then
     pace,crouch=near(a.glide,12),near(a.bank*3,1)+3
@@ -334,7 +354,7 @@ function M.update(e,look,now,detail)
   end
   if hero and (a.t or w+h+f>0 or roll>0 or moves) then
     -- Every picture of an action by the hero is exact.
-    p.wind,p.hit,p.follow=a.wind,a.hit,a.follow
+    p.wind,p.hit,p.follow,p.form=a.wind,a.hit,a.follow,a.form
     if a.t and not a.cast and a.t>a.at-a.cut and a.t<a.at+HOLD+SWEEP then
       p.trail=1
       for j=0,8 do p.past[j*3],p.past[j*3+1],p.past[j*3+2]=blow(max(a.at-a.cut,a.t-j*.008),a.at,a.up,a.cut,a.rest) end

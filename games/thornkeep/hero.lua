@@ -6,7 +6,7 @@ H.hairs={0x2a1a1a,0x5a3a22,0xa8562c,0xd9a34a,0xe8e8f0,0x7a2430,0x3a5a7a}
 H.shirts={0x9a6a3c,0x4a6a8a,0x5a8a4a,0x9a3a4a,0x7a4a8a,0x4a4a54,0xd8d0c0}
 H.cuts={'Short','Long','Bald','Short, beard','Long, beard'}
 local metals={copper=0xd98a4e,iron=0xb9c4d6,silver=0xe8f0ff,ember=0xff8a4a,frost=0x8ae0ff}
-local tips={sword=17,mace=14,hammer=15,axe=14,double=14,staff=15}
+local tips={sword=17,mace=14,hammer=15,axe=14,double=14,staff=15,spear=20,knife=8}
 -- fallen describes the body that the hero leaves behind. mount is the number of the mount.
 function H.options(h,mount,fallen)
   local st=h.style

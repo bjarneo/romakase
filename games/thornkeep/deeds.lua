@@ -261,6 +261,7 @@ function A.altar()
   local h=hero()
   if h.shade then G.revive(.6) return end
   if (h.prayed or -999)>G.time-90 then G.say('The altar is quiet.') return end
+  G.act(h,'kneel',1.7)
   h.prayed=G.time h.hp=min(h.max,h.hp+h.max*.4) h.poison,h.poisonT=nil,0 G.burst(h.x,h.y,h.z+14,18,255,240,170,2) G.sound('heal') G.say('A calm warmth fills you.','ffda48')
 end
 function A.enter(f) G.enter(f.tx,f.ty) end
@@ -370,7 +371,7 @@ function M.use(it)
     if (h.potionT or 0)>G.time then return deny('You must wait before the next potion.') end
     local p=d.potion
     if p=='heal' then if h.hp>=h.max then return deny('You have no wounds.') end G.heal(45+h.skills.alchemy*.3) elseif p=='mana' then h.mana=min(h.maxMana,h.mana+40+h.skills.alchemy*.3) elseif p=='cure' then h.poison,h.poisonT=nil,0 elseif p=='vigor' then h.stam=h.maxStam elseif p=='swift' then h.swift=40 elseif p=='night' then h.night=240 elseif p=='venom' then h.venom=12 end
-    h.potionT=G.time+4 G.take(it.id,1) G.sound('drink') return true
+    h.potionT=G.time+4 G.take(it.id,1) G.act(h,'drink',1.1) G.sound('drink') return true
   elseif d.food then
     if (h.foodT or 0)>G.time then return deny('You are full for now.') end
     h.foodT=G.time+3 h.fed=min(160,(h.fed or 0)+d.food) G.heal(d.food*.35) h.stam=min(h.maxStam,h.stam+d.food*.5)

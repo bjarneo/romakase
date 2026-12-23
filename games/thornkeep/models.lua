@@ -10,6 +10,11 @@
 --   turn          The direction of the steps of an animal. 0 is ahead, and pi/2 is a turn to the right on the spot.
 --   anger         1 for a dragon with a foe, which holds its wings half open.
 --   at            The part of a movement at which its blow lands, from 0 to 1. A movement without a blow has 1.
+--   act, u, k     The name of a movement, its progress from 0 to 1 and its weight.
+--   form          The form of the hero's blow. 1 is the normal blow.
+--   hop           The height of a jump, from 0 to 1. 1 is 12 pixels or more.
+--   free          The rules gave no moment for the blow of a movement, so its curve sets the moment.
+--   stand         1 lets the feet take the stance of a movement, and 0 keeps them in the step.
 local ffi=require 'ffi'
 local Rig=require 'rig'
 local M={}
@@ -107,7 +112,20 @@ local HIP,GUT,CHEST,HEAD=1,2,3,4
 local THIGH,SHIN,FOOT,ARM,FORE,HAND=6,8,10,12,14,16
 local TOOL,GUARD,NOCK,WIRE,WING,TAIL=18,19,20,21,22,26
 local HEM,FOLD,FLAP,TRAIL,LAP=30,64,100,110,130
+local JAW,MOUTH,ROCK,FLASK=140,141,142,143
 local PLEATS=16
+-- The open mouth of a roar, the stone of a throw and the flask of a drink. All people share this record, so no look counts these 5 shapes.
+local spare=Rig.record({build=function(s)
+  s.node=MOUTH egg(s,0,0,0,1,1,1,0x4a1018)
+  s.node=ROCK egg(s,0,0,0,1.15,1.05,1,0x8c867a) egg(s,.25,.2,.45,.8,.75,.7,0xa8a294)
+  s.node=FLASK egg(s,0,0,0,1.5,1.5,1.7,0xb83a4a) limb(s,0,0,1.6,0,0,3,.62,.72,0xd8e6ea)
+end},{})
+-- Write the shapes of one body. m.more tells that a shared shape shows.
+local function trace(s,out,n)
+  n=Rig.trace(s,out,n)
+  if s.spare and s.m.more then n=Rig.trace(s.spare,out,n) end
+  return n
+end
 -- The options select the skin, the clothes, the armour and what the hands hold.
 local function buildHuman(s,o)
   local m=s.m
@@ -281,7 +299,7 @@ local function buildHuman(s,o)
   egg(s,0,0,1.6,2.6,2.8,2.1,o.cloak or shirt)
   local function face(y)
     egg(s,0,y,0,hr*.95,hr*.92,hr*1.06,o.skull or skin)
-    if o.tusk then egg(s,hr*.5,y,-1.6,hr*.79,hr*.82,hr*.63,skin) end
+    if o.tusk then s.node=JAW egg(s,hr*.5,y,-1.6,hr*.79,hr*.82,hr*.63,skin) s.node=HEAD end
     if o.snout then egg(s,hr*.8,y,-1.2,hr*.55,hr*.55,hr*.42,o.snout) end
     for d=-1,1,2 do
       if o.bones or o.sockets then dot(s,hr,y+d*hr*.42,.3,ink,2,2,2) dot(s,hr,y+d*hr*.42,.1,o.eye or 0xff5a3c,3)
@@ -295,8 +313,10 @@ local function buildHuman(s,o)
       if o.tusk then
         limb(s,hr*.83,y+d*hr*.2,1,hr*.62,y+d*hr*.79,1.55,.65,.44,skin)
         dot(s,hr*1.2,y+d*.9,-1.4,ink,1.2,2)
+        s.node=JAW
         limb(s,hr*.99,y+d*2,-2.6,hr*1.24,y,-2.7,.23,.34,0x371f1a)
         limb(s,hr,y+d*2.3,-2.4,hr*1.38,y+d*2.6,-.2,.89,.42,bone)
+        s.node=HEAD
         dot(s,hr*.8,y+d*2.5,.3,ink,2,2,1)
         dot(s,hr*.87,y+d*2.4,.3,o.eye or gold,3)
       end
@@ -318,6 +338,17 @@ local function buildHuman(s,o)
   end
   s.node=HEAD
   if o.twin then face(-4.4) face(4.4) else face(0) end
+  -- The place and the size of the open mouth. The second head has a mouth of its own.
+  m.jaw=o.tusk or o.bones
+  m.mouth=o.tusk and {hr*.8,-1.9,1.1,hr*.62,1.3} or {hr*(o.beard and 1.02 or .86),-1.5,.55,.95,1.1}
+  if o.twin then m.twin=4.4 s.node=MOUTH egg(s,0,-8.8/m.mouth[4],0,1,1,1,0x4a1018) end
+  s.spare=spare
+  if o.bones then
+    s.node=JAW
+    egg(s,hr*.5,0,-hr*.86,hr*.52,hr*.55,hr*.3,skin)
+    dot(s,hr*.98,-.6,-hr*.66,ink,1,2,1)
+  end
+  s.node=HEAD
   local h=o.helm
   local hc=o.helmc or steel
   if h=='hood' then
@@ -374,6 +405,16 @@ local function buildHuman(s,o)
   if m.ranged then l.x,l.z=4,14-m.sh end
   m.r,m.l=r,l
   m.armed=kind and not m.ranged
+  -- The length of the weapon in front of the hand.
+  m.long=o.tip or ({knife=8,spear=20,sword=17})[kind or ''] or 15
+  -- Small movements at rest. A rider only looks around. Only an empty hand reaches for the head, and only a long weapon
+  -- carries a person who rests. An entry holds the time and the part of it in which the body does not move.
+  m.idle={{'look',2.6}}
+  if not ride then
+    m.idle[2]={'shift',3.2,.2,.8}
+    if not kind and not o.bones and h~='helm' and h~='great' and h~='crown' then m.idle[3]={'scratch',2.2} end
+    if not m.ranged and kind~='knife' and not o.bones then m.idle[#m.idle+1]={'fold',4.4,.16,.84} end
+  end
   m.thrust=kind=='spear' or kind=='knife' or not kind
   m.heavy=kind=='double' or kind=='hammer' or kind=='staff'
 end
@@ -388,14 +429,23 @@ local function bend(hx,hz,ax,az,a,b,side)
   local h=sqrt(max(0,a*a-u*u))*side
   return hx+(dx*u-dz*h)/d,hz+(dz*u+dx*h)/d,ax,az
 end
--- Place one arm on the chest. The elbow points back, outward and down.
-local function reachOut(i,d,sy,x,y,z,a)
+-- Keep a hand inside the reach of its arm.
+local function within(x,y,z,sy,L)
+  local a,b,c=x,y-sy,z+.6
+  local d=sqrt(a*a+b*b+c*c)
+  if d<=L then return x,y,z end
+  d=L/d
+  return a*d,sy+b*d,c*d-.6
+end
+-- Place one arm on the chest. The elbow points back, outward and down. up from 0 to 1 lifts it to the side.
+local function reachOut(i,d,sy,x,y,z,a,up)
   local vx,vy,vz=x,y-sy,z+.6
   local D=max(.1,sqrt(vx*vx+vy*vy+vz*vz))
   local reach=2*a*.995
   if D>reach then vx,vy,vz=vx*reach/D,vy*reach/D,vz*reach/D D=reach end
   local ux,uy,uz=vx/D,vy/D,vz/D
-  local px,py,pz=-.8,d*.5,-.4
+  up=up or 0
+  local px,py,pz=-.8+.9*up,d*(.5+.6*up),-.4+.5*up
   local k=px*ux+py*uy+pz*uz
   px,py,pz=px-k*ux,py-k*uy,pz-k*uz
   k=sqrt(max(0,a*a-D*D/4))/max(.05,sqrt(px*px+py*py+pz*pz))
@@ -416,11 +466,390 @@ end
 local pleatX,pleatY={},{}
 for i=0,PLEATS-1 do pleatX[i],pleatY[i]=cos(i*TAU/PLEATS),sin(i*TAU/PLEATS) end
 
+-- Movements of a person --------------------------------------------------------------
+-- A movement has up to four key poses, and its curve gives the weight of each one. A movement with a blow has one pose
+-- for the rise, one for the blow, one for the end of the swing, and one that shakes. A pose holds changes of the normal pose:
+--   hip fore left     the pelvis: up, forward and to the left, in pixels. yaw turns it to the left.
+--   lean turn side    the chest: forward, to the left, and the left side up
+--   nod gaze cock     the head: down, to the left, and the left side up
+--   r l={a,q,y,up}    the hands. a is the angle above the horizon, seen from the side. It is above 1.57 behind the head.
+--                     q is the reach, and 1 is a straight arm. y is the place to the left, and 1 is the left shoulder.
+--                     up lifts the elbow.
+--   tool={b,e,o}      the weapon: its angle above the horizon, its turn to the left and the roll of its edge
+--   slip              the shaft moves forward through the hand, so its end does not hit the body.
+--   grip              the left hand holds the weapon this far behind the right hand.
+--   fl fr={x,y,p,z}   the feet: forward, outward, toes down, up. A foot that changes its place makes a step.
+--   jaw wing          the mouth and the wings. 1 is wide open.
+--   stone flask       what the hands hold: a stone and a flask. A minus sign stands for the left hand.
+--   pass bare         the weapon goes to the left hand, or it is gone after a throw.
+local gesture,variant,total,Q,still
+do
+local sums={'hip','fore','left','yaw','lean','turn','side','nod','gaze','cock','rw','ra','rq','ry','ru','lw','la','lq','ly','lu','tw','tb','te','to','gw','far','jaw','wing','pass','stone','flask','bare','slip'}
+Q,still={},{}
+for _,c in ipairs(sums) do Q[c],still[c]=0,0 end
+for i=0,9 do Q[i],still[i]=0,0 end
+local function pose(m,t)
+  local k,arm,wide=m.leg,2*m.arm,5.3*m.w
+  local c={n=0}
+  local function put(name,v) if v and v~=0 then c[c.n+1],c[c.n+2]=name,v c.n=c.n+2 end end
+  for _,q in ipairs{'yaw','lean','turn','side','nod','gaze','cock','jaw','wing','pass','stone','flask','bare','slip'} do put(q,t[q]) end
+  for _,q in ipairs{'hip','fore','left'} do put(q,(t[q] or 0)*k) end
+  for q,h in pairs{r=t.r or false,l=t.l or false} do
+    if h then put(q..'w',h.w or 1) put(q..'a',h[1]) put(q..'q',h[2]*arm) put(q..'y',h[3]*wide) put(q..'u',h[4]) end
+  end
+  local h=t.tool
+  if h then put('tw',1) put('tb',h[1]) put('te',h[2]) put('to',h[3]) end
+  if t.grip then put('gw',1) put('far',t.grip) end
+  for i,f in ipairs{t.fl or false,t.fr or false} do
+    if f then
+      local x,y=(f[1] or 0)*k,(f[2] or 0)*k
+      i=i*5-5
+      put(i,x) put(i+1,y) put(i+2,(f[4] or 0)*k) put(i+3,f[3]) put(i+4,x*x+y*y)
+    end
+  end
+  return c
+end
+local function add(c,w) for i=1,c.n,2 do local q=c[i] Q[q]=Q[q]+c[i+1]*w end end
+-- Sum up the key poses for the weights of one moment. With more, the last sums stay and the new ones go on top.
+function total(f,a,b,c,d,more)
+  if not more then
+    for i=1,#sums do Q[sums[i]]=0 end
+    for i=0,9 do Q[i]=0 end
+  end
+  if a~=0 and f[1] then add(f[1],a) end
+  if b~=0 and f[2] then add(f[2],b) end
+  if c~=0 and f[3] then add(f[3],c) end
+  if d and d~=0 and f[4] then add(f[4],d) end
+  return Q
+end
+
+-- Curves. They turn the part u of the time into the weights of the key poses.
+local function ease(u) return u<=0 and 0 or u>=1 and 1 or u*u*(3-2*u) end
+-- Rise from a to b and fall from c to d.
+local function hump(u,a,b,c,d) return ease((u-a)/(b-a))*(1-ease((u-c)/(d-c))) end
+local function stroke(u,p,f)
+  local w,h,g=p.wind,p.hit,p.follow
+  -- The rules gave no time for the blow.
+  if p.free or w+h+g==0 then w=hump(u,0,.35,.5,.6) h=u<.6 and ease((u-.5)/.1) or 1-ease((u-.63)/.1) g=hump(u,.63,.73,.73,1) end
+  return w,h,g,f.fast and sin(u*f.fast)*g*g or 0
+end
+
+-- Swap the left side and the right side of a pose.
+local function mirror(t)
+  local o={}
+  for q,v in pairs(t) do o[q]=v end
+  local function hand(h) return h and {h[1],h[2],-h[3],h[4],w=h.w} end
+  o.r,o.l,o.fl,o.fr=hand(t.l),hand(t.r),t.fr,t.fl
+  for _,q in ipairs{'left','yaw','turn','side','gaze','cock'} do o[q]=t[q] and -t[q] end
+  if t.tool then o.tool={t.tool[1],-(t.tool[2] or 0),-(t.tool[3] or 0)} end
+  return o
+end
+local plans={}
+local function twoHands(m,o) return (m.heavy or m.both or o.weapon=='spear') and not m.guard end
+-- A spear and a staff reach far behind the hand.
+local function shaft(o) return o.weapon=='spear' or o.weapon=='staff' end
+function plans.flinch(m,o,pose)
+  return {curve=function(u) return 1.2-.35*u,ease((u-.35)/.4) end,
+    pose{hip=-1.6,fore=-2.2,lean=-.42,turn=.25,side=.08,nod=-.3,r={-1.9,.85,-2.3},l={.95,.75,.45,.6},fl={-3.5,.6},fr={0,0,-.25},jaw=.6},
+    pose{lean=.14,nod=.45}}
+end
+-- A large body shakes more after a blow, and the loose bones of a skeleton rattle.
+local function large(m,o) return o.tusk or m.size>1.15 end
+function plans.roar(m,o,pose)
+  return {curve=function(u) return hump(u,0,.12,.14,.26),ease((u-.13)/.13),0,u>.2 and sin(u*88)*ease((u-.2)/.1) or 0 end,
+    pose{hip=-3.2,lean=.4,nod=.35,r={-.9,.62,-.4},l={-.9,.62,.4},tool={shaft(o) and 1.35 or .2,0}},
+    pose{hip=-1.2,fore=1.4,lean=-.34,nod=-.45,r={-.7,.6,-3,.2},l={-.7,.6,3,.2},tool={.9,-.5},fl={-1,2},fr={1,2},jaw=1,wing=1},nil,
+    o.bones and pose{side=.11,lean=.05,cock=.16,turn=.1,fore=.6,jaw=-.5} or pose{side=.05,lean=.025,cock=.06,fore=.3}}
+end
+function plans.heavy(m,o,pose)
+  local two,big,slip=twoHands(m,o),large(m,o),shaft(o) and 5 or nil
+  -- A long shaft and a wide blade stay higher at the end, so they do not go into the ground.
+  local slope=(slip or o.weapon=='axe' or o.weapon=='double') and -.3 or -.5
+  return {own=true,curve=stroke,fast=big and 48 or 70,
+    pose{hip=1.8,fore=-.6,lean=-.3,turn=-.12,nod=-.1,r={2.05,.95,-.35,.8},l=m.guard and {-.1,.6,.9} or not two and {2.05,.9,.35,.8} or nil,tool={3.55,0},grip=two and 3 or nil,fl={-.5,.3,.75},fr={.5,.3,.75},wing=.9},
+    pose{hip=-3.4,fore=2.4,lean=.72,turn=.1,nod=-.2,r={-.42,.97,-.2},l=m.guard and {-1.9,.7,2.2} or not two and {-.42,.95,.3} or nil,tool={-.72,0},slip=slip,grip=two and 3 or nil,fl={-3.6,.5,.5},fr={5.5,.3},jaw=.8,wing=-.7},
+    pose{hip=-4.4,fore=2.8,lean=.86,turn=.12,nod=-.25,r={-.85,.95,-.15},l=m.guard and {-2,.7,2.2} or not two and {-.85,.95,.3} or nil,tool={slope,0},slip=slip,grip=two and 3 or nil,fl={-3.6,.5,.5},fr={5.5,.3},wing=-.4},
+    pose{hip=big and 1 or .5,lean=big and -.09 or -.05}}
+end
+function plans.sweep(m,o,pose)
+  local two,slip=twoHands(m,o),shaft(o) and 5 or nil
+  local grip=two and 3 or nil
+  if not m.armed then
+    -- Both arms swing wide, from one side to the other.
+    return {own=true,curve=stroke,fast=60,
+      pose{hip=-1.8,lean=.1,turn=-1.2,yaw=-.65,r={-.9,.25,-3.2,.2},l={-.25,.8,-.9,.3},fl={3,0},fr={-3,.5,.2}},
+      pose{hip=-3,lean=.26,r={-.3,.98,-1.2,.2},l={-.3,.9,1.7,.2},fl={.5,.5},fr={.5,.5},jaw=.6},
+      pose{hip=-2.4,lean=.15,turn=1.25,yaw=.65,r={-.25,.85,.9,.3},l={-.9,.25,3.2,.2},fl={-2.5,.5,.2},fr={3.5,0}}}
+  end
+  return {own=true,curve=stroke,fast=60,
+    pose{hip=-1.8,lean=.1,turn=-1.2,yaw=-.65,r={-.6,.8,-1,.3},l=not two and {-.6,.8,-.1} or nil,tool={-.15,-.85,1.5},slip=slip,grip=grip,fl={3,0},fr={-3,.5,.2}},
+    pose{hip=-3,lean=.22,r={-.45,.97,-.4},l=not two and {-1,.8,1.7} or nil,tool={-.15,0,1.5},slip=slip,grip=grip,fl={.5,.5},fr={.5,.5},jaw=.6},
+    pose{hip=-2.4,lean=.15,turn=1.25,yaw=.65,r={-.6,.85,.4},l=not two and {-1.7,.7,2.2} or nil,tool={-.1,.95,1.5},slip=slip,grip=grip,fl={-2.5,.5,.2},fr={3.5,0}}}
+end
+function plans.stomp(m,o,pose)
+  local big=large(m,o)
+  return {own=true,curve=stroke,fast=big and 48 or 70,
+    pose{hip=.6,left=2,lean=-.22,side=-.17,r={0,.8,-2.2,.45},l={0,.8,2.2,.45},tool={1.1,-.4},fr=m.robe and {2.8,-1.1,-.3,7.5} or {4,1.2,-.35,10}},
+    pose{hip=-3.2,lean=.34,nod=-.1,r={-1.5,.9,-2.3},l={-1.5,.9,2.3},tool={.6,-.5},fl={-1.5,.5},fr={4.5,.3},jaw=.8},
+    pose{hip=-2.6,lean=.3,r={-1.4,.9,-2.2},l={-1.4,.9,2.2},tool={.6,-.5},fl={-1.5,.5},fr={4.5,.3}},
+    pose{hip=big and 1.2 or .7,lean=big and -.08 or -.05}}
+end
+function plans.throw(m,o,pose)
+  local kind=o.weapon
+  local spear=kind=='spear' or kind=='knife'
+  if not kind then
+    -- A large stone in both hands.
+    return {own=true,curve=stroke,two=true,size=4.2,
+      pose{hip=-1,fore=-1.5,lean=-.4,nod=.05,r={2.1,.88,-.62,.9},l={2.1,.88,.62,.9},fl={2.2,.3},fr={-2.5,.4,.2},stone=1},
+      pose{hip=-1.6,fore=2,lean=.35,nod=-.1,r={.6,.98,-.62,.4},l={.6,.98,.62,.4},fl={3,.3},fr={-3,.4,.6},jaw=.6},
+      pose{hip=-2.4,fore=2.4,lean=.55,nod=-.1,r={-.7,.95,-.7},l={-.7,.95,.7},fl={3,.3},fr={-3,.4,.6}}}
+  end
+  -- A spear or a knife leaves the hand at the blow. The others throw a stone with the free hand.
+  local right=spear or m.ranged or m.guard
+  local side=right and pose or function(t) return pose(mirror(t)) end
+  local stone=not spear and (right and 1 or -1) or nil
+  local pass=right and not spear and m.guard and 1 or nil
+  local function tool(b) return spear and {b,0} or pass and {1.3,.3} or nil end
+  -- A stone is a little larger than the fist. A spear is gone from the blow on, and the next one is in the hand when the arm is back.
+  return {own=true,size=1.1+1.9*(o.bones and .6 or 1)*(o.arm or 1),
+    curve=function(u,p,f) local w,h,g=stroke(u,p,f) return w,h,g,spear and (w>0 and ease((h-.85)/.15) or ease((h+g-.08)/.2)) or 0 end,
+    side{hip=-.8,fore=-2,lean=-.34,turn=-.75,yaw=-.3,r={2.5,.62,-1.5,.9},l={.25,.92,.9},tool=tool(.12),fl={3.2,.2},fr={-2.8,.3,.2},stone=stone,pass=pass},
+    side{hip=-1,fore=1.5,lean=.25,turn=.25,r={.55,1,-.8},l={-1.2,.7,1.7},tool=tool(.1),fl={3.2,.2},fr={-2.8,.3,.5},jaw=.6,pass=pass},
+    side{hip=-2,fore=2.2,lean=.5,turn=.6,yaw=.2,r={-1,.92,.5},l={-2,.7,1.9},tool=tool(-.4),fl={3.2,.2},fr={-2.8,.3,.7},pass=pass},
+    spear and pose{bare=1} or nil}
+end
+function plans.raise(m,o,pose)
+  local function curve(u,p) return 1,p.hit+p.follow end
+  if m.ranged or m.guard or o.tusk or o.weapon=='staff' or o.weapon=='spear' or not o.weapon then
+    -- The right hand with the weapon, or the empty right hand.
+    return {own=true,curve=curve,
+      pose{hip=.3,lean=-.12,nod=-.22,side=.1,r={1.5,.98,-1.1,.6},l={-1.2,.8,1.5},tool=m.armed and {1.5,0} or nil,jaw=.4},
+      pose{hip=.5,lean=-.06,nod=-.1,jaw=.4}}
+  end
+  return {own=true,curve=curve,
+    pose{hip=.3,lean=-.12,nod=-.22,side=-.1,l={1.5,.98,1.1,.6},jaw=.4},
+    pose{hip=.5,lean=-.06,nod=-.1,jaw=.4}}
+end
+function plans.leap(m,o,pose)
+  local two=twoHands(m,o)
+  local grip=two and 3 or nil
+  return {own=true,curve=function(u,p,f) local w,h,g=stroke(u,p,f) local up=p.hop or 0 return w*(1-up),h+g,w*up,g end,fast=50,air=true,
+    pose{hip=-5.4,lean=.55,nod=-.35,r={-2.1,.85,-1.5},l=not two and {-2.1,.85,1.5} or nil,tool={2.95,0},grip=grip,fl={-.5},fr={.5},wing=-.5},
+    pose{hip=(m.thigh+1.9-m.hip)/m.leg,fore=.5,lean=.62,nod=-.3,r={-.7,.9,-.4},l=m.guard and {-1.5,.8,2} or not two and {-1.3,.9,1.8} or nil,tool={-.45,0},slip=shaft(o) and 5 or nil,grip=grip,fl={6,.3},fr={-6.5,0,1.35}},
+    pose{lean=.15,nod=.1,r={1.75,.95,-.5,.7},l=m.guard and {0,.6,1} or not two and {1.2,.9,1.8,.5} or nil,tool={2.6,0},grip=grip,fl={-2,-1.3,.9,4.5},fr={-3.4,-1.3,.9,4},wing=1.1},
+    pose{hip=.4,lean=.04}}
+end
+-- A pose that stays has the weight 1. As a movement with an end, the body goes down slowly and gets up again.
+local function stay(u) return u<1 and hump(u,0,.25,.72,.96) or 1 end
+function plans.kneel(m,o,pose)
+  local kind=o.weapon
+  local long=kind=='spear' or kind=='staff'
+  return {curve=stay,
+    pose{hip=(m.thigh+1.9-m.hip)/m.leg,lean=.12,nod=.35,fl={5.5,.3},fr={-6,0,1.35},
+      r=m.armed and (long and {-.75,.62,-1.4} or {-.1,.62,-.5}) or {-1.1,.8,-1},tool=long and {1.55,0} or {-1.5,0},l={-.75,.85,.9}}}
+end
+function plans.sit(m,o,pose)
+  return {curve=stay,
+    pose{hip=(3.8-m.hip)/m.leg,fore=-2,lean=.1,nod=.05,fl={8,.4,-.1},fr={10,1,-.1},r={-1.1,.85,-1.3},l=m.ranged and {-.1,.7,1.1} or {-.6,.8,1},tool={.1,.6},wing=.5}}
+end
+-- Return the function that builds a pose for the free hand, the sign of that hand, and the weight of a change of hands.
+-- near is the reach from the shoulder to the mouth.
+local function free(m,o,pose)
+  local near=6.4/(2*m.arm)
+  if o.weapon and not m.ranged and not m.guard then return function(t) return pose(mirror(t)) end,-1,nil,near end
+  return pose,1,m.guard and m.armed and 1 or nil,near
+end
+function plans.drink(m,o,pose)
+  local side,sign,pass,near=free(m,o,pose)
+  local tool=pass and {1.3,.3} or nil
+  return {curve=function(u) local a=hump(u,.2,.36,.74,.88) return 1-a,a,a*sin(u*44) end,
+    side{r={-.45,.62,-.35},nod=.12,flask=sign,pass=pass,tool=tool},
+    side{lean=-.14,nod=-.46,r={.5,near*1.06,-.2,.7},flask=sign,pass=pass,tool=tool},
+    side{nod=.03,r={w=0,.03,0,0}}}
+end
+function plans.cheer(m,o,pose)
+  return {curve=function(u) local b=.5-.5*cos(u*TAU*3) return 1-b,b end,
+    pose{hip=-1.4,lean=-.05,nod=-.15,r={.9,.75,-1.5,.6},l={.9,.75,1.5,.6},tool={1.4,-.2},jaw=.5},
+    pose{hip=1.4,lean=-.16,nod=-.35,r={1.45,.98,-1.3,.8},l={1.45,.98,1.3,.8},tool={1.5,-.1},fl={0,0,.6},fr={0,0,.6},jaw=1}}
+end
+function plans.whistle(m,o,pose)
+  local side,_,pass,near=free(m,o,pose)
+  return {curve=function(u) return 1,hump(u,.3,.42,.72,.86) end,
+    side{r={.72,near,-.14,.6},nod=.05,pass=pass,tool=pass and {1.3,.3} or nil},
+    side{lean=-.1,nod=-.24,hip=.3,fore=.6}}
+end
+function plans.cast(m,o,pose)
+  -- Both arms rise and draw a circle, then they push the spell forward. A staff stays upright in the hand.
+  local staff=m.armed and (o.weapon=='staff' or o.weapon=='spear')
+  local tool=m.armed and {1.45,0} or nil
+  return {own=true,curve=function(u,p,f) local w,h,g=stroke(u,p,f) return w,h,g,w*sin(u*26) end,
+    pose{hip=.4,lean=-.16,nod=-.18,r={1.15,.92,staff and -1.3 or -1.6,.5},l={1.15,.92,1.6,.5},tool=tool,wing=.6},
+    pose{hip=-1.8,fore=1.6,lean=.2,nod=-.05,r={.12,.95,-.7},l={.12,.95,.5},tool=tool,fl={-1.4,.3},fr={2,.3},jaw=.7,wing=.3},
+    pose{hip=-1.2,fore=1,lean=.12,r={-.1,.85,-.8},l={-.1,.85,.6},tool=tool,fl={-1.4,.3},fr={2,.3}},
+    pose{r={w=0,.14,0,.22},l={w=0,-.14,0,.22}}}
+end
+function plans.breath(m,o,pose)
+  -- The head goes back, then it stays forward with an open mouth until the end.
+  local tool=m.armed and {.35,-.6} or nil
+  return {own=true,curve=function(u,p,f) local w,h,g=stroke(u,p,f) return w,sqrt(max(0,h+g)),0,sin(u*90)*(h+g) end,
+    pose{hip=-.8,fore=-1.4,lean=-.3,nod=-.25,r={-1.5,.8,-1.8},l={-1.5,.8,1.8},tool=tool,fl={-1.5,.6},fr={1,.6}},
+    pose{hip=-2.6,fore=2.4,lean=.5,nod=-.3,r={-1.8,.85,-2.1},l={-1.8,.85,2.1},tool=tool,fl={-2,.8},fr={2.6,.8},jaw=1,wing=.5},nil,
+    pose{side=.02,nod=.03}}
+end
+function plans.charge(m,o,pose)
+  -- The head and one shoulder go first. The legs run on below.
+  return {curve=function() return 1 end,
+    pose{hip=-1.6,fore=.8,lean=.5,turn=.3,nod=.1,wing=-.5,r=m.armed and {-.9,.6,-1.3} or {-1.7,.7,-1.4},l=m.guard and {-.1,.62,.4} or {-.5,.62,.5,.3},tool=m.thrust and {.05,-.2} or m.armed and {2.4,0} or nil}}
+end
+function plans.look(m,o,pose)
+  return {curve=function(u) return hump(u,.04,.18,.38,.52),hump(u,.5,.64,.82,.96) end,
+    pose{gaze=.75,turn=.12,left=.4},
+    pose{gaze=-.75,turn=-.12,left=-.4}}
+end
+function plans.shift(m,o,pose)
+  return {curve=function(u) return hump(u,0,.2,.8,1) end,
+    pose{hip=-.5,left=1.5,side=-.07,cock=.05,fr={1.2,.6,.3}}}
+end
+function plans.scratch(m,o,pose)
+  local side,_,pass=free(m,o,pose)
+  return {curve=function(u) local a=hump(u,0,.18,.84,1) return a,a*sin(u*70) end,
+    side{r={1.9,.72,-.5,.9},nod=.22,cock=-.14,lean=.04,pass=pass,tool=pass and {1.3,.3} or nil},
+    side{r={w=0,.12,.02,.12},nod=.03}}
+end
+function plans.fold(m,o,pose)
+  if m.armed and o.weapon~='knife' then
+    -- An armed person rests on the weapon. The point or the end of the shaft stands on the ground before the feet.
+    if shaft(o) then
+      local slip=11.3-m.sh+1.6*m.arm*sin(.72)
+      return {curve=function(u) return hump(u,0,.16,.84,1) end,
+        pose{r={-.72,.8,-.62},tool={1.5,.02},slip=slip,grip=not m.guard and -3.6 or nil,hip=-.4,left=-1.4,side=.07,lean=.05}}
+    end
+    local z=m.long+1.4-m.sh
+    local a,q=atan2(z,5.4),min(.97,sqrt(z*z+29)/(2*m.arm))
+    return {curve=function(u) return hump(u,0,.16,.84,1) end,
+      pose{r={a,q,-.12},tool={-1.5,.05},grip=not m.guard and -1.7 or nil,lean=.07,nod=.05,fl={0,.5},fr={0,.5}}}
+  end
+  return {curve=function(u) return hump(u,0,.16,.84,1) end,
+    pose{r={-.62,.44,.75,.5},l={-.5,.66,-.72,.4},lean=-.05,left=.6}}
+end
+
+-- The other forms of a blow. The numbers of the poses are the same as for the movements. The normal blow is the first form.
+local function edge(u,p) return p.wind,p.hit,p.follow end
+function plans.back(m,o,pose)
+  -- From the left hip up to the right side.
+  return {own=true,curve=edge,
+    pose{hip=-1.2,fore=-.8,lean=.08,turn=.6,yaw=.2,r={-.75,.62,.55,.2},l={-1.6,.75,1.9},tool={-.15,1.7,-1.4},fl={-1.6},fr={1.6}},
+    pose{hip=-1.8,fore=2.6,lean=.2,r={-.12,.97,-.4},l={-1.9,.7,2.1},tool={0,.05,-1.4},fl={-2.9},fr={2.9}},
+    pose{hip=-1.2,fore=1.5,lean=.08,turn=-.65,yaw=-.25,r={.12,.8,-2.2},l={-1.2,.8,1.7},tool={.2,-1.1,-1.4},fl={-1.6},fr={1.6}}}
+end
+function plans.thrust(m,o,pose)
+  return {own=true,line=true,curve=edge,
+    pose{hip=-1.4,fore=-1.8,lean=-.06,turn=-.55,yaw=-.25,r={-2.4,.55,-1.5},l={-.2,.8,.8},tool={.02,.5},fl={-1.6},fr={.6}},
+    pose{hip=-3,fore=4.5,lean=.3,turn=.4,yaw=.1,r={-.02,1,-.45},l={-1.8,.8,1.7},tool={-.02,-.35},fl={-3,.2,.4},fr={6,.2}},
+    pose{hip=-2.6,fore=3.4,lean=.26,turn=.25,r={-.12,.88,-.6},l={-1.7,.8,1.6},tool={-.1,-.2},fl={-3,.2,.4},fr={6,.2}}}
+end
+function plans.high(m,o,pose)
+  return {own=true,curve=edge,
+    pose{hip=1.3,fore=-1.2,lean=-.22,turn=-.2,nod=-.08,r={2.15,.95,-.5,.7},l={-.1,.7,1},tool={3.3,0},fl={-1,0,.5},fr={1,0,.5}},
+    pose{hip=-2.6,fore=3,lean=.42,turn=.2,r={-.3,.97,-.4},l={-1.8,.75,1.9},tool={-.3,.05},fl={-3,.2,.3},fr={4,.2}},
+    pose{hip=-3.2,fore=2.8,lean=.52,turn=.3,r={-1,.94,0},l={-1.9,.75,2},tool={-.95,.2},fl={-3,.2,.3},fr={4,.2}}}
+end
+function plans.wide(m,o,pose)
+  local slip=shaft(o) and 4 or nil
+  return {own=true,curve=edge,
+    pose{hip=-1.8,lean=.1,turn=1,yaw=.45,r={-.62,.8,.6,.2},tool={-.1,1.1,-1.5},slip=slip,grip=3,fl={-2},fr={2}},
+    pose{hip=-2.4,fore=2,lean=.22,r={-.4,.97,-.3},tool={-.06,0,-1.5},slip=slip,grip=3,fl={-2.6,.2},fr={2.6,.2}},
+    pose{hip=-1.8,fore=.8,lean=.1,turn=-1.05,yaw=-.45,r={-.5,.85,-.7,.2},tool={.1,-1,-1.5},slip=slip,grip=3,fl={-1.6},fr={1.6}}}
+end
+function plans.slash(m,o,pose)
+  local grip=not m.guard and -5 or nil
+  return {own=true,curve=edge,
+    pose{hip=-1.8,lean=.1,turn=-1,yaw=-.45,r={-1.1,.7,-1.3},tool={-.1,-1,1.4},slip=4,grip=grip,fl={2},fr={-2}},
+    pose{hip=-2.4,fore=2,lean=.22,r={-.7,.8,-.9},tool={-.1,.05,1.4},slip=4,grip=grip,fl={-1,.2},fr={2.6,.2}},
+    pose{hip=-1.8,fore=.8,lean=.1,turn=1,yaw=.45,r={-.8,.75,-.6},tool={.05,1,1.4},slip=4,grip=grip,fl={-1.6},fr={1.6}}}
+end
+function plans.stab(m,o,pose)
+  return {own=true,curve=edge,
+    pose{hip=1,fore=-1,lean=-.16,turn=-.3,r={1.9,.85,-.7,.7},l={-.2,.7,.9},tool={-.5,.1},fl={-1.4,0,.3},fr={1.4,0,.3}},
+    pose{hip=-2.2,fore=3,lean=.34,turn=.3,r={-.2,.96,-.35},l={-1.7,.75,1.8},tool={-1,.05},fl={-2.6,.2},fr={3.6,.2}},
+    pose{hip=-2.6,fore=2.6,lean=.4,turn=.35,r={-.8,.9,-.1},l={-1.7,.75,1.8},tool={-1.2,.05},fl={-2.6,.2},fr={3.6,.2}}}
+end
+function plans.left(m,o,pose)
+  return {own=true,curve=edge,
+    pose{hip=-1,fore=-1,turn=.45,r={-.1,.5,-.5},l={-2.1,.6,1.3},fl={-1},fr={1}},
+    pose{hip=-1.6,fore=3,lean=.2,turn=-.5,r={-.1,.45,-.6},l={.02,1,.35},fl={2.6,.1},fr={-1.6,.1,.3}},
+    pose{hip=-1.4,fore=2,lean=.16,turn=-.35,r={-.1,.5,-.6},l={-.2,.75,.5},fl={2.6,.1},fr={-1.6,.1,.3}}}
+end
+function plans.hook(m,o,pose)
+  return {own=true,curve=edge,
+    pose{hip=-3.2,fore=-.6,lean=.28,turn=-.55,r={-2,.75,-1.3},l={0,.5,.5},fl={-1.2},fr={1.4}},
+    pose{hip=.4,fore=3,lean=0,turn=.35,r={.45,.82,-.2},l={-.4,.5,.9},fl={-2,.1,.4},fr={2.4,.1,.2}},
+    pose{hip=.8,fore=2.4,lean=-.1,turn=.5,r={1.05,.9,0},l={-.6,.6,1},fl={-2,.1,.4},fr={2.4,.1,.4}}}
+end
+-- The forms that follow the normal blow, for each kind of weapon. A new kind strikes like an axe until it has a row of its own.
+local forms={sword={'back','thrust'},axe={'back','high'},mace={'back','high'},knife={'back','stab'},double={'wide'},hammer={'wide'},staff={'wide'},spear={'slash'},none={'left','hook'}}
+
+-- A rider strikes over the neck of the mount and beside its head. He bends less, and his hands stay high.
+local above={heavy=true,sweep=true,leap=true,back=true,thrust=true,high=true,wide=true,slash=true,stab=true}
+-- The blade cuts in these movements, so it leaves a streak.
+local cuts={heavy=true,sweep=true,leap=true}
+local function mounted(t)
+  local function high(a) return a<0 and a>-1.5 and a*.35 or a end
+  if (t.lean or 0)>0 then t.lean=t.lean*.5 end
+  for _,q in ipairs{'r','l','tool'} do if t[q] then t[q][1]=high(t[q][1]) end end
+  t.turn=(t.turn or 0)-.22
+  return t
+end
+local function plan(s,name)
+  local m=s.m
+  m.moves=m.moves or {}
+  local f=plans[name](m,s.o,function(t) return pose(m,s.o.mount and above[name] and mounted(t) or t) end)
+  f.blade=cuts[name] or f.curve==edge
+  m.moves[name]=f
+  return f
+end
+-- Return the sums of the movement of a pose. k is its weight.
+function gesture(s,p,k)
+  local name=p.act
+  local f=s.m.moves and s.m.moves[name] or plan(s,name)
+  local a,b,c,d=f.curve(p.u,p,f)
+  return total(f,a*k,(b or 0)*k,(c or 0)*k,(d or 0)*k),f
+end
+-- Return the sums of the second or the third form of a blow, or nil for the normal blow. more adds them to a movement.
+function variant(s,p,more)
+  local t=forms[s.o.weapon or 'none'] or s.m.armed and forms.axe
+  local name=t and t[p.form-1]
+  if not name then return end
+  local f=s.m.moves and s.m.moves[name] or plan(s,name)
+  return total(f,p.wind,p.hit,p.follow,0,more),f
+end
+end
+-- Move a hand on an arc from its normal place to the place of a key pose.
+local function arc(x,y,z,W,a,q,Y)
+  local r=1-W
+  a,q=a+r*atan2(z+.6,x),q+r*sqrt(x*x+(z+.6)*(z+.6))
+  return q*cos(a),Y+r*y,q*sin(a)-.6
+end
+
 local function moveHuman(s,p)
   local m,o=s.m,s.o
   local w,scale,T=m.w,m.leg,m.sh-m.hip
   local t,run,time=p.step,min(1,p.run),p.time
   local wind,hit,follow=p.wind,p.hit,p.follow
+  -- q holds the changes of the movement, and mass is their weight. blade tells whether the blade cuts.
+  local q,move,own,mass,blade=still,nil,0,0,not m.thrust
+  local other=(p.form or 1)>1 and wind+hit+follow>0
+  if p.act then
+    -- A flinch gives way to a blow of the hero.
+    q,move=gesture(s,p,other and p.k*max(0,1-wind-hit-follow) or p.k)
+    own,mass=move.own and p.k or 0,p.k
+    if own>0 then blade=move.blade and not p.free end
+  end
+  if other and own==0 then
+    local a,b=variant(s,p,move)
+    if b then q,move,own,mass,blade=a,b,1,max(mass,min(1,wind+hit+follow)),b.blade end
+  end
+  if own>0 then wind,hit,follow=wind*(1-own),hit*(1-own),follow*(1-own) end
   local act=wind+hit+follow
   local rest=1-act
   local low,fall,ride,fly=p.low,p.fall,p.ride,p.fly
@@ -429,8 +858,8 @@ local function moveHuman(s,p)
   -- A roll turns the body around the centre of the ball that it makes.
   if tuck>0 then joint(ROOT,ROOT,5*tuck,0,11.5-2*tuck,0,TAU*p.roll,0) spot(ROOT,ROOT,-6*tuck,0,-11.5) end
   local gait=(ride or fly) and 0 or p.pace*(1-tuck)*(1-fall)
-  local c,q=cos(TAU*t),sin(TAU*t)
-  local swing=c*gait
+  local cycle=sin(TAU*t)
+  local swing=cos(TAU*t)*gait
   local breath=sin(TAU*time)*(1-gait)*(1-fall)
   local beat=2*TAU*t
   -- The body is lowest while one leg carries the weight of a runner, and highest there for a walker.
@@ -438,18 +867,32 @@ local function moveHuman(s,p)
   local hip=m.hip+bob-(.7*wind+1.1*hit+1.5*follow)*(1-.5*gait)-3.2*low-.25*(1-gait)-5*tuck
   local lean=(.03+.17*run)*gait+.34*low-.1*wind+.2*hit+.26*follow+1.2*tuck+(ride and .2*p.pace*run or 0)
   local fx=(o.lean or 0)-(1.6*wind-2.6*hit-1.7*follow)*(ride and .6 or 1)
-  local sway=(1-run)*.55*q*gait
-  local tilt=-(.05-.02*run)*q*gait
+  local sway=(1-run)*.55*cycle*gait
+  local tilt=-(.05-.02*run)*cycle*gait
   local turn=m.ranged and -.6*act or .6*follow+.38*hit-.5*wind
   local hips=-(.1+.07*run)*swing+turn*.3
   local twist=(.12+.16*run)*swing+turn
   local px=fx*.35
-  joint(HIP,ROOT,px,sway,hip,hips,lean*.35,tilt)
-  joint(GUT,ROOT,fx*.5+T*.29*sin(lean),sway*.8,hip+T*.29,twist*.4,lean*.7,tilt*.5)
-  joint(CHEST,ROOT,fx+T*sin(lean),sway*.5,hip+T*cos(lean)+.3*breath,twist,lean,-tilt)
-  joint(HEAD,CHEST,.6+(o.lean or 0)*.5+3*tuck,0,5.1+.12*breath-2.1*tuck,p.gaze-twist*.75,-lean*.72+1.35*tuck-.12*hit+.03*breath-(m.human and .17 or 0),tilt)
+  -- A movement moves the pelvis over the feet. A rider stays on the seat.
+  local base,free,stand=hip,ride and 0 or 1,p.stand or 1-gait
+  local ox,oy,yaw=px+q.fore*free,sway+q.left*free,hips+q.yaw*free
+  hip=hip+q.hip*(ride and .25 or 1-.6*gait)
+  lean,twist,fx=lean+q.lean,twist+q.turn,fx+q.fore*(ride and .5 or 1)
+  local sx,sz=fx+T*sin(lean),hip+T*cos(lean)
+  joint(HIP,ROOT,ox,oy,hip,yaw,lean*.35,tilt+.3*q.side)
+  joint(GUT,ROOT,fx*.5+(ox-px)*.5+T*.29*sin(lean),oy-.2*sway,hip+T*.29,twist*.4+q.yaw*.6*free,lean*.7,tilt*.5+.6*q.side)
+  joint(CHEST,ROOT,sx,oy-.5*sway-T*sin(q.side),sz+.3*breath,twist,lean,q.side-tilt)
+  joint(HEAD,CHEST,.6+(o.lean or 0)*.5+3*tuck,0,5.1+.12*breath-2.1*tuck,p.gaze-twist*.75+q.gaze,-lean*.72+1.35*tuck-.12*hit+.03*breath-(m.human and .17 or 0)+q.nod,tilt+q.cock-.6*q.side)
+  if m.jaw then joint(JAW,HEAD,0,0,0,0,.42*q.jaw,0) end
+  if q.jaw>0 then
+    local a=m.mouth
+    spot(MOUTH,HEAD,a[1],m.twin or 0,a[2])
+    stretch(MOUTH,a[3],a[4],a[5])
+  end
+  Z[MOUTH],Z[ROCK],Z[FLASK]=min(1,q.jaw*1.2),0,0
+  m.more=q.jaw>0 or q.stone~=0 or q.flask~=0
   -- Legs.
-  local kl,kr,fl,fr=0,0,0,0
+  local kl,kr,fl,fr,ul,ur,vl,vr=0,0,0,0,0,0,0,0
   for i=0,1 do
     local d=1-2*i
     local u=t+i*.5
@@ -461,18 +904,28 @@ local function moveHuman(s,p)
     if m.robe then x,z,foot=x*.84,z*.55,foot*.5 end
     x=px+x*gait-d*(2+1.6*act+1.3*hit)*(1-gait)
     z=1.8+max(0,z)*gait
-    local hx,hy,y=px-d*2.4*w*sin(hips),sway+d*2.4*w,sway*.3+d*2.7*w
+    local hx,hy,y=ox-d*2.4*w*sin(yaw),oy+d*2.4*w*cos(q.yaw),sway*.3+d*2.7*w
     if tuck>0 then x,z,foot=x+(3.2-x)*tuck,z+(hip-3.4-z)*tuck,.3*tuck end
     if fall>0 then x,z,foot=x*(1-fall)+(d-1)*.9*fall,z+.4*fall,foot+.6*fall y=y+d*1.5*fall end
     if fly then x,z,foot=x*.4-3.2+d*.6*breath,3.4+d*.7,.9 end
-    if ride then x,y,z,foot=.6,d*6.3,hip-8.3,-.12 end
+    if move then
+      -- A foot that moves between two key poses leaves the ground, so it does not slide. The toes stay down when the heel goes up.
+      local j=i*5
+      local gx,gy,pitch=q[j],q[j+1],q[j+3]
+      x,y=x+gx*stand,y+d*gy*stand
+      z=z+(q[j+2]+.7*sqrt(max(0,q[j+4]-gx*gx-gy*gy))+(pitch>0 and 3 or -1.2)*sin(pitch))*stand
+      foot=foot+pitch*stand
+    end
+    if ride then x,y,z,foot=.6,d*6.3,base-8.3,-.12 end
     local kx,kz
     kx,kz,x,z=bend(hx,hip,x,z,m.thigh,m.shin,1)
     local ky=hy+(y-hy)*.6+(ride and d*1.4 or d*.15)
     spot(THIGH+i,ROOT,hx,hy,hip)
     joint(SHIN+i,ROOT,kx,ky,kz,0,atan2(kx-x,kz-z),0)
     joint(FOOT+i,ROOT,x,y,z,d*.12,foot,0)
-    if i==0 then kl,fl=kx,x else kr,fr=kx,x end
+    if i==0 then kl,fl,ul,vl=kx,x,z,kz else kr,fr,ur,vr=kx,x,z,kz end
+    -- The cloth of a robe hides the shoe of a leg that kneels.
+    if m.robe and q[i*5]<-2.5 then Z[FOOT+i]=0 end
   end
   if m.robe then
     -- The cloth follows the knees and the shoes. The side with the front leg swings forward.
@@ -480,20 +933,34 @@ local function moveHuman(s,p)
     local f,g=(kl+kr)*.5,(kl-kr)*.5
     local wide,side=abs(b)*.5,abs(g)*.4
     local lift=.35*abs(b)
+    local spread=max(0,-q.hip)*.24
+    -- The cloth lies on the knees of a person who sits or kneels.
+    local va,vb=(vl+vr)*.5+1.5-hip*.5,(vl-vr)*.5
+    wide,side=wide+spread,side+spread*1.3
+    -- A foot that goes up lifts the hem, in front of the body or behind it.
+    local hl,hr=max(0,ul-3.4),max(0,ur-3.4)
+    local sl,sr=max(-1,min(1,(fl-px)*.3)),max(-1,min(1,(fr-px)*.3))
     for i=0,PLEATS-1 do
       local x,y,e=pleatX[i],pleatY[i],(i%2)*.48
       local r=5.5*w+e
-      spot(HEM+i,ROOT,a*.6+x*(r+wide)+y*b*.55,sway*.4+y*r,1.9+lift*.25*(1-x)+.25*sin(TAU*time+i))
+      local up=0
+      if hl+hr>0 then
+        -- part is 1 for the cloth on the left side.
+        local part=max(0,min(1,.5+y))
+        up=1.35*(part*hl*max(0,.2+.8*x*sl)+(1-part)*hr*max(0,.2+.8*x*sr))
+      end
+      spot(HEM+i,ROOT,a*.6+x*(r+wide)+y*b*.55,sway*.4+y*(r+spread),1.9+lift*.25*(1-x)+.25*sin(TAU*time+i)+up)
       r=4.7*w+e
-      spot(HEM+PLEATS+i,ROOT,f*.75+x*(r+side)+y*g*.7,sway*.6+y*r,hip*.5)
+      spot(HEM+PLEATS+i,ROOT,f*.75+x*(r+side)+y*g*.7,oy*.6+y*(r+spread),hip*.5+(move and mass*max(0,x)*max(0,va+vb*y) or 0))
     end
     -- An apron lies on the robe.
     if m.apron then
       for i=0,6 do
         local x,y,r,q=cos((i-3)*pi/10),sin((i-3)*pi/10),4.7*w+.9,5.5*w+.9
-        local kx,ky=f*.75+x*(r+side)+y*g*.7,sway*.6+y*r
-        spot(LAP+i,ROOT,kx,ky,hip*.5)
-        spot(FLAP+i,ROOT,kx*.35+.65*(a*.6+x*(q+wide)+y*b*.55),ky*.35+.65*(sway*.4+y*q),hip*.175+1.3)
+        local up=mass*max(0,va+vb*y)
+        local kx,ky,kz=f*.75+x*(r+side+.3*up)+y*g*.7,sway*.6+y*r,hip*.5+x*up
+        spot(LAP+i,ROOT,kx,ky,kz)
+        spot(FLAP+i,ROOT,kx*.35+.65*(a*.6+x*(q+wide)+y*b*.55),ky*.35+.65*(sway*.4+y*q),kz*.35+1.3)
       end
     end
   elseif m.apron then
@@ -503,7 +970,7 @@ local function moveHuman(s,p)
       local y=sin(a)*r
       local side=.5+y/(9*w)
       local leg=(kr+(kl-kr)*side-px)*.85
-      spot(FLAP+i,HIP,max(cos(a)*r*.86,leg+2.1),y,-6.5)
+      spot(FLAP+i,HIP,max(cos(a)*r*.86,leg+2.1),y,mass*max(0,vr+(vl-vr)*side+7-hip)-6.5)
     end
   end
   if o.cloak then
@@ -511,11 +978,18 @@ local function moveHuman(s,p)
     local speed=ride and p.pace*(.35+.55*min(1,p.run*.6)) or gait*(.28+.72*run)
     local flow=min(1,speed+.3*(hit+follow)+.5*tuck)
     local back,drop=3.6+12*flow,20-7*flow*flow
-    local cx,cz=fx+T*sin(lean),hip+T*cos(lean)
+    local cx,cy,cz=fx+T*sin(lean),oy-.5*sway-T*sin(q.side),hip+T*cos(lean)
     local low1=fall>0 and 1-.55*fall or 1
+    -- The cloth lies on a back that bends forward, and it hangs down from the hip.
+    local bow=max(0,q.lean)
+    local sb,cb=sin(bow),1-cos(bow)
+    -- It falls over the leg of a person who kneels or takes a long step.
+    local heel=move and max(0,px-min(fl,fr)-2)*min(1,max(0,-q.hip)*.3)*.75 or 0
     for j=0,4 do
       local u=j*.25
       local v=u*u
+      local e1,e2=1,0
+      if move then local a=q.turn*(1-u)+q.yaw*u*.7 e1,e2=cos(a),sin(a) end
       for i=-3,3 do
         local wave=sin(2*TAU*t-4.6*u+i*.9)*flow*1.5+sin(TAU*time-2.4*u+i*1.2)*.45
         -- The edges reach around the body, and they are shorter than the middle.
@@ -523,14 +997,23 @@ local function moveHuman(s,p)
         local x=-2.2+e*(1+1.6*u)-u*back*low1-sin(u*pi)*(.6+1.5*flow)+wave*u
         local y=i*(1.25+u*(1-.18*e))+(swing*1.2+wave*.35)*u-turn*2.4*u
         local z=.5-u*(drop+i%2*.5-2.6*e*u)+sin(u*pi)*2.2*flow+wave*.6*v
+        x=x-y*sin(twist-q.turn)*(1-u)
+        if move then
+          local d=min(T,u*drop)
+          x,z=x-d*sb+3*cb-heel*max(0,min(1,u*3-1.2)),z+d*cb+(3.9*w+1.2)*sb
+          -- The part that reaches the ground lies behind the feet.
+          x=x-mass*max(0,1.2-cz-z)*.5
+          x,y=x*e1-y*e2,x*e2+y*e1
+        end
         -- Keep the hem above the ground.
-        spot(FOLD+j*7+i+3,ROOT,cx+x-y*sin(twist)*(1-u),sway*.5+y,max(cz+z,1.2))
+        spot(FOLD+j*7+i+3,ROOT,cx+x,cy+y,max(cz+z,1.2))
       end
     end
   end
   -- Arms. A free arm swings against the leg on its side.
   local r,l,arm=m.r,m.l,m.arm
   local sy=5.3*w
+  local raise,lift=0,0
   local wide=sy+.5
   local big=.42+.4*run
   local bent=.42+1.1*run*gait
@@ -576,6 +1059,35 @@ local function moveHuman(s,p)
     rx,ry,dx,dy,lx,ly=rx*e+ry*f,ry*e-rx*f,dx*e+dy*f,dy*e-dx*f,lx*e+ly*f,ly*e-lx*f
   end
   if o.reach then lx,rx,lz,rz=lx+o.reach,rx+o.reach,lz+3,rz+3 end
+  if move then
+    -- The key poses measure the angles from the horizon, and the axes of the chest lean with it.
+    local g=1-act
+    local L=2*arm*.995
+    if q.rw~=0 then rx,ry,rz=arc(rx,ry,rz,q.rw*g,(q.ra+q.rw*lean)*g,q.rq*g,q.ry*g) rx,ry,rz=within(rx,ry,rz,-sy,L) lift=q.ru*g end
+    if q.lw~=0 then lx,ly,lz=arc(lx,ly,lz,q.lw*g,(q.la+q.lw*lean)*g,q.lq*g,q.ly*g) lx,ly,lz=within(lx,ly,lz,sy,L) raise=q.lu*g end
+    if q.tw~=0 then
+      if m.ranged then dx,dy,dz=1,0,0 end
+      local u=q.tw*g
+      local b=(q.tb+q.tw*lean)*g+(1-u)*atan2(dz,dx)
+      local e=q.te*g+(1-u)*math.asin(dy/sqrt(dx*dx+dy*dy+dz*dz))
+      dx,dy,dz=cos(e)*cos(b),sin(e),cos(e)*sin(b)
+    end
+    if m.armed then
+      -- Lift a weapon that would go into the ground. a, b and c are the direction up on the axes of the chest.
+      local side=q.side-tilt
+      local a,b,c=-sin(lean),cos(lean)*sin(side),cos(lean)*cos(side)
+      local l,u=1/sqrt(dx*dx+dy*dy+dz*dz),q.pass
+      dx,dy,dz=dx*l,dy*l,dz*l
+      local v=a*dx+b*dy+c*dz
+      local least=(.8-sz-a*(rx+(lx-rx)*u)-b*(ry+(ly-ry)*u)-c*(rz+(lz-rz)*u))/(m.long+q.slip)
+      if v<least and least<.9 then
+        local s=sqrt((1-least*least)/max(.02,1-v*v))
+        local u=1-mass
+        dx,dy,dz=dx*u+((dx-v*a)*s+least*a)*mass,dy*u+((dy-v*b)*s+least*b)*mass,dz*u+((dz-v*c)*s+least*c)*mass
+      end
+    end
+    if q.gw~=0 then local u=q.gw*g local far=q.far/q.gw lx,ly,lz=lx+(rx-far*dx-lx)*u,ly+(ry-far*dy-ly)*u,lz+(rz-far*dz-lz)*u end
+  end
   if tuck>0 then
     lx,ly,lz=lx+(4.5-lx)*tuck,ly+(3-ly)*tuck,lz+(-7-lz)*tuck
     if not m.armed then rx,ry,rz=rx+(4.5-rx)*tuck,ry+(-3-ry)*tuck,rz+(-7-rz)*tuck end
@@ -585,8 +1097,8 @@ local function moveHuman(s,p)
     rx,ry,rz=rx*(1-fall)-1.2*fall,ry+(-9-ry)*fall,rz+(-7.5-rz)*fall
     dx,dy,dz=dx+(-.05-dx)*fall,dy+(-.6-dy)*fall,dz+(-1-dz)*fall
   end
-  reachOut(0,1,sy,lx,ly,lz,arm)
-  reachOut(1,-1,-sy,rx,ry,rz,arm)
+  reachOut(0,1,sy,lx,ly,lz,arm,raise)
+  reachOut(1,-1,-sy,rx,ry,rz,arm,lift)
   if m.ranged then
     aim(TOOL,CHEST,lx,ly,lz,cos(turn*act),-sin(turn*act),fall>0 and -.5*fall or 0)
     local pull=min(1,wind*1.4)
@@ -597,36 +1109,81 @@ local function moveHuman(s,p)
       local e,f=cos(turn*act),sin(turn*act)
       spot(WIRE,CHEST,(lx-1.6*e)*(1-pull)+rx*pull,(ly+1.6*f)*(1-pull)+(ry+1)*pull,lz*(1-pull)+rz*pull)
     end
-  elseif m.armed then aim(TOOL,CHEST,rx,ry,rz,dx,dy,dz) end
-  if m.guard then joint(GUARD,CHEST,lx,ly,lz,-twist*.6,-lean*.8,0) end
-  if o.tip then
-    if p.trail>0 then
-      -- The streak turns with the hands, so it starts at the blade.
-      local e,f=cos(turn*act),sin(turn*act)
-      for j=0,8 do
-        local x,y,z,a,b,c=chop(r,w,p.past[j*3],p.past[j*3+1],p.past[j*3+2])
-        local l=o.tip/sqrt(a*a+b*b+c*c)
-        x,y,a,b,c=x*e+y*f,y*e-x*f,(a*e+b*f)*l,(b*e-a*f)*l,c*l
-        spot(TRAIL+2*j,CHEST,x+a,y+b,z+c)
-        spot(TRAIL+2*j+1,CHEST,x+a*.45,y+b*.45,z+c*.45)
-      end
-    else for j=0,7 do Z[TRAIL+2*j]=0 end end
+  elseif m.armed then
+    local u=q.pass
+    local v=q.slip
+    aim(TOOL,CHEST,rx+(lx-rx)*u+v*dx,ry+(ly-ry)*u+v*dy,rz+(lz-rz)*u+v*dz,dx,dy,dz)
+    if q.to~=0 then joint(TOOL,TOOL,0,0,0,0,0,q.to) end
+    if q.bare>0 then Z[TOOL]=1-q.bare end
   end
+  if q.stone~=0 then
+    -- The stone keeps its full size until it leaves the hand.
+    local k=min(1,abs(q.stone)*7)*move.size
+    if move.two then spot(ROCK,CHEST,(lx+rx)*.5+1,(ly+ry)*.5,(lz+rz)*.5+k*.75)
+    elseif q.stone>0 then spot(ROCK,CHEST,rx+.6,ry,rz+.6*k) else spot(ROCK,CHEST,lx+.6,ly,lz+.6*k) end
+    Z[ROCK]=1
+    stretch(ROCK,k,k,k)
+  elseif q.flask~=0 then
+    -- The neck of the flask points to the mouth when the head goes back. A large hand holds a large flask.
+    local a,k,x,y,z=-1.2-2.6*q.nod,max(1,o.arm or 1),rx,ry,rz
+    if q.flask<0 then x,y,z=lx,ly,lz end
+    joint(FLASK,CHEST,x+.9*k,y*.7,z+.8*k,0,a,0)
+    stretch(FLASK,k,k,k)
+    Z[FLASK]=min(1,abs(q.flask)*1.5)
+  end
+  if m.guard then joint(GUARD,CHEST,lx,ly,lz,-(twist-q.turn)*.6,-lean*.8,0) end
   if o.wings then
     local big=fly and .5 or .1+.1*gait
     local beat=sin(TAU*time)
+    -- In a movement the outer half opens more than the inner half, and the wings stay upright behind a chest that leans back.
+    local up=max(0,-lean)*max(0,q.wing)
     for i=0,1 do
       local d=1-2*i
-      joint(WING+i,CHEST,-2,d*2,0,d*.12*act,0,d*(.08+big*beat+.35*wind-.3*hit-1.1*fall))
-      joint(WING+2+i,WING+i,-4,d*11,9,0,0,d*(big*.7*sin(TAU*time-1.1)-.1*act))
+      joint(WING+i,CHEST,-2,d*2,0,d*.12*act,up,d*(.08+big*beat+.35*wind-.3*hit-1.1*fall+.18*q.wing))
+      joint(WING+2+i,WING+i,-4,d*11,9,0,0,d*(big*.7*sin(TAU*time-1.1)-.1*act+.78*q.wing))
     end
   end
   if o.tail then
     local a=sin(TAU*time*.5+1)*1.2
-    spot(TAIL,HIP,-8,swing*2+a*.6,-6) spot(TAIL+1,HIP,-12,swing*3+a*1.6,-3)
+    local low=move and 1.6-hip or -9
+    spot(TAIL,HIP,-8,swing*2+a*.6,max(low,-6)) spot(TAIL+1,HIP,-12,swing*3+a*1.6,max(low,-3))
+  end
+  -- The streak comes last, because the places of its past replace the sums of the movement.
+  if o.tip then
+    if p.trail>0 and blade then
+      local e,f=cos(turn*act),sin(turn*act)
+      local now=q.turn
+      -- The hand and the blade of this moment. The streak turns with the hands and starts there.
+      local l=(o.tip+q.slip)/sqrt(dx*dx+dy*dy+dz*dz)
+      local hx,hy,hz,vx,vy,vz=rx,ry,rz,dx*l,dy*l,dz*l
+      for j=0,8 do
+        local w1,h1,g1=p.past[j*3],p.past[j*3+1],p.past[j*3+2]
+        local x,y,z,a,b,c
+        if own>0 then
+          -- The shoulders carry the blade, so each place of the past turns with them.
+          if move.air then w1,h1,g1=w1*(1-p.hop),h1+g1,w1*p.hop end
+          local q=total(move,w1*own,h1*own,g1*own)
+          x,y,z=arc(r.x,r.y,r.z,q.rw,q.ra+q.rw*lean,q.rq,q.ry)
+          local b1,e1=q.tb+q.tw*lean+(1-q.tw)*atan2(r.dz,r.dx),q.te+(1-q.tw)*r.dy
+          a,b,c=cos(e1)*cos(b1),sin(e1),cos(e1)*sin(b1)
+          e,f=cos(now-q.turn),sin(now-q.turn)
+        else x,y,z,a,b,c=chop(r,w,w1,h1,g1) end
+        l=(o.tip+(own>0 and Q.slip or 0))/sqrt(a*a+b*b+c*c)
+        x,y,a,b,c=x*e+y*f,y*e-x*f,(a*e+b*f)*l,(b*e-a*f)*l,c*l
+        -- The hand has a limit, and the ground lifts a long weapon. The older places take less of this change.
+        if j==0 then hx,hy,hz,vx,vy,vz=hx-x,hy-y,hz-z,vx-a,vy-b,vz-c end
+        local k=1-j/8
+        x,y,z,a,b,c=x+hx*k,y+hy*k,z+hz*k,a+vx*k,b+vy*k,c+vz*k
+        -- The path of a thrust is a line, so its streak is a narrow band behind the point.
+        if move and move.line then spot(TRAIL+2*j,CHEST,x+a,y+b,z+c+.9) spot(TRAIL+2*j+1,CHEST,x+a,y+b,z+c-.9)
+        else spot(TRAIL+2*j,CHEST,x+a,y+b,z+c) spot(TRAIL+2*j+1,CHEST,x+a*.45,y+b*.45,z+c*.45) end
+      end
+    else for j=0,7 do Z[TRAIL+2*j]=0 end end
   end
 end
-M.human={build=buildHuman,move=moveHuman}
+M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','drink','cheer','whistle','look','shift','scratch','fold'},
+  -- Movements for a mount that knows them too: 1 moves it together with the rider, and 2 moves it alone.
+  shared={roar=1,leap=1,charge=1,breath=2,stomp=2,kneel=2}}
 
 -- An animal with four legs --------------------------------------------------------
 -- The four legs follow the order hind left, hind right, front left, front right.
@@ -2711,16 +3268,20 @@ if jit then for _,model in pairs(M) do if type(model)=='table' and model.move th
 
 -- Looks ----------------------------------------------------------------------------
 -- A body plan lists its movements in acts. Their numbers go into the key of a picture, so a list has at most 20 rows.
--- A rider uses his own movements first. The other ones move the mount.
+-- A rider uses his own movements first. The other ones move the mount. The field shared of his plan names the exceptions.
+-- In the list, shared is 1 when both move and 2 when only the mount moves.
 local lists={}
 local function movements(kind,mount)
   local id=kind..'+'..(mount or '')
   local t=lists[id]
   if not t then
-    t={own=0}
+    t={own=0,shared={}}
     lists[id]=t
     for i,plan in ipairs{kind,mount} do
-      for _,name in ipairs(M[plan].acts or {}) do if not t[name] then t[#t+1]=name t[name]=#t end end
+      for _,name in ipairs(M[plan].acts or {}) do
+        if not t[name] then t[#t+1]=name t[name]=#t if i==2 then t.shared[name]=2 end
+        elseif i==2 then t.shared[name]=(M[kind].shared or {})[name] end
+      end
       if i==1 then t.own=#t end
     end
     assert(#t<=38,'Too many movements in '..id)
@@ -2750,7 +3311,7 @@ function M.look(kind,o)
   -- tread is the way from the middle of an animal to its feet. anger tells that the plan has a pose for a figure with a foe.
   s.tread,s.anger=m.tread and m.tread*s.size,m.anger
   s.acts=movements(kind,mount and body)
-  s.idle=not mount and (m.idle or M[kind].idle) or nil
+  s.idle=s.m.idle or not mount and M[kind].idle or nil
   -- A pose that stays takes held seconds, for one look or for the whole plan. Only a number in this field is a time.
   s.held,s.joins=tonumber(m.held) or M[kind].held,M[kind].joins
   s.shapes=s.count+(s.mount and s.mount.count or 0)
@@ -2799,14 +3360,16 @@ function M.trace(s,angle,p,out,n)
   if not mount then
     Rig.view(angle,2*s.size)
     s:move(p)
-    return Rig.trace(s,out,n)
+    return trace(s,out,n)
   end
   -- The rider strikes, and the mount keeps its gait. In a movement of the mount, the rider sits still.
   Rig.view(angle,2*s.size)
   local act,wind,hit,follow,trail=p.act,p.wind,p.hit,p.follow,p.trail
-  local carried=act and s.acts[act]>s.acts.own
-  if carried then mount:move(p) p.act,p.wind,p.hit,p.follow,p.trail=nil,0,0,0,0
-  else p.act,p.wind,p.hit,p.follow=nil,0,0,0 mount:move(p) p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
+  local shared=act and s.acts.shared[act]
+  if not shared then p.act,p.wind,p.hit,p.follow=nil,0,0,0 end
+  mount:move(p)
+  -- An arm at rest leaves no streak.
+  if shared==2 then p.act,p.wind,p.hit,p.follow,p.trail=nil,0,0,0,0 else p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
   n=Rig.trace(mount,out,n)
   -- The rider sits on the back of the mount and follows half of its pitch.
   local q=mount.m.seat
@@ -2815,7 +3378,7 @@ function M.trace(s,angle,p,out,n)
   else Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,k,s.m.hip) end
   s:move(p)
   p.act,p.wind,p.hit,p.follow,p.trail=act,wind,hit,follow,trail
-  return Rig.trace(s,out,n)
+  return trace(s,out,n)
 end
 if jit then jit.off(M.trace) end
 -- Return the place where a breath starts: the way from the feet to the mouth in tiles along x and y, and the lift in the picture.

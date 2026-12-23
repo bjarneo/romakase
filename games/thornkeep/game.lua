@@ -588,6 +588,7 @@ function G.kill(m,source)
   if (m.def.lord or m.boss) and mine then
     G.say(m.name..' falls!','ffda48') G.sound('triumph') G.shake=1
     if m.boss then G.say('The lair stays empty for '..G.span((m.boss.days or 3)*DAYTIME)..' of play.') end
+    hero.cheer=true
     if m.def.lord==6 and not hero.won then hero.won=true hero.fame=hero.fame+800 hero.story=4 G.open('ending') end
   end
   if m.champion and mine then G.say(m.name..' falls. Word of this fight spreads.','ffda48') G.sound('rank') end
@@ -598,6 +599,18 @@ function G.span(s)
   local n=max(1,floor(s/60+.5))
   if n<120 then return n==1 and '1 minute' or n..' minutes' end
   return ('%d hours'):format(floor(n/60+.5))
+end
+-- A hard hit throws the body back for a moment, but not twice in 1.2 seconds. It breaks off a light swing and not a deed.
+-- Large creatures and lords stand firm. The hero keeps control.
+local function flinch(t,amount,crit)
+  if G.time<(t.firm or 0) or not crit and amount<t.max*.14 then return end
+  local c=t.def
+  if c then
+    if (c.size or 2)>3 or c.lord or c.boss or (t.pose or 0)>0 then return end
+    t.wind=nil
+  elseif (t.pose or 0)>0 and t.poseAt then return end
+  t.firm=G.time+1.2
+  G.act(t,'flinch',.3)
 end
 -- Reduce damage by armour, apply elements and return the final value.
 function G.hurt(t,amount,source,o)
@@ -647,6 +660,7 @@ function G.hurt(t,amount,source,o)
       hero.lastFoe=source
     end
   end
+  if source and not o.quiet and t.hp>0 then flinch(t,amount,o.crit) end
   if o.poison and rnd()<.35 then t.poison=max(t.poison or 0,o.poison) t.poisonT=9 if isHero then G.say('Poison burns in your blood.','9ae05a') end end
   if isHero then
     G.quiet=0
@@ -664,6 +678,7 @@ function G.die(source)
   hero.hp,hero.shade,hero.deaths=0,true,hero.deaths+1
   hero.mount,hero.sneak,hero.casting,hero.boat,hero.poison=nil,nil,nil,nil,nil
   hero.gather,hero.fishing,hero.swingT,hero.bandage=nil,nil,nil,nil
+  hero.pose,hero.cheer=0,nil
   local kept,lost={},{}
   for _,it in ipairs(hero.pack) do local k=X.items[it.id].kind if k=='key' or k=='deed' or it.id=='waystone' then kept[#kept+1]=it else lost[#lost+1]=it end end
   local gold=floor(hero.gold/2)
@@ -793,6 +808,9 @@ function G.attack()
   hero.lunge=d.ranged and 0 or clamp(distance*16*sqrt(2)-reach,3,10)
   local time=d.time*(1-min(.45,hero.stat.grace*.0022+(hero.sum.haste or 0)/100))
   if hero.stam<4 then time=time*1.5 else hero.stam=hero.stam-(d.hands==2 and 3.2 or 2) end
+  -- A blow that follows the last one within 1.2 seconds takes the next form. A slow weapon gets more time.
+  hero.form=(G.time<(hero.chain or 0) and hero.form or 0)%(motion.forms[d.style] or 3)+1
+  hero.chain=G.time+max(time*motion.contact+1.2,time+.4)
   hero.cool,hero.swingT,hero.swingAt,hero.struck,hero.swung=time,time,time*motion.contact,false,d.ranged
   hero.gather,hero.want=nil,nil
 end
@@ -1030,6 +1048,9 @@ function G.updateHero(dt,ix,iy)
   -- Change the screen direction to a world direction.
   local wx,wy=ix/32+iy/16,iy/16-ix/32
   if moving then local l=sqrt(wx*wx+wy*wy) wx,wy=wx/l,wy/l end
+  -- A step, a roll, a blow or a spell ends a prayer. The hero cheers when the arm is back from the last blow.
+  if h.pose>0 and (h.poseId=='kneel' or h.poseId=='sit') and (moving or h.rollX or h.swingT or h.casting) then h.pose=0 end
+  if h.cheer and h.pose==0 and not (h.casting or h.swingT and h.swingAt>-.3) then h.cheer=nil if not h.shade then G.act(h,'cheer',1.8) end end
   if h.want then
     h.wantT=h.wantT-dt
     local kind,id=h.want,h.wantId
@@ -1543,13 +1564,18 @@ function G.updateMob(m,dt)
     m.think=.25+rnd()*.2
     local old=m.target
     m.target=choose(m)
-    if m.target==hero and old~=hero and not m.pet then
+    -- An arrow or a blow can make the hero the target before the creature sees him.
+    if m.target==hero and not m.pet and (old~=hero or not m.met) then
       m.alert=6
+      -- A large creature can roar when it sees the hero for the first time. A lord always does. It stands still until the end.
+      local first=not m.met and (c.lord or (c.size or 2)>=3)
+      m.met=true
       if m.champion and not m.known then
         -- A champion names itself before its first fight.
         m.known,m.featT=true,G.time+2.5
         G.say(m.name..' challenges you!','ffb46a') G.act(m,'roar',.9) face(m,hero.x,hero.y)
-      -- A large creature always calls when it sees the hero. In a crowd it waits for its turn, at most 4 times.
+      elseif first and (c.lord or rnd()<.35) then face(m,hero.x,hero.y) G.act(m,'roar',1.1)
+      -- The others call. In a crowd a creature waits for its turn, at most 4 times.
       else m.hail=((c.size or 2)>2 or c.lord or chance()<.6) and 4 or nil end
     elseif m.target and not old then
       if m.npc then G.voice(m,'call',.8) elseif m.pet then G.voice(m,'blow',.7) end

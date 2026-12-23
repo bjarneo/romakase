@@ -334,7 +334,8 @@ end
 -- Trace one figure and queue its cell.
 local function draw(q)
   local c=q.cell
-  if shapeCount+q.look.shapes>MAXS then finish() end
+  -- A person can show up to 5 shapes more than the look counts, such as a stone.
+  if shapeCount+q.look.shapes+5>MAXS then finish() end
   local from=shapeCount
   local to=Models.trace(q.look,q.angle,q.pose,shapes,from)
   local x0,y0,x1,y1=Rig.bounds()
