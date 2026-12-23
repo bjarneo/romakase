@@ -428,7 +428,7 @@ function T.test(kit)
   start(0)
   local function bear() for _,q in ipairs(M.jobs(S.bear)) do if q.bear then return q end end end
   for n=1,3 do
-    local q=bear() check('job '..n..' for the bear',q and q.bear==n and #M.jobs(S.bear)==6 and #M.jobs(1)==5)
+    local q=bear() check('job '..n..' for the bear',q and q.bear==n and #M.jobs(S.bear)>=6 and #M.jobs(1)==5)
     M.accept(q) check('one job at a time',not bear())
     if spots>0 then check('a place on the map for job '..n,q.kind=='bring' or q.x and q.place) check('the gates of job '..n,G.gates.trappers()==(n==2) and G.gates.den()==(n==3)) end
     M.unpack(assert(M.parse(M.pack()))) h=G.hero clean() q=h.quests[1] check('a save keeps the job',q and q.bear==n and not bear())

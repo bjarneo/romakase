@@ -462,6 +462,22 @@ Other packs can use these points:
 - `C.dazzle(x,y)` tells if a light blinds a dwarf there. Below the ground, only the sun and a light of the hero can do that.
 - `G.wyrm.lie(m,true)` rolls a wyrm to its side, so its belly shows. `G.wyrm.lie(m,nil)` lets it stand up. Hold the wyrm in its place with `m.stun`.
 
+The content pack `more/winterway.lua` holds The Winterway, a road with five levels between Copper Pass and Frostmark. Its parts are in the folder `more/winterway`.
+Other packs can use these points:
+
+- `clan='silk'` in the row of a creature gives it a people. Each people fights the creatures of every other clan, whatever the hero does.
+- A creature with a clan and the side `calm` leaves the hero alone, and its marks do not hurt him. The side `foe` makes it an enemy of the hero too.
+- The fighters of a clan stay on the whole level of a cave, because their war goes on away from the hero.
+- At most three fighters of the war hunt the hero as a rule, and `W.PACK` in `more/winterway/war.lua` holds this number. A fighter that he hit stays on him. The others fight each other at a distance from him.
+- A blow of the hero does not land on a neutral fighter while an enemy is within 6 tiles. In a quiet place, the first blow is a warning and the second one counts.
+- The murder of a friend makes his people an enemy until the second sunrise. This also counts after the peace and for a hero who carries the first egg.
+- `hero.rep` holds the favour of each people, with one key for each. The Winterway uses `rep.silk` and `rep.coil`.
+- `require('more.winterway.core').mood('silk')` returns `war`, `truce`, `friend` or `peace`. The moment `winterway` comes after each change.
+- `World.places.winterway` holds the levels, the doors, the bridge, the nest, the copper rods and the two camps in tiles of the map.
+- `sleep={pose='kneel',part=1,text='...'}` in the row of a creature lets it sleep until the hero comes close. `more/giants.lua` holds this rule.
+- `lace=40` in the row of a bow gives each arrow a chance of 40 percent to slow its target.
+- The item `ember_2` is the second of the three embers of The First Fire.
+
 A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
 
 The field `form` in the row of an armour names its form in `plates.lua`. The colour of the piece is its metal, unless the form has colours of its own.

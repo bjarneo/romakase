@@ -58,7 +58,9 @@ local dusty={196,176,146}
 -- track is a body that the mark follows in the same way. fn(mark) runs at the end. shape replaces the shape that rises at the blow.
 function G.mark(form,x,y,o)
   local s,h=o.source,G.hero
-  local mine=s and (s==h or s.side=='ally' or s.pet) and not s.angry and true or false
+  -- A calm fighter of a clan strikes at another clan, so its mark is no danger for the hero.
+  local calm=s and s.clan and s.side=='calm' and s.angry~=h
+  local mine=s and (calm or (s==h or s.side=='ally' or s.pet) and not s.angry) and true or false
   local q=Marks.new(form,x,y,o,mine)
   G.zones[#G.zones+1]=q
   if not mine and not h.warned and (x-h.x)^2+(y-h.y)^2<120 then
@@ -347,7 +349,7 @@ end
 --   sound, words, start(m,t,d,row), land(m,t,row)
 local function sees(m,t) return World.sight(m.x,m.y,t.x,t.y) end
 local function called(m) local n=0 for _,q in ipairs(G.mobs) do if q.caller==m and not q.dead then n=n+1 end end return n end
-local function wounded(m,row) for _,q in ipairs(G.mobs) do if q~=m and q.side==m.side and not q.dead and q.hp<q.max*.6 and dist(q,m)<(row.reach or 7) then return q end end end
+local function wounded(m,row) for _,q in ipairs(G.mobs) do if q~=m and q.side==m.side and q.clan==m.clan and not q.dead and q.hp<q.max*.6 and dist(q,m)<(row.reach or 7) then return q end end end
 local function grave(m,row) for i,b in ipairs(G.bodies) do if b.look and not b.hero and not b.raised and dist(b,m)<(row.reach or 6) then return b,i end end end
 -- Return how far a body can run in a direction, and whether a wall ends the way.
 local function way(m,dx,dy,far)

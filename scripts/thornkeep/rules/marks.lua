@@ -282,7 +282,8 @@ return function(kit)
         -- The figure faces the bottom of the screen, so its left hand is at the right side of the picture.
         local e={def=c,x=0,y=0,z=0,cool=0,fx=1,fy=1,poseId='sweep',poseT=row.time+row.rest,poseAt=row.time}
         local sum,count=0,nil
-        for k=0,floor(row.time/step) do
+        -- The first moment after the blow counts too, because a body with two heavy arms turns through the whole blow.
+        for k=0,floor((row.time+.12)/step) do
           e.pose=e.poseT-k*step
           local figure=Motion.update(e,look,k*step,64)
           if k*step>row.time-.15 then
@@ -315,7 +316,7 @@ return function(kit)
       if row.below then m.hp=m.max*row.below*.9 end
       m.phase=row.phase or m.phase side(m,row)
       if row.raise then G.bodies[1]={x=m.x+1,y=m.y,z=0,look=m.look,t=99,items={}} end
-      if row.mend then calm('orc',m.x+1,m.y+1).hp=1 end
+      if row.mend then calm(c.clan and id or 'orc',m.x+1,m.y+1).hp=1 end
       m.waits={} for _,q in ipairs(c.deeds) do if q~=row then m.waits[q.id]=1e9 end end
       m.ability=0
       check('the deed '..row.id..' of '..id..' can come',G.wantDeed(m,h,l) and m.deed.row==row and m.lastDeed==row.id)

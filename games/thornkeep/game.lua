@@ -511,6 +511,7 @@ function G.spawn(id,x,y,o)
     mob=id,def=c,name=c.name,x=x,y=y,z=World.z(x,y),hx=x,hy=y,hp=c.hp,max=c.hp,fx=cos(a),fy=sin(a),look=look,side=c.side,cool=rnd(),think=rnd()*.4,ai=rnd()*3,lift=c.fly or 0,shadow=min(4,size),r=r,edge=edge,arm=c.body and c.reach or c.reach-edge,wide=c.body or 0,boat=c.swim}
   if c.ghost then m.alpha=170 end
   if c.phases then m.phase=1 end
+  m.clan=c.clan
   -- A call such as G.spawn(id,G.place(x,y)) also passes the third result of G.place.
   if type(o)=='table' then for k,v in pairs(o) do m[k]=v end end
   if c.boss and (not c.boss.lair or m.spawner and m.spawner.lord) then m.boss=c.boss m.name=c.boss.name or m.name end
@@ -602,7 +603,7 @@ local function gone(s)
   return c.boss and (s.lord or not c.boss.lair) and not G.bossReady(s.k)
 end
 G.gone=gone
--- Keep creatures and people only near the hero.
+-- Keep creatures and people only near the hero. The fighters of a clan stay on the whole level of a cave, because their war goes on there.
 function G.populate(first)
   local hx,hy=hero.x,hero.y
   local under=hy>=LAND
@@ -626,7 +627,7 @@ function G.populate(first)
     local d=(p.x-hx)^2+(p.y-hy)^2
     if d<1000 and not G.live[p] and (p.back or 0)<=G.time and (not p.on or G.gates[p.on](p)) and World.together(p.x,p.y,hx,hy) then G.live[p]=G.person(p) end
   end
-  for i=#G.mobs,1,-1 do local m=G.mobs[i] if not m.pet and not m.escort and (m.x-hx)^2+(m.y-hy)^2>1800 then G.drop(m) table.remove(G.mobs,i) end end
+  for i=#G.mobs,1,-1 do local m=G.mobs[i] if not m.pet and not m.escort and (m.x-hx)^2+(m.y-hy)^2>1800 and not (m.clan and World.together(m.x,m.y,hx,hy)) then G.drop(m) table.remove(G.mobs,i) end end
 end
 
 -- Nobody can reach a creature with the field under, such as a wyrm below the ground.
@@ -635,7 +636,10 @@ local function hostile(a,b)
   if a.yield or b.yield or a.meek or b.meek then return false end
   local s,t=a.side,b.side
   if a.dead or b.dead or b.under then return false end
-  if t=='hero' then return hero.hp>0 and not hero.shade and (s=='foe' or s=='hunter' or a.angry) end
+  -- A people with the field clan has a war of its own. Its fighters attack those of each other clan, whatever the hero does. With the side
+  -- calm it leaves the hero alone, and it can be angry with somebody else.
+  if t=='hero' then return hero.hp>0 and not hero.shade and (s=='foe' or s=='hunter' or a.angry and (not a.clan or a.angry==hero)) end
+  if a.clan and b.clan then return a.clan~=b.clan end
   if s=='foe' then return t=='ally' and not b.calm end
   if s=='hunter' then return t=='prey' or t=='ally' and not b.calm end
   if s=='ally' then return a.fighter and (t=='foe' or t=='hunter') or b.angry==a end

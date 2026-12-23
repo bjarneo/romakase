@@ -923,7 +923,7 @@ local function dump(v,out)
   elseif t=='number' then out[#out+1]=(v~=v or v==math.huge or v==-math.huge) and '0' or v==floor(v) and ('%d'):format(v) or ('%.3f'):format(v)
   else out[#out+1]=tostring(v) end
 end
-local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found','bosses','champions','flags'}
+local keep={'x','y','name','style','calling','hp','mana','stam','base','skills','mode','pack','gear','bank','bankGold','gold','fame','honour','spells','spell','quick','arches','towns','story','seals','quests','done','kills','pets','stable','deaths','play','lords','won','shade','boat','mount','lamp','fed','paid','found','bosses','champions','flags','rep'}
 keep[#keep+1]='warned'      -- The hero has read the hint about the marks on the ground.
 for _,k in ipairs{'steeds','steed','tries'} do keep[#keep+1]=k end
 function M.pack()
@@ -964,7 +964,7 @@ function M.parse(text)
 end
 -- A save can hold content of another version of the game. Remove what this realm does not know, and return the names.
 -- A table or a number that is absent or damaged gets its first value.
-local tables={'base','skills','mode','pack','gear','bank','spells','arches','towns','seals','quests','pets','stable','lords','found','bosses','flags','steeds','tries'}
+local tables={'base','skills','mode','pack','gear','bank','spells','arches','towns','seals','quests','pets','stable','lords','found','bosses','flags','steeds','tries','rep'}
 local numbers={hp=1,mana=0,stam=0,bankGold=0,gold=0,fame=0,honour=0,story=1,done=0,kills=0,deaths=0,play=0,champions=0}
 local modes={raise=true,hold=true,fade=true}
 local function sift(s)

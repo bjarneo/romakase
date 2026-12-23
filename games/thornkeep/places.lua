@@ -329,6 +329,22 @@ P.chests={
 {tier=4,x=759,y=822},
 {tier=5,x=739,y=827},
 {tier=5,x=735,y=827},
+{tier=2,x=5,y=839},
+{tier=2,x=59,y=838},
+{tier=2,x=5,y=889},
+{tier=2,x=56,y=890},
+{tier=3,x=123,y=842},
+{tier=3,x=71,y=890},
+{tier=3,x=71,y=840},
+{tier=3,x=139,y=888},
+{tier=3,x=185,y=888},
+{tier=3,x=133,y=838},
+{tier=3,x=230,y=890},
+{tier=3,x=198,y=838},
+{tier=3,x=250,y=838},
+{tier=3,x=312,y=839},
+{tier=3,x=263,y=838},
+{tier=3,x=260,y=887},
 }
 P.digs={
 {116,177,5},
@@ -404,6 +420,7 @@ P.dungeons={
 {boss="orm",dark={0.24,0.32,0.46},ex=175,ey=92,levels={{dark={0.24,0.32,0.46},dx=33,dy=775,look="ice",title="The Cold Door",ux=19,uy=823},{dark={0.19,0.25,0.38},dx=103,dy=806,look="ice",title="The Tunnels",ux=79,uy=786},{dark={0.36,0.48,0.64},dx=184,dy=818,look="ice",title="The Black Lake",ux=139,uy=780},{dark={0.17,0.17,0.27},dx=243,dy=818,look="ice",title="The Bone Field",ux=197,uy=798},{bx=288,by=798,dark={0.26,0.32,0.45},look="ice",title="The Ring Hall",ux=287,uy=782}},name="The Wyrm Stair",ropes={{level=3,to=0,tx=179,ty=93,x=185,y=814},{level=5,to=0,tx=171,ty=94,x=289,y=821}},tier=4,title="No hand cut this stair",tune="wyrm_deep"},
 {boss="fafnir",dark={0.24,0.19,0.2},ex=257,ey=97,levels={{dark={0.3,0.25,0.26},dx=348,dy=792,title="The Broken Gate",ux=351,uy=809},{dark={0.24,0.19,0.2},dx=426,dy=799,title="The Rail Hall",ux=401,uy=801},{dark={0.24,0.19,0.2},dx=479,dy=794,title="The Counting House",ux=479,uy=819},{bx=539,by=798,dark={0.26,0.21,0.16},title="The Hoard",ux=524,uy=800}},name="The Gold Road",tier=4,title="The dwarfs of stone cut this road. Something else lives at its end",tune="hoard_road"},
 {boss="omukade",dark={0.13,0.13,0.2},ex=30,ey=376,levels={{dark={0.13,0.13,0.2},dx=607,dy=806,title="The First Ledge",ux=604,uy=789},{dark={0.13,0.13,0.2},dx=690,dy=792,title="The Shed Halls",ux=690,uy=808},{bx=738,by=794,dark={0.13,0.13,0.2},title="The Pillar Lake",ux=736,uy=781}},name="The Hundred Lamps",tier=4,title="Two rows of small lights come down this mountain at night",tune="hoard_lamps"},
+{dark={0.29,0.23,0.21},doors={{level=5,tx=312,ty=864,x=174,y=127}},ex=292,ey=96,levels={{dark={0.29,0.23,0.21},dx=56,dy=863,title="The Copper Gate",ux=7,uy=864},{dark={0.24,0.21,0.31},dx=120,dy=865,title="The Silk Camp",ux=71,uy=865},{dark={0.22,0.24,0.36},dx=186,dy=857,title="The Long Bridge",ux=134,uy=859},{dark={0.33,0.23,0.18},dx=248,dy=864,title="The Coil Camp",ux=199,uy=864},{dark={0.27,0.34,0.47},title="The Ice Gate",ux=263,uy=863}},name="The Winterway",tier=3,title="The road below the mountains",tune="winterway"},
 }
 P.eight_valley={barrels={{27,401},{23,404},{18,404},{14,401},{14,396},{18,393},{23,393},{27,396}},cx=20.5,cy=398.5,gate={35,397,35,400},x0=9,x1=32,y0=387,y1=410}
 P.finds={
@@ -715,6 +732,17 @@ P.late={
 {name="flax of Fallow Farm",x0=326,x1=332,y0=235,y1=240},
 {name="cotton of Shorewheat Farm",x0=417,x1=423,y0=347,y1=352},
 {name="cotton of Kestrel Farm",x0=357,x1=363,y0=436,y1=441},
+{name="The Winterway",x0=278,x1=306,y0=82,y1=110},
+{name="The Winterway, path",x0=273,x1=291,y0=92,y1=106},
+{name="The Winterway, path",x0=281,x1=297,y0=94,y1=106},
+{name="The Winterway",x0=160,x1=188,y0=113,y1=141},
+{name="The Winterway, path",x0=170,x1=185,y0=116,y1=134},
+{name="The Winterway, path",x0=169,x1=180,y0=124,y1=135},
+{name="The Winterway, level 1",x0=0,x1=63,y0=832,y1=895},
+{name="The Winterway, level 2",x0=64,x1=127,y0=832,y1=895},
+{name="The Winterway, level 3",x0=128,x1=191,y0=832,y1=895},
+{name="The Winterway, level 4",x0=192,x1=255,y0=832,y1=895},
+{name="The Winterway, level 5",x0=256,x1=319,y0=832,y1=895},
 }
 P.people={
 {look="warden",name="Isolde Thorne",role="warden",title="the Warden",town=1,x=262.5,y=239.5},
@@ -963,6 +991,19 @@ P.people={
 {look="weaver",name="Una Heddle",role="weaver",title="the weaver",town=1,x=254.5,y=251.5},
 {look="weaver",name="Corin Weft",role="weaver",title="the weaver",town=7,x=401.5,y=276.5},
 {look="weaver",name="Pia Selvedge",role="weaver",title="the weaver",town=8,x=377.5,y=398.5},
+{look="silk_drone",name="Tikri",on="winter_silk",roam=1,role="winter_silk",title="the thread seller",winter=true,x=88.5,y=877.5},
+{look="silk_drone",name="Old Needle",on="winter_silk",roam=1,role="winter_silk_heal",title="who sews wounds",winter=true,x=105.5,y=877.5},
+{look="coil_seer",name="Hessik",on="winter_coil",roam=1,role="winter_coil",title="the skin seller",winter=true,x=215.5,y=876.5},
+{look="coil_seer",name="Sulia",on="winter_coil",roam=1,role="winter_coil_heal",title="who knows both poisons",winter=true,x=233.5,y=876.5},
+{look="silk_matron",name="Arrika",on="winter_silk_queen",roam=0,role="winter_silk_queen",title="the Silk Matron",winter=true,x=97.5,y=844.5},
+{look="coil_mother",name="Osseth",on="winter_coil_queen",roam=0,role="winter_coil_queen",title="the Coil Mother",winter=true,x=223.5,y=844.5},
+{look="silk_drone",name="Pirrik",on="winter_peace",roam=0,role="winter_silk",title="with the good thread",winter=true,x=156.5,y=854.5},
+{look="coil_spear",name="Vassel",on="winter_peace",roam=0,role="winter_coil",title="with the warm stones",winter=true,x=164.5,y=854.5},
+{look="farmer",name="Wenna Cartrope",on="winter_peace",roam=0,role="winter_market",title="from Copperholt",winter=true,x=156.5,y=858.5},
+{look="smith",name="Halvard Icehand",on="winter_peace",roam=0,role="winter_market",title="from Whitepike",winter=true,x=164.5,y=858.5},
+{look="silk_matron",name="Arrika",on="winter_peace",roam=0,role="winter_silk_queen",title="the Silk Matron",winter=true,x=158.5,y=856.5},
+{look="coil_mother",name="Osseth",on="winter_peace",roam=0,role="winter_coil_queen",title="the Coil Mother",winter=true,x=162.5,y=856.5},
+{look="silk_blade",name="Sharrit",on="winter_peace",roam=4,role="winter_guest",title="who has nothing to guard",winter=true,x=160.5,y=857.5},
 }
 P.pier={413,399}
 P.props={
@@ -1326,7 +1367,6 @@ P.spawns={
 {k="bear",n=1,r=4,t=120,x=263,y=108},
 {k="troll",n=1,r=4,t=120,x=282,y=102},
 {k="ogre",n=1,r=4,t=120,x=299,y=102},
-{k="hawk",n=1,r=4,t=120,x=296,y=102},
 {k="ogre",n=1,r=4,t=120,x=325,y=102},
 {k="ember_slime",n=2,r=4,t=120,x=325,y=103},
 {k="gargoyle",n=1,r=4,t=120,x=340,y=107},
@@ -1357,7 +1397,6 @@ P.spawns={
 {k="sea_serpent",n=1,r=4,t=240,x=14,y=119},
 {k="ettin",n=1,r=4,t=120,x=79,y=119},
 {k="stag",n=1,r=4,t=120,x=103,y=122},
-{k="skeleton",n=1,r=4,t=120,x=170,y=122},
 {k="war_boar",n=1,r=4,t=120,x=295,y=117},
 {k="hawk",n=1,r=4,t=120,x=295,y=118},
 {k="bat",n=1,r=4,t=120,x=303,y=120},
@@ -3892,6 +3931,21 @@ P.spawns={
 {k="snake",n=1,r=4,t=120,x=13,y=375},
 {k="deer",n=1,r=4,t=120,x=6,y=385},
 {k="red_crab",n=1,r=4,t=120,x=42,y=386},
+{k="earth_spirit",n=1,r=0,t=900,x=32,y=841},
+{k="earth_spirit",n=1,r=0,t=900,x=44,y=852},
+{k="earth_spirit",n=1,r=0,t=900,x=40,y=882},
+{k="spider",n=2,r=1,t=600,x=74,y=886},
+{k="widow",n=1,r=1,t=900,x=118,y=844},
+{k="spiderling",n=4,r=1,t=600,x=116,y=886},
+{k="deep_eye",n=1,r=0,t=1200,x=155,y=838},
+{k="deep_eye",n=1,r=0,t=1200,x=160,y=840},
+{k="deep_eye",n=1,r=0,t=1200,x=163,y=836},
+{k="storm_spirit",n=1,r=0,t=900,x=160,y=887},
+{k="ember_spirit",n=1,r=0,t=900,x=225,y=888},
+{k="ember_spirit",n=1,r=0,t=900,x=238,y=881},
+{k="ice_spirit",n=1,r=0,t=900,x=289,y=887},
+{k="ice_spirit",n=1,r=0,t=900,x=290,y=843},
+{k="ice_spirit",n=1,r=0,t=900,x=297,y=880},
 }
 P.start={266.5,268.5}
 P.towns={
@@ -3907,5 +3961,6 @@ P.towns={
 {bank={667,476},blurb="A ranch town between grey mountains",board={650,452},entries={{655,431},{655,484},{624,455},{688,455}},hall={638,448},heal={643,479},hidden=true,hunts={"jackal","boar","rustler"},inn={638,465},like=18,mage={677,447},name="Dustwall",r=28,raiders={"bandit","brigand","bandit","wolf"},smith={668,447},stable={675,464},tailor={647,467},tune="southland_dustwall",x=656,y=457},
 {bank={620,368},blurb="A town on posts above dark water",board={604,365},boat={592,368},bow={617,385},cook={593,385},entries={{637,370},{607,400},{637,372},{565,368}},herbs={618,355},hidden=true,hunts={"mire_viper","bog_slime","drowned"},inn={593,355},like=17,mage={606,355},name="Reedholm",r=30,raiders={"drowned","bog_slime","drowned","mire_viper"},tune="southland_reedholm",x=606,y=369},
 }
+P.winterway={bridge={160,856},cave=16,coil={flags={{217,844},{230,844}},heal={233,876},level=4,queen={223,844},seat={223,841},trade={215,876}},east={169,856},fall={{157,846},{158,846},{159,846},{160,846},{161,846},{162,846},{163,846}},flag={160,853},gate={{31,864},{288,863}},guests={{156,854},{164,854},{156,858},{164,858},{160,857},{158,856},{162,856}},levels={{0,832,east={54,864},west={9,865}},{64,832,east={118,866},west={73,866}},{128,832,east={184,858},west={136,860}},{192,832,east={246,865},west={201,865}},{256,832,east={310,865},west={265,864}}},nest={153,838},rods={{155,886},{160,889},{165,886}},silk={flags={{91,845},{103,845}},heal={105,877},level=2,queen={97,844},seat={97,841},trade={88,877}},stalls={{156,853},{164,853},{156,859},{164,859}},west={151,856}}
 P.wyrms={beds={{k="rime_wyrm",n=1,soil="snow",trail={186.5,64.9,184.5,64.3,182.5,63.8,180.5,63.3,178.5,62.4,176.5,61.8,174.5,61.6,172.5,61.5,170.5,61.5,168.5,61.5,166.5,61.8,164.8,62.8,163.6,64.6,163,65.5,162.2,66.5,161.4,67.5,160.4,68.4,159.5,69.3,158.5,70.1,157.5,70.9,156.5,71.7,155.5,72.6,154.5,73.5,153.5,74.3,152.5,75,151.5,75.6,150.5,76.2,149.5,76.7,147.5,77.3,145.5,77.4,143.5,77.2,141.5,76.4,140.5,75.8,139.5,75.4,137.5,74.7,135.5,74.5},x=188,y=65},{k="rime_wyrm",n=2,soil="snow",trail={149.8,87.5,149.2,86.5,148.4,85.5,147.7,84.5,147.2,83.5,146.4,81.5,145.9,80.5,145.2,79.6,144.4,78.7,143.4,77.9,142.5,77.2,141.5,76.5,140.5,75.9,139.5,75.4,137.5,74.7,135.5,74.5},x=150,y=89},{k="rime_wyrm",n=3,soil="snow",trail={201.8,101.5,201.2,102.5,200.8,104.5,200.9,106.5,200.1,108.5,199.5,109.5,198.9,110.5,198.3,111.5,197.7,112.5,197.1,113.4,196.3,114.3,195.4,115.1,194.5,115.9,193.5,116.7,192.5,117.6,191.5,118.5,190.5,119.5,189.5,120.5,188.5,121.5,187.5,122.5},x=202,y=100},{k="blind_wyrm",n=1,soil="sand",trail={454.5,311.1,453.5,311.7,452.5,312.4,451.5,312.9,449.5,313.1,447.5,312.6,446.5,312,445.5,311.3,444.5,310.7,443.5,310.1,441.5,309.7,439.5,310.2,438.5,310.8,437.5,311.6,436.5,312.3,435.5,312.8,433.5,313.3,431.5,312.8,430.5,312.4,429.5,311.8,428.5,311.4,426.5,310.7,424.5,310.5,422.6,309.8,421.1,308.3,420,306.5,419.2,305.5,418.4,304.5,417.7,303.5,417.2,302.5,416.7,300.5,416.9,298.5,417.3,296.5,417.5,294.5,417.5,292.5,417.8,290.5,418.5,288.5},x=455,y=310},{k="blind_wyrm",n=2,soil="sand",trail={400.5,220.2,399.5,220.8,397.5,221.3,395.5,221.5,393.5,221.4,391.5,220.8,390.5,220.2,389.6,219.3,388.8,218.4,388.1,217.5,387.6,216.5,387,215.5,386.2,214.6,385.4,213.8,384.4,213.2,382.5,212.6,380.5,212.3,378.5,212.6,377.5,213,376.5,213.5,375.5,213.9,373.5,214.3,371.5,213.9,370.5,213.4,368.5,212.8,366.5,212.8,364.8,213.9,363.8,215.6,363.5,217.5},x=401,y=219},{k="blind_wyrm",n=3,soil="sand",trail={339.9,322.5,340.6,320.5,341.1,319.5,341.8,318.5,342.6,317.5,343.6,316.5,344.5,315.6,345.5,314.7,346.5,314,347.5,313.4,348.5,312.9,349.5,312.5,350.5,311.9,351.5,311.2,352.5,310.4,353.5,309.7,354.5,309.1,355.5,308.6,357.5,307.9,359.5,307.9,361.5,308.6,363.5,309.2,365.5,309.4,367.5,309.6,369.5,310.1,370.5,310.6,371.5,311.2,372.5,311.7,373.5,312.1},x=339,y=323},{k="gloam_wyrm",n=1,soil="ash",trail={68.5,236.2,70.5,235.7,72.5,236.1,73.5,236.8,74.5,237.6,75.5,238.5,76.4,239.5,77.2,240.5,77.7,241.5,77.6,243.5,77.1,244.5,76.3,245.5,75.5,246.5,74.7,247.5,74,248.5,73.4,249.5,72.8,251.5,73.1,253.5,73.6,255.5,73.8,257.5,74.2,259.5,74.6,261.5,75.4,263.5,75.9,264.5,76.5,265.5,76.9,266.5,77.5,268.5,77.6,270.5,77.2,272.5,76.5,274.5,75.9,276.5,75.5,278.5,74.8,280.5,74.2,281.5,73.3,282.5,72.4,283.5,71.5,284.5,70.5,285.5,69.5,286.5},x=66,y=236},{k="gloam_wyrm",n=2,soil="ash",trail={161.1,241.5,161.6,240.5,162.1,239.5,162.8,237.5,163.3,235.5,163.5,233.5,164.2,231.5,164.8,230.5,165.4,229.5,166.1,228.5,166.6,227.5,167.3,225.5,167.4,223.5,167.3,221.5,166.6,219.5,165.2,218,163.5,217.4,161.6,216.8,160.3,215.3,159.9,213.5,159.8,211.5,159.7,209.5,159.3,207.5,158.7,205.5,158.2,204.5,157,202.8,155.4,201.8,153.5,201.4,151.5,200.9,149.5,200.6,147.5,200.5,145.5,200.5},x=160,y=242},{k="gloam_wyrm",n=3,soil="ash",trail={130.5,242.4,131.5,243,132.5,243.7,133.5,244.6,134.5,245.5,135.5,246.5,136.5,247.4,137.5,248.2,138.5,248.8,140.5,249.3,142.5,249.5,144.5,249.5,146.5,249.5,148.5,249.2,150.3,248.2,151.1,247.3,151.8,246.4,152.6,245.5,153.3,244.5,153.8,243.5,154.4,241.5,155.2,239.6,156.7,238,157.6,237.3,158.5,236.7,159.5,236.1,160.4,235.3,161.3,234.4,162.1,233.5,162.9,232.5,163.7,231.5,164.5,230.5,165.3,229.5,166,228.5,166.6,227.5,167,226.5,167.4,224.5,167.4,222.5,167,220.5,166,218.6,164.4,217.6,162.5,217.2,160.8,216.1,160.1,214.4,159.9,212.5,159.8,210.5,159.5,208.5,159,206.5,158.2,204.5,157,202.8,155.4,201.8,153.5,201.4,151.5,200.9,149.5,200.6,147.5,200.5,145.5,200.5},x=128,y=241}},bell={x=160.25,y=799.7},bores={{{33,3},{31.4,9},{33.4,15},{31.6,21},{32,27.4}},{{61,30},{55,33},{49,30.6},{43,32.6},{36.6,32}},{{31,61},{33,55},{30.6,49},{32.6,43},{32,36.6}},{{3,34},{9,31},{15,33.6},{21,31.4},{27.4,32}}},cave=13,door={bowls={{22,800},{30,800}},n=3,x=25,y=798},finds={{id="wyrm_sledge",x=8,y=804},{id="wyrm_slough",x=72,y=821},{id="wyrm_captain",x=225,y=792}},gloam={222,813},lake={rx=19,ry=17,x=160,y=799},level={{0,768},{64,768},{128,768},{192,768},{256,768}},props={{s="wyrm_skull",x=173,y=90},{s="wyrm_bell",x=159,y=799},{s="giant_ribs_far",x=202,y=794},{s="giant_ribs_near",x=202,y=799},{s="giant_skull",x=211,y=796},{s="giant_hand",x=217,y=806},{s="wyrm_ship",x=221,y=788}},ring={r=12.4,x=288,y=804},ship={x=226,y=789}}
 return P
