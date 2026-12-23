@@ -79,7 +79,7 @@ function A.game(G)
     if m.struck then return amount end
     -- A giant that a blow stuns wakes up later. It pays only for the first blow.
     m.struck,o.crit=true,true
-    if not o.quiet then G.float(m,'Asleep','c89aff') end
+    if not o.quiet then G.word(m,'Asleep','c89aff') end
     return amount*FIRST
   end
   -- Teach a creature to sleep when the first one appears. Its own rules, from another pack, run after these.

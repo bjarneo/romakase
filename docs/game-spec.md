@@ -71,6 +71,10 @@ Thornkeep is an open realm seen from above. Move with the arrows, the D-pad or t
 Hold the action button to keep fighting, mining or felling. The menu stops the game.
 A creature with a ring of silver or gold is a champion. It has twice the health and one more deed, and it drops a good item. Its ring burns bright before the deed.
 A boss and each of the six lords show their health at the top of the screen. A fallen boss comes back to its lair after 3 days, which is 48 minutes of play. The journal lists the bosses below `Great foes`. A boss that cannot reach the hero goes home and heals.
+The gold lines of a weapon or a shield name its properties. For example, an axe breaks armour, and a toothed blade opens a wound.
+The signs beside the bar of a foe show poison, a wound and broken armour. A bandage closes your own wound.
+Stars, thorns or a skull on a figure show that it is stunned, held or in fear.
+Each of the six lords leaves a weapon that nobody can make. It stays with you when you die.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -130,6 +134,10 @@ A row of `data.lua` can describe a great foe:
 - `phases={.66,.33}` sets the limits of health at which `G.on('phase',fn)` calls a function. The bar shows them as gold marks.
 
 A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
+
+The content pack `more/arsenal.lua` holds weapons and shields with their recipes, shops and finds. A property is a key in the row of an item, such as `bleed=3`.
+`X.traits` in `data.lua` holds its line of text. The section `Properties of weapons and shields` in `game.lua` holds its rule.
+To add a weapon, add a row to the pack. Then run `scripts/test-thornkeep.lua`. The test checks its blow, its price and its recipe.
 
 On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
 `main.lua` collects garbage and prepares new figures in the time that a frame leaves free.

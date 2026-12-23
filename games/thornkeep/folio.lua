@@ -189,6 +189,7 @@ function F.doll(h,x,y,k,portrait)
   local st,e=h.style,h.gear
   local function layer(name,c)
     local s=art[name]
+    if not s then return end
     if type(c)=='number' then g.setColor(floor(c/65536)/255,floor(c/256)%256/255,c%256/255)
     elseif c then g.setColor(c[1]/255,c[2]/255,c[3]/255)
     else g.setColor(1,1,1) end
@@ -317,6 +318,8 @@ local function rows(w,list,x,y,width,height)
   if #list>shown then U.color(gold) g.rectangle('fill',x+width-10,y+8+(height-16)*w.scroll/#list,3,(height-16)*shown/#list) end
 end
 
+-- The colours of the dark windows as dark ink: red, green, ice, gold, orange and violet.
+local inks={ff9582='821c13',aade78='255120',['8beafd']='154960',ffdb87='7a3f08',ffa040='9a3a06',d1a4ff='572a80'}
 -- Parchment grows with the item's properties. Keep the pack and every action visible.
 local function description(w,r,width)
   local result={}
@@ -327,7 +330,7 @@ local function description(w,r,width)
     local _,wrapped=F.vellum:getWrap(text,width-56)
     for _,s in ipairs(wrapped) do
       local c=v[2]
-      result[#result+1]={s,c=='ff9582' and '821c13' or c=='aade78' and '255120' or c=='8beafd' and '154960' or '392418'}
+      result[#result+1]={s,inks[c] or '392418'}
     end
   end
   return result

@@ -27,6 +27,14 @@ function G.tell(name,...) local l=calls[name] if l then for i=1,#l do l[i](...) 
 
 function G.say(s,c) local l=G.log l[#l+1]={s,G.time,c or 'fff8df'} if #l>60 then table.remove(l,1) end end
 function G.float(e,s,c) G.floats[#G.floats+1]={dx=(#G.floats%3-1)*11,x=e.x,y=e.y,z=(e.z or 0)+30+(e.tall or 0),s=tostring(s),c=c or 'fff8df',t=0} if #G.floats>40 then table.remove(G.floats,1) end end
+-- A word goes with its figure. It stands above the numbers of the hero.
+-- Beside a foe, it stands on the side away from the hero, so it covers no face, name or sign.
+function G.word(e,s,c)
+  G.float(e,s,c)
+  local f=G.floats[#G.floats]
+  f.on=e
+  if e==hero then f.dx,f.z=0,f.z+11 else f.dx,f.z=e.x-e.y<hero.x-hero.y and -34 or 34,f.z-15 end
+end
 local function speak(e,s) e.words,e.wordsT=s,3.6 end
 G.speak=speak
 -- Particles use a fixed pool to avoid garbage.
@@ -72,7 +80,7 @@ function G.item(id,n,o) local it={id=id,n=n or 1} if o then for k,v in pairs(o) 
 function G.def(it) return X.items[it.id] end
 function G.itemName(it)
   local d=X.items[it.id]
-  if it.name then return it.name end
+  if it.name or d.named then return it.name or d.name end
   local s=d.name
   local m=it.mat and X.metal[it.mat]
   if m and m.name~='' then s=m.name..' '..s end
@@ -137,9 +145,11 @@ function G.weigh()
 end
 -- Make random gear for loot. Tier runs from 1 to 6.
 local pools={{'dagger','scimitar','mace','axe','spear','bow','leather','cap','hood','buckler','cloth','robe','cloak','staff'},{'broadsword','scimitar','mace','axe','spear','bow','studded','helm','buckler','cloak','staff','ring','crossbow'},{'broadsword','longsword','greataxe','warhammer','pike','longbow','crossbow','ringmail','helm','kite','ring','charm','robe'},{'longsword','greataxe','warhammer','pike','longbow','crossbow','chainmail','greathelm','kite','ring','charm','runestaff'},{'longsword','greataxe','warhammer','pike','longbow','plate','greathelm','kite','ring','charm','runestaff','cloak'},{'plate','drakehelm','drakescale','longsword','greataxe','runestaff','longbow','ring','charm','kite'}}
-function G.loot(tier,forced)
+G.pools=pools                                -- The packs add their items.
+-- id asks for an item of this kind.
+function G.loot(tier,forced,id)
   tier=clamp(tier,1,6)
-  local id=pick(pools[tier])
+  id=id or pick(pools[tier])
   local d=X.items[id]
   local it=G.item(id)
   if (d.kind=='weapon' or d.metal) and d.skill~='archery' and d.style~='staff' then
@@ -162,6 +172,12 @@ function G.loot(tier,forced)
   end
   return it
 end
+-- A named weapon with its fixed marks.
+function G.relic(id)
+  local marks={}
+  for k,v in pairs(X.items[id].fixed) do marks[k]=v end
+  return G.item(id,1,{marks=marks})
+end
 
 -- Hero statistics ----------------------------------------------------------
 function G.recalc()
@@ -175,7 +191,9 @@ function G.recalc()
     if d.ar then ar=ar+G.armour(it) end
     if d.mana then s.mana=(s.mana or 0)+d.mana end
     if d.slow then slow=slow+d.slow end
-    if d.block then block=d.block end
+    if d.block then block=block+d.block end
+    if d.guard then block=block+d.guard/100 end
+    if d.haste then s.haste=(s.haste or 0)+d.haste end
     if d.power then s.power=(s.power or 0)+d.power end
   end
   hero.sum=s
@@ -183,6 +201,8 @@ function G.recalc()
   local st=hero.stat
   st.might,st.grace,st.wit=hero.base.might+(s.might or 0),hero.base.grace+(s.grace or 0),hero.base.wit+(s.wit or 0)
   hero.ar,hero.slowBy,hero.block=ar,slow,block
+  local d=hero.gear.shield and X.items[hero.gear.shield.id] or {}
+  hero.nimble,hero.fireproof=d.nimble,d.fireproof
   hero.max=floor(56+st.might*.9+(s.hp or 0))
   hero.maxMana=floor(18+st.wit*1.25+(s.mana or 0))
   hero.maxStam=floor(50+st.grace*.7)
@@ -525,6 +545,91 @@ local function blade(it)
   local a,b,c=X.items[it.id],it.mat and X.metal[it.mat] or none,it.marks or none
   return (a.fire or b.fire or c.fire) and 'blade_fire' or (a.cold or b.cold or c.cold) and 'blade_frost'
 end
+-- Properties of weapons and shields ----------------------------------------
+-- The rows of the items name them, and X.traits holds their texts. A creature can have bleed and sunder too.
+-- The dead, ghosts, stone and dry things have no blood.
+function G.bleeds(t) local c=t.def return not (c and (c.dead or c.ghost or c.stone or c.dry)) end
+-- A wound takes n health in each second for 5 seconds. A new blow starts the time again.
+function G.wound(t,n)
+  if not G.bleeds(t) then return end
+  if not t.bleed then
+    t.bleedN=0 G.sound('wound',t)
+    -- One hint in a minute is enough in a long fight.
+    if t==hero and G.time>=(hero.hintT or 0) then hero.hintT=G.time+60 G.say('Your wound bleeds. A bandage closes it.','ff6a7a') end
+  end
+  t.bleed,t.bleedT=max(t.bleed or 0,n),5
+end
+-- Each blow takes n armour, at most 5 times. The armour is whole again 8 seconds after the last blow.
+local spark={up=30,life=.35,fall=160}
+function G.dent(t,n)
+  local lost,ar=t.sunder or 0,t==hero and hero.ar or t.def.ar
+  if lost>=n*5 or lost>=ar then if lost>0 then t.sunderT=8 end return end
+  t.sunder,t.sunderT=min(lost+n,ar),8
+  t.sunderWord='-'..floor(t.sunder+.5)
+  G.burst(t.x,t.y,t.z+16,5,214,220,232,1.8,spark) G.sound('crack',t)
+end
+local drop,soft={up=12,life=.8,size=2,fall=150},{pure=true,magic=true,quiet=true,soft=true}
+-- A wound or a poison takes n health. A roll, a ward or a rule of the creature can prevent it, and then no number shows.
+local function drain(e,n,c,r,g,b)
+  n=G.hurt(e,n,nil,soft)
+  if n>=.5 then G.float(e,floor(n+.5),c) G.burst(e.x,e.y,e.z+12,3,r,g,b,.7,drop) end
+end
+function G.woundTick(e,dt)
+  if e.sunderT then e.sunderT=e.sunderT-dt if e.sunderT<=0 then e.sunder,e.sunderT=nil,nil end end
+  if not e.bleed then return end
+  local old=e.bleedN
+  e.bleedT,e.bleedN=e.bleedT-dt,old+dt
+  if floor(old*4)~=floor(e.bleedN*4) then G.burst(e.x,e.y,e.z+12,1,190,22,34,.4,drop) end
+  if e.bleedN>=1 or e.bleedT<=0 and e.bleedN>.5 then
+    e.bleedN=e.bleedN-1
+    drain(e,e.bleed,'e2505c',190,22,34)
+  end
+  if e.bleedT<=0 then e.bleed,e.bleedT=nil,nil end
+end
+-- True while a foe runs at the hero. A spear with brace then strikes with double force.
+function G.rushes(m)
+  if (m.moving or 0)<=0 or m.target~=hero then return false end
+  local dx,dy=hero.x-m.x,hero.y-m.y
+  return dx*m.fx+dy*m.fy>.7*sqrt(dx*dx+dy*dy)
+end
+-- The blow carries the properties of its weapon.
+local function edge(d,o) o.pierce,o.bleed,o.sunder=d.pierce,d.bleed,d.sunder if d.venom then o.poison=max(o.poison or 0,d.venom) end end
+local function shield() local it=hero.gear.shield return it and X.items[it.id] end
+-- What the shield does to the foe m after a block. A boss and a wide body stand firm, but light blinds them too.
+local leaf,light={up=26},{up=50,life=.4}
+function G.parry(m)
+  local d,c=shield(),m.def
+  if not d or not c or m.dead then return end
+  local size=(m.boss or (m.wide or 0)>0) and 9 or c.size or 2
+  if dist(m,hero)<3.2 then
+    if d.bash and size<4 then
+      local x,y,q=m.x,m.y,max(.1,dist(m,hero))
+      for _=1,4 do World.move(m,(x-hero.x)/q*.2,(y-hero.y)/q*.2,m.r,m.boat) end
+      m.pushX,m.pushY=(x-m.x-y+m.y)*16,(x-m.x+y-m.y)*8 G.sound('thump',m)
+    end
+    if d.snare and size<5 then m.root,m.bind=max(m.root or 0,d.snare),1 G.burst(m.x,m.y,m.z+4,10,110,200,90,1.2,leaf) G.sound('snare',m) end
+  end
+  if d.blind and c.dead then m.stun=max(m.stun or 0,d.blind) G.word(m,'Blind','fff0a0') G.burst(m.x,m.y,m.z+20,12,255,236,150,1.6,light) G.sound('dazzle',m) end
+  if d.dread and size<3 and not c.lord then m.fear=d.dread G.word(m,'Fear','d1a4ff') G.sound('fear',m) end
+end
+-- True when the shield stops the shot s. A tower shield stops each arrow from the front. A rune shield stops a bolt with the block chance.
+function G.stops(s)
+  local d=shield()
+  if not d then return false end
+  if s.o and s.o.magic then if not d.bolts or hero.cool>.2 or rnd()>=hero.block+hero.skills.shields*.0032 then return false end
+  elseif not d.wall or -(s.dx*hero.fx+s.dy*hero.fy)<.3 then return false end
+  G.train('shields',s.source and s.source.def and min(100,sqrt(s.source.def.xp)*9) or 30,.6)
+  G.word(hero,'Block','b8d0f0') G.sound('block') G.quiet=0
+  if d.bolts then G.burst(s.x,s.y,s.z,12,130,180,255,2,light) G.sound('dazzle') else G.burst(s.x,s.y,s.z,5,200,170,120,1.6,spark) end
+  return true
+end
+-- A kill can feed the hero.
+G.on('kill',function(_,source,mine)
+  if not mine or source and source~=hero then return end
+  local mana,d=X.items[G.weapon().id].drain,shield()
+  if mana and hero.mana<hero.maxMana then hero.mana=min(hero.maxMana,hero.mana+mana) G.word(hero,'+'..mana,'8beafd') end
+  if d and d.feast then G.heal(d.feast) end
+end)
 
 -- Damage -------------------------------------------------------------------
 local function reward(m)
@@ -558,11 +663,12 @@ function G.lootOf(m,first)
   for _,d in ipairs(c.drops or {}) do if rnd()<(d[4] or 1)*luck then local it=G.item(d[1],rnd(d[2],d[3])) if d[1]=='treasure_map' then it.dig=rnd(#P.digs) end items[#items+1]=it end end
   if m.arrows then items[#items+1]=G.item('arrow',m.arrows) end
   local tier=clamp(floor(sqrt(c.xp)/2.6+rnd()*1.4),1,6)
-  if c.gear and rnd()<c.gear*luck then for _=1,c.gifts or 1 do items[#items+1]=G.loot(tier,c.gear==1 and 1 or 0) end end
+  -- carries lists the arms of this kind of creature. One of three finds comes from this list.
+  if c.gear and rnd()<c.gear*luck then for _=1,c.gifts or 1 do items[#items+1]=G.loot(tier,c.gear==1 and 1 or 0,c.carries and rnd()<.33 and pick(c.carries) or nil) end end
   if c.side=='foe' and c.xp>14 and rnd()<.035*luck then items[#items+1]=G.item('treasure_map',1,{dig=rnd(#P.digs)}) end
   if c.dead and rnd()<.1 then items[#items+1]=G.item(pick{'ruby','sapphire','emerald'}) end
   if m.boss then items[#items+1]=G.prize(max(3,tier),first and 2 or 1) elseif m.champion then items[#items+1]=G.prize(tier+1,1) end
-  if first and c.lord then items[#items+1]=G.item('seal_'..c.lord) end
+  if first and c.lord then items[#items+1]=G.item('seal_'..c.lord) local id=X.lords[c.lord].weapon if id and not (hero.named and hero.named[id]) then items[#items+1]=G.relic(id) end end
   return items
 end
 function G.kill(m,source)
@@ -618,7 +724,8 @@ function G.hurt(t,amount,source,o)
   if t.dead or t.hp<=0 then return 0 end
   local isHero=t==hero
   if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
-  local ar=isHero and hero.ar or t.def.ar
+  local blocked
+  local ar=max(0,(isHero and hero.ar or t.def.ar)-(t.sunder or 0))*(o.pierce and .5 or 1)
   if not o.pure then amount=amount*46/(46+ar*(o.magic and .8 or 1.6)) end
   local c=t.def
   if c then
@@ -628,21 +735,24 @@ function G.hurt(t,amount,source,o)
     if c.stone and o.skill then amount=amount*(o.skill=='hafted' and 1.35 or .8) end
     -- A creature can have a rule of its own, such as a weakness to light.
     if c.harm then amount=c.harm(t,amount,source,o) end
-  else amount=amount+(o.fire or 0)+(o.cold or 0) if o.cold then hero.slow=max(hero.slow or 0,1.2) end end
+  else
+    amount=amount+(o.fire or 0)+(o.cold or 0) if o.cold then hero.slow=max(hero.slow or 0,1.2) end
+    if o.fire and hero.fireproof then amount=amount*(1-hero.fireproof/100) end
+  end
   if isHero then
     if hero.block>0 and not o.magic and source and hero.cool<=.2 then
-      local chance=hero.block+hero.skills.shields*.0032
-      G.train('shields',source.def and min(100,sqrt(source.def.xp)*9) or 30,.6)
-      if rnd()<chance then amount=amount*.2 G.float(hero,'Block','b8d0f0') G.sound('block') end
+      -- The skill helps a shield. A weapon that guards has only its own chance.
+      local chance=hero.block
+      if hero.gear.shield then chance=chance+hero.skills.shields*.0032 G.train('shields',source.def and min(100,sqrt(source.def.xp)*9) or 30,.6) end
+      if rnd()<chance then amount,blocked=amount*.2,true G.word(hero,'Block','b8d0f0') G.sound('block') G.parry(source) end
     end
     if hero.wardT and hero.wardT>0 then local k=min(hero.wardHP,amount) hero.wardHP=hero.wardHP-k amount=amount-k if hero.wardHP<=0 then hero.wardT=0 end G.burst(hero.x,hero.y,hero.z+14,5,120,180,255,2) end
     if o.pure==nil and rnd()<.05 then local slot=pick{'body','head','shield','cloak'} local g=hero.gear[slot] if g and X.items[g.id].ar then g.wear=min(100,(g.wear or 0)+1) if g.wear==100 then G.say(G.itemName(g)..' is worn out.','ff6a7a') G.recalc() end end end
   end
   amount=max(o.pure and .2 or 1,amount)
   t.hp=t.hp-amount
-  t.flash=motion.flash
-  -- The recoil moves the picture only. Keep collision and aim on the same tile.
-  t.recoilX,t.recoilY,t.pushX,t.pushY=0,0,0,0
+  -- The recoil moves the picture only. Keep collision and aim on the same tile. A wound that bleeds does not move the body.
+  if not o.soft then t.flash,t.recoilX,t.recoilY,t.pushX,t.pushY=motion.flash,0,0,0,0 end
   if source and not o.quiet then
     local dx,dy=t.x-source.x,t.y-source.y
     -- A blow moves a heavy body less.
@@ -661,15 +771,20 @@ function G.hurt(t,amount,source,o)
     end
   end
   if source and not o.quiet and t.hp>0 then flinch(t,amount,o.crit) end
-  if o.poison and rnd()<.35 then t.poison=max(t.poison or 0,o.poison) t.poisonT=9 if isHero then G.say('Poison burns in your blood.','9ae05a') end end
+  -- A block keeps the poison and the wound away, and a dead body takes none.
+  if not blocked and t.hp>0 then
+    if o.poison and rnd()<.35 then t.poison=max(t.poison or 0,o.poison) t.poisonT=9 if isHero then G.say('Poison burns in your blood.','9ae05a') end end
+    if o.bleed then G.wound(t,o.bleed) end
+    if o.sunder then G.dent(t,o.sunder) end
+  end
   if isHero then
     G.quiet=0
     G.shake=min(1,G.shake+amount/60) G.sound('hurt')
     if hero.casting and amount>6 and rnd()<.45-hero.skills.focus*.003 then hero.casting=nil G.say('The spell slips away.','ff6a7a') end
     if hero.hp<=0 then G.die(source) end
-  elseif t.hp<=0 then G.kill(t,source) else G.sound('hit',t) end
+  elseif t.hp<=0 then G.kill(t,source) elseif not o.soft then G.sound('hit',t) end
   -- A creature cries at a hard hit.
-  if t.def and t.hp>0 and (amount>=t.max*.14 or o.crit) then G.voice(t,'hurt') end
+  if t.def and not o.soft and t.hp>0 and (amount>=t.max*.14 or o.crit) then G.voice(t,'hurt') end
   return amount
 end
 function G.die(source)
@@ -677,10 +792,11 @@ function G.die(source)
   if hero.mount then G.ride() end
   hero.hp,hero.shade,hero.deaths=0,true,hero.deaths+1
   hero.mount,hero.sneak,hero.casting,hero.boat,hero.poison=nil,nil,nil,nil,nil
+  hero.bleed,hero.sunder,hero.sunderT=nil,nil,nil
   hero.gather,hero.fishing,hero.swingT,hero.bandage=nil,nil,nil,nil
   hero.pose,hero.cheer=0,nil
   local kept,lost={},{}
-  for _,it in ipairs(hero.pack) do local k=X.items[it.id].kind if k=='key' or k=='deed' or it.id=='waystone' then kept[#kept+1]=it else lost[#lost+1]=it end end
+  for _,it in ipairs(hero.pack) do local k=X.items[it.id].kind if k=='key' or k=='deed' or it.id=='waystone' or X.items[it.id].named then kept[#kept+1]=it else lost[#lost+1]=it end end
   local gold=floor(hero.gold/2)
   if gold>0 then lost[#lost+1]=G.item('gold',gold) end
   hero.gold,hero.pack=hero.gold-gold,kept
@@ -744,11 +860,12 @@ local function strike()
   local hidden=hero.sneak
   local function roll(m)
     local dmg=(lo+rnd()*(hi-lo))*power
-    local o={skill=d.skill,fire=((metal and metal.fire or 0)+(marks.fire or 0)),cold=((metal and metal.cold or 0)+(marks.cold or 0)),holy=metal and metal.holy}
+    local o={skill=d.skill,fire=((metal and metal.fire or 0)+(marks.fire or 0)+(d.fire or 0)),cold=((metal and metal.cold or 0)+(marks.cold or 0)),holy=metal and metal.holy}
     if o.fire==0 then o.fire=nil end if o.cold==0 then o.cold=nil end
     if rnd()<crit then dmg=dmg*1.8 o.crit=true end
     if hidden and not m.target then dmg=dmg*(1.6+hero.skills.stealth*.012)*(d.stab and 1.4 or 1) o.crit=true G.say('You strike from hiding.','c89aff') G.train('stealth',60) end
     if (hero.venom or 0)>0 then o.poison=5 hero.venom=hero.venom-1 end
+    edge(d,o)
     return dmg,o
   end
   hero.sneak=nil
@@ -759,25 +876,32 @@ local function strike()
     local dx,dy=hero.fx,hero.fy
     if t then dx,dy=t.x-hero.x,t.y-hero.y end
     local l=max(.01,sqrt(dx*dx+dy*dy))
-    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=15,life=d.reach/15+.15,friend=true,source=hero,roll=roll,sprite='arrow',keep=.35,target=t}
+    local v=d.flight or 15
+    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite='arrow',keep=.35,target=t,through=d.through}
     G.sound('shoot') return
   end
+  -- The target takes the full blow. The others take a part of it, and all of it from a weapon with cleave.
   local hits=0
+  local most,share=d.cleave and 5 or d.hands==2 and 4 or 2,d.cleave and 1 or .6
   local reach=d.reach
+  local function near(m) return gap(m,hero)<=reach-.3 end
+  -- The target has a place in the swing only when the weapon reaches it.
+  if G.target and near(G.target) then most=most-1 end
   for _,m in ipairs(G.mobs) do
     if not m.dead and not m.pet and not m.npc and (threat(m) or m==G.target) then
       local dx,dy=m.x-hero.x,m.y-hero.y
       local q=sqrt(dx*dx+dy*dy)
-      if gap(m,hero)<=reach-.3 then
+      if near(m) then
         local dot=q>.01 and (dx*hero.fx+dy*hero.fy)/q or 1
-        if m==G.target or dot>(d.hands==2 and .1 or .55) and hits<(d.hands==2 and 4 or 2) then
+        if m==G.target or dot>(d.hands==2 and .1 or .55) and hits<most then
           local dmg,o=roll(m)
-          if m~=G.target then dmg=dmg*.6 end
-          hits=hits+1 hero.lastHit=G.time
+          if m~=G.target then dmg=dmg*share hits=hits+1 end
+          hero.lastHit=G.time
+          if d.brace and G.rushes(m) then dmg=dmg*2 o.crit=true G.word(m,'Braced','ffda48') G.sound('brace',m) end
           local done=G.hurt(m,dmg,hero,o)
           local leech=(marks.leech or 0)/100
           if leech>0 then hero.hp=min(hero.max,hero.hp+done*leech) end
-          if d.stun and rnd()<d.stun then m.stun=.9 G.float(m,'Stun','65faff') end
+          if d.stun and not m.dead and rnd()<d.stun then m.stun=.9 G.word(m,'Stun','65faff') end
           if not m.dead and (m.def.size or 2)<4 and (m.wide or 0)==0 then
             local x,y=m.x,m.y
             local push=d.hands==2 and .3 or .14
@@ -818,8 +942,9 @@ function G.dodge()
   if hero.shade or hero.boat or hero.fling then return end
   if hero.mount then G.ride() return end
   if hero.rollX then want('dodge') return end
-  if hero.stam<14 then G.sound('deny') return end
-  hero.stam=hero.stam-14
+  local cost=14-(hero.nimble or 0)
+  if hero.stam<cost then G.sound('deny') return end
+  hero.stam=hero.stam-cost
   hero.roll,hero.rollT,hero.rollX,hero.rollY=.26,.26,hero.fx,hero.fy
   -- A roll breaks off a swing and a spell.
   hero.gather,hero.swingT,hero.casting,hero.want=nil,nil,nil,nil
@@ -887,7 +1012,7 @@ function G.release(s)
       local shot=bolt(hero,s.bolt,t,true,(s.dmg[1]+rnd()*(s.dmg[2]-s.dmg[1]))*power,o)
       shot.burst=s.burst G.sound('bolt')
     end
-  elseif id=='mend' then G.heal((16+rnd()*8)*power+hero.skills.healing*.15) G.burst(hero.x,hero.y,hero.z+12,14,130,255,160,1.6) G.sound('heal')
+  elseif id=='mend' then hero.bleed=nil G.heal((16+rnd()*8)*power+hero.skills.healing*.15) G.burst(hero.x,hero.y,hero.z+12,14,130,255,160,1.6) G.sound('heal')
   elseif id=='lantern' then hero.lamp=300 G.sound('spell')
   elseif id=='ward' then hero.wardT,hero.wardHP,hero.wardMax=60,22*power,22*power G.sound('spell')
   elseif id=='swift' then hero.swift=40 G.sound('spell')
@@ -902,7 +1027,7 @@ function G.release(s)
     for _,m in ipairs(G.mobs) do
       if n<(id=='storm' and 5 or 12) and not m.dead and not m.pet and not m.npc and (threat(m)) and dist(m,hero)<=range+(m.wide or 0) then
         n=n+1
-        if id=='thorns' then m.root=5 G.burst(m.x,m.y,m.z+4,10,110,200,90,1.2,{up=26}) G.hurt(m,6*power,hero,{magic=true})
+        if id=='thorns' then m.root,m.bind=5,1 G.burst(m.x,m.y,m.z+4,10,110,200,90,1.2,{up=26}) G.hurt(m,6*power,hero,{magic=true})
         else
           if id=='storm' then G.burst(m.x,m.y,m.z+30,18,170,205,255,1.4,{up=60}) else G.burst(m.x,m.y,m.z+10,14,160,230,255,1.8) end
           G.hurt(m,(s.dmg[1]+rnd()*(s.dmg[2]-s.dmg[1]))*power,hero,{magic=true,cold=id=='rime' and 4 or nil})
@@ -987,7 +1112,7 @@ function G.poisonTick(e,dt)
   if not e.poison then e.poisonT=0 return end
   if (e.poisonT or 0)>0 then
     e.poisonT=e.poisonT-dt e.poisonN=(e.poisonN or 0)+dt
-    if e.poisonN>=1 then e.poisonN=0 G.hurt(e,e.poison,nil,{pure=true,magic=true,quiet=e~=hero}) end
+    if e.poisonN>=1 then e.poisonN=0 if e==hero then G.hurt(e,e.poison,nil,{pure=true,magic=true}) else drain(e,e.poison,'a9d24a',120,190,50) end end
     if e.poisonT<=0 then e.poison,e.poisonT=nil,0 end
   end
 end
@@ -1012,6 +1137,7 @@ function G.updateHero(dt,ix,iy)
   if h.boost then h.boost.t=h.boost.t-dt if h.boost.t<=0 then h.boost=nil G.recalc() end end
   if not h.shade then
     G.poisonTick(h,dt)
+    G.woundTick(h,dt)
     G.quiet=G.quiet+dt
     local calm=G.quiet>5 and 1 or .25
     if (h.poisonT or 0)<=0 then h.hp=min(h.max,h.hp+dt*(.35+(h.sum.regen or 0)*.4+(h.fed or 0)*.02)*(.4+calm)) end
@@ -1507,7 +1633,11 @@ local function hitBy(m,t)
   local dmg=c.lo+rnd()*(c.hi-c.lo)
   if m.pet then dmg=dmg*(.8+hero.skills.taming*.006) end
   local o={fire=c.fire,cold=c.cold,poison=c.poison}
+  if c.bleed and rnd()<.35 then o.bleed=c.bleed end
+  if c.sunder and rnd()<.35 then o.sunder=c.sunder end
   local done=G.hurt(t,dmg,m,o)
+  local d=t==hero and done>0 and not m.dead and shield()
+  if d and d.spikes then G.hurt(m,d.spikes,hero,{pure=true}) end
   if c.leech and done>0 then m.hp=min(m.max,m.hp+done*c.leech) end
 end
 function G.updateMob(m,dt)
@@ -1522,6 +1652,7 @@ function G.updateMob(m,dt)
   if (m.pet or m.npc) and m.hp<m.max and not m.target then m.hp=min(m.max,m.hp+m.max*.02*dt) end
   if m.summon and m.follow then m.summon=m.summon-dt if m.summon<=0 then m.dead=true G.burst(m.x,m.y,m.z+12,12,150,225,255,1.4) return end end
   G.poisonTick(m,dt)
+  G.woundTick(m,dt)
   if m.dead then return end
   if c.phases then phase(m) end
   if m.champion then
@@ -1540,6 +1671,8 @@ function G.updateMob(m,dt)
   if m.volley then volley(m,dt) return end
   if m.bolted then bolted(m,dt) return end
   if m.homeT and goHome(m,dt) then return end
+  -- A foe in fear runs away from the hero.
+  if (m.fear or 0)>0 then m.fear,m.wind=m.fear-dt,nil walk(m,m.x-hero.x,m.y-hero.y,m.def.speed*1.15,dt) return end
   -- A creature with a behaviour of its own returns true when this frame needs nothing more.
   if c.update and c.update(m,dt) then return end
   -- Finish a swing that has started.
@@ -1676,13 +1809,16 @@ function G.updateShots(dt)
     local th=World.thing[i2]
     if th>0 and World.solid[th]==1 and World.low[th]==0 and (D.things[th].wall or D.things[th].tall) then gone=true end
     local hit
-    if s.friend then for _,m in ipairs(G.mobs) do if not m.dead and not m.pet and m.side~='ally' and (threat(m) or m==s.target) and (m.x-s.x)^2+(m.y-s.y)^2<((m.edge or .26)+.28)^2 then hit=m break end end
+    if s.friend then for _,m in ipairs(G.mobs) do if not m.dead and m~=s.passed and not m.pet and m.side~='ally' and (threat(m) or m==s.target) and (m.x-s.x)^2+(m.y-s.y)^2<((m.edge or .26)+.28)^2 then hit=m break end end
     else
       if hostile(s.source,hero) and (hero.x-s.x)^2+(hero.y-s.y)^2<.29 and (hero.roll or 0)<=0 then hit=hero end
       if not hit then for _,m in ipairs(G.mobs) do if hostile(s.source,m) and (m.x-s.x)^2+(m.y-s.y)^2<((m.edge or .26)+.28)^2 then hit=m break end end end
     end
+    if hit==hero and G.stops(s) then hit,gone=nil,true end
     if hit then
       gone=true
+      -- A bolt of an arbalest flies on through one foe.
+      if (s.through or 0)>0 then s.through,s.passed,s.target,gone=s.through-1,hit,nil,false end
       if s.o and s.o.web then hit.slow=3 if hit==hero then G.say('A web slows you.') end end
       local dmg,o=s.dmg,s.o
       if s.roll then dmg,o=s.roll(hit) end

@@ -931,7 +931,8 @@ do
   for id,beats in pairs{bat=9.2,harpy=6} do
     m=alone(id) local n,late=0,0
     for i=0,120 do local a=motion.update(m,m.look,i/60) if a.wing then n=n+1 if not down(m.look.floats and a.step+.25 or a.time) then late=late+1 end end end
-    check('wing beats of a '..id,math.abs(n-beats)<=1 and late==0,n)
+    -- The first beat starts at a random point, and a bat holds its wings still now and then.
+    check('wing beats of a '..id,math.abs(n-beats)<=1.6 and late==0,n)
   end
   m=alone('dragon') m.air=40 local beats,n,late=m.look.flap*3,0,0
   for i=0,240 do local a=motion.update(m,m.look,i/60) if a.wing and i>60 then n=n+1 if not down(a.step) then late=late+1 end end end

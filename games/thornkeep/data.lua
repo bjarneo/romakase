@@ -68,6 +68,13 @@ X.marks={
 }
 X.mark={} for _,m in ipairs(X.marks) do X.mark[m[1]]=m end
 X.markNames={might='Might',grace='Grace',wit='Wit',hp='Health',mana='Mana',crit='Critical %',leech='Leech %',haste='Haste %',dmg='Damage %',fire='Fire damage',cold='Cold damage',ward='Ward',regen='Regeneration',luck='Luck',power='Spell power %'}
+-- One line of text for each property of a weapon or a shield. The value of the property goes in the place of %d.
+X.traits={
+  {'stun','May stun'},{'power','Spell power +%d%%'},{'mana','Mana +%d'},{'stab','Deadly from hiding'},{'fire','Burns: +%d','ffa040'},{'bleed','Bleeds %d a second for 5 seconds'},{'venom','May poison: %d a second'},
+  {'pierce','Ignores half of the armour'},{'through','The bolt goes through one foe'},{'flight','Its arrows fly faster'},{'cleave','Hits 5 foes with full force'},{'sunder','Each hit breaks %d armour, 5 times'},{'brace','Double damage to a foe that charges'},{'guard','Blocks %d%% of the blows'},{'drain','+%d mana for each kill'},{'chop','Can fell trees'},{'hide','Foes notice you less'},
+  {'bash','A block pushes the foe back'},{'spikes','Spikes return %d damage'},{'nimble','A roll costs %d less stamina'},{'snare','A block holds the foe for %d seconds'},{'wall','Stops each arrow from the front'},{'haste','Blows are %d%% faster'},{'feast','+%d health for each kill'},
+  {'blind','A block blinds the dead'},{'dread','A block frightens a small foe'},{'bolts','Can block bolts of magic'},{'fireproof','Fire hurts you %d%% less'}
+}
 -- Recipes ------------------------------------------------------------------
 -- Result, count, station, skill, difficulty, parts. "metal" stands for any ingot.
 X.recipes={}

@@ -188,12 +188,17 @@ function M.hook()
   if h.boat and rnd()<.05 then local x,y=h.x+3,h.y+3 if World.block[World.at(x,y)]>=2 then G.spawn('sea_serpent',x,y,{target=h,alert=20}) G.say('Something large rises.','ff6a7a') end end
 end
 function A.body(f)
-  if f.body.small then for _,it in ipairs(f.body.items) do G.add(it) end f.body.items={} f.body.empty=true f.body.t=0 G.sound('pick') return end
+  if f.body.small then
+    local l=f.body.items
+    for i=#l,1,-1 do if G.add(l[i]) then table.remove(l,i) end end
+    if #l>0 then return deny('Your pack is full.') end
+    f.body.empty=true f.body.t=0 G.sound('pick') return
+  end
   if f.body.hero then M.takeAll(f.body) G.say('You recover your things.','ffda48') return end
   G.open('loot',f.body)
 end
 function M.takeAll(b)
-  for i=#b.items,1,-1 do if G.add(b.items[i]) then local it=b.items[i] G.say('You take '..G.itemName(it)..'.') if it.id:find('^seal_') then M.gotSeal(it.id) end table.remove(b.items,i) else deny('Your pack is full.') break end end
+  for i=#b.items,1,-1 do local it=b.items[i] if G.add(it) then table.remove(b.items,i) G.say('You take '..G.itemName(it)..'.') M.got(it) else deny('Your pack is full.') break end end
   if #b.items==0 then b.empty=true b.t=min(b.t,6) end
   G.sound('coin')
 end
@@ -204,6 +209,39 @@ function M.gotSeal(id)
   h.seals[n]=true
   local c=0 for k=1,6 do if h.seals[k] then c=c+1 end end
   G.say('You hold '..c..' of 6 seals.','ffda48') G.sound('triumph')
+end
+-- Call this when the hero takes an item. The first time that he holds the seal or the weapon of a lord is a great moment.
+-- hero.named lists the weapons that he has held.
+function M.got(it)
+  local h=hero()
+  local seal=it.id:find('^seal_')
+  if not seal and not X.items[it.id].named then return end
+  -- There is only one of them, so no second one stays in the lair.
+  for _,b in ipairs(G.bodies) do for k=#(b.items or {}),1,-1 do if b.items[k].id==it.id then table.remove(b.items,k) end end end
+  if seal then M.gotSeal(it.id) return end
+  if h.named and h.named[it.id] then return end
+  h.named=h.named or {}
+  h.named[it.id]=true
+  G.say(X.items[it.id].name..' is yours.','ffda48') G.sound('triumph')
+end
+-- The treasures of the fallen lords that the hero never held. The scouts of the Warden bring them to her.
+-- A save from before the named weapons has a seal without its weapon.
+function M.owed()
+  local h,l=hero(),{}
+  for i,b in ipairs(X.lords) do
+    if h.seals[i] or h.lords and h.lords[b.id] then
+      if not h.seals[i] then l[#l+1]='seal_'..i end
+      if b.weapon and not (h.named and h.named[b.weapon]) then l[#l+1]=b.weapon end
+    end
+  end
+  return l
+end
+function M.giveOwed()
+  for _,id in ipairs(M.owed()) do
+    local it=X.items[id].named and G.relic(id) or G.item(id)
+    if not G.add(it) then return deny('Your pack is full. The Warden keeps the rest for you.') end
+    M.got(it)
+  end
 end
 local chestOf={}
 for _,c in ipairs(P.chests) do chestOf[c.y*W+c.x]=c end
@@ -262,7 +300,7 @@ function A.altar()
   if h.shade then G.revive(.6) return end
   if (h.prayed or -999)>G.time-90 then G.say('The altar is quiet.') return end
   G.act(h,'kneel',1.7)
-  h.prayed=G.time h.hp=min(h.max,h.hp+h.max*.4) h.poison,h.poisonT=nil,0 G.burst(h.x,h.y,h.z+14,18,255,240,170,2) G.sound('heal') G.say('A calm warmth fills you.','ffda48')
+  h.prayed=G.time h.hp=min(h.max,h.hp+h.max*.4) h.poison,h.poisonT,h.bleed=nil,0,nil G.burst(h.x,h.y,h.z+14,18,255,240,170,2) G.sound('heal') G.say('A calm warmth fills you.','ffda48')
 end
 function A.enter(f) G.enter(f.tx,f.ty) end
 function A.arch() G.open('arches') end
@@ -281,7 +319,7 @@ function M.sleep(free)
   local up=max(6,rise)
   G.clock=G.clock+(hour>=up and hour<min(19,set) and 4 or (up-hour)%24)*60
   Sky.pass(G.weather)
-  h.hp,h.mana,h.stam=h.max,h.maxMana,h.maxStam h.poison,h.poisonT=nil,0
+  h.hp,h.mana,h.stam=h.max,h.maxMana,h.maxStam h.poison,h.poisonT,h.bleed=nil,0,nil
   G.fade=1 G.sound('heal') G.say('You wake rested. It is '..M.clock()..'.')
   M.save()
 end
@@ -309,6 +347,8 @@ function A.tame(f)
     if m.dead or G.dist(m,h)-(m.wide or 0)>4 then G.say('It moves away.') return false end
     m.root=1.8 G.face(m,h.x,h.y)
     a.n=(a.n or 0)+1
+    -- The beast stands still, but nothing binds its feet.
+    m.bind=nil
     G.train('taming',c.tame+6,1.6) G.burst(m.x,m.y,m.z+18,4,255,160,190,1)
     if rnd()<.16+(h.skills.taming-c.tame)*.016 then
       local p={mob=m.mob,name=c.name,hp=m.hp}
@@ -347,12 +387,13 @@ function M.equip(it)
   local d=X.items[it.id]
   if not d.slot then return end
   for i,q in ipairs(h.pack) do if q==it then table.remove(h.pack,i) break end end
-  local old=h.gear[d.slot]
+  -- A full pack takes one item more here, so that nothing gets lost when a two-handed weapon frees both hands.
+  local function stow(slot) local q=h.gear[slot] h.gear[slot]=nil if q then G.add(q,nil,G.SLOTS+1) end end
+  stow(d.slot)
   h.gear[d.slot]=it
-  if old then G.add(old) end
   local w=h.gear.weapon
-  if d.slot=='weapon' and d.hands==2 and h.gear.shield then G.add(h.gear.shield) h.gear.shield=nil end
-  if d.slot=='shield' and w and X.items[w.id].hands==2 then G.add(w) h.gear.weapon=nil end
+  if d.slot=='weapon' and d.hands==2 then stow('shield') end
+  if d.slot=='shield' and w and X.items[w.id].hands==2 then stow('weapon') end
   G.sound('equip') G.recalc()
 end
 function M.unequip(slot) local h=hero() local it=h.gear[slot] if not it then return end if #h.pack>=G.SLOTS then return deny('Your pack is full.') end h.gear[slot]=nil G.add(it) G.sound('equip') G.recalc() end
@@ -365,7 +406,8 @@ function M.use(it)
   if d.use then return d.use(it,h) end
   if d.heal=='bandage' then
     if h.bandage then return false end
-    if h.hp>=h.max and not h.poison then return deny('You have no wounds.') end
+    if h.hp>=h.max and not h.poison and not h.bleed then return deny('You have no wounds.') end
+    h.bleed=nil
     G.take(it.id,1) h.bandage=3.4-h.stat.grace*.014 G.sound('equip') G.say('You bind your wounds.') return true
   elseif d.potion then
     if (h.potionT or 0)>G.time then return deny('You must wait before the next potion.') end
@@ -472,7 +514,10 @@ function M.stock(role,mob)
   local n=mob.npc
   if n.stockDay~=day then
     n.stockDay,n.stock=day,{}
-    for _,id in ipairs(X.shops[role].sell) do
+    -- A shop has rows that it always sells. more holds goods that change, and show is their number for one day. They come first.
+    local list,more={unpack(X.shops[role].sell)},{unpack(X.shops[role].more or {})}
+    for k=1,min(#more,X.shops[role].show or #more) do table.insert(list,k,table.remove(more,rnd(#more))) end
+    for _,id in ipairs(list) do
       local d=X.items[id]
       local it=G.item(id,d.stack and (d.kind=='ammo' and 100 or 20) or 1)
       if (d.kind=='weapon' or d.metal) and d.style~='staff' and d.skill~='archery' then it.mat='iron' end
@@ -483,7 +528,7 @@ function M.stock(role,mob)
   end
   return n.stock
 end
-function M.buys(role,it) local k=X.items[it.id].kind if k=='key' then return false end for _,q in ipairs(X.shops[role].buy) do if q==k then return true end end return false end
+function M.buys(role,it) local k=X.items[it.id].kind if k=='key' or X.items[it.id].named then return false end for _,q in ipairs(X.shops[role].buy) do if q==k then return true end end return false end
 function M.buy(it,n,stock)
   local h=hero()
   local one=G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,dig=it.dig})

@@ -105,17 +105,26 @@ function U.itemLines(it,price)
     add(('Damage %d-%d'):format(a,b),c) add(('%.2fs swing, %.1f reach'):format(d.time,d.reach))
     add(X.skill[d.skill].name..(d.hands==2 and ', two hands' or ', one hand'))
     if d.might then add('Needs '..d.might..' might',G.hero.stat.might<d.might and red) end
-    if d.stun then add('May stun') end if d.power then add('Spell power +'..d.power..'%') end if d.stab then add('Deadly from hiding') end
     local m=it.mat and X.metal[it.mat] if m then if m.holy then add('Harms the dead',ice) end if m.fire then add('Burns: +'..m.fire,'ffa040') end if m.cold then add('Chills: +'..m.cold,ice) end end
   elseif d.ar then
     local v=G.armour(it) add(('Armour %.0f'):format(v),worn and (v>G.armour(worn)+.4 and green or v<G.armour(worn)-.4 and red) or nil)
-    if d.block then add(('Blocks %d%% and more'):format(d.block*100)) end if d.mana then add('Mana +'..d.mana) end if d.slow then add('Slows you a little') end if d.might then add('Best with '..d.might..' might') end
+    if d.block then add(('Blocks %d%% and more'):format(d.block*100)) end if d.slow then add('Slows you a little') end if d.might then add('Best with '..d.might..' might') end
   end
+  if d.slot then for _,q in ipairs(X.traits) do local v=d[q[1]] if v then add(q[2]:format(v==true and 0 or v),q[3] or gold) end end end
   if d.food then add('Restores hunger and wounds') end
   if d.boost then add('+'..d.boost[2]..' '..X.markNames[d.boost[1]]..' for 5 minutes') end
   if d.text then add(d.text) end
-  for _,m in ipairs(X.marks) do if it.marks and it.marks[m[1]] then add('+'..it.marks[m[1]]..' '..X.markNames[m[1]],ice) end end
-  if d.slot and d.kind~='jewel' then add('Condition '..(100-(it.wear or 0))..'%',(it.wear or 0)>70 and red or nil) end
+  -- Two marks share a line, so that the text of a rich item stays large on the parchment.
+  local first
+  for _,m in ipairs(X.marks) do
+    local v=it.marks and it.marks[m[1]]
+    if v then
+      local mark='+'..v..' '..X.markNames[m[1]]
+      if first then add(first..', '..mark,ice) first=nil else first=mark end
+    end
+  end
+  if first then add(first,ice) end
+  if d.slot and (it.wear or 0)>0 then add('Condition '..(100-it.wear)..'%',it.wear>70 and red or nil) end
   if it.maker then add('Made by '..it.maker) end
   if worn then add('Worn: '..G.itemName(worn),dim) end
   add(('Weight %.1f'):format(d.weight*it.n)..(price and '' or ', value '..G.value(it)),dim)
@@ -126,7 +135,8 @@ local kinds={weapon=1,armor=2,jewel=3,ammo=4,use=5,tool=6,herb=7,map=8,deed=9,go
 local function itemRows(list,right)
   local rows={}
   for i,it in ipairs(list) do rows[i]={icon=X.items[it.id].icon,text=G.itemName(it),c=rarity(it),item=it,right=right and right(it) or nil} end
-  table.sort(rows,function(a,b) local p,q=kinds[X.items[a.item.id].kind] or 12,kinds[X.items[b.item.id].kind] or 12 if p~=q then return p<q end if a.item.id~=b.item.id then return X.items[a.item.id].name<X.items[b.item.id].name end return a.text<b.text end)
+  -- The weapon of a lord stands on top.
+  table.sort(rows,function(a,b) local c,d=X.items[a.item.id],X.items[b.item.id] local p,q=c.named and 0 or kinds[c.kind] or 12,d.named and 0 or kinds[d.kind] or 12 if p~=q then return p<q end if c~=d then return c.name<d.name end return a.text<b.text end)
   return rows
 end
 local function itemDetail(row) return row.item and U.itemLines(row.item) or row.lines end
@@ -225,7 +235,8 @@ local modes={raise='hold',hold='fade',fade='raise'}
 local slots={{'weapon','Weapon'},{'shield','Shield'},{'head','Head'},{'body','Body'},{'cloak','Cloak'},{'ring','Ring'},{'charm','Charm'}}
 local stationTabs={'forge','bench','brew','cook'}
 local function carried() return ('%d/%d'):format(G.hero.load,G.hero.maxLoad) end
-local function partLines(r,metal)
+-- wide asks for a free line between the parts and the numbers.
+local function partLines(r,metal,wide)
   local l={{X.items[r.id].name..(r.n>1 and ' x'..r.n or ''),white}}
   local chance,hard=M.chance(r,metal)
   l[#l+1]={X.skill[r.skill].name..' '..floor(hard)..' (you: '..floor(G.hero.skills[r.skill])..')'}
@@ -234,6 +245,30 @@ local function partLines(r,metal)
     local have=G.count(p[1])
     local name=p[1]=='gem' and 'Any gem' or p[1]=='anyfish' and 'Any fish' or X.items[p[1]].name
     l[#l+1]={name..' '..have..'/'..p[2],have>=p[2] and green or red}
+  end
+  -- The numbers and the properties of a weapon or an armour.
+  local d=X.items[r.id]
+  if d.slot and not r.magic then
+    local it=G.item(r.id,1,{mat=r.parts[1][1]=='metal' and metal or nil})
+    if wide then l[#l+1]={' '} end
+    for i,q in ipairs(U.itemLines(it)) do if i>1 and q[2]~=dim then l[#l+1]=q end end
+  end
+  return l
+end
+-- The recipes of a station by kind. The forge has too many for one list.
+local craftKinds={'Goods','Blades','Hafted','Spears','Bows','Staffs','Shields','Armour'}
+local kindOf={blades='Blades',hafted='Hafted',spears='Spears',archery='Bows'}
+local function craftKind(r)
+  local d=X.items[r.id]
+  return d.kind=='weapon' and (d.style=='staff' and 'Staffs' or kindOf[d.skill]) or d.slot=='shield' and 'Shields' or d.slot and 'Armour' or 'Goods'
+end
+function U.craftList(station)
+  local l={}
+  for _,k in ipairs(craftKinds) do
+    local rows={}
+    for _,r in ipairs(M.recipes(station)) do if craftKind(r)==k then rows[#rows+1]=r end end
+    if k~='Goods' then table.sort(rows,function(a,b) if a.diff~=b.diff then return a.diff<b.diff end return a.id<b.id end) end
+    if #rows>0 then l[#l+1]={name=k,rows=rows} end
   end
   return l
 end
@@ -275,7 +310,7 @@ make.menu=function(tab)
     elseif t==2 then local l={} for _,s in ipairs(slots) do local it=h.gear[s[1]] l[#l+1]={icon=it and X.items[it.id].icon,text=it and G.itemName(it) or s[2]..': none',c=it and rarity(it) or dim,item=it,slot=s[1]} end return l
     elseif t==3 then local l={} for _,s in ipairs(X.skills) do l[#l+1]={text=s.name,right=('%.1f %s'):format(h.skills[s.id],h.mode[s.id]=='raise' and '+' or h.mode[s.id]=='hold' and '=' or '-'),skill=s,rc=h.mode[s.id]=='raise' and green or h.mode[s.id]=='hold' and gold or red,bar=h.skills[s.id]/100} end return l
     elseif t==4 then local l={} for _,s in ipairs(X.spells) do local k=h.spells[s.id] l[#l+1]={icon='i_s_'..s.id,text=s.name,right=k and s.mana..'' or '?',c=k and (h.spell==s.id and gold or white) or dim,spell=s} end return l
-    elseif t==5 then local l={} for _,k in ipairs(stationTabs) do l[#l+1]={text=X.stations[k],head=true} for _,r in ipairs(M.recipes(k)) do l[#l+1]={icon=X.items[r.id].icon,text=X.items[r.id].name,right=''..r.diff,recipe=r,c=M.canMake(r,'iron') and green or white} end end return l
+    elseif t==5 then local l={} for _,k in ipairs(stationTabs) do for _,kind in ipairs(U.craftList(k)) do l[#l+1]={text=X.stations[k]..(kind.name~='Goods' and ': '..kind.name or ''),head=true} for _,r in ipairs(kind.rows) do l[#l+1]={icon=X.items[r.id].icon,text=X.items[r.id].name,right=''..r.diff,recipe=r,c=M.canMake(r,'iron') and green or white} end end end return l
     elseif t==6 then
       local l={{text='The six seals',goal=true,c=gold}}
       for _,q in ipairs(h.quests) do l[#l+1]={text=q.title,right=q.kind=='hunt' and q.have..'/'..q.n or q.kind=='bring' and min(q.n,G.count(q.item))..'/'..q.n or nil,quest=q,c=M.ready(q) and green or white} end
@@ -303,7 +338,7 @@ make.menu=function(tab)
     end
     if r.recipe then local l=partLines(r.recipe,'iron') l[#l+1]={'Made at: '..X.stations[r.recipe.station],dim} return l end
     if r.quest then local q=r.quest local l={{q.title,white},{q.text},{'Pays '..q.gold..' gold',gold}} if M.ready(q) then l[#l+1]={'Return to the board in '..P.towns[q.town].name..'.',green} elseif q.toTown then l[#l+1]={'Go to '..P.towns[q.toTown].name..'.'} end return l end
-    if r.goal then local l={{goalLines(),white}} for i,b in ipairs(X.lords) do l[#l+1]={(h.seals[i] and '* ' or '- ')..b.seal,h.seals[i] and green or dim} end return l end
+    if r.goal then local l={{goalLines(),white}} for i,b in ipairs(X.lords) do l[#l+1]={(h.seals[i] and '* ' or '- ')..b.seal..(h.named and h.named[b.weapon] and ' and '..X.items[b.weapon].name or ''),h.seals[i] and green or dim} end if #M.owed()>0 then l[#l+1]={'The Warden holds a treasure for you.',gold} end return l end
     if r.rumour then local l={} local day=floor(G.clock/G.DAY) for i=0,3 do l[#l+1]={X.rumours[(day*3+i)%#X.rumours+1]} end return l end
     if r.foe then return foeLines(r.foe) end
     if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills..(h.champions>0 and ', champions '..h.champions or '')},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
@@ -321,7 +356,7 @@ make.menu=function(tab)
     if w.tab==1 and r.item then
       if b=='a' then local d=X.items[r.item.id] local n=#U.stack if M.use(r.item) and (d.house or d.id=='boat' or d.id=='waystone' or d.id=='treasure_map') then for i=n,1,-1 do if U.stack[i]==w then return 'close' end end end
       elseif b=='x' then
-        if X.items[r.item.id].kind=='key' then G.say('You keep that.') return end
+        if X.items[r.item.id].kind=='key' or X.items[r.item.id].named then G.say('You keep that.') G.sound('deny') return end
         for i,q in ipairs(h.pack) do if q==r.item then table.remove(h.pack,i) break end end
         -- An item is not a dead body, so no creature can raise it.
         local look=require'hero'.lying(r.item)
@@ -346,6 +381,7 @@ end
 make.help=function()
   local pages={
     {'Move and fight',{'Move with the D-pad or the stick. {a} acts: it strikes a foe, talks, opens, chops, mines and gathers.','Hold {a} to keep fighting or working. {b} rolls away from a blow. {l2} sneaks, and a strike from hiding hurts more.','{x} casts the ready spell and {l1} changes it. {y} uses the quick item and {r1} changes it. {r2} mounts a tame beast.'}},
+    {'Arms and wounds',{'The gold lines of a weapon or a shield tell what it can do. An axe breaks armour, a toothed blade makes a deep wound, and a spear hurts a foe that runs at you twice as much.','A drop beside a bar means that a wound bleeds. A broken shield means that armour is lost. A block keeps wounds and poison away, and a bandage closes your own wound.','Stars above a head mean that a foe is stunned or blind. Thorns hold its feet, and a skull means that it runs away in fear.','Each lord carries a weapon that nobody can make. It stays with you when you die.'}},
     {'Grow',{'There are no levels. Each skill rises when you use it, from the anvil to the bow.','All skills share one limit. Set a skill to fade when you want room for another.','Trainers in shops teach the first 30 points. Hard tasks teach more than easy ones.'}},
     {'Live in the realm',{'Mine ore, fell trees, gather herbs and cook what you catch. Make goods at forges, benches, cauldrons and fires.','Notice boards pay for hunts, goods and letters. A deed raises your own house on open ground.','Tame a beast and it fights beside you. Some beasts carry a rider.'}},
     {'Travel',{'Thorn arches link the realm. An arch must know you before you can travel to it.','At night a wild bloom may take you to an arch that you have not found.','When you die you walk as a shade. Find an altar or a healer, then return to your remains.'}}}
@@ -371,7 +407,7 @@ make.loot=function(b)
   w.act=function(r,k)
     if k=='x' or k=='y' then M.takeAll(b) if #b.items==0 then return 'close' end return end
     if k~='a' then return end
-    for i,it in ipairs(b.items) do if it==r.item then if G.add(it) then table.remove(b.items,i) G.say('You take '..G.itemName(it)..'.') G.sound('coin') if it.id:find('^seal_') then M.gotSeal(it.id) end else G.say('Your pack is full.',red) end break end end
+    for i,it in ipairs(b.items) do if it==r.item then if G.add(it) then table.remove(b.items,i) G.say('You take '..G.itemName(it)..'.') G.sound('coin') M.got(it) else G.say('Your pack is full.',red) end break end end
     if #b.items==0 then b.empty=true b.t=min(b.t,6) return 'close' end
   end
   return w
@@ -411,18 +447,26 @@ make.store=function(q) return storage('House chest',q.store,60) end
 make.craft=function(station)
   local metal='iron'
   for _,m in ipairs({'frost','ember','silver','iron','copper'}) do if G.count(m)>0 and G.hero.skills.smithing>=X.metal[m].skill then metal=m break end end
+  local list=U.craftList(station)
   local w={title=X.stations[station],split=.45}
+  -- The window opens at the kind that the hero made last.
+  U.craftTab=U.craftTab or {}
+  if #list>1 then
+    w.tabs,w.tab={},min(#list,U.craftTab[station] or 1)
+    for i,k in ipairs(list) do w.tabs[i]=k.name end
+  end
   w.status=function() return station=='forge' and 'Metal: '..X.items[metal].name or carried() end
-  w.rows=function()
+  w.rows=function(_,t)
     local l={}
-    if station=='forge' then l[1]={icon='i_hammer',text='Mend worn gear',mend=true,lines={{'Mend worn gear',white},{'Uses 1 iron ingot for each worn item. Smithing decides how well it goes.'}}} end
-    for _,r in ipairs(M.recipes(station)) do l[#l+1]={icon=X.items[r.id].icon,text=X.items[r.id].name..(r.n>1 and ' x'..r.n or ''),recipe=r,c=M.canMake(r,metal) and white or dim,right=M.canMake(r,metal) and floor(M.chance(r,metal)*100)..'%' or nil} end
+    U.craftTab[station]=t
+    if station=='forge' and list[t].name=='Goods' then l[1]={icon='i_forge_hammer',text='Mend worn gear',mend=true,lines={{'Mend worn gear',white},{'Uses 1 iron ingot for each worn item. Smithing decides how well it goes.'}}} end
+    for _,r in ipairs(list[t].rows) do l[#l+1]={icon=X.items[r.id].icon,text=X.items[r.id].name..(r.n>1 and ' x'..r.n or ''),recipe=r,c=M.canMake(r,metal) and white or dim,right=M.canMake(r,metal) and floor(M.chance(r,metal)*100)..'%' or nil} end
     return l
   end
-  w.detail=function(r) return r.recipe and partLines(r.recipe,metal) or r.lines end
+  w.detail=function(r) return r.recipe and partLines(r.recipe,metal,true) or r.lines end
   w.hints=function() local l={{'a','Make'},{'x','Make 5'},{'b','Close'}} if station=='forge' then table.insert(l,3,{'r1','Metal'}) end return l end
   local function turn(d) for i,m in ipairs(X.metals) do if m.id==metal then metal=X.metals[(i-1+d)%#X.metals+1].id break end end w.list=nil G.sound('move') end
-  w.press=function(b) if station=='forge' and (b=='l1' or b=='r1' or b=='left' or b=='right') then turn((b=='l1' or b=='left') and -1 or 1) return true end end
+  w.press=function(b) if station=='forge' and (b=='l1' or b=='r1') then turn(b=='l1' and -1 or 1) return true end end
   w.act=function(r,b)
     if r.mend then
       local _,l=M.repairCost()
@@ -461,7 +505,7 @@ make.shop=function(arg)
     elseif k=='Train' then local l={} for _,id in ipairs(shop.teach) do l[#l+1]={text=X.skill[id].name,right=h.skills[id]>=30 and 'Done' or ''..M.teachCost(id),teach=id,lines={{X.skill[id].name..' '..floor(h.skills[id]),white},{X.skill[id].text},{'One lesson adds 5, up to 30.'}}} end return l end
     local l={}
     if role=='smith' then local c,q=M.repairCost() l[#l+1]={text='Mend all worn gear',right=''..c,id='mend',cost=c,lines={{'Mend all worn gear',white},{#q..' items need work.'}}} end
-    if shop.heals then l[#l+1]={text='Heal my wounds',right='20',id='heal',cost=20,lines={{'Heal my wounds',white},{'Restores health and removes poison.'}}} end
+    if shop.heals then l[#l+1]={text='Heal my wounds',right='20',id='heal',cost=20,lines={{'Heal my wounds',white},{'Restores health, closes a wound and removes poison.'}}} end
     if shop.rest then l[#l+1]={text='Rent a room',right='12',id='rest',cost=12,lines={{'Rent a room',white},{'Sleep until morning, or through the afternoon. This also saves the realm.'}}} l[#l+1]={text='Hear a rumour',right='3',id='rumour',cost=3,lines={{'Hear a rumour',white},{'A small coin loosens the tongue.'}}} end
     if shop.stable then
       l[#l+1]={text='Buy a riding horse',right='450',id='horse',cost=450,lines={{'Riding horse',white},{'It carries you, follows you and fights a little.'}}}
@@ -481,7 +525,7 @@ make.shop=function(arg)
     elseif r.cost then
       if h.gold<r.cost then G.say('You need '..r.cost..' gold.',red) G.sound('deny') return end
       if r.id=='mend' then local _,q=M.repairCost() if #q==0 then return end for _,it in ipairs(q) do it.wear=nil end G.recalc() G.sound('anvil') G.say('Your gear is sound again.')
-      elseif r.id=='heal' then h.hp=h.max h.poison,h.poisonT=nil,0 G.sound('heal') G.say('Your wounds close.')
+      elseif r.id=='heal' then h.hp=h.max h.poison,h.poisonT,h.bleed=nil,0,nil G.sound('heal') G.say('Your wounds close.')
       elseif r.id=='rest' then if G.quiet>=6 then h.gold=h.gold-r.cost end M.sleep() return 'close'
       elseif r.id=='rumour' then h.gold=h.gold-3 local s=X.rumours[math.random(#X.rumours)] U.open('say',{who=mob.name,text={s}}) G.sound('coin') return end
       h.gold=h.gold-r.cost
@@ -522,11 +566,30 @@ make.say=function(a)
       local hx=hint('a',n<#a.text and 'Next' or a.ask and (a.yes or 'Yes') or 'Close',x+9,y+ph-13) if a.ask and n==#a.text then hint('b','No',hx,y+ph-13) end
     end}
 end
+-- The words of the Warden when she gives these treasures of the lords.
+function U.owedText(l)
+  local names,lords,who={},0,nil
+  for i,b in ipairs(X.lords) do
+    local some
+    for _,id in ipairs(l) do if id==b.weapon or id=='seal_'..i then names[#names+1]=(id==b.weapon and '' or 'the ')..X.items[id].name some=true end end
+    if some then lords,who=lords+1,b.name end
+  end
+  local last=table.remove(names)
+  local one=#names==0
+  return {
+    lords==1 and who..' fell by your hand, but you left a treasure in the lair.' or ({'','Two','Three','Four','Five','Six'})[lords]..' lords fell by your hand, but you left their treasures in the lairs.',
+    'My scouts went back and found '..(one and '' or table.concat(names,', ')..' and ')..last..'.',
+    'Nobody has a better right to '..(one and 'it' or 'them')..'. Take what you won.'
+  }
+end
 make.story=function(m)
   local h=G.hero
   local n=0 for i=1,5 do if h.seals[i] then n=n+1 end end
   h.paid=h.paid or 0
   if h.story==1 then return make.say{who=m.name,text=X.story[1],done=function() h.story=2 h.gold=h.gold+100 G.give('heal_potion',3) G.say('The Warden gives you 100 gold and 3 red potions.',gold) G.sound('rank') end} end
+  -- The treasures come first, and the next talk continues the story.
+  local owed=M.owed()
+  if #owed>0 then return make.say{who=m.name,text=U.owedText(owed),done=M.giveOwed} end
   if h.story==2 and n>=5 then return make.say{who=m.name,text=X.story[3],done=function() h.story=3 h.gold=h.gold+1500 G.say('The Warden gives you 1500 gold.',gold) G.sound('triumph') end} end
   if h.story==2 and n>h.paid then h.paid=n return make.say{who=m.name,text={'You carry another seal. The hall breathes easier.','Take this, and rest before the next road.'},done=function() h.gold=h.gold+300 local it=G.loot(n+1,2) G.add(it) G.say('The Warden gives you 300 gold and '..G.itemName(it)..'.',gold) G.sound('rank') end} end
   return make.say{who=m.name,text=h.story==2 and X.story[2] or h.story==3 and {'Thornkeep waits in the Blight. Bring potions and a good blade.'} or X.story[4]}
@@ -879,6 +942,12 @@ function U.bossTitle(m)
 end
 -- The bar opens from its middle and fills. Each blow leaves a pale part that follows slowly. The gold marks show the limits of the phases.
 -- After the fall, the empty bar stays for a moment.
+-- The signs beside the bar of a foe: poison, a wound that bleeds, and the armour that it has lost.
+local function wounds(t,x,y)
+  if t.poison then icon('i_poison',x,y,.6) x=x+9 end
+  if t.bleed then icon('i_bleed',x,y,.6) x=x+9 end
+  if t.sunder then icon('i_sunder',x,y,.6) text(t.sunderWord,x+6,y-5,'d8e0f0') end
+end
 local function bossBar()
   local c=crown
   local dt=max(0,min(.1,G.time-c.at))
@@ -946,6 +1015,11 @@ local function bossBar()
     if c.title then F.label(c.title,1.5,y+31.5,'120a10',nil,nil,w*2,.86) F.label(c.title,0,y+30,'f0dcc0',nil,nil,w*2,.86) end
   end
   g.pop()
+  -- A narrow screen has no room beside the bar, so the signs of a boss stand in the middle below its title.
+  if m then
+    local n=(m.poison and 1 or 0)+(m.bleed and 1 or 0)+(m.sunder and 2 or 0)
+    if n>0 then wounds(m,floor(mid)-floor((n-1)*4.5),c.title and 48 or 36) end
+  end
 end
 -- Keep the name of a tall creature out of the panels at the top.
 local function under(x,y)
@@ -958,7 +1032,7 @@ function U.hud()
   -- Words and numbers over the figures.
   for _,m in ipairs(G.mobs) do if (m.wordsT or 0)>0 and G.dist(m,h)<11 then local x,y=at(m) local l=wrap(m.words,120) y=under(x,y-36-(m.tall or 0)-#l*10)+#l*10-10 for i,s in ipairs(l) do text(s,x,y-(#l-i)*10,m.npc and 'fff0c0' or 'ffb0a0','c',min(1,m.wordsT*2)) end end end
   if (h.wordsT or 0)>0 then local x,y=at(h) text(h.words,x,y-54,violet,'c',min(1,h.wordsT*2)) end
-  for _,f in ipairs(G.floats) do local x,y=at(f) text(f.s,x+(f.dx or 0),y-f.t*22,f.c,'c',f.t<.7 and 1 or (1-f.t)/.3) end
+  for _,f in ipairs(G.floats) do if f.on then f.x,f.y=f.on.x,f.on.y end local x,y=at(f) text(f.s,x+(f.dx or 0),y-f.t*22,f.c,'c',f.t<.7 and 1 or (1-f.t)/.3) end
   local f=G.focus
   if f and (f.mob or f.name) and (not f.mob or f.mob~=G.target) then local x,y=at(f.mob or {x=f.x,y=f.y,z=World.z(f.x,f.y)}) if not (f.mob and (f.mob.wordsT or 0)>0) then text(f.name or f.mob.name,x,under(x,y-44-((f.mob or {}).tall or -18)),f.mob and 'c8f0a0' or 'ffe8a0','c') end end
   -- Health, mana and stamina.
@@ -966,7 +1040,7 @@ function U.hud()
   if U.hpAt~=hp or U.maxAt~=h.max then U.hpAt,U.maxAt,U.hpText=hp,h.max,hp..'/'..h.max end
   F.status(h)
   local sx=6
-  sx=sign(sx,'i_s_ward',(h.wardT or 0)>0) sx=sign(sx,'i_s_swift',(h.swift or 0)>0) sx=sign(sx,'i_s_lantern',(h.lamp or 0)>0) sx=sign(sx,'i_poison',h.poison) sx=sign(sx,'i_bandage',h.bandage) sx=sign(sx,'i_stew',h.boost) sx=sign(sx,'i_hood',h.sneak) sx=sign(sx,'i_stone',h.load>h.maxLoad)
+  sx=sign(sx,'i_s_ward',(h.wardT or 0)>0) sx=sign(sx,'i_s_swift',(h.swift or 0)>0) sx=sign(sx,'i_s_lantern',(h.lamp or 0)>0) sx=sign(sx,'i_poison',h.poison) sx=sign(sx,'i_bleed',h.bleed) sx=sign(sx,'i_sunder',h.sunder) sx=sign(sx,'i_bandage',h.bandage) sx=sign(sx,'i_stew',h.boost) sx=sign(sx,'i_hood',h.sneak) sx=sign(sx,'i_stone',h.load>h.maxLoad)
   minimap()
   -- The target.
   local t=G.target
@@ -975,6 +1049,7 @@ function U.hud()
     y=under(x,y-50-(t.tall or 0))+11
     local w=13+floor((t.broad or 0)*8)
     bar(floor(x)-w,floor(y),w*2,2,t.hp/t.max,'c93027')
+    wounds(t,floor(x)+w+7,floor(y)+1)
     text(t.name,x,y-11,t.metal and t.metal.hex or 'ff9582','c')
   end
   bossBar()
