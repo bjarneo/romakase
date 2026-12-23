@@ -359,18 +359,21 @@ local function watch()
     local q=a and a.trial
     if c and c.seen==tick then
       seen=seen+1
-      if not q then q={seen=0,asked=0,new=0,wait=0,key=a.key,drawn=c.drawn} a.trial=q end
-      q.seen=q.seen+1
-      if a.key~=q.key then q.asked,q.key=q.asked+1,a.key end
+      if not q then q={seen=0,asked=0,new=0,wait=0,moves=0,still=9,key=a.key,drawn=c.drawn} a.trial=q end
+      q.seen,q.still=q.seen+1,q.still+1
+      if a.key~=q.key then q.asked,q.key,q.still=q.asked+1,a.key,0 end
+      -- A figure moves when it asked for a picture in one of the last 4 frames.
+      if q.still<4 then q.moves=q.moves+1 end
       if c.drawn~=q.drawn then q.new,q.drawn=q.new+1,c.drawn end
       q.wait=c.key==a.key and 0 or q.wait+1
       rec.wait=max(rec.wait,q.wait)
     end
     if second and q then
       -- Only a figure that was in view for the whole second and asked for enough pictures shows a lack of them.
-      -- The last picture of a second can come in the next one, so it asks for 2 more than the limit.
-      if q.seen==60 and q.asked>=PICTURES+2 then rec.rate=min(rec.rate or 1e9,q.new) end
-      q.seen,q.asked,q.new=0,0,0
+      -- The last picture of a second can come in the next one, so it asks for 2 more than the limit. A figure can stand still
+      -- in a part of the second, and this time does not count.
+      if q.seen==60 and q.moves>=20 and q.asked*60/q.moves>=PICTURES+2 then rec.rate=min(rec.rate or 1e9,floor(q.new*60/q.moves+.5)) end
+      q.seen,q.asked,q.new,q.moves=0,0,0,0
     end
   end
   rec.seen=max(rec.seen,seen)

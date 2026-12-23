@@ -58,17 +58,37 @@ Thornkeep is an open realm seen from above. Move with the arrows, the D-pad or t
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
 | Strike, talk, open, gather or travel | Z | A |
-| Roll, dismount or go back | X | B |
+| Roll away, dismount, stop fishing or close a window | X | B |
 | Cast the ready spell | S | X |
 | Use the quick item | C | Y |
 | Next spell | A | L1 |
 | Next quick item | D | R1 |
 | Sneak | Q | L2 |
-| Mount a tame beast | E | R2 |
+| Mount a tame beast or dismount | E | R2 |
 | Menu | P | Start |
 | Map | Tab | Back |
 
 Hold the action button to keep fighting, mining or felling. The menu stops the game.
+A roll costs 14 stamina. No blow hits the hero during the roll, and a new roll breaks off a swing or a spell. On a mount, the same button only dismounts.
+R2 needs a tame beast that can carry a rider and stands within 4 tiles. While the hero rides, a hard hit can throw him from the saddle.
+In a window, the D-pad moves, A selects and B closes. L1 and R1 change the tab. On the map, X or Y changes the zoom and the stick moves the view.
+
+At a forge, a bench, a cauldron or a fire, the action button opens the list of goods. The forge sorts its goods into tabs:
+`Goods`, `Blades`, `Hafted`, `Spears`, `Bows`, `Staffs`, `Shields` and `Armour`. A tab without a recipe does not show.
+
+| Action at the forge | Keyboard | Gamepad |
+| --- | --- | --- |
+| Next tab | Left or Right | D-pad left or right |
+| Next metal | A or D | L1 or R1 |
+| Make one | Z | A |
+| Make 5 | S | X |
+
+The metal of the window counts for each recipe with a part of metal. A better metal needs a higher skill, and it gives more damage or armour.
+When the hero has the parts, the number beside a recipe shows the chance of success. A failure takes half of the parts. The row `Mend worn gear` in `Goods` uses 1 iron ingot for each worn item.
+
+A new hero has a low or a high voice. The row `Voice` on the first screen changes it and plays a sample.
+A skull on the map shows the lair of each lord and boss that the hero knows. It is red while the owner is at home, gold for a goal of the story and grey while the owner is away.
+The map then shows the days until the return. The nearest zoom also names the owner.
 A creature with a ring of silver or gold is a champion. It has twice the health and one more deed, and it drops a good item. Its ring burns bright before the deed.
 A boss and each of the six lords show their health at the top of the screen. A fallen boss comes back to its lair after 3 days, which is 48 minutes of play. The journal lists the bosses below `Great foes`. A boss that cannot reach the hero goes home and heals.
 The gold lines of a weapon or a shield name its properties. For example, an axe breaks armour, and a toothed blade opens a wound.
@@ -102,6 +122,77 @@ luajit scripts/test-thornkeep.lua
 luajit scripts/test-thornkeep-world.lua
 ```
 
+#### Add a content pack
+
+A content pack is one file in `games/thornkeep/more/`. It adds creatures, items, places and rules without a change in the other files.
+This example adds a boss with a lair in the hills.
+
+1. Write the rows and the rules in `games/thornkeep/more/tusker.lua`:
+
+   ```lua
+   local P={}
+   function P.data(X,kit)
+     -- Health, damage low and high, armour, speed, swing time, reach, sight, gold, side.
+     kit.mob('old_tusk','Old Tusk',420,12,22,8,3.8,1.3,1.6,7,40,'foe',{look='war_boar',size=3,voice='boar',xp=140,
+       boss={days=2,title='Terror of the hills'},drops={{'horn',2,2},{'hide',6,9}},
+       deeds={{id='charge',act='charge',form='line',r=8,half=.7,charge=12,time=.95,rest=1.1,wait=7,near=2,far=8,dmg=2.6,push=2,throw=true,sound='growl'}}})
+     X.rumours[#X.rumours+1]='A boar with a broken tusk rules the hills in the north.'
+   end
+   function P.game(G)
+     G.on('kill',function(m,_,mine) if mine and m.mob=='old_tusk' then G.say('The hills are quiet.','ffda48') end end)
+   end
+   return P
+   ```
+
+2. Put the lair on the map and test the pack in `scripts/thornkeep/tusker.lua`:
+
+   ```lua
+   local T={}
+   function T.world(kit) kit.spawn('old_tusk',243,97,1,{lord=true,r=1}) end
+   function T.test(kit)
+     local G,h=kit.G,kit.new()
+     kit.strong() kit.clean()
+     local m=G.spawn('old_tusk',h.x+3,h.y)
+     kit.check('Old Tusk is a boss',m.boss and m.boss.days==2)
+     G.hurt(m,m.hp*9,h) kit.check('he leaves his lair for 2 days',h.bosses.old_tusk.n==1 and not G.bossReady('old_tusk'))
+   end
+   return T
+   ```
+
+3. Add `'tusker'` to the end of `M.names` in `games/thornkeep/more.lua`. A save holds numbers of mounts, caves and arches, so the order of the old packs must stay.
+4. Build the art and the map, and run the tests:
+
+   ```sh
+   luajit scripts/make-thornkeep-art.lua
+   luajit scripts/make-thornkeep-world.lua
+   luajit scripts/test-thornkeep.lua
+   luajit scripts/test-thornkeep-world.lua
+   ```
+
+The boss now has its bar, its row in the journal, its music and its skull on the map. The rules test plays each new creature, deed and recipe without more work.
+
+Each module calls one function of a pack, when its own tables are ready. A pack needs only the functions that it uses:
+
+| Function of the pack | What it adds |
+| --- | --- |
+| `defs(D,kit)` | Things, floors and walls |
+| `data(X,kit)` | Items, recipes, spells, creatures and talk, with `kit.mob`, `kit.weapon`, `kit.armour`, `kit.supply`, `kit.make` and `kit.spell` |
+| `voices(specs,families)` | Sounds and voices |
+| `music(themes,lands)` | Tunes. The field `tune` of a boss names its own tune in place of `boss` |
+| `models(M,kit)` | Body plans |
+| `cast(add,C)` | Figures and their colours |
+| `motion(T)` | Movements with a name |
+| `sky(S,lands,towns)` | Weather and light of a land |
+| `game(G,kit)` | Rules of the fight and of creatures |
+| `deeds(M,kit)` | Rules outside the fight, and fields of the save in `kit.keep` |
+| `ui(U,kit)` | Windows |
+| `trial(T)` | A scene for the frame meter |
+
+The file in `scripts/thornkeep/` can have these functions: `art`, `ground`, `floors`, `walls` and `roofs` for the art, `world` for the map, and `test` and `limits` for the rules test.
+
+`G.on(name,fn)` calls a function at a moment of the game. The moments are `new`, `load`, `save`, `update`, `scene`, `visit`, `focus`, `spawn`, `boss`, `champion`, `deed`, `phase` and `kill`.
+A new weapon also needs a shape in `arms.lua`. A phase of a boss needs a deed that opens it. The test names what is absent.
+
 A content pack adds new places to the map. It calls the tools in `scripts/thornkeep/builder.lua`, such as `kit.town`, `kit.dungeon` and `kit.isle`.
 The comment at the top of that file has an example. `scripts/test-thornkeep-world.lua` builds a trial map with these tools and plays on it.
 A place draws its random numbers from its name. So a change in another place does not change its houses or its levels.
@@ -115,8 +206,9 @@ git archive v0.6.0 games/thornkeep | tar x -C /tmp/old
 luajit scripts/compare-thornkeep-world.lua /tmp/old
 ```
 
-The rules test runs its parts at the same time: `base`, `limits` and one part for each content pack.
-To run one part, add its name, as in `luajit scripts/test-thornkeep.lua giants`.
+The rules test runs its parts at the same time: `base`, `limits`, one part for each file in `scripts/thornkeep/rules/` and one for each content pack.
+The files in `rules` test the figures and the marks: `people`, `beasts`, `crawlers`, `dragons`, `arms`, `plates`, `marks` and `moves`. To add a part, add a file there and its name to `blocks` in `scripts/test-thornkeep.lua`.
+To run one part, add its name, as in `luajit scripts/test-thornkeep.lua people`.
 
 `data.lua` holds the items, recipes, spells and creatures. `game.lua` holds combat and creature behaviour. `deeds.lua` holds gathering, crafts, trade, jobs, houses and saves.
 
@@ -217,6 +309,10 @@ The game has no audio files. A background thread writes each sound from numbers.
 - `voices.lua` holds the voices in families, such as `wolf`. A voice has the parts `call`, `hurt`, `blow` and `fall`. The file also holds the sounds of feet, wings, burning blades and marks on the ground.
 - `synth.lua` turns the numbers into sound.
 - `audio.lua` plays the sounds and writes the music.
+
+The hero has the families `hero_low` and `hero_high` with the parts `blow`, `hurt`, `roll`, `fall` and `low`. `G.cry` plays them, at most one in one second. Only the fall does not wait.
+Below the ground, each sound has an echo, a far wind blows, and drops of water fall in each cave without lava. OpenAL makes the echo in a thread of its own.
+The tune `boss` starts when a lord or a boss sees the hero. In his last phase it is faster and higher, and it slows down and fades after the fight.
 
 The field `voice` of a creature in `data.lua` names its family. A larger body sounds lower, and the field `pitch` changes the voice of one creature.
 A content pack adds families with its function `voices(specs,families)`. A family can use a sound of another family.

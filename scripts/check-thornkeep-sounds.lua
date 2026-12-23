@@ -216,7 +216,8 @@ for _,name in ipairs(names) do
 end
 if wanted then os.exit(failed==0 and 0 or 1) end
 for id,f in pairs(S.families) do if f.size then
-  check('the family %s has no call, no hurt or no fall',f.call and f.hurt and f.fall,id)
+  -- The voice of the hero has parts of its own.
+  check('the family %s has no call, no hurt or no fall',f.hurt and f.fall and (f.call or f.hero and f.blow and f.roll and f.low),id)
   check('the family %s names an unknown step or wing',(not f.step or S.specs[f.step]) and (not f.wing or S.specs[f.wing]),id)
 end end
 
@@ -247,12 +248,14 @@ local function source(name,copy)
   function s:setPitch(p) self.speed=p end
   function s:setPosition(x) self.side=x end
   function s:setVolume(v) self.volume=v end
+  function s:setEffect(name,on) self.echo=on and name or nil end
   s.setRelative,s.setLooping=function() end,function() end
   return s
 end
 love.timer={getTime=function() return clock end}
 love.thread={newChannel=channel,newThread=function() return {start=function() end} end}
-love.audio={newSource=function(d) return source(d.name) end}
+local effect
+love.audio={newSource=function(d) return source(d.name) end,isEffectsSupported=function() return true end,setEffect=function(_,t) effect=t end}
 -- Start a new copy of the module. room is the number of bytes for its sounds.
 local A,ask,got,jobs
 local function start(room)
@@ -282,7 +285,7 @@ local at=#jobs
 for _=1,4 do A.collect() work() end
 for i=at+1,at+4 do check('the thread builds %s and not a dragon',jobs[i] and jobs[i]:find('^dragon_'),tostring(jobs[i])) end
 for _=1,#names*2 do A.collect() work() end
-check('the thread built %d of %d sounds',#jobs==#names+2 and released==#jobs,#jobs,#names+2)
+check('the thread built %d of %d sounds',#jobs==#names+3 and released==#jobs,#jobs,#names+3)
 -- One family plays three sounds at once. A death takes the place of the oldest sound.
 local function call(name) clock=clock+.05 return A.play(name,1,1,0,{}) end
 clock=100
@@ -311,10 +314,41 @@ check('three paws sound',foot('step_paw',{}) and foot('step_paw',{}) and foot('s
 check('the feet of a dragon sound between paws',foot('step_giant',{}))
 check('the hero hears his own mount',foot('step_paw'))
 check('each kind of mark sounds',foot('mark_fire',{}) and foot('mark_fire',{}) and foot('mark_fire',{}) and not foot('mark_fire',{}) and foot('mark_slam',{}))
+-- The hero knows his cave: each sound of the realm has an echo, the windows have none, and water falls only in a wet cave.
+local function sound(name) for i=#made,1,-1 do if made[i].name==name and made[i]:isPlaying() then return made[i] end end end
+local function wait(seconds,f) for _=1,seconds*60 do clock=clock+1/60 f(1/60) end end
+clock=300 A.updateCave(1/60,0) A.play('chop') check('no echo above the ground',not effect and not sound('chop').echo)
+local fell=0 local function wet() fell=fell+1 return true end
+wait(40,function(dt) A.updateCave(dt,1,wet) end)
+check('%d drops fall in 40 seconds',fell>=4 and fell<=20,fell) check('the far wind blows',sound('loop cave') and sound('loop cave').volume>.02)
+clock=clock+3 A.play('chop') A.play('select') check('an echo in the cave',effect and effect.type=='reverb' and sound('chop').echo=='cave' and not sound('select').echo)
+wait(4,function(dt) A.updateCave(dt,0) end) check('the wind of the cave ends',not effect and not sound('loop cave'))
+clock=clock+3 A.play('chop') check('the echo ends',not sound('chop').echo)
+-- The tune of a lord starts when he has seen the hero. It rises in his last phase, and it ends softly after his death.
+package.loaded.world={region={[0]=101},at=function() return 0 end,tune=function() end,land=function() return 1 end}
+local lord={def={lord=1},hp=100,max=100}
+local G={hero={x=1,y=1},boss=lord}
+local function music(seconds,f) wait(seconds,function(dt) A.updateMusic(dt,G,lord.target~=nil and not lord.dead) while ask:getCount()>0 do work() end for _=1,9 do A.collect() end if f then f() end end) end
+local function rings(kind,seconds)
+  local n,loud,fast,old=0,0,0,{}
+  music(seconds,function() for _,s in ipairs(made) do if s.name:find('^note '..kind) and s:isPlaying() and s.over~=old[s] then old[s]=s.over n,loud,fast=n+1,max(loud,s.volume),s.speed end end end)
+  return n,loud,fast
+end
+A.warm() music(6) check('no drums before the lord sees the hero',rings('kettle',6)==0)
+lord.target=G.hero
+local n,loud,fast=rings('kettle',10) check('%d drums in 10 seconds',n>=30,n) check('the tone of the first phase',fast==1)
+lord.hp=20 local n2,loud2,fast2=rings('kettle',10) check('the last phase: %d drums, %.2f and %.2f',n2>n*1.3 and loud2>loud and fast2>1.1,n2,loud,loud2)
+lord.dead=true music(1) local n3=rings('kettle',1.5) local n4,loud4=rings('bass',1.5)
+check('%d drums sound after the fight',n3==0,n3) check('the end is soft: %d notes, %.3f',n4>0 and loud4<loud*.5,n4,loud4)
+music(8) n=rings('kettle',8) check('the tune of the town comes back',n==0 and rings('harp',8)>0)
+-- A lord who sees the hero again in the first seconds goes on with his tune.
+lord.dead,lord.hp=nil,100 music(3) lord.target=nil music(2) lord.target=G.hero check('the drums come back',rings('kettle',3)>5)
+lord.hp=20 local _,_,high=rings('kettle',3) G.boss={def={boss={}},hp=100,max=100,target=G.hero} music(1) local _,_,tone=rings('kettle',3)
+check('another lord starts with his first phase: %.2f and %.2f',high>1.1 and tone==1,high,tone)
 -- With little memory, the module holds the families that the game uses, and it builds the others again when a creature needs them.
 local large,fixed=0,0
 for _,name in ipairs(names) do large=max(large,all[name].bytes) if not S.specs[name].family then fixed=fixed+all[name].bytes end end
-local room=fixed+2*size('loop rain')+600*1024
+local room=fixed+3*size('loop rain')+600*1024
 A.stop() start(room)
 -- The thread is much faster than the frames here, so many sounds could wait for the module at once.
 for _=1,#names*3 do A.collect() while ask:getCount()>0 do work() end end
@@ -323,7 +357,7 @@ local quiet=#jobs
 for _=1,50 do A.collect() work() end
 check('the thread builds sounds that nobody needs',#jobs==quiet)
 local order={}
-for id,f in pairs(S.families) do if f.size then order[#order+1]=id end end
+for id,f in pairs(S.families) do if f.size and f.call then order[#order+1]=id end end
 table.sort(order)
 for round=1,2 do for _,id in ipairs(order) do
   clock=clock+5
@@ -343,13 +377,13 @@ quiet=#jobs
 for _=1,50 do A.collect() work() end
 check('the thread rests again',#jobs==quiet and used<=room+2*large)
 
--- The two loops of the weather take memory too. The voices share the rest, and no family can take too much of it.
-for _,kind in ipairs{'rain','wind'} do local t=os.clock() local n=S.loop(kind).n*2 bytes,fixed,time=bytes+n,fixed+n,time+os.clock()-t end
+-- The loops of the weather and of the caves take memory too. The voices share the rest, and no family can take too much of it.
+for _,kind in ipairs{'rain','wind','cave'} do local t=os.clock() local n=S.loop(kind).n*2 bytes,fixed,time=bytes+n,fixed+n,time+os.clock()-t end
 check('the game can hold %.0f KB',(GAME+2*large)/1024<=MEMORY,(GAME+2*large)/1024)
 check('the sounds without a family take %.0f KB',fixed<=GAME*.5,fixed/1024)
 local families={}
 for _,name in ipairs(names) do local id=S.specs[name].family if id then families[id]=(families[id] or 0)+all[name].bytes end end
 for id,n in pairs(families) do check('the family %s takes %.0f KB',n<=FAMILY*1024,id,n/1024) end
 check('the thread works for %.2f s',time<=TIME,time)
-print(('With the rain and the wind: %.0f KB, %.2f of %d s. The game holds at most %.0f KB. %s'):format(bytes/1024,time,TIME,(GAME+2*large)/1024,failed==0 and 'All sounds keep the limits.' or failed..' checks failed.'))
+print(('With the loops: %.0f KB, %.2f of %d s. The game holds at most %.0f KB. %s'):format(bytes/1024,time,TIME,(GAME+2*large)/1024,failed==0 and 'All sounds keep the limits.' or failed..' checks failed.'))
 os.exit(failed==0 and 0 or 1)

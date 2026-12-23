@@ -270,14 +270,16 @@ local function eggs(list,count,out,n,wet)
   x0,y0,x1,y1=l,t,r,b
   return n
 end
-local function faces(list,count,out,n,k,levels,wet)
+-- Each face takes the same way through this loop. A branch around this many values can make the compiler give up on the loop.
+-- This happened in one of four starts of the game, and each figure then needed three times as long until the end.
+local function faces(list,count,out,n,k,wet)
   local l,t,r,b=x0,y0,x1,y1
   -- One path of the code serves wet and dry figures, because the compiler gives up on a second path here.
   local low=wet and 0 or -1e9
   for i=0,count-1 do
     local p=list[i]
-    local u,v,w=N+p.n1*12,N+p.n2*12,N+p.n3*12
     if Z[p.n1]>0 then
+      local u,v,w=N+p.n1*12,N+p.n2*12,N+p.n3*12
       local x,y,z=p.x1,p.y1,p.z1
       local ax,ay,az=u[0]*x+u[1]*y+u[2]*z+u[3],u[4]*x+u[5]*y+u[6]*z+u[7],u[8]*x+u[9]*y+u[10]*z+u[11]
       x,y,z=p.x2,p.y2,p.z2
@@ -286,22 +288,47 @@ local function faces(list,count,out,n,k,levels,wet)
       local cx,cy,cz=w[0]*x+w[1]*y+w[2]*z+w[3],w[4]*x+w[5]*y+w[6]*z+w[7],w[8]*x+w[9]*y+w[10]*z+w[11]
       local ux,uy,uz,vx,vy,vz=bx-ax,by-ay,bz-az,cx-ax,cy-ay,cz-az
       local nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
-      -- A face that shows its edge covers no pixels.
-      if abs(nz)>.02 and max(az*SE-ay*CE,bz*SE-by*CE,cz*SE-cy*CE)>low then
-        -- Turn the normal to the viewer. A choice between two values here stops the compiler.
-        local s=nz/(abs(nz)*sqrt(nx*nx+ny*ny+nz*nz))
-        l,r=min(l,ax,bx,cx),max(r,ax,bx,cx)
-        t,b=min(t,ay,by,cy),max(b,ay,by,cy)
-        local q=out[n]
-        n=n+1
-        q.ax,q.ay,q.az,q.aw,q.bx,q.by=ax,ay,bx,by,cx,cy
-        if levels then q.bz,q.bw,q.cy=levels[i*3],levels[i*3+1],levels[i*3+2] q.cx,q.cz,q.cw=0,0,0
-        else
-          local bias=p.bias*k
-          q.bz,q.bw,q.cx,q.cy,q.cz,q.cw=az+bias,bz+bias,p.id,cz+bias,nx*s,ny*s
-        end
-        q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
-      end
+      -- A face that shows only its edge covers no pixels. on is 0 for it, so the next shape takes its place in the list.
+      -- It is 0 for a face below the water too.
+      local on=min(1,floor(abs(nz)*50))*max(0,min(1,ceil(max(az*SE-ay*CE,bz*SE-by*CE,cz*SE-cy*CE)-low)))
+      local off=(1-on)*1e9
+      l,r=min(l,ax+off,bx+off,cx+off),max(r,ax-off,bx-off,cx-off)
+      t,b=min(t,ay+off,by+off,cy+off),max(b,ay-off,by-off,cy-off)
+      -- Turn the normal to the viewer. A choice between two values here stops the compiler. The small number keeps a face of no size finite.
+      local s=nz/(abs(nz)*sqrt(nx*nx+ny*ny+nz*nz)+1e-12)
+      local bias=p.bias*k
+      local q=out[n]
+      n=n+on
+      q.ax,q.ay,q.az,q.aw,q.bx,q.by=ax,ay,bx,by,cx,cy
+      q.bz,q.bw,q.cx,q.cy,q.cz,q.cw=az+bias,bz+bias,p.id,cz+bias,nx*s,ny*s
+      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+    end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
+-- The faces of a streak hold a level for each corner in place of the depth. They need no normal.
+local function streaks(list,count,out,n,levels)
+  local l,t,r,b=x0,y0,x1,y1
+  for i=0,count-1 do
+    local p=list[i]
+    if Z[p.n1]>0 then
+      local u,v,w=N+p.n1*12,N+p.n2*12,N+p.n3*12
+      local x,y,z=p.x1,p.y1,p.z1
+      local ax,ay=u[0]*x+u[1]*y+u[2]*z+u[3],u[4]*x+u[5]*y+u[6]*z+u[7]
+      x,y,z=p.x2,p.y2,p.z2
+      local bx,by=v[0]*x+v[1]*y+v[2]*z+v[3],v[4]*x+v[5]*y+v[6]*z+v[7]
+      x,y,z=p.x3,p.y3,p.z3
+      local cx,cy=w[0]*x+w[1]*y+w[2]*z+w[3],w[4]*x+w[5]*y+w[6]*z+w[7]
+      local on=min(1,floor(abs((bx-ax)*(cy-ay)-(by-ay)*(cx-ax))*50))
+      local off=(1-on)*1e9
+      l,r=min(l,ax+off,bx+off,cx+off),max(r,ax-off,bx-off,cx-off)
+      t,b=min(t,ay+off,by+off,cy+off),max(b,ay-off,by-off,cy-off)
+      local q=out[n]
+      n=n+on
+      q.ax,q.ay,q.az,q.aw,q.bx,q.by=ax,ay,bx,by,cx,cy
+      q.bz,q.bw,q.cy=levels[i*3],levels[i*3+1],levels[i*3+2] q.cx,q.cz,q.cw=0,0,0
+      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
     end
   end
   x0,y0,x1,y1=l,t,r,b
@@ -362,10 +389,10 @@ end
 function R.trace(f,out,n)
   local k,wet=R.k,f.m.wet
   if f.waveCount>0 then n=waves(f.waves,f.waveCount,out,n,k,f.tide) end
-  if f.trailCount>0 then n=faces(f.trails,f.trailCount,out,n,k,f.trailLevel) end
+  if f.trailCount>0 then n=streaks(f.trails,f.trailCount,out,n,f.trailLevel) end
   n=limbs(f.limbs,f.limbCount,out,n,k,wet)
   n=eggs(f.eggs,f.eggCount,out,n,wet)
-  if f.faceCount>0 then n=faces(f.faces,f.faceCount,out,n,k,nil,wet) end
+  if f.faceCount>0 then n=faces(f.faces,f.faceCount,out,n,k,wet) end
   return dots(f.dots,f.dotCount,out,n,wet)
 end
 return R

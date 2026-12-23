@@ -175,6 +175,64 @@ local function rect(x,y,w,h,r,gg,b,a)
   for i=0,3 do local p=v[i] p.x,p.y=(i==1 or i==2) and x+w or x,i>1 and y+h or y p.u,p.v,p.r,p.g,p.b,p.a=u,q,r,gg,b,a end
 end
 R.rect=rect
+-- A plain quad around a place. ax,ay is half of its length and bx,by half of its width. With tip, it is a leaf with a point at both ends:
+-- its widest place is at the part tip of its length, and the end behind it is longer.
+local function slab(x,y,ax,ay,bx,by,r,gg,b,a,tip)
+  if n>=MAXQ then return end
+  local s=S[ids.white]
+  local u,q=(s.u0+s.u1)*.5,(s.v0+s.v1)*.5
+  local v=verts+n*4
+  n=n+1
+  if tip then
+    v[0].x,v[0].y=x-ax*(1+tip),y-ay*(1+tip)
+    v[1].x,v[1].y=x+ax*tip-bx,y+ay*tip-by
+    v[2].x,v[2].y=x+ax,y+ay
+    v[3].x,v[3].y=x+ax*tip+bx,y+ay*tip+by
+  else
+    v[0].x,v[0].y=x-ax-bx,y-ay-by
+    v[1].x,v[1].y=x+ax-bx,y+ay-by
+    v[2].x,v[2].y=x+ax+bx,y+ay+by
+    v[3].x,v[3].y=x-ax+bx,y-ay+by
+  end
+  for i=0,3 do local p=v[i] p.u,p.v,p.r,p.g,p.b,p.a=u,q,r,gg,b,a end
+end
+-- Draw a piece that a blow knocks from a body. sheds.lua tells the forms and moves the pieces.
+local forms=require('sheds').forms
+local DROP,CHIP,SPLINTER,MIST,SPARK=forms.drop,forms.chip,forms.splinter,forms.mist,forms.spark
+local function shard(p,x,y)
+  local form,k,r,gg,b,a=p.form,p.size,p.r,p.g,p.b,p.a or 255
+  if form==MIST then sprite(ids.halo,x,y,r,gg,b,a,false,k*(.55+.75*p.t/p.life))
+  elseif form==DROP and p.down then slab(x,y,k*.95,0,0,max(.6,k*.45),r,gg,b,a,0)
+  elseif form==DROP or form==SPARK then
+    -- A drop and a spark stretch along their way on the screen.
+    local vx,vy=(p.vx-p.vy)*16,(p.vx+p.vy)*8-p.vz
+    local l=math.sqrt(vx*vx+vy*vy)+.01
+    if form==DROP then
+      local long,thin=(k*.7+l*.012)/l,k*.62/l
+      slab(x,y,vx*long,vy*long,-vy*thin,vx*thin,r,gg,b,a,.35)
+    else
+      local long,thin=(k*.5+l*.02)/l,k*.5/l
+      slab(x,y,vx*long,vy*long,-vy*thin,vx*thin,r,gg,b,a)
+    end
+  else
+    -- The other forms turn in the air, so their width and their light change.
+    local c,s,turn,flat=cos(p.spin),sin(p.spin),sin(p.spin*1.7+k),p.down and .6 or 1
+    local tone=.84+.3*turn
+    local red,green,blue=min(255,r*tone),min(255,gg*tone),min(255,b*tone)
+    if form==CHIP then
+      -- A chip has a dark side below, so it looks like a block.
+      local long,thin=k*.55,k*.42*(.5+.5*turn*turn)
+      slab(x,y+.26*k,c*long,s*long*flat,-s*thin,c*thin*flat,red*.5,green*.5,blue*.5,a)
+      slab(x,y,c*long,s*long*flat,-s*thin,c*thin*flat,red,green,blue,a)
+    elseif form==SPLINTER then
+      local long,thin=k*1.25,.5+.12*k
+      slab(x,y,c*long,s*long*flat,-s*thin,c*thin*flat,red,green,blue,a)
+    else
+      local long,thin=k*(p.slim and 1.25 or .95),k*(p.slim or .75)*(.25+.75*turn*turn)
+      slab(x,y,c*long,s*long*flat,-s*thin,c*thin*flat,red,green,blue,a,.1)
+    end
+  end
+end
 -- Small movements ---------------------------------------------------------------
 -- Fire, smoke, cloth and leaves follow the clock, the wind and their place, so they need no state.
 local now,wind,drift,haze=0,0,0,0         -- drift is the way of the wind until now, in pixels. haze is the way of the mist.
@@ -785,7 +843,9 @@ function R.draw(scene,dry)
   if scene.hero then local s=scene.hero.shadow scene.hero.shadow=nil scene.hero.ghost=126 R.figure(scene.hero,viewX,viewY) scene.hero.ghost=nil scene.hero.shadow=s end
   for _,p in ipairs(scene.particles) do
     local sx,sy=floor(((p.x-p.y)*16+viewX)*q+.5)/q,floor(((p.x+p.y)*8+viewY-p.z)*q+.5)/q
-    if sx>-8 and sy>-8 and sx<vw+8 and sy<vh+8 then sprite(ids.white,sx,sy,p.r,p.g,p.b,p.a or 255,false,(p.size or 1)/4) end
+    if sx>-8 and sy>-8 and sx<vw+8 and sy<vh+8 then
+      if p.form then shard(p,sx,sy) else sprite(ids.white,sx,sy,p.r,p.g,p.b,p.a or 255,false,(p.size or 1)/4) end
+    end
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
   if n>0 and not dry then
@@ -856,15 +916,35 @@ local function band(e,ox,oy,r1,r2,thick,r,gg,b,a1,a2,first,last)
     ax,ay,bx,by=dx,dy,ex,ey
   end
 end
+-- Return how far the picture of a figure is away from its place on the ground, in pixels, and how much of the body is in the ground.
+-- models.lua gives the way of the pose. A blow and a push move the picture too.
+local function stray(e,push)
+  local a=e.look and e.figure
+  if not a then return 0,0,0 end
+  local p=a.pose
+  local x,y=p.wayx or 0,p.wayy or 0
+  if e.def and a.wind+a.hit+a.follow>0 then
+    local lean=3*a.hit+1.5*a.follow-2*a.wind
+    x,y=x+(e.fx-e.fy)*lean,y+(e.fx+e.fy)*lean*.5
+  end
+  if push and (e.flash or 0)>0 and e.pushX then local back=(e.flash/motion.flash)^3 x,y=x+e.pushX*back,y+e.pushY*back end
+  return x,y,p.under or 0
+end
 -- e.r is the radius of the ring and e.spread the radius of the shadow. The shadow of a body in the air is weaker.
+-- With e.of, the shadow and the rings follow the body of this figure. They fade while it goes into the ground.
 local function ground(e,ox,oy)
-  local a=(e.alpha or 255)/255*(1-min(.6,(e.lift or 0)/220))
+  local a,show=(e.alpha or 255)/255*(1-min(.6,(e.lift or 0)/220)),1
+  if e.of then
+    local x,y,under=stray(e.of,true)
+    e.x,e.y=e.of.x+x/32+y/16,e.of.y+y/16-x/32
+    a,show=a*(1-under),1-.7*under
+  end
   local r=e.spread
   band(e,ox,oy,r*.42,0,nil,14,8,22,172*a,178*a)
   band(e,ox,oy,r*.76,r*.42,nil,14,8,22,104*a,172*a)
   band(e,ox,oy,r*1.08,r*.76,nil,14,8,22,0,104*a)
-  if e.metal then R.crown(e,ox,oy,e.r+.14) end
-  if e.ring then band(e,ox,oy,e.r,1,1.9,e.ring[1],e.ring[2],e.ring[3],235,235) end
+  if e.metal then R.crown(e,ox,oy,e.r+.14,show) end
+  if e.ring then band(e,ox,oy,e.r,1,1.9,e.ring[1],e.ring[2],e.ring[3],235*show,235*show) end
 end
 -- The place of a point of a ring on the screen. r is its distance in tiles and a its angle. It follows the ground.
 local function spot(e,ox,oy,r,a)
@@ -890,17 +970,19 @@ local function points(e,ox,oy,r,wide,far,red,green,blue,alpha)
     p[3].x,p[3].y,p[3].u,p[3].v,p[3].r,p[3].g,p[3].b,p[3].a=bx,by,u,v,red,green,blue,alpha
   end
 end
--- The ring of a champion in silver or gold: a soft glow, a thin line and eight points.
+-- The ring of a champion in silver or gold: a deep tone inside, a thin line and eight points.
 -- e.heat rises from 0 to 1 while the champion prepares its deed. The ring gets brighter and its points grow.
-function R.crown(e,ox,oy,r)
+-- show is the strength of the ring, from 0 to 1.
+function R.crown(e,ox,oy,r,show)
   local c,hot=e.metal,e.heat or 0
   local red,green,blue=c[1]+(255-c[1])*.6*hot,c[2]+(255-c[2])*.6*hot,c[3]+(255-c[3])*.6*hot
-  band(e,ox,oy,r,r*(.45-.3*hot),nil,red,green,blue,92+118*hot,0)
+  local deep=c.deep
+  band(e,ox,oy,r,r*(.4-.25*hot),nil,deep[1]+(c[1]-deep[1])*hot,deep[2]+(c[2]-deep[2])*hot,deep[3]+(c[3]-deep[3])*hot,(150+80*hot)*show,0)
   -- A dark edge keeps the ring clear on snow and sand.
-  points(e,ox,oy,r,.17,.44+.34*hot,30,22,38,150)
-  band(e,ox,oy,r+.05,1,3.6+1.2*hot,30,22,38,150,150)
-  band(e,ox,oy,r,1,1.6+1.2*hot,red,green,blue,250,250)
-  points(e,ox,oy,r,.1,.3+.3*hot,red,green,blue,250)
+  points(e,ox,oy,r,.18,.46+.34*hot,30,22,38,190*show)
+  band(e,ox,oy,r+.05,1,3.8+1.2*hot,30,22,38,190*show,190*show)
+  band(e,ox,oy,r,1,1.6+1.2*hot,red,green,blue,250*show,250*show)
+  points(e,ox,oy,r,.1,.3+.3*hot,red,green,blue,250*show)
 end
 -- A tree on its way to the ground. a and b give the place of its tip when it lies. It uses the same picture as the tree on the map.
 local function topple(e,ox,oy)
@@ -966,9 +1048,13 @@ function R.figure(e,ox,oy,light)
   if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
     sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)*(1-.85*R.dim)),false,1.32)
   end
-  if e.shadow and not e.broad then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*alpha/255*(1-(a and a.pose.under or 0)))) end
-  if e.metal and not e.broad then R.crown(e,sx-(e.x-e.y)*16,sy-(e.x+e.y)*8+(e.z or 0),e.halo or .8) end
-  if e.ring then sprite(ids.cursor,sx,sy,e.ring[1],e.ring[2],e.ring[3],230) end
+  if (e.shadow or e.ring or e.metal) and not e.broad then
+    local x,y,under=stray(e)
+    x,y=sx+floor(x*q+.5)/q,sy+floor(y*q+.5)/q
+    if e.shadow then sprite(shadows[e.shadow],x,y,14,8,22,floor(178*alpha/255*(1-under))) end
+    if e.metal then R.crown(e,x-(e.x-e.y)*16,y-(e.x+e.y)*8+(e.z or 0),e.halo or .8,1-.7*under) end
+    if e.ring then sprite(ids.cursor,x,y,e.ring[1],e.ring[2],e.ring[3],floor(230-160*under)) end
+  end
   local r,gg,b=235,235,235
   if e.tint then r,gg,b=e.tint[1],e.tint[2],e.tint[3] end
   local dx,dy=0,0

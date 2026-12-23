@@ -20,7 +20,7 @@
 #                     "processor" is the processor time of all threads, without the time of other programs.
 #   Load of a frame   quads, new pictures of figures, and the shapes and the pixels of these pictures. The pixels are in
 #                     units of 1000. "lowest budget" is the least number of shapes that the game had for new pictures.
-#                     "lowest rate" is the least number of new pictures that a moving figure got in one second.
+#                     "lowest rate" is the least number of new pictures that a figure got in one second of movement.
 #                     "longest wait" is the longest time without one, in frames. "MHz" is the clock of the processor.
 #   Change since      an older run beside this run. All times grow when the clock is low or when other programs are busy.
 #                     The script names the scenes that do not compare for this reason.

@@ -63,6 +63,7 @@ local scene={list=list,particles={},lights={},ambient={1,1,1},time=0,lampPower=0
 local extra,extras={},0
 local veil=1
 local cam={}
+local Lean=require 'lean'
 local function push(e)
   -- A pack can draw a figure as a part of something larger, such as a person on a ship.
   if G.carry and G.carry(e) then return end
@@ -240,7 +241,7 @@ end
 -- Turn the picture of a shot into a burning ball with a tail.
 local function showBolt(e,s)
   local kind,frame=orbs[s.sprite],floor(G.time*20)
-  for i=3,1,-1 do orb(s.x-s.dx*i*.17,s.y-s.dy*i*.17,14,kind,.5-i*.09,210-i*45,frame+i) end
+  for i=3,1,-1 do orb(s.x-s.dx*i*.17,s.y-s.dy*i*.17,14+(s.up or 0),kind,.5-i*.09,210-i*45,frame+i) end
   e.sprite,e.tint,e.scale=shapes.ball[frame%4+1],tone[kind],.58
   push(e)
   scene.sheet=true
@@ -259,9 +260,11 @@ local function follow(dt)
   -- G.eye is a place that the camera follows in place of the hero.
   local h=G.eye or G.hero
   local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
+  if dt>0 then Lean.update(dt,h,G.boss,G.target,R.w,R.h) end
   if G.jump or not cam.x then
     cam.x,cam.y,cam.lagX,cam.lagY=wantX,wantY,0,0
     G.jump=nil
+    Lean.reset()
   elseif dt>0 then
     -- Integrate the follow distance for a moving target over this time step.
     local decay=math.exp(-10*dt)
@@ -284,6 +287,21 @@ local function showArrow(e,s)
   Stage.show(Motion.update(e,s.arrow,G.time))
   s.figure=e.figure
 end
+-- The light of a creature is out while it sleeps. It comes up in half a second when the creature wakes, and it goes out as slowly.
+-- m.lit is its strength while it changes, and m.glow is the table of the creature for a light that is not at full strength.
+local function kindle(m,l)
+  local seen=m.litT
+  m.litT=G.time
+  if not (m.asleep or m.lit) then return l end
+  local k,step=m.lit or seen and 1 or 0,(G.time-(seen or G.time))*2
+  k=m.asleep and max(0,k-step) or min(1,k+step)
+  m.lit=k<1 and k or nil
+  if k>=1 then return l elseif k<=0 then return end
+  local q=m.glow or {}
+  m.glow=q
+  q[1],q[2],q[3],q[4],q.fire=l[1]*k,l[2]*k,l[3]*k,l[4]*(.6+.4*k),l.fire
+  return q
+end
 local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
@@ -293,7 +311,7 @@ local function buildScene()
   if G.jump then follow(0) end
   scene.x,scene.y,scene.time=h.x,h.y,G.time
   local shake=G.shake*G.shake*3
-  scene.camx,scene.camy=cam.x-cam.lagX+sin(G.time*43)*shake,cam.y-cam.lagY+sin(G.time*32)*shake
+  scene.camx,scene.camy=cam.x-cam.lagX+sin(G.time*43)*shake+Lean.x,cam.y-cam.lagY+sin(G.time*32)*shake+Lean.y
   local here=World.at(h.x,h.y)
   scene.inside=World.build[here]
   if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
@@ -321,7 +339,7 @@ local function buildScene()
           -- The ring and the shadow of a large body are an entry of their own. It starts at the far edge of the shadow.
           local e=temp()
           e.x,e.y,e.z,e.r,e.spread,e.lift,e.alpha,e.ring,e.metal,e.heat=m.x,m.y,m.z,m.broad+.2,m.broad*1.2+.1,m.lift,m.alpha,m.ring,m.metal,m.heat
-          e.depth2,m.ring=m.x+m.y-e.spread*1.42,nil
+          e.of,e.depth2,m.ring=m,m.x+m.y-e.spread*1.42,nil
           push(e)
         end
         figure(m,(m.pet or m.steed) and H.steed(h,m) or m.look,G.time)
@@ -329,7 +347,8 @@ local function buildScene()
         push(m)
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
         if m.bind then bound(m) end
-        if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
+        local light=m.def.light or m.def.fire and (m.def.size or 2)>3 and fireglow
+        if light then light=kindle(m,light) if light then lamp(m.x,m.y,m.z+(m.def.light and 10 or 12),light) end end
       end
     elseif (m.def.size or 2)>4 and (m.moving or 0)>0 then G.tread(m,true) end
   end
@@ -354,7 +373,7 @@ local function buildScene()
   for _,f in ipairs(G.falls) do if visible(f) then push(f) end end
   for _,s in ipairs(G.shots) do
     local e=temp()
-    e.x,e.y,e.z,e.lift,e.sprite,e.shadow=s.x,s.y,World.z(s.x,s.y),14,ids[s.sprite],1
+    e.x,e.y,e.z,e.lift,e.sprite,e.shadow=s.x,s.y,World.z(s.x,s.y),14+(s.up or 0),ids[s.sprite],1
     if s.sprite=='arrow' then showArrow(e,s) end
     if orbs[s.sprite] then showBolt(e,s) else push(e) end
     if s.light then lamp(s.x,s.y,s.z,s.light) end
@@ -454,9 +473,11 @@ local function titleScene()
   Stage.finish()
 end
 local names={'Alva','Bryn','Corin','Dagny','Eskil','Freya','Gorm','Hedda','Ivar','Juna','Kaia','Leif','Mira','Njord','Oda','Perrin','Runa','Sten','Tove','Ulf','Vera','Ylva'}
-local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'shirt','Clothes'},{'begin','Begin the journey'}}
+local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'shirt','Clothes'},{'voice','Voice',2},{'begin','Begin the journey'}}
 local function newCreation()
   creation={sel=1,name=love.math.random(#names),calling=1,skin=love.math.random(4),cut=love.math.random(2),hair=love.math.random(4),shirt=love.math.random(6)}
+  creation.voice=creation.cut==2 and 2 or 1
+  for i=1,2 do A.near(G.heroVoice{voice=i}) end
   fields[3][3],fields[4][3],fields[5][3],fields[6][3]=#H.skins,#H.cuts,#H.hairs,#H.shirts
   F.worn.side=7
   mode='create'
@@ -471,6 +492,7 @@ local function begin()
   scene.list=list
   World.timed={}
   U.forget()
+  A.hold(G.heroVoice(G.hero.style))
   G.hero.dirty=true
   G.sound('rank')
   mode='play'
@@ -494,7 +516,7 @@ local function start(save)
   if dirtyWorld then resetWorld() end
   dirtyWorld=true
   if save then M.unpack(save) else
-    G.new(creation.calling,{name=names[creation.name],skin=creation.skin,cut=creation.cut,hair=creation.hair,shirt=creation.shirt})
+    G.new(creation.calling,{name=names[creation.name],skin=creation.skin,cut=creation.cut,hair=creation.hair,shirt=creation.shirt,voice=creation.voice})
     G.say('Press '..U.key('a')..' to act and '..U.key('start')..' for the menu.','9cde66')
     M.save()
   end
@@ -519,7 +541,12 @@ local function press(b)
     local c=creation
     local f=fields[c.sel]
     if b=='up' then c.sel=(c.sel-2)%#fields+1 G.sound('move') elseif b=='down' then c.sel=c.sel%#fields+1 G.sound('move')
-    elseif b=='left' or b=='right' then if f[3] then c[f[1]]=(c[f[1]]-1+(b=='left' and -1 or 1))%f[3]+1 G.sound('move') dress() end
+    elseif b=='left' or b=='right' then if f[3] then
+      c[f[1]]=(c[f[1]]-1+(b=='left' and -1 or 1))%f[3]+1 G.sound('move') dress()
+      -- The voice follows the hair until the player chooses one.
+      if f[1]=='cut' and not c.chosen then c.voice=c.cut==2 and 2 or 1 end
+      if f[1]=='voice' then c.chosen=true G.sound(G.heroVoice(c)..'_blow') end
+    end
     elseif b=='a' or b=='start' then if f[1]=='begin' or b=='start' then start() else c.sel=c.sel+1 G.sound('move') end
     elseif b=='b' then buildTitle() G.sound('move') end
     return
@@ -658,7 +685,7 @@ function love.load()
     return A.play(name,v,pitch,side,e)
   end
   -- The voice of a creature is ready before the creature comes near.
-  G.on('spawn',function(m) A.near(G.family(m)) end)
+  G.on('spawn',function(m) A.near(G.family(m)) if m.boss or m.def.lord then A.warm(m.def.tune) end end)
   U.audio=A
   A.start()
   U.toTitle=buildTitle
@@ -736,7 +763,7 @@ function love.run()
       local shown=love.timer.getTime()
       -- The longest work of the last frames. One long frame counts for about a second.
       busy=max(ready-started,busy*.98)
-      Stage.share(busy/interval)
+      Stage.share((ready-started)/interval)
       local before=locked
       locked=synced and pause==0 and shown-ready>.001
       if locked then
@@ -757,6 +784,12 @@ function love.run()
   end
 end
 function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop() end
+-- No water falls near lava.
+local function damp()
+  local x,y,pool=floor(G.hero.x),floor(G.hero.y),D.f.lavapool
+  for j=max(y-9,0),min(y+9,D.H-1) do for i=max(x-9,0),min(x+9,D.W-1) do if World.floor[j*D.W+i]==pool then return false end end end
+  return true
+end
 function love.update(dt)
   dt=min(dt,.05)
   clock=clock+dt
@@ -788,7 +821,8 @@ function love.update(dt)
     local h,sky=G.hero,G.weather
     local near=h.y>=LAND and 0 or (w or World.build[World.at(h.x,h.y)]>0) and .4 or 1
     A.updateAir(dt,sky.show=='rain' and near*min(.42,sky.power*.17) or 0,near*max(0,sky.wind-.5)*.13)
-  else A.updateMusic(dt,nil,false) A.updateAir(dt,0,0) end
+    A.updateCave(dt,h.y<LAND and 0 or w and .5 or 1,damp)
+  else A.updateMusic(dt,nil,false) A.updateAir(dt,0,0) A.updateCave(dt,0) end
 end
 function love.draw()
   -- Draw directly at native resolution. Keep a snapshot for menus and larger displays.
@@ -843,9 +877,9 @@ function love.draw()
     U.panel(x,y,pw,ph)
     U.text('Who walks into Rowanmere?',x+10,y+8,'ffda48')
     local c=X.callings[creation.calling]
-    local values={name=names[creation.name],calling=c.name,skin='Tone '..creation.skin,cut=H.cuts[creation.cut],hair='Shade '..creation.hair,shirt='Dye '..creation.shirt}
+    local values={name=names[creation.name],calling=c.name,skin='Tone '..creation.skin,cut=H.cuts[creation.cut],hair='Shade '..creation.hair,shirt='Dye '..creation.shirt,voice=creation.voice==2 and 'High' or 'Low'}
     for i,f in ipairs(fields) do
-      local ry=y+12+i*15
+      local ry=y+11+i*14
       if i==creation.sel then U.color('78502a') g.rectangle('fill',x+8,ry-2,pw-126,13) U.color('ffdb87') g.rectangle('fill',x+8,ry-2,2,13) end
       U.text(f[2],x+14,ry,f[1]=='begin' and '9ae05a' or 'fff8df')
       if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end

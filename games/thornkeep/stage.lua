@@ -13,7 +13,7 @@ local ROWS=TALL/STEP
 local MAXS=4096             -- The most shapes in one batch.
 local MAXCELLS=255
 T.PAGE,T.MAXCELLS=PAGE,MAXCELLS
-T.most=950                  -- The most shapes for one frame, apart from the hero and new figures.
+T.most=1300                 -- The most shapes that show in one frame, apart from the hero and new figures.
 T.budget=T.most
 T.stats={cells=0,shapes=0,pixels=0}
 
@@ -228,7 +228,7 @@ local function build()
     raws[i]={w=s[1],h=s[2],color=a,info=b,target={a,b,depth=true},texel={1/s[1],1/s[2]}}
   end
   -- LÖVE sends a whole stream buffer at each change, so use the smallest that fits.
-  for i,n in ipairs{256,1024,MAXS} do
+  for i,n in ipairs{256,1024,1600,MAXS} do
     local corner=g.newMesh({{'VertexPosition','float',2}},{{-1,-1},{1,-1},{1,1},{-1,1}},'fan','static')
     local shape=g.newMesh({{'ShapeA','float',4},{'ShapeB','float',4},{'ShapeC','float',4},{'ShapeO','float',2},{'ShapeT','byte',4}},n,'points','stream')
     for _,a in ipairs{'ShapeA','ShapeB','ShapeC','ShapeO','ShapeT'} do corner:attachAttribute(a,shape,'perinstance') end
@@ -247,7 +247,7 @@ function T.load(sprites,first)
   T.gpu=ok
   if not ok then
     -- An old GPU cannot draw the shapes, so the processor draws them.
-    T.why,T.most,T.budget=why,250,250
+    T.why,T.most,T.budget=why,340,340
     shapes=ffi.new('tk_shape[?]',MAXS)
     page=g.newImage(love.image.newImageData(PAGE,TALL))
   end
@@ -392,7 +392,7 @@ local function finish(card)
   for i=1,jobCount do T.stats.pixels=T.stats.pixels+jobs[i].w*jobs[i].h end
   jobCount,shapeCount=0,0
 end
--- Trace one figure and queue its cell.
+-- Trace one figure and queue its cell. Return the number of shapes that show.
 local function draw(q)
   local c=q.cell
   -- A person can show up to 5 shapes more than the look counts, such as a stone.
@@ -400,10 +400,11 @@ local function draw(q)
   local from=shapeCount
   local to=Models.trace(q.look,q.angle,q.pose,shapes,from)
   local x0,y0,x1,y1=Rig.bounds()
-  if to==from then return end
+  c.shown=to-from
+  if to==from then return 0 end
   x0,y0,x1,y1=floor(x0)-2,floor(y0)-2,ceil(x1)+2,ceil(y1)+2
   local w,h=min(x1-x0,1024),min(y1-y0,512)
-  if not reserve(c,w,h) then return end
+  if not reserve(c,w,h) then return to-from end
   jobCount=jobCount+1
   local j=jobs[jobCount]
   if not j then j={} jobs[jobCount]=j end
@@ -417,10 +418,16 @@ local function draw(q)
   local x,y=c.x*STEP,c.y*STEP
   s.u0,s.v0,s.u1,s.v1=1+x/PAGE,y/TALL,1+(x+w)/PAGE,(y+h)/TALL
   s.w,s.h,s.ox,s.oy=w/2,h/2,-x0/2,-y0/2
+  return to-from
 end
 function T.begin() tick,wantCount=tick+1,0 end
--- part is the share of the frame that the work takes. Near the limit, a crowd gets fewer new pictures in one frame.
-function T.share(part) T.budget=T.most*(1-.6*min(1,max(0,(part-.7)*4))) end
+-- part is the share of a frame that the work of the last frame took. load is above this share in 9 of 10 frames, so one long frame
+-- does not count much. A frame with free time draws more new pictures, and near the limit a crowd gets fewer of them.
+local load=0
+function T.share(part)
+  load=max(0,load+(part>load and .045 or -.005))
+  T.budget=T.most*(load<.7 and .73+.27*min(1,(.7-load)*8) or .73-.44*min(1,(load-.7)*4))
+end
 -- Ask for the picture of a figure. q holds the look, the angle, the pose, its key and the cell.
 -- The hero and a new figure always get a picture in this frame. Other figures can wait for a short time.
 function T.show(q,now)
@@ -428,7 +435,7 @@ function T.show(q,now)
   if not c then c={w=0,h=0,drawn=0} q.cell=c end
   c.seen=tick
   if c.key==q.key and c.look==q.look then return end
-  if c.look~=q.look then c.key,c.look=nil,q.look end
+  if c.look~=q.look then c.key,c.look,c.shown=nil,q.look,nil end
   if now or not c.id then draw(q)
   else wantCount=wantCount+1 wants[wantCount]=q end
 end
@@ -440,12 +447,12 @@ function T.finish()
     while j>0 and wants[j].cell.drawn>q.cell.drawn do wants[j+1]=wants[j] j=j-1 end
     wants[j+1]=q
   end
+  -- A look counts all its parts, and a pose shows only some of them. The last picture of the figure tells how many.
   local spent=0
   for i=1,wantCount do
     local q=wants[i]
-    if spent>0 and spent+q.look.shapes>T.budget then break end
-    spent=spent+q.look.shapes
-    draw(q)
+    if spent>0 and spent+(q.cell.shown or q.look.shapes)>T.budget then break end
+    spent=spent+draw(q)
   end
   finish()
   if tick%240==0 then sweep(600) end

@@ -22,7 +22,8 @@ add('keeper','human',{skin=skins[3],shirt=0x983e2f,sleeve=0xd4c0a6,robe=0x934335
 add('ranger','human',{skin=skins[2],shirt=0x4a6a3a,legs=0x5a4a34,helm='hood',helmc=0x3d5a32,cloak=0x3d5a32,weapon='bow',metal=0x9a6a3a,quiver=true})
 add('sailor','human',{skin=skins[1],shirt=0xe4e0d4,legs=0x34507a,hair=0x6a3a1e,beard=0x6a3a1e,helm='cap',helmc=0xb03a3a})
 add('noble','human',{skin=skins[4],shirt=0x9a2f4a,robe=0x7d2440,hair=0xd9a34a,long=true,cloak=0xe0c070,belt=0xf0c850,trim=0xf0c850})
-add('warden','human',{skin=skins[3],shirt=0xcfd4e0,robe=0x3a5a8a,hair=0xe8e8f0,beard=0xe8e8f0,cloak=0x2c4870,helm='crown',helmc=0xf0c040,weapon='staff',shape='runestaff',metal=0xffc93c})
+-- Isolde Thorne, about 50 years old: long grey hair, a circlet, and white plate over a green gown.
+add('warden','human',{skin=0xa86c48,shirt=0x2f6b49,sleeve=0x2f6b49,robe=0x2f6b49,chest=0xeef0e6,pauldron=0xeef0e6,bracer=0xe2e6da,glove=0x4a3a2c,trim=0xeef0e6,cloak=0x24583c,hair=0xa2a6b2,strand=0xc9cdd6,long='waist',helm='circlet',helmc=0xf0c850,wide=.94,weapon='staff',shape='runestaff',metal=0x7af0a0})
 add('guard','human',{skin=skins[1],shirt=0x8f9cb4,sleeve=0x6a7890,legs=0x4a5468,greave=0x8f9cb4,cloak=0x2f7a6a,helm='helm',helmc=0xa9b6cc,pauldron=0xa9b6cc,weapon='spear',shape='halberd',metal=0xdfe8fa,shield=0x2f7a6a,board='round_shield',chest=0xa9b6cc})
 add('knight','human',{skin=skins[2],shirt=0x8a94a8,legs=0x5a6478,greave=0x9aa6bc,cloak=0xa83a4a,helm='great',helmc=0xb4c0d6,pauldron=0xb4c0d6,weapon='sword',shape='longsword',metal=0xdfe8fa,shield=0xa83a4a,board='kite',rim=0xdfe8fa,chest=0xb4c0d6})
 add('huntress','human',{skin=skins[3],shirt=0x7a4a2e,legs=0x4a3a2e,hair=0x1e1620,long=true,cloak=0x6a5a34,weapon='bow',shape='longbow',metal=0xb07a44,quiver=true,belt=0x4a2a1a})
@@ -98,6 +99,8 @@ add('bog_drake','dragon',{c=0x5f7a34,belly=0xd0b468,wing=0x8a5a3a,arm=0x54682e,b
 add('squall_drake','dragon',{c=0x5a6c92,belly=0xd4e2ee,wing=0x58b4e4,arm=0x46587e,back=0x46587e,bone=0xffe9a0,horns='antler',crest='sail',tailEnd='fin',fire=0xe4f6ff,smoke=0xa0aebe,eye=0xfff08a,ridge=1.15,girth=.94,neck=1.06,k=1.24},84,72)
 add('wyvern','dragon',{c=0x6a5a8a,belly=0xd8b8a8,wing=0x9a5a7a,arm=0x584a74,back=0xc8a8c0,bone=0xe8dcc0,legs=2,horns='back',horn=.8,tailEnd='sting',fire=0xa8f04a,eye=0xb8ff5a,girth=.92,neck=1.05,k=1.25},84,72)
 add('dragon','dragon',{c=0x9c2630,belly=0xe8a848,wing=0xb02e20,back=0xe0b060,rich=true,k=1.85},128,108)
+-- The same dragon in its last phase. The fire shows through its throat and its belly.
+add('dragon_hot','dragon',{c=0x9c2630,belly=0xffb43c,wing=0xd2401e,back=0xffcf6a,rich=true,hot=true,eye=0xfff2b0,k=1.85},128,108)
 add('white_wyrm','dragon',{c=0xbcd8f4,belly=0x84bcec,wing=0x6cb0ea,arm=0xa4c4e8,back=0x5aa4e0,bone=0x8ac8f0,scales=0xa4ccf4,horns='crown',tailEnd='spikes',frill=0x9ad4f4,fire=0xc8f2ff,smoke=0xa8bccc,eye=0x5ad0ff,rich=true,neck=1.1,tail=1.05,k=2.1},128,108)
 add('great_dragon','dragon',{c=0x2e2a34,belly=0xb88a3a,wing=0x862818,arm=0x3a3440,back=0xc89a44,bone=0xd8b060,horns='crown',horn=1.15,crest='plates',ridge=1.25,tailEnd='spikes',frill=0x8a2a1c,fire=0xffb03a,eye=0xff9a2a,scales=0x4a4452,rich=true,girth=1.08,k=2.4},128,108)
 -- The drakes that carry a rider. The cloth of the saddle and its trim have their own colours.

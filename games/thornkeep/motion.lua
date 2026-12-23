@@ -42,7 +42,8 @@ function M.blow(t,at,up,cut,rest)
 end
 local blow=M.blow
 -- Read the action from the rules: the time left to the blow, the time of the blow, the rise, the cut and the way back.
-local function action(e)
+-- Then come true for a spell, and the number of the movement in the look when the blow belongs to one.
+local function action(e,look)
   if e.body then return end
   if e.casting then
     local at=e.casting.total
@@ -68,7 +69,9 @@ local function action(e)
     local at,t=max(.08,e.poseAt),e.poseT-e.pose
     if t<at then
       local cut=min(.13,at*.35)
-      return at-t,at,min(at-cut,max(.12,at*.55)),cut,e.poseId and max(.24,e.poseT-at-HOLD-SWEEP) or .24
+      -- The way back ends with the movement. Without this, the way back of the normal blow would show after a short movement.
+      local own,rest=look.acts[e.poseId],e.poseT-at-HOLD-SWEEP
+      return at-t,at,min(at-cut,max(.12,at*.55)),cut,own and max(.06,rest) or e.poseId and max(.24,rest) or .24,false,own
     end
   end
 end
@@ -143,8 +146,8 @@ local function movement(a,e,look,dt)
   -- The rules can start a movement without the moment of its blow. Such a movement has a time of its own for the blow.
   local free=not a.idle and not (t and e.poseAt)
   local again=(free or a.free) and t and t/len<a.u-.1
-  -- A figure that comes into view in a pose that stays shows this pose at once.
-  if n and not t and dt==0 and a.k<=0 then a.act,a.k=n,1 end
+  -- A figure that comes into view in a pose that stays, or in the middle of a movement, shows it at once.
+  if n and dt==0 and a.k<=0 and (not t or t>RISE) then a.act,a.k=n,1 end
   -- A movement can start in the pose that it follows, such as wake after sleep. Its weight stays.
   if n and n~=a.act and a.act and look.joins and look.joins[look.acts[n]]==look.acts[a.act] then a.act,a.u,a.joined,again=n,0,true,nil end
   local held=look.held or HELD
@@ -177,7 +180,7 @@ local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
 local function fresh(e,now)
   -- Figures that appear together must not move together.
   seed=(seed+.618034)%1
-  return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,form=1,
+  return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,late=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,form=1,
     turn=0,k=0,u=0,stand=1,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,
     pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1}}
 end
@@ -285,9 +288,10 @@ function M.update(e,look,now,detail)
   a.wing=(up>0 or a.air>0 or look.floats and not e.body) and (a.step-top)%1<(stood-top)%1 or fly and not e.body and (a.time-.3)%1<(slow-.3)%1
 
   -- Follow the rules up to the blow. After the blow the movement runs on by itself.
-  local left,at,up,cut,rest,cast=action(e)
+  local left,at,up,cut,rest,cast,own=action(e,look)
   if left then
     if not a.live or at~=a.at or at-left<(a.t or 0) then
+      a.ahead=at-left>RISE+.1
       -- A body plan with many heads counts the blows to change the head, and strikes at the place of its target.
       -- A head that is still on its way back strikes again.
       local q=e.target
@@ -301,6 +305,10 @@ function M.update(e,look,now,detail)
       a.form=e.swingT and e.swingAt>0 and e.form or 1
     end
     a.t,a.at,a.up,a.cut,a.rest,a.cast,a.live=at-left,at,up,cut,rest,cast or false,true
+    -- A body plan gives a blow to its movement by the weight of the movement, and it shows the other part as the normal blow.
+    -- So the rise of the blow waits until the movement has half of its weight. Without this, the normal blow shows for a moment.
+    -- A blow that starts in the middle of its rise, such as the fall of a raised hand, does not wait.
+    if not own or a.ahead then a.late=0 elseif a.act~=own or a.k<.49 then a.late=min(a.t,(at-cut)*.6) end
   elseif a.t then
     a.t=a.t+dt
     if a.live then
@@ -308,13 +316,14 @@ function M.update(e,look,now,detail)
       if a.t>=a.at-.004 then a.t=max(a.t,a.at) else a.t=nil end
       a.live=false
     end
-    if a.t and a.t>a.at+HOLD+SWEEP+a.rest then a.t=nil end
+    if a.t and a.t>a.at+HOLD+SWEEP+a.rest then a.t,a.wind,a.hit,a.follow=nil,0,0,0 end
   end
   local roll=hero and e.rollT and (e.roll or 0)>0 and 1-e.roll/e.rollT or 0
   if a.t and not (e.body or roll>0) then
     -- The part that strikes stays the same until the next blow, also when the body changes. It waits for the end of the last blow.
     if a.aims and a.t-a.from>=a.fade then a.aims,a.striker,a.before=false,e.which or 0,e.extra or 0 end
     local w,h,f=blow(a.t,a.at,a.up,a.cut,a.rest)
+    if a.late>0 and a.t<a.at-a.cut then w=(a.t-a.late)/(min(a.at-a.cut,max(a.up,a.late+.12))-a.late) w=w<1 and w*w*(3-2*w) or 1 end
     local s=a.cast and 1 or 0
     local k=a.t-a.from<a.fade and 1-(a.t-a.from)/a.fade or 0
     k=k*k*(3-2*k)

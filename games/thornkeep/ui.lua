@@ -335,9 +335,8 @@ function U.craftList(station)
   return l
 end
 local function goalLines()
-  local h=G.hero
-  local n=0 for i=1,5 do if h.seals[i] then n=n+1 end end
-  if h.story==1 then return 'Speak with the Warden in the hall of Rowanmere.' elseif h.story==2 then return n>=5 and 'Return to the Warden with the five seals.' or 'Recover the seals from the five lords. You hold '..n..' of 5.' elseif h.story==3 then return 'Enter Thornkeep in the Blight and end the Hollow King.' end
+  local h,n=G.hero,G.seals()
+  if h.story==1 then return 'Speak with the Warden in the hall of Rowanmere.' elseif h.story==2 then return n>=5 and 'Return to the Warden with the five seals.' or 'Recover the seals from the five lords. You hold '..n..' of 5.' elseif h.story==3 then return 'Enter Thornkeep in the Blight and end the Hollow King. He holds the sixth seal.' end
   return 'The realm is free. Walk where you like.'
 end
 -- One row in the journal for each boss that the hero knows, the weakest first.
@@ -415,7 +414,7 @@ make.menu=function(tab)
     end
     if r.recipe then local l=partLines(r.recipe,'iron') l[#l+1]={'Made at: '..X.stations[r.recipe.station],dim} return l end
     if r.quest then local q=r.quest local l={{q.title,white},{q.text},{'Pays '..q.gold..' gold',gold}} if M.ready(q) then l[#l+1]={'Return to the board in '..P.towns[q.town].name..'.',green} elseif q.toTown then l[#l+1]={'Go to '..P.towns[q.toTown].name..'.'} end return l end
-    if r.goal then local l={{goalLines(),white}} for i,b in ipairs(X.lords) do l[#l+1]={(h.seals[i] and '* ' or '- ')..b.seal..(h.named and h.named[b.weapon] and ' and '..X.items[b.weapon].name or ''),h.seals[i] and green or dim} end if #M.owed()+#M.gifts()>0 then l[#l+1]={'The Warden holds a treasure for you.',gold} end return l end
+    if r.goal then local l={{goalLines(),white},{'Five seals open Thornkeep:',dim}} for i,b in ipairs(X.lords) do if i==6 then l[#l+1]={'The Hollow King '..(h.seals[6] and 'held' or 'holds')..' the sixth:',dim} end l[#l+1]={(h.seals[i] and '* ' or '- ')..b.seal..(h.named and h.named[b.weapon] and ' and '..X.items[b.weapon].name or ''),h.seals[i] and green or dim} end if #M.owed()>0 then l[#l+1]={'The Warden holds a treasure for you.',gold} end return l end
     if r.rumour then local l={} local day=floor(G.clock/G.DAY) for i=0,3 do l[#l+1]={X.rumours[(day*3+i)%#X.rumours+1]} end return l end
     if r.foe then return foeLines(r.foe) end
     if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills..(h.champions>0 and ', champions '..h.champions or '')},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
@@ -708,8 +707,7 @@ function U.giftText(l)
   }
 end
 make.story=function(m)
-  local h=G.hero
-  local n=0 for i=1,5 do if h.seals[i] then n=n+1 end end
+  local h,n=G.hero,G.seals()
   h.paid=h.paid or 0
   if h.story==1 then return make.say{who=m.name,text=X.story[1],done=function() h.story=2 h.gold=h.gold+100 G.give('heal_potion',3) G.say('The Warden gives you 100 gold and 3 red potions.',gold) G.sound('rank') end} end
   -- The treasures come first, and the next talk continues the story.
@@ -788,7 +786,7 @@ make.ending=function()
     g.setColor(.03,.02,.06,.86) g.rectangle('fill',0,0,U.w,U.h)
     local cy=U.h/2
     g.push() g.scale(2) text('THE THORNS WITHER',U.w/4,(cy-70)/2,gold,'c') g.pop()
-    for i,s in ipairs({'The Hollow King is gone and the six seals are whole.','The briar lets go of Thornkeep, one stem at a time.','In Rowanmere they ring the bell until the rope breaks.','They call you Thornbreaker, '..h.name..'.','The realm stays open. Go where you like.'}) do text(s,U.w/2,cy-34+i*14,'f0e8f8','c',min(1,max(0,t*1.2-i*.5))) end
+    for i,s in ipairs({'The Hollow King is gone, and the last of the six seals is free.','The briar lets go of Thornkeep, one stem at a time.','In Rowanmere they ring the bell until the rope breaks.','They call you Thornbreaker, '..h.name..'.','The realm stays open. Go where you like.'}) do text(s,U.w/2,cy-34+i*14,'f0e8f8','c',min(1,max(0,t*1.2-i*.5))) end
     if t>1.5 then hint('a','Continue',U.w/2-30,cy+62) end
   end}
 end
@@ -910,7 +908,7 @@ function U.goals()
     end
     if x then l[#l+1]={x=x,y=y,name=name,c=c} end
   end
-  local n=0 for i=1,5 do if h.seals[i] then n=n+1 end end
+  local n=G.seals()
   local hall=P.towns[1].hall
   if h.story==1 or h.story==2 and n>=5 or #M.owed()+#M.gifts()>0 then add(hall[1],hall[2],'The Warden',gold) end
   if (h.story==2 and n<5 or h.story>2) and not h.won then for _,d in ipairs(P.dungeons) do if d.seal and not h.seals[d.seal] and (h.story==3 or d.seal<6) then add(d.ex,d.ey,d.name,gold) end end end
@@ -921,6 +919,21 @@ function U.goals()
   if h.dig then local q=P.digs[h.dig.dig] add(q[1],q[2],'Treasure',red) end
   for _,b in ipairs(G.bodies) do if b.hero then add(b.x,b.y,'Your remains',violet) end end
   return l
+end
+-- A skull of 7 by 7 pixels with a dark edge.
+local skull
+local function sign(x,y,c)
+  if not skull then
+    local rows={'.#####.','#######','#..#..#','#..#..#','###.###','.#####.','.#.#.#.'}
+    local function on(i,j) return j>0 and j<8 and rows[j]:sub(i,i)=='#' end
+    local data=love.image.newImageData(9,9)
+    for j=0,8 do for i=0,8 do
+      if on(i,j) then data:setPixel(i,j,1,1,1,1)
+      elseif on(i-1,j) or on(i+1,j) or on(i,j-1) or on(i,j+1) then data:setPixel(i,j,.04,.02,.07,1) end
+    end end
+    skull=g.newImage(data) skull:setFilter('nearest','nearest') data:release()
+  end
+  color(c) g.draw(skull,floor(x)-4,floor(y)-4)
 end
 local function marker(x,y,c,s) g.setColor(.04,.02,.07,1) g.rectangle('fill',x-s-1,y-s-1,s*2+2,s*2+2) color(c) g.rectangle('fill',x-s,y-s,s*2,s*2) end
 -- Write the name of a place beside its mark on the realm map. A name that covers another one moves above, below or beside the mark.
@@ -955,6 +968,7 @@ make.map=function()
   local cx,cy
   if under then local _,sx,sy=levelMap() cx,cy=(h.x-sx)-(h.y-sy)+SLOT,((h.x-sx)+(h.y-sy))/2 else cx,cy=(h.x-h.y)/2+MX,(h.x+h.y)/4 end
   local cave=World.level(h.x,h.y)
+  local lairs=under and {} or M.lairs()
   local title=fit(under and G.where..(cave and #cave.levels>1 and ', level '..G.level..' of '..#cave.levels or '') or 'The realm of Thornkeep',U.w-90)
   return {press=function(b)
       if b=='x' or b=='y' then if under then zoom=zoom==2 and 3 or 2 else zoom=zoom==1 and 2 or zoom==2 and .5 or 1 end G.sound('move')
@@ -990,20 +1004,32 @@ make.map=function()
         end end
         for _,q in ipairs(G.houses) do local x,y=at(q.x+3,q.y+3) marker(x,y,ice,1) end
         for _,q in ipairs(goals) do local x,y=at(q.x,q.y) marker(x,y,q.c,2) end
+        -- The skull is red while the owner is at home, and grey while he is away. A lair that is a goal keeps the colour of the goal.
+        for _,q in ipairs(lairs) do
+          local x,y=at(q.x,q.y)
+          local c=q.news and 'a79bb8' or 'ff6a5a'
+          for _,o in ipairs(goals) do if o.x==q.x and o.y==q.y then c=o.c end end
+          sign(x,y,c)
+        end
         -- No name covers the hero.
         local hx,hy=at(h.x,h.y)
         names.n,names.s[0],names.x[0],names.y[0],names.w[0]=1,'',hx,hy-5,4
-        if zoom==2 then for _,q in ipairs(goals) do local x,y=at(q.x,q.y) label(q.name,x,y,q.c,4) end end
+        if zoom==2 then for _,q in ipairs(goals) do local x,y=at(q.x,q.y) label(q.name,x,y,q.c,5) end end
         for i,t in ipairs(P.towns) do local x,y=at(t.x,t.y) if h.towns[i] or zoom>.5 and not t.hidden then label(h.towns[i] and t.name or '?',x,y,h.towns[i] and white or dim,-5) end end
         if zoom>.5 then
           for _,q in ipairs(G.houses) do local x,y=at(q.x+3,q.y+3) label('Home',x,y,ice,4) end
-          for i,d in ipairs(P.dungeons) do if d.ey<LAND and known(i,d) then local x,y=at(d.ex,d.ey) label(d.name,x,y,'ffb0b8',4) end end
+          for i,d in ipairs(P.dungeons) do if d.ey<LAND and known(i,d) then local x,y=at(d.ex,d.ey) label(d.name,x,y,'ffb0b8',5) end end
         end
+        -- The view from near also names the owner of a lair.
+        if zoom>=1 then for _,q in ipairs(lairs) do
+          local x,y=at(q.x,q.y)
+          if zoom==2 then label(q.news and q.name..', '..q.news or q.name,x,y,q.news and dim or red,14) elseif q.left and q.news then label(q.news,x,y,dim,14) end
+        end end
         if floor(love.timer.getTime()*3)%2==0 then marker(hx,hy,white,2) end
       end
       g.setColor(.05,.03,.08,.82) g.rectangle('fill',0,0,U.w,14) g.rectangle('fill',0,U.h-15,U.w,15)
       text(title,6,3,gold) text('Day '..M.day()..', '..M.clock(),U.w-6,3,'d8cce4','r')
-      hint('b','Close',hint('x','Zoom',6,U.h-13),U.h-13) text(under and 'Gold: ways  Blue: chests' or 'White: you  Gold: story  Green: jobs',U.w-6,U.h-12,dim,'r')
+      hint('b','Close',hint('x','Zoom',6,U.h-13),U.h-13) text(under and 'Gold: ways  Blue: chests' or 'White: you  Gold: story  Green: jobs  Skull: lair',U.w-6,U.h-12,dim,'r')
     end}
 end
 

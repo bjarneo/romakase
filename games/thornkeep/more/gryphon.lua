@@ -329,7 +329,7 @@ function P.models(M,kit)
   -- A blow without a moment in the rules takes its time from the progress.
   local function swing(p)
     local w,h,f=p.wind,p.hit,p.follow
-    if w+h+f>0 then return w,h,f end
+    if w+h+f>0 or (p.at or 1)<1 then return w,h,f end
     local u=p.u or 0
     local a,b,c=ease(0,.25,u),ease(.42,.5,u),ease(.56,.66,u)
     return a*(1-b),b*(1-c),c*(1-ease(.68,1,u))

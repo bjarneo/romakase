@@ -58,7 +58,9 @@ for _,r in ipairs({{'stone','Stone','stone',1,1},{'copper_ore','Copper Ore','cop
 -- The skill Mining that a miner needs for an ore. Without it, a miner breaks only stone and copper.
 for id,n in pairs{iron_ore=10,silver_ore=40,ember_ore=60,frost_ore=60} do I[id].mining=n end
 X.lords={{id='the_stag',name='The Stag',seal='Seal of Antler'},{id='cinder_maul',name='Cinder Maul',seal='Seal of Slag'},{id='widow_wind',name='Widow Wind',seal='Seal of Silk'},{id='white_pike',name='The White Pike',seal='Seal of Rime'},{id='ember_fang',name='Ember Fang',seal='Seal of Flame'},{id='hollow_king',name='The Hollow King',seal='Seal of Thorns'}}
-for i,l in ipairs(X.lords) do add('seal_'..i,l.seal,'seal_'..i,'key',0,.1,{text='One of the six stolen seals.'}) end
+-- Six seals bound the briar around Thornkeep. The five lords hold one each, and these five open its door. The Hollow King holds the sixth.
+-- Each text follows this rule. G.seals counts the five.
+for i,l in ipairs(X.lords) do add('seal_'..i,l.seal,'seal_'..i,'key',0,.1,{text=i<6 and 'One of the five seals that open Thornkeep.' or 'The sixth seal. The Hollow King kept it himself.'}) end
 -- Metals change a forged item. Damage, armour, value.
 X.metals={{id='copper',name='Copper',dmg=.92,ar=.9,value=.8,skill=0,tint={255,190,150}},{id='iron',name='',dmg=1,ar=1,value=1,skill=10},{id='silver',name='Silver',dmg=1.08,ar=1.08,value=1.9,skill=45,holy=1.5,tint={225,238,255}},{id='ember',name='Ember',dmg=1.22,ar=1.16,value=3,skill=68,fire=5,tint={255,150,90}},{id='frost',name='Frost',dmg=1.22,ar=1.22,value=3,skill=68,cold=5,tint={150,225,255}}}
 X.metal={} for i,m in ipairs(X.metals) do m.n=i X.metal[m.id]=m end
@@ -158,6 +160,8 @@ X.circleSkill={0,25,48,70}
 --   boss    {days=3,title='...',name='...',lair=true}: a bar, a good item and a saved time of the return. The days count the time of play.
 --           name replaces the name of the kind. With lair, only the creature in the lair of a cave is the boss.
 --   phases  {.66,.33}: marks on the bar. m.phase starts at 1 and rises at each mark, and G.on('phase',fn) tells it.
+--           The deeds of a phase have the fields phase, till and opens, see blows.lua. words={[2]='...'} is the line of a lord or a boss
+--           at the start of phase 2, and looks={[2]='...'} is its look from then on, a name in cast.lua.
 --   title   The line below the name of a lord in the bar.
 local C={}
 X.creatures=C
@@ -172,13 +176,13 @@ mob('spider','Giant Spider',36,4,9,1,3.4,1,1.4,7,5,'foe',{poison=3,drops={{'silk
 mob('bandit','Bandit',48,5,11,3,3.5,1,1.4,7,28,'foe',{folk=true,drops={{'bandage',1,4,.5},{'lockpick',1,3,.3}},gear=.14,xp=14}) mob('brigand','Brigand',42,6,12,2,3,1.7,7,8,28,'foe',{folk=true,shot='arrow',drops={{'arrow',5,15}},gear=.14,xp=15})
 mob('orc','Orc',54,6,13,4,3.2,1.15,1.6,7,20,'foe',{gear=.12,drops={{'meat',1,1,.3}},xp=16}) mob('orc_archer','Orc Archer',42,5,11,2,3,1.6,7,8,22,'foe',{shot='arrow',drops={{'arrow',6,18}},gear=.1,xp=17}) mob('orc_shaman','Orc Shaman',50,9,17,2,2.8,2.1,6.5,8,38,'foe',{shot='bolt_venom',drops={{'redcap',2,5},{'bonedust',1,3}},gear=.18,xp=24})
 mob('ogre','Ogre',130,13,25,6,2.5,1.7,1.9,6,55,'foe',{size=3,gear=.16,drops={{'trophy',1,1,.1}},xp=36}) mob('ettin','Ettin',180,15,29,8,2.6,1.6,2,6,80,'foe',{size=4,gear=.2,drops={{'trophy',1,1,.15}},xp=50}) mob('troll','Troll',140,11,22,6,3.2,1.2,1.8,7,60,'foe',{size=3,regen=5,gear=.18,drops={{'trophy',1,1,.12}},xp=42})
-mob('skeleton','Skeleton',44,5,12,3,2.9,1.1,1.6,7,14,'foe',{dead=true,gear=.1,drops={{'bonedust',1,3}},xp=13}) mob('skeleton_archer','Bone Archer',38,6,12,2,2.7,1.6,7,8,16,'foe',{dead=true,shot='arrow',gear=.1,drops={{'bonedust',1,3},{'arrow',5,12}},xp=15}) mob('drowned','Drowned',62,6,13,1,1.9,1.4,1.5,6,12,'foe',{dead=true,poison=1,gear=.08,drops={{'bonedust',1,2}},xp=15}) mob('wraith','Wraith',66,9,17,2,3.4,1.2,1.5,8,30,'foe',{dead=true,ghost=true,leech=.5,gear=.16,drops={{'moonbell',1,4}},xp=26}) mob('lich','Lich',160,16,28,6,2.5,1.9,7.5,9,140,'foe',{dead=true,shot='bolt_frost',gear=.5,drops={{'bonedust',4,8},{'sapphire',1,1,.3}},xp=75})
+mob('skeleton','Skeleton',44,5,12,3,2.9,1.1,1.6,7,14,'foe',{dead=true,gear=.1,drops={{'bonedust',1,3}},xp=13}) mob('skeleton_archer','Bone Archer',38,6,12,2,2.7,1.6,7,8,16,'foe',{dead=true,shot='arrow',gear=.1,drops={{'bonedust',1,3},{'arrow',5,12}},xp=15}) mob('drowned','Drowned',62,6,13,1,1.9,1.4,1.5,6,12,'foe',{dead=true,sheds={'slime',0x5f7f6c},poison=1,gear=.08,drops={{'bonedust',1,2}},xp=15}) mob('wraith','Wraith',66,9,17,2,3.4,1.2,1.5,8,30,'foe',{dead=true,ghost=true,leech=.5,gear=.16,drops={{'moonbell',1,4}},xp=26}) mob('lich','Lich',160,16,28,6,2.5,1.9,7.5,9,140,'foe',{dead=true,shot='bolt_frost',gear=.5,drops={{'bonedust',4,8},{'sapphire',1,1,.3}},xp=75})
 mob('golem','Stone Golem',150,14,24,14,2.1,1.7,1.7,6,0,'foe',{size=3,stone=true,drops={{'iron_ore',2,6},{'silver_ore',1,3,.5},{'emerald',1,1,.12}},xp=40}) mob('ice_golem','Ice Golem',170,14,25,13,2.1,1.7,1.7,6,0,'foe',{size=3,cold=4,stone=true,drops={{'frost_ore',2,5},{'sapphire',1,1,.12}},xp=46}) mob('ember_golem','Ember Golem',180,16,28,13,2.2,1.6,1.7,6,0,'foe',{size=3,fire=5,stone=true,drops={{'ember_ore',2,5},{'ruby',1,1,.12}},xp=50})
 mob('treant','Treant',150,12,22,9,1.9,1.6,1.9,5,0,'foe',{size=3,drops={{'log',4,9},{'redcap',1,4}},xp=36}) mob('blight','Blightwood',190,15,27,10,2.1,1.5,1.9,6,0,'foe',{size=3,poison=3,drops={{'log',3,6},{'moonbell',2,5}},xp=48}) mob('wisp','Wisp',40,8,14,0,3.8,1.7,6,6,0,'calm',{shot='bolt_star',fly=6,light={150,225,255,60},drops={{'moonbell',2,4}},xp=16})
-mob('imp','Imp',46,7,13,2,3.7,1.5,6,8,20,'foe',{shot='bolt_fire',fire=2,drops={{'emberbloom',1,3}},gear=.08,xp=22}) mob('gargoyle','Gargoyle',120,12,22,12,3.3,1.2,1.7,7,48,'foe',{size=3,stone=true,gear=.2,drops={{'silver_ore',1,4}},xp=44}) mob('harpy','Harpy',52,6,12,1,3.8,1.2,1.5,8,32,'foe',{fly=8,gear=.12,drops={{'feather',10,25}},xp=24}) mob('daemon','Daemon',280,20,36,14,3.4,1.4,2,8,180,'foe',{size=4,fire=8,gear=.55,drops={{'ruby',1,1,.4}},xp=120})
+mob('imp','Imp',46,7,13,2,3.7,1.5,6,8,20,'foe',{shot='bolt_fire',fire=2,drops={{'emberbloom',1,3}},gear=.08,xp=22}) mob('gargoyle','Gargoyle',120,12,22,12,3.3,1.2,1.7,7,48,'foe',{size=3,stone=true,gear=.2,drops={{'silver_ore',1,4}},xp=44}) mob('harpy','Harpy',52,6,12,1,3.8,1.2,1.5,8,32,'foe',{fly=8,sheds={'feather',0xb08a5e},gear=.12,drops={{'feather',10,25}},xp=24}) mob('daemon','Daemon',280,20,36,14,3.4,1.4,2,8,180,'foe',{size=4,fire=8,gear=.55,drops={{'ruby',1,1,.4}},xp=120})
 mob('drake','Drake',190,15,27,12,3.3,1.4,2,8,90,'foe',{size=4,body=.45,fire=4,tame=84,gear=.3,drops={{'scale',2,5},{'meat',3,5}},xp=75}) mob('frost_drake','Frost Drake',200,15,28,12,3.3,1.4,2,8,95,'foe',{size=4,body=.45,cold=4,tame=88,gear=.3,drops={{'scale',2,5}},xp=80}) mob('dragon','Dragon',620,28,48,20,3.5,1.5,2.5,10,700,'foe',{size=5,body=.8,fire=10,gear=1,gifts=3,drops={{'scale',8,14},{'ruby',1,3},{'emerald',1,2}},boss={days=3,name='Old Hraun',title='Terror of Sunder Isle',lair=true},xp=400}) mob('sea_serpent','Sea Serpent',150,14,26,8,3.4,1.5,2.4,9,60,'foe',{size=4,swim=true,gear=.25,drops={{'scale',1,3},{'pearl',1,1,.35},{'treasure_map',1,1,.3}},xp=55})
 -- The lords.
-mob('the_stag','The Stag',420,15,27,8,3.5,1.3,2.4,9,260,'foe',{lord=1,title='Lord of Stag Hollow',size=4,gear=1,gifts=2,xp=220}) mob('cinder_maul','Cinder Maul',560,20,36,14,2.9,1.6,2.2,9,360,'foe',{lord=2,title='Smith of the Maul Deeps',size=4,fire=5,gear=1,gifts=2,xp=280}) mob('widow_wind','Widow Wind',520,17,30,8,3.6,1.5,6.5,10,380,'foe',{lord=3,title='Weaver of Widow Mire',size=4,ghost=true,shot='web_shot',poison=4,leech=.4,gear=1,gifts=2,xp=320}) mob('white_pike','The White Pike',680,22,38,17,3.4,1.2,2.8,10,460,'foe',{lord=4,title='Warden of the Rime Vault',size=4,cold=8,dead=true,gear=1,gifts=2,xp=380}) mob('ember_fang','Ember Fang',880,28,46,18,3.4,1.5,2.6,10,620,'foe',{lord=5,title='Flame of the Ember Stair',size=5,body=.8,fire=12,gear=1,gifts=3,drops={{'scale',10,16}},xp=480}) mob('hollow_king','The Hollow King',1250,30,52,22,3.6,1.2,2.4,12,1500,'foe',{lord=6,title='Lord of Thornkeep',size=5,dead=true,leech=.25,gear=1,gifts=4,xp=900})
+mob('the_stag','The Stag',420,15,27,8,3.5,1.3,2.4,9,260,'foe',{lord=1,title='Lord of Stag Hollow',size=4,sheds='wood',gear=1,gifts=2,xp=220}) mob('cinder_maul','Cinder Maul',560,20,36,14,2.9,1.6,2.2,9,360,'foe',{lord=2,title='Smith of the Maul Deeps',size=4,fire=5,gear=1,gifts=2,xp=280}) mob('widow_wind','Widow Wind',520,17,30,8,3.6,1.5,6.5,10,380,'foe',{lord=3,title='Weaver of Widow Mire',size=4,ghost=true,shot='web_shot',poison=4,leech=.4,gear=1,gifts=2,xp=320}) mob('white_pike','The White Pike',680,22,38,17,3.4,1.2,2.8,10,460,'foe',{lord=4,title='Warden of the Rime Vault',size=4,cold=8,dead=true,gear=1,gifts=2,xp=380}) mob('ember_fang','Ember Fang',880,28,46,18,3.4,1.5,2.6,10,620,'foe',{lord=5,title='Flame of the Ember Stair',size=5,body=.8,fire=12,gear=1,gifts=3,drops={{'scale',10,16}},xp=480}) mob('hollow_king','The Hollow King',1250,30,52,22,3.6,1.2,2.4,12,1500,'foe',{lord=6,title='Lord of Thornkeep',size=5,dead=true,sheds='shade',leech=.25,gear=1,gifts=4,xp=900})
 -- Deeds --------------------------------------------------------------------
 -- The blows that a creature shows first. blows.lua explains the fields of a row.
 -- A creature of size 3 or more has a heavy deed. It rests after that blow, and the hero can hit it then.
@@ -299,38 +303,53 @@ deeds('drake',{id='breath',act='breath',mouth={1.6,6},form='cone',r=5.5,half=.42
 deeds('frost_drake',{id='breath',act='breath',mouth={1.6,6},form='cone',r=5.5,half=.42,kind='frost',time=1.3,rest=1,wait=7,near=1.3,far=6,dmg=2.5,sound='breath'},
   {id='tail',act='sweep',form='circle',r=2.6,time=.95,rest=.9,wait=6,far=2.7,dmg=1.9,push=1.6,throw=true},
   {id='rime',act='stomp',form='ring',r=3.8,r0=1.5,kind='frost',time=1.1,rest=.7,wait=9,far=4,dmg=1.7})
-deeds('dragon',{id='breath',act='breath',mouth={2.1,9},form='cone',r=8,half=.4,kind='fire',time=1.7,rest=1.3,wait=7,near=2,far=9,dmg=3,sound='breath'},
-  {id='tail',act='sweep',form='circle',r=3.8,time=1.15,rest=1.1,wait=6,far=3.8,dmg=2.3,push=2,throw=true},
+-- Each side of a dragon has a danger of its own: the breath and the claws in front, the wings at both sides and the tail behind.
+-- It leaps in the first phase. In the second one it flies and falls on its mark. In the last one fire rains from the sky.
+deeds('dragon',{id='breath',act='breath',till=2,mouth={2.1,9},form='cone',r=8,half=.4,kind='fire',time=1.7,rest=1.3,wait=7,near=2,far=9,dmg=3,sound='breath'},
+  {id='tail',act='sweep',form='cone',turn=math.pi,r=4.2,half=1,time=1.35,rest=1,wait=5,far=4.2,dmg=2.3,push=2,throw=true},
+  {id='wings',act='wing',form='cone',turn=math.pi/2,n=2,r=4,half=.6,time=1.2,rest=.8,wait=6,far=4,dmg=1.2,push=2.6,throw=true},
   {id='claw',act='heavy',form='circle',from='ahead',r=2.1,time=1.45,rest=1,wait=5,far=4,dmg=3,push=1.4,throw=true},
-  {id='crash',act='leap',form='circle',from='target',track=true,r=3,kind='slam',leap=90,time=1.9,rest=1.4,wait=12,near=1.5,far=10,dmg=3,push=2,throw=true,sound='growl'},
-  {id='rain',act='roar',form='circle',n=7,spread=3.3,each=.17,r=1.5,kind='fire',time=1.1,rest=.9,wait=13,below=.55,near=1,far=10,dmg=1.9,sound='growl'})
+  {id='crash',act='leap',till=1,form='circle',from='target',track=true,r=3,kind='slam',leap=90,time=1.9,rest=1.4,wait=12,near=1.5,far=10,dmg=3,push=2,throw=true,sound='growl'},
+  {id='gale',act='wing',phase=2,opens=2,form='circle',r=3.6,time=1.1,rest=.6,wait=14,far=3.4,share=.5,dmg=.8,push=3,throw=true,shape=false,life=.8,sound='growl'},
+  {id='stoop',act='dive',phase=2,till=2,opens=2,fly=48,aloft=2.3,form='circle',from='target',track=true,r=3.2,time=1.9,rest=2,wait=14,far=12,dmg=3.2,push=2,throw=true,after='pant'},
+  {id='inferno',act='breath',phase=3,mouth={2.1,9},form='cone',r=8.8,half=.58,kind='fire',time=1.95,rest=1.5,wait=7,near=2,far=9.5,dmg=3.2,sound='breath'},
+  {id='rain',act='roar',phase=3,opens=3,form='circle',n=7,spread=3.3,each=.17,r=1.5,kind='fire',time=1.1,rest=.9,wait=12,near=1,far=10,dmg=1.9,sound='growl'},
+  {id='firefall',act='dive',phase=3,opens=3,fly=48,aloft=2.9,burn={each=.34,r=1.35,time=1.05,dmg=1.5,kind='fire',cast='bolt_fire'},form='circle',from='target',track=true,r=3.2,kind='fire',time=1.9,rest=2.2,wait=15,far=12,dmg=3.4,push=2,throw=true,after='pant'})
 deeds('sea_serpent',{id='surge',act='dive',form='line',r=7,half=.8,kind='water',time=1,rest=1,wait=7,near=1.5,far=7,dmg=1.9,push=2},
   {id='spout',act='spit',form='circle',from='target',r=1.7,kind='water',cast='bolt_frost',time=1,rest=.5,wait=6,near=2,far=9,dmg=1.2})
 -- The lords.
 deeds('the_stag',{id='briar',act='stomp',form='cone',r=6.5,half=.42,kind='thorns',time=1.45,rest=1,wait=6,near=1.5,far=7.5,dmg=2.7,sound='breath'},
   {id='charge',act='charge',form='line',r=10,half=.9,charge=14,time=1.05,rest=1.2,wait=8,near=3,far=10,dmg=3,push=2,throw=true,sound='growl'},
-  {id='ring',act='roar',form='ring',r=4.5,r0=1.7,kind='thorns',time=1.2,rest=.9,wait=9,below=.7,far=4.5,dmg=2.3,sound='growl'},
+  {id='ring',act='roar',phase=2,opens=2,form='ring',r=4.5,r0=1.7,kind='thorns',time=1.2,rest=.9,wait=9,far=4.5,dmg=2.3,sound='growl'},
   {id='call',act='roar',call='treant',time=.9,rest=.6,wait=14,far=12,words=shout,sound='growl'})
 deeds('cinder_maul',{id='slam',act='heavy',form='circle',r=3.1,time=1.1,rest=1.3,wait=6,far=3.2,dmg=2.4,push=1.7,throw=true,sound='growl'},
   {id='sweep',act='sweep',form='cone',r=3.6,half=1.1,kind='fire',time=1.4,rest=.9,wait=6,far=3.4,cut=1,dmg=1.9,push=1.4},
-  {id='cinders',act='stomp',form='circle',n=7,spread=3.1,each=.16,r=1.4,kind='fire',time=1,rest=1,wait=9,below=.75,near=1,far=9,dmg=1.6},
+  {id='cinders',act='stomp',phase=2,opens=2,form='circle',n=7,spread=3.1,each=.16,r=1.4,kind='fire',time=1,rest=1,wait=9,near=1,far=9,dmg=1.6},
   {id='call',act='roar',call='orc',away=7,time=.9,rest=.6,wait=14,far=12,words=shout,sound='growl'})
 deeds('widow_wind',{id='web',act='web',form='cone',r=6,half=.5,kind='silk',time=1.5,rest=.8,wait=7,near=1.5,far=6.5,dmg=.5,hit={root=1.5}},
-  {id='wail',act='roar',form='ring',r=4.6,r0=1.6,kind='shadow',time=1.2,rest=1,wait=7,far=4.8,dmg=2.2,sound='growl'},
+  {id='wail',act='roar',opens=2,form='ring',r=4.6,r0=1.6,kind='shadow',time=1.2,rest=1,wait=7,far=4.8,dmg=2.2,sound='growl'},
   {id='drift',act='fade',form='circle',from='target',track=true,r=2,kind='shadow',leap=0,fade=true,time=1.45,rest=1,wait=8,near=1,far=9,dmg=2.5},
-  {id='call',act='raise',call='spider',time=.9,rest=.6,wait=14,far=12,words=shout})
+  {id='call',act='raise',opens=2,call='spider',time=.9,rest=.6,wait=14,far=12,words=shout})
 deeds('white_pike',{id='pike',act='blow',form='line',r=8,half=.55,kind='frost',time=.95,rest=1.1,wait=5,near=1.5,far=8,dmg=3},
-  {id='rime',act='stomp',form='ring',r=4.6,r0=1.5,kind='frost',time=1.15,rest=1,wait=7,far=4.6,dmg=2.3},
+  {id='rime',act='stomp',opens=2,form='ring',r=4.6,r0=1.5,kind='frost',time=1.15,rest=1,wait=7,far=4.6,dmg=2.3},
   {id='breath',act='breath',mouth={.7,27},form='cone',r=6,half=.45,kind='frost',time=1.4,rest=1,wait=7,near=1.5,far=6.5,dmg=2.5,sound='breath'},
-  {id='call',act='raise',call='skeleton',time=.9,rest=.6,wait=14,far=12,words=shout})
+  {id='call',act='raise',opens=2,call='skeleton',time=.9,rest=.6,wait=14,far=12,words=shout})
 deeds('ember_fang',{id='breath',act='breath',mouth={2.1,9},form='cone',r=8.5,half=.42,kind='fire',time=1.8,rest=1.3,wait=6,near=2,far=9.5,dmg=2.8,sound='breath'},
   {id='tail',act='sweep',form='circle',r=3.8,time=1.15,rest=1.1,wait=6,far=3.8,dmg=2.3,push=2,throw=true},
-  {id='rain',act='roar',form='circle',n=7,spread=3.3,each=.16,r=1.5,kind='fire',time=1.1,rest=1,wait=11,below=.65,near=1,far=10,dmg=1.9,sound='growl'},
+  {id='rain',act='roar',phase=2,opens=2,form='circle',n=7,spread=3.3,each=.16,r=1.5,kind='fire',time=1.1,rest=1,wait=11,near=1,far=10,dmg=1.9,sound='growl'},
   {id='call',act='raise',call='imp',time=.9,rest=.6,wait=14,far=12,words=shout,sound='growl'})
-deeds('hollow_king',{id='briar',act='raise',form='cone',r=7,half=.45,kind='thorns',time=1.55,rest=1,wait=6,near=1.5,far=8,dmg=1.8,sound='breath'},
+deeds('hollow_king',{id='briar',act='raise',opens=3,form='cone',r=7,half=.45,kind='thorns',time=1.55,rest=1,wait=6,near=1.5,far=8,dmg=1.8,sound='breath'},
   {id='doom',act='heavy',form='circle',r=3.4,kind='shadow',time=1.2,rest=1.2,wait=6,far=3.5,dmg=2.4,push=1.6,throw=true,sound='growl'},
   {id='fan',act='cast',bolts={sprite='bolt_venom',n=5,spread=.22,dmg=.6,hit={poison=4}},time=.6,rest=.5,wait=5,near=2.5,far=10},
-  {id='call',act='raise',call='lich',n=1,time=1,rest=.8,wait=16,far=14,words=shout,sound='growl'})
+  {id='call',act='raise',opens=2,call='lich',n=1,time=1,rest=.8,wait=16,far=14,words=shout,sound='growl'})
+-- The phases of the lords and of Old Hraun. The marks on their bars show them, and the pauses between their deeds get shorter.
+C.the_stag.phases={.7,words={[2]='The Stag stamps. Briars close around you.'}}
+C.cinder_maul.phases={.75,words={[2]='Cinder Maul strikes the ground. Embers fall from the roof.'}}
+C.widow_wind.phases={.5,words={[2]='Widow Wind cries out for her brood.'}}
+C.white_pike.phases={.5,words={[2]='The White Pike calls the dead of the vault.'}}
+C.ember_fang.phases={.65,words={[2]='Ember Fang opens its wings. Fire falls from the roof.'}}
+C.hollow_king.phases={.66,.33,words={[2]='The Hollow King calls his court.',[3]='The crown of the Hollow King burns. His blows come faster now.'}}
+C.dragon.phases={.66,.33,looks={[3]='dragon_hot'},words={[2]='Old Hraun spreads his wings. No blade reaches him in the air.',[3]='The fire in the chest of Old Hraun burns white.'}}
 X.mounts={{id='horse',speed=1.55,name='Horse'},{id='wolf',speed=1.68,name='Dire Wolf'},{id='boar',speed=1.45,name='War Boar'},{id='nightmare',speed=1.85,name='Nightmare'}}
 -- Shops --------------------------------------------------------------------
 X.shops={
@@ -346,8 +365,8 @@ X.shops={
 -- Talk ---------------------------------------------------------------------
 X.talk={
   goods={'Look around.','Fresh bread today.','Need supplies for the road?'},
-  folk={'Keep to the road after dark.','The arches open again. My mother never believed it.','I heard singing in the Elder Weald. Nobody lives there.','Bandits wear hoods. So do honest folk in the rain.','A good hatchet feeds a family.','The Warden wants fighters. Have you seen her in the hall?','Six seals held the thorns back. Six thieves took them.','The bloom on the arch glows amber when a storm comes.','My cousin tamed a bear. My cousin has nine fingers.','Fish bite best where the river meets the sea.'},
-  crier={'Hear me! The Hollow King stirs in Thornkeep!','Work waits on the notice board!','The Warden of Rowanmere pays for the six seals!','Beware of raiders on the roads tonight!'},
+  folk={'Keep to the road after dark.','The arches open again. My mother never believed it.','I heard singing in the Elder Weald. Nobody lives there.','Bandits wear hoods. So do honest folk in the rain.','A good hatchet feeds a family.','The Warden wants fighters. Have you seen her in the hall?','Six seals held the thorns back. Five lords took them, and their king has the sixth.','The bloom on the arch glows amber when a storm comes.','My cousin tamed a bear. My cousin has nine fingers.','Fish bite best where the river meets the sea.'},
+  crier={'Hear me! The Hollow King stirs in Thornkeep!','Work waits on the notice board!','The Warden of Rowanmere pays for each seal of the five lords!','Beware of raiders on the roads tonight!'},
   guard={'Move along, and keep your blade sheathed.','No trouble in my town.','Orcs again last night. We held the gate.','If you see smoke on the road, run toward the town.'},
   noble={'The hall is cold since the king fell silent.','Do you know what a deed costs? Land is the only honest wealth.','The Warden sleeps less than the guards do.'},
   adventurer={'Watch my left side, friend.','I cleared a barrow once. Bring bandages.','Golems hate a hammer.','Skeletons fear silver. So do I, at these prices.','I will reach Sunder Isle one day.','A wolf with a ring of gold? Strike hard or run.'}
@@ -355,10 +374,10 @@ X.talk={
 X.rumours={'The Old Barrow lies west of Rowanmere. New fighters start there.','The Stag sleeps in a hollow in the Elder Weald.','Cinder Maul forges in the deeps above Copperholt.','Follow the ghost lamps in the Night Fen to find Widow Mire.','Bring fire to the Rime Vault. The White Pike hates it.','The Ember Stair goes down from the Ash Wall. Drink before you go.','Old Hraun keeps its cradle on Sunder Isle. You need a boat or a lucky arch.','At night an arch blooms wild. It may take you to an isle.','Silver bites the dead. Ember and frost bite everything.','A rider on a nightmare outruns every wolf.','A ring of silver or gold marks a champion. Step aside when the ring burns bright.','A great beast comes back to its lair three days after its fall.'}
 -- The first quest names stay the same as the lords and regions in the older game.
 X.story={
-  {'So you are the new blood. I am Isolde Thorne, Warden of Rowanmere.','Six seals bound the briar around Thornkeep. Six captains stole them.','Now the thorns spread, and the Hollow King wakes under his keep.','Bring me the first five seals. They open his door.'},
-  {'The seals call to each other. I can feel them from here.','The Stag, Cinder Maul, Widow Wind, the White Pike and Ember Fang hold them.','Your map shows each lair. Train, trade and choose your own order.'},
-  {'Five seals. I did not dare to hope for this.','The door of Thornkeep opens for you now. It stands in the Blight, to the west.','End him. Then come home.'},
-  {'The thorns loosen their grip. You did it.','The realm is yours to walk in peace, or in whatever trouble you prefer.','There is always work, and there is always a wilder road.'}
+  {'So you are the new blood. I am Isolde Thorne, Warden of Rowanmere.','Six seals bound the briar around Thornkeep. Five lords stole them, and they gave the sixth to the Hollow King.','Now the thorns spread, and he wakes under his keep.','Bring me the five seals of the lords. They open his door.'},
+  {'The seals call to each other. I can feel them from here.','The Stag, Cinder Maul, Widow Wind, the White Pike and Ember Fang hold one seal each.','Your map shows each lair. Train, trade and choose your own order.'},
+  {'Five seals. I did not dare to hope for this.','The door of Thornkeep opens for you now. It stands in the Blight, to the west.','End the Hollow King, and take the sixth seal from him. Then come home.'},
+  {'All six seals are back, and the thorns loosen their grip. You did it.','The realm is yours to walk in peace, or in whatever trouble you prefer.','There is always work, and there is always a wilder road.'}
 }
 -- The Warden gives an item for a number of seals of the first 5 lords. A row is {seals=2,id='warden_gauntlets',text={...}}, and text holds her words.
 -- The hero gets each gift once. An old save gets its gifts at the next talk.

@@ -1,7 +1,7 @@
 -- The simulation: hero, creatures, combat, magic, loot and travel. This module draws nothing.
 local ffi=require 'ffi'
 local D,X,World=require 'defs',require 'data',require 'world'
-local motion,Sky=require 'motion',require 'sky'
+local motion,Sky,Sheds=require 'motion',require 'sky',require 'sheds'
 local G={}
 local floor,min,max,abs,sqrt,sin,cos,atan2,pi=math.floor,math.min,math.max,math.abs,math.sqrt,math.sin,math.cos,math.atan2,math.pi
 local rnd=math.random
@@ -21,6 +21,7 @@ local function gap(a,b) return dist(a,b)-(a.edge or .26)-(b.edge or .26) end
 G.gap=gap
 local hero
 -- Moments of the game. A pack asks for a moment with G.on('kill',fn), and G.tell calls each function in order.
+-- The moment spawn also comes for a person of a town. Such a body has m.npc and no m.mob, and its m.def is a row of its own.
 local calls={}
 function G.on(name,fn) local l=calls[name] if not l then l={} calls[name]=l end l[#l+1]=fn end
 function G.tell(name,...) local l=calls[name] if l then for i=1,#l do l[i](...) end end end
@@ -37,18 +38,44 @@ function G.word(e,s,c)
 end
 local function speak(e,s) e.words,e.wordsT=s,3.6 end
 G.speak=speak
--- Particles use a fixed pool to avoid garbage.
+-- Particles use a fixed pool to avoid garbage. o.form gives a particle one of the forms in sheds.lua.
 local pool={}
+local function piece(x,y,z,r,g,b,power,o)
+  local list=G.particles
+  if #list>=220 then return end
+  local p=table.remove(pool) or {}
+  local a,q=rnd()*6.283,(.3+rnd()*.7)*power
+  p.x,p.y,p.z,p.vx,p.vy,p.vz=x,y,z,cos(a)*q,sin(a)*q,(o and o.up or 40)*(.4+rnd()*.8)
+  p.r,p.g,p.b,p.t,p.life,p.fall,p.form=r,g,b,0,(o and o.life or .5)*(.6+rnd()*.6),o and o.fall or 130,nil
+  if o and o.form then Sheds.shape(p,o,World.z(x,y)) else p.size=rnd(1,o and o.size or 2) end
+  list[#list+1]=p
+  return p
+end
 function G.burst(x,y,z,n,r,g,b,power,o)
+  for _=1,n do if not piece(x,y,z,r,g,b,power or 2,o) then return end end
+end
+-- Knock n pieces from a body. list holds the parts of its kind. A blow throws them away from its source.
+-- The pieces of a large body start at the edge that the blow meets. whole=true takes them from the whole body.
+local function shed(list,t,n,power,source,whole)
+  local wide,tall,size=t.wide or 0,t.tall or 0,t.def and t.def.size or 2
+  local x,y,z,dx,dy=t.x,t.y,t.z+(t.lift or 0)*.8+14+tall*.35,0,0
+  if source and source~=t then
+    dx,dy=t.x-source.x,t.y-source.y
+    local l=max(.1,sqrt(dx*dx+dy*dy))
+    dx,dy=dx/l,dy/l
+    x,y=x-dx*wide*.7,y-dy*wide*.7
+  end
   for _=1,n do
-    if #G.particles>=220 then return end
-    local p=table.remove(pool) or {}
-    local a,q=rnd()*6.283,(.3+rnd()*.7)*(power or 2)
-    p.x,p.y,p.z,p.vx,p.vy,p.vz=x,y,z,cos(a)*q,sin(a)*q,(o and o.up or 40)*(.4+rnd()*.8)
-    p.r,p.g,p.b,p.t,p.life,p.size,p.fall=r,g,b,0,(o and o.life or .5)*(.6+rnd()*.6),rnd(1,o and o.size or 2),o and o.fall or 130
-    G.particles[#G.particles+1]=p
+    local o,c=Sheds.pick(list)
+    local a,b,h=0,0,o.high or 0
+    if whole then a,b,h=(rnd()-.5)*(.5+wide*1.4),(rnd()-.5)*(.5+wide*1.4),(rnd()-.55)*(20+tall*.7) end
+    local p=piece(x+a,y+b,max(t.z+2,z+h),c[1],c[2],c[3],o.power*power,o)
+    if not p then return end
+    local k=o.power*power*(.35+rnd()*.5)
+    p.vx,p.vy,p.size=p.vx+dx*k,p.vy+dy*k,p.size*(1+.2*max(0,size-2))
   end
 end
+function G.shed(t,n,power,source,whole) shed(Sheds.parts(t),t,n,power or 1,source,whole) end
 -- A tree that breaks falls over in the direction dx,dy. The map already shows its stump. The tree lands after time and goes away after life.
 function G.topple(x,y,t,dx,dy)
   if not t.tall or #G.falls>=16 then return end
@@ -59,6 +86,7 @@ function G.topple(x,y,t,dx,dy)
   if abs(a)<.72 then a=((a>0 or a==0 and (floor(x)+floor(y))%2==0) and 1 or -1)*.72 end
   G.falls[#G.falls+1]={x=x,y=y,z=World.z(x,y),thing=t.id,a=a,b=clamp((dx+dy)/l*.354,-.3,.1),t=0,time=.8,life=2.6,topple=true}
 end
+local leaves,splinters=Sheds.part('leaf',3.4),Sheds.part('splinter',3.6)
 local function updateFalls(dt)
   for i=#G.falls,1,-1 do
     local f=G.falls[i]
@@ -66,7 +94,7 @@ local function updateFalls(dt)
     if f.t>=f.time and not f.down then
       -- Leaves and dust rise along the trunk when it lands.
       f.down=true
-      for k=1,3 do local s=f.a*k*22 G.burst(f.x+s/32,f.y-s/32,f.z+3,5,k==1 and 150 or 104,k==1 and 118 or 136,66,2,{up=36,life=.7}) end
+      for k=1,3 do local s=f.a*k*22 if k==1 then G.burst(f.x+s/32,f.y-s/32,f.z+3,5,150,118,66,2,{up=36,life=.7}) else G.burst(f.x+s/32,f.y-s/32,f.z+3,5,104,136,66,2,leaves) end end
       if dist(f,hero)<14 then G.shake=min(1,G.shake+.1) end
     end
     if f.t>f.life then table.remove(G.falls,i) end
@@ -396,10 +424,12 @@ function G.hangRope(cave,level)
     return true
   end end end end
 end
+-- The seals of the five lords that the hero holds. All five open Thornkeep.
+function G.seals() local n=0 for k=1,5 do if hero.seals[k] then n=n+1 end end return n end
 function G.enter(x,y)
   local w=ways[y*W+x]
   if not w then return end
-  if w.seal==6 and not hero.won then local n=0 for k=1,5 do if hero.seals[k] then n=n+1 end end if n<5 then G.say('Thorns hold the stair shut. You carry '..n..' of 5 seals.','ff6a7a') G.sound('deny') return end end
+  if w.seal==6 and not hero.won and G.seals()<5 then G.say('Thorns hold the stair shut. You hold '..G.seals()..' of the 5 seals that open it.','ff6a7a') G.sound('deny') return end
   if w.rope and not (hero.ropes or {})[w.rope.key] then
     if w.shaft then G.say('A deep shaft. No rope hangs here. Look for its lower end.','ff6a7a') G.sound('deny') return end
     local d=World.level(x,y)
@@ -457,8 +487,9 @@ function G.danger(x,y)
 end
 -- The scene replaces this function with one that returns a larger look.
 G.grow=function(look) return look end
--- The metal of a champion: the colour of its ring, the light on the ground and the colour of its name.
-local metals={silver={208,224,242,glow={150,172,205,44},hex='dbe6f6'},gold={255,204,92,glow={225,170,80,44},hex='ffd35e'}}
+-- The metal of a champion: the colour of its ring, the light on the ground, the deep tone inside the ring and the colour of its name.
+-- The deep tone keeps a silver ring clear on snow and a golden one on sand.
+local metals={silver={208,224,242,glow={150,172,205,44},deep={58,96,186},hex='dbe6f6'},gold={255,204,92,glow={225,170,80,44},deep={214,104,16},hex='ffd35e'}}
 local epithets={folk={'Ruthless','Grim','One-Eyed'},dead={'Restless','Cursed','Dread'},stone={'Ancient','Riven','Grim'},beast={'Scarred','Fierce','Grim','Dread'}}
 -- Make a creature a champion: larger, stronger, with a name, a ring and one more deed. A def of its own refers to the def of its kind.
 function G.crown(m,danger)
@@ -483,10 +514,10 @@ function G.crown(m,danger)
   G.tell('champion',m)
   return m
 end
--- One of 50 wild foes is a champion. Call it for each wild creature after G.spawn.
+-- One of 30 wild foes is a champion. Call it for each wild creature after G.spawn.
 function G.wild(m)
   local c=m.def
-  if rnd(50)>1 or c.side~='foe' and c.side~='hunter' or c.lord or c.boss or c.xp>=300 then return end
+  if rnd(30)>1 or c.side~='foe' and c.side~='hunter' or c.lord or c.boss or c.xp>=300 then return end
   local danger=G.danger(m.x,m.y)
   if danger>1 then G.crown(m,danger) end
 end
@@ -501,9 +532,10 @@ function G.person(p)
     local t=P.towns[p.town]
     face(m,t.x+.5,t.y+.5)
   end
-  -- The look of the Warden is a man, but she is a woman.
+  -- The Warden is a woman in each look.
   m.def.voice=p.voice or p.role=='warden' and 'woman' or nil
   G.mobs[#G.mobs+1]=m
+  G.tell('spawn',m)
   return m
 end
 -- Take a creature out of the realm. It did not die, so its place can have a new one.
@@ -521,6 +553,7 @@ local function gone(s)
   end
   return c.boss and (s.lord or not c.boss.lair) and not G.bossReady(s.k)
 end
+G.gone=gone
 -- Keep creatures and people only near the hero.
 function G.populate(first)
   local hx,hy=hero.x,hero.y
@@ -600,6 +633,19 @@ function G.voice(m,part,volume,now)
   if part=='call' then G.callT=G.time+.4 end
   return true
 end
+-- The family of the hero: a voice that the player chose, or the one that fits the hair. Long hair without a beard gives the high voice.
+function G.heroVoice(style) return ((style.voice or style.cut==2 and 2 or 1)==2) and 'hero_high' or 'hero_low' end
+-- A sound of the hero: blow, hurt, roll, fall or low. He makes at most one in a second, so a long fight stays quiet. Only his death
+-- does not wait, and it breaks off the last sound. share is the part of the times in which he makes the sound.
+function G.cry(part,share)
+  if hero.shade or part~='fall' and G.time<(hero.cryT or 0) or share and chance()>share then return false end
+  local v=Synth.families[G.heroVoice(hero.style)]
+  local s=v[part..'2'] and chance()<.5 and v[part..'2'] or v[part]
+  local p=.96+.08*chance()
+  if G.sound(s.name,hero,1,p)==false then return false end
+  hero.cryT=G.time+max(1,s.len/p)
+  return true
+end
 -- The sound of the feet and the wings. The picture tells when a foot meets the ground and when a wing beats.
 -- far=true is for a body outside the picture. The scene asks only for the largest bodies, so the player hears a dragon before it comes.
 function G.tread(m,far)
@@ -636,7 +682,7 @@ function G.wound(t,n)
   t.bleed,t.bleedT=max(t.bleed or 0,n),5
 end
 -- Each blow takes n armour, at most 5 times. The armour is whole again 8 seconds after the last blow.
-local spark={up=30,life=.35,fall=160}
+local spark={form=Sheds.forms.spark,size=1.4,up=40,life=.35,fall=160}
 function G.dent(t,n)
   local lost,ar=t.sunder or 0,t==hero and hero.ar or t.def.ar
   if lost>=n*5 or lost>=ar then if lost>0 then t.sunderT=8 end return end
@@ -646,19 +692,22 @@ function G.dent(t,n)
 end
 local drop,soft={up=12,life=.8,size=2,fall=150},{pure=true,magic=true,quiet=true,soft=true}
 -- A wound or a poison takes n health. A roll, a ward or a rule of the creature can prevent it, and then no number shows.
+-- A poison has a colour. A wound sheds what the body holds.
 local function drain(e,n,c,r,g,b)
   n=G.hurt(e,n,nil,soft)
-  if n>=.5 then G.float(e,floor(n+.5),c) G.burst(e.x,e.y,e.z+12,3,r,g,b,.7,drop) end
+  if n<.5 then return end
+  G.float(e,floor(n+.5),c)
+  if r then G.burst(e.x,e.y,e.z+12,3,r,g,b,.7,drop) else G.shed(e,3,.5) end
 end
 function G.woundTick(e,dt)
   if e.sunderT then e.sunderT=e.sunderT-dt if e.sunderT<=0 then e.sunder,e.sunderT=nil,nil end end
   if not e.bleed then return end
   local old=e.bleedN
   e.bleedT,e.bleedN=e.bleedT-dt,old+dt
-  if floor(old*4)~=floor(e.bleedN*4) then G.burst(e.x,e.y,e.z+12,1,190,22,34,.4,drop) end
+  if floor(old*4)~=floor(e.bleedN*4) then G.shed(e,1,.3) end
   if e.bleedN>=1 or e.bleedT<=0 and e.bleedN>.5 then
     e.bleedN=e.bleedN-1
-    drain(e,e.bleed,'e2505c',190,22,34)
+    drain(e,e.bleed,'e2505c')
   end
   if e.bleedT<=0 then e.bleed,e.bleedT=nil,nil end
 end
@@ -672,7 +721,7 @@ end
 local function edge(d,o,metal) o.pierce,o.bleed,o.sunder,o.keen=d.pierce,d.bleed,d.sunder,metal and metal.keen if d.venom then o.poison=max(o.poison or 0,d.venom) end end
 local function shield() local it=hero.gear.shield return it and X.items[it.id] end
 -- What the shield does to the foe m after a block. A boss and a wide body stand firm, but light blinds them too.
-local leaf,light={up=26},{up=50,life=.4}
+local leaf,light={form=Sheds.forms.leaf,size=3,up=50,fall=60,life=1.4},{up=50,life=.4}
 function G.parry(m)
   local d,c=shield(),m.def
   if not d or not c or m.dead then return end
@@ -757,7 +806,7 @@ function G.kill(m,source)
   local mine=source and (source==hero or source.pet) or m.tagged and G.time-m.tagged<20
   G.sound(m.def.size and m.def.size>3 and 'fallbig' or 'fall',m)
   G.voice(m,'fall')
-  G.burst(m.x,m.y,m.z+10,m.def.ghost and 20 or 9,m.def.dead and 220 or 190,m.def.dead and 210 or 40,m.def.dead and 180 or 50,1.8)
+  G.shed(m,8+4*(m.def.size or 2),1,source,true)
   if m.spawner then m.spawner.alive=m.spawner.alive-1 if m.spawner.alive<=0 then m.spawner.ready=G.time+m.spawner.t*(.8+rnd()*.5) end end
   if m.npc then G.live[m.npc]=nil m.npc.back=G.time+90 end
   if m.pet then G.say(m.name..' has died.','ff6a7a') for i,p in ipairs(hero.pets) do if p==m.pet then table.remove(hero.pets,i) break end end end
@@ -768,7 +817,8 @@ function G.kill(m,source)
   if m.def.split then for k=-1,1,2 do local x,y=G.place(m.x+k*.7,m.y) G.spawn(m.def.split,x,y,{angry=m.angry}) end end
   -- The body takes over the figure, so the fall starts from the last pose. A body with a prize stays for 10 minutes, and no lich can raise it.
   local prize=mine and (m.def.lord or m.boss or m.champion) and m.mob or nil
-  local body={body=true,x=m.x,y=m.y,z=m.z,look=m.look,figure=m.figure,fx=m.fx,fy=m.fy,age=0,drop=m.lift,t=prize and 600 or 110,prize=prize,raised=prize and true,name=m.name,items=(m.mob and not m.pet and mine) and G.lootOf(m,first) or {},alpha=m.alpha,tall=-8,lift=0,wide=m.wide}
+  -- The look of a phase ends with the life.
+  local body={body=true,x=m.x,y=m.y,z=m.z,look=m.def.phases and G.look(m.def.look) or m.look,figure=m.figure,fx=m.fx,fy=m.fy,age=0,drop=m.lift,t=prize and 600 or 110,prize=prize,raised=prize and true,name=m.name,items=(m.mob and not m.pet and mine) and G.lootOf(m,first) or {},alpha=m.alpha,tall=-8,lift=0,wide=m.wide}
   body.tint={200,185,190}
   G.bodies[#G.bodies+1]=body
   if (m.def.lord or m.boss) and mine then
@@ -785,6 +835,11 @@ function G.span(s)
   local n=max(1,floor(s/60+.5))
   if n<120 then return n==1 and '1 minute' or n..' minutes' end
   return ('%d hours'):format(floor(n/60+.5))
+end
+-- Write the time until a return in days of the realm. A day that has begun counts.
+function G.returns(s)
+  local n=-floor(-s/DAYTIME)
+  return n<=1 and 'back within a day' or 'back in '..n..' days'
 end
 -- A hard hit throws the body back for a moment, but not twice in 1.2 seconds. It breaks off a light swing and not a deed.
 -- Large creatures and lords stand firm. The hero keeps control.
@@ -874,7 +929,11 @@ function G.hurt(t,amount,source,o)
     local k=(o.crit and 3.5 or 2)/max(.1,sqrt(dx*dx+dy*dy))/(1+(t.wide or 0)*1.6)
     t.recoilX,t.recoilY=(dx-dy)*k,(dx+dy)*k*.5
   end
-  if not o.quiet then G.float(t,floor(amount+.5),isHero and 'ff6a7a' or o.crit and 'ffda48' or 'fff8df') G.burst(t.x,t.y,t.z+14,o.crit and 9 or 4,t.def and t.def.dead and 230 or 200,t.def and t.def.dead and 220 or 40,t.def and t.def.dead and 200 or 50,2) end
+  if not o.quiet then
+    G.float(t,floor(amount+.5),isHero and 'ff6a7a' or o.crit and 'ffda48' or 'fff8df')
+    -- A blocked blow strikes sparks from the shield. A critical hit and a heavy blow knock more from the body.
+    if blocked then shed(Sheds.metal,t,6,1,source) else shed(Sheds.parts(t),t,(o.crit and 12 or 5)+floor(min(5,amount/t.max*15)),o.crit and 1.35 or 1,source) end
+  end
   if source and source~=t then
     if source==hero or source.pet then t.tagged=G.time end
     if not isHero then
@@ -896,7 +955,7 @@ function G.hurt(t,amount,source,o)
     G.quiet=0
     G.shake=min(1,G.shake+amount/60) G.sound('hurt')
     if hero.casting and amount>6 and rnd()<.45-hero.skills.focus*.003 then hero.casting=nil G.say('The spell slips away.','ff6a7a') end
-    if hero.hp<=0 then G.die(source) end
+    if hero.hp<=0 then G.die(source) elseif not blocked and not o.soft and (amount>=t.max*.1 or o.crit) then G.cry('hurt') end
   elseif t.hp<=0 then G.kill(t,source) elseif not o.soft then G.sound('hit',t) end
   -- The packs hear of each blow that the hero takes and lives through, and of each blow of his weapon.
   if isHero and source and hero.hp>0 then G.tell('hit',source,amount,o) end
@@ -906,6 +965,7 @@ function G.hurt(t,amount,source,o)
   return amount
 end
 function G.die(source)
+  G.cry('fall')
   -- The mount stays on the map beside the body.
   if hero.mount then G.ride() end
   -- Nobody can search the deep water, so the sea carries the remains to the closest shore.
@@ -951,6 +1011,8 @@ function G.weapon() return hero.gear.weapon or {id='fists'} end
 X.items.fists=X.items.fists or {id='fists',name='Fists',icon='i_leash',kind='none',value=0,weight=0,lo=3,hi=6,time=.8,reach=1.4,skill='hafted'}
 function G.reach() local d=X.items[G.weapon().id] return d.reach end
 local function threat(m) return not m.under and (hostile(m,hero) or m.angry==hero or (m.side=='foe' or m.side=='hunter') and not m.pet) end
+-- Tell if a creature flies so high that no blade reaches it. Arrows, bolts and spells do.
+function G.aloft(m) return m~=hero and (m.air or 0)>20 end
 -- Choose the foe that fits the facing and the distance best. The range is the distance to the middle of a small creature.
 function G.aim(range,any)
   local best,t=1e9
@@ -1008,7 +1070,7 @@ local function strike()
   local hits=0
   local most,share=d.cleave and 5 or d.hands==2 and 4 or 2,d.cleave and 1 or .6
   local reach=d.reach
-  local function near(m) return gap(m,hero)<=reach-.3 end
+  local function near(m) return gap(m,hero)<=reach-.3 and not G.aloft(m) end
   -- The target has a place in the swing only when the weapon reaches it.
   if G.target and near(G.target) then most=most-1 end
   for _,m in ipairs(G.mobs) do
@@ -1075,7 +1137,7 @@ function G.dodge()
   -- A roll breaks off a swing and a spell.
   hero.gather,hero.swingT,hero.casting,hero.want=nil,nil,nil,nil
   hero.cool=min(hero.cool,.05)
-  G.burst(hero.x,hero.y,hero.z+2,6,200,190,170,1.5,{up=14}) G.sound('dodge')
+  G.burst(hero.x,hero.y,hero.z+2,6,200,190,170,1.5,{up=14}) G.sound('dodge') G.cry('roll')
 end
 function G.heal(n) local k=min(n,hero.max-hero.hp) if k>.5 then hero.hp=hero.hp+k G.float(hero,'+'..floor(k+.5),'9ae05a') end end
 
@@ -1217,7 +1279,7 @@ function G.throwRider(dx,dy)
   hero.fling,hero.cool={x=dx,y=dy,t=0},max(hero.cool,.55)
   G.act(hero,'flinch',.45)
   G.burst(x,y,hero.z+6,12,200,180,150,2,{up=30}) G.shake=min(1,G.shake+.35) G.sound('mount')
-  G.say('You fall from the saddle!','ff6a7a')
+  G.say('You fall from the saddle!','ff6a7a') G.cry('hurt')
   if p then
     local m=G.callPet(p,x,y)
     -- Of 16 directions, take the one with the longest free way that leads away from the fall.
@@ -1271,11 +1333,14 @@ function G.updateHero(dt,ix,iy)
   h.play=h.play+dt
   if h.lamp then h.lamp=h.lamp-dt end if h.wardT then h.wardT=h.wardT-dt end if h.swift then h.swift=h.swift-dt end if h.night then h.night=h.night-dt end
   if h.boost then h.boost.t=h.boost.t-dt if h.boost.t<=0 then h.boost=nil G.recalc() end end
+  if not h.shade then G.poisonTick(h,dt) end
+  if not h.shade then G.woundTick(h,dt) end
+  -- The poison or the wound can end the life of the hero in this moment.
   if not h.shade then
-    G.poisonTick(h,dt)
-    G.woundTick(h,dt)
     G.quiet=G.quiet+dt
     local calm=G.quiet>5 and 1 or .25
+    -- Below a quarter of the health, the hero breathes hard in a fight.
+    if h.hp<h.max*.25 and G.quiet<9 then h.pantT=(h.pantT or 1.2)-dt if h.pantT<=0 then h.pantT=G.cry('low') and 4+chance()*2 or .4 end else h.pantT=nil end
     if (h.poisonT or 0)<=0 then h.hp=min(h.max,h.hp+dt*(.35+(h.sum.regen or 0)*.4+(h.fed or 0)*.02)*(.4+calm)) end
     h.fed=max(0,(h.fed or 0)-dt*.5)
     h.stam=min(h.maxStam,h.stam+dt*((h.cool>0 or (h.roll or 0)>0) and 3 or 13)*(1+(h.worn.breath or 0)/100))
@@ -1352,8 +1417,11 @@ function G.updateHero(dt,ix,iy)
     if not h.swung and h.swingAt<=.1 then
       h.swung=true
       local it=G.weapon()
-      G.sound(X.items[it.id].style=='hammer' and 'heavy' or 'swing')
+      local d=X.items[it.id]
+      G.sound(d.style=='hammer' and 'heavy' or 'swing')
       local s=blade(it) if s then G.sound(s) end
+      -- The last blow of a row is heavy, and so is each blow with two hands.
+      if h.form==(motion.forms[d.style] or 3) then G.cry('blow') elseif d.hands==2 then G.cry('blow',.4) end
     end
     if not h.struck and h.swingAt<=0 then h.struck=true strike() end
     if h.cool<=0 then h.swingT=nil end
@@ -1560,8 +1628,8 @@ end
 local breaker
 local function broken(x,y,t)
   local z=World.z(x,y)
-  G.burst(x,y,z+10,10,160,128,90,2.2,{up=36})
-  if t.tall then G.burst(x,y,z+34,8,92,132,58,2.4,{up=30,life=.8}) G.topple(x,y,t,x-breaker.x,y-breaker.y) end
+  G.burst(x,y,z+10,10,176,138,92,3.4,splinters)
+  if t.tall then G.burst(x,y,z+34,8,104,146,64,2.6,leaves) G.topple(x,y,t,x-breaker.x,y-breaker.y) end
   if G.time>=(breaker.crashT or 0) then breaker.crashT=G.time+.22 G.sound('fallbig',breaker) G.shake=min(1,G.shake+.16) end
   G.focusT,G.flow=0,nil
 end
@@ -1844,7 +1912,7 @@ function G.updateMob(m,dt)
         if c.shot and not (c.shot=='web_shot' and rnd()<.4) then
           local s=bolt(m,c.shot,t,m.side=='ally',c.lo+rnd()*(c.hi-c.lo),{magic=c.shot~='arrow',fire=c.fire,cold=c.cold or c.shot=='bolt_frost' and 3 or nil,poison=c.poison or c.shot=='bolt_venom' and 2 or nil,web=c.shot=='web_shot'})
           s.sprite=c.shot if c.shot=='arrow' then s.speed=11 end G.sound(c.shot=='arrow' and 'shoot' or 'bolt',m)
-        elseif gap(m,t)<=m.arm+.55 then hitBy(m,t) end
+        elseif gap(m,t)<=m.arm+.55 and not G.aloft(t) then hitBy(m,t) end
       end
     end
     return
@@ -1966,7 +2034,13 @@ function G.updateShots(dt)
     -- The death of the hero removes all shots.
     if not s then break end
     s.life=s.life-dt
-    if s.target and not s.target.dead then local dx,dy=s.target.x-s.x,s.target.y-s.y local l=sqrt(dx*dx+dy*dy) if l>.2 then s.dx,s.dy=dx/l,dy/l end end
+    if s.target and not s.target.dead then
+      local dx,dy=s.target.x-s.x,s.target.y-s.y
+      local l=sqrt(dx*dx+dy*dy)
+      if l>.2 then s.dx,s.dy=dx/l,dy/l end
+      -- The picture of the shot rises to a target in the air and arrives with it.
+      s.up=(s.up or 0)+((s.target.air or 0)-(s.up or 0))*min(1,s.speed*dt/max(.1,l))
+    end
     s.x,s.y=s.x+s.dx*s.speed*dt,s.y+s.dy*s.speed*dt
     local gone=s.life<=0
     local i2=World.at(s.x,s.y)
@@ -2005,7 +2079,10 @@ function G.updateShots(dt)
     local p=parts[i]
     p.t=p.t+dt
     if p.t>p.life then parts[i]=parts[#parts] parts[#parts]=nil pool[#pool+1]=p
-    else p.x,p.y,p.z,p.vz=p.x+p.vx*dt,p.y+p.vy*dt,p.z+p.vz*dt,p.vz-p.fall*dt p.a=255*(1-p.t/p.life) end
+    else
+      p.x,p.y,p.z,p.vz=p.x+p.vx*dt,p.y+p.vy*dt,p.z+p.vz*dt,p.vz-p.fall*dt
+      if p.form then Sheds.move(p,dt,#parts>140) else p.a=255*(1-p.t/p.life) end
+    end
   end
 end
 

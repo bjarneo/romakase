@@ -73,6 +73,24 @@ V.woman={size=2,step='step',
   hurt={len=.23,{'throat',hz={0,330,.25,350,1,205},mouth={0,'h',.5,'a',1,'h'},long=.86,rough=.12,breath=.25,env=cry}},
   blow={rate=16000,len=.28,{'throat',hz={0,300,.3,470,1,310},mouth={0,'h',.3,'a',1,'e'},long=.86,rough=.1,breath={0,.6,.25,.12,1,.4},open=.55,bright=.85,env={0,0,.12,.8,.35,1,1,0}}},
   fall={len=.8,{'throat',hz={0,400,.1,510,.5,340,1,170},mouth={0,'a',.5,'h',1,'o'},long=.86,rough={0,.08,1,.25},breath={0,.15,1,.5},shake={6,{0,0,1,.03}},env=cry}}}
+-- The voice of the hero: a low one and a high one. G.cry in game.lua plays these parts. blow and hurt have two sounds each, roll is a breath,
+-- and low is the hard breath of a hero with little health. They are quieter than the voices of others, because the player hears them often.
+V.hero_low={size=2,loud=.56,hero=true,
+  blow={rate=16000,len=.27,{'throat',hz={0,140,.18,196,.5,172,1,108},mouth={0,'h',.2,'a',.65,'a',1,'h'},long=1.03,rough=.16,half=.1,breath={0,.9,.2,.18,.6,.3,1,.8},open=.5,bright=.86,env={0,0,.12,1,.45,.7,1,0}}},
+  blow2={rate=16000,len=.24,{'throat',hz={0,120,.2,168,.6,150,1,104},mouth={0,'h',.25,'o',.6,'u',1,'m'},long=1.05,rough=.2,half=.12,breath={0,.8,.25,.2,1,.7},open=.5,bright=.88,env={0,0,.15,1,.5,.65,1,0}}},
+  hurt={rate=16000,len=.3,{'throat',hz={0,172,.12,232,.4,184,1,104},mouth={0,'h',.15,'a',.5,'o',1,'m'},long=1.02,rough=.24,half=.12,breath={0,.6,.15,.15,1,.6},open=.5,bright=.88,env={0,0,.06,1,.4,.65,1,0}}},
+  hurt2={rate=16000,len=.26,{'throat',hz={0,150,.15,206,.5,190,1,120},mouth={0,'m',.2,'e',.7,'e',1,'h'},long=1.02,rough=.3,half=.15,breath={0,.3,.3,.25,1,.8},open=.45,bright=.9,env={0,0,.1,1,.5,.7,1,0}}},
+  roll={rate=16000,len=.24,loud=.92,{'air',hz={0,820,.35,1500,1,700},wide=1.1,env={0,0,.25,1,.6,.6,1,0}},{'throat',vol=.45,hz={0,118,.4,142,1,98},mouth={0,'h',1,'u'},long=1.05,rough=.2,breath=.6,bright=.8,env={0,0,.3,1,1,0}}},
+  fall={len=.95,loud=1.35,{'throat',hz={0,206,.1,258,.35,204,.75,122,1,78},mouth={0,'a',.4,'o',.8,'h',1,'u'},long=1.03,rough={0,.1,1,.35},breath={0,.15,.6,.3,1,.9},bright=.82,shake={5,{0,0,.3,.012,1,.04}},env=cry}},
+  low={len=1.15,loud=.92,{'air',len=.42,hz={0,900,.5,1700,1,1300},wide=.9,env={0,0,.55,1,1,0}},{'air',at=.5,len=.65,hz={0,1300,.3,1000,1,520},wide=1,env={0,0,.2,1,.5,.6,1,0}},{'throat',at=.52,len=.5,vol=.5,hz={0,116,.3,128,1,84},mouth={0,'h',.4,'a',1,'h'},long=1.04,rough=.35,breath=.7,bright=.7,env={0,0,.2,1,1,0}}}}
+V.hero_high={size=2,loud=.56,hero=true,
+  blow={rate=16000,len=.25,{'throat',hz={0,262,.25,372,.6,330,1,232},mouth={0,'h',.22,'a',.65,'a',1,'h'},long=.87,rough=.09,breath={0,.8,.2,.14,.6,.25,1,.7},open=.56,bright=.85,env={0,0,.13,1,.45,.7,1,0}}},
+  blow2={rate=16000,len=.22,{'throat',hz={0,240,.25,322,.6,300,1,226},mouth={0,'h',.25,'e',.7,'i',1,'h'},long=.87,rough=.1,breath={0,.8,.25,.16,1,.7},open=.56,bright=.86,env={0,0,.15,1,.5,.65,1,0}}},
+  hurt={rate=16000,len=.27,{'throat',hz={0,330,.14,425,.45,350,1,214},mouth={0,'h',.15,'a',.55,'a',1,'h'},long=.86,rough=.13,breath={0,.5,.15,.13,1,.6},open=.55,bright=.86,env={0,0,.07,1,.4,.65,1,0}}},
+  hurt2={rate=16000,len=.24,{'throat',hz={0,290,.2,372,.55,345,1,240},mouth={0,'m',.2,'e',.7,'e',1,'h'},long=.87,rough=.16,half=.06,breath={0,.3,.3,.2,1,.7},open=.5,bright=.87,env={0,0,.1,1,.5,.7,1,0}}},
+  roll={rate=16000,len=.22,loud=.92,{'air',hz={0,1150,.35,2100,1,950},wide=1.1,env={0,0,.25,1,.6,.6,1,0}},{'throat',vol=.4,hz={0,222,.4,262,1,190},mouth={0,'h',1,'e'},long=.87,rough=.12,breath=.6,bright=.8,env={0,0,.3,1,1,0}}},
+  fall={len=.85,loud=1.35,{'throat',hz={0,372,.1,462,.4,350,.75,226,1,160},mouth={0,'a',.45,'a',.8,'h',1,'o'},long=.86,rough={0,.07,1,.25},breath={0,.13,.6,.25,1,.8},bright=.82,shake={5.5,{0,0,.3,.012,1,.035}},env=cry}},
+  low={len=1.05,loud=.92,{'air',len=.38,hz={0,1250,.5,2300,1,1800},wide=.9,env={0,0,.55,1,1,0}},{'air',at=.45,len=.6,hz={0,1800,.3,1400,1,760},wide=1,env={0,0,.2,1,.5,.6,1,0}},{'throat',at=.47,len=.45,vol=.45,hz={0,216,.3,236,1,168},mouth={0,'h',.4,'e',1,'h'},long=.87,rough=.22,breath=.7,bright=.7,env={0,0,.2,1,1,0}}}}
 -- A hoarse shout with a hard start.
 V.orc={size=2,loud=1.05,step='step',
   call={len=.88,{'air',vol=.45,len=.09,hz={0,1000,1,1700},wide=1},{'throat',at=.03,len=.85,hz={0,60,.18,104,.6,92,1,54},mouth={0,'u',.16,'a',.7,'a',1,'o'},long=1.35,rough={0,.5,.3,.35,1,.5},half=.4,breath=.45,flutter={25,{0,.7,.2,.3,1,.5}},drive=2.6,env=roar}},
@@ -194,6 +212,10 @@ V.wing={
 V.blade={
   fire={rate=16000,len=.42,loud=.8,{'air',hz={0,320,.35,1000,1,260},wide=1.1,flutter={31,.45},env={0,0,.25,1,.6,.5,1,0}},{'air',vol=.45,hz={0,2400,.35,4200,1,2000},wide=.9,grit={140,.9},env={0,0,.25,1,1,0}},{'knock',vol=.35,rate={0,30,1,12},hz={1400,3800},fall=.003,snap=1.2,env={0,.2,.3,1,1,.3}}},
   frost={rate=16000,len=.4,loud=.6,{'air',hz={0,1800,.35,4600,1,2600},wide=.7,env={0,0,.25,1,1,0}},{'knock',vol=.5,rate={0,34,1,14},hz={2300,4600},fall=.03,over=glass,env={0,.2,.35,1,1,.2}}}}
+-- Water in a cave: a drop on wet stone, and a drop into deep water. The pitch of a drop rises while its hollow closes.
+V.cave={
+  drip={rate=16000,len=.2,loud=.34,{'knock',count=1,hz={1050,1100},bend=2.1,fall=.022,over={1,1,2.3,.25}},{'knock',at=.055,vol=.35,count=1,hz={2300,2400},bend=1.3,fall=.012}},
+  plop={len=.24,loud=.34,{'knock',count=1,hz={430,450},bend=2.4,fall=.032},{'air',vol=.25,hz={0,1500,1,700},wide=1,env={0,0,.08,1,.4,.2,1,0}}}}
 -- The end of a mark on the ground. Each kind of mark has a sound.
 V.mark={
   slam={len=.75,loud=1.5,{'knock',count=1,hz={62,66},bend=.5,fall=.12,over={1,1,2.1,.8,3.3,.5},snap=1.4},{'air',vol=.9,hz={0,800,.3,320,1,120},wide=1.3,grit={60,.7},env={0,0,.02,1,.25,.45,1,0}},{'knock',at=.08,vol=.4,rate={0,38,1,8},hz={300,1200},fall=.012,over=rock,snap=.8,env={0,1,1,.2}}},

@@ -96,7 +96,9 @@ local function work(time,fn,o)
   h.sneak,h.lunge=nil,0
 end
 local nodes={}
-local function chips(f,r,g,b) G.burst(f.x,f.y,World.z(f.x,f.y)+10,5,r,g,b,1.6) end
+local Sheds=require 'sheds'
+local chip,splinter=Sheds.part('chip',3.4),Sheds.part('splinter',3.4)
+local function chips(f,r,g,b,part) G.burst(f.x,f.y,World.z(f.x,f.y)+10,6,r,g,b,3,part) end
 function A.chop(f)
   local h=hero()
   local d=X.items[G.weapon().id]
@@ -105,7 +107,7 @@ function A.chop(f)
     local i=f.ty*W+f.tx
     if World.thing[i]~=f.thing.id then return false end
     nodes[i]=nodes[i] or rnd(4,7)
-    G.sound('chop') chips(f,170,120,70) G.train('forestry',25+h.skills.forestry*.6)
+    G.sound('chop') chips(f,214,168,106,splinter) G.train('forestry',25+h.skills.forestry*.6)
     if rnd()<.38+h.skills.forestry*.006 then
       if not G.give('log',1+(rnd()<h.skills.forestry*.006 and 1 or 0)) then return deny('Your pack is full.') end
       G.float(h,'+ Log','e0bc8c') nodes[i]=nodes[i]-1
@@ -125,7 +127,7 @@ function A.mine(f)
     local i=f.ty*W+f.tx
     if World.thing[i]~=f.thing.id then return false end
     nodes[i]=nodes[i] or rnd(4,8)
-    G.sound('mine') chips(f,190,190,205) G.train('mining',need+18)
+    G.sound('mine') chips(f,176,176,192,chip) G.train('mining',need+18)
     if rnd()<.34+(h.skills.mining-need)*.007 then
       if not G.give(ore,1) then return deny('Your pack is full.') end
       G.float(h,'+ '..X.items[ore].name,'c8d0e8') nodes[i]=nodes[i]-1
@@ -153,7 +155,7 @@ function A.train(f)
   local h=hero()
   local d=X.items[G.weapon().id]
   work(.9,function()
-    G.sound('hit') chips(f,220,180,100)
+    G.sound('hit') chips(f,220,180,100,splinter)
     if h.skills[d.skill]<25 then G.train(d.skill,24,.8) else G.say('The dummy has nothing more to teach.') return false end
     return true
   end)
@@ -208,8 +210,7 @@ function M.gotSeal(id)
   local h=hero()
   if h.seals[n] then return end
   h.seals[n]=true
-  local c=0 for k=1,6 do if h.seals[k] then c=c+1 end end
-  G.say('You hold '..c..' of 6 seals.','ffda48') G.sound('triumph')
+  G.say(n==6 and 'You hold the sixth seal, the seal of the Hollow King.' or G.seals()==5 and 'You hold the five seals that open Thornkeep.' or 'You hold '..G.seals()..' of the 5 seals that open Thornkeep.','ffda48') G.sound('triumph')
   if #M.gifts()>0 then G.say('The Warden of Rowanmere keeps a gift for you.','ffda48') end
 end
 -- Call this when the hero takes an item. The first time that he holds the seal or the weapon of a lord is a great moment.
@@ -774,6 +775,27 @@ end
 
 -- Clock and saves ----------------------------------------------------------
 local clockAt,clockText
+-- The lairs of the lords and the bosses that the hero knows. He knows the lords of the story after his talk with the Warden, and another
+-- lord or a boss after he found the lair or met its owner. A lair in a cave has its sign at the door on the land.
+-- left is the time of play until the return, 0 for an owner at home, and nil for one who never returns.
+function M.lairs()
+  local h,l=hero(),{}
+  local function cave(d) for i,q in ipairs(P.dungeons) do if q==d then return i end end end
+  for _,s in ipairs(P.spawns) do
+    local c=X.creatures[s.k]
+    if c and (c.lord and s.lord or c.boss and (s.lord or not c.boss.lair)) then
+      local x,y,d=s.x,s.y
+      for _=1,4 do if y>=LAND then d=World.level(x,y) if d then x,y=d.ex,d.ey end end end
+      local b=not c.lord and h.bosses[s.k]
+      if y<LAND and (b or c.lord and (h.story>=2 or h.lords and h.lords[s.k]) or d and h.found and h.found[cave(d)]) then
+        local name=b and c.boss.name or (b or c.lord) and c.name or 'A great foe'
+        local left if not c.lord then left=max(0,(b and b.back or 0)-h.play) elseif not G.gone(s) then left=0 end
+        l[#l+1]={x=x,y=y,name=name,left=left,news=not left and 'fallen' or left>0 and G.returns(left) or nil}
+      end
+    end
+  end
+  return l
+end
 function M.clock() local t=floor(G.clock%G.DAY) if t~=clockAt then clockAt,clockText=t,('%02d:%02d'):format(floor(t/60),t%60) end return clockText end
 function M.day() return floor(G.clock/G.DAY)+1 end
 function M.sun() local a,b=Sky.sun(G.clock) return ('Sun %02d:%02d to %02d:%02d'):format(floor(a),floor(a%1*60),floor(b),floor(b%1*60)) end
@@ -841,6 +863,8 @@ local function sift(s)
   if type(h.style)~='table' then h.style={} end
   local looks=require 'hero'
   for k,list in pairs{skin=looks.skins,cut=looks.cuts,hair=looks.hairs,shirt=looks.shirts} do h.style[k]=floor(num(h.style[k],1,#list,1)) end
+  -- An older save has no voice, so the hair gives one.
+  if h.style.voice~=1 and h.style.voice~=2 then h.style.voice=nil end
   for _,k in ipairs{'houses','boats'} do if type(s[k])~='table' then s[k]={} end end
   local function lose(name)
     name=tostring(name):gsub('_',' ')

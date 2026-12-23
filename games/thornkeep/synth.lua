@@ -312,10 +312,10 @@ function S.effect(name)
   local v=specs[name]
   return v.len and voice(v) or layers(v)
 end
--- Three seconds of rain or wind. The end blends into the start, so the loop has no gap.
+-- Three seconds of rain or wind, or six seconds of the far wind in a cave. The end blends into the start, so the loop has no gap.
 function S.loop(kind)
-  local rate=11025
-  local n,fade=rate*3,floor(rate*.6)
+  local rate=kind=='cave' and 5512 or 11025
+  local n,fade=rate*(kind=='cave' and 6 or 3),floor(rate*.6)
   local raw=ffi.new('float[?]',n+fade)
   local low,slow,drop=0,0,0
   seed(kind)
@@ -326,6 +326,15 @@ function S.loop(kind)
       if rand()>.9986 then drop=.5 end
       drop=drop*.985
       raw[i]=(low-slow)*(.42+drop)
+    elseif kind=='cave' then
+      -- The air sings in a long way of stone: a narrow band that rises and falls, and a deep one below it.
+      local u=i/n*2*pi
+      local w=2*pi*(300+70*sin(u)+34*sin(3*u+1))/rate
+      local a,b=low+w*slow,0
+      b=slow+w*(r-a-.09*slow)
+      low,slow=a,b
+      drop=drop+(r-drop)*.05
+      raw[i]=(slow*.13*(.55+.3*sin(u+.7)+.15*sin(2*u))+drop*.5)*.6
     else
       -- Two gusts fill one loop.
       low=low+(r-low)*.035 slow=slow+(low-slow)*.4
@@ -342,8 +351,8 @@ function S.loop(kind)
 end
 function S.note(kind,n)
   local freq=440*2^((n-69)/12)
-  local len=kind=='bell' and 1.3 or kind=='bass' and .8 or kind=='drum' and .22 or .62
-  local rate=kind=='bass' and 11025 or 16000
+  local len=kind=='bell' and 1.3 or kind=='bass' and .8 or kind=='drum' and .22 or kind=='kettle' and .7 or kind=='string' and .16 or .62
+  local rate=(kind=='bass' or kind=='string') and 11025 or 16000
   local count=floor(rate*len)
   local data,out=sample(count,rate)
   local step=freq*2*pi/rate
@@ -356,6 +365,16 @@ function S.note(kind,n)
     elseif kind=='bell' then v=(.6*sin(p)+.3*sin(p*2.76)*exp(-u*8)+.14*sin(p*5.4)*exp(-u*16))*min(1,i/30)*exp(-u*4)*(1-u)
     elseif kind=='horn' then v=(.5*sin(p)+.34*sin(p*2)+.22*sin(p*3)+.12*sin(p*4))*min(1,i/500)*(1-u)^1.6
     elseif kind=='bass' then v=(.8*sin(p)+.2*sin(p*2))*min(1,i/80)*(1-u)^2
+    elseif kind=='kettle' then
+      -- A large drum. The skin sounds higher in the moment of the blow, and the stick gives a short knock.
+      local t=i/rate
+      local q=p+freq*.5*2*pi*(1-exp(-t*30))/30
+      v=(.62*sin(q)*exp(-t*4.5)+.34*sin(q*1.5)*exp(-t*7)+.2*sin(q*1.99)*exp(-t*9)+.12*sin(q*2.44)*exp(-t*13)+.5*rand()*exp(-t*190))*min(1,i/12)*min(1,(1-u)*6)
+    elseif kind=='string' then
+      -- A short stroke of a low string.
+      v=0
+      for k=1,9 do v=v+sin(p*k)/k*exp(-u*k*.45) end
+      v=(.5*v+.06*rand()*(1-u)^4)*min(1,i/70)*(1-u)^1.3
     else v=(.8*sin(p*(1-u*.5))+.3*rand()*(1-u)^6)*(1-u)^3 end
     out[i]=max(-1,min(1,v))*30000
   end

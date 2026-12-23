@@ -79,6 +79,9 @@ local function trace(s,out,n)
   if s.spare and s.m.more then n=Rig.trace(s.spare,out,n) end
   return n
 end
+-- The hair that a hat leaves free: all of it, the part below the hat, long hair that falls out at the neck, or two strands
+-- in front of a hood. A closed helm hides it.
+local freeHair={crown='all',circlet='all',cap='low',hat='low',brim='low',helm='neck',dragon='neck',hood='front'}
 -- The options select the skin, the clothes, the armour and what the hands hold.
 local function buildHuman(s,o)
   local m=s.m
@@ -239,13 +242,31 @@ local function buildHuman(s,o)
       end
     end
     if o.beard then egg(s,hr*.55,y,-hr*.8,hr*.55,hr*.7,hr*.8,o.beard) end
-    if o.hair and not o.helm then
-      egg(s,-1,y,1.3,hr*1.02,hr*1.06,hr*.95,o.hair)
-      if o.long then egg(s,-hr*.75,y,-2.2,hr*.5,hr*.95,hr*1.15,o.hair) end
+    local free=not o.helm and 'all' or freeHair[o.helm]
+    if o.hair and free then
+      if free=='all' then egg(s,-1,y,1.3,hr*1.02,hr*1.06,hr*.95,o.hair)
+      elseif free=='low' then egg(s,-1.05,y,-.1,hr*.98,hr*1.09,hr*.78,o.hair) end
+      if o.long and free=='front' then
+        for d=-1,1,2 do limb(s,hr*.62,y+d*hr*.72,.6,hr*.5,y+d*hr*.92,-4.1,hr*.27,hr*.16,o.strand or o.hair) end
+      elseif o.long then
+        -- It falls out below the edge of a helm.
+        local x,low=.75,2.2 if free=='neck' then x,low=1.02,3.9 end
+        egg(s,-hr*x,y,-low,hr*.5,hr*.95,hr*1.15,o.hair)
+        -- Very long hair lies on the back, and a strand falls over each shoulder.
+        if o.long=='waist' then
+          bond(s,HEAD,-hr*.8,y,-2.4,CHEST,-4.7,0,-5.6,hr*.9,hr*.5,o.hair)
+          for d=-1,1,2 do
+            limb(s,hr*.42,y+d*.35,hr*1.12,hr*.05,y+d*hr*.96,.1,hr*.3,hr*.36,o.strand or o.hair)
+            bond(s,HEAD,hr*.1,y+d*hr*.88,-.2,CHEST,2.7,d*3.3,-3.4,hr*.38,hr*.2,o.strand or o.hair)
+          end
+        end
+      end
     end
   end
   s.node=HEAD
-  if o.twin then face(-4.4) face(4.4) elseif not suit.head or suit.head.open then face(0) end
+  if o.twin then face(-4.4) face(4.4) elseif not suit.head or suit.head.open then face(0)
+  -- A helm from plates.lua hides the face, and long hair falls out below its edge.
+  elseif o.hair and o.long and freeHair[o.helm]=='neck' then egg(s,-hr*1.02,0,-3.9,hr*.5,hr*.95,hr*1.15,o.hair) end
   -- The place and the size of the open mouth. The second head has a mouth of its own.
   m.jaw=o.tusk or o.bones
   m.mouth=o.tusk and {hr*.8,-1.9,1.1,hr*.62,1.3} or {hr*(o.beard and 1.02 or .86),-1.5,.55,.95,1.1}
@@ -266,6 +287,9 @@ local function buildHuman(s,o)
     for i=0,7 do egg(s,-.5-i*.35,0,2.8+i*1.15,hr*(1.0-i*.115),hr*(1.0-i*.115),1.1,hc) end
     egg(s,-.2,0,2.3,hr*1.65,hr*1.65,.8,hc)
   elseif h=='brim' then egg(s,0,0,2.4,hr*1.6,hr*1.6,.8,hc) egg(s,-.2,0,3.4,hr*.95,hr*.95,2.2,hc)
+  elseif h=='circlet' then
+    -- A thin band around the brow with a stone in front.
+    egg(s,-.1,0,1.8,hr*1.13,hr*1.13,.5,hc) egg(s,hr*1.03,0,2.15,.36,.5,.62,o.gem or 0x5ae08a,true)
   elseif h=='crown' then
     for i=0,7 do local a=i*pi/4 limb(s,cos(a)*3.5,sin(a)*3.5,2.6,cos(a)*4.1,sin(a)*4.1,i%2==0 and 7 or 4.6,.95,.45,hc,o.crownGlow) end
   end
@@ -302,7 +326,7 @@ local function buildHuman(s,o)
     m.idle[2]={'shift',3.2,.2,.8}
     if o.wings then m.idle[3]={'shake',1.3}
     else
-      if not kind and not o.bones and not suit.head and h~='crown' then m.idle[3]={'scratch',2.2} end
+      if not kind and not o.bones and not suit.head and h~='crown' and h~='circlet' then m.idle[3]={'scratch',2.2} end
       if not m.ranged and kind~='knife' and not o.bones then m.idle[#m.idle+1]={'fold',4.4,.16,.84} end
     end
   end
@@ -442,8 +466,8 @@ local function ease(u) return u<=0 and 0 or u>=1 and 1 or u*u*(3-2*u) end
 local function hump(u,a,b,c,d) return ease((u-a)/(b-a))*(1-ease((u-c)/(d-c))) end
 local function stroke(u,p,f)
   local w,h,g=p.wind,p.hit,p.follow
-  -- The rules gave no time for the blow.
-  if p.free or w+h+g==0 then w=hump(u,0,.35,.5,.6) h=u<.6 and ease((u-.5)/.1) or 1-ease((u-.63)/.1) g=hump(u,.63,.73,.73,1) end
+  -- The rules gave no time for the blow. With a time, the sum is also 0 until the rise begins, and at is less than 1.
+  if p.free or w+h+g==0 and (p.at or 1)==1 then w=hump(u,0,.35,.5,.6) h=u<.6 and ease((u-.5)/.1) or 1-ease((u-.63)/.1) g=hump(u,.63,.73,.73,1) end
   return w,h,g,f.fast and sin(u*f.fast)*g*g or 0
 end
 
@@ -3036,7 +3060,7 @@ end,move=function(s,p)
     x,z,pitch,jaw=x-3*w0+6*h0+2*f0,z+4*w0-4.5*h0-1.5*f0,pitch-.35*w0+.75*h0+.1*f0,1.1*w0+.55*h0
     base,tip,sweep,span=base+.8*w0+.25*h0+.1*f0,tip+.9*w0+.2*h0,sweep-.2*w0+.6*h0,span*(1-.85*(w0+h0))
   end
-  if act=='dive' and wind+hit+follow==0 then
+  if act=='dive' and wind+hit+follow==0 and (p.at or 1)==1 then
     -- Without a blow, the dive follows its own time.
     wind,hit,follow=max(0,1-abs(u-.2)*6)*k,max(0,1-abs(u-.45)*5)*k,max(0,min(1,(u-.5)*4,(1-u)*3))*k
   end
@@ -3166,7 +3190,7 @@ end,move=function(s,p)
     open,base,span=max(open,.4*w0+.55*h0+.2*f0),base+.55*w0+.3*h0,span*(1-.8*(w0+h0))
     sweep=sweep+.4*h0*up
   end
-  if act=='dive' and wind+hit+follow==0 then
+  if act=='dive' and wind+hit+follow==0 and (p.at or 1)==1 then
     wind,hit,follow=max(0,1-abs(u-.2)*6)*k,max(0,1-abs(u-.45)*5)*k,max(0,min(1,(u-.5)*4,(1-u)*3))*k
   end
   -- It keeps the pose of the blow while it still flies on.
@@ -5148,6 +5172,21 @@ function M.measure(s)
   if compile then jit.on() end
   return s
 end
+-- The node that carries the body of a plan. At rest it stands above the place of the figure. A pack can add its plan.
+M.trunks={human=1,ghost=1,beast=1,slime=1,spider=1,bat=1,bird=1,golem=1,treant=1,dragon=1,wisp=1,gryphon=1,necks=1,serpent=20}
+local N=Rig.N
+-- Write into the pose how far the body is away from its place on the ground, in pixels of the screen. The scene moves the shadow
+-- and the rings with it. The sway of a gait stays below 2 pixels, and the shadow does not follow it.
+local function stray(plan,p)
+  local n=M.trunks[plan]
+  p.wayx,p.wayy=0,0
+  if not n then return end
+  n=n*12
+  -- The camera looks down at 30 degrees, so half of the way toward the viewer shows. The picture has double size.
+  local x,y=N[n+3]*.5,(N[n+7]*.5+N[n+11]*.8660254)*.5
+  local d=sqrt(x*x+y*y)
+  if d>2 then local k=1-2/d p.wayx,p.wayy=x*k,y*k*.5 end
+end
 -- Write the shapes of a look for one pose. Return the next free place in the list.
 function M.trace(s,angle,p,out,n)
   local mount=s.mount
@@ -5160,6 +5199,7 @@ function M.trace(s,angle,p,out,n)
   if not mount then
     Rig.view(angle,2*s.size)
     s:move(p)
+    stray(s.model,p)
     return trace(s,out,n)
   end
   -- The rider strikes, and the mount keeps its gait. In a movement of the mount, the rider sits still.
@@ -5168,6 +5208,7 @@ function M.trace(s,angle,p,out,n)
   local shared=act and s.acts.shared[act]
   if not shared then p.act,p.wind,p.hit,p.follow=nil,0,0,0 end
   mount:move(p)
+  stray(s.body,p)
   -- An arm at rest leaves no streak.
   if shared==2 then p.act,p.wind,p.hit,p.follow,p.trail=nil,0,0,0,0 else p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
   n=Rig.trace(mount,out,n)

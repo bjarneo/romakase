@@ -74,7 +74,8 @@ function G.unmark(q) if q.age<0 and not q.from and not q.spent then q.out=true e
 local binds={thorns=1,silk=2,water=3,frost=4}
 local function victim(q,e)
   local s=q.source
-  if e.dead then return false end
+  -- A blow on the ground does not reach a body in the air.
+  if e.dead or q.kind=='slam' and G.aloft(e) then return false end
   if not s then return true end
   if s==G.hero then return e~=s and not e.pet and not e.npc and e.side~='ally' and (threat(e) or e==G.target) end
   -- The dead have no enemies, but a rock that is in the air still knows them.
@@ -215,7 +216,7 @@ function G.updateMarks(dt)
       if q.cast and not q.from and q.t<=q.time*(1-Marks.LEAVE) then
         -- The rock leaves the hand now.
         local big=s and s.def and (s.def.size or 2)>2
-        q.from={x=s and s.x or q.x,y=s and s.y or q.y,high=big and 40 or 22,t=q.time*(1-Marks.LEAVE)}
+        q.from={x=s and s.x or q.x,y=s and s.y or q.y,high=(big and 40 or 22)+(s and s.air or 0),t=q.time*(1-Marks.LEAVE)}
         G.sound(q.cast=='arrows' and 'shoot' or q.cast=='rock' and 'swing' or 'bolt',s or q)
       elseif q.from and q.cast~='arrows' and rnd()<dt*(q.kind=='slam' and 14 or 45) then
         local x,y,high=Marks.flight(q)
@@ -281,9 +282,14 @@ end
 --                   each is the time between two marks.
 --   time, rest, wait               wait is the time until the deed can come again.
 --   near, far, below, share        When the creature can choose the deed, and how often it does.
+--   phase, till     The first and the last phase in which the creature uses the deed. See phases in data.lua.
+--   opens           The deed comes by itself when this phase begins. Rows with the same number come one after the other.
 --   dmg             A factor for the mean damage of the creature.
 --   push, throw     How far the blow pushes a body, in tiles, and if it throws a rider.
 --   leap, fade      The creature jumps to the mark. leap is the height in pixels. With fade it vanishes and appears there.
+--   fly, aloft, burn               The creature takes off and flies around its target for the time aloft. Then its mark appears, and the
+--                   creature falls on it. fly is the height in pixels. No blade reaches it in the air, but arrows and spells do.
+--                   burn is a list of fields for the marks below its way: each, r, time, dmg, kind, cast.
 --   charge          The creature runs along its line with this speed. A wall stops and stuns it.
 --   bolts           Shots at the blow: n, sprite, spread, dmg, hit.
 --   call, most      The creature that comes, n of them. most is the limit for one fight. away is the distance that they come from.
@@ -294,6 +300,7 @@ end
 --   streak          What runs along a line at the blow, such as arrow.
 --   mouth           The place of the mouth at the blow: tiles ahead of the creature, and pixels above the ground. A stream comes from it.
 --   shape, life     Another shape at the blow, or false for none, and the time of the trace.
+--   after           The movement in the rest, such as pant. It starts half a second after the blow.
 --   sound, words, start(m,t,d,row), land(m,t,row)
 local function sees(m,t) return World.sight(m.x,m.y,t.x,t.y) end
 local function called(m) local n=0 for _,q in ipairs(G.mobs) do if q.caller==m and not q.dead then n=n+1 end end return n end
@@ -328,9 +335,10 @@ end
 local function can(m,row,t,d)
   if (m.waits and m.waits[row.id] or 0)>G.time then return false end
   if d<(row.near or 0) or d>(row.far or 99) or row.below and m.hp>m.max*row.below then return false end
+  if (row.phase or 0)>(m.phase or 1) or (row.till or 99)<(m.phase or 1) then return false end
   if row.call and (called(m)>=(row.crowd or 2) or (m.calls or 0)>=(row.most or 6)) then return false end
   if row.mend and not wounded(m,row) or row.raise and not grave(m,row) then return false end
-  if row.leap and (m.root or 0)>0 or row.turn and not beside(m,row,t) then return false end
+  if (row.leap or row.fly) and (m.root or 0)>0 or row.turn and not beside(m,row,t) then return false end
   if row.charge then
     if (m.root or 0)>0 then return false end
     local l=max(.01,dist(m,t))
@@ -401,13 +409,15 @@ local function placeMark(m,t,row,i,time,dmg,turned)
   q.breath=row.mouth
   return q
 end
+-- The time of a take-off, the radius of the circle around the target and the speed on it, in tiles. over is the mark of a body in the air.
+local RISING,CIRCLE,SOAR,over=1,3.2,7,{}
 -- Start a deed. d is the distance to the target.
 function G.startDeed(m,row,t,d)
   local c=m.def
   if row.back then face(m,2*m.x-t.x,2*m.y-t.y) elseif not row.turn then face(m,t.x,t.y) end
   local time,rest=row.time or .8,row.rest or .3
   local deed={row=row,target=t,time=time,rest=rest,marks={},dmg=(c.lo+c.hi)/2*(row.dmg or 1)*(m.pet and .8+G.hero.skills.taming*.006 or 1)}
-  if row.form then
+  if row.form and not row.fly then
     local turned=rnd()*2*pi
     for i=1,row.n or 1 do
       local q=placeMark(m,t,row,i,time+(i-1)*(row.each or 0),deed.dmg,turned)
@@ -424,6 +434,8 @@ function G.startDeed(m,row,t,d)
     run=row.r/row.charge
   end
   deed.t=time
+  -- The mark of a flight comes later.
+  if row.fly then deed.sky,deed.side,deed.vx,deed.vy,deed.from=0,rnd(2)*2-3,0,0,over time=time+RISING+row.aloft end
   m.deed,m.lastDeed,m.wind=deed,row.id,nil
   -- The ring of a champion burns bright until the blow.
   if m.champion then m.flare=time end
@@ -431,7 +443,7 @@ function G.startDeed(m,row,t,d)
   -- The wait changes a little, so the creatures of a pack do not all leap in the same moment.
   m.waits[row.id]=G.time+time+rest+(row.wait or 6)*(.7+rnd()*.5)
   -- The movement throws a rock, and it blows a stream, before the mark ends.
-  G.act(m,row.act,time+run+rest,row.cast and time*Marks.LEAVE or row.mouth and time-Marks.BREATH*.7 or time)
+  if row.fly then G.act(m,'takeoff',RISING) else G.act(m,row.act,time+run+rest,row.cast and time*Marks.LEAVE or row.mouth and time-Marks.BREATH*.7 or time) end
   if row.words then speak(m,type(row.words)=='table' and row.words[rnd(#row.words)] or row.words) end
   if row.sound then G.sound(row.sound,m) end
   if G.voice and (row.call or row.raise) then G.voice(m,'call',1,true) end
@@ -456,9 +468,10 @@ function G.stopDeed(m)
   local f=deed.from
   if f and not deed.done then
     local x,y=perch(m,m.x,m.y)
-    m.x,m.y=x or f.tx,y or f.ty
+    m.x,m.y=x or f.tx or m.x,y or f.ty or m.y
     m.z=World.z(m.x,m.y)
   end
+  if deed.row.fly then m.air,m.bank=nil,nil end
   m.deed,m.back,m.hop,m.pose=nil,nil,nil,0
   if m.champion then m.flare=0 end
   m.ability=max(m.ability or 0,1)
@@ -486,6 +499,13 @@ end
 function G.wantDeed(m,t,d,dt)
   local rows=m.deeds or m.def.deeds
   if not rows then return false end
+  -- The deeds that open a phase come first, and they need no pause and no distance.
+  if m.turns then
+    local row=table.remove(m.turns,1)
+    if not m.turns[1] then m.turns=nil end
+    G.startDeed(m,row,t,d)
+    return true
+  end
   if not m.ability then m.ability=.2+rnd()*1.2 end
   if m.ability>0 then return false end
   if m.back and m.backTo==t then return back(m,t,d,dt or 1/60) end
@@ -552,6 +572,11 @@ local function blow(m,deed)
     local q=wounded(m,row)
     if q then local n=q.max*row.mend q.hp=min(q.max,q.hp+n) G.float(q,'+'..floor(n),'9ae05a') G.burst(q.x,q.y,q.z+14,10,140,240,120,1.5) end
   end
+  if row.fly then
+    -- The ground shakes below a body that falls from the sky.
+    G.burst(m.x,m.y,m.z+3,30,206,190,164,4,dust)
+    G.shake=min(1,G.shake+.4*max(0,1-dist(m,G.hero)/14))
+  end
   if row.land then row.land(m,t,row) end
 end
 -- Hurt a body that a charge passes in this frame, once for each body. The frame covers the line between from and to.
@@ -596,18 +621,91 @@ local function run(m,deed,dt)
     G.stopDeed(m)
   end
 end
+-- The body stays over free ground in the air, so it can land at each moment.
+local function glide(m,deed,dt)
+  World.move(m,deed.vx*dt,deed.vy*dt,m.r,m.boat)
+  m.z=m.z+(World.z(m.x,m.y)-m.z)*min(1,dt*5)
+end
+-- The flight of a deed until its mark appears.
+local function soar(m,deed,dt)
+  local row,t=deed.row,deed.target
+  local last=deed.sky
+  local s=last+dt
+  deed.sky=s
+  if s<RISING then
+    turn(m,t,nil,dt)
+    -- The feet leave the ground after two fifths of the take-off.
+    local k=max(0,(s/RISING-.4)/.6)
+    m.air=k>0 and row.fly*k*k*(3-2*k) or nil
+    if last<RISING*.4 and s>=RISING*.4 then
+      G.burst(m.x,m.y,m.z+2,20,206,190,164,2.8,dust)
+      G.shake=min(1,G.shake+.35*max(0,1-dist(m,G.hero)/12))
+      G.sound('wing_large',m)
+    end
+    return
+  end
+  m.air=row.fly
+  -- The next place on the circle. A wall makes the circle smaller there.
+  local a=atan2(m.y-t.y,m.x-t.x)+deed.side*.6
+  local gx,gy=0,0
+  for i=0,6 do
+    local r=CIRCLE*(1-i/7)
+    local x,y=t.x+cos(a)*r,t.y+sin(a)*r
+    if World.clear(x,y,m.r,m.boat) then
+      x,y=x-m.x,y-m.y
+      local l=max(.3,sqrt(x*x+y*y))
+      gx,gy=x/l*SOAR,y/l*SOAR
+      break
+    end
+  end
+  local k=1-exp(-dt*4)
+  deed.vx,deed.vy=deed.vx+(gx-deed.vx)*k,deed.vy+(gy-deed.vy)*k
+  glide(m,deed,dt)
+  local v=sqrt(deed.vx*deed.vx+deed.vy*deed.vy)
+  if v>1 then m.fx,m.fy,m.bank=deed.vx/v,deed.vy/v,deed.side*min(1,v/SOAR) end
+  -- The last fire is out before the hero has to run from the mark below.
+  local fire=row.burn
+  if fire and s<RISING+row.aloft-fire.time*.5 then
+    deed.fire=(deed.fire or 0)-dt
+    if deed.fire<=0 then
+      deed.fire=deed.fire+fire.each
+      local q=G.mark('circle',m.x,m.y,{r=fire.r,time=fire.time,dmg=deed.dmg/(row.dmg or 1)*fire.dmg,kind=fire.kind,source=m})
+      q.cast=fire.cast
+      deed.marks[#deed.marks+1]=q
+    end
+  end
+  if s<RISING+row.aloft then return end
+  -- It hangs in the air and roars. The mark tells where it falls.
+  deed.sky=nil
+  local q=placeMark(m,t,row,1,row.time,deed.dmg,0)
+  table.insert(deed.marks,1,q)
+  deed.time,deed.t,m.bank=q.time,q.time,nil
+  G.act(m,'roar',q.time*.5)
+end
+-- A target that stands beside or behind the creature at the end of its rest gets a blow to that side at once.
+local function flank(m,t)
+  if m.turns or t.dead or t==G.hero and t.shade then return end
+  local d=dist(m,t)
+  for _,row in ipairs(m.deeds or m.def.deeds) do
+    if row.turn and row.id~=m.lastDeed and can(m,row,t,d) then G.startDeed(m,row,t,d) return end
+  end
+end
 -- Go on with a deed. The creature does nothing else until its end.
 function G.stepDeed(m,dt)
   local deed=m.deed
   local row,t=deed.row,deed.target
+  if deed.sky then return soar(m,deed,dt) end
   deed.t=deed.t-dt
   if deed.running then return run(m,deed,dt) end
   if deed.done then
+    if row.after and not deed.tired and deed.t<=-.5 then deed.tired=true G.act(m,row.after,deed.rest-.5) end
     if deed.t<=-deed.rest then
       m.deed=nil
       m.cool=max(m.cool,.15)
       local size=m.def.size or 2
-      m.ability=m.def.lord and .7+rnd()*1.1 or size>3 and 1+rnd()*1.4 or 1.8+rnd()*2.2
+      -- Each phase makes the pauses shorter.
+      m.ability=(m.def.lord and .7+rnd()*1.1 or size>3 and 1+rnd()*1.4 or 1.8+rnd()*2.2)*max(.4,1.2-.2*(m.phase or 1))
+      flank(m,t)
     end
     return
   end
@@ -621,9 +719,14 @@ function G.stepDeed(m,dt)
       Marks.stretch(q,max(.8,far+m.r))
     end
   end
-  if row.leap and not early then
+  if early and row.fly then
+    local k=exp(-dt*5)
+    deed.vx,deed.vy=deed.vx*k,deed.vy*k
+    glide(m,deed,dt)
+  end
+  if (row.leap or row.fly) and not early then
     local q=deed.marks[1]
-    if not deed.from then
+    if not deed.from or deed.from==over then
       -- The jump starts when the mark stands still. The creature lands in it, on its own side of the target.
       local a,b=m.x-q.x,m.y-q.y
       local l=max(.01,sqrt(a*a+b*b))
@@ -633,13 +736,18 @@ function G.stepDeed(m,dt)
       deed.from.tz=World.z(deed.from.tx,deed.from.ty)
       q.track=nil
       if row.fade then deed.fade,deed.alpha=true,m.alpha end
-      G.burst(m.x,m.y,m.z+2,8,200,186,160,1.4,{up=20})
+      if row.fly then G.act(m,row.act,deed.t+min(.5,deed.rest),deed.t) G.sound('wing_large',m)
+      else G.burst(m.x,m.y,m.z+2,8,200,186,160,1.4,{up=20}) end
       face(m,q.x,q.y)
     end
     local f=deed.from
     local u=1-max(0,deed.t)/f.t
     m.x,m.y,m.z=f.x+(f.tx-f.x)*u,f.y+(f.ty-f.y)*u,f.z+(f.tz-f.z)*u
-    m.hop=u<1 and row.leap*4*u*(1-u) or nil
+    if row.fly then
+      -- The last part of a fall is a jump, so the figure has the pose of the ground when it lands.
+      local high=u<1 and row.fly*(1-u*u) or nil
+      if u<.78 then m.air,m.hop=high,nil else m.air,m.hop=nil,high end
+    else m.hop=u<1 and row.leap*4*u*(1-u) or nil end
     if row.fade then m.alpha=floor((deed.alpha or 255)*max(0,abs(u*2-1))) end
   end
   if deed.t<=0 then
@@ -653,4 +761,19 @@ function G.stepDeed(m,dt)
     blow(m,deed)
   end
 end
+-- A new phase begins. The creature breaks free, ends its deed, except in the air, and roars. Then the deeds with opens come.
+G.on('phase',function(m,n)
+  local deed,words,looks=m.deed,m.def.phases.words,m.def.phases.looks
+  if looks and looks[n] then m.look=G.look(looks[n]) end
+  for _,row in ipairs(m.deeds or m.def.deeds or {}) do
+    if row.opens==n then m.turns=m.turns or {} m.turns[#m.turns+1]=row end
+  end
+  if (m.boss or m.def.lord) and words and words[n] then G.say(words[n],'ffb46a') end
+  G.shake=min(1,G.shake+.4*max(0,1-dist(m,G.hero)/12))
+  if deed and deed.from and not deed.done then return end
+  G.stopDeed(m)
+  m.wind,m.back,m.cool,m.after,m.root,m.slow,m.ability=nil,nil,0,0,0,0,0
+  G.act(m,'roar',.9)
+  G.sound('growl',m)
+end)
 end

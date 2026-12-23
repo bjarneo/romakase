@@ -8,8 +8,9 @@ local floor,max,min,abs,sqrt,pi=math.floor,math.max,math.min,math.abs,math.sqrt,
 local GROUP,STRONG,BOSS,HERO=90,140,260,340
 local MOUNT=111              -- The part of the limit of the hero that his mount takes.
 -- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
--- Ten of them have more shapes than before, because arms.lua gave them a new weapon, shield or quiver.
-local own={warden=186,orc_shaman=182,lich=177,noble=174,adept=170,guard=154,knight=156,keeper=146,merchant=145,mage=133,
+-- Ten of them have more shapes than before, because arms.lua gave them a new weapon, shield or quiver. The Warden got plate and
+-- long hair, and there is only one of her. The merchant and the mage show their hair below the hat.
+local own={warden=202,orc_shaman=182,lich=177,noble=174,adept=170,guard=168,knight=159,keeper=146,merchant=146,mage=134,
   huntress=130,weaver=127,healer=120,banker=119,bandit=116,ranger=110}
 -- Two drakes rarely come together, so they can have more shapes than other strong creatures.
 -- A pack can set a limit for its own looks too. The function limits(kit) in its file of this folder writes kit.limits.hydra=260.
