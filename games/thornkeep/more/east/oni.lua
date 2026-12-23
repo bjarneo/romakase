@@ -38,8 +38,11 @@ function R.update(m,dt)
   if not m.target and not m.raid and not m.clan then
     if m.eastRest==nil then m.eastRest=rnd()<.6 and rest[rnd(2)] or false m.eastRestT=G.time+6+rnd()*8 end
     if G.time>m.eastRestT then
+      -- After one idle movement he sits or dances again.
+      local idled=m.eastRest==false
       m.eastRest=nil m.hold=nil
-      if rnd()<.6 then G.act(m,idle[rnd(#idle)],2) m.eastRest=false m.eastRestT=G.time+2.5+rnd()*2 end
+      if idled then m.eastRest=rest[rnd(2)] m.eastRestT=G.time+6+rnd()*8
+      elseif rnd()<.6 then G.act(m,idle[rnd(#idle)],2) m.eastRest=false m.eastRestT=G.time+2.5+rnd()*2 end
     elseif m.eastRest then
       local r=C.P.rock
       if (m.x-m.hx)^2+(m.y-m.hy)^2<2.5 then

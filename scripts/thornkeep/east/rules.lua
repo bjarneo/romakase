@@ -145,7 +145,8 @@ return function(kit)
         a=a+STEP*.7 step(cos(a),sin(a))
         local e=m.eastHop
         if e and e~=last then last=e hops=hops+1 start=G.time far=max(far,sqrt((e.x-m.x)^2+(e.y-m.y)^2)) crouch=min(crouch,e.t-G.time) if not World.clear(e.x,e.y,m.r) then bad=bad+1 end end
-        if not World.clear(m.x,m.y,m.r-.02) then bad=bad+1 end
+        -- In the air he can pass over a low stone.
+        if not e and not World.clear(m.x,m.y,m.r-.02) then bad=bad+1 end
       end)
     end
     check('he hops',hops>60,hops)
@@ -321,7 +322,8 @@ return function(kit)
     check('it is weak for 6 seconds',abs(G.time-from-Kappa.WEAK)<1.2,G.time-from)
     check('it fills its dish again',m.extra==0 and m.poseId=='refill')
     check('it wrestles',safe(14,function() return m.deed or m.wind end))
-    check('it greets again after some time',safe(16,function() return Kappa.greeting(m) end))
+    -- A hero who walks away has no greeting, so he stays beside it.
+    check('it greets again after some time',safe(16,function() if G.dist(m,h)>4.5 then h.x,h.y=G.place(m.x+2.5,m.y+1,.3) end return Kappa.greeting(m) end))
     -- Poison does not end the greeting. A blow does.
     G.hurt(m,1,nil,{pure=true}) check('poison is not rude',Kappa.greeting(m))
     -- A blow in the greeting makes it angry. A cucumber ends the fight.

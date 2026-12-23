@@ -140,13 +140,47 @@ local function barred(m,q)
   local a=math.atan2(m.y-c.y,m.x-c.x)+q.turn*.8
   if not C.hop(m,c.x+cos(a)*(R.RING+.25),c.y+sin(a)*(R.RING+.25),1.4,CROUCH,.3,12,outside) then G.act(m,'shy',1.3) end
 end
+-- A stone or a tree can stand in his way. steps holds the number of steps from each tile near the coffin to the coffin, and his
+-- hops then go down these numbers. The search runs once for a way home.
+local WIDE=13
+local function search(c,r)
+  local x0,y0,n=floor(c.x)-WIDE,floor(c.y)-WIDE,WIDE*2+1
+  local steps,list,a={},{WIDE*n+WIDE},1
+  steps[list[1]]=0
+  while list[a] do
+    local i=list[a] a=a+1
+    local x,y=i%n,floor(i/n)
+    for k=0,3 do
+      local u,v=x+(k==0 and 1 or k==1 and -1 or 0),y+(k==2 and 1 or k==3 and -1 or 0)
+      local j=v*n+u
+      if u>=0 and v>=0 and u<n and v<n and not steps[j] and World.clear(x0+u+.5,y0+v+.5,r) then steps[j]=steps[i]+1 list[#list+1]=j end
+    end
+  end
+  return steps
+end
+local function around(m,q,far,ok)
+  local c=q.c
+  local x0,y0,n=floor(c.x)-WIDE,floor(c.y)-WIDE,WIDE*2+1
+  q.steps=q.steps or search(c,m.r)
+  local function at(x,y) local u,v=floor(x)-x0,floor(y)-y0 return u>=0 and v>=0 and u<n and v<n and q.steps[v*n+u] or nil end
+  local best,bx,by=at(m.x,m.y) or 1e9
+  for k=0,15 do for l=2,1,-1 do
+    local a=k*pi/8
+    local x,y=m.x+cos(a)*far*l/2,m.y+sin(a)*far*l/2
+    local d=at(x,y)
+    if d and d<best and World.clear(x,y,m.r) then best,bx,by=d,x,y end
+  end end
+  return bx and C.hop(m,bx,by,far,CROUCH*.8,FLY,18,ok)
+end
 local function gohome(m,q)
   local c=q.c
   local d=sqrt(C.far(m,c))
   m.target=nil
   if c.beans and d<R.RING+.9 then barred(m,q) return end
   q.barred=nil
-  if d<1.75 then
+  -- After two hops without a gain he looks for a way around. When there is none, he is home after 14 tries.
+  if not q.best or d<q.best-.25 then q.best=d if (q.tries or 0)<2 then q.tries=0 end else q.tries=(q.tries or 0)+1 end
+  if d<1.75 or q.tries>14 then
     C.remove(m)
     c.m,c.open=nil,false put(c,'coffin')
     G.sound('east_lid',c) G.burst(c.x,c.y,World.z(c.x,c.y)+8,12,150,136,110,1.4,earth)
@@ -156,7 +190,9 @@ local function gohome(m,q)
   -- The end of a hop never lies inside the ring of beans.
   local far=c.beans and max(.4,min(HOP,d-R.RING-.2)) or HOP
   ring=c
-  if not C.hop(m,c.x,c.y,far,CROUCH*.8,FLY,18,c.beans and outside or nil) then G.act(m,'search',.7) end
+  local ok=c.beans and outside or nil
+  if q.tries>1 and around(m,q,far,ok) then return end
+  if not C.hop(m,c.x,c.y,far,CROUCH*.8,FLY,18,ok) then G.act(m,'search',.7) end
 end
 function R.update(m,dt)
   local q=state(m)
@@ -173,6 +209,7 @@ function R.update(m,dt)
   if m.pose>0 then return true end
   local h=G.hero
   if q.c and going(q) then gohome(m,q) return true end
+  q.best,q.tries,q.steps=nil,nil,nil
   local d=G.dist(m,h)
   local prey=G.hostile(m,h) and not G.aloft(h)
   -- A breath comes through the grass, but not through a wall.
