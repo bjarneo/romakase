@@ -151,6 +151,10 @@ P.buildings={
 {dx=257,dy=253,kind="weaver",ox=258,oy=253,roof="tile",town=1,wall="timber",x0=251,x1=257,y0=250,y1=255},
 {dx=401,dy=280,kind="weaver",ox=401,oy=281,roof="adobe",town=7,wall="sand",x0=398,x1=404,y0=275,y1=280},
 {dx=380,dy=400,kind="weaver",ox=381,oy=400,roof="tile",town=8,wall="timber",x0=374,x1=380,y0=397,y1=402},
+{dx=696,dy=347,kind="home",ox=697,oy=347,roof="reed",tint={1,0.95,0.82},wall="reedwall",x0=689,x1=696,y0=344,y1=349},
+{dx=712,dy=345,kind="home",ox=712,oy=346,roof="reed",tint={0.94,0.86,0.78},wall="reedwall",x0=709,x1=715,y0=340,y1=345},
+{dx=696,dy=360,kind="home",ox=697,oy=360,roof="reed",tint={0.86,0.95,0.8},wall="reedwall",x0=690,x1=696,y0=357,y1=362},
+{dx=700,dy=342,kind="home",ox=700,oy=343,roof="reed",tint={0.8,0.9,1},wall="reedwall",x0=697,x1=703,y0=337,y1=342},
 }
 P.chests={
 {tier=2,x=304,y=288},
@@ -1077,6 +1081,8 @@ P.late={
 {name="The Hollow Root, level 3",x0=384,x1=447,y0=896,y1=959},
 {name="The Isle of Necks",x0=687,x1=720,y0=360,y1=392},
 {name="root, creatures",x0=139,x1=139,y0=44,y1=44},
+{name="The Drum Isle",x0=678,x1=726,y0=331,y1=373},
+{name="The camp of the net thieves",x0=651,x1=669,y0=373,y1=393},
 }
 P.links={
 {715,837,738,733},
@@ -1369,6 +1375,17 @@ P.people={
 {look="east_dancer2",name="Hallan",on="east_market",roam=0,role="east_dancer2",title="who dances",x=64.5,y=467.5},
 {look="east_dancer3",name="Sio",on="east_market",roam=0,role="east_dancer3",title="who dances",x=66.5,y=465.5},
 {look="east_dancer4",name="Pell",on="east_market",roam=0,role="east_dancer4",title="who dances",x=68.5,y=467.5},
+{look="ashkai_elder_2",name="Oreth",roam=0,role="ashkai_elder",title="who keeps the story wall",x=701.5,y=345.5},
+{look="ashkai_elder",name="Maruk",roam=0,role="ashkai_elder",title="the oldest at the fire",x=705.5,y=354.5},
+{look="ashkai_singer",name="Ivva",roam=2,role="ashkai_singer",title="the first singer",x=702.5,y=349.5},
+{look="ashkai_carver",name="Dorro",roam=0,role="ashkai_carver",title="the carver of masks",x=712.5,y=347.5},
+{look="ashkai_cook",name="Mesha",roam=0,role="ashkai_cook",title="who guards the pot",x=708.5,y=356.5},
+{look="ashkai_rider_foot",name="Haskel",roam=0,role="ashkai_keeper",title="the keeper of the lizards",x=711.5,y=356.5},
+{look="ashkai_huntress",name="Tavren",roam=2,role="ashkai_huntmaster",title="who leads the hunt",x=695.5,y=353.5},
+{look="reed_man",name="Nalo",roam=0,role="ashkai_boats",title="the boat builder",x=690.5,y=363.5},
+{look="ashkai_child",name="Lio",roam=6,role="ashkai_child",title="who runs",x=704.5,y=357.5},
+{look="ashkai_child_2",name="Senna",roam=6,role="ashkai_child",title="who asks questions",x=700.5,y=355.5},
+{look="ashkai_child_3",name="Bram",roam=6,role="ashkai_child",title="who wants to hunt",x=698.5,y=358.5},
 }
 P.pier={413,399}
 P.plains={camp={x=663.5,y=151.8},foal={x=641.5,y=173.5},pool={r=1.15,x=546,y=239},posts={{x=680.5,y=140.2},{x=683.5,y=163.2},{x=649.5,y=166.2}},queen={x=639.5,y=93.5},stones={{key="trader",x=549.5,y=240.5},{key="knight",x=543.5,y=237.5},{key="thief",x=547.5,y=245.5}},tigers={{x=704.5,y=81.5},{x=682.5,y=209.5}}}
@@ -1404,7 +1421,9 @@ P.props={
 {s="serpent_b",x=530,y=364},
 {s="serpent_a",x=530,y=378},
 {light={255,206,120,150},s="lanterntree",up=70,x=679,y=387},
+{id="reed_wall",s="storywall",x=699,y=344},
 }
+P.reedfolk={banks={{670.5,372.5},{648.5,339.5},{676.5,341.5},{656.5,380.5},{686.5,376.5},{717.5,372.5},{713.5,386.5},{642.5,384.5},{734.5,337.5}},beds={689,344,696,349},drums={702.5,347.5},fire={702.5,352.5},gate={686.5,352.5},guest={697.5,347.5},herons={{659.5,343.5},{684.5,327.5},{699.5,386.5},{728.5,380.5},{653.5,392.5},{712.5,324.5},{693.5,372.5}},hunts={{key="croc",signs={{676.5,356.5},{668.5,362.5},{674.5,370.5}},x=679.5,y=372.5},{key="frog",signs={{665.5,350.5},{663.5,338.5},{667.5,331.5}},x=670.5,y=330.5},{key="poachers",signs={{676.5,356.5},{668.5,366.5},{661.5,376.5}},x=660.5,y=385.5}},mask={712.5,346.5},nest={677.5,370.5},paint={714,348},pen={715.5,357,713,354,718,360},penGate={711.5,357},pot={707,355},race={{717.5,362.5},{730.5,352.5},{728.5,338.5},{716.5,329.5},{706.5,325.5},{694.5,327.5},{686.5,332.5},{674.5,341.5},{670.5,354.5},{675.5,368.5},{684.5,378.5},{697.5,381.5},{710.5,384.5},{722.5,378.5},{727.5,367.5},{714.5,366.5}},village={702.5,352.5,19},wall={702,345.5},watch={660.5,354.5}}
 P.regions={
 {danger=1,name="Briar Vale"},
 {danger=2,name="Copper Pass"},
@@ -1482,7 +1501,7 @@ P.southland={
 {key="broken_field",name="The Field of Broken Swords",r=10,text="Old blades stand in the ground. Your steps are loud here.",x=678,y=283},
 {key="spring",name="The Warm Hollow",r=8,text="Steam rises from a pool between the mountains.",x=694,y=240},
 {key="medusa_isle",name="The Still Garden",r=12,text="Stone people stand between the flowers. Each one looks back over the shoulder.",x=546,y=238},
-{key="reed_village",name="The Drum Isle",r=12,text="A fire pit, nets and carved posts. Drums call from far away.",x=702,y=352},
+{key="reed_village",name="The Drum Isle",r=17,text="Reed huts stand around a fire. Carved posts look at you, and a drum stops.",x=702,y=352},
 {key="belfry",name="The Drowned Belfry",r=7,text="Only the upper part of a bell tower stands above the mire.",x=649,y=346},
 {key="rustlers",name="The Rope Camp",r=10,text="Tents, ropes and red cows with the sign of Dustwall.",x=672,y=407},
 }
@@ -4423,6 +4442,40 @@ P.spawns={
 {k="deer",n=2,on="root_healed",r=5,t=90,x=25,y=69},
 {k="deer",n=2,on="root_healed",r=5,t=90,x=29,y=80},
 {k="deer",n=2,on="root_healed",r=5,t=90,x=19,y=62},
+{k="ashkai_hunter",n=1,r=1,t=260,x=688,y=353},
+{k="ashkai_huntress",n=1,r=1,t=260,x=689,y=351},
+{k="ashkai_singer_mob",n=1,r=1,t=260,x=693,y=351},
+{k="ashkai_scout",n=1,r=1,t=260,x=691,y=342},
+{k="ashkai_huntress",n=1,r=1,t=260,x=705,y=363},
+{k="ashkai_scout",n=1,r=1,t=260,x=717,y=351},
+{k="ashkai_rider_mob",n=1,r=1,t=260,x=696,y=359},
+{k="ridge_lizard",n=2,r=2,t=260,x=715,y=357},
+{k="crocodile",n=1,r=0,t=320,x=670,y=372},
+{k="crocodile",n=1,r=0,t=320,x=648,y=339},
+{k="crocodile",n=1,r=0,t=320,x=676,y=341},
+{k="crocodile",n=1,r=0,t=320,x=656,y=380},
+{k="crocodile",n=1,r=0,t=320,x=686,y=376},
+{k="crocodile",n=1,r=0,t=320,x=717,y=372},
+{k="crocodile",n=1,r=0,t=320,x=713,y=386},
+{k="crocodile",n=1,r=0,t=320,x=642,y=384},
+{k="crocodile",n=1,r=0,t=320,x=734,y=337},
+{k="giant_frog",n=1,r=1,t=280,x=668,y=334},
+{k="giant_frog",n=1,r=1,t=280,x=659,y=330},
+{k="giant_frog",n=1,r=1,t=280,x=692,y=390},
+{k="giant_frog",n=1,r=1,t=280,x=722,y=386},
+{k="giant_frog",n=1,r=1,t=280,x=648,y=372},
+{k="giant_frog",n=1,r=1,t=280,x=731,y=350},
+{k="marsh_heron",n=1,r=1,t=240,x=659,y=343},
+{k="marsh_heron",n=1,r=1,t=240,x=684,y=327},
+{k="marsh_heron",n=1,r=1,t=240,x=699,y=386},
+{k="marsh_heron",n=1,r=1,t=240,x=728,y=380},
+{k="marsh_heron",n=1,r=1,t=240,x=653,y=392},
+{k="marsh_heron",n=1,r=1,t=240,x=712,y=324},
+{k="marsh_heron",n=1,r=1,t=240,x=693,y=372},
+{k="ridge_lizard",n=1,r=2,t=400,x=723,y=396},
+{k="ridge_lizard",n=1,r=2,t=400,x=655,y=322},
+{k="ashkai_hunter",n=1,r=2,t=300,x=660,y=354},
+{k="ashkai_huntress",n=1,r=2,t=300,x=661,y=354},
 }
 P.start={266.5,268.5}
 P.towns={

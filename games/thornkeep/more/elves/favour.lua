@@ -1,7 +1,7 @@
 -- The favour of a people, and the money of the elves.
 -- hero.rep[key] holds the favour of the hero with one people: elf, reed, silk or coil. Another pack can write its own numbers there.
 -- These functions work for each people that has a row in G.reps:
---   G.reps[key]={name='the elves',lo=-20,hi=200,levels={{0,'Stranger'},{10,'Guest'}},colour='f0d060'}
+--   G.reps[key]={name='the elves',lo=-20,hi=200,levels={{0,'Stranger'},{10,'Guest'}},colour='f0d060'}  word is the name of the points, and favour without it.
 --   G.rep(key)            The favour as a number. It is 0 for a new hero.
 --   G.addRep(key,n,why)   Add n inside the limits of the row, and tell the player. why is a short text for the message. Return the change.
 --   G.raiseRep(key,least) Give at least this favour, for example after a great help. The player reads the same messages.
@@ -33,7 +33,7 @@ return function(A,G,kit)
     reps()[key]=now
     local h,d=G.hero,now-old
     h.dirty=true
-    G.word(h,(d>0 and '+' or '')..floor(d)..' favour',d>0 and (row.colour or 'f0d060') or BAD)
+    G.word(h,(d>0 and '+' or '')..floor(d)..' '..(row.word or 'favour'),d>0 and (row.colour or 'f0d060') or BAD)
     if why then G.say(why,d>0 and GOOD or BAD) end
     if row.levels then
       local a,b=G.repLevel(key,old),G.repLevel(key,now)

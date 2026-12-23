@@ -281,6 +281,7 @@ The content pack `more/elves.lua` holds the people of Lindenhall, their favour, 
 Other packs can use these points:
 
 - `hero.rep` holds the favour of each people. A row in `G.reps` gives a people its levels, and `G.rep(key)`, `G.addRep(key,n,why)`, `G.raiseRep(key,least)` and `G.repLevel(key)` read and change it. The moment `rep` comes after each change.
+- `word` in a row of `G.reps` replaces the word `favour` in the text above the hero. The Ashkai have the word `trust`.
 - A table in `X.names` adds a page to the Book of Names. The comment at the top of `more/elves/names.lua` lists the fields of a row.
 - `G.knowsName(id)` tells if the hero knows the name of a creature, and `G.learnName(id,name)` teaches it.
 - `drinks=true` in the row of a creature sends it to a jar of strong wine. `beans=true` makes it run from red beans.
@@ -302,6 +303,17 @@ The content pack `more/plains.lua` holds the herd, the animals of the steppe and
 - `bright=true` in the row of a shield throws the gaze of Medusa back. `stare` holds the seconds that a block turns a foe to stone.
 - `gallop` in the row of a weapon adds a part to its blows from the saddle, in percent.
 - `require('more.plains').medusa.looks(m,h)` tells if the gaze of `m` reaches the hero `h`.
+
+The content pack `more/reedfolk.lua` holds the Ashkai of the Drum Isle, their trust and the animals of the Lantern Mire. Its parts are in the folder `more/reedfolk`.
+Other packs can use these points:
+
+- `C.offer(label,run)` in `more/reedfolk/core.lua` makes a row for button A. A function in `C.offers` puts the row near the hero, and the row makes no new table in a frame.
+- `C.useThing(use,run,label)` gives a thing with the field `use` its action.
+- `h.meek` above zero means that nobody attacks the hero. The race with lizards sets it, and the end of the race clears it.
+- The field `quarry=true` marks a beast of the daily hunt.
+- `B.sinks(e,dt)` in `more/reedfolk/beasts.lua` lets a figure of `ridge_lizard` wade. It sets `e.extra` from 0 to 1 for the depth of the water.
+- `Q.pace` in `more/reedfolk/games.lua` is the speed of the first rival in the race, in tiles for each second.
+- The seconds of the peace sign are `WAIT`, `FLY`, `HALT` and `GRACE` at the top of `more/reedfolk/trust.lua`.
 
 These lists take the look and the light of a land:
 

@@ -423,16 +423,16 @@ return function(K)
     p.orb(.9,0,.1,2.6,2.85,3.7,p.c) p.orb(-.8,0,.6,2.9,3,2.9,p.d)
     p.bar(3.2,0,2.4,3.6,0,-1.4,.55,.75,p.f)
     for y=-1,1,2 do
-      p.stud(3.4,y*1.15,.5,0x1a1026,3,2) p.bar(3,y*.4,1.9,2.2,y*2.4,1.5,.5,.45,blue) p.bar(3,y*.5,-1.8,2.2,y*2.1,-1.1,.42,.42,p.f)
+      p.stud(3.4,y*1.15,.5,0x1a1026,3,2) p.bar(3,y*.4,1.9,2.2,y*2.4,1.5,.5,.45,blue)
       p.bar(-.2,y*1.6,3,-.8,y*4,6,.95,.8,p.c) p.bar(-.8,y*4,6,-1.8,y*5,10.6,.8,.3,p.c) p.bar(-.8,y*4,6,.8,y*7,8,.65,.2,p.c) p.bar(-1.3,y*4.5,8.4,-2.8,y*7,11,.5,.15,p.c)
-      p.rope({node=p.HEAD,x=.6,y=y*6.4,z=7.6,len=4.2,links=2,lift=1.2,off=.2},{.22,.24,.85},shell)
+      p.rope({node=p.HEAD,x=.6,y=y*6.4,z=7.6,len=4.2,links=1,lift=1.2,off=.2},{.22,.24,.85},shell)
     end
   end,{c=0xdcc496,f=ochre,hair='none',up=6})
   form('head','lizardmask',function(p)
     -- A wide mask like the head of a ridge lizard, with round eyes on top and a frill of leaves.
     p.head()
     p.orb(.6,0,.9,3.3,3.7,2.7,p.c) p.orb(2.8,0,-.2,2.6,3.6,1.35,p.c) p.orb(3,0,-1.3,2.1,3.1,.7,0x3a2024)
-    for i=-1,1 do p.bar(4.9-abs(i)*.5,i*1.6,-.9,5-abs(i)*.5,i*1.7,-2.1,.5,.12,white) end
+    for i=-.6,.6,1.2 do p.bar(4.9-abs(i)*.5,i*1.6,-.9,5-abs(i)*.5,i*1.7,-2.1,.5,.12,white) end
     p.bar(1.4,0,3,4.8,0,.7,.8,.6,p.f)
     for y=-1,1,2 do
       p.orb(1.7,y*1.8,2.8,1.35,1.35,1.35,ochre) p.stud(2.9,y*2,2.9,0x1a1026,2,2)
@@ -484,9 +484,9 @@ return function(K)
   end,{stuff=0x5a6478})
   weapon('reed_bow','bow',10,{2,-8,2,8},function(p) p.bar(1.3,-2.2,1.3,2.2,1.15,1.15,blue) p.both(1.4,1.9,1.7,2.9,1.3,1.2,white) end,{stuff=0xa8743a})
   -- A long tube. The hand holds it near its end.
-  weapon('blowpipe','staff',18,{4,0,14,0},function(p)
+  weapon('blowpipe','cross',18,{4,0,14,0},function(p)
     p.rod(-7,17,.72,.72,0xd0b060) for i=0,3 do p.ring(-4+i*5.6,1,.45,i%2==0 and blue or white) end p.rod(-7.4,-6.4,1.05,.9,clay) p.rod(16.4,17.6,.95,1.05,clay)
-  end)
+  end,{wide=1.15,shaft=true})
   -- A carved staff. A heron stands on it, and shells hang below the bird.
   weapon('heron_staff','staff',18,{9,0,16,0},function(p)
     p.rod(-12,9,.85,.9,0x8a5a34) for i=0,2 do p.ring(-6+i*4,1.15,.55,({white,ochre,blue})[i+1]) end

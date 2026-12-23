@@ -150,6 +150,8 @@ local FLIGHT=pose{x=2.6,z=2.4,pitch=-.24,hx=2.6,hz=3.4,hp=-.05,jaw=.8,fin=.8,tl=
 local STRIKE=pose{x=1.6,z=2.4,pitch=-.36,hx=.4,hz=3.4,hp=.24,jaw=1,fin=1,tl=-.05,tb=.05,lx=6.2,lz=5.2,lt=-.6,rx=8,rz=6.6,rt=-.7,heel=.1,ax=2,az=1.6}
 local LAND=pose{x=.6,z=-4.4,pitch=.16,hx=1.4,hz=-3.6,hp=.24,jaw=.3,fin=.6,tl=.4,lx=2.4,rx=4.4,heel=1}
 local CURLED=pose{z=-6.9,pitch=.02,roll=.03,hx=-7.8,hy=8.4,hz=-14.6,hw=2.55,hp=.12,ht=.08,lid=1,fin=0,tl=-.42,tb=.13,tc=.46,ts=.12,lx=3.4,rx=3.4,ly=1.2,ry=.4,heel=1.42,wide=1.5,ax=-1,az=-.6}
+-- It lies on its folded legs with the head low and the fin shut, and it looks at the person who won.
+local KNEEL=pose{z=-6.4,pitch=.08,hx=1.4,hz=-11.2,hp=.02,fin=0,tl=-.38,tb=.12,tc=.14,ts=.3,lx=3.4,rx=3.4,ly=1.2,ry=.6,heel=1.42,wide=1.4,az=-.4}
 local SIP=pose{x=1.2,z=-3.6,pitch=.46,hx=2.6,hz=-13.2,hp=.66,fin=.16,tl=-.14,tb=.06,lx=1.4,rx=3.4,heel=.9}
 local SWALLOW=pose{x=0,z=-.6,pitch=-.1,hx=-.6,hz=3.4,hp=-.72,jaw=.18,fin=.4,lx=1.2,rx=3}
 local GONE=pose{z=-1.6,pitch=.04,hx=2.6,hy=-1.2,hz=-3.4,hp=.24,ht=-.5,jaw=.55,lid=1,fin=.55,tl=-.05,tb=.02,tc=.12,ts=0,lx=4.4,lz=4.2,lt=.6,rx=-1.8,rz=2.4,rt=.9,heel=.4,ax=1,az=-.6}
@@ -194,6 +196,10 @@ end
 function moves.sleep(q,k,u,w,h,f,p)
   to(q,CURLED,ease(0,1,k))
   q.z=q.z+.3*sin(TAU*p.time*.5)*k
+end
+function moves.kneel(q,k,u,w,h,f,p)
+  to(q,KNEEL,ease(0,1,k))
+  q.z=q.z+.25*sin(TAU*p.time*.7)*k
 end
 function moves.drink(q,k,u,w,h,f,p)
   -- Two draughts. After each one the head goes up and the water runs down the throat.
@@ -273,6 +279,9 @@ local function move(s,p)
     local g=pi*.47*b*b
     joint(ROOT,ROOT,0,(m.high or 13)*sin(g)*.86,(4.2-13*cos(g))*b*b+1.4*sin(pi*b)*(1-b)+3*hump(.4,.66,.74,.92,fall),0,0,g)
   end
+  -- In a swamp it wades: the water hides its feet, and the body, the head and the rider come down. p.extra from 0 to 1 is the depth.
+  local deep=min(1,p.extra or 0)*(1-fall)
+  if deep>0 then q.z,q.hz,q.pitch,q.hp,q.tl=q.z-5.6*deep,q.hz-3.4*deep,q.pitch-.05*deep,q.hp-.06*deep,q.tl+.16*deep end
   -- The ridden lizard keeps its fin behind the back of the rider.
   if p.ride then q.fin=min(.8,q.fin) end
 
@@ -333,6 +342,7 @@ local function move(s,p)
     spot(SHANK+i,ground,kx,mix(hipy,y,.4)+d*.4+out,max(3.2,kz))
     spot(HOCK+i,ground,jx,mix(hipy,y,.85)+out*.4,max(1.2,jz))
     joint(FOOT+i,ground,x,y,h,d*(.1+.1*q.wide),max(-1,min(toes,(h-sole*.7)/3)),0)
+    if deep>0 then Z[HOCK+i],Z[FOOT+i]=1-deep,1-deep Z[SHANK+i]=1-.35*deep end
     if fall>0 then above(SHANK+i,BASE,3.6) above(HOCK+i,BASE,1.6) above(FOOT+i,BASE,1.6) end
     -- The arms swing against the legs.
     local g=(.9*step*pace*.6+.25*sin(TAU*time+i))
@@ -365,7 +375,7 @@ local function move(s,p)
   copy(ROOT,BASE)
 end
 if jit then for _,f in pairs(moves) do jit.off(f) end end
-M.ridge_lizard={build=build,move=move,acts={'flinch','roar','heavy','stomp','ram','charge','fan','leap','sleep','drink','look','shake'}}
+M.ridge_lizard={build=build,move=move,acts={'flinch','roar','heavy','stomp','ram','charge','fan','leap','sleep','kneel','drink','look','shake'}}
 end
 
 -- The rider -----------------------------------------------------------------------------

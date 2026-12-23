@@ -15,7 +15,7 @@ return function(kit)
   G.hurt=function(e,...) if e==h then hits=hits+1 end return hurt(e,...) end
   local function field(x,y) clean() h.x,h.y=x or FX,y or FY h.z=World.z(h.x,h.y) h.hp,h.root,h.stun,h.slow,h.shove,h.rollX,h.roll,h.poison,h.mount=h.max,0,0,0,nil,nil,0,nil,nil h.burnT,h.gloom,h.bleed,h.bleedT=nil,nil,nil,nil hits=0 end
   -- A creature that does only what the test starts.
-  local function calm(id,x,y,o) local m=G.spawn(id,x,y,o) m.ability,m.cool,m.target,m.alert=1e9,1e9,h,1e9 m.straight=true if m.side=='prey' or m.side=='calm' then m.angry=h end return m end
+  local function calm(id,x,y,o) local m=G.spawn(id,x,y,o) m.ability,m.cool,m.target,m.alert=1e9,1e9,h,1e9 m.straight=true if m.side=='prey' or m.side=='calm' or m.side=='ally' then m.angry=h end return m end
   local function wait(seconds,fn) for _=1,floor(seconds/step+.5) do G.update(step,0,0) if fn and fn() then return true end end end
   new() strong() h.stat.grace=0
 
@@ -258,7 +258,7 @@ return function(kit)
       check('the movement of '..name,knows[row.act] or not moves,row.act)
       check('the mouth of '..name,(row.act~='breath' or row.mouth) and (not row.mouth or #row.mouth==2 and row.form))
       check('the times of '..name,row.time>=.4 and row.rest>=.2 and row.wait>=4 and (row.near or 0)<(row.far or 99))
-      check('what '..name..' does',row.form or row.bolts or row.call or row.raise or row.mend)
+      check('what '..name..' does',row.form or row.bolts or row.call or row.raise or row.mend or row.land)
       if row.call then check('who comes for '..name,X.creatures[row.call]) end if row.raise then check('who rises for '..name,X.creatures[row.raise]) end
       if row.form then
         if (row.rest or 0)>=.5 and (row.dmg or 1)>=1 then heavy=true end
@@ -322,6 +322,8 @@ return function(kit)
       m.phase=row.phase or m.phase side(m,row)
       if row.raise then G.bodies[1]={x=m.x+1,y=m.y,z=0,look=m.look,t=99,items={}} end
       if row.mend then calm(c.clan and id or 'orc',m.x+1,m.y+1).hp=1 end
+      -- The song of an ally needs a friend who hears it.
+      if row.land and not row.form then calm(id,m.x+1,m.y+1) end
       m.waits={} for _,q in ipairs(c.deeds) do if q~=row then m.waits[q.id]=1e9 end end
       m.ability=0
       check('the deed '..row.id..' of '..id..' can come',G.wantDeed(m,h,l) and m.deed.row==row and m.lastDeed==row.id)
@@ -616,7 +618,7 @@ return function(kit)
   for id,c in pairs(fighters) do
     field() if c.dark then G.clock=floor(G.clock/G.DAY)*G.DAY+22*60 end
     local m=G.spawn(id,FX+4,FY,{target=h,alert=1e9})
-    if m.side=='prey' or m.side=='calm' then m.angry=h end m.max,m.hp=1e6,1e6
+    if m.side=='prey' or m.side=='calm' or m.side=='ally' then m.angry=h end m.max,m.hp=1e6,1e6
     local foe
     if m.side=='prey' and (c.size or 2)<3 then m.pet,m.fighter,m.side,m.angry={},true,'ally',nil foe=calm('orc',FX+2,FY) foe.max,foe.hp=1e6,1e6 end
     local least=foe and 1 or 3

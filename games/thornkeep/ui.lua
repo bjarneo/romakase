@@ -1369,7 +1369,8 @@ function U.hud()
   slot(U.w-56.5,by,s and 'i_s_'..s.id,U.key('x'),s and s.mana,h.mana<(s and s.mana or 0))
   slot(U.w-30,by,X.items[h.quick] and X.items[h.quick].icon,U.key('y'),G.count(h.quick))
   if h.casting then bar(U.w/2-30,U.h-44,60,3,1-h.casting.t/h.casting.total,'c89aff') end
-  if f and not h.casting then local label=h.shade and f.kind=='altar' and 'Return to life' or f.label local w=width(label)+16 local x,y=at(h) hint('a',label,floor(x-w/2),min(U.h-46,floor(y+14))) end
+  -- The panel of the wheel shows the label itself, so it does not stand here too. A moored ship has no label in its panel.
+  if f and not h.casting and not (h.steers and h.ship and not h.ship.moored) then local label=h.shade and f.kind=='altar' and 'Return to life' or f.label local w=width(label)+16 local x,y=at(h) hint('a',label,floor(x-w/2),min(U.h-46,floor(y+14))) end
   if h.fishing then text(h.fishing.wait and 'Wait...' or 'Pull now!',U.w/2,U.h-50,h.fishing.wait and 'd8cce4' or gold,'c') end
   if G.placing then
     local ok,why=M.canBuild(G.placing.plan,M.siteFor(G.placing.plan))

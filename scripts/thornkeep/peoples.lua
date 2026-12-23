@@ -5,7 +5,7 @@ local most={
   elf_elder=130,elf_bowyer=100,elf_guard=136,elf_guard_2=136,elf_guard_blade=150,elf_hunter=115,
   pirate_deckhand=130,pirate_deckhand_2=130,pirate_deckhand_3=144,pirate_deckhand_4=144,pirate_deckhand2=130,pirate_gunner=130,pirate_gunner_2=130,pirate_bosun=120,
   pirate_cook=105,ship_cook=92,pirate_captain=146,pirate_lookout=112,orla_marr=150,navigator=100,ship_gunner=110,old_salt=120,
-  ashkai_hunter=134,ashkai_huntress=134,ashkai_scout=115,ashkai_singer=105,ashkai_rider_foot=118,ashkai_rider=240,reed_rider=240,ashkai_elder=128,ashkai_elder_2=118,ashkai_carver=112,ashkai_cook=96,ashkai_child_3=92,
+  ashkai_hunter=134,ashkai_huntress=134,ashkai_scout=115,ashkai_singer=105,ashkai_rider_foot=118,ashkai_rider=240,reed_rider=240,ashkai_hunter_bare=118,ashkai_huntress_bare=118,ashkai_huntress_spear=134,ashkai_elder=128,ashkai_elder_2=118,ashkai_carver=112,ashkai_cook=96,ashkai_child_3=92,
   reed_man=95,reed_man_2=118,reed_woman=95,reed_woman_3=108,boatwright=108,boatwright_2=102,eel_cook=96,reed_guard=134,reed_guard_2=146,reed_banker=105,star_mage=145}
 function T.limits(kit) for name,n in pairs(most) do kit.limits[name]=n end end
 

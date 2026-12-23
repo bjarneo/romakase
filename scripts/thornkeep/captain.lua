@@ -575,7 +575,7 @@ function P.test(kit)
   duel{flags={captain_wet=true}} G.hurt(m,math.max(1,m.hp-m.max*.28),h,{pure=true}) wait(1,function() return C.keg end,0,0,heal) check('the wet barrel',C.keg and C.keg.wet) hp=s.hp check('it only smokes',wait(9,function() return not C.keg end,0,0,heal) and s.hp==hp and (m.stun or 0)>0)
   G.hurt(m,1e5,h) run(.2) C.win('killed') run(.5) check('the end of the captain',m.dead and s.mine and h.flags.captain_won=='killed' and h.named.gullbite) h.x,h.y=G.place(368.5,390) run(1.5) check('nobody sits in the corner',not C.guestm)
   -- A hero who falls leaves her as she was.
-  duel() h.hp=0 G.hurt(h,1e6,m,{pure=true}) run(2) check('the hero falls',h.shade) check('she waits for the next try',wait(70,function() return not m.awake or m.gone end))
+  duel() h.hp=1 G.hurt(h,1e6,m,{pure=true}) run(2) check('the hero falls',h.shade) check('she waits for the next try',wait(70,function() return not m.awake or m.gone end))
 
   -- The raid. The first one starts by itself near the harbour, and the next one waits for 3 days.
   start(408,402) h.flags.captain_next=nil run(1.2) check('the day of the raid',h.flags.captain_next and h.flags.captain_next<=h.play+600) h.play=h.flags.captain_next+1
