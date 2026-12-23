@@ -5,13 +5,15 @@ package.path='games/thornkeep/?.lua;'..package.path
 local part=...
 local packs=dofile('scripts/thornkeep/packs.lua')
 if not part then
+  -- A script that loads this file without the name of a part must not start all parts again in each part.
+  assert(not os.getenv 'THORNKEEP_PART','A part of the rules test cannot start all parts. Give the name of a part.')
   local names={'limits','base'}
   packs('test',nil,function(_,name) names[#names+1]=name end)
   -- Start each part with the interpreter and the options of this process.
   local first,command=0,{}
   while arg[first-1] do first=first-1 end
   for i=first,0 do command[#command+1]="'"..arg[i].."'" end
-  local f=assert(io.popen("printf '%s\\n' "..table.concat(names,' ')..' | xargs -P 6 -n 1 '..table.concat(command,' ')..' 2>&1'))
+  local f=assert(io.popen("printf '%s\\n' "..table.concat(names,' ')..' | THORNKEEP_PART=1 xargs -P 6 -n 1 '..table.concat(command,' ')..' 2>&1'))
   local passed,done=0,{}
   for line in f:lines() do
     print(line)
