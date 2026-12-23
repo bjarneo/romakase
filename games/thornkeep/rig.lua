@@ -7,15 +7,18 @@ local R={}
 local sin,cos,floor,ceil,min,max,abs,sqrt=math.sin,math.cos,math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt
 -- The camera looks down at 30 degrees, which gives a 2:1 ground tile.
 local CE,SE=cos(math.rad(30)),sin(math.rad(30))
+local FLAT=SE/CE
 ffi.cdef[[
 typedef struct { float x1,y1,z1,r1,x2,y2,z2,r2; int32_t n1,n2; float id; uint8_t r,g,b,a; } tk_limb;
 typedef struct { float x,y,z,rx,ry,rz; int32_t n; float id; uint8_t r,g,b,a; } tk_egg;
 typedef struct { float x1,y1,z1,x2,y2,z2,x3,y3,z3,bias; int32_t n1,n2,n3; float id; uint8_t r,g,b,a; } tk_face;
 typedef struct { float x,y,z,bias,w,h; int32_t n; uint8_t r,g,b,a; } tk_dot;
+typedef struct { float x,y,z,rx,ry,wide; int32_t n; uint8_t r,g,b,a; } tk_wave;
 // The meaning of the numbers depends on the kind. The alpha byte holds 32 times the kind, plus 16 for a glow.
+// It holds 4 more for a figure in the water. Such a figure shows only what is above the ground of its root.
 typedef struct { float ax,ay,az,aw,bx,by,bz,bw,cx,cy,cz,cw,ox,oy; uint8_t r,g,b,a; } tk_shape;
 ]]
-R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK=0,1,2,3,4
+R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK,R.WAVE=0,1,2,3,4,5
 
 -- Nodes. Three rows turn the axes of a node into view axes: to the right, down and toward the camera.
 local NODES=192
@@ -33,8 +36,19 @@ function R.view(angle,k)
   N[4],N[5],N[6],N[7]=ca*SE,sa*SE,-CE*k,0
   N[8],N[9],N[10],N[11]=ca*CE,sa*CE,SE*k,0
   R.k=k
+  R.side,R.top,R.turn=0,0,0
   ffi.copy(Z,whole,NODES*4)
   x0,y0,x1,y1=1e9,1e9,-1e9,-1e9
+end
+-- A ship in front of a body in the water hides what is behind its side and what is inside its hull. The side is way units to the front
+-- of the root, and its rail is high units above the water. turn is the angle between the front and the way straight through the side.
+-- A ship beside the body or behind it has a rail of 2 pixels here. It hides only the foam, because no foam lies on a hull.
+-- Each picture starts without a ship.
+function R.wall(way,high,turn)
+  turn=turn or 0
+  local c=cos(turn)
+  R.side,R.turn=way*c*R.k,turn
+  R.top=N[4]*c-N[5]*sin(turn)>.12*R.k and max(4,high*R.k) or 2
 end
 function R.bounds() return x0,y0,x1,y1 end
 -- Move the root to a seat on another figure, and change the size. The rider keeps half of a small pitch and a third of a steep one.
@@ -144,23 +158,29 @@ function R.dot(s,x,y,z,c,bias,w,h) put(s.dots,0,c,3,false,x,y,z,bias or 1.5,ceil
 function R.streak(s,a,b,d,c)
   put(s.trails,0,c,4,false,a[1],a[2],a[3],b[1],b[2],b[3],d[1],d[2],d[3],0,a[4],b[4],d[4],a[5],b[5],d[5])
 end
--- Record a look. The model keeps its measures in s.m.
+-- Foam and waves on the water around a body. rx and ry are the size of the body at the water line, and wide is the way of the waves.
+-- The size of the node gives the power of the foam. The waves follow s.tide, a slow clock from 0 to 4 that move() sets.
+function R.wave(s,x,y,z,rx,ry,wide,c) put(s.waves,0,c,5,false,x,y,z,rx,ry,wide,s.node) end
+-- A soft spot on the ground, such as deep water. Its colour is strong in the middle and fades to the rim.
+function R.pool(s,x,y,z,rx,ry,c) put(s.waves,0,c,5,true,x,y,z,rx,ry,0,s.node) end
+-- Record a look. The model keeps its measures in s.m. With s.m.wet, the figure stands in the water.
 function R.record(model,o)
-  local s={o=o,n=0,node=0,m={},limbs={},eggs={},faces={},dots={},trails={},move=model.move}
+  local s={o=o,n=0,node=0,m={},limbs={},eggs={},faces={},dots={},trails={},waves={},tide=0,move=model.move}
   model.build(s,o)
+  local wet=s.m.wet and 4 or 0
   local function pack(list,kind,names)
     local out=ffi.new(kind..'[?]',max(1,#list))
     for i,q in ipairs(list) do
       local p=out[i-1]
       for k,name in ipairs(names) do p[name]=q[k] end
-      p.r,p.g,p.b,p.a=q.r,q.g,q.b,q.a
-      if kind~='tk_dot' then p.id=q.id end
+      p.r,p.g,p.b,p.a=q.r,q.g,q.b,q.a+(q.a<128 and wet or 0)
+      if kind~='tk_dot' and kind~='tk_wave' then p.id=q.id end
     end
     return out,#list
   end
   local corners={'x1','y1','z1','x2','y2','z2','x3','y3','z3','bias','n1','n2','n3'}
   -- A node above the limit writes over other memory.
-  for _,q in ipairs{{s.limbs,9,10},{s.eggs,7,7},{s.faces,11,13},{s.dots,7,7},{s.trails,11,13}} do
+  for _,q in ipairs{{s.limbs,9,10},{s.eggs,7,7},{s.faces,11,13},{s.dots,7,7},{s.trails,11,13},{s.waves,7,7}} do
     for _,p in ipairs(q[1]) do for k=q[2],q[3] do assert(p[k]>=0 and p[k]<NODES,'A shape uses a node above the limit') end end
   end
   s.trailLevel=ffi.new('float[?]',max(1,#s.trails*3))
@@ -170,13 +190,15 @@ function R.record(model,o)
   s.faces,s.faceCount=pack(s.faces,'tk_face',corners)
   s.dots,s.dotCount=pack(s.dots,'tk_dot',{'x','y','z','bias','w','h','n'})
   s.trails,s.trailCount=pack(s.trails,'tk_face',corners)
-  s.count=s.limbCount+s.eggCount+s.faceCount+s.dotCount+s.trailCount
+  s.waves,s.waveCount=pack(s.waves,'tk_wave',{'x','y','z','rx','ry','wide','n'})
+  s.count=s.limbCount+s.eggCount+s.faceCount+s.dotCount+s.trailCount+s.waveCount
   return s
 end
 
 -- Trace ------------------------------------------------------------------------
 -- Write every shape of a figure for the present nodes. Return the next free place.
-local function limbs(list,count,out,n,k)
+-- A shape of a wet figure that is below the water takes no place and no room in the picture.
+local function limbs(list,count,out,n,k,wet)
   local l,t,r,b=x0,y0,x1,y1
   for i=0,count-1 do
     local p=list[i]
@@ -187,19 +209,23 @@ local function limbs(list,count,out,n,k)
       local ax,ay,az=u[0]*x+u[1]*y+u[2]*z+u[3],u[4]*x+u[5]*y+u[6]*z+u[7],u[8]*x+u[9]*y+u[10]*z+u[11]
       x,y,z=p.x2,p.y2,p.z2
       local bx,by,bz=v[0]*x+v[1]*y+v[2]*z+v[3],v[4]*x+v[5]*y+v[6]*z+v[7],v[8]*x+v[9]*y+v[10]*z+v[11]
-      l,r=min(l,ax-r1,bx-r2),max(r,ax+r1,bx+r2)
-      t,b=min(t,ay-r1,by-r2),max(b,ay+r1,by+r2)
-      local q=out[n]
-      n=n+1
-      q.ax,q.ay,q.az,q.aw,q.bx,q.by,q.bz,q.bw,q.cx=ax,ay,az,r1,bx,by,bz,r2,p.id
-      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+      if not wet or max(az*SE-ay*CE+r1,bz*SE-by*CE+r2)>0 then
+        local c,d=ay+r1,by+r2
+        if wet then c,d=min(c,(az+r1)*FLAT),min(d,(bz+r2)*FLAT) end
+        l,r=min(l,ax-r1,bx-r2),max(r,ax+r1,bx+r2)
+        t,b=min(t,ay-r1,by-r2),max(b,c,d)
+        local q=out[n]
+        n=n+1
+        q.ax,q.ay,q.az,q.aw,q.bx,q.by,q.bz,q.bw,q.cx=ax,ay,az,r1,bx,by,bz,r2,p.id
+        q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+      end
     end
   end
   x0,y0,x1,y1=l,t,r,b
   return n
 end
 -- The surface of an egg is the set of points where v' inverse(E) v is 1. E sums the squares of the turned axes.
-local function eggs(list,count,out,n)
+local function eggs(list,count,out,n,wet)
   local l,t,r,b=x0,y0,x1,y1
   for i=0,count-1 do
     local p=list[i]
@@ -211,22 +237,29 @@ local function eggs(list,count,out,n)
       local ex,ey,ez=a1*x+a2*y+a3*z+m[3],b1*x+b2*y+b3*z+m[7],c1*x+c2*y+c3*z+m[11]
       x,y,z=p.rx*s,p.ry*s,p.rz*s
       a1,a2,a3,b1,b2,b3,c1,c2,c3=a1*x,a2*y,a3*z,b1*x,b2*y,b3*z,c1*x,c2*y,c3*z
-      local xx,yy=a1*a1+a2*a2+a3*a3,b1*b1+b2*b2+b3*b3
+      local xx,yy,zz=a1*a1+a2*a2+a3*a3,b1*b1+b2*b2+b3*b3,c1*c1+c2*c2+c3*c3
+      local yz=b1*c1+b2*c2+b3*c3
       local hx,hy=sqrt(xx),sqrt(yy)
-      l,r,t,b=min(l,ex-hx),max(r,ex+hx),min(t,ey-hy),max(b,ey+hy)
-      local q=out[n]
-      n=n+1
-      q.ax,q.ay,q.az,q.aw=ex,ey,ez,xx
-      q.bx,q.by,q.bz,q.bw=a1*b1+a2*b2+a3*b3,a1*c1+a2*c2+a3*c3,yy,b1*c1+b2*c2+b3*c3
-      q.cx,q.cy,q.cz,q.cw=p.id,c1*c1+c2*c2+c3*c3,hx,hy
-      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+      if not wet or ez*SE-ey*CE+sqrt(zz*SE*SE+yy*CE*CE-2*yz*SE*CE)>0 then
+        local d=ey+hy
+        if wet then d=min(d,(ez+sqrt(zz))*FLAT) end
+        l,r,t,b=min(l,ex-hx),max(r,ex+hx),min(t,ey-hy),max(b,d)
+        local q=out[n]
+        n=n+1
+        q.ax,q.ay,q.az,q.aw=ex,ey,ez,xx
+        q.bx,q.by,q.bz,q.bw=a1*b1+a2*b2+a3*b3,a1*c1+a2*c2+a3*c3,yy,yz
+        q.cx,q.cy,q.cz,q.cw=p.id,zz,hx,hy
+        q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+      end
     end
   end
   x0,y0,x1,y1=l,t,r,b
   return n
 end
-local function faces(list,count,out,n,k,levels)
+local function faces(list,count,out,n,k,levels,wet)
   local l,t,r,b=x0,y0,x1,y1
+  -- One path of the code serves wet and dry figures, because the compiler gives up on a second path here.
+  local low=wet and 0 or -1e9
   for i=0,count-1 do
     local p=list[i]
     local u,v,w=N+p.n1*12,N+p.n2*12,N+p.n3*12
@@ -240,7 +273,7 @@ local function faces(list,count,out,n,k,levels)
       local ux,uy,uz,vx,vy,vz=bx-ax,by-ay,bz-az,cx-ax,cy-ay,cz-az
       local nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
       -- A face that shows its edge covers no pixels.
-      if abs(nz)>.02 then
+      if abs(nz)>.02 and max(az*SE-ay*CE,bz*SE-by*CE,cz*SE-cy*CE)>low then
         -- Turn the normal to the viewer. A choice between two values here stops the compiler.
         local s=nz/(abs(nz)*sqrt(nx*nx+ny*ny+nz*nz))
         l,r=min(l,ax,bx,cx),max(r,ax,bx,cx)
@@ -260,30 +293,65 @@ local function faces(list,count,out,n,k,levels)
   x0,y0,x1,y1=l,t,r,b
   return n
 end
-local function dots(list,count,out,n)
+local function dots(list,count,out,n,wet)
   local l,t,r,b=x0,y0,x1,y1
   for i=0,count-1 do
     local p=list[i]
     local m=N+p.n*12
     if Z[p.n]>0 then
       local x,y,z=p.x,p.y,p.z
+      local ax,ay,az=m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7],m[8]*x+m[9]*y+m[10]*z+m[11]
+      if not wet or az*SE-ay*CE>0 then
+        local q=out[n]
+        n=n+1
+        q.ax,q.ay=floor(ax),floor(ay)
+        q.az,q.aw,q.bx=p.w,p.h,az+p.bias*2
+        q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+        l,r,t,b=min(l,q.ax),max(r,q.ax+p.w),min(t,q.ay),max(b,q.ay+p.h)
+      end
+    end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
+-- A wave lies on the plane of the x and y axes of its node. The shape holds the way from the screen back to this plane.
+local function waves(list,count,out,n,k,tide)
+  local l,t,r,b=x0,y0,x1,y1
+  for i=0,count-1 do
+    local p=list[i]
+    local m=N+p.n*12
+    local s=Z[p.n]
+    local rx,ry=p.rx,p.ry
+    local ax,ay,bx,by=m[0]*rx,m[4]*rx,m[1]*ry,m[5]*ry
+    local d=ax*by-ay*bx
+    if s>0 and abs(d)>.5 then
+      d=1/d
+      local x,y,z=p.x,p.y,p.z
+      local cx,cy=m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7]
+      -- The mean size of the body in pixels turns a distance into a part of the body.
+      local size=(sqrt(ax*ax+ay*ay+m[8]*m[8]*rx*rx)+sqrt(bx*bx+by*by+m[9]*m[9]*ry*ry))*.5
+      local wide=p.wide*k
+      local far=1+wide/size
+      local hx,hy=sqrt(ax*ax+bx*bx)*far,sqrt(ay*ay+by*by)*far
+      l,r,t,b=min(l,cx-hx),max(r,cx+hx),min(t,cy-hy),max(b,cy+hy)
       local q=out[n]
       n=n+1
-      q.ax,q.ay=floor(m[0]*x+m[1]*y+m[2]*z+m[3]),floor(m[4]*x+m[5]*y+m[6]*z+m[7])
-      q.az,q.aw,q.bx=p.w,p.h,m[8]*x+m[9]*y+m[10]*z+m[11]+p.bias*2
+      q.ax,q.ay,q.az,q.aw=cx,cy,hx,hy
+      q.bx,q.by,q.bz,q.bw=by*d,-bx*d,-ay*d,ax*d
+      q.cx,q.cy,q.cz,q.cw=tide,size,wide,s
       q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
-      l,r,t,b=min(l,q.ax),max(r,q.ax+p.w),min(t,q.ay),max(b,q.ay+p.h)
     end
   end
   x0,y0,x1,y1=l,t,r,b
   return n
 end
 function R.trace(f,out,n)
-  local k=R.k
+  local k,wet=R.k,f.m.wet
+  if f.waveCount>0 then n=waves(f.waves,f.waveCount,out,n,k,f.tide) end
   if f.trailCount>0 then n=faces(f.trails,f.trailCount,out,n,k,f.trailLevel) end
-  n=limbs(f.limbs,f.limbCount,out,n,k)
-  n=eggs(f.eggs,f.eggCount,out,n)
-  if f.faceCount>0 then n=faces(f.faces,f.faceCount,out,n,k) end
-  return dots(f.dots,f.dotCount,out,n)
+  n=limbs(f.limbs,f.limbCount,out,n,k,wet)
+  n=eggs(f.eggs,f.eggCount,out,n,wet)
+  if f.faceCount>0 then n=faces(f.faces,f.faceCount,out,n,k,nil,wet) end
+  return dots(f.dots,f.dotCount,out,n,wet)
 end
 return R

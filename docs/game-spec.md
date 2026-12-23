@@ -118,6 +118,27 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `motion.lua` turns the state of a creature into a pose.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
 
+The content pack `more/sea.lua` holds the monsters that rise from the water: `kraken_arm`, `sea_horror`, `black_head`, `kraken_head` and `water_horse_head`.
+Each arm of the kraken is a creature of its own. A row of `data.lua` uses such a body with its name in `look` and with `swim=true`.
+`G.sea` moves these bodies. A body can hide, rise, warn, strike, hold and sink, and each of these functions has a comment in the pack.
+
+```lua
+G.sea.hide(m)                        -- The body waits below the water, and nobody can hit it.
+G.sea.rise(m,1.5,{ship=s})           -- It comes up in 1.5 seconds and holds the ship s.
+G.sea.raise(m)                       -- A hand goes up and stays there, so the player sees the blow before it falls.
+G.sea.strike(m,1.5,.7)               -- The hand falls on the deck after .7 seconds.
+G.sea.sink(m)                        -- The body goes down, hides and forgets the ship.
+```
+
+Without `ship`, a blow meets the water. With it, the body knows the ship until it hides, also when the ship moves and turns.
+Its hands hold the rail, its blows reach the deck, and the hull hides the parts behind it.
+The body does not follow the ship, so the pack keeps it in reach. A good way from the middle line of the ship is 2.4 tiles for an arm,
+3.7 tiles for the black head and 4.3 tiles for the kraken.
+
+A new body plan can use the water too. A model with `s.m.wet=true` ends at the water.
+`Rig.wave` draws a ring of foam, `Rig.pool` draws the dark water below it, and `s.tide` is their clock.
+`Rig.wall` tells the painter where the side of a ship is. The ship then hides the part of a body behind it, and no foam lies on its hull.
+
 The game has no audio files. A background thread writes each sound from numbers.
 
 - `voices.lua` holds the voices in families, such as `wolf`. A voice has the parts `call`, `hurt`, `blow` and `fall`. The file also holds the sounds of feet, wings, burning blades and marks on the ground.

@@ -5,6 +5,7 @@ local Rig,Models=require 'rig',require 'models'
 local T={}
 local g=love.graphics
 local floor,ceil,max,min,pi=math.floor,math.ceil,math.max,math.min,math.pi
+local TAU=2*pi
 local PAGE,STEP=1024,16
 local CELLS=PAGE/STEP
 local MAXS=4096             -- The most shapes in one batch.
@@ -19,6 +20,7 @@ varying highp vec4 A;
 varying highp vec4 B;
 varying highp vec4 C; // The place in the figure, the depth or the last matrix entry, and the number of the part.
 varying highp vec4 T; // The colour from 0 to 255 and the kind.
+varying highp vec4 W; // The side of a ship beside the figure: its way to the right and to the viewer, its distance and the height of its rail.
 #ifdef VERTEX
 attribute highp vec4 ShapeA;
 attribute highp vec4 ShapeB;
@@ -30,6 +32,10 @@ vec4 position(mat4 m, vec4 v) {
   highp vec4 a=ShapeA, b=ShapeB, c=ShapeC;
   T=floor(ShapeT*255.0+0.5);
   float kind=floor(T.a/32.0+0.01);
+  // The place in the batch is a whole number. The part after the point holds the ship: the angle and the height in x, and the distance in y.
+  highp vec2 o=floor(ShapeO), w=ShapeO-o;
+  highp float i=floor(w.x*64.0), side=i*0.09817477;
+  W=vec4(-sin(side),cos(side),w.y*512.0,(w.x*64.0-i)*128.0);
   A=a; B=b; C=vec4(0.0,0.0,0.0,c.x);
   if (kind<0.5) {
     // The box of a limb lies along the limb, so that few pixels miss it.
@@ -41,10 +47,10 @@ vec4 position(mat4 m, vec4 v) {
   } else if (kind<1.5) {
     // Invert the matrix of the turned axes. The result describes the surface.
     highp vec3 s=vec3(b.z*c.y-b.w*b.w,b.y*b.w-b.x*c.y,b.x*b.w-b.y*b.z);
-    highp float i=1.0/(a.w*s.x+b.x*s.y+b.y*s.z);
-    A.w=s.x*i;
-    B=vec4(s.y,s.z,a.w*c.y-b.y*b.y,b.x*b.y-a.w*b.w)*i;
-    C.z=(a.w*b.z-b.x*b.x)*i;
+    highp float u=1.0/(a.w*s.x+b.x*s.y+b.y*s.z);
+    A.w=s.x*u;
+    B=vec4(s.y,s.z,a.w*c.y-b.y*b.y,b.x*b.y-a.w*b.w)*u;
+    C.z=(a.w*b.z-b.x*b.x)*u;
     p=a.xy+q*(c.zw+0.7);
   } else if (kind<2.5) {
     p=q.y>0.0 ? b.xy : q.x<0.0 ? a.xy : a.zw;
@@ -53,15 +59,44 @@ vec4 position(mat4 m, vec4 v) {
   } else if (kind<3.5) {
     p=a.xy+a.zw*(q*0.5+0.5);
     C.z=b.x;
-  } else {
+  } else if (kind<4.5) {
     p=q.y>0.0 ? b.xy : q.x<0.0 ? a.xy : a.zw;
     C.z=q.y>0.0 ? c.y : q.x<0.0 ? b.z : b.w;
+  } else {
+    // A wave. A holds the place in units of the body, its size and the way of the waves. B holds the clock, the power and the place on the screen.
+    highp vec2 e=a.zw*q;
+    p=a.xy+e;
+    A=vec4(dot(b.xy,e),dot(b.zw,e),c.yz);
+    B=vec4(c.x,c.w,e);
   }
   C.xy=p;
-  return m*vec4(p+ShapeO,0.0,1.0);
+  return m*vec4(p+o,0.0,1.0);
 }
 #endif
 #ifdef PIXEL
+// The level of the foam at a place, from 0 to 12. sculpt.lua has the same rule.
+float wave(bool soft) {
+  highp float l=length(A.xy), size=A.z, power=B.y;
+  if (soft) return power*12.0*(1.0-l*l)+mod(floor(C.x)+floor(C.y),2.0)*0.5;
+  highp float a=atan(A.y,A.x), d=(l-1.0)*size, t=B.x*1.5707963, n=floor(size*0.14+5.5);
+  // One pixel on the screen is up to two pixels on the ground.
+  highp float flat_=l*size/sqrt(dot(B.zw,B.zw)+0.01);
+  highp float e=sin(a*n+t)*0.5+sin(a*(2.0*n+1.0)-t*2.0)*0.4+sin(a*2.0-t)*0.3;
+  highp float w=(power*(3.6+2.8*e)-max(0.0,1.0-power)*2.4)*(0.5+0.5*flat_);
+  float level=w<0.0 || d<-w-4.0 ? 0.0 : d<w-1.6*flat_ ? 12.0 : d<w ? 8.0 : d<w+3.0*flat_*power ? 4.0 : 0.0;
+  for (int i=0; i<2; i++) {
+    highp float j=float(i), f=fract(B.x*0.5+j*0.5);
+    highp float q=d-4.0-(A.w-6.0)*f-1.6*sin(a*4.0+j*2.0);
+    if (abs(q)<(1.0-0.5*f)*flat_ && sin(a*3.0+j*2.6+1.0)+0.7*sin(a*(n-1.0)-j*1.7+t)>1.5*f-0.7) level=max(level,(1.0-f)*10.0*min(1.0,power));
+  }
+  return level;
+}
+// Test if the ship hides a place of the figure. z is the depth of the place. sculpt.lua has the same rule.
+bool behind(highp float z) {
+  highp float d=W.z-W.x*C.x-W.y*(z*0.8660254+C.y*0.5), h=z*0.5-C.y*0.8660254;
+  // The deck is lower than the rail. A rail of 2 hides only the foam.
+  return W.w>3.0 && (d>0.0 ? h+d*0.5773503/W.y<W.w : h<W.w*0.62);
+}
 // Six shades of one colour. Shadows move toward violet and highlights move toward warm yellow.
 vec3 tone(vec3 c, float k) {
   if (k<1.5) return c*0.1064+vec3(9.68,7.04,14.08);
@@ -97,12 +132,23 @@ void effect() {
     z=A.z+t;
     n=normalize(vec3(A.w*p.x+B.x*p.y+B.y*t,B.x*p.x+B.z*p.y+B.w*t,B.y*p.x+B.w*p.y+C.z*t));
   } else if (kind>3.5) {
-    // The faint streak of a blade. Every solid shape covers it.
+    // The faint streak of a blade, or a wave on the water. Every solid shape covers it.
+    float level=z;
+    if (kind>4.5) {
+      level=min(12.0,wave(glow));
+      // The foam fades out at the side of a ship. A rail in front of the body hides the water behind it too.
+      highp float d=W.z-W.x*C.x;
+      if (W.w>3.0) level*=clamp((d*0.5773503/W.y-C.y*1.1547005-W.w)*0.16,0.0,1.0);
+      else if (W.w>0.0) level*=clamp((d-W.y*C.y*2.0)*0.3,0.0,1.0);
+      if (level<1.0) discard;
+    }
     gl_FragDepth=0.001;
-    love_Canvases[0]=vec4(T.rgb/255.0,floor(z+0.5)/255.0);
+    love_Canvases[0]=vec4(T.rgb/255.0,floor(level+0.5)/255.0);
     love_Canvases[1]=vec4(0.0);
     return;
   }
+  // A figure in the water shows only what is above the ground of its root.
+  if (mod(T.a,16.0)>2.0 && (z*0.5<C.y*0.8660254 || behind(z))) discard;
   gl_FragDepth=(z+256.0)/512.0;
   if (kind>2.5) { love_Canvases[0]=vec4(T.rgb/255.0,1.0); love_Canvases[1]=vec4(0.0); return; }
   float d=dot(n,vec3(-0.46,-0.62,0.64));
@@ -229,7 +275,9 @@ local function sweep(age)
 end
 local function reserve(c,w,h)
   w,h=ceil(w/STEP),ceil(h/STEP)
-  if c.id and c.w>=w and c.h>=h then return true end
+  local fits=c.id and c.w>=w and c.h>=h
+  -- A wide blow leaves a large cell. A cell that is much too large goes back, because other figures need the room.
+  if fits and c.w*c.h<=4*w*h+12 then return true end
   if not c.id then
     if #free==0 then sweep(0) end
     if #free==0 then return false end
@@ -237,10 +285,14 @@ local function reserve(c,w,h)
     list[#list+1]=c
   end
   if c.w>0 then mark(c,0) end
-  w,h=max(w,c.w),max(h,c.h)
+  if not fits then w,h=max(w,c.w),max(h,c.h) end
   local x,y=place(w,h)
   if not x then sweep(0) x,y=place(w,h) end
-  if not x then c.w,c.h=0,0 release(c) return false end
+  if not x then
+    -- On a full page, a figure keeps its last picture until there is room.
+    if c.key then mark(c,1) return false end
+    c.w,c.h=0,0 release(c) return false
+  end
   c.x,c.y,c.w,c.h=x,y,w,h
   mark(c,1)
   return true
@@ -266,7 +318,7 @@ local function batch(from,count,raw)
   local n=last-first
   for i=from,from+count-1 do
     local j=jobs[i]
-    local ox,oy=j.x-j.left,j.y-j.top
+    local ox,oy=j.x-j.left+j.ex,j.y-j.top+j.ey
     for k=j.from,j.to-1 do local s=shapes[k] s.ox,s.oy=ox,oy end
   end
   local m=meshes[1]
@@ -308,7 +360,7 @@ local function sketch(j)
     surface.density,surface.room,surface.mask=2,room,ffi.new('uint8_t[?]',room)
   end
   local s=surface
-  s.w,s.h,s.ox,s.oy=j.w,j.h,-j.left,-j.top
+  s.w,s.h,s.ox,s.oy,s.angle,s.side,s.top=j.w,j.h,-j.left,-j.top,j.angle,j.side,j.rail
   S.clear(s) S.paint(s,shapes,j.from,j.to) S.outline(s)
   local pixels=love.image.newImageData(j.w,j.h)
   ffi.copy(pixels:getFFIPointer(),s.px,j.w*j.h*4)
@@ -349,6 +401,9 @@ local function draw(q)
   local j=jobs[jobCount]
   if not j then j={} jobs[jobCount]=j end
   j.cell,j.from,j.to,j.left,j.top,j.w,j.h=c,from,to,x0,y0,w,h
+  -- The side of a ship travels to the shader in the part after the point of each place.
+  j.angle,j.side,j.rail,j.ex,j.ey=q.angle+Rig.turn,Rig.side,Rig.top,0,0
+  if Rig.top>0 then j.ex,j.ey=(floor(j.angle*64/TAU+.5)%64+min(63,floor(Rig.top/2+.5))/64)/64,min(4095,floor(Rig.side*8+.5))/4096 end
   shapeCount=to
   c.key,c.drawn=q.key,tick
   local s=records[c.id]
