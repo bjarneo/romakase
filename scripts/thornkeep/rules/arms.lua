@@ -253,6 +253,7 @@ return function(kit)
   check('an arrow of fire and one of frost',arrow('bow',{mat='ember'}).light.fire and arrow('bow',{mat='iron',marks={fire=2}}).light.fire and arrow('bow',{mat='frost'}).m.mist)
   h.venom=3 check('an arrow with venom',arrow('bow',{mat='iron'}).m.drip) h.venom=nil
   check('the arrow of an orc',hero.arrow{source={look=G.look'orc_archer'}}==shaft and hero.arrow{source={look=G.look'orc_archer'},o={fire=2}}.light.fire)
+  for _,name in ipairs{'wolf','horse'} do check('an arrow of a '..name,hero.arrow{source={look=G.look(name)}}==shaft) end
   for _,look in ipairs{shaft,hero.arrow(),arrow('crossbow',{mat='frost'})} do
     for a=0,7 do local pose=rest() pose.fall=1 check('pose of an arrow',sound(look,pose,a*math.pi/4)) end
   end

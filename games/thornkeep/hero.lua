@@ -258,7 +258,8 @@ function H.arrow(shot)
   local q=shot and shot.source
   local look=q and (q.hero and H.look(q) or q.look)
   local m,o=look and look.m or {},shot and shot.o or {}
-  local id=m.held and m.held.style=='cross' and 'bolt' or 'arrow'
+  -- Some bodies keep a number in held.
+  local id=type(m.held)=='table' and m.held.style=='cross' and 'bolt' or 'arrow'
   local hot=(m.drip or o.poison) and 'venom' or (m.flame or o.fire) and 'flame' or (m.mist or o.cold) and 'mist' or 'plain'
   local key=shot and id..hot or 'stuck'
   if not arrows[key] then arrows[key]=lit(M.look('lying',{weapon=id,shape=id,metal=heads[hot],[hot]=true,stuck=not shot})) end
