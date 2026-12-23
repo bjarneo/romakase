@@ -1,21 +1,22 @@
 -- Draw figures of Thornkeep in a sheet of pictures, to check their look and their movement without the game.
 -- Run from the repository root:
---   luajit scripts/make-figure-sheet.lua OUT.png FIGURE[,FIGURE...] [ROW[,ROW...]] [frames=8] [scale=2] [angle=7]
+--   luajit scripts/make-figure-sheet.lua OUT.png FIGURE[,FIGURE...] [ROW[,ROW...]] [frames=8] [scale=2] [angle=7] [extra=0] [which=1]
 -- A figure is a name in cast.lua, or the hero with gear: hero:plate.silver+greataxe.ember+kite+mount.wolf
 -- The rows are angles, rest, walk, run, gallop, blow, fall, sneak, fly, glide and bank, or the name of a movement, such as roar.
 -- heavy@0.8/1.3 is a movement of 1.3 seconds with its blow at 0.8 seconds, roar@/1.1 has no blow, and hold:kneel is a pose that stays.
 -- foe:walk shows a figure that has a foe, so a dragon opens its wings halfway. The row fall takes the time that the look gives.
 -- fly:roar shows a movement in the air. The angles count clockwise from 0, the bottom of the screen.
+-- extra and which set the fields with these names: the state of a body, such as lost heads, and the part that acts.
 -- The pictures have the size of the handheld at scale 1. The tile on the ground is 1 tile large.
 local ffi=require 'ffi'
 package.path='games/thornkeep/?.lua;'..package.path
 local S,M,Rig,Motion,Cast,H,X=require 'sculpt',require 'models',require 'rig',require 'motion',require 'cast',require 'hero',require 'data'
 local floor,ceil,min,max,sin,cos,pi=math.floor,math.ceil,math.min,math.max,math.sin,math.cos,math.pi
 local target=assert(arg[1],'Give the name of the PNG file')
-local figures,rows,set=assert(arg[2],'Give the names of the figures'),'angles,walk,run,blow,fall',{frames=8,scale=2,angle=7}
+local figures,rows,set=assert(arg[2],'Give the names of the figures'),'angles,walk,run,blow,fall',{frames=8,scale=2,angle=7,extra=false,which=false}
 for i=3,#arg do
   local k,v=arg[i]:match('^(%w+)=([%d%.]+)$')
-  if k then assert(set[k],k) set[k]=tonumber(v) else rows=arg[i] end
+  if k then assert(set[k]~=nil,k) set[k]=tonumber(v) else rows=arg[i] end
 end
 local function split(s,by) local l={} for q in s:gmatch('[^'..by..']+') do l[#l+1]=q end return l end
 
@@ -52,6 +53,7 @@ local function film(name,row)
   local list,n={},set.frames
   local now=0
   e.x,e.y,e.z,e.cool=0,0,0,0
+  e.extra,e.which=set.extra or nil,set.which or nil
   local function step(dt) now=now+dt return Motion.update(e,look,now,64) end
   local foe=row:match('^foe:(.+)$')
   if foe then row,e.target=foe,{x=9,y=9} end
@@ -88,6 +90,8 @@ local function film(name,row)
       if e.hero then local t=1.1 e.swingT,e.swingAt=t,t*Motion.contact all=t*Motion.contact+.35 else e.wind=e.def.time*Motion.wind all=e.wind+.4 end
     else
       assert(look.acts[id],'The figure '..name..' has no movement '..id)
+      -- A movement such as wake goes on from the pose that it follows.
+      if look.joins and look.joins[id] then e.hold=look.joins[id] for _=1,180 do step(1/120) end e.hold=nil end
       e.poseId,e.poseT,e.pose,e.poseAt=id,time,time,at all=time
     end
     local taken=0

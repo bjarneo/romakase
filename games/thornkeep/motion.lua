@@ -144,13 +144,13 @@ local function movement(a,e,look,dt)
   -- A figure that comes into view in a pose that stays shows this pose at once.
   if n and not t and dt==0 and a.k<=0 then a.act,a.k=n,1 end
   -- A movement can start in the pose that it follows, such as wake after sleep. Its weight stays.
-  if n and n~=a.act and a.act and look.joins and look.joins[look.acts[n]]==look.acts[a.act] then a.act,a.u,again=n,0,nil end
+  if n and n~=a.act and a.act and look.joins and look.joins[look.acts[n]]==look.acts[a.act] then a.act,a.u,a.joined,again=n,0,true,nil end
   local held=look.held or HELD
   if n~=a.act or again then
     -- The last movement fades before the next one shows, also when the same movement starts again.
     -- A body with its own time for a pose leaves the pose as slowly.
     a.k=a.k-dt*(n and 16 or a.kept and look.held and not e.body and 1/held or 8)
-    if a.k<=0 then a.act,a.k,a.u,again=n,0,0,nil end
+    if a.k<=0 then a.act,a.k,a.u,a.joined,again=n,0,0,false,nil end
   end
   -- The feet of a wide stance need a moment to come into the step, and to leave it.
   a.stand=max(0,min(1,a.stand+(a.pace>0 and -9 or 9)*dt))
@@ -161,6 +161,11 @@ local function movement(a,e,look,dt)
     a.k=max(0,min(1,a.k+dt/(t and RISE or held),t and (len-t)/SINK or 1))
     -- The plan needs the moment of the blow for a movement with more than one part, such as a throw.
     a.pose.at=t and not a.idle and e.poseAt and min(1,e.poseAt/len) or 1
+  end
+  -- A movement keeps the part that acts and the place on which it acts from its start until its pose has faded.
+  if n==a.act and not again and not e.body then
+    if not n or n~=a.shown or (t or 0)<a.part then a.which,a.goal,a.start=e.which,e.goal,e.extra or 0 end
+    a.shown,a.part=n,t or 0
   end
 end
 
@@ -279,6 +284,11 @@ function M.update(e,look,now,detail)
   local left,at,up,cut,rest,cast=action(e)
   if left then
     if not a.live or at~=a.at or at-left<(a.t or 0) then
+      -- A body plan with many heads counts the blows to change the head, and strikes at the place of its target.
+      -- A head that is still on its way back strikes again.
+      local q=e.target
+      if a.wind+a.hit+a.follow==0 then a.blows=(a.blows or 0)+1 end
+      a.far,a.aims=q and sqrt((q.x-e.x)^2+(q.y-e.y)^2) or nil,true
       -- The last action can still be on its way back, or it hid the start of the new one. The last pose fades from this moment.
       a.w0,a.h0,a.f0,a.s0=a.wind,a.hit,a.follow,a.spell
       a.fade=a.wind+a.hit+a.follow>0 and min(.1,up) or 0
@@ -298,6 +308,8 @@ function M.update(e,look,now,detail)
   end
   local roll=hero and e.rollT and (e.roll or 0)>0 and 1-e.roll/e.rollT or 0
   if a.t and not (e.body or roll>0) then
+    -- The part that strikes stays the same until the next blow, also when the body changes. It waits for the end of the last blow.
+    if a.aims and a.t-a.from>=a.fade then a.aims,a.striker,a.before=false,e.which or 0,e.extra or 0 end
     local w,h,f=blow(a.t,a.at,a.up,a.cut,a.rest)
     local s=a.cast and 1 or 0
     local k=a.t-a.from<a.fade and 1-(a.t-a.from)/a.fade or 0
@@ -324,6 +336,8 @@ function M.update(e,look,now,detail)
     -- A body plan with a long fall, such as many necks, gives its time in falls and shapes the fall on its own.
     local t,long=e.age or 9,look.falls
     a.fall=long and min(1,t/long) or t<.38 and (t/.38)^1.8 or 1-.05*sin(pi*min(1,(t-.38)/.16))
+    -- The dead body keeps the last state of the creature.
+    e.extra=e.extra or a.extra
   end
 
   -- Write the pose in small steps. Equal steps give an equal picture.
@@ -338,7 +352,9 @@ function M.update(e,look,now,detail)
   -- The part of a turn in the steps of an animal, from -3 to 3. A turn needs more angles.
   local round=pace>0 and tread>0 and near(a.turn/pi,6) or 0
   local angle=(hero or round~=0 and not a.act) and near(a.heading/TAU,64)%64 or near(a.heading/TAU,32)%32*2
-  local time=floats and 0 or floor(a.time*(fly and 16 or 8))*(fly and 1 or 2)
+  -- Flames, mist and chains need twice as many pictures.
+  local fine=fly or look.fine
+  local time=floats and 0 or floor(a.time*(fine and 16 or 8))*(fine and 1 or 2)
   local w,h,f=near(a.wind,14),near(a.hit,14),near(a.follow,14)
   local fall,crouch=near(a.fall,24),near(a.low,6)
   a.angle=angle*TAU/64
@@ -393,7 +409,8 @@ function M.update(e,look,now,detail)
       -- the parts 3 and 4 of the entry, so that time needs no picture.
       local i,u=a.idle,a.u
       if i[3] and u>i[3] and u<i[4] then u=i[3] end
-      local c=floor(i[2]*15)
+      -- A shake is fast, so it takes 60.
+      local c=floor(i[2]*(i[1]=='shake' and 60 or 15))
       time,fall=near(near(u,c)/c,63),near(a.k,3)*10
     else time,fall=near(a.u,63),near(a.k,30) moves=true end
     p.act,p.u,p.k=look.acts[a.act],time/63,fall/30
@@ -436,6 +453,13 @@ function M.update(e,look,now,detail)
     a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
     if changed or ends or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
   end
+  -- e.which is the part of a body that acts, such as one of the heads. A change needs a new picture too.
+  if a.which~=p.which or a.striker~=p.striker then a.drawn=a.drawn+1 a.key=-a.drawn end
+  -- p.striker is the part that strikes, or 0 when the plan chooses. The state of the body was p.before at the start of the blow
+  -- and p.start at the start of the movement. p.joined tells that the movement goes on from the pose that it follows.
+  p.which,p.striker,p.before,p.start,p.joined,p.blows,p.far=a.which,a.striker,a.before,a.start,a.joined,a.blows,a.far
+  -- e.goal is the place on which a movement acts, such as a barrel. Its two numbers are the tiles forward and to the left of the body.
+  p.goal=a.goal
   -- The key has too few steps for a long fall, so the fall has 40 pictures in one second. After it, the picture stays.
   if e.body and look.falls and not changed then
     local n=floor(a.fall*look.falls*40)
