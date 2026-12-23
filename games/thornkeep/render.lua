@@ -1363,7 +1363,7 @@ function R.figure(e,ox,oy,light)
   sx,sy=floor(sx*q+.5)/q,floor(sy*q+.5)/q
   local alpha=e.ghost or e.alpha or 255
   if e.thin and not e.ghost then alpha=floor(alpha*e.thin) end
-  if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
+  if light and light>0 and e.hero and not e.body and not e.shade and not e.boat and not e.deep then
     sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)*(1-.85*R.dim)),false,1.32)
   end
   if (e.shadow or e.ring or e.metal) and not e.broad then

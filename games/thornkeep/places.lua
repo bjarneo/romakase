@@ -361,6 +361,24 @@ P.chests={
 {tier=3,x=564,y=846},
 {tier=3,x=566,y=881},
 {tier=4,x=546,y=873},
+{tier=4,x=636,y=874},
+{tier=4,x=580,y=838},
+{tier=4,x=680,y=837},
+{tier=4,x=680,y=891},
+{tier=4,x=699,y=873},
+{tier=5,x=761,y=855},
+{tier=5,x=707,y=853},
+{tier=5,x=36,y=899},
+{tier=5,x=35,y=956},
+{tier=5,x=58,y=952},
+{tier=5,x=101,y=899},
+{tier=5,x=101,y=956},
+{tier=5,x=146,y=956},
+{tier=5,x=173,y=956},
+{tier=6,x=166,y=944},
+{tier=6,x=164,y=942},
+{tier=5,x=35,y=926},
+{tier=5,x=98,y=926},
 }
 P.digs={
 {116,177,5},
@@ -439,6 +457,7 @@ P.dungeons={
 {dark={0.29,0.23,0.21},doors={{level=5,tx=312,ty=864,x=174,y=127}},ex=292,ey=96,levels={{dark={0.29,0.23,0.21},dx=56,dy=863,title="The Copper Gate",ux=7,uy=864},{dark={0.24,0.21,0.31},dx=120,dy=865,title="The Silk Camp",ux=71,uy=865},{dark={0.22,0.24,0.36},dx=186,dy=857,title="The Long Bridge",ux=134,uy=859},{dark={0.33,0.23,0.18},dx=248,dy=864,title="The Coil Camp",ux=199,uy=864},{dark={0.27,0.34,0.47},title="The Ice Gate",ux=263,uy=863}},name="The Winterway",tier=3,title="The road below the mountains",tune="winterway"},
 {boss="minotaur",dark={0.34,0.27,0.24},ex=371,ey=217,levels={{dark={0.34,0.27,0.24},dx=351,dy=858,title="The Painted Halls",ux=351,uy=883},{dark={0.26,0.2,0.2},dx=415,dy=862,title="The Hall of the Jars",ux=415,uy=881},{bx=477,by=866,dark={0.17,0.13,0.15},nomap="No map works in the maze. Follow the red thread.",title="The Maze",tune="greek_maze",ux=463,uy=866}},name="The Sunken Court",tier=3,title="A palace went down here, and its walls still have their colours",tune="greek_court"},
 {dark={0.27,0.21,0.17},ex=389,ey=247,levels={{bx=538,by=864,title="The Hollow",ux=523,uy=864}},name="The Shepherd's Hollow",tier=3,title="It smells of sheep and of cheese, and the bed is as long as a boat",tune="greek_hollow"},
+{boss="surtar",dark={0.36,0.24,0.26},ex=348,ey=671,levels={{dark={0.36,0.24,0.26},dx=627,dy=849,look="ash",title="The Ash Gate",ux=588,uy=886},{dark={0.36,0.24,0.22},dx=695,dy=861,look="lava",title="The Chain Works",ux=647,uy=864},{dark={0.07,0.06,0.11},dx=761,dy=870,look="crypt",title="The Dark Gallery",ux=713,uy=885},{dark={0.42,0.22,0.18},dx=58,dy=929,look="lava",title="The Lake of Fire",ux=6,uy=926},{dark={0.34,0.26,0.3},dx=122,dy=927,look="lava",title="The Hall of Wings",ux=69,uy=927},{bx=157,by=926,dark={0.34,0.2,0.18},look="lava",title="The Hearth",ux=159,uy=954}},name="The First Fire",needs="firstfire_open",tier=5,title="The oldest fire burns below it",tune="ff_deep"},
 }
 P.eight_valley={barrels={{27,401},{23,404},{18,404},{14,401},{14,396},{18,393},{23,393},{27,396}},cx=20.5,cy=398.5,gate={35,397,35,400},x0=9,x1=32,y0=387,y1=410}
 P.elves={beds={{x=29,y=58},{x=35,y=71},{x=38,y=75},{x=31,y=67},{x=42,y=83}},book={x=36,y=55},hides={{x=64,y=76},{x=76,y=65},{x=77,y=52},{x=61,y=31},{x=39,y=37},{x=30,y=51},{x=34,y=76},{x=52,y=78}},house={x=44,y=30},lamps={{x=31,y=73},{x=27,y=72},{x=23,y=77},{x=17,y=66}},nest={x=60,y=72},pages={{x=57,y=68},{x=66,y=64},{x=72,y=56},{x=67,y=44},{x=58,y=40},{x=45,y=40},{x=39,y=48},{x=43,y=61},{x=50,y=66}},patrol={{x=65,y=66},{x=69,y=73},{x=58,y=79},{x=46,y=76},{x=36,y=72},{x=33,y=60},{x=41,y=52},{x=42,y=62},{x=54,y=68}},snare={x=38,y=86},stag={x=25,y=79}}
@@ -463,6 +482,7 @@ P.finds={
 {key="song5",note=5,x=484,y=742},
 {key="choir",r=3,x=480,y=741},
 }
+P.firstfire={balcony={630,841},ballistas={{x=154,y=935},{x=166,y=935},{x=152,y=919}},basket={x=716,y=882},braziers={{x=729,y=857},{x=743,y=857},{x=729,y=870},{x=743,y=870}},camps={{x=600,y=865},{x=692,y=870},{x=735,y=870},{x=52,y=941},{x=98,y=930},{x=154,y=954}},captives={{g=1,x=664.5,y=839.5},{g=1,x=664.5,y=842.5},{g=1,x=667.5,y=843.5},{g=2,x=664.5,y=885.5},{g=2,x=664.5,y=888.5},{g=2,x=667.5,y=889.5},{g=3,x=669.5,y=861.5},{g=3,x=669.5,y=867.5},{g=3,x=677.5,y=862.5}},cave=19,chains={{644,852,655,852},{652,838,652,846},{644,877,655,877},{652,882,652,890},{683,860,683,869}},columns={{x=170,y=931},{x=164,y=937},{x=155,y=937},{x=149,y=931},{x=149,y=922},{x=155,y=916},{x=164,y=916},{x=170,y=922}},decks={651166,651167,651168,651934,651935,651936,652702,652703,652704,653470,653471,653472,654238,654239,654240,655006,655007,655008,655774,655775,655776,656542,656543,656544,657310,657311,657312,658078,658079,658080,658846,658847,658848,669598,669599,669600,670366,670367,670368,671134,671135,671136,671902,671903,671904,672670,672671,672672,673438,673439,673440,674206,674207,674208,674974,674975,674976,675742,675743,675744,676510,676511,676512,677278,677279,677280,667371,667372,667373,667374,667375,667376,667377,667378,667379,668139,668140,668141,668142,668143,668144,668145,668146,668147,668907,668908,668909,668910,668911,668912,668913,668914,668915,675832,675833,675834,676600,676601,676602,677368,677369,677370,678136,678137,678138,678904,678905,678906,679672,679673,679674,680440,680441,680442,681189,681190,681191,681192,681193,681194,681195,681196,681197,681198,681199,681200,681201,681202,681203,681204,681205,681206,681207,681208,681209,681210,681957,681958,681959,681960,681961,681962,681963,681964,681965,681966,681967,681968,681969,681970,681971,681972,681973,681974,681975,681976,681977,681978,682725,682726,682727,682728,682729,682730,682731,682732,682733,682734,682735,682736,682737,682738,682739,682740,682741,682742,682743,682744,682745,682746,712015,712016,712017,712018,712019,712020,712021,712022,712023,712024,712025,712026,712783,712784,712785,712786,712787,712788,712789,712790,712791,712792,712793,712794,713551,713552,713553,713554,713555,713556,713557,713558,713559,713560,713561,713562,702731,702732,702733,703499,703500,703501,704269,700427,700428,700429,701195,701196,701197,701963,701964,701965,698123,698124,698125,698891,698892,698893,699659,699660,699661,698126,698127,698128,698894,698895,698896,699662,699663,699664,698129,698130,698131,698897,698898,698899,699665,699666,699667,698132,698133,698134,698900,698901,698902,699668,699669,699670,698135,698136,698137,698903,698904,698905,699671,699672,699673,698151,698152,698919,698920,699687,699688,698153,698154,698155,698921,698922,698923,699689,699690,699691,698156,698157,698158,698924,698925,698926,699692,699693,699694,698159,698160,698161,698927,698928,698929,699695,699696,699697,698162,698163,698164,698930,698931,698932,699698,699699,699700,698165,698166,698167,698933,698934,698935,699701,699702,699703,700469,700470,700471,701237,701238,701239,702005,702006,702007,702773,702774,702775,703541,703542,703543,704309,702752,702753,702754,703520,703521,703522,704288,704289,704290,705056,705057,705058,705824,705825,705826,706592,706593,706594,707360,707361,707362,708128,708129,708130,715040,715041,715042,715808,715809,715810,716576,716577,716578,717344,717345,717346,718112,718113,718114,718880,718881,718882,719648,719649,719650,723496,723497,724264,724265,725032,725033,723498,723499,723500,724266,724267,724268,725034,725035,725036,723501,723502,723503,724269,724270,724271,725037,725038,725039,719630,719631,720397,720398,720399,721165,721166,721167,719632,720400,721168,719633,720401,721169,719634,720402,721170,719635,720403,721171,719636,720404,721172,719637,720405,721173,719638,720406,721174,720407,721175,719639,720408,721176,719640,720409,721177,719641,720410,721178,719642,720411,719643,720412,719644},doors={{x=715,y=837},{x=736,y=837},{x=757,y=837}},ferryBells={{x=10,y=938},{x=30,y=939}},fire={160,915},floats={{h=3,kind="platform",l=2,name="lift1",path={{30,15},{30,23}},w=3,wheel=1,x=30,y=15},{h=3,kind="platform",l=2,name="lift2",path={{30,47},{30,39}},w=3,wheel=2,x=30,y=39},{h=3,kind="span",l=3,n=1,name="span1",w=3,x=43,y=36},{h=3,kind="span",l=3,n=2,name="span2",w=3,x=46,y=36},{h=3,kind="span",l=3,n=3,name="span3",w=3,x=49,y=36},{h=3,kind="span",l=3,n=0,name="span4",w=19,x=37,y=54},{h=7,kind="span",l=3,n=0,name="span5",w=3,x=56,y=47},{h=3,kind="stone",l=4,late=0,name="stone1",w=3,x=11,y=19},{h=3,kind="stone",l=4,late=1,name="stone2",w=3,x=11,y=16},{h=3,kind="stone",l=4,late=2,name="stone3",w=3,x=11,y=13},{h=3,kind="stone",l=4,late=3,name="stone4",w=3,x=14,y=13},{h=3,kind="stone",l=4,late=4,name="stone5",w=3,x=17,y=13},{h=3,kind="stone",l=4,late=5,name="stone6",w=3,x=20,y=13},{h=3,kind="stone",l=4,late=6,name="stone7",w=3,x=23,y=13},{h=3,kind="stone",l=4,late=0,name="stone8",w=3,x=38,y=13},{h=3,kind="stone",l=4,late=1,name="stone9",w=3,x=41,y=13},{h=3,kind="stone",l=4,late=2,name="stone10",w=3,x=44,y=13},{h=3,kind="stone",l=4,late=3,name="stone11",w=3,x=47,y=13},{h=3,kind="stone",l=4,late=4,name="stone12",w=3,x=50,y=13},{h=3,kind="stone",l=4,late=5,name="stone13",w=3,x=53,y=13},{h=3,kind="stone",l=4,late=6,name="stone14",w=3,x=53,y=16},{h=3,kind="stone",l=4,late=7,name="stone15",w=3,x=53,y=19},{h=3,kind="stone",l=4,late=0,name="stone16",w=3,x=32,y=19},{h=3,kind="stone",l=4,late=1,name="stone17",w=3,x=32,y=22},{h=3,kind="stone",l=4,late=2,name="stone18",w=3,x=32,y=25},{h=3,kind="stone",l=4,late=0,name="stone19",w=3,x=32,y=34},{h=3,kind="stone",l=4,late=1,name="stone20",w=3,x=32,y=37},{h=3,kind="stone",l=4,late=2,name="stone21",w=3,x=32,y=40},{h=3,kind="stone",l=4,late=0,name="stone22",w=3,x=39,y=46},{h=3,kind="stone",l=4,late=1,name="stone23",w=3,x=42,y=46},{h=3,kind="stone",l=4,late=2,name="stone24",w=3,x=45,y=46},{h=3,kind="ferry",l=4,name="ferry",path={{13,41},{20,41},{27,42}},w=3,x=13,y=41},{h=3,kind="platform",l=5,name="lift3",path={{15,31},{24,31}},w=3,wheel=3,x=15,y=31}},gate={x=348,y=671},guardhouse={600,863},heaps={{597,881},{609,875},{621,879},{614,886},{603,887},{588,852}},hearth={r=13.6,x=160,y=927},hub={673,864},isle={33,927},level={{576,832},{640,832},{704,832},{0,896},{64,896},{128,896}},lift={168,939},lord={736,862},morning={x=302,y=235},nests={{82,910},{110,945},{110,910},{82,945}},path={a0=0.98,a1=-3.9,a2=0.73,inner=20,outer=26.6,x=160,y=927},perch={x=95,y=927},pillars={{88,918},{104,918},{88,938},{104,938},{83,927},{109,927},{96,916},{96,940}},port={n=5,x=609,y=861},portWheel={x=607,y=855},priest={34,944},props={{s="ff_city",x=606,y=861},{s="ff_hearthfire",x=159,y=912}},stone={x=350,y=671},top={179,944},vents={{at=1,x=611,y=867},{at=2,x=609,y=864},{at=3,x=612,y=858},{at=4,x=611,y=854}},ways={{cave="The Silk Deeps",x=738,y=733},{cave="The Winterway",x=279,y=858},{cave="The Wyrm Stair",x=285,y=794}},wheels={{x=666,y=840},{x=666,y=887},{x=95,y=903}},winches={{x=150,y=926},{x=169,y=926}}}
 P.greek={bedspot={550.5,865.5},camp={715.5,109.5},court=17,crag={389.5,204.5},door={x=523,y=864},finds={{act="slab",key="slab_bull",text="bull",x=376,y=226},{act="stones",key="stones",x=368,y=225},{act="stones",key="stones",x=354,y=880},{act="stones",key="stones",x=354,y=847},{act="slab",key="slab_teeth",text="teeth",x=369,y=883},{act="stones",key="stones",x=416,y=877},{act="stones",key="stones",x=409,y=852},{act="slab",key="slab_horns",text="horns",x=464,y=870},{act="nest",key="nest1",x=386,y=202},{act="nest",key="nest2",x=390,y=201},{act="nest",key="nest3",x=392,y=205},{act="stones",key="stones",x=374,y=244},{act="slab",key="slab_eye",text="eye",x=393,y=250},{act="cheese",key="cheese1",x=377,y=247},{act="cheese",key="cheese2",x=557,y=858},{act="jar",key="jar1",x=552,y=857},{act="stones",key="stones",x=527,y=862},{act="stones",key="stones",x=711,y=112},{act="cheese",key="cheese3",x=720,y=102},{act="jar",key="jar2",x=719,y=112},{act="drum",key="drum",x=684,y=142},{act="slab",key="slab_drum",text="drum",x=698,y=156},{act="stones",key="stones",x=689,y=117},{act="stones",key="stones",x=675,y=109}},fire={554,862},hollow=18,home={550.5,866.5},maze={boss={477.5,866.5},hall={482.5,866.5,7},start={461,860,470,873},up={463,866},x0=448,y0=832},mouth={389,247},pasture={372.5,249.5},pens={{561.5,849.5},{562.5,879.5}},pillars={{479.5,843.5},{486.5,862.5},{499.5,868.5},{478.5,870.5},{486.5,870.5},{479.5,883.5}},props={{s="bullgate",x=369,y=218},{s="greatdrum",x=684,y=142}},ring={690.5,149.5,8.6},rooms={{455,839,"side"},{505,839,"side"},{455,889,"side"},{505,889,"side"},{480,844,"camp"},{480,884,"camp"},{500,869,"camp"}},sill={527.5,865.5},teeth={{dx=1,dy=1,n=3,x=369,y=223},{dx=1,dy=1,n=5,x=371,y=884},{dx=1,dy=1,n=3,x=351,y=842},{dx=1,dy=1,n=3,x=368,y=846},{captain=true,dx=1,dy=1,n=5,x=354,y=860},{dx=1,dy=1,n=3,x=426,y=863},{dx=1,dy=1,n=3,x=405,y=863},{dx=1,dy=1,n=4,x=435,y=846},{dx=1,dy=1,n=5,x=398,y=849},{captain=true,dx=1,dy=1,n=7,x=405,y=855},{captain=false,dx=1,dy=1,n=4,x=671,y=113},{captain=false,dx=1,dy=1,n=3,x=685,y=103},{captain=true,dx=1,dy=1,n=5,x=700,y=113},{captain=false,dx=1,dy=1,n=4,x=686,y=120}}}
 P.hoard={bed={559.5,800.5},bell={47.5,401.5},bolt={440,792,440,793,441,792,441,793,442,792,442,793},camp={351.5,804.5},climb={{44,399,13},{44,391,15},{44,378,32},{37,378,45},{31,379,46}},den={x0=538,x1=566,y0=789,y1=810},finds={{key="lever",x=418,y=787},{key="bolt",x=441,y=791},{key="ledge",x=441,y=782},{key="scale",x=480,y=805},{key="weight",x=497,y=817},{key="valegate",x=36,y=399},{key="cove",x=18,y=416},{key="knock",x=19,y=380},{key="paperlamp",x=44,y=374}},gates={{44,390.5},{44,387.5},{44,384.5},{44,381.5},{41.5,378},{38.5,378},{35.5,378}},home={50,399},isle=22,lamps=15,nest={738.5,794.5},pillars={{743.5,807.5},{738.5,812.5},{731.5,810.5},{729.5,803.5},{734.5,798.5},{741.5,800.5}},props={{s="dwarfking",x=251,y=97},{s="dwarffallen",x=260,y=97},{s="railstop",x=443,y=784},{s="lever",x=418,y=787},{id="scale",s="greatscale",x=479,y=805},{s="goldpile",x=561,y=790},{s="pit",x=549,y=798},{s="redgate_y",x=42,y=390},{s="redgate_y",x=42,y=387},{s="redgate_y",x=42,y=384},{s="redgate_y",x=42,y=381},{s="redgate_x",x=41,y=376},{s="redgate_x",x=38,y=376},{s="redgate_x",x=35,y=376},{s="shrine",x=40,y=389},{s="bellpost",x=47,y=401},{s="dryboat",x=45,y=405},{id="valegate",s="valegate",x=35,y=397},{s="knockstone",x=19,y=379}},rails={x0=411.5,x1=420.5,y0=784.5,y1=816.5},region=22,road=14,siding={gap={433,439},x0=420.5,x1=441.5,y=784.5},square={44.5,400.5},sun={{371.5,804.5},{371.5,795.5},{333.5,804.5},{333.5,795.5},{334.5,817.5}},trench={h=5,w=2,x=549,y=798},water={538.8,800.5}}
 P.late={
@@ -861,6 +881,30 @@ P.late={
 {name="The Camp of One Eye",x0=701,x1=729,y0=93,y1=121},
 {name="The Drum Ring",x0=673,x1=707,y0=132,y1=166},
 {name="Teeth in The Roofless City",x0=668,x1=704,y0=98,y1=128},
+{name="The First Fire, stair",x0=347,x1=349,y0=670,y1=672},
+{name="The First Fire, level 1",x0=576,x1=639,y0=832,y1=895},
+{name="The First Fire, level 2",x0=640,x1=703,y0=832,y1=895},
+{name="The First Fire, level 3",x0=704,x1=767,y0=832,y1=895},
+{name="The First Fire, level 4",x0=0,x1=63,y0=896,y1=959},
+{name="The First Fire, level 5",x0=64,x1=127,y0=896,y1=959},
+{name="The First Fire, level 6",x0=128,x1=191,y0=896,y1=959},
+{name="The First Fire, stone",x0=349,x1=351,y0=670,y1=672},
+{name="firstfire, way",x0=714,x1=716,y0=836,y1=838},
+{name="firstfire, way",x0=737,x1=739,y0=732,y1=734},
+{name="firstfire, way",x0=735,x1=737,y0=836,y1=838},
+{name="firstfire, way",x0=278,x1=280,y0=857,y1=859},
+{name="firstfire, way",x0=756,x1=758,y0=836,y1=838},
+{name="firstfire, way",x0=284,x1=286,y0=793,y1=795},
+{name="The Morning Door",x0=290,x1=314,y0=223,y1=247},
+{name="The Morning Door, path",x0=297,x1=313,y0=233,y1=250},
+{name="firstfire, way",x0=178,x1=180,y0=943,y1=945},
+{name="firstfire, way",x0=301,x1=303,y0=234,y1=236},
+}
+P.links={
+{715,837,738,733},
+{736,837,279,858},
+{757,837,285,794},
+{179,944,302,235},
 }
 P.norse={chief={x=36,y=670},finds={{act="read",key="barrow",x=202,y=234},{act="read",key="yard1",x=228,y=279},{act="read",key="yard2",x=234,y=418},{act="read",key="yard3",x=66,y=288},{act="bell",key="bell1",x=282,y=89},{act="read",key="pass1",x=279,y=104},{act="bell",key="bell2",x=193,y=132},{act="read",key="pass2",x=191,y=121},{act="read",key="hall",x=194,y=109},{act="read",key="vault",x=97,y=102},{act="read",key="weald",x=132,y=358},{act="read",key="fen",x=264,y=349}},giants={{x=185,y=105},{x=107,y=96}},lakes={{deep={128,364},shore={133,365},turn={133,374},x=127,y=364},{deep={264,342},shore={267,346},turn={267,355},x=263,y=342}},passes={{bell={282,89},x=283.5,y=94.5},{bell={193,132},x=196.5,y=127.5}},smith={anvil={271,116},x=270,y=116},watch={{276.5,107.5},{275.5,111.5},{274.5,115.5}},yards={{x=228,y=279},{x=234,y=418},{x=66,y=288}}}
 P.people={
@@ -1805,7 +1849,6 @@ P.spawns={
 {k="lich",n=1,r=4,t=120,x=157,y=231},
 {k="slime",n=1,r=4,t=120,x=191,y=235},
 {k="hen",n=2,r=4,t=120,x=211,y=234},
-{k="slime",n=1,r=4,t=120,x=307,y=232},
 {k="deer",n=2,r=4,t=120,x=305,y=229},
 {k="boar",n=1,r=4,t=120,x=338,y=234},
 {k="orc",n=1,r=4,t=120,x=342,y=230},
@@ -1837,7 +1880,6 @@ P.spawns={
 {k="slime",n=1,r=4,t=120,x=217,y=238},
 {k="horse",n=1,r=4,t=120,x=221,y=244},
 {k="rat",n=1,r=4,t=120,x=292,y=244},
-{k="wolf",n=1,r=4,t=120,x=297,y=239},
 {k="rabbit",n=2,r=4,t=120,x=303,y=244},
 {k="slime",n=1,r=4,t=120,x=336,y=244},
 {k="sand_snake",n=2,r=4,t=120,x=355,y=244},
@@ -4115,6 +4157,40 @@ P.spawns={
 {k="sheep",n=4,r=4,t=200,x=712,y=109},
 {k="great_ram",n=1,r=2,t=200,x=719,y=108},
 {k="headless_giant",lord=true,n=1,r=0,t=900,x=690,y=149},
+{k="cinder_hound",n=1,r=2,t=240,x=632,y=878},
+{k="cinder_hound",n=1,r=2,t=240,x=584,y=842},
+{k="cinder_hound",n=1,r=2,t=240,x=602,y=876},
+{k="cinder_hound",n=1,r=2,t=240,x=603,y=876},
+{k="cinder_hound",n=2,r=2,t=240,x=618,y=881},
+{k="cinder_hound",n=1,r=2,t=240,x=598,y=850},
+{k="cinder_hound",n=1,r=2,t=240,x=598,y=851},
+{k="bale_guard",n=1,r=1,t=600,x=623,y=849},
+{k="surtar",lord=true,n=1,on="ff_hearth",r=1,t=1800,x=157,y=926},
+{k="bale_guard",n=1,r=1,t=1200,x=671,y=841},
+{k="bale_guard",n=1,r=1,t=1200,x=671,y=887},
+{k="gloam_daemon",n=1,r=1,t=600,x=674,y=865},
+{k="cinder_hound",n=2,r=2,t=400,x=694,y=865},
+{k="cinder_hound",n=1,r=1,t=400,x=667,y=844},
+{k="cinder_hound",n=1,r=1,t=400,x=667,y=884},
+{k="gloam_lord",lord=true,n=1,r=1,t=1800,x=736,y=862},
+{k="gloamling",n=2,r=1,t=300,x=723,y=842},
+{k="gloamling",n=2,r=1,t=300,x=748,y=842},
+{k="gloam_daemon",n=1,r=1,t=300,x=716,y=852},
+{k="gloam_seer",n=1,r=1,t=300,x=742,y=848},
+{k="gloamling",n=2,r=1,t=300,x=733,y=879},
+{k="gloam_daemon",n=1,r=1,t=300,x=737,y=888},
+{k="ash_priest",n=1,r=1,t=1500,x=34,y=944},
+{k="cinder_hound",n=2,r=1,t=400,x=10,y=932},
+{k="ember_golem",n=1,r=1,t=400,x=33,y=910},
+{k="cinder_hound",n=2,r=1,t=400,x=56,y=934},
+{k="cinder_hound",n=2,r=1,t=400,x=31,y=945},
+{k="gloam_daemon",n=1,r=1,t=400,x=36,y=942},
+{k="gloam_daemon",n=1,r=1,t=400,x=34,y=927},
+{k="balewing_young",n=1,r=1,t=1200,x=82,y=910},
+{k="balewing_young",n=1,r=1,t=1200,x=110,y=945},
+{k="balewing_young",n=1,r=1,t=1200,x=110,y=910},
+{k="balewing_young",n=1,r=1,t=1200,x=82,y=945},
+{k="balewing_old",n=1,r=1,t=1800,x=119,y=927},
 }
 P.start={266.5,268.5}
 P.towns={

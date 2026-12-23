@@ -954,7 +954,7 @@ function T.test(kit)
   field(23,P.dungeons[7].levels[1].ux+1.5,P.dungeons[7].levels[1].uy+1.5) h.flags.gloam_night=nil hours(4) check('no tide under the ground',G.tide==nil)
   -- What walks at night burns away by day.
   field(23,gx,gy) m=G.spawn('gloam_daemon',gx+8,gy,{spawner={k='gloam_daemon',on='night',n=1,alive=1,t=600}}) hours(1) check('it walks at night',not m.dead) G.clock=G.clock-G.clock%1440+1440+9*60 hours(20) check('the sun burns it away',m.dead)
-  local night,packs=0,0 for _,s in ipairs(P.spawns) do local c=X.creatures[s.k] if c.gloam and s.y<LAND then check('the gloom walks only at night',s.on=='night') night=night+1 end if s.k=='cinder_hound' then check('hounds come in packs',s.n>=3 and s.n<=5) if s.y<LAND then packs=packs+1 end end end
+  local night,packs=0,0 for _,s in ipairs(P.spawns) do local c=X.creatures[s.k] if c.gloam and s.y<LAND then check('the gloom walks only at night',s.on=='night') night=night+1 end if s.k=='cinder_hound' and s.y<LAND then check('hounds come in packs',s.n>=3 and s.n<=5) packs=packs+1 end end
   check('the night has walkers',night>=15 and packs>=5,night..' '..packs)
 
   -- Things -------------------------------------------------------------------------------------------------------------

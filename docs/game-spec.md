@@ -321,7 +321,7 @@ The test of the flight uses the same luck in each run. To play it with other luc
 The blows that a creature shows first are its deeds. They stand in `data.lua`, one line for each deed.
 
 - `blows.lua` holds the deeds and the end of a mark. A comment there explains each field of a deed.
-- `marks.lua` holds the kinds and the forms of the marks. The rule for the damage and the picture use the same numbers.
+- `marks.lua` holds the kinds and the forms of the marks. The rule for the damage and the picture use the same numbers. Over a gorge in a cave, a mark has no picture.
 - `markart.lua` holds the pixel shader for the marks and the places on `marks.png`.
 
 To add a deed to a creature, add a table to its line `deeds` in `data.lua`. Then run `scripts/test-thornkeep.lua`.
@@ -538,12 +538,28 @@ Other packs can use these points:
 The content pack `more/norse.lua` holds the old tales of the north: the draugr, the night dwarfs of Copper Pass, the rime giant, the troll with three heads
 and the water horse. Its parts are in the folder `more/norse`. Other packs can use these points:
 
-- `G.learnName(id,name)` saves a name that the hero learned. `G.knowsName(id)` tells if he knows it. The flag is `norse_name_` with the id.
+- `G.learnName(id,name)` saves a name that the hero learned. `G.knowsName(id)` tells if he knows it. The pack elves has the same functions, and its flag is `elves_name_` with the id.
 - `troll=true` in the row of a creature makes it hold its ears at the sound of a bell. `require('more.norse.troll').ring(x,y)` rings one.
 - `X.names` holds the pages of the Book of Names. A page has the form of a page of `X.book`. Its rows also have `sign` and `against`.
 - `on='norse_pass1'` in the row of a spawn sets the number of the pass. A troll of that pass who fights until dawn leaves his stone there.
 - The troll forgets the time after 20 seconds of fight, or when he lost a tenth of his health. Before that, he goes home at dawn.
 - `wet=true` in the options of a mount ends the picture of the mount and its rider at the water. `h.extra` from 1 to 3 pulls the water horse and its rider below it.
+
+The content pack `more/firstfire.lua` holds The First Fire, six levels below The Ember Stair. Its parts are in the folder `more/firstfire`, and `scripts/thornkeep/firstfire` builds the map, the things and the rules test.
+Other packs can use these points:
+
+- The stair opens with the items `ember_1`, `ember_2` and `ember_3` after the fall of the Hollow King. A save from after the old end can start the part.
+- All flags of the part start with `firstfire_` in `hero.flags`. `firstfire_won` means that Surtar fell, and `firstfire_feast` holds the last day of the feast.
+- `G.on('ff_level',fn)` calls a function when the hero enters a level of the cave. `fn` gets the number of the level.
+- A platform, a stone in the lava, a ferry and a span of light are floats. `require('more.firstfire.core')` moves them, and each body on a float moves with it.
+- Three wheels start platforms: two in The Chain Works, and one in The Hall of Wings for the way to the steed. `firstfire_wheel1` to `firstfire_wheel3` hold them.
+- The field `stir` in the row of a thing names a function in `render.stirs`. It draws the moving part of the thing.
+- The row `gryphon_ash` of `X.mounts` has the field `hall=true`. This steed flies in The Hall of Wings and The Hearth only.
+- `hero.deep` holds the height of a rider above the gorge in pixels. The lamp and the blade of the hero shine from that height.
+- The field `needs` in the row of a cave in `places.lua` names the flag of the hero that opens its door.
+- `World.places.firstfire` holds the levels, the wheels, the winches, the ballistas, the pillars and the way up in tiles of the map.
+- `N.friends` in `more/firstfire/dawn.lua` lists the guests of the feast in Rowanmere. At most `N.most` guests come. A row with `act` is a dancer or a musician.
+- The trial scene `surtar` shows the third phase of the last fight with all effects.
 
 A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
 

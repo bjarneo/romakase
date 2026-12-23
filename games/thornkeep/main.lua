@@ -441,10 +441,12 @@ local function buildScene()
   scene.lampPower=max(0,min(.95,(.94-day)*1.6))
   local own=G.glow(h,(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow)
   if scene.lampPower>0 then
-    -- A flyer has the light of his lamp around him, and more/wings/show.lua adds one on the ground below him.
-    lamp(h.x,h.y,h.z+8+(h.wings and h.air or 0),own)
+    -- A flyer has the light of his lamp around him, and more/wings/show.lua adds one on the ground below him. A pack can lift the light
+    -- with the field deep, in pixels, for a hero who flies over a gorge.
+    local up=h.wings and h.air or h.deep or 0
+    lamp(h.x,h.y,h.z+8+up,own)
     local blade=not h.shade and not h.boat and H.look(h).light
-    if blade then lamp(h.x+h.fx*.7,h.y+h.fy*.7,h.z+6+(h.wings and h.air or 0),blade) end
+    if blade then lamp(h.x+h.fx*.7,h.y+h.fy*.7,h.z+6+up,blade) end
   end
   for i=lampCount+1,#scene.lights do scene.lights[i]=nil end
   scene.particles=G.particles

@@ -110,6 +110,10 @@ end
 -- Tiles ----------------------------------------------------------------------------
 -- The dark line around a mark needs a little more room than the mark.
 local RIM=.09
+-- True for a tile over the gorge of a cave or in its cliff. A mark there is a thin line in the dark, so the picture leaves it out.
+local height,floors=World.height,World.floor
+local CAVES=D.LAND*W
+local function deep(i) return i>=CAVES and floors[i]==0 and (height[i]==0 or height[i+1]==0 or height[i+W]==0 or height[i+W+1]==0) end
 -- This number changes with the place or the size of each mark.
 M.version=0
 -- Find the tiles that a mark covers. Each point of a tile is at most .7072 tiles from its centre.
@@ -127,7 +131,7 @@ function M.cover(q)
   if not q.tiles or q.room<room then q.room=room+8 q.tiles=ffi.new('int32_t[?]',q.room) end
   local tiles,n,walled=q.tiles,0,false
   for y=y0,y1 do for x=x0,x1 do
-    if edge(q,x+.5,y+.5)<=.7072+RIM then
+    if edge(q,x+.5,y+.5)<=.7072+RIM and not deep(y*W+x) then
       tiles[n]=y*W+x n=n+1
       if wall[thing[y*W+x]]==1 then walled=true end
     end
@@ -141,7 +145,7 @@ function M.cover(q)
   q.count=n
 end
 -- Water and lava close again after a blow. The trace leaves each tile that is half water or lava.
-local terrain,floors=World.terrain,World.floor
+local terrain=World.terrain
 local wet=ffi.new('uint8_t[256]')
 for i,name in ipairs(D.terrain) do wet[i]=D.wet[name] and 1 or 0 end
 local function liquid(i)

@@ -164,11 +164,12 @@ return function(kit)
   do
     local kinds={wall={},water={},lava={}}
     local T,F=D.t,D.f
+    -- A float of The First Fire moves away below the hero, so it is no firm ground for this check.
     for y=20,D.H-20 do for x=20,D.W-20 do
       local i=y*D.W+x
       local kind=World.thing[i]>0 and D.things[World.thing[i]].solid and 'wall' or (World.terrain[i]==T.lava or World.floor[i]==F.lavapool) and 'lava' or (World.terrain[i]==T.water or World.terrain[i]==T.murk or World.floor[i]==F.waterpool) and 'water'
       if kind and #kinds[kind]<4000 and World.block[i]>0 then
-        for a=0,3 do local u,v=x+.5+(a==0 and 1.4 or a==1 and -1.4 or 0),y+.5+(a==2 and 1.4 or a==3 and -1.4 or 0) if World.clear(u,v,.3) then local list=kinds[kind] list[#list+1]={u,v,x+.5-u,y+.5-v} break end end
+        for a=0,3 do local u,v=x+.5+(a==0 and 1.4 or a==1 and -1.4 or 0),y+.5+(a==2 and 1.4 or a==3 and -1.4 or 0) if World.clear(u,v,.3) and World.floor[floor(v)*D.W+floor(u)]~=F.ff_float then local list=kinds[kind] list[#list+1]={u,v,x+.5-u,y+.5-v} break end end
       end
     end end
     for kind,list in pairs(kinds) do

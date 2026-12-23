@@ -42,6 +42,7 @@ local function wrap(s,w)
   if not t then local _,l=font:getWrap(s,w*2) t=l if wrapCount>200 then wraps,wrapCount={},0 end wraps[k]=t wrapCount=wrapCount+1 end
   return t
 end
+U.wrap=wrap
 local quads={}
 -- Weapons and shields have a second icon for the large cells of the pack.
 local big=setmetatable({},{__index=function(t,id) t[id]=R.sprites[id..'_big'] or false return t[id] end})

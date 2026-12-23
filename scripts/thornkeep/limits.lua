@@ -9,6 +9,7 @@ local GROUP,STRONG,BOSS,HERO=90,140,260,340
 local MOUNT=111              -- The part of the limit of the hero that his mount takes.
 -- The rider of a steed that flies can have more shapes, because few other figures are close to him in the air. The scene dragonflight of
 -- more/wings/trial.lua has a rider of this weight. The laptop shows it with 60 pictures in one second.
+-- A steed with the field hall flies only below the roof of The First Fire.
 local FLYER=366
 -- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
 -- A long weapon, a shield or a quiver takes 25 to 45 of the shapes of a person.
@@ -151,7 +152,7 @@ local function figures(X,P,given)
   list[#list+1]=film('hero',models.look('human',hero.options(h)),HERO,h)
   for i,m in ipairs(X.mounts) do
     local r=heaviest(X,i)
-    local q=film('hero on '..m.id,models.look('human',hero.options(r,i)),m.fly and FLYER or HERO,r)
+    local q=film('hero on '..m.id,models.look('human',hero.options(r,i)),(m.fly or m.hall) and FLYER or HERO,r)
     -- A mount from the list own is older than the limits, and its rider can have the same number of shapes more.
     for _,c in ipairs(cast) do if c.o==cast.mounts[m.id] and own[c.name] then q.most=max(HERO,HERO-MOUNT+own[c.name]) end end
     list[#list+1]=q
