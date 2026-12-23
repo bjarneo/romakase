@@ -40,7 +40,7 @@ function G.canTame(mob) return G.hero.skills.taming>=X.creatures[mob].tame-GATE 
 function G.tameChance(mob)
   local h=G.hero
   if (h.tries[mob] or 0)>=CERTAIN-1 then return 1 end
-  return clamp(.16+(h.skills.taming-X.creatures[mob].tame)*.016,LEAST,1)
+  return clamp(.16+(h.skills.taming+(h.worn and h.worn.calm or 0)-X.creatures[mob].tame)*.016,LEAST,1)
 end
 local texts={}
 -- The word on button A. It shows the chance, so the player can choose the moment.

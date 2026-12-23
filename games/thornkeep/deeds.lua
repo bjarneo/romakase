@@ -162,7 +162,7 @@ end
 function A.pick(f)
   work(.5,function()
     local id=f.thing.gives
-    local n=(id=='grain' or id=='berries') and rnd(2,4) or rnd(1,3)
+    local n=((id=='grain' or id=='berries') and rnd(2,4) or rnd(1,3))+(hero().worn.reap or 0)
     if World.thing[f.ty*W+f.tx]~=f.thing.id then return false end
     if not G.give(id,n) then return deny('Your pack is full.') end
     G.float(hero(),'+'..n..' '..X.items[id].name,'9ae05a') G.sound('pick') G.train('alchemy',12,.4)
@@ -204,7 +204,7 @@ function M.hook()
   h.fishing=nil
   if f.wait then G.say('Too soon.') return end
   G.train('fishing',20+h.skills.fishing*.7,1.8)
-  if rnd()>.55+h.skills.fishing*.0045 then G.say('The line comes back empty.') return end
+  if rnd()>.55+M.points('fishing')*.0045 then G.say('The line comes back empty.') return end
   local r=rnd()*100-h.skills.fishing*.16
   local id=r<-6 and pick{'pearl','treasure_map','goldfin'} or r<9 and 'goldfin' or r<32 and 'redfin' or 'fish'
   -- A region can have a fish of its own, such as the eels of a mire.
@@ -296,7 +296,7 @@ function A.chest(f)
   if not c.open and h.skills.locks<100 then
     if G.count('lockpick')==0 then return deny('The chest is locked. You need a lockpick.') end
     G.train('locks',hard+8,1.6)
-    if rnd()>.32+(h.skills.locks-hard)*.02 then
+    if rnd()>.32+(M.points('locks')-hard)*.02 then
       if rnd()<.45 then G.take('lockpick',1) G.say('The lockpick breaks.') else G.say('The lock holds.') end
       G.sound('deny') h.cool=.6 return
     end
@@ -327,6 +327,7 @@ function A.treasure(f)
     local items={G.item('gold',tier*rnd(90,170))}
     for _=1,2+floor(tier/2) do items[#items+1]=G.loot(tier,1) end
     items[#items+1]=G.item(pick{'ruby','sapphire','emerald','pearl'},rnd(1,3))
+    G.tell('treasure',items,danger)
     G.bodies[#G.bodies+1]={body=true,x=h.x+h.fx*.7,y=h.y+h.fy*.7,z=h.z,thing='chest_open',name='Buried chest',items=items,t=500,lift=0,tall=-8}
     local kinds=({{'skeleton','drowned'},{'skeleton','orc'},{'wraith','drowned'},{'skeleton_archer','gargoyle'},{'daemon','lich'}})[danger]
     for _=1,2+floor(danger/2) do local x,y=G.place(h.x+rnd(-4,4),h.y+rnd(-4,4)) G.spawn(pick(kinds),x,y,{target=h,alert=20}) G.burst(x,y,World.z(x,y)+8,12,150,110,70,2) end
@@ -538,10 +539,12 @@ function M.canMake(r,metal)
   for _,p in ipairs(M.partsFor(r,metal)) do if G.count(p[1])<p[2] then return false end end
   return true
 end
+-- The points of a skill with the help of the worn clothes. X.helps names the property of the clothes for a skill.
+function M.points(id) local h=hero() return h.skills[id]+(h.worn[X.helps[id]] or 0) end
 function M.chance(r,metal)
   local hard=r.diff
   for _,p in ipairs(r.parts) do if p[1]=='metal' then hard=max(hard,X.metal[metal].skill+r.diff*.3) end end
-  return math.max(.05,min(1,.55+(hero().skills[r.skill]-hard)*.025)),hard
+  return math.max(.05,min(1,.55+(hero().skills[r.skill]+(hero().worn.craft or 0)-hard)*.025)),hard
 end
 -- The part of a recipe that a failure does not waste, or nil. The row of the item has the field safe.
 function M.safePart(r) for _,p in ipairs(r.parts) do if X.items[p[1]] and X.items[p[1]].safe then return p[1] end end end
@@ -551,15 +554,16 @@ function M.make(r,metal)
   if #h.pack>=G.SLOTS then return deny('Your pack is full.') end
   local chance,hard=M.chance(r,metal)
   G.train(r.skill,hard+6,1.9)
-  local sound=({forge='anvil',bench='saw',brew='brew',cook='sizzle'})[r.station]
-  G.sound(sound)
+  G.sound(({forge='anvil',bench='saw',brew='brew',cook='sizzle',weave='loom'})[r.station] or 'saw')
   if rnd()>chance then
     -- A failure wastes about half of the parts. The trophy of a great foe stays whole.
     local whole=M.safePart(r)
     for _,p in ipairs(M.partsFor(r,metal)) do if p[1]~=whole then G.take(p[1],max(1,floor(p[2]/2))) end end
     G.say('You fail to make the '..X.items[r.id].name..'.'..(whole and ' The '..X.items[whole].name..' is still whole.' or ''),'ff6a7a') return false
   end
-  for _,p in ipairs(M.partsFor(r,metal)) do G.take(p[1],p[2]) end
+  -- Good clothes for work save the parts now and then. A part that nobody can buy never comes back.
+  if rnd()*100<(h.worn.thrift or 0) and not M.safePart(r) then G.say('You waste nothing. The parts stay in your pack.','aade78')
+  else for _,p in ipairs(M.partsFor(r,metal)) do G.take(p[1],p[2]) end end
   local it
   local d=X.items[r.id]
   -- A jewel of the deep has marks of its own.
@@ -585,8 +589,10 @@ function M.price(it,selling)
   local h=hero()
   local k=1-math.max(-.15,min(.15,h.honour/2500))
   local v=G.value(it)
-  if selling then return max(0,floor(v*.45*(2-k))) end
-  return max(1,math.ceil(v*k*1.1))
+  -- Fine clothes make a better price, up to a fifth. A trader still never pays more than he asks.
+  local deal=min(20,h.worn.deal or 0)/100
+  if selling then return max(0,floor(v*.45*(2-k)*(1+deal))) end
+  return max(1,math.ceil(v*k*1.1*(1-deal)))
 end
 function M.stock(role,mob)
   -- Each shop keeps its stock for one day.
@@ -605,6 +611,7 @@ function M.stock(role,mob)
       n.stock[#n.stock+1]=it
     end
     if role=='smith' or role=='bow' or role=='goods' then for _=1,2 do local it=G.loot(rnd(1,3),1) n.stock[#n.stock+1]=it end end
+    G.tell('stock',role,n.stock)
   end
   return n.stock
 end
@@ -617,18 +624,18 @@ function M.buys(role,it)
 end
 function M.buy(it,n,stock)
   local h=hero()
-  local one=G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,dig=it.dig})
+  local one=G.copy(it)
   local cost=M.price(one)*n
   if h.gold<cost then return deny('You need '..cost..' gold.') end
   one.n=n
   if not G.add(one) then return deny('Your pack is full.') end
   h.gold=h.gold-cost G.sound('coin')
-  if it.marks then for i,q in ipairs(stock) do if q==it then table.remove(stock,i) end end end
+  if it.marks or it.dye then for i,q in ipairs(stock) do if q==it then table.remove(stock,i) end end end
   return true
 end
 function M.sell(it,n)
   local h=hero()
-  local one=G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,wear=it.wear})
+  local one=G.copy(it)
   h.gold=h.gold+M.price(one,true)*n
   it.n=it.n-n
   if it.n<=0 then for i,q in ipairs(h.pack) do if q==it then table.remove(h.pack,i) end end end
@@ -678,15 +685,34 @@ function M.accept(q)
   if q.kind=='deliver' then G.give('letter') end
   G.sound('rank') G.say('New job: '..q.title..'.','ffda48')
 end
-function M.ready(q) if q.kind=='hunt' then return q.have>=q.n elseif q.kind=='bring' then return G.count(q.item)>=q.n end return false end
+-- The goods of a job in the pack. A job with the field dye asks for a colour, and dye is the family of the colour.
+local function asked(q,it) local d=it.dye and X.dyes[it.dye] return it.id==q.item and d and d.family==q.dye end
+function M.gathered(q)
+  if not q.dye then return G.count(q.item) end
+  local n=0 for _,it in ipairs(hero().pack) do if asked(q,it) then n=n+1 end end
+  return n
+end
+local function handOver(q)
+  if not q.dye then return G.take(q.item,q.n) end
+  -- The cheapest piece goes first, so a piece with marks stays with the hero.
+  local pack=hero().pack
+  for _=1,q.n do
+    local at for i,it in ipairs(pack) do if asked(q,it) and (not at or G.value(it)<G.value(pack[at])) then at=i end end
+    if at then table.remove(pack,at) end
+  end
+  G.weigh()
+end
+function M.ready(q) if q.kind=='hunt' then return q.have>=q.n elseif q.kind=='bring' then return M.gathered(q)>=q.n end return false end
 function M.finish(q,m)
   local h=hero()
-  if q.kind=='bring' then G.take(q.item,q.n) elseif q.kind=='deliver' then G.take('letter',1) if m then G.speak(m,'At last. Thank you.') end end
+  -- A tabard in the colours of a town makes a job pay more.
+  local pay=floor(q.gold*(100+(h.worn.pay or 0))/100)
+  if q.kind=='bring' then handOver(q) elseif q.kind=='deliver' then G.take('letter',1) if m then G.speak(m,'At last. Thank you.') end end
   for i,k in ipairs(h.quests) do if k==q then table.remove(h.quests,i) end end
-  h.gold=h.gold+q.gold h.fame=h.fame+6+q.gold/40 h.honour=h.honour+8+q.gold/50 h.done=h.done+1
+  h.gold=h.gold+pay h.fame=h.fame+6+q.gold/40 h.honour=h.honour+8+q.gold/50 h.done=h.done+1
   if m and m.escort then m.escort=nil end
   G.tell('job',q,m)
-  G.sound('triumph') G.say('Job done: '..q.title..'. You earn '..q.gold..' gold.','ffda48')
+  G.sound('triumph') G.say('Job done: '..q.title..'. You earn '..pay..' gold.','ffda48')
   if h.done%4==0 then local it=G.loot(min(6,1+floor(h.done/4)),1) if G.add(it) then G.say('A grateful town adds '..G.itemName(it)..'.','ffda48') end end
 end
 function M.drop(q) local h=hero() for i,k in ipairs(h.quests) do if k==q then table.remove(h.quests,i) end end if q.kind=='deliver' then G.take('letter',1) end q.taken=nil for _,m in ipairs(G.mobs) do if m.escort==q then m.escort=nil end end end
@@ -975,6 +1001,8 @@ local function sift(s)
     -- An unknown dye goes away, and so does the form of an item for another slot. The item itself stays.
     if it.dye and not (X.dyes or {})[it.dye] then it.dye=nil end
     if it.guise and (X.items[it.guise] or {}).slot~=d.slot then it.guise=nil end
+    -- suit tells to which saved outfits an item belongs: 1 is the first, 2 the second and 3 both.
+    if it.suit~=1 and it.suit~=2 and it.suit~=3 or not d.slot then it.suit=nil end
     -- A waystone needs a point inside the world.
     local p=it.place
     if type(p)=='table' and p.name and p.x and p.y and num(p.x,1,W-2)==p.x and num(p.y,1,D.H-2)==p.y then p.name=tostring(p.name) else it.place=nil end
@@ -991,7 +1019,7 @@ local function sift(s)
   local function job(q)
     if type(q)~='table' then return lose('job') end
     q.title,q.text,q.gold,q.have=tostring(q.title or 'Job'),tostring(q.text or ''),num(q.gold,0,BIG,0),num(q.have,0,BIG,0)
-    local known=P.towns[q.town] and (q.kind=='deliver' and P.towns[q.toTown] and q.to or num(q.n,1,BIG) and (q.kind=='hunt' and X.creatures[q.mob] or q.kind=='bring' and (X.items[q.item] or X.groups[q.item])))
+    local known=P.towns[q.town] and (q.kind=='deliver' and P.towns[q.toTown] and q.to or num(q.n,1,BIG) and (q.kind=='hunt' and X.creatures[q.mob] or q.kind=='bring' and (X.items[q.item] or X.groups[q.item]) and (not q.dye or X.family[q.dye])))
     return known and true or lose(q.title)
   end
   -- Remove the wrong entries of a list and close the gaps.

@@ -207,6 +207,11 @@ function R.goods(q,t,land,p)
     if not (q.over or q.mantle) then wear(q,'over','waistsash',dye(t.main),0xf0c850) end
   end
 end
+function R.weaver(q,t,land)
+  -- The weaver wears her own work: three dyes, a cloth around the hair, and an apron with old paint.
+  dressed(q,t,land,q.woman and 'longdress' or 'doublet')
+  wear(q,'over','apron',dye'ash4',dye'woad3') wear(q,'head',q.woman and 'bandana' or 'cap',dye'madder3',dye'saffron3') wear(q,'hands','softgloves',dye(pick(words'woad2 heather2 lagoon2')))
+end
 function R.bow(q,t,land)
   dressed(q,t,land,'tunic',pick(words'moss2 moss3 walnut3')) q.shins=nil wear(q,'shins','trousers',dye'walnut2',0xc8b48a)
   wear(q,'head',pick{'featherhat','hood',false},dye(pick(words'moss1 moss2 walnut2')),0xe6cf8a) wear(q,'hands','softgloves',0x6a4a30) wear(q,'feet','highboots',0x5a3a28)

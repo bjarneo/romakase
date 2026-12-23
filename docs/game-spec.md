@@ -99,9 +99,13 @@ The gold lines of a weapon or a shield name its properties. For example, an axe 
 The signs beside the bar of a foe show poison, a wound and broken armour. A bandage closes your own wound.
 Stars, thorns or a skull on a figure show that it is stunned, held or in fear.
 Each of the six lords leaves a weapon that nobody can make. It stays with you when you die.
-The menu shows the hero as he stands in the realm, with all his gear. The portrait beside the bars is painted for the plain gear, and it shows the live figure when the hero wears a piece of a set. In the Worn tab, the button for the ready spell turns him by 45 degrees.
+The menu shows the hero as he stands in the realm, with all his gear. The portrait beside the bars is painted for a hero in plain mail or plate. In all other clothes it shows the live figure. In the Worn tab, the button for the ready spell turns him by 45 degrees.
 The Worn tab has places for hands, legs and feet. A place for the armour of a steed shows when you have a beast to ride.
 A small diamond beside the name of an item stands for one magic mark. An item shows at most four diamonds.
+A place `Over` holds a tabard, a surcoat, a sash or an apron above the other clothes. Clothes protect little, but each piece has a use: mana, stealth, better prices, more weight to carry or help with a trade.
+Brew a pot of dye from three herbs at a cauldron. A weaver in Rowanmere, Saltmarket, Gullhaven, Dustwall or Lindenhall puts it on your gear for 15 gold. She also gives one piece the look of another piece for 100 gold.
+Press `L2` on the Worn tab to save two outfits, and press `R2` there to change to the other one. You cannot change your clothes in a fight.
+A guard calls a hero in a black hood. Talk to him and show your face, or take the hood off. A hero who walks away loses honour.
 Five sets of armour have four pieces each: a helm, a plate, gauntlets and greaves. Two worn pieces give a small bonus, and four pieces give the full bonus. The details of a piece show its set, the worn pieces and the next bonus.
 The Warden of Rowanmere gives you one piece of her own set for each seal from the second to the fifth. An older save gets these gifts when you talk to her.
 A messenger in Whitepike has a letter for you. It lets you sail to Alvey, the Elf Isle, from the pier on the north coast of Frostmark. Without the letter, the mist turns your boat or your ship back. With the letter, a gold mark on the maps shows the pier, and later the hall of the elder.
@@ -510,6 +514,33 @@ The content pack `more/silk.lua` holds The Silk Deeps, a cave with four levels, 
 - `M.roles.silk_weaver=function(m)` runs when the hero talks to a person with this role.
 - `G.on('swing',fn)`, `G.on('shoot',fn)` and `G.on('fire',fn)` tell of a blow, an arrow and the end of a fire.
 - `views` in the table `silk` of the cave holds places with a view. The camera moves up or down while the hero stands there.
+
+The content pack `more/weaver.lua` holds 24 clothes, 4 sets of cloth, the pots of dye, the weavers, the loom and the two outfits. Its parts are in the folder `more/weaver`.
+An item with the field `dye` has a colour, and `guise` names the item that it looks like. `suit` is 1, 2 or 3 and tells to which outfits the item belongs. A save keeps the three fields.
+Other packs can use these lists, fields and moments:
+
+- `sewn=true` in the row of an item makes it cloth. The loom shows it below Clothes, Hats or Cloaks, and a weaver can sell it with a colour.
+- `X.helps` names the property of the clothes that helps a skill, such as `X.helps.locks='picks'`. `M.points(skill)` returns the skill with this help.
+- `X.family[id]` returns the row of a family of dyes, and `X.potOf[dye]` returns the item that holds a dye.
+- `pages={'Dye','Look'}` in the row of a shop adds pages after Buy, Sell and Train. `U.pages.Dye` holds `rows(w)`, `act(row,button,w,mob)`, `hints` and `empty`.
+- `dye='madder'` in a job of the kind `bring` asks for a colour of this family. `M.gathered(job)` counts the goods that fit.
+- `from='Flax'` in a recipe names its main part in the list, when two recipes make the same item.
+- `G.copy(item,n)` returns a new item with the same metal, marks, dye and form. Use it when a trader takes or gives one piece of a stack.
+- `G.on('treasure',fn)` gets the items of a chest that the hero digs up, and `G.on('stock',fn)` gets the role and the new stock of a shop. Both can add to the list.
+- `U.dressing(button,window)` gets the buttons `l2` and `r2` of the Worn tab.
+- `no=function()` in the window `say` runs when the player answers a question with No.
+
+This row in the function `data` of a pack adds a shirt with a use, and the loom makes it:
+
+```lua
+kit.armour('smock','Smock','tunic','body',40,2,2,{form='tunic',sewn=true,craft=2})
+kit.make('smock',1,'weave','carpentry',10,{{'fabric',3}})
+```
+
+The property `hide` makes a hero who sneaks harder to see. It also raises the limit of this rule by up to 9 percent, so it helps a hero with 100 points in Stealth.
+A rare dye comes from a creature that returns, because its fourth try must be possible. The field `of` in the list `rare` names this creature.
+
+The picture beside the bars shows the painted portrait only for a hero in mail or plate. A plain dye colours it. All other clothes show the live figure.
 
 The content packs `more/wyrm.lua` and `more/wyrms.lua` hold the wyrms. The first pack has the long body, and the second one has the four wyrms, The Wyrm Stair and Wyrmscale.
 A wyrm has 17 links, and each link is solid. A blow, an arrow, a spell and a mark hit the link that is closest. A pack leads a wyrm with these functions of `G.wyrm`:

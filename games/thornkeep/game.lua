@@ -136,6 +136,8 @@ G.face=face
 -- Items --------------------------------------------------------------------
 function G.item(id,n,o) local it={id=id,n=n or 1} if o then for k,v in pairs(o) do it[k]=v end end return it end
 function G.def(it) return X.items[it.id] end
+-- Return a new item with n pieces that is like the item it: its metal, its marks, its dye and its form. The place in an outfit stays behind.
+function G.copy(it,n) local q={} for k,v in pairs(it) do q[k]=v end q.n,q.suit=n or 1,nil return q end
 function G.itemName(it)
   local d=X.items[it.id]
   if it.name or d.named then return it.name or d.name end
@@ -202,7 +204,7 @@ function G.weigh()
   for _,it in ipairs(hero.pack) do w=w+X.items[it.id].weight*it.n end
   for _,q in ipairs(X.slots) do local it=hero.gear[q.id] if it and not q.apart then w=w+X.items[it.id].weight*.5 end end
   hero.load=w
-  hero.maxLoad=70+(hero.stat.might)*4
+  hero.maxLoad=70+(hero.stat.might)*4+(hero.worn and hero.worn.carry or 0)
 end
 -- Make random gear for loot. Tier runs from 1 to 6.
 local pools={{'dagger','scimitar','mace','axe','spear','bow','leather','cap','hood','buckler','cloth','robe','cloak','staff'},{'broadsword','scimitar','mace','axe','spear','bow','studded','helm','buckler','cloak','staff','ring','crossbow'},{'broadsword','longsword','greataxe','warhammer','pike','longbow','crossbow','ringmail','helm','kite','ring','charm','robe'},{'longsword','greataxe','warhammer','pike','longbow','crossbow','chainmail','greathelm','kite','ring','charm','runestaff'},{'longsword','greataxe','warhammer','pike','longbow','plate','greathelm','kite','ring','charm','runestaff','cloak'},{'plate','drakehelm','drakescale','longsword','greataxe','runestaff','longbow','ring','charm','kite'}}
@@ -1129,7 +1131,7 @@ local function strike()
     local o={skill=d.skill,fire=((metal and metal.fire or 0)+(marks.fire or 0)+(d.fire or 0)),cold=((metal and metal.cold or 0)+(marks.cold or 0)),holy=metal and metal.holy}
     if o.fire==0 then o.fire=nil end if o.cold==0 then o.cold=nil end
     if rnd()<crit then dmg=dmg*1.8 o.crit=true end
-    if hidden and not m.target then dmg=dmg*(1.6+hero.skills.stealth*.012)*(d.stab and 1.4 or 1) o.crit,o.hidden=true,true G.say('You strike from hiding.','c89aff') G.train('stealth',60) end
+    if hidden and not m.target then dmg=dmg*(1.6+hero.skills.stealth*.012)*(d.stab and 1.4 or 1)*(1+(hero.worn.ambush or 0)/100) o.crit,o.hidden=true,true G.say('You strike from hiding.','c89aff') G.train('stealth',60) end
     if (hero.venom or 0)>0 then o.poison=5 hero.venom=hero.venom-1 end
     edge(d,o,metal)
     return dmg,o
@@ -1390,7 +1392,7 @@ function G.updateHero(dt,ix,iy)
     if (h.poisonT or 0)<=0 then h.hp=min(h.max,h.hp+dt*(.35+(h.sum.regen or 0)*.4+(h.fed or 0)*.02)*(.4+calm)) end
     h.fed=max(0,(h.fed or 0)-dt*.5)
     h.stam=min(h.maxStam,h.stam+dt*((h.cool>0 or (h.roll or 0)>0 or h.dash) and 3 or 13)*(1+(h.worn.breath or 0)/100))
-    h.mana=min(h.maxMana,h.mana+dt*(.5+h.stat.wit*.012+h.skills.focus*.022)*(.5+calm*.8))
+    h.mana=min(h.maxMana,h.mana+dt*(.5+h.stat.wit*.012+h.skills.focus*.022)*(.5+calm*.8)*(1+(h.worn.flow or 0)/100))
     if h.mana<h.maxMana*.95 and rnd()<dt*.5 then G.train('focus',h.skills.focus+5,.6) end
     if h.bandage then
       h.bandage=h.bandage-dt
@@ -1833,7 +1835,11 @@ end
 local function detect(m)
   -- Sneaking and distance lower the chance that a creature sees the hero.
   local r=m.def.sight*unseen(m)
-  if hero.sneak then r=r*(1-min(.85,.35+hero.skills.stealth*.005+(X.items[(hero.gear.head or {}).id or 'cap'].hide or 0)*.01)) end
+  if hero.sneak then
+    -- A master of stealth reaches the limit without help. Clothes that hide him move the limit, so they help him too.
+    local cloth=hero.worn.hide or 0
+    r=r*(1-min(.85+min(.09,cloth*.002),.35+hero.skills.stealth*.005+cloth*.01))
+  end
   -- A quiet mount comes closer before a creature sees its rider.
   if hero.mount and X.mounts[hero.mount].quiet then r=r*.6 end
   if m.def.shy and not m.angry then r=min(r,2.4) end

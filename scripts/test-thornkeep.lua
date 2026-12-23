@@ -1273,7 +1273,7 @@ for t=1,8 do for d=0,6 do
     h.quests={} h.pack={} q.taken=nil M.accept(q) kinds[q.kind]=true
     local gold=h.gold
     if q.kind=='hunt' then for _=1,q.n do local m=G.spawn(q.mob,h.x+1,h.y) G.hurt(m,9999,h,{pure=true}) end check('hunt '..q.mob,M.ready(q)) M.finish(q)
-    elseif q.kind=='bring' then G.give(q.item,q.n) check('bring '..q.item,M.ready(q)) M.finish(q)
+    elseif q.kind=='bring' then G.give(q.item,q.n) if q.dye then h.pack[#h.pack].dye=X.family[q.dye].shades[1] end check('bring '..q.item,M.ready(q)) M.finish(q)
     else local who for _,p in ipairs(P.people) do if p.name==q.to and p.town==q.toTown then who=p end end check('letter to '..q.to,who) M.do_.talk{mob={npc=who,name=who.name,x=h.x+1,y=h.y}} end
     check('pay',h.gold>gold and #h.quests==0)
     clean()

@@ -148,6 +148,9 @@ P.buildings={
 {dx=40,dy=397,ox=40,oy=398,roof="thatch",wall="log",x0=37,x1=42,y0=393,y1=397},
 {dx=50,dy=398,ox=50,oy=399,roof="thatch",wall="log",x0=47,x1=52,y0=394,y1=398},
 {dx=43,dy=404,ox=44,oy=404,roof="thatch",wall="log",x0=38,x1=43,y0=402,y1=406},
+{dx=257,dy=253,kind="weaver",ox=258,oy=253,roof="tile",town=1,wall="timber",x0=251,x1=257,y0=250,y1=255},
+{dx=401,dy=280,kind="weaver",ox=401,oy=281,roof="adobe",town=7,wall="sand",x0=398,x1=404,y0=275,y1=280},
+{dx=380,dy=400,kind="weaver",ox=381,oy=400,roof="tile",town=8,wall="timber",x0=374,x1=380,y0=397,y1=402},
 }
 P.chests={
 {tier=2,x=304,y=288},
@@ -705,6 +708,13 @@ P.late={
 {name="The Hundred Lamps, level 2",x0=640,x1=703,y0=768,y1=831},
 {name="The Hundred Lamps, level 3",x0=704,x1=767,y0=768,y1=831},
 {name="The answering stone",x0=13,x1=25,y0=373,y1=385},
+{name="The weaver of Rowanmere",x0=248,x1=260,y0=248,y1=259},
+{name="The weaver of Saltmarket",x0=395,x1=407,y0=273,y1=284},
+{name="The weaver of Gullhaven",x0=371,x1=383,y0=395,y1=406},
+{name="flax of Hollin Farm",x0=334,x1=340,y0=274,y1=279},
+{name="flax of Fallow Farm",x0=326,x1=332,y0=235,y1=240},
+{name="cotton of Shorewheat Farm",x0=417,x1=423,y0=347,y1=352},
+{name="cotton of Kestrel Farm",x0=357,x1=363,y0=436,y1=441},
 }
 P.people={
 {look="warden",name="Isolde Thorne",role="warden",title="the Warden",town=1,x=262.5,y=239.5},
@@ -950,6 +960,9 @@ P.people={
 {look="weaver",name="Pip Halyard",roam=4,role="hoard_child",title="who can count to three",x=45.5,y=402.5},
 {look="keeper",name="Renn Gull",roam=2,role="hoard_old",title="who fished here for sixty years",x=40.5,y=399.5},
 {look="weaver",name="Tamsa Weir",roam=1,role="hoard_nets",title="the net maker",x=45.5,y=404.5},
+{look="weaver",name="Una Heddle",role="weaver",title="the weaver",town=1,x=254.5,y=251.5},
+{look="weaver",name="Corin Weft",role="weaver",title="the weaver",town=7,x=401.5,y=276.5},
+{look="weaver",name="Pia Selvedge",role="weaver",title="the weaver",town=8,x=377.5,y=398.5},
 }
 P.pier={413,399}
 P.props={

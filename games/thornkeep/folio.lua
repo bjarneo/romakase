@@ -239,15 +239,20 @@ function F.icon(id,x,y,size,alpha,item)
   return true
 end
 
+-- A plain dye colours the painted layers. A rare dye moves and shines, and a guise has another form, so the live figure shows these.
+local function simple(it) return not it.guise and not (it.dye and X.dyes[it.dye].rare) end
+-- Each painted body wears plates, also the ones for leather and for a shirt. So only a hero in metal has a painted portrait. A hero in
+-- cloth or leather, or without a body piece, sees the live figure.
+local mail={plate=true,chainmail=true,ringmail=true,drakescale=true}
 -- Return true when the painted portrait shows the true head and the true body of the hero.
 local function painted(h)
   local e=h.gear
   local head,body,cloak=e.head,e.body,e.cloak
   local cut,chin=H.hair(h.style)
   -- The layers hold short and long hair and one beard.
-  if h.shade or e.over or cut>3 or chin>3 or cloak and (cloak.id~='cloak' or cloak.dye or cloak.guise) then return false end
-  if head and (not heads[head.id] or head.dye or head.guise) or body and (body.dye or body.guise) then return false end
-  return not body or body.id=='robe' or body.id=='cloth' or layers[body.id]~=nil
+  if h.shade or e.over or cut>3 or chin>3 or cloak and (cloak.id~='cloak' or not simple(cloak)) then return false end
+  if head and (not heads[head.id] or not simple(head)) or body and not simple(body) then return false end
+  return body and mail[body.id] or false
 end
 F.painted=painted
 local function layer(name,c)
@@ -256,6 +261,19 @@ local function layer(name,c)
   elseif c then g.setColor(c[1]/255,c[2]/255,c[3]/255)
   else g.setColor(1,1,1) end
   g.draw(image,s.quad,s[5],s[6])
+end
+-- Draw a layer with the dye of the item it. The paint of the layer gives the light and the shade, and the dye gives the colour. The shader
+-- gets the strength of the dye in the place of the alpha.
+local dyer
+local function dyed(name,it,c)
+  local q,k
+  if it.dye then q,k=H.dye(it) end
+  if not q then return layer(name,c) end
+  dyer=dyer or g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { vec4 q=Texel(t,uv); float l=dot(q.rgb,vec3(.34,.5,.16)); return vec4(mix(q.rgb,c.rgb*l*1.7+vec3(l*l*.22),c.a),q.a); }')
+  local x=q.c%16777216
+  g.setShader(dyer) g.setColor(floor(x/65536)/255,floor(x/256)%256/255,x%256/255,k)
+  g.draw(image,layers[name].quad,layers[name][5],layers[name][6])
+  g.setShader()
 end
 local function portrait(h,x,y)
   local st,e=h.style,h.gear
@@ -267,16 +285,16 @@ local function portrait(h,x,y)
   local r,b=g.transformPoint(52,57)
   g.setScissor(l,t,r-l,b-t)
   g.scale(.55) g.translate(-56,1)
-  if e.cloak then layer('cloak') end
-  if body and body~='robe' and body~='cloth' then layer(body,tint(e.body)) else layer('shirt',shirt) end
-  if heads[head]==2 then layer(head,tint(e.head))
+  if e.cloak then dyed('cloak',e.cloak) end
+  dyed(body,e.body,tint(e.body))
+  if heads[head]==2 then dyed(head,e.head,tint(e.head))
   else
     if cut==2 then layer('long',hair) end
     layer('face',H.skins[st.skin or 1])
     if cut~=3 then layer('hair',hair) end
     -- Stubble is a thin beard that lets the skin show.
     if chin==2 then layer('beard',Clothes.mix(H.skins[st.skin or 1],hair,.3)) elseif chin>2 then layer('beard',hair) end
-    if head then layer(head,head~='cap' and shirt) end
+    if head=='cap' then dyed(head,e.head) elseif head then layer(head,e.head.dye and X.dyes[e.head.dye].c%16777216 or shirt) end
   end
   if e.charm then layer('charm') end
   g.setScissor() g.pop()

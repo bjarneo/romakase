@@ -588,12 +588,15 @@ end
 -- Disguise -------------------------------------------------------------------------------
 -- A tricorn and a red sash make a pirate of the hero, until a blow or until the captain looks closely.
 local sashes={pirate_sash=true,sash=true,waistsash=true}
+-- The pirates see the form and the colour. A helm with the look of a tricorn fools them, and a blue sash does not.
+local function seen(it) return it and (it.guise or it.id) end
+local function red(it) local d=it.dye and X.dyes[it.dye] return not d or d.family=='madder' end
 local guise={blown=0,look=0}
 P.guise=guise
 function P.dressed(h)
   local g=h.gear
-  if not (g.head and g.head.id=='tricorn') then return false end
-  for _,slot in pairs(g) do if sashes[slot.id] then return true end end
+  if seen(g.head)~='tricorn' then return false end
+  for _,it in pairs(g) do if sashes[seen(it)] and red(it) then return true end end
   return false
 end
 -- The pirates believe the hero now.

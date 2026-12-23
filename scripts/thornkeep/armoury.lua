@@ -145,9 +145,9 @@ function T.test(kit)
     -- The job of the figures draws the icons. Until then, a piece has the icon of an older one.
     local wait={} for _,d in ipairs(all) do if d.icon~='i_'..d.id then wait[#wait+1]=d.id end end
     if #wait>0 then print('armoury: '..#wait..' pieces wait for an icon of their own: '..table.concat(wait,' ')) end
-    -- The best three small pieces give 8 armour together.
+    -- The best three small pieces of metal give 8 armour together. The cloth over the shirt adds little.
     local sum=0
-    for _,s in ipairs(X.slots) do if s.small then
+    for _,s in ipairs(X.slots) do if s.small and s.id~='over' then
       local best=0 for _,d in pairs(X.items) do if d.slot==s.id and not X.setOf[d.id] then for _,m in ipairs(X.metals) do best=max(best,G.armour(G.item(d.id,1,{mat=d.metal and m.id or nil,q=2}))) end end end
       sum=sum+best
     end end
@@ -405,7 +405,7 @@ function T.test(kit)
     for _=1,24000 do
       local forced=rnd(0,3) local it=G.loot(rnd(1,6),forced) local d=X.items[it.id] local n=0 for k,v in pairs(it.marks or {}) do n=n+1 if X.slot[d.slot].small then check('half a mark',v<=max(1,X.mark[k][4]/2)) end end
       if X.slot[d.slot].small then found[d.id]=true check('one weak mark on '..d.id,n<=1 and forced<2) end
-      check('no set and no steed armour in the finds',not X.setOf[d.id] and d.slot~='steed') found[d.id]=true
+      check('no set and no steed armour in the finds',(d.sewn or not X.setOf[d.id]) and d.slot~='steed') found[d.id]=true
     end
     for _,id in ipairs{'gauntlets','greaves','warboots','visored_helm','winged_helm','horned_helm','fluted_plate'} do check('a find: '..id,found[id]) end
     for _=1,600 do local it=G.prize(rnd(3,6),1) check('a prize is never small',not X.slot[X.items[it.id].slot].small and it.q>=1 and it.marks) end
@@ -448,7 +448,7 @@ function T.test(kit)
     press{'y'} check('the worn piece stands first',U.top().name=='slot' and U.top().rows()[1].worn) press{'down','a'} check('another helm',row().item.id=='helm' and has 'bale_helm')
     press{'y','a'} check('take off in the window',U.top().name=='menu' and not row().item and not h.gear.head)
     -- Left and right step between the columns, and at the outer edge they change the tab.
-    for _,q in ipairs{{'right','weapon'},{'down','shield'},{'left','body'},{'right','shield'},{'down','cloak'},{'down','ring'},{'down','charm'},{'down','steed'},{'left','feet'},{'right','charm'}} do press{q[1]} check(q[1]..' to '..q[2],row().slot==q[2] and U.top().tab==2,row().slot) end
+    for _,q in ipairs{{'right','weapon'},{'down','shield'},{'left','body'},{'right','shield'},{'down','cloak'},{'down','ring'},{'down','charm'},{'down','steed'},{'left','feet'},{'right','steed'}} do press{q[1]} check(q[1]..' to '..q[2],row().slot==q[2] and U.top().tab==2,row().slot) end
     check('the next tab',press{'right'}.tab==3) check('the tab before',press{'left'}.tab==2 and press{'left'}.tab==1) U.stack={}
     -- A dead hero changes nothing.
     h.shade=true U.open('slot','head') press{'a'} check('the dead wear nothing new',not h.gear.head) h.shade=nil U.stack={}

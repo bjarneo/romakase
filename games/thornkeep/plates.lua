@@ -129,8 +129,16 @@ end
 local function waist(col,col2) on(GUT) orb(0,0,2.6,3,3.5,1,col2 or d) orb(0,0,1.2,2.9,3.3,.95,col) end
 -- A skirt of plates below the belt.
 local function skirt(col,col2) on(HIP) orb(0,0,.9,3.4,4.1,.95,col) orb(0,0,-.5,3.6,4.6,.95,col2) end
+-- A tabard, a surcoat or an apron hangs over the plates of the thighs, and a cloak lies over the back. Nobody sees the plates below them.
+local open={sash=true,waistsash=true}
+local function draped() local q=s.o.over return q and not open[q] or false end
+local function backed() local q=s.o.mantle return s.o.cloak or q and q~='scarf' or false end
+-- A short cape and a poncho end at the belt, so the plates behind the thighs show below them.
+local brief={scarf=true,shortcape=true,poncho=true}
+local function trailed() local q=s.o.mantle return s.o.cloak or q and not brief[q] or false end
 -- Two plates that hang from the belt and follow the thighs.
 local function tassets(l,w,col,edge)
+  if draped() then return end
   pair(function(y,i)
     on(CUISSE+i)
     bar(.6,y*.5,1.1,l,y*.9,1.5,w,w*.86,col)
@@ -139,7 +147,7 @@ local function tassets(l,w,col,edge)
 end
 -- Two short plates cover the back of the thighs. A cloak hides them, and a rider sits on them.
 local function culet(w,col,edge)
-  if s.o.cloak or s.o.mount then return end
+  if trailed() or s.o.mount then return end
   pair(function(y,i)
     on(CUISSE+i) bar(.8,y*.4,-1.3,2.7,y*.8,-1.5,w,w*.9,col)
     if edge then orb(3.7,y*.8,-1.4,.5,w*1.04,w*.84,edge) end
@@ -164,9 +172,9 @@ end
 -- Strips of leather that hang from the belt.
 local function strips(col,edge)
   on(HIP)
-  for j=-2,2 do local y=j*1.65 bar(3.2-abs(j)*.45,y,.8,3.5-abs(j)*.4,y*1.12,-2.6+abs(j)*.3,.95,.8,j%2==0 and col or mix(col,ink,.2)) end
-  for j=-1,1 do stud(4.3-abs(j)*.4,j*1.8-.2,-2.4,edge,1,1,2) end
-  if s.o.cloak or s.o.mount then return end
+  if not draped() then for j=-2,2 do local y=j*1.65 bar(3.2-abs(j)*.45,y,.8,3.5-abs(j)*.4,y*1.12,-2.6+abs(j)*.3,.95,.8,j%2==0 and col or mix(col,ink,.2)) end
+  for j=-1,1 do stud(4.3-abs(j)*.4,j*1.8-.2,-2.4,edge,1,1,2) end end
+  if trailed() or s.o.mount then return end
   for j=-1,1 do bar(-3+abs(j)*.4,j*2.1,.8,-3.4+abs(j)*.4,j*2.3,-2.2,1.05,.9,j==0 and col or mix(col,ink,.2)) end
 end
 
@@ -322,8 +330,9 @@ form('body','bone',function()
     local z=.6-j*1.9
     bar(3.6-j*.05,y*.5,z-.6,2.6,y*3.1,z+.1,.72,.68) bar(2.6,y*3.1,z+.1,-.4,y*4.8-y*j*.3,z+.6,.68,.5)
   end) end
-  bar(3.4,0,1.2,3.9,0,-4.4,.8,.5) bar(-3.5,0,1.4,-3.5,0,-4.4,.85,.7)
-  for j=0,1 do pair(function(y) bar(-3.4,y*.4,.6-j*2.2,-2.2,y*3.3,-.6-j*1.9,.62,.4) end) end
+  bar(3.4,0,1.2,3.9,0,-4.4,.8,.5)
+  if not backed() then bar(-3.5,0,1.4,-3.5,0,-4.4,.85,.7) end
+  if not backed() then for j=0,1 do pair(function(y) bar(-3.4,y*.4,.6-j*2.2,-2.2,y*3.3,-.6-j*1.9,.62,.4) end) end end
   collar(u,c) on(GUT) orb(0,0,1.8,2.9,3.3,1.4,mix(u,c,.18))
   on(HIP) orb(0,0,.4,3.5,4.3,1.3,u) orb(0,0,2.2,3.15,3.6,.7,f)
   -- A small skull is the buckle.
@@ -341,14 +350,15 @@ end,of('bone',{shirt=0x2e2430,sleeve=0x382c38,legs=0x2a222c,boots=0x382c38,glove
 local function coat(col,col2,edge)
   trunk(mix(col,ink,.5)) collar(mix(col,ink,.2),edge)
   scales(.5,4,1.25,col) scales(-1.1,5,1.5,col2) scales(-2.8,4,1.25,col) scales(-4.4,3,.95,col2)
-  if not s.o.cloak then scales(.5,3,1,col,1.5,nil,pi) scales(-1.1,4,1.25,col2,nil,nil,pi) scales(-2.8,3,1,col,1.5,nil,pi) end
+  if not backed() then scales(.5,3,1,col,1.5,nil,pi) scales(-1.1,4,1.25,col2,nil,nil,pi) scales(-2.8,3,1,col,1.5,nil,pi) end
   on(GUT) orb(0,0,1.4,3,3.4,1.5,mix(col,ink,.35))
-  on(HIP) orb(0,0,.4,3.5,4.3,1.3,mix(col,ink,.25))
+  -- A skirt covers the hip of a rider.
+  if not (s.o.mount and (s.o.shins=='skirt' or s.o.shins=='kilt')) then on(HIP) orb(0,0,.4,3.5,4.3,1.3,mix(col,ink,.25)) end
 end
 form('body','drakescale',function()
   coat(c,mix(c,e,.3),e) belt(u,f)
   -- Spikes run down the back.
-  on(CHEST) for j=0,2 do bar(-3,0,1.4-j*2.2,-5.2,0,2.4-j*2.3,.85,.12,f) end
+  if not backed() then on(CHEST) for j=0,2 do bar(-3,0,1.4-j*2.2,-5.2,0,2.4-j*2.3,.85,.12,f) end end
   culet(1.9,c,e) tassets(4.6,1.9,c,e)
   shoulder(1.05,c,e,mix(c,ink,.25))
   pair(function(y) on(CHEST) for j=0,1 do bar(1.3-j*2,y*(4.6+j*.5),2.6,.1-j*2.8,y*(6.8+j*.8),6-j*.7,1,.1,f) end end)

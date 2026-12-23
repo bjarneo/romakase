@@ -10,6 +10,8 @@ X.skills={
   {'taming','Taming','Win the trust of beasts','wit'},{'stealth','Stealth','Move unseen, strike first','grace'},{'locks','Locks','Open locks, dig treasure','grace'}
 }
 X.skill={}
+-- The property of worn clothes that adds to a skill, such as X.helps.fishing='hook'. A pack fills it. The property craft helps with all recipes.
+X.helps={}
 for i,s in ipairs(X.skills) do s.id,s.name,s.text,s.stat,s.n=s[1],s[2],s[3],s[4],i X.skill[s.id]=s end
 X.SKILLCAP,X.STATCAP=900,225
 X.ranks={{0,'Untried'},{20,'Novice'},{35,'Apprentice'},{50,'Journeyman'},{65,'Expert'},{80,'Adept'},{90,'Master'},{99,'Grandmaster'}}
@@ -87,7 +89,7 @@ X.slots={
 }
 -- The properties that count for the hero from each worn piece and from each set. hero.worn holds the result.
 -- The values of sum add up. A value of part takes that percentage away, so 2 pieces with 40 stop 64 percent and never all.
-X.powers={mana='sum',haste='sum',power='sum',slow='sum',block='sum',guard='sum',nimble='sum',fireproof='part'}
+X.powers={mana='sum',haste='sum',power='sum',slow='sum',block='sum',guard='sum',nimble='sum',hide='sum',fireproof='part'}
 -- The property that lowers each kind of damage. A blow names its kind, such as {fire=5}.
 X.proofs={fire='fireproof'}
 -- Sets of armour. A row is {id='rime',name='Rime',pieces={'rime_helm','rime_plate'},[2]={frostproof=15},[4]={frostproof=40}}.
@@ -106,7 +108,7 @@ X.markNames={might='Might',grace='Grace',wit='Wit',hp='Health',mana='Mana',crit=
 -- One line of text for each property of a weapon or a shield. The value of the property goes in the place of %d.
 X.traits={
   {'stun','May stun'},{'power','Spell power +%d%%'},{'mana','Mana +%d'},{'stab','Deadly from hiding'},{'fire','Burns: +%d','ffa040'},{'bleed','Bleeds %d a second for 5 seconds'},{'venom','May poison: %d a second'},
-  {'pierce','Ignores half of the armour'},{'through','The bolt goes through one foe'},{'flight','Its arrows fly faster'},{'cleave','Hits 5 foes with full force'},{'sunder','Each hit breaks %d armour, 5 times'},{'brace','Double damage to a foe that charges'},{'guard','Blocks %d%% of the blows'},{'drain','+%d mana for each kill'},{'chop','Can fell trees'},{'hide','Foes notice you less'},
+  {'pierce','Ignores half of the armour'},{'through','The bolt goes through one foe'},{'flight','Its arrows fly faster'},{'cleave','Hits 5 foes with full force'},{'sunder','Each hit breaks %d armour, 5 times'},{'brace','Double damage to a foe that charges'},{'guard','Blocks %d%% of the blows'},{'drain','+%d mana for each kill'},{'chop','Can fell trees'},{'hide','Harder to see when you sneak: %d%%'},
   {'bash','A block pushes the foe back'},{'spikes','Spikes return %d damage'},{'nimble','A roll costs %d less stamina'},{'snare','A block holds the foe for %d seconds'},{'wall','Stops each arrow from the front'},{'haste','Blows are %d%% faster'},{'feast','+%d health for each kill'},
   {'blind','A block blinds the dead'},{'dread','A block frightens a small foe'},{'bolts','Can block bolts of magic'},{'fireproof','Fire hurts you %d%% less'}
 }

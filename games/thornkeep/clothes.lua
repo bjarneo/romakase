@@ -203,10 +203,15 @@ local function shawl(t)
     cloth(s,p,q,{0,0,0,n+(i+1)%8},{0,0,0,n+i},t.c or c,(t.w or W.fold1)+(t.e or W.hem),t.f or f,.2)
   end
 end
+-- The back of a piece stays close to the body below a cloak. Without a cloak it stands away, so that no skin comes through it.
+local function caped() return s.o.mantle or s.o.cloak end
+-- The long cloak of a rider lies on his back and on his mount. Nobody sees the back of the piece below it.
+local brief={scarf=true,shortcape=true,poncho=true}
+local function ridden() return s.o.mount and caped() and not brief[s.o.mantle] end
 -- The belt over a tabard shows only in front and behind. x is the distance of the cloth from the middle.
 local function strap(x,z,col,metal)
   body(HIP)
-  for d=-1,1,2 do bar(d*x,-3,z,d*x,3,z,.75,.75,col) end
+  for d=ridden() and 1 or -1,1,2 do bar(d*x,-3,z,d*x,3,z,.75,.75,col) end
   stud(x+.8,0,z,metal,3,3)
 end
 -- A piece over the others brings a belt of its own, so nobody sees the belt below it. A sash hangs across the breast and leaves the belt open.
@@ -236,8 +241,6 @@ local function collar(a,b,n,z,h,r1,r2,col,weave,trim)
 end
 -- A hood lies where the collar of a coat stands, so the collar stays away.
 local function hooded() return s.o.mantle=='hoodcloak' or s.o.helm=='hood' end
--- The back of a piece stays close to the body below a cloak. Without a cloak it stands away, so that no skin comes through it.
-local function caped() return s.o.mantle or s.o.cloak end
 -- The shirt between the two sides of an open coat.
 local function front(col) body(CHEST) orb(1,0,-2.8,2.72,1.9,4.6,col) end
 -- Two panels on the breast or on the back, from the shoulders to the waist. x is 1 in front and -1 behind. The outer edges
@@ -483,22 +486,25 @@ form('over','apron',function()
   plate(1,.7,.5,.4,2.2,2.3,2.9,light(c,.1),W.fold1+W.top,f,.6)
   for y=-1,1,2 do bar(2.9,y*2.2,.5,-1,y*2.7,2,.5,.45,f) end
   belt(f,nil,2,.35)
+  if ridden() then return end
   -- A bow holds it behind.
   body(HIP) for y=-1,1,2 do orb(-4,y*1.3,2.2,.7,1.4,.9,c) end
   band({node=HIP,x=-4.1,y=0,z=1.8,len=5,links=1},.9,0,0)
 end,{c=0xe8dcc0,f=0xb89a6a})
 form('over','tabard',function()
   local out=s.o.chest and .7 or .1
-  plate(1,1.15,.5+out,.6,2.4,3,3.7,c,W.halves) plate(-1,1.3,.35+out,.8,2.4,3,3.7,c)
+  plate(1,1.15,.5+out,.6,2.4,3,3.7,c,W.halves)
+  if not ridden() then plate(-1,1.3,.35+out,.8,2.4,3,3.7,c) end
   skirt{r=3.95,z=2,to=.8,half=1,rows={{.6,6}},w=W.fold1,rim=true,out=out,bias=.3}
-  skirt{r=3.95,z=2,from=pi-.8,half=1,rows={{.6,6}},w=W.fold1,out=out,bias=.3}
+  if not ridden() then skirt{r=3.95,z=2,from=pi-.8,half=1,rows={{.6,6}},w=W.fold1,out=out,bias=.3} end
   belt(hide,nil,2.2) strap(4.15+out,2.2,hide,gold)
   C.sign(s.o.sign or 'star',4.25+out)
 end,{c=0x2f6a8a,f=0xe8d8a8,flaps=.6,back=.9})
 form('over','surcoat',function()
   local out=s.o.chest and .7 or .1
   -- The skirt looks up to the light and the breast does not, so the breast has a lighter tone.
-  plate(1,1.15,.5+out,.8,2.4,3.4,3.9,light(c,.1),W.fold1+W.top) plate(-1,1.3,(caped() and .35 or .8)+out,1,2.4,3.4,3.9,light(c,.05),W.fold1+W.top)
+  plate(1,1.15,.5+out,.8,2.4,3.4,3.9,light(c,.1),W.fold1+W.top)
+  if not ridden() then plate(-1,1.3,(caped() and .35 or .8)+out,1,2.4,3.4,3.9,light(c,.05),W.fold1+W.top) end
   skirt{r=4,z=2,from=.12,to=pi-.12,rows={{.68,6.6}},out=out,bias=.2,e=W.wide}
   belt(hide,nil,2.2,.35) strap(4.15+out,2.2,hide,gold)
   C.sign(s.o.sign or 'star',4.25+out)
@@ -510,11 +516,13 @@ form('over','sash',function()
   -- band looks up to the light.
   pane({2.3,4.4,1.5,2.5,1.5,2.1,3.7+out,-1.5,-2.8,4.8+out,1.5,-4.6},c,W.left+W.right,f,.6)
   pane({4.8+out,1.5,-4.6,3.7+out,-1.5,-2.8,2.3+out,-4.3,2.3,3.8+out,-1.9,.1,CHEST,CHEST,HIP,HIP},c,W.left+W.right,f,.6)
-  pane({-2.3,1.5,2.3,-1.9,4.4,1.5,-4.6-out,1.1,-4.8,-3.4-out,-1.9,-3},c,W.left+W.right,f,.6)
-  pane({-3.4-out,-1.9,-3,-4.6-out,1.1,-4.8,-3.6-out,-2.1,.3,-1.9-out,-4.2,2.5,CHEST,CHEST,HIP,HIP},c,W.left+W.right,f,.6)
+  if not ridden() then
+    pane({-2.3,1.5,2.3,-1.9,4.4,1.5,-4.6-out,1.1,-4.8,-3.4-out,-1.9,-3},c,W.left+W.right,f,.6)
+    pane({-3.4-out,-1.9,-3,-4.6-out,1.1,-4.8,-3.6-out,-2.1,.3,-1.9-out,-4.2,2.5,CHEST,CHEST,HIP,HIP},c,W.left+W.right,f,.6)
+  end
   body(HIP) orb(.9+out,-4.3-out,1.3,1.5,1.1,1.4,c)
   band({node=HIP,x=1.9,y=-4.8-out,z=.9,len=7.5,across=true},1,W.fold1,W.fringe)
-  band({node=HIP,x=-.2,y=-4.9-out,z=.9,len=6,across=true},.9,W.fold1,W.fringe)
+  band({node=HIP,x=-.2,y=-4.9-out,z=.9,len=6,across=true,links=s.o.mount and 1 or 2},.9,W.fold1,W.fringe)
 end,{c=0xc83a4a,f=0xf0c850,icon=function()
   -- A loop with a knot and two ends.
   local function at(i,w) local a=i*TAU/12 return {cos(a)*4.2,sin(a)*5.6+w*.45,sin(a)*2.6+w,HEAD} end
@@ -708,7 +716,7 @@ form('head','flowercrown',function()
   orb(-.5,0,2.4,3.3,3.2,.55,0x5a8a3e)
   local petals={c,0xffffff,f,mix(c,0xffffff,.5)}
   for i=-2,2 do local a=i*.72 ball(s,-.5*sx+cos(a)*3.35*sx,sin(a)*3.3*sy,(2.6+(i%2)*.35)*sz,1.02*sr,petals[(i+2)%4+1]) end
-  for y=-1,1,2 do orb(-3.4,y*1.5,2.5,.9,1,.8,petals[y>0 and 1 or 3]) end
+  if not s.o.mount then for y=-1,1,2 do orb(-3.4,y*1.5,2.5,.9,1,.8,petals[y>0 and 1 or 3]) end end
 end,{c=0xe87a9a,f=0xf0d050,hair='full',icon=function()
   ring(.5,3.5,12,function(i) return i%2==0 and 0x5a8a3e or 0x3f6a34 end)
   local petals={c,0xffffff,f,mix(c,0xffffff,.5)}

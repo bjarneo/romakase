@@ -148,6 +148,8 @@ function U.itemLines(it,price,whole)
     if d.might then add('Best with '..d.might..' might') end
   end
   if d.slot then for _,q in ipairs(X.traitLines(d)) do add(q[1],q[2] or gold) end end
+  if it.dye and X.dyes[it.dye] then add('Dye: '..X.dyes[it.dye].name,X.dyes[it.dye].rare and violet or nil) end
+  if it.guise and X.items[it.guise] then add('It looks like: '..X.items[it.guise].name) end
   if d.food then add('Restores hunger and wounds') end
   if d.boost then add('+'..d.boost[2]..' '..X.markNames[d.boost[1]]..' for 5 minutes') end
   if d.text then add(d.text) end
@@ -286,7 +288,7 @@ function U.drawWindow(w)
     if n>0 then pips(n,tx+width(s)+5,ry+5.5,r.c) end
     if r.right then text(r.right,x+lw,ry,r.rc or 'd8cce4','r') end
   end
-  if #list==0 then text(w.empty or 'Nothing here.',x+12,top+3,dim) end
+  if #list==0 then for i,s in ipairs(wrap(w.empty or 'Nothing here.',lw-14)) do text(s,x+12,top+3+(i-1)*11,dim) end end
   if #list>shown then local th=bottom-top color(gold) g.rectangle('fill',x+lw+3,top+floor(th*w.scroll/#list),2,max(6,floor(th*shown/#list))) end
   if w.detail and list[w.sel] then
     -- A window can paint a picture above the words, and paint returns its height.
@@ -300,13 +302,13 @@ end
 
 -- The main menu ------------------------------------------------------------
 local modes={raise='hold',hold='fade',fade='raise'}
-local stationTabs={'forge','bench','brew','cook'}
+local stationTabs={'forge','bench','weave','brew','cook'}
 local function carried() return ('%d/%d'):format(G.hero.load,G.hero.maxLoad) end
 -- wide asks for a free line between the parts and the numbers.
 local function partLines(r,metal,wide)
   local l={{X.items[r.id].name..(r.n>1 and ' x'..r.n or ''),white}}
   local chance,hard=M.chance(r,metal)
-  l[#l+1]={X.skill[r.skill].name..' '..floor(hard)..' (you: '..floor(G.hero.skills[r.skill])..')'}
+  l[#l+1]={X.skill[r.skill].name..' '..floor(hard)..' (you: '..floor(G.hero.skills[r.skill]+(G.hero.worn.craft or 0))..')'}
   l[#l+1]={'Chance '..floor(chance*100)..'%',chance>.8 and green or chance>.4 and gold or red}
   for _,p in ipairs(M.partsFor(r,metal)) do
     local have=G.count(p[1])
@@ -326,10 +328,12 @@ local function partLines(r,metal,wide)
   return l
 end
 -- The recipes of a station by kind. The forge has too many for one list.
-local craftKinds={'Goods','Blades','Hafted','Spears','Bows','Staffs','Shields','Helms','Armour','Sets'}
+local craftKinds={'Goods','Blades','Hafted','Spears','Bows','Staffs','Shields','Helms','Armour','Sets','Clothes','Hats','Cloaks'}
 local kindOf={blades='Blades',hafted='Hafted',spears='Spears',archery='Bows'}
 local function craftKind(r)
   local d=X.items[r.id]
+  -- The loom makes its sets among the other clothes.
+  if d.sewn then return d.slot=='head' and 'Hats' or d.slot=='cloak' and 'Cloaks' or 'Clothes' end
   return d.kind=='weapon' and (d.style=='staff' and 'Staffs' or kindOf[d.skill]) or X.setOf[r.id] and 'Sets' or d.slot=='shield' and 'Shields' or d.slot=='head' and 'Helms' or d.slot and 'Armour' or 'Goods'
 end
 function U.craftList(station)
@@ -338,7 +342,7 @@ function U.craftList(station)
     local rows={}
     for _,r in ipairs(M.recipes(station)) do if craftKind(r)==k then rows[#rows+1]=r end end
     -- The pieces of a set stand together.
-    local function order(r) local q=X.setOf[r.id] return (q and q.n or 0)*1000+r.diff end
+    local function order(r) local q=not X.items[r.id].sewn and X.setOf[r.id] return (q and q.n or 0)*1000+r.diff end
     if k~='Goods' then table.sort(rows,function(a,b) local p,q=order(a),order(b) if p~=q then return p<q end return a.id<b.id end) end
     if #rows>0 then l[#l+1]={name=k,rows=rows} end
   end
@@ -398,7 +402,7 @@ make.menu=function(tab)
     elseif t==5 then local l={} for _,k in ipairs(stationTabs) do for _,kind in ipairs(U.craftList(k)) do l[#l+1]={text=X.stations[k]..(kind.name~='Goods' and ': '..kind.name or ''),head=true} for _,r in ipairs(kind.rows) do l[#l+1]={icon=X.items[r.id].icon,text=X.items[r.id].name,right=''..r.diff,recipe=r,c=M.canMake(r,'iron') and green or white} end end end return l
     elseif t==6 then
       local l={{text='The six seals',goal=true,c=gold}}
-      for _,q in ipairs(h.quests) do l[#l+1]={text=q.title,right=q.kind=='hunt' and q.have..'/'..q.n or q.kind=='bring' and min(q.n,G.count(q.item))..'/'..q.n or nil,quest=q,c=M.ready(q) and green or white} end
+      for _,q in ipairs(h.quests) do l[#l+1]={text=q.title,right=q.kind=='hunt' and q.have..'/'..q.n or q.kind=='bring' and min(q.n,M.gathered(q))..'/'..q.n or nil,quest=q,c=M.ready(q) and green or white} end
       l[#l+1]={text='Your beasts',right=G.placesUsed()..' of '..G.PLACES..' places',beasts=true}
       l[#l+1]={text='Rumours',rumour=true} l[#l+1]={text='Deeds and fame',deeds=true} l[#l+1]={text='Recent events',log=true}
       foes(l)
@@ -437,11 +441,14 @@ make.menu=function(tab)
     if r.id=='meter' then return {{'Frame meter',gold},{'Shows the speed in a corner.'},{'Frame: ms from picture to picture'},{'Work: ms that the game needs'},{'Late: late frames of the last 600'},{'Other numbers: load of a frame'}} end
     return {{'Norn',gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{G.where or ''}}
   end
-  w.press=function(b) return w.tab==U.book and Book.press(b,w) end
+  w.press=function(b)
+    if w.tab==2 and U.dressing and U.dressing(b,w) then return true end
+    return w.tab==U.book and Book.press(b,w)
+  end
   w.hints=function(r)
     if w.tab==U.book then return Book.hints(r) end
     local t=w.tab
-    if t==1 then return {{'a',r.item and X.items[r.item.id].slot and 'Wear' or 'Use'},{'x','Drop'},{'y','Quick'},{'b','Close'}} elseif t==2 then return r.item and {{'a','Take off'},{'y','Change'},{'x','Turn'},{'b','Close'}} or {{'a','Choose'},{'x','Turn'},{'b','Close'}} elseif t==3 then return {{'a','Raise, hold or fade'},{'b','Close'}} elseif t==4 then return {{'a','Cast'},{'x','Make ready'},{'b','Close'}} end
+    if t==1 then return {{'a',r.item and X.items[r.item.id].slot and 'Wear' or 'Use'},{'x','Drop'},{'y','Quick'},{'b','Close'}} elseif t==2 then local l=r.item and {{'a','Take off'},{'y','Change'},{'x','Turn'},{'b','Close'}} or {{'a','Choose'},{'x','Turn'},{'b','Close'}} if U.dressing then if #l>3 then l[3]={'l2','Outfits'} else table.insert(l,#l,{'l2','Outfits'}) end end return l elseif t==3 then return {{'a','Raise, hold or fade'},{'b','Close'}} elseif t==4 then return {{'a','Cast'},{'x','Make ready'},{'b','Close'}} end
     return (t==U.system or r.beasts) and {{'a','Select'},{'b','Close'}} or t==6 and r.quest and {{'x','Give up'},{'b','Close'}} or {{'b','Close'}}
   end
   w.act=function(r,b)
@@ -482,8 +489,9 @@ function U.sums()
   local shield=h.gear.shield and X.items[h.gear.shield.id]
   local block=h.block+(shield and shield.block and h.skills.shields*.0032 or 0)
   local l={{('Armour %.0f'):format(h.ar),('Blocks %d%%'):format(block*100+.5),gold,gold}}
-  for _,q in ipairs(X.sets) do local n=h.sets[q.id] if n then l[#l+1]={q.name..' set',n..' of '..#q.pieces,nil,G.setStep(q,n) and green or dim} end end
   l[#l+1]={('Weight %.0f of %.0f'):format(h.load,h.maxLoad),h.slowBy>0 and ('Slower %.0f%%'):format(h.slowBy*100) or nil,dim,dim}
+  -- The plate has room for 2 to 4 rows. The sets that give something come first, and single pieces of a set come last.
+  for step=1,2 do for _,q in ipairs(X.sets) do local n=h.sets[q.id] if n and (G.setStep(q,n) and 1 or 2)==step then l[#l+1]={q.name..' set',n..' of '..#q.pieces,nil,step==1 and green or dim} end end end
   return l
 end
 -- The items of the pack for one slot, in a window of their own.
@@ -507,6 +515,7 @@ make.help=function()
     {'Move and fight',{'Move with the D-pad or the stick. {a} acts: it strikes a foe, talks, opens, chops, mines and gathers.','Hold {a} to keep fighting or working. {b} rolls away from a blow. {l2} sneaks, and a strike from hiding hurts more.','{x} casts the ready spell and {l1} changes it. {y} uses the quick item and {r1} changes it. {r2} calls your steed, and {r2} again lets you get off.'}},
     {'Arms and wounds',{'The gold lines of a weapon or a shield tell what it can do. An axe breaks armour, a toothed blade makes a deep wound, and a spear hurts a foe that runs at you twice as much.','A drop beside a bar means that a wound bleeds. A broken shield means that armour is lost. A block keeps wounds and poison away, and a bandage closes your own wound.','Stars above a head mean that a foe is stunned or blind. Thorns hold its feet, and a skull means that it runs away in fear.','Each lord carries a weapon that nobody can make. It stays with you when you die.'}},
     {'Armour',{'The page Worn of the menu shows each place for your gear. Press {y} there to change a piece.','A small diamond beside a name stands for one magic mark. The colour of the name tells the same.','Two pieces of one set give a small bonus, and four pieces give the full one. The text of a piece shows the next bonus.','A beast that carries you can wear armour too. It often keeps you in the saddle.','A piece in poor condition still helps. A worn-out piece does little, so visit a smith.'}},
+    {'Clothes and dyes',{'Cloth has a use too. A Mage Coat holds mana, a Tunic hides you, and a Fine Robe makes a trader friendly. The gold lines of an item tell what it does.','Brew a pot of dye from herbs at a cauldron. A weaver in a town puts it on your gear, and gives one piece the look of another.','Press {l2} on the page Worn to save two outfits. {r2} on that page changes your clothes at once.'}},
     {'Heavy blows',{'A mark on the ground shows where a blow lands. It fills until the blow. Walk out of it, or roll with {b} at the last moment.','A creature rests after a heavy blow. Strike it then.','Stand in front of a wall when a beast charges, and step aside. The wall stuns the beast.','Briars, silk and the drowned can hold your feet. A roll frees them, and a rider can leave the saddle.'}},
     {'Grow',{'There are no levels. Each skill rises when you use it, from the anvil to the bow.','All skills share one limit. Set a skill to fade when you want room for another.','Trainers in shops teach the first 30 points. Hard tasks teach more than easy ones.'}},
     {'Live in the realm',{'Mine ore, fell trees, gather herbs and cook what you catch. Make goods at forges, benches, cauldrons and fires.','Notice boards pay for hunts, goods and letters. A deed raises your own house on open ground.','A thorn arch, a steed and a good pair of boots all lead to the same places.'}},
@@ -587,7 +596,7 @@ make.craft=function(station)
     local l={}
     U.craftTab[station]=t
     if station=='forge' and list[t].name=='Goods' then l[1]={icon='i_forge_hammer',text='Mend worn gear',mend=true,lines={{'Mend worn gear',white},{'Uses 1 iron ingot for each worn item. Smithing decides how well it goes.'}}} end
-    for _,r in ipairs(list[t].rows) do l[#l+1]={icon=X.items[r.id].icon,text=X.items[r.id].name..(r.n>1 and ' x'..r.n or ''),recipe=r,c=M.canMake(r,metal) and white or dim,right=M.canMake(r,metal) and floor(M.chance(r,metal)*100)..'%' or nil} end
+    for _,r in ipairs(list[t].rows) do l[#l+1]={icon=X.items[r.id].icon,text=X.items[r.id].name..(r.n>1 and ' x'..r.n or '')..(r.from and ' from '..r.from or ''),recipe=r,c=M.canMake(r,metal) and white or dim,right=M.canMake(r,metal) and floor(M.chance(r,metal)*100)..'%' or nil} end
     return l
   end
   w.detail=function(r) return r.recipe and partLines(r.recipe,metal,true) or r.lines end
@@ -619,6 +628,7 @@ make.craft=function(station)
 end
 
 -- Shops ----------------------------------------------------------------------
+U.pages={}
 make.shop=function(arg)
   local role,mob=arg.role,arg.mob
   local shop=X.shops[role]
@@ -627,15 +637,19 @@ make.shop=function(arg)
   if shop.spells then tabs[#tabs+1]='Spells' end if #shop.teach>0 then tabs[#tabs+1]='Train' end
   if shop.heals or shop.rest or role=='smith' or shop.stable then tabs[#tabs+1]='Service' end
   if shop.stable then tabs[#tabs+1]='Cloth' end
+  -- A pack can give a shop pages of its own: U.pages.Dye={rows=,act=,hints=,empty=}, and the shop names them in its field pages.
+  for _,k in ipairs(shop.pages or {}) do tabs[#tabs+1]=k end
   local w={title=mob.name..', '..(mob.npc.title or ''),tabs=tabs,split=.44}
   w.status=function() return G.hero.gold..' gold  '..carried() end
   w.rows=function(_,t)
     local k=tabs[t]
     local h=G.hero
     w.empty,w.lively=nil,nil
+    local page=U.pages[k]
+    if page then w.empty=page.empty return page.rows(w) end
     if k=='Cloth' then w.empty,w.lively='You have no steed to dress.',1/20 return U.clothRows() end
-    if k=='Buy' then local l={} for _,it in ipairs(M.stock(role,mob)) do local one=G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,dig=it.dig}) local p=M.price(one) l[#l+1]={icon=X.items[it.id].icon,text=G.itemName(one),c=rarity(it),pips=markCount(it),right=''..p,rc=p<=h.gold and gold or red,item=one,stock=it} end return l
-    elseif k=='Sell' then local l={} for _,it in ipairs(h.pack) do if M.buys(role,it) and it.id~='tome' then l[#l+1]=it end end return itemRows(l,function(it) return ''..M.price(G.item(it.id,1,{mat=it.mat,q=it.q,marks=it.marks,wear=it.wear}),true) end)
+    if k=='Buy' then local l={} for _,it in ipairs(M.stock(role,mob)) do local one=G.copy(it) local p=M.price(one) l[#l+1]={icon=X.items[it.id].icon,text=G.itemName(one),c=rarity(it),pips=markCount(it),right=''..p,rc=p<=h.gold and gold or red,item=one,stock=it} end return l
+    elseif k=='Sell' then local l={} for _,it in ipairs(h.pack) do if M.buys(role,it) and it.id~='tome' then l[#l+1]=it end end return itemRows(l,function(it) return ''..M.price(G.copy(it),true) end)
     elseif k=='Spells' then local l={} for _,s in ipairs(X.spells) do l[#l+1]={icon='i_s_'..s.id,text=s.name,right=h.spells[s.id] and 'Known' or ''..M.spellCost(s),rc=h.spells[s.id] and green or gold,spell=s,lines={{s.name,white},{s.text},{'Circle '..s.circle..', mana '..s.mana},{'Best with Sorcery '..X.circleSkill[s.circle]+20},{'Your chance '..floor(G.spellChance(s)*100)..'%',gold}}} end return l
     elseif k=='Train' then local l={} for _,id in ipairs(shop.teach) do l[#l+1]={text=X.skill[id].name,right=h.skills[id]>=30 and 'Done' or ''..M.teachCost(id),teach=id,lines={{X.skill[id].name..' '..floor(h.skills[id]),white},{X.skill[id].text},{'One lesson adds 5, up to 30.'}}} end return l end
     local l={}
@@ -653,9 +667,11 @@ make.shop=function(arg)
   end
   w.detail=itemDetail
   w.paint=function(r,x,y,wide) return r.cloth and U.clothPicture(r,x,y,wide) or 0 end
-  w.hints=function() local k=tabs[w.tab] if k=='Cloth' then return {{'a','Buy'},{'x','Next steed'},{'b','Close'}} elseif k=='Buy' then return {{'a','Buy'},{'x','Buy 10'},{'b','Close'}} elseif k=='Sell' then return {{'a','Sell'},{'x','Sell all'},{'b','Close'}} end return {{'a','Pay'},{'b','Close'}} end
+  w.hints=function() local k=tabs[w.tab] if U.pages[k] then return U.pages[k].hints elseif k=='Cloth' then return {{'a','Buy'},{'x','Next steed'},{'b','Close'}} elseif k=='Buy' then return {{'a','Buy'},{'x','Buy 10'},{'b','Close'}} elseif k=='Sell' then return {{'a','Sell'},{'x','Sell all'},{'b','Close'}} end return {{'a','Pay'},{'b','Close'}} end
   w.act=function(r,b)
     local h=G.hero
+    local page=U.pages[tabs[w.tab]]
+    if page then return page.act(r,b,w,mob) end
     if r.cloth then if b=='a' then U.buyCloth(r.cloth) elseif b=='x' then U.nextCustomer() G.sound('move') end
     elseif r.stock then local n=b=='x' and X.items[r.item.id].stack and 10 or 1 if b=='a' or b=='x' then M.buy(r.stock,n,mob.npc.stock) end
     elseif r.item then if b=='a' or b=='x' then if r.item.marks and b=='x' then return end M.sell(r.item,b=='x' and r.item.n or 1) end
@@ -694,7 +710,7 @@ make.say=function(a)
   local n=1
   return {press=function(b)
       if b=='a' or b=='b' then
-        if n<#a.text then n=n+1 G.sound('move') elseif a.ask then U.close() if b=='a' then a.ask() end else U.close() if a.done then a.done() end end
+        if n<#a.text then n=n+1 G.sound('move') elseif a.ask then U.close() if b=='a' then a.ask() elseif a.no then a.no() end else U.close() if a.done then a.done() end end
       end
       return true
     end,
@@ -753,7 +769,7 @@ make.house=function(q)
   local w={title='Your '..p.name,width=300,height=180,split=.45}
   w.rows=function()
     local l={{text='Rest',id='rest',lines={{'Rest',white},{'Sleep and save the realm.'}}}}
-    for _,k in ipairs({'forge','bench','brew','anvil'}) do local s=X.stationThings[k] l[#l+1]={text='Add: '..s[1],right=''..s[2],rc=gold,id='add',k=k,lines={{'Add a '..s[1],white},{#q.add..' of '..#p.slots..' places used.'}}} end
+    for _,k in ipairs({'forge','bench','brew','anvil','weave'}) do local s=X.stationThings[k] l[#l+1]={text='Add: '..s[1],right=''..s[2],rc=gold,id='add',k=k,lines={{'Add a '..s[1],white},{#q.add..' of '..#p.slots..' places used.'}}} end
     l[#l+1]={text='Sell this house',right=''..floor(p.price*.7),id='sell',c=red,lines={{'Sell this house',white},{'You get '..floor(p.price*.7)..' gold. The chest moves to your pack.'}}}
     return l
   end
