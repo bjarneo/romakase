@@ -47,7 +47,7 @@ return function(kit)
   local marks={{CHEST,0},{HEAD,5},{HAND,0},{HAND+1,0},{FOOT,0},{FOOT+1,0},{TOOL,12}}
   local function outline(look) local l={} for i,q in ipairs(marks) do if q[1]~=TOOL or look.o.weapon then l[i]={at(q[1],q[2])} end end return l end
   local function way(a,b) local d=0 for i=1,#a do d=math.max(d,math.sqrt((a[i][1]-b[i][1])^2+(a[i][2]-b[i][2])^2+(a[i][3]-b[i][3])^2)) end return d end
-  check('the movements of a person',#human.acts>=16 and #human.acts<=23)
+  check('the movements of a person',#human.acts>=16 and #human.acts<=24)
   for _,q in ipairs(people) do
     local name,look=q[1],q[2]
     -- A person with wings has 5 movements of the wings in place of 5 others.

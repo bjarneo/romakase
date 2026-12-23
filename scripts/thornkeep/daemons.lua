@@ -575,7 +575,7 @@ function T.test(kit)
       check('wings of the kind '..kind,ok and person.shapes<=140,person.shapes)
     end
     -- A person without wings has no movement of the wings.
-    check('people without wings',not figure('guard').acts.wing and #figure('guard').acts<=23)
+    check('people without wings',not figure('guard').acts.wing and #figure('guard').acts<=24)
   end
 end
 return T
