@@ -1646,8 +1646,8 @@ end
 function P.trial(T)
   T.scene('kraken','the kraken, 6 arms, the black head and the water horse around a boat',function()
     local G,X=require 'game',require 'data'
-    local h=T.go(32.5,392.5)
-    h.boat,h.x,h.y=true,32,392
+    local h=T.go(500.5,420.5)
+    h.boat,h.x,h.y=true,500,420
     T.alone() T.hour(12) T.weather 'clear'
     X.creatures.sea_trial={id='sea_trial',name='Trial of the water',hp=1e6,lo=1,hi=1,ar=0,speed=0,time=1.5,reach=1,sight=1,gold=0,side='prey',size=4,swim=true,xp=0,look='kraken_arm',update=function() return true end}
     local list={}
