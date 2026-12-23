@@ -90,6 +90,8 @@ function M.stride(look,v,gait)
     local q=v/sqrt(L)
     local g=q>(gait>1.5 and 18 or 20) and 2 or q>(gait>.5 and 8 or 9) and 1 or 0
     if g==2 and look.trot then g=1 end
+    -- A rabbit has only one gait.
+    if look.jump then g=2 end
     return max(3.23*(L/15.5)^.7*v^.6,v/4.6),g
   elseif look.body=='human' then
     local c=.8*L^.75*sqrt(v)
@@ -190,6 +192,8 @@ function M.update(e,look,now,detail)
     -- The figure was out of sight.
     dt,a.x,a.y,a.v,a.t,a.heading=0,e.x,e.y,0,nil,facing(e)
   end
+  -- A rider who leaves the saddle knows other movements, so a movement of the mount ends at once.
+  if a.act and a.look~=look and a.look.acts[a.act]~=look.acts[a.act] then a.act,a.idle,a.k,a.still=nil,nil,0,0 end
   a.now,a.look=now,look
   local hero=e.hero and not e.body
   local p=a.pose
@@ -240,8 +244,8 @@ function M.update(e,look,now,detail)
     a.v=a.v+(v-a.v)*(1-exp(-dt*(hero and 26 or 14)))
     local animal=look.four
     local c,run=M.stride(look,max(a.v,hero and v or 0,1),a.run)
-    -- A turn on the spot has short steps with two feet at a time.
-    if a.spin then c,run=look.leg*1.26,1 end
+    -- A turn on the spot has short steps with two feet at a time. A small animal has at most 6 in one second, and a rabbit hops.
+    if a.spin then c,run=max(look.leg*1.26,a.v/6,v/6),look.jump and 2 or 1 end
     a.run=a.pace==0 and animal and run or a.run+(run-a.run)*(1-exp(-dt*(animal and 9 or 22)))
     if abs(run-a.run)<.02 then a.run=run end
     -- Slow steps are short steps.
@@ -321,7 +325,13 @@ function M.update(e,look,now,detail)
     if a.wind+a.hit+a.follow<.04 then a.wind,a.hit,a.follow=0,0,0 end
   end
   local weight=a.k
+  -- Animals graze and look around often, so the time between two small movements goes three times as fast.
+  if look.often and not a.act then a.still=a.still+2*dt end
+  -- A blow does not wait until the head is up.
+  if a.t and look.tread then a.kept=false end
   movement(a,e,look,dt)
+  -- When a walk breaks off a small movement, the head of the animal comes up slowly, also below a rider.
+  if a.idle and a.act and look.tread and (look.often or a.act>look.acts.own) and a.still<a.idle[2]-SINK then a.kept=true end
   local low=e.sneak and 1 or 0
   a.low=a.low+max(-dt*9,min(dt*9,low-a.low))
   -- A heavy body needs a part of a second to reach its pace. Without it, the tail and the wings move too far in the first picture.
@@ -380,6 +390,9 @@ function M.update(e,look,now,detail)
     if look.model=='human' then crouch=near(a.turn,3) p.turn,crouch=crouch/3,crouch+3
     else crouch=near(a.turn,7) p.turn,p.cast,crouch=crouch/7,0,crouch/2+3.5 end
   end
+  -- hop is 0 on the ground and 1 from the height of 12 pixels. In a movement it takes the place of the bent knees.
+  local hop=a.act and a.air==0 and not (keep or look.turn) and near(min(1,(e.hop or 0)/12),7) or 0
+  p.hop=hop/7
   local moves=a.air>0 and a.air<1
   -- Only a pose that stays has its full progress and its full weight together.
   local held,ends=a.act and a.u==1 and a.k==1,false
@@ -415,8 +428,8 @@ function M.update(e,look,now,detail)
     else time,fall=near(a.u,63),near(a.k,30) moves=true end
     p.act,p.u,p.k=look.acts[a.act],time/63,fall/30
     run=17+(a.act-1)*5+run
-    -- hop is 0 on the ground and 1 from the height of 12 pixels. It takes the place of the bent knees.
-    if e.hop and not (keep or look.turn) then crouch=near(min(1,e.hop/12),7) p.low,p.hop=0,crouch/7 end
+    -- An odd angle tells that an animal is above the ground, where no paw steps.
+    if hop>0 then crouch,p.low,p.turn=hop,0,0 if tread>0 and not hero then angle=angle+1 end end
   end
   if a.air>0 then
     pace,crouch=near(a.glide,12),near(a.bank*3,1)+3

@@ -5,6 +5,7 @@
 --   run           The gait. 0 walks and 1 runs. An animal with four legs walks at 0, trots at 1 and gallops at 2.
 --   wind, hit, follow   The weights of the three parts of an attack. Their sum is at most 1.
 --   time          A slow clock in cycles, for breath, wings and flames.
+--   hop           How far the body is off the ground in a jump, from 0 to 1.
 --   fall          0 stands and 1 lies on the ground.
 --   roll          The position in a dodge roll, from 0 to 1. low bends the knees of a figure that sneaks.
 --   act, u, k     The name of a movement such as roar, its progress from 0 to 1, and its weight. The weight is 0 at both ends.
@@ -1192,213 +1193,999 @@ M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','
 -- The four legs follow the order hind left, hind right, front left, front right.
 local TRUNK,RUMP,FRONT,NECK,SKULL,MANE=1,2,3,4,5,6
 local UPPER,LOWER,PAW,BRUSH=8,12,16,20
-local function buildBeast(s,o)
-  local m=s.m
-  local L,R,H=o.len or 9,o.girth or 4,o.leg or 8
-  local c,belly=o.c,o.belly or o.c
-  local horse=o.tail=='hair'
-  local lr=o.lr or 1.5
-  m.L,m.R,m.H,m.horse,m.size=L,R,H,horse,o.k or 1
-  m.z=H+R*.5
-  -- The lower joint is the wrist of a front leg and the heel of a hind leg.
-  m.foot=horse and 2.5 or 1.1
-  m.lower=horse and H*.36 or H*.47
-  m.upper=m.z-m.foot-m.lower+.1
-  m.hop=o.ears=='long'
-  for l=0,3 do
-    local i,d=l<2 and -1 or 1,l%2==0 and 1 or -1
-    bond(s,UPPER+l,0,0,0,LOWER+l,0,0,0,lr*1.35,lr,o.legs or c)
-    if horse then
-      s.node=UPPER+l
-      egg(s,0,-d*R*.12,-1.6,2.9,2.2,4.9,c)
-      bond(s,LOWER+l,0,0,0,PAW+l,0,0,0,1.18,.86,o.mane2)
-      s.node=LOWER+l
-      limb(s,0,0,-m.lower*.52,0,0,-m.lower,.94,1,o.sock)
-      s.node=PAW+l
-      limb(s,0,0,0,.55,0,-1.3,.95,1.05,o.sock)
-      egg(s,.95,0,-1.75,1.5,1.25,.8,0x332829)
-    else
-      bond(s,LOWER+l,0,0,0,PAW+l,0,0,0,lr,lr*.9,o.sock or o.legs or c)
-      s.node=PAW+l
-      if o.tail=='bush' then egg(s,.6,0,-.1,1.65,1.1,.9,belly) else egg(s,.35,0,-.2,lr*1.15,lr*.95,lr*.75,o.sock or o.legs or c) end
-    end
-  end
-  if horse then
-    -- The croup is round, the chest is deep and the belly rises to the flank.
-    bond(s,RUMP,0,0,.15,FRONT,-.5,0,-.1,R*.8,R*.93,c)
-    s.node=RUMP egg(s,.2,0,.3,R*1.3,R*1.02,R*1.08,c)
-    s.node=FRONT egg(s,-.4,0,-.3,R*1.32,R*.98,R*1.2,c)
-  else bond(s,RUMP,0,0,o.rump or 0,FRONT,0,0,o.hump or 0,R*(o.hind or 1),R*(o.front or 1.05),c) end
-  if o.tail=='bush' then
-    for i=-1,1,2 do
-      s.node=i<0 and RUMP or FRONT
-      egg(s,0,0,-.75,R*1.08,R*1.07,R*1.29,c)
-      for j=0,18 do
-        local a=j*.39-3.3
-        local t=R*.92-(j%4)*.71
-        for d=-1,1,2 do limb(s,a,d*R*.72,t,a-1.2,d*R*.92,t-1,.72,.44,j%3==1 and belly or o.crest or c) end
-      end
-    end
-  end
-  s.node=TRUNK
-  if belly~=c then egg(s,0,0,-R*.45,L*.75,R*.75,R*.62,belly) end
-  if o.wool then for i=-2,2 do for d=-1,1 do ball(s,i*L*.32,d*R*.55,R*.45-abs(d)*1.2+(i%2)*.5,R*.62,o.wool) end end end
-  -- Neck and head.
-  local nx,nz=o.neck or 4,o.neckz or 3
-  local nr=o.nr or R*.62
-  bond(s,NECK,-1,0,0,SKULL,0,0,0,nr*1.2,nr,o.mane or c)
-  if horse then
-    -- The mane starts on the neck, and its ends hang from a node of their own.
-    for i=0,12 do
-      local u=i/12
-      local x,y,t=-2.8+(nx+.9)*u,2+i%3*.19,2.3+nz*u
-      bond(s,NECK,x,0,t,MANE,x-1,y,t-3.8+i%3*.46,1.32,.38,i%4==0 and c or o.crest)
-    end
-  elseif o.crest then
-    s.node=NECK
-    for i=0,9 do
-      local u=i/9
-      local x,top=-2+nx*u,nz*u+R*.78
-      limb(s,x,0,top,x-2-i%2,0,top+1,1.45,.45,o.crest)
-      for d=-1,1,2 do limb(s,x,d,top,x-2,d*R*.83,top-R*.95,1.2,.6,i%3==0 and o.crest or c) end
-    end
-  end
-  local hr=o.head or 3
-  local nose,muzzle=hr*(o.snout or 1.7),-hr*(horse and 1.14 or .45)
-  s.node=SKULL
-  egg(s,hr*.3,0,0,hr*1.05,hr*.88,hr*.92,o.face or c)
-  limb(s,hr*.7,0,-hr*.25,nose,0,muzzle,hr*.62,hr*.45,o.muzzle or o.face or c)
-  if horse then egg(s,nose,0,muzzle,1.4,1.6,1.5,o.crest) end
-  dot(s,nose+hr*.4,0,muzzle+hr*.1,o.nose or ink,2,1,1)
-  for d=-1,1,2 do
-    dot(s,hr*.95,d*hr*.55,hr*.3,o.eye or ink,2.4)
-    if o.ears=='long' then limb(s,-.5,d*hr*.4,hr*.7,-2,d*hr*.6,hr*2.4,.95,.7,c)
-    elseif o.ears=='round' then ball(s,-hr*.2,d*hr*.75,hr*.8,hr*.36,c)
-    elseif o.ears=='flop' then limb(s,0,d*hr*.8,hr*.4,-.6,d*hr*1.5,-hr*.1,1,.7,c)
-    else limb(s,-.2,d*hr*.5,hr*.6,-.5,d*hr*.75,hr*(horse and 1.65 or 1.5),hr*.26,.2,c) end
-    if o.horn=='antler' then
-      limb(s,-.5,d*1.2,hr*.8,-2,d*4,7,.8,.6,bone) limb(s,-2,d*4,7,-1,d*5.6,11,.6,.4,bone)
-      limb(s,-1.6,d*3.2,5.4,2.4,d*4.6,8,.55,.4,bone)
-    elseif o.horn=='bull' then limb(s,0,d*hr*.8,hr*.6,0,d*hr*1.7,hr*.9,1,.8,bone) limb(s,0,d*hr*1.7,hr*.9,1.4,d*hr*1.8,hr*1.9,.8,.35,bone)
-    elseif o.horn=='ram' then limb(s,-.5,d*hr*.7,hr*.7,-2.4,d*hr*1.3,hr*.2,1.2,1,0xc9b48a) limb(s,-2.4,d*hr*1.3,hr*.2,.2,d*hr*1.5,-hr*.7,1,.5,0xc9b48a) end
-    if o.tusk then limb(s,hr*1.3,d*1.5,-hr*.7,hr*1.7,d*2.3,hr*.2,.7,.35,bone) end
-  end
-  -- Tail.
-  if o.tail=='bush' then
-    bond(s,RUMP,-L*.2,0,R*.3,BRUSH,0,0,0,1.55,2.2,o.tailc or c)
-    bond(s,BRUSH,0,0,0,BRUSH+1,0,0,0,2,.45,o.crest or belly)
-  elseif horse then
-    for j=-2,2 do
-      bond(s,RUMP,-L*.25,0,R*.62,BRUSH,j*.25,j*.53,0,.93,.78,o.mane2)
-      bond(s,BRUSH,j*.25,j*.53,0,BRUSH+1,j*.25,j*.53,j*.7,.84,.22,o.mane2)
-    end
-  elseif o.tail=='thin' then
-    bond(s,RUMP,-L*.2,0,0,BRUSH,0,0,0,.9,.7,o.tailc or c) bond(s,BRUSH,0,0,0,BRUSH+1,0,0,0,.7,.4,o.tailc or c)
-  elseif o.tail=='tuft' then s.node=RUMP ball(s,-L*.35,0,R*.6,1.7,o.tailc or bone) end
-  if o.saddle then
-    local strap=0x361e17
-    s.node=TRUNK
-    egg(s,-.5,0,R*.87,4.7,R*.94,1.7,o.saddle)
-    for d=-1,1,2 do
-      local y=d*R
-      box(s,-.8,y,1.6,8.2,.8,4.8,0x66311d)
-      box(s,-.8,y+d*.46,-.5,8.3,.4,.55,0xd09b55)
-      limb(s,0,y,3.2,0,y+d*.8,-R,.67,.5,strap)
-      box(s,-3.3,y+d*.7,1,3.4,1.5,3.5,o.saddle)
-      dot(s,-3.3,y+d*1.5,1,gold,2,2,2)
-      bond(s,SKULL,0,d*hr*.82,2,SKULL,nose,d*1.5,muzzle,.42,.45,strap)
-      bond(s,SKULL,nose,d*1.5,muzzle,TRUNK,L*.7-1,y,1,.32,.34,strap)
-      limb(s,L*.7-1,y,1,0,y,3.2,.34,.38,strap)
-      s.node=SKULL ball(s,nose,d*1.5,muzzle,.59,gold) s.node=TRUNK
-    end
-    bond(s,SKULL,nose,-1.5,muzzle,SKULL,nose,1.5,muzzle,.63,.63,strap)
-  end
-  if o.flame then
-    for i=0,4 do local u=i/4 bond(s,NECK,-2+nx*u,0,3+nz*u,MANE,-5+nx*u,0,7+nz*u,1.4,.4,i%2==0 and 0xff7a2a or 0xffc93c,true) end
+do
+-- The tail uses 5 nodes from BRUSH on. The eyes have a node of their own, because a sleeper closes them.
+local JAW,EYES,EAR=7,25,26
+-- The normal and the big blows, each with its name. A look names one of each.
+local blows,heavy={},{}
+-- A kind of animal gives its build, its habits and its blows. A row of the cast can change each value.
+--   chest, croup  The size along, across and up in parts of the girth, and the height of the middle.
+--   loin          The girth of the waist. low is the part of the leg below the wrist and the heel.
+--   skull         The size of the skull in parts of the head. snoot holds the radius of the muzzle at its root and at its end.
+--   strike        The normal blow: bite, butt or paw.
+--   heavy         The big blow: rise on the hind legs, gore from below, pull the prey down, or claw with one paw.
+--   fangs         Two teeth on the lower jaw. The closed muzzle hides them.
+--   gape          The angle of the open jaw. A long head opens its mouth less.
+--   haunches      true lets an animal with hoofs sit on its haunches. The other ones lie down with the head up.
+--   idle          The small movements at rest, with their time in seconds. A movement can stand in the list more than one time.
+local kinds={
+  wolf={chest={1.16,.92,1.22,-.12},croup={1.1,.86,1,.02},loin=.74,skull={.98,.86,.84},snoot={.54,.36},ears='point',tail='bush',fangs=true,strike='bite',heavy='pull',idle={{'look',2.6},{'sniff',2.8},{'shake',1},{'sit',4.2}}},
+  bear={chest={1.16,1.02,1.12,-.06},croup={1.2,1.08,1.1,-.02},loin=1,skull={1,1.02,.92},snoot={.56,.44},ears='round',tail='stub',claws=0xd8ccb4,fangs=true,strike='paw',heavy='rise',idle={{'sniff',3},{'look',2.8},{'shake',1.2},{'sit',4.8}}},
+  cat={chest={1.2,.92,1.1,-.05},croup={1.15,.94,1.06,.02},loin=.8,skull={1.02,.98,.94},snoot={.56,.46},ears='round',tail='long',fangs=true,strike='paw',heavy='claw',idle={{'look',2.6},{'sniff',2.6},{'shake',.9},{'sit',4.6}}},
+  horse={chest={1.3,.96,1.18,-.07},croup={1.26,1,1.06,.07},loin=.86,skull={1.05,.88,.92},snoot={.62,.45},drop=1.14,gape=.6,hoof=2.5,low=.36,ears='point',tail='hair',hair=true,strike='bite',heavy='rise',idle={{'graze',3.8},{'look',2.6},{'graze',5},{'shake',1.1},{'graze',4.4},{'scratch',1.6}}},
+  deer={chest={1.24,.92,1.2,-.1},croup={1.2,.94,1.08,.08},loin=.82,skull={1,.84,.88},snoot={.55,.36},hoof=1.5,low=.42,ears='leaf',tail='tuft',strike='butt',heavy='gore',idle={{'graze',3.4},{'look',2.2},{'graze',4.4},{'shake',.9}}},
+  ox={chest={1.26,1,1.22,-.12},croup={1.16,.98,1.06,.08},loin=.98,skull={1,.94,.96},snoot={.68,.6},hoof=1.7,low=.42,ears='flop',tail='cow',strike='butt',heavy='gore',idle={{'graze',4.2},{'look',3},{'graze',5.4},{'shake',1.2}}},
+  boar={chest={1.3,.98,1.16,.06},croup={1,.84,.92,-.1},loin=.9,skull={1.1,.9,1},snoot={.72,.42},hoof=1.4,low=.42,ears='point',tail='cow',tailk=.76,haunches=true,strike='butt',heavy='gore',idle={{'sniff',3.2},{'look',2.4},{'shake',1},{'sit',4.4}}},
+  sheep={chest={1.1,.98,1.02,0},croup={1.1,1,1.02,0},loin=1,skull={1,.84,.92},snoot={.6,.44},hoof=1.3,low=.42,ears='flop',tail='tuft',strike='butt',heavy='gore',idle={{'graze',3.6},{'look',2.4},{'graze',4.8},{'shake',1}}},
+  rat={chest={1.05,.9,.98,-.1},croup={1.3,1.06,1.18,.08},loin=.96,skull={1.05,.84,.84},snoot={.6,.2},gape=.66,ears='round',tail='long',strike='bite',heavy='pull',idle={{'sniff',2},{'sit',2.2},{'look',1.6},{'sit',2.8},{'shake',.7}}},
+  hare={side=1.1,chest={1,.88,.98,-.1},croup={1.3,1.02,1.18,.12},loin=.95,skull={1,.86,.9},snoot={.6,.42},ears='long',tail='tuft',hop=true,strike='butt',heavy='pull',idle={{'graze',2.6},{'sit',2.2},{'graze',3.4},{'sit',3}}}
+}
+-- Each kind of ear: its place in parts of the head, the tilt to the side and the tilt to the front.
+local ears={point={-.12,.46,.56,.2,.05},round={-.3,.7,.56,.3,.1},leaf={-.2,.6,.46,1,-.15},flop={-.15,.72,.36,1.75,-.1},long={-.2,.4,.6,.16,-.4}}
+-- Each kind of tail: its links, the length of one in parts of the back, the angle below the horizontal and the bend from link to link.
+local tails={bush={3,.39,1.12,-.2},long={5,.3,1.05,-.46},cow={4,.23,1.2,.12},hair={2,.5,.95,.25},tuft={},stub={},none={}}
+-- Each kind of horn: the turn of a dead head that lays the horns on the ground.
+local horns={antler=.5,bull=.68,ram=.1,spire=.1}
+
+-- The neck brings the nose to a height above the ground. Return its bend for a length and a pitch of the trunk.
+local function dip(m,z,hump,face,height,len,P)
+  local base=z-(m.hip+m.L*.7)*sin(P)+(hump+m.R*.3)*cos(P)
+  local want=height-base+m.nose*sin(face)-m.drop*cos(face)
+  local a,b=0,atan2(m.nz,m.nx)+.95
+  local function at(v) return len*(m.nz*cos(v)-m.nx*sin(v)) end
+  local close=at(b)<=want
+  for _=1,24 do local v=(a+b)/2 if at(v)>want then a=v else b=v end end
+  return a-P,close
+end
+-- A short neck gets longer for this, and the front goes down.
+local function reach(m,z,face,height)
+  for e=0,20 do
+    local a,close=dip(m,z,m.hump,face,height,1+e*.035,e*.016)
+    if close or e==20 then return a,1+e*.035,e*.016 end
   end
 end
 
+-- The options of a look. A colour that is absent takes the colour of a part beside it.
+--   kind                  A row of kinds. Each field of that row is an option too.
+--   len girth leg lr k    The length, the thickness, the height and the radius of the legs, and the size.
+--   front hind hump rump  The size of the chest and the croup, and how high the shoulders and the croup stand.
+--   neck neckz nr         The way from the shoulders to the head, forward and up, and the radius of the neck.
+--   head snout ear        The size of the head, the length of the muzzle and the size of the ears.
+--   c back belly bib patch humpc haunch legs shin sock hoofs    Colours of the body from the back to the feet.
+--   face muzzle bridge cheek jawc disc nose eye inner earc      Colours of the head.
+--   horn                  antler, bull, ram or spire. hornk is the size, hornc and horn2 are the colours, and hornGlow gives light.
+--   tusk                  The size of the tusks.
+--   fur                   The size of the tufts on the body in parts of the girth.
+--   ruff ruff2 ruffk      A mane around the neck with two colours and its size.
+--   ridge ridgec ridge2   Bristles on the neck and the back with their height and two colours.
+--   hair                  true gives the mane and the soft nose of a horse.
+--   crest crest2 mane mane2    The colours of the mane, of the skin of the neck and of a tail with long hair.
+--   tail                  bush, long, cow, hair, tuft, stub or none.
+--   tailc tailk tailEnd tip    The colour and the length of the tail, and the colour of its end.
+--   ears                  point, round, leaf, flop or long.
+--   flame shine           flame burns on mane, tail and hoofs. shine gives light to them.
+--   wool                  The colour of a coat of wool.
+--   saddle cloth trim strap    The colours of a saddle with 12 shapes: the leather, the cloth, its border and the straps.
+--   pack flap roll reins  The colours of two bags with their flaps, of a roll behind the saddle and of a bridle. They have 25 and 9 shapes.
+--   more moves            Two functions for parts of its own. more(s,m) adds their shapes, and moves(s,p,q) places their nodes for a pose.
+--                         The numbers from 28 are free. q holds the controls of the body, see below, and moves only reads them.
+local function known(list,name,what) return assert(list[name],'No '..what..' has the name '..tostring(name)) end
+local function buildBeast(s,o)
+  local m=s.m
+  local kind=known(kinds,o.kind or 'wolf','kind of animal')
+  local function get(name) local v=o[name] if v==nil then v=kind[name] end return v end
+  local L,R,H=o.len or 9,o.girth or 4,o.leg or 8
+  local c,belly,crest,lr=o.c,o.belly or o.c,o.crest or o.c,o.lr or 1.5
+  local hind,front,hump,rump=o.hind or 1,o.front or 1,o.hump or 0,o.rump or 0
+  local hoof,tail,fire=get('hoof'),get('tail'),o.flame
+  local light=fire or o.shine
+  local legs=o.legs or c
+  local sock=o.sock or legs
+  m.L,m.R,m.H,m.size=L,R,H,o.k or 1
+  m.jump,m.idle,m.rump,m.hump,m.hoof=get('hop'),get('idle'),rump,hump,hoof
+  m.strike,m.heavy,m.haunches=get('strike'),get('heavy'),get('haunches')
+  known(blows,m.strike,'normal blow') known(heavy,m.heavy,'big blow')
+  m.z=H+R*.5
+  m.foot=hoof or max(1.1,lr*.88)
+  -- The lower joint is the wrist of a front leg and the heel of a hind leg. A hind leg is longer, so it stands with a bend.
+  m.lower=H*(get('low') or .47)
+  m.upper=m.z-m.foot-m.lower+.1
+  m.thigh=m.upper*1.1
+  m.knee=atan2(m.thigh*.5,R*.4)
+  m.leg4=m.z-m.foot
+  m.hip,m.side,m.lr=L*.68,R*(get('side') or .7),lr
+  m.tread=sqrt(m.hip*m.hip+m.side*m.side)
+  m.held,m.often=.45,true
+  -- A tuft of hair starts at x,y,z on a node and ends in a point.
+  local function tuft(n,x,y,z,dx,dy,dz,r,col,glow) s.node=n limb(s,x,y,z,x+dx,y+dy,z+dz,r,r*.22,col,glow) end
+  for l=0,3 do
+    local d=l%2==0 and 1 or -1
+    local U=l<2 and m.thigh or m.upper
+    s.node=UPPER+l
+    if l<2 then
+      -- The knee lies in front of the line from the hip to the heel.
+      local kx,kz=R*.4,-U*.5
+      limb(s,-.1*R,-d*R*.12,.08*U,kx,0,kz,R*.62*hind,lr*1.5,o.haunch or c)
+      bond(s,UPPER+l,kx,0,kz,LOWER+l,0,0,0,lr*1.42,lr*.96,legs)
+    else
+      egg(s,-.05*R,-d*R*.12,-U*.16,R*.56*front,R*.42*front,U*.52,o.haunch or c)
+      bond(s,UPPER+l,-.1*R,0,-U*.2,LOWER+l,0,0,0,lr*1.5,lr*1.02,legs)
+    end
+    if hoof then
+      local q=hoof/2.5
+      bond(s,LOWER+l,0,0,0,PAW+l,0,0,0,lr*1.02,lr*.76,o.shin or legs)
+      if o.sock then s.node=LOWER+l limb(s,0,0,-m.lower*.5,0,0,-m.lower,lr*.82,lr*.86,sock) end
+      s.node=PAW+l
+      limb(s,0,0,0,.55*q,0,lr*.92-hoof,lr*.82,lr*.92,sock)
+      egg(s,.95*q,0,-1.75*q,lr*1.28,lr*1.08,hoof*.32,o.hoofs or 0x332829,o.shine)
+      if fire then tuft(PAW+l,-.6*q,0,-.9*q,-2.2*q,0,1.5*q,lr*.8,0xff7a2a,true) end
+    else
+      bond(s,LOWER+l,0,0,0,PAW+l,0,0,0,lr,lr*.88,sock)
+      s.node=PAW+l
+      egg(s,lr*.5,0,lr*.62-m.foot,lr*1.36,lr*1.1,lr*.68,sock)
+      if get('claws') then for j=-1,1 do limb(s,lr*1.4,j*lr*.56,.7-m.foot,lr*1.4+1.5,j*lr*.66,.35-m.foot,.46,.18,get('claws')) end end
+    end
+  end
+  -- The trunk: the waist between a deep chest and a round croup.
+  local a,b,w=get('chest'),get('croup'),get('loin')
+  local ax,ay,az,ah=R*a[1]*front,R*a[2]*front,R*a[3]*front,hump*.5+a[4]*R
+  local bx,by,bz,bh=R*b[1]*hind,R*b[2]*hind,R*b[3]*hind,rump+b[4]*R
+  bond(s,RUMP,0,0,rump,FRONT,-.4,0,hump*.5,R*w*hind,R*w*front*1.05,c)
+  s.node=RUMP egg(s,.15,0,bh,bx,by,bz,c)
+  s.node=FRONT egg(s,-.35,0,ah,ax,ay,az,c)
+  if hump>0 then egg(s,-R*.12,0,hump+R*.42*front,R*.84*front,R*.6*front,R*.68*front,o.humpc or c) end
+  if belly~=c then s.node=TRUNK egg(s,L*.04,0,-R*.46*w,L*.68,R*.76*w,R*.6*w,belly) end
+  -- back colours the upper side from the neck to the tail, bib the chest, and patch the hair around the tail.
+  if o.back then
+    s.node=RUMP egg(s,.1*R,0,bh+bz*.32,bx*.92,by*.76,bz*.8,o.back)
+    s.node=TRUNK egg(s,0,0,R*.3*w+(rump+hump*.5)*.5,L*.6,R*.86*w,R*.86*w,o.back)
+    s.node=FRONT egg(s,-.45,0,ah+az*.34,ax*.96,ay*.8,az*.78,o.back)
+  end
+  if o.bib then s.node=FRONT egg(s,ax*.42,0,ah-az*.22,ax*.66,ay*.72,az*.76,o.bib) end
+  if o.patch then s.node=RUMP egg(s,-bx*.42,0,bh-bz*.08,bx*.62,by*.6,bz*.66,o.patch) end
+  if o.wool then
+    s.node=TRUNK
+    for i=-2,2 do for d=-1,1 do ball(s,i*L*.32,d*R*.55,R*.45-abs(d)*1.2+(i%2)*.5,R*.62,o.wool) end end
+  end
+  -- Neck and head.
+  local nx,nz=o.neck or 4,o.neckz or 3
+  local nr=o.nr or R*.62
+  m.nx,m.nz=nx,nz
+  bond(s,NECK,-1,0,0,SKULL,-.2,0,0,nr*1.28,nr,o.mane or c)
+  local hr=o.head or 3
+  local k1,k2=get('skull'),get('snoot')
+  local nose,drop=hr*(o.snout or 1.7),-hr*(get('drop') or .45)
+  local fc,mc=o.face or c,o.muzzle or o.face or c
+  m.hr=hr
+  s.node=SKULL
+  egg(s,hr*.3,0,0,hr*k1[1],hr*k1[2],hr*k1[3],fc)
+  limb(s,hr*.7,0,-hr*.2,nose,0,drop,hr*k2[1],hr*k2[2],mc)
+  -- A light muzzle keeps a dark bridge. disc is the flat end of a snout.
+  if o.bridge then limb(s,hr*.8,0,hr*.16,nose-hr*.12,0,drop+hr*.24,hr*.36,hr*.22,o.bridge) end
+  if o.disc then egg(s,nose+hr*.2,0,drop,hr*.24,hr*.46,hr*.42,o.disc) end
+  if get('hair') then egg(s,nose,0,drop,1.4,1.6,1.5,o.nose or crest) else dot(s,nose+hr*.4,0,drop+hr*.14,o.nose or ink,2,2,1) end
+  if o.cheek then for d=-1,1,2 do egg(s,hr*.12,d*hr*.5,-hr*.3,hr*.62,hr*.52,hr*.56,o.cheek) end end
+  -- The lower jaw turns on a joint below the ear. Its inside is red, and the closed muzzle hides it.
+  s.node=JAW
+  local jx,jz=max(nose-hr*.66,min(hr*.94,nose-hr*.46)),drop+hr*.14
+  limb(s,0,0,0,jx,0,jz,hr*k2[1]*.62,hr*k2[2]*.56,o.jawc or mc)
+  m.gape=get('gape') or .92
+  local v=hr*.28/math.sqrt(jx*jx+jz*jz)
+  limb(s,jx*.15-jz*v,0,jz*.15+jx*v,jx*.86-jz*v,0,jz*.86+jx*v,hr*k2[1]*.56,hr*k2[2]*.52,0xb02a38,fire)
+  if get('fangs') then for d=-1,1,2 do limb(s,jx*.94,d*hr*k2[2]*.44,jz+hr*.16,jx,d*hr*k2[2]*.5,jz+hr*.56,hr*.13,hr*.05,bone) end end
+  s.node=EYES
+  for d=-1,1,2 do
+    dot(s,hr*.98,d*hr*.54,hr*.34,ink,2.2,2,hr>2.6 and 2 or 1)
+    if o.eye then dot(s,hr*1.02,d*hr*.54,hr*.24,o.eye,2.8,hr>2.9 and 2 or 1) end
+  end
+  -- Ears.
+  local form=get('ears')
+  m.ear=known(ears,form,'kind of ear')
+  local inner,ear,ec=o.inner or 0x4a2f34,hr*(o.ear or 1),o.earc or c
+  for i=0,1 do
+    s.node=EAR+i
+    if form=='point' then limb(s,0,0,0,0,0,ear*.96,ear*.32,.16,ec) limb(s,ear*.16,0,ear*.1,ear*.1,0,ear*.56,ear*.19,.1,inner)
+    elseif form=='round' then ball(s,0,0,ear*.14,ear*.36,ec) ball(s,ear*.2,0,ear*.17,ear*.23,inner)
+    elseif form=='leaf' then egg(s,0,0,ear*.6,ear*.2,ear*.32,ear*.72,ec) egg(s,ear*.12,0,ear*.6,ear*.14,ear*.2,ear*.5,inner)
+    elseif form=='flop' then limb(s,0,0,0,0,0,ear*.95,ear*.3,ear*.24,ec)
+    else limb(s,0,0,0,0,0,ear*1.75,ear*.4,ear*.3,ec) limb(s,ear*.22,0,ear*.4,ear*.2,0,ear*1.6,ear*.22,ear*.14,inner) end
+  end
+  -- Horns. hornk is their size.
+  local hk,hc=o.hornk or 1,o.hornc or bone
+  m.horns=o.horn and known(horns,o.horn,'kind of horn') or .1
+  s.node=SKULL
+  if o.horn=='spire' then
+    -- One straight horn on the forehead. Its turns are light and dark.
+    for j=0,4 do
+      local u,v=j*hr*.62*hk,(j+1)*hr*.62*hk
+      limb(s,hr*.72+u*.66,0,hr*.62+u*.75,hr*.72+v*.66,0,hr*.62+v*.75,hr*(.27-j*.045),hr*(.21-j*.04),j%2==0 and hc or o.horn2 or 0xd8c890,o.hornGlow)
+    end
+  end
+  for d=-1,1,2 do
+    if o.horn=='antler' then
+      local function beam(x1,y1,z1,x2,y2,z2,r1,r2) limb(s,x1*hk,d*y1*hk,hr*.7+z1*hk,x2*hk,d*y2*hk,hr*.7+z2*hk,r1,r2,hc) end
+      beam(-.4,1,0,-2.4,3.3,4,.85,.7) beam(-2.4,3.3,4,-2.2,5.4,7.4,.7,.56) beam(-2.2,5.4,7.4,.3,6.4,10.6,.56,.26)
+      beam(-.9,1.6,1.3,2.8,2.6,3.6,.6,.24) beam(-2.4,3.4,4.2,1.2,4.8,7,.56,.22) beam(-2.2,5.4,7.4,-4.4,6.8,10,.5,.22)
+    elseif o.horn=='bull' then
+      limb(s,0,d*hr*.6,hr*.5,hr*.1,d*hr*1.45*hk,hr*.66,hr*.32,hr*.27,hc) limb(s,hr*.1,d*hr*1.45*hk,hr*.66,hr*.42,d*hr*1.95*hk,hr*1.08,hr*.27,hr*.2,hc)
+      limb(s,hr*.42,d*hr*1.95*hk,hr*1.08,hr*.8,d*hr*1.9*hk,hr*1.75,hr*.2,hr*.06,o.horn2 or 0x5a4a44)
+    elseif o.horn=='ram' then
+      -- The horn turns around the ear and gets thin toward its end.
+      local x1,y1,z1
+      for j=0,6 do
+        local g=1.15+j*.86
+        local v=hr*(.86-j*.055)*hk
+        local x2,y2,z2=-hr*.22+v*cos(g),d*hr*(.52+j*.115),hr*.12+v*sin(g)
+        if j>0 then limb(s,x1,y1,z1,x2,y2,z2,hr*(.44-j*.045),hr*(.4-j*.045),j%2==0 and (o.horn2 or 0xa8946a) or hc) end
+        x1,y1,z1=x2,y2,z2
+      end
+    end
+  end
+  if o.tusk then
+    s.node=JAW
+    local k=o.tusk==true and 1 or o.tusk
+    for d=-1,1,2 do
+      limb(s,jx-hr*.12,d*hr*.34,jz+hr*.05,jx+hr*.12,d*hr*.62,jz+hr*.42*k,hr*.17,hr*.14,bone) limb(s,jx+hr*.12,d*hr*.62,jz+hr*.42*k,jx+hr*.02,d*hr*.66,jz+hr*.95*k,hr*.14,.12,bone)
+    end
+  end
+  -- The coat ------------------------------------------------------------------------
+  -- fur is the size of its tufts in parts of the girth. ridge is the height of the bristles on the neck and the back.
+  local fur=(o.fur or 0)*R
+  local dark=o.back or crest
+  if fur>0 then
+    for d=-1,1,2 do
+      -- The shoulder, the flank and the haunch. The tufts of the back break its lower edge.
+      tuft(FRONT,-ax*.1,d*ay*.78,ah+az*.36,-fur*1.1,d*fur*.22,-fur*.75,fur*.5,dark)
+      tuft(FRONT,-ax*.62,d*ay*.7,ah+az*.3,-fur*1.15,d*fur*.12,-fur*.6,fur*.46,dark)
+      tuft(FRONT,-ax*.42,d*ay*.74,ah-az*.1,-fur*.95,d*fur*.05,-fur*.42,fur*.42,c)
+      tuft(RUMP,bx*.35,d*by*.68,bh+bz*.42,-fur*1.1,d*fur*.2,-fur*.6,fur*.46,dark)
+      tuft(RUMP,-bx*.55,d*by*.62,bh-bz*.05,-fur*.7,0,-fur*.4,fur*.44,c)
+      tuft(FRONT,ax*.2,d*ay*.5,ah-az*.6,-fur*.5,0,-fur*.45,fur*.38,o.bib or belly)
+    end
+  end
+  if o.cheek and fur>0 then
+    for d=-1,1,2 do
+      tuft(SKULL,-hr*.1,d*hr*.72,-hr*.24,-hr*.85,d*hr*.42,-hr*.5,hr*.34,o.cheek)
+      tuft(SKULL,-hr*.2,d*hr*.66,hr*.14,-hr*.95,d*hr*.4,-hr*.1,hr*.3,c)
+    end
+  end
+  if o.ruff then
+    -- A mane around the neck in two rows. ruffk is its size.
+    local v=nr*(o.ruffk or 1)
+    for j=0,1 do
+      local u=j*.52
+      local x,z,g1=nx*(.62-u),nz*(.62-u),nr*(1.12+.14*j)
+      for i=0,6 do
+        local g=(i-3)*.86+(j%2)*.43
+        if g<2.9 then
+          local cg,sg=cos(g),sin(g)
+          tuft(NECK,x,sg*g1*.86,z+cg*g1*.86,-v*(1.05-.2*cg),sg*v*.62,cg*v*.34-v*.34,v*.5,(i+j)%3==0 and (o.ruff2 or crest) or o.ruff)
+        end
+      end
+    end
+  end
+  if o.ridge then
+    local v,col,col2=o.ridge,o.ridgec or crest,o.ridge2 or o.ridgec or crest
+    for i=0,3 do local u=i/3 tuft(NECK,nx*(1-u)-.4,0,nz*(1-u)+nr*.95,-v*.75,(i%2-.5)*.5,v*(.72+.12*i),v*.42,i%2==0 and col or col2,fire) end
+    for i=0,3 do tuft(FRONT,ax*(.5-i*.42),0,ah+az*(.86-.05*i)+(hump>0 and i<3 and hump*.45 or 0),-v*.8,(i%2-.5)*.6,v*(1-.1*i),v*.42,i%2==0 and col2 or col,fire) end
+    for i=0,2 do tuft(RUMP,bx*(.95-i*.62),0,bh+bz*(.72+.16*(i%2)),-v*.7,(i%2-.5)*.5,v*(.62-.1*i),v*.34,i%2==0 and col or col2,fire) end
+  end
+  if get('hair') then
+    -- The mane falls to both sides. It starts on the neck, and its ends hang from a node of their own.
+    m.hair=true
+    for i=0,12 do
+      local u,d=i/12,i%2==0 and 1 or -1
+      local x,z=-2.8+(nx+1)*u,nz*u+nr*(1.28-.28*u)*.9
+      bond(s,NECK,x,d*.3,z,MANE,x-1.2,d*nr*(1.02-.2*u),z-3.6+i%3*.5,1.28,.36,fire and (i%3==0 and 0xffc93c or 0xff6a24) or i%4==3 and (o.crest2 or c) or crest,light)
+    end
+    s.node=SKULL
+    limb(s,hr*.05,0,hr*.82,hr*1.05,hr*.12,hr*.42,hr*.32,hr*.12,fire and 0xffc93c or crest,light)
+  end
+  -- Tail.
+  local tc=o.tailc or c
+  local q=known(tails,tail,'kind of tail')
+  if q[1] then
+    m.links,m.link,m.droop,m.curl=q[1],q[2]*L*(get('tailk') or 1),q[3],q[4]
+    m.tx,m.tz,m.tr=-R*.92*hind,rump+R*.3*hind,tail=='bush' and R*.5 or tail=='cow' and lr*1.05 or .75
+  end
+  if tail=='hair' then
+    m.broom=true
+    m.tx,m.tz,m.tr=-R*.95*hind,rump+R*.5*hind,1.7
+    for j=-2,2 do
+      local hue=fire and (j%2==0 and 0xffc93c or 0xff6a24) or o.mane2 or crest
+      bond(s,RUMP,m.tx+.4,0,m.tz,BRUSH,j*.25,j*.53,0,.93,.88,hue,light)
+      bond(s,BRUSH,j*.25,j*.53,0,BRUSH+1,j*.25,j*.53,j*.7,.94,.22,hue,light)
+    end
+  elseif tail=='tuft' then s.node=RUMP egg(s,-bx*.96,0,bh+bz*.34,R*.32,R*.3,R*.42,o.tailc or bone)
+  elseif tail=='stub' then s.node=RUMP egg(s,-bx*.92,0,bh+bz*.2,R*.24,R*.2,R*.26,o.tailc or c)
+  elseif q[1] then
+    local n=q[1]
+    for i=0,n-1 do
+      local r1,r2,col
+      if tail=='bush' then r1,r2,col=R*(i==0 and .32 or i==1 and .52 or .4),i==2 and .22 or R*(i==0 and .52 or .4),i==1 and dark or i==2 and (o.tip or belly) or tc
+      else
+        local r=tail=='cow' and lr*.5 or R*.27
+        r1,r2,col=r*(1-i*.12),r*(.88-i*.12),tc
+      end
+      if i==0 then bond(s,RUMP,m.tx+.4,0,m.tz,BRUSH,0,0,0,r1,r2,col) else bond(s,BRUSH+i-1,0,0,0,BRUSH+i,0,0,0,r1,r2,col) end
+    end
+    if tail=='cow' or o.tailEnd then s.node=BRUSH+n-1 egg(s,0,0,0,lr*.7,lr*.7,lr*1.05,o.tailEnd or crest,light) end
+  end
+  -- A saddle, bags with a roll behind it, and a bridle. top is the height of the back.
+  local wide=R*w
+  local top,out=wide*(o.back and 1.16 or 1)+(rump+hump*.5)*.5,wide+(o.fur or 0)*R*.16
+  local strap,trim=o.strap or 0x2c1a18,o.trim or 0xe0a83c
+  s.node=TRUNK
+  if o.saddle then
+    -- The cloth lies around the back and ends on the flanks. Its border is longer and lower.
+    egg(s,-.6,0,top*.15,L*.86,out+.8,top*.94,trim)
+    egg(s,-.6,0,top*.26,L*.71,out+.96,top*.87,o.cloth or 0x8a2f3a)
+    -- The seat between two rises.
+    egg(s,-.6,0,top-.2,2.9,R*.6,1.25,o.saddle)
+    egg(s,-3.3,0,top+.6,.75,R*.56,1.5,o.saddle) egg(s,1.9,0,top+.35,.7,R*.36,1.5,o.saddle) ball(s,2.2,0,top+1.75,.62,trim)
+    for d=-1,1,2 do
+      egg(s,-.1,d*(out+.3),.3,1.8,.7,2.8,o.saddle)
+      limb(s,.4,d*(out+.9),1.8,.4,d*(out+1.2),-R*.56,.36,.34,strap)
+      limb(s,-.4,d*(out+1.2),-R*.62,1.2,d*(out+1.2),-R*.62,.42,.42,steel)
+    end
+  end
+  if o.pack then
+    limb(s,-5.3,-R*.56,top+1.1,-5.3,R*.56,top+1.1,1.2,1.2,o.roll or 0xb9a888)
+    for d=-1,1,2 do
+      egg(s,-5.3,d*R*.36,top+1.1,1.36,.34,1.36,strap)
+      -- A bag has no sides below it and on the body, because nobody sees them.
+      local x1,x2,y1,y2,z1,z2=-6,-2.5,d*(wide-.3),d*(wide+1.5),-1.9,1.9
+      quad(s,{x1,y2,z1},{x2,y2,z1},{x2,y2,z2},{x1,y2,z2},o.pack)
+      quad(s,{x1,y1,z1},{x1,y2,z1},{x1,y2,z2},{x1,y1,z2},o.pack) quad(s,{x2,y1,z1},{x2,y2,z1},{x2,y2,z2},{x2,y1,z2},o.pack)
+      quad(s,{x1,y1,z2},{x2,y1,z2},{x2,y2,z2},{x1,y2,z2},o.flap or o.pack)
+      quad(s,{x1,y2+d*.2,.3},{x2,y2+d*.2,.3},{x2,y2+d*.1,z2},{x1,y2+d*.1,z2},o.flap or o.pack)
+      dot(s,(x1+x2)/2,y2+d*.3,.2,gold,2,2,2)
+    end
+  end
+  if o.reins then
+    -- The reins lie on the sides of the neck.
+    for d=-1,1,2 do
+      bond(s,SKULL,0,d*hr*.82,2,SKULL,nose,d*1.5,drop,.42,.45,o.reins)
+      bond(s,SKULL,nose,d*1.5,drop,NECK,nx*.3,d*nr*1.3,nz*.3,.32,.34,o.reins)
+      bond(s,NECK,nx*.3,d*nr*1.3,nz*.3,TRUNK,2,d*.9,top+1.3,.34,.36,o.reins)
+      s.node=SKULL ball(s,nose,d*1.5,drop,.59,gold)
+    end
+    bond(s,SKULL,nose,-1.5,drop,SKULL,nose,1.5,drop,.63,.63,o.reins)
+  end
+  if o.more then o.more(s,m) end
+  if jit and o.moves then jit.off(o.moves) end
+  -- flat brings the neck in line with the back, and sag is the bend that lays the head of a dead animal on the ground.
+  local width=max(ay,by,R*(.5+.62*hind),R*.62+lr*1.5,ay*.78+(o.fur or 0)*R*.55,o.pack and wide+1.9 or o.saddle and out+1.6 or 0)
+  m.flat,m.sag=atan2(nz,nx)-.15,math.asin(max(0,min(.6,(width-hr*(o.horn=='ram' and 1.3 or 1.1))/math.sqrt(nx*nx+nz*nz))))
+  -- flank is the height of the root when the body lies on its side.
+  m.flank=width-m.z*cos(pi*.48)
+  -- The places that the head and the body take in the movements.
+  m.nose,m.drop=nose+hr*.3,drop-hr*.2
+  m.lie=.2-min(ah-az,bh-bz)
+  m.breast,m.croup,m.chin=az-ah+.1,bz-bh+.1,nose-hr*.4
+  -- A rider sits on the middle of the back.
+  m.seat={TRUNK,-.8,0,top+1.8}
+  -- room is the way from the chest to the ground, and toe the length of the foot in front of its joint.
+  m.room=m.z-m.lie
+  m.toe=hoof and .95*hoof/2.5+1.28*lr or 1.86*lr+(get('claws') and 1.4 or 0)
+  m.gf=hoof and .95 or .5
+  m.gn,m.gl,m.gp=reach(m,m.z,m.gf,.5)
+  -- A tired animal lets its head hang. On short legs, the nose comes almost to the ground.
+  -- 1 for legs that are short beside a thick chest, and 0 for long ones. Short legs reach farther out, so the chest does not hide them.
+  m.short=max(0,min(1,(2.2-m.leg4/m.R)/.6))
+  m.tired=dip(m,m.z,m.hump,m.gf*.75,max(.6,m.z*.5-2.6),1+(m.gl-1)*.8,m.gp*.8)
+  m.ln=dip(m,m.lie,0,.12,1.4,1.4,0)
+  -- A kneeling animal rests on the wrists of the front legs.
+  local U=m.upper
+  m.bow=math.asin(max(0,min(.7,(m.z-max(.9*U+lr,az-ah+.2))/(2*m.hip))))
+  m.bowx=(.43*U-m.lower)/m.leg4
+  -- It lowers its head almost to the ground, and a long neck stays higher. Short legs give a small bow, so the croup of such an animal rises more.
+  m.rise=max(0,.32-m.bow)*.9
+  m.kn=dip(m,m.z,m.hump*.4,.6,m.z*.1+max(0,nz-2)*.55,1.12,m.bow+m.rise)
+  -- A sitting animal keeps the front legs straight. A boar has short legs, so prop lifts its shoulders for a clear slope of the back.
+  local ground=max(R*.98,bz-bh)
+  m.sit=math.asin(max(0,min(.75,(m.z-ground)/(2*m.hip))))
+  m.prop=0
+  if m.haunches then m.sit=max(m.sit,.38) m.prop=max(0,ground+2*m.hip*sin(m.sit)-m.z) end
+  -- An animal with short legs sits upright. squat brings its croup down to the ground.
+  local up=1.02
+  m.up=not hoof and m.sit<.3 and up
+  m.squat=math.sqrt((bx*sin(up))^2+(bz*cos(up))^2)-bh*cos(up)+(L*.6-m.hip)*sin(up)-m.z+.1
+end
+
+-- Movements. Each one adds to the controls q, and moveBeast then places the nodes once.
+--   x, y, z       The shift of the trunk.
+--   pitch, yaw, roll    The turn of the trunk. tip turns it around the hips at -1 or around the shoulders at 1.
+--   neck, side    The bend of the neck down and to the left. long is its length.
+--   face, turn, tilt    The pitch of the head in the world, and its turn and tilt on the neck.
+--   jaw, ear      1 opens the mouth and lays the ears back.
+--   tail, wag     The lift of the tail and its turn to the left. limp takes the bend out of it.
+--   sink          1 brings the neck down from the hump to the chest.
+--   curl          The back bends up. heave makes the sides wide and narrow. shut closes the eyes.
+local q={}
+-- For each leg: the shift of its foot on the ground, forward and to the outside in leg lengths, and the height above it.
+local ahead,wide,high={},{},{}
+-- free lifts a leg to a place relative to its hip. fold shortens its upper part.
+local free,fx,fy,fz,fold={},{},{},{},{}
+-- used tells that a movement changed the controls, so the next pose clears them.
+local used=true
+local function clear()
+  q.x,q.y,q.z,q.pitch,q.yaw,q.roll,q.neck,q.side,q.long,q.face,q.turn,q.tilt,q.jaw,q.ear,q.tail,q.wag,q.limp,q.sink,q.curl,q.shut,q.heave=0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0
+  for l=1,4 do ahead[l],wide[l],high[l],free[l],fx[l],fy[l],fz[l],fold[l]=0,0,0,0,0,0,0,0 end
+end
+local function ease(x) x=max(0,min(1,x)) return x*x*(3-2*x) end
+-- Rise until a, stay until b and go back until the end.
+local function swell(u,a,b) return u<a and ease(u/a) or u>b and ease((1-u)/(1-b)) or 1 end
+local function tip(m,a,at)
+  local v=at*m.hip
+  q.pitch=q.pitch+a
+  q.x,q.z=q.x+v*(1-cos(a)),q.z+v*sin(a)
+end
+local function lift(l,w,x,z,y)
+  free[l],fx[l],fz[l],fy[l]=free[l]+w,fx[l]+w*x,fz[l]+w*z,fy[l]+w*(y or 0)
+end
+local function step(a,b,x,y) ahead[a],ahead[b]=ahead[a]+x,ahead[b]+x if y then wide[a],wide[b]=wide[a]+y,wide[b]+y end end
+
+-- The normal blows. w, h and f are the weights of the rise, the blow and the way back.
+function blows.bite(m,w,h,f)
+  -- The body leans back, and then it jumps forward with both front feet above the ground.
+  tip(m,-.06*w-.05*h+.05*f,-1)
+  q.x=q.x+m.L*(-.2*w+.36*h+.12*f)
+  q.z=q.z-m.room*(.3*w+.14*h+.1*f)
+  q.neck=q.neck-.36*w+.4*h+.2*f
+  q.face=q.face-.2*w+.1*h+.08*f
+  q.long=q.long-.06*w+.2*h
+  q.jaw=max(q.jaw,.95*w,h*(1-h)*3.6)
+  q.ear=max(q.ear,w,h)
+  q.side=q.side+.5*f*(1-f)
+  q.tail=q.tail+.3*(w+h)
+  step(1,2,.08*w-.12*h) step(3,4,.06*w+.2*f)
+  lift(3,.9*h,.46,-.7) lift(4,.9*h,.34,-.78)
+end
+function blows.butt(m,w,h,f)
+  q.x=q.x+m.L*(-.16*w+.22*h+.1*f)
+  q.z=q.z-m.leg4*(.08*w+.02*h)
+  tip(m,.07*w-.08*h,-1)
+  q.neck=q.neck+.5*w+.1*h-.12*f
+  q.face=q.face+.62*w+.2*h-.1*f
+  q.ear=max(q.ear,w,h)
+  step(3,4,-.06*w+.14*h+.06*f)
+end
+function blows.paw(m,w,h,f)
+  -- The paw rises beside the head and comes down across the front.
+  tip(m,-.4*w+.1*h+.05*f,-1)
+  q.x=q.x+m.L*(-.06*w+.2*h+.1*f)
+  q.z=q.z-m.leg4*(.06*w+.1*h+.04*f)
+  q.yaw=q.yaw-.16*w+.2*h+.07*f
+  q.roll=q.roll-.12*w+.08*h
+  q.neck=q.neck+.12*w+.16*h+.06*f
+  q.face=q.face-.12*w+.14*h
+  q.side=q.side+.34*w+.16*h
+  q.jaw=max(q.jaw,.9*w,.6*h)
+  q.ear=max(q.ear,w,h)
+  lift(4,w,.5,.42,-.5)
+  lift(4,h,.98,-.6,.42)
+  lift(4,f*.5,.5,-.8,.35)
+  step(1,2,.08*w)
+end
+
+local acts={}
+local names={'flinch','roar','heavy','pounce','rear','kick','kneel','charge','howl','sit','lie','graze','look','shake','sniff','scratch','leap','stomp','sweep','breath'}
+-- k is the weight of a movement and u its progress.
+function acts.flinch(m,k,u)
+  local a=k*(1-ease((u-.35)/.65))
+  tip(m,-.17*a,-1)
+  q.x=q.x-m.L*.12*a
+  q.neck,q.face,q.side=q.neck-.5*a,q.face-.4*a,q.side+.4*a
+  q.jaw,q.ear,q.tail=.55*a,a,-.4*a
+  lift(3,.9*a,.22,-.62)
+end
+function acts.roar(m,k,u)
+  local a,b=k*swell(u,.16,.82),k*(1-ease((u-.1)/.12))
+  local shake=sin(u*TAU*13)*a
+  tip(m,-.12*a+.06*b,-1)
+  q.x=q.x+m.L*(.05*a-.08*b)
+  q.y=q.y+.14*shake
+  q.neck=q.neck-.34*a+.25*b
+  q.face=q.face-.42*a+.05*shake
+  q.long=q.long+.1*a
+  q.jaw,q.ear,q.tail=a*(.92+.08*shake),a,.5*a
+  step(3,4,.1*a,.14*a)
+  step(1,2,-.06*a,.08*a)
+end
+-- An animal without a time for its blow gets one at 45 percent of the movement.
+local function parts(u,w,h,f)
+  if w+h+f>0 then return w,h,f end
+  if u<.38 then return ease(u/.26),0,0 elseif u<.45 then local v=ease((u-.38)/.07) return 1-v,v,0
+  elseif u<.55 then local v=ease((u-.45)/.1) return 0,1-v,v end
+  return 0,0,1-ease((u-.55)/.45)
+end
+function heavy.rise(m,w,h,f,u)
+  local bear=not m.hoof
+  tip(m,(bear and -1.16 or -.98)*w+.14*h+.07*f,-1)
+  q.x=q.x+m.L*(-.1*w+.12*h+.06*f)
+  q.z=q.z-m.leg4*((bear and .16 or .06)*w+.16*h+.1*f*(.6+.4*cos(u*60)))
+  q.neck=q.neck+(bear and .38 or .5)*w+.2*h+.12*f
+  q.face=q.face+(bear and -.3 or .3)*w+.3*h+.14*f
+  q.jaw,q.ear,q.long=max(bear and w or .3*w,.6*h,.25*f),max(w,h),q.long+(bear and .4 or 0)*w
+  q.curl=q.curl-.3*w+.5*h
+  step(1,2,.12*w)
+  -- A bear spreads its arms, so that its claws and its open mouth are in view.
+  if bear then lift(3,w,.5,.2,-.42) lift(4,w,.54,.34,-.46) else lift(3,w,.6,-.02) lift(4,w,.5,-.3) end
+  step(3,4,.3*h+.16*f,.06*h)
+end
+function heavy.gore(m,w,h,f,u)
+  tip(m,.14*w-.2*h-.05*f,-1)
+  q.x=q.x+m.L*(-.16*w+.24*h+.1*f)
+  q.z=q.z-m.leg4*(.1*w-.04*h)
+  q.neck=q.neck+min(.8,m.gn*.8)*w-.62*h-.2*f
+  q.face=q.face+.75*w-.75*h-.25*f
+  q.side=q.side+.24*f*sin((1-f)*9)
+  q.ear=max(w,h)
+  q.tail=q.tail+.5*w+.6*h
+  step(1,2,-.1*w-.1*h)
+  step(3,4,.02*w+.1*h)
+  lift(4,.7*h,.3,-.55) lift(3,.4*h,.2,-.72)
+end
+function heavy.pull(m,w,h,f,u)
+  -- The animal bends low, jumps at the prey and drags it back.
+  tip(m,.12*w-.16*h+.14*f,-1)
+  q.x=q.x+m.L*(-.24*w+.42*h-.08*f)
+  q.z=q.z-m.room*(.6*w+.06*h+.34*f)
+  q.neck=q.neck-.3*w+.42*h+.42*f
+  q.face=q.face-.2*w+.16*h+.25*f
+  q.long=q.long+.2*h
+  q.jaw,q.ear=max(w,h*(1-h)*3.6,.14*f),max(w,h,f)
+  -- The jaws hold the prey, and the head shakes it.
+  local s=sin(u*TAU*7)*f
+  q.side,q.tilt,q.yaw=q.side+.7*s,q.tilt+.45*s,q.yaw-.08*s
+  q.tail,q.curl=q.tail+.7*w+.5*h,q.curl+.5*w-.5*h
+  step(1,2,.14*w-.16*h-.05*f) step(3,4,-.04*w+.3*f,.16*f)
+  lift(3,h,.6,-.56) lift(4,h,.5,-.66)
+end
+function heavy.claw(m,w,h,f)
+  tip(m,-.62*w+.12*h+.06*f,-1)
+  q.x=q.x+m.L*(-.06*w+.2*h+.1*f)
+  q.z=q.z-m.leg4*(.1*w+.12*h+.06*f)
+  q.yaw=q.yaw-.2*w+.24*h+.08*f
+  q.neck=q.neck+.2*w+.2*h+.08*f
+  q.face=q.face-.12*w+.2*h
+  q.side=q.side+.36*w+.3*h
+  q.jaw,q.ear=max(q.jaw,w,.8*h,.3*f),max(w,h)
+  lift(4,w,.36,.34,-.45) lift(3,w,.42,-.4)
+  lift(4,h,.95,-.66,.4)
+  lift(4,.4*f,.6,-.85,.25)
+  q.tail=q.tail+.6*w
+end
+function acts.heavy(m,k,u,w,h,f)
+  w,h,f=parts(u,w,h,f)
+  heavy[m.heavy](m,w*k,h*k,f*k,u)
+end
+-- A deep bend and a long jump. air is 1 while the body is above the ground.
+function acts.pounce(m,k,u,w,h,f,air)
+  w,h,f=parts(u,w,h,f)
+  w,h,f=w*k,h*k,f*k
+  local g=w*(1-air)
+  local a=(w+h)*air
+  q.z=q.z-m.room*(.76*g+.45*h*(1-air)+.3*f)
+  q.x=q.x+m.L*(-.16*g+.06*h)
+  tip(m,.08*g-.3*w*air+.16*h+.05*f,-1)
+  q.neck=q.neck+.34*g+.1*w*air+.2*h+.1*f
+  q.face=q.face+.05*g-.12*w*air+.15*h
+  -- A hunter jumps at its prey with an open mouth.
+  if m.hoof then q.jaw=.2*(w+h) else q.jaw=max(.35*g,.95*w*air,h*(1-h)*3) end
+  q.ear=max(w,h)
+  q.tail=q.tail+.3*g+.9*w*air
+  q.curl=q.curl+.7*g-.6*w*air
+  step(1,2,.16*g) step(3,4,-.04*g+.18*h+.1*f)
+  lift(3,a,.8*w+.5*h,-.36*w-.7*h) lift(4,a,.7*w+.42*h,-.5*w-.78*h)
+  lift(1,a,-.72*w-.2*h,-.56*w-.62*h) lift(2,a,-.62*w-.1*h,-.66*w-.66*h)
+end
+acts.leap=acts.pounce
+-- Up on the hind legs, and the front legs beat the air.
+function acts.rear(m,k,u,w,h,f)
+  local up=w+h+f>0 and k*w or k*swell(u,.24,.7)
+  local down=k*h
+  tip(m,(m.hoof and -1 or -1.1)*up+.1*down+.05*k*f,-1)
+  q.x=q.x-m.L*.1*up
+  q.z=q.z-m.leg4*(.06*up+.14*down)
+  local r=m.short
+  q.neck,q.face=q.neck+(.5-.25*r)*up+.15*down,q.face+(m.hoof and .25 or -.25)*up+.2*down
+  q.jaw,q.ear=.45*up,.7*up
+  q.tail=q.tail-.2*up
+  step(1,2,.1*up)
+  local a=u*TAU*3
+  local s,c=sin(a),cos(a)
+  local out=m.hoof and 0 or -.26
+  local ax,az=.55+.3*r,-.18-.2*r
+  lift(3,up,ax+.2*s,az+.2*c,out) lift(4,up,ax-.2*s,az-.2*c,out)
+  step(3,4,.15*down)
+end
+-- The hind feet push the croup up, stay out behind the body for a moment and come down slowly.
+function acts.kick(m,k,u,w,h,f)
+  w,h,f=parts(u,w,h,f)
+  local out=ease((h+f-.3)/.5)*k
+  w,f=w*k,f*k
+  tip(m,-.1*w+.44*out+.1*f,1)
+  q.x=q.x+m.L*(.1*w-.05*out)
+  q.z=q.z-m.leg4*(.14*w+.03*out)
+  q.neck,q.face=q.neck+.42*w+.2*out,q.face+.3*w+.42*out
+  q.side,q.ear,q.jaw=.35*w,max(w,out),.3*h*k
+  q.tail,q.curl=q.tail+.5*w+1.1*out,q.curl+.7*w-.5*out
+  step(1,2,.2*w) step(3,4,-.05*w+.08*out)
+  lift(1,out,-1.02,.1) lift(2,out,-.96,-.06)
+end
+function acts.kneel(m,k)
+  k=ease(k)
+  tip(m,m.bow*k,-1) tip(m,m.rise*k,1)
+  q.neck,q.face,q.long,q.sink=q.neck+m.kn*k,q.face+.6*k,q.long+.12*k,.6*k
+  q.ear,q.tail=.7*k,-.3*k
+  ahead[3],ahead[4]=ahead[3]+m.bowx*k,ahead[4]+(m.bowx+.04)*k
+  step(1,2,.05*k,.05*k)
+end
+-- One front leg scrapes the ground. The foot goes forward in the air and back on the ground. v counts the strokes.
+local function scrape(a,v)
+  v=v-floor(v)
+  ahead[4]=ahead[4]+(v<.45 and -.34+.72*ease(v/.45) or .38-.72*(v-.45)/.55)*a
+  high[4]=high[4]+(v<.45 and .22*sin(pi*v/.45) or 0)*a
+end
+-- A tired animal. The head hangs low, the paws stand apart and the sides heave.
+local function pant(m,a,u)
+  local breath=sin(u*TAU*9)
+  tip(m,m.gp*.8*a,-1)
+  q.neck,q.long,q.face=q.neck+(m.tired+.05*breath)*a,q.long+(m.gl-1)*.8*a,q.face+m.gf*.75*a
+  q.jaw,q.ear,q.heave=max(q.jaw,(.55+.25*breath)*a),max(q.ear,.5*a),breath*a
+  step(1,2,-.04*a,.16*a) step(3,4,.06*a,.18*a)
+end
+-- The movements that make an animal tired, when more than a third of their time is left after the blow.
+local hard={heavy=true,pounce=true,leap=true,rear=true,stomp=true}
+-- A charge with a time shows three parts. The animal scrapes the ground, then it runs, and then it stands with a low head and pants.
+-- The weights of the blow tell the parts from each other, because the key of a picture has a place for them.
+function acts.charge(m,k,u,w,h,f,hop,gait)
+  local horn=m.heavy=='gore'
+  local still=u<1 and k*(1-gait) or 0
+  local before,after=still*w,still*ease(f*8)
+  k=k-after
+  tip(m,.06*k,-1)
+  q.z=q.z-m.leg4*.05*k
+  q.neck,q.face,q.long=q.neck+(horn and min(.55,m.gn*.6) or .1)*k,q.face+(horn and .55 or .02)*k,q.long+(horn and 0 or .14)*k
+  q.ear,q.tail,q.jaw=k,q.tail+.5*k,max(q.jaw,horn and 0 or .35*k)
+  if before>0 then
+    -- The body rocks with each stroke of the leg.
+    local v=u*6.4
+    local beat=sin(v*TAU)
+    scrape(1.5*before,v)
+    tip(m,(.1+.06*beat)*before,-1)
+    q.x,q.neck=q.x-m.L*(.12+.05*beat)*before,q.neck-.13*beat*before
+  end
+  if after>0 then pant(m,after,u) end
+end
+-- An animal with paws sits down to howl. One with hoofs stays on its feet and calls.
+function acts.howl(m,k,u)
+  local a=k*swell(u,.24,.84)
+  local call=sin(u*TAU*9)*a
+  tip(m,m.hoof and -.07*a or -m.sit*.6*a,1)
+  q.neck,q.face,q.long=q.neck-(m.hoof and .26 or .42)*a,q.face-(m.hoof and .72 or 1.02)*a,q.long+.16*a
+  q.jaw,q.ear,q.tail=(m.hoof and .7 or .5)*a+.05*call,.9*a,(m.hoof and .3 or -.3)*a
+  if m.hoof then step(3,4,.12*a,.06*a) q.side=q.side+.05*call else step(1,2,.28*a,.1*a) end
+end
+local function rest(m,k,sleep)
+  local hoof=m.hoof
+  q.z=q.z+(m.lie-m.z)*k
+  for l=1,4 do
+    fold[l]=fold[l]+(l<3 and .34 or hoof and .2 or 0)*k
+    wide[l]=wide[l]+(l<3 and .34 or .2)*m.R/m.leg4*k
+  end
+  local jx=hoof and .5 or .4
+  ahead[1],ahead[2]=ahead[1]+jx*k,ahead[2]+(jx+.05)*k
+  if hoof then ahead[3],ahead[4]=ahead[3]-.12*k,ahead[4]-.04*k else ahead[3],ahead[4]=ahead[3]+.55*k,ahead[4]+.62*k end
+  q.neck=q.neck+(sleep*m.ln-(1-sleep)*.1)*k
+  q.face,q.long,q.sink=q.face+sleep*.12*k,q.long+.4*sleep*k,sleep*k
+  q.ear=max(q.ear,.4*sleep*k)
+  q.wag,q.limp=q.wag+(m.broom and .25 or .9)*k,k
+end
+function acts.lie(m,k) k=ease(k) rest(m,k,1) q.shut=k end
+function acts.sit(m,k,u)
+  k=ease(k)
+  -- As a short movement, the animal sits down, looks to both sides and stands up again.
+  if u<1 then
+    k=k*swell(u,.16,.86)
+    local a=k*sin(TAU*max(0,min(1,(u-.18)/.66)))
+    q.side,q.turn=q.side+.3*a,q.turn+.6*a
+  end
+  if m.hoof and not m.haunches then return rest(m,k,0) end
+  if m.up then
+    -- The hind legs point forward, and the front paws hang.
+    tip(m,-m.up*k,-1)
+    q.z=q.z+m.squat*k
+    q.neck,q.face=q.neck+.62*k,q.face+.06*k
+    ahead[1],ahead[2]=ahead[1]+1.25*k,ahead[2]+1.2*k
+    wide[1],wide[2]=wide[1]+.34*k,wide[2]+.34*k
+    lift(3,k,.42,-.3) lift(4,k,.46,-.26)
+    return
+  end
+  tip(m,-m.sit*k,1)
+  q.z=q.z+m.prop*k
+  q.neck,q.face=q.neck+m.sit*.55*k,q.face-.04*k
+  step(1,2,.42*k,.3*m.R/m.leg4*k)
+  fold[1],fold[2]=.3*k,.3*k
+  fold[3],fold[4]=-m.prop/m.upper*k,-m.prop/m.upper*k
+  -- The tail lies around the body.
+  q.wag,q.limp=.95*k,k
+end
+function acts.graze(m,k,u)
+  local a=k*swell(u,.2,.8)
+  tip(m,m.gp*a,-1)
+  q.long=q.long+(m.gl-1)*a
+  q.neck=q.neck+m.gn*a+.03*a*sin(u*TAU*5)
+  q.face=q.face+m.gf*a+.06*a*sin(u*TAU*9)
+  q.side=q.side+.2*a*sin(u*TAU*1.5)
+  q.jaw=max(0,.16*a*sin(u*TAU*9))
+  if m.hoof then ahead[3],ahead[4]=ahead[3]+.14*a,ahead[4]-.1*a else step(3,4,-.24*a,.06*a) end
+end
+function acts.sniff(m,k,u)
+  local a=k*swell(u,.22,.8)
+  tip(m,m.gp*a*.9,-1)
+  q.long=q.long+(m.gl-1)*a
+  q.neck=q.neck+(m.gn-.06)*a+.035*a*sin(u*TAU*8)
+  q.face=q.face+m.gf*a+.05*a*sin(u*TAU*12)
+  q.side=q.side+.34*a*sin(u*TAU*1.5)
+  q.ear=-.2*a
+  step(3,4,(m.hoof and -.1 or -.24)*a,.06*a)
+  q.tail=q.tail+.2*a
+end
+function acts.look(m,k,u)
+  local a=max(-1,min(1,1.7*sin(u*TAU)))*k
+  local b=k*swell(u,.2,.8)
+  q.side,q.turn=q.side+.5*a,q.turn+.5*a
+  q.neck,q.face=q.neck-.14*b,q.face-.05*b
+  q.ear=-.3*b
+end
+-- The coat shakes from the head to the tail.
+function acts.shake(m,k,u)
+  local s=u*TAU*6
+  local a,b,c=swell(min(1,u*1.9),.2,.6),swell(max(0,min(1,u*1.7-.25)),.25,.65),swell(max(0,min(1,u*1.7-.6)),.25,.7)
+  q.turn,q.tilt=q.turn+.3*a*sin(s)*k,q.tilt+.55*a*sin(s)*k
+  q.neck,q.face=q.neck+.18*k,q.face+.16*k
+  q.ear=.5*a*(1+sin(s*2))*k
+  q.y=q.y+.14*m.R*b*sin(s-1)*k
+  q.roll,q.yaw=q.roll+.2*b*sin(s-1)*k,q.yaw+.07*c*sin(s-1.8)*k
+  q.wag=q.wag+.8*c*sin(s-2.6)*k
+  q.z=q.z-m.leg4*.04*k
+  step(3,4,0,.08*k)
+end
+function acts.scratch(m,k,u)
+  local a=k*swell(u,.16,.86)
+  scrape(a,u*3.5)
+  tip(m,.05*a,-1)
+  q.x=q.x-m.L*.05*a
+  q.neck,q.face=q.neck+.38*a,q.face+.4*a
+  q.ear,q.tail=.6*a,q.tail+.3*a
+end
+function acts.stomp(m,k,u,w,h,f)
+  w,h,f=parts(u,w,h,f)
+  w,h,f=w*k,h*k,f*k
+  tip(m,-.5*w+.1*h+.05*f,-1)
+  q.x=q.x+m.L*(-.04*w+.06*h)
+  q.z=q.z-m.leg4*(.04*w+.14*h+.07*f)
+  q.neck,q.face=q.neck+.3*w+.18*h,q.face+.1*w+.2*h
+  q.ear,q.jaw=max(w,h),.4*w
+  local r=.45*m.short
+  lift(3,w,.4+r,-.34-.2*r) lift(4,w,.44+r,-.24-.2*r)
+  step(3,4,.12*h+.06*f)
+end
+-- A wide blow from the left to the right. A bear and a cat use a paw, a wolf its teeth, and the other ones the head.
+function acts.sweep(m,k,u,w,h,f)
+  w,h,f=parts(u,w,h,f)
+  w,h,f=w*k,h*k,f*k
+  q.ear,q.wag=max(w,h),q.wag-.6*w+.8*h
+  if m.strike=='paw' then
+    tip(m,-.5*w-.3*h-.04*f,-1)
+    q.x,q.z=q.x+m.L*(-.05*w+.18*h+.1*f),q.z-m.leg4*(.1*w+.08*h+.05*f)
+    q.yaw,q.roll=q.yaw+.36*w-.44*h-.2*f,q.roll+.14*w-.1*h
+    q.neck,q.face,q.side=q.neck+.3*w+.3*h+.08*f,q.face-.08*w+.08*h,q.side-.14*w+.2*h
+    q.jaw=max(w,.6*h)
+    lift(3,w,.26,.24,-.85) lift(3,h,1.02,-.34,.75) lift(3,.7*f,.6,-.75,.65)
+    step(1,2,.1*w-.04*h,.12*(w+h))
+    return
+  end
+  local bite=m.strike=='bite'
+  q.y=q.y+m.R*(.35*w-.5*h-.16*f)
+  q.z=q.z-m.leg4*(.14*w+.1*h+.04*f)
+  q.yaw=q.yaw+.36*w-.42*h-.14*f
+  q.side,q.turn=q.side+.75*w-.8*h-.3*f,q.turn+.3*w-.34*h
+  if bite then
+    q.x,q.long=q.x+m.L*(-.12*w+.2*h+.06*f),q.long+.2*h
+    q.neck,q.face,q.jaw=q.neck+.24*w+.36*h+.1*f,q.face+.08*w+.14*h,max(w,h*(1-h)*3.6)
+    lift(3,.8*h,.4,-.7,.1) lift(4,.8*h,.36,-.66,-.4)
+  else
+    -- The low head points the horns at the foe.
+    q.neck,q.face,q.tilt=q.neck+min(.7,m.gn*.7)*(w+h)+.14*f,q.face+.62*w+.66*h+.16*f,q.tilt+.16*w-.2*h
+  end
+  step(1,2,0,.1*(w+h)) step(3,4,.04*(w+h),.14*(w+h))
+end
+function acts.breath(m,k,u,w,h,f)
+  w,h,f=parts(u,w,h,f)
+  local a=k*max(h,min(1,f*2.4))
+  w=w*k
+  tip(m,-.1*w+.07*a,-1)
+  q.x=q.x+m.L*(-.1*w+.08*a)
+  q.z=q.z-m.leg4*(.02*w+.12*a)
+  q.neck,q.long=q.neck-.4*w+.26*a,q.long+.14*a
+  q.face=q.face-.25*w+.05*a+.03*sin(u*TAU*16)*a
+  q.jaw,q.ear=max(.2*w,a),max(w,a)
+  step(3,4,.12*a,.12*a)
+end
+if jit then for _,t in ipairs{blows,heavy,acts} do for _,f in pairs(t) do jit.off(f) end end end
+
 local function moveBeast(s,p)
-  local m,o=s.m,s.o
-  local L,R,H,horse=m.L,m.R,m.H,m.horse
-  local t,gait,run,time=p.step,p.pace*(1-p.fall),min(2,p.run),p.time
-  local wind,hit,follow,fall=p.wind,p.hit,p.follow,p.fall
-  if m.hop then run=2 end
+  local m=s.m
+  local L,R,leg,hip=m.L,m.R,m.leg4,m.hip
+  local t,gait,run,time,fall=p.step,p.pace*(1-p.fall),min(2,p.run),p.time,p.fall
+  if m.jump then run=2 end
   local g=run<1 and 0 or 1
   local u=run-g
   -- The weight of each gait.
   local slow,mid,fast=max(0,1-run),1-abs(run-1),max(0,run-1)
   local breath=sin(TAU*time)*(1-gait)*(1-fall)
-  local leg=m.z-m.foot
-  if fall>0 then joint(ROOT,ROOT,0,m.z*.55*fall,R*.95*fall,0,0,pi*.48*fall) end
+  if used then clear() end
   -- A walk and a trot rise twice in each stride. A gallop rises once, when no foot touches the ground.
   local wave=TAU*t
-  local bob=leg*gait*(slow*(-.035-.012*cos(2*wave-1))+mid*(-.05-.035*cos(2*wave-2.6))+fast*(-.07+.075*cos(wave-5.4)))
+  q.z=leg*gait*(slow*(-.035-.012*cos(2*wave-1))+mid*(-.05-.035*cos(2*wave-2.6))+fast*(-.07+.075*cos(wave-5.4)))
   local pitch=gait*(slow*.012*sin(2*wave)+mid*.015*sin(2*wave+1)+fast*.135*sin(wave-1.1))
   -- The back of a runner bends: the hind legs reach under the body while the body flies.
-  local arch=gait*fast*cos(wave-5.6)
-  local lung=-2*wind+4*hit+follow
-  local z=m.z+bob+.18*breath-.6*wind-.5*hit
-  pitch=pitch-.1*wind+.09*hit
-  joint(TRUNK,ROOT,lung*.4,0,z,gait*slow*.03*sin(wave),pitch,gait*slow*.035*sin(wave+.6))
-  joint(RUMP,TRUNK,-L*.6+arch*.7,0,-abs(arch)*.35,0,-arch*.12,0)
-  joint(FRONT,TRUNK,L*.55-arch*.3,0,.12*breath,0,arch*.1,0)
+  q.curl=gait*fast*cos(wave-5.6)
   -- The neck balances the front legs.
-  local nod=gait*(slow*.085*sin(2*wave+2.6)+mid*.02*sin(2*wave)-fast*.12*sin(wave-1.5))-.13*wind+.24*hit+.08*follow
-  if horse then nod=nod+gait*(.05*mid+.2*fast) end
-  nod=nod+.015*breath+.35*fall
-  joint(NECK,TRUNK,L*.7+lung*.35-arch*.4,0,(o.hump or 0)+R*.3,0,nod,0)
-  joint(SKULL,NECK,o.neck or 4,0,(o.neckz or 3)+.12*breath,0,-nod*.7-pitch*.6+.18*hit-gait*fast*(horse and .12 or .05),0)
+  local nod=gait*(slow*.085*sin(2*wave+2.6)+mid*.02*sin(2*wave)-fast*.12*sin(wave-1.5))
+  if m.hair then nod=nod+gait*(.05*mid+.2*fast) end
+  q.pitch,q.neck,q.face=pitch,nod,.3*nod+.4*pitch
+  local w,h,f,k=p.wind,p.hit,p.follow,p.k
+  local act=p.act and acts[p.act]
+  used=act~=nil or w+h+f>0 or p.turn~=0 or fall>0
+  if act then
+    act(m,k,p.u,w,h,f,p.hop or 0,gait)
+    -- The rest after a big blow is the chance of the hero, so the animal shows it.
+    if f>0 and (p.at or 1)<.64 and hard[p.act] then pant(m,k*(1-gait)*min(ease((1-h-f)*6),ease(f*8)),p.u) end
+    -- A long warning is not still. The weight goes from side to side above the paws, the sides heave and the tail moves.
+    if w>0 and act~=acts.charge then
+      local a,v=w*k*(1-(p.hop or 0)),p.u*TAU*5
+      local s=sin(v)*a
+      q.y,q.roll,q.side,q.heave=q.y+.16*R*s,q.roll-.03*s,q.side+.07*s,s
+      q.neck,q.wag=q.neck+.05*sin(v-1)*a,q.wag+.35*sin(v-1.5)*a
+    end
+  elseif w+h+f>0 then blows[m.strike](m,w,h,f) end
+  -- A turn on the spot. The feet move along a circle around the middle of the body.
+  local turn=p.turn or 0
+  local on,round=1,0
+  if turn~=0 then
+    -- turn is above 0 to the right. round is above 0 to the left, like each yaw.
+    on,round=cos(turn),-sin(turn)
+    q.side,q.turn=q.side+.3*round,q.turn+.15*round
+    q.wag=q.wag-.3*round
+  end
+  if fall>0 then
+    -- The legs give way, and then the body falls on its side.
+    q.z,q.jaw,q.tilt=q.z-m.room*.62*sin(pi*fall),max(q.jaw,.3*fall),q.tilt-m.horns*fall
+    -- The neck lies in line with the back, and the head sinks to the ground.
+    local sag=m.sag*fall*fall
+    q.neck,q.face,q.side,q.turn=q.neck+m.flat*fall,q.face+.12*fall,q.side-sag,q.turn+sag
+    joint(ROOT,ROOT,0,m.z*.55*fall,m.flank*fall,0,0,pi*.48*fall*fall)
+  end
+  if m.jump and gait>0 then
+    -- A rabbit flies twice in one stride: after the push of the hind legs and after the push of the front legs.
+    local v=t<.5 and (t-.2)/.22 or (t-.74)/.26
+    if v>0 and v<1 then joint(ROOT,ROOT,0,0,leg*gait*(t<.5 and 3.4 or 1.4)*v*(1-v),0,0,0) end
+  end
+  local P,Y,curl=q.pitch,q.yaw,q.curl
+  local cp,sp,cy,sy=cos(P),sin(P),cos(Y),sin(Y)
+  local x,y,z=q.x,q.y,m.z+.18*breath+q.z
+  -- The chest and the croup stay above the ground.
+  if fall==0 then z=max(z,m.breast*cp+L*.55*sp,m.croup*cp-L*.6*sp) end
+  joint(TRUNK,ROOT,x,y,z,Y+gait*slow*.03*sin(wave),P,q.roll+gait*slow*.035*sin(wave+.6))
+  joint(RUMP,TRUNK,-L*.6+curl*.7,0,-abs(curl)*.35,-.12*round,-curl*.12,0)
+  joint(FRONT,TRUNK,L*.55-curl*.3,0,.12*breath,.12*round,curl*.1,0)
+  local bend4=P+q.neck+.015*breath
+  local base=m.hump*(1-q.sink)+R*.3
+  joint(NECK,TRUNK,L*.7-curl*.4+q.sink*m.hump*.6,0,base,q.side,q.neck+.015*breath,0)
+  -- The head and the open jaw stay above the ground.
+  local hr,ca,sa=m.hr,cos(bend4),sin(bend4)
+  local sx,sz=m.nx*q.long,m.nz*q.long+.12*breath
+  local low=z-L*.7*sp+base*cp-sx*sa+sz*ca
+  low=min(low-hr,low-m.nose*sin(q.face)+m.drop*cos(q.face)-hr*.1)-.2
+  if q.jaw>.1 then low=min(low,z-L*.7*sp+base*cp-sx*sa+sz*ca-m.chin*sin(q.face+.3+m.gape*q.jaw)-hr*.7) end
+  if low<0 and fall==0 then sx,sz=sx+low*sa,sz-low*ca end
+  joint(SKULL,NECK,sx,0,sz,q.turn,q.face-bend4,q.tilt)
+  spot(EYES,SKULL,0,0,0)
+  -- The chest of a sleeper rises and falls once in 5 seconds.
+  if q.shut>.5 then Z[EYES],Z[FRONT]=0,1+.08*q.shut*sin(pi*time) end
+  if q.heave~=0 then Z[FRONT],Z[TRUNK]=1+.05*q.heave,1+.06*q.heave end
+  joint(JAW,SKULL,hr*.35,0,-hr*(.26+.16*q.jaw),0,m.gape*max(0,q.jaw),0)
+  local e=m.ear
+  for i=0,1 do
+    local d=1-2*i
+    joint(EAR+i,SKULL,e[1]*hr,d*e[2]*hr,e[3]*hr,d*.2,e[5]-.85*q.ear,-d*(e[4]+.25*max(0,q.ear))*(1-fall))
+  end
   -- Legs.
-  local cp,sp=cos(pitch),sin(pitch)
   local a,b=paws[g],paws[min(2,g+1)]
   local ba,bb=beats[g],beats[min(2,g+1)]
+  local duty=slow*.62+mid*.42+fast*.2
+  local calm=1-min(1,w+h)
+  local far=hip/m.tread
+  local near4=m.side/hip*far
   for l=0,3 do
+    local n=l+1
     local i,d=l<2 and -1 or 1,l%2==0 and 1 or -1
-    local beat=ba[l+1]+(bb[l+1]-ba[l+1])*u
-    if m.hop then beat=l<2 and 0 or l==2 and .42 or .48 end
+    local beat=ba[n]+(bb[n]-ba[n])*u
+    if m.jump then beat=l<2 and 0 or l==2 and .42 or .48 end
     local v=t-beat
-    local x=(curve(a.x,v)+(curve(b.x,v)-curve(a.x,v))*u)*leg*gait
-    local h=max(0,curve(a.z,v)+(curve(b.z,v)-curve(a.z,v))*u)*leg*gait
+    local sx,sh=0,0
+    if gait>0 then
+      sx,sh=curve(a.x,v),curve(a.z,v)
+      if u>0 then sx,sh=sx+(curve(b.x,v)-sx)*u,sh+(curve(b.z,v)-sh)*u end
+      sx,sh=sx*leg*gait,max(0,sh)*leg*gait
+    end
+    -- The hip in the world.
+    local lx,ly=(i*hip+(i<0 and curl*1.6 or -curl*.7))*cp,d*R*.62
+    local hx,hy,hz=x+lx*cy-ly*sy,y+lx*sy+ly*cy,z-lx/cp*sp+ly*sin(q.roll)
     -- Stand with the feet a little apart.
-    local rest=(i*d*.12*(1-wind-hit)+(i<0 and -.04 or .02))*leg*(1-gait)
-    local hx,hy=i*L*.68+(i<0 and arch*1.6 or -arch*.7),d*R*.62
-    local hz=z-hx*sp
-    hx=hx*cp+lung*.4
-    x,h=i*L*.68+rest+x+lung*.12,m.foot+h
-    if fall>0 then x,h=x+i*2.2*fall,h+(d>0 and 1.8 or .4)*fall end
-    local kx,kz
+    local gx=i*hip+(i*d*.12*calm+(i<0 and -.04 or .02))*leg*(1-gait)+sx*(on-d*round*near4)+ahead[n]*leg
+    local gy=d*m.side+sx*round*i*far+d*wide[n]*leg
+    local gz=m.foot+sh+high[n]*leg
+    -- The legs of a dead animal lie apart on the ground.
+    if fall>0 then gx,gy,gz=gx+(i<0 and -.54+.12*d or .3-.2*d)*leg*fall,d>0 and gy or gy*(1-.4*fall),gz+(d>0 and .24 or .1)*leg*fall end
+    local o=free[n]
+    if o>0 then
+      o=min(1,o)
+      gx,gy,gz=gx*(1-o)+hx*o+fx[n]*leg,gy*(1-o)+hy*o+d*fy[n]*-leg,max(m.foot,gz*(1-o)+hz*o+fz[n]*leg)
+    end
+    local U=(l<2 and m.thigh or m.upper)*(1-fold[n])
     -- A front leg folds its wrist forward. A hind leg folds its heel back.
-    kx,kz,x,h=bend(hx,hz,x,h,m.upper,m.lower,i<0 and -1 or 1)
-    joint(UPPER+l,ROOT,hx,hy,hz,0,atan2(hx-kx,hz-kz),0)
-    joint(LOWER+l,ROOT,kx,d*R*.68,kz,0,atan2(kx-x,kz-h),0)
+    local kx,kz
+    kx,kz,gx,gz=bend(hx,hz,gx,gz,U,m.lower,i)
+    kz=max(kz,m.lr)
+    -- The knee of a folded hind leg points forward.
+    local upper=atan2(hx-kx,hz-kz)
+    if l<2 and fold[n]>0 then upper=upper+(.2-m.knee-upper)*min(1,fold[n]*3) end
+    joint(UPPER+l,ROOT,hx,hy,hz,Y,upper,0)
+    joint(LOWER+l,ROOT,kx,hy*.4+gy*.6,kz,0,atan2(kx-gx,kz-gz),0)
     -- The hoof trails while the leg swings, and turns forward again before it lands.
-    local duty=slow*.62+mid*.42+fast*.2
     v=v-floor(v)
     local e=max(0,(v-duty)/(1-duty))
-    joint(PAW+l,ROOT,x,d*R*.7,h,0,gait*min(1,(h-m.foot)/(leg*.16))*(1-e*e)*(horse and 1.35 or .8),0)
+    local toes=gait*min(1,sh/(leg*.16))*(1-e*e)*(m.hoof and 1.35 or .8)+o*atan2(kx-gx,kz-gz)*.85
+    -- The toes stay above the ground.
+    joint(PAW+l,ROOT,gx,gy,gz,0,min(toes,(gz-m.foot)/m.toe),0)
   end
-  -- Mane and tail follow the air.
-  if horse then
+  -- The mane hangs down from a bent neck and flows in a run.
+  if m.hair then
     local flow=gait*(.12*slow+.4*mid+fast)
-    local w1,w2=sin(2*wave)*flow*.5+sin(TAU*time)*.2,sin(wave*2-1.6)*flow+sin(TAU*time-1.2)*.5
-    spot(MANE,NECK,-1.7*flow,.8*flow+w1*.5,2.1*flow+w1)
-    spot(BRUSH,RUMP,-L*.6-1.6-3.4*flow,gait*slow*sin(wave)*1.3+w1,-4.6+4.4*flow+w1*.8)
-    spot(BRUSH+1,RUMP,-L*.6-3-9*flow,gait*slow*sin(wave-.7)*1.9+w2*.9,-10.2+8.6*flow+w2*1.4)
-  else
-    local w1,w2=sin(wave)*gait*1.5+sin(TAU*time)*.4,sin(wave-.8)*gait*2.2+sin(TAU*time-1)*.9
-    local lift=gait*fast
-    if o.tail=='bush' then
-      spot(BRUSH,RUMP,-L*.4-4,w1,(o.rump or 0)-2+3*lift)
-      spot(BRUSH+1,RUMP,-L*.4-8,w2,(o.rump or 0)-3.5+5*lift+w1*.3)
-    else
-      spot(BRUSH,RUMP,-L*.4-6,w1*1.3,(o.rump or 0)-2+2*lift)
-      spot(BRUSH+1,RUMP,-L*.4-11,-w2,(o.rump or 0)-3+3.5*lift)
+    local w1=sin(2*wave)*flow*.5+sin(TAU*time)*.2
+    local hang=max(-1,min(1.3,bend4))
+    spot(MANE,NECK,3.4*sin(hang)-1.7*flow,w1*.4,3.4*(1-cos(hang))+2*flow+w1)
+    if s.o.flame then local mane=TAU*time*3 spot(MANE,NECK,-1.2-1.4*flow+sin(mane)*.6,sin(mane*.7)*.5,3.6+cos(mane*1.3)*.8) end
+  end
+  -- The tail hangs from the croup and stays above the ground.
+  local n=m.links
+  if n then
+    local flow=gait*(.12*slow+.4*mid+fast)
+    local bx,bz=-L*.6+curl*.7+m.tx,m.tz-abs(curl)*.35
+    local tx,tz=x+(bx*cp+bz*sp)*cy,z-bx*sp+bz*cp
+    local ty=y+(bx*cp+bz*sp)*sy
+    local down=min(1.6,m.droop-.6*P-q.tail-flow*.85)
+    for i=0,n-1 do
+      local a=down+i*m.curl*(1-.7*flow)*(1-q.limp)+gait*.12*sin(2*wave-i*.9)+.05*sin(TAU*time-i)
+      local g=Y+(q.wag+gait*slow*.22*sin(wave-i*.7)+.12*sin(TAU*time*.5-i*.8)*(1-gait))*(1+i*.35)
+      -- A tail on the ground keeps its length.
+      local fallen=max(m.tr,tz-m.link*sin(a))
+      local r=sqrt(max(0,m.link*m.link-(tz-fallen)*(tz-fallen)))
+      tx,ty,tz=tx-r*cos(g),ty-r*sin(g),fallen
+      spot(BRUSH+i,ROOT,tx,ty,tz)
     end
   end
-  if o.flame then spot(MANE,NECK,sin(TAU*time*3)*.7-gait*run,sin(TAU*time*2)*.6,cos(TAU*time*4)*.8) end
+  if s.o.moves then s.o.moves(s,p,q) end
 end
-M.beast={build=buildBeast,move=moveBeast}
+-- nodes tells the options more and moves where a part of the body is. A leg adds its number from 0 to 3.
+M.beast={build=buildBeast,move=moveBeast,acts=names,nodes={trunk=TRUNK,rump=RUMP,front=FRONT,neck=NECK,skull=SKULL,jaw=JAW,upper=UPPER,lower=LOWER,paw=PAW,tail=BRUSH}}
+end
 
 -- Creatures without a common skeleton ------------------------------------------------
 local BODY=1
@@ -4330,6 +5117,18 @@ end
 -- A look holds the recorded shapes of one figure. A rider also holds the shapes of the mount.
 -- The options of a mount can name its body plan in the field model. The plan of a beast is the normal one.
 local mounts=setmetatable({},{__mode='k'})
+-- The small movements of a rider at rest: his own ones, and those that only the mount knows. Each one is in the list one time.
+-- A mount does not sit down below its rider.
+local function mounted(s,m,plan)
+  local l,seen={},{sit=true}
+  for i,list in ipairs{s.m.idle or {},m.idle or plan.idle or {}} do
+    for _,q in ipairs(list) do
+      local n=s.acts[q[1]]
+      if n and not seen[q[1]] and (i==1 or n>s.acts.own) then l[#l+1]=q seen[q[1]]=true end
+    end
+  end
+  return l[1] and l
+end
 function M.look(kind,o)
   local s=Rig.record(M[kind],o)
   local mount=o.mount
@@ -4348,7 +5147,8 @@ function M.look(kind,o)
   s.body,s.four,s.trot=body,m.H~=nil or m.four,m.trot
   s.flap=m.flap or 1.7/math.sqrt(s.size)
   -- tread is the way from the middle of an animal to its feet. anger tells that the plan has a pose for a figure with a foe.
-  s.tread,s.anger=m.tread and m.tread*s.size,m.anger
+  -- jump tells that an animal hops when it turns. An animal without a rider makes its small movements often.
+  s.tread,s.anger,s.jump,s.often=m.tread and m.tread*s.size,m.anger,m.jump,m.often and not mount
   -- What motion.lua asks: the steps of the look, its first step, the feet of a turn, the bend of a long body, and wings that never rest.
   s.stride,s.first,s.turn,s.bend,s.floats,s.soar=m.stride,m.first,m.turn,m.bend,m.floats,m.soar
   s.acts=movements(kind,mount and body)
@@ -4357,6 +5157,7 @@ function M.look(kind,o)
   s.held,s.joins=tonumber(m.held) or M[kind].held,M[kind].joins
   s.shapes=s.count+(s.mount and s.mount.count or 0)
   s.falls=not mount and m.falls or nil       -- The seconds of a long fall. A rider has the normal one.
+  if mount then s.idle=mounted(s,m,M[body]) or nil end
   return s
 end
 -- The same figure in another size, such as a champion. Both share the recorded shapes, so this costs no time.

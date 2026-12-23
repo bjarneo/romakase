@@ -37,28 +37,28 @@ add('wraith','ghost',{c=0x8aa8c8,hood=0x6a84a8,eye=0x8ff7ff})
 add('lich','human',{skin=0xe8dcc0,shirt=0x4a2a6a,robe=0x3c2058,bones=false,sockets=true,eye=0x5affa0,thin=true,helm='crown',helmc=0xd0a030,weapon='staff',metal=0x5affa0,cast=true,cloak=0x2a1440,k=1.08},52,56)
 -- Beasts of the wild.
 add('hen','bird',{c=0xe8ddc8,wing=0xd4c4a4,tip=0xa88a64,fan=0xc8b088,comb=0xe04a3a,neck=3.6,tent=true,tail=4.6,arm=4,hand=5.4,k=.85},28,28)
-add('rabbit','beast',{c=0xb89a78,belly=0xe8dcc8,len=3.2,girth=2.2,leg=2.4,lr=.9,head=1.9,snout=1.2,neck=1.6,neckz=1.4,ears='long',tail='tuft',hind=1.15},28,28)
-add('sheep','beast',{c=0xe8e2d2,wool=0xf4efe2,len=7,girth=4,leg=5.4,lr=1.1,legs=0x4a4048,head=2.5,face=0x4a4048,snout=1.6,neck=2,neckz=1.4,ears='flop'},40,36)
-add('ram','beast',{c=0xd2c6b0,wool=0xdcd2be,len=7.6,girth=4.2,leg=5.6,lr=1.2,legs=0x6a5848,head=2.8,face=0x6a5848,neck=2.4,neckz=1.8,horn='ram',ears='flop'},44,40)
-add('ox','beast',{c=0x7a4e34,belly=0x9a6a4a,len=9.5,girth=5.2,leg=7,lr=1.8,sock=0xd8c8b0,head=3.4,snout=1.5,muzzle=0xd8b8a0,neck=2.6,neckz=1.2,horn='bull',ears='flop',tail='thin',hump=.8},52,46)
-add('deer','beast',{c=0xb4804a,belly=0xe0c49a,len=7.4,girth=3.1,leg=9,lr=1,head=2.3,snout=1.9,neck=3,neckz=6,nr=1.7,tail='tuft',ears='flop'},48,48)
-add('stag','beast',{c=0xa06a3a,belly=0xd8b888,len=8,girth=3.4,leg=9.6,lr=1.1,head=2.5,snout=1.9,neck=3.2,neckz=6.4,nr=2,tail='tuft',horn='antler',ears='flop'},54,58)
-local horse={c=0x955834,belly=0x76452c,len=10.8,girth=4.2,leg=13.4,lr=1.16,sock=0xe0d0b8,head=2.9,snout=2.1,neck=4.4,neckz=7.4,nr=2.3,crest=0x33221c,mane2=0x33221c,tail='hair',k=1.29}
-local saddled={saddle=0x7b4127}
+add('rabbit','beast',{kind='hare',c=0xb89a78,belly=0xe8dcc8,len=3.2,girth=2.2,leg=2.4,lr=.9,head=1.9,snout=1.2,neck=1.6,neckz=1.4,hind=1.15,inner=0xd89a90},28,28)
+add('sheep','beast',{kind='sheep',c=0xe8e2d2,wool=0xf4efe2,len=7,girth=4,leg=5.4,lr=1.1,legs=0x4a4048,head=2.5,face=0x4a4048,snout=1.6,neck=2,neckz=1.4,earc=0x5a4e56,tailc=0xe8e2d2},40,36)
+add('ram','beast',{kind='sheep',c=0xd2c6b0,wool=0xdcd2be,len=7.6,girth=4.2,leg=5.6,lr=1.2,legs=0x6a5848,head=2.8,face=0x6a5848,neck=2.4,neckz=1.8,horn='ram',hornc=0xd2bd92,earc=0x7a6856,tailc=0xd2c6b0},44,40)
+add('ox','beast',{kind='ox',c=0x7a4e34,back=0x5c3828,belly=0x9a6a4a,len=9.5,girth=5.2,leg=7,lr=1.7,sock=0xd8c8b0,head=3.4,snout=1.5,muzzle=0xd8b8a0,neck=2.8,neckz=1,horn='bull',hump=1.1,crest=0x3a2420},52,46)
+add('deer','beast',{kind='deer',c=0xb4804a,belly=0xe0c49a,len=7.4,girth=3.1,leg=9,lr=.95,head=2.3,snout=1.9,neck=3,neckz=6,nr=1.6,muzzle=0xd2a878,bib=0xc89a66,patch=0xf0e0c0,back=0x946438},48,48)
+add('stag','beast',{kind='deer',c=0xa06a3a,belly=0xd8b888,len=8,girth=3.4,leg=9.6,lr=1.05,head=2.5,snout=1.9,neck=3.2,neckz=6.4,nr=1.9,horn='antler',hornc=0xeadfc6,muzzle=0xc09468,patch=0xe6cfa4,back=0x7c4e2c,mane=0x7a4c2c,ruff=0x623c24,ruff2=0x4c2e1c,ruffk=1.15},54,58)
+local horse={kind='horse',c=0x955834,belly=0x76452c,len=10.8,girth=4.2,leg=13.4,lr=1.16,sock=0xe0d0b8,head=2.9,snout=2.1,neck=4.4,neckz=7.4,nr=2.3,crest=0x33221c,crest2=0x4a3226,bridge=0xe0d0b8,k=1.29}
+local saddled={saddle=0x60321f,pack=0x5e3826,flap=0x8a5a38,reins=0x2c1a18}
 for k,v in pairs(horse) do saddled[k]=v end
-local dire={c=0x7d86a0,belly=0xc8cede,len=10,girth=4,leg=8.4,lr=1.4,head=3.4,snout=2,neck=4,neckz=3.4,tail='bush',crest=0x5a627c,eye=0xffc93c,front=1.18,hind=.86,k=1.08}
-local boar={c=0x6a4a40,belly=0x8a6656,len=9.4,girth=5,leg=6,lr=1.5,head=3.7,snout=1.8,muzzle=0xb08474,neck=2.6,neckz=-.4,hump=1.6,crest=0x2f2230,tusk=true,tail='thin',k=1.08}
-local mare={c=0x2c2238,belly=0x2c2238,len=10.4,girth=4,leg=10.4,lr=1.4,sock=0xff7a2a,head=3,snout=2.1,neck=4.4,neckz=7.6,nr=2.3,crest=0xff5a2a,mane2=0xff7a2a,tail='hair',eye=0xff5a2a,flame=true}
+local dire={kind='wolf',c=0x6d7690,belly=0xb8bed0,len=10,girth=4,leg=8.4,lr=1.35,head=3.5,snout=2,neck=4,neckz=3.4,crest=0x2e3044,back=0x343850,bridge=0x484e66,muzzle=0xb0b6c8,cheek=0xa4abc0,sock=0x9aa2b8,ruff=0x868fa8,ruff2=0x343850,ruffk=1.2,bib=0xb8bed0,fur=1,ridge=2.6,eye=0xffc93c,front=1.14,hind=.9,k=1.08}
+local boar={kind='boar',c=0x5e4238,belly=0x7a5a4c,len=9.4,girth=5,leg=6,lr=1.5,legs=0x44302c,head=3.7,snout=1.8,muzzle=0x86645a,disc=0xc09080,neck=2.6,neckz=-.4,hump=1.6,crest=0x2a1e28,ridge=3.4,fur=.6,tusk=1.35,eye=0xff8a3a,k=1.08}
+local mare={kind='horse',c=0x2c2238,belly=0x241c30,len=10.4,girth=4,leg=10.4,lr=1.3,sock=0x1c1626,head=3,snout=2.1,neck=4.4,neckz=7.6,nr=2.2,crest=0xff5a2a,mane2=0xff7a2a,nose=0x1c1626,eye=0xff5a2a,flame=true,idle={{'scratch',1.6},{'look',2.6},{'shake',1.1},{'sniff',2.6}}}
 C.mounts={horse=saddled,wolf=dire,boar=boar,nightmare=mare}
 add('saddled','beast',saddled,56,56)
 add('horse','beast',horse,56,56) add('dire_wolf','beast',dire,56,48) add('war_boar','beast',boar,52,46) add('nightmare','beast',mare,58,60)
-add('wolf','beast',{c=0x828293,belly=0xd6cebe,len=9,girth=3.65,leg=7.7,lr=1.2,head=3.15,snout=2,neck=3.9,neckz=2.8,tail='bush',crest=0x544d5a,muzzle=0xc8bdae,sock=0xbcb2a5,eye=0xffc93c},52,42)
-add('frost_wolf','beast',{c=0xd4e0f0,belly=0xf4f8ff,len=8.6,girth=3.4,leg=7,lr=1.2,head=3,snout=2,neck=3.4,neckz=2.6,tail='bush',crest=0xa8bcd8,eye=0x4ac8ff},50,42)
-add('boar','beast',{c=0x7a5644,belly=0x9a7460,len=7.6,girth=4.2,leg=4.6,lr=1.2,head=3.2,snout=1.8,muzzle=0xb8907c,neck=2.2,neckz=-.4,hump=1.2,crest=0x3f2e30,tusk=true,tail='thin'},44,36)
-add('bear','beast',{c=0x6e4a30,belly=0x8a6244,len=9.4,girth=5.6,leg=6.4,lr=2.1,head=4,snout=1.6,muzzle=0xb48a62,neck=3,neckz=1.6,hump=1.4,ears='round',k=1.08},56,50)
-add('white_bear','beast',{c=0xe8ecf2,belly=0xffffff,len=10,girth=5.8,leg=6.8,lr=2.2,head=4,snout=1.7,muzzle=0xd0d4e0,neck=3.4,neckz=1.6,hump=1.2,ears='round',k=1.16},60,54)
-add('rat','beast',{c=0x7a6a66,belly=0xa89488,len=6,girth=3,leg=2.8,lr=.9,head=2.4,snout=2,neck=2.4,neckz=.4,nose=0xe88a8a,ears='round',tail='thin',tailc=0xc88a84},44,32)
-add('panther','beast',{c=0x3a3450,belly=0x4e4668,len=8.6,girth=3,leg=6.4,lr=1.2,head=2.7,snout=1.4,neck=3,neckz=2,ears='round',tail='thin',eye=0x8aff6a},50,40)
+add('wolf','beast',{kind='wolf',c=0x868796,belly=0xd6cebe,len=9,girth=3.65,leg=7.7,lr=1.15,head=3.15,snout=2,neck=3.9,neckz=2.8,crest=0x443e4a,back=0x544d5a,bridge=0x6e6a76,muzzle=0xd0c6b6,cheek=0xd2c9ba,sock=0xc2b8aa,ruff=0x9c9ba6,ruff2=0x544d5a,bib=0xd6cebe,fur=.8,eye=0xffc93c},52,42)
+add('frost_wolf','beast',{kind='wolf',c=0xd4e0f0,belly=0xf4f8ff,len=8.6,girth=3.4,leg=7,lr=1.15,head=3,snout=2,neck=3.4,neckz=2.6,crest=0x86a8d0,back=0x9cb8da,bridge=0xa8c0de,muzzle=0xf0f5fc,cheek=0xf0f5fc,ruff=0xeaf1fb,ruff2=0x9cb8da,bib=0xf4f8ff,fur=.85,ridge=1.7,ridge2=0xb8e6ff,inner=0x7a92b8,eye=0x2ab0ff},50,42)
+add('boar','beast',{kind='boar',c=0x7a5644,belly=0x9a7460,len=7.6,girth=4.2,leg=4.6,lr=1.2,legs=0x553a30,head=3.2,snout=1.8,muzzle=0x9c7564,disc=0xcc9c88,neck=2.2,neckz=-.4,hump=1.2,crest=0x3a2a2c,ridge=2.4,fur=.55,tusk=true},44,36)
+add('bear','beast',{kind='bear',c=0x6e4a30,belly=0x5c3d28,len=9.4,girth=5.5,leg=6.4,lr=2.15,legs=0x5e3f2a,sock=0x553826,head=4,snout=1.6,muzzle=0xb48a62,cheek=0x7a5438,humpc=0x7e5838,neck=3.2,neckz=1.2,hump=2.6,rump=-.5,front=1.04,hind=.95,inner=0x4a2f24,k=1.08},56,50)
+add('white_bear','beast',{kind='bear',c=0xe4e6ea,belly=0xf4f4f2,len=10,girth=5.7,leg=7,lr=2.2,head=3.7,snout=1.85,muzzle=0xf2f0ea,neck=5,neckz=1.7,nr=3.1,hump=.5,ear=.86,inner=0x8a8694,claws=0x4a4450,k=1.16},60,54)
+add('rat','beast',{kind='rat',c=0x7a6a66,belly=0xa89488,len=6,girth=3,leg=2.8,lr=.8,sock=0xc88a84,head=2.4,snout=2,neck=2.4,neckz=.4,nose=0xe88a8a,inner=0xd09a92,ear=1.15,tailc=0xc88a84},44,32)
+add('panther','beast',{kind='cat',c=0x3a3450,belly=0x4e4668,len=8.6,girth=3,leg=6.4,lr=1.15,head=2.7,snout=1.4,neck=3,neckz=2,back=0x2c2740,cheek=0x463f5e,inner=0x6a5a7c,eye=0x8aff6a},50,40)
 add('snake','serpent',{c=0x7a9a3a,band=0x3e5426,belly=0xc8cc8a,sign='diamonds',k=.8},44,36)
 add('sand_snake','serpent',{c=0xd8a85a,band=0x9a5a34,belly=0xf0dcae,hood=0x5a2c1c,k=.95},50,42)
 add('sea_serpent','serpent',{c=0x3a8a9a,band=0x2a6a84,belly=0xb8dcc0,fin=0x74d8c8,horn=0xe0d8b0,swim=true,rise=5,k=1.5},84,78)

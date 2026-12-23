@@ -513,7 +513,7 @@ function G.tread(m,far)
   local s=c.step or v.step
   if not s or c.fly or (m.air or 0)>0 or G.time<(m.treadT or 0) then return end
   -- A walk is quiet, and an animal that grazes makes no sound. The feet of the largest bodies fall slowly.
-  local run=far and 1 or min(1,a.run)
+  local run=far and 1 or a.spin and 0 or min(1,a.run)
   if c.side=='prey' and run<.5 then return end
   m.treadT=G.time+(far and .6 or size>3 and .1*size-.08 or .1)
   G.sound(s,m,size>2 and 1 or .5+.5*run,pitch(m,(Synth.specs[s] or none).size),4*size-1)
@@ -1640,7 +1640,7 @@ function G.updateMob(m,dt)
       m.ai=m.ai-dt
       if c.side=='prey' and not hero.sneak and not hero.shade and (c.id=='deer' or c.id=='stag' or c.id=='rabbit') and dist(m,hero)<4 then m.wx,m.wy,m.ai=m.x+(m.x-hero.x)*2,m.y+(m.y-hero.y)*2,1.2 m.run=true end
       if m.ai<=0 then
-        m.ai=1.5+rnd()*4 m.run=nil
+        m.ai=m.npc and 1.5+rnd()*4 or 8 m.run=nil
         local roam=m.npc and (m.npc.roam or 0) or 5
         if m.npc and m.npc.role=='adventurer' and rnd()<.12 then speak(m,pick(X.talk.adventurer)) end
         if roam>0 then local r=min(roam,7) m.wx,m.wy=m.x+rnd(-r,r),m.y+rnd(-r,r) if (m.wx-m.hx)^2+(m.wy-m.hy)^2>roam*roam then m.wx,m.wy=m.hx+rnd(-1,1),m.hy+rnd(-1,1) end
@@ -1651,7 +1651,12 @@ function G.updateMob(m,dt)
         local dx,dy=m.wx-m.x,m.wy-m.y
         -- An animal that grazes walks slowly.
         local speed=m.run and c.speed or min(c.speed*.42,c.side=='prey' and 1.1 or 9)
-        if dx*dx+dy*dy>.3 then if not walk(m,dx,dy,speed,dt) then m.wx=nil end else m.wx=nil end
+        local far=sqrt(dx*dx+dy*dy)
+        if far<.55 or not walk(m,dx,dy,speed,dt) or not (m.npc or m.run) and sqrt((m.wx-m.x)^2+(m.wy-m.y)^2)>far-.3*speed*dt then
+          m.wx=nil
+          -- A creature rests after a walk and in front of an obstacle, so that its small movements have time to show.
+          if not m.npc then m.ai=3+rnd()*6 end
+        end
       end
     end
   end

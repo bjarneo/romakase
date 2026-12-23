@@ -37,12 +37,17 @@ function R.view(angle,k)
   x0,y0,x1,y1=1e9,1e9,-1e9,-1e9
 end
 function R.bounds() return x0,y0,x1,y1 end
--- Move the root to a seat on another figure, and change the size. The rider keeps half of the pitch.
+-- Move the root to a seat on another figure, and change the size. The rider keeps half of a small pitch and a third of a steep one.
 function R.seat(n,x,y,z,k,hip)
   local m=N+n*12
-  local s=k/R.k
   local a,b,c=m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7],m[8]*x+m[9]*y+m[10]*z+m[11]
-  for i=0,8,4 do for j=i,i+2 do N[j]=(N[j]+m[j])*.5*s end end
+  local t=.15+.35*(N[2]*m[2]+N[6]*m[6]+N[10]*m[10])/(R.k*R.k)
+  for j=0,2 do
+    local u,v,w=N[j]+(m[j]-N[j])*t,N[j+4]+(m[j+4]-N[j+4])*t,N[j+8]+(m[j+8]-N[j+8])*t
+    -- An axis between two others is shorter, so give it its length back.
+    local s=k/max(1e-6,sqrt(u*u+v*v+w*w))
+    N[j],N[j+4],N[j+8]=u*s,v*s,w*s
+  end
   N[3],N[7],N[11]=a-N[2]*hip,b-N[6]*hip,c-N[10]*hip
   R.k=k
   ffi.copy(Z,whole,NODES*4)
