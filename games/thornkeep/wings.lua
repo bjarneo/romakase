@@ -135,6 +135,15 @@ local function vane(n,parent,x,y,z,dx,dy,dz,ux,uy,uz)
   end
 end
 local tx,ty,tz={},{},{}
+-- Return the way of a feather. g is its place in the fan, from 0 at the front edge to 2.2 at the body, and d is the side of the wing.
+-- A closed fan of feathers points back and down, and an open one goes from the front edge to the body.
+local function plume(g,d,wide,late,ahead,ct,st)
+  local fold=1-wide
+  local a,e=-.1-.24*g+ahead,.5-.95*g+late
+  local c=cos(a)*wide
+  local u,v,w=sin(a)*wide+(-.24-.11*g)*fold,(c*cos(e)+(.2-.16*g)*fold)*d,c*sin(e)+(-.96+.05*g)*fold
+  return u*ct-w*st,v,w*ct+u*st
+end
 -- Place the wing i, where 0 is the left one. wide is 0 for a closed wing and 1 for an open one.
 -- rise lifts the arm and late the fingers, in radians. ahead turns the wing forward, and cup bends the tips forward.
 -- With low, no part goes below the ground. tilt turns the whole wing so that its top goes back, because the camera looks from above.
@@ -162,20 +171,13 @@ function W.place(m,i,wide,rise,late,ahead,cup,low,tilt)
   spot(n+WRIST,at,x,y,z)
   if low then above(n+ELBOW,.8) above(n+WRIST,.8) end
   if m.feather then
-    -- A closed fan of feathers points back and down, and an open one goes from the front edge to the body.
-    local function way(g)
-      a,e=-.1-.24*g+ahead,.5-.95*g*fan+late
-      c=cos(a)*wide
-      u,v,w=sin(a)*wide+(-.24-.11*g)*fold,(c*cos(e)+(.2-.16*g)*fold)*d,c*sin(e)+(-.96+.05*g)*fold
-      return u*ct-w*st,v,w*ct+u*st
-    end
-    local fx,fy,fz=way(0)
-    local gx,gy,gz=way(2.2)
+    local fx,fy,fz=plume(0,d,wide,late,ahead,ct,st)
+    local gx,gy,gz=plume(2.2,d,wide,late,ahead,ct,st)
     -- A closed fan has all feathers in nearly the same way, so its flat side follows the back.
     gx,gy,gz=gx-fx,gy-fy-.3*d*fold,gz-fz
     for j=1,FEATHERS do
       local q=quills[j]
-      u,v,w=way(q[1])
+      u,v,w=plume(q[1],d,wide,late,ahead,ct,st)
       -- The root lies on the forearm or on the arm.
       local g=q[2]
       local rx,ry,rz

@@ -32,7 +32,8 @@ local own={
   'jaw','smile','brow','lid','ex','ey',      -- the face: the mouth, its corners, the brows, the lids and the direction of the eyes
   'ear','tail','lift','fist','palm',         -- the ears, the tail to the side and up, and the closed right and left hand
   'point','stow',                            -- a finger that points, and a weapon that hangs on the back
-  'puff','heave','rock','jar','earth','sink'}-- steam, a deep breath, what the hands hold, loose earth, and the way into the ground
+  'puff','heave','rock','jar','earth','sink', -- steam, a deep breath, what the hands hold, loose earth, and the way into the ground
+  'wing','flap','sail','stare','flare','pull','melt'}-- the pack greatfoes: wings, snakes, light, the string of a bow, and a body of water
 local W,names={},{}
 for _,list in ipairs{person,{'f0','f1','f2','f3','f4','f5','f6','f7','f8','f9'},own} do for _,q in ipairs(list) do names[#names+1]=q W[q]=#names end end
 local COUNT=#names+1
@@ -351,7 +352,8 @@ function P.models(M,kit)
       m.stride={27*m.leg*k,(27+33*m.fast)*m.leg*k,q.gait[1],q.gait[2],q.gait[3]}
       m.state=q.state
       q.draw(s,o,m)
-      m.tracks=prepare(m,q.base,q.moves(o))
+      -- base can be a function of the options, for a body with more than one stance.
+      m.tracks=prepare(m,type(q.base)=='function' and q.base(o) or q.base,q.moves(o))
     end
     function plan.move(s,p)
       local m=s.m
@@ -390,6 +392,8 @@ function P.models(M,kit)
     return plan
   end
   for _,name in ipairs{'sown','cyclops','minotaur','giant'} do require('more.southfolk_'..name)(M,B) end
+  -- A later pack takes these tools for bodies of its own. It adds its words to the list own.
+  P.kit=B
 end
 
 function P.cast(add)
