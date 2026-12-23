@@ -134,7 +134,8 @@ function A.scene(scene,draw)
     if ((m.stun or 0)>0 or (m.fear or 0)>0) and draw.visible(m) then
       -- The scene hides a person inside a closed building.
       local b=World.build[World.at(m.x,m.y)]
-      if b==0 or b==scene.inside then states(draw,m,R.sprites,G.time,G.target) end
+      -- The head of a wyrm can lie 3 tiles away from the place of the creature.
+      if b==0 or b==scene.inside then local q=G.wyrm and G.wyrm.head(m) or m states(draw,q,R.sprites,G.time,G.target==m and q) end
     end
   end
 end

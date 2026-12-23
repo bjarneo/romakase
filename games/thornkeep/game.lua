@@ -474,9 +474,10 @@ function G.populate(first)
   for i=#G.mobs,1,-1 do local m=G.mobs[i] if not m.pet and not m.escort and (m.x-hx)^2+(m.y-hy)^2>1800 then G.drop(m) table.remove(G.mobs,i) end end
 end
 
+-- Nobody can reach a creature with the field under, such as a wyrm below the ground.
 local function hostile(a,b)
   local s,t=a.side,b.side
-  if a.dead or b.dead then return false end
+  if a.dead or b.dead or b.under then return false end
   if t=='hero' then return hero.hp>0 and not hero.shade and (s=='foe' or s=='hunter' or a.angry) end
   if s=='foe' then return t=='ally' and not b.calm end
   if s=='hunter' then return t=='prey' or t=='ally' and not b.calm end
@@ -724,7 +725,7 @@ end
 -- Reduce damage by armour, apply elements and return the final value.
 function G.hurt(t,amount,source,o)
   o=o or {}
-  if t.dead or t.hp<=0 then return 0 end
+  if t.dead or t.hp<=0 or t.under and source then return 0 end
   local isHero=t==hero
   if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
   local blocked
@@ -832,12 +833,12 @@ end
 function G.weapon() return hero.gear.weapon or {id='fists'} end
 X.items.fists=X.items.fists or {id='fists',name='Fists',icon='i_leash',kind='none',value=0,weight=0,lo=3,hi=6,time=.8,reach=1.4,skill='hafted'}
 function G.reach() local d=X.items[G.weapon().id] return d.reach end
-local function threat(m) return hostile(m,hero) or m.angry==hero or (m.side=='foe' or m.side=='hunter') and not m.pet end
+local function threat(m) return not m.under and (hostile(m,hero) or m.angry==hero or (m.side=='foe' or m.side=='hunter') and not m.pet) end
 -- Choose the foe that fits the facing and the distance best. The range is the distance to the middle of a small creature.
 function G.aim(range,any)
   local best,t=1e9
   for _,m in ipairs(G.mobs) do
-    if not m.dead and not m.pet and not m.npc and (threat(m) or any and m.side~='ally') then
+    if not m.dead and not m.under and not m.pet and not m.npc and (threat(m) or any and m.side~='ally') then
       local dx,dy=m.x-hero.x,m.y-hero.y
       local d=sqrt(dx*dx+dy*dy)
       if gap(m,hero)<=range-.55 then

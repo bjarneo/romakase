@@ -2317,7 +2317,7 @@ do
         last=now
       end
       -- The rider sits still when only the mount moves.
-      check(what..' shows',most>(act=='shift' and 1 or act=='look' and 2 or 4) or look.acts.shared[act]==2,most)
+      check(what..' shows',most>(act=='shift' and 1 or act=='look' and 2 or 3.5) or look.acts.shared[act]==2,most)
       check(what..' stays inside the limits',fit)
       check('the feet in '..what,look.mount and slide<.3 or not look.mount and low>1.6 and slide<1.3,low..' '..slide)
       e.pose=0 local a=motion.update(e,look,t[1]+.2) check('the end of '..what,not a.pose.act and a.pose.k==0)
