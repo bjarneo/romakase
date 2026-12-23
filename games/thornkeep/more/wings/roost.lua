@@ -300,7 +300,7 @@ function P.caves()
   for i,d in ipairs(World.places.dungeons) do
     if d.ey<D.LAND and h.found and h.found[i] then
       local dx,dy=d.ex-h.x,d.ey-h.y
-      l[#l+1]={name=d.name,cost=floor((20+sqrt(dx*dx+dy*dy)*.4)/5+.5)*5,x=d.ex+.5,y=d.ey+3.5,why=P.closed(d.ex+.5,d.ey+3.5)}
+      l[#l+1]={name=d.name,cost=floor((20+sqrt(dx*dx+dy*dy)*.4)/5+.5)*5,x=d.ex+.5,y=d.ey+3.5,why=P.closed(d.ex+.5,d.ey+3.5) or World.block[World.at(d.ex,d.ey+3)]>=2 and 'There is only water around this place.' or nil}
     end
   end
   table.sort(l,function(a,b) return a.cost<b.cost end)

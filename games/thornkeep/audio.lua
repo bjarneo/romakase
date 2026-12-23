@@ -254,6 +254,8 @@ function M.warm(name)
 end
 function M.updateMusic(dt,G,busy)
   if not ask or M.music<=0 then return end
+  -- A pack can hold its breath: until G.hush, no new note starts.
+  if G and (G.hush or 0)>(G.time or 0) then return end
   local name,lord,last='town'
   if G and G.hero then
     local h=G.hero

@@ -12,6 +12,8 @@ local GOLD,GREEN,RED='ffda48','aade78','ff6a7a'
 R.DYE,R.POT,R.LOOK=15,20,100   -- The price of the work, of a pot from the shelf of the weaver, and of a new look.
 local function pick(t) return t[rnd(#t)] end
 local function say(s) return (s:gsub('{name}',G.hero.name)) end
+-- Tell if a shop has the page of the dyes. Shops of other packs have other pages.
+local function dyes(role) local s=X.shops[role] for _,k in ipairs(s and s.pages or {}) do if k=='Dye' then return true end end return false end
 
 -- What people see -----------------------------------------------------------------------
 -- The item that the piece in a slot looks like, or nil.
@@ -61,7 +63,7 @@ function R.game(a,g,kit)
   for tier,l in ipairs(finds) do for _,id in ipairs(l) do if X.items[id] then table.insert(G.pools[tier],id) end end end
   -- Half of the cloth in a shop has a colour already.
   G.on('stock',function(role,list)
-    if not X.shops[role].pages then return end
+    if not dyes(role) then return end
     for _,it in ipairs(list) do local d=X.items[it.id]
       if d.sewn and it.id~='circlet' and rnd()<.55 then local f=X.dyeing[rnd(#X.dyeing-1)] it.dye=f.shades[rnd(#f.shades)] end
     end
@@ -254,7 +256,7 @@ function R.deeds(m,kit)
   M=m
   kit.labels.weave='Weave'
   M.do_.weave=function() G.open('craft','weave') end
-  for _,p in ipairs(World.places.people) do if p.town and X.shops[p.role] and X.shops[p.role].pages then R.towns[p.town]=true end end
+  for _,p in ipairs(World.places.people) do if p.town and dyes(p.role) then R.towns[p.town]=true end end
   local jobs=M.jobs
   function M.jobs(t)
     local l=jobs(t)
@@ -324,7 +326,7 @@ function R.deeds(m,kit)
       end
     end
     local out=talk(f)
-    if shop and shop.pages then if role=='weaver' then G.speak(q,say(pick(W.again))) end return out end
+    if shop and dyes(role) then if role=='weaver' then G.speak(q,say(pick(W.again))) end return out end
     if role=='noble' then
       if R.fine(h) then
         G.speak(q,say(pick(W.fine)))

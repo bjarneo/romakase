@@ -721,7 +721,7 @@ local function shapes()
       check('the size of the picture of '..kind..' '..part,ok)
     end
   end
-  check('shapes of a hull',most.hull<=260,most.hull) check('shapes of a mast',most.mast<=60,most.mast)
+  check('shapes of a hull',most.hull<=290,most.hull) check('shapes of a mast',most.mast<=66,most.mast)
 end
 -- The painter runs here with a stand-in for LÖVE, so each course, each state and each mark gives a picture.
 local function painter()

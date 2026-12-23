@@ -90,10 +90,13 @@ local function view(s)
     brace=0,fill=.5,set=0,lee=1,changeT=0,wheel=0,masts={},things={},fires={},lamps={},guns={},fades={0,0,0},people={},crowd=0,spots={},hoops={n=0},
     trail=old and old.trail or {n=0,next=0,t=0,x={},y={},fx={},fy={},at={},k={}}}
   v.hull={look=look(kind,'hull',sail),pose={holes=0},cell=old and old.hull.cell}
-  for i=1,style.masts do
+  local set=Looks.mastsOf(style)
+  for n,i in ipairs(set) do
     local m=Looks.masts[i]
-    v.masts[i]={mast=i,look=look(kind,i,sail),pose={set=0,fill=0,brace=0,lee=1},u=m.u,v=0,h=S.floorAt(m.u,0),along=m.lateen,cell=old and old.masts[i] and old.masts[i].cell}
+    v.masts[n]={mast=i,rip=0,look=look(kind,i,sail),pose={set=0,fill=0,brace=0,lee=1,rip=0},u=m.u,v=0,h=S.floorAt(m.u,0),along=m.lateen,cell=old and old.masts[n] and old.masts[n].mast==i and old.masts[n].cell or nil}
+    if i==2 then v.main=v.masts[n] end
   end
+  v.main=v.main or v.masts[1]
   for i,q in ipairs(things) do v.things[i]={thing=i,look=look(kind,q[1],sail),pose={turn=0},u=q[2],v=q[3],h=i==2 and HIGH or S.floorAt(q[2],q[3]),half=i==2 and 34 or 20,cell=old and old.things[i].cell} end
   v.flag={look=look(kind,'flag',sail),pose={},cell=old and old.flag.cell,paint=wave,view=v,x=0,y=0}
   v.plank,v.ramp={paint=board,view=v,x=0,y=0},{ramp=true}
@@ -102,7 +105,7 @@ local function view(s)
   for i=1,#S.flames do v.fires[i]={fire=i} end
   for i=1,3 do v.lamps[i]={lamp=i,u=-4.72,v=(i-2)*1.05,h=(i==2 and 58 or 54)*UP} end
   -- Cold flames burn on the masts of a ghost ship.
-  if style.torn then for i=1,style.masts do local m=Looks.masts[i] v.lamps[3+i]={lamp=3+i,cold=true,u=m.u,v=0,h=S.floorAt(m.u,0)+m.h*UP+2} end end
+  if style.torn then for n,i in ipairs(set) do local m=Looks.masts[i] v.lamps[3+n]={lamp=3+n,cold=true,u=m.u,v=0,h=S.floorAt(m.u,0)+m.h*UP+2} end end
   s.view=v
   return v
 end
@@ -114,7 +117,7 @@ local function prepare(s,wait)
   if wait then return true end
   local l=looks[kind] and looks[kind][sail] or EMPTY
   if not l.hull then look(kind,'hull',sail) return true end
-  for i=1,Looks.styles[kind].masts do if not l[i] then look(kind,i,sail) return true end end
+  for _,i in ipairs(Looks.mastsOf(Looks.styles[kind])) do if not l[i] then look(kind,i,sail) return true end end
   for _,q in ipairs(things) do if not l[q[1]] then look(kind,q[1],sail) return true end end
   view(s)
   return true
@@ -137,12 +140,13 @@ end
 -- Places of one frame ------------------------------------------------------------
 local A,B,ROLL,PITCH,HEAVE=1,1,0,0,0   -- A and B hold the true heading: fx-fy and fx+fy.
 local EX,EY=0,0                        -- The place of the ship on the screen.
+local K=1                              -- The size of its hull.
 -- Return the place of a point of the ship on the screen, relative to EX and EY. h is its height above the water in pixels.
 local function put(u,v,h)
   local x,y,z=u*T,v*T,h/UP
   local up=z+ROLL*y-PITCH*x+HEAVE
   x,y=x+PITCH*z,y-ROLL*z
-  return (x*A+y*B)*C,(x*B-y*A)*C/2-up*UP
+  return (x*A+y*B)*C*K,((x*B-y*A)*C/2-up*UP)*K
 end
 local pa,pb=1,1                        -- The heading of the picture, as A and B.
 local function move(o)
@@ -150,9 +154,9 @@ local function move(o)
   for i=1,o.n do
     local a,b,c=x[i],y[i],z[i]
     local up=c+ROLL*b-PITCH*a+HEAVE
-    px[i],py[i]=(a*pa+b*pb)*C,(a*pb-b*pa)*C/2-c*UP
+    px[i],py[i]=(a*pa+b*pb)*C*K,((a*pb-b*pa)*C/2-c*UP)*K
     a,b=a+PITCH*c,b-ROLL*c
-    X[i],Y[i],Z[i]=(a*A+b*B)*C,(a*B-b*A)*C/2-up*UP,up
+    X[i],Y[i],Z[i]=(a*A+b*B)*C*K,((a*B-b*A)*C/2-up*UP)*K,up
   end
 end
 -- The water line stays level while the hull rises and sinks.
@@ -163,8 +167,8 @@ local function moveWater()
     local z=max(-9,min(34,PITCH*x-ROLL*y-HEAVE))
     local t=max(0,min(1,z/30))
     x,y=x+(o.x2[i]-x)*t,y+(o.y2[i]-y)*t
-    o.X[i],o.Y[i]=(x*A+y*B)*C,(x*B-y*A)*C/2
-    o.px[i],o.py[i]=(x*pa+y*pb)*C,(x*pb-y*pa)*C/2-z*UP
+    o.X[i],o.Y[i]=(x*A+y*B)*C*K,(x*B-y*A)*C/2*K
+    o.px[i],o.py[i]=(x*pa+y*pb)*C*K,((x*pb-y*pa)*C/2-z*UP)*K
   end
 end
 -- A chain is the near part or the far part of an outline from the left to the right.
@@ -341,6 +345,7 @@ local function drown(c,v,p,q,x0,x1)
   local r,g,b=v.r,v.g,v.b
   local items,n=v.items,v.count
   corners(x0,p.fy,p.fu,p.fv,x1,q.fy,q.fu,q.fv,x1,q.ny,q.nu,q.nv,x0,p.ny,p.nu,p.nv,64,112,160,v.deep)
+  local BULWARK=BULWARK*v.k0
   local h,d,e=BULWARK*v.pv,p.df,q.df
   if d>0 or e>0 then
     if d>0 and e>0 then corners(x0,p.ty,p.tu,p.tv,x1,q.ty,q.tu,q.tv,x1,q.fy,q.fu,q.fv,x0,p.fy,p.fu,p.fv,r,g,b,255) end
@@ -493,14 +498,14 @@ local function edgeOf(q,a,b,du,dv)
 end
 -- Find the parts of each line that lie in the mark. A line has at most two parts.
 local function measure(m,q)
-  local count,part=m.count,m.part
+  local count,part,K=m.count,m.part,K
   m.any=false
   for i=1,#lines do
     local u,b=lines[i][1]-m.u,lines[i][2]
     local gap,n,k,last,from=2*b/SAMPLES,0,(i-1)*4,0,nil
     for j=0,SAMPLES do
       local v=-b+gap*j
-      local e=edgeOf(q,u,v-m.v,m.du,m.dv)
+      local e=edgeOf(q,u*K,(v-m.v)*K,m.du,m.dv)
       if e<=0 and not from then from=j==0 and v or v+gap*e/(last-e) end
       if from and n<2 and (e>0 or j==SAMPLES) then
         n=n+1
@@ -655,6 +660,7 @@ local function placeRing(v,e,kind,u,w,h,r)
     wide=wide+18
   end
   -- A ring lies on the marks and below all people and things.
+  wide=wide*K
   q.sum,q.l,q.r=-900+n,q.X-wide,q.X+wide
   add(v,q)
 end
@@ -723,7 +729,8 @@ local function pictures(s,v,dt)
   v.k=k
   local holes=0
   for i=1,7 do if s.holes[i] then holes=holes+2^(i-1) end end
-  v.hull.pose.holes=holes
+  v.hull.pose.holes,v.hull.pose.scars=holes,s.scars or 0
+  holes=holes+128*(s.scars or 0)
   -- The hull is long, so a wrong heading bends it. While the ship turns, it has a picture for each half heading.
   local half=heading(s.a,v.half or k,.5)
   v.half=half
@@ -751,8 +758,13 @@ local function pictures(s,v,dt)
     local fill=(du<-.55 and .3 or .55)+.25*min(1.4,wind)+.2*sin(v.time*.7+(s.id or 0))
     if abs(fill-v.fill)>.17 then v.fill=max(.25,min(1,floor(fill*4+.5)/4)) end
   end
+  -- The cloth tears in three steps. One mast changes in a frame, because a new look needs time.
+  local rip=s.rig>.74 and 0 or s.rig>.5 and 1 or s.rig>=S.BROKEN and 2 or 3
+  local tore=false
   for i,q in ipairs(v.masts) do
     local p=q.pose
+    if q.rip~=rip and not tore then tore,q.rip,q.look=true,rip,look(v.kind,q.mast+10*rip,v.colour) end
+    p.rip=q.rip
     p.set,p.fill,p.brace,p.lee=v.set,v.set>0 and v.fill or 0,v.brace,v.set>0 and v.lee or 1
     if s.sunk then p.set,p.fill=min(p.set,.5),min(p.fill,.25) end
     local key=((((p.lee+1)*10+floor(p.brace/.27+4.5))*5+floor(p.fill*4+.5))*5+floor(p.set*4+.5))*16+k
@@ -785,7 +797,7 @@ local function frame(s,v,scene,dt)
   local quiet=s.sunk and 0 or .0075
   ROLL=roll>quiet and roll-quiet or roll<-quiet and roll+quiet or 0
   PITCH=pitch>quiet and pitch-quiet or pitch<-quiet and pitch+quiet or 0
-  HEAVE=s.sunk and s.heave or floor(s.heave*UP*q+.5)/q/UP
+  HEAVE=s.sunk and s.heave or floor(s.heave*UP*K*q+.5)/q/UP/K
   local hk=v.hull.k*STEP
   local angle=s.a
   -- A ship at rest that almost has the heading of its picture takes this heading.
@@ -816,7 +828,7 @@ local function placeMasts(s,v,least,most)
       local X,Y=put(m.u,0,m.h)
       m.X,m.Y=EX+X,EY+Y
       if ROLL==0 and PITCH==0 then m.X,m.Y=floor(m.X*q+.5)/q,floor(m.Y*q+.5)/q end
-      m.sum,m.fade=m.u*B,135
+      m.sum,m.fade=m.u*B*K,135
       m.sea=s.sunk and EY+m.sum*8+1 or 1e9
       -- The yards point to the port side. The long yard of the last mast points to the stern.
       local a,b=cos(m.k*STEP)-sin(m.k*STEP),cos(m.k*STEP)+sin(m.k*STEP)
@@ -842,7 +854,7 @@ local function placeCrowd(s,v,left,right)
   for _,m in ipairs(v.things) do
     local X,Y=put(m.u,m.v,m.h)
     m.X,m.Y=floor((EX+X)*q+.5)/q,floor((EY+Y)*q+.5)/q
-    m.sum,m.l,m.r=m.u*B-m.v*A,m.X-m.half,m.X+m.half
+    m.sum,m.l,m.r=(m.u*B-m.v*A)*K,m.X-m.half,m.X+m.half
     m.up=m.u<=BREAK
     m.sea=s.sunk and EY+m.sum*8+2 or 1e9
     add(v,m)
@@ -856,7 +868,7 @@ local function placeCrowd(s,v,left,right)
     m.x0,m.y0,m.x1,m.y1=EX+X0,EY+Y0,EX+X1,EY+Y1
     local wx,wy=(p.dv*s.fx-p.du*s.fy)*.2,(p.dv*s.fy+p.du*s.fx)*.2
     m.wx,m.wy,m.long,m.up=(wx-wy)*16,(wx+wy)*8,.7,false
-    m.sum=min(p.u*B-p.v*A,(p.u+p.du*.4)*B-(p.v+p.dv*.4)*A)-.1
+    m.sum=min(p.u*B-p.v*A,(p.u+p.du*.4)*B-(p.v+p.dv*.4)*A)*K-.1
     m.l,m.r=min(m.x0,m.x1)-7,max(m.x0,m.x1)+7
     add(v,m)
   end
@@ -868,7 +880,7 @@ local function placeCrowd(s,v,left,right)
     local e=m.e
     local u,w=e.u,e.v
     if e.ship~=s or not u then u,w=S.localOf(s,e.x,e.y) end
-    local X,Y=put(u,w,(e.z or SEA)-SEA)
+    local X,Y=put(u,w,((e.z or SEA)-SEA)/K)
     m.X,m.Y=EX+X,EY+Y
     -- A wide body shows its whole picture, also beside the hull. A person in a fight moves a little inside this width.
     local a,half=e.look and e.figure,34
@@ -879,7 +891,7 @@ local function placeCrowd(s,v,left,right)
       half=(a or e.bar or e.shadow) and max(34,wide+14) or wide+1
       left,right=min(left,X-wide),max(right,X+wide)
     end
-    local sum=u*B-w*A
+    local sum=(u*B-w*A)*K
     -- A mark on the planks lies below the people.
     m.sum,m.l,m.r=sum+(e.depth2 and e.depth2-e.x-e.y or 0),m.X-half,m.X+half
     m.up=u<=BREAK
@@ -888,9 +900,9 @@ local function placeCrowd(s,v,left,right)
     -- A large body sends one more entry, which has only its shadow and its ring.
     if not e.spread then add(v,m) end
     if not s.sunk and (e.spread or e.metal and not e.broad) then
-      local h=(e.z or SEA)-SEA
-      if e.spread then placeRing(v,e,1,u,w,h,e.spread*1.08) end
-      if e.metal or e.ring then placeRing(v,e,2,u,w,h,e.spread and e.r+(e.metal and .14 or 0) or e.halo or .8) end
+      local h=((e.z or SEA)-SEA)/K
+      if e.spread then placeRing(v,e,1,u,w,h,e.spread*1.08/K) end
+      if e.metal or e.ring then placeRing(v,e,2,u,w,h,(e.spread and e.r+(e.metal and .14 or 0) or e.halo or .8)/K) end
     end
   end
   return hero,left,right
@@ -904,12 +916,12 @@ local function placeLights(s,v,power,draw)
       m.u,m.v=w[1],w[2]
       local X,Y=put(m.u,m.v,S.DECK+w[3])
       -- A small fire grows out of the deck.
-      m.X,m.Y,m.sum,m.size=EX+X,EY+Y+1,m.u*B-m.v*A+(w[3]>0 and .3 or 0),w[4]*min(1,.45+(burn*8-i+1)*.55)*(1+.07*sin(v.time*7+i*2))
+      m.X,m.Y,m.sum,m.size=EX+X,EY+Y+1,(m.u*B-m.v*A)*K+(w[3]>0 and .3 or 0),K*w[4]*min(1,.45+(burn*8-i+1)*.55)*(1+.07*sin(v.time*7+i*2))
       m.l,m.r,m.up=m.X-24,m.X+24,m.u<=BREAK
       m.sea=s.sunk and EY+m.sum*8 or 1e9
       if m.Y<m.sea then
         add(v,m)
-        if i%3==1 then draw.lamp(s.x+m.u*s.fx+m.v*s.fy,s.y+m.u*s.fy-m.v*s.fx,SEA+24+w[3],F.fireglow) end
+        if i%3==1 then local x,y=S.world(s,m.u,m.v) draw.lamp(x,y,SEA+24+w[3],F.fireglow) end
       end
     end
   end
@@ -917,7 +929,7 @@ local function placeLights(s,v,power,draw)
     for i=1,#v.lamps do
       local m=v.lamps[i]
       local X,Y=put(m.u,m.v,m.h)
-      m.X,m.Y,m.sum,m.up=EX+X,EY+Y,m.u*B-m.v*A+.6,m.u<=BREAK
+      m.X,m.Y,m.sum,m.up=EX+X,EY+Y,(m.u*B-m.v*A)*K+.6,m.u<=BREAK
       m.l,m.r,m.sea=m.X-14,m.X+14,1e9
       add(v,m)
     end
@@ -962,9 +974,9 @@ local function ribs(v,least,most,h0,h1,left,right,back)
     local h=max(0,min(26,at(far,x)-PY0))
     p.fy,p.fu,p.fv,p.ty,p.tu,p.tv=EY+ly,lu,lv,EY+ly-h,lu,lv-h*PV
     if v.deep then
-      p.df=max(0,min(BULWARK,lz*UP))
-      local up=HEAVE+tilt*x+1.4*sin(x*.13+v.time*2.6)
-      p.d0,p.d1=EY+C*(S.DECK/UP*more+up)/slope,EY+C*(HIGH/UP*more+up)/slope
+      p.df=max(0,min(BULWARK,lz*UP))*K
+      local up=HEAVE+tilt*x/K+1.4*sin(x*.13+v.time*2.6)
+      p.d0,p.d1=EY+K*C*(S.DECK/UP*more+up)/slope,EY+K*C*(HIGH/UP*more+up)/slope
     end
     at(near,x) p.ny,p.nu,p.nv=EY+ly,lu,lv
     p.wide=low(x) or false
@@ -999,7 +1011,7 @@ local function columns(s,v,count,h0,h1,back,draw)
   local w0,w1,l0,l1=EX+wet.x0,EX+wet.x1,EX+wet.x[1],EX+wet.x[wet.n]
   h0,h1=EX+h0,EX+h1
   -- A bow that points away from the viewer hides its wave.
-  local bow,show=EX+A*4*16,B>0 and 1 or min(1,abs(A)*1.1)
+  local bow,show=EX+A*4*16*K,B>0 and 1 or min(1,abs(A)*1.1)
   local used=0
   for i=0,count-2 do
     local p,o=v.ribs[i],v.ribs[i+1]
@@ -1057,10 +1069,11 @@ end
 -- The flag on the highest mast, and the plank. A plank starts on the rail. Two ships side by side share one plank, and the first ship draws it.
 local function extras(s,v,scene,draw)
   local base=s.x+s.y
-  local f,m=v.flag,v.masts[2]
+  local f,m=v.flag,v.main
   local q=R.density
-  if m and m.X and not (s.sunk and s.sunk>5) then
-    local X,Y=put(m.u,0,m.h+Looks.masts[2].h*UP-1)
+  -- The hero took the flag of a ship with the field struck.
+  if m and m.X and not s.struck and not (s.sunk and s.sunk>5) then
+    local X,Y=put(m.u,0,m.h+Looks.masts[m.mast].h*UP-1)
     f.X,f.Y=EX+X,EY+Y
     if ROLL==0 and PITCH==0 then f.X,f.Y=floor(f.X*q+.5)/q,floor(f.Y*q+.5)/q end
     f.depth2=base+m.sum+2.5
@@ -1072,14 +1085,14 @@ local function extras(s,v,scene,draw)
   local X,Y=put(p.u+p.du*.42,p.v+p.dv*.42,RAIL+1)
   local x,y,z=p.x,p.y,nil
   local o=p.to and p.to.plank
-  if o then x,y=S.world(p.to,o.u+o.du*.42,o.v+o.dv*.42) z=SEA+RAIL+1+(p.to.heave or 0)*UP else z=World.z(x,y)+1 end
+  if o then x,y=S.world(p.to,o.u+o.du*.42,o.v+o.dv*.42) z=SEA+(RAIL+1+(p.to.heave or 0)*UP)*(p.to.k or 1) else z=World.z(x,y)+1 end
   local x1,y1=(x-y)*16+R.w/2-scene.camx,(x+y)*8+R.h/2-scene.camy-z
   e.x0,e.y0=EX+X,EY+Y
   e.x1,e.y1=e.x0+(x1-e.x0)*p.t,e.y0+(y1-e.y0)*p.t
   local wx,wy=(p.dv*s.fx-p.du*s.fy)*.2,(p.dv*s.fy+p.du*s.fx)*.2
   e.wx,e.wy=(wx-wy)*16,(wx+wy)*8
   e.long=max(.5,p.long-.42)*p.t
-  local near=p.u*B-p.v*A
+  local near=(p.u*B-p.v*A)*K
   local out=p.x+p.y
   e.depth2=(base+near+out)/2+(out>base+near and .6 or -.2)
   draw.push(e)
@@ -1087,6 +1100,7 @@ end
 -- Test if the cloth of a mast covers a place. x and y are relative to its foot on the screen.
 local function covers(m,x,y)
   local q=Looks.masts[m.mast]
+  x,y=x/K,y/K
   if m.along then return x*A<4 and abs(x)<24 and y<-14 and y>-60 end
   local sn,cs=sin(m.turn or 0),cos(m.turn or 0)
   for _,l in ipairs(q.sails) do
@@ -1118,8 +1132,8 @@ local function guns(s,v,draw)
       if not e then e={paint=muzzle,view=v,x=0,y=0} v.guns[k]=e end
       -- The quad reaches from the port to the mouth and from the lid to the lower edge. The same corners give its place in the picture.
       local x,y=put(u,w,13.5)
-      local px,py=(u*pa+o*pb)*T*C,(u*pb-o*pa)*T*C/2-13.5
-      local qx,qy=(u*pa+w*pb)*T*C,(u*pb-w*pa)*T*C/2-13.5
+      local px,py=(u*pa+o*pb)*T*C*K,((u*pb-o*pa)*T*C/2-13.5)*K
+      local qx,qy=(u*pa+w*pb)*T*C*K,((u*pb-w*pa)*T*C/2-13.5)*K
       local left=X<x
       local l,r,t,b=left and px-1.5 or qx-.5,left and qx+.5 or px+1.5,min(py,qy)-8,max(py,qy)+3.2
       e.l,e.r,e.t,e.b=left and X-1.5 or x-.5,left and x+.5 or X+1.5,min(Y,y)-8,max(Y,y)+3.2
@@ -1129,7 +1143,7 @@ local function guns(s,v,draw)
       if b>PY1 then e.b=e.b+PY1-b b=PY1 end
       e.l,e.r,e.t,e.b=EX+e.l,EX+e.r,EY+e.t,EY+e.b
       e.u0,e.u1,e.v0,e.v1=U0+l*PU,U0+r*PU,V0+t*PV,V0+b*PV
-      e.depth2,e.seen=s.x+s.y+max(u*B-o*A,ly/8+.6),v.time
+      e.depth2,e.seen=s.x+s.y+max((u*B-o*A)*K,ly/8+.6),v.time
       draw.push(e)
     end
   end end
@@ -1137,7 +1151,8 @@ local function guns(s,v,draw)
 end
 local function prepareShip(s,scene,draw,dt)
   local v=view(s)
-  v.time=scene.time
+  K=s.k or 1
+  v.time,v.k0=scene.time,K
   v.live=frame(s,v,scene,dt)
   if not v.live then v.crowd=0 return end
   F.stats.ships=F.stats.ships+1
@@ -1166,8 +1181,9 @@ local function prepareShip(s,scene,draw,dt)
   for i=2,n do local m=items[i] local j=i-1 while j>0 and items[j].sum>m.sum do items[j+1]=items[j] j=j-1 end items[j+1]=m end
   for i=n+1,#items do items[i]=nil end
   -- A sail in front of the hero lets the hero show through.
-  for i,m in ipairs(v.masts) do
+  for _,m in ipairs(v.masts) do
     local want=hero and m.X and hero.sum<m.sum and m.pose.set>.2 and covers(m,hero.X-m.X,hero.Y-14-m.Y) and (G.hero.steers and .5 or 1) or 0
+    local i=m.mast
     v.fades[i]=v.fades[i]+max(-3*dt,min(3*dt,want-v.fades[i]))
   end
   if hero then
@@ -1251,9 +1267,9 @@ local cone
 do
   -- The place on the water at the distance d from the middle of the ship. The cone gets wider with the distance.
   local function reach(u,d)
-    local k=(u-(aimed.u0+aimed.u1)/2)/((aimed.u1-aimed.u0)/2)
-    local w=S.beam(max(-4,min(4,u)))+.45
-    return S.world(aimed.ship,u+k*(d-w)*S.SPREAD*.9,aimed.side*d)
+    local k,z=(u-(aimed.u0+aimed.u1)/2)/((aimed.u1-aimed.u0)/2),aimed.ship.k or 1
+    local w=S.beam(max(-4,min(4,u)))*z+.45
+    return S.world(aimed.ship,u+k*(d-w)*S.SPREAD*.9*aimed.wide/z,aimed.side*d/z)
   end
   local function dash(draw,x0,y0,x1,y1,r,g,b,a)
     if not S.sea((x0+x1)/2,(y0+y1)/2) then return end
@@ -1284,7 +1300,7 @@ do
   -- The colour fades with the distance from the ship. x is x-y and y is x+y.
   local function fade(x,y)
     local _,v=S.localOf(aimed.ship,(x+y)/2,(y-x)/2)
-    return 1-.4*max(0,min(1,(abs(v)-aimed.start)/(S.RANGE-aimed.start)))
+    return 1-.4*max(0,min(1,(abs(v)*(aimed.ship.k or 1)-aimed.start)/(S.RANGE-aimed.start)))
   end
   -- Colour the area. Each piece lies on one row of tiles and comes right after it, so a hull hides the part of the area below it. Land cuts the pieces.
   local function area(draw,r,g,b,a)
@@ -1319,11 +1335,12 @@ do
     end
   end
   -- The reach of the cannons of one side. loaded goes from 0 to 1 while a crew aims.
-  function cone(s,side,r,g,b,a,loaded,draw,glow)
-    local far=S.RANGE
+  function cone(s,side,r,g,b,a,loaded,draw,glow,shot)
+    local far=S.rangeOf(s,shot)
+    aimed.wide=(S.shots[shot or s.shot] or S.shots.iron).wide or 1
     local first,last=S.gunsOf(s)
     local u0,u1=S.ports[first]-.35,S.ports[last]+.35
-    local start=2.45
+    local start=2.45*(s.k or 1)
     aimed.ship,aimed.side,aimed.u0,aimed.u1,aimed.start=s,side,u0,u1,start
     -- At night, a light on the water keeps the cone clear.
     if dusk then
@@ -1398,7 +1415,7 @@ local function wake(s,v,scene,draw,dt)
   if l.n==0 then return end
   local px,py=S.world(s,-4.3*way,0)
   local pfx,pfy,pa,pk=s.fx*way,s.fy*way,0,now
-  local start=s.v>1 and crestV[#crestV] or 1.4
+  local start=(s.v>1 and crestV[#crestV] or 1.4)*(s.k or 1)
   for j=0,l.n-1 do
     local i=(l.next-1-j)%TRAIL+1
     local x,y,fx,fy,age,k=l.x[i],l.y[i],l.fx[i],l.fy[i],time-l.at[i],l.k[i]
@@ -1604,7 +1621,7 @@ function F.scene(scene,draw)
       if x<330 and y<220 then
         wake(s,s.view,scene,draw,dt)
         local q=s.volley
-        if q and not s.sunk then cone(s,q.side,tint.red[1],tint.red[2],tint.red[3],150+floor(70*sin(G.time*14)),1-q.t/q.time,draw,tint.redglow) end
+        if q and not s.sunk then cone(s,q.side,tint.red[1],tint.red[2],tint.red[3],150+floor(70*sin(G.time*14)),1-q.t/q.time,draw,tint.redglow,q.shot) end
         -- The hero sees the reach of the own cannons while an enemy is near.
         if s.aims then for side=-1,1,2 do local on=s.aims==side local c=on and tint.gold or tint.pale if on or s.showBoth then cone(s,side,c[1],c[2],c[3],on and 200 or 70,s.load[side]<=0 and (on and 1 or 0) or 0,draw,on and tint.goldglow or tint.paleglow) end end end
       end

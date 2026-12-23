@@ -896,6 +896,15 @@ local function coversFigure(scene,cursor,sx,sy,s,ox,oy,flip,shop)
   end
   return false
 end
+-- Dark water. R.dark={x=,y=,r=,k=,t=} makes the sea around a place darker: r is the radius in tiles, k goes from 0 to 1, and t is the time. The edge moves a little.
+local function dim(q,light,x,y)
+  local dx,dy=x-q.x,y-q.y
+  local d=dx*dx+dy*dy
+  local r=q.r*(1+.09*sin(x*.9+y*.4+q.t*1.3))
+  if d>=r*r then return light end
+  local u=1-d^.5/r
+  return light*(1-q.k*min(1,u*2.4))
+end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
 -- With dry set, only collect the quads. That lets the compiler meet a place before the player does.
 function R.draw(scene,dry)
@@ -937,6 +946,10 @@ function R.draw(scene,dry)
   local minX,minY,maxX,maxY=World.bounds(scene.x,scene.y)
   maxX,maxY=maxX-1,maxY-1
   local sea=water*64+frame*16
+  -- Most tiles lie in the middle of the dark water or outside of it, so only the tiles at its edge need the exact light.
+  local dark=R.dark
+  local dx0,dy0,dk,din,dout=0,0,1,0,0
+  if dark then dx0,dy0,dk,din,dout=dark.x-.5,dark.y-.5,1-dark.k,max(0,dark.r*.52-.8)^2,(dark.r*1.1+.8)^2 end
   local lag=R.lag(list,count)
   for s=s0,s1+lag do
     -- Ground of this diagonal.
@@ -985,6 +998,11 @@ function R.draw(scene,dry)
                 local odd=max(h0,h1,h2,h3)-min(h0,h1,h2,h3)>10 and cliff(i,x,y,sx,sy,h0,h1,h2,h3)
                 local from=n
                 if odd==1 then t1=t0 elseif odd==3 then t3=t0 end
+                if dark and t0==water then
+                  local e=(x-dx0)*(x-dx0)+(y-dy0)*(y-dy0)
+                  if e<din then a0,a1,a2,a3=a0*dk,a1*dk,a2*dk,a3*dk
+                  elseif e<dout then a0,a1,a2,a3=dim(dark,a0,x,y),dim(dark,a1,x+1,y),dim(dark,a2,x+1,y+1),dim(dark,a3,x,y+1) end
+                end
                 local base=min(t0,t1,t2,t3)
                 if base==0 then base=t0 end
                 if odd==0 then base,t0,t1,t2,t3=0,0,0,0,0

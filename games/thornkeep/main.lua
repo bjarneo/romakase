@@ -548,6 +548,8 @@ local function resetWorld()
 end
 local dirtyWorld=false
 local function start(save)
+  -- A pack can ask which buttons stay down, for example the cannons of a ship.
+  G.held=held
   -- Play has little free time between frames. Prepare the rest of the figures now.
   while R.record() do end
   require('warm').finish()
@@ -877,7 +879,9 @@ function love.update(dt)
     local near=h.y>=LAND and 0 or (w or G.inside()>0) and .4 or 1
     -- The air sings around a flyer, and louder at a higher speed.
     local rush=h.wings and h.air and min(.2,.02+(h.pace or 0)*.0085) or 0
-    A.updateAir(dt,sky.show=='rain' and near*min(.42,sky.power*.17) or 0,near*max(max(0,sky.wind-.5)*.13,rush))
+    -- When a pack holds the breath of the world, the wind and the rain stop fast.
+    if (G.hush or 0)>G.time then A.updateAir(dt*3,0,0)
+    else A.updateAir(dt,sky.show=='rain' and near*min(.42,sky.power*.17) or 0,near*max(max(0,sky.wind-.5)*.13,rush)) end
     A.updateCave(dt,h.y<LAND and 0 or w and .5 or 1,damp)
   else A.updateMusic(dt,nil,false) A.updateAir(dt,0,0) A.updateCave(dt,0) end
 end

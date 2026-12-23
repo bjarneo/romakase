@@ -668,7 +668,7 @@ make.shop=function(arg)
   end
   w.detail=itemDetail
   w.paint=function(r,x,y,wide) return r.cloth and U.clothPicture(r,x,y,wide) or 0 end
-  w.hints=function() local k=tabs[w.tab] if U.pages[k] then return U.pages[k].hints elseif k=='Cloth' then return {{'a','Buy'},{'x','Next steed'},{'b','Close'}} elseif k=='Buy' then return {{'a','Buy'},{'x','Buy 10'},{'b','Close'}} elseif k=='Sell' then return {{'a','Sell'},{'x','Sell all'},{'b','Close'}} end return {{'a','Pay'},{'b','Close'}} end
+  w.hints=function() local k=tabs[w.tab] if U.pages[k] then local q=U.pages[k].hints return type(q)=='function' and q(rowsOf(w)[w.sel] or {},w) or q elseif k=='Cloth' then return {{'a','Buy'},{'x','Next steed'},{'b','Close'}} elseif k=='Buy' then return {{'a','Buy'},{'x','Buy 10'},{'b','Close'}} elseif k=='Sell' then return {{'a','Sell'},{'x','Sell all'},{'b','Close'}} end return {{'a','Pay'},{'b','Close'}} end
   w.act=function(r,b)
     local h=G.hero
     local page=U.pages[tabs[w.tab]]

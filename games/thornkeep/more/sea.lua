@@ -12,7 +12,7 @@ local TAU=2*pi
 -- or a circle with its radius, its way to the front and its way to the side of the hand.
 P.bodies={
   arm={power=.7,reach=94,side=14,board=.1,ring=.7,voice='coil',marks={heavy={'line',108,9},sweep={'cone',92,1.35}}},
-  black={power=1.3,reach=76,side=44,board=.4,ring=2.3,voice='deep',glow={255,214,124,44},eye=32,high=36,marks={heavy={'circle',22,80,9},sweep={'cone',92,1.05}}},
+  black={power=1.3,reach=76,side=44,board=.4,ring=2.3,voice='blackhead',glow={255,214,124,44},eye=32,high=36,marks={heavy={'circle',22,80,9},sweep={'cone',92,1.05}}},
   kraken={power=2,reach=84,side=52,board=.4,ring=2.6,voice='kraken',glow={248,222,120,62},eye=36,high=20,marks={heavy={'circle',64,58,0},sweep={'cone',112,1.25},bite={'circle',24,58,0}}},
   horse={power=.6,reach=46,ring=.95,voice='nokk',glow={216,240,180,36},eye=14,high=18,marks={heavy={'circle',18,46,0},sweep={'cone',58,1.3},bite={'circle',14,38,0}}},
 }
@@ -1301,7 +1301,8 @@ function P.voices(_,families)
     fall={rate=8000,len=1.1,{'throat',hz={0,92,.3,46,1,14},open=.12,mouth={0,rope},damp=.5,bright=.5,rough=.5,env=cry},{'air',at=.3,len=.5,hz={0,1500,1,320},wide=1.3,env={0,0,.05,1,.3,.5,1,0}},bubbles{at=.4,vol=.6,rate={0,30,1,6},hz={220,760},tune={0,1.2,1,.6}}}}
   -- The black head hums below the water. Two tones that are nearly the same beat slowly.
   local hum={.7,1,.85,.7}
-  families.deep={size=5,loud=1.2,
+  -- cries.lua has the sounds of the family deep, so the head has a name of its own.
+  families.blackhead={size=5,loud=1.2,
     call={rate=8000,len=1.8,tail=.4,wet=.8,far=34,{'throat',tones=hum,hz={0,52,.25,78,.7,71,1,44},mouth={0,'m',.3,'u',.6,'o',1,'m'},long=2,damp=.9,bright=.4,rough=.06,breath=.08,shake={2.2,.015},drive=2.4,env={0,0,.25,1,.7,.85,1,0}},{'throat',vol=.8,tones=hum,hz={0,54.5,.25,81,.7,74,1,45.5},mouth={0,'m',.3,'u',.6,'o',1,'m'},long=2,damp=.9,bright=.4,shake={1.7,.02},drive=2.4,env={0,0,.3,1,.7,.8,1,0}},{'air',vol=.55,hz={0,260,.4,760,1,280},wide=.4,env={0,0,.4,1,1,0}},bubbles{at=.9,vol=.3,rate={0,7,1,16},hz={190,480}}},
     hurt={rate=8000,len=.5,tail=.15,wet=.7,{'throat',tones=hum,hz={0,104,.25,150,1,70},mouth={0,'u',.3,'o',1,'u'},long=1.9,damp=.9,bright=.5,rough=.15,breath=.15,drive=2.4,env=cry},{'air',vol=.6,hz={0,500,.2,1300,1,380},wide=.5,env=cry}},
     blow={rate=8000,len=1,tail=.15,wet=.7,{'throat',tones=hum,hz={0,46,.65,98,1,58},mouth={0,'m',.4,'u',.7,'o',1,'u'},long=2,damp=.9,bright=.4,rough=.1,breath=.12,drive=2.4,env=rise},{'air',vol=.7,hz={0,240,.65,1200,1,460},wide=.5,env=rise}},
@@ -1377,10 +1378,12 @@ function P.game(G)
     if s.sunk or s.gone then return end
     local hull=s.hull or require 'ship'
     -- The place and the front of the body in the axes of the ship: u goes to the bow and v to the port side.
-    local dx,dy=m.x-s.x,m.y-s.y
+    -- The hull is in units, and a unit of a small ship is shorter than a tile.
+    local z=s.k or 1
+    local dx,dy=(m.x-s.x)/z,(m.y-s.y)/z
     local u,v,a,b=dx*s.fx+dy*s.fy,dx*s.fy-dy*s.fx,m.fx*s.fx+m.fy*s.fy,m.fx*s.fy-m.fy*s.fx
     local t,p,q,ends=0,u,v,false
-    local wide,far=body(m).ring*scale(m),((body(m).side or 14)+20)*scale(m)/TILE
+    local wide,far=body(m).ring*scale(m)/z,((body(m).side or 14)+20)*scale(m)/TILE/z
     while abs(p)>4.5 or abs(q)>hull.beam(p) do
       ends=abs(p)>4.5
       t=t+.04
@@ -1404,7 +1407,7 @@ function P.game(G)
       end
     end
     local x,y=c*s.fx+d*s.fy,c*s.fy-d*s.fx
-    return hull.floorAt(p+a*.8,q+b*.8),t*TILE,max(-.75,min(.75,atan2(m.fx*y-m.fy*x,m.fx*x+m.fy*y)))
+    return hull.floorAt(p+a*.8,q+b*.8)*z,t*TILE*z,max(-.75,min(.75,atan2(m.fx*y-m.fy*x,m.fx*x+m.fy*y)))
   end
   -- Return the same measures in a table with the fields deck, side and turn, or nil.
   function sea.beside(m,s) local deck,side,turn=measure(m,s) return deck and {deck=deck,side=side,turn=turn} or nil end

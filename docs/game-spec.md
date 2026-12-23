@@ -378,12 +378,15 @@ Ship.course(pirate,'patrol')
 G.on('ship_sunk',function(ship,source) if ship==pirate then G.say('The sea is quiet again.') end end)
 ```
 
-The kinds are `pirate`, `trader`, `royal`, `ghost` and `own`. The comment at the top of `ship.lua` lists the options, the functions and the moments.
+The kinds are `cutter`, `brig`, `pirate`, `trader`, `royal`, `ghost` and `own`. The comment at the top of `ship.lua` lists the options, the functions and the moments.
 `crew` and `Ship.hire` accept the name of a creature, the plain data of a person or the result of `G.person`. One of the crew stands at the wheel, and the people speak the lines of `X.talk.sailor`. The field `talk` in the data of a person names other lines.
 People in the crew of a foe are enemies of the hero. `Ship.take` gives a ship to the hero, and its living crew joins the hero too.
 `keep=true` puts the ship of a pack into the save with its crew, its goods and its plan. The option `style` gives a ship the look of another kind. A new row in `styles` of `more/ship.lua` makes a new look.
 
-At the wheel, the pad steers and L1 and R1 fire the cannons of one side. X fires the side that aims at a foe. A moors the ship near a shore and throws the hooks beside a foe.
+The field `k` is the size of a ship. A cutter with `k=.72` has the same deck as a large ship, and each unit of its deck is .72 tiles long. Use `Ship.world` and `Ship.localOf` for a place on a deck.
+
+At the wheel, the pad steers and L1 and R1 fire the cannons of one side. While the player holds X, the crew fires the side that shows to a foe. L2 and R2 choose the shot. A moors the ship near a shore and throws the hooks beside a foe.
+`Ship.shots` holds the kinds of shot: `iron` breaks the hull, `chain` tears the sails, `grape` hits the crew and `fire` burns. `ship.rig` is the state of the sails from 1 to 0. Below `Ship.BROKEN` a ship is slow, and hooks hold it.
 The balls hit ships, hostile creatures in the sea and foes on the shore.
 
 A pack can also change how the game draws and steers. Each of these fields of `G` holds one function or one place, so a second pack must call the function that it replaces.
@@ -407,6 +410,32 @@ Pirates.salvage()                    -- Raise the sunk Black Gull of the hero wi
 
 A Black Gull that sinks is not lost. The flag `captain_sunk` stays in the save, and the shipwright of Gullhaven raises the ship for 600 gold.
 When the hero sinks her before the duel, Red Orla Marr swims ashore. The ship is back at her pier after 2 days.
+
+The content pack `more/sails.lua` holds Black Sails: the patrols on the sea ways, trade, contracts, the named ships, the kraken, the black head of the sea and the wreck of the Drowned Queen.
+Its parts are in the folder `more/sails`, and `scripts/thornkeep/sails` holds the art, the land and the test. To see one part at once, stand on the deck of your ship and call its function:
+
+```lua
+local Sails=require 'more.sails'
+local Way,Deep,Wares=Sails.part 'seaways',Sails.part 'deep',Sails.part 'wares'
+local ship=G.hero.ship
+Way.raise(Way.patrol.widow,ship.x+12,ship.y,math.pi)   -- The Red Widow comes 12 tiles east of the ship.
+Way.call()                                             -- The Pale Lantern comes in fog.
+Deep.omen(ship)                                        -- The water turns dark, and the kraken comes after 9 seconds.
+Deep.still(ship)                                       -- The sea is silent for 3 seconds, and the black head rises.
+Wares.stow(ship,'silk',4)                              -- Put 4 loads of silk into the hold.
+```
+
+Other packs can use these points:
+
+- `Sails.empty=true` keeps the sea free of patrols, escorts and monsters. The rules test sets it for the parts of other packs.
+- `Way.patrols` lists the ships on the ways. A new row with `id`, `kind`, `at`, `pace` and `first` adds a patrol. `at` holds places in deep water.
+- `N.news` in `more/sails/words.lua` lists what the harbour masters tell. A row can teach the true name of a creature.
+- `Ship.keeps` lists tables with the functions `save(ship,row)` and `load(ship,row)`. With them, a pack adds its own values to a ship in the save.
+- `Wares.ALONE` is the distance that the crew sails alone with loads on board. From a greater distance, `hail` opens the window `sails_hail`. The field `empty` of the offer skips this window.
+- `Wares.giveUp(contract)` ends a contract. The hero loses 6 honour, and a trader without an escort sails away.
+- `G.hush` is a time of the game. Until then, the sounds of the air and the music are silent.
+- `R.dark` is a table with `x`, `y`, `r`, `k` and `t`. The painter darkens the sea tiles in this circle.
+- `gills=1` in the row of an item lets the hero breathe in the wreck while he wears it.
 
 People and creatures have no sprites. The game draws each pose from shapes, so a movement has no fixed frames.
 

@@ -399,6 +399,12 @@ P.chests={
 {tier=4,x=443,y=924},
 {tier=5,x=408,y=948},
 {tier=5,x=410,y=949},
+{tier=4,x=456,y=907},
+{tier=4,x=484,y=953},
+{tier=4,x=505,y=953},
+{tier=4,x=533,y=927},
+{tier=4,x=552,y=927},
+{tier=5,x=567,y=928},
 }
 P.digs={
 {116,177,5},
@@ -481,6 +487,7 @@ P.dungeons={
 {boss="surtar",dark={0.36,0.24,0.26},ex=348,ey=671,levels={{dark={0.36,0.24,0.26},dx=627,dy=849,look="ash",title="The Ash Gate",ux=588,uy=886},{dark={0.36,0.24,0.22},dx=695,dy=861,look="lava",title="The Chain Works",ux=647,uy=864},{dark={0.07,0.06,0.11},dx=761,dy=870,look="crypt",title="The Dark Gallery",ux=713,uy=885},{dark={0.42,0.22,0.18},dx=58,dy=929,look="lava",title="The Lake of Fire",ux=6,uy=926},{dark={0.34,0.26,0.3},dx=122,dy=927,look="lava",title="The Hall of Wings",ux=69,uy=927},{bx=157,by=926,dark={0.34,0.2,0.18},look="lava",title="The Hearth",ux=159,uy=954}},name="The First Fire",needs="firstfire_open",tier=5,title="The oldest fire burns below it",tune="ff_deep"},
 {dark={0.16,0.25,0.3},ex=66,ey=433,levels={{bx=221,by=934,title="The Wet Hall",ux=223,uy=947}},name="Salt Mouth",tier=2,title="The tide goes in and out here, and something licks the walls",tune="east_cave"},
 {boss="nidhogg",dark={0.14,0.135,0.12},ex=50,ey=53,levels={{dark={0.14,0.135,0.12},dx=294,dy=951,look="roots",title="The Root Cellar",ux=285,uy=903},{dark={0.33,0.24,0.13},dx=364,dy=945,look="roots",title="The Sap Well",ux=334,uy=920},{bx=409,by=933,dark={0.25,0.26,0.33},look="roots",title="The Eaten Hall",tune="root_still",ux=440,uy=907}},name="The Hollow Root",ropes={{level=3,to=1,tx=288,ty=900,x=410,y=947}},secret="root_door",tier=4,title="Something eats, far below the linden",tune="root_deep"},
+{boss="drowned_purser",dark={0.13,0.26,0.42},ex=490,ey=328,levels={{dark={0.13,0.27,0.47},dx=498,dy=927,title="The Sand below the Masts",ux=456,uy=930},{bx=563,by=925,dark={0.13,0.24,0.38},title="The Hold of the Queen",ux=520,uy=928}},name="Wreck of the Drowned Queen",tier=4,title="Three masts stand out of the open sea",tune="sails_wreck"},
 }
 P.east={brook={bridge={27,462},pool={37.5,457.5},shore={39.5,460.5},spots={{37.5,457.5},{30.5,460.8},{20.5,464.4}}},cave={boss={221.5,934.5},number=20},coffins={{mob="jiangshi_old",x=665,y=307},{mob="jiangshi",x=655,y=222},{mob="jiangshi",x=635,y=318},{mob="jiangshi",x=658,y=294}},finds={{act="coffin",key="coffin1",n=1,x=665,y=307},{act="coffin",key="coffin2",n=2,x=655,y=222},{act="coffin",key="coffin3",n=3,x=635,y=318},{act="coffin",key="coffin4",n=4,x=658,y=294},{act="read",key="hill",x=657,y=307},{act="read",key="road",x=647,y=219},{act="oldtree",key="tree1",n=1,x=118,y=346},{act="read",key="bark1",x=123,y=344},{act="oldtree",key="tree2",n=2,x=132,y=356},{act="oldtree",key="tree3",n=3,x=612,y=226},{act="read",key="bark3",x=617,y=224},{act="oldtree",key="tree4",n=4,x=658,y=336},{act="read",key="gate1",x=660,y=426},{act="read",key="gate2",x=389,y=360},{act="read",key="brook",x=44,y=462},{act="read",key="market",x=58,y=474},{act="read",key="rock",x=126,y=488},{act="read",key="shore2",x=29,y=472},{act="read",key="shore3",x=402,y=415},{act="read",key="cave",x=69,y=437},{act="umbrella",key="umbrella",x=44,y=468},{act="read",key="rain",x=43,y=472}},gates={{town="Dustwall",x=658.5,y=428.5},{town="Gullhaven",x=387.5,y=362.5}},market={lamps={{63,461},{67,461},{71,464},{60,464},{60,468},{63,472},{67,472},{70,471},{71,468}},r=7,stalls={{62,463},{65,462},{69,462},{61,466},{61,470}},x=66,y=467},rock={beach={125.5,489.5},camp={125.5,480.5},x=125,y=480},shores={{94.5,452.5},{27.5,477.5},{399.5,419.5}},trees={{x=118,y=346},{x=132,y=356},{x=612,y=226},{x=658,y=336}}}
 P.eight_valley={barrels={{27,401},{23,404},{18,404},{14,401},{14,396},{18,393},{23,393},{27,396}},cx=20.5,cy=398.5,gate={35,397,35,400},x0=9,x1=32,y0=387,y1=410}
@@ -1083,6 +1090,9 @@ P.late={
 {name="root, creatures",x0=139,x1=139,y0=44,y1=44},
 {name="The Drum Isle",x0=678,x1=726,y0=331,y1=373},
 {name="The camp of the net thieves",x0=651,x1=669,y0=373,y1=393},
+{name="Masts of the Drowned Queen",x0=488,x1=493,y0=326,y1=331},
+{name="Wreck of the Drowned Queen, level 1",x0=448,x1=511,y0=896,y1=959},
+{name="Wreck of the Drowned Queen, level 2",x0=512,x1=575,y0=896,y1=959},
 }
 P.links={
 {715,837,738,733},
@@ -1386,6 +1396,11 @@ P.people={
 {look="ashkai_child",name="Lio",roam=6,role="ashkai_child",title="who runs",x=704.5,y=357.5},
 {look="ashkai_child_2",name="Senna",roam=6,role="ashkai_child",title="who asks questions",x=700.5,y=355.5},
 {look="ashkai_child_3",name="Bram",roam=6,role="ashkai_child",title="who wants to hunt",x=698.5,y=358.5},
+{look="harbour_master",name="Ellis Tarrow",role="harbour",title="harbour master",x=411.5,y=402.5},
+{look="harbour_master_2",name="Brida Kelp",role="harbour",title="harbour master",x=126.5,y=66.5},
+{look="harbour_master_2",name="Wen Sedge",role="harbour",title="harbour master",x=571.5,y=367.5},
+{look="harbour_master_2",name="Old Mother Sill",role="harbour",title="harbour master",x=49.5,y=402.5},
+{look="harbour_master",name="Harro Cask",role="harbour",title="harbour master",x=588.5,y=70.5},
 }
 P.pier={413,399}
 P.plains={camp={x=663.5,y=151.8},foal={x=641.5,y=173.5},pool={r=1.15,x=546,y=239},posts={{x=680.5,y=140.2},{x=683.5,y=163.2},{x=649.5,y=166.2}},queen={x=639.5,y=93.5},stones={{key="trader",x=549.5,y=240.5},{key="knight",x=543.5,y=237.5},{key="thief",x=547.5,y=245.5}},tigers={{x=704.5,y=81.5},{x=682.5,y=209.5}}}
@@ -1450,6 +1465,7 @@ P.regions={
 {danger=3,like=11,name="Drum Rock"},
 }
 P.root={calm={n=3,r=19,x=128,y=58},caps={{283,914},{287,918},{288,939},{288,943},{297,913},{297,917},{277,937},{277,941},{273,930},{269,926},{301,929},{305,928},{276,951},{272,948},{280,904},{293,909},{279,932},{295,924},{284,953},{296,947}},cave=21,curtains={{axis="y",tiles={{283,916},{284,916},{285,916},{286,916}},x=285,y=916.5},{axis="y",tiles={{288,941},{289,941},{290,941},{291,941},{292,941}},x=290.5,y=941.5},{axis="y",tiles={{297,915},{298,915},{299,915},{300,915},{301,915}},x=299.5,y=915.5},{axis="y",tiles={{273,939},{274,939},{275,939},{276,939}},x=275,y=939.5},{axis="x",tiles={{271,926},{271,927},{271,928},{271,929}},x=271.5,y=928},{axis="x",store=true,tiles={{303,925},{303,926},{303,927},{303,928}},x=303.5,y=927},{axis="x",tiles={{274,948},{274,949},{274,950},{274,951}},x=274.5,y=950}},docks={{350.5,913.5},{353.5,943.5}},holes={{431,905,2.6},{423,910.4,2.8},{415,904.6,2.8},{411,911.4,2.2},{432,912,2.4}},hydra={r=8.6,rocks={{frame={696,374},post={696,374},x=697.5,y=375.5},{frame={707,378},post={709,380},x=708.5,y=379.5}},wait={702.5,362.5},x=703.5,y=377.5},ledger={310,925},level={{256,896},{320,896},{384,896}},nest={392,907},nid={bowls={{404,934},{410,928}},meal={408.4,932.4},plans={{{{419,937},{420,938},{420,939}},{{415,943},{414,944}},{{408,943},{407,943},{406,943}},{{404,937},{403,936},{402,936}},{{405,930},{406,929}},{{412,927},{413,927},{414,927}},{{418,931},{419,931},{420,932}},{{416,939},{415,939},{414,939}},{{407,937},{407,936}},{{412,930},{413,931},{414,932}}},{{{420,935},{420,936},{420,937}},{{417,942},{416,943}},{{410,944},{409,944},{408,944}},{{404,940},{404,939},{403,938}},{{403,932},{404,931}},{{416,928},{417,929},{418,930}},{{416,937},{415,938},{415,939}},{{408,939},{407,938},{407,937}},{{412,931},{413,931}}},{{{419,941},{418,941},{417,941}},{{412,945},{411,944},{410,944}},{{405,942},{405,941},{404,940}},{{407,928},{408,928}},{{415,927},{415,928},{416,929}},{{420,933},{420,934},{420,935}},{{414,939},{413,940},{413,941}},{{413,932},{414,932},{415,932}}}},r=12.8,root={402,926},x=412,y=936},serpent={r=10,x=20.5,y=398.5},shallow=44,sick=17,song={290,904},spring={351,927},well={rx=12.2,ry=11.4,x=352,y=928}}
+P.sails={cave=22,sea={490,328},start={457.5,931.5},up={456,930}}
 P.seagates={
 {r=6.5,tx=533,ty=371.5,x=486.5,y=405.5},
 {r=6.5,tx=484,ty=405.5,x=530.5,y=371.5},
@@ -4476,6 +4492,28 @@ P.spawns={
 {k="ridge_lizard",n=1,r=2,t=400,x=655,y=322},
 {k="ashkai_hunter",n=1,r=2,t=300,x=660,y=354},
 {k="ashkai_huntress",n=1,r=2,t=300,x=661,y=354},
+{k="wreck_sailor",n=1,r=2,t=240,x=461,y=910},
+{k="wreck_sailor",n=1,r=2,t=240,x=460,y=909},
+{k="wreck_sailor",n=2,r=2,t=240,x=481,y=950},
+{k="wreck_sailor",n=1,r=2,t=240,x=480,y=950},
+{k="wreck_sailor",n=1,r=2,t=240,x=501,y=948},
+{k="wreck_sailor",n=1,r=2,t=240,x=502,y=949},
+{k="wreck_sailor",n=1,r=2,t=240,x=482,y=905},
+{k="wreck_sailor",n=1,r=2,t=240,x=483,y=906},
+{k="wreck_sailor",n=1,r=2,t=240,x=474,y=926},
+{k="wreck_sailor",n=1,r=2,t=240,x=474,y=925},
+{k="wreck_sailor",n=2,r=2,t=240,x=488,y=924},
+{k="wreck_sailor",n=1,r=2,t=240,x=489,y=924},
+{k="drowned_purser",lord=true,n=1,r=1,t=3840,x=563,y=925},
+{k="wreck_sailor",n=1,r=2,t=240,x=536,y=928},
+{k="wreck_sailor",n=1,r=2,t=240,x=536,y=928},
+{k="wreck_sailor",n=2,r=2,t=240,x=549,y=928},
+{k="wreck_sailor",n=1,r=2,t=240,x=550,y=927},
+{k="wreck_sailor",n=2,r=2,t=240,x=533,y=933},
+{k="wreck_sailor",n=2,r=2,t=240,x=550,y=933},
+{k="wreck_sailor",n=1,r=2,t=240,x=549,y=922},
+{k="wreck_sailor",n=2,r=2,t=240,x=533,y=922},
+{k="wreck_sailor",n=1,r=2,t=240,x=533,y=922},
 }
 P.start={266.5,268.5}
 P.towns={

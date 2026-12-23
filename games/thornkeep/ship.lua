@@ -1,5 +1,7 @@
 -- Large ships. A ship is one body with a heading, a deck for people, cannons and a crew. This module holds the rules and draws nothing.
--- Local axes: u points to the bow and v points to the port side. One unit is one tile, and heights are in pixels.
+-- Local axes: u points to the bow and v points to the port side. One unit is one tile for a ship of the full size, and heights are in pixels.
+-- The field k of a kind or of a ship is the size of the hull. A ship with k=.8 has the same deck, and each unit is .8 tiles long.
+-- All places on a deck, such as S.HELM, S.posts, S.beam and S.floorAt, are in units. S.world, S.localOf and S.deckAt know the size.
 -- The interface for the packs:
 --   S.new(kind,x,y,o)   Launch a ship near a place. The function returns nil when the sea has no room there. o can set these fields:
 --                       a, name, style, crew, mine, foe, guard, home, goods, store, sail, plan, hp, max, top, skill, truce, beaten and keep.
@@ -10,14 +12,24 @@
 --   S.list              All ships. ship.crew holds the living crew, ship.mine marks a ship of the hero, ship.home is the centre of its patrol.
 --   S.course(ship,plan,target)   follow, circle, board, flee, patrol or hold. Without a plan, a foe chooses for itself.
 --   S.aboard(ship,e,u,v) and S.leave(e)   Put a person on the deck, or take the person off.
---   S.fire(ship,side)   side is 1 for port and -1 for starboard.     S.hurt(ship,amount,source,x,y)
+--   S.fire(ship,side,shot)   side is 1 for port and -1 for starboard. shot is a name in S.shots: iron for the hull, chain for the sails,
+--                       grape for the crew, or fire. Without it, the crew loads ship.shot.     S.hurt(ship,amount,source,x,y)
+--   S.tear(ship,part,source)   Damage the sails. ship.rig goes from 1 to 0. Below S.BROKEN a ship is slow, and hooks hold it.
+--   S.yield(ship)       The ship gives up. Its crew does not fight any more, and the hero can take the ship.
 --   S.board(a,b) and S.part(a)   Join two ships with a plank, or cut the ropes.
 --   S.take(ship)        The ship and its living crew now belong to the hero.     S.sink(ship,source)
 --   S.moor(ship)        Bring a ship beside the closest shore, with a plank. A ship of others stays there until the next S.course.
 --   S.land(ship)        The crew of a ship at a berth goes ashore over the plank, one after the other. The helmsman stays on board.
 --   S.cross(e)          Send one person over the plank of its ship. S.cross(e,ship) leads from the shore to the deck of a ship.
 --   S.call(x,y)         Bring the ship of the hero to the shore near a place.
--- Moments: ship_sunk(ship,source), ship_boarded(ship,by), ship_taken(ship), ship_beaten(ship) when the last of a crew falls.
+-- Fields for the packs: mind(ship,dt,wx,wy,top) changes the course of a foe and returns the three last values. cunning lets a crew choose
+-- its shot, and shotFor(ship,target,distance) chooses it. A foe with aloof throws no hooks until the sails of its prey are torn.
+-- beak makes a ram at the bow. brother marks a pirate that lets a ship with the field black pass, and a guard attacks such a ship.
+-- drag is the part of the speed that is left while something holds the hull, and S.tow(ship,dx,dy,dt) pulls the hull. sturdy, ramming, quick, long
+-- and power change the damage that a ship takes and does, the time to load and the way of its balls.
+-- S.keeps is a list of tables with the functions save(ship,row) and load(ship,row), so a pack can add its own values to the save.
+-- Moments: ship_sunk(ship,source), ship_boarded(ship,by), ship_taken(ship), ship_beaten(ship) when the last of a crew falls,
+-- and ship_broken(ship,source) when its sails are gone.
 local D,World,X=require 'defs',require 'world',require 'data'
 local S={list={},balls={},awake=0}     -- awake is the time until which the painter works without a ship.
 local floor,ceil,min,max,abs,sqrt,sin,cos,atan2,pi=math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt,math.sin,math.cos,math.atan2,math.pi
@@ -34,6 +46,9 @@ S.SPREAD=.13                         -- Half of the angle of a broadside.
 -- A foe attacks the ship of the hero and all peaceful ships. A guard attacks the foes. The others flee from them and fire back.
 -- skill goes from 0 to 1. A crew with more skill loads faster, aims better and does more damage. The crew of the hero has a skill of 1.
 S.kinds={
+  -- The three sizes of the pirates: a quick cutter with 2 cannons on each side, a brig with 3, and the large ship with 4.
+  cutter={name='Pirate cutter',hp=130,top=5.9,guns=2,skill=.35,foe=true,k=.72,cloth=.6},
+  brig={name='Pirate brig',hp=190,top=5.4,guns=3,skill=.45,foe=true,k=.86,cloth=.8},
   pirate={name='Pirate ship',hp=260,top=5.1,guns=4,skill=.5,foe=true},
   trader={name='Merchant ship',hp=210,top=4.4,guns=2,skill=.3},
   royal={name='Royal ship',hp=360,top=4.8,guns=4,skill=.7,guard=true},
@@ -41,6 +56,8 @@ S.kinds={
   own={name='Your ship',hp=320,top=5.8,guns=4,skill=1},
 }
 local names={
+  cutter={'Quick Knife','Sour Gull','Little Sin','Wet Rat','Thin Excuse'},
+  brig={'Loose Tongue','Salt Fang','Bad Penny','Long Grudge','Second Share'},
   pirate={'Black Thorn','Widow Maker','Red Tooth','Salt Wolf','Last Laugh'},
   trader={'Good Bargain','Fat Goose','Honest Meg','Barley Moon'},
   royal={'Crown of Rowan','Bright Oath','Lion of the Vale'},
@@ -89,13 +106,14 @@ local function sea(x,y)
   return World.block[floor(y)*W+floor(x)]>=2
 end
 S.sea=sea
-local function toWorld(s,u,v) return s.x+u*s.fx+v*s.fy,s.y+u*s.fy-v*s.fx end
-local function toLocal(s,x,y) local dx,dy=x-s.x,y-s.y return dx*s.fx+dy*s.fy,dx*s.fy-dy*s.fx end
+local function toWorld(s,u,v) local k=s.k or 1 u,v=u*k,v*k return s.x+u*s.fx+v*s.fy,s.y+u*s.fy-v*s.fx end
+local function toLocal(s,x,y) local k=s.k or 1 local dx,dy=(x-s.x)/k,(y-s.y)/k return dx*s.fx+dy*s.fy,dx*s.fy-dy*s.fx end
 S.world,S.localOf=toWorld,toLocal
 local function on(s,x,y,pad)
   local dx,dy=x-s.x,y-s.y
   if dx*dx+dy*dy>34 then return false end
   local u,v=toLocal(s,x,y)
+  pad=pad/(s.k or 1)
   return abs(u)<=4.5+pad and abs(v)<=beam(u)+pad
 end
 S.on=on
@@ -103,9 +121,10 @@ S.on=on
 function S.at(x,y) for i=1,#list do local s=list[i] if on(s,x,y,0) then return s end end end
 -- Test the outline at a place. Return false with the point that touches, and the ship there.
 local function fits(s,x,y,fx,fy)
+  local z=s.k or 1
   for i=1,#rim do
     local p=rim[i]
-    local u,v=p[1],p[2]
+    local u,v=p[1]*z,p[2]*z
     if not sea(x+u*fx+v*fy,y+u*fy-v*fx) then return false,u,v end
   end
   for i=1,#list do
@@ -113,11 +132,11 @@ local function fits(s,x,y,fx,fy)
     if q~=s and not q.sunk and (q.x-x)^2+(q.y-y)^2<100 then
       for k=1,#rim do
         local p=rim[k]
-        local u,v=p[1],p[2]
+        local u,v=p[1]*z,p[2]*z
         if on(q,x+u*fx+v*fy,y+u*fy-v*fx,0) then return false,u,v,q end
         -- The outline of the other ship can also enter this hull between two points.
-        local a,b=toWorld(q,u*.89,v*.8)
-        a,b=a-x,b-y
+        local a,b=toWorld(q,p[1]*.89,p[2]*.8)
+        a,b=(a-x)/z,(b-y)/z
         local c,d=a*fx+b*fy,a*fy-b*fx
         if abs(c)<=4.5+MARGIN and abs(d)<=beam(c)+MARGIN then return false,c,d,q end
       end
@@ -130,7 +149,8 @@ S.fits=fits
 function S.room(s,x,y,fx,fy)
   if not fits(s,x,y,fx,fy) then return false end
   -- A tile holds a circle with a radius of .5, so a tilted grid needs a spacing of at most .7.
-  for i=-6,6 do local u=i*.7 for j=-3,3 do local v=j*.65 if abs(v)<=beam(u)+.2 and not sea(x+u*fx+v*fy,y+u*fy-v*fx) then return false end end end
+  local z=s.k or 1
+  for i=-6,6 do local u=i*.7 for j=-3,3 do local v=j*.65 if abs(v)<=beam(u)+.2 and not sea(x+(u*fx+v*fy)*z,y+(u*fy-v*fx)*z) then return false end end end
   return true
 end
 -- Find the closest place with room for a hull.
@@ -153,6 +173,9 @@ local function floorAt(u,v)
   return S.DECK
 end
 S.floorAt=floorAt
+-- The height of the deck of one ship above the sea, in pixels.
+local function deckAt(s,u,v) return floorAt(u,v)*(s.k or 1) end
+S.deckAt=deckAt
 -- Test a place for the feet of a person.
 local function open(u,v)
   if u<-4.12 or u>3.72 or abs(v)>beam(u)-.36 then return false end
@@ -275,7 +298,7 @@ function S.aboard(s,e,u,v)
   e.ship,e.u,e.v,e.cross,e.wayGoal,e.called=s,u,v,nil,nil,call
   e.x,e.y=toWorld(s,u,v)
   e.sx,e.sy=e.x,e.y
-  e.z=SEA+floorAt(u,v)
+  e.z=SEA+deckAt(s,u,v)
   e.wx,e.path=nil,nil
   if e.hx then e.hx,e.hy=e.x,e.y end
   if e.figure then e.figure.x,e.figure.y=e.x,e.y end
@@ -323,6 +346,7 @@ function S.walk(e,dx,dy)
   local s=e.ship
   if e.steers or s.sunk and s.sunk>2.4 then return false end
   local hero=G.hero
+  dx,dy=dx/(s.k or 1),dy/(s.k or 1)
   local du,dv=dx*s.fx+dy*s.fy,dx*s.fy-dy*s.fx
   local step=sqrt(du*du+dv*dv)
   local ou,ov=e.u,e.v
@@ -350,7 +374,7 @@ end
 
 -- People who stand on the same spot step aside.
 local function shuffle(s,dt)
-  local l=s.deck
+  local l,near=s.deck,.52/(s.k or 1)
   for i=1,#l do
     local a=l[i]
     if a.mob or a.npc then
@@ -360,10 +384,10 @@ local function shuffle(s,dt)
         if b~=a and b.hp and not b.body then
           local u,v=a.u-b.u,a.v-b.v
           local d=u*u+v*v
-          if d<.27 then
+          if d<near*near then
             if d<1e-4 then u,v,d=cos(i*2.4)*.01,sin(i*2.4)*.01,1e-4 end
             d=sqrt(d)
-            local k=(.52-d)/d*min(.5,3*dt)
+            local k=(near-d)/d*min(.5,3*dt)
             pu,pv=pu+u*k,pv+v*k
           end
         end
@@ -466,12 +490,12 @@ function S.lead(e,dx,dy)
   return x*k,y*k
 end
 -- The height of a person on the plank. The plank lies on the bulwark, so the way goes up at a hull.
-local TOP=SEA+S.DECK+S.RAIL+1
+local TOP=S.DECK+S.RAIL+1
 local function climb(c,k)
   local r=min(.32,.42/c.long)
   local a,b,z1,z2=0,1,c.z1,c.z2
-  if c.from then if k<r then return z1+(TOP-z1)*k/r end a,z1=r,TOP end
-  if c.ship then if k>1-r then return TOP+(z2-TOP)*(k-1+r)/r end b,z2=1-r,TOP end
+  if c.from then local top=SEA+TOP*(c.from.k or 1) if k<r then return z1+(top-z1)*k/r end a,z1=r,top end
+  if c.ship then local top=SEA+TOP*(c.ship.k or 1) if k>1-r then return top+(z2-top)*(k-1+r)/r end b,z2=1-r,top end
   return z1+(z2-z1)*(k-a)/(b-a)
 end
 -- The sea takes a creature or a person. The place in the realm is free again after a time, as after each other death.
@@ -506,13 +530,13 @@ local function crossings(dt)
         if S.companion(e) or e.pet then S.stow(e) elseif e.def then lose(e) end
       else
         -- The ends of the way move with the ships.
-        if from then c.x1,c.y1=toWorld(from,c.u1,c.v1) c.z1=SEA+S.DECK end
-        if to then c.x2,c.y2=toWorld(to,c.u2,c.v2) c.z2=SEA+S.DECK c.x3,c.y3=toWorld(to,c.u3,c.v3) end
+        if from then c.x1,c.y1=toWorld(from,c.u1,c.v1) c.z1=SEA+S.DECK*(from.k or 1) end
+        if to then c.x2,c.y2=toWorld(to,c.u2,c.v2) c.z2=SEA+S.DECK*(to.k or 1) c.x3,c.y3=toWorld(to,c.u3,c.v3) end
         local x,y,dx,dy=0,0,0,0
         local t,k=c.t,0
         if t<c.t1 then k=t/c.t1 x,y,dx,dy=c.x0,c.y0,c.x1-c.x0,c.y1-c.y0 e.z=c.z0+(c.z1-c.z0)*k
         elseif t<c.t1+c.time then k=(t-c.t1)/c.time x,y,dx,dy=c.x1,c.y1,c.x2-c.x1,c.y2-c.y1 e.z=climb(c,k)
-        elseif c.t3>0 then k=min(1,(t-c.t1-c.time)/c.t3) x,y,dx,dy=c.x2,c.y2,c.x3-c.x2,c.y3-c.y2 e.z=SEA+floorAt(c.u3,c.v3)
+        elseif c.t3>0 then k=min(1,(t-c.t1-c.time)/c.t3) x,y,dx,dy=c.x2,c.y2,c.x3-c.x2,c.y3-c.y2 e.z=SEA+deckAt(to,c.u3,c.v3)
         else x,y=c.x2,c.y2 end
         local l=sqrt(dx*dx+dy*dy)
         if l>.01 then e.fx,e.fy=dx/l,dy/l end
@@ -604,7 +628,7 @@ local function carry(s,dt,turn)
     e.x,e.y,e.sx,e.sy=x,y,x,y
     if e.fx and not e.steers then e.fx,e.fy=e.fx*c-e.fy*n,e.fx*n+e.fy*c end
     if e.steers then e.fx,e.fy=s.fx,s.fy end
-    local z=SEA+floorAt(e.u,e.v)
+    local z=SEA+deckAt(s,e.u,e.v)
     if e.z then e.z=e.z+max(-90*dt,min(90*dt,z-e.z)) else e.z=z end
   end
   for i=1,#G.shots do
@@ -623,9 +647,12 @@ local function ram(s,q)
   if (s.ramT or 0)>G.time then return end
   s.ramT,q.ramT=G.time+2.5,G.time+2.5
   local v=abs(s.v)+abs(q.v)*.5
-  if v>2.2 then
+  -- A pirate that lets the black flag pass touches its hull with care.
+  if v>2.2 and not (s.brother and q.black and not s.spurned) then
     local x,y=(s.x+q.x)/2,(s.y+q.y)/2
-    S.hurt(q,v*4,s.pilot or s,x,y) S.hurt(s,v*2.5,q.pilot or q,x,y,true)
+    -- A ram at the bow breaks the other hull and keeps the own one. The weight of the hull counts too.
+    S.hurt(q,v*4*(s.k or 1)*(s.beak and 2.6 or 1)*(s.ramming or 1),s.pilot or s,x,y) S.hurt(s,v*2.5*(q.k or 1)*(s.beak and .3 or 1),q.pilot or q,x,y,true)
+    if s.beak then q.v=q.v*.4 G.tell('ship_rammed',q,s) end
     G.sound('ship_crash',s,1,nil,22) G.shake=min(1,G.shake+.4*S.near(s))
   end
   s.v=s.v*.3
@@ -688,7 +715,7 @@ end
 -- Steer toward a world direction. wx and wy are zero when nobody steers. Return false when the ship rests.
 function S.sail(s,dt,wx,wy,top)
   local wind=S.wind(s)
-  top=(top or s.top)*(1+.13*wind)*(.45+.55*s.hp/s.max)*(1-.25*(s.burn or 0))
+  top=(top or s.top)*(1+.13*wind)*(.45+.55*s.hp/s.max)*(1-.25*(s.burn or 0))*(.24+.76*s.rig)*(s.drag or 1)
   if s.lash or s.sunk then wx,wy=0,0 end
   local want=wx~=0 or wy~=0
   local turn,goal=0,0
@@ -735,6 +762,18 @@ function S.sail(s,dt,wx,wy,top)
   local x,y=s.x+mx,s.y+my
   local ok,u,v,other=fits(s,x,y,fx,fy)
   if ok then set(s,x,y,a,dt) return true end
+  -- Two hulls that already overlap cannot turn. The water pushes this one away from the other one.
+  if other and not fits(s,s.x,s.y,s.fx,s.fy) then
+    local dx,dy=s.x-other.x,s.y-other.y
+    local l=max(.01,sqrt(dx*dx+dy*dy))
+    dx,dy=dx/l*1.6*dt,dy/l*1.6*dt
+    local was=other.sunk
+    other.sunk=1
+    local free=fits(s,s.x+dx,s.y+dy,s.fx,s.fy)
+    other.sunk=was
+    s.v=s.v*(1-dt)
+    if free then set(s,s.x+dx,s.y+dy,s.a,dt) return true end
+  end
   if other then ram(s,other) end
   s.touch,s.touchU=G.time,u
   -- Slide along the shore on one axis, as World.move does.
@@ -751,6 +790,14 @@ function S.sail(s,dt,wx,wy,top)
   s.w,s.v=0,s.v*(1-4*dt)
   carry(s,dt,0)
   return false
+end
+
+-- Something else pulls a hull over the water, such as a monster. Return false when the hull has no room there.
+function S.tow(s,dx,dy,dt)
+  local x,y=s.x+dx,s.y+dy
+  if s.sunk or not fits(s,x,y,s.fx,s.fy) then return false end
+  set(s,x,y,s.a,dt)
+  return true
 end
 
 -- Mooring ----------------------------------------------------------------------------
@@ -794,7 +841,7 @@ local function seek(s,count)
     local x,y,a=q.x+c[1],q.y+c[2],(h+c[3])*STEP
     local fx,fy=cos(a),sin(a)
     if beach(x,y,fx,fy) and fits(s,x,y,fx,fy) then
-      probe.x,probe.y,probe.fx,probe.fy=x,y,fx,fy
+      probe.x,probe.y,probe.fx,probe.fy,probe.k=x,y,fx,fy,s.k
       if S.landing(probe) and S.room(s,x,y,probe.fx,probe.fy) and clearWay(s,x,y,a) then
         q.done=true
         s.berth={x=x,y=y,a=a%TAU}
@@ -838,14 +885,25 @@ end
 
 -- Cannons ----------------------------------------------------------------------------
 S.RELOAD=4.2
+S.BROKEN=.3
 local BALL=11.5               -- The speed of a ball in tiles for each second.
 local WARN=1.25               -- The time from the cone on the water to the shot of a foe.
+-- The kinds of shot. hull and rig are the parts of the damage that go to the hull and to the sails. crew is the damage to a person near the hit.
+-- range is a part of S.RANGE, load a part of the time to load, wide widens the broadside, and n is the number of pieces from one cannon.
+S.shots={
+  iron={name='Iron',hull=1,rig=0,range=1,load=1,text='Breaks the hull.'},
+  chain={name='Chain',hull=.22,rig=1,range=.92,load=1,wide=1.3,text='Tears the sails. A ship without sails is slow, and hooks hold it.'},
+  grape={name='Grape',hull=.1,rig=.06,crew=9,range=.66,load=.85,wide=2,n=3,text='Sweeps the crew from the deck. It does not fly far.'},
+  fire={name='Fire',hull=.55,rig=.25,burn=.34,range=.9,load=1.35,text='Sets a ship on fire.'},
+}
+S.order={'iron','chain','grape','fire'}
 -- Fire all cannons of one side, one after the other.
-function S.fire(s,side)
+function S.fire(s,side,shot)
   if s.sunk or (s.load[side] or 0)>0 then return false end
-  s.load[side]=S.RELOAD*(1.6-.6*(s.mine and 1 or s.skill))
+  shot=S.shots[shot or s.shot] and (shot or s.shot) or 'iron'
+  s.load[side]=S.RELOAD*(1.6-.6*(s.mine and 1 or s.skill))*S.shots[shot].load*(s.quick or 1)
   s.salvo=s.salvo or {}
-  s.salvo[#s.salvo+1]={side=side,t=0,n=0}
+  s.salvo[#s.salvo+1]={side=side,t=0,n=0,shot=shot}
   return true
 end
 -- Return the place of a cannon and the direction of its shot.
@@ -855,8 +913,10 @@ local function muzzle(s,side,i)
   return x,y,side*s.fy,-side*s.fx
 end
 S.muzzle=muzzle
-local function guns(s) return s.guns==2 and 2 or 1,s.guns==2 and 3 or 4 end
+local function guns(s) return s.guns==2 and 2 or 1,s.guns==2 and 3 or s.guns==3 and 3 or 4 end
 S.gunsOf=guns
+-- The reach of the cannons of a ship with its present shot, in tiles.
+function S.rangeOf(s,shot) return S.RANGE*(s.long or 1)*(S.shots[shot or s.shot] or S.shots.iron).range end
 local function salvos(s,dt)
   local l=s.salvo
   for k=#(l or ''),1,-1 do
@@ -866,12 +926,16 @@ local function salvos(s,dt)
       local first,last=guns(s)
       local i=q.side>0 and first+q.n or last-q.n
       local x,y,dx,dy=muzzle(s,q.side,i)
-      local a=atan2(dy,dx)+(rnd()*2-1)*S.SPREAD*(2-1.2*(s.mine and 1 or s.skill))
-      S.balls[#S.balls+1]={x=x,y=y,z=13,vz=5+rnd()*5,dx=cos(a),dy=sin(a),speed=BALL,way=0,from=s,dmg=(10+rnd()*7)*(.6+.4*(s.mine and 1 or s.skill))}
+      local w=S.shots[q.shot] or S.shots.iron
+      for _=1,w.n or 1 do
+        local a=atan2(dy,dx)+(rnd()*2-1)*S.SPREAD*(2-1.2*(s.mine and 1 or s.skill))*(w.wide or 1)
+        S.balls[#S.balls+1]={x=x,y=y,z=13*(s.k or 1),vz=(5+rnd()*5)*(s.long or 1),dx=cos(a),dy=sin(a),speed=BALL*(w.n and .92+rnd()*.16 or 1),way=0,from=s,shot=q.shot,far=S.rangeOf(s,q.shot)+(q.shot=='grape' and .6 or 2),
+          dmg=(10+rnd()*7)*(.6+.4*(s.mine and 1 or s.skill))*(s.power or 1)}
+      end
       -- The ship leans away from the shot.
       s.kick=(s.kick or 0)-q.side*.012
       s.shots=(s.shots or 0)+1
-      S.puff(x+dx*.3,y+dy*.3,13,dx,dy,s,q.side)
+      S.puff(x+dx*.3,y+dy*.3,13*(s.k or 1),dx,dy,s,q.side)
       G.shake=min(1,G.shake+.1*S.near(s)) G.sound('ship_cannon',s,1,nil,26)
       q.n,q.t=q.n+1,.07+rnd()*.07
       if q.n>last-first then table.remove(l,k) end
@@ -908,8 +972,9 @@ local function blaze(s,dt)
   s.sootT=.2-.1*s.burn
   local q=S.flames[rnd(max(1,min(#S.flames,ceil(s.burn*8))))]
   local x,y=toWorld(s,q[1],q[2])
-  soot(x,y,S.DECK+q[3]+16)
-  G.burst(x,y,SEA+S.DECK+q[3]+8,1,255,176,72,.9,SPARK)
+  local high=(S.DECK+q[3])*(s.k or 1)
+  soot(x,y,high+16)
+  G.burst(x,y,SEA+high+8,1,255,176,72,.9,SPARK)
 end
 function S.spray(x,y) nextSplash=nextSplash%16+1 local q=S.splash[nextSplash] q.x,q.y,q.t,q.k=x,y,0,rnd() end
 -- Three places on each side and one at the stern can break. The picture of the hull shows them.
@@ -917,6 +982,8 @@ S.wounds={{-.85,1},{.35,1},{1.5,1},{-.85,-1},{.35,-1},{1.5,-1},{-4.5,0}}
 -- own is true when a ship hurts itself on another hull.
 function S.hurt(s,n,source,x,y,own)
   if s.sunk then return 0 end
+  -- sturdy is the part of a blow that a better hull still feels.
+  n=n*(s.sturdy or 1)
   s.hp=max(0,s.hp-n)
   s.flash,s.hitT=.16,G.time
   -- A fire can sink the ship later. The credit goes to the last one who hit it.
@@ -925,6 +992,8 @@ function S.hurt(s,n,source,x,y,own)
   if G.hero.ship==s then G.quiet=0 end
   if source and not own and (source==G.hero or source.mine) then
     s.truce=nil
+    -- A pirate does not let a black flag pass that fires at him.
+    if s.brother and not s.spurned then s.spurned=true G.tell('ship_spurned',s,source) end
     -- One stray ball makes no enemy. A broadside does. A deck without a crew has no anger.
     if not (s.foe or s.mine or s.angry or s.beaten) then
       s.wrong=(s.wrong or 0)+n
@@ -945,6 +1014,31 @@ function S.hurt(s,n,source,x,y,own)
   if s.hp<=0 then S.sink(s,source) end
   return n
 end
+-- Damage the sails. part is a part of whole sails. A small ship has less cloth, so it loses more.
+function S.tear(s,part,source)
+  if s.sunk then return end
+  local was=s.rig
+  s.rig=max(0,s.rig-part/(s.cloth or 1))
+  s.hitT=G.time
+  if G.hero.ship==s then G.quiet=0 end
+  if source and (source==G.hero or source.mine) then s.truce=nil if s.brother and not s.spurned then s.spurned=true G.tell('ship_spurned',s,source) end end
+  if was>=S.BROKEN and s.rig<S.BROKEN then
+    G.sound('ship_rip',s,1,nil,24)
+    G.tell('ship_broken',s,source)
+  end
+end
+-- Grape sweeps the deck: one piece hurts the closest person near its way.
+local function rake(s,b,n,by)
+  local best,t=1.7
+  for j=1,#s.deck do
+    local e=s.deck[j]
+    if e.hp and not e.dead and not e.body then local d=(e.x-b.x)^2+(e.y-b.y)^2 if d<best then best,t=d,e end end
+  end
+  if t then G.hurt(t,n*(.8+rnd()*.4),by,{}) return true end
+end
+-- Splinters and broken planks stay on the deck: at most three places.
+S.scars={{1.36,-.62},{-.98,-1.02},{.12,1.12}}
+function S.scar(s,n) s.scars=min(#S.scars,(s.scars or 0)+(n or 1)) end
 -- Make a member of a crew an enemy of the hero. The hero cannot strike a person of the realm, so a person loses that mark. A save still needs the data.
 local function rouse(m)
   m.side,m.alert,m.fighter='foe',20,true
@@ -965,6 +1059,7 @@ function S.ignite(s,k) if not s.sunk then if (s.burn or 0)<=0 then G.sound('burs
 -- Boards from the hold close the holes.
 function S.mend(s,n)
   s.hp=min(s.max,s.hp+n)
+  if (s.scars or 0)>0 then s.scars=s.hp>=s.max and 0 or s.scars-1 if s.scars<=0 then s.scars=nil end end
   local want=floor(#S.wounds*(1-s.hp/s.max)+.5)
   for i=#S.wounds,1,-1 do if s.holes[i] and (s.wounds or 0)>want then s.holes[i]=nil s.wounds=s.wounds-1 end end
 end
@@ -996,11 +1091,20 @@ local function balls(dt)
     local gone
     for k=1,#list do
       local s=list[k]
-      if s~=b.from and not s.sunk and b.z<S.DECK+S.RAIL and on(s,b.x,b.y,.12) then
+      local w=S.shots[b.shot] or S.shots.iron
+      -- Chain and grape fly over the rail, so they meet the sails and the people.
+      if s~=b.from and not s.sunk and b.z<(S.DECK+S.RAIL)*(s.k or 1)+(w.hull<.5 and 40 or 0) and on(s,b.x,b.y,w.crew and -.45 or .12) then
         gone=true
-        S.hurt(s,b.dmg,b.from.pilot or b.from,b.x,b.y) G.sound('ship_crack',s,1,nil,20) G.shake=min(1,G.shake+.16*S.near(s))
-        -- The splinters hurt the people beside the hole.
-        for j=#s.deck,1,-1 do local e=s.deck[j] if e.hp and not e.dead and (e.x-b.x)^2+(e.y-b.y)^2<.9 then G.hurt(e,b.dmg*.55,gunner(b.from),{}) break end end
+        local by=b.from.pilot or b.from
+        if w.rig>0 then S.tear(s,b.dmg*w.rig/118,by) end
+        S.hurt(s,b.dmg*w.hull,by,b.x,b.y) G.sound(w.crew and 'ship_hail' or 'ship_crack',s,1,nil,20) G.shake=min(1,G.shake+.16*w.hull*S.near(s))
+        if w.burn and rnd()<w.burn then S.ignite(s,.34) end
+        if w.crew then rake(s,b,w.crew*(b.from.mine and 1.6 or 1)*(b.from.power or 1),gunner(b.from)) if rnd()<.05 then S.scar(s) end
+        else
+          -- The splinters hurt the people beside the hole.
+          for j=#s.deck,1,-1 do local e=s.deck[j] if e.hp and not e.dead and (e.x-b.x)^2+(e.y-b.y)^2<.9 then G.hurt(e,b.dmg*.55*w.hull,gunner(b.from),{}) break end end
+          if w.hull>=.5 and rnd()<.14 and s.hp<s.max*.8 then S.scar(s) end
+        end
         break
       end
     end
@@ -1011,7 +1115,7 @@ local function balls(dt)
       if m then gone=true G.hurt(m,b.dmg*3,gunner(b.from),{}) S.spray(b.x,b.y) G.sound('ship_crack',b,1,nil,20) end
     end
     if not gone and not sea(b.x,b.y) then gone=true if b.from.mine then blast(b) end G.burst(b.x,b.y,World.z(b.x,b.y)+4,10,150,130,100,1.8) G.sound('burst',b) end
-    if not gone and (b.z<=0 or b.way>S.RANGE+2) then gone=true S.spray(b.x,b.y) G.burst(b.x,b.y,SEA+1,8,206,230,255,1.1,{up=66,life=.7}) G.sound('splash',b) end
+    if not gone and (b.z<=0 or b.way>(b.far or S.RANGE+2)) then gone=true S.spray(b.x,b.y) G.burst(b.x,b.y,SEA+1,8,206,230,255,1.1,{up=66,life=.7}) G.sound('splash',b) end
     if gone then table.remove(S.balls,i) end
   end
 end
@@ -1046,13 +1150,13 @@ local function gap(a,b)
   return long,au,av,bu,bv
 end
 S.gap=gap
--- Return a ship that lies close enough for a plank.
+-- Return a ship that lies close enough for a plank. Hooks also hold a ship without sails when only a corner of its hull is near.
 function S.beside(s)
   for i=1,#list do
     local q=list[i]
     if q~=s and not q.sunk and not q.lash and (q.x-s.x)^2+(q.y-s.y)^2<110 and abs(q.v)+abs(s.v)<5.5 then
       local d=gap(s,q)
-      if d<3.1 then return q,d end
+      if d<3.1 or q.rig<S.BROKEN and (q.foe or q.angry) and (q.x-s.x)^2+(q.y-s.y)^2<96 then return q,d end
     end
   end
 end
@@ -1081,7 +1185,10 @@ local function warp(q,s,dt)
   local u,v=toLocal(s,q.x,q.y)
   local turn=(s.a+(q.fx*s.fx+q.fy*s.fy>=0 and 0 or pi)-q.a+pi)%TAU-pi
   local a=q.a+max(-.5*dt,min(.5*dt,turn))
-  local x,y=toWorld(s,max(-1.2,min(1.2,u)),(v>=0 and 1 or -1)*(4.62+min(1.8,abs(turn)*1.8)))
+  local out=2*(1+(q.k or 1)/(s.k or 1))+.62+min(1.8,abs(turn)*1.8)
+  -- A hull before the bow or behind the stern goes to the side first, around the corner.
+  local round=abs(u)>3.6 and abs(v)<out-1
+  local x,y=toWorld(s,round and u*1.1 or max(-1.2,min(1.2,u)),(v>=0 and 1 or -1)*out)
   x,y=x-q.x,y-q.y
   local l=sqrt(x*x+y*y)
   if l<.06 and abs(turn)<.02 then return false end
@@ -1102,19 +1209,25 @@ local function hold(s,dt)
   if s.id>q.id then return end
   if abs(s.v)+abs(q.v)>=.6 then return end
   -- The crews pull the ships together until they lie side by side. Then they lay the plank.
-  local moved=warp(q,s,dt) or warp(s,q,dt)
-  if moved and s.lashT<9 then return end
+  -- When a corner holds the hulls for six seconds, they may rub over each other.
+  local rub=s.lashT>6 and (gap(s,q)>3.4 or not fits(q,q.x,q.y,q.fx,q.fy))
+  if rub then s.sunk=1 end
+  local moved=warp(q,s,dt)
+  if rub then s.sunk=nil end
+  moved=moved or warp(s,q,dt)
+  if moved and s.lashT<(rub and 14 or 9) then return end
   local d,au,av,bu,bv=gap(s,q)
   if d<4 then
     local ax,ay=toWorld(s,au,av)
     local bx,by=toWorld(q,bu,bv)
     lay(s,bx,by,au,av,q) lay(q,ax,ay,bu,bv,s)
-  elseif s.lashT>12 then S.part(s) end
+  elseif s.lashT>16 then S.part(s) end
 end
 -- A ship without a will of its own: nobody steers it, aims or takes a side.
 local function disarm(s) s.plan,s.foe,s.angry,s.guard,s.enemy,s.aim,s.volley,s.docked,s.lands=nil,nil,nil,nil,nil,nil,nil,nil,nil end
 -- A ship that lost its crew waits for a new owner.
-local function yield(s) disarm(s) s.plan,s.beaten='hold',true end
+local function yield(s) disarm(s) s.plan,s.beaten,s.salvo='hold',true,nil end
+S.yield=yield
 function S.take(s)
   disarm(s)
   s.mine,s.beaten,s.pilot=true,nil,s.pilot==G.hero and s.pilot or nil
@@ -1263,7 +1376,10 @@ S.steer=steer
 function S.course(s,plan,target) s.plan,s.aim,s.wantT,s.docked,s.lands=plan,target,0,nil,nil end
 -- Tell if a ship treats another one, or the hero in the small boat, as an enemy.
 local function against(s,q)
-  if q==G.hero then return s.foe or s.angry end
+  if q==G.hero then return (s.foe or s.angry) and not (s.brother and not s.spurned) end
+  -- A small boat is not worth the powder of a pirate. Pirates let a black flag pass, and the guards of the realm do not.
+  if s.brother and q.black and not s.spurned or q.brother and s.black and not q.spurned then return false end
+  if s.guard and q.black or q.guard and s.black then return true end
   return (q.foe or false)~=(s.foe or false) or s.angry and q.mine or q.angry and s.mine
 end
 -- Return the closest enemy of a ship: another ship, or the hero in the small boat.
@@ -1279,12 +1395,12 @@ function S.enemy(s,reach)
       if d<best then best,t=d,q end
     end
   end
-  if (s.foe or s.angry) and h.boat and not h.shade then local d=(h.x-s.x)^2+(h.y-s.y)^2 if d<best then best,t=d,h end end
+  if h.boat and not h.shade and against(s,h) then local d=(h.x-s.x)^2+(h.y-s.y)^2 if d<best then best,t=d,h end end
   return t,t and sqrt((t.x-s.x)^2+(t.y-s.y)^2)
 end
 -- A foe with a crew comes alongside a ship that is slow for some seconds. When this fails, it uses its cannons for a time.
 local function boards(s,t,dt)
-  if not s.foe or #s.crew<2 or t==G.hero or t.lash or s.loose and G.time-s.loose<25 or (s.failT or 0)>G.time then s.slowT=0 return false end
+  if not s.foe or #s.crew<2 or t==G.hero or t.lash or s.aloof and (t.rig or 1)>.35 or s.loose and G.time-s.loose<25 or (s.failT or 0)>G.time then s.slowT=0 return false end
   s.slowT=max(0,min(9,(s.slowT or 0)+(abs(t.v)<1.3 and dt or -2*dt)))
   if s.slowT<3 then s.boardT=0 return false end
   s.boardT=(s.boardT or 0)+dt
@@ -1309,6 +1425,14 @@ local function ahead(s,time)
 end
 -- Tell if a ship lies near a place.
 local function crowded(s,x,y) for i=1,#list do local o=list[i] if o~=s and (o.x-x)^2+(o.y-y)^2<42 then return true end end return false end
+-- A cunning crew tears the sails of a fast ship, sweeps a full deck that is near, and breaks the hull in all other cases.
+local function choose(s,t,d)
+  if s.shotFor then return s.shotFor(s,t,d) end
+  if not s.cunning or not t.deck then return s.shot end
+  if d<S.rangeOf(s,'grape')-.5 and #t.deck>1 and rnd()<.4 then return 'grape' end
+  if (t.rig or 1)>.45 and rnd()<s.cunning then return 'chain' end
+  return 'iron'
+end
 local function helm(s,dt)
   if s.lash and #s.crew>0 then retreat(s,dt) end
   local t,d=s.aim,nil
@@ -1384,6 +1508,12 @@ local function helm(s,dt)
     wx,wy=s.leg[1]-s.x,s.leg[2]-s.y
     top=s.top*.62
   end
+  -- Two ships that meet bow to bow stop each other. After two seconds, the crew of the foe backs off and shows its side.
+  if war and (plan=='circle' or plan=='follow') and s.touch and G.time-s.touch<.3 and abs(s.v)<1 then
+    s.jamT=(s.jamT or 0)+dt
+    if s.jamT>2 then s.jamT,s.backT,s.backSide=0,G.time+6,side or rnd()<.5 and 1 or -1 end
+  end
+  if t and (s.backT or 0)>G.time and not s.lash then wx,wy,top=-dx*.3-dy*s.backSide,-dy*.3+dx*s.backSide,s.top*.8 end
   s.wantT=(s.wantT or 0)-dt
   if wx~=0 or wy~=0 then
     s.thinkT=(s.thinkT or 0)-dt
@@ -1410,8 +1540,8 @@ local function helm(s,dt)
   local v=s.volley
   if v then
     v.t=v.t-dt
-    if v.t<=0 then s.volley=nil S.fire(s,v.side) end
-  elseif war and d<S.RANGE+4 and not s.lash and not calm then
+    if v.t<=0 then s.volley=nil S.fire(s,v.side,v.shot) end
+  elseif war and d<S.RANGE+4 and not s.lash and not calm and not s.busy then
     -- The crew aims at the place where the other ship is when the balls arrive. A change of its course or speed makes them miss.
     local x,y,a=ahead(s,WARN)
     local X,Y=ahead(t,WARN+d/BALL)
@@ -1419,10 +1549,14 @@ local function helm(s,dt)
     local c,n=cos(a),sin(a)
     local u,v=x*c+y*n,x*n-y*c
     local q=v>0 and 1 or -1
-    if abs(v)<S.RANGE+1 and abs(u)<1+abs(v)*.12 and s.load[q]<=0 then s.volley={side=q,t=WARN,time=WARN} s.idleT,s.trickT=0,0 end
+    if abs(v)<S.RANGE+1 and abs(u)<1+abs(v)*.12 and s.load[q]<=0 then
+      local shot=choose(s,t,d)
+      -- A crew waits with a shot that does not fly far enough.
+      if abs(v)<S.rangeOf(s,shot)+1 then s.volley={side=q,t=WARN,time=WARN,shot=shot} s.idleT,s.trickT=0,0 end
+    end
   end
   -- A foe beside a slow ship throws its ropes.
-  if s.foe and t and t.ship and t~=G.hero and not s.lash and not t.lash and #s.crew>1 and (plan=='board' or not calm) and (not s.loose or G.time-s.loose>25) then
+  if s.foe and t and t.ship and t~=G.hero and not s.lash and not t.lash and #s.crew>1 and not (s.aloof and (t.rig or 1)>.35) and (plan=='board' or not calm) and (not s.loose or G.time-s.loose>25) then
     -- A hull that touches something stands still, although its sails pull.
     s.close=(d<6.2 or plan=='board' and d<8) and (abs(t.v)<1.6 or t.touch and G.time-t.touch<.3) and (s.close or 0)+dt or 0
     if s.close>1.6 and gap(s,t)<3.5 then s.close=0 S.board(s,t) if t.mine then G.say('They board your ship!','ff6a7a') G.sound('horn') end end
@@ -1449,6 +1583,7 @@ function S.ward(e)
 end
 -- The planks creak when the hull rolls and turns, and at speed the bow meets a wave now and then.
 local function noises(s,dt)
+  if (G.hush or 0)>G.time then return end
   s.noiseT=(s.noiseT or 2)-dt
   if s.noiseT>0 then return end
   local rough=min(1,abs(s.roll)*14+abs(s.w)*1.4)
@@ -1485,7 +1620,7 @@ function S.new(kind,x,y,o)
   local k=assert(S.kinds[kind],kind)
   local a=o.a or 0
   local s={ship=true,kind=kind,x=x,y=y,a=a,fx=cos(a),fy=sin(a),v=0,w=0,mx=0,my=0,max=o.max or k.hp,hp=o.hp or o.max or k.hp,top=o.top or k.top,guns=k.guns,skill=k.skill,
-    foe=k.foe,guard=k.guard,crew={},deck={},holes={},load={[1]=0,[-1]=0},store={},goods={},burn=0,set=0,tick=rnd()*9,roll=0,pitch=0,heave=0}
+    k=o.k or k.k or 1,cloth=k.cloth,rig=1,shot='iron',foe=k.foe,guard=k.guard,crew={},deck={},holes={},load={[1]=0,[-1]=0},store={},goods={},burn=0,set=0,tick=rnd()*9,roll=0,pitch=0,heave=0}
   local nx,ny,na=S.search(s,x,y,a,o.reach or 12)
   if not nx then return nil end
   ids=ids+1
@@ -1494,11 +1629,11 @@ function S.new(kind,x,y,o)
   if s.foe==false or s.mine then s.foe=nil end
   if s.mine then s.guard=nil end
   if s.beaten then yield(s) end
-  s.hp=min(s.hp,s.max)
+  s.hp,s.rig=min(s.hp,s.max),max(0,min(1,s.rig))
   s.name=s.name or names[kind] and names[kind][rnd(#names[kind])] or k.name
   s.home=s.home or {x=nx,y=ny}
   list[#list+1]=s
-  if s.hp<s.max then local want=floor(#S.wounds*(1-s.hp/s.max)) for i=1,want do s.holes[(i*3)%7+1]=true end s.wounds=want end
+  if s.hp<s.max and not o.holes then local want=floor(#S.wounds*(1-s.hp/s.max)) for i=1,want do s.holes[(i*3)%7+1]=true end s.wounds=want end
   for i,id in ipairs(o.crew or {}) do S.hire(s,id,i) end
   return s
 end
@@ -1530,7 +1665,7 @@ local function tread(s,m,u,v,near,dt)
   m.wx,m.ai=nil,2
   if (m.u-u)^2+(m.v-v)^2<near*near then return true end
   local du,dv=route(m,u,v)
-  local k=2.4*dt/max(.01,sqrt(du*du+dv*dv))
+  local k=2.4*dt/max(.01,sqrt(du*du+dv*dv))*(s.k or 1)
   local dx,dy=(du*s.fx+dv*s.fy)*k,(du*s.fy-dv*s.fx)*k
   S.walk(m,dx,dy) G.face(m,m.x+dx,m.y+dy)
   m.moving=.12
@@ -1542,6 +1677,7 @@ local function relieve(s)
   s.mate=nil
   if m and m.steers then m.steers=nil if S.dress then S.dress(m,false) end end
 end
+S.tread=tread
 local function watch(s,dt)
   local m=s.mate
   if m and (m.dead or m.ship~=s or m.hp<s.mateHP) then s.mateT=G.time+8 relieve(s) return end
@@ -1665,9 +1801,10 @@ local function rock(s,dt)
   local w=G.weather or {}
   local storm=max(0,(w.wind or .3)-.45)*.75+((w.show=='rain' and w.power or 0)>1 and .25 or 0)
   storm=min(1.35,storm)
+  if (G.hush or 0)>G.time then storm=0 end
   s.tick=s.tick+dt*(.75+.4*storm)
   local t=s.tick
-  local calm=.25+.12*min(1,abs(s.v)/3)
+  local calm=(G.hush or 0)>G.time and .04 or .25+.12*min(1,abs(s.v)/3)
   local k=calm+storm*1.9
   s.kick=(s.kick or 0)*(1-min(1,2.2*dt))
   -- The hull leans to the outside of a turn, and the wind pushes on the sails.
@@ -1720,9 +1857,12 @@ function S.update(dt)
         local wx,wy,top=0,0
         if s.pilot==h and h.ship==s then
           wx,wy=s.wx or 0,s.wy or 0
-          if s.lash and (wx~=0 or wy~=0) and s.plank then s.tug=(s.tug or 0)+dt if s.tug>.5 then s.tug=nil S.part(s) end else s.tug=nil end
+          if s.lash and (wx~=0 or wy~=0) and s.plank then s.tug=(s.tug or 0)+dt if s.tug>(#s.lash.crew>0 and 1.4 or .5) then s.tug=nil S.part(s) end else s.tug=nil end
           s.wx,s.wy=0,0
-        elseif not s.mine and not s.moored and (#s.crew>0 or s.plan) then wx,wy,top=helm(s,dt) end
+        elseif not s.mine and not s.moored and (#s.crew>0 or s.plan) then
+          wx,wy,top=helm(s,dt)
+          if s.mind and not s.beaten then wx,wy,top=s.mind(s,dt,wx,wy,top) end
+        end
         if s.moored then mooring(s,dt,wx~=0 or wy~=0)
         else
           S.sail(s,dt,wx,wy,top)
@@ -1745,6 +1885,8 @@ function S.update(dt)
       if s.burn>0 then blaze(s,dt) end
       if s.v>2.2 and S.near(s)>.1 then spray(s,dt) end
       if h.ship==s and not s.sunk then noises(s,dt) if s.mine then haul(s) end end
+      -- Some time after the last hit, the crew sews the sails. A crew of the hero finishes the work, and another one makes the ship sail again.
+      if s.rig<1 and not s.sunk and not s.lash and not s.beaten and (s.hitT or -99)<G.time-(s.mine and 12 or 20) then s.rig=min(s.mine and 1 or max(s.rig,.55),s.rig+(s.mine and .022 or .008)*dt) end
       -- The sails open when somebody steers.
       local set=s.sunk and .35 or s.want and s.v>-.1 and 1 or 0
       s.set=s.set+max(-.55*dt,min(.7*dt,set-s.set))
@@ -1792,6 +1934,18 @@ function S.embark(s)
   S.fetch(s)
   s.back=nil
   G.jump=true
+end
+-- Take a ship and its crew out of the realm. Nothing sinks, and nobody dies.
+function S.remove(s)
+  if s.lash then S.part(s) end
+  if G.hero.ship==s then S.toBoat(s) end
+  for i=#s.deck,1,-1 do
+    local e=s.deck[i]
+    if e.def and (companion(e) or e.pet) then S.stow(e) else S.leave(e) if e.def then lose(e) drop(G.mobs,e) end end
+  end
+  for i=#s.crew,1,-1 do local m=s.crew[i] m.crew,s.crew[i]=nil,nil if not m.dead then S.leave(m) lose(m) drop(G.mobs,m) end end
+  s.gone=true
+  drop(list,s)
 end
 -- The ship of the hero that is closest.
 function S.mine(any)
@@ -1846,12 +2000,20 @@ local function muster(s)
   end
   return l
 end
+S.keeps={}
 function S.save(out,h)
   local l={}
   for i=1,#list do
     local s=list[i]
     if (s.mine or s.keep) and not s.sunk then
       local q={kind=s.kind,style=s.style,x=s.x,y=s.y,a=s.a,hp=max(1,floor(s.hp)),max=s.max,sail=s.sail,name=s.name,store=s.store,goods=s.goods,crew=muster(s),mine=s.mine,beaten=s.beaten}
+      -- The damage: the sails, the holes as one number with a bit for each, the deck and the fire. k is the size of a hull that differs from its kind.
+      local holes=0
+      for i=1,#S.wounds do if s.holes[i] then holes=holes+2^(i-1) end end
+      q.rig,q.holes,q.scars,q.burn=floor(s.rig*100+.5)/100,holes,s.scars,s.burn>0 and floor(s.burn*100)/100 or nil
+      if s.k~=(S.kinds[s.kind].k or 1) then q.k=s.k end
+      if s.shot~='iron' then q.shot=s.shot end
+      for _,f in ipairs(S.keeps) do f.save(s,q) end
       if s.keep then q.keep,q.foe,q.guard,q.angry,q.plan,q.home=true,s.foe,s.guard,s.angry,s.plan,s.home end
       if h.ship==s then q.hero={h.u,h.v,h.steers and 1 or 0} end
       if s.back then q.back=1 end
@@ -1903,10 +2065,14 @@ function S.restore(h,s)
       local most=number(q.max,1,1e5,S.kinds[kind].hp)
       local home=q.keep and type(q.home)=='table' and number(q.home.x,1,W-2) and number(q.home.y,1,LAND-2) and {x=q.home.x,y=q.home.y,r=number(q.home.r,4,60)} or nil
       -- New land can cover the old place, and a town can be the place of the hero. So the search takes the closest open sea, also when it is far.
-      local t=S.new(kind,x,y,{a=number(q.a,-7,7,0),max=most,hp=number(q.hp,1,most,q.hp==0 and 1 or most),sail=number(q.sail,1,S.SAILS or 1),name=text(q.name),style=text(q.style),
+      local mask=number(q.holes,0,2^#S.wounds-1)
+      local holes,wounds
+      if mask then holes,wounds={},0 mask=floor(mask) for i=1,#S.wounds do if floor(mask/2^(i-1))%2==1 then holes[i]=true wounds=wounds+1 end end end
+      local t=S.new(kind,x,y,{a=number(q.a,-7,7,0),max=most,rig=number(q.rig,0,1,1),holes=holes,wounds=wounds,scars=number(q.scars,1,#S.scars) and floor(q.scars) or nil,burn=number(q.burn,0,1,0),k=number(q.k,.6,1.3),shot=S.shots[q.shot] and q.shot or 'iron',hp=number(q.hp,1,most,q.hp==0 and 1 or most),sail=number(q.sail,1,S.SAILS or 1),name=text(q.name),style=text(q.style),
         store=items(q.store),goods=items(q.goods),mine=q.mine and true or nil,beaten=q.beaten and true or nil,back=q.back and true or nil,
         keep=q.keep and true or nil,foe=q.keep and q.foe and true or false,guard=q.keep and q.guard and true or nil,angry=q.keep and q.angry and true or nil,plan=q.keep and plans[q.plan] and q.plan or nil,home=home,reach=400})
       if t then
+        for _,f in ipairs(S.keeps) do f.load(t,q) end
         local cast=require 'cast'
         for _,p in ipairs(type(q.crew)=='table' and #q.crew<=24 and q.crew or {}) do
           if type(p)=='string' and X.creatures[p] then S.hire(t,p)
@@ -1944,7 +2110,7 @@ function S.reach(s,x,y)
   local u,v=toLocal(s,x,y)
   local a=max(-4.5,min(4.5,u))
   local b=max(-beam(a),min(beam(a),v))
-  return sqrt((u-a)^2+(v-b)^2),a,b
+  return sqrt((u-a)^2+(v-b)^2)*(s.k or 1),a,b
 end
 function S.bind(game,k)
   G,kit=game,k

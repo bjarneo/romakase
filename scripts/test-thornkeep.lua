@@ -60,6 +60,8 @@ local function finish() print(('thornkeep %s: %d checks passed'):format(part,pas
 -- pose makes pointers of 24 bytes, so 3 of them are 72 bytes. No table with pointers has this size.
 local function lean(bytes) return bytes<60 or math.abs(bytes-72)<4 end
 local kit={lean=lean,G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,limits={},dense={},hero=function() return h end}
+-- The sea has no patrols and no monsters in the parts of the other packs, so a voyage there meets only the ships that its test made.
+require('more.sails').empty=part~='sails'
 if part~='base' then
   new()
   -- The part limits checks the speed of the handheld. A pack can set limits for its own looks and add to the densest scene.

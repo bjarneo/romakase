@@ -901,6 +901,7 @@ G.on('phase',function(m,n)
   G.stopDeed(m)
   m.wind,m.back,m.cool,m.after,m.root,m.slow,m.ability=nil,nil,0,0,0,0,0
   G.act(m,'roar',.9)
-  G.sound('growl',m)
+  -- The field sound of phases names a cry of its own for this moment, such as a laugh.
+  G.sound(m.def.phases and m.def.phases.sound or 'growl',m)
 end)
 end

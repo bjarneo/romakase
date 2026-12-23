@@ -450,7 +450,7 @@ function P.data(X,kit)
   mob('pirate_gunner','Pirate Gunner',66,7,13,4,2.8,1.5,1.5,9.5,36,'foe',{folk=true,drops={{'lead_shot',4,10},{'tricorn',1,1,.14},{'pirate_sash',1,1,.1}},gear=.12,carries={'hand_cannon','cutlass'},xp=24})
   mob('pirate_bosun','Pirate Bosun',210,12,21,8,2.9,1.35,2,9,90,'foe',{folk=true,drops={{'pirate_sash',1,1},{'lead_shot',5,12,.5},{'heal_potion',1,2,.5}},gear=.7,carries={'boarding_axe','cutlass'},xp=62})
   mob('pirate_lookout','Lookout',40,5,10,2,3.7,.9,1.4,10,18,'foe',{folk=true,drops={{'pirate_sash',1,1,.1},{'bandage',1,2,.4}},gear=.06,xp=13})
-  mob('orla_marr','Red Orla Marr',620,17,29,11,4,1,1.75,12,340,'foe',{folk=true,drops={{'pearl',1,2},{'ruby',1,1}},gear=1,gifts=2,xp=520,phases={.66,.3},boss={days=100000,title='Captain of the Black Gull'},carries={'hand_cannon','cutlass'}})
+  mob('orla_marr','Red Orla Marr',620,17,29,11,4,1,1.75,12,340,'foe',{folk=true,drops={{'pearl',1,2},{'ruby',1,1}},gear=1,gifts=2,xp=520,phases={.66,.3,sound='captain_laugh'},boss={days=100000,title='Captain of the Black Gull'},carries={'hand_cannon','cutlass'}})
   -- A cook who hides his bones is still a foe: a guard of a chest, long dead.
   mob('dead_mate','The Dead Mate',190,13,23,6,2.8,1.2,1.7,7,0,'foe',{dead=true,drops={{'bonedust',3,6}},xp=70})
 
@@ -521,16 +521,19 @@ function P.voices(specs,families)
     chain={{'square',2100,1900,.03,.1},{'square',2500,2200,.03,.1,.05},{'square',1900,1700,.03,.1,.1},{'square',2600,2300,.03,.09,.15},{'noise',0,0,.24,.12,0,.6}},
     whistle={{'sine',1500,2300,.12,.24},{'sine',2300,2250,.18,.24,.12},{'sine',2250,1500,.14,.2,.3}},
     rope={{'noise',0,0,.22,.26,0,.25,'swell'},{'saw',120,190,.2,.08,0,1,'swell'}},
-    bell={rate=11025,len=1.2,level=1.15,{'knock',count=1,hz={658,658},over={1,.34,2,.2,3,.12,4.2,.08,.5,.12},fall=.34,snap=.2,loose=0}},
+    bell={rate=8000,len=1.05,level=1.15,{'knock',count=1,hz={658,658},over={1,.34,2,.2,3,.12,4.2,.08,.5,.12},fall=.34,snap=.2,loose=0}},
     dice={{'noise',0,0,.03,.3,0,.6},{'square',520,460,.02,.12},{'noise',0,0,.03,.26,.07,.5},{'square',610,540,.02,.1,.08},{'noise',0,0,.03,.2,.15,.5}},
     fuse={{'noise',0,0,.42,.16,0,.9,'swell'}},
-    blast={rate=11025,len=1.15,level=1.25,{'air',hz={0,1500,.08,700,.5,260,1,150},wide=2.4,env={0,1,.05,.9,.3,.5,1,0}},{'air',vol=.35,at=.36,len=.6,hz={0,1300,1,700},wide=1.2,flutter={{0,22,1,9},{0,.9,1,.9}},env={0,0,.1,1,1,0}},{'throat',vol=.7,len=.8,hz={0,92,.4,46,1,34},mouth={0,'u',1,'u'},rough=.4,bright=.3,env={0,1,.3,.7,1,0}}},
+    blast={rate=8000,len=1.15,level=1.25,{'air',hz={0,1500,.08,700,.5,260,1,150},wide=2.4,env={0,1,.05,.9,.3,.5,1,0}},{'air',vol=.35,at=.36,len=.6,hz={0,1300,1,700},wide=1.2,flutter={{0,22,1,9},{0,.9,1,.9}},env={0,0,.1,1,1,0}},{'throat',vol=.7,len=.8,hz={0,92,.4,46,1,34},mouth={0,'u',1,'u'},rough=.4,bright=.3,env={0,1,.3,.7,1,0}}},
     parrot={{'saw',900,1500,.08,.14},{'saw',1500,800,.1,.14,.08},{'saw',1000,1700,.07,.12,.21},{'saw',1700,900,.11,.12,.27}},
     oar={{'noise',0,0,.24,.16,0,.12,'swell'},{'saw',180,150,.07,.06}},
     cage={{'square',430,410,.05,.16},{'noise',0,0,.08,.26,0,.5},{'saw',90,140,.3,.09,.08,1,'swell'}},
   }
   if families then
     families.captain=v
+    -- Red Orla laughs when a new part of her fight begins: five short notes that fall, and one breath.
+    v.laugh={rate=8000,len=.92,tail=.1,far=30,{'throat',hz={0,392,.09,430,.18,404,.27,438,.36,392,.45,410,.54,360,.63,372,.75,300,1,236},mouth={0,'h',.06,'a',.17,'h',.23,'a',.34,'h',.4,'a',.52,'h',.58,'a',.72,'e',1,'h'},long=.86,open=.6,bright=.9,rough=.1,breath=.22,drive=1.4,
+      env={0,0,.03,1,.13,.15,.2,1,.31,.15,.37,.95,.48,.12,.55,.85,.66,.1,.74,.6,1,0}},{'air',vol=.22,at=.8,len=.24,hz={0,1500,1,800},wide=1.3,env={0,0,.3,1,1,0}}}
     -- One long sung note. The song at the fire plays it at the pitch of each step.
     v.song={rate=11025,len=.62,{'throat',hz={0,214,.08,220,1,219},mouth={0,'h',.12,'o',.6,'a',1,'o'},long=1,rough=.08,breath=.1,open=.55,bright=.7,shake={5,{0,0,.4,.012,1,.02}},env={0,0,.1,1,.7,.75,1,0}}}
   else for name,layers in pairs(v) do specs['captain_'..name]=layers end end
@@ -1634,7 +1637,7 @@ local function tend(s,dt)
   local l=mates(s)
   local mood,n=P.mood()
   -- An angry crew works slowly. A navigator finds more wind, and a gunner loads faster.
-  s.top=S.kinds.own.top*(mood=='angry' and .7 or l[1] and mood=='glad' and 1.1 or 1)
+  s.top=S.kinds.own.top*(s.swift or 1)*(mood=='angry' and .7 or l[1] and mood=='glad' and 1.1 or 1)
   if l[2] and mood=='glad' then for side=-1,1,2 do if (s.load[side] or 0)>0 then s.load[side]=max(0,s.load[side]-dt*.35) end end end
   local h=G.hero
   if h.ship~=s then return end

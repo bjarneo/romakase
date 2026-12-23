@@ -6,6 +6,10 @@ local sin,cos,pi,max,min,abs,floor,sqrt=math.sin,math.cos,math.pi,math.max,math.
 -- c and c2 are the planks, wale the dark planks, band the painted board, trim the gilded lines and keel the hull below the water.
 -- sail, sail2 and sail3 colour the cloth, and ink the sign on it. flag is the field of the flag, flagink its sign and fringe its edge. Without flag, the flag has the colour of the stripes.
 P.styles={
+  cutter={c=0x6a4a34,c2=0x76553c,wale=0x2c2020,keel=0x2e2626,band=0x4c3a34,lid=0x8a3a2a,trim=0x9a6c34,deck=0xa07c54,seam=0x66492f,rail=0x5e4030,glass=0xffc860,metal=0x3a3640,
+    sail=0xb8a684,sail2=0x8e3a2c,sail3=0xa8977a,ink=0x2a2026,ink2=0x8e1c22,flag=0x241e28,flagink=0xe8dcc0,mark='skull',head='skull',masts=1,set={2},lone=113,guns=2,size=.72},
+  brig={c=0x57382c,c2=0x634234,wale=0x281c1c,keel=0x2a2024,band=0x4a2630,lid=0x7d2230,trim=0xa8783a,deck=0x9a7650,seam=0x5f4632,rail=0x6a4834,glass=0xffc860,metal=0x3a3640,
+    sail=0x5c2430,sail2=0x38202c,sail3=0x662a36,ink=0xe8dcc0,ink2=0xd08a34,flag=0x241e28,mark='skull',head='skull',masts=2,guns=3,size=.86},
   pirate={c=0x4a3228,c2=0x553a2c,wale=0x241a1c,keel=0x2a2024,band=0x7d1f22,lid=0x9c2a2a,trim=0xb07a34,deck=0x9a7650,seam=0x5f4632,rail=0x5e4030,glass=0xffc860,metal=0x3a3640,
     sail=0x2b2630,sail2=0x8e1c22,sail3=0x322c38,ink=0xe8dcc0,ink2=0xd08a34,flag=0x241e28,mark='skull',head='skull',masts=3},
   trader={c=0xa87444,c2=0xb78150,wale=0x5f3d28,keel=0x6a3a2c,band=0x2c6e78,lid=0x2c6e78,trim=0xe8c46a,deck=0xbf9764,seam=0x86643e,rail=0x8a5c38,glass=0xffd884,metal=0x4a4650,
@@ -27,7 +31,7 @@ local T,UP=16*sqrt(2),1/cos(pi/6)
 local function smooth(x) x=max(0,min(1,x)) return x*x*(3-2*x) end
 local function shade(c,k) return floor(floor(c/65536)*k)*65536+floor(floor(c/256)%256*k)*256+floor(c%256*k) end
 -- Parts of the hull that show from some directions only, and the seven places that can break.
-local STERN,FRONT,HOLE,RIG=7,8,10,20
+local STERN,FRONT,HOLE,RIG,SCAR=7,8,10,20,21
 local YARD,GRID,TOP,BACK,MARK,ROLL,TIE,JIB=1,10,40,60,130,131,133,140   -- BACK is the way from a point of the cloth to its twin on the rear side.
 P.heads,P.marks={},{}
 function P.models(M,kit)
@@ -57,7 +61,7 @@ function P.models(M,kit)
   P.side=side
   -- The hull. Nodes 1 to 6 hold the sides below the deck: stern, middle and bow, with the port side first.
   M.hull={build=function(s,o)
-    s.m.size=1
+    s.m.size=o.size or 1
     -- A row of planks at one height. The low rows of the bow have fewer pieces.
     local function chain(node,d,i0,i1,z,k,r,c,out,glow,coarse)
       s.node=node
@@ -102,13 +106,22 @@ function P.models(M,kit)
         local function q(dx,dz,out) return {a+dx,b+d*(out or 0),z+dz} end
         quad(s,q(-4,-3.2),q(4,-3.2),q(4,3.4),q(-4,3.4),0x16121c,1)
         quad(s,q(-4.4,4),q(4.4,4),q(4.4,7.4,5.5),q(-4.4,7.4,5.5),o.lid,1.2)
-        if o.masts>2 or k==2 or k==3 then limb(s,a,b-d*2,z-.4,a,b+d*7.2,z-.2,1.8,2.4,o.metal) end
+        local guns=o.guns or o.masts>2 and 4 or 2
+        if guns>3 or k==2 or k==3 or guns==3 and k==1 then
+          limb(s,a,b-d*2,z-.4,a,b+d*7.2,z-.2,1.8,2.4,o.metal)
+          -- Long cannons have a ring of brass at the mouth.
+          if o.brass then limb(s,a,b+d*6,z-.2,a,b+d*8.2,z-.1,2.9,2.9,o.brass) end
+        end
       end
       -- Ribs strengthen the side.
       for _,u in ipairs{-2.2,-.85,.35,1.45,2.6} do
         s.node=u>1.7 and 5+j or 3+j
         local a,b,z=side(u,d,-3,.1,2.2) local x,y,w=side(u,d,26,1,2.8)
-        limb(s,a,b,z,x,y,w,1.3,1.3,o.wale)
+        limb(s,a,b,z,x,y,w,o.plates and 2 or 1.3,o.plates and 2 or 1.3,o.plates or o.wale)
+      end
+      -- Plates of iron lie over the widest planks of a strong hull.
+      if o.plates then
+        chain(1+j,d,1,1,6.4,.25,3.5,o.plates,.5) chain(3+j,d,2,4,6.4,.25,3.5,o.plates,.5) chain(5+j,d,5,7,6.4,.25,3.5,o.plates,.5)
       end
       if o.torn then
         -- Weed hangs from the planks of a ship that was under the sea.
@@ -209,6 +222,21 @@ function P.models(M,kit)
     end
     P.heads[o.head](s,px+9,pz+3,o,Rig)
     limb(s,3.6*T,0,DECK+FORE+6,5.6*T,0,DECK+FORE+24,2.3,1.2,o.rail)
+    -- A ram of iron below the bow.
+    if o.beak then
+      s.node=ROOT
+      local a,_,c=side(4.5,1,6,.2)
+      limb(s,a-9,0,c,a+4,0,c-.5,6.4,5,o.beak) limb(s,a+4,0,c-.5,a+17,0,c+.5,5,.6,o.beak) limb(s,a-4,0,c+5,a+7,0,c+2,2.2,1,0x8a8f9c)
+      for d=-1,1,2 do limb(s,a-6,d*5,c+1,a+9,d*2,c+.6,2.2,.5,0x6e7280) end
+    end
+    -- Broken planks on the deck.
+    for k,q in ipairs(S.scars) do
+      s.node=SCAR+k
+      local x,y,z=q[1]*T,q[2]*T,DECK+1.1
+      egg(s,x,y,z,8.6,5.2,.7,0x140e16)
+      limb(s,x-10,y+1.6,z+.4,x-3,y+.6,z+3.4,1.6,.4,0xd0a368) limb(s,x+10,y-1.8,z+.4,x+3.4,y-.4,z+4.2,1.6,.3,0xbf8f58) limb(s,x+2,y+5.6,z+.6,x+4,y+2,z+3.6,1.4,.3,0xd0a368)
+      limb(s,x-13,y-4+k*2,z+.4,x-9,y-6+k*2,z+.6,1,.7,o.rail)
+    end
     -- Broken planks. The rules open them one after another.
     for k,q in ipairs(S.wounds) do
       s.node=HOLE+k
@@ -241,6 +269,7 @@ function P.models(M,kit)
       spot(HOLE+k,ROOT,0,0,0)
       Z[HOLE+k]=floor(holes/2^(k-1))%2==1 and (q[2]==0 and a<.05 or q[2]*b>-.05) and 1 or 0
     end
+    for k=1,#S.scars do spot(SCAR+k,ROOT,0,0,0) Z[SCAR+k]=k<=(p.scars or 0) and 1 or 0 end
   end}
 
   -- The hero at the wheel holds two of its handles. The option steer asks for this pose, and it changes only the arms.
@@ -289,7 +318,8 @@ function P.models(M,kit)
 
   -- A mast. Its origin is the foot of the mast on the deck. brace turns the yards, set opens the sails, and fill is the push of the wind.
   M.mast={build=function(s,o)
-    s.m.size=1
+    s.m.size=o.size or 1
+    local rip=o.rip or 0
     s.node=ROOT
     local H=o.h
     local top=o.nest or H*.72
@@ -315,8 +345,9 @@ function P.models(M,kit)
         local function v(i,j) return {0,0,0,GRID+j*5+i+dark*BACK} end
         local c=j==1 and o.sail2 or o.sail
         if dark==1 then c=shade(c,.74-.05*j) end
-        if not (o.torn and j==0 and i==1) then tri(s,v(i,j),v(i+1,j),v(i,j+1),c,0,dark==1) end
-        if i<n-1-j and not (o.torn and j==1) then tri(s,v(i+1,j),v(i+1,j+1),v(i,j+1),c,0,dark==1) end
+        if rip>2 and i+j~=2 or rip==2 and (i==1 and j==0 or i==0 and j==1) or rip==1 and i==0 and j==1 then
+        elseif not (o.torn and j==0 and i==1) then tri(s,v(i,j),v(i+1,j),v(i,j+1),c,0,dark==1) end
+        if i<n-1-j and rip<2 and not (o.torn and j==1) then tri(s,v(i+1,j),v(i+1,j+1),v(i,j+1),c,0,dark==1) end
       end end end
       return
     end
@@ -329,7 +360,11 @@ function P.models(M,kit)
       local base,cols,rows=k==1 and GRID or TOP,q.cols,q.rows
       for j=0,rows-1 do for i=0,cols-1 do
         local c=(i==0 or i==cols-1) and o.sail2 or i%2==0 and o.sail3 or o.sail
-        local hole=o.torn and (i*3+j*5+k)%7
+        local hole=(o.torn or rip>0) and (i*3+j*5+k)%7
+        -- Chain shot opens the cloth: first a hole or two, then the lower half, and at last only rags hang on the yard.
+        if rip==1 and not o.torn then hole=hole==1 and 1 or hole==5 and 2 or 3
+        elseif rip==2 then hole=(j==rows-1 and i%2==0 or j==1 and i==1) and 6 or j==rows-1 and 2 or hole==1 and 1 or 3
+        elseif rip>2 then hole=(j>1 or i==cols-2 or j==1 and i%2~=k%2) and 6 or j==1 and 2 or i%2==k%2 and 3 or 1 end
         -- The light shines through the cloth, so its rear side has flat colours that grow darker to the foot.
         for rear=0,1 do
           local c=rear==1 and shade(c,.8-.12*j-.04*i) or c
@@ -337,7 +372,7 @@ function P.models(M,kit)
           local function piece(a,b,x,y,m,n) tri(s,v(a,b),v(x,y),v(m,n),c,0,rear==1) end
           if hole==1 or hole==4 and j==rows-1 then piece(i,j,i+1,j,i+hole%2,j+1)
           elseif hole==2 and j==rows-1 then piece(i,j,i+1,j,i+1,j+1)
-          elseif hole~=6 or j==0 then
+          elseif hole~=6 or j==0 and rip<3 then
             -- Mirrored halves give an even shade.
             if i*2<cols then piece(i,j,i+1,j,i,j+1) piece(i+1,j,i+1,j+1,i,j+1)
             else piece(i,j,i+1,j,i+1,j+1) piece(i,j,i+1,j+1,i,j+1) end
@@ -345,14 +380,14 @@ function P.models(M,kit)
         end
       end end
     end
-    if o.sign then s.node=MARK P.marks[o.mark](s,o.ink,Rig,o.ink2) end
+    if o.sign and rip<2 then s.node=MARK P.marks[o.mark](s,o.ink,Rig,o.ink2) end
     -- A sail with three corners in front of the first mast.
     if o.jib then
       s.node=ROOT limb(s,1,0,H*.8,o.jib,0,28,.45,.45,o.rope)
       for dark=0,1 do
         local function v(i) return {0,0,0,JIB+i+dark*6} end
         local function piece(a,b,d,c) tri(s,v(a),v(b),v(d),dark==1 and shade(c,.72) or c,0,dark==1) end
-        piece(0,3,5,o.sail2) piece(3,1,4,o.sail) piece(3,4,5,o.sail) if not o.torn then piece(5,4,2,o.sail2) end
+        piece(0,3,5,o.sail2) if rip<3 then piece(3,1,4,o.sail) end if rip<2 then piece(3,4,5,o.sail) end if not o.torn and rip<1 then piece(5,4,2,o.sail2) end
       end
     end
   end,move=function(s,p)
@@ -381,7 +416,8 @@ function P.models(M,kit)
       end end
       return
     end
-    joint(YARD,ROOT,0,0,0,brace,0,0)
+    -- A yard without its ropes hangs down on one side.
+    joint(YARD,ROOT,0,0,0,brace,0,(p.rip or 0)>2 and .3 or 0)
     -- The flat colours of the rear side also show on a front that points away from the light. Without them this side of the sails is almost black.
     local y=YARD*12
     local front=N[y+8]>0
@@ -415,7 +451,7 @@ function P.models(M,kit)
       spot(ROLL+k-1,YARD,0,0,0) spot(TIE+k-1,YARD,0,0,0)
       Z[ROLL+k-1],Z[TIE+k-1]=set<.99 and 1-.7*set or 0,set>.05 and 0 or 1
     end
-    if o.sign then
+    if o.sign and (p.rip or 0)<2 then
       -- The sign shows on the side of the cloth that the viewer sees.
       local q=o.sails[1]
       joint(MARK,YARD,3.2+q.deep*fill*(front and .93 or .8)+(front and .6 or -.6),0,q.z1+(q.z0-q.z1)*.53,front and 0 or pi,front and -.04 or .04,0)
@@ -438,7 +474,7 @@ function P.models(M,kit)
 
   -- Things on the deck. Each one stands at its own place, so that people walk around it.
   M.shipthing={build=function(s,o)
-    s.m.size=1
+    s.m.size=o.size or 1
     s.node=ROOT
     local c,c2=o.c2,o.rail
     local wood,light,frame=o.box or 0x8a5a34,o.box or 0xb07c48,o.frame or 0x6e4a2c
@@ -593,9 +629,32 @@ local masts={
   {u=-3.86,h=68,beam=1.36*T,lateen=true},
 }
 P.masts=masts
+-- The masts of a style from the bow to the stern. The field set of a style lists them, for example only the main mast.
+local first={{1},{1,2},{1,2,3}}
+function P.mastsOf(style) return style.set or first[style.masts or 3] end
 -- Return the name of the look of a ship. The field style of a ship can name another look than its kind, and a pack can add a row to P.styles.
 -- An unknown name gives the look of the ship of the hero.
-function P.styleOf(s) return P.styles[s.style] and s.style or P.styles[s.kind] and s.kind or 'own' end
+-- A ship that carries fittings or a black flag gets a style of its own, which the function makes from the plain one.
+-- fit is a table of looks for the style, such as {head='kraken',plates=0x5a5e6c}, and fitted counts its changes.
+function P.styleOf(s)
+  local name=P.styles[s.style] and s.style or P.styles[s.kind] and s.kind or 'own'
+  if not s.fit and not s.black and (s.k or 1)==(P.styles[name].size or 1) then return name end
+  if s.dressKey and s.dressOf==name and s.dressN==s.fitted and s.dressB==s.black then return s.dressKey end
+  local l={}
+  for k,v in pairs(s.fit or {}) do l[#l+1]=k..'='..(type(v)=='table' and table.concat(v,' ') or tostring(v)) end
+  table.sort(l)
+  local key=name..'+'..table.concat(l,',')..(s.black and '!' or '')..('@%.2f'):format(s.k or 1)
+  if not P.styles[key] then
+    local q={}
+    for k,v in pairs(P.styles[name]) do q[k]=v end
+    for k,v in pairs(s.fit or {}) do q[k]=v end
+    if s.black then q.flag,q.flagink,q.ink2,q.flagmark=0x201a24,0xf0e8d8,0xd08a34,'skull' end
+    q.size=s.k or 1
+    P.styles[key]=q
+  end
+  s.dressKey,s.dressOf,s.dressN,s.dressB=key,name,s.fitted,s.black
+  return key
+end
 -- Return the options of a part of a ship. sail is the number of the colour that the hero chose.
 function P.options(kind,part,sail)
   local o={}
@@ -603,13 +662,18 @@ function P.options(kind,part,sail)
   local c=sail and P.sails[sail]
   if c then o.sail,o.sail2,o.sail3,o.ink=c[2],c[3],c[2],c[4] end
   o.rope=o.torn and 0x3c4a44 or 0x3a2c26
-  if type(part)=='number' then for k,v in pairs(masts[part]) do o[k]=v end
+  -- A part above 10 is a mast with torn sails: 10 times the step of the damage from 1 to 3, and the number of the mast.
+  if type(part)=='number' then
+    o.rip=floor(part/10)
+    part=part%10
+    for k,v in pairs(masts[part]) do o[k]=v end
+    if o.lone and part==2 then o.jib=o.lone end
   else
     -- A name with a number is one picture of a row, such as puff3.
     local name,phase=part:match('^(%a+)(%d)$')
     o.part,o.phase=name or part,tonumber(phase)
   end
-  if part=='flag' then o.field,o.ink=kind=='own' and c and c[3] or o.flag or o.sail2,o.flagink or o.ink else o.fringe=nil end
+  if part=='flag' then o.field,o.ink,o.mark=kind=='own' and c and c[3] or o.flag or o.sail2,o.flagink or o.ink,o.flagmark or o.mark else o.fringe=nil end
   return o
 end
 
@@ -670,7 +734,7 @@ function P.game(G,kit)
   end
   function World.z(x,y)
     local s=#S.list>0 and S.at(x,y)
-    if s and not (s.sunk and s.sunk>2.4) then return S.SEA+S.floorAt(S.localOf(s,x,y)) end
+    if s and not (s.sunk and s.sunk>2.4) then return S.SEA+S.deckAt(s,S.localOf(s,x,y)) end
     return height(x,y)
   end
   function World.clear(x,y,r,boat,force)
@@ -740,17 +804,40 @@ function P.game(G,kit)
       if q~=s and not q.sunk and not q.away and (q.foe or q.angry) and (q.x-s.x)^2+(q.y-s.y)^2<196 then
         s.showBoth=true
         local u,v=S.localOf(s,q.x,q.y)
-        local d=abs(v)
-        if d<S.RANGE+1.6 and abs(u)<2.4+d*.3 and d<best then best,s.aims=d,v>0 and 1 or -1 end
+        local d=abs(v)*(s.k or 1)
+        if d<S.rangeOf(s)+1.6 and abs(u)<2.4+d*.3 and d<best then best,s.aims,s.prey=d,v>0 and 1 or -1,q end
       end
     end
   end
+  -- The hero steers, and the crew fires while the button stays down: the side that shows to the enemy, when its cannons bear.
+  local function volley()
+    local h=G.hero
+    local s=h.steers and h.ship
+    local q=s and s.aims and G.held and G.held.x and s.prey
+    if not q or q.sunk or h.cross or s.load[s.aims]>0 or s.lash then return end
+    local u,v=S.localOf(s,q.x+(q.mx or 0)*18,q.y+(q.my or 0)*18)
+    if abs(u)<1.5+abs(v)*.12 and abs(v)*(s.k or 1)<S.rangeOf(s)+.7 then S.fire(s,s.aims) end
+  end
   G.on('update',function(dt)
     S.update(dt)
-    look(dt) aim()
+    look(dt) aim() volley()
   end)
+  -- The kinds of shot that the crew can load. A pack can teach another one.
+  function P.knows(id) local f=G.hero.flags return id~='fire' or f and f.ship_fire end
+  local function reload(s,way)
+    local at=1
+    for i,id in ipairs(S.order) do if id==s.shot then at=i end end
+    repeat at=(at-1+way)%#S.order+1 until P.knows(S.order[at])
+    s.shot=S.order[at]
+    P.shotT=G.time
+    G.sound('move')
+    P.shown=P.shown or {}
+    if not P.shown[s.shot] then P.shown[s.shot]=true G.say(S.shots[s.shot].name..' shot. '..S.shots[s.shot].text) end
+  end
 
-  -- The buttons at the wheel. L1 fires to the port side and R1 to the starboard side.
+  -- The hooks hold a ship with broken sails, and each ship that is slow.
+  function P.holds(q) return q.rig<S.BROKEN or abs(q.v)<2.3 or #q.crew==0 end
+  -- The buttons at the wheel. L1 fires to the port side and R1 to the starboard side. L2 and R2 choose the shot.
   function G.button(b,h)
     if button and button(b,h) then return true end
     local s=h.ship
@@ -767,11 +854,15 @@ function P.game(G,kit)
     elseif b=='a' then
       if G.aim(1.9) then return false end
       local q=not s.lash and S.beside(s)
-      if q and (q.foe or q.angry) then S.board(s,q) S.unhelm(h) G.say('The hooks fly over to the '..q.name..'.',good)
+      if q and (q.foe or q.angry) and not P.holds(q) then
+        -- A ship with whole sails tears itself free.
+        G.say('The hooks slip off. The '..q.name..' is too fast. Chain shot tears its sails.',bad) G.sound('deny')
+      elseif q and (q.foe or q.angry) then S.board(s,q) S.unhelm(h) G.say('The hooks fly over to the '..q.name..'.',good)
       -- A pack offered something here, such as the word for a gate in the sea. The normal action uses it.
       elseif G.focus then return false
       elseif s.berth and S.moor(s) then G.say('You bring the '..s.name..' to the shore.') G.sound('ship_plank')
       else S.unhelm(h) G.sound('move') end
+    elseif b=='l2' or b=='r2' then reload(s,b=='r2' and 1 or -1)
     elseif b=='b' then S.unhelm(h) G.sound('move')
     elseif b=='y' or b=='start' or b=='back' then return false end
     return true
@@ -855,7 +946,7 @@ function P.deeds(M,kit)
     if not s.mine then S.take(s) end
     S.stroll(h,S.HELM,0,function()
       S.helm(h) G.sound('equip')
-      if not P.told then P.told=true G.say('The pad steers. The ship speeds up slowly.') G.say('L1 and R1 fire the cannons of one side.') end
+      if not P.told then P.told=true G.say('The pad steers. The ship speeds up slowly.') G.say('Hold X, and the crew fires the side that shows to the enemy.') G.say('L1 and R1 fire one side. L2 and R2 change the shot.') end
     end)
   end
   function A.seachest(f)
@@ -867,7 +958,10 @@ function P.deeds(M,kit)
   end
   function A.cabin(f) G.open('cabin',f.ship) end
   function A.gangway(f) S.cross(G.hero,f.ship) end
-  function A.hooks(f) if S.board(f.ship,f.to) then G.say('The hooks fly over to the '..f.to.name..'.',good) end end
+  function A.hooks(f)
+    if (f.to.foe or f.to.angry) and not P.holds(f.to) then return deny('The '..f.to.name..' is too fast for the hooks. Chain shot tears its sails.') end
+    if S.board(f.ship,f.to) then G.say('The hooks fly over to the '..f.to.name..'.',good) end
+  end
   function A.climb(f)
     local h=G.hero
     h.boat=nil
@@ -903,8 +997,10 @@ function P.voices(specs,families)
     plank={{'noise',0,0,.05,.4,0,.25},{'sine',210,120,.09,.4},{'noise',0,0,.06,.3,.12,.2},{'sine',160,95,.1,.35,.12}},
     cannon={{'noise',0,0,.05,.34,0,.6},{'noise',0,0,.64,.5,.02,.12},{'sine',120,30,.46,.36}},
     crack={{'noise',0,0,.05,.44,0,.7},{'noise',0,0,.22,.4,.03,.22},{'sine',170,60,.16,.36}},
+    hail={{'noise',0,0,.04,.34,0,.75},{'noise',0,0,.04,.3,.05,.6},{'noise',0,0,.05,.32,.1,.7},{'noise',0,0,.04,.24,.17,.55},{'sine',230,120,.05,.2,.02}},
+    rip={rate=11025,len=.4,level=1.05,{'air',hz={0,900,.6,2600,.75,1500,1,3400},wide=1.6,flutter={{0,34,1,60},{0,.5,1,.8}},env={0,0,.12,.7,.6,1,.68,.35,.76,1,1,0}}},
     crash={{'noise',0,0,.5,.45,0,.14},{'sine',95,38,.46,.36},{'noise',0,0,.08,.36,.16,.5},{'noise',0,0,.08,.3,.3,.4}},
-    sinking={{'noise',0,0,1.26,.36,0,.05,'swell'},{'saw',70,38,1,.11,.08},{'sine',60,26,1.26,.32},{'noise',0,0,.7,.28,.56,.3,'swell'}},
+    sinking={{'noise',0,0,1.05,.36,0,.05,'swell'},{'saw',70,38,1,.11,.08},{'sine',60,26,1.05,.32},{'noise',0,0,.55,.28,.5,.3,'swell'}},
     creak={{'saw',92,128,.3,.1,0,1,'swell'},{'saw',136,100,.25,.08,.26,1,'swell'}},
     wave={{'noise',0,0,1,.26,0,.1,'swell'}}
   }
@@ -1068,23 +1164,27 @@ function P.ui(U,kit)
   end
   -- The board at the wheel covers the slots for the items: the hull from above, its cannons and its health.
   local function wheel(s)
-    local w,h=92,34
+    local w,h=92,48
     local x,y=U.w-w-4,U.h-h-4
     panel(x,y,w,h)
-    local cx,cy=x+w/2,y+18
+    -- The shot that the crew loads. It shines for a moment after a change.
+    text(S.shots[s.shot].name,x+w/2,y+3,G.time-(P.shotT or -9)<1.2 and 'fff3ce' or gold,'c')
+    hint('l2','',x+4,y+4) hint('r2','',x+w-8-width(U.key('r2')),y+4)
+    local cx,cy=x+w/2,y+29
     color('3a2618') hull(cx,cy,14,0,-1,1.0)
     color(s.hp<s.max*.3 and 'd8543c' or 'b07c48') hull(cx,cy,12.4,0,-1,1)
     local first,last=S.gunsOf(s)
     for side=-1,1,2 do
-      local ready=1-s.load[side]/S.RELOAD
+      local ready=max(0,1-s.load[side]/S.RELOAD)
       for i=first,last do
         local py=cy+5-(i-first)*3.4
         g.setColor(.05,.03,.08,.8) g.rectangle('fill',cx-side*7-(side>0 and 9 or 0),py,9,2)
         color(ready>=1 and gold or '8a6a4a') g.rectangle('fill',cx-side*7-(side>0 and 9*ready or 0),py,9*ready,2)
       end
     end
-    hint('l1','',x+4,y+13) local k=width(U.key('r1'))+4 hint('r1','',x+w-4-k,y+13)
-    bar(x+6,y+h-6,w-12,2,s.hp/s.max,s.burn>0 and 'ff8a3a' or '78b64a')
+    hint('l1','',x+4,y+23) local k=width(U.key('r1'))+4 hint('r1','',x+w-4-k,y+23)
+    bar(x+6,y+h-9,w-12,2,s.hp/s.max,s.burn>0 and 'ff8a3a' or '78b64a')
+    bar(x+6,y+h-5,w-12,2,s.rig,s.rig<S.BROKEN and 'c93027' or 'e8dcb8')
     local q=not s.lash and S.beside(s)
     if s.moored then return end
     local label=q and (q.foe or q.angry) and 'Throw the hooks' or G.focus and G.focus.label or s.berth and 'Moor the ship' or 'Leave the wheel'
@@ -1092,11 +1192,13 @@ function P.ui(U,kit)
   end
   -- The enemy ship has a bar at the top, as a lord has.
   local function enemy(h)
-    if G.target and G.target.def.lord then return end
+    if G.boss or G.target and G.target.def.lord then return end
     local t=rival(S,h.ship or h,15)
     if not t or not (h.ship or h.boat) then return end
     local w=min(140,U.w-190)
     bar((U.w-w)/2+15,25,w,4,t.hp/t.max,t.burn>0 and 'ff8a3a' or 'c93027')
+    -- The second line shows the sails. Below the limit, the hooks hold.
+    bar((U.w-w)/2+15,31,w,2,t.rig,t.rig<S.BROKEN and '65e0ff' or 'e8dcb8')
     text(t.name,U.w/2+15,13,'ff9582','c')
   end
   -- The name of the ship shows for a time when the hero comes on board.
