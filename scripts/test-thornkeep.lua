@@ -1,4 +1,4 @@
--- Test the rules of Thornkeep without a window. Run from the repository root:
+-- Test the rules of Norn without a window. Run from the repository root:
 --   luajit scripts/test-thornkeep.lua           All parts. Each part is a process of its own, and 6 of them run at the same time.
 --   luajit scripts/test-thornkeep.lua giants    One part: base, limits, a name in blocks below, or the name of a content pack with a test
 package.path='games/thornkeep/?.lua;'..package.path

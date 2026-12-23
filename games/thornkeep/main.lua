@@ -1,4 +1,4 @@
--- Thornkeep: an open realm seen from above. This file holds input, the camera and the screens.
+-- Norn: an open realm seen from above. Thornkeep is the castle of the Hollow King, and it was the first name of the game. This file holds input, the camera and the screens.
 local g=love.graphics
 local fs=love.filesystem
 local D,X,World=require 'defs',require 'data',require 'world'
@@ -893,8 +893,8 @@ function love.draw()
   elseif mode=='title' then
     g.setColor(.06,.035,.02,.46) g.rectangle('fill',0,0,vw,vh)
     g.push() g.scale(.5)
-    F.draw('title',vw-290,floor(vh*.49)-57)
-    F.label('An open realm of steel, spells and thorns',vw,vh*.76,'fff3ce',F.gilt)
+    F.logo(vw,floor(vh*.8)-12)
+    F.label('An open realm of steel, spells and fate',vw,vh*.8,'fff3ce',F.gilt)
     g.pop()
     for i,s in ipairs(title.items) do
       local y=floor(vh*.51)+i*21

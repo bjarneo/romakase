@@ -435,7 +435,7 @@ make.menu=function(tab)
     if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills..(h.champions>0 and ', champions '..h.champions or '')},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
     if r.log then local l={} for i=max(1,#G.log-12),#G.log do l[#l+1]={G.log[i][1],G.log[i][3]} end return l end
     if r.id=='meter' then return {{'Frame meter',gold},{'Shows the speed in a corner.'},{'Frame: ms from picture to picture'},{'Work: ms that the game needs'},{'Late: late frames of the last 600'},{'Other numbers: load of a frame'}} end
-    return {{'Thornkeep',gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{G.where or ''}}
+    return {{'Norn',gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{G.where or ''}}
   end
   w.press=function(b) return w.tab==U.book and Book.press(b,w) end
   w.hints=function(r)
@@ -1004,7 +1004,7 @@ make.map=function()
   if under then local _,sx,sy=levelMap() cx,cy=(h.x-sx)-(h.y-sy)+SLOT,((h.x-sx)+(h.y-sy))/2 else cx,cy=(h.x-h.y)/2+MX,(h.x+h.y)/4 end
   local cave=World.level(h.x,h.y)
   local lairs=under and {} or M.lairs()
-  local title=fit(under and G.where..(cave and #cave.levels>1 and ', level '..G.level..' of '..#cave.levels or '') or 'The realm of Thornkeep',U.w-90)
+  local title=fit(under and G.where..(cave and #cave.levels>1 and ', level '..G.level..' of '..#cave.levels or '') or 'The realm of Norn',U.w-90)
   return {press=function(b)
       if b=='x' or b=='y' then if under then zoom=zoom==2 and 3 or 2 else zoom=zoom==1 and 2 or zoom==2 and .5 or 1 end G.sound('move')
       elseif b=='b' or b=='back' or b=='start' or b=='a' then U.close() end

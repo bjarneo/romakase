@@ -35,7 +35,7 @@ R.stats={quads=0,tiles=0}
 function R.load()
   g.setDefaultFilter('nearest','nearest')
   local most=g.getSystemLimits().texturesize
-  assert(most>=math.max(A.w,A.h),'Thornkeep needs textures of '..math.max(A.w,A.h)..' pixels, and this graphics chip has a limit of '..most..'.')
+  assert(most>=math.max(A.w,A.h),'Norn needs textures of '..math.max(A.w,A.h)..' pixels, and this graphics chip has a limit of '..most..'.')
   image=g.newImage('atlas.png')
   image:setFilter('nearest','nearest')
   R.image=image

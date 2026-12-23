@@ -518,7 +518,7 @@ local function trial()
   local w,h=getDimensions()
   local _,_,flags=love.window.getMode()
   local name,_,_,device=g.getRendererInfo()
-  say('# Thornkeep trial')
+  say('# Norn trial')
   local machine=read '/proc/device-tree/model' or read '/sys/class/dmi/id/product_name'
   if machine then say('# device '..machine) end
   say(('# renderer %s, %s'):format(name,device))

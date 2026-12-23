@@ -18,7 +18,6 @@ local art={
   i_bread={738,830,60,46}, well={1,892,386,39},
   active={453,892,104,35}, tab={559,892,104,35},
   bar1={1,933,120,9}, bar2={123,933,120,9}, bar3={245,933,120,9}, bar4={367,933,120,9},
-  title={0,944,580,114},
 }
 -- The layers of the painted portrait. The last two numbers are the place of a layer. The plain pieces of armour have a layer, and the sets have none.
 local layers={
@@ -32,12 +31,14 @@ local layers={
   charm={597,949,45,35,87,56},
 }
 local heads={cap=1,hood=1,hat=1,helm=2,greathelm=2,drakehelm=2}
-local image,U,sprites
+local image,logo,U,sprites
 local gold,cream='ffdb87','fff3ce'
 function F.load(ui)
   U,sprites=ui,require'render'.sprites
   image=g.newImage('folio.png')
   image:setFilter('linear','linear')
+  logo=g.newImage('logo.png')
+  logo:setFilter('linear','linear')
   for _,list in ipairs{art,layers} do for _,s in pairs(list) do s.quad=g.newQuad(s[1],s[2],s[3],s[4],image:getDimensions()) end end
   local chars={}
   for i=32,126 do chars[#chars+1]=string.char(i) end
@@ -48,6 +49,9 @@ function F.load(ui)
     F[name]=f
   end
 end
+
+-- Draw the logo of the title screen. x is its middle and y its lower edge.
+function F.logo(x,y) g.setColor(1,1,1) g.draw(logo,floor(x-logo:getWidth()/2),y-logo:getHeight()) end
 
 -- The colour of an item comes from its metal, or from the field tint of its row.
 local function tint(item)

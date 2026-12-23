@@ -51,9 +51,13 @@ Press P or Start to pause.
 Dash through the titan's mark or use Lava Roar near it. Two counters earn the titan's help against the guardian.
 The chicken revives once per attempt. The game saves each world's best score in `worlds.txt`.
 
-### Thornkeep
+### Norn
 
-Thornkeep is an open realm seen from above. Move with the arrows, the D-pad or the left stick.
+Norn is an open realm seen from above. Its first name was Thornkeep. The folder `games/thornkeep`, the scripts, the package and the folder of the saves keep this name, so old saves load. In the story, Thornkeep is the castle of the Hollow King.
+
+To draw the logo of the title screen again, run `luajit scripts/make-norn-logo.lua`. For a larger one, add a file, a width in pixels and `dark` for a dark ground.
+
+Move with the arrows, the D-pad or the left stick.
 
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |

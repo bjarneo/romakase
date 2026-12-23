@@ -9,8 +9,9 @@ pcall(function()
   ffi.C.SDL_SetHint('SDL_VIDEO_DOUBLE_BUFFER','1')
 end)
 function love.conf(t)
+ -- The folder of the saves keeps the first name of the game, so each old save still loads.
  t.identity='romakase-thornkeep'
- t.window.title='Thornkeep'
+ t.window.title='Norn'
  t.window.width=1200
  t.window.height=675
  t.window.resizable=true

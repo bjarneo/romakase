@@ -16,7 +16,7 @@ export interface Game {
 export const games: Game[] = [
   {
     slug: 'thornkeep',
-    name: 'Thornkeep',
+    name: 'Norn',
     genre: 'Open world RPG',
     desc: 'Live in an open realm seen from above. Master 18 skills, forge gear, tame beasts and build a house. Win back six stolen seals.',
     count: 'Eight dungeons',
