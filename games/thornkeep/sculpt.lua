@@ -277,8 +277,9 @@ local function wave(s,p,c,soft)
       local x,y=px+.5-s.ox-p.ax,py+.5-s.oy-p.ay
       local u,v=p.bx*x+p.by*y,p.bz*x+p.bw*y
       local l=sqrt(u*u+v*v)
-      local level=0
-      if s.px[i+3]>0 then level=0
+      local level,old=0,s.px[i+3]
+      -- Spots of mist join: the denser one shows.
+      if old>(soft and wide>0 and 12 or 0) then level=0
       elseif soft then level=power*12*(1-l*l)+((px+py)%2)*.5
       else
         local a,d=atan2(v,u),(l-1)*size
@@ -301,7 +302,7 @@ local function wave(s,p,c,soft)
         local k,d=cos(s.angle),s.side+sin(s.angle)*(x+p.ax)
         level=level*max(0,min(1,s.top>3 and ((d/k-2*(y+p.ay))*SE/CE-s.top)*.16 or (d-2*k*(y+p.ay))*.3))
       end
-      if level>=1 then s.px[i],s.px[i+1],s.px[i+2],s.px[i+3]=r,g,b,level end
+      if level>=1 and level>old then s.px[i],s.px[i+1],s.px[i+2],s.px[i+3]=r,g,b,level end
     end
   end
 end

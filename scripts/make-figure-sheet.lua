@@ -160,7 +160,7 @@ for _,strip in ipairs(sheet) do for k,c in ipairs(strip) do
     local r=math.abs(u)+math.abs(v)
     if r<1 then local s=r>.94 and .8 or .92 img[j],img[j+1],img[j+2]=92*s,112*s,80*s end
     if c.px[i+3]>12 then img[j],img[j+1],img[j+2]=c.px[i],c.px[i+1],c.px[i+2]
-    elseif c.px[i+3]>0 then for b=0,2 do img[j+b]=img[j+b]+(c.px[i+b]-img[j+b])*min(1,c.px[i+3]/12)*.6 end end
+    elseif c.px[i+3]>0 then for b=0,2 do img[j+b]=img[j+b]+(c.px[i+b]-img[j+b])*min(1,c.px[i+3]/12) end end
   end end
 end end
 local ppm=os.tmpname()

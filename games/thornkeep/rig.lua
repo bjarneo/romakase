@@ -175,6 +175,8 @@ end
 function R.wave(s,x,y,z,rx,ry,wide,c) put(s.waves,0,c,5,false,x,y,z,rx,ry,wide,s.node) end
 -- A soft spot on the ground, such as deep water. Its colour is strong in the middle and fades to the rim.
 function R.pool(s,x,y,z,rx,ry,c) put(s.waves,0,c,5,true,x,y,z,rx,ry,0,s.node) end
+-- A soft spot of mist or smoke. Where these spots overlap, the denser one shows, so they join into one cloud. The way 1 marks them.
+function R.mist(s,x,y,z,rx,ry,c) put(s.waves,0,c,5,true,x,y,z,rx,ry,1,s.node) end
 -- Record a look. The model keeps its measures in s.m. With s.m.wet, the figure stands in the water.
 function R.record(model,o)
   local s={o=o,n=0,node=0,m={},limbs={},eggs={},faces={},dots={},trails={},waves={},tide=0,move=model.move}

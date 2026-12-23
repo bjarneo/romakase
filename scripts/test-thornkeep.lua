@@ -2692,7 +2692,7 @@ do
   local human,N=models.human,rig.N
   local CHEST,HEAD,FOOT,HAND,TOOL,TRAIL=3,4,10,16,18,110
   -- The time of each movement and the moment of its blow.
-  local times={flinch={.3},roar={1.1},heavy={1.3,.8},sweep={1.2,.7},stomp={1.1,.6},throw={1.1,.6},raise={1.4,.4},leap={1.5,.9},cast={1.4,.9},breath={1.6,.6},charge={1},kneel={1.7},sit={2},drink={1.1},cheer={1.8},whistle={1.2},look={2.6},shift={3.2},scratch={2.2},fold={4.4}}
+  local times={flinch={.3},roar={1.1},heavy={1.3,.8},sweep={1.2,.7},stomp={1.1,.6},throw={1.1,.6},raise={1.4,.4},leap={1.5,.9},cast={1.4,.9},breath={1.6,.6},charge={1},kneel={1.7},sit={2},drink={1.1},cheer={1.8},whistle={1.2},look={2.6},shift={3.2},scratch={2.2},fold={4.4},wing={1.2,.55},takeoff={1},land={1},dive={1.1,.6},shake={1.3}}
   local function gear(t,mount)
     local g={} for slot,id in pairs(t) do g[slot]=G.item(id,1) end
     return models.look('human',hero.options({style={skin=1,cut=2,hair=3,shirt=2},gear=g},mount))
@@ -2724,7 +2724,9 @@ do
   check('the movements of a person',#human.acts>=16 and #human.acts<=20)
   for _,q in ipairs(people) do
     local name,look=q[1],q[2]
-    for _,act in ipairs(human.acts) do
+    -- A person with wings has 5 movements of the wings in place of 5 others.
+    for i=1,look.acts.own do
+      local act=look.acts[i]
       local t,what=times[act] or {1},act..' of '..name
       -- A movement without weight is the normal pose. A pose needs no field that only the new movements use.
       local pose=rest()
@@ -2762,14 +2764,16 @@ do
       e.pose=0 local a=motion.update(e,look,t[1]+.2) check('the end of '..what,not a.pose.act and a.pose.k==0)
     end
   end
-  -- The wings open in a roar and close at a heavy blow. The numbers are the way between the tips and their height.
+  -- The wings open in a roar and beat down with a heavy blow. The numbers are the way between the tips and their height.
   do
     local look,p=people[4][2],rest()
-    local function wings() draw(look,p,.7) local _,a,h=at(24,-1,8,-8) local _,b=at(25,-1,-8,-8) return a-b,h end
+    -- The first tip of each wing.
+    local left,right=149,160
+    local function wings() draw(look,p,.7) local _,a,h=at(left,0) local _,b=at(right,0) return a-b,h end
     local wide,high=wings()
     p.act,p.k,p.u='roar',1,.5 local w,h=wings() check('the wings open in a roar',w>wide and h>high+6,w..' '..h)
     p.act,p.free,p.u='heavy',true,.45 w,h=wings() check('the wings rise before a heavy blow',w>wide and h>high+6,w..' '..h)
-    p.u=.62 w,h=wings() check('the wings close at a heavy blow',w<wide and h<high,w..' '..h)
+    p.u=.62 local _,down=wings() check('the wings beat down with a heavy blow',down<h-15,down..' '..h)
   end
   -- A pose that stays: a person who kneels or sits is low. In the air, the legs come together.
   for _,name in ipairs{'kneel','sit'} do

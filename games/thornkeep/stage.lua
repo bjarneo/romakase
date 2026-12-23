@@ -144,7 +144,9 @@ void effect() {
       else if (W.w>0.0) level*=clamp((d-W.y*C.y*2.0)*0.3,0.0,1.0);
       if (level<1.0) discard;
     }
-    gl_FragDepth=0.001;
+    // The denser spot of mist hides the others, so they join.
+    highp float dense=level;
+    gl_FragDepth=kind>4.5 && glow && A.w>0.0 ? (dense+4.0)/20000.0 : 0.001;
     love_Canvases[0]=vec4(T.rgb/255.0,floor(level+0.5)/255.0);
     love_Canvases[1]=vec4(0.0);
     return;

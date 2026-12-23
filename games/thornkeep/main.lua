@@ -96,7 +96,7 @@ local function visible(e)
   local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy
   -- A tree that falls lies on its side.
   local look,wide,top=e.look,e.topple and 120 or 60,110
-  if type(look)=='table' and look.tall then wide,top=max(wide,look.wide*2.4,look.tall*1.2),max(top,look.tall*1.4+(e.lift or 0)+(e.drop or 0)) end
+  if type(look)=='table' and look.tall then wide,top=max(wide,look.wide*3,look.tall*1.2),max(top,look.tall*1.7+(e.lift or 0)+(e.drop or 0)) end
   return abs(x)<R.w/2+wide and y>-R.h/2-110 and y<R.h/2+top
 end
 draw={push=push,temp=temp,lamp=lamp,visible=visible}

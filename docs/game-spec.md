@@ -179,6 +179,35 @@ A new body plan can use the water too. A model with `s.m.wet=true` ends at the w
 `Rig.wave` draws a ring of foam, `Rig.pool` draws the dark water below it, and `s.tide` is their clock.
 `Rig.wall` tells the painter where the side of a ship is. The ship then hides the part of a body behind it, and no foam lies on its hull.
 
+The content pack `more/daemons.lua` holds the bodies of the daemons.
+`fiends.lua` has `balewing`, `grimbrand` and `rime_fiend`. `gloomkin.lua` has `gloam_daemon`, `gloam_seer` and `gloamling`. `hound.lua` has `cinder_hound`.
+A row of `data.lua` uses such a body with its name in `look`. `poses.lua` blends their key poses, and it moves their flames, smoke and mist.
+
+The three bodies of shadow can hide in the ground. Only a dark place stays there.
+
+```lua
+G.act(m,'fade',1.1) m.hold='fade'    -- The body falls into the ground as smoke and stays there.
+G.act(m,'rise',1.6) m.hold=nil       -- It comes out of the ground again.
+```
+
+`wings.lua` holds wings for each body that stands upright. A row of `cast.lua` with the plan `human` gets them from these options:
+
+- `wings` is the colour of the skin or of the long feathers. A person without it has no wings.
+- `wingKind` is `bat`, `torn`, `stone` or `feather`. The normal kind is `bat`.
+- `wingSpan` is the size of the wings. The normal size is 1.
+- `wingBone` is the colour of the bones or of the small feathers.
+
+Such a person also has the movements `wing`, `takeoff`, `land`, `dive` and `shake`.
+In a new body plan, `Wings.build` and `Wings.place` do the same work.
+
+Two more tools help a new body plan:
+
+- `s.m.lamps={{node,x,y,z,radius,{r,g,b}}}` lists the places that light the night. Without a colour, a lamp has the light of a fire.
+  The function `move` sets their power in `s.fire`, and 0 is no light. With `act='snuff'` in this table, they burn in that movement only.
+- `Rig.mist` draws a soft spot. Spots of one figure join into one cloud, such as the mist around the feet of the Rime Fiend.
+
+When a creature with a `light` in `data.lua` dies, this light goes out during its fall.
+
 The game has no audio files. A background thread writes each sound from numbers.
 
 - `voices.lua` holds the voices in families, such as `wolf`. A voice has the parts `call`, `hurt`, `blow` and `fall`. The file also holds the sounds of feet, wings, burning blades and marks on the ground.

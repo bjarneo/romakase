@@ -21,7 +21,7 @@
 --   stand         1 lets the feet take the stance of a movement, and 0 keeps them in the step.
 local ffi=require 'ffi'
 local Rig=require 'rig'
-local Arms,Plates=require 'arms',require 'plates'
+local Arms,Plates,Wings=require 'arms',require 'plates',require 'wings'
 local M={}
 local sin,cos,pi,max,min,abs,floor,sqrt,atan2=math.sin,math.cos,math.pi,math.max,math.min,math.abs,math.floor,math.sqrt,math.atan2
 local TAU=2*pi
@@ -63,7 +63,7 @@ local beats={[0]={0,.5,.25,.75},{0,.5,.5,1},{0,.13,.44,.57}}
 -- Nodes for a pair hold the left side first.
 local HIP,GUT,CHEST,HEAD=1,2,3,4
 local THIGH,SHIN,FOOT,ARM,FORE,HAND=6,8,10,12,14,16
-local TOOL,GUARD,NOCK,WIRE,WING,TAIL=18,19,20,21,22,26
+local TOOL,GUARD,NOCK,WIRE,TAIL,WINGS=18,19,20,21,26,144
 local HEM,FOLD,FLAP,TRAIL,LAP=30,64,100,110,130
 local JAW,MOUTH,ROCK,FLASK=140,141,142,143
 local PLEATS=16
@@ -271,14 +271,9 @@ local function buildHuman(s,o)
   end
   Plates.wear(s,o,suit)
   if o.wings then
-    for i=0,1 do
-      local d=1-2*i
-      -- The inner node turns at the shoulder and the outer node turns at the first joint of the wing.
-      local a,b1={0,0,0,WING+i},{-4,d*11,9,WING+i}
-      local c1,c2,c3={-1,d*8,-8,WING+2+i},{0,d*1,-14,WING+2+i},{-2,d*5,-8,WING+i}
-      tri(s,a,b1,c1,o.wings) tri(s,a,c1,c2,o.wings) tri(s,a,c2,c3,o.wings)
-      bond(s,WING+i,0,0,0,WING+2+i,0,0,0,1.1,.9,shirt) bond(s,WING+2+i,0,0,0,WING+2+i,-1,d*8,-8,.9,.4,shirt)
-    end
+    -- A look with wings shows its anger, because it opens them for a foe.
+    m.anger=true
+    Wings.build(s,o,{n=WINGS,at=CHEST,x=-2.4*w,y=2.2*w,z=-1.4,hip=HIP,hx=-3*w,hy=1.8*w,hz=2.4})
   end
   if o.tail then
     bond(s,HIP,-3,0,0,TAIL,0,0,0,1.5,1,o.tail) bond(s,TAIL,0,0,0,TAIL+1,0,0,0,1,.4,o.tail)
@@ -305,8 +300,11 @@ local function buildHuman(s,o)
   m.idle={{'look',2.6}}
   if not ride then
     m.idle[2]={'shift',3.2,.2,.8}
-    if not kind and not o.bones and not suit.head and h~='crown' then m.idle[3]={'scratch',2.2} end
-    if not m.ranged and kind~='knife' and not o.bones then m.idle[#m.idle+1]={'fold',4.4,.16,.84} end
+    if o.wings then m.idle[3]={'shake',1.3}
+    else
+      if not kind and not o.bones and not suit.head and h~='crown' then m.idle[3]={'scratch',2.2} end
+      if not m.ranged and kind~='knife' and not o.bones then m.idle[#m.idle+1]={'fold',4.4,.16,.84} end
+    end
   end
   m.thrust=kind=='spear' or kind=='knife' or not kind
   m.heavy=kind=='double' or kind=='hammer' or kind=='staff'
@@ -394,12 +392,12 @@ for i=0,PLEATS-1 do pleatX[i],pleatY[i]=cos(i*TAU/PLEATS),sin(i*TAU/PLEATS) end
 --   slip              the shaft moves forward through the hand, so its end does not hit the body.
 --   grip              the left hand holds the weapon this far behind the right hand.
 --   fl fr={x,y,p,z}   the feet: forward, outward, toes down, up. A foot that changes its place makes a step.
---   jaw wing          the mouth and the wings. 1 is wide open.
+--   jaw wing sail     the mouth and the wings. 1 is wide open, and a wing below 0 beats down. sail turns the wings forward.
 --   stone flask       what the hands hold: a stone and a flask. A minus sign stands for the left hand.
 --   pass bare         the weapon goes to the left hand, or it is gone after a throw.
 local gesture,variant,total,Q,still
 do
-local sums={'hip','fore','left','yaw','lean','turn','side','nod','gaze','cock','rw','ra','rq','ry','ru','lw','la','lq','ly','lu','tw','tb','te','to','gw','far','jaw','wing','pass','stone','flask','bare','slip'}
+local sums={'hip','fore','left','yaw','lean','turn','side','nod','gaze','cock','rw','ra','rq','ry','ru','lw','la','lq','ly','lu','tw','tb','te','to','gw','far','jaw','wing','sail','pass','stone','flask','bare','slip'}
 Q,still={},{}
 for _,c in ipairs(sums) do Q[c],still[c]=0,0 end
 for i=0,9 do Q[i],still[i]=0,0 end
@@ -407,7 +405,7 @@ local function pose(m,t)
   local k,arm,wide=m.leg,2*m.arm,5.3*m.w
   local c={n=0}
   local function put(name,v) if v and v~=0 then c[c.n+1],c[c.n+2]=name,v c.n=c.n+2 end end
-  for _,q in ipairs{'yaw','lean','turn','side','nod','gaze','cock','jaw','wing','pass','stone','flask','bare','slip'} do put(q,t[q]) end
+  for _,q in ipairs{'yaw','lean','turn','side','nod','gaze','cock','jaw','wing','sail','pass','stone','flask','bare','slip'} do put(q,t[q]) end
   for _,q in ipairs{'hip','fore','left'} do put(q,(t[q] or 0)*k) end
   for q,h in pairs{r=t.r or false,l=t.l or false} do
     if h then put(q..'w',h.w or 1) put(q..'a',h[1]) put(q..'q',h[2]*arm) put(q..'y',h[3]*wide) put(q..'u',h[4]) end
@@ -465,7 +463,7 @@ local function twoHands(m,o) return (m.heavy or m.both or o.weapon=='spear') and
 local function shaft(o) return o.weapon=='spear' or o.weapon=='staff' end
 function plans.flinch(m,o,pose)
   return {curve=function(u) return 1.2-.35*u,ease((u-.35)/.4) end,
-    pose{hip=-1.6,fore=-2.2,lean=-.42,turn=.25,side=.08,nod=-.3,r={-1.9,.85,-2.3},l={.95,.75,.45,.6},fl={-3.5,.6},fr={0,0,-.25},jaw=.6},
+    pose{hip=-1.6,fore=-2.2,lean=-.42,turn=.25,side=.08,nod=-.3,r={-1.9,.85,-2.3},l={.95,.75,.45,.6},fl={-3.5,.6},fr={0,0,-.25},jaw=.6,wing=.6},
     pose{lean=.14,nod=.45}}
 end
 -- A large body shakes more after a blow, and the loose bones of a skeleton rattle.
@@ -648,6 +646,39 @@ function plans.fold(m,o,pose)
     pose{r={-.62,.44,.75,.5},l={-.5,.66,-.72,.4},lean=-.05,left=.6}}
 end
 
+-- Movements of the wings. A body without wings does not have them.
+function plans.wing(m,o,pose)
+  -- The wings go up and back, then both push to the front.
+  return {own=true,curve=stroke,fast=50,
+    pose{hip=-1.8,fore=-1.8,lean=-.3,nod=-.15,r={-1.9,.8,-2.1},l={-1.9,.8,2.1},tool={.5,-.6},fl={-2,.6},fr={2.4,.6},jaw=.3,wing=1,sail=-.75},
+    pose{hip=-3,fore=3,lean=.42,nod=-.3,r={-1.6,.9,-2.5},l={-1.6,.9,2.5},tool={.2,-.7},fl={-3,.8,.3},fr={3.4,.8},jaw=1,wing=.7,sail=1.1},
+    pose{hip=-2.4,fore=2.2,lean=.34,nod=-.2,r={-1.5,.85,-2.2},l={-1.5,.85,2.2},tool={.2,-.6},fl={-3,.8,.3},fr={3.4,.8},wing=.45,sail=.8}}
+end
+function plans.takeoff(m,o,pose)
+  return {curve=function(u) return hump(u,0,.26,.34,.48),hump(u,.36,.5,.82,1),hump(u,.44,.56,.66,.86) end,
+    pose{hip=-5,fore=.4,lean=.5,nod=-.4,r={-2.2,.8,-1.7},l={-2.2,.8,1.7},tool={2.7,0},fl={0,.4,.2},fr={0,.4,.2},wing=1},
+    pose{hip=1.6,fore=1,lean=.14,nod=-.2,r={-1.7,.95,-1.6},l={-1.7,.95,1.6},tool={.2,-.4},fl={-1.4,-.2,.9,1.6},fr={-2.2,-.2,.9,.6}},
+    pose{wing=-1}}
+end
+function plans.land(m,o,pose)
+  return {curve=function(u) return hump(u,0,.2,.42,.62),hump(u,.46,.62,.74,1),0,sin(u*44)*hump(u,0,.1,.4,.6) end,
+    pose{lean=-.24,nod=.2,r={-.9,.75,-2.2,.3},l={-.9,.75,2.2,.3},tool={.9,-.5},fl={5,.4,-.1},fr={3.4,.4,-.1},wing=1,sail=.35},
+    pose{hip=-4.8,lean=.42,nod=-.3,r={-1.2,.9,-2.4},l={-1.2,.9,2.4},tool={.1,-.6},fl={1,.9},fr={-1,.9},wing=.75},nil,
+    pose{wing=-.45}}
+end
+function plans.dive(m,o,pose)
+  -- The body falls with narrow wings. The blow opens them, and the legs strike first.
+  return {own=true,curve=stroke,fast=50,
+    pose{hip=1,fore=1,lean=.95,nod=-.7,r={-2.4,.85,-1.2},l={-2.4,.85,1.2},tool={2.9,0},fl={-5,0,.9,4},fr={-6,0,.9,3},wing=.3,sail=-1},
+    pose{hip=.6,fore=-1,lean=-.2,nod=.15,r={.2,.9,-1.2,.5},l={.2,.9,1.2,.5},tool={.5,0},fl={6,.3,-.5,4.4},fr={7,.3,-.5,3},jaw=1,wing=1,sail=.3},
+    pose{hip=-2.4,lean=.3,r={-.8,.9,-1},l={-.8,.9,1.1},tool={-.3,0},fl={2,.6},fr={-2,.6,.2},wing=.8}}
+end
+function plans.shake(m,o,pose)
+  return {curve=function(u) local a=hump(u,0,.16,.7,1) return a,a*sin(u*46) end,
+    pose{hip=-.8,nod=.12,r={-1.35,.85,-1.5},l={-1.35,.85,1.5},wing=.2},
+    pose{side=.07,turn=.1,cock=-.12,wing=.12}}
+end
+
 -- The other forms of a blow. The numbers of the poses are the same as for the movements. The normal blow is the first form.
 local function edge(u,p) return p.wind,p.hit,p.follow end
 function plans.back(m,o,pose)
@@ -775,7 +806,7 @@ local function moveHuman(s,p)
   if own>0 then wind,hit,follow=wind*(1-own),hit*(1-own),follow*(1-own) end
   local act=wind+hit+follow
   local rest=1-act
-  local low,fall,ride,fly=p.low,p.fall,p.ride,p.fly
+  local low,fall,ride,fly=p.low,p.fall,p.ride,p.fly or o.wings and (p.air or 0)>.5
   local tuck=not ride and p.roll>0 and p.roll<1 and min(1,7*p.roll,5*(1-p.roll)) or 0
   if fall>0 then joint(ROOT,ROOT,15*fall,0,3.6*fall,0,-pi/2*fall,0) end
   -- A roll turns the body around the centre of the ball that it makes.
@@ -1059,17 +1090,7 @@ local function moveHuman(s,p)
   if m.guard then joint(GUARD,CHEST,lx,ly,lz,-(twist-q.turn)*.6,-lean*.8,0) end
   if o.weapon or m.guard then Arms.move(s,p) end
   if m.suit then Plates.move(s,p) end
-  if o.wings then
-    local big=fly and .5 or .1+.1*gait
-    local beat=sin(TAU*time)
-    -- In a movement the outer half opens more than the inner half, and the wings stay upright behind a chest that leans back.
-    local up=max(0,-lean)*max(0,q.wing)
-    for i=0,1 do
-      local d=1-2*i
-      joint(WING+i,CHEST,-2,d*2,0,d*.12*act,up,d*(.08+big*beat+.35*wind-.3*hit-1.1*fall+.18*q.wing))
-      joint(WING+2+i,WING+i,-4,d*11,9,0,0,d*(big*.7*sin(TAU*time-1.1)-.1*act+.78*q.wing))
-    end
-  end
+  if o.wings then Wings.person(s,p,q,mass,fly and 1 or p.air or 0,gait,wind,hit,follow,fall,tuck) end
   if o.tail then
     local a=sin(TAU*time*.5+1)*1.2
     local low=move and 1.6-hip or -9
@@ -1122,6 +1143,8 @@ M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','
   -- Movements for a mount that knows them too: 1 moves it together with the rider, and 2 moves it alone.
   shared={roar=1,leap=1,charge=1,breath=2,stomp=2,kneel=2}}
 M.lying,M.piece=Arms.lying,Plates.piece
+-- A person with wings knows the movements of the wings, and not those of a guest at a table. This is a list only, and the body plan is the same.
+M.winged={acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','wing','takeoff','land','dive','look','shift','shake'},shared=M.human.shared}
 
 -- An animal with four legs --------------------------------------------------------
 -- The four legs follow the order hind left, hind right, front left, front right.
@@ -5085,7 +5108,7 @@ function M.look(kind,o)
   s.tread,s.anger,s.jump,s.often=m.tread and m.tread*s.size,m.anger,m.jump,m.often and not mount
   -- What motion.lua asks: the steps of the look, its first step, the feet of a turn, the bend of a long body, and wings that never rest.
   s.stride,s.first,s.turn,s.bend,s.floats,s.soar=m.stride,m.first,m.turn,m.bend,m.floats,m.soar
-  s.acts=movements(kind,mount and body)
+  s.acts=movements(o.wings and kind=='human' and 'winged' or kind,mount and body)
   s.idle=s.m.idle or not mount and M[kind].idle or nil
   -- A pose that stays takes held seconds, for one look or for the whole plan. Only a number in this field is a time.
   s.held,s.joins=tonumber(m.held) or M[kind].held,M[kind].joins
@@ -5114,12 +5137,13 @@ function M.measure(s)
   local compile=jit and jit.status()
   if compile then jit.off() end
   s.tall,s.wide=0,0
-  for k=0,2 do
-    local e={x=0,y=0,fx=cos(k*pi/2+pi/4),fy=sin(k*pi/2+pi/4),def={fly=s.o.wings and 1 or nil}}
+  -- A person with wings has three more views, with the wings open. They count for the width only, because a name stands above the head.
+  for k=0,s.model=='human' and s.o.wings and 5 or 2 do
+    local e={x=0,y=0,fx=cos(k*pi/2+pi/4),fy=sin(k*pi/2+pi/4),def={fly=k>2 and 1 or nil}}
     local a=motion.update(e,s,0,8)
     M.trace(s,a.angle,a.pose,out,0)
     local x0,y0,x1,y1=Rig.bounds()
-    s.tall,s.wide=max(s.tall,-y0/2),max(s.wide,-x0/2,x1/2)
+    s.tall,s.wide=max(s.tall,k<3 and -y0/2 or 0),max(s.wide,-x0/2,x1/2)
   end
   if compile then jit.on() end
   return s
