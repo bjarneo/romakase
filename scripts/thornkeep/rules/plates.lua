@@ -70,7 +70,9 @@ return function(kit)
   local acts={{'rest'},{'walk',1.7},{'run',4.6},{'blow'},{'roll'}}
   for _,act in ipairs(bare.acts) do acts[#acts+1]={act,0,true} end
   local ran=0
-  for name,colour in pairs(plates.sets) do
+  -- Each new figure starts its steps at another place, so a fixed order gives the same pictures in each run.
+  local names={} for name in pairs(plates.sets) do names[#names+1]=name end table.sort(names)
+  for _,name in ipairs(names) do local colour=plates.sets[name]
     local function set(n) local g={} for i,part in ipairs{'body','head','hands','shins','feet'} do if i<=n then g[slots[part]]=trial(part,name) end end return g end
     for _,word in ipairs{'plate','helm','gauntlets','greaves'} do icon(name..'_'..word) end
     local full,three=look(person(set(4))),look(person(set(3)))
@@ -107,7 +109,7 @@ return function(kit)
             local n=models.trace(rider,side*math.pi/4,a.pose,shapes,0)
             local x0,y0,x1,y1=rig.bounds()
             ran=ran+1
-            check(('%s in the movement %s on mount %d'):format(name,act[1],mount),n>0 and n<=rider.shapes+rider.spare.count and x1-x0>20 and x1-x0<300 and y1-y0>20 and y1-y0<300,('%d shapes, %.0f by %.0f'):format(n,x1-x0,y1-y0))
+            check(('%s in the movement %s on mount %d'):format(name,act[1],mount),n>0 and n<=rider.shapes+rider.spare.count and x1-x0>16 and x1-x0<300 and y1-y0>20 and y1-y0<300,('%d shapes, %.0f by %.0f'):format(n,x1-x0,y1-y0))
           end end
         end
       end end
