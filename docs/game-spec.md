@@ -382,6 +382,17 @@ G.act(m,'fade',1.1) m.hold='fade'    -- The body falls into the ground as smoke 
 G.act(m,'rise',1.6) m.hold=nil       -- It comes out of the ground again.
 ```
 
+The content pack `more/firstflame.lua` holds the court of the First Fire: `surtar`, `surtar_sword`, `surtar_chain`, `works_chain`, `bale_guard`,
+`gloam_lord`, `ash_priest`, `captive`, `captive_woman` and `captive_elder`. Each file in `more/firstflame` lists the times of its movements
+above its last functions. `e.extra` of Surtar is the number of broken plate levels, from 0 to 3, and 4 more while the sword is away.
+The movements `reach`, `taut`, `lash` and `work` go to `e.goal`, which can be up to 12 tiles away. A movement and a hold read `e.goal` at their start only.
+
+```lua
+G.act(m,'throw',2,1)                  -- Surtar throws the sword. The blow is after one second.
+m.extra=m.extra+4                     -- Do this at the blow. The hand is empty until the movement call.
+G.act(m,'rise2',3,1.4) m.extra=1      -- The plates of the first level break at the blow.
+```
+
 `wings.lua` holds wings for each body that stands upright. A row of `cast.lua` with the plan `human` gets them from these options:
 
 - `wings` is the colour of the skin or of the long feathers. A person without it has no wings.

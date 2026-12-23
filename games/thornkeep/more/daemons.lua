@@ -9,9 +9,10 @@ function P.motion(T) for _,n in ipairs(files) do local f=require(n) if f.motion 
 -- The fire or the eyes of a body light the night, and the light goes with the blade. A look with the field m.lamps gives the places,
 -- and its function move writes the power of the fire to the field fire. Lamps with a field act burn in that movement only.
 -- A lamp is {node,x,y,z,radius,colour}. Without a colour, it has the light of a fire, which is not steady.
+-- With the field sized, the light also grows and goes out with the size of its node.
 function P.game(G)
   local Rig,World=require 'rig',require 'world'
-  local N,cos,sin=Rig.N,math.cos,math.sin
+  local N,Z,cos,sin=Rig.N,Rig.Z,math.cos,math.sin
   local TILE,HIGH=32,cos(math.rad(30))           -- A tile is 32 pixels wide in the picture, and the camera shows this part of a height.
   local PAUSE=3                                  -- The lamps of a figure get new places after 3 frames. Its picture does not change more often.
   local lights={}
@@ -47,7 +48,7 @@ function P.game(G)
       l[j-3]=(N[o]*q[2]+N[o+1]*q[3]+N[o+2]*q[4]+N[o+3])*k
       l[j-2]=(N[o+4]*q[2]+N[o+5]*q[3]+N[o+6]*q[4]+N[o+7])*k
       l[j-1]=(N[o+8]*q[2]+N[o+9]*q[3]+N[o+10]*q[4]+N[o+11])*k*HIGH-10
-      l[j]=s.fire<.1 and 0 or q[5]*k*s.fire
+      l[j]=s.fire<.1 and 0 or q[5]*k*s.fire*(q.sized and math.min(1,Z[q[1]]) or 1)
     end
   end
   -- lift is the height of the body above the ground in the picture.

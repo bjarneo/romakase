@@ -40,17 +40,24 @@ local quills={{0,0,17},{.34,0,17.4},{.7,.02,16.8},{1.08,.05,15.8},{1.4,.28,14.2}
 -- The size of the notch in the edge of the skin.
 local notch={bat=.2,torn=.36,stone=.12}
 
+-- Write the measures of two wings to s.m.wing, which W.place reads. A body that draws the shapes of its wings on its own calls only this
+-- function. t has the same fields as the one of W.build.
+function W.frame(s,o,t)
+  local kind=o.wingKind or 'bat'
+  local m={n=t.n,f=t.fingers or 3,at=t.at,x=t.x,y=t.y,z=t.z,hip=t.hip,hx=t.hx,hy=t.hy,hz=t.hz,k=(o.wingSpan or 1)*(t.k or 1)}
+  m.step,m.feather,m.shut,m.notch=W.nodes(m.f),kind=='feather',shut[kind] or shut.bat,notch[kind] or .2
+  s.m.wing=m
+  return m
+end
 -- Record two wings. t tells where they are:
 --   n fingers    The first node and the number of fingers. The wings take W.nodes(fingers) nodes on each side.
 --   at x y z     The node of the chest and the place of the left shoulder on it.
 --   hip hx hy hz The node and the place where the skin ends on the back.
 --   bent         The number of fingers that have a joint, counted from the front edge.
 function W.build(s,o,t)
-  local m={n=t.n,f=t.fingers or 3,at=t.at,x=t.x,y=t.y,z=t.z,hip=t.hip,hx=t.hx,hy=t.hy,hz=t.hz,k=(o.wingSpan or 1)*(t.k or 1)}
-  s.m.wing=m
+  local m=W.frame(s,o,t)
   local kind,skin,bone=o.wingKind or 'bat',o.wings,o.wingBone or dim(o.wings,.6)
   local F,bent=m.f,t.bent or t.fingers or 3
-  m.step,m.feather,m.shut,m.notch=W.nodes(F),kind=='feather',shut[kind] or shut.bat,notch[kind] or .2
   local thick=(t.thick or 1)*(kind=='stone' and 1.3 or 1)
   for i=0,1 do
     local d,n=1-2*i,m.n+i*m.step
