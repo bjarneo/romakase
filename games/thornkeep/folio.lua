@@ -1,46 +1,48 @@
--- Interface art uses two pixels per world pixel.
-local X,H,G,Arms,Plates,Stage,Motion=require 'data',require 'hero',require 'game',require 'arms',require 'plates',require 'stage',require 'motion'
-local ffi=require 'ffi'
+-- Interface art uses two pixels per world pixel. The last two fields place a layer on the paper doll.
+local X,H,G=require 'data',require 'hero',require 'game'
 local g=love.graphics
-local floor,max,min,abs,sin,cos,pi=math.floor,math.max,math.min,math.abs,math.sin,math.cos,math.pi
+local floor,max,min=math.floor,math.max,math.min
 local F={}
--- The place and the size of each picture in folio.png.
 local art={
   panel={1,1,366,391}, satchel={369,1,460,342},
-  cloak={1,394,154,187},
-  compass={45,583,132,148}, stone={603,583,160,100},
-  scroll={1,750,405,78}, status={408,750,204,78},
-  i_heal={747,750,41,60},
-  i_s_spark={850,750,37,60}, i_mana={889,750,41,60}, i_cure={932,750,41,60},
-  i_vigor={975,750,41,60}, i_swift={1,830,41,60}, i_night={44,830,41,60},
-  i_poison={87,830,41,60}, i_tome={182,830,60,57},
-  i_gold={244,830,60,53},
-  i_bandage={449,830,60,51}, slot={511,830,50,50},
-  i_bread={738,830,60,46}, well={1,892,386,39},
-  active={453,892,104,35}, tab={559,892,104,35},
-  cap={815,892,43,24},
-  bar1={1,933,120,9}, bar2={123,933,120,9}, bar3={245,933,120,9}, bar4={367,933,120,9},
-  title={0,944,580,114},
-}
--- The layers of the painted portrait. The last two numbers are the place of a layer. The plain pieces of armour have a layer, and the sets have none.
-local layers={
+  spear={831,1,69,227,23,24}, staff={902,1,57,224,34,27},
   cloak={1,394,154,187,0,40}, plate={157,394,116,187,43,44},
   leather={275,394,116,187,43,44}, studded={393,394,116,187,43,44},
   chainmail={511,394,116,187,43,44}, ringmail={629,394,116,187,43,44},
   drakescale={747,394,116,187,43,44}, shirt={865,394,116,187,43,44},
-  hood={681,750,64,63,72,0}, helm={306,830,46,52,83,0}, greathelm={354,830,45,52,85,1}, drakehelm={401,830,46,52,83,0},
-  face={563,830,39,49,88,3}, long={694,830,42,47,75,12}, hair={665,892,44,33,82,0},
+  bow={1,583,42,165,20,67}, compass={45,583,132,148}, skirt={179,583,104,116,48,119},
+  mace={285,583,48,114,47,64}, hammer={335,583,56,113,47,65},
+  axe={393,583,38,112,45,66}, double={433,583,63,112,45,66}, cross={498,583,103,104,23,83},
+  stone={603,583,160,100}, kite={765,583,54,97,135,79}, sword={821,583,119,96,36,135},
+  scroll={1,750,405,78}, status={408,750,204,78}, knife={614,750,65,67,41,132},
+  hood={681,750,64,63,72,0}, i_heal={747,750,41,60}, i_sword={790,750,58,60},
+  i_s_spark={850,750,37,60}, i_mana={889,750,41,60}, i_cure={932,750,41,60},
+  i_vigor={975,750,41,60}, i_swift={1,830,41,60}, i_night={44,830,41,60},
+  i_poison={87,830,41,60}, buckler={130,830,50,59,122,98}, i_tome={182,830,60,57},
+  i_gold={244,830,60,53}, helm={306,830,46,52,83,0}, greathelm={354,830,45,52,85,1},
+  drakehelm={401,830,46,52,83,0}, i_bandage={449,830,60,51}, slot={511,830,50,50},
+  face={563,830,39,49,88,3}, boots={604,830,88,48,65,216}, long={694,830,42,47,75,12},
+  i_bread={738,830,60,46}, well={1,892,386,39}, belt={389,892,62,36,74,103},
+  active={453,892,104,35}, tab={559,892,104,35}, hair={665,892,44,33,82,0},
   beard={711,892,26,28,96,27}, hat={739,892,74,25,69,2}, cap={815,892,43,24,83,3},
-  charm={597,949,45,35,87,56},
+  glove={860,892,26,22,47,142}, hem={888,892,103,17,49,214},
+  ring={583,949,9,9,55,149}, charm={597,949,45,35,87,56},
+  bar1={1,933,120,9}, bar2={123,933,120,9}, bar3={245,933,120,9}, bar4={367,933,120,9},
+  title={0,944,580,114},
 }
-local heads={cap=1,hood=1,hat=1,helm=2,greathelm=2,drakehelm=2}
-local image,U,sprites
+local image,U
 local gold,cream='ffdb87','fff3ce'
+-- Trim the body layers to show the coat or cuirass in small slots.
+local coats={i_leather='leather',i_studded='studded',i_mail='ringmail',i_chain='chainmail',i_plate='plate',i_scale='drakescale'}
 function F.load(ui)
-  U,sprites=ui,require'render'.sprites
+  U=ui
   image=g.newImage('folio.png')
   image:setFilter('linear','linear')
-  for _,list in ipairs{art,layers} do for _,s in pairs(list) do s.quad=g.newQuad(s[1],s[2],s[3],s[4],image:getDimensions()) end end
+  for id,name in pairs(coats) do
+    local s=art[name]
+    art[id]={s[1],s[2],s[3],100}
+  end
+  for _,s in pairs(art) do s.quad=g.newQuad(s[1],s[2],s[3],s[4],image:getDimensions()) end
   local chars={}
   for i=32,126 do chars[#chars+1]=string.char(i) end
   local glyphs=table.concat(chars)..'×'
@@ -51,20 +53,9 @@ function F.load(ui)
   end
 end
 
--- The colour of an item comes from its metal, or from the field tint of its row.
-local function tint(item)
-  if not item then return end
-  local m,d=X.metal[item.mat],X.items[item.id]
-  return m and m.tint or d and d.tint
-end
--- Set the colour for a picture of an item.
-function F.paint(item,a)
-  local t=tint(item)
-  if t then g.setColor(t[1]/255,t[2]/255,t[3]/255,a or 1) else g.setColor(1,1,1,a or 1) end
-end
-local function draw(name,x,y,w,h,a,item)
+local function draw(name,x,y,w,h,a)
   local s=art[name]
-  F.paint(item,a)
+  g.setColor(1,1,1,a or 1)
   g.draw(image,s.quad,x,y,0,w and w/s[3] or 1,h and h/s[4] or 1)
 end
 F.draw=draw
@@ -109,146 +100,42 @@ local function label(s,x,y,c,f,align,limit,k)
   if align~='l' then x=x-w*sx*(align=='r' and 1 or .5) end
   U.color(c or cream)
   g.print(s,f,floor(x+.5),floor(y-k*f:getHeight()/2+.5),0,sx,k)
-  return w*sx
 end
 F.label=label
--- One pip for each magic mark, so that the colour of a name is not the only sign. x,y is the middle of the first pip, and the next ones follow
--- to the right, or to the left when dir is -1.
-local function pips(n,x,y,c,r,dir)
-  r=r or 4
-  for i=0,min(n,4)-1 do
-    local px=x+i*(r*2+1)*(dir or 1)
-    local o=r+r*.4
-    U.color('1c1018') g.polygon('fill',px-o,y,px,y-o,px+o,y,px,y+o)
-    U.color(c) g.polygon('fill',px-r,y,px,y-r,px+r,y,px,y+r)
-  end
-end
-F.pips=pips
 
--- A number for the marks that change the look: how many, fire and cold.
-local function sign(item)
-  local n,m=0,item.marks
-  if m then for _ in pairs(m) do n=n+1 end n=min(3,n)+(m.fire and 4 or 0)+(m.cold and 8 or 0) end
-  return n
+local function tint(item)
+  local m=item and X.metal[item.mat]
+  return m and m.tint
 end
--- Make a texture of a surface.
-local function texture(s,filter)
-  local q=g.newImage(love.image.newImageData(s.w,s.h,'rgba8',ffi.string(s.px,s.w*s.h*4)))
-  q:setFilter(filter,filter)
-  return q
-end
--- A weapon or a shield of a special metal or with marks gets an icon of its own from its model, so that it burns or freezes in the pack.
--- A piece of armour gets one for a special metal, and when the atlas has no icon for it. A dye and a guise change the icon of each piece.
--- seen finds the icon of an item, and own finds it by its name, because a list makes its items again and again.
-local weak={__mode='k'}
-local seen,own,made=setmetatable({},weak),{},0
--- One frame makes new icons for 4 ms at most, so a full pack opens at once. The other items show their plain icon until a later frame.
-local spent,late=0,false
--- End the frame. Return true when icons are still absent.
-function F.waits() local l=late spent,late=0,false return l end
-function F.own(item,large)
-  local d=X.items[item.id]
-  local slot=d and d.slot
-  if not slot then return end
-  local part,form
-  if slot~='weapon' and slot~='shield' then part,form=H.form(item) if not part then return end end
-  local mat,marks=item.mat or 'iron',part and 0 or sign(item)
-  if marks==0 and mat=='iron' and not (item.dye or item.guise) and sprites[d.icon] then return end
-  local p=seen[item]
-  if not p or p.mat~=mat or p.marks~=marks or p.large~=large or p.dye~=item.dye or p.guise~=item.guise then
-    local id=item.id..' '..mat..' '..marks..(large and ' big ' or ' ')..(item.dye or '')..' '..(item.guise or '')
-    p=own[id]
-    if not p then
-      if spent>.004 then late=true return end
-      local start=love.timer.getTime()
-      -- Forget all icons at once. The memory of a picture that is still on the screen stays until the next frames.
-      if made>=120 then seen,own,made=setmetatable({},weak),{},0 end
-      local o,size=H.alone(item),large and 48 or 32
-      local s,x,y
-      if part then s=Plates.picture(part,form,o,Plates.scale(part,form,size),size+2,size+2) x,y=floor(s.w/2)-s.ox,floor(s.h/2)-s.oy
-      else
-        local name=slot=='shield' and Arms.guard(o.board).name or Arms.find(o.weapon,o.shape).name
-        local k
-        k,x,y=Arms.scale(slot,name,size)
-        s=Arms.picture(slot,name,o,k,size+20,size+20)
-      end
-      p={mat=mat,marks=marks,large=large,dye=item.dye,guise=item.guise,size=size,x=s.ox+x,y=s.oy+y,image=texture(s,'nearest')}
-      own[id],made=p,made+1
-      spent=spent+love.timer.getTime()-start
-    end
-    seen[item]=p
-  end
-  return p
-end
--- The figure of the hero comes from the same model as in the world, and it is larger here. The table of a figure holds its state for motion.lua and
--- its card. side is its direction in steps of 45 degrees. 0 looks at the viewer, and 1 is a turn to the left hand of the viewer.
--- worn stands in the menu and on the screen for a new hero, and badge is the portrait of a hero in a set beside the bars.
-local function person() return {x=0,y=0,side=7,card={camera=12}} end
-local worn,badge=person(),person()
-badge.side=7.5
-F.worn=worn
--- Draw the figure e with a look in the window x,y,w,h. The ground lies h*foot below the upper edge.
--- k is the size, and 1 shows a pixel of the world as one unit of the window. now is the time, and a figure without a time stands still.
--- Return true while the figure turns.
-local function figure(e,look,x,y,w,h,foot,k,now)
-  -- One pixel of the card covers the same whole number of pixels on every display.
-  local dot=U.dot
-  local l,t=g.transformPoint(x,y)
-  local r,b=g.transformPoint(x+w,y+h)
-  l,t=floor(l+.5),floor(t+.5)
-  local cw,ch=max(1,floor((r-l)/dot+.5)),max(1,floor((b-t)/dot+.5))
-  local a=e.side*pi/4
-  local q=e.figure
-  if now or e.look~=look then
-    e.fx,e.fy,e.look=cos(a+pi/4),sin(a+pi/4),look
-    if not now then e.figure=nil end
-    q=Motion.update(e,look,now or 0,32)
-    if not now then q.pose.time=0 end
-  end
-  local card=Stage.card(e.card,q,k*ch/h,cw,ch,floor(cw/2),floor(ch*foot))
-  g.push() g.origin()
-  g.draw(card,l,t,0,dot,dot)
-  g.pop()
-  return abs((a-q.heading+pi)%(2*pi)-pi)>.01
-end
-F.figure=figure
-
-local equipment={i_cap='cap',i_cloak='cloak'}
-function F.icon(id,x,y,size,alpha,item)
-  local name=equipment[id] or id
-  local s=art[name]
-  if not s then return false end
-  local k=size/max(s[3],s[4])
-  draw(name,floor(x-s[3]*k/2),floor(y-s[4]*k/2),s[3]*k,s[4]*k,alpha,item)
-  return true
-end
-
--- Return true when the painted portrait shows the true head and the true body of the hero.
-local function painted(h)
-  local head,body=h.gear.head,h.gear.body
-  if h.shade or head and (not heads[head.id] or head.dye or head.guise) or body and (body.dye or body.guise) then return false end
-  return not body or body.id=='robe' or body.id=='cloth' or layers[body.id]~=nil
-end
-F.painted=painted
-local function layer(name,c)
-  local s=layers[name]
-  if type(c)=='number' then g.setColor(floor(c/65536)/255,floor(c/256)%256/255,c%256/255)
-  elseif c then g.setColor(c[1]/255,c[2]/255,c[3]/255)
-  else g.setColor(1,1,1) end
-  g.draw(image,s.quad,s[5],s[6])
-end
-local function portrait(h,x,y)
+-- The portrait and the equipment screen use the same set of layers.
+function F.doll(h,x,y,k,portrait)
   local st,e=h.style,h.gear
-  local head,body=e.head and e.head.id,e.body and e.body.id
+  local function layer(name,c)
+    local s=art[name]
+    if type(c)=='number' then g.setColor(floor(c/65536)/255,floor(c/256)%256/255,c%256/255)
+    elseif c then g.setColor(c[1]/255,c[2]/255,c[3]/255)
+    else g.setColor(1,1,1) end
+    g.draw(image,s.quad,s[5],s[6])
+  end
+  g.push() g.translate(x,y) g.scale(k)
+  if portrait then
+    local l,t=g.transformPoint(0,0)
+    local r,b=g.transformPoint(52,57)
+    g.setScissor(l,t,r-l,b-t)
+    g.scale(.55) g.translate(-56,1)
+  end
+  local head=e.head and e.head.id
+  local body=e.body and e.body.id
   local hair,shirt,cut=H.hairs[st.hair or 1],H.shirts[st.shirt or 1],st.cut or 1
-  g.push() g.translate(x,y)
-  local l,t=g.transformPoint(0,0)
-  local r,b=g.transformPoint(52,57)
-  g.setScissor(l,t,r-l,b-t)
-  g.scale(.55) g.translate(-56,1)
   if e.cloak then layer('cloak') end
-  if body and body~='robe' and body~='cloth' then layer(body,tint(e.body)) else layer('shirt',shirt) end
-  if heads[head]==2 then layer(head,tint(e.head))
+  if not portrait then layer('boots') end
+  if body and body~='robe' and body~='cloth' then layer(body,tint(e.body))
+  else
+    layer('shirt',shirt)
+    if body=='robe' then layer('skirt',shirt) layer('hem') end
+    layer('belt')
+  end
+  if head=='helm' or head=='greathelm' or head=='drakehelm' then layer(head,tint(e.head))
   else
     if cut==2 or cut==5 then layer('long',hair) end
     layer('face',H.skins[st.skin or 1])
@@ -257,17 +144,32 @@ local function portrait(h,x,y)
     if head then layer(head,head~='cap' and shirt) end
   end
   if e.charm then layer('charm') end
-  g.setScissor() g.pop()
+  if e.shield then layer(e.shield.id,tint(e.shield)) end
+  if e.weapon then layer(X.items[e.weapon.id].style,tint(e.weapon)) end
+  if portrait then g.setScissor()
+  else
+    layer('glove')
+    if e.ring then layer('ring') end
+  end
+  g.pop()
 end
+
+local equipment={i_kite='kite',i_shield='buckler',i_helm='helm',i_dragonhelm='drakehelm',i_great='greathelm',i_cap='cap',i_knife='knife',i_cloak='cloak'}
+local weapons={i_hammer='hammer',i_mace='mace',i_double='double',i_axe='axe',i_cross='cross',i_bow='bow'}
+function F.icon(id,x,y,size,alpha)
+  -- The small atlas icons keep a wider handle and bowstring at handheld sizes.
+  local name=equipment[id] or size>=40 and weapons[id] or id
+  local s=art[name]
+  if not s then return false end
+  local k=size/max(s[3],s[4])
+  draw(name,floor(x-s[3]*k/2),floor(y-s[4]*k/2),s[3]*k,s[4]*k,alpha)
+  return true
+end
+
 function F.status(h)
   g.push() g.scale(.5) g.translate(10,10)
   draw('status',0,0)
-  -- The head and the shoulders. A piece of a set has no painted layer, so the live figure shows it. A shade is pale.
-  if painted(h) then portrait(h,11,10)
-  else
-    if h.shade then g.setColor(.6,.72,.86) else g.setColor(1,1,1) end
-    figure(badge,H.look(h,0),12,11,50,54,3.05,2.3)
-  end
+  F.doll(h,11,10,1,true)
   label(h.name,72,19,gold,F.gilt,'l',60)
   label(U.hpText,192,19,cream,nil,'r',58)
   draw(h.poison and 'bar4' or 'bar1',72,32,floor(120*max(0,min(1,h.hp/h.max))))
@@ -306,10 +208,9 @@ local function pack(w,list,h,x,y,width,height)
       local n=coins and h.gold or r.item.n
       local cx=floor(x+pw*.5+((k-1)%cols-(cols-1)/2)*cw)
       local cy=floor(y+ph*.53+(floor((k-1)/cols)-(rows-1)/2)*ch)
-      if not coins and i==w.sel then bracket(cx,cy,floor(min(cw,ch)*.44)) end
-      U.icon(id,cx,cy,size/15,1,not coins and r.item or nil)
-      if coins or n>1 then label(n,cx+size*.52,cy+size*.38,cream,nil,'r',cw-4)
-      elseif r.pips then pips(r.pips,cx+size*.5,cy+size*.42,r.c,max(3.5,size*.075),-1) end
+      if not coins and i==w.sel then bracket(cx,cy,floor(size*.67)) end
+      U.icon(id,cx,cy,size/15)
+      if coins or n>1 then label(n,cx+size*.52,cy+size*.38,cream,nil,'r',cw-4) end
     end
   end
   if #list>per then label((page+1)..' / '..math.ceil(#list/per),x+pw/2,y+ph*.895,gold) end
@@ -331,72 +232,17 @@ local function rows(w,list,x,y,width,height)
     end
     local tx=x+20
     if r.icon then
-      U.icon(r.icon,tx+9,cy,2,1,r.item)
+      U.icon(r.icon,tx+9,cy,1.6)
       tx=tx+32
     end
     local rw=r.right and F.font:getWidth(r.right)+10 or 0
-    local n=r.pips or 0
-    local long=label(r.text,tx,cy,r.head and gold or r.c,nil,'l',x+width-tx-18-rw-n*10)
-    if n>0 then pips(n,tx+long+9,cy+1,r.c) end
+    label(r.text,tx,cy,r.head and gold or r.c,nil,'l',x+width-tx-18-rw)
     if r.right then label(r.right,x+width-18,cy,r.rc,nil,'r') end
     if r.bar then U.color('98bc6e') g.rectangle('fill',x+width-101,cy+10,83*r.bar,2) end
   end
   if #list>shown then U.color(gold) g.rectangle('fill',x+width-10,y+8+(height-16)*w.scroll/#list,3,(height-16)*shown/#list) end
 end
 
--- The slots for gear in two columns: the pieces on the body, then the weapons and the rest. The list has the same order, so up and down walk
--- through the first column and then through the second one. Left and right step between the columns.
--- An empty slot shows a pale picture of what belongs there.
-local cells={0,0}
-local function slots(list) cells[1],cells[2]=0,0 for _,r in ipairs(list) do cells[r.side]=cells[r.side]+1 end return max(cells[1],cells[2]) end
-local function gear(w,list,x,y,width,height)
-  frame('stone',x,y,width,height)
-  local line=(height-14)/slots(list)
-  local cw,s=floor((width-16)/2),floor(min(36,line-2))
-  U.color('8a6a40',.5) g.rectangle('fill',x+8+cw,y+12,1,height-24)
-  cells[1],cells[2]=0,0
-  for i,r in ipairs(list) do
-    local left,cy=x+8+(r.side-1)*cw,floor(y+7+(cells[r.side]+.5)*line)
-    cells[r.side]=cells[r.side]+1
-    if i==w.sel then
-      U.color('78502a') g.rectangle('fill',left+1,cy-floor(line/2),cw-2,floor(line))
-      U.color(gold) g.rectangle('fill',left+1,cy-floor(line/2),3,floor(line))
-    end
-    draw('slot',left+7,cy-s/2,s,s)
-    local it=r.item
-    U.icon(it and r.icon or r.like,left+7+s/2,cy,(s-6)/15,it and 1 or .3,it)
-    local tx,room=left+s+14,cw-s-20
-    local n,wear=r.pips or 0,it and it.wear or 0
-    -- The pips and the condition stand on a line of their own below the name.
-    local below=n>0 or wear>0
-    label(r.short,tx,below and cy-5 or cy,r.c,nil,'l',room)
-    if n>0 then pips(n,tx+5,cy+10,r.c) end
-    if wear>0 then
-      local bx=tx+(n>0 and n*9+8 or 0)
-      local long=tx+room-bx-4
-      U.color('1c1018') g.rectangle('fill',bx-1,cy+7,long+2,5)
-      U.color(wear>70 and 'e0503c' or wear>40 and 'e8b04a' or '98bc6e') g.rectangle('fill',bx,cy+8,max(1,long*(1-wear/100)),3)
-    end
-  end
-end
--- The sums of the worn gear, on a plate of their own below the panel of the hero. U.sums gives pairs of texts.
--- The list of the slots keeps them, because each change makes a new list.
-local function sums(list,x,y,width,height)
-  local l=list.sums or U.sums()
-  list.sums=l
-  local n=min(#l,floor((height-14)/20))
-  if n<1 then return end
-  frame('stone',x,y,width,14+n*20)
-  for i=1,n do
-    local r=l[i]
-    local cy=y+7+(i-.5)*20
-    label(r[1],x+14,cy,r[3],nil,'l',width-28)
-    if r[2] then label(r[2],x+width-14,cy,r[4],nil,'r',width/2) end
-  end
-end
-
--- The colours of the dark windows as dark ink: red, green, ice, gold, orange and violet.
-local inks={ff9582='821c13',aade78='255120',['8beafd']='154960',ffdb87='7a3f08',ffa040='9a3a06',d1a4ff='572a80'}
 -- Parchment grows with the item's properties. Keep the pack and every action visible.
 local function description(w,r,width)
   local result={}
@@ -405,9 +251,9 @@ local function description(w,r,width)
     local text=v[1]
     if i==1 and r and r.item then text=text:gsub(' x(%d+)$',' ×%1') end
     local _,wrapped=F.vellum:getWrap(text,width-56)
-    for k,s in ipairs(wrapped) do
+    for _,s in ipairs(wrapped) do
       local c=v[2]
-      result[#result+1]={s,inks[c] or '392418',pips=k==#wrapped and v.pips or nil}
+      result[#result+1]={s,c=='ff9582' and '821c13' or c=='aade78' and '255120' or c=='8beafd' and '154960' or '392418'}
     end
   end
   return result
@@ -427,8 +273,7 @@ function F.menu(w,list)
   local py=floor((height-391*scale)/2)-4
   g.push() g.translate(left,py) g.scale(scale)
   draw('panel',0,0)
-  if h.shade then g.setColor(.6,.72,.86) else g.setColor(1,1,1) end
-  w.lively=figure(worn,H.look(h,0),17,81,217,290,.93,3,U.clock) and 0 or .1
+  F.doll(h,30,93,1)
   for i=1,#w.tabs do draw(i==w.tab and 'active' or 'tab',248,78+(i-1)*44) end
   g.pop()
   local function title(s,tx,ty,c,f,limit,k) label(s,left+tx*scale,py+ty*scale,c,f,nil,limit*scale,k) end
@@ -442,25 +287,15 @@ function F.menu(w,list)
   local lines=description(w,selected,sw)
   local lineHeight=#lines<=2 and 26 or 20
   local sh=max(78,min(rh-223,18+#lines*lineHeight))
-  local worn=list[1] and list[1].side
-  local n=worn and slots(list)
-  -- The slots keep their size, and the parchment takes the rest.
-  if worn then sh=rh-52-14-n*(n>5 and 29 or 33) end
   local sy=top+rh-sh-44
   if w.tab==1 then pack(w,list,h,x,top,rw,sy-top-4)
-  elseif worn then
-    gear(w,list,x,top,rw,sy-top-8)
-    local low=py+floor(391*scale)+6
-    sums(list,left,low,floor(366*scale),height-low-8)
   else rows(w,list,x,top,rw,sy-top-8) end
   local cx=x+floor(rw/2)
   frame('scroll',cx-floor(sw/2),sy,sw,sh)
   lineHeight=min(lineHeight,(sh-14)/max(1,#lines))
   for i,v in ipairs(lines) do
     local k=min(lineHeight/20,1.15)
-    local n,ly=v.pips or 0,sy+sh/2+(i-(#lines+1)/2)*lineHeight
-    local long=label(v[1],cx-n*5,ly,v[2],F.vellum,nil,sw-50-n*11,k*(i==1 and 1.12 or 1))
-    if n>0 then pips(n,cx-n*5+long/2+10,ly+1,v[2]) end
+    label(v[1],cx,sy+sh/2+(i-(#lines+1)/2)*lineHeight,v[2],F.vellum,nil,sw-50,k*(i==1 and 1.12 or 1))
   end
   local hints=w.hints(selected or {})
   local hw=min(rw,386)

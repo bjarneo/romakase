@@ -5,24 +5,20 @@ local Rig,Models=require 'rig',require 'models'
 local T={}
 local g=love.graphics
 local floor,ceil,max,min,pi=math.floor,math.ceil,math.max,math.min,math.pi
-local TAU=2*pi
 local PAGE,STEP=1024,16
 local CELLS=PAGE/STEP
-local TALL=2048             -- The height of the page. It has room for 3 large ships beside a crowd.
-local ROWS=TALL/STEP
 local MAXS=4096             -- The most shapes in one batch.
 local MAXCELLS=255
 T.PAGE,T.MAXCELLS=PAGE,MAXCELLS
 T.most=950                  -- The most shapes for one frame, apart from the hero and new figures.
 T.budget=T.most
-T.stats={cells=0,shapes=0,pixels=0}
+T.stats={cells=0,shapes=0}
 
 local solidCode=[[
 varying highp vec4 A;
 varying highp vec4 B;
 varying highp vec4 C; // The place in the figure, the depth or the last matrix entry, and the number of the part.
 varying highp vec4 T; // The colour from 0 to 255 and the kind.
-varying highp vec4 W; // The side of a ship beside the figure: its way to the right and to the viewer, its distance and the height of its rail.
 #ifdef VERTEX
 attribute highp vec4 ShapeA;
 attribute highp vec4 ShapeB;
@@ -34,10 +30,6 @@ vec4 position(mat4 m, vec4 v) {
   highp vec4 a=ShapeA, b=ShapeB, c=ShapeC;
   T=floor(ShapeT*255.0+0.5);
   float kind=floor(T.a/32.0+0.01);
-  // The place in the batch is a whole number. The part after the point holds the ship: the angle and the height in x, and the distance in y.
-  highp vec2 o=floor(ShapeO), w=ShapeO-o;
-  highp float i=floor(w.x*64.0), side=i*0.09817477;
-  W=vec4(-sin(side),cos(side),w.y*512.0,(w.x*64.0-i)*128.0);
   A=a; B=b; C=vec4(0.0,0.0,0.0,c.x);
   if (kind<0.5) {
     // The box of a limb lies along the limb, so that few pixels miss it.
@@ -49,10 +41,10 @@ vec4 position(mat4 m, vec4 v) {
   } else if (kind<1.5) {
     // Invert the matrix of the turned axes. The result describes the surface.
     highp vec3 s=vec3(b.z*c.y-b.w*b.w,b.y*b.w-b.x*c.y,b.x*b.w-b.y*b.z);
-    highp float u=1.0/(a.w*s.x+b.x*s.y+b.y*s.z);
-    A.w=s.x*u;
-    B=vec4(s.y,s.z,a.w*c.y-b.y*b.y,b.x*b.y-a.w*b.w)*u;
-    C.z=(a.w*b.z-b.x*b.x)*u;
+    highp float i=1.0/(a.w*s.x+b.x*s.y+b.y*s.z);
+    A.w=s.x*i;
+    B=vec4(s.y,s.z,a.w*c.y-b.y*b.y,b.x*b.y-a.w*b.w)*i;
+    C.z=(a.w*b.z-b.x*b.x)*i;
     p=a.xy+q*(c.zw+0.7);
   } else if (kind<2.5) {
     p=q.y>0.0 ? b.xy : q.x<0.0 ? a.xy : a.zw;
@@ -61,44 +53,15 @@ vec4 position(mat4 m, vec4 v) {
   } else if (kind<3.5) {
     p=a.xy+a.zw*(q*0.5+0.5);
     C.z=b.x;
-  } else if (kind<4.5) {
+  } else {
     p=q.y>0.0 ? b.xy : q.x<0.0 ? a.xy : a.zw;
     C.z=q.y>0.0 ? c.y : q.x<0.0 ? b.z : b.w;
-  } else {
-    // A wave. A holds the place in units of the body, its size and the way of the waves. B holds the clock, the power and the place on the screen.
-    highp vec2 e=a.zw*q;
-    p=a.xy+e;
-    A=vec4(dot(b.xy,e),dot(b.zw,e),c.yz);
-    B=vec4(c.x,c.w,e);
   }
   C.xy=p;
-  return m*vec4(p+o,0.0,1.0);
+  return m*vec4(p+ShapeO,0.0,1.0);
 }
 #endif
 #ifdef PIXEL
-// The level of the foam at a place, from 0 to 12. sculpt.lua has the same rule.
-float wave(bool soft) {
-  highp float l=length(A.xy), size=A.z, power=B.y;
-  if (soft) return power*12.0*(1.0-l*l)+mod(floor(C.x)+floor(C.y),2.0)*0.5;
-  highp float a=atan(A.y,A.x), d=(l-1.0)*size, t=B.x*1.5707963, n=floor(size*0.14+5.5);
-  // One pixel on the screen is up to two pixels on the ground.
-  highp float flat_=l*size/sqrt(dot(B.zw,B.zw)+0.01);
-  highp float e=sin(a*n+t)*0.5+sin(a*(2.0*n+1.0)-t*2.0)*0.4+sin(a*2.0-t)*0.3;
-  highp float w=(power*(3.6+2.8*e)-max(0.0,1.0-power)*2.4)*(0.5+0.5*flat_);
-  float level=w<0.0 || d<-w-4.0 ? 0.0 : d<w-1.6*flat_ ? 12.0 : d<w ? 8.0 : d<w+3.0*flat_*power ? 4.0 : 0.0;
-  for (int i=0; i<2; i++) {
-    highp float j=float(i), f=fract(B.x*0.5+j*0.5);
-    highp float q=d-4.0-(A.w-6.0)*f-1.6*sin(a*4.0+j*2.0);
-    if (abs(q)<(1.0-0.5*f)*flat_ && sin(a*3.0+j*2.6+1.0)+0.7*sin(a*(n-1.0)-j*1.7+t)>1.5*f-0.7) level=max(level,(1.0-f)*10.0*min(1.0,power));
-  }
-  return level;
-}
-// Test if the ship hides a place of the figure. z is the depth of the place. sculpt.lua has the same rule.
-bool behind(highp float z) {
-  highp float d=W.z-W.x*C.x-W.y*(z*0.8660254+C.y*0.5), h=z*0.5-C.y*0.8660254;
-  // The deck is lower than the rail. A rail of 2 hides only the foam.
-  return W.w>3.0 && (d>0.0 ? h+d*0.5773503/W.y<W.w : h<W.w*0.62);
-}
 // Six shades of one colour. Shadows move toward violet and highlights move toward warm yellow.
 vec3 tone(vec3 c, float k) {
   if (k<1.5) return c*0.1064+vec3(9.68,7.04,14.08);
@@ -134,32 +97,17 @@ void effect() {
     z=A.z+t;
     n=normalize(vec3(A.w*p.x+B.x*p.y+B.y*t,B.x*p.x+B.z*p.y+B.w*t,B.y*p.x+B.w*p.y+C.z*t));
   } else if (kind>3.5) {
-    // The faint streak of a blade, or a wave on the water. Every solid shape covers it.
-    float level=z;
-    if (kind>4.5) {
-      level=min(12.0,wave(glow));
-      // The foam fades out at the side of a ship. A rail in front of the body hides the water behind it too.
-      highp float d=W.z-W.x*C.x;
-      if (W.w>3.0) level*=clamp((d*0.5773503/W.y-C.y*1.1547005-W.w)*0.16,0.0,1.0);
-      else if (W.w>0.0) level*=clamp((d-W.y*C.y*2.0)*0.3,0.0,1.0);
-      if (level<1.0) discard;
-    }
-    // The denser spot of mist hides the others, so they join.
-    highp float dense=level;
-    gl_FragDepth=kind>4.5 && glow && A.w>0.0 ? (dense+4.0)/20000.0 : 0.001;
-    love_Canvases[0]=vec4(T.rgb/255.0,floor(level+0.5)/255.0);
+    // The faint streak of a blade. Every solid shape covers it.
+    gl_FragDepth=0.001;
+    love_Canvases[0]=vec4(T.rgb/255.0,floor(z+0.5)/255.0);
     love_Canvases[1]=vec4(0.0);
     return;
   }
-  // A figure in the water shows only what is above the ground of its root.
-  if (mod(T.a,16.0)>2.0 && (z*0.5<C.y*0.8660254 || behind(z))) discard;
   gl_FragDepth=(z+256.0)/512.0;
   if (kind>2.5) { love_Canvases[0]=vec4(T.rgb/255.0,1.0); love_Canvases[1]=vec4(0.0); return; }
   float d=dot(n,vec3(-0.46,-0.62,0.64));
   float k=glow ? (d>0.55 ? 6.0 : 5.0) : d<-0.32 ? 1.0 : d<0.06 ? 2.0 : d<0.36 ? 3.0 : d<0.73 ? 4.0 : d<0.92 ? 5.0 : 6.0;
   vec3 c=tone(T.rgb,k);
-  // Polished metal and thin cloth keep their colour in the shadow.
-  if (k<4.0 && mod(T.a,4.0)>1.0) c=T.rgb*0.75+vec3(7.04,5.8,6.02);
   // A narrow reflection breaks up the broad bands on steel and silver.
   if (!glow && c.b>c.r && T.g*0.8928+5.24>113.0) {
     float h=n.z*0.92-n.x*0.29-n.y*0.31;
@@ -181,7 +129,6 @@ void effect() {
 local inkCode=[[
 extern highp vec2 texel;
 extern Image info;
-extern float faint; // The page keeps the low alpha of a streak for the scene, and a card shows it.
 highp float far(vec4 i) { return (i.r*255.0+i.g)*2.007843; }
 float part(vec4 i) { return floor(i.b*255.0+0.5); }
 vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
@@ -203,7 +150,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   float k=0.43;
   vec4 j=r.a>0.05 ? r : b;
   if (j.a<0.05) { k=0.12; j=Texel(t,u-X); if (j.a<0.05) j=Texel(t,u-Y); }
-  if (j.a<0.05) return vec4(p.rgb,p.a*faint);
+  if (j.a<0.05) return p;
   return vec4(vec3(14.3,8.8,22.8)/255.0+j.rgb*k,1.0);
 }
 ]]
@@ -215,7 +162,7 @@ local jobs,jobCount,shapeCount={},0,0
 local wants,wantCount={},0
 local list={}               -- Every cell that holds a picture.
 local free={}               -- Unused record numbers.
-local used=ffi.new('uint8_t[?]',CELLS*ROWS)
+local used=ffi.new('uint8_t[?]',CELLS*CELLS)
 local tick=0
 
 local function build()
@@ -237,7 +184,7 @@ local function build()
   data=love.data.newByteData(ffi.sizeof('tk_shape')*MAXS)
   shapes=ffi.cast('tk_shape*',data:getFFIPointer())
   quad=g.newQuad(0,0,1,1,1,1)
-  page=g.newCanvas(PAGE,TALL)
+  page=g.newCanvas(PAGE,PAGE)
 end
 -- Set up the page. The renderer supplies room for MAXCELLS sprite records from the number first.
 function T.load(sprites,first)
@@ -249,7 +196,7 @@ function T.load(sprites,first)
     -- An old GPU cannot draw the shapes, so the processor draws them.
     T.why,T.most,T.budget=why,250,250
     shapes=ffi.new('tk_shape[?]',MAXS)
-    page=g.newImage(love.image.newImageData(PAGE,TALL))
+    page=g.newImage(love.image.newImageData(PAGE,PAGE))
   end
   page:setFilter('nearest','nearest')
   return page
@@ -258,7 +205,7 @@ end
 -- Page ---------------------------------------------------------------------------
 local function mark(c,v) for y=c.y,c.y+c.h-1 do for x=c.x,c.x+c.w-1 do used[y*CELLS+x]=v end end end
 local function place(w,h)
-  for y=0,ROWS-h do
+  for y=0,CELLS-h do
     local x=0
     while x<=CELLS-w do
       local hit
@@ -280,9 +227,7 @@ local function sweep(age)
 end
 local function reserve(c,w,h)
   w,h=ceil(w/STEP),ceil(h/STEP)
-  local fits=c.id and c.w>=w and c.h>=h
-  -- A wide blow leaves a large cell. A cell that is much too large goes back, because other figures need the room.
-  if fits and c.w*c.h<=4*w*h+12 then return true end
+  if c.id and c.w>=w and c.h>=h then return true end
   if not c.id then
     if #free==0 then sweep(0) end
     if #free==0 then return false end
@@ -290,21 +235,16 @@ local function reserve(c,w,h)
     list[#list+1]=c
   end
   if c.w>0 then mark(c,0) end
-  if not fits then w,h=max(w,c.w),max(h,c.h) end
+  w,h=max(w,c.w),max(h,c.h)
   local x,y=place(w,h)
   if not x then sweep(0) x,y=place(w,h) end
-  if not x then
-    -- On a full page, a figure keeps its last picture until there is room.
-    if c.key then mark(c,1) return false end
-    c.w,c.h=0,0 release(c) return false
-  end
+  if not x then c.w,c.h=0,0 release(c) return false end
   c.x,c.y,c.w,c.h=x,y,w,h
   mark(c,1)
   return true
 end
 -- Forget every picture, for example after a new window mode clears the page.
-local cards={}
-function T.reset() for _,c in ipairs(list) do c.key=nil end for _,c in ipairs(cards) do c.key=nil end end
+function T.reset() for _,c in ipairs(list) do c.key=nil end end
 
 -- Batches -------------------------------------------------------------------------
 -- Place the cells of a batch in rows. Return the number of cells that fit.
@@ -319,12 +259,12 @@ local function pack(from,w,h)
   end
   return jobCount-from+1
 end
-local function batch(from,count,raw,card)
+local function batch(from,count,raw)
   local first,last=jobs[from].from,jobs[from+count-1].to
   local n=last-first
   for i=from,from+count-1 do
     local j=jobs[i]
-    local ox,oy=j.x-j.left+j.ex,j.y-j.top+j.ey
+    local ox,oy=j.x-j.left,j.y-j.top
     for k=j.from,j.to-1 do local s=shapes[k] s.ox,s.oy=ox,oy end
   end
   local m=meshes[1]
@@ -338,12 +278,12 @@ local function batch(from,count,raw,card)
   g.setShader(solid)
   g.drawInstanced(m.corner,n)
   g.setDepthMode()
-  g.setCanvas(card or page)
+  g.setCanvas(page)
   g.setBlendMode('replace','premultiplied')
   g.setShader(ink)
-  ink:send('texel',raw.texel) ink:send('info',raw.info) ink:send('faint',card and 21.25 or 1)
+  ink:send('texel',raw.texel) ink:send('info',raw.info)
   -- The GPU loads and stores only the part of the page that changes.
-  local l,t,r,b=PAGE,TALL,0,0
+  local l,t,r,b=PAGE,PAGE,0,0
   for i=from,from+count-1 do
     local c=jobs[i].cell
     l,t,r,b=min(l,c.x*STEP),min(t,c.y*STEP),max(r,(c.x+c.w)*STEP),max(b,(c.y+c.h)*STEP)
@@ -358,7 +298,7 @@ local function batch(from,count,raw,card)
 end
 T.none={0,0,0,0}
 local surface
-local function sketch(j,card)
+local function sketch(j)
   local S=require 'sculpt'
   local room=max(65536,j.w*j.h)
   if not surface or room>surface.room then
@@ -366,15 +306,14 @@ local function sketch(j,card)
     surface.density,surface.room,surface.mask=2,room,ffi.new('uint8_t[?]',room)
   end
   local s=surface
-  s.w,s.h,s.ox,s.oy,s.angle,s.side,s.top=j.w,j.h,-j.left,-j.top,j.angle,j.side,j.rail
+  s.w,s.h,s.ox,s.oy=j.w,j.h,-j.left,-j.top
   S.clear(s) S.paint(s,shapes,j.from,j.to) S.outline(s)
-  if card then for i=3,j.w*j.h*4-1,4 do if s.px[i]<13 then s.px[i]=s.px[i]*21.25 end end end
   local pixels=love.image.newImageData(j.w,j.h)
-  ffi.copy(pixels:getFFIPointer(),s.px,j.w*j.h*4);
-  (card or page):replacePixels(pixels,1,1,j.cell.x*STEP,j.cell.y*STEP)
+  ffi.copy(pixels:getFFIPointer(),s.px,j.w*j.h*4)
+  page:replacePixels(pixels,1,1,j.cell.x*STEP,j.cell.y*STEP)
   pixels:release()
 end
-local function finish(card)
+local function finish()
   if jobCount==0 then return end
   if T.gpu then
     g.push('all') g.reset()
@@ -383,20 +322,18 @@ local function finish(card)
       local raw,n
       for i=1,#raws do raw=raws[i] n=pack(from,raw.w,raw.h) if n==jobCount-from+1 then break end end
       if n==0 then break end
-      batch(from,n,raw,card)
+      batch(from,n,raw)
       from=from+n
     end
     g.pop()
-  else for i=1,jobCount do sketch(jobs[i],card) end end
+  else for i=1,jobCount do sketch(jobs[i]) end end
   T.stats.cells,T.stats.shapes=T.stats.cells+jobCount,T.stats.shapes+shapeCount
-  for i=1,jobCount do T.stats.pixels=T.stats.pixels+jobs[i].w*jobs[i].h end
   jobCount,shapeCount=0,0
 end
 -- Trace one figure and queue its cell.
 local function draw(q)
   local c=q.cell
-  -- A person can show up to 5 shapes more than the look counts, such as a stone.
-  if shapeCount+q.look.shapes+5>MAXS then finish() end
+  if shapeCount+q.look.shapes>MAXS then finish() end
   local from=shapeCount
   local to=Models.trace(q.look,q.angle,q.pose,shapes,from)
   local x0,y0,x1,y1=Rig.bounds()
@@ -408,14 +345,11 @@ local function draw(q)
   local j=jobs[jobCount]
   if not j then j={} jobs[jobCount]=j end
   j.cell,j.from,j.to,j.left,j.top,j.w,j.h=c,from,to,x0,y0,w,h
-  -- The side of a ship travels to the shader in the part after the point of each place.
-  j.angle,j.side,j.rail,j.ex,j.ey=q.angle+Rig.turn,Rig.side,Rig.top,0,0
-  if Rig.top>0 then j.ex,j.ey=(floor(j.angle*64/TAU+.5)%64+min(63,floor(Rig.top/2+.5))/64)/64,min(4095,floor(Rig.side*8+.5))/4096 end
   shapeCount=to
   c.key,c.drawn=q.key,tick
   local s=records[c.id]
   local x,y=c.x*STEP,c.y*STEP
-  s.u0,s.v0,s.u1,s.v1=1+x/PAGE,y/TALL,1+(x+w)/PAGE,(y+h)/TALL
+  s.u0,s.v0,s.u1,s.v1=1+x/PAGE,y/PAGE,1+(x+w)/PAGE,(y+h)/PAGE
   s.w,s.h,s.ox,s.oy=w/2,h/2,-x0/2,-y0/2
 end
 function T.begin() tick,wantCount=tick+1,0 end
@@ -449,36 +383,5 @@ function T.finish()
   end
   finish()
   if tick%240==0 then sweep(600) end
-end
-
--- Cards -----------------------------------------------------------------------------
--- A card shows one figure to the interface. It is a picture of its own, so a crowd on the page cannot push it out.
--- c is a table that keeps the card, and c.camera is the angle of its camera. The world has 30 degrees, and a lower camera shows a taller figure.
--- q holds the look, the angle, the pose and its key, as in T.show. A rider needs his look on foot.
--- The card is w by h pixels, and x,y is the place in it of the ground below the figure. k is the size, and 1 is the size in the world.
--- Return the image. The figure is drawn again only when its look, its pose or its size changes.
-function T.card(c,q,k,w,h,x,y)
-  if c.key==q.key and c.look==q.look and c.size==k and c.wide==w and c.high==h then return c.image end
-  finish()
-  if not c.image or c.wide~=w or c.high~=h then
-    if c.image then c.image:release() else cards[#cards+1]=c end
-    c.image=T.gpu and g.newCanvas(w,h) or g.newImage(love.image.newImageData(w,h))
-    c.image:setFilter('nearest','nearest')
-  end
-  c.key,c.look,c.size,c.wide,c.high=q.key,q.look,k,w,h
-  c.x,c.y,c.w,c.h=0,0,ceil(w/STEP),ceil(h/STEP)
-  local size=q.look.size
-  q.look.size=size*k
-  Rig.camera(c.camera or 30)
-  local n=Models.trace(q.look,q.angle,q.pose,shapes,0)
-  Rig.grow(shapes,n,k*.8)
-  Rig.camera(30)
-  q.look.size=size
-  local j=jobs[1] or {}
-  jobs[1]=j
-  j.cell,j.from,j.to,j.left,j.top,j.w,j.h=c,0,n,-x,-y,w,h
-  jobCount,shapeCount=1,n
-  finish(c.image)
-  return c.image
 end
 return T

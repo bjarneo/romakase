@@ -2,7 +2,7 @@
 local g=love.graphics
 local fs=love.filesystem
 local D,X,World=require 'defs',require 'data',require 'world'
-local R,G,M,H,A,U,F,Motion,Stage,Meter
+local R,G,M,H,A,U,F,Motion,Stage
 local floor,min,max,abs,sin=math.floor,math.min,math.max,math.abs,math.sin
 local LAND=D.LAND
 local mode='title'
@@ -45,7 +45,6 @@ local function setScreen()
   local vw,vh=floor(w/zoom),floor(h/zoom)
   ox,oy=floor((w-vw*zoom)/2),floor((h-vh*zoom)/2)
   local pixels=min(zoom,2)
-  U.dot=max(1,floor(zoom/2))
   if canvas and density==pixels and U.w==vw and U.h==vh then return end
   if canvas then canvas:release() end
   density=pixels
@@ -63,11 +62,7 @@ local scene={list=list,particles={},lights={},ambient={1,1,1},time=0,lampPower=0
 local extra,extras={},0
 local veil=1
 local cam={}
-local function push(e)
-  -- A pack can draw a figure as a part of something larger, such as a person on a ship.
-  if G.carry and G.carry(e) then return end
-  count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y
-end
+local function push(e) count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y end
 local function temp()
   extras=extras+1
   local e=extra[extras]
@@ -75,7 +70,6 @@ local function temp()
   return e
 end
 local lamps,lampCount={},0
-local draw                 -- The functions that a pack needs to add pictures to the scene.
 local function lamp(x,y,z,l) lampCount=lampCount+1 local q=lamps[lampCount] or {} lamps[lampCount]=q q.x,q.y,q.z,q.l=x,y,z,l scene.lights[lampCount]=q end
 local bolts={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
 local glow,lantern,fireglow={255,214,160,72},{255,226,170,118},{255,120,50,60}
@@ -91,173 +85,10 @@ local function sortList()
     list[j+1]=e
   end
 end
--- The view plus a margin. A large figure needs more room, because it spreads its wings and raises its head.
-local function visible(e)
-  local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy
-  -- A tree that falls lies on its side.
-  local look,wide,top=e.look,e.topple and 120 or 60,110
-  if type(look)=='table' and look.tall then wide,top=max(wide,look.wide*3,look.tall*1.2),max(top,look.tall*1.7+(e.lift or 0)+(e.drop or 0)) end
-  return abs(x)<R.w/2+wide and y>-R.h/2-110 and y<R.h/2+top
-end
-draw={push=push,temp=temp,lamp=lamp,visible=visible}
-local float={255,80,70}
-local Marks,Models=require 'marks',require 'models'
--- The light of a mark in the night. It grows until the blow, and it goes out with the trace.
-local function shine(q)
-  local l,c=q.lit,q.look.lamp
-  if not l then l={0,0,0,0,fire=q.kind=='fire' or q.kind=='storm'} q.lit=l end
-  -- The blow is a short flash, and then a weak light stays for a moment.
-  local k=q.age<0 and .7+.4*(1-max(0,q.t)/q.time) or max(0,1-q.age/.8)*(.85+max(0,1-q.age/.16))
-  k=k*q.strength
-  if k<.03 then return end
-  l[1],l[2],l[3]=c[1]*k,c[2]*k,c[3]*k
-  if q.n<2 then
-    l[4]=q.r*46+30
-    lamp(q.x,q.y,World.z(q.x,q.y)-6,l)
-  else
-    -- Lamps along the way light a cone or a line. Their light overlaps, so each one is weaker.
-    local wide=q.n==2 and q.r*min(1,q.half)*.7 or q.half
-    local count=q.n==2 and 2 or min(6,1+floor(q.r/1.8))
-    k=q.n==2 and .75 or count>1 and .6 or 1
-    l[1],l[2],l[3]=l[1]*k,l[2]*k,l[3]*k
-    l[4]=wide*42+44
-    for i=1,count do
-      local p=q.r*(i-.35)/count
-      local x,y=q.x+q.dx*p,q.y+q.dy*p
-      lamp(x,y,World.z(x,y)-6,l)
-    end
-  end
-end
--- The shapes that rise from the ground at a blow.
-local shapes
--- The tint of a shape that holds heat is the number of its kind. The shader then finds the colours.
-local tone={} for _,k in ipairs(Marks.kinds) do tone[k.name]={k.n,0,0} end
--- Bolts of magic are burning balls with a tail.
-local orbs={bolt_fire='fire',bolt_frost='frost',bolt_venom='venom',bolt_star='holy'}
-local function orb(x,y,lift,kind,scale,alpha,frame)
-  local e=temp()
-  e.x,e.y,e.z,e.lift=x,y,World.z(x,y),lift
-  e.sprite,e.tint,e.scale,e.alpha=shapes.ball[frame%4+1],tone[kind],scale,alpha
-  push(e)
-  return e
-end
--- A breath goes from the mouth over its cone. It starts before the blow, so that it comes to the end of the cone in time.
--- t is the time since its start.
-local BREATH=Marks.BREATH
-local function showBreath(q,t)
-  local s,near=q.source,min(q.r*.5,q.breath[1])
-  local a=s.figure
-  local x,y,high=q.dx*near,q.dy*near,q.breath[2]
-  -- Some body plans know the place of the mouth in the pose on the screen. The stream then follows the head.
-  if Models.mouth and a then
-    local u,v,z=Models.mouth(a.look,a.angle,a.pose)
-    local k=a.look.grown or 1
-    if u then x,y,high=u*k,v*k,z*k end
-  end
-  x,y,high=s.x+x,s.y+y,high+(s.lift or 0)
-  for i=1,30 do
-    local p=(t-i*.014)/.36
-    if p>0 and p<1 then
-      -- The stream is dense in the middle and thin at its sides.
-      local u=i*.618034%1*2-1
-      local side=u*abs(u)^.4*q.half*.86
-      local c,s=math.cos(side),sin(side)
-      local far,k=q.r*(.84+.16*(i*.37%1)),p^.85
-      orb(x+(q.x+(q.dx*c-q.dy*s)*far-x)*k,y+(q.y+(q.dy*c+q.dx*s)*far-y)*k,high*(1-p)+9*p,q.kind,.42+p*(.3+q.r*.16),floor(240*min(1,(1-p)*2.8)),floor(t*20)+i)
-    end
-  end
-end
--- An arrow falls on its place in t seconds.
-local function arrow(s,t)
-  local e=temp()
-  e.x,e.y,e.z,e.sprite,e.lift=s.x,s.y,s.z,R.sprites.mark_arrow_1,t*820
-  push(e)
-end
-local function variants(name,n) local t={} for i=1,n do t[i]=R.sprites[name..i] end return t end
-local function showBlow(q)
-  local k=q.look
-  local kind=q.shape or k.shape
-  for i=1,#q.shapes do
-    local s=q.shapes[i]
-    local t,up=q.age-s.late,kind=='dart' and 2 or k.up
-    if kind=='dart' and t<=0 then arrow(s,-t) end
-    if t>0 and t<up then
-      local list=shapes[kind]
-      local e=temp()
-      e.x,e.y,e.z,e.scale=s.x,s.y,s.z,s.size
-      if kind=='dart' then e.sprite=list[s.v%#list+1] e.alpha=floor(255*min(1,(up-t)/.3)) e.scale=1
-      elseif kind=='splash' then e.sprite=list[min(8,1+floor(t/up*8))] e.tint=tone[q.kind]
-      elseif kind=='blaze' then e.sprite=list[(floor(G.time*14)+s.v*3)%8+1] e.rise=min(1,t/.1) e.scale=s.size*1.15*min(1,(up-t)/.3) e.tint=k.hot
-      elseif kind=='flash' then e.sprite=list[(s.v+floor(t*28))%3+1] e.alpha=floor(255*min(1,2-2*t/up)) e.scale=1
-      elseif kind=='shade' then e.sprite=list[(floor(t*13)+s.v)%4+1] e.grow=min(1,.2+t/.15) e.alpha=floor(240*min(1,(up-t)/.35)) e.scale=s.size*(1+.25*t/up)
-      elseif kind=='beam' then e.sprite=list[1] e.tint=k.hot e.alpha=floor(230*min(1,t/.08)*min(1,(up-t)/.45)) e.scale=.7+.5*t/up
-      else
-        e.sprite=list[s.v%#list+1]
-        e.rise=min(1,t/.08)*min(1,(up-t)/.22)
-      end
-      e.flip=s.v%2==0
-      push(e)
-    end
-  end
-end
--- What flies to a mark before its blow.
-local ember,rime={255,150,96},{160,220,255}
-local function showFlight(q)
-  if q.shape=='dart' then
-    -- Arrows go up from the bow and fall on the mark.
-    local since=q.from.t-q.t
-    if since<.3 and q.cast=='arrows' then
-      for i=1,5 do
-        local t=since-i*.025
-        if t>0 then
-          local e=temp()
-          e.x,e.y,e.sprite=q.from.x+(q.x-q.from.x)*t*.5+(i-3)*.12,q.from.y+(q.y-q.from.y)*t*.5+i%2*.2,R.sprites.mark_arrow_1
-          e.z,e.lift,e.over=World.z(q.from.x,q.from.y),28+t*760,true
-          push(e)
-        end
-      end
-    end
-    for i=1,q.shapes and #q.shapes or 0 do
-      local s=q.shapes[i]
-      if q.t+s.late<.26 then arrow(s,q.t+s.late) end
-    end
-    return
-  end
-  local x,y,high,u=Marks.flight(q)
-  if q.cast=='rock' then
-    local e=temp()
-    e.x,e.y,e.z,e.lift=x,y,World.z(x,y),high
-    e.sprite,e.shadow=shapes.rock[floor(u*11)%8+1],2
-    e.tint=q.kind=='fire' and ember or q.kind=='frost' and rime or nil
-    e.scale=.55+q.r*.32
-    push(e)
-  else
-    local size,frame=.55+q.r*.16,floor(G.time*16)
-    orb(x,y,high,q.kind,size,255,frame).shadow=1
-  end
-  if q.kind~='slam' then local l=q.lit if l then lamp(x,y,World.z(x,y)+high,l) end end
-end
--- Turn the picture of a shot into a burning ball with a tail.
-local function showBolt(e,s)
-  local kind,frame=orbs[s.sprite],floor(G.time*20)
-  for i=3,1,-1 do orb(s.x-s.dx*i*.17,s.y-s.dy*i*.17,14,kind,.5-i*.09,210-i*45,frame+i) end
-  e.sprite,e.tint,e.scale=shapes.ball[frame%4+1],tone[kind],.58
-  push(e)
-  scene.sheet=true
-end
--- Show what holds the feet of a body.
-local function bound(e)
-  if (e.root or 0)<=0 then e.bind=nil return end
-  local b=temp()
-  local size=e.def and (e.def.size or 2) or e.mount and 3 or 2
-  b.x,b.y,b.z,b.sprite=e.x+.04,e.y+.04,e.z,shapes.bind[e.bind]
-  b.scale,b.rise=size>3 and 1.9 or size>2 and 1.4 or 1,min(1,e.root/.2)
-  push(b)
-  scene.sheet=true
-end
+local function visible(e) local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy return abs(x)<R.w/2+60 and abs(y)<R.h/2+110 end
+local cold,briar,hot,float={120,200,255},{120,200,90},{255,90,50},{255,80,70}
 local function follow(dt)
-  -- G.eye is a place that the camera follows in place of the hero.
-  local h=G.eye or G.hero
+  local h=G.hero
   local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
   if G.jump or not cam.x then
     cam.x,cam.y,cam.lagX,cam.lagY=wantX,wantY,0,0
@@ -277,13 +108,6 @@ local function figure(e,look,now)
   figures=figures+1
   Stage.show(Motion.update(e,look,now,detail),e.hero)
 end
--- Show the shot s as an arrow that points along its path. It is a body in the air, so it makes no steps. It does not count for the detail of the figures.
-local function showArrow(e,s)
-  if not s.arrow then s.arrow=H.arrow(s) s.light=s.light or s.arrow.light end
-  e.look,e.fx,e.fy,e.body,e.air,e.figure=s.arrow,s.dx,s.dy,true,true,s.figure
-  Stage.show(Motion.update(e,s.arrow,G.time))
-  s.figure=e.figure
-end
 local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
@@ -297,17 +121,14 @@ local function buildScene()
   local here=World.at(h.x,h.y)
   scene.inside=World.build[here]
   if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
-  -- air is the height of a flight in pixels, and hop is the height of a jump.
-  h.lift=(h.boat and 3 or 0)+(h.air or 0)+(h.hop or 0)
+  h.lift=h.boat and 3 or h.mount and 0 or 0
   h.shadow=h.boat and nil or h.mount and 3 or 2
   if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) end
   figure(h,H.look(h),G.time)
   -- The sound of a step follows the feet.
-  if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and (X.mounts[h.mount].step or 'hoof') or 'step') elseif h.figure.wing then G.sound('wing_large') end
+  if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and 'hoof' or 'step') end
   push(h)
   scene.hero=(not h.boat and scene.inside==0) and h or nil
-  scene.sheet=nil
-  if h.bind and not h.shade then bound(h) end
   local target,focus=G.target,G.focus
   for _,m in ipairs(G.mobs) do
     if visible(m) then
@@ -315,70 +136,33 @@ local function buildScene()
       local b=World.build[World.at(m.x,m.y)]
       if b==0 or b==scene.inside then
         m.ring=m==target and red or focus and focus.mob==m and yellow or nil
-        m.bar=m~=target and m~=G.boss and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
-        m.lift=(m.def.fly or 0)+(m.air or 0)+(m.hop or 0)
-        if m.broad then
-          -- The ring and the shadow of a large body are an entry of their own. It starts at the far edge of the shadow.
-          local e=temp()
-          e.x,e.y,e.z,e.r,e.spread,e.lift,e.alpha,e.ring,e.metal,e.heat=m.x,m.y,m.z,m.broad+.2,m.broad*1.2+.1,m.lift,m.alpha,m.ring,m.metal,m.heat
-          e.depth2,m.ring=m.x+m.y-e.spread*1.42,nil
-          push(e)
-        end
-        figure(m,(m.pet or m.steed) and H.steed(h,m) or m.look,G.time)
-        if m.figure.beat or m.figure.wing then G.tread(m) end
+        m.bar=m~=target and m.hp<m.max and (not m.npc or m.fighter) and m.hp/m.max or nil
+        figure(m,m.look,G.time)
         push(m)
-        if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
-        if m.bind then bound(m) end
         if m.def.light then lamp(m.x,m.y,m.z+10,m.def.light) elseif m.def.fire and (m.def.size or 2)>3 then lamp(m.x,m.y,m.z+12,fireglow) end
       end
-    elseif (m.def.size or 2)>4 and (m.moving or 0)>0 then G.tread(m,true) end
+    end
   end
   for _,b in ipairs(G.bodies) do
     if not b.hidden and visible(b) then
-      -- One arrow on the ground is an arrow that missed. The place gives its direction. It is not a dead body, so no creature can raise it.
-      if b.icon=='i_arrows' and b.items[1] and b.items[1].n==1 then
-        local a=(b.x*5+b.y*3)%6.28
-        b.look,b.icon,b.raised,b.fx,b.fy=H.arrow(),nil,true,math.cos(a),math.sin(a)
-      end
       if b.look then
         if b.look==true then b.look=H.fallen(h) end
         figure(b,b.look,G.time)
-        if b.look.light then lamp(b.x,b.y,b.z+3,b.look.light) end
       end
-      if b.icon then b.sprite,b.scale=ids[b.icon] or ids.i_bundle,.7 elseif b.thing then b.sprite=ids[b.thing] end
+      if b.icon then b.sprite,b.scale=ids[b.icon],.7 elseif b.thing then b.sprite=ids[b.thing] end
       b.ring=focus and focus.body==b and yellow or nil
       b.depth2=b.x+b.y-.3
       push(b)
     end
   end
-  for _,f in ipairs(G.falls) do if visible(f) then push(f) end end
-  for _,s in ipairs(G.shots) do
-    local e=temp()
-    e.x,e.y,e.z,e.lift,e.sprite,e.shadow=s.x,s.y,World.z(s.x,s.y),14,ids[s.sprite],1
-    if s.sprite=='arrow' then showArrow(e,s) end
-    if orbs[s.sprite] then showBolt(e,s) else push(e) end
-    if s.light then lamp(s.x,s.y,s.z,s.light) end
-  end
+  for _,s in ipairs(G.shots) do s.sprite2=s.sprite local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=s.x,s.y,s.z,ids[s.sprite],1 if s.sprite=='arrow' then e.flip=(s.dx-s.dy)<0 end e.z,e.lift=World.z(s.x,s.y),14 push(e) if s.light then lamp(s.x,s.y,s.z,s.light) end end
   for _,b in ipairs(G.boats) do if visible(b) then local e=temp() e.x,e.y,e.z,e.sprite,e.shadow=b.x,b.y,World.z(b.x,b.y)+sin(G.time*2),ids.boat,3 push(e) end end
-  scene.zones,scene.traces=G.zones,G.traces
-  for _,q in ipairs(G.zones) do
-    shine(q)
-    if q.from or q.shapes then showFlight(q) end
-    if q.breath and q.t<BREATH then showBreath(q,BREATH-q.t) end
-  end
-  for _,q in ipairs(G.traces) do
-    if q.age<.8 then shine(q) end
-    -- A shot runs along its line.
-    if q.streak and q.age<.2 then
-      local e=temp()
-      local p=q.r*q.age/.2
-      e.x,e.y=q.x+q.dx*p,q.y+q.dy*p
-      e.z,e.lift,e.sprite,e.shadow=World.z(e.x,e.y),14,ids[q.streak],1
-      if q.streak=='arrow' then showArrow(e,q) end
-      push(e)
-    end
-    if q.shapes and q.age<(q.shape=='dart' and 2.2 or 1.2) then showBlow(q) end
-    if q.breath and q.age<.6 then showBreath(q,BREATH+q.age) end
+  for _,z in ipairs(G.zones) do
+    local e=temp()
+    local u=1-z.t/z.delay
+    e.x,e.y,e.z,e.sprite,e.scale,e.alpha,e.depth2=z.x,z.y,World.z(z.x,z.y),ids.diamond,z.r*2,floor(70+90*u),z.x+z.y-2
+    e.tint=z.kind=='frost' and cold or z.kind=='thorns' and briar or hot
+    push(e)
   end
   if focus and not focus.mob and not focus.body and focus.kind~='fish' and focus.x then local e=temp() e.x,e.y,e.z,e.sprite,e.tint,e.depth2=focus.x,focus.y,World.z(focus.x,focus.y),ids.cursor,mark,focus.x+focus.y-1.2 push(e) end
   if h.fishing then local f=h.fishing local e=temp() e.x,e.y,e.z,e.sprite,e.scale,e.tint=f.x,f.y,World.z(f.x,f.y)+(f.wait and sin(G.time*4) or -2),ids.white,.8,float push(e) end
@@ -388,7 +172,6 @@ local function buildScene()
     local ok=M.canBuild(G.placing.plan,x0,y0)
     for y=y0,y0+p.h-1 do for x=x0,x0+p.w-1 do if x==x0 or y==y0 or x==x0+p.w-1 or y==y0+p.h-1 then local e=temp() e.x,e.y,e.z,e.sprite,e.alpha,e.tint=x+.5,y+.5,World.z(x+.5,y+.5),ids.diamond,150,ok and mark or red push(e) end end end
   end
-  G.tell('scene',scene,draw)
   Stage.finish()
   sortList()
   for i=count+1,#list do list[i]=nil end
@@ -398,11 +181,7 @@ local function buildScene()
   local day=(am[1]+am[2]+am[3])/3
   scene.lampPower=max(0,min(.95,(.94-day)*1.6))
   local own=(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow
-  if scene.lampPower>0 then
-    lamp(h.x,h.y,h.z+8,own)
-    local blade=not h.shade and not h.boat and H.look(h).light
-    if blade then lamp(h.x+h.fx*.7,h.y+h.fy*.7,h.z+6,blade) end
-  end
+  if scene.lampPower>0 then lamp(h.x,h.y,h.z+8,own) end
   for i=lampCount+1,#scene.lights do scene.lights[i]=nil end
   scene.particles=G.particles
   scene.grey=h.shade and 1 or 0
@@ -443,12 +222,10 @@ local function titleScene()
   local t=clock
   local x,y=264+sin(t*.05)*7,263+sin(t*.037)*6
   scene.x,scene.y,scene.time,scene.camx,scene.camy=x,y,t,(x-y)*16,(x+y)*8-World.z(x,y)-10
-  scene.list,scene.count,scene.hero,scene.inside,scene.weather,scene.zones=crowd,#crowd,nil,0,nil,nil
+  scene.list,scene.count,scene.hero,scene.inside,scene.weather=crowd,#crowd,nil,0,nil
   scene.particles,scene.lights={},{}
   scene.wind,scene.cloud,scene.mist=.4,0,0
   scene.ambient={.8,.72,.65} scene.lampPower=.7 scene.grey=0
-  -- The first pictures use the shader of the marks, so that its first use does not stop a fight.
-  scene.sheet=t<.4
   Stage.begin()
   for _,e in ipairs(crowd) do if visible(e) then figure(e,e.look,t) end end
   Stage.finish()
@@ -458,14 +235,13 @@ local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','
 local function newCreation()
   creation={sel=1,name=love.math.random(#names),calling=1,skin=love.math.random(4),cut=love.math.random(2),hair=love.math.random(4),shirt=love.math.random(6)}
   fields[3][3],fields[4][3],fields[5][3],fields[6][3]=#H.skins,#H.cuts,#H.hairs,#H.shirts
-  F.worn.side=7
   mode='create'
 end
 local function dress()
   local c=X.callings[creation.calling]
   local gear={}
   for _,id in ipairs(c.gear) do gear[X.items[id].slot]={id=id,mat='iron',n=1} end
-  creation.look=H.fallen{style=creation,gear=gear}
+  creation.gear=gear
 end
 local function begin()
   scene.list=list
@@ -530,8 +306,6 @@ local function press(b)
     if b=='a' then local p=G.placing if M.build(p.item,p.plan,M.siteFor(p.plan)) then G.placing=nil end elseif b=='b' then G.placing=nil end
     if b=='a' or b=='b' then return end
   end
-  -- A pack can give the buttons another meaning, for example at the wheel of a ship.
-  if G.button and G.button(b,h) then return end
   if b=='a' then M.act()
   elseif b=='b' then if h.fishing then h.fishing=nil else G.dodge() end
   elseif b=='x' then G.cast()
@@ -577,7 +351,7 @@ function love.joystickadded(j) if j:isGamepad() then pad=j U.pad=true end end
 -- Free time ---------------------------------------------------------------------
 -- A frame leaves some time before the next one starts. Do the work there that would make another frame late.
 local places
-local visit={list={},count=0,particles={},lights={},ambient={1,1,1},inside=0,lampPower=0,zones={},traces={}}
+local visit={list={},count=0,particles={},lights={},ambient={1,1,1},inside=0,lampPower=0}
 -- Prepare one thing that play needs soon. Return true when more can wait.
 local function prepare()
   if mode=='play' then
@@ -596,13 +370,6 @@ local function prepare()
   local p=table.remove(places)
   if not p then return end
   visit.x,visit.y,visit.time,visit.camx,visit.camy=p[1],p[2],clock,(p[1]-p[2])*16,(p[1]+p[2])*8
-  -- A fight brings marks to the ground, and trees become thin in front of them. Two marks can lie on one tile.
-  local form=({'circle','ring','cone','line'})[#places%4+1]
-  for i=1,3 do
-    local q=Marks.new(form,p[1]+i-2,p[2],{r=2+i,half=.5,dx=.8,dy=.6})
-    q.strength=1
-    if i<3 then visit.zones[i]=q else q.age,visit.traces[1]=.3,q end
-  end
   R.draw(visit,true)
   return true
 end
@@ -638,34 +405,21 @@ function love.load()
   World.load(fs.read('world.bin'))
   World.stock=#World.places.buildings
   R.prepare()
-  shapes={stone=variants('mark_stone_',3),ice=variants('mark_ice_',3),thorn=variants('mark_thorn_',3),shade=variants('mark_shade_',4),splash=variants('mark_splash_',8),dart=variants('mark_dart_',2),rock=variants('mark_rock_',8),ball=variants('mark_ball_',4),bind=variants('mark_bind_',4),flash=variants('mark_flash_',3),beam=variants('mark_beam_',1)}
-  shapes.blaze={} for i=0,7 do shapes.blaze[i+1]=R.sprites['blaze_'..i] end
   G,M,H,A,U=require 'game',require 'deeds',require 'hero',require 'audio',require 'ui'
   Motion,Stage=require 'motion',require 'stage'
-  G.look,G.grow=R.look,R.grow
+  G.look=R.look
   G.open=function(name,arg,...) if arg and name=='waystones' then return U.open(name,arg) end return U.open(name,arg,...) end
-  -- e is the source of a sound, and far is the distance in tiles that it reaches.
-  G.sound=function(name,e,volume,pitch,far)
-    -- Each creature growls with its own voice.
-    if name=='growl' and e and e.def then return G.voice(e,'blow',volume) end
-    local h,v,side=G.hero,volume or 1,0
-    if e and h and e~=h then
-      v=v*(1-G.dist(e,h)/(far or 14))
-      if v<=.05 then return false end
-      -- The picture shows x minus y from left to right.
-      side=max(-.42,min(.42,(e.x-h.x-e.y+h.y)/28))
-    end
-    return A.play(name,v,pitch,side,e)
+  G.sound=function(name,e)
+    local v=1
+    if e and G.hero then v=1-G.dist(e,G.hero)/14 if v<=.05 then return end end
+    A.play(name,v)
   end
-  -- The voice of a creature is ready before the creature comes near.
-  G.on('spawn',function(m) A.near(G.family(m)) end)
   U.audio=A
   A.start()
   U.toTitle=buildTitle
-  Meter=require 'meter'
-  U.saveOptions=function() fs.write('options.txt',A.volume..' '..A.music..' '..(U.slow and 30 or 60)..' '..(Meter.on and 1 or 0)) end
-  local a,b,c,d=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*) ?(%d*)')
-  if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' Meter.turn(d=='1') end
+  U.saveOptions=function() fs.write('options.txt',A.volume..' '..A.music..' '..(U.slow and 30 or 60)) end
+  local a,b,c=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*)')
+  if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' end
   U.load()
   F=require 'folio'
   love.mouse.setVisible(false)
@@ -699,7 +453,6 @@ local function pace()
   if flags.vsync~=0 and flags.vsync~=n then love.window.setVSync(n) end
   interval,deadline=1/min(target,rate/n),nil
   synced=n==1 and flags.vsync~=0 and math.abs(rate*interval-1)<.02 and wayland()
-  return interval
 end
 local rested,busy,locked,lag=0,0,false,0
 function love.run()
@@ -727,7 +480,7 @@ function love.run()
     love.update(dt)
     -- A menu keeps its last picture until something changes.
     local w=mode=='play' and U.top()
-    local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or mode=='create' and .1 or 0
+    local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or mode=='create' and .5 or 0
     if love.graphics.isActive() and (wake>0 or rested>=pause-.004) then
       wake,rested=max(0,wake-1),0
       g.origin() g.clear(0,0,0) love.draw()
@@ -737,7 +490,6 @@ function love.run()
       -- The longest work of the last frames. One long frame counts for about a second.
       busy=max(ready-started,busy*.98)
       Stage.share(busy/interval)
-      local before=locked
       locked=synced and pause==0 and shown-ready>.001
       if locked then
         -- The display took this picture just now. Start the next frame late, so that it sees the newest input.
@@ -747,8 +499,6 @@ function love.run()
         if not deadline or started-deadline>interval*.25 then deadline=started end
         deadline=deadline+interval
       end
-      -- A display that sets the pace took the picture just now. On other displays, a picture that is ready early still fills its frame.
-      Meter.frame((locked or before) and shown or max(shown,deadline),ready-started,pause==0 and interval)
       rest(deadline-love.timer.getTime())
     else
       deadline,locked=nil,false
@@ -760,7 +510,6 @@ function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop()
 function love.update(dt)
   dt=min(dt,.05)
   clock=clock+dt
-  U.clock=clock
   A.collect()
   local w=U.top()
   -- A held direction repeats in menus.
@@ -814,7 +563,6 @@ function love.draw()
     if h.hp<h.max*.25 and not h.shade then g.setColor(.8,.05,.1,.16+.08*sin(G.time*6)) g.rectangle('fill',0,0,vw,3) g.rectangle('fill',0,vh-3,vw,3) g.rectangle('fill',0,0,3,vh) g.rectangle('fill',vw-3,0,3,vh) end
     if not U.stack[1] or U.stack[1].name~='menu' then U.hud() end
     for _,w in ipairs(U.stack) do if w==U.top() or w.draw==nil then U.drawWindow(w) end end
-    if F.waits() then wake=1 end
     if U.top() and #G.log>0 and G.log[#G.log][2]==G.time and U.top().name~='map' then
       local s=G.log[#G.log][1] local w=min(vw-4,U.width(s)+12)
       U.panel(floor(vw/2-w/2),2,w,16)
@@ -851,8 +599,7 @@ function love.draw()
       if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end
     end
     U.panel(x+pw-110,y+9,100,129)
-    g.setColor(1,1,1)
-    F.figure(F.worn,creation.look,x+pw-107,y+12,94,123,.92,1.4,clock)
+    F.doll({style=creation,gear=creation.gear},x+pw-103,y+14,.45)
     U.text(c.text,x+10,y+138,'9ae05a')
     U.text(('Might %d   Grace %d   Wit %d'):format(c.might,c.grace,c.wit),x+10,y+150,'d8cce4')
     local s={} for _,k in ipairs(X.skills) do if c.skills[k.id] then s[#s+1]=k.name..' '..c.skills[k.id] end end
@@ -862,5 +609,3 @@ function love.draw()
   g.pop()
   g.setShader()
 end
--- Fixed scenes measure the speed of the game. Normal play never loads this file.
-if (os.getenv 'THORNKEEP_TRIAL' or '')~='' then require 'trial' end

@@ -1,185 +1,68 @@
 -- The look of the hero follows the style and the gear.
-local M,C,X,Arms,Plates=require 'models',require 'cast',require 'data',require 'arms',require 'plates'
+local M,C,X=require 'models',require 'cast',require 'data'
 local H={}
-local min=math.min
 H.skins={0xf0c8a4,0xe6b088,0xc98a5e,0xa06a44,0x8f5a3c,0x5f3a28}
 H.hairs={0x2a1a1a,0x5a3a22,0xa8562c,0xd9a34a,0xe8e8f0,0x7a2430,0x3a5a7a}
 H.shirts={0x9a6a3c,0x4a6a8a,0x5a8a4a,0x9a3a4a,0x7a4a8a,0x4a4a54,0xd8d0c0}
 H.cuts={'Short','Long','Bald','Short, beard','Long, beard'}
 local metals={copper=0xd98a4e,iron=0xb9c4d6,silver=0xe8f0ff,ember=0xff8a4a,frost=0x8ae0ff}
--- The guard and the pommel have a second metal, and the streak behind a blade shows its metal from far away.
--- The sign on a shield is light on its dark field.
-local fittings={copper=0x6a5a62,iron=0xc8963c,silver=0xf0b93a,ember=0x54404c,frost=0x4a78c0}
-local crests={copper=0xf0bc84,iron=0xe0a83c,silver=0xf0b93a,ember=0xffc04a,frost=0xcdeeff}
-local streaks={copper=0xff9466,iron=0xffffff,silver=0xb4ccff,ember=0xff8420,frost=0x6ad4ff}
--- A metal of a pack brings its own colours.
-for _,m in ipairs(X.metals) do if m.hue then metals[m.id],fittings[m.id],crests[m.id],streaks[m.id]=m.hue,m.fit,m.fit,m.streak end end
-local venom=0x86f04a
--- A burning weapon and a cold one give light by night: the colour and the size.
-local lights={flame={255,104,32,58,fire=true},mist={70,150,255,54}}
-local function tone(it) return metals[it.mat or 'iron'] end
--- A dye colours an item. Cloth takes the whole colour, and metal and leather keep a part of their own colour c.
-local function dyed(it,c,cloth)
-  local d=it.dye and X.dyes and X.dyes[it.dye]
-  if not d then return c end
-  return not (cloth or not c) and Plates.mix(d.c,c,.4) or d.c
-end
--- The form of a piece gives its shape. An item without a form has the name of its form.
--- A guise gives an item the form of another item for the same slot.
-local names={greathelm='great',drakehelm='dragon'}
-local function guise(it) local d=X.items[it.guise] return d and d.slot==X.items[it.id].slot and it.guise or it.id end
-local function shape(it) local id=guise(it) return X.items[id].form or names[id] or id end
--- Return the part and the form of a piece of armour in plates.lua. Another item returns nothing.
-local parts={body='body',head='head',hands='hands',legs='shins',feet='feet',steed='barding'}
-function H.form(it)
-  local part=parts[X.items[it.id].slot]
-  local form=part and shape(it)
-  if form and Plates.forms[part][form] then return part,form end
-end
--- fallen describes the body that the hero leaves behind. mount is the number of the mount, and 0 is the look on foot of a hero who rides.
+local tips={sword=17,mace=14,hammer=15,axe=14,double=14,staff=15}
+-- fallen describes the body that the hero leaves behind. mount is the number of the mount.
 function H.options(h,mount,fallen)
   local st=h.style
   local shirt=H.shirts[st.shirt or 1]
   local o={skin=H.skins[st.skin or 1],shirt=shirt,legs=0x4a4238,hair=st.cut~=3 and H.hairs[st.hair or 1] or nil,long=st.cut==2 or st.cut==5 or nil,beard=(st.cut or 1)>=4 and H.hairs[st.hair or 1] or nil,belt=0x4a2a1a}
   local gear=h.gear or {}
-  local function hot(it) return (it.mat=='ember' or it.mat=='frost') and true or nil end
-  -- Give a piece of armour its option, such as helm. helmc is its colour and helmf its second metal. Without them, the form has its own colours.
-  -- An unknown form changes nothing, so the body below it shows.
-  local function wear(part,it,form)
-    local row,name=Plates.forms[part][form],Plates.option[part]
-    if not row then return end
-    o[name]=form
-    if it.dye or not row.c then o[name..'c']=dyed(it,row.c or tone(it)) end
-    if not row.f then o[name..'f']=fittings[it.mat or 'iron'] end
-  end
+  local function tone(it) return metals[it.mat or 'iron'] end
   local b=gear.body
   if b then
-    local id=shape(b)
-    if id=='robe' then o.robe,o.trim=dyed(b,shirt,true),0xf0c850 else wear('body',b,id) end
+    local id=b.id
+    if id=='robe' then o.robe,o.trim=shirt,0xf0c850
+    elseif id=='leather' then o.chest,o.sleeve=0x8a5a34,shirt o.shirt=0x8a5a34
+    elseif id=='studded' then o.shirt,o.chest,o.pauldron,o.sleeve=0x6a4a38,0x6a4a38,0x9a7a58,shirt o.trim=0xd8d8e0
+    elseif id=='ringmail' then o.shirt,o.chest=0x8a94a8,tone(b) o.sleeve=shirt
+    elseif id=='chainmail' then o.shirt,o.sleeve,o.chest=0x7a8498,0x7a8498,tone(b) o.pauldron=tone(b)
+    elseif id=='plate' then
+      o.shirt,o.sleeve,o.chest,o.pauldron,o.greave,o.legs=0x788091,0x545563,tone(b),tone(b),tone(b),0x424456
+      o.bracer,o.glove=tone(b),0x60412c
+    elseif id=='drakescale' then o.shirt,o.sleeve,o.chest,o.pauldron,o.greave=0xb8403a,0xb8403a,0xe0603a,0xf07a3a,0x9a3a34 end
   end
-  for part,slot in pairs{hands='hands',shins='legs',feet='feet'} do local it=gear[slot] if it then wear(part,it,shape(it)) end end
   local c=gear.head
   if c then
-    local id=shape(c)
-    if id=='cap' or id=='hood' or id=='hat' then o.helm,o.helmc=id,dyed(c,id=='cap' and 0x7a5238 or shirt,id~='cap')
-    else wear('head',c,id) end
+    local kind=({cap='cap',hood='hood',hat='hat',helm='helm',greathelm='great',drakehelm='dragon'})[c.id]
+    o.helm=kind o.helmc=c.id=='cap' and 0x7a5238 or c.id=='hood' and shirt or c.id=='hat' and shirt or c.id=='drakehelm' and 0xd8403a or tone(c)
   end
-  if gear.cloak and shape(gear.cloak)=='cloak' then o.cloak=dyed(gear.cloak,0xc12129,true) end
-  local q=gear.shield
-  if q then
-    local id=guise(q)
-    o.board=X.items[id].shape or id
-    o.shield,o.rim,o.crest,o.rimGlow=dyed(q,Arms.guard(o.board).field,true),tone(q),crests[q.mat or 'iron'],hot(q)
-    o.wards=0
-    for _ in pairs(q.marks or {}) do o.wards=min(3,o.wards+1) end
+  if gear.cloak then o.cloak=0xc12129 end
+  if gear.shield then
+    o.kite=gear.shield.id=='kite'
+    o.shield=o.kite and 0xb41f27 or 0x7a5238
   end
   local w=gear.weapon
   if w and (fallen or not h.shade) then
     local d=X.items[w.id]
-    local mat,marks=w.mat or 'iron',w.marks or {}
-    o.weapon,o.shape=d.style,d.shape or w.id
-    -- A guise changes the shape, but not the way to fight.
-    local other=X.items[w.guise]
-    if other and other.style==d.style then o.shape=other.shape or w.guise end
-    local row=Arms.find(d.style,o.shape)
-    -- Wood and crystal keep their colour. Only the metal of heat and cold changes them.
-    o.metal=not hot(w) and row.stuff or tone(w)
-    o.fit=dyed(w,fittings[mat])
-    o.flame,o.mist=(mat=='ember' or marks.fire) and true or nil,(mat=='frost' or marks.cold) and true or nil
-    o.glow=o.flame or o.mist
-    o.runes=0
-    for _ in pairs(marks) do o.runes=min(3,o.runes+1) end
-    o.venom=(h.venom or 0)>0 or nil
-    if not d.ammo then o.tip,o.streak=row.tip,o.venom and venom or d.style=='staff' and o.metal or row.streak or streaks[mat] end
+    o.weapon=d.style o.metal=d.style=='bow' and 0xb07a44 or d.style=='staff' and 0x74e2ff or tone(w)
+    o.tip=tips[d.style]
+    o.glow=(w.mat=='ember' or w.mat=='frost' or w.marks and (w.marks.fire or w.marks.cold)) and true or nil
     if d.ammo then o.quiver=true end
   end
-  if (mount or 0)>0 then o.mount=H.barded(C.mounts[X.mounts[mount].id],gear.steed) end
+  if mount then o.mount=C.mounts[X.mounts[mount].id] end
   return o
 end
--- Put the armour it on a mount with the options q. The look of a mount belongs to its table of options, so each pair has one table.
--- Only the plan beast has a place for the plates, and they cover its saddle, its bags and its bristles.
-local barded=setmetatable({},{__mode='k'})
-function H.barded(q,it)
-  if not it or (q.model or 'beast')~='beast' then return q end
-  local list=barded[q] or {}
-  barded[q]=list
-  local form,mat=X.items[guise(it)].form or 'steel',it.mat or 'iron'
-  local key=form..mat..(it.dye or '')
-  if not list[key] then
-    local o={}
-    for k,v in pairs(q) do o[k]=v end
-    o.saddle,o.pack,o.reins,o.fur,o.ridge=nil,nil,nil,nil,nil
-    o.barding=form
-    local row=Plates.forms.barding[form] or Plates.forms.barding.steel
-    if it.dye or not row.c then o.bardc=dyed(it,row.c or tone(it)) end
-    if not row.f then o.bardf=fittings[mat] end
-    local more=q.more
-    o.more=function(s,m) if more then more(s,m) end Plates.bard(s,o) end
-    list[key]=o
-  end
-  return list[key]
-end
--- The look of a beast of the hero that wears the armour of his steed. Other beasts return nil. The scene asks in each frame, so each kind
--- of beast keeps its last answer.
-local steeds={}
-function H.steed(h,m)
-  local it=h.gear.steed
-  if not it or not m.def.ride or h.steed and h.steed~=m.mob then return end
-  local q=C.mounts[X.mounts[m.def.ride].id]
-  local last=steeds[q] or {}
-  if last.id~=it.id or last.mat~=it.mat or last.dye~=it.dye or last.guise~=it.guise then
-    local o=H.barded(q,it)
-    last.id,last.mat,last.dye,last.guise,last.look=it.id,it.mat,it.dye,it.guise,o~=q and M.look('beast',o) or nil
-    steeds[q]=last
-  end
-  return last.look
-end
--- Give a look the light of its weapon.
-local function lit(look) look.light=look.m.flame and lights.flame or look.m.mist and lights.mist or nil return look end
--- Keep one look on foot and one for each mount, and the same looks with venom on the blade. A change of gear or of the realm clears them.
+-- Keep one look on foot and one for each mount. A change of gear or of the realm clears them.
 local looks={}
-local function key(h,mount) return (mount or 0)+((h.venom or 0)>0 and .5 or 0) end
 function H.look(h,mount)
   if h.dirty then h.dirty=nil looks={} end
   mount=mount or h.mount
-  local k=key(h,mount)
+  local k=mount or 0
   local look=looks[k]
-  if not look then look=lit(M.look('human',H.options(h,mount))) looks[k]=look end
+  if not look then look=M.look('human',H.options(h,mount)) looks[k]=look end
   return look
 end
 -- Record the look on a mount before the hero rides it. Return false when it is ready.
 function H.ready(h,mount)
-  if h.dirty or looks[key(h,mount)] then return false end
+  if h.dirty or looks[mount] then return false end
   H.look(h,mount)
   return true
 end
 function H.fallen(h) return M.look('human',H.options(h,nil,true)) end
--- The options of one item without a person.
-function H.alone(item)
-  local slot=X.items[item.id].slot
-  return slot=='steed' and H.barded({},item) or H.options({style={},gear={[slot]=item}},nil,true)
-end
--- The look of a weapon, a shield or a piece of armour that lies on the ground. Other items have no model, so they show their icon.
-function H.lying(item)
-  local slot=X.items[item.id].slot
-  if slot=='weapon' or slot=='shield' then return lit(M.look('lying',H.alone(item))) end
-  local part=H.form(item)
-  if not part then return end
-  local o=H.alone(item)
-  o.piece=part
-  return M.look('piece',o)
-end
--- The look of an arrow in flight. It burns, freezes or drips like the bow of its source. Without a shot, it is an arrow that sticks in the ground.
-local heads={plain=0xd4dcea,flame=0xff9a3a,mist=0x8ae8ff,venom=0x9aff5a}
-local arrows={}
-function H.arrow(shot)
-  local q=shot and shot.source
-  local look=q and (q.hero and H.look(q) or q.look)
-  local m,o=look and look.m or {},shot and shot.o or {}
-  local id=m.held and m.held.style=='cross' and 'bolt' or 'arrow'
-  local hot=(m.drip or o.poison) and 'venom' or (m.flame or o.fire) and 'flame' or (m.mist or o.cold) and 'mist' or 'plain'
-  local key=shot and id..hot or 'stuck'
-  if not arrows[key] then arrows[key]=lit(M.look('lying',{weapon=id,shape=id,metal=heads[hot],[hot]=true,stuck=not shot})) end
-  return arrows[key]
-end
 return H

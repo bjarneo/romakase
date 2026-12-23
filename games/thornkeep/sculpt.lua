@@ -3,7 +3,7 @@
 -- Model axes: x points forward, y points to the left hand, z points up. One unit is one pixel.
 local ffi=require 'ffi'
 local S={}
-local sin,cos,floor,max,min,abs,sqrt,atan2=math.sin,math.cos,math.floor,math.max,math.min,math.abs,math.sqrt,math.atan2
+local sin,cos,floor,max,min,abs,sqrt=math.sin,math.cos,math.floor,math.max,math.min,math.abs,math.sqrt
 -- The camera looks down at 30 degrees, which gives a 2:1 ground tile.
 local CE,SE=cos(math.rad(30)),sin(math.rad(30))
 -- The light comes from the upper left of the screen.
@@ -21,7 +21,6 @@ local function ramp(c)
   end
   r={mix(.19,22,16,32,.44),mix(.42,44,35,54,.26),mix(.69,62,53,74,.12),
      mix(.93,166,131,79,.04),mix(1.13,255,231,169,.09),mix(1.28,255,244,201,.31)}
-  r[7]={(r[3][1]+r[4][1])/2,(r[3][2]+r[4][2])/2,(r[3][3]+r[4][3])/2}
   ramps[c]=r
   return r
 end
@@ -52,8 +51,6 @@ local function shade(s,i,nx,ny,nz,c,glow)
   local level
   if glow then level=d>.55 and 6 or 5
   else level=d<-.32 and 1 or d<.06 and 2 or d<.36 and 3 or d<.73 and 4 or d<.92 and 5 or 6 end
-  -- Polished metal and thin cloth keep their colour in the shadow.
-  if level<4 and s.part and s.sheen then level=7 end
   local shades=ramp(c)
   local t=shades[level]
   -- A narrow reflection breaks up the broad bands on steel and silver.
@@ -73,20 +70,6 @@ local function shade(s,i,nx,ny,nz,c,glow)
   end
   s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=min(255,t[1]*f),min(255,t[2]*f),min(255,t[3]*f),255
 end
--- Test if the side of a ship hides a place of the figure. x and y are its place on the screen and z is its depth. rig.lua gives the side with R.wall.
-local function behind(s,x,y,z)
-  local c=cos(s.angle)
-  local d,h=s.side-c*(z*CE+y*SE)+sin(s.angle)*x,z*SE-y*CE
-  -- The deck is lower than the rail.
-  if d>0 then return h+d*SE/CE/c<s.top end
-  return h<s.top*.62
-end
--- A figure in the water shows only what is above the ground of its root. The height of a pixel follows from its row and its depth.
-local function dry(s,px,py,depth)
-  if not s.wet then return true end
-  local y=py+.5-s.oy
-  return depth*SE>y*CE and not ((s.top or 0)>3 and behind(s,px+.5-s.ox,y,depth))
-end
 local function capsule(s,id,ax,ay,ad,bx,by,bd,r1,r2,c,glow)
   local R=max(r1,r2)
   local x0,x9=max(0,floor(min(ax,bx)-R+s.ox)),min(s.w-1,floor(max(ax,bx)+R+s.ox)+1)
@@ -104,7 +87,7 @@ local function capsule(s,id,ax,ay,ad,bx,by,bd,r1,r2,c,glow)
         local nz=sqrt(r*r-d2)
         local depth=ad+(bd-ad)*t+nz
         local i=py*s.w+px
-        if depth>s.z[i] and dry(s,px,py,depth) then
+        if depth>s.z[i] then
           s.z[i]=depth s.id[i]=id
           shade(s,i,ex/r,ey/r,nz/r,c,glow)
         end
@@ -177,7 +160,7 @@ local function facet(s,id,ax,ay,az,bx,by,bz,cx,cy,cz,c,bias,glow)
       if p>=-.04 and q>=-.04 and p+q<=1.04 then
         local depth=az+p*uz+q*vz+bias
         local i=py*s.w+px
-        if depth>s.z[i] and dry(s,px,py,depth) then
+        if depth>s.z[i] then
           s.z[i]=depth s.id[i]=id
           shade(s,i,nx,ny,nz,c,glow)
         end
@@ -238,7 +221,7 @@ local function oval(s,id,cx,cy,cd,xx,xy,xz,yy,yz,zz,hx,hy,c,glow)
       if q>=0 then
         local z=(sqrt(q)-b)/F
         local i=py*s.w+px
-        if cd+z>s.z[i] and dry(s,px,py,cd+z) then
+        if cd+z>s.z[i] then
           s.z[i]=cd+z s.id[i]=id
           local nx,ny,nz=A*x+B*y+C*z,B*x+D*y+E*z,C*x+E*y+F*z
           local l=1/sqrt(nx*nx+ny*ny+nz*nz)
@@ -264,65 +247,19 @@ local function streak(s,p,c)
     end
   end
 end
--- Foam and waves around a body in the water, or a soft spot. Each pixel gets a level from 0 to 12, and every solid shape covers it.
--- u and v are the place in units of the body. The foam sits on the edge of the body, and two broken rings run away from it.
--- The foam is thin inside the edge, so the wave of a blow is hollow.
-local function wave(s,p,c,soft)
-  local r,g,b=rgb(c)
-  local tide,size,wide,power=p.cx*1.5707963,p.cy,p.cz,p.cw
-  local n=floor(size*.14+5.5)
-  for py=max(0,floor(p.ay-p.aw+s.oy)),min(s.h-1,floor(p.ay+p.aw+s.oy)+1) do
-    for px=max(0,floor(p.ax-p.az+s.ox)),min(s.w-1,floor(p.ax+p.az+s.ox)+1) do
-      local i=(py*s.w+px)*4
-      local x,y=px+.5-s.ox-p.ax,py+.5-s.oy-p.ay
-      local u,v=p.bx*x+p.by*y,p.bz*x+p.bw*y
-      local l=sqrt(u*u+v*v)
-      local level,old=0,s.px[i+3]
-      -- Spots of mist join: the denser one shows.
-      if old>(soft and wide>0 and 12 or 0) then level=0
-      elseif soft then level=power*12*(1-l*l)+((px+py)%2)*.5
-      else
-        local a,d=atan2(v,u),(l-1)*size
-        -- One pixel on the screen is up to two pixels on the ground.
-        local flat=l*size/sqrt(x*x+y*y+.01)
-        local e=sin(a*n+tide)*.5+sin(a*(2*n+1)-tide*2)*.4+sin(a*2-tide)*.3
-        local w=(power*(3.6+2.8*e)-max(0,1-power)*2.4)*(.5+.5*flat)
-        if w<0 or d<-w-4 then level=0
-        elseif d<w then level=d<w-1.6*flat and 12 or 8
-        elseif d<w+3*flat*power then level=4 end
-        for j=0,1 do
-          local f=(p.cx*.5+j*.5)%1
-          local q=d-4-(wide-6)*f-1.6*sin(a*4+j*2)
-          if abs(q)<(.5+.5*(1-f))*flat and sin(a*3+j*2.6+1)+.7*sin(a*(n-1)-j*1.7+tide)>1.5*f-.7 then level=max(level,(1-f)*10*min(1,power)) end
-        end
-      end
-      level=min(12,level)
-      -- The foam fades out at the side of a ship. A rail in front of the body hides the water behind it too.
-      if (s.top or 0)>0 then
-        local k,d=cos(s.angle),s.side+sin(s.angle)*(x+p.ax)
-        level=level*max(0,min(1,s.top>3 and ((d/k-2*(y+p.ay))*SE/CE-s.top)*.16 or (d-2*k*(y+p.ay))*.3))
-      end
-      if level>=1 and level>old then s.px[i],s.px[i+1],s.px[i+2],s.px[i+3]=r,g,b,level end
-    end
-  end
-end
 -- Draw the shapes that rig.lua traced.
 function S.paint(s,list,from,to)
   for i=from,to-1 do
     local p=list[i]
     local kind,glow,c=floor(p.a/32),p.a%32>=16,p.r*65536+p.g*256+p.b
-    s.wet=p.a%16>=4
     s.part,s.gx,s.gy=p.cx,kind<2 and floor(p.ax) or 0,kind<2 and floor(p.ay) or 0
-    s.sheen=p.a%4>=2
     if kind==0 then capsule(s,p.cx,p.ax,p.ay,p.az,p.bx,p.by,p.bz,p.aw,p.bw,c,glow)
     elseif kind==1 then oval(s,p.cx,p.ax,p.ay,p.az,p.aw,p.bx,p.by,p.bz,p.bw,p.cy,p.cz,p.cw,c,glow)
     elseif kind==2 then facet(s,p.cx,p.ax,p.ay,p.bz,p.az,p.aw,p.bw,p.bx,p.by,p.cy,c,0,glow)
-    elseif kind==3 then
-      if not s.wet or (s.top or 0)<3 or not behind(s,p.ax+p.az/2,p.ay+p.aw/2,p.bx) then speck(s,p.ax+s.ox,p.ay+s.oy,p.bx-3,p.bx,c,p.az,p.aw) end
-    elseif kind==4 then streak(s,p,c)
-    else wave(s,p,c,glow) end
+    elseif kind==3 then speck(s,p.ax+s.ox,p.ay+s.oy,p.bx-3,p.bx,c,p.az,p.aw)
+    else streak(s,p,c) end
   end
-  s.part,s.wet=nil,nil
+  s.part=nil
 end
 -- Add an outline around the figure and darker lines where parts overlap.
 function S.outline(s,c,inner)
