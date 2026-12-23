@@ -392,6 +392,8 @@ for _,c in ipairs(cast) do
   end
 end
 for id,c in pairs(X.creatures) do check('look of '..id,cast[c.look]) end
+-- The rules calculate with these fields of each creature, also of a calm one. A blow reads xp, so a row without it stops the game.
+for id,c in pairs(X.creatures) do for _,k in ipairs{'hp','lo','hi','ar','speed','time','reach','sight','gold','xp'} do check('the field '..k..' of '..id,type(c[k])=='number') end end
 for _,p in ipairs(P.people) do check('look of '..p.name,cast[p.look]) end
 new() strong()
 for id,d in pairs(X.items) do if d.slot then
