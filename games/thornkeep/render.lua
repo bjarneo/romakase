@@ -821,7 +821,7 @@ function R.figure(e,ox,oy,light)
   if light and light>0 and e.hero and not e.body and not e.shade and not e.boat then
     sprite(ids.lamplight,sx,sy,255,196,80,floor(107*min(1,light*5)),false,1.32)
   end
-  if e.shadow and not e.broad then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*alpha/255)) end
+  if e.shadow and not e.broad then sprite(shadows[e.shadow],sx,sy,14,8,22,floor(178*alpha/255*(1-(a and a.pose.under or 0)))) end
   if e.metal and not e.broad then R.crown(e,sx-(e.x-e.y)*16,sy-(e.x+e.y)*8+(e.z or 0),e.halo or .8) end
   if e.ring then sprite(ids.cursor,sx,sy,e.ring[1],e.ring[2],e.ring[3],230) end
   local r,gg,b=235,235,235

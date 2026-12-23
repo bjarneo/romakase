@@ -81,7 +81,7 @@ local function span(run)
   return spans[g]+(spans[g+1]-spans[g])*(run-g)
 end
 -- The packs add rows for their body plans here: the length of one step cycle in pixels and the most cycles in one second.
-local others={slime={20,2.6},spider={12.4,4.5},serpent={18.5,3.5},bird={7.3,4},golem={38,1.6},treant={34.2,1.6},ghost={36,3}}
+local others={golem={38,1.6},treant={34.2,1.6},ghost={36,3}}
 -- Return the ground that one stride covers at a speed in pixels per second, and the gait for that speed.
 -- gait is the present one, so an animal does not change to and fro at the limit.
 function M.stride(look,v,gait)
@@ -95,6 +95,13 @@ function M.stride(look,v,gait)
     local c=.8*L^.75*sqrt(v)
     return c,min(1,max(0,(c*13.6/L-27)/33))
   end
+  -- A look can bring its own steps: the cycle of a walk and of a run in pixels, the speeds at which the run begins and is
+  -- complete, and the most cycles in one second. The model uses the same numbers, so its feet do not slide.
+  local own=look.stride
+  if own then
+    local g=min(1,max(0,(v/look.size-own[3])/(own[4]-own[3])))
+    return max((own[1]+(own[2]-own[1])*g)*look.size,v/own[5]),g
+  end
   local k=others[look.body]
   if not k then return 40,0 end
   return max(k[1]*look.size,v/k[2]),0
@@ -102,7 +109,7 @@ end
 -- The moments of a stride when a foot meets the ground.
 local beats={person={0,.5},[0]={0,.25,.5,.75},{0,.5},{0,.13,.5}}
 -- Cycles of the slow clock in one second.
-local clocks={human=.3,beast=.33,slime=.9,spider=.5,serpent=.55,bat=4.6,bird=.3,ghost=1.6,golem=.35,treant=.3,dragon=.8,wisp=.7}
+local clocks={human=.3,beast=.33,slime=.9,spider=.5,serpent=.55,bat=.4,bird=.3,ghost=1.6,golem=.35,treant=.3,dragon=.8,wisp=.7}
 M.others,M.clocks=others,clocks
 require('more').each('motion',M)
 
@@ -211,10 +218,20 @@ function M.update(e,look,now,detail)
   a.heading=(a.heading+s)%TAU
 
   -- The stride follows the ground that the figure covers, so the feet do not slide.
+  if look.turn then
+    -- A body with many legs also steps while it turns. a.turn is the part of the steps that turns the body.
+    local spin=e.body and 0 or s*look.turn*look.size
+    d=d+abs(spin)
+    a.turn=a.turn+((d>.05 and spin/d or 0)-a.turn)*(1-exp(-dt*20))
+  elseif look.bend then
+    -- The tail of a long body turns later than the head. A step forward brings it into line.
+    a.turn=max(-1,min(1,(a.turn+s/look.bend)*exp(-dt*1.5-d*.05/look.size)))
+  elseif look.floats and dt>0 then a.turn=a.turn+(max(-1,min(1,s/dt*.25))-a.turn)*(1-exp(-dt*8)) end
   if dt>0 then
     local v=d/dt
-    -- The first step starts at once with a foot that leaves the ground.
-    if a.v<4 and v>8 then a.step,a.lead=a.lead,1.06-a.lead end
+    -- The first step starts at once with a foot that leaves the ground. A look can name its first step. A body that always
+    -- shows its step goes on from there.
+    if a.v<4 and v>8 and not (look.bend or look.floats) then a.step,a.lead=look.first or a.lead,1.06-a.lead end
     a.v=a.v+(v-a.v)*(1-exp(-dt*(hero and 26 or 14)))
     local animal=look.four
     local c,run=M.stride(look,max(a.v,hero and v or 0,1),a.run)
@@ -224,9 +241,11 @@ function M.update(e,look,now,detail)
     if abs(run-a.run)<.02 then a.run=run end
     -- Slow steps are short steps.
     local pace=animal and c/(look.leg*span(a.run)) or look.body=='human' and c*13.6/look.leg/(27+33*a.run) or 1
-    a.pace=min(1.15,pace)*min(1,a.v/(a.spin and 18 or 7))
-    if a.v<1 then a.pace=0 end
-    if d>0 then
+    pace=a.v<1 and 0 or look.floats and min(1,a.v/(70*look.size)) or min(1.15,pace)*min(1,a.v/(a.spin and 18 or 7))
+    -- A snake has no feet that slide, so its neck comes down and up slowly.
+    if look.bend and abs(pace-a.pace)>.03 then pace=a.pace+(pace-a.pace)*(1-exp(-dt*8)) end
+    a.pace=pace
+    if d>0 and not look.floats then
       local from,to=a.step,a.step+d/c
       for _,b in ipairs(animal and beats[floor(a.run+.5)] or beats.person) do if floor(to-b)>floor(from-b) then a.beat=true end end
       a.step=to%1
@@ -242,12 +261,19 @@ function M.update(e,look,now,detail)
     local bank=e.hero and (e.lean or 0) or e.bank or 0
     a.glide,a.bank=a.glide+((e.glide or 0)-a.glide)*k,a.bank+(bank-a.bank)*k
     a.step=(a.step+dt*look.flap*(1-a.glide))%1
+  elseif look.floats and not e.body then
+    -- The wings of a small flier always beat. A bird that soars holds them still from time to time.
+    local still=look.soar and a.pace>.3 and not (a.t or a.act) and a.time%2<look.soar and 1 or 0
+    a.glide=max(0,min(1,a.glide+(still>0 and dt*4 or -dt*6)))
+    -- They stop when it perches.
+    a.step=(a.step+dt*look.flap*(1+.3*a.pace)*(1-a.glide)*(a.act and a.act==look.acts.perch and a.u==1 and 1-a.k or 1))%1
   end
   local fly=look.model=='human' and e.def and e.def.fly and not e.body
   a.time=(a.time+dt*(look.o.beat or fly and 3 or clocks[look.model] or .4))%4
   -- beat tells the scene that a foot meets the ground, and wing that the wings begin to go down, at .3 of a beat.
-  -- Small wings follow the slow clock.
-  a.wing=(up>0 or a.air>0) and (a.step-.3)%1<(stood-.3)%1 or (fly or look.model=='bat') and not e.body and (a.time-.3)%1<(slow-.3)%1
+  -- The wings of a small flier are at their top at the start of a beat. The wings of a person follow the slow clock.
+  local top=look.floats and .05 or .3
+  a.wing=(up>0 or a.air>0 or look.floats and not e.body) and (a.step-top)%1<(stood-top)%1 or fly and not e.body and (a.time-.3)%1<(slow-.3)%1
 
   -- Follow the rules up to the blow. After the blow the movement runs on by itself.
   local left,at,up,cut,rest,cast=action(e)
@@ -282,6 +308,7 @@ function M.update(e,look,now,detail)
     a.t,a.wind,a.hit,a.follow=nil,a.wind*k,a.hit*k,a.follow*k
     if a.wind+a.hit+a.follow<.04 then a.wind,a.hit,a.follow=0,0,0 end
   end
+  local weight=a.k
   movement(a,e,look,dt)
   local low=e.sneak and 1 or 0
   a.low=a.low+max(-dt*9,min(dt*9,low-a.low))
@@ -303,11 +330,15 @@ function M.update(e,look,now,detail)
   local n=hero and 64 or detail or 32
   local pace,run=near(a.pace,12),0
   local step=0
-  if pace>0 then run,step=near(a.run,8),floor(a.step*n+.5)%n*192/n end
+  -- The step of a flier is the beat of its wings. A snake that stops keeps the wave of its body.
+  local floats,keep=look.floats,look.floats or look.bend
+  -- Quick wings need fewer pictures in one beat.
+  if floats then n=min(n,look.flap>3.5 and 12 or look.flap>2 and 16 or n) end
+  if pace>0 or keep then run,step=near(floats and a.glide or a.run,8),floor(a.step*n+.5)%n*192/n end
   -- The part of a turn in the steps of an animal, from -3 to 3. A turn needs more angles.
   local round=pace>0 and tread>0 and near(a.turn/pi,6) or 0
   local angle=(hero or round~=0 and not a.act) and near(a.heading/TAU,64)%64 or near(a.heading/TAU,32)%32*2
-  local time=floor(a.time*(fly and 16 or 8))*(fly and 1 or 2)
+  local time=floats and 0 or floor(a.time*(fly and 16 or 8))*(fly and 1 or 2)
   local w,h,f=near(a.wind,14),near(a.hit,14),near(a.follow,14)
   local fall,crouch=near(a.fall,24),near(a.low,6)
   a.angle=angle*TAU/64
@@ -326,11 +357,37 @@ function M.update(e,look,now,detail)
   -- A body with a state of its own, such as lost heads, keeps it in e.extra. A change needs a new picture.
   local changed=e.extra~=a.extra
   p.extra,a.extra=e.extra,e.extra
+  if floats then p.run,p.glide=0,run/8 end
+  if keep or look.turn then
+    -- The turn has 15 steps. They fill the places of a crouch and of a spell, which these bodies do not know.
+    -- A rider can cast a spell, so his mount turns in 7 steps.
+    if look.model=='human' then crouch=near(a.turn,3) p.turn,crouch=crouch/3,crouch+3
+    else crouch=near(a.turn,7) p.turn,p.cast,crouch=crouch/7,0,crouch/2+3.5 end
+  end
   local moves=a.air>0 and a.air<1
+  -- Only a pose that stays has its full progress and its full weight together.
+  local held,ends=a.act and a.u==1 and a.k==1,false
   if a.act then
     -- The key has no room for all numbers at once, so a movement takes the places of numbers that it does not need.
     -- Its progress takes the place of the slow clock, and its weight takes the place of the fall.
-    if pace==0 then step=time*3 else p.time=0 end
+    run=near(floats and a.glide or a.run,2)
+    if floats then p.glide=run/2 else p.run=run/2 end
+    -- A flier has no slow clock, except in a pose that stays. There it starts at 0.
+    -- The clock also shows while the figure walks and while a pose that stays fades. Then each picture is a new one.
+    ends=pace>0 and not (floats or a.air>0)
+    if a.u==1 then
+      if a.k<weight then a.ends=true
+      elseif a.k>weight then a.ends=false if floats or a.air>0 then a.time=0 end end
+      ends=a.ends or pace>0
+    end
+    if ends then if floats then p.time=floor(a.time*8)/8 end
+    elseif pace>0 or floats and not held then p.time=0
+    elseif keep then
+      -- The step still shows, so the slow clock takes the places of the pace and of the gait.
+      time=floor(a.time*8)
+      p.time,p.run,p.glide=time/8,0,0
+      pace,run=time%16,3+floor(time/16)
+    else step=time*3 end
     if a.idle then
       -- A small movement at rest takes 15 pictures in one second, also for the hero. The body does not move between
       -- the parts 3 and 4 of the entry, so that time needs no picture.
@@ -340,17 +397,16 @@ function M.update(e,look,now,detail)
       time,fall=near(near(u,c)/c,63),near(a.k,3)*10
     else time,fall=near(a.u,63),near(a.k,30) moves=true end
     p.act,p.u,p.k=look.acts[a.act],time/63,fall/30
-    run=near(a.run,2)
-    p.run=run/2
     run=17+(a.act-1)*5+run
     -- hop is 0 on the ground and 1 from the height of 12 pixels. It takes the place of the bent knees.
-    if e.hop then crouch=near(min(1,e.hop/12),7) p.low,p.hop=0,crouch/7 end
+    if e.hop and not (keep or look.turn) then crouch=near(min(1,e.hop/12),7) p.low,p.hop=0,crouch/7 end
   end
   if a.air>0 then
     pace,crouch=near(a.glide,12),near(a.bank*3,1)+3
     step=floor(a.step*n+.5)%n*192/n
     run=207+(a.act or 0)
-    p.step,p.pace,p.run,p.low,p.air,p.glide,p.bank=step/192,0,0,0,a.air,pace/12,(crouch-3)/3
+    if held then time,fall=floor(a.time*8),31 p.time=time/8 elseif a.act and not ends then p.time=0 end
+    p.step,p.pace,p.run,p.low,p.air,p.glide,p.bank,p.turn=step/192,0,0,0,a.air,pace/12,(crouch-3)/3,0
   end
   if hero and (a.t or w+h+f>0 or roll>0 or moves) then
     -- Every picture of an action by the hero is exact.
@@ -378,7 +434,7 @@ function M.update(e,look,now,detail)
     end
     -- The key uses all 53 bits of a number.
     a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
-    if changed or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
+    if changed or ends or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
   end
   -- The key has too few steps for a long fall, so the fall has 40 pictures in one second. After it, the picture stays.
   if e.body and look.falls and not changed then
