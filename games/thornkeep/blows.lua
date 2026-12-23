@@ -118,8 +118,10 @@ local function strike(q,e,dx,dy)
     e.poison,e.poisonT=max(e.poison or 0,venom),9
   end
   if o.root then
+    -- Two marks can hold the hero at the same time, and the word shows once.
+    local free=(e.root or 0)<=0
     e.root,e.bind=max(e.root or 0,o.root),binds[q.kind] or 1
-    if e==h then G.float(e,h.boat and 'Held' or 'Held. Roll!','9ae05a') end
+    if e==h and free then G.float(e,h.boat and 'Held' or h.mount and G.gallop and 'Held. Gallop!' or 'Held. Roll!','9ae05a') end
   end
   if o.stun and (e==h or (e.def.size or 2)<4) then
     e.stun=max(e.stun or 0,e==h and min(.8,o.stun) or o.stun)
@@ -179,6 +181,7 @@ local function land(q)
       if e and victim(q,e) and Marks.inside(q,e.x,e.y,e.def.body or (e.def.size or 2)>3 and .4 or 0) then strike(q,e,e.x-q.x,e.y-q.y) end
     end
   end
+  if q.kind=='fire' then G.tell('fire',q.x,q.y,q.r,q.source,q) end
   if q.fn then q.fn(q) end
   G.tell('blow',q)
 end

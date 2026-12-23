@@ -84,10 +84,11 @@ local function tiles(name,tex,flat)
     s.density=k
     for y=0,s.h-1 do for x=0,s.w-1 do
       local gx,gy=(i-j)*16*k+x-s.ox,(i+j)*8*k+y-s.oy
-      local c=assert(tex.get(gx,gy),name)
+      local c=tex.get(gx,gy)
+      assert(c~=nil,name)
       local tx,ty=world((gx+.5)/k,(gy+.5)/k)
       local a=flat and 255 or 28+clamp(200*(edge1(tx,ty)*.42+edge2(tx,ty)*.25+hash(gx%(64*k),gy%(32*k),5)*.33))
-      put(s,x,y,c,min(a,flat and 255 or 226))
+      if c then put(s,x,y,c,min(a,flat and 255 or 226)) end
     end end
     keep(name..'_'..(j*N+i),s,true)
   end end
@@ -213,10 +214,12 @@ terrain()
 
 -- Floors sit on single tiles, so their joints follow the tile grid.
 local grain=lattice(131,32)
-local function floorTiles(name,fn)
+-- fn returns a colour, or false for a hole, as in a net. With the density 2 the floor has fine pixels.
+local function floorTiles(name,fn,density)
   local t=texture(function(x,y,gx,gy)
-    return mul(fn(x%4,y%4,gx,gy),.82+hash(gx,gy,211)*.19+grain(x,y)*.16)
-  end)
+    local c=fn(x%4,y%4,gx,gy)
+    return c and mul(c,.82+hash(gx,gy,211)*.19+grain(x,y)*.16)
+  end,density)
   tiles('f_'..name,t,true)
 end
 local function boards(a,b,joint)
@@ -310,7 +313,7 @@ local styles={
   keepwall={face=brickwork(0x4a4164,0x5c5278,0x292240,8,6,0x7a2a4a),top=0x6d628a},
   palisade={face=function(u,v) local k=u%5 if k==0 then return 0x3a261c end return ({0xa87a4c,0x96683f,0x845a36,0x70492c})[k] end,top=0x8a6038}
 }
-packs('walls',{D=D,styles=styles,brickwork=brickwork,rough=rough,hash=hash,mix=mix,mul=mul,WH=WH})
+packs('walls',{D=D,S=S,styles=styles,brickwork=brickwork,rough=rough,put=put,world=world,grain=grain,hash=hash,mix=mix,mul=mul,WH=WH})
 -- Large coping stones cap the town walls. Stagger the smaller courses below them.
 local masonry=brickwork(0x715951,0xb2a08f,0x382b28,15,9,0x535834)
 local function stoneBlock()
@@ -341,8 +344,10 @@ local function stoneBlock()
   end
   return s
 end
-local function block(st,H,kind)
+local function block(st,H,kind,variant)
   if st==styles.stone and H==WH and not kind then return stoneBlock() end
+  -- The function whole of a style draws each form of the wall, the tall one and the low one.
+  if st.whole then return st.whole(H,kind,variant) end
   -- A style can draw its whole wall itself, for example one with a top that is not flat.
   if st.block and H==WH and not kind then return st.block(S,put) end
   local s=S.new(32,16+H,16,H+8)
@@ -398,7 +403,10 @@ local function block(st,H,kind)
 end
 for _,w in ipairs(D.walls) do
   local st=styles[w]
-  keep('wall_'..w,block(st,WH)) keep('low_'..w,block(st,7)) keep('door_'..w,block(st,WH,'door'))
+  -- A wall with the field v has so many pictures.
+  local many=D.things['wall_'..w].v
+  if many then for k=1,many do keep('wall_'..w..'_'..k,block(st,WH,nil,k)) end else keep('wall_'..w,block(st,WH)) end
+  keep('low_'..w,block(st,7)) if D.things['door_'..w] then keep('door_'..w,block(st,WH,'door')) end
   if D.things['win_'..w] then keep('win_'..w,block(st,WH,'win')) end
   -- A pane is a window without a lamp, for the back of a house.
   if D.things['pane_'..w] then keep('pane_'..w,block(st,WH,'win')) end
@@ -616,7 +624,8 @@ local function painted(file,width,height)
   local src=assert(io.popen('magick assets/thornkeep/'..file..' -format "%wx%h\\n" -write info:- -depth 8 rgba:-'))
   local size,raw=src:read('*l'),src:read('*a')
   assert(src:close() and size==width..'x'..height and #raw==width*height*4,'Check the dimensions of '..file)
-  local sheet=ffi.new('uint8_t[?]',#raw,raw)
+  -- FFI copies the zero at the end of the string too. The extra byte gives it room.
+  local sheet=ffi.new('uint8_t[?]',#raw+1,raw)
   for i=3,#raw-1,4 do assert(sheet[i]==0 or sheet[i]==255,file..' needs binary alpha') end
   return function(name,x,y,w,h,ox,oy,density)
     local s=S.new(w,h,ox,oy)
@@ -1090,7 +1099,7 @@ rune('storm',0xa0c8ff,function(s,l) l(-5,3,5,3,1.8) l(-1,1,-3,-3) l(-3,-3,0,-3) 
 -- The content packs draw their own sprites and icons.
 packs('art',{S=S,M=M,D=D,keep=keep,put=put,thing=thing,icon=icon,arm=arm,piece=piece,vest=vest,helm=helm,flask=flask,figure=figure,rune=rune,sign=sign,have=function(name) return sprites[name]~=nil end,hash=hash,mul=mul,mix=mix,ink=ink,ISO=ISO})
 
--- Pack the sprites on shelves, tallest first. Equal sprites share one place.
+-- Pack the sprites, tallest first. Equal sprites share one place.
 -- The file holds only the used rows. With more than 2048 rows, the graphics chip must take a larger texture than OpenGL ES 3.1 promises.
 local AW,AH=2048,4096
 -- LuaJIT's file:close does not report the exit code of a pipe.
@@ -1113,13 +1122,28 @@ for _,r in ipairs(order) do
 end
 table.sort(list,function(a,b) if a.h~=b.h then return a.h>b.h end if a.w~=b.w then return a.w>b.w end return a.name<b.name end)
 local buf=ffi.new('uint8_t[?]',AW*AH*4)
-local shelf
+-- line is the lower edge of all sprites so far, from the left to the right. Each part has x, y and its width.
+-- A sprite goes to the highest place below this edge.
+local line={{0,0,AW}}
 local used=0
 for _,r in ipairs(list) do
-  if not shelf or shelf.x+r.w+1>AW then shelf={x=0,y=used} used=used+r.h+1 end
-  r.x,r.y=shelf.x,shelf.y
-  shelf.x=shelf.x+r.w+1
+  local w=min(AW,r.w+1)
+  for i,q in ipairs(line) do
+    if q[1]+w>AW then break end
+    local y,k,left=0,i,w
+    while left>0 do y,left,k=max(y,line[k][2]),left-line[k][3],k+1 end
+    if not r.y or y<r.y then r.x,r.y=q[1],y end
+  end
   assert(r.y+r.h<=AH,'The atlas is full at '..r.name)
+  local x,e,new=r.x,r.x+w,{}
+  for _,q in ipairs(line) do
+    local from,to=q[1],q[1]+q[3]
+    if from<x then new[#new+1]={from,q[2],min(to,x)-from} end
+    if from==x then new[#new+1]={x,r.y+r.h+1,w} end
+    if to>e then local a=max(from,e) new[#new+1]={a,q[2],to-a} end
+  end
+  line=new
+  used=max(used,r.y+r.h+1)
   for j=0,r.h-1 do ffi.copy(buf+((r.y+j)*AW+r.x)*4,r.px+j*r.w*4,r.w*4) end
 end
 used=min(AH,used)

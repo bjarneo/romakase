@@ -29,7 +29,9 @@ function G.findFocus()
   local best,f=1e9
   local function offer(d,x,y,item) local dot=d>.05 and ((x-h.x)*h.fx+(y-h.y)*h.fy)/d or 1 local s=d-dot*.7 if s<best then best,f=s,item end end
   if not h.shade then
-    for _,b in ipairs(G.bodies) do if not b.empty and #b.items>0 then local d=G.dist(b,h)-(b.wide or 0)*.7 if d<1.7 then offer(d-.6,b.x,b.y,{kind='body',label=b.small and 'Take' or 'Search',body=b,x=b.x,y=b.y,name=b.name}) end end end
+    -- Beside the body of a lord or a champion, the bodies of its small ones come later.
+    local prize for _,b in ipairs(G.bodies) do if b.prize and not b.empty and #b.items>0 and G.dist(b,h)-(b.wide or 0)*.7<1.7 then prize=true end end
+    for _,b in ipairs(G.bodies) do if not b.empty and #b.items>0 then local d=G.dist(b,h)-(b.wide or 0)*.7 if d<1.7 then offer(d-((b.prize or not prize) and .6 or 0),b.x,b.y,{kind='body',label=b.small and 'Take' or 'Search',body=b,x=b.x,y=b.y,name=b.name}) end end end
   end
   -- A pet takes no commands from the action button while a foe is near.
   local fight=not h.shade and G.aim(5)
@@ -58,7 +60,7 @@ function G.findFocus()
         local use=def.use
         if use and (not h.shade or use=='altar' or use=='enter' or use=='rope') and not (use=='chest' and G.openChests[y*W+x]) and not (fast and (use=='chop' or use=='mine' or use=='pick')) then
           local d=sqrt((x+.5-h.x)^2+(y+.5-h.y)^2)
-          if d<(def.name=='cavemouth' and 2.6 or def.name=='arch' and 3.2 or use=='board' and 2.2 or 1.7) then offer(d+((use=='chop' or use=='mine') and .25 or 0),x+.5,y+.5,{kind=use,label=labels[use],x=x+.5,y=y+.5,tx=x,ty=y,thing=def}) end
+          if d<(def.far or def.name=='cavemouth' and 2.6 or def.name=='arch' and 3.2 or use=='board' and 2.2 or 1.7) then offer(d+((use=='chop' or use=='mine') and .25 or 0),x+.5,y+.5,{kind=use,label=labels[use],x=x+.5,y=y+.5,tx=x,ty=y,thing=def}) end
         end
       end
     end
@@ -81,7 +83,7 @@ end
 
 -- Button A -----------------------------------------------------------------
 -- A foe in reach takes the button, but not when it is farther than this number of tiles and the hero can do one of these things.
-local first={talk=4,kindle=1.9,ignite=1.9}
+local first={talk=4,kindle=1.9,ignite=1.9,silk_tip=1.5}
 function M.act(held)
   local h=hero()
   if h.casting then if not held then h.pressT=G.time end return end
@@ -412,6 +414,8 @@ function A.tame(f)
     return true
   end,{still=true,beast=m})
 end
+-- A pack adds the persons of its own here. M.roles.weaver=function(m) ... end runs when the hero talks to a weaver.
+M.roles={}
 function A.talk(f)
   local m=f.mob
   local h=hero()
@@ -422,7 +426,8 @@ function A.talk(f)
   local r=m.talk or X.shops[own] and own or X.roles[own] or own
   if h.shade then if r=='heal' or X.roles[own]=='heal' then G.revive(.6) else G.speak(m,'A shade! Keep away!') end return end
   for _,q in ipairs(h.quests) do if q.kind=='deliver' and q.to==m.npc.name and G.count('letter')>0 then M.finish(q,m) return end end
-  if r=='warden' then G.open('story',m)
+  if M.roles[r] then M.roles[r](m)
+  elseif r=='warden' then G.open('story',m)
   elseif X.shops[r] then G.open('shop',{mob=m,role=r}) G.speak(m,pick{'Welcome, '..h.name..'.','What do you need?','Look around.'})
   elseif r=='bank' then G.open('bank')
   elseif r=='folk' then

@@ -126,7 +126,8 @@ function H.options(h,mount,fallen)
   if c then
     wear('head',c,shape(c))
   end
-  if gear.cloak and shape(gear.cloak)=='cloak' then o.cloak=dyed(gear.cloak,0xc12129) end
+  -- A cloak can have a colour of its own in the field hue of its row.
+  if gear.cloak and shape(gear.cloak)=='cloak' then o.cloak=dyed(gear.cloak,X.items[gear.cloak.id].hue or 0xc12129) end
   -- The pieces of clothes.lua. A dye changes the cloth, and the second colour of the piece must stand out from it.
   for slot,part in pairs(sewn) do
     local it=gear[slot]

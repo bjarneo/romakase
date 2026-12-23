@@ -400,6 +400,8 @@ local function prepareMoves()
   end
   for _,t in ipairs(D.things) do if t.use=='chop' then bends[t.id]=1.5 end if t.move then moves[t.id]=t.move end end
   for name,k in pairs{bush=.9,berries=.9,flowers=.8,fern=.9,reeds=1.4,tallgrass=1.3,wheat=1.2,redcap=.3,moonbell=.7,frostfern=.6,emberbloom=.6,web=.5} do bends[D.things[name].id]=k end
+  -- The thing of a pack moves like the thing that its field moves names, such as moves='brazier'.
+  for _,t in ipairs(D.things) do if t.moves then moves[t.id]=moves[D.things[t.moves].id] end end
   -- The row of a rock can ask for the glint of a crystal.
   for _,t in ipairs(D.things) do if t.glint then moves[t.id]=14 end end
   local own={}
@@ -1015,7 +1017,8 @@ function R.draw(scene,dry)
             local closed=b>0 and b~=inside
             if th>0 and (not closed or isWall[th]==1) then
               if isWall[th]==1 then
-                local id=thingSprite[th][0]
+                local many=thingCount[th]
+                local id=thingSprite[th][many>1 and variation(x,y)%many or 0]
                 local open=under or b==inside and b>0
                 if closed and buildings[b].framed then
                   facade(buildings[b],th,x,y,sx,sy)

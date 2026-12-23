@@ -103,7 +103,7 @@ local pen={limb=limb,ball=ball,egg=egg,tri=tri,quad=quad,box=box,dot=dot,rod=rod
 --   sign    the line of the magic marks, when it is not the line of the metal. runes=true: the weapon has marks of its own.
 --   deep    how far the marks stand out. fat is half the thickness of a heavy head, and low is the way down to its lower end.
 --   hang    a chain or a band: the x and z of its start, the number of links and the length
---   string  the height of a bow, where the string begins
+--   string  the height of a bow, where the string begins. thread is its colour.
 --   view    the turn and the tilt of its icon in degrees, and the place where its shaft starts to be shorter. shaft=true: it has a long shaft.
 --   flame, mist   the weapon always burns, or it is always cold
 --   streak  the colour of the streak behind the blade, when it is not the colour of the metal
@@ -820,7 +820,7 @@ function A.arm(rec,o)
   if style~='cross' then s.m.roll,s.m.flat=not o.mount and (style=='sword' and -.25 or great and .14) or -.38,great and 1.05 or .72 end
   pen.s,pen.c,pen.e,pen.d,pen.f,pen.r=s,c,e,d,f,r
   w.draw(pen)
-  if w.string then for k=-1,1,2 do bond(s,TOOL,-1.6,0,k*w.string,WIRE,0,0,0,.3,.3,w.glow and fire or bone) end end
+  if w.string then for k=-1,1,2 do bond(s,TOOL,-1.6,0,k*w.string,WIRE,0,0,0,.3,.3,w.thread or w.glow and fire or bone) end end
   if s.m.ranged then
     -- The head of the arrow burns, freezes or drips like the bow.
     local hot=o.venom and venom or o.flame and fire or o.mist and sky

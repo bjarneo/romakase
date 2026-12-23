@@ -16,6 +16,7 @@
 --     b.up,b.look,b.guard,b.down={20,32},{28,31},{35,34},{38,33}
 --   end
 -- The canvas also has bridge, lift, set, get and noise. b.turn=false keeps the level from the random mirror.
+-- b.own={{x,y,'name'}} holds things that the plan places. A solid one stays away when it closes a way.
 -- b.far is the fewest steps from the view to the guard, 20 by default. b.passage=true is for a level without a guard, such as a road
 -- below the sea: the view can then lie at its far end.
 local ffi=require 'ffi'
@@ -31,7 +32,7 @@ local sides={{1,0},{-1,0},{0,1},{0,-1}}
 -- The canvas ---------------------------------------------------------------------
 -- A plan draws with these functions. natural=true draws uneven caves, and false draws straight halls.
 local function canvas(rnd,natural)
-  local b={rnd=rnd,natural=natural,c=ffi.new('uint8_t[?]',N*N),h=ffi.new('float[?]',(N+1)*(N+1)),rooms={},cover={},turn=true}
+  local b={rnd=rnd,natural=natural,c=ffi.new('uint8_t[?]',N*N),h=ffi.new('float[?]',(N+1)*(N+1)),rooms={},cover={},own={},turn=true}
   local grid={}
   for i=0,1023 do grid[i]=rnd() end
   -- Smooth random numbers from 0 to 1.
@@ -512,6 +513,7 @@ local function turn(b)
   for _,k in ipairs{'up','down','boss','guard','look','hall','vault'} do local p=b[k] if p then p[1],p[2]=cell(p[1],p[2]) end end
   for _,r in ipairs(b.rooms) do r.x,r.y=cell(r.x,r.y) if swap then r.rx,r.ry=r.ry,r.rx end end
   for _,p in ipairs(b.cover) do p[1],p[2]=cell(p[1],p[2]) end
+  for _,p in ipairs(b.own) do p[1],p[2]=cell(p[1],p[2]) end
 end
 -- Smooth the rock. Single blocks in a room look like crates, and a notch of one tile looks like an error.
 local function smooth(b)
@@ -672,6 +674,7 @@ local function furnish(b,o)
     end
   end
   for _,p in ipairs(b.cover) do if o.cover and fits(p[1],p[2]) and (not b.boss or (p[1]-b.boss[1])^2+(p[2]-b.boss[2])^2>9) then put(p[1],p[2],o.cover,true) end end
+  for _,p in ipairs(b.own) do local x,y,name=p[1],p[2],p[3] if solid(name) and fits(x,y) or not solid(name) and free(x,y) and not taken[y*N+x] then put(x,y,name,solid(name)) end end
   -- Lamps stand at the guard, beside both stairs and along the way.
   if o.lamp then
     local function lamp(p,r,lo) local x,y=best(p,r,function(x,y) local d=sqrt((x-p[1])^2+(y-p[2])^2) if d>=lo then return -d+wall(x,y)*.7 end end) if x then put(x,y,type(o.lamp)=='table' and o.lamp[rnd(#o.lamp)] or o.lamp,true) end end

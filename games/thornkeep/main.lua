@@ -334,7 +334,7 @@ local function buildScene()
   if h.bind and not h.shade then bound(h) end
   local target,focus=G.target,G.focus
   for _,m in ipairs(G.mobs) do
-    if visible(m) then
+    if not m.under and visible(m) then
       -- A person inside a closed building stays out of sight.
       local b=World.build[World.at(m.x,m.y)]
       if b==0 or b==scene.inside then

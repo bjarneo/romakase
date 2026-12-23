@@ -52,13 +52,14 @@ T('throne',solid{}) T('arch',solid{gate=true,light={255,180,80,90},use='arch'}) 
 T('mound',{use='dig'}) T('pedestal',solid{light={255,220,120,60},use='seal'}) T('boat',solid{}) T('trough',solid{}) T('logs',solid{}) T('ghostlamp',solid{light={120,255,190,80}}) T('houseplot',solid{use='sign'})
 -- Walls. A wall has a tall form and a low form.
 D.walls={}
--- Add a wall and its door. window adds a wall with a window, and light is the light behind the glass.
+-- Add a wall and its door. window adds a wall with a window, and light is the light behind the glass. v is the number of its pictures.
+-- With cave, the wall has no door. The map keeps a thing in one byte, so each thing that nobody uses takes a number from the others.
 local lit={255,190,100,30}
-function D.wall(name,window,light)
+function D.wall(name,window,light,v,cave)
   local i=#D.walls+1
   D.walls[i]=name
-  T('wall_'..name,solid{wall=i}) if window then T('win_'..name,solid{wall=i,light=light,win=true}) end
-  T('door_'..name,{wall=i,door=true})
+  T('wall_'..name,solid{wall=i,v=v}) if window then T('win_'..name,solid{wall=i,light=light,win=true}) end
+  if not cave then T('door_'..name,{wall=i,door=true}) end
 end
 for i,w in ipairs({'timber','stone','log','sand','frostwall','brick','cavewall','cryptwall','basaltwall','mirewall','keepwall','palisade'}) do D.wall(w,i<=5 or i==11,i<=5 and lit or nil) end
 -- Caves. A shaft shows its rope after the hero climbed it from below.

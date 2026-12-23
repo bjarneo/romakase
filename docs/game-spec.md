@@ -450,6 +450,24 @@ X.sets[#X.sets+1]={id='elk',name='Elk',pieces={'elk_helm','elk_plate'},[2]={fros
 
 `G.on` tells a pack about the gear: `gear(slot,item)` after a change, `hit(source,amount,o)` after a blow on the hero, and `strike(target,amount,o)` after a blow of his weapon.
 
+The content pack `more/silk.lua` holds The Silk Deeps, a cave with four levels, and its rules. It uses these fields and moments, and each other pack can use them too:
+
+- `web=true` in the row of a thing makes it a web. `fire=function(tx,ty,source)` runs when a fire reaches the thing.
+- `far` in the row of a thing is the distance at which the action button finds it.
+- `moves='brazier'` in the row of a thing gives it the small movement of another thing.
+- `D.wall(name,window,light,v,cave)` makes a wall with `v` pictures. The place in the map chooses the picture. With `cave=true`, the wall has no door.
+- `secret='silk_door'` in the row of a cave hides its name until the hero has the flag `silk_door`.
+- `on='silk_weaver'` in the row of a person or of a place of creatures shows it only while `G.gates.silk_weaver()` is true.
+- `m.under=true` puts a creature out of reach and out of sight, such as a spider on the roof.
+- `M.roles.silk_weaver=function(m)` runs when the hero talks to a person with this role.
+- `G.on('swing',fn)`, `G.on('shoot',fn)` and `G.on('fire',fn)` tell of a blow, an arrow and the end of a fire.
+- `views` in the table `silk` of the cave holds places with a view. The camera moves up or down while the hero stands there.
+
+The map keeps a thing in one byte, so the game can have at most 255 things. A thing that no map uses takes a number from the other packs.
+
+The art script packs all sprites into `atlas.png`, which is 2048 pixels wide and can have at most 4096 rows. Each row costs 8 KB of memory on the GPU.
+A floor or a wall of a pack can ask for fine pixels with the density 2. Such a floor needs 4 times the room.
+
 On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
 `main.lua` collects garbage and prepares new figures in the time that a frame leaves free.
 On Wayland, `love.run` starts each frame a fixed time before the display takes the picture. This keeps the time between a press and its picture short.

@@ -2527,6 +2527,7 @@ end
 local LEG,TOE,STING,CLAW=8,16,24,31
 do -- Spiders and scorpions. The front body is node 1 and carries the legs. The rear body is node 2 and hangs on the waist.
 local JAW,FEEL,THREAD,FOOT,MOUND,ELBOW,THUMB,STRAND,FUR=3,5,7,40,48,49,51,53,54
+local RAG,NET,BUNDLE=70,78,82       -- The shreds below the legs, the net between the front feet, and what hangs from the rear body.
 -- For each pair of legs from the front: the hip on the body, the point of the foot and the length of the leg.
 local spider={{3.6,2.4,.2,15.4,10.8,1.1},{1.3,2.9,.3,5.4,15.6,1},{-1,2.9,.3,-5,15.4,.98},{-2.9,2.3,.2,-14.8,11.4,1.12}}
 local scorpion={{3.6,3.2,-.4,9,11.4,.8},{1.4,3.6,-.4,2.8,13.6,.82},{-1.2,3.6,-.4,-4.2,13.8,.86},{-3.4,3.2,-.4,-11,12.4,.94}}
@@ -2589,6 +2590,71 @@ local function hairs(s,rows,len,c)
       local q=sqrt(1-r[1]*r[1])
       limb(s,x,y,z,x+len*(r[1]-.6),y+len*.8*q*sin(a),z+len*.8*q*cos(a),.5,.1,c)
     end
+  end
+end
+-- What hangs from a point of the body: the node keeps the axes of the ground, down units below the point. sway moves it on the picture.
+local NN=Rig.N
+local CE30,SE30=cos(pi/6),sin(pi/6)
+local function hangs(n,parent,x,y,z,down,sway)
+  spot(n,parent,x,y,z)
+  local q,k=NN+n*12,Rig.k
+  for i=0,8,4 do q[i],q[i+1],q[i+2]=NN[i],NN[i+1],NN[i+2] end
+  q[3],q[7],q[11]=q[3]+sway*k,q[7]+down*CE30*k,q[11]-down*SE30*k
+end
+-- The parts of an old spinner. Spindles of bone stand around the sign on the back, and each one is wound with silk.
+local function spindles(s,silk,rod)
+  for _,q in ipairs{{.34,1.02,1},{-.12,1.12,1.12},{-.5,.98,1.05},{-.82,.62,.95}} do for d=-1,1,2 do
+    local x,y,z=on(q[1],q[2]*d,.92)
+    local a,b,c=(x-EX)/RX-.75,(y)/RY*1.05,(z-EZ)/RZ+.55
+    local l=q[3]/sqrt(a*a+b*b+c*c)
+    a,b,c=a*l,b*l,c*l
+    limb(s,x,y,z,x+a*11.4,y+b*11.4,z+c*11.4,.62,.12,rod)
+    limb(s,x+a*2.2,y+b*2.2,z+c*2.2,x+a*2.9,y+b*2.9,z+c*2.9,1.45,1.35,rod)
+    limb(s,x+a*3.6,y+b*3.6,z+c*3.6,x+a*5.4,y+b*5.4,z+c*5.4,.95,1.75,silk) limb(s,x+a*5.4,y+b*5.4,z+c*5.4,x+a*8,y+b*8,z+c*8,1.75,.5,silk)
+  end end
+end
+-- Two fans of needles with silk between them stand behind the head. The gap between them keeps the sign on the back in view.
+local function collar(s,silk,needle)
+  for d=-1,1,2 do
+    local tips={}
+    for i=0,3 do
+      local a,r=(.5+i*.36)*d,10.2-abs(i-1)*1.1
+      tips[i]={.9-r*.36,sin(a)*r,1.2+cos(a)*r*.96}
+      limb(s,.9,sin(a)*2.4,1.2+cos(a)*1.9,tips[i][1],tips[i][2],tips[i][3],.6,.1,needle)
+    end
+    for i=0,2 do
+      local p,q=tips[i],tips[i+1]
+      quad(s,{.7,p[2]*.24,1.2+(p[3]-1.2)*.2},{.9+(p[1]-.9)*.84,p[2]*.84,1.2+(p[3]-1.2)*.84},{.9+(q[1]-.9)*.84,q[2]*.84,1.2+(q[3]-1.2)*.84},{.7,q[2]*.24,1.2+(q[3]-1.2)*.2},silk)
+    end
+  end
+end
+-- Shreds of old web below the first and the last legs.
+local function rags(s,c)
+  for n=0,7 do
+    tri(s,{1.2,0,0,FUR+n},{8,0,0,FUR+n},{0,0,0,RAG+n},c)
+    tri(s,{0,0,0,FUR+8+n},{4.6,0,0,FUR+8+n},{1.4,0,2.6,RAG+n},c)
+  end
+end
+-- What an old spider keeps for later: three bundles of silk on threads. One of them still has its helm, and one its boots.
+local function bundles(s,c)
+  for i=0,2 do
+    local d=i==0 and 1 or i==1 and -1 or 0
+    bond(s,BODY+1,-6.5-(d==0 and 7 or 0),d*5.2,-1.4,BUNDLE+i,0,0,3.6,.22,.22,0xd8d4e4)
+    s.node=BUNDLE+i
+    limb(s,0,0,2.2,0,0,-1.6,1.5,2,c) limb(s,0,0,-1.6,0,0,-4,2,1,c)
+    limb(s,-.3,-1.7,.6,.3,1.7,-.4,.42,.42,0xf4f2fa) limb(s,.3,-1.8,-2,-.3,1.8,-1.3,.42,.42,0xf4f2fa)
+    if i==0 then egg(s,0,0,-4.9,1.7,1.6,1.7,0x9aa6bc) limb(s,1.4,-.9,-5,1.4,.9,-5,.4,.4,ink)
+    elseif i==1 then for e=-1,1,2 do limb(s,0,e*.7,2.4,.3,e*.9,4.4,.8,.8,0x5a3a26) limb(s,.3,e*.9,4.4,1.6,e*1,4.7,.8,.6,0x5a3a26) end
+    else egg(s,0,0,-4.6,1.5,1.4,1.5,bone) for e=-1,1,2 do dot(s,1.3,e*.7,-4.4,ink,1.5,2,2) end end
+  end
+end
+-- Splinters of ice on the back of a spider from a cold cave.
+local function shards(s,c)
+  for _,q in ipairs{{.4,0,5.4},{.05,.7,4.6},{.05,-.7,4.6},{-.35,0,6.2},{-.5,.85,4.4},{-.5,-.85,4.4},{-.8,.2,4.6}} do
+    local x,y,z=on(q[1],q[2],.9)
+    local a,b,e=(x-EX)/RX-.5,y/RY,(z-EZ)/RZ+.3
+    local l=q[3]/sqrt(a*a+b*b+e*e)
+    limb(s,x,y,z,x+a*l,y+b*l,z+e*l,1.15,.1,c)
   end
 end
 -- Poses of a claw on the axes of the front body: the elbow, the hand, its turn to the outside, its pitch and the open finger.
@@ -2691,14 +2757,18 @@ local function armoured(s,o,c,l,joints,tip,mark,px)
 end
 -- The options of a spider: long makes the legs longer, and sign names the mark on the back. hair, fur, spikes and brood add
 -- hairs, bristles on the legs, thorns and young ones. sting makes a scorpion, claws a scorpion without a tail, and shell a beetle.
-M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burrow','tap','clean','snap','kneel'},build=function(s,o)
+-- An old spinner has more: spindles, a collar, rags below the legs, bundles that hang from its back, and weaves for a net between its
+-- front feet. rod is the colour of the spindles and the needles. head makes the head larger and gives it eyes that glow, spurs adds a thorn
+-- to each knee, shards adds splinters of ice, and tiny leaves out what nobody sees on a small one.
+M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burrow','tap','clean','snap','kneel','weave'},build=function(s,o)
   local m=s.m
   local k,c=o.k or 1,o.c
   local claws=o.sting or o.claws
   local l,joints,tip,mark=o.leg or c,o.knee or o.leg or c,o.tip or o.leg or c,o.mark or 0xd94f4f
   local long=o.long or 1
   local px=max(1,floor(k+.3))
-  m.size,m.claws,m.fur,m.seat=k,claws and true,o.fur and true,{BODY,-1,0,claws and 2.2 or 2.6}
+  m.size,m.claws,m.fur,m.seat=k,claws and true,(o.fur or o.rags or o.spurs) and true,{BODY,-1,0,claws and 2.2 or 2.6}
+  m.rags,m.bundles,m.weaves,m.jaw=o.rags and true,o.bundles and true,o.weaves and true,3+2.4*(o.head or 1)
   m.z=(claws and 5.6 or 7.8)+(long-1)*5
   m.legs={}
   for n=0,7 do
@@ -2714,7 +2784,7 @@ M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burr
     local q=m.legs[n]
     local r=claws and .92 or 1
     bond(s,BODY,q[1],q[2],q[3],LEG+n,0,0,0,1.3*r,1.05*r,l)
-    s.node=LEG+n ball(s,0,0,0,1.2*r,joints)
+    s.node=LEG+n if not o.tiny then ball(s,0,0,0,1.2*r,joints) end
     bond(s,LEG+n,0,0,0,TOE+n,0,0,0,.95*r,.7*r,l) bond(s,TOE+n,0,0,0,FOOT+n,0,0,0,.7*r,.3*r,tip)
   end
   if o.fur then
@@ -2724,22 +2794,30 @@ M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burr
       s.node=FUR+8+n for i=0,1 do local a=1.4*i-.7 limb(s,2.6+i*3.4,sin(a)*.7,cos(a)*.7,3.2+i*3.4,sin(a)*2.4,cos(a)*2.4,.38,.08,o.fur) end
     end
   end
+  if o.spurs then for n=0,7 do s.node=FUR+8+n limb(s,.4,0,.4,-3.4,0,2.2,.85,.1,o.spurs) end end
   if claws then return armoured(s,o,c,l,joints,tip,mark,px) end
   s.node=BODY
-  egg(s,0,0,0,4.9,3.8,2.8,c) egg(s,3.6,0,.9,2.8,2.6,2.3,o.face or c)
+  local big=o.head or 1
+  egg(s,0,0,0,4.9,3.8,2.8,c) egg(s,2.8+.8*big,0,.9,2.8*big,2.6*big,2.3*big,o.face or c)
   bond(s,BODY,-3.6,0,.4,BODY+1,0,0,0,1.3,1.3,l)
   -- Eight eyes: two large ones, and six small ones around them.
   local eye=o.eye or 0xff4949
   for d=-1,1,2 do
-    dot(s,6,d*1,1.4,eye,1.5,px+1,px+1) dot(s,5.4,d*2.1,1.8,eye,1.5,px,px)
-    dot(s,5,d*.9,3,eye,1.5,px,px) dot(s,4,d*1.9,3,eye,1.5,px,px)
+    if big>1 then
+      -- The two large eyes of an old one are balls with a slit.
+      limb(s,2.8+3.1*big,d*1.15*big,.9+.4*big,2.8+3.1*big,d*1.15*big,.9+.4*big,.95,.95,eye,true) dot(s,3.4+3.2*big,d*1.05*big,.9+.42*big,ink,2.6,px>1 and px-1 or 1,px+1)
+      for _,q in ipairs{{2.5,2.2,.9},{2,1,2},{1,2.1,2}} do dot(s,2.8+q[1]*big,d*q[2]*big,.9+q[3]*big,eye,1.8,px,px) end
+    else
+      dot(s,6,d*1,1.4,eye,1.5,px+1,px+1) dot(s,5.4,d*2.1,1.8,eye,1.5,px,px)
+      if not o.tiny then dot(s,5,d*.9,3,eye,1.5,px,px) dot(s,4,d*1.9,3,eye,1.5,px,px) end
+    end
   end
   for i=0,1 do
     local d=1-2*i
     s.node=JAW+i
-    limb(s,0,0,0,1.5,0,-2.5,1.4,1,o.face or c) limb(s,1.7,0,-2.7,.9,-d*.3,-5,.62,.15,o.fang or bone)
+    limb(s,0,0,0,1.5*big,0,-2.5*big,1.4*big,big,o.face or c) limb(s,1.7*big,0,-2.7*big,.9*big,-d*.3,-2.7*big-2.3*big*big,.62*big,.15,o.fang or bone)
     s.node=BODY
-    limb(s,4.4,d*2.4,-.2,7.6,d*4,.9,.8,.7,l) bond(s,BODY,7.6,d*4,.9,FEEL+i,0,0,0,.7,.45,tip)
+    if not o.tiny then limb(s,4.4,d*2.4,-.2,7.6,d*4,.9,.8,.7,l) bond(s,BODY,7.6,d*4,.9,FEEL+i,0,0,0,.7,.45,tip) end
   end
   s.node=BODY+1
   egg(s,EX,0,EZ,RX,RY,RZ,c) egg(s,-13,0,.7,2.6,2.4,2.2,c)
@@ -2754,10 +2832,25 @@ M.spider={acts={'flinch','roar','heavy','leap','web','spit','hang','sweep','burr
     end end
   end
   if o.brood then
-    -- Three rows of young. With bristles, two of them stay away, because a boss has at most 160 shapes.
+    -- Three rows of young. With bristles, two of them stay away, because each shape costs time.
     for i=0,8 do if not (o.fur and (i==6 or i==8)) then young(s,o,px,on(-.06-floor(i/3)*.3-i%3%2*.12,(i%3-1)*(.72+floor(i/3)*.14),1.04)) end end
   end
   if o.hair then hairs(s,{{-.42,3,3.4},{-.8,4,4.4}},2.6,o.hair) end
+  if o.shards then shards(s,o.shards) end
+  if o.spindles then spindles(s,o.spindles,o.rod or bone) end
+  if o.bundles then bundles(s,o.bundles) end
+  if o.rags then rags(s,o.rags) end
+  if o.collar then s.node=BODY collar(s,o.collar,o.rod or bone) end
+  if o.weaves then
+    -- A net between the four front feet: eight threads and a ring. It shows only while the spider weaves. The node measures it from 0 to 1.
+    s.node=NET
+    local p={{0,0},{.5,0},{1,0},{1,.5},{1,1},{.5,1},{0,1},{0,.5}}
+    for i=1,8 do
+      local a,b=p[i],p[i%8+1]
+      limb(s,.5,.5,0,a[1],a[2],0,.2,.2,o.silk or 0xf0eefa,true)
+      limb(s,.5+(a[1]-.5)*.62,.5+(a[2]-.5)*.62,0,.5+(b[1]-.5)*.62,.5+(b[2]-.5)*.62,0,.2,.2,o.silk or 0xf0eefa,true)
+    end
+  end
   s.node=THREAD limb(s,0,0,0,0,0,78,.3,.2,0xc8ccdc)
   s.node=STRAND
   for i=-1,1 do limb(s,0,0,0,18-i*i*2.5,i*5,4+i,.22,.4,0xf4f6ff) end
@@ -2780,6 +2873,7 @@ end,move=function(s,p)
   -- lift0 and stab0 are the same for the bite.
   local rise,rise2,stab,rx,ry,rz,sx,sy,lift0,stab0=0,0,0,14.5,11.5,18,18.5,8.5,0,0
   local side,wave,fold,free,jumps,wide,web,sink=0,0,0,0,0,1,0,0
+  local qx,qy,qz=8.5,16.5,14
   if w0+h0+f0>0 then
     if claws then x,z,pitch=x-2.2*w0+4.4*h0+1.6*f0,z+.4*w0-.6*h0,pitch-.12*w0+.1*h0
     else
@@ -2798,7 +2892,9 @@ end,move=function(s,p)
     elseif act=='sweep' then yaw,x,z=yaw+.5*wind-.55*hit-.25*follow,x-wind+1.5*hit,z-.8*(wind+hit)
     elseif act=='burrow' then sink=k z,fold,pitch=z-(z+2)*k,.8*k,pitch*(1-k)
     elseif act=='kneel' then z,pitch,wide=z+(2.6-z)*k,pitch+.06*k,1+.12*k
-    elseif act=='tap' then rise,rx,ry,rz,side=k,10.5,11.5,6,99 end
+    elseif act=='tap' then rise,rx,ry,rz,side=k,10.5,11.5,6,99
+    -- A scorpion has no silk. It sways in place of the weaving.
+    elseif act=='weave' then x,z,pitch,yaw,roll=x-1.5*k,z+1.8*k,pitch-.18*k,yaw+.2*sin(u*TAU*2)*k,roll+.1*sin(u*TAU*2-1)*k end
   elseif act=='roar' then
     local q=sin(u*TAU*5)*k
     x,z,pitch,tail=x-3*k,z+5.4*k,pitch-.95*k,tail+.5*k+.03*q
@@ -2825,6 +2921,13 @@ end,move=function(s,p)
     -- The head goes up with open legs, then it comes down to the front with open fangs.
     x,z,pitch,tail=x-3.4*wind+6.5*hit+2.4*follow,z+4*wind-1.4*hit,pitch-.8*wind+.3*hit+.1*follow,tail+.42*wind-.1*hit
     rise,rise2,rx,ry,rz,jaw=.9*wind+.35*hit,rise2+.3*wind,10,16.5,17,jaw+.4*wind+1.6*hit+.7*follow
+  elseif act=='weave' then
+    -- The spider sits up. Its four front feet pull a net wide and bring it together again.
+    local q=sin(u*TAU*3)*k
+    x,z,pitch,tail=x-3*k,z+5*k,pitch-.8*k,tail+.42*k+.03*q
+    rise,rise2,rx,ry,rz,qx,qy,qz,jaw=k,max(rise2,k),12.5,8.5+2.6*q,29+1.4*q,qx+(17-qx)*k,qy+(9-qy)*k-2*q,qz+(12.5-qz)*k-1.6*q,jaw+.35*k
+    -- With a blow, the feet throw the net.
+    if u>(p.at or 1) then local f=min(1,(u-p.at)*9) x,pitch,rx,ry,rz,qx,qy,jaw=x+4*f*k,pitch+.3*f*k,rx+7*f,ry+5*f,rz-9*f,qx+3*f,qy+7*f,jaw+.8*f*k end
   elseif act=='hang' then
     pitch,yaw,z,x=pitch+1.42*k,yaw+.3*sin(slow)*k,z+(9-z+.6*sin(slow))*k,x+(2+1.2*sin(slow+.6))*k
     fold,free,tail=k,k,tail-.1*k
@@ -2886,7 +2989,7 @@ end,move=function(s,p)
       fx,fy,h=fx+(sx-fx)*stab,fy+(sy*d+e-fy)*stab,h*(1-stab)
       up=max(lift0,w*min(1,rz*.06))
     elseif i==1 then
-      fx,fy,h=fx+(8.5-fx)*rise2,fy+(16.5*d-fy)*rise2,h+(14-wave*d-h)*rise2
+      fx,fy,h=fx+(qx-fx)*rise2,fy+(qy*d-fy)*rise2,h+(qz-wave*d-h)*rise2
       up=rise2*.8
     end
     if jumps>0 then local j=jump[i+1] leg(n,q[1],q[2],q[3],fx,fy,h,q[6],q[7],q[8],max(up,.6*jumps),free,m.z,jumps,j[1],j[2]*d,j[3],m.fur)
@@ -2901,8 +3004,32 @@ end,move=function(s,p)
   end
   for i=0,1 do
     local d=1-2*i
-    joint(JAW+i,BODY,5.4,d*1.35,-.5,d*.4*jaw,-.75*jaw,0)
+    joint(JAW+i,BODY,m.jaw,d*m.jaw*.25,-.5,d*.4*jaw,-.75*jaw,0)
     spot(FEEL+i,BODY,9.6+.5*sin(slow*2+i*2)*still+1.2*jaw,d*(3.4+.8*jaw),-4.4+1.2*sin(slow+i*1.7)*still+3*max(lift0,rise))
+  end
+  if m.rags then
+    -- The shreds hang from the middle of the upper leg, and they follow the leg a moment later.
+    for n=0,7 do
+      local q=m.legs[n]
+      local x,y,z=inside(q[4]*.42,q[5]*.42,0)
+      hangs(RAG+n,LEG+n,q[1]*.4,0,-1,7.6-n%4*.5,(n<4 and 1 or -1)*(.5*sin(a-n*.8)*pace+.35*sin(slow+n)*still))
+    end
+  end
+  if m.bundles then
+    local up=fall>0 and fall or act=='hang' and k or 0
+    for i=0,2 do
+      local d=i==0 and 1 or i==1 and -1 or 0
+      hangs(BUNDLE+i,BODY+1,-6.5-(d==0 and 7 or 0),d*5.2,-1.4,(d==0 and 2.6 or 3)*(1-.6*up),1.3*sin(a-1.2-i)*pace+.8*sin(slow-.6-i)*still)
+      stretch(BUNDLE+i,.78,.78,.78) Z[BUNDLE+i]=.78
+    end
+  end
+  if m.weaves then
+    Z[NET]=act=='weave' and k>.35 and u<=(p.at or 1) and 1 or 0
+    if Z[NET]>0 then
+      -- The first axis goes from foot to foot, and the second one from the first pair to the second pair.
+      local q,a,b,c=NN+NET*12,NN+FOOT*12,NN+(FOOT+4)*12,NN+(FOOT+1)*12
+      for i=0,8,4 do q[i],q[i+1],q[i+2],q[i+3]=b[i+3]-a[i+3],c[i+3]-a[i+3],0,a[i+3] end
+    end
   end
   local hang=act=='hang' and k or 0
   Z[THREAD],Z[STRAND]=hang>.5 and 1 or 0,web>.2 and 1 or 0

@@ -260,6 +260,9 @@ function G.recalc()
   local st=hero.stat
   st.might,st.grace,st.wit=hero.base.might+(s.might or 0),hero.base.grace+(s.grace or 0),hero.base.wit+(s.wit or 0)
   hero.ar,hero.slowBy,hero.block=ar,w.slow or 0,(w.block or 0)+(w.guard or 0)/100
+  -- Whoever has gear with the field climb goes down a shaft without a rope.
+  hero.climber=nil
+  for _,it in pairs(hero.gear) do if X.items[it.id].climb then hero.climber=true end end
   hero.max=floor(56+st.might*.9+(s.hp or 0))
   hero.maxMana=floor(18+st.wit*1.25+(s.mana or 0))
   hero.maxStam=floor(50+st.grace*.7)
@@ -388,7 +391,8 @@ function G.visit()
     if r>100 and r<200 and not hero.towns[r-100] then hero.towns[r-100]=true G.say('You found '..name..'. '..P.towns[r-100].blurb..'.','ffda48') end
   end
   hero.found=hero.found or {}
-  for i,d in ipairs(P.dungeons) do if not hero.found[i] then
+  -- A cave with the field secret shows only after the hero has the flag of that name.
+  for i,d in ipairs(P.dungeons) do if not hero.found[i] and (not d.secret or hero.flags[d.secret]) then
     local near=(d.ex-hero.x)^2+(d.ey-hero.y)^2<120 and World.together(d.ex,d.ey,hero.x,hero.y)
     if d.doors then for k=1,#d.doors do local q=d.doors[k] near=near or (q.x-hero.x)^2+(q.y-hero.y)^2<120 end end
     if near then hero.found[i]=true G.say('You found '..d.name..'.'..(d.title and ' '..d.title..'.' or ''),'ffda48') end
@@ -443,9 +447,10 @@ function G.enter(x,y)
   if not w then return end
   if w.seal==6 and not hero.won and G.seals()<5 then G.say('Thorns hold the stair shut. You hold '..G.seals()..' of the 5 seals that open it.','ff6a7a') G.sound('deny') return end
   if w.rope and not (hero.ropes or {})[w.rope.key] then
-    if w.shaft then G.say('A deep shaft. No rope hangs here. Look for its lower end.','ff6a7a') G.sound('deny') return end
-    local d=World.level(x,y)
-    G.hangRope(d.name,w.rope.level) G.say('You leave the rope in the shaft. It is a short way back.','ffda48')
+    if w.shaft and not hero.climber then G.say('A deep shaft. No rope hangs here. Look for its lower end.','ff6a7a') G.sound('deny') return end
+    -- A shaft in the open land belongs to the cave at its lower end.
+    local d=World.level(x,y) or World.level(w.x,w.y)
+    G.hangRope(d.name,w.rope.level) G.say(w.shaft and 'You let yourself down on a thread. It stays there as a short way.' or 'You leave the rope in the shaft. It is a short way back.','ffda48')
   end
   G.travel(w.x,w.y)
   local d,l=World.level(hero.x,hero.y)
@@ -554,7 +559,7 @@ function G.person(p)
 end
 -- Take a creature out of the realm. It did not die, so its place can have a new one.
 function G.drop(m) m.gone=true if m.spawner then m.spawner.alive=max(0,(m.spawner.alive or 0)-1) if m.spawner.alive==0 and not m.killed then m.spawner.ready=nil end end if m.npc then G.live[m.npc]=nil end end
--- A place with the field on has creatures only while its test is true, such as at night.
+-- A place or a person with the field on is there only while its test is true, such as at night.
 G.gates={night=function() return G.night() end,day=function() return not G.night() end}
 -- A boss that fell stays away from its lair until its time comes. A lord stays away for good when the hero holds its seal.
 -- When the seal stayed behind and its body is gone, the lord comes back with it.
@@ -590,7 +595,7 @@ function G.populate(first)
   end
   for _,p in ipairs(P.people) do
     local d=(p.x-hx)^2+(p.y-hy)^2
-    if d<1000 and not G.live[p] and (p.back or 0)<=G.time and World.together(p.x,p.y,hx,hy) then G.live[p]=G.person(p) end
+    if d<1000 and not G.live[p] and (p.back or 0)<=G.time and (not p.on or G.gates[p.on](p)) and World.together(p.x,p.y,hx,hy) then G.live[p]=G.person(p) end
   end
   for i=#G.mobs,1,-1 do local m=G.mobs[i] if not m.pet and not m.escort and (m.x-hx)^2+(m.y-hy)^2>1800 then G.drop(m) table.remove(G.mobs,i) end end
 end
@@ -1094,6 +1099,9 @@ local function strike()
   end
   hero.sneak=nil
   G.train(d.skill,G.target and min(100,sqrt(G.target.def.xp)*9) or 5,G.target and 1 or .1)
+  -- What burns in the hand or on the string can light the things on the ground.
+  local hot=(metal and metal.fire or 0)+(marks.fire or 0)+(d.fire or 0)>0 or nil
+  if not d.ranged then G.tell('swing',d,hot) end
   if d.ranged then
     -- A weapon with the field shoots has its own ammunition, picture and sound.
     local gun=d.shoots or bow
@@ -1103,7 +1111,8 @@ local function strike()
     if t then dx,dy=t.x-hero.x,t.y-hero.y end
     local l=max(.01,sqrt(dx*dx+dy*dy))
     local v=d.flight or 15
-    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite=gun.sprite,keep=.35,target=t,through=d.through,stun=gun~=bow and d.stun or nil}
+    G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite=gun.sprite,keep=.35,target=t,through=d.through,stun=gun~=bow and d.stun or nil,hot=hot}
+    G.tell('shoot',G.shots[#G.shots],d)
     if gun.fn then gun.fn(G,hero,dx/l,dy/l) end
     G.sound(gun.sound) return
   end
@@ -2080,6 +2089,9 @@ function G.updateShots(dt)
     local i2=World.at(s.x,s.y)
     local th=World.thing[i2]
     if th>0 and World.solid[th]==1 and World.low[th]==0 and (D.things[th].wall or D.things[th].tall) then gone=true end
+    -- Fire burns the webs on its way.
+    local hot=s.hot or s.o and s.o.fire
+    if hot and th>0 and D.things[th].web then G.tell('fire',s.x,s.y,.5,s.source) end
     local hit
     if s.friend then for _,m in ipairs(G.mobs) do if not m.dead and m~=s.passed and not m.pet and m.side~='ally' and (threat(m) or m==s.target) and (m.x-s.x)^2+(m.y-s.y)^2<((m.edge or .26)+.28)^2 then hit=m break end end
     else
@@ -2099,12 +2111,14 @@ function G.updateShots(dt)
       if s.source==hero then hero.lastHit=G.time end
       G.hurt(hit,dmg,s.source,copy)
       if s.stun and not hit.dead and rnd()<s.stun then hit.stun=.9 G.word(hit,'Stun','65faff') end
+      -- A pack can give an arrow of the hero one more effect in the moment shoot.
+      if s.land and hit~=hero then s.land(hit,s) end
       -- A creature may carry an arrow that struck it.
       if s.source==hero and s.sprite=='arrow' and hit~=hero and rnd()<.5 then hit.arrows=(hit.arrows or 0)+1 end
       if s.burst then for _,m in ipairs(G.mobs) do if m~=hit and not m.dead and threat(m) and (m.x-s.x)^2+(m.y-s.y)^2<(s.burst+(m.wide or 0))^2 then G.hurt(m,dmg*.6,s.source,{magic=true,fire=3}) end end G.burst(s.x,s.y,s.z-6,24,255,150,60,3.4) G.sound('boom') end
     elseif gone and s.sprite=='arrow' and s.friend and rnd()<.6 then G.bodies[#G.bodies+1]={body=true,x=s.x-s.dx*.5,y=s.y-s.dy*.5,z=World.z(s.x,s.y),icon='i_arrows',t=60,name='Arrow',items={G.item('arrow')},tall=-10,lift=0,small=true} end
     if s.light and rnd()<dt*40 then G.burst(s.x,s.y,s.z,1,s.light[1],s.light[2],s.light[3],.3,{up=6,life=.3,fall=10}) end
-    if gone then table.remove(G.shots,i) G.tell('shot',s,hit) end
+    if gone then table.remove(G.shots,i) G.tell('shot',s,hit) if hot then G.tell('fire',s.x,s.y,s.burst or .8,s.source) end end
   end
   G.updateMarks(dt)
   for i=#G.floats,1,-1 do local f=G.floats[i] f.t=f.t+dt if f.t>1 then table.remove(G.floats,i) end end
