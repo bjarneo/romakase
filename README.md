@@ -290,7 +290,7 @@ file stays the same.
 A game with more than one program shows a start menu. To skip the menu the next
 time, select the program, press right to set `Auto Start`, and start it.
 
-The gamepad presses keys of the keyboard. The layout for most games is:
+The gamepad presses keys of the keyboard. The usual layout is:
 
 | Gamepad | Key |
 |---|---|
@@ -298,6 +298,25 @@ The gamepad presses keys of the keyboard. The layout for most games is:
 | START, SELECT | Enter, Esc |
 | South, east, west, north | Ctrl, Alt, Shift, Space |
 | L1, R1, L2, R2 | 1, 2, 3, 4 |
+
+The core has its own layout for many known games. Doom, Duke Nukem 3D and
+Wolfenstein 3D use two sticks:
+
+| Gamepad | Doom, Duke Nukem 3D, Wolfenstein 3D |
+|---|---|
+| Left stick | Walk |
+| Right stick | Turn |
+| R1 | Fire |
+| L2 | Run |
+| West | Open doors |
+| START, SELECT | Enter, Esc |
+
+On a handheld without sticks, use the usual layout for these games too. To do
+this, add this line to [`romakase.conf`](#settings):
+
+```ini
+dos.core_opt.dosbox_pure_auto_mapping=false
+```
 
 ### Commodore 64
 
