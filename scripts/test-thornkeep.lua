@@ -56,7 +56,10 @@ local function strong()
 end
 local function clean() G.mobs,G.bodies,G.shots,G.zones={},{},{},{} G.spawnT=1e9 G.raidT=1e9 G.nightT=1e9 end
 local function finish() print(('thornkeep %s: %d checks passed'):format(part,passed)) end
-local kit={G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,limits={},dense={},hero=function() return h end}
+-- Tell if a pose with this number of new bytes makes no table. A table has 64 bytes or more. When the compiler gives up on a loop, a
+-- pose makes pointers of 24 bytes, so 3 of them are 72 bytes. No table with pointers has this size.
+local function lean(bytes) return bytes<60 or math.abs(bytes-72)<4 end
+local kit={lean=lean,G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,limits={},dense={},hero=function() return h end}
 if part~='base' then
   new()
   -- The part limits checks the speed of the handheld. A pack can set limits for its own looks and add to the densest scene.

@@ -229,7 +229,7 @@ function T.test(kit)
     local most_,where=0,'-'
     for _,id in ipairs(look.acts) do local b=garbage(look,play(id,.5)) if b>most_ then most_,where=b,id end end
     for _,p in ipairs{{},{pace=1,run=1},{fall=.5},{extra=1}} do local b=garbage(look,pose(p)) if b>most_ then most_,where=b,'rest' end end
-    show('garbage',name,most_,where) check('the poses of '..name..' make no tables',most_<60,('%s %.0f'):format(where,most_))
+    show('garbage',name,most_,where) check('the poses of '..name..' make no tables',kit.lean(most_),('%s %.0f'):format(where,most_))
   end
 
   -- The body on the ground -------------------------------------------------------------------

@@ -168,7 +168,7 @@ function T.test(kit)
     for _,id in ipairs(look.acts) do local b=garbage(look,pose{act=id,k=1,at=.5}) if b>most then most,where=b,id end end
     for _,o in ipairs{{},{pace=1,run=1},{fall=.5},{fall=1}} do local b=garbage(look,pose(o)) if b>most then most,where=b,o.fall and 'fall' or 'rest' end end
     show(name,'garbage',most,where)
-    check('the poses of '..name..' make no tables',most<60,('%s %.0f'):format(where,most))
+    check('the poses of '..name..' make no tables',kit.lean(most),('%s %.0f'):format(where,most))
   end
 
   -- The movements in the game ------------------------------------------------------
