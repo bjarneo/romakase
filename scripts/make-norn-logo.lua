@@ -1,4 +1,4 @@
--- Draw the logo of Norn: four letters of worn gold, a spindle in the O, and the red thread of fate that weaves through them and ends cut.
+-- Draw the logo of Norn: four letters of worn gold, and the red thread of fate that weaves through them and ends cut.
 --   luajit scripts/make-norn-logo.lua                       write games/thornkeep/logo.png for the title screen
 --   luajit scripts/make-norn-logo.lua FILE WIDTH [dark]     write a larger one, on a clear or on a dark ground
 -- Each stroke of a letter is a blade with cut faces. The nearest edge of a point gives the direction of its face, so the ridges are sharp.
@@ -89,7 +89,7 @@ local strokes={}
 local function add(name,s) s.name=name strokes[#strokes+1]=s strokes[name]=s end
 add('n1',blade(70,62,112,480,10,62)) add('n2',blade(268,58,66,372,30,14))
 add('n3',slash(64,92,326,404,80))
--- O: a ring with a point above and below, as the eye of a needle.
+-- O: a ring with a point above and below, as the eye of a needle, and the thread goes through it.
 add('o1',shape(
   path{500,56,'c',540,96,640,140,640,246,'c',640,352,545,396,500,440,'c',455,396,360,352,360,246,'c',360,140,460,96,500,56},
   path{500,134,'c',530,164,578,188,578,246,'c',578,304,530,334,500,364,'c',470,334,422,304,422,246,'c',422,188,470,164,500,134}))
@@ -152,7 +152,7 @@ local function cord(l,from,to,r,shade)
   end)
 end
 local R=7.5
-local thread=line{{46,322},{60,300},{101,292},{146,314},{200,352},{262,344},{300,322},{350,300},{420,262},{470,238},{500,236},{560,258},{612,300},{660,330},{722,318},{790,296},{850,318},{910,334},{970,310},{1012,296},{1070,300},{1130,338},{1190,344},{1222,330},{1266,344},{1284,392},{1270,440},{1282,486}}
+local thread=line{{46,322},{60,300},{101,292},{146,314},{200,352},{262,344},{300,322},{350,306},{410,282},{462,262},{516,258},{566,276},{614,306},{660,328},{722,318},{790,296},{850,318},{910,334},{970,310},{1012,296},{1070,300},{1130,338},{1190,344},{1222,330},{1266,344},{1284,392},{1270,440},{1282,486}}
 local function mark(x,after) for i=(after or 1),#thread do if thread[i][1]>=x then return i end end return #thread end
 
 -- Metal ---------------------------------------------------------------------------------------
@@ -184,31 +184,10 @@ local function metal(s)
   end)
 end
 
--- The spindle: a rod with points, the spool of red thread, and the round weight below it.
-local rod=shape(path{500,140, 507,176, 507,322, 500,358, 493,322, 493,176})
-local whorl=shape(path{466,292,'c',478,276,522,276,534,292,'c',536,306,522,316,500,318,'c',478,316,464,306,466,292})
-local function spool()
-  local cx,cy,rx,ry=500,232,30,50
-  each(cx-rx-6,cy-ry-6,cx+rx+6,cy+ry+6,function(x,y,i)
-    local u,v=(x-cx)/rx,(y-cy)/ry
-    local w=sqrt(max(0,1-v*v))^.8
-    local d=(abs(u)-w)*rx
-    put(i,.09,.01,.02,1-soft(3-edge,3+edge,abs(v)<1 and d or 9))
-    local a=abs(v)<1 and 1-soft(-edge,edge,d) or 0
-    if a>0 then
-      local k=clamp(u/max(w,.05),-1,1)
-      local s=(y+k*k*6+k*5)/8.2 s=s-floor(s)
-      local t=clamp(.64-k*.34+.22*(1-k*k)-.6*(1-soft(0,.24,min(s,1-s))),0,1.15)
-      local c,e,q=RED[1],RED[2],t/.62 if t>.62 then c,e,q=RED[2],RED[3],(t-.62)/.5 end
-      put(i,c[1]+(e[1]-c[1])*q,c[2]+(e[2]-c[2])*q,c[3]+(e[3]-c[3])*q,a)
-    end
-  end)
-end
-
 -- Paint -------------------------------------------------------------------------------------------
 -- First the dark border around all letters, with a soft shadow below it.
 do
-  local all={} for _,s in ipairs(strokes) do all[#all+1]=s end all[#all+1]=rod all[#all+1]=whorl
+  local all={} for _,s in ipairs(strokes) do all[#all+1]=s end
   each(0,0,BW,BH,function(x,y,i)
     local d,e=huge,huge
     for _,s in ipairs(all) do
@@ -229,7 +208,7 @@ local all=strokes
 do local q=thread[#thread] for i=-1,1 do cord(line{{q[1]-1,q[2]-4},{q[1]+i*5,q[2]+9},{q[1]+i*11,q[2]+20}},1,60,2.4) end end
 part(1,#thread)
 metal(all.n1) part(1,mark(160),true) metal(all.n2) part(mark(215),mark(400),true) metal(all.n3)
-metal(all.o1) part(mark(500),mark(705),true) metal(rod) spool() metal(whorl)
+metal(all.o1) part(mark(510),mark(705),true)
 metal(all.r1) metal(all.r2) metal(all.r3) part(mark(758),mark(930),true)
 metal(all.m1) metal(all.m2) part(mark(930),#thread,true) metal(all.m3)
 local out=ffi.new('uint8_t[?]',W*H*4)
