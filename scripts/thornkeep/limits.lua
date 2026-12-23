@@ -10,7 +10,7 @@ local GROUP,STRONG,BOSS,HERO=90,140,260,340
 local own={noble=174,orc_shaman=166,warden=164,lich=161,adept=157,saddled=146,keeper=146,merchant=145,wolf=132,frost_wolf=132,guard=129,weaver=127,
   knight=126,healer=120,banker=119,huntress=118,mage=111,bandit=103,ranger=100}
 -- Two drakes rarely come together, so they can have more shapes than other strong creatures.
--- A pack can set a limit for its own looks too. Its test writes kit.limits.hydra=260.
+-- A pack can set a limit for its own looks too. The function limits(kit) in its file of this folder writes kit.limits.hydra=260.
 local agreed={drake=150,frost_drake=150}
 -- The page of stage.lua has room for 1024 by 512 pixels, and a picture has a border. The depth counts from the middle to both sides.
 local WIDE,HIGH,DEEP=1020,508,250
@@ -171,7 +171,8 @@ local function renderer(made)
   return R,Meter
 end
 -- Find the views with the most quads: a storm, a crowd of 38 figures with rings and bars, and the most particles that the game shows.
--- A pack can add what else a fight shows at once. Its test puts a function(scene,x,y) into the list kit.dense. x and y are the place of the hero.
+-- A pack can add what else a fight shows at once. Its function limits(kit) puts a function(scene,x,y) into the list kit.dense.
+-- x and y are the place of the hero.
 local function density(R,World,D,dense)
   local W,H,LAND=D.W,D.H,D.LAND
   local storm=require('sky').kinds.storm

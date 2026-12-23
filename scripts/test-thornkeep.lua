@@ -1,5 +1,28 @@
--- Test the rules of Thornkeep without a window. Run from the repository root: luajit scripts/test-thornkeep.lua
+-- Test the rules of Thornkeep without a window. Run from the repository root:
+--   luajit scripts/test-thornkeep.lua           All parts. Each part is a process of its own, and 6 of them run at the same time.
+--   luajit scripts/test-thornkeep.lua giants    One part: base, limits or the name of a content pack with a test
 package.path='games/thornkeep/?.lua;'..package.path
+local part=...
+local packs=dofile('scripts/thornkeep/packs.lua')
+if not part then
+  local names={'limits','base'}
+  packs('test',nil,function(_,name) names[#names+1]=name end)
+  -- Start each part with the interpreter and the options of this process.
+  local first,command=0,{}
+  while arg[first-1] do first=first-1 end
+  for i=first,0 do command[#command+1]="'"..arg[i].."'" end
+  local f=assert(io.popen("printf '%s\\n' "..table.concat(names,' ')..' | xargs -P 6 -n 1 '..table.concat(command,' ')..' 2>&1'))
+  local passed,done=0,{}
+  for line in f:lines() do
+    print(line)
+    local name,n=line:match('^thornkeep ([%w_]+): (%d+) checks passed$')
+    if name then done[name]=true passed=passed+n end
+  end
+  f:close()
+  for _,name in ipairs(names) do if not done[name] then print('FAILED: the part '..name) os.exit(1) end end
+  print(('thornkeep: %d checks passed'):format(passed))
+  os.exit(0)
+end
 local World,D,X=require 'world',require 'defs',require 'data'
 local f=assert(io.open('games/thornkeep/world.bin','rb'))
 local worldData=f:read('*a') f:close()
@@ -24,6 +47,16 @@ local function strong()
   G.recalc() h.hp,h.mana,h.stam=h.max,h.maxMana,h.maxStam
 end
 local function clean() G.mobs,G.bodies,G.shots,G.zones={},{},{},{} G.spawnT=1e9 G.raidT=1e9 G.nightT=1e9 end
+local function finish() print(('thornkeep %s: %d checks passed'):format(part,passed)) end
+if part~='base' then
+  local kit={G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,limits={},dense={},hero=function() return h end}
+  new()
+  -- The part limits checks the speed of the handheld. A pack can set limits for its own looks and add to the densest scene.
+  if part=='limits' then packs('limits',kit) dofile('scripts/thornkeep/limits.lua')(kit)
+  else assert(packs('test',kit,nil,part),'no part with the name '..part) end
+  finish()
+  os.exit(0)
+end
 
 -- The shade must change when a tree falls or grows back.
 do
@@ -1508,9 +1541,4 @@ local listed=0 for _,i in ipairs(World.changed) do if World.build[i]==house.buil
 local b=P.buildings[house.build] check('the maps draw the house again',listed>=(b.x1-b.x0+1)*(b.y1-b.y0+1) or #World.changed==0)
 World.load(worldData)
 check('new realm clears the house',World.build[site]==0 and World.floor[site]==0 and World.mapVersion~=version)
--- The content packs test their own rules.
-local kit={G=G,M=M,X=X,D=D,P=P,World=World,check=check,run=run,new=new,strong=strong,clean=clean,limits={},dense={},hero=function() return h end}
-dofile('scripts/thornkeep/packs.lua')('test',kit)
--- The limits for the speed of the handheld come last, because they load the renderer. A pack can set limits for its own looks.
-dofile('scripts/thornkeep/limits.lua')(kit)
-print(('thornkeep: %d checks passed'):format(passed))
+finish()

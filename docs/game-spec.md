@@ -87,6 +87,9 @@ luajit scripts/make-thornkeep-world.lua
 luajit scripts/test-thornkeep.lua
 ```
 
+The rules test runs its parts at the same time: `base`, `limits` and one part for each content pack.
+To run one part, add its name, as in `luajit scripts/test-thornkeep.lua giants`.
+
 `data.lua` holds the items, recipes, spells and creatures. `game.lua` holds combat and creature behaviour. `deeds.lua` holds gathering, crafts, trade, jobs, houses and saves.
 
 People and creatures have no sprites. The game draws each pose from shapes, so a movement has no fixed frames.
