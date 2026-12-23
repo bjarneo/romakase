@@ -6,7 +6,7 @@ local U={stack={},pad=false,w=320,h=240}
 local g=love.graphics
 local floor,ceil,min,max,sin,abs=math.floor,math.ceil,math.min,math.max,math.sin,math.abs
 local P=World.places
-local W,LAND=D.W,D.LAND
+local W,LAND,SLOT=D.W,D.LAND,D.SLOT
 local font
 local ink,gold,ice,red,white,green,dim,violet='23160f','ffdb87','8beafd','ff9582','fff3ce','aade78','c7b599','d1a4ff'
 local cache={}
@@ -669,14 +669,18 @@ end
 
 -- Maps -------------------------------------------------------------------------
 local tones={water={42,88,138},murk={58,92,78},lava={226,92,44},ice={176,214,240},cobble={156,148,164},dirt={166,130,90},sand={226,198,142},mud={110,94,70},rock={134,130,144},ash={94,86,98},blight={96,66,102},dry={178,164,92},grass={106,154,72},forest={66,116,58},snow={228,236,246}}
+-- The ground of a pack has its colour in D.tints. Without one it gets the colour of rock.
+setmetatable(tones,{__index=function(t,name) if name then t[name]=D.tints[name] or t.rock return t[name] end end})
 local mapImage,mapData,radarImage,radarShader,radarVersion
 local charted,fresh=0,false  -- The finished rows of the realm map. The second value is true when the image shows them.
 local landMap
+-- The realm map turns the land by 45 degrees. MX is the column of its north corner.
+local MW,MH,MX=(W+LAND)/2,(W+LAND)/4,LAND/2
 -- Draw the tile x,y on the realm map. The map shows one of four tiles.
 local function plot(x,y)
-  local u,v=(x-y-1)/2+256,(x+y-1)/4
+  local u,v=(x-y-1)/2+MX,(x+y-1)/4
   if x<0 or y<0 or x>=W or y>=LAND or v%1~=0 or u%1~=0 then return end
-  local px=ffi.cast('uint8_t*',mapData:getFFIPointer())+(v*512+u)*4
+  local px=ffi.cast('uint8_t*',mapData:getFFIPointer())+(v*MW+u)*4
   local i=y*W+x
   local t=World.terrain[i]
   if t>0 then
@@ -687,19 +691,22 @@ local function plot(x,y)
     local r,gg,bb=c[1],c[2],c[3]
     if World.build[i]>0 then r,gg,bb=186,92,64 elseif World.floor[i]>0 then r,gg,bb=176,166,170 end
     px[0],px[1],px[2],px[3]=min(255,r*s),min(255,gg*s),min(255,bb*s),255
-  else px[0],px[1],px[2],px[3]=30,62,98,255 end
+  else px[0],px[1],px[2],px[3]=29,62,97,255 end
 end
 -- Draw the next rows of the realm map. Return true when there was work. The whole map takes longer than one frame.
 function U.chart(rows)
-  if charted>255 then return false end
-  mapData=mapData or love.image.newImageData(512,256)
-  for v=charted,min(255,charted+rows-1) do for u=0,511 do plot(u-255+2*v,2*v-u+256) end end
-  charted,fresh=min(256,charted+rows),false
+  if charted>=MH then return false end
+  mapData=mapData or love.image.newImageData(MW,MH)
+  -- Only the part between the west corner and the east corner of the land has tiles in this row.
+  for v=charted,min(MH-1,charted+rows-1) do
+    for u=max(0,MX-1-2*v,MX+1+2*v-LAND),min(MW-1,MX+2*v,MX+W-2-2*v) do plot(u-MX+1+2*v,2*v-u+MX) end
+  end
+  charted,fresh=min(MH,charted+rows),false
   return true
 end
 function U.map()
   landMap()
-  U.chart(256)
+  U.chart(MH)
   if not mapImage then mapImage=g.newImage(mapData) mapImage:setFilter('linear','nearest') elseif not fresh then mapImage:replacePixels(mapData) end
   fresh=true
   return mapImage
@@ -711,26 +718,39 @@ local function drawCell(x,y)
   -- x and y count from the corner of the level.
   local i=(level.sy+y)*W+level.sx+x
   if World.seen[i-LAND*W]==0 or World.floor[i]==0 and World.terrain[i]==0 then return end
-  local th=World.thing[i]
+  local th,f=World.thing[i],World.floor[i]
   local k=th>0 and D.things[th]
   local r,gg,b=132,118,140
-  if k and k.wall then r,gg,b=66,56,82 elseif World.floor[i]==D.f.lavapool then r,gg,b=226,92,44 elseif World.floor[i]==D.f.waterpool then r,gg,b=52,100,150 end
-  if k and k.use=='enter' then r,gg,b=255,218,72 elseif k and k.use=='chest' then r,gg,b=101,250,255 elseif k and k.use=='altar' then r,gg,b=154,224,90 end
-  local o=(floor((x+y)/2)*128+x-y+63)*4
+  if k and k.wall then r,gg,b=66,56,82 elseif f==D.f.lavapool then r,gg,b=226,92,44 elseif f==D.f.waterpool then r,gg,b=52,100,150
+  elseif f==D.f.dock then r,gg,b=150,112,74
+  elseif f==0 and World.height[i]==0 then r,gg,b=30,30,58
+  elseif f==0 then local c=tones[D.terrain[World.terrain[i]]] local s=D.wet[D.terrain[World.terrain[i]]] and 1 or .8 r,gg,b=c[1]*s,c[2]*s,c[3]*s end
+  if k and (k.use=='enter' or k.use=='rope') then r,gg,b=255,218,72 elseif k and k.use=='chest' and not G.openChests[i] then r,gg,b=101,250,255 elseif k and k.use=='altar' then r,gg,b=154,224,90 end
+  local o=(floor((x+y)/2)*2*SLOT+x-y+SLOT-1)*4
   local px=level.px
   px[o],px[o+1],px[o+2],px[o+3]=r,gg,b,255
   px[o+4],px[o+5],px[o+6],px[o+7]=r,gg,b,255
 end
 local function levelMap()
   local h=G.hero
-  local sx,sy=floor(h.x/64)*64,LAND+floor((h.y-LAND)/64)*64
-  if not level.data then level.data=love.image.newImageData(128,64) level.px=ffi.cast('uint8_t*',level.data:getFFIPointer()) level.image=g.newImage(level.data) level.image:setFilter('nearest','nearest') end
-  if level.sx~=sx or level.sy~=sy then
-    level.sx,level.sy,level.dirty=sx,sy,true
-    ffi.fill(level.px,128*64*4)
-    for y=0,63 do for x=0,63 do drawCell(x,y) end end
+  local sx,sy=World.bounds(h.x,h.y)
+  if not level.data then level.data=love.image.newImageData(2*SLOT,SLOT) level.px=ffi.cast('uint8_t*',level.data:getFFIPointer()) level.image=g.newImage(level.data) level.image:setFilter('nearest','nearest') end
+  -- An open chest, a new rope or a gate of a pack changes the map of the level.
+  if level.sx~=sx or level.sy~=sy or level.version~=World.caveVersion then
+    level.sx,level.sy,level.version,level.dirty=sx,sy,World.caveVersion,true
+    ffi.fill(level.px,2*SLOT*SLOT*4)
+    level.marks={}
+    for y=0,SLOT-1 do for x=0,SLOT-1 do
+      drawCell(x,y)
+      local k=D.things[World.thing[(sy+y)*W+sx+x]]
+      if k and (k.use=='enter' or k.use=='rope' or k.use=='chest' or k.use=='altar') then level.marks[#level.marks+1]={x,y} end
+    end end
   end
-  if level.dirty then level.dirty=false level.image:replacePixels(level.data) end
+  if level.dirty then
+    -- The cells of a row overlap, so the ways and the chests come last.
+    for i=1,#level.marks do local q=level.marks[i] drawCell(q[1],q[2]) end
+    level.dirty=false level.image:replacePixels(level.data)
+  end
   return level.image,sx,sy
 end
 function U.explore()
@@ -741,22 +761,29 @@ function U.explore()
   level.cx,level.cy=cx,cy
   if not level.sx then levelMap() end
   local sx,sy=level.sx,level.sy
-  -- Draw only the cells that are new.
-  for y=max(LAND,cy-8),min(D.H-1,cy+8) do for x=max(0,cx-8),min(W-1,cx+8) do
+  -- Draw only the cells that are new. The next cave place stays dark.
+  local x0,y0,x1,y1=World.bounds(h.x,h.y)
+  for y=max(y0,cy-8),min(y1,cy+8) do for x=max(x0,cx-8),min(x1,cx+8) do
     local i=(y-LAND)*W+x
     if World.seen[i]==0 and (x-cx)^2+(y-cy)^2<68 then
       World.seen[i]=1
-      local u,v=x-sx,y-sy
-      if u>=0 and v>=0 and u<64 and v<64 then drawCell(u,v) level.dirty=true end
+      if sx==x0 and sy==y0 then drawCell(x-sx,y-sy) level.dirty=true end
     end
   end end
 end
 function U.forget() level.sx=nil level.cx=nil U.goalList=nil end
--- The places that the current goals point at.
+-- The places that the current goals point at. On the land, a goal in a cave shows at the door of the cave.
+-- In a cave, the maps show only the goals in the same level.
 function U.goals()
   local h=G.hero
   local l={}
-  local function add(x,y,name,c) l[#l+1]={x=x,y=y,name=name,c=c} end
+  local function add(x,y,name,c)
+    if not World.together(x,y,h.x,h.y) then
+      if h.y>=LAND then return end
+      x,y=World.door(x,y)
+    end
+    if x then l[#l+1]={x=x,y=y,name=name,c=c} end
+  end
   local n=0 for i=1,5 do if h.seals[i] then n=n+1 end end
   local hall=P.towns[1].hall
   if h.story==1 or h.story==2 and n>=5 then add(hall[1],hall[2],'The Warden',gold)
@@ -770,41 +797,87 @@ function U.goals()
   return l
 end
 local function marker(x,y,c,s) g.setColor(.04,.02,.07,1) g.rectangle('fill',x-s-1,y-s-1,s*2+2,s*2+2) color(c) g.rectangle('fill',x-s,y-s,s*2,s*2) end
+-- Write the name of a place beside its mark on the realm map. A name that covers another one moves above, below or beside the mark.
+-- Without room it waits for a closer view. dy is the first place of the name, in pixels below the mark.
+local names={n=0,s={},x=ffi.new('float[96]'),y=ffi.new('float[96]'),w=ffi.new('float[96]')}
+local function label(s,x,y,c,dy)
+  -- A place outside the window has no name. A name at the edge moves inwards, so that the player can read all of it.
+  if x<0 or x>U.w or y<14 or y>U.h-15 then return end
+  local w,n=width(s),names.n
+  for k=1,5 do
+    local u=max(w/2+4,min(U.w-w/2-4,k==4 and x+w/2+5 or k==5 and x-w/2-5 or x))
+    local v=max(16,min(U.h-26,y+(k==1 and dy or k==2 and 4 or k==3 and -13 or -5)))
+    local free=n<96
+    for i=0,n-1 do
+      local p,q=abs(u-names.x[i]),abs(v-names.y[i])
+      -- A goal can have the name of its place. The name then shows once.
+      if names.s[i]==s and s~='?' and p<40 and q<20 then return end
+      if p<(w+names.w[i])/2+3 and q<9 then free=false end
+    end
+    if free then
+      names.s[n],names.x[n],names.y[n],names.w[n],names.n=s,u,v,w,n+1
+      return text(s,u,v,c,'c')
+    end
+  end
+end
+-- Return true when the realm map shows the door of the cave i.
+local function known(i,d) local h=G.hero return h.found and h.found[i] or d.seal and h.story>=2 end
 make.map=function()
   local h=G.hero
   local under=h.y>=LAND
   local zoom=under and 3 or 1
   local cx,cy
-  if under then local _,sx,sy=levelMap() cx,cy=(h.x-sx)-(h.y-sy)+64,((h.x-sx)+(h.y-sy))/2 else cx,cy=(h.x-h.y)/2+256,(h.x+h.y)/4 end
+  if under then local _,sx,sy=levelMap() cx,cy=(h.x-sx)-(h.y-sy)+SLOT,((h.x-sx)+(h.y-sy))/2 else cx,cy=(h.x-h.y)/2+MX,(h.x+h.y)/4 end
+  local cave=World.level(h.x,h.y)
+  local title=fit(under and G.where..(cave and #cave.levels>1 and ', level '..G.level..' of '..#cave.levels or '') or 'The realm of Thornkeep',U.w-90)
   return {press=function(b)
       if b=='x' or b=='y' then if under then zoom=zoom==2 and 3 or 2 else zoom=zoom==1 and 2 or zoom==2 and .5 or 1 end G.sound('move')
       elseif b=='b' or b=='back' or b=='start' or b=='a' then U.close() end
       return true
     end,
-    pan=function(dx,dy,dt) cx,cy=max(0,min(under and 128 or 512,cx+dx*150*dt/zoom)),max(0,min(under and 64 or 256,cy+dy*110*dt/zoom)) end,
+    pan=function(dx,dy,dt) cx,cy=max(0,min(under and 2*SLOT or MW,cx+dx*150*dt/zoom)),max(0,min(under and SLOT or MH,cy+dy*110*dt/zoom)) end,
     draw=function()
-      if under then g.setColor(.05,.04,.09,1) else g.setColor(30/255,62/255,98/255,1) end g.rectangle('fill',0,0,U.w,U.h)
+      if under then g.setColor(.05,.04,.09,1) else g.setColor(29/255,62/255,97/255,1) end g.rectangle('fill',0,0,U.w,U.h)
       local ox,oy=floor(U.w/2-cx*zoom),floor(U.h/2-cy*zoom)
-      if zoom==.5 then ox,oy=floor(U.w/2-128),floor(U.h/2-64) end
+      if zoom==.5 then ox,oy=floor((U.w-MW/2)/2),floor((U.h-MH/2)/2) end
       g.setColor(1,1,1)
       if under then
         local img,sx,sy=levelMap()
         g.draw(img,ox,oy,0,zoom,zoom)
+        names.n=0
+        for _,q in ipairs(U.goals()) do
+          local x,y=ox+(q.x-sx-q.y+sy+SLOT)*zoom,oy+(q.x-sx+q.y-sy)/2*zoom
+          marker(x,y,q.c,2) label(q.name,x,y,q.c,4)
+        end
         local x,y=h.x-sx,h.y-sy
-        if floor(love.timer.getTime()*3)%2==0 then marker(ox+(x-y+64)*zoom,oy+(x+y)/2*zoom,white,2) end
+        if floor(love.timer.getTime()*3)%2==0 then marker(ox+(x-y+SLOT)*zoom,oy+(x+y)/2*zoom,white,2) end
       else
         g.draw(U.map(),ox,oy,0,zoom,zoom)
-        local function at(x,y) return ox+((x-y)/2+256)*zoom,oy+(x+y)/4*zoom end
+        local function at(x,y) return ox+((x-y)/2+MX)*zoom,oy+(x+y)/4*zoom end
+        local goals=U.goals()
+        -- The marks come first, so that no mark covers a name. The most important names get the best places.
         for i,a in ipairs(P.arches) do if h.arches[i] then local x,y=at(a.x,a.y) marker(x,y,'ffa040',1) end end
-        for i,d in ipairs(P.dungeons) do local known=(h.found or {})[i] or d.seal and h.story>=2 if known then local x,y=at(d.ex,d.ey) marker(x,y,red,1) if zoom>.5 then text(d.name,x,y+4,'ffb0b8','c') end end end
-        for _,q in ipairs(G.houses) do local x,y=at(q.x+3,q.y+3) marker(x,y,ice,1) if zoom>.5 then text('Home',x,y+4,ice,'c') end end
-        for i,t in ipairs(P.towns) do local x,y=at(t.x,t.y) if zoom>.5 or h.towns[i] then text(h.towns[i] and t.name or '?',x,y-5,h.towns[i] and white or dim,'c') end end
-        for _,q in ipairs(U.goals()) do local x,y=at(q.x,q.y) marker(x,y,q.c,2) if zoom==2 then text(q.name,x,y+4,q.c,'c') end end
-        if floor(love.timer.getTime()*3)%2==0 then local x,y=at(h.x,h.y) marker(x,y,white,2) end
+        -- A cave below another cave has no door on the land.
+        for i,d in ipairs(P.dungeons) do if known(i,d) then
+          if d.ey<LAND then local x,y=at(d.ex,d.ey) marker(x,y,red,1) end
+          for _,q in ipairs(d.doors or {}) do local x,y=at(q.x,q.y) marker(x,y,red,1) end
+        end end
+        for _,q in ipairs(G.houses) do local x,y=at(q.x+3,q.y+3) marker(x,y,ice,1) end
+        for _,q in ipairs(goals) do local x,y=at(q.x,q.y) marker(x,y,q.c,2) end
+        -- No name covers the hero.
+        local hx,hy=at(h.x,h.y)
+        names.n,names.s[0],names.x[0],names.y[0],names.w[0]=1,'',hx,hy-5,4
+        if zoom==2 then for _,q in ipairs(goals) do local x,y=at(q.x,q.y) label(q.name,x,y,q.c,4) end end
+        for i,t in ipairs(P.towns) do local x,y=at(t.x,t.y) if h.towns[i] or zoom>.5 and not t.hidden then label(h.towns[i] and t.name or '?',x,y,h.towns[i] and white or dim,-5) end end
+        if zoom>.5 then
+          for _,q in ipairs(G.houses) do local x,y=at(q.x+3,q.y+3) label('Home',x,y,ice,4) end
+          for i,d in ipairs(P.dungeons) do if d.ey<LAND and known(i,d) then local x,y=at(d.ex,d.ey) label(d.name,x,y,'ffb0b8',4) end end
+        end
+        if floor(love.timer.getTime()*3)%2==0 then marker(hx,hy,white,2) end
       end
       g.setColor(.05,.03,.08,.82) g.rectangle('fill',0,0,U.w,14) g.rectangle('fill',0,U.h-15,U.w,15)
-      text(under and G.where or 'The realm of Thornkeep',6,3,gold) text('Day '..M.day()..', '..M.clock(),U.w-6,3,'d8cce4','r')
-      hint('b','Close',hint('x','Zoom',6,U.h-13),U.h-13) text(under and 'Gold: stairs  Blue: chests' or 'White: you  Gold: story  Green: jobs',U.w-6,U.h-12,dim,'r')
+      text(title,6,3,gold) text('Day '..M.day()..', '..M.clock(),U.w-6,3,'d8cce4','r')
+      hint('b','Close',hint('x','Zoom',6,U.h-13),U.h-13) text(under and 'Gold: ways  Blue: chests' or 'White: you  Gold: story  Green: jobs',U.w-6,U.h-12,dim,'r')
     end}
 end
 
@@ -880,14 +953,16 @@ local function minimap()
   local under=h.y>=LAND
   if not radarShader then
     radarShader=g.newShader([[
-      extern vec4 area;
+      // The first two numbers are the centre, and the last two are the size in both directions.
+      // The map of a cave is turned already. Its last number is negative.
+      extern LOVE_HIGHP_OR_MEDIUMP vec4 area;
       vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
-        vec2 p=VaryingTexCoord.xy*2.0-1.0;
+        LOVE_HIGHP_OR_MEDIUMP vec2 p=VaryingTexCoord.xy*2.0-1.0;
         if (dot(p,p)>1.0) discard;
-        vec2 offset=area.w>0.0 ? p : vec2(p.x+p.y,p.y-p.x);
-        vec2 at=area.xy+offset*area.z;
+        LOVE_HIGHP_OR_MEDIUMP vec2 at=area.xy+(area.w<0.0 ? p : vec2(p.x+p.y,p.y-p.x))*abs(area.zw);
         vec4 ground=Texel(t,at);
-        if (ground.a<0.5 || min(at.x,at.y)<0.0 || max(at.x,at.y)>1.0) return vec4(0.08,0.06,0.04,1.0);
+        // The open sea lies around the land, and darkness lies around a cave.
+        if (ground.a<0.5 || min(at.x,at.y)<0.0 || max(at.x,at.y)>1.0) return area.w<0.0 ? vec4(0.08,0.06,0.04,1.0) : vec4(0.118,0.247,0.388,1.0);
         return ground;
       }]])
   end
@@ -896,10 +971,10 @@ local function minimap()
   mini.x,mini.y,mini.k=x,y,under and 1.5 or .725
   if under then
     img,sx,sy=levelMap()
-    a[1],a[2],a[3],a[4]=(h.x-sx-h.y+sy+64)/128,(h.x-sx+h.y-sy)/128,27/(128*mini.k),1
+    a[1],a[2],a[3]=(h.x-sx-h.y+sy+SLOT)/(2*SLOT),(h.x-sx+h.y-sy)/(2*SLOT),27/(2*SLOT*mini.k) a[4]=-a[3]
   else
     img=landMap()
-    a[1],a[2],a[3],a[4]=h.x/W,h.y/LAND,27/(2*mini.k*W),0
+    a[1],a[2],a[3],a[4]=h.x/W,h.y/LAND,27/(2*mini.k*W),27/(2*mini.k*LAND)
   end
   g.setShader(radarShader) radarShader:send('area',a)
   g.draw(img,x-27,y-27,0,54/img:getWidth(),54/img:getHeight())
@@ -907,10 +982,15 @@ local function minimap()
   if not under then for i,a in ipairs(P.arches) do if h.arches[i] then dot(a.x,a.y,'ffa040',2) end end end
   for _,m in ipairs(G.mobs) do if m.pet then dot(m.x,m.y,green,1) elseif not m.npc and (m.side=='foe' or m.side=='hunter') and G.dist(m,h)<13 then if m.boss or m.def.lord then dot(m.x,m.y,'ff6a4a',3) elseif m.metal then dot(m.x,m.y,m.metal.hex,2) else dot(m.x,m.y,red,1) end end end
   if not under then
-    U.goalT=(U.goalT or 0)-1
-    if U.goalT<=0 or not U.goalList then U.goalT=40 U.goalList=U.goals() local best local d=1e9 for _,q in ipairs(U.goalList) do local e=(q.x-h.x)^2+(q.y-h.y)^2 if e<d then best,d=q,e end end U.goalNear=best end
-    for _,q in ipairs(U.goalList) do dot(q.x,q.y,q.c,q==U.goalNear and 3 or 2,q==U.goalNear) end
+    sx,sy=0,0
   end
+  -- The land and each cave level have goals of their own.
+  U.goalT=(U.goalT or 0)-1
+  if U.goalT<=0 or not U.goalList or U.goalX~=sx or U.goalY~=sy then
+    U.goalT,U.goalX,U.goalY,U.goalList,U.goalNear=40,sx,sy,U.goals(),nil
+    local d=1e9 for _,q in ipairs(U.goalList) do local e=(q.x-h.x)^2+(q.y-h.y)^2 if e<d then U.goalNear,d=q,e end end
+  end
+  for _,q in ipairs(U.goalList) do dot(q.x,q.y,q.c,q==U.goalNear and 3 or 2,q==U.goalNear) end
   g.push() g.translate(x,y) g.rotate(math.pi/4) marker(0,0,white,1) g.pop()
   F.draw('compass',x-33,y-33,66,74)
   text(M.clock(),x,y+26,G.night() and 'd2dbff' or gold,'c')
@@ -1079,7 +1159,12 @@ function U.hud()
   end
   if G.whereT then
     local a=min(1,G.whereT,(3.2-G.whereT)*2)
-    g.push() g.scale(2) text(G.where,U.w/4,27,'ffe8a0','c',a) g.pop()
+    -- A long name moves to the left, so that the compass does not cover it. A very long one is smaller.
+    local w=width(G.where)
+    local k=w*2>U.w-80 and 1 or 2
+    local x=min(U.w/2,U.w-74-w*k/2)
+    g.push() g.scale(k) text(G.where,x/k,(k==2 and 54 or 64)/k,'ffe8a0','c',a) g.pop()
+    if G.part then text(G.part,x,76,'d8cce4','c',a) end
   end
   if h.shade and #U.stack==0 then text('You are a shade. Seek an altar or a healer.',U.w/2,30,'b8c8e8','c') end
   if Meter.on then Meter.draw(U,font) end

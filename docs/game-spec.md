@@ -94,6 +94,20 @@ luajit scripts/make-thornkeep-art.lua
 luajit scripts/make-thornkeep-marks.lua
 luajit scripts/make-thornkeep-world.lua
 luajit scripts/test-thornkeep.lua
+luajit scripts/test-thornkeep-world.lua
+```
+
+A content pack adds new places to the map. It calls the tools in `scripts/thornkeep/builder.lua`, such as `kit.town`, `kit.dungeon` and `kit.isle`.
+The comment at the top of that file has an example. `scripts/test-thornkeep-world.lua` builds a trial map with these tools and plays on it.
+A place draws its random numbers from its name. So a change in another place does not change its houses or its levels.
+
+A save holds coordinates, so the old ground must stay the same. A new place names the ground that it changes in the list `late` of `places.lua`.
+To compare the map with the map of a release, run these commands. The script fails when a tile changed outside that list.
+
+```sh
+mkdir /tmp/old
+git archive v0.6.0 games/thornkeep | tar x -C /tmp/old
+luajit scripts/compare-thornkeep-world.lua /tmp/old
 ```
 
 The rules test runs its parts at the same time: `base`, `limits` and one part for each content pack.

@@ -11,7 +11,7 @@ local function deny(s) G.say(s,'ff6a7a') G.sound('deny') return false end
 
 -- Focus --------------------------------------------------------------------
 -- Find the one thing that button A acts on.
-local labels={chop='Chop',mine='Mine',pick='Gather',forge='Forge',bench='Craft',cook='Cook',brew='Brew',bed='Sleep',chest='Open',bank='Bank',altar='Pray',board='Read jobs',arch='Travel',enter='Enter',dig='Dig',seal='Touch',sign='Manage',train='Train'}
+local labels={chop='Chop',mine='Mine',pick='Gather',forge='Forge',bench='Craft',cook='Cook',brew='Brew',bed='Sleep',chest='Open',bank='Bank',altar='Pray',board='Read jobs',arch='Travel',enter='Enter',rope='Climb',dig='Dig',seal='Touch',sign='Manage',train='Train'}
 function G.findFocus()
   local h=hero()
   G.focus=nil
@@ -41,7 +41,7 @@ function G.findFocus()
       if t>0 then
         local def=D.things[t]
         local use=def.use
-        if use and (not h.shade or use=='altar' or use=='enter') and not (use=='chest' and G.openChests[y*W+x]) then
+        if use and (not h.shade or use=='altar' or use=='enter' or use=='rope') and not (use=='chest' and G.openChests[y*W+x]) then
           local d=sqrt((x+.5-h.x)^2+(y+.5-h.y)^2)
           if d<(def.name=='cavemouth' and 2.6 or def.name=='arch' and 3.2 or use=='board' and 2.2 or 1.7) then offer(d+((use=='chop' or use=='mine') and .25 or 0),x+.5,y+.5,{kind=use,label=labels[use],x=x+.5,y=y+.5,tx=x,ty=y,thing=def}) end
         end
@@ -303,6 +303,7 @@ function A.altar()
   h.prayed=G.time h.hp=min(h.max,h.hp+h.max*.4) h.poison,h.poisonT,h.bleed=nil,0,nil G.burst(h.x,h.y,h.z+14,18,255,240,170,2) G.sound('heal') G.say('A calm warmth fills you.','ffda48')
 end
 function A.enter(f) G.enter(f.tx,f.ty) end
+A.rope=A.enter
 function A.arch() G.open('arches') end
 function A.forge() G.open('craft','forge') end
 function A.bench() G.open('craft','bench') end
@@ -564,6 +565,8 @@ function M.learn(s) local h=hero() local c=M.spellCost(s) if h.spells[s.id] then
 -- Jobs ---------------------------------------------------------------------
 local huntable={{'orc','wolf','rat','slime','bandit'},{'orc','ogre','bear','troll','orc_archer'},{'spider','drowned','snake','slime','wraith'},{'frost_wolf','skeleton','troll','ice_golem','ettin'},{'imp','ember_slime','scorpion','ember_golem','gargoyle'},{'spider','wolf','boar','bear','treant'},{'scorpion','sand_snake','bandit','harpy','golem'},{'slime','bandit','harpy','snake','orc'}}
 local wanted={{'log',12},{'iron',8},{'hide',10},{'redcap',12},{'wool',8},{'cooked_fish',6},{'board',14},{'moonbell',10},{'copper',10},{'silk',8},{'roast',8},{'heal_potion',4}}
+-- Nobody sends the hero to a hidden town before the hero finds it.
+local function known(t) return not P.towns[t].hidden or hero().towns[t] end
 function M.townHere() local r=World.region[World.at(hero().x,hero().y)] return r>100 and r<200 and r-100 or 1 end
 function M.jobs(t)
   local day=floor(G.clock/G.DAY)
@@ -573,9 +576,9 @@ function M.jobs(t)
     for k=1,5 do
       local kind=k<=2 and 'hunt' or k==3 and 'bring' or k==4 and 'deliver' or pick{'hunt','bring'}
       local q={kind=kind,town=t,have=0}
-      if kind=='hunt' then local id=pick(huntable[t]) local c=X.creatures[id] q.mob,q.n=id,c.xp>40 and rnd(2,3) or c.xp>20 and rnd(3,5) or rnd(5,8) q.gold=floor((c.xp*2.6+14)*q.n*.8) q.title='Hunt '..q.n..' '..c.name q.text='Kill '..q.n..' of these: '..c.name..'.'
+      if kind=='hunt' then local id=pick(huntable[t] or P.towns[t].hunts or huntable[1]) local c=X.creatures[id] q.mob,q.n=id,c.xp>40 and rnd(2,3) or c.xp>20 and rnd(3,5) or rnd(5,8) q.gold=floor((c.xp*2.6+14)*q.n*.8) q.title='Hunt '..q.n..' '..c.name q.text='Kill '..q.n..' of these: '..c.name..'.'
       elseif kind=='bring' then local w=pick(wanted) q.item,q.n=w[1],w[2] q.gold=floor(X.items[w[1]].value*w[2]*1.7+30) q.title='Bring '..w[2]..' '..X.items[w[1]].name q.text='Bring the goods back to this board.'
-      else local list={} for _,p in ipairs(P.people) do if p.town and p.town~=t and p.title and p.role~='guard' then list[#list+1]=p end end local p=pick(list) q.to,q.toTown=p.name,p.town local a,b=P.towns[t],P.towns[p.town] q.gold=60+floor(sqrt((a.x-b.x)^2+(a.y-b.y)^2)*.9) q.title='Letter to '..P.towns[p.town].name q.text='Take a letter to '..p.name..', '..p.title..' in '..P.towns[p.town].name..'.' end
+      else local list={} for _,p in ipairs(P.people) do if p.town and p.town~=t and p.title and p.role~='guard' and known(p.town) then list[#list+1]=p end end local p=pick(list) q.to,q.toTown=p.name,p.town local a,b=P.towns[t],P.towns[p.town] q.gold=60+floor(sqrt((a.x-b.x)^2+(a.y-b.y)^2)*.9) q.title='Letter to '..P.towns[p.town].name q.text='Take a letter to '..p.name..', '..p.title..' in '..P.towns[p.town].name..'.' end
       l[k]=q
     end
     G.jobs[key]=l
@@ -604,7 +607,7 @@ end
 function M.drop(q) local h=hero() for i,k in ipairs(h.quests) do if k==q then table.remove(h.quests,i) end end if q.kind=='deliver' then G.take('letter',1) end q.taken=nil for _,m in ipairs(G.mobs) do if m.escort==q then m.escort=nil end end end
 function M.escort(m)
   local here=M.townHere()
-  local t repeat t=rnd(#P.towns) until t~=here
+  local t repeat t=rnd(#P.towns) until t~=here and known(t)
   local a,b=P.towns[here],P.towns[t]
   return {kind='escort',town=here,toTown=t,have=0,title='Escort to '..b.name,gold=110+floor(sqrt((a.x-b.x)^2+(a.y-b.y)^2)*1.5),text='Bring '..m.name..' to '..b.name..'.',who=m.name}
 end
@@ -628,9 +631,16 @@ function M.siteFor(plan)
   local cx,cy=floor(h.x+h.fx*(p.w/2+2)),floor(h.y+h.fy*(p.h/2+2))
   return cx-floor(p.w/2),cy-floor(p.h/2)
 end
+-- A later version of the map can change the ground of a new place, so nobody builds there. A place with homes=true is open.
+local function taken(x0,y0,x1,y1)
+  local list=P.late
+  if list then for i=1,#list do local r=list[i] if not r.homes and x0<=r.x1 and x1>=r.x0 and y0<=r.y1 and y1>=r.y0 then return r end end end
+end
 function M.canBuild(plan,x0,y0)
   local p=X.houses[plan]
   if y0+p.h+2>=LAND or x0<4 or y0<4 or x0+p.w+4>=W then return false,'The ground is not suitable.' end
+  if taken(x0-1,y0-1,x0+p.w+1,y0+p.h+1) then return false,'Nobody may build here.' end
+  if not World.number() then return false,'The realm has no room for one more house.' end
   local lo,hi=999,0
   for y=y0-1,y0+p.h+1 do for x=x0-1,x0+p.w+1 do
     local i=y*W+x
@@ -656,6 +666,35 @@ local function raise(q)
   q.sx,q.sy=b.dx+2,q.y+p.h
   for x=q.x,q.x+p.w-1 do local i=(q.y+p.h)*W+x if World.thing[i]>0 then World.set(x,q.y+p.h,nil) end end
   World.set(q.sx,q.sy,'houseplot')
+end
+-- A new place can stand on the ground of a house in an old save. The hero gets the deed back, and the bank takes what the house held.
+-- This changes the table of the save before the game reads it, and it returns the lines for the hero.
+local function moveOut(s)
+  local h,lines=s.hero,{}
+  if type(s.houses)~='table' then return lines end
+  for i=#s.houses,1,-1 do
+    local q=s.houses[i]
+    local p=type(q)=='table' and X.houses[q.plan]
+    if p and tonumber(q.x) and tonumber(q.y) and taken(q.x,q.y,q.x+p.w,q.y+p.h) then
+      table.remove(s.houses,i)
+      for _,k in ipairs{'pack','bank'} do if type(h[k])~='table' then h[k]={} end end
+      local items,gold=0,0
+      local deed for id,d in pairs(X.items) do if d.house==q.plan then deed=id end end
+      local l=#h.pack<G.SLOTS and h.pack or h.bank
+      l[#l+1]=G.item(deed)
+      for _,t in ipairs(type(q.store)=='table' and q.store or {}) do
+        local n,same=t.n or 1
+        items=items+n
+        if X.items[t.id] and X.items[t.id].stack and not t.marks then for _,b in ipairs(h.bank) do if b.id==t.id then same=b end end end
+        if same then same.n=(same.n or 1)+n else h.bank[#h.bank+1]=t end
+      end
+      for _,a in ipairs(type(q.add)=='table' and q.add or {}) do for _,t in pairs(X.stationThings) do if t[1]==a then gold=gold+t[2] end end end
+      h.bankGold=(tonumber(h.bankGold) or 0)+gold
+      lines[#lines+1]='A new place stands where your '..p.name..' was. You have its deed again.'
+      if items>0 or gold>0 then lines[#lines+1]='The bank keeps '..(items>0 and items..' items' or '')..(items>0 and gold>0 and ' and ' or '')..(gold>0 and gold..' gold' or '')..' from the house.' end
+    end
+  end
+  return lines
 end
 function M.build(it,plan,x0,y0)
   local ok,why=M.canBuild(plan,x0,y0)
@@ -712,6 +751,7 @@ function M.pack()
   for i,p in ipairs(h.pets) do if p==h.mountPet then s.hero.mountIndex=i end end
   for i,it in ipairs(h.pack) do if it==h.dig then s.hero.digIndex=i end end
   for i,q in ipairs(G.houses) do s.houses[i]={plan=q.plan,x=q.x,y=q.y,store=q.store,add=q.add} end
+  s.hero.ropes=h.ropes
   s.escorts=nil
   local quests={} for _,q in ipairs(h.quests) do if q.kind~='escort' then quests[#quests+1]=q end end
   s.hero.quests=quests
@@ -849,6 +889,7 @@ local function settle(h)
   h.x,h.y=G.place(t.x,t.y+3)
 end
 function M.unpack(s)
+  local moved=moveOut(s)
   local h=s.hero
   local gone=sift(s)
   h.stat={might=h.base.might,grace=h.base.grace,wit=h.base.wit}
@@ -862,12 +903,24 @@ function M.unpack(s)
   if type(s.sky)=='table' then Sky.load(G.weather,s.sky) end
   for _,q in ipairs(s.houses) do G.houses[#G.houses+1]=q raise(q) end
   G.boats=s.boats or {}
+  -- The ropes that the hero knows hang in their shafts again.
+  if type(h.ropes)~='table' then h.ropes=nil end
+  if h.ropes then for _,d in ipairs(P.dungeons) do for _,q in ipairs(d.ropes or {}) do if h.ropes[q.key] then World.set(q.tx,q.ty,'shaft_open') end end end end
+  -- The map can differ from the map of the save, so bring the boats and the hero to free places.
+  local function free(e,boat)
+    if World.clear(e.x,e.y,.26,boat) then return true end
+    local x,y=World.shore(e.x,e.y,boat)
+    if x then e.x,e.y=x,y return true end
+  end
+  for i=#G.boats,1,-1 do if not free(G.boats[i],true) then table.remove(G.boats,i) end end
+  if not free(h,h.boat) then h.x,h.y,h.boat=P.start[1],P.start[2],nil end
   if h.shade then h.alpha=120 end
   settle(h)
   local hp,mana,stam=h.hp,h.mana,h.stam
   G.recalc()
   h.hp,h.mana,h.stam=min(hp,h.max),min(mana,h.maxMana),min(stam,h.maxStam)
   h.z=World.z(h.x,h.y)
+  for _,text in ipairs(moved) do G.say(text,'ffda48') end
   for _,p in ipairs(h.pets) do if p~=h.mountPet then local x,y=G.place(h.x+1,h.y+1) G.callPet(p,x,y) end end
   G.tell('load',h,s)
   G.jump=true

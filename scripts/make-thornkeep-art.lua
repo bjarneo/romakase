@@ -875,6 +875,58 @@ thing('boat',64,44,function(s) for i=-6,6 do local w=6.4*(1-(i/7)^2) local z=2+a
 thing('trough',36,26,function(s) box(s,0,0,3.4,20,9,6.6,wood) box(s,0,0,6.8,17,6.4,.6,0x5ab0e0) end)
 thing('logs',40,30,function(s) for i=0,5 do local y,z=({-6,0,6,-3,3,0})[i+1],({3,3,3,8,8,13})[i+1] limb(s,-9,y,z,9,y,z,2.9,2.9,0x8a5f3c) egg(s,11,y,z,.8,2.5,2.5,0xe0bc8c) end end)
 thing('houseplot',30,38,function(s) limb(s,0,0,0,0,0,22,1.2,1.1,wood) box(s,0,0,18,1.8,14,9,wood2) box(s,1.2,0,18,.6,8,1,0x4a2c1e) box(s,1.2,0,20.6,.6,9,1,0x4a2c1e) end)
+-- Things of the caves. The rope ends in the dark above, and daylight falls beside it.
+thing('rope',34,104,function(s)
+  egg(s,0,0,.3,8,8,.6,0x6e6a7c)
+  for i=0,15 do local z=4+i*6 local x=sin(i*.5)*.9*(1-i/16) limb(s,x,0,z,sin((i+1)*.5)*.9*(1-(i+1)/16),0,z+6,1.25,1.25,mul(i%2==0 and 0xd8b478 or 0xb48c52,1-max(0,i-7)*.095)) end
+  for _,z in ipairs{15,33,51} do ball(s,0,0,z,2.2,0xe0bc80) end
+  for i=0,8 do local a=i*.7 limb(s,cos(a)*5,sin(a)*4.4,1.4+i*.12,cos(a+.7)*5,sin(a+.7)*4.4,1.5+i*.12,1.2,1.2,i%2==0 and 0xc8a066 or 0xa88048) end
+end,{grain=120})
+for _,name in ipairs{'shaft','shaft_open'} do thing(name,58,66,function(s)
+  egg(s,0,0,.5,11,11,.7,0x0b0812)
+  for i=0,13 do local a=i*.4488 box(s,cos(a)*11.4,sin(a)*11.4,2,5.4,4.6,3+i%3,i%2==0 and stone or 0x7c7886,a) end
+  for i=0,2 do local a=i*2.094+.5 limb(s,cos(a)*12,sin(a)*12,1,0,0,41,1.5,1.2,i==1 and wood2 or wood) end
+  for i=0,3 do ball(s,0,0,39+i*.9,2.2,0xb48c52) end
+  egg(s,0,0,35,2.7,1.3,2.7,0x5c5a6c)
+  if name=='shaft_open' then
+    for i=0,5 do limb(s,2,0,35-i*6,2,0,29-i*6,1.1,1.1,i%2==0 and 0xe0bc80 or 0xb48c52) end
+    for i=0,5 do local a=i*1.05 limb(s,14+cos(a)*2.6,-4+sin(a)*2.6,1.4+i*.3,14+cos(a+1.05)*2.6,-4+sin(a+1.05)*2.6,1.5+i*.3,1,1,0xc8a066) end
+  end
+end,{grain=121}) end
+for v=1,2 do thing('stalagmite_'..v,44,58,function(s)
+  for i,q in ipairs(v==1 and {{-6,4,19,3.6},{0,0,38,5.2},{6,5,13,3},{4,-7,24,3.6}} or {{-7,-4,30,4.4},{1,0,25,4.8},{7,4,17,3.4},{-1,8,10,2.8}}) do
+    local x,y,h,r=q[1],q[2],q[3],q[4]
+    egg(s,x,y,.8,r*1.5,r*1.4,1.6,0x5f586c)
+    limb(s,x,y,0,x+.6,y,h,r,.5,mul(0x857d92,.78+i*.07))
+    -- Water left lighter lines on the stone.
+    for k=0,2 do local w=k*1.3+i limb(s,x+cos(w)*r*.8,y+sin(w)*r*.8,1,x+.6+cos(w)*.4,y+sin(w)*.4,h*(.55+k*.13),r*.34,.3,k==0 and 0xa9a2b4 or 0x6a6278) end
+  end
+end,{grain=122+v}) end
+for v=1,2 do thing('icespike_'..v,42,56,function(s)
+  for i=0,6 do
+    local a=i*2.4+v local r=i==0 and 0 or 3+i*.8 local L=i==0 and 33 or 11+(i*7+v*5)%14
+    local x,y=cos(a)*r,sin(a)*r
+    limb(s,x,y,0,x*1.5,y*1.5,L,3.6-i*.22,.35,i%3==0 and 0xb8e8ff or i%3==1 and 0x84c4ee or 0x6aa8dc,i%2==0)
+    limb(s,x+1,y-1,1,x*1.45+.6,y*1.45-.6,L*.72,1.1,.3,0xf0fbff,true)
+  end
+  egg(s,0,0,.8,9,8,1.4,0xa8cfe8)
+end,{grain=125+v}) end
+for v=1,2 do thing('roots_'..v,60,52,function(s)
+  -- Each row is an arch: its two ends, its height and its width at the thick end.
+  for i,q in ipairs(v==1 and {{-11,-3,9,4,17,3.4},{-4,10,8,-8,11,2.7},{-10,6,0,-10,7,2.1},{2,9,13,-1,8,1.8}} or {{-9,7,10,-6,14,3.2},{-12,-2,3,9,9,2.5},{0,-10,11,3,18,2.8},{-6,-9,-1,4,6,1.8}}) do
+    local px,py,pz=q[1],q[2],-1
+    for k=1,12 do
+      local u=k/12
+      local x=q[1]+(q[3]-q[1])*u+sin(u*7+i)*1.3 local y=q[2]+(q[4]-q[2])*u+cos(u*6+i*2)*1.3
+      local z=sin(u*pi)^.8*q[5]-1
+      local r=q[6]*(1-u*.55)
+      limb(s,px,py,pz,x,y,z,r+.1,r,mul(i%2==0 and 0x8a6344 or 0x6e4c34,.74+max(0,z)*.026))
+      if k%4==2 then local w=i*2+k limb(s,x,y,z,x+cos(w)*5,y+sin(w)*5,max(-1,z-5-i),r*.42,.3,0x94704e) end
+      if k%5==3 then ball(s,x,y,z+r*.7,r*.6,0x6f8a48) end
+      px,py,pz=x,y,z
+    end
+  end
+end,{grain=128+v}) end
 -- Flames in fine pixels. The noise rises by one full period in the loop, so the frames repeat without a jump.
 local function flames(name,w,h,count,seed)
   local n1,n2=lattice(seed,5),lattice(seed+1,13)
@@ -918,6 +970,15 @@ do -- Alpha values 1 to 12 hold falloff for the light and shadow sprites.
   local s=S.new(4,4,2,2) for i=0,15 do put(s,i%4,floor(i/4),0xffffff) end keep('white',s,true)
   s=S.new(32,16,16,8) for y=0,15 do for x=0,31 do local d=abs(x+.5-16)/16+abs(y+.5-8)/8 if d<=1 and d>.86 then put(s,x,y,0xffffff) end end end keep('cursor',s,true)
   s=S.new(32,16,16,8) for y=0,15 do for x=0,31 do if abs(x+.5-16)/16+abs(y+.5-8)/8<=1 then put(s,x,y,0xffffff) end end end keep('diamond',s,true)
+  -- The stone edge of a pool below the far right side of its tile. The left side uses the mirror image.
+  s=S.new(32,26,0,0) s.density=2
+  for x=0,31 do for k=0,9 do
+    local row=floor((k-2)/4)
+    local joint=k>1 and ((k-2)%4==3 or (x+row*7)%11==0)
+    local c=k==0 and 0xd6d0da or k==1 and 0xa8a2b0 or joint and 0x35303e or mul(0x7c7688,(k<6 and .92 or .66)+hash(x,k,77)*.16)
+    put(s,x,floor(x/2)+k,c)
+  end end
+  keep('poolrim',s,true)
 end
 
 -- Signs for the sky beside the clock, 10 by 10 logical pixels in fine pixels.

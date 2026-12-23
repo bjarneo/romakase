@@ -296,9 +296,14 @@ function G.place(x,y,r,boat)
   end end
   return x,y,false
 end
+-- The boat stays on the water when the hero leaves it by magic or by death.
+local function moor() if hero.boat then G.boats[#G.boats+1]={x=hero.x,y=hero.y} end end
 function G.travel(x,y,quiet)
   local nx,ny=G.place(x,y)
+  -- A place that an old waystone knows can be deep in rock or water now.
+  if not World.clear(nx,ny,.26) then local a,b=World.shore(x,y) nx,ny=a or nx,b or ny end
   G.burst(hero.x,hero.y,hero.z+14,18,255,190,90,2)
+  moor()
   hero.x,hero.y,hero.z=nx,ny,World.z(nx,ny)
   hero.boat=nil
   for i=#G.mobs,1,-1 do local m=G.mobs[i] if m.pet or m.escort then local a,b=G.place(nx+1,ny+1,m.r) G.stopDeed(m) m.x,m.y,m.target,m.path=a,b,nil,nil else G.drop(m) table.remove(G.mobs,i) end end
@@ -307,7 +312,7 @@ function G.travel(x,y,quiet)
   G.target,G.focus,G.flow,G.boss=nil,nil,nil,nil
   G.spawnT,G.fade=0,1
   G.jump=true
-  Sky.arrive(G.weather,World.region[World.at(nx,ny)])
+  Sky.arrive(G.weather,World.land(nx,ny))
   G.populate(true)
   if not quiet then G.sound('travel') end
   G.burst(nx,ny,hero.z+14,18,255,190,90,2)
@@ -315,26 +320,72 @@ function G.travel(x,y,quiet)
 end
 function G.visit()
   local name,r=World.regionName(hero.x,hero.y)
-  if name~=G.where then
-    G.where=name G.whereT=3.2
+  local d,l=World.level(hero.x,hero.y)
+  if name~=G.where or l~=G.level then
+    -- G.part is the second line of the banner. It names the level of a cave.
+    G.where,G.level,G.part=name,l,d and G.levelName(d,l) or nil G.whereT=3.2
     if r>100 and r<200 and not hero.towns[r-100] then hero.towns[r-100]=true G.say('You found '..name..'. '..P.towns[r-100].blurb..'.','ffda48') end
   end
   hero.found=hero.found or {}
-  for i,d in ipairs(P.dungeons) do if not hero.found[i] and (d.ex-hero.x)^2+(d.ey-hero.y)^2<120 then hero.found[i]=true G.say('You found '..d.name..'.','ffda48') end end
+  for i,d in ipairs(P.dungeons) do if not hero.found[i] then
+    local near=(d.ex-hero.x)^2+(d.ey-hero.y)^2<120 and World.together(d.ex,d.ey,hero.x,hero.y)
+    if d.doors then for k=1,#d.doors do local q=d.doors[k] near=near or (q.x-hero.x)^2+(q.y-hero.y)^2<120 end end
+    if near then hero.found[i]=true G.say('You found '..d.name..'.'..(d.title and ' '..d.title..'.' or ''),'ffda48') end
+  end end
   for i,a in ipairs(P.arches) do if not hero.arches[i] and (a.x-hero.x)^2+(a.y-hero.y)^2<30 then hero.arches[i]=true G.say('The '..a.name..' now knows you.','ffda48') G.sound('rank') end end
   G.tell('visit',r)
 end
-function G.enter(x,y)
-  for i,d in ipairs(P.dungeons) do
-    if x==d.ex and y==d.ey then
-      if d.seal==6 and not hero.won then local n=0 for k=1,5 do if hero.seals[k] then n=n+1 end end if n<5 then G.say('Thorns hold the stair shut. You carry '..n..' of 5 seals.','ff6a7a') G.sound('deny') return end end
-      G.travel(d.levels[1].ux+1,d.levels[1].uy+1) G.say(d.name..', level 1.') return
-    end
+function G.levelName(d,l)
+  local v=d.levels[l]
+  if #d.levels==1 then return v.title end
+  return 'Level '..l..' of '..#d.levels..(v.title and ': '..v.title or '')
+end
+-- The ways through a cave: doors, stairs and ropes. Each one leads from a tile to a place beside its other end.
+-- A rope hangs in its shaft only after the hero climbs it from below once. From then on it is a short way in both directions.
+local ways={}
+function G.passage(x,y) return ways[y*W+x] end
+do
+  -- The end of a way at the door x,y. The door of a cave can lie in another cave.
+  local function way(x,y,tx,ty,seal) local w={x=tx+1,y=ty+1,seal=seal} ways[y*W+x]=w return w end
+  local function out(x,y,tx,ty) local w=way(x,y,tx,ty) if ty<LAND then w.x,w.y=tx,ty+3 end end
+  for _,d in ipairs(P.dungeons) do
+    local n=#d.levels
+    way(d.ex,d.ey,d.levels[1].ux,d.levels[1].uy,d.seal)
     for l,v in ipairs(d.levels) do
-      if x==v.dx and y==v.dy then G.travel(d.levels[l+1].ux+1,d.levels[l+1].uy+1) G.say(d.name..', level '..(l+1)..'.') return end
-      if x==v.ux and y==v.uy then if l==1 then G.travel(d.ex,d.ey+3) else G.travel(d.levels[l-1].dx+1,d.levels[l-1].dy+1) end return end
+      if l==1 then out(v.ux,v.uy,d.ex,d.ey) else way(v.ux,v.uy,d.levels[l-1].dx,d.levels[l-1].dy) end
+      if l<n then way(v.dx,v.dy,d.levels[l+1].ux,d.levels[l+1].uy) end
+    end
+    -- A second door joins the land at x,y with the stair at tx,ty of its level.
+    for _,q in ipairs(d.doors or {}) do way(q.x,q.y,q.tx,q.ty,d.seal) out(q.tx,q.ty,q.x,q.y) end
+    for _,q in ipairs(d.ropes or {}) do
+      local low,top=way(q.x,q.y,q.tx,q.ty),way(q.tx,q.ty,q.x,q.y)
+      low.rope,top.rope,top.shaft=q,q,true
+      q.key=d.name..':'..q.level
     end
   end
+  for _,q in ipairs(P.links or {}) do way(q[1],q[2],q[3],q[4]) way(q[3],q[4],q[1],q[2]) end
+end
+-- Hang a rope that stays, so that it leads down too. A lever can call this. cave is the name of the cave, and level is the lower end.
+function G.hangRope(cave,level)
+  for _,d in ipairs(P.dungeons) do if d.name==cave then for _,q in ipairs(d.ropes or {}) do if q.level==level then
+    hero.ropes=hero.ropes or {}
+    hero.ropes[q.key]=true
+    World.set(q.tx,q.ty,'shaft_open')
+    return true
+  end end end end
+end
+function G.enter(x,y)
+  local w=ways[y*W+x]
+  if not w then return end
+  if w.seal==6 and not hero.won then local n=0 for k=1,5 do if hero.seals[k] then n=n+1 end end if n<5 then G.say('Thorns hold the stair shut. You carry '..n..' of 5 seals.','ff6a7a') G.sound('deny') return end end
+  if w.rope and not (hero.ropes or {})[w.rope.key] then
+    if w.shaft then G.say('A deep shaft. No rope hangs here. Look for its lower end.','ff6a7a') G.sound('deny') return end
+    local d=World.level(x,y)
+    G.hangRope(d.name,w.rope.level) G.say('You leave the rope in the shaft. It is a short way back.','ffda48')
+  end
+  G.travel(w.x,w.y)
+  local d,l=World.level(hero.x,hero.y)
+  if d then G.say(d.name..(#d.levels>1 and ', level '..l..' of '..#d.levels or '')..'.') end
 end
 
 -- Creatures ----------------------------------------------------------------
@@ -454,7 +505,8 @@ function G.populate(first)
   local under=hy>=LAND
   local lo=under and 7 or first and 9 or 15
   for _,s in ipairs(P.spawns) do
-    local dx,dy=s.x+.5-hx,s.y+.5-hy
+    -- A creature of another cave level is out of reach.
+    local dx,dy=World.together(s.x,s.y,hx,hy) and s.x+.5-hx or 99,s.y+.5-hy
     local d=dx*dx+dy*dy
     if d<900 and d>(s.lord and first and 2 or lo*lo) and (s.alive or 0)==0 and (not s.ready or s.ready<=G.time) and (s.y>=LAND)==under and (not s.on or G.gates[s.on](s)) and not gone(s) then
       s.alive=s.n
@@ -469,7 +521,7 @@ function G.populate(first)
   end
   for _,p in ipairs(P.people) do
     local d=(p.x-hx)^2+(p.y-hy)^2
-    if d<1000 and not G.live[p] and (p.back or 0)<=G.time then G.live[p]=G.person(p) end
+    if d<1000 and not G.live[p] and (p.back or 0)<=G.time and World.together(p.x,p.y,hx,hy) then G.live[p]=G.person(p) end
   end
   for i=#G.mobs,1,-1 do local m=G.mobs[i] if not m.pet and not m.escort and (m.x-hx)^2+(m.y-hy)^2>1800 then G.drop(m) table.remove(G.mobs,i) end end
 end
@@ -794,6 +846,9 @@ end
 function G.die(source)
   -- The mount stays on the map beside the body.
   if hero.mount then G.ride() end
+  -- Nobody can search the deep water, so the sea carries the remains to the closest shore.
+  local bx,by,drift=hero.x,hero.y,hero.boat
+  if drift then local a,b=World.shore(bx,by) bx,by=a or bx,b or by moor() end
   hero.hp,hero.shade,hero.deaths=0,true,hero.deaths+1
   hero.mount,hero.sneak,hero.casting,hero.boat,hero.poison=nil,nil,nil,nil,nil
   -- Poison and wounds can kill the hero in the middle of G.updateHero, so these two stay numbers.
@@ -806,12 +861,12 @@ function G.die(source)
   local gold=floor(hero.gold/2)
   if gold>0 then lost[#lost+1]=G.item('gold',gold) end
   hero.gold,hero.pack=hero.gold-gold,kept
-  G.bodies[#G.bodies+1]={body=true,hero=true,x=hero.x,y=hero.y,z=hero.z,look=true,fx=hero.fx,fy=hero.fy,age=0,t=900,name='Your remains',items=lost,tall=-8,lift=0}
+  G.bodies[#G.bodies+1]={body=true,hero=true,x=bx,y=by,z=World.z(bx,by),look=true,fx=hero.fx,fy=hero.fy,age=0,t=900,name='Your remains',items=lost,tall=-8,lift=0}
   hero.alpha=120
   G.target=nil G.shots={}
   G.weigh() hero.dirty=true
   G.say('You are dead.'..(source and ' '..(source.name or '')..' struck you down.' or ''),'ff6a7a')
-  G.say('Find an altar or a healer to live again.')
+  G.say(drift and 'The sea carries your remains to the closest shore.' or 'Find an altar or a healer to live again.')
   G.sound('death')
   G.open('death')
 end
@@ -1027,7 +1082,15 @@ function G.release(s)
   elseif id=='cure' then hero.poison=nil G.sound('heal') G.say('The poison leaves you.')
   elseif id=='blink' then
     G.burst(hero.x,hero.y,hero.z+12,14,200,150,255,2)
-    for k=24,2,-1 do local x,y=hero.x+hero.fx*k*.25,hero.y+hero.fy*k*.25 if World.clear(x,y,.3) and World.sight(hero.x,hero.y,x,y) then hero.x,hero.y=x,y break end end
+    for k=24,2,-1 do
+      local x,y=hero.x+hero.fx*k*.25,hero.y+hero.fy*k*.25
+      local land=World.clear(x,y,.3)
+      if (land or hero.boat and World.clear(x,y,.3,true)) and World.sight(hero.x,hero.y,x,y) then
+        -- A hero who blinks to the land leaves the boat behind.
+        if land and hero.boat then moor() hero.boat=nil end
+        hero.x,hero.y=x,y break
+      end
+    end
     hero.z=World.z(hero.x,hero.y) hero.roll,hero.rollT=.15,nil hero.rollX,hero.rollY=0,0
     G.burst(hero.x,hero.y,hero.z+12,14,200,150,255,2) G.sound('blink')
   elseif id=='thorns' or id=='storm' or id=='rime' then
@@ -1205,7 +1268,7 @@ function G.updateHero(dt,ix,iy)
   if h.rollX then
     -- The roll starts fast and slows down.
     local k=h.rollT and 11*(1.35-.7*(1-max(0,h.roll)/h.rollT)) or 0
-    World.move(h,h.rollX*k*dt,h.rollY*k*dt,.26)
+    World.move(h,h.rollX*k*dt,h.rollY*k*dt,.26,h.boat)
     if h.roll<=0 then h.rollX,h.rollT=nil,nil end
   elseif moving and h.root>0 then
     -- Something holds the feet. The hero can turn, and a roll breaks free.
@@ -1236,8 +1299,8 @@ function G.updateHero(dt,ix,iy)
   h.moving=moving
 end
 
--- A breadth-first field leads creatures around walls to the hero.
-local FR=15
+-- A breadth-first field leads creatures around walls to the hero. It covers a whole cave level, because the way around a gorge is long.
+local FR=31
 local FN=FR*2+1
 local field=ffi.new('int16_t[?]',FN*FN)
 local queue=ffi.new('int32_t[?]',FN*FN)
@@ -1245,6 +1308,8 @@ local function updateField()
   local cx,cy=floor(hero.x),floor(hero.y)
   ffi.fill(field,FN*FN*2,255)
   G.flow={x=cx-FR,y=cy-FR}
+  local reach=cy>=LAND and FR or 15
+  local lo,hi=FR-reach,FR+reach
   local a,b=0,1
   queue[0]=FR*FN+FR field[queue[0]]=0
   local block=World.block
@@ -1255,7 +1320,7 @@ local function updateField()
     local d=field[i]+1
     for k=0,3 do
       local nx,ny=x+(k==0 and 1 or k==1 and -1 or 0),y+(k==2 and 1 or k==3 and -1 or 0)
-      if nx>=0 and ny>=0 and nx<FN and ny<FN then
+      if nx>=lo and ny>=lo and nx<=hi and ny<=hi then
         local j=ny*FN+nx
         local wx,wy=bx+nx,by+ny
         if field[j]<0 and wx>0 and wy>0 and wx<W and wy<D.H and block[wy*W+wx]==0 then field[j]=d queue[b]=j b=b+1 end
@@ -1385,6 +1450,17 @@ local function flowStep(m,t)
     if v>=0 and v<best and (i==0 or j==0 or field[y*FN+x+i]>=0 and field[(y+j)*FN+x]>=0) then best,bx,by=v,i,j end
   end end
   if bx then return f.x+x+bx+.5-m.x,f.y+y+by+.5-m.y end
+end
+-- A creature can see the hero across a gorge or a pool. It then follows the field around it, so m.direct stays false.
+-- In a cave this way is long, so the hunt goes on for 40 seconds.
+local function across(m,dt)
+  m.look3=(m.look3 or 0)-dt
+  if m.look3>0 then return end
+  m.look3=.4
+  if World.sight(m.x,m.y,hero.x,hero.y) and not World.straight(m.x,m.y,hero.x,hero.y) then
+    m.direct,m.look2=false,.5
+    if m.y>=LAND then m.hunt=G.time+40 end
+  end
 end
 
 -- Creature behaviour -------------------------------------------------------
@@ -1570,7 +1646,9 @@ local function choose(m)
   local best,t=1e9
   if hostile(m,hero) then
     local d=dist(m,hero)
-    if d<=detect(m) and (m.target==hero or World.sight(m.x,m.y,hero.x,hero.y)) then best,t=d-(m.target==hero and 1 or 0),hero end
+    if d<=detect(m) and (m.target==hero or World.sight(m.x,m.y,hero.x,hero.y)) then
+      best,t=d-(m.target==hero and 1 or 0),hero
+    elseif m.target==hero and not hero.sneak and (m.hunt or 0)>G.time then best,t=d,hero end
   end
   local r=m.def.sight+(m.alert and m.alert>0 and 3 or 0)
   if m.pet or m.follow or m.escort then r=7 end
@@ -1693,6 +1771,10 @@ function G.updateMob(m,dt)
     return
   end
   m.after=max(0,(m.after or 0)-dt)
+  -- On the way around a gorge the creature can be far from the hero. The hunt goes on until the hero sneaks away.
+  if m.hunt and not m.target then
+    if m.hunt>G.time and not hero.sneak and hostile(m,hero) then m.target=hero else m.hunt=nil end
+  end
   m.think=m.think-dt
   if m.think<=0 then
     m.think=.25+rnd()*.2
@@ -1733,6 +1815,7 @@ function G.updateMob(m,dt)
       elseif c.reach>4 and d<3 then walk(m,m.x-t.x,m.y-t.y,c.speed*.8,dt)
       else face(m,t.x,t.y) end
     else
+      if t==hero and not m.boat then across(m,dt) end
       local dx,dy=t.x-m.x,t.y-m.y
       if m.r>=.5 then
         -- A large body that can come no closer waits and looks at its target.
@@ -1852,9 +1935,12 @@ function G.hour() return (G.clock/60)%24 end
 function G.night() return Sky.night(G.clock) end
 function G.ambient(out)
   if hero.y>=LAND then
-    local d=P.dungeons[max(1,World.region[World.at(hero.x,hero.y)]-200)]
+    -- A level can have a light of its own. A place without a level takes the light of the first cave.
+    local d,l=World.level(hero.x,hero.y)
+    d=d or P.dungeons[1]
+    local dark=l and d.levels[l].dark or d.dark
     local k=(hero.night or 0)>0 and .3 or 0
-    out[1],out[2],out[3]=d.dark[1]+k+.09,d.dark[2]+k+.09,d.dark[3]+k+.1 return
+    out[1],out[2],out[3]=dark[1]+k+.09,dark[2]+k+.09,dark[3]+k+.1 return
   end
   Sky.light(G.clock,G.weather,out)
   if (hero.night or 0)>0 then for i=1,3 do out[i]=min(1,out[i]+.35) end end
@@ -1862,7 +1948,7 @@ function G.ambient(out)
 end
 local function weather(dt)
   local w=G.weather
-  local text=Sky.update(w,dt,World.region[World.at(hero.x,hero.y)])
+  local text=Sky.update(w,dt,World.land(hero.x,hero.y))
   if hero.y>=LAND then G.thunder=nil return end
   if text then G.say(text,'b4c4ea') end
   -- The thunder comes a moment after its lightning.
@@ -1876,7 +1962,7 @@ function G.raid(force)
   if r<=100 or r>200 then return false end
   local t=P.towns[r-100]
   local a=rnd()*2*pi
-  local kinds=({[1]={'orc','orc_archer','orc'},[2]={'orc','ogre','orc_shaman'},[3]={'drowned','skeleton','skeleton_archer'},[4]={'skeleton','frost_wolf','skeleton_archer'},[5]={'imp','ember_slime','orc'},[6]={'wolf','spider','orc'},[7]={'bandit','brigand','bandit'},[8]={'bandit','orc','brigand'}})[r-100] or G.raiders[r-100]
+  local kinds=({[1]={'orc','orc_archer','orc'},[2]={'orc','ogre','orc_shaman'},[3]={'drowned','skeleton','skeleton_archer'},[4]={'skeleton','frost_wolf','skeleton_archer'},[5]={'imp','ember_slime','orc'},[6]={'wolf','spider','orc'},[7]={'bandit','brigand','bandit'},[8]={'bandit','orc','brigand'}})[r-100] or G.raiders[r-100] or t.raiders
   if not kinds then return false end
   local n=0
   for k=1,7+floor(hero.fame/250) do

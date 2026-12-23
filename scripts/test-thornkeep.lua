@@ -86,10 +86,235 @@ end
 for i=1,#X.callings do new(i) check('calling '..i,h.hp==h.max and h.hp>40 and h.max>0 and World.clear(h.x,h.y,.26)) run(20) check('calm start '..i,h.hp==h.max) end
 new()
 for i,a in ipairs(P.arches) do G.travel(a.x+1,a.y+3) check(a.name,World.clear(h.x,h.y,.26) and h.arches[i]) end
-for _,d in ipairs(P.dungeons) do h.won=true G.enter(d.ex,d.ey) check('enter '..d.name,h.y>=D.LAND) for l=1,#d.levels-1 do G.enter(d.levels[l].dx,d.levels[l].dy) end check('floor of '..d.name,World.clear(h.x,h.y,.26)) for _=1,#d.levels do local here for _,v in ipairs(d.levels) do if math.floor(v.uy/64)==math.floor(h.y/64) and math.floor(v.ux/64)==math.floor(h.x/64) then here=v end end if here then G.enter(here.ux,here.uy) end end check('leave '..d.name,h.y<D.LAND) end
+for _,d in ipairs(P.dungeons) do h.won=true G.enter(d.ex,d.ey) check('enter '..d.name,h.y>=D.LAND) for l=1,#d.levels-1 do G.enter(d.levels[l].dx,d.levels[l].dy) end check('floor of '..d.name,World.clear(h.x,h.y,.26)) for _=1,#d.levels do local here for _,v in ipairs(d.levels) do if math.floor(v.uy/64)==math.floor(h.y/64) and math.floor(v.ux/64)==math.floor(h.x/64) then here=v end end if here then G.enter(here.ux,here.uy) end end check('leave '..d.name,World.together(h.x,h.y,d.ex,d.ey)) end
 h.won=nil
 local last=P.dungeons[7]
 G.travel(last.ex,last.ey+3) G.enter(last.ex,last.ey) check('Thornkeep stays shut',h.y<D.LAND)
+
+-- A wrong name in a pack stops the game only near its place, so test each name of the map here.
+for _,s in ipairs(P.spawns) do check('a creature of the map',X.creatures[s.k],s.k..' at '..s.x..','..s.y) check('a time of the map',not s.on or G.gates[s.on],s.on) end
+for _,d in ipairs(P.dungeons) do check('a lord of a cave',not d.boss or X.creatures[d.boss],d.boss) end
+for _,t in ipairs(P.towns) do for _,k in ipairs{'hunts','raiders'} do for _,id in ipairs(t[k] or {}) do check('a creature of a town',X.creatures[id],t.name..', '..id) end end end
+
+-- The size of the map, its lists and its spaces. scripts/test-thornkeep-world.lua tests the tools that build new places.
+do
+  local W,H,LAND,SLOT=D.W,D.H,D.LAND,D.SLOT
+  check('one byte holds each number of the map',#D.things<256 and #P.buildings<=255 and #P.regions<=100 and #P.towns<100 and #P.dungeons<=55)
+  check('the light cells and the cave places',W<=64*16 and W%SLOT==0 and (H-LAND)%SLOT==0)
+  -- Each level of a cave fills one place below the land. The hero and the creatures never leave it on foot.
+  local used={}
+  for i,d in ipairs(P.dungeons) do for l,v in ipairs(d.levels) do
+    local a,b=World.level(v.ux,v.uy)
+    local x0,y0,x1,y1=World.bounds(v.ux,v.uy)
+    local key=x0..','..y0
+    check('a level has a place of its own',a==d and b==l and not used[key] and x1-x0==SLOT-1 and y1-y0==SLOT-1 and x0%SLOT==0,d.name..' '..l)
+    used[key]=true
+    check('both stairs lie in the level',not v.dx or v.dx>x0 and v.dx<x1 and v.dy>y0 and v.dy<y1)
+    check('the land and a cave are apart',not World.together(v.ux,v.uy,300,300) and World.together(v.ux,v.uy,v.ux+1,v.uy+1) and World.together(300,300,40,40))
+    local open=false
+    for k=0,SLOT-1 do for _,q in ipairs{{x0+k,y0},{x0+k,y1},{x0,y0+k},{x1,y0+k}} do if World.free(q[1]+.5,q[2]+.5) then open=true end end end
+    check('rock closes the edge of the level',not open,d.name..' '..l)
+  end end
+  check('the land has no level',World.level(300,300)==nil)
+  local x0,y0,x1,y1=World.bounds(300,300) check('the land is one space',x0==0 and y0==0 and x1==W-1 and y1==LAND-1)
+
+  -- The banner names the level, and a creature only lives where the hero is.
+  new() strong() h.won=true
+  local d=P.dungeons[1]
+  G.enter(d.ex,d.ey) G.visit()
+  check('the banner names level 1',G.where==d.name and G.level==1 and G.part:find('Level 1 of '..#d.levels,1,true)==1,G.part)
+  G.enter(d.levels[1].dx,d.levels[1].dy) G.visit()
+  check('the banner names level 2',G.level==2 and G.part:find('Level 2 of '..#d.levels,1,true)==1 and G.whereT>3,G.part)
+  local said for _,q in ipairs(G.log) do local text=type(q)=='table' and (q.text or q[1]) or q if tostring(text):find(d.name..', level 2 of '..#d.levels,1,true) then said=true end end
+  check('the text at a stair',said)
+  for _=1,4 do for _,s in ipairs(P.spawns) do s.alive,s.ready=nil,nil end G.populate(true) end
+  for _,m in ipairs(G.mobs) do check('no creature of another level',World.together(m.x,m.y,h.x,h.y),m.name) end
+  -- People stay in their own place too.
+  local left,_,right=World.bounds(h.x,h.y)
+  local near,far={name='Near',look='farmer',x=h.x+2,y=h.y},{name='Far',look='farmer',x=left>0 and left-1.5 or right+2.5,y=h.y}
+  local x=h.x if left>0 then h.x=left+4.5 else h.x=right-4.5 end near.x=h.x
+  P.people[#P.people+1]=near P.people[#P.people+1]=far
+  G.populate(true)
+  check('people of one place',G.live[near] and not G.live[far])
+  P.people[#P.people],P.people[#P.people-1]=nil,nil h.x=x clean()
+  G.enter(d.levels[1].ux,d.levels[1].uy) G.visit()
+  check('the way out',h.y<LAND and G.level==nil and G.part==nil)
+  check('a tile without a way',G.passage(300,300)==nil and G.passage(d.ex,d.ey)~=nil)
+  -- The button at a stair or a rope calls the rule for ways. A pack with a deed of the same name would close all ropes.
+  G.travel(P.start[1],P.start[2],true) clean() G.live={}
+  local x,y=math.floor(h.x)+1,math.floor(h.y)
+  local before,enter,went=World.thing[World.at(x,y)],G.enter,nil
+  G.enter=function(a,b) went=a..','..b end
+  for _,name in ipairs{'rope','shaft','shaft_open','down','up','cavemouth'} do
+    World.set(x,y,name) went=nil h.fx,h.fy,h.cool,h.gather=1,0,0,nil G.findFocus()
+    check('the button at '..name,G.focus and G.focus.tx==x and G.focus.ty==y and G.focus.label==(D.things[World.thing[World.at(x,y)]].use=='rope' and 'Climb' or 'Enter'),G.focus and G.focus.label)
+    M.act(false) check('the way at '..name,went==x..','..y,went)
+  end
+  G.enter=enter World.set(x,y,before)
+
+  -- World.shore finds the closest free tile at any distance. Compare it with a search over all tiles.
+  local function roomy(x,y,boat)
+    local list,seen={{x,y}},{[y*W+x]=true}
+    local at=1
+    while list[at] and #list<40 do
+      local a,b=list[at][1],list[at][2] at=at+1
+      for _,s in ipairs{{1,0},{-1,0},{0,1},{0,-1}} do local u,v=a+s[1],b+s[2] if not seen[v*W+u] and World.clear(u+.5,v+.5,.3,boat) then seen[v*W+u]=true list[#list+1]={u,v} end end
+    end
+    return #list>=40
+  end
+  math.randomseed(5)
+  for k=1,24 do
+    local boat=k%3==0
+    local x,y=math.random(2,W-3),math.random(2,LAND-3)
+    if k>18 then local v=P.dungeons[k%8+1].levels[1] x,y=v.ux+math.random(-6,6),v.uy+math.random(-6,6) boat=false end
+    local a,b=World.shore(x+.5,y+.5,boat)
+    local u0,v0,u1,v1=World.bounds(x,y)
+    local best=1e9
+    for v=v0,v1 do for u=u0,u1 do
+      local q=(u-x)^2+(v-y)^2
+      if q<best and World.clear(u+.5,v+.5,.3,boat) and roomy(u,v,boat) then best=q end
+    end end
+    check('the closest shore',a and math.abs((a-x-.5)^2+(b-y-.5)^2-best)<1e-6 and World.clear(a,b,.3,boat),x..','..y)
+  end
+  -- A pond is too small for a boat, and a closed yard is too small for the hero.
+  for boat=0,1 do
+    local px,py
+    for y=60,LAND-60 do for x=60,LAND-60 do if not px and World.clear(x+.5,y+.5,.3,boat==1) and not roomy(x,y,boat==1) then px,py=x,y end end end
+    check('a small place',px~=nil,boat)
+    local a,b=World.shore(px+.5,py+.5,boat==1)
+    check('a shore has a way on',a and roomy(math.floor(a),math.floor(b),boat==1),px..','..py)
+  end
+
+  -- A gorge stops the feet, but it does not stop the eyes, an arrow or a wing.
+  local gx,gy
+  for _,d in ipairs(P.dungeons) do for _,v in ipairs(d.levels) do if not gx then
+    local x0,y0,x1,y1=World.bounds(v.ux,v.uy)
+    for y=y0+4,y1-4 do for x=x0+6,x1-6 do if not gx then
+      local fits=true
+      for b=-3,3 do for a=-5,5 do local i=(y+b)*W+x+a if World.block[i]~=0 or World.thing[i]>0 then fits=false end end end
+      if fits then gx,gy=x,y end
+    end end end
+  end end end
+  check('a wide floor in a cave',gx~=nil)
+  check('open ground',World.straight(gx-4,gy+.5,gx+4,gy+.5) and World.sight(gx-4,gy+.5,gx+4,gy+.5))
+  for y=gy-2,gy+2 do for x=gx,gx+1 do World.height[y*W+x]=0 end end
+  for y=gy-3,gy+2 do for x=gx-2,gx+1 do World.floor[y*W+x]=0 World.refresh(x,y) end end
+  check('a gorge stops the feet',World.block[gy*W+gx]==1 and World.block[gy*W+gx-1]==1 and World.block[gy*W+gx-2]==0)
+  check('the hero sees across a gorge',World.sight(gx-4,gy+.5,gx+4,gy+.5) and not World.straight(gx-4,gy+.5,gx+4,gy+.5))
+  check('an arrow keeps its height above a gorge',math.abs(World.z(gx+.5,gy+.5)-D.RIM*D.HEIGHT)<=16 and World.z(gx+.5,gy+.5)>16)
+  World.load(worldData)
+  check('the gorge is gone',World.block[gy*W+gx]==0)
+  -- A body walks through a gap of one tile, also when it does not stand before the middle of the gap.
+  World.set(gx-1,gy,'boulder') World.set(gx+1,gy,'boulder')
+  for _,r in ipairs{.26,.28,.34} do for q=2,98,4 do for _,side in ipairs{-.007,0,.007} do
+    local e={x=gx+q/100,y=gy+1.6}
+    for _=1,80 do if e.y>gy-.5 then World.move(e,side,-.086,r) end end
+    check('a gap of one tile',e.y<=gy-.5,r..' '..q..' '..side)
+  end end end
+  World.load(worldData)
+
+  -- A row in places.late names ground that a version changed. Nobody builds there.
+  new() clean()
+  local late,plan=P.late,1
+  P.late={}
+  local ax,ay
+  for y=280,330,3 do for x=280,340,3 do if not ax and M.canBuild(plan,x,y) then ax,ay=x,y end end end
+  check('a place for a cabin',ax~=nil)
+  P.late={{name='A new place',x0=ax-9,y0=ay-9,x1=ax-1,y1=ay+3}}
+  local can,why=M.canBuild(plan,ax,ay)
+  check('a new place is closed for houses',not can and why=='Nobody may build here.',why)
+  P.late[1].homes=true check('an open place',M.canBuild(plan,ax,ay))
+  -- The house of an old save stands in the way of a new place. The hero gets back all that it cost.
+  P.late={}
+  local deed for id,t in pairs(X.items) do if t.house==plan then deed=id end end
+  local it=G.item(deed) h.pack={it} h.bank={} h.bankGold=0
+  h.x,h.y=G.place(ax-2,ay-2)
+  check('a cabin',M.build(it,plan,ax,ay))
+  local q=G.houses[1]
+  q.store[1]=G.item('ruby',3) h.gold=5000 M.addStation(q,'forge')
+  local paid=5000-h.gold
+  local s=assert(M.parse(M.pack()))
+  local kept=M.parse(M.pack())
+  World.load(worldData)
+  P.late={{name='A new place',x0=ax+1,y0=ay+1,x1=ax+30,y1=ay+30}}
+  M.unpack(s) h=G.hero
+  local rubies,deeds=0,0
+  for _,l in ipairs{h.pack,h.bank} do for _,t in ipairs(l) do if t.id=='ruby' then rubies=rubies+(t.n or 1) elseif t.id==deed then deeds=deeds+1 end end end
+  check('a house leaves a new place',#G.houses==0 and World.build[ay*W+ax]==0 and rubies==3 and deeds==1 and h.bankGold==paid and paid>0,rubies..' '..deeds..' '..tostring(h.bankGold))
+  World.load(worldData)
+  P.late={{name='A new place',x0=ax-40,y0=ay-40,x1=ax-2,y1=ay+30}}
+  M.unpack(kept) h=G.hero
+  check('a house beside a new place stays',#G.houses==1 and G.houses[1].store[1].n==3)
+  P.late=late
+  World.load(worldData)
+
+  -- The hero dies on the sea. The remains lie on the land, and the boat stays on the water.
+  new() clean() G.boats={} h.gold=80
+  local bx,by
+  for x=W-10,20,-3 do if not bx and World.clear(x+.5,LAND-29.5,.3,true) then bx,by=x+.5,LAND-29.5 end end
+  h.x,h.y,h.boat=bx,by,true
+  G.hurt(h,9999,nil,{pure=true})
+  local body=G.bodies[#G.bodies]
+  check('the remains lie on a shore',h.shade and body.hero and World.clear(body.x,body.y,.26) and #G.boats==1 and G.boats[1].x==bx and not h.boat)
+  M.do_.altar() clean() G.boats={}
+  h.x,h.y,h.boat=bx,by,true
+  G.travel(P.towns[1].x,P.towns[1].y,true)
+  check('the boat waits after a journey by magic',#G.boats==1 and G.boats[1].y==by and not h.boat)
+  G.boats={}
+  -- A blink over open water keeps the boat. A blink to the land leaves it at the shore.
+  strong() h.x,h.y,h.fx,h.fy,h.boat=bx,by,-1,0,true
+  G.release(X.spell.blink)
+  check('a blink on the sea',h.boat and h.x<bx-4 and World.clear(h.x,h.y,.26,true) and #G.boats==0,h.x-bx)
+  local sx,sy
+  for y=20,LAND-20 do for x=20,W-20 do if not sx and World.clear(x+.5,y+.5,.3,true) and World.clear(x+6.5,y+.5,.3) and World.sight(x+.5,y+.5,x+6.5,y+.5) then sx,sy=x+.5,y+.5 end end end
+  h.roll=0 h.x,h.y,h.fx,h.fy,h.boat=sx,sy,1,0,true
+  G.release(X.spell.blink)
+  check('a blink from the sea to the land',not h.boat and World.clear(h.x,h.y,.26) and #G.boats==1 and G.boats[1].x==sx,h.x-sx)
+  G.boats={}
+
+  -- A goal in a cave shows at the door of the cave, and the map of a level follows each change below the land.
+  -- A cave of a pack can have more doors, and it can start in another cave.
+  local function door(d,x,y)
+    for _,q in ipairs(d.doors or {}) do if q.x==x and q.y==y then return true end end
+    if d.ey>=LAND then return door(World.level(d.ex,d.ey),x,y) end
+    return d.ex==x and d.ey==y
+  end
+  for _,d in ipairs(P.dungeons) do for _,v in ipairs(d.levels) do
+    local x,y=World.door(v.ux+.5,v.uy+.5)
+    check('the door of a level',x and y<LAND and door(d,x,y),d.name)
+  end end
+  local x,y=World.door(300.5,300.5) check('a place on the land is its own door',x==300.5 and y==300.5)
+  local v=P.dungeons[1].levels[1]
+  local below,above=World.caveVersion,World.mapVersion
+  World.set(v.ux+1,v.uy+1,'boulder') World.set(v.ux+1,v.uy+1,nil)
+  check('the map of a level sees a change',World.caveVersion==below+2 and World.mapVersion==above)
+
+  -- One byte holds the number of a house. The numbers of sold houses serve again, and nobody builds without a number.
+  new() clean() World.load(worldData)
+  local list=P.buildings
+  local stock=#list
+  ax,ay=nil,nil
+  for y=280,330,3 do for x=280,340,3 do if not ax and M.canBuild(plan,x,y) then ax,ay=x,y end end end
+  local seen={}
+  for n=1,3 do
+    local it=G.item(deed) h.pack[#h.pack+1]=it h.gold=0
+    h.x,h.y=G.place(ax-2,ay-2)
+    check('a cabin again',M.build(it,plan,ax,ay))
+    seen[n]=World.build[ay*W+ax]
+    check('the number leads to the house',list[seen[n]].house==G.houses[#G.houses] and not list[seen[n]].gone)
+    M.raze(G.houses[#G.houses])
+    check('the ground is free again',World.build[ay*W+ax]==0 and list[seen[n]].gone)
+  end
+  check('a sold house gives its number back',seen[1]==stock+1 and seen[2]==seen[1] and seen[3]==seen[1] and #list==stock+1,table.concat(seen,' '))
+  list[stock+1]=nil
+  while #list<255 do list[#list+1]={} end
+  local ok,why=M.canBuild(plan,ax,ay)
+  check('no number is free',not ok and why=='The realm has no room for one more house.',why)
+  list[200].gone=true
+  check('one number is free',World.number()==200 and M.canBuild(plan,ax,ay))
+  while #list>stock do list[#list]=nil end
+  h.pack={} World.load(worldData)
+end
 
 -- The story: five lords, five seals, then the king.
 new() strong() clean()

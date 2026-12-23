@@ -186,8 +186,8 @@ function M.updateMusic(dt,G,busy)
   if G and G.hero then
     local h=G.hero
     local W=require 'world'
-    local r=W.region[W.at(h.x,h.y)]
-    name=h.shade and 'shade' or busy and 'battle' or r>200 and 'deep' or r>100 and 'town' or lands[r] or 'sea'
+    local r,own=W.region[W.at(h.x,h.y)],W.tune(h.x,h.y)
+    name=h.shade and 'shade' or busy and 'battle' or own and themes[own] and own or r>200 and 'deep' or r>100 and 'town' or lands[W.land(h.x,h.y)] or 'sea'
   end
   if name~=song then
     if song and wait>0 and name~='battle' then wait=wait-dt return end

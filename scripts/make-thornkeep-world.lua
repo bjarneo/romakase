@@ -1,7 +1,10 @@
 -- Generate the Thornkeep world: land, towns, roads, dungeons and spawn points.
 -- Run from the repository root: luajit scripts/make-thornkeep-world.lua [preview.ppm]
+-- scripts/test-thornkeep-world.lua sets TRIAL={out=folder,world=function} first. Then the files go to that folder, and the
+-- function builds as the last pack.
 local ffi=require 'ffi'
 local dir='games/thornkeep/'
+local trial=rawget(_G,'TRIAL')
 package.path=dir..'?.lua;'..package.path
 local D=require 'defs'
 local W,H,LAND=D.W,D.H,D.LAND
@@ -14,8 +17,12 @@ local function layer() return ffi.new('uint8_t[?]',W*H) end
 local terrain,height,floors,things,region,build=layer(),layer(),layer(),layer(),layer(),layer()
 local keepout=layer()
 local function at(x,y) return y*W+x end
-local function inside(x,y) return x>=2 and y>=2 and x<LAND-2 and y<LAND-2 end
+-- The first land fills the first LAND columns. The packs may use all columns.
+local east=LAND
+local function inside(x,y) return x>=2 and y>=2 and x<east-2 and y<LAND-2 end
 local function put(x,y,name) things[at(x,y)]=type(name)=='string' and assert(K[name],name).id or name or 0 end
+-- The content packs come after the first land. From then on kit.field levels the ground, so a new place keeps its height.
+local kit
 local places={towns={},buildings={},people={},spawns={},arches={},dungeons={},chests={},digs={},sites={},signs={}}
 
 -- Noise.
@@ -89,6 +96,8 @@ for y=0,LAND-1 do for x=0,LAND-1 do
     if g then terrain[i]=T[g] end
   end
 end end
+-- Open sea fills the columns behind the first land.
+for y=0,LAND-1 do for x=LAND,W-1 do local i=at(x,y) terrain[i],hf[i]=T.water,8 end end
 -- Limit the slope so that cliffs stay readable.
 local function relax(limit)
   for pass=1,3 do
@@ -99,6 +108,7 @@ end
 relax(8)
 local function wet(i) local t=terrain[i] return t==T.water or t==T.murk or t==T.lava end
 local function flatten(cx,cy,r,ground,soft)
+  if kit then return kit.field(cx,cy,r,{ground=ground,soft=soft,square=true}) end
   local sum,n=0,0
   for y=cy-r,cy+r do for x=cx-r,cx+r do if inside(x,y) then sum=sum+max(11,min(20,hf[at(x,y)])) n=n+1 end end end
   local base=floor(sum/n)
@@ -147,18 +157,30 @@ end
 local first={'Alda','Bram','Corin','Dagny','Edda','Fenn','Greta','Hale','Isa','Joss','Kell','Linnea','Marek','Nessa','Orin','Petra','Quill','Runa','Sten','Tove','Ulf','Vera','Wren','Yrsa','Zeb','Asta','Birk','Cato','Dova','Eskil','Frida','Gorm','Hedda','Ivo','Jorun','Kettil','Lova','Magni','Nils','Odell','Pia','Rolf','Sigga','Tarn','Una','Vidar','Willa','Ylva','Arlo','Bea'}
 local last={'Ashby','Bracken','Coldwell','Dunmore','Elderby','Fallow','Garrow','Hollin','Ironwood','Kestrel','Larkham','Mossley','Nettle','Oakes','Pike','Quarry','Reed','Stone','Thorne','Underhill','Vane','Wick','Yarrow','Marsh','Brook','Fell'}
 local used={}
+-- A town of a pack can bring its own names and its own looks for the roles.
+local called,dress={},{}
 local function name()
-  for _=1,99 do local n=pick(first)..' '..pick(last) if not used[n] then used[n]=true return n end end
-  return pick(first)
+  if #called>0 then return table.remove(called,1) end
+  local a,b
+  for k=1,99 do
+    -- When somebody has the name already, the first land draws again. A pack takes the next last name, because one draw more would
+    -- change the rest of its town.
+    if k==1 or not kit then a,b=rnd(#first),rnd(#last) else b=b%#last+1 end
+    local n=first[a]..' '..last[b]
+    if not used[n] then used[n]=true return n end
+  end
+  return first[a]
 end
 local function person(role,look,x,y,o)
   o=o or {}
+  local own=dress[role] or dress[look]
+  if own then look=type(own)=='table' and pick(own) or own end
   local p={role=role,look=look,x=x+.5,y=y+.5,name=o.name or name(),town=o.town,roam=o.roam,title=o.title}
   places.people[#places.people+1]=p
   return p
 end
 -- Furniture goes along the back walls, which stay visible from the camera side.
-local function furnish(b,town)
+local function furnish(b,town,lord)
   local x0,y0,x1,y1=b.x0+1,b.y0+1,b.x1-1,b.y1-1
   local k=b.kind
   local mx,my=floor((x0+x1)/2),floor((y0+y1)/2)
@@ -180,7 +202,8 @@ local function furnish(b,town)
     for x=mx-1,mx+1 do for y=y0,y1 do floors[at(x,y)]=F.carpet end end
     put(mx,y0,'throne') put(mx-3,y0,'banner') put(mx+3,y0,'banner') put(x0,y0,'brazier') put(x1,y0,'brazier') put(x0,y1,'brazier') put(x1,y1,'brazier')
     for y=y0+3,y1-1,3 do put(mx-3,y,'pillar') put(mx+3,y,'pillar') end
-    person('warden','warden',mx,y0+1,{town=town,name='Isolde Thorne',title='the Warden'}) person('noble','noble',mx+2,y0+2,{town=town,title='of the court',roam=2})
+    lord=lord or {role='warden',look='warden',name='Isolde Thorne',title='the Warden'}
+    person(lord.role,lord.look,mx,y0+1,{town=town,name=lord.name,title=lord.title}) person('noble','noble',mx+2,y0+2,{town=town,title='of the court',roam=2})
     person('guard','knight',mx-2,y1-1,{town=town,title='the hall guard'}) person('guard','knight',mx+2,y1-1,{town=town,title='the hall guard'})
   else back{rnd()<.5 and 'bed' or 'hearth',rnd()<.5 and 'shelf' or 'barrel','',rnd()<.5 and 'hearth' or 'bed'} put(x1,y1,'table') if x1-1>x0 then put(x1-1,y1,'chair') end
     if rnd()<.8 then
@@ -200,7 +223,7 @@ local function trees(n,x0,y0,x1,y1,list)
 end
 
 local towns={
-  {'Rowanmere',262,262,wall='stone',roof='tile',ground='grass',pave='cobble',homes=6,hall=true,ring='stone',r=27,shops={'smith','bow','mage','heal','inn','bank','stable','goods'},trees={'oak','birch','flowers'},blurb='The capital of the vale'},
+  {'Rowanmere',262,262,wall='stone',roof='tile',ground='grass',pave='cobble',homes=6,hall={},centre='fountain',ring='stone',r=27,shops={'smith','bow','mage','heal','inn','bank','stable','goods'},trees={'oak','birch','flowers'},blurb='The capital of the vale'},
   {'Copperholt',250,142,wall='stone',roof='slate',ground='dry',pave='cobble',homes=4,r=21,shops={'smith','smith','inn','bank','goods','heal'},trees={'pine','boulder'},blurb='A town of miners and smiths'},
   {'Fenwatch',246,376,wall='log',roof='thatch',ground='mud',pave='dirt',homes=4,r=21,shops={'mage','heal','inn','goods','bank'},trees={'willow','reeds'},blurb='The last lamps before the fen'},
   {'Whitepike',140,134,wall='log',roof='snowroof',ground='snow',pave='dirt',homes=4,ring='palisade',r=22,shops={'smith','bow','inn','bank','heal','stable'},trees={'snowpine'},blurb='A cold keep on the north road'},
@@ -210,18 +233,24 @@ local towns={
   {'Gullhaven',384,392,wall='timber',roof='tile',ground='grass',pave='cobble',homes=5,r=22,shops={'goods','inn','bank','heal','smith','bow'},trees={'birch','flowers'},blurb='A harbour with boats for sale'}
 }
 local anchors={}
-for _,t in ipairs(towns) do
+-- Build a town from a row and return its number. kit.town in scripts/thornkeep/builder.lua explains the fields of a row.
+local function makeTown(t)
   local cx,cy,r=t[2],t[3],t.r
-  flatten(cx,cy,r,t.ground,12)
-  local town={name=t[1],x=cx,y=cy,r=r,blurb=t.blurb}
+  if t.posts then kit.flood(cx,cy,r,t.ground) else flatten(cx,cy,r,t.ground,12) end
+  local town={name=t[1],x=cx,y=cy,r=r,blurb=t.blurb,hidden=t.hidden,like=t.like,tune=t.tune,hunts=t.hunts,raiders=t.raiders}
   places.towns[#places.towns+1]=town
+  local id=#places.towns
+  called,dress=t.names or {},t.looks or {}
+  -- The streets of a town on posts are planks above the water, and they are wider.
+  local function pave(x,y) local i=at(x,y) if not t.posts then terrain[i]=T[t.pave] elseif build[i]==0 then floors[i]=F.dock end end
+  local square,street=t.posts and 53 or 30,t.posts and 2 or 1
   -- A plaza and two crossing streets.
   for y=cy-r,cy+r do for x=cx-r,cx+r do
-    local i=at(x,y) region[i]=100+#places.towns keepout[i]=1
+    local i=at(x,y) region[i]=100+id keepout[i]=1
     local dx,dy=abs(x-cx),abs(y-cy)
-    if dx*dx+dy*dy<30 or dx<=1 or dy<=1 then terrain[i]=T[t.pave] end
+    if dx*dx+dy*dy<square or dx<=street or dy<=street then pave(x,y) end
   end end
-  put(cx,cy,t[1]=='Rowanmere' and 'fountain' or 'well')
+  put(cx,cy,t.centre or 'well')
   -- Lots fill rings around the plaza. Shops take the near lots.
   local lots={}
   for j=-2,2 do for i=-2,2 do if i~=0 and j~=0 then
@@ -233,8 +262,9 @@ for _,t in ipairs(towns) do
   for _,s in ipairs(t.shops) do jobs[#jobs+1]=s end
   for _=1,t.homes do jobs[#jobs+1]='home' end
   if t.hall then
-    local b=building(cx-6,cy-r+2,13,11,{wall='stone',roof='slate',floor='marble',kind='hall',town=#places.towns}) furnish(b,#places.towns)
-    for y=b.y1+1,cy do for x=cx-2,cx+2 do terrain[at(x,y)]=T.cobble end end
+    local h=t.hall
+    local b=building(cx-6,cy-r+2,13,11,{wall=h.wall or 'stone',roof=h.roof or 'slate',floor=h.floor or 'marble',kind='hall',town=id}) furnish(b,id,h.lord)
+    for y=b.y1+1,cy do for x=cx-2,cx+2 do pave(x,y) end end
     town.hall={b.dx,b.dy+2}
   end
   for n,lot in ipairs(lots) do
@@ -248,10 +278,11 @@ for _,t in ipairs(towns) do
     if clear then
       table.remove(jobs,1)
       local shop=job~='home'
-      local b=building(x0,y0,w,h,{wall=t.wall,roof=t.roof,floor=job=='bank' and 'marble' or job=='smith' and 'flag' or 'planks',kind=job,town=#places.towns,side=rnd()<.5 and 'x' or 'y'})
-      furnish(b,#places.towns)
+      local b=building(x0,y0,w,h,{wall=t.wall,roof=t.roof,floor=job=='bank' and 'marble' or job=='smith' and 'flag' or 'planks',kind=job,town=id,side=rnd()<.5 and 'x' or 'y'})
+      furnish(b,id)
       if shop then
         local sx,sy=b.ox+(b.dx==b.x1 and 0 or 1),b.oy+(b.dx==b.x1 and 1 or 0)
+        if t.posts then pave(sx,sy) end
         put(sx,sy,'sign_'..job) keepout[at(sx,sy)]=2
         town[job]=town[job] or {b.ox,b.oy}
       end
@@ -260,7 +291,7 @@ for _,t in ipairs(towns) do
       local px,py=x,y
       for _=1,30 do
         if abs(x-cx)<=1 or abs(y-cy)<=1 then break end
-        if build[at(x,y)]==0 then terrain[at(x,y)]=T[t.pave] terrain[at(x+1,y)]=T[t.pave] terrain[at(x,y+1)]=T[t.pave] terrain[at(x+1,y+1)]=T[t.pave] keepout[at(x,y)]=2 end
+        if build[at(x,y)]==0 then pave(x,y) pave(x+1,y) pave(x,y+1) pave(x+1,y+1) keepout[at(x,y)]=2 end
         if abs(x-cx)<abs(y-cy) then x=x+(cx>x and 1 or -1) else y=y+(cy>y and 1 or -1) end
         if build[at(x,y)]>0 then x,y=px,py if abs(px-cx)<abs(py-cy) then y=y+(cy>y and 1 or -1) else x=x+(cx>x and 1 or -1) end if build[at(x,y)]>0 then break end end
         px,py=x,y
@@ -271,19 +302,22 @@ for _,t in ipairs(towns) do
   for _,q in ipairs({{3,3},{-3,3},{3,-3},{-3,-3}}) do put(cx+q[1]*1,cy+q[2]*1,'lamp') end
   for d=-1,1,2 do for _,q in ipairs({{cx+2,cy+d*(r-7)},{cx+d*(r-7),cy+2}}) do if build[at(q[1],q[2])]==0 then put(q[1],q[2],'lamp') end end end
   put(cx+5,cy-2,'board') town.board={cx+5,cy-2} put(cx-5,cy+3,'stall') put(cx+4,cy+4,'stall') put(cx-4,cy-4,'dummy')
-  person('goods','merchant',cx+(t.hall and 3 or -5),cy+4,{town=#places.towns,title='the stallholder'})
-  person('crier','sailor',cx+(t.hall and 0 or 2),cy+3,{town=#places.towns,title='the crier',roam=3})
-  for d=-1,1,2 do person('guard','guard',cx+d*(r-4),cy-2,{town=#places.towns,title='the guard',roam=4}) person('guard','guard',cx-2,cy+d*(r-4),{town=#places.towns,title='the guard',roam=4}) end
-  person('adventurer',pick{'knight','huntress','adept','ranger'},cx+3,cy-(t.hall and 11 or 5),{town=#places.towns,roam=60}) if #places.towns%2==1 then person('adventurer',pick{'knight','huntress','adept'},cx-3,cy+6,{town=#places.towns,roam=60}) end
+  person('goods','merchant',cx+(t.hall and 3 or -5),cy+4,{town=id,title='the stallholder'})
+  person('crier','sailor',cx+(t.hall and 0 or 2),cy+3,{town=id,title='the crier',roam=3})
+  for d=-1,1,2 do person('guard','guard',cx+d*(r-4),cy-2,{town=id,title='the guard',roam=4}) person('guard','guard',cx-2,cy+d*(r-4),{town=id,title='the guard',roam=4}) end
+  person('adventurer',pick{'knight','huntress','adept','ranger'},cx+3,cy-(t.hall and 11 or 5),{town=id,roam=60}) if id%2==1 then person('adventurer',pick{'knight','huntress','adept'},cx-3,cy+6,{town=id,roam=60}) end
   if t.ring then
     for k=-r,r do for _,q in ipairs({{k,-r},{k,r},{-r,k},{r,k}}) do
       local x,y=cx+q[1],cy+q[2]
-      if abs(k)>2 then put(x,y,'wall_'..t.ring) floors[at(x,y)]=F.flag keepout[at(x,y)]=2 elseif abs(k)==2 then put(x,y,t.ring=='stone' and 'pillar' or 'wall_'..t.ring) keepout[at(x,y)]=2 end
+      if abs(k)>2 then put(x,y,'wall_'..t.ring) floors[at(x,y)]=t.posts and F.dock or F.flag keepout[at(x,y)]=2 elseif abs(k)==2 then put(x,y,t.ring=='stone' and 'pillar' or 'wall_'..t.ring) keepout[at(x,y)]=2 end
     end end
   end
   trees(26,cx-r+1,cy-r+1,cx+r-1,cy+r-1,t.trees)
   anchors[#anchors+1]={cx,cy}
+  called,dress={},{}
+  return id
 end
+for _,t in ipairs(towns) do makeTown(t) end
 -- Gullhaven gets piers. The search finds the nearest sea.
 local function pier(cx,cy)
   local best,bx,by=1e9
@@ -298,7 +332,7 @@ end
 
 -- Outposts and wild sites.
 local function clearing(cx,cy,r,ground) flatten(cx,cy,r,ground,7) for y=cy-r,cy+r do for x=cx-r,cx+r do keepout[at(x,y)]=1 things[at(x,y)]=0 end end end
-local function spawn(kind,x,y,n,o) o=o or {} places.spawns[#places.spawns+1]={k=kind,x=floor(x),y=floor(y),n=n or 1,t=o.t or 90,lord=o.lord,r=o.r or 4} end
+local function spawn(kind,x,y,n,o) o=o or {} places.spawns[#places.spawns+1]={k=kind,x=floor(x),y=floor(y),n=n or 1,t=o.t or 90,lord=o.lord,r=o.r or 4,on=o.on} end
 local function chest(x,y,tier) put(x,y,'chest') places.chests[#places.chests+1]={x=x,y=y,tier=tier} end
 local sites={
   camp=function(x,y) clearing(x,y,6,'dirt') put(x,y,'campfire') put(x-4,y-2,'tent') put(x+3,y-4,'tent') put(x-3,y+4,'logs') put(x+4,y+3,'banner') chest(x-5,y+2,2) spawn('orc',x+2,y+1,2) spawn('orc_archer',x-2,y+3,1) spawn('orc_shaman',x+1,y-2,1) end,
@@ -463,10 +497,13 @@ end
 local LIMIT=7
 local function steep(x,y) local a,b,c,d=hf[at(x,y)],hf[at(x+1,y)],hf[at(x,y+1)],hf[at(x+1,y+1)] return max(a,b,c,d)-min(a,b,c,d)>LIMIT end
 local function wetTile(x,y) local n=0 for j=0,1 do for i=0,1 do if wet(at(x+i,y+j)) then n=n+1 end end end return n>=3 end
+-- A region of a pack takes the plants and the ore of an old region. This table holds the number of the old one.
+local kin={}
 -- Rock shows on cliffs.
-for y=1,LAND-2 do for x=1,LAND-2 do local i=at(x,y)
-  if not wet(i) and keepout[i]==0 and (steep(x,y) or steep(x-1,y) or steep(x,y-1) or steep(x-1,y-1)) then if rid[i]~=4 or hash(x,y,3)>.35 then terrain[i]=T.rock end end
-end end
+local function bare(x,y) local i=at(x,y)
+  if not wet(i) and keepout[i]==0 and (steep(x,y) or steep(x-1,y) or steep(x,y-1) or steep(x-1,y-1)) then if (kin[rid[i]] or rid[i])~=4 or hash(x,y,3)>.35 then terrain[i]=T.rock end end
+end
+for y=1,LAND-2 do for x=1,LAND-2 do bare(x,y) end end
 -- Plants. Each region has its own mix. Numbers are weights.
 local flora={
   {.075,{oak=6,birch=3,bush=3,berries=1,flowers=5,tallgrass=5,boulder=.5,redcap=.5}},
@@ -482,8 +519,9 @@ local flora={
   {.08,{oak=2,palm=4,flowers=5,moonbell=1.4,fern=4,giantcap=1.4}},
   {.05,{palm=6,flowers=3,boulder=1,bush=2}}
 }
-for _,f in ipairs(flora) do local n,l=0,{} for k,w in pairs(f[2]) do l[#l+1]=k end table.sort(l) f.list=l for _,k in ipairs(l) do n=n+f[2][k] end f.sum=n end
-for y=2,LAND-3 do for x=2,LAND-3 do
+local function weigh(f) local n,l=0,{} for k,w in pairs(f[2]) do l[#l+1]=k end table.sort(l) f.list=l for _,k in ipairs(l) do n=n+f[2][k] end f.sum=n return f end
+for _,f in ipairs(flora) do weigh(f) end
+local function plant(x,y)
   local i=at(x,y)
   if things[i]==0 and floors[i]==0 and keepout[i]==0 and build[i]==0 and not steep(x,y) and not wetTile(x,y) and not wet(i) then
     local f=flora[rid[i]]
@@ -498,11 +536,12 @@ for y=2,LAND-3 do for x=2,LAND-3 do
     end
     -- Ore grows beside cliffs.
     if things[i]==0 and hash(x,y,99)<.075 and (steep(x+1,y) or steep(x-1,y) or steep(x,y+1) or steep(x,y-1)) then
-      local id,q=rid[i],hash(x,y,100)
+      local id,q=kin[rid[i]] or rid[i],hash(x,y,100)
       put(x,y,id==4 and (q<.35 and 'frost_rock' or q<.7 and 'iron_rock' or 'silver_rock') or id==5 and (q<.4 and 'ember_rock' or 'iron_rock') or id==10 and (q<.6 and 'ember_rock' or 'silver_rock') or q<.5 and 'copper_rock' or q<.88 and 'iron_rock' or 'silver_rock')
     end
   end
-end end
+end
+for y=2,LAND-3 do for x=2,LAND-3 do plant(x,y) end end
 
 -- Creatures of the land.
 local fauna={
@@ -613,44 +652,148 @@ for n,d in ipairs(dungeonDefs) do
     end
   end
 end
--- The content packs build on the finished land. Each one has its own random numbers,
--- so a change in one pack does not move the places of another.
-dofile('scripts/thornkeep/packs.lua')('world',{D=D,R=R,T=T,F=F,K=K,places=places,rid=rid,hf=hf,terrain=terrain,floors=floors,things=things,region=region,build=build,keepout=keepout,
-  pick=pick,rnd=rnd,at=at,inside=inside,put=put,hash=hash,noise=noise,fbm=fbm,wet=wet,flatten=flatten,building=building,furnish=furnish,person=person,trees=trees,clearing=clearing,
-  spawn=spawn,chest=chest,near=near,arch=arch,route=route,lay=lay,roadPrice=roadPrice,steep=steep,wetTile=wetTile,sites=sites,towns=towns,anchors=anchors},
-  function(i) math.randomseed(7741+i*1009) end)
--- Walls of old keeps glow at night in towns only. Dungeon halls get standing lights near the stairs.
-for i=0,W*H-1 do height[i]=max(0,min(255,floor(hf[i]+.5))) if wet(i) and i<W*LAND then height[i]=terrain[i]==T.lava and 9 or hf[i]>11 and floor(hf[i]) or 8 end end
-
--- The start point is beside the capital plaza. Check that every place can be reached.
-places.start={266.5,268.5}
+-- Serpents also swim in the sea behind the first land.
+math.randomseed(7741*3)
+for cy=1,63 do for cx=LAND/8,W/8-1 do for _=1,2 do
+  local x,y=cx*8+rnd(-3,4),cy*8+rnd(-3,4)
+  if x>=LAND and x<W-3 and y>2 and y<LAND-3 and rnd()<.07 then spawn('sea_serpent',x,y,1,{t=240}) end
+end end end
+-- The height of a corner in the file. The sea and the lakes lie flat.
+local function level(i)
+  if wet(i) and i<W*LAND then return terrain[i]==T.lava and 9 or hf[i]>11 and floor(hf[i]) or 8 end
+  return max(0,min(255,floor(hf[i]+.5)))
+end
+local function settle(x0,y0,x1,y1) for y=y0,y1 do for x=x0,x1 do local i=at(x,y) height[i]=level(i) end end end
+settle(0,0,W-1,H-1)
+-- Return true when a body can walk on the tile. World.load has the same rule.
 local function free(x,y)
   local i=at(x,y) local th=things[i]
   if th>0 and D.things[th].solid then return false end
-  if floors[i]>0 then return D.floors[floors[i]]~='lavapool' end
-  if wetTile(x,y) then return false end
+  if floors[i]>0 then return floors[i]~=F.lavapool and floors[i]~=F.waterpool end
+  if terrain[i]==0 or wetTile(x,y) then return false end
   local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
-  return max(a,b,c,d)-min(a,b,c,d)<=LIMIT+1
+  local low=min(a,b,c,d)
+  return low>0 and max(a,b,c,d)-low<=LIMIT+1
 end
-local function flood(sx,sy)
-  local seen=layer() local q={at(sx,sy)} seen[q[1]]=1 local h=1
+
+-- The content packs build on the finished land. Each one has its own random numbers,
+-- so a change in one pack does not move the places of another.
+places.late={}
+local old={} for _,a in ipairs{terrain,height,floors,things,region,build} do local c=layer() ffi.copy(c,a,W*H) old[#old+1]=c end
+east=W
+kit={D=D,R=R,T=T,F=F,K=K,places=places,rid=rid,hf=hf,terrain=terrain,height=height,floors=floors,things=things,region=region,build=build,keepout=keepout,roadmap=roadmap,
+  pick=pick,rnd=rnd,at=at,inside=inside,put=put,hash=hash,noise=noise,fbm=fbm,wet=wet,flatten=flatten,building=building,furnish=furnish,person=person,name=name,trees=trees,clearing=clearing,
+  spawn=spawn,chest=chest,near=near,clearSpot=clearSpot,arch=arch,route=route,lay=lay,roadPrice=roadPrice,steep=steep,wetTile=wetTile,sites=sites,towns=towns,anchors=anchors,makeTown=makeTown,
+  flora=flora,fauna=fauna,weigh=weigh,kin=kin,bare=bare,plant=plant,settle=settle,free=free}
+dofile('scripts/thornkeep/builder.lua')(kit)
+-- The numbers come from the names, so the order of the packs changes no place.
+local function before(_,name) kit.finish() kit.pack=name kit.numbers(name) end
+dofile('scripts/thornkeep/packs.lua')('world',kit,before)
+if trial then before(100,'trial') trial.world(kit) end
+kit.finish()
+settle(0,0,W-1,H-1)
+-- One byte of the map holds the number of a building, and the houses of the hero need numbers too.
+assert(#places.buildings<=215,#places.buildings..' buildings stand in the towns. The limit is 215.')
+-- A pack may change only the ground that it names in places.late.
+do
+  local open=layer()
+  for _,r in ipairs(places.late) do for y=max(0,r.y0),min(H-1,r.y1) do ffi.fill(open+at(max(0,r.x0),y),min(W-1,r.x1)-max(0,r.x0)+1,1) end end
+  local bad=0
+  for k,a in ipairs{terrain,height,floors,things,region,build} do for i=0,W*H-1 do
+    if a[i]~=old[k][i] and open[i]==0 then
+      bad=bad+1
+      if bad<=12 then print(('CHANGED outside each late place: %d,%d %s %d to %d'):format(i%W,floor(i/W),({'terrain','height','floor','thing','region','building'})[k],old[k][i],a[i])) end
+    end
+  end end
+  assert(bad==0,bad..' tiles changed outside the places in places.late. Use kit.late(name,x0,y0,x1,y1) before you change the ground.')
+end
+
+-- The start point is beside the capital plaza. Check that every place can be reached.
+places.start={266.5,268.5}
+local group=ffi.new('int32_t[?]',W*H)
+local sizes={}
+-- Mark all tiles that a body reaches from x,y with the number of a new group.
+local function flood(x,y,ok,mark)
+  local id=#sizes+1
+  local q,h={at(x,y)},1
+  mark[q[1]]=id
   while q[h] do local i=q[h] h=h+1 local x,y=i%W,floor(i/W)
-    for k=1,4 do local s=steps[k] local nx,ny=x+s[1],y+s[2] if nx>0 and ny>0 and nx<W-1 and ny<H-1 then local j=at(nx,ny) if seen[j]==0 and free(nx,ny) then seen[j]=1 q[#q+1]=j end end end end
-  return seen,#q
+    for k=1,4 do local s=steps[k] local nx,ny=x+s[1],y+s[2] if nx>0 and ny>0 and nx<W-1 and ny<H-1 and (ny<LAND)==(y<LAND) then local j=at(nx,ny) if mark[j]==0 and ok(nx,ny) then mark[j]=id q[#q+1]=j end end end
+  end
+  sizes[id]=#q
+  return id
 end
-local main,size=flood(266,268)
-local function reach(seen,x,y,r) r=r or 1 for b=-r,r do for a=-r,r do if seen[at(x+a,y+b)]==1 then return true end end end return false end
-local bad=0
-local function need(seen,x,y,what,r) if not reach(seen,x,y,r) then bad=bad+1 print('UNREACHABLE',what,x,y) end end
-for _,p in ipairs(places.people) do local id=rid[at(floor(p.x),floor(p.y))] if id<10 then need(main,floor(p.x),floor(p.y),p.role,2) end end
-for i,a in ipairs(places.arches) do if i<=8 then need(main,a.x,a.y,a.name) end end
-for _,s in ipairs(places.sites) do need(main,s.x,s.y+(s.kind=='tower' and 5 or 2),s.name) end
-for i,d in ipairs(places.dungeons) do
-  if i<8 then need(main,d.ex,d.ey,d.name) end
-  for l,v in ipairs(d.levels) do local seen=flood(v.ux,v.uy) if v.dx then need(seen,v.dx,v.dy,d.name..' stairs '..l) else need(seen,v.bx,v.by,d.name..' lord') end end
+-- Return the first group of walkable tiles beside x,y that passes the test. A door or an arch is solid itself,
+-- and a trader stands behind a counter. So the test looks at all tiles up to r tiles away.
+local function beside(x,y,r,test)
+  for d=0,r or 1 do for b=-d,d do for a=-d,d do if max(abs(a),abs(b))==d and free(x+a,y+b) then
+    local i=at(x+a,y+b)
+    if group[i]==0 then flood(x+a,y+b,free,group) end
+    if not test or test(group[i]) then return group[i] end
+  end end end end
 end
-do local a=places.arches[9] local seen=flood(a.x,a.y+1) need(seen,places.dungeons[8].ex,places.dungeons[8].ey,"Dragon's Cradle") end
+local main=flood(266,268,free,group)
+-- A boat sails from the pier of Gullhaven. A land is open when a walker steps from a boat onto it.
+local sea=ffi.new('int32_t[?]',W*H)
+local function sails(x,y) return floors[at(x,y)]==0 and things[at(x,y)]==0 and wetTile(x,y) and terrain[at(x,y)]~=T.lava end
+local ocean
+do local x,y=places.pier[1],places.pier[2] for b=-6,6 do for a=0,14 do if not ocean and sails(x+a,y+b) and sails(x+a+1,y+b) then ocean=flood(x+a,y+b,sails,sea) end end end end
+local ashore={[main]=true}
+local function landing(g)
+  if ashore[g]==nil then
+    ashore[g]=false
+    for y=3,LAND-4 do for x=3,W-4 do if group[at(x,y)]==g then for b=-2,2 do for a=-2,2 do if sea[at(x+a,y+b)]==ocean then ashore[g]=true return true end end end end end end
+  end
+  return ashore[g]
+end
+local bad,boats=0,{}
+local function need(x,y,what,r)
+  if kit.skips[at(x,y)] then return end
+  if beside(x,y,r,function(g) return g==main end) then return end
+  if beside(x,y,r,landing) then boats[#boats+1]=what return end
+  bad=bad+1 print('UNREACHABLE',what,x,y)
+end
+for _,t in ipairs(places.towns) do
+  need(t.x+2,t.y+2,t.name,2)
+  for _,b in ipairs(places.buildings) do if b.town and places.towns[b.town]==t then need(b.ox,b.oy,t.name..', '..b.kind) end end
+end
+for _,p in ipairs(places.people) do local x,y=floor(p.x),floor(p.y) if y<LAND then need(x,y,p.role..' '..p.name,2) end end
+for _,a in ipairs(places.arches) do need(a.x,a.y,a.name) end
+for _,s in ipairs(places.sites) do need(s.x,s.y+(s.kind=='tower' and 5 or 2),s.name,2) end
+for i,q in ipairs(places.digs) do need(q[1],q[2],'dig '..i,0) end
+for _,s in ipairs(places.spawns) do if s.y<LAND and (s.lord or s.boss) then need(s.x,s.y,s.k,2) end end
+for _,c in ipairs(places.chests) do if c.y<LAND then need(c.x,c.y,'chest') end end
+-- The hero walks through each level of a cave from the stair to the next stair or to the lord. Chests, ropes and doors stand beside the way.
+local slots,deeps={},0
+for n,d in ipairs(places.dungeons) do
+  -- The door of a cave can lie in another cave. That level proves the way to it.
+  if d.ey<LAND then need(d.ex,d.ey+3,d.name,2) end
+  for _,q in ipairs(d.doors or {}) do need(q.x,q.y+3,d.name..', door of level '..q.level,2) end
+  for l,v in ipairs(d.levels) do
+    local what=d.name..' level '..l
+    local s=floor((v.uy-LAND)/D.SLOT)*(W/D.SLOT)+floor(v.ux/D.SLOT)
+    assert(not slots[s],what..' stands in the place of '..tostring(slots[s])) slots[s]=what deeps=deeps+1
+    local g=beside(v.ux,v.uy)
+    local function inner(x,y,name,r) if not kit.skips[at(x,y)] and not beside(x,y,r,function(k) return k==g end) then bad=bad+1 print('UNREACHABLE',what..', '..name,x,y) end end
+    local function here(x,y) return floor(x/D.SLOT)==floor(v.ux/D.SLOT) and floor(y/D.SLOT)==floor(v.uy/D.SLOT) end
+    if v.dx then inner(v.dx,v.dy,'stair down') end
+    if v.bx then inner(v.bx,v.by,'lord') end
+    if l<#d.levels then assert(v.dx,what..' has no stair down') end
+    for _,q in ipairs(d.doors or {}) do if q.level==l then inner(q.tx,q.ty,'door') end end
+    for _,q in ipairs(d.ropes or {}) do
+      if q.level==l then inner(q.x,q.y,'rope') end
+      if q.to==l then inner(q.tx+1,q.ty+1,'upper end of a rope',0) elseif q.to==0 and q.level==l then need(q.tx+1,q.ty+1,what..', shaft',0) end
+    end
+    for _,c in ipairs(places.chests) do if here(c.x,c.y) then inner(c.x,c.y,'chest') end end
+    for _,q in ipairs(places.dungeons) do if q.ey>=LAND and here(q.ex,q.ey) then inner(q.ex,q.ey,q.name) inner(q.ex+1,q.ey+1,q.name,0) end end
+    for _,q in ipairs(places.links or {}) do for k=1,3,2 do if here(q[k],q[k+1]) and q[k+1]>=LAND then inner(q[k],q[k+1],'link') inner(q[k]+1,q[k+1]+1,'link',0) end end end
+  end
+end
+for _,q in ipairs(places.links or {}) do for k=1,3,2 do if q[k+1]<LAND then need(q[k]+1,q[k+1]+1,'link',0) end end end
 assert(bad==0,bad..' places cannot be reached')
+local n=0 for _ in pairs(kit.skips) do n=n+1 end
+if n>0 then print(n..' places have no way on foot, as their packs say.') end
+print(('%d towns and %d caves with %d levels can be reached. %d places need a boat.'):format(#places.towns,#places.dungeons,deeps,#boats))
 
 -- Write the map with run lengths.
 local function rle(a)
@@ -660,6 +803,7 @@ local function rle(a)
 end
 local parts,total={},0
 for _,a in ipairs({terrain,height,floors,things,region,build}) do local s=rle(a) parts[#parts+1]=string.char(floor(#s/65536),floor(#s/256)%256,#s%256)..s total=total+#s end
+dir=trial and trial.out or dir
 local f=assert(io.open(dir..'world.bin','wb')) f:write(table.concat(parts)) f:close()
 local function dump(v)
   if type(v)=='table' then
@@ -677,9 +821,10 @@ for _,k in ipairs(keys) do
   if type(places[k][1])=='table' then f:write('P.'..k..'={\n') for _,v in ipairs(places[k]) do f:write(dump(v),',\n') end f:write('}\n') else f:write('P.'..k..'='..dump(places[k])..'\n') end
 end
 f:write('return P\n') f:close()
-print(('world %d bytes, %d walkable tiles, %d buildings, %d people, %d spawns, %d chests, %d digs'):format(total,size,#places.buildings,#places.people,#places.spawns,#places.chests,#places.digs))
-if arg[1] then
+print(('world %d bytes, %d walkable tiles, %d buildings, %d people, %d spawns, %d chests, %d digs'):format(total,sizes[main],#places.buildings,#places.people,#places.spawns,#places.chests,#places.digs))
+if arg[1] and not trial then
   local col={water=0x2f69a2,murk=0x434f40,lava=0xe25a24,ice=0xb4daee,cobble=0xb0a8a8,dirt=0xa07d55,sand=0xe2c588,mud=0x655549,rock=0x83818f,ash=0x4d444d,blight=0x5a4250,dry=0xb7a55f,grass=0x619643,forest=0x426a33,snow=0xe8f0f8}
+  for name,c in pairs(D.tints) do col[name]=c[1]*65536+c[2]*256+c[3] end
   local o={('P6 %d %d 255\n'):format(W,H)}
   for y=0,H-1 do for x=0,W-1 do local i=at(x,y) local c=terrain[i]>0 and col[D.terrain[terrain[i]]] or 0
     if floors[i]>0 then c=0x9a8070 end local th=things[i] if th>0 then local d=D.things[th] c=d.wall and 0x3a2a30 or d.use=='chop' and 0x2a5a2a or d.name=='arch' and 0xff00ff or d.use=='enter' and 0xff0000 or d.use=='mine' and 0xffa040 or c end

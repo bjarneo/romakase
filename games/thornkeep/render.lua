@@ -596,30 +596,35 @@ function R.draw(scene,dry)
   n=0
   local paint,use=R.lay(scene)
   local d0,d1=floor((camx-vw/2)/16)-3,ceil((camx+vw/2)/16)+3
-  local s0,s1=floor((camy-vh/2)/8)-3,ceil((camy+vh/2)/8)+(under and 9 or 22)
+  local s0,s1=floor((camy-vh/2)/8)-3,ceil((camy+vh/2)/8)+(under and 18 or 22)
   local cursor=1
   local tiles=0
   local grass,forest=D.t.grass,D.t.forest
-  local murk,lava=D.t.murk,D.t.lava
+  local water,murk,lava=D.t.water,D.t.murk,D.t.lava
   local foam=(ids.snow_0)
   local buildings=World.places.buildings
   local wave=.3+.09*sin(scene.time*1.6)
   local HU=D.HEIGHT
   local dock=D.f.dock
-  local lavaFloor=D.f.lavapool
-  local minY,maxY=under and LAND or 0,under and H-2 or LAND-2
+  local lavaFloor,waterFloor,rim=D.f.lavapool,D.f.waterpool,ids.poolrim
+  -- The hero sees one cave level at a time. Open sea surrounds the land.
+  local minX,minY,maxX,maxY=World.bounds(scene.x,scene.y)
+  maxX,maxY=maxX-1,maxY-1
+  local sea=water*64+frame*16
   local lag=R.lag(list,count)
   for s=s0,s1+lag do
     -- Ground of this diagonal.
     if s<=s1 then
       for d=d0+(s+d0)%2,d1,2 do
         local x,y=(s+d)/2,(s-d)/2
-        if x>=0 and y>=minY and x<W-1 and y<=maxY then
+        if x>=minX and y>=minY and x<=maxX and y<=maxY then
           local i=y*W+x
           local f=floors[i]
           local t0=terrain[i]
-          if t0>0 or f>0 then
-            local h0,h1,h2,h3=height[i]*HU,height[i+1]*HU,height[i+W+1]*HU,height[i+W]*HU
+          local h0,h2=height[i]*HU,height[i+W+1]*HU
+          -- The near side of a gorge turns its rock away from the viewer.
+          if (t0>0 or f>0) and (h0>0 or h2==0) then
+            local h1,h3=height[i+1]*HU,height[i+W]*HU
             local sx,sy=d*16+ox,s*8+oy
             local b=build[i]
             if sy-max(h0,h1,h2,h3)<vh and sy+16-min(h0,h1,h2,h3)>0 and (b==0 or b==inside) then
@@ -627,7 +632,19 @@ function R.draw(scene,dry)
               tiles=tiles+1
               if f>0 then
                 local lift=f==dock and 2 or 0
-                if f==lavaFloor then tile(terrainSprite[lava*64+frame*16+k],sx,sy,h0,h1,h2,h3,255,255,255,255,255,255,255,255)
+                if f==lavaFloor or f==waterFloor then
+                  -- The surface of a pool lies 4 pixels below the floor, so its stone edge shows at the two far sides.
+                  local hot=f==lavaFloor
+                  local a0,a1,a2,a3=shade[i],shade[i+1],shade[i+W+1],shade[i+W]
+                  if hot then a0,a1,a2,a3=255,255,255,255 end
+                  tile(terrainSprite[(hot and lava or water)*64+frame*16+k],sx,sy+4,h0,h1,h2,h3,a0,a1,a2,a3,255,255,255,255)
+                  for side=1,2 do
+                    local q=floors[side==1 and i-1 or i-W]
+                    if q~=f then
+                      local c=(q==dock and 96 or 230)*(side==1 and .74 or 1)
+                      sprite(rim,sx,sy-h0,c,hot and c*.62 or c,hot and c*.45 or c,255,side==1)
+                    end
+                  end
                 else tile(floorSprite[f*16+k],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255) end
               else
                 local t1,t2,t3=terrain[i+1],terrain[i+W+1],terrain[i+W]
@@ -661,6 +678,9 @@ function R.draw(scene,dry)
               if paint then local lift=f==dock and 2 or 0 paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
             end
           end
+        elseif not under then
+          local sx,sy=d*16+ox,s*8+oy
+          if sy-16<vh and sy>0 then tiles=tiles+1 tile(terrainSprite[sea+y%4*4+x%4],sx,sy,16,16,16,16,160,160,160,160,255,255,255,255) end
         end
       end
     end
@@ -672,7 +692,7 @@ function R.draw(scene,dry)
     end
     for d=d0+(o+d0)%2,d1,2 do
       local x,y=(o+d)/2,(o-d)/2
-      if x>=0 and y>=minY and x<W-1 and y<=maxY then
+      if x>=minX and y>=minY and x<=maxX and y<=maxY then
         local i=y*W+x
         local th,b=thing[i],build[i]
         if th>0 or b>0 then
@@ -700,9 +720,10 @@ function R.draw(scene,dry)
                   if b==0 then sprite(shadows[3],sx,sy+3,26,17,21,139) end
                 end
                 if open then
-                  -- A wall with floor behind it hides that floor, so it stays low.
+                  -- A wall with floor behind it hides that floor, so it stays low. A cave can have natural ground in place of a floor.
                   local p,q,r=i-1,i-W,i-W-1
-                  if floors[p]>0 and isWall[thing[p]]==0 or floors[q]>0 and isWall[thing[q]]==0 or floors[r]>0 and isWall[thing[r]]==0 then id=lowSprite[th] end
+                  local ground=under and terrain or floors
+                  if ground[p]>0 and isWall[thing[p]]==0 or ground[q]>0 and isWall[thing[q]]==0 or ground[r]>0 and isWall[thing[r]]==0 then id=lowSprite[th] end
                   if isDoor[th]==1 then id=0 end
                 end
                 if id>0 then
@@ -1006,7 +1027,9 @@ function R.lights(scene)
   lampN=0
   local cx,cy=floor(scene.x/16),floor(scene.y/16)
   local inside=scene.inside or 0
-  for j=cy-2,cy+2 do for i=max(0,cx-2),cx+2 do
+  -- The lamps of the next cave stay behind the rock.
+  local x0,y0,x1,y1=World.bounds(scene.x,scene.y)
+  for j=max(y0/16,cy-2),min(floor(y1/16),cy+2) do for i=max(x0/16,cx-2),min(floor(x1/16),cx+2) do
     local c=lights[j*64+i]
     if c then for k=1,#c do
       local q=c[k]

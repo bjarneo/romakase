@@ -1,13 +1,16 @@
 -- Terrain, floors and things. The world script and the game share these tables.
 local D={}
-D.W,D.H=512,704          -- The land fills 512 by 512 tiles. Dungeons fill the rows below it.
-D.LAND=512
+D.W,D.H=768,1024         -- The land fills the first 512 rows. The columns from 512 on are sea until a pack raises land there.
+D.LAND=512               -- The rows below the land hold cave levels, 12 in a row and 8 rows.
+D.SLOT=64                -- The side of the square place of one cave level.
 D.HEIGHT=2               -- One height step is 2 pixels.
+D.RIM=24                 -- The height of the ground around a gorge in a cave. The corners of the gorge have the height 0.
 -- Terrain sits on tile corners. Later rows cover earlier rows at a border.
 D.terrain={'water','murk','lava','ice','cobble','dirt','sand','mud','rock','ash','blight','dry','grass','forest','snow'}
 -- Floors fill whole tiles.
 D.floors={'planks','flag','carpet','marble','dungeon','cave','crypt','frost','basalt','dock','field','mire','lavapool','waterpool','keep'}
 D.wet={water=true,murk=true,lava=true}
+D.tints={}               -- The colour of a new ground on the maps: red, green and blue.
 D.things={}
 local function T(name,o)
   o=o or {}
@@ -52,6 +55,9 @@ function D.wall(name,window,light)
   T('door_'..name,{wall=i,door=true})
 end
 for i,w in ipairs({'timber','stone','log','sand','frostwall','brick','cavewall','cryptwall','basaltwall','mirewall','keepwall','palisade'}) do D.wall(w,i<=5 or i==11,i<=5 and lit or nil) end
+-- Caves. A shaft shows its rope after the hero climbed it from below.
+T('rope',{use='rope',light={200,210,255,66}}) T('shaft',solid{use='rope'}) T('shaft_open',solid{use='rope'})
+T('stalagmite',solid{v=2}) T('icespike',solid{v=2,light={140,205,255,36}}) T('roots',solid{v=2})
 D.roofs={'thatch','tile','slate','snowroof','adobe','dark'}
 D.WALL=30                -- The wall height in pixels.
 D.PITCH=9                -- The roof rise for one tile in pixels.
