@@ -144,7 +144,9 @@ local scenes,order={},{}
 local current
 -- windows=true in o lets a window stay open. In the other scenes, the trial closes each window.
 function T.scene(name,text,prepare,o)
-  if not scenes[name] then order[#order+1]=name end
+  -- A second scene with one name would replace the first one, and its numbers would no longer compare with older versions.
+  if scenes[name] then error('two scenes have the name '..name) end
+  order[#order+1]=name
   scenes[name]={name=name,text=text,prepare=prepare,windows=o and o.windows}
 end
 function T.note(s) say('# '..current.name..': '..s) end

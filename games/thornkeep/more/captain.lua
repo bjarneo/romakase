@@ -2628,7 +2628,7 @@ function P.trial(T)
     G.hero.gear.head=G.item('tricorn') G.hero.gear.cloak=G.item('pirate_sash') G.recalc()
     return function() end
   end)
-  T.scene('raid','a raid on Gullhaven',function()
+  T.scene('landing','a raid on Gullhaven',function()
     T.go(408,404) T.hour(17)
     P.raid()
     return function() G.hero.hp=G.hero.max end

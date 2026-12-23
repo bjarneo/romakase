@@ -71,6 +71,17 @@ if part~='base' then
   os.exit(0)
 end
 
+-- Each scene of the speed test has a name of its own. The scene of a pack must not replace one of trial.lua.
+do
+  local home={}
+  local files=io.popen("find games/thornkeep -name '*.lua'")
+  for file in files:lines() do for line in io.lines(file) do
+    local name=line:match("^%s*T%.scene%('([%w_]+)'")
+    if name then check('one scene has the name '..name,not home[name],home[name]) home[name]=file end
+  end end
+  files:close()
+  check('the scenes of the speed test',home.raid=='games/thornkeep/trial.lua')
+end
 -- The shade must change when a tree falls or grows back.
 do
   local x,y=math.floor(P.start[1]),math.floor(P.start[2])
