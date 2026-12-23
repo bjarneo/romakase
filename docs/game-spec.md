@@ -410,6 +410,16 @@ A row of `data.lua` can describe a great foe:
 - `boss={days=3,title='...'}` gives it the bar, the place in the journal and the time of its return.
 - `phases={.66,.33}` sets the limits of health at which `G.on('phase',fn)` calls a function. The bar shows them as gold marks.
 
+The content pack `more/hoard.lua` holds The Gold Road below Copper Pass and Redgate Isle with The Hundred Lamps. Its parts are in the folder `more/hoard`.
+Other packs can use these points:
+
+- `dark=true` in the row of a creature tells the rules test that the creature fights at night only.
+- `World.places.eight_valley` holds the corners, the middle, the gate and the 8 barrels of a closed valley. Its floor is flat and has 24 by 24 tiles.
+- `require('more.hoard.core').valley(true)` opens the gate of this valley, and `valley(false)` closes it. A save does not keep this state.
+- `C.sun(x,y)` in `core.lua` tells if the sun reaches a place, also below a hole in a roof. `C.light(x,y)` gives the light there from 0 to 1.
+- `C.dazzle(x,y)` tells if a light blinds a dwarf there. Below the ground, only the sun and a light of the hero can do that.
+- `G.wyrm.lie(m,true)` rolls a wyrm to its side, so its belly shows. `G.wyrm.lie(m,nil)` lets it stand up. Hold the wyrm in its place with `m.stun`.
+
 A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
 
 The field `form` in the row of an armour names its form in `plates.lua`. The colour of the piece is its metal, unless the form has colours of its own.

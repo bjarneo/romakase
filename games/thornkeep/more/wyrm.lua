@@ -26,13 +26,14 @@ end
 -- lift is the height of a link that lies on another one. on is the number of the link below it, or 0. low is the lowest height of a link.
 -- stretch is the largest part of its length that the neck covers.
 -- daze is 1 while the wyrm is stunned.
+-- lie is 1 while the wyrm lies on its side and shows its belly.
 -- q holds the stance of the neck, in the order of the rows in stances. loose is 0 when the neck lies on the way too.
 -- px and py lead from the end of the way to the place of the head.
 -- d and o are the last t and the last u. past is true when they hold a picture, and alone is true for a figure without rules.
 local fields={'x','y','z','tx','ty','tz','ux','uy','uz','dx','dy','dz','ox','oy','oz','wx','wy','wz','g','r','s','lift','on','low'}
 local CLIMB=7              -- A link lies at most this much higher than the next one when the body climbs over itself, in pixels at size 1.
 local function newBody()
-  local b={gap=GAP,face=0,step=0,time=0,fall=0,pace=0,run=0,light=0,daze=0,loose=1,head=1,swing=20,stretch=1,whip=0,px=0,py=0,q=ffi.new('float[10]')}
+  local b={gap=GAP,face=0,step=0,time=0,fall=0,lie=0,flank=0,pace=0,run=0,light=0,daze=0,loose=1,head=1,swing=20,stretch=1,whip=0,px=0,py=0,q=ffi.new('float[10]')}
   for _,k in ipairs(fields) do b[k]=ffi.new('float[?]',N+1) end
   return b
 end
@@ -163,6 +164,27 @@ local function collapse(b)
     local ax,ay,az=ux[i]*(1-e)+(-1-tx[i]*l)*e,uy[i]*(1-e)-ty[i]*l*e,uz[i]*(1-e)+(-.25-tz[i]*l)*e
     l=1/max(.05,sqrt(ax*ax+ay*ay+az*az))
     ux[i],uy[i],uz[i]=ax*l,ay*l,az*l
+  end
+end
+-- A living body rolls to its side, so the belly shows. flank is the side, and it stays the same until the body stands again.
+-- The neck and the tip of the tail turn less than the middle, and each breath moves the belly.
+local function onside(b)
+  local k=ease(b.lie)
+  local z,low=b.z,b.low
+  local ux,uy,uz,tx,ty,tz=b.ux,b.uy,b.uz,b.tx,b.ty,b.tz
+  if b.flank==0 then
+    -- The back turns away from the viewer.
+    local away=0
+    for i=1,N do away=away+ty[i]*uz[i]-tz[i]*uy[i] end
+    b.flank=away>0 and -1 or 1
+  end
+  for i=1,N do
+    local e=k*min(1,(i-.4)/3)*min(1,.55+(N-i)/6)
+    if low[i]<z[i] then z[i]=z[i]+(low[i]-z[i])*e end
+    local a=b.flank*e*(1.3+.05*sin(TAU*b.time*1.4-i*.3))
+    local c,q=cos(a),sin(a)
+    local x,y,v,ax,ay,az=ux[i],uy[i],uz[i],tx[i],ty[i],tz[i]
+    ux[i],uy[i],uz[i]=x*c+(ay*v-az*y)*q,y*c+(az*x-ax*v)*q,v*c+(ax*y-ay*x)*q
   end
 end
 -- Links below the ground do not show. A link just below it waits at the ground line, so the body ends in the hole.
@@ -383,6 +405,7 @@ local function settle(b)
     b.past=true
     for i=0,N do b.dx[i],b.dy[i],b.dz[i],b.ox[i],b.oy[i],b.oz[i]=tx[i],ty[i],tz[i],ux[i],uy[i],uz[i] end
   end
+  if b.lie>0 then onside(b) else b.flank=0 end
   if b.fall>0 then collapse(b) end
   clip(b)
 end
@@ -800,7 +823,7 @@ end
 -- Place the knee and the foot of a leg on a link. x is the foot in front of the link, y beside it and lift above the ground.
 -- The legs of a dead body fold over the belly.
 local function leg(n,i,b,x0,x,y,lift,r,arch)
-  local f=b.fall>0 and ease(b.fall*2.1-1.1*i/N) or 0
+  local f=max(b.fall>0 and ease(b.fall*2.1-1.1*i/N) or 0,ease(b.lie)*.45)
   local low=lift-min(r+2.5,b.z[i])
   low,arch=low-(r+3.5+low)*f,arch-(arch+r*1.1)*f
   x,y=x0+(x-x0)*(1-.7*f),y*(1-.62*f)
@@ -1596,6 +1619,7 @@ local function read(w,m,dt)
   -- In a narrow place the neck is shorter while the body glides, so it does not bow into the walls.
   b.pace,b.time,b.step,b.loose=p.pace,p.time,w.run*TILE/w.k/76,w.loose*(1-.5*p.pace*(w.mode and 0 or 1-w.free))
   b.daze=max(0,min(1,b.daze+((m.stun or 0)>0 and 4 or -3)*dt))
+  b.lie=max(0,min(1,b.lie+(w.lying and not w.mode and 3.2 or -2.2)*dt))
   b.light=p.act=='breath' and p.k*ease((p.u-.1)/.1) or 0
   b.dig=w.phase=='dive' and 'in' or w.phase=='leap' and w.s<14 and 'out' or nil
   -- The neck reaches from the end of the way to the place of the creature.
@@ -1921,6 +1945,8 @@ function W.girth(m,i) local w=m.wyrm return w and girth(w.o,i)*w.k/TILE or m.r o
 -- Show the link i as the weak place of the body, or none when i is nil. 0 is the forehead and 16 the end of the tail.
 -- The rules find it as m.wyrm.body.soft and compare it with the link that W.near returns.
 function W.soft(m,i) if m.wyrm then m.wyrm.body.soft=i end end
+-- Let a wyrm lie on its side, or let it stand up again with on=nil. The rules hold it in its place with m.stun.
+function W.lie(m,on) if m.wyrm then m.wyrm.lying=on or nil end end
 -- The place for a sign over the head, as an entity with x, y, z and tall. It has the stun, the root and the fear of the creature too.
 -- The head can lie 3 tiles away from the place of the creature. Another creature gets itself back.
 function W.head(m)
@@ -2002,7 +2028,7 @@ local function part(w,p,draw)
     pin(w,p,to+3,b.x[0]+(cy*sp*cr+sy*sr)*10,b.y[0]+(sy*sp*cr-cy*sr)*10,z+cp*cr*10)
   end
   -- Numbers that change the shapes without a movement of the links.
-  local sign,feet=floor(b.fall*28),legged(o)
+  local sign,feet=floor((b.fall+b.lie)*28),legged(o)
   if from==0 then sign=sign+floor(b.jaw*8)*40+floor(b.light*8)*800+b.head*2e8+(lively[o.head] and floor(b.time*32)*8000 or 0) end
   if feet then sign=sign+floor(b.pace*6)*2e6 end
   if b.shut then sign=sign+1e8 end

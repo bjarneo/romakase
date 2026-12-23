@@ -309,7 +309,7 @@ return function(kit)
   for id,c in pairs(fighters) do
     for _,row in ipairs(c.deeds) do
       local near,far=row.near or .8,math.min(row.far or 6,9)
-      field()
+      field() if c.dark then G.clock=floor(G.clock/G.DAY)*G.DAY+22*60 end
       local l=(near+far)/2
       local m=calm(id,FX+l,FY)
       if row.below then m.hp=m.max*row.below*.9 end
@@ -606,8 +606,9 @@ return function(kit)
   do field() h.warned=true local s=M.parse(M.pack()) check('the hint in the save',s.hero.warned) h.warned=nil end
   -- A fight of 30 seconds with each creature, in steps of 1/30 second. Small prey does not fight the hero, so it fights an orc as a pet.
   -- The deeds come by chance, so a fight goes on for up to 160 seconds when a creature has used fewer of them.
+  -- A creature with dark in its row does not fight in the sun, so its fight is at night.
   for id,c in pairs(fighters) do
-    field()
+    field() if c.dark then G.clock=floor(G.clock/G.DAY)*G.DAY+22*60 end
     local m=G.spawn(id,FX+4,FY,{target=h,alert=1e9})
     if m.side=='prey' or m.side=='calm' then m.angry=h end m.max,m.hp=1e6,1e6
     local foe
