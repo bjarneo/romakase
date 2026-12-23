@@ -1,6 +1,6 @@
 -- Draw the scene. One vertex stream holds the ground, things and figures in painter's order.
 local ffi=require 'ffi'
-local D,A,World=require 'defs',require 'atlas',require 'world'
+local D,A,World,Sky=require 'defs',require 'atlas',require 'world',require 'sky'
 local motion,Stage,Models,Cast=require 'motion',require 'stage',require 'models',require 'cast'
 local Marks,Art=require 'marks',require 'markart'
 local R={}
@@ -13,6 +13,8 @@ typedef struct { float u0,v0,u1,v1,w,h,ox,oy; } tk_sprite;
 typedef struct { int16_t id,lift,tone,smoke; } tk_roof;
 ]]
 local MAXQ=7000
+local GLOWS=600                 -- The most quads of the lights that the dark does not dim.
+local lightMesh
 local data,verts,meshes,image,shader
 local n=0
 R.sprites={}
@@ -59,7 +61,7 @@ function R.load()
   verts=ffi.cast('tk_vertex*',data:getFFIPointer())
   -- LÖVE sends a whole stream buffer at each change, so a small scene uses a small mesh.
   meshes={}
-  for k,count in ipairs{1000,2200,3200,MAXQ} do
+  for k,count in ipairs{1000,2200,3200,MAXQ,GLOWS} do
     local map=ffi.new('uint16_t[?]',count*6)
     for q=0,count-1 do local b,i=q*4,q*6 map[i],map[i+1],map[i+2],map[i+3],map[i+4],map[i+5]=b,b+1,b+2,b,b+2,b+3 end
     local mesh=g.newMesh(count*4,'triangles','stream')
@@ -69,6 +71,7 @@ function R.load()
     mesh:setTexture(image)
     meshes[k]={mesh=mesh,count=count}
   end
+  lightMesh=table.remove(meshes).mesh
   -- OpenGL ES gives a function argument medium precision, which is too coarse for this atlas.
   -- The varying has high precision, so both shaders read it directly.
   R.plain=g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return Texel(t,VaryingTexCoord.xy)*c; }')
@@ -164,6 +167,16 @@ local function sprite(id,x,y,r,gg,b,a,flip,k)
   v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=x,y+h,u0,s.v1,r,gg,b,a
 end
 R.sprite=sprite
+-- Draw a part of a sprite on four free corners, such as a mirror image on the tiles of a lake.
+-- q holds x,y on the screen and i,j in the pixels of the sprite for each corner, in the order of a circle.
+function R.patch(id,q,r,gg,b,a)
+  if n>=MAXQ then return end
+  local s=S[id]
+  local du,dv=(s.u1-s.u0)/s.w,(s.v1-s.v0)/s.h
+  local v=verts+n*4
+  n=n+1
+  for k=0,3 do local p,c=v[k],k*4 p.x,p.y,p.u,p.v,p.r,p.g,p.b,p.a=q[c],q[c+1],s.u0+q[c+2]*du,s.v0+q[c+3]*dv,r,gg,b,a end
+end
 -- A plain rectangle in the same stream.
 local function rect(x,y,w,h,r,gg,b,a)
   if n>=MAXQ then return end
@@ -273,6 +286,10 @@ local function smoke(x,y,seed,count,high,tone,a)
     sprite(ids.halo,x+sin(u*6+j*2+seed)*1.6-(4+high*wind*.5)*u*u,y-u*high,tone,tone,tone+8,a*min(1,u*6)*(1-u*u),false,.26+.62*u)
   end
 end
+R.smoke=smoke
+-- Bend the last sprite, and return the wind at a place of the map. The packs use both for their own pictures.
+R.lean,R.gust=lean,gust
+local stirs={}                          -- The names of the movements that the packs bring.
 -- Move one thing. x and y hold its foot on the screen. seed differs from place to place.
 local function stir(kind,x,y,seed,light)
   local flick=sin(now*9+seed)*.6+sin(now*23+seed*2)*.4
@@ -347,8 +364,13 @@ local function stir(kind,x,y,seed,light)
       local t=(now*.56+j*.618)%1
       rect(x-4+floor(sin(17*j+t*3)*(6+8*t)),y-65-floor(t*17),.5,1,255,215,74,255*(1-t))
     end
+  elseif kind>31 then
+    -- A pack can move its own things. The field stir in the row of the thing is the name of a function in R.stirs.
+    local f=R.stirs[stirs[kind-31]]
+    if f then f(x,y,seed,light) end
   end
 end
+R.stirs={}
 local function prepareMoves()
   for k=0,7 do blaze[k],flame[k],wick[k]=ids['blaze_'..k],ids['flame_'..k],ids['wick_'..k] end
   for v=1,2 do for k=0,5 do cloth[v][k]=ids['banner_'..v..(k>0 and '_wave'..k or '')] end end
@@ -358,11 +380,22 @@ local function prepareMoves()
   for name,k in pairs{bush=.9,berries=.9,flowers=.8,fern=.9,reeds=1.4,tallgrass=1.3,wheat=1.2,redcap=.3,moonbell=.7,frostfern=.6,emberbloom=.6,web=.5} do bends[D.things[name].id]=k end
   -- The row of a rock can ask for the glint of a crystal.
   for _,t in ipairs(D.things) do if t.glint then moves[t.id]=14 end end
+  local own={}
+  for _,t in ipairs(D.things) do
+    bends[t.id]=t.bend or bends[t.id]
+    if t.stir then
+      if not own[t.stir] then stirs[#stirs+1]=t.stir own[t.stir]=31+#stirs end
+      moves[t.id]=own[t.stir]
+    end
+  end
 end
 -- Rain, snow, ash and sand follow the clock and the camera.
 local function weather(scene,ox,oy)
   local kind,power=scene.weather,scene.weatherPower
   local vw,vh=R.w,R.h
+  -- A pack can bring what falls from the sky of its lands.
+  local own=Sky.falls[kind]
+  if own then return own(rect,vw,vh,power,scene.time,ox-drift,oy,wind) end
   local count=floor(vw*vh/(kind=='snow' and 850 or kind=='ash' and 500 or 1200)*power)
   local t=scene.time
   if kind=='rain' then
@@ -499,7 +532,7 @@ function R.prepare()
   for i,t in ipairs(D.things) do
     local v=t.v or 1
     thingCount[i]=v
-    baseShadow[i]=t.tall and 3 or (t.solid or t.name=='bush') and 2 or t.use=='pick' and 1 or 0
+    baseShadow[i]=t.shadow or t.tall and 3 or (t.solid or t.name=='bush') and 2 or t.use=='pick' and 1 or 0
     for k=1,v do thingSprite[i][k-1]=assert(ids[v>1 and t.name..'_'..k or t.name],t.name) end
     if t.wall then lowSprite[i]=ids['low_'..D.walls[t.wall]] isWall[i]=1 isDoor[i]=t.door and 1 or 0 end
   end
@@ -609,6 +642,21 @@ local function facade(r,th,x,y,sx,sy)
   end
 end
 local function variation(x,y) return (x*73+y*173+x*y*13)%997 end
+-- A building with the field skin has a picture of its own, which a pack draws while the building is closed. The picture does not cover
+-- the corners of its tiles. So the natural ground of the whole house comes before its first tile, and no later ground cuts the picture.
+local function bed(r,b,ox,oy,frame)
+  if r.turn==R.turn then return end
+  r.turn=R.turn
+  local terrain,height,build,shade=World.terrain,World.height,World.build,World.shade
+  local HU=D.HEIGHT
+  for y=r.y0,r.y1 do for x=r.x0,r.x1 do
+    local i=y*W+x
+    if build[i]==b then
+      tile(terrainSprite[terrain[i]*64+frame*16+y%4*4+x%4],(x-y)*16+ox,(x+y)*8+oy,height[i]*HU,height[i+1]*HU,height[i+W+1]*HU,height[i+W]*HU,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255)
+    end
+  end end
+end
+R.turn=0
 -- A longer branch keeps the rear lantern clear of the arch. Its foot stays on the same tile.
 local function lampOffset(i)
   if i%W<W-3 and i<(H-3)*W and World.thing[i+3*W+3]==arch then return -29 end
@@ -654,6 +702,7 @@ function R.draw(scene,dry)
   local inside=scene.inside or 0
   local list,count=scene.list,scene.count
   n=0
+  R.turn=R.turn+1
   local paint,use=R.lay(scene)
   local d0,d1=floor((camx-vw/2)/16)-3,ceil((camx+vw/2)/16)+3
   local s0,s1=floor((camy-vh/2)/8)-3,ceil((camy+vh/2)/8)+(under and 18 or 22)
@@ -665,7 +714,7 @@ function R.draw(scene,dry)
   local buildings=World.places.buildings
   local wave=.3+.09*sin(scene.time*1.6)
   local HU=D.HEIGHT
-  local dock=D.f.dock
+  local lifts=D.lift
   local lavaFloor,waterFloor,rim=D.f.lavapool,D.f.waterpool,ids.poolrim
   -- The hero sees one cave level at a time. Open sea surrounds the land.
   local minX,minY,maxX,maxY=World.bounds(scene.x,scene.y)
@@ -687,11 +736,12 @@ function R.draw(scene,dry)
             local h1,h3=height[i+1]*HU,height[i+W]*HU
             local sx,sy=d*16+ox,s*8+oy
             local b=build[i]
+            if b>0 and b~=inside and buildings[b].skin then bed(buildings[b],b,ox,oy,frame) end
             if sy-max(h0,h1,h2,h3)<vh and sy+16-min(h0,h1,h2,h3)>0 and (b==0 or b==inside) then
               local k=y%4*4+x%4
               tiles=tiles+1
               if f>0 then
-                local lift=f==dock and 2 or 0
+                local lift=lifts[f]
                 if f==lavaFloor or f==waterFloor then
                   -- The surface of a pool lies 4 pixels below the floor, so its stone edge shows at the two far sides.
                   local hot=f==lavaFloor
@@ -705,7 +755,11 @@ function R.draw(scene,dry)
                       sprite(rim,sx,sy-h0,c,hot and c*.62 or c,hot and c*.45 or c,255,side==1)
                     end
                   end
-                else tile(floorSprite[f*16+k],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255) end
+                else
+                  -- A deck lies above its ground, so a gap opens at its near sides. The dark side of the planks fills it.
+                  if lift>0 and (lifts[floors[i+1]]<lift or lifts[floors[i+W]]<lift) then tile(floorSprite[f*16+k],sx,sy,h0,h1,h2,h3,96,96,96,96,255,255,255,255) end
+                  tile(floorSprite[f*16+k],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255)
+                end
               else
                 local t1,t2,t3=terrain[i+1],terrain[i+W+1],terrain[i+W]
                 local a0,a1,a2,a3=shade[i],shade[i+1],shade[i+W+1],shade[i+W]
@@ -735,7 +789,7 @@ function R.draw(scene,dry)
                   end
                 end
               end
-              if paint then local lift=f==dock and 2 or 0 paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
+              if paint then local lift=lifts[f] paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
             end
           end
         elseif not under then
@@ -755,7 +809,7 @@ function R.draw(scene,dry)
       if x>=minX and y>=minY and x<=maxX and y<=maxY then
         local i=y*W+x
         local th,b=thing[i],build[i]
-        if th>0 or b>0 then
+        if (th>0 or b>0) and (b==0 or b==inside or not buildings[b].skin) then
           local z=(height[i]+height[i+W+1])*HU/2
           if b>0 then
             local r=buildings[b]
@@ -869,7 +923,9 @@ function R.lag(list,count)
   for i=1,count do
     local e=list[i]
     local low=0
-    if e.spread then low=e.spread*22.6
+    -- A picture of a pack tells how far it goes below its place, in pixels.
+    if e.low then low=e.low
+    elseif e.spread then low=e.spread*22.6
     else
       local c=e.look and e.figure and e.figure.cell
       if c and c.id then local s=S[c.id] low=(s.h-s.oy)*(e.scale or 1)-(e.lift or 0) end
@@ -1154,5 +1210,25 @@ function R.shade(scene)
     g.setColor(am[1],am[2],am[3],1) g.rectangle('fill',0,0,R.w,R.h)
   else g.setColor(1,1,1) g.draw(lightMap,0,0,0,4,4) end
   g.setBlendMode('alpha')
+end
+-- Some lights are brighter than the dark: windows, lanterns and fireflies. scene.glows is a list of functions of the packs that draw them
+-- with R.sprite and R.rect. They add their colour to the finished picture, so the light map does not dim them.
+function R.glow(scene)
+  local list=scene.glows
+  if not list[1] then return end
+  n=0
+  for i=1,#list do list[i](scene,R.ox,R.oy) end
+  if n==0 then return end
+  n=min(n,GLOWS)
+  lightMesh:setVertices(data,1,n*4)
+  lightMesh:setDrawRange(1,n*6)
+  g.setShader(shader)
+  shader:send('grey',scene.grey or 0)
+  g.setBlendMode('add')
+  g.setColor(1,1,1)
+  g.draw(lightMesh)
+  g.setBlendMode('alpha')
+  g.setShader()
+  R.stats.quads,R.stats.glows=R.stats.quads+n,n
 end
 return R

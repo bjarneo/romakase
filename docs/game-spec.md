@@ -100,6 +100,8 @@ The Worn tab has places for hands, legs and feet. A place for the armour of a st
 A small diamond beside the name of an item stands for one magic mark. An item shows at most four diamonds.
 Five sets of armour have four pieces each: a helm, a plate, gauntlets and greaves. Two worn pieces give a small bonus, and four pieces give the full bonus. The details of a piece show its set, the worn pieces and the next bonus.
 The Warden of Rowanmere gives you one piece of her own set for each seal from the second to the fifth. An older save gets these gifts when you talk to her.
+A messenger in Whitepike has a letter for you. It lets you sail to Alvey, the Elf Isle, from the pier on the north coast of Frostmark. Without the letter, the mist turns your boat or your ship back. With the letter, a gold mark on the maps shows the pier, and later the hall of the elder.
+The Star Pool on the isle restores your health and your mana, and it saves the game. The arch of the isle knows you after your first talk with the elder.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -219,6 +221,32 @@ luajit scripts/compare-thornkeep-world.lua /tmp/old
 The rules test runs its parts at the same time: `base`, `limits`, one part for each file in `scripts/thornkeep/rules/` and one for each content pack.
 The files in `rules` test the figures and the marks: `people`, `beasts`, `crawlers`, `dragons`, `arms`, `plates`, `marks` and `moves`. To add a part, add a file there and its name to `blocks` in `scripts/test-thornkeep.lua`.
 To run one part, add its name, as in `luajit scripts/test-thornkeep.lua people`.
+The content pack `more/alvey.lua` holds the Elf Isle and its town Lindenhall. Its folder has the rules, the scene and the texts.
+Another pack can use the same fields for a land or a town of its own. The world script writes these fields into the rows of `places.lua`:
+
+- `veil` in the row of a region or a town names a flag of the hero. Mist hides the place on both maps until the hero has the flag. Then call `U.unveil()`.
+- `calm=true` in the row of a region keeps the creatures of the night away from it.
+- `locked` in the row of an arch names a flag of the hero, and the arch knows him only after that. `hidden=true` leaves the arch out of the list until then.
+- `skin` in the row of a building means that the pack draws the closed house itself.
+
+These lists take the look and the light of a land:
+
+- `D.tints` holds the colour of a new ground on the maps. `D.raised` holds the height of a floor above its corners.
+- `S.tones` holds the light of a land: red, green and blue for the day, and then for the night.
+- `S.falls` holds the functions that draw what falls from the sky. The field `fall` of a kind of weather names one, and `sign` names an older sign for it.
+- `stir` in the row of a thing names a function in `R.stirs` that moves the thing. `bend` is its bend in the wind, and `shadow` is its kind of shadow.
+- `scene.glows` holds functions that draw lights with `R.sprite` and `R.rect`. The night does not dim these lights. The list is empty at the start of each frame, and all packs together have 600 quads.
+
+`X.roles` gives the work of an old role to a new one. With this line, the smith of the elves has the shop of a smith:
+
+```lua
+X.roles.elf_smith='smith'
+```
+
+`G.fighters` lists the roles that fight. `G.lookUp` lets the camera look up from the hero, and its unit is one pixel.
+
+The rules test runs its parts at the same time: `base`, `limits` and one part for each content pack.
+To run one part, add its name, as in `luajit scripts/test-thornkeep.lua giants`.
 
 `data.lua` holds the items, recipes, spells and creatures. `game.lua` holds combat and creature behaviour. `deeds.lua` holds gathering, crafts, trade, jobs, houses and saves.
 

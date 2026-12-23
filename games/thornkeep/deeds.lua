@@ -408,8 +408,10 @@ function A.talk(f)
   local h=hero()
   G.face(m,h.x,h.y) m.ai=5 m.wx=nil
   if m.pet then G.open('pet',m) return end
-  local r=m.talk or m.npc.role
-  if h.shade then if r=='heal' then G.revive(.6) else G.speak(m,'A shade! Keep away!') end return end
+  -- A person of a pack does the work of an old role, unless the pack gives this person a shop.
+  local own=m.npc.role
+  local r=m.talk or X.shops[own] and own or X.roles[own] or own
+  if h.shade then if r=='heal' or X.roles[own]=='heal' then G.revive(.6) else G.speak(m,'A shade! Keep away!') end return end
   for _,q in ipairs(h.quests) do if q.kind=='deliver' and q.to==m.npc.name and G.count('letter')>0 then M.finish(q,m) return end end
   if r=='warden' then G.open('story',m)
   elseif X.shops[r] then G.open('shop',{mob=m,role=r}) G.speak(m,pick{'Welcome, '..h.name..'.','What do you need?','Look around.'})
@@ -417,7 +419,7 @@ function A.talk(f)
   elseif r=='folk' then
     -- A villager may ask for an escort.
     if not m.npc.asked and rnd()<.3 and #h.quests<6 then m.npc.asked=true G.open('escort',m) else G.speak(m,pick(X.talk.folk)) end
-  else G.speak(m,pick(X.talk[r] or X.talk.folk)) end
+  else G.speak(m,pick(X.talk[own] or X.talk[r] or X.talk.folk)) end
 end
 
 -- Items in use -------------------------------------------------------------

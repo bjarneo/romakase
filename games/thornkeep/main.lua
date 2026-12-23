@@ -59,7 +59,7 @@ end
 
 -- Scene ---------------------------------------------------------------------
 local list,count={},0
-local scene={list=list,particles={},lights={},ambient={1,1,1},time=0,lampPower=0,count=0}
+local scene={list=list,particles={},lights={},glows={},ambient={1,1,1},time=0,lampPower=0,count=0}
 local extra,extras={},0
 local veil=1
 local cam={}
@@ -258,8 +258,9 @@ local function bound(e)
 end
 local function follow(dt)
   -- G.eye is a place that the camera follows in place of the hero.
+  -- A pack can look up from the hero: G.lookUp is the height in pixels.
   local h=G.eye or G.hero
-  local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14
+  local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14-(G.eye and 0 or G.lookUp or 0)
   if dt>0 then Lean.update(dt,h,G.boss,G.target,R.w,R.h) end
   -- A rider is fast, so the camera looks ahead of him. He sees about a third more of his way.
   local far,high=0,0
@@ -323,7 +324,7 @@ local function buildScene()
   -- air is the height of a flight in pixels, and hop is the height of a jump.
   h.lift=(h.boat and 3 or 0)+(h.air or 0)+(h.hop or 0)
   h.shadow=h.boat and nil or h.mount and 3 or 2
-  if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids.boat,4 push(b) end
+  if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids[h.hull] or ids.boat,4 push(b) end
   figure(h,H.look(h),G.time)
   -- The sound of a step follows the feet.
   if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and (X.mounts[h.mount].step or 'hoof') or 'step') elseif h.figure.wing then G.sound('wing_large') end
@@ -412,6 +413,8 @@ local function buildScene()
     local ok=M.canBuild(G.placing.plan,x0,y0)
     for y=y0,y0+p.h-1 do for x=x0,x0+p.w-1 do if x==x0 or y==y0 or x==x0+p.w-1 or y==y0+p.h-1 then local e=temp() e.x,e.y,e.z,e.sprite,e.alpha,e.tint=x+.5,y+.5,World.z(x+.5,y+.5),ids.diamond,150,ok and mark or red push(e) end end end
   end
+  -- A pack that has lights of its own adds a function to this list in each frame. R.glow calls it.
+  for i=#scene.glows,1,-1 do scene.glows[i]=nil end
   G.tell('scene',scene,draw)
   Stage.finish()
   sortList()
@@ -436,7 +439,8 @@ local function buildScene()
   veil=open and min(1,veil+.05) or h.y<LAND and max(0,veil-.05) or 0
   scene.weather=open and w.power>0 and w.show or nil
   scene.weatherPower,scene.wind=w.power,w.wind
-  scene.cloud,scene.mist,scene.sand=w.cloud*veil,w.mist*veil,w.sand
+  -- dew is the mist of a morning, which a pack sets.
+  scene.cloud,scene.mist,scene.sand=w.cloud*veil,max(w.mist,w.dew or 0)*veil,w.sand
 end
 local function render(direct)
   R.lights(scene)
@@ -445,6 +449,7 @@ local function render(direct)
   g.push() g.scale(density)
   R.draw(scene)
   R.shade(scene)
+  R.glow(scene)
   g.pop()
   g.setCanvas()
   stale=direct
@@ -454,6 +459,8 @@ end
 local crowd={}
 local function buildTitle()
   G.hero=nil
+  -- The lights of the last place in the realm do not belong to this picture.
+  scene.glows={}
   U.stack={}
   crowd={}
   for _,p in ipairs(World.places.people) do if p.town==1 and World.build[World.at(p.x,p.y)]==0 then local a=#crowd*3*math.pi/4 crowd[#crowd+1]={x=p.x,y=p.y,z=World.z(p.x,p.y),look=R.look(p.look),fx=math.cos(a),fy=sin(a),shadow=2,depth=p.x+p.y} end end

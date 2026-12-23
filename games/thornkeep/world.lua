@@ -150,7 +150,7 @@ function M.z(x,y)
   local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
   -- An arrow or a wing above a gorge keeps the height of the rim.
   if a*b*c*d==0 then a,b,c,d=a==0 and RIM or a,b==0 and RIM or b,c==0 and RIM or c,d==0 and RIM or d end
-  return ((a+(b-a)*u)*(1-v)+(c+(d-c)*u)*v)*D.HEIGHT+(floors[i]==F.dock and 2 or 0)
+  return ((a+(b-a)*u)*(1-v)+(c+(d-c)*u)*v)*D.HEIGHT+D.lift[floors[i]]
 end
 local function free(x,y,boat,force)
   if x<1 or y<1 or x>=W-1 or y>=H-1 then return false end

@@ -53,7 +53,7 @@ local function coasts(step,near,reach)
   end end end
   return l
 end
-local function place(q,a) S.clear() h.boat,h.ship,h.steers=nil,nil,nil local s=S.new('own',q.x,q.y,{a=a,mine=true,reach=2}) S.aboard(s,h) S.helm(h) return s end
+local function place(q,a) S.clear() h.boat,h.ship,h.steers=nil,nil,nil local s=S.new('own',q.x,q.y,{a=a,mine=true,reach=2}) or S.new('own',q.x,q.y,{mine=true,reach=2}) S.aboard(s,h) S.helm(h) return s end
 
 -- The sea ----------------------------------------------------------------------------
 -- The direction with the longest way over the water for a wide hull.
@@ -119,7 +119,7 @@ local function escapes()
       local a=k*pi/8
       local c,d=cos(a),sin(a)
       local free=true
-      for r=0,13,.8 do for w=-2.6,2.6,.65 do if not S.sea(x+c*r-d*w,y+d*r+c*w) then free=false break end end if not free then break end end
+      for r=0,14.4,.8 do for w=-2.6,2.6,.65 do if not S.sea(x+c*r-d*w,y+d*r+c*w) then free=false break end end if not free then break end end
       if free then
         s.x,s.y,s.a,s.fx,s.fy,s.v,s.w,s.line=x,y,a0,cos(a0),sin(a0),0,0,nil
         go(a,30)

@@ -293,7 +293,8 @@ function M.updateMusic(dt,G,busy)
   if song=='battle' and i%2==0 then ring('drum',i%4==0 and 38 or 45,.4) end
   local v=tune.tune[bar*8+i+1]
   if v then ring(tune[4],degree(tune,v+(song=='battle' and root or 0))+12,.22) end
-  if song=='town' and i%2==1 then ring('harp',degree(tune,root+(i%4))+12,.07) end
+  -- A tune with the field strings has a harp below it, as the towns have.
+  if (song=='town' or tune.strings) and i%2==1 then ring('harp',degree(tune,root+(i%4))+12,.07) end
   step=step+1
   -- Quiet lands leave a pause between verses.
   if step%128==0 and song~='battle' then rest=48 end

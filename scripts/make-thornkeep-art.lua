@@ -398,6 +398,8 @@ for _,w in ipairs(D.walls) do
   local st=styles[w]
   keep('wall_'..w,block(st,WH)) keep('low_'..w,block(st,7)) keep('door_'..w,block(st,WH,'door'))
   if D.things['win_'..w] then keep('win_'..w,block(st,WH,'win')) end
+  -- A pane is a window without a lamp, for the back of a house.
+  if D.things['pane_'..w] then keep('pane_'..w,block(st,WH,'win')) end
 end
 
 -- Half-timbered facades have a stone sill, oak braces and leaded glass.

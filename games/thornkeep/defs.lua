@@ -61,10 +61,12 @@ T('stalagmite',solid{v=2}) T('icespike',solid{v=2,light={140,205,255,36}}) T('ro
 D.roofs={'thatch','tile','slate','snowroof','adobe','dark'}
 D.WALL=30                -- The wall height in pixels.
 D.PITCH=9                -- The roof rise for one tile in pixels.
+D.raised={dock=2}        -- The height of a floor above its corners in pixels. A deck lies above the water.
 -- The packs add their rows after the rows of the game, so the numbers in the map stay the same.
 require('more').each('defs',D,{thing=T,solid=solid,lit=lit})
 D.t,D.f={},{}
 for i,n in ipairs(D.terrain) do D.t[n]=i end
-for i,n in ipairs(D.floors) do D.f[n]=i end
+D.lift={[0]=0}
+for i,n in ipairs(D.floors) do D.f[n]=i D.lift[i]=D.raised[n] or 0 end
 assert(#D.things<256)
 return D

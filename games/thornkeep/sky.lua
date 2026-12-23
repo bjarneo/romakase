@@ -41,6 +41,10 @@ function S.light(clock,w,out)
   local m=(r+g+bl)/3
   local k=w.grey*.7
   out[1],out[2],out[3]=(r+(m-r)*k)*w.sky,(g+(m-g)*k)*w.sky,min(1,(bl+(m-bl)*k)*w.sky*(1+.05*w.grey))
+  -- Some lands have a light of their own.
+  local q=w.tone
+  local d=max(0,min(1,(m-.34)/.5))
+  for c=1,3 do out[c]=min(1,out[c]*(q[c+3]+(q[c]-q[c+3])*d)) end
 end
 
 -- The weather ------------------------------------------------------------------
@@ -70,6 +74,12 @@ local lands={
   {'clear',5,'cloudy',2,'rain',3,'storm',1},               -- Lantern Isles
   {'clear',5,'cloudy',2,'rain',2,'storm',1}}               -- Pearl Cay
 local towns={1,2,3,4,5,7,8,9}
+-- The light of a land as six factors: red, green and blue of the day, then of the night. The packs add a row for each new land.
+S.tones={}
+local plain={1,1,1,1,1,1}
+-- What falls in the lands of the packs. S.falls[kind.fall]=function(rect,w,h,power,time,x,y,wind) draws it with rect(x,y,w,h,r,g,b,a).
+-- x and y are the way of the ground on the screen, with the wind in x.
+S.falls={}
 require('more').each('sky',S,lands,towns)
 local function fits(land,kind) local l=lands[land] for i=1,#l,2 do if l[i]==kind then return true end end end
 -- Return the land of a region. A dungeon has no weather of its own.
@@ -87,10 +97,12 @@ end
 local function settle(w)
   local q=S.kinds[w.kind]
   w.sky,w.grey,w.cloud,w.mist,w.wind=q.sky,q.grey,q.cloud,q.mist,q.wind
-  w.show,w.power,w.sand=q.fall,q.power or 0,w.kind=='dust' and 1 or 0
+  w.show,w.power,w.sand=q.fall,q.power or 0,(w.kind=='dust' or q.sand) and 1 or 0
+  local tone=S.tones[w.land] or plain
+  for c=1,6 do w.tone[c]=tone[c] end
 end
 function S.new()
-  local w={kind='clear',t=30+rnd()*50,land=1}
+  local w={kind='clear',t=30+rnd()*50,land=1,tone={1,1,1,1,1,1}}
   settle(w)
   return w
 end
@@ -106,8 +118,10 @@ function S.arrive(w,region)
 end
 -- Return the name of the sign for this moment.
 function S.sign(w,clock)
-  if w.kind=='clear' or w.kind=='cloudy' and S.night(clock) then return w.kind=='cloudy' and 'dim' or S.night(clock) and 'moon' or 'sun' end
-  return w.kind
+  -- A kind of a pack can use the sign of an older kind.
+  local kind=S.kinds[w.kind].sign or w.kind
+  if kind=='clear' or kind=='cloudy' and S.night(clock) then return kind=='cloudy' and 'dim' or S.night(clock) and 'moon' or 'sun' end
+  return kind
 end
 function S.save(w) return {kind=w.kind,t=floor(w.t),land=w.land} end
 function S.load(w,s)
@@ -134,10 +148,12 @@ function S.update(w,dt,region)
   local q=S.kinds[w.kind]
   local d=dt*.1
   -- The haze of a sandstorm is yellow from its start until it is gone. Set the colour before the haze grows.
-  local sand=w.kind=='dust' and 1 or 0
+  local sand=(w.kind=='dust' or q.sand) and 1 or 0
   if w.mist==0 then w.sand=sand elseif sand==1 or q.mist>0 then w.sand=near(w.sand,sand,d*2) end
   w.sky,w.grey,w.cloud,w.mist=near(w.sky,q.sky,d*.6),near(w.grey,q.grey,d),near(w.cloud,q.cloud,d*.6),near(w.mist,q.mist,d*.8)
   w.wind=near(w.wind,q.wind,d*2.5)
+  local tone=S.tones[land] or plain
+  for c=1,6 do w.tone[c]=near(w.tone[c],tone[c],d) end
   -- One kind of fall ends before another one starts.
   if w.show and w.show~=q.fall then w.power=max(0,w.power-dt*.3) if w.power==0 then w.show=nil end
   elseif q.fall then w.show,w.power=q.fall,near(w.power,q.power,dt*.25) end

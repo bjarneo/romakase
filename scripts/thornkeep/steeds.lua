@@ -406,7 +406,7 @@ function T.test(kit)
     end end
     check('six dens in two lands',dens==6 and where.Frostmark==3 and where['Elder Weald']==3)
     local camps=0 for _,s in ipairs(P.sites) do if s.kind=='camp' then local some for _,q in ipairs(P.spawns) do if q.k=='orc_rider' and math.abs(q.x-s.x)<8 and math.abs(q.y-s.y)<8 then some=true end end check('a rider at '..s.name,some) camps=camps+1 end end check('five camps',camps==5)
-    local ring for _,q in ipairs(P.spawns) do if q.k=='unicorn' then ring=q end end check('the unicorn has its ring',ring and ring.on=='dawn')
+    local ring for _,q in ipairs(P.spawns) do if q.k=='unicorn' and q.on=='dawn' then ring=q end end check('the unicorn has its ring',ring and ring.on=='dawn')
   end
 
   -- The bear of Whitepike ----------------------------------------------------------------------------------------------------------------

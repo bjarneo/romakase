@@ -387,7 +387,8 @@ function G.visit()
     if d.doors then for k=1,#d.doors do local q=d.doors[k] near=near or (q.x-hero.x)^2+(q.y-hero.y)^2<120 end end
     if near then hero.found[i]=true G.say('You found '..d.name..'.'..(d.title and ' '..d.title..'.' or ''),'ffda48') end
   end end
-  for i,a in ipairs(P.arches) do if not hero.arches[i] and (a.x-hero.x)^2+(a.y-hero.y)^2<30 then hero.arches[i]=true G.say('The '..a.name..' now knows you.','ffda48') G.sound('rank') end end
+  -- An arch with the field locked stays closed until the hero has the flag of that name.
+  for i,a in ipairs(P.arches) do if not hero.arches[i] and (not a.locked or hero.flags[a.locked]) and (a.x-hero.x)^2+(a.y-hero.y)^2<30 then hero.arches[i]=true G.say('The '..a.name..' now knows you.','ffda48') G.sound('rank') end end
   G.tell('visit',r)
 end
 function G.levelName(d,l)
@@ -526,8 +527,10 @@ function G.wild(m)
   local danger=G.danger(m.x,m.y)
   if danger>1 then G.crown(m,danger) end
 end
+-- The roles that fight. The packs add the guards of their towns.
+G.fighters={guard=true,adventurer=true}
 function G.person(p)
-  local guard=p.role=='guard' or p.role=='adventurer'
+  local guard=G.fighters[p.role]
   local m={npc=p,def={name=p.name,hp=guard and 320 or 90,lo=16,hi=28,ar=12,speed=guard and 3.6 or 2.4,time=1.1,reach=(p.look=='huntress' or p.look=='ranger') and 7 or p.look=='adept' and 6.5 or 1.9,sight=guard and 9 or 0,gold=0,side='ally',shot=(p.look=='huntress' or p.look=='ranger') and 'arrow' or p.look=='adept' and 'bolt_fire' or nil,xp=0,folk=true},
     name=p.name,x=p.x,y=p.y,z=World.z(p.x,p.y),hx=p.x,hy=p.y,fx=.7,fy=.7,look=G.look(p.look),side='ally',fighter=guard,cool=0,think=rnd(),ai=rnd()*4,lift=0,shadow=2,r=.26,edge=.26,wide=0}
   m.tall=above(nil,m.look)
@@ -565,10 +568,10 @@ function G.populate(first)
   local under=hy>=LAND
   local lo=under and 7 or first and 9 or 15
   for _,s in ipairs(P.spawns) do
-    -- A creature of another cave level is out of reach.
+    -- A creature of another cave level is out of reach. A place can also name a creature that a later pack brings.
     local dx,dy=World.together(s.x,s.y,hx,hy) and s.x+.5-hx or 99,s.y+.5-hy
     local d=dx*dx+dy*dy
-    if d<900 and d>(s.lord and first and 2 or lo*lo) and (s.alive or 0)==0 and (not s.ready or s.ready<=G.time) and (s.y>=LAND)==under and (not s.on or G.gates[s.on](s)) and not gone(s) then
+    if d<900 and d>(s.lord and first and 2 or lo*lo) and (s.alive or 0)==0 and (not s.ready or s.ready<=G.time) and (s.y>=LAND)==under and (not s.on or G.gates[s.on](s)) and X.creatures[s.k] and not gone(s) then
       s.alive=s.n
       for _=1,s.n do
         local x,y=s.x+.5+(rnd()-.5)*s.r,s.y+.5+(rnd()-.5)*s.r
@@ -2147,7 +2150,7 @@ local function events(dt)
   if G.nightT<=0 then
     G.nightT=22+rnd()*20
     local r=World.region[World.at(hero.x,hero.y)]
-    if G.night() and hero.y<LAND and r<100 and r>0 and not hero.shade and #G.mobs<34 then
+    if G.night() and hero.y<LAND and r<100 and r>0 and not P.regions[r].calm and not hero.shade and #G.mobs<34 then
       local a=rnd()*2*pi local x,y=hero.x+cos(a)*15,hero.y+sin(a)*15
       if World.clear(x,y,.4) then for _=1,rnd(1,2) do G.wild(G.spawn(pick(P.regions[r].danger>2 and {'wraith','skeleton','drowned','skeleton_archer'} or {'skeleton','wolf','bat','drowned'}),x+rnd()-.5,y+rnd()-.5,{alert=10})) end end
     end

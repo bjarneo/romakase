@@ -371,6 +371,8 @@ X.shops={
   stable={sell={},buy={},teach={'taming'},stable=true},
   boat={sell={'boat','rod'},buy={'good','tool'},teach={'fishing'}}
 }
+-- A person with a role of a pack can do the work of an old role, such as X.roles.elf_smith='smith'.
+X.roles={}
 -- Talk ---------------------------------------------------------------------
 X.talk={
   goods={'Look around.','Fresh bread today.','Need supplies for the road?'},

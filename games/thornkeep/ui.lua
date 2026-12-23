@@ -770,10 +770,10 @@ make.arches=function()
   w.rows=function()
     local l={}
     if G.night() and h.y<LAND then l[1]={text='Wild bloom',c=violet,wild=true,lines={{'Wild bloom',violet},{'Tonight the bloom opens on an arch that you do not know. Nobody can say which one.'}}} end
-    for i,a in ipairs(P.arches) do
-      local r=World.region[World.at(a.x,a.y+2)]
+    -- A hidden arch has no row until it knows the hero.
+    for i,a in ipairs(P.arches) do if h.arches[i] or not a.hidden then
       l[#l+1]={text=h.arches[i] and a.name or 'Unknown arch',c=h.arches[i] and white or dim,arch=i,lines=h.arches[i] and {{a.name,white},{(World.regionName(a.x,a.y+3))},{floor(math.sqrt((a.x-h.x)^2+(a.y-h.y)^2))..' paces away',dim}} or {{'Unknown arch',dim},{'Walk to an arch once and it knows you.'}}}
-    end
+    end end
     return l
   end
   w.detail=function(r) return r.lines end
@@ -781,7 +781,7 @@ make.arches=function()
   w.act=function(r,b)
     if b~='a' then return end
     local i=r.arch
-    if r.wild then local u={} for k in ipairs(P.arches) do if not h.arches[k] then u[#u+1]=k end end i=#u>0 and u[math.random(#u)] or math.random(#P.arches) elseif not h.arches[i] then G.sound('deny') return end
+    if r.wild then local u,all={},{} for k,a in ipairs(P.arches) do if h.arches[k] then all[#all+1]=k elseif not a.hidden then u[#u+1]=k end end if #u==0 then u=all end i=u[math.random(#u)] elseif not h.arches[i] then G.sound('deny') return end
     G.travel(P.arches[i].x+1,P.arches[i].y+3)
     return 'close'
   end
@@ -817,6 +817,15 @@ local charted,fresh=0,false  -- The finished rows of the realm map. The second v
 local landMap
 -- The realm map turns the land by 45 degrees. MX is the column of its north corner.
 local MW,MH,MX=(W+LAND)/2,(W+LAND)/4,LAND/2
+for name,c in pairs(D.tints) do tones[name]=c end
+-- A land with the field veil stays below mist on the maps until the hero has the flag of that name.
+local veils,veiled={},false
+for i,r in ipairs(P.regions) do if r.veil then veils[i],veiled=r.veil,true end end
+for i,t in ipairs(P.towns) do if t.veil then veils[100+i]=t.veil end end
+-- Return true when mist hides the tile i.
+local function hidden(i) local v=veils[World.region[i]] return v and not (G.hero and G.hero.flags[v]) end
+-- Draw both maps again after a land comes out of its mist.
+function U.unveil() World.changed={} World.mapVersion=World.mapVersion+1 end
 -- Draw the tile x,y on the realm map. The map shows one of four tiles.
 local function plot(x,y)
   local u,v=(x-y-1)/2+MX,(x+y-1)/4
@@ -824,7 +833,11 @@ local function plot(x,y)
   local px=ffi.cast('uint8_t*',mapData:getFFIPointer())+(v*MW+u)*4
   local i=y*W+x
   local t=World.terrain[i]
-  if t>0 then
+  if veiled and t>0 and hidden(i) then
+    -- Bands of mist over the sea.
+    local k=.5+.5*sin(x*.31+y*.17+2*sin((x-y)*.13))
+    px[0],px[1],px[2],px[3]=58+64*k,92+58*k,128+48*k,255
+  elseif t>0 then
     local c=tones[D.terrain[t]]
     local s=World.shade[i]/226
     local th=World.thing[i]
@@ -863,7 +876,7 @@ local function drawCell(x,y)
   local k=th>0 and D.things[th]
   local r,gg,b=132,118,140
   if k and k.wall then r,gg,b=66,56,82 elseif f==D.f.lavapool then r,gg,b=226,92,44 elseif f==D.f.waterpool then r,gg,b=52,100,150
-  elseif f==D.f.dock then r,gg,b=150,112,74
+  elseif D.lift[f]>0 then r,gg,b=150,112,74
   elseif f==0 and World.height[i]==0 then r,gg,b=30,30,58
   elseif f==0 then local c=tones[D.terrain[World.terrain[i]]] local s=D.wet[D.terrain[World.terrain[i]]] and 1 or .8 r,gg,b=c[1]*s,c[2]*s,c[3]*s end
   if k and (k.use=='enter' or k.use=='rope') then r,gg,b=255,218,72 elseif k and k.use=='chest' and not G.openChests[i] then r,gg,b=101,250,255 elseif k and k.use=='altar' then r,gg,b=154,224,90 end
@@ -1065,7 +1078,8 @@ local function survey(x,y,w,h)
     local c=tones[D.terrain[t]] or tones.water
     local r,v,b=c[1],c[2],c[3]
     local th,house=World.thing[i],World.build[i]
-    if th>0 and D.things[th].wall then r,v,b=75,65,49
+    if veiled and t>0 and hidden(i) then r,v,b,th,house=104,132,158,0,0
+    elseif th>0 and D.things[th].wall then r,v,b=75,65,49
     elseif house>0 then
       if P.buildings[house].roof=='slate' then r,v,b=88,94,110 else r,v,b=154,78,50 end
     elseif World.floor[i]>0 then r,v,b=150,137,108
@@ -1115,8 +1129,7 @@ local function dot(px,py,c,s,clamp)
   g.setColor(.04,.02,.07,1) g.rectangle('fill',x-s*.5-.5,y-s*.5-.5,s+1,s+1)
   color(c) g.rectangle('fill',x-s*.5,y-s*.5,s,s)
 end
-local skySigns={}
-for _,k in ipairs{'sun','moon','cloudy','dim','rain','storm','snow','blizzard','mist','ash','dust'} do skySigns[k]='sky_'..(k=='blizzard' and 'snow' or k) end
+local skySigns=setmetatable({blizzard='sky_snow'},{__index=function(t,k) local name='sky_'..k t[k]=name return name end})
 local function minimap()
   local h=G.hero
   local x,y=U.w-36,36
@@ -1280,8 +1293,8 @@ end
 local function sign(sx,id,on) if on then icon(id,sx+8,53) return sx+17 end return sx end
 function U.hud()
   local h=G.hero
-  -- Words and numbers over the figures.
-  for _,m in ipairs(G.mobs) do if (m.wordsT or 0)>0 and G.dist(m,h)<11 then local x,y=at(m) local l=wrap(m.words,120) y=under(x,y-36-(m.tall or 0)-#l*10)+#l*10-10 for i,s in ipairs(l) do text(s,x,y-(#l-i)*10,m.npc and 'fff0c0' or 'ffb0a0','c',min(1,m.wordsT*2)) end end end
+  -- Words and numbers over the figures. A line of words is at most 120 pixels wide and stays on the screen.
+  for _,m in ipairs(G.mobs) do if (m.wordsT or 0)>0 and G.dist(m,h)<11 then local x,y=at(m) local l=wrap(m.words,120) x=max(62,min(U.w-62,x)) y=under(x,y-36-(m.tall or 0)-#l*10)+#l*10-10 for i,s in ipairs(l) do text(s,x,y-(#l-i)*10,m.npc and 'fff0c0' or 'ffb0a0','c',min(1,m.wordsT*2)) end end end
   if (h.wordsT or 0)>0 then local x,y=at(h) text(h.words,x,y-54,violet,'c',min(1,h.wordsT*2)) end
   for _,f in ipairs(G.floats) do if f.on then f.x,f.y=f.on.x,f.on.y end local x,y=at(f) text(f.s,x+(f.dx or 0),y-f.t*22,f.c,'c',f.t<.7 and 1 or (1-f.t)/.3) end
   local f=G.focus
