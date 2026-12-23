@@ -28,13 +28,15 @@ C.fields={[[
   steeds tries burn burnN burnT vx vy wetT won worn seat sets pullBy pullT pace kneelT openX openY steedT]],
   -- The daemons, the Gloam and the beasts of the packs.
   [[awayX awayY hot hotT hotWord heart brave braveT dreadT glare glareT gloom inlight lightT lightsT seenT shown bright border
-  flinchT lookT poundT chillT thaw sway slip slipT roof roofT ripe shook spoke orbs bite]]}
+  flinchT lookT poundT chillT thaw sway slip slipT roof roofT ripe shook spoke orbs bite]],
+  -- The flight. sky is the state of a creature that flies up to the hero, and the others belong to a steed in the air.
+  'sky wings lean glide'}
 -- The fields of a row in X.creatures.
 C.traits={[[
   id name hp lo hi ar speed time reach sight gold side look size body tall force fly swim boat ghost dry stone dead folk shy lord boss lair
   title phases words looks deeds update can guard steps voice pitch step xp tame ride mount carries drops gear gifts split sleep light heat
   shot fire cold poison bleed sunder leech regen arrow breath call raise mend web slam under yield meek
-  sheds harm torch sounds places peace joust accept accepts greets ignite relic view tune daemon gloam]]}
+  sheds harm torch sounds places peace joust accept accepts greets ignite relic view tune daemon gloam skyward lifeless]]}
 -- A constructor with these names copies the whole layout in one step.
 local function template(lists)
   local names={}
@@ -175,7 +177,7 @@ function C.hit(s)
     if max(abs(X[i]-x),abs(Y[i]-y))<E[i] then
       local m=list[i+1]
       local a,b,r,link=G.touch(m,x,y)
-      if (a-x)^2+(b-y)^2<(r+.28)^2 then
+      if (a-x)^2+(b-y)^2<(r+.28)^2 and G.meets(s,m) then
         if not friend then if hostile(s.source,m) then return m,link end
         elseif not m.dead and m~=s.passed and not m.pet and m.side~='ally' and (threat(m) or m==s.target) then return m,link end
       end

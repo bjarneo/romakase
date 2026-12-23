@@ -1376,8 +1376,10 @@ function U.hud()
     local w=width(G.where)
     local k=w*2>U.w-80 and 1 or 2
     local x=min(U.w/2,U.w-74-w*k/2)
-    g.push() g.scale(k) text(G.where,x/k,(k==2 and 54 or 64)/k,'ffe8a0','c',a) g.pop()
-    if G.part then text(G.part,x,76,'d8cce4','c',a) end
+    -- A flyer is at the top of the picture, so the name stands below him.
+    local low=h.wings and min(1,(h.air or 0)/90)*46 or 0
+    g.push() g.scale(k) text(G.where,x/k,((k==2 and 54 or 64)+low)/k,'ffe8a0','c',a) g.pop()
+    if G.part then text(G.part,x,76+low,'d8cce4','c',a) end
   end
   if h.shade and #U.stack==0 then text('You are a shade. Seek an altar or a healer.',U.w/2,30,'b8c8e8','c') end
   if Meter.on then Meter.draw(U,font) end

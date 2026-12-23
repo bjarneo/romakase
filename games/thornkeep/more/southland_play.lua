@@ -430,7 +430,7 @@ function Q.game(game)
     if l>.05 then local s=min(l,dt*4.2) trail.x,trail.y=trail.x+dx/l*s,trail.y+dy/l*s return end
     local d=(h.x-trail.x)^2+(h.y-trail.y)^2
     if trail.k<#way then if d<14 then trail.k=trail.k+1 elseif d>30*30 then trail.on=false end
-    elseif d<5 then
+    elseif d<5 and not h.wings then
       trail.on=false
       G.say('The green lights go down into the roots, and out.')
       trove(trail.x,trail.y,'A box between the roots',{G.item('gold',190+rnd(80)),G.prize(4,1),G.item('moonbell',6),G.item('pearl',1)},true)
@@ -500,7 +500,8 @@ function Q.game(game)
     end
     if slow>0 then return end
     slow=.5
-    if h.y>=LAND or h.x<520 then return end
+    -- A hero in the air finds nothing and wakes nobody.
+    if h.y>=LAND or h.x<520 or h.wings then return end
     hunt()
     local f=h.flags or {}
     for _,q in ipairs(places.southland) do

@@ -1791,7 +1791,7 @@ function P.game(game,kit)
     if slow>0 then return end
     slow=.5
     guest()
-    if not raid and harbour(26) and not h.shade and not h.ship and not G.raidOn then
+    if not raid and harbour(26) and not h.shade and not h.ship and not h.wings and not G.raidOn then
       if P.news then G.say(P.news,bad) P.news=nil end
       -- The first raid comes soon after the hero knows the harbour. Later ones need 3 days.
       if not f.captain_next then f.captain_next=max(h.play+70,420) end

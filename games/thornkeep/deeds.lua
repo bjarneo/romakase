@@ -15,6 +15,8 @@ local labels={chop='Chop',mine='Mine',pick='Gather',forge='Forge',bench='Craft',
 function G.findFocus()
   local h=hero()
   G.focus=nil
+  -- Nothing on the ground is in reach of a hero in the air.
+  if h.wings then return end
   if h.boat then
     local f
     for k=1,3 do local x,y=h.x+h.fx*k*.7,h.y+h.fy*k*.7 if not f and World.clear(x,y,.28) then f={kind='land',label='Land',x=x,y=y} end end
@@ -470,6 +472,7 @@ function M.use(it)
   local d=X.items[it.id]
   if h.shade then return deny('The dead cannot use that.') end
   if d.slot then M.equip(it) return true end
+  if h.wings and (d.house or it.id=='boat' or it.id=='rod') then return deny('Land first.') end
   -- An item of a pack can have its own use.
   if d.use then return d.use(it,h) end
   if d.heal=='bandage' then

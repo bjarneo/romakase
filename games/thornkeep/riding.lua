@@ -20,6 +20,7 @@
 --   gentle     Prey does not run away from its rider.   push    The first blow after a run pushes the foe this many tiles.
 --   quiet      Creatures see its rider later.           steady  Cold and a heavy pack do not slow its rider.
 --   pack       A factor for the blows of the pets.      brave   It goes near a boss.
+--   fly        The table of a steed that flies. more/wings.lua tells its fields. R2 then takes off and lands, and L2 ends the ride.
 local World,X,D=require 'world',require 'data',require 'defs'
 local floor,ceil,min,max,abs,sqrt,sin,cos,exp,pi=math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt,math.sin,math.cos,math.exp,math.pi
 local rnd=math.random
@@ -93,6 +94,7 @@ function G.toPet(p)
   if X.creatures[p.mob].peace then return no(G.steedName(p)..' fights nobody.') end
   if p.rest then return no(G.steedName(p)..' needs its rest first.') end
   if not G.hasPlace(p.mob) then return no(G.noPlace(p.mob)) end
+  if h.wings and h.mountPet==p then return no('Land first.') end
   if h.mountPet==p then G.getOff('leave') end
   local m=find(p)
   G.lose(p)
@@ -150,7 +152,7 @@ function G.ride(m)
   if h.shade or h.fling then return end
   if h.mount then
     local row=X.mounts[h.mount]
-    if row.button and row.button(h) then return end
+    if row.button and row.button(h) or row.fly and G.flyButton(h) then return end
     G.getOff() return
   end
   if afloat(h) then return no('No steed walks on the water.') end
@@ -232,6 +234,7 @@ function G.callSteed(p)
   -- The hero can call another steed from the saddle. He gets off first.
   if h.mount then
     if h.mountPet==p then return true end
+    if h.wings then return no('No other steed comes up here. Land first.') end
     G.getOff('leave')
   end
   local m=find(p)
@@ -312,7 +315,7 @@ local function come(m,dt)
   c.t=c.t+dt
   if c.cry and c.t>=c.cry then c.cry=nil G.voice(m,'call',.9,true) end
   local row=X.mounts[m.def.ride]
-  if row.come and row.come(m,dt) then return end
+  if row.come and row.come(m,dt) or row.fly and G.flyIn(m,dt) then return end
   local dx,dy=h.x-m.x,h.y-m.y
   local d=sqrt(dx*dx+dy*dy)
   -- No wall is thin enough to stand between them now. Only the corner of one can.
@@ -418,6 +421,13 @@ local atOnce={death=true,boat=true,travel=true,thrown=true,leave=true}
 function G.getOff(why)
   local h=G.hero
   if not h.mount then h.seat=nil return false end
+  -- In the air, the hero stays in the saddle. A pack that takes the steed away finds the pair on the ground.
+  if h.wings then
+    if not atOnce[why] then return false end
+    local x,y=World.shore(h.x,h.y)
+    if x then h.x,h.y,h.z=x,y,World.z(x,y) end
+    G.grounded(h)
+  end
   if atOnce[why] or not G.knows('dismount',h.mount) then down(why) return true end
   if h.seat and h.seat.down then return true end
   h.seat={t=0,time=.35,down=true,why=why}
@@ -541,6 +551,7 @@ end
 function G.gallop(again)
   local h=G.hero
   if not h.mount or h.shade or h.seat or h.fling or (h.stun or 0)>0 then return false end
+  if h.wings then return G.wingBurst(h,again) end
   if again and ((h.dash or 0)>.08 or not h.dash and h.stam<35) then return false end
   local row=X.mounts[h.mount]
   local cost=row.tireless and 9 or 14
@@ -595,7 +606,8 @@ function G.steedHurt(amount,source)
   h.steedT=G.time
   if p.hp>0 then return end
   p.hp=1
-  -- No ground is sure below a steed in the air. It falls at the first blow after it lands.
+  -- No ground is sure below a steed in the air. It sinks to the closest free ground with its rider, or it falls at the first blow after it lands.
+  if h.wings then G.sink(h,'steed') return end
   if (h.air or 0)>0 then return end
   p.rest=G.clock+REST
   G.neigh(p,'fall',.8)

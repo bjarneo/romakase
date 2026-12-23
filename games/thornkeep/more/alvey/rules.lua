@@ -430,7 +430,7 @@ return function(A,G,kit)
     if greetT>0 then return end
     greetT=.4
     local h=G.hero
-    if h.shade or h.boat or h.sneak then return end
+    if h.shade or h.boat or h.sneak or h.wings then return end
     for _,m in ipairs(G.mobs) do
       local role=m.npc and m.npc.role
       if role and A.elf(m) and not m.dead and not m.target and not m.road and dist2(m.x,m.y,h.x,h.y)<16 and (m.greeted or -999)<G.time-120 and World.build[World.at(m.x,m.y)]==World.build[World.at(h.x,h.y)] then
@@ -679,7 +679,7 @@ return function(A,G,kit)
     call(dt)
     if h.y>=LAND or dist2(h.x,h.y,MX,MY)>8100 then return end
     lookT=lookT-dt
-    if lookT<=0 then lookT=.5 if not h.shade then look() end end
+    if lookT<=0 then lookT=.5 if not h.shade and not h.wings then look() end end
     greet(dt) dawn(dt) evening(dt) lead(dt) sing(dt) hum(dt) toll(dt)
   end)
   local function clear() Q.trip,Q.opened=nil,nil if view() then view().trip=nil end end

@@ -144,7 +144,7 @@ function T.test(kit)
       g[q]=best
     end
     g.weapon,g.shield='longsword','kite'
-    for i,m in ipairs(X.mounts) do local n=wear(g,i,{style='braids',whiskers='braided',beard=0x5a3a22}).shapes check('the heaviest outfit on '..m.id,n<=340,n) end
+    for i,m in ipairs(X.mounts) do local n=wear(g,i,{style='braids',whiskers='braided',beard=0x5a3a22}).shapes check('the heaviest outfit on '..m.id,n<=(m.fly and 366 or 340),n) end
   end
 
   -- Movement -------------------------------------------------------------------------------

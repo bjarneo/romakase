@@ -13,12 +13,13 @@ local soil,flare,glow={up=46,life=.55},{up=74},{up=50,life=.6}
 
 -- A push --------------------------------------------------------------------------
 -- A push moves a body in a short time. The body stops at walls, water and lava, because it moves with the rules of a walk.
+-- Nothing pushes a hero in the air.
 local flung={}
 function G.shove(e,dx,dy,far)
   local l=sqrt(dx*dx+dy*dy)
   local size=e.def and e.def.size or 2
   if size>2 then far=size>3 and 0 or far*.5 end
-  if l<1e-6 or far<=0 then return end
+  if l<1e-6 or far<=0 or e.wings then return end
   if not e.shove then flung[#flung+1]=e end
   e.shove,e.shoveX,e.shoveY=far,dx/l,dy/l
 end
@@ -62,8 +63,10 @@ function G.mark(form,x,y,o)
   local calm=s and s.clan and s.side=='calm' and s.angry~=h
   local mine=s and (calm or (s==h or s.side=='ally' or s.pet) and not s.angry) and true or false
   local q=Marks.new(form,x,y,o,mine)
+  -- A mark in the sky reaches what flies above this place. No wall stops it. more/wings/show.lua draws it on top of the land.
+  if o.sky then q.sky,q.walled=true,false end
   G.zones[#G.zones+1]=q
-  if not mine and not h.warned and (x-h.x)^2+(y-h.y)^2<120 then
+  if not mine and not o.sky and not h.wings and not h.warned and (x-h.x)^2+(y-h.y)^2<120 then
     h.warned=true
     G.say('A mark on the ground shows where a blow lands. Leave it, or roll.','ffda48')
   end
@@ -76,8 +79,10 @@ function G.unmark(q) if q.age<0 and not q.from and not q.spent then q.out=true e
 local binds={thorns=1,silk=2,water=3,frost=4}
 local function victim(q,e)
   local s=q.source
-  -- A blow on the ground does not reach a body in the air. No blow reaches a wyrm below the ground.
-  if e.dead or e.under or q.kind=='slam' and G.aloft(e) then return false end
+  -- No blow reaches a wyrm below the ground. A blow on the ground does not reach a body in the air, and no mark on the ground
+  -- reaches the hero in the air. A mark with the field sky reaches only what flies.
+  if e.dead or e.under or q.kind=='slam' and not q.sky and G.aloft(e) then return false end
+  if q.sky then if not G.aloft(e) then return false end elseif e==G.hero and e.wings and G.aloft(e) then return false end
   if not s then return true end
   if s==G.hero then return e~=s and not e.pet and not e.npc and e.side~='ally' and (threat(e) or e==G.target) end
   -- The dead have no enemies, but a rock that is in the air still knows them.
@@ -111,7 +116,7 @@ local function strike(q,e,dx,dy,link)
   if q.breath then o.breath=true end
   -- A bite poisons with a chance. The poison of a mark always works, because the body can leave the mark.
   local venom=o.poison
-  o.poison=nil
+  o.poison,o.sky=nil,q.sky
   local done=q.dmg>0 and G.hurt(e,q.dmg,q.source,o) or 0
   -- A roll or a shade escapes the whole blow.
   if done<=0 and (q.dmg>0 or e==h and (h.shade or (h.roll or 0)>0)) then return false end
@@ -123,6 +128,8 @@ local function strike(q,e,dx,dy,link)
     if s and s~=e and (e.x-s.x)^2+(e.y-s.y)^2>.01 then dx,dy=e.x-s.x,e.y-s.y else dx,dy=q.dx,q.dy end
     l=max(.01,sqrt(dx*dx+dy*dy))
   end
+  -- Nothing holds or pushes a flyer. The blow only throws the steed about.
+  if e==h and h.wings then o.throw,o.push,o.pull,o.root=nil,nil,nil,nil G.jolt(h) end
   if o.throw and e==h and h.mount then
     if G.throwRider then G.throwRider(dx/l,dy/l) else G.ride() G.shove(e,dx,dy,1.5) G.say('The blow throws you from the saddle.','ff6a7a') end
   elseif (o.push or 0)>0 then G.shove(e,dx,dy,o.push) end
@@ -176,7 +183,8 @@ local function land(q)
   local k,h=q.look,G.hero
   -- The trace of a charge is there already.
   q.age=q.spent and Marks.FLASH or 0
-  G.traces[#G.traces+1]=q
+  -- A blow in the sky leaves nothing on the ground.
+  if not q.sky then G.traces[#G.traces+1]=q end
   local far=sqrt((q.x-h.x)^2+(q.y-h.y)^2)
   if far<22 then
     local r,g,b=k.hot[1],k.hot[2],k.hot[3]
@@ -184,16 +192,17 @@ local function land(q)
     local points=min(9,2+floor(Marks.area(q)*.7))
     for i=1,points do
       local x,y=Marks.point(q,i,points)
-      local z=World.z(x,y)+3
+      local z=World.z(x,y)+3+(q.sky and 96 or 0)
       if q.kind=='slam' then G.burst(x,y,z,3,206,186,156,1.6,soil) else G.burst(x,y,z,3,r,g,b,1.4,flare) end
       G.burst(x,y,z,1,k.color[1],k.color[2],k.color[3],1.8,glow)
     end
-    G.shake=min(1,G.shake+(k.shake+(q.heavy and .16 or 0))*max(0,1-far/13))
+    G.shake=min(1,G.shake+(k.shake+(q.heavy and .16 or 0))*(q.sky and .4 or 1)*max(0,1-far/13))
     if q.kind=='storm' and far<9 then G.flash=max(G.flash,.1) end
   end
   -- A kind can have a sound of its own, such as mark_fire.
   local own='mark_'..q.kind
-  G.sound(Synth.specs[own] and own or k.sound,q)
+  -- A spear that passes in the air only cuts the air.
+  G.sound(q.sky and q.kind=='slam' and 'heavy' or Synth.specs[own] and own or k.sound,q)
   if not q.spent then
     if victim(q,h) and Marks.inside(q,h.x,h.y) then strike(q,h,h.x-q.x,h.y-q.y) end
     for i=#G.mobs,1,-1 do

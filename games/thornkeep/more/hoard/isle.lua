@@ -461,7 +461,8 @@ function I.game(game,k)
     slow=slow-dt
     if slow<=0 then slow=.5 watch() end
     alarm(dt)
-    if not C.on(P.region) then return end
+    -- A hero in the air passes above the gates and the lights of the isle.
+    if h.wings or not C.on(P.region) then return end
     answer(dt) drift(dt) pass(dt)
   end)
 end

@@ -55,7 +55,7 @@ function G.on(name,fn) local l=calls[name] if not l then l={} calls[name]=l end 
 function G.tell(name,a,b,c,d,e) local l=calls[name] if l then for i=1,#l do l[i](a,b,c,d,e) end end end
 
 function G.say(s,c) local l=G.log l[#l+1]={s,G.time,c or 'fff8df'} if #l>60 then table.remove(l,1) end end
-function G.float(e,s,c) G.floats[#G.floats+1]={dx=(#G.floats%3-1)*11,x=e.x,y=e.y,z=(e.z or 0)+30+(e.tall or 0),s=tostring(s),c=c or 'fff8df',t=0} if #G.floats>40 then table.remove(G.floats,1) end end
+function G.float(e,s,c) G.floats[#G.floats+1]={dx=(#G.floats%3-1)*11,x=e.x,y=e.y,z=(e.z or 0)+30+(e.tall or 0)+(e.air or 0),s=tostring(s),c=c or 'fff8df',t=0} if #G.floats>40 then table.remove(G.floats,1) end end
 -- A word goes with its figure. It stands above the numbers of the hero.
 -- Beside a foe, it stands on the side away from the hero, so it covers no face, name or sign.
 function G.word(e,s,c)
@@ -389,12 +389,16 @@ function G.place(x,y,r,boat)
 end
 -- The boat stays on the water when the hero leaves it by magic or by death.
 local function moor() if hero.boat then G.boats[#G.boats+1]={x=hero.x,y=hero.y} end end
-function G.travel(x,y,quiet)
+-- With sky, a hero in the air goes on with his flight above x,y.
+function G.travel(x,y,quiet,sky)
   G.settleRide()
-  local nx,ny=G.place(x,y)
+  sky=sky and hero.wings
+  if hero.wings and not sky then G.grounded(hero) end
+  local nx,ny=x,y
+  if not sky then nx,ny=G.place(x,y) end
   -- A place that an old waystone knows can be deep in rock or water now.
-  if not World.clear(nx,ny,.26) then local a,b=World.shore(x,y) nx,ny=a or nx,b or ny end
-  G.burst(hero.x,hero.y,hero.z+14,18,255,190,90,2)
+  if not sky and not World.clear(nx,ny,.26) then local a,b=World.shore(x,y) nx,ny=a or nx,b or ny end
+  if not sky then G.burst(hero.x,hero.y,hero.z+14,18,255,190,90,2) end
   moor()
   hero.x,hero.y,hero.z=nx,ny,World.z(nx,ny)
   hero.boat=nil
@@ -407,11 +411,16 @@ function G.travel(x,y,quiet)
   Sky.arrive(G.weather,World.land(nx,ny))
   G.populate(true)
   if not quiet then G.sound('travel') end
-  G.burst(nx,ny,hero.z+14,18,255,190,90,2)
+  if not sky then G.burst(nx,ny,hero.z+14,18,255,190,90,2) end
   G.visit()
 end
 function G.visit()
   local name,r=World.regionName(hero.x,hero.y)
+  -- A hero in the air sees where he is, but he finds nothing and nobody notes him.
+  if hero.wings then
+    if name~=G.where and (r<100 or r<200 and hero.towns[r-100]) then G.where,G.level,G.part,G.whereT=name,nil,nil,3.2 end
+    return
+  end
   local d,l=World.level(hero.x,hero.y)
   if name~=G.where or l~=G.level then
     -- G.part is the second line of the banner. It names the level of a cave.
@@ -563,7 +572,7 @@ end
 -- One of 30 wild foes is a champion. Call it for each wild creature after G.spawn.
 function G.wild(m)
   local c=m.def
-  if rnd(30)>1 or c.side~='foe' and c.side~='hunter' or c.lord or c.boss or c.xp>=300 then return end
+  if rnd(30)>1 or c.side~='foe' and c.side~='hunter' or c.lord or c.boss or c.lifeless or c.xp>=300 then return end
   local danger=G.danger(m.x,m.y)
   if danger>1 then G.crown(m,danger) end
 end
@@ -963,6 +972,8 @@ function G.hurt(t,amount,source,o)
     if o.link then tx,ty=links[o.link*3],links[o.link*3+1] tz=World.z(tx,ty) spot.x,spot.y,spot.z,spot.def=tx,ty,tz,t.def end
   end
   if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
+  -- No blow from the ground reaches a hero in the air. A shot, a mark in the sky and a creature in the sky do.
+  if isHero and hero.wings and source and source~=hero and G.aloft(hero) and not (o.sky or source.sky) then return 0 end
   -- Only the hero can strike a beast that kneels. It has no guard, so the blow is hard.
   if t.yield or t.meek then
     if t.yield and source~=hero then return 0 end
@@ -997,6 +1008,8 @@ function G.hurt(t,amount,source,o)
   end
   amount=max(o.pure and .2 or 1,amount)
   t.hp=t.hp-amount
+  -- A hero in the air does not die there. His steed brings him down.
+  if isHero and hero.wings and hero.hp<1 then hero.hp=1 end
   -- A beast that the hero can tame kneels instead of a fight to the end.
   local kneels=c and c.tame and t.hp<t.max*.4 and G.yields(t,source)
   -- The recoil moves the picture only. Keep collision and aim on the same tile. A wound that bleeds does not move the body.
@@ -1048,6 +1061,11 @@ function G.hurt(t,amount,source,o)
 end
 function G.die(source)
   G.cry('fall')
+  if hero.wings then
+    local a,b=World.shore(hero.x,hero.y)
+    hero.x,hero.y=a or hero.x,b or hero.y
+    G.grounded(hero)
+  end
   -- The mount stays on the map beside the body.
   G.getOff('death')
   -- Nobody can search the deep water, so the sea carries the remains to the closest shore.
@@ -1092,8 +1110,15 @@ end
 function G.weapon() return hero.gear.weapon or {id='fists'} end
 X.items.fists=X.items.fists or {id='fists',name='Fists',icon='i_leash',kind='none',value=0,weight=0,lo=3,hi=6,time=.8,reach=1.4,skill='hafted'}
 function G.reach() local d=X.items[G.weapon().id] return d.reach end
--- Tell if a creature flies so high that no blade reaches it. Arrows, bolts and spells do.
-function G.aloft(m) return m~=hero and (m.air or 0)>20 end
+-- Tell if a body flies so high that no blade reaches it. Arrows, bolts and spells do.
+function G.aloft(m) return (m.air or 0)>20 end
+-- The number of the house around the hero. Its roof opens. A hero in the air is above all roofs.
+function G.inside() return hero.wings and 0 or World.build[World.at(hero.x,hero.y)] end
+-- Nothing on the ground hides a body in the air, and nothing hides the ground from it.
+function G.sees(a,b) return G.aloft(a) or G.aloft(b) or World.sight(a.x,a.y,b.x,b.y) end
+-- Tell if the creature m can do something against a hero in the air: a shooter, a caster of bolts, a creature that flies up to him
+-- with sky=true, and one with the field skyward in its row. No other creature hears him.
+function G.reaches(m) local s=m.def.shot return not G.aloft(hero) or m.sky or m.def.skyward or s and s~='web_shot' or false end
 local function threat(m) return not (m.under or m.yield or m.meek) and (hostile(m,hero) or m.angry==hero or (m.side=='foe' or m.side=='hunter') and not m.pet) end
 Crowd.rules(G,hostile,threat)
 -- Choose the foe that fits the facing and the distance best. The range is the distance to the middle of a small creature.
@@ -1109,7 +1134,7 @@ function G.aim(range,any)
         local dot=d>.01 and (dx*hero.fx+dy*hero.fy)/d or 1
         d=d-(m.wide or 0)
         local score=d-dot*1.6-(m==G.target and .8 or 0)+(threat(m) and 0 or 3)
-        if score<best and (d<2.4 or World.sight(hero.x,hero.y,x,y)) then best,t=score,m end
+        if score<best and (d<2.4 or G.aloft(hero) or G.aloft(m) or World.sight(hero.x,hero.y,x,y)) then best,t=score,m end
       end
     end
   end
@@ -1156,6 +1181,7 @@ local function strike()
     local v=d.flight or 15
     G.shots[#G.shots+1]={x=hero.x+dx/l*.5,y=hero.y+dy/l*.5,z=hero.z+18,dx=dx/l,dy=dy/l,speed=v,life=d.reach/v+.15,friend=true,source=hero,roll=roll,sprite=gun.sprite,keep=.35,target=t,link=link,through=d.through,stun=gun~=bow and d.stun or nil,hot=hot}
     G.tell('shoot',G.shots[#G.shots],d)
+    if t and G.aloft(t) or G.aloft(hero) then G.skyShot(G.shots[#G.shots],hero,t) end
     if gun.fn then gun.fn(G,hero,dx/l,dy/l) end
     G.sound(gun.sound) return
   end
@@ -1210,6 +1236,8 @@ function G.attack()
   if hero.shade or hero.casting or hero.boat then return end
   if hero.cool>0 or hero.rollX or (hero.stun or 0)>0 then want('attack') return end
   local d=X.items[G.weapon().id]
+  -- No blade reaches the ground from the air, so the steed strikes.
+  if hero.wings and not d.ranged then G.skyAttack(hero) return end
   -- A rider starts his swing before he is there. The mount keeps its way.
   local ahead=hero.mount and not d.ranged and min(3,(hero.pace or 0)*.3) or 0
   G.target=G.aim(d.reach+ahead+(d.ranged and 0 or .7),true) or G.target
@@ -1274,6 +1302,9 @@ function G.cast(id)
   elseif s.aim=='bind' then
     if G.count('waystone')==0 then G.say('You need a waystone.','ff6a7a') G.sound('deny') return end
     if hero.y>=LAND then G.say('The stone stays silent below ground.','ff6a7a') return end
+    if hero.wings then G.say('A waystone holds a place on the ground. Land first.','ff6a7a') G.sound('deny') return end
+  elseif hero.wings and (s.id=='wisp' or s.id=='thorns') then
+    G.say(s.id=='wisp' and 'A wisp does not climb so high. Land first.' or 'Thorns do not grow in the air. Land first.','ff6a7a') G.sound('deny') return
   end
   hero.sneak,hero.gather,hero.want,hero.lunge=nil,nil,nil,0
   local time=.2+s.circle*.14
@@ -1284,6 +1315,23 @@ end
 -- The light of each bolt of magic: its colour, and its radius in pixels.
 local glints={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
 G.glints=glints
+-- A shot from the body a to the body b, one of which is in the air. It flies above walls, trees and hills. s.alt is its height above
+-- the sea, and s.climb is its way up in pixels for one tile. A foe aims at the place that the flyer reaches, so a turn makes him miss.
+function G.skyShot(s,a,b)
+  s.sky,s.alt,s.climb=true,World.z(a.x,a.y)+(a.air or 0),0
+  if not b then return s end
+  local x,y=b.x,b.y
+  if not s.friend then
+    s.speed=max(s.speed,15)
+    local t=min(1.1,dist(a,b)/s.speed)
+    x,y=x+(b.vx or 0)*t,y+(b.vy or 0)*t
+    s.life=min(s.life,1.5)
+  end
+  local dx,dy=x-s.x,y-s.y
+  local l=max(.5,sqrt(dx*dx+dy*dy))
+  s.dx,s.dy,s.climb=dx/l,dy/l,(World.z(b.x,b.y)+(b.air or 0)-s.alt)/l
+  return s
+end
 local function bolt(source,s,target,friend,dmg,o)
   local x,y,_,link=touch(target,source.x,source.y)
   if source==hero then x,y,_,link=before(target,9) end
@@ -1292,8 +1340,11 @@ local function bolt(source,s,target,friend,dmg,o)
   local near=.4+(source.wide or 0)*.8
   local shot={x=source.x+dx/l*near,y=source.y+dy/l*near,z=(source.z or 0)+16+(source.lift or 0)*.6,dx=dx/l,dy=dy/l,speed=friend and 11 or 7.5,life=friend and 1.2 or 1.6,friend=friend,source=source,dmg=dmg,o=o,sprite=s,target=friend and target or nil,link=link,light=glints[s]}
   G.shots[#G.shots+1]=shot
+  if G.aloft(source) or G.aloft(target) then G.skyShot(shot,source,target) end
   return shot
 end
+-- Tell if a spell around the hero reaches the creature m. The frost of a hero in the air does not come down to the ground.
+local function reaches(id,m) return id~='rime' or not G.aloft(hero) or G.aloft(m) end
 function G.release(s)
   local fail=rnd()>G.spellChance(s)
   hero.mana=hero.mana-(fail and s.mana/2 or s.mana)
@@ -1315,6 +1366,7 @@ function G.release(s)
   elseif id=='ward' then hero.wardT,hero.wardHP,hero.wardMax=60,22*power,22*power G.sound('spell')
   elseif id=='swift' then hero.swift=40 G.sound('spell')
   elseif id=='cure' then hero.poison=nil G.sound('heal') G.say('The poison leaves you.')
+  elseif id=='blink' and hero.wings then G.skyBlink(hero)
   elseif id=='blink' then
     G.burst(hero.x,hero.y,hero.z+12,14,200,150,255,2)
     for k=24,2,-1 do
@@ -1332,7 +1384,7 @@ function G.release(s)
     local n,range=0,id=='storm' and 7 or 4
     for _,m in ipairs(G.mobs) do
       local x,y=touch(m,hero.x,hero.y)
-      if n<(id=='storm' and 5 or 12) and not m.dead and not m.pet and not m.npc and (threat(m)) and sqrt((x-hero.x)^2+(y-hero.y)^2)<=range+(m.wide or 0) then
+      if n<(id=='storm' and 5 or 12) and not m.dead and not m.pet and not m.npc and (threat(m)) and sqrt((x-hero.x)^2+(y-hero.y)^2)<=range+(m.wide or 0) and reaches(id,m) then
         n=n+1
         if id=='thorns' then m.root,m.bind=5,1 G.burst(x,y,m.z+4,10,110,200,90,1.2,{up=26}) G.hurt(m,6*power,hero,{magic=true})
         else
@@ -1461,6 +1513,7 @@ function G.updateHero(dt,ix,iy)
     local k=h.rollT and 11*(1.35-.7*(1-max(0,h.roll)/h.rollT)) or 0
     World.move(h,h.rollX*k*dt,h.rollY*k*dt,.26,h.boat)
     if h.roll<=0 then h.rollX,h.rollT=nil,nil end
+  elseif ride and h.wings then G.flyStep(h,ride,moving and wx or 0,moving and wy or 0,dt)
   elseif ride then G.rideStep(h,ride,moving and wx or 0,moving and wy or 0,speed,dt)
   elseif moving and h.root>0 then
     -- Something holds the feet. The hero can turn, and a roll breaks free.
@@ -1764,7 +1817,7 @@ local function feat(m,t,d)
     local r=m.edge+min(2.2,m.arm)+.4
     time=max(.85,.3+r/4.7)
     G.kit.zone(m.x,m.y,r,time,dmg*1.2,m,kind,zoneOption[kind]) G.act(m,'sweep',time+.35,time)
-  elseif not World.sight(m.x,m.y,t.x,t.y) then return false
+  elseif not G.sees(m,t) then return false
   elseif m.feat=='wave' then
     if g>5 then return false end
     for k=1,4 do G.kit.zone(m.x+dx*(m.edge+k*1.45-.4),m.y+dy*(m.edge+k*1.45-.4),.7+k*.14,.7+k*.12,dmg*1.1,m,kind,zoneOption[kind]) end
@@ -1795,7 +1848,9 @@ local function volley(m,dt)
   if m.volley>.3 and t and not t.dead then face(m,t.x,t.y) end
   if m.volley>0 then return end
   m.volley=nil
-  ahead.x,ahead.y=m.x+m.fx,m.y+m.fy
+  ahead.x,ahead.y,ahead.air=m.x+m.fx,m.y+m.fy,nil
+  local up=t and G.aloft(t) and dist(m,t)
+  if up then ahead.x,ahead.y,ahead.air=t.x,t.y,t.air end
   for k=-2,2 do
     local s=bolt(m,c.shot,ahead,false,(c.lo+c.hi)*.4,{magic=c.shot~='arrow',fire=c.fire,cold=c.cold or c.shot=='bolt_frost' and 3 or nil,poison=c.poison or c.shot=='bolt_venom' and 2 or nil,web=c.shot=='web_shot'})
     local a=atan2(s.dy,s.dx)+k*.2
@@ -1855,9 +1910,10 @@ end
 local function far(m,q) local x,y=touch(q,m.x,m.y) return sqrt((x-m.x)^2+(y-m.y)^2) end
 local function choose(m)
   local best,t=1e9
-  if hostile(m,hero) then
+  local reach=G.reaches(m)
+  if reach and hostile(m,hero) then
     local d=dist(m,hero)
-    if d<=detect(m) and (m.target==hero or World.sight(m.x,m.y,hero.x,hero.y)) then
+    if d<=detect(m) and (m.target==hero or G.sees(m,hero)) then
       best,t=d-(m.target==hero and 1 or 0),hero
     elseif m.target==hero and not hero.sneak and (m.hunt or 0)>G.time then best,t=d,hero end
   end
@@ -1865,7 +1921,7 @@ local function choose(m)
   if m.pet or m.follow or m.escort then r=7 end
   if r>0 then best,t=Crowd.nearest(m,r,best,t) end
   if (m.pet or m.follow) and not m.stay and G.target and not (G.target.dead or G.target.yield) and hero.lastHit and G.time-hero.lastHit<6 and far(m,G.target)<9 then t=G.target end
-  if m.angry and not m.angry.dead and dist(m,m.angry)<12 and not (m.angry==hero and hero.shade) then t=m.angry end
+  if m.angry and not m.angry.dead and dist(m,m.angry)<12 and not (m.angry==hero and (hero.shade or not reach)) then t=m.angry end
   return t
 end
 -- A great foe that cannot reach the hero does not stand still below his arrows. After 5 seconds without a step or a blow
@@ -1945,7 +2001,7 @@ function G.updateMob(m,dt)
   if m.jump then jump(m,dt) return end
   -- A creature in the leap of a deed is above the others. It does not push them, and a stun waits for its landing.
   local leap=m.deed and m.deed.from and not m.deed.done
-  if m.r>=.5 and not leap then rescue(m,dt) shove(m,dt) end
+  if m.r>=.5 and not leap and not m.sky then rescue(m,dt) shove(m,dt) end
   if m.yield and G.kneel(m,dt) then return end
   -- A stun breaks off a blow and a deed.
   if m.stun>0 and not leap then
@@ -1971,7 +2027,14 @@ function G.updateMob(m,dt)
   if m.side=='ally' and #G.zones>0 and G.heed(m,dt) then return end
   if m.homeT and goHome(m,dt) then return end
   -- A creature with a behaviour of its own returns true when this frame needs nothing more.
-  if c.update and c.update(m,dt) then return end
+  if c.update then
+    -- A creature on the ground does not see a hero in the air. The rules of the packs already leave a shade alone, so he is one here.
+    local blind=not hero.shade and not m.pet and not m.npc and G.aloft(hero) and not G.reaches(m)
+    if blind then hero.shade=true end
+    local done=c.update(m,dt)
+    if blind then hero.shade=nil end
+    if done then return end
+  end
   -- Finish a swing that has started.
   if m.wind then
     m.wind=m.wind-dt
@@ -1991,7 +2054,7 @@ function G.updateMob(m,dt)
   m.after=max(0,(m.after or 0)-dt)
   -- On the way around a gorge the creature can be far from the hero. The hunt goes on until the hero sneaks away.
   if m.hunt and not m.target then
-    if m.hunt>G.time and not hero.sneak and hostile(m,hero) then m.target=hero else m.hunt=nil end
+    if m.hunt>G.time and not hero.sneak and hostile(m,hero) and G.reaches(m) then m.target=hero else m.hunt=nil end
   end
   m.think=m.think-dt
   if m.think<=0 then
@@ -2028,9 +2091,9 @@ function G.updateMob(m,dt)
     -- A creature bites the closest link of a wyrm. The mark of a deed lies at its place.
     local tx,ty=touch(t,m.x,m.y)
     if m.pet and m.stay and gap(m,t)>m.arm+.14 then t=nil
-    elseif m.feat and m.cool<=0 and G.time>=m.featT and feat(m,t,d) then
+    elseif m.feat and m.cool<=0 and G.time>=m.featT and (m.feat=='volley' or not G.aloft(t)) and feat(m,t,d) then
     elseif m.cool<=0 and G.wantDeed(m,t,d,dt) then
-    elseif gap(m,t)<=m.arm and (c.reach<3 and m.wide==0 or World.sight(m.x,m.y,tx,ty)) then
+    elseif gap(m,t)<=m.arm and (c.reach<3 and m.wide==0 or G.aloft(m) or G.aloft(t) or World.sight(m.x,m.y,tx,ty)) then
       if m.cool<=0 then face(m,tx,ty) m.wind=c.time*motion.wind if chance()<.3 then G.voice(m,'blow',.75) end
       elseif c.reach>4 and d<3 then walk(m,m.x-tx,m.y-ty,c.speed*.8,dt)
       else face(m,tx,ty) end
@@ -2058,7 +2121,8 @@ function G.updateMob(m,dt)
       if (t.links and far(m,t) or d)>c.sight+8 and not m.pet then m.target=nil end
     end
   elseif not busy then
-    local f=(m.pet and not m.stay or m.follow or m.escort) and hero
+    -- Nobody on the ground follows a flyer. His pets come when he lands.
+    local f=(m.pet and not m.stay or m.follow or m.escort) and not hero.wings and hero
     if f then
       local d=dist(m,f)
       if d>16 then local x,y=G.place(f.x+1,f.y+1,m.r) m.x,m.y=x,y m.z=World.z(x,y)
@@ -2073,7 +2137,7 @@ function G.updateMob(m,dt)
       walk(m,a,b,c.speed*.7,dt)
     else
       m.ai=m.ai-dt
-      if c.side=='prey' and not hero.sneak and not hero.shade and (c.id=='deer' or c.id=='stag' or c.id=='rabbit') and not (hero.mount and X.mounts[hero.mount].gentle) and dist(m,hero)<4 then m.wx,m.wy,m.ai=m.x+(m.x-hero.x)*2,m.y+(m.y-hero.y)*2,1.2 m.run=true end
+      if c.side=='prey' and not hero.sneak and not hero.shade and (c.id=='deer' or c.id=='stag' or c.id=='rabbit') and not (hero.mount and X.mounts[hero.mount].gentle) and dist(m,hero)<4 and not G.aloft(hero) then m.wx,m.wy,m.ai=m.x+(m.x-hero.x)*2,m.y+(m.y-hero.y)*2,1.2 m.run=true end
       if m.ai<=0 then
         m.ai=m.npc and 1.5+rnd()*4 or 8 m.run=nil
         local roam=m.npc and (m.npc.roam or 0) or 5
@@ -2112,6 +2176,9 @@ local function goal(s)
   end
   return l[i*3],l[i*3+1]
 end
+-- Tell if a shot has the height of a body. A shot passes below a flyer, and the shot of a flyer passes above the ground.
+local function level(s,m) return m==s.target or abs((m.air or 0)-(s.up or 0))<34 end
+G.meets=level
 function G.updateShots(dt)
   for i=#G.shots,1,-1 do
     local s=G.shots[i]
@@ -2124,18 +2191,25 @@ function G.updateShots(dt)
       local l=sqrt(dx*dx+dy*dy)
       if l>.2 then s.dx,s.dy=dx/l,dy/l end
       -- The picture of the shot rises to a target in the air and arrives with it.
-      s.up=(s.up or 0)+((s.target.air or 0)-(s.up or 0))*min(1,s.speed*dt/max(.1,l))
+      if s.sky then s.climb=(World.z(s.target.x,s.target.y)+(s.target.air or 0)-s.alt)/max(.3,l)
+      else s.up=(s.up or 0)+((s.target.air or 0)-(s.up or 0))*min(1,s.speed*dt/max(.1,l)) end
     end
     s.x,s.y=s.x+s.dx*s.speed*dt,s.y+s.dy*s.speed*dt
     local gone=s.life<=0
+    if s.sky then
+      s.alt=s.alt+s.climb*s.speed*dt
+      s.up=s.alt-World.z(s.x,s.y)
+      s.z=s.alt+16
+      if s.up<-8 then gone=true end
+    end
     local i2=World.at(s.x,s.y)
     local th=World.thing[i2]
-    if th>0 and World.solid[th]==1 and World.low[th]==0 and (D.things[th].wall or D.things[th].tall) then gone=true end
+    if not s.sky and th>0 and World.solid[th]==1 and World.low[th]==0 and (D.things[th].wall or D.things[th].tall) then gone=true end
     -- Fire burns the webs on its way.
     local hot=s.hot or s.o and s.o.fire
-    if hot and th>0 and D.things[th].web then G.tell('fire',s.x,s.y,.5,s.source) end
+    if hot and th>0 and D.things[th].web and (s.up or 0)<20 then G.tell('fire',s.x,s.y,.5,s.source) end
     local hit,link
-    if not s.friend and hostile(s.source,hero) and (hero.x-s.x)^2+(hero.y-s.y)^2<.29 and (hero.roll or 0)<=0 then hit=hero end
+    if not s.friend and hostile(s.source,hero) and (hero.x-s.x)^2+(hero.y-s.y)^2<.29 and (hero.roll or 0)<=0 and level(s,hero) then hit=hero end
     if not hit then hit,link=Crowd.hit(s) end
     if hit==hero and G.stops(s) then hit,gone=nil,true end
     if hit then
@@ -2146,7 +2220,7 @@ function G.updateShots(dt)
       local dmg,o=s.dmg,s.o
       if s.roll then dmg,o=s.roll(hit) end
       local copy={} for k,v in pairs(o or {}) do copy[k]=v end
-      copy.arrow=s.sprite=='arrow' or nil
+      copy.arrow,copy.sky=s.sprite=='arrow' or nil,s.sky
       copy.link=hit~=hero and link or nil
       if s.source==hero then hero.lastHit=G.time end
       G.hurt(hit,dmg,s.source,copy)
@@ -2156,7 +2230,7 @@ function G.updateShots(dt)
       -- A creature may carry an arrow that struck it.
       if s.source==hero and s.sprite=='arrow' and hit~=hero and rnd()<.5 then hit.arrows=(hit.arrows or 0)+1 end
       if s.burst then for _,m in ipairs(G.mobs) do local x,y,_,i=touch(m,s.x,s.y) if m~=hit and not m.dead and threat(m) and (x-s.x)^2+(y-s.y)^2<(s.burst+(m.wide or 0))^2 then G.hurt(m,dmg*.6,s.source,{magic=true,fire=3,link=i}) end end G.burst(s.x,s.y,s.z-6,24,255,150,60,3.4) G.sound('boom') end
-    elseif gone and s.sprite=='arrow' and s.friend and rnd()<.6 then G.bodies[#G.bodies+1]={body=true,x=s.x-s.dx*.5,y=s.y-s.dy*.5,z=World.z(s.x,s.y),icon='i_arrows',t=60,name='Arrow',items={G.item('arrow')},tall=-10,lift=0,small=true} end
+    elseif gone and s.sprite=='arrow' and s.friend and rnd()<.6 and not (s.sky and not World.free(s.x-s.dx*.5,s.y-s.dy*.5)) then G.bodies[#G.bodies+1]={body=true,x=s.x-s.dx*.5,y=s.y-s.dy*.5,z=World.z(s.x,s.y),icon='i_arrows',t=60,name='Arrow',items={G.item('arrow')},tall=-10,lift=0,small=true} end
     if s.light and rnd()<dt*40 then G.burst(s.x,s.y,s.z,1,s.light[1],s.light[2],s.light[3],.3,{up=6,life=.3,fall=10}) end
     if gone then table.remove(G.shots,i) G.tell('shot',s,hit) if hot then G.tell('fire',s.x,s.y,s.burst or .8,s.source) end end
   end
@@ -2207,6 +2281,7 @@ end
 G.raiders={}               -- The packs add the raiders of their towns here.
 function G.raid(force)
   -- Raiders attack the town where the hero stands.
+  if hero.wings then return false end
   local r=World.region[World.at(hero.x,hero.y)]
   if r<=100 or r>200 then return false end
   local t=P.towns[r-100]
@@ -2243,7 +2318,7 @@ local function events(dt)
   if G.nightT<=0 then
     G.nightT=22+rnd()*20
     local r=World.region[World.at(hero.x,hero.y)]
-    if G.night() and hero.y<LAND and r<100 and r>0 and not P.regions[r].calm and not hero.shade and #G.mobs<34 then
+    if G.night() and hero.y<LAND and r<100 and r>0 and not P.regions[r].calm and not hero.shade and not hero.wings and #G.mobs<34 then
       local a=rnd()*2*pi local x,y=hero.x+cos(a)*15,hero.y+sin(a)*15
       if World.clear(x,y,.4) then for _=1,rnd(1,2) do G.wild(G.spawn(pick(P.regions[r].danger>2 and {'wraith','skeleton','drowned','skeleton_archer'} or {'skeleton','wolf','bat','drowned'}),x+rnd()-.5,y+rnd()-.5,{alert=10})) end end
     end
@@ -2252,7 +2327,7 @@ local function events(dt)
   if G.chatT<=0 then
     G.chatT=4+rnd()*6
     local list={}
-    local here=World.build[World.at(hero.x,hero.y)]
+    local here=hero.wings and 0 or World.build[World.at(hero.x,hero.y)]
     for _,m in ipairs(G.mobs) do
       -- The field talk names other lines than those of the role.
       if m.npc and X.talk[m.talk or m.npc.role] and dist(m,hero)<10 and (m.wordsT or 0)<=0
@@ -2292,7 +2367,7 @@ local function watch()
       local d=gap(hero,m)
       local fights=m.target==hero or m==G.target or m.tagged and G.time-m.tagged<12
       -- The bar stays until the hero is well away.
-      if d<best and (fights or d<(m==G.boss and 11 or 7) and World.sight(m.x,m.y,hero.x,hero.y)) then best,t=d-(m==G.boss and 2 or 0),m end
+      if d<best and (fights or not hero.wings and d<(m==G.boss and 11 or 7) and World.sight(m.x,m.y,hero.x,hero.y)) then best,t=d-(m==G.boss and 2 or 0),m end
     end
   end
   if t and t.boss and not hero.bosses[t.mob] then hero.bosses[t.mob]={n=0,back=0} end

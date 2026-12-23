@@ -698,7 +698,7 @@ function P.game(G,kit)
     end
   end
   local travel,ride,cast=G.travel,G.ride,G.cast
-  function G.travel(x,y,quiet) if #S.list>0 then S.depart() end return travel(x,y,quiet) end
+  function G.travel(...) if #S.list>0 then S.depart() end return travel(...) end
   function G.ride(m)
     if G.hero.ship and not G.hero.mount then G.say('A deck has no room for a rider.',bad) G.sound('deny') return end
     return ride(m)

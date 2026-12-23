@@ -19,10 +19,10 @@ return function(kit)
   local function wait(seconds,fn) for _=1,floor(seconds/step+.5) do G.update(step,0,0) if fn and fn() then return true end end end
   new() strong() h.stat.grace=0
 
-  -- A creature that hunts or that is large needs deeds. A small animal can live without them.
+  -- A creature that hunts or that is large needs deeds. A small animal and an engine without life can stand without them.
   local fighters={}
   for id,c in pairs(X.creatures) do
-    check('deeds of '..id,type(c.deeds)=='table' and #c.deeds>0 or c.deeds==nil and (c.peace or (c.size or 2)<3 and c.side~='foe' and c.side~='hunter'))
+    check('deeds of '..id,type(c.deeds)=='table' and #c.deeds>0 or c.deeds==nil and (c.peace or c.lifeless or (c.size or 2)<3 and c.side~='foe' and c.side~='hunter'))
     if c.deeds then fighters[id]=c end
   end
   -- The glow around the hero gives way to a mark near him, but not to one that is far away or old.

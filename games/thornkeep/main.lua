@@ -261,10 +261,18 @@ local function follow(dt)
   -- A pack can look up from the hero: G.lookUp is the height in pixels.
   local h=G.eye or G.hero
   local wantX,wantY=(h.x-h.y)*16,(h.x+h.y)*8-h.z-14-(G.eye and 0 or G.lookUp or 0)
+  -- In a flight, the camera looks at the middle between the flyer and the ground below him. The ground is smooth there, so a hill does not shake it.
+  local W=h.wings
+  if W then wantY=(h.x+h.y)*8-(W.gz+W.alt)/2-14 end
   if dt>0 then Lean.update(dt,h,G.boss,G.target,R.w,R.h) R.thin(G.hero,G.mobs,dt) end
   -- A rider is fast, so the camera looks ahead of him. He sees about a third more of his way.
   local far,high=0,0
-  if h.mount and (h.pace or 0)>2 then far,high=max(-60,min(60,(h.vx-h.vy)*4.8)),max(-38,min(38,(h.vx+h.vy)*2.6)) end
+  if h.mount and (h.pace or 0)>2 then
+    local side,low=60,38
+    -- The rider in the air is close to the upper edge, so the camera looks only a little below him.
+    if W then side=R.w*.16 low=max(10,R.h/2-94+(96-min(96,h.air or 0))*.5) end
+    far,high=max(-side,min(side,(h.vx-h.vy)*4.8)),max(-(W and 52 or 38),min(low,(h.vx+h.vy)*2.6))
+  end
   if G.jump or not cam.x then
     cam.x,cam.y,cam.lagX,cam.lagY,cam.aheadX,cam.aheadY=wantX,wantY,0,0,0,0
     G.jump=nil
@@ -324,17 +332,18 @@ local function buildScene()
   local shake=G.shake*G.shake*3
   scene.camx,scene.camy=cam.x-cam.lagX+cam.aheadX+sin(G.time*43)*shake+Lean.x,cam.y-cam.lagY+cam.aheadY+sin(G.time*32)*shake+Lean.y
   local here=World.at(h.x,h.y)
-  scene.inside=World.build[here]
+  -- A hero in the air is above the roofs, and no house opens below him.
+  scene.inside=G.inside()
   if h.shade then h.alpha=130 elseif h.sneak then h.alpha=150 else h.alpha=nil end
   -- air is the height of a flight in pixels, and hop is the height of a jump.
   h.lift=(h.boat and 3 or 0)+(h.air or 0)+(h.hop or 0)
-  h.shadow=h.boat and nil or h.mount and 3 or 2
+  h.shadow=not (h.boat or h.wings and (h.air or 0)>0) and (h.mount and 3 or 2) or nil
   if h.boat then local b=temp() b.x,b.y,b.z,b.sprite,b.shadow=h.x-.01,h.y-.01,h.z+sin(G.time*2),ids[h.hull] or ids.boat,4 push(b) end
   figure(h,H.look(h),G.time)
   -- The sound of a step follows the feet.
-  if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and (X.mounts[h.mount].step or 'hoof') or 'step') elseif h.figure.wing then G.sound('wing_large') end
+  if h.figure.beat and not h.boat and not h.shade then G.sound(h.mount and (X.mounts[h.mount].step or 'hoof') or 'step') elseif h.figure.wing then if h.wings then G.wingbeat(h) else G.sound('wing_large') end end
   push(h)
-  scene.hero=(not h.boat and scene.inside==0) and h or nil
+  scene.hero=(not h.boat and not h.wings and scene.inside==0) and h or nil
   scene.sheet=nil
   if h.bind and not h.shade then bound(h) end
   local target,focus=G.target,G.focus
@@ -431,9 +440,10 @@ local function buildScene()
   scene.lampPower=max(0,min(.95,(.94-day)*1.6))
   local own=G.glow(h,(h.lamp or 0)>0 and lantern or h.y>=LAND and deepglow or glow)
   if scene.lampPower>0 then
-    lamp(h.x,h.y,h.z+8,own)
+    -- A flyer has the light of his lamp around him, and more/wings/show.lua adds one on the ground below him.
+    lamp(h.x,h.y,h.z+8+(h.wings and h.air or 0),own)
     local blade=not h.shade and not h.boat and H.look(h).light
-    if blade then lamp(h.x+h.fx*.7,h.y+h.fy*.7,h.z+6,blade) end
+    if blade then lamp(h.x+h.fx*.7,h.y+h.fy*.7,h.z+6+(h.wings and h.air or 0),blade) end
   end
   for i=lampCount+1,#scene.lights do scene.lights[i]=nil end
   scene.particles=G.particles
@@ -586,7 +596,7 @@ local function press(b)
   elseif b=='y' then M.quick()
   elseif b=='l1' then M.nextSpell() G.sound('move')
   elseif b=='r1' then M.nextQuick() G.sound('move')
-  elseif b=='l2' then if h.mount or h.shade or h.boat then G.sound('deny') else h.sneak=not h.sneak or nil G.sound('move') end
+  elseif b=='l2' then if G.footButton(h) then elseif h.mount or h.shade or h.boat then G.sound('deny') else h.sneak=not h.sneak or nil G.sound('move') end
   elseif b=='r2' then G.ride()
   elseif b=='start' then U.open('menu')
   elseif b=='back' then U.open('map') end
@@ -855,8 +865,10 @@ function love.update(dt)
     A.updateMusic(dt,G,not w and G.quiet<4 and foe~=nil)
     -- A roof makes the rain and the wind quiet.
     local h,sky=G.hero,G.weather
-    local near=h.y>=LAND and 0 or (w or World.build[World.at(h.x,h.y)]>0) and .4 or 1
-    A.updateAir(dt,sky.show=='rain' and near*min(.42,sky.power*.17) or 0,near*max(0,sky.wind-.5)*.13)
+    local near=h.y>=LAND and 0 or (w or G.inside()>0) and .4 or 1
+    -- The air sings around a flyer, and louder at a higher speed.
+    local rush=h.wings and h.air and min(.2,.02+(h.pace or 0)*.0085) or 0
+    A.updateAir(dt,sky.show=='rain' and near*min(.42,sky.power*.17) or 0,near*max(max(0,sky.wind-.5)*.13,rush))
     A.updateCave(dt,h.y<LAND and 0 or w and .5 or 1,damp)
   else A.updateMusic(dt,nil,false) A.updateAir(dt,0,0) A.updateCave(dt,0) end
 end

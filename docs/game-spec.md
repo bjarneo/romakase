@@ -67,8 +67,8 @@ Move with the arrows, the D-pad or the left stick.
 | Use the quick item | C | Y |
 | Next spell | A | L1 |
 | Next quick item | D | R1 |
-| Sneak | Q | L2 |
-| Call your steed, or get off it | E | R2 |
+| Sneak, or get off a steed that flies | Q | L2 |
+| Call your steed, or get off it. A steed that flies takes off or lands | E | R2 |
 | Menu | P | Start |
 | Map | Tab | Back |
 
@@ -130,6 +130,17 @@ A beast that can carry you is a steed. It needs no place and it does not fight. 
 A gallop lasts about one second and costs stamina. The first blow after a run hurts half as much again. A hard blow throws you from the saddle.
 A steed that loses all its health rests for one day, which is 16 minutes of play. A stable sells the horse and the cloths for the saddle.
 The Book of Deeds is a tab of the menu. It shows each mount as a dark shape with a hint, until you own it.
+
+A gryphon flies. Hild Skarrow keeps the roost at the east gate of Rowanmere. Fly her trial through twelve rings in 50 seconds, and she sells you a gryphon for 2500 gold. A time below 22 seconds wins her ring.
+She also flies you to the door of each cave that you found. The price is 60 to 240 gold.
+In the air, the arrows give the direction, B gives a burst for stamina, and without a direction the gryphon glides on. R2 lands, and a second press breaks the landing off.
+The ring on the ground is green when you can land there. A small ring shows the place of the touch. A red ring with a cross means that you cannot land there.
+The sky of a land opens with its arch. At a closed border the gryphon turns back. The Blight opens after the fall of the Hollow King.
+A bow and spells work from the saddle. Without a bow, A starts a dive with the claws. No blow from the ground reaches you, but archers, mages, ballistas, harpies and gargoyles do. Turn away from them when they aim.
+In a storm, leave the ring before the lightning strikes. Below 20 percent of your health, the gryphon sinks to the closest free ground.
+Eight high nests stand on rocks that only a flyer reaches. The page `The Sky` in the Book of Deeds lists them.
+A wild gryphon attacks only a visitor who comes close to its eggs. Bring a stolen egg back to its nest in Frostmark, and a White Gryphon is yours without a trial.
+A save in the air loads on the ground.
 The arrows go from picture to picture. At the left or right edge, they change the tab.
 
 Three scripts generate the art, the marks and the map. The art scripts need ImageMagick.
@@ -260,6 +271,26 @@ To run one part, add its name, as in `luajit scripts/test-thornkeep.lua giants`.
 
 `riding.lua` holds the steeds, the call, the saddle and the gallop. `taming.lua` holds the kneel and the places of the pets. The comment at the top of each file lists its functions.
 `book.lua` draws the Book of Deeds. A content pack adds a page or a row to the list `X.book`.
+
+The content pack `more/wings.lua` holds the flight. The comment at its top lists the parts in the folder `more/wings`, the functions and the moments.
+A mount flies when its row in `X.mounts` has the table `fly` and `air=true`:
+
+```lua
+{id='storm_drake',name='Storm Drake',speed=1.6,air=true,fly={speed=12,burst=18,glide=4,turn=3.3,cost=14,claws=1}}
+```
+
+- `speed`, `burst` and `glide` are tiles in one second. `turn` is in radians in one second, and `cost` is the stamina of a burst.
+- `strike(hero,wings)` in this table gives button A a blow of its own, such as a breath of fire.
+- The body needs the movements `takeoff` and `land`. It can have `dive` and `claw`.
+- `hero.wings` is the state of a flight, and `hero.air` is the height above the ground in pixels. Both are nil on the ground.
+- `G.aloft(body)` is true above 20 pixels. Then no blade, no charge and no mark on the ground reaches the body.
+- `G.mark(form,x,y,{sky=true})` makes a mark in the sky. It shows on top of trees and roofs, and it reaches only what flies.
+- `skyward=true` in the row of a creature says that it can fight a hero in the air.
+- `air.skies[region]=function(hero) return open,text end` closes the sky of a land. The text tells the reason.
+
+The scenes `flight` and `dragonflight` of the frame meter fly over the Elder Weald and over Cloudstair.
+A rider on a steed that flies can have 366 shapes. All other riders have at most 340.
+The test of the flight uses the same luck in each run. To play it with other luck, run `WINGS_SEED=7 luajit scripts/test-thornkeep.lua wings`.
 
 The blows that a creature shows first are its deeds. They stand in `data.lua`, one line for each deed.
 
