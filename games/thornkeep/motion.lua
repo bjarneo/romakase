@@ -229,8 +229,9 @@ function M.update(e,look,now,detail)
   local dt=a and now-a.now or 0
   if not a then a=fresh(e,now) e.figure=a
   elseif dt<0 or dt>.5 then
-    -- The figure was out of sight.
+    -- The figure was out of sight. Its last blow is over, so the fade of a new blow must not start from it.
     dt,a.x,a.y,a.v,a.t,a.heading=0,e.x,e.y,0,nil,facing(e)
+    a.live,a.wind,a.hit,a.follow,a.spell=false,0,0,0,0
   end
   -- A rider who leaves the saddle knows other movements, so a movement of the mount ends at once.
   if a.act and a.look~=look and a.look.acts[a.act]~=look.acts[a.act] then a.act,a.idle,a.k,a.still=nil,nil,0,0 end

@@ -63,5 +63,16 @@ return function(kit)
   -- A figure that comes into view in the middle of a movement shows it at once.
   e={x=300,y=300,fx=1,fy=0,def={time=1}} G.act(e,'roar',1.2,.7) e.pose=.8 a=motion.update(e,look,0) check('a movement that has begun',a.pose.act=='roar' and a.pose.k==1)
   e={x=300,y=300,fx=1,fy=0,def={time=1}} G.act(e,'roar',1.2,.7) a=motion.update(e,look,0) check('a movement that begins',a.pose.k==0)
+  -- A figure that comes back into the picture in the middle of a blow shows that blow, and a pose never leaves its range.
+  local inside,at=true,0
+  e={x=300,y=300,fx=1,fy=0,def={time=1}}
+  for turn=1,12 do
+    for i=0,2 do
+      e.wind=(turn%2==1 and .1 or .38)-i/60 a=motion.update(e,look,at+i/60)
+      for _,n in ipairs{'wind','hit','follow'} do inside=inside and a.pose[n]>=0 and a.pose[n]<=1 end
+    end
+    at=at+1.7
+  end
+  check('a figure comes back in the middle of a blow',inside)
   Models.trial=nil
 end

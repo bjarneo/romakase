@@ -13,7 +13,9 @@ function T.art(kit)
       kit.keep('i_'..name..(size>32 and '_big' or ''),(C.picture(part,q,size)))
     end
   end
-  for part,list in pairs(C.order) do for _,form in ipairs(list) do
+  -- The parts go by their names, so each run writes the same atlas.lua.
+  local parts={} for part in pairs(C.order) do parts[#parts+1]=part end table.sort(parts)
+  for _,part in ipairs(parts) do for _,form in ipairs(C.order[part]) do
     local name=older[form]
     if name~=false then both(name or form,part,{[C.option[part]]=form}) end
   end end
