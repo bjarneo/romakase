@@ -135,10 +135,13 @@ local function movement(a,e,look,dt)
     if a.pace>0 or a.t or a.air>0 or a.low>0 or e.body or e.target or e.wind or (e.flash or 0)>0 or e.gather or e.fishing or e.bandage or e.boat then a.idle,a.still=nil,0
     else
       a.still=a.still+dt
+      -- A young animal cannot stand still for long, so its plan gives the shortest and the longest wait in m.wait.
+      local wait=look.m.wait
       if a.idle and a.still>=a.idle[2] then a.idle,a.still=nil,0
-      elseif not a.idle and a.still>a.wait then
+      elseif not a.idle and a.still>(wait and min(a.wait,wait[2]) or a.wait) then
         a.mood=(a.mood+.618034)%1
-        a.idle,a.still,a.wait=look.idle[floor(a.mood*#look.idle)+1],0,6+8*(a.mood*7%1)
+        local v=a.mood*7%1
+        a.idle,a.still,a.wait=look.idle[floor(a.mood*#look.idle)+1],0,wait and wait[1]+(wait[2]-wait[1])*v or 6+8*v
       end
       if a.idle then n,t,len=look.acts[a.idle[1]],a.still,a.idle[2] end
     end
@@ -162,7 +165,7 @@ local function movement(a,e,look,dt)
   -- The feet of a wide stance need a moment to come into the step, and to leave it.
   a.stand=max(0,min(1,a.stand+(a.pace>0 and -9 or 9)*dt))
   if n and n==a.act and not again then
-    a.free=free
+    a.free,a.len=free,len
     -- A plan can tell a movement with an end from a pose that stays, because only the pose reaches 1.
     a.u,a.kept=t and min(.99,t/len) or 1,not t
     a.k=whole and 1 or max(0,min(1,a.k+dt/(t and RISE or held),t and (len-t)/SINK or 1))
@@ -455,7 +458,7 @@ function M.update(e,look,now,detail)
   p.hop=hop/7
   local moves=a.air>0 and a.air<1
   -- Only a pose that stays has its full progress and its full weight together.
-  local held,ends=a.act and a.u==1 and a.k==1,false
+  local held,ends,shot=a.act and a.u==1 and a.k==1,false,nil
   if a.act then
     -- The key has no room for all numbers at once, so a movement takes the places of numbers that it does not need.
     -- Its progress takes the place of the slow clock, and its weight takes the place of the fall.
@@ -487,6 +490,13 @@ function M.update(e,look,now,detail)
       time,fall=near(near(u,c)/c,63),near(a.k,3)*10
     else time,fall=near(a.u,63),near(a.k,30) moves=true end
     p.act,p.u,p.k=look.acts[a.act],time/63,fall/30
+    -- A long movement has too few steps in the key for the quick paws of a small animal, so its plan can give the pictures
+    -- of a movement in one second in m.rate.
+    local rate=look.m.rate
+    if rate and a.u<1 then
+      local n,k=floor(a.u*a.len*rate+.5),near(a.k,30)
+      p.u,p.k,shot=min(.99,n/(a.len*rate)),k/30,n*31+k
+    end
     run=17+(a.act-1)*5+run
     -- An odd angle tells that an animal is above the ground, where no paw steps.
     if hop>0 then crouch,p.low,p.turn=hop,0,0 if tread>0 and not hero then angle=angle+1 end end
@@ -533,6 +543,11 @@ function M.update(e,look,now,detail)
     a.key=(((((((((step*64+angle)*16+pace)*256+run)*64+time)*16+w)*16+h)*16+f)*32+fall)*8+crouch)*2+(p.cast>0 and 1 or 0)
     if changed or ends or a.air>0 and a.air<1 then a.drawn=a.drawn+1 a.key=-a.drawn end
   end
+  if shot then
+    if shot~=a.shot then a.drawn=a.drawn+1 end
+    a.key=-a.drawn
+  end
+  a.shot=shot
   -- e.which is the part of a body that acts, such as one of the heads. A change needs a new picture too.
   if a.which~=p.which or a.striker~=p.striker then a.drawn=a.drawn+1 a.key=-a.drawn end
   -- p.striker is the part that strikes, or 0 when the plan chooses. The state of the body was p.before at the start of the blow
