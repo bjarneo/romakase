@@ -23,6 +23,7 @@ varying highp vec4 B;
 varying highp vec4 C; // The place in the figure, the depth or the last matrix entry, and the number of the part.
 varying highp vec4 T; // The colour from 0 to 255 and the kind.
 varying highp vec4 W; // The side of a ship beside the figure: its way to the right and to the viewer, its distance and the height of its rail.
+varying highp vec4 D; // The second colour of a cloth and its weave.
 #ifdef VERTEX
 attribute highp vec4 ShapeA;
 attribute highp vec4 ShapeB;
@@ -38,7 +39,7 @@ vec4 position(mat4 m, vec4 v) {
   highp vec2 o=floor(ShapeO), w=ShapeO-o;
   highp float i=floor(w.x*64.0), side=i*0.09817477;
   W=vec4(-sin(side),cos(side),w.y*512.0,(w.x*64.0-i)*128.0);
-  A=a; B=b; C=vec4(0.0,0.0,0.0,c.x);
+  A=a; B=b; C=vec4(0.0,0.0,0.0,c.x); D=vec4(0.0);
   if (kind<0.5) {
     // The box of a limb lies along the limb, so that few pixels miss it.
     highp vec2 d=b.xy-a.xy;
@@ -64,12 +65,32 @@ vec4 position(mat4 m, vec4 v) {
   } else if (kind<4.5) {
     p=q.y>0.0 ? b.xy : q.x<0.0 ? a.xy : a.zw;
     C.z=q.y>0.0 ? c.y : q.x<0.0 ? b.z : b.w;
-  } else {
+  } else if (kind<5.5) {
     // A wave. A holds the place in units of the body, its size and the way of the waves. B holds the clock, the power and the place on the screen.
     highp vec2 e=a.zw*q;
     p=a.xy+e;
     A=vec4(dot(b.xy,e),dot(b.zw,e),c.yz);
     B=vec4(c.x,c.w,e);
+  } else {
+    // A panel of cloth. The upper left corner, the other ones follow the clock, and the depths in eighths of a pixel.
+    // See the function deep in rig.lua for the numbers.
+    highp vec2 z=floor(b.zw*32.0), w=(b.zw*32.0-z)*512.0;
+    highp vec3 k=vec3(a.xy,z.x/8.0-256.0), l=vec3(a.zw,w.x-256.0), m=vec3(b.xy,z.y/8.0-256.0), j=vec3(c.zw,w.y-256.0);
+    highp vec3 r=q.y<0.0 ? (q.x<0.0 ? k : l) : (q.x<0.0 ? j : m);
+    highp vec3 n=cross(m-k,j-l), s=l-k+m-j;
+    n/=max(0.001,length(n));
+    highp float wide=length(s);
+    s/=max(0.001,wide);
+    // The normal of the outer side has a positive z. The panel is round, and its folds turn the light by B.w.
+    highp float side=n.z<0.0 ? -1.0 : 1.0, id=floor(c.x), weave=(c.x-id)*131072.0, trim=c.y*131072.0;
+    // The width and the length are in pixels of a figure with the normal size.
+    highp float size=0.5/(1.0+floor(weave/16384.0));
+    weave=mod(weave,16384.0);
+    A=vec4(n*side+s*side*q.x*(mod(weave,2048.0)<512.0 ? 0.2 : 0.38),wide*size);
+    B=vec4(q*0.5+0.5,length(j-k+m-l)*size,side*dot(s,vec3(-0.46,-0.62,0.64)));
+    D=vec4(floor(trim/65536.0),mod(floor(trim/256.0),256.0),mod(trim,256.0),weave+(side<0.0 ? 16384.0 : 0.0));
+    C.zw=vec2(r.z,id);
+    p=r.xy;
   }
   C.xy=p;
   return m*vec4(p+o,0.0,1.0);
@@ -108,11 +129,16 @@ vec3 tone(vec3 c, float k) {
   if (k<5.5) return c*1.0283+vec3(22.95,20.79,15.21);
   return c*0.8832+vec3(79.05,75.64,62.31);
 }
+// A number by chance for a place. A sine gives other places on each graphics chip, so this function has none.
+highp float rnd(highp float x) { x=fract(x*0.1031); x*=x+33.33; return fract(x*(x+x)); }
 void effect() {
   float kind=floor(T.a/32.0+0.01);
-  bool glow=T.a-kind*32.0>8.0;
+  bool glow=mod(T.a,32.0)>15.5;
+  float fin=mod(T.a,4.0)+(mod(T.a,16.0)>7.5 ? 8.0 : 0.0); // The number of the finish. See R.finish in rig.lua.
   highp float z=C.z;
-  vec3 n=A.xyz;
+  vec3 n=A.xyz, dye=T.rgb;
+  highp float low=99.0; // How far the hem of a cloth is away.
+  float fold=0.0, dim=1.0;
   if (kind<0.5) {
     highp vec2 d=B.xy-A.xy, p=C.xy-A.xy;
     highp float l=dot(d,d);
@@ -133,6 +159,63 @@ void effect() {
     highp float t=(sqrt(q)-b)/C.z;
     z=A.z+t;
     n=normalize(vec3(A.w*p.x+B.x*p.y+B.y*t,B.x*p.x+B.z*p.y+B.w*t,B.y*p.x+B.w*p.y+C.z*t));
+  } else if (kind>5.5) {
+    // A panel of cloth. sculpt.lua has the same rules.
+    highp float u=B.x, v=B.y, w=floor(D.w+0.5), id=C.w, y=v*B.z, far=1.0;
+    bool inner=w>16383.5; if (inner) w-=16384.0;
+    bool bright=w>8191.5; if (bright) w-=8192.0;
+    if (w>4095.5) { w-=4096.0; far=0.3+0.7*v; }
+    bool lined=w>2047.5; if (lined) w-=2048.0;
+    highp float f=floor(w/512.0); w-=f*512.0;
+    bool right=w>255.5; if (right) w-=256.0;
+    bool left=w>127.5; if (left) w-=128.0;
+    highp float edge=floor(w/16.0), t=w-edge*16.0, x, c=0.0, m=0.0;
+    low=(1.0-v)*B.z;
+    fold=sin(6.2831853*u*f)*far;
+    // The lower edge: a hem, a torn end, a fringe, the tips of leaves or fur.
+    if (edge>0.5) {
+      if (edge<2.5 || edge>6.5) c=f>0.5 ? 0.7-0.7*cos(6.2831853*u*f) : 0.0;
+      else if (edge<3.5) { x=u*5.0+id*0.37; c=(1.0+7.0*rnd(floor(x)+id))*abs(fract(x)-0.5)*2.0; }
+      else if (edge<4.5) c=low<5.0 && fract(u*4.0)>0.55 ? 9.0 : 0.0;
+      else if (edge<5.5) c=28.0*(u-0.5)*(u-0.5);
+      else c=2.4*rnd(floor(u*8.0)+id);
+      // A panel that shows its edge keeps its whole hem, because single points would remain.
+      c*=min(1.0,n.z*2.6);
+      if (low<c) discard;
+    }
+    if (t>0.5) {
+      if (t<1.5) m=fract(u*2.0+0.25)<0.5 ? 1.0 : 0.0;
+      else if (t<2.5) m=fract(y/8.0)<0.5 ? 1.0 : 0.0;
+      else if (t<3.5) {
+        m=(fract(u*2.0)<0.5 ? 0.5 : 0.0)+(fract(y/8.0)<0.5 ? 0.5 : 0.0);
+        if (fract(u*2.0+0.75)<0.14 || fract(y/8.0+0.75)<0.14) dim=1.3;
+      } else if (t<4.5) dim=0.76+0.44*rnd(floor(u*8.0)*3.1+floor(y/3.0)*7.7+id);
+      else if (t<5.5) {
+        // Rows of leaves. Each leaf ends in a point, and it throws a shadow on the leaf below it.
+        y/=7.0; x=u*max(1.0,floor(A.w/6.0+0.5))+0.5*mod(floor(y),2.0);
+        highp float q=abs(fract(x)-0.5)*2.0, r=fract(y)+q*0.55;
+        dim=r>1.0 ? 0.55 : (r>0.8 ? 1.12 : 0.92)+0.2*rnd(floor(x)+floor(y)*5.7+id);
+        m=r<=1.0 && r>0.8 ? 0.3 : 0.0;
+      } else if (t<6.5) dim=fract(u*2.0+y/11.0)<0.17 || fract(u*2.0-y/11.0)<0.17 ? 0.7 : 1.0;
+      else if (t<7.5) dim=mod(floor(u*A.w/2.0)+floor(y/2.0),2.0)<0.5 ? 0.84 : 1.05;
+      else if (t<8.5) m=abs(fract(u*2.0)-0.5)*A.w*0.5+abs(fract(y/9.0)-0.5)*9.0<1.9 ? 1.0 : 0.0;
+      else if (t<9.5) {
+        // One sign in the middle of each panel, three points wide and four high.
+        x=floor((u-0.5)*A.w/1.6+1.5); highp float q=floor((low-5.0)/1.6);
+        m=q>-0.5 && q<3.5 && x>-0.5 && x<2.5 && rnd(x*1.7+q*3.3+id)>(x==1.0 ? 0.2 : 0.55) ? 1.0 : 0.0;
+      } else m=u<0.5 ? 1.0 : 0.0;
+      if (bright && m>0.9 && !inner) glow=true;
+    }
+    if (edge>0.5 && edge<1.5) { if (low<c+2.4) m=1.0; }
+    else if (edge>1.5 && edge<2.5) { if (low<c+3.2 || low>c+4.4 && low<c+5.6) m=1.0; }
+    else if (edge>3.5 && edge<4.5) { if (low<6.0) m=1.0; }
+    else if (edge>5.5 && edge<6.5) { if (low<6.5) { m=1.0; dim=0.8+0.4*rnd(floor(u*8.0)*3.1+floor(low/3.0)*7.7+id); } }
+    x=min(2.4,A.w*0.17);
+    if (left && u*A.w<x || right && (1.0-u)*A.w<x) m=1.0;
+    if (inner) { dim*=0.72; if (lined) m=1.0; }
+    if (edge<0.5) low=99.0;
+    dye=mix(dye,D.rgb,m);
+    n=normalize(n);
   } else if (kind>3.5) {
     // The faint streak of a blade, or a wave on the water. Every solid shape covers it.
     float level=z;
@@ -152,28 +235,52 @@ void effect() {
     return;
   }
   // A figure in the water shows only what is above the ground of its root.
-  if (mod(T.a,16.0)>2.0 && (z*0.5<C.y*0.8660254 || behind(z))) discard;
+  if (mod(T.a,8.0)>3.5 && (z*0.5<C.y*0.8660254 || behind(z))) discard;
   gl_FragDepth=(z+256.0)/512.0;
-  if (kind>2.5) { love_Canvases[0]=vec4(T.rgb/255.0,1.0); love_Canvases[1]=vec4(0.0); return; }
+  if (kind>2.5 && kind<3.5) { love_Canvases[0]=vec4(T.rgb/255.0,1.0); love_Canvases[1]=vec4(0.0); return; }
   float d=dot(n,vec3(-0.46,-0.62,0.64));
+  // Cloth spreads the light, so its dark side is not as dark as the one of a solid part.
+  if (kind>5.5) d=d*0.84+0.2+0.42*B.w*fold;
   float k=glow ? (d>0.55 ? 6.0 : 5.0) : d<-0.32 ? 1.0 : d<0.06 ? 2.0 : d<0.36 ? 3.0 : d<0.73 ? 4.0 : d<0.92 ? 5.0 : 6.0;
-  vec3 c=tone(T.rgb,k);
+  vec3 c=tone(dye,k);
   // Polished metal and thin cloth keep their colour in the shadow.
-  if (k<4.0 && mod(T.a,4.0)>1.0) c=T.rgb*0.75+vec3(7.04,5.8,6.02);
+  // The number 2 alone is no finish.
+  if (fin>1.5 && fin<2.5) { fin=0.0; if (k<4.0) c=dye*0.75+vec3(7.04,5.8,6.02); }
   // A narrow reflection breaks up the broad bands on steel and silver.
-  if (!glow && c.b>c.r && T.g*0.8928+5.24>113.0) {
-    float h=n.z*0.92-n.x*0.29-n.y*0.31;
-    if (h>0.967) c=tone(T.rgb,6.0); else if (h>0.89) c=tone(T.rgb,5.0); else if (k==4.0 && n.y>-0.2) c=tone(T.rgb,3.0);
+  bool cloth=kind>5.5, metal=fin>7.5 && fin<8.5;
+  if (!glow && (metal || !cloth && c.b>c.r && T.g*0.8928+5.24>113.0)) {
+    float h=n.z*0.92-n.x*0.29-n.y*0.31+(cloth ? 0.1*fold : 0.0);
+    if (h>0.967) c=tone(dye,6.0); else if (h>0.89) c=tone(dye,5.0); else if (k==4.0 && n.y>-0.2) c=tone(dye,3.0);
   }
+  highp vec2 s=floor(C.xy);
+  if (kind<1.5) s-=floor(A.xy);
+  if (fin>0.5) {
+    // The rare dyes, and the strands of hair and fur. sculpt.lua has the same rules.
+    highp float r=rnd(s.x*1.13+s.y*7.31+C.w);
+    float sheen=max(0.0,fold)*max(0.0,fold);
+    if (fin<1.5) {
+      float h=cloth ? 1.0-low/13.0 : (n.y-0.4)*1.3;
+      if (h>0.0) { c=mix(c,vec3(255.0,96.0+130.0*h,24.0+70.0*h*h),min(1.0,h*1.5)); glow=glow || h>0.4; }
+    } else if (fin<3.5) { c=r>0.984 ? vec3(168.0,176.0,240.0) : tone(dye,min(k,3.0))*0.86; }
+    else if (fin<8.5 && dye.r>dye.b) {
+      if (k<3.5) c=mix(c,vec3(208.0,138.0,34.0),0.34);
+      c=mix(c,vec3(255.0,224.0,120.0),0.62*sheen);
+      if (r>0.985) c=vec3(255.0,246.0,196.0);
+    }
+    else if (fin<8.5) c=mix(mix(c,vec3(206.0,216.0,255.0),k<3.5 ? 0.22 : 0.05),vec3(246.0,250.0,255.0),0.5*sheen);
+    else if (fin<9.5) { c=mix(c,vec3(150.0,206.0,255.0),n.z<0.5 ? 0.55 : k<3.5 ? 0.34 : 0.08); if (r>0.98) c=vec3(255.0); }
+    else if (fin<10.5) { r=rnd(floor(s.x/2.0)*1.13+floor(s.y/2.0)*7.31+C.w); c=r>0.945 ? vec3(255.0,226.0,190.0) : c*(0.88+0.24*r); }
+    else dim*=0.8+0.36*rnd(s.x*2.17+floor(s.y/4.0)*5.3+C.w);
+  }
+  c*=dim;
   if (!glow) {
     // A fine grain sits on the part and moves with it.
-    highp vec2 s=floor(C.xy);
-    if (kind<1.5) s-=floor(A.xy);
     c*=0.9+0.16*fract(sin(dot(s,vec2(12.9898,78.233))+floor(C.w+0.5))*43758.5453);
   }
   love_Canvases[0]=vec4(min(c,255.0)/255.0,1.0);
   highp float e=clamp((z+256.0)/512.0,0.0,1.0)*255.0;
-  love_Canvases[1]=vec4(floor(e)/255.0,fract(e),C.w/255.0,1.0);
+  // The number of a panel of cloth is above 127, so that the ink knows it. The numbers of other parts end at 120.
+  love_Canvases[1]=vec4(floor(e)/255.0,fract(e),(C.w+(cloth ? 128.0 : 0.0))/255.0,1.0);
 }
 #endif
 ]]
@@ -184,17 +291,21 @@ extern Image info;
 extern float faint; // The page keeps the low alpha of a streak for the scene, and a card shows it.
 highp float far(vec4 i) { return (i.r*255.0+i.g)*2.007843; }
 float part(vec4 i) { return floor(i.b*255.0+0.5); }
+// How far the neighbour i lies behind a point at the depth z of the part id. Two panels of one cloth meet at a steep edge
+// without a line, so the way between them counts less.
+highp float drop(vec4 i, highp float z, float id) {
+  float k=part(i);
+  return i.a>0.5 && k!=id ? far(i)-z-(k>127.5 && id>127.5 ? 2.0 : 0.0) : 0.0;
+}
 vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   highp vec2 u=VaryingTexCoord.xy, X=vec2(texel.x,0.0), Y=vec2(0.0,texel.y);
   vec4 p=Texel(t,u);
   if (p.a>0.05) {
     vec4 i=Texel(info,u), r=Texel(info,u+X), b=Texel(info,u+Y), l=Texel(info,u-X);
     vec3 q=p.rgb;
-    highp float z=far(i), s=0.0;
+    highp float z=far(i);
     float id=part(i);
-    if (r.a>0.5 && part(r)!=id) s=max(s,far(r)-z);
-    if (b.a>0.5 && part(b)!=id) s=max(s,far(b)-z);
-    if (l.a>0.5 && part(l)!=id) s=max(s,far(l)-z);
+    highp float s=max(drop(r,z,id),max(drop(b,z,id),drop(l,z,id)));
     if (s>2.2) q=q*0.5+vec3(5.2,3.2,11.4)/255.0;
     return vec4(q,1.0);
   }

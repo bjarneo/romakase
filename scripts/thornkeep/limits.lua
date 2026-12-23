@@ -8,10 +8,8 @@ local floor,max,min,abs,sqrt,pi=math.floor,math.max,math.min,math.abs,math.sqrt,
 local GROUP,STRONG,BOSS,HERO=90,140,260,340
 local MOUNT=111              -- The part of the limit of the hero that his mount takes.
 -- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
--- Ten of them have more shapes than before, because arms.lua gave them a new weapon, shield or quiver. The Warden got plate and
--- long hair, and there is only one of her. The merchant and the mage show their hair below the hat.
-local own={warden=202,orc_shaman=182,lich=177,noble=174,adept=170,guard=168,knight=159,keeper=146,merchant=146,mage=134,
-  huntress=130,weaver=127,healer=120,banker=119,bandit=116,ranger=110}
+-- A long weapon, a shield or a quiver takes 25 to 45 of the shapes of a person.
+local own={knight=115,warden=102,huntress=98,mage=97,guard=94}
 -- Two drakes rarely come together, so they can have more shapes than other strong creatures.
 -- A pack can set a limit for its own looks too. The function limits(kit) in its file of this folder writes kit.limits.hydra=260.
 local agreed={drake=150,frost_drake=150}
@@ -44,6 +42,8 @@ end
 local function hold(name) return {'hold:'..name,.5,0,1,function(e) e.hold=name end} end
 local out=ffi.new('tk_shape[?]',4096)
 local pictures=0
+-- A panel of cloth holds the depth of two corners in one number. See the function deep in rig.lua.
+local function two(v) local a=floor(v*32) return max(abs(a/8-256),abs((v*32-a)*512-256)) end
 -- Add the pictures of one pose to the record q. first is the first of the 8 sides, and step leads to the next one.
 local function measure(q,look,pose,name,first,step)
   for i=first,7,step do
@@ -58,7 +58,7 @@ local function measure(q,look,pose,name,first,step)
       for k=0,n-1 do
         local s=out[k]
         local kind=floor(s.a/32)
-        local z=kind==0 and max(abs(s.az),abs(s.bz),s.az+s.aw,s.bz+s.bw) or kind==1 and abs(s.az)+sqrt(s.cy) or kind==2 and max(abs(s.bz),abs(s.bw),abs(s.cy)) or kind==3 and abs(s.bx) or 0
+        local z=kind==0 and max(abs(s.az),abs(s.bz),s.az+s.aw,s.bz+s.bw) or kind==1 and abs(s.az)+sqrt(s.cy) or kind==2 and max(abs(s.bz),abs(s.bw),abs(s.cy)) or kind==3 and abs(s.bx) or kind==6 and max(two(s.bz),two(s.bw)) or 0
         sum=sum+s.ax+s.ay+s.az+s.bx+s.by+z
         if z>deep then deep=z end
       end
@@ -116,7 +116,7 @@ end
 -- Return the hero with the gear that has the most shapes, on foot or on the mount with this number. A robe has many shapes on foot and few
 -- on a mount, so each mount needs its own choice. A weapon for two hands leaves no hand for a shield.
 local function heaviest(X,mount)
-  local h={hero=true,style={skin=1,cut=5,hair=3,shirt=2},gear={},def={time=1.2}}
+  local h={hero=true,style={skin=1,cut=1,beard=1,hair=3,shirt=2},gear={},def={time=1.2}}
   local function shapes() return models.look('human',hero.options(h,mount)).shapes end
   local function fill(slot,test)
     local best,n
@@ -131,7 +131,9 @@ local function heaviest(X,mount)
   for _,d in pairs(X.items) do if d.slot and d.slot~='weapon' and d.slot~='shield' and not slots[d.slot] then slots[d.slot]=true slots[#slots+1]=d.slot end end
   table.sort(slots)
   for _,slot in ipairs(slots) do fill(slot) end
-  for cut=1,#hero.cuts do local old=h.style.cut local n=shapes() h.style.cut=cut if shapes()<=n then h.style.cut=old end end
+  for name,l in pairs{cut=hero.cuts,beard=hero.beards} do
+    for i=1,#l do local old=h.style[name] local n=shapes() h.style[name]=i if shapes()<=n then h.style[name]=old end end
+  end
   fill('weapon',function(d) return d.hands==2 end)
   local two,n=h.gear.weapon,shapes()
   fill('weapon',function(d) return d.hands~=2 end) fill('shield')

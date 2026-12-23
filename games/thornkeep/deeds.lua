@@ -935,6 +935,9 @@ local function sift(s)
   if type(h.style)~='table' then h.style={} end
   local looks=require 'hero'
   for k,list in pairs{skin=looks.skins,cut=looks.cuts,hair=looks.hairs,shirt=looks.shirts} do h.style[k]=floor(num(h.style[k],1,#list,1)) end
+  -- A realm from before the beards had their own row has the beard in the number of the hair.
+  h.style.cut,h.style.beard=looks.hair(h.style)
+  h.style.beard=floor(num(h.style.beard,1,#looks.beards,1))
   -- An older save has no voice, so the hair gives one.
   if h.style.voice~=1 and h.style.voice~=2 then h.style.voice=nil end
   for _,k in ipairs{'houses','boats'} do if type(s[k])~='table' then s[k]={} end end
@@ -953,6 +956,9 @@ local function sift(s)
       for k,v in pairs(it.marks) do it.marks[k]=X.mark[k] and num(v,0,1000) or nil end
       if not next(it.marks) then it.marks=nil end
     end
+    -- An unknown dye goes away, and so does the form of an item for another slot. The item itself stays.
+    if it.dye and not (X.dyes or {})[it.dye] then it.dye=nil end
+    if it.guise and (X.items[it.guise] or {}).slot~=d.slot then it.guise=nil end
     -- A waystone needs a point inside the world.
     local p=it.place
     if type(p)=='table' and p.name and p.x and p.y and num(p.x,1,W-2)==p.x and num(p.y,1,D.H-2)==p.y then p.name=tostring(p.name) else it.place=nil end

@@ -15,11 +15,12 @@ return function(kit)
     return models.look('human',hero.options({style={skin=1,cut=2,hair=3,shirt=2},gear=g},mount))
   end
   local sets={{},{weapon='broadsword',shield='kite',body='plate',cloak='cloak'},{weapon='greataxe',body='plate',cloak='cloak'},{weapon='staff',body='robe',head='hat'},{weapon='spear',shield='buckler',body='robe'},{weapon='longbow',body='leather'},{weapon='dagger'},{weapon='mace'}}
-  -- Hair shows below each hat that leaves a part of the head free. A closed helm hides it.
-  for h,want in pairs{none={1,2},crown={1,2},circlet={1,2},cap={1,2},hat={1,2},brim={1,2},helm={0,1},dragon={0,1},hood={0,2},great={0,0}} do
+  -- Hair shows below each hat that leaves a part of the head free. Long hair falls out of a hood and of a helm with a free neck.
+  -- short and long tell whether such hair shows.
+  for h,want in pairs{none={true,true},crown={true,true},circlet={true,true},cap={true,true},hat={true,true},brim={true,true},helm={false,true},dragon={false,true},hood={false,true},great={false,false}} do
     local function count(hair,long) return models.look('human',{hair=hair,long=long,helm=h~='none' and h or nil}).shapes end
-    local bare=count()
-    check('hair and the hat '..h,count(0x6a3a1e)-bare==want[1] and count(0x6a3a1e,true)-bare==want[2],count(0x6a3a1e,true)-bare)
+    local bare,short,long=count(),count(0x6a3a1e),count(0x6a3a1e,true)
+    check('hair and the hat '..h,(short>bare)==want[1] and (long>bare)==want[2] and (long~=short or not want[2]),bare..' '..short..' '..long)
   end
   local isolde=G.look('warden').o check('the Warden is a woman with long hair',not isolde.beard and isolde.long and isolde.helm=='circlet' and isolde.chest and isolde.pauldron)
   local people={} for _,name in ipairs{'orc','skeleton','ogre','daemon','farmer'} do people[#people+1]={name,G.look(name)} end

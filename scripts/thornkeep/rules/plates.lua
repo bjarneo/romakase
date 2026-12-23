@@ -21,6 +21,8 @@ return function(kit)
   local function look(h,mount) return models.look('human',hero.options(h,mount)) end
   local function person(gear) return {hero=true,style={skin=1,cut=1,hair=1,shirt=1},gear=gear or {}} end
   local bare=look(person())
+  -- One number for a picture. Two figures can have the same number of shapes, but not the same number for their picture.
+  local function mark(look) local sum=0 for k=0,models.trace(look,0,rest(),shapes,0)-1 do sum=sum*1.01+shapes[k].ax*3+shapes[k].ay+shapes[k].r end return sum end
   -- An icon for the lists and one for the pack. Each one fills its size.
   local function icon(name)
     for _,size in ipairs{32,48} do
@@ -50,7 +52,7 @@ return function(kit)
           check('the number of shapes of '..part..' '..form,s.count>0 and s.count<=most[part]+(part=='body' and not cloak and back or 0),s.count)
         end
         local worn=look(person{[slots[part]]=it})
-        check('the piece '..part..' '..form..' shows',worn.shapes~=bare.shapes or part=='feet')
+        check('the piece '..part..' '..form..' shows',mark(worn)~=mark(bare))
         for a=0,7 do check('pose with '..part..' '..form,sound(worn,rest(),a*math.pi/4)) end
       end
       -- Its picture in the pack.

@@ -220,11 +220,11 @@ return function(kit)
   -- A burning weapon and a cold one give light by night.
   local function light(mat) h.gear={weapon=G.item('axe',1,{mat=mat})} h.dirty=true return hero.look(h).light end
   check('light of a weapon',light('ember').fire and light('frost') and not light('frost').fire and not light('iron'))
-  -- A dropped weapon or shield lies flat around its place and still burns. Armour has its own model, and other items show their icon.
+  -- A dropped weapon or shield lies flat around its place and still burns. Armour and cloth have their own models, and other items show their icon.
   for id,d in pairs(X.items) do
     local arm=d.slot=='weapon' or d.slot=='shield'
     local look=hero.lying{id=id,n=1,mat='ember'}
-    check('the model of '..id..' on the ground',(look~=nil)==(arm or hero.form{id=id}~=nil))
+    check('the model of '..id..' on the ground',(look~=nil)==(arm or hero.form{id=id}~=nil or hero.cloth{id=id}~=nil))
     if look and arm then
       check('the light of '..id..' on the ground',d.slot=='shield' or look.light.fire)
       for a=0,7 do

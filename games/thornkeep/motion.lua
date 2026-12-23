@@ -5,7 +5,7 @@ local ffi=require 'ffi'
 local M={contact=.22,flash=.13,wind=.42,recovery=.18}
 -- The number of forms of a blow for each kind of weapon. The other ones and the fists have three.
 M.forms={double=2,hammer=2,staff=2,spear=2,bow=1,cross=1}
-local floor,min,max,abs,exp,sqrt,sin,atan2,pi=math.floor,math.min,math.max,math.abs,math.exp,math.sqrt,math.sin,math.atan2,math.pi
+local floor,min,max,abs,exp,sqrt,sin,cos,atan2,pi=math.floor,math.min,math.max,math.abs,math.exp,math.sqrt,math.sin,math.cos,math.atan2,math.pi
 local TAU=2*pi
 local TILE=16*sqrt(2)      -- The length of one tile on the ground, in pixels.
 M.TILE=TILE
@@ -174,6 +174,44 @@ local function movement(a,e,look,dt)
   end
 end
 
+local function near(v,n) return floor(v*n+.5) end
+
+-- Cloth ------------------------------------------------------------------------
+-- Loose cloth follows the body like a weight on a spring. It comes late, it swings on at a stop, and then it hangs still.
+-- main.lua writes the wind of the weather here, from 0 to about 2. Under a roof it is 0.
+M.air=0
+local PULL,DRAG=8.5,.3
+local FREE=PULL*sqrt(1-DRAG*DRAG)
+-- Return the place and the speed of the spring after the time dt. The result does not depend on the frame rate.
+local function spring(x,v,to,dt)
+  local y=x-to
+  local e,c,s=exp(-DRAG*PULL*dt),cos(FREE*dt),sin(FREE*dt)/FREE
+  return to+e*(y*c+(v+DRAG*PULL*y)*s),e*(v*c-(PULL*PULL*y+DRAG*PULL*v)*s)
+end
+-- turned is the turn of the body in this step. The air of the way ahead lifts the cloth, and a turn pulls it to one side.
+-- A rider in the air and a hero in a boat make no steps, so drift holds their speed in tiles.
+local function sway(a,e,look,dt,turned,drift)
+  local still=e.body and 0 or 1
+  if dt>0 then
+    local way=look.mount and a.pace*(.35+.55*min(1,a.run*.6)) or a.pace*(.28+.72*min(1,a.run))
+    if drift>0 then way=min(1,.095*drift) end
+    a.flow,a.flowing=spring(a.flow,a.flowing,way*still,dt)
+    a.swing,a.swinging=spring(a.swing,a.swinging,max(-1,min(1,-turned/dt*.11))*still,dt)
+    -- The waves of the wind go over the land from right to left, as render.lua bends the plants.
+    local wind=M.air*still*(.74-.26*sin(a.now*1.8+(e.x-e.y)*.55+(e.x+e.y)*.21))
+    a.gust=a.gust+(min(1.2,wind*.5)-a.gust)*(1-exp(-dt*3))
+    a.flap=(a.flap+dt*(clocks.human+2*max(0,a.gust-.2)))%64
+  end
+end
+-- Write the state of the cloth to the pose, in n steps. Return a number that tells one state from another.
+-- The hero gets a new picture for each small change, and other people get fewer.
+local function flutter(a,e,n)
+  local p,m=a.pose,e.hero and 24 or 8
+  local flow,swing,gust,flap=near(a.flow,n),near(a.swing,n*.7),near(a.gust,n),floor(a.flap*m)
+  p.flow,p.swing,p.gust,p.flap=flow/n,swing/n/.7,gust/n,flap/m
+  return ((flow+128)*256+swing+128)*256+gust+(a.gust>.24 and flap*65536*256 or 0)
+end
+
 -- State ------------------------------------------------------------------------
 local seed=0
 local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
@@ -181,10 +219,9 @@ local function fresh(e,now)
   -- Figures that appear together must not move together.
   seed=(seed+.618034)%1
   return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,late=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,form=1,
-    turn=0,k=0,u=0,stand=1,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,
-    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1}}
+    turn=0,k=0,u=0,stand=1,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,flow=0,flowing=0,swing=0,swinging=0,gust=min(1.2,M.air*.37),flap=seed*4,fluttered=-1,
+    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1,flow=0,swing=0,gust=0,flap=0}}
 end
-local function near(v,n) return floor(v*n+.5) end
 -- Bring the state of a figure to the time now and write its pose. detail is the number of pictures in one stride.
 -- The key tells one picture from another. The hero gets a new picture for every small change.
 function M.update(e,look,now,detail)
@@ -204,6 +241,7 @@ function M.update(e,look,now,detail)
   local dx,dy=e.x-a.x,e.y-a.y
   local d=sqrt(dx*dx+dy*dy)*TILE
   a.x,a.y,a.beat=e.x,e.y,false
+  local drift=(e.air or hero and e.boat) and d<=40 and dt>0 and d/dt/TILE or 0
   if d>40 or e.air or hero and e.boat then d=0 end
 
   -- Turn the short way. The hero turns by 45 degrees in about 45 ms.
@@ -491,6 +529,19 @@ function M.update(e,look,now,detail)
   if e.body and look.falls and not changed then
     local n=floor(a.fall*look.falls*40)
     p.fall,a.key=a.fall<1 and n/40/look.falls or 1,-1e9-n
+  end
+  -- The key has no room for the state of loose cloth. A change of it gives a new picture, and at rest the key stays.
+  if look.loose then
+    sway(a,e,look,dt,s,drift)
+    if a.key<0 then flutter(a,e,hero and 40 or 24) a.base=nil
+    elseif a.key~=a.base or hero or now-a.fluttered>=2.4/n then
+      -- Cloth changes together with the step where it can, because each picture costs time. In a crowd it changes less often.
+      local state=flutter(a,e,hero and 40 or 12)
+      a.fluttered=now
+      if state~=a.state or a.key~=a.base then a.drawn=a.drawn+1 end
+      a.state,a.base=state,a.key
+    end
+    if a.key>=0 then a.key=-a.drawn end
   end
   -- A flier that dies meets the ground at .84 of a long fall, and it gains speed until then.
   if e.body and look.falls then a.fall=min(1,(a.fall/.84)^2) end

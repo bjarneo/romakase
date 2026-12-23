@@ -532,7 +532,7 @@ G.fighters={guard=true,adventurer=true}
 function G.person(p)
   local guard=G.fighters[p.role]
   local m={npc=p,def={name=p.name,hp=guard and 320 or 90,lo=16,hi=28,ar=12,speed=guard and 3.6 or 2.4,time=1.1,reach=(p.look=='huntress' or p.look=='ranger') and 7 or p.look=='adept' and 6.5 or 1.9,sight=guard and 9 or 0,gold=0,side='ally',shot=(p.look=='huntress' or p.look=='ranger') and 'arrow' or p.look=='adept' and 'bolt_fire' or nil,xp=0,folk=true},
-    name=p.name,x=p.x,y=p.y,z=World.z(p.x,p.y),hx=p.x,hy=p.y,fx=.7,fy=.7,look=G.look(p.look),side='ally',fighter=guard,cool=0,think=rnd(),ai=rnd()*4,lift=0,shadow=2,r=.26,edge=.26,wide=0}
+    name=p.name,x=p.x,y=p.y,z=World.z(p.x,p.y),hx=p.x,hy=p.y,fx=.7,fy=.7,look=G.look(p.look,p),side='ally',fighter=guard,cool=0,think=rnd(),ai=rnd()*4,lift=0,shadow=2,r=.26,edge=.26,wide=0}
   m.tall=above(nil,m.look)
   m.arm,m.hp,m.max=m.def.reach-m.edge,m.def.hp,m.def.hp
   -- Face the market square before the first walk through town.
@@ -614,7 +614,7 @@ local function family(m)
   if c.voice==nil then
     local look=type(m.look)=='table' and m.look or none
     local o=look.o or none
-    c.voice=G.voiceOf[look.model] or o.bones and 'bone' or o.sockets and 'dead' or o.tusk and ((c.size or 2)>2 and 'giant' or 'orc') or o.wings and 'daemon' or o.long and not o.beard and 'woman' or 'man'
+    c.voice=G.voiceOf[look.model] or o.bones and 'bone' or o.sockets and 'dead' or o.tusk and ((c.size or 2)>2 and 'giant' or 'orc') or o.wings and 'daemon' or (o.woman or o.woman==nil and o.long and not o.beard) and 'woman' or 'man'
   end
   return Synth.families[c.voice] or none
 end

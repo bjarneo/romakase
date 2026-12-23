@@ -2,7 +2,7 @@
 local ffi=require 'ffi'
 local D,A,World,Sky=require 'defs',require 'atlas',require 'world',require 'sky'
 local motion,Stage,Models,Cast=require 'motion',require 'stage',require 'models',require 'cast'
-local Marks,Art=require 'marks',require 'markart'
+local Marks,Art,Wardrobe=require 'marks',require 'markart',require 'wardrobe'
 local R={}
 local g=love.graphics
 local floor,ceil,min,max,sin,cos=math.floor,math.ceil,math.min,math.max,math.sin,math.cos
@@ -556,7 +556,25 @@ local function record(name)
 end
 -- A row with other looks gives them in turn, so the members of a group are not all the same.
 local turns={}
-function R.look(name)
+local people={}
+-- Record the look of one person near x,y before the scene needs it. Return false when all of them are ready.
+function R.company(x,y)
+  for _,p in ipairs(World.places.people) do
+    if people[p]==nil and math.abs(p.x-x)<56 and math.abs(p.y-y)<56 then R.look(p.look,p) return true end
+  end
+  return false
+end
+function R.look(name,person)
+  -- A person of a town has clothes, hair and a face of his own.
+  if person and person.role then
+    local l=people[person]
+    if l==nil then
+      local o=Wardrobe.dress(person)
+      l=o and Models.measure(Models.look('human',o)) or false
+      people[person]=l
+    end
+    if l then return l end
+  end
   local others=Cast[name].others
   if others then
     local k=(turns[name] or 0)%(#others+1)

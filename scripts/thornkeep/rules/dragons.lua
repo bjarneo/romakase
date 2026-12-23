@@ -236,7 +236,7 @@ return function(kit)
     local x,y,lift=models.mouth(pair,0,moving('breath',.5)) check('the mouth of '..id..' with a rider',x+y>2 and lift>5)
     for _,act in ipairs(pair.acts) do for a=0,7 do for _,air in ipairs{0,1} do
       local p=moving(act,.5,air) p.trail=1 for j=0,8 do p.past[j*3],p.past[j*3+1]=j/8,1-j/8 end check(('the rider on %s in %s'):format(id,act),sound(pair,p,a*pi/4))
-      local streak=false for i=0,pair.shapes-1 do if pair.acts[act]>pair.acts.own and shapes[i].a>=128 then streak=true end end
+      local streak=false for i=0,pair.shapes-1 do if pair.acts[act]>pair.acts.own and math.floor(shapes[i].a/32)==rig.STREAK then streak=true end end
       check('no streak of a sword that rests',not streak and p.trail==1 and p.act==act)
       for i=0,pair.shapes-1 do shapes[i].a=0 end
     end end end

@@ -14,11 +14,22 @@ typedef struct { float x,y,z,rx,ry,rz; int32_t n; float id; uint8_t r,g,b,a; } t
 typedef struct { float x1,y1,z1,x2,y2,z2,x3,y3,z3,bias; int32_t n1,n2,n3; float id; uint8_t r,g,b,a; } tk_face;
 typedef struct { float x,y,z,bias,w,h; int32_t n; uint8_t r,g,b,a; } tk_dot;
 typedef struct { float x,y,z,rx,ry,wide; int32_t n; uint8_t r,g,b,a; } tk_wave;
-// The meaning of the numbers depends on the kind. The alpha byte holds 32 times the kind, plus 16 for a glow.
+typedef struct { float x1,y1,z1,x2,y2,z2,x3,y3,z3,x4,y4,z4,bias,code,trim; int32_t n1,n2,n3,n4; uint8_t r,g,b,a; } tk_cloth;
+// The meaning of the numbers depends on the kind. The alpha byte holds 32 times the kind, plus 16 for a glow, plus the finish.
 // It holds 4 more for a figure in the water. Such a figure shows only what is above the ground of its root.
 typedef struct { float ax,ay,az,aw,bx,by,bz,bw,cx,cy,cz,cw,ox,oy; uint8_t r,g,b,a; } tk_shape;
 ]]
-R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK,R.WAVE=0,1,2,3,4,5
+R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK,R.WAVE,R.CLOTH=0,1,2,3,4,5,6
+-- A colour can carry a finish above its 24 bits: the look of a rare dye, or the strands of hair, fur and straw.
+-- A finish uses the bits 1, 2 and 8 of the alpha byte. Gold and silver share one, and the colour tells them apart.
+R.finish={ember=1,night=3,gold=8,silver=8,frost=9,spring=10,strand=11}
+-- The weave of a panel of cloth is a sum of one pattern, one lower edge and any of the other numbers.
+-- left and right put the second colour on the side seams, and lined puts it on the inner side. top is for the first panel
+-- below a waist, whose folds begin flat. Each panel has fold1, fold2 or fold3 folds. bright lets the second colour glow.
+R.weave={plain=0,stripes=1,bands=2,checks=3,fur=4,leaf=5,quilt=6,straw=7,motif=8,runes=9,halves=10,
+  open=0,hem=16,wide=32,torn=48,fringe=64,tips=80,furred=96,cut=112,
+  left=128,right=256,fold1=512,fold2=1024,fold3=1536,lined=2048,top=4096,bright=8192}
+-- The trace adds the size of the figure to this sum, in steps of 16384, so that a pattern grows with a large figure.
 
 -- Nodes. Three rows turn the axes of a node into view axes: to the right, down and toward the camera.
 local NODES=192
@@ -128,7 +139,7 @@ end
 
 -- Recorder --------------------------------------------------------------------
 -- These functions match sculpt.lua, but the numbers are relative to the node s.node.
-local function rgb(c) return floor(c/65536),floor(c/256)%256,c%256 end
+local function rgb(c) return floor(c/65536)%256,floor(c/256)%256,c%256 end
 -- Two shapes that touch need different numbers, because the ink between them follows the numbers.
 local function nextId(s) s.n=s.n%120+1 return s.n end
 -- glow=true draws a shape in its two brightest shades. glow=R.SHEEN is for polished metal and thin cloth, which get only a little darker in the shadow.
@@ -136,7 +147,9 @@ local SHEEN=2
 R.SHEEN=SHEEN
 local function put(list,id,c,kind,glow,...)
   local r,g,b=rgb(c)
-  list[#list+1]={id=id,r=r,g=g,b=b,a=kind*32+(glow==SHEEN and SHEEN or glow and 16 or 0),...}
+  -- A finish of the colour goes before the sheen.
+  local fin=floor(c/16777216)%16
+  list[#list+1]={id=id,r=r,g=g,b=b,a=kind*32+(glow and glow~=SHEEN and 16 or 0)+(fin>0 and fin or glow==SHEEN and SHEEN or 0),...}
 end
 -- A tapered capsule between two nodes.
 function R.bond(s,n1,ax,ay,az,n2,bx,by,bz,r1,r2,c,glow)
@@ -164,6 +177,14 @@ function R.box(s,x,y,z,lx,ly,lz,c,yaw,glow)
     R.quad(s,v(f[1],f[2],-1),v(f[3],f[4],-1),v(f[3],f[4],1),v(f[1],f[2],1),c,0,glow)
   end
 end
+-- A panel of cloth. The corners follow the clock from the upper left one, as seen from outside. Each is a point like the one of a face.
+-- One panel is one shape, and it has folds, a pattern and a hem in the second colour trim. weave is a sum of numbers from R.weave.
+function R.cloth(s,a,b,d,e,c,weave,trim,bias)
+  local q=s.node
+  -- A plan that collects its shapes in a table of its own can have no list for cloth.
+  s.cloths=s.cloths or {}
+  put(s.cloths,0,c,R.CLOTH,false,a[1],a[2],a[3],b[1],b[2],b[3],d[1],d[2],d[3],e[1],e[2],e[3],bias or 0,nextId(s)*131072+(weave or 0),(trim or c)%16777216,a[4] or q,b[4] or q,d[4] or q,e[4] or q)
+end
 -- Pixels that sit just in front of a point, for eyes and gems.
 function R.dot(s,x,y,z,c,bias,w,h) put(s.dots,0,c,3,false,x,y,z,bias or 1.5,ceil(w or 1),ceil(h or 1),s.node) end
 -- One piece of the faint streak behind a blade. The fourth number of a corner is its node and the fifth its level from 0 to 12.
@@ -179,7 +200,7 @@ function R.pool(s,x,y,z,rx,ry,c) put(s.waves,0,c,5,true,x,y,z,rx,ry,0,s.node) en
 function R.mist(s,x,y,z,rx,ry,c) put(s.waves,0,c,5,true,x,y,z,rx,ry,1,s.node) end
 -- Record a look. The model keeps its measures in s.m. With s.m.wet, the figure stands in the water.
 function R.record(model,o)
-  local s={o=o,n=0,node=0,m={},limbs={},eggs={},faces={},dots={},trails={},waves={},tide=0,move=model.move}
+  local s={o=o,n=0,node=0,m={},limbs={},eggs={},faces={},dots={},trails={},waves={},cloths={},tide=0,move=model.move}
   model.build(s,o)
   local wet=s.m.wet and 4 or 0
   local function pack(list,kind,names)
@@ -187,14 +208,14 @@ function R.record(model,o)
     for i,q in ipairs(list) do
       local p=out[i-1]
       for k,name in ipairs(names) do p[name]=q[k] end
-      p.r,p.g,p.b,p.a=q.r,q.g,q.b,q.a+(q.a<128 and wet or 0)
-      if kind~='tk_dot' and kind~='tk_wave' then p.id=q.id end
+      p.r,p.g,p.b,p.a=q.r,q.g,q.b,q.a+((q.a<128 or q.a>=192) and wet or 0)
+      if kind~='tk_dot' and kind~='tk_wave' and kind~='tk_cloth' then p.id=q.id end
     end
     return out,#list
   end
   local corners={'x1','y1','z1','x2','y2','z2','x3','y3','z3','bias','n1','n2','n3'}
   -- A node above the limit writes over other memory.
-  for _,q in ipairs{{s.limbs,9,10},{s.eggs,7,7},{s.faces,11,13},{s.dots,7,7},{s.trails,11,13},{s.waves,7,7}} do
+  for _,q in ipairs{{s.limbs,9,10},{s.eggs,7,7},{s.faces,11,13},{s.dots,7,7},{s.trails,11,13},{s.waves,7,7},{s.cloths,16,19}} do
     for _,p in ipairs(q[1]) do for k=q[2],q[3] do assert(p[k]>=0 and p[k]<NODES,'A shape uses a node above the limit') end end
   end
   s.trailLevel=ffi.new('float[?]',max(1,#s.trails*3))
@@ -205,7 +226,8 @@ function R.record(model,o)
   s.dots,s.dotCount=pack(s.dots,'tk_dot',{'x','y','z','bias','w','h','n'})
   s.trails,s.trailCount=pack(s.trails,'tk_face',corners)
   s.waves,s.waveCount=pack(s.waves,'tk_wave',{'x','y','z','rx','ry','wide','n'})
-  s.count=s.limbCount+s.eggCount+s.faceCount+s.dotCount+s.trailCount+s.waveCount
+  s.cloths,s.clothCount=pack(s.cloths,'tk_cloth',{'x1','y1','z1','x2','y2','z2','x3','y3','z3','x4','y4','z4','bias','code','trim','n1','n2','n3','n4'})
+  s.count=s.limbCount+s.eggCount+s.faceCount+s.dotCount+s.trailCount+s.waveCount+s.clothCount
   return s
 end
 
@@ -334,6 +356,56 @@ local function streaks(list,count,out,n,levels)
   x0,y0,x1,y1=l,t,r,b
   return n
 end
+-- A panel keeps its four corners. Two numbers hold their depths in steps of an eighth of a pixel.
+-- One number for the depths of two corners, in eighths of a pixel: the first one times 1/32 and the second one times 1/131072.
+-- All numbers of a panel stay small, because the tests take a large number for a fault. A power of two loses no digit.
+local function deep(a,b) return floor((max(-255,min(255,a))+256)*8+.5)/32+floor((max(-255,min(255,b))+256)*8+.5)/131072 end
+local THREAD=1.15           -- The least width of a panel in pixels. With less, single pixels float beside the figure.
+local function cloths(list,count,out,n,k,wet)
+  local l,t,r,b=x0,y0,x1,y1
+  local low=wet and 0 or -1e9
+  local size=16384*max(0,min(7,floor(k*.5+.5)-1))
+  for i=0,count-1 do
+    local p=list[i]
+    local u,v,w,m=N+p.n1*12,N+p.n2*12,N+p.n3*12,N+p.n4*12
+    if Z[p.n1]>0 then
+      local x,y,z=p.x1,p.y1,p.z1
+      local ax,ay,az=u[0]*x+u[1]*y+u[2]*z+u[3],u[4]*x+u[5]*y+u[6]*z+u[7],u[8]*x+u[9]*y+u[10]*z+u[11]
+      x,y,z=p.x2,p.y2,p.z2
+      local bx,by,bz=v[0]*x+v[1]*y+v[2]*z+v[3],v[4]*x+v[5]*y+v[6]*z+v[7],v[8]*x+v[9]*y+v[10]*z+v[11]
+      x,y,z=p.x3,p.y3,p.z3
+      local cx,cy,cz=w[0]*x+w[1]*y+w[2]*z+w[3],w[4]*x+w[5]*y+w[6]*z+w[7],w[8]*x+w[9]*y+w[10]*z+w[11]
+      x,y,z=p.x4,p.y4,p.z4
+      local dx,dy,dz=m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7],m[8]*x+m[9]*y+m[10]*z+m[11]
+      -- A panel that shows its edge gets the width of a thread. h leads across the panel and v leads down. This part has no
+      -- branches, because the compiler makes garbage of the pointers at each branch.
+      local area=(cx-ax)*(dy-by)-(cy-ay)*(dx-bx)
+      local hx,hy,vx,vy=bx-ax+cx-dx,by-ay+cy-dy,dx-ax+cx-bx,dy-ay+cy-by
+      local hh,vv=hx*hx+hy*hy,vx*vx+vy*vy
+      local far=sqrt(max(hh,vv,1e-9))
+      -- area is two times the area, and far is two times the length of the longer side. A tiny panel stays as it is.
+      local o=max(0,THREAD-abs(area)/far)*.5/far*min(1,max(0,far-1))*max(-1,min(1,area*1e9+1))
+      -- Move the left side and the right side apart when the panel is long, or its upper and its lower edge when it is wide.
+      local tall=max(0,min(1,(vv-hh)*1e9+1))
+      local ox,oy,qx,qy=vy*o*tall,-vx*o*tall,-hy*o*(1-tall),hx*o*(1-tall)
+      ax,ay,bx,by=ax-ox-qx,ay-oy-qy,bx+ox-qx,by+oy-qy
+      cx,cy,dx,dy=cx+ox+qx,cy+oy+qy,dx-ox+qx,dy-oy+qy
+      -- on is 0 for a panel of no size and for a panel below the water, so the next shape takes its place in the list.
+      local on=min(1,floor(far*10))*max(0,min(1,ceil(max(az*SE-ay*CE,bz*SE-by*CE,cz*SE-cy*CE,dz*SE-dy*CE)-low)))
+      local off=(1-on)*1e9
+      l,r=min(l,ax+off,bx+off,cx+off,dx+off),max(r,ax-off,bx-off,cx-off,dx-off)
+      t,b=min(t,ay+off,by+off,cy+off,dy+off),max(b,ay-off,by-off,cy-off,dy-off)
+      local bias=p.bias*k
+      local q=out[n]
+      n=n+on
+      q.ax,q.ay,q.az,q.aw,q.bx,q.by,q.cz,q.cw=ax,ay,bx,by,cx,cy,dx,dy
+      q.cx,q.cy,q.bz,q.bw=(p.code+size)/131072,p.trim/131072,deep(az+bias,bz+bias),deep(cz+bias,dz+bias)
+      q.r,q.g,q.b,q.a=p.r,p.g,p.b,p.a
+    end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
 local function dots(list,count,out,n,wet)
   local l,t,r,b=x0,y0,x1,y1
   for i=0,count-1 do
@@ -393,6 +465,7 @@ function R.trace(f,out,n)
   n=limbs(f.limbs,f.limbCount,out,n,k,wet)
   n=eggs(f.eggs,f.eggCount,out,n,wet)
   if f.faceCount>0 then n=faces(f.faces,f.faceCount,out,n,k,wet) end
+  if f.clothCount>0 then n=cloths(f.cloths,f.clothCount,out,n,k,wet) end
   return dots(f.dots,f.dotCount,out,n,wet)
 end
 return R

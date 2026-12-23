@@ -1,5 +1,5 @@
 -- Interface art uses two pixels per world pixel.
-local X,H,G,Arms,Plates,Stage,Motion=require 'data',require 'hero',require 'game',require 'arms',require 'plates',require 'stage',require 'motion'
+local X,H,G,Arms,Plates,Clothes,Stage,Motion=require 'data',require 'hero',require 'game',require 'arms',require 'plates',require 'clothes',require 'stage',require 'motion'
 local ffi=require 'ffi'
 local g=love.graphics
 local floor,max,min,abs,sin,cos,pi=math.floor,math.max,math.min,math.abs,math.sin,math.cos,math.pi
@@ -7,7 +7,6 @@ local F={}
 -- The place and the size of each picture in folio.png.
 local art={
   panel={1,1,366,391}, satchel={369,1,460,342},
-  cloak={1,394,154,187},
   compass={45,583,132,148}, stone={603,583,160,100},
   scroll={1,750,405,78}, status={408,750,204,78},
   i_heal={747,750,41,60},
@@ -18,7 +17,6 @@ local art={
   i_bandage={449,830,60,51}, slot={511,830,50,50},
   i_bread={738,830,60,46}, well={1,892,386,39},
   active={453,892,104,35}, tab={559,892,104,35},
-  cap={815,892,43,24},
   bar1={1,933,120,9}, bar2={123,933,120,9}, bar3={245,933,120,9}, bar4={367,933,120,9},
   title={0,944,580,114},
 }
@@ -57,10 +55,21 @@ local function tint(item)
   local m,d=X.metal[item.mat],X.items[item.id]
   return m and m.tint or d and d.tint
 end
--- Set the colour for a picture of an item.
+-- Set the colour for a picture of an item. A dye on metal or leather changes it.
 function F.paint(item,a)
   local t=tint(item)
-  if t then g.setColor(t[1]/255,t[2]/255,t[3]/255,a or 1) else g.setColor(1,1,1,a or 1) end
+  local r,j,b=1,1,1
+  if t then r,j,b=t[1]/255,t[2]/255,t[3]/255 end
+  local q,k
+  if item and item.dye then q,k=H.dye(item) end
+  if q then
+    -- The picture has light and shade already, so a dark dye must not make it black.
+    local x,y,z=floor(q.c/65536)/255,floor(q.c/256)%256/255,q.c%256/255
+    local top=max(x,y,z,.01)
+    local s=(.5+.5*top)/top*k
+    r,j,b=r*(1-k+x*s),j*(1-k+y*s),b*(1-k+z*s)
+  end
+  g.setColor(r,j,b,a or 1)
 end
 local function draw(name,x,y,w,h,a,item)
   local s=art[name]
@@ -138,7 +147,8 @@ local function texture(s,filter)
   return q
 end
 -- A weapon or a shield of a special metal or with marks gets an icon of its own from its model, so that it burns or freezes in the pack.
--- A piece of armour gets one for a special metal, and when the atlas has no icon for it. A dye and a guise change the icon of each piece.
+-- A piece of armour gets one for a special metal. A piece of armour or cloth gets one when the atlas has no icon for it.
+-- A dye and a guise change the icon of each piece.
 -- seen finds the icon of an item, and own finds it by its name, because a list makes its items again and again.
 local weak={__mode='k'}
 local seen,own,made=setmetatable({},weak),{},0
@@ -150,9 +160,12 @@ function F.own(item,large)
   local d=X.items[item.id]
   local slot=d and d.slot
   if not slot then return end
-  local part,form
-  if slot~='weapon' and slot~='shield' then part,form=H.form(item) if not part then return end end
-  local mat,marks=item.mat or 'iron',part and 0 or sign(item)
+  local arm=slot=='weapon' or slot=='shield'
+  local plate,form
+  if not arm then plate,form=H.form(item) end
+  local part=not arm and not plate and H.cloth(item) or nil
+  if not (arm or plate or part) then return end
+  local mat,marks=not part and item.mat or 'iron',arm and sign(item) or 0
   if marks==0 and mat=='iron' and not (item.dye or item.guise) and sprites[d.icon] then return end
   local p=seen[item]
   if not p or p.mat~=mat or p.marks~=marks or p.large~=large or p.dye~=item.dye or p.guise~=item.guise then
@@ -165,7 +178,8 @@ function F.own(item,large)
       if made>=120 then seen,own,made=setmetatable({},weak),{},0 end
       local o,size=H.alone(item),large and 48 or 32
       local s,x,y
-      if part then s=Plates.picture(part,form,o,Plates.scale(part,form,size),size+2,size+2) x,y=floor(s.w/2)-s.ox,floor(s.h/2)-s.oy
+      if part then s=Clothes.picture(part,o,size) x,y=s.w/2-s.ox,s.h/2-s.oy
+      elseif plate then s=Plates.picture(plate,form,o,Plates.scale(plate,form,size),size+2,size+2) x,y=floor(s.w/2)-s.ox,floor(s.h/2)-s.oy
       else
         local name=slot=='shield' and Arms.guard(o.board).name or Arms.find(o.weapon,o.shape).name
         local k
@@ -213,20 +227,22 @@ local function figure(e,look,x,y,w,h,foot,k,now)
 end
 F.figure=figure
 
-local equipment={i_cap='cap',i_cloak='cloak'}
 function F.icon(id,x,y,size,alpha,item)
-  local name=equipment[id] or id
-  local s=art[name]
+  local s=art[id]
   if not s then return false end
   local k=size/max(s[3],s[4])
-  draw(name,floor(x-s[3]*k/2),floor(y-s[4]*k/2),s[3]*k,s[4]*k,alpha,item)
+  draw(id,floor(x-s[3]*k/2),floor(y-s[4]*k/2),s[3]*k,s[4]*k,alpha,item)
   return true
 end
 
 -- Return true when the painted portrait shows the true head and the true body of the hero.
 local function painted(h)
-  local head,body=h.gear.head,h.gear.body
-  if h.shade or head and (not heads[head.id] or head.dye or head.guise) or body and (body.dye or body.guise) then return false end
+  local e=h.gear
+  local head,body,cloak=e.head,e.body,e.cloak
+  local cut,chin=H.hair(h.style)
+  -- The layers hold short and long hair and one beard.
+  if h.shade or e.over or cut>3 or chin>3 or cloak and (cloak.id~='cloak' or cloak.dye or cloak.guise) then return false end
+  if head and (not heads[head.id] or head.dye or head.guise) or body and (body.dye or body.guise) then return false end
   return not body or body.id=='robe' or body.id=='cloth' or layers[body.id]~=nil
 end
 F.painted=painted
@@ -240,7 +256,8 @@ end
 local function portrait(h,x,y)
   local st,e=h.style,h.gear
   local head,body=e.head and e.head.id,e.body and e.body.id
-  local hair,shirt,cut=H.hairs[st.hair or 1],H.shirts[st.shirt or 1],st.cut or 1
+  local hair,shirt=H.hairs[st.hair or 1],H.shirts[st.shirt or 1]
+  local cut,chin=H.hair(st)
   g.push() g.translate(x,y)
   local l,t=g.transformPoint(0,0)
   local r,b=g.transformPoint(52,57)
@@ -250,10 +267,11 @@ local function portrait(h,x,y)
   if body and body~='robe' and body~='cloth' then layer(body,tint(e.body)) else layer('shirt',shirt) end
   if heads[head]==2 then layer(head,tint(e.head))
   else
-    if cut==2 or cut==5 then layer('long',hair) end
+    if cut==2 then layer('long',hair) end
     layer('face',H.skins[st.skin or 1])
     if cut~=3 then layer('hair',hair) end
-    if cut>=4 then layer('beard',hair) end
+    -- Stubble is a thin beard that lets the skin show.
+    if chin==2 then layer('beard',Clothes.mix(H.skins[st.skin or 1],hair,.3)) elseif chin>2 then layer('beard',hair) end
     if head then layer(head,head~='cap' and shirt) end
   end
   if e.charm then layer('charm') end

@@ -27,11 +27,11 @@ local function ramp(c)
 end
 
 function S.new(w,h,ox,oy)
-  return {w=w,h=h,ox=ox,oy=oy,z=ffi.new('float[?]',w*h),px=ffi.new('uint8_t[?]',w*h*4),id=ffi.new('uint8_t[?]',w*h),n=0,k=1}
+  return {w=w,h=h,ox=ox,oy=oy,z=ffi.new('float[?]',w*h),px=ffi.new('uint8_t[?]',w*h*4),id=ffi.new('uint16_t[?]',w*h),n=0,k=1}
 end
 function S.clear(s)
   s.k=1
-  ffi.fill(s.px,s.w*s.h*4) ffi.fill(s.id,s.w*s.h)
+  ffi.fill(s.px,s.w*s.h*4) ffi.fill(s.id,s.w*s.h*2)
   for i=0,s.w*s.h-1 do s.z[i]=-1e9 end
   s.n=0
 end
@@ -47,8 +47,43 @@ local function project(s,x,y,z)
   local wy=x*s.ca+y*s.sa
   return wx,wy*SE-z*CE,wy*CE+z*SE
 end
-local function shade(s,i,nx,ny,nz,c,glow)
+-- A number by chance for a place. A sine gives other places on each graphics chip, so this function has none.
+local function rnd(x) x=x*.1031%1 x=x*(x+33.33) return x*(x+x)%1 end
+local function blend(t,r,g,b,u) return {t[1]+(r-t[1])*u,t[2]+(g-t[2])*u,t[3]+(b-t[3])*u} end
+-- The rare dyes, and the strands of hair and fur. stage.lua has the same rules. low is how far the hem of a cloth is away,
+-- fold is the place in its folds, from -1 to 1, and warm tells gold from silver. Return the colour, a factor for it, and whether it glows.
+local function finish(s,i,fin,t,shades,level,ny,nz,glow,low,fold,warm)
+  local x,y=i%s.w-s.ox-(s.gx or 0),floor(i/s.w)-s.oy-(s.gy or 0)
+  local id=s.part or 0
+  local r=rnd(x*1.13+y*7.31+id)
+  -- The numbers are the ones of R.finish in rig.lua.
+  if fin==1 then
+    local h=low and 1-low/13 or (ny-.4)*1.3
+    if h>0 then t=blend(t,255,96+130*h,24+70*h*h,min(1,h*1.5)) glow=glow or h>.4 end
+  elseif fin==3 then
+    if r>.984 then t={168,176,240} else t=shades[min(level,3)] return t,.86,glow end
+  elseif fin==8 and warm then
+    if level<4 then t=blend(t,208,138,34,.34) end
+    if fold and fold>0 then t=blend(t,255,224,120,.62*fold*fold) end
+    if r>.985 then t={255,246,196} end
+  elseif fin==8 then
+    t=blend(t,206,216,255,level<4 and .22 or .05)
+    if fold and fold>0 then t=blend(t,246,250,255,.5*fold*fold) end
+  elseif fin==9 then
+    t=blend(t,150,206,255,nz<.5 and .55 or level<4 and .34 or .08)
+    if r>.98 then t={255,255,255} end
+  elseif fin==10 then
+    r=rnd(floor(x/2)*1.13+floor(y/2)*7.31+id)
+    if r>.945 then t={255,226,190} else return t,.88+.24*r,glow end
+  else return t,.8+.36*rnd(x*2.17+floor(y/4)*5.3+id),glow end
+  return t,1,glow
+end
+-- dim makes a pixel of a cloth darker, fold turns its light, and low is how far its hem is away.
+local function shade(s,i,nx,ny,nz,c,glow,dim,fold,low)
   local d=nx*LX+ny*-LY+nz*LZ
+  -- Cloth spreads the light, so its dark side is not as dark as the one of a solid part.
+  if fold then d=d*.84+.2+.42*s.turn*fold end
+  local fin=s.fin or 0
   local level
   if glow then level=d>.55 and 6 or 5
   else level=d<-.32 and 1 or d<.06 and 2 or d<.36 and 3 or d<.73 and 4 or d<.92 and 5 or 6 end
@@ -57,19 +92,21 @@ local function shade(s,i,nx,ny,nz,c,glow)
   local shades=ramp(c)
   local t=shades[level]
   -- A narrow reflection breaks up the broad bands on steel and silver.
-  if not glow and t[3]>t[1] and shades[4][2]>113 then
-    local h=nz*.92-nx*.29-ny*.31
+  if not glow and (fin==8 or not fold and t[3]>t[1] and shades[4][2]>113) then
+    local h=nz*.92-nx*.29-ny*.31+(fold and .1*fold or 0)
     if h>.967 then t=shades[6] elseif h>.89 then t=shades[5]
     elseif level==4 and ny>-.2 then t=shades[3] end
   end
   local f=1
+  if fin>0 then t,f,glow=finish(s,i,fin,t,shades,level,ny,nz,glow,low,fold,c/65536%256>c%256) end
+  f=f*(dim or 1)
   if s.density and not glow then
     if s.part then
       -- A fine grain sits on the part of a figure and moves with it.
       local x,y=i%s.w-s.ox-s.gx,floor(i/s.w)-s.oy-s.gy
       local h=sin(x*12.9898+y*78.233+s.part)*43758.5453
-      f=.9+.16*(h-floor(h))
-    else f=.84+(i*71+i%13*37)%97*.003 end
+      f=f*(.9+.16*(h-floor(h)))
+    else f=f*(.84+(i*71+i%13*37)%97*.003) end
   end
   s.px[i*4],s.px[i*4+1],s.px[i*4+2],s.px[i*4+3]=min(255,t[1]*f),min(255,t[2]*f),min(255,t[3]*f),255
 end
@@ -306,23 +343,139 @@ local function wave(s,p,c,soft)
     end
   end
 end
+-- A panel of cloth with its folds, its pattern and its hem. stage.lua has the same rules, and rig.lua names the numbers of a weave.
+local function drape(s,p,c,glow)
+  local z,w=floor(p.bz*32),floor(p.bw*32)
+  local x1,y1,z1,x2,y2,z2=p.ax,p.ay,z/8-256,p.az,p.aw,(p.bz*32-z)*512-256
+  local x3,y3,z3,x4,y4,z4=p.bx,p.by,w/8-256,p.cz,p.cw,(p.bw*32-w)*512-256
+  local ux,uy,uz,vx,vy,vz=x3-x1,y3-y1,z3-z1,x4-x2,y4-y2,z4-z2
+  local nx,ny,nz=uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx
+  local l=1/max(.001,sqrt(nx*nx+ny*ny+nz*nz))
+  local side=nz<0 and -1 or 1
+  nx,ny,nz=nx*l*side,ny*l*side,nz*l*side
+  local sx,sy,sz=x2-x1+x3-x4,y2-y1+y3-y4,z2-z1+z3-z4
+  local wide=sqrt(sx*sx+sy*sy+sz*sz)
+  l=side/max(.001,wide)
+  sx,sy,sz=sx*l,sy*l,sz*l
+  s.turn=sx*LX-sy*LY+sz*LZ
+  local id=floor(p.cx)
+  local q=(p.cx-id)*131072
+  -- The width and the length are in pixels of a figure with the normal size.
+  local size=.5/(1+floor(q/16384))
+  q=q%16384
+  wide=wide*size
+  local dx,dy,dz=x4-x1+x3-x2,y4-y1+y3-y2,z4-z1+z3-z2
+  local long=size*sqrt(dx*dx+dy*dy+dz*dz)
+  s.part=id
+  local round=q%2048<512 and .2 or .38
+  local bright=q>=8192 if bright then q=q-8192 end
+  local top=q>=4096 if top then q=q-4096 end
+  local lined=q>=2048 if lined then q=q-2048 end
+  local f=floor(q/512) q=q-f*512
+  local right=q>=256 if right then q=q-256 end
+  local left=q>=128 if left then q=q-128 end
+  local edge=floor(q/16)
+  local kind=q-edge*16
+  local seam=min(2.4,wide*.17)
+  local r1,g1,b1=rgb(c)
+  local r2,g2,b2=rgb(p.cy*131072)
+  local function draw(ax,ay,az,bx,by,bz,ex,ey,ez,lower)
+    local ux,uy,vx,vy=bx-ax,by-ay,ex-ax,ey-ay
+    local det=ux*vy-uy*vx
+    if abs(det)<.01 then return end
+    for py=max(0,floor(min(ay,by,ey)+s.oy)),min(s.h-1,floor(max(ay,by,ey)+s.oy)+1) do
+      for px=max(0,floor(min(ax,bx,ex)+s.ox)),min(s.w-1,floor(max(ax,bx,ex)+s.ox)+1) do
+        local qx,qy=px+.5-s.ox-ax,py+.5-s.oy-ay
+        local a,b=(qx*vy-qy*vx)/det,(ux*qy-uy*qx)/det
+        if a>=-.03 and b>=-.03 and a+b<=1.03 then
+          local depth=az+a*(bz-az)+b*(ez-az)
+          local i=py*s.w+px
+          if depth>s.z[i] and dry(s,px,py,depth) then
+            -- The place across and down the panel.
+            local u,v=lower and a or a+b,lower and a+b or b
+            u,v=max(0,min(1,u)),max(0,min(1,v))
+            local low,y=(1-v)*long,v*long
+            local fold,cut,m,dim,lit=sin(6.2831853*u*f)*(top and .3+.7*v or 1),0,0,1,false
+            if edge>0 then
+              if edge<3 or edge==7 then cut=f>0 and .7-.7*cos(6.2831853*u*f) or 0
+              elseif edge==3 then local x=u*5+id*.37 cut=(1+7*rnd(floor(x)+id))*abs(x%1-.5)*2
+              elseif edge==4 then cut=low<5 and u*4%1>.55 and 9 or 0
+              elseif edge==5 then cut=28*(u-.5)*(u-.5)
+              else cut=2.4*rnd(floor(u*8)+id) end
+              -- A panel that shows its edge keeps its whole hem, because single points would remain.
+              cut=cut*min(1,nz*2.6)
+            end
+            if low>=cut then
+              if kind>0 then
+                if kind==1 then m=(u*2+.25)%1<.5 and 1 or 0
+                elseif kind==2 then m=y/8%1<.5 and 1 or 0
+                elseif kind==3 then
+                  m=(u*2%1<.5 and .5 or 0)+(y/8%1<.5 and .5 or 0)
+                  if (u*2+.75)%1<.14 or (y/8+.75)%1<.14 then dim=1.3 end
+                elseif kind==4 then dim=.76+.44*rnd(floor(u*8)*3.1+floor(y/3)*7.7+id)
+                elseif kind==5 then
+                  y=y/7
+                  local x=u*max(1,floor(wide/6+.5))+.5*(floor(y)%2)
+                  local r=y%1+abs(x%1-.5)*1.1
+                  dim=r>1 and .55 or (r>.8 and 1.12 or .92)+.2*rnd(floor(x)+floor(y)*5.7+id)
+                  m=r<=1 and r>.8 and .3 or 0
+                elseif kind==6 then dim=((u*2+y/11)%1<.17 or (u*2-y/11)%1<.17) and .7 or 1
+                elseif kind==7 then dim=(floor(u*wide/2)+floor(y/2))%2<.5 and .84 or 1.05
+                elseif kind==8 then m=abs(u*2%1-.5)*wide*.5+abs(y/9%1-.5)*9<1.9 and 1 or 0
+                elseif kind==9 then
+                  -- One sign in the middle of each panel, three points wide and four high.
+                  local x,q=floor((u-.5)*wide/1.6+1.5),floor((low-5)/1.6)
+                  m=q>=0 and q<4 and x>=0 and x<3 and rnd(x*1.7+q*3.3+id)>(x==1 and .2 or .55) and 1 or 0
+                else m=u<.5 and 1 or 0 end
+                lit=bright and m>.9 and side>0
+              end
+              if edge==1 then if low<cut+2.4 then m=1 end
+              elseif edge==2 then if low<cut+3.2 or low>cut+4.4 and low<cut+5.6 then m=1 end
+              elseif edge==4 then if low<6 then m=1 end
+              elseif edge==6 then if low<6.5 then m,dim=1,.8+.4*rnd(floor(u*8)*3.1+floor(low/3)*7.7+id) end end
+              if left and u*wide<seam or right and (1-u)*wide<seam then m=1 end
+              if side<0 then dim=dim*.72 if lined then m=1 end end
+              local k=(u*2-1)*round
+              local x,y,z=nx+sx*k,ny+sy*k,nz+sz*k
+              local l=1/sqrt(x*x+y*y+z*z)
+              s.z[i],s.id[i]=depth,id+256
+              shade(s,i,x*l,y*l,z*l,floor(r1+(r2-r1)*m)*65536+floor(g1+(g2-g1)*m)*256+floor(b1+(b2-b1)*m),glow or lit,dim,fold,edge>0 and low or 99)
+            end
+          end
+        end
+      end
+    end
+  end
+  draw(x1,y1,z1,x2,y2,z2,x3,y3,z3,false)
+  draw(x1,y1,z1,x3,y3,z3,x4,y4,z4,true)
+end
 -- Draw the shapes that rig.lua traced.
 function S.paint(s,list,from,to)
   for i=from,to-1 do
     local p=list[i]
     local kind,glow,c=floor(p.a/32),p.a%32>=16,p.r*65536+p.g*256+p.b
-    s.wet=p.a%16>=4
+    -- The numbers of the alpha byte: 4 is for a figure in the water, 2 alone is for polished metal, and the rest is a finish.
+    local fin=p.a%4+(p.a%16>=8 and 8 or 0)
+    s.wet=p.a%8>=4
     s.part,s.gx,s.gy=p.cx,kind<2 and floor(p.ax) or 0,kind<2 and floor(p.ay) or 0
-    s.sheen=p.a%4>=2
+    s.sheen,s.fin=fin==2,fin~=2 and fin or 0
     if kind==0 then capsule(s,p.cx,p.ax,p.ay,p.az,p.bx,p.by,p.bz,p.aw,p.bw,c,glow)
     elseif kind==1 then oval(s,p.cx,p.ax,p.ay,p.az,p.aw,p.bx,p.by,p.bz,p.bw,p.cy,p.cz,p.cw,c,glow)
     elseif kind==2 then facet(s,p.cx,p.ax,p.ay,p.bz,p.az,p.aw,p.bw,p.bx,p.by,p.cy,c,0,glow)
     elseif kind==3 then
       if not s.wet or (s.top or 0)<3 or not behind(s,p.ax+p.az/2,p.ay+p.aw/2,p.bx) then speck(s,p.ax+s.ox,p.ay+s.oy,p.bx-3,p.bx,c,p.az,p.aw) end
     elseif kind==4 then streak(s,p,c)
-    else wave(s,p,c,glow) end
+    elseif kind==5 then wave(s,p,c,glow)
+    else drape(s,p,c,glow) end
   end
-  s.part,s.wet=nil,nil
+  s.part,s.wet,s.fin=nil,nil,nil
+end
+-- How far the pixel j lies behind the pixel i of another part. A panel of cloth has a number above 255, and the way between two
+-- panels counts less, because they meet at a steep edge without a line.
+local function drop(s,i,j)
+  local a,b=s.id[i],s.id[j]
+  if a==b then return 0 end
+  return s.z[j]-s.z[i]-(a>255 and b>255 and 2 or 0)
 end
 -- Add an outline around the figure and darker lines where parts overlap.
 function S.outline(s,c,inner)
@@ -337,9 +490,9 @@ function S.outline(s,c,inner)
       if inner~=false then
         -- A large depth step marks an edge between two parts.
         local step=0
-        if x+1<w and src[i+1]==1 and s.id[i+1]~=s.id[i] then step=max(step,s.z[i+1]-s.z[i]) end
-        if y+1<h and src[i+w]==1 and s.id[i+w]~=s.id[i] then step=max(step,s.z[i+w]-s.z[i]) end
-        if x>0 and src[i-1]==1 and s.id[i-1]~=s.id[i] then step=max(step,s.z[i-1]-s.z[i]) end
+        if x+1<w and src[i+1]==1 then step=max(step,drop(s,i,i+1)) end
+        if y+1<h and src[i+w]==1 then step=max(step,drop(s,i,i+w)) end
+        if x>0 and src[i-1]==1 then step=max(step,drop(s,i,i-1)) end
         if step>2.2 then
           s.px[i*4],s.px[i*4+1],s.px[i*4+2]=s.px[i*4]*.5+R*.2,s.px[i*4+1]*.5+G*.2,s.px[i*4+2]*.5+B*.3
         end

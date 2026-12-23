@@ -50,6 +50,9 @@ local function crisp(k,dot,large) return k*dot>(large and .7 or .8) and k*dot<(l
 -- item gives the icon the look of its metal and of its marks.
 local function icon(id,x,y,k,a,item)
   k=k or 1
+  -- An item with the form of another item shows the icon of that one.
+  local guise=item and item.guise and X.items[item.guise]
+  if guise then id=guise.icon end
   local dot=g.transformPoint(1,0)-g.transformPoint(0,0)
   local wide=k*15*dot>34
   local own=item and F.own(item,wide)

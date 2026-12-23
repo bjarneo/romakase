@@ -9,26 +9,26 @@ local function other(name,as,o)
   c.others=c.others or {}
   c.others[#c.others+1]=as
 end
--- People.
+-- People. wardrobe.lua gives the people of the towns clothes of their own, and these rows are for all others.
 local skins={0xe6b088,0xc98a5e,0x8f5a3c,0xf0c8a4}
-add('farmer','human',{skin=skins[2],shirt=0xb98a4a,legs=0x5b4a3a,hair=0x5a3a22,helm='brim',helmc=0xd9b45a})
-add('weaver','human',{skin=skins[1],shirt=0x7a9ec2,robe=0x5b7fa8,hair=0xa8562c,long=true,apron=0xe8dcc0})
-add('merchant','human',{skin=skins[4],shirt=0x995635,sleeve=0xe1c7a3,robe=0x803f2c,hair=0x3a2a22,beard=0x3a2a22,belt=0x593522,apron=0xdab478,wide=1.12,helm='cap',helmc=0x5d3926})
-add('smith','human',{skin=skins[3],shirt=0x6a5a52,sleeve=skins[3],legs=0x3f3a44,hair=0x201820,beard=0x201820,apron=0x7a4a2c,wide=1.15,weapon='mace',shape='forge_hammer',metal=0x9aa4b4})
-add('healer','human',{skin=skins[1],shirt=0xe9e4d4,robe=0xd9d2c0,hair=0xc9a45a,long=true,belt=0x4d9a6a,trim=0x4d9a6a})
-add('mage','human',{skin=skins[4],shirt=0x4a4a9a,robe=0x3c3c82,hair=0xd8d8e4,beard=0xe4e4ee,helm='hat',helmc=0x4a4a9a,weapon='staff',shape='runestaff',metal=0x74e2ff,cast=true})
-add('banker','human',{skin=skins[2],shirt=0x2f4a4a,robe=0x28403f,hair=0x8a8a92,belt=0xe0b040,trim=0xe0b040})
-add('keeper','human',{skin=skins[3],shirt=0x983e2f,sleeve=0xd4c0a6,robe=0x934335,trim=0xe0c080,belt=0x62341c,hair=0x2a1a1a,long=true,apron=0xe4d8c0})
-add('ranger','human',{skin=skins[2],shirt=0x4a6a3a,legs=0x5a4a34,helm='hood',helmc=0x3d5a32,cloak=0x3d5a32,weapon='bow',metal=0x9a6a3a,quiver=true})
-add('sailor','human',{skin=skins[1],shirt=0xe4e0d4,legs=0x34507a,hair=0x6a3a1e,beard=0x6a3a1e,helm='cap',helmc=0xb03a3a})
-add('noble','human',{skin=skins[4],shirt=0x9a2f4a,robe=0x7d2440,hair=0xd9a34a,long=true,cloak=0xe0c070,belt=0xf0c850,trim=0xf0c850})
+add('farmer','human',{skin=skins[2],shirt=0xb98a4a,legs=0x5b4a3a,hair=0x5a3a22,armor='tunic',armorc=0xb98a4a,shins='trousers',shinsc=0x5b4a3a,helm='strawhat'})
+add('weaver','human',{skin=skins[1],woman=true,hair=0xa8562c,style='braids',armor='longdress',armorc=0x5b7fa8,over='sash',overc=0xe8b050,wide=.94})
+add('merchant','human',{skin=skins[4],hair=0x3a2a22,beard=0x3a2a22,armor='doublet',armorc=0x803f2c,shins='trousers',shinsc=0x4a3a34,over='waistsash',overc=0xdab478,helm='cap',helmc=0x5d3926,wide=1.12})
+add('smith','human',{skin=skins[3],shirt=0x6a5a52,sleeve=skins[3],legs=0x3f3a44,hair=0x201820,style='tied',beard=0x201820,over='apron',overc=0x7a4a2c,overf=0x3a2418,hands='softgloves',handsc=0x5a3a28,wide=1.15,weapon='mace',shape='forge_hammer',metal=0x9aa4b4})
+add('healer','human',{skin=skins[1],woman=true,hair=0xc9a45a,style='long',armor='longdress',armorc=0xe4dcca,armorf=0x4d9a6a,over='sash',overc=0x4d9a6a,overf=0xf0e6cc,wide=.94})
+add('mage','human',{skin=skins[4],hair=0xd8d8e4,style='long',beard=0xe4e4ee,armor='magecoat',armorc=0x3c3c82,helm='widehat',helmc=0x4a4a9a,weapon='staff',shape='runestaff',metal=0x74e2ff,cast=true})
+add('banker','human',{skin=skins[2],hair=0x8a8a92,whiskers='moustache',beard=0x8a8a92,armor='finerobe',armorc=0x28403f,armorf=0xe0b040})
+add('keeper','human',{skin=skins[3],woman=true,hair=0x2a1a1a,style='tied',shirt=0xe8dfc8,fore=skins[3],shins='skirt',shinsc=0x934335,shinsf=0xe0c080,over='apron',overc=0xe4d8c0,overf=0x934335,wide=.96})
+add('ranger','human',{skin=skins[2],legs=0x5a4a34,armor='tunic',armorc=0x4a6a3a,shins='trousers',shinsc=0x5a4a34,feet='highboots',mantle='hoodcloak',mantlec=0x3d5a32,mantlef=0x2c4226,weapon='bow',metal=0x9a6a3a,quiver=true})
+add('sailor','human',{skin=skins[1],hair=0x6a3a1e,beard=0x6a3a1e,armor='striped',armorc=0xe4e0d4,armorf=0x34507a,shins='trousers',shinsc=0x34507a,over='waistsash',overc=0xb03a3a,helm='bandana',helmc=0xb03a3a})
+add('noble','human',{skin=skins[4],woman=true,hair=0xd9a34a,style='long',armor='finerobe',armorc=0x7d2440,armorf=0xf0c850,mantle='furcloak',mantlec=0x4a2050,helm='circlet',wide=.94})
 -- Isolde Thorne, about 50 years old: long grey hair, a circlet, and white plate over a green gown.
-add('warden','human',{skin=0xa86c48,shirt=0x2f6b49,sleeve=0x2f6b49,robe=0x2f6b49,chest=0xeef0e6,pauldron=0xeef0e6,bracer=0xe2e6da,glove=0x4a3a2c,trim=0xeef0e6,cloak=0x24583c,hair=0xa2a6b2,strand=0xc9cdd6,long='waist',helm='circlet',helmc=0xf0c850,wide=.94,weapon='staff',shape='runestaff',metal=0x7af0a0})
-add('guard','human',{skin=skins[1],shirt=0x8f9cb4,sleeve=0x6a7890,legs=0x4a5468,greave=0x8f9cb4,cloak=0x2f7a6a,helm='helm',helmc=0xa9b6cc,pauldron=0xa9b6cc,weapon='spear',shape='halberd',metal=0xdfe8fa,shield=0x2f7a6a,board='round_shield',chest=0xa9b6cc})
+add('warden','human',{skin=0xa86c48,woman=true,shirt=0x2f6b49,sleeve=0x2f6b49,robe=0x2f6b49,chest=0xeef0e6,pauldron=0xeef0e6,bracer=0xe2e6da,glove=0x4a3a2c,trim=0xeef0e6,cloak=0x24583c,hair=0xa2a6b2,strand=0xc9cdd6,long='waist',helm='circlet',helmc=0xf0c850,wide=.94,weapon='staff',shape='runestaff',metal=0x7af0a0})
+add('guard','human',{skin=skins[1],shirt=0x7a8498,sleeve=0x7a8498,legs=0x3f4658,boots=0x3a3440,glove=0x5a4638,feet='highboots',feetc=0x4a4048,over='tabard',overc=0x2f7a6a,overf=0xf0c850,sign='sun',helm='helm',helmc=0xa9b6cc,weapon='spear',shape='halberd',metal=0xdfe8fa,shield=0x2f7a6a,board='round_shield'})
 add('knight','human',{skin=skins[2],shirt=0x8a94a8,legs=0x5a6478,greave=0x9aa6bc,cloak=0xa83a4a,helm='great',helmc=0xb4c0d6,pauldron=0xb4c0d6,weapon='sword',shape='longsword',metal=0xdfe8fa,shield=0xa83a4a,board='kite',rim=0xdfe8fa,chest=0xb4c0d6})
-add('huntress','human',{skin=skins[3],shirt=0x7a4a2e,legs=0x4a3a2e,hair=0x1e1620,long=true,cloak=0x6a5a34,weapon='bow',shape='longbow',metal=0xb07a44,quiver=true,belt=0x4a2a1a})
-add('adept','human',{skin=skins[1],shirt=0x7a3f8a,robe=0x5f3070,hair=0xc04a2a,long=true,weapon='staff',shape='shard_staff',metal=0xff9a3a,cast=true,cloak=0x43224f})
-add('bandit','human',{skin=skins[2],shirt=0x5a4a44,legs=0x3a3236,helm='hood',helmc=0x6a2f2f,weapon='knife',belt=0x2a1a1a,cloak=0x4a2424})
+add('huntress','human',{skin=skins[3],woman=true,legs=0x4a3a2e,hair=0x1e1620,style='braids',armor='tunic',armorc=0x7a4a2e,shins='trousers',shinsc=0x4a3a2e,feet='highboots',mantle='shortcape',mantlec=0x6a5a34,weapon='bow',shape='longbow',metal=0xb07a44,quiver=true,wide=.94})
+add('adept','human',{skin=skins[1],woman=true,hair=0xc04a2a,style='topknot',armor='magecoat',armorc=0x5f3070,armorf=0xffa040,mantle='shortcape',mantlec=0x43224f,mantlef=0xc8783a,weapon='staff',shape='shard_staff',metal=0xff9a3a,cast=true,wide=.94})
+add('bandit','human',{skin=skins[2],shirt=0x5a4a44,legs=0x3a3236,helm='hood',helmc=0x6a2f2f,weapon='knife',belt=0x2a1a1a,cloak=0x4a2424,tatter=true})
 other('bandit','bandit_cutlass',{helmc=0x4a5a44,cloak=0x33402f,weapon='sword',shape='scimitar',fit=0x9a6a3a})
 add('brigand','human',{skin=skins[1],shirt=0x6a5240,legs=0x3f3630,helm='hood',helmc=0x4a4a3a,weapon='cross',quiver=true,belt=0x2a1a1a})
 -- Raiders.
@@ -46,7 +46,7 @@ other('skeleton','skeleton_shield',{shield=0x6a4a34,board='buckler',rim=0x9a8a7a
 add('skeleton_archer','human',{skin=0xf1e6c8,shirt=0xe4d8b8,legs=0xe4d8b8,boots=0xd4c6a4,bones=true,thin=true,weapon='bow',metal=0x6a5a4a,fit=0x4a3a34,quiver=true,eye=0x7ae8ff})
 add('drowned','human',{skin=0x8aa88a,shirt=0x5a6a5a,legs=0x3e4a44,sleeve=0x7a9a80,lean=2.2,reach=4,eye=0xe8ffe0,sockets=true,hair=0x4a5a40,long=true})
 add('wraith','ghost',{c=0x8aa8c8,hood=0x6a84a8,eye=0x8ff7ff})
-add('lich','human',{skin=0xe8dcc0,shirt=0x4a2a6a,robe=0x3c2058,bones=false,sockets=true,eye=0x5affa0,thin=true,helm='crown',helmc=0xd0a030,weapon='staff',shape='skull_staff',metal=0x5affa0,cast=true,cloak=0x2a1440,k=1.08},52,56)
+add('lich','human',{skin=0xe8dcc0,shirt=0x4a2a6a,robe=0x3c2058,bones=false,sockets=true,eye=0x5affa0,thin=true,helm='crown',helmc=0xd0a030,weapon='staff',shape='skull_staff',metal=0x5affa0,cast=true,cloak=0x2a1440,tatter=true,k=1.08},52,56)
 -- Beasts of the wild.
 add('hen','bird',{c=0xe8ddc8,wing=0xd4c4a4,tip=0xa88a64,fan=0xc8b088,comb=0xe04a3a,neck=3.6,tent=true,tail=4.6,arm=4,hand=5.4,k=.85},28,28)
 add('rabbit','beast',{kind='hare',c=0xb89a78,belly=0xe8dcc8,len=3.2,girth=2.2,leg=2.4,lr=.9,head=1.9,snout=1.2,neck=1.6,neckz=1.4,hind=1.15,inner=0xd89a90},28,28)

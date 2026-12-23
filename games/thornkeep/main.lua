@@ -439,6 +439,7 @@ local function buildScene()
   veil=open and min(1,veil+.05) or h.y<LAND and max(0,veil-.05) or 0
   scene.weather=open and w.power>0 and w.show or nil
   scene.weatherPower,scene.wind=w.power,w.wind
+  Motion.air=open and w.wind or 0
   -- dew is the mist of a morning, which a pack sets.
   scene.cloud,scene.mist,scene.sand=w.cloud*veil,max(w.mist,w.dew or 0)*veil,w.sand
 end
@@ -463,7 +464,7 @@ local function buildTitle()
   scene.glows={}
   U.stack={}
   crowd={}
-  for _,p in ipairs(World.places.people) do if p.town==1 and World.build[World.at(p.x,p.y)]==0 then local a=#crowd*3*math.pi/4 crowd[#crowd+1]={x=p.x,y=p.y,z=World.z(p.x,p.y),look=R.look(p.look),fx=math.cos(a),fy=sin(a),shadow=2,depth=p.x+p.y} end end
+  for _,p in ipairs(World.places.people) do if p.town==1 and World.build[World.at(p.x,p.y)]==0 then local a=#crowd*3*math.pi/4 crowd[#crowd+1]={x=p.x,y=p.y,z=World.z(p.x,p.y),look=R.look(p.look,p),fx=math.cos(a),fy=sin(a),shadow=2,depth=p.x+p.y} end end
   table.sort(crowd,function(a,b) return a.depth<b.depth end)
   title.save=M.load()
   title.items=title.save and {'Continue','New realm','Quit'} or {'New realm','Quit'}
@@ -485,12 +486,12 @@ local function titleScene()
   Stage.finish()
 end
 local names={'Alva','Bryn','Corin','Dagny','Eskil','Freya','Gorm','Hedda','Ivar','Juna','Kaia','Leif','Mira','Njord','Oda','Perrin','Runa','Sten','Tove','Ulf','Vera','Ylva'}
-local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'shirt','Clothes'},{'voice','Voice',2},{'begin','Begin the journey'}}
+local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'beard','Beard'},{'shirt','Clothes'},{'voice','Voice',2},{'begin','Begin the journey'}}
 local function newCreation()
-  creation={sel=1,name=love.math.random(#names),calling=1,skin=love.math.random(4),cut=love.math.random(2),hair=love.math.random(4),shirt=love.math.random(6)}
-  creation.voice=creation.cut==2 and 2 or 1
+  creation={sel=1,name=love.math.random(#names),calling=1,skin=love.math.random(4),cut=love.math.random(#H.cuts),hair=love.math.random(4),beard=max(1,love.math.random(-2,#H.beards)),shirt=love.math.random(6)}
+  creation.voice=creation.beard==1 and love.math.random(2) or 1
   for i=1,2 do A.near(G.heroVoice{voice=i}) end
-  fields[3][3],fields[4][3],fields[5][3],fields[6][3]=#H.skins,#H.cuts,#H.hairs,#H.shirts
+  fields[3][3],fields[4][3],fields[5][3],fields[6][3],fields[7][3]=#H.skins,#H.cuts,#H.hairs,#H.beards,#H.shirts
   F.worn.side=7
   mode='create'
 end
@@ -528,7 +529,7 @@ local function start(save)
   if dirtyWorld then resetWorld() end
   dirtyWorld=true
   if save then M.unpack(save) else
-    G.new(creation.calling,{name=names[creation.name],skin=creation.skin,cut=creation.cut,hair=creation.hair,shirt=creation.shirt,voice=creation.voice})
+    G.new(creation.calling,{name=names[creation.name],skin=creation.skin,cut=creation.cut,hair=creation.hair,beard=creation.beard,shirt=creation.shirt,voice=creation.voice})
     G.say('Press '..U.key('a')..' to act and '..U.key('start')..' for the menu.','9cde66')
     M.save()
   end
@@ -625,6 +626,7 @@ local function prepare()
     -- The hero can call his steed at each moment, so its pictures wait for him.
     local n,p=G.nextSteed()
     if n and (H.leading(G.hero,p) or H.ready(G.hero,n)) then return true end
+    if R.company(G.hero.x,G.hero.y) then return true end
     return U.chart(4)
   end
   if R.record() then return true end
@@ -901,9 +903,9 @@ function love.draw()
     U.panel(x,y,pw,ph)
     U.text('Who walks into Rowanmere?',x+10,y+8,'ffda48')
     local c=X.callings[creation.calling]
-    local values={name=names[creation.name],calling=c.name,skin='Tone '..creation.skin,cut=H.cuts[creation.cut],hair='Shade '..creation.hair,shirt='Dye '..creation.shirt,voice=creation.voice==2 and 'High' or 'Low'}
+    local values={name=names[creation.name],calling=c.name,skin='Tone '..creation.skin,cut=H.cuts[creation.cut],hair='Shade '..creation.hair,beard=H.beards[creation.beard],shirt='Dye '..creation.shirt,voice=creation.voice==2 and 'High' or 'Low'}
     for i,f in ipairs(fields) do
-      local ry=y+11+i*14
+      local ry=y+9+i*13
       if i==creation.sel then U.color('78502a') g.rectangle('fill',x+8,ry-2,pw-126,13) U.color('ffdb87') g.rectangle('fill',x+8,ry-2,2,13) end
       U.text(f[2],x+14,ry,f[1]=='begin' and '9ae05a' or 'fff8df')
       if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end

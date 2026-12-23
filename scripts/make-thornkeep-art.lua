@@ -594,7 +594,13 @@ local function figure(s,o,x,y,z)
     if kind==0 then p.az,p.bx,p.by,p.bz=p.az+depth,p.bx+px,p.by+py,p.bz+depth
     elseif kind==1 then p.az=p.az+depth
     elseif kind==2 then p.az,p.aw,p.bx,p.by=p.az+px,p.aw+py,p.bx+px,p.by+py p.bz,p.bw,p.cy=p.bz+depth,p.bw+depth,p.cy+depth
-    elseif kind==3 then p.bx=p.bx+depth end
+    elseif kind==3 then p.bx=p.bx+depth
+    elseif kind==6 then
+      -- Two numbers of a panel hold the depth of two corners each. See the function deep in rig.lua. The hem has the colour of the stone too.
+      local d=floor(depth*8+.5)*(1/32+1/131072)
+      p.az,p.aw,p.bx,p.by,p.cz,p.cw,p.bz,p.bw=p.az+px,p.aw+py,p.bx+px,p.by+py,p.cz+px,p.cw+py,p.bz+d,p.bw+d
+      p.cy=0x8c8896/131072
+    end
     local l=(p.r*.3+p.g*.59+p.b*.11)*.75+44
     p.r,p.g,p.b=l*.98,l*.96,min(255,l*1.05)
   end
@@ -1034,7 +1040,6 @@ for _,name in ipairs(Arms.shieldOrder) do arm('shield',name) end
 arm('weapon','pick') arm('weapon','rod') arm('weapon','forge_hammer','hammer')
 icon('shovel',function(s) S.face(s,math.rad(270)) limb(s,5,0,6,-2,0,-2,.9,.9,wood) egg(s,-4,0,-4,3,1.4,3.4,0x9aa4b4) end)
 local function vest(name,c,t) icon(name,function(s) S.face(s,math.rad(20)) limb(s,0,0,-4,0,0,2,4,4.4,c) for d=-1,1,2 do limb(s,0,d*4,3,0,d*7,0,2.2,1.8,c) end dot(s,4,-.5,2,t,3,2,2) dot(s,4,-.5,-1,t,3,2,2) end) end
-vest('cloth',0xc8b088,0x8a6a4a) vest('robe',0x4a4a9a,0xf0d060)
 piece('body','leather') piece('body','studded') piece('body','ringmail','mail') piece('body','chainmail','chain') piece('body','plate') piece('body','drakescale','scale')
 piece('body','fluted','fluted_plate') piece('hands','iron','gauntlets') piece('shins','iron','greaves') piece('feet','iron','warboots') piece('barding','steel','barding')
 piece('head','helm') piece('head','great') piece('head','dragon','dragonhelm') piece('head','visored','visored_helm') piece('head','winged','winged_helm') piece('head','horned','horned_helm')
@@ -1042,9 +1047,6 @@ for _,set in ipairs{'warden','dusk','bale','rime','bone','leafsteel','firstfire'
   piece('body',set,set..'_plate') piece('head',set,set..'_helm') piece('hands',set,set..'_gauntlets') piece('shins',set,set..'_greaves')
 end
 local function helm(name,c,p) icon(name,function(s) S.face(s,math.rad(25)) egg(s,0,0,0,5.6,5.4,5.8,c) for d=-1,1,2 do dot(s,5.6,d*2,-.6,ink,3,2,1) end if p then for i=0,3 do ball(s,-1-i,0,5.6-i*.3,1.4,p) end end end) end
-helm('cap',0x9a6238) helm('hood',0x3d5a32)
-icon('hat',function(s) S.face(s,math.rad(25)) egg(s,0,0,-3,7,7,1,0x4a4a9a) for i=0,5 do egg(s,0,0,-2+i*1.5,3.8-i*.6,3.8-i*.6,1.2,0x4a4a9a) end end)
-icon('cloak',function(s) S.face(s,0) for i=0,6 do egg(s,0,0,5-i*1.9,1.6,2.4+i*.7,1.6,0x9a2f4a) end ball(s,1,0,5,1.3,gold) end)
 icon('ring',function(s) S.face(s,math.rad(30)) for i=0,11 do local a=i*.5236 ball(s,0,cos(a)*4,sin(a)*4-1,1.2,gold) end ball(s,1,0,4,2,0x65e0ff,true) end) icon('charm',function(s) S.face(s,0) for i=0,9 do local a=i*.628 ball(s,0,cos(a)*4.6,sin(a)*3.6+3,.7,gold) end ball(s,1,0,-2.4,3,0xe8506a,true) end)
 local function flask(name,c) icon(name,function(s) ball(s,0,0,-2,4.6,c) limb(s,0,0,1,0,0,5,1.5,1.5,0xd8e8f0) limb(s,0,0,5,0,0,6.6,1.7,1.5,0xa87448) dot(s,3,-1,0,0xffffff,4,1,2) end) end
 flask('heal',0xe0405a) flask('mana',0x4a7af0) flask('cure',0xf0c040) flask('vigor',0x5ac86a) flask('poison',0x9a5ad8) flask('swift',0x5ad8e0) flask('night',0xf4ecc0)

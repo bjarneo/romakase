@@ -19,9 +19,10 @@
 --   hop           The height of a jump, from 0 to 1. 1 is 12 pixels or more.
 --   free          The rules gave no moment for the blow of a movement, so its curve sets the moment.
 --   stand         1 lets the feet take the stance of a movement, and 0 keeps them in the step.
+--   flow, swing, gust, flap   Loose cloth: the air of the way ahead, the lag in a turn, the strength of the wind and the phase of its waves.
 local ffi=require 'ffi'
 local Rig=require 'rig'
-local Arms,Plates,Wings=require 'arms',require 'plates',require 'wings'
+local Arms,Plates,Wings,Clothes=require 'arms',require 'plates',require 'wings',require 'clothes'
 local M={}
 local sin,cos,pi,max,min,abs,floor,sqrt,atan2=math.sin,math.cos,math.pi,math.max,math.min,math.abs,math.floor,math.sqrt,math.atan2
 local TAU=2*pi
@@ -64,9 +65,9 @@ local beats={[0]={0,.5,.25,.75},{0,.5,.5,1},{0,.13,.44,.57}}
 local HIP,GUT,CHEST,HEAD=1,2,3,4
 local THIGH,SHIN,FOOT,ARM,FORE,HAND=6,8,10,12,14,16
 local TOOL,GUARD,NOCK,WIRE,TAIL,WINGS=18,19,20,21,26,144
-local HEM,FOLD,FLAP,TRAIL,LAP=30,64,100,110,130
+-- clothes.lua takes the nodes from 30 to 109 and from 128 to 139 for loose cloth and hair, and plates.lua the nodes from 154 to 167.
+local TRAIL=110
 local JAW,MOUTH,ROCK,FLASK=140,141,142,143
-local PLEATS=16
 -- The open mouth of a roar, the stone of a throw and the flask of a drink. All people share this record, so no look counts these 5 shapes.
 local spare=Rig.record({build=function(s)
   s.node=MOUTH egg(s,0,0,0,1,1,1,0x4a1018)
@@ -79,16 +80,15 @@ local function trace(s,out,n)
   if s.spare and s.m.more then n=Rig.trace(s.spare,out,n) end
   return n
 end
--- The hair that a hat leaves free: all of it, the part below the hat, long hair that falls out at the neck, or two strands
--- in front of a hood. A closed helm hides it.
-local freeHair={crown='all',circlet='all',cap='low',hat='low',brim='low',helm='neck',dragon='neck',hood='front'}
 -- The options select the skin, the clothes, the armour and what the hands hold.
 local function buildHuman(s,o)
   local m=s.m
-  -- The armour gives the colours below it and draws its own pieces in place of the simple ones.
-  local suit=Plates.suit(o)
-  local skin,shirt,cloth,boots=o.skin or 0xe0a878,suit.shirt or o.shirt or 0x9a6a3c,suit.legs or o.legs or 0x5a4632,suit.boots or o.boots or 0x4a3222
-  local arm=suit.sleeve or o.sleeve or shirt
+  -- The armour and the clothes give the colours below them and draw their own pieces in place of the simple ones.
+  local suit,dress=Plates.suit(o),Clothes.suit(o)
+  -- A long dress has no room for the plates of the shins.
+  if dress.covered then suit.shins=nil end
+  local skin,shirt,cloth,boots=o.skin or 0xe0a878,suit.shirt or dress.shirt or o.shirt or 0x9a6a3c,suit.legs or dress.legs or o.legs or 0x5a4632,suit.boots or dress.boots or o.boots or 0x4a3222
+  local arm=suit.sleeve or dress.sleeve or o.sleeve or shirt
   local human=not (o.tusk or o.bones or o.wings or o.horn or o.antler or o.snout)
   local w=(o.wide or 1)*(human and .88 or 1)
   local thin=o.thin and .62 or 1
@@ -100,46 +100,20 @@ local function buildHuman(s,o)
   m.arm=(m.sh-14.6)/2+.3
   local ride=o.mount
   local T=m.sh-m.hip
-  -- Legs. A robe hides them down to the shoes.
+  -- Legs. A robe hides them down to the shins.
+  local covered=not ride and o.robe or dress.covered
   for i=0,1 do
-    local d=1-2*i
-    if not (o.robe and not ride) then
+    -- Trousers and high boots bring legs of their own.
+    if not covered and (not dress.thigh or o.greave) then
       bond(s,THIGH+i,0,0,0,SHIN+i,0,0,0,2.3*thin*w,1.9*thin*w,cloth)
-      if not o.bones and not suit.shins then s.node=SHIN+i egg(s,0,0,0,2.15,2.05,1.35,o.greave or boots) end
+      if not o.bones and not suit.shins then s.node=SHIN+i egg(s,0,0,0,2.15,2.05,1.35,o.greave or dress.knee or dress.shin or boots) end
     end
     s.node=FOOT+i
-    if (not o.robe or ride) and not suit.shins then
-      bond(s,SHIN+i,0,0,0,FOOT+i,0,0,0,1.9*thin,1.5*thin,o.greave or boots)
-      if not o.bones and not suit.feet then egg(s,0,0,1.1,1.9,1.75,.7,o.greave or wood) end
+    if not suit.shins then
+      if not dress.calf or o.greave then bond(s,SHIN+i,0,0,0,FOOT+i,0,0,0,1.9*thin,1.5*thin,o.greave or dress.shin or boots) end
+      if not o.bones and not covered and not suit.feet and not dress.feet then egg(s,0,0,1.1,1.9,1.75,.7,o.greave or wood) end
     end
     if not suit.feet then egg(s,1.1,0,-.4,2.7*max(.8,thin),1.7*max(.8,thin),1.5,boots) end
-  end
-  if o.robe and not ride then
-    m.robe=true
-    -- Three rings of pleats: the waist, the knees and the hem.
-    local function pleat(i,ring)
-      if ring<2 then return {0,0,0,HEM+ring*PLEATS+i%PLEATS} end
-      local a,r=i*TAU/PLEATS,3.95*w+(i%2)*.48
-      return {cos(a)*r,sin(a)*r,1,HIP}
-    end
-    for i=0,PLEATS-1 do
-      quad(s,pleat(i,0),pleat(i+1,0),pleat(i+1,1),pleat(i,1),o.robe)
-      quad(s,pleat(i,1),pleat(i+1,1),pleat(i+1,2),pleat(i,2),o.robe)
-      bond(s,HEM+i,0,0,0,HEM+(i+1)%PLEATS,0,0,0,.7,.7,o.trim or o.robe)
-    end
-  end
-  if o.cloak then
-    -- Seven columns and five rows of points. move lets them follow the air. The folds alternate between two shades.
-    local c=o.cloak
-    local dark=floor(floor(c/65536)*.76)*65536+floor(floor(c/256)%256*.76)*256+floor(c%256*.8)
-    for i=0,5 do
-      local c=i%2==1 and c or dark
-      for j=0,3 do
-        local a=FOLD+j*7+i
-        quad(s,{0,0,0,a},{0,0,0,a+1},{0,0,0,a+8},{0,0,0,a+7},c)
-      end
-      bond(s,FOLD+28+i,0,0,0,FOLD+29+i,0,0,0,.65,.6,o.cloak)
-    end
   end
   -- Torso.
   if o.bones then
@@ -150,12 +124,12 @@ local function buildHuman(s,o)
     limb(s,0,-2.4,0,0,2.4,0,1.6,1.6,shirt)
   else
     s.node=HIP
-    egg(s,0,0,1,3.3*w,4*w,3,o.belly or cloth)
+    egg(s,0,0,1,3.3*w,4*w,3,o.belly or dress.hip or cloth)
     bond(s,HIP,0,0,2,CHEST,0,0,-1.6,3*w,3.9*w,shirt)
     s.node=CHEST
     if not suit.body then egg(s,0,0,-1.9,3.9*w,5.2*w,3.8,o.chest or shirt) end
     if o.trim then dot(s,4*w,-.5,-2,o.trim,3,2,3) end
-    if o.belt and not suit.body then
+    if o.belt and not suit.body and not dress.belt then
       s.node=HIP
       for d=-1,1 do egg(s,.4,d*2,2,3.6*w,2.6*w,.9,o.belt) end
       dot(s,4*w,0,2,gold,3,2,1)
@@ -167,24 +141,13 @@ local function buildHuman(s,o)
     end
   end
   if o.quiver then s.node=CHEST Arms.quiver(s,o,T) end
-  if o.apron then
-    m.apron=true
-    local function top(i) local a,r=(i-3)*pi/10,(3.8+(i+1)%2*.32)*w return {cos(a)*r,sin(a)*r,1.5,HIP} end
-    local function edge(n,i) return {0,0,0,n+i} end
-    for i=0,5 do
-      if m.robe then
-        quad(s,top(i),top(i+1),edge(LAP,i+1),edge(LAP,i),o.apron,.6) quad(s,edge(LAP,i),edge(LAP,i+1),edge(FLAP,i+1),edge(FLAP,i),o.apron,.6)
-      else quad(s,top(i),top(i+1),edge(FLAP,i+1),edge(FLAP,i),o.apron,.6) end
-    end
-    for d=-1,1,2 do bond(s,CHEST,2,d*3,.5,HIP,3.5,d*1.8,2,.65,.55,o.apron) end
-  end
   -- Arms, weapon and shield.
   local ar=(o.bones and .95 or 1.75)*(o.arm or 1)
   for i=0,1 do
     bond(s,ARM+i,0,0,0,FORE+i,0,0,0,ar*1.12,ar,arm)
     if not suit.hands then
-      bond(s,FORE+i,0,0,0,HAND+i,0,0,0,ar,ar*.88,o.bracer or arm)
-      s.node=HAND+i ball(s,0,0,0,ar*1.05,o.glove or skin)
+      bond(s,FORE+i,0,0,0,HAND+i,0,0,0,ar,ar*.88,o.bracer or dress.fore or o.fore or arm)
+      s.node=HAND+i ball(s,0,0,0,ar*1.05,dress.glove or o.glove or skin)
     end
   end
   local kind=o.weapon
@@ -207,7 +170,7 @@ local function buildHuman(s,o)
   if o.shield then Arms.board(s,o) end
   -- Head.
   local hr=(o.head or 1)*(human and 2.78 or 3.35)
-  if not suit.body then s.node=CHEST egg(s,0,0,1.6,2.6,2.8,2.1,o.cloak or shirt) end
+  if not suit.body then s.node=CHEST egg(s,0,0,1.6,2.6,2.8,2.1,o.cloak or dress.neck or shirt) end
   local function face(y)
     egg(s,0,y,0,hr*.95,hr*.92,hr*1.06,o.skull or skin)
     if o.tusk then s.node=JAW egg(s,hr*.5,y,-1.6,hr*.79,hr*.82,hr*.63,skin) s.node=HEAD end
@@ -241,32 +204,11 @@ local function buildHuman(s,o)
         limb(s,-1.6,y+d*4,6.4,3,y+d*6,9,.6,.4,a) limb(s,-2,y+d*5.4,9,2,y+d*8.5,11,.6,.35,a)
       end
     end
-    if o.beard then egg(s,hr*.55,y,-hr*.8,hr*.55,hr*.7,hr*.8,o.beard) end
-    local free=not o.helm and 'all' or freeHair[o.helm]
-    if o.hair and free then
-      if free=='all' then egg(s,-1,y,1.3,hr*1.02,hr*1.06,hr*.95,o.hair)
-      elseif free=='low' then egg(s,-1.05,y,-.1,hr*.98,hr*1.09,hr*.78,o.hair) end
-      if o.long and free=='front' then
-        for d=-1,1,2 do limb(s,hr*.62,y+d*hr*.72,.6,hr*.5,y+d*hr*.92,-4.1,hr*.27,hr*.16,o.strand or o.hair) end
-      elseif o.long then
-        -- It falls out below the edge of a helm.
-        local x,low=.75,2.2 if free=='neck' then x,low=1.02,3.9 end
-        egg(s,-hr*x,y,-low,hr*.5,hr*.95,hr*1.15,o.hair)
-        -- Very long hair lies on the back, and a strand falls over each shoulder.
-        if o.long=='waist' then
-          bond(s,HEAD,-hr*.8,y,-2.4,CHEST,-4.7,0,-5.6,hr*.9,hr*.5,o.hair)
-          for d=-1,1,2 do
-            limb(s,hr*.42,y+d*.35,hr*1.12,hr*.05,y+d*hr*.96,.1,hr*.3,hr*.36,o.strand or o.hair)
-            bond(s,HEAD,hr*.1,y+d*hr*.88,-.2,CHEST,2.7,d*3.3,-3.4,hr*.38,hr*.2,o.strand or o.hair)
-          end
-        end
-      end
-    end
   end
   s.node=HEAD
   if o.twin then face(-4.4) face(4.4) elseif not suit.head or suit.head.open then face(0)
   -- A helm from plates.lua hides the face, and long hair falls out below its edge.
-  elseif o.hair and o.long and freeHair[o.helm]=='neck' then egg(s,-hr*1.02,0,-3.9,hr*.5,hr*.95,hr*1.15,o.hair) end
+  elseif o.hair and (o.long or o.style=='long') and (o.helm=='helm' or o.helm=='dragon') then egg(s,-hr*1.02,0,-3.9,hr*.5,hr*.95,hr*1.15,o.hair) end
   -- The place and the size of the open mouth. The second head has a mouth of its own.
   m.jaw=o.tusk or o.bones
   m.mouth=o.tusk and {hr*.8,-1.9,1.1,hr*.62,1.3} or {hr*(o.beard and 1.02 or .86),-1.5,.55,.95,1.1}
@@ -278,22 +220,8 @@ local function buildHuman(s,o)
     dot(s,hr*.98,-.6,-hr*.66,ink,1,2,1)
   end
   s.node=HEAD
-  local h=o.helm
-  local hc=o.helmc or steel
-  if h=='hood' then
-    egg(s,-1.1,0,.7,hr*1.16,hr*1.2,hr*1.2,hc) limb(s,-2,0,3,-5.5,0,1,2.2,.8,hc)
-  elseif h=='cap' then egg(s,-.7,0,1.8,hr*1.12,hr*1.14,hr*.86,hc)
-  elseif h=='hat' then
-    for i=0,7 do egg(s,-.5-i*.35,0,2.8+i*1.15,hr*(1.0-i*.115),hr*(1.0-i*.115),1.1,hc) end
-    egg(s,-.2,0,2.3,hr*1.65,hr*1.65,.8,hc)
-  elseif h=='brim' then egg(s,0,0,2.4,hr*1.6,hr*1.6,.8,hc) egg(s,-.2,0,3.4,hr*.95,hr*.95,2.2,hc)
-  elseif h=='circlet' then
-    -- A thin band around the brow with a stone in front.
-    egg(s,-.1,0,1.8,hr*1.13,hr*1.13,.5,hc) egg(s,hr*1.03,0,2.15,.36,.5,.62,o.gem or 0x5ae08a,true)
-  elseif h=='crown' then
-    for i=0,7 do local a=i*pi/4 limb(s,cos(a)*3.5,sin(a)*3.5,2.6,cos(a)*4.1,sin(a)*4.1,i%2==0 and 7 or 4.6,.95,.45,hc,o.crownGlow) end
-  end
   Plates.wear(s,o,suit)
+  Clothes.wear(s,o,dress,suit.head and not suit.head.open)
   if o.wings then
     -- A look with wings shows its anger, because it opens them for a foe.
     m.anger=true
@@ -326,7 +254,7 @@ local function buildHuman(s,o)
     m.idle[2]={'shift',3.2,.2,.8}
     if o.wings then m.idle[3]={'shake',1.3}
     else
-      if not kind and not o.bones and not suit.head and h~='crown' and h~='circlet' then m.idle[3]={'scratch',2.2} end
+      if not kind and not o.bones and not suit.head and o.helm~='crown' and o.helm~='circlet' then m.idle[3]={'scratch',2.2} end
       if not m.ranged and kind~='knife' and not o.bones then m.idle[#m.idle+1]={'fold',4.4,.16,.84} end
     end
   end
@@ -400,8 +328,6 @@ local function dart(r,past,e,f,tip)
   local way=max(0,x-poke(r.x,r.y,r.z,r.dx,r.dy,r.dz,past[24],past[25],past[26]))
   flash(x*e+y*f,y*e-x*f,z,a*e+b*f,b*e-a*f,c,tip,way)
 end
-local pleatX,pleatY={},{}
-for i=0,PLEATS-1 do pleatX[i],pleatY[i]=cos(i*TAU/PLEATS),sin(i*TAU/PLEATS) end
 
 -- Movements of a person --------------------------------------------------------------
 -- A movement has up to four key poses, and its curve gives the weight of each one. A movement with a blow has one pose
@@ -905,91 +831,6 @@ local function moveHuman(s,p)
     -- The cloth of a robe hides the shoe of a leg that kneels.
     if m.robe and q[i*5]<-2.5 then Z[FOOT+i]=0 end
   end
-  if m.robe then
-    -- The cloth follows the knees and the shoes. The side with the front leg swings forward.
-    local a,b=(fl+fr)*.5,(fl-fr)*.5
-    local f,g=(kl+kr)*.5,(kl-kr)*.5
-    local wide,side=abs(b)*.5,abs(g)*.4
-    local lift=.35*abs(b)
-    local spread=max(0,-q.hip)*.24
-    -- The cloth lies on the knees of a person who sits or kneels.
-    local va,vb=(vl+vr)*.5+1.5-hip*.5,(vl-vr)*.5
-    wide,side=wide+spread,side+spread*1.3
-    -- A foot that goes up lifts the hem, in front of the body or behind it.
-    local hl,hr=max(0,ul-3.4),max(0,ur-3.4)
-    local sl,sr=max(-1,min(1,(fl-px)*.3)),max(-1,min(1,(fr-px)*.3))
-    for i=0,PLEATS-1 do
-      local x,y,e=pleatX[i],pleatY[i],(i%2)*.48
-      local r=5.5*w+e
-      local up=0
-      if hl+hr>0 then
-        -- part is 1 for the cloth on the left side.
-        local part=max(0,min(1,.5+y))
-        up=1.35*(part*hl*max(0,.2+.8*x*sl)+(1-part)*hr*max(0,.2+.8*x*sr))
-      end
-      spot(HEM+i,ROOT,a*.6+x*(r+wide)+y*b*.55,sway*.4+y*(r+spread),1.9+lift*.25*(1-x)+.25*sin(TAU*time+i)+up)
-      r=4.7*w+e
-      spot(HEM+PLEATS+i,ROOT,f*.75+x*(r+side)+y*g*.7,oy*.6+y*(r+spread),hip*.5+(move and mass*max(0,x)*max(0,va+vb*y) or 0))
-    end
-    -- An apron lies on the robe.
-    if m.apron then
-      for i=0,6 do
-        local x,y,r,q=cos((i-3)*pi/10),sin((i-3)*pi/10),4.7*w+.9,5.5*w+.9
-        local up=mass*max(0,va+vb*y)
-        local kx,ky,kz=f*.75+x*(r+side+.3*up)+y*g*.7,sway*.6+y*r,hip*.5+x*up
-        spot(LAP+i,ROOT,kx,ky,kz)
-        spot(FLAP+i,ROOT,kx*.35+.65*(a*.6+x*(q+wide)+y*b*.55),ky*.35+.65*(sway*.4+y*q),kz*.35+1.3)
-      end
-    end
-  elseif m.apron then
-    for i=0,6 do
-      local a=(i-3)*pi/10
-      local r=(5.7+(i+1)%2*.32)*w
-      local y=sin(a)*r
-      local side=.5+y/(9*w)
-      local leg=(kr+(kl-kr)*side-px)*.85
-      spot(FLAP+i,HIP,max(cos(a)*r*.86,leg+2.1),y,mass*max(0,vr+(vl-vr)*side+7-hip)-6.5)
-    end
-  end
-  if o.cloak then
-    -- The cloak hangs from the shoulders and streams out behind a runner.
-    local speed=ride and p.pace*(.35+.55*min(1,p.run*.6)) or gait*(.28+.72*run)
-    local flow=min(1,speed+.3*(hit+follow)+.5*tuck)
-    local back,drop=3.6+12*flow,20-7*flow*flow
-    local cx,cy,cz=fx+T*sin(lean),oy-.5*sway-T*sin(q.side),hip+T*cos(lean)
-    local low1=fall>0 and 1-.55*fall or 1
-    -- The cloth lies on a back that bends forward, and it hangs down from the hip.
-    local bow=max(0,q.lean)
-    -- An armour has a thick back, and the cloak starts behind it.
-    local thick=m.back or 0
-    local sb,cb=sin(bow),1-cos(bow)
-    -- It falls over the leg of a person who kneels or takes a long step.
-    local heel=move and max(0,px-min(fl,fr)-2)*min(1,max(0,-q.hip)*.3)*.75 or 0
-    for j=0,4 do
-      local u=j*.25
-      local v=u*u
-      local e1,e2=1,0
-      if move then local a=q.turn*(1-u)+q.yaw*u*.7 e1,e2=cos(a),sin(a) end
-      for i=-3,3 do
-        local wave=sin(2*TAU*t-4.6*u+i*.9)*flow*1.5+sin(TAU*time-2.4*u+i*1.2)*.45
-        -- The edges reach around the body, and they are shorter than the middle.
-        local e=i*i/9
-        local x=-2.2+e*(1+1.6*u)-u*back*low1-sin(u*pi)*(.6+1.5*flow)+wave*u-(1-u)*thick
-        local y=i*(1.25+u*(1-.18*e))+(swing*1.2+wave*.35)*u-turn*2.4*u
-        local z=.5-u*(drop+i%2*.5-2.6*e*u)+sin(u*pi)*2.2*flow+wave*.6*v
-        x=x-y*sin(twist-q.turn)*(1-u)
-        if move then
-          local d=min(T,u*drop)
-          x,z=x-d*sb+3*cb-heel*max(0,min(1,u*3-1.2)),z+d*cb+(3.9*w+1.2)*sb
-          -- The part that reaches the ground lies behind the feet.
-          x=x-mass*max(0,1.2-cz-z)*.5
-          x,y=x*e1-y*e2,x*e2+y*e1
-        end
-        -- Keep the hem above the ground.
-        spot(FOLD+j*7+i+3,ROOT,cx+x,cy+y,max(cz+z,1.2))
-      end
-    end
-  end
   -- Arms. A free arm swings against the leg on its side.
   local r,l,arm=m.r,m.l,m.arm
   local sy=5.3*w
@@ -1114,6 +955,7 @@ local function moveHuman(s,p)
   if m.guard then joint(GUARD,CHEST,lx,ly,lz,-(twist-q.turn)*.6,-lean*.8,0) end
   if o.weapon or m.guard then Arms.move(s,p) end
   if m.suit then Plates.move(s,p) end
+  if m.loose then Clothes.move(s,p) end
   if o.wings then Wings.person(s,p,q,mass,fly and 1 or p.air or 0,gait,wind,hit,follow,fall,tuck) end
   if o.tail then
     local a=sin(TAU*time*.5+1)*1.2
@@ -1166,7 +1008,7 @@ end
 M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','drink','cheer','whistle','look','shift','scratch','fold'},
   -- Movements for a mount that knows them too: 1 moves it together with the rider, and 2 moves it alone.
   shared={roar=1,leap=1,charge=1,breath=2,stomp=2,kneel=2}}
-M.lying,M.piece=Arms.lying,Plates.piece
+M.lying,M.piece,M.folded=Arms.lying,Plates.piece,Clothes.folded
 -- A person with wings knows the movements of the wings, and not those of a guest at a table. This is a list only, and the body plan is the same.
 M.winged={acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','wing','takeoff','land','dive','look','shift','shake'},shared=M.human.shared}
 
@@ -5142,6 +4984,8 @@ function M.look(kind,o)
   s.tread,s.anger,s.jump,s.often=m.tread and m.tread*s.size,m.anger,m.jump,m.often and not mount
   -- What motion.lua asks: the steps of the look, its first step, the feet of a turn, the bend of a long body, and wings that never rest.
   s.stride,s.first,s.turn,s.bend,s.floats,s.soar=m.stride,m.first,m.turn,m.bend,m.floats,m.soar
+  -- Loose cloth needs its own state, and more pictures while it moves.
+  s.loose=s.m.loose
   s.acts=movements(o.wings and kind=='human' and 'winged' or kind,mount and body)
   s.idle=s.m.idle or not mount and M[kind].idle or nil
   -- A pose that stays takes held seconds, for one look or for the whole plan. Only a number in this field is a time.
