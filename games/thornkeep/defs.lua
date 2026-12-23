@@ -10,6 +10,12 @@ D.terrain={'water','murk','lava','ice','cobble','dirt','sand','mud','rock','ash'
 -- Floors fill whole tiles.
 D.floors={'planks','flag','carpet','marble','dungeon','cave','crypt','frost','basalt','dock','field','mire','lavapool','waterpool','keep'}
 D.wet={water=true,murk=true,lava=true}
+-- A deck is a floor above the ground, on posts or on ropes. The layer deck of the map holds the heights of its corners, and the ground
+-- below keeps its own. A row names the picture of its near sides in face and of its rails in rail. open=true shows the ground below it.
+D.decks={}
+-- A steep tile of these grounds shows layers of rock from the picture cliff_<name>. top is the height at the upper edge of the picture,
+-- and least is the smallest drop of such a tile. lip is the colour of the plants that hang over its edge.
+D.cliffs={}
 D.tints={}               -- The colour of a new ground on the maps: red, green and blue.
 D.things={}
 local function T(name,o)
@@ -61,6 +67,7 @@ T('stalagmite',solid{v=2}) T('icespike',solid{v=2,light={140,205,255,36}}) T('ro
 D.roofs={'thatch','tile','slate','snowroof','adobe','dark'}
 D.WALL=30                -- The wall height in pixels.
 D.PITCH=9                -- The roof rise for one tile in pixels.
+D.pitch={}               -- The rise of a roof that is steeper or flatter than the others.
 D.raised={dock=2}        -- The height of a floor above its corners in pixels. A deck lies above the water.
 -- The packs add their rows after the rows of the game, so the numbers in the map stay the same.
 require('more').each('defs',D,{thing=T,solid=solid,lit=lit})

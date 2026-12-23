@@ -1443,7 +1443,8 @@ local function updateField()
   ffi.fill(field,FN*FN*2,255)
   G.flow={x=cx-FR,y=cy-FR}
   -- A steed that comes from outside the picture needs a wide field on land too. G.wide is the time until then.
-  local reach=(cy>=LAND or G.time<(G.wide or 0)) and FR or 15
+  -- During a raid the field covers the land up to the gates of the town.
+  local reach=(cy>=LAND or G.raidOn or G.time<(G.wide or 0)) and FR or 15
   local lo,hi=FR-reach,FR+reach
   local a,b=0,1
   queue[0]=FR*FN+FR field[queue[0]]=0
@@ -2024,6 +2025,10 @@ function G.updateMob(m,dt)
         local a,b=flowStep(m) if a and d>3 then dx,dy=a,b end
         walk(m,dx,dy,max(c.speed,d>5 and 7.5 or 4.6),dt)
       end
+    elseif m.seek and flowStep(m) then
+      -- A raider from the gate of a town goes around the walls to the hero until he sees a foe.
+      local a,b=flowStep(m)
+      walk(m,a,b,c.speed*.7,dt)
     else
       m.ai=m.ai-dt
       if c.side=='prey' and not hero.sneak and not hero.shade and (c.id=='deer' or c.id=='stag' or c.id=='rabbit') and not (hero.mount and X.mounts[hero.mount].gentle) and dist(m,hero)<4 then m.wx,m.wy,m.ai=m.x+(m.x-hero.x)*2,m.y+(m.y-hero.y)*2,1.2 m.run=true end
@@ -2150,10 +2155,19 @@ function G.raid(force)
   local kinds=({[1]={'orc','orc_archer','orc'},[2]={'orc','ogre','orc_shaman'},[3]={'drowned','skeleton','skeleton_archer'},[4]={'skeleton','frost_wolf','skeleton_archer'},[5]={'imp','ember_slime','orc'},[6]={'wolf','spider','orc'},[7]={'bandit','brigand','bandit'},[8]={'bandit','orc','brigand'}})[r-100] or G.raiders[r-100] or t.raiders
   if not kinds then return false end
   local n=0
+  -- A town behind a wall or above water has entries. The raiders come through one that is not beside the hero. Within 28 tiles they
+  -- find their way to him, so a closer entry comes before one at the far end of the town.
+  local e=t.entries
+  if e then
+    local from,best,far=rnd(#e),nil,nil
+    for k=1,#e do local q=e[(from+k)%#e+1] local d=dist({x=q[1],y=q[2]},hero) if d>9 and (not best or far>28 and d<far) then best,far=q,d end end
+    e=best or e[from]
+  end
   for k=1,7+floor(hero.fame/250) do
     if n>=12 then break end
-    local x,y=G.place(t.x+cos(a+k*.12)*(t.r-6),t.y+sin(a+k*.12)*(t.r-6))
-    if dist({x=x,y=y},hero)>6 then G.spawn(pick(kinds),x,y,{alert=60,hx=t.x,hy=t.y,raid=true}) n=n+1 end
+    local x,y
+    if e then x,y=G.place(e[1]+rnd()*5-2.5,e[2]+rnd()*5-2.5) else x,y=G.place(t.x+cos(a+k*.12)*(t.r-6),t.y+sin(a+k*.12)*(t.r-6)) end
+    if dist({x=x,y=y},hero)>6 then G.spawn(pick(kinds),x,y,{alert=60,hx=t.x,hy=t.y,raid=true,seek=e and true}) n=n+1 end
   end
   G.raidOn={town=r-100,n=n}
   G.say('Raiders attack '..t.name..'!','ff6a7a') G.sound('horn')

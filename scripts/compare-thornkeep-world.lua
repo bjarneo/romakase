@@ -24,7 +24,9 @@ local function read(dir)
   local data=f:read('*a') f:close()
   local p=1
   v.layers={}
-  for n=1,6 do
+  -- The seventh layer has the heights of the decks. An older map does not have it.
+  for n=1,7 do
+    if p>#data then v.layers[n]=ffi.new('uint8_t[?]',v.W*v.H) break end
     local a,b,c=data:byte(p,p+2)
     local size=a*65536+b*256+c
     local out,k=ffi.new('uint8_t[?]',v.W*v.H),0
@@ -52,7 +54,7 @@ local function numbers(list,what)
   end
   return map
 end
-local maps={numbers('terrain','ground'),false,numbers('floors','floor'),numbers('things','thing'),false,false}
+local maps={numbers('terrain','ground'),false,numbers('floors','floor'),numbers('things','thing'),false,false,false}
 local function called(v,n,value)
   local list=n==1 and v.D.terrain or n==3 and v.D.floors or n==4 and v.D.things
   local row=list and list[value]
@@ -73,13 +75,13 @@ end
 local function within(x,y)
   for k=1,#late do local r=late[k] if x>=r.x0 and x<=r.x1 and y>=r.y0 and y<=r.y1 then return r end end
 end
-local names={'terrain','height','floor','thing','region','building'}
+local names={'terrain','height','floor','thing','region','building','deck'}
 local tiles,count,order=0,{},{}
 if new.LAND==old.LAND and new.W>=old.W and new.H>=old.H then
   for y=0,old.H-1 do for x=0,old.W-1 do
     local i,j=y*old.W+x,y*new.W+x
     local which
-    for n=1,6 do
+    for n=1,7 do
       local a=old.layers[n][i]
       if maps[n] then a=maps[n][a] end
       if a~=new.layers[n][j] then which=n break end

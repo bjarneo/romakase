@@ -768,6 +768,8 @@ function P.game(G,kit)
       if G.aim(1.9) then return false end
       local q=not s.lash and S.beside(s)
       if q and (q.foe or q.angry) then S.board(s,q) S.unhelm(h) G.say('The hooks fly over to the '..q.name..'.',good)
+      -- A pack offered something here, such as the word for a gate in the sea. The normal action uses it.
+      elseif G.focus then return false
       elseif s.berth and S.moor(s) then G.say('You bring the '..s.name..' to the shore.') G.sound('ship_plank')
       else S.unhelm(h) G.sound('move') end
     elseif b=='b' then S.unhelm(h) G.sound('move')
@@ -827,11 +829,14 @@ function P.deeds(M,kit)
   end)
   -- The sea lies under each deck, so the hero can fish only at the bulwark. In the small boat, the hero can climb on board and pick up goods.
   local find=G.findFocus
+  -- At the wheel, only the packs offer something, as they do for the small boat.
+  local bestD
+  local function sail(d,x,y,item) if d<bestD then bestD,G.focus=d,item end end
   function G.findFocus()
     local h=G.hero
     find()
     if #S.list==0 and not h.boat then return end
-    if h.steers or h.cross then G.focus=nil return end
+    if h.steers or h.cross then G.focus=nil bestD=1e9 if h.steers then G.tell('sail',h,sail) end return end
     local f=G.focus
     if h.boat then
       local best=2.1
@@ -1082,7 +1087,7 @@ function P.ui(U,kit)
     bar(x+6,y+h-6,w-12,2,s.hp/s.max,s.burn>0 and 'ff8a3a' or '78b64a')
     local q=not s.lash and S.beside(s)
     if s.moored then return end
-    local label=q and (q.foe or q.angry) and 'Throw the hooks' or s.berth and 'Moor the ship' or 'Leave the wheel'
+    local label=q and (q.foe or q.angry) and 'Throw the hooks' or G.focus and G.focus.label or s.berth and 'Moor the ship' or 'Leave the wheel'
     hint('a',label,U.w-10-width(label)-width(U.key('a'))-4,y-13)
   end
   -- The enemy ship has a bar at the top, as a lord has.

@@ -16,9 +16,14 @@ function G.findFocus()
   local h=hero()
   G.focus=nil
   if h.boat then
-    for k=1,3 do local x,y=h.x+h.fx*k*.7,h.y+h.fy*k*.7 if World.clear(x,y,.28) then G.focus={kind='land',label='Land',x=x,y=y} return end end
-    for a=0,7 do local x,y=h.x+math.cos(a*.785)*1.5,h.y+math.sin(a*.785)*1.5 if World.clear(x,y,.28) then G.focus={kind='land',label='Land',x=x,y=y} return end end
-    if G.count('rod')>0 then G.focus={kind='fish',label='Fish',x=h.x+h.fx*2,y=h.y+h.fy*2} end
+    local f
+    for k=1,3 do local x,y=h.x+h.fx*k*.7,h.y+h.fy*k*.7 if not f and World.clear(x,y,.28) then f={kind='land',label='Land',x=x,y=y} end end
+    for a=0,7 do local x,y=h.x+math.cos(a*.785)*1.5,h.y+math.sin(a*.785)*1.5 if not f and World.clear(x,y,.28) then f={kind='land',label='Land',x=x,y=y} end end
+    if not f and G.count('rod')>0 then f={kind='fish',label='Fish',x=h.x+h.fx*2,y=h.y+h.fy*2} end
+    -- A pack offers its own focus in a boat here, such as a gate in the sea. offer(distance,x,y,item) keeps the best one.
+    local best=1e9
+    G.tell('sail',h,function(d,x,y,item) if d<best then best,f=d,item end end,f)
+    G.focus=f
     return
   end
   local best,f=1e9
@@ -200,6 +205,8 @@ function M.hook()
   if rnd()>.55+h.skills.fishing*.0045 then G.say('The line comes back empty.') return end
   local r=rnd()*100-h.skills.fishing*.16
   local id=r<-6 and pick{'pearl','treasure_map','goldfin'} or r<9 and 'goldfin' or r<32 and 'redfin' or 'fish'
+  -- A region can have a fish of its own, such as the eels of a mire.
+  local own=X.fish[World.land(h.x,h.y)] if own and h.y<LAND and rnd()<.6 then id=own end
   local it=G.item(id) if id=='treasure_map' then it.dig=rnd(#P.digs) end
   if G.add(it) then G.say('You catch: '..X.items[id].name..'.','65faff') G.float(h,X.items[id].name,'65faff') G.sound('splash') else deny('Your pack is full.') end
   if h.boat and rnd()<.05 then local x,y=h.x+3,h.y+3 if World.block[World.at(x,y)]>=2 then G.spawn('sea_serpent',x,y,{target=h,alert=20}) G.say('Something large rises.','ff6a7a') end end

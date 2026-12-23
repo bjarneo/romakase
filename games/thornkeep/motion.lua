@@ -504,7 +504,9 @@ function M.update(e,look,now,detail)
     -- The way back after the blow of a movement follows the progress of the movement, because that has finer steps.
     if f>0 and w+h==0 and p.act and p.act==e.poseId and (e.pose or 0)>0 and a.at==e.poseAt then
       local _,_,q=blow(p.u*e.poseT,a.at,a.up,a.cut,a.rest)
-      p.follow=q
+      -- Two deeds with the same movement can last a different time. w and h are free here, so they hold the fine steps of the way back.
+      local s=near(q,255)
+      p.follow,w,h,f=s/255,floor(s/16),s%16,15
     end
     -- Three steps to each side are visible in a turn. Without a movement the place of the fall is free for finer ones.
     if a.air>0 and not a.act then

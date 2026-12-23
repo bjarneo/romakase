@@ -268,7 +268,7 @@ floorTiles('cave',function(x,y,gx,gy) return hash(gx%64,gy%32,8)>.97 and 0x7d748
 local miref=tones({0x3c4238,0x464c3c,0x505442,0x4a4a3e},151)
 floorTiles('mire',function(x,y,gx,gy) return hash(gx%64,gy%32,9)>.965 and 0x78864e or miref(x,y,gx,gy) end)
 floorTiles('field',function(x,y) local v=x*3%1 return v<.3 and 0x5e4230 or v<.45 and 0x6d4d37 or mix(0x7d5a3e,0x8c6848,grain(x,y)) end)
-packs('floors',{D=D,floorTiles=floorTiles,boards=boards,slabs=slabs,tones=tones,grain=grain,hash=hash,mix=mix,mul=mul})
+packs('floors',{D=D,floorTiles=floorTiles,texture=texture,tiles=tiles,boards=boards,slabs=slabs,tones=tones,grain=grain,hash=hash,mix=mix,mul=mul})
 
 -- Wall blocks. Each face gets its colour from u, v and the side.
 local WH=D.WALL
@@ -517,12 +517,14 @@ local roofs={
   adobe=function(u,h,l) return h*2%1<.1 and mul(0xb08a58,l) or mul(mix(0xd2ac72,0xe0bc82,hash(floor(u*12),floor(h*9),4)),l) end,
   dark=shingles(0x342939,0x605469)
 }
-packs('roofs',{D=D,roofs=roofs,shingles=shingles,hash=hash,mix=mix,mul=mul})
+local fine={}              -- The roofs of the packs with fine pixels.
+packs('roofs',{D=D,roofs=roofs,fine=fine,shingles=shingles,hash=hash,mix=mix,mul=mul})
 for _,name in ipairs(D.roofs) do
   local fn=roofs[name]
+  local P=D.pitch[name] or P
   for bits=0,15 do
     local h={N=bits%2,E=floor(bits/2)%2,S=floor(bits/4)%2,W=floor(bits/8)%2}
-    local k=(name=='slate' or name=='tile') and 2 or 1
+    local k=(name=='slate' or name=='tile' or fine[name]) and 2 or 1
     local s=S.new(32*k,(16+P+1)*k,16*k,(P+9)*k)
     s.density=k
     local n=h.N+h.E+h.S+h.W
@@ -854,15 +856,16 @@ local signs={
   bank=function(s) for i=0,2 do ball(s,i*2.6-2.6,1.4,24+i%2*2.6,2,0xf4c840) end end,
   stable=function(s) for i=0,6 do local a=pi*(-.1+i*.2) limb(s,cos(a)*3.4,1.8,24.6+sin(a)*3.4,cos(a+.5)*3.4,1.8,24.6+sin(a+.5)*3.4,.8,.8,0xd8dce8) end end,
   goods=function(s) ball(s,0,1.4,24,3.2,0xd8b080) limb(s,0,1.4,26,0,1.4,28.6,1,1.6,0xd8b080) end}
-for _,t in ipairs(D.things) do
-  local k=t.name:match('^sign_(.+)')
-  if k then thing(t.name,34,46,function(s)
+local function sign(name,fn)
+  thing('sign_'..name,34,46,function(s)
     limb(s,-8,3.6,0,-8,3.6,34,1.2,1.1,wood)
     limb(s,-8,3.6,32,7,3.6,32,.9,.9,wood)
     box(s,0,3.6,25,13,1.6,12,0x3f5a52)
-    signs[k](s)
-  end) end
+    fn(s)
+  end)
 end
+-- The packs draw the signs of their shops.
+for _,t in ipairs(D.things) do local k=t.name:match('^sign_(.+)') if k and signs[k] then sign(k,signs[k]) end end
 thing('bones',28,18,function(s) for i=0,3 do limb(s,i*3-6,-4,1,i*3-5,4,1,.8,.8,0xe8dcc0) end limb(s,-7,0,1,6,0,1,.8,.8,0xe8dcc0) ball(s,8,2,2.4,2.6,0xf1e6c8) dot(s,10.4,1.4,2.6,ink,1) end)
 for v=1,2 do thing('web_'..v,36,36,function(s) for i=0,6 do local a=i*.45+v limb(s,0,0,14,cos(a)*13,sin(a)*4,14+sin(a*2)*13,.4,.4,0xdcd8e8) end for k=1,3 do for i=0,5 do local a=i*.45+v local r=k*3.6 limb(s,cos(a)*r,sin(a)*r*.3,14+sin(a*2)*r,cos(a+.45)*r,sin(a+.45)*r*.3,14+sin(a*2+.9)*r,.35,.35,0xc8c4dc) end end end,{outline=false}) end
 thing('candles',24,22,function(s) for i=0,3 do local x,y,z=cos(i*2)*4,sin(i*2)*4,5+i%3*2 limb(s,x,y,0,x,y,z,1.2,1.1,0xf4ecd8) end end)
@@ -1083,10 +1086,11 @@ rune('blink',0xc89aff,function(s,l) l(-5,-4,-1,-4) l(1,4,5,4) l(-3,-4,-3,1,.8) l
 rune('storm',0xa0c8ff,function(s,l) l(-5,3,5,3,1.8) l(-1,1,-3,-3) l(-3,-3,0,-3) l(0,-3,-2,-7) l(4,1,2,-4,.8) end) rune('rime',0x9ae8ff,function(s,l) for i=0,2 do local a=i*1.047 l(cos(a)*6,sin(a)*6,-cos(a)*6,-sin(a)*6,.9) end end) rune('wisp',0xc8f4ff,function(s,l) ball(s,1,0,1,3.4,0xc8f4ff,true) l(-2,-2,-4,-6,1.2) l(1,-3,0,-6,1) end) rune('archway',0xffab3a,function(s,l) for i=0,7 do local a=i*.449 local b=(i+1)*.449 if i<7 then l(cos(a)*4.6,sin(a)*4.6,cos(b)*4.6,sin(b)*4.6) end end l(-4.6,0,-4.6,-5) l(4.6,0,4.6,-5) end)
 
 -- The content packs draw their own sprites and icons.
-packs('art',{S=S,M=M,D=D,keep=keep,put=put,thing=thing,icon=icon,arm=arm,piece=piece,vest=vest,helm=helm,flask=flask,figure=figure,rune=rune,hash=hash,mul=mul,mix=mix,ink=ink,ISO=ISO})
+packs('art',{S=S,M=M,D=D,keep=keep,put=put,thing=thing,icon=icon,arm=arm,piece=piece,vest=vest,helm=helm,flask=flask,figure=figure,rune=rune,sign=sign,have=function(name) return sprites[name]~=nil end,hash=hash,mul=mul,mix=mix,ink=ink,ISO=ISO})
 
 -- Pack the sprites on shelves, tallest first. Equal sprites share one place.
-local AW,AH=2048,2048
+-- The file holds only the used rows. With more than 2048 rows, the graphics chip must take a larger texture than OpenGL ES 3.1 promises.
+local AW,AH=2048,4096
 -- LuaJIT's file:close does not report the exit code of a pipe.
 ffi.cdef[[
   void *popen(const char *command, const char *mode);

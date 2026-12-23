@@ -229,12 +229,12 @@ function T.test(kit)
   check('it is here after 1.5 seconds',h.mount==1 and t<2.6,t) check('one body',not body(p))
   G.ride() check('R2 ends the ride',not h.mount and body(p) and G.dist(body(p),h)<1.2) m=body(p) check('it does not fight',m.steed and m.calm and not m.fighter)
   wait(2,1,0) check('it follows',G.dist(m,h)<6,G.dist(m,h)) G.ride() wait(1.6) check('it comes from near',h.mount==1)
-  -- Fifty calls at random places of the realm, on foot and at a run.
+  -- 200 calls at random places of the realm, on foot and at a run. At most 8 percent are late. A smaller number depends too much on luck.
   do
     local n,late=0,0
     math.randomseed(12)
     for k=1,4000 do
-      if n>=50 then break end
+      if n>=200 then break end
       local x,y=math.random(20,D.OLD and D.OLD-20 or 490)+.5,math.random(20,k%4==0 and D.H-20 or D.LAND-20)+.5
       if World.clear(x,y,.3) and World.build[World.at(x,y)]==0 then
         onFoot() h.x,h.y=x,y h.z=World.z(x,y) G.flow=nil h.stun,h.root=0,0 G.ride()
@@ -245,7 +245,7 @@ function T.test(kit)
         end
       end
     end
-    check('fifty calls',n==50) check('few late calls',late<=4,late)
+    check('200 calls',n==200) check('few late calls',late<=16,late)
   end
   -- Not in a house, not on the water, not on a ship.
   start() p=G.win 'horse'

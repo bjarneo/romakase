@@ -419,6 +419,8 @@ function T.test(kit)
   package.loaded.wardrobe=nil
   local again=require 'wardrobe'
   package.loaded.wardrobe=W
+  -- The new copy has no towns and no lands of the packs yet.
+  for _,list in ipairs{'towns','lands'} do for k,v in pairs(W[list]) do again[list][k]=again[list][k] or v end end
   local flags,armed={},0
   -- A pack can bring a town whose people have their own looks. Such a town has no colours, and nobody there changes his clothes.
   for _,p in ipairs(P.people) do if p.town and not W.towns[p.town] then check('the own look of '..p.name,not W.dress(p)) end end

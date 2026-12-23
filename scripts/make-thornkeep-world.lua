@@ -15,6 +15,7 @@ local rnd=math.random
 local function pick(t) return t[rnd(#t)] end
 local function layer() return ffi.new('uint8_t[?]',W*H) end
 local terrain,height,floors,things,region,build=layer(),layer(),layer(),layer(),layer(),layer()
+local deck=layer()          -- The heights of the corners of decks. kit.deck in builder.lua writes them.
 local keepout=layer()
 local function at(x,y) return y*W+x end
 -- The first land fills the first LAND columns. The packs may use all columns.
@@ -499,9 +500,10 @@ local function steep(x,y) local a,b,c,d=hf[at(x,y)],hf[at(x+1,y)],hf[at(x,y+1)],
 local function wetTile(x,y) local n=0 for j=0,1 do for i=0,1 do if wet(at(x+i,y+j)) then n=n+1 end end end return n>=3 end
 -- A region of a pack takes the plants and the ore of an old region. This table holds the number of the old one.
 local kin={}
+local rocks={}             -- The rock of a region of a pack.
 -- Rock shows on cliffs.
 local function bare(x,y) local i=at(x,y)
-  if not wet(i) and keepout[i]==0 and (steep(x,y) or steep(x-1,y) or steep(x,y-1) or steep(x-1,y-1)) then if (kin[rid[i]] or rid[i])~=4 or hash(x,y,3)>.35 then terrain[i]=T.rock end end
+  if not wet(i) and keepout[i]==0 and (steep(x,y) or steep(x-1,y) or steep(x,y-1) or steep(x-1,y-1)) then if (kin[rid[i]] or rid[i])~=4 or hash(x,y,3)>.35 then terrain[i]=rocks[rid[i]] or T.rock end end
 end
 for y=1,LAND-2 do for x=1,LAND-2 do bare(x,y) end end
 -- Plants. Each region has its own mix. Numbers are weights.
@@ -673,18 +675,20 @@ local function free(x,y)
   if terrain[i]==0 or wetTile(x,y) then return false end
   local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
   local low=min(a,b,c,d)
+  -- A tile far below the end of a deck is closed.
+  if deck[i]>a+8 or deck[i+1]>b+8 or deck[i+W]>c+8 or deck[i+W+1]>d+8 then return false end
   return low>0 and max(a,b,c,d)-low<=LIMIT+1
 end
 
 -- The content packs build on the finished land. Each one has its own random numbers,
 -- so a change in one pack does not move the places of another.
 places.late={}
-local old={} for _,a in ipairs{terrain,height,floors,things,region,build} do local c=layer() ffi.copy(c,a,W*H) old[#old+1]=c end
+local old={} for _,a in ipairs{terrain,height,floors,things,region,build,deck} do local c=layer() ffi.copy(c,a,W*H) old[#old+1]=c end
 east=W
-kit={D=D,R=R,T=T,F=F,K=K,places=places,rid=rid,hf=hf,terrain=terrain,height=height,floors=floors,things=things,region=region,build=build,keepout=keepout,roadmap=roadmap,
+kit={D=D,R=R,T=T,F=F,K=K,places=places,rid=rid,hf=hf,terrain=terrain,height=height,floors=floors,things=things,region=region,build=build,deck=deck,keepout=keepout,roadmap=roadmap,
   pick=pick,rnd=rnd,at=at,inside=inside,put=put,hash=hash,noise=noise,fbm=fbm,wet=wet,flatten=flatten,building=building,furnish=furnish,person=person,name=name,trees=trees,clearing=clearing,
   spawn=spawn,chest=chest,near=near,clearSpot=clearSpot,arch=arch,route=route,lay=lay,roadPrice=roadPrice,steep=steep,wetTile=wetTile,sites=sites,towns=towns,anchors=anchors,makeTown=makeTown,
-  flora=flora,fauna=fauna,weigh=weigh,kin=kin,bare=bare,plant=plant,settle=settle,free=free}
+  flora=flora,fauna=fauna,weigh=weigh,kin=kin,rocks=rocks,bare=bare,plant=plant,settle=settle,free=free}
 dofile('scripts/thornkeep/builder.lua')(kit)
 -- The numbers come from the names, so the order of the packs changes no place.
 local function before(_,name) kit.finish() kit.pack=name kit.numbers(name) end
@@ -699,10 +703,10 @@ do
   local open=layer()
   for _,r in ipairs(places.late) do for y=max(0,r.y0),min(H-1,r.y1) do ffi.fill(open+at(max(0,r.x0),y),min(W-1,r.x1)-max(0,r.x0)+1,1) end end
   local bad=0
-  for k,a in ipairs{terrain,height,floors,things,region,build} do for i=0,W*H-1 do
+  for k,a in ipairs{terrain,height,floors,things,region,build,deck} do for i=0,W*H-1 do
     if a[i]~=old[k][i] and open[i]==0 then
       bad=bad+1
-      if bad<=12 then print(('CHANGED outside each late place: %d,%d %s %d to %d'):format(i%W,floor(i/W),({'terrain','height','floor','thing','region','building'})[k],old[k][i],a[i])) end
+      if bad<=12 then print(('CHANGED outside each late place: %d,%d %s %d to %d'):format(i%W,floor(i/W),({'terrain','height','floor','thing','region','building','deck'})[k],old[k][i],a[i])) end
     end
   end end
   assert(bad==0,bad..' tiles changed outside the places in places.late. Use kit.late(name,x0,y0,x1,y1) before you change the ground.')
@@ -802,7 +806,10 @@ local function rle(a)
   return table.concat(out)
 end
 local parts,total={},0
-for _,a in ipairs({terrain,height,floors,things,region,build}) do local s=rle(a) parts[#parts+1]=string.char(floor(#s/65536),floor(#s/256)%256,#s%256)..s total=total+#s end
+-- A map without decks has six layers.
+local layers={terrain,height,floors,things,region,build}
+for i=0,W*H-1 do if deck[i]>0 then layers[7]=deck break end end
+for _,a in ipairs(layers) do local s=rle(a) parts[#parts+1]=string.char(floor(#s/65536),floor(#s/256)%256,#s%256)..s total=total+#s end
 dir=trial and trial.out or dir
 local f=assert(io.open(dir..'world.bin','wb')) f:write(table.concat(parts)) f:close()
 local function dump(v)

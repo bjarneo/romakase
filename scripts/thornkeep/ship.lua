@@ -283,7 +283,8 @@ local function pier()
   run(3) check('each one has a place',far(wolf,friend)>.4 and far(wolf,h)>.4)
   -- A foe on the pier follows the hero.
   local foe=G.spawn('bandit',416.5,399.9,{alert=30}) foe.target=h
-  check('a foe comes over the plank',wait(12,function() foe.alert=30 h.hp,wolf.hp,friend.hp=h.max,wolf.max,friend.max return foe.ship==s or foe.dead end))
+  -- A long fight with the wolf on the pier is not the point here, so the foe keeps the hero as its target.
+  check('a foe comes over the plank',wait(12,function() foe.alert,foe.target=30,h h.hp,wolf.hp,friend.hp=h.max,wolf.max,friend.max return foe.ship==s or foe.dead end))
   if not foe.dead then G.kill(foe,h) end
   -- The hero goes ashore, and the companions follow.
   h.hp=h.max

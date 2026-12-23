@@ -373,6 +373,8 @@ X.shops={
 }
 -- A person with a role of a pack can do the work of an old role, such as X.roles.elf_smith='smith'.
 X.roles={}
+-- The number of a region gives the fish that lives only there. A pack adds it in the function game.
+X.fish={}
 -- Talk ---------------------------------------------------------------------
 X.talk={
   goods={'Look around.','Fresh bread today.','Need supplies for the road?'},

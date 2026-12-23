@@ -880,7 +880,7 @@ local function drawCell(x,y)
   local k=th>0 and D.things[th]
   local r,gg,b=132,118,140
   if k and k.wall then r,gg,b=66,56,82 elseif f==D.f.lavapool then r,gg,b=226,92,44 elseif f==D.f.waterpool then r,gg,b=52,100,150
-  elseif D.lift[f]>0 then r,gg,b=150,112,74
+  elseif D.lift[f]>0 or D.decks[D.floors[f]] then r,gg,b=150,112,74
   elseif f==0 and World.height[i]==0 then r,gg,b=30,30,58
   elseif f==0 then local c=tones[D.terrain[World.terrain[i]]] local s=D.wet[D.terrain[World.terrain[i]]] and 1 or .8 r,gg,b=c[1]*s,c[2]*s,c[3]*s end
   if k and (k.use=='enter' or k.use=='rope') then r,gg,b=255,218,72 elseif k and k.use=='chest' and not G.openChests[i] then r,gg,b=101,250,255 elseif k and k.use=='altar' then r,gg,b=154,224,90 end

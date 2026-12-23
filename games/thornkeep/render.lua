@@ -365,6 +365,12 @@ local function stir(kind,x,y,seed,light)
       local t=(now*.56+j*.618)%1
       rect(x-4+floor(sin(17*j+t*3)*(6+8*t)),y-65-floor(t*17),.5,1,255,215,74,255*(1-t))
     end
+  elseif kind==20 then                    -- Steam over warm water
+    for j=1,3 do
+      local u=(now*.11+seed*.137+j/3)%1
+      sprite(ids.halo,x+sin(u*5+j*2.3+seed)*4-(3+9*wind)*u,y-2-u*30,238,246,250,120*min(1,u*4)*(1-u),false,.5+1.1*u)
+    end
+  elseif kind==21 then stir(2,x,y-11,seed,light)          -- The fire of a high bowl of stone
   elseif kind>31 then
     -- A pack can move its own things. The field stir in the row of the thing is the name of a function in R.stirs.
     local f=R.stirs[stirs[kind-31]]
@@ -392,7 +398,7 @@ local function prepareMoves()
     moves[t.id]=k
     if t.like then cold[k]=ids[t.like] end
   end
-  for _,t in ipairs(D.things) do if t.use=='chop' then bends[t.id]=1.5 end end
+  for _,t in ipairs(D.things) do if t.use=='chop' then bends[t.id]=1.5 end if t.move then moves[t.id]=t.move end end
   for name,k in pairs{bush=.9,berries=.9,flowers=.8,fern=.9,reeds=1.4,tallgrass=1.3,wheat=1.2,redcap=.3,moonbell=.7,frostfern=.6,emberbloom=.6,web=.5} do bends[D.things[name].id]=k end
   -- The row of a rock can ask for the glint of a crystal.
   for _,t in ipairs(D.things) do if t.glint then moves[t.id]=14 end end
@@ -537,11 +543,130 @@ local function over()
   v[0].v,v[1].v,v[2].v,v[3].v=b,b,t,t
 end
 
-local thingSprite=ffi.new('int32_t[256][4]')
+-- Decks and rock faces -----------------------------------------------------------
+-- 1 is a deck that hides the ground below it, and 2 is an open one.
+local decks=ffi.new('uint8_t[256]')
+local faces=ffi.new('int32_t[256][4]')    -- The near side at high x and at high y, and the rail in both directions.
+local rock=ffi.new('int32_t[256][6]')     -- The picture of the rock, the height of its upper edge, the smallest drop, and the three lips.
+-- Move the lower end of the last sprite down by dy pixels. left names the end that lies on the left.
+local function slant(left,dy)
+  if dy==0 or n>=MAXQ then return end
+  local v=verts+(n-1)*4
+  if left then v[0].y,v[3].y=v[0].y+dy,v[3].y+dy else v[1].y,v[2].y=v[1].y+dy,v[2].y+dy end
+end
+-- Draw the sides of the decks around the tile i. A side starts at its upper end. The deck in front of a rail comes later,
+-- and a figure on the deck behind a near side came earlier, so both stand in the right order.
+local function sides(i,sx,sy,bits)
+  local deck,floors=World.deck,World.floor
+  local HU=D.HEIGHT
+  local a,b,c,d=deck[i]*HU,deck[i+1]*HU,deck[i+W+1]*HU,deck[i+W]*HU
+  if bits%2>=1 then local id=faces[floors[i-1]][0] if id>0 then sprite(id,sx,sy-a,224,220,232,255) slant(true,a-d) end end
+  if bits%4>=2 then local id=faces[floors[i-W]][1] if id>0 then sprite(id,sx,sy-a,246,244,240,255) slant(false,a-b) end end
+  if bits%8>=4 then local id=faces[floors[i+1]][2] if id>0 then sprite(id,sx+16,sy+8-b,224,220,232,255) slant(true,b-c) end end
+  if bits>=8 then local id=faces[floors[i+W]][3] if id>0 then sprite(id,sx-16,sy+8-d,246,244,240,255) slant(false,d-c) end end
+end
+-- Draw the deck on the tile i. Water makes the light on a deck too dark, so a deck has a light of its own.
+local function plank(i,k,sx,sy,marks,x,y)
+  local deck,shade,terrain=World.deck,World.shade,World.terrain
+  local HU,murk=D.HEIGHT,D.t.murk
+  local a,b,c,d=deck[i]*HU,deck[i+1]*HU,deck[i+W+1]*HU,deck[i+W]*HU
+  local tone=226+(x*7+y*13)%21
+  tile(floorSprite[World.floor[i]*16+k],sx,sy,a,b,c,d,terrain[i]>murk and shade[i] or tone,terrain[i+1]>murk and shade[i+1] or tone,terrain[i+W+1]>murk and shade[i+W+1] or tone,terrain[i+W]>murk and shade[i+W] or tone,255,255,255,255)
+  if marks then marks(x,y,sx,sy,a,b,c,d) end
+end
+local function flat(i)
+  local height=World.height
+  local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
+  return (max(a,b,c,d)-min(a,b,c,d))*D.HEIGHT<=10
+end
+-- Draw the surf at the foot of a face of rock. It climbs 7 pixels, and it is bright only where the rock leaves the water.
+local function surf(i,sx,sy,h0,h1,h2,h3)
+  local terrain,water=World.terrain,D.t.water
+  local w0,w1,w2,w3=terrain[i]==water,terrain[i+1]==water,terrain[i+W+1]==water,terrain[i+W]==water
+  if not (w0 or w1 or w2 or w3) then return end
+  local top=min(h0,h1,h2,h3)+7
+  local c=112+floor(44*sin(now*1.6+sx*.02))
+  -- The corner across from a single dry one lies in the open water.
+  tile(ids.snow_0,sx,sy,min(top,h0),min(top,h1),min(top,h2),min(top,h3),214,228,232,222,
+    w0 and (w2 or not (w1 and w3)) and c or 0,w1 and (w3 or not (w0 and w2)) and c or 0,
+    w2 and (w0 or not (w1 and w3)) and c or 0,w3 and (w1 or not (w0 and w2)) and c or 0)
+end
+-- Return how much rock shows at the corner j: 255 on a wall and 0 on soft ground.
+local function crag(j)
+  local height=World.height
+  local h=height[j]
+  local d=max(h-height[j-1],height[j-1]-h,h-height[j+1],height[j+1]-h,h-height[j-W],height[j-W]-h,h-height[j+W],height[j+W]-h)*D.HEIGHT
+  return d>=13 and 255 or d<=7 and 0 or floor((d-7)*42)
+end
+-- Return the rock of a steep tile, or nil when its ground has no picture of a rock face. The highest corner gives the rock.
+local function stone(i,h0,h1,h2,h3)
+  local terrain=World.terrain
+  local high=max(h0,h1,h2,h3)
+  local q=rock[terrain[h0==high and i or h1==high and i+1 or h3==high and i+W or i+W+1]]
+  if q[0]==0 then q=rock[terrain[h0==high and i+W+1 or i]] end
+  if q[0]>0 and high-min(h0,h1,h2,h3)>=q[2] then return q end
+end
+-- Draw a face of rock. The layers of the rock follow the height, so they run on from tile to tile. a0 to a3 are the alphas.
+local function face(q,i,x,y,sx,sy,h0,h1,h2,h3,a0,a1,a2,a3)
+  if n>=MAXQ then return end
+  local high,low=max(h0,h1,h2,h3),min(h0,h1,h2,h3)
+  local s=S[q[0]]
+  local du,dv=(s.u1-s.u0)/s.w,(s.v1-s.v0)/s.h
+  local u,v0,top,most=s.u0+(x-y-1)%4*16*du,s.v0,q[1],s.h
+  -- The left face looks into the light and the right one lies in the shade.
+  local left,right=max(0,h0+h1-h2-h3),max(0,h0+h3-h1-h2)
+  local l=left+right>0 and (left*243+right*158)/(left+right) or 196
+  l=l+(x*13+y*7)%9-4
+  local k=l*.26/(high-low)
+  l=l*.74
+  local a,b,c,d=floor(l+k*(h0-low)),floor(l+k*(h1-low)),floor(l+k*(h2-low)),floor(l+k*(h3-low))
+  local v=verts+n*4
+  n=n+1
+  v[0].x,v[0].y,v[0].u,v[0].v,v[0].r,v[0].g,v[0].b,v[0].a=sx,sy-h0,u+16*du,v0+max(0,min(most,top-h0))*dv,a,a,a,a0
+  v[1].x,v[1].y,v[1].u,v[1].v,v[1].r,v[1].g,v[1].b,v[1].a=sx+16,sy+8-h1,u+32*du,v0+max(0,min(most,top-h1))*dv,b,b,b,a1
+  v[2].x,v[2].y,v[2].u,v[2].v,v[2].r,v[2].g,v[2].b,v[2].a=sx,sy+16-h2,u+16*du,v0+max(0,min(most,top-h2))*dv,c,c,c,a2
+  v[3].x,v[3].y,v[3].u,v[3].v,v[3].r,v[3].g,v[3].b,v[3].a=sx-16,sy+8-h3,u,v0+max(0,min(most,top-h3))*dv,d,d,d,a3
+  -- Plants hang over the upper edge, where the tile behind it is not steep.
+  if q[3]>0 then
+    if h0-h3>7 and h1-h2>7 then if flat(i-W) then sprite(q[4],sx,sy-h0,a,a,a,255) slant(false,h0-h1) end
+    elseif h0-h1>7 and h3-h2>7 then if flat(i-1) then sprite(q[3],sx,sy-h0,a,a,a,255) slant(true,h0-h3) end
+    elseif h1-h2>7 and h3-h2>7 and h0-h1<8 and h0-h3<8 then sprite(q[5],sx,sy+8-floor((h1+h3)/2),b,b,b,255) end
+  end
+end
+-- Draw a steep tile as a face of rock. Return 4 when its ground has no such face, and 0 when the face covers the tile.
+-- The two triangles of a tile meet in a line from its upper to its lower corner. When three corners are level, one triangle is flat
+-- ground, and the number of the odd corner comes back, 1 or 3. The number 2 is for a tile where the rock fades into the ground.
+-- For these numbers the caller draws the ground of the tile and then calls weld.
+local function cliff(i,x,y,sx,sy,h0,h1,h2,h3)
+  local q=stone(i,h0,h1,h2,h3)
+  if not q then return 4 end
+  local odd=max(h0,h1,h2)-min(h0,h1,h2)<6 and 3 or max(h0,h2,h3)-min(h0,h2,h3)<6 and 1
+  if not odd then
+    local a,b,c,d=crag(i),crag(i+1),crag(i+W+1),crag(i+W)
+    -- Rock that is almost clear needs no quad, and the ground below rock that is almost full needs none.
+    if max(a,b,c,d)<40 then return 4 end
+    -- Rock never fades into water.
+    local terrain,water=World.terrain,D.t.water
+    if min(a,b,c,d)<215 and terrain[i]~=water and terrain[i+1]~=water and terrain[i+W]~=water and terrain[i+W+1]~=water then return 2 end
+  end
+  face(q,i,x,y,sx,sy,h0,h1,h2,h3,255,255,255,255)
+  if odd then return odd end
+  surf(i,sx,sy,h0,h1,h2,h3)
+  return 0
+end
+-- Join the ground of a tile with its face of rock. from is the number of quads before the ground.
+local function weld(from,odd,i,x,y,sx,sy,h0,h1,h2,h3)
+  if odd==2 then face(stone(i,h0,h1,h2,h3),i,x,y,sx,sy,h0,h1,h2,h3,crag(i),crag(i+1),crag(i+W+1),crag(i+W))
+  elseif odd<4 then for q=from,n-1 do local v=verts+q*4 v[odd]=v[2] end end
+  surf(i,sx,sy,h0,h1,h2,h3)
+end
+
+R.still=0
+local thingSprite=ffi.new('int32_t[256][8]')
 local thingCount=ffi.new('uint8_t[256]')
 local lowSprite=ffi.new('int32_t[256]')
 local isWall,isDoor=ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]')
-local roofSprite=ffi.new('int32_t[8][16]')
+local roofSprite=ffi.new('int32_t[32][16]')
 local shadows,meadow={},{}
 local baseShadow=ffi.new('uint8_t[256]')
 function R.prepare()
@@ -555,6 +680,17 @@ function R.prepare()
     if t.wall then lowSprite[i]=ids['low_'..D.walls[t.wall]] isWall[i]=1 isDoor[i]=t.door and 1 or 0 end
   end
   for s,name in ipairs(D.roofs) do for b=0,15 do roofSprite[s][b]=ids['roof_'..name..'_'..b] end end
+  for name,q in pairs(D.decks) do
+    local f=D.f[name]
+    decks[f]=q.open and 2 or 1
+    faces[f][0],faces[f][1]=ids['side_'..(q.face or '')..'_1'] or 0,ids['side_'..(q.face or '')..'_2'] or 0
+    faces[f][2],faces[f][3]=ids['rail_'..(q.rail or '')..'_1'] or 0,ids['rail_'..(q.rail or '')..'_2'] or 0
+  end
+  for name,q in pairs(D.cliffs) do
+    local r=rock[D.t[name]]
+    r[0],r[1],r[2]=assert(ids['cliff_'..(q.face or name)],name),q.top*D.HEIGHT,q.least*D.HEIGHT
+    for k=1,3 do r[2+k]=ids['lip_'..(q.lip or '')..'_'..k] or 0 end
+  end
   for k=1,4 do
     shadows[k]=ids['shadow_'..k]
     meadow[k]=ids['meadow_'..k]
@@ -629,9 +765,18 @@ local function survey(r)
   r.upstairs=kind=='inn' or kind=='bank' or kind=='hall' or kind=='goods' or kind=='mage'
   local wide=r.x1-r.x0+1
   local style=roofSprite[roofStyle[r.roof]]
-  local wall=r.framed and r.upstairs and 2*D.WALL or D.WALL
+  -- The field high of a building gives it a second floor. Its doors stay below, so a window or a wall stands above them.
+  if r.high then r.above=thingSprite[(D.things['win_'..r.wall] or D.things['wall_'..r.wall]).id][0] end
+  local wall=(r.high or r.framed and r.upstairs) and 2*D.WALL or D.WALL
   -- Homes, inns and smiths have a chimney near the top of the roof.
   local hearth=kind=='smith' or kind=='inn' or kind=='home' and r.roof~='adobe'
+  local pitch=D.pitch[r.roof] or D.PITCH
+  r.base=World.base(r.y0*W+r.x0)
+  r.fringe=ids['fringe_'..r.roof..'_1'] and {ids['fringe_'..r.roof..'_1'],ids['fringe_'..r.roof..'_2']}
+  r.flat=pitch==0
+  -- The field tint of a building gives its roof another tone, such as {.9,1,.86}. No part is larger than 1.
+  local tint=r.tint
+  r.red,r.green,r.blue=tint and min(1,tint[1]) or 1,tint and min(1,tint[2]) or 1,tint and min(1,tint[3]) or 1
   local midX,midY=floor((r.x0+r.x1)/2),floor((r.y0+r.y1)/2)
   r.tiles=ffi.new('tk_roof[?]',wide*(r.y1-r.y0+1))
   for y=r.y0,r.y1 do for x=r.x0,r.x1 do
@@ -640,7 +785,7 @@ local function survey(r)
     local m=min(hn,he,hs,hw)
     local t=r.tiles[y0*wide+x0]
     t.id=style[(hn>m and 1 or 0)+(he>m and 2 or 0)+(hs>m and 4 or 0)+(hw>m and 8 or 0)]
-    t.lift=wall+m*D.PITCH
+    t.lift=wall+m*pitch
     t.tone=217+(x*29+y*7)%34
     t.smoke=hearth and x==midX and y==midY and (kind=='smith' and 92 or 196) or 0
   end end
@@ -718,7 +863,7 @@ end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
 -- With dry set, only collect the quads. That lets the compiler meet a place before the player does.
 function R.draw(scene,dry)
-  local terrain,height,floors,thing,build,shade=World.terrain,World.height,World.floor,World.thing,World.build,World.shade
+  local terrain,height,floors,thing,build,shade,edge=World.terrain,World.height,World.floor,World.thing,World.build,World.shade,World.edge
   local vw,vh=R.w,R.h
   local camx,camy=scene.camx,scene.camy
   -- Snap the ground as a unit to the pixels of the display. Round each moving figure only after the camera transform.
@@ -746,7 +891,7 @@ function R.draw(scene,dry)
   local tiles=0
   local grass,forest=D.t.grass,D.t.forest
   local water,murk,lava=D.t.water,D.t.murk,D.t.lava
-  local foam=(ids.snow_0)
+  local foam,still=(ids.snow_0),R.still
   local buildings=World.places.buildings
   local wave=.3+.09*sin(scene.time*1.6)
   local HU=D.HEIGHT
@@ -773,10 +918,12 @@ function R.draw(scene,dry)
             local sx,sy=d*16+ox,s*8+oy
             local b=build[i]
             if b>0 and b~=inside and buildings[b].skin then bed(buildings[b],b,ox,oy,frame) end
-            if sy-max(h0,h1,h2,h3)<vh and sy+16-min(h0,h1,h2,h3)>0 and (b==0 or b==inside) then
+            local deck=decks[f]
+            if sy-max(h0,h1,h2,h3,deck>0 and World.deck[i]*HU+8 or 0)<vh and sy+16-min(h0,h1,h2,h3)>0 and (b==0 or b==inside) then
               local k=y%4*4+x%4
               tiles=tiles+1
-              if f>0 then
+              if deck==1 then
+              elseif f>0 and deck==0 then
                 local lift=lifts[f]
                 if f==lavaFloor or f==waterFloor then
                   -- The surface of a pool lies 4 pixels below the floor, so its stone edge shows at the two far sides.
@@ -787,7 +934,7 @@ function R.draw(scene,dry)
                   for side=1,2 do
                     local q=floors[side==1 and i-1 or i-W]
                     if q~=f then
-                      local c=(q==dock and 96 or 230)*(side==1 and .74 or 1)
+                      local c=(lifts[q]>0 and 96 or 230)*(side==1 and .74 or 1)
                       sprite(rim,sx,sy-h0,c,hot and c*.62 or c,hot and c*.45 or c,255,side==1)
                     end
                   end
@@ -799,13 +946,20 @@ function R.draw(scene,dry)
               else
                 local t1,t2,t3=terrain[i+1],terrain[i+W+1],terrain[i+W]
                 local a0,a1,a2,a3=shade[i],shade[i+1],shade[i+W+1],shade[i+W]
+                local odd=max(h0,h1,h2,h3)-min(h0,h1,h2,h3)>10 and cliff(i,x,y,sx,sy,h0,h1,h2,h3)
+                local from=n
+                if odd==1 then t1=t0 elseif odd==3 then t3=t0 end
                 local base=min(t0,t1,t2,t3)
                 if base==0 then base=t0 end
-                tile(terrainSprite[base*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,255,255,255,255)
+                if odd==0 then base,t0,t1,t2,t3=0,0,0,0,0
+                else tile(terrainSprite[base*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,255,255,255,255) end
                 if t0~=base or t1~=base or t2~=base or t3~=base then
-                  if base<=murk then
-                    local c=floor(wave*255)
-                    tile(foam,sx,sy,h0,h1,h2,h3,236,236,236,236,t0~=base and 255 or c,t1~=base and 255 or c,t2~=base and 255 or c,t3~=base and 255 or c)
+                  -- A steep tile gets the low surf of weld in place of this foam.
+                  if base<=murk and not odd then
+                    local c,l,m=floor(wave*255),255,236
+                    -- Still water has a weak rim. R.still is a number from 0 to 1 for the place of the hero.
+                    if base==murk and still>0 then c,l,m=floor(c*(1-still)),floor(255-150*still),floor(236-104*still) end
+                    tile(foam,sx,sy,h0,h1,h2,h3,m,m,m,m,t0~=base and l or c,t1~=base and l or c,t2~=base and l or c,t3~=base and l or c)
                   end
                   local last=base
                   for _=1,3 do
@@ -824,8 +978,10 @@ function R.draw(scene,dry)
                     lean(gust(x,y)*.7)
                   end
                 end
+                if odd and odd>0 then weld(from,odd,i,x,y,sx,sy,h0,h1,h2,h3) end
               end
-              if paint then local lift=lifts[f] paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
+              if deck>0 then plank(i,k,sx,sy,paint,x,y)
+              elseif paint then local lift=lifts[f] paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
             end
           end
         elseif not under then
@@ -844,13 +1000,14 @@ function R.draw(scene,dry)
       local x,y=(o+d)/2,(o-d)/2
       if x>=minX and y>=minY and x<=maxX and y<=maxY then
         local i=y*W+x
-        local th,b=thing[i],build[i]
+        local th,b,rim=thing[i],build[i],edge[i]
+        if rim>0 then sides(i,d*16+ox,o*8+oy,rim) end
         if (th>0 or b>0) and (b==0 or b==inside or not buildings[b].skin) then
-          local z=(height[i]+height[i+W+1])*HU/2
+          local z=World.base(i)
           if b>0 then
             local r=buildings[b]
-            z=height[r.y0*W+r.x0]*HU
             if not r.tiles then survey(r) end
+            z=r.base
           end
           local sx,sy=d*16+ox,o*8+oy+8-z
           -- The smoke of a chimney is higher than each thing.
@@ -879,6 +1036,7 @@ function R.draw(scene,dry)
                 if id>0 then
                   local value=222+(x*7+y*19)%30
                   sprite(id,sx,sy,value,value,value,255)
+                  if closed and buildings[b].high then sprite(isDoor[th]==1 and buildings[b].above or id,sx,sy-D.WALL,value,value,value,255) end
                   if closed and th==stone then
                     local r=buildings[b]
                     if y==r.y1 and x==r.x0+1 then sprite(ids.timberpile,sx-8,sy+6,222,217,204,255,true) end
@@ -918,7 +1076,16 @@ function R.draw(scene,dry)
               local r=buildings[b]
               local t=r.tiles[(y-r.y0)*(r.x1-r.x0+1)+x-r.x0]
               local top=sy-t.lift
-              sprite(t.id,sx,top,t.tone,t.tone,t.tone,255)
+              sprite(t.id,sx,top,t.tone*r.red,t.tone*r.green,t.tone*r.blue,255)
+              if r.fringe then
+                if y==r.y1 then sprite(r.fringe[2],sx-16,top,t.tone*r.red,t.tone*r.green,t.tone*r.blue,255) end
+                if x==r.x1 then sprite(r.fringe[1],sx+16,top,(t.tone-30)*r.red,(t.tone-32)*r.green,(t.tone-22)*r.blue,255) end
+                -- A flat roof shows its far sides too.
+                if r.flat then
+                  if y==r.y0 then sprite(r.fringe[2],sx,top-8,t.tone,t.tone,t.tone,255) end
+                  if x==r.x0 then sprite(r.fringe[1],sx,top-8,t.tone-30,t.tone-32,t.tone-22,255) end
+                end
+              end
               if t.smoke>0 then
                 sprite(ids.chimney,sx,top+2,235,235,235,255) smoke(sx,top-18,x*7+y*13,8,46,t.smoke,t.smoke==92 and 215 or 190)
               end
@@ -1239,7 +1406,7 @@ function R.lights(scene)
       local b=built[at]
       -- A closed building hides its lamps. Its windows still glow.
       if b==0 or b==inside or D.things[q.id].win then
-        local z=World.height[at]*D.HEIGHT
+        local z=World.base(at)
         if q.id==ghostlamp then lamp(q.x,q.y,q.l,z+12,lampOffset(at))
         else
           lamp(q.x,q.y,q.l,z)

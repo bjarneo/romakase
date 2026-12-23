@@ -16,7 +16,8 @@
 --     b.up,b.look,b.guard,b.down={20,32},{28,31},{35,34},{38,33}
 --   end
 -- The canvas also has bridge, lift, set, get and noise. b.turn=false keeps the level from the random mirror.
--- b.far is the fewest steps from the view to the guard, 20 by default.
+-- b.far is the fewest steps from the view to the guard, 20 by default. b.passage=true is for a level without a guard, such as a road
+-- below the sea: the view can then lie at its far end.
 local ffi=require 'ffi'
 local floor,min,max,abs,sqrt,sin,cos,pi=math.floor,math.min,math.max,math.abs,math.sqrt,math.sin,math.cos,math.pi
 local M={}
@@ -436,7 +437,7 @@ function M.check(b)
   if (b.guard[1]-goal[1])^2+(b.guard[2]-goal[2])^2>30 then return 'the guard is far from the stair' end
   -- The view.
   if not shows(b.look,b.guard,rise(b)) or not clear(b,b.look,b.guard) then return 'no view of the guard' end
-  if at(d,b.look)>16 then return 'the view is far from the way' end
+  if at(d,b.look)>16 and not b.passage then return 'the view is far from the way' end
   local s=flood(b.look[1],b.look[2],free)
   local steps=at(s,b.guard)
   if steps<(b.far or 20) then return 'the guard is too near' end

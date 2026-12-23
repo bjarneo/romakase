@@ -78,7 +78,7 @@ local towns={1,2,3,4,5,7,8,9}
 S.tones={}
 local plain={1,1,1,1,1,1}
 -- What falls in the lands of the packs. S.falls[kind.fall]=function(rect,w,h,power,time,x,y,wind) draws it with rect(x,y,w,h,r,g,b,a).
--- x and y are the way of the ground on the screen, with the wind in x.
+-- x and y are the way of the ground on the screen, with the wind in x. The colours and the alpha run from 0 to 255.
 S.falls={}
 require('more').each('sky',S,lands,towns)
 local function fits(land,kind) local l=lands[land] for i=1,#l,2 do if l[i]==kind then return true end end end

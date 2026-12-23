@@ -1,16 +1,20 @@
--- The map: six byte layers, movement rules, height and changes that heal with time.
+-- The map: seven byte layers, movement rules, height and changes that heal with time.
 local ffi=require 'ffi'
 local D,P=require 'defs',require 'places'
 local M={}
 local W,H,LAND=D.W,D.H,D.LAND
 local floor,min,max=math.floor,math.min,math.max
-local names={'terrain','height','floor','thing','region','build'}
+-- deck holds the heights of the corners of decks. A map without decks has only the first six layers.
+local names={'terrain','height','floor','thing','region','build','deck'}
 for _,n in ipairs(names) do M[n]=ffi.new('uint8_t[?]',W*H) end
+M.edge=ffi.new('uint8_t[?]',W*H)    -- The sides of a tile where a deck ends: 1 at low x, 2 at low y, 4 at high x and 8 at high y.
 M.shade=ffi.new('uint8_t[?]',W*H)
 M.block=ffi.new('uint8_t[?]',W*H)   -- 1 blocks walkers, 2 lets a boat pass.
 local terrain,height,floors,thing,region,build=M.terrain,M.height,M.floor,M.thing,M.region,M.build
-local block,shade=M.block,M.shade
+local block,shade,deck,edge=M.block,M.shade,M.deck,M.edge
 local T,F,K=D.t,D.f,D.things
+local decks=ffi.new('uint8_t[256]')
+for name in pairs(D.decks) do decks[F[name]]=1 end
 M.places=P
 local RIM=D.RIM
 local solid,low,lit,lights=ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]'),ffi.new('uint8_t[256]'),{}
@@ -35,6 +39,8 @@ local function ground(i)
   local low=min(p,q,r,s)
   -- The height 0 is the dark of a gorge in a cave.
   if low==0 or max(p,q,r,s)-low>8 then return 1 end
+  -- Nobody steps from a bridge down into a gorge.
+  if deck[i]>p+8 or deck[i+1]>q+8 or deck[i+W]>r+8 or deck[i+W+1]>s+8 then return 1 end
   return 0
 end
 local function rule(i) if thing[i]>0 and solid[thing[i]]==1 then return 1 end return ground(i) end
@@ -92,12 +98,24 @@ local function groundShade(i)
   return max(96,min(255,211+dx*8+dy*3+n-shadow))
 end
 
+-- A tile beside a deck draws the side of the deck, unless its own ground or its own deck goes on at the same height.
+local function rims()
+  ffi.fill(edge,W*H)
+  for i=W+1,W*H-W-2 do if decks[floors[i]]==1 then
+    local function side(j,a,b,bit)
+      local own=decks[floors[j]]==1 and deck or height
+      if deck[a]>own[a]+2 or deck[b]>own[b]+2 or own==height and liquid[terrain[a]]+liquid[terrain[b]]==2 then edge[j]=edge[j]+bit end
+    end
+    side(i+1,i+1,i+W+1,1) side(i+W,i+W,i+W+1,2) side(i-1,i,i+W,4) side(i-W,i,i+1,8)
+  end end
+end
 local deep=ffi.new('uint16_t[?]',W)
 function M.load(data)
   M.lights={}
   M.mapVersion,M.changed=M.mapVersion+1,{}
   local p=1
   for _,n in ipairs(names) do
+    if p>#data then ffi.fill(M[n],W*H) break end
     local a,b,c=data:byte(p,p+2)
     local size=a*65536+b*256+c
     local out,k=M[n],0
@@ -106,6 +124,7 @@ function M.load(data)
     for i=0,size-2,2 do local r,v=src[i],src[i+1] ffi.fill(out+k,r,v) k=k+r end
     p=p+3+size
   end
+  rims()
   -- An empty tile is dark and closed. Most cave places are empty.
   ffi.fill(shade,W*H) ffi.fill(block,W*H,1)
   -- Count the wet tiles in a line up to 8 rows ahead. In the middle of 17 of them the sea has its full depth.
@@ -147,10 +166,16 @@ function M.z(x,y)
   if xi<0 or yi<0 or xi>=W-1 or yi>=H-1 then return 16 end
   local i=yi*W+xi
   local u,v=x-xi,y-yi
+  if decks[floors[i]]==1 then return ((deck[i]+(deck[i+1]-deck[i])*u)*(1-v)+(deck[i+W]+(deck[i+W+1]-deck[i+W])*u)*v)*D.HEIGHT end
   local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
   -- An arrow or a wing above a gorge keeps the height of the rim.
   if a*b*c*d==0 then a,b,c,d=a==0 and RIM or a,b==0 and RIM or b,c==0 and RIM or c,d==0 and RIM or d end
   return ((a+(b-a)*u)*(1-v)+(c+(d-c)*u)*v)*D.HEIGHT+D.lift[floors[i]]
+end
+-- Return the height in pixels of the ground or the deck below a thing on the tile i.
+function M.base(i)
+  local h=decks[floors[i]]==1 and deck or height
+  return (h[i]+h[i+W+1])*D.HEIGHT/2
 end
 local function free(x,y,boat,force)
   if x<1 or y<1 or x>=W-1 or y>=H-1 then return false end

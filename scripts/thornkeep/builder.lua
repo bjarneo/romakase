@@ -10,7 +10,7 @@
 --   end
 --
 -- The tools, with their fields in the comments below:
---   ground    isle field flood newRegion grow        ways      path pier arch link skip
+--   ground    isle field flood newRegion grow deckway   ways      path pier arch link skip
 --   places    town site chase                        caves     dungeon room spot looks levels
 -- Each tool writes the ground that it changes into places.late. A pack that changes ground without a tool calls kit.late first.
 -- Nobody can build a house there, and scripts/compare-thornkeep-world.lua allows changes there only.
@@ -103,10 +103,26 @@ return function(kit)
     places.regions[id]={name=o.name,danger=o.danger or like and places.regions[like].danger or 2,like=not o.wild and like or nil,tune=o.tune}
     if id>100 then fail('Too many regions.') end
     kit.kin[id]=like
+    -- rock is the ground of the cliffs.
+    kit.rocks[id]=o.rock and (T[o.rock] or fail('No ground has the name %s.',o.rock)) or nil
     kit.flora[id]=o.flora and kit.weigh{o.density or .07,o.flora} or like and kit.flora[like]
     kit.fauna[id]=o.fauna or like and kit.fauna[like]
     R[id]={name=o.name,danger=places.regions[id].danger,ground=o.ground or like and R[like].ground or 'grass',mount=o.mount or like and R[like].mount or 0}
     return id
+  end
+  -- Lay a deck above the ground from x0,y0 to x1,y1. floor is a floor of D.decks, and high is the height of the deck in steps of the land,
+  -- or a function(x,y) that gives the height of a corner. The ground below stays as it is. The end of a deck needs ground of the same height.
+  -- A deck that hides its ground can lie above water only when the water does not show below its near sides.
+  function kit.deckway(x0,y0,x1,y1,floor,high,o)
+    o=o or {}
+    local f=F[floor] or fail('No floor has the name %s.',tostring(floor))
+    if not D.decks[floor] then fail('The floor %s is not a deck.',floor) end
+    kit.late(o.name or kit.pack or 'deck',x0-1,y0-1,x1+2,y1+2)
+    for y=y0,y1+1 do for x=x0,x1+1 do kit.deck[at(x,y)]=type(high)=='function' and max(1,math.floor(high(x,y)+.5)) or high end end
+    for y=y0,y1 do for x=x0,x1 do
+      local i=at(x,y)
+      if build[i]==0 or o.house then floors[i],things[i],keepout[i]=f,o.house and things[i] or 0,2 end
+    end end
   end
   -- Creatures of the old land leave a new place.
   local function chase(x0,y0,x1,y1) local l=places.spawns for i=#l,1,-1 do local s=l[i] if s.x>=x0 and s.x<=x1 and s.y>=y0 and s.y<=y1 then table.remove(l,i) end end end
@@ -781,7 +797,7 @@ return function(kit)
   --   path             true joins the door to the road, or {x,y} for a goal of your own
   --   below            the name of a cave, or {name,level}, for a cave that opens inside another one. ex and ey are then optional.
   --   ground           the ground around the door                       seed    a number for another version of all levels
-  --   doors            {{level=5,ex=,ey=}} more doors on the land. The way down of that level leads up to the land.
+  --   doors            {{level=5,ex=,ey=}} more doors on the land. The way down of that level leads up to the land. door=false as above.
   -- Fields of a level:
   --   plan             gorge isle warren pit halls arena, or a function(canvas) of the pack that draws a level of its own.
   --                    The last level is an arena by default. levels.lua describes the canvas and the points that a plan sets.
@@ -823,7 +839,7 @@ return function(kit)
       if path then kit.path(x,y+3,{name=name..', path',to=type(path)=='table' and path or nil,min=6}) end
     end
     if o.door~=false then door(o.ex,o.ey,o.door,o.path) end
-    for _,q in ipairs(o.doors or {}) do door(q.ex,q.ey,q.door,q.path==nil and o.path or q.path) end
+    for _,q in ipairs(o.doors or {}) do if q.door~=false then door(q.ex,q.ey,q.door,q.path==nil and o.path or q.path) end end
     local exits={}
     for _,q in ipairs(o.doors or {}) do exits[q.level]=q end
     -- Count the ropes that end on each level, so that the generator keeps places for them.
