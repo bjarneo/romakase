@@ -732,7 +732,7 @@ local function painter()
   local thing thing=setmetatable({},{__index=function() return function() return thing end end})
   local kept={}
   local function bytes(n) local b=ffi.new('uint8_t[?]',type(n)=='number' and n or #n) kept[#kept+1]=b return {getFFIPointer=function() return b end} end
-  local graphics=setmetatable({getSupported=function() return {instancing=true} end,getSystemLimits=function() return {multicanvas=4} end},{__index=function() return function() return thing end end})
+  local graphics=setmetatable({getSupported=function() return {instancing=true} end,getSystemLimits=function() return {multicanvas=4,texturesize=4096} end},{__index=function() return function() return thing end end})
   love={graphics=graphics,data={newByteData=bytes,newDataView=function() return thing end},image={newImageData=function() return thing end}}
   for _,name in ipairs(names) do old[name]=package.loaded[name] package.loaded[name]=nil end
   local R=require 'render' R.load() R.prepare() R.resize(320,240)

@@ -372,6 +372,7 @@ do
     return ((a*256+b)*256+c)*256+d
   end
   check('world atlas dimensions',number(17)==atlas.w and number(21)==atlas.h)
+  check('the graphics chip takes the atlas',atlas.w<=4096 and atlas.h<=4096,atlas.w..' by '..atlas.h)
   for name in atlas.data:gmatch('@(i_%S+) ') do icons[name]=true end
   for id,item in pairs(X.items) do check('item icon '..id,icons[item.icon]) end
   for _,spell in ipairs(X.spells) do check('spell icon '..spell.id,icons['i_s_'..spell.id]) end

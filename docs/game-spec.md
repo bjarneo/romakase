@@ -489,7 +489,7 @@ The body of a wyrm sets the fields `wedged` and `passes` of the hero and of each
 
 The map keeps a thing in two bytes. The game can have at most 1023 things, and `D.MOST` in `defs.lua` sets this limit. A table with a row for each thing has the size `D.MOST`.
 
-The art script packs all sprites into `atlas.png`, which is 2048 pixels wide and can have at most 4096 rows. Each row costs 8 KB of memory on the GPU.
+The art script packs all sprites into `atlas.png`, which is 4096 pixels wide and can have at most 4096 rows. Each row costs 16 KB of memory on the GPU.
 A floor or a wall of a pack can ask for fine pixels with the density 2. Such a floor needs 4 times the room.
 
 On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.

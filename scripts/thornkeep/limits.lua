@@ -172,7 +172,7 @@ local function renderer(made)
   local thing
   thing=setmetatable({},{__index=function() return function() return thing end end})
   local function bytes(n) local b=ffi.new('uint8_t[?]',type(n)=='number' and n or #n) made[#made+1]=b return {getFFIPointer=function() return b end} end
-  local graphics={getSupported=function() return {instancing=true} end,getSystemLimits=function() return {multicanvas=4} end,
+  local graphics={getSupported=function() return {instancing=true} end,getSystemLimits=function() return {multicanvas=4,texturesize=4096} end,
     newMesh=function(n) if type(n)=='number' then made.sizes[n/4]=true end return thing end}
   local before=love
   love={graphics=setmetatable(graphics,{__index=function() return function() return thing end end}),data={newByteData=bytes},image={newImageData=function() return thing end}}

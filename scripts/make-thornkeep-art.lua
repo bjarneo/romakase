@@ -1100,8 +1100,8 @@ rune('storm',0xa0c8ff,function(s,l) l(-5,3,5,3,1.8) l(-1,1,-3,-3) l(-3,-3,0,-3) 
 packs('art',{S=S,M=M,D=D,keep=keep,put=put,thing=thing,icon=icon,arm=arm,piece=piece,vest=vest,helm=helm,flask=flask,figure=figure,rune=rune,sign=sign,have=function(name) return sprites[name]~=nil end,hash=hash,mul=mul,mix=mix,ink=ink,ISO=ISO})
 
 -- Pack the sprites, tallest first. Equal sprites share one place.
--- The file holds only the used rows. With more than 2048 rows, the graphics chip must take a larger texture than OpenGL ES 3.1 promises.
-local AW,AH=2048,4096
+-- The file holds only the used rows. The graphics chip must take a texture of 4096 by 4096, which is more than OpenGL ES 3.1 promises.
+local AW,AH=4096,4096
 -- LuaJIT's file:close does not report the exit code of a pipe.
 ffi.cdef[[
   void *popen(const char *command, const char *mode);
