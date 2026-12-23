@@ -21,7 +21,7 @@
 --   stand         1 lets the feet take the stance of a movement, and 0 keeps them in the step.
 local ffi=require 'ffi'
 local Rig=require 'rig'
-local Arms=require 'arms'
+local Arms,Plates=require 'arms',require 'plates'
 local M={}
 local sin,cos,pi,max,min,abs,floor,sqrt,atan2=math.sin,math.cos,math.pi,math.max,math.min,math.abs,math.floor,math.sqrt,math.atan2
 local TAU=2*pi
@@ -82,8 +82,10 @@ end
 -- The options select the skin, the clothes, the armour and what the hands hold.
 local function buildHuman(s,o)
   local m=s.m
-  local skin,shirt,cloth,boots=o.skin or 0xe0a878,o.shirt or 0x9a6a3c,o.legs or 0x5a4632,o.boots or 0x4a3222
-  local arm=o.sleeve or shirt
+  -- The armour gives the colours below it and draws its own pieces in place of the simple ones.
+  local suit=Plates.suit(o)
+  local skin,shirt,cloth,boots=o.skin or 0xe0a878,suit.shirt or o.shirt or 0x9a6a3c,suit.legs or o.legs or 0x5a4632,suit.boots or o.boots or 0x4a3222
+  local arm=suit.sleeve or o.sleeve or shirt
   local human=not (o.tusk or o.bones or o.wings or o.horn or o.antler or o.snout)
   local w=(o.wide or 1)*(human and .88 or 1)
   local thin=o.thin and .62 or 1
@@ -100,19 +102,14 @@ local function buildHuman(s,o)
     local d=1-2*i
     if not (o.robe and not ride) then
       bond(s,THIGH+i,0,0,0,SHIN+i,0,0,0,2.3*thin*w,1.9*thin*w,cloth)
-      if not o.bones then
-        s.node=SHIN+i
-        egg(s,0,0,0,2.15,2.05,1.35,o.greave or boots)
-        if o.greave then egg(s,.4,0,0,2,2.1,.65,0x53505a) ball(s,1.4,0,.3,1.4,o.greave) end
-      end
+      if not o.bones and not suit.shins then s.node=SHIN+i egg(s,0,0,0,2.15,2.05,1.35,o.greave or boots) end
     end
     s.node=FOOT+i
-    if not o.robe or ride then bond(s,SHIN+i,0,0,0,FOOT+i,0,0,0,1.9*thin,1.5*thin,o.greave or boots) end
-    if not o.bones and (not o.robe or ride) then
-      egg(s,0,0,1.1,1.9,1.75,.7,o.greave or wood)
-      if o.greave then egg(s,0,0,.7,1.95,1.85,.45,0x54331c) end
+    if (not o.robe or ride) and not suit.shins then
+      bond(s,SHIN+i,0,0,0,FOOT+i,0,0,0,1.9*thin,1.5*thin,o.greave or boots)
+      if not o.bones and not suit.feet then egg(s,0,0,1.1,1.9,1.75,.7,o.greave or wood) end
     end
-    egg(s,1.1,0,-.4,2.7*max(.8,thin),1.7*max(.8,thin),1.5,boots)
+    if not suit.feet then egg(s,1.1,0,-.4,2.7*max(.8,thin),1.7*max(.8,thin),1.5,boots) end
   end
   if o.robe and not ride then
     m.robe=true
@@ -153,20 +150,9 @@ local function buildHuman(s,o)
     egg(s,0,0,1,3.3*w,4*w,3,o.belly or cloth)
     bond(s,HIP,0,0,2,CHEST,0,0,-1.6,3*w,3.9*w,shirt)
     s.node=CHEST
-    egg(s,0,0,-1.9,3.9*w,5.2*w,3.8,o.chest or shirt)
-    if o.chest then
-      s.node=GUT
-      for j=0,2 do egg(s,0,0,j*1.45,3.6*w,4.05*w,.95,j==0 and shirt or o.chest) end
-      if o.greave then
-        s.node=HIP
-        for j=0,3 do egg(s,0,0,-1.7+j*.92,3.4*w,(5.3-j*.2)*w,.82,j%2==0 and 0x4e505d or 0x83858c) end
-        s.node=CHEST
-        for d=-1,1,2 do limb(s,2,d*3.4,.6,3.65,0,-4,.32,.27,0xd7a448) end
-      end
-    end
-    s.node=CHEST
+    if not suit.body then egg(s,0,0,-1.9,3.9*w,5.2*w,3.8,o.chest or shirt) end
     if o.trim then dot(s,4*w,-.5,-2,o.trim,3,2,3) end
-    if o.belt then
+    if o.belt and not suit.body then
       s.node=HIP
       for d=-1,1 do egg(s,.4,d*2,2,3.6*w,2.6*w,.9,o.belt) end
       dot(s,4*w,0,2,gold,3,2,1)
@@ -189,24 +175,14 @@ local function buildHuman(s,o)
     end
     for d=-1,1,2 do bond(s,CHEST,2,d*3,.5,HIP,3.5,d*1.8,2,.65,.55,o.apron) end
   end
-  if o.pauldron then
-    s.node=CHEST
-    for d=-1,1,2 do
-      egg(s,0,d*5.5*w,-2,3,2.7,1.2,o.pauldron)
-      egg(s,0,d*5.4*w,-.6,3.25,3,.56,0x393441)
-      egg(s,0,d*5.4*w,.35,3.1,2.9,2.1,o.pauldron)
-      dot(s,1,d*7*w,.7,0xffefcb,1.5,2)
-      dot(s,2.6,d*6.6*w,0,gold,1)
-    end
-  end
   -- Arms, weapon and shield.
   local ar=(o.bones and .95 or 1.75)*(o.arm or 1)
   for i=0,1 do
     bond(s,ARM+i,0,0,0,FORE+i,0,0,0,ar*1.12,ar,arm)
-    bond(s,FORE+i,0,0,0,HAND+i,0,0,0,ar,ar*.88,o.bracer or arm)
-    if o.bracer or o.pauldron then s.node=FORE+i limb(s,0,0,0,m.arm*.63,0,0,ar*1.15,ar*.95,o.bracer or boots) end
-    s.node=HAND+i
-    ball(s,0,0,0,ar*1.05,o.glove or skin)
+    if not suit.hands then
+      bond(s,FORE+i,0,0,0,HAND+i,0,0,0,ar,ar*.88,o.bracer or arm)
+      s.node=HAND+i ball(s,0,0,0,ar*1.05,o.glove or skin)
+    end
   end
   local kind=o.weapon
   m.ranged=kind=='bow' or kind=='cross'
@@ -228,8 +204,7 @@ local function buildHuman(s,o)
   if o.shield then Arms.board(s,o) end
   -- Head.
   local hr=(o.head or 1)*(human and 2.78 or 3.35)
-  s.node=CHEST
-  egg(s,0,0,1.6,2.6,2.8,2.1,o.cloak or shirt)
+  if not suit.body then s.node=CHEST egg(s,0,0,1.6,2.6,2.8,2.1,o.cloak or shirt) end
   local function face(y)
     egg(s,0,y,0,hr*.95,hr*.92,hr*1.06,o.skull or skin)
     if o.tusk then s.node=JAW egg(s,hr*.5,y,-1.6,hr*.79,hr*.82,hr*.63,skin) s.node=HEAD end
@@ -270,7 +245,7 @@ local function buildHuman(s,o)
     end
   end
   s.node=HEAD
-  if o.twin then face(-4.4) face(4.4) else face(0) end
+  if o.twin then face(-4.4) face(4.4) elseif not suit.head or suit.head.open then face(0) end
   -- The place and the size of the open mouth. The second head has a mouth of its own.
   m.jaw=o.tusk or o.bones
   m.mouth=o.tusk and {hr*.8,-1.9,1.1,hr*.62,1.3} or {hr*(o.beard and 1.02 or .86),-1.5,.55,.95,1.1}
@@ -287,26 +262,6 @@ local function buildHuman(s,o)
   if h=='hood' then
     egg(s,-1.1,0,.7,hr*1.16,hr*1.2,hr*1.2,hc) limb(s,-2,0,3,-5.5,0,1,2.2,.8,hc)
   elseif h=='cap' then egg(s,-.7,0,1.8,hr*1.12,hr*1.14,hr*.86,hc)
-  elseif h=='helm' then
-    egg(s,-.5,0,.25,hr*1.2,hr*1.18,hr*1.36,hc)
-    egg(s,0,0,.36,hr*1.32,hr*1.31,.6,0x292936)
-    egg(s,.1,0,1,hr*1.32,hr*1.3,.72,hc)
-    egg(s,1,0,-1.1,hr,hr*1.13,hr*.87,hc)
-    limb(s,3.4,-2.45,0,3.4,2.45,0,.62,.62,ink)
-    limb(s,3.5,-2.6,.85,3.5,2.6,.85,.36,.36,hc)
-    for d=-1,1,2 do
-      for j=1,3 do dot(s,3.8-j*.3,d*j*.77,-1.7,ink,1,1,2) end
-      dot(s,.5,d*3.8,-.65,gold,1)
-      dot(s,2.15,d*3.35,0,ink,2)
-    end
-    limb(s,4,0,.5,4,0,-2.5,.32,.4,hc)
-  elseif h=='great' then
-    egg(s,-.3,0,.4,hr*1.2,hr*1.2,hr*1.3,hc)
-    for i=-2,2 do dot(s,hr*1.15,i*.8,.2,ink,3) end
-    for i=0,4 do egg(s,-1-i*1.3,0,5.4+sin(i*.8)*1.6,1.5,1.1,1.7,o.plume or 0xc93a3a) end
-  elseif h=='dragon' then
-    egg(s,-.4,0,.8,hr*1.18,hr*1.18,hr*1.14,hc)
-    for d=-1,1,2 do limb(s,-1,d*3,3,-4,d*5.6,7,1.2,.4,bone) dot(s,hr*1.1,d*1.6,0,0xffd34a,3,2,1) end
   elseif h=='hat' then
     for i=0,7 do egg(s,-.5-i*.35,0,2.8+i*1.15,hr*(1.0-i*.115),hr*(1.0-i*.115),1.1,hc) end
     egg(s,-.2,0,2.3,hr*1.65,hr*1.65,.8,hc)
@@ -314,6 +269,7 @@ local function buildHuman(s,o)
   elseif h=='crown' then
     for i=0,7 do local a=i*pi/4 limb(s,cos(a)*3.5,sin(a)*3.5,2.6,cos(a)*4.1,sin(a)*4.1,i%2==0 and 7 or 4.6,.95,.45,hc,o.crownGlow) end
   end
+  Plates.wear(s,o,suit)
   if o.wings then
     for i=0,1 do
       local d=1-2*i
@@ -349,7 +305,7 @@ local function buildHuman(s,o)
   m.idle={{'look',2.6}}
   if not ride then
     m.idle[2]={'shift',3.2,.2,.8}
-    if not kind and not o.bones and h~='helm' and h~='great' and h~='crown' then m.idle[3]={'scratch',2.2} end
+    if not kind and not o.bones and not suit.head and h~='crown' then m.idle[3]={'scratch',2.2} end
     if not m.ranged and kind~='knife' and not o.bones then m.idle[#m.idle+1]={'fold',4.4,.16,.84} end
   end
   m.thrust=kind=='spear' or kind=='knife' or not kind
@@ -949,6 +905,8 @@ local function moveHuman(s,p)
     local low1=fall>0 and 1-.55*fall or 1
     -- The cloth lies on a back that bends forward, and it hangs down from the hip.
     local bow=max(0,q.lean)
+    -- An armour has a thick back, and the cloak starts behind it.
+    local thick=m.back or 0
     local sb,cb=sin(bow),1-cos(bow)
     -- It falls over the leg of a person who kneels or takes a long step.
     local heel=move and max(0,px-min(fl,fr)-2)*min(1,max(0,-q.hip)*.3)*.75 or 0
@@ -961,7 +919,7 @@ local function moveHuman(s,p)
         local wave=sin(2*TAU*t-4.6*u+i*.9)*flow*1.5+sin(TAU*time-2.4*u+i*1.2)*.45
         -- The edges reach around the body, and they are shorter than the middle.
         local e=i*i/9
-        local x=-2.2+e*(1+1.6*u)-u*back*low1-sin(u*pi)*(.6+1.5*flow)+wave*u
+        local x=-2.2+e*(1+1.6*u)-u*back*low1-sin(u*pi)*(.6+1.5*flow)+wave*u-(1-u)*thick
         local y=i*(1.25+u*(1-.18*e))+(swing*1.2+wave*.35)*u-turn*2.4*u
         local z=.5-u*(drop+i%2*.5-2.6*e*u)+sin(u*pi)*2.2*flow+wave*.6*v
         x=x-y*sin(twist-q.turn)*(1-u)
@@ -1100,6 +1058,7 @@ local function moveHuman(s,p)
   end
   if m.guard then joint(GUARD,CHEST,lx,ly,lz,-(twist-q.turn)*.6,-lean*.8,0) end
   if o.weapon or m.guard then Arms.move(s,p) end
+  if m.suit then Plates.move(s,p) end
   if o.wings then
     local big=fly and .5 or .1+.1*gait
     local beat=sin(TAU*time)
@@ -1162,7 +1121,7 @@ end
 M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','drink','cheer','whistle','look','shift','scratch','fold'},
   -- Movements for a mount that knows them too: 1 moves it together with the rider, and 2 moves it alone.
   shared={roar=1,leap=1,charge=1,breath=2,stomp=2,kneel=2}}
-M.lying=Arms.lying
+M.lying,M.piece=Arms.lying,Plates.piece
 
 -- An animal with four legs --------------------------------------------------------
 -- The four legs follow the order hind left, hind right, front left, front right.

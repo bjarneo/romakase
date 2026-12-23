@@ -29,6 +29,18 @@ for i=0,NODES-1 do whole[i]=1 end
 R.N,R.Z=N,Z
 local x0,y0,x1,y1=0,0,0,0                  -- The bounds of the traced shapes.
 
+-- A picture for the interface can have a lower camera. The world has 30 degrees, so set this value again after the picture.
+function R.camera(degrees) CE,SE=cos(math.rad(degrees)),sin(math.rad(degrees)) FLAT=SE/CE end
+-- An eye or a gem has its own number of pixels. For a picture of another size, multiply these points of a traced list by the factor k.
+function R.grow(out,n,k)
+  for i=0,n-1 do
+    local q=out[i]
+    if q.a>=96 and q.a<128 then
+      q.az,q.aw,q.bx=max(1,floor(q.az*k+.7)),max(1,floor(q.aw*k+.7)),q.bx+max(0,k-1)*3.75
+      x1,y1=max(x1,q.ax+q.az),max(y1,q.ay+q.aw)
+    end
+  end
+end
 -- Set the facing and the size. Angle 0 faces the bottom of the screen and angles turn clockwise.
 function R.view(angle,k)
   local ca,sa=cos(angle)*k,sin(angle)*k

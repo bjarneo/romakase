@@ -4,7 +4,7 @@
 local ffi=require 'ffi'
 local dir='games/thornkeep/'
 package.path=dir..'?.lua;'..package.path
-local S,M,D,Arms=require 'sculpt',require 'models',require 'defs',require 'arms'
+local S,M,D,Arms,Plates=require 'sculpt',require 'models',require 'defs',require 'arms',require 'plates'
 local floor,sin,cos,pi,min,max,abs,sqrt=math.floor,math.sin,math.cos,math.pi,math.min,math.max,math.abs,math.sqrt
 local ink=0x1a1026
 local packs=dofile('scripts/thornkeep/packs.lua')
@@ -1020,14 +1020,27 @@ local function arm(kind,name,as)
     keep('i_'..(as or name)..(size>32 and '_big' or ''),(Arms.picture(kind,name,{},Arms.scale(kind,name,size),size+2,size+2)))
   end
 end
+-- A piece of armour in two sizes, from the same model. part is its place on the body, such as head, and as is the name of the icon.
+local function piece(part,form,as)
+  for _,size in ipairs{32,48} do
+    local o={[Plates.option[part]..'f']=0xc8963c}
+    keep('i_'..(as or form)..(size>32 and '_big' or ''),(Plates.picture(part,form,o,Plates.scale(part,form,size),size+2,size+2)))
+  end
+end
 for _,name in ipairs(Arms.order) do arm('weapon',name) end
 for _,name in ipairs(Arms.shieldOrder) do arm('shield',name) end
 arm('weapon','pick') arm('weapon','rod') arm('weapon','forge_hammer','hammer')
 icon('shovel',function(s) S.face(s,math.rad(270)) limb(s,5,0,6,-2,0,-2,.9,.9,wood) egg(s,-4,0,-4,3,1.4,3.4,0x9aa4b4) end)
 local function vest(name,c,t) icon(name,function(s) S.face(s,math.rad(20)) limb(s,0,0,-4,0,0,2,4,4.4,c) for d=-1,1,2 do limb(s,0,d*4,3,0,d*7,0,2.2,1.8,c) end dot(s,4,-.5,2,t,3,2,2) dot(s,4,-.5,-1,t,3,2,2) end) end
-vest('cloth',0xc8b088,0x8a6a4a) vest('leather',0x9a6238,0xe0b070) vest('studded',0x6a5a54,0xd8dce8) vest('mail',0x9a8a5a,0xf0e0a0) vest('chain',0x8a94a8,0xd8e0f0) vest('plate',0xb4c0d6,0xffffff) vest('scale',0xb03040,0xffc860) vest('robe',0x4a4a9a,0xf0d060)
+vest('cloth',0xc8b088,0x8a6a4a) vest('robe',0x4a4a9a,0xf0d060)
+piece('body','leather') piece('body','studded') piece('body','ringmail','mail') piece('body','chainmail','chain') piece('body','plate') piece('body','drakescale','scale')
+piece('body','fluted','fluted_plate') piece('hands','iron','gauntlets') piece('shins','iron','greaves') piece('feet','iron','warboots') piece('barding','steel','barding')
+piece('head','helm') piece('head','great') piece('head','dragon','dragonhelm') piece('head','visored','visored_helm') piece('head','winged','winged_helm') piece('head','horned','horned_helm')
+for _,set in ipairs{'warden','dusk','bale','rime','bone','leafsteel','firstfire','wyrmscale'} do
+  piece('body',set,set..'_plate') piece('head',set,set..'_helm') piece('hands',set,set..'_gauntlets') piece('shins',set,set..'_greaves')
+end
 local function helm(name,c,p) icon(name,function(s) S.face(s,math.rad(25)) egg(s,0,0,0,5.6,5.4,5.8,c) for d=-1,1,2 do dot(s,5.6,d*2,-.6,ink,3,2,1) end if p then for i=0,3 do ball(s,-1-i,0,5.6-i*.3,1.4,p) end end end) end
-helm('cap',0x9a6238) helm('hood',0x3d5a32) helm('helm',0xa9b6cc) helm('great',0xb4c0d6,0xc93a3a) helm('dragonhelm',0xb03040,0xffc860)
+helm('cap',0x9a6238) helm('hood',0x3d5a32)
 icon('hat',function(s) S.face(s,math.rad(25)) egg(s,0,0,-3,7,7,1,0x4a4a9a) for i=0,5 do egg(s,0,0,-2+i*1.5,3.8-i*.6,3.8-i*.6,1.2,0x4a4a9a) end end)
 icon('cloak',function(s) S.face(s,0) for i=0,6 do egg(s,0,0,5-i*1.9,1.6,2.4+i*.7,1.6,0x9a2f4a) end ball(s,1,0,5,1.3,gold) end)
 icon('ring',function(s) S.face(s,math.rad(30)) for i=0,11 do local a=i*.5236 ball(s,0,cos(a)*4,sin(a)*4-1,1.2,gold) end ball(s,1,0,4,2,0x65e0ff,true) end) icon('charm',function(s) S.face(s,0) for i=0,9 do local a=i*.628 ball(s,0,cos(a)*4.6,sin(a)*3.6+3,.7,gold) end ball(s,1,0,-2.4,3,0xe8506a,true) end)
@@ -1055,6 +1068,8 @@ icon('deed',function(s) S.face(s,0) limb(s,0,-6,0,0,6,0,2.8,2.8,0xf0e0b8) limb(s
 icon('gem_red',function(s) box(s,0,0,0,6,6,8,0xe0405a,.6) dot(s,2,-1,3,0xffffff,4) end) icon('gem_blue',function(s) box(s,0,0,0,6,6,8,0x4a8af0,.6) dot(s,2,-1,3,0xffffff,4) end) icon('gem_green',function(s) box(s,0,0,0,6,6,8,0x4ac878,.6) dot(s,2,-1,3,0xffffff,4) end) icon('pearl',function(s) ball(s,0,0,0,4.6,0xf4ecf4) dot(s,3,-1,2,0xffffff,3,2,2) end)
 icon('horn',function(s) limb(s,-5,0,-3,0,0,-4,2.6,1.9,0xe8dcc0) limb(s,0,0,-4,5,0,2,1.9,.8,0xd8c49a) end) icon('trophy',function(s) S.face(s,math.rad(25)) egg(s,0,0,1,4.4,4,4.6,0xf1e6c8) for d=-1,1,2 do dot(s,4.4,d*1.8,1.4,ink,3,2,2) end limb(s,2,0,-3.6,3,0,-4.4,2.4,1.8,0xe4d8b8) end) icon('leash',function(s) S.face(s,0) for i=0,12 do local a=i*.5 ball(s,0,cos(a)*(5-i*.2),sin(a)*(5-i*.2),.9,0x9a6238) end end)
 for i,c in ipairs({0x9ae05a,0xff8a3a,0xc88aff,0x8ae4ff,0xff5a3a,0xffd34a}) do icon('seal_'..i,function(s) S.face(s,0) egg(s,0,0,0,1.8,6.4,6.4,0xc09a4a) egg(s,1.4,0,0,1.2,4.6,4.6,0x5a4030) for k=0,i+1 do local a=k*2*pi/(i+2)+pi/2 limb(s,2.4,0,0,2.4,cos(a)*3.4,sin(a)*3.4,.9,.7,c,true) end end) end
+-- A bundle stands for an item that has no picture yet.
+icon('bundle',function(s) S.face(s,math.rad(25)) egg(s,0,0,-2,5.6,5.4,4.4,0xb08a5a) egg(s,0,0,1.6,3,3,1.8,0xc49c68) limb(s,0,0,2.6,0,0,4,1.5,1.7,0xb08a5a) for d=-1,1,2 do limb(s,0,0,4,.6,d*3.4,6.2,1.2,.7,0xc49c68) end egg(s,0,0,3,1.9,1.9,.6,0x8a3a34) end)
 icon('training',function(s) S.face(s,math.rad(20)) box(s,0,0,0,3.4,9,11,0x8a3a3a) box(s,.4,-.6,0,2,8.6,10,0xf0e8d0) box(s,1.6,0,0,.8,9,11,0x8a3a3a) end)
 -- Spell signs.
 local function rune(name,c,fn) icon('s_'..name,function(s) S.face(s,0) egg(s,-1,0,0,1,8,8,mul(c,.34)) fn(s,function(a,b,d,e,r) limb(s,1,a,b,1,d,e,r or 1,(r or 1)*.7,c,true) end) end) end
@@ -1064,7 +1079,7 @@ rune('blink',0xc89aff,function(s,l) l(-5,-4,-1,-4) l(1,4,5,4) l(-3,-4,-3,1,.8) l
 rune('storm',0xa0c8ff,function(s,l) l(-5,3,5,3,1.8) l(-1,1,-3,-3) l(-3,-3,0,-3) l(0,-3,-2,-7) l(4,1,2,-4,.8) end) rune('rime',0x9ae8ff,function(s,l) for i=0,2 do local a=i*1.047 l(cos(a)*6,sin(a)*6,-cos(a)*6,-sin(a)*6,.9) end end) rune('wisp',0xc8f4ff,function(s,l) ball(s,1,0,1,3.4,0xc8f4ff,true) l(-2,-2,-4,-6,1.2) l(1,-3,0,-6,1) end) rune('archway',0xffab3a,function(s,l) for i=0,7 do local a=i*.449 local b=(i+1)*.449 if i<7 then l(cos(a)*4.6,sin(a)*4.6,cos(b)*4.6,sin(b)*4.6) end end l(-4.6,0,-4.6,-5) l(4.6,0,4.6,-5) end)
 
 -- The content packs draw their own sprites and icons.
-packs('art',{S=S,M=M,D=D,keep=keep,put=put,thing=thing,icon=icon,arm=arm,vest=vest,helm=helm,flask=flask,figure=figure,rune=rune,hash=hash,mul=mul,mix=mix,ink=ink,ISO=ISO})
+packs('art',{S=S,M=M,D=D,keep=keep,put=put,thing=thing,icon=icon,arm=arm,piece=piece,vest=vest,helm=helm,flask=flask,figure=figure,rune=rune,hash=hash,mul=mul,mix=mix,ink=ink,ISO=ISO})
 
 -- Pack the sprites on shelves, tallest first. Equal sprites share one place.
 local AW,AH=2048,2048

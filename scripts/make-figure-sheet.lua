@@ -2,7 +2,9 @@
 -- Run from the repository root:
 --   luajit scripts/make-figure-sheet.lua OUT.png FIGURE[,FIGURE...] [ROW[,ROW...]] [frames=8] [scale=2] [angle=7] [extra=0] [which=1]
 -- A figure is a name in cast.lua, or the hero with gear: hero:plate.silver+greataxe.ember+kite+mount.wolf
--- The rows are angles, rest, walk, run, gallop, blow, fall, sneak, fly, glide and bank, or the name of a movement, such as roar.
+-- A form of plates.lua needs no item, and a metal can follow it: hero:set.warden is a full set, and hero:body.fluted.silver+head.winged
+-- has two pieces. The words are set, body, head, hands, legs, feet and steed, which is the armour of the mount.
+-- The rows are angles, rest, walk, run, gallop, blow, fall, sneak, roll, fly, glide and bank, or the name of a movement, such as roar.
 -- heavy@0.8/1.3 is a movement of 1.3 seconds with its blow at 0.8 seconds, roar@/1.1 has no blow, and hold:kneel is a pose that stays.
 -- foe:walk shows a figure that has a foe, so a dragon opens its wings halfway. The row fall takes the time that the look gives.
 -- fly:roar shows a movement in the air. The angles count clockwise from 0, the bottom of the screen.
@@ -10,7 +12,7 @@
 -- The pictures have the size of the handheld at scale 1. The tile on the ground is 1 tile large.
 local ffi=require 'ffi'
 package.path='games/thornkeep/?.lua;'..package.path
-local S,M,Rig,Motion,Cast,H,X=require 'sculpt',require 'models',require 'rig',require 'motion',require 'cast',require 'hero',require 'data'
+local S,M,Rig,Motion,Cast,H,X,Plates=require 'sculpt',require 'models',require 'rig',require 'motion',require 'cast',require 'hero',require 'data',require 'plates'
 local floor,ceil,min,max,sin,cos,pi=math.floor,math.ceil,math.min,math.max,math.sin,math.cos,math.pi
 local target=assert(arg[1],'Give the name of the PNG file')
 local figures,rows,set=assert(arg[2],'Give the names of the figures'),'angles,walk,run,blow,fall',{frames=8,scale=2,angle=7,extra=false,which=false}
@@ -20,6 +22,8 @@ for i=3,#arg do
 end
 local function split(s,by) local l={} for q in s:gmatch('[^'..by..']+') do l[#l+1]=q end return l end
 
+-- The parts of the body that a word of the hero syntax fills.
+local parts={set={body='body',head='head',hands='hands',shins='legs',feet='feet'},body={body='body'},head={head='head'},hands={hands='hands'},legs={shins='legs'},feet={feet='feet'},steed={barding='steed'}}
 -- Return the look of a figure and the fields of its entity.
 local function find(name)
   local gear=name:match('^hero:?(.*)$')
@@ -28,15 +32,23 @@ local function find(name)
     local def=X.creatures[name] or {}
     return M.look(c.model,c.o),{def={time=def.time or 1.2,fly=def.fly}}
   end
-  local h,mount={hero=true,style={skin=1,cut=2,hair=3,shirt=2},gear={},def={time=1.2}},nil
+  local h,mount,trial={hero=true,style={skin=1,cut=2,hair=3,shirt=2},gear={},def={time=1.2}},nil,{}
   for _,q in ipairs(split(gear,'+')) do
     local id,mat=q:match('^([^.]+)%.?(.*)$')
     if id=='mount' then mount=assert(Cast.mounts[mat],'No mount with the name '..mat)
     elseif id=='marks' then for _,it in pairs(h.gear) do if X.items[it.id].kind=='weapon' or X.items[it.id].slot=='shield' then it.marks={[mat]=X.mark[mat][4]} end end
+    elseif parts[id] then
+      local form,metal=mat:match('^([^.]+)%.?(.*)$')
+      local found
+      for part,slot in pairs(parts[id]) do
+        if Plates.forms[part][form] then found=true trial[slot]={id=form,mat=metal~='' and metal or nil,n=1} end
+      end
+      assert(found,'No form with the name '..q)
     else local d=assert(X.items[id],'No item with the name '..id) h.gear[d.slot]={id=id,mat=mat~='' and mat or nil,n=1} end
   end
+  for slot,it in pairs(trial) do h.gear[slot]=it X.items[it.id]=X.items[it.id] or {slot=slot,form=it.id} end
   local o=H.options(h)
-  o.mount=mount
+  o.mount=mount and H.barded(mount,h.gear.steed)
   return M.look('human',o),h
 end
 local function face(e,i) local a=i*pi/4 e.fx,e.fy=(cos(a)-sin(a))/math.sqrt(2),(cos(a)+sin(a))/math.sqrt(2) end
@@ -76,6 +88,9 @@ local function film(name,row)
       for _=1,600 do if floor(e.figure.step*n)==k%n then break end go() end
       list[#list+1]=copy(e.figure)
     end
+  elseif row=='roll' then
+    e.rollT,e.roll=.26,.26
+    for k=1,n do for _=1,3 do e.roll=max(.001,e.roll-.26/n/3) e.x,e.y=e.x+e.fx*.04,e.y+e.fy*.04 step(.26/n/3) end list[k]=copy(e.figure) end
   elseif row=='fall' then e.body=true for k=0,n-1 do e.age=k/(n-1)*(look.falls or .6) for _=1,3 do step(1/60) end list[#list+1]=copy(e.figure) end
   elseif e.air and not air then
     e.glide,e.bank=row=='fly' and 0 or .8,row=='bank' and 1 or 0

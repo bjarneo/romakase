@@ -1026,7 +1026,7 @@ function A.scale(kind,name,size)
   end
   return fit[1],fit[2],fit[3]
 end
--- Draw one weapon or shield alone, for an icon or for the painted figure. k is the number of pixels for one unit.
+-- Draw one weapon or shield alone, for an icon. k is the number of pixels for one unit.
 -- turn lifts the tip of a weapon against the clock, and tilt turns the flat side away from the viewer, both in degrees.
 -- Return the surface and the number of shapes.
 function A.picture(kind,name,o,k,w,h,turn,tilt,whole)

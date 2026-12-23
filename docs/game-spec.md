@@ -75,6 +75,7 @@ The gold lines of a weapon or a shield name its properties. For example, an axe 
 The signs beside the bar of a foe show poison, a wound and broken armour. A bandage closes your own wound.
 Stars, thorns or a skull on a figure show that it is stunned, held or in fear.
 Each of the six lords leaves a weapon that nobody can make. It stays with you when you die.
+The menu shows the hero as he stands in the realm, with all his gear. The portrait beside the bars is painted for the plain gear, and it shows the live figure when the hero wears a piece of a set. In the Worn tab, the button for the ready spell turns him by 45 degrees.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
@@ -152,7 +153,8 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 
 - `cast.lua` lists the figures and their colours.
 - `models.lua` gives each kind of figure its shapes and joints.
-- `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons, the icons and the painted figure in the menu use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.
+- `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons and the icons use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.
+- `plates.lua` holds the shapes of the armour: the forms for the body, the head, the hands, the shins, the feet and a steed. The figures, the dropped armour and the icons use it.
 - `motion.lua` turns the state of a creature into a pose.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
 
@@ -207,6 +209,22 @@ A row of `data.lua` can describe a great foe:
 - `phases={.66,.33}` sets the limits of health at which `G.on('phase',fn)` calls a function. The bar shows them as gold marks.
 
 A save has a version, and the game reads the versions 1 and 2. An item, a creature or a spell that the game does not know goes away with a line. The rest of the save stays.
+
+The field `form` in the row of an armour names its form in `plates.lua`. The colour of the piece is its metal, unless the form has colours of its own.
+A pack adds a form with `P.form` in its function for the models. The draw function gets a pen with the shapes, the nodes and the colours of the piece:
+
+```lua
+require'plates'.form('hands','elk',function(p)
+  p.pair(function(y,i) p.on(p.FORE+i) p.bar(2,0,0,5.6,0,0,2.3,1.6) p.on(p.HAND+i) p.ball(p.s,0,0,0,2,p.u) end)
+end,{c=0x9a6438})
+```
+
+A body, a helm, gauntlets and greaves with the same name are a full set. The option `aura` of the body gives the set something that moves, such as `aura='frost'`.
+To see each form on the hero and on a steed without the game, run the sheet tool. The comment at its top explains the names and the rows:
+
+```sh
+luajit scripts/make-figure-sheet.lua out/rime.png hero:set.rime+runeblade,hero:set.rime+steed.rime+mount.horse angles,walk,blow,roll
+```
 
 The content pack `more/arsenal.lua` holds weapons and shields with their recipes, shops and finds. A property is a key in the row of an item, such as `bleed=3`.
 `X.traits` in `data.lua` holds its line of text. The section `Properties of weapons and shields` in `game.lua` holds its rule.

@@ -6,9 +6,10 @@ local floor,max,min,abs,sqrt,pi=math.floor,math.max,math.min,math.abs,math.sqrt,
 -- The most shapes of a figure. People and creatures of size 1 or 2 come in groups. A creature of size 3 or 4 is strong.
 -- A boss is a lord, a creature with the field boss, or a creature of size 5. The hero has one limit on foot and on a mount.
 local GROUP,STRONG,BOSS,HERO=90,140,260,340
+local MOUNT=111              -- The part of the limit of the hero that his mount takes.
 -- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
 -- Ten of them have more shapes than before, because arms.lua gave them a new weapon, shield or quiver.
-local own={warden=186,orc_shaman=182,lich=177,noble=174,adept=170,guard=168,knight=159,keeper=146,merchant=145,mage=133,
+local own={warden=186,orc_shaman=182,lich=177,noble=174,adept=170,guard=154,knight=156,keeper=146,merchant=145,mage=133,
   huntress=130,weaver=127,healer=120,banker=119,bandit=116,ranger=110}
 -- Two drakes rarely come together, so they can have more shapes than other strong creatures.
 -- A pack can set a limit for its own looks too. The function limits(kit) in its file of this folder writes kit.limits.hydra=260.
@@ -111,10 +112,11 @@ local function limits(X,P,given)
   for _,c in ipairs(cast) do local k=c.name most[k]=given[k] or agreed[k] or most[k] or BOSS end
   return most,def
 end
--- Return the hero with the gear that has the most shapes. A weapon for two hands leaves no hand for a shield.
-local function heaviest(X)
+-- Return the hero with the gear that has the most shapes, on foot or on the mount with this number. A robe has many shapes on foot and few
+-- on a mount, so each mount needs its own choice. A weapon for two hands leaves no hand for a shield.
+local function heaviest(X,mount)
   local h={hero=true,style={skin=1,cut=5,hair=3,shirt=2},gear={},def={time=1.2}}
-  local function shapes() return models.look('human',hero.options(h)).shapes end
+  local function shapes() return models.look('human',hero.options(h,mount)).shapes end
   local function fill(slot,test)
     local best,n
     for id,d in pairs(X.items) do if d.slot==slot and (not test or test(d)) then
@@ -141,7 +143,13 @@ local function figures(X,P,given)
   for _,c in ipairs(cast) do list[#list+1]=film(c.name,models.look(c.model,c.o),most[c.name],{def=def[c.name] or {time=1.2}}) end
   local h=heaviest(X)
   list[#list+1]=film('hero',models.look('human',hero.options(h)),HERO,h)
-  for i,m in ipairs(X.mounts) do list[#list+1]=film('hero on '..m.id,models.look('human',hero.options(h,i)),HERO,h) end
+  for i,m in ipairs(X.mounts) do
+    local r=heaviest(X,i)
+    local q=film('hero on '..m.id,models.look('human',hero.options(r,i)),HERO,r)
+    -- A mount from the list own is older than the limits, and its rider can have the same number of shapes more.
+    for _,c in ipairs(cast) do if c.o==cast.mounts[m.id] and own[c.name] then q.most=max(HERO,HERO-MOUNT+own[c.name]) end end
+    list[#list+1]=q
+  end
   -- The longest weapon gives the largest picture, so the hero strikes with each one.
   local bare={hero=true,style=h.style,gear={},def=h.def}
   local q

@@ -179,6 +179,7 @@ void effect() {
 local inkCode=[[
 extern highp vec2 texel;
 extern Image info;
+extern float faint; // The page keeps the low alpha of a streak for the scene, and a card shows it.
 highp float far(vec4 i) { return (i.r*255.0+i.g)*2.007843; }
 float part(vec4 i) { return floor(i.b*255.0+0.5); }
 vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
@@ -200,7 +201,7 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
   float k=0.43;
   vec4 j=r.a>0.05 ? r : b;
   if (j.a<0.05) { k=0.12; j=Texel(t,u-X); if (j.a<0.05) j=Texel(t,u-Y); }
-  if (j.a<0.05) return p;
+  if (j.a<0.05) return vec4(p.rgb,p.a*faint);
   return vec4(vec3(14.3,8.8,22.8)/255.0+j.rgb*k,1.0);
 }
 ]]
@@ -300,7 +301,8 @@ local function reserve(c,w,h)
   return true
 end
 -- Forget every picture, for example after a new window mode clears the page.
-function T.reset() for _,c in ipairs(list) do c.key=nil end end
+local cards={}
+function T.reset() for _,c in ipairs(list) do c.key=nil end for _,c in ipairs(cards) do c.key=nil end end
 
 -- Batches -------------------------------------------------------------------------
 -- Place the cells of a batch in rows. Return the number of cells that fit.
@@ -315,7 +317,7 @@ local function pack(from,w,h)
   end
   return jobCount-from+1
 end
-local function batch(from,count,raw)
+local function batch(from,count,raw,card)
   local first,last=jobs[from].from,jobs[from+count-1].to
   local n=last-first
   for i=from,from+count-1 do
@@ -334,10 +336,10 @@ local function batch(from,count,raw)
   g.setShader(solid)
   g.drawInstanced(m.corner,n)
   g.setDepthMode()
-  g.setCanvas(page)
+  g.setCanvas(card or page)
   g.setBlendMode('replace','premultiplied')
   g.setShader(ink)
-  ink:send('texel',raw.texel) ink:send('info',raw.info)
+  ink:send('texel',raw.texel) ink:send('info',raw.info) ink:send('faint',card and 21.25 or 1)
   -- The GPU loads and stores only the part of the page that changes.
   local l,t,r,b=PAGE,TALL,0,0
   for i=from,from+count-1 do
@@ -354,7 +356,7 @@ local function batch(from,count,raw)
 end
 T.none={0,0,0,0}
 local surface
-local function sketch(j)
+local function sketch(j,card)
   local S=require 'sculpt'
   local room=max(65536,j.w*j.h)
   if not surface or room>surface.room then
@@ -364,12 +366,13 @@ local function sketch(j)
   local s=surface
   s.w,s.h,s.ox,s.oy,s.angle,s.side,s.top=j.w,j.h,-j.left,-j.top,j.angle,j.side,j.rail
   S.clear(s) S.paint(s,shapes,j.from,j.to) S.outline(s)
+  if card then for i=3,j.w*j.h*4-1,4 do if s.px[i]<13 then s.px[i]=s.px[i]*21.25 end end end
   local pixels=love.image.newImageData(j.w,j.h)
-  ffi.copy(pixels:getFFIPointer(),s.px,j.w*j.h*4)
-  page:replacePixels(pixels,1,1,j.cell.x*STEP,j.cell.y*STEP)
+  ffi.copy(pixels:getFFIPointer(),s.px,j.w*j.h*4);
+  (card or page):replacePixels(pixels,1,1,j.cell.x*STEP,j.cell.y*STEP)
   pixels:release()
 end
-local function finish()
+local function finish(card)
   if jobCount==0 then return end
   if T.gpu then
     g.push('all') g.reset()
@@ -378,11 +381,11 @@ local function finish()
       local raw,n
       for i=1,#raws do raw=raws[i] n=pack(from,raw.w,raw.h) if n==jobCount-from+1 then break end end
       if n==0 then break end
-      batch(from,n,raw)
+      batch(from,n,raw,card)
       from=from+n
     end
     g.pop()
-  else for i=1,jobCount do sketch(jobs[i]) end end
+  else for i=1,jobCount do sketch(jobs[i],card) end end
   T.stats.cells,T.stats.shapes=T.stats.cells+jobCount,T.stats.shapes+shapeCount
   for i=1,jobCount do T.stats.pixels=T.stats.pixels+jobs[i].w*jobs[i].h end
   jobCount,shapeCount=0,0
@@ -444,5 +447,36 @@ function T.finish()
   end
   finish()
   if tick%240==0 then sweep(600) end
+end
+
+-- Cards -----------------------------------------------------------------------------
+-- A card shows one figure to the interface. It is a picture of its own, so a crowd on the page cannot push it out.
+-- c is a table that keeps the card, and c.camera is the angle of its camera. The world has 30 degrees, and a lower camera shows a taller figure.
+-- q holds the look, the angle, the pose and its key, as in T.show. A rider needs his look on foot.
+-- The card is w by h pixels, and x,y is the place in it of the ground below the figure. k is the size, and 1 is the size in the world.
+-- Return the image. The figure is drawn again only when its look, its pose or its size changes.
+function T.card(c,q,k,w,h,x,y)
+  if c.key==q.key and c.look==q.look and c.size==k and c.wide==w and c.high==h then return c.image end
+  finish()
+  if not c.image or c.wide~=w or c.high~=h then
+    if c.image then c.image:release() else cards[#cards+1]=c end
+    c.image=T.gpu and g.newCanvas(w,h) or g.newImage(love.image.newImageData(w,h))
+    c.image:setFilter('nearest','nearest')
+  end
+  c.key,c.look,c.size,c.wide,c.high=q.key,q.look,k,w,h
+  c.x,c.y,c.w,c.h=0,0,ceil(w/STEP),ceil(h/STEP)
+  local size=q.look.size
+  q.look.size=size*k
+  Rig.camera(c.camera or 30)
+  local n=Models.trace(q.look,q.angle,q.pose,shapes,0)
+  Rig.grow(shapes,n,k*.8)
+  Rig.camera(30)
+  q.look.size=size
+  local j=jobs[1] or {}
+  jobs[1]=j
+  j.cell,j.from,j.to,j.left,j.top,j.w,j.h=c,0,n,-x,-y,w,h
+  jobCount,shapeCount=1,n
+  finish(c.image)
+  return c.image
 end
 return T

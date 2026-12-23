@@ -23,7 +23,8 @@ X.callings={
 -- Items --------------------------------------------------------------------
 local I={}
 X.items=I
-local function add(id,name,icon,kind,value,weight,o) o=o or {} o.id,o.name,o.icon,o.kind,o.value,o.weight=id,name,'i_'..icon,kind,value,weight I[id]=o return o end
+-- An item without the name of an icon shows a bundle.
+local function add(id,name,icon,kind,value,weight,o) o=o or {} o.id,o.name,o.icon,o.kind,o.value,o.weight=id,name,'i_'..(icon or 'bundle'),kind,value,weight I[id]=o return o end
 -- Damage, seconds for one swing, reach in tiles, skill, hands, might.
 local function weapon(id,name,icon,value,lo,hi,time,reach,skill,o) o=o or {} o.lo,o.hi,o.time,o.reach,o.skill=lo,hi,time,reach,skill o.slot='weapon' add(id,name,icon,'weapon',value,o.w or 5,o) end
 weapon('dagger','Dagger','dagger',22,5,9,.62,1.5,'blades',{w=2,style='knife',stab=true}) weapon('scimitar','Scimitar','scimitar',58,8,14,.86,1.7,'blades',{style='sword',might=16})

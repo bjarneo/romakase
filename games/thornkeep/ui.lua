@@ -60,8 +60,9 @@ local function icon(id,x,y,k,a,item)
   end
   if F.icon(id,x,y,15*k,a,item) then return end
   local large=wide and type(id)=='string' and big[id]
-  id=large or type(id)=='string' and R.sprites[id] or id
-  if not id or type(id)=='string' then return end
+  -- An item without a picture shows a bundle.
+  if type(id)=='string' or item and not id then id=large or R.sprites[id] or R.sprites.i_bundle end
+  if not id then return end
   local s=R.S[id]
   local q=quads[id]
   if not q then q=g.newQuad(s.u0*A.w,s.v0*A.h,s.w*2,s.h*2,A.w,A.h) quads[id]=q end
@@ -302,6 +303,7 @@ local function foeLines(id)
 end
 make.menu=function(tab)
   local w
+  F.worn.side=7
   w={title=function() return G.hero.name..', '..G.title() end,status=function() return G.hero.gold..' gold' end,tabs={'Pack','Worn','Skills','Spells','Recipes','Journal','System'},tab=tab or U.lastTab or 1,split=.44}
   w.rows=function(_,t)
     local h=G.hero
@@ -348,7 +350,7 @@ make.menu=function(tab)
   end
   w.hints=function(r)
     local t=w.tab
-    if t==1 then return {{'a',r.item and X.items[r.item.id].slot and 'Wear' or 'Use'},{'x','Drop'},{'y','Quick'},{'b','Close'}} elseif t==2 then return {{'a','Take off'},{'b','Close'}} elseif t==3 then return {{'a','Raise, hold or fade'},{'b','Close'}} elseif t==4 then return {{'a','Cast'},{'x','Make ready'},{'b','Close'}} end
+    if t==1 then return {{'a',r.item and X.items[r.item.id].slot and 'Wear' or 'Use'},{'x','Drop'},{'y','Quick'},{'b','Close'}} elseif t==2 then return {{'a','Take off'},{'x','Turn'},{'b','Close'}} elseif t==3 then return {{'a','Raise, hold or fade'},{'b','Close'}} elseif t==4 then return {{'a','Cast'},{'x','Make ready'},{'b','Close'}} end
     return t==7 and {{'a','Select'},{'b','Close'}} or t==6 and r.quest and {{'x','Give up'},{'b','Close'}} or {{'b','Close'}}
   end
   w.act=function(r,b)
@@ -360,8 +362,9 @@ make.menu=function(tab)
         for i,q in ipairs(h.pack) do if q==r.item then table.remove(h.pack,i) break end end
         -- An item is not a dead body, so no creature can raise it.
         local look=require'hero'.lying(r.item)
-        G.bodies[#G.bodies+1]={body=true,x=h.x+h.fx*.4,y=h.y+h.fy*.4,z=h.z,fx=h.fx,fy=h.fy,age=0,look=look,icon=not look and X.items[r.item.id].icon or nil,t=240,name=G.itemName(r.item),items={r.item},tall=-10,lift=0,small=true,raised=true} G.weigh() G.sound('equip')
+        G.bodies[#G.bodies+1]={body=true,x=h.x+h.fx*.4,y=h.y+h.fy*.4,z=h.z,fx=h.fx,fy=h.fy,age=0,look=look,icon=not look and (X.items[r.item.id].icon or 'i_bundle') or nil,t=240,name=G.itemName(r.item),items={r.item},tall=-10,lift=0,small=true,raised=true} G.weigh() G.sound('equip')
       elseif b=='y' then for _,id in ipairs(M.quickList) do if id==r.item.id then h.quick=id G.say(X.items[id].name..' is ready on '..U.key('y')..'.') G.sound('equip') return end end G.sound('deny') end
+    elseif w.tab==2 and b=='x' then F.worn.side=(F.worn.side+1)%8 G.sound('move')
     elseif w.tab==2 and r.item and b=='a' then M.unequip(r.slot)
     elseif w.tab==3 and b=='a' then h.mode[r.skill.id]=modes[h.mode[r.skill.id]] G.sound('move')
     elseif w.tab==4 and h.spells[r.spell.id] then
@@ -477,7 +480,7 @@ make.craft=function(station)
     end
     for _=1,b=='x' and 5 or b=='a' and 1 or 0 do if not M.canMake(r.recipe,metal) then if b=='a' then M.make(r.recipe,metal) end break end M.make(r.recipe,metal) end
   end
-  -- The icon of a weapon or a shield shows the metal that the player selects.
+  -- The icon of a piece of gear shows the metal that the player selects.
   local rows=w.rows
   w.rows=function(...)
     local l=rows(...)

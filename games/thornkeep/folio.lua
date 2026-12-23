@@ -1,45 +1,46 @@
--- Interface art uses two pixels per world pixel. The last two fields place a layer on the paper doll.
-local X,H,G,Arms=require 'data',require 'hero',require 'game',require 'arms'
+-- Interface art uses two pixels per world pixel.
+local X,H,G,Arms,Plates,Stage,Motion=require 'data',require 'hero',require 'game',require 'arms',require 'plates',require 'stage',require 'motion'
 local ffi=require 'ffi'
 local g=love.graphics
-local floor,max,min=math.floor,math.max,math.min
+local floor,max,min,abs,sin,cos,pi=math.floor,math.max,math.min,math.abs,math.sin,math.cos,math.pi
 local F={}
+-- The place and the size of each picture in folio.png.
 local art={
   panel={1,1,366,391}, satchel={369,1,460,342},
+  cloak={1,394,154,187},
+  compass={45,583,132,148}, stone={603,583,160,100},
+  scroll={1,750,405,78}, status={408,750,204,78},
+  i_heal={747,750,41,60},
+  i_s_spark={850,750,37,60}, i_mana={889,750,41,60}, i_cure={932,750,41,60},
+  i_vigor={975,750,41,60}, i_swift={1,830,41,60}, i_night={44,830,41,60},
+  i_poison={87,830,41,60}, i_tome={182,830,60,57},
+  i_gold={244,830,60,53},
+  i_bandage={449,830,60,51}, slot={511,830,50,50},
+  i_bread={738,830,60,46}, well={1,892,386,39},
+  active={453,892,104,35}, tab={559,892,104,35},
+  cap={815,892,43,24},
+  bar1={1,933,120,9}, bar2={123,933,120,9}, bar3={245,933,120,9}, bar4={367,933,120,9},
+  title={0,944,580,114},
+}
+-- The layers of the painted portrait. The last two numbers are the place of a layer. The plain pieces of armour have a layer, and the sets have none.
+local layers={
   cloak={1,394,154,187,0,40}, plate={157,394,116,187,43,44},
   leather={275,394,116,187,43,44}, studded={393,394,116,187,43,44},
   chainmail={511,394,116,187,43,44}, ringmail={629,394,116,187,43,44},
   drakescale={747,394,116,187,43,44}, shirt={865,394,116,187,43,44},
-  compass={45,583,132,148}, skirt={179,583,104,116,48,119}, stone={603,583,160,100},
-  scroll={1,750,405,78}, status={408,750,204,78},
-  hood={681,750,64,63,72,0}, i_heal={747,750,41,60},
-  i_s_spark={850,750,37,60}, i_mana={889,750,41,60}, i_cure={932,750,41,60},
-  i_vigor={975,750,41,60}, i_swift={1,830,41,60}, i_night={44,830,41,60},
-  i_poison={87,830,41,60}, i_tome={182,830,60,57},
-  i_gold={244,830,60,53}, helm={306,830,46,52,83,0}, greathelm={354,830,45,52,85,1},
-  drakehelm={401,830,46,52,83,0}, i_bandage={449,830,60,51}, slot={511,830,50,50},
-  face={563,830,39,49,88,3}, boots={604,830,88,48,65,216}, long={694,830,42,47,75,12},
-  i_bread={738,830,60,46}, well={1,892,386,39}, belt={389,892,62,36,74,103},
-  active={453,892,104,35}, tab={559,892,104,35}, hair={665,892,44,33,82,0},
+  hood={681,750,64,63,72,0}, helm={306,830,46,52,83,0}, greathelm={354,830,45,52,85,1}, drakehelm={401,830,46,52,83,0},
+  face={563,830,39,49,88,3}, long={694,830,42,47,75,12}, hair={665,892,44,33,82,0},
   beard={711,892,26,28,96,27}, hat={739,892,74,25,69,2}, cap={815,892,43,24,83,3},
-  glove={860,892,26,22,47,142}, hem={888,892,103,17,49,214},
-  ring={583,949,9,9,55,149}, charm={597,949,45,35,87,56},
-  bar1={1,933,120,9}, bar2={123,933,120,9}, bar3={245,933,120,9}, bar4={367,933,120,9},
-  title={0,944,580,114},
+  charm={597,949,45,35,87,56},
 }
-local image,U
+local heads={cap=1,hood=1,hat=1,helm=2,greathelm=2,drakehelm=2}
+local image,U,sprites
 local gold,cream='ffdb87','fff3ce'
--- Trim the body layers to show the coat or cuirass in small slots.
-local coats={i_leather='leather',i_studded='studded',i_mail='ringmail',i_chain='chainmail',i_plate='plate',i_scale='drakescale'}
 function F.load(ui)
-  U=ui
+  U,sprites=ui,require'render'.sprites
   image=g.newImage('folio.png')
   image:setFilter('linear','linear')
-  for id,name in pairs(coats) do
-    local s=art[name]
-    art[id]={s[1],s[2],s[3],100}
-  end
-  for _,s in pairs(art) do s.quad=g.newQuad(s[1],s[2],s[3],s[4],image:getDimensions()) end
+  for _,list in ipairs{art,layers} do for _,s in pairs(list) do s.quad=g.newQuad(s[1],s[2],s[3],s[4],image:getDimensions()) end end
   local chars={}
   for i=32,126 do chars[#chars+1]=string.char(i) end
   local glyphs=table.concat(chars)..'×'
@@ -122,6 +123,7 @@ local function texture(s,filter)
   return q
 end
 -- A weapon or a shield of a special metal or with marks gets an icon of its own from its model, so that it burns or freezes in the pack.
+-- A piece of armour gets one for a special metal, and when the atlas has no icon for it. A dye and a guise change the icon of each piece.
 -- seen finds the icon of an item, and own finds it by its name, because a list makes its items again and again.
 local weak={__mode='k'}
 local seen,own,made=setmetatable({},weak),{},0
@@ -132,23 +134,30 @@ function F.waits() local l=late spent,late=0,false return l end
 function F.own(item,large)
   local d=X.items[item.id]
   local slot=d and d.slot
-  if slot~='weapon' and slot~='shield' then return end
-  local mat,marks=item.mat or 'iron',sign(item)
-  if marks==0 and mat=='iron' then return end
+  if not slot then return end
+  local part,form
+  if slot~='weapon' and slot~='shield' then part,form=H.form(item) if not part then return end end
+  local mat,marks=item.mat or 'iron',part and 0 or sign(item)
+  if marks==0 and mat=='iron' and not (item.dye or item.guise) and sprites[d.icon] then return end
   local p=seen[item]
-  if not p or p.mat~=mat or p.marks~=marks or p.large~=large then
-    local id=item.id..' '..mat..' '..marks..(large and ' big' or '')
+  if not p or p.mat~=mat or p.marks~=marks or p.large~=large or p.dye~=item.dye or p.guise~=item.guise then
+    local id=item.id..' '..mat..' '..marks..(large and ' big ' or ' ')..(item.dye or '')..' '..(item.guise or '')
     p=own[id]
     if not p then
       if spent>.004 then late=true return end
       local start=love.timer.getTime()
       -- Forget all icons at once. The memory of a picture that is still on the screen stays until the next frames.
       if made>=120 then seen,own,made=setmetatable({},weak),{},0 end
-      local o,size=H.options({style={},gear={[slot]=item}},nil,true),large and 48 or 32
-      local name=slot=='shield' and Arms.guard(o.board).name or Arms.find(o.weapon,o.shape).name
-      local k,x,y=Arms.scale(slot,name,size)
-      local s=Arms.picture(slot,name,o,k,size+20,size+20)
-      p={mat=mat,marks=marks,large=large,size=size,x=s.ox+x,y=s.oy+y,image=texture(s,'nearest')}
+      local o,size=H.alone(item),large and 48 or 32
+      local s,x,y
+      if part then s=Plates.picture(part,form,o,Plates.scale(part,form,size),size+2,size+2) x,y=floor(s.w/2)-s.ox,floor(s.h/2)-s.oy
+      else
+        local name=slot=='shield' and Arms.guard(o.board).name or Arms.find(o.weapon,o.shape).name
+        local k
+        k,x,y=Arms.scale(slot,name,size)
+        s=Arms.picture(slot,name,o,k,size+20,size+20)
+      end
+      p={mat=mat,marks=marks,large=large,dye=item.dye,guise=item.guise,size=size,x=s.ox+x,y=s.oy+y,image=texture(s,'nearest')}
       own[id],made=p,made+1
       spent=spent+love.timer.getTime()-start
     end
@@ -156,82 +165,40 @@ function F.own(item,large)
   end
   return p
 end
--- The painted figure holds the true weapon and shield. Each is a picture of its model, and other gear needs a new one.
--- A row holds the turn and the tilt of a weapon in the hand, for a style or for one shape. Other weapons stand upright.
-local holds={sword={-39,20},knife={-39,20},bow={180,20},cross={52,62},war_flail={140,20}}
-local held={}
-local function arm(h,slot)
-  local item=h.gear[slot]
-  if not item then return end
-  local marks=sign(item)
-  local p=held[slot]
-  if not p or p.item~=item or p.mat~=item.mat or p.marks~=marks then
-    if p then p.image:release() end
-    local d,o,k,s=X.items[item.id],H.options(h,nil,true),5
-    local slide=0
-    o.venom,o.mist=nil,nil
-    if slot=='shield' then s=Arms.picture('shield',Arms.guard(o.board).name,o,k,200,200,-20,12)
-    else
-      local w=Arms.find(d.style,o.shape)
-      local v=holds[w.name] or holds[w.style]
-      s=Arms.picture('weapon',w.name,o,k,210,210,v and v[1] or 84,v and v[2] or 20,true)
-      -- A long shaft slides down in the hand, so that its point stays inside the frame.
-      if not v then slide=max(0,floor(w.tip*5.1-127)) end
-    end
-    p={item=item,mat=item.mat,marks=marks,ox=s.ox,oy=s.oy-slide,image=texture(s,'linear')}
-    held[slot]=p
+-- The figure of the hero comes from the same model as in the world, and it is larger here. The table of a figure holds its state for motion.lua and
+-- its card. side is its direction in steps of 45 degrees. 0 looks at the viewer, and 1 is a turn to the left hand of the viewer.
+-- worn stands in the menu and on the screen for a new hero, and badge is the portrait of a hero in a set beside the bars.
+local function person() return {x=0,y=0,side=7,card={camera=12}} end
+local worn,badge=person(),person()
+badge.side=7.5
+F.worn=worn
+-- Draw the figure e with a look in the window x,y,w,h. The ground lies h*foot below the upper edge.
+-- k is the size, and 1 shows a pixel of the world as one unit of the window. now is the time, and a figure without a time stands still.
+-- Return true while the figure turns.
+local function figure(e,look,x,y,w,h,foot,k,now)
+  -- One pixel of the card covers the same whole number of pixels on every display.
+  local dot=U.dot
+  local l,t=g.transformPoint(x,y)
+  local r,b=g.transformPoint(x+w,y+h)
+  l,t=floor(l+.5),floor(t+.5)
+  local cw,ch=max(1,floor((r-l)/dot+.5)),max(1,floor((b-t)/dot+.5))
+  local a=e.side*pi/4
+  local q=e.figure
+  if now or e.look~=look then
+    e.fx,e.fy,e.look=cos(a+pi/4),sin(a+pi/4),look
+    if not now then e.figure=nil end
+    q=Motion.update(e,look,now or 0,32)
+    if not now then q.pose.time=0 end
   end
-  g.setColor(1,1,1)
-  if slot=='shield' then g.draw(p.image,161,128,0,1.14,1.14,p.ox,p.oy) else g.draw(p.image,60,153,0,1.24,1.24,p.ox,p.oy) end
-end
--- The portrait and the equipment screen use the same set of layers.
-function F.doll(h,x,y,k,portrait)
-  local st,e=h.style,h.gear
-  local function layer(name,c)
-    local s=art[name]
-    if not s then return end
-    if type(c)=='number' then g.setColor(floor(c/65536)/255,floor(c/256)%256/255,c%256/255)
-    elseif c then g.setColor(c[1]/255,c[2]/255,c[3]/255)
-    else g.setColor(1,1,1) end
-    g.draw(image,s.quad,s[5],s[6])
-  end
-  g.push() g.translate(x,y) g.scale(k)
-  if portrait then
-    local l,t=g.transformPoint(0,0)
-    local r,b=g.transformPoint(52,57)
-    g.setScissor(l,t,r-l,b-t)
-    g.scale(.55) g.translate(-56,1)
-  end
-  local head=e.head and e.head.id
-  local body=e.body and e.body.id
-  local hair,shirt,cut=H.hairs[st.hair or 1],H.shirts[st.shirt or 1],st.cut or 1
-  if e.cloak then layer('cloak') end
-  if not portrait then layer('boots') end
-  if body and body~='robe' and body~='cloth' then layer(body,tint(e.body))
-  else
-    layer('shirt',shirt)
-    if body=='robe' then layer('skirt',shirt) layer('hem') end
-    layer('belt')
-  end
-  if head=='helm' or head=='greathelm' or head=='drakehelm' then layer(head,tint(e.head))
-  else
-    if cut==2 or cut==5 then layer('long',hair) end
-    layer('face',H.skins[st.skin or 1])
-    if cut~=3 then layer('hair',hair) end
-    if cut>=4 then layer('beard',hair) end
-    if head then layer(head,head~='cap' and shirt) end
-  end
-  if e.charm then layer('charm') end
-  arm(h,'shield') arm(h,'weapon')
-  if portrait then g.setScissor()
-  else
-    layer('glove')
-    if e.ring then layer('ring') end
-  end
+  local card=Stage.card(e.card,q,k*ch/h,cw,ch,floor(cw/2),floor(ch*foot))
+  g.push() g.origin()
+  g.draw(card,l,t,0,dot,dot)
   g.pop()
+  return abs((a-q.heading+pi)%(2*pi)-pi)>.01
 end
+F.figure=figure
 
-local equipment={i_helm='helm',i_dragonhelm='drakehelm',i_great='greathelm',i_cap='cap',i_cloak='cloak'}
+local equipment={i_cap='cap',i_cloak='cloak'}
 function F.icon(id,x,y,size,alpha,item)
   local name=equipment[id] or id
   local s=art[name]
@@ -241,10 +208,51 @@ function F.icon(id,x,y,size,alpha,item)
   return true
 end
 
+-- Return true when the painted portrait shows the true head and the true body of the hero.
+local function painted(h)
+  local head,body=h.gear.head,h.gear.body
+  if h.shade or head and (not heads[head.id] or head.dye or head.guise) or body and (body.dye or body.guise) then return false end
+  return not body or body.id=='robe' or body.id=='cloth' or layers[body.id]~=nil
+end
+F.painted=painted
+local function layer(name,c)
+  local s=layers[name]
+  if type(c)=='number' then g.setColor(floor(c/65536)/255,floor(c/256)%256/255,c%256/255)
+  elseif c then g.setColor(c[1]/255,c[2]/255,c[3]/255)
+  else g.setColor(1,1,1) end
+  g.draw(image,s.quad,s[5],s[6])
+end
+local function portrait(h,x,y)
+  local st,e=h.style,h.gear
+  local head,body=e.head and e.head.id,e.body and e.body.id
+  local hair,shirt,cut=H.hairs[st.hair or 1],H.shirts[st.shirt or 1],st.cut or 1
+  g.push() g.translate(x,y)
+  local l,t=g.transformPoint(0,0)
+  local r,b=g.transformPoint(52,57)
+  g.setScissor(l,t,r-l,b-t)
+  g.scale(.55) g.translate(-56,1)
+  if e.cloak then layer('cloak') end
+  if body and body~='robe' and body~='cloth' then layer(body,tint(e.body)) else layer('shirt',shirt) end
+  if heads[head]==2 then layer(head,tint(e.head))
+  else
+    if cut==2 or cut==5 then layer('long',hair) end
+    layer('face',H.skins[st.skin or 1])
+    if cut~=3 then layer('hair',hair) end
+    if cut>=4 then layer('beard',hair) end
+    if head then layer(head,head~='cap' and shirt) end
+  end
+  if e.charm then layer('charm') end
+  g.setScissor() g.pop()
+end
 function F.status(h)
   g.push() g.scale(.5) g.translate(10,10)
   draw('status',0,0)
-  F.doll(h,11,10,1,true)
+  -- The head and the shoulders. A piece of a set has no painted layer, so the live figure shows it. A shade is pale.
+  if painted(h) then portrait(h,11,10)
+  else
+    if h.shade then g.setColor(.6,.72,.86) else g.setColor(1,1,1) end
+    figure(badge,H.look(h,0),12,11,50,54,3.05,2.3)
+  end
   label(h.name,72,19,gold,F.gilt,'l',60)
   label(U.hpText,192,19,cream,nil,'r',58)
   draw(h.poison and 'bar4' or 'bar1',72,32,floor(120*max(0,min(1,h.hp/h.max))))
@@ -350,7 +358,8 @@ function F.menu(w,list)
   local py=floor((height-391*scale)/2)-4
   g.push() g.translate(left,py) g.scale(scale)
   draw('panel',0,0)
-  F.doll(h,30,93,1)
+  if h.shade then g.setColor(.6,.72,.86) else g.setColor(1,1,1) end
+  w.lively=figure(worn,H.look(h,0),17,81,217,290,.93,3,U.clock) and 0 or .1
   for i=1,#w.tabs do draw(i==w.tab and 'active' or 'tab',248,78+(i-1)*44) end
   g.pop()
   local function title(s,tx,ty,c,f,limit,k) label(s,left+tx*scale,py+ty*scale,c,f,nil,limit*scale,k) end

@@ -45,6 +45,7 @@ local function setScreen()
   local vw,vh=floor(w/zoom),floor(h/zoom)
   ox,oy=floor((w-vw*zoom)/2),floor((h-vh*zoom)/2)
   local pixels=min(zoom,2)
+  U.dot=max(1,floor(zoom/2))
   if canvas and density==pixels and U.w==vw and U.h==vh then return end
   if canvas then canvas:release() end
   density=pixels
@@ -323,7 +324,7 @@ local function buildScene()
           e.depth2,m.ring=m.x+m.y-e.spread*1.42,nil
           push(e)
         end
-        figure(m,m.look,G.time)
+        figure(m,(m.pet or m.steed) and H.steed(h,m) or m.look,G.time)
         if m.figure.beat or m.figure.wing then G.tread(m) end
         push(m)
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
@@ -344,7 +345,7 @@ local function buildScene()
         figure(b,b.look,G.time)
         if b.look.light then lamp(b.x,b.y,b.z+3,b.look.light) end
       end
-      if b.icon then b.sprite,b.scale=ids[b.icon],.7 elseif b.thing then b.sprite=ids[b.thing] end
+      if b.icon then b.sprite,b.scale=ids[b.icon] or ids.i_bundle,.7 elseif b.thing then b.sprite=ids[b.thing] end
       b.ring=focus and focus.body==b and yellow or nil
       b.depth2=b.x+b.y-.3
       push(b)
@@ -457,13 +458,14 @@ local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','
 local function newCreation()
   creation={sel=1,name=love.math.random(#names),calling=1,skin=love.math.random(4),cut=love.math.random(2),hair=love.math.random(4),shirt=love.math.random(6)}
   fields[3][3],fields[4][3],fields[5][3],fields[6][3]=#H.skins,#H.cuts,#H.hairs,#H.shirts
+  F.worn.side=7
   mode='create'
 end
 local function dress()
   local c=X.callings[creation.calling]
   local gear={}
   for _,id in ipairs(c.gear) do gear[X.items[id].slot]={id=id,mat='iron',n=1} end
-  creation.gear=gear
+  creation.look=H.fallen{style=creation,gear=gear}
 end
 local function begin()
   scene.list=list
@@ -725,7 +727,7 @@ function love.run()
     love.update(dt)
     -- A menu keeps its last picture until something changes.
     local w=mode=='play' and U.top()
-    local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or mode=='create' and .5 or 0
+    local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or mode=='create' and .1 or 0
     if love.graphics.isActive() and (wake>0 or rested>=pause-.004) then
       wake,rested=max(0,wake-1),0
       g.origin() g.clear(0,0,0) love.draw()
@@ -758,6 +760,7 @@ function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop()
 function love.update(dt)
   dt=min(dt,.05)
   clock=clock+dt
+  U.clock=clock
   A.collect()
   local w=U.top()
   -- A held direction repeats in menus.
@@ -848,7 +851,8 @@ function love.draw()
       if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end
     end
     U.panel(x+pw-110,y+9,100,129)
-    F.doll({style=creation,gear=creation.gear},x+pw-103,y+14,.45)
+    g.setColor(1,1,1)
+    F.figure(F.worn,creation.look,x+pw-107,y+12,94,123,.92,1.4,clock)
     U.text(c.text,x+10,y+138,'9ae05a')
     U.text(('Might %d   Grace %d   Wit %d'):format(c.might,c.grace,c.wit),x+10,y+150,'d8cce4')
     local s={} for _,k in ipairs(X.skills) do if c.skills[k.id] then s[#s+1]=k.name..' '..c.skills[k.id] end end
