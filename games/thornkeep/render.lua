@@ -743,6 +743,8 @@ end
 -- A row with other looks gives them in turn, so the members of a group are not all the same.
 local turns={}
 local people={}
+-- Tell if the look of a person is ready.
+function R.drawn(p) return people[p]~=nil end
 -- Record the look of one person near x,y before the scene needs it. Return false when all of them are ready.
 function R.company(x,y)
   for _,p in ipairs(World.places.people) do

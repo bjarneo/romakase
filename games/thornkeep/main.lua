@@ -705,7 +705,7 @@ function love.load()
   shapes.blaze={} for i=0,7 do shapes.blaze[i+1]=R.sprites['blaze_'..i] end
   G,M,H,A,U=require 'game',require 'deeds',require 'hero',require 'audio',require 'ui'
   Motion,Stage=require 'motion',require 'stage'
-  G.look,G.grow=R.look,R.grow
+  G.look,G.grow,G.drawn=R.look,R.grow,R.drawn
   G.key=U.key
   -- A steed starts its run outside the picture, so the rules know the size of the picture.
   G.view=function() return R.w,R.h end

@@ -612,6 +612,8 @@ local function gone(s)
   return c.boss and (s.lord or not c.boss.lair) and not G.bossReady(s.k)
 end
 G.gone=gone
+-- Tell if the figure of a person is ready. render.lua knows it.
+G.drawn=function() return true end
 -- Keep creatures and people only near the hero. The fighters of a clan stay on the whole level of a cave, because their war goes on there.
 function G.populate(first)
   local hx,hy=hero.x,hero.y
@@ -632,9 +634,15 @@ function G.populate(first)
       end
     end
   end
+  -- A new figure can take 10 ms. When a fast hero comes near a town, only one is new in each step, and the next one follows soon.
+  local new=false
   for _,p in ipairs(P.people) do
     local d=(p.x-hx)^2+(p.y-hy)^2
-    if d<1000 and not G.live[p] and (p.back or 0)<=G.time and (not p.on or G.gates[p.on](p)) and World.together(p.x,p.y,hx,hy) then G.live[p]=G.person(p) end
+    if d<1000 and not G.live[p] and (p.back or 0)<=G.time and (not p.on or G.gates[p.on](p)) and World.together(p.x,p.y,hx,hy) then
+      local ready=first or G.drawn(p)
+      if ready or not new then G.live[p]=G.person(p) else G.spawnT=.04 end
+      new=new or not ready
+    end
   end
   for i=#G.mobs,1,-1 do local m=G.mobs[i] if not m.pet and not m.escort and (m.x-hx)^2+(m.y-hy)^2>1800 and not (m.clan and World.together(m.x,m.y,hx,hy)) then G.drop(m) table.remove(G.mobs,i) end end
 end
