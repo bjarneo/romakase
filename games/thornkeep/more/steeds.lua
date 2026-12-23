@@ -74,24 +74,9 @@ function A.data(X,kit)
 end
 
 -- Looks ---------------------------------------------------------------------------------
--- The job that draws the beasts adds the final looks before this pack. Until then, a present figure stands in.
+-- The pack mounts stands before this pack in M.names. It draws the beasts, their saddles and the two riders.
 function A.cast(add,C)
-  local function copy(o,p) local q={} for k,v in pairs(o) do q[k]=v end if p then for k,v in pairs(p) do q[k]=v end end return q end
-  local function stand(name,like,p) if not C[name] then local q=C[like] add(name,q.model,copy(q.o,p),q.w,q.h) end end
-  stand('great_wolf','dire_wolf',{c=0xb9c2d4,belly=0xeef2fa,crest=0x7c88a4,eye=0x7ae0ff,k=1.24})
-  stand('great_stag','stag',{k=1.22})
-  stand('unicorn','horse',{c=0xf4f2fa,belly=0xe2deee,crest=0xd6c8f0,mane2=0xd6c8f0,sock=0xffffff})
-  local M=C.mounts
-  local leather={saddle=0x6a4128}
-  M.bear=M.bear or copy(C.white_bear.o,leather)
-  M.great_wolf=M.great_wolf or copy(C.great_wolf.o)
-  M.great_stag=M.great_stag or copy(C.great_stag.o,leather)
-  M.unicorn=M.unicorn or copy(C.unicorn.o,leather)
-  if not C.orc_rider then add('orc_rider','human',copy(C.orc.o,{weapon='spear',shape='pike',metal=0xb8bcc8,mount=M.boar}),76,84) end
-  if not C.pale_knight then
-    add('pale_knight','human',copy(C.knight.o,{skin=0xd8dccc,shirt=0x39404e,legs=0x2a2f3a,sleeve=0x39404e,greave=0x5c6678,cloak=0x1f2c33,helmc=0x7c8a96,pauldron=0x7c8a96,chest=0x6a7684,rim=0x8affd0,
-      shield=0x26343a,weapon='spear',shape='pike',metal=0x9affd8,eye=0x7affc8,mount=M.nightmare}),84,92)
-  end
+  local function copy(o) local q={} for k,v in pairs(o) do q[k]=v end return q end
   -- A rider that falls leaves his steed, so his body lies alone. Each kind of rider has its own body.
   for _,name in ipairs{'orc_rider','pale_knight'} do
     local list={name}
@@ -103,8 +88,6 @@ function A.cast(add,C)
       A.down[q.o]=v..'_down'
       add(v..'_down',q.model,o,60,60)
     end
-    -- The steed that stays has the armour of its rider until the hero takes it.
-    if not C[name..'_beast'] then add(name..'_beast',C[name].o.mount.model or 'beast',copy(C[name].o.mount),64,64) end
   end
 end
 

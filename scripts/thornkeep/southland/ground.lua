@@ -362,7 +362,8 @@ function A.sides(k)
       keep(name..'_'..way,s)
     end
   end
-  for name,c in pairs{steppe={0xd9c98f,0x7a6838},jade={0x86bd5e,0x1d4a34}} do
+  for _,c in ipairs{{0xd9c98f,0x7a6838,'steppe'},{0x86bd5e,0x1d4a34,'jade'}} do
+    local name=c[3]
     local function hang(p,x,way)
       local long=3+floor((hash(floor(x/3),way,430)*.6+hash(x,way,431)*.4)^2*17)
       local up=floor(hash(x,way,432)^3*4)

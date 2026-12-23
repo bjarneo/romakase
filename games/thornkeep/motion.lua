@@ -151,7 +151,9 @@ local function movement(a,e,look,dt)
   -- A movement can start in the pose that it follows, such as wake after sleep. Its weight stays.
   if n and n~=a.act and a.act and look.joins and look.joins[look.acts[n]]==look.acts[a.act] then a.act,a.u,a.joined,again=n,0,true,nil end
   local held=look.held or HELD
+  local whole=n and look.acts.whole and look.acts.whole[n]
   if n~=a.act or again then
+    if whole then a.k=0 end
     -- The last movement fades before the next one shows, also when the same movement starts again.
     -- A body with its own time for a pose leaves the pose as slowly.
     a.k=a.k-dt*(n and 16 or a.kept and look.held and not e.body and 1/held or 8)
@@ -163,7 +165,7 @@ local function movement(a,e,look,dt)
     a.free=free
     -- A plan can tell a movement with an end from a pose that stays, because only the pose reaches 1.
     a.u,a.kept=t and min(.99,t/len) or 1,not t
-    a.k=max(0,min(1,a.k+dt/(t and RISE or held),t and (len-t)/SINK or 1))
+    a.k=whole and 1 or max(0,min(1,a.k+dt/(t and RISE or held),t and (len-t)/SINK or 1))
     -- The plan needs the moment of the blow for a movement with more than one part, such as a throw.
     a.pose.at=t and not a.idle and e.poseAt and min(1,e.poseAt/len) or 1
   end
@@ -235,6 +237,16 @@ function M.update(e,look,now,detail)
   end
   -- A rider who leaves the saddle knows other movements, so a movement of the mount ends at once.
   if a.act and a.look~=look and a.look.acts[a.act]~=look.acts[a.act] then a.act,a.idle,a.k,a.still=nil,nil,0,0 end
+  -- A figure that gets into a saddle or leaves it goes to the place of the pair at once. This is not a step. afoot holds the old place
+  -- for the movement mount: the tiles forward and to the left of the mount, and the turn of the body to the left.
+  if a.look and a.look.mount~=look.mount then
+    if look.mount and not a.look.mount then
+      local x,y=a.x-e.x,a.y-e.y
+      a.afoot={x*e.fx+y*e.fy,x*e.fy-y*e.fx,(facing(e)-a.heading+pi)%TAU-pi}
+      a.heading=facing(e)
+    end
+    a.x,a.y,a.v,a.pace=e.x,e.y,0,0
+  end
   a.now,a.look=now,look
   local hero=e.hero and not e.body
   local p=a.pose
@@ -527,7 +539,7 @@ function M.update(e,look,now,detail)
   -- and p.start at the start of the movement. p.joined tells that the movement goes on from the pose that it follows.
   p.which,p.striker,p.before,p.start,p.joined,p.blows,p.far=a.which,a.striker,a.before,a.start,a.joined,a.blows,a.far
   -- e.goal is the place on which a movement acts, such as a barrel. Its two numbers are the tiles forward and to the left of the body.
-  p.goal=a.goal
+  p.goal,p.afoot=a.goal,a.afoot
   -- The key has too few steps for a long fall, so the fall has 40 pictures in one second. After it, the picture stays.
   if e.body and look.falls and not changed then
     local n=floor(a.fall*look.falls*40)

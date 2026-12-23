@@ -250,6 +250,8 @@ local function buildHuman(s,o)
   if m.ranged then l.x,l.z=4,14-m.sh end
   m.r,m.l=r,l
   m.armed=kind and not m.ranged
+  -- The hand of a rider that holds the reins: 1 left, 2 both, 3 right. Beside a shield, the reins lie on the neck.
+  m.reins=not kind and 2 or m.ranged and 3 or m.guard and 0 or 1
   -- The length of the weapon in front of the hand.
   m.long=m.held and m.held.tip or 15
   -- Small movements at rest. A rider only looks around. Only an empty hand reaches for the head, and only a long weapon
@@ -265,6 +267,9 @@ local function buildHuman(s,o)
   end
   m.thrust=kind=='spear' or kind=='knife' or not kind
   m.heavy=kind=='double' or kind=='hammer' or kind=='staff'
+  -- A look can have parts of its own, such as the horns of a helm, and moves for them.
+  if o.more then o.more(s,m) end
+  if jit and o.moves then jit.off(o.moves) end
 end
 -- Bend a limb of two bones in the upright plane. Return the middle joint and the end that the limb can reach.
 local function bend(hx,hz,ax,az,a,b,side)
@@ -569,6 +574,31 @@ function plans.charge(m,o,pose)
   return {curve=function() return 1 end,
     pose{hip=-1.6,fore=.8,lean=.5,turn=.3,nod=.1,wing=-.5,r=m.armed and {-.9,.6,-1.3} or {-1.7,.7,-1.4},l=m.guard and {-.1,.62,.4} or {-.5,.62,.5,.3},tool=m.thrust and {.05,-.2} or m.armed and {2.4,0} or nil}}
 end
+-- How the hands hold a weapon on foot. A rider holds a sword and a great weapon in another way.
+local function afoot(m,o)
+  local w=m.w
+  if o.weapon=='sword' then return {-1.31,.98,-1.13},{-.41,.2} end
+  if o.weapon=='double' or o.weapon=='hammer' then return {-.86,.78,-.53},{1.34,-.51},{-1.05,.86,-.23} end
+end
+function plans.mount(m,o,pose)
+  -- Seat.climb moves the body. On foot, the hero only bends his knees for the jump.
+  if not o.mount then return {curve=function(u) return ease(u*2.5) end,pose{hip=-3.6,lean=.4,nod=-.2,r={-.2,.7,-.7},l={-.2,.7,.7}}} end
+  local r,tool,l=afoot(m,o)
+  return {curve=function(u) return 1-ease((u-.08)/.5),hump(u,.04,.2,.5,.8) end,pose{r=r,tool=tool,l=not m.guard and l or nil},pose{nod=-.2}}
+end
+function plans.dismount(m,o,pose)
+  -- The knees take the landing. This pose shows for a moment after the hero has left the mount.
+  if not o.mount then return {curve=function(u) return u<.9 and ease(u*3) or 1 end,pose{hip=-2.2,lean=.16,nod=.05,fl={1,.5},fr={-1,.5}}} end
+  local r,tool,l=afoot(m,o)
+  return {curve=function(u) return ease((u-.42)/.5),hump(u,.1,.4,.7,1) end,pose{r=r,tool=tool,l=not m.guard and l or nil},pose{nod=-.1}}
+end
+function plans.thrown(m,o,pose)
+  if o.mount then return {curve=function(u) return hump(u,0,.12,.7,1) end,pose{lean=-.6,nod=-.3,r={1.2,.9,-1.7,.6},l={1.4,.9,1.7,.6},tool={1.6,-.6},jaw=.8}} end
+  return {curve=function(u) return .6*(1-ease(u*12))+hump(u,0,.1,.3,.44),hump(u,.56,.66,.72,.86),hump(u,.74,.82,.88,1),sin(u*70)*hump(u,.74,.82,.88,1) end,
+    pose{hip=.5,lean=-.25,nod=-.35,r={1,.92,-1.9,.5},l={1.3,.92,1.8,.5},tool={1.3,-.8},fl={7,.8,-.5,7},fr={5,1.4,-.3,3.5},jaw=.9},
+    pose{hip=-3,lean=.35,nod=.1,l={-.75,.95,.9},r=m.armed and {.25,.62,-1.3} or {-.7,.95,-.9},tool={1,-.4},fl={2.5,.8},fr={-3.5,.4,.5}},
+    pose{hip=-1,nod=.25,lean=.12},pose{gaze=.22,nod=.05}}
+end
 function plans.look(m,o,pose)
   return {curve=function(u) return hump(u,.04,.18,.38,.52),hump(u,.5,.64,.82,.96) end,
     pose{gaze=.75,turn=.12,left=.4},
@@ -740,6 +770,265 @@ local function lifted(x,y,z,a,b,c,least)
   return x*k+a*u,y*k+b*u,z*k+c*u
 end
 
+-- A rider ------------------------------------------------------------------------------
+-- The root of a rider takes only a part of the turn of the back. The node SADDLE has the full turn, so the legs, the stirrups and
+-- the reins keep their places on the back in each movement. It lies at the place of the pelvis. One unit is one pixel of the rider.
+-- M.trace writes these fields of a pose:
+--   slope heel   The pitch of the back, with a positive value for a back that drops, and its roll with the left side up.
+--   tip rock     The part of both that the root of the rider has.
+--   seat         How the rider sits on this kind of mount, see easy.
+--   rider        The measures of the rider, for the reins and the stirrups of the mount.
+--   held         The weight of the grip on the reins.
+--   load pull    The weight of a rider who comes into the saddle, from 0 to 1, and the roll of the body to the side of a rider who
+--                climbs. The left side goes down below 0.
+-- The node GROUND keeps the axes of the ground below the mount. No body plan uses the first two nodes, because they stay between the
+-- mount and the rider. arms.lua places the marks of a shield on them, so all code of the seat comes before Arms.move.
+-- The other four belong to the plan beast.
+local SADDLE,GROUND,REIN,STIRRUP=188,189,146,148
+local Seat={feet={{},{}},ground={}}
+-- lean is the pitch of the chest in a gallop, rise the way out of the saddle there, and post the same for a trot.
+-- sway is 1 for shoulders that stay level while the back rolls. ahead moves the hands to the front in a gallop.
+Seat.easy={lean=.34,rise=1.2,post=0,sway=.5,ahead=0}
+do
+local N=Rig.N
+local function ease(u) return u<=0 and 0 or u>=1 and 1 or u*u*(3-2*u) end
+Seat.ease=ease
+-- Return a place on the saddle in the axes of a node.
+function Seat.on(n,x,y,z)
+  local a,b=N+SADDLE*12,N+n*12
+  local k=1/(Rig.k*Rig.k)
+  local u,v,w=a[0]*x+a[1]*y+a[2]*z+a[3]-b[3],a[4]*x+a[5]*y+a[6]*z+a[7]-b[7],a[8]*x+a[9]*y+a[10]*z+a[11]-b[11]
+  return (b[0]*u+b[4]*v+b[8]*w)*k,(b[1]*u+b[5]*v+b[9]*w)*k,(b[2]*u+b[6]*v+b[10]*w)*k
+end
+-- The hands with the reins, forward and above the seat. The mount brings the ends of its reins to the same place.
+function Seat.hands(p)
+  local g=p.pace*max(0,min(2,p.run)-1)
+  return 5.7+(p.seat or Seat.easy).ahead*g,1.9+.5*g
+end
+-- Return how the body of a rider follows the back: up from the saddle, forward, the lean of the chest, the roll of the hips
+-- and the way of the shoulders to the left. busy is 1 in a blow or in a movement.
+function Seat.body(p,busy)
+  local q=p.seat
+  local wave,pace,g=TAU*p.step,p.pace*(1-p.fall),min(2,p.run)
+  local trot,fast=pace*(1-abs(g-1)),pace*max(0,g-1)
+  -- He rises with each second beat of a trot. In a gallop he stands in the stirrups, and his knees take the way of the back.
+  local rise=trot*q.post*(.5+.5*sin(wave-.6))+fast*q.rise*(1-.4*cos(wave-5.4))
+  local lean=.02+.07*trot+pace*max(0,1-g)*.025*sin(2*wave+.8)+fast*(q.lean+.05*sin(wave-2))
+  -- On a steep back he bends to the neck, and on a back that drops he leans behind.
+  local s=p.slope
+  lean=lean*(1-.55*busy)-(s<0 and .22 or .5)*s*(1-.6*fast)
+  local roll=p.heel-p.rock
+  return rise,.9*fast+.3*trot*q.post,lean-p.tip,roll,11.1*p.rock*q.sway
+end
+-- The hands stay on the reins in these movements.
+Seat.keep={look=true,shift=true,flinch=true}
+function Seat.held(s,p,act,shared)
+  local m,k=s.m,1-p.fall
+  if Seat.v<1 then k=k*ease((Seat.v-.62)/.2) elseif act and shared~=2 and not Seat.keep[act] then k=k*(1-p.k) end
+  if m.ranged or m.heavy or (p.cast or 0)~=false and (p.cast or 0)~=0 then k=k*max(0,1-p.wind-p.hit-p.follow) end
+  return k
+end
+-- Read the turn of the back and the part that the root has. A point goes up with .5 of its depth and .866 of its way up the picture.
+function Seat.turn(p)
+  local a,k=N+SADDLE*12,1/Rig.k
+  p.slope=-math.asin(max(-1,min(1,(.5*a[8]-.866*a[4])*k)))
+  p.heel=math.asin(max(-1,min(1,(.5*a[9]-.866*a[5])*k/max(.2,cos(p.slope)))))
+  p.tip=-math.asin(max(-1,min(1,(.5*N[8]-.866*N[4])*k)))
+  p.rock=math.asin(max(-1,min(1,(.5*N[9]-.866*N[5])*k/max(.2,cos(p.tip)))))
+end
+-- A rider who dies slides off the back of the falling mount and lies beside it. Turn the root and return the weight of the lying pose.
+function Seat.slide(m,fall)
+  local e=ease(fall*1.15)
+  local a,b=N+SADDLE*12,N+GROUND*12
+  -- The mount had another size, so the axes of the ground get the pixels of the rider.
+  local k=Rig.k/sqrt(b[0]*b[0]+b[4]*b[4]+b[8]*b[8])
+  for j=0,8,4 do b[j],b[j+1],b[j+2]=b[j]*k,b[j+1]*k,b[j+2]*k end
+  k=1/(Rig.k*Rig.k)
+  local u,v,w=a[3]-b[3],a[7]-b[7],a[11]-b[11]
+  -- The way from the ground to the seat in the axes of the ground, in pixels of the rider.
+  local x,y,z=(b[0]*u+b[4]*v+b[8]*w)*k,(b[1]*u+b[5]*v+b[9]*w)*k,(b[2]*u+b[6]*v+b[10]*w)*k
+  local roll=1.5*e
+  y,z=y-3.4*e,z+(4.4-z)*e*e
+  joint(ROOT,GROUND,x+1.5*e,y+m.hip*sin(roll),z-m.hip*cos(roll),.25*e,.12*e,roll)
+  return ease((fall-.2)/.6)
+end
+-- Bring one leg to its place on the flank. x,y,z is the hip, and the lists of the feet hold the place of the foot and the way to the knee.
+function Seat.leg(m,p,i,d,hx,hy,hz)
+  local q=Seat.feet[i+1]
+  local x,y,z=Seat.on(ROOT,q[1],q[2],q[3])
+  local px,py,pz=Seat.on(ROOT,q[1]+q[4],q[2]+q[5],q[3]+q[6])
+  px,py,pz=px-x,py-y,pz-z
+  -- The legs of a rider who lies on the ground are almost straight.
+  local e=Seat.lies
+  if e>0 then
+    x,y,z=x+(d*1.6-x)*e,y+(d*2.2-y)*e,z+(2.6+d*.5-z)*e
+    px,py,pz=px+(1-px)*e,py*(1-e),pz*(1-e)
+  end
+  local a,b=m.thigh,m.shin
+  local g=q[8]
+  if g then
+    -- The leg that swings over the back is almost straight. It goes from the ground up behind the hip and down on the other side.
+    local r=(a+b)*(.96-.3*max(0,g-.5))
+    local up=1.85*sin(pi*.85*g)
+    local way=pi-d*.9*ease(g)
+    local u,v,w=hx+r*sin(up)*cos(way),hy+r*sin(up)*sin(way),hz-r*cos(up)
+    local X,Y,Z=Seat.on(ROOT,q[9],q[10],q[11])
+    local k=ease(g*4)
+    u,v,w=X+(u-X)*k,Y+(v-Y)*k,Z+(w-Z)*k
+    k=ease(g*2.5-1.5)
+    x,y,z=u+(x-u)*k,v+(y-v)*k,w+(z-w)*k
+    -- The knee points forward first, and out and up while the foot is behind the body.
+    k=ease(g*3)*(1-k)
+    px,py,pz=px+(-.2-px)*k,py+(d*.9-py)*k,pz+(.9-pz)*k
+  end
+  local dx,dy,dz=x-hx,y-hy,z-hz
+  local l=max(.1,sqrt(dx*dx+dy*dy+dz*dz))
+  dx,dy,dz=dx/l,dy/l,dz/l
+  if l>(a+b)*.998 then l=(a+b)*.998 x,y,z=hx+dx*l,hy+dy*l,hz+dz*l end
+  local u=(a*a-b*b+l*l)/(2*l)
+  local v=px*dx+py*dy+pz*dz
+  px,py,pz=px-v*dx,py-v*dy,pz-v*dz
+  v=sqrt(max(0,a*a-u*u))/max(.01,sqrt(px*px+py*py+pz*pz))
+  local kx,ky,kz=hx+dx*u+px*v,hy+dy*u+py*v,hz+dz*u+pz*v
+  spot(THIGH+i,ROOT,hx,hy,hz)
+  -- The shin points at the foot, and its front turns a little to the outside.
+  local yaw=d*.2
+  local c,e=cos(yaw),sin(yaw)
+  dx,dy,dz=(kx-x)/b,(ky-y)/b,(kz-z)/b
+  joint(SHIN+i,ROOT,kx,ky,kz,yaw,atan2(c*dx+e*dy,dz),-math.asin(max(-1,min(1,c*dy-e*dx))))
+  joint(FOOT+i,ROOT,x,y,z,yaw,(q[7]+(p.slope-p.tip)*.6)*(1-e)+.5*e,0)
+end
+-- Bring the free hands to the reins. p.held is the weight of the grip, because a blow or a cheer takes the hands away.
+function Seat.grip(m,p,lx,ly,lz,rx,ry,rz)
+  local n,k=m.reins,p.held
+  local a,b=Seat.hands(p)
+  if n==1 or n==2 then
+    local x,y,z=Seat.on(CHEST,a,n==1 and .7 or 1.6,b)
+    lx,ly,lz=lx+(x-lx)*k,ly+(y-ly)*k,lz+(z-lz)*k
+  end
+  if n>1 then
+    local x,y,z=Seat.on(CHEST,a,n==3 and -.7 or -1.6,b)
+    rx,ry,rz=rx+(x-rx)*k,ry+(y-ry)*k,rz+(z-rz)*k
+  end
+  return lx,ly,lz,rx,ry,rz
+end
+-- The way between the ground and the saddle, in the movements mount and dismount. Seat.v is 0 beside the mount and 1 in the saddle.
+-- p.goal can name the place on the ground: the tiles forward and to the left of the mount, and the turn of the body to the left.
+-- Without it, a rider who gets up starts at his last place, and one who gets off takes the side that the player sees.
+local SPRING,ABOVE=.18,.68
+function Seat.path(p,angle,size)
+  local act,v=p.act,1
+  local load,pull=0,0
+  if (act=='mount' or act=='dismount') and p.k>0 then
+    v=act=='mount' and p.u or 1-p.u
+    local q=p.goal or act=='mount' and p.afoot
+    local f,l=q and q[1] or 0,q and q[2] or 0
+    if abs(l)<.35 then f,l=0,sin(angle)<0 and -.8 or .8 end
+    l=max(-1.2,min(1.2,l))
+    if act=='mount' then Seat.turned=q and q[3] or 0 else Seat.turned=0 end
+    Seat.f,Seat.l=max(-.8,min(.8,f))*22.6/size,(l<0 and min(-.6,l) or max(.6,l))*22.6/size
+    load=ease((v-.68)/.14)*(1-ease((v-.84)/.16))
+    pull=(l<0 and 1 or -1)*ease((v-.1)/.2)*(1-ease((v-.4)/.26))
+  end
+  Seat.v,p.load,p.pull=v,load,pull
+end
+-- Return a place on the ground, forward and to the left of the seat, in the axes of the saddle. The mount moves, and the feet stand still.
+function Seat.below(x,y,z)
+  local a,b,s=N+SADDLE*12,N+GROUND*12,N
+  local g=Rig.k/sqrt(b[0]*b[0]+b[4]*b[4]+b[8]*b[8])
+  local k=1/(Rig.k*Rig.k)
+  -- The seat is a small way behind the middle of the mount.
+  local u,v,w=(b[0]*x+b[1]*y+b[2]*z)*g+b[3]-a[3],(b[4]*x+b[5]*y+b[6]*z)*g+b[7]-a[7],(b[8]*x+b[9]*y+b[10]*z)*g+b[11]-a[11]
+  return (a[0]*u+a[4]*v+a[8]*w)*k,(a[1]*u+a[5]*v+a[9]*w)*k,(a[2]*u+a[6]*v+a[10]*w)*k
+end
+-- Place the root and the feet on this way. Return the lean of the chest.
+function Seat.climb(m)
+  local v,q=Seat.v,m.sit
+  local F,G,turn=Seat.f,abs(Seat.l),Seat.turned
+  local side=Seat.l<0 and -1 or 1
+  local low=-q.tall                      -- The ground.
+  local stand=low+m.hip
+  local a,b,c=ease(v/SPRING),max(0,min(1,(v-SPRING)/(ABOVE-SPRING))),max(0,(v-ABOVE)/(1-ABOVE))
+  local e=ease(b)
+  -- He bends his knees, jumps over the back and comes down in the saddle.
+  local x,y,z,yaw=F,side*(G-1.5*a),stand-3.6*a,turn-(side*.8+turn)*a
+  if v>SPRING then x,y,z,yaw=F-(F+.5)*e,side*(G-1.5)*(1-e),stand-3.6+(7.2-stand)*sin(b*pi/2),-side*.8*(1-e) end
+  if v>ABOVE then x,z=-.5*(1-c),c<.45 and 3.6-4.8*(c/.45)^2 or -1.2*(1-ease((c-.45)/.55)) end
+  joint(ROOT,ROOT,x,y,z,yaw,0,0)
+  for i=1,2 do
+    local d,f=3-2*i,Seat.feet[i]
+    local X,Y,Z=Seat.below(F-d*2*cos(turn)-d*2.4*sin(turn),side*G-d*2*sin(turn)+d*2.4*cos(turn),1.8)
+    local tx,ty,tz=f[1],f[2],f[3]
+    if d==side then
+      -- The near foot goes up into the stirrup.
+      local w=ease((v-.26)/.4)
+      local out=sin(pi*w)
+      f[1],f[2],f[3],f[7]=X+(tx-X)*w,Y+(ty-Y)*w+d*1.6*out,Z+(tz-Z)*w,-.14*w+.7*out
+    else
+      -- The other leg swings over the back behind the saddle. Seat.leg moves it from the ground to this place.
+      if b<1 then
+        local g=max(0,(b-.12)/.88)
+        f[8],f[9],f[10],f[11]=.7*g+.3*ease(g),X,Y,Z
+        f[1],f[2],f[3],f[4],f[5],f[6],f[7]=tx-4.5,ty+d*1.5,tz+5.5,1,f[5]*g,.2,1.3*sin(pi*g)
+      else
+        local w=1-ease(c/.45)
+        f[1],f[2],f[3]=tx-4.5*w,ty+d*1.5*w,tz+5.5*w
+      end
+    end
+  end
+  return v<SPRING and .06+.42*a or .48+.2*sin(pi*b)-.48*ease(c/.8)
+end
+-- The hands hold the front of the saddle and pull the body up.
+function Seat.pull(m,lx,ly,lz,rx,ry,rz)
+  local v,side=Seat.v,Seat.l<0 and -1 or 1
+  local k=ease((v-.04)/.14)*(1-ease((v-.6)/.2))
+  if not (m.guard or m.ranged) then
+    local x,y,z=Seat.on(CHEST,4.6,side>0 and 1.2 or .6,1.6)
+    lx,ly,lz=lx+(x-lx)*k,ly+(y-ly)*k,lz+(z-lz)*k
+  end
+  if not m.armed then
+    local x,y,z=Seat.on(CHEST,4.2,side>0 and -.6 or -1.2,1.6)
+    rx,ry,rz=rx+(x-rx)*k,ry+(y-ry)*k,rz+(z-rz)*k
+  end
+  return lx,ly,lz,rx,ry,rz
+end
+-- The fall from the saddle: backward onto the back, over the shoulder and up again. Turn the root and return how far the body is tucked.
+-- The rules carry the figure through the air for the first third of the time.
+function Seat.tumble(u)
+  local way,h,turn,tuck
+  if u<.33 then
+    local w=u/.33
+    way,h,turn,tuck=8*ease(w),11.5-5*w*w,-.2-1.6*w^1.4,.15+.35*w
+  elseif u<.62 then
+    local w=(u-.33)/.29
+    local e=sin(w*pi/2)
+    way,h,turn,tuck=8-14*e,6.5+3*sin(min(1,w*1.6)*pi/2)+2.4*sin(pi*w)^2,-1.8-(TAU-1.8)*(.35*w+.65*ease(w)),.5+.5*ease(w*2.4)
+  else
+    local w=ease((u-.62)/.26)
+    way,h,turn,tuck=-6*(1-w),9.5+2*w,0,1-w
+  end
+  joint(ROOT,ROOT,way+5*tuck,0,h,0,turn,0) spot(ROOT,ROOT,-6*tuck,0,-11.5)
+  return tuck
+end
+-- In the roll, the weapon points to the side. The body turns around this line, so the blade stays out of the ground.
+function Seat.away(u,x,y,z,a,b,c)
+  local k=ease((u-.34)/.1)*(1-ease((u-.6)/.1))
+  return x+(3.6-x)*k,y+(-5.4-y)*k,z+(-3-z)*k,a+(.12-a)*k,b+(-1-b)*k,c+(.1-c)*k
+end
+-- A rider who fell lies on his right side. Both arms and the weapon lie in front of him on the ground, away from the mount.
+function Seat.spill(k,lx,ly,lz,rx,ry,rz,dx,dy,dz)
+  return lx+(6-lx)*k,ly+(1.5-ly)*k,lz+(-2.5-lz)*k,rx+(7-rx)*k,ry+(-2-ry)*k,rz+(1.5-rz)*k,dx+(.86-dx)*k,dy+(.04-dy)*k,dz+(.5-dz)*k
+end
+-- The feet in the stirrups.
+function Seat.rest(m)
+  local q=m.sit
+  for i=1,2 do
+    local d,f=3-2*i,Seat.feet[i]
+    f[1],f[2],f[3],f[4],f[5],f[6],f[7],f[8]=q.x,d*q.y,q.z,q.px,d*q.py,q.pz,-.14,nil
+  end
+end
+end
+
 local function moveHuman(s,p)
   local m,o=s.m,s.o
   local w,scale,T=m.w,m.leg,m.sh-m.hip
@@ -763,9 +1052,12 @@ local function moveHuman(s,p)
   local rest=1-act
   local low,fall,ride,fly=p.low,p.fall,p.ride,p.fly or o.wings and (p.air or 0)>.5
   local tuck=not ride and p.roll>0 and p.roll<1 and min(1,7*p.roll,5*(1-p.roll)) or 0
-  if fall>0 then joint(ROOT,ROOT,15*fall,0,3.6*fall,0,-pi/2*fall,0) end
+  local thrown=p.act=='thrown' and p.k>0 and not ride
+  if ride then Seat.lies=fall>0 and Seat.slide(m,fall) or 0
+  elseif fall>0 then joint(ROOT,ROOT,15*fall,0,3.6*fall,0,-pi/2*fall,0) end
   -- A roll turns the body around the centre of the ball that it makes.
-  if tuck>0 then joint(ROOT,ROOT,5*tuck,0,11.5-2*tuck,0,TAU*p.roll,0) spot(ROOT,ROOT,-6*tuck,0,-11.5) end
+  if thrown then tuck=Seat.tumble(p.u)
+  elseif tuck>0 then joint(ROOT,ROOT,5*tuck,0,11.5-2*tuck,0,TAU*p.roll,0) spot(ROOT,ROOT,-6*tuck,0,-11.5) end
   local gait=(ride or fly) and 0 or p.pace*(1-tuck)*(1-fall)
   local cycle=sin(TAU*t)
   local swing=cos(TAU*t)*gait
@@ -774,10 +1066,18 @@ local function moveHuman(s,p)
   -- The body is lowest while one leg carries the weight of a runner, and highest there for a walker.
   local bob=-gait*((1-run)*(.75+.4*cos(beat))+run*(1.35+1.15*cos(beat-1.63)))*scale
   local hip=m.hip+bob-(.7*wind+1.1*hit+1.5*follow)*(1-.5*gait)-3.2*low-.25*(1-gait)-5*tuck
-  local lean=(.03+.17*run)*gait+.34*low-.1*wind+.2*hit+.26*follow+1.2*tuck+(ride and .2*p.pace*run or 0)
+  local lean=(.03+.17*run)*gait+.34*low-.1*wind+.2*hit+.26*follow+1.2*tuck
   local fx=(o.lean or 0)-(1.6*wind-2.6*hit-1.7*follow)*(ride and .6 or 1)
   local sway=(1-run)*.55*cycle*gait
   local tilt=-(.05-.02*run)*cycle*gait
+  local level=0
+  if ride then
+    local a,b,c,d,e=Seat.body(p,min(1,max(act,own)))
+    Seat.rest(m)
+    if fall>0 then local k=1-Seat.ease(fall*2) a,b,c,d,e=a*k,b*k,c*k,d*k,e*k end
+    if Seat.v<1 then local k=max(0,2*Seat.v-1) a,b,c,d,e=a*k,b*k,c*k+Seat.climb(m),d*k,e*k end
+    hip,fx,lean,tilt,level=hip+a,fx+b,lean+c,d,e
+  end
   local turn=m.ranged and -.6*act or .6*follow+.38*hit-.5*wind
   local hips=-(.1+.07*run)*swing+turn*.3
   local twist=(.12+.16*run)*swing+turn
@@ -790,7 +1090,7 @@ local function moveHuman(s,p)
   local sx,sz=fx+T*sin(lean),hip+T*cos(lean)
   joint(HIP,ROOT,ox,oy,hip,yaw,lean*.35,tilt+.3*q.side)
   joint(GUT,ROOT,fx*.5+(ox-px)*.5+T*.29*sin(lean),oy-.2*sway,hip+T*.29,twist*.4+q.yaw*.6*free,lean*.7,tilt*.5+.6*q.side)
-  joint(CHEST,ROOT,sx,oy-.5*sway-T*sin(q.side),sz+.3*breath,twist,lean,q.side-tilt)
+  joint(CHEST,ROOT,sx,oy-.5*sway-T*sin(q.side)+level,sz+.3*breath,twist,lean,q.side-tilt)
   joint(HEAD,CHEST,.6+(o.lean or 0)*.5+3*tuck,0,5.1+.12*breath-2.1*tuck,p.gaze-twist*.75+q.gaze,-lean*.72+1.35*tuck-.12*hit+.03*breath-(m.human and .17 or 0)+q.nod,tilt+q.cock-.6*q.side)
   if m.jaw then joint(JAW,HEAD,0,0,0,0,.42*q.jaw,0) end
   if q.jaw>0 then
@@ -825,13 +1125,14 @@ local function moveHuman(s,p)
       z=z+(q[j+2]+.7*sqrt(max(0,q[j+4]-gx*gx-gy*gy))+(pitch>0 and 3 or -1.2)*sin(pitch))*stand
       foot=foot+pitch*stand
     end
-    if ride then x,y,z,foot=.6,d*6.3,base-8.3,-.12 end
-    local kx,kz
-    kx,kz,x,z=bend(hx,hip,x,z,m.thigh,m.shin,1)
-    local ky=hy+(y-hy)*.6+(ride and d*1.4 or d*.15)
-    spot(THIGH+i,ROOT,hx,hy,hip)
-    joint(SHIN+i,ROOT,kx,ky,kz,0,atan2(kx-x,kz-z),0)
-    joint(FOOT+i,ROOT,x,y,z,d*.12,foot,0)
+    local kx,kz=0,0
+    if ride then Seat.leg(m,p,i,d,hx,hy,hip)
+    else
+      kx,kz,x,z=bend(hx,hip,x,z,m.thigh,m.shin,1)
+      spot(THIGH+i,ROOT,hx,hy,hip)
+      joint(SHIN+i,ROOT,kx,hy+(y-hy)*.6+d*.15,kz,0,atan2(kx-x,kz-z),0)
+      joint(FOOT+i,ROOT,x,y,z,d*.12,foot,0)
+    end
     if i==0 then kl,fl,ul,vl=kx,x,z,kz else kr,fr,ur,vr=kx,x,z,kz end
     -- The cloth of a robe hides the shoe of a leg that kneels.
     if m.robe and q[i*5]<-2.5 then Z[FOOT+i]=0 end
@@ -853,10 +1154,6 @@ local function moveHuman(s,p)
   if m.both then lx,ly,lz=rx-1,l.y,rz-2
   elseif m.guard then lx,ly,lz=l.x-.9*swing,l.y,l.z+.4*abs(swing)+.15*breath
   elseif m.ranged then lx,ly,lz=l.x-1.6*swing,l.y,l.z+.8*run*gait end
-  if ride then
-    if not m.guard and not m.ranged then lx,ly,lz=6,2.2,-9.6 end
-    if not m.armed then rx,ry,rz=6,-2.2,-9.6 end
-  end
   if act>0 then
     if m.ranged then
       lx,ly,lz=rest*lx+9*(wind+hit)+8*follow,rest*ly+wind+hit+2*follow,rest*lz-3*follow
@@ -915,10 +1212,22 @@ local function moveHuman(s,p)
     lx,ly,lz=lx+(4.5-lx)*tuck,ly+(3-ly)*tuck,lz+(-7-lz)*tuck
     if not m.armed then rx,ry,rz=rx+(4.5-rx)*tuck,ry+(-3-ry)*tuck,rz+(-7-rz)*tuck end
   end
-  if fall>0 then
+  if thrown and m.armed then rx,ry,rz,dx,dy,dz=Seat.away(p.u,rx,ry,rz,dx,dy,dz) end
+  if fall>0 and ride then lx,ly,lz,rx,ry,rz,dx,dy,dz=Seat.spill(fall,lx,ly,lz,rx,ry,rz,dx,dy,dz)
+  elseif fall>0 then
     lx,ly,lz=lx*(1-fall)-1.2*fall,ly+(9.5-ly)*fall,lz+(-6-lz)*fall
     rx,ry,rz=rx*(1-fall)-1.2*fall,ry+(-9-ry)*fall,rz+(-7.5-rz)*fall
     dx,dy,dz=dx+(-.05-dx)*fall,dy+(-.6-dy)*fall,dz+(-1-dz)*fall
+  end
+  if ride then
+    if m.armed and p.slope<-.4 then
+      -- On a mount that rears, he holds the weapon high beside its neck.
+      local k=Seat.ease((-p.slope-.4)/.4)*rest*(1-mass)*(1-fall)
+      rx,ry,rz=rx+(1.6-rx)*k,ry+(-sy-4.4-ry)*k,rz+(5.4-rz)*k
+      dx,dy,dz,lift=dx+(.12-dx)*k,dy+(-.5-dy)*k,dz+(1-dz)*k,lift+.6*k
+    end
+    if Seat.v<1 then lx,ly,lz,rx,ry,rz=Seat.pull(m,lx,ly,lz,rx,ry,rz) end
+    if p.held>0 then lx,ly,lz,rx,ry,rz=Seat.grip(m,p,lx,ly,lz,rx,ry,rz) end
   end
   reachOut(0,1,sy,lx,ly,lz,arm,raise)
   reachOut(1,-1,-sy,rx,ry,rz,arm,lift)
@@ -967,6 +1276,7 @@ local function moveHuman(s,p)
     local low=move and 1.6-hip or -9
     spot(TAIL,HIP,-8,swing*2+a*.6,max(low,-6)) spot(TAIL+1,HIP,-12,swing*3+a*1.6,max(low,-3))
   end
+  if o.moves then o.moves(s,p,q) end
   -- The streak comes last, because the places of its past replace the sums of the movement.
   if o.tip then
     if p.trail>0 and own==0 and m.thrust then dart(r,p.past,cos(turn*act),sin(turn*act),o.tip)
@@ -1010,7 +1320,9 @@ local function moveHuman(s,p)
     else for j=0,7 do Z[TRAIL+2*j]=0 end end
   end
 end
-M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','drink','cheer','whistle','look','shift','scratch','fold'},
+M.human={build=buildHuman,move=moveHuman,acts={'flinch','roar','heavy','sweep','stomp','throw','raise','leap','cast','breath','charge','kneel','sit','drink','cheer','whistle','look','shift','scratch','fold','mount','dismount','thrown'},
+  -- These movements start at once and keep their full weight, because each picture of them is a place on a way.
+  whole={mount=true,dismount=true,thrown=true},
   -- Movements for a mount that knows them too: 1 moves it together with the rider, and 2 moves it alone.
   shared={roar=1,leap=1,charge=1,breath=2,stomp=2,kneel=2}}
 M.lying,M.piece,M.folded=Arms.lying,Plates.piece,Clothes.folded
@@ -1036,14 +1348,16 @@ local blows,heavy={},{}
 --   gape          The angle of the open jaw. A long head opens its mouth less.
 --   haunches      true lets an animal with hoofs sit on its haunches. The other ones lie down with the head up.
 --   idle          The small movements at rest, with their time in seconds. A movement can stand in the list more than one time.
+--   way           How the back moves in a gait: the roll of a walk, the bend of a gallop and the height of its jump. 1 is the normal one.
+--   seat          How a rider follows this back, see Seat.
 local kinds={
-  wolf={chest={1.16,.92,1.22,-.12},croup={1.1,.86,1,.02},loin=.74,skull={.98,.86,.84},snoot={.54,.36},ears='point',tail='bush',fangs=true,strike='bite',heavy='pull',idle={{'look',2.6},{'sniff',2.8},{'shake',1},{'sit',4.2}}},
-  bear={chest={1.16,1.02,1.12,-.06},croup={1.2,1.08,1.1,-.02},loin=1,skull={1,1.02,.92},snoot={.56,.44},ears='round',tail='stub',claws=0xd8ccb4,fangs=true,strike='paw',heavy='rise',idle={{'sniff',3},{'look',2.8},{'shake',1.2},{'sit',4.8}}},
-  cat={chest={1.2,.92,1.1,-.05},croup={1.15,.94,1.06,.02},loin=.8,skull={1.02,.98,.94},snoot={.56,.46},ears='round',tail='long',fangs=true,strike='paw',heavy='claw',idle={{'look',2.6},{'sniff',2.6},{'shake',.9},{'sit',4.6}}},
-  horse={chest={1.3,.96,1.18,-.07},croup={1.26,1,1.06,.07},loin=.86,skull={1.05,.88,.92},snoot={.62,.45},drop=1.14,gape=.6,hoof=2.5,low=.36,ears='point',tail='hair',hair=true,strike='bite',heavy='rise',idle={{'graze',3.8},{'look',2.6},{'graze',5},{'shake',1.1},{'graze',4.4},{'scratch',1.6}}},
-  deer={chest={1.24,.92,1.2,-.1},croup={1.2,.94,1.08,.08},loin=.82,skull={1,.84,.88},snoot={.55,.36},hoof=1.5,low=.42,ears='leaf',tail='tuft',strike='butt',heavy='gore',idle={{'graze',3.4},{'look',2.2},{'graze',4.4},{'shake',.9}}},
-  ox={chest={1.26,1,1.22,-.12},croup={1.16,.98,1.06,.08},loin=.98,skull={1,.94,.96},snoot={.68,.6},hoof=1.7,low=.42,ears='flop',tail='cow',strike='butt',heavy='gore',idle={{'graze',4.2},{'look',3},{'graze',5.4},{'shake',1.2}}},
-  boar={chest={1.3,.98,1.16,.06},croup={1,.84,.92,-.1},loin=.9,skull={1.1,.9,1},snoot={.72,.42},hoof=1.4,low=.42,ears='point',tail='cow',tailk=.76,haunches=true,strike='butt',heavy='gore',idle={{'sniff',3.2},{'look',2.4},{'shake',1},{'sit',4.4}}},
+  wolf={way={1,1.3,1},seat={lean=.52,rise=1.2,post=.4,sway=.4,ahead=2.4},chest={1.16,.92,1.22,-.12},croup={1.1,.86,1,.02},loin=.74,skull={.98,.86,.84},snoot={.54,.36},ears='point',tail='bush',fangs=true,strike='bite',heavy='pull',idle={{'look',2.6},{'sniff',2.8},{'shake',1},{'sit',4.2}}},
+  bear={way={2.4,.95,.85},seat={lean=.3,rise=.8,post=.3,sway=1,ahead=1},chest={1.16,1.02,1.12,-.06},croup={1.2,1.08,1.1,-.02},loin=1,skull={1,1.02,.92},snoot={.56,.44},ears='round',tail='stub',claws=0xd8ccb4,fangs=true,strike='paw',heavy='rise',idle={{'sniff',3},{'look',2.8},{'shake',1.2},{'sit',4.8}}},
+  cat={way={1.2,1.35,1},seat={lean=.5,rise=1.2,post=.4,sway=.4,ahead=2.2},chest={1.2,.92,1.1,-.05},croup={1.15,.94,1.06,.02},loin=.8,skull={1.02,.98,.94},snoot={.56,.46},ears='round',tail='long',fangs=true,strike='paw',heavy='claw',idle={{'look',2.6},{'sniff',2.6},{'shake',.9},{'sit',4.6}}},
+  horse={way={.9,.85,1.15},seat={lean=.44,rise=1.7,post=1.6,sway=.3,ahead=2.6},chest={1.3,.96,1.18,-.07},croup={1.26,1,1.06,.07},loin=.86,skull={1.05,.88,.92},snoot={.62,.45},drop=1.14,gape=.6,hoof=2.5,low=.36,ears='point',tail='hair',hair=true,strike='bite',heavy='rise',idle={{'graze',3.8},{'look',2.6},{'graze',5},{'shake',1.1},{'graze',4.4},{'scratch',1.6}}},
+  deer={way={.8,1.1,1.75},seat={lean=.36,rise=1.7,post=1.3,sway=.3,ahead=1.8},chest={1.24,.92,1.2,-.1},croup={1.2,.94,1.08,.08},loin=.82,skull={1,.84,.88},snoot={.55,.36},hoof=1.5,low=.42,ears='leaf',tail='tuft',strike='butt',heavy='gore',idle={{'graze',3.4},{'look',2.2},{'graze',4.4},{'shake',.9}}},
+  ox={way={1.8,.7,.7},seat={lean=.28,rise=.9,post=.4,sway=.8,ahead=1},chest={1.26,1,1.22,-.12},croup={1.16,.98,1.06,.08},loin=.98,skull={1,.94,.96},snoot={.68,.6},hoof=1.7,low=.42,ears='flop',tail='cow',strike='butt',heavy='gore',idle={{'graze',4.2},{'look',3},{'graze',5.4},{'shake',1.2}}},
+  boar={way={1.3,.75,.75},seat={lean=.4,rise=1.4,post=.7,sway=.6,ahead=1.6},chest={1.3,.98,1.16,.06},croup={1,.84,.92,-.1},loin=.9,skull={1.1,.9,1},snoot={.72,.42},hoof=1.4,low=.42,ears='point',tail='cow',tailk=.76,haunches=true,strike='butt',heavy='gore',idle={{'sniff',3.2},{'look',2.4},{'shake',1},{'sit',4.4}}},
   sheep={chest={1.1,.98,1.02,0},croup={1.1,1,1.02,0},loin=1,skull={1,.84,.92},snoot={.6,.44},hoof=1.3,low=.42,ears='flop',tail='tuft',strike='butt',heavy='gore',idle={{'graze',3.6},{'look',2.4},{'graze',4.8},{'shake',1}}},
   rat={chest={1.05,.9,.98,-.1},croup={1.3,1.06,1.18,.08},loin=.96,skull={1.05,.84,.84},snoot={.6,.2},gape=.66,ears='round',tail='long',strike='bite',heavy='pull',idle={{'sniff',2},{'sit',2.2},{'look',1.6},{'sit',2.8},{'shake',.7}}},
   hare={side=1.1,chest={1,.88,.98,-.1},croup={1.3,1.02,1.18,.12},loin=.95,skull={1,.86,.9},snoot={.6,.42},ears='long',tail='tuft',hop=true,strike='butt',heavy='pull',idle={{'graze',2.6},{'sit',2.2},{'graze',3.4},{'sit',3}}}
@@ -1088,16 +1402,18 @@ end
 --   ridge ridgec ridge2   Bristles on the neck and the back with their height and two colours.
 --   hair                  true gives the mane and the soft nose of a horse.
 --   crest crest2 mane mane2    The colours of the mane, of the skin of the neck and of a tail with long hair.
+--   bare                  true draws no mane, no long tail and no fire at the hoofs. The function more adds its own ones.
 --   tail                  bush, long, cow, hair, tuft, stub or none.
 --   tailc tailk tailEnd tip    The colour and the length of the tail, and the colour of its end.
 --   ears                  point, round, leaf, flop or long.
 --   flame shine           flame burns on mane, tail and hoofs. shine gives light to them.
 --   wool                  The colour of a coat of wool.
---   saddle cloth trim strap    The colours of a saddle with 12 shapes: the leather, the cloth, its border and the straps.
---   pack flap roll reins  The colours of two bags with their flaps, of a roll behind the saddle and of a bridle. They have 25 and 9 shapes.
+--   saddle cloth trim strap reins    The colours of a light saddle with 12 shapes: the leather, the blanket, its border, the straps
+--                         and the reins.
 --   more moves            Two functions for parts of its own. more(s,m) adds their shapes, and moves(s,p,q) places their nodes for a pose.
---                         The numbers from 28 are free. q holds the controls of the body, see below, and moves only reads them.
+--                         The numbers from 28 to 143 are free. q holds the controls of the body, see below, and moves only reads them.
 local function known(list,name,what) return assert(list[name],'No '..what..' has the name '..tostring(name)) end
+local normal={1,1,1}
 local function buildBeast(s,o)
   local m=s.m
   local kind=known(kinds,o.kind or 'wolf','kind of animal')
@@ -1124,6 +1440,8 @@ local function buildBeast(s,o)
   m.hip,m.side,m.lr=L*.68,R*(get('side') or .7),lr
   m.tread=sqrt(m.hip*m.hip+m.side*m.side)
   m.held,m.often=.45,true
+  local way=get('way') or normal
+  m.rolls,m.arch,m.spring=way[1],way[2],way[3]
   -- A tuft of hair starts at x,y,z on a node and ends in a point.
   local function tuft(n,x,y,z,dx,dy,dz,r,col,glow) s.node=n limb(s,x,y,z,x+dx,y+dy,z+dz,r,r*.22,col,glow) end
   for l=0,3 do
@@ -1146,7 +1464,7 @@ local function buildBeast(s,o)
       s.node=PAW+l
       limb(s,0,0,0,.55*q,0,lr*.92-hoof,lr*.82,lr*.92,sock)
       egg(s,.95*q,0,-1.75*q,lr*1.28,lr*1.08,hoof*.32,o.hoofs or 0x332829,o.shine)
-      if fire then tuft(PAW+l,-.6*q,0,-.9*q,-2.2*q,0,1.5*q,lr*.8,0xff7a2a,true) end
+      if fire and not o.bare then tuft(PAW+l,-.6*q,0,-.9*q,-2.2*q,0,1.5*q,lr*.8,0xff7a2a,true) end
     else
       bond(s,LOWER+l,0,0,0,PAW+l,0,0,0,lr,lr*.88,sock)
       s.node=PAW+l
@@ -1301,13 +1619,13 @@ local function buildBeast(s,o)
   if get('hair') then
     -- The mane falls to both sides. It starts on the neck, and its ends hang from a node of their own.
     m.hair=true
-    for i=0,12 do
+    for i=0,o.bare and -1 or 12 do
       local u,d=i/12,i%2==0 and 1 or -1
       local x,z=-2.8+(nx+1)*u,nz*u+nr*(1.28-.28*u)*.9
       bond(s,NECK,x,d*.3,z,MANE,x-1.2,d*nr*(1.02-.2*u),z-3.6+i%3*.5,1.28,.36,fire and (i%3==0 and 0xffc93c or 0xff6a24) or i%4==3 and (o.crest2 or c) or crest,light)
     end
     s.node=SKULL
-    limb(s,hr*.05,0,hr*.82,hr*1.05,hr*.12,hr*.42,hr*.32,hr*.12,fire and 0xffc93c or crest,light)
+    if not o.bare then limb(s,hr*.05,0,hr*.82,hr*1.05,hr*.12,hr*.42,hr*.32,hr*.12,fire and 0xffc93c or crest,light) end
   end
   -- Tail.
   local tc=o.tailc or c
@@ -1319,7 +1637,7 @@ local function buildBeast(s,o)
   if tail=='hair' then
     m.broom=true
     m.tx,m.tz,m.tr=-R*.95*hind,rump+R*.5*hind,1.7
-    for j=-2,2 do
+    for j=-2,o.bare and -3 or 2 do
       local hue=fire and (j%2==0 and 0xffc93c or 0xff6a24) or o.mane2 or crest
       bond(s,RUMP,m.tx+.4,0,m.tz,BRUSH,j*.25,j*.53,0,.93,.88,hue,light)
       bond(s,BRUSH,j*.25,j*.53,0,BRUSH+1,j*.25,j*.53,j*.7,.94,.22,hue,light)
@@ -1339,60 +1657,42 @@ local function buildBeast(s,o)
     end
     if tail=='cow' or o.tailEnd then s.node=BRUSH+n-1 egg(s,0,0,0,lr*.7,lr*.7,lr*1.05,o.tailEnd or crest,light) end
   end
-  -- A saddle, bags with a roll behind it, and a bridle. top is the height of the back.
+  -- A light saddle: the blanket with its border, the seat and the rise behind it, the girth, two stirrups, a ring around the nose and
+  -- the reins. top is the height of the back. The reins end on nodes of their own, because a rider takes them into his hands.
   local wide=R*w
   local top,out=wide*(o.back and 1.16 or 1)+(rump+hump*.5)*.5,wide+(o.fur or 0)*R*.16
-  local strap,trim=o.strap or 0x2c1a18,o.trim or 0xe0a83c
-  s.node=TRUNK
   if o.saddle then
-    -- The cloth lies around the back and ends on the flanks. Its border is longer and lower.
-    egg(s,-.6,0,top*.15,L*.86,out+.8,top*.94,trim)
+    local strap=o.strap or 0x2c1a18
+    local rein=o.reins or strap
+    m.tack=true
+    s.node=TRUNK
+    egg(s,-.6,0,top*.15,L*.86,out+.8,top*.94,o.trim or 0xe0a83c)
     egg(s,-.6,0,top*.26,L*.71,out+.96,top*.87,o.cloth or 0x8a2f3a)
-    -- The seat between two rises.
     egg(s,-.6,0,top-.2,2.9,R*.6,1.25,o.saddle)
-    egg(s,-3.3,0,top+.6,.75,R*.56,1.5,o.saddle) egg(s,1.9,0,top+.35,.7,R*.36,1.5,o.saddle) ball(s,2.2,0,top+1.75,.62,trim)
-    for d=-1,1,2 do
-      egg(s,-.1,d*(out+.3),.3,1.8,.7,2.8,o.saddle)
-      limb(s,.4,d*(out+.9),1.8,.4,d*(out+1.2),-R*.56,.36,.34,strap)
-      limb(s,-.4,d*(out+1.2),-R*.62,1.2,d*(out+1.2),-R*.62,.42,.42,steel)
+    egg(s,-3.3,0,top+.6,.75,R*.56,1.5,o.saddle)
+    egg(s,1.6,0,-R*.06,.55,out+.55,wide*1.06,strap)
+    for i=0,1 do bond(s,TRUNK,.3,(1-2*i)*(out+.7),top*.4,STIRRUP+i,0,0,0,.32,.62,strap) end
+    local e=hr*(k2[1]+k2[2])*.55
+    s.node=SKULL egg(s,(hr*.7+nose)*.5,0,(drop-hr*.2)*.5,.5,e,e*1.04,rein)
+    for i=0,1 do
+      local d=1-2*i
+      bond(s,SKULL,nose-hr*.3,d*hr*k2[2]*1.1,drop,NECK,nx*.34,d*nr*1.24,nz*.34+nr*.3,.34,.32,rein)
+      bond(s,NECK,nx*.34,d*nr*1.24,nz*.34+nr*.3,REIN+i,0,0,0,.32,.34,rein)
     end
-  end
-  if o.pack then
-    limb(s,-5.3,-R*.56,top+1.1,-5.3,R*.56,top+1.1,1.2,1.2,o.roll or 0xb9a888)
-    for d=-1,1,2 do
-      egg(s,-5.3,d*R*.36,top+1.1,1.36,.34,1.36,strap)
-      -- A bag has no sides below it and on the body, because nobody sees them.
-      local x1,x2,y1,y2,z1,z2=-6,-2.5,d*(wide-.3),d*(wide+1.5),-1.9,1.9
-      quad(s,{x1,y2,z1},{x2,y2,z1},{x2,y2,z2},{x1,y2,z2},o.pack)
-      quad(s,{x1,y1,z1},{x1,y2,z1},{x1,y2,z2},{x1,y1,z2},o.pack) quad(s,{x2,y1,z1},{x2,y2,z1},{x2,y2,z2},{x2,y1,z2},o.pack)
-      quad(s,{x1,y1,z2},{x2,y1,z2},{x2,y2,z2},{x1,y2,z2},o.flap or o.pack)
-      quad(s,{x1,y2+d*.2,.3},{x2,y2+d*.2,.3},{x2,y2+d*.1,z2},{x1,y2+d*.1,z2},o.flap or o.pack)
-      dot(s,(x1+x2)/2,y2+d*.3,.2,gold,2,2,2)
-    end
-  end
-  if o.reins then
-    -- The reins lie on the sides of the neck.
-    for d=-1,1,2 do
-      bond(s,SKULL,0,d*hr*.82,2,SKULL,nose,d*1.5,drop,.42,.45,o.reins)
-      bond(s,SKULL,nose,d*1.5,drop,NECK,nx*.3,d*nr*1.3,nz*.3,.32,.34,o.reins)
-      bond(s,NECK,nx*.3,d*nr*1.3,nz*.3,TRUNK,2,d*.9,top+1.3,.34,.36,o.reins)
-      s.node=SKULL ball(s,nose,d*1.5,drop,.59,gold)
-    end
-    bond(s,SKULL,nose,-1.5,drop,SKULL,nose,1.5,drop,.63,.63,o.reins)
   end
   if o.more then o.more(s,m) end
   if jit and o.moves then jit.off(o.moves) end
   -- flat brings the neck in line with the back, and sag is the bend that lays the head of a dead animal on the ground.
-  local width=max(ay,by,R*(.5+.62*hind),R*.62+lr*1.5,ay*.78+(o.fur or 0)*R*.55,o.pack and wide+1.9 or o.saddle and out+1.6 or 0)
-  m.flat,m.sag=atan2(nz,nx)-.15,math.asin(max(0,min(.6,(width-hr*(o.horn=='ram' and 1.3 or 1.1))/math.sqrt(nx*nx+nz*nz))))
+  local width=max(ay,by,R*(.5+.62*hind),R*.62+lr*1.5,ay*.78+(o.fur or 0)*R*.55,o.saddle and out+1.2 or 0)
+  m.flat,m.sag=atan2(nz,nx)-.15,math.asin(max(0,min(.6,(width-hr*(m.cheek or o.horn=='ram' and 1.3 or 1.1))/math.sqrt(nx*nx+nz*nz))))
   -- flank is the height of the root when the body lies on its side.
   m.flank=width-m.z*cos(pi*.48)
   -- The places that the head and the body take in the movements.
   m.nose,m.drop=nose+hr*.3,drop-hr*.2
   m.lie=.2-min(ah-az,bh-bz)
   m.breast,m.croup,m.chin=az-ah+.1,bz-bh+.1,nose-hr*.4
-  -- A rider sits on the middle of the back.
-  m.seat={TRUNK,-.8,0,top+1.8}
+  -- A rider sits on the middle of the back. saddle tells how he follows it.
+  m.seat,m.saddle={TRUNK,-.8,0,top+1.8},get('seat')
   -- room is the way from the chest to the ground, and toe the length of the foot in front of its joint.
   m.room=m.z-m.lie
   m.toe=hoof and .95*hoof/2.5+1.28*lr or 1.86*lr+(get('claws') and 1.4 or 0)
@@ -1859,10 +2159,10 @@ local function moveBeast(s,p)
   if used then clear() end
   -- A walk and a trot rise twice in each stride. A gallop rises once, when no foot touches the ground.
   local wave=TAU*t
-  q.z=leg*gait*(slow*(-.035-.012*cos(2*wave-1))+mid*(-.05-.035*cos(2*wave-2.6))+fast*(-.07+.075*cos(wave-5.4)))
-  local pitch=gait*(slow*.012*sin(2*wave)+mid*.015*sin(2*wave+1)+fast*.135*sin(wave-1.1))
+  q.z=leg*gait*(slow*(-.035-.012*cos(2*wave-1))+mid*(-.05-.035*cos(2*wave-2.6))+fast*(-.07+.075*m.spring*cos(wave-5.4)))
+  local pitch=gait*(slow*.012*sin(2*wave)+mid*.015*sin(2*wave+1)+fast*.135*(.5+.5*m.spring)*sin(wave-1.1))
   -- The back of a runner bends: the hind legs reach under the body while the body flies.
-  q.curl=gait*fast*cos(wave-5.6)
+  q.curl=gait*fast*m.arch*cos(wave-5.6)
   -- The neck balances the front legs.
   local nod=gait*(slow*.085*sin(2*wave+2.6)+mid*.02*sin(2*wave)-fast*.12*sin(wave-1.5))
   if m.hair then nod=nod+gait*(.05*mid+.2*fast) end
@@ -1907,9 +2207,14 @@ local function moveBeast(s,p)
   local P,Y,curl=q.pitch,q.yaw,q.curl
   local cp,sp,cy,sy=cos(P),sin(P),cos(Y),sin(Y)
   local x,y,z=q.x,q.y,m.z+.18*breath+q.z
+  -- The body gives way below a rider who comes into the saddle, and it leans to the side on which he climbs.
+  local rolls=q.roll
+  if (p.load or 0)+abs(p.pull or 0)>0 then z,rolls=z-m.leg4*.1*p.load,rolls+.07*p.pull end
   -- The chest and the croup stay above the ground.
   if fall==0 then z=max(z,m.breast*cp+L*.55*sp,m.croup*cp-L*.6*sp) end
-  joint(TRUNK,ROOT,x,y,z,Y+gait*slow*.03*sin(wave),P,q.roll+gait*slow*.035*sin(wave+.6))
+  -- A heavy animal rolls from side to side, and a little of it stays in a run.
+  local sway=gait*(slow+max(0,m.rolls-1)*.4*(mid+fast))*m.rolls
+  joint(TRUNK,ROOT,x,y,z,Y+sway*.03*sin(wave),P,rolls+sway*.035*sin(wave+.6))
   joint(RUMP,TRUNK,-L*.6+curl*.7,0,-abs(curl)*.35,-.12*round,-curl*.12,0)
   joint(FRONT,TRUNK,L*.55-curl*.3,0,.12*breath,.12*round,curl*.1,0)
   local bend4=P+q.neck+.015*breath
@@ -2007,6 +2312,25 @@ local function moveBeast(s,p)
       local r=sqrt(max(0,m.link*m.link-(tz-fallen)*(tz-fallen)))
       tx,ty,tz=tx-r*cos(g),ty-r*sin(g),fallen
       spot(BRUSH+i,ROOT,tx,ty,tz)
+    end
+  end
+  if m.tack then
+    -- The stirrups hang at the flanks, or they carry the feet of the rider. The reins lie on the neck, or they go to his hands.
+    local r,z=p.ride and p.rider,m.seat[4]
+    local g=r and r.size/m.size or 0
+    local hold=r and r.reins>0 and p.held or 0
+    local a,b=0,0
+    if hold>0 then a,b=Seat.hands(p) end
+    for i=0,1 do
+      local d=1-2*i
+      if r then local f=r.sit spot(STIRRUP+i,TRUNK,f.x*g-.8,d*(f.y+.5)*g,(f.z-1.4)*g+z)
+      else spot(STIRRUP+i,TRUNK,.4+gait*sin(wave+i)*.5,d*(m.R*.98+.9-1.2*fall),z-m.R*1.9) end
+      local x,y,h=L*.7-1.4,d*.9,z-.8
+      if hold>0 then
+        local c=r.reins==2 and d*1.6 or (r.reins==1 and .7 or -.7)+d*.35
+        x,y,h=x+(a*g-.8-x)*hold,y+(c*g-y)*hold,h+(b*g+z-h)*hold
+      end
+      spot(REIN+i,TRUNK,x,y,h)
     end
   end
   if s.o.moves then s.o.moves(s,p,q) end
@@ -4923,7 +5247,7 @@ end}
 end
 
 -- The packs add models. They use the same helpers as the models in this file.
-M.kit={Rig=Rig,ROOT=ROOT,TAU=TAU,keys=keys,curve=curve,legs=legs,paws=paws,beats=beats,bend=bend,reachOut=reachOut,chop=chop,topple=topple,Arms=Arms}
+M.kit={Rig=Rig,ROOT=ROOT,TAU=TAU,keys=keys,curve=curve,legs=legs,paws=paws,beats=beats,bend=bend,reachOut=reachOut,chop=chop,topple=topple,Arms=Arms,SADDLE=SADDLE,GROUND=GROUND,Seat=Seat}
 require('more').each('models',M,M.kit)
 
 -- The code of a pose is long and has many branches. The compiler would work on it for whole frames and gain little,
@@ -4939,14 +5263,14 @@ local function movements(kind,mount)
   local id=kind..'+'..(mount or '')
   local t=lists[id]
   if not t then
-    t={own=0,shared={}}
+    t={own=0,shared={},whole={}}
     lists[id]=t
     for i,plan in ipairs{kind,mount} do
       for _,name in ipairs(M[plan].acts or {}) do
         if not t[name] then t[#t+1]=name t[name]=#t if i==2 then t.shared[name]=2 end
         elseif i==2 then t.shared[name]=(M[kind].shared or {})[name] end
       end
-      if i==1 then t.own=#t end
+      if i==1 then t.own=#t for name in pairs(M[plan].whole or {}) do if t[name] then t.whole[t[name]]=true end end end
     end
     assert(#t<=38,'Too many movements in '..id)
   end
@@ -4966,6 +5290,125 @@ local function mounted(s,m,plan)
     end
   end
   return l[1] and l
+end
+-- Fit the legs of a rider to the body of his mount. Each leg moves outward until no part of the body hides it. The result is the
+-- place of the foot and the way from there to the knee, in pixels of the rider from the seat. tall is the height of the seat.
+do
+local N=Rig.N
+local shapes,tries={},nil
+-- Return the way from a point to the closest surface. It is negative inside the body.
+local function gap(n,x,y,z)
+  local best=9
+  for i=1,n do
+    local q=shapes[i]
+    local a,b,c=x-q[1],y-q[2],z-q[3]
+    local v
+    if q.egg then
+      local e,f,g=(a*q[4]+b*q[5]+c*q[6])/q[13],(a*q[7]+b*q[8]+c*q[9])/q[14],(a*q[10]+b*q[11]+c*q[12])/q[15]
+      local r=sqrt(e*e+f*f+g*g)
+      v=r<.01 and -q[15] or sqrt(a*a+b*b+c*c)*(1-1/r)
+    else
+      local u=max(0,min(1,(a*q[4]+b*q[5]+c*q[6])*q[7]))
+      a,b,c=a-u*q[4],b-u*q[5],c-u*q[6]
+      v=sqrt(a*a+b*b+c*c)-q[8]-u*q[9]
+    end
+    if v<best then best=v end
+  end
+  return best
+end
+-- Collect the shapes of a mount beside the seat, in the axes of the saddle. A strap and a thin horn do not push a leg away.
+local function collect(f,g)
+  local n,k,S=0,g/Rig.k,N+SADDLE*12
+  local function at(m,x,y,z)
+    local a,b,c=m[0]*x+m[1]*y+m[2]*z+m[3]-S[3],m[4]*x+m[5]*y+m[6]*z+m[7]-S[7],m[8]*x+m[9]*y+m[10]*z+m[11]-S[11]
+    local k=1/Rig.k
+    return (S[0]*a+S[4]*b+S[8]*c)*k,(S[1]*a+S[5]*b+S[9]*c)*k,(S[2]*a+S[6]*b+S[10]*c)*k
+  end
+  for i=0,f.limbCount-1 do
+    local q=f.limbs[i]
+    local r1,r2=q.r1*g*Rig.Z[q.n1],q.r2*g*Rig.Z[q.n2]
+    if (q.n1<REIN or q.n1>=STIRRUP+2) and (q.n2<REIN or q.n2>=STIRRUP+2) and max(r1,r2)>1.1 then
+      local x,y,z=at(N+q.n1*12,q.x1,q.y1,q.z1) local a,b,c=at(N+q.n2*12,q.x2,q.y2,q.z2)
+      a,b,c=a-x,b-y,c-z
+      n=n+1 shapes[n]={x,y,z,a,b,c,1/max(.01,a*a+b*b+c*c),r1,r2-r1}
+    end
+  end
+  for i=0,f.eggCount-1 do
+    local q=f.eggs[i]
+    if Rig.Z[q.n]>0 then
+      local m=N+q.n*12
+      local x,y,z=at(m,q.x,q.y,q.z)
+      local t={x,y,z,egg=true}
+      for j=0,2 do
+        local a,b,c=m[j],m[j+4],m[j+8]
+        local l=1/max(.01,sqrt(a*a+b*b+c*c))
+        for i=0,2 do t[4+j*3+i]=(S[i]*a+S[i+4]*b+S[i+8]*c)*l/Rig.k end
+        t[13+j]=(j==0 and q.rx or j==1 and q.ry or q.rz)*g*Rig.Z[q.n]/(l*Rig.k)
+      end
+      n=n+1 shapes[n]=t
+    end
+  end
+  return n
+end
+function Seat.fit(s)
+  local m,mount=s.m,s.mount
+  local key=m.thigh*64+m.w+m.size*4096
+  mount.sits=mount.sits or {}
+  m.sit=mount.sits[key]
+  if m.sit then return end
+  local q=mount.m.seat or mount.m.R and {TRUNK,-.8,0,mount.m.R*1.3}
+  -- A plan without a place for a rider gets the normal seat.
+  if not q then m.sit={x=.2,y=6.3,z=-9,px=1,py=.4,pz=.2,tall=12} return end
+  local compile=jit and jit.status()
+  if compile then jit.off() end
+  local a=require('motion').update({x=0,y=0,fx=1,fy=0,def={}},s,0,8)
+  local p=a.pose
+  p.ride,p.gaze,p.under,p.seat=true,0,0,mount.m.saddle or Seat.easy
+  Rig.view(0,1)
+  local up=N[11]
+  mount:move(p)
+  local g=(mount.m.size or 1)/m.size
+  Rig.seat(q[1],q[2],q[3],q[4],1,m.hip,SADDLE)
+  local S=N+SADDLE*12
+  local tall=(S[11]*sin(pi/6)-S[7]*cos(pi/6))*g
+  local n=collect(mount,g)
+  if compile then jit.on() end
+  -- The best leg is long, close to the body and has a closed knee. The search takes the first one that no part of the body hides.
+  local hy,t,k=2.4*m.w,m.thigh,m.shin
+  local sit={x=.2,y=6.3,z=-9,px=1,py=.4,pz=.2,tall=tall}
+  if not tries then
+    -- Each try has the place of the foot to the side and down in parts of the leg, and the way of the knee to the outside.
+    tries={}
+    for y=0,16 do for z=0,14 do for out=0,6 do
+      tries[#tries+1]={.2+y*.036,.87-z*.032,out*.4,y*.036*1.15+z*.032*1.5+out*.055}
+    end end end
+    table.sort(tries,function(a,b) return a[4]<b[4] end)
+  end
+  local leg=t+k
+  for _,q in ipairs(tries) do
+    local x,y,z,out=sit.x,hy+q[1]*leg,-q[2]*leg,q[3]
+    local d=sqrt(x*x+(y-hy)^2+z*z)
+    if d<leg*.94 and d>leg*.55 then
+      local dx,dy,dz=x/d,(y-hy)/d,z/d
+      local u=(t*t-k*k+d*d)/(2*d)
+      local v=dx+out*dy+sit.pz*dz
+      local px,py,pz=1-v*dx,out-v*dy,sit.pz-v*dz
+      v=sqrt(max(0,t*t-u*u))/sqrt(px*px+py*py+pz*pz)
+      local kx,ky,kz=dx*u+px*v,hy+dy*u+py*v,dz*u+pz*v
+      local free=gap(n,kx,ky,kz)>.8 and gap(n,x+2.8,y+.5,z-.4)>.7 and gap(n,x,y,z)>.8
+      for i=1,3 do
+        if free then
+          local e=.4+i*.15
+          free=gap(n,kx*e,hy+(ky-hy)*e,kz*e)>(i<2 and .1 or .4)
+          e=i*.25
+          free=free and gap(n,kx+(x-kx)*e,ky+(y-ky)*e,kz+(z-kz)*e)>.8
+        end
+      end
+      if free then sit.y,sit.z,sit.py,sit.fits=y,z,out,true break end
+    end
+  end
+  m.sit,mount.sits[key]=sit,sit
+end
 end
 function M.look(kind,o)
   local s=Rig.record(M[kind],o)
@@ -4996,8 +5439,10 @@ function M.look(kind,o)
   -- A pose that stays takes held seconds, for one look or for the whole plan. Only a number in this field is a time.
   s.held,s.joins=tonumber(m.held) or M[kind].held,M[kind].joins
   s.shapes=s.count+(s.mount and s.mount.count or 0)
+  -- The light of a body that burns or shines: red, green, blue and the size. A rider has the light of his mount.
+  s.light=o.light or mount and mount.light
   s.falls=not mount and m.falls or nil       -- The seconds of a long fall. A rider has the normal one.
-  if mount then s.idle=mounted(s,m,M[body]) or nil end
+  if mount then s.idle,s.fine=mounted(s,m,M[body]) or nil,s.fine or s.mount.fine Seat.fit(s) end
   return s
 end
 -- The same figure in another size, such as a champion. Both share the recorded shapes, so this costs no time.
@@ -5065,17 +5510,23 @@ function M.trace(s,angle,p,out,n)
   Rig.view(angle,2*s.size)
   local act,wind,hit,follow,trail=p.act,p.wind,p.hit,p.follow,p.trail
   local shared=act and s.acts.shared[act]
+  local k=(s.m.size or 1)*(s.grown or 1)
+  Seat.path(p,angle,k)
+  p.seat,p.rider,p.held=mount.m.saddle or Seat.easy,s.m,Seat.held(s,p,act,shared)
+  local ground=Seat.ground
+  for i=0,11 do ground[i]=Rig.N[i] end
   if not shared then p.act,p.wind,p.hit,p.follow=nil,0,0,0 end
   mount:move(p)
   stray(s.body,p)
+  for i=0,11 do Rig.N[GROUND*12+i]=ground[i] end
   -- An arm at rest leaves no streak.
   if shared==2 then p.act,p.wind,p.hit,p.follow,p.trail=nil,0,0,0,0 else p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
   n=Rig.trace(mount,out,n)
   -- The rider sits on the back of the mount and follows half of its pitch.
   local q=mount.m.seat
-  local k=2*(s.m.size or 1)*(s.grown or 1)
-  if q then Rig.seat(q[1],q[2],q[3],q[4],k,s.m.hip)
-  else Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,k,s.m.hip) end
+  if q then Rig.seat(q[1],q[2],q[3],q[4],2*k,s.m.hip,SADDLE)
+  else Rig.seat(TRUNK,-.8,0,mount.m.R*1.3,2*k,s.m.hip,SADDLE) end
+  Seat.turn(p)
   s:move(p)
   p.act,p.wind,p.hit,p.follow,p.trail=act,wind,hit,follow,trail
   return trace(s,out,n)

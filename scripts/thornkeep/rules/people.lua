@@ -9,7 +9,7 @@ return function(kit)
   local human,N=models.human,rig.N
   local CHEST,HEAD,FOOT,HAND,TOOL,TRAIL=3,4,10,16,18,110
   -- The time of each movement and the moment of its blow.
-  local times={flinch={.3},roar={1.1},heavy={1.3,.8},sweep={1.2,.7},stomp={1.1,.6},throw={1.1,.6},raise={1.4,.4},leap={1.5,.9},cast={1.4,.9},breath={1.6,.6},charge={1},kneel={1.7},sit={2},drink={1.1},cheer={1.8},whistle={1.2},look={2.6},shift={3.2},scratch={2.2},fold={4.4},wing={1.2,.55},takeoff={1},land={1},dive={1.1,.6},shake={1.3}}
+  local times={flinch={.3},roar={1.1},heavy={1.3,.8},sweep={1.2,.7},stomp={1.1,.6},throw={1.1,.6},raise={1.4,.4},leap={1.5,.9},cast={1.4,.9},breath={1.6,.6},charge={1},kneel={1.7},sit={2},drink={1.1},cheer={1.8},whistle={1.2},look={2.6},shift={3.2},scratch={2.2},fold={4.4},mount={.45},dismount={.35},thrown={.9},wing={1.2,.55},takeoff={1},land={1},dive={1.1,.6},shake={1.3}}
   local function gear(t,mount)
     local g={} for slot,id in pairs(t) do g[slot]=G.item(id,1) end
     return models.look('human',hero.options({style={skin=1,cut=2,hair=3,shirt=2},gear=g},mount))
@@ -26,12 +26,12 @@ return function(kit)
   local people={} for _,name in ipairs{'orc','skeleton','ogre','daemon','farmer'} do people[#people+1]={name,G.look(name)} end
   for i,t in ipairs(sets) do people[#people+1]={'hero '..i,gear(t)} people[#people+1]={'rider '..i,gear(t,1)} end
   people[#people+1]={'warden',G.look('warden')}
-  -- A point of a node in pixels of the model, measured from the ground or from the seat.
-  local function at(n,x,y,z)
-    n,y,z=n*12,y or 0,z or 0
-    local a,b,c=N[n]*x+N[n+1]*y+N[n+2]*z+N[n+3]-N[3],N[n+4]*x+N[n+5]*y+N[n+6]*z+N[n+7]-N[7],N[n+8]*x+N[n+9]*y+N[n+10]*z+N[n+11]-N[11]
-    local k=N[0]*N[0]+N[4]*N[4]+N[8]*N[8]
-    return (N[0]*a+N[4]*b+N[8]*c)/k,(N[1]*a+N[5]*b+N[9]*c)/k,(N[2]*a+N[6]*b+N[10]*c)/k
+  -- A point of a node in pixels of the model, measured from the ground or from the seat. q can name another node for the axes.
+  local function at(n,x,y,z,q)
+    n,y,z,q=n*12,y or 0,z or 0,N+(q or 0)*12
+    local a,b,c=N[n]*x+N[n+1]*y+N[n+2]*z+N[n+3]-q[3],N[n+4]*x+N[n+5]*y+N[n+6]*z+N[n+7]-q[7],N[n+8]*x+N[n+9]*y+N[n+10]*z+N[n+11]-q[11]
+    local k=q[0]*q[0]+q[4]*q[4]+q[8]*q[8]
+    return (q[0]*a+q[4]*b+q[8]*c)/k,(q[1]*a+q[5]*b+q[9]*c)/k,(q[2]*a+q[6]*b+q[10]*c)/k
   end
   local function gap(n,x,m,y) local a,b,c=at(n,x) local d,e,f=at(m,y) return math.sqrt((a-d)^2+(b-e)^2+(c-f)^2) end
   -- Draw a pose. Tell whether it stays inside the limits of a picture.
@@ -47,7 +47,7 @@ return function(kit)
   local marks={{CHEST,0},{HEAD,5},{HAND,0},{HAND+1,0},{FOOT,0},{FOOT+1,0},{TOOL,12}}
   local function outline(look) local l={} for i,q in ipairs(marks) do if q[1]~=TOOL or look.o.weapon then l[i]={at(q[1],q[2])} end end return l end
   local function way(a,b) local d=0 for i=1,#a do d=math.max(d,math.sqrt((a[i][1]-b[i][1])^2+(a[i][2]-b[i][2])^2+(a[i][3]-b[i][3])^2)) end return d end
-  check('the movements of a person',#human.acts>=16 and #human.acts<=20)
+  check('the movements of a person',#human.acts>=16 and #human.acts<=23)
   for _,q in ipairs(people) do
     local name,look=q[1],q[2]
     -- A person with wings has 5 movements of the wings in place of 5 others.
@@ -58,6 +58,12 @@ return function(kit)
       local pose=rest()
       local _,n=draw(look,pose,.7)
       local base,first=outline(look),{}
+      -- A rider has his feet in the stirrups, which follow the full turn of the back. On the way into the saddle and over its side, the
+      -- feet leave their places.
+      local function stirrup(f) return at(FOOT+f,0,0,0,models.kit.SADDLE) end
+      local moves=act=='mount' or act=='dismount' or act=='thrown'
+      local seat={{0,0,0},{0,0,0}}
+      if look.mount then seat={{stirrup(0)},{stirrup(1)}} end
       for i=0,n-1 do local p=shapes[i] first[i]={p.ax,p.ay,p.az,p.bx,p.by,p.bz} end
       pose.act,pose.u,pose.k=act,.4,0
       local _,m=draw(look,pose,.7)
@@ -77,16 +83,16 @@ return function(kit)
         local now=outline(look)
         most=math.max(most,way(now,base))
         for f=5,6 do
-          if look.mount then slide=math.max(slide,math.abs(now[f][1]-base[f][1])+math.abs(now[f][2]-base[f][2])+math.abs(now[f][3]-base[f][3])) end
+          if look.mount then local x,y,z=stirrup(f-5) local q=seat[f-4] slide=math.max(slide,math.abs(x-q[1])+math.abs(y-q[2])+math.abs(z-q[3])) end
           low=math.min(low,now[f][3])
           if last and not look.mount and math.max(now[f][3],last[f][3])<2.2 then slide=math.max(slide,math.sqrt((now[f][1]-last[f][1])^2+(now[f][2]-last[f][2])^2)) end
         end
         last=now
       end
       -- The rider sits still when only the mount moves.
-      check(what..' shows',most>(act=='shift' and 1 or act=='look' and 2 or 3.5) or look.acts.shared[act]==2,most)
+      check(what..' shows',most>(act=='shift' and 1 or (act=='look' or act=='dismount') and 2 or 3.5) or look.acts.shared[act]==2,most)
       check(what..' stays inside the limits',fit)
-      check('the feet in '..what,look.mount and slide<.3 or not look.mount and low>1.6 and slide<1.3,low..' '..slide)
+      if act~='thrown' and not (moves and look.mount) then check('the feet in '..what,look.mount and slide<.3 or not look.mount and low>1.6 and slide<1.3,low..' '..slide) end
       e.pose=0 local a=motion.update(e,look,t[1]+.2) check('the end of '..what,not a.pose.act and a.pose.k==0)
     end
   end

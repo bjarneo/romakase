@@ -377,13 +377,24 @@ function G.mountUp(m)
   G.focusT=0
   G.tell('ride',h,p)
 end
+-- The free place beside the pair for the feet of the hero. The side that is closer to the player comes first, so the steed does not hide him.
+local function beside(x,y,fx,fy)
+  local s=fx-fy>0 and 1 or -1
+  for k=1,6 do
+    local a,b
+    if k==1 then a,b=-fy*s,fx*s elseif k==2 then a,b=fy*s,-fx*s elseif k==3 then a,b=-fx,-fy elseif k==4 then a,b=fx,fy elseif k==5 then a,b=.707,.707 else a,b=-.707,-.707 end
+    local u,v=x+a*.8,y+b*.8
+    if World.way(x,y,u,v,.26) and not (indoors(u,v) and not indoors(x,y)) then return u,v end
+  end
+  return x,y
+end
 -- The end of a ride. The steed stands where the pair stood, and the hero stands beside it.
 local function down(why)
   local h=G.hero
   local p,x,y,fx,fy=h.mountPet,h.x,h.y,h.fx,h.fy
   h.mount,h.mountPet,h.seat,h.dash,h.run,h.vx,h.vy,h.pace=nil,nil,nil,nil,nil,nil,nil,nil
   -- What holds the feet of the steed does not hold the rider.
-  h.hop,h.root=nil,0
+  h.hop,h.root,h.goal=nil,0,nil
   if h.poseId=='dismount' or h.poseId=='mount' then h.pose=0 end
   local m
   -- A steed does not stand on a deck or in the water. It goes home.
@@ -395,15 +406,7 @@ local function down(why)
     -- The hero stands in the doorway. The steed waits at its last place outside.
     if m and h.openX then m.x,m.y=h.openX,h.openY m.z=World.z(m.x,m.y) end
   elseif why~='death' and why~='boat' then
-    -- The side that is closer to the player comes first, so the steed does not hide the hero.
-    local s=fx-fy>0 and 1 or -1
-    for k=1,6 do
-      local a,b
-      if k==1 then a,b=-fy*s,fx*s elseif k==2 then a,b=fy*s,-fx*s elseif k==3 then a,b=-fx,-fy elseif k==4 then a,b=fx,fy elseif k==5 then a,b=.707,.707 else a,b=-.707,-.707 end
-      local u,v=x+a*.8,y+b*.8
-      if World.way(x,y,u,v,.26) and not (indoors(u,v) and not indoors(x,y)) then h.x,h.y=u,v break end
-    end
-    h.z=World.z(h.x,h.y)
+    h.x,h.y=beside(x,y,fx,fy) h.z=World.z(h.x,h.y)
   end
   h.openX,h.openY=nil,nil
   if why~='death' then G.sound('mount') end
@@ -419,6 +422,10 @@ function G.getOff(why)
   if h.seat and h.seat.down then return true end
   h.seat={t=0,time=.35,down=true,why=why}
   h.gather,h.swingT,h.casting,h.want=nil,nil,nil,nil
+  -- The movement goes to the side on which the hero lands: the tiles forward and to the left.
+  local x,y=beside(h.x,h.y,h.fx,h.fy)
+  x,y=x-h.x,y-h.y
+  h.goal={x*h.fx+y*h.fy,x*h.fy-y*h.fx}
   G.act(h,'dismount',.35)
   return true
 end
@@ -610,6 +617,8 @@ function G.throwRider(dx,dy,always)
   h.openX,h.openY=nil,nil
   h.rollX,h.rollT,h.gather,h.swingT,h.casting,h.want,h.fishing=nil,nil,nil,nil,nil,nil,nil
   h.fling,h.cool={x=dx,y=dy,t=0},max(h.cool,.55)
+  -- He falls backward, so he looks at the place from which the blow came.
+  h.fx,h.fy=-dx,-dy
   if G.knows('thrown') then G.act(h,'thrown',.9,nil,{move=true}) else G.act(h,'flinch',.45) end
   G.burst(x,y,h.z+6,12,200,180,150,2,{up=30}) G.shake=min(1,G.shake+.35) G.sound('mount')
   if not always then G.say('You fall from the saddle!','ff6a7a') end

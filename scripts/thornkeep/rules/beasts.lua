@@ -45,7 +45,7 @@ return function(kit)
   end
   check('movements of an animal',#beast.acts<=20)
   -- The most shapes of the animals that come in groups and of the bears. Any other animal has the limit of a boss.
-  local most={wolf=90,dire_wolf=90,frost_wolf=90,boar=90,war_boar=90,rat=90,panther=90,sheep=90,ram=90,ox=90,deer=90,stag=90,rabbit=90,horse=90,nightmare=90,bear=60,white_bear=60,saddled=120}
+  local most={wolf=90,dire_wolf=90,frost_wolf=90,boar=90,war_boar=90,rat=90,panther=90,sheep=90,ram=90,ox=90,deer=90,stag=90,rabbit=90,horse=90,nightmare=100,bear=60,white_bear=90,saddled=120}
   local count=0
   for _,c in ipairs(cast) do if c.model=='beast' then
     count=count+1

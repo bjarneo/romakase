@@ -354,7 +354,7 @@ local function buildScene()
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
         if m.bind then bound(m) end
         local light=G.lampOf(m)
-        if light then light=kindle(m,light) if light then lamp(m.x,m.y,m.z+(m.def.light and 10 or 12)+(m.air or 0),light) end end
+        if light then light=kindle(m,light) if light then lamp(m.x,m.y,m.z+((m.def.light or m.look.light) and 10 or 12)+(m.air or 0),light) end end
       end
     elseif (m.def.size or 2)>4 and (m.moving or 0)>0 then G.tread(m,true) end
   end

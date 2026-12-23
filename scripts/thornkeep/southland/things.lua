@@ -261,11 +261,12 @@ return function(k)
     for i=1,10 do local a=i*2.4 limb(s,cos(a)*9,sin(a)*9,0,cos(a)*11,sin(a)*11,3+i%3*1.5,.6,.2,0x7f9c4a) end
   end) end
   -- Signs and tools of the towns ---------------------------------------------------------------------
-  for name,fn in pairs{
+  local signs={
     tailor=function(s) limb(s,-3.4,1.8,21,3,1.8,28.6,.8,.5,0xe4e9f4) limb(s,3.4,1.8,21,-3,1.8,28.6,.8,.5,0xe4e9f4) ball(s,-3.8,1.8,20.8,1.5,0xe0584a) ball(s,3.8,1.8,20.8,1.5,0xe0584a) end,
     herbs=function(s) limb(s,0,1.8,20,0,1.8,27,.8,.6,0x8fd05a) for i=-1,1 do limb(s,0,1.8,22+abs(i),i*4,1.8,26.4+(i==0 and 3 or 0),1,1.6,i==0 and 0xb6ec7a or 0x7fc24c) end end,
-    cook=function(s) egg(s,0,1.8,23,4.4,1.2,3.4,0xc8ccd8) limb(s,-4.6,1.8,25,4.6,1.8,25,.9,.9,0xeef0f6) for i=-1,1 do limb(s,i*2.2,1.8,27,i*2.2+.8,1.8,30,.6,.3,0xffffff) end end} do
-    if not k.have('sign_'..name) then k.sign(name,fn) end
+    cook=function(s) egg(s,0,1.8,23,4.4,1.2,3.4,0xc8ccd8) limb(s,-4.6,1.8,25,4.6,1.8,25,.9,.9,0xeef0f6) for i=-1,1 do limb(s,i*2.2,1.8,27,i*2.2+.8,1.8,30,.6,.3,0xffffff) end end}
+  for _,name in ipairs{'tailor','herbs','cook'} do
+    if not k.have('sign_'..name) then k.sign(name,signs[name]) end
   end
   thing('loom',40,48,function(s)
     for d=-1,1,2 do limb(s,-2,d*9,0,-2,d*9,30,1.3,1.2,wood) limb(s,-2,d*9,2,6,d*9,1,1.1,1,wood) end

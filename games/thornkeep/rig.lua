@@ -75,9 +75,19 @@ function R.wall(way,high,turn)
 end
 function R.bounds() return x0,y0,x1,y1 end
 -- Move the root to a seat on another figure, and change the size. The rider keeps half of a small pitch and a third of a steep one.
-function R.seat(n,x,y,z,k,hip)
+-- The node back gets the place of the seat and its full turn.
+function R.seat(n,x,y,z,k,hip,back)
   local m=N+n*12
   local a,b,c=m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7],m[8]*x+m[9]*y+m[10]*z+m[11]
+  if back then
+    local q=N+back*12
+    for j=0,2 do
+      local u,v,w=m[j],m[j+4],m[j+8]
+      local s=k/max(1e-6,sqrt(u*u+v*v+w*w))
+      q[j],q[j+4],q[j+8]=u*s,v*s,w*s
+    end
+    q[3],q[7],q[11]=a,b,c
+  end
   local t=.15+.35*(N[2]*m[2]+N[6]*m[6]+N[10]*m[10])/(R.k*R.k)
   for j=0,2 do
     local u,v,w=N[j]+(m[j]-N[j])*t,N[j+4]+(m[j+4]-N[j+4])*t,N[j+8]+(m[j+8]-N[j+8])*t

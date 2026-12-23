@@ -295,6 +295,21 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `motion.lua` turns the state of a creature into a pose.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
 
+A mount is an animal of the plan `beast` in the list `mounts` of `cast.lua`. The content pack `more/mounts.lua` holds the wolf, the boar, the nightmare, the white bear, the great wolf, the great stag and the unicorn.
+
+- `saddle` is the colour of the leather. It adds the saddle, the girth, the stirrups and the reins with 12 shapes. `cloth` and `trim` are the colours of the blanket and of its edge.
+- `iron` adds iron plates in this colour, and `fire` holds the three colours of the flames of a nightmare.
+- `barding` is an armour from `plates.lua`. The coat leaves out the shapes that the plates cover.
+- The game finds the place of the legs on each back. A new mount needs no numbers for its rider.
+
+A rider knows the movements `mount` and `dismount`, and a person on foot knows `thrown`. Give them 0.45, 0.35 and 0.9 seconds.
+`goal={forward,left}` of the rider names the place on the ground where `dismount` ends, in tiles. Without it, the rider gets off on the side that the player sees.
+To see a hero on a mount without the game, run the sheet tool:
+
+```sh
+luajit scripts/make-figure-sheet.lua out/rider.png hero:robe+staff+mount.unicorn angles,gallop,mount@/.45
+```
+
 The content pack `more/sea.lua` holds the monsters that rise from the water: `kraken_arm`, `sea_horror`, `black_head`, `kraken_head` and `water_horse_head`.
 Each arm of the kraken is a creature of its own. A row of `data.lua` uses such a body with its name in `look` and with `swim=true`.
 `G.sea` moves these bodies. A body can hide, rise, warn, strike, hold and sink, and each of these functions has a comment in the pack.

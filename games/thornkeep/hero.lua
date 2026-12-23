@@ -198,7 +198,8 @@ function H.barded(q,it)
   return list[key]
 end
 -- Give a look the light of its weapon or of its burning cloth. The row of a weapon can have a light of its own.
-local function lit(look,it) look.light=it and X.items[it.id].light or look.m.flame and lights.flame or look.m.mist and lights.mist or look.o.embers and lights.ember or nil return look end
+-- A look without one keeps the light of the mount.
+local function lit(look,it) look.light=it and X.items[it.id].light or look.m.flame and lights.flame or look.m.mist and lights.mist or look.o.embers and lights.ember or look.light return look end
 -- Keep one look on foot and one for each mount, and the same looks with venom on the blade. A change of gear or of the realm clears them.
 local looks={}
 local function key(h,mount) return (mount or 0)+((h.venom or 0)>0 and .5 or 0) end

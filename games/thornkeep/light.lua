@@ -55,7 +55,7 @@ function L.game(G,kit)
   function G.lampOf(m)
     if m.shine~=nil then return m.shine end
     local c=m.def
-    return c.light or c.fire and (c.size or 2)>3 and fireglow or nil
+    return c.light or m.look and m.look.light or c.fire and (c.size or 2)>3 and fireglow or nil
   end
   local hot={fire=true,holy=true,storm=true}
   local function burning(l,x,y)

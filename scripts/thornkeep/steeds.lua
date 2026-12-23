@@ -65,8 +65,6 @@ end
 -- The limits for the speed -------------------------------------------------------------------
 function T.limits(kit)
   local cast=require 'cast'
-  -- A present figure stands in while the pack mounts is absent. Its limit is the one of a rider in that pack.
-  if cast.orc_rider.o.mount==cast.mounts.boar then kit.limits.orc_rider=180 end
   -- The fire behind a nightmare that gallops, in the densest place of the map.
   local pack,flame,flames=require 'more.steeds',{255,112,36,34,fire=true},nil
   kit.dense[#kit.dense+1]=function(scene,x,y)
@@ -251,6 +249,23 @@ function T.test(kit)
   start() p=G.win 'horse'
   local b for _,q in ipairs(P.buildings) do if q.kind~='stable' then b=q break end end
   h.x,h.y=G.place((b.x0+b.x1)/2,(b.y0+b.y1)/2) if World.build[World.at(h.x,h.y)]>0 then G.ride() check('no steed in a house',not body(p) and told 'waits outside') end
+  -- The movement out of the saddle goes to the side on which the hero then stands, also when something closes the side of the player.
+  do
+    local knows,way=G.knows,World.way
+    G.knows=function() return true end
+    for k=0,15 do
+      start() ride 'horse' wait(.3)
+      local a=k*math.pi/8+.1
+      local x,y,fx,fy=h.x,h.y,math.cos(a),math.sin(a)
+      local side=fx>fy and 1 or -1
+      h.fx,h.fy=fx,fy
+      World.way=function(x0,y0,u,v,r,boat) return not (k%2==0 and math.abs(u-x+fy*side*.8)+math.abs(v-y-fx*side*.8)<.01) and way(x0,y0,u,v,r,boat) end
+      G.getOff() local q=h.goal wait(.5) World.way=way
+      local f,l=(h.x-x)*fx+(h.y-y)*fy,(h.x-x)*fy-(h.y-y)*fx
+      check('the side of the way down '..k,not h.mount and not h.goal and q and math.abs(q[1]-f)<.3 and math.abs(q[2]-l)<.3 and (math.abs(l)<.1 or (k%2==0)==(l*side>0)),l)
+    end
+    G.knows=knows onFoot()
+  end
   start() p=G.win 'horse' h.boat=true G.ride() check('no steed on the water',not body(p) and told 'walks on the water') h.boat=nil
   h.ship={} G.callSteed(p) check('no steed on a ship',not body(p)) h.ship=nil
   -- Another steed comes when the chosen one rests.

@@ -821,7 +821,7 @@ for _,name in ipairs{'dusk','bale','rime','firstfire'} do forms.barding[name].sh
 function P.bard(rec,o)
   s=rec
   local m=s.m
-  local TRUNK,RUMP,FRONT,NECK,SKULL,HAUNCH=1,2,3,4,5,8
+  local TRUNK,RUMP,FRONT,NECK,SKULL,HAUNCH,REIN,STIRRUP=1,2,3,4,5,8,146,148
   local L,R=m.L,m.R
   local row=forms.barding[o.barding] or forms.barding.steel
   colours(row,o.bardc,o.bardf)
@@ -868,18 +868,24 @@ function P.bard(rec,o)
   pair(function(y) orb(-.2,y*(wide+.2),-R*.22,L*.4,.85,R*.58) orb(-.2,y*(wide+.3),-R*.66,L*.38,.9,.45,f) end)
   -- A saddle for war, with a high rise behind the rider.
   orb(-.6,0,top-.1,2.9,R*.6,1.25,hide) orb(-3.5,0,top+.9,.75,R*.62,2) orb(2,0,top+.6,.7,R*.42,1.7) gem(2.2,0,top+2,.62,f)
-  pair(function(y) bar(.4,y*(wide+1),1.8,.4,y*(wide+1.3),-R*.56,.36,.34,ink) bar(-.4,y*(wide+1.3),-R*.62,1.2,y*(wide+1.3),-R*.62,.42,.42,steel) end)
+  -- With the field tack, the stirrups hang on nodes that follow the feet of a rider, and the reins go to his hands.
+  m.tack=true
+  for i=0,1 do bond(s,TRUNK,.3,(1-2*i)*(wide+1),top*.4,STIRRUP+i,0,0,0,.34,.66,ink) end
   -- Plates over the neck, with a ridge.
   on(NECK)
   for j=0,3 do local v=.08+j*.25 orb(nx*v-.4,0,nz*v+nr*.34,nr*(1.3-.05*j),nr*(1.24-.05*j),nr*(1.12-.05*j),j%2==0 and c or mix(c,ink,.22)) end
-  -- The head: a plate with a spike, plates on the cheeks, and a plume.
+  -- The head: a plate with a spike, plates on the cheeks, and a plume. A beast with a horn on its forehead has no spike.
   on(SKULL)
   bar(hr*.3,0,hr*.46,nose-hr*.12,0,drop+hr*.42,hr*.62,hr*.36) bar(hr*.5,0,hr*1.06,nose-hr*.1,0,drop+hr*.78,.4,.32,f)
-  bar(hr*.7,0,hr*.8,hr*1.5,0,hr*2.1,hr*.2,.1,shine,glow)
+  if not m.horned then bar(hr*.7,0,hr*.8,hr*1.5,0,hr*2.1,hr*.2,.1,shine,glow) end
   pair(function(y) orb(hr*.12,y*hr*.6,-hr*.2,hr*.6,hr*.34,hr*.56) end)
-  bar(-hr*.1,0,hr*1,-hr*.7,0,hr*2.1,.6,.95,cloth) bar(-hr*.7,0,hr*2.1,-hr*1.8,0,hr*1.5,.95,.3,mix(cloth,0xffffff,.2))
-  -- The reins.
-  pair(function(y) bond(s,TRUNK,2,y*.9,top+1.3,SKULL,nose*.8,y*hr*.5,drop,.36,.32,0x2c1a18) end)
+  bar(0,0,hr*1,-hr*.4,0,hr*2,.6,.95,cloth) bar(-hr*.4,0,hr*2,-hr*1.35,0,hr*1.6,.95,.3,mix(cloth,0xffffff,.2))
+  -- The reins go around the plates of the neck.
+  for i=0,1 do
+    local y=1-2*i
+    bond(s,SKULL,nose*.8,y*hr*.5,drop,NECK,nx*.34,y*nr*1.36,nz*.34+nr*.3,.34,.32,0x2c1a18)
+    bond(s,NECK,nx*.34,y*nr*1.36,nz*.34+nr*.3,REIN+i,0,0,0,.32,.34,0x2c1a18)
+  end
 end
 
 -- Movement -----------------------------------------------------------------------------
