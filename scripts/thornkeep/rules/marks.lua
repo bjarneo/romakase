@@ -613,13 +613,17 @@ return function(kit)
     local foe
     if m.side=='prey' and (c.size or 2)<3 then m.pet,m.fighter,m.side,m.angry={},true,'ally',nil foe=calm('orc',FX+2,FY) foe.max,foe.hp=1e6,1e6 end
     local least=foe and 1 or 3
-    local n,first,last,sound=0,0,nil,true
+    local n,first,last,sound,go=0,0,nil,true,true
     for i=1,30*160 do
+      -- The hero walks and stops by chance. In a fixed rhythm, a slow cow can arrive at a wrong moment each time and use no deed.
+      if math.random()<1/90 then go=not go end
       h.hp,h.poison=h.max,nil
       local t=i/30
       local dx,dy=math.cos(t*.7),math.sin(t*.7)
-      G.update(1/30,t%6<3 and (dx-dy)*16 or 0,t%6<3 and (dx+dy)*8 or 0)
+      G.update(1/30,go and (dx-dy)*16 or 0,go and (dx+dy)*8 or 0)
       if (h.x-FX)^2+(h.y-FY)^2>64 then h.x,h.y=FX,FY end
+      -- A creature of the dark runs from the daylight and can lose the hero. Then it comes back to the field.
+      if not foe and not m.target and G.dist(m,h)>14 then m.x,m.y,m.target=FX+4,FY,h end
       if m.deed and m.deed~=last then last,n=m.deed,n+1 end
       if #G.mobs>4 then table.remove(G.mobs) end
       sound=sound and m.x==m.x and World.free(m.x,m.y) and #G.zones<40

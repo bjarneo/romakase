@@ -1055,8 +1055,8 @@ local function moveHuman(s,p)
   local low,fall,ride,fly=p.low,p.fall,p.ride,p.fly or o.wings and (p.air or 0)>.5
   local tuck=not ride and p.roll>0 and p.roll<1 and min(1,7*p.roll,5*(1-p.roll)) or 0
   local thrown=p.act=='thrown' and p.k>0 and not ride
-  if ride then Seat.lies=fall>0 and Seat.slide(m,fall) or 0
-  elseif fall>0 then joint(ROOT,ROOT,15*fall,0,3.6*fall,0,-pi/2*fall,0) end
+  if ride and not m.hang then Seat.lies=fall>0 and Seat.slide(m,fall) or 0
+  elseif fall>0 and not m.hang then joint(ROOT,ROOT,15*fall,0,3.6*fall,0,-pi/2*fall,0) end
   -- A roll turns the body around the centre of the ball that it makes.
   if thrown then tuck=Seat.tumble(p.u)
   elseif tuck>0 then joint(ROOT,ROOT,5*tuck,0,11.5-2*tuck,0,TAU*p.roll,0) spot(ROOT,ROOT,-6*tuck,0,-11.5) end
@@ -1073,7 +1073,7 @@ local function moveHuman(s,p)
   local sway=(1-run)*.55*cycle*gait
   local tilt=-(.05-.02*run)*cycle*gait
   local level=0
-  if ride then
+  if ride and not m.hang then
     local a,b,c,d,e=Seat.body(p,min(1,max(act,own)))
     Seat.rest(m)
     if fall>0 then local k=1-Seat.ease(fall*2) a,b,c,d,e=a*k,b*k,c*k,d*k,e*k end
@@ -1128,11 +1128,13 @@ local function moveHuman(s,p)
       foot=foot+pitch*stand
     end
     local kx,kz=0,0
-    if ride then Seat.leg(m,p,i,d,hx,hy,hip)
+    -- The knees of a person below a mount are at its flanks, and the hands hold its hair beside the head.
+    if m.hang then local k=1-fall x,y,z,foot=x+(8.4-x)*k,y+(d*7.6-y)*k,z+(base-2.4-z)*k,-.12 end
+    if ride and not m.hang then Seat.leg(m,p,i,d,hx,hy,hip)
     else
       kx,kz,x,z=bend(hx,hip,x,z,m.thigh,m.shin,1)
       spot(THIGH+i,ROOT,hx,hy,hip)
-      joint(SHIN+i,ROOT,kx,hy+(y-hy)*.6+d*.15,kz,0,atan2(kx-x,kz-z),0)
+      joint(SHIN+i,ROOT,kx,hy+(y-hy)*.6+d*(m.hang and 1.4 or .15),kz,0,atan2(kx-x,kz-z),0)
       joint(FOOT+i,ROOT,x,y,z,d*.12,foot,0)
     end
     if i==0 then kl,fl,ul,vl=kx,x,z,kz else kr,fr,ur,vr=kx,x,z,kz end
@@ -1156,6 +1158,7 @@ local function moveHuman(s,p)
   if m.both then lx,ly,lz=rx-1,l.y,rz-2
   elseif m.guard then lx,ly,lz=l.x-.9*swing,l.y,l.z+.4*abs(swing)+.15*breath
   elseif m.ranged then lx,ly,lz=l.x-1.6*swing,l.y,l.z+.8*run*gait end
+  if m.hang then lx,ly,lz,rx,ry,rz=7.4,6,1,7.4,-6,1 end
   if act>0 then
     if m.ranged then
       lx,ly,lz=rest*lx+9*(wind+hit)+8*follow,rest*ly+wind+hit+2*follow,rest*lz-3*follow
@@ -1215,7 +1218,7 @@ local function moveHuman(s,p)
     if not m.armed then rx,ry,rz=rx+(4.5-rx)*tuck,ry+(-3-ry)*tuck,rz+(-7-rz)*tuck end
   end
   if thrown and m.armed then rx,ry,rz,dx,dy,dz=Seat.away(p.u,rx,ry,rz,dx,dy,dz) end
-  if fall>0 and ride then lx,ly,lz,rx,ry,rz,dx,dy,dz=Seat.spill(fall,lx,ly,lz,rx,ry,rz,dx,dy,dz)
+  if fall>0 and ride and not m.hang then lx,ly,lz,rx,ry,rz,dx,dy,dz=Seat.spill(fall,lx,ly,lz,rx,ry,rz,dx,dy,dz)
   elseif fall>0 then
     lx,ly,lz=lx*(1-fall)-1.2*fall,ly+(9.5-ly)*fall,lz+(-6-lz)*fall
     rx,ry,rz=rx*(1-fall)-1.2*fall,ry+(-9-ry)*fall,rz+(-7.5-rz)*fall
@@ -1414,6 +1417,9 @@ end
 --                         and the reins.
 --   more moves            Two functions for parts of its own. more(s,m) adds their shapes, and moves(s,p,q) places their nodes for a pose.
 --                         The numbers from 28 to 143 are free. q holds the controls of the body, see below, and moves only reads them.
+--   acts                  Movements of its own by their name, each one a function as below. M.beast.tools holds the controls and the
+--                         helpers for them. A plan that uses this body names them in its list acts.
+--   hang                  For a mount only: its person hangs below the belly and holds on. Its plan places the seat there.
 local function known(list,name,what) return assert(list[name],'No '..what..' has the name '..tostring(name)) end
 local normal={1,1,1}
 local function buildBeast(s,o)
@@ -1431,6 +1437,8 @@ local function buildBeast(s,o)
   m.jump,m.idle,m.rump,m.hump,m.hoof=get('hop'),get('idle'),rump,hump,hoof
   m.strike,m.heavy,m.haunches=get('strike'),get('heavy'),get('haunches')
   known(blows,m.strike,'normal blow') known(heavy,m.heavy,'big blow')
+  m.acts=o.acts
+  if jit and o.acts then for _,f in pairs(o.acts) do jit.off(f) end end
   m.z=H+R*.5
   m.foot=hoof or max(1.1,lr*.88)
   -- The lower joint is the wrist of a front leg and the heel of a hind leg. A hind leg is longer, so it stands with a bend.
@@ -2170,7 +2178,7 @@ local function moveBeast(s,p)
   if m.hair then nod=nod+gait*(.05*mid+.2*fast) end
   q.pitch,q.neck,q.face=pitch,nod,.3*nod+.4*pitch
   local w,h,f,k=p.wind,p.hit,p.follow,p.k
-  local act=p.act and acts[p.act]
+  local act=p.act and (m.acts and m.acts[p.act] or acts[p.act])
   used=act~=nil or w+h+f>0 or p.turn~=0 or fall>0
   if act then
     act(m,k,p.u,w,h,f,p.hop or 0,gait)
@@ -2338,7 +2346,9 @@ local function moveBeast(s,p)
   if s.o.moves then s.o.moves(s,p,q) end
 end
 -- nodes tells the options more and moves where a part of the body is. A leg adds its number from 0 to 3.
-M.beast={build=buildBeast,move=moveBeast,acts=names,nodes={trunk=TRUNK,rump=RUMP,front=FRONT,neck=NECK,skull=SKULL,jaw=JAW,upper=UPPER,lower=LOWER,paw=PAW,tail=BRUSH}}
+-- tools is for the option acts: the controls q, the lists of the four legs, and the helpers and the movements above.
+M.beast={build=buildBeast,move=moveBeast,acts=names,nodes={trunk=TRUNK,rump=RUMP,front=FRONT,neck=NECK,skull=SKULL,jaw=JAW,upper=UPPER,lower=LOWER,paw=PAW,tail=BRUSH},
+  tools={q=q,ahead=ahead,wide=wide,high=high,fold=fold,ease=ease,swell=swell,tip=tip,lift=lift,step=step,parts=parts,scrape=scrape,pant=pant,rest=rest,acts=acts,blows=blows,heavy=heavy}}
 end
 
 -- Creatures without a common skeleton ------------------------------------------------
@@ -5395,11 +5405,11 @@ local function movements(kind,mount)
     t={own=0,shared={},whole={}}
     lists[id]=t
     for i,plan in ipairs{kind,mount} do
-      for _,name in ipairs(M[plan].acts or {}) do
+      for _,name in ipairs(M[plan] and M[plan].acts or {}) do
         if not t[name] then t[#t+1]=name t[name]=#t if i==2 then t.shared[name]=2 end
         elseif i==2 then t.shared[name]=(M[kind].shared or {})[name] end
       end
-      if i==1 then t.own=#t for name in pairs(M[plan].whole or {}) do if t[name] then t.whole[t[name]]=true end end end
+      if i==1 then t.own=#t for name in pairs(M[plan] and M[plan].whole or {}) do if t[name] then t.whole[t[name]]=true end end end
     end
     assert(#t<=38,'Too many movements in '..id)
   end
@@ -5486,8 +5496,8 @@ function Seat.fit(s)
   m.sit=mount.sits[key]
   if m.sit then return end
   local q=mount.m.seat or mount.m.R and {TRUNK,-.8,0,mount.m.R*1.3}
-  -- A plan without a place for a rider gets the normal seat.
-  if not q then m.sit={x=.2,y=6.3,z=-9,px=1,py=.4,pz=.2,tall=12} return end
+  -- A plan without a place for a rider gets the normal seat. A person below a mount has no saddle.
+  if not q or m.hang then m.sit={x=.2,y=6.3,z=-9,px=1,py=.4,pz=.2,tall=12} return end
   local compile=jit and jit.status()
   if compile then jit.off() end
   local a=require('motion').update({x=0,y=0,fx=1,fy=0,def={}},s,0,8)
@@ -5539,8 +5549,18 @@ function Seat.fit(s)
   m.sit,mount.sits[key]=sit,sit
 end
 end
+-- A person who hangs below a mount needs both hands and room, so these parts are away. The option hang of a mount tells it.
+local away={'weapon','tip','shield','quiver','cloak','mantle','over','robe'}
+local function holding(o)
+  local q={} for k,v in pairs(o) do q[k]=v end
+  for _,name in ipairs(away) do q[name]=nil end
+  return q
+end
 function M.look(kind,o)
+  local hang=o.mount and o.mount.hang
+  if hang then o=holding(o) end
   local s=Rig.record(M[kind],o)
+  s.m.hang=hang
   local mount=o.mount
   local body=kind
   if mount then
@@ -5571,6 +5591,8 @@ function M.look(kind,o)
   -- The light of a body that burns or shines: red, green, blue and the size. A rider has the light of his mount.
   s.light=o.light or mount and mount.light
   s.falls=not mount and m.falls or nil       -- The seconds of a long fall. A rider has the normal one.
+  -- A person who hangs below a mount only holds on, so all movements belong to the mount.
+  if hang then s.acts=movements('none',body) end
   if mount then s.idle,s.fine=mounted(s,m,M[body]) or nil,s.fine or s.mount.fine Seat.fit(s) end
   return s
 end
@@ -5627,7 +5649,7 @@ function M.trace(s,angle,p,out,n)
   if s.model=='human' then
     -- A person who shows the side turns a little toward the camera. A rider turns only the head.
     local a=(s.o.tusk and .37 or .28)*sin(angle)^3
-    if mount then p.gaze=a else angle=angle-a end
+    if mount then p.gaze=mount.o.hang and -1.25*sin(angle) or a else angle=angle-a end
   end
   if not mount then
     Rig.view(angle,2*s.size)
@@ -5641,7 +5663,7 @@ function M.trace(s,angle,p,out,n)
   local shared=act and s.acts.shared[act]
   local k=(s.m.size or 1)*(s.grown or 1)
   Seat.path(p,angle,k)
-  p.seat,p.rider,p.held=mount.m.saddle or Seat.easy,s.m,Seat.held(s,p,act,shared)
+  p.seat,p.rider,p.held=mount.m.saddle or Seat.easy,s.m,s.m.hang and 0 or Seat.held(s,p,act,shared)
   local ground=Seat.ground
   for i=0,11 do ground[i]=Rig.N[i] end
   if not shared then p.act,p.wind,p.hit,p.follow=nil,0,0,0 end
@@ -5649,7 +5671,7 @@ function M.trace(s,angle,p,out,n)
   stray(s.body,p)
   for i=0,11 do Rig.N[GROUND*12+i]=ground[i] end
   -- An arm at rest leaves no streak.
-  if shared==2 then p.act,p.wind,p.hit,p.follow,p.trail=nil,0,0,0,0 else p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
+  if shared==2 or s.m.hang then p.act,p.wind,p.hit,p.follow,p.trail=nil,0,0,0,0 else p.act,p.wind,p.hit,p.follow=act,wind,hit,follow end
   n=Rig.trace(mount,out,n)
   -- The rider sits on the back of the mount and follows half of its pitch.
   local q=mount.m.seat

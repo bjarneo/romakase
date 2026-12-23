@@ -54,14 +54,14 @@ function A.data(X,kit)
   local blows={
     unicorn={{id='horn',act='charge',form='line',r=6,half=.5,charge=13,time=.9,rest=.9,wait=8,near=2,far=6,dmg=2.2,push=1.2},hooves},
     water_horse={{id='charge',act='charge',form='line',r=6,half=.55,kind='water',charge=12,time=.9,rest=.9,wait=8,near=2,far=6,dmg=2,push=1.3},hooves},
-    fox_nine={{id='pounce',act='pounce',form='circle',from='target',track=true,r=1,leap=16,time=.95,rest=.5,wait=6,near=1.7,far=5,dmg=2.2,push=.4}},
+    fox_nine={{id='pounce',act='leap',form='circle',from='target',track=true,r=1,leap=16,time=.95,rest=.5,wait=6,near=1.7,far=5,dmg=2.2,push=.4}},
     gryphon={{id='claws',act='heavy',form='circle',from='ahead',r=1.6,time=1.25,rest=.8,wait=6,far=2.6,dmg=2.2,push=.9}}}
   -- Only a hero who strikes a calm creature sees these blows.
   local function beast(id,...) if not C[id] then kit.mob(id,...) C[id].deeds=blows[id] end end
   beast('unicorn','Unicorn',140,10,18,3,5.6,1.2,1.5,7,0,'calm',{look='alvey_unicorn',size=3,xp=6,voice='horse',step='hoof',light={200,220,255,46}})
-  beast('fox_nine','Fox with Nine Tails',120,8,16,2,4.4,1,1.4,6,0,'calm',{look='alvey_fox',size=2,xp=6,voice='wolf',light={255,190,110,44}})
+  beast('fox_nine','Fox with Nine Tails',120,8,16,2,4.4,1,1.4,6,0,'calm',{look='fox_nine',size=2,xp=6,voice='wolf',light={255,190,110,44}})
   beast('gryphon','Gryphon',240,14,26,6,4.6,1.2,1.8,7,0,'calm',{look='gryphon',size=3,xp=10,voice='bird'})
-  beast('water_horse','Water Horse',200,12,20,4,4.8,1.3,1.6,6,0,'calm',{look='alvey_water_horse',size=3,xp=8,voice='horse',step='hoof'})
+  beast('water_horse','Water Horse',200,12,20,4,4.8,1.3,1.6,6,0,'calm',{look='water_horse',size=3,xp=8,voice='horse',step='hoof'})
   kit.add('alvey_letter','Leaf Letter','alvey_letter','key',0,.1,{text='A letter from Lindenhall. The mist around the isle knows it.',use=function(it,h) return A.rules.read() end})
   kit.add('star_vial','Star Vial','star_vial','key',0,.2,{text='It holds the light of the Star Pool. The light restores health and mana and cures poison. Fill it at the pool.',use=function(it,h) return A.rules.sip(it,h) end})
   -- An elf does the work of an old role until the pack of the elves brings its own shops.
@@ -93,30 +93,17 @@ function A.cast(add,C)
   for k,v in pairs(C.horse.o) do if white[k]==nil then white[k]=v end end
   local function with(o,p) local r={} for k,v in pairs(o) do r[k]=v end for k,v in pairs(p) do r[k]=v end return r end
   add('alvey_unicorn','alvey_beast',with(white,new and {horn='spire',hornc=0xfff2c0,horn2=0xe8c860} or {spike=0xfff2c0}),64,68)
-  add('alvey_water_horse','alvey_beast',with(white,{c=0x5a7a84,belly=0x7a9aa0,crest=0x2f5a50,crest2=0x4a8474,bridge=0x7a9aa0,mane=0x3a6a5c,mane2=0x2f5a50,sock=0x4a6a70,muzzle=0x6a8a90,eye=0xbaf0ff,hoof=not new and 0x2a3a40 or nil,hoofs=0x2a3a40}),64,64)
-  add('alvey_fox','alvey_beast',{kind=new and 'wolf',fangs=false,c=0xe88a34,belly=0xf8ead4,len=7.6,girth=3,leg=6.4,lr=1,head=2.8,snout=2.1,neck=3.2,neckz=3,tail=new and 'bush' or 'thin',tip=0xfdf6e8,cheek=0xf8ead4,bib=0xf8ead4,back=0xc46a26,fur=.6,tailc=0xe88a34,muzzle=0xf8ead4,sock=0x4a2a20,eye=0xffe05a,tails=0xe88a34,tips=0xfdf6e8},60,52)
 end
--- The plan of a beast with one horn or with nine tails.
+-- The plan of a beast with one horn.
 function A.models(M,kit)
   local Rig=kit.Rig
   local limb=Rig.limb
-  local RUMP,SKULL,BRUSH=2,5,20
+  local SKULL=5
   local plan={} for k,v in pairs(M.beast) do plan[k]=v end
   M.alvey_beast=plan
   plan.build=function(s,o)
     M.beast.build(s,o)
     if o.spike then s.node=SKULL limb(s,2,0,2,5.4,0,8.6,.75,.12,o.spike) end
-    if o.tails then
-      -- An animal with a kind carries the fan on its croup, and the ninth tail moves between them.
-      local x,h=0,0
-      s.node=BRUSH
-      if o.kind then s.node,x,h=RUMP,-.62*o.girth,.4*o.girth end
-      for i=0,7 do
-        local a=(i-3.5)*.36
-        local y,z=sin(a),.35+cos(a)*.95
-        limb(s,x+.6,y*.8,h-.4,x-4.4,y*4.6,h+z*3.4,.8,1.5,o.tails) limb(s,x-4.4,y*4.6,h+z*3.4,x-7.4,y*6.6,h+z*6.4+1,1.45,.3,o.tips)
-      end
-    end
   end
 end
 
