@@ -175,7 +175,7 @@ return function(k,B)
   -- A furrow with a raised edge on both sides. turn is the direction on the screen in steps of 45 degrees, and the scene mirrors half of them.
   -- Nothing has an outline here, because a track is a part of the ground.
   local soils={snow={0x8fb0cc,0xb4cfe2,0xf6fcff},sand={0xa87a48,0xc89a5e,0xf4d49a},ash={0x2a2636,0x5c5474,0xb0a4dc}}
-  for name,c in pairs(soils) do for turn=0,3 do
+  for _,name in ipairs{'ash','sand','snow'} do local c=soils[name] for turn=0,3 do
     local s=S.new(40,26,20,13) s.density=1
     local a=turn*pi/4
     for y=0,25 do for x=0,39 do

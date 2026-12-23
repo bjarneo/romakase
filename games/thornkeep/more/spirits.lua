@@ -342,7 +342,7 @@ M.stormspirit={build=function(s,o)
   local m=s.m
   hollow(s,o)
   m.falls=1.4
-  local c,c2,light,bolt=o.c,o.c2,o.light,o.bolt
+  local c,c2,light,bolt=o.c,o.c2,o.pale,o.bolt
   s.node=UPPER
   egg(s,0,0,1.4,5.2,7.6,5,c) egg(s,.2,0,-4,4,5.2,4.2,c2)
   for d=-1,1,2 do egg(s,-.8,d*6.6,5,4.3,4,3.8,light) egg(s,-3.8,d*2.9,6.4,3.7,3.6,3.2,light) egg(s,-3.4,d*4.6,1.4,3.4,3.7,3.4,c) end

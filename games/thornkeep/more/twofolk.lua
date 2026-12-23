@@ -27,12 +27,12 @@ function P.cast(add,C)
   add('coil_mother','coilfolk',{kind='mother',k=1.3,tall=12.4,torso=11.8,hoodSize=1.4,links=26,marks=21,c=0xa8cce6,band=0xcfe2f0,back=0x5b8fc6,belly=0xf6f4ee,belly2=0xdfe8ee,hood=0x3a68b0,mark=0xdcecf6,eye=0x5ad0ff,brow=0x5b8fc6,
     metal=0xf0b93a,stone=0x4ac8ff,nail=0xf0c850,veil=0x5b8fc6,veil2=0x4a78b4,glow=0xaee8ff},130,120)
   add('deep_eye','deepeye',{k=1.2,rock=0x59627c,rock2=0x4a526b,edge=0x687290,root=0x5d4a3e,crystal=0x7a5cff,ball=0xefe6d0,vein=0xc8586a,iris=0xc47aff,iris2=0x5a2aa0,
-    lid=0x6a4a66,lid2=0x5a3e58,light=0xe2b8ff},100,100)
+    lid=0x6a4a66,lid2=0x5a3e58,ray=0xe2b8ff},100,100)
   add('earth_spirit','earthspirit',{k=1,c=0x7a5638,dark=0x553a28,rock=0x8f8a80,rock2=0x757068,grass=0x6fa03c,grass2=0x8cba4c,core=0xf6e07a,eye=0xf6ff9a,root=0x6a4a30,
     leaf=0x4f8a3a,leaf2=0x6aa648,bloom=0xf4a6c4,bloom2=0xffe0ec,cap=0xc8463c},90,100)
   add('ice_spirit','icespirit',{k=1.18,c=0x84c6f4,c2=0x4c8cd8,edge=0xb6e8ff,deep=0x14285c,mask=0xa6d6f2,mask2=0x84badf,eye=0x7af4ff,glow=0x5ae0ff,mist=0xd8ecfa},80,100)
   add('ember_spirit','emberspirit',{k=1.2,c=0x46343a,c2=0x35272e,claw=0xcfa878,eye=0xfff2a0},100,80)
-  add('storm_spirit','stormspirit',{k=1.18,c=0x6e7fa6,c2=0x4c5a80,light=0xb4c2dc,bolt=0xffe25a,eye=0xfff6b0,rain=0x5f92cc,pool=0x3f6496,pool2=0x5a86b4},90,100)
+  add('storm_spirit','stormspirit',{k=1.18,c=0x6e7fa6,c2=0x4c5a80,pale=0xb4c2dc,bolt=0xffe25a,eye=0xfff6b0,rain=0x5f92cc,pool=0x3f6496,pool2=0x5a86b4},90,100)
 end
 
 function P.motion(T)

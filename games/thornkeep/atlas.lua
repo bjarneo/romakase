@@ -3090,6 +3090,10 @@ wyrm_block 1748 1860 1 1 1 1
 @wyrm_stone_3 895 623 44 111 22 96
 @wyrm_shard_1 3669 818 45 83 20 71
 @wyrm_shard_2 1847 817 47 84 29 71
+wyrm_track_ash_0 1317 1622 40 26 20 13
+wyrm_track_ash_1 2517 1622 40 26 20 13
+wyrm_track_ash_2 2558 1622 40 26 20 13
+wyrm_track_ash_3 2599 1622 40 26 20 13
 wyrm_track_sand_0 2640 1622 40 26 20 13
 wyrm_track_sand_1 2681 1622 40 26 20 13
 wyrm_track_sand_2 2722 1622 40 26 20 13
@@ -3098,10 +3102,6 @@ wyrm_track_snow_0 2804 1622 40 26 20 13
 wyrm_track_snow_1 2845 1622 40 26 20 13
 wyrm_track_snow_2 2886 1622 40 26 20 13
 wyrm_track_snow_3 2927 1622 40 26 20 13
-wyrm_track_ash_0 1317 1622 40 26 20 13
-wyrm_track_ash_1 2517 1622 40 26 20 13
-wyrm_track_ash_2 2558 1622 40 26 20 13
-wyrm_track_ash_3 2599 1622 40 26 20 13
 wyrm_crack_1 3290 1843 34 18 17 9
 wyrm_crack_2 3325 1843 34 18 17 9
 wyrm_here 2992 1861 17 14 8 13

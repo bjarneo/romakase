@@ -381,6 +381,8 @@ end
 dofile('scripts/thornkeep/rules/figures.lua')(kit)
 local ffi,rig,shapes,sound,rest=kit.ffi,require 'rig',kit.shapes,kit.sound,kit.rest
 for _,c in ipairs(cast) do
+  -- The scene reads this light as red, green, blue and the size. A plain colour stops the game in the dark.
+  local lamp=c.o and c.o.light if lamp then check('the light of '..c.name,type(lamp)=='table' and #lamp==4) end
   local look=G.look(c.name)
   check('size of '..c.name,look.shapes>0 and look.shapes<=400 and look.leg>0)
   for _,change in ipairs{{},{step=.3,pace=1},{step=.7,pace=1.15,run=1},{step=.9,pace=1,run=2},{wind=1},{hit=1},{follow=1},{fall=1},{fall=.5,time=3.9},{fly=true,time=1.3}} do

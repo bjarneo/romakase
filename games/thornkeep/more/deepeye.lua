@@ -104,7 +104,7 @@ end
 -- The pose of the present picture.
 local q={}
 
--- The colours: rock rock2 edge for the shell, root crystal for the parts that hang, ball vein iris iris2 for the eye, lid, and light.
+-- The colours: rock rock2 edge for the shell, root crystal for the parts that hang, ball vein iris iris2 for the eye, lid, and ray for the light in front of the pupil.
 M.deepeye={build=function(s,o)
   local m=s.m
   m.size,m.z=o.k or 1,o.tall or 23
@@ -158,8 +158,8 @@ M.deepeye={build=function(s,o)
     else bond(s,n+1,0,0,0,n+2,0,0,0,.75,.2,o.root) end
   end
   for i=0,STONES-1 do s.node=STONE+i egg(s,0,0,0,2.1-i%2*.4,1.6,1.8-i%2*.3,i%2==0 and o.rock or o.edge) end
-  s.node=CORE ball(s,0,0,0,2.6,o.light,true)
-  for i=0,RAYS-1 do s.node=RAY+i limb(s,0,0,0,3.4,0,0,.95,.2,o.light,true) end
+  s.node=CORE ball(s,0,0,0,2.6,o.ray,true)
+  for i=0,RAYS-1 do s.node=RAY+i limb(s,0,0,0,3.4,0,0,.95,.2,o.ray,true) end
 end,move=function(s,p)
   local m=s.m
   local act,u,k=p.act,p.u or 0,p.k or 0
