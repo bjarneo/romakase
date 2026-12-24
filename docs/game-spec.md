@@ -608,6 +608,7 @@ The game has no audio files. A background thread writes each sound and each piec
 
 - `voices.lua` holds the voices in families, such as `wolf`. A voice has the parts `call`, `hurt`, `blow` and `fall`. The file also holds the sounds of feet, wings, burning blades and marks on the ground.
 - `foley.lua` holds the everyday sounds: steps, blows, spells, crafts, doors and gear.
+- `life.lua` chooses the quiet sounds around the hero, such as birds and crickets.
 - `synth.lua` turns the numbers into sound. It explains the kinds of layers.
 - `score.lua` holds the music as notes that you can read and change. Its head explains the fields of a piece.
 - `instruments.lua` builds the lute, the harp, the fiddle, the horn and the other instruments.
@@ -629,6 +630,15 @@ The rules call a sound by its plain name, and the game chooses the version that 
 The field `takes` gives a sound more than one version, and no version plays twice in a row. The list `core` names the sounds that are always in the memory.
 The thread builds each other sound when the game asks for it the first time. The sound then plays a few frames later.
 
+The land around the hero has a quiet life. `life.lua` looks at the tiles up to 10 steps away, one row in each frame:
+
+- Birds sing by day and most in the morning. A forest, a meadow, a fen, a sea and burnt land have different birds. They are silent in the rain and in a fight.
+- Crickets and an owl sing at night. Frogs call from mud and small water.
+- The sea has waves and gulls. A river and a fountain run, and each fire crackles. These sounds come from the side of their place.
+- The guests of an inn talk and laugh, most in the evening. In a town, a smith works by day, a cock crows in the morning and a dog barks in the evening.
+
+The table `loops` in `foley.lua` holds the long sounds. The thread builds a loop when the hero comes near its place, and the game releases it after 20 silent seconds.
+
 The hero has the families `hero_low` and `hero_high` with the parts `blow`, `hurt`, `roll`, `fall` and `low`. `G.cry` plays them, at most one in one second. Only the fall does not wait.
 Below the ground, each sound has an echo, a far wind blows, and drops of water fall in each cave without lava. OpenAL makes the echo in a thread of its own.
 The piece `boss` starts when a lord or a boss sees the hero. In his last phase it is faster and two half tones higher, and the parts with `fierce=true` join. It slows down and fades after the fight.
@@ -638,7 +648,7 @@ A content pack adds families with its function `voices(specs,families)`. A famil
 The game holds at most 3 MB of sounds, without the music. The thread keeps the recordings of the last pieces, at most 3.5 MB. When the packs bring more, the family that was not in use for the longest time makes room.
 The thread builds that family again when such a creature appears.
 
-The check script measures all sounds without a speaker and compares them with the limits for loudness, memory and time. It also tests the ground of the steps and the sound of a blow on each kind of body.
+The check script measures all sounds without a speaker and compares them with the limits for loudness, memory and time. It also tests the ground of the steps, the sound of a blow on each kind of body and the life around the hero.
 With a folder and a name, it also writes WAV files and draws the wave and the spectrum of one family.
 
 ```sh

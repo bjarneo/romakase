@@ -1,8 +1,8 @@
 -- Play the sounds and choose the music. The game stores no audio files: soundthread.lua writes the sounds and plays the pieces of score.lua.
-local synth,score=require 'synth',require 'score'
+local synth,score,life=require 'synth',require 'score',require 'life'
 -- room is the number of bytes for all sounds without the music. Two sounds more can be on their way.
 local M={volume=.8,music=.55,room=2912*1024}
-local floor,min,max,sqrt=math.floor,math.min,math.max,math.sqrt
+local floor,min,max,sqrt,abs=math.floor,math.min,math.max,math.sqrt,math.abs
 local dry={move=true,select=true,deny=true,coin=true,equip=true,equip_leather=true,equip_metal=true,equip_blade=true,equip_wood=true,rank=true,triumph=true}  -- The sounds of the windows and of the good news.
 local specs,takes,foley=synth.specs,synth.takes,synth.foley
 local sounds,last,air={},{},{}
@@ -59,7 +59,7 @@ local function keep(job,data)
   local src,bytes=love.audio.newSource(data),data:getSize()
   data:release()           -- The source has a copy.
   held=held+bytes
-  if job:sub(1,5)=='loop ' then src:setLooping(true) air[job:sub(6)]={src=src,at=0} return end
+  if job:sub(1,5)=='loop ' then src:setLooping(true) src:setRelative(true) air[job:sub(6)]={src=src,at=0,side=0,idle=0,bytes=bytes} return end
   sounds[job]={src}
   local f=kin[specs[job].family]
   if f then f.bytes,f.ready=f.bytes+bytes,f.ready+1 if f.ready==#f then f.wait=false end end
@@ -216,6 +216,29 @@ local function blow(a,goal,dt)
   a.src:setVolume(min(1,a.at))
   if a.at<=0 then a.src:stop() elseif not a.src:isPlaying() then a.src:play() end
 end
+-- The loops of the life around the hero. The thread builds such a loop when the hero comes near its place, and it goes after REST silent seconds.
+local REST=20
+local asked={}
+function M.hum(kind,goal,side,dt)
+  local a=air[kind]
+  if not a then
+    if goal>.01 and ask and M.volume>0 and not asked[kind] then
+      -- A loop takes up to 110 KB, so the sounds that nobody uses make room first.
+      while held>=M.room-112640 and drop() do end
+      asked[kind]=true ask:push('loop '..kind)
+    end
+    return
+  end
+  blow(a,goal,dt)
+  if a.at>0 or goal>0 then
+    a.idle=0
+    -- Small changes of the side need no work.
+    if abs(side-a.side)>.05 then a.side=side a.src:setPosition(side,0,-sqrt(1-side*side)) end
+  else
+    a.idle=a.idle+dt
+    if a.idle>REST then a.src:release() held=held-a.bytes air[kind],asked[kind]=nil,nil end
+  end
+end
 function M.updateAir(dt,rain,wind) blow(air.rain,rain,dt) blow(air.wind,wind,dt) end
 -- The cave: an echo for each sound of the realm, a far wind that swells and falls, and a drop of water after 2 to 9 seconds.
 -- The mixer of OpenAL makes the echo in a thread of its own, so no frame waits for it. A device without effects has no echo.
@@ -318,6 +341,7 @@ end
 function M.updateMusic(dt,G,busy)
   if not ask then return end
   realm=G and G.hero and G
+  life.update(dt,realm,busy,M)
   if realm then if not World then map() end doors(G.hero) end
   if M.music<=0 then
     if song then song,goal,court,chief,deck=nil,nil,false,nil,nil for i=1,2 do silence(decks[i]) end end

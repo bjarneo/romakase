@@ -234,7 +234,10 @@ local function channel()
   return c
 end
 local released=0
-local function size(name) return all[name] and all[name].bytes or 3*2*11025 end
+local function size(name)
+  local l=S.foley.loops[name:match '^loop (.+)$' or '']
+  return all[name] and all[name].bytes or l and l.len*l.rate*2 or 3*2*11025
+end
 local function data(name) return {name=name,release=function() released=released+1 end,getSize=function() return size(name) end} end
 local function length(name) return all[name] and all[name].seconds or 1 end
 -- made holds all sources. A copy of a source shares its memory.
@@ -246,13 +249,14 @@ local function source(name,copy)
   function s:clone() return source(name,true) end
   function s:release() self.over=0 self.gone=true if not copy then used=used-size(name) end end
   function s:isPlaying() check('%s plays after its end',not self.gone,name) return clock<self.over end
-  function s:play() self.over=clock+length(name)/self.speed end
+  function s:play() self.over=self.loop and 1e9 or clock+length(name)/self.speed end
   function s:stop() self.over=0 end
   function s:setPitch(p) self.speed=p end
   function s:setPosition(x) self.side=x end
   function s:setVolume(v) self.volume=v end
   function s:setEffect(name,on) self.echo=on and name or nil end
-  s.setRelative,s.setLooping=function() end,function() end
+  function s:setLooping(on) self.loop=on end
+  s.setRelative=function() end
   return s
 end
 -- The music plays its parts in a row. heard holds each part with its time and its volume. gaps counts the moments without a part.
@@ -353,7 +357,7 @@ check('the feet of a dragon sound between paws',foot('step_giant',{}))
 check('the hero hears his own mount',foot('step_paw'))
 check('each kind of mark sounds',foot('mark_fire',{}) and foot('mark_fire',{}) and foot('mark_fire',{}) and not foot('mark_fire',{}) and foot('mark_slam',{}))
 -- The hero knows his cave: each sound of the realm has an echo, the windows have none, and water falls only in a wet cave.
-local function sound(name) for i=#made,1,-1 do if plain(made[i].name)==name and made[i]:isPlaying() then return made[i] end end end
+local function sound(name) for i=#made,1,-1 do if not made[i].gone and plain(made[i].name)==name and made[i]:isPlaying() then return made[i] end end end
 local function wait(seconds,f) for _=1,seconds*60 do clock=clock+1/60 f(1/60) end end
 clock=300 A.updateCave(1/60,0) A.play('chop') check('no echo above the ground',not effect and not sound('chop').echo)
 local fell=0 local function wet() fell=fell+1 return true end
@@ -373,9 +377,9 @@ Band.player=function()
 end
 local place={region=101,tune=nil,land=1}
 local zero=setmetatable({},{__index=function() return 0 end})
-package.loaded.world={floor=zero,terrain=zero,build=zero,def=function() end,region=setmetatable({},{__index=function() return place.region end}),at=function() return 0 end,tune=function() return place.tune end,land=function() return place.land end}
+package.loaded.world={floor=zero,terrain=zero,build=zero,def=function() end,region=setmetatable({},{__index=function() return place.region end}),at=function(x,y) return math.floor(y)*768+math.floor(x) end,tune=function() return place.tune end,land=function() return place.land end}
 local lord={def={lord=1},hp=100,max=100}
-local G={hero={x=1,y=1,gear={}},boss=lord}
+local G={hero={x=1,y=1,gear={}},boss=lord,time=0,clock=720,weather={show='clear'}}
 local title=true
 local function music(seconds,step)
   step=step or 1/60
@@ -485,6 +489,83 @@ for _,list in ipairs{Foley.ground,Foley.hoof,Foley.swing,Foley.body,Foley.cast} 
 local function mean(...) local s,n=0,0 for _,name in ipairs{...} do s,n=s+all[name].ear,n+1 end return s/n end
 local feet,air,body=mean('step','foot_stone','foot_wood','foot_snow'),mean('swing','stab','heavy'),mean('hit','hit_cut','hit_plate','block')
 check('steps %.1f, weapons %.1f, blows %.1f dB',feet+6<air and air+1.5<body and body+1<all.boom.ear and body<all.thunder.ear,feet,air,body)
+-- The life around the hero. The map of this test has one ground, and a few things near the hero.
+start(ALL) for _=1,#names*3 do A.collect() work() end
+local Places,things,houses=require 'places',{},{}
+ground.def=function(i) return things[i] end
+ground.build=setmetatable({},{__index=function(_,i) return houses[i] or 0 end})
+hero.x,hero.y,G.weather,G.boss,place.region=100.5,100.5,{show='clear'},nil,1
+-- Stay at one place for some seconds. Return how many times each sound started, and the volume and the side of each loop at the end.
+local function stay(seconds,hour,o)
+  o=o or {}
+  G.clock,tiles.terrain,tiles.floor,place.region,G.weather.show,G.hush=hour*60,D.t[o.on or 'grass'],0,o.region or 1,o.sky or 'clear',o.hush and G.time+1e5 or nil
+  hero.shade=o.shade
+  for i in pairs(things) do things[i]=nil end
+  for i in pairs(houses) do houses[i]=nil end
+  for _,q in ipairs(o.things or {}) do things[ground.at(hero.x+q[2],hero.y+q[3])]=D.things[q[1]] end
+  if o.house then for y=-3,3 do for x=-3,3 do houses[ground.at(hero.x+x,hero.y+y)]=o.house end end end
+  local real,count=A.play,{}
+  -- The first 12 seconds belong to the last place: a phrase ends, and a loop fades.
+  local from=clock+12
+  A.play=function(name,...) if name~='door' and clock>from then count[name]=(count[name] or 0)+1 end return real(name,...) end
+  for _=1,(seconds+12)*20 do
+    clock=clock+.05
+    if not o.window then G.time=G.time+.05 end
+    A.updateMusic(.05,G,o.fight or false)
+    while ask:getCount()>0 do work() end
+    A.collect()
+  end
+  A.play=real
+  for _,kind in ipairs{'fire','surf','brook','crickets','tavern'} do local q=sound('loop '..kind) if q then count[kind],count[kind..'X']=q.volume,q.side end end
+  return count
+end
+local forest={} for x=-6,6,2 do for y=-6,6,3 do if x~=0 or y~=0 then forest[#forest+1]={'oak',x,y} end end end
+local songs={'robin','finch','wren','thrush','dove','cuckoo','crow','gull'}
+local function total(c,list) local n=0 for _,name in ipairs(list) do n=n+(c[name] or 0) end return n end
+local function loops(c) return (c.fire and 1 or 0)+(c.surf and 1 or 0)+(c.brook and 1 or 0)+(c.crickets and 1 or 0)+(c.tavern and 1 or 0) end
+local c=stay(300,10) check('%d birds sing in a meadow by day',total(c,songs)>30 and total(c,songs)<200 and not c.crow and not c.gull and not c.owl and loops(c)==0,total(c,songs))
+local many=total(c,songs)
+c=stay(300,6) check('%d and %d birds sing in the morning and by day',total(c,songs)>many,total(c,songs),many)
+c=stay(300,23,{things=forest}) check('the night of a forest has %d owls and %d birds',(c.owl or 0)>=5 and total(c,songs)==0 and (c.crickets or 0)>.05,c.owl or 0,total(c,songs))
+c=stay(300,23,{sky='rain'}) check('a night with rain',loops(c)==0 and not c.owl)
+c=stay(120,10,{sky='rain'}) check('a day with rain',total(c,songs)==0)
+c=stay(200,23,{on='snow',things=forest}) check('no cricket sings in the snow',loops(c)==0)
+c=stay(300,12,{on='ash'}) check('only crows live in the ash',(c.crow or 0)>5 and total(c,songs)==c.crow)
+c=stay(300,22,{on='mud'}) check('frogs call from the mud',(c.frog or 0)>20)
+c=stay(200,12,{on='water'}) check('waves and gulls at the sea',(c.surf or 0)>.1 and (c.gull or 0)>5)
+c=stay(20,12,{things={{'campfire',2,0}}}) check('a fire crackles at the right side',(c.fire or 0)>.1 and c.fireX>.2)
+c=stay(20,12,{things={{'campfire',-6,0}}}) check('a far fire at the left side is quiet',(c.fire or 1)<.1 and c.fireX<-.2)
+c=stay(20,12,{things={{'fountain',0,-2}},region=101}) check('a fountain runs',(c.brook or 0)>.05)
+c=stay(200,12,{things={{'forge',3,1}},region=101}) check('the smith works by day',(c.anvil or 0)>20)
+c=stay(200,22,{things={{'forge',3,1}},region=101}) check('the smith sleeps at night',not c.anvil and (c.dog or 0)>=2)
+c=stay(200,6,{region=101}) check('a cock crows in the morning',(c.cock or 0)>=2)
+local inn for i,b in ipairs(Places.buildings) do if b.kind=='inn' then inn=inn or i end end
+c=stay(100,21,{house=inn,region=101}) check('the guests of the inn talk',(c.tavern or 0)>.3 and (c.mug or 0)>3 and (c.laugh or 0)>2)
+local loud=c.tavern
+c=stay(100,11,{house=inn,region=101}) check('the inn is quieter by day',(c.tavern or 0)>.1 and c.tavern<loud*.8)
+c=stay(60,21,{fight=true,things=forest}) check('the animals are silent in a fight',total(c,songs)+(c.owl or 0)+(c.frog or 0)==0)
+c=stay(60,10,{window=true}) check('the animals wait behind a window',total(c,songs)==0)
+for _,o in ipairs{{hush=true,things={{'campfire',1,0}}},{shade=true,things={{'campfire',1,0}}}} do c=stay(30,22,o) check('the world holds its breath',loops(c)==0 and total(c,songs)+(c.owl or 0)==0) end
+local isle=Places.alvey c=stay(100,22,{region=isle.wood,things=forest}) check('the pack of the isle has its own birds',not c.owl and not c.crickets)
+hero.y=700.5 c=stay(100,12,{on='water',things={{'brazier',2,0}}}) check('a cave has water and fire and no bird',c.brook and c.fire and not c.surf and total(c,songs)==0) hero.y=100.5
+-- The loops go when the hero is far from their places.
+stay(60,12) local left=0 for _,m in ipairs(made) do if m.name:find '^loop' and not m.gone and m.name~='loop rain' and m.name~='loop wind' and m.name~='loop cave' then left=left+1 end end
+check('%d loops stay in the memory',left==0,left)
+-- A frame makes no table and no text.
+do
+  local Life=require 'life'
+  local quiet={play=function() return true end,hum=function() end}
+  tiles.terrain=D.t.grass
+  for _=1,600 do G.time=G.time+1/60 Life.update(1/60,G,false,quiet) end
+  collectgarbage() collectgarbage 'stop'
+  local from,t=collectgarbage 'count',os.clock()
+  for _=1,6000 do G.time=G.time+1/60 Life.update(1/60,G,false,quiet) end
+  local grown,ms=(collectgarbage 'count'-from)*1024/6000,(os.clock()-t)/6
+  collectgarbage 'restart'
+  check('the life around the hero leaves %.0f bytes in a frame',grown<40,grown)
+  check('the life around the hero takes %.3f ms',ms<.05,ms)
+  print(('The life around the hero leaves %.1f bytes and takes %.4f ms in a frame.'):format(grown,ms))
+end
 -- With little memory, the module holds the families that the game uses, and it builds the others again when a creature needs them.
 local large,fixed=0,0
 for _,name in ipairs(names) do large=max(large,all[name].bytes) if not S.specs[name].family then fixed=fixed+all[name].bytes end end
@@ -493,6 +574,8 @@ A.stop() start(room)
 -- The thread is much faster than the frames here, so many sounds could wait for the module at once.
 for _=1,#names*3 do A.collect() while ask:getCount()>0 do work() end end
 check('the module takes %.0f of %.0f KB',used<=room+2*large and used>=room-large,used/1024,room/1024)
+for _,o in ipairs{{house=inn,region=101,things={{'hearth',2,1}}},{things={{'fountain',2,0},{'campfire',-2,1}}},{on='water'}} do stay(6,22,o) check('the module and the loops take %.0f of %.0f KB',used<=room+2*large,used/1024,room/1024) end
+stay(40,12)
 local quiet=#jobs
 for _=1,50 do A.collect() work() end
 check('the thread builds sounds that nobody needs',#jobs==quiet)
@@ -518,7 +601,19 @@ for _=1,50 do A.collect() work() end
 check('the thread rests again',#jobs==quiet and used<=room+2*large)
 
 -- The loops of the weather and of the caves take memory too. The voices share the rest, and no family can take too much of it.
-for _,kind in ipairs{'rain','wind','cave'} do local t=os.clock() local n=loop(kind).n*2 bytes,fixed,time=bytes+n,fixed+n,time+os.clock()-t end
+for _,kind in ipairs{'rain','wind','cave','fire','surf','brook','crickets','tavern'} do
+  local t=os.clock()
+  local d=loop(kind)
+  local n=d.n*2
+  bytes,fixed,time=bytes+n,fixed+n,time+os.clock()-t
+  -- The last number of a loop and its first one are neighbours. Their step must be as small as the other steps.
+  local x,most,top,sum=d.data,0,0,0
+  for i=1,d.n-1 do most,top,sum=max(most,math.abs(x[i]-x[i-1])),max(top,math.abs(x[i])),sum+x[i]*x[i] end
+  local step=math.abs(x[0]-x[d.n-1])
+  check('the loop %s has a gap of %d',step<=most*.6,kind,step)
+  check('the loop %s has the peak %d',top<30200,kind,top)
+  print(('loop %-9s %5.1f s %4.0f KB  peak %.2f  level %.1f dB'):format(kind,d.n/d.rate,n/1024,top/32768,10*math.log10(sum/d.n)-90.3))
+end
 check('the game can hold %.0f KB',(GAME+2*large)/1024<=MEMORY,(GAME+2*large)/1024)
 check('the sounds without a family take %.0f KB',fixed<=GAME*.5,fixed/1024)
 local families={}

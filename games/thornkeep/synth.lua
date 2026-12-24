@@ -311,11 +311,12 @@ local kinds={throat=throat,air=air,knock=knock,body=body,tune=tune}
 local LOUD=.12             -- The loudness of a voice beside the hero.
 local function voice(v)
   local rate=v.rate or 11025
-  local n=floor((v.len+(v.tail or 0))*rate)
+  local fold=floor((v.fold or 0)*rate)
+  local n=floor((v.len+(v.tail or 0))*rate)+fold
   local mix=ffi.new('float[?]',n)
   for _,l in ipairs(v) do
     local at=floor((l.at or 0)*rate)
-    local m=min(n-at,floor((l.len or v.len-(l.at or 0))*rate))
+    local m=min(n-at,floor((l.len or v.len+(v.fold or 0)-(l.at or 0))*rate))
     local x=ffi.new('float[?]',m)
     kinds[l[1]](x,m,rate,l)
     local fade=floor(.006*rate)
@@ -337,8 +338,11 @@ local function voice(v)
     local u=mix[i]
     y0=r*(y0+u-x0)
     x0=u
-    mix[i]=y0*min(1,i/24)*min(1,(n-1-i)/fade)
+    mix[i]=fold>0 and y0 or y0*min(1,i/24)*min(1,(n-1-i)/fade)
   end
+  -- The end of a loop blends into its start.
+  n=n-fold
+  for i=0,fold-1 do local u=i/fold mix[i]=mix[i]*sqrt(u)+mix[n+i]*sqrt(1-u) end
   local k=LOUD*(v.level or v.loud or 1)/loudness(mix,n,rate)
   local data,out=sample(n,rate)
   -- A peak bends before the limit, so no sound clips.
@@ -350,8 +354,9 @@ function S.effect(name)
   local v=specs[name]
   return v.len and voice(v) or layers(v)
 end
--- Three seconds of rain or wind, or six seconds of the far wind in a cave. The end blends into the start, so the loop has no gap.
+-- A loop of foley.lua, three seconds of rain or wind, or six seconds of the far wind in a cave. The end blends into the start, so the loop has no gap.
 function S.loop(kind)
+  if foley.loops[kind] then seed(kind) return voice(foley.loops[kind]) end
   local rate=kind=='cave' and 5512 or 11025
   local n,fade=rate*(kind=='cave' and 6 or 3),floor(rate*.6)
   local raw=ffi.new('float[?]',n+fade)
