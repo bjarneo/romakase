@@ -354,6 +354,32 @@ function V.grow(m)
   G.sound('rank') G.hero.fame=G.hero.fame+12
   if not b and s.stage==2 then G.say('It waits in its nest until you have 2 places for it.',C.GOLD) end
 end
+-- The developer mode gives a large dragon that knows each trick. A dragon that the hero has already grows, and it keeps its kind and its name.
+function V.gift()
+  local h=G.hero
+  if V.heat then away(V.heat.m) V.heat=nil end
+  if V.birth then away(V.birth.m) V.birth=nil end
+  local s=V.state()
+  if not s then s={kind='fire',name='Ember',open=0,fed=0,tricks={}} C.state().dragon=s end
+  local p=V.record()
+  if p and s.stage<3 then
+    local m=G.findPet(p)
+    drop(p) away(m) p=nil
+  end
+  s.stage,s.fed,s.hp,s.rest,s.away,s.waits=3,max(s.fed,V.LARGE),nil,nil,nil,nil
+  for _,f in ipairs(V.foods) do s.tricks[f.id]=true end
+  for _,k in ipairs(V.kinds) do local n=G.count('warm_egg_'..k) if n>0 then G.take('warm_egg_'..k,n) end end
+  if G.count('dragon_shell')<1 then G.give('dragon_shell',1) end
+  local mob=V.mobOf(s)
+  if p then
+    p.hp,p.rest=nil,nil
+    local m=G.findPet(p)
+    if m then m.hp,m.deeds=m.max,V.deeds(s.kind,3,s.tricks) end
+    h.steed=h.steeds[mob] and mob or h.steed
+  elseif h.boat or h.ship or h.cross or h.wings then G.win(mob,V.name(s))
+  else V.join() end
+  return V.name(s)..' is your steed. Press '..G.key('r2')..' to call it and to ride.'
+end
 function V.play()
   local m,s,h=V.body(),V.state(),G.hero
   if not m or m.eatT then return end

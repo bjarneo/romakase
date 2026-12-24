@@ -999,7 +999,8 @@ function G.hurt(t,amount,source,o)
     if not o.link and source then local _,_,_,i=touch(t,source.x,source.y) o.link=i end
     if o.link then at,tx,ty=true,links[o.link*3],links[o.link*3+1] tz=World.z(tx,ty) spot.x,spot.y,spot.z,spot.def=tx,ty,tz,t.def end
   end
-  if isHero and (hero.shade or (hero.roll or 0)>0) then return 0 end
+  -- The developer mode can stop all damage.
+  if isHero and (hero.shade or (hero.roll or 0)>0 or G.safe) then return 0 end
   -- No blow from the ground reaches a hero in the air. A shot, a mark in the sky and a creature in the sky do.
   if isHero and hero.wings and source and source~=hero and G.aloft(hero) and not (o.sky or source.sky) then return 0 end
   -- Only the hero can strike a beast that kneels. It has no guard, so the blow is hard.

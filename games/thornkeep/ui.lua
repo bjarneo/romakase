@@ -1,7 +1,7 @@
 -- The interface: text, panels, the display during play and every window.
 local ffi=require 'ffi'
 local D,X,World,G,M,R,F,Sky=require 'defs',require 'data',require 'world',require 'game',require 'deeds',require 'render',require 'folio',require 'sky'
-local A,Meter,Book=require 'atlas',require 'meter',require 'book'
+local A,Meter,Book,Cheats=require 'atlas',require 'meter',require 'book',require 'cheats'
 local U={stack={},pad=false,w=320,h=240}
 local g=love.graphics
 local floor,ceil,min,max,sin,abs=math.floor,math.ceil,math.min,math.max,math.sin,math.abs
@@ -433,7 +433,9 @@ make.menu=function(tab)
       return l
     elseif t==U.book then return Book.rows() end
     local A=U.audio
-    return {{text='Save now',id='save'},{text='How to play',id='help'},{text='Sound',right=floor(A.volume*10+.5)..'',id='sound'},{text='Music',right=floor(A.music*10+.5)..'',id='music'},{text='Frame rate',right=U.slow and '30, saves power' or '60',id='rate'},{text='Frame meter',right=Meter.on and 'On' or 'Off',id='meter'},{text='World map',id='map'},{text='Save and return to title',id='title'},{text='Save and quit',id='quit'}}
+    local l={{text='Save now',id='save'},{text='How to play',id='help'},{text='Sound',right=floor(A.volume*10+.5)..'',id='sound'},{text='Music',right=floor(A.music*10+.5)..'',id='music'},{text='Frame rate',right=U.slow and '30, saves power' or '60',id='rate'},{text='Frame meter',right=Meter.on and 'On' or 'Off',id='meter'},{text='Developer mode',right=Cheats.on and 'On' or 'Off',id='dev'},{text='World map',id='map'},{text='Save and return to title',id='title'},{text='Save and quit',id='quit'}}
+    if Cheats.on then for i,q in ipairs(l) do if q.id=='dev' then table.insert(l,i+1,{text='Cheats',id='cheats',c=gold}) break end end end
+    return l
   end
   w.detail=function(r)
     local h=G.hero
@@ -463,6 +465,8 @@ make.menu=function(tab)
     if r.deeds then return {{G.title(),gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{'Fame '..floor(h.fame)},{'Honour '..floor(h.honour)},{'Kills '..h.kills..(h.champions>0 and ', champions '..h.champions or '')},{'Jobs done '..h.done},{'Deaths '..h.deaths},{('Played %dh %02dm'):format(floor(h.play/3600),floor(h.play/60)%60)},{('Armour %.0f'):format(h.ar)}} end
     if r.log then local l={} for i=max(1,#G.log-12),#G.log do l[#l+1]={G.log[i][1],G.log[i][3]} end return l end
     if r.id=='meter' then return {{'Frame meter',gold},{'Shows the speed in a corner.'},{'Frame: ms from picture to picture'},{'Work: ms that the game needs'},{'Late: late frames of the last 600'},{'Other numbers: load of a frame'}} end
+    if r.id=='dev' then return {{'Developer mode',gold},{'Shows the row Cheats below this one. It has gifts and switches to test the game.'}} end
+    if r.id=='cheats' then return {{'Cheats',gold},{'Gold, skills, a flying dragon, armour, weapons and switches.'}} end
     return {{'Norn',gold},{'Day '..M.day()..', '..M.clock()},{M.sun()},{G.where or ''}}
   end
   w.press=function(b)
@@ -500,6 +504,8 @@ make.menu=function(tab)
     elseif w.tab==U.system and b=='a' then
       if r.id=='rate' then U.slow=not U.slow U.pace() U.saveOptions() G.sound('select')
       elseif r.id=='meter' then Meter.turn(not Meter.on) U.saveOptions() G.sound('select')
+      elseif r.id=='dev' then Cheats.turn 'on' U.saveOptions() G.sound('select')
+      elseif r.id=='cheats' then U.open('cheats')
       elseif r.id=='save' then G.say(M.save() and 'The realm is saved.' or 'The save failed.','ffda48') G.sound('rank')
       elseif r.id=='map' then U.open('map') elseif r.id=='help' then U.open('help') elseif r.id=='title' then M.save() U.stack={} U.toTitle() elseif r.id=='quit' then love.event.quit()
       else local A=U.audio local k=r.id=='sound' and 'volume' or 'music' A[k]=floor(((A[k]*10+1.5)%11))/10 U.saveOptions() G.sound('select') end
@@ -1429,6 +1435,7 @@ function U.hud()
   if Meter.on then Meter.draw(U,font) end
 end
 U.make=make
+Cheats.ui(U)
 U.kit={rgb=rgb,color=color,width=width,text=text,dark=dark,fit=fit,wrap=wrap,icon=icon,panel=panel,hint=hint,bar=bar,itemRows=itemRows,itemDetail=itemDetail}
 require 'friends'(U,U.kit)
 require('more').each('ui',U,U.kit)

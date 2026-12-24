@@ -744,9 +744,10 @@ function love.load()
   A.start()
   U.toTitle=buildTitle
   Meter=require 'meter'
-  U.saveOptions=function() fs.write('options.txt',A.volume..' '..A.music..' '..(U.slow and 30 or 60)..' '..(Meter.on and 1 or 0)) end
-  local a,b,c,d=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*) ?(%d*)')
-  if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' Meter.turn(d=='1') end
+  U.saveOptions=function() fs.write('options.txt',A.volume..' '..A.music..' '..(U.slow and 30 or 60)..' '..(Meter.on and 1 or 0)..' '..require('cheats').text()) end
+  -- An older file has no numbers for the developer mode.
+  local a,b,c,d,on,safe,endless=(fs.read('options.txt') or ''):match('([%d.]+) ([%d.]+) ?(%d*) ?(%d*) ?(%d*) ?(%d*) ?(%d*)')
+  if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' Meter.turn(d=='1') require('cheats').read(on,safe,endless) end
   U.load()
   F=require 'folio'
   love.mouse.setVisible(false)

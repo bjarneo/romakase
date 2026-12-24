@@ -151,6 +151,18 @@ The switch `Frame meter` in this tab shows six numbers in a corner. It is off by
 - `Late` counts the late frames of the last 600. A late frame takes more than 1.25 times its normal time.
 - `Quads` counts the parts of the scene, `Pictures` counts the figures that get a new picture, and `Shapes` counts the parts of these figures. These three numbers are for one frame.
 
+The switch `Developer mode` in this tab adds the row `Cheats` below it. It is off by default.
+
+- `All five gifts` gives the next five rows at the same time.
+- `10 million gold` puts the gold into your purse.
+- `Full skills` sets all skills to 100 and teaches each spell.
+- `Flying dragon` gives a large dragon that is your steed. A small dragon that you have already grows.
+- `Warrior armour` puts the full Firstfire set and the Bale Sword on the hero. The old gear goes to the bank.
+- `Weapons in the bank` adds the best weapons and shields of the realm to your bank.
+- `No damage` and `Endless mana and stamina` are switches. They count for each realm until you turn them off.
+
+A save keeps the gifts. The file `games/thornkeep/cheats.lua` holds the list, so a new gift or a new switch goes there.
+
 A heavy blow marks its place on the ground first. Leave the mark before it is full, or roll at the moment of the blow.
 An arrow in a mark shows the direction of a charge. A creature that runs into a wall is stunned for a moment.
 A tree that hides a mark becomes thin until the blow. Its trunk still blocks the way.
