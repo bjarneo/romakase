@@ -10,7 +10,7 @@ local g,fs=love.graphics,love.filesystem
 local floor,ceil,min,max,sin,cos,pi,sqrt=math.floor,math.ceil,math.min,math.max,math.sin,math.cos,math.pi,math.sqrt
 local G,M,U,X,F,R,World,Stage,Probe
 local LEAD=1.2             -- The first seconds of an act do not count. The new place needs its first pictures then.
-local FULL,EDGE=480,.95    -- The most creatures of the last act, and the part of the full rate that still counts as smooth.
+local FULL,EDGE=480,.98    -- The most creatures of the last act, and the part of the full rate that still counts as smooth.
 local SEED=7
 local INTRO=4              -- The seconds of the card with the hardware.
 local acts={}
