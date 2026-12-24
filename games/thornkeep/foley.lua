@@ -165,26 +165,26 @@ local function sing(len,l,list)
   l[1],l.hz,l.env='throat',hz,env
   return l
 end
-local function bird(t) return {rate=t.rate or 16000,len=t.len,loud=t.loud or .2,sing(t.len,{tones=t.tones or {1,.1,.02,0},bright=0,breath=t.breath or .03},t)} end
+local function bird(t) return {rate=t.rate or 16000,len=t.len,loud=t.loud or .3,sing(t.len,{tones=t.tones or {1,.1,.02,0},bright=0,breath=t.breath or .03},t)} end
 local trill={}
 for i=0,8 do trill[i+1]={i*.058,.045,i%2==0 and 3900 or 3300,i%2==0 and 3600 or 3500,.5+i*.05} end
 trill[10]={.55,.13,3100,2500}
 local L={
   robin=bird{len=.66,{0,.09,2900,2500},{.12,.07,3300,3420,.8},{.21,.13,2550,2950},{.37,.06,3500,3100,.7},{.46,.17,2400,2200}},
   finch=bird{len=.6,{0,.05,3500,3300,.6},{.08,.05,3400,3200,.7},{.16,.05,3300,3100,.8},{.24,.06,3000,2800,.9},{.33,.06,2700,2550},{.42,.16,3000,2300}},
-  wren=bird{len=.7,loud=.17,unpack(trill)},
+  wren=bird{len=.7,loud=.25,unpack(trill)},
   thrush=bird{len=.86,{0,.15,2100,2300},{.18,.1,2700,2650,.8},{.31,.15,2050,1850},{.52,.11,2500,2950,.9},{.66,.17,2200,2150}},
-  dove=bird{rate=8000,len=1.2,loud=.22,tones={1,.16,.04,0},breath=.08,{0,.17,470,520,.7},{.24,.4,545,475},{.76,.18,480,465,.6},{1,.18,475,455,.5}},
-  cuckoo=bird{rate=8000,len=.62,loud=.22,tones={1,.12,.03,0},breath=.05,{0,.19,668,650},{.3,.28,532,520,.9}},
-  owl=bird{rate=8000,len=1.75,loud=.24,tones={1,.12,.05,0},breath=.07,{0,.3,372,356},{.62,.12,366,372,.6},{.8,.12,372,366,.7},{1.02,.62,384,345}},
-  crow={rate=11025,len=.95,loud=.22,sing(.95,{mouth={0,'e',.12,'a',.3,'o',.55,'e',.66,'a',1,'o'},long=.62,rough=.65,breath=.35,bright=.8},{{0,.3,390,320},{.5,.36,380,295}})},
-  gull={rate=11025,len=1.35,loud=.2,sing(1.35,{mouth={0,'i',.2,'e',.4,'a',1,'e'},long=.5,rough=.2,breath=.12,bright=.6},{{0,.38,840,690},{.46,.26,980,760,.9},{.76,.2,960,740,.8},{1,.2,920,700,.6}})},
-  frog={rate=8000,len=.62,loud=.2,takes=2,sing(.62,{mouth={0,'o',.4,'a',1,'u'},long=.62,rough=.4,breath=.12},{{0,.2,62,86},{.3,.28,58,92}})},
-  cock={rate=11025,len=1.75,loud=.24,tail=.25,wet=.3,sing(1.75,{mouth={0,'e',.2,'i',.5,'a',1,'o'},long=.55,rough=.22,breath=.12,bright=.8},{{0,.16,430,520,.7},{.22,.13,560,590,.8},{.4,.26,620,760},{.7,.98,740,470}})},
-  dog={rate=8000,len=.75,loud=.22,tail=.35,wet=.5,sing(.75,{mouth={0,'o',.1,'a',.2,'o',.6,'a',1,'u'},long=.85,rough=.4,breath=.3,bright=.6},{{0,.14,310,235},{.38,.17,325,215}})},
+  dove=bird{rate=8000,len=1.2,loud=.32,tones={1,.16,.04,0},breath=.08,{0,.17,470,520,.7},{.24,.4,545,475},{.76,.18,480,465,.6},{1,.18,475,455,.5}},
+  cuckoo=bird{rate=8000,len=.62,loud=.32,tones={1,.12,.03,0},breath=.05,{0,.19,668,650},{.3,.28,532,520,.9}},
+  owl=bird{rate=8000,len=1.75,loud=.35,tones={1,.12,.05,0},breath=.07,{0,.3,372,356},{.62,.12,366,372,.6},{.8,.12,372,366,.7},{1.02,.62,384,345}},
+  crow={rate=11025,len=.95,loud=.32,sing(.95,{mouth={0,'e',.12,'a',.3,'o',.55,'e',.66,'a',1,'o'},long=.62,rough=.65,breath=.35,bright=.8},{{0,.3,390,320},{.5,.36,380,295}})},
+  gull={rate=11025,len=1.35,loud=.29,sing(1.35,{mouth={0,'i',.2,'e',.4,'a',1,'e'},long=.5,rough=.2,breath=.12,bright=.6},{{0,.38,840,690},{.46,.26,980,760,.9},{.76,.2,960,740,.8},{1,.2,920,700,.6}})},
+  frog={rate=8000,len=.62,loud=.29,takes=2,sing(.62,{mouth={0,'o',.4,'a',1,'u'},long=.62,rough=.4,breath=.12},{{0,.2,62,86},{.3,.28,58,92}})},
+  cock={rate=11025,len=1.75,loud=.35,tail=.25,wet=.3,sing(1.75,{mouth={0,'e',.2,'i',.5,'a',1,'o'},long=.55,rough=.22,breath=.12,bright=.8},{{0,.16,430,520,.7},{.22,.13,560,590,.8},{.4,.26,620,760},{.7,.98,740,470}})},
+  dog={rate=8000,len=.75,loud=.32,tail=.35,wet=.5,sing(.75,{mouth={0,'o',.1,'a',.2,'o',.6,'a',1,'u'},long=.85,rough=.4,breath=.3,bright=.6},{{0,.14,310,235},{.38,.17,325,215}})},
   -- The guests of an inn: a mug on the table, and a man who laughs.
-  mug={rate=11025,len=.3,loud=.2,takes=2,{'body',hz=340,modes=wood,fall=.026,hard=.001,hits={0,1,.13,.5},loose=.15},{'body',hz=1900,modes=clink,fall=.02,hard=.0004,hits={0,.5,.13,1},vol=.35}},
-  laugh={rate=8000,len=1.05,loud=.2,tail=.2,wet=.4,sing(1.05,{mouth={0,'h',.05,'a',.5,'a',1,'o'},long=1,rough=.18,breath=.25,open=.6},{{0,.13,176,160},{.18,.13,184,158},{.36,.13,172,150,.9},{.54,.13,158,138,.7},{.72,.24,146,112,.5}})}}
+  mug={rate=11025,len=.3,loud=.29,takes=2,{'body',hz=340,modes=wood,fall=.026,hard=.001,hits={0,1,.13,.5},loose=.15},{'body',hz=1900,modes=clink,fall=.02,hard=.0004,hits={0,.5,.13,1},vol=.35}},
+  laugh={rate=8000,len=1.05,loud=.29,tail=.2,wet=.4,sing(1.05,{mouth={0,'h',.05,'a',.5,'a',1,'o'},long=1,rough=.18,breath=.25,open=.6},{{0,.13,176,160},{.18,.13,184,158},{.36,.13,172,150,.9},{.54,.13,158,138,.7},{.72,.24,146,112,.5}})}}
 for name,v in pairs(L) do F.specs[name]=v end
 -- The loops around the hero. The last seconds of a loop, its fold, blend into its start, so it has no gap.
 -- Return a number from 0 to 1. The row of numbers is the same in each start of the game.
@@ -218,15 +218,15 @@ end
 local flat={0,1,1,1}
 F.loops={
   -- Wood burns: a low breath, a dry crackle, and a loud snap at times.
-  fire={rate=11025,len=3.4,fold=.5,loud=.4,{'air',pass='low',hz={0,300,.3,420,.6,280,1,360},wide=1.2,env={0,.8,.2,1,.45,.7,.7,1,1,.8},vol=.26},{'air',hz=2300,wide=1.2,grit={24,.99},env=flat,vol=.8},{'knock',hz={700,2900},rate={0,7,.4,12,.7,5,1,9},fall=.0035,snap=.8,loose=1,env=flat,vol=.7}},
+  fire={rate=11025,len=3.4,fold=.5,loud=.48,{'air',pass='low',hz={0,300,.3,420,.6,280,1,360},wide=1.2,env={0,.8,.2,1,.45,.7,.7,1,1,.8},vol=.26},{'air',hz=2300,wide=1.2,grit={24,.99},env=flat,vol=.8},{'knock',hz={700,2900},rate={0,7,.4,12,.7,5,1,9},fall=.0035,snap=.8,loose=1,env=flat,vol=.7}},
   -- The sea: two waves that roll in, break and run back over the sand.
-  surf={rate=8000,len=7,fold=1,loud=.4,{'air',hz={0,340,.16,760,.26,900,.45,420,.58,360,.72,820,.8,980,1,340},wide=1.2,env={0,.25,.16,.8,.24,1,.42,.35,.56,.25,.7,.75,.78,.95,1,.25}},{'air',at=.6,hz={0,1700,.3,2500,.5,1600,.75,2700,1,1700},wide=1.1,grit={420,.7},env={0,0,.14,.2,.26,1,.48,.15,.62,.1,.78,.9,1,.05},vol=.5}},
+  surf={rate=8000,len=7,fold=1,loud=.56,{'air',hz={0,340,.16,760,.26,900,.45,420,.58,360,.72,820,.8,980,1,340},wide=1.2,env={0,.25,.16,.8,.24,1,.42,.35,.56,.25,.7,.75,.78,.95,1,.25}},{'air',at=.6,hz={0,1700,.3,2500,.5,1600,.75,2700,1,1700},wide=1.1,grit={420,.7},env={0,0,.14,.2,.26,1,.48,.15,.62,.1,.78,.9,1,.05},vol=.5}},
   -- A river or a fountain: small bubbles over a soft run of water.
-  brook={rate=8000,len=3.6,fold=.5,loud=.36,{'air',hz={0,620,.3,800,.6,560,1,700},wide=1.1,env={0,.8,.3,1,.6,.75,1,.9}},{'knock',hz={380,1250},rate=26,fall=.017,bend=1.45,loose=1,env=flat,vol=.8}},
+  brook={rate=8000,len=3.6,fold=.5,loud=.5,{'air',hz={0,620,.3,800,.6,560,1,700},wide=1.1,env={0,.8,.3,1,.6,.75,1,.9}},{'knock',hz={380,1250},rate=26,fall=.017,bend=1.45,loose=1,env=flat,vol=.8}},
   -- Three crickets at three distances.
-  crickets={rate=11025,len=4.2,fold=.3,loud=.42,cricket(4.5,3950,.62,1),cricket(4.5,4250,.81,.55),cricket(4.5,3700,.53,.35)},
+  crickets={rate=11025,len=4.2,fold=.3,loud=.62,cricket(4.5,3950,.62,1),cricket(4.5,4250,.81,.55),cricket(4.5,3700,.53,.35)},
   -- Six guests talk at the same time, so nobody can hear a word.
-  tavern={rate=8000,len=5.2,fold=.6,loud=.36,guest(5.8,112,1.04),guest(5.8,128,1),guest(5.8,98,1.08),guest(5.8,196,.86),guest(5.8,142,.98),guest(5.8,218,.84),{'air',pass='low',hz=420,wide=1.3,env=flat,vol=.13}}}
+  tavern={rate=8000,len=5.2,fold=.6,loud=.45,guest(5.8,112,1.04),guest(5.8,128,1),guest(5.8,98,1.08),guest(5.8,196,.86),guest(5.8,142,.98),guest(5.8,218,.84),{'air',pass='low',hz=420,wide=1.3,env=flat,vol=.13}}}
 F.ground={cobble='foot_stone',rock='foot_stone',lava='foot_stone',basalt='foot_stone',flag='foot_stone',marble='foot_stone',dungeon='foot_stone',cave='foot_stone',crypt='foot_stone',keep='foot_stone',lavapool='foot_stone',
   ice='foot_snow',snow='foot_snow',frost='foot_snow',dirt='foot_dirt',dry='foot_dirt',blight='foot_dirt',field='foot_dirt',sand='foot_sand',ash='foot_sand',mud='foot_mud',mire='foot_mud',murk='foot_water',water='foot_water',waterpool='foot_water',
   forest='foot_leaf',planks='foot_wood',dock='foot_wood',carpet='foot_soft',
