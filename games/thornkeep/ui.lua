@@ -155,6 +155,8 @@ function U.itemLines(it,price,whole)
   if d.food then add('Restores hunger and wounds') end
   if d.boost then add('+'..d.boost[2]..' '..X.markNames[d.boost[1]]..' for 5 minutes') end
   if d.text then add(d.text) end
+  if d.notes then for _,q in ipairs(d.notes(it)) do add(q[1],q[2]) end end
+  if d.blessed then add('Blessed: death does not take it',ice) end
   -- Two marks share a line, so that the text of a rich item stays large on the parchment.
   local first
   for _,m in ipairs(X.marks) do
@@ -173,7 +175,7 @@ function U.itemLines(it,price,whole)
   if price then add(price,gold) end
   return l
 end
-local kinds={weapon=1,armor=2,jewel=3,ammo=4,use=5,tool=6,herb=7,map=8,deed=9,good=10,key=11}
+local kinds={weapon=1,armor=2,jewel=3,ammo=4,use=5,tool=6,rune=6,herb=7,map=8,deed=9,good=10,key=11}
 local function itemRow(it,right) return {icon=X.items[it.id].icon,text=G.itemName(it),c=rarity(it),pips=markCount(it),item=it,right=right} end
 local function itemRows(list,right)
   local rows={}
@@ -485,7 +487,7 @@ make.menu=function(tab)
     if w.tab==1 and r.item then
       if b=='a' then local d=X.items[r.item.id] local n=#U.stack if M.use(r.item) and (d.house or d.id=='boat' or d.id=='waystone' or d.id=='treasure_map') then for i=n,1,-1 do if U.stack[i]==w then return 'close' end end end
       elseif b=='x' then
-        if X.items[r.item.id].kind=='key' or X.items[r.item.id].named then G.say('You keep that.') G.sound('deny') return end
+        if X.items[r.item.id].kind=='key' or X.items[r.item.id].named or r.item.runes and #r.item.runes>0 then G.say('You keep that.') G.sound('deny') return end
         for i,q in ipairs(h.pack) do if q==r.item then table.remove(h.pack,i) break end end
         -- An item is not a dead body, so no creature can raise it.
         local look=require'hero'.lying(r.item)
@@ -810,8 +812,8 @@ make.house=function(q)
 end
 make.build=function(a) G.placing=a return nil end
 make.waystones=function(fn)
-  local w={title='Homeward',width=240,height=150}
-  w.rows=function() local l={} for _,it in ipairs(G.wayList) do l[#l+1]={icon='i_waystone',text=it.place.name,item=it} end return l end
+  local w={title='Choose a place',width=240,height=180}
+  w.rows=function() local l={} for _,it in ipairs(G.wayList) do l[#l+1]={icon=X.items[it.id].icon,text=it.place.name,item=it} end return l end
   w.act=function(r) U.stack={} fn(r.item) return 'close' end
   return w
 end
@@ -876,6 +878,8 @@ for i,t in ipairs(P.towns) do if t.veil then veils[100+i]=t.veil end end
 -- Return true when mist hides the tile i.
 local function hidden(i) local v=veils[World.region[i]] return v and not (G.hero and G.hero.flags[v]) end
 -- Draw both maps again after a land comes out of its mist.
+-- A pack can add its own marks to the realm map: x, y, name and colour.
+function U.marks() return {} end
 function U.unveil() World.changed={} World.mapVersion=World.mapVersion+1 end
 -- Draw the tile x,y on the realm map. The map shows one of four tiles.
 local function plot(x,y)
@@ -1089,6 +1093,8 @@ make.map=function()
           for _,q in ipairs(d.doors or {}) do local x,y=at(q.x,q.y) marker(x,y,red,1) end
         end end
         for _,q in ipairs(G.houses) do local x,y=at(q.x+3,q.y+3) marker(x,y,ice,1) end
+        local marks=U.marks()
+        for _,q in ipairs(marks) do local x,y=at(q.x,q.y) marker(x,y,q.c,1) end
         for _,q in ipairs(goals) do local x,y=at(q.x,q.y) marker(x,y,q.c,2) end
         -- The skull is red while the owner is at home, and grey while he is away. A lair that is a goal keeps the colour of the goal.
         for _,q in ipairs(lairs) do
@@ -1106,6 +1112,7 @@ make.map=function()
           for _,q in ipairs(G.houses) do local x,y=at(q.x+3,q.y+3) label('Home',x,y,ice,4) end
           for i,d in ipairs(P.dungeons) do if d.ey<LAND and known(i,d) then local x,y=at(d.ex,d.ey) label(d.name,x,y,'ffb0b8',5) end end
         end
+        if zoom>=1 then for _,q in ipairs(marks) do local x,y=at(q.x,q.y) label(q.name,x,y,q.c,4) end end
         -- The view from near also names the owner of a lair.
         if zoom>=1 then for _,q in ipairs(lairs) do
           local x,y=at(q.x,q.y)

@@ -1132,7 +1132,7 @@ function G.die(source)
   hero.gather,hero.fishing,hero.swingT,hero.bandage=nil,nil,nil,nil
   hero.pose,hero.cheer=0,nil
   local kept,lost={},{}
-  for _,it in ipairs(hero.pack) do local k=X.items[it.id].kind if k=='key' or k=='deed' or it.id=='waystone' or X.items[it.id].named then kept[#kept+1]=it else lost[#lost+1]=it end end
+  for _,it in ipairs(hero.pack) do local k=X.items[it.id].kind if k=='key' or k=='deed' or X.items[it.id].blessed or X.items[it.id].named then kept[#kept+1]=it else lost[#lost+1]=it end end
   local gold=floor(hero.gold/2)
   if gold>0 then lost[#lost+1]=G.item('gold',gold) end
   hero.gold,hero.pack=hero.gold-gold,kept
@@ -1339,32 +1339,47 @@ function G.cast(id)
   if not s or hero.casting or hero.boat and s.aim=='bind' then return end
   if hero.cool>0 or hero.rollX or (hero.stun or 0)>0 then want('cast',id) return end
   local ok,why=G.canCast(s)
-  if not ok then G.say(why,'ff6a7a') G.sound('deny') return end
+  if not ok then G.way=nil G.say(why,'ff6a7a') G.sound('deny') return end
   if s.aim=='foe' then
     hero.mean=true
     G.target=G.aim(9,false) or G.aim(9,true)
     hero.mean=nil
     if not G.target then G.say('No target in sight.','ff6a7a') G.sound('deny') return end
     face(hero,before(G.target,9))
-  elseif s.aim=='travel' then
-    local list={} for _,it in ipairs(hero.pack) do if it.place then list[#list+1]=it end end
-    if #list==0 then G.say('You have no bound waystone. Homeward takes you to the nearest town.') end
-    G.wayList=list
-    if #list>1 and not G.way then G.open('waystones',function(it) G.way=it G.cast('homeward') end) return end
-    G.way=G.way or list[1]
+  elseif s.aim=='travel' or s.aim=='gate' then
+    if s.aim=='gate' and (hero.wings or hero.boat or hero.ship) then G.way=nil G.say('A gate needs firm ground.','ff6a7a') G.sound('deny') return end
+    if not G.way then
+      local list=G.ways()
+      if #list==0 then
+        if s.aim=='gate' then G.say('Mark a rune with a place first.','ff6a7a') G.sound('deny') return end
+        G.say('You have no marked rune. Homeward takes you to the nearest town.')
+      end
+      G.wayList=list
+      if #list>1 then G.open('waystones',function(it) G.way=it G.cast(s.id) end) return end
+      G.way=list[1]
+    end
   elseif s.aim=='bind' then
-    if G.count('waystone')==0 then G.say('You need a waystone.','ff6a7a') G.sound('deny') return end
+    if G.count('waystone')==0 and G.count('rune')==0 then G.say('You need a blank rune or a waystone.','ff6a7a') G.sound('deny') return end
     if hero.y>=LAND then G.say('The stone stays silent below ground.','ff6a7a') return end
     if hero.wings then G.say('A waystone holds a place on the ground. Land first.','ff6a7a') G.sound('deny') return end
   elseif hero.wings and (s.id=='wisp' or s.id=='thorns') then
     G.say(s.id=='wisp' and 'A wisp does not climb so high. Land first.' or 'Thorns do not grow in the air. Land first.','ff6a7a') G.sound('deny') return
   end
-  hero.sneak,hero.gather,hero.want,hero.lunge=nil,nil,nil,0
+  G.chant(s)
+end
+-- Speak the words of a spell. A blow can break them off. The place of G.way belongs to this spell only. A spell of a pack with free=true
+-- costs nothing and never fails, and its function done does the work.
+function G.chant(s)
   local time=.2+s.circle*.14
-  hero.casting={spell=s,t=time,total=time}
+  hero.sneak,hero.gather,hero.want,hero.lunge=nil,nil,nil,0
+  hero.casting={spell=s,t=time,total=time,way=G.way}
+  G.way=nil
   speak(hero,s.words..'!')
   G.sound('cast')
+  return true
 end
+-- The marked places that the hero carries, as items with the field place.
+function G.ways() local l={} for _,it in ipairs(hero.pack) do if it.place then l[#l+1]=it end end return l end
 -- The light of each bolt of magic: its colour, and its radius in pixels.
 local glints={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
 G.glints=glints
@@ -1399,10 +1414,11 @@ end
 -- Tell if a spell around the hero reaches the creature m. The frost of a hero in the air does not come down to the ground.
 local function reaches(id,m) return id~='rime' or not G.aloft(hero) or G.aloft(m) end
 function G.release(s)
+  if s.free then return s.done() end
   local fail=rnd()>G.spellChance(s)
   hero.mana=hero.mana-(fail and s.mana/2 or s.mana)
   G.train('sorcery',X.circleSkill[s.circle]+22,1.3)
-  if fail then G.say('The spell fails.','ff6a7a') G.sound('fizzle') G.burst(hero.x,hero.y,hero.z+20,8,150,140,160,1.4) return end
+  if fail then G.way=nil G.say('The spell fails.','ff6a7a') G.sound('fizzle') G.burst(hero.x,hero.y,hero.z+20,8,150,140,160,1.4) return end
   for _,p in ipairs(s.parts) do if rnd()>.15+hero.skills.sorcery*.004 then G.take(p[1],p[2]) end end
   local power=(.75+hero.skills.sorcery*.0085+hero.stat.wit*.004)*(1+(hero.sum.power or 0)/100)
   local id=s.id
@@ -1452,13 +1468,15 @@ function G.release(s)
   elseif id=='homeward' then
     local w=G.way G.way=nil
     if w then G.travel(w.place.x,w.place.y) G.say('You arrive at '..w.place.name..'.') else local t=G.nearestTown() G.travel(t.x+3,t.y+5) end
+  elseif id=='bind' and G.count('rune')>0 then require('more.runes.core').mark()
   elseif id=='bind' then
     for _,it in ipairs(hero.pack) do if it.id=='waystone' and not it.place then it.place={x=hero.x,y=hero.y,name=G.where..' '..(rnd(10,99))} G.say('The waystone holds '..it.place.name..'.','ffda48') G.sound('spell') return end end
     for _,it in ipairs(hero.pack) do if it.id=='waystone' then it.place={x=hero.x,y=hero.y,name=G.where..' '..(rnd(10,99))} G.say('The waystone now holds '..it.place.name..'.','ffda48') G.sound('spell') return end end
   elseif id=='wisp' then
     for i=#G.mobs,1,-1 do if G.mobs[i].summon then table.remove(G.mobs,i) end end
     local x,y=G.place(hero.x+1,hero.y) local m=G.spawn('wisp',x,y,{side='ally',fighter=true,pet={},summon=70+hero.skills.sorcery*.6}) m.pet=nil m.follow=true m.hp,m.max=70*power,70*power G.sound('spell')
-  elseif id=='archway' then G.open('arches') end
+  elseif id=='archway' then G.open('arches')
+  elseif s.done then s.done() end
 end
 
 -- Hero update --------------------------------------------------------------
@@ -1595,7 +1613,7 @@ function G.updateHero(dt,ix,iy)
     if not h.struck and (h.swingAt<=0 or h.mount and h.swingAt<.24 and G.passes(h)) then h.struck=true strike() end
     if h.cool<=0 then h.swingT=nil end
   end
-  if h.casting then h.casting.t=h.casting.t-dt if h.casting.t<=0 then local s=h.casting.spell h.casting=nil h.cool=.2 G.release(s) end end
+  if h.casting then h.casting.t=h.casting.t-dt if h.casting.t<=0 then local q=h.casting h.casting=nil h.cool=.2 G.way=q.way G.release(q.spell) end end
   gatherStep(dt)
   h.moving=moving
 end

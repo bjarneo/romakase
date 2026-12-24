@@ -153,6 +153,10 @@ Button X in the list deletes a hero after a question. The last deleted save stay
 A new hero has a name of your own with up to 14 letters. Write it with the sheet of letters or with a keyboard.
 The screen of a new hero has 11 faces, 8 colours of eyes, 20 cuts and 10 beards. The hair and the first clothes can have each of 95 dyes, 55 of them bright.
 A weaver dyes clothes, armour, shields and weapons. The first row of the page `Dye` changes your cut, your beard and the colour of your hair. The six rare dyes work on hair too.
+Each mage sells blank runes and Rune Books. A workbench makes them too. Use a blank rune to mark the place where you stand, and give the place a name.
+A Rune Book holds 16 marked runes and 10 charges. A travel costs one charge, and a gate costs three. One Moonbell and one Bone Dust fill one charge.
+A gate stays open for 40 seconds. You walk through it in both directions, and your beasts follow you. The spells `Homeward` and `World Gate` do the same for mana and herbs.
+Runes and books are blessed, so they stay with you when you die. The realm map shows each marked place in blue. Button Y opens the book when you choose it as the quick item.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
 
@@ -506,6 +510,7 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `cast.lua` lists the figures and their colours.
 - `models.lua` gives each kind of figure its shapes and joints.
 - `faces.lua` holds the faces of people and the colours of their eyes. `hair.lua` holds the cuts and the beards. Put a new face or cut at the end of its list, because a save holds its number.
+- `pen.lua` holds the sheet of letters. `Pen.open` starts it with a title, a text and a function that gets the name. The names of heroes and runes use it.
 - `lobby.lua` holds the title screen with the list of the heroes, the screen of a new hero and the sheet of letters. `board.lua` draws the board of colours for this screen and for the weaver.
 - `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons and the icons use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.
 - `plates.lua` holds the shapes of the armour: the forms for the body, the head, the hands, the shins, the feet and a steed. The figures, the dropped armour and the icons use it.

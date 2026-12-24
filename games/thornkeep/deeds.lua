@@ -1060,9 +1060,11 @@ local function sift(s)
     if it.guise and (X.items[it.guise] or {}).slot~=d.slot then it.guise=nil end
     -- suit tells to which saved outfits an item belongs: 1 is the first, 2 the second and 3 both.
     if it.suit~=1 and it.suit~=2 and it.suit~=3 or not d.slot then it.suit=nil end
-    -- A waystone needs a point inside the world.
-    local p=it.place
-    if type(p)=='table' and p.name and p.x and p.y and num(p.x,1,W-2)==p.x and num(p.y,1,D.H-2)==p.y then p.name=tostring(p.name) else it.place=nil end
+    -- A marked place needs a point inside the world.
+    local function point(p) return type(p)=='table' and p.name and p.x and p.y and num(p.x,1,W-2)==p.x and num(p.y,1,D.H-2)==p.y end
+    if point(it.place) then it.place.name=tostring(it.place.name) else it.place=nil end
+    -- An item of a pack can check its own fields.
+    if d.fair then d.fair(it,point,num) end
     if it.name then it.name=tostring(it.name) end
     if it.maker then it.maker=tostring(it.maker) end
     if it.dig and not P.digs[it.dig] then it.dig=nil end

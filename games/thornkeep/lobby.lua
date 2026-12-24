@@ -2,7 +2,7 @@
 local L={mode='title'}
 local g=love.graphics
 local floor,min,max,abs=math.floor,math.min,math.max,math.abs
-local X,G,M,H,A,U,F,Board=require 'data',require 'game',require 'deeds',require 'hero',require 'audio',require 'ui',require 'folio',require 'board'
+local X,G,M,H,A,U,F,Board,Pen=require 'data',require 'game',require 'deeds',require 'hero',require 'audio',require 'ui',require 'folio',require 'board',require 'pen'
 local gold,white,dim,cream,red,green='ffdb87','fff3ce','a8977c','ffe8a0','ff8a7a','9ae05a'
 local rnd=love.math.random
 local begin                  -- Start the realm. It gets a save, or the calling and the style of a new hero.
@@ -46,7 +46,6 @@ local fields={{'name','Name'},{'calling','Calling'},{'skin','Skin'},{'face','Fac
 local new                    -- The hero in work. style holds what goes into the realm.
 local skins                  -- The numbers of the skins from light to dark.
 local picker                 -- The open board of colours.
-local pen                    -- The open sheet for the name.
 local function bright(c) return floor(c/65536)*.3+floor(c/256)%256*.59+c%256*.11 end
 local function dress()
   local gear=G.clad(new.calling,new.style)
@@ -73,7 +72,7 @@ local function create()
   chance()
   for i=1,2 do A.near(G.heroVoice{voice=i}) end
   body.side,face.side=7,7.5
-  picker,pen=nil,nil
+  picker=nil
   L.mode='create'
 end
 local function place(t,v) for i,q in ipairs(t) do if q==v then return i end end return 1 end
@@ -111,59 +110,10 @@ local function choose()
   dress()
 end
 
--- The name. A gamepad writes with a sheet of letters, and a keyboard writes at once.
-local sheet={'ABCDEFGHIJ','KLMNOPQRST','UVWXYZ\'-.',' '}
-local LONG=14
-local function letters(s) local l={} for ch in s:gmatch('[%z\1-\127\194-\244][\128-\191]*') do l[#l+1]=ch end return l end
-local function tidy(s) return (s:gsub('%s+',' '):gsub('^ ',''):gsub(' $','')) end
--- The key that opens the sheet also sends its letter, and that letter does not count. The next key ends this.
-local function openPen() pen={text=new.style.name,col=1,row=1,low=true,fresh=true} if love.keyboard.setTextInput then love.keyboard.setTextInput(true) end end
-local function closePen(keep)
-  local s=tidy(pen.text)
-  -- The first letter of a name is a capital, also from a keyboard.
-  if keep and s:find('%a') then new.style.name=s:gsub('^%l',string.upper) elseif keep then sound 'deny' return end
-  if love.keyboard.setTextInput then love.keyboard.setTextInput(false) end
-  pen=nil
-  sound(keep and 'select' or 'move')
+-- The name. It has the sheet of letters of pen.lua.
+local function openPen()
+  Pen.open{title='Write the name',text=new.style.name,long=14,other=function() return names[rnd(#names)] end,done=function(s) new.style.name=s end}
 end
-local function add(ch)
-  local l=letters(pen.text)
-  -- A name starts with a letter, and two spaces never follow each other.
-  if #l>=LONG or not F.font:hasGlyphs(ch) or ch=='%' or #l==0 and not ch:find('%a') or ch==' ' and l[#l]==' ' then sound 'deny' return end
-  pen.text=pen.text..ch
-  sound 'move'
-end
-local function erase() local l=letters(pen.text) if #l==0 then sound 'deny' return end l[#l]=nil pen.text=table.concat(l) sound 'move' end
--- The sheet shows small letters after the first one of a word.
-local function small() local l=letters(pen.text) return pen.low and #l>0 and l[#l]~=' ' and l[#l]~='-' end
-local keys={{'Space',function() add ' ' end},{'Delete',erase},{'Done',function() closePen(true) end}}
-local function penPress(b)
-  local last=#sheet
-  if b=='up' or b=='down' then
-    local from=pen.row
-    pen.row=(pen.row-1+(b=='up' and -1 or 1))%last+1
-    -- The last row has three wide keys below ten letters.
-    if pen.row==last and from~=last then pen.col=min(3,floor((pen.col-1)/3.4)+1) elseif from==last and pen.row~=last then pen.col=({2,5,9})[pen.col] end
-    pen.col=min(pen.col,pen.row==last and 3 or #sheet[pen.row])
-    sound 'move'
-  elseif b=='left' or b=='right' then
-    pen.col=step(pen.col,b=='left' and -1 or 1,pen.row==last and 3 or #sheet[pen.row]) sound 'move'
-  elseif b=='a' then
-    if pen.row==last then keys[pen.col][2]() else local ch=sheet[pen.row]:sub(pen.col,pen.col) add(small() and ch:lower() or ch) end
-  elseif b=='b' then if pen.text=='' then closePen(false) else erase() end
-  elseif b=='x' then pen.low=not pen.low sound 'move'
-  elseif b=='y' then pen.text=names[rnd(#names)] sound 'move'
-  elseif b=='start' then closePen(true) end
-end
--- A keyboard writes into the open sheet. Return true when the key is used.
-function L.key(k)
-  if not pen then return false end
-  pen.fresh=nil
-  if k=='backspace' then erase() elseif k=='return' or k=='kpenter' then closePen(true) elseif k=='escape' then closePen(false)
-  elseif k=='up' or k=='down' or k=='left' or k=='right' then penPress(k) end
-  return true
-end
-function L.text(t) if pen and not pen.fresh then add(t) end end
 
 -- Buttons -----------------------------------------------------------------------------------
 local function pressTitle(b)
@@ -195,7 +145,7 @@ local function finish()
   begin(nil,new.calling,s)
 end
 local function pressCreate(b)
-  if pen then return penPress(b) end
+  if Pen.now then return Pen.press(b) end
   if picker then
     if picker.board:press(b) then sound 'move' choose()
     elseif b=='x' then body.side,face.side=(body.side+1)%8,(face.side+1)%8 sound 'move'
@@ -214,8 +164,6 @@ local function pressCreate(b)
   elseif b=='b' then L.open(true) sound 'move' end
 end
 function L.press(b) if L.mode=='title' then pressTitle(b) else pressCreate(b) end end
--- True while the sheet for the name is open, so that the letters of a keyboard are no buttons.
-function L.writes() return pen~=nil end
 
 -- Pictures ----------------------------------------------------------------------------------
 local function button(s,on,x,y,w)
@@ -285,39 +233,6 @@ local function wordOf(id)
   elseif id=='hair' then return s.hue and X.dyes[s.hue].name or 'Shade '..s.hair elseif id=='shirt' then return s.tint and X.dyes[s.tint].name or 'Plain '..s.shirt
   elseif id=='voice' then return s.voice==2 and 'High' or 'Low' end
 end
-local function drawPen(x,y,w)
-  U.text('Write the name',x+10,y+8,gold)
-  U.color('1c1214') g.rectangle('fill',x+10,y+22,w-20,16,2)
-  U.color(gold,.5) g.rectangle('line',x+10.5,y+22.5,w-21,15,2)
-  local s=pen.text
-  U.text(s,x+16,y+27,white)
-  if clock%1<.6 then U.color(gold) g.rectangle('fill',x+17+U.width(s),y+26,1,9) end
-  local l=letters(s)
-  U.text(#l..'/'..LONG,x+w-15,y+27,dim,'r')
-  local k=floor((w-20)/10)
-  local low=small()
-  for r,row in ipairs(sheet) do
-    local ry=y+46+(r-1)*17
-    if r==#sheet then
-      local kw=floor((w-20)/3)
-      for i,q in ipairs(keys) do
-        local kx=x+10+(i-1)*kw
-        local on=pen.row==r and pen.col==i
-        U.color(on and '78502a' or '3a2618') g.rectangle('fill',kx,ry,kw-2,15,2)
-        U.text(q[1],kx+(kw-2)/2,ry+4,on and white or cream,'c')
-      end
-    else
-      for i=1,#row do
-        local ch=row:sub(i,i)
-        local kx=x+10+(i-1)*k
-        local on=pen.row==r and pen.col==i
-        U.color(on and '78502a' or '2a1c18') g.rectangle('fill',kx,ry,k-2,15,2)
-        U.text(low and ch:lower() or ch,kx+(k-2)/2,ry+4,on and white or cream,'c')
-      end
-    end
-  end
-  U.text('A keyboard writes here too.',x+10,y+120,dim)
-end
 local function drawCreate(vw,vh)
   g.setColor(.06,.035,.02,.5) g.rectangle('fill',0,0,vw,vh)
   local pw,ph=min(vw-8,380),min(vh-4,236)
@@ -327,7 +242,7 @@ local function drawCreate(vw,vh)
   local wide=pw-side-14
   local c=X.callings[new.calling]
   local fx=x+wide+8
-  if pen then drawPen(x,y,wide)
+  if Pen.now then Pen.draw(x,y,wide,clock)
   elseif picker then
     U.text(picker.name,x+10,y+8,gold)
     local b=picker.board
@@ -366,11 +281,11 @@ local function drawCreate(vw,vh)
   g.setColor(1,1,1)
   F.figure(face,new.bare,fx+2,y+10,side-6,fh-4,2.18,2.2,clock)
   whole(new.look,fx,y+12+fh,side-2,ph-32-fh,1.35)
-  hints(pen and {{'a','Write'},{'b','Delete'},{'x',pen.low and 'Capitals' or 'Small'},{'y','Other name'},{'start','Done'}} or picker and {{'a','Take'},{'x','Turn'},{'b','Back'}}
+  hints(Pen.now and Pen.hints() or picker and {{'a','Take'},{'x','Turn'},{'b','Back'}}
     or {{'a',(fields[new.sel][1]=='name' and 'Write') or fields[new.sel].board and 'Colours' or 'Next'},{'x','Turn'},{'y','Chance'},{'b','Back'}},x+8,y+ph-13)
 end
 function L.draw(vw,vh,t) clock=t if L.mode=='title' then drawTitle(vw,vh) else drawCreate(vw,vh) end end
 function L.start(fn) begin=fn end
 -- Read the state for a test.
-function L.state() return {list=list,free=free,sel=sel,ask=ask,new=new,picker=picker,pen=pen} end
+function L.state() return {list=list,free=free,sel=sel,ask=ask,new=new,picker=picker} end
 return L

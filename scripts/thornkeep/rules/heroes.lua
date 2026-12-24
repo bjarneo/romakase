@@ -7,7 +7,7 @@ return function(kit)
   local old=love
   love=setmetatable({filesystem=fs,math={random=math.random},keyboard={}},{__index=function() return stub end})
   local H=require 'hero'
-  local U,L=require 'ui',require 'lobby'
+  local U,L,Pen=require 'ui',require 'lobby',require 'pen'
   require('folio').font={hasGlyphs=function(_,ch) return #ch==1 and ch:byte()>31 and ch:byte()<127 or ch=='×' end}
   local begun
   L.start(function(save,calling,style) begun={save=save,calling=calling,style=style} if save then M.unpack(save) else G.new(calling,style) end M.save() end)
@@ -18,21 +18,21 @@ return function(kit)
   -- The first hero.
   L.open() check('an empty list',#state().list==0 and state().free==1)
   press 'a' check('the screen of a new hero',L.mode=='create' and state().new.style.name~='')
-  press 'a' check('the sheet of letters',L.writes())
-  for _=1,20 do L.key 'backspace' end check('an empty name',state().pen.text=='')
-  press 'start' check('a name needs a letter',L.writes())
+  press 'a' check('the sheet of letters',Pen.now)
+  for _=1,20 do Pen.key 'backspace' end check('an empty name',Pen.now.text=='')
+  press 'start' check('a name needs a letter',Pen.now)
 
-  L.text '-' L.text ' ' L.text '7' check('a name starts with a letter',state().pen.text=='')
-  for c in ('torunn  of 2 Rowanmere'):gmatch '.' do L.text(c) end
-  check('at most 14 letters and one space',state().pen.text=='torunn of 2 Ro',state().pen.text)
-  L.text '\195\134' L.key 'backspace' L.text '\195\134' check('no letter without a picture',state().pen.text=='torunn of 2 R',state().pen.text)
-  for _=1,30 do L.key 'backspace' end
+  Pen.type '-' Pen.type ' ' Pen.type '7' check('a name starts with a letter',Pen.now.text=='')
+  for c in ('torunn  of 2 Rowanmere'):gmatch '.' do Pen.type(c) end
+  check('at most 14 letters and one space',Pen.now.text=='torunn of 2 Ro',Pen.now.text)
+  Pen.type '\195\134' Pen.key 'backspace' Pen.type '\195\134' check('no letter without a picture',Pen.now.text=='torunn of 2 R',Pen.now.text)
+  for _=1,30 do Pen.key 'backspace' end
   -- The gamepad writes B, then b, and the wide keys close the sheet.
-  press('right','a') check('a capital first',state().pen.text=='B',state().pen.text)
-  press 'a' check('small letters follow',state().pen.text=='Bb') press('x','a') check('capitals again',state().pen.text=='BbB')
-  press 'b' check('B deletes',state().pen.text=='Bb')
-  press('up','a') check('the space key',state().pen.text=='Bb ') press('right','right','a') check('the key Done',not L.writes() and state().new.style.name=='Bb',state().new.style.name)
-  press 'a' press 'y' check('another name',#state().pen.text>1) L.key 'escape' check('escape keeps the name',state().new.style.name=='Bb')
+  press('right','a') check('a capital first',Pen.now.text=='B',Pen.now.text)
+  press 'a' check('small letters follow',Pen.now.text=='Bb') press('x','a') check('capitals again',Pen.now.text=='BbB')
+  press 'b' check('B deletes',Pen.now.text=='Bb')
+  press('up','a') check('the space key',Pen.now.text=='Bb ') press('right','right','a') check('the key Done',Pen.now==nil and state().new.style.name=='Bb',state().new.style.name)
+  press 'a' press 'y' check('another name',#Pen.now.text>1) Pen.key 'escape' check('escape keeps the name',state().new.style.name=='Bb')
 
   -- Each row changes the hero, and a full round brings him back.
   local function same(a,b) for k,v in pairs(a) do if b[k]~=v then return false end end for k in pairs(b) do if a[k]==nil then return false end end return true end
@@ -69,7 +69,7 @@ return function(kit)
   local first=files['realm.sav']
   for n=2,M.SLOTS do
     L.open() local s=state() check('hero '..n,#s.list==n-1 and s.free==n) for _=1,n-1 do press 'down' end press 'a' check('make hero '..n,L.mode=='create')
-    press 'a' for _=1,20 do L.key 'backspace' end for c in ('hero '..n):gmatch '.' do L.text(c) end press 'start' row(11) press 'a'
+    press 'a' for _=1,20 do Pen.key 'backspace' end for c in ('hero '..n):gmatch '.' do Pen.type(c) end press 'start' row(11) press 'a'
     check('the save of hero '..n,G.hero.name=='Hero '..n and files['realm'..n..'.sav'] and not files['realm'..n..'.bak'],G.hero.name)
   end
   check('the first save stays',files['realm.sav']==first)

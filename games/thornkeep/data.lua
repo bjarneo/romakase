@@ -45,7 +45,7 @@ armour('buckler','Buckler','buckler','shield',35,3,4,{block=.14}) armour('kite',
 armour('cloak','Cloak','cloak','cloak',28,1,2) add('ring','Ring','ring','jewel',60,.1,{slot='ring'}) add('charm','Charm','charm','jewel',80,.1,{slot='charm'})
 -- Tools.
 add('pickaxe','Pickaxe','pick','tool',25,6,{text='Break ore rocks. Keep it in your pack.'}) add('hatchet','Hatchet','hatchet','tool',20,4,{text='Fell trees. Keep it in your pack.',chop=true}) add('rod','Fishing Rod','rod','tool',22,3,{text='Use it beside water.'}) add('shovel','Shovel','shovel','tool',20,5,{text='Dig at the mark on a treasure map.'})
-add('lockpick','Lockpick','picklock','tool',6,.1,{stack=true,text='Opens locked chests.'}) add('waystone','Waystone','waystone','tool',120,1,{text='The Bind spell stores a place in it.'}) add('tome','Spell Tome','tome','key',0,1,{text='It holds each spell you know.'})
+add('lockpick','Lockpick','picklock','tool',6,.1,{stack=true,text='Opens locked chests.'}) add('waystone','Waystone','waystone','tool',120,1,{blessed=true,text='The Bind spell stores a place in it.'}) add('tome','Spell Tome','tome','key',0,1,{text='It holds each spell you know.'})
 add('cabin_deed','Cabin Deed','deed','deed',1200,.1,{house=1,text='Use it on open ground to build a cabin.'}) add('lodge_deed','Lodge Deed','deed','deed',3600,.1,{house=2,text='Use it on open ground to build a lodge.'}) add('manor_deed','Manor Deed','deed','deed',9000,.1,{house=3,text='Use it on open ground to build a manor.'})
 add('boat','Boat Kit','boatkit','tool',650,12,{text='Use it beside water to launch a boat.'}) add('treasure_map','Treasure Map','map','map',60,.1,{text='Use it to mark the place on your map.'}) add('letter','Sealed Letter','letter','key',0,.1,{text='Take it to the person named in your journal.'})
 -- Supplies.
@@ -143,8 +143,8 @@ X.spells={
   {id='cure',name='Cleanse',words='Rein blod',circle=2,mana=8,parts={{'redcap',1},{'moonbell',1}},text='Removes poison.',aim='self'},
   {id='blink',name='Blink',words='Hopp bort',circle=3,mana=13,parts={{'frostfern',1},{'moonbell',1}},text='Jump 6 tiles forward.',aim='dir'},
   {id='thorns',name='Briar Snare',words='Klunger ris',circle=3,mana=17,parts={{'silk',1},{'redcap',2}},text='Thorns hold nearby foes.',aim='area'},
-  {id='homeward',name='Homeward',words='Heim no',circle=3,mana=18,parts={{'moonbell',2},{'bonedust',1}},text='Travel to a bound waystone.',aim='travel'},
-  {id='bind',name='Bind',words='Merk stad',circle=3,mana=22,parts={{'bonedust',2},{'moonbell',1}},text='Store this place in a waystone.',aim='bind'},
+  {id='homeward',name='Homeward',words='Heim no',circle=3,mana=18,parts={{'moonbell',2},{'bonedust',1}},text='Travel to a marked rune or waystone.',aim='travel'},
+  {id='bind',name='Bind',words='Merk stad',circle=3,mana=22,parts={{'bonedust',2},{'moonbell',1}},text='Mark a blank rune or a waystone with this place.',aim='bind'},
   {id='storm',name='Stormcall',words='Toren slaa',circle=4,mana=26,parts={{'emberbloom',2},{'moonbell',2}},text='Lightning strikes up to 5 foes.',aim='area',dmg={30,46}},
   {id='rime',name='Rimeburst',words='Rim taker',circle=4,mana=22,parts={{'frostfern',3}},text='Frost hurts and slows all near you.',aim='area',dmg={22,34}},
   {id='wisp',name='Call Wisp',words='Vette kom',circle=4,mana=30,parts={{'moonbell',2},{'bonedust',2}},text='A wisp fights beside you.',aim='self'},

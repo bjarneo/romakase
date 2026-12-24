@@ -11,6 +11,7 @@ local pad
 local held,repeatT={},0
 local ways={'up','down','left','right'}
 local clock,stale,wake=0,true,2
+local Pen=require 'pen'    -- The sheet of letters for a name.
 local Lobby               -- The list of the heroes and the making of a new one.
 
 -- Input --------------------------------------------------------------------
@@ -551,6 +552,7 @@ local function press(b)
   wake=2
   if b=='b' then spurs=false end
   if mode=='title' then return Lobby.press(b) end
+  if Pen.now then return Pen.press(b) end
   if U.top() then U.press(b) if not U.top() then stale=true end return end
   local h=G.hero
   if G.placing then
@@ -578,13 +580,13 @@ local function down(b,repeated)
 end
 function love.keypressed(k,_,repeated)
   -- The sheet for the name takes all keys of a keyboard.
-  if mode=='title' and Lobby.key(k) then U.pad=false return end
+  if Pen.key(k) then U.pad=false return end
   if k=='escape' or k=='return' and love.keyboard.isDown('rshift') then love.event.quit() return end
   if repeated then return end
   U.pad=false
   if keymap[k] then down(keymap[k]) end
 end
-function love.textinput(t) if mode=='title' then Lobby.text(t) end end
+function love.textinput(t) Pen.type(t) end
 function love.keyreleased(k) if keymap[k] then held[keymap[k]]=nil end end
 function love.gamepadpressed(j,b)
   pad=j
