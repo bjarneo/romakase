@@ -12,10 +12,11 @@ typedef struct { float x,y,u,v; uint8_t r,g,b,a; } tk_vertex;
 typedef struct { float u0,v0,u1,v1,w,h,ox,oy; } tk_sprite;
 typedef struct { int16_t id,lift,tone,smoke; } tk_roof;
 ]]
-local MAXQ=7000
+local MAXQ=7040
 local GLOWS=600                 -- The most quads of the lights that the dark does not dim.
 local lightMesh
-local data,verts,meshes,image,shader
+local data,verts,image,shader,ashen
+local meshes,turn={},1               -- The buffers for the quads of a frame. The next frame uses the next one, so the graphics chip still reads its own.
 -- The same memory as plain numbers: 5 floats and 20 bytes for each vertex. The colour is in the last 4 bytes.
 -- A reference such as verts[i] is a new object until the compiler knows the code. A number that goes into an array never is,
 -- so the writers that run hundreds of times in a frame use these two and leave no garbage.
@@ -69,49 +70,54 @@ function R.load()
   data=love.data.newByteData(ffi.sizeof('tk_vertex')*MAXQ*4)
   verts=ffi.cast('tk_vertex*',data:getFFIPointer())
   dots,tints,cells=ffi.cast('float*',verts),ffi.cast('uint8_t*',verts),ffi.cast('int32_t*',verts)
-  -- LÖVE sends a whole stream buffer at each change, so a small scene uses a small mesh.
+  -- LÖVE sends only the changed part of a static buffer, and the whole of a stream buffer.
   meshes={}
-  for k,count in ipairs{1000,2200,3200,MAXQ,GLOWS} do
+  for k,count in ipairs{MAXQ,MAXQ,MAXQ,GLOWS} do
     local map=ffi.new('uint16_t[?]',count*6)
     for q=0,count-1 do local b,i=q*4,q*6 map[i],map[i+1],map[i+2],map[i+3],map[i+4],map[i+5]=b,b+1,b+2,b,b+2,b+3 end
-    local mesh=g.newMesh(count*4,'triangles','stream')
+    local mesh=g.newMesh(count*4,'triangles','static')
     local bytes=love.data.newByteData(ffi.sizeof(map))
     ffi.copy(bytes:getFFIPointer(),map,ffi.sizeof(map))
     mesh:setVertexMap(bytes,'uint16')
     mesh:setTexture(image)
-    meshes[k]={mesh=mesh,count=count}
+    meshes[k]=mesh
   end
-  lightMesh=table.remove(meshes).mesh
+  lightMesh=table.remove(meshes)
   -- OpenGL ES gives a function argument medium precision, which is too coarse for this atlas.
   -- The varying has high precision, so both shaders read it directly.
   R.plain=g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return Texel(t,VaryingTexCoord.xy)*c; }')
-  -- Low alpha holds light or shadow falloff. Midrange alpha holds ground edge noise.
-  local function scene(before,sheet)
-    local code=([[
-    extern number grey;
-    extern Image figures;
+  -- Low alpha holds light or shadow falloff, up to 12 of 255. Midrange alpha, from 24 on, holds ground edge noise.
+  -- These lines run for each layer of each pixel, so a frame has time for few of them. A dead hero sees grey, and a mark has patterns:
+  -- both have shaders of their own.
+  local function scene(before,sheet,after,head)
+    local code=(head or '')..([[
     BEFORE
+    #ifdef PIXEL
+    extern Image figures;
     vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
       vec4 p;
       if (VaryingTexCoord.x<1.0) p=Texel(t,VaryingTexCoord.xy);
       SHEET
       else p=Texel(figures,VaryingTexCoord.xy-vec2(1.0,0.0));
-      number a=p.a>0.95 ? c.a : (p.a>0.05 ? smoothstep(0.9,1.1,c.a+p.a) : p.a*21.25*c.a);
+      number a=abs(p.a-0.5)<0.45 ? clamp((c.a+p.a)*6.25-5.75,0.0,1.0) : min(1.0,p.a*21.25)*c.a;
       vec3 q=p.rgb*c.rgb;
-      if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);
+      AFTER
       return vec4(q,a);
-    }]]):gsub('BEFORE',function() return before end):gsub('SHEET',function() return sheet end)
+    }
+    #endif]]):gsub('BEFORE',function() return before end):gsub('SHEET',function() return sheet end):gsub('AFTER',function() return after end)
     local made=g.newShader(code)
     made:send('figures',page)
-    made:send('grey',0)
     return made
   end
-  shader=scene('','')
-  -- Only a scene with marks pays for them. The second shader also draws the marks and the shapes of their blows.
-  R.marked=scene(Art.shader,[[
+  shader=scene('','','')
+  ashen=scene('','','q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);')
+  -- This shader also draws the marks and the shapes of their blows.
+  local new=g.getSupported().glsl3
+  R.marked=scene('extern highp float grey;'..Art.shader(#Marks.kinds,new),[[
       else if (VaryingTexCoord.x>=64.0) { p=mark(c); if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15))); return p; }
-      else if (VaryingTexCoord.x>=2.0) { p=VaryingTexCoord.x<34.0 ? Texel(signs,VaryingTexCoord.xy-vec2(2.0,0.0))*c : heat(c); if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15))); return p; }]])
-  R.marked:send('signs',Art.load(Marks.kinds))
+      else if (VaryingTexCoord.x>=2.0) { p=VaryingTexCoord.x<34.0 ? Texel(signs,VaryingTexCoord.xy-vec2(2.0,0.0))*c : heat(c); if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15))); return p; }]],
+      'if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);',new and '#pragma language glsl3\n')
+  Art.send(R.marked,Marks.kinds)
   local id=love.image.newImageData(64,64)
   id:mapPixel(function(x,y) local d=math.sqrt((x-31.5)^2+(y-31.5)^2)/32 local v=max(0,1-d) v=v*v*(3-2*v) return v,v,v,1 end)
   lightImage=g.newImage(id) lightImage:setFilter('linear','linear')
@@ -1229,6 +1235,55 @@ local function stand(scene,cursor,o,d)
     end
   end
 end
+-- Send the quads to the graphics chip. A driver reads the whole list of corners again for each part of it that it did not draw before,
+-- and this takes 2 ms on a handheld. So each part has one of few places and sizes: it starts and ends at a whole number of blocks.
+local BLOCK,STEP=16,128                    -- The quads of a block, and the step for the length of a scene without marks.
+local function part(mesh,from,to)
+  while from<to do
+    -- The largest size that fits at this place: 16, 64, 256 or 1024 quads.
+    local size=BLOCK
+    while size<1024 and from%(size*4)==0 and from+size*4<=to do size=size*4 end
+    mesh:setDrawRange(from*6+1,size*6)
+    g.draw(mesh)
+    from=from+size
+  end
+end
+local function pass(marks,grey)
+  local mesh=meshes[turn]
+  turn=turn%#meshes+1
+  local full=min(MAXQ,ceil(n/STEP)*STEP)
+  ffi.fill(dots+n*20,(full-n)*80)
+  mesh:setVertices(data,1,full*4)
+  g.setColor(1,1,1)
+  local plain=grey>0 and ashen or shader
+  if marks then
+    R.marked:send('grey',grey)
+    -- Only the blocks with a mark or a shape of a blow use the large shader. Their texture coordinates start at 2.
+    local from,last,special=0,0,false      -- last is the end of the last block with a mark.
+    for i=0,n-1,BLOCK do
+      local found=false
+      for k=i*20+2,min(n,i+BLOCK)*20-18,20 do if dots[k]>=2 then found=true break end end
+      if found then
+        if not special then
+          if i>from then g.setShader(plain) part(mesh,from,i) end
+          from,special=i,true
+        end
+        last=i+BLOCK
+      elseif special and i>=last+BLOCK then
+        -- A change of the shader costs more than one plain block with the large one.
+        g.setShader(R.marked) part(mesh,from,last)
+        from,special=last,false
+      end
+    end
+    if special then g.setShader(R.marked) part(mesh,from,last) from=last end
+    if from<n then g.setShader(plain) part(mesh,from,min(full,ceil(n/BLOCK)*BLOCK)) end
+  else
+    g.setShader(plain)
+    mesh:setDrawRange(1,full*6)
+    g.draw(mesh)
+  end
+  g.setShader()
+end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
 -- With dry set, only collect the quads. That lets the compiler meet a place before the player does.
 function R.draw(scene,dry)
@@ -1301,17 +1356,7 @@ function R.draw(scene,dry)
     end
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
-  if n>0 and not dry then
-    local m=meshes[1]
-    for k=2,#meshes do if n>m.count then m=meshes[k] end end
-    m.mesh:setVertices(data,1,n*4)
-    m.mesh:setDrawRange(1,n*6)
-    g.setShader(use)
-    use:send('grey',scene.grey or 0)
-    g.setColor(1,1,1)
-    g.draw(m.mesh)
-    g.setShader()
-  end
+  if n>0 and not dry then pass(use==R.marked,scene.grey or 0) end
   R.stats.quads,R.stats.tiles=n,tiles
   R.ox,R.oy=viewX,viewY
 end
@@ -1643,8 +1688,7 @@ function R.glow(scene)
   n=min(n,GLOWS)
   lightMesh:setVertices(data,1,n*4)
   lightMesh:setDrawRange(1,n*6)
-  g.setShader(shader)
-  shader:send('grey',scene.grey or 0)
+  g.setShader((scene.grey or 0)>0 and ashen or shader)
   g.setBlendMode('add')
   g.setColor(1,1,1)
   g.draw(lightMesh)

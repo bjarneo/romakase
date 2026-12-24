@@ -326,8 +326,8 @@ return function(kit)
   for _,v in ipairs(views) do
     print(('most quads at %dx%d: %d of %d at %d,%d in %s'):format(v.w,v.h,v.best.n,v.most,v.best.x,v.best.y,(kit.World.regionName(v.best.x,v.best.y))))
     check(('quads at %dx%d'):format(v.w,v.h),v.best.n<=v.most,v.best.n..' of '..v.most)
-    -- LÖVE sends a whole buffer at each change. A frame below the limit then costs one buffer that is not much larger.
-    local fits for n in pairs(made.sizes) do if n>=v.most and n<=v.most*1.1 then fits=true end end
+    -- A static buffer sends only its changed part, so one size is enough. A frame can have more quads than the limit for a moment.
+    local fits for n in pairs(made.sizes) do if n>=v.most*1.5 then fits=true end end
     check(('a buffer for %d quads'):format(v.most),fits)
   end
 

@@ -1,7 +1,7 @@
 -- Draw the figures. Each figure keeps its last picture in a cell of one page, and only a new pose draws the cell again.
 -- The GPU gets one record for each shape and finds its surface in the pixel shader. The page then feeds the scene.
 local ffi=require 'ffi'
-local Rig,Models=require 'rig',require 'models'
+local Rig,Models,Shapes=require 'rig',require 'models',require 'shapes'
 local T={}
 local g=love.graphics
 local floor,ceil,max,min,pi=math.floor,math.ceil,math.max,math.min,math.pi
@@ -321,9 +321,9 @@ vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
 ]]
 
 local records,base          -- The sprite records of the renderer.
-local page,solid,ink,data,shapes
+local page,solid,ink,shapes
 local tiles,tileData,corners -- One rectangle on the page for each cell of a batch.
-local raws,meshes
+local raws
 local jobs,jobCount,shapeCount={},0,0
 local wants,wantCount={},0
 local list={}               -- Every cell that holds a picture.
@@ -331,24 +331,35 @@ local free={}               -- Unused record numbers.
 local used=ffi.new('uint8_t[?]',CELLS*ROWS)
 local tick=0
 
+-- One group for each shader: its shapes in this batch, how many they are, and its meshes.
+local groups={}
+local kinds=Shapes.group
 local function build()
   assert(g.getSupported().instancing and g.getSystemLimits().multicanvas>1)
-  solid,ink=g.newShader(solidCode),g.newShader(inkCode)
-  raws,meshes={},{}
+  local new=g.getSupported().glsl3
+  solid,ink=g.newShader((new and '#pragma language glsl3\n' or '')..solidCode),g.newShader(inkCode)
+  local round,flat,grain=g.newShader(Shapes.round(new)),g.newShader(Shapes.flat(new)),Shapes.grain()
+  round:send('tones',Shapes.tones()) round:send('grain',grain) flat:send('grain',grain)
+  raws={}
   for i,s in ipairs{{256,192},{512,256},{1024,512}} do
     local a,b=g.newCanvas(s[1],s[2]),g.newCanvas(s[1],s[2])
     a:setFilter('nearest','nearest') b:setFilter('nearest','nearest')
     raws[i]={w=s[1],h=s[2],color=a,info=b,target={a,b,depth=true},texel={1/s[1],1/s[2]}}
   end
-  -- LÖVE sends a whole stream buffer at each change, so use the smallest that fits.
-  for i,n in ipairs{256,1024,1600,2400,MAXS} do
-    local corner=g.newMesh({{'VertexPosition','float',2}},{{-1,-1},{1,-1},{1,1},{-1,1}},'fan','static')
-    local shape=g.newMesh({{'ShapeA','float',4},{'ShapeB','float',4},{'ShapeC','float',4},{'ShapeO','float',2},{'ShapeT','byte',4}},n,'points','stream')
-    for _,a in ipairs{'ShapeA','ShapeB','ShapeC','ShapeO','ShapeT'} do corner:attachAttribute(a,shape,'perinstance') end
-    meshes[i]={n=n,corner=corner,shape=shape}
+  for k,shader in ipairs{round,flat,solid} do
+    local q={shader=shader,count=0,meshes={}}
+    q.data=love.data.newByteData(ffi.sizeof('tk_shape')*MAXS)
+    q.shapes=ffi.cast('tk_shape*',q.data:getFFIPointer())
+    -- LÖVE sends a whole stream buffer at each change, so use the smallest that fits.
+    for i,n in ipairs{128,512,1024,2048,MAXS} do
+      local corner=g.newMesh({{'VertexPosition','float',2}},{{-1,-1},{1,-1},{1,1},{-1,1}},'fan','static')
+      local shape=g.newMesh({{'ShapeA','float',4},{'ShapeB','float',4},{'ShapeC','float',4},{'ShapeO','float',2},{'ShapeT','byte',4}},n,'points','stream')
+      for _,a in ipairs{'ShapeA','ShapeB','ShapeC','ShapeO','ShapeT'} do corner:attachAttribute(a,shape,'perinstance') end
+      q.meshes[i]={n=n,corner=corner,shape=shape}
+    end
+    groups[k]=q
   end
-  data=love.data.newByteData(ffi.sizeof('tk_shape')*MAXS)
-  shapes=ffi.cast('tk_shape*',data:getFFIPointer())
+  shapes=ffi.new('tk_shape[?]',MAXS)
   tiles=g.newMesh({{'VertexPosition','float',2},{'VertexTexCoord','float',2}},MAXCELLS*4,'triangles','stream')
   local map={}
   for i=0,MAXCELLS*4-4,4 do for _,k in ipairs{1,2,3,1,3,4} do map[#map+1]=i+k end end
@@ -438,24 +449,39 @@ local function pack(from,w,h)
   end
   return jobCount-from+1
 end
-local function batch(from,count,raw,card)
-  local first,last=jobs[from].from,jobs[from+count-1].to
-  local n=last-first
+-- Copy the shapes of a batch to the groups of their shaders, with the place of their cells.
+local function sort(from,count)
+  local a,b,c=groups[1],groups[2],groups[3]
+  local as,bs,cs,an,bn,cn=a.shapes,b.shapes,c.shapes,0,0,0
   for i=from,from+count-1 do
     local j=jobs[i]
     local ox,oy=j.x-j.left+j.ex,j.y-j.top+j.ey
-    for k=j.from,j.to-1 do local s=shapes[k] s.ox,s.oy=ox,oy end
+    for k=j.from,j.to-1 do
+      local s=shapes[k]
+      s.ox,s.oy=ox,oy
+      local q=kinds[s.a]
+      if q==1 then as[an]=s an=an+1 elseif q==2 then bs[bn]=s bn=bn+1 else cs[cn]=s cn=cn+1 end
+    end
   end
-  local m=meshes[1]
-  for i=2,#meshes do if n>m.n then m=meshes[i] end end
-  local size=ffi.sizeof('tk_shape')
-  m.shape:setVertices(first==0 and data or love.data.newDataView(data,first*size,n*size),1,n)
+  a.count,b.count,c.count=an,bn,cn
+end
+local function batch(from,count,raw,card)
+  sort(from,count)
   g.setCanvas(raw.target)
   g.clear(T.none,T.none,false,0)
   g.setDepthMode('greater',true)
   g.setBlendMode('alpha','premultiplied')
-  g.setShader(solid)
-  g.drawInstanced(m.corner,n)
+  for k=1,3 do
+    local q=groups[k]
+    local n=q.count
+    if n>0 then
+      local m=q.meshes[1]
+      for i=2,#q.meshes do if n>m.n then m=q.meshes[i] end end
+      m.shape:setVertices(q.data,1,n)
+      g.setShader(q.shader)
+      g.drawInstanced(m.corner,n)
+    end
+  end
   g.setDepthMode()
   g.setCanvas(card or page)
   g.setBlendMode('replace','premultiplied')

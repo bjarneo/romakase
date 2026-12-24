@@ -209,6 +209,7 @@ local function enter(i)
   G.fade=1
   S.stale=true
 end
+S.acts,S.enter,S.fill=acts,enter,wave         -- The tools for the speed use these.
 -- start is the function of main.lua that begins a realm.
 function S.begin(start)
   G,M,U,X,F,R,World,Stage,Probe=require 'game',require 'deeds',require 'ui',require 'data',require 'folio',require 'render',require 'world',require 'stage',require 'probe'
@@ -304,17 +305,18 @@ local function frames(x,y)
   local w=262
   box(x,y,w,116)
   local fps=S.gap and 1/S.gap or 0
-  -- The number changes four times in one second, so that a person can read it.
-  if S.stale or not shown.fps or S.frames%15==0 then shown.fps,shown.gap,shown.load=floor(fps+.5),('%.1f ms'):format((S.gap or 0)*1000),('%.1f ms'):format((S.load or 0)*1000) end
-  local used=(S.load or 0)*(S.rate or 60)
+  shown.fps,shown.gap,shown.load=floor(fps+.5),('%.1f ms'):format((S.gap or 0)*1000),('%.1f ms'):format((S.load or 0)*1000)
   local c=fps>=EDGE*(S.rate or 60) and green or fps>40 and amber or red
   local wide=say('fps',shown.fps..'',x+12,y+4,c,F.gilt,'l',2.2)
   say('fpsl','FPS',x+18+wide,y+32,dim,F.gilt)
   say('gapl','Frame',x+w-122,y+10,dim,F.font) say('gap',shown.gap or '',x+w-10,y+10,white,F.font,'r')
   say('workl','Work',x+w-122,y+28,dim,F.font) say('work',shown.load or '',x+w-10,y+28,white,F.font,'r')
   say('latel','Late',x+w-122,y+46,dim,F.font) say('late',lateN..'',x+w-10,y+46,lateN>0 and amber or white,F.font,'r')
-  -- The line shows the work of each frame. The upper edge is the time of one frame.
-  local px,py,pw,ph=x+10,y+70,w-20,38
+end
+-- The line shows the work of each frame. The upper edge is the time of one frame.
+local function line(x,y)
+  local used=(S.load or 0)*(S.rate or 60)
+  local px,py,pw,ph=x+10,y+70,242,38
   g.setColor(1,1,1,.07) g.rectangle('fill',px,py,pw,ph)
   g.setColor(1,.45,.4,.7) g.rectangle('fill',px,py+4,pw,1)
   for i=0,STRIP-1 do points[i*2+1],points[i*2+2]=px+i*pw/(STRIP-1),py+ph-min(1.1,strip[(stripAt+i)%STRIP])*(ph-4) end
@@ -343,13 +345,17 @@ local function bottom(w,h)
   box(x,y,bw,62)
   local a=S.act
   say('act',S.i..'. '..a.name,x+12,y+5,gold,F.gilt) say('text',a.text,x+12,y+36,dim,F.font)
-  if S.stale then shown.shapes,shown.quads=thousands(Stage.stats.shapes-(shown.oldShapes or 0)),thousands(R.stats.quads) end
   local cx=x+bw-12
-  for i,q in ipairs{{'Draw calls',S.now and S.now.calls and floor(S.now.calls)..'' or ''},{'Quads',shown.quads or ''},{'Shapes',S.shapes or ''}} do
+  for i,q in ipairs{{'Draw calls',S.now and S.now.calls and floor(S.now.calls)..'' or ''},{'Quads',thousands(R.stats.quads)},{'Shapes',S.shapes or ''}} do
     say('v'..i,q[2]..'',cx,y+8,white,F.font,'r') say('l'..i,q[1],cx,y+32,dim,F.font,'r',.86) cx=cx-(i==1 and 88 or 70)
   end
+  say('mobl','Creatures',cx-6,y+38,dim,F.font,'r',.86)
+end
+-- The number of creatures follows the world without a delay.
+local function tally(w,h)
+  local cx,y=w-20-228,h-70
   local k=1+.5*(S.flash or 0)
-  say('mobs',#G.mobs..'',cx-6,y+2-10*(k-1),S.i==5 and (S.broke>0 and amber or green) or white,F.gilt,'r',1.25*k) say('mobl','Creatures',cx-6,y+38,dim,F.font,'r',.86)
+  say('mobs',#G.mobs..'',cx-6,y+2-10*(k-1),S.i==5 and (S.broke>0 and amber or green) or white,F.gilt,'r',1.25*k)
   if S.i==5 and S.held>0 then
     local s=floor(S.rate+.5)..' FPS with '..S.held..' creatures'
     box(w/2-150,h-106,300,30) say('held',s,w/2,h-104,S.broke>0 and amber or green,F.gilt,'c',.86)
@@ -386,6 +392,28 @@ local function intro(w,h)
     say('i'..i,q[1],x+28,ry,dim,F.font) say('iv'..i,q[2],x+pw-28,ry,white,F.font,'r')
   end
 end
+-- The texts change four times in one second, so that a person can read them. Between two changes each panel is one picture, because the
+-- texts and the bars take 2 ms on a handheld. The panels change in turn, so that no frame has the work of all three.
+-- Each panel has its size and a function that draws it.
+local panels={{262,116,frames},{262,134,device},{0,62,bottom}}
+local EVERY=15
+function S.panels(vw,vh)
+  if S.intro or S.card or S.hide or not S.act then return end
+  panels[3][1]=vw*2-16
+  local k=max(1,g.getHeight()/(vh*2))
+  for i,q in ipairs(panels) do
+    local w,h=ceil(q[1]*k),ceil(q[2]*k)
+    local new=not q.canvas or q.canvas:getWidth()~=w or q.canvas:getHeight()~=h
+    if new then if q.canvas then q.canvas:release() end q.canvas=g.newCanvas(w,h) end
+    if new or q.act~=S.act or S.frames%EVERY==(i-1)*5 then
+      q.act,q.k=S.act,k
+      g.push 'all' g.reset() g.setCanvas(q.canvas) g.clear(0,0,0,0) g.scale(k)
+      if i==3 then g.translate(-8,70-vh*2) q[3](vw*2,vh*2) else q[3](0,0) end
+      g.pop()
+    end
+  end
+end
+local function put(q,x,y) if q.canvas then g.draw(q.canvas,x,y,0,1/q.k,1/q.k) end end
 local oldShapes,oldFrames
 function S.draw(vw,vh)
   -- The mean number of shapes for one frame since the last numbers.
@@ -397,7 +425,12 @@ function S.draw(vw,vh)
   if not S.card then S.calls=g.getStats().drawcalls end
   g.push() g.scale(.5)
   if S.intro then intro(vw*2,vh*2) elseif S.card then card(vw*2,vh*2)
-  elseif not S.hide then frames(8,8) device(vw*2-270,8) bottom(vw*2,vh*2) end
+  elseif not S.hide and S.act then
+    g.setColor(1,1,1) g.setBlendMode('alpha','premultiplied')
+    put(panels[1],8,8) put(panels[2],vw*2-270,8) put(panels[3],8,vh*2-70)
+    g.setBlendMode('alpha')
+    line(8,8) tally(vw*2,vh*2)
+  end
   g.pop()
   S.stale=false
 end
