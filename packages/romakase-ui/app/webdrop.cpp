@@ -1,6 +1,8 @@
 #include "webdrop.hpp"
 #include "config.hpp"
+#include "login_js.hpp"
 #include "net_bt.hpp"
+#include "phone_pad.hpp"
 #include "webdrop_auth.hpp"
 
 #include <algorithm>
@@ -132,73 +134,9 @@ const char* kIndexHtml = R"HTML(<!doctype html>
   </section>
 </main>
 <script>
-// SHA-256, HMAC and PBKDF2 for the login. Browsers offer crypto.subtle only on HTTPS pages.
-const K = Int32Array.of(
-  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2);
-const START = Int32Array.of(0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19);
-const W = new Int32Array(64);
-const rotr = (x, n) => x >>> n | x << 32 - n;
+)HTML";
 
-function compress(h, block) {
-  for (let i = 0; i < 16; i++) W[i] = block[i];
-  for (let i = 16; i < 64; i++) {
-    const x = W[i - 15], y = W[i - 2];
-    W[i] = W[i - 16] + W[i - 7] + (rotr(x, 7) ^ rotr(x, 18) ^ x >>> 3) + (rotr(y, 17) ^ rotr(y, 19) ^ y >>> 10);
-  }
-  let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], k = h[7];
-  for (let i = 0; i < 64; i++) {
-    const t = k + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + (e & f ^ ~e & g) + K[i] + W[i] | 0;
-    const u = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + (a & b ^ a & c ^ b & c) | 0;
-    k = g; g = f; f = e; e = d + t | 0; d = c; c = b; b = a; a = t + u | 0;
-  }
-  h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += k;
-  return h;
-}
-
-// Hash bytes after a start state that already contains `before` bytes.
-function sha256(bytes, state = START, before = 0) {
-  const words = new Int32Array((bytes.length + 72 >> 6) * 16), h = Int32Array.from(state);
-  bytes.forEach((b, i) => { words[i >> 2] |= b << 24 - i % 4 * 8; });
-  words[bytes.length >> 2] |= 128 << 24 - bytes.length % 4 * 8;
-  words[words.length - 1] = (before + bytes.length) * 8;
-  for (let i = 0; i < words.length; i += 16) compress(h, words.subarray(i, i + 16));
-  return h;
-}
-const toBytes = words => Uint8Array.from({length: words.length * 4}, (_, i) => words[i >> 2] >>> 24 - i % 4 * 8);
-const toHex = words => Array.from(words, w => (w >>> 0).toString(16).padStart(8, '0')).join('');
-const utf8 = text => new TextEncoder().encode(text);
-
-function hmac(key) {
-  if (key.length > 64) key = toBytes(sha256(key));
-  const pad = fill => {
-    const words = new Int32Array(16).fill(fill * 0x01010101);
-    key.forEach((b, i) => { words[i >> 2] ^= b << 24 - i % 4 * 8; });
-    return compress(Int32Array.from(START), words);
-  };
-  const inner = pad(0x36), outer = pad(0x5c);
-  return {inner, outer, sign: bytes => sha256(toBytes(sha256(bytes, inner, 64)), outer, 64)};
-}
-
-function pbkdf2(secret, salt, rounds) {
-  const mac = hmac(secret), h = mac.sign(Uint8Array.of(...salt, 0, 0, 0, 1)), out = Int32Array.from(h);
-  const block = new Int32Array(16);
-  block[8] = 1 << 31;
-  block[15] = 96 * 8;
-  for (let i = 1; i < rounds; i++) {
-    block.set(h); h.set(mac.inner); compress(h, block);
-    block.set(h); h.set(mac.outer); compress(h, block);
-    for (let j = 0; j < 8; j++) out[j] ^= h[j];
-  }
-  return out;
-}
-
+const char* kIndexScript = R"HTML(
 const loginEl = document.getElementById('login');
 const appEl = document.getElementById('app');
 const logoutEl = document.getElementById('logout');
@@ -221,11 +159,7 @@ async function api(path, options) {
 async function login(secret) {
   loginStatus.textContent = 'Checking...';
   try {
-    const c = await (await fetch('/api/login')).json();
-    await new Promise(done => setTimeout(done, 20)); // Draw the text before the calculation.
-    const key = toHex(pbkdf2(utf8(secret), utf8(c.salt), c.rounds));
-    const proof = toHex(hmac(utf8(key)).sign(utf8(c.nonce)));
-    const r = await fetch('/api/login', {method: 'POST', body: `nonce=${c.nonce}&proof=${proof}`});
+    const r = await fetch('/api/login', {method: 'POST', body: await proofFor(secret)});
     loginStatus.textContent = r.ok ? '' : await r.text();
     if (r.ok) { secretEl.value = ''; await refresh(); }
   } catch { loginStatus.textContent = 'Romakase does not answer. Try again.'; }
@@ -470,15 +404,22 @@ std::string read_body(int fd, std::string body, std::int64_t content_length) {
 }
 
 constexpr std::string_view kSessionCookie = "romakase_session=";
+constexpr std::string_view kPadCookie = "romakase_pad="; // a phone can have both
 
-std::string session_from_cookie(const std::string& cookie) {
-    size_t pos = cookie.find(kSessionCookie);
+std::string session_from_cookie(const std::string& cookie, std::string_view name) {
+    size_t pos = cookie.find(name);
     if (pos == std::string::npos) return {};
-    pos += kSessionCookie.size();
+    pos += name.size();
     return cookie.substr(pos, cookie.find(';', pos) - pos);
 }
 
-void handle_client(int fd, const std::string& userdata, WebDropAuth& auth) {
+// The text of a header without the spaces around it.
+std::string header_value(const std::string& line, size_t colon) {
+    const size_t a = line.find_first_not_of(" \t", colon + 1);
+    return a == std::string::npos ? "" : line.substr(a, line.find_last_not_of(" \t") - a + 1);
+}
+
+void handle_client(int fd, const std::string& userdata, WebDropAuth& auth, PhonePads& pads) {
     struct timeval tv{30, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
@@ -514,7 +455,7 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth) {
     }
 
     std::int64_t content_length = 0;
-    std::string session;
+    std::string session, pad_session, host, origin, websocket_key;
     std::string hline;
     while (std::getline(hs, hline)) {
         if (!hline.empty() && hline.back() == '\r') hline.pop_back();
@@ -525,7 +466,14 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth) {
         if (k == "content-length") {
             try { content_length = std::stoll(hline.substr(c + 1)); } catch (...) { content_length = -1; }
         } else if (k == "cookie") {
-            session = session_from_cookie(hline);
+            session = session_from_cookie(hline, kSessionCookie);
+            pad_session = session_from_cookie(hline, kPadCookie);
+        } else if (k == "host") {
+            host = header_value(hline, c);
+        } else if (k == "origin") {
+            origin = header_value(hline, c);
+        } else if (k == "sec-websocket-key") {
+            websocket_key = header_value(hline, c);
         }
     }
 
@@ -537,7 +485,13 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth) {
     }
 
     if (method == "GET" && (path == "/" || path == "/index.html")) {
-        send_response(fd, 200, "OK", "text/html; charset=utf-8", kIndexHtml);
+        send_response(fd, 200, "OK", "text/html; charset=utf-8", std::string(kIndexHtml) + kLoginJs + kIndexScript);
+        close(fd);
+        return;
+    }
+
+    if (method == "GET" && path == "/pad") {
+        send_response(fd, 200, "OK", "text/html; charset=utf-8", phone_pad_page());
         close(fd);
         return;
     }
@@ -550,10 +504,11 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth) {
 
     if (path == "/api/login" && method == "POST" && content_length >= 0 && content_length <= 1024) {
         const std::string body = read_body(fd, body_prefix, content_length);
-        switch (auth.login(query_param(body, "nonce"), query_param(body, "proof"), session)) {
+        const bool for_pad = query_param(body, "for") == "pad";
+        switch (auth.login(query_param(body, "nonce"), query_param(body, "proof"), session, for_pad)) {
             case WebDropAuth::Result::Ok:
                 send_response(fd, 200, "OK", "text/plain", "ok",
-                              "Set-Cookie: " + std::string(kSessionCookie) + session +
+                              "Set-Cookie: " + std::string(for_pad ? kPadCookie : kSessionCookie) + session +
                               "; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict\r\n");
                 break;
             case WebDropAuth::Result::Wrong:
@@ -562,6 +517,21 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth) {
             case WebDropAuth::Result::Blocked:
                 send_response(fd, 429, "Too Many Requests", "text/plain", "Too many attempts. Wait 1 minute.");
                 break;
+        }
+        close(fd);
+        return;
+    }
+
+    // The phone gamepad has its own login, which opens nothing else.
+    if (path == "/api/pad" && method == "GET") {
+        if (!auth.has_pad_session(pad_session) && !auth.has_session(session)) {
+            send_response(fd, 401, "Unauthorized", "text/plain", "log in first");
+        } else if (websocket_key.empty()) {
+            send_response(fd, 200, "OK", "text/plain", "ok");
+        } else if (origin != "http://" + host) {
+            send_response(fd, 403, "Forbidden", "text/plain", "another website");
+        } else {
+            pads.serve(fd, auth.has_pad_session(pad_session) ? pad_session : session, websocket_key, body_prefix);
         }
         close(fd);
         return;
@@ -814,10 +784,12 @@ int run_webdrop_server(int argc, char** argv) {
     if (const char* run = std::getenv("RUNTIME_DIRECTORY")) {
         umask(077);
         std::ofstream(std::string(run) + "/code") << auth->code() << '\n';
+        std::ofstream(std::string(run) + "/pad") << auth->pad_code() << '\n';
         umask(022);
     } else {
-        std::fprintf(stderr, "romakase-webdrop: login code %s\n", auth->code().c_str());
+        std::fprintf(stderr, "romakase-webdrop: login code %s, gamepad code %s\n", auth->code().c_str(), auth->pad_code().c_str());
     }
+    const auto pads = std::make_shared<PhonePads>();
 
     static std::atomic<int> clients{0};
     while (!g_stop) {
@@ -832,8 +804,8 @@ int run_webdrop_server(int argc, char** argv) {
             continue;
         }
         ++clients;
-        std::thread([cfd, userdata, auth] {
-            handle_client(cfd, userdata, *auth);
+        std::thread([cfd, userdata, auth, pads] {
+            handle_client(cfd, userdata, *auth, *pads);
             --clients;
         }).detach();
     }

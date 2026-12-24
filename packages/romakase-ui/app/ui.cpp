@@ -249,6 +249,8 @@ void RomakaseUi::refresh_qr() {
     // The page logs in with the code after the #. A browser does not send that part.
     if (webdrop_code_.empty()) webdrop_qr_ = {};
     else encode_qr_code(webdrop_url() + "/#" + webdrop_code_, webdrop_qr_);
+    if (pad_code_.empty()) pad_qr_ = {};
+    else encode_qr_code(webdrop_url() + "/pad#" + pad_code_, pad_qr_);
 }
 
 void RomakaseUi::refresh_access() {
@@ -256,6 +258,8 @@ void RomakaseUi::refresh_access() {
     has_password_ = fs::exists(paths_.password_flag, ec);
     webdrop_code_.clear();
     if (std::ifstream in(paths_.webdrop_code_path); in) in >> webdrop_code_;
+    pad_code_.clear();
+    if (std::ifstream in(paths_.pad_code_path); in) in >> pad_code_;
     lan_ip_ = get_lan_ip();
     refresh_qr();
 }
@@ -481,7 +485,7 @@ void RomakaseUi::build_menu_rows() {
     if (kids_mode_) {
         // The other rows change games, networks or the system. They come back after the PIN.
         if (volume_pct_ >= 0) menu_rows_.push_back(MenuRowKind::Volume);
-        menu_rows_.insert(menu_rows_.end(), {MenuRowKind::Kids, MenuRowKind::Reboot, MenuRowKind::Poweroff});
+        menu_rows_.insert(menu_rows_.end(), {MenuRowKind::PadQr, MenuRowKind::Kids, MenuRowKind::Reboot, MenuRowKind::Poweroff});
         return;
     }
     // The list of recent games has no system of its own. The scope then follows the selected game.
@@ -505,6 +509,7 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.push_back(MenuRowKind::Bluetooth);
     menu_rows_.push_back(MenuRowKind::Community);
     menu_rows_.push_back(MenuRowKind::WebDropQr);
+    menu_rows_.push_back(MenuRowKind::PadQr);
     menu_rows_.push_back(MenuRowKind::Access);
     menu_rows_.push_back(MenuRowKind::Kids);
     menu_rows_.push_back(MenuRowKind::Update);
@@ -624,6 +629,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::Bluetooth: return "Bluetooth";
         case MenuRowKind::Community: return "Community games";
         case MenuRowKind::WebDropQr: return "Upload games";
+        case MenuRowKind::PadQr:     return "Phone gamepad";
         case MenuRowKind::Access:    return "Remote access";
         case MenuRowKind::Kids:      return "Kids mode";
         case MenuRowKind::Update:    return "System update";
@@ -669,7 +675,8 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::Wifi:      return "Networks >";
         case MenuRowKind::Bluetooth: return "Devices >";
         case MenuRowKind::Community: return installing_ ? "Installing >" : "Browse >";
-        case MenuRowKind::WebDropQr: return "QR code >";
+        case MenuRowKind::WebDropQr:
+        case MenuRowKind::PadQr:     return "QR code >";
         case MenuRowKind::Access:    return has_password_ ? "Password, SSH >" : "Set a password >";
         case MenuRowKind::Kids:      return kids_mode_ ? "on >" : "off >";
         case MenuRowKind::Update:
@@ -1435,7 +1442,7 @@ bool RomakaseUi::handle_typed(char c, double now_sec, LaunchRequest* out_launch)
 }
 
 void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) {
-    if (menu_page_ == MenuPage::WebDropQr) {
+    if (menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr) {
         if (act == Action::Back || act == Action::Accept || act == Action::Menu) {
             menu_page_ = MenuPage::Main;
             audio_.play_sfx(SfxKind::Back);
@@ -1543,9 +1550,9 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
                 start_bt_refresh(false);
             } else if (cur == MenuRowKind::Community) {
                 open_community();
-            } else if (cur == MenuRowKind::WebDropQr) {
+            } else if (cur == MenuRowKind::WebDropQr || cur == MenuRowKind::PadQr) {
                 refresh_access();
-                menu_page_ = MenuPage::WebDropQr;
+                menu_page_ = cur == MenuRowKind::PadQr ? MenuPage::PadQr : MenuPage::WebDropQr;
                 audio_.play_sfx(SfxKind::Accept);
             } else if (cur == MenuRowKind::Access) {
                 refresh_access();
@@ -1609,6 +1616,11 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
 bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>& actions,
                         bool had_activity, int controller_count, LaunchRequest* out_launch,
                         const std::string& typed) {
+    if (controller_count > controller_count_ && menu_open_ && menu_page_ == MenuPage::PadQr) {
+        toast_text_ = "A gamepad is connected.";
+        toast_until_ = now_sec + 3.0;
+        audio_.play_sfx(SfxKind::Accept);
+    }
     controller_count_ = controller_count;
     if (last_activity_ <= 0.0) last_activity_ = now_sec;
 
@@ -1897,7 +1909,7 @@ void RomakaseUi::render(double now_sec) {
     if (menu_anim_ > 0.002f) {
         render_menu_overlay();
         if (menu_page_ == MenuPage::Osk) render_osk_overlay();
-        else if (menu_page_ == MenuPage::WebDropQr) render_qr_modal();
+        else if (menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr) render_qr_modal();
         else if (menu_page_ == MenuPage::Pin) render_pin_overlay();
     }
 
@@ -2081,7 +2093,7 @@ void RomakaseUi::render_bottom_bar() {
             fonts_.draw_text(renderer_, FontWeight::Medium, 23, "Web Drop  " + webdrop_url(),
                              vw - margin, y, sc.fg, TextAlign::Right, vw - 940);
         }
-        if (menu_page_ == MenuPage::WebDropQr) {
+        if (menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr) {
             draw_hint_pill(x, y, "B", "Close");
         } else if (menu_page_ == MenuPage::Access) {
             x = draw_hint_pill(x, y, "↑↓", "Move");
@@ -2226,30 +2238,32 @@ void RomakaseUi::render_qr_box(const QrCode& qr, float cx, float cy, float box_s
 void RomakaseUi::render_qr_modal() {
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
+    const bool pad = menu_page_ == MenuPage::PadQr;
+    const std::string& code = pad ? pad_code_ : webdrop_code_;
     float box_w = std::min(700.0f, vw - 80.0f);
-    float box_h = webdrop_code_.empty() ? 200.0f : 640.0f;
+    float box_h = code.empty() ? 200.0f : 640.0f;
     float bx = (vw - box_w) * 0.5f;
     float by = (GlRenderer::VH - box_h) * 0.5f - 16.0f;
 
     renderer_.draw_rect(bx, by, box_w, box_h, sc.bg);
     renderer_.draw_rect_outline(bx, by, box_w, box_h, 2.0f, sc.accent);
 
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32.0f, "Upload games",
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32.0f, pad ? "Phone gamepad" : "Upload games",
                      vw * 0.5f, by + 44.0f, sc.bright_fg, TextAlign::Center);
-    if (webdrop_code_.empty()) {
+    if (code.empty()) {
         fonts_.draw_text(renderer_, FontWeight::Medium, 24, "Web Drop is off.",
                          vw * 0.5f, by + 104, sc.bright_fg, TextAlign::Center);
         fonts_.draw_text(renderer_, FontWeight::Regular, 24, "Open Remote access to turn it on.",
                          vw * 0.5f, by + 146, sc.fg, TextAlign::Center, box_w - 48.0f);
         return;
     }
-    render_qr_box(webdrop_qr_, vw * 0.5f, by + 278.0f, 380.0f);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 28, webdrop_url(),
+    render_qr_box(pad ? pad_qr_ : webdrop_qr_, vw * 0.5f, by + 278.0f, 380.0f);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, webdrop_url() + (pad ? "/pad" : ""),
                      vw * 0.5f, by + 506, sc.accent, TextAlign::Center, box_w - 48.0f);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 28, "Login code " + webdrop_code_,
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, "Login code " + code,
                      vw * 0.5f, by + 550, sc.bright_fg, TextAlign::Center, box_w - 48.0f);
-    std::string subtitle = lan_ip_.empty()
-        ? "Scan to upload ROMs or BIOS files."
+    std::string subtitle = pad ? "Each phone is one player."
+        : lan_ip_.empty() ? "Scan to upload ROMs or BIOS files."
         : ("Scan or open http://" + mdns_host_);
     fonts_.draw_text(renderer_, FontWeight::Regular, 24, subtitle,
                      vw * 0.5f, by + 596, sc.fg, TextAlign::Center, box_w - 48.0f);
@@ -3621,7 +3635,8 @@ void RomakaseUi::render_menu_overlay() {
         }
     }
 
-    if (menu_page_ == MenuPage::Osk || menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::Pin)
+    if (menu_page_ == MenuPage::Osk || menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr ||
+        menu_page_ == MenuPage::Pin)
         renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.78f));
 }
 

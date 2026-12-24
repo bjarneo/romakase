@@ -83,7 +83,7 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, Access, Kids, KidsGames, Pin, Update };
+    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, PadQr, Access, Kids, KidsGames, Pin, Update };
     enum class OskPurpose { Wifi, CurrentPassword, NewPassword };
     enum class AccessRow { Password, Ssh, WebDrop };
     enum class KidsRow { Mode, Games, Time, Pin };
@@ -105,6 +105,7 @@ private:
         Bluetooth,
         Community,
         WebDropQr,
+        PadQr,
         Access,
         Kids,
         Update,
@@ -293,6 +294,8 @@ private:
     std::string mdns_host_ = "romakase.local";
     QrCode webdrop_qr_;
     std::string webdrop_code_; // empty when Web Drop does not run
+    QrCode pad_qr_;            // the phone gamepad
+    std::string pad_code_;
     bool has_password_ = false;
     double last_access_poll_ = -100.0;
     int access_cursor_ = 0;

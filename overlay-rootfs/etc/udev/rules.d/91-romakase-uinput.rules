@@ -1,0 +1,2 @@
+# Web Drop runs as the launcher account and adds a gamepad for each phone.
+KERNEL=="uinput", SUBSYSTEM=="misc", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"

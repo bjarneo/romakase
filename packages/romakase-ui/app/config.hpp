@@ -23,6 +23,7 @@ struct Paths {
     std::string configgen_bin = "/usr/local/bin/romakase-configgen";
     std::string password_flag = "/run/romakase/has-password";     // from romakase-access
     std::string webdrop_code_path = "/run/romakase-webdrop/code"; // from romakase-webdrop
+    std::string pad_code_path = "/run/romakase-webdrop/pad";      // the same, for the phone gamepad
     std::string update_bin = "/usr/local/bin/romakase-update";
     std::string update_progress = "/run/romakase/update-progress"; // from romakase-update.service
     std::string update_group = "/sys/fs/cgroup/system.slice/romakase-update.service"; // exists while it runs

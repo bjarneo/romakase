@@ -46,6 +46,7 @@ Both images are captures from `romakase-ui`.
 - [Quick start](#quick-start)
 - [Supported systems](#supported-systems)
 - [Controls](#controls)
+- [Phone gamepad](#phone-gamepad)
 - [Community games](#community-games)
 - [Kids mode](#kids-mode)
 - [Look and feel](#look-and-feel)
@@ -416,6 +417,26 @@ To change a hotkey, set `hotkeys.<action>=<button>` in
 `l3`, `r3`, `dpad_up`, `dpad_down`, `dpad_left` and `dpad_right`. Use `none`
 to turn a hotkey off.
 
+## Phone gamepad
+
+A phone can be a gamepad. It needs a browser and the same network, and no app.
+
+1. Press `START` and select `Phone gamepad`.
+2. Scan the QR code with the phone.
+
+Up to 4 phones can play at the same time, and each phone is one player. A phone
+can also join while a game runs. Select `Use stick` to change the D-pad to an
+analog stick. In an emulator, `MENU` opens the Game Menu.
+
+To connect without the QR code, open `http://romakase.local/pad` and type the
+login code from the screen. This code opens only the gamepad. It does not open
+the files and settings of Web Drop.
+
+- The phone has no right stick.
+- When a phone leaves the page, its player stays for 20 seconds. The phone then
+  comes back as the same player.
+- The gamepad is a part of Web Drop, so it does not work when Web Drop is off.
+
 ## Community games
 
 Players share LÖVE games for RomakaseOS. Browse them
@@ -452,7 +473,8 @@ of 4 digits protects the choice.
 4. Press `START` and choose a PIN.
 
 Continue Playing and the search hide all other games too. The settings keep only
-the colour scheme, the music, the volume, `Kids mode`, `Restart` and `Power off`.
+the colour scheme, the music, the volume, `Phone gamepad`, `Kids mode`, `Restart`
+and `Power off`.
 Kids mode stays on after a restart.
 
 To change the games or to turn kids mode off, open `Kids mode` and type the PIN.
@@ -1051,7 +1073,7 @@ packages/             PKGBUILDs built into out/repo
   romakase-configgen/   defaults, romakase.conf template, user readme
   romakase-games/       built-in RomakaseOS original games
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
-  romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, and boot picture
+  romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, phone gamepad, and boot picture
 games/                source files for built-in RomakaseOS LÖVE games
 community/            links to the LÖVE games that players share
 installer/            installer of the ISO: screens, drive setup and initramfs hook
@@ -1066,7 +1088,7 @@ scripts/
   build-h700-kernel.sh  build the handheld kernel and U-Boot from source
   h700-packages.sh      download or update the locked Arch Linux ARM packages
   sign-update.sh        sign a release for romakase-update
-  test-*.sh             checks for updates, passwords, Web Drop, kids mode and community games
+  test-*.sh             checks for updates, passwords, Web Drop, the phone gamepad, kids mode and community games
   test-iso.py           install from the ISO in QEMU
   make-installer-font.py  regenerate the font of the installer
   make-branding.py      regenerate the branding PNGs

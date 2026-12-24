@@ -1,5 +1,5 @@
 [Unit]
-Description=Romakase browser upload portal (http://romakase.local)
+Description=Romakase browser upload portal and phone gamepad (http://romakase.local)
 After=network.target romakase-userdata-init.service
 
 [Service]
@@ -14,8 +14,10 @@ ProtectSystem=strict
 ReadWritePaths=/userdata
 ProtectHome=yes
 PrivateTmp=yes
-PrivateDevices=yes
-# The launcher reads the login code from this folder.
+# Only the usual devices such as /dev/null, and the one that adds a gamepad.
+DevicePolicy=closed
+DeviceAllow=/dev/uinput w
+# The launcher reads the login codes from this folder.
 RuntimeDirectory=romakase-webdrop
 RuntimeDirectoryMode=0700
 ExecStart=/usr/bin/romakase-webdrop --port 80 --userdata /userdata

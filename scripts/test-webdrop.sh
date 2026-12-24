@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Test the Web Drop login. The script compiles only the server and runs the
-# JavaScript of its page in Node.
+# Test the Web Drop login and the phone gamepad. The script compiles only the
+# server and runs the JavaScript of its page in Node. A text file takes the
+# place of the gamepad in the kernel.
 #
 # Needs a C++20 compiler, the OpenSSL headers and Node.
 #
@@ -23,8 +24,30 @@ cat >"$TMP/main.cpp" <<'CPP'
 #include "webdrop.hpp"
 int main(int argc, char** argv) { return rk::run_webdrop_server(argc, argv); }
 CPP
+cat >"$TMP/pad.cpp" <<'CPP'
+#include "pad_device.hpp"
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+static void log(int pad, const char* text) {
+    if (FILE* out = std::fopen(std::getenv("PADS"), "a")) {
+        std::fprintf(out, "%d %s\n", pad, text);
+        std::fclose(out);
+    }
+}
+static std::atomic<int> count{0};
+rk::PadDevice::PadDevice() : fd_(++count) { log(fd_, "new"); }
+rk::PadDevice::~PadDevice() { log(fd_, "gone"); }
+void rk::PadDevice::set(const PadState& s) {
+    if (s == now_) return;
+    now_ = s;
+    char text[32];
+    std::snprintf(text, sizeof(text), "%d %d %d", s.buttons, s.x, s.y);
+    log(fd_, text);
+}
+CPP
 jobs=()
-for src in "$TMP/main.cpp" "$APP"/{webdrop,webdrop_auth,config,net_bt,process}.cpp; do
+for src in "$TMP/main.cpp" "$TMP/pad.cpp" "$APP"/{webdrop,webdrop_auth,phone_pad,config,net_bt,process}.cpp; do
   "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -I"$APP" -c -o "$TMP/$(basename "$src" .cpp).o" "$src" &
   jobs+=($!)
 done
@@ -36,16 +59,18 @@ password='correct horse 9"<é'
 printf '%s\n' "$password" | "$TMP/webdrop" --hash-password >"$TMP/userdata/system/access/webdrop"
 
 port=$((20000 + RANDOM % 20000))
-RUNTIME_DIRECTORY="$TMP/run" "$TMP/webdrop" --port "$port" --userdata "$TMP/userdata" 2>/dev/null &
+PADS="$TMP/pads" RUNTIME_DIRECTORY="$TMP/run" "$TMP/webdrop" --port "$port" --userdata "$TMP/userdata" 2>/dev/null &
 server=$!
-for _ in {1..100}; do [[ -s "$TMP/run/code" ]] && break; sleep 0.05; done
+for _ in {1..100}; do [[ -s "$TMP/run/pad" ]] && break; sleep 0.05; done
 
-PASSWORD="$password" CODE="$(<"$TMP/run/code")" CODE_MODE="$(stat -c %a "$TMP/run/code")" URL="http://127.0.0.1:$port" \
+PASSWORD="$password" CODE="$(<"$TMP/run/code")" CODE_MODE="$(stat -c %a "$TMP/run/code" "$TMP/run/pad" | xargs)" \
+  PAD_CODE="$(<"$TMP/run/pad")" PADS="$TMP/pads" URL="http://127.0.0.1:$port" \
   FILES="$TMP/userdata" node --input-type=module - <<'JS'
 import {createHash, createHmac, pbkdf2Sync} from 'node:crypto';
 import {existsSync, readFileSync} from 'node:fs';
+import {connect} from 'node:net';
 
-const {PASSWORD, CODE, CODE_MODE, URL: base, FILES} = process.env;
+const {PASSWORD, CODE, CODE_MODE, PAD_CODE, PADS, URL: base, FILES} = process.env;
 let failures = 0;
 const check = (name, ok, detail = '') => {
   console.log(ok ? 'PASS ' : 'FAIL ', name, ok ? '' : detail);
@@ -75,7 +100,7 @@ const cookieOf = r => (r.headers.get('set-cookie') ?? '').split(';')[0];
 
 check('another site cannot show the page in a frame', home.headers.get('x-frame-options') === 'DENY');
 check('the code has 8 digits', /^\d{8}$/.test(CODE), CODE);
-check('only the owner can read the code', CODE_MODE === '600', CODE_MODE);
+check('only the owner can read the codes', CODE_MODE === '600 600', CODE_MODE);
 
 const calls = [['GET', '/api/status'], ['GET', '/api/systems'], ['GET', '/api/conf'], ['PUT', '/api/conf'],
   ['PUT', '/api/upload?target=roms/snes&name=a.sfc'], ['DELETE', '/api/file?target=roms/snes&name=a.sfc'], ['POST', '/api/logout']];
@@ -112,6 +137,81 @@ check('no handler text in the page', !/onclick="/.test(page));
 
 check('log out', (await call('POST', '/api/logout')).status === 200 && (await call('GET', '/api/status')).status === 401);
 check('the other session stays', (await fetch(base + '/api/status', {headers: {cookie: cookieOf(byPassword)}})).status === 200);
+
+// The phone gamepad.
+const wait = ms => new Promise(done => setTimeout(done, ms));
+const padLogin = async secret => {
+  const c = await challenge();
+  return fetch(base + '/api/login', {method: 'POST', body: `nonce=${c.nonce}&proof=${prove(secret, c)}&for=pad`});
+};
+const pads = () => existsSync(PADS) ? readFileSync(PADS, 'utf8').trim().split('\n') : [];
+const frame = (opcode, data, mask = [1, 2, 3, 4]) => Buffer.from([0x80 | opcode, 0x80 | data.length, ...mask, ...data.map((b, i) => b ^ mask[i % 4])]);
+const press = (buttons, x = 0, y = 0) => frame(2, [buttons & 255, buttons >> 8, x & 255, y & 255]);
+// Opens a WebSocket by hand, so that the test can send wrong data too. `out` collects the answers.
+const phone = async (cookie, {origin = base, early = Buffer.alloc(0)} = {}) => {
+  const socket = connect(new URL(base).port, '127.0.0.1');
+  const p = {socket, out: Buffer.alloc(0), ended: false, send: data => socket.write(data)};
+  socket.on('data', data => { p.out = Buffer.concat([p.out, data]); }).on('close', () => { p.ended = true; }).on('error', () => {});
+  socket.write(Buffer.concat([Buffer.from(`GET /api/pad HTTP/1.1\r\nHost: ${new URL(base).host}\r\nOrigin: ${origin}\r\nConnection: Upgrade\r\n` +
+    `Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nCookie: ${cookie}\r\n\r\n`), early]));
+  await wait(150);
+  p.head = p.out.toString('latin1').split('\r\n\r\n')[0];
+  p.out = p.out.subarray(p.head.length + 4);
+  return p;
+};
+const padPage = await (await fetch(base + '/pad')).text();
+check('the page of the gamepad has the login', padPage.includes('function pbkdf2') && padPage.endsWith('</html>\n'));
+let syntax = '';
+try { new Function(`return async () => {${padPage.split('<script>')[1].split('</script>')[0]}}`); } catch (error) { syntax = error.message; }
+check('the script of the gamepad has no syntax error', !syntax, syntax);
+check('the two codes are different', PAD_CODE !== CODE && /^\d{8}$/.test(PAD_CODE));
+check('the code of the gamepad does not open Web Drop', (await login(PAD_CODE)).status === 403);
+const padEntry = await padLogin(PAD_CODE);
+const padCookie = cookieOf(padEntry);
+check('log in to the gamepad', padEntry.status === 200 && padCookie.startsWith('romakase_pad='), padCookie);
+const asSession = {cookie: padCookie.replace('romakase_pad', 'romakase_session')};
+check('the session of the gamepad opens no files', (await Promise.all(calls.map(([method, path]) =>
+  fetch(base + path, {method, headers: asSession})))).every(r => r.status === 401));
+check('no gamepad without a login', (await fetch(base + '/api/pad')).status === 401 && (await phone('')).head.startsWith('HTTP/1.1 401'));
+check('no gamepad from another website', (await phone(padCookie, {origin: 'http://evil.example'})).head.startsWith('HTTP/1.1 403') && !pads().length, pads());
+
+const one = await phone(padCookie, {early: press(1)});
+check('the handshake', one.head.startsWith('HTTP/1.1 101') && one.head.includes('Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo='), one.head);
+one.send(Buffer.concat([press(1 | 128), press(2048 | 8192, -127, 127)]));
+one.send(press(0, -128, 5).subarray(0, 5));
+await wait(100);
+one.send(press(0, -128, 5).subarray(5));
+await wait(100);
+check('buttons, the stick and a message in 2 parts', pads().join() === '1 new,1 1 0 0,1 129 0 0,1 10240 -127 127,1 0 -127 5', pads());
+one.send(press(0x8000 | 4));
+one.send(frame(9, [104, 105]));
+await wait(100);
+check('the phone gets its answers', one.out.equals(Buffer.from([0x82, 1, 0x31, 0x8a, 2, 104, 105])) && pads().at(-1) === '1 4 0 0', [...one.out]);
+one.socket.destroy();
+await wait(150);
+check('a lost phone releases its buttons', pads().at(-1) === '1 0 0 0', pads());
+const again = await phone(padCookie, {early: press(2)});
+check('the phone comes back as the same gamepad', pads().at(-1) === '1 2 0 0' && !pads().includes('2 new'), pads());
+const newer = await phone(padCookie, {early: press(8)});
+again.send(press(64));
+await wait(150);
+check('the newest connection of a phone has the control', pads().at(-1) === '1 8 0 0' && again.ended, pads());
+for (const [text, data] of [['no mask', Buffer.from([0x82, 1, 0])], ['a long message', Buffer.from([0x82, 0xfe, 1, 0])], ['a part', Buffer.from([0x02, 0x81, 0, 0, 0, 0, 0])]]) {
+  const wrong = await phone(padCookie);
+  wrong.send(data);
+  await wait(150);
+  check(`wrong data ends the connection: ${text}`, wrong.ended);
+}
+const others = [];
+for (let i = 0; i < 4; i++) others.push(await phone(cookieOf(await padLogin(i ? PAD_CODE : PASSWORD)), {early: press(1)}));
+check('4 phones at most', pads().filter(line => line.endsWith('new')).length === 4 && others[3].out.toString().includes('4 phones'), pads());
+const silent = Date.now();
+while (!others[0].ended && Date.now() - silent < 8000) { for (const p of others.slice(1, 3)) p.send(press(1)); await wait(200); }
+check('a silent phone leaves, the others stay', others[0].ended && !others[1].ended && pads().at(-1) === '2 0 0 0', pads());
+others[1].send(frame(8, []));
+await wait(150);
+check('a phone that closes the page leaves', others[1].ended);
+void newer;
 
 const c = await challenge();
 check('a nonce works', (await send(c.nonce, prove(CODE, c))).status === 200);

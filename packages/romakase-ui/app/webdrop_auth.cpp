@@ -90,7 +90,8 @@ bool check_password_key(const std::string& line, const std::string& password) {
     return key.size() == want.size() && CRYPTO_memcmp(key.data(), want.data(), want.size()) == 0;
 }
 
-WebDropAuth::WebDropAuth(const std::string& key_file) : rounds_(kRounds), salt_(random_hex(16)), code_(random_code()) {
+WebDropAuth::WebDropAuth(const std::string& key_file) : rounds_(kRounds), salt_(random_hex(16)), code_(random_code()),
+                                                    pad_code_(random_code()) {
     int rounds = 0;
     std::string salt, key;
     if (std::ifstream in(key_file); in >> rounds >> salt >> key) {
@@ -105,8 +106,9 @@ WebDropAuth::WebDropAuth(const std::string& key_file) : rounds_(kRounds), salt_(
             std::fprintf(stderr, "romakase-webdrop: %s is not valid\n", key_file.c_str());
         }
     }
-    // The page does not know which secret the person types, so both keys have one salt.
+    // The page does not know which secret the person types, so all keys have one salt.
     code_key_ = derive_key(code_, salt_, rounds_);
+    pad_code_key_ = derive_key(pad_code_, salt_, rounds_);
 }
 
 std::string WebDropAuth::challenge() {
@@ -117,7 +119,8 @@ std::string WebDropAuth::challenge() {
            "\",\"rounds\":" + std::to_string(rounds_) + "}";
 }
 
-WebDropAuth::Result WebDropAuth::login(const std::string& nonce, const std::string& proof, std::string& out_session) {
+WebDropAuth::Result WebDropAuth::login(const std::string& nonce, const std::string& proof, std::string& out_session,
+                                       bool for_pad) {
     std::lock_guard lock(mutex_);
     const auto now = Clock::now();
     while (!failures_.empty() && now - failures_.front() > kFailureWindow) failures_.pop_front();
@@ -126,22 +129,33 @@ WebDropAuth::Result WebDropAuth::login(const std::string& nonce, const std::stri
     const auto it = std::find_if(nonces_.begin(), nonces_.end(), [&](const Nonce& n) { return n.value == nonce; });
     const bool fresh = it != nonces_.end() && it->expires > now;
     if (it != nonces_.end()) nonces_.erase(it);
-    if (!fresh || !(proves(password_key_, nonce, proof) || proves(code_key_, nonce, proof))) {
+    if (!fresh || !(proves(password_key_, nonce, proof) || proves(code_key_, nonce, proof) ||
+                    (for_pad && proves(pad_code_key_, nonce, proof)))) {
         failures_.push_back(now);
         return Result::Wrong;
     }
 
     out_session = random_hex(32);
-    if (sessions_.size() >= kMaxSessions) sessions_.pop_front();
-    sessions_.push_back(out_session);
+    auto& sessions = for_pad ? pad_sessions_ : sessions_;
+    if (sessions.size() >= kMaxSessions) sessions.pop_front();
+    sessions.push_back(out_session);
     return Result::Ok;
+}
+
+static bool contains(const std::deque<std::string>& sessions, const std::string& session) {
+    return std::any_of(sessions.begin(), sessions.end(), [&](const std::string& s) {
+        return s.size() == session.size() && CRYPTO_memcmp(s.data(), session.data(), s.size()) == 0;
+    });
 }
 
 bool WebDropAuth::has_session(const std::string& session) {
     std::lock_guard lock(mutex_);
-    return std::any_of(sessions_.begin(), sessions_.end(), [&](const std::string& s) {
-        return s.size() == session.size() && CRYPTO_memcmp(s.data(), session.data(), s.size()) == 0;
-    });
+    return contains(sessions_, session);
+}
+
+bool WebDropAuth::has_pad_session(const std::string& session) {
+    std::lock_guard lock(mutex_);
+    return contains(pad_sessions_, session);
 }
 
 void WebDropAuth::logout(const std::string& session) {

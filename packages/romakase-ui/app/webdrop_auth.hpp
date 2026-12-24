@@ -21,12 +21,16 @@ public:
     explicit WebDropAuth(const std::string& key_file);
 
     const std::string& code() const { return code_; }
+    // Opens only the phone gamepad. A guest with this code cannot read or change files.
+    const std::string& pad_code() const { return pad_code_; }
 
     // JSON for the login page: {"nonce":"...","salt":"...","rounds":N}
     std::string challenge();
     // Each nonce works once. Too many wrong proofs block the login for a minute.
-    Result login(const std::string& nonce, const std::string& proof, std::string& out_session);
+    // With `for_pad`, the code of the gamepad works too, and the session opens only the gamepad.
+    Result login(const std::string& nonce, const std::string& proof, std::string& out_session, bool for_pad = false);
     bool has_session(const std::string& session);
+    bool has_pad_session(const std::string& session);
     void logout(const std::string& session);
 
 private:
@@ -42,9 +46,12 @@ private:
     std::string password_key_;
     std::string code_;
     std::string code_key_;
+    std::string pad_code_;
+    std::string pad_code_key_;
     std::deque<Nonce> nonces_;
     std::deque<Clock::time_point> failures_;
     std::deque<std::string> sessions_;
+    std::deque<std::string> pad_sessions_;
 };
 
 // One line for the key file: "<rounds> <salt> <key>".

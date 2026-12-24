@@ -38,7 +38,9 @@ add_executable(romakase-ui
     app/library.cpp
     app/libretro_core.cpp
     app/net_bt.cpp
+    app/pad_device.cpp
     app/pause_menu.cpp
+    app/phone_pad.cpp
     app/player.cpp
     app/process.cpp
     app/system_update.cpp
