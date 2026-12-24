@@ -160,8 +160,9 @@ function S.frame(out,work,interval)
   if tape then local q=tape.frames[S.frames] if q then gap,work=q.gap,q.work end end
   if S.card then S.after=(S.after or 0)+(tape and tape.interval or gap or 0) if S.after>8 and (tape or os.getenv 'THORNKEEP_EXTREME'=='1') then S.over=true end return end
   S.rate=1/(tape and tape.interval or interval)
-  if not gap then return end
-  if log then log[#log+1]=('f %d %.6f %.6f %.6f %d'):format(S.frames,S.step or 0,gap,work,#G.mobs) end
+  -- The first frame has no time from the frame before it, so its gap is 0.
+  if log then log[#log+1]=('f %d %.9f %.9f %.9f %d'):format(S.frames,S.step or 0,gap or 0,work,#G.mobs) end
+  if not gap or gap==0 then return end
   lastWork=work
   recentN[recentAt%90],recentAt=gap,recentAt+1
   strip[stripAt%STRIP],stripAt=work*S.rate,stripAt+1
@@ -198,7 +199,7 @@ local function result()
   end
   S.report=table.concat(out,'\n')
   if not S.tape then fs.write('extreme.txt',S.report..'\n') print(S.report) io.stdout:flush() end
-  if log then local f=io.open(os.getenv 'THORNKEEP_EXTREME_LOG','w') if f then f:write(('i %.8f\nd %s|%s|%s|%d|%d\n'):format(1/S.rate,S.device,S.cpu,S.gpu,S.count,S.total),table.concat(log,'\n'),'\n') f:close() end end
+  if log then local f=io.open(os.getenv 'THORNKEEP_EXTREME_LOG','w') if f then f:write(('i %.12f\nd %s|%s|%s|%d|%d\n'):format(1/S.rate,S.device,S.cpu,S.gpu,S.count,S.total),table.concat(log,'\n'),'\n') f:close() end end
 end
 local function enter(i)
   S.i,S.act,S.t,S.last=i,acts[i],0,nil
