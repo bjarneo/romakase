@@ -262,7 +262,7 @@ def native_wordmark():
     return ("// Regenerate with scripts/make-branding.py.\n#pragma once\n\nnamespace rk {\n"
             "// Ink indexes: 0 shell and letters, 1 grip, 2 label, 3 neck, 4 pins.\n"
             f"inline constexpr int kLogoInks = {len(INKS)};\n"
-            + table("kWordmark", cartridge("ROMAKASE")) + table("kMark", cartridge("R")) + "}\n")
+            + table("kWordmark", cartridge("ROMAKASE")) + "}\n")
 
 
 def write(name, text):

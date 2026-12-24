@@ -67,7 +67,7 @@ public:
 
     // Cartridge logo in scheme inks. Each cell covers whole display pixels (batched into 1 draw call).
     void draw_logo(float x, float y_center, float height, const Scheme& scheme, float opacity = 1.0f,
-                   bool centered = false, bool mark_only = false);
+                   bool centered = false);
 
     // Ordered-dither edge that fades to the right. It is kDitherCols cells wide.
     static constexpr int kDitherCols = 14;

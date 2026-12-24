@@ -117,8 +117,8 @@ GamesGeom compute_games_geom(float vw) {
     g.column_right = g.panel_w - (wide ? 30.0f : 12.0f);
     g.shot_h = wide ? std::min(771.0f, (vw - g.shot_x) * 0.567f) : (vw - g.shot_x) * 0.58f;
     g.box_bottom = wide ? GlRenderer::VH : kHintY - 60.0f;
-    g.header_y = 192.0f;
-    g.list_top = 236.0f;
+    g.header_y = kStatusY;
+    g.list_top = 128.0f;
     g.list_bottom = wide ? 960.0f : g.box_bottom - 12.0f;
     return g;
 }
@@ -1960,7 +1960,8 @@ void RomakaseUi::render(double now_sec) {
         else if (systems_.empty()) render_empty_state();
         else if (view_ == ViewMode::System) render_system_view();
         else render_gamelist_view();
-        render_top_bar();
+        // A game list has no top bar, so the list gets the full height.
+        if (!list_on_screen()) render_top_bar();
         if (community_.open) render_community_confirm();
     }
 
@@ -1983,23 +1984,20 @@ void RomakaseUi::render(double now_sec) {
                             Color{0.0f, 0.0f, 0.0f, screensaver_dim_});
     }
     // On compact screens the wordmark and the status fill the top bar, so the level goes below them.
-    const bool top = renderer_.vw() >= kWideMin || menu_open_ || search_open_;
+    const bool top = renderer_.vw() >= kWideMin || menu_open_ || search_open_ || list_on_screen();
     const bool toast = !toast_text_.empty() && now_sec < toast_until_;
-    const float below = toast ? 186.0f : view_ == ViewMode::System && !community_.open ? 152.0f : 118.0f;
-    volume_osd_.render(renderer_, fonts_, scheme(), now_sec, top ? 24.0f : below);
+    volume_osd_.render(renderer_, fonts_, scheme(), now_sec, top ? 24.0f : toast ? 186.0f : 152.0f);
 }
 
-void RomakaseUi::render_top_bar(float dx) {
+bool RomakaseUi::list_on_screen() const {
+    return community_.open || (!systems_.empty() && view_ == ViewMode::Gamelist);
+}
+
+void RomakaseUi::render_top_bar() {
     const float vw = renderer_.vw();
     const float margin = screen_margin(vw);
-    const bool wide = vw >= kWideMin;
-    const bool games = community_.open || (!systems_.empty() && view_ == ViewMode::Gamelist);
-    // The compact games column has no room for the wordmark. It shows the R cartridge.
-    const bool mark = games && !wide;
-    renderer_.draw_logo(margin + dx, kStatusY, wide ? 88.0f : 112.0f, scheme(), 1.0f, false, mark);
-
-    const float right = dx + (games ? compute_games_geom(vw).column_right : vw - margin);
-    draw_status(right, kStatusY, dx + margin + (mark ? 110.0f : games ? 324.0f : 520.0f));
+    renderer_.draw_logo(margin, kStatusY, vw >= kWideMin ? 88.0f : 112.0f, scheme());
+    draw_status(vw - margin, kStatusY, margin + 520.0f);
 }
 
 void RomakaseUi::draw_status(float right, float y, float min_x) {
@@ -2644,11 +2642,8 @@ void RomakaseUi::draw_list_panels(const ListPanels& list, float open) {
     // List header
     const float left = screen_margin(vw) + dx;
     const float right = geom.column_right + dx;
-    const std::string position = n > 0 ? std::to_string(list.selected + 1) + " / " + std::to_string(n) : "";
-    const float position_w = fonts_.measure_width(FontWeight::Display, 44, position);
-    fonts_.draw_text(renderer_, FontWeight::Display, 44, position, right, geom.header_y, sc.fg, TextAlign::Right);
-    fonts_.draw_text(renderer_, FontWeight::Display, 44, list.header,
-                     left, geom.header_y, sc.fg, TextAlign::Left, right - left - position_w - 24);
+    fonts_.draw_text(renderer_, FontWeight::Display, 44, list.header, left, geom.header_y, sc.fg, TextAlign::Left,
+                     right - left);
 
     if (n <= 0) return;
 
@@ -2753,7 +2748,6 @@ void RomakaseUi::render_loading(float seconds) {
     if (open < 1.0f) {
         // The list leaves to the left with its dither edge, and the description box leaves downward.
         render_game_panels(open);
-        render_top_bar(-open * geom.edge_right);
         if (vw >= kWideMin) render_list_hints(-open * geom.edge_right);
     } else {
         fonts_.draw_text(renderer_, FontWeight::Display, loading_title_px(g.title), g.title, margin, kTitleY,

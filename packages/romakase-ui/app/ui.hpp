@@ -223,7 +223,8 @@ private:
     void close_welcome();
     void handle_welcome_action(Action act);
 
-    void render_top_bar(float dx = 0.0f);
+    bool list_on_screen() const; // the games of a system or the community page
+    void render_top_bar();
     void render_bottom_bar();
     void render_list_hints(float dx = 0.0f);
     void render_empty_state();

@@ -538,7 +538,7 @@ a child needs it to change to another profile.
 To set a limit, open `Kids mode` and change `Time each day` with left and right.
 The choices are 15 minutes to 3 hours, or no limit.
 
-- The launcher shows the minutes that are left next to the clock.
+- The main screen shows the minutes that are left next to the clock.
 - The game shows a countdown for 8 seconds when 5 minutes are left, and again in
   the last minute.
 - When the time is over, the game saves and closes. This is the auto-save of an

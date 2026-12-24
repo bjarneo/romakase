@@ -13,10 +13,7 @@ namespace rk {
 namespace {
 
 constexpr int kWordW = sizeof(kWordmark[0]) - 1;
-constexpr int kMarkW = sizeof(kMark[0]) - 1;
 constexpr int kLogoH = std::size(kWordmark);
-constexpr int kLogoTexW = kWordW + kMarkW;
-static_assert(std::size(kMark) == std::size(kWordmark));
 
 // Batched 2D shader with per-vertex RGBA color.
 // uMode: 0 = solid color, 1 = RGBA texture * color, 2 = R8 glyph * color
@@ -521,15 +518,15 @@ bool GlRenderer::init(bool overlay_only) {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         };
 
-        // Stack one mask per ink, with the wordmark at the left and the R mark at the right.
-        std::array<uint8_t, kLogoInks * kLogoTexW * kLogoH> masks{};
+        // Stack one mask per ink.
+        std::array<uint8_t, kLogoInks * kWordW * kLogoH> masks{};
         for (int y = 0; y < kLogoH; ++y) {
-            for (int x = 0; x < kLogoTexW; ++x) {
-                const char ink = x < kWordW ? kWordmark[y][x] : kMark[y][x - kWordW];
-                if (ink != '.') masks[((ink - '0') * kLogoH + y) * kLogoTexW + x] = 255;
+            for (int x = 0; x < kWordW; ++x) {
+                const char ink = kWordmark[y][x];
+                if (ink != '.') masks[((ink - '0') * kLogoH + y) * kWordW + x] = 255;
             }
         }
-        make_mask(logo_tex_, kLogoTexW, kLogoInks * kLogoH, masks.data(), GL_CLAMP_TO_EDGE);
+        make_mask(logo_tex_, kWordW, kLogoInks * kLogoH, masks.data(), GL_CLAMP_TO_EDGE);
 
         // One 4-row Bayer tile repeats down the edge.
         constexpr int kBayer4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
@@ -949,18 +946,16 @@ void GlRenderer::draw_parallelogram_strip(
 }
 
 void GlRenderer::draw_logo(float x, float y_center, float height, const Scheme& scheme, float opacity,
-                           bool centered, bool mark_only) {
+                           bool centered) {
     if (!logo_tex_) return;
     const float cell = std::max(1.0f, std::round(height * scale_ / kLogoH)) / scale_;
-    const float w = (mark_only ? kMarkW : kWordW) * cell, h = kLogoH * cell;
+    const float w = kWordW * cell, h = kLogoH * cell;
     const float left = std::round((x - (centered ? w * 0.5f : 0.0f)) * scale_) / scale_;
     const float top = std::round((y_center - h * 0.5f) * scale_) / scale_;
-    const float split = static_cast<float>(kWordW) / kLogoTexW;
-    const float u0 = mark_only ? split : 0.0f, u1 = mark_only ? 1.0f : split;
     const Color inks[kLogoInks] = {scheme.bright_fg, scheme.dark_fg, scheme.selection, scheme.muted, scheme.accent};
     for (int i = 0; i < kLogoInks; ++i) {
-        draw_glyph(logo_tex_, left, top, w, h, u0, static_cast<float>(i) / kLogoInks,
-                   u1, static_cast<float>(i + 1) / kLogoInks, inks[i].with_alpha(opacity));
+        draw_glyph(logo_tex_, left, top, w, h, 0.0f, static_cast<float>(i) / kLogoInks,
+                   1.0f, static_cast<float>(i + 1) / kLogoInks, inks[i].with_alpha(opacity));
     }
 }
 
