@@ -59,10 +59,42 @@ function S.voices(specs,families)
 end
 
 function S.music(themes,lands)
-  themes.hoard_road={'minor',41,.33,'horn',307,{0,0,5,4,0,3,6,4}}
-  themes.hoard_bed={'minor',36,.4,'bell',313,{0,5,0,4,0,1,5,4},fight=true}
-  themes.hoard_isle={'dorian',50,.3,'flute',331,{0,3,0,6,2,3,4,0}}
-  themes.hoard_lamps={'minor',43,.38,'harp',337,{0,1,0,4,0,5,1,4}}
+  themes.hoard_road={like='ash',key='E min',bpm=78,hall=2.6,
+    parts={clap={'rim',vol=.16,pan=.4,beat='....R.r.|....R...',room=.7}},
+    A={chords='Em | D | C | Bm | Em | G | Am B | Em',
+      tune='E3F G2E2 | D3E F2A2 | G3F E2C2 | D4 B,4 | E3F G2B2 | B3A G2D2 | E2A2 F2^D2 | E6z2',
+      second='z8 | z4 a4 | e4 g4 | f6z2 | z4 e4 | d4 b4 | c4 b4 | g6z2'},
+    B={chords='G | D | Em | C | G | D | Am | B',
+      tune='D4 B,4 | F4 A4 | B,4 G4 | C4 E4 | B,4 D4 | F4 A4 | C4 E4 | ^D6z2',
+      second='b3a g2d2 | a3g f2d2 | g3f e2B2 | e4 c4 | d3e g2b2 | a3f d2f2 | e3c A2c2 | B6z2'}}
+  themes.hoard_bed={like='boss',fight=true,key='F# min',bpm=138,
+    I={chords='F#m | F#m'},
+    A={chords='F#m | D | Bm | C# | F#m | A | Bm | C#',
+      tune='F3G A2c2 | D3E F2A2 | B3A F2D2 | ^E4 C4 | A3G F2A2 | E3F A2c2 | d3c B2F2 | ^E4 G4',
+      second="a4 c'4 | f4 d4 | d4 b4 | g4 ^e4 | c4 a4 | c4 e4 | f4 d4 | g4 c4"},
+    B={chords='D | A | E | F#m | D | A | Bm | C#',
+      tune='F3G A2F2 | E3D C2A,2 | G3F E2G2 | C6z2 | A3B A2F2 | c3B A2E2 | d3c B2F2 | ^E6z2',
+      second='a4 f4 | c4 e4 | b4 g4 | a6z2 | f4 d4 | e4 c4 | b4 d4 | g6z2'}}
+  themes.hoard_isle={like='vale',key='B min',bpm=56,
+    parts={tune={'whistle',vol=.76,pan=-.2,room=.6},harp={'psaltery',vol=.4,pan=.25,low=54,room=.5,pick='1..35.|1.4.3.'}},
+    I={chords='Bm | A | Bm | F#m'},
+    A={chords='Bm | A | Bm | F#m | D | A | F#m | Bm',
+      tune='f2e d2B | c2e A3 | d2e f2a | f3 c3 | a2f d2f | e2c A2c | f2e c2A | B3-B2z',
+      second='d3 B3 | E3 c3 | B3 d3 | c3 F3 | f3 A3 | c3 E3 | A3 F3 | F3-F2z'},
+    B={chords='G | D | Em | Bm | G | A | F#m | Bm',
+      tune='b2a g2d | f2e d2A | e2f g2b | f3 d3 | d2e g2b | a2e c2e | f2c A2c | B3-B2z',
+      second='d3 B3 | A3 F3 | B3 e3 | d3 B3 | B3 d3 | c3 A3 | A3 F3 | F3-F2z'},
+    C={chords='Bm | G | D | A | Em | Bm | F#m | F#',
+      tune=false,
+      second='f2e d2B | d2B G3 | A2d f2d | e3-e2z | g2f e2B | d2c B2F | A2F C3 | ^A3-A2z',harp={pick='1-3-5-|1-4-3-'}}}
+  themes.hoard_lamps={like='deep',key='E min',bpm=56,
+    parts={tune={'bell',vol=.6,pan=-.3,room=.8},harp={'psaltery',vol=.3,pan=.35,low=52,room=.6,pick='1...3...|1...4...'}},
+    A={chords='Em | C | Am | B | Em | Am | B | Em',
+      tune='z4 e4 | g6z2 | z4 c4 | ^d6z2 | z4 g2b2 | a4 e4 | f4 ^d4 | e6z2',
+      second=false},
+    B={chords='Em | D | C | B | Am | Em | B | Em',
+      tune='z8 | z4 d4 | e6z2 | z4 b4 | z8 | z4 e4 | ^d4 b4 | g6z2',
+      second='E,4 G,4 | F,4 A,4 | G,4 E,4 | ^D,6z2 | C4 A,4 | B,4 G,4 | F,4 ^D,4 | E,6z2'}}
 end
 
 -- The sounds at rest: the name, when it comes, and how often.

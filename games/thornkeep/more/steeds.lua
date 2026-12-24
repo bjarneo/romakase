@@ -432,13 +432,6 @@ function A.deeds(M,kit)
   end)
 end
 
--- Sounds -----------------------------------------------------------------------------------
-function A.voices(specs)
-  -- Two fingers and one breath, and a click of the tongue.
-  specs.whistle={{'sine',1480,2360,.17,.3},{'sine',2360,1720,.26,.26,.17},{'sine',1494,2384,.17,.1},{'noise',0,0,.4,.05,0,.9,'swell'}}
-  specs.click={{'sine',1250,520,.035,.34},{'noise',0,0,.02,.2,0,.8},{'sine',1320,560,.035,.36,.13},{'noise',0,0,.02,.2,.13,.8}}
-end
-
 -- The heaviest ride: a nightmare with its fire, the Pale Knight with his dead, and a pack of wolves.
 function A.trial(T)
   T.scene('steeds','a joust in the Blight at night',function()

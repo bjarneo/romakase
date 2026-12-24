@@ -516,18 +516,18 @@ end
 function P.voices(specs,families)
   local v={
     -- A lock clicks. Then a short, hard crack with a low push.
-    cock={{'square',900,700,.03,.16},{'noise',0,0,.04,.3,.02,.5},{'square',620,500,.04,.14,.1}},
-    shot={{'noise',0,0,.05,.4,0,.8},{'noise',0,0,.32,.3,.01,.2},{'sine',150,44,.22,.3},{'noise',0,0,.4,.09,.1,.08}},
-    chain={{'square',2100,1900,.03,.1},{'square',2500,2200,.03,.1,.05},{'square',1900,1700,.03,.1,.1},{'square',2600,2300,.03,.09,.15},{'noise',0,0,.24,.12,0,.6}},
-    whistle={{'sine',1500,2300,.12,.24},{'sine',2300,2250,.18,.24,.12},{'sine',2250,1500,.14,.2,.3}},
-    rope={{'noise',0,0,.22,.26,0,.25,'swell'},{'saw',120,190,.2,.08,0,1,'swell'}},
+    cock={rate=16000,len=.2,loud=.55,{'body',hz=1450,modes='plate',fall=.013,hard=.0002,hits={0,1,.03,.6,.1,1},loose=.05},{'body',hz=430,modes='wood',fall=.012,hard=.0006,hits={0,.6,.1,1},vol=.6}},
+    shot={rate=11025,len=.8,loud=1.1,{'air',pass='low',hz={0,3900,.08,1900,.3,700,1,240},wide=1.1,env={0,0,.02,1,.15,.45,.5,.18,1,0}},{'knock',len=.3,hz={70,84},count=1,fall=.06,bend=.5,snap=.8,vol=.24}},
+    chain={rate=11025,len=.6,loud=.62,{'knock',hz={1300,3100},over='clink',rate={0,40,.5,70,1,24},fall=.022,env={0,.5,.4,1,1,.2},loose=.9},{'air',hz={0,700,.5,1700,1,800},wide=.5,env={0,0,.5,1,1,0},vol=.4}},
+    whistle={rate=11025,len=.72,loud=.56,{'throat',tones={1,.14,.04,0},hz={0,1420,.2,2150,.62,2120,1,1380},breath=.16,shake={24,{0,0,.25,.012,.7,.012,1,0}},env={0,0,.06,1,.8,.8,1,0}},{'air',hz=2100,wide=.4,env={0,0,.1,1,.8,.7,1,0},vol=.2}},
+    rope={rate=11025,len=.55,loud=.5,{'throat',hz={0,34,.5,76,1,48},mouth={0,'o',1,'e'},long=.75,rough=.6,breath=.6,env={0,0,.3,1,1,0},vol=.6},{'air',hz={0,600,.5,1500,1,700},wide=.7,env={0,0,.4,1,1,0}}},
     bell={rate=8000,len=1.05,level=1.15,{'knock',count=1,hz={658,658},over={1,.34,2,.2,3,.12,4.2,.08,.5,.12},fall=.34,snap=.2,loose=0}},
-    dice={{'noise',0,0,.03,.3,0,.6},{'square',520,460,.02,.12},{'noise',0,0,.03,.26,.07,.5},{'square',610,540,.02,.1,.08},{'noise',0,0,.03,.2,.15,.5}},
-    fuse={{'noise',0,0,.42,.16,0,.9,'swell'}},
+    dice={rate=11025,len=.5,loud=.5,{'body',hz=1050,modes='wood',fall=.01,hard=.0004,hits={0,1,.05,.7,.09,.9,.17,.6,.24,.5,.33,.35,.37,.25},loose=.12},{'body',hz=1330,modes='wood',fall=.009,hard=.0004,hits={.02,.9,.11,.7,.15,.5,.28,.4},loose=.12,vol=.7}},
+    fuse={rate=11025,len=.6,loud=.5,{'air',hz={0,4300,1,3600},wide=.9,grit={260,.9},env={0,0,.15,1,.8,.8,1,0}},{'air',hz=1500,wide=1,grit={50,.98},env={0,0,.2,1,1,0},vol=.4}},
     blast={rate=8000,len=1.15,level=1.25,{'air',hz={0,1500,.08,700,.5,260,1,150},wide=2.4,env={0,1,.05,.9,.3,.5,1,0}},{'air',vol=.35,at=.36,len=.6,hz={0,1300,1,700},wide=1.2,flutter={{0,22,1,9},{0,.9,1,.9}},env={0,0,.1,1,1,0}},{'throat',vol=.7,len=.8,hz={0,92,.4,46,1,34},mouth={0,'u',1,'u'},rough=.4,bright=.3,env={0,1,.3,.7,1,0}}},
-    parrot={{'saw',900,1500,.08,.14},{'saw',1500,800,.1,.14,.08},{'saw',1000,1700,.07,.12,.21},{'saw',1700,900,.11,.12,.27}},
-    oar={{'noise',0,0,.24,.16,0,.12,'swell'},{'saw',180,150,.07,.06}},
-    cage={{'square',430,410,.05,.16},{'noise',0,0,.08,.26,0,.5},{'saw',90,140,.3,.09,.08,1,'swell'}},
+    parrot={rate=11025,len=.62,loud=.56,{'throat',len=.24,hz={0,620,.4,1150,1,560},mouth={0,'e',.5,'a',1,'e'},long=.42,rough=.35,bright=.9,breath=.3,env={0,0,.12,1,.7,.8,1,0}},{'throat',at=.3,len=.3,hz={0,700,.3,1300,1,480},mouth={0,'i',.4,'a',1,'o'},long=.42,rough=.4,bright=.9,breath=.3,env={0,0,.1,1,.7,.7,1,0}}},
+    oar={rate=11025,len=.7,loud=.46,{'body',hz=260,modes='wood',fall=.026,hard=.001,vol=.5},{'air',at=.12,len=.55,hz={0,600,.3,1500,1,700},wide=1,env={0,0,.2,1,.5,.5,1,0}},{'knock',at=.25,len=.4,hz={380,1100},rate={0,30,1,8},fall=.018,bend=1.5,vol=.4}},
+    cage={rate=11025,len=.85,loud=.62,{'body',hz=620,modes='plate',fall=.04,hard=.0003,hits={0,1,.06,.5,.62,.9},loose=.06},{'throat',at=.12,len=.48,hz={0,62,.5,118,1,80},mouth={0,'e',.6,'i',1,'e'},long=.8,rough=.45,bright=.95,env={0,0,.15,.7,.7,1,1,0},vol=.5}},
   }
   if families then
     families.captain=v

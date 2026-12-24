@@ -1100,11 +1100,11 @@ function G.hurt(t,amount,source,o)
   end
   if isHero then
     G.quiet=0
-    G.shake=min(1,G.shake+amount/60) G.sound('hurt')
+    G.shake=min(1,G.shake+amount/60) if not blocked then G.sound(hero.gear.body and Synth.foley.mailed(X.items[hero.gear.body.id]) and 'hurt_mail' or 'hurt') end
     if hero.casting and amount>6 and rnd()<.45-hero.skills.focus*.003 then hero.casting=nil G.say('The spell slips away.','ff6a7a') end
     if hero.hp<=0 then G.die(source) elseif not blocked and not o.soft and (amount>=t.max*.1 or o.crit) then G.cry('hurt') end
     if hero.hp>0 and hero.mount and source and source~=hero then G.steedHurt(amount,source) end
-  elseif t.hp<=0 then G.kill(t,source) elseif not o.soft then G.sound('hit',t) end
+  elseif t.hp<=0 then G.kill(t,source) elseif not o.soft then G.sound(Synth.foley.blow(t,o,source==hero and X.items[G.weapon().id]),t) end
   -- The packs hear of each blow that the hero takes and lives through, and of each blow of his weapon.
   if isHero and source and hero.hp>0 then G.tell('hit',source,amount,o) end
   if o.skill and source==hero then G.tell('strike',t,amount,o) end
@@ -1236,7 +1236,7 @@ local function strike()
     G.tell('shoot',G.shots[#G.shots],d)
     if t and G.aloft(t) or G.aloft(hero) then G.skyShot(G.shots[#G.shots],hero,t) end
     if gun.fn then gun.fn(G,hero,dx/l,dy/l) end
-    G.sound(gun.sound) return
+    G.sound(gun==bow and d.style=='cross' and 'shoot_cross' or gun.sound) return
   end
   -- The target takes the full blow. The others take a part of it, and all of it from a weapon with cleave.
   local hits=0
@@ -1375,7 +1375,7 @@ function G.chant(s)
   hero.casting={spell=s,t=time,total=time,way=G.way}
   G.way=nil
   speak(hero,s.words..'!')
-  G.sound('cast')
+  G.sound(Synth.foley.cast[s.id] or 'cast')
   return true
 end
 -- The marked places that the hero carries, as items with the field place.
@@ -1428,12 +1428,12 @@ function G.release(s)
     if t then
       local o={magic=true,fire=id=='ember' and 5 or nil,poison=s.poison}
       local shot=bolt(hero,s.bolt,t,true,(s.dmg[1]+rnd()*(s.dmg[2]-s.dmg[1]))*power,o)
-      shot.burst=s.burst G.sound('bolt')
+      shot.burst=s.burst G.sound(Synth.specs[s.bolt] and s.bolt or 'bolt')
     end
   elseif id=='mend' then hero.bleed=nil G.heal((16+rnd()*8)*power+hero.skills.healing*.15) G.burst(hero.x,hero.y,hero.z+12,14,130,255,160,1.6) G.sound('heal')
   elseif id=='lantern' then hero.lamp=300 G.sound('spell')
-  elseif id=='ward' then hero.wardT,hero.wardHP,hero.wardMax=60,22*power,22*power G.sound('spell')
-  elseif id=='swift' then hero.swift=40 G.sound('spell')
+  elseif id=='ward' then hero.wardT,hero.wardHP,hero.wardMax=60,22*power,22*power G.sound('spell_ward')
+  elseif id=='swift' then hero.swift=40 G.sound('spell_swift')
   elseif id=='cure' then hero.poison=nil G.sound('heal') G.say('The poison leaves you.')
   elseif id=='blink' and hero.wings then G.skyBlink(hero)
   elseif id=='blink' then
@@ -1464,7 +1464,7 @@ function G.release(s)
       end
     end
     if id=='storm' then G.flash=.25 end
-    G.sound(id=='storm' and 'thunder' or 'spell')
+    G.sound(id=='storm' and 'thunder' or 'spell_'..id)
   elseif id=='homeward' then
     local w=G.way G.way=nil
     if w then G.travel(w.place.x,w.place.y) G.say('You arrive at '..w.place.name..'.') else local t=G.nearestTown() G.travel(t.x+3,t.y+5) end
@@ -1605,7 +1605,7 @@ function G.updateHero(dt,ix,iy)
       h.swung=true
       local it=G.weapon()
       local d=X.items[it.id]
-      G.sound(d.style=='hammer' and 'heavy' or 'swing')
+      G.sound(Synth.foley.swing[d.style] or 'swing')
       local s=blade(it) if s then G.sound(s) end
       -- The last blow of a row is heavy, and so is each blow with two hands.
       if h.form==(motion.forms[d.style] or 3) then G.cry('blow') elseif d.hands==2 then G.cry('blow',.4) end
@@ -1931,7 +1931,7 @@ local function volley(m,dt)
     s.dx,s.dy=cos(a),sin(a)
     if c.shot=='arrow' then s.speed=10 end
   end
-  G.sound(c.shot=='arrow' and 'shoot' or 'bolt',m)
+  G.sound(c.shot=='arrow' and 'shoot' or Synth.specs[c.shot] and c.shot or 'bolt',m)
 end
 -- A creature in a jump follows its arc to the end.
 local function jump(m,dt)
@@ -2120,7 +2120,7 @@ function G.updateMob(m,dt)
       if t and not t.dead then
         if c.shot and not (c.shot=='web_shot' and rnd()<.4) then
           local s=bolt(m,c.shot,t,m.side=='ally',c.lo+rnd()*(c.hi-c.lo),{magic=c.shot~='arrow',fire=c.fire,cold=c.cold or c.shot=='bolt_frost' and 3 or nil,poison=c.poison or c.shot=='bolt_venom' and 2 or nil,web=c.shot=='web_shot'})
-          s.sprite=c.shot if c.shot=='arrow' then s.speed=11 end G.sound(c.shot=='arrow' and 'shoot' or 'bolt',m)
+          s.sprite=c.shot if c.shot=='arrow' then s.speed=11 end G.sound(c.shot=='arrow' and 'shoot' or Synth.specs[c.shot] and c.shot or 'bolt',m)
         elseif gap(m,t)<=m.arm+.55 and not G.aloft(t) then hitBy(m,t) end
       end
     end

@@ -283,5 +283,14 @@ function P.trial(T)
 end
 function P.voices(_,families) for id,f in pairs(require 'cries') do families[id]=f end end
 -- The music of a great daemon: a low scale with a half tone over its root, and horns.
-function P.music(themes) themes.bale={'phrygian',40,.14,'horn',173,{0,0,1,0,5,1,6,1},fight=true} end
+function P.music(themes)
+  themes.bale={like='boss',fight=true,key='B phr',bpm=150,
+    I={chords='Bm | C'},
+    A={chords='Bm | C | Bm | Am | Bm | G | C | Bm',
+      tune='B,3C D2F2 | E3D C2G,2 | F3G F2D2 | E4 C2A,2 | D3E F2B2 | B3A G2D2 | c3B G2E2 | F6z2',
+      second='f4 b4 | g4 e4 | d4 f4 | c4 e4 | b4 f4 | d4 g4 | e4 c4 | d6z2'},
+    B={chords='G | D | Em | Bm | G | Am | C | Bm',
+      tune='G3A B2G2 | F3E D2A,2 | G3F E2G2 | F6z2 | B3A G2D2 | c3B A2E2 | G3E C2E2 | D6z2',
+      second='b4 d4 | a4 f4 | b4 g4 | d6z2 | d4 b4 | e4 c4 | e4 g4 | f6z2'}}
+end
 return P

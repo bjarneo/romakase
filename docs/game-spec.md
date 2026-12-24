@@ -281,7 +281,7 @@ Each module calls one function of a pack, when its own tables are ready. A pack 
 | `defs(D,kit)` | Things, floors and walls |
 | `data(X,kit)` | Items, recipes, spells, creatures and talk, with `kit.mob`, `kit.weapon`, `kit.armour`, `kit.supply`, `kit.make` and `kit.spell` |
 | `voices(specs,families)` | Sounds and voices |
-| `music(themes,lands)` | Tunes. The field `tune` of a boss names its own tune in place of `boss` |
+| `music(themes,lands)` | Pieces of music, as `score.lua` explains them. `like='boss'` takes each absent field from the piece `boss`. The field `tune` of a boss names its own piece in place of `boss` |
 | `models(M,kit)` | Body plans |
 | `cast(add,C)` | Figures and their colours |
 | `motion(T)` | Movements with a name |
@@ -623,27 +623,63 @@ Two more tools help a new body plan:
 
 When a creature with a `light` in `data.lua` dies, this light goes out during its fall.
 
-The game has no audio files. A background thread writes each sound from numbers.
+The game has no audio files. A background thread writes each sound and each piece of music from numbers.
 
 - `voices.lua` holds the voices in families, such as `wolf`. A voice has the parts `call`, `hurt`, `blow` and `fall`. The file also holds the sounds of feet, wings, burning blades and marks on the ground.
-- `synth.lua` turns the numbers into sound.
-- `audio.lua` plays the sounds and writes the music.
+- `foley.lua` holds the everyday sounds: steps, blows, spells, crafts, doors and gear.
+- `life.lua` chooses the quiet sounds around the hero, such as birds and crickets.
+- `synth.lua` turns the numbers into sound. It explains the kinds of layers.
+- `score.lua` holds the music as notes that you can read and change. Its head explains the fields of a piece.
+- `instruments.lua` builds the lute, the harp, the fiddle, the horn and the other instruments.
+- `band.lua` reads a piece and plays it.
+- `soundthread.lua` is the program of the background thread.
+- `audio.lua` plays the sounds and chooses the music.
+
+A piece has a tune, a second voice, a bass, chords and sections. The thread sends it in parts of 93 ms, and the game puts these parts in a row behind each other. The row holds about one second, so a slow frame does not change the time of a note.
+The music follows the place of the hero. The table `towns` in `score.lua` gives a town its own piece, and an inn has the piece `tavern`. A land, a cave or a lord of a pack has a piece in the file of that pack. When the hero comes to another land, the old piece fades and the new one starts after 2.5 seconds. A fight starts at once.
+After a piece, the land is silent for the seconds in its field `rest`. After a fight, the piece of the land goes on at the section where it stopped.
+
+The rules call a sound by its plain name, and the game chooses the version that fits:
+
+- `step` and `hoof` follow the ground. The table `ground` in `foley.lua` has a row for each floor and terrain. The steps of a hero in mail or plate also clink.
+- `equip` follows the piece that changed: cloth, leather, metal, a blade or wood.
+- `Synth.foley.blow(m,o,d)` returns the sound of a blow on the creature `m`. It looks at the armour and the body of the creature, the element of the blow and the weapon.
+- `Synth.foley.cast` holds the sound of a spell while the hero speaks. A bolt has the sound with the name of its picture, such as `bolt_fire`.
+
+The field `takes` gives a sound more than one version, and no version plays twice in a row. The list `core` names the sounds that are always in the memory.
+The thread builds each other sound when the game asks for it the first time. The sound then plays a few frames later.
+
+The land around the hero has a quiet life. `life.lua` looks at the tiles up to 10 steps away, one row in each frame:
+
+- Birds sing by day and most in the morning. A forest, a meadow, a fen, a sea and burnt land have different birds. They are silent in the rain and in a fight.
+- Crickets and an owl sing at night. Frogs call from mud and small water.
+- The sea has waves and gulls. A river and a fountain run, and each fire crackles. These sounds come from the side of their place.
+- The guests of an inn talk and laugh, most in the evening. In a town, a smith works by day, a cock crows in the morning and a dog barks in the evening.
+
+The table `loops` in `foley.lua` holds the long sounds. The thread builds a loop when the hero comes near its place, and the game releases it after 20 silent seconds.
 
 The hero has the families `hero_low` and `hero_high` with the parts `blow`, `hurt`, `roll`, `fall` and `low`. `G.cry` plays them, at most one in one second. Only the fall does not wait.
 Below the ground, each sound has an echo, a far wind blows, and drops of water fall in each cave without lava. OpenAL makes the echo in a thread of its own.
-The tune `boss` starts when a lord or a boss sees the hero. In his last phase it is faster and higher, and it slows down and fades after the fight.
+The piece `boss` starts when a lord or a boss sees the hero. In his last phase it is faster and two half tones higher, and the parts with `fierce=true` join. It slows down and fades after the fight.
 
 The field `voice` of a creature in `data.lua` names its family. A larger body sounds lower, and the field `pitch` changes the voice of one creature.
-A content pack adds families with its function `voices(specs,families)`. A family can use a sound of another family.
-The game holds at most 3 MB of sounds, without the notes of the music. When the packs bring more, the family that was not in use for the longest time makes room.
+A content pack adds families with its function `voices(specs,families)`. A family can use a sound of another family. A layer can use a row of overtones of `foley.lua` by its name, such as `modes='wood'`.
+The game holds at most 3 MB of sounds, without the music. The thread keeps the recordings of the last pieces, at most 3.5 MB. When the packs bring more, the family that was not in use for the longest time makes room.
 The thread builds that family again when such a creature appears.
 
-The check script measures all sounds without a speaker and compares them with the limits for loudness, memory and time.
+The check script measures all sounds without a speaker and compares them with the limits for loudness, memory and time. It also tests the ground of the steps, the sound of a blow on each kind of body and the life around the hero.
 With a folder and a name, it also writes WAV files and draws the wave and the spectrum of one family.
 
 ```sh
 luajit scripts/check-thornkeep-sounds.lua
 luajit scripts/check-thornkeep-sounds.lua out/sounds dragon
+```
+
+A second script reads the music. It finds a bar with a wrong length, a note that an instrument does not have, a note that does not belong to its chord, and two voices that move in octaves. It also plays each piece and measures its length, its loudness and its work.
+
+```sh
+luajit scripts/check-thornkeep-music.lua
+luajit scripts/check-thornkeep-music.lua out/music town,vale
 ```
 
 `sky.lua` holds the clock, the light and the weather. One day takes 16 minutes and one year has 48 days.

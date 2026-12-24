@@ -7,6 +7,8 @@ pcall(function()
   local ffi=require 'ffi'
   ffi.cdef 'int SDL_SetHint(const char*,const char*); const char *SDL_GetCurrentVideoDriver(void);'
   ffi.C.SDL_SetHint('SDL_VIDEO_DOUBLE_BUFFER','1')
+  -- The driver of a handheld knows only an old form of desktop OpenGL, without half precision. With OpenGL ES, each shader takes less time.
+  if jit.os=='Linux' and jit.arch=='arm64' then ffi.C.SDL_SetHint('LOVE_GRAPHICS_USE_OPENGLES','1') end
 end)
 function love.conf(t)
  -- The folder of the saves keeps the first name of the game, so each old save still loads.

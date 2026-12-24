@@ -112,7 +112,18 @@ end
 function P.deeds(M,kit) if P.on then part 'folk'.deeds(M,kit) part 'words'.deeds(M,kit) end end
 function P.ui(U,kit) if P.on then part 'words'.ui(U,kit) end end
 -- A slow tune for the road. A horn calls far away in it.
-function P.music(themes) themes.winterway={'minor',42,.44,'horn',223,{0,0,3,5,0,6,3,4}} end
+function P.music(themes)
+  themes.winterway={like='hills',key='C min',bpm=72,hall=3,
+    A={chords='Cm | Bb | Ab | Gm | Cm | Fm | Gm | Cm',
+      tune='C3D E2C2 | D3E F2D2 | C4 E2A2 | G6z2 | E3F G2E2 | A3G F2C2 | D3E D2B,2 | C6z2',
+      second='z4 g4 | f4 b4 | a4 c4 | d6z2 | z4 c4 | c4 a4 | b4 g4 | g6z2'},
+    B={chords='Eb | Bb | Cm | Gm | Ab | Eb | Fm | G',
+      tune='E4 G4 | F4 D4 | G4 E4 | B,6z2 | A,4 C4 | B,4 E4 | F4 A,4 | =B,6z2',
+      second='g3f e2B2 | d3e f2b2 | e3d c2G2 | d6z2 | c3d e2a2 | g3a b2g2 | a3g f2c2 | d6z2'},
+    C={chords='Cm | Cm | Ab | Ab | Fm | Cm | Gm | Cm',
+      tune=false,
+      second="c3d e2g2 | c'4 e4 | a3g e2c2 | e6z2 | f3g a2f2 | g3f e2c2 | d2B2 G2B2 | c6z2"}}
+end
 function P.voices(_,V)
   local cry={0,0,.08,1,.6,.8,1,0}
   -- The voice of a Deep Eye: a wet lid that opens, and two glass tones that lie too close to each other.

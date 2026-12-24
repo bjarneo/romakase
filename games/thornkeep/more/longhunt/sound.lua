@@ -41,8 +41,32 @@ function S.voices(specs,families)
     hoof={rate=6000,len=.7,loud=1.4,far=44,{'knock',count=1,hz={58,58},bend=2,fall=.2,over=rock,snap=1.5},{'air',vol=.6,hz={0,1400,.3,500,1,180},wide=1.3,grit={32,.6},env={0,1,.3,.6,1,0}}}}
 end
 function S.music(themes)
-  themes.lh_hunt={'dorian',45,.15,'horn',433,{0,0,4,3,0,2,4,6},fight=true}
-  themes.lh_great={'minor',38,.15,'horn',439,{0,5,0,3,4,0,6,5},fight=true}
-  themes.lh_queen={'phrygian',41,.19,'bell',443,{0,3,1,0,5,3,1,0},fight=true}
+  themes.lh_hunt={like='root_necks',fight=true,key='G mix',bpm=120,
+    I={chords='G | G'},
+    A={chords='G | G | C | G | F | C | Dm | G',
+      tune='G,2B, D2G | B2G D3 | E2G c2G | D3 B,3 | F2A c2A | G2E C3 | D2F A2F | G3-G2z',
+      second='b3 d3 | g3 b3 | g3 e3 | b3 g3 | a3 f3 | e3 g3 | f3 d3 | b3-b2z'},
+    B={chords='F | C | G | G | F | C | Dm | D',
+      tune='A2F C2F | G2E C2E | B2G D2G | d3 B3 | c2A F2A | G2E G2c | A2F D2F | ^F3 D3',
+      second='c3 a3 | e3 g3 | d3 b3 | g3 d3 | a3 c3 | c3 e3 | f3 a3 | a3-a2z'},
+    C={chords='G | G | Dm | C | G | F | D | D',
+      tune='z6 | G,2B, D3 | z6 | E2D C3 | z3 D3 | F3 A3 | D6 | ^F3 A3',
+      second=false,run={pick='112313'}}}
+  themes.lh_great={like='boss',fight=true,key='E min',bpm=136,
+    I={chords='Em | Em'},
+    A={chords='Em | C | Am | B | Em | G | Am | B',
+      tune='E3F G2E2 | G3F E2C2 | A3G E2C2 | ^D4 F4 | B3A G2E2 | D3E G2B2 | c3B A2E2 | ^D6z2',
+      second='g4 b4 | e4 c4 | c4 a4 | f4 b4 | g4 e4 | b4 d4 | e4 c4 | f6z2'},
+    B={chords='C | D | Em | Em | C | D | Am | B',
+      tune='c3B G2E2 | A3G F2D2 | G3F E2B,2 | E6z2 | E3F G2c2 | F3G A2d2 | c3B A2c2 | F6z2',
+      second='e4 c4 | f4 a4 | b4 g4 | g6z2 | g4 e4 | a4 f4 | e4 c4 | b6z2'}}
+  themes.lh_queen={like='wyrm_fight',fight=true,key='G min',bpm=118,
+    I={chords='Gm | Gm'},
+    A={chords='Gm | Cm | Gm | D | Eb | Cm | D | Gm',
+      tune='D3C B,2 | E3D C2 | D3E D2 | ^F4 A2 | G3F E2 | G3F E2 | A3G ^F2 | G6',
+      second='b4 g2 | g4 e2 | b4 d2 | a4 ^f2 | b4 g2 | e4 c2 | d4 a2 | b6'},
+    B={chords='Bb | F | Eb | Bb | Cm | Gm | D | D',
+      tune='F3G F2 | A3G F2 | G3F E2 | D6 | E3F G2 | D3E D2 | ^F3G A2 | ^F6',
+      second='d4 b2 | c4 a2 | b4 g2 | f6 | c4 e2 | b4 g2 | a4 d2 | a6'}}
 end
 return S

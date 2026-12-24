@@ -148,16 +148,6 @@ function A.game(G)
   G.on('load',function() owed=#require'deeds'.owed()>0 end)
   G.on('update',function() if owed then owed=nil G.say('The Warden of Rowanmere holds a treasure for you.','ffda48') end end)
 end
--- Each property has a short sound, so that the player hears it in a crowd.
-function A.voices(specs)
-  specs.wound={{'noise',0,0,.12,.34,0,.16},{'sine',170,62,.12,.24}}
-  specs.crack={{'noise',0,0,.05,.34,.01,.75},{'square',1180,520,.09,.08,.01},{'sine',330,110,.1,.26}}
-  specs.brace={{'sine',240,64,.2,.5},{'noise',0,0,.07,.36,0,.3},{'square',830,790,.14,.06,.03}}
-  specs.thump={{'sine',150,48,.18,.5},{'noise',0,0,.1,.3,0,.12}}
-  specs.snare={{'noise',0,0,.24,.24,0,.5,'swell'},{'sine',210,340,.16,.14,.05}}
-  specs.dazzle={{'sine',880,1760,.3,.14},{'sine',1320,2640,.26,.1,.04}}
-  specs.fear={{'saw',230,104,.4,.12},{'saw',244,98,.4,.1},{'noise',0,0,.3,.16,0,.2,'swell'}}
-end
 -- The save keeps the list of the lord weapons that the hero has held.
 function A.deeds(_,kit) kit.keep[#kit.keep+1]='named' end
 return A

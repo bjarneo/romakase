@@ -26,11 +26,15 @@ function P.deeds(M,kit)
   M.quickList[#M.quickList+1]='runebook'
 end
 function P.ui(U,kit) require('more.runes.window').ui(U,kit) end
+-- Sounds: a blade cuts a sign into stone and the sign rings, two doors of air open, a body passes, and the air closes again.
 function P.voices(specs)
-  specs.rune_carve={{'noise',0,0,.07,.2,0,.7},{'noise',0,0,.09,.22,.16,.6},{'noise',0,0,.07,.2,.34,.75},{'sine',988,988,.5,.07,.42},{'sine',1482,1482,.6,.05,.5}}
-  specs.gate_open={{'sine',98,196,1.3,.22,0},{'sine',147,294,1.3,.14,.06},{'noise',0,0,1.1,.14,0,.2,'swell'},{'sine',587,1174,.9,.08,.35},{'sine',880,1760,.9,.05,.5}}
-  specs.gate_pass={{'sine',660,165,.6,.2},{'noise',0,0,.5,.18,0,.45,'swell'},{'sine',990,495,.5,.08,.08}}
-  specs.gate_close={{'sine',294,73,.8,.2},{'noise',0,0,.5,.12,0,.18}}
+  local stone,bar='stone','bar'
+  specs.rune_carve={rate=11025,len=1.1,loud=.52,{'air',len=.12,hz={0,1500,1,2900},wide=.7,grit={420,.9},env={0,0,.3,1,1,0}},{'air',at=.17,len=.14,hz={0,2700,1,1400},wide=.7,grit={420,.9},env={0,0,.3,1,1,0}},
+    {'body',at=.33,hz=690,modes=stone,fall=.016,hard=.0005,vol=.5},{'body',at=.36,hz=988,modes=bar,fall=.24,hard=.0009,vol=.4},{'body',at=.45,hz=1482,modes=bar,fall=.2,hard=.0009,vol=.25}}
+  specs.gate_open={rate=11025,len=1.4,loud=.62,{'air',hz={0,190,.6,900,1,420},wide=.4,env={0,0,.5,1,.75,.6,1,0}},{'throat',tones={1,.4,.15,.05},hz={0,98,.7,196,1,196},mouth={0,'u',1,'o'},breath=.3,shake={4,.02},env={0,0,.55,1,.8,.6,1,0}},
+    {'body',at=.55,hz=587,modes=bar,fall=.3,hard=.0012,vol=.3},{'body',at=.68,hz=880,modes=bar,fall=.26,hard=.0012,vol=.22}}
+  specs.gate_pass={rate=11025,len=.6,loud=.66,{'air',hz={0,2400,.4,900,1,300},wide=.5,env={0,0,.25,1,.5,.6,1,0}},{'throat',tones={1,.3,.1,0},hz={0,392,1,130},mouth={0,'o',1,'u'},breath=.5,env={0,0,.2,1,1,0},vol=.5}}
+  specs.gate_close={rate=8000,len=.8,loud=.62,{'air',hz={0,700,1,160},wide=.5,env={0,0,.2,1,1,0}},{'throat',tones={1,.4,.15,.05},hz={0,196,1,73},mouth={0,'o',1,'u'},breath=.3,env={0,0,.15,1,.7,.6,1,0}},{'knock',at=.62,len=.16,hz={64,78},count=1,fall=.04,bend=.6,vol=.24}}
 end
 -- The heaviest view of the pack: a gate at night in the middle of Rowanmere.
 function P.trial(T)

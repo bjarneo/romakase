@@ -110,9 +110,36 @@ end
 -- Tunes, voices and the sky ------------------------------------------------------
 function A.music(themes,lands)
   local q=require 'places'.alvey
-  themes.lindenhall={'lydian',50,.34,'harp',211,{0,1,4,0,5,3,1,4},strings=true}
-  themes.alvey={'lydian',52,.4,'flute',223,{0,4,1,5,0,3,1,4},strings=true}
-  themes.westwood={'dorian',45,.42,'flute',229,{0,3,6,0,5,3,6,4}}
+  themes.lindenhall={like='town_green',key='D lyd',bpm=94,hall=1.8,
+    parts={glass={'glass',vol=.3,pan=-.35,low=74,room=.6,pick='....1.|..3...'}},
+    A={chords='D | E/D | D | Bm | E | A | E | D',
+      tune='f3 e d2 | e2 g2 b2 | a4 f2 | d3 e f2 | g3 f e2 | c3 d e2 | B2 e2 g2 | f6',
+      second='A4 F2 | G4 B2 | F4 A2 | B4 D2 | B4 G2 | A4 E2 | G4 E2 | A6'},
+    B={chords='Bm | F#m | E | A | Bm | D | E | E',
+      tune='b3 a f2 | a4 c2 | b3 g e2 | e4 c2 | d2 f2 b2 | a3 f d2 | e2 g2 b2 | g4 z2',
+      second='d4 B2 | c4 A2 | g4 B2 | c4 E2 | B4 d2 | f4 A2 | G4 B2 | B4 z2'},
+    C={chords='D | E/D | A | F#m | Bm | D | E | D',
+      second='a3 g f2 | e4 g2 | c3 d e2 | c4 A2 | d3 c B2 | A4 d2 | e3 d B2 | A6',harp={pick='135356|146564'}}}
+  themes.alvey={like='frost',key='G lyd',bpm=70,rest=20,
+    parts={tune={'whistle',vol=.62,pan=-.25,room=.7}},
+    I={chords='G | A/G'},
+    A={chords='G | A/G | Bm | D | Em | G | A | G',
+      tune='d4 B2d2 | e4 c2e2 | f6d2 | a6z2 | g4 e2B2 | d4 g2b2 | a4 e2c2 | d6z2',
+      second='G,4 D4 | A,4 E4 | B,4 D4 | F4 D4 | E4 G,4 | B,4 D4 | C4 A,4 | B,6z2'},
+    B={chords='Em | Bm | A | D | Em | G | A | A',
+      tune='b4 g2e2 | f4 d2B2 | c4 e2a2 | a6z2 | g4 b2g2 | d4 B2d2 | e4 c2A2 | e6z2',
+      second='E4 B,4 | D4 F,4 | A,4 C4 | D6z2 | E4 G,4 | G,4 B,4 | C4 E4 | A,6z2'},
+    E={chords='A/G | G'}}
+  themes.westwood={like='weald',key='E dor',bpm=70,
+    A={chords='Em | D | A | Em | G | D | A | Em',
+      tune='E2F2G2 | F4 D2 | E3F A2 | G6 | B3A G2 | A4 F2 | c3B A2 | B6',
+      second='G,4 B,2 | A,4 F,2 | C4 E2 | G,6 | D4 B,2 | F4 D2 | E4 A,2 | G,6'},
+    B={chords='G | D | Em | Bm | G | A | D | Em',
+      tune='d3e d2 | f3e d2 | g3f e2 | f6 | B3c d2 | c3d e2 | d2A2F2 | E6',
+      second='B,4 G,2 | A,4 D2 | E4 G2 | D6 | G,4 B,2 | E4 C2 | F4 A,2 | G,6'},
+    C={chords='Em | Em | Bm | Bm | A | A | B5 | B5',
+      tune=false,
+      second='E,3F, G,2 | B,6 | D3C B,2 | F,6 | E,3F, A,2 | C4 E2 | F,6 | B,6',harp={pick='1.....|3.....'}}}
   lands[q.region],lands[q.wood]='alvey','westwood'
 end
 function A.voices(specs,families)

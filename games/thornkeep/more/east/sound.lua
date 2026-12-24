@@ -71,7 +71,21 @@ function S.voices(specs,families)
     cloth={rate=8000,len=0.3,loud=.4,{'air',hz={0,700,.5,1300,1,600},wide=.9,env={0,0,.4,1,1,0}}}}
 end
 function S.music(themes,lands)
-  themes.east_market={'major',52,.62,'harp',431,{0,2,4,2,5,4,2,0}}
-  themes.east_cave={'minor',36,.28,'bell',443,{0,1,0,3,0,1,5,3}}
+  themes.east_market={like='sand',key='D maj',bpm=80,hall=1.8,
+    parts={tune={'psaltery',vol=.95,pan=-.15,room=.45},second={'whistle',vol=.7,pan=.3,room=.55},drum={'drum',vol=.3,beat='D.......|D.....t.',room=.4}},
+    A={chords='D5 | A | Bm | D | G | D | A | D',
+      tune='d3e f2a2 | e3f a2e2 | f3e d2B2 | A6z2 | d3B d2e2 | f3e d2A2 | e3f e2B2 | d6z2',
+      second='z8 | z4 a4 | b4 f4 | d4 f4 | g4 b4 | a4 f4 | c4 a4 | f6z2'},
+    B={chords='Bm | A | G | D | Bm | Em | A | D',
+      tune='F4 B4 | A4 c4 | B4 G4 | F6z2 | d4 B4 | B4 g4 | c4 A4 | F6z2',
+      second='b3a f2d2 | e3f a2e2 | d3e d2B2 | A4 f2a2 | b3a f2b2 | g3f e2B2 | a3f e2c2 | d6z2'}}
+  themes.east_cave={like='deep',key='E min',bpm=52,
+    parts={tune={'glass',vol=.75,pan=-.3,room=.8}},
+    A={chords='Em | Em | G | D | Em | C | D | Em',
+      tune='z4 b4 | g6z2 | z4 d4 | a6z2 | z4 e2g2 | g4 e4 | f4 d4 | e6z2',
+      second=false},
+    B={chords='Em | G | D | Em | C | G | D | Em',
+      tune='z8 | z4 g4 | f6z2 | z4 b4 | z8 | z4 d4 | f4 a4 | e6z2',
+      second='E,4 G,4 | B,4 D4 | A,4 F,4 | G,6z2 | G,4 E,4 | D4 B,4 | A,4 D,4 | E,6z2'}}
 end
 return S

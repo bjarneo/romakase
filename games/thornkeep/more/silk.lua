@@ -1145,7 +1145,16 @@ function A.voices(specs,V)
     call={rate=16000,len=1,tail=.35,loud=.75,{'air',hz={0,900,.2,2700,.4,1100,.65,3100,1,900},wide=.35,flutter={9,.7},env={0,0,.2,1,.7,.8,1,0}},{'knock',vol=.6,rate={0,24,1,56},hz={1400,2700},over=dry,fall=.002,snap=1.5,env={0,0,.3,1,1,0}}}}
 end
 -- A slow tune in minor for the four levels. A harp plays it, because the weavers tuned their looms.
-function A.music(themes) themes.silk={'minor',43,.46,'harp',211,{0,0,5,3,0,6,5,4}} end
+function A.music(themes)
+  themes.silk={like='blight',key='D min',bpm=66,
+    parts={harp={'harp',vol=.4,pan=.35,low=50,room=.6,pick='1.5.3.6.|1.6.4.5.'}},
+    A={chords='Dm | A | Dm | Gm | Eb | Gm | A | Dm',
+      tune='a2.f2 d4 | ^c4 e4 | f2.d2 a4 | g6z2 | g2._e2 B4 | d4 g2b2 | a4 e2^c2 | d6z2',
+      second='D,4 F,4 | E,4 A,4 | D,4 A,4 | B,6z2 | _E,4 G,4 | G,4 B,4 | ^C4 A,4 | D,6z2'},
+    B={chords='F | C | Bb | A | F | Gm | A | A',
+      tune="c'4 a2f2 | g4 e2c2 | f4 d2B2 | e6z2 | a4 c'2a2 | b4 g2d2 | e4 ^c2A2 | a6z2",
+      second='F,4 A,4 | E,4 G,4 | D,4 F,4 | ^C,6z2 | F,4 C4 | G,4 B,4 | A,4 E,4 | ^C,6z2'}}
+end
 
 -- The scene for the measurements ---------------------------------------------------------------------------------
 function A.trial(T)

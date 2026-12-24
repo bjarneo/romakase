@@ -170,12 +170,6 @@ function A.game(G,kit) rules=require 'more.weaver.rules' rules.game(A,G,kit) end
 function A.deeds(M,kit) rules.deeds(M,kit) end
 function A.ui(U,kit) windows=require 'more.weaver.windows' windows.ui(U,kit) end
 
--- Sounds: the wood of a loom beats twice, a cloth drips, and a brush goes over cloth.
-function A.voices(specs)
-  specs.loom={{'square',210,150,.05,.16},{'noise',0,0,.06,.3,0,.5},{'noise',0,0,.16,.1,.12,.3,'swell'},{'square',180,130,.06,.18,.3},{'noise',0,0,.07,.34,.3,.55}}
-  specs.dye={{'noise',0,0,.4,.22,0,.3,'swell'},{'sine',420,720,.09,.14,.22},{'sine',360,640,.08,.12,.36},{'sine',500,840,.08,.1,.47}}
-  specs.sew={{'noise',0,0,.09,.16,0,.75,'swell'},{'noise',0,0,.09,.16,.15,.8,'swell'},{'noise',0,0,.1,.17,.3,.75,'swell'},{'sine',988,988,.2,.08,.42}}
-end
 -- The heaviest view of the pack: the market of a town at noon with a hero in the most loose cloth, and dyes with an effect.
 function A.trial(T)
   T.scene('weaver','a hero in 7 pieces of loose cloth among 20 people of Rowanmere',function()

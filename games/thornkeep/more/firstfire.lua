@@ -166,11 +166,49 @@ function P.ui(U,kit) if require('world').places.firstfire then part'words'.ui(U,
 function P.voices(specs,families) part'voices'(specs,families) end
 function P.music(themes)
   -- The deep hums on two notes, the dark has almost no tune, the fight has the horn, the morning is the tune of a town, and the feast is a fast dance.
-  themes.ff_deep={'phrygian',36,.42,'bell',331,{0,0,3,0,1,0,5,1}}
-  themes.ff_dark={'phrygian',33,.3,'bell',337,{0,1,0,0,1,0}}
-  themes.ff_fight={'phrygian',36,.13,'horn',347,{0,0,1,5,0,3,1,0},fight=true}
-  themes.ff_dawn={'major',43,.4,'harp',353,{0,3,4,0,5,3,4,0}}
-  themes.ff_feast={'mixo',50,.19,'flute',367,{0,3,4,0,0,6,4,0}}
+  themes.ff_deep={like='deep',key='E phr',bpm=56,hall=2.6,
+    parts={drum={'kettle',vol=.5,beat='b.......|....b...',room=.7},clap={'rim',vol=.16,pan=.45,beat='....r...|......r.',room=.8}},
+    A={chords='Em | F | Em | Dm | Em | F | Dm | Em',
+      tune='z4 b4 | a6z2 | z4 g4 | f6z2 | z4 e2g2 | a4 f4 | d6z2 | e6z2',
+      second=false},
+    B={chords='Am | Em | F | Em | Dm | Em | F | Em',
+      tune="z8 | z4 e4 | c'6z2 | z4 b4 | z8 | z4 g4 | f4 c4 | e6z2",
+      second='A,4 C4 | B,4 G,4 | A,4 F,4 | G,6z2 | F,4 A,4 | G,4 E,4 | F,4 A,4 | E,6z2'}}
+  themes.ff_dark={like='deep',key='B phr',bpm=46,hall=3.8,rest=30,
+    parts={tune={'glass',vol=.7,pan=-.3,room=.9}},
+    A={chords='B5 | C | B5 | Am | Bm | C | C | B5',
+      tune='z6 f2 | g6z2 | z8 | e6z2 | z6 d2 | e4 c4 | z8 | B6z2',
+      second=false},
+    B={chords='Bm | C | Am | B5 | Bm | C | Am | B5',
+      tune='z8 | z4 g4 | e6z2 | z8 | z4 f4 | e6z2 | z4 c4 | z8',
+      second='F,4 D,4 | E,4 G,4 | C4 A,4 | B,6z2 | F,4 D,4 | G,4 E,4 | A,4 E,4 | B,,6z2'}}
+  themes.ff_fight={like='boss',fight=true,key='G phr',bpm=164,
+    I={chords='Gm | Ab'},
+    A={chords='Gm | Ab | Gm | Fm | Gm | Eb | Ab | Gm',
+      tune='G,3A, B,2D2 | C3E C2A,2 | D3E D2B,2 | C3B, A,2F,2 | G,3B, D2G2 | B3A G2E2 | A3G E2C2 | D6z2',
+      second="d4 g4 | e4 c4 | g4 d4 | f4 c4 | b4 g4 | g4 b4 | c'4 a4 | b6z2"},
+    B={chords='Eb | Bb | Cm | Gm | Eb | Fm | Ab | Gm',
+      tune='E3F G2B2 | F3E D2B,2 | E3D C2G,2 | D6z2 | G3A B2G2 | A3G F2C2 | E3F A2c2 | B6z2',
+      second='g4 e4 | d4 f4 | g4 e4 | b4 g4 | e4 g4 | c4 f4 | c4 a4 | g6z2'}}
+  themes.ff_dawn={like='town_green',key='G maj',bpm=84,hall=1.6,
+    A={chords='G | D/F# | Em | C | G/B | Am | D | G',
+      tune='d3 e d2 | A3 B A2 | G2 B2 e2 | g4 e2 | d3 c B2 | c3 B A2 | F2 A2 d2 | B6',
+      second='B4 G2 | F4 D2 | E4 G2 | G4 c2 | G4 D2 | E4 C2 | D4 F2 | G6'},
+    B={chords='Em | Bm | C | G | Am | Em | D | D',
+      tune='b3 a g2 | f3 e d2 | e2 g2 e2 | d4 B2 | c3 d e2 | g3 f e2 | d2 f2 a2 | a4 z2',
+      second='g4 e2 | d4 B2 | c4 G2 | B4 G2 | A4 c2 | B4 G2 | A4 F2 | F4 z2'},
+    C={chords='C | G/B | Am | Em | C | G/B | Am D | G',
+      second='g3 f e2 | d4 B2 | c3 B A2 | B6 | e3 d c2 | d4 B2 | c2 A2 F2 | G6',harp={pick='135356|146564'}}}
+  themes.ff_feast={like='tavern',key='G maj',bpm=118,
+    A={chords='G | C | G | D | G | C | D | G',
+      tune="d2gd Bdgd | e2ge cege | d2gd Bdgb | a2ga f2d2 | d2gd Bdgd | e2ge cegc' | agfe f2d2 | g4 d2z2",
+      second="b4 g4 | c'4 g4 | b4 d4 | f4 a4 | b4 g4 | g4 e4 | d4 a4 | b6z2"},
+    B={chords='Em | D | C | G | Em | D | C D | G',
+      tune='e2ge B2e2 | d2fd A2d2 | c2ec G2c2 | B2dB G2d2 | e2ge b2e2 | a2fa d2a2 | gece f2d2 | g4 G2z2',
+      second='g4 e4 | f4 d4 | e8 | d8 | b4 g4 | f4 a4 | c4 a4 | b6z2'},
+    C={chords='C | G | Am | Em | C | G | D | G',
+      tune="c2ec g2e2 | B2dB g2d2 | c2Ac e2a2 | b2gb e2b2 | c2ec g2c'2 | b2gd B2d2 | a2fd A2f2 | g4 d2z2",
+      second='e4 c4 | d4 B4 | a4 c4 | g4 b4 | g4 e4 | d4 g4 | f4 d4 | b6z2'}}
 end
 function P.trial(T) part'surtar'.trial(T,P) end
 return P
