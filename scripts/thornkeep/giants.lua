@@ -27,7 +27,7 @@ function T.test(kit)
   local stays={kneel=true,sleep=true}
   for name,limit in pairs(most) do
     local look=models.look(cast[name].model,cast[name].o)
-    check('shapes of '..name,look.shapes<=limit,look.shapes)
+    check('shapes of '..name,look.shapes-(look.m.face or 0)<=limit,look.shapes)
     for _,id in ipairs(needs[look.model]) do check(name..' knows '..id,look.acts[id]) end
     for _,q in ipairs(look.idle) do check('a small movement of '..name,look.acts[q[1]] and q[2]>0) end
     for _,id in ipairs(look.acts) do

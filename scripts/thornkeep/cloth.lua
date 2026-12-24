@@ -144,7 +144,7 @@ function T.test(kit)
       g[q]=best
     end
     g.weapon,g.shield='longsword','kite'
-    for i,m in ipairs(X.mounts) do local n=wear(g,i,{style='braids',whiskers='braided',beard=0x5a3a22}).shapes check('the heaviest outfit on '..m.id,n<=(m.fly and 366 or 340),n) end
+    for i,m in ipairs(X.mounts) do local n=wear(g,i,{style='braids',whiskers='braided',beard=0x5a3a22}) n=n.shapes-(n.m.face or 0) check('the heaviest outfit on '..m.id,n<=(m.fly and 366 or 340),n) end
   end
 
   -- Movement -------------------------------------------------------------------------------
@@ -292,19 +292,30 @@ function T.test(kit)
   end
 
   -- Hair -----------------------------------------------------------------------------------
-  check('6 styles of hair and 4 beards',#hero.cuts==7 and #hero.beards==5 and #C.styles==#hero.cuts and #C.beards==#hero.beards)
+  check('19 cuts of hair and 9 beards',#hero.cuts==20 and #hero.beards==10 and #C.styles==#hero.cuts and #C.beards==#hero.beards)
   do
-    local seen={}
-    for cut=1,#hero.cuts do for beard=1,#hero.beards do
+    -- Each cut differs from the other cuts with the same beard, and each beard from the other beards with the same cut.
+    local heads={}
+    for cut=1,#hero.cuts do heads[cut]={} for beard=1,#hero.beards do
       local o=hero.options{style={skin=1,cut=cut,beard=beard,hair=3,shirt=2},gear={}}
       local look=models.look('human',o)
       local good=true
       for a=0,7 do for _,p in ipairs{pose(),pose{step=.3,pace=1,run=1,flow=1}} do good=sound(look,a*pi/4,p) and good end end
-      local s=paint(look,pose(),.6)
-      local least=1e9 for _,b in ipairs(seen) do least=min(least,differ(s,b)) end
-      check('the hair '..hero.cuts[cut]..' with the beard '..hero.beards[beard],good and least>=14,least)
-      seen[#seen+1]=s
+      check('the hair '..hero.cuts[cut]..' with the beard '..hero.beards[beard],good)
+      -- Keep only the head and the breast.
+      local s,small=paint(look,pose(),.6),ffi.new('uint8_t[?]',72*90*4)
+      for y=0,89 do ffi.copy(small+y*72*4,s.px+((y+84)*192+60)*4,72*4) end
+      heads[cut][beard]=small
     end end
+    jit.on()
+    local function far(a,b) local n=0 for i=0,72*90-1 do local k=i*4 if a[k+3]~=b[k+3] or abs(a[k]-b[k])+abs(a[k+1]-b[k+1])+abs(a[k+2]-b[k+2])>40 then n=n+1 end end return n end
+    for cut=1,#hero.cuts do for beard=1,#hero.beards do
+      local least=1e9
+      for i=1,cut-1 do least=min(least,far(heads[cut][beard],heads[i][beard])) end
+      for i=1,beard-1 do least=min(least,far(heads[cut][beard],heads[cut][i])) end
+      check('the hair '..hero.cuts[cut]..' with the beard '..hero.beards[beard]..' has a look of its own',least>=14,least)
+    end end
+    jit.off()
     -- A hero from before the row for the beard keeps his face.
     for old,want in pairs{{1,1},{2,1},{3,1},{1,3},{2,3}} do local c,b=hero.hair{cut=old} check('the old hair '..old,c==want[1] and b==want[2],c..' '..b) end
   end
@@ -322,7 +333,7 @@ function T.test(kit)
       else shades=shades+1 check('the shades of '..q.id..' go from dark to light',d.family==q.id and d.shade==i and not d.rare and C.bright(d.c)>last+.04,C.bright(d.c)) last=C.bright(d.c) end
     end
   end
-  check('8 families with 5 shades and 6 rare dyes',families==8 and shades==40 and rare==6)
+  check('8 natural and 11 bright families with 5 shades, and 6 rare dyes',families==19 and shades==95 and rare==6)
   do
     -- The way between two colours, as an eye sees it. light holds the strength of the light in red, green and blue.
     local function lab(c,light)
@@ -452,8 +463,8 @@ function T.test(kit)
       if p.role=='smith' then check('a smith wears an apron: '..who,o.over=='apron' and o.sleeve==o.skin) end
       if p.role=='folk' and p.look=='keeper' then check('a baker wears an apron: '..who,o.over=='apron' and o.helm=='bakerhat') end
       -- A person without a weapon stays below the limit for a crowd. A weapon and a shield come on top, and so do the plates of a knight.
-      check('the shapes of '..who,look.count<=(o.greave and 134 or o.weapon and 116 or 85),look.count)
-      if not o.weapon then added[#added+1]=look.count-bare.count end
+      check('the shapes of '..who,look.count-(look.m.face or 0)<=(o.greave and 134 or o.weapon and 116 or 85),look.count)
+      if not o.weapon then added[#added+1]=look.count-(look.m.face or 0)-bare.count+(bare.m.face or 0) end
       worn[o.armor or o.robe and 'robe' or 'plain']=true
     end
   end
@@ -468,7 +479,7 @@ function T.test(kit)
     if o and p.name:match'^%S+'=='Cato' then check('the voice of a man',not o.woman and G.family{look=models.look('human',o),def={}}=='man') end
   end
   -- Random outfits from all pieces. No combination breaks a figure.
-  for i,o in ipairs(W.chance(300,'test')) do local look=models.look('human',o) check('outfit '..i,sound(look,i,pose{step=i%7/7,pace=1,run=i%2,flow=.6}) and look.count<=125,look.count) end
+  for i,o in ipairs(W.chance(300,'test')) do local look=models.look('human',o) check('outfit '..i,sound(look,i,pose{step=i%7/7,pace=1,run=i%2,flow=.6}) and look.count-(look.m.face or 0)<=125,look.count) end
   for id in pairs(trial) do X.items[id]=nil end
 end
 return T

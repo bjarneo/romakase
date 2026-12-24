@@ -57,6 +57,11 @@ local pots={
   moss={14,{{'emberbloom',2},{'frostfern',1}}},lagoon={14,{{'frostfern',2},{'emberbloom',1}}},
   walnut={16,{{'redcap',1},{'emberbloom',1},{'frostfern',1}}},ash={12,{{'moonbell',2},{'log',1}}}
 }
+-- A bright pot comes from two natural pots, or from one pot and a thing that makes it bright. The first number is the count of the pots.
+local loud={
+  scarlet={1,'madder','bonedust',2},flame={2,'madder','dye_saffron',1},sun={1,'saffron','bonedust',2},lime={2,'saffron','dye_moss',1},emerald={1,'moss','bonedust',2},
+  aqua={1,'lagoon','bonedust',2},azure={2,'lagoon','dye_woad',1},royal={1,'woad','bonedust',2},violet={1,'heather','bonedust',2},magenta={2,'heather','dye_madder',1},rose={1,'madder','moonbell',2}
+}
 -- The rare dyes, and where they come from. of is the creature that leaves the dye. Each chance is one of four, and the fourth one is certain.
 local rare={
   {id='ember_glow',of='grimbrand',text='It glows like the last coal of a fire.',way='Grimbrand keeps it on the Ember Stair.'},
@@ -123,6 +128,13 @@ function A.data(X,kit)
       local names={} for i,s in ipairs(f.shades) do names[i]=X.dyes[s].name X.potOf[s]=id end
       supply(id,'Pot of '..f.name,id,14,.4,{kind='good',text='One pot colours one item at a weaver. Its shades: '..table.concat(names,', ')..'.'})
       make(id,1,'brew','alchemy',q[1],q[2])
+    end
+    local b=loud[f.id]
+    if b then
+      local id='dye_'..f.id
+      local names={} for i,s in ipairs(f.shades) do names[i]=X.dyes[s].name X.potOf[s]=id end
+      supply(id,'Pot of '..f.name,id,22,.4,{kind='good',text='A bright dye. One pot colours one item or your hair at a weaver. Its shades: '..table.concat(names,', ')..'.'})
+      make(id,b[1],'brew','alchemy',22,{{'dye_'..b[2],1},{b[3],b[4]}})
     end
   end
   for _,q in ipairs(rare) do

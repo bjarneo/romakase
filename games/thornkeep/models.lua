@@ -23,7 +23,7 @@
 --   flow, swing, gust, flap   Loose cloth: the air of the way ahead, the lag in a turn, the strength of the wind and the phase of its waves.
 local ffi=require 'ffi'
 local Rig=require 'rig'
-local Arms,Plates,Wings,Clothes=require 'arms',require 'plates',require 'wings',require 'clothes'
+local Arms,Plates,Wings,Clothes,Faces=require 'arms',require 'plates',require 'wings',require 'clothes',require 'faces'
 local M={}
 local sin,cos,pi,max,min,abs,floor,sqrt,atan2=math.sin,math.cos,math.pi,math.max,math.min,math.abs,math.floor,math.sqrt,math.atan2
 local TAU=2*pi
@@ -174,19 +174,16 @@ local function buildHuman(s,o)
   -- Head.
   local hr=(o.head or 1)*(human and 2.78 or 3.35)
   if not suit.body then s.node=CHEST egg(s,0,0,1.6,2.6,2.8,2.1,o.cloak or dress.neck or shirt) end
+  -- A person has a skull, a jaw, a nose and two ears. Faces.lua holds the measures of each face.
+  local person=human and not o.sockets and Faces.of(o)
   local function face(y)
+    if person then return Faces.draw(s,o,person,y,hr/2.78,skin) end
     egg(s,0,y,0,hr*.95,hr*.92,hr*1.06,o.skull or skin)
     if o.tusk then s.node=JAW egg(s,hr*.5,y,-1.6,hr*.79,hr*.82,hr*.63,skin) s.node=HEAD end
     if o.snout then egg(s,hr*.8,y,-1.2,hr*.55,hr*.55,hr*.42,o.snout) end
     for d=-1,1,2 do
       if o.bones or o.sockets then dot(s,hr,y+d*hr*.42,.3,ink,2,2,2) dot(s,hr,y+d*hr*.42,.1,o.eye or 0xff5a3c,3)
-      else
-        dot(s,hr*(human and .82 or .95),y+d*hr*.42,.4,o.eye or ink,2,2)
-        if human then
-          dot(s,hr*.77,y+d*hr*.45,1,0x5b3823,1.6,2)
-          dot(s,hr*.74,y+d*hr*.22,-1.15,0x733629,1.6,2)
-        end
-      end
+      else dot(s,hr*(human and .82 or .95),y+d*hr*.42,.4,o.eye or ink,2,2) end
       if o.tusk then
         limb(s,hr*.83,y+d*hr*.2,1,hr*.62,y+d*hr*.79,1.55,.65,.44,skin)
         dot(s,hr*1.2,y+d*.9,-1.4,ink,1.2,2)

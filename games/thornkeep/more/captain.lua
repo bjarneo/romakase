@@ -593,7 +593,7 @@ end
 local sashes={pirate_sash=true,sash=true,waistsash=true}
 -- The pirates see the form and the colour. A helm with the look of a tricorn fools them, and a blue sash does not.
 local function seen(it) return it and (it.guise or it.id) end
-local function red(it) local d=it.dye and X.dyes[it.dye] return not d or d.family=='madder' end
+local function red(it) local d=it.dye and X.dyes[it.dye] return not d or d.family=='madder' or d.family=='scarlet' end
 local guise={blown=0,look=0}
 P.guise=guise
 function P.dressed(h)

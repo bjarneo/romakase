@@ -62,8 +62,11 @@ local skins={0xf0c8a4,0xe6b088,0xc98a5e,0xa06a44,0x8f5a3c,0x5f3a28}
 local hairs={0x2a1a1a,0x2a1a1a,0x5a3a22,0x5a3a22,0x7a4a28,0xa8562c,0xd9a34a,0xc8a060,0x7a2430,0x3a2a22}
 local grey={0xe8e8f0,0xb8b4bc,0x8a8a92}
 local ribbons={'madder3','saffron3','lagoon3','woad3','heather4','ash5'}
-local styles={words'long long tied braids curls topknot short',words'short short short curls tied long bald topknot'}
-local chins={words'none none none stubble full moustache braided',words'full full braided moustache none'}
+local styles={words'long long tied braids curls topknot short flowing waves buns wreath tails bowl swept',words'short short short curls tied long bald topknot bowl thin thin mane warrior crest halo spikes'}
+local chins={words'none none none none stubble stubble full moustache braided goatee pointed whiskers forked',words'full full long long braided moustache whiskers none'}
+-- The numbers of the faces in faces.lua for women, men and old people.
+local faces={{2,2,1,4,5,6,11},{1,1,3,4,5,6,7},{8,8,4,5,1}}
+local eyes={0x5a3218,0x5a3218,0x7a5a1c,0x2f7a3a,0x2a5aa8,0x5a6472}
 local function face(q,woman)
   local old=roll()<.16
   q.woman,q.skin,q.hair=woman,pick(skins),pick(old and grey or hairs)
@@ -75,6 +78,9 @@ local function face(q,woman)
   end
   q.wide=woman and .92 or pick{1,1,1.06,1.12}
   q.k=(woman and .98 or 1)*(.98+.04*roll())
+  -- The size gives the face and the eyes, so the clothes of a person stay the same.
+  local n,l=floor(q.k*1e6),faces[old and 3 or woman and 1 or 2]
+  q.face,q.eye=l[n%#l+1],eyes[floor(n/7)%#eyes+1]
 end
 
 -- Clothes -----------------------------------------------------------------------------

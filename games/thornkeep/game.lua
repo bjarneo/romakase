@@ -359,6 +359,18 @@ function G.reset()
   for _,p in ipairs(P.people or {}) do p.back=nil end
   G.tell('reset')
 end
+-- The first clothes and weapons of a hero with this calling. The colour of the clothes, style.tint, also dyes leather and cloth.
+function G.clad(calling,style)
+  local gear={}
+  for _,id in ipairs(X.callings[calling].gear) do
+    local it=G.item(id)
+    local d=X.items[id]
+    if (d.kind=='weapon' or d.metal) and d.style~='staff' and d.skill~='archery' then it.mat='iron'
+    elseif d.slot~='weapon' and d.slot~='shield' and d.slot~='charm' then it.dye=style.tint end
+    gear[d.slot]=it
+  end
+  return gear
+end
 function G.new(calling,style)
   local c=X.callings[calling]
   hero=Crowd.body{x=P.start[1],y=P.start[2],z=0,fx=.7,fy=.7,look=true,shadow=2,hero=true,side='hero',name=style.name,style=style,calling=c.name,
@@ -369,7 +381,7 @@ function G.new(calling,style)
   G.houses={}
   G.reset()
   G.add(G.item('tome'))
-  for _,id in ipairs(c.gear) do local it=G.item(id) local d=X.items[id] if (d.kind=='weapon' or d.metal) and d.style~='staff' and d.skill~='archery' then it.mat='iron' end hero.gear[d.slot]=it end
+  hero.gear=G.clad(calling,style)
   for _,q in ipairs(c.pack) do local d=X.items[q[1]] if d.stack then G.add(G.item(q[1],q[2])) else for _=1,q[2] do G.add(G.item(q[1])) end end end
   G.recalc()
   hero.hp,hero.mana,hero.stam=hero.max,hero.maxMana,hero.maxStam

@@ -11,6 +11,7 @@ local MOUNT=111              -- The part of the limit of the hero that his mount
 -- more/wings/trial.lua has a rider of this weight. The laptop shows it with 60 pictures in one second.
 -- A steed with the field hall flies only below the roof of The First Fire.
 local FLYER=372
+-- The points of a face are not in these numbers, because each one covers only one to six pixels. m.face counts them.
 -- These figures are older than the limits. Each one keeps its number of shapes and cannot grow.
 -- A long weapon, a shield or a quiver takes 25 to 45 of the shapes of a person.
 local own={knight=115,warden=102,huntress=98,mage=97,guard=94}
@@ -90,7 +91,7 @@ local function play(q,look,o,p)
   end
 end
 local function film(name,look,most,o,only)
-  local q={name=name,shapes=look.shapes,class=most,most=own[name] or most,w=0,h=0,deep=0,part='-'}
+  local q={name=name,shapes=look.shapes-(look.m.face or 0),class=most,most=own[name] or most,w=0,h=0,deep=0,part='-'}
   if only then play(q,look,o,only) return q end
   for _,p in ipairs(plays) do play(q,look,o,p) end
   for _,id in ipairs(look.acts) do

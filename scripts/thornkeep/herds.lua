@@ -68,7 +68,7 @@ function T.test(kit)
   table.sort(names)
   for _,name in ipairs(names) do
     local look,plan=get(name),cast[name].model
-    check('shapes of '..name,look.shapes<=most[name],look.shapes)
+    check('shapes of '..name,look.shapes-(look.m.face or 0)<=most[name],look.shapes)
     if models.trunks then check('the shadow of '..name..' follows the body',models.trunks[look.mount and cast[name].o.mount.model or plan]) end
     for _,id in ipairs(needs[plan]) do check(name..' knows '..id,look.acts[id]) end
     check('movements of '..name,#look.acts<=38 and (look.mount or #look.acts<=20),#look.acts)

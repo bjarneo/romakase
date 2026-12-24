@@ -192,7 +192,7 @@ function T.test(kit)
   -- Each piece can be worn, dyed, given a look, saved and loaded -----------------------------------
   do
     local shades={} for _,f in ipairs(X.dyeing) do for _,s in ipairs(f.shades) do shades[#shades+1]=s end end
-    check('46 shades',#shades==46,#shades)
+    check('101 shades',#shades==101,#shades)
     for i,r in ipairs(A.pieces) do
       start() wear{} local bare=models.look('human',H.options(h,0))
       local it=G.item(r[1]) G.add(it) M.equip(it)
@@ -213,7 +213,7 @@ function T.test(kit)
       check('take the look back',R.plain(q) and not q.guise) check('wash it',R.dye(q,nil) and not q.dye)
     end
     -- Each shade works on metal, leather, cloth, a shield and a weapon.
-    start() for _,s in ipairs(shades) do for _,id in ipairs{'plate','leather','robe','kite','staff'} do local it=G.item(id) G.give(X.potOf[s],1) check(s..' on '..id,R.dye(it,s) and it.dye==s) end end
+    start() for _,s in ipairs(shades) do h.gold=500 for _,id in ipairs{'plate','leather','robe','kite','staff'} do local it=G.item(id) G.give(X.potOf[s],1) check(s..' on '..id,R.dye(it,s) and it.dye==s) end end
     -- What the weaver refuses.
     h.pack={} local it=G.item 'tunic' check('a rare dye needs its pot',not R.dye(it,'old_gold') and not it.dye) h.gold=34 check('a dye needs gold',not R.dye(it,'woad1') and h.gold==34)
     h.gold=99 G.add(it) local other=G.item 'robe' G.add(other) check('a look needs gold',not R.look(it,other) and has 'robe') h.gold=500
@@ -397,8 +397,16 @@ function T.test(kit)
     start() wear{G.item('plate',1,{mat='iron'})} G.add(G.item 'robe') G.add(G.item 'cap') G.give('dye_woad',1) G.give('wool',3)
     U.stack={} U.open('shop',{role='weaver',mob={npc={},name='x'}}) local w=U.top()
     check('the pages of the shop',table.concat(w.tabs,' ')=='Buy Sell Train Dye Look',table.concat(w.tabs,' '))
-    local rows=w.rows(w,4) check('things for a dye',#rows==3 and rows[1].item==h.gear.body) rows=w.rows(w,5) check('things for a look',#rows==1 and rows[1].item==h.gear.body,#rows)
-    U.open('dye',h.gear.body) w=U.top() for _=1,5 do U.press 'down' end check('a shade below the cursor',w.dye()) U.press 'left' U.press 'l1' U.press 'x' local id=w.dye() local gold=h.gold U.press 'a' check('dye in the window',h.gear.body.dye==id and h.gold<gold) U.press 'b' check('back to the shop',U.top().name=='shop')
+    local rows=w.rows(w,4) check('things for a dye',#rows==4 and rows[1].hair and rows[2].item==h.gear.body) rows=w.rows(w,5) check('things for a look',#rows==1 and rows[1].item==h.gear.body,#rows)
+    U.open('dye',h.gear.body) w=U.top() for _=1,5 do U.press 'down' end check('a shade below the cursor',w.dye()) U.press 'right' U.press 'r1' U.press 'x' local id=w.dye() local gold=h.gold U.press 'a' check('dye in the window',h.gear.body.dye==id and h.gold<gold) U.press 'b' check('back to the shop',U.top().name=='shop')
+    -- The hair: a cut, a beard, a natural colour and a dye with a pot, with a price for each change.
+    h.style.cut,h.style.beard,h.style.hair,h.style.hue=1,1,1,nil U.open 'hair' w=U.top() gold=h.gold U.press 'a' check('nothing to pay',h.gold==gold)
+    U.press 'right' U.press 'down' U.press 'r1' U.press 'a' check('a cut and a beard',h.style.cut==2 and h.style.beard==2 and h.gold==gold-R.CUT-R.BEARD)
+    U.press 'down' U.press 'down' gold=h.gold U.press 'a' check('a natural colour',h.style.hair==2 and not h.style.hue and h.gold==gold-R.SHADE)
+    w.board:find(function(c) return c.id=='lime3' end) U.press 'left' U.press 'right' G.give(X.potOf.lime3,1) gold=h.gold U.press 'a' check('a bright dye for the hair',h.style.hue=='lime3' and h.gold==gold-R.DYE and G.count(X.potOf.lime3)==0,h.style.hue)
+    w.board:find(function(c) return c.rare end) U.press 'down' gold=h.gold U.press 'a' check('a rare dye needs its pot',h.style.hue=='lime3' and h.gold==gold)
+    h.gold=0 w.board:find(function(c) return c.plain==1 end) U.press 'down' U.press 'a' check('the hair needs gold',h.style.hue=='lime3') h.gold=gold U.press 'b' check('back to the shop from the hair',U.top().name=='shop')
+    again() check('the hair in a save',h.style.hue=='lime3' and h.style.cut==2) U.stack={} U.open('shop',{role='weaver',mob={npc={},name='x'}})
     U.open('look',h.gear.body) U.press 'a' U.press 'b' check('no is no',not h.gear.body.guise) U.press 'a' U.press 'a' check('a look in the window',h.gear.body.guise=='robe') U.press 'a' check('and back',not h.gear.body.guise) U.press 'b' U.stack={}
     U.open('menu',2) U.press 'l2' check('the window of the outfits',U.top().name=='outfits') U.press 'a' U.press 'right' h.gear.body=G.item 'tunic' U.press 'a' check('two outfits',h.flags.weaver_suit1 and h.flags.weaver_suit2) U.press 'b' check('the menu again',U.top().name=='menu') U.stack={}
     local names={} for _,k in ipairs(U.craftList('weave')) do names[#names+1]=k.name end check('the lists of the loom',table.concat(names,' ')=='Goods Clothes Hats Cloaks',table.concat(names,' ')) U.stack={}

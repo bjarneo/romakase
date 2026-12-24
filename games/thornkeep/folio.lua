@@ -50,8 +50,8 @@ function F.load(ui)
   end
 end
 
--- Draw the logo of the title screen. x is its middle and y its lower edge.
-function F.logo(x,y) g.setColor(1,1,1) g.draw(logo,floor(x-logo:getWidth()/2),y-logo:getHeight()) end
+-- Draw the logo of the title screen. x is its middle, y its lower edge and h its largest height.
+function F.logo(x,y,h) local k=min(1,h/logo:getHeight()) g.setColor(1,1,1) g.draw(logo,floor(x-logo:getWidth()*k/2),floor(y-logo:getHeight()*k),0,k,k) end
 
 -- The colour of an item comes from its metal, or from the field tint of its row.
 local function tint(item)
@@ -250,7 +250,7 @@ local function painted(h)
   local head,body,cloak=e.head,e.body,e.cloak
   local cut,chin=H.hair(h.style)
   -- The layers hold short and long hair and one beard.
-  if h.shade or e.over or cut>3 or chin>3 or cloak and (cloak.id~='cloak' or not simple(cloak)) then return false end
+  if h.shade or e.over or cut>3 or chin>3 or (h.style.face or 1)>1 or h.style.hue and X.dyes[h.style.hue].rare or cloak and (cloak.id~='cloak' or not simple(cloak)) then return false end
   if head and (not heads[head.id] or not simple(head)) or body and not simple(body) then return false end
   return body and mail[body.id] or false
 end
@@ -278,7 +278,7 @@ end
 local function portrait(h,x,y)
   local st,e=h.style,h.gear
   local head,body=e.head and e.head.id,e.body and e.body.id
-  local hair,shirt=H.hairs[st.hair or 1],H.shirts[st.shirt or 1]
+  local hair,shirt=H.hairOf(st),H.shirtOf(st)
   local cut,chin=H.hair(st)
   g.push() g.translate(x,y)
   local l,t=g.transformPoint(0,0)

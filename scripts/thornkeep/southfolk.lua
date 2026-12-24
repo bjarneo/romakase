@@ -84,7 +84,7 @@ function T.test(kit)
     headless={'flinch','roar','heavy','sweep','bash','stomp','salute','beat','spin','guard','open','laugh','honour'}}
   for _,name in ipairs(names) do
     local look=looks[name]
-    check('shapes of '..name,look.shapes<=most[name],look.shapes)
+    check('shapes of '..name,look.shapes-(look.m.face or 0)<=most[name],look.shapes)
     check('the number of movements of '..name,#look.acts<=20,#look.acts)
     for _,id in ipairs(needs[look.model]) do check(name..' knows '..id,look.acts[id]) end
     check('the small movements of '..name,#look.idle>=2 and #look.idle<=4)

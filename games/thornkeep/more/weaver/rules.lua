@@ -9,7 +9,7 @@ local floor,max,min,sqrt=math.floor,math.max,math.min,math.sqrt
 local rnd=math.random
 local G,M,A,W
 local GOLD,GREEN,RED='ffda48','aade78','ff6a7a'
-R.DYE,R.POT,R.LOOK=15,20,100   -- The price of the work, of a pot from the shelf of the weaver, and of a new look.
+R.DYE,R.POT,R.LOUD,R.LOOK=15,20,32,100   -- The price of the work, of a pot and of a bright pot from the shelf of the weaver, and of a new look.
 local function pick(t) return t[rnd(#t)] end
 local function say(s) return (s:gsub('{name}',G.hero.name)) end
 -- Tell if a shop has the page of the dyes. Shops of other packs have other pages.
@@ -113,7 +113,8 @@ function R.takes(it) local d=X.items[it.id] return cloth[d.slot] and not d.burns
 function R.cost(dye)
   local pot=X.potOf[dye]
   if G.count(pot)>0 then return R.DYE,pot end
-  if not X.dyes[dye].rare then return R.DYE+R.POT end
+  local q=X.dyes[dye]
+  if not q.rare then return R.DYE+(q.bright and R.LOUD or R.POT) end
 end
 -- The parts of a pot in words, such as 2 Emberbloom and 1 Frostfern.
 function R.herbs(id)
@@ -122,6 +123,38 @@ function R.herbs(id)
     for i,p in ipairs(r.parts) do l[i]=p[2]..' '..X.items[p[1]].name end
     return #l>1 and table.concat(l,', ',1,#l-1)..' and '..l[#l] or l[1]
   end end
+end
+-- The hair ----------------------------------------------------------------------------------
+R.CUT,R.BEARD,R.SHADE=15,10,10   -- The price of a cut, of a beard and of a natural hair colour.
+-- Return the price of the style want and the pot that the hero gives for it. Without a price, it needs a pot that he does not have.
+function R.hairCost(want)
+  local st=G.hero.style
+  local cut,beard=require('hero').hair(st)
+  local sum,pot=0,nil
+  if want.cut~=cut then sum=sum+R.CUT end
+  if want.beard~=beard then sum=sum+R.BEARD end
+  if want.hue~=st.hue or not want.hue and want.hair~=(st.hair or 1) then
+    if want.hue then
+      local cost cost,pot=R.cost(want.hue)
+      if not cost then return end
+      sum=sum+cost
+    else sum=sum+R.SHADE end
+  end
+  return sum,pot
+end
+-- Cut and dye the hair of the hero.
+function R.hair(want)
+  local h=G.hero
+  local cost,pot=R.hairCost(want)
+  if not cost then return R.deny('You need a pot of '..X.dyes[want.hue].name..'.') end
+  if cost==0 then return R.deny('Your hair looks like this already.') end
+  if h.gold<cost then return R.deny('You need '..cost..' gold.') end
+  h.gold=h.gold-cost
+  if pot then G.take(pot,1) end
+  h.style.cut,h.style.beard,h.style.hair,h.style.hue=want.cut,want.beard,want.hair,want.hue
+  h.dirty=true
+  G.sound(pot and 'dye' or 'sew') G.say('Your hair has a new look.',GREEN)
+  return true
 end
 local function tell(it) if G.hero.gear[X.items[it.id].slot]==it then G.recalc() end G.hero.dirty=true end
 function R.deny(s) G.say(s,RED) G.sound('deny') return false end

@@ -68,7 +68,7 @@ function T.test(kit)
   end
   for _,name in ipairs(people) do
     local s=look(name)
-    check('shapes of '..name,s.shapes<=most[name],s.shapes)
+    check('shapes of '..name,s.shapes-(s.m.face or 0)<=most[name],s.shapes)
     check('the list of movements of '..name,#s.acts<=20,#s.acts)
     for _,id in ipairs(needs[s.model]) do check(name..' knows '..id,s.acts[id]) end
     check(name..' has 2 to 4 small movements',#s.idle>=2 and #s.idle<=4)

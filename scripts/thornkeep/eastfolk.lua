@@ -69,7 +69,7 @@ function T.test(kit)
   end
   for name,limit in pairs(most) do
     local l=look(name)
-    check('shapes of '..name,l.shapes<=limit,l.shapes)
+    check('shapes of '..name,l.shapes-(l.m.face or 0)<=limit,l.shapes)
     for _,id in ipairs(needs[l.model]) do check(name..' knows '..id,l.acts[id]) end
     check('the number of movements of '..name,#l.acts<=20,#l.acts)
     check('the small movements of '..name,#l.idle>=2 and #l.idle<=4)

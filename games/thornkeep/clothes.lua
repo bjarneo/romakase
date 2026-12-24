@@ -817,101 +817,20 @@ local function cloak(o)
 end
 
 -- Hair ---------------------------------------------------------------------------------
--- The styles of the hair and of the beard, in the order of the creation screen. The names are the values of the options
--- style and whiskers. y is the place of the head, because an ettin has two.
-C.styles={'short','long','bald','tied','braids','curls','topknot'}
-C.beards={'none','stubble','full','braided','moustache'}
+-- The cuts and the beards are in hair.lua. y is the place of the head, because an ettin has two.
+local Hair=require 'hair'
+C.styles,C.beards,C.label=Hair.styles,Hair.beards,Hair.label
 -- A pack adds a cut with C.cuts. Its function gets the pen, the options, the place y of the head and the mode of the hat.
 C.cuts={}
 local function hair(o,y)
   local h=o.helm and forms.head[o.helm]
   local mode=h and h.hair or o.helm and 'none' or o.mantle=='hoodcloak' and not o.hoodless and 'front' or 'full'
-  if not o.hair or mode=='none' then return end
-  local style=o.style or o.long and 'long' or 'short'
-  if style=='bald' then return end
+  if not o.hair or mode=='none' or o.style=='bald' then return end
   pen.s=s
-  if C.cuts[style] then return C.cuts[style](pen,o,y,mode) end
-  local k=s.m.brow
-  local a,b,dark=strand(o.hair),strand(light(o.hair,.14)),strand(shade(o.hair,.3))
-  local function lock(x,j,z,p,q,h,col) egg(s,x*k,y+j*k,z*k,p*k,q*k,h*k,col or a) end
-  local function line(x,j,z,u,v,w,p,q,col) limb(s,x*k,y+j*k,z*k,u*k,y+v*k,w*k,p*k,q*k,col or a) end
-  s.node=HEAD
-  local open=mode=='full'
-  if mode=='front' then
-    -- Below a hood only two strands show, and a coif shows the hair above the brow.
-    if o.helm=='coif' then for j=-1,1,2 do line(2.35,j*.2,3,1.6,j*2.4,1.7,.75,.7,b) end end
-    if style=='long' or style=='braids' then
-      local x=o.helm=='coif' and .3 or 1.5
-      for j=-1,1,2 do line(x,j*2.7,.6,x-.1,j*3,-4.2,.85,.5) end
-    end
-    return
-  end
-  if open then
-    lock(-1,0,1.35,2.95,3,2.65)
-    if style~='topknot' and style~='tied' then line(.55,-1.7,3.1,1.2,1.7,2.5,1,.75,b) else line(.5,-1.7,2.9,.5,1.7,2.9,.9,.9,b) end
-  else lock(-1.1,0,.3,2.8,3.02,2) end
-  if style=='short' then
-    lock(-2.4,0,-.8,1.3,2.5,1.5,dark)
-    if open then for j=-1,1,2 do line(.4,j*2.75,1.2,.6,j*2.7,-.4,.75,.5) end end
-  elseif style=='long' then
-    -- The hair falls to the shoulders, and its ends swing.
-    for j=-1,1,2 do line(.1,j*2.6,1,-.9,j*2.9,-3.2,1.15,1.05) end
-    lock(-2.1,0,-1.4,1.7,2.9,2.7)
-    if o.long=='waist' then
-      -- Very long hair lies on the back, and a strand falls over each shoulder.
-      local g=strand(o.strand or light(o.hair,.14))
-      bond(s,HEAD,-2.5*k,y,-2.4*k,CHEST,-4.7,0,-5.6,2.8*k,1.55*k,a)
-      for j=-1,1,2 do
-        line(1.3,j*.35,3.5,.15,j*3,.1,.95,1.1,g)
-        bond(s,HEAD,.3*k,y+j*2.75*k,-.2*k,CHEST,2.7,j*3.3,-3.4,1.2*k,.6*k,g)
-      end
-      return
-    end
-    -- A cloak or a blanket holds the ends of the hair.
-    local short=(s.m.cape or s.m.shawl) and .5 or 1
-    rope({node=HEAD,x=-2.7*k,y=y+1*k,z=-2*k,len=5.6*short,links=2,lift=.7,off=.36},{1.7*k,1.45*k,.6*k},a)
-    rope({node=HEAD,x=-2.7*k,y=y-1*k,z=-2*k,len=5.2*short,links=2,lift=.7,off=.36},{1.7*k,1.4*k,.6*k},dark)
-  elseif style=='tied' then
-    lock(-3.2,0,.4,1,1,1,o.ribbon or 0xc83a4a)
-    rope({node=HEAD,x=-3.9*k,y=y,z=.4*k,len=8,links=3,lift=1.2},{.9*k,1.55*k,1.25*k,.4*k},a)
-  elseif style=='braids' then
-    for j=-1,1,2 do
-      line(-.2,j*2.7,.8,-.6,j*3,-1.6,1,.95)
-      local n=tail{node=HEAD,x=-.5*k,y=y+j*3.1*k,z=-1.6*k,len=6.6,links=3,lift=.6}
-      for i=0,2 do bond(s,n+i,0,0,-.2,n+i+1,0,0,.4,(1.15-i*.1)*k,(1-i*.12)*k,i%2==0 and b or a) end
-      bond(s,n+3,0,0,0,n+3,0,0,-1,.7*k,.35*k,o.ribbon or 0xc83a4a)
-    end
-  elseif style=='curls' then
-    if open then for i=0,4 do local v=(i-2)*.72 lock(.2+cos(v)*1.7,sin(v)*2.6,3-abs(i-2)*.35,1.3,1.35,1.25,i%2==0 and a or b) end end
-    for j=-1,1,2 do lock(-.6,j*3,.1,1.45,1.15,1.5,j>0 and a or b) lock(-2.2,j*2.2,-1.5,1.5,1.4,1.5,j>0 and b or dark) end
-    lock(-3,0,.2,1.4,1.8,1.7)
-  elseif style=='topknot' then
-    lock(-2.3,0,-.4,1.3,2.5,1.3,dark)
-    if open then lock(-1.3,0,4,1,1,.7,o.ribbon or 0xc83a4a) lock(-1.7,0,5.2,1.55,1.5,1.4,b) else lock(-3.6,0,-.6,1.4,1.5,1.4,b) end
-  end
+  if C.cuts[o.style] then return C.cuts[o.style](pen,o,y,mode) end
+  Hair.draw(pen,s,o,y,mode)
 end
-local function beard(o,y)
-  local kind=o.whiskers or o.beard and 'full'
-  local col=o.beard or o.hair
-  if not col or not kind or kind=='none' then return end
-  local k=s.m.brow
-  local a,b=strand(col),strand(light(col,.16))
-  local function lock(x,j,z,p,q,h,c) egg(s,x*k,y+j*k,z*k,p*k,q*k,h*k,c or a) end
-  local function line(x,j,z,u,v,w,p,q,c) limb(s,x*k,y+j*k,z*k,u*k,y+v*k,w*k,p*k,q*k,c or a) end
-  s.node=HEAD
-  -- Short hair lets the skin show through.
-  if kind=='stubble' then lock(.72,0,-1.6,1.95,2.3,1.35,mix(o.skin or 0xe0a878,col%16777216,.32)) return end
-  if kind~='moustache' then
-    lock(1.2,0,-2.2,1.65,2.15,2)
-    for j=-1,1,2 do line(.3,j*2.35,-.2,1.3,j*1.7,-1.9,.6,.8) end
-  end
-  for j=-1,1,2 do line(2.75,j*.3,-1,2.3,j*(kind=='moustache' and 2.2 or 1.6),kind=='moustache' and -1.9 or -1.6,.55,.35,b) end
-  if kind=='braided' then
-    bond(s,HEAD,1.9*k,y,-3.4*k,HEAD,2.1*k,y,-6*k,1.05*k,.7*k,b)
-    ball(s,2.1*k,y,-6.2*k,.8*k,gold)
-    bond(s,HEAD,2.1*k,y,-6.6*k,HEAD,2*k,y,-7.8*k,.6*k,.3*k,a)
-  end
-end
+local function beard(o,y) pen.s=s Hair.beard(pen,s,o,y) end
 
 -- The pieces of a figure ---------------------------------------------------------------
 -- Return the clothes of a look: a row for each part, and the colours of the body below them.

@@ -1,14 +1,17 @@
 -- The look of the hero follows the style and the gear.
 local M,C,X,Arms,Plates,Clothes=require 'models',require 'cast',require 'data',require 'arms',require 'plates',require 'clothes'
-local Rig=require 'rig'
+local Rig,Faces=require 'rig',require 'faces'
 local H={}
 local min,floor=math.min,math.floor
 H.skins={0xf0c8a4,0xe6b088,0xc98a5e,0xa06a44,0x8f5a3c,0x5f3a28}
-H.hairs={0x2a1a1a,0x5a3a22,0xa8562c,0xd9a34a,0xe8e8f0,0x7a2430,0x3a5a7a}
+-- The natural colours of hair. The number of a colour is in the saves, so a new one goes to the end.
+H.hairs={0x2a1a1a,0x5a3a22,0xa8562c,0xd9a34a,0xe8e8f0,0x7a2430,0x3a5a7a,0x141018,0x7a4a28,0xf0d088,0xc8a060,0x8a8a92}
 H.shirts={0x9a6a3c,0x4a6a8a,0x5a8a4a,0x9a3a4a,0x7a4a8a,0x4a4a54,0xd8d0c0}
 -- The names of the hair and of the beards, in the order of the lists in clothes.lua.
-H.cuts={'Short','Long','Bald','Tied back','Braids','Curls','Topknot'}
-H.beards={'None','Stubble','Full','Braided','Moustache'}
+H.faces,H.eyes=Faces.list,Faces.eyes
+H.cuts,H.beards={},{}
+for i,id in ipairs(Clothes.styles) do H.cuts[i]=Clothes.label[id] end
+for i,id in ipairs(Clothes.beards) do H.beards[i]=Clothes.label['beard_'..id] end
 -- Return the numbers of the hair and of the beard. A hero from before the beards had their own row has them in one number:
 -- 4 was short hair with a beard, and 5 was long hair with a beard.
 function H.hair(st)
@@ -16,6 +19,10 @@ function H.hair(st)
   if not chin then if cut==4 or cut==5 then cut,chin=cut-3,3 else chin=1 end end
   return cut,chin
 end
+-- Return the colour of the hair, and the one of the shirt. hue and tint are the dyes that the player chose for them.
+local function paint(id,c) local q=id and X.dyes and X.dyes[id] return q and q.c+(Rig.finish[q.finish] or 0)*16777216 or c end
+function H.hairOf(st) return paint(st.hue,H.hairs[st.hair or 1]) end
+function H.shirtOf(st) return paint(st.tint,H.shirts[st.shirt or 1]) end
 local metals={copper=0xd98a4e,iron=0xb9c4d6,silver=0xe8f0ff,ember=0xff8a4a,frost=0x8ae0ff}
 -- The guard and the pommel have a second metal, and the streak behind a blade shows its metal from far away.
 -- The sign on a shield is light on its dark field.
@@ -99,10 +106,10 @@ end
 -- fallen describes the body that the hero leaves behind. mount is the number of the mount, and 0 is the look on foot of a hero who rides.
 function H.options(h,mount,fallen)
   local st=h.style
-  local shirt=H.shirts[st.shirt or 1]
+  local shirt=H.shirtOf(st)
   local cut,chin=H.hair(st)
-  local hair=H.hairs[st.hair or 1]
-  local o={skin=H.skins[st.skin or 1],shirt=shirt,legs=0x4a4238,hair=Clothes.styles[cut]~='bald' and hair or nil,style=Clothes.styles[cut],beard=chin>1 and hair or nil,whiskers=Clothes.beards[chin],belt=0x4a2a1a}
+  local hair=H.hairOf(st)
+  local o={skin=H.skins[st.skin or 1],shirt=shirt,legs=0x4a4238,hair=Clothes.styles[cut]~='bald' and hair or nil,style=Clothes.styles[cut],beard=chin>1 and hair or nil,whiskers=Clothes.beards[chin],belt=0x4a2a1a,face=st.face or 1,eye=Faces.eyes[st.eye or 1][2]}
   local gear=h.gear or {}
   local function hot(it) return (it.mat=='ember' or it.mat=='frost') and true or nil end
   -- Give a piece of armour its option, such as helm. helmc is its colour and helmf its second metal. Without them, the form has its own colours.

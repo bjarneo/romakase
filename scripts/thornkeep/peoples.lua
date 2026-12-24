@@ -105,7 +105,7 @@ function T.test(kit)
   for _,name in ipairs(names) do
     local look,c=looks[name],cast[name]
     check('the options of '..name..' are plain',plain(c.o))
-    check('shapes of '..name,look.shapes<=(most[name] or 90),look.shapes)
+    check('shapes of '..name,look.shapes-(look.m.face or 0)<=(most[name] or 90),look.shapes)
     check('the number of movements of '..name,#look.acts<=38,#look.acts)
     for _,id in ipairs(needs[look.model]) do check(name..' knows '..id,look.acts[id]) end
     for _,q in ipairs(look.idle or {}) do check('a small movement of '..name,look.acts[q[1]] and q[2]>0) end

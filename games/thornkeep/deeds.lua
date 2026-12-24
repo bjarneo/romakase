@@ -1031,10 +1031,12 @@ local function sift(s)
   h.hp,h.story=h.shade and 0 or max(1,h.hp),max(1,min(4,floor(h.story)))
   if type(h.style)~='table' then h.style={} end
   local looks=require 'hero'
-  for k,list in pairs{skin=looks.skins,cut=looks.cuts,hair=looks.hairs,shirt=looks.shirts} do h.style[k]=floor(num(h.style[k],1,#list,1)) end
+  for k,list in pairs{skin=looks.skins,face=looks.faces,eye=looks.eyes,cut=looks.cuts,hair=looks.hairs,shirt=looks.shirts} do h.style[k]=floor(num(h.style[k],1,#list,1)) end
   -- A realm from before the beards had their own row has the beard in the number of the hair.
   h.style.cut,h.style.beard=looks.hair(h.style)
   h.style.beard=floor(num(h.style.beard,1,#looks.beards,1))
+  -- hue is the dye of the hair, and tint the one of the shirt.
+  for _,k in ipairs{'hue','tint'} do if not (X.dyes or {})[h.style[k] or ''] then h.style[k]=nil end end
   -- An older save has no voice, so the hair gives one.
   if h.style.voice~=1 and h.style.voice~=2 then h.style.voice=nil end
   for _,k in ipairs{'houses','boats'} do if type(s[k])~='table' then s[k]={} end end
@@ -1200,21 +1202,79 @@ function M.unpack(s)
   G.say('Welcome back, '..h.name..'.','ffda48')
   if #gone>0 then G.say('This realm does not know these things, so they are gone: '..table.concat(gone,', ',1,min(8,#gone))..(#gone>8 and ' and '..#gone-8 ..' more.' or '.'),'ffb0a0') end
 end
+-- Characters -----------------------------------------------------------------------------
+-- Each hero has a realm of his own in a save of his own. The first one keeps the file name of the versions with one hero.
+-- A small card beside the save holds what the title screen shows, so the list does not read the large files.
+M.SLOTS,M.slot=8,1
+local function file(n,kind) return (n>1 and 'realm'..n or 'realm')..'.'..kind end
+M.file=file
+local function card(s)
+  local h=s.hero
+  local gear={}
+  for slot,it in pairs(type(h.gear)=='table' and h.gear or {}) do if type(it)=='table' then gear[slot]={id=it.id,mat=it.mat,dye=it.dye,guise=it.guise,n=1} end end
+  return {name=h.name,calling=h.calling,day=floor(s.clock/1440)+1,play=floor(tonumber(h.play) or 0),shade=h.shade and true or nil,style=h.style,gear=gear}
+end
+-- Remove from a card what this version does not know, so that its figure can be drawn.
+local function fair(c)
+  if type(c)~='table' or type(c.name)~='string' or type(c.style)~='table' or type(c.gear)~='table' then return end
+  local s={version=2,clock=0,hero={name=c.name,calling=c.calling,style=c.style,gear=c.gear}}
+  sift(s)
+  c.name,c.calling,c.style,c.gear,c.day=s.hero.name,s.hero.calling,s.hero.style,s.hero.gear,num(c.day,1,BIG,1)
+  return c
+end
+local function read(text)
+  if not text or text:sub(1,8)~='return {' then return end
+  local fn=(loadstring or load)(text)
+  if not fn then return end
+  setfenv(fn,{})
+  local ok,c=pcall(fn)
+  return ok and c or nil
+end
+-- Return the heroes in the order of their numbers, and the first free number or nil. A save that this version cannot read has the field broken.
+function M.heroes()
+  local fs=love.filesystem
+  local l,free={},nil
+  for n=1,M.SLOTS do
+    if fs.getInfo(file(n,'sav')) or fs.getInfo(file(n,'bak')) then
+      local c=fair(read(fs.read(file(n,'card'))))
+      if not c then
+        local s=M.load(n)
+        c=s and fair(card(s)) or {broken=true,name='A save that this version cannot read',calling=''}
+      end
+      c.slot,l[#l+1]=n,c
+    else free=free or n end
+  end
+  M.saved=nil
+  return l,free
+end
+-- Delete a hero. The last deleted save stays as gone.sav, so that a mistake is not the end of a realm.
+function M.forget(n)
+  local fs=love.filesystem
+  local text=fs.read(file(n,'sav')) or fs.read(file(n,'bak'))
+  if text and not fs.write('gone.sav',text) then return false end
+  for _,kind in ipairs{'sav','bak','card'} do fs.remove(file(n,kind)) end
+  return true
+end
 -- Keep the last good save as a backup before a new one replaces it.
 function M.save()
   if not love or not G.hero then return true end
   local fs=love.filesystem
   local text=M.pack()
-  if M.saved then fs.write('realm.bak',M.saved) end
-  local ok=fs.write('realm.sav',text)
-  if ok then M.saved=text end
+  if M.saved then fs.write(file(M.slot,'bak'),M.saved) end
+  local ok=fs.write(file(M.slot,'sav'),text)
+  if ok then
+    M.saved=text
+    local out={'return '} dump(card{clock=G.clock,hero=G.hero},out) fs.write(file(M.slot,'card'),table.concat(out))
+  end
   if not ok then G.say('The save failed.','ff6a7a') end
   G.savedAt=G.time
   return ok
 end
-function M.load()
+-- Read the hero with this number. The next save goes to the same number.
+function M.load(n)
+  M.slot=n or 1
   local fs=love.filesystem
-  for _,name in ipairs({'realm.sav','realm.bak'}) do
+  for _,name in ipairs{file(M.slot,'sav'),file(M.slot,'bak')} do
     local text=fs.read(name)
     local s=M.parse(text)
     if s then M.saved=text return s end

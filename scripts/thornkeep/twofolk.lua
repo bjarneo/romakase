@@ -91,7 +91,7 @@ function T.test(kit)
   local stays={carry=true,kneel=true,coil=true,sleep=true,smoulder=true}
   for _,name in ipairs(names) do
     local look=looks[name]
-    check('shapes of '..name,look.shapes>30 and look.shapes<=most[name],look.shapes)
+    check('shapes of '..name,look.shapes>30 and look.shapes-(look.m.face or 0)<=most[name],look.shapes)
     check('number of movements of '..name,#look.acts<=20,#look.acts)
     for _,id in ipairs(needs[look.model]) do check(name..' knows '..id,look.acts[id]) end
     check('small movements of '..name,look.idle and #look.idle>=2)

@@ -5,6 +5,7 @@ local g=love.graphics
 local floor,min,max,ceil=math.floor,math.min,math.max,math.ceil
 local X,G,H,M,F=require 'data',require 'game',require 'hero',require 'models',require 'folio'
 local R=require 'more.weaver.rules'
+local Board=require 'board'
 local gold,white,dim,green,red,cream='ffdb87','fff3ce','a8977c','aade78','ff9582','d8cce4'
 local U,K
 
@@ -37,6 +38,16 @@ local function stage(e,look,x,y,w,h,k)
   F.figure(e,look,x+4,y+4,w-8,h-8,.905,k or min(3,h/100),U.clock)
   g.pop()
 end
+-- Draw the head and the shoulders of the figure e on the same plate.
+local function head(e,look,x,y,w,h)
+  g.setColor(.04,.025,.015,.6) g.rectangle('fill',x,y,w,h,3)
+  g.setColor(.6,.48,.36,.3) g.rectangle('fill',x+1,y+1,w-2,h-2,2.5)
+  g.setColor(1,.86,.6,.07) g.ellipse('fill',x+w/2,y+h*.4,w*.42,h*.36)
+  g.setColor(1,1,1)
+  -- The legs lie below the plate, so the face and the hair are large.
+  local k=w/30
+  F.figure(e,look,x+2,y+2,w-4,h-4,(14+74*k)/h,k,U.clock)
+end
 local function frame(title,right,pw,ph)
   local x,y=floor((U.w-pw)/2),floor((U.h-ph)/2)
   U.panel(x,y,pw,ph)
@@ -48,75 +59,127 @@ local function purse() return G.hero.gold..' gold' end
 local function low(it) return X.items[it.id].name end
 local function hints(l,x,y) for _,q in ipairs(l) do x=U.hint(q[1],q[2],x,y) end end
 
--- Colours of a dye for the screen. A rare dye shows its cloth and two sparks of its effect.
-local sparks={ember='ffb04a',night='e8ecff',gold='fff0a0',frost='ffffff',silver='ffffff',spring='f4ffb0'}
-local function hex(c) return ('%06x'):format(c%16777216) end
-local function swatch(id,x,y,w,h,on)
-  local q=X.dyes[id]
-  if on then U.color(gold) g.rectangle('fill',x-1.5,y-1.5,w+3,h+3) U.color('1a1018') g.rectangle('fill',x-.5,y-.5,w+1,h+1) end
-  q.hex=q.hex or hex(q.c)
-  U.color(q.hex) g.rectangle('fill',x,y,w,h)
-  g.setColor(1,1,1,.16) g.rectangle('fill',x,y,w,1.5)
-  g.setColor(0,0,0,.22) g.rectangle('fill',x,y+h-1.5,w,1.5)
-  if q.finish then U.color(sparks[q.finish]) g.rectangle('fill',x+2,y+h-4.5,1.5,1.5) g.rectangle('fill',x+w-4.5,y+2.5,1.5,1.5) g.rectangle('fill',x+w/2,y+h/2,1,1) end
-end
-
 -- The window for the colour of one item ---------------------------------------------------
+-- The board shows each dye. A dye that the hero can not pay with a pot or with gold is pale.
+local function closed(c) return c.rare and G.count(X.potOf[c.id])==0 end
+-- Write lines from ty down to the hints.
+local function write(l,x,ty,w,bottom)
+  for _,q in ipairs(l) do for _,t in ipairs(K.wrap(q[1],w)) do if ty<bottom then U.text(t,x,ty,q[2]) ty=ty+11 end end end
+end
+local function brew(id) return 'Brew a pot from '..R.herbs(X.potOf[id])..' at a cauldron.' end
+local function refresh() for _,q in ipairs(U.stack) do q.list=nil end end
 local function dyeWindow(it)
   local w={name='dye',lively=1/20}
-  local rows={{plain=true,name='No dye',n=1}}
-  for _,f in ipairs(X.dyeing) do rows[#rows+1]={f=f,name=f.rare and 'Rare' or f.name,n=#f.shades} end
-  local row,at=2,3
-  for i,r in ipairs(rows) do if r.f then for k,s in ipairs(r.f.shades) do if s==it.dye then row,at=i,k end end end end
+  local columns=Board.dyes(true)
+  table.insert(columns,1,{name='No dye',{none=true,name='The natural colour'}})
+  local board=Board.new(columns)
+  board.col,board.row=2,3
+  if it.dye then board:find(function(c) return c.id==it.dye end) end
   local e,looks=person(7),{}
-  local function dye() local r=rows[row] return r.f and r.f.shades[min(at,r.n)] or nil end
-  w.dye=dye
+  local function dye() return board:cell().id end
+  w.dye,w.board=dye,board
   function w.press(b)
-    if b=='up' or b=='down' then row=(row-1+(b=='up' and -1 or 1))%#rows+1 G.sound('move')
-    elseif b=='left' or b=='right' or b=='l1' or b=='r1' then local r=rows[row] at=(min(at,r.n)-1+((b=='left' or b=='l1') and -1 or 1))%r.n+1 G.sound('move')
+    if board:press(b) then G.sound('move')
     elseif b=='x' then e.side=(e.side+1)%8 G.sound('move')
-    elseif b=='a' then R.dye(it,dye()) for _,q in ipairs(U.stack) do q.list=nil end
+    elseif b=='a' then R.dye(it,dye()) refresh()
     elseif b=='b' or b=='start' then U.close() end
     return true
   end
   function w.draw()
     local pw,ph=min(U.w-8,400),min(U.h-8,232)
     local x,y=frame('Dye: '..low(it),purse(),pw,ph)
-    local top,line=y+22,14
-    local sx=x+68
-    local wide=sx+6*14-x+2
-    g.setColor(.09,.06,.035,.8) g.rectangle('fill',x+5,top-3,wide,#rows*line+4)
-    for i,r in ipairs(rows) do
-      local ry=top+(i-1)*line
-      if i==row then U.color('78502a') g.rectangle('fill',x+6,ry-1,wide-2,line-1) U.color(gold) g.rectangle('fill',x+6,ry-1,2,line-1) end
-      U.text(r.name,x+12,ry+1,i==row and white or cream)
-      if r.f then for k,s in ipairs(r.f.shades) do swatch(s,sx+(k-1)*14,ry+1,11,9,i==row and k==min(at,r.n)) end
-        -- A small pot tells that the hero carries the dye. A rare dye without a pot stays pale.
-        if r.f.rare then for k,s in ipairs(r.f.shades) do if G.count(X.potOf[s])==0 and not (i==row and k==min(at,r.n)) then g.setColor(.08,.05,.04,.62) g.rectangle('fill',sx+(k-1)*14,ry+1,11,9) end end end
-      end
-    end
+    local side=max(84,floor(pw*.27))
+    local wide=pw-side-18
+    local top=y+22
+    local k=min(13,floor(wide/#columns))
+    local _,bh=board:size(k,14)
+    board:draw(x+9,top,k,14,true,closed)
     local id=dye()
     local key=id or 'none'
-    if not looks[key] then local q={} for k,v in pairs(it) do q[k]=v end q.dye=id looks[key]=lookOf(with(q)) end
-    local fx=x+wide+10
-    local fw,fh=pw-wide-16,#rows*line+4
-    stage(e,looks[key],fx,top-3,fw,fh)
-    local ty=top+#rows*line+7
-    local q=id and X.dyes[id]
-    local same=it.dye==id
-    U.text(q and q.name or 'The natural colour',x+10,ty,q and q.rare and 'd1a4ff' or gold)
+    if not looks[key] then local q={} for n,v in pairs(it) do q[n]=v end q.dye=id looks[key]=lookOf(with(q)) end
+    stage(e,looks[key],x+pw-side-7,top-3,side,ph-38)
+    local cell=board:cell()
+    local ty=top+bh+6
+    if id then Board.swatch(cell.c,x+9,ty,26,14,cell.finish) end
+    U.text(cell.name,x+(id and 41 or 9),ty+3,cell.rare and 'd1a4ff' or gold)
+    U.text(columns[board.col].name,x+9+wide-4,ty+3,dim,'r')
     local cost,pot if id then cost,pot=R.cost(id) end
-    local s,c
-    if same then s,c='It has this colour now.',green
-    elseif not id then s,c='The weaver washes the dye out. This is free.',cream
-    elseif not cost then s,c='You need a pot of this dye. '..R.way[id],red
-    elseif pot then s,c='Price '..cost..' gold and one pot. You carry '..G.count(pot)..'.',G.hero.gold>=cost and green or red
-    else s,c='Price '..cost..' gold. With a pot of your own: '..R.DYE..'.',G.hero.gold>=cost and cream or red end
-    local my=ty+12
-    for _,t in ipairs(K.wrap(s,pw-20)) do if my<y+ph-24 then U.text(t,x+10,my,c) my=my+11 end end
-    -- Without a pot, the window tells how to brew one.
-    if id and not pot and cost and not same then local herbs=R.herbs(X.potOf[id]) for _,t in ipairs(K.wrap('Brew a pot from '..herbs..' at a cauldron.',pw-20)) do if my<y+ph-24 then U.text(t,x+10,my,dim) my=my+11 end end end
-    hints({{'a',id and 'Dye' or 'Wash'},{'r1','Shade'},{'x','Turn'},{'b','Back'}},x+8,y+ph-14)
+    local s
+    if it.dye==id then s={{'It has this colour now.',green}}
+    elseif not id then s={{'The weaver washes the dye out. This is free.',cream}}
+    elseif not cost then s={{'You need a pot of this dye. '..R.way[id],red}}
+    elseif pot then s={{'Price '..cost..' gold and one pot. You carry '..G.count(pot)..'.',G.hero.gold>=cost and green or red}}
+    else s={{'Price '..cost..' gold. With a pot of your own: '..R.DYE..'.',G.hero.gold>=cost and cream or red},{brew(id),dim}} end
+    write(s,x+9,ty+22,wide,y+ph-24)
+    hints({{'a',id and 'Dye' or 'Wash'},{'x','Turn'},{'b','Back'}},x+8,y+ph-14)
+  end
+  return w
+end
+
+-- The window for the hair of the hero ------------------------------------------------------
+local function hairWindow()
+  local w={name='hair',lively=1/20}
+  local st=G.hero.style
+  local columns=Board.plain(H.hairs,'Shade')
+  for _,q in ipairs(Board.dyes(true)) do columns[#columns+1]=q end
+  local board=Board.new(columns)
+  local cut,beard=H.hair(st)
+  local want={cut=cut,beard=beard,hair=st.hair or 1,hue=st.hue}
+  board:find(function(c) if want.hue then return c.id==want.hue end return c.plain==want.hair end)
+  local row,e,looks=1,person(7.5),{}
+  w.board,w.want=board,want
+  function w.press(b)
+    if row==3 and board:press(b,true) then
+      local c=board:cell()
+      if c.plain then want.hair,want.hue=c.plain,nil else want.hue=c.id end
+      G.sound('move')
+    elseif b=='up' or b=='down' then row=(row-1+(b=='up' and -1 or 1))%3+1 G.sound('move')
+    elseif b=='left' or b=='right' or b=='l1' or b=='r1' then
+      local id,list=row==1 and 'cut' or 'beard',row==1 and H.cuts or H.beards
+      want[id]=(want[id]-1+((b=='left' or b=='l1') and -1 or 1))%#list+1 G.sound('move')
+    elseif b=='x' then e.side=(e.side+1)%8 G.sound('move')
+    elseif b=='a' then R.hair(want) refresh()
+    elseif b=='b' or b=='start' then U.close() end
+    return true
+  end
+  function w.draw()
+    local pw,ph=min(U.w-8,400),min(U.h-8,232)
+    local x,y=frame('Hair and beard',purse(),pw,ph)
+    local side=max(84,floor(pw*.27))
+    local wide=pw-side-18
+    for i,q in ipairs{{'Hair',H.cuts[want.cut]},{'Beard',H.beards[want.beard]}} do
+      local ry=y+21+(i-1)*13
+      if i==row then U.color('78502a') g.rectangle('fill',x+7,ry-2,wide,13) U.color(gold) g.rectangle('fill',x+7,ry-2,2,13) end
+      U.text(q[1],x+13,ry,white)
+      U.text((i==row and '< ' or '')..q[2]..(i==row and ' >' or ''),x+wide,ry,cream,'r')
+    end
+    local top=y+51
+    local k=min(13,floor(wide/#columns))
+    local _,bh=board:size(k,12)
+    board:draw(x+9,top,k,12,row==3,closed)
+    local key=want.cut..':'..want.beard..':'..(want.hue or want.hair)
+    if not looks[key] then
+      local q={} for n,v in pairs(st) do q[n]=v end
+      q.cut,q.beard,q.hair,q.hue=want.cut,want.beard,want.hair,want.hue
+      local gear={} for slot,it in pairs(G.hero.gear) do if slot~='head' and slot~='weapon' and slot~='shield' then gear[slot]=it end end
+      looks[key]=M.look('human',H.options({style=q,gear=gear},0))
+    end
+    head(e,looks[key],x+pw-side-7,y+19,side,ph-38)
+    local cell=board:cell()
+    local ty=top+bh+5
+    Board.swatch(cell.c,x+9,ty,26,12,cell.finish)
+    U.text(cell.name,x+41,ty+2,cell.rare and 'd1a4ff' or gold)
+    U.text(cell.plain and '' or columns[board.col].name,x+9+wide-4,ty+2,dim,'r')
+    local cost,pot=R.hairCost(want)
+    local s
+    if cost==0 then s={{'Your hair looks like this now.',green}}
+    elseif not cost then s={{'You need a pot of this dye. '..R.way[want.hue],red}}
+    else
+      s={{'Price '..cost..' gold'..(pot and ' and one pot.' or '.'),G.hero.gold>=cost and cream or red}}
+      if want.hue and want.hue~=st.hue and not pot then s[2]={brew(want.hue),dim} end
+    end
+    write(s,x+9,ty+17,wide,y+ph-24)
+    hints({{'a','Pay'},{'x','Turn'},{'b','Back'}},x+8,y+ph-14)
   end
   return w
 end
@@ -252,10 +315,10 @@ local function colourOf(it) local q=it.dye and X.dyes[it.dye] return q and q.nam
 function V.ui(ui,kit)
   U,K=ui,kit
   local make=U.make
-  make.dye,make.look,make.outfits=dyeWindow,lookWindow,outfits
-  U.pages.Dye={empty='You carry nothing that takes a dye.',hints={{'a','Choose a colour'},{'b','Close'}},
-    rows=function() local l=items(R.takes,colourOf) for _,r in ipairs(l) do local q=X.dyes[r.item.dye or ''] if q then r.rc=q.rare and 'd1a4ff' or cream end end return l end,
-    act=function(r,b) if b=='a' then U.open('dye',r.item) end end}
+  make.dye,make.look,make.outfits,make.hair=dyeWindow,lookWindow,outfits,hairWindow
+  U.pages.Dye={hints={{'a','Choose a colour'},{'b','Close'}},
+    rows=function() local l=items(R.takes,colourOf) table.insert(l,1,{text='Your hair and beard',c=gold,hair=true,right=G.hero.style.hue and X.dyes[G.hero.style.hue].name or ''}) for _,r in ipairs(l) do local q=r.item and X.dyes[r.item.dye or ''] if q then r.rc=q.rare and 'd1a4ff' or cream end end return l end,
+    act=function(r,b) if b~='a' then return end if r.hair then U.open('hair') else U.open('dye',r.item) end end}
   U.pages.Look={empty='Two pieces for the same place are necessary, such as two hats. One gives its look and is gone.',hints={{'a','Choose a look'},{'b','Close'}},
     rows=function() return items(function(it) return it.guise or #R.donors(it)>0 end,function(it) return it.guise and 'as '..X.items[it.guise].name or '' end) end,
     act=function(r,b) if b=='a' then U.open('look',r.item) end end}

@@ -147,7 +147,12 @@ The young dragon follows you. Each of six foods teaches it a trick. With food on
 The first page of the Book of Deeds lists all pages. Button A opens a page, and button Y goes back to the list. A full page gives a title, a pot of dye or a banner. Button Y on the first page changes your title.
 The bowyer makes heads and small statues of foes that you defeated. The sign of your house gives each piece a place on the walls.
 The first plain job on each notice board is the hunt of the day. The map shows the place.
-The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm in `realm.sav` and the previous save in `realm.bak`.
+The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm of the first hero in `realm.sav` and the previous save in `realm.bak`.
+The title screen lists up to 8 heroes. Each hero has a realm of his own. The files of the second hero are `realm2.sav` and `realm2.bak`. The file `realm2.card` holds what the list shows.
+Button X in the list deletes a hero after a question. The last deleted save stays in the folder as `gone.sav`. To bring this hero back, give the file the name of a free number.
+A new hero has a name of your own with up to 14 letters. Write it with the sheet of letters or with a keyboard.
+The screen of a new hero has 11 faces, 8 colours of eyes, 20 cuts and 10 beards. The hair and the first clothes can have each of 95 dyes, 55 of them bright.
+A weaver dyes clothes, armour, shields and weapons. The first row of the page `Dye` changes your cut, your beard and the colour of your hair. The six rare dyes work on hair too.
 The System tab sets the sound, the music and the frame rate. Choose 30 frames per second to save power.
 The switch `Frame meter` in this tab shows six numbers in a corner. It is off by default.
 
@@ -415,6 +420,7 @@ A mount flies when its row in `X.mounts` has the table `fly` and `air=true`:
 
 The scenes `flight` and `dragonflight` of the frame meter fly over the Elder Weald and over Cloudstair. The scenes `dragons` and `dragonfoot` show Eldorm from the air and Vetra on foot.
 A rider on a steed that flies can have 372 shapes. All other riders have at most 340.
+The field `m.face` of a look counts the shapes of a face above seven. These shapes cover one to six pixels each, so the limits do not count them.
 The test of the flight uses the same luck in each run. To play it with other luck, run `WINGS_SEED=7 luajit scripts/test-thornkeep.lua wings`.
 
 The blows that a creature shows first are its deeds. They stand in `data.lua`, one line for each deed.
@@ -499,6 +505,8 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 
 - `cast.lua` lists the figures and their colours.
 - `models.lua` gives each kind of figure its shapes and joints.
+- `faces.lua` holds the faces of people and the colours of their eyes. `hair.lua` holds the cuts and the beards. Put a new face or cut at the end of its list, because a save holds its number.
+- `lobby.lua` holds the title screen with the list of the heroes, the screen of a new hero and the sheet of letters. `board.lua` draws the board of colours for this screen and for the weaver.
 - `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons and the icons use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.
 - `plates.lua` holds the shapes of the armour: the forms for the body, the head, the hands, the shins, the feet and a steed. The figures, the dropped armour and the icons use it.
 - `motion.lua` turns the state of a creature into a pose.

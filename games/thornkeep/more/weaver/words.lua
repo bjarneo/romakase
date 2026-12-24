@@ -59,7 +59,8 @@ return function(X,A)
     'My sister turns sixteen. She talks about one colour only.','A captain lost a bet. Now he must wear it for a month.','The band has seven drums and six coats.'}
 
   -- The colour of each family, for a hero who does not know the names of the dyers.
-  W.hues={madder='That is a red.',walnut='That is a brown.',saffron='That is a yellow.',moss='That is a green.',lagoon='That is a blue green, like shallow water.',woad='That is a blue.',heather='That is a violet.',ash='That is a grey, from soot to linen.'}
+  W.hues={madder='That is a red.',walnut='That is a brown.',saffron='That is a yellow.',moss='That is a green.',lagoon='That is a blue green, like shallow water.',woad='That is a blue.',heather='That is a violet.',ash='That is a grey, from soot to linen.',
+    scarlet='That is a red that shouts.',flame='That is an orange.',sun='That is a loud yellow.',lime='That is a yellow green.',emerald='That is a green like glass.',aqua='That is a light blue green.',azure='That is a blue like a summer noon.',royal='That is a deep, clear blue.',violet='That is a loud violet.',magenta='That is a red violet.',rose='That is a hot pink.'}
 
   -- The page in the Book of Deeds.
   X.book=X.book or {}

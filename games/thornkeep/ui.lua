@@ -32,7 +32,8 @@ U.text=text
 -- Cut text that is too wide for its place.
 local function fit(s,w)
   if width(s)<=w then return s end
-  while #s>1 and width(s..'..')>w do s=s:sub(1,-2) end
+  -- A letter such as Æ has two bytes, and both go away together.
+  while #s>1 and width(s..'..')>w do s=s:gsub('[%z\1-\127\194-\244][\128-\191]*$','') end
   return s..'..'
 end
 local wraps,wrapCount={},0

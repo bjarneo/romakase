@@ -20,7 +20,7 @@ local quadLimits={{320*240,2200},{360*360,3000}}
 
 -- The saves and the settings of the player stay in their own folder.
 fs.setIdentity('romakase-thornkeep-trial')
-for _,name in ipairs{'realm.sav','realm.bak','options.txt'} do fs.remove(name) end
+for _,name in ipairs{'realm.sav','realm.bak','realm.card','options.txt'} do fs.remove(name) end
 love.audio.setVolume(0)
 
 -- The report --------------------------------------------------------------------
@@ -463,7 +463,7 @@ end
 local function fresh()
   T.walk()
   U.stack={}
-  for _,name in ipairs{'realm.sav','realm.bak'} do fs.remove(name) end
+  for _,name in ipairs{'realm.sav','realm.bak','realm.card'} do fs.remove(name) end
   math.randomseed(SEED) love.math.setRandomSeed(SEED)
   U.toTitle() T.tap 'z' yield() T.tap 'p' yield()
 end

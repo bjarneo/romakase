@@ -82,7 +82,7 @@ local function build(s,o)
   local up=o.up or 1
   local horse,man=H.part(s,M.beast,ho),H.part(s,M.human,mo,LOOSE)
   local hm,mm=horse.m,man.m
-  m.horse,m.man,m.up,m.loose=horse,man,up,mm.loose
+  m.horse,m.man,m.up,m.loose,m.face=horse,man,up,mm.loose,mm.face
   -- The plan of the horse gives the measures that the module of the motion reads.
   m.size,m.H,m.z,m.foot,m.tread=o.k or 1,hm.H,hm.z,hm.foot,hm.tread
   -- The game reads the weapon here for the look of an arrow. The seconds of a pose that stays are in the row of the plan.

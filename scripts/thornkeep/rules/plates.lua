@@ -77,7 +77,7 @@ return function(kit)
     for _,word in ipairs{'plate','helm','gauntlets','greaves'} do icon(name..'_'..word) end
     local full,three=look(person(set(4))),look(person(set(3)))
     check('the effect of the set '..name,full.m.aura and full.fine and not three.m.aura)
-    check('the shapes of the set '..name,full.shapes<=100+back,full.shapes)
+    check('the shapes of the set '..name,full.shapes-(full.m.face or 0)<=100+back,full.shapes)
     -- The heaviest gear of the hero beside a set. A mount has 111 shapes at most, and one rider has 340.
     local heavy=person(set(5))
     for slot,id in pairs{weapon='runeblade',shield='kite',cloak='cloak'} do heavy.gear[slot]={id=id,mat='ember',n=1,marks={fire=9,might=1,wit=1}} end

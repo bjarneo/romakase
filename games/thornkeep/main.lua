@@ -11,8 +11,7 @@ local pad
 local held,repeatT={},0
 local ways={'up','down','left','right'}
 local clock,stale,wake=0,true,2
-local title={sel=1}
-local creation
+local Lobby               -- The list of the heroes and the making of a new one.
 
 -- Input --------------------------------------------------------------------
 local keymap={z='a',x='b',s='x',c='y',a='l1',d='r1',q='l2',e='r2',p='start',['return']='start',tab='back',up='up',down='down',left='left',right='right',space='a'}
@@ -490,9 +489,7 @@ local function buildTitle()
   crowd={}
   for _,p in ipairs(World.places.people) do if p.town==1 and World.build[World.at(p.x,p.y)]==0 then local a=#crowd*3*math.pi/4 crowd[#crowd+1]={x=p.x,y=p.y,z=World.z(p.x,p.y),look=R.look(p.look,p),fx=math.cos(a),fy=sin(a),shadow=2,depth=p.x+p.y} end end
   table.sort(crowd,function(a,b) return a.depth<b.depth end)
-  title.save=M.load()
-  title.items=title.save and {'Continue','New realm','Quit'} or {'New realm','Quit'}
-  title.sel,title.sure=1,nil
+  Lobby.open()
   mode='title'
 end
 local function titleScene()
@@ -508,22 +505,6 @@ local function titleScene()
   Stage.begin()
   for _,e in ipairs(crowd) do if visible(e) then figure(e,e.look,t) end end
   Stage.finish()
-end
-local names={'Alva','Bryn','Corin','Dagny','Eskil','Freya','Gorm','Hedda','Ivar','Juna','Kaia','Leif','Mira','Njord','Oda','Perrin','Runa','Sten','Tove','Ulf','Vera','Ylva'}
-local fields={{'name','Name',#names},{'calling','Calling',#X.callings},{'skin','Skin'},{'cut','Hair'},{'hair','Hair colour'},{'beard','Beard'},{'shirt','Clothes'},{'voice','Voice',2},{'begin','Begin the journey'}}
-local function newCreation()
-  creation={sel=1,name=love.math.random(#names),calling=1,skin=love.math.random(4),cut=love.math.random(#H.cuts),hair=love.math.random(4),beard=max(1,love.math.random(-2,#H.beards)),shirt=love.math.random(6)}
-  creation.voice=creation.beard==1 and love.math.random(2) or 1
-  for i=1,2 do A.near(G.heroVoice{voice=i}) end
-  fields[3][3],fields[4][3],fields[5][3],fields[6][3],fields[7][3]=#H.skins,#H.cuts,#H.hairs,#H.beards,#H.shirts
-  F.worn.side=7
-  mode='create'
-end
-local function dress()
-  local c=X.callings[creation.calling]
-  local gear={}
-  for _,id in ipairs(c.gear) do gear[X.items[id].slot]={id=id,mat='iron',n=1} end
-  creation.look=H.fallen{style=creation,gear=gear}
 end
 local function begin()
   scene.list=list
@@ -547,7 +528,8 @@ local function resetWorld()
   require('ffi').fill(World.seen,D.W*(D.H-LAND))
 end
 local dirtyWorld=false
-local function start(save)
+-- Start the realm of a save, or a new one for a hero with this calling and this style.
+local function start(save,calling,style)
   -- A pack can ask which buttons stay down, for example the cannons of a ship.
   G.held=held
   -- Play has little free time between frames. Prepare the rest of the figures now.
@@ -556,7 +538,7 @@ local function start(save)
   if dirtyWorld then resetWorld() end
   dirtyWorld=true
   if save then M.unpack(save) else
-    G.new(creation.calling,{name=names[creation.name],skin=creation.skin,cut=creation.cut,hair=creation.hair,beard=creation.beard,shirt=creation.shirt,voice=creation.voice})
+    G.new(calling,style)
     G.say('Press '..U.key('a')..' to act and '..U.key('start')..' for the menu.','9cde66')
     M.save()
   end
@@ -568,31 +550,7 @@ local spurs                  -- True while button B went down in the saddle. The
 local function press(b)
   wake=2
   if b=='b' then spurs=false end
-  if mode=='title' then
-    local n=#title.items
-    if b=='up' then title.sel=(title.sel-2)%n+1 title.sure=nil G.sound('move') elseif b=='down' then title.sel=title.sel%n+1 title.sure=nil G.sound('move')
-    elseif b=='a' or b=='start' or b=='b' then
-      local k=title.items[title.sel]
-      G.sound('select')
-      if k=='Continue' then start(title.save) elseif k=='Quit' then love.event.quit()
-      elseif title.save and not title.sure then title.sure=true
-      else newCreation() dress() end
-    end
-    return
-  elseif mode=='create' then
-    local c=creation
-    local f=fields[c.sel]
-    if b=='up' then c.sel=(c.sel-2)%#fields+1 G.sound('move') elseif b=='down' then c.sel=c.sel%#fields+1 G.sound('move')
-    elseif b=='left' or b=='right' then if f[3] then
-      c[f[1]]=(c[f[1]]-1+(b=='left' and -1 or 1))%f[3]+1 G.sound('move') dress()
-      -- The voice follows the hair until the player chooses one.
-      if f[1]=='cut' and not c.chosen then c.voice=c.cut==2 and 2 or 1 end
-      if f[1]=='voice' then c.chosen=true G.sound(G.heroVoice(c)..'_blow') end
-    end
-    elseif b=='a' or b=='start' then if f[1]=='begin' or b=='start' then start() else c.sel=c.sel+1 G.sound('move') end
-    elseif b=='b' then buildTitle() G.sound('move') end
-    return
-  end
+  if mode=='title' then return Lobby.press(b) end
   if U.top() then U.press(b) if not U.top() then stale=true end return end
   local h=G.hero
   if G.placing then
@@ -619,11 +577,14 @@ local function down(b,repeated)
   press(b)
 end
 function love.keypressed(k,_,repeated)
+  -- The sheet for the name takes all keys of a keyboard.
+  if mode=='title' and Lobby.key(k) then U.pad=false return end
   if k=='escape' or k=='return' and love.keyboard.isDown('rshift') then love.event.quit() return end
   if repeated then return end
   U.pad=false
   if keymap[k] then down(keymap[k]) end
 end
+function love.textinput(t) if mode=='title' then Lobby.text(t) end end
 function love.keyreleased(k) if keymap[k] then held[keymap[k]]=nil end end
 function love.gamepadpressed(j,b)
   pad=j
@@ -750,6 +711,8 @@ function love.load()
   if a then A.volume,A.music,U.slow=min(1,tonumber(a) or .8),min(1,tonumber(b) or .5),c=='30' Meter.turn(d=='1') require('cheats').read(on,safe,endless) end
   U.load()
   F=require 'folio'
+  Lobby=require 'lobby'
+  Lobby.start(start)
   love.mouse.setVisible(false)
   pad=love.joystick.getJoysticks()[1]
   U.pad=connected() or false
@@ -810,7 +773,7 @@ function love.run()
     love.update(dt)
     -- A menu keeps its last picture until something changes.
     local w=mode=='play' and U.top()
-    local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or mode=='create' and .1 or 0
+    local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or 0
     if love.graphics.isActive() and (wake>0 or rested>=pause-.004) then
       wake,rested=max(0,wake-1),0
       g.origin() g.clear(0,0,0) love.draw()
@@ -917,43 +880,7 @@ function love.draw()
       g.push() g.scale(.5) F.label(s,vw,20,G.log[#G.log][3],nil,nil,w*2-18) g.pop()
     end
   elseif mode=='title' then
-    g.setColor(.06,.035,.02,.46) g.rectangle('fill',0,0,vw,vh)
-    g.push() g.scale(.5)
-    F.logo(vw,floor(vh*.8)-12)
-    F.label('An open realm of steel, spells and fate',vw,vh*.8,'fff3ce',F.gilt)
-    g.pop()
-    for i,s in ipairs(title.items) do
-      local y=floor(vh*.51)+i*21
-      g.push() g.scale(.5)
-      F.draw(i==title.sel and 'active' or 'tab',vw-84,2*y,168,35)
-      F.label(s,vw,2*y+17,i==title.sel and 'ffdb87' or 'fff3ce',F.gilt)
-      g.pop()
-    end
-    if title.save then local h=title.save.hero U.text(h.name..', '..h.calling..', day '..(floor(title.save.clock/1440)+1),vw/2,vh*.52,'fff3ce','c') end
-    if title.sure then U.text('This replaces your saved realm. Press again to go on.',vw/2,vh-26,'ff6a7a','c') end
-    U.hint('a','Select',6,vh-13)
-  else
-    g.setColor(.06,.035,.02,.5) g.rectangle('fill',0,0,vw,vh)
-    local pw,ph=min(vw-10,360),216
-    local x,y=floor((vw-pw)/2),floor((vh-ph)/2)
-    U.panel(x,y,pw,ph)
-    U.text('Who walks into Rowanmere?',x+10,y+8,'ffda48')
-    local c=X.callings[creation.calling]
-    local values={name=names[creation.name],calling=c.name,skin='Tone '..creation.skin,cut=H.cuts[creation.cut],hair='Shade '..creation.hair,beard=H.beards[creation.beard],shirt='Dye '..creation.shirt,voice=creation.voice==2 and 'High' or 'Low'}
-    for i,f in ipairs(fields) do
-      local ry=y+9+i*13
-      if i==creation.sel then U.color('78502a') g.rectangle('fill',x+8,ry-2,pw-126,13) U.color('ffdb87') g.rectangle('fill',x+8,ry-2,2,13) end
-      U.text(f[2],x+14,ry,f[1]=='begin' and '9ae05a' or 'fff8df')
-      if values[f[1]] then U.text((i==creation.sel and '< ' or '')..values[f[1]]..(i==creation.sel and ' >' or ''),x+pw-124,ry,'ffe8a0','r') end
-    end
-    U.panel(x+pw-110,y+9,100,129)
-    g.setColor(1,1,1)
-    F.figure(F.worn,creation.look,x+pw-107,y+12,94,123,.92,1.4,clock)
-    U.text(c.text,x+10,y+138,'9ae05a')
-    U.text(('Might %d   Grace %d   Wit %d'):format(c.might,c.grace,c.wit),x+10,y+150,'d8cce4')
-    local s={} for _,k in ipairs(X.skills) do if c.skills[k.id] then s[#s+1]=k.name..' '..c.skills[k.id] end end
-    U.lines({{table.concat(s,', ')},{'You can learn every skill later.','a89cb8'}},x+10,y+163,pw-20,40)
-    U.hint('b','Back',U.hint('a','Next',x+8,y+ph-13),y+ph-13)
+    Lobby.draw(vw,vh,clock)
   end
   g.pop()
   g.setShader()
