@@ -52,10 +52,54 @@ local function before(m,reach)
 end
 -- Moments of the game. A pack asks for a moment with G.on('kill',fn), and G.tell calls each function in order.
 -- The moment spawn also comes for a person of a town. Such a body has m.npc and no m.mob, and its m.def is a row of its own.
+-- About 150 packs listen to the moments scene and update, and most of them have nothing to do in most frames. With the value rest, such a
+-- listener comes again only after this number of seconds. It stays awake while it returns true, and in the scene also while it adds
+-- something. An update gets the time since its last call.
 local calls={}
-function G.on(name,fn) local l=calls[name] if not l then l={} calls[name]=l end l[#l+1]=fn end
+local ROOM=512
+function G.on(name,fn,rest)
+  local l=calls[name]
+  if not l then l={now=0} calls[name]=l end
+  l[#l+1]=fn
+  if rest then
+    assert(#l<ROOM and (name=='scene' or name=='update'),'only a scene and an update can rest')
+    if not l.rest then l.rest,l.at,l.last=ffi.new('double[?]',ROOM),ffi.new('double[?]',ROOM),ffi.new('double[?]',ROOM) end
+    -- The listeners do not all come back in the same frame.
+    l.rest[#l]=rest*(.75+.5*(#l*.618%1))
+  end
+end
+-- Each listener comes again in the next frame, because the hero is in another place.
+function G.wake() for _,name in ipairs{'scene','update'} do local l=calls[name] if l and l.at then ffi.fill(l.at,ROOM*8) end end end
+local function turns(l,a,b)
+  local rest,at,last=l.rest,l.at,l.last
+  local now=b and G.time or l.now+a
+  l.now=now
+  -- A hero who is suddenly in another place wakes all of them.
+  local h=G.hero
+  if h then
+    if abs(h.x-(l.x or h.x))+abs(h.y-(l.y or h.y))>3 then ffi.fill(at,ROOM*8) end
+    l.x,l.y=h.x,h.y
+  end
+  local sum=b and b.sum
+  for i=1,#l do
+    local r=rest[i]
+    if r==0 then l[i](a,b)
+    elseif at[i]<=now or at[i]>now+r then
+      local old=sum and sum()
+      local awake
+      if b then awake=l[i](a,b) or not sum or sum()~=old else awake=l[i](now-last[i]) end
+      at[i],last[i]=awake and 0 or now+r,now
+    end
+  end
+end
 -- The compiler cannot work on a call with an open list of values, so a moment has at most five.
-function G.tell(name,a,b,c,d,e) local l=calls[name] if l then for i=1,#l do l[i](a,b,c,d,e) end end end
+function G.tell(name,a,b,c,d,e)
+  local l=calls[name]
+  if not l then return end
+  if l.rest then return turns(l,a,b) end
+  for i=1,#l do l[i](a,b,c,d,e) end
+end
+for _,name in ipairs{'new','load','reset','visit'} do G.on(name,G.wake) end
 
 -- The same line does not come again within 3 seconds. It stays longer instead, so a button that stays down does not push the other lines away.
 function G.say(s,c) local l=G.log local q=l[#l] if q and q[1]==s and G.time-q[2]<3 then q[2]=G.time return end l[#l+1]={s,G.time,c or 'fff8df'} if #l>60 then table.remove(l,1) end end

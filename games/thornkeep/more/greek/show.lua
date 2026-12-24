@@ -195,6 +195,6 @@ function V.game(game,big)
       local l=C.level(P.court)
       if l==3 then thread(draw,h,time) pillars(draw,h) elseif C.level(P.hollow) then door(draw,h,time) end
     elseif P.ring then beats(draw,h) end
-  end)
+  end,.1)
 end
 return V

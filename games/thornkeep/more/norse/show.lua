@@ -65,5 +65,5 @@ function V.scene(scene,draw)
   end
   if lying>0 then scene.glows[#scene.glows+1]=eyes end
 end
-function V.game(G) if love then G.on('scene',V.scene) end end
+function V.game(G) if love then G.on('scene',V.scene,.1) end end
 return V

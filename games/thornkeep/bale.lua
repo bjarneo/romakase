@@ -538,16 +538,17 @@ function B.game(g,k)
   end)
   G.on('kindle',steal)
   G.on('spawn',function(m) if m.def.id=='grimbrand' then findHall(m) end if great[m.def.id] then m.heart=44 m.hot=0 end end)
+  G.on('update',burnGround)
   G.on('update',function(dt)
-    burnGround(dt)
-    local up=0
+    local up,work=0,false
     local h=G.hero
-    if h.pullT then h.pullT=h.pullT-dt if h.pullT<=0 then h.pullT,h.pullBy=nil,nil end end
+    if h.pullT then h.pullT=h.pullT-dt if h.pullT<=0 then h.pullT,h.pullBy=nil,nil end work=true end
     for i=1,#G.mobs do
       local m=G.mobs[i]
-      if m.pullT then m.pullT=m.pullT-dt if m.pullT<=0 then m.pullT,m.pullBy=nil,nil end end
-      if m.windT then m.windT=m.windT-dt if m.windT<=0 then m.windT=nil end end
+      if m.pullT then m.pullT=m.pullT-dt if m.pullT<=0 then m.pullT,m.pullBy=nil,nil end work=true end
+      if m.windT then m.windT=m.windT-dt if m.windT<=0 then m.windT=nil end work=true end
       if great[m.def.id] and not m.dead then
+        work=true
         -- The view looks up to a great daemon that is behind the hero or in the air.
         if not m.pet and m.target==h and G.dist(m,h)<9 then up=max(up,min(40,((h.x+h.y-m.x-m.y)*8-h.z+m.z+(m.air or 0)*.8)*.6)) end
         if m.calmT then m.calmT=m.calmT-dt if m.calmT<=0 then m.calmT=nil end end
@@ -559,7 +560,8 @@ function B.game(g,k)
       end
     end
     G.up=up
-  end)
+    return work
+  end,.1)
   G.on('kill',function(m)
     if not great[m.def.id] then return end
     m.flight,m.last,m.drink,m.shine=nil,nil,nil,nil

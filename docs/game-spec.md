@@ -294,6 +294,17 @@ Each module calls one function of a pack, when its own tables are ready. A pack 
 The file in `scripts/thornkeep/` can have these functions: `art`, `ground`, `floors`, `walls` and `roofs` for the art, `world` for the map, and `test` and `limits` for the rules test.
 
 `G.on(name,fn)` calls a function at a moment of the game. The moments are `new`, `load`, `save`, `update`, `scene`, `visit`, `focus`, `spawn`, `boss`, `champion`, `deed`, `phase` and `kill`.
+The moments `update` and `scene` come in each frame. A pack that has nothing to do in most frames gives a third value, the number of seconds that it can rest:
+
+```lua
+G.on('scene',function(scene,draw)
+  if not nest or not draw.close(nest.x,nest.y,90) then return end
+  draw.push(nest)
+end,.2)
+```
+
+The game calls this function again after about 0.2 seconds. A function for `scene` stays awake while it adds something to the scene. A function for `update` stays awake while it returns `true`. Its first value is the time since its last call.
+A jump of the hero to another place wakes all functions.
 A new weapon also needs a shape in `arms.lua`. A phase of a boss needs a deed that opens it. The test names what is absent.
 
 A content pack adds new places to the map. It calls the tools in `scripts/thornkeep/builder.lua`, such as `kit.town`, `kit.dungeon` and `kit.isle`.
@@ -437,6 +448,7 @@ The blows that a creature shows first are its deeds. They stand in `data.lua`, o
 - `blows.lua` holds the deeds and the end of a mark. A comment there explains each field of a deed.
 - `marks.lua` holds the kinds and the forms of the marks. The rule for the damage and the picture use the same numbers. Over a gorge in a cave, a mark has no picture.
 - `markart.lua` holds the pixel shader for the marks and the places on `marks.png`.
+- `markmap.lua` draws the marks into a small picture of the view, and the scene shows it on the ground. On a Linux device with an ARM64 processor, this picture has one pixel for each pixel of the ground.
 
 To add a deed to a creature, add a table to its line `deeds` in `data.lua`. Then run `scripts/test-thornkeep.lua`.
 The test checks that a hero who reacts after a quarter of a second can leave the mark by foot.

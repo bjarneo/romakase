@@ -342,7 +342,7 @@ function A.game(G,kit)
         if i%3==0 then draw.lamp(f.x,f.y,f.z+5,flame) end
       end
     end
-  end)
+  end,0.1)
   local balm,cured=0,0
   local function clear() for i=1,COUNT do trail[i].t=0 end way,tick,balm,cured,heard=0,0,0,0,nil end
   G.on('new',clear) G.on('load',clear)

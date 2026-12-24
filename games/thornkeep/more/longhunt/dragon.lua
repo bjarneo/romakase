@@ -529,7 +529,7 @@ function V.game(g,kit,P)
         end
       end
     end
-  end)
+  end,0.15)
   V.pale={210,232,255,104}
 end
 function V.acts(M,kit)

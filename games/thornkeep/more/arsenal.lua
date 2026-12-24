@@ -141,7 +141,7 @@ function A.scene(scene,draw)
 end
 function A.game(G)
   Game,World=G,require 'world'
-  G.on('scene',A.scene)
+  G.on('scene',A.scene,.1)
   for tier,l in ipairs(pools) do for _,id in ipairs(l) do G.pools[tier][#G.pools[tier]+1]=id end end
   -- The line comes in the first frame, after the welcome.
   local owed

@@ -1642,7 +1642,8 @@ function P.game(G)
     end end
     -- A large body can stand in front of a boat, so the hero in it shows through.
     if near and hero.boat and scene.inside==0 then scene.hero=hero end
-  end)
+    return near
+  end,0.1)
 end
 
 -- A scene for scripts/measure-thornkeep.sh: all bodies of this pack move around a boat.

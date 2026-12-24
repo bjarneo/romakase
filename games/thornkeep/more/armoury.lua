@@ -185,12 +185,14 @@ function A.game(G)
     if m.scorchT<=0 then m.scorch,m.scorchT,m.scorchN=nil,nil,nil end
   end
   G.on('update',function(dt)
+    local work=false
     for i=1,#G.mobs do
       local m=G.mobs[i]
-      if m and m.scorch and not m.dead then burn(m,dt) end
-      if m and m.tint==pale and m.slow<=0 then m.tint=nil end
+      if m and m.scorch and not m.dead then burn(m,dt) work=true end
+      if m and m.tint==pale then if m.slow<=0 then m.tint=nil end work=true end
     end
-  end)
+    return work
+  end,.1)
   -- Three flames stand on a body that burns. One of them is behind it.
   local flames
   local glow={255,132,46,44,fire=true}
@@ -214,7 +216,7 @@ function A.game(G)
         draw.lamp(m.x,m.y,m.z+(m.lift or 0)+high*.5,glow)
       end
     end
-  end)
+  end,0.1)
 
   -- Dusk: a blow in the dark heals a little, and a blow from hiding heals more in each light. One swing heals once.
   local HIDING=10

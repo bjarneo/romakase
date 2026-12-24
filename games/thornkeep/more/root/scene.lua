@@ -140,6 +140,6 @@ function V.game(G,P,R)
       if e then e.flip=cos(a)<sin(a) end
     end
     for i=1,used do draw.push(pool[i]) end
-  end)
+  end,0.15)
 end
 return V

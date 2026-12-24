@@ -231,7 +231,8 @@ G.on('scene',function(scene,draw)
     put(draw,ids.drakes_wire,w.x,w.y,World.z(w.x,w.y))
     if T.storm or G.weather.kind=='storm' then draw.lamp(w.x,w.y,World.z(w.x,w.y)+16,cold) if math.random()<.08 then G.burst(w.x,w.y,World.z(w.x,w.y)+14+math.random()*20,1,190,226,255,.8,spark) end end
   end
-end)
+  return gloom[4]>0
+end,0.1)
 -- A dark ground behind the thing, so that it shows on snow and on gold.
 function T.halo(e,ox,oy)
   local x,y=(e.x-e.y)*16+ox,(e.x+e.y)*8-e.z+oy

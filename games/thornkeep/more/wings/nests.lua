@@ -301,7 +301,7 @@ G.on('scene',function(scene,draw)
   if not ids.wings_nest_1 then return end
   local h=G.hero
   if h.y>=D.LAND then return end
-  local function near(q,r) return abs(q.x-h.x)+abs(q.y-h.y)<(r or 44) end
+  local function near(q,m) return draw.close(q.x,q.y,m or 90) end
   for i=1,#words.nests do
     local q=words.nests[i]
     local at=P.nestAt[q.id]
@@ -327,11 +327,11 @@ G.on('scene',function(scene,draw)
   local c=PL.camp
   if c and stolen() and near(c) then put(draw,ids.wings_egg_2,c.x,c.y,World.z(c.x,c.y),c.x+c.y+.1) end
   local t=PL.roost
-  if t and near(t,52) then
+  if t and near(t,170) then
     strips(draw,'wings_tower',t.tower[1],t.tower[2],2,2)
     for k=1,#t.beds do local b=t.beds[k] put(draw,ids.wings_nest_3,b[1],b[2],World.z(b[1],b[2]),b[1]+b[2]-.9) end
     put(draw,ids.wings_perch,t.perch[1],t.perch[2],World.z(t.perch[1],t.perch[2]))
   end
-end)
+end,.2)
 P.shine={255,232,170,50}
 end

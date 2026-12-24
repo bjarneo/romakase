@@ -214,6 +214,6 @@ function V.game(game,big)
       elseif l==4 then track(draw,h,scene.time)
       elseif C.level(P.lamps)==3 then stones(draw,h,scene.time) end
     elseif h.x<90 and h.y>330 then isle(draw,h,scene.time) end
-  end)
+  end,0.2)
 end
 return V

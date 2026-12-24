@@ -424,7 +424,7 @@ function S.draw(vw,vh)
     if oldShapes and S.frames>oldFrames then S.shapes=thousands((s-oldShapes)/(S.frames-oldFrames)) end
     oldShapes,oldFrames=s,S.frames
   end
-  if not S.card then S.calls=g.getStats().drawcalls end
+  if not S.card then S.calls=g.getStats().drawcalls+R.stats.parts end
   g.push() g.scale(.5)
   if S.intro then intro(vw*2,vh*2) elseif S.card then card(vw*2,vh*2)
   elseif not S.hide and S.act then

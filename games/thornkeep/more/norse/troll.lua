@@ -313,7 +313,7 @@ function R.game(g)
         if m.norse.fought and not G.night() then G.stopDeed(m) end
       end
     end
-  end)
+  end,.1)
   local function fresh() statues[1],statues[2]=nil,nil if G.hero.y<C.LAND then for n=1,2 do settle(n) end end end
   R.fresh=fresh
   G.on('new',fresh) G.on('load',fresh)

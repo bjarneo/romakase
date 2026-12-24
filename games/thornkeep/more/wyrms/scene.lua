@@ -147,7 +147,8 @@ function S.game(G,P,L)
       if e then e.lift=18*(1-u)+90*u*(1-u) end
     end
     for i=1,used do draw.push(flat[i]) end
-  end)
+    return #S.falls>0
+  end,0.15)
 end
 S.eye={255,196,96}
 S.gleam={255,170,60,26}

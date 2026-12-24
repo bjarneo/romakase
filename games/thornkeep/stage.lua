@@ -11,6 +11,8 @@ local CELLS=PAGE/STEP
 local TALL=2048             -- The height of the page. It has room for 3 large ships beside a crowd.
 local ROWS=TALL/STEP
 local MAXS=4096             -- The most shapes in one batch.
+local TURNS=3               -- The buffers of each kind that take turns.
+local turn=0
 local MAXCELLS=255
 T.PAGE,T.MAXCELLS=PAGE,MAXCELLS
 T.most=1300                 -- The most shapes that show in one frame, apart from the hero and new figures.
@@ -350,20 +352,22 @@ local function build()
     local q={shader=shader,count=0,meshes={}}
     q.data=love.data.newByteData(ffi.sizeof('tk_shape')*MAXS)
     q.shapes=ffi.cast('tk_shape*',q.data:getFFIPointer())
-    -- LÖVE sends a whole stream buffer at each change, so use the smallest that fits.
-    for i,n in ipairs{128,512,1024,2048,MAXS} do
+    -- LÖVE sends a whole stream buffer at each change, but only the changed part of a static one. The graphics chip can still read the
+    -- buffers of the last two frames, so three of them take turns.
+    for i=1,TURNS do
       local corner=g.newMesh({{'VertexPosition','float',2}},{{-1,-1},{1,-1},{1,1},{-1,1}},'fan','static')
-      local shape=g.newMesh({{'ShapeA','float',4},{'ShapeB','float',4},{'ShapeC','float',4},{'ShapeO','float',2},{'ShapeT','byte',4}},n,'points','stream')
+      local shape=g.newMesh({{'ShapeA','float',4},{'ShapeB','float',4},{'ShapeC','float',4},{'ShapeO','float',2},{'ShapeT','byte',4}},MAXS,'points','static')
       for _,a in ipairs{'ShapeA','ShapeB','ShapeC','ShapeO','ShapeT'} do corner:attachAttribute(a,shape,'perinstance') end
-      q.meshes[i]={n=n,corner=corner,shape=shape}
+      q.meshes[i]={corner=corner,shape=shape}
     end
     groups[k]=q
   end
   shapes=ffi.new('tk_shape[?]',MAXS)
-  tiles=g.newMesh({{'VertexPosition','float',2},{'VertexTexCoord','float',2}},MAXCELLS*4,'triangles','stream')
+  tiles={}
+  for i=1,TURNS do tiles[i]=g.newMesh({{'VertexPosition','float',2},{'VertexTexCoord','float',2}},MAXCELLS*4,'triangles','static') end
   local map={}
   for i=0,MAXCELLS*4-4,4 do for _,k in ipairs{1,2,3,1,3,4} do map[#map+1]=i+k end end
-  tiles:setVertexMap(map)
+  for i=1,TURNS do tiles[i]:setVertexMap(map) end
   tileData=love.data.newByteData(MAXCELLS*4*16)
   corners=ffi.cast('float*',tileData:getFFIPointer())
   page=g.newCanvas(PAGE,TALL)
@@ -467,6 +471,7 @@ local function sort(from,count)
 end
 local function batch(from,count,raw,card)
   sort(from,count)
+  turn=turn%TURNS+1
   g.setCanvas(raw.target)
   g.clear(T.none,T.none,false,0)
   g.setDepthMode('greater',true)
@@ -475,8 +480,7 @@ local function batch(from,count,raw,card)
     local q=groups[k]
     local n=q.count
     if n>0 then
-      local m=q.meshes[1]
-      for i=2,#q.meshes do if n>m.n then m=q.meshes[i] end end
+      local m=q.meshes[turn]
       m.shape:setVertices(q.data,1,n)
       g.setShader(q.shader)
       g.drawInstanced(m.corner,n)
@@ -508,10 +512,11 @@ local function batch(from,count,raw,card)
   end
   if k==0 then return end
   g.setScissor(l,t,r-l,b-t)
-  tiles:setVertices(tileData,1,k*4)
-  tiles:setTexture(raw.color)
-  tiles:setDrawRange(1,k*6)
-  g.draw(tiles)
+  local mesh=tiles[turn]
+  mesh:setVertices(tileData,1,k*4)
+  mesh:setTexture(raw.color)
+  mesh:setDrawRange(1,k*6)
+  g.draw(mesh)
   g.setScissor()
 end
 T.none={0,0,0,0}

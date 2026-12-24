@@ -370,7 +370,8 @@ function S.game(g,k)
   G.on('kill',function(m) if m.def.gloam then m.alpha,m.slip,m.hold=nil,nil,nil G.burst(m.x,m.y,m.z+16,18,140,96,220,1.5,violet) end m.burnT=nil end)
   G.on('update',function(dt)
     local h=G.hero
-    if (h.burnT or 0)>0 then burns(h,dt) end
+    local work=(h.burnT or 0)>0
+    if work then burns(h,dt) end
     for i=1,#G.mobs do
       local m=G.mobs[i]
       if not m.dead then
@@ -378,12 +379,14 @@ function S.game(g,k)
           -- A stun and a fear end a step where it is.
           if m.slip and ((m.stun or 0)>0 or (m.fear or 0)>0) then m.slip,m.hold=nil,nil end
           feel(m,dt) show(m,dt)
+          work=true
         end
-        if m.thaw then m.thaw=m.thaw-dt if m.thaw<=0 then m.thaw=nil end end
-        if (m.burnT or 0)>0 then burns(m,dt) end
+        if m.thaw then m.thaw=m.thaw-dt if m.thaw<=0 then m.thaw=nil end work=true end
+        if (m.burnT or 0)>0 then burns(m,dt) work=true end
       end
     end
-  end)
+    return work
+  end,.1)
   G.on('reset',function() dareT=0 end)
 end
 

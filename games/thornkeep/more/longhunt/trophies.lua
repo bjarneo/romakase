@@ -113,7 +113,7 @@ function V.game(g,kit,P)
         end
       end
     end
-  end)
+  end,0.15)
 end
 function V.ui(U,kit)
   local make=U.make

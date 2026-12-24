@@ -236,7 +236,7 @@ function P.game(G,kit)
   local parts={require 'light',require 'shades',require 'bale',require 'tide'}
   for _,q in ipairs(parts) do q.game(G,kit) end
   -- The rules test has no renderer.
-  G.on('scene',function(scene,draw) if package.loaded.render then for i=1,4 do parts[i].scene(scene,draw) end end end)
+  for i=1,4 do G.on('scene',function(scene,draw) if package.loaded.render then parts[i].scene(scene,draw) end end,.1) end
   local function near() G.near 'flame' end
   G.on('new',near) G.on('load',near)
 end

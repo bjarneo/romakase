@@ -225,7 +225,7 @@ end
 local beam={}
 for j=1,6 do beam[j]={255,236,178,34+j*13} end
 -- The rules test has no screen, so it does not draw.
-function P.show(G,f) if love then G.on('scene',f) end end
+function P.show(G,f) if love then G.on('scene',f,.2) end end
 local function props(G)
   local World,D=require 'world',require 'defs'
   local list=require('places').props or {}
@@ -314,10 +314,10 @@ function P.game(G,kit)
     local way=(h.x-lastX)^2+(h.y-lastY)^2
     lastX,lastY=h.x,h.y
     R.still=way>400 and (here and 1 or 0) or math.max(0,math.min(1,R.still+(here and .02 or -.02)))
-    if not here or scene.inside>0 then return end
+    if not here or scene.inside>0 then return R.still>0 end
     local am=scene.ambient
     local dark=.62-(am[1]+am[2]+am[3])/3
-    if dark<=0 then return end
+    if dark<=0 then return R.still<1 end
     local used=0
     for i=1,#lanterns do
       local q=lanterns[i]

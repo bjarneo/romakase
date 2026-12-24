@@ -94,6 +94,10 @@ local function visible(e)
   return abs(x)<R.w/2+wide and y>-R.h/2-110 and y<R.h/2+top
 end
 draw={push=push,temp=temp,lamp=lamp,visible=visible}
+-- What the packs added to the scene until now. A listener that adds nothing can rest.
+function draw.sum() return count+extras+lampCount+#scene.glows end
+-- Return true when the place x,y is at most m pixels outside of the view. A hill can lift it by 60 pixels more.
+function draw.close(x,y,m) return abs((x-y)*16-scene.camx)<R.w/2+m and abs((x+y)*8-scene.camy)<R.h/2+m+60 end
 local float={255,80,70}
 local Marks,Models=require 'marks',require 'models'
 -- The light of a mark in the night. It grows until the blow, and it goes out with the trace.
@@ -275,6 +279,7 @@ local function follow(dt)
   if G.jump or not cam.x then
     cam.x,cam.y,cam.lagX,cam.lagY,cam.aheadX,cam.aheadY=wantX,wantY,0,0,0,0
     G.jump=nil
+    G.wake()
     Lean.reset()
   elseif dt>0 then
     local slow=1-math.exp(-2.4*dt)

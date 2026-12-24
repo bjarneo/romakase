@@ -234,15 +234,17 @@ function L.game(G,kit)
       if u>=1 then table.remove(l,i) if q.fn then q.fn(e) end end
     end
   end
-  local ember={up=26,life=.55,fall=-14}
-  G.on('update',function(dt)
-    flySparks(dt)
+  G.on('update',function()
     brights=0
     for i=1,#G.mobs do
       local m=G.mobs[i]
       if not m.dead and G.lampOf(m) then brights=brights+1 bright[brights]=m end
     end
     for i=#bright,brights+1,-1 do bright[i]=nil end
+  end,.1)
+  local ember={up=26,life=.55,fall=-14}
+  G.on('update',function(dt)
+    flySparks(dt)
     local h=G.hero
     if (h.gloom or 0)>0 then h.gloom=h.gloom-dt end
     local it=h.gear.shield

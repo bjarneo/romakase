@@ -31,21 +31,50 @@ function A.load()
   image:setFilter('linear','linear')
   return image
 end
--- Give the shader the kinds: the body, the rim and the movement of the pattern.
-function A.send(shader,kinds)
+-- Give a shader the kinds: the body and the rim, and with moves the movement of the pattern.
+function A.send(shader,kinds,ground)
   local body,hot,moves={},{},{}
   for i,k in ipairs(kinds) do
     local m,b,h=k.move or {},k.color,k.hot
     body[i],hot[i],moves[i]={b[1]/255,b[2]/255,b[3]/255,1},{h[1]/255,h[2]/255,h[3]/255,1},{m[1] or 0,m[2] or 0,m[3] or 0,m[4] or 0}
   end
-  shader:send('signs',A.load()) shader:send('bodies',unpack(body)) shader:send('hots',unpack(hot)) shader:send('moves',unpack(moves))
+  shader:send('signs',A.load()) shader:send('bodies',unpack(body)) shader:send('hots',unpack(hot))
+  if ground then shader:send('moves',unpack(moves)) end
+end
+local function fill(code,kinds,new) return (code:gsub('%$(%a)',{w=A.W..'.0',h=A.H..'.0',c=A.CELL..'.0',n=tostring(kinds)}):gsub('FLAT',new and 'flat' or '')) end
+-- The part of the scene shader that draws the shapes of a blow. Their texture coordinates start at 2, and at 34 for a shape that holds heat.
+-- kinds is the number of kinds, and new tells that the graphics chip knows GLSL 3.
+function A.sheet(kinds,new)
+  return fill([[
+    FLAT varying mediump vec3 Body;  // The colours of the kind.
+    FLAT varying mediump vec3 Hot;
+    #ifdef VERTEX
+    extern highp vec4 bodies[$n];
+    extern highp vec4 hots[$n];
+    vec4 position(mat4 m, vec4 v) {
+      Body=vec3(0.0); Hot=vec3(0.0);
+      if (VertexTexCoord.x>=34.0 && VertexTexCoord.x<64.0) {
+        int k=int(floor(VertexColor.r*255.0+0.5)+0.5);
+        Body=bodies[k].rgb; Hot=hots[k].rgb;
+      }
+      return m*v;
+    }
+    #endif
+    #ifdef PIXEL
+    extern Image signs;
+    vec4 heat(vec4 c) {
+      vec4 p=Texel(signs,VaryingTexCoord.xy-vec2(34.0,0.0));
+      vec3 k=mix(Body*(0.25+p.r*2.0),Hot,smoothstep(0.42,0.82,p.r));
+      return vec4(mix(k,vec3(1.0),smoothstep(0.86,1.0,p.r)),p.a*c.a);
+    }
+    #endif]],kinds,new)
 end
 -- The distance to the edge has the same lines as in marks.lua, because the picture must show exactly the ground that hurts.
 -- The colour of a vertex holds the progress, the two measures of the form and the strength.
 -- Everything that is equal for a whole mark comes from the vertices, because a mark can cover a quarter of the display.
--- kinds is the number of kinds, and new tells that the graphics chip knows GLSL 3.
-function A.shader(kinds,new)
-  return ([[
+-- markmap.lua draws all marks with this shader. The colours of the result already have their alpha.
+function A.ground(kinds,new)
+  return fill([[
     varying highp vec2 Way;       // The place in the mark, in tiles.
     FLAT varying highp vec4 Form; // The radius, the second measure, and the sine and the cosine of a cone. A ring holds 1 divided by its width there, and a line the part that a charge has run.
     FLAT varying highp vec4 Drift;// The way of the pattern, its turn, and 1 divided by the radius.
@@ -62,33 +91,31 @@ function A.shader(kinds,new)
     vec4 position(mat4 m, vec4 v) {
       highp vec2 uv=VertexTexCoord.xy;
       Way=vec2(0.0); Form=vec4(0.0); Drift=vec4(0.0); Cell=vec4(0.0); Time=vec4(0.0); Body=vec4(0.0); Hot=vec4(0.0); Thin=vec2(0.0);
-      if (uv.x>=34.0) {
+      if (uv.x>=64.0) {
         highp vec2 at=floor(uv/64.0);
         highp vec4 c=VertexColor;
         highp float n=floor(c.r*255.0+0.5);
-        int k=int(uv.x<64.0 ? n+0.5 : at.x-0.5);
+        int k=int(at.x-0.5);
         highp vec4 move=moves[k];
         Body=vec4(bodies[k].rgb,move.a); Hot=vec4(hots[k].rgb,0.0);
-        if (uv.x>=64.0) {
-          // The row holds the form, then 4 for a mark of a friend, then 8 for each step of a cut.
-          highp float form=mod(at.y,4.0), kind=at.x-1.0, r=c.g*15.9375, cut=floor(at.y*0.125);
-          Way=uv-at*64.0-32.0;
-          Hot.a=step(3.5,mod(at.y,8.0));
-          Form=form<0.5 ? vec4(r,c.b,0.0,0.0) : form<1.5 ? vec4(r,c.b*15.9375,1.0/max(0.01,r-c.b*15.9375),0.0) : form<2.5 ? vec4(r,c.b,sin(c.b*3.14159265),cos(c.b*3.14159265)) : vec4(r,c.b*7.96875,-9.0,0.0);
-          Drift=vec4(vec2(-beat*move.r,0.0)+floor(beat*move.g*30.0)*vec2(0.3425,0.6525),beat*move.b*2.0,1.0/r);
-          Drift.xy=fract(Drift.xy);
-          Cell=vec4(mod(kind,4.0)*$c/$w,floor(kind*0.25)*$c/$h,form,cut);
-          Thin=vec2(form>2.5 ? smoothstep(0.25,0.75,c.b*7.96875) : 1.0,0.0);
-          if (n<200.5) {
-            highp float u=n/200.0;
-            // The trace of a charge lies behind the creature, and the mark is still full in front of it.
-            if (form>2.5 && cut>0.5) { Form.z=u; Thin.y=min(1.0,0.3+move.a); u=1.0; }
-            Time=vec4(u,0.09*min(1.0,(1.0-u)*5.0),smoothstep(0.7,1.0,u)*(0.5+0.5*sin(beat*38.0)),1.0);
-          } else {
-            highp float gone=min(1.0,(n-201.0)/14.0), fade=max(0.0,(n-215.0)/40.0);
-            Time=vec4(1.0-gone,fade,gone*1.2,0.0);
-            Thin.y=min(1.0,0.3+fade*2.2+move.a);
-          }
+        // The row holds the form, then 4 for a mark of a friend, then 8 for each step of a cut.
+        highp float form=mod(at.y,4.0), kind=at.x-1.0, r=c.g*15.9375, cut=floor(at.y*0.125);
+        Way=uv-at*64.0-32.0;
+        Hot.a=step(3.5,mod(at.y,8.0));
+        Form=form<0.5 ? vec4(r,c.b,0.0,0.0) : form<1.5 ? vec4(r,c.b*15.9375,1.0/max(0.01,r-c.b*15.9375),0.0) : form<2.5 ? vec4(r,c.b,sin(c.b*3.14159265),cos(c.b*3.14159265)) : vec4(r,c.b*7.96875,-9.0,0.0);
+        Drift=vec4(vec2(-beat*move.r,0.0)+floor(beat*move.g*30.0)*vec2(0.3425,0.6525),beat*move.b*2.0,1.0/r);
+        Drift.xy=fract(Drift.xy);
+        Cell=vec4(mod(kind,4.0)*$c/$w,floor(kind*0.25)*$c/$h,form,cut);
+        Thin=vec2(form>2.5 ? smoothstep(0.25,0.75,c.b*7.96875) : 1.0,0.0);
+        if (n<200.5) {
+          highp float u=n/200.0;
+          // The trace of a charge lies behind the creature, and the mark is still full in front of it.
+          if (form>2.5 && cut>0.5) { Form.z=u; Thin.y=min(1.0,0.3+move.a); u=1.0; }
+          Time=vec4(u,0.09*min(1.0,(1.0-u)*5.0),smoothstep(0.7,1.0,u)*(0.5+0.5*sin(beat*38.0)),1.0);
+        } else {
+          highp float gone=min(1.0,(n-201.0)/14.0), fade=max(0.0,(n-215.0)/40.0);
+          Time=vec4(1.0-gone,fade,gone*1.2,0.0);
+          Thin.y=min(1.0,0.3+fade*2.2+move.a);
         }
       }
       return m*v;
@@ -97,12 +124,7 @@ function A.shader(kinds,new)
     #ifdef PIXEL
     extern Image signs;
     extern highp float beat;
-    vec4 heat(vec4 c) {
-      vec4 p=Texel(signs,VaryingTexCoord.xy-vec2(34.0,0.0));
-      vec3 k=mix(Body.rgb*(0.25+p.r*2.0),Hot.rgb,smoothstep(0.42,0.82,p.r));
-      return vec4(mix(k,vec3(1.0),smoothstep(0.86,1.0,p.r)),p.a*c.a);
-    }
-    vec4 mark(vec4 c) {
+    vec4 effect(vec4 c, Image page, vec2 uv, vec2 sc) {
       highp vec2 p=Way, q=Way*0.25;
       highp float l=length(p), s=abs(p.y), r=Form.x, d, f;
       float form=Cell.z, cut=Cell.w;
@@ -183,8 +205,9 @@ function A.shader(kinds,new)
           if (ahead>0.5) { float m=1.0-(1.0-lines*0.94)*(1.0-rim); w=vec3((0.7+0.55*soft)*(1.0-m),m,0.0); a=max(0.55+0.16*soft,max(lines*0.9,rim)); }
         }
       }
-      return vec4(Body.rgb*w.x+Hot.rgb*w.y+w.z,a*c.a);
+      a*=c.a;
+      return vec4(clamp(Body.rgb*w.x+Hot.rgb*w.y+w.z,0.0,1.0)*a,a);
     }
-    #endif]]):gsub('%$(%a)',{w=A.W..'.0',h=A.H..'.0',c=A.CELL..'.0',n=tostring(kinds)}):gsub('FLAT',new and 'flat' or '')
+    #endif]],kinds,new)
 end
 return A

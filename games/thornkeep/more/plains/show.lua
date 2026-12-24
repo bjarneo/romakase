@@ -158,7 +158,8 @@ function V.game(A,G,kit)
     local r=H.race
     if r then mirror=H.mark() if mirror then draw.lamp(mirror.x,mirror.y,World.z(mirror.x,mirror.y)+10,warm) end end
     if lit or mirror then scene.glows[#scene.glows+1]=glow end
-  end)
+    return lit or mirror~=nil
+  end,0.1)
 end
 
 function V.trial(A,T)

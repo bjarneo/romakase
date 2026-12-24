@@ -203,6 +203,6 @@ function V.game(g)
     local time=scene.time
     flights(draw,h) rings(draw,h,time) wakes(draw,h,time) songs(draw,h,time)
     if h.y<C.LAND then warning(draw,h,time) flies(scene,draw,h,time) works(draw,h,time) elseif goods.flies then flies(scene,draw,h,time) end
-  end)
+  end,.1)
 end
 return V

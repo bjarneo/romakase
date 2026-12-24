@@ -543,7 +543,8 @@ local function patrols()
       end
       q.t=h.play
     else
-      if not q.way then if not built then built=true route(q) q.d=q.long*2*q.first+h.play*q.pace q.t=h.play end
+      -- One route takes some milliseconds, so there is none before the hero goes to sea.
+      if not q.way then if at and not built then built=true route(q) q.d=q.long*2*q.first+h.play*q.pace q.t=h.play end
       else
         q.d=(q.d or q.long*2*q.first)+max(0,min(2e4,h.play-(q.t or h.play)))*q.pace
         q.t=h.play

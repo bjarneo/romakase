@@ -1802,7 +1802,7 @@ function P.game(game,kit)
     end
     for i=1,#S.list do local s=S.list[i] if s.style=='gull' then if s.sunk then if s.sunk>.8 and not s.swum then swim(s) end elseif s.mine then tend(s,.5) end end end
   end)
-  G.on('scene',scene)
+  G.on('scene',scene,.2)
 end
 function P.state() return raid,keg,fuse end
 

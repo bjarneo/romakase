@@ -69,6 +69,6 @@ function V.game(game)
     local h=G.hero
     beans(draw,h) shadow(draw,h) paper(draw)
     if h.y<C.LAND then market(draw,h,scene.time) end
-  end)
+  end,.1)
 end
 return V

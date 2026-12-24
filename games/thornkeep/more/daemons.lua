@@ -82,7 +82,7 @@ function P.game(G)
         if f.look.m.lamps then shine(b,f,lift,draw) end
       end
     end
-  end)
+  end,0.1)
 end
 function P.cast(add,C) for _,n in ipairs(files) do require(n).cast(add,C) end end
 return P

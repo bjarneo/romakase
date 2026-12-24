@@ -2,7 +2,7 @@
 local ffi=require 'ffi'
 local D,A,World,Sky=require 'defs',require 'atlas',require 'world',require 'sky'
 local motion,Stage,Models,Cast=require 'motion',require 'stage',require 'models',require 'cast'
-local Marks,Art,Wardrobe=require 'marks',require 'markart',require 'wardrobe'
+local Marks,Map,Art,Wardrobe=require 'marks',require 'markmap',require 'markart',require 'wardrobe'
 local R={}
 local g=love.graphics
 local floor,ceil,min,max,sin,cos=math.floor,math.ceil,math.min,math.max,math.sin,math.cos
@@ -32,7 +32,7 @@ local U,V=1/A.w,1/A.h
 local lightMap,lightImage,lightW,lightH
 local cloudImage,cloudQuad,mistImage,mistQuad
 R.w,R.h,R.density=320,240,1
-R.stats={quads=0,tiles=0}
+R.stats={quads=0,tiles=0,parts=0}      -- parts counts the draw calls that LÖVE does not see.
 
 function R.load()
   g.setDefaultFilter('nearest','nearest')
@@ -88,36 +88,42 @@ function R.load()
   R.plain=g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return Texel(t,VaryingTexCoord.xy)*c; }')
   -- Low alpha holds light or shadow falloff, up to 12 of 255. Midrange alpha, from 24 on, holds ground edge noise.
   -- These lines run for each layer of each pixel, so a frame has time for few of them. A dead hero sees grey, and a mark has patterns:
-  -- both have shaders of their own.
-  local function scene(before,sheet,after,head)
+  -- both have shaders of their own. The first two pictures are the same in each of them, so that they have the same texture units.
+  -- The result already has its alpha, because the map of the marks holds such colours.
+  local function scene(before,sheet,after,grey,head)
     local code=(head or '')..([[
-    BEFORE
     #ifdef PIXEL
     extern Image figures;
+    extern Image chart;
+    #endif
+    BEFORE
+    #ifdef PIXEL
     vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) {
       vec4 p;
       if (VaryingTexCoord.x<1.0) p=Texel(t,VaryingTexCoord.xy);
+      else if (VaryingTexCoord.x<2.0) p=Texel(figures,VaryingTexCoord.xy-vec2(1.0,0.0));
       SHEET
-      else p=Texel(figures,VaryingTexCoord.xy-vec2(1.0,0.0));
+      else { p=Texel(chart,VaryingTexCoord.xy-vec2(64.0,0.0)); GREY return p; }
       number a=abs(p.a-0.5)<0.45 ? clamp((c.a+p.a)*6.25-5.75,0.0,1.0) : min(1.0,p.a*21.25)*c.a;
       vec3 q=p.rgb*c.rgb;
       AFTER
-      return vec4(q,a);
+      return vec4(q*a,a);
     }
-    #endif]]):gsub('BEFORE',function() return before end):gsub('SHEET',function() return sheet end):gsub('AFTER',function() return after end)
+    #endif]]):gsub('BEFORE',function() return before end):gsub('SHEET',function() return sheet end):gsub('AFTER',function() return after end):gsub('GREY',function() return grey end)
     local made=g.newShader(code)
     made:send('figures',page)
     return made
   end
-  shader=scene('','','')
-  ashen=scene('','','q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);')
-  -- This shader also draws the marks and the shapes of their blows.
+  shader=scene('','','','')
+  ashen=scene('','','q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);','p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15)));')
+  -- This shader also draws the shapes of a blow.
   local new=g.getSupported().glsl3
-  R.marked=scene('extern highp float grey;'..Art.shader(#Marks.kinds,new),[[
-      else if (VaryingTexCoord.x>=64.0) { p=mark(c); if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15))); return p; }
-      else if (VaryingTexCoord.x>=2.0) { p=VaryingTexCoord.x<34.0 ? Texel(signs,VaryingTexCoord.xy-vec2(2.0,0.0))*c : heat(c); if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15))); return p; }]],
-      'if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);',new and '#pragma language glsl3\n')
+  local grey='if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15)));'
+  R.marked=scene('extern highp float grey;'..Art.sheet(#Marks.kinds,new),[[
+      else if (VaryingTexCoord.x<64.0) { p=VaryingTexCoord.x<34.0 ? Texel(signs,VaryingTexCoord.xy-vec2(2.0,0.0))*c : heat(c); ]]..grey..[[ return vec4(p.rgb*p.a,p.a); }]],
+      'if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);',grey,new and '#pragma language glsl3\n')
   Art.send(R.marked,Marks.kinds)
+  Map.load(new)
   local id=love.image.newImageData(64,64)
   id:mapPixel(function(x,y) local d=math.sqrt((x-31.5)^2+(y-31.5)^2)/32 local v=max(0,1-d) v=v*v*(3-2*v) return v,v,v,1 end)
   lightImage=g.newImage(id) lightImage:setFilter('linear','linear')
@@ -151,8 +157,13 @@ function R.resize(w,h)
   if lightMap then lightMap:release() end
   lightMap=g.newCanvas(lightW,lightH)
   lightMap:setFilter('linear','linear')
+  local chart=Map.resize(w,h,R.density)
+  for _,s in ipairs{shader,ashen,R.marked} do s:send('chart',chart) end
 end
 
+-- The numbers of the quads that need the shader of the marks. Their texture coordinates start at 2. The field MAXQ holds the count.
+local hots=ffi.new('int32_t[?]',MAXQ+1)
+local function hot() local c=hots[MAXQ] hots[c],hots[MAXQ]=n,c+1 end
 -- Write the corner k of the quad q.
 local function put(q,k,x,y,u,v,r,gg,b,a)
   local i=q*20+k*5
@@ -163,6 +174,7 @@ end
 -- One quad with free corners. Each corner has a place and a texture coordinate. a is the alpha of the first two corners and a2 of the last two. a1 and a3 change the second and the fourth corner.
 function R.corners(x0,y0,u0,v0,x1,y1,u1,v1,x2,y2,u2,v2,x3,y3,u3,v3,r,gg,b,a,a2,a1,a3)
   if n>=MAXQ then return end
+  if u0>=2 then hot() end
   put(n,0,x0,y0,u0,v0,r,gg,b,a)
   put(n,1,x1,y1,u1,v1,r,gg,b,a1 or a)
   put(n,2,x2,y2,u2,v2,r,gg,b,a2 or a)
@@ -182,6 +194,7 @@ local function sprite(id,x,y,r,gg,b,a,flip,k)
   x,y=x-ox,y-oy
   if taker then return taker(x,y,w,h,u0,s.v0,u1,s.v1,r,gg,b,a) end
   local i,j,v0,v1=n*20,n*80,s.v0,s.v1
+  if u0>=2 then hot() end
   n=n+1
   dots[i],dots[i+1],dots[i+2],dots[i+3]=x,y,u0,v0
   dots[i+5],dots[i+6],dots[i+7],dots[i+8]=x+w,y,u1,v0
@@ -199,6 +212,7 @@ function R.patch(id,q,r,gg,b,a)
   if n>=MAXQ then return end
   local s=S[id]
   local du,dv=(s.u1-s.u0)/s.w,(s.v1-s.v0)/s.h
+  if s.u0>=2 then hot() end
   for k=0,3 do local c=k*4 put(n,k,q[c],q[c+1],s.u0+q[c+2]*du,s.v0+q[c+3]*dv,r,gg,b,a) end
   n=n+1
 end
@@ -240,9 +254,10 @@ local function slab(x,y,ax,ay,bx,by,r,gg,b,a,tip)
   n=n+1
 end
 -- Draw a piece that a blow knocks from a body. sheds.lua tells the forms and moves the pieces.
+local shard do
 local forms=require('sheds').forms
 local DROP,CHIP,SPLINTER,MIST,SPARK=forms.drop,forms.chip,forms.splinter,forms.mist,forms.spark
-local function shard(p,x,y)
+function shard(p,x,y)
   local form,k,r,gg,b,a=p.form,p.size,p.r,p.g,p.b,p.a
   if form==MIST then sprite(ids.halo,x,y,r,gg,b,a,false,k*(.55+.75*p.t/p.life))
   elseif form==DROP and p.down>0 then slab(x,y,k*.95,0,0,max(.6,k*.45),r,gg,b,a,0)
@@ -276,6 +291,7 @@ local function shard(p,x,y)
     end
   end
 end
+end
 -- Small movements ---------------------------------------------------------------
 -- Fire, smoke, cloth and leaves follow the clock, the wind and their place, so they need no state.
 local now,wind,drift,haze=0,0,0,0         -- drift is the way of the wind until now, in pixels. haze is the way of the mist.
@@ -302,6 +318,7 @@ function R.foot(y,a)
     dots[low],dots[low+1],dots[low+3]=dots[top]+(lx-dots[top])*k,dots[top+1]+(ly-dots[top+1])*k,dots[top+3]+(lv-dots[top+3])*k
     put(n,i,dots[low],dots[low+1],lu,dots[low+3],r,gg,b,tints[j+3])
   end
+  if dots[v+2]>=2 then hot() end
   n=n+1
 end
 -- Waves of wind go over the land from right to left.
@@ -522,26 +539,19 @@ end
 
 -- Marks lie on the ground. Each tile draws its marks directly after its ground, so the ground in front never covers them.
 -- The corners carry their place in the mark, and the pixel shader finds the exact edge.
-local grid,after,owner,marks,GRID=Marks.grid,Marks.after,Marks.owner,Marks.list,Marks.GRID
+-- markmap.lua draws the marks into a map of the view, and the tile here shows its part of this map.
+local grid,GRID=Marks.grid,Marks.GRID
 local function paint(x,y,sx,sy,h0,h1,h2,h3)
-  local k=grid[y%GRID*GRID+x%GRID]
-  while k>0 and n<MAXQ do
-    local p=marks[owner[k]]
-    local dx,dy,ex,ey,a,b=p.dx,p.dy,p.ex,p.ey,x-p.x,y-p.y
-    local u,w=p.u+a*dx+b*dy,p.v+b*ex-a*ey
-    local r,gg,bb,aa=p.r,p.g,p.b,p.a
-    local i,j=n*20,n*80
-    n=n+1
-    dots[i],dots[i+1],dots[i+2],dots[i+3]=sx,sy-h0,u,w
-    dots[i+5],dots[i+6],dots[i+7],dots[i+8]=sx+16,sy+8-h1,u+dx,w-ey
-    dots[i+10],dots[i+11],dots[i+12],dots[i+13]=sx,sy+16-h2,u+dx+dy,w-ey+ex
-    dots[i+15],dots[i+16],dots[i+17],dots[i+18]=sx-16,sy+8-h3,u+dy,w+ex
-    tints[j+16],tints[j+17],tints[j+18],tints[j+19]=r,gg,bb,aa
-    tints[j+36],tints[j+37],tints[j+38],tints[j+39]=r,gg,bb,aa
-    tints[j+56],tints[j+57],tints[j+58],tints[j+59]=r,gg,bb,aa
-    tints[j+76],tints[j+77],tints[j+78],tints[j+79]=r,gg,bb,aa
-    k=after[k]
-  end
+  if n>=MAXQ or not Map.tile(x,y,sx,sy,h0,h1,h2,h3) then return end
+  local u,v,su,sv=Map.u,Map.v,Map.su,Map.sv
+  local i,j=n*20,n*20+4
+  n=n+1
+  local x1,x3,y0,y1,y2,y3=sx+16,sx-16,sy-h0,sy+8-h1,sy+16-h2,sy+8-h3
+  dots[i],dots[i+1],dots[i+2],dots[i+3]=sx,y0,u+sx*su,v+y0*sv
+  dots[i+5],dots[i+6],dots[i+7],dots[i+8]=x1,y1,u+x1*su,v+y1*sv
+  dots[i+10],dots[i+11],dots[i+12],dots[i+13]=sx,y2,u+sx*su,v+y2*sv
+  dots[i+15],dots[i+16],dots[i+17],dots[i+18]=x3,y3,u+x3*su,v+y3*sv
+  cells[j],cells[j+5],cells[j+10],cells[j+15]=-1,-1,-1,-1
 end
 local eyeX,eyeY=0,0
 local function near(q)
@@ -559,8 +569,7 @@ function R.lay(scene)
   eyeX,eyeY=scene.camx,scene.camy
   Marks.lay(zones,traces,near)
   if scene.lampPower>0 then R.dim=Marks.strength(zones,traces,scene.x,scene.y) end
-  R.marked:send('beat',scene.time%1000)
-  return Marks.on and paint or nil,R.marked
+  return Marks.on and paint or nil,scene.sheet and R.marked or shader
 end
 -- Show only the upper part k of the last sprite, so that it rises from the ground.
 local function rise(k)
@@ -1269,13 +1278,57 @@ function stand(scene,cursor,o,d)
     end
   end
 end
--- Send the quads to the graphics chip. A driver reads the whole list of corners again for each part of it that it did not draw before,
--- and this takes 2 ms on a handheld. So each part has one of few places and sizes: it starts and ends at a whole number of blocks.
+-- Send the quads to the graphics chip. The driver of a handheld must know which corners a draw uses. LÖVE does not tell it, so the driver
+-- reads the list of corners again for each part that it did not draw before. This takes 3 ms for a scene with many marks.
+-- glDrawRangeElements tells the driver the corners. For each shader, LÖVE draws one empty quad first, so that OpenGL has the shader,
+-- the pictures and the mesh. After that, a change of the shader is one call.
 local pass do
 local BLOCK,STEP=16,128                    -- The quads of a block, and the step for the length of a scene without marks.
-local function part(mesh,from,to)
+local TRIANGLES,SHORT,PROGRAM=4,0x1403,0x8B8D
+local GAP=16
+local sought,ranged,use,ask,place,unit
+local number=ffi.new 'int[1]'
+local held,bound                           -- The shader that LÖVE has, and the program that OpenGL has.
+local programs,units={},{}                 -- The program of each shader, and a number for the texture units of its pictures.
+local function seek()
+  sought=true
+  if jit.os=='Windows' then return end
+  pcall(ffi.cdef,'void *SDL_GL_GetProcAddress(const char*);')
+  local function find(name,kind)
+    local ok,f=pcall(function() return ffi.C.SDL_GL_GetProcAddress(name) end)
+    return ok and f~=nil and ffi.cast(kind,f) or nil
+  end
+  use,ask=find('glUseProgram','void (*)(unsigned int)'),find('glGetIntegerv','void (*)(unsigned int,int*)')
+  place,unit=find('glGetUniformLocation','int (*)(unsigned int,const char*)'),find('glGetUniformiv','void (*)(unsigned int,int,int*)')
+  ranged=use and ask and place and unit and find('glDrawRangeElements','void (*)(unsigned int,unsigned int,unsigned int,int,unsigned int,const void*)')
+end
+-- Draw the quads from the number from to the number to with a shader.
+local function part(mesh,look,from,to)
+  if from>=to then return end
+  if ranged then
+    local id=programs[look]
+    -- LÖVE gives the texture units to a shader in the order of the driver. When two shaders do not agree, LÖVE changes the pictures.
+    if not id or bound~=id and units[look]~=units.last then
+      g.setShader(look)
+      mesh:setDrawRange(MAXQ*6-5,6)
+      g.draw(mesh)
+      ask(PROGRAM,number)
+      id=number[0]
+      programs[look],held,bound=id,id,id
+      if not units[look] then
+        local sum=0
+        for _,name in ipairs{'figures','chart'} do number[0]=-1 local at=place(id,name) if at>=0 then unit(id,at,number) end sum=sum*32+number[0] end
+        units[look]=sum
+      end
+      units.last=units[look]
+    elseif bound~=id then use(id) bound=id end
+    ranged(TRIANGLES,from*4,to*4-1,(to-from)*6,SHORT,ffi.cast('const void*',from*12))
+    R.stats.parts=R.stats.parts+1
+    return
+  end
+  g.setShader(look)
   while from<to do
-    -- The largest size that fits at this place: 16, 64, 256 or 1024 quads.
+    -- Without this call, each part has one of few places and sizes: 16, 64, 256 or 1024 quads.
     local size=BLOCK
     while size<1024 and from%(size*4)==0 and from+size*4<=to do size=size*4 end
     mesh:setDrawRange(from*6+1,size*6)
@@ -1284,40 +1337,41 @@ local function part(mesh,from,to)
   end
 end
 function pass(marks,grey)
+  if not sought then seek() end
   local mesh=meshes[turn]
   turn=turn%#meshes+1
-  local full=min(MAXQ,ceil(n/STEP)*STEP)
-  ffi.fill(dots+n*20,(full-n)*80)
+  R.stats.parts=0
+  local full=n
+  if not ranged then
+    full=min(MAXQ,ceil(n/STEP)*STEP)
+    ffi.fill(dots+n*20,(full-n)*80)
+  end
   mesh:setVertices(data,1,full*4)
-  g.setColor(1,1,1)
+  g.setColor(1,1,1) g.setBlendMode('alpha','premultiplied')
   local plain=grey>0 and ashen or shader
+  -- A new window gives each shader a new program, so ask for it in each frame.
+  programs[plain],programs[R.marked]=nil,nil
   if marks then
     R.marked:send('grey',grey)
-    -- Only the blocks with a mark or a shape of a blow use the large shader. Their texture coordinates start at 2.
-    local from,last,special=0,0,false      -- last is the end of the last block with a mark.
-    for i=0,n-1,BLOCK do
-      local found=false
-      for k=i*20+2,min(n,i+BLOCK)*20-18,20 do if dots[k]>=2 then found=true break end end
-      if found then
-        if not special then
-          if i>from then g.setShader(plain) part(mesh,from,i) end
-          from,special=i,true
-        end
-        last=i+BLOCK
-      elseif special and i>=last+BLOCK then
-        -- A change of the shader costs more than one plain block with the large one.
-        g.setShader(R.marked) part(mesh,from,last)
-        from,special=last,false
-      end
+    -- With no shape in the view, one plain quad goes through the shader, so that its first use does not stop a fight.
+    if hots[MAXQ]==0 then hots[0],hots[MAXQ]=0,1 end
+    -- Only the quads with a mark or a shape of a blow use the large shader. A change of the shader costs more than GAP plain quads with it.
+    local from,i,count,stop=0,0,hots[MAXQ],ranged and n or min(full,ceil(n/BLOCK)*BLOCK)
+    while i<count do
+      local first=hots[i]
+      local last=first+1
+      i=i+1
+      while i<count and hots[i]-last<GAP do last=hots[i]+1 i=i+1 end
+      if not ranged then first,last=max(from,floor(first/BLOCK)*BLOCK),min(stop,ceil(last/BLOCK)*BLOCK) end
+      part(mesh,plain,from,first)
+      part(mesh,R.marked,first,last)
+      from=max(from,last)
     end
-    if special then g.setShader(R.marked) part(mesh,from,last) from=last end
-    if from<n then g.setShader(plain) part(mesh,from,min(full,ceil(n/BLOCK)*BLOCK)) end
-  else
-    g.setShader(plain)
-    mesh:setDrawRange(1,full*6)
-    g.draw(mesh)
-  end
-  g.setShader()
+    part(mesh,plain,from,stop)
+  else part(mesh,plain,0,full) end
+  -- LÖVE does not see the direct calls, so give OpenGL the program that LÖVE knows.
+  if ranged and bound~=held then use(held) bound=held end
+  g.setShader() g.setBlendMode('alpha')
 end
 end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
@@ -1341,10 +1395,11 @@ function R.draw(scene,dry)
   under=scene.y>=LAND
   inside=scene.inside or 0
   local list,count=scene.list,scene.count
-  n=0
+  n,hots[MAXQ]=0,0
   R.turn=R.turn+1
   local use
   paint,use=R.lay(scene)
+  Map.start(ox,oy)
   local d0,d1=floor((camx-vw/2)/16)-3,ceil((camx+vw/2)/16)+3
   local s0,s1=floor((camy-vh/2)/8)-3,ceil((camy+vh/2)/8)+(under and 18 or 22)
   local cursor=1
@@ -1397,7 +1452,10 @@ function R.draw(scene,dry)
     end
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
-  if n>0 and not dry then pass(use==R.marked,scene.grey or 0) end
+  if n>0 and not dry then
+    Map.draw(scene.time,scene.sheet)
+    pass(use==R.marked or hots[MAXQ]>0,scene.grey or 0)
+  end
   R.stats.quads,R.stats.tiles=n,tiles
   R.ox,R.oy=viewX,viewY
 end
@@ -1768,7 +1826,7 @@ function R.glow(scene)
   lightMesh:setVertices(data,1,n*4)
   lightMesh:setDrawRange(1,n*6)
   g.setShader((scene.grey or 0)>0 and ashen or shader)
-  g.setBlendMode('add')
+  g.setBlendMode('add','premultiplied')
   g.setColor(1,1,1)
   g.draw(lightMesh)
   g.setBlendMode('alpha')

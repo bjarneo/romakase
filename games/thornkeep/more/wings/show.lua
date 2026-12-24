@@ -297,7 +297,7 @@ G.on('scene',function(scene,draw)
     draw.push(e)
   end
   if P.showTrial then P.showTrial(scene,draw,SKY) end
-end)
+end,0.1)
 P.lamp,P.lantern={255,214,160,72},{255,226,170,118}
 P.GROUND,P.SKY=GROUND,SKY
 -- The wings beat. A sharp turn and a climb are louder.
