@@ -11,7 +11,7 @@ is replaced wholesale on update; this partition is never touched.
   screenshots/       Screenshots.
   media/             Optional scraped artwork (<system>/covers, screenshots, ...).
   system/romakase.conf   Your settings. Open it or press START in the UI.
-  system/state.json      Play history and favorites.
+  system/state.json      Play history, favorites and the games for kids.
 
 Hotkeys — hold SELECT, then press:
   START quit · A menu · R1 save state · L1 load state · D-pad up/down slot
@@ -23,6 +23,10 @@ buttons (south, east, west, north), Q W are L1 R1, arrows are the D-pad.
 So Right Shift + Enter quits a game and Right Shift + Z opens the menu.
 In DOS, Commodore 64 and Amiga games, F12 opens the menu and all other keys go
 to the game.
+
+Kids mode: open START > Kids mode, pick the games and choose a PIN. If you
+forget the PIN, put an empty file with the name reset-password on the ROMAKASE
+partition and restart. This also removes the password.
 
 Network: to upload games and BIOS files, open START > Upload games and scan
 the QR code. On a computer, open http://romakase.local and type the login code

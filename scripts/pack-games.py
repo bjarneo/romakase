@@ -81,6 +81,8 @@ def write_gamelist(entries: list[tuple[str, str, dict]], out_path: Path) -> None
         ET.SubElement(node, "players").text = str(meta["players"])
         if meta.get("releasedate"):
             ET.SubElement(node, "releasedate").text = str(meta["releasedate"])
+        if meta.get("kids"):
+            ET.SubElement(node, "kidgame").text = "true"
     ET.indent(root, space="    ")
     xml_text = '<?xml version="1.0"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
     out_path.write_text(xml_text, encoding="utf-8")

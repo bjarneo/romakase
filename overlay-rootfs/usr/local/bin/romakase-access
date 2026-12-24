@@ -11,8 +11,8 @@
 #   shadow    the hash for SSH and sudo
 #   webdrop   the key for the Web Drop login
 #
-# To remove a forgotten password, put an empty file with the name
-# reset-password on the ROMAKASE partition. Then start Romakase.
+# To remove a forgotten password or a forgotten PIN of kids mode, put an empty
+# file with the name reset-password on the ROMAKASE partition. Then start Romakase.
 set -euo pipefail
 
 ACCOUNT=romakase
@@ -61,11 +61,14 @@ apply() {
     echo '*' | save_file shadow 0600
     rm -f "$STORE/webdrop"
     sync "$STORE"
+    # Kids mode ends too. The launcher account owns this file, so root does not write to it.
+    setpriv --reuid="$ACCOUNT" --regid="$ACCOUNT" --clear-groups --no-new-privs \
+      sed -i '/^[[:space:]]*kids\./d' "$SYSTEM/romakase.conf" || true
     if mount -o remount,rw "$BOOT"; then
       rm -f "$BOOT"/reset-password "$BOOT"/reset-password.txt
       mount -o remount,ro "$BOOT"
     fi
-    echo "romakase-access: removed the password"
+    echo "romakase-access: removed the password and the PIN"
   fi
   if [[ -s "$STORE/shadow" ]]; then
     printf '%s:%s\n' "$ACCOUNT" "$(<"$STORE/shadow")" | chpasswd -e

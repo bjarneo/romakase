@@ -44,6 +44,8 @@ public:
 
     void load_settings(const std::string& initial_scheme_override);
     void init_library(ViewMode initial_view);
+    // The introduction runs one time. Kids mode never shows it, because it opens the Wi-Fi settings.
+    void open_welcome(bool only_once = true);
     void rescan_library();
     void preload_visible_sync();
 
@@ -62,17 +64,23 @@ public:
 
     bool is_animating() const;
     // True while a text field is open. The keyboard then types.
-    bool wants_text() const { return search_open_ || (menu_open_ && menu_page_ == MenuPage::Osk); }
+    bool wants_text() const {
+        return search_open_ || (menu_open_ && (menu_page_ == MenuPage::Osk || menu_page_ == MenuPage::Pin));
+    }
     bool is_screensaver_active() const { return screensaver_dim_ > 0.01f; }
     bool is_music_enabled() const { return music_enabled_; }
     const Scheme& active_scheme() const { return scheme(); }
     void open_menu_for_screenshot() { open_menu(); }
+    void open_kids_for_screenshot() { open_menu(); open_kids(); }
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, Access, Update };
+    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, Access, Kids, KidsGames, Pin, Update };
     enum class OskPurpose { Wifi, CurrentPassword, NewPassword };
     enum class AccessRow { Password, Ssh, WebDrop };
+    enum class KidsRow { Mode, Games, Pin };
+    enum class PinPurpose { Unlock, Create };
+    enum class WelcomeStep { Buttons, Colours, Games, Players };
     enum class MenuRowKind {
         Scheme,
         Music,
@@ -89,6 +97,7 @@ private:
         Bluetooth,
         WebDropQr,
         Access,
+        Kids,
         Update,
         Rescan,
         Reboot,
@@ -145,6 +154,23 @@ private:
     void handle_osk_action(Action act, double now_sec);
     bool handle_typed(char c, double now_sec, LaunchRequest* out_launch);
     void handle_access_action(Action act);
+    void leave_page();
+
+    void open_kids();
+    void open_kids_games();
+    void close_kids_games();
+    int count_kids_games() const;
+    void toggle_kids_pick();
+    void set_kids_mode(bool on, double now_sec);
+    void open_pin(PinPurpose purpose);
+    void type_pin(char digit, double now_sec);
+    void submit_pin(double now_sec);
+    void handle_kids_action(Action act, double now_sec);
+    void handle_kids_games_action(Action act, double now_sec);
+    void handle_pin_action(Action act, double now_sec);
+
+    void close_welcome();
+    void handle_welcome_action(Action act);
 
     void render_top_bar(float dx = 0.0f);
     void render_bottom_bar();
@@ -162,6 +188,10 @@ private:
     void render_wifi_page(float panel_x, float panel_w);
     void render_bt_page(float panel_x, float panel_w);
     void render_access_page(float panel_x, float panel_w);
+    void render_kids_page(float panel_x, float panel_w);
+    void render_kids_games_page(float panel_x, float panel_w);
+    void render_pin_overlay();
+    void render_welcome();
     void render_qr_box(float cx, float cy, float box_size);
     void render_qr_modal();
     void render_update_page(float panel_x, float panel_w);
@@ -242,6 +272,27 @@ private:
     std::string previous_version_; // empty when there is no previous system
     double last_update_poll_ = -100.0;
     int update_cursor_ = 0;
+
+    bool kids_mode_ = false;  // the lists hold only the games for kids
+    bool kids_setup_ = false; // the guide: pick the games, choose a PIN, then kids mode starts
+    int kids_cursor_ = 0;
+    struct KidsPick {
+        int sys = 0;
+        int game = -1; // -1 is the row of the system, which picks all its games
+    };
+    std::vector<SystemLibrary> kids_library_; // all games, also those that kids mode hides
+    std::vector<KidsPick> kids_picks_;
+    int kids_pick_ = 0;
+    PinPurpose pin_purpose_ = PinPurpose::Unlock;
+    std::string pin_;
+    int pin_row_ = 0;
+    int pin_col_ = 0;
+    int pin_misses_ = 0;
+    double pin_blocked_until_ = 0.0;
+
+    bool welcome_open_ = false;
+    WelcomeStep welcome_step_ = WelcomeStep::Buttons;
+    bool welcome_kids_ = false; // the selected answer on the last screen
 
     OskPurpose osk_purpose_ = OskPurpose::Wifi;
     std::string osk_ssid_;

@@ -49,5 +49,7 @@ private:
 
 // One line for the key file: "<rounds> <salt> <key>".
 std::string make_password_key(const std::string& password);
+// Compares a password with such a line.
+bool check_password_key(const std::string& line, const std::string& password);
 
 } // namespace rk

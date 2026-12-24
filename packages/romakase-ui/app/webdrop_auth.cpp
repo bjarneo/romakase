@@ -9,12 +9,14 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/rand.h>
+#include <sstream>
 
 namespace rk {
 
 namespace {
 
 constexpr int kRounds = 100000;
+constexpr int kMaxRounds = 10000000;
 constexpr size_t kMaxNonces = 64;
 constexpr size_t kMaxSessions = 32;
 constexpr size_t kMaxFailures = 10;
@@ -79,6 +81,15 @@ std::string make_password_key(const std::string& password) {
     return std::to_string(kRounds) + " " + salt + " " + derive_key(password, salt, kRounds);
 }
 
+bool check_password_key(const std::string& line, const std::string& password) {
+    std::istringstream in(line);
+    int rounds = 0;
+    std::string salt, key;
+    if (!(in >> rounds >> salt >> key) || rounds < 1 || rounds > kMaxRounds) return false;
+    const std::string want = derive_key(password, salt, rounds);
+    return key.size() == want.size() && CRYPTO_memcmp(key.data(), want.data(), want.size()) == 0;
+}
+
 WebDropAuth::WebDropAuth(const std::string& key_file) : rounds_(kRounds), salt_(random_hex(16)), code_(random_code()) {
     int rounds = 0;
     std::string salt, key;
@@ -86,7 +97,7 @@ WebDropAuth::WebDropAuth(const std::string& key_file) : rounds_(kRounds), salt_(
         const auto is_hex = [](const std::string& s) {
             return s.find_first_not_of("0123456789abcdef") == std::string::npos;
         };
-        if (rounds >= 1000 && rounds <= 10000000 && salt.size() == 32 && key.size() == 64 && is_hex(salt) && is_hex(key)) {
+        if (rounds >= 1000 && rounds <= kMaxRounds && salt.size() == 32 && key.size() == 64 && is_hex(salt) && is_hex(key)) {
             rounds_ = rounds;
             salt_ = salt;
             password_key_ = key;

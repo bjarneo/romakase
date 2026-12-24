@@ -1,7 +1,7 @@
 # Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-games
 pkgver=1.0.0
-pkgrel=10
+pkgrel=11
 pkgdesc="Built-in original retro games for the Romakase section"
 arch=('any')
 url="https://github.com/bjarneo/romakase"

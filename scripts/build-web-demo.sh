@@ -345,6 +345,7 @@ fi
 cat >/userdata/system/romakase.conf <<CONF
 # Romakase Web Demo defaults (tuned for WebGL2 virgl + Web Audio in a browser tab)
 ui.scheme=tokyo-night
+ui.welcome=done
 global.shader=sharp
 global.scaling=fit
 global.autosave=false

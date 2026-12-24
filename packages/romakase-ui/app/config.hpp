@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -56,6 +57,7 @@ struct GameState {
     std::int64_t last_played = 0;
     int play_count = 0;
     bool favorite = false;
+    std::optional<bool> kids; // empty until the player picks: gamelist.xml then decides
 };
 
 class UserState {

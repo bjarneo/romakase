@@ -1,5 +1,6 @@
 #include "ui.hpp"
 #include "launcher.hpp"
+#include "webdrop_auth.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -10,6 +11,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string_view>
+#include <utility>
 
 namespace fs = std::filesystem;
 
@@ -47,6 +49,13 @@ constexpr const char* kOskUpper[4] = {
 constexpr const char* kOskActionLabels[5] = {"SHIFT", "SPACE", "DEL", nullptr, "CANCEL"};
 constexpr size_t kOskMaxText = 63;
 constexpr size_t kMinPassword = 8; // romakase-access has the same limits
+
+constexpr size_t kPinDigits = 4;
+constexpr const char* kPinKeys[4][3] = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"DEL", "0", "OK"}};
+constexpr int kPinTries = 5;
+constexpr double kPinBlockSeconds = 30.0;
+
+constexpr int kWelcomeSteps = 4;
 
 constexpr int kSearchKeyRows = 5;
 constexpr size_t kSearchMaxText = 32;
@@ -129,6 +138,10 @@ int wrap_index(int i, int n) {
     if (n <= 0) return 0;
     int r = i % n;
     return r < 0 ? r + n : r;
+}
+
+bool is_on(const std::string& value) {
+    return value == "1" || value == "true" || value == "yes" || value == "on";
 }
 
 std::string lowercase_ascii(std::string s) {
@@ -229,7 +242,7 @@ void RomakaseUi::refresh_access() {
 bool RomakaseUi::system_enabled(const char* key) const {
     std::string value = conf_.get("system", "", key);
     if (value.empty() && std::string_view(key) == "webdrop.enabled") value = conf_.get("system", "", "samba.enabled");
-    return value.empty() || value == "1" || value == "true" || value == "yes" || value == "on";
+    return value.empty() || is_on(value);
 }
 
 // The game menu and Web Drop write the same file, so an old copy here would delete their changes.
@@ -252,6 +265,7 @@ void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
 
     std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));
     music_enabled_ = !(music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off");
+    kids_mode_ = is_on(conf_.get("kids", "", "enabled"));
 }
 
 void RomakaseUi::init_library(ViewMode initial_view) {
@@ -290,7 +304,7 @@ void RomakaseUi::rescan_library() {
         }
     }
 
-    systems_ = scan_library(paths_, state_);
+    systems_ = scan_library(paths_, state_, kids_mode_);
     if (systems_.empty()) {
         selected_sys_ = 0;
         view_ = ViewMode::System;
@@ -413,6 +427,9 @@ void RomakaseUi::open_menu() {
 }
 
 void RomakaseUi::close_menu() {
+    if (!kids_library_.empty()) close_kids_games();
+    kids_setup_ = false;
+    pin_.clear();
     menu_open_ = false;
     menu_page_ = MenuPage::Main;
     confirm_armed_ = false;
@@ -423,6 +440,12 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.clear();
     menu_rows_.push_back(MenuRowKind::Scheme);
     menu_rows_.push_back(MenuRowKind::Music);
+    if (kids_mode_) {
+        // The other rows change games, networks or the system. They come back after the PIN.
+        if (volume_pct_ >= 0) menu_rows_.push_back(MenuRowKind::Volume);
+        menu_rows_.insert(menu_rows_.end(), {MenuRowKind::Kids, MenuRowKind::Reboot, MenuRowKind::Poweroff});
+        return;
+    }
     // The list of recent games has no system of its own. The scope then follows the selected game.
     if (!systems_.empty() && (systems_[selected_sys_].def.id != "recent" || menu_scope_ != MenuScope::Global ||
                               (view_ == ViewMode::Gamelist && !filtered_games_.empty()))) {
@@ -444,6 +467,7 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.push_back(MenuRowKind::Bluetooth);
     menu_rows_.push_back(MenuRowKind::WebDropQr);
     menu_rows_.push_back(MenuRowKind::Access);
+    menu_rows_.push_back(MenuRowKind::Kids);
     menu_rows_.push_back(MenuRowKind::Update);
     menu_rows_.push_back(MenuRowKind::Rescan);
     menu_rows_.push_back(MenuRowKind::Reboot);
@@ -561,6 +585,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::Bluetooth: return "Bluetooth";
         case MenuRowKind::WebDropQr: return "Upload games";
         case MenuRowKind::Access:    return "Remote access";
+        case MenuRowKind::Kids:      return "Kids mode";
         case MenuRowKind::Update:    return "System update";
         case MenuRowKind::Rescan:    return "Rescan games";
         case MenuRowKind::Reboot:    return "Restart";
@@ -605,6 +630,7 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::Bluetooth: return "Devices >";
         case MenuRowKind::WebDropQr: return "QR code >";
         case MenuRowKind::Access:    return has_password_ ? "Password, SSH >" : "Set a password >";
+        case MenuRowKind::Kids:      return kids_mode_ ? "on >" : "off >";
         case MenuRowKind::Update:
             if (system_update_.state == SystemUpdate::State::Installing) return std::to_string(system_update_.percent) + "% >";
             if (system_update_.state == SystemUpdate::State::Restart) return "Restart to finish >";
@@ -850,6 +876,321 @@ void RomakaseUi::handle_access_action(Action act) {
     start_apply_settings();
 }
 
+// Go back from a page of the menu. The introduction opens single pages, so the menu then closes.
+void RomakaseUi::leave_page() {
+    if (welcome_open_) {
+        close_menu();
+        return;
+    }
+    menu_page_ = MenuPage::Main;
+    audio_.play_sfx(SfxKind::Back);
+}
+
+// --- Kids mode ---
+
+void RomakaseUi::open_kids() {
+    kids_cursor_ = 0;
+    if (kids_mode_ && !conf_.get("kids", "", "pin").empty()) open_pin(PinPurpose::Unlock);
+    else menu_page_ = MenuPage::Kids;
+}
+
+void RomakaseUi::open_kids_games() {
+    menu_page_ = MenuPage::KidsGames;
+    kids_library_ = scan_library(paths_, state_);
+    std::erase_if(kids_library_, [](const SystemLibrary& lib) { return lib.def.id == "recent"; });
+    kids_picks_.clear();
+    for (int s = 0; s < static_cast<int>(kids_library_.size()); ++s) {
+        kids_picks_.push_back({s, -1});
+        for (int g = 0; g < static_cast<int>(kids_library_[s].games.size()); ++g) kids_picks_.push_back({s, g});
+    }
+    kids_pick_ = 0;
+}
+
+void RomakaseUi::close_kids_games() {
+    kids_library_.clear();
+    kids_picks_.clear();
+    flush_state();
+    rescan_library();
+}
+
+int RomakaseUi::count_kids_games() const {
+    int count = 0;
+    for (const auto& lib : kids_library_.empty() ? systems_ : kids_library_) {
+        if (lib.def.id == "recent") continue;
+        count += static_cast<int>(std::count_if(lib.games.begin(), lib.games.end(),
+                                                [](const GameEntry& g) { return g.kids; }));
+    }
+    return count;
+}
+
+void RomakaseUi::toggle_kids_pick() {
+    if (kids_picks_.empty()) return;
+    const KidsPick pick = kids_picks_[static_cast<size_t>(kids_pick_)];
+    auto& games = kids_library_[static_cast<size_t>(pick.sys)].games;
+    const auto set = [&](GameEntry& g, bool on) {
+        g.kids = on;
+        const auto [it, added] = state_.games.try_emplace(UserState::game_key(g.system_id, g.filename));
+        if (added) it->second.favorite = g.favorite; // state.json now replaces the favorite of gamelist.xml
+        it->second.kids = on;
+    };
+    if (pick.game >= 0) {
+        auto& g = games[static_cast<size_t>(pick.game)];
+        set(g, !g.kids);
+    } else {
+        const bool all = std::all_of(games.begin(), games.end(), [](const GameEntry& g) { return g.kids; });
+        for (auto& g : games) set(g, !all);
+    }
+    state_dirty_ = true;
+    state_dirty_since_ = last_activity_;
+}
+
+void RomakaseUi::set_kids_mode(bool on, double now_sec) {
+    save_setting("kids", "", "enabled", on ? "1" : "0");
+    kids_mode_ = on;
+    close_menu();
+    if (welcome_open_) close_welcome();
+    view_ = ViewMode::System;
+    favorites_only_ = false;
+    sys_anim_ = 0.0f;
+    meta_alpha_ = 0.0f;
+    rescan_library();
+    toast_text_ = on ? "Kids mode is on" : "Kids mode is off";
+    toast_until_ = now_sec + 2.5;
+}
+
+void RomakaseUi::open_pin(PinPurpose purpose) {
+    pin_purpose_ = purpose;
+    pin_.clear();
+    pin_row_ = pin_col_ = 1;
+    typing_ = false;
+    menu_page_ = MenuPage::Pin;
+}
+
+void RomakaseUi::type_pin(char digit, double now_sec) {
+    if (pin_purpose_ == PinPurpose::Unlock && now_sec < pin_blocked_until_) {
+        toast_text_ = "Wait " + std::to_string(static_cast<int>(std::ceil(pin_blocked_until_ - now_sec))) + " seconds.";
+        toast_until_ = now_sec + 2.0;
+        audio_.play_sfx(SfxKind::Back);
+        return;
+    }
+    if (pin_.size() >= kPinDigits) return;
+    pin_.push_back(digit);
+    audio_.play_sfx(SfxKind::Move);
+    if (pin_.size() < kPinDigits) return;
+    if (pin_purpose_ == PinPurpose::Unlock) {
+        submit_pin(now_sec);
+        return;
+    }
+    // The player reads the new PIN again, then presses OK.
+    pin_row_ = 3;
+    pin_col_ = 2;
+}
+
+void RomakaseUi::submit_pin(double now_sec) {
+    if (pin_.size() < kPinDigits) return;
+    const std::string pin = std::exchange(pin_, {});
+    if (pin_purpose_ == PinPurpose::Create) {
+        save_setting("kids", "", "pin", make_password_key(pin));
+        audio_.play_sfx(SfxKind::Accept);
+        if (kids_setup_) {
+            set_kids_mode(true, now_sec);
+            return;
+        }
+        menu_page_ = MenuPage::Kids;
+        toast_text_ = "The PIN is set.";
+        toast_until_ = now_sec + 2.0;
+        return;
+    }
+    if (check_password_key(conf_.get("kids", "", "pin"), pin)) {
+        pin_misses_ = 0;
+        menu_page_ = MenuPage::Kids;
+        audio_.play_sfx(SfxKind::Accept);
+        return;
+    }
+    if (++pin_misses_ >= kPinTries) {
+        pin_misses_ = 0;
+        pin_blocked_until_ = now_sec + kPinBlockSeconds;
+    }
+    toast_text_ = "Wrong PIN.";
+    toast_until_ = now_sec + 2.0;
+    audio_.play_sfx(SfxKind::Back);
+}
+
+void RomakaseUi::handle_kids_action(Action act, double now_sec) {
+    constexpr int kRows = 3;
+    if (act == Action::Back) { leave_page(); return; }
+    if (act == Action::Menu) { close_menu(); return; }
+    if (act == Action::Up || act == Action::Down) {
+        kids_cursor_ = wrap_index(kids_cursor_ + (act == Action::Up ? -1 : 1), kRows);
+        audio_.play_sfx(SfxKind::Move);
+        return;
+    }
+    const auto row = static_cast<KidsRow>(kids_cursor_);
+    const bool change = row == KidsRow::Mode && (act == Action::Left || act == Action::Right);
+    if (act != Action::Accept && !change) return;
+
+    audio_.play_sfx(SfxKind::Accept);
+    if (row == KidsRow::Pin) {
+        open_pin(PinPurpose::Create);
+    } else if (row == KidsRow::Games) {
+        open_kids_games();
+    } else if (kids_mode_) {
+        set_kids_mode(false, now_sec);
+    } else if (conf_.get("kids", "", "pin").empty() || count_kids_games() == 0) {
+        kids_setup_ = true;
+        open_kids_games();
+    } else {
+        set_kids_mode(true, now_sec);
+    }
+}
+
+void RomakaseUi::handle_kids_games_action(Action act, double now_sec) {
+    if (act == Action::Menu && kids_setup_) {
+        if (count_kids_games() == 0) {
+            toast_text_ = "Pick 1 game or more.";
+            toast_until_ = now_sec + 2.0;
+            audio_.play_sfx(SfxKind::Back);
+            return;
+        }
+        close_kids_games();
+        audio_.play_sfx(SfxKind::Accept);
+        open_pin(PinPurpose::Create);
+        return;
+    }
+    if (act == Action::Back || act == Action::Menu) {
+        if (act == Action::Menu || welcome_open_) {
+            close_menu();
+            return;
+        }
+        kids_setup_ = false;
+        close_kids_games();
+        menu_page_ = MenuPage::Kids;
+        audio_.play_sfx(SfxKind::Back);
+        return;
+    }
+
+    const int n = static_cast<int>(kids_picks_.size());
+    if (n == 0) return;
+    int next = kids_pick_;
+    switch (act) {
+        case Action::Up:    next = wrap_index(kids_pick_ - 1, n); break;
+        case Action::Down:  next = wrap_index(kids_pick_ + 1, n); break;
+        case Action::Left:  next = std::max(kids_pick_ - kGamePage, 0); break;
+        case Action::Right: next = std::min(kids_pick_ + kGamePage, n - 1); break;
+        case Action::PagePrev:
+            for (--next; next > 0 && kids_picks_[static_cast<size_t>(next)].game >= 0;) --next;
+            next = std::max(next, 0);
+            break;
+        case Action::PageNext:
+            for (++next; next < n && kids_picks_[static_cast<size_t>(next)].game >= 0;) ++next;
+            if (next == n) next = kids_pick_;
+            break;
+        case Action::Accept:
+            toggle_kids_pick();
+            audio_.play_sfx(SfxKind::Favorite);
+            return;
+        default:
+            return;
+    }
+    if (next == kids_pick_) return;
+    kids_pick_ = next;
+    audio_.play_sfx(SfxKind::Move);
+}
+
+void RomakaseUi::handle_pin_action(Action act, double now_sec) {
+    switch (act) {
+        case Action::Left:
+        case Action::Right:
+            pin_col_ = wrap_index(pin_col_ + (act == Action::Left ? -1 : 1), 3);
+            audio_.play_sfx(SfxKind::Move);
+            break;
+        case Action::Up:
+        case Action::Down:
+            pin_row_ = wrap_index(pin_row_ + (act == Action::Up ? -1 : 1), 4);
+            audio_.play_sfx(SfxKind::Move);
+            break;
+        case Action::ActionX:
+            if (!pin_.empty()) pin_.pop_back();
+            audio_.play_sfx(SfxKind::Back);
+            break;
+        case Action::Back:
+        case Action::Menu:
+            pin_.clear();
+            if (pin_purpose_ == PinPurpose::Unlock) {
+                leave_page();
+                return;
+            }
+            if (kids_setup_) open_kids_games();
+            else menu_page_ = MenuPage::Kids;
+            audio_.play_sfx(SfxKind::Back);
+            break;
+        case Action::Accept:
+            if (pin_row_ < 3 || pin_col_ == 1) type_pin(kPinKeys[pin_row_][pin_col_][0], now_sec);
+            else if (pin_col_ == 0) handle_pin_action(Action::ActionX, now_sec);
+            else submit_pin(now_sec);
+            break;
+        default:
+            break;
+    }
+}
+
+// --- Introduction ---
+
+void RomakaseUi::open_welcome(bool only_once) {
+    if (kids_mode_ || (only_once && conf_.get("ui", "", "welcome") == "done")) return;
+    welcome_open_ = true;
+    welcome_step_ = WelcomeStep::Buttons;
+    welcome_kids_ = false;
+}
+
+void RomakaseUi::close_welcome() {
+    welcome_open_ = false;
+    save_setting("ui", "", "welcome", "done");
+    meta_alpha_ = 0.0f;
+    audio_.play_sfx(SfxKind::Accept);
+}
+
+void RomakaseUi::handle_welcome_action(Action act) {
+    const auto go = [&](int delta, SfxKind sfx) {
+        welcome_step_ = static_cast<WelcomeStep>(static_cast<int>(welcome_step_) + delta);
+        meta_alpha_ = 0.0f;
+        audio_.play_sfx(sfx);
+    };
+    if (act == Action::Menu) {
+        close_welcome();
+        return;
+    }
+    if (act == Action::Back) {
+        if (welcome_step_ != WelcomeStep::Buttons) go(-1, SfxKind::Back);
+        return;
+    }
+    if (welcome_step_ == WelcomeStep::Colours && (act == Action::Left || act == Action::Right)) {
+        cycle_menu_value(MenuRowKind::Scheme, act == Action::Left ? -1 : 1);
+        return;
+    }
+    if (welcome_step_ == WelcomeStep::Games && act == Action::ActionX) {
+        open_menu();
+        menu_page_ = MenuPage::Wifi;
+        start_wifi_scan();
+        return;
+    }
+    if (welcome_step_ == WelcomeStep::Players && (act == Action::Up || act == Action::Down)) {
+        welcome_kids_ = !welcome_kids_;
+        audio_.play_sfx(SfxKind::Move);
+        return;
+    }
+    if (act != Action::Accept) return;
+    if (welcome_step_ != WelcomeStep::Players) {
+        go(1, SfxKind::Accept);
+    } else if (welcome_kids_) {
+        open_menu();
+        kids_setup_ = true;
+        open_kids_games();
+    } else {
+        close_welcome();
+    }
+}
+
 void RomakaseUi::handle_update_action(Action act, bool& out_quit) {
     using State = SystemUpdate::State;
     if (act == Action::Back) {
@@ -972,6 +1313,16 @@ bool RomakaseUi::handle_typed(char c, double now_sec, LaunchRequest* out_launch)
         audio_.play_sfx(SfxKind::Move);
         return false;
     }
+    if (menu_page_ == MenuPage::Pin) {
+        if (c == '\n') {
+            if (!typing_ || pin_.size() == kPinDigits) handle_pin_action(Action::Accept, now_sec);
+            return false;
+        }
+        typing_ = true;
+        if (c == '\b') handle_pin_action(Action::ActionX, now_sec);
+        else if (c >= '0' && c <= '9') type_pin(c, now_sec);
+        return false;
+    }
     if (c == '\n') {
         if (typing_) submit_osk(now_sec);
         else handle_osk_action(Action::Accept, now_sec);
@@ -1011,8 +1362,23 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
         return;
     }
 
+    if (menu_page_ == MenuPage::Kids) {
+        handle_kids_action(act, now_sec);
+        return;
+    }
+
+    if (menu_page_ == MenuPage::KidsGames) {
+        handle_kids_games_action(act, now_sec);
+        return;
+    }
+
+    if (menu_page_ == MenuPage::Pin) {
+        handle_pin_action(act, now_sec);
+        return;
+    }
+
     if (menu_page_ == MenuPage::Wifi) {
-        if (act == Action::Back) { menu_page_ = MenuPage::Main; audio_.play_sfx(SfxKind::Back); return; }
+        if (act == Action::Back) { leave_page(); return; }
         if (act == Action::Menu) { close_menu(); return; }
         if (act == Action::ActionX) { audio_.play_sfx(SfxKind::Accept); start_wifi_scan(); return; }
         std::unique_lock lock(async_mutex_);
@@ -1088,6 +1454,9 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
                 menu_page_ = MenuPage::Access;
                 access_cursor_ = 0;
                 audio_.play_sfx(SfxKind::Accept);
+            } else if (cur == MenuRowKind::Kids) {
+                audio_.play_sfx(SfxKind::Accept);
+                open_kids();
             } else if (cur == MenuRowKind::Update) {
                 load_update_state();
                 menu_page_ = MenuPage::Update;
@@ -1151,7 +1520,7 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
     }
 
     // The address and the login code can change while the player looks at them.
-    if ((menu_open_ || systems_.empty()) && now_sec - last_access_poll_ >= 2.0) {
+    if ((menu_open_ || welcome_open_ || systems_.empty()) && now_sec - last_access_poll_ >= 2.0) {
         last_access_poll_ = now_sec;
         refresh_access();
     }
@@ -1217,6 +1586,11 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
             bool quit = false;
             handle_menu_action(act, now_sec, quit);
             if (quit) return false;
+            continue;
+        }
+
+        if (welcome_open_) {
+            handle_welcome_action(act);
             continue;
         }
 
@@ -1400,16 +1774,20 @@ bool RomakaseUi::is_animating() const {
 }
 
 void RomakaseUi::render(double now_sec) {
-    if (systems_.empty()) render_empty_state();
-    else if (view_ == ViewMode::System) render_system_view();
-    else render_gamelist_view();
-
-    render_top_bar();
+    if (welcome_open_) {
+        render_welcome();
+    } else {
+        if (systems_.empty()) render_empty_state();
+        else if (view_ == ViewMode::System) render_system_view();
+        else render_gamelist_view();
+        render_top_bar();
+    }
 
     if (menu_anim_ > 0.002f) {
         render_menu_overlay();
         if (menu_page_ == MenuPage::Osk) render_osk_overlay();
         else if (menu_page_ == MenuPage::WebDropQr) render_qr_modal();
+        else if (menu_page_ == MenuPage::Pin) render_pin_overlay();
     }
 
     if (search_open_) {
@@ -1514,7 +1892,9 @@ float RomakaseUi::draw_hints(std::initializer_list<Hint> hints, float x, float y
         const float label_x = x + cap_w + label_gap;
         const float label_end = label_x + fonts_.measure_width(FontWeight::Display, size, hint.label);
         if (label_end > end) continue;
-        const bool primary = std::string_view(hint.cap) == "A";
+        // On a keyboard, A is a different button. It is never the first hint.
+        const std::string_view cap = hint.cap;
+        const bool primary = cap == "ENTER" || (cap == "A" && &hint == hints.begin());
         renderer_.draw_rect(x, y - cap_h * 0.5f, cap_w, cap_h, primary ? sc.accent : sc.selection);
         fonts_.draw_text(renderer_, FontWeight::Display, size, hint.cap, x + cap_w * 0.5f, y,
                          primary ? sc.bg : sc.bright_fg, TextAlign::Center);
@@ -1579,7 +1959,7 @@ void RomakaseUi::render_bottom_bar() {
     }
 
     if (menu_open_) {
-        if (vw >= 1500 && menu_page_ == MenuPage::Main && !webdrop_code_.empty()) {
+        if (vw >= 1500 && menu_page_ == MenuPage::Main && !webdrop_code_.empty() && !kids_mode_) {
             fonts_.draw_text(renderer_, FontWeight::Medium, 23, "Web Drop  " + webdrop_url(),
                              vw - margin, y, sc.fg, TextAlign::Right, vw - 940);
         }
@@ -1599,6 +1979,21 @@ void RomakaseUi::render_bottom_bar() {
                                                     : state == State::Available ? "Install"
                                                     : state == State::Restart ? "Restart" : "Check");
             draw_hint_pill(x, y, "B", "Back");
+        } else if (menu_page_ == MenuPage::Kids) {
+            x = draw_hint_pill(x, y, "↑↓", "Move");
+            const auto row = static_cast<KidsRow>(kids_cursor_);
+            x = draw_hint_pill(x, y, "A", row == KidsRow::Games ? "Pick" : row == KidsRow::Pin ? "New PIN"
+                                          : kids_mode_ ? "Turn off" : "Turn on");
+            draw_hint_pill(x, y, "B", "Back");
+        } else if (menu_page_ == MenuPage::KidsGames) {
+            x = draw_hint_pill(x, y, "↑↓", "Move");
+            x = draw_hint_pill(x, y, "A", "Pick");
+            if (kids_setup_) x = draw_hint_pill(x, y, "START", "Next");
+            draw_hint_pill(x, y, "B", "Back");
+        } else if (menu_page_ == MenuPage::Pin) {
+            x = draw_hint_pill(x, y, "A", "Type");
+            x = draw_hint_pill(x, y, "X", "Delete");
+            draw_hint_pill(x, y, "B", "Cancel");
         } else if (menu_page_ == MenuPage::Osk) {
             x = draw_hint_pill(x, y, "A", "Type");
             x = draw_hint_pill(x, y, "X", "Delete");
@@ -1625,6 +2020,15 @@ void RomakaseUi::render_bottom_bar() {
 
     x = screen_margin(vw);
     const float width = vw - 2 * x;
+    if (welcome_open_) {
+        const bool pad = controller_count_ > 0;
+        const Hint next{pad ? "A" : "ENTER", welcome_step_ != WelcomeStep::Players ? "Next" : welcome_kids_ ? "Pick games" : "Play"};
+        const Hint back{pad ? "B" : "BACKSPACE", "Back"}, skip{pad ? "START" : "ESC", "Skip"};
+        if (welcome_step_ == WelcomeStep::Buttons) draw_hints({next, skip}, x, kHintY, 40, width);
+        else if (welcome_step_ == WelcomeStep::Games) draw_hints({next, {pad ? "X" : "A", "Wi-Fi"}, back, skip}, x, kHintY, 40, width);
+        else draw_hints({next, back, skip}, x, kHintY, 40, width);
+        return;
+    }
     if (systems_.empty()) {
         draw_hints({{"START", "Menu"}, {"F5", "Rescan"}}, x, kHintY, 40, width);
         return;
@@ -1732,7 +2136,7 @@ void RomakaseUi::render_empty_state() {
     const PickerGeom geom = compute_picker_geom(renderer_.vw());
     Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.22f);
     Texture tex = textures_.get_async(scene_path("sushi-bar"), true, true);
-    const bool qr = renderer_.vw() >= 1500.0f && webdrop_qr_.size > 0;
+    const bool qr = renderer_.vw() >= 1500.0f && webdrop_qr_.size > 0 && !kids_mode_;
     const float card_w = qr ? 760.0f : geom.card_w;
     const float card_x = qr ? geom.cx - 190.0f : geom.cx;
 
@@ -1746,10 +2150,12 @@ void RomakaseUi::render_empty_state() {
     }
 
     const float room = renderer_.vw() - 2 * screen_margin(renderer_.vw());
-    fonts_.draw_text(renderer_, FontWeight::Display, 108, "No games yet",
+    fonts_.draw_text(renderer_, FontWeight::Display, 108, kids_mode_ ? "No games for kids yet" : "No games yet",
                      geom.cx, 836, sc.bright_fg, TextAlign::Center, room);
     std::string how = "Open Settings to turn on Web Drop";
-    if (!webdrop_code_.empty()) {
+    if (kids_mode_) {
+        how = "Open Settings, then Kids mode";
+    } else if (!webdrop_code_.empty()) {
         how = "Open " + webdrop_url() + " with code " + webdrop_code_;
         if (fonts_.measure_width(FontWeight::Display, 54, how) > room) {
             how = "Open " + (lan_ip_.empty() ? mdns_host_ : lan_ip_) + ", code " + webdrop_code_;
@@ -2260,6 +2666,200 @@ void RomakaseUi::render_access_page(float panel_x, float panel_w) {
         y += 20.0f;
     }
     if (!has_password_) line("One password opens SSH, sudo and Web Drop.", FontWeight::Regular, sc.fg, 44);
+}
+
+void RomakaseUi::render_kids_page(float panel_x, float panel_w) {
+    const Scheme& sc = scheme();
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Kids mode",
+                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
+    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
+
+    const int count = count_kids_games();
+    const struct { const char* label; std::string value; } rows[] = {
+        {"Kids mode", kids_mode_ ? "on" : "off"},
+        {"Games for kids", std::to_string(count) + (count == 1 ? " game >" : " games >")},
+        {"PIN", conf_.get("kids", "", "pin").empty() ? "not set >" : "set >"},
+    };
+    float y = 104.0f;
+    const float row_h = 54.0f, left = panel_x + 36.0f, width = panel_w - 72.0f;
+    for (int i = 0; i < 3; ++i) {
+        const bool focused = i == kids_cursor_;
+        if (focused) draw_menu_focus(panel_x, y, panel_w, row_h);
+        const float cy = y + row_h * 0.5f;
+        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25, rows[i].label,
+                         left, cy, focused ? sc.bright_fg : sc.fg);
+        fonts_.draw_text(renderer_, FontWeight::Medium, 24, rows[i].value,
+                         left + width, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Right);
+        y += row_h;
+    }
+    y += 20.0f;
+    renderer_.draw_rect(left, y, width, 2, sc.muted);
+    y += 4.0f;
+    for (const char* text : {"The launcher shows only the games that you pick.",
+                             "Wi-Fi, uploads, remote access and updates are not in the settings.",
+                             "The PIN opens this page again."}) {
+        for (const auto& line : fonts_.wrap(FontWeight::Regular, 24, text, width, 3)) {
+            y += 40.0f;
+            fonts_.draw_text(renderer_, FontWeight::Regular, 24, line, left, y, sc.fg);
+        }
+        y += 14.0f;
+    }
+}
+
+void RomakaseUi::render_kids_games_page(float panel_x, float panel_w) {
+    const Scheme& sc = scheme();
+    const float left = panel_x + 36.0f, right = panel_x + panel_w - 36.0f;
+    size_t total = 0;
+    for (const auto& lib : kids_library_) total += lib.games.size();
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Games for kids", left, 44.0f, sc.bright_fg);
+    fonts_.draw_text(renderer_, FontWeight::Medium, 24, std::to_string(count_kids_games()) + " of " + std::to_string(total),
+                     right, 44.0f, sc.fg, TextAlign::Right);
+    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
+    if (kids_picks_.empty()) {
+        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "No games yet", left, 130, sc.fg);
+        return;
+    }
+
+    constexpr float kTop = 104.0f, kRowH = 50.0f, kBox = 24.0f;
+    const int n = static_cast<int>(kids_picks_.size());
+    const int visible = std::min(n, static_cast<int>((kFooterY - kTop - 8.0f) / kRowH));
+    const int first = std::clamp(kids_pick_ - visible / 2, 0, n - visible);
+    for (int i = first; i < first + visible; ++i) {
+        const KidsPick pick = kids_picks_[static_cast<size_t>(i)];
+        const auto& lib = kids_library_[static_cast<size_t>(pick.sys)];
+        const bool focused = i == kids_pick_;
+        const float y = kTop + (i - first) * kRowH, cy = y + kRowH * 0.5f;
+        if (focused) draw_menu_focus(panel_x, y, panel_w, kRowH);
+        if (pick.game < 0) {
+            const auto picked = std::count_if(lib.games.begin(), lib.games.end(), [](const GameEntry& g) { return g.kids; });
+            const std::string info = std::to_string(picked) + " of " + std::to_string(lib.games.size());
+            const float info_w = fonts_.measure_width(FontWeight::Medium, 23, info);
+            fonts_.draw_text(renderer_, FontWeight::Bold, 25, lib.def.name, left, cy, sc.bright_fg, TextAlign::Left,
+                             right - left - info_w - 24.0f);
+            fonts_.draw_text(renderer_, FontWeight::Medium, 23, info, right, cy, focused ? sc.bright_fg : sc.fg,
+                             TextAlign::Right);
+            continue;
+        }
+        const auto& g = lib.games[static_cast<size_t>(pick.game)];
+        const Color ink = g.kids || focused ? sc.bright_fg : sc.fg;
+        renderer_.draw_rect_outline(left + 8.0f, cy - kBox * 0.5f, kBox, kBox, 3.0f, ink);
+        if (g.kids) renderer_.draw_rect(left + 14.0f, cy - kBox * 0.5f + 6.0f, kBox - 12.0f, kBox - 12.0f, sc.accent);
+        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25, g.title, left + 52.0f, cy, ink,
+                         TextAlign::Left, right - left - 52.0f);
+    }
+}
+
+void RomakaseUi::render_pin_overlay() {
+    const Scheme& sc = scheme();
+    const bool create = pin_purpose_ == PinPurpose::Create;
+    constexpr float kW = 520.0f, kH = 560.0f, kPad = 32.0f, kGap = 10.0f, kKeyH = 76.0f;
+    const float bx = (renderer_.vw() - kW) * 0.5f, by = (kFooterY - kH) * 0.5f;
+    renderer_.draw_rect(bx, by, kW, kH, sc.bg);
+    renderer_.draw_rect_outline(bx, by, kW, kH, 2.0f, sc.accent);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, create ? "Choose a PIN" : "PIN of the parent",
+                     bx + kW * 0.5f, by + 42.0f, sc.bright_fg, TextAlign::Center, kW - 2 * kPad);
+
+    // A new PIN stays visible, because nobody can check stars.
+    const Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.25f);
+    const float key_w = (kW - 2 * kPad - 2 * kGap) / 3.0f;
+    const float cell = (kW - 2 * kPad - 3 * kGap) / kPinDigits;
+    for (size_t i = 0; i < kPinDigits; ++i) {
+        const float x = bx + kPad + static_cast<float>(i) * (cell + kGap), y = by + 80.0f;
+        renderer_.draw_rect(x, y, cell, 72.0f, well);
+        renderer_.draw_rect_outline(x, y, cell, 72.0f, i == pin_.size() ? 3.0f : 2.0f, i == pin_.size() ? sc.accent : sc.muted);
+        if (i >= pin_.size()) continue;
+        if (create) {
+            fonts_.draw_text(renderer_, FontWeight::Bold, 40, std::string(1, pin_[i]), x + cell * 0.5f, y + 36.0f,
+                             sc.bright_fg, TextAlign::Center);
+        } else {
+            renderer_.draw_rect(x + cell * 0.5f - 10.0f, y + 26.0f, 20.0f, 20.0f, sc.bright_fg);
+        }
+    }
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            const bool on = r == pin_row_ && c == pin_col_;
+            const bool ready = r < 3 || c < 2 || pin_.size() == kPinDigits;
+            const float x = bx + kPad + c * (key_w + kGap), y = by + 176.0f + r * (kKeyH + kGap);
+            renderer_.draw_rect(x, y, key_w, kKeyH, on ? sc.accent : sc.selection);
+            fonts_.draw_text(renderer_, FontWeight::Bold, r == 3 && c != 1 ? 24.0f : 30.0f, kPinKeys[r][c], x + key_w * 0.5f,
+                             y + kKeyH * 0.5f, on ? sc.bg : ready ? sc.bright_fg : sc.dark_fg, TextAlign::Center);
+        }
+    }
+}
+
+void RomakaseUi::render_welcome() {
+    const Scheme& sc = scheme();
+    const float vw = renderer_.vw(), margin = screen_margin(vw), room = vw - 2 * margin;
+    const bool wide = vw >= kWideMin;
+    const float art_h = wide ? 500.0f : 400.0f;
+    const int step = static_cast<int>(welcome_step_);
+    draw_cover(renderer_, textures_.get_async(scene_path("sushi-bar"), true, true), 0, 0, vw, art_h, 0.46f, {1, 1, 1, 1});
+
+    // The tiles of the boot splash fill up with each step.
+    const float unit = renderer_.tile_unit(6);
+    const int tiles = static_cast<int>(std::ceil(vw / (6 * unit))) + 1;
+    renderer_.draw_tiles(-2 * unit, art_h + 5 * unit, tiles, unit, tiles * (step + 1.0f) / kWelcomeSteps, 2.0f * tiles, sc);
+
+    const Color ink = sc.bright_fg.with_alpha(meta_alpha_), soft = sc.fg.with_alpha(meta_alpha_);
+    const std::string page = std::to_string(step + 1) + " / " + std::to_string(kWelcomeSteps);
+    const float page_w = fonts_.measure_width(FontWeight::Display, 44, page);
+    static constexpr const char* kTitles[kWelcomeSteps] = {"Welcome", "Pick your colours", "Add your games", "Who plays here?"};
+    const float title_y = art_h + 116.0f, title_room = room - page_w - 40.0f;
+    fonts_.draw_text(renderer_, FontWeight::Display, fonts_.fit_display(135, 54, kTitles[step], title_room), kTitles[step],
+                     margin, title_y, ink, TextAlign::Left, title_room);
+    fonts_.draw_text(renderer_, FontWeight::Display, 44, page, vw - margin, title_y, sc.fg, TextAlign::Right);
+
+    const float body = fonts_.actual_size(FontWeight::Display, 44), line_h = body * 1.1f;
+    float y = title_y + 100.0f;
+    const auto write = [&](const std::string& text, int max_lines) {
+        for (const auto& line : fonts_.wrap(FontWeight::Display, 44, text, room, max_lines)) {
+            fonts_.draw_text(renderer_, FontWeight::Display, 44, line, margin, y, soft);
+            y += line_h;
+        }
+    };
+
+    if (welcome_step_ == WelcomeStep::Buttons) {
+        const bool pad = controller_count_ > 0;
+        const float row = body * 1.5f + 28.0f;
+        y += 16.0f;
+        draw_hints({{pad ? "A" : "ENTER", "Open and play"}, {pad ? "B" : "BACKSPACE", "Go back"}}, margin, y, 44, room);
+        draw_hints({{pad ? "START" : "ESC", "Settings"}, {pad ? "SELECT + START" : "RIGHT SHIFT + ENTER", "Leave a game"}},
+                   margin, y + row, 44, room);
+    } else if (welcome_step_ == WelcomeStep::Colours) {
+        const auto& schemes = all_schemes();
+        const float pitch = room / schemes.size(), cy = y + 60.0f;
+        for (size_t i = 0; i < schemes.size(); ++i) {
+            const bool on = static_cast<int>(i) == scheme_idx_;
+            const float h = on ? 150.0f : 110.0f, w = pitch - 40.0f;
+            const float cx = margin + (static_cast<float>(i) + 0.5f) * pitch;
+            if (on) draw_card_ring(renderer_, cx, cy, w, h, 0.8f, sc);
+            renderer_.draw_parallelogram(0, 0, 0, cx, cy, w, h, 0, 0, 1, 1, 1, 8.0f, schemes[i].accent, schemes[i].bg);
+        }
+        y = cy + 146.0f;
+        const float name_w = fonts_.measure_width(FontWeight::Display, 66, sc.label);
+        draw_icon(renderer_, kArrowLeft, margin, y, 40, sc.accent);
+        fonts_.draw_text(renderer_, FontWeight::Display, 66, sc.label, margin + 64.0f, y, ink);
+        draw_icon(renderer_, kArrow, margin + 64.0f + name_w + 24.0f, y, 40, sc.accent);
+    } else if (welcome_step_ == WelcomeStep::Games) {
+        if (webdrop_qr_.size > 0 && !lan_ip_.empty()) {
+            const float box = art_h - 40.0f;
+            render_qr_box(vw - margin - box * 0.5f, art_h * 0.5f, box);
+            write("Scan the code with a phone, or open " + webdrop_url() + " and type " + webdrop_code_ + ".", 3);
+        } else {
+            write("Connect to Wi-Fi, then copy games from a phone or a computer.", 3);
+        }
+        write("To do this later, open Settings.", 2);
+    } else {
+        const float row = std::max(84.0f, fonts_.actual_size(FontWeight::Display, 66) * 1.2f);
+        const char* names[] = {"Everyone", "Kids"};
+        for (int i = 0; i < 2; ++i) {
+            const bool on = welcome_kids_ == (i == 1);
+            fonts_.draw_text(renderer_, FontWeight::Display, on ? 66 : 54, names[i], margin + 62.0f, y + i * row, on ? ink : soft);
+            if (on) draw_icon(renderer_, kArrow, margin, y + i * row, 40, sc.accent);
+        }
+        y += 2 * row;
+        write(welcome_kids_ ? "Only the games that you pick. A PIN protects the settings." : "All games and all settings.", 2);
+    }
 }
 
 void RomakaseUi::render_update_page(float panel_x, float panel_w) {
@@ -2802,6 +3402,10 @@ void RomakaseUi::render_menu_overlay() {
         render_wifi_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Access || menu_page_ == MenuPage::Osk) {
         render_access_page(panel_x, panel_w);
+    } else if (menu_page_ == MenuPage::Kids || (menu_page_ == MenuPage::Pin && pin_purpose_ == PinPurpose::Create)) {
+        render_kids_page(panel_x, panel_w);
+    } else if (menu_page_ == MenuPage::KidsGames) {
+        render_kids_games_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Update) {
         render_update_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Bluetooth) {
@@ -2857,7 +3461,7 @@ void RomakaseUi::render_menu_overlay() {
         }
     }
 
-    if (menu_page_ == MenuPage::Osk || menu_page_ == MenuPage::WebDropQr)
+    if (menu_page_ == MenuPage::Osk || menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::Pin)
         renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.78f));
 }
 

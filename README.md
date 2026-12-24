@@ -17,7 +17,7 @@ an x86_64 computer with UEFI firmware. The
 other listed handhelds. Both builds use Arch Linux packages and boot
 straight into `romakase-ui`, a native C++20 SDL2 and OpenGL game browser
 paired with `romakase-play`, the built-in libretro game runner.
-There is no desktop and no setup wizard.
+There is no desktop. A short introduction runs at the first start.
 
 The system is immutable. This means the operating system files are read-only
 and the same on every boot. Your games, saves and settings live on a separate
@@ -46,6 +46,7 @@ Both images are captures from `romakase-ui`.
 - [Quick start](#quick-start)
 - [Supported systems](#supported-systems)
 - [Controls](#controls)
+- [Kids mode](#kids-mode)
 - [Look and feel](#look-and-feel)
 - [Settings](#settings)
 - [How it works](#how-it-works)
@@ -105,6 +106,11 @@ files, decompress the image first with `zstd -d`.
 On the first boot, RomakaseOS grows its data partition to fill the drive. It
 also creates one ROM folder for each supported system. Then `romakase-ui`
 starts.
+
+A short introduction shows the buttons, the colour schemes, the upload of games
+and [kids mode](#kids-mode). Press `START` to skip it. It runs one time. To see
+it again, remove the line `ui.welcome=done` from
+[`romakase.conf`](#settings) and restart.
 
 #### Install on the internal drive
 
@@ -194,7 +200,7 @@ romakase-access set
 
 If you forget the password, put an empty file with the name `reset-password` on
 the `ROMAKASE` partition. Any computer can write to this partition. The next
-start removes the password and the file.
+start removes the password, the PIN of [kids mode](#kids-mode) and the file.
 
 #### Log in to Web Drop
 
@@ -409,6 +415,34 @@ To change a hotkey, set `hotkeys.<action>=<button>` in
 `l3`, `r3`, `dpad_up`, `dpad_down`, `dpad_left` and `dpad_right`. Use `none`
 to turn a hotkey off.
 
+## Kids mode
+
+In kids mode, the launcher shows and starts only the games that you pick. A PIN
+of 4 digits protects the choice.
+
+1. Press `START` and select `Kids mode`.
+2. Select `Kids mode` again to turn it on.
+3. Pick the games with A. A press on the name of a system picks all its games.
+4. Press `START` and choose a PIN.
+
+Continue Playing and the search hide all other games too. The settings keep only
+the colour scheme, the music, the volume, `Kids mode`, `Restart` and `Power off`.
+Kids mode stays on after a restart.
+
+To change the games or to turn kids mode off, open `Kids mode` and type the PIN.
+After 5 wrong PINs, the launcher waits 30 seconds.
+
+Maki Stack, Neon Drift and Omarchy Dash are picked from the start. For your own
+games, the launcher also reads `<kidgame>true</kidgame>` from
+`roms/<system>/gamelist.xml`. Your choice in the launcher replaces that value.
+
+If you forget the PIN, put an empty file with the name `reset-password` on the
+`ROMAKASE` partition and restart. This also removes the
+[password](#login-and-security).
+
+SSH, Web Drop and the files on the drive do not use the PIN. A person with the
+password, or with the drive in another computer, can change all settings.
+
 ## Look and feel
 
 RomakaseOS ships its own native frontend and player inside a single C++20 binary
@@ -527,6 +561,8 @@ These system keys apply at the next boot:
 |---|---|---|
 | `ui.scheme` | `tokyo-night` | active colour scheme |
 | `ui.music` | `on` | menu background music |
+| `ui.welcome` | not set | `done` after the introduction |
+| `kids.enabled` | `0` | [kids mode](#kids-mode), set it in the launcher |
 | `system.hostname` | `romakase` | network name |
 | `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
 | `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
@@ -577,7 +613,7 @@ states/<system>/      save states
 screenshots/          screenshots
 media/                optional scraped artwork (<system>/covers, screenshots, ...)
 system/romakase.conf  your settings
-system/state.json     play history and favorites
+system/state.json     play history, favorites and the games for kids
 system/core-options/  per-core libretro options saved from the Game Menu
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
@@ -903,6 +939,7 @@ image. A fork needs its own key pair:
    ```
 
 `scripts/test-update.sh` tests the updater in a container.
+`scripts/test-kids.sh` tests kids mode and the introduction without a screen.
 
 ## Test in QEMU
 

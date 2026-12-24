@@ -46,6 +46,7 @@ struct XmlGameMeta {
     std::int64_t last_played = 0;
     int play_count = 0;
     bool favorite = false;
+    bool kids = false;
 };
 
 static std::int64_t parse_es_datetime(const std::string& s) {
@@ -111,6 +112,8 @@ static void parse_gamelist_xml(const std::string& xml_path, std::unordered_map<s
         }
         std::string fav = to_lower(extract_tag(block, "favorite"));
         meta.favorite = (fav == "true" || fav == "1");
+        const std::string kids = to_lower(extract_tag(block, "kidgame")); // the tag of ES-DE
+        meta.kids = kids == "true" || kids == "1";
         out[fname] = std::move(meta);
     }
 }
@@ -158,7 +161,7 @@ static std::unordered_map<std::string, std::string> build_cover_index(
     return out;
 }
 
-std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& state) {
+std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& state, bool kids_only) {
     std::vector<SystemLibrary> result;
     std::error_code ec;
 
@@ -214,6 +217,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
                 g.last_played = xit->second.last_played;
                 g.play_count = xit->second.play_count;
                 g.favorite = xit->second.favorite;
+                g.kids = xit->second.kids;
             }
 
             GameState st = state.get_game(def.id, g.filename);
@@ -222,6 +226,8 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             if (state.games.find(UserState::game_key(def.id, g.filename)) != state.games.end()) {
                 g.favorite = st.favorite;
             }
+            g.kids = st.kids.value_or(g.kids);
+            if (kids_only && !g.kids) continue;
 
             if (auto cit = cover_index.find(stem); cit != cover_index.end()) {
                 g.cover_path = cit->second;

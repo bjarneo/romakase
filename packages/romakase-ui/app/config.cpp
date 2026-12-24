@@ -418,6 +418,9 @@ bool UserState::load(const std::string& path) {
                                 if (cur.parse_int64(n)) st.play_count = static_cast<int>(n);
                             } else if (f == "favorite") {
                                 cur.parse_bool(st.favorite);
+                            } else if (f == "kids") {
+                                bool kids = false;
+                                if (cur.parse_bool(kids)) st.kids = kids;
                             } else {
                                 cur.skip_value();
                             }
@@ -455,7 +458,9 @@ bool UserState::save(const std::string& path) const {
             first = false;
             out << "    \"" << json_escape(k) << "\": {\"last_played\": " << st.last_played
                 << ", \"play_count\": " << st.play_count
-                << ", \"favorite\": " << (st.favorite ? "true" : "false") << "}";
+                << ", \"favorite\": " << (st.favorite ? "true" : "false");
+            if (st.kids) out << ", \"kids\": " << (*st.kids ? "true" : "false");
+            out << "}";
         }
         out << "\n  }\n}\n";
         if (!out.good()) return false;

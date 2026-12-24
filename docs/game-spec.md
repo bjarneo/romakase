@@ -6,7 +6,7 @@ RomakaseOS launches each original game with LÖVE 11.5. A `.love` file is a ZIP 
 
 1. Install LÖVE 11.5, Python 3 and PyYAML.
 2. Copy the template with `cp -r games/TEMPLATE games/my-game`.
-3. Set `name`, `desc`, `genre` and `players` in `games/my-game/meta.yml`.
+3. Set `name`, `desc`, `genre` and `players` in `games/my-game/meta.yml`. Add `kids: true` when the game is right for small children. [Kids mode](../README.md#kids-mode) then picks it first.
 4. Edit `games/my-game/main.lua`.
 5. Run `./scripts/play-game.sh games/my-game`.
 6. Add a gameplay capture at `games/my-game/screenshot.png`. Use a 960 by 544 PNG for the library.

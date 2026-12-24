@@ -142,9 +142,15 @@ as_launcher "the launcher can apply the settings" pass "" "sudo -n $BIN/romakase
 check "the setting turns SSH off" pass "stop --no-block sshd.service" cat /run/systemctl.log
 sed -i 's/^system.ssh.enabled=.*/system.ssh.enabled=1/' "$SYSTEM/romakase.conf"
 
+printf 'kids.enabled=1\nkids.pin=1000 salt key\n' >>"$SYSTEM/romakase.conf"
+boot >/dev/null
+check "a normal start keeps the PIN of kids mode" pass "kids.pin" grep '^kids' "$SYSTEM/romakase.conf"
 on_boot_partition touch "$BOOT/reset-password.txt"
 boot >/tmp/reset
-same "the reset file removes the password" /tmp/reset "romakase-access: removed the password"
+same "the reset file removes the password" /tmp/reset "romakase-access: removed the password and the PIN"
+check "the reset file ends kids mode" fail "" grep '^kids' "$SYSTEM/romakase.conf"
+check "the other settings stay" pass "ui.scheme=" grep '^ui.scheme' "$SYSTEM/romakase.conf"
+check "the launcher account owns the settings" pass "romakase" stat -c %U "$SYSTEM/romakase.conf"
 check "SSH is off again" pass "stop --no-block sshd.service" cat /run/systemctl.log
 check "no login after the reset" fail "Permission denied" with_password "$second" id
 check "the reset file is gone" fail "" test -e "$BOOT/reset-password.txt"

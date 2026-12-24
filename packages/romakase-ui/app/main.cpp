@@ -16,7 +16,9 @@
 #include <ctime>
 #include <filesystem>
 #include <future>
+#include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -31,6 +33,20 @@ void draw_splash(rk::GlRenderer& r, const rk::Scheme& sc, float seconds, float o
     r.draw_tiles(cx - 44 * unit, 647, 15, unit, std::fmod(seconds * 18, 20.f), 5, sc, opacity);
 }
 
+// The buttons of --press, by their name on the pad.
+rk::Action action_named(const std::string& name) {
+    static const std::pair<const char*, rk::Action> kNames[] = {
+        {"left", rk::Action::Left}, {"right", rk::Action::Right}, {"up", rk::Action::Up}, {"down", rk::Action::Down},
+        {"a", rk::Action::Accept}, {"b", rk::Action::Back}, {"x", rk::Action::ActionX}, {"y", rk::Action::ActionY},
+        {"l1", rk::Action::PagePrev}, {"r1", rk::Action::PageNext}, {"start", rk::Action::Menu}, {"select", rk::Action::Filter},
+    };
+    for (const auto& [key, action] : kNames) {
+        if (name == key) return action;
+    }
+    std::fprintf(stderr, "romakase-ui: unknown button '%s'\n", name.c_str());
+    std::exit(2);
+}
+
 void print_usage() {
     std::printf(
         "Usage: romakase-ui [options]\n"
@@ -43,7 +59,8 @@ void print_usage() {
         "  --state <path>       state.json path (default: /userdata/system/state.json)\n"
         "  --configgen <path>   romakase-configgen path (default: /usr/local/bin/romakase-configgen)\n"
         "  --scheme <id>        Initial colour scheme override\n"
-        "  --view <name>        Initial view: system | gamelist | menu | splash | loading (screenshot only)\n"
+        "  --view <name>        Initial view: system | gamelist | menu | kids | welcome | splash | loading (screenshot only)\n"
+        "  --press <list>       Buttons to press before the screenshot, for example a,down,start. =1234 types text\n"
         "  --at <seconds>       Time of the picture for --view loading (default: 0.9)\n"
         "  --windowed           Run in a 1280x720 window instead of fullscreen\n"
         "  --size <WxH>         Window size for --windowed or --screenshot\n"
@@ -80,6 +97,7 @@ int main(int argc, char** argv) {
     std::string scheme_override;
     std::string view_arg = "system";
     std::string screenshot_path;
+    std::string press;
     bool bgm_override = false;
     bool windowed = false;
     float loading_at = 0.9f; // seconds, for --view loading
@@ -106,6 +124,7 @@ int main(int argc, char** argv) {
         else if (a == "--configgen") paths.configgen_bin = next("--configgen");
         else if (a == "--scheme") scheme_override = next("--scheme");
         else if (a == "--view") view_arg = next("--view");
+        else if (a == "--press") press = next("--press");
         else if (a == "--at") loading_at = std::strtof(next("--at").c_str(), nullptr);
         else if (a == "--windowed") { windowed = true; req_w = 1280; req_h = 720; }
         else if (a == "--screenshot") screenshot_path = next("--screenshot");
@@ -230,6 +249,10 @@ int main(int argc, char** argv) {
         }
         if (view_arg == "menu") {
             ui.open_menu_for_screenshot();
+        } else if (view_arg == "kids") {
+            ui.open_kids_for_screenshot();
+        } else if (view_arg == "welcome" || screenshot_path.empty()) {
+            ui.open_welcome(view_arg != "welcome");
         }
 
         // Offscreen/hidden single-frame screenshot mode for verification.
@@ -240,6 +263,15 @@ int main(int argc, char** argv) {
                 ui.preload_visible_sync();
                 // Settle initial animations.
                 std::vector<rk::Action> none;
+                std::istringstream buttons(press);
+                for (std::string name; std::getline(buttons, name, ',');) {
+                    rk::LaunchRequest req;
+                    const bool text = name.starts_with('=');
+                    ui.update(1.4, 0.05, text ? none : std::vector{action_named(name)}, true, 1, &req, text ? name.substr(1) : "");
+                    if (!req.rom_path.empty()) std::printf("play %s/%s\n", req.system_id.c_str(), req.rom_filename.c_str());
+                }
+                ui.flush_state();
+                ui.preload_visible_sync();
                 for (int i = 0; i < 60; ++i) {
                     ui.update(1.4, 0.05, none, false, 1, nullptr);
                 }

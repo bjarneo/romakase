@@ -28,6 +28,7 @@ private:
     double last_event_time_ = 0.0;
 };
 
-std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& state);
+// With kids_only, the result has only the games for kids.
+std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& state, bool kids_only = false);
 
 } // namespace rk

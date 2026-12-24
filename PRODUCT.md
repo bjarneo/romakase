@@ -12,7 +12,7 @@ One person on a couch with a gamepad, looking at a TV across the room, choosing 
 
 ## Product Purpose
 
-RomakaseOS is an immutable, console-style retro gaming OS built from Arch Linux: read-only SquashFS root, RAM overlay, persistent `/userdata` share, emulator configs generated at launch. It boots straight into the game browser. Success is: power on, pick a system, pick a game, play, with no setup screens and no desktop.
+RomakaseOS is an immutable, console-style retro gaming OS built from Arch Linux: read-only SquashFS root, RAM overlay, persistent `/userdata` share, emulator configs generated at launch. It boots straight into the game browser. Success is: power on, pick a system, pick a game, play, with no desktop. The first start shows an introduction of 4 screens, and one button skips it.
 
 ## Positioning
 

@@ -73,6 +73,7 @@ struct GameEntry {
     std::int64_t last_played = 0;
     int play_count = 0;
     bool favorite = false;
+    bool kids = false; // kids mode shows this game
 };
 
 struct SystemLibrary {
