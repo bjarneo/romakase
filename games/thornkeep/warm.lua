@@ -22,6 +22,9 @@ W.parts={
   {at={152,360},hour=12,weapon='scimitar',seconds=10,hardy=.4,mount='horse',foes={{'boar',3},{'panther',3},{'troll',2},{'deer',3},{'slime',4},{'ember_slime',2}}},
   {at={238,212},hour=23,weapon='warhammer',seconds=10,hardy=.8,foes={{'orc',10},{'skeleton',10},{'bandit',6},{'skeleton_archer',6}}},
   {at={238,212},hour=23,weapon='halberd',seconds=10,hardy=.5,foes={{'gloamling',4},{'gloam_seer',1},{'spiderling',4},{'orc_rider',2},{'cinder_hound',2},{'pirate_gunner',2},{'daemon',1}}},
+  -- The large bodies: dragons with their fire, a long body, and giants. A lord is not here, because it can start an event.
+  {at={238,212},hour=19,weapon='longsword',seconds=10,hardy=1,foes={{'dragon',1},{'rime_wyrm',1},{'drake',1},{'frost_drake',1},{'squall_drake',1},{'bog_drake',1},{'orc_archer',2}}},
+  {at={238,212},hour=15,weapon='greataxe',seconds=10,hardy=1,foes={{'rime_giant',1},{'cyclops',1},{'ettin',1},{'daemon',2},{'oni_red',1},{'oni_blue',1}}},
 }
 local part,frame=1,0          -- The part that runs now, and its frames that are over.
 local before,hero,spells      -- The fields of G before the trial, its hero, and the spells that he casts in turn.

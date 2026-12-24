@@ -34,7 +34,7 @@ local Lamps=require 'lamps'
 local RIM=2                -- The light map has so many pixels more at each side, because it can serve one more frame while the view moves.
 local cloudImage,cloudQuad,mistImage,mistQuad
 R.w,R.h,R.density=320,240,1
-R.stats={quads=0,tiles=0,parts=0}      -- parts counts the draw calls that LÖVE does not see.
+R.stats={quads=0,tiles=0}
 
 function R.load()
   g.setDefaultFilter('nearest','nearest')
@@ -117,8 +117,11 @@ function R.load()
     made:send('figures',page)
     return made
   end
-  shader=scene('','','','')
-  ashen=scene('','','q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);','p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15)));')
+  -- The pictures of a blow, such as an arrow or a stone, have their light and their alpha in the picture.
+  local signs='#ifdef PIXEL\nextern Image signs;\n#endif'
+  local blow='else if (VaryingTexCoord.x<34.0) { p=Texel(signs,VaryingTexCoord.xy-vec2(2.0,0.0))*c; GREY return vec4(p.rgb*p.a,p.a); }'
+  shader=scene(signs,blow,'','')
+  ashen=scene(signs,blow,'q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);','p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15)));')
   -- This shader also draws the shapes of a blow.
   local new=g.getSupported().glsl3
   local grey='if (grey>0.0) p.rgb=vec3(dot(p.rgb,vec3(0.3,0.55,0.15)));'
@@ -126,6 +129,7 @@ function R.load()
       else if (VaryingTexCoord.x<64.0) { p=VaryingTexCoord.x<34.0 ? Texel(signs,VaryingTexCoord.xy-vec2(2.0,0.0))*c : heat(c); ]]..grey..[[ return vec4(p.rgb*p.a,p.a); }]],
       'if (grey>0.0) q=dot(q,vec3(0.3,0.55,0.15))*vec3(0.92,0.98,1.1);',grey,new and '#pragma language glsl3\n')
   Art.send(R.marked,Marks.kinds)
+  shader:send('signs',Art.load()) ashen:send('signs',Art.load())
   Map.load(new)
   local id=love.image.newImageData(64,64)
   id:mapPixel(function(x,y) local d=math.sqrt((x-31.5)^2+(y-31.5)^2)/32 local v=max(0,1-d) v=v*v*(3-2*v) return v,v,v,1 end)
@@ -165,9 +169,8 @@ function R.resize(w,h)
   lightQuad=g.newQuad(x,y,lightW,lightH,W,H)
 end
 
--- The numbers of the quads that need the shader of the marks. Their texture coordinates start at 2. The field MAXQ holds the count.
-local hots=ffi.new('int32_t[?]',MAXQ+1)
-local function hot() local c=hots[MAXQ] hots[c],hots[MAXQ]=n,c+1 end
+-- True when the picture has a flame of a blow. Its texture coordinates start at 34, and only the shader of the marks knows its colours.
+local heat=false
 -- Write the corner k of the quad q.
 local function put(q,k,x,y,u,v,r,gg,b,a)
   local i=q*20+k*5
@@ -178,7 +181,7 @@ end
 -- One quad with free corners. Each corner has a place and a texture coordinate. a is the alpha of the first two corners and a2 of the last two. a1 and a3 change the second and the fourth corner.
 function R.corners(x0,y0,u0,v0,x1,y1,u1,v1,x2,y2,u2,v2,x3,y3,u3,v3,r,gg,b,a,a2,a1,a3)
   if n>=MAXQ then return end
-  if u0>=2 then hot() end
+  if u0>=34 then heat=true end
   put(n,0,x0,y0,u0,v0,r,gg,b,a)
   put(n,1,x1,y1,u1,v1,r,gg,b,a1 or a)
   put(n,2,x2,y2,u2,v2,r,gg,b,a2 or a)
@@ -198,7 +201,7 @@ local function sprite(id,x,y,r,gg,b,a,flip,k)
   x,y=x-ox,y-oy
   if taker then return taker(x,y,w,h,u0,s.v0,u1,s.v1,r,gg,b,a) end
   local i,j,v0,v1=n*20,n*80,s.v0,s.v1
-  if u0>=2 then hot() end
+  if u0>=34 then heat=true end
   n=n+1
   dots[i],dots[i+1],dots[i+2],dots[i+3]=x,y,u0,v0
   dots[i+5],dots[i+6],dots[i+7],dots[i+8]=x+w,y,u1,v0
@@ -216,7 +219,7 @@ function R.patch(id,q,r,gg,b,a)
   if n>=MAXQ then return end
   local s=S[id]
   local du,dv=(s.u1-s.u0)/s.w,(s.v1-s.v0)/s.h
-  if s.u0>=2 then hot() end
+  if s.u0>=34 then heat=true end
   for k=0,3 do local c=k*4 put(n,k,q[c],q[c+1],s.u0+q[c+2]*du,s.v0+q[c+3]*dv,r,gg,b,a) end
   n=n+1
 end
@@ -901,22 +904,37 @@ local function lampOffset(i)
   if i%W<W-3 and i<(H-3)*W and World.thing[i+3*W+3]==arch then return -29 end
   return 6
 end
+-- The persons that a tree must not hide: the hero, his pets, his foes and his target. R.lag writes them in each frame, in the order of the
+-- scene. So a tree reads a few numbers and not each entry of the scene.
+local coversFigure do
+local FOLK=1024
+local folk,folkAt,folkCount=ffi.new('struct { float x,y,half,depth; } [?]',FOLK),ffi.new('int32_t[?]',FOLK),0
+function R.note(e,j,hero)
+  if j==1 then folkCount=0 end
+  local kind=(e==hero or e.pet or e.side=='foe' or e.side=='hunter') and 1 or e.ring and (e.npc and e.npc.role=='goods' and -1 or 1)
+  if not kind or folkCount>=FOLK then return end
+  local q=folk[folkCount]
+  q.x,q.y,q.depth=(e.x-e.y)*16,(e.x+e.y)*8-(e.z or 0)-(e.lift or 0)-12,e.depth
+  -- A large body also shows at the side of a trunk.
+  q.half=3+(e.broad or 0)*16
+  -- A stall does not become thin for the person who sells there. Such a person has a negative number.
+  folkAt[folkCount]=j*kind
+  folkCount=folkCount+1
+end
 -- Check only figures already drawn and close enough to be under the canopy.
-local function coversFigure(scene,cursor,sx,sy,s,ox,oy,flip,shop)
-  local edge=sx-(flip and s.w-s.ox or s.ox)
-  for j=cursor-1,1,-1 do
-    local e=scene.list[j]
-    if e.depth<(sy-oy)/8-13 then break end
-    local seller=shop and e.npc and e.npc.role=='goods'
-    if e==scene.hero or e.pet or e.ring and not seller or e.side=='foe' or e.side=='hunter' then
-      local x=(e.x-e.y)*16+ox
-      local y=(e.x+e.y)*8+oy-(e.z or 0)-(e.lift or 0)-12
-      -- A large body also shows at the side of a trunk.
-      local half=3+(e.broad or 0)*16
-      if x>edge-half and x<edge+s.w+half and y>sy-s.oy-6 and y<sy+3 then return true end
+function coversFigure(cursor,sx,sy,s,ox,oy,flip,shop)
+  local edge=sx-(flip and s.w-s.ox or s.ox)-ox
+  local top,low,far=sy-s.oy-6-oy,sy+3-oy,(sy-oy)/8-13
+  for k=folkCount-1,0,-1 do
+    local at=folkAt[k]
+    if math.abs(at)<cursor then
+      local q=folk[k]
+      if q.depth<far then break end
+      if (at>0 or not shop) and q.x>edge-q.half and q.x<edge+s.w+q.half and q.y>top and q.y<low then return true end
     end
   end
   return false
+end
 end
 -- Dark water. R.dark={x=,y=,r=,k=,t=} makes the sea around a place darker: r is the radius in tiles, k goes from 0 to 1, and t is the time. The edge moves a little.
 local function dim(q,light,x,y)
@@ -1257,7 +1275,7 @@ function stand(scene,cursor,o,d)
           local size,veil=baseShadow[th],tree and paint and Marks.veil(x,y,S[id].oy) or 255
           if size>0 and veil>60 then sprite(shadows[size],sx,sy,16,10,23,145*veil/255) end
           local a=veil
-          if (tree or th==stall) and scene.hero and coversFigure(scene,cursor,sx,sy,S[id],ox,oy,flip,th==stall) then a=min(64,veil) end
+          if (tree or th==stall) and scene.hero and coversFigure(cursor,sx,sy,S[id],ox,oy,flip,th==stall) then a=min(64,veil) end
           local value=tree and 221+seed%35 or 242
           if th==arch then
             sx,sy=sx+10,sy-12
@@ -1296,101 +1314,21 @@ function stand(scene,cursor,o,d)
     end
   end
 end
--- Send the quads to the graphics chip. The driver of a handheld must know which corners a draw uses. LÖVE does not tell it, so the driver
--- reads the list of corners again for each part that it did not draw before. This takes 3 ms for a scene with many marks.
--- glDrawRangeElements tells the driver the corners. For each shader, LÖVE draws one empty quad first, so that OpenGL has the shader,
--- the pictures and the mesh. After that, a change of the shader is one call.
-local pass do
-local BLOCK,STEP=16,128                    -- The quads of a block, and the step for the length of a scene without marks.
-local TRIANGLES,SHORT,PROGRAM=4,0x1403,0x8B8D
-local GAP=16
-local sought,ranged,use,ask,place,unit
-local number=ffi.new 'int[1]'
-local held,bound                           -- The shader that LÖVE has, and the program that OpenGL has.
-local programs,units={},{}                 -- The program of each shader, and a number for the texture units of its pictures.
-local function seek()
-  sought=true
-  if jit.os=='Windows' then return end
-  pcall(ffi.cdef,'void *SDL_GL_GetProcAddress(const char*);')
-  local function find(name,kind)
-    local ok,f=pcall(function() return ffi.C.SDL_GL_GetProcAddress(name) end)
-    return ok and f~=nil and ffi.cast(kind,f) or nil
-  end
-  use,ask=find('glUseProgram','void (*)(unsigned int)'),find('glGetIntegerv','void (*)(unsigned int,int*)')
-  place,unit=find('glGetUniformLocation','int (*)(unsigned int,const char*)'),find('glGetUniformiv','void (*)(unsigned int,int,int*)')
-  ranged=use and ask and place and unit and find('glDrawRangeElements','void (*)(unsigned int,unsigned int,unsigned int,int,unsigned int,const void*)')
-end
--- Draw the quads from the number from to the number to with a shader.
-local function part(mesh,look,from,to)
-  if from>=to then return end
-  if ranged then
-    local id=programs[look]
-    -- LÖVE gives the texture units to a shader in the order of the driver. When two shaders do not agree, LÖVE changes the pictures.
-    if not id or bound~=id and units[look]~=units.last then
-      g.setShader(look)
-      mesh:setDrawRange(MAXQ*6-5,6)
-      g.draw(mesh)
-      ask(PROGRAM,number)
-      id=number[0]
-      programs[look],held,bound=id,id,id
-      if not units[look] then
-        local sum=0
-        for _,name in ipairs{'figures','chart'} do number[0]=-1 local at=place(id,name) if at>=0 then unit(id,at,number) end sum=sum*32+number[0] end
-        units[look]=sum
-      end
-      units.last=units[look]
-    elseif bound~=id then use(id) bound=id end
-    ranged(TRIANGLES,from*4,to*4-1,(to-from)*6,SHORT,ffi.cast('const void*',from*12))
-    R.stats.parts=R.stats.parts+1
-    return
-  end
-  g.setShader(look)
-  while from<to do
-    -- Without this call, each part has one of few places and sizes: 16, 64, 256 or 1024 quads.
-    local size=BLOCK
-    while size<1024 and from%(size*4)==0 and from+size*4<=to do size=size*4 end
-    mesh:setDrawRange(from*6+1,size*6)
-    g.draw(mesh)
-    from=from+size
-  end
-end
-function pass(marks,grey)
-  if not sought then seek() end
+-- Send the quads to the graphics chip in one draw. look is the shader. The length changes in steps, because the driver of a handheld reads the
+-- list of corners again for each new length.
+local STEP=128
+local function pass(look,grey)
   local mesh=meshes[turn]
   turn=turn%#meshes+1
-  R.stats.parts=0
-  local full=n
-  if not ranged then
-    full=min(MAXQ,ceil(n/STEP)*STEP)
-    ffi.fill(dots+n*20,(full-n)*80)
-  end
+  local full=min(MAXQ,ceil(n/STEP)*STEP)
+  ffi.fill(dots+n*20,(full-n)*80)
   mesh:setVertices(data,1,full*4)
+  mesh:setDrawRange(1,full*6)
+  if look==R.marked then look:send('grey',grey) elseif grey>0 then look=ashen end
   g.setColor(1,1,1) g.setBlendMode('alpha','premultiplied')
-  local plain=grey>0 and ashen or shader
-  -- A new window gives each shader a new program, so ask for it in each frame.
-  programs[plain],programs[R.marked]=nil,nil
-  if marks then
-    R.marked:send('grey',grey)
-    -- With no shape in the view, one plain quad goes through the shader, so that its first use does not stop a fight.
-    if hots[MAXQ]==0 then hots[0],hots[MAXQ]=0,1 end
-    -- Only the quads with a mark or a shape of a blow use the large shader. A change of the shader costs more than GAP plain quads with it.
-    local from,i,count,stop=0,0,hots[MAXQ],ranged and n or min(full,ceil(n/BLOCK)*BLOCK)
-    while i<count do
-      local first=hots[i]
-      local last=first+1
-      i=i+1
-      while i<count and hots[i]-last<GAP do last=hots[i]+1 i=i+1 end
-      if not ranged then first,last=max(from,floor(first/BLOCK)*BLOCK),min(stop,ceil(last/BLOCK)*BLOCK) end
-      part(mesh,plain,from,first)
-      part(mesh,R.marked,first,last)
-      from=max(from,last)
-    end
-    part(mesh,plain,from,stop)
-  else part(mesh,plain,0,full) end
-  -- LÖVE does not see the direct calls, so give OpenGL the program that LÖVE knows.
-  if ranged and bound~=held then use(held) bound=held end
+  g.setShader(look)
+  g.draw(mesh)
   g.setShader() g.setBlendMode('alpha')
-end
 end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
 -- With dry set, only collect the quads. That lets the compiler meet a place before the player does.
@@ -1413,7 +1351,7 @@ function R.draw(scene,dry)
   under=scene.y>=LAND
   inside=scene.inside or 0
   local list,count=scene.list,scene.count
-  n,hots[MAXQ]=0,0
+  n,heat=0,false
   R.turn=R.turn+1
   local use
   paint,use=R.lay(scene)
@@ -1432,7 +1370,7 @@ function R.draw(scene,dry)
   -- Most tiles lie in the middle of the dark water or outside of it, so only the tiles at its edge need the exact light.
   dark=R.dark
   if dark then dx0,dy0,dk,din,dout=dark.x-.5,dark.y-.5,1-dark.k,max(0,dark.r*.52-.8)^2,(dark.r*1.1+.8)^2 end
-  local lag=R.lag(list,count)
+  local lag=R.lag(list,count,scene.hero)
   local cache=caches[dry and 2 or 1]
   renew(cache,s0-lag,s1,d0,d1)
   for s=s0,s1+lag do
@@ -1478,17 +1416,18 @@ function R.draw(scene,dry)
       local last=R.last
       last.on,last.x,last.y,last.lit=true,viewX,viewY,R.lit
     end
-    pass(use==R.marked or hots[MAXQ]>0,scene.grey or 0)
+    pass(heat and R.marked or use,scene.grey or 0)
   end
   R.stats.quads,R.stats.tiles=n,tiles
   R.ox,R.oy=viewX,viewY
 end
 -- Return the number of diagonals that the things wait for the ground. A picture that goes far below its place needs more than two.
 local held,till=2,0
-function R.lag(list,count)
+function R.lag(list,count,hero)
   local need=2
   for i=1,count do
     local e=list[i]
+    R.note(e,i,hero)
     local low=0
     -- A picture of a pack tells how far it goes below its place, in pixels.
     if e.low then low=e.low
@@ -1545,7 +1484,8 @@ local function band(e,ox,oy,r1,r2,thick,r,gg,b,a1,a2,first,last)
 end
 -- The soft shadow of a large body: three rings around its middle, which get weaker to the outside. Two rings share the points between them.
 local shade do
-local parts,tones=ffi.new('float[4]',0,.42,.76,1.08),ffi.new('float[4]',178,172,104,0)
+local OUTER=1.08
+local parts,tones=ffi.new('float[4]',0,.42,.76,OUTER),ffi.new('float[4]',178,172,104,0)
 local old,new=ffi.new('float[8]'),ffi.new('float[8]')
 function shade(e,ox,oy,r,a)
   if n+ARC*3>=MAXQ then return end
@@ -1553,19 +1493,13 @@ function shade(e,ox,oy,r,a)
   local u,v=(s.u0+s.u1)*.5,(s.v0+s.v1)*.5
   local x,y,z=e.x,e.y,e.z or 0
   local cx,cy=(x-y)*16+ox,(x+y)*8+oy
-  -- On level ground, no point needs its own height.
-  local far=r*1.08
-  local flat=true
-  for i=0,7 do
-    local c,q=arc[i*6]*far*22.63,arc[i*6+1]*far*11.31
-    if math.abs(World.z(x+c/32+q/16,y+q/16-c/32)-z)>.01 then flat=false break end
-  end
+  -- The outer ring takes the height of the land. The land from there to the middle is nearly even, so the other rings follow.
   for i=0,ARC,2 do
-    local c,q=arc[i*2],arc[i*2+1]
+    local c,q=arc[i*2]*r*22.63,arc[i*2+1]*r*11.31
+    local rise=max(-12,min(12,World.z(x+(c/32+q/16)*OUTER,y+(q/16-c/32)*OUTER)-z))/OUTER
     for j=0,3 do
-      local px,py,up=parts[j]*r*22.63*c,parts[j]*r*11.31*q,z
-      if j>0 and not flat then up=max(z-12,min(z+12,World.z(x+px/32+py/16,y+py/16-px/32))) end
-      new[j*2],new[j*2+1]=cx+px,cy+py-up
+      local k=parts[j]
+      new[j*2],new[j*2+1]=cx+k*c,cy+k*(q-rise)-z
     end
     if i>0 then for j=0,2 do
       local k,l=n*20,n*80

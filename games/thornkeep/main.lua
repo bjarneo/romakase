@@ -492,7 +492,11 @@ require('warm').view=function(dt)
   local air,chill,glows,zones,traces=Motion.air,Motion.chill,scene.glows,scene.zones,scene.traces
   scene.list,scene.glows=list,{}
   follow(dt)
+  -- A device with little time gets the new pictures in one frame of two, so the trial shows this way too.
+  local tight=Stage.tight
+  Stage.tight=true
   buildScene()
+  Stage.tight=tight
   R.draw(scene,true)
   Stage.back()
   Motion.air,Motion.chill,scene.glows,scene.zones,scene.traces=air,chill,glows,zones,traces
@@ -809,7 +813,10 @@ function love.run()
     local pause=w and (w.lively or w.name=='map' and .1 or .5) or mode=='title' and 1/30 or 0
     if love.graphics.isActive() and (wake>0 or rested>=pause-.004) then
       wake,rested=max(0,wake-1),0
-      g.origin() g.clear(0,0,0) love.draw()
+      g.origin()
+      -- A scene that goes directly to the display clears it.
+      if zoom~=density or U.top() then g.clear(0,0,0) end
+      love.draw()
       local ready=love.timer.getTime()
       g.present()
       local shown=love.timer.getTime()
