@@ -76,8 +76,8 @@ void RomakaseUi::handle_look_action(Action act, double now_sec) {
         text = remove_community_look(paths_, *look);
         if (text.empty()) {
             text = name + " is removed.";
-            if (colours) reload_schemes(active);
             if (colours && active == id) save_profile_setting("ui", "scheme", "");
+            if (colours) reload_schemes(active == id ? saved_scheme() : active);
         }
     }
     mark_community_looks(paths_, community_.list);

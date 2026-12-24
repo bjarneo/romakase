@@ -233,6 +233,12 @@ RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
 
 RomakaseUi::~RomakaseUi() = default;
 
+// A profile without own colours uses the ones of the first profile.
+std::string RomakaseUi::saved_scheme() const {
+    const std::string own = profile_setting("ui", "scheme");
+    return own.empty() ? conf_.get("ui", "", "scheme") : own;
+}
+
 const Scheme& RomakaseUi::scheme() const {
     // The community page shows itself in the colours that the player looks at.
     if (const auto* look = selected_community_look(); look && look->kind == CommunityLook::Kind::Scheme) return look->scheme;
@@ -297,8 +303,7 @@ void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
     profile_ = active_profile(conf_);
 
     std::string scheme_id = initial_scheme_override;
-    if (scheme_id.empty()) scheme_id = profile_setting("ui", "scheme");
-    if (scheme_id.empty()) scheme_id = conf_.get("ui", "", "scheme");
+    if (scheme_id.empty()) scheme_id = saved_scheme();
     scheme_idx_ = find_scheme_index(scheme_id);
 
     std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));

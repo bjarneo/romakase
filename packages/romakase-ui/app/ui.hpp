@@ -146,6 +146,7 @@ private:
     void change_community_section(int delta);
     void handle_look_action(Action act, double now_sec);
     void reload_schemes(const std::string& active);
+    std::string saved_scheme() const;
     void render_community_view();
     void render_community_confirm();
     void render_community_hints();
