@@ -289,6 +289,70 @@ local function kept(R,World,D,made,check)
     end
   end
   check('a change of the map shows at once',changed>=steps/6,changed)
+  -- A frame of the game keeps the calm ground in a mesh and sends only the other quads. Both together must be the quads of the whole picture.
+  local settle,sent,fills=R.settle,'',0
+  R.settle=function(n) sent,fills=ffi.string(data,n*80),fills+1 return settle(n) end
+  local bed,view=R.bed,views[1]
+  -- Count each quad that shows in the view. The colour is not a part of it, because its rounding can differ by a step of 1.
+  local function count(bytes,dx,dy,into,add)
+    local v=ffi.new('float[?]',#bytes/4) ffi.copy(v,bytes,#bytes)
+    local shown=0
+    for q=0,#bytes/80-1 do
+      local i=q*20
+      local x0,y0,x1,y1=1e9,1e9,-1e9,-1e9
+      for k=i,i+15,5 do local x,y=v[k]+dx,v[k+1]+dy x0,y0,x1,y1=math.min(x0,x),math.min(y0,y),math.max(x1,x),math.max(y1,y) end
+      if x1>0 and y1>0 and x0<view.w and y0<view.h then
+        local key=('%.1f %.1f %.1f %.1f %.5f %.5f'):format(x0,y0,v[i]+dx,v[i+1]+dy,v[i+2],v[i+3])
+        into[key]=(into[key] or 0)+add shown=shown+1
+      end
+    end
+    return shown
+  end
+  local moves,still=0,0
+  for _,p in ipairs(spots) do
+    local x,y=p[1]+.5,p[2]+.5
+    for i=1,40 do
+      x,y=x+math.cos(i*.21)*.37,y+math.sin(i*.13)*.41
+      local all=draw(x,y)
+      R.draw(scene,'still')
+      local rest=ffi.string(data,(R.stats.quads-bed.n)*80)
+      local ox,oy=R.gx-bed.x,R.gy-bed.y
+      local sum={}
+      count(all,0,0,sum,1) count(rest,0,0,sum,-1)
+      still=still+count(sent,ox,oy,sum,-1)
+      local wrong=0 for _,n in pairs(sum) do if n~=0 then wrong=wrong+1 end end
+      check('the still ground and the stream are the whole picture',wrong==0,('%d at %.1f,%.1f'):format(wrong,x,y))
+      moves=moves+1
+    end
+  end
+  R.settle=settle
+  check('most frames send no ground',fills<=moves/2,fills..' of '..moves)
+  check('the still ground is a large part of the picture',still/moves>150,still/moves)
+  -- No calm tile covers land that lies behind it, also not land that is far away.
+  local H,HU=D.H,D.HEIGHT
+  local low,good=ffi.new('float[?]',W*H),ffi.new('uint8_t[?]',W*H)
+  for y=0,H-1 do for x=0,W-1 do
+    local i=y*W+x
+    local behind=math.max(x>0 and y~=LAND and low[i-1] or -1e9,y>0 and y~=LAND and low[i-W] or -1e9)
+    local at=(x+y)*8-World.height[i]*HU
+    good[i]=at>=behind and 1 or 0
+    low[i]=math.max(at,behind)
+  end end
+  local covers,tiles=0,0
+  scene.time=3.3
+  for s=40,W+LAND-40,7 do
+    local d=(s%5-2)*30
+    draw((s+d)/2+.5,(s-d)/2+.5)
+    local calm=R.calm(s,d-24,d+24)
+    for k=0,48,2 do local e=k+(s+d)%2 local x,y=(s+d-24+e)/2,(s-d+24-e)/2
+      if x>=0 and y>=0 and x<W-1 and y<LAND-1 and calm[e]==1 then
+        tiles=tiles+1
+        local i=y*W+x
+        if good[i]+good[i+1]+good[i+W]+good[i+W+1]<4 then covers=covers+1 end
+      end
+    end
+  end
+  check('no calm tile covers the land behind it',covers==0 and tiles>500,covers..' of '..tiles)
 end
 
 return function(kit)

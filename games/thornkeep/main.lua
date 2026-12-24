@@ -80,7 +80,8 @@ local function temp()
 end
 local lamps,lampCount={},0
 local draw                 -- The functions that a pack needs to add pictures to the scene.
-local function lamp(x,y,z,l) lampCount=lampCount+1 local q=lamps[lampCount] or {} lamps[lampCount]=q q.x,q.y,q.z,q.l=x,y,z,l scene.lights[lampCount]=q end
+-- A frame that keeps the last light map needs no lamps. scene.hold tells it.
+local function lamp(x,y,z,l) if scene.hold then return end lampCount=lampCount+1 local q=lamps[lampCount] or {} lamps[lampCount]=q q.x,q.y,q.z,q.l=x,y,z,l scene.lights[lampCount]=q end
 local bolts={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={140,230,90,48},bolt_star={255,235,170,56}}
 local glow,lantern={255,214,160,72},{255,226,170,118}
 local deepglow={255,220,176,100}
@@ -104,6 +105,7 @@ local Marks,Models=require 'marks',require 'models'
 local function shine(q)
   local l,c=q.lit,q.look.lamp
   if not l then l={0,0,0,0,fire=q.kind=='fire' or q.kind=='storm'} q.lit=l end
+  if scene.hold then return end
   -- The blow is a short flash, and then a weak light stays for a moment.
   local k=q.age<0 and .7+.4*(1-max(0,q.t)/q.time) or max(0,1-q.age/.8)*(.85+max(0,1-q.age/.16))
   k=k*q.strength
@@ -132,9 +134,12 @@ local shapes
 local tone={} for _,k in ipairs(Marks.kinds) do tone[k.name]={k.n,0,0} end
 -- Bolts of magic are burning balls with a tail.
 local orbs={bolt_fire='fire',bolt_frost='frost',bolt_venom='venom',bolt_star='holy',bolt_gloam='shadow'}
+local balls,ballCount={},0
 local function orb(x,y,lift,kind,scale,alpha,frame)
-  local e=temp()
-  e.x,e.y,e.z,e.lift=x,y,World.z(x,y),lift
+  ballCount=ballCount+1
+  local e=balls[ballCount]
+  if not e then e=Entry.ball() balls[ballCount]=e end
+  e.x,e.y,e.z,e.lift,e.depth2,e.shadow=x,y,World.z(x,y),lift,nil,nil
   e.sprite,e.tint,e.scale,e.alpha=shapes.ball[frame%4+1],tone[kind],scale,alpha
   push(e)
   return e
@@ -144,6 +149,9 @@ function draw.orb(...) scene.sheet=true return orb(...) end
 -- A breath goes from the mouth over its cone. It starts before the blow, so that it comes to the end of the cone in time.
 -- t is the time since its start. A round mark has no cone. Its shot flies on its own way and needs no stream.
 local BREATH=Marks.BREATH
+-- The place of each ball in the cone: the stream is dense in the middle and thin at its sides.
+local aside,ahead={},{}
+for i=1,30 do local u=i*.618034%1*2-1 aside[i],ahead[i]=u*abs(u)^.4,.84+.16*(i*.37%1) end
 local function showBreath(q,t)
   local s,near=q.source,min(q.r*.5,q.breath[1])
   local a=s.figure
@@ -161,11 +169,9 @@ local function showBreath(q,t)
   for i=1,30 do
     local p=(t-i*.014)/.36
     if p>0 and p<1 then
-      -- The stream is dense in the middle and thin at its sides.
-      local u=i*.618034%1*2-1
-      local side=u*abs(u)^.4*wide*.86
+      local side=aside[i]*wide*.86
       local c,s=math.cos(side),sin(side)
-      local far,k=q.r*(.84+.16*(i*.37%1)),p^.85
+      local far,k=q.r*ahead[i],p^.85
       orb(x+(q.x+(q.dx*c-q.dy*s)*far-x)*k,y+(q.y+(q.dy*c+q.dx*s)*far-y)*k,high*(1-p)+9*p,q.kind,.42+p*size,floor(240*min(1,(1-p)*2.8)),floor(t*20)+i)
     end
   end
@@ -334,7 +340,7 @@ local function kindle(m,l)
 end
 local function buildScene()
   local h=G.hero
-  count,extras,lampCount=0,0,0
+  count,extras,ballCount,lampCount=0,0,0,0
   local ids=R.sprites
   detail,turns,figures=figures<=7 and 48 or figures<=14 and 32 or CROWD,Stage.tight and figures>56 and 2 or 1,0
   Stage.begin(true)
@@ -342,6 +348,8 @@ local function buildScene()
   scene.x,scene.y,scene.time=h.x,h.y,G.time
   local shake=G.shake*G.shake*3
   scene.camx,scene.camy=cam.x-cam.lagX+cam.aheadX+sin(G.time*43)*shake+Lean.x,cam.y-cam.lagY+cam.aheadY+sin(G.time*32)*shake+Lean.y
+  -- The map of the marks and of the light gets its pass in the frames without new pictures of the figures, so no frame has both.
+  scene.hold=mode=='play' and Stage.tight and not Stage.off and R.holds(scene)
   local here=World.at(h.x,h.y)
   -- A hero in the air is above the roofs, and no house opens below him.
   scene.inside=G.inside()
@@ -378,7 +386,7 @@ local function buildScene()
         push(m)
         if m.metal then lamp(m.x,m.y,m.z+4,m.metal.glow) end
         if m.bind then bound(m) end
-        local light=G.lampOf(m)
+        local light=not scene.hold and G.lampOf(m)
         if light then light=kindle(m,light) if light then lamp(m.x,m.y,m.z+((m.def.light or m.look.light) and 10 or 12)+(m.air or 0),light) end end
       end
     elseif (m.def.size or 2)>4 and (m.moving or 0)>0 then G.tread(m,true) end
@@ -458,7 +466,7 @@ local function buildScene()
     local blade=not h.shade and not h.boat and H.look(h).light
     if blade then lamp(h.x+h.fx*.7,h.y+h.fy*.7,h.z+6+up,blade) end
   end
-  for i=lampCount+1,#scene.lights do scene.lights[i]=nil end
+  if not scene.hold then for i=lampCount+1,#scene.lights do scene.lights[i]=nil end end
   scene.particles=G.particles
   scene.grey=h.shade and 1 or 0
   local w=G.weather
@@ -473,8 +481,7 @@ local function buildScene()
   scene.cloud,scene.mist,scene.sand=w.cloud*veil,max(w.mist,w.dew or 0)*veil,w.sand
 end
 local function render(direct)
-  -- The map of the marks and of the light gets its pass in the frames without new pictures of the figures, so no frame has both.
-  scene.hold=mode=='play' and Stage.tight and not Stage.off
+  if mode~='play' then scene.hold=false end
   R.lights(scene)
   if direct then g.setCanvas() else g.setCanvas(canvas) end
   g.clear(.05,.04,.08)

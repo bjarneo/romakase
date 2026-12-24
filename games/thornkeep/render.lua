@@ -74,7 +74,7 @@ function R.load()
   dots,tints,cells=ffi.cast('float*',verts),ffi.cast('uint8_t*',verts),ffi.cast('int32_t*',verts)
   -- LÖVE sends only the changed part of a static buffer, and the whole of a stream buffer.
   meshes={}
-  for k,count in ipairs{MAXQ,MAXQ,MAXQ,GLOWS} do
+  for k,count in ipairs{MAXQ,MAXQ,MAXQ,MAXQ,MAXQ,GLOWS} do
     local map=ffi.new('uint16_t[?]',count*6)
     for q=0,count-1 do local b,i=q*4,q*6 map[i],map[i+1],map[i+2],map[i+3],map[i+4],map[i+5]=b,b+1,b+2,b,b+2,b+3 end
     local mesh=g.newMesh(count*4,'triangles','static')
@@ -85,6 +85,7 @@ function R.load()
     meshes[k]=mesh
   end
   lightMesh=table.remove(meshes)
+  R.bed.n,R.bed.w,R.bed.meshes=0,0,{table.remove(meshes),table.remove(meshes)}
   -- OpenGL ES gives a function argument medium precision, which is too coarse for this atlas.
   -- The varying has high precision, so both shaders read it directly.
   R.plain=g.newShader('vec4 effect(vec4 c, Image t, vec2 uv, vec2 sc) { return Texel(t,VaryingTexCoord.xy)*c; }')
@@ -910,7 +911,7 @@ local coversFigure do
 local FOLK=1024
 local folk,folkAt,folkCount=ffi.new('struct { float x,y,half,depth; } [?]',FOLK),ffi.new('int32_t[?]',FOLK),0
 function R.note(e,j,hero)
-  if j==1 then folkCount=0 end
+  if not e then folkCount=0 return end
   local kind=(e==hero or e.pet or e.side=='foe' or e.side=='hunter') and 1 or e.ring and (e.npc and e.npc.role=='goods' and -1 or 1)
   if not kind or folkCount>=FOLK then return end
   local q=folk[folkCount]
@@ -1078,8 +1079,52 @@ local function habit(x,y)
   return 1
 end
 local MOST=96                     -- The most tiles of a strip.
+-- Find the calm tiles of a strip: tiles that never cover anything behind them. Then nobody sees when they are drawn, and all of them can be
+-- drawn first. BEHIND is the number of diagonals to look back. The tests compare it with a look over the whole realm.
+-- Each corner of the land has a height on the display. A corner is good when no land behind it is lower on the display. line holds the lowest
+-- place of all land in the triangle behind each corner. It takes the larger one of the two corners behind it, row by row.
+-- rough counts the diagonals since the last tile that moves, that is steep, or that belongs to a house. Such tiles paint outside of their diamond.
+do
+local BEHIND,CLEAR=8,3
+local SIDE=BEHIND+6
+local line,good,rough=ffi.new('float[?]',MOST*2+SIDE*2),ffi.new('uint8_t[?]',MOST*2+SIDE*2),ffi.new('uint8_t[?]',MOST*2+SIDE*2)
+local calm=ffi.new('uint8_t[?]',MOST*2)
+local function wild(x,y)
+  if habit(x,y)~=1 then return true end
+  local height,i=World.height,y*W+x
+  local a,b,c,d=height[i],height[i+1],height[i+W],height[i+W+1]
+  if (max(a,b,c,d)-min(a,b,c,d))*D.HEIGHT>10 then return true end
+  -- A floor with a step covers the lower ground behind it.
+  local lifts,floors=D.lift,World.floor
+  local lift=lifts[floors[i]]
+  return lift>0 and (lifts[floors[i-1]]~=lift or lifts[floors[i-W]]~=lift)
+end
+function R.calm(s,a,b)
+  local height,HU=World.height,D.HEIGHT
+  local from,size=a-SIDE,b-a+SIDE*2
+  for k=0,size do line[k],rough[k]=-1e9,CLEAR end
+  for t=s-BEHIND,s+2 do
+    local wide=s+4-t
+    for d=a-wide+(t+a-wide)%2,b+wide,2 do
+      local k=d-from
+      local x,y=(t+d)/2,(t-d)/2
+      local low,ok=max(line[k-1],line[k+1]),1
+      if x>=minX and y>=minY and x<=maxX+1 and y<=maxY+1 and x<W and y<H then
+        local at=t*8-height[y*W+x]*HU
+        if at<low then ok=0 else low=at end
+      end
+      line[k]=low
+      if t<s then if t>=s-CLEAR then rough[k]=wild(x,y) and 0 or min(CLEAR,rough[k-1]+1,rough[k+1]+1) end
+      elseif t==s then good[k]=ok==1 and min(rough[k-1],rough[k+1])>=CLEAR-1 and not wild(x,y) and 1 or 0
+      elseif t==s+1 then good[k]=ok
+      elseif d>=a and d<=b then calm[d-a]=good[k]==1 and good[k-1]==1 and good[k+1]==1 and ok==1 and 1 or 0 end
+    end
+  end
+  return calm
+end
+end
 local caches={{},{}}              -- One for the view and one for the visits of the title screen.
-local function strip(s) return {s=s,n=0,room=0,loose=0,tufts=0,items=0,from=0,to=-1,stamp=-1,era=-1,kind=ffi.new('uint8_t[?]',MOST*2),
+local function strip(s) return {s=s,n=0,flat=0,room=0,loose=0,tufts=0,items=0,from=0,to=-1,stamp=-1,era=-1,kind=ffi.new('uint8_t[?]',MOST*2),
   loosed=ffi.new('int32_t[?]',MOST),tuft=ffi.new('int32_t[?][6]',MOST),item=ffi.new('int32_t[?]',MOST),
   -- The quads of the things and walls that never move. A thing without quads here has none in this list, and stand draws it.
   wide=0,first=ffi.new('int32_t[?]',MOST+1),fixed=ffi.new('uint8_t[?]',MOST),house=ffi.new('int32_t[?]',MOST)} end
@@ -1110,30 +1155,37 @@ local function fill(q,s,a,b)
   ox,oy,vh,paint,dark,still=0,0,1e9,nil,nil,true
   q.s,q.from,q.to,q.minX,q.minY,q.stamp,q.era=s,a,b,minX,minY,World.stamps[max(0,min(W+D.H,s))],World.era
   local loose,tufts,items=0,0,0
+  local calm=R.calm(s,a,b)
   n=0
-  for d=a+(s+a)%2,b,2 do
-    local x,y=(s+d)/2,(s-d)/2
-    local k=habit(x,y)
-    q.kind[d-a]=k
-    if k==1 then
-      local from=n
-      soil(s,d)
-      local i=y*W+x
-      -- The grass on open ground of one kind.
-      local t=terrain[i]
-      if floors[i]==0 and (t==grass or t==forest) and terrain[i+1]==t and terrain[i+W]==t and terrain[i+W+1]==t and n==from+1 then
-        local seed=variation(x,y)
-        if seed<114 then
-          local v=q.tuft[tufts]
-          tufts=tufts+1
-          v[0],v[1],v[2],v[3],v[4],v[5]=d,seed,floor((shade[i]+shade[i+W+1])*.5),(height[i]+height[i+W+1])*HU,x,y
-        end
+  -- The calm tiles come first. Their quads are the first q.flat ones.
+  for pass=1,2 do
+    for d=a+(s+a)%2,b,2 do
+      local x,y=(s+d)/2,(s-d)/2
+      if (calm[d-a]==1)==(pass==1) then
+        local k=habit(x,y)
+        q.kind[d-a]=k
+        if k==1 then
+          local from=n
+          soil(s,d)
+          local i=y*W+x
+          -- The grass on open ground of one kind.
+          local t=terrain[i]
+          if floors[i]==0 and (t==grass or t==forest) and terrain[i+1]==t and terrain[i+W]==t and terrain[i+W+1]==t and n==from+1 then
+            local seed=variation(x,y)
+            if seed<114 then
+              local v=q.tuft[tufts]
+              tufts=tufts+1
+              v[0],v[1],v[2],v[3],v[4],v[5]=d,seed,floor((shade[i]+shade[i+W+1])*.5),(height[i]+height[i+W+1])*HU,x,y
+            end
+          end
+        elseif k==2 then q.loosed[loose]=d loose=loose+1 end
       end
-    elseif k==2 then q.loosed[loose]=d loose=loose+1 end
-    if x>=minX and y>=minY and x<=maxX and y<=maxY then
-      local i=y*W+x
-      if thing[i]>0 or build[i]>0 or edge[i]>0 then q.item[items]=d items=items+1 end
+      if pass==2 and x>=minX and y>=minY and x<=maxX and y<=maxY then
+        local i=y*W+x
+        if thing[i]>0 or build[i]>0 or edge[i]>0 then q.item[items]=d items=items+1 end
+      end
     end
+    if pass==1 then q.flat=n end
   end
   if n>q.room then q.room=n+24 q.data=ffi.new('float[?]',q.room*20) q.whole=ffi.cast('int32_t*',q.data) end
   if n>0 then ffi.copy(q.data,dots,n*80) end
@@ -1155,26 +1207,33 @@ local function fill(q,s,a,b)
   ox,oy,vh,paint,dark,still=x0,y0,high,marks,gloom,false
 end
 -- Bring the strips from s0 to s1 up to date for the tiles from d0 to d1.
+-- Return true when the ground itself is another one. A strip that only gets more tiles does not count.
 local function renew(cache,s0,s1,d0,d1)
   local era,stamps,last=World.era,World.stamps,W+D.H
+  local other=false
   for s=s0,s1 do
     local q=cache[s%256]
     if not q then q=strip(s) cache[s%256]=q end
-    if q.s~=s or q.from>d0 or q.to<d1 or q.era~=era or q.stamp~=stamps[max(0,min(last,s))] or q.minX~=minX or q.minY~=minY then
+    local new=q.s~=s or q.era~=era or q.stamp~=stamps[max(0,min(last,s))] or q.minX~=minX or q.minY~=minY
+    if new or q.from>d0 or q.to<d1 then
+      other=other or new
       -- The ends differ from strip to strip, so a walk does not make all of them old in the same picture.
       fill(q,s,d0-2-s*5%9,d1+2+s*7%9)
     end
   end
+  return other
 end
+local bed={n=0,x=0,y=0,w=0,h=0,turn=1,meshes={},spare=0}  -- The still ground. settle explains it.
+R.bed=bed
 -- Move quads of a strip into the view, from the quad a to the quad before b.
 local function pour(from,whole,a,b)
   -- The place in the picture sheet and the colour move as whole numbers.
-  local to,into=dots,cells
+  local to,into,spare=dots,cells,bed.spare
   local m=n
   for k=a*20,min(b,a+MAXQ-n)*20-20,20 do
     local y0,y1,y2,y3=from[k+1]+oy,from[k+6]+oy,from[k+11]+oy,from[k+16]+oy
     local right,left=from[k+5]+ox,from[k+15]+ox
-    if max(y0,y1,y2,y3)>0 and min(y0,y1,y2,y3)<vh and right>0 and left<vw then
+    if max(y0,y1,y2,y3)>-spare and min(y0,y1,y2,y3)<vh+spare and right>-spare and left<vw+spare then
       local i=m*20
       m=m+1
       to[i],to[i+1]=from[k]+ox,y0
@@ -1188,6 +1247,30 @@ local function pour(from,whole,a,b)
     end
   end
   n=m
+end
+-- The calm ground goes to a mesh that stays on the graphics chip. It has room for EDGE more pixels at each side, so it is good until the camera
+-- leaves this room or the land changes. A frame then sends only what moves, what stands and what is steep.
+do
+local EDGE=48
+-- Send the first count quads of the stream to the next mesh. The graphics chip can still read the last one.
+function R.settle(count)
+  bed.turn=bed.turn%#bed.meshes+1
+  local mesh=bed.meshes[bed.turn]
+  if count<1 or not mesh then return end
+  mesh:setVertices(data,1,count*4)
+  mesh:setDrawRange(1,count*6)
+end
+function bed.lay(cache,s0,s1,d0,d1)
+  local other=renew(cache,s0,s1,d0,d1)
+  if not other and bed.w==vw and bed.h==vh and math.abs(ox-bed.x)<=EDGE and math.abs(oy-bed.y)<=EDGE then return end
+  s0,s1=s0-EDGE/8,s1+EDGE/8
+  renew(cache,s0,s1,d0-EDGE/16,d1+EDGE/16)
+  n,bed.spare=0,EDGE
+  for s=s0,s1 do local q=cache[s%256] if q.flat>0 then pour(q.data,q.whole,0,q.flat) end end
+  bed.n,bed.x,bed.y,bed.w,bed.h=n,ox,oy,vw,vh
+  R.settle(n)
+  n,bed.spare=0,0
+end
 end
 -- The grass moves with the wind.
 local function sway(q)
@@ -1320,13 +1403,14 @@ local STEP=128
 local function pass(look,grey)
   local mesh=meshes[turn]
   turn=turn%#meshes+1
-  local full=min(MAXQ,ceil(n/STEP)*STEP)
+  local full=min(MAXQ,ceil((n+1)/STEP)*STEP)
   ffi.fill(dots+n*20,(full-n)*80)
   mesh:setVertices(data,1,full*4)
   mesh:setDrawRange(1,full*6)
   if look==R.marked then look:send('grey',grey) elseif grey>0 then look=ashen end
   g.setColor(1,1,1) g.setBlendMode('alpha','premultiplied')
   g.setShader(look)
+  if bed.n>0 then g.draw(bed.meshes[bed.turn],ox-bed.x,oy-bed.y) end
   g.draw(mesh)
   g.setShader() g.setBlendMode('alpha')
 end
@@ -1372,12 +1456,15 @@ function R.draw(scene,dry)
   if dark then dx0,dy0,dk,din,dout=dark.x-.5,dark.y-.5,1-dark.k,max(0,dark.r*.52-.8)^2,(dark.r*1.1+.8)^2 end
   local lag=R.lag(list,count,scene.hero)
   local cache=caches[dry and 2 or 1]
-  renew(cache,s0-lag,s1,d0,d1)
+  -- The visits of the title screen send nothing, so they collect all quads.
+  local whole=dry==true
+  if whole then renew(cache,s0-lag,s1,d0,d1) else bed.lay(cache,s0-lag,s1,d0,d1) end
   for s=s0,s1+lag do
     -- Ground of this diagonal.
     if s<=s1 then
       local q=cache[s%256]
-      if q.n>0 then pour(q.data,q.whole,0,q.n) end
+      local from=whole and 0 or q.flat
+      if q.n>from then pour(q.data,q.whole,from,q.n) end
       for k=0,q.loose-1 do local d=q.loosed[k] if d>=d0 and d<=d1 then soil(s,d) end end
       if q.tufts>0 then sway(q) end
       if paint then stain(q,d0,d1) end
@@ -1410,7 +1497,7 @@ function R.draw(scene,dry)
     end
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
-  if n>0 and not dry then
+  if n+bed.n>0 and not dry then
     if not held then
       Map.draw(scene.time,scene.sheet,R.lit==2 and R.lightMap)
       local last=R.last
@@ -1418,15 +1505,18 @@ function R.draw(scene,dry)
     end
     pass(heat and R.marked or use,scene.grey or 0)
   end
-  R.stats.quads,R.stats.tiles=n,tiles
+  R.stats.quads,R.stats.tiles=whole and n or n+bed.n,tiles
   R.ox,R.oy=viewX,viewY
 end
 -- Return the number of diagonals that the things wait for the ground. A picture that goes far below its place needs more than two.
 local held,till=2,0
 function R.lag(list,count,hero)
   local need=2
+  R.note()
   for i=1,count do
     local e=list[i]
+    -- A ball of fire has no feet, and no tree must show it.
+    if e.ball then goto next end
     R.note(e,i,hero)
     local low=0
     -- A picture of a pack tells how far it goes below its place, in pixels.
@@ -1437,6 +1527,7 @@ function R.lag(list,count,hero)
       if c and c.id then local s=S[c.id] low=(s.h-s.oy)*(e.scale or 1)-(e.lift or 0) end
     end
     if low>8 then need=max(need,ceil(low/8)+1) end
+    ::next::
   end
   -- Keep the larger number for a moment, so that the order does not change to and fro.
   if need>=held or now>till or now<till-2 then held,till=need,now+1.5 end
@@ -1629,7 +1720,18 @@ function R.thin(h,mobs,dt)
   end
 end
 -- Draw one figure, item or effect from its record. A record with the function paint draws itself.
+local function ball(e)
+  local q,s,k,sh=R.density,S[e.sprite],e.scale,e.shadow
+  local x,y=floor((e.x-e.y)*16*q+.5)/q+R.gx,floor(((e.x+e.y)*8-e.z)*q+.5)/q+R.gy
+  local up=y+floor(-e.lift*q+.5)/q
+  local w,h=s.w*k,s.h*k
+  if x+w<0 or x-w>R.w or y+h<0 or up-h>R.h then return end
+  if sh then sprite(shadows[sh],x,y,14,8,22,floor(178*e.alpha/255)) end
+  local t=e.tint
+  sprite(e.sprite,x,up,t[1],t[2],t[3],e.alpha,nil,k)
+end
 function R.figure(e,ox,oy,light)
+  if e.ball then return ball(e) end
   if e.spread then return ground(e,R.gx,R.gy) end
   if e.topple then return topple(e,R.gx,R.gy) end
   if e.paint then return e.paint(e,ox,oy,light) end
@@ -1710,11 +1812,16 @@ local function lamp(x,y,l,z,dx)
     Lamps.add(sx+RIM,sy+RIM,r,l[1]*p,l[2]*p,l[3]*p)
   end
 end
+-- Tell if a frame can use the last map of the marks and of the light: the view moved only a little since then.
+function R.holds(scene)
+  local last=R.last
+  return last.on and math.abs(R.w/2-scene.camx-last.x)<Map.REACH and math.abs(R.h/2-scene.camy-last.y)<Map.REACH or false
+end
 function R.lights(scene)
   local am=scene.ambient
-  -- With scene.hold, this frame uses the last map of the marks and of the light, when the view moved only a little.
+  -- With scene.hold, this frame uses the last map of the marks and of the light, and it has no lamps.
   local last=R.last
-  R.held=scene.hold and last.on and math.abs(R.w/2-scene.camx-last.x)<Map.REACH and math.abs(R.h/2-scene.camy-last.y)<Map.REACH or false
+  R.held=scene.hold or false
   local cloud=scene.cloud or 0
   if cloud<.02 then
     if am[1]>.985 and am[2]>.985 and am[3]>.985 then R.lit=0 return end

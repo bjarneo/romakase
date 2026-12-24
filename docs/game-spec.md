@@ -404,6 +404,11 @@ These lists take the look and the light of a land:
 - `S.tones` holds the light of a land: red, green and blue for the day, and then for the night.
 - `S.falls` holds the functions that draw what falls from the sky. The field `fall` of a kind of weather names one, and `sign` names an older sign for it.
 - `stir` in the row of a thing names a function in `R.stirs` that moves the thing. `bend` is its bend in the wind, and `shadow` is its kind of shadow.
+- With little time, a frame can keep the light map of the last one. `scene.hold` is true then, and `draw.lamp` does nothing.
+  A listener that only collects lamps returns at once when `scene.hold` is true.
+- `draw.orb` gives a small entry with only the fields of a ball. Other fields of an entry have no effect on it.
+- The calm ground lies in a mesh that stays on the graphics chip. A tile is calm when it never covers anything behind it.
+  So a change of the ground must go through `World.set` or `World.refresh`, and then the mesh fills again.
 - `scene.glows` holds functions that draw lights with `R.sprite` and `R.rect`. The night does not dim these lights. The list is empty at the start of each frame, and all packs together have 600 quads.
 
 `X.roles` gives the work of an old role to a new one. With this line, the smith of the elves has the shop of a smith:

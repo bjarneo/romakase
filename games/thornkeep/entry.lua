@@ -16,4 +16,7 @@ function E.clear(e)
   -- A pack can use a field that is not in the list.
   if next(e)~=nil then for k in pairs(e) do e[k]=nil end end
 end
+-- A ball of fire, frost or venom. Three dragons show about 90 of them, and each large entry takes 1.5 KB of a small cache. So a ball has a small
+-- entry with only its own fields. orb in main.lua writes all of them in each frame, and R.figure draws it in a short way.
+function E.ball() return {ball=true,x=0,y=0,z=0,depth=0,depth2=nil,lift=0,sprite=0,shadow=nil,tint=nil,scale=1,alpha=255} end
 return E

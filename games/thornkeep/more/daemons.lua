@@ -68,7 +68,7 @@ function P.game(G)
   G.on('kill',function(m) if m.figure then m.figure.glow=m.def.light end end)
   G.on('scene',function(scene,draw)
     count,tick=0,tick+1
-    if (scene.lampPower or 0)<=0 then return end
+    if (scene.lampPower or 0)<=0 or scene.hold then return end
     for _,m in ipairs(G.mobs) do
       local f=m.figure
       if f and f.pose and m.look==f.look and f.look.m.lamps and seen(scene,draw,m) then shine(m,f,m.lift or 0,draw) end
