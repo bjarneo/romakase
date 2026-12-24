@@ -8,9 +8,10 @@ local ffi=require 'ffi'
 package.path='games/thornkeep/?.lua;'..package.path
 local floor,ceil,min,max,abs,sqrt,exp,log,sin,cos,pi=math.floor,math.ceil,math.min,math.max,math.abs,math.sqrt,math.exp,math.log,math.sin,math.cos,math.pi
 -- The synthesizer writes into the buffers of LÖVE. This stand-in gives it plain memory.
-love={math={random=math.random},sound={newSoundData=function(n,rate)
-  local d={n=n,rate=rate,data=ffi.new('int16_t[?]',n)}
+love={math={random=math.random},sound={newSoundData=function(n,rate,_,channels)
+  local d={n=n,rate=rate,data=ffi.new('int16_t[?]',n*(channels or 1))}
   function d:getFFIPointer() return self.data end
+  function d.release() end
   return d
 end}}
 local S=require 'synth'
@@ -222,11 +223,14 @@ for id,f in pairs(S.families) do if f.size then
 end end
 
 -- The sound module -------------------------------------------------------------------
--- This stand-in has a clock of its own. A source plays for its length, and the function work does one job of the thread.
+-- This stand-in has a clock of its own. A source plays for its length. The real thread of the game runs beside it, and the function work
+-- does one job of it.
 local clock,queues=0,{}
+local jobs,budget={},0      -- The names that the thread built, and the number of jobs that it may take now.
 local function channel()
   local q={}
   local c={push=function(_,v) q[#q+1]=v end,pop=function() return table.remove(q,1) end,getCount=function() return #q end,clear=function() for i=#q,1,-1 do q[i]=nil end end}
+  function c.demand() while #q==0 or budget==0 do coroutine.yield() end budget=budget-1 if q[1]~='tune' then jobs[#jobs+1]=q[1] end return table.remove(q,1) end
   queues[#queues+1]=c
   return c
 end
@@ -239,7 +243,7 @@ local made,used,peak={},0,0
 local function source(name,copy)
   local s={name=name,over=0,speed=1}
   made[#made+1]=s
-  if not copy and not name:find('^note') then used=used+size(name) peak=max(peak,used) end
+  if not copy then used=used+size(name) peak=max(peak,used) end
   function s:clone() return source(name,true) end
   function s:release() self.over=0 self.gone=true if not copy then used=used-size(name) end end
   function s:isPlaying() check('%s plays after its end',not self.gone,name) return clock<self.over end
@@ -252,12 +256,39 @@ local function source(name,copy)
   s.setRelative,s.setLooping=function() end,function() end
   return s
 end
+-- The music plays its parts in a row. heard holds each part with its time and its volume. gaps counts the moments without a part.
+local rows,heard,gaps={},{},0
+local function newRow(rate,_,_,count)
+  local s={list={},at=0,on=false,volume=1}
+  rows[#rows+1]=s
+  local function run()
+    while s.on and s.list[1] and clock>=s.at+s.list[1].n/rate do s.at=s.at+s.list[1].n/rate table.remove(s.list,1) if s.list[1] then heard[#heard+1]={t=s.at,d=s.list[1],v=s.volume,row=s} end end
+    if s.on and not s.list[1] then s.on=false gaps=gaps+1 end
+  end
+  function s:queue(d) run() check('the row of the music is full',#self.list<count) self.list[#self.list+1]=d end
+  function s:getFreeBufferCount() run() return count-#self.list end
+  function s:isPlaying() run() return self.on end
+  function s:play() if not self.on then self.on,self.at=true,clock if self.list[1] then heard[#heard+1]={t=clock,d=self.list[1],v=self.volume,row=self} end end end
+  function s:pause() run() self.on=false end
+  function s:stop() self.on=false self.list={} end
+  function s:setVolume(v) self.volume=v end
+  return s
+end
 love.timer={getTime=function() return clock end}
-love.thread={newChannel=channel,newThread=function() return {start=function() end} end}
+local thread
+love.thread={newChannel=channel,newThread=function(file) return {start=function(_,...)
+  local run=assert(loadfile('games/thornkeep/'..file))
+  thread=coroutine.create(run)
+  assert(coroutine.resume(thread,...))
+end} end}
+package.loaded['love.sound']=true
 local effect
-love.audio={newSource=function(d) return source(d.name) end,isEffectsSupported=function() return true end,setEffect=function(_,t) effect=t end}
+love.audio={newSource=function(d) return source(d.name) end,newQueueableSource=newRow,isEffectsSupported=function() return true end,setEffect=function(_,t) effect=t end}
+-- The thread of this stand-in does not build the sounds again.
+local loop=S.loop
+S.effect,S.loop=function(name) return data(name) end,function(name) return data('loop '..name) end
 -- Start a new copy of the module. room is the number of bytes for its sounds.
-local A,ask,got,jobs
+local A,ask,got
 local function start(room)
   package.loaded.audio=nil
   for i=#queues,1,-1 do queues[i]=nil end
@@ -267,7 +298,13 @@ local function start(room)
   A.start()
   ask,got=queues[1],queues[2]
 end
-local function work() local job=ask:pop() if job then jobs[#jobs+1]=job got:push(job) got:push(data(job)) end end
+-- The thread takes one job.
+local function work()
+  if ask:getCount()==0 then return end
+  budget=1
+  local ok,e=coroutine.resume(thread)
+  if not ok then error(debug.traceback(thread,e)) end
+end
 local GAME=require('audio').room
 -- The sounds of all packs together can be larger than the room in the game. Here each sound fits.
 local ALL=2^30
@@ -276,7 +313,7 @@ local waiting=ask:getCount()
 check('a voice waits behind a sound of the game',waiting<#names)
 for _=1,waiting do work() A.collect() end
 for _,job in ipairs(jobs) do check('%s comes too early',not (S.specs[job] and S.specs[job].family),job) end
--- A voice that the game needs now comes before the others, and a note of the music never waits for more than one voice.
+-- A voice that the game needs now comes before the others.
 A.collect()
 check('%d jobs wait for the thread',ask:getCount()<=1,ask:getCount())
 check('a voice plays before it is ready',not A.play('dragon_call'))
@@ -285,7 +322,7 @@ local at=#jobs
 for _=1,4 do A.collect() work() end
 for i=at+1,at+4 do check('the thread builds %s and not a dragon',jobs[i] and jobs[i]:find('^dragon_'),tostring(jobs[i])) end
 for _=1,#names*2 do A.collect() work() end
-check('the thread built %d of %d sounds',#jobs==#names+3 and released==#jobs,#jobs,#names+3)
+check('the thread built %d of %d sounds',#jobs==#names+3 and released==#jobs*2,#jobs,#names+3)
 -- One family plays three sounds at once. A death takes the place of the oldest sound.
 local function call(name) clock=clock+.05 return A.play(name,1,1,0,{}) end
 clock=100
@@ -324,27 +361,82 @@ check('%d drops fall in 40 seconds',fell>=4 and fell<=20,fell) check('the far wi
 clock=clock+3 A.play('chop') A.play('select') check('an echo in the cave',effect and effect.type=='reverb' and sound('chop').echo=='cave' and not sound('select').echo)
 wait(4,function(dt) A.updateCave(dt,0) end) check('the wind of the cave ends',not effect and not sound('loop cave'))
 clock=clock+3 A.play('chop') check('the echo ends',not sound('chop').echo)
--- The tune of a lord starts when he has seen the hero. It rises in his last phase, and it ends softly after his death.
-package.loaded.world={region={[0]=101},at=function() return 0 end,tune=function() end,land=function() return 1 end}
+-- The music. The thread plays the real pieces here, and a spy writes down each note that it starts.
+local Band=require 'band'
+local struck={}
+local player=Band.player
+Band.player=function()
+  local p=player()
+  function p:strike(q,wait,sps,up,...) struck[#struck+1]={as=q.as,up=up,sps=sps,name=self.name,t=clock} return getmetatable(p).strike(p,q,wait,sps,up,...) end
+  return p
+end
+local place={region=101,tune=nil,land=1}
+package.loaded.world={region=setmetatable({},{__index=function() return place.region end}),at=function() return 0 end,tune=function() return place.tune end,land=function() return place.land end}
 local lord={def={lord=1},hp=100,max=100}
 local G={hero={x=1,y=1},boss=lord}
-local function music(seconds,f) wait(seconds,function(dt) A.updateMusic(dt,G,lord.target~=nil and not lord.dead) while ask:getCount()>0 do work() end for _=1,9 do A.collect() end if f then f() end end) end
-local function rings(kind,seconds)
-  local n,loud,fast,old=0,0,0,{}
-  music(seconds,function() for _,s in ipairs(made) do if s.name:find('^note '..kind) and s:isPlaying() and s.over~=old[s] then old[s]=s.over n,loud,fast=n+1,max(loud,s.volume),s.speed end end end)
-  return n,loud,fast
+local title=true
+local function music(seconds,step)
+  step=step or 1/60
+  for _=1,seconds/step do
+    clock=clock+step
+    A.updateMusic(step,not title and G or nil,lord.target~=nil and not lord.dead)
+    while ask:getCount()>0 do work() end
+    for _=1,3 do A.collect() end
+  end
 end
-A.warm() music(6) check('no drums before the lord sees the hero',rings('kettle',6)==0)
+-- Count the notes of an instrument in a time, and return the pitch and the tempo of the last one, its piece and the loudest volume.
+local function rings(as,seconds)
+  local from,part=#struck,#heard
+  music(seconds)
+  local n,up,sps,name,loud=0,0,0,nil,0
+  for i=from+1,#struck do local q=struck[i] name=q.name if q.as==as then n,up,sps=n+1,q.up,q.sps end end
+  for i=part+1,#heard do loud=max(loud,heard[i].v) end
+  return n,up,sps,name,loud
+end
+local function piece() return struck[#struck] and struck[#struck].name end
+start(ALL)
+for _=1,#names*3 do A.collect() work() end
+heard,gaps={},0
+local from=clock
+music(20)
+check('the title starts after %.2f s',heard[1] and heard[1].t-from<.8 and piece()=='title',heard[1] and heard[1].t-from or 99)
+check('%d gaps in the title',gaps==0,gaps)
+title=false music(6) check('the town plays %s',piece()=='town',piece())
+-- A slow frame makes no gap, and a walk along a border changes nothing.
+clock=clock+.7 music(2) check('%d gaps after a slow frame',gaps==0,gaps)
+place.region=1 for _=1,6 do place.region=place.region==1 and 101 or 1 music(1.2) end check('a walk along a border changes the town into %s',piece()=='town',piece())
+place.region=1 music(7) check('the vale plays %s',piece()=='vale',piece())
+place.region=106 music(7) check('the village plays %s',piece()=='town_green',piece())
+place.region=101 music(7)
+-- The tune of a lord starts when he has seen the hero. It rises in his last phase, and it ends softly after his death.
+A.warm() music(1) check('no drums before the lord sees the hero',rings('kettle',6)==0)
 lord.target=G.hero
-local n,loud,fast=rings('kettle',10) check('%d drums in 10 seconds',n>=30,n) check('the tone of the first phase',fast==1)
-lord.hp=20 local n2,loud2,fast2=rings('kettle',10) check('the last phase: %d drums, %.2f and %.2f',n2>n*1.3 and loud2>loud and fast2>1.1,n2,loud,loud2)
-lord.dead=true music(1) local n3=rings('kettle',1.5) local n4,loud4=rings('bass',1.5)
-check('%d drums sound after the fight',n3==0,n3) check('the end is soft: %d notes, %.3f',n4>0 and loud4<loud*.5,n4,loud4)
-music(8) n=rings('kettle',8) check('the tune of the town comes back',n==0 and rings('harp',8)>0)
+local n,up,sps,name,loud=rings('kettle',10) check('%d drums of %s in 10 seconds',n>=25 and name=='boss',n,tostring(name)) check('the tone of the first phase',up==0)
+music(2)
+n=rings('kettle',8)
+lord.hp=20 music(4) local n2,up2,sps2,_,loud2=rings('kettle',8) check('the last phase: %d and %d drums, %d half tones',n2>n*1.3 and loud2>=loud and up2==2 and sps2>sps*1.1,n,n2,up2)
+lord.dead=true music(1) local n3=rings('kettle',1.5) local n4,_,sps3,_,loud4=rings('bass',1.5)
+check('%d drums sound after the fight',n3==0,n3) check('the end is soft: %d notes, %.3f',n4>0 and loud4<loud*.6 and sps3<sps2*.9,n4,loud4)
+music(8) n=rings('kettle',8) check('the tune of the town comes back',n==0 and rings('lute',8)>0 and piece()=='town')
 -- A lord who sees the hero again in the first seconds goes on with his tune.
 lord.dead,lord.hp=nil,100 music(3) lord.target=nil music(2) lord.target=G.hero check('the drums come back',rings('kettle',3)>5)
-lord.hp=20 local _,_,high=rings('kettle',3) G.boss={def={boss={}},hp=100,max=100,target=G.hero} music(1) local _,_,tone=rings('kettle',3)
-check('another lord starts with his first phase: %.2f and %.2f',high>1.1 and tone==1,high,tone)
+lord.hp=20 music(3) local _,high=rings('kettle',3) G.boss={def={boss={}},hp=100,max=100,target=G.hero} music(3) local _,tone=rings('kettle',3)
+check('another lord starts with his first phase: %d and %d',high==2 and tone==0,high,tone)
+G.boss=nil lord={} music(9) check('the town plays after the fight',piece()=='town')
+-- A pack can hold the breath of the world. The music stops and goes on at the same place.
+gaps=0 G.time,G.hush=0,1 music(3) local silent=#heard music(2) check('the music goes on in the silence',#heard==silent)
+G.hush=nil music(3) check('the music comes back',#heard>silent+10 and gaps==0)
+-- After its end, a piece rests, and then it plays again.
+local seen=0 for _=1,30 do music(8,1/20) if gaps>0 and seen==0 then seen=clock end end
+check('the town ends and starts again',gaps>=1 and piece()=='town' and #heard>silent+400)
+A.music=0 music(1) silent=#heard music(3) check('no music',#heard==silent)
+A.music=.55 music(3) check('the music comes back after the change of the volume',#heard>silent+10)
+local Places,X=require 'places',nil
+for _,list in ipairs{Places.towns,Places.regions,Places.dungeons} do for id,v in pairs(list) do
+  if v.tune then check('%s has no piece %s',Band.themes[v.tune],tostring(v.name),v.tune) end
+  for _,l in ipairs(v.levels or {}) do if l.tune then check('%s has no piece %s',Band.themes[l.tune],tostring(v.name),l.tune) end end
+  if list==Places.regions and not v.tune then check('the land %s has no piece',Band.themes[A.land(v.like or id)],tostring(v.name)) end
+end end
 -- With little memory, the module holds the families that the game uses, and it builds the others again when a creature needs them.
 local large,fixed=0,0
 for _,name in ipairs(names) do large=max(large,all[name].bytes) if not S.specs[name].family then fixed=fixed+all[name].bytes end end
@@ -378,7 +470,7 @@ for _=1,50 do A.collect() work() end
 check('the thread rests again',#jobs==quiet and used<=room+2*large)
 
 -- The loops of the weather and of the caves take memory too. The voices share the rest, and no family can take too much of it.
-for _,kind in ipairs{'rain','wind','cave'} do local t=os.clock() local n=S.loop(kind).n*2 bytes,fixed,time=bytes+n,fixed+n,time+os.clock()-t end
+for _,kind in ipairs{'rain','wind','cave'} do local t=os.clock() local n=loop(kind).n*2 bytes,fixed,time=bytes+n,fixed+n,time+os.clock()-t end
 check('the game can hold %.0f KB',(GAME+2*large)/1024<=MEMORY,(GAME+2*large)/1024)
 check('the sounds without a family take %.0f KB',fixed<=GAME*.5,fixed/1024)
 local families={}

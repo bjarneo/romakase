@@ -1,4 +1,4 @@
--- Write sounds and notes from small formulas. A background thread runs this file, so no frame waits for it.
+-- Write the sounds from small formulas. A background thread runs this file, so no frame waits for it.
 local ffi=require 'ffi'
 local S={}
 local floor,sin,cos,tan,min,max,abs,exp,log,sqrt,pi=math.floor,math.sin,math.cos,math.tan,math.min,math.max,math.abs,math.exp,math.log,math.sqrt,math.pi
@@ -345,37 +345,6 @@ function S.loop(kind)
   for i=0,n-1 do
     local v=raw[i]
     if i<fade then local u=i/fade v=v*u+raw[n+i]*(1-u) end
-    out[i]=max(-1,min(1,v))*30000
-  end
-  return data
-end
-function S.note(kind,n)
-  local freq=440*2^((n-69)/12)
-  local len=kind=='bell' and 1.3 or kind=='bass' and .8 or kind=='drum' and .22 or kind=='kettle' and .7 or kind=='string' and .16 or .62
-  local rate=(kind=='bass' or kind=='string') and 11025 or 16000
-  local count=floor(rate*len)
-  local data,out=sample(count,rate)
-  local step=freq*2*pi/rate
-  for i=0,count-1 do
-    local u=i/count
-    local p=i*step
-    local v
-    if kind=='harp' then v=(.7*sin(p)+.24*sin(p*2)+.1*sin(p*3))*min(1,i/50)*(1-u)^3
-    elseif kind=='flute' then v=(.8*sin(p+.12*sin(i*.0021))+.14*sin(p*2)+.05*rand())*min(1,i/900)*(1-u)^1.4
-    elseif kind=='bell' then v=(.6*sin(p)+.3*sin(p*2.76)*exp(-u*8)+.14*sin(p*5.4)*exp(-u*16))*min(1,i/30)*exp(-u*4)*(1-u)
-    elseif kind=='horn' then v=(.5*sin(p)+.34*sin(p*2)+.22*sin(p*3)+.12*sin(p*4))*min(1,i/500)*(1-u)^1.6
-    elseif kind=='bass' then v=(.8*sin(p)+.2*sin(p*2))*min(1,i/80)*(1-u)^2
-    elseif kind=='kettle' then
-      -- A large drum. The skin sounds higher in the moment of the blow, and the stick gives a short knock.
-      local t=i/rate
-      local q=p+freq*.5*2*pi*(1-exp(-t*30))/30
-      v=(.62*sin(q)*exp(-t*4.5)+.34*sin(q*1.5)*exp(-t*7)+.2*sin(q*1.99)*exp(-t*9)+.12*sin(q*2.44)*exp(-t*13)+.5*rand()*exp(-t*190))*min(1,i/12)*min(1,(1-u)*6)
-    elseif kind=='string' then
-      -- A short stroke of a low string.
-      v=0
-      for k=1,9 do v=v+sin(p*k)/k*exp(-u*k*.45) end
-      v=(.5*v+.06*rand()*(1-u)^4)*min(1,i/70)*(1-u)^1.3
-    else v=(.8*sin(p*(1-u*.5))+.3*rand()*(1-u)^6)*(1-u)^3 end
     out[i]=max(-1,min(1,v))*30000
   end
   return data
