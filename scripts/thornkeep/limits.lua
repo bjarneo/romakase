@@ -245,6 +245,51 @@ local function density(R,World,D,dense)
   return #places
 end
 
+-- The renderer keeps the finished ground of each diagonal of tiles. Walk through the realm and change the map on the way. After each step,
+-- the kept ground must give the same quads as a ground that is all new.
+local function kept(R,World,D,made,check)
+  local W,LAND=D.W,D.LAND
+  local data=made[1] for _,b in ipairs(made) do if ffi.sizeof(b)>ffi.sizeof(data) then data=b end end
+  local scene={list={},count=0,particles={},lights={},ambient={1,1,1},lampPower=0,time=3.3}
+  local function draw(x,y)
+    scene.x,scene.y,scene.camx,scene.camy,scene.inside=x,y,(x-y)*16,(x+y)*8-World.z(x,y)-14,World.build[World.at(x,y)]
+    R.draw(scene,true)
+    return ffi.string(data,R.stats.quads*80)
+  end
+  -- The compiler and the interpreter round a colour in different ways, so a step of 1 in a colour is no fault. A place must be exact.
+  local function same(a,b)
+    if a==b then return true end
+    if #a~=#b then return false end
+    for i=1,#a do local p,q=a:byte(i),b:byte(i) if p~=q and ((i-1)%20<16 or math.abs(p-q)>1) then return false end end
+    return true
+  end
+  R.resize(views[1].w,views[1].h)
+  local P=World.places
+  local spots={{P.towns[1].x,P.towns[1].y},{P.pier[1],P.pier[2]},{P.arches[2].x,P.arches[2].y},{P.dungeons[1].levels[1].ux,P.dungeons[1].levels[1].uy}}
+  local steps,changed=0,0
+  for _,p in ipairs(spots) do
+    local x,y=p[1]+.5,p[2]+.5
+    for i=1,60 do
+      x,y=x+math.cos(i*.21)*.37,y+math.sin(i*.13)*.41
+      local before=draw(x,y)
+      local tx,ty=math.floor(x)+i%7-3,math.floor(y)+i%5-2
+      local at=World.at(tx,ty)
+      local old=World.thing[at]
+      if i%3==0 and World.build[at]==0 then
+        World.set(tx,ty,old>0 and nil or 'oak')
+        local after=draw(x,y)
+        if not same(after,before) then changed=changed+1 end
+        before=after
+      end
+      World.era=World.era+1
+      check('the kept ground is the same as a new one',same(draw(x,y),before),('%.1f,%.1f'):format(x,y))
+      if World.thing[at]~=old then World.set(tx,ty,old>0 and old or nil) end
+      steps=steps+1
+    end
+  end
+  check('a change of the map shows at once',changed>=steps/6,changed)
+end
+
 return function(kit)
   local check=kit.check
   local list=figures(kit.X,kit.P,kit.limits)
@@ -276,6 +321,7 @@ return function(kit)
   local made={sizes={}}
   local R,Meter=renderer(made)
   check('places on the map',density(R,kit.World,kit.D,kit.dense)>300)
+  kept(R,kit.World,kit.D,made,check)
   for _,v in ipairs(views) do
     print(('most quads at %dx%d: %d of %d at %d,%d in %s'):format(v.w,v.h,v.best.n,v.most,v.best.x,v.best.y,(kit.World.regionName(v.best.x,v.best.y))))
     check(('quads at %dx%d'):format(v.w,v.h),v.best.n<=v.most,v.best.n..' of '..v.most)

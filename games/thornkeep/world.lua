@@ -127,6 +127,7 @@ function M.load(data)
     for i=0,size-2,2 do local r,v=src[i],src[i+1] ffi.fill(out+k,r,v) k=k+r end
     p=p+3+size
   end
+  M.era=M.era+1
   for i=0,W*H-1 do thing[i]=block[i]+edge[i]*256 end
   rims()
   -- An empty tile is dark and closed. Most cave places are empty.
@@ -292,7 +293,18 @@ function M.straight(x1,y1,x2,y2)
   for k=1,n-1 do if block[floor(y1+dy*k/n)*W+floor(x1+dx*k/n)]~=0 then return false end end
   return true
 end
-function M.refresh(x,y) local i=y*W+x block[i]=rule(i) end
+-- render.lua keeps the finished ground of each diagonal of tiles. stamps holds the last change of each one, and era the last change of the whole map.
+-- So each change of the ground, the floor or a thing must go through M.set or M.refresh.
+local stamps=ffi.new('int32_t[?]',W+H+16)
+M.stamps,M.era=stamps,0
+local change=0
+function M.refresh(x,y)
+  local i=y*W+x
+  block[i]=rule(i)
+  change=change+1
+  -- A tile shows the ground and the light of its neighbours too.
+  for s=max(0,x+y-3),x+y+4 do stamps[s]=change end
+end
 M.timed={}
 function M.set(x,y,id)
   local i=y*W+x
