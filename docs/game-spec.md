@@ -885,6 +885,7 @@ A raid with 32 creatures needs about 0.7 ms for the rules of one frame on a lapt
 - Each creature starts as a copy of one table. A field that many creatures use goes into `C.fields`, and a field of a row in `X.creatures` goes into `C.traits`.
 - `ways.lua` finds the way to the hero.
 - `warm.lua` plays short fights without a picture on the title screen, so that the compiler knows the rules before the first real fight.
+  In each third step, it also builds and draws the scene without a picture on the display, so that the compiler knows the drawing of a crowd.
   A new way to fight can get a creature in `W.parts`. The trial fight leaves no body, no sound and no change of the map.
 - `G.tell` gives at most 5 values to its listeners.
 - `math.random` belongs to the rules. A sound takes its random numbers from `love.math.random`, because real time decides when it plays.

@@ -480,6 +480,17 @@ local function render(direct)
   stale=direct
 end
 
+-- The trial fight of warm.lua calls this. It builds and draws a scene that nobody sees. titleScene writes the other fields again.
+require('warm').view=function(dt)
+  local air,chill,glows,zones,traces=Motion.air,Motion.chill,scene.glows,scene.zones,scene.traces
+  scene.list,scene.glows=list,{}
+  follow(dt)
+  buildScene()
+  R.draw(scene,true)
+  Stage.back()
+  Motion.air,Motion.chill,scene.glows,scene.zones,scene.traces=air,chill,glows,zones,traces
+end
+
 -- Screens ---------------------------------------------------------------------
 local crowd={}
 local function buildTitle()
@@ -663,7 +674,7 @@ end
 local function rest(time)
   local till=love.timer.getTime()+time
   local least=mode=='play' and .003 or .008
-  while till-love.timer.getTime()>least and prepare() do end
+  while till-love.timer.getTime()>least do if not prepare() then Stress.ready=true break end end
   tidy(till-love.timer.getTime()-.0015)
   local left=till-love.timer.getTime()
   if left>.001 then love.timer.sleep(left) end
@@ -722,7 +733,7 @@ function love.load()
   setScreen()
   Stage.start()
   buildTitle()
-  if os.getenv 'THORNKEEP_EXTREME'=='1' then Stress.begin(start) end
+  Stress.soon=os.getenv 'THORNKEEP_EXTREME'=='1'
   -- Free the decoded pictures and the raw map.
   collectgarbage() collectgarbage() collectgarbage('stop')
   kept=collectgarbage('count')
@@ -817,6 +828,8 @@ local function damp()
 end
 function love.update(dt)
   dt=min(dt,.05)
+  -- A tool starts the test after the work of the title screen, as a player does who reads the screen first.
+  if Stress.soon and Stress.ready and mode=='title' then Stress.soon=nil Stress.begin(start) end
   if Stress.on then dt=Stress.dt(dt) end
   clock=clock+dt
   U.clock=clock

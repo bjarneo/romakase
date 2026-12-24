@@ -1,7 +1,7 @@
 -- The extreme test: five acts, each one harder than the one before. The last act adds creatures until the picture is no longer smooth.
 -- The numbers of the device lie on top of the picture, and a card with the results comes at the end. The title screen starts the test.
 -- It plays in a realm of its own, and it never writes a save.
---   THORNKEEP_EXTREME      1 starts the test at once and ends the program after it
+--   THORNKEEP_EXTREME      1 starts the test when the title screen has no more work, and ends the program after it
 --   THORNKEEP_EXTREME_LOG  the file that gets the time of each frame and all numbers
 -- A program can put the numbers of such a file into S.tape. The test then shows the same frames with the same numbers on another computer.
 local ffi=require 'ffi'

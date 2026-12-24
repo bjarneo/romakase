@@ -688,6 +688,8 @@ local function collect()
 end
 
 function T.begin() tick,wantCount=tick+1,0 end
+-- Take back the last T.begin. A scene that nobody sees then does not count as a frame for the pictures of the title.
+function T.back() tick=tick-1 end
 -- part is the share of a frame that the work of the last frame took. load is above this share in 9 of 10 frames, so one long frame
 -- does not count much. A frame with free time draws more new pictures, and near the limit a crowd gets fewer of them.
 local load=0

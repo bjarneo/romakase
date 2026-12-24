@@ -1,6 +1,7 @@
 -- A trial fight on the title screen. The compiler learns the rules only while they run, and it needs time for each new part of them.
 -- In the first seconds of a fight, one frame then takes up to ten times as long as the others. So a fight without a picture and
 -- without a sound runs in the free time of the title, before the first real one. It leaves no body and no change of the map behind.
+-- In each third step, W.view of main.lua also builds the scene of the fight, so the compiler learns the drawing of a crowd too.
 -- Only the clocks move that the packs keep in local numbers.
 local D,X,World=require 'defs',require 'data',require 'world'
 local G,A=require 'game',require 'audio'
@@ -102,6 +103,7 @@ local function fight()
     if turn%3==0 then h.cool,h.casting=0,nil G.cast(spells[turn/3%#spells+1]) elseif turn%8==7 then G.dodge() else G.attack() end
   end
   G.update(STEP,way[1],way[2])
+  if W.view and frame%3==0 then W.view(STEP*3) end
   if frame>=q.seconds/STEP then part,frame=part+1,0 end
 end
 -- Run the trial for the given time in seconds. Return true when more of it is left.

@@ -5,8 +5,9 @@
 # Usage:
 #   ./scripts/stress-thornkeep.sh user@host
 #
-# The test takes about 75 seconds. It runs from a new folder in /tmp with a save folder of its own, so it never
-# changes the installed game or the saves. Close the game on the device first.
+# The title screen first prepares the game, which can take a minute on a handheld. The test then takes about 75 seconds.
+# It runs from a new folder in /tmp with a save folder of its own, so it never changes the installed game or the saves.
+# Close the game on the device first.
 #
 # Files in OUT:
 #   report.txt   the results, as the last card shows them
@@ -48,7 +49,7 @@ dir="$(remote 'mktemp -d /tmp/thornkeep-extreme.XXXXXX' </dev/null)"
 [[ "$dir" == /tmp/thornkeep-extreme.* ]] || die "no folder on $host"
 log "copying the game to $host"
 tar -C "$ROOT/games" -czf - thornkeep | remote "tar -C $dir -xzf -"
-log "the test runs for about 75 seconds"
+log "the test starts after the work of the title screen and runs for about 75 seconds"
 status=0
 remote bash -s -- "$dir" <<'SH' || status=$?
 set -euo pipefail
@@ -62,7 +63,7 @@ hooks="${ROMAKASE_LOVE_WINDOW:-/usr/lib/romakase/love-window.so}"
 if [[ "${ROMAKASE_DISPLAY:-}" == gamescope && -f "$hooks" ]]; then game=(env LD_PRELOAD="$hooks" love); fi
 mkdir -p "$dir/out" "$dir/save"
 export XDG_DATA_HOME="$dir/save" THORNKEEP_EXTREME=1 THORNKEEP_EXTREME_LOG="$dir/out/frames.txt"
-timeout 240 "${game[@]}" "$dir/thornkeep" >"$dir/out/report.txt" 2>&1 &
+timeout 400 "${game[@]}" "$dir/thornkeep" >"$dir/out/report.txt" 2>&1 &
 echo $! >"$dir/pid"
 status=0
 wait $! || status=$?
