@@ -18,6 +18,10 @@ The package script reads each game directory and includes local assets and linke
 The OS package installs games, screenshots and `gamelist.xml` under `/usr/share/romakase/games`.
 To add a game manually, copy the archive to `/userdata/roms/romakase/`.
 
+## Share a game
+
+A game can also stay in its own GitHub repository. Tag a release with the `.love` file, then add the link to `community/`. The game shows on the website and in the launcher under `Community games`. [community/README.md](../community/README.md) has the steps and the rules.
+
 ## Runtime
 
 Use `love.load`, `love.update` and `love.draw` for a standalone game. Use the LuaJIT syntax that LÖVE 11.5 supports.

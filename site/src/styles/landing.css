@@ -1,5 +1,5 @@
 /* The landing page: a sushi bar on a rainy night.
-   Loaded only by the index page. The page prints with the scheme tokens in
+   The community page also loads this file, and adds community.css. The page prints with the scheme tokens in
    global.css, so the swatches re-ink it live. The hero, the hardware section
    and the footer show night art, so their colours stay the same. */
 
@@ -512,6 +512,15 @@
   color: var(--soft);
 }
 
+.menu-more {
+  margin-top: 40px;
+  padding-top: 24px;
+  border-top: 3px solid var(--bg);
+}
+.menu-more a {
+  font-weight: 600;
+}
+
 /* Read-only system */
 .split {
   display: flex;
@@ -801,6 +810,11 @@
 }
 .make-copy p {
   margin-top: 20px;
+}
+.make-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 28px;
 }
 .make-copy pre {
   margin-top: 22px;

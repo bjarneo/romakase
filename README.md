@@ -46,6 +46,7 @@ Both images are captures from `romakase-ui`.
 - [Quick start](#quick-start)
 - [Supported systems](#supported-systems)
 - [Controls](#controls)
+- [Community games](#community-games)
 - [Kids mode](#kids-mode)
 - [Look and feel](#look-and-feel)
 - [Settings](#settings)
@@ -415,6 +416,31 @@ To change a hotkey, set `hotkeys.<action>=<button>` in
 `l3`, `r3`, `dpad_up`, `dpad_down`, `dpad_left` and `dpad_right`. Use `none`
 to turn a hotkey off.
 
+## Community games
+
+Players share LÖVE games for RomakaseOS. Browse them
+[on the website](https://bjarneo.github.io/romakase/games/) or in the launcher:
+
+1. Press `START` and select `Community games`.
+2. Select a game and press A.
+3. Read the question, then press A to install the game.
+
+The game goes to the `Romakase` section. A check mark shows an installed game,
+and an arrow shows a game with a new version. Press A to play or to update it,
+or X to remove it. The saves of a removed game stay.
+
+> **Install these games at your own risk.** RomakaseOS does not check them. A
+> game is a program, so it can read, change and delete your games, saves and
+> settings. The question before the installation has a QR code for the
+> repository of the game.
+
+The launcher compares the size and the SHA-256 of each download with the list
+of the website. It never replaces a file that you copied to the `Romakase`
+folder. Kids mode hides `Community games`.
+
+To share your own game, add a link to a GitHub repository with tagged releases.
+[`community/README.md`](community/README.md) has the steps and the rules.
+
 ## Kids mode
 
 In kids mode, the launcher shows and starts only the games that you pick. A PIN
@@ -614,6 +640,7 @@ screenshots/          screenshots
 media/                optional scraped artwork (<system>/covers, screenshots, ...)
 system/romakase.conf  your settings
 system/state.json     play history, favorites and the games for kids
+system/community/     the list and the covers of the community games
 system/core-options/  per-core libretro options saved from the Game Menu
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
@@ -940,6 +967,8 @@ image. A fork needs its own key pair:
 
 `scripts/test-update.sh` tests the updater in a container.
 `scripts/test-kids.sh` tests kids mode and the introduction without a screen.
+`scripts/test-community.sh` tests the installation of community games against a
+local web server.
 
 ## Test in QEMU
 
@@ -1003,6 +1032,7 @@ packages/             PKGBUILDs built into out/repo
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
   romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, and boot picture
 games/                source files for built-in RomakaseOS LÖVE games
+community/            links to the LÖVE games that players share
 installer/            installer of the ISO: screens, drive setup and initramfs hook
 overlay-rootfs/       files copied as-is into the root filesystem
   etc/                  initramfs hook, fstab, systemd units, SSH, sudo
@@ -1015,7 +1045,7 @@ scripts/
   build-h700-kernel.sh  build the handheld kernel and U-Boot from source
   h700-packages.sh      download or update the locked Arch Linux ARM packages
   sign-update.sh        sign a release for romakase-update
-  test-*.sh             checks for updates, passwords and Web Drop
+  test-*.sh             checks for updates, passwords, Web Drop, kids mode and community games
   test-iso.py           install from the ISO in QEMU
   make-installer-font.py  regenerate the font of the installer
   make-branding.py      regenerate the branding PNGs

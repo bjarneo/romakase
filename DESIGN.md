@@ -91,7 +91,7 @@ components:
 
 **Creative North Star: "The Sushi Bar at Night"**
 
-The landing page starts in front of a small sushi bar in the rain. The visitor sits down, picks a console, reads the menu and leaves along the wet street. The page uses the art, the font and the colour schemes of the launcher, so the website and the TV look like one product.
+The landing page starts in front of a small sushi bar in the rain. The visitor sits down, picks a console, reads the menu and leaves along the wet street. The community page at `/games/` shows the counter inside the bar. The page uses the art, the font and the colour schemes of the launcher, so the website and the TV look like one product.
 
 The page has two kinds of surface. Scheme surfaces print with the live scheme tokens, and the 12 swatches re-ink them. Night surfaces show art, so their colours stay the same. These are the hero, the hardware section and the footer.
 
@@ -182,6 +182,12 @@ Twelve buttons, each in its own scheme. A click re-inks the page, sets `aria-pre
 ### Menu
 A list of seven games on paper. The selected row swaps the ground and the ink. The capture, the description and the size of the game are beside the list.
 
+### Belt
+The hero of `/games/` shows the counter inside the bar, and a conveyor belt runs along its lower edge. The belt uses the sushi of the installer from `site/src/assets/belt.png`, at 6 CSS pixels for each pixel. It moves 1 pixel in each step. One plate is empty, because it waits for a new game. The heading stays on the dark side of the art, on two lines.
+
+### Shared games
+Full-width rows with 3px rules between them. The cover is on the left with a 3px border. The name, the facts, the text, the release and two links are on the right. The risk text stands beside the heading of the list. An empty list shows the dashed seat with a link to the steps.
+
 ### Slabs
 Three stacked layers show the read-only system. Three buttons add a change, save an item and cut the power. A power cut empties the memory slab only.
 
@@ -215,6 +221,7 @@ A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg`
 - **Type:** Jersey 15 sets the picker, the game list and the hints. Its em is a 27-pixel grid, so `FontManager` snaps a size to a multiple of 27 when it is within 12%. The smallest size is 27 display pixels. JetBrains Mono sets the settings, the search and the Game Menu.
 - **Picker:** A 1000 by 600 card stands on a full-width band of 250-unit slices with a slope of 0.22. The focused card has a doubled accent outline, so focus does not depend on color.
 - **Game list:** The list sits on the left. A capture and a description box sit on the right. An ordered-dither edge joins them. The selected game has an arrow and brighter text. On wide screens its name is also larger.
+- **Community games:** The page uses the layout of the game list. A check mark shows an installed game, and a down arrow shows a new version. A bar on the edge of the capture shows a download. The question before an installation has the risk text and a QR code of the repository. Without a cover or a list, the page shows `sushi-bar.webp`.
 - **Introduction:** Four screens at the first start. The art `sushi-bar.webp` fills the upper part, and the slanted tiles of the boot picture fill up with each step. The hints name the keys of the keyboard when no gamepad is connected.
 - **Kids mode:** The pages use the settings panel. A picked game has a filled box, so the pick does not depend on color. The PIN keypad shows a new PIN and hides an old one.
 - **Layouts:** Screens of 1660 units or more use the wide layout. 4:3, 3:2 and 1:1 handhelds use the compact layout, with the hints under both columns.

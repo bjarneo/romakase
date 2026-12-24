@@ -1,0 +1,170 @@
+/* The community page: the counter inside the sushi bar, with a conveyor belt.
+   It uses the tokens and the sections of landing.css. */
+
+/* Hero. The art is the window of the bar, enlarged. */
+.counter {
+  position: relative;
+  overflow: hidden;
+  background: #04133a;
+}
+.counter-art {
+  position: absolute;
+  inset: 0;
+}
+.counter-art img {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: max(300%, 2900px);
+  max-width: none;
+  /* Moves the counter of the bar to the lower right corner. */
+  transform: translate(35.4%, 41.6%);
+  image-rendering: pixelated;
+}
+.counter-art::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #04133a 26%, rgb(4 19 58 / 0.82) 48%, transparent 78%),
+    linear-gradient(#04133a, transparent 24%);
+}
+.counter-copy {
+  position: relative;
+  padding-bottom: clamp(190px, 17vw, 250px);
+}
+.counter h1 {
+  /* Two lines, so that the text stays on the dark side of the art. */
+  max-width: 4.4em;
+  margin-top: clamp(28px, 4vw, 60px);
+  font-size: clamp(88px, 12vw, 172px);
+  line-height: 0.8;
+  text-shadow: 0 6px 0 #04133a;
+}
+.counter-copy > p {
+  max-width: 560px;
+  margin-top: 34px;
+  font-size: clamp(18px, 1.5vw, 21px);
+  line-height: 1.5;
+}
+.counter .ctas {
+  margin-top: 28px;
+}
+
+/* One pixel of the belt is 6 CSS pixels. The strip repeats after 200 pixels. */
+.belt {
+  --cell: 6px;
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(22 * var(--cell));
+}
+.belt div {
+  width: calc(100% + 200 * var(--cell));
+  height: 100%;
+  margin-left: calc(-200 * var(--cell));
+  background: url('../assets/belt.png') 0 0 / calc(200 * var(--cell)) 100% repeat-x;
+  image-rendering: pixelated;
+  animation: belt 40s steps(200) infinite;
+}
+@keyframes belt {
+  to { transform: translateX(calc(200 * var(--cell))); }
+}
+
+/* The shared games: one full row for each game. */
+.lp .risk {
+  color: var(--fg);
+}
+.shared {
+  margin-top: 44px;
+}
+.shared li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 28px clamp(32px, 4.4vw, 64px);
+  padding-block: 36px;
+  border-top: 3px solid var(--line);
+}
+.shared-cover {
+  flex: 1.15 1 min(480px, 100%);
+  border: 3px solid var(--fg);
+}
+.shared-cover:hover {
+  border-color: var(--accent);
+}
+.shared-cover img {
+  width: 100%;
+  aspect-ratio: 960 / 544;
+  image-rendering: pixelated;
+}
+.shared-text {
+  flex: 1 1 min(400px, 100%);
+  min-width: 0;
+}
+.shared-text > * + * {
+  margin-top: 14px;
+}
+.shared h3 {
+  font-size: clamp(48px, 5.4vw, 80px);
+  line-height: 0.88;
+  overflow-wrap: anywhere;
+}
+.shared-facts {
+  font-weight: 600;
+}
+.shared-release {
+  font-variant-numeric: tabular-nums;
+}
+.shared-links {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.shared-empty {
+  gap: 16px;
+  margin-top: 44px;
+  padding: 40px 24px;
+}
+
+/* The two ways to install a game */
+.ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 40px 72px;
+  margin-top: 48px;
+}
+.ways > div {
+  padding-top: 24px;
+  border-top: 3px solid var(--bg);
+}
+.ways h3 {
+  font-size: 46px;
+  line-height: 1;
+}
+.ways p {
+  max-width: 66ch;
+  margin-top: 14px;
+}
+
+/* Share */
+.steps pre {
+  margin-top: 14px;
+  background: var(--deep);
+}
+
+@media (max-width: 760px) {
+  .belt {
+    --cell: 4px;
+  }
+  .counter-copy {
+    padding-bottom: 170px;
+  }
+  .counter-art::after {
+    background: linear-gradient(#04133a 52%, rgb(4 19 58 / 0.55) 76%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .belt div {
+    animation: none;
+  }
+}

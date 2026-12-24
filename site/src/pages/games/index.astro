@@ -1,0 +1,154 @@
+---
+import '../../styles/landing.css';
+import '../../styles/community.css';
+import Base from '../../layouts/Base.astro';
+import Foot from '../../components/Foot.astro';
+import Logo from '../../components/Logo.astro';
+import { communityGames } from '../../data/community';
+import street from '../../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const repo = 'https://github.com/bjarneo/romakase';
+const guide = `${repo}/blob/main/community/README.md`;
+const games = await communityGames();
+
+const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+const players = (n: string) => (n === '1' ? '1 player' : `${n} players`);
+---
+<Base
+  title="Community games | RomakaseOS"
+  description="LÖVE games that players share for RomakaseOS. Install them from the launcher, or share your own with a link to a GitHub repository that has tagged releases."
+  themeColor="#04133a"
+>
+  <div class="lp" id="top">
+    <!-- The counter of the bar. The colours here stay the same in every scheme. -->
+    <header class="counter night">
+      <div class="counter-art" aria-hidden="true"><img src={street} width="1536" height="1024" fetchpriority="high" alt="" /></div>
+      <div class="lp-wrap counter-copy">
+        <nav class="nav" aria-label="Main">
+          <a class="nav-home" href={base} aria-label="RomakaseOS home"><Logo class="nav-logo" /></a>
+          <a class="nav-more" href={`${base}#games`}>Built-in games</a>
+          <a class="nav-more" href="#install">How to install</a>
+          <a href="#share">Share</a>
+          <a href={repo}>GitHub</a>
+        </nav>
+        <h1>Fresh off the belt.</h1>
+        <p>LÖVE games that players make and share for RomakaseOS. Browse them here or in the launcher, and put your own game next to them.</p>
+        <div class="ctas">
+          {games.length > 0 && <a class="btn cta cta-solid" href="#games">Browse the games</a>}
+          <a class:list={['btn cta', games.length > 0 ? 'cta-line' : 'cta-solid']} href="#share">Share your game</a>
+        </div>
+      </div>
+      <div class="belt" aria-hidden="true"><div></div></div>
+    </header>
+
+    <main>
+      <section id="games" class="sec" aria-labelledby="games-h">
+        <div class="lp-wrap">
+          <div class="sec-head">
+            <h2 id="games-h">{games.length > 0 ? 'Take a plate.' : 'No plates yet.'}</h2>
+            <p class="soft"><strong class="risk">Install at your own risk.</strong> RomakaseOS does not check these games. A game is a program, so it can read, change and delete the files on your device. Look at its repository first.</p>
+          </div>
+
+          {games.length > 0 ? (
+            <ol class="shared">
+              {games.map((g, i) => (
+                <li id={g.id}>
+                  <a class="shared-cover" href={g.repo} tabindex="-1" aria-hidden="true">
+                    <img src={new URL(g.cover).pathname} alt="" width="960" height="544" loading={i < 2 ? 'eager' : 'lazy'} decoding="async" />
+                  </a>
+                  <div class="shared-text">
+                    <h3>{g.name}</h3>
+                    <p class="shared-facts">{g.genre}, {players(g.players)}, by {g.author}</p>
+                    <p>{g.desc}</p>
+                    <p class="soft shared-release">Version {g.version.replace(/^v(?=\d)/, '')} from <time datetime={g.date}>{day.format(new Date(g.date))}</time></p>
+                    <p class="shared-links">
+                      <a class="more" href={g.repo}>View {g.name} on GitHub</a>
+                      <a class="more" href={g.file}>Download the .love file, {megabytes(g.size)}</a>
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <div class="seat shared-empty">
+              <span>The first one is yours.</span>
+              <p>Nobody has shared a game yet. <a class="more" href="#share">Be the first</a></p>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section id="install" class="sec paper" aria-labelledby="install-h">
+        <div class="lp-wrap">
+          <h2 id="install-h">Two ways to&nbsp;get&nbsp;a&nbsp;game.</h2>
+          <div class="ways">
+            <div>
+              <h3>In the launcher</h3>
+              <p>Press START and select <strong>Community games</strong>. Pick a game and press A. The launcher downloads it, compares it with the list and puts it into the Romakase section.</p>
+              <p>An arrow marks a game with a new version. Press X to remove a game. Its saves stay.</p>
+              <p>This row comes with the first release after v0.7.0. To get it, open System update in the same menu.</p>
+            </div>
+            <div>
+              <h3>With the .love file</h3>
+              <p>Download the file from this page. On the TV, press START, select <strong>Upload games</strong> and scan the QR code with your phone. Then send the file to the Romakase section.</p>
+              <p>You can also copy the file to <code>/userdata/roms/romakase/</code>. LÖVE 11.5 plays the same file on Linux, macOS and Windows.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="share" class="sec" aria-labelledby="share-h">
+        <div class="lp-wrap install">
+          <div class="install-copy">
+            <h2 id="share-h">Put your game on the belt.</h2>
+            <p class="soft">A shared game is a link to your GitHub repository. You keep the code, the licence and the releases. This page and the launcher only point to them.</p>
+            <p class="soft">No game yet? <a href={`${repo}/blob/main/docs/game-spec.md#create-a-game`}>Start with the template</a>.</p>
+          </div>
+          <ol class="steps">
+            <li>
+              <span class="num" aria-hidden="true">1</span>
+              <div>
+                <h3>Tag a release</h3>
+                <p>Attach exactly one <code>.love</code> file to it.</p>
+                <pre tabindex="0" aria-label="Commands to make a release">{`git tag v1.0.0
+git push origin v1.0.0
+gh release create v1.0.0 my-game.love`}</pre>
+              </div>
+            </li>
+            <li>
+              <span class="num" aria-hidden="true">2</span>
+              <div>
+                <h3>Add a folder</h3>
+                <p>Fork the RomakaseOS repository. Add <code>community/my-game/</code> with a <code>cover.png</code> of 960 by 544 pixels and this <code>meta.yml</code>:</p>
+                <pre tabindex="0" aria-label="Example of meta.yml">{`name: My Game
+desc: One or two sentences about the game.
+genre: Puzzle
+players: "1"
+repo: https://github.com/you/my-game`}</pre>
+              </div>
+            </li>
+            <li>
+              <span class="num" aria-hidden="true">3</span>
+              <div>
+                <h3>Open a pull request</h3>
+                <p>A check reads your release and the cover. After the merge, the game is on this page and in the launcher.</p>
+                <p><a class="more" href={guide}>Read the guide and the rules</a></p>
+              </div>
+            </li>
+            <li>
+              <span class="num" aria-hidden="true">4</span>
+              <div>
+                <h3>Ship the next version</h3>
+                <p>Tag another release in your repository. The list picks it up within one day, and the launcher offers the update. You need no other pull request.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <Foot />
+  </div>
+</Base>

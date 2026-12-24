@@ -1,0 +1,40 @@
+name: Check community games
+
+on:
+  pull_request:
+    paths: ['community/**', 'site/**', '.github/workflows/community.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check the games and build the site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+
+      - run: npm ci
+        working-directory: site
+
+      # The build stops when a game that this pull request changes has a problem.
+      - name: Check the changed games and build the site
+        env:
+          BASE: origin/${{ github.base_ref }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          games=()
+          while IFS= read -r id; do
+            if [[ -d "community/$id" ]]; then games+=("$id"); fi
+          done < <(git diff --name-only "$BASE...HEAD" -- community | cut -d/ -f2 | sort -u)
+          echo "Changed games: ${games[*]:-none}"
+          cd site
+          CHECK_GAMES="${games[*]}" npm run build

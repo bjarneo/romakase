@@ -1,0 +1,30 @@
+---
+// The footer of the landing page and of the community page. landing.css has its style.
+import Logo from './Logo.astro';
+import street from '../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
+import trailer from '../../../docs/romakase.mp4?url';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const repo = 'https://github.com/bjarneo/romakase';
+const x = 'https://x.com/iamdothash';
+const releases = `${repo}/releases/latest`;
+const tryHref = `${base}try/`;
+---
+<!-- The wet street. -->
+<footer class="foot night">
+  <img class="foot-art" src={street} width="1536" height="1024" loading="lazy" decoding="async" alt="" />
+  <div class="lp-wrap foot-in">
+    <div class="foot-top">
+      <Logo class="foot-logo" label="Romakase" />
+      <div class="ctas">
+        <a class="btn cta cta-solid" href={tryHref}>Play in your browser</a>
+        <a class="btn cta cta-line" href={releases}>Download for PC</a>
+      </div>
+    </div>
+    <div class="foot-grid">
+      <p class="foot-links"><a href={repo}>GitHub</a><a href={trailer}>60-second promo</a><a href={x}>@iamdothash on X</a></p>
+      <p>RomakaseOS code and games are MIT licensed. Bundled software keeps its own licence.</p>
+      <p>Built on Arch Linux, libretro, LÖVE and SDL2. Palettes and design language from Omarchy. Appliance idea from KNULLI.</p>
+    </div>
+  </div>
+</footer>
