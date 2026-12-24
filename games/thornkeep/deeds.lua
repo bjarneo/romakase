@@ -1259,7 +1259,7 @@ function M.forget(n)
 end
 -- Keep the last good save as a backup before a new one replaces it.
 function M.save()
-  if not love or not G.hero then return true end
+  if not love or not G.hero or M.locked then return true end
   local fs=love.filesystem
   local text=M.pack()
   if M.saved then fs.write(file(M.slot,'bak'),M.saved) end

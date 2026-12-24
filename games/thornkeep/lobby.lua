@@ -5,6 +5,7 @@ local floor,min,max,abs=math.floor,math.min,math.max,math.abs
 local X,G,M,H,A,U,F,Board,Pen=require 'data',require 'game',require 'deeds',require 'hero',require 'audio',require 'ui',require 'folio',require 'board',require 'pen'
 local gold,white,dim,cream,red,green='ffdb87','fff3ce','a8977c','ffe8a0','ff8a7a','9ae05a'
 local rnd=love.math.random
+local extreme                -- Start the extreme test.
 local begin                  -- Start the realm. It gets a save, or the calling and the style of a new hero.
 local clock=0
 local function sound(s) G.sound(s) end
@@ -27,7 +28,8 @@ end
 -- The list of the heroes -----------------------------------------------------------------
 local list,free,sel,ask={},nil,1,nil
 local looks={}
-local function rows() return #list+2 end
+-- After the heroes come the rows New hero, Extreme test and Quit.
+local function rows() return #list+3 end
 function L.open(keep)
   list,free=M.heroes()
   looks,ask={},nil
@@ -134,6 +136,7 @@ local function pressTitle(b)
       local save=not c.broken and M.load(c.slot)
       if save then sound 'select' begin(save) else sound 'deny' end
     elseif sel==n then sound 'select' love.event.quit()
+    elseif sel==n-1 then sound 'select' extreme()
     elseif free then sound 'select' create()
     else sound 'deny' end
   end
@@ -183,7 +186,7 @@ local function drawTitle(vw,vh)
   F.label('An open realm of steel, spells and fate',vw,2*tag,'fff3ce',F.gilt)
   g.pop()
   if few then
-    button('New hero',sel==1,vw/2,floor(vh*.51)+21,84) button('Quit',sel==2,vw/2,floor(vh*.51)+42,84)
+    for i,s in ipairs{'New hero','Extreme test','Quit'} do button(s,sel==i,vw/2,floor(vh*.47)+21*i,92) end
     U.hint('a','Select',6,vh-13)
     return
   end
@@ -208,6 +211,7 @@ local function drawTitle(vw,vh)
       U.text(U.kit.fit(c.name,wide-26-U.width(right)),x+13,ry+3,on and white or cream)
       U.text(right,x+wide-12,ry+3,on and cream or dim,'r')
     elseif i==rows() then U.text('Quit',x+13,ry+3,on and white or cream)
+    elseif i==rows()-1 then U.text('Extreme test',x+13,ry+3,on and white or cream) U.text('Measure this device',x+wide-12,ry+3,dim,'r')
     else U.text('New hero',x+13,ry+3,free and green or dim) if not free then U.text('The list is full',x+wide-12,ry+3,dim,'r') end end
   end
   local c=list[sel]
@@ -285,7 +289,7 @@ local function drawCreate(vw,vh)
     or {{'a',(fields[new.sel][1]=='name' and 'Write') or fields[new.sel].board and 'Colours' or 'Next'},{'x','Turn'},{'y','Chance'},{'b','Back'}},x+8,y+ph-13)
 end
 function L.draw(vw,vh,t) clock=t if L.mode=='title' then drawTitle(vw,vh) else drawCreate(vw,vh) end end
-function L.start(fn) begin=fn end
+function L.start(fn,test) begin,extreme=fn,test end
 -- Read the state for a test.
 function L.state() return {list=list,free=free,sel=sel,ask=ask,new=new,picker=picker} end
 return L

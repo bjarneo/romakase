@@ -148,6 +148,11 @@ The first page of the Book of Deeds lists all pages. Button A opens a page, and 
 The bowyer makes heads and small statues of foes that you defeated. The sign of your house gives each piece a place on the walls.
 The first plain job on each notice board is the hunt of the day. The map shows the place.
 The game saves each 90 seconds when no foe is near, after a rest and on exit. It stores the realm of the first hero in `realm.sav` and the previous save in `realm.bak`.
+The row `Extreme test` on the title screen measures the device. The test has five acts, and it takes about 75 seconds. In the last act, more foes come until three seconds in a row are slow, or until the horde has 480 creatures.
+The numbers on the picture show the speed, the processor, the graphics chip and the memory. A card with the results comes at the end, and the file `extreme.txt` in the save folder keeps them. The test never writes a save. Button X hides the numbers, and B stops the test.
+To run it on a device over SSH and get the time of each frame, use `./scripts/stress-thornkeep.sh user@host`.
+On the Mali graphics chip, the driver tells its busy time only after `echo 1 > /sys/class/drm/card*/device/profiling`. The test leaves out each number that the device does not tell.
+
 The title screen lists up to 8 heroes. Each hero has a realm of his own. The files of the second hero are `realm2.sav` and `realm2.bak`. The file `realm2.card` holds what the list shows.
 Button X in the list deletes a hero after a question. The last deleted save stays in the folder as `gone.sav`. To bring this hero back, give the file the name of a free number.
 A new hero has a name of your own with up to 14 letters. Write it with the sheet of letters or with a keyboard.
@@ -510,6 +515,7 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `cast.lua` lists the figures and their colours.
 - `models.lua` gives each kind of figure its shapes and joints.
 - `faces.lua` holds the faces of people and the colours of their eyes. `hair.lua` holds the cuts and the beards. Put a new face or cut at the end of its list, because a save holds its number.
+- `stress.lua` holds the extreme test with its acts, its numbers and its cards. `probe.lua` reads the load of the device from the files of Linux.
 - `pen.lua` holds the sheet of letters. `Pen.open` starts it with a title, a text and a function that gets the name. The names of heroes and runes use it.
 - `lobby.lua` holds the title screen with the list of the heroes, the screen of a new hero and the sheet of letters. `board.lua` draws the board of colours for this screen and for the weaver.
 - `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons and the icons use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.

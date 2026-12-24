@@ -11,6 +11,7 @@ local pad
 local held,repeatT={},0
 local ways={'up','down','left','right'}
 local clock,stale,wake=0,true,2
+local Stress=require 'stress'  -- The extreme test.
 local Pen=require 'pen'    -- The sheet of letters for a name.
 local Lobby               -- The list of the heroes and the making of a new one.
 
@@ -552,6 +553,7 @@ local function press(b)
   wake=2
   if b=='b' then spurs=false end
   if mode=='title' then return Lobby.press(b) end
+  if Stress.on then return Stress.press(b) end
   if Pen.now then return Pen.press(b) end
   if U.top() then U.press(b) if not U.top() then stale=true end return end
   local h=G.hero
@@ -714,13 +716,14 @@ function love.load()
   U.load()
   F=require 'folio'
   Lobby=require 'lobby'
-  Lobby.start(start)
+  Lobby.start(start,function() Stress.begin(start) end)
   love.mouse.setVisible(false)
   pad=love.joystick.getJoysticks()[1]
   U.pad=connected() or false
   setScreen()
   Stage.start()
   buildTitle()
+  if os.getenv 'THORNKEEP_EXTREME'=='1' then Stress.begin(start) end
   -- Free the decoded pictures and the raw map.
   collectgarbage() collectgarbage() collectgarbage('stop')
   kept=collectgarbage('count')
@@ -784,7 +787,7 @@ function love.run()
       local shown=love.timer.getTime()
       -- The longest work of the last frames. One long frame counts for about a second.
       busy=max(ready-started,busy*.98)
-      Stage.share((ready-started)/interval)
+      Stage.share((Stress.on and Stress.work(ready-started) or ready-started)/interval)
       local before=locked
       locked=synced and pause==0 and shown-ready>.001
       if locked then
@@ -797,7 +800,9 @@ function love.run()
       end
       -- A display that sets the pace took the picture just now. On other displays, a picture that is ready early still fills its frame.
       Meter.frame((locked or before) and shown or max(shown,deadline),ready-started,pause==0 and interval)
+      if Stress.on then Stress.frame((locked or before) and shown or max(shown,deadline),ready-started,interval) end
       rest(deadline-love.timer.getTime())
+      if Stress.over then Stress.stop() end
     else
       deadline,locked=nil,false
       rest(pause>rested and min(.025,pause-rested) or .025)
@@ -813,6 +818,7 @@ local function damp()
 end
 function love.update(dt)
   dt=min(dt,.05)
+  if Stress.on then dt=Stress.dt(dt) end
   clock=clock+dt
   U.clock=clock
   A.collect()
@@ -827,7 +833,8 @@ function love.update(dt)
       if w.update then w.update(dt) end
       if w.pan then local px,py=axes() if px~=0 or py~=0 then w.pan(px,py,dt) wake=1 end end
     else
-      local ix,iy=axes()
+      local ix,iy
+      if Stress.on then ix,iy=Stress.steer(dt) else ix,iy=axes() end
       G.update(dt,ix,iy)
       M.update(dt)
       follow(dt)
@@ -873,7 +880,7 @@ function love.draw()
     if G.flash>0 then g.setColor(.8,.88,1,G.flash*1.4) g.rectangle('fill',0,0,vw,vh) end
     local h=G.hero
     if h.hp<h.max*.25 and not h.shade then g.setColor(.8,.05,.1,.16+.08*sin(G.time*6)) g.rectangle('fill',0,0,vw,3) g.rectangle('fill',0,vh-3,vw,3) g.rectangle('fill',0,0,3,vh) g.rectangle('fill',vw-3,0,3,vh) end
-    if not U.stack[1] or U.stack[1].name~='menu' then U.hud() end
+    if Stress.on then Stress.draw(vw,vh) elseif not U.stack[1] or U.stack[1].name~='menu' then U.hud() end
     for _,w in ipairs(U.stack) do if w==U.top() or w.draw==nil then U.drawWindow(w) end end
     if F.waits() then wake=1 end
     if U.top() and #G.log>0 and G.log[#G.log][2]==G.time and U.top().name~='map' then

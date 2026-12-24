@@ -8,7 +8,7 @@ local other=tonumber(os.getenv 'TK_SEED' or '')
 if other then local seed=math.randomseed math.randomseed=function(n) seed((n or 0)+other*7919) end end
 local packs=dofile('scripts/thornkeep/packs.lua')
 -- The tests of the figures and the marks need the most time. Each one is a file in scripts/thornkeep/rules, and a part of its own.
-local blocks={'worker','heroes','people','crawlers','dragons','arms','marks','moves','beasts','plates','pace','fair','cheats'}
+local blocks={'worker','heroes','extreme','people','crawlers','dragons','arms','marks','moves','beasts','plates','pace','fair','cheats'}
 if not part then
   -- A script that loads this file without the name of a part must not start all parts again in each part.
   assert(not os.getenv 'THORNKEEP_PART','A part of the rules test cannot start all parts. Give the name of a part.')
