@@ -175,7 +175,7 @@ function S.frame(out,work,interval)
   end
   if not S.act then return end
   -- One file in each fourth frame, and new numbers on the display about two times in one second.
-  if not tape and S.frames%4==0 then ticks=ticks+1 Probe.step(ticks) end
+  if not tape and S.frames%4==0 and not Probe.fetch() then ticks=ticks+1 Probe.step(ticks) end
   if S.frames%(4*Probe.JOBS+4)==0 then sample() S.stale=true end
 end
 -- The time of one step of the realm, and the part of a frame that the work takes. A tape gives those of the first run.
@@ -222,6 +222,7 @@ function S.begin(start)
   n,last,lateN,stripAt,recentAt,ticks,samples,peak,sum=0,nil,0,0,0,0,0,{},{}
   ffi.fill(strip,ffi.sizeof(strip))
   Probe.start()
+  if not S.tape then Probe.away() end
   if S.tape then S.device,S.cpu,S.gpu,S.count,S.total=unpack(S.tape.device) S.total=tonumber(S.total) else S.device,S.cpu,S.gpu,S.count,S.total=Probe.device,Probe.cpu,Probe.gpu,Probe.count,Probe.now.total end
   log=not S.tape and (os.getenv 'THORNKEEP_EXTREME_LOG' or '')~='' and {} or nil
   math.randomseed(SEED) love.math.setRandomSeed(SEED)
@@ -240,6 +241,7 @@ function S.begin(start)
 end
 function S.stop()
   if not S.on then return end
+  Probe.rest()
   S.on,S.act,S.over=false,nil,nil
   M.locked,G.safe,S.intro=nil,S.safe,nil
   U.slow=S.slow
@@ -395,8 +397,8 @@ end
 -- The texts change four times in one second, so that a person can read them. Between two changes each panel is one picture, because the
 -- texts and the bars take 2 ms on a handheld. The panels change in turn, so that no frame has the work of all three.
 -- Each panel has its size and a function that draws it.
-local panels={{262,116,frames},{262,134,device},{0,62,bottom}}
-local EVERY=15
+local panels={{262,116,frames},{262,134,device},{0,62,bottom},{262,116,line}}
+local EVERY,CURVE=15,4     -- The frames between two pictures of a panel, and of the curve.
 function S.panels(vw,vh)
   if S.intro or S.card or S.hide or not S.act then return end
   panels[3][1]=vw*2-16
@@ -405,7 +407,7 @@ function S.panels(vw,vh)
     local w,h=ceil(q[1]*k),ceil(q[2]*k)
     local new=not q.canvas or q.canvas:getWidth()~=w or q.canvas:getHeight()~=h
     if new then if q.canvas then q.canvas:release() end q.canvas=g.newCanvas(w,h) end
-    if new or q.act~=S.act or S.frames%EVERY==(i-1)*5 then
+    if new or q.act~=S.act or i<4 and S.frames%EVERY==(i-1)*5 or i==4 and S.frames%CURVE==1 then
       q.act,q.k=S.act,k
       g.push 'all' g.reset() g.setCanvas(q.canvas) g.clear(0,0,0,0) g.scale(k)
       if i==3 then g.translate(-8,70-vh*2) q[3](vw*2,vh*2) else q[3](0,0) end
@@ -427,9 +429,9 @@ function S.draw(vw,vh)
   if S.intro then intro(vw*2,vh*2) elseif S.card then card(vw*2,vh*2)
   elseif not S.hide and S.act then
     g.setColor(1,1,1) g.setBlendMode('alpha','premultiplied')
-    put(panels[1],8,8) put(panels[2],vw*2-270,8) put(panels[3],8,vh*2-70)
+    put(panels[1],8,8) put(panels[2],vw*2-270,8) put(panels[3],8,vh*2-70) put(panels[4],8,8)
     g.setBlendMode('alpha')
-    line(8,8) tally(vw*2,vh*2)
+    tally(vw*2,vh*2)
   end
   g.pop()
   S.stale=false

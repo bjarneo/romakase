@@ -693,6 +693,8 @@ function T.begin() tick,wantCount=tick+1,0 end
 local load=0
 function T.share(part)
   load=max(0,load+(part>load and .045 or -.005))
+  -- With little time left, the poses of a crowd take turns. main.lua reads this.
+  T.tight=load>.55 or T.tight and load>.4
   T.budget=T.most*(load<.7 and .73+.27*min(1,(.7-load)*8) or .73-.44*min(1,(load-.7)*4))
 end
 -- Ask for the picture of a figure. q holds the look, the angle, the pose, its key and the cell.

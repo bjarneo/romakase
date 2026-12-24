@@ -2,6 +2,8 @@
 -- A file that is absent leaves its number nil, and the test then does not show this number.
 -- The kernel tells the busy time of the graphics chip for each program in /proc/self/fdinfo. Panfrost does this only after its switch
 -- profiling is on.
+-- The kernel needs up to 2 ms for these files on a handheld. So a thread reads them, and no frame waits for it. Without threads, the
+-- test reads one file in a frame.
 local P={now={cores={}}}
 local ffi=require 'ffi'
 local floor,max,min=math.floor,math.max,math.min
@@ -55,6 +57,45 @@ function P.start()
   local _,count=info:gsub('processor%s*:','') P.count=count
   now.total=tonumber((all '/proc/meminfo' or ''):match 'MemTotal:%s*(%d+)' or 0)/1024
   for i=1,6 do P.step(i) end
+end
+-- Let a thread read the files. Each answer is a table with all numbers.
+local ask,got,thread
+local EVERY=.45
+function P.away()
+  P.rest()
+  if not (love.thread and love.thread.newThread) then return false end
+  ask,got=love.thread.newChannel(),love.thread.newChannel()
+  thread=love.thread.newThread [[
+    if jit then jit.on() end
+    require 'love.timer'
+    local ask,got,files=...
+    local P=require 'probe'
+    P.read(files)
+    for i=1,P.JOBS do P.step(i) end
+    while not ask:demand(files.every) do
+      for i=1,P.JOBS do P.step(i) end
+      local q=P.now
+      local cores={} for i=1,q.count or 0 do cores[i]=q.cores[i] or 0 end
+      got:clear() got:push{cpu=q.cpu,game=q.game,count=q.count,clock=q.clock,heat=q.heat,gpuHeat=q.gpuHeat,ram=q.ram,gpu=q.gpu,driver=q.driver,gpuClock=q.gpuClock,cores=cores}
+    end
+  ]]
+  thread:start(ask,got,{clocks=clocks,heat=heat,gpuHeat=gpuHeat,fds=fds,clock=gpuClock and gpuClock[1],unit=gpuClock and gpuClock[2],every=EVERY})
+  return true
+end
+-- Take the newest answer of the thread. Return false when no thread works.
+function P.fetch()
+  if not thread then return false end
+  if not thread:isRunning() then thread=nil return false end
+  local q=got:pop()
+  if q then q.total=P.now.total P.now=q end
+  return true
+end
+-- End the thread.
+function P.rest() if thread then ask:push 'stop' thread=nil end end
+-- The thread gets the names of the files, because it has no graphics.
+function P.read(q)
+  clocks,heat,gpuHeat,fds=q.clocks,q.heat,q.gpuHeat,q.fds
+  gpuClock=q.clock and {q.clock,q.unit}
 end
 pcall(ffi.cdef,'int getpid(void);')
 local units={KiB=1/1024,MiB=1,B=1/1048576}

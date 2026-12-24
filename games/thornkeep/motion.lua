@@ -224,6 +224,18 @@ end
 -- to the next. The thread of worker.lua sends such a state back to the game.
 M.writes={}
 for k in ('step pace run time fall low fly cast roll trail past act at u k air glide bank turn hop form free stand anger extra flow swing gust flap wind hit follow which striker before start joined blows far goal afoot chill'):gmatch '%a+' do M.writes[k]=true end
+-- The state of each figure starts as a copy of one empty table with room for all its fields. So the compiled code of the scene finds
+-- a field at the same place in each state. crowd.lua explains this for the bodies.
+local state
+do
+  local rows={}
+  for name in ([[
+  act afoot ahead aims air anger angle at bank base beat before blows cast cut drawn ends extra f0 fade fall far flap flow
+  flowing fluttered follow form free from glide goal gust h0 heading hit idle joined k kept key late lead len live look
+  low mood now pace part pose rest run s0 shot shown spell spin stand start state step still striker swing swinging t time
+  turn u up v w0 wait went which wind wing x y cell wyrm glow idles]]):gmatch '%S+' do rows[#rows+1]=name..'=nil' end
+  state=assert(loadstring('return {'..table.concat(rows,',')..'}'))
+end
 local seed=0
 -- Set the point of the stride at which the next figure starts, and return the old one.
 function M.seed(v) local old=seed seed=v return old end
@@ -231,9 +243,11 @@ local function facing(e) return atan2(e.fy-e.fx,e.fx+e.fy) end
 local function fresh(e,now)
   -- Figures that appear together must not move together.
   seed=(seed+.618034)%1
-  return {x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,late=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,form=1,
+  local a=state()
+  for k,v in pairs{x=e.x,y=e.y,now=now,heading=facing(e),v=0,step=seed,lead=seed<.5 and .28 or .78,time=seed*4,run=0,pace=0,late=0,wind=0,hit=0,follow=0,spell=0,low=0,fall=0,drawn=0,form=1,
     turn=0,k=0,u=0,stand=1,air=e.air and 1 or 0,glide=0,bank=0,still=0,wait=3+seed*9,mood=seed,flow=0,flowing=0,swing=0,swinging=0,gust=min(1.2,M.air*.37),flap=seed*4,fluttered=-1,
-    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1,flow=0,swing=0,gust=0,flap=0,chill=0}}
+    pose={step=0,pace=0,run=0,wind=0,hit=0,follow=0,time=0,fall=0,roll=0,low=0,trail=0,past=ffi.new('float[27]'),cast=false,fly=false,act=nil,u=0,k=0,air=0,glide=0,bank=0,turn=0,hop=0,form=1,flow=0,swing=0,gust=0,flap=0,chill=0}} do a[k]=v end
+  return a
 end
 -- Bring the state of a figure to the time now and write its pose. detail is the number of pictures in one stride.
 -- The key tells one picture from another. The hero gets a new picture for every small change.

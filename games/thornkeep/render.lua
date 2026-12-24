@@ -1035,7 +1035,28 @@ end
 local MOST=96                     -- The most tiles of a strip.
 local caches={{},{}}              -- One for the view and one for the visits of the title screen.
 local function strip(s) return {s=s,n=0,room=0,loose=0,tufts=0,items=0,from=0,to=-1,stamp=-1,era=-1,kind=ffi.new('uint8_t[?]',MOST*2),
-  loosed=ffi.new('int32_t[?]',MOST),tuft=ffi.new('int32_t[?][6]',MOST),item=ffi.new('int32_t[?]',MOST)} end
+  loosed=ffi.new('int32_t[?]',MOST),tuft=ffi.new('int32_t[?][6]',MOST),item=ffi.new('int32_t[?]',MOST),
+  -- The quads of the things and walls that never move. A thing without quads here has none in this list, and stand draws it.
+  wide=0,first=ffi.new('int32_t[?]',MOST+1),fixed=ffi.new('uint8_t[?]',MOST),house=ffi.new('int32_t[?]',MOST)} end
+local stand
+local nobody={lampPower=0}
+-- Tell if the thing on the tile i and its part of a building always look the same from outside.
+local function firm(i)
+  local th,b=World.thing[i],World.build[i]
+  if th>0 then
+    local def=D.things[th]
+    if isWall[th]~=1 and (def.tall or th==stall or th==banner or th==ghostlamp or moves[th]>0 or bends[th]>0) then return false end
+  end
+  if b>0 then
+    local r=World.places.buildings[b]
+    if r.skin then return true end
+    if not r.tiles then survey(r) end
+    if r.tiles[(floor(i/W)-r.y0)*(r.x1-r.x0+1)+i%W-r.x0].smoke>0 then return false end
+    -- A flag moves at the front of a hall.
+    if r.kind=='hall' and floor(i/W)==r.y1 and i%W==r.dx-4 then return false end
+  end
+  return true
+end
 -- Fill the strip q with the tiles between a and b. No quad of the picture is there yet.
 local function fill(q,s,a,b)
   local thing,build,edge,terrain,height,shade,floors=World.thing,World.build,World.edge,World.terrain,World.height,World.shade,World.floor
@@ -1073,6 +1094,19 @@ local function fill(q,s,a,b)
   if n>0 then ffi.copy(q.data,dots,n*80) end
   q.n,q.loose,q.tufts,q.items=n,loose,tufts,items
   n=0
+  local room=inside
+  inside=0
+  for k=0,items-1 do
+    local d=q.item[k]
+    local i=(s-d)/2*W+(s+d)/2
+    local yes=firm(i)
+    q.first[k],q.fixed[k],q.house[k]=n,yes and 1 or 0,build[i]
+    if yes then stand(nobody,1,s,d) end
+  end
+  q.first[items]=n
+  if n>q.wide then q.wide=n+8 q.stuff=ffi.new('float[?]',q.wide*20) q.solid=ffi.cast('int32_t*',q.stuff) end
+  if n>0 then ffi.copy(q.stuff,dots,n*80) end
+  inside,n=room,0
   ox,oy,vh,paint,dark,still=x0,y0,high,marks,gloom,false
 end
 -- Bring the strips from s0 to s1 up to date for the tiles from d0 to d1.
@@ -1087,12 +1121,12 @@ local function renew(cache,s0,s1,d0,d1)
     end
   end
 end
--- Move the quads of a strip into the view.
-local function pour(q)
+-- Move quads of a strip into the view, from the quad a to the quad before b.
+local function pour(from,whole,a,b)
   -- The place in the picture sheet and the colour move as whole numbers.
-  local from,whole,to,into=q.data,q.whole,dots,cells
+  local to,into=dots,cells
   local m=n
-  for k=0,min(q.n,MAXQ-n)*20-20,20 do
+  for k=a*20,min(b,a+MAXQ-n)*20-20,20 do
     local y0,y1,y2,y3=from[k+1]+oy,from[k+6]+oy,from[k+11]+oy,from[k+16]+oy
     local right,left=from[k+5]+ox,from[k+15]+ox
     if max(y0,y1,y2,y3)>0 and min(y0,y1,y2,y3)<vh and right>0 and left<vw then
@@ -1136,7 +1170,7 @@ local function stain(q,d0,d1)
   end
 end
 -- Draw the thing and the part of a building on the tile d of the diagonal o. cursor is the first figure in front of them.
-local function stand(scene,cursor,o,d)
+function stand(scene,cursor,o,d)
   local terrain,floors,thing,build,edge=World.terrain,World.floor,World.thing,World.build,World.edge
   local buildings=World.places.buildings
   local x,y=(o+d)/2,(o-d)/2
@@ -1152,7 +1186,7 @@ local function stand(scene,cursor,o,d)
     end
     local sx,sy=d*16+ox,o*8+oy+8-z
     -- The smoke of a chimney is higher than each thing.
-    if sy>-8 and sy<vh+(b>0 and 155 or 110) then
+    if still or sy>-8 and sy<vh+(b>0 and 155 or 110) then
       local closed=b>0 and b~=inside
       if th>0 and (not closed or isWall[th]==1) then
         if isWall[th]==1 then
@@ -1330,7 +1364,7 @@ function R.draw(scene,dry)
     -- Ground of this diagonal.
     if s<=s1 then
       local q=cache[s%256]
-      if q.n>0 then pour(q) end
+      if q.n>0 then pour(q.data,q.whole,0,q.n) end
       for k=0,q.loose-1 do local d=q.loosed[k] if d>=d0 and d<=d1 then soil(s,d) end end
       if q.tufts>0 then sway(q) end
       if paint then stain(q,d0,d1) end
@@ -1345,7 +1379,12 @@ function R.draw(scene,dry)
     local q=cache[o%256]
     for k=0,q.items-1 do
       local d=q.item[k]
-      if d>=d0 and d<=d1 then stand(scene,cursor,o,d) end
+      if d>=d0 and d<=d1 then
+        local b=q.house[k]
+        if q.fixed[k]==1 and (b==0 or b~=inside) then
+          if q.first[k+1]>q.first[k] then pour(q.stuff,q.solid,q.first[k],q.first[k+1]) end
+        else stand(scene,cursor,o,d) end
+      end
     end
   end
   while cursor<=count do R.figure(list[cursor],viewX,viewY,scene.lampPower) cursor=cursor+1 end

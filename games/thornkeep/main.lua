@@ -64,16 +64,18 @@ local scene={list=list,particles={},lights={},glows={},ambient={1,1,1},time=0,la
 local extra,extras={},0
 local veil=1
 local cam={}
-local Lean=require 'lean'
+local Lean,order=require 'lean',require 'order'
 local function push(e)
   -- A pack can draw a figure as a part of something larger, such as a person on a ship.
   if G.carry and G.carry(e) then return end
   count=count+1 list[count]=e e.depth=e.depth2 or e.x+e.y
 end
+-- All temporary entries have one layout, so the compiled code finds each field at the same place. entry.lua explains it.
+local Entry=require 'entry'
 local function temp()
   extras=extras+1
   local e=extra[extras]
-  if not e then e={} extra[extras]=e else for k in pairs(e) do e[k]=nil end end
+  if not e then e=Entry.new() extra[extras]=e else Entry.clear(e) end
   return e
 end
 local lamps,lampCount={},0
@@ -83,16 +85,6 @@ local bolts={bolt_fire={255,140,60,56},bolt_frost={130,210,255,56},bolt_venom={1
 local glow,lantern={255,214,160,72},{255,226,170,118}
 local deepglow={255,220,176,100}
 local red,yellow,mark={255,90,90},{255,220,90},{160,220,110}
-local function sortList()
-  -- The order changes little between two frames, so an insertion sort is quick.
-  for i=2,count do
-    local e=list[i]
-    local d=e.depth
-    local j=i-1
-    while j>0 and list[j].depth>d do list[j+1]=list[j] j=j-1 end
-    list[j+1]=e
-  end
-end
 -- The view plus a margin. A large figure needs more room, because it spreads its wings and raises its head.
 local function visible(e)
   local x,y=(e.x-e.y)*16-scene.camx,(e.x+e.y)*8-(e.z or 0)-scene.camy
@@ -302,7 +294,8 @@ local function figure(e,look,now)
   figures=figures+1
   local a=e.figure
   -- In a large crowd, a pose can rest for one frame while the second core draws the last one. The next pose makes up for the time.
-  -- A crowd gets about 10 new pictures in one frame, so the poses of a large one also take turns. The place on the ground never waits.
+  -- A slow device draws about 10 new pictures in one frame, so there the poses of a large crowd also take turns. The place on the
+  -- ground never waits.
   local rests=false
   if detail==CROWD and a and a.look==look and not e.hero then
     local idle=a.idles or figures%turns
@@ -338,7 +331,7 @@ local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
   local ids=R.sprites
-  detail,turns,figures=figures<=7 and 48 or figures<=14 and 32 or CROWD,figures>56 and 3 or figures>24 and 2 or 1,0
+  detail,turns,figures=figures<=7 and 48 or figures<=14 and 32 or CROWD,Stage.tight and (figures>56 and 3 or figures>24 and 2) or 1,0
   Stage.begin()
   if G.jump then follow(0) end
   scene.x,scene.y,scene.time=h.x,h.y,G.time
@@ -444,7 +437,7 @@ local function buildScene()
   for i=#scene.glows,1,-1 do scene.glows[i]=nil end
   G.tell('scene',scene,draw)
   Stage.finish()
-  sortList()
+  order(list,count,h.x+h.y)
   for i=count+1,#list do list[i]=nil end
   scene.count=count
   G.ambient(scene.ambient)
@@ -815,7 +808,7 @@ function love.run()
     end
   end
 end
-function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop() Stage.stop() end
+function love.quit() if G and G.hero and mode=='play' then M.save() end A.stop() Stage.stop() require('probe').rest() end
 -- No water falls near lava.
 local function damp()
   local x,y,pool=floor(G.hero.x),floor(G.hero.y),D.f.lavapool

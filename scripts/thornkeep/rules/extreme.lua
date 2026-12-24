@@ -7,7 +7,7 @@ return function(kit)
   local old=love
   local clock=0
   local chip={getRendererInfo=function() return 'OpenGL ES','3.1','Mesa','Mali-G31 (Panfrost)' end,getStats=function() return {texturememory=64*1048576,drawcalls=5} end,getWidth=function() return 640 end,getHeight=function() return 480 end}
-  love=setmetatable({filesystem=fs,math={random=math.random,setRandomSeed=function() end},keyboard={},timer={getTime=function() return clock end},
+  love=setmetatable({thread=false,filesystem=fs,math={random=math.random,setRandomSeed=function() end},keyboard={},timer={getTime=function() return clock end},
     graphics=setmetatable(chip,{__index=function() return stub end})},{__index=function() return stub end})
   package.loaded.stress,package.loaded.probe=nil,nil
   local S,U,Probe=require 'stress',require 'ui',require 'probe'
@@ -56,6 +56,19 @@ return function(kit)
   S.press 'a' check('the test starts again',S.on and S.intro and not S.card)
   S.press 'x' check('the numbers go away',S.hide)
   S.press 'b' check('stop in the middle',not S.on and not M.locked)
+  -- With threads, another core reads the files of the device. The numbers come through a channel.
+  local lines,runs,given={},true
+  local function channel() local l={} lines[#lines+1]=l return {push=function(_,v) l[#l+1]=v end,pop=function() return table.remove(l,1) end} end
+  love.thread={newChannel=channel,newThread=function(code) check('the code of the thread',loadstring(code)) return {start=function(_,_,_,files) given=files end,isRunning=function() return runs end} end}
+  Probe.start()
+  check('no thread, no answer',not Probe.fetch())
+  check('a thread reads the files',Probe.away() and type(given.every)=='number' and given.fds and given.clocks)
+  local total=Probe.now.total
+  check('no new numbers yet',Probe.fetch() and Probe.now.total==total)
+  lines[2][1]={cpu=.5,cores={.5},count=1}
+  check('new numbers',Probe.fetch() and Probe.now.cpu==.5 and Probe.now.total==total)
+  runs=false check('a thread that ended',not Probe.fetch())
+  runs=true Probe.away() Probe.rest() check('the end of the thread',lines[3][1]=='stop' and not Probe.fetch())
   U.pace,U.toTitle=pace,title
   love=old
 end

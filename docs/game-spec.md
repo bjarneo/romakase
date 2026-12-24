@@ -515,7 +515,9 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `cast.lua` lists the figures and their colours.
 - `models.lua` gives each kind of figure its shapes and joints.
 - `faces.lua` holds the faces of people and the colours of their eyes. `hair.lua` holds the cuts and the beards. Put a new face or cut at the end of its list, because a save holds its number.
-- `stress.lua` holds the extreme test with its acts, its numbers and its cards. `probe.lua` reads the load of the device from the files of Linux.
+- `stress.lua` holds the extreme test with its acts, its numbers and its cards. `probe.lua` reads the load of the device from the files of Linux. A thread reads these files, so no frame waits for them.
+- `order.lua` sorts the entries of a scene by their depth. `entry.lua` gives all temporary entries one layout, so the compiled code finds each field at the same place. A pack can use other fields too.
+- `shapes.lua` holds the small shaders for plain limbs, balls and flat pieces. `stage.lua` holds the shader for all other shapes.
 - `pen.lua` holds the sheet of letters. `Pen.open` starts it with a title, a text and a function that gets the name. The names of heroes and runes use it.
 - `lobby.lua` holds the title screen with the list of the heroes, the screen of a new hero and the sheet of letters. `board.lua` draws the board of colours for this screen and for the weaver.
 - `arms.lua` holds the shape of each weapon, shield and arrow. The figures, the shots, the dropped weapons and the icons use it. A content pack adds a shape with `kit.Arms.weapon` or `kit.Arms.shield` in its function `models(M,kit)`.
