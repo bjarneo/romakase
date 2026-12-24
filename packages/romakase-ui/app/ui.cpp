@@ -53,6 +53,10 @@ constexpr const char* kPinKeys[4][3] = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", 
 constexpr int kPinTries = 5;
 constexpr double kPinBlockSeconds = 30.0;
 
+// The choices for the play time of a day in kids mode. 0 is no limit.
+constexpr int kKidsMinutes[] = {0, 15, 30, 45, 60, 90, 120, 180};
+constexpr int kMoreMinutes = 30;
+
 constexpr int kWelcomeSteps = 4;
 
 constexpr int kSearchKeyRows = 5;
@@ -140,6 +144,20 @@ int wrap_index(int i, int n) {
 
 bool is_on(const std::string& value) {
     return value == "1" || value == "true" || value == "yes" || value == "on";
+}
+
+// The date in the time zone of the device, as 2026-12-24.
+std::string local_day() {
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+    localtime_r(&now, &tm);
+    char text[16]{};
+    std::strftime(text, sizeof(text), "%Y-%m-%d", &tm);
+    return text;
+}
+
+std::string count_minutes(int minutes) {
+    return std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes");
 }
 
 std::string lowercase_ascii(std::string s) {
@@ -270,6 +288,7 @@ void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
     std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));
     music_enabled_ = !(music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off");
     kids_mode_ = is_on(conf_.get("kids", "", "enabled"));
+    kids_minutes_ = std::clamp(std::atoi(conf_.get("kids", "", "minutes").c_str()), 0, 24 * 60);
 }
 
 void RomakaseUi::init_library(ViewMode initial_view) {
@@ -980,6 +999,40 @@ void RomakaseUi::set_kids_mode(bool on, double now_sec) {
     toast_until_ = now_sec + 2.5;
 }
 
+// A device without a network can start with an old date. The day therefore changes only to a later one.
+void RomakaseUi::start_kids_day() {
+    const std::string today = local_day();
+    if (today <= state_.kids_day) return;
+    state_.kids_day = today;
+    state_.kids_seconds = state_.kids_extra = 0;
+}
+
+std::optional<int> RomakaseUi::kids_seconds_left() const {
+    if (!kids_mode_ || kids_minutes_ == 0) return {};
+    std::int64_t left = kids_minutes_ * 60;
+    if (local_day() <= state_.kids_day) left += state_.kids_extra - state_.kids_seconds;
+    return left < 10 ? 0 : static_cast<int>(left); // a game needs a few seconds to open
+}
+
+void RomakaseUi::add_kids_seconds(int seconds) {
+    start_kids_day();
+    state_.kids_seconds += seconds;
+    state_.save(paths_.state_path); // the time also counts when the power goes off
+}
+
+bool RomakaseUi::play_time_over(double now_sec) {
+    if (kids_seconds_left().value_or(1) > 0) return false;
+    if (search_open_) close_search();
+    if (!conf_.get("kids", "", "pin").empty()) {
+        open_menu();
+        open_pin(PinPurpose::MoreTime);
+    }
+    toast_text_ = "The play time for today is over.";
+    toast_until_ = now_sec + 4.0;
+    audio_.play_sfx(SfxKind::Back);
+    return true;
+}
+
 void RomakaseUi::open_pin(PinPurpose purpose) {
     pin_purpose_ = purpose;
     pin_.clear();
@@ -989,7 +1042,7 @@ void RomakaseUi::open_pin(PinPurpose purpose) {
 }
 
 void RomakaseUi::type_pin(char digit, double now_sec) {
-    if (pin_purpose_ == PinPurpose::Unlock && now_sec < pin_blocked_until_) {
+    if (pin_purpose_ != PinPurpose::Create && now_sec < pin_blocked_until_) {
         toast_text_ = "Wait " + std::to_string(static_cast<int>(std::ceil(pin_blocked_until_ - now_sec))) + " seconds.";
         toast_until_ = now_sec + 2.0;
         audio_.play_sfx(SfxKind::Back);
@@ -999,7 +1052,7 @@ void RomakaseUi::type_pin(char digit, double now_sec) {
     pin_.push_back(digit);
     audio_.play_sfx(SfxKind::Move);
     if (pin_.size() < kPinDigits) return;
-    if (pin_purpose_ == PinPurpose::Unlock) {
+    if (pin_purpose_ != PinPurpose::Create) {
         submit_pin(now_sec);
         return;
     }
@@ -1025,8 +1078,17 @@ void RomakaseUi::submit_pin(double now_sec) {
     }
     if (check_password_key(conf_.get("kids", "", "pin"), pin)) {
         pin_misses_ = 0;
-        menu_page_ = MenuPage::Kids;
         audio_.play_sfx(SfxKind::Accept);
+        if (pin_purpose_ == PinPurpose::Unlock) {
+            menu_page_ = MenuPage::Kids;
+            return;
+        }
+        start_kids_day();
+        state_.kids_extra += kMoreMinutes * 60;
+        state_.save(paths_.state_path);
+        close_menu();
+        toast_text_ = count_minutes(kMoreMinutes) + " more";
+        toast_until_ = now_sec + 2.5;
         return;
     }
     if (++pin_misses_ >= kPinTries) {
@@ -1039,7 +1101,7 @@ void RomakaseUi::submit_pin(double now_sec) {
 }
 
 void RomakaseUi::handle_kids_action(Action act, double now_sec) {
-    constexpr int kRows = 3;
+    constexpr int kRows = 4;
     if (act == Action::Back) { leave_page(); return; }
     if (act == Action::Menu) { close_menu(); return; }
     if (act == Action::Up || act == Action::Down) {
@@ -1048,6 +1110,14 @@ void RomakaseUi::handle_kids_action(Action act, double now_sec) {
         return;
     }
     const auto row = static_cast<KidsRow>(kids_cursor_);
+    if (row == KidsRow::Time && (act == Action::Left || act == Action::Right || act == Action::Accept)) {
+        constexpr int kChoices = static_cast<int>(std::size(kKidsMinutes));
+        const int at = static_cast<int>(std::lower_bound(kKidsMinutes, kKidsMinutes + kChoices, kids_minutes_) - kKidsMinutes);
+        kids_minutes_ = kKidsMinutes[wrap_index(at + (act == Action::Left ? -1 : 1), kChoices)];
+        save_setting("kids", "", "minutes", std::to_string(kids_minutes_));
+        audio_.play_sfx(SfxKind::Move);
+        return;
+    }
     const bool change = row == KidsRow::Mode && (act == Action::Left || act == Action::Right);
     if (act != Action::Accept && !change) return;
 
@@ -1140,6 +1210,10 @@ void RomakaseUi::handle_pin_action(Action act, double now_sec) {
             pin_.clear();
             if (pin_purpose_ == PinPurpose::Unlock) {
                 leave_page();
+                return;
+            }
+            if (pin_purpose_ == PinPurpose::MoreTime) {
+                close_menu();
                 return;
             }
             if (kids_setup_) open_kids_games();
@@ -1738,7 +1812,7 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
                     break;
                 }
                 case Action::Accept: {
-                    if (out_launch && !filtered_games_.empty()) {
+                    if (out_launch && !filtered_games_.empty() && !play_time_over(now_sec)) {
                         const auto& sys = systems_[selected_sys_];
                         const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
                         out_launch->system_id = g.system_id.empty() ? sys.def.id : g.system_id;
@@ -1794,6 +1868,10 @@ void RomakaseUi::on_game_returned(const LaunchRequest& req, bool failed) {
         state_.record_play(req.system_id, req.rom_filename, now_epoch);
         state_.save(paths_.state_path);
         state_dirty_ = false;
+        if (const auto left = kids_seconds_left()) {
+            std::lock_guard lock(async_mutex_);
+            pending_toast_ = *left > 0 ? count_minutes((*left + 59) / 60) + " left today" : "The play time for today is over.";
+        }
     }
     volume_osd_.sync(); // Ignore the presses during the game.
     rescan_library();
@@ -1892,6 +1970,13 @@ void RomakaseUi::draw_status(float right, float y, float min_x) {
             right -= 34;
         }
         right -= 18;
+    }
+    if (const auto left = kids_seconds_left()) {
+        const std::string text = std::to_string((*left + 59) / 60) + " min";
+        const float text_w = fonts_.measure_width(FontWeight::Display, size, text);
+        if (right - text_w < min_x) return;
+        fonts_.draw_text(renderer_, FontWeight::Display, size, text, right, y, sc.accent, TextAlign::Right);
+        right -= text_w + 32;
     }
     if (controller_count_ > 0) {
         const std::string count = std::to_string(controller_count_);
@@ -2015,8 +2100,9 @@ void RomakaseUi::render_bottom_bar() {
         } else if (menu_page_ == MenuPage::Kids) {
             x = draw_hint_pill(x, y, "↑↓", "Move");
             const auto row = static_cast<KidsRow>(kids_cursor_);
-            x = draw_hint_pill(x, y, "A", row == KidsRow::Games ? "Pick" : row == KidsRow::Pin ? "New PIN"
-                                          : kids_mode_ ? "Turn off" : "Turn on");
+            if (row == KidsRow::Time) x = draw_hint_pill(x, y, "←→", "Change");
+            else x = draw_hint_pill(x, y, "A", row == KidsRow::Games ? "Pick" : row == KidsRow::Pin ? "New PIN"
+                                               : kids_mode_ ? "Turn off" : "Turn on");
             draw_hint_pill(x, y, "B", "Back");
         } else if (menu_page_ == MenuPage::KidsGames) {
             x = draw_hint_pill(x, y, "↑↓", "Move");
@@ -2752,11 +2838,12 @@ void RomakaseUi::render_kids_page(float panel_x, float panel_w) {
     const struct { const char* label; std::string value; } rows[] = {
         {"Kids mode", kids_mode_ ? "on" : "off"},
         {"Games for kids", std::to_string(count) + (count == 1 ? " game >" : " games >")},
+        {"Time each day", kids_minutes_ == 0 ? "< no limit >" : "< " + std::to_string(kids_minutes_) + " min >"},
         {"PIN", conf_.get("kids", "", "pin").empty() ? "not set >" : "set >"},
     };
     float y = 104.0f;
     const float row_h = 54.0f, left = panel_x + 36.0f, width = panel_w - 72.0f;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         const bool focused = i == kids_cursor_;
         if (focused) draw_menu_focus(panel_x, y, panel_w, row_h);
         const float cy = y + row_h * 0.5f;
@@ -2769,10 +2856,18 @@ void RomakaseUi::render_kids_page(float panel_x, float panel_w) {
     y += 20.0f;
     renderer_.draw_rect(left, y, width, 2, sc.muted);
     y += 4.0f;
-    for (const char* text : {"The launcher shows only the games that you pick.",
-                             "Wi-Fi, uploads, remote access and updates are not in the settings.",
-                             "The PIN opens this page again."}) {
-        for (const auto& line : fonts_.wrap(FontWeight::Regular, 24, text, width, 3)) {
+    std::vector<std::string> texts = {"The launcher shows only the games that you pick.",
+                                      "Wi-Fi, uploads, remote access and updates are not in the settings.",
+                                      "The PIN opens this page again."};
+    if (kids_minutes_ > 0) {
+        const bool today = local_day() <= state_.kids_day;
+        const auto played = today ? state_.kids_seconds / 60 : 0, limit = kids_minutes_ + (today ? state_.kids_extra / 60 : 0);
+        texts.push_back("Played today: " + std::to_string(played) + " of " + std::to_string(limit) +
+                        " minutes. When the time is over, the game saves and closes. The PIN then adds " +
+                        count_minutes(kMoreMinutes) + ".");
+    }
+    for (const auto& text : texts) {
+        for (const auto& line : fonts_.wrap(FontWeight::Regular, 24, text, width, 5)) {
             y += 40.0f;
             fonts_.draw_text(renderer_, FontWeight::Regular, 24, line, left, y, sc.fg);
         }
@@ -2830,7 +2925,9 @@ void RomakaseUi::render_pin_overlay() {
     const float bx = (renderer_.vw() - kW) * 0.5f, by = (kFooterY - kH) * 0.5f;
     renderer_.draw_rect(bx, by, kW, kH, sc.bg);
     renderer_.draw_rect_outline(bx, by, kW, kH, 2.0f, sc.accent);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 28, create ? "Choose a PIN" : "PIN of the parent",
+    const std::string title = create ? "Choose a PIN" : pin_purpose_ == PinPurpose::Unlock
+        ? "PIN of the parent" : "PIN: +" + count_minutes(kMoreMinutes);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 28, title,
                      bx + kW * 0.5f, by + 42.0f, sc.bright_fg, TextAlign::Center, kW - 2 * kPad);
 
     // A new PIN stays visible, because nobody can check stars.
@@ -3145,7 +3242,7 @@ bool RomakaseUi::handle_search_action(Action act, double now_sec, LaunchRequest*
                 close_search();
                 break;
             case Action::Accept:
-                if (out_launch && n > 0) {
+                if (out_launch && n > 0 && !play_time_over(now_sec)) {
                     const SearchHit hit = search_hits_[static_cast<size_t>(search_cursor_)];
                     search_open_ = false;
                     search_in_results_ = false;

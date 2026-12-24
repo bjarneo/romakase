@@ -69,6 +69,9 @@ public:
 
     std::string last_system;
     std::map<std::string, GameState> games; // key: "<system>/<filename>"
+    std::string kids_day;                   // the day of kids_seconds, as 2026-12-24
+    std::int64_t kids_seconds = 0;          // play time in kids mode on that day
+    std::int64_t kids_extra = 0;            // seconds that the PIN added on that day
 
     static std::string game_key(const std::string& system_id, const std::string& filename);
     GameState get_game(const std::string& system_id, const std::string& filename) const;

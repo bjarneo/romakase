@@ -9,6 +9,7 @@
 #include "gl_renderer.hpp"
 #include "libretro_core.hpp"
 #include "pause_menu.hpp"
+#include "play_time.hpp"
 #include "volume_osd.hpp"
 
 #include <SDL2/SDL.h>
@@ -431,7 +432,9 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             const bool need_toast = (!toast_text.empty() && now_sec < toast_until);
             const bool need_badge = (paused && !pause_menu.is_open()) || fast_forward || rewinding;
             const bool need_volume = volume_osd.visible(now_sec);
-            if (!need_menu && !need_toast && !need_badge && !need_volume && !cfg.show_fps) return;
+            char time_left[8];
+            const bool need_time = play_time_notice(time_left);
+            if (!need_menu && !need_toast && !need_badge && !need_volume && !need_time && !cfg.show_fps) return;
             if (!ensure_ui()) return;
 
             ui_renderer.begin_overlay(dw, dh);
@@ -462,6 +465,16 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
             if (need_menu) {
                 pause_menu.render(now_sec);
+            }
+
+            if (need_time) {
+                const float tw = fonts.measure_width(FontWeight::Bold, 30.0f, time_left) + 32.0f;
+                const float bx = ui_renderer.vw() - tw - 24.0f;
+                const float by = cfg.show_fps && !pause_menu.is_open() ? 74.0f : 24.0f;
+                ui_renderer.draw_rect(bx, by, tw, 52.0f, active_scheme.bg.with_alpha(0.9f));
+                ui_renderer.draw_rect_outline(bx, by, tw, 52.0f, 2.0f, active_scheme.accent);
+                fonts.draw_text(ui_renderer, FontWeight::Bold, 30.0f, time_left,
+                                bx + tw * 0.5f, by + 26.0f, active_scheme.bright_fg, TextAlign::Center);
             }
 
             if (need_toast) {

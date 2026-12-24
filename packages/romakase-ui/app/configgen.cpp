@@ -1,5 +1,6 @@
 #include "configgen.hpp"
 #include "config.hpp"
+#include "play_time.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -269,7 +270,8 @@ int launch_love_game(const std::string& system_id, const std::string& rom_path, 
     setenv("XDG_DATA_HOME", love_save.c_str(), 1);
     setenv("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "1", 0);
 
-    if (cfg.show_fps) {
+    const bool countdown = std::getenv(kStopAt) != nullptr;
+    if (cfg.show_fps || countdown) {
         const Scheme& scheme = all_schemes()[static_cast<size_t>(find_scheme_index(cfg.scheme_id))];
         const auto hex = [](const Color& c) {
             const auto part = [](float v) { return static_cast<unsigned>(std::lround(v * 255.0f)); };
@@ -277,10 +279,11 @@ int launch_love_game(const std::string& system_id, const std::string& rom_path, 
         };
         char colors[24];
         std::snprintf(colors, sizeof(colors), "%06x,%06x,%06x", hex(scheme.bg), hex(scheme.muted), hex(scheme.bright_fg));
-        setenv("ROMAKASE_LOVE_FPS", colors, 1);
+        setenv("ROMAKASE_LOVE_COLORS", colors, 1);
+        if (cfg.show_fps) setenv("ROMAKASE_LOVE_FPS", "1", 1);
     }
     const std::string hooks = env_or("ROMAKASE_LOVE_WINDOW", "/usr/lib/romakase/love-window.so"); // see love_window.cpp
-    if ((cfg.show_fps || env_or("ROMAKASE_DISPLAY", "") == "gamescope") && fs::exists(hooks, ec)) {
+    if ((cfg.show_fps || countdown || env_or("ROMAKASE_DISPLAY", "") == "gamescope") && fs::exists(hooks, ec)) {
         setenv("LD_PRELOAD", hooks.c_str(), 1);
     }
     char* argv[] = {const_cast<char*>("love"), const_cast<char*>(rom_abs.c_str()), nullptr};

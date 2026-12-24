@@ -24,9 +24,10 @@ So Right Shift + Enter quits a game and Right Shift + Z opens the menu.
 In DOS, Commodore 64 and Amiga games, F12 opens the menu and all other keys go
 to the game.
 
-Kids mode: open START > Kids mode, pick the games and choose a PIN. If you
-forget the PIN, put an empty file with the name reset-password on the ROMAKASE
-partition and restart. This also removes the password.
+Kids mode: open START > Kids mode, pick the games and choose a PIN. You can also
+set the play time for each day. If you forget the PIN, put an empty file with
+the name reset-password on the ROMAKASE partition and restart. This also removes
+the password.
 
 Network: to upload games and BIOS files, open START > Upload games and scan
 the QR code. On a computer, open http://romakase.local and type the login code

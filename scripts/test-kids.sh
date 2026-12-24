@@ -16,13 +16,18 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 cat >"$TMP/test.cpp" <<'CPP'
+#include "launcher.hpp"
+#include "play_time.hpp"
 #include "ui.hpp"
+#include "webdrop_auth.hpp"
 
 #include <cstdio>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <unistd.h>
 
 namespace fs = std::filesystem;
 using rk::Action;
@@ -81,6 +86,28 @@ struct Launcher {
         return started;
     }
 };
+
+// The date of another day, as romakase-ui writes it.
+static std::string day(int offset) {
+    const std::time_t t = std::time(nullptr) + offset * 86400;
+    char text[16]{};
+    std::strftime(text, sizeof(text), "%Y-%m-%d", std::localtime(&t));
+    return text;
+}
+
+// Plays a "game", a shell script, with a limit in seconds. Returns the time that it ran.
+static double play(const char* script, double limit, double save, int& counted, int& calls) {
+    const pid_t game = fork();
+    if (game == 0) {
+        execl("/bin/sh", "sh", "-c", script, nullptr);
+        _exit(127);
+    }
+    const double start = rk::play_clock();
+    int status = 0;
+    counted = calls = 0;
+    rk::wait_with_limit(game, limit, [&](int s) { counted += s; ++calls; }, status, save);
+    return rk::play_clock() - start;
+}
 
 int main(int, char** argv) {
     const fs::path data = argv[1];
@@ -169,6 +196,85 @@ int main(int, char** argv) {
         l.press("start up up up a a");
         check("kids mode without a PIN can end", has(read(paths.conf_path), "kids.enabled=0"));
     }
+    // The play time. The only game for kids is Calm again.
+    const auto save_state = [&](const std::string& date, int seconds) {
+        write(paths.state_path, "{\"kids_day\": \"" + date + "\", \"kids_seconds\": " + std::to_string(seconds) + ", \"games\": {}}");
+    };
+    fs::remove_all(data / "roms/snes");
+    save_state("", 0);
+    const std::string pin = rk::make_password_key("1234");
+    const std::string kids = "ui.welcome=done\nkids.enabled=1\nkids.pin=" + pin + "\n";
+    write(paths.conf_path, kids);
+    {
+        Launcher l(paths);
+        check("no limit without a setting", !l.ui.kids_seconds_left());
+        l.press("start up up up a 1234 down down right right");
+        check("the parent sets 30 minutes", has(read(paths.conf_path), "kids.minutes=30") && l.ui.kids_seconds_left() == 1800);
+        l.press("left left");
+        check("the limit goes back to none", has(read(paths.conf_path), "kids.minutes=0") && !l.ui.kids_seconds_left());
+        l.press("left");
+        check("the choices are a circle", has(read(paths.conf_path), "kids.minutes=180"));
+    }
+    write(paths.conf_path, kids + "kids.minutes=30\n");
+    save_state(day(0), 1700);
+    {
+        Launcher l(paths);
+        check("the time of today counts after a restart", l.ui.kids_seconds_left() == 100);
+        check("a game starts while time is left", l.press("a a") == "romakase/calm.love ");
+        l.ui.add_kids_seconds(60);
+        check("the played time is in the file at once", has(read(paths.state_path), "\"kids_seconds\": 1760"));
+        l.ui.add_kids_seconds(60);
+        check("no time is left", l.ui.kids_seconds_left() == 0);
+    }
+    {
+        Launcher l(paths);
+        check("no game starts after the limit", l.press("a a").empty());
+        l.press("b");
+        check("the list still opens after B", l.press("a").empty());
+        l.press("b x");
+        check("no game starts from the search", l.press("calm y a").empty());
+        l.press("9999");
+        check("a wrong PIN gives no time", l.ui.kids_seconds_left() == 0);
+        l.press("1234");
+        check("the PIN gives 30 minutes", l.ui.kids_seconds_left() == 1780);
+        check("a game starts again", l.press("a") == "romakase/calm.love ");
+        check("the PIN for more time does not open the settings", has(read(paths.conf_path), "kids.enabled=1"));
+    }
+    {
+        Launcher l(paths);
+        check("the extra time stays after a restart", l.ui.kids_seconds_left() == 1780);
+    }
+    save_state(day(-1), 1800);
+    {
+        Launcher l(paths);
+        check("the next day has the full time", l.ui.kids_seconds_left() == 1800);
+        l.ui.add_kids_seconds(60);
+        check("the new day counts from zero", l.ui.kids_seconds_left() == 1740 && has(read(paths.state_path), day(0).c_str()));
+    }
+    save_state(day(1), 1800);
+    {
+        Launcher l(paths);
+        check("an old date of the clock gives no new time", l.ui.kids_seconds_left() == 0);
+    }
+    write(paths.conf_path, "ui.welcome=done\nkids.minutes=30\n");
+    {
+        Launcher l(paths);
+        check("the limit applies only in kids mode", !l.ui.kids_seconds_left() && l.press("a a") == "romakase/calm.love ");
+    }
+
+    int counted = 0, calls = 0;
+    const std::string saved = (data / "saved").string();
+    double ran = play(("trap 'echo yes >" + saved + "; exit 0' TERM; while :; do sleep 0.05; done").c_str(), 1.2, 5, counted, calls);
+    check("a game saves when the time is over", has(read(saved), "yes") && ran >= 1.2 && ran < 2.5 && counted == 1);
+    ran = play("trap '' TERM; while :; do sleep 0.05; done", 0.5, 1.0, counted, calls);
+    check("a game that does not stop ends after the time to save", ran >= 1.5 && ran < 3.0);
+    ran = play("sleep 0.3", 60, 5, counted, calls);
+    check("a game can end before the limit", ran < 1.5 && counted == 0 && calls == 0);
+
+    char text[8];
+    setenv(rk::kStopAt, std::to_string(rk::play_clock() + 42.5).c_str(), 1);
+    check("the countdown shows the last minute", rk::play_time_notice(text) && std::string(text) == "0:42");
+
     std::printf(failures ? "%d checks failed\n" : "All checks passed\n", failures);
     return failures != 0;
 }

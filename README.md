@@ -458,6 +458,26 @@ Kids mode stays on after a restart.
 To change the games or to turn kids mode off, open `Kids mode` and type the PIN.
 After 5 wrong PINs, the launcher waits 30 seconds.
 
+### Limit the play time
+
+To set a limit, open `Kids mode` and change `Time each day` with left and right.
+The choices are 15 minutes to 3 hours, or no limit.
+
+- The launcher shows the minutes that are left next to the clock.
+- The game shows a countdown for 8 seconds when 5 minutes are left, and again in
+  the last minute.
+- When the time is over, the game saves and closes. This is the auto-save of an
+  emulator or the save of a LÖVE game. When `autosave` is off, an emulator keeps
+  only the battery save.
+- No game starts after that. Press A on a game and type the PIN to add 30 minutes.
+
+Only the time in a game counts. The time in the launcher and the time asleep do
+not count. The next day starts at midnight and has the full time again.
+A device without a network and without a clock battery can keep an old date.
+The full time then comes back when the clock is right again.
+
+### Pick games and reset the PIN
+
 Maki Stack, Neon Drift and Omarchy Dash are picked from the start. For your own
 games, the launcher also reads `<kidgame>true</kidgame>` from
 `roms/<system>/gamelist.xml`. Your choice in the launcher replaces that value.
@@ -589,6 +609,7 @@ These system keys apply at the next boot:
 | `ui.music` | `on` | menu background music |
 | `ui.welcome` | not set | `done` after the introduction |
 | `kids.enabled` | `0` | [kids mode](#kids-mode), set it in the launcher |
+| `kids.minutes` | `0` | play time for each day in kids mode, `0` is no limit |
 | `system.hostname` | `romakase` | network name |
 | `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
 | `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
@@ -639,7 +660,7 @@ states/<system>/      save states
 screenshots/          screenshots
 media/                optional scraped artwork (<system>/covers, screenshots, ...)
 system/romakase.conf  your settings
-system/state.json     play history, favorites and the games for kids
+system/state.json     play history, favorites, the games and the time for kids
 system/community/     the list and the covers of the community games
 system/core-options/  per-core libretro options saved from the Game Menu
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)

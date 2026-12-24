@@ -16,6 +16,7 @@
 #include <ctime>
 #include <filesystem>
 #include <future>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -351,7 +352,8 @@ int main(int argc, char** argv) {
                 ui.flush_state();
                 input.close_controllers();
                 audio.fade_out();
-                const pid_t game = rk::start_game(paths.configgen_bin, launch_req.system_id, launch_req.rom_path);
+                const std::optional<int> left = ui.kids_seconds_left();
+                const pid_t game = rk::start_game(paths.configgen_bin, launch_req.system_id, launch_req.rom_path, left);
                 ui.begin_loading(launch_req);
 
                 // Draw the loading screen until the window of the game opens and takes the focus away.
@@ -374,7 +376,8 @@ int main(int argc, char** argv) {
                 if (!ended) {
                     // Put the list behind the game, so that the player sees it at once after the game.
                     draw_frame([&] { ui.render(now_sec); });
-                    rk::game_ended(game, true, status);
+                    if (left) rk::wait_with_limit(game, *left, [&](int s) { ui.add_kids_seconds(s); }, status);
+                    else rk::game_ended(game, true, status);
                 }
 
                 ui.on_game_returned(launch_req, status != 0 && !covered);

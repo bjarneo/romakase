@@ -1,20 +1,27 @@
 #include "launcher.hpp"
+#include "play_time.hpp"
 #include "process.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
 #include <string_view>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 namespace rk {
 
-pid_t start_game(const std::string& configgen_bin, const std::string& system_id, const std::string& rom_path) {
+pid_t start_game(const std::string& configgen_bin, const std::string& system_id, const std::string& rom_path,
+                 std::optional<int> seconds) {
+    if (seconds) setenv(kStopAt, std::to_string(play_clock() + *seconds).c_str(), 1);
+    else unsetenv(kStopAt);
+
     // Resolve executable path BEFORE fork() so the forked child only calls async-signal-safe execv().
     std::string exe_path;
     std::error_code ec;
@@ -61,6 +68,32 @@ bool game_ended(pid_t game, bool wait, int& status) {
     if (got == 0) return false;
     if (got == game && WIFEXITED(raw)) status = WEXITSTATUS(raw);
     return true;
+}
+
+void wait_with_limit(pid_t game, double seconds, const std::function<void(int)>& played, int& status,
+                     double save_seconds) {
+    const double start = play_clock();
+    double counted = start;
+    bool asked = false, killed = false;
+    const auto count = [&](double now) {
+        const int whole = static_cast<int>(now - counted);
+        if (whole > 0) played(whole);
+        counted += whole;
+    };
+    while (!game_ended(game, false, status)) {
+        const double now = play_clock();
+        if (now - counted >= 60.0) count(now);
+        if (!asked && now - start >= seconds) {
+            kill(game, SIGTERM); // SDL closes the window, so the game saves
+            asked = true;
+        } else if (asked && !killed && now - start >= seconds + save_seconds) {
+            kill(game, SIGKILL);
+            killed = true;
+        }
+        constexpr timespec kPause{0, 100'000'000};
+        nanosleep(&kPause, nullptr);
+    }
+    count(play_clock());
 }
 
 int read_volume_percent() {

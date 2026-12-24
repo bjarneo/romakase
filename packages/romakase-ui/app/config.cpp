@@ -268,6 +268,8 @@ std::string UserState::game_key(const std::string& system_id, const std::string&
 bool UserState::load(const std::string& path) {
     last_system.clear();
     games.clear();
+    kids_day.clear();
+    kids_seconds = kids_extra = 0;
     std::ifstream in(path);
     if (!in) return false;
     std::ostringstream ss;
@@ -281,6 +283,12 @@ bool UserState::load(const std::string& path) {
         if (!cur.parse_string(key) || !cur.consume(':')) break;
         if (key == "last_system") {
             cur.parse_string(last_system);
+        } else if (key == "kids_day") {
+            cur.parse_string(kids_day);
+        } else if (key == "kids_seconds") {
+            cur.parse_int64(kids_seconds);
+        } else if (key == "kids_extra") {
+            cur.parse_int64(kids_extra);
         } else if (key == "games") {
             if (cur.consume('{')) {
                 while (cur.pos < content.size() && !cur.consume('}')) {
@@ -331,6 +339,11 @@ bool UserState::save(const std::string& path) const {
         if (!out) return false;
         out << "{\n";
         out << "  \"last_system\": \"" << json_escape(last_system) << "\",\n";
+        if (!kids_day.empty()) {
+            out << "  \"kids_day\": \"" << json_escape(kids_day) << "\",\n";
+            out << "  \"kids_seconds\": " << kids_seconds << ",\n";
+            out << "  \"kids_extra\": " << kids_extra << ",\n";
+        }
         out << "  \"games\": {\n";
         bool first = true;
         for (const auto& [k, st] : games) {

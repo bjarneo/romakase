@@ -4,9 +4,12 @@
 // black screen. Under gamescope, which uses X11 windows, the window stays transparent until its first
 // picture. gamescope shows no transparent window, so the loading screen of the launcher stays visible.
 //
-// Frame rate: ROMAKASE_LOVE_FPS holds three colours, for the box, its edge and the text. The library then
-// draws the frame rate over each picture. It fills rectangles with glClear and no shader, so it changes
-// only four values of the GL state. LÖVE keeps its own copy of that state, so the values go back after it.
+// Frame rate and countdown: with ROMAKASE_LOVE_FPS, the library draws the frame rate over each picture. In kids
+// mode, it draws the countdown of play_time.hpp. ROMAKASE_LOVE_COLORS holds three colours, for the box, its edge
+// and the text. The library fills rectangles with glClear and no shader, so it changes only four values of the
+// GL state. LÖVE keeps its own copy of that state, so the values go back after it.
+
+#include "play_time.hpp"
 
 #include <SDL.h>
 #include <SDL_opengles2.h>
@@ -60,17 +63,18 @@ constexpr Glyph kGlyphs[] = {
     {'8', {{0, 0, 1, 5}, {2, 0, 1, 5}, {1, 0, 1, 1}, {1, 2, 1, 1}, {1, 4, 1, 1}}},
     {'9', {{0, 0, 1, 3}, {1, 0, 1, 1}, {1, 2, 1, 1}, {2, 0, 1, 5}, {0, 4, 2, 1}}},
     {'.', {{0, 4, 1, 1}}},
+    {':', {{0, 1, 1, 1}, {0, 3, 1, 1}}},
     {'F', {{0, 0, 1, 5}, {1, 0, 2, 1}, {1, 2, 1, 1}}},
     {'P', {{0, 0, 1, 5}, {1, 0, 1, 1}, {1, 2, 1, 1}, {2, 0, 1, 3}}},
     {'S', {{0, 0, 3, 1}, {0, 1, 1, 1}, {0, 2, 3, 1}, {2, 3, 1, 1}, {0, 4, 3, 1}}},
 };
 
-int advance(char c) { return c == ' ' || c == '.' ? 2 : 4; }
+int advance(char c) { return c == ' ' || c == '.' || c == ':' ? 2 : 4; }
 
 unsigned colors[3]; // box, edge, text as 0xrrggbb
 
 bool read_colors() {
-    const char* text = std::getenv("ROMAKASE_LOVE_FPS");
+    const char* text = std::getenv("ROMAKASE_LOVE_COLORS");
     return text && std::sscanf(text, "%6x,%6x,%6x", &colors[0], &colors[1], &colors[2]) == 3;
 }
 
@@ -91,14 +95,12 @@ double measure_rate() {
     return rate;
 }
 
-void draw_rate(SDL_Window* window, double rate) {
+// Draw a box at the top right. Row 1 is under row 0.
+void draw_box(SDL_Window* window, const char* text, int row, unsigned edge_color) {
     const Gl* f = gl();
     int width = 0, height = 0;
     SDL_GL_GetDrawableSize(window, &width, &height);
     if (!f || width <= 0 || height <= 0) return;
-
-    char text[24];
-    std::snprintf(text, sizeof(text), "%.1f FPS", rate);
 
     GLint old_box[4];
     GLfloat old_clear[4];
@@ -123,8 +125,8 @@ void draw_rate(SDL_Window* window, double rate) {
     int columns = -1;
     for (const char* c = text; *c; ++c) columns += advance(*c);
     const int box_w = (columns + 6) * tile, box_h = 9 * tile, edge = SDL_max(1, tile / 2);
-    const int left = width - box_w - 5 * tile, top = 5 * tile;
-    color(colors[1]);
+    const int left = width - box_w - 5 * tile, top = 5 * tile + row * (box_h + 2 * tile);
+    color(edge_color);
     fill(left, top, box_w, box_h);
     color(colors[0]);
     fill(left + edge, top + edge, box_w - 2 * edge, box_h - 2 * edge);
@@ -171,11 +173,16 @@ SDL_Window* SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint
 
 void SDL_GL_SwapWindow(SDL_Window* window) {
     static const auto next = reinterpret_cast<decltype(&SDL_GL_SwapWindow)>(dlsym(RTLD_NEXT, "SDL_GL_SwapWindow"));
-    static const bool show_rate = read_colors();
+    static const bool has_colors = read_colors();
+    static const bool show_rate = has_colors && std::getenv("ROMAKASE_LOVE_FPS");
     if (show_rate) {
         const double rate = measure_rate();
-        if (rate > 0) draw_rate(window, rate);
+        char text[24];
+        std::snprintf(text, sizeof(text), "%.1f FPS", rate);
+        if (rate > 0) draw_box(window, text, 0, colors[1]);
     }
+    char left[8];
+    if (has_colors && rk::play_time_notice(left)) draw_box(window, left, show_rate, colors[2]);
     next(window);
     if (transparent) SDL_SetWindowOpacity(window, 1);
     transparent = false;

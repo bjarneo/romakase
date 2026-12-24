@@ -75,6 +75,9 @@ public:
     bool is_music_enabled() const { return music_enabled_; }
     const Scheme& active_scheme() const { return scheme(); }
     void open_menu_for_screenshot() { open_menu(); }
+    // The play time that is left today. Empty without a limit.
+    std::optional<int> kids_seconds_left() const;
+    void add_kids_seconds(int seconds);
     void open_kids_for_screenshot() { open_menu(); open_kids(); }
     void open_community_for_screenshot(); // blocks until the list and the covers are there
 
@@ -83,8 +86,8 @@ private:
     enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, Access, Kids, KidsGames, Pin, Update };
     enum class OskPurpose { Wifi, CurrentPassword, NewPassword };
     enum class AccessRow { Password, Ssh, WebDrop };
-    enum class KidsRow { Mode, Games, Pin };
-    enum class PinPurpose { Unlock, Create };
+    enum class KidsRow { Mode, Games, Time, Pin };
+    enum class PinPurpose { Unlock, Create, MoreTime };
     enum class WelcomeStep { Buttons, Colours, Games, Players };
     enum class MenuRowKind {
         Scheme,
@@ -181,6 +184,9 @@ private:
     int count_kids_games() const;
     void toggle_kids_pick();
     void set_kids_mode(bool on, double now_sec);
+    void start_kids_day();
+    // Returns true when the play time is over. The page for the PIN then opens.
+    bool play_time_over(double now_sec);
     void open_pin(PinPurpose purpose);
     void type_pin(char digit, double now_sec);
     void submit_pin(double now_sec);
@@ -317,6 +323,7 @@ private:
     bool kids_mode_ = false;  // the lists hold only the games for kids
     bool kids_setup_ = false; // the guide: pick the games, choose a PIN, then kids mode starts
     int kids_cursor_ = 0;
+    int kids_minutes_ = 0; // play time for each day, 0 without a limit
     struct KidsPick {
         int sys = 0;
         int game = -1; // -1 is the row of the system, which picks all its games

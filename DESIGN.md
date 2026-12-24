@@ -223,7 +223,7 @@ A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg`
 - **Game list:** The list sits on the left. A capture and a description box sit on the right. An ordered-dither edge joins them. The selected game has an arrow and brighter text. On wide screens its name is also larger.
 - **Community games:** The page uses the layout of the game list. A check mark shows an installed game, and a down arrow shows a new version. A bar on the edge of the capture shows a download. The question before an installation has the risk text and a QR code of the repository. Without a cover or a list, the page shows `sushi-bar.webp`.
 - **Introduction:** Four screens at the first start. The art `sushi-bar.webp` fills the upper part, and the slanted tiles of the boot picture fill up with each step. The hints name the keys of the keyboard when no gamepad is connected.
-- **Kids mode:** The pages use the settings panel. A picked game has a filled box, so the pick does not depend on color. The PIN keypad shows a new PIN and hides an old one.
+- **Kids mode:** The pages use the settings panel. A picked game has a filled box, so the pick does not depend on color. The PIN keypad shows a new PIN and hides an old one. The countdown of the play time uses only numbers, so a child who does not read can follow it. It has the place and the shape of the FPS box.
 - **Layouts:** Screens of 1660 units or more use the wide layout. 4:3, 3:2 and 1:1 handhelds use the compact layout, with the hints under both columns.
 - **Console scenes:** Each console fills the lower half of its 1536 by 1024 scene and has a light rim, so it reads against the background.
 
