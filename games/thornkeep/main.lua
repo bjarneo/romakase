@@ -299,10 +299,10 @@ local function figure(e,look,now)
   figures=figures+1
   local a=e.figure
   -- In a large crowd, a pose can rest for one frame while the second core draws the last one. The next pose makes up for the time.
-  -- A slow device draws about 10 new pictures in one frame, so there the poses of a large crowd also take turns. The place on the
-  -- ground never waits.
-  local rests=false
-  if detail==CROWD and a and a.look==look and not e.hero then
+  -- A slow device draws about 20 new pictures in one frame of two, so all poses rest in the other one. In a very large crowd, they
+  -- also take turns. The place on the ground never waits.
+  local rests=Stage.off and a and a.look==look
+  if not rests and detail==CROWD and a and a.look==look and not e.hero then
     local idle=a.idles or figures%turns
     rests=idle+1<turns or Stage.rests(a)
     a.idles=rests and idle+1 or 0
@@ -336,8 +336,8 @@ local function buildScene()
   local h=G.hero
   count,extras,lampCount=0,0,0
   local ids=R.sprites
-  detail,turns,figures=figures<=7 and 48 or figures<=14 and 32 or CROWD,Stage.tight and (figures>56 and 3 or figures>24 and 2) or 1,0
-  Stage.begin()
+  detail,turns,figures=figures<=7 and 48 or figures<=14 and 32 or CROWD,Stage.tight and figures>56 and 2 or 1,0
+  Stage.begin(true)
   if G.jump then follow(0) end
   scene.x,scene.y,scene.time=h.x,h.y,G.time
   local shake=G.shake*G.shake*3
@@ -473,6 +473,8 @@ local function buildScene()
   scene.cloud,scene.mist,scene.sand=w.cloud*veil,max(w.mist,w.dew or 0)*veil,w.sand
 end
 local function render(direct)
+  -- The map of the marks and of the light gets its pass in the frames without new pictures of the figures, so no frame has both.
+  scene.hold=mode=='play' and Stage.tight and not Stage.off
   R.lights(scene)
   if direct then g.setCanvas() else g.setCanvas(canvas) end
   g.clear(.05,.04,.08)
@@ -663,14 +665,22 @@ end
 -- Collect garbage in small steps. The automatic collector can take 100 ms from one frame, so it stays off.
 local kept,sweeping=0,false
 local last,fresh=0,0         -- The memory after the last step, and the new memory since the start of this pass.
+-- The work of the title screen leaves much garbage. A pass takes 1.6 seconds of a small processor, and in a fight it would take 0.5 ms of each
+-- frame for a minute. So the title screen does two passes in its free time: it ends the pass that goes on, and then it does a whole one.
+local owed,prepared=2,false
 local function tidy(time)
   local used=collectgarbage('count')
-  if sweeping then fresh=fresh+used-last elseif used<kept*1.3+6000 then return else sweeping,fresh=true,0 end
+  local title=prepared and owed>0 and mode=='title'
+  if sweeping then fresh=fresh+used-last elseif used<kept*1.3+6000 and not title then return else sweeping,fresh=true,0 end
   -- A long fight can leave no time. A short step still goes on in each frame, because the memory grows until the end of the pass.
   local till=love.timer.getTime()+max(time,used<kept*2+32000 and .0005 or .002)
   repeat
     -- Only the next pass can free the new memory, so it does not count as kept.
-    if collectgarbage('step',0) then kept,sweeping=max(0,collectgarbage('count')-fresh),false break end
+    if collectgarbage('step',0) then
+      kept,sweeping=max(0,collectgarbage('count')-fresh),false
+      if title then owed=owed-1 end
+      break
+    end
   until love.timer.getTime()>till
   last=collectgarbage('count')
   -- A step turns the automatic collector on again.
@@ -679,8 +689,9 @@ end
 local function rest(time)
   local till=love.timer.getTime()+time
   local least=mode=='play' and .003 or .008
-  while till-love.timer.getTime()>least do if not prepare() then Stress.ready=true break end end
+  while till-love.timer.getTime()>least do if not prepare() then prepared=prepared or mode=='title' break end end
   tidy(till-love.timer.getTime()-.0015)
+  Stress.ready=owed==0
   local left=till-love.timer.getTime()
   if left>.001 then love.timer.sleep(left) end
 end
@@ -768,6 +779,7 @@ local function pace()
   return interval
 end
 local rested,busy,locked,lag=0,0,false,0
+local Pulse=require 'pulse'
 function love.run()
   love.load()
   pace()
@@ -783,12 +795,13 @@ function love.run()
     local started=love.timer.getTime()
     local dt=love.timer.step()
     -- The display shows a picture for whole refreshes, so the world moves by whole refreshes. The rest of the time goes to the next frame.
-    if locked then
+    if locked and Pulse.ahead then dt=interval*Pulse.steps
+    elseif locked then
       lag=lag*.98+dt
       -- A display that is faster than its reported rate cannot set the pace.
       if lag<-2*interval then pace() synced,locked=false,false else dt=interval*max(1,floor(lag/interval+.5)) lag=lag-dt end
     end
-    if not locked then lag=0 end
+    if not locked or Pulse.ahead then lag=0 end
     rested=rested+dt
     love.update(dt)
     -- A menu keeps its last picture until something changes.
@@ -804,8 +817,11 @@ function love.run()
       busy=max(ready-started,busy*.98)
       Stage.share((Stress.on and Stress.work(ready-started) or ready-started)/interval)
       local before=locked
-      locked=synced and pause==0 and shown-ready>.001
-      if locked then
+      locked=synced and pause==0 and (Pulse.ahead or shown-ready>.001)
+      local out,waited=shown,true
+      if locked and Pulse.ahead then out,waited=Pulse.show(ready,shown,interval) else Pulse.rest() end
+      if not waited then deadline=shown
+      elseif locked then
         -- The display took this picture just now. Start the next frame late, so that it sees the newest input.
         deadline=shown+max(0,interval-busy-.004)
       else
@@ -814,8 +830,9 @@ function love.run()
         deadline=deadline+interval
       end
       -- A display that sets the pace took the picture just now. On other displays, a picture that is ready early still fills its frame.
-      Meter.frame((locked or before) and shown or max(shown,deadline),ready-started,pause==0 and interval)
-      if Stress.on then Stress.frame((locked or before) and shown or max(shown,deadline),ready-started,interval) end
+      out=(locked or before) and out or max(shown,deadline)
+      Meter.frame(out,ready-started,pause==0 and interval)
+      if Stress.on then Stress.frame(out,ready-started,interval) end
       rest(deadline-love.timer.getTime())
       if Stress.over then Stress.stop() end
     else

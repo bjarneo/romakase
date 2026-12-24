@@ -692,7 +692,13 @@ local function collect()
   return spent+more
 end
 
-function T.begin() tick,wantCount=tick+1,0 end
+-- Start a frame. live is true for the frames of the game.
+-- New pictures need two passes of the graphics chip, and each pass takes 0.5 ms of a small processor. So when a frame has little free time,
+-- the figures get their new pictures in one frame of two, and there they have the budget of both. T.off is true in the other frames.
+function T.begin(live)
+  tick,wantCount=tick+1,0
+  T.off=live and T.tight and not T.off or false
+end
 -- Take back the last T.begin. A scene that nobody sees then does not count as a frame for the pictures of the title.
 function T.back() tick=tick-1 end
 -- part is the share of a frame that the work of the last frame took. load is above this share in 9 of 10 frames, so one long frame
@@ -702,7 +708,9 @@ function T.share(part)
   load=max(0,load+(part>load and .045 or -.005))
   -- With little time left, the poses of a crowd take turns. main.lua reads this.
   T.tight=load>.55 or T.tight and load>.4
-  T.budget=T.most*(load<.7 and .73+.27*min(1,(.7-load)*8) or .73-.44*min(1,(load-.7)*4))
+  local k=load<.7 and .73+.27*min(1,(.7-load)*8) or .73-.44*min(1,(load-.7)*4)
+  T.short=k<1
+  T.budget=T.most*k*(T.tight and 2 or 1)
 end
 -- Ask for the picture of a figure. q holds the look, the angle, the pose, its key and the cell.
 -- With now, the picture is ready at once. The word soon asks for it before the end of T.finish. A new figure always gets its picture
@@ -713,6 +721,8 @@ function T.show(q,now)
   c.seen=tick
   if c.key==q.key and c.look==q.look then return end
   if c.look~=q.look then c.key,c.look,c.shown=nil,q.look,nil end
+  -- In a frame without new pictures, a figure keeps its last one.
+  if T.off and c.id and not c.blank and c.key then return end
   -- A figure without a picture cannot wait, also when the worker has its pose.
   if not c.id or c.blank then draw(q) return end
   local wait=c.wait
@@ -723,8 +733,9 @@ function T.show(q,now)
   else wantCount=wantCount+1 wants[wantCount]=q end
 end
 -- Return true when a new pose of the figure q can rest: the worker still has the last one, and a frame has little free time.
-function T.rests(q) local c=q.cell return T.budget<T.most and c~=nil and c.wait~=nil end
+function T.rests(q) local c=q.cell return T.off or T.short and c~=nil and c.wait~=nil end
 function T.finish()
+  if T.off then finish() return end
   local spent=worker and collect() or 0
   -- The figure that waited longest goes first.
   for i=2,wantCount do

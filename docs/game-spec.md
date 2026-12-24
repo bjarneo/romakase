@@ -448,7 +448,7 @@ The blows that a creature shows first are its deeds. They stand in `data.lua`, o
 - `blows.lua` holds the deeds and the end of a mark. A comment there explains each field of a deed.
 - `marks.lua` holds the kinds and the forms of the marks. The rule for the damage and the picture use the same numbers. Over a gorge in a cave, a mark has no picture.
 - `markart.lua` holds the pixel shader for the marks and the places on `marks.png`.
-- `markmap.lua` draws the marks into a small picture of the view, and the scene shows it on the ground. On a Linux device with an ARM64 processor, this picture has one pixel for each pixel of the ground.
+- `markmap.lua` draws the marks into a small picture of the view, and the scene shows it on the ground. On a Linux device with an ARM64 processor, this picture has one pixel for each pixel of the ground. The light map lies in the same picture. `lamps.lua` draws all lamps of it with one mesh.
 
 To add a deed to a creature, add a table to its line `deeds` in `data.lua`. Then run `scripts/test-thornkeep.lua`.
 The test checks that a hero who reacts after a quarter of a second can leave the mark by foot.
@@ -537,11 +537,12 @@ People and creatures have no sprites. The game draws each pose from shapes, so a
 - `motion.lua` turns the state of a creature into a pose.
 - `M.gestures` in `models.lua` holds one function with key poses for each movement of a person. A pack wraps such a function in `models(M,kit)` for a person with gear of its own. `more/captain.lua` does this for `throw`, so a gunner aims and shoots, and nobody holds a stone.
 - `stage.lua` draws the poses on the GPU. `sculpt.lua` draws them on the processor when the GPU has no instancing.
+- When a frame has little free time, `stage.lua` gets the new pictures in one frame of two. `Stage.off` is true in the other frame. That frame draws the map of the marks and of the light, and the frame with the new pictures shows the last map again.
 - `worker.lua` turns the poses into shapes on a second core of the processor.
 
 The stage sends each pose to the worker and draws its shapes in the next frame. Until then, the figure keeps its last picture.
 The hero gets the picture of his pose in the same frame. A figure that comes into view gets its first picture at once.
-In a large crowd with little free time, a pose rests for one frame while the worker draws the last one. The hero and the place of each figure do not rest.
+In a large crowd with little free time, a pose rests for one frame while the worker draws the last one. The place of each figure never rests.
 When the worker is late, the game takes the work back. When the worker stops, or when the computer has no threads, the game does all the work itself.
 Only `love.load` starts the worker. The rules test and the art scripts trace each figure at once.
 
@@ -888,7 +889,9 @@ A floor or a wall of a pack can ask for fine pixels with the density 2. Such a f
 
 On ARM64, LÖVE 11 turns the JIT compiler off. `conf.lua` turns it on again.
 `main.lua` collects garbage and prepares new figures in the time that a frame leaves free.
+The title screen ends the pass of the garbage collector after its other work, so a fight does not start with an old pass.
 On Wayland, `love.run` starts each frame a fixed time before the display takes the picture. This keeps the time between a press and its picture short.
+On a Linux device with an ARM64 processor, one finished picture waits in reserve, so a single long frame does not show. A press then shows one frame later. `pulse.lua` works out which refresh takes each picture.
 
 A raid with 32 creatures needs about 0.7 ms for the rules of one frame on a laptop. These rules keep it there:
 

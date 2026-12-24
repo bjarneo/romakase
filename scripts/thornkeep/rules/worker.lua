@@ -383,6 +383,25 @@ return function(kit)
     end
   end
   check('a pose that rests waits for one frame',worst<=2,worst)
+  -- The game then gets the new pictures in one frame of two. In the other one, each figure keeps its picture, and no pass runs.
+  local offs,news,was=0,0,nil
+  for i=1,40 do
+    now,count=now+1/60,count+1
+    Stage.begin(true)
+    if i>1 then check('each second frame has no new picture',Stage.off~=was,i) end
+    was=Stage.off
+    local cells=Stage.stats.cells
+    for _,e in ipairs(crowd) do
+      e.x=e.x+2.4/60
+      local a=Motion.update(e,e.look,now,24)
+      e.seen[a.key]=count
+      Stage.show(a,e.hero and 'soon')
+    end
+    step() Stage.finish() step()
+    if was then offs=offs+1 check('no pass without new pictures',Stage.stats.cells==cells,i) else news=news+Stage.stats.cells-cells end
+    if not was then check('the hero gets a new picture in the other frames',crowd[1].figure.cell.key==crowd[1].figure.key,i) end
+  end
+  check('the pictures come in one frame of two',offs==20 and news>=40,news)
   for _=1,600 do Stage.share(0) end
   check('the poses go on when there is time again',Stage.budget==Stage.most)
   for _=1,3 do frame(crowd,true) end

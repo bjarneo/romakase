@@ -1719,6 +1719,7 @@ local function stream(w,m)
   end end end
 end
 -- Move the body of a living wyrm on by dt seconds.
+local Stage                -- The pictures of the figures. Only the game has them.
 local function follow(m,dt)
   local w=m.wyrm
   local b,look=w.body,m.look
@@ -1740,6 +1741,10 @@ local function follow(m,dt)
     else chase(w,m,dt) end
     if w.mode~='dig' then w.loose=min(1,w.loose+dt*(w.high and 1.2 or 2.8)) if w.high and w.swim==0 then sink(w,46*dt) end end
   end
+  -- The next frame has no new pictures when the stage has little time and this one had them. The body then moves along as a whole, and its
+  -- pose makes up for the time in the frame after it.
+  if dt>0 and w.shown and Stage and Stage.tight and not Stage.off and (w.owes or 0)==0 then w.owes=dt return end
+  dt,w.owes=dt+(w.owes or 0),0
   lay(w)
   read(w,m,dt)
   shape(w,dt)
@@ -1971,7 +1976,6 @@ end
 -- Scene -------------------------------------------------------------------------------------------------
 -- Each part of a wyrm is an entity of its own with its own depth, so a person can stand between two bends.
 local SE,CE=.5,cos(pi/6)   -- The camera looks down at 30 degrees.
-local Stage
 local spent,held=0,0       -- The shapes that all wyrms drew in this frame, and the shapes that the next one in turn still gets.
 local lively={blind=true,long=true,centipede=true,sea=true}  -- These heads have parts that never rest.
 local function floats(n) return ffi.new('float[?]',n) end
@@ -2118,6 +2122,7 @@ local function show(w,e,draw,first)
   if w.late==0 and w.new>2 and w.rides<3 and G.time-w.shot<BEAT and w.pose.hit<.05 and w.mode~='dig' then now=false end
   -- The stage can drop a picture. The body then needs all of them again.
   for n=1,PARTS do local p=parts[n] if p.on then seen=true if p.figure.cell.key~=p.figure.key then p.fresh,now=true,true end end end
+  if Stage.off then now=false end
   -- A body that comes into the view does not wait.
   if now or not seen then
     w.behind,w.late,w.new,w.rides,w.shot=nil,0,0,0,G.time

@@ -29,7 +29,9 @@ local ids=R.sprites
 local terrainSprite=ffi.new('int32_t[?]',(#D.terrain+1)*64)
 local floorSprite=ffi.new('int32_t[?]',(#D.floors+1)*16)
 local U,V=1/A.w,1/A.h
-local lightMap,lightImage,lightW,lightH
+local lightMap,lightImage,lightW,lightH,lightQuad,lightX,lightY
+local Lamps=require 'lamps'
+local RIM=2                -- The light map has so many pixels more at each side, because it can serve one more frame while the view moves.
 local cloudImage,cloudQuad,mistImage,mistQuad
 R.w,R.h,R.density=320,240,1
 R.stats={quads=0,tiles=0,parts=0}      -- parts counts the draw calls that LÖVE does not see.
@@ -95,6 +97,7 @@ function R.load()
     #ifdef PIXEL
     extern Image figures;
     extern Image chart;
+    extern highp vec2 spots;
     #endif
     BEFORE
     #ifdef PIXEL
@@ -103,7 +106,7 @@ function R.load()
       if (VaryingTexCoord.x<1.0) p=Texel(t,VaryingTexCoord.xy);
       else if (VaryingTexCoord.x<2.0) p=Texel(figures,VaryingTexCoord.xy-vec2(1.0,0.0));
       SHEET
-      else { p=Texel(chart,VaryingTexCoord.xy-vec2(64.0,0.0)); GREY return p; }
+      else { p=Texel(chart,(floor((VaryingTexCoord.xy-vec2(64.0,0.0))*spots)+0.5)/spots); GREY return p; }
       number a=abs(p.a-0.5)<0.45 ? clamp((c.a+p.a)*6.25-5.75,0.0,1.0) : min(1.0,p.a*21.25)*c.a;
       vec3 q=p.rgb*c.rgb;
       AFTER
@@ -127,6 +130,7 @@ function R.load()
   local id=love.image.newImageData(64,64)
   id:mapPixel(function(x,y) local d=math.sqrt((x-31.5)^2+(y-31.5)^2)/32 local v=max(0,1-d) v=v*v*(3-2*v) return v,v,v,1 end)
   lightImage=g.newImage(id) lightImage:setFilter('linear','linear')
+  Lamps.load(lightImage)
   -- Soft noise for the shadows of the clouds and for the mist. It repeats without a seam.
   local function soft(low,high,least)
     local image=love.image.newImageData(64,64)
@@ -153,12 +157,12 @@ function R.load()
 end
 function R.resize(w,h)
   R.w,R.h=w,h
-  lightW,lightH=ceil(w/4)+1,ceil(h/4)+1
-  if lightMap then lightMap:release() end
-  lightMap=g.newCanvas(lightW,lightH)
-  lightMap:setFilter('linear','linear')
-  local chart=Map.resize(w,h,R.density)
-  for _,s in ipairs{shader,ashen,R.marked} do s:send('chart',chart) end
+  lightW,lightH=ceil(w/4)+1+RIM*2,ceil(h/4)+1+RIM*2
+  local chart,W,H,x,y=Map.resize(w,h,R.density,lightW,lightH)
+  for _,s in ipairs{shader,ashen,R.marked} do s:send('chart',chart) s:send('spots',{W,H}) end
+  lightMap,lightX,lightY=chart,x,y
+  R.last.on=false
+  lightQuad=g.newQuad(x,y,lightW,lightH,W,H)
 end
 
 -- The numbers of the quads that need the shader of the marks. Their texture coordinates start at 2. The field MAXQ holds the count.
@@ -935,12 +939,65 @@ local minX,minY,maxX,maxY=0,0,0,0
 local still=false                 -- soil fills a strip now, so the grass that the wind moves waits.
 local grass,forest,water,murk,lava=D.t.grass,D.t.forest,D.t.water,D.t.murk,D.t.lava
 local lavaFloor,waterFloor=D.f.lavapool,D.f.waterpool
--- Draw the ground of the tile d on the diagonal s.
-local function soil(s,d)
+-- Draw the ground of the tile d on the diagonal s. The work has three steps, and each one is a call at the end of the step before it. So the
+-- compiler of a device does not hold the values of all three at the same time. With too many of them, it gives up.
+local soil do
+local function cover(i,k,x,y,sx,sy,h0,h1,h2,h3)
+  local f=World.floor[i]
+  if decks[f]>0 then plank(i,k,sx,sy,paint,x,y)
+  elseif paint then local lift=D.lift[f] paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
+end
+-- Draw the ground that comes after the kind last over the tile. It fades out to the corners of another kind. Return the kind, or 99.
+local function layer(last,k,sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0,t1,t2,t3)
+  local nxt=99
+  if t0>last and t0<nxt then nxt=t0 end if t1>last and t1<nxt then nxt=t1 end
+  if t2>last and t2<nxt then nxt=t2 end if t3>last and t3<nxt then nxt=t3 end
+  if nxt<99 then tile(terrainSprite[nxt*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0==nxt and 255 or 0,t1==nxt and 255 or 0,t2==nxt and 255 or 0,t3==nxt and 255 or 0) end
+  return nxt
+end
+local function blend(i,k,x,y,sx,sy,h0,h1,h2,h3)
+  local terrain,shade=World.terrain,World.shade
+  local t0=terrain[i]
+  local t1,t2,t3=terrain[i+1],terrain[i+W+1],terrain[i+W]
+  local a0,a1,a2,a3=shade[i],shade[i+1],shade[i+W+1],shade[i+W]
+  local odd=max(h0,h1,h2,h3)-min(h0,h1,h2,h3)>10 and cliff(i,x,y,sx,sy,h0,h1,h2,h3)
+  local from=n
+  if odd==1 then t1=t0 elseif odd==3 then t3=t0 end
+  if dark and t0==water then
+    local e=(x-dx0)*(x-dx0)+(y-dy0)*(y-dy0)
+    if e<din then a0,a1,a2,a3=a0*dk,a1*dk,a2*dk,a3*dk
+    elseif e<dout then a0,a1,a2,a3=dim(dark,a0,x,y),dim(dark,a1,x+1,y),dim(dark,a2,x+1,y+1),dim(dark,a3,x,y+1) end
+  end
+  local base=min(t0,t1,t2,t3)
+  if base==0 then base=t0 end
+  if odd==0 then base,t0,t1,t2,t3=0,0,0,0,0
+  else tile(terrainSprite[base*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,255,255,255,255) end
+  if t0~=base or t1~=base or t2~=base or t3~=base then
+    -- A steep tile gets the low surf of weld in place of this foam.
+    if base<=murk and not odd then
+      local c,l,m,calm=floor(wave*255),255,236,R.still
+      -- Still water has a weak rim. R.still is a number from 0 to 1 for the place of the hero.
+      if base==murk and calm>0 then c,l,m=floor(c*(1-calm)),floor(255-150*calm),floor(236-104*calm) end
+      tile(ids.snow_0,sx,sy,h0,h1,h2,h3,m,m,m,m,t0~=base and l or c,t1~=base and l or c,t2~=base and l or c,t3~=base and l or c)
+    end
+    local last=layer(base,k,sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0,t1,t2,t3)
+    if last<99 then last=layer(last,k,sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0,t1,t2,t3) end
+    if last<99 then layer(last,k,sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0,t1,t2,t3) end
+  elseif base==grass or base==forest then
+    local seed=variation(x,y)
+    if seed<114 and not still then
+      local tone=floor((a0+a2)*.5)
+      sprite(meadow[seed%4+1],sx+seed%9-4,sy+8-(h0+h2)*.5,tone,tone,tone,255,seed%5<2)
+      lean(gust(x,y)*.7)
+    end
+  end
+  if odd and odd>0 then weld(from,odd,i,x,y,sx,sy,h0,h1,h2,h3) end
+  return cover(i,k,x,y,sx,sy,h0,h1,h2,h3)
+end
+function soil(s,d)
   local terrain,height,floors,build,shade=World.terrain,World.height,World.floor,World.build,World.shade
   local HU,lifts=D.HEIGHT,D.lift
-  local buildings,foam,rim=World.places.buildings,ids.snow_0,ids.poolrim
-  local calm=R.still
+  local buildings,rim=World.places.buildings,ids.poolrim
   local x,y=(s+d)/2,(s-d)/2
   if x>=minX and y>=minY and x<=maxX and y<=maxY then
     local i=y*W+x
@@ -978,55 +1035,16 @@ local function soil(s,d)
             tile(floorSprite[f*16+k],sx,sy,h0+lift,h1+lift,h2+lift,h3+lift,shade[i],shade[i+1],shade[i+W+1],shade[i+W],255,255,255,255)
           end
         else
-          local t1,t2,t3=terrain[i+1],terrain[i+W+1],terrain[i+W]
-          local a0,a1,a2,a3=shade[i],shade[i+1],shade[i+W+1],shade[i+W]
-          local odd=max(h0,h1,h2,h3)-min(h0,h1,h2,h3)>10 and cliff(i,x,y,sx,sy,h0,h1,h2,h3)
-          local from=n
-          if odd==1 then t1=t0 elseif odd==3 then t3=t0 end
-          if dark and t0==water then
-            local e=(x-dx0)*(x-dx0)+(y-dy0)*(y-dy0)
-            if e<din then a0,a1,a2,a3=a0*dk,a1*dk,a2*dk,a3*dk
-            elseif e<dout then a0,a1,a2,a3=dim(dark,a0,x,y),dim(dark,a1,x+1,y),dim(dark,a2,x+1,y+1),dim(dark,a3,x,y+1) end
-          end
-          local base=min(t0,t1,t2,t3)
-          if base==0 then base=t0 end
-          if odd==0 then base,t0,t1,t2,t3=0,0,0,0,0
-          else tile(terrainSprite[base*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,255,255,255,255) end
-          if t0~=base or t1~=base or t2~=base or t3~=base then
-            -- A steep tile gets the low surf of weld in place of this foam.
-            if base<=murk and not odd then
-              local c,l,m=floor(wave*255),255,236
-              -- Still water has a weak rim. R.still is a number from 0 to 1 for the place of the hero.
-              if base==murk and calm>0 then c,l,m=floor(c*(1-calm)),floor(255-150*calm),floor(236-104*calm) end
-              tile(foam,sx,sy,h0,h1,h2,h3,m,m,m,m,t0~=base and l or c,t1~=base and l or c,t2~=base and l or c,t3~=base and l or c)
-            end
-            local last=base
-            for _=1,3 do
-              local nxt=99
-              if t0>last and t0<nxt then nxt=t0 end if t1>last and t1<nxt then nxt=t1 end
-              if t2>last and t2<nxt then nxt=t2 end if t3>last and t3<nxt then nxt=t3 end
-              if nxt==99 then break end
-              tile(terrainSprite[nxt*64+frame*16+k],sx,sy,h0,h1,h2,h3,a0,a1,a2,a3,t0==nxt and 255 or 0,t1==nxt and 255 or 0,t2==nxt and 255 or 0,t3==nxt and 255 or 0)
-              last=nxt
-            end
-          elseif base==grass or base==forest then
-            local seed=variation(x,y)
-            if seed<114 and not still then
-              local tone=floor((a0+a2)*.5)
-              sprite(meadow[seed%4+1],sx+seed%9-4,sy+8-(h0+h2)*.5,tone,tone,tone,255,seed%5<2)
-              lean(gust(x,y)*.7)
-            end
-          end
-          if odd and odd>0 then weld(from,odd,i,x,y,sx,sy,h0,h1,h2,h3) end
+          return blend(i,k,x,y,sx,sy,h0,h1,h2,h3)
         end
-        if deck>0 then plank(i,k,sx,sy,paint,x,y)
-        elseif paint then local lift=lifts[f] paint(x,y,sx,sy,h0+lift,h1+lift,h2+lift,h3+lift) end
+        return cover(i,k,x,y,sx,sy,h0,h1,h2,h3)
       end
     end
   elseif not under then
     local sx,sy=d*16+ox,s*8+oy
     if sy-16<vh and sy>0 then tile(terrainSprite[sea+y%4*4+x%4],sx,sy,16,16,16,16,160,160,160,160,255,255,255,255) end
   end
+end
 end
 -- The tiles whose ground is never the same for long: all that touches water or a moving ground.
 local function restless(t) return t>0 and (t<=murk or moving[t]==1) end
@@ -1399,7 +1417,9 @@ function R.draw(scene,dry)
   R.turn=R.turn+1
   local use
   paint,use=R.lay(scene)
-  Map.start(ox,oy)
+  local held=R.held
+  R.held=false
+  Map.start(ox,oy,held)
   local d0,d1=floor((camx-vw/2)/16)-3,ceil((camx+vw/2)/16)+3
   local s0,s1=floor((camy-vh/2)/8)-3,ceil((camy+vh/2)/8)+(under and 18 or 22)
   local cursor=1
@@ -1453,7 +1473,11 @@ function R.draw(scene,dry)
   end
   if scene.weather and scene.weatherPower>0 then weather(scene,ox,oy) end
   if n>0 and not dry then
-    Map.draw(scene.time,scene.sheet)
+    if not held then
+      Map.draw(scene.time,scene.sheet,R.lit==2 and R.lightMap)
+      local last=R.last
+      last.on,last.x,last.y,last.lit=true,viewX,viewY,R.lit
+    end
     pass(use==R.marked or hots[MAXQ]>0,scene.grey or 0)
   end
   R.stats.quads,R.stats.tiles=n,tiles
@@ -1481,7 +1505,7 @@ function R.lag(list,count)
 end
 -- The ground below a large body: a soft shadow and a ring for the target. It is an entry of its own in the scene,
 -- because things that stand behind the middle of the body cover it.
-local ARC=24
+local ARC=24                      -- The parts of a ring. The soft shadow has half of them, because nobody sees a corner in it.
 local arc=ffi.new('float[?]',(ARC+1)*2)
 for i=0,ARC do arc[i*2],arc[i*2+1]=cos(i*math.pi*2/ARC),sin(i*math.pi*2/ARC) end
 -- Draw a band between two ellipses around a place. r1 and r2 are the outer and the inner radius in tiles, and a1 and a2 their alpha.
@@ -1536,7 +1560,7 @@ function shade(e,ox,oy,r,a)
     local c,q=arc[i*6]*far*22.63,arc[i*6+1]*far*11.31
     if math.abs(World.z(x+c/32+q/16,y+q/16-c/32)-z)>.01 then flat=false break end
   end
-  for i=0,ARC do
+  for i=0,ARC,2 do
     local c,q=arc[i*2],arc[i*2+1]
     for j=0,3 do
       local px,py,up=parts[j]*r*22.63*c,parts[j]*r*11.31*q,z
@@ -1737,9 +1761,10 @@ function R.figure(e,ox,oy,light)
   end
 end
 
--- Fill the small light map before the scene, so that the frame changes its target only once.
--- Return 0 for full daylight, 1 for plain dim light without lamps and 2 for a light map.
-local lampN=0
+-- Collect the light of a frame. R.draw then fills the light map in the same pass as the map of the marks.
+-- R.last tells where the view was when this pass ran.
+R.last={on=false,x=0,y=0,lx=0,ly=0,lit=0}
+-- R.lit is 0 for full daylight, 1 for plain dim light without lamps and 2 for a light map.
 local misty,sandy={.80,.85,.92},{.86,.70,.44}
 local function lamp(x,y,l,z,dx)
   local sx,sy=((x-y)*16+R.ox+(dx or 0))/4,((x+y)*8+R.oy-(z or 0)-10)/4
@@ -1748,13 +1773,14 @@ local function lamp(x,y,l,z,dx)
   local r=l[4]/4*(1+flick*(sin(R.lampTime*7+x*3+y*5)*.7+sin(R.lampTime*19+x*5)*.3))
   if sx>-r and sy>-r and sx<lightW+r and sy<lightH+r then
     local p=R.lampPower/255
-    g.setColor(l[1]*p,l[2]*p,l[3]*p)
-    g.draw(lightImage,sx,sy,0,r/32,r/32*.72,32,32)
-    lampN=lampN+1
+    Lamps.add(sx+RIM,sy+RIM,r,l[1]*p,l[2]*p,l[3]*p)
   end
 end
 function R.lights(scene)
   local am=scene.ambient
+  -- With scene.hold, this frame uses the last map of the marks and of the light, when the view moved only a little.
+  local last=R.last
+  R.held=scene.hold and last.on and math.abs(R.w/2-scene.camx-last.x)<Map.REACH and math.abs(R.h/2-scene.camy-last.y)<Map.REACH or false
   local cloud=scene.cloud or 0
   if cloud<.02 then
     if am[1]>.985 and am[2]>.985 and am[3]>.985 then R.lit=0 return end
@@ -1763,15 +1789,13 @@ function R.lights(scene)
   local lights,built=World.lights,World.build
   R.ox,R.oy=floor(R.w/2-scene.camx+.5),floor(R.h/2-scene.camy+.5)
   R.lampPower,R.lampTime=scene.lampPower,scene.time
-  g.setCanvas(lightMap)
-  g.clear(am[1],am[2],am[3],1)
-  if cloud>=.02 then
-    -- The shadows of the clouds move with the wind. One pixel of the noise covers 8 by 4 pixels of the land.
-    cloudQuad:setViewport((scene.camx+drift*.8)/8%64,(scene.camy+drift*.25)/4%64,lightW/2,lightH,64,64)
-    g.setColor(.02,.02,.08,cloud) g.draw(cloudImage,cloudQuad,0,0,0,2,1)
-  end
-  g.setBlendMode('add')
-  lampN=0
+  last.nx,last.ny=R.ox,R.oy
+  R.held=R.held and last.lit==2
+  R.lit=2
+  if R.held then return end
+  last.lx,last.ly=R.ox,R.oy
+  R.lightScene=scene
+  Lamps.count=0
   local cx,cy=floor(scene.x/16),floor(scene.y/16)
   local inside=scene.inside or 0
   -- The lamps of the next cave stay behind the rock.
@@ -1794,9 +1818,24 @@ function R.lights(scene)
     end end
   end end
   for k=1,#scene.lights do local q=scene.lights[k] lamp(q.x,q.y,q.l,q.z) end
+  R.stats.lamps=Lamps.count
+end
+-- Draw the light map. Its target is the picture that it shares with the marks.
+function R.lightMap()
+  local scene=R.lightScene
+  local am,cloud=scene.ambient,scene.cloud or 0
+  g.setScissor(lightX-1,lightY-1,lightW+2,lightH+2)
+  g.translate(lightX,lightY)
   g.setBlendMode('alpha')
-  R.lit=2
-  R.stats.lamps=lampN
+  g.setColor(am[1],am[2],am[3],1) g.rectangle('fill',-1,-1,lightW+2,lightH+2)
+  if cloud>=.02 then
+    -- The shadows of the clouds move with the wind. One pixel of the noise covers 8 by 4 pixels of the land.
+    cloudQuad:setViewport((scene.camx+drift*.8)/8%64-RIM/2,(scene.camy+drift*.25)/4%64-RIM,lightW/2,lightH,64,64)
+    g.setColor(.02,.02,.08,cloud) g.draw(cloudImage,cloudQuad,0,0,0,2,1)
+  end
+  g.setBlendMode('add') g.setColor(1,1,1)
+  Lamps.draw()
+  g.setScissor()
 end
 -- Draw the mist, then multiply the finished scene by the light.
 function R.shade(scene)
@@ -1811,7 +1850,10 @@ function R.shade(scene)
   if R.lit==1 then
     local am=scene.ambient
     g.setColor(am[1],am[2],am[3],1) g.rectangle('fill',0,0,R.w,R.h)
-  else g.setColor(1,1,1) g.draw(lightMap,0,0,0,4,4) end
+  else
+    local last=R.last
+    g.setColor(1,1,1) g.draw(lightMap,lightQuad,last.nx-last.lx-RIM*4,last.ny-last.ly-RIM*4,0,4,4)
+  end
   g.setBlendMode('alpha')
 end
 -- Some lights are brighter than the dark: windows, lanterns and fireflies. scene.glows is a list of functions of the packs that draw them
