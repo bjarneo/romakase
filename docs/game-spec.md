@@ -615,7 +615,7 @@ The game has no audio files. A background thread writes each sound and each piec
 - `audio.lua` plays the sounds and chooses the music.
 
 A piece has a tune, a second voice, a bass, chords and sections. The thread sends it in parts of 93 ms, and the game puts these parts in a row behind each other. The row holds about one second, so a slow frame does not change the time of a note.
-The music follows the place of the hero. The table `towns` in `score.lua` gives a town its own piece, and an inn has the piece `tavern`. When the hero comes to another land, the old piece fades and the new one starts after 2.5 seconds. A fight starts at once.
+The music follows the place of the hero. The table `towns` in `score.lua` gives a town its own piece, and an inn has the piece `tavern`. A land, a cave or a lord of a pack has a piece in the file of that pack. When the hero comes to another land, the old piece fades and the new one starts after 2.5 seconds. A fight starts at once.
 After a piece, the land is silent for the seconds in its field `rest`. After a fight, the piece of the land goes on at the section where it stopped.
 
 The hero has the families `hero_low` and `hero_high` with the parts `blow`, `hurt`, `roll`, `fall` and `low`. `G.cry` plays them, at most one in one second. Only the fall does not wait.

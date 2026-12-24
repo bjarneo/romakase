@@ -40,6 +40,13 @@ function S.voices(specs,families)
     swim={rate=8000,len=.4,loud=.3,{'air',hz={0,500,.4,1200,1,400},wide=.9,env={0,0,.3,1,1,0}}}}
 end
 function S.music(themes)
-  themes.norse_troll={'minor',37,.42,'horn',419,{0,0,6,5,0,3,1,4},fight=true}
+  themes.norse_troll={like='boss',fight=true,key='B min',bpm=126,
+    I={chords='Bm | Bm'},
+    A={chords='Bm | Bm | A | Bm | G | D | Em | F#',
+      tune='.B,2.B,2 D2.B,2 | .F2.F2 D2B,2 | .E2.E2 C2A,2 | D4 B,4 | .G2.G2 B2.G2 | .F2.F2 A2F2 | G3F E2G2 | F4 ^A,4',
+      second='z4 b4 | z4 b4 | z4 e4 | f4 d4 | z4 d4 | z4 d4 | b4 g4 | c4 f4'},
+    B={chords='Em | Bm | Em | Bm | G | A | F# | F#',
+      tune='E3F G2B2 | F3E D2B,2 | G3A B2G2 | F6z2 | B3A G2D2 | c3B A2E2 | ^A3B c2A2 | F6z2',
+      second='g4 e4 | d4 f4 | b4 e4 | d6z2 | d4 b4 | e4 c4 | c4 f4 | c6z2'}}
 end
 return S

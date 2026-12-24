@@ -215,20 +215,14 @@ T.shade={loud=1.49,key='F lyd',bar=8,bpm=46,rest=8,hall=3.6,breath=.04,loose=.03
 -- The packs add their pieces. A piece with like='boss' takes each absent field from the piece boss, and its players join those of boss.
 M.lands={'vale','hills','fen','frost','ash','blight','weald','sand','sea','blight','sea','sea'}
 require('more').each('music',T,M.lands)
-for _,p in pairs(T) do
-  -- A row of the first music of this game has no form.
-  if type(p[1])=='string' then
-    local like=p.fight and 'boss' or ({harp='town_green',flute='vale',horn='hills',bell='deep'})[p[4]]
-    for i=1,6 do p[i]=nil end
-    p.like=like
-  end
+local ready={}
+local function join(name)
+  local p=T[name]
+  if ready[name] or not p.like then return p end
+  ready[name]=true
+  local q=join(p.like)
+  if p.parts then for id,part in pairs(q.parts) do if p.parts[id]==nil then p.parts[id]=part end end end
+  return setmetatable(p,{__index=q})
 end
-for name,p in pairs(T) do
-  local q=T[p.like]
-  if q then
-    if q.like then error(name..' is like a piece that is like another one') end
-    if p.parts then for id,part in pairs(q.parts) do if p.parts[id]==nil then p.parts[id]=part end end end
-    setmetatable(p,{__index=q})
-  end
-end
+for name in pairs(T) do join(name) end
 return M

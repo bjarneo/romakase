@@ -351,14 +351,79 @@ function P.game(G,kit)
   end)
 end
 function P.music(themes)
-  themes.southland_steppe={'mixo',45,.31,'horn',149,{0,0,6,0,3,0,6,4}}
-  themes.southland_hills={'major',55,.36,'harp',163,{0,3,1,4,0,3,2,4}}
-  themes.southland_mire={'dorian',43,.42,'bell',179,{0,1,0,3,5,3,1,0}}
-  themes.southland_valley={'major',48,.25,'flute',191,{0,0,3,4,0,3,4,0}}
-  themes.southland_dustwall={'mixo',50,.24,'harp',211,{0,3,0,6,0,3,6,4}}
-  themes.southland_reedholm={'dorian',47,.33,'flute',223,{0,3,0,4,2,3,6,0}}
-  themes.southland_deep={'minor',38,.46,'bell',239,{0,5,3,4,0,3,5,4}}
-  themes.southland_mine={'minor',45,.38,'harp',251,{0,0,5,4,0,3,6,4}}
+  themes.southland_steppe={like='hills',key='D mix',bpm=96,hall=1.8,
+    A={chords='D5 | C | G | D5 | D5 | C | Am | D5',
+      tune='D3E F2A2 | G3E C2E2 | D3E G2B2 | A6z2 | d3c A2F2 | G3F E2C2 | E3D C2A,2 | D6z2',
+      second='z4 a4 | z4 g4 | b4 d4 | d6z2 | a4 d4 | e4 g4 | c4 e4 | a6z2'},
+    B={chords='G | D | C | G | G | D | C | D',
+      tune='G4 D4 | F4 A4 | C4 E4 | B,6z2 | D4 B,4 | A,4 F4 | E4 G4 | F6z2',
+      second='d3e g2b2 | a3g f2d2 | e3f g2e2 | d6z2 | b3a g2d2 | f3g a2f2 | g3f e2c2 | d6z2'},
+    C={chords='Am | G | D5 | D5 | Am | C | G | D5',
+      tune=false,
+      second='e3d c2A2 | B3c d2g2 | a4 f2d2 | a6z2 | c3d e2a2 | g3f e2c2 | d2B2 G2B2 | A6z2'}}
+  themes.southland_hills={like='town_green',key='C maj',bpm=84,hall=2,rest=22,
+    A={chords='C | G/B | Am | F | C/E | Dm | G | C',
+      tune='g3 a g2 | d3 e d2 | c2 e2 a2 | a4 f2 | g3 e c2 | f3 e d2 | B2 d2 g2 | e6',
+      second='c4 e2 | G4 B2 | A4 c2 | c4 A2 | c4 G2 | A4 F2 | G4 B2 | G6'},
+    B={chords='F | C | Dm | Am | F | C | G | G',
+      tune="c'3 a f2 | g3 e c2 | d2 f2 a2 | e4 c2 | f3 g a2 | g3 e c2 | d2 B2 G2 | d4 z2",
+      second='a4 c2 | e4 G2 | A4 d2 | c4 A2 | A4 c2 | e4 c2 | B4 D2 | B4 z2'},
+    C={chords='Am | Em | F | C | Dm | Am | G | C',
+      second='a3 g e2 | g4 B2 | c3 d f2 | e6 | f3 e d2 | e4 c2 | d2 B2 G2 | c6',harp={pick='135356|146564'}}}
+  themes.southland_mire={like='fen',key='A min',bpm=56,
+    A={chords='Am | Dm | Am | E | Am | F | E | Am',
+      tune='A,3B, C2 | D3C A,2 | E3D C2 | B,4 ^G,2 | C3B, A,2 | F3E C2 | B,3A, ^G,2 | A,6',
+      second='z6 | z2 a4 | c4 z2 | z2 e4 | e4 c2 | a4 z2 | z2 e4 | c6'},
+    B={chords='C | G | Dm | Am | F | C | E | Am',
+      tune='G,4 C2 | B,4 G,2 | D4 A,2 | C6 | A,4 F,2 | E,4 G,2 | E4 ^G,2 | C6',
+      second='e3d c2 | d3c B2 | f3e d2 | e6 | a3g f2 | g3e c2 | B3c B2 | A6'}}
+  themes.southland_valley={like='town_sea',key='G maj',bpm=80,rest=20,
+    A={chords='G | G | C | G | Em | C | D | G',
+      tune='B2d d2B | g3 d3 | e2g g2e | d3-d2z | e2g b2g | e2c g2e | f2d A2d | g3-g2z',
+      second='d3 B3 | B3 G3 | c3 e3 | B3 G3 | g3 e3 | e3 c3 | d3 f3 | B3-B2z'},
+    B={chords='C | G | Am | Em | C | G | D | G',
+      tune='g2e c2e | d2B G2B | c2e a2e | b3 g3 | g2e g2a | b2g d2B | A2d f2a | g3-g2z',
+      second='e6 | B3 d3 | a3 c3 | g3 e3 | e3 c3 | d3 g3 | f3 d3 | B3-B2z'}}
+  themes.southland_dustwall={like='town_hill',key='G mix',bpm=98,
+    A={chords='G | F | G | Dm | G | F | C | G',
+      tune='g2d B2d | a2f c2f | g2d B2g | a3 f3 | g2d B2d | a2f c2f | e2g c2e | d3-d2z',
+      second='B3 d3 | c3 A3 | B3 d3 | f3 d3 | B3 d3 | c3 a3 | g3 e3 | B3-B2z'},
+    B={chords='C | G | F | G | C | G | F | G',
+      tune="e2g c'2g | d2g b2g | c2f a2f | d3 B3 | e2g c'2g | b2a g2d | f2c A2c | G3-G2z",
+      second='g3 e3 | b3 d3 | a3 c3 | B3 G3 | g3 e3 | d3 b3 | a3 f3 | B3-B2z'},
+    C={chords='Dm | C | Dm | G | Dm | C | F | G',
+      tune='f2a d2f | e2g c2e | f2a d2a | b2g d3 | f2a d2f | e2g c2g | a2f c2A | B3-B2z',
+      second='d3 f3 | c3 e3 | d3 f3 | g3 B3 | d3 f3 | c3 e3 | c3 a3 | d3-d2z'},
+    E={chords='F | G',
+      tune='a2f c2f | g3-g2z',
+      second='c3 a3 | b3-b2z'}}
+  themes.southland_reedholm={like='town_dusk',key='D dor',bpm=80,
+    A={chords='Dm | C | Dm | Am | F | C | G | Dm',
+      tune='d2f2 a3g | e2g2 c4 | d2f2 a2f2 | c6z2 | A2c2 f3g | g2e2 c2e2 | d2B2 G2B2 | A6z2',
+      second='D,4 A,4 | G,4 E,4 | F,4 A,4 | C4 A,4 | A,4 F,4 | E,4 G,4 | B,4 D4 | F,6z2'},
+    B={chords='F | C | G | Dm | F | C | G | Am',
+      tune='f3g a2c2 | g3f e2c2 | d2B2 d2g2 | f6z2 | f3a c2f2 | e2g2 e2c2 | B2d2 g2d2 | e6z2',
+      second='F,4 A,4 | C4 G,4 | B,4 G,4 | A,6z2 | F,4 C4 | G,4 E,4 | D4 B,4 | C6z2'},
+    E={chords='G | Dm',
+      tune='d2B2 G2B2 | [DAdf]8',
+      second='B,4 G,4 | A,8'}}
+  themes.southland_deep={like='deep',key='G min',bpm=52,
+    parts={tune={'bell',vol=.6,pan=-.3,room=.8}},
+    A={chords='Gm | Eb | Cm | D | Gm | Cm | D | Gm',
+      tune='z4 d4 | e6z2 | z4 g4 | ^f6z2 | z4 b2g2 | e4 c4 | d4 ^f4 | g6z2',
+      second=false},
+    B={chords='Gm | F | Eb | D | Cm | Gm | D | Gm',
+      tune='z8 | z4 c4 | e6z2 | z4 a4 | z8 | z4 g4 | d4 a4 | g6z2',
+      second='G,4 B,4 | A,4 F,4 | G,4 E,4 | ^F,6z2 | E,4 G,4 | D4 B,4 | A,4 ^F,4 | G,6z2'}}
+  themes.southland_mine={like='frost',key='A min',bpm=64,
+    I={chords='Am | F'},
+    A={chords='Am | F | C | G | Am | F | Em | Am',
+      tune="e4 c2A2 | c4 f2a2 | g4 e2c2 | d6z2 | e4 a2c'2 | a4 f2c2 | B4 e2g2 | a6z2",
+      second='A,4 E4 | F,4 A,4 | E,4 G,4 | B,6z2 | C4 A,4 | F,4 C4 | G,4 B,4 | C6z2'},
+    B={chords='F | C | Dm | Am | F | C | E | E',
+      tune="a4 c'2a2 | g4 e2g2 | f4 d2f2 | e6z2 | c4 f2a2 | g4 c2e2 | ^g4 b2^g2 | e6z2",
+      second='F,4 C4 | E,4 G,4 | D,4 A,4 | C6z2 | A,4 F,4 | G,4 E,4 | B,4 E,4 | ^G,6z2'},
+    E={chords='F | Am'}}
 end
 -- The speed of the two heaviest places: the decks of Reedholm at night, and the thick bamboo of Cloudstair in falling leaves.
 function P.trial(T)

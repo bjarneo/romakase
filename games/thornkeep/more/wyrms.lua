@@ -213,8 +213,22 @@ end
 function P.voices(specs,families) require 'more.wyrms.voices'(specs,families) end
 -- The cave has a slow tune with the voice of a bell, and the fight with Orm a hard one.
 function P.music(themes)
-  themes.wyrm_deep={'phrygian',38,.5,'bell',307,{0,0,1,0,3,1,0,4}}
-  themes.wyrm_fight={'phrygian',38,.15,'horn',311,{0,1,0,5,0,1,6,1},fight=true}
+  themes.wyrm_deep={like='deep',key='A phr',bpm=46,hall=3.8,
+    A={chords='A5 | Bb | A5 | Gm | A5 | Bb | Gm | A5',
+      tune='z4 e4 | d6z2 | z4 a4 | g6z2 | z4 e2c2 | d4 f4 | d4 B4 | A6z2',
+      second=false},
+    B={chords='Dm | A5 | Bb | A5 | Gm | Dm | Bb | A5',
+      tune='z8 | z4 c4 | f6z2 | z4 e4 | z8 | z4 d4 | b4 f4 | e6z2',
+      second='F,4 D,4 | E,4 A,4 | D4 B,4 | A,6z2 | G,4 B,4 | A,4 F,4 | F,4 D,4 | A,6z2'}}
+  themes.wyrm_fight={like='boss',fight=true,key='F min',bar=6,bpm=132,
+    parts={run={'strings',vol=1.4,pan=.1,low=48,room=.2,pick='1.1213|1.1321',rise=.35,fall=.5},bass={'bass',vol=.66,walk='1.1.5.|1.1.5a',room=.15},drum={'kettle',vol=.55,beat='K..k.k|K..khh',room=.35},high={'kettle',vol=.5,pan=.2,beat='..h.h.|..h.hh',room=.35},storm={'kettle',vol=.34,pan=-.2,beat='KhhKhh|KhhKHH',fierce=true}},
+    I={chords='Fm | Fm'},
+    A={chords='Fm | Db | Eb | Cm | Fm | Bbm | Db | C',
+      tune='C3D C2 | F3E D2 | G3F E2 | E3D C2 | A3G F2 | B3A F2 | A3G F2 | =E6',
+      second='a4 f2 | a4 f2 | b4 g2 | g4 e2 | c4 a2 | d4 b2 | f4 a2 | g6'},
+    B={chords='Ab | Eb | Bbm | Fm | Ab | Eb | C | C',
+      tune='E3F A2 | G3F E2 | F3E D2 | C4 z2 | c3B A2 | B3A G2 | G3A G2 | =E6',
+      second='c4 e2 | b4 g2 | d4 b2 | a6 | e4 c2 | g4 e2 | =e4 c2 | g6'}}
 end
 function P.models(M,kit) require 'more.wyrms.arms'(kit and kit.Arms) end
 return P

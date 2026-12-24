@@ -34,6 +34,15 @@ function P.deeds(M,kit) part 'words'.deeds(M,kit,P) end
 function P.ui(U,kit) part 'words'.ui(U,kit,P) end
 function P.voices(specs,families) part 'voices'(specs,families) end
 -- The fight with a great dragon: drums that walk, and a horn above them.
-function P.music(themes) themes.drakes_fight={'phrygian',36,.16,'horn',353,{0,0,3,1,0,5,1,6},fight=true} end
+function P.music(themes)
+  themes.drakes_fight={like='boss',fight=true,key='E phr',bpm=156,
+    I={chords='Em | Em'},
+    A={chords='Em | F | Em | Dm | Em | F | G | F',
+      tune='E3F G2E2 | A3G F2C2 | B3A G2E2 | F4 D4 | E3F B2G2 | c3B A2F2 | B2G2 D2B2 | F6z2',
+      second="b8 | c'4 a4 | g4 b4 | a4 f4 | g4 e4 | a4 f4 | d4 b4 | c'6z2"},
+    B={chords='C | G | Am | Em | C | G | F | F',
+      tune='G3A G2E2 | D3E D2B,2 | C3D E2A2 | G4 E4 | c3B G2E2 | B3A G2D2 | A2F2 C2F2 | A6z2',
+      second="e4 c4 | b4 g4 | a4 c'4 | b6z2 | e4 c'4 | d4 b4 | c'4 a4 | f6z2"}}
+end
 function P.trial(T) part 'trial'(T,P) end
 return P

@@ -60,11 +60,49 @@ function S.voices(specs,families)
     blade={rate=8000,len=1.0,loud=.8,{'knock',count=1,hz={1175,1175},fall=.5,over=metal,snap=.4},{'knock',at=.1,vol=.6,count=1,hz={880,880},fall=.5,over=bell,snap=.2}}}
 end
 function S.music(themes)
-  themes.root_deep={'dorian',44,.44,'harp',401,{0,3,0,6,5,3,1,0}}
+  themes.root_deep={like='weald',key='G dor',bpm=64,hall=2.8,
+    A={chords='Gm | F | C | Gm | Bb | F | Dm | Gm',
+      tune='D2G2A2 | A4 F2 | G3F E2 | D6 | D3F B2 | c3B A2 | A3G F2 | G6',
+      second='B,4 G,2 | C4 A,2 | E4 C2 | B,6 | D4 B,2 | A,4 C2 | F,4 D,2 | B,6'},
+    B={chords='Bb | F | Gm | C | Bb | F | Dm | Gm',
+      tune='f3e d2 | c3d f2 | d3c B2 | G6 | d3e f2 | a3g f2 | d2A2F2 | G6',
+      second='D4 B,2 | A,4 C2 | G,4 D2 | E6 | B,4 D2 | C4 F2 | F4 A,2 | D6'},
+    C={chords='Gm | Gm | Dm | Dm | Bb | F | C | D',
+      tune=false,
+      second='G,3A, B,2 | D6 | F3E D2 | A,6 | B,3C D2 | C6 | E3D C2 | D6',harp={pick='1.....|3.....'}}}
   -- The Eaten Hall has almost no music: one note in a long time.
-  themes.root_still={'phrygian',36,1.1,'bell',409,{0,0,0,1,0,0,0,0}}
-  themes.root_gnaw={'phrygian',36,.15,'horn',419,{0,1,0,6,0,1,4,1},fight=true}
-  themes.root_necks={'minor',41,.14,'horn',421,{0,5,3,4,0,5,6,4},fight=true}
-  themes.root_eight={'dorian',38,.16,'horn',431,{0,6,3,4,0,6,5,4},fight=true}
+  themes.root_still={like='deep',key='E phr',bpm=42,hall=4,rest=45,loud=1.92,
+    parts={tune={'glass',vol=.6,pan=-.2,room=1}},form={'A: tune drone'},
+    A={chords='E5 | F | E5 | E5 | E5 | F | E5 | E5',
+      tune="z4 b4 | z8 | z6 g2 | e6z2 | z8 | c'6z2 | z8 | b6z2",
+      second=false}}
+  themes.root_gnaw={like='boss',fight=true,key='C phr',bpm=148,
+    I={chords='Cm | Db'},
+    A={chords='Cm | Db | Cm | Bbm | Cm | Ab | Db | Cm',
+      tune='C3D C2G,2 | F3E D2A,2 | G3F E2C2 | D4 B,2F,2 | E3F G2c2 | c3B A2E2 | A3G F2D2 | E6z2',
+      second='g4 e4 | a4 f4 | e4 g4 | f4 d4 | g4 e4 | e4 c4 | f4 a4 | g6z2'},
+    B={chords='Ab | Eb | Fm | Cm | Ab | Bbm | Db | Cm',
+      tune='A3B A2E2 | G3F E2B,2 | A3G F2C2 | E6z2 | c3B A2E2 | B3A F2D2 | F3E D2A,2 | G6z2',
+      second='c4 e4 | b4 g4 | c4 a4 | g6z2 | e4 c4 | d4 b4 | a4 f4 | e6z2'}}
+  themes.root_necks={like='battle',fight=true,key='A min',bar=6,beat=3,bpm=116,
+    parts={run={'strings',vol=1.2,pan=.15,low=52,room=.2,pick='1.1231|1.1321',rise=.35,fall=.5},bass={'bass',vol=.5,walk='1..5..|1..5.a',room=.15},drum={'kettle',vol=.55,beat='K.kK.k|K.kKhh',room=.3},snare={'drum',vol=.32,pan=-.3,beat='..T..t'}},
+    I={chords='Am | Am'},
+    A={chords='Am | G | Am | Em | F | G | Dm | E',
+      tune='A,2E E2C | D2B, G,3 | A,2E A2E | G3 E3 | F2A c2A | B2G D3 | F2D A2F | ^G3 E3',
+      second='e3 a3 | d3 b3 | c3 e3 | b3 g3 | a3 f3 | g3 b3 | d3 f3 | b3 e3'},
+    B={chords='C | G | Dm | Am | C | G | F | E',
+      tune='E2G c2G | D2G B2G | F2A d2A | E3 A3 | c2B G2E | B2A G2D | A2F C2F | E3-E2z',
+      second='g3 e3 | b3 d3 | a3 f3 | c3 e3 | e3 c3 | d3 b3 | f3 a3 | b3-b2z'},
+    C={chords='Am | Am | Dm | Am | F | G | E | E',
+      tune='z6 | A,2C E3 | z6 | E2D C3 | z3 A3 | B3 G3 | E6 | ^G3 B3',
+      second=false,run={pick='112313'}}}
+  themes.root_eight={like='boss',fight=true,key='G min',bpm=140,
+    I={chords='Gm | Gm'},
+    A={chords='Gm | Eb | Cm | D | Gm | Bb | Cm D | Gm',
+      tune='G,3A, B,2G,2 | E3D B,2G,2 | C3D E2G2 | ^F4 D4 | G3A B2G2 | F3D B,2D2 | E4 ^F4 | G6z2',
+      second='d4 b4 | g4 e4 | e4 c4 | a4 ^f4 | b4 d4 | d4 f4 | g4 a4 | b6z2'},
+    B={chords='Eb | Bb | F | Cm | Eb | Bb | D | D',
+      tune='G3A G2E2 | F3E D2B,2 | A3G F2C2 | E6z2 | B3A G2E2 | d3c B2F2 | A3G ^F2D2 | A6z2',
+      second='b8 | d4 b4 | c4 a4 | g4 e4 | e8 | f4 d4 | ^f4 a4 | d6z2'}}
 end
 return S

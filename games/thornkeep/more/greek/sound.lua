@@ -53,9 +53,33 @@ function S.voices(specs,families)
     laugh={rate=8000,len=1,loud=1.05,{'throat',hz={0,150,.1,190,.16,120,.26,180,.34,116,.44,168,.52,108,.64,150,.74,96,1,78},mouth={0,'h',.08,'a',.17,'h',.26,'a',.35,'h',.44,'o',.54,'h',.64,'o',.8,'h',1,'h'},long=1.65,rough=.3,half=.2,breath=.35,drive=1.8,env={0,0,.08,1,.17,.15,.26,1,.35,.15,.44,.9,.53,.12,.64,.7,.76,.1,1,0}}}}
 end
 function S.music(themes,lands)
-  themes.greek_court={'dorian',45,.32,'harp',401,{0,3,4,0,2,6,3,4}}
-  themes.greek_maze={'minor',33,.42,'bell',409,{0,1,0,5,0,1,4,1}}
-  themes.greek_hollow={'dorian',47,.34,'flute',419,{0,4,3,0,5,3,4,0}}
+  themes.greek_court={like='sand',key='D dor',bpm=80,hall=2.2,
+    parts={tune={'harp',vol=.9,pan=-.15,room=.4},drum={'drum',vol=.3,beat='D...t...|D...t.t.',room=.5}},
+    A={chords='Dm | Dm | C | Dm | F | C | G | Dm',
+      tune='d2ef a2f2 | d2A2 d4 | e2dc g2e2 | d6z2 | c2fg a2f2 | g2ec e2c2 | B2cd g2d2 | d6z2',
+      second='z8 | z4 f4 | g4 c4 | a6z2 | z4 c4 | e4 g4 | d4 b4 | f6z2'},
+    B={chords='Am | G | F | C | Dm | Am | G | Dm',
+      tune='C4 A4 | D4 B4 | F4 A4 | E6z2 | A4 F4 | E4 C4 | B4 G4 | F6z2',
+      second='a3g e2c2 | b3a g2d2 | a3g f2c2 | g6z2 | f3e d2A2 | c3d e2a2 | g3e d2B2 | A6z2'}}
+  themes.greek_maze={like='blight',key='C min',bpm=60,hall=2.6,
+    A={chords='Cm | Db | Cm | G | Cm | Ab | G | Cm',
+      tune="g4 e2c2 | _d6A2 | c4 e2g2 | =B6z2 | e4 g2c'2 | c'4 a2e2 | d4 =B2G2 | c6z2",
+      second='C,4 E,4 | F,4 _D,4 | G,4 C,4 | D,4 G,4 | C4 G,4 | A,4 E,4 | G,4 =B,,4 | E,6z2'},
+    B={chords='Fm | Cm | Db | Ab | Fm | Cm | Ddim | G',
+      tune="a4 f2c2 | g4 e2c2 | f4 _d2A2 | e6z2 | c'4 a2f2 | e4 c2G2 | f4 a2f2 | g6z2",
+      second='F,4 A,4 | E,4 C,4 | _D,4 F,4 | C4 A,4 | A,4 F,4 | G,4 E,4 | D4 A,4 | =B,6z2'}}
+  themes.greek_hollow={like='vale',key='A dor',bpm=64,
+    parts={tune={'pipe',vol=.5,pan=-.2,room=.5}},
+    I={chords='Am | G | Am | Em'},
+    A={chords='Am | D | Am | Em | C | D | Em | Am',
+      tune="e2c A2c | d2f a2f | e2c e2a | g3 e3 | e2g c'2g | f2d a2f | g2e B2G | A3-A2z",
+      second='A3 E3 | A3 d3 | c3 A3 | B3 G3 | g3 e3 | d6 | B3 G3 | E3-E2z'},
+    B={chords='C | G | D | Em | C | G | D | Am',
+      tune="c'2g e2g | b2g d2g | a2f d2f | e3 B3 | g2e c2e | d2B G2B | A2d f2d | e3-e2z",
+      second='e3 c3 | d3 B3 | f3 A3 | G3 E3 | e3 G3 | B3 D3 | F3 A3 | c3-c2z'},
+    C={chords='Am | Em | D | Am | C | G | Em | E',
+      tune=false,
+      second='e2d c2A | B2G E3 | F2A d2A | c3-c2z | g2e c2e | d2B G2B | B2e g2e | ^g3-g2z',harp={pick='1-3-5-|1-4-3-'}}}
 end
 -- The sounds at rest: where, the name and how often.
 local wait,at=5,{x=0,y=0}
