@@ -58,8 +58,10 @@ void print_usage() {
         "  --conf <path>        romakase.conf path (default: /userdata/system/romakase.conf)\n"
         "  --state <path>       state.json path (default: /userdata/system/state.json)\n"
         "  --configgen <path>   romakase-configgen path (default: /usr/local/bin/romakase-configgen)\n"
+        "  --community <url>    List of the community games (default: the website)\n"
+        "  --community-dir <dir> Covers and installed games (default: /userdata/system/community)\n"
         "  --scheme <id>        Initial colour scheme override\n"
-        "  --view <name>        Initial view: system | gamelist | menu | kids | welcome | splash | loading (screenshot only)\n"
+        "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | splash | loading (screenshot only)\n"
         "  --press <list>       Buttons to press before the screenshot, for example a,down,start. =1234 types text\n"
         "  --at <seconds>       Time of the picture for --view loading (default: 0.9)\n"
         "  --windowed           Run in a 1280x720 window instead of fullscreen\n"
@@ -122,6 +124,8 @@ int main(int argc, char** argv) {
         else if (a == "--conf") paths.conf_path = next("--conf");
         else if (a == "--state") paths.state_path = next("--state");
         else if (a == "--configgen") paths.configgen_bin = next("--configgen");
+        else if (a == "--community") paths.community_url = next("--community");
+        else if (a == "--community-dir") paths.community_dir = next("--community-dir");
         else if (a == "--scheme") scheme_override = next("--scheme");
         else if (a == "--view") view_arg = next("--view");
         else if (a == "--press") press = next("--press");
@@ -251,6 +255,8 @@ int main(int argc, char** argv) {
             ui.open_menu_for_screenshot();
         } else if (view_arg == "kids") {
             ui.open_kids_for_screenshot();
+        } else if (view_arg == "community" && !screenshot_path.empty()) {
+            ui.open_community_for_screenshot();
         } else if (view_arg == "welcome" || screenshot_path.empty()) {
             ui.open_welcome(view_arg != "welcome");
         }

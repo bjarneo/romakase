@@ -1,6 +1,6 @@
 #include "config.hpp"
+#include "json.hpp"
 
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -259,127 +259,7 @@ void RomakaseConf::remove(const std::string& scope, const std::string& game, con
     lines_ = std::move(kept);
 }
 
-// --- Minimal JSON persistence for UserState ---
-
-static std::string json_escape(const std::string& s) {
-    std::string out;
-    out.reserve(s.size() + 8);
-    for (unsigned char c : s) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (c < 0x20) {
-                    char buf[8];
-                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
-                    out += buf;
-                } else {
-                    out.push_back(static_cast<char>(c));
-                }
-        }
-    }
-    return out;
-}
-
-struct JsonCursor {
-    const std::string& src;
-    size_t pos = 0;
-
-    void skip_ws() {
-        while (pos < src.size() && (src[pos] == ' ' || src[pos] == '\t' || src[pos] == '\r' || src[pos] == '\n')) {
-            ++pos;
-        }
-    }
-    bool consume(char c) {
-        skip_ws();
-        if (pos < src.size() && src[pos] == c) {
-            ++pos;
-            return true;
-        }
-        return false;
-    }
-    bool parse_string(std::string& out) {
-        skip_ws();
-        if (pos >= src.size() || src[pos] != '"') return false;
-        ++pos;
-        out.clear();
-        while (pos < src.size()) {
-            char c = src[pos++];
-            if (c == '"') return true;
-            if (c == '\\' && pos < src.size()) {
-                char e = src[pos++];
-                switch (e) {
-                    case '"': out.push_back('"'); break;
-                    case '\\': out.push_back('\\'); break;
-                    case '/': out.push_back('/'); break;
-                    case 'n': out.push_back('\n'); break;
-                    case 'r': out.push_back('\r'); break;
-                    case 't': out.push_back('\t'); break;
-                    default: out.push_back(e); break;
-                }
-            } else {
-                out.push_back(c);
-            }
-        }
-        return false;
-    }
-    bool parse_int64(std::int64_t& out) {
-        skip_ws();
-        size_t start = pos;
-        if (pos < src.size() && src[pos] == '-') ++pos;
-        while (pos < src.size() && src[pos] >= '0' && src[pos] <= '9') ++pos;
-        if (pos == start) return false;
-        try {
-            out = std::stoll(src.substr(start, pos - start));
-            return true;
-        } catch (...) {
-            return false;
-        }
-    }
-    bool parse_bool(bool& out) {
-        skip_ws();
-        if (src.compare(pos, 4, "true") == 0) {
-            pos += 4;
-            out = true;
-            return true;
-        }
-        if (src.compare(pos, 5, "false") == 0) {
-            pos += 5;
-            out = false;
-            return true;
-        }
-        return false;
-    }
-    void skip_value() {
-        skip_ws();
-        if (pos >= src.size()) return;
-        char c = src[pos];
-        if (c == '"') {
-            std::string dummy;
-            parse_string(dummy);
-        } else if (c == '{') {
-            ++pos;
-            while (pos < src.size() && !consume('}')) {
-                std::string k;
-                if (!parse_string(k)) break;
-                consume(':');
-                skip_value();
-                consume(',');
-            }
-        } else if (c == '[') {
-            ++pos;
-            while (pos < src.size() && !consume(']')) {
-                skip_value();
-                consume(',');
-            }
-        } else {
-            while (pos < src.size() && src[pos] != ',' && src[pos] != '}' && src[pos] != ']') ++pos;
-        }
-    }
-};
+// --- UserState ---
 
 std::string UserState::game_key(const std::string& system_id, const std::string& filename) {
     return system_id + "/" + filename;

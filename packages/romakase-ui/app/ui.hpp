@@ -1,6 +1,7 @@
 #pragma once
 
 #include "audio.hpp"
+#include "community.hpp"
 #include "config.hpp"
 #include "font.hpp"
 #include "gl_renderer.hpp"
@@ -35,6 +36,9 @@ struct LaunchRequest {
     std::string rom_filename;
     bool from_search = false;
 };
+
+// The canvas is 1080 units high. TVs and monitors use the wide layout. 4:3, 3:2 and 1:1 screens use the compact one.
+inline constexpr float kWideMin = 1660.0f;
 
 class RomakaseUi {
 public:
@@ -72,6 +76,7 @@ public:
     const Scheme& active_scheme() const { return scheme(); }
     void open_menu_for_screenshot() { open_menu(); }
     void open_kids_for_screenshot() { open_menu(); open_kids(); }
+    void open_community_for_screenshot(); // blocks until the list and the covers are there
 
 private:
     enum class MenuScope { Global, System, Game };
@@ -95,6 +100,7 @@ private:
         Volume,
         Wifi,
         Bluetooth,
+        Community,
         WebDropQr,
         Access,
         Kids,
@@ -121,9 +127,22 @@ private:
     void start_update_job(std::function<SystemUpdate(std::stop_token)> job);
     void start_update_check();
 
+    void open_community();
+    void close_community();
+    void poll_community(double now_sec);
+    // Returns true when a game must start.
+    bool handle_community_action(Action act, double now_sec, LaunchRequest* out_launch);
+    void start_community_install(const CommunityGame& game);
+    const CommunityGame* selected_community_game() const;
+    void render_community_view();
+    void render_community_confirm();
+    void render_community_hints();
+
     void rebuild_game_filter();
     void select_system(int new_index, int delta_hint);
     void select_game(int new_pos, int delta_hint);
+    // Selects a game of the library and asks main() to start it.
+    void launch_game(int sys_idx, int game_idx, LaunchRequest& out);
 
     void open_search(bool all_systems);
     void close_search();
@@ -180,7 +199,27 @@ private:
     void render_gamelist_view();
     void render_game_art(const Texture& shot, const std::string& scene, float x, float w, float h, float box_x,
                          float light = 1.0f);
+
+    // The text of a game list: the selected game on the right, and one row for each game on the left.
+    enum class RowMark { None, Star, Check, Down };
+    struct ListRow {
+        std::string title;
+        RowMark mark = RowMark::None;
+    };
+    struct ListPanels {
+        std::string title;
+        std::string facts;
+        std::string note; // one more line above the description, can be empty
+        std::string desc;
+        std::string header; // above the list
+        int selected = 0;
+        int count = 0;
+        std::function<ListRow(int)> row;
+    };
     // `open` runs from 0, the game list, to 1, the loading screen.
+    void draw_list_panels(const ListPanels& list, float open = 0.0f);
+    void draw_list_art(const Texture& shot, const std::string& scene);
+    void draw_list_progress(float part);
     void render_game_panels(float open = 0.0f);
     float loading_title_px(const std::string& title);
     void render_menu_overlay();
@@ -192,7 +231,7 @@ private:
     void render_kids_games_page(float panel_x, float panel_w);
     void render_pin_overlay();
     void render_welcome();
-    void render_qr_box(float cx, float cy, float box_size);
+    void render_qr_box(const QrCode& qr, float cx, float cy, float box_size);
     void render_qr_modal();
     void render_update_page(float panel_x, float panel_w);
     void render_osk_overlay();
@@ -204,6 +243,8 @@ private:
     };
     // Draw the hints that fit in the width. Return the x position after the last one.
     float draw_hints(std::initializer_list<Hint> hints, float x, float y, float size, float width);
+    // The same in the place for a game list.
+    void draw_list_hints(std::initializer_list<Hint> hints, float dx = 0.0f);
     // Draw the clock, the battery and the controller count from right to left, down to min_x.
     void draw_status(float right, float y, float min_x);
 
@@ -328,6 +369,21 @@ private:
     std::string toast_text_;
     double toast_until_ = 0.0;
 
+    struct Community {
+        bool open = false;
+        bool loading = false;
+        CommunityList list;
+        int selected = 0;
+        enum class Confirm { None, Install, Remove } confirm = Confirm::None;
+        QrCode qr; // the page of the game on GitHub, for the question
+        std::string shown_cover;
+    } community_;
+    std::optional<CommunityList> pending_community_; // from community_worker_, needs async_mutex_
+    // The install continues when the page closes or a game runs.
+    std::optional<CommunityGame> installing_;
+    std::optional<std::string> pending_install_; // the result, needs async_mutex_
+    std::string library_note_;                   // replaces the next "library updated"
+
     struct Loading {
         bool from_search = false;
         bool game_menu = false; // LÖVE games have no Game Menu
@@ -338,6 +394,8 @@ private:
     // Join the worker before the data it updates goes out of scope.
     std::jthread device_worker_;
     std::jthread update_worker_;
+    std::jthread community_worker_;
+    std::jthread install_worker_;
 };
 
 } // namespace rk

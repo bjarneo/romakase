@@ -28,6 +28,8 @@ struct Paths {
     std::string update_group = "/sys/fs/cgroup/system.slice/romakase-update.service"; // exists while it runs
     std::string boot_dir = "/run/romakase/boot";                   // the ROMAKASE partition
     std::string release_file = "/etc/romakase-release";            // the running system
+    std::string community_url = "https://bjarneo.github.io/romakase/games/index.json";
+    std::string community_dir = "/userdata/system/community";      // covers and installed.json
 };
 
 const std::vector<Scheme>& all_schemes();

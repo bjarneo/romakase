@@ -1,12 +1,13 @@
 # Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-ui
 pkgver=1.0.0
-pkgrel=29
+pkgrel=30
 pkgdesc="Native SDL2 and OpenGL console frontend, libretro runner, configgen, and web drop server for Romakase"
 arch=('x86_64' 'aarch64')
 url="https://github.com/bjarneo/romakase"
 license=('MIT')
 depends=(
+  'curl'
   'sdl2'
   'mesa'
   'freetype2'

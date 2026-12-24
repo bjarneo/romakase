@@ -1,4 +1,5 @@
 #include "library.hpp"
+#include "community.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -189,6 +190,11 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         if (raw_files.empty()) continue;
 
         std::unordered_map<std::string, XmlGameMeta> xml_meta;
+        if (def.id == "romakase") {
+            for (const auto& g : installed_community_games(paths)) {
+                xml_meta[g.id + ".love"] = {.name = g.name, .desc = g.desc, .genre = g.genre, .players = g.players};
+            }
+        }
         parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
         parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
         auto cover_index = build_cover_index(paths.media_dir, def.id);

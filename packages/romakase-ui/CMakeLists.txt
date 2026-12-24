@@ -22,6 +22,7 @@ add_executable(romakase-ui
     app/main.cpp
     app/archive.cpp
     app/audio.cpp
+    app/community.cpp
     app/config.cpp
     app/configgen.cpp
     app/core_audio.cpp
@@ -43,6 +44,7 @@ add_executable(romakase-ui
     app/system_update.cpp
     app/qr.cpp
     app/ui.cpp
+    app/ui_community.cpp
     app/volume_osd.cpp
     app/webdrop.cpp
     app/webdrop_auth.cpp
