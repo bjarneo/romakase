@@ -1237,6 +1237,7 @@ local function stand(scene,cursor,o,d)
 end
 -- Send the quads to the graphics chip. A driver reads the whole list of corners again for each part of it that it did not draw before,
 -- and this takes 2 ms on a handheld. So each part has one of few places and sizes: it starts and ends at a whole number of blocks.
+local pass do
 local BLOCK,STEP=16,128                    -- The quads of a block, and the step for the length of a scene without marks.
 local function part(mesh,from,to)
   while from<to do
@@ -1248,7 +1249,7 @@ local function part(mesh,from,to)
     from=from+size
   end
 end
-local function pass(marks,grey)
+function pass(marks,grey)
   local mesh=meshes[turn]
   turn=turn%#meshes+1
   local full=min(MAXQ,ceil(n/STEP)*STEP)
@@ -1283,6 +1284,7 @@ local function pass(marks,grey)
     g.draw(mesh)
   end
   g.setShader()
+end
 end
 -- Draw one frame. scene holds x, y, hero, list, count, time, ambient, inside and grey.
 -- With dry set, only collect the quads. That lets the compiler meet a place before the player does.
@@ -1420,6 +1422,47 @@ local function band(e,ox,oy,r1,r2,thick,r,gg,b,a1,a2,first,last)
     ax,ay,bx,by=dx,dy,ex,ey
   end
 end
+-- The soft shadow of a large body: three rings around its middle, which get weaker to the outside. Two rings share the points between them.
+local shade do
+local parts,tones=ffi.new('float[4]',0,.42,.76,1.08),ffi.new('float[4]',178,172,104,0)
+local old,new=ffi.new('float[8]'),ffi.new('float[8]')
+function shade(e,ox,oy,r,a)
+  if n+ARC*3>=MAXQ then return end
+  local s=S[ids.white]
+  local u,v=(s.u0+s.u1)*.5,(s.v0+s.v1)*.5
+  local x,y,z=e.x,e.y,e.z or 0
+  local cx,cy=(x-y)*16+ox,(x+y)*8+oy
+  -- On level ground, no point needs its own height.
+  local far=r*1.08
+  local flat=true
+  for i=0,7 do
+    local c,q=arc[i*6]*far*22.63,arc[i*6+1]*far*11.31
+    if math.abs(World.z(x+c/32+q/16,y+q/16-c/32)-z)>.01 then flat=false break end
+  end
+  for i=0,ARC do
+    local c,q=arc[i*2],arc[i*2+1]
+    for j=0,3 do
+      local px,py,up=parts[j]*r*22.63*c,parts[j]*r*11.31*q,z
+      if j>0 and not flat then up=max(z-12,min(z+12,World.z(x+px/32+py/16,y+py/16-px/32))) end
+      new[j*2],new[j*2+1]=cx+px,cy+py-up
+    end
+    if i>0 then for j=0,2 do
+      local k,l=n*20,n*80
+      local inner,outer=tones[j]*a,tones[j+1]*a
+      n=n+1
+      dots[k],dots[k+1],dots[k+2],dots[k+3]=old[j*2+2],old[j*2+3],u,v
+      dots[k+5],dots[k+6],dots[k+7],dots[k+8]=new[j*2+2],new[j*2+3],u,v
+      dots[k+10],dots[k+11],dots[k+12],dots[k+13]=new[j*2],new[j*2+1],u,v
+      dots[k+15],dots[k+16],dots[k+17],dots[k+18]=old[j*2],old[j*2+1],u,v
+      tints[l+16],tints[l+17],tints[l+18],tints[l+19]=14,8,22,outer
+      tints[l+36],tints[l+37],tints[l+38],tints[l+39]=14,8,22,outer
+      tints[l+56],tints[l+57],tints[l+58],tints[l+59]=14,8,22,inner
+      tints[l+76],tints[l+77],tints[l+78],tints[l+79]=14,8,22,inner
+    end end
+    old,new=new,old
+  end
+end
+end
 -- Return how far the picture of a figure is away from its place on the ground, in pixels, and how much of the body is in the ground.
 -- models.lua gives the way of the pose. A blow and a push move the picture too.
 local function stray(e,push)
@@ -1443,10 +1486,7 @@ local function ground(e,ox,oy)
     e.x,e.y=e.of.x+x/32+y/16,e.of.y+y/16-x/32
     a,show=a*(1-under),1-.7*under
   end
-  local r=e.spread
-  band(e,ox,oy,r*.42,0,nil,14,8,22,172*a,178*a)
-  band(e,ox,oy,r*.76,r*.42,nil,14,8,22,104*a,172*a)
-  band(e,ox,oy,r*1.08,r*.76,nil,14,8,22,0,104*a)
+  shade(e,ox,oy,e.spread,a)
   if e.metal then R.crown(e,ox,oy,e.r+.14,show) end
   if e.ring then band(e,ox,oy,e.r,1,1.9,e.ring[1],e.ring[2],e.ring[3],235*show,235*show) end
 end
