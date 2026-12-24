@@ -133,7 +133,8 @@ function R.game(g)
   for _,name in ipairs{'icepillar','pillar'} do local t=D.things[name] if t then pillars[t.id]=true end end
   R.pillars=pillars
   G.on('update',function()
-    for i=1,#G.mobs do local m=G.mobs[i] if m.mob=='rime_giant' and m.deed then aim(m) end end
+    local work=false
+    for i=1,#G.mobs do local m=G.mobs[i] if m.mob=='rime_giant' then work=true if m.deed then aim(m) end end end
     local l=C.fallen
     if l then for i=#l,1,-1 do local f=l[i]
       if f.on and (f.on.dead or not R.crushed(f.on)) then
@@ -143,7 +144,8 @@ function R.game(g)
       end
       if not f.on and G.time-f.t>2.2 then table.remove(l,i) end
     end end
-  end)
+    return work or l~=nil and #l>0
+  end,0.1)
   G.on('hit',function(source,amount,o)
     local deed=source.mob=='rime_giant' and source.deed
     if not deed or deed.row.id~='gaze' then return end

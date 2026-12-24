@@ -342,7 +342,8 @@ function L.game(G,P,S)
         for i=1,#G.mobs do local m=G.mobs[i] if m.mob=='blind_wyrm' and away(m,s.x,s.y)<16 then hear(m,s.x,s.y,true) end end
       end
     end
-  end)
+    return L.stone~=nil
+  end,0.1)
   local function drop() L.stone=nil trailT=0 end
   G.on('new',drop) G.on('load',drop)
 

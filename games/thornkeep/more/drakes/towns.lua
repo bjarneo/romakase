@@ -302,7 +302,8 @@ function T.game(g,k,air,f)
   G.on('update',function(dt)
     if T.storm then stepStorm(dt) else wild(dt) end
     if T.visit then stepVisit(dt) else ask(dt) end
-  end)
+    return T.storm~=nil or T.visit~=nil
+  end,0.1)
   G.on('focus',function(h,offer)
     if not wire or h.shade or h.mount and h.wings then return end
     local d=dist(wire,h)

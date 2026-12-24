@@ -506,11 +506,12 @@ return function(A,G,kit)
     end
   end
   G.on('update',function(dt)
-    local any
+    local any,work
     arrive()
     for i=1,#G.mobs do
       local m=G.mobs[i]
       if m.herd then
+        work=true
         if m.deed and m.deed.row.id=='charge' then stepCharge(m) end
         -- The wine leaves the head in a deed too.
         if m.drunk then m.drunk=m.drunk-dt end
@@ -535,7 +536,8 @@ return function(A,G,kit)
         end
       end
     end
-  end)
+    return work or H.cask~=nil or H.calmWine~=nil or H.race~=nil
+  end,0.1)
   -- A fight against the outriders earns respect, but only as much as a stranger can get.
   G.on('kill',function(m,_,mine)
     if not mine or not m.herd then return end

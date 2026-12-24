@@ -318,7 +318,7 @@ function T.game(g,kit)
       elseif not C.near(h,2) and T.anger-G.time<QUARREL-6 then T.anger=0 quiet=G.time+15 G.say('The Ashkai do not follow you.',C.PALE) end
     end
     checkT=checkT-dt
-    if checkT>0 then return end
+    if checkT>0 then return T.warn~=nil end
     checkT=.5
     local r=h.reed
     if r and r.weapon and not h.shade and not C.near(h,6) and (h.x-(r.x or h.x))^2+(h.y-(r.y or h.y))^2>380 then
@@ -334,7 +334,7 @@ function T.game(g,kit)
       G.say('You hold a weapon in the village. They look at your hands.',C.BAD)
     end
     if T.news and G.quiet>2 and not h.shade then local n=T.news T.news=nil T.tell(n) end
-  end)
+  end,0.1)
   C.onFresh[#C.onFresh+1]=function() T.warn,T.anger,T.news,T.stays=nil,0,nil,false quiet,blows,blowT=0,0,0 end
   G.on('load',function(h)
     local r,q=h.rep,G.reps.reed

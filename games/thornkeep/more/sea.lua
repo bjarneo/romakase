@@ -1565,9 +1565,11 @@ function P.game(G)
     return 0
   end
   G.on('update',function(dt)
+    local work=false
     for _,m in ipairs(G.mobs) do
       local q=not m.dead and body(m)
       if q then
+        work=true
         -- A hard hit does not stop the way up or down. Without this, the body jumps to its normal height.
         if m.poseId=='flinch' and (m.pose or 0)>0 and m.way then
           m.poseId,m.pose,m.poseT,m.poseAt=m.way,max(.01,m.wayT-dt),m.wayAll,nil
@@ -1606,6 +1608,7 @@ function P.game(G)
     -- A large body falls slowly on the water.
     for _,b in ipairs(G.bodies) do
       if b.age and b.age<.56 and body(b) then
+        work=true
         local p=not b.falls and b.figure and b.figure.pose
         b.falls=true
         if p and (p.act=='burst' or p.act=='sink') then
@@ -1626,7 +1629,8 @@ function P.game(G)
         end
       end
     end
-  end)
+    return work
+  end,0.1)
   G.on('scene',function(scene,draw)
     local hero,near=G.hero,false
     for k=1,2 do for _,e in ipairs(k==1 and G.mobs or G.bodies) do

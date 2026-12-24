@@ -326,8 +326,10 @@ return function(A,G,kit)
   end
 
   G.on('update',function(dt)
+    local work=false
     for i=1,#G.mobs do
       local m=G.mobs[i]
+      if m.stuckT or m.mob=='winged_tiger' then work=true end
       if m.stuckT and m.pullT and not m.dead then
         -- Sand flies up at her sting each time she pulls.
         m.pullT=m.pullT-dt
@@ -338,7 +340,8 @@ return function(A,G,kit)
         if m.openT and m.stun<=0 and m.hold=='look' then m.hold,m.openT=nil,nil end
       end
     end
-  end)
+    return work
+  end,0.1)
 
   -- The fang of the tiger: the first blow after a roll -----------------------------------------------------------------------------------
   local rolled=-9

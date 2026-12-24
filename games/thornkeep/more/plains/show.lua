@@ -10,6 +10,7 @@ function V.game(A,G,kit)
   -- The hero turns grey while the light is on him, and he becomes a statue of himself. ------------------------------------
   local grey={255,255,255}
   G.on('update',function()
+    local work=false
     local h=G.hero
     local k=min(1,(time.look or 0)/S.LOOK)
     if k>.02 and not time.still then
@@ -18,9 +19,10 @@ function V.game(A,G,kit)
     elseif h.tint==grey then h.tint=nil end
     for i=1,#G.mobs do
       local m=G.mobs[i]
-      if m.greyT then if m.greyT>G.time and not m.dead then m.tint=S.pale elseif m.tint==S.pale then m.tint,m.greyT=nil,nil end end
+      if m.greyT then work=true if m.greyT>G.time and not m.dead then m.tint=S.pale elseif m.tint==S.pale then m.tint,m.greyT=nil,nil end end
     end
-  end)
+    return k>.02 or work
+  end,0.1)
   S.pale={150,150,160}
   if not love then return end
   local R=require 'render'

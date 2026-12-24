@@ -297,71 +297,116 @@ local function say(id,s,x,y,c,font,align,k)
   return q.w*k
 end
 local function box(x,y,w,h) g.setColor(.05,.035,.045,.78) g.rectangle('fill',x,y,w,h,5) g.setColor(1,.8,.45,.35) g.rectangle('line',x+.5,y+.5,w-1,h-1,5) end
-local function meter(x,y,w,h,v,c) g.setColor(1,1,1,.1) g.rectangle('fill',x,y,w,h) g.setColor(c) g.rectangle('fill',x,y,floor(w*min(1,max(0,v))),h) end
 local function tone(v) return v>.92 and red or v>.75 and amber or green end
 local function thousands(v) v=floor(v+.5) local s=tostring(v) return v>9999 and s:sub(1,-4)..' '..s:sub(-3) or s end
 local function percent(v) return floor(v*100+.5)..'%' end
-local points={}
-local shown={}
+-- The panels have a still part and a part that changes. The still part is one picture with the boxes, the names and the act. The numbers are
+-- one text for each font, and the bars and the curve are one mesh. So the panels take four draw calls, and no frame draws a picture for them.
+-- Each panel is one function. It runs for the still part, and then again for the numbers and for the bars.
+local EVERY,CURVE=15,4     -- The frames between two changes of the numbers, and of the curve. A person can read numbers that stay for a moment.
+local BARS=STRIP+24
+local part                 -- 'still', 'live' or 'bars'
+local pair={}
+local function label(id,...) if part=='still' then say(id,...) end end
+local function value(s,x,y,c,font,align,k)
+  if part~='live' then return end
+  local t=pair.texts[font]
+  if not t then return end
+  k=k or 1
+  local w=font:getWidth(s)*k
+  x,y=floor(x-(align=='r' and w or 0)),floor(y)
+  pair[1],pair[2]=pair.dark,s t:add(pair,x+1,y+1,0,k,k)
+  pair[1]=c t:add(pair,x,y,0,k,k)
+  return w
+end
+pair.dark={.05,.03,.03,.85}
+local spots,dyes,quads
+local function quad(x0,y0,x1,y1,x2,y2,x3,y3,c)
+  if quads>=BARS then return end
+  local q,d=spots+quads*12,dyes+quads*48
+  q[0],q[1],q[3],q[4],q[6],q[7],q[9],q[10]=x0,y0,x1,y1,x2,y2,x3,y3
+  local r,g_,b=c[1]*255,c[2]*255,c[3]*255
+  for i=8,44,12 do d[i],d[i+1],d[i+2],d[i+3]=r,g_,b,255 end
+  quads=quads+1
+end
+local function bar(x,y,w,h,v,c)
+  if part=='still' then g.setColor(1,1,1,.1) g.rectangle('fill',x,y,w,h)
+  elseif part=='bars' then w=floor(w*min(1,max(0,v))) quad(x,y,x+w,y,x+w,y+h,x,y+h,c) end
+end
 local function frames(x,y)
   local w=262
-  box(x,y,w,116)
-  local fps=S.gap and 1/S.gap or 0
-  shown.fps,shown.gap,shown.load=floor(fps+.5),('%.1f ms'):format((S.gap or 0)*1000),('%.1f ms'):format((S.load or 0)*1000)
-  local c=fps>=EDGE*(S.rate or 60) and green or fps>40 and amber or red
-  local wide=say('fps',shown.fps..'',x+12,y+4,c,F.gilt,'l',2.2)
-  say('fpsl','FPS',x+18+wide,y+32,dim,F.gilt)
-  say('gapl','Frame',x+w-122,y+10,dim,F.font) say('gap',shown.gap or '',x+w-10,y+10,white,F.font,'r')
-  say('workl','Work',x+w-122,y+28,dim,F.font) say('work',shown.load or '',x+w-10,y+28,white,F.font,'r')
-  say('latel','Late',x+w-122,y+46,dim,F.font) say('late',lateN..'',x+w-10,y+46,lateN>0 and amber or white,F.font,'r')
-end
--- The line shows the work of each frame. The upper edge is the time of one frame.
-local function line(x,y)
-  local used=(S.load or 0)*(S.rate or 60)
+  label('gapl','Frame',x+w-122,y+10,dim,F.font) label('workl','Work',x+w-122,y+28,dim,F.font) label('latel','Late',x+w-122,y+46,dim,F.font)
   local px,py,pw,ph=x+10,y+70,242,38
-  g.setColor(1,1,1,.07) g.rectangle('fill',px,py,pw,ph)
-  g.setColor(1,.45,.4,.7) g.rectangle('fill',px,py+4,pw,1)
-  for i=0,STRIP-1 do points[i*2+1],points[i*2+2]=px+i*pw/(STRIP-1),py+ph-min(1.1,strip[(stripAt+i)%STRIP])*(ph-4) end
-  g.setColor(tone(used)) g.setLineWidth(2) g.line(points) g.setLineWidth(1)
+  if part=='still' then
+    g.setColor(1,1,1,.07) g.rectangle('fill',px,py,pw,ph)
+    g.setColor(1,.45,.4,.7) g.rectangle('fill',px,py+4,pw,1)
+  elseif part=='live' then
+    local fps=S.gap and 1/S.gap or 0
+    local c=fps>=EDGE*(S.rate or 60) and green or fps>40 and amber or red
+    local wide=value(floor(fps+.5)..'',x+12,y+4,c,F.gilt,'l',2.2)
+    if wide then value('FPS',x+18+wide,y+32,dim,F.gilt) end
+    value(('%.1f ms'):format((S.gap or 0)*1000),x+w-10,y+10,white,F.font,'r')
+    value(('%.1f ms'):format((S.load or 0)*1000),x+w-10,y+28,white,F.font,'r')
+    value(lateN..'',x+w-10,y+46,lateN>0 and amber or white,F.font,'r')
+  else
+    -- The curve shows the work of each frame. The line above it is the time of one frame.
+    local c=tone((S.load or 0)*(S.rate or 60))
+    local step,x0,y0=pw/(STRIP-1),px
+    for i=0,STRIP-1 do
+      local x1,y1=px+i*step,py+ph-min(1.1,strip[(stripAt+i)%STRIP])*(ph-4)
+      if y0 then
+        local dx,dy=x1-x0,y1-y0
+        local l=sqrt(dx*dx+dy*dy)
+        dx,dy=dx/l,dy/l
+        quad(x0-dx*.5-dy,y0-dy*.5+dx,x1+dx*.5-dy,y1+dy*.5+dx,x1+dx*.5+dy,y1+dy*.5-dx,x0-dx*.5+dy,y0-dy*.5-dx,c)
+      end
+      x0,y0=x1,y1
+    end
+  end
 end
 local function device(x,y)
   local q=S.now or {}
   local w=262
-  local cores=q.count or #(q.cores or {})
-  box(x,y,w,134)
+  local cores=min(22,q.count or #(q.cores or {}))
   local v=q.cpu or 0
-  say('cpul','CPU',x+10,y+7,gold,F.font) meter(x+52,y+13,118,9,v,tone(v)) say('cpu',percent(v),x+w-10,y+7,white,F.font,'r')
+  label('cpul','CPU',x+10,y+7,gold,F.font) label('gpul','GPU',x+10,y+45,gold,F.font) label('gpun',S.gpu or '',x+52,y+62,dim,F.font,'l',.86)
+  label('raml','Memory',x+10,y+84,gold,F.font) label('vraml','GPU memory',x+10,y+107,gold,F.font)
+  bar(x+52,y+13,118,9,v,tone(v)) bar(x+52,y+51,118,9,q.gpu or 0,tone(q.gpu or 0))
   -- One small bar for each processor.
-  local cw=floor(118/max(1,cores))
-  for i=1,cores do meter(x+52+(i-1)*cw,y+26,cw-3,5,q.cores[i] or 0,blue) end
-  say('cpus',(q.clock and ('%.2f GHz'):format(q.clock) or '')..(q.heat and '   '..floor(q.heat+.5)..' C' or ''),x+w-10,y+24,dim,F.font,'r',.86)
-  say('gpul','GPU',x+10,y+45,gold,F.font)
-  if q.gpu then meter(x+52,y+51,118,9,q.gpu,tone(q.gpu)) say('gpu',percent(q.gpu),x+w-10,y+45,white,F.font,'r') end
-  say('gpun',S.gpu or '',x+52,y+62,dim,F.font,'l',.86)
-  say('gpus',(q.gpuClock and floor(q.gpuClock+.5)..' MHz' or '')..(q.gpuHeat and '   '..floor(q.gpuHeat+.5)..' C' or ''),x+w-10,y+62,dim,F.font,'r',.86)
-  say('raml','Memory',x+10,y+84,gold,F.font) say('ram',q.ram and floor(q.ram+.5)..(q.total and q.total>0 and ' of '..thousands(q.total)..' MB' or ' MB') or '',x+w-10,y+84,white,F.font,'r')
-  say('vraml','GPU memory',x+10,y+107,gold,F.font) say('vram',(q.driver or q.vram) and floor((q.driver or q.vram)+.5)..' MB' or '',x+w-10,y+107,white,F.font,'r')
+  if part=='bars' then
+    local cw=floor(118/max(1,cores))
+    for i=1,cores do bar(x+52+(i-1)*cw,y+26,cw-3,5,q.cores[i] or 0,blue) end
+  elseif part=='live' then
+    value(percent(v),x+w-10,y+7,white,F.font,'r')
+    value((q.clock and ('%.2f GHz'):format(q.clock) or '')..(q.heat and '   '..floor(q.heat+.5)..' C' or ''),x+w-10,y+24,dim,F.font,'r',.86)
+    if q.gpu then value(percent(q.gpu),x+w-10,y+45,white,F.font,'r') end
+    value((q.gpuClock and floor(q.gpuClock+.5)..' MHz' or '')..(q.gpuHeat and '   '..floor(q.gpuHeat+.5)..' C' or ''),x+w-10,y+62,dim,F.font,'r',.86)
+    value(q.ram and floor(q.ram+.5)..(q.total and q.total>0 and ' of '..thousands(q.total)..' MB' or ' MB') or '',x+w-10,y+84,white,F.font,'r')
+    value((q.driver or q.vram) and floor((q.driver or q.vram)+.5)..' MB' or '',x+w-10,y+107,white,F.font,'r')
+  end
 end
-local function bottom(w,h)
-  local x,y,bw=8,h-70,w-16
-  box(x,y,bw,62)
+local function bottom(x,y,bw)
   local a=S.act
-  say('act',S.i..'. '..a.name,x+12,y+5,gold,F.gilt) say('text',a.text,x+12,y+36,dim,F.font)
+  label('act',S.i..'. '..a.name,x+12,y+5,gold,F.gilt) label('text',a.text,x+12,y+36,dim,F.font)
   local cx=x+bw-12
-  for i,q in ipairs{{'Draw calls',S.now and S.now.calls and floor(S.now.calls)..'' or ''},{'Quads',thousands(R.stats.quads)},{'Shapes',S.shapes or ''}} do
-    say('v'..i,q[2]..'',cx,y+8,white,F.font,'r') say('l'..i,q[1],cx,y+32,dim,F.font,'r',.86) cx=cx-(i==1 and 88 or 70)
+  label('l1','Draw calls',cx,y+32,dim,F.font,'r',.86) label('l2','Quads',cx-88,y+32,dim,F.font,'r',.86) label('l3','Shapes',cx-158,y+32,dim,F.font,'r',.86)
+  label('mobl','Creatures',cx-234,y+38,dim,F.font,'r',.86)
+  if part=='live' then
+    value(S.now and S.now.calls and floor(S.now.calls)..'' or '',cx,y+8,white,F.font,'r')
+    value(thousands(R.stats.quads),cx-88,y+8,white,F.font,'r') value((S.shapes or '')..'',cx-158,y+8,white,F.font,'r')
   end
-  say('mobl','Creatures',cx-6,y+38,dim,F.font,'r',.86)
 end
--- The number of creatures follows the world without a delay.
-local function tally(w,h)
-  local cx,y=w-20-228,h-70
-  local k=1+.5*(S.flash or 0)
-  say('mobs',#G.mobs..'',cx-6,y+2-10*(k-1),S.i==5 and (S.broke>0 and amber or green) or white,F.gilt,'r',1.25*k)
-  if S.i==5 and S.held>0 then
-    local s=floor(S.rate+.5)..' FPS with '..S.held..' creatures'
-    box(w/2-150,h-106,300,30) say('held',s,w/2,h-104,S.broke>0 and amber or green,F.gilt,'c',.86)
+-- The number of creatures follows the world without a delay. A text is made again only when it changes.
+local counts={}
+local function count(id,s,x,y,c,font,align,k)
+  local q=counts[id]
+  if not q then q={t=g.newText(font)} counts[id]=q end
+  if q.s~=s or q.c~=c then
+    q.t:clear() q.s,q.c,q.w=s,c,font:getWidth(s)
+    pair[1],pair[2]=pair.dark,s q.t:add(pair,.8,.8)
+    pair[1]=c q.t:add(pair,0,0)
   end
+  g.draw(q.t,floor(x-(align=='r' and q.w*k or q.w*k/2)),floor(y),0,k,k)
 end
 local function card(w,h)
   local c=S.card
@@ -394,28 +439,72 @@ local function intro(w,h)
     say('i'..i,q[1],x+28,ry,dim,F.font) say('iv'..i,q[2],x+pw-28,ry,white,F.font,'r')
   end
 end
--- The texts change four times in one second, so that a person can read them. Between two changes each panel is one picture, because the
--- texts and the bars take 2 ms on a handheld. The panels change in turn, so that no frame has the work of all three.
--- Each panel has its size and a function that draws it.
-local panels={{262,116,frames},{262,134,device},{0,62,bottom},{262,116,line}}
-local EVERY,CURVE=15,4     -- The frames between two pictures of a panel, and of the curve.
+-- The places of the boxes in the still picture: the frames, the device, the act, and the line with the result of the horde.
+local plate={}
+local function still(vw,k)
+  local w=max(526,vw*2-16)
+  if plate.canvas then plate.canvas:release() end
+  plate.act,plate.k,plate.w=S.act,k,vw
+  plate.canvas=g.newCanvas(ceil(w*k),ceil(230*k))
+  plate.quads={}
+  g.push 'all' g.reset() g.setCanvas(plate.canvas) g.clear(0,0,0,0) g.scale(k)
+  part='still'
+  for i,q in ipairs{{0,0,262,116},{264,0,262,134},{0,136,vw*2-16,62},{0,200,300,30}} do
+    box(q[1],q[2],q[3],q[4])
+    plate.quads[i]=g.newQuad(q[1]*k,q[2]*k,q[3]*k,q[4]*k,plate.canvas:getDimensions())
+  end
+  frames(0,0) device(264,0) bottom(0,136,vw*2-16)
+  g.pop()
+end
+-- The graphics chip can still read the texts and the mesh of the last frames, so two of each take turns.
+local live
+local function all(vw,vh) frames(8,8) device(vw*2-270,8) bottom(8,vh*2-70,vw*2-16) end
 function S.panels(vw,vh)
   if S.intro or S.card or S.hide or not S.act then return end
-  panels[3][1]=vw*2-16
   local k=max(1,g.getHeight()/(vh*2))
-  for i,q in ipairs(panels) do
-    local w,h=ceil(q[1]*k),ceil(q[2]*k)
-    local new=not q.canvas or q.canvas:getWidth()~=w or q.canvas:getHeight()~=h
-    if new then if q.canvas then q.canvas:release() end q.canvas=g.newCanvas(w,h) end
-    if new or q.act~=S.act or i<4 and S.frames%EVERY==(i-1)*5 or i==4 and S.frames%CURVE==1 then
-      q.act,q.k=S.act,k
-      g.push 'all' g.reset() g.setCanvas(q.canvas) g.clear(0,0,0,0) g.scale(k)
-      if i==3 then g.translate(-8,70-vh*2) q[3](vw*2,vh*2) else q[3](0,0) end
-      g.pop()
+  local new=plate.act~=S.act or plate.k~=k or plate.w~=vw
+  if new then still(vw,k) end
+  if not live then
+    live={at=0,turn=0,[0]={},[1]={},mesh={}}
+    for i=0,1 do
+      live[i][F.font],live[i][F.gilt]=g.newText(F.font),g.newText(F.gilt)
+      live.mesh[i]=g.newMesh({{'VertexPosition','float',2},{'VertexColor','byte',4}},BARS*4,'triangles','static')
     end
+    local map={}
+    for i=0,BARS*4-4,4 do for _,n in ipairs{1,2,3,1,3,4} do map[#map+1]=i+n end end
+    for i=0,1 do live.mesh[i]:setVertexMap(map) end
+    live.data=love.data.newByteData(BARS*48)
+    spots,dyes=ffi.cast('float*',live.data:getFFIPointer()),ffi.cast('uint8_t*',live.data:getFFIPointer())
+  end
+  if new or S.frames%EVERY==0 then
+    live.at=1-live.at
+    pair.texts,part=live[live.at],'live'
+    for _,t in pairs(pair.texts) do t:clear() end
+    all(vw,vh)
+  end
+  if new or S.frames%CURVE==1 then
+    live.turn=1-live.turn
+    part,quads='bars',0
+    all(vw,vh)
+    local mesh=live.mesh[live.turn]
+    if quads>0 then mesh:setVertices(live.data,1,quads*4) mesh:setDrawRange(1,quads*6) end
   end
 end
-local function put(q,x,y) if q.canvas then g.draw(q.canvas,x,y,0,1/q.k,1/q.k) end end
+local function numbers(w,h)
+  if not plate.canvas or not live then return end
+  local held=S.i==5 and S.held>0
+  local k=1/plate.k
+  g.setColor(1,1,1) g.setBlendMode('alpha','premultiplied')
+  g.draw(plate.canvas,plate.quads[1],8,8,0,k,k) g.draw(plate.canvas,plate.quads[2],w-270,8,0,k,k) g.draw(plate.canvas,plate.quads[3],8,h-70,0,k,k)
+  if held then g.draw(plate.canvas,plate.quads[4],w/2-150,h-106,0,k,k) end
+  g.setBlendMode('alpha')
+  g.draw(live.mesh[live.turn])
+  local t=live[live.at]
+  g.draw(t[F.font]) g.draw(t[F.gilt])
+  k=1.25*(1+.5*(S.flash or 0))
+  count('mobs',#G.mobs..'',w-254,h-68-8*(k-1.25),S.i==5 and (S.broke>0 and amber or green) or white,F.gilt,'r',k)
+  if held then count('held',floor(S.rate+.5)..' FPS with '..S.held..' creatures',w/2,h-104,S.broke>0 and amber or green,F.gilt,'c',.86) end
+end
 local oldShapes,oldFrames
 function S.draw(vw,vh)
   -- The mean number of shapes for one frame since the last numbers.
@@ -427,12 +516,7 @@ function S.draw(vw,vh)
   if not S.card then S.calls=g.getStats().drawcalls+R.stats.parts end
   g.push() g.scale(.5)
   if S.intro then intro(vw*2,vh*2) elseif S.card then card(vw*2,vh*2)
-  elseif not S.hide and S.act then
-    g.setColor(1,1,1) g.setBlendMode('alpha','premultiplied')
-    put(panels[1],8,8) put(panels[2],vw*2-270,8) put(panels[3],8,vh*2-70) put(panels[4],8,8)
-    g.setBlendMode('alpha')
-    tally(vw*2,vh*2)
-  end
+  elseif not S.hide and S.act then numbers(vw*2,vh*2) end
   g.pop()
   S.stale=false
 end

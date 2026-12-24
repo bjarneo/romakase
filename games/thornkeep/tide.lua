@@ -202,7 +202,8 @@ function T.game(g,k)
     if G.hero.y<LAND and not G.night() then
       for i=1,#G.mobs do local m=G.mobs[i] if not m.dead and m.def.gloam and not m.pet and m.spawner and m.spawner.on=='night' then melt(m,dt) end end
     end
-  end)
+    return G.tide~=nil or G.veil~=nil or T.old~=nil
+  end,0.1)
 end
 
 -- The picture -------------------------------------------------------------------------------
