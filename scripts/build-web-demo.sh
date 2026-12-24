@@ -397,10 +397,10 @@ CHROOT
         "$ROOTFS"/usr/lib/udev/hwdb.bin "$ROOTFS"/usr/lib/udev/hwdb.d \
         "$ROOTFS"/usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,addr2line,c++filt,elfedit,size,strings} \
         "$ROOTFS"/usr/lib/libbfd-*.so "$ROOTFS"/usr/lib/libopcodes-*.so "$ROOTFS"/usr/lib/libctf*.so* "$ROOTFS"/usr/lib/libsframe*.so*
-      # Keep only the 6 preinstalled demo systems' scene WebPs inside the web demo.
-      find "$ROOTFS/usr/share/romakase/scenes" -maxdepth 1 -name '*.webp' \
-        ! -name 'sushi-bar.webp' ! -name 'nes.webp' ! -name 'snes.webp' \
-        ! -name 'gbc.webp' ! -name 'gba.webp' ! -name 'megadrive.webp' -delete 2>/dev/null || true
+      # Keep only the scenes of the 6 systems in the web demo.
+      find "$ROOTFS/usr/share/romakase/scenes" -maxdepth 1 -name "*.webp" \
+        ! -name "sushi-bar.webp" ! -name "nes.webp" ! -name "snes.webp" \
+        ! -name "gbc.webp" ! -name "gba.webp" ! -name "megadrive.webp" -delete 2>/dev/null || true
       find "$ROOTFS/usr/lib" -name "*.a" -delete
       mkdir -p "$ROOTFS"/{proc,sys,dev,run,tmp,data,mnt}
 
