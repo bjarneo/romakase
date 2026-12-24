@@ -234,6 +234,8 @@ RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
 RomakaseUi::~RomakaseUi() = default;
 
 const Scheme& RomakaseUi::scheme() const {
+    // The community page shows itself in the colours that the player looks at.
+    if (const auto* look = selected_community_look(); look && look->kind == CommunityLook::Kind::Scheme) return look->scheme;
     return all_schemes()[static_cast<size_t>(scheme_idx_)];
 }
 
@@ -290,6 +292,7 @@ bool RomakaseUi::save_conf() {
 
 void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
     conf_.load(paths_.conf_path);
+    load_user_schemes(paths_.schemes_dir);
     profiles_ = load_profiles(conf_);
     profile_ = active_profile(conf_);
 
@@ -614,7 +617,11 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
     std::vector<std::string> opts;
 
     switch (kind) {
-        case MenuRowKind::Shader:   key = "shader";   opts = {"", "crt", "lcd", "sharp"}; break;
+        case MenuRowKind::Shader:
+            key = "shader";
+            opts = {"", "crt", "lcd", "sharp"};
+            for (auto& id : user_shaders(paths_.shaders_dir)) opts.push_back(std::move(id));
+            break;
         case MenuRowKind::Scaling:  key = "scaling";  opts = {"", "integer", "fit", "stretch"}; break;
         case MenuRowKind::Aspect:   key = "aspect";   opts = {"", "core", "4:3", "16:9", "8:7", "square", "full"}; break;
         case MenuRowKind::Runahead: key = "runahead"; opts = {"", "0", "1", "2", "3", "4"}; break;
@@ -643,7 +650,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::Volume:    return "Volume";
         case MenuRowKind::Wifi:      return "Wi-Fi";
         case MenuRowKind::Bluetooth: return "Bluetooth";
-        case MenuRowKind::Community: return "Community games";
+        case MenuRowKind::Community: return "Community";
         case MenuRowKind::WebDropQr: return "Upload games";
         case MenuRowKind::PadQr:     return "Phone gamepad";
         case MenuRowKind::Access:    return "Remote access";

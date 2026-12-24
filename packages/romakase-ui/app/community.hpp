@@ -30,8 +30,26 @@ struct CommunityGame {
     std::string cover_path; // on this device, after the download
 };
 
+// A colour scheme or a shader from the website. Its files are in this repository, and a pull request adds them.
+// The list has the whole text, so an install needs no download.
+struct CommunityLook {
+    enum class Kind { Scheme, Shader };
+    Kind kind = Kind::Scheme;
+    std::string id; // the name of the file
+    std::string name;
+    std::string desc;
+    std::string author;
+    std::string text; // the file for this device
+    Scheme scheme;    // only for a colour scheme
+    std::string cover; // the preview of a shader
+    std::string cover_path;
+    CommunityGame::State state = CommunityGame::State::New;
+};
+
 struct CommunityList {
     std::vector<CommunityGame> games; // the newest release comes first
+    std::vector<CommunityLook> schemes;
+    std::vector<CommunityLook> shaders;
     std::string error;                // one sentence for the player
 };
 
@@ -39,7 +57,7 @@ struct CommunityList {
 CommunityList fetch_community_games(const Paths& paths, std::stop_token stop);
 
 // Downloads the covers that are not on this device yet, and deletes the old ones.
-void fetch_community_covers(const Paths& paths, const std::vector<CommunityGame>& games, std::stop_token stop);
+void fetch_community_covers(const Paths& paths, const CommunityList& list, std::stop_token stop);
 
 // Compares the list with the games on this device.
 void mark_community_games(const Paths& paths, std::vector<CommunityGame>& games);
@@ -51,6 +69,11 @@ std::int64_t community_download_size(const Paths& paths); // bytes of the runnin
 
 // Deletes the game. Its saves stay.
 std::string remove_community_game(const Paths& paths, const std::string& id);
+
+// The same three steps for a colour scheme or a shader. A file that a person made stays as it is.
+void mark_community_looks(const Paths& paths, CommunityList& list);
+std::string install_community_look(const Paths& paths, const CommunityLook& look);
+std::string remove_community_look(const Paths& paths, const CommunityLook& look);
 
 // The games that install_community_game() installed.
 std::vector<CommunityGame> installed_community_games(const Paths& paths);

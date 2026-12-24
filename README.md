@@ -47,7 +47,7 @@ Both images are captures from `romakase-ui`.
 - [Supported systems](#supported-systems)
 - [Controls](#controls)
 - [Phone gamepad](#phone-gamepad)
-- [Community games](#community-games)
+- [Community](#community)
 - [Profiles](#profiles)
 - [Kids mode](#kids-mode)
 - [Look and feel](#look-and-feel)
@@ -439,12 +439,16 @@ the files and settings of Web Drop.
   comes back as the same player.
 - The gamepad is a part of Web Drop, so it does not work when Web Drop is off.
 
-## Community games
+## Community
 
-Players share LÖVE games for RomakaseOS. Browse them
-[on the website](https://bjarneo.github.io/romakase/games/) or in the launcher:
+Players share LÖVE games, colour schemes and shaders for RomakaseOS. Browse
+them [on the website](https://bjarneo.github.io/romakase/games/) or in the
+launcher. Press `START`, select `Community`, and press L1 or R1 to change
+between the three lists.
 
-1. Press `START` and select `Community games`.
+### Games
+
+1. Press `START` and select `Community`.
 2. Select a game and press A.
 3. Read the question, then press A to install the game.
 
@@ -459,9 +463,31 @@ or X to remove it. The saves of a removed game stay.
 
 The launcher compares the size and the SHA-256 of each download with the list
 of the website. It never replaces a file that you copied to the `Romakase`
-folder. Kids mode hides `Community games`.
+folder. Kids mode hides `Community`.
 
-To share your own game, add a link to a GitHub repository with tagged releases.
+### Colour schemes and shaders
+
+- **Colour schemes:** The launcher shows itself in the colours of the selected
+  scheme. Press A to install it and to use it. Each profile can have another one.
+- **Shaders:** Press A to install the selected shader. Then select it under
+  `Shader` in the settings, or in the Game Menu while a game runs.
+
+An arrow marks a new version. Press X to remove a colour scheme or a shader. A
+game whose shader is gone starts with `sharp`.
+
+The files are text files, so you can also write your own:
+
+```text
+/userdata/system/schemes/my-colours.conf    label=My Colours, bg=#1a1b26 and 6 more colours
+/userdata/system/shaders/my-shader.glsl     a fragment shader
+```
+
+The launcher never replaces or deletes a file that you wrote.
+
+### Share your own
+
+A game is a link to a GitHub repository with tagged releases. A colour scheme
+or a shader is a folder in this repository.
 [`community/README.md`](community/README.md) has the steps and the rules.
 
 ## Profiles
@@ -583,6 +609,9 @@ To switch colour schemes, toggle background music, or adjust game defaults,
 press **START** to open the settings overlay. Changes save straight to
 `/userdata/system/romakase.conf`.
 
+Players share more of them, see
+[Colour schemes and shaders](#colour-schemes-and-shaders).
+
 The UI scales its virtual 1920x1080 layout cleanly to 16:9, 16:10, and 4K
 displays.
 
@@ -630,7 +659,7 @@ wifi.key=secret
 
 | Key | Values | Meaning |
 |---|---|---|
-| `shader` | `crt`, `lcd`, `sharp`, or an absolute `.glsl` path | visual filter |
+| `shader` | `crt`, `lcd`, `sharp`, the name of a file in `system/shaders`, or an absolute `.glsl` path | visual filter |
 | `scaling` | `integer`, `fit`, `stretch` | how the picture fills the screen |
 | `aspect` | `core`, `4:3`, `16:9`, `8:7`, `square`, `full` | aspect ratio |
 | `smooth` | `true`, `false` | bilinear filtering |
@@ -715,7 +744,9 @@ screenshots/          screenshots
 media/                optional scraped artwork (<system>/covers, screenshots, ...)
 system/romakase.conf  your settings
 system/state.json     play history, favorites, the games and the time for kids
-system/community/     the list and the covers of the community games
+system/community/     the covers and the installed games of the community
+system/schemes/       more colour schemes, <name>.conf
+system/shaders/       more shaders, <name>.glsl
 system/core-options/  per-core libretro options saved from the Game Menu
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
@@ -1042,8 +1073,10 @@ image. A fork needs its own key pair:
 
 `scripts/test-update.sh` tests the updater in a container.
 `scripts/test-kids.sh` tests kids mode and the introduction without a screen.
-`scripts/test-community.sh` tests the installation of community games against a
-local web server.
+`scripts/test-community.sh` tests the installation of community games, colour
+schemes and shaders against a local web server.
+`scripts/test-shaders.sh` compiles the community shaders for a PC and for a
+handheld.
 
 ## Test in QEMU
 
@@ -1107,7 +1140,7 @@ packages/             PKGBUILDs built into out/repo
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
   romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, phone gamepad, and boot picture
 games/                source files for built-in RomakaseOS LÖVE games
-community/            links to the LÖVE games that players share
+community/            links to the LÖVE games, and the colour schemes and shaders that players share
 installer/            installer of the ISO: screens, drive setup and initramfs hook
 overlay-rootfs/       files copied as-is into the root filesystem
   etc/                  initramfs hook, fstab, systemd units, SSH, sudo
@@ -1120,7 +1153,8 @@ scripts/
   build-h700-kernel.sh  build the handheld kernel and U-Boot from source
   h700-packages.sh      download or update the locked Arch Linux ARM packages
   sign-update.sh        sign a release for romakase-update
-  test-*.sh             checks for updates, passwords, Web Drop, the phone gamepad, kids mode, profiles and community games
+  test-*.sh             checks for updates, passwords, Web Drop, the phone gamepad, kids mode, profiles, community games and shaders
+  preview-shader.sh     draw a picture with a shader
   test-iso.py           install from the ISO in QEMU
   make-installer-font.py  regenerate the font of the installer
   make-branding.py      regenerate the branding PNGs

@@ -50,7 +50,7 @@ jobs:
       - run: ./scripts/test-kids.sh
 
   community:
-    name: Test the community games
+    name: Test the community page
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

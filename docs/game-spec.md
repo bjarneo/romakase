@@ -20,7 +20,7 @@ To add a game manually, copy the archive to `/userdata/roms/romakase/`.
 
 ## Share a game
 
-A game can also stay in its own GitHub repository. Tag a release with the `.love` file, then add the link to `community/`. The game shows on the website and in the launcher under `Community games`. [community/README.md](../community/README.md) has the steps and the rules.
+A game can also stay in its own GitHub repository. Tag a release with the `.love` file, then add the link to `community/`. The game shows on the website and in the launcher under `Community`. [community/README.md](../community/README.md) has the steps and the rules.
 
 ## Runtime
 

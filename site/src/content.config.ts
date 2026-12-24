@@ -20,4 +20,25 @@ const community = defineCollection({
   }),
 });
 
-export const collections = { community };
+// Colour schemes and shaders have all their files in this repository, see
+// src/data/looks.ts for the other rules.
+const look = {
+  name: z.string().trim().min(1).max(20),
+  // Three lines on a screen of 640 by 480.
+  desc: z.string().trim().min(1).max(80),
+  author: z.string().trim().min(1).max(30),
+};
+const colour = z.string().regex(/^#[0-9a-f]{6}$/, 'Write the colour in quotation marks, with 6 small hexadecimal digits, for example "#1a1b26".');
+const looks = (folder: string) =>
+  glob({ base: `../community/${folder}`, pattern: '*/meta.yml', generateId: ({ entry }) => entry.split('/')[0] });
+
+const schemes = defineCollection({
+  loader: looks('schemes'),
+  schema: z.object({
+    ...look,
+    colours: z.object({ bg: colour, fg: colour, bright_fg: colour, dark_fg: colour, muted: colour, accent: colour, selection: colour }),
+  }),
+});
+const shaders = defineCollection({ loader: looks('shaders'), schema: z.object(look) });
+
+export const collections = { community, schemes, shaders };

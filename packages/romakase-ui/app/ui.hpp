@@ -142,6 +142,10 @@ private:
     bool handle_community_action(Action act, double now_sec, LaunchRequest* out_launch);
     void start_community_install(const CommunityGame& game);
     const CommunityGame* selected_community_game() const;
+    const CommunityLook* selected_community_look() const;
+    void change_community_section(int delta);
+    void handle_look_action(Action act, double now_sec);
+    void reload_schemes(const std::string& active);
     void render_community_view();
     void render_community_confirm();
     void render_community_hints();
@@ -409,6 +413,7 @@ private:
         bool open = false;
         bool loading = false;
         CommunityList list;
+        enum class Section { Games, Schemes, Shaders } section = Section::Games;
         int selected = 0;
         enum class Confirm { None, Install, Remove } confirm = Confirm::None;
         QrCode qr; // the page of the game on GitHub, for the question

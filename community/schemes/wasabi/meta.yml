@@ -1,0 +1,11 @@
+name: Wasabi
+desc: Dark green like the leaf, with an accent like the fresh paste.
+author: RomakaseOS
+colours:
+  bg: "#121a14"
+  fg: "#b7c9b0"
+  bright_fg: "#e6f2dc"
+  dark_fg: "#6b8066"
+  muted: "#3f5340"
+  accent: "#a8d15a"
+  selection: "#26352a"

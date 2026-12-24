@@ -32,10 +32,26 @@ struct Paths {
     std::string release_file = "/etc/romakase-release";            // the running system
     std::string community_url = "https://bjarneo.github.io/romakase/games/index.json";
     std::string community_dir = "/userdata/system/community";      // covers and installed.json
+    std::string schemes_dir = "/userdata/system/schemes";          // more colour schemes, <id>.conf
+    std::string shaders_dir = "/userdata/system/shaders";          // more shaders, <id>.glsl
 };
 
+// The built-in colour schemes, then the ones of load_user_schemes().
 const std::vector<Scheme>& all_schemes();
-int find_scheme_index(const std::string& id);
+int find_scheme_index(const std::string& id); // 0 for an unknown id
+bool is_builtin_scheme(const std::string& id);
+// Reads the folder of colour schemes again. Each reference from all_schemes() ends here.
+void load_user_schemes(const std::string& dir);
+// Reads the text of one <id>.conf. The answer is empty when a colour is absent or wrong.
+std::optional<Scheme> parse_scheme(const std::string& id, const std::string& text);
+
+// The id of a colour scheme or a shader is the name of its file: small letters, digits and hyphens.
+bool valid_look_id(const std::string& id);
+bool is_builtin_shader(const std::string& name);
+std::vector<std::string> user_shaders(const std::string& dir);
+// The name for CoreVideo: a built-in shader stays, and an id becomes the path of its file.
+std::string shader_source(const std::string& dir, const std::string& name);
+
 const std::vector<SystemDef>& all_systems();
 
 // The position of the '=' after the key of a romakase.conf line. The name of a game can contain a '=' too.

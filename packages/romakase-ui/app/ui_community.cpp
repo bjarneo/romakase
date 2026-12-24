@@ -1,4 +1,5 @@
-// The page "Community games": the list of the website, with an install and a removal for each game.
+// The page "Community": the games, the colour schemes and the shaders of the website, with an install and a
+// removal for each one.
 #include "ui.hpp"
 
 #include <algorithm>
@@ -21,11 +22,68 @@ std::string version_name(const std::string& tag) {
 
 std::string megabytes(std::int64_t bytes) { return std::to_string((bytes + 999999) / 1000000) + " MB"; }
 
+constexpr const char* kSections[] = {"Games", "Colours", "Shaders"};
+
 } // namespace
 
 const CommunityGame* RomakaseUi::selected_community_game() const {
     const auto& games = community_.list.games;
-    return games.empty() ? nullptr : &games[static_cast<size_t>(community_.selected)];
+    if (community_.section != Community::Section::Games || games.empty()) return nullptr;
+    return &games[static_cast<size_t>(community_.selected)];
+}
+
+const CommunityLook* RomakaseUi::selected_community_look() const {
+    if (community_.section == Community::Section::Games) return nullptr;
+    const auto& looks = community_.section == Community::Section::Schemes ? community_.list.schemes : community_.list.shaders;
+    return looks.empty() ? nullptr : &looks[static_cast<size_t>(community_.selected)];
+}
+
+void RomakaseUi::change_community_section(int delta) {
+    community_.section = static_cast<Community::Section>((static_cast<int>(community_.section) + delta + 3) % 3);
+    community_.selected = 0;
+    community_.shown_cover.clear();
+    game_anim_ = 0.0f;
+    meta_alpha_ = 0.0f;
+    audio_.play_sfx(SfxKind::Move);
+}
+
+// The number of a colour scheme changes with the files, so the active one is found again by its id.
+void RomakaseUi::reload_schemes(const std::string& active) {
+    load_user_schemes(paths_.schemes_dir);
+    scheme_idx_ = find_scheme_index(active);
+}
+
+void RomakaseUi::handle_look_action(Action act, double now_sec) {
+    using State = CommunityGame::State;
+    const CommunityLook* look = selected_community_look();
+    if (!look) return;
+    const bool colours = look->kind == CommunityLook::Kind::Scheme;
+    const std::string active = all_schemes()[static_cast<size_t>(scheme_idx_)].id;
+    const std::string id = look->id, name = look->name;
+    std::string text;
+    if (act == Action::Accept) {
+        if (look->state == State::Installed && (!colours || active == id)) return;
+        text = look->state == State::Installed ? "" : install_community_look(paths_, *look);
+        if (text.empty()) {
+            text = colours ? name + " is your colour scheme now." : "Select " + id + " under Shader in the settings.";
+            if (colours) {
+                reload_schemes(id);
+                save_profile_setting("ui", "scheme", id);
+            }
+        }
+    } else {
+        if (look->state == State::New) return;
+        text = remove_community_look(paths_, *look);
+        if (text.empty()) {
+            text = name + " is removed.";
+            if (colours) reload_schemes(active);
+            if (colours && active == id) save_profile_setting("ui", "scheme", "");
+        }
+    }
+    mark_community_looks(paths_, community_.list);
+    toast_text_ = text;
+    toast_until_ = now_sec + 4.0;
+    audio_.play_sfx(act == Action::Accept ? SfxKind::Accept : SfxKind::Back);
 }
 
 void RomakaseUi::open_community() {
@@ -46,7 +104,7 @@ void RomakaseUi::open_community() {
             std::lock_guard lock(async_mutex_);
             pending_community_ = list;
         }
-        fetch_community_covers(paths_, list.games, stop); // the page shows each cover when it arrives
+        fetch_community_covers(paths_, list, stop); // the page shows each cover when it arrives
     });
 }
 
@@ -54,8 +112,9 @@ void RomakaseUi::open_community_for_screenshot() {
     community_ = {};
     community_.open = true;
     community_.list = fetch_community_games(paths_, {});
-    fetch_community_covers(paths_, community_.list.games, {});
+    fetch_community_covers(paths_, community_.list, {});
     if (const auto* game = selected_community_game()) textures_.get_sync(game->cover_path, false);
+    for (const auto& shader : community_.list.shaders) textures_.get_sync(shader.cover_path, false);
     textures_.get_sync(scene_path("sushi-bar"), true, true);
 }
 
@@ -119,7 +178,9 @@ bool RomakaseUi::handle_community_action(Action act, double now_sec, LaunchReque
         return false;
     }
 
-    const int count = static_cast<int>(community_.list.games.size());
+    const int count = static_cast<int>(community_.section == Community::Section::Games     ? community_.list.games.size()
+                                       : community_.section == Community::Section::Schemes ? community_.list.schemes.size()
+                                                                                           : community_.list.shaders.size());
     const auto select = [&](int index, float slide) {
         if (index == community_.selected) return;
         community_.selected = index;
@@ -146,9 +207,15 @@ bool RomakaseUi::handle_community_action(Action act, double now_sec, LaunchReque
         case Action::Right:
             if (count > 0) select(std::clamp(community_.selected + (act == Action::Left ? -kPage : kPage), 0, count - 1), 0.0f);
             break;
+        case Action::PagePrev:
+        case Action::PageNext:
+            if (!community_.loading && community_.list.error.empty()) change_community_section(act == Action::PagePrev ? -1 : 1);
+            break;
         case Action::Accept:
             if (!community_.list.error.empty()) {
                 open_community();
+            } else if (selected_community_look()) {
+                handle_look_action(act, now_sec);
             } else if (game && installing_) {
                 toast_text_ = "Wait until " + installing_->name + " is installed.";
                 toast_until_ = now_sec + 2.5;
@@ -172,6 +239,7 @@ bool RomakaseUi::handle_community_action(Action act, double now_sec, LaunchReque
             }
             break;
         case Action::ActionX:
+            if (selected_community_look()) handle_look_action(act, now_sec);
             if (!game || game->state == State::New || installing_) break;
             community_.confirm = Confirm::Remove;
             toast_until_ = 0.0;
@@ -187,31 +255,36 @@ void RomakaseUi::render_community_view() {
     using State = CommunityGame::State;
     const auto& games = community_.list.games;
     const CommunityGame* game = selected_community_game();
+    const CommunityLook* look = selected_community_look();
+    const auto& looks = community_.section == Community::Section::Schemes ? community_.list.schemes : community_.list.shaders;
 
     Texture shot;
-    if (game) {
+    if (game || (look && look->kind == CommunityLook::Kind::Shader)) {
         // A cover can still be on its way. The cache of textures does not try a file two times.
-        const auto cover = [&](const CommunityGame& g, bool first) {
+        const auto cover = [&](const std::string& path, bool first) {
             std::error_code ec;
-            return !g.cover_path.empty() && fs::exists(g.cover_path, ec) ? textures_.get_async(g.cover_path, false, false, first)
-                                                                         : Texture{};
+            return !path.empty() && fs::exists(path, ec) ? textures_.get_async(path, false, false, first) : Texture{};
         };
-        shot = cover(*game, true);
-        const size_t n = games.size(), at = static_cast<size_t>(community_.selected);
-        cover(games[(at + 1) % n], false);
-        cover(games[(at + n - 1) % n], false);
-        if (shot.id) community_.shown_cover = game->cover_path;
+        const std::string& path = game ? game->cover_path : look->cover_path;
+        const size_t n = game ? games.size() : looks.size(), at = static_cast<size_t>(community_.selected);
+        shot = cover(path, true);
+        for (const size_t near : {(at + 1) % n, (at + n - 1) % n}) cover(game ? games[near].cover_path : looks[near].cover_path, false);
+        if (shot.id) community_.shown_cover = path;
         else if (textures_.has_pending() && !community_.shown_cover.empty()) shot = textures_.get_async(community_.shown_cover, false);
     }
     draw_list_art(shot, "sushi-bar");
 
     ListPanels panels;
-    panels.header = "Community";
+    const auto section = static_cast<size_t>(community_.section);
+    const bool list_of_games = community_.section == Community::Section::Games;
+    panels.header = community_.loading || !community_.list.error.empty() ? "Community" : kSections[section];
     panels.selected = community_.selected;
-    panels.count = static_cast<int>(games.size());
+    panels.count = static_cast<int>(list_of_games ? games.size() : looks.size());
     panels.row = [&](int i) {
-        const auto& g = games[static_cast<size_t>(i)];
-        return ListRow{g.name, g.state == State::Installed ? RowMark::Check : g.state == State::Update ? RowMark::Down : RowMark::None};
+        const auto at = static_cast<size_t>(i);
+        const State state = list_of_games ? games[at].state : looks[at].state;
+        return ListRow{list_of_games ? games[at].name : looks[at].name,
+                       state == State::Installed ? RowMark::Check : state == State::Update ? RowMark::Down : RowMark::None};
     };
     float progress = -1.0f;
     if (game) {
@@ -230,15 +303,23 @@ void RomakaseUi::render_community_view() {
             panels.note = (game->state == State::Update ? "New version " : "Version ") + version + ", " + megabytes(game->size) +
                           ", by " + game->author;
         }
+    } else if (look) {
+        const bool colours = look->kind == CommunityLook::Kind::Scheme;
+        panels.title = look->name;
+        panels.facts = "by " + look->author;
+        panels.desc = look->desc;
+        if (look->state == State::Update) panels.note = "A new version is here.";
+        else if (colours && all_schemes()[static_cast<size_t>(scheme_idx_)].id == look->id) panels.note = "Your colour scheme";
+        else if (look->state == State::Installed) panels.note = colours ? "Installed" : "Installed as " + look->id;
     } else if (community_.loading) {
         panels.title = "Loading";
-        panels.desc = "The list of games comes from the website.";
+        panels.desc = "The list comes from the website.";
     } else if (!community_.list.error.empty()) {
         panels.title = "No list";
         panels.desc = community_.list.error;
     } else {
-        panels.title = "No games yet";
-        panels.desc = "Nobody has shared a game yet. The website shows how to share yours.";
+        panels.title = list_of_games ? "No games yet" : community_.section == Community::Section::Schemes ? "No colours yet" : "No shaders yet";
+        panels.desc = "Nobody has shared one yet. The website shows how to share yours.";
     }
     draw_list_panels(panels);
     if (progress >= 0.0f) draw_list_progress(progress);
@@ -297,17 +378,28 @@ void RomakaseUi::render_community_hints() {
     using Confirm = Community::Confirm;
     using State = CommunityGame::State;
     const CommunityGame* game = selected_community_game();
+    const CommunityLook* look = selected_community_look();
+    const Hint back{"B", "Back"}, remove{"X", "Remove"}, next{"R1", kSections[(static_cast<size_t>(community_.section) + 1) % 3]};
     if (community_.confirm != Confirm::None) {
         const bool update = game && game->state == State::Update;
         draw_list_hints({{"A", community_.confirm == Confirm::Remove ? "Remove" : update ? "Update" : "Install"}, {"B", "Cancel"}});
     } else if (!community_.list.error.empty()) {
-        draw_list_hints({{"A", "Try again"}, {"B", "Back"}});
+        draw_list_hints({{"A", "Try again"}, back});
+    } else if (community_.loading) {
+        draw_list_hints({back});
+    } else if (look) {
+        const bool colours = look->kind == CommunityLook::Kind::Scheme;
+        const bool used = colours && all_schemes()[static_cast<size_t>(scheme_idx_)].id == look->id;
+        if (look->state == State::New) draw_list_hints({{"A", colours ? "Use" : "Install"}, back, next});
+        else if (look->state == State::Update) draw_list_hints({{"A", "Update"}, remove, next, back});
+        else if (colours && !used) draw_list_hints({{"A", "Use"}, remove, next, back});
+        else draw_list_hints({remove, next, back});
     } else if (!game || installing_) {
-        draw_list_hints({{"B", "Back"}});
+        draw_list_hints({back, next});
     } else if (game->state == State::New) {
-        draw_list_hints({{"A", "Install"}, {"B", "Back"}});
+        draw_list_hints({{"A", "Install"}, back, next});
     } else {
-        draw_list_hints({{"A", game->state == State::Update ? "Update" : "Play"}, {"B", "Back"}, {"X", "Remove"}});
+        draw_list_hints({{"A", game->state == State::Update ? "Update" : "Play"}, remove, next, back});
     }
 }
 

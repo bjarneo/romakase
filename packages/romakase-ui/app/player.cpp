@@ -315,7 +315,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
 
         const auto& av = core.av_info();
         const bool hw = core.hw_render_enabled();
-        if (!video.init(cfg.shader, cfg.scaling, cfg.aspect, cfg.smooth,
+        if (!video.init(shader_source(cfg.shaders_dir, cfg.shader), cfg.scaling, cfg.aspect, cfg.smooth,
                         hw, hw ? core.hw_render().depth : false,
                         hw ? core.hw_render().stencil : false,
                         hw ? core.hw_render().bottom_left_origin : true,
@@ -592,7 +592,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 if (res.sfx >= 0) audio.play_ui_sfx(static_cast<SfxKind>(res.sfx));
                 if (!res.toast.empty()) show_toast(res.toast);
                 if (res.video_changed) {
-                    video.set_shader(cfg.shader);
+                    video.set_shader(shader_source(cfg.shaders_dir, cfg.shader));
                     video.set_scaling(cfg.scaling);
                     video.set_aspect(cfg.aspect);
                     video.set_smooth(cfg.smooth);

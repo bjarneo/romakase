@@ -1,0 +1,11 @@
+name: Rice
+desc: A light scheme for a bright room. White rice, black nori and red ginger.
+author: RomakaseOS
+colours:
+  bg: "#f3ecdd"
+  fg: "#574c40"
+  bright_fg: "#231c17"
+  dark_fg: "#8f8270"
+  muted: "#bfb19a"
+  accent: "#b8372b"
+  selection: "#e0d4bd"

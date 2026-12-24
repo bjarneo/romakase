@@ -1,4 +1,4 @@
-name: Check community games
+name: Check the community
 
 on:
   pull_request:
@@ -8,8 +8,18 @@ permissions:
   contents: read
 
 jobs:
+  shaders:
+    name: Compile the shaders
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends glslang-tools
+      - run: ./scripts/test-shaders.sh
+
   check:
-    name: Check the games and build the site
+    name: Check the entries and build the site
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +43,8 @@ jobs:
         run: |
           games=()
           while IFS= read -r id; do
+            # The build always checks each colour scheme and each shader.
+            if [[ $id == schemes || $id == shaders ]]; then continue; fi
             if [[ -d "community/$id" ]]; then games+=("$id"); fi
           done < <(git diff --name-only "$BASE...HEAD" -- community | cut -d/ -f2 | sort -u)
           echo "Changed games: ${games[*]:-none}"

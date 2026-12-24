@@ -90,6 +90,7 @@ async function load({ id, data }: Entry): Promise<CommunityGame> {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id) || id.length > 40) {
     throw new Problem('The name of the folder can have small letters, digits and single hyphens, 40 characters at most.');
   }
+  if (id === 'schemes' || id === 'shaders') throw new Problem('This folder is not for a game. Choose another name for the folder.');
   if (existsSync(`../games/${id}`)) throw new Problem('A built-in game has this name. Choose another name for the folder.');
 
   const cover = covers[`../../../community/${id}/cover.png`];

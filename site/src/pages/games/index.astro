@@ -5,20 +5,23 @@ import Base from '../../layouts/Base.astro';
 import Foot from '../../components/Foot.astro';
 import Logo from '../../components/Logo.astro';
 import { communityGames } from '../../data/community';
+import { communitySchemes, communityShaders } from '../../data/looks';
 import street from '../../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const repo = 'https://github.com/bjarneo/romakase';
 const guide = `${repo}/blob/main/community/README.md`;
 const games = await communityGames();
+const schemes = await communitySchemes();
+const shaders = await communityShaders();
 
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 const players = (n: string) => (n === '1' ? '1 player' : `${n} players`);
 ---
 <Base
-  title="Community games | RomakaseOS"
-  description="LÖVE games that players share for RomakaseOS. Install them from the launcher, or share your own with a link to a GitHub repository that has tagged releases."
+  title="Community games, colours and shaders | RomakaseOS"
+  description="LÖVE games, colour schemes and shaders that players share for RomakaseOS. Install them from the launcher, or share your own."
   themeColor="#04133a"
 >
   <div class="lp" id="top">
@@ -30,11 +33,12 @@ const players = (n: string) => (n === '1' ? '1 player' : `${n} players`);
           <a class="nav-home" href={base} aria-label="RomakaseOS home"><Logo class="nav-logo" /></a>
           <a class="nav-more" href={`${base}#games`}>Built-in games</a>
           <a class="nav-more" href="#install">How to install</a>
+          <a class="nav-more" href="#looks">Colours and shaders</a>
           <a href="#share">Share</a>
           <a href={repo}>GitHub</a>
         </nav>
         <h1>Fresh off the belt.</h1>
-        <p>LÖVE games that players make and share for RomakaseOS. Browse them here or in the launcher, and put your own game next to them.</p>
+        <p>Games, colour schemes and shaders that players make and share for RomakaseOS. Browse them here or in the launcher, and put your own next to them.</p>
         <div class="ctas">
           {games.length > 0 && <a class="btn cta cta-solid" href="#games">Browse the games</a>}
           <a class:list={['btn cta', games.length > 0 ? 'cta-line' : 'cta-solid']} href="#share">Share your game</a>
@@ -86,7 +90,7 @@ const players = (n: string) => (n === '1' ? '1 player' : `${n} players`);
           <div class="ways">
             <div>
               <h3>In the launcher</h3>
-              <p>Press START and select <strong>Community games</strong>. Pick a game and press A. The launcher downloads it, compares it with the list and puts it into the Romakase section.</p>
+              <p>Press START and select <strong>Community</strong>. Pick a game and press A. The launcher downloads it, compares it with the list and puts it into the Romakase section.</p>
               <p>An arrow marks a game with a new version. Press X to remove a game. Its saves stay.</p>
               <p>This row comes with the first release after v0.7.0. To get it, open System update in the same menu.</p>
             </div>
@@ -96,6 +100,40 @@ const players = (n: string) => (n === '1' ? '1 player' : `${n} players`);
               <p>You can also copy the file to <code>/userdata/roms/romakase/</code>. LÖVE 11.5 plays the same file on Linux, macOS and Windows.</p>
             </div>
           </div>
+        </div>
+      </section>
+
+      <section id="looks" class="sec" aria-labelledby="looks-h">
+        <div class="lp-wrap">
+          <div class="sec-head">
+            <h2 id="looks-h">Season to&nbsp;taste.</h2>
+            <p class="soft">In the launcher, press START and select <strong>Community</strong>. Then press R1 for the colours and again for the shaders. The launcher shows itself in each colour scheme before you use it.</p>
+          </div>
+
+          <h3 class="looks-h">Colour schemes</h3>
+          <ul class="swatches">
+            {schemes.map((s) => (
+              <li style={`--s-bg:${s.bg};--s-fg:${s.fg};--s-bright:${s.bright_fg};--s-dark:${s.dark_fg};--s-muted:${s.muted};--s-accent:${s.accent};--s-selection:${s.selection}`}>
+                <h4>{s.name}</h4>
+                <p>{s.desc}</p>
+                <p class="swatch-by">by {s.author}</p>
+                <div class="swatch-row" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+              </li>
+            ))}
+          </ul>
+
+          <h3 class="looks-h">Shaders</h3>
+          <ul class="shaders">
+            {shaders.map((s) => (
+              <li>
+                <img src={new URL(s.cover).pathname} alt={`A game with the shader ${s.name}`} width="960" height="544" loading="lazy" decoding="async" />
+                <h4>{s.name}</h4>
+                <p>{s.desc}</p>
+                <p class="soft">by {s.author}. <a class="more" href={`${repo}/blob/main/community/shaders/${s.id}/shader.glsl`}>Read the code</a></p>
+              </li>
+            ))}
+          </ul>
+          <p class="looks-share"><a class="more" href={`${guide}#share-a-colour-scheme`}>Share your colours</a> <a class="more" href={`${guide}#share-a-shader`}>Share your shader</a></p>
         </div>
       </section>
 

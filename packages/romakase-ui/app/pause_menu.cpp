@@ -253,10 +253,13 @@ void PauseMenu::cycle_row(RowKind kind, int dir, PauseMenuResult& out) {
             slot_ = wrap_idx(slot_ + dir, 10);
             refresh_slot_preview();
             break;
-        case RowKind::Shader:
-            cfg_.shader = cycle_str({"sharp", "crt", "lcd"}, cfg_.shader, dir);
+        case RowKind::Shader: {
+            std::vector<std::string> shaders = {"sharp", "crt", "lcd"};
+            for (auto& id : user_shaders(cfg_.shaders_dir)) shaders.push_back(std::move(id));
+            cfg_.shader = cycle_str(shaders, cfg_.shader, dir);
             out.video_changed = true;
             break;
+        }
         case RowKind::Scaling:
             cfg_.scaling = cycle_str({"integer", "fit", "stretch"}, cfg_.scaling, dir);
             out.video_changed = true;

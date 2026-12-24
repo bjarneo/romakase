@@ -59,7 +59,9 @@ void print_usage() {
         "  --conf <path>        romakase.conf path (default: /userdata/system/romakase.conf)\n"
         "  --state <path>       state.json path (default: /userdata/system/state.json)\n"
         "  --configgen <path>   romakase-configgen path (default: /usr/local/bin/romakase-configgen)\n"
-        "  --community <url>    List of the community games (default: the website)\n"
+        "  --community <url>    List of the community (default: the website)\n"
+        "  --schemes <dir>      More colour schemes (default: /userdata/system/schemes)\n"
+        "  --shaders <dir>      More shaders (default: /userdata/system/shaders)\n"
         "  --community-dir <dir> Covers and installed games (default: /userdata/system/community)\n"
         "  --scheme <id>        Initial colour scheme override\n"
         "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | splash | loading (screenshot only)\n"
@@ -126,6 +128,8 @@ int main(int argc, char** argv) {
         else if (a == "--state") paths.state_path = next("--state");
         else if (a == "--profiles") paths.profiles_dir = next("--profiles");
         else if (a == "--configgen") paths.configgen_bin = next("--configgen");
+        else if (a == "--schemes") paths.schemes_dir = next("--schemes");
+        else if (a == "--shaders") paths.shaders_dir = next("--shaders");
         else if (a == "--community") paths.community_url = next("--community");
         else if (a == "--community-dir") paths.community_dir = next("--community-dir");
         else if (a == "--scheme") scheme_override = next("--scheme");

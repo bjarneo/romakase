@@ -34,12 +34,6 @@ fs::path covers_dir(const Paths& paths) { return fs::path(paths.community_dir) /
 fs::path download_path(const Paths& paths) { return fs::path(paths.community_dir) / "game.part"; }
 fs::path installed_path(const Paths& paths) { return fs::path(paths.community_dir) / "installed.json"; }
 
-// The id becomes a file name, so it cannot leave the folder.
-bool valid_id(const std::string& id) {
-    return !id.empty() && id.size() <= 40 && id[0] != '-' &&
-           id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
-}
-
 // The last part of the address. The website puts a hash in it, so a new cover has a new name.
 std::string cover_name(const std::string& url) {
     const std::string name = url.substr(url.rfind('/') + 1);
@@ -62,35 +56,91 @@ std::string read_file(const fs::path& path) {
     return text.str();
 }
 
+struct Field {
+    const char* name;
+    std::string& value;
+};
+
+// Reads one object. The other keys do not matter, so the website can add more of them.
+bool read_object(JsonCursor& cur, std::initializer_list<Field> fields, std::int64_t* size = nullptr) {
+    if (!cur.consume('{')) return false;
+    while (cur.pos < cur.src.size() && !cur.consume('}')) {
+        std::string key;
+        if (!cur.parse_string(key) || !cur.consume(':')) return false;
+        const auto field = std::find_if(fields.begin(), fields.end(), [&](const Field& f) { return key == f.name; });
+        if (size && key == "size") cur.parse_int64(*size);
+        else if (field == fields.end() || !cur.parse_string(field->value)) cur.skip_value();
+        cur.consume(',');
+    }
+    return true;
+}
+
+// The first line of each file from the website. A file without it belongs to a person.
+constexpr const char* kSchemeMark = "# romakase-community";
+constexpr const char* kShaderMark = "// romakase-community";
+
+// A name is a part of the file, so it cannot start a new line.
+std::string one_line(std::string text) {
+    std::replace_if(text.begin(), text.end(), [](unsigned char c) { return c < ' '; }, ' ');
+    return text;
+}
+
+bool read_scheme(JsonCursor& cur, std::vector<CommunityLook>& schemes) {
+    CommunityLook s;
+    std::string bg, fg, bright, dark, muted, accent, selection;
+    if (!read_object(cur, {{"id", s.id}, {"name", s.name}, {"desc", s.desc}, {"author", s.author}, {"bg", bg}, {"fg", fg},
+                           {"bright_fg", bright}, {"dark_fg", dark}, {"muted", muted}, {"accent", accent},
+                           {"selection", selection}})) return false;
+    s.name = one_line(s.name);
+    s.text = std::string(kSchemeMark) + "\n# Colour scheme by " + one_line(s.author) + "\nlabel=" + s.name;
+    for (const auto& [key, value] : {std::pair{"bg", bg}, {"fg", fg}, {"bright_fg", bright}, {"dark_fg", dark}, {"muted", muted},
+                                     {"accent", accent}, {"selection", selection}}) {
+        s.text += std::string("\n") + key + "=" + one_line(value);
+    }
+    s.text += "\n";
+    const auto scheme = parse_scheme(s.id, s.text);
+    if (!scheme || !valid_look_id(s.id) || is_builtin_scheme(s.id) || s.name.empty()) return true;
+    s.scheme = *scheme;
+    schemes.push_back(std::move(s));
+    return true;
+}
+
+bool read_shader(JsonCursor& cur, std::vector<CommunityLook>& shaders) {
+    CommunityLook s;
+    s.kind = CommunityLook::Kind::Shader;
+    std::string code;
+    if (!read_object(cur, {{"id", s.id}, {"name", s.name}, {"desc", s.desc}, {"author", s.author}, {"cover", s.cover},
+                           {"code", code}})) return false;
+    s.text = std::string(kShaderMark) + "\n// " + one_line(s.name) + " by " + one_line(s.author) + "\n" + code;
+    // The player adds the line with #version, which is different on a PC and on a handheld.
+    if (valid_look_id(s.id) && !is_builtin_shader(s.id) && !s.name.empty() && code.find("void main") != std::string::npos &&
+        code.find("#version") == std::string::npos) shaders.push_back(std::move(s));
+    return true;
+}
+
 // Reads the list of the website and installed.json. Both have the same fields.
-std::vector<CommunityGame> parse_games(const std::string& text, std::int64_t& format) {
-    std::vector<CommunityGame> games;
+CommunityList parse_list(const std::string& text, std::int64_t& format) {
+    CommunityList list;
     JsonCursor cur{text, 0};
     format = 0;
-    if (!cur.consume('{')) return games;
+    if (!cur.consume('{')) return list;
     while (cur.pos < text.size() && !cur.consume('}')) {
         std::string key;
         if (!cur.parse_string(key) || !cur.consume(':')) break;
         if (key == "format") {
             cur.parse_int64(format);
-        } else if (key == "games" && cur.consume('[')) {
+        } else if ((key == "games" || key == "schemes" || key == "shaders") && cur.consume('[')) {
             while (cur.pos < text.size() && !cur.consume(']')) {
-                if (!cur.consume('{')) return games;
-                CommunityGame g;
-                const struct { const char* name; std::string& value; } fields[] = {
-                    {"id", g.id}, {"name", g.name}, {"desc", g.desc}, {"genre", g.genre}, {"players", g.players},
-                    {"author", g.author}, {"repo", g.repo}, {"cover", g.cover}, {"version", g.version},
-                    {"date", g.date}, {"file", g.file}, {"sha256", g.sha256}};
-                while (cur.pos < text.size() && !cur.consume('}')) {
-                    if (!cur.parse_string(key) || !cur.consume(':')) return games;
-                    const auto field = std::find_if(std::begin(fields), std::end(fields),
-                                                    [&](const auto& f) { return key == f.name; });
-                    if (key == "size") cur.parse_int64(g.size);
-                    else if (field == std::end(fields) || !cur.parse_string(field->value)) cur.skip_value();
-                    cur.consume(',');
-                }
-                if (valid_id(g.id) && !g.name.empty() && web_address(g.file) && g.sha256.size() == 64 && g.size > 0) {
-                    games.push_back(std::move(g));
+                if (key == "schemes" ? !read_scheme(cur, list.schemes) : key == "shaders" && !read_shader(cur, list.shaders)) return list;
+                if (key == "games") {
+                    CommunityGame g;
+                    if (!read_object(cur, {{"id", g.id}, {"name", g.name}, {"desc", g.desc}, {"genre", g.genre},
+                                           {"players", g.players}, {"author", g.author}, {"repo", g.repo}, {"cover", g.cover},
+                                           {"version", g.version}, {"date", g.date}, {"file", g.file}, {"sha256", g.sha256}},
+                                     &g.size)) return list;
+                    if (valid_look_id(g.id) && !g.name.empty() && web_address(g.file) && g.sha256.size() == 64 && g.size > 0) {
+                        list.games.push_back(std::move(g));
+                    }
                 }
                 cur.consume(',');
             }
@@ -99,7 +149,16 @@ std::vector<CommunityGame> parse_games(const std::string& text, std::int64_t& fo
         }
         cur.consume(',');
     }
-    return games;
+    return list;
+}
+
+fs::path look_path(const Paths& paths, const CommunityLook& look) {
+    return look.kind == CommunityLook::Kind::Scheme ? fs::path(paths.schemes_dir) / (look.id + ".conf")
+                                                    : fs::path(paths.shaders_dir) / (look.id + ".glsl");
+}
+
+bool from_website(const CommunityLook& look, const std::string& text) {
+    return text.starts_with(look.kind == CommunityLook::Kind::Scheme ? kSchemeMark : kShaderMark);
 }
 
 bool write_installed(const Paths& paths, const std::vector<CommunityGame>& games) {
@@ -172,7 +231,7 @@ std::string file_sha256(const fs::path& path) {
 
 std::vector<CommunityGame> installed_community_games(const Paths& paths) {
     std::int64_t format = 0;
-    return parse_games(read_file(installed_path(paths)), format);
+    return parse_list(read_file(installed_path(paths)), format).games;
 }
 
 void mark_community_games(const Paths& paths, std::vector<CommunityGame>& games) {
@@ -191,51 +250,88 @@ CommunityList fetch_community_games(const Paths& paths, std::stop_token stop) {
     fs::create_directories(covers_dir(paths), ec);
     const fs::path part = fs::path(paths.community_dir) / "list.part";
     if (run_curl(paths, {"--max-filesize", kSmallFile, "--output", part.string(), "--url", paths.community_url}, stop) != 0) {
-        list.error = "The list of games did not load. Check the network, then try again.";
+        list.error = "The list did not load. Check the network, then try again.";
         return list;
     }
     std::int64_t format = 0;
-    list.games = parse_games(read_file(part), format);
+    list = parse_list(read_file(part), format);
     fs::remove(part, ec);
     if (format != kFormat) {
-        list.games.clear();
+        list = {};
         list.error = format > kFormat ? "This list needs a newer system. Open System update in the settings."
                                       : "The website sent a list with an error. Try again later.";
         return list;
     }
-    for (auto& game : list.games) {
-        const std::string name = cover_name(game.cover);
-        if (!name.empty() && web_address(game.cover)) game.cover_path = (covers_dir(paths) / name).string();
-    }
+    const auto place = [&](const std::string& url) {
+        const std::string name = cover_name(url);
+        return name.empty() || !web_address(url) ? "" : (covers_dir(paths) / name).string();
+    };
+    for (auto& game : list.games) game.cover_path = place(game.cover);
+    for (auto& shader : list.shaders) shader.cover_path = place(shader.cover);
     mark_community_games(paths, list.games);
+    mark_community_looks(paths, list);
     return list;
 }
 
-void fetch_community_covers(const Paths& paths, const std::vector<CommunityGame>& games, std::stop_token stop) {
+void fetch_community_covers(const Paths& paths, const CommunityList& list, std::stop_token stop) {
+    std::vector<std::pair<std::string, std::string>> covers; // the address and the file
+    for (const auto& game : list.games) covers.emplace_back(game.cover, game.cover_path);
+    for (const auto& shader : list.shaders) covers.emplace_back(shader.cover, shader.cover_path);
+
     std::error_code ec;
     std::vector<fs::path> old;
     for (const auto& entry : fs::directory_iterator(covers_dir(paths), ec)) {
-        const bool used = std::any_of(games.begin(), games.end(), [&](const auto& g) { return g.cover_path == entry.path(); });
+        const bool used = std::any_of(covers.begin(), covers.end(), [&](const auto& c) { return c.second == entry.path(); });
         if (!used) old.push_back(entry.path());
     }
     for (const auto& path : old) fs::remove(path, ec);
 
-    std::vector<const CommunityGame*> missing;
-    for (const auto& game : games) {
-        if (!game.cover_path.empty() && !fs::exists(game.cover_path, ec)) missing.push_back(&game);
-    }
-    for (size_t at = 0; at < missing.size() && !stop.stop_requested(); at += kCoverBatch) {
-        const size_t end = std::min(missing.size(), at + kCoverBatch);
+    std::erase_if(covers, [&](const auto& c) { return c.second.empty() || fs::exists(c.second, ec); });
+    for (size_t at = 0; at < covers.size() && !stop.stop_requested(); at += kCoverBatch) {
+        const size_t end = std::min(covers.size(), at + kCoverBatch);
         std::string config; // curl reads the pairs of file and address from its input
         for (size_t i = at; i < end; ++i) {
-            config += "output = \"" + missing[i]->cover_path + ".part\"\nurl = \"" + missing[i]->cover + "\"\n";
+            config += "output = \"" + covers[i].second + ".part\"\nurl = \"" + covers[i].first + "\"\n";
         }
         const std::string pairs = (fs::path(paths.community_dir) / "covers.part").string();
         if (!(std::ofstream(pairs, std::ios::trunc) << config).flush()) return;
         run_curl(paths, {"--parallel", "--max-filesize", kSmallFile, "--config", pairs}, stop);
         fs::remove(pairs, ec);
-        for (size_t i = at; i < end; ++i) fs::rename(missing[i]->cover_path + ".part", missing[i]->cover_path, ec);
+        for (size_t i = at; i < end; ++i) fs::rename(covers[i].second + ".part", covers[i].second, ec);
     }
+}
+
+void mark_community_looks(const Paths& paths, CommunityList& list) {
+    for (auto* looks : {&list.schemes, &list.shaders}) {
+        for (auto& look : *looks) {
+            const std::string text = read_file(look_path(paths, look));
+            look.state = !from_website(look, text) ? CommunityGame::State::New
+                       : text == look.text         ? CommunityGame::State::Installed
+                                                   : CommunityGame::State::Update;
+        }
+    }
+}
+
+std::string install_community_look(const Paths& paths, const CommunityLook& look) {
+    const fs::path path = look_path(paths, look), part = path.string() + ".part";
+    std::error_code ec;
+    if (fs::exists(fs::symlink_status(path, ec)) && !from_website(look, read_file(path))) {
+        return "You have another file with the name " + path.filename().string() + ". Delete or rename that file first.";
+    }
+    fs::create_directories(path.parent_path(), ec);
+    const bool written = static_cast<bool>((std::ofstream(part, std::ios::trunc) << look.text).flush());
+    if (written) fs::rename(part, path, ec);
+    if (written && !ec) return {};
+    fs::remove(part, ec);
+    return "The launcher could not save the file.";
+}
+
+std::string remove_community_look(const Paths& paths, const CommunityLook& look) {
+    const fs::path path = look_path(paths, look);
+    std::error_code ec;
+    if (!from_website(look, read_file(path))) return "This file is not from the website.";
+    fs::remove(path, ec);
+    return ec ? "The launcher could not delete the file." : "";
 }
 
 std::int64_t community_download_size(const Paths& paths) {

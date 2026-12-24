@@ -1,0 +1,11 @@
+name: Ume
+desc: The colours of plum blossoms in the last hour of the evening.
+author: RomakaseOS
+colours:
+  bg: "#211624"
+  fg: "#d8c0d0"
+  bright_fg: "#fbe6ee"
+  dark_fg: "#8c6f88"
+  muted: "#5a4159"
+  accent: "#f2879f"
+  selection: "#3a2740"

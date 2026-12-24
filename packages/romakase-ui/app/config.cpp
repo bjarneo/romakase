@@ -10,7 +10,7 @@ namespace fs = std::filesystem;
 
 namespace rk {
 
-const std::vector<Scheme>& all_schemes() {
+static const std::vector<Scheme>& builtin_schemes() {
     static const std::vector<Scheme> kSchemes = {
         {
             "tokyo-night", "Tokyo Night",
@@ -88,12 +88,92 @@ const std::vector<Scheme>& all_schemes() {
     return kSchemes;
 }
 
+static std::vector<Scheme>& scheme_list() {
+    static std::vector<Scheme> list = builtin_schemes();
+    return list;
+}
+
+const std::vector<Scheme>& all_schemes() { return scheme_list(); }
+
 int find_scheme_index(const std::string& id) {
     const auto& schemes = all_schemes();
-    for (int i = 0; i < static_cast<int>(schemes.size()); ++i) {
-        if (schemes[i].id == id) return i;
+    const auto it = std::find_if(schemes.begin(), schemes.end(), [&](const Scheme& s) { return s.id == id; });
+    return it == schemes.end() ? 0 : static_cast<int>(it - schemes.begin());
+}
+
+bool is_builtin_scheme(const std::string& id) {
+    const auto& schemes = builtin_schemes();
+    return std::any_of(schemes.begin(), schemes.end(), [&](const Scheme& s) { return s.id == id; });
+}
+
+// --- Colour schemes and shaders from files ---
+
+bool valid_look_id(const std::string& id) {
+    return !id.empty() && id.size() <= 40 && id[0] != '-' &&
+           id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") == std::string::npos;
+}
+
+static std::vector<std::string> look_ids(const std::string& dir, const char* extension) {
+    std::vector<std::string> ids;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(dir, ec)) {
+        const std::string id = entry.path().stem().string();
+        if (entry.path().extension() == extension && valid_look_id(id) && entry.is_regular_file(ec)) ids.push_back(id);
     }
-    return 0;
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
+static std::string trim(const std::string& s);
+
+std::optional<Scheme> parse_scheme(const std::string& id, const std::string& text) {
+    Scheme scheme;
+    scheme.id = scheme.label = id;
+    const struct { const char* key; Color& color; } colors[] = {
+        {"bg", scheme.bg}, {"fg", scheme.fg}, {"bright_fg", scheme.bright_fg}, {"dark_fg", scheme.dark_fg},
+        {"muted", scheme.muted}, {"accent", scheme.accent}, {"selection", scheme.selection}};
+    size_t found = 0;
+    std::istringstream in(text);
+    for (std::string line; std::getline(in, line);) {
+        line = trim(line);
+        const size_t eq = line.find('=');
+        if (line.empty() || line[0] == '#' || eq == std::string::npos) continue;
+        const std::string key = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
+        if (key == "label" && !value.empty()) scheme.label = value;
+        for (const auto& c : colors) {
+            if (key != c.key) continue;
+            if (value.size() != 7 || value[0] != '#' || value.find_first_not_of("0123456789abcdefABCDEF", 1) != std::string::npos) return {};
+            c.color = Color::from_hex(static_cast<uint32_t>(std::stoul(value.substr(1), nullptr, 16)));
+            ++found;
+        }
+    }
+    if (found != std::size(colors)) return {};
+    return scheme;
+}
+
+void load_user_schemes(const std::string& dir) {
+    auto& schemes = scheme_list();
+    schemes = builtin_schemes();
+    for (const auto& id : look_ids(dir, ".conf")) {
+        std::ifstream in(fs::path(dir) / (id + ".conf"));
+        std::ostringstream text;
+        text << in.rdbuf();
+        if (is_builtin_scheme(id)) continue;
+        if (auto scheme = parse_scheme(id, text.str())) schemes.push_back(std::move(*scheme));
+    }
+}
+
+bool is_builtin_shader(const std::string& name) { return name == "sharp" || name == "crt" || name == "lcd" || name == "none"; }
+
+std::vector<std::string> user_shaders(const std::string& dir) {
+    auto ids = look_ids(dir, ".glsl");
+    std::erase_if(ids, is_builtin_shader);
+    return ids;
+}
+
+std::string shader_source(const std::string& dir, const std::string& name) {
+    if (name.empty() || name[0] == '/' || is_builtin_shader(name)) return name;
+    return (fs::path(dir) / (name + ".glsl")).string();
 }
 
 const std::vector<SystemDef>& all_systems() {

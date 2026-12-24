@@ -19,11 +19,12 @@ struct PlayerConfig {
     std::string states_dir;
     std::string screenshots_dir;
     std::string core_options_dir;
+    std::string shaders_dir;
     std::string conf_path;
     std::string fonts_dir;
 
     std::string scheme_id = "tokyo-night";
-    std::string shader = "sharp";        // sharp | crt | lcd | /abs/path.glsl
+    std::string shader = "sharp";        // sharp | crt | lcd | <id> of a file in shaders_dir | /abs/path.glsl
     std::string scaling = "integer";     // integer | fit | stretch
     std::string aspect = "core";         // core | 4:3 | 16:9 | 8:7 | square | full
     bool smooth = false;

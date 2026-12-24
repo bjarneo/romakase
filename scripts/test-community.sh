@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Test the community games of the launcher: the list, the covers, an install, a
-# new version and a removal. The script compiles only this part of the launcher.
+# Test the community page of the launcher: the list, the covers, an install, a
+# new version and a removal, for the games, the colour schemes and the shaders.
+# The script compiles only this part of the launcher.
 # A small web server in Node takes the place of the website and of GitHub.
 #
 # Needs a C++20 compiler, the OpenSSL headers, curl and Node.
@@ -28,6 +29,19 @@ int main(int, char** argv) {
     paths.media_dir = user + "/media";
     paths.community_dir = user + "/system/community";
     paths.community_url = url;
+    paths.schemes_dir = user + "/system/schemes";
+    paths.shaders_dir = user + "/system/shaders";
+    if (command == "files") { // what the settings and the player see
+        rk::load_user_schemes(paths.schemes_dir);
+        const auto& schemes = rk::all_schemes();
+        for (size_t i = 12; i < schemes.size(); ++i) {
+            const auto& c = schemes[i].accent;
+            std::printf("%s|%s|%.0f %.0f %.0f\n", schemes[i].id.c_str(), schemes[i].label.c_str(), c.r * 255, c.g * 255, c.b * 255);
+        }
+        std::printf("first %s\n", schemes[static_cast<size_t>(rk::find_scheme_index("gone"))].id.c_str());
+        for (const auto& name : rk::user_shaders(paths.shaders_dir)) std::puts(rk::shader_source(paths.shaders_dir, name).c_str());
+        return 0;
+    }
     if (command == "library") {
         for (const auto& system : rk::scan_library(paths, {}))
             for (const auto& g : system.games)
@@ -43,7 +57,14 @@ int main(int, char** argv) {
     if (command == "list") {
         for (const auto& g : list.games) std::printf("%s|%s|%d\n", g.id.c_str(), g.name.c_str(), static_cast<int>(g.state));
     }
-    if (command == "covers") rk::fetch_community_covers(paths, list.games, {});
+    if (command == "covers") rk::fetch_community_covers(paths, list, {});
+    for (const auto* looks : {&list.schemes, &list.shaders}) {
+        for (const auto& look : *looks) {
+            if (command == "looks") std::printf("%s|%s|%d\n", look.id.c_str(), look.name.c_str(), static_cast<int>(look.state));
+            if (command == "install" && look.id == id) std::puts(rk::install_community_look(paths, look).c_str());
+            if (command == "remove-look" && look.id == id) std::puts(rk::remove_community_look(paths, look).c_str());
+        }
+    }
     for (const auto& g : list.games) {
         if (g.id != id) continue;
         if (command == "install") std::puts(rk::install_community_game(paths, g, {}).c_str());
@@ -67,6 +88,7 @@ import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
+import {join} from 'node:path';
 import {promisify} from 'node:util';
 
 const {DIR} = process.env;
@@ -185,6 +207,58 @@ for (const text of ['', '<html>', '{"format": 1, "games": [{]}', '{"x": [}', '{"
   check(`a broken list ends: ${text}`, !(await run('list')).includes('|'));
 }
 check('no network', (out = await run('list', '-', 'http://127.0.0.1:1/index.json')).includes('Check the network'), out);
+
+// Colour schemes and shaders
+const colours = {bg: '#101010', fg: '#c0c0c0', bright_fg: '#ffffff', dark_fg: '#808080', muted: '#404040', accent: '#ff8000', selection: '#202020'};
+const scheme = (id, more = {}) => ({id, name: `Scheme ${id}`, desc: 'Text', author: 'someone', ...colours, ...more});
+const shader = (id, more = {}) => ({id, name: `Shader ${id}`, desc: 'Text', author: 'someone', cover: `${base}/${id}.webp`,
+  code: 'out vec4 c;\nvoid main() { c = vec4(1.0); } // 🍣\n', ...more});
+const schemeFile = id => `${user}/system/schemes/${id}.conf`, shaderFile = id => `${user}/system/shaders/${id}.glsl`;
+const looks = {
+  schemes: [scheme('sea'), scheme('own'), scheme('../evil'), scheme('nord'), scheme('red', {accent: 'red'}),
+    scheme('line', {accent: '#ff8000\nbg=#000000'}), {id: 'empty'}],
+  shaders: [shader('glow'), shader('own'), shader('../evil'), shader('crt'), shader('version', {code: '#version 100\nvoid main() {}'}),
+    shader('empty', {code: ''})],
+};
+publish([game('two', 'x')], looks);
+files['/glow.webp'] = 'preview of glow';
+check('the good colour schemes and shaders', (out = await run('looks')) ===
+  'sea|Scheme sea|0\nown|Scheme own|0\nglow|Shader glow|0\nown|Shader own|0', out);
+check('the games are still in the list', (await run('list')) === 'two|Name of two|0');
+await run('covers');
+check('the preview of a shader loads', readdirSync(covers).sort().join() === 'glow.webp,two.webp', readdirSync(covers));
+
+for (const file of [schemeFile('own'), shaderFile('own')]) {
+  mkdirSync(join(file, '..'), {recursive: true});
+  writeFileSync(file, 'a file of the player');
+}
+out = await run('install', 'own');
+check('own files stay', out.includes('another file with the name own.conf') && out.includes('own.glsl') &&
+  readFileSync(schemeFile('own'), 'utf8') === 'a file of the player' && readFileSync(shaderFile('own'), 'utf8') === 'a file of the player', out);
+out = await run('remove-look', 'own');
+check('own files cannot go', out.includes('not from the website') && existsSync(schemeFile('own')) && existsSync(shaderFile('own')), out);
+
+check('install both', (await run('install', 'sea')) === '' && (await run('install', 'glow')) === '');
+check('the list shows them as installed', (out = await run('looks')) ===
+  'sea|Scheme sea|1\nown|Scheme own|0\nglow|Shader glow|1\nown|Shader own|0', out);
+check('the shader has its code and its author', readFileSync(shaderFile('glow'), 'utf8') ===
+  '// romakase-community\n// Shader glow by someone\n' + looks.shaders[0].code, readFileSync(shaderFile('glow'), 'utf8'));
+writeFileSync(schemeFile('broken'), 'bg=#101010\n');
+writeFileSync(schemeFile('nord'), readFileSync(schemeFile('sea')));
+writeFileSync(shaderFile('Bad Name'), 'x');
+check('the launcher and the player see the files', (out = await run('files')) ===
+  `sea|Scheme sea|255 128 0\nfirst tokyo-night\n${shaderFile('glow')}\n${shaderFile('own')}`, out);
+
+publish([], {schemes: [scheme('sea', {accent: '#0080ff'})], shaders: [shader('glow')]});
+check('other colours are a new version', (out = await run('looks')) === 'sea|Scheme sea|2\nglow|Shader glow|1', out);
+await run('install', 'sea');
+check('install the new colours', (await run('files')).startsWith('sea|Scheme sea|0 128 255'));
+check('remove both', (await run('remove-look', 'sea')) === '' && (await run('remove-look', 'glow')) === '' &&
+  !existsSync(schemeFile('sea')) && !existsSync(shaderFile('glow')));
+for (const text of ['{"format": 1, "schemes": [{]}', '{"format": 1, "shaders": ["x", {"id": "a"', '{"format": 1, "schemes": {"id": "a"}}']) {
+  files['/index.json'] = text;
+  check(`a broken list of looks ends: ${text}`, !(await run('looks')).includes('|'));
+}
 
 server.closeAllConnections();
 server.close();

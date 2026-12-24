@@ -450,6 +450,8 @@ bool resolve_player_config(const std::string& system_id,
     out.states_dir = own + "/states/" + system_id;
     out.screenshots_dir = userdata + "/screenshots";
     out.core_options_dir = userdata + "/system/core-options";
+    out.shaders_dir = userdata + "/system/shaders";
+    load_user_schemes(userdata + "/system/schemes");
     out.conf_path = user_conf_path;
     out.fonts_dir = env_or("ROMAKASE_FONTS", "/usr/share/fonts/TTF");
 
@@ -466,9 +468,11 @@ bool resolve_player_config(const std::string& system_id,
 
     out.shader = get_flat("shader", "sharp");
     if (out.shader == "none" || out.shader.empty()) out.shader = "sharp";
-    if (out.shader != "sharp" && out.shader != "crt" && out.shader != "lcd" && out.shader[0] != '/') {
-        err = "unknown shader '" + out.shader + "' (sharp, crt, lcd, or /path/to/shader.glsl)";
-        return false;
+    // A person can remove a shader that a setting still names. The game starts without it.
+    if (!is_builtin_shader(out.shader) && out.shader[0] != '/' &&
+        (!valid_look_id(out.shader) || !fs::exists(shader_source(out.shaders_dir, out.shader), ec))) {
+        std::fprintf(stderr, "romakase-configgen: no shader '%s', using sharp\n", out.shader.c_str());
+        out.shader = "sharp";
     }
 
     out.scaling = get_flat("scaling", "integer");
