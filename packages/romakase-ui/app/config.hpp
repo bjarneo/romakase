@@ -17,6 +17,7 @@ struct Paths {
     std::string esde_gamelists_dir = "/userdata/system/es-de/gamelists";
     std::string conf_path = "/userdata/system/romakase.conf";
     std::string state_path = "/userdata/system/state.json";
+    std::string profiles_dir = "/userdata/profiles";              // the saves of all profiles except the first
     std::string scenes_dir = "/usr/share/romakase/scenes";
     std::string bgm_path = "/usr/share/romakase/audio/bgm.opus";
     std::string fonts_dir = "/usr/share/fonts/TTF";
@@ -56,6 +57,21 @@ private:
     std::unordered_map<std::string, std::string> values_;
 };
 
+// One person who plays, with own saves, play history and colours. The first profile uses the folders and the
+// settings of a system without profiles.
+struct Profile {
+    std::string id; // "main", "p2", "p3" and so on
+    std::string name;
+};
+
+inline constexpr const char* kMainProfile = "main";
+inline constexpr size_t kMaxProfiles = 8;
+
+// An id is a part of a path, so all other text is wrong.
+bool valid_profile(const std::string& id);
+std::vector<Profile> load_profiles(const RomakaseConf& conf);
+std::string active_profile(const RomakaseConf& conf);
+
 struct GameState {
     std::int64_t last_played = 0;
     int play_count = 0;
@@ -73,6 +89,7 @@ public:
     std::string kids_day;                   // the day of kids_seconds, as 2026-12-24
     std::int64_t kids_seconds = 0;          // play time in kids mode on that day
     std::int64_t kids_extra = 0;            // seconds that the PIN added on that day
+    bool gamelist_history = true;           // gamelist.xml has the history and the favorites of the first profile
 
     static std::string game_key(const std::string& system_id, const std::string& filename);
     GameState get_game(const std::string& system_id, const std::string& filename) const;

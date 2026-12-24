@@ -124,6 +124,7 @@ int main(int argc, char** argv) {
         else if (a == "--fonts") paths.fonts_dir = next("--fonts");
         else if (a == "--conf") paths.conf_path = next("--conf");
         else if (a == "--state") paths.state_path = next("--state");
+        else if (a == "--profiles") paths.profiles_dir = next("--profiles");
         else if (a == "--configgen") paths.configgen_bin = next("--configgen");
         else if (a == "--community") paths.community_url = next("--community");
         else if (a == "--community-dir") paths.community_dir = next("--community-dir");
@@ -353,7 +354,8 @@ int main(int argc, char** argv) {
                 input.close_controllers();
                 audio.fade_out();
                 const std::optional<int> left = ui.kids_seconds_left();
-                const pid_t game = rk::start_game(paths.configgen_bin, launch_req.system_id, launch_req.rom_path, left);
+                const pid_t game = rk::start_game(paths.configgen_bin, launch_req.system_id, launch_req.rom_path,
+                                                  ui.profile(), left);
                 ui.begin_loading(launch_req);
 
                 // Draw the loading screen until the window of the game opens and takes the focus away.

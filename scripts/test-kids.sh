@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Test kids mode and the introduction. The script compiles the launcher without
-# its window and presses the buttons of a gamepad.
+# Test kids mode, the introduction and the profiles. The script compiles the
+# launcher without its window and presses the buttons of a gamepad.
 #
 # Needs a C++20 compiler, pkg-config and the headers of SDL2, FreeType, libwebp,
 # libpng, libjpeg, libsndfile and OpenSSL.
@@ -16,6 +16,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 cat >"$TMP/test.cpp" <<'CPP'
+#include "configgen.hpp"
 #include "launcher.hpp"
 #include "play_time.hpp"
 #include "ui.hpp"
@@ -31,6 +32,9 @@ cat >"$TMP/test.cpp" <<'CPP'
 
 namespace fs = std::filesystem;
 using rk::Action;
+
+// The test reads the settings of a game and starts no emulator.
+int rk::run_player_with_config(const PlayerConfig&) { return 0; }
 
 static int failures = 0;
 static void check(const char* name, bool ok) {
@@ -54,6 +58,7 @@ struct Launcher {
     rk::TextureCache textures{1 << 20};
     rk::AudioPlayer audio;
     rk::RomakaseUi ui;
+    rk::LaunchRequest last;
     double now = 1.0;
 
     explicit Launcher(const rk::Paths& paths) : ui(paths, renderer, fonts, textures, audio) {
@@ -77,11 +82,14 @@ struct Launcher {
             else if (key == "right") act = Action::Right;
             else if (key == "r1") act = Action::PageNext;
             else if (key == "start") act = Action::Menu;
+            else if (key == "select") act = Action::Filter;
+            else if (key == "enter") key = "\n";
             rk::LaunchRequest req;
             now += 0.05;
             if (act == Action::None) ui.update(now, 0.05, {}, true, 1, &req, key);
             else ui.update(now, 0.05, {act}, true, 1, &req);
             if (!req.rom_path.empty()) started += req.system_id + "/" + req.rom_filename + " ";
+            if (!req.rom_path.empty()) last = req;
         }
         return started;
     }
@@ -117,6 +125,7 @@ int main(int, char** argv) {
     paths.esde_gamelists_dir = data / "gamelists";
     paths.conf_path = data / "romakase.conf";
     paths.state_path = data / "state.json";
+    paths.profiles_dir = data / "profiles";
     paths.webdrop_code_path = data / "code";
     paths.password_flag = data / "has-password";
     paths.release_file = data / "release";
@@ -262,6 +271,86 @@ int main(int, char** argv) {
         check("the limit applies only in kids mode", !l.ui.kids_seconds_left() && l.press("a a") == "romakase/calm.love ");
     }
 
+    // The profiles. Continue Playing of the first profile has Wild, and gamelist.xml has a favorite.
+    const fs::path second = data / "profiles/p2";
+    const std::string first_state = R"({"last_system": "", "games": {"romakase/wild.love": {"last_played": 1700000000, "play_count": 3, "favorite": false}}})";
+    write(paths.conf_path, "ui.welcome=done\nui.scheme=nord\n");
+    write(paths.state_path, first_state);
+    {
+        Launcher l(paths);
+        check("the first profile is active", l.ui.profile() == "main" && l.press("a a") == "romakase/wild.love ");
+        l.press("b select down a Bo enter");
+        const std::string conf = read(paths.conf_path);
+        check("a new profile", has(conf, "profile.list=p2\n") && has(conf, "profile.active=p2\n") && has(conf, "profile.p2.name=Bo\n"));
+        check("a new profile has no history", l.ui.profile() == "p2" && l.press("a a") == "romakase/calm.love ");
+        l.press("y");
+        check("the favorites of gamelist.xml belong to the first profile", has(read(second / "state.json"), R"("favorite": true)"));
+        l.ui.on_game_returned(l.last, false);
+        check("the history goes to the profile", has(read(second / "state.json"), R"("play_count": 1)"));
+        check("the history of the first profile stays", read(paths.state_path) == first_state);
+        l.press("start right");
+        check("each profile has its own colours", has(read(paths.conf_path), "ui.scheme=nord\n") && has(read(paths.conf_path), "profile.p2.ui.scheme=everforest\n"));
+    }
+    {
+        Launcher l(paths);
+        check("the profile stays after a restart", l.ui.profile() == "p2" && l.ui.active_scheme().id == "everforest");
+        l.press("select y x x Kim enter");
+        check("a new name", has(read(paths.conf_path), "profile.p2.name=Kim\n"));
+        l.press("y z x x x x enter");
+        check("a name is never empty", has(read(paths.conf_path), "profile.p2.name=Kim\n"));
+        l.press("y x x x abcdefghijklmnop enter b b");
+        check("a name has 12 characters", has(read(paths.conf_path), "profile.p2.name=abcdefghijkl\n"));
+        l.press("select x a");
+        check("the active profile stays", l.ui.profile() == "p2" && fs::exists(second));
+        l.press("select up a");
+        check("back to the first profile", l.ui.profile() == "main" && l.ui.active_scheme().id == "nord" && l.press("a a") == "romakase/wild.love ");
+    }
+    {
+        setenv("ROMAKASE_CONF", paths.conf_path.c_str(), 1);
+        setenv("ROMAKASE_USERDATA", "/u", 1);
+        rk::PlayerConfig cfg;
+        std::string err;
+        write(data / "roms/snes/one.sfc", "x");
+        const auto saves = [&](const char* profile) {
+            if (profile) setenv("ROMAKASE_PROFILE", profile, 1);
+            else unsetenv("ROMAKASE_PROFILE");
+            return rk::resolve_player_config("snes", data / "roms/snes/one.sfc", cfg, err) ? cfg.saves_dir + " " + cfg.states_dir + " " + cfg.scheme_id : err;
+        };
+        check("the first profile keeps its folders", saves("main") == "/u/saves/snes /u/states/snes nord");
+        check("the second profile has own folders", saves("p2") == "/u/profiles/p2/saves/snes /u/profiles/p2/states/snes everforest");
+        check("a wrong profile is not a path", saves("../../etc") == "/u/saves/snes /u/states/snes nord");
+        check("a game without the launcher uses the active profile", saves(nullptr) == "/u/saves/snes /u/states/snes nord");
+        fs::remove_all(data / "roms/snes");
+    }
+    write(paths.conf_path, read(paths.conf_path) + "kids.pin=" + pin + "\nprofile.p2.kids.enabled=1\n");
+    {
+        Launcher l(paths);
+        check("kids mode of another profile changes nothing here", l.press("a a") == "romakase/wild.love ");
+        l.press("b select down a");
+        check("the second profile has kids mode", l.ui.profile() == "p2" && l.press("a a r1 a") == "romakase/calm.love romakase/calm.love ");
+        l.press("b select up a b start up up up up a up a b b");
+        check("a child cannot leave the profile", l.ui.profile() == "p2");
+        l.press("select 1234 up a");
+        check("the PIN opens the other profiles", l.ui.profile() == "main" && l.press("a a") == "romakase/wild.love ");
+        l.press("b select x a");
+        check("the first profile stays", read(paths.state_path) == first_state);
+        l.press("select down x b b b");
+        check("no deletion without a yes", fs::exists(second / "state.json"));
+        l.press("select down x a b b");
+        check("the profile and its saves are away", !fs::exists(second) && !has(read(paths.conf_path), "profile."));
+        fs::create_directories(second);
+        l.press("select down a Z x enter");
+        check("the folder of a deleted profile stays free", l.ui.profile() == "p3" && has(read(paths.conf_path), "profile.list=p3\n"));
+        check("a profile without a name", !has(read(paths.conf_path), "p3.name"));
+    }
+    write(paths.conf_path, "ui.welcome=done\nprofile.list=../../x, p2,p2,main\nprofile.active=../../x\n");
+    {
+        Launcher l(paths);
+        check("a wrong line in romakase.conf is not a path", l.ui.profile() == "main");
+        l.press("select down a");
+        check("the list has only the real profile", l.ui.profile() == "p2");
+    }
+
     int counted = 0, calls = 0;
     const std::string saved = (data / "saved").string();
     double ran = play(("trap 'echo yes >" + saved + "; exit 0' TERM; while :; do sleep 0.05; done").c_str(), 1.2, 5, counted, calls);
@@ -282,7 +371,7 @@ CPP
 
 read -ra flags < <(pkg-config --cflags --libs sdl2 freetype2 libwebp libpng libjpeg sndfile libcrypto)
 jobs=()
-for src in "$TMP/test.cpp" "$APP"/{audio,community,config,font,gl_api,gl_renderer,image,launcher,library,net_bt,process,qr,system_update,ui,ui_community,volume_osd,webdrop_auth}.cpp; do
+for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,process,qr,system_update,ui,ui_community,ui_profiles,volume_osd,webdrop_auth}.cpp; do
   "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -I"$APP" "${flags[@]}" -c -o "$TMP/$(basename "$src" .cpp).o" "$src" &
   jobs+=($!)
 done
@@ -293,4 +382,4 @@ for job in "${jobs[@]}"; do wait "$job"; done
 mkdir "$TMP/bin"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/wpctl"
 chmod +x "$TMP/bin/wpctl"
-PATH="$TMP/bin:$PATH" "$TMP/test" "$TMP/data"
+PATH="$TMP/bin:$PATH" ROMAKASE_DEFAULTS="$ROOT/config/defaults.yml" "$TMP/test" "$TMP/data"

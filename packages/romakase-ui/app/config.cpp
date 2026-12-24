@@ -1,6 +1,7 @@
 #include "config.hpp"
 #include "json.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -257,6 +258,36 @@ void RomakaseConf::remove(const std::string& scope, const std::string& game, con
         kept.push_back(line);
     }
     lines_ = std::move(kept);
+}
+
+// --- Profiles ---
+
+bool valid_profile(const std::string& id) {
+    if (id == kMainProfile) return true;
+    return id.size() >= 2 && id.size() <= 4 && id[0] == 'p' &&
+           std::all_of(id.begin() + 1, id.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+std::vector<Profile> load_profiles(const RomakaseConf& conf) {
+    std::vector<Profile> profiles;
+    std::istringstream list(std::string(kMainProfile) + "," + conf.get("profile", "", "list"));
+    for (std::string id; std::getline(list, id, ',') && profiles.size() < kMaxProfiles;) {
+        id = trim(id);
+        if (!valid_profile(id) || std::any_of(profiles.begin(), profiles.end(), [&](const Profile& p) { return p.id == id; }))
+            continue;
+        std::string name = conf.get("profile", "", id + ".name");
+        if (name.empty()) name = "Player " + (id == kMainProfile ? "1" : id.substr(1));
+        profiles.push_back({id, name});
+    }
+    return profiles;
+}
+
+std::string active_profile(const RomakaseConf& conf) {
+    const std::string active = conf.get("profile", "", "active");
+    for (const auto& profile : load_profiles(conf)) {
+        if (profile.id == active) return active;
+    }
+    return kMainProfile;
 }
 
 // --- UserState ---

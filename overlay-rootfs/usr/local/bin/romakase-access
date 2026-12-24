@@ -63,7 +63,7 @@ apply() {
     sync "$STORE"
     # Kids mode ends too. The launcher account owns this file, so root does not write to it.
     setpriv --reuid="$ACCOUNT" --regid="$ACCOUNT" --clear-groups --no-new-privs \
-      sed -i '/^[[:space:]]*kids\./d' "$SYSTEM/romakase.conf" || true
+      sed -Ei '/^[[:space:]]*(profile\.[^.]*\.)?kids\./d' "$SYSTEM/romakase.conf" || true
     if mount -o remount,rw "$BOOT"; then
       rm -f "$BOOT"/reset-password "$BOOT"/reset-password.txt
       mount -o remount,ro "$BOOT"

@@ -77,6 +77,21 @@ int as_int(const std::string& v, int fallback) {
     }
 }
 
+// The launcher names the profile. Without it, the profile of romakase.conf plays.
+std::string running_profile() {
+    const std::string profile = env_or("ROMAKASE_PROFILE", "");
+    if (!profile.empty() && valid_profile(profile)) return profile;
+    RomakaseConf conf;
+    conf.load(env_or("ROMAKASE_CONF", "/userdata/system/romakase.conf"));
+    return active_profile(conf);
+}
+
+// The folder with the saves and the states of the profile.
+std::string profile_folder(const std::string& userdata) {
+    const std::string profile = running_profile();
+    return profile == kMainProfile ? userdata : userdata + "/profiles/" + profile;
+}
+
 struct Settings {
     std::map<std::string, std::string> flat;         // shader, scaling, aspect, core, vsync, ...
     std::map<std::string, std::string> hotkeys;      // enable, exit, menu, ...
@@ -259,13 +274,13 @@ int launch_love_game(const std::string& system_id, const std::string& rom_path, 
         std::fprintf(stderr, "romakase-configgen: %s\n", err.c_str());
         cfg = PlayerConfig{};
     }
+    const std::string love_save = profile_folder(env_or("ROMAKASE_USERDATA", "/userdata")) + "/saves/" + system_id;
     if (dry_run) {
         std::printf("show_fps = \"%s\"\n", cfg.show_fps ? "true" : "false");
+        std::printf("saves_dir = \"%s\"\n", love_save.c_str());
         std::printf("# love %s\n", rom_abs.c_str());
         return 0;
     }
-    const std::string userdata = env_or("ROMAKASE_USERDATA", "/userdata");
-    std::string love_save = userdata + "/saves/" + system_id;
     fs::create_directories(love_save, ec);
     setenv("XDG_DATA_HOME", love_save.c_str(), 1);
     setenv("SDL_GAMECONTROLLER_USE_BUTTON_LABELS", "1", 0);
@@ -430,8 +445,9 @@ bool resolve_player_config(const std::string& system_id,
 
     out.userdata_dir = userdata;
     out.bios_dir = userdata + "/bios";
-    out.saves_dir = userdata + "/saves/" + system_id;
-    out.states_dir = userdata + "/states/" + system_id;
+    const std::string own = profile_folder(userdata);
+    out.saves_dir = own + "/saves/" + system_id;
+    out.states_dir = own + "/states/" + system_id;
     out.screenshots_dir = userdata + "/screenshots";
     out.core_options_dir = userdata + "/system/core-options";
     out.conf_path = user_conf_path;
@@ -442,6 +458,10 @@ bool resolve_player_config(const std::string& system_id,
         if (sc != uit->second.flat.end() && !sc->second.empty()) {
             out.scheme_id = sc->second;
         }
+    }
+    if (auto pit = user_scopes.find("profile"); pit != user_scopes.end()) {
+        auto sc = pit->second.flat.find(running_profile() + ".ui.scheme");
+        if (sc != pit->second.flat.end() && !sc->second.empty()) out.scheme_id = sc->second;
     }
 
     out.shader = get_flat("shader", "sharp");

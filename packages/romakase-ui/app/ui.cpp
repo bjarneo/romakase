@@ -46,6 +46,7 @@ constexpr const char* kOskUpper[4] = {
 };
 constexpr const char* kOskActionLabels[5] = {"SHIFT", "SPACE", "DEL", nullptr, "CANCEL"};
 constexpr size_t kOskMaxText = 63;
+constexpr size_t kMaxProfileName = 12;
 constexpr size_t kMinPassword = 8; // romakase-access has the same limits
 
 constexpr size_t kPinDigits = 4;
@@ -272,36 +273,43 @@ bool RomakaseUi::system_enabled(const char* key) const {
 }
 
 // The game menu and Web Drop write the same file, so an old copy here would delete their changes.
-void RomakaseUi::save_setting(const std::string& scope, const std::string& game, const std::string& key,
+bool RomakaseUi::save_setting(const std::string& scope, const std::string& game, const std::string& key,
                               const std::string& value) {
     conf_.load(paths_.conf_path);
     if (value.empty()) conf_.remove(scope, game, key);
     else conf_.set(scope, game, key, value);
-    if (conf_.save(paths_.conf_path)) return;
+    return save_conf();
+}
+
+bool RomakaseUi::save_conf() {
+    if (conf_.save(paths_.conf_path)) return true;
     std::lock_guard<std::mutex> lock(async_mutex_);
     pending_toast_ = "Could not save romakase.conf";
+    return false;
 }
 
 void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
     conf_.load(paths_.conf_path);
+    profiles_ = load_profiles(conf_);
+    profile_ = active_profile(conf_);
 
     std::string scheme_id = initial_scheme_override;
+    if (scheme_id.empty()) scheme_id = profile_setting("ui", "scheme");
     if (scheme_id.empty()) scheme_id = conf_.get("ui", "", "scheme");
-    if (!scheme_id.empty()) scheme_idx_ = find_scheme_index(scheme_id);
+    scheme_idx_ = find_scheme_index(scheme_id);
 
     std::string music_val = lowercase_ascii(conf_.get("ui", "", "music"));
     music_enabled_ = !(music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off");
-    kids_mode_ = is_on(conf_.get("kids", "", "enabled"));
-    kids_minutes_ = std::clamp(std::atoi(conf_.get("kids", "", "minutes").c_str()), 0, 24 * 60);
+    kids_mode_ = is_on(profile_setting("kids", "enabled"));
+    kids_minutes_ = std::clamp(std::atoi(profile_setting("kids", "minutes").c_str()), 0, 24 * 60);
 }
 
-void RomakaseUi::init_library(ViewMode initial_view) {
-    state_.load(paths_.state_path);
-    refresh_access();
-    battery_pct_ = read_battery_percent(battery_charging_);
+// Reads the history of the profile and the games, and selects the system of the last time.
+void RomakaseUi::load_state() {
+    state_.gamelist_history = profile_ == kMainProfile;
+    state_.load(state_path());
+    systems_.clear();
     rescan_library();
-    watcher_.reset(paths_.roms_dir);
-
     if (!state_.last_system.empty()) {
         for (int i = 0; i < static_cast<int>(systems_.size()); ++i) {
             if (systems_[i].def.id == state_.last_system) {
@@ -310,10 +318,17 @@ void RomakaseUi::init_library(ViewMode initial_view) {
             }
         }
     }
+    rebuild_game_filter();
+}
+
+void RomakaseUi::init_library(ViewMode initial_view) {
+    refresh_access();
+    battery_pct_ = read_battery_percent(battery_charging_);
+    load_state();
+    watcher_.reset(paths_.roms_dir);
 
     if (initial_view == ViewMode::Gamelist && !systems_.empty()) {
         view_ = ViewMode::Gamelist;
-        rebuild_game_filter();
     } else {
         view_ = ViewMode::System;
     }
@@ -485,7 +500,7 @@ void RomakaseUi::build_menu_rows() {
     if (kids_mode_) {
         // The other rows change games, networks or the system. They come back after the PIN.
         if (volume_pct_ >= 0) menu_rows_.push_back(MenuRowKind::Volume);
-        menu_rows_.insert(menu_rows_.end(), {MenuRowKind::PadQr, MenuRowKind::Kids, MenuRowKind::Reboot, MenuRowKind::Poweroff});
+        menu_rows_.insert(menu_rows_.end(), {MenuRowKind::PadQr, MenuRowKind::Profiles, MenuRowKind::Kids, MenuRowKind::Reboot, MenuRowKind::Poweroff});
         return;
     }
     // The list of recent games has no system of its own. The scope then follows the selected game.
@@ -511,6 +526,7 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.push_back(MenuRowKind::WebDropQr);
     menu_rows_.push_back(MenuRowKind::PadQr);
     menu_rows_.push_back(MenuRowKind::Access);
+    menu_rows_.push_back(MenuRowKind::Profiles);
     menu_rows_.push_back(MenuRowKind::Kids);
     menu_rows_.push_back(MenuRowKind::Update);
     menu_rows_.push_back(MenuRowKind::Rescan);
@@ -568,7 +584,7 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
 
     if (kind == MenuRowKind::Scheme) {
         scheme_idx_ = wrap_index(scheme_idx_ + dir, static_cast<int>(all_schemes().size()));
-        save_setting("ui", "", "scheme", scheme().id);
+        save_profile_setting("ui", "scheme", scheme().id);
         return;
     }
     if (kind == MenuRowKind::Music) {
@@ -631,6 +647,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::WebDropQr: return "Upload games";
         case MenuRowKind::PadQr:     return "Phone gamepad";
         case MenuRowKind::Access:    return "Remote access";
+        case MenuRowKind::Profiles:  return "Profile";
         case MenuRowKind::Kids:      return "Kids mode";
         case MenuRowKind::Update:    return "System update";
         case MenuRowKind::Rescan:    return "Rescan games";
@@ -678,6 +695,7 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::WebDropQr:
         case MenuRowKind::PadQr:     return "QR code >";
         case MenuRowKind::Access:    return has_password_ ? "Password, SSH >" : "Set a password >";
+        case MenuRowKind::Profiles:  return profile_name() + " >";
         case MenuRowKind::Kids:      return kids_mode_ ? "on >" : "off >";
         case MenuRowKind::Update:
             if (system_update_.state == SystemUpdate::State::Installing) return std::to_string(system_update_.percent) + "% >";
@@ -875,8 +893,14 @@ void RomakaseUi::open_osk(OskPurpose purpose) {
     menu_page_ = MenuPage::Osk;
 }
 
+size_t RomakaseUi::osk_limit() const {
+    return osk_purpose_ == OskPurpose::ProfileName ? kMaxProfileName : kOskMaxText;
+}
+
 void RomakaseUi::close_osk() {
-    menu_page_ = osk_purpose_ == OskPurpose::Wifi ? MenuPage::Wifi : MenuPage::Access;
+    menu_page_ = osk_purpose_ == OskPurpose::Wifi          ? MenuPage::Wifi
+               : osk_purpose_ == OskPurpose::ProfileName ? MenuPage::Profiles
+                                                         : MenuPage::Access;
     osk_text_.clear();
     current_password_.clear();
 }
@@ -889,6 +913,12 @@ void RomakaseUi::submit_osk(double now_sec) {
         return;
     }
     audio_.play_sfx(SfxKind::Accept);
+    if (osk_purpose_ == OskPurpose::ProfileName) {
+        const std::string name = osk_text_;
+        close_osk();
+        save_profile_name(name, now_sec);
+        return;
+    }
     if (osk_purpose_ == OskPurpose::CurrentPassword) {
         current_password_ = osk_text_;
         open_osk(OskPurpose::NewPassword);
@@ -993,7 +1023,7 @@ void RomakaseUi::toggle_kids_pick() {
 }
 
 void RomakaseUi::set_kids_mode(bool on, double now_sec) {
-    save_setting("kids", "", "enabled", on ? "1" : "0");
+    save_profile_setting("kids", "enabled", on ? "1" : "0");
     kids_mode_ = on;
     close_menu();
     if (welcome_open_) close_welcome();
@@ -1024,7 +1054,7 @@ std::optional<int> RomakaseUi::kids_seconds_left() const {
 void RomakaseUi::add_kids_seconds(int seconds) {
     start_kids_day();
     state_.kids_seconds += seconds;
-    state_.save(paths_.state_path); // the time also counts when the power goes off
+    state_.save(state_path()); // the time also counts when the power goes off
 }
 
 bool RomakaseUi::play_time_over(double now_sec) {
@@ -1086,13 +1116,13 @@ void RomakaseUi::submit_pin(double now_sec) {
     if (check_password_key(conf_.get("kids", "", "pin"), pin)) {
         pin_misses_ = 0;
         audio_.play_sfx(SfxKind::Accept);
-        if (pin_purpose_ == PinPurpose::Unlock) {
-            menu_page_ = MenuPage::Kids;
+        if (pin_purpose_ == PinPurpose::Unlock || pin_purpose_ == PinPurpose::Profiles) {
+            menu_page_ = pin_purpose_ == PinPurpose::Unlock ? MenuPage::Kids : MenuPage::Profiles;
             return;
         }
         start_kids_day();
         state_.kids_extra += kMoreMinutes * 60;
-        state_.save(paths_.state_path);
+        state_.save(state_path());
         close_menu();
         toast_text_ = count_minutes(kMoreMinutes) + " more";
         toast_until_ = now_sec + 2.5;
@@ -1121,7 +1151,7 @@ void RomakaseUi::handle_kids_action(Action act, double now_sec) {
         constexpr int kChoices = static_cast<int>(std::size(kKidsMinutes));
         const int at = static_cast<int>(std::lower_bound(kKidsMinutes, kKidsMinutes + kChoices, kids_minutes_) - kKidsMinutes);
         kids_minutes_ = kKidsMinutes[wrap_index(at + (act == Action::Left ? -1 : 1), kChoices)];
-        save_setting("kids", "", "minutes", std::to_string(kids_minutes_));
+        save_profile_setting("kids", "minutes", std::to_string(kids_minutes_));
         audio_.play_sfx(SfxKind::Move);
         return;
     }
@@ -1215,7 +1245,7 @@ void RomakaseUi::handle_pin_action(Action act, double now_sec) {
         case Action::Back:
         case Action::Menu:
             pin_.clear();
-            if (pin_purpose_ == PinPurpose::Unlock) {
+            if (pin_purpose_ == PinPurpose::Unlock || pin_purpose_ == PinPurpose::Profiles) {
                 leave_page();
                 return;
             }
@@ -1383,11 +1413,13 @@ void RomakaseUi::handle_osk_action(Action act, double now_sec) {
         case Action::Accept:
             if (osk_row_ < 4) {
                 const char* row_str = osk_shift_ ? kOskUpper[osk_row_] : kOskLower[osk_row_];
-                if (osk_text_.size() < kOskMaxText) osk_text_.push_back(row_str[osk_col_]);
+                if (osk_text_.size() < osk_limit()) osk_text_.push_back(row_str[osk_col_]);
+                // A name starts with 1 capital letter.
+                if (osk_purpose_ == OskPurpose::ProfileName && osk_text_.size() == 1) osk_shift_ = false;
                 audio_.play_sfx(SfxKind::Move);
             } else {
                 if (osk_col_ == 0) { osk_shift_ = !osk_shift_; audio_.play_sfx(SfxKind::Move); }
-                else if (osk_col_ == 1) { if (osk_text_.size() < kOskMaxText) osk_text_.push_back(' '); audio_.play_sfx(SfxKind::Move); }
+                else if (osk_col_ == 1) { if (osk_text_.size() < osk_limit()) osk_text_.push_back(' '); audio_.play_sfx(SfxKind::Move); }
                 else if (osk_col_ == 2) { if (!osk_text_.empty()) osk_text_.pop_back(); audio_.play_sfx(SfxKind::Back); }
                 else if (osk_col_ == 3) { submit_osk(now_sec); }
                 else { close_osk(); audio_.play_sfx(SfxKind::Back); }
@@ -1434,7 +1466,7 @@ bool RomakaseUi::handle_typed(char c, double now_sec, LaunchRequest* out_launch)
     typing_ = true;
     if (c == '\b') {
         handle_osk_action(Action::ActionX, now_sec);
-    } else if (c >= ' ' && c <= '~' && osk_text_.size() < kOskMaxText) {
+    } else if (c >= ' ' && c <= '~' && osk_text_.size() < osk_limit()) {
         osk_text_.push_back(c);
         audio_.play_sfx(SfxKind::Move);
     }
@@ -1462,6 +1494,11 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
 
     if (menu_page_ == MenuPage::Access) {
         handle_access_action(act);
+        return;
+    }
+
+    if (menu_page_ == MenuPage::Profiles) {
+        handle_profiles_action(act, now_sec);
         return;
     }
 
@@ -1559,6 +1596,9 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
                 menu_page_ = MenuPage::Access;
                 access_cursor_ = 0;
                 audio_.play_sfx(SfxKind::Accept);
+            } else if (cur == MenuRowKind::Profiles) {
+                audio_.play_sfx(SfxKind::Accept);
+                open_profiles();
             } else if (cur == MenuRowKind::Kids) {
                 audio_.play_sfx(SfxKind::Accept);
                 open_kids();
@@ -1716,6 +1756,12 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
             continue;
         }
 
+        if (act == Action::Filter && (view_ == ViewMode::System || systems_.empty())) {
+            open_menu();
+            open_profiles();
+            continue;
+        }
+
         if (systems_.empty()) continue;
 
         if (view_ == ViewMode::System) {
@@ -1787,7 +1833,7 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
                                 if (item.system_id == real_sys && item.filename == g.filename) item.favorite = favorite;
                             }
                         }
-                        state_.save(paths_.state_path);
+                        state_.save(state_path());
                         audio_.play_sfx(SfxKind::Favorite);
                         toast_text_ = g.favorite ? "added to favorites" : "removed from favorites";
                         toast_until_ = now_sec + 1.6;
@@ -1867,7 +1913,7 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
 
 void RomakaseUi::flush_state() {
     if (!state_dirty_) return;
-    state_.save(paths_.state_path);
+    state_.save(state_path());
     state_dirty_ = false;
 }
 
@@ -1878,7 +1924,7 @@ void RomakaseUi::on_game_returned(const LaunchRequest& req, bool failed) {
     } else {
         std::int64_t now_epoch = static_cast<std::int64_t>(std::time(nullptr));
         state_.record_play(req.system_id, req.rom_filename, now_epoch);
-        state_.save(paths_.state_path);
+        state_.save(state_path());
         state_dirty_ = false;
         if (const auto left = kids_seconds_left()) {
             std::lock_guard lock(async_mutex_);
@@ -1988,6 +2034,13 @@ void RomakaseUi::draw_status(float right, float y, float min_x) {
         const float text_w = fonts_.measure_width(FontWeight::Display, size, text);
         if (right - text_w < min_x) return;
         fonts_.draw_text(renderer_, FontWeight::Display, size, text, right, y, sc.accent, TextAlign::Right);
+        right -= text_w + 32;
+    }
+    if (profiles_.size() > 1) {
+        const std::string name = profile_name();
+        const float text_w = fonts_.measure_width(FontWeight::Display, size, name);
+        if (right - text_w < min_x) return;
+        fonts_.draw_text(renderer_, FontWeight::Display, size, name, right, y, sc.fg, TextAlign::Right);
         right -= text_w + 32;
     }
     if (controller_count_ > 0) {
@@ -2109,6 +2162,8 @@ void RomakaseUi::render_bottom_bar() {
                                                     : state == State::Available ? "Install"
                                                     : state == State::Restart ? "Restart" : "Check");
             draw_hint_pill(x, y, "B", "Back");
+        } else if (menu_page_ == MenuPage::Profiles) {
+            render_profiles_hints(x, y);
         } else if (menu_page_ == MenuPage::Kids) {
             x = draw_hint_pill(x, y, "↑↓", "Move");
             const auto row = static_cast<KidsRow>(kids_cursor_);
@@ -2175,7 +2230,10 @@ void RomakaseUi::render_bottom_bar() {
         return;
     }
 
-    x = draw_hints({{"A", "Open"}, {"X", "Search"}, {"START", "Menu"}}, x, kHintY, 40, width);
+    if (profiles_.size() > 1 && vw >= kWideMin)
+        x = draw_hints({{"A", "Open"}, {"X", "Search"}, {"START", "Menu"}, {"SELECT", "Profile"}}, x, kHintY, 40, width);
+    else
+        x = draw_hints({{"A", "Open"}, {"X", "Search"}, {"START", "Menu"}}, x, kHintY, 40, width);
 
     // Cartridge pins show the position in the ring. The current pin is taller.
     const int count = static_cast<int>(systems_.size());
@@ -2939,8 +2997,8 @@ void RomakaseUi::render_pin_overlay() {
     const float bx = (renderer_.vw() - kW) * 0.5f, by = (kFooterY - kH) * 0.5f;
     renderer_.draw_rect(bx, by, kW, kH, sc.bg);
     renderer_.draw_rect_outline(bx, by, kW, kH, 2.0f, sc.accent);
-    const std::string title = create ? "Choose a PIN" : pin_purpose_ == PinPurpose::Unlock
-        ? "PIN of the parent" : "PIN: +" + count_minutes(kMoreMinutes);
+    const std::string title = create ? "Choose a PIN" : pin_purpose_ == PinPurpose::MoreTime
+        ? "PIN: +" + count_minutes(kMoreMinutes) : "PIN of the parent";
     fonts_.draw_text(renderer_, FontWeight::Bold, 28, title,
                      bx + kW * 0.5f, by + 42.0f, sc.bright_fg, TextAlign::Center, kW - 2 * kPad);
 
@@ -3511,7 +3569,9 @@ void RomakaseUi::render_osk_overlay() {
 
     const bool wifi = osk_purpose_ == OskPurpose::Wifi;
     const bool create = osk_purpose_ == OskPurpose::NewPassword;
+    const bool name = osk_purpose_ == OskPurpose::ProfileName;
     const std::string title = wifi ? "PASSWORD FOR " + osk_ssid_
+                            : name ? "NAME OF THE PROFILE"
                             : create ? "NEW PASSWORD, " + std::to_string(kMinPassword) + " CHARACTERS OR MORE"
                                      : "CURRENT PASSWORD";
     fonts_.draw_text(renderer_, FontWeight::Bold, 22.0f, title,
@@ -3521,7 +3581,7 @@ void RomakaseUi::render_osk_overlay() {
     renderer_.draw_rect(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, well);
     renderer_.draw_rect_outline(bx + 28.0f, by + 62.0f, box_w - 56.0f, 52.0f, 1.0f, sc.muted);
     // A new password stays visible, because nobody can check stars. Long text shows its end.
-    const std::string shown = create ? osk_text_ : std::string(osk_text_.size(), '*');
+    const std::string shown = create || name ? osk_text_ : std::string(osk_text_.size(), '*');
     const size_t room = static_cast<size_t>((box_w - 88.0f) / fonts_.measure_width(FontWeight::Medium, 24.0f, "0")) - 1;
     fonts_.draw_text(renderer_, FontWeight::Medium, 24.0f, shown.substr(shown.size() - std::min(shown.size(), room)) + "_",
                      bx + 44.0f, by + 88.0f, sc.bright_fg, TextAlign::Left, box_w - 88.0f);
@@ -3552,7 +3612,7 @@ void RomakaseUi::render_osk_overlay() {
         float kx = grid_x + c * (act_w + key_gap);
         Color fill = foc ? sc.accent : ((c == 0 && osk_shift_) ? sc.muted : sc.selection);
         renderer_.draw_rect(kx, ay, act_w, key_h, fill);
-        const char* label = c != 3 ? kOskActionLabels[c] : wifi ? "CONNECT" : create ? "SAVE" : "NEXT";
+        const char* label = c != 3 ? kOskActionLabels[c] : wifi ? "CONNECT" : create || name ? "SAVE" : "NEXT";
         fonts_.draw_text(renderer_, FontWeight::Bold, 19.0f, label,
                          kx + act_w * 0.5f, ay + key_h * 0.5f,
                          foc ? sc.bg : sc.bright_fg, TextAlign::Center);
@@ -3571,9 +3631,11 @@ void RomakaseUi::render_menu_overlay() {
     renderer_.draw_rect(panel_x, 0, panel_w, kFooterY, sc.bg);
     renderer_.draw_rect(panel_x, 0, 2, kFooterY, sc.muted);
 
-    const bool wifi_osk = menu_page_ == MenuPage::Osk && osk_purpose_ == OskPurpose::Wifi;
-    if (menu_page_ == MenuPage::Wifi || wifi_osk) {
+    const auto behind_osk = [&](OskPurpose purpose) { return menu_page_ == MenuPage::Osk && osk_purpose_ == purpose; };
+    if (menu_page_ == MenuPage::Wifi || behind_osk(OskPurpose::Wifi)) {
         render_wifi_page(panel_x, panel_w);
+    } else if (menu_page_ == MenuPage::Profiles || behind_osk(OskPurpose::ProfileName)) {
+        render_profiles_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Access || menu_page_ == MenuPage::Osk) {
         render_access_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Kids || (menu_page_ == MenuPage::Pin && pin_purpose_ == PinPurpose::Create)) {

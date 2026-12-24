@@ -74,6 +74,7 @@ public:
     bool is_screensaver_active() const { return screensaver_dim_ > 0.01f; }
     bool is_music_enabled() const { return music_enabled_; }
     const Scheme& active_scheme() const { return scheme(); }
+    const std::string& profile() const { return profile_; }
     void open_menu_for_screenshot() { open_menu(); }
     // The play time that is left today. Empty without a limit.
     std::optional<int> kids_seconds_left() const;
@@ -83,11 +84,11 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, PadQr, Access, Kids, KidsGames, Pin, Update };
-    enum class OskPurpose { Wifi, CurrentPassword, NewPassword };
+    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, PadQr, Access, Profiles, Kids, KidsGames, Pin, Update };
+    enum class OskPurpose { Wifi, CurrentPassword, NewPassword, ProfileName };
     enum class AccessRow { Password, Ssh, WebDrop };
     enum class KidsRow { Mode, Games, Time, Pin };
-    enum class PinPurpose { Unlock, Create, MoreTime };
+    enum class PinPurpose { Unlock, Create, MoreTime, Profiles };
     enum class WelcomeStep { Buttons, Colours, Games, Players };
     enum class MenuRowKind {
         Scheme,
@@ -107,6 +108,7 @@ private:
         WebDropQr,
         PadQr,
         Access,
+        Profiles,
         Kids,
         Update,
         Rescan,
@@ -122,8 +124,10 @@ private:
     void refresh_access();
     bool system_enabled(const char* key) const;
     // Reads romakase.conf again, changes one value and saves it. An empty value goes back to the default.
-    void save_setting(const std::string& scope, const std::string& game, const std::string& key,
+    // Returns false when the file does not save.
+    bool save_setting(const std::string& scope, const std::string& game, const std::string& key,
                       const std::string& value);
+    bool save_conf();
     std::string inherited_setting(const std::string& key) const;
     bool scope_has_love_games() const;
     void load_update_state();
@@ -141,6 +145,21 @@ private:
     void render_community_view();
     void render_community_confirm();
     void render_community_hints();
+
+    // A setting that each profile has. The first profile uses the plain key, for example ui.scheme.
+    std::string profile_setting(const std::string& scope, const std::string& key) const;
+    void save_profile_setting(const std::string& scope, const std::string& key, const std::string& value);
+    std::string profile_folder(const std::string& id) const;
+    std::string profile_name() const;
+    std::string state_path() const;
+    void load_state();
+    void open_profiles();
+    void switch_profile(const std::string& id, double now_sec);
+    void save_profile_name(std::string name, double now_sec);
+    void delete_profile(const std::string& id, double now_sec);
+    void handle_profiles_action(Action act, double now_sec);
+    void render_profiles_page(float panel_x, float panel_w);
+    void render_profiles_hints(float x, float y);
 
     void rebuild_game_filter();
     void select_system(int new_index, int delta_hint);
@@ -171,6 +190,7 @@ private:
     void start_apply_settings();
     void handle_menu_action(Action act, double now_sec, bool& out_quit);
     void open_osk(OskPurpose purpose);
+    size_t osk_limit() const;
     void close_osk();
     void submit_osk(double now_sec);
     void handle_update_action(Action act, bool& out_quit);
@@ -322,6 +342,12 @@ private:
     std::string previous_version_; // empty when there is no previous system
     double last_update_poll_ = -100.0;
     int update_cursor_ = 0;
+
+    std::string profile_ = kMainProfile;
+    std::vector<Profile> profiles_;
+    int profile_cursor_ = 0;
+    bool profile_delete_ = false;  // the question before a profile goes away
+    std::string profile_renamed_; // the id for the name on the keyboard, empty for a new profile
 
     bool kids_mode_ = false;  // the lists hold only the games for kids
     bool kids_setup_ = false; // the guide: pick the games, choose a PIN, then kids mode starts

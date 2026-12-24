@@ -48,6 +48,7 @@ Both images are captures from `romakase-ui`.
 - [Controls](#controls)
 - [Phone gamepad](#phone-gamepad)
 - [Community games](#community-games)
+- [Profiles](#profiles)
 - [Kids mode](#kids-mode)
 - [Look and feel](#look-and-feel)
 - [Settings](#settings)
@@ -370,7 +371,8 @@ Xbox pad they are A, B, X and Y.
 | Move 7 games at a time | D-pad left / right in the game list | Left / Right |
 | Change system in the game list | L1 / R1 | Q / W |
 | Mark a favorite | Y (north) | S |
-| Show only favorites | SELECT | Right Shift |
+| Show only favorites | SELECT in the game list | Right Shift |
+| Open the [profiles](#profiles) | SELECT on the main screen | Right Shift |
 | Search | X (west) | A |
 | Settings | START | Tab or Esc |
 
@@ -462,6 +464,27 @@ folder. Kids mode hides `Community games`.
 To share your own game, add a link to a GitHub repository with tagged releases.
 [`community/README.md`](community/README.md) has the steps and the rules.
 
+## Profiles
+
+Each person can have a profile with own saves, save states, play history,
+favorites and colours. [Kids mode](#kids-mode) is also different for each profile.
+All profiles share the games and the other settings.
+
+1. Press `START` and select `Profile`, or press `SELECT` on the main screen.
+2. Select `Add a profile` and type a name.
+
+The new profile is active at once. The launcher starts with the profile of the last
+time, and it shows the name next to the clock.
+
+- To change to another profile, press A on its name.
+- To give a profile a new name, press Y.
+- To delete a profile, press X and read the question. This also deletes its saves.
+  The first profile and the active profile cannot go away.
+
+The first profile has the saves from before, in `/userdata/saves` and
+`/userdata/states`. The other profiles have a folder in `/userdata/profiles`.
+The limit is 8 profiles. A profile has no password of its own.
+
 ## Kids mode
 
 In kids mode, the launcher shows and starts only the games that you pick. A PIN
@@ -473,12 +496,16 @@ of 4 digits protects the choice.
 4. Press `START` and choose a PIN.
 
 Continue Playing and the search hide all other games too. The settings keep only
-the colour scheme, the music, the volume, `Phone gamepad`, `Kids mode`, `Restart`
-and `Power off`.
+the colour scheme, the music, the volume, `Phone gamepad`, `Profile`, `Kids mode`,
+`Restart` and `Power off`.
 Kids mode stays on after a restart.
 
 To change the games or to turn kids mode off, open `Kids mode` and type the PIN.
 After 5 wrong PINs, the launcher waits 30 seconds.
+
+A child can have its own [profile](#profiles). Kids mode, the picked games and the
+play time then apply only to that profile. The PIN is the same for all profiles, and
+a child needs it to change to another profile.
 
 ### Limit the play time
 
@@ -630,6 +657,10 @@ These system keys apply at the next boot:
 | `ui.scheme` | `tokyo-night` | active colour scheme |
 | `ui.music` | `on` | menu background music |
 | `ui.welcome` | not set | `done` after the introduction |
+| `profile.active`, `profile.list` | the first profile | the [profiles](#profiles), set them in the launcher |
+| `profile.<id>.name` | `Player <number>` | name of a profile, the first one has the id `main` |
+| `profile.<id>.ui.scheme` | `ui.scheme` | colour scheme of a profile |
+| `profile.<id>.kids.enabled`, `profile.<id>.kids.minutes` | `0` | kids mode of a profile |
 | `kids.enabled` | `0` | [kids mode](#kids-mode), set it in the launcher |
 | `kids.minutes` | `0` | play time for each day in kids mode, `0` is no limit |
 | `system.hostname` | `romakase` | network name |
@@ -679,6 +710,7 @@ roms/<system>/        games, one folder per system
 bios/                 BIOS and firmware files
 saves/<system>/       in-game battery saves
 states/<system>/      save states
+profiles/<id>/        saves, states and state.json of each profile after the first
 screenshots/          screenshots
 media/                optional scraped artwork (<system>/covers, screenshots, ...)
 system/romakase.conf  your settings
@@ -1088,7 +1120,7 @@ scripts/
   build-h700-kernel.sh  build the handheld kernel and U-Boot from source
   h700-packages.sh      download or update the locked Arch Linux ARM packages
   sign-update.sh        sign a release for romakase-update
-  test-*.sh             checks for updates, passwords, Web Drop, the phone gamepad, kids mode and community games
+  test-*.sh             checks for updates, passwords, Web Drop, the phone gamepad, kids mode, profiles and community games
   test-iso.py           install from the ISO in QEMU
   make-installer-font.py  regenerate the font of the installer
   make-branding.py      regenerate the branding PNGs

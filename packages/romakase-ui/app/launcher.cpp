@@ -18,7 +18,8 @@
 namespace rk {
 
 pid_t start_game(const std::string& configgen_bin, const std::string& system_id, const std::string& rom_path,
-                 std::optional<int> seconds) {
+                 const std::string& profile, std::optional<int> seconds) {
+    setenv("ROMAKASE_PROFILE", profile.c_str(), 1);
     if (seconds) setenv(kStopAt, std::to_string(play_clock() + *seconds).c_str(), 1);
     else unsetenv(kStopAt);
 

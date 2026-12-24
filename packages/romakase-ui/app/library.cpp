@@ -220,9 +220,11 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
                 g.desc = xit->second.desc;
                 g.genre = xit->second.genre;
                 g.players = xit->second.players;
-                g.last_played = xit->second.last_played;
-                g.play_count = xit->second.play_count;
-                g.favorite = xit->second.favorite;
+                if (state.gamelist_history) {
+                    g.last_played = xit->second.last_played;
+                    g.play_count = xit->second.play_count;
+                    g.favorite = xit->second.favorite;
+                }
                 g.kids = xit->second.kids;
             }
 
