@@ -640,7 +640,7 @@ do
   for _,q in ipairs(heard) do if q.name=='wolf_call' then calls,gap,before=calls+1,math.min(gap,q.t-before),q.t end end
   check('a crowd takes turns',calls>=3 and calls<=15 and gap>=.399,calls)
   -- Pain needs a hard hit, and one wound gives one cry.
-  m=alone('bear') G.hurt(m,m.max*.03,h,{pure=true}) check('a light hit',count('hit')==1 and count('bear_hurt')==0)
+  m=alone('bear') G.hurt(m,m.max*.03,h,{pure=true}) check('a light hit',count('hit_cut')==1 and count('bear_hurt')==0)
   G.hurt(m,m.max*.3,h,{pure=true}) G.hurt(m,m.max*.2,h,{pure=true}) check('a hard hit',count('bear_hurt',m)==1)
   G.time=G.time+1.3 G.hurt(m,m.max*.2,h,{pure=true}) check('the next cry',count('bear_hurt')==2)
   G.hurt(m,m.max,h,{pure=true}) check('the last cry',m.dead and count('bear_fall',m)==1 and count('bear_hurt')==2)

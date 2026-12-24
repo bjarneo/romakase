@@ -21,6 +21,7 @@ local folder,wanted=arg[1]~='' and arg[1] or nil,arg[2]
 local MEMORY,TIME=3*1024,2         -- Kilobytes in the game, and seconds for all sounds together on a desktop computer.
 local FAMILY=200                   -- Kilobytes for the sounds of one family.
 local LONGEST=2.6                  -- Seconds.
+local LOUD=-14                     -- The loudest sound that is no voice, in decibels.
 -- The least part of the energy below 400 Hz for a growl, and above 1500 Hz for a screech.
 local growls={wolf_blow=.65,bear_call=.6,bear_blow=.6,bear_fall=.6,giant_call=.75,giant_blow=.75,giant_hurt=.7,giant_fall=.75,daemon_call=.55,daemon_blow=.6,daemon_fall=.7,dragon_call=.65,dragon_blow=.5,drake_call=.35,drake_blow=.35,wyrm_call=.65,stone_call=.6,step_heavy=.9,step_giant=.9,mark_slam=.8}
 local screeches={bird_call=.95,bird_hurt=.95,bird_blow=.95,bird_fall=.95,horse_call=.75,horse_hurt=.9,boar_hurt=.9,rat_call=.95,snake_call=.9,bug_call=.85,cat_blow=.7}
@@ -185,6 +186,7 @@ if folder then
     local base=folder..'/'..name
     wav(m.data,base..'.wav') draw(m.data,base..'.ppm')
     local group=S.specs[name].family or 'other'
+    if group:sub(1,3)=='fx_' then group='other' end
     if not sheets[group] then sheets[group]={} order[#order+1]=group end
     table.insert(sheets[group],("-label '%s  %.2f s  %d Hz' %q"):format(name,m.seconds,m.centre,base..'.ppm'))
   end
@@ -201,17 +203,14 @@ local function check(name,ok,...) if not ok then failed=failed+1 print('FAILED: 
 for _,name in ipairs(names) do
   local m,spec=all[name],S.specs[name]
   check('%s starts at %.3f',m.first==0,name,m.first)
-  -- The first sounds of the game are louder than the limits, and they stay as they are.
-  if spec.family then
-    check('%s ends at %.3f',m.last<.002,name,m.last)
-    check('%s has a peak of %.2f',m.peak<.92 and m.flat==0,name,m.peak)
-    check('%s leaves the middle by %.3f',m.dc<.01,name,m.dc)
-    check('%s has a length of %.2f s',m.seconds>=.06 and m.seconds<=LONGEST,name,m.seconds)
-    -- A voice must come through a small speaker, and no voice hurts the ear.
-    local voice=S.families[spec.family].size
-    check('%s has a loudness of %.1f dB',m.ear<(voice and -13.5 or -15) and m.ear>(voice and -24.5 or -35),name,m.ear)
-    if voice then check('%s has %.1f dB on a small speaker',m.small>-27,name,m.small) end
-  end
+  check('%s ends at %.3f',m.last<.002,name,m.last)
+  check('%s has a peak of %.2f',m.peak<.92 and m.flat==0,name,m.peak)
+  check('%s leaves the middle by %.3f',m.dc<.01,name,m.dc)
+  check('%s has a length of %.2f s',m.seconds>=.05 and m.seconds<=LONGEST,name,m.seconds)
+  -- A voice must come through a small speaker, and no voice hurts the ear.
+  local voice=spec.family and S.families[spec.family].size
+  check('%s has a loudness of %.1f dB',m.ear<(voice and -13.5 or LOUD) and m.ear>(voice and -24.5 or -39),name,m.ear)
+  if voice then check('%s has %.1f dB on a small speaker',m.small>-27,name,m.small) end
   if growls[name] then check('%s has %.2f of its energy below 400 Hz',m.low>=growls[name],name,m.low) end
   if screeches[name] then check('%s has %.2f of its energy above 1500 Hz',m.treble>=screeches[name],name,m.treble) end
 end
@@ -334,7 +333,9 @@ clock=110
 check('the wolves are free again',call('wolf_call') and call('wolf_call') and call('wolf_call') and not call('wolf_call'))
 check('two equal sounds in one moment',A.play('bear_blow',1,1) and not A.play('bear_blow',1,1))
 -- A creature has one throat. Its death breaks off its howl, and the howl of another wolf goes on.
-local function now(name) local n=0 for _,s in ipairs(made) do if s.name==name and s:isPlaying() then n=n+1 end end return n end
+-- The name of a sound without the number of its version.
+local function plain(name) return (name:gsub('~%d+$','')) end
+local function now(name) local n=0 for _,s in ipairs(made) do if plain(s.name)==name and s:isPlaying() then n=n+1 end end return n end
 clock=120
 local one,two={},{}
 A.play('wolf_call',1,1,0,one) clock=clock+.1 A.play('wolf_call',1,1,0,two) clock=clock+.1 A.play('step_paw',1,1,0,one)
@@ -352,7 +353,7 @@ check('the feet of a dragon sound between paws',foot('step_giant',{}))
 check('the hero hears his own mount',foot('step_paw'))
 check('each kind of mark sounds',foot('mark_fire',{}) and foot('mark_fire',{}) and foot('mark_fire',{}) and not foot('mark_fire',{}) and foot('mark_slam',{}))
 -- The hero knows his cave: each sound of the realm has an echo, the windows have none, and water falls only in a wet cave.
-local function sound(name) for i=#made,1,-1 do if made[i].name==name and made[i]:isPlaying() then return made[i] end end end
+local function sound(name) for i=#made,1,-1 do if plain(made[i].name)==name and made[i]:isPlaying() then return made[i] end end end
 local function wait(seconds,f) for _=1,seconds*60 do clock=clock+1/60 f(1/60) end end
 clock=300 A.updateCave(1/60,0) A.play('chop') check('no echo above the ground',not effect and not sound('chop').echo)
 local fell=0 local function wet() fell=fell+1 return true end
@@ -371,9 +372,10 @@ Band.player=function()
   return p
 end
 local place={region=101,tune=nil,land=1}
-package.loaded.world={region=setmetatable({},{__index=function() return place.region end}),at=function() return 0 end,tune=function() return place.tune end,land=function() return place.land end}
+local zero=setmetatable({},{__index=function() return 0 end})
+package.loaded.world={floor=zero,terrain=zero,build=zero,def=function() end,region=setmetatable({},{__index=function() return place.region end}),at=function() return 0 end,tune=function() return place.tune end,land=function() return place.land end}
 local lord={def={lord=1},hp=100,max=100}
-local G={hero={x=1,y=1},boss=lord}
+local G={hero={x=1,y=1,gear={}},boss=lord}
 local title=true
 local function music(seconds,step)
   step=step or 1/60
@@ -437,6 +439,52 @@ for _,list in ipairs{Places.towns,Places.regions,Places.dungeons} do for id,v in
   for _,l in ipairs(v.levels or {}) do if l.tune then check('%s has no piece %s',Band.themes[l.tune],tostring(v.name),l.tune) end end
   if list==Places.regions and not v.tune then check('the land %s has no piece',Band.themes[A.land(v.like or id)],tostring(v.name)) end
 end end
+-- The everyday sounds. A step fits the ground, armour moves with it, and no version comes twice in a row.
+A.music=0 music(1)
+local ground,D=package.loaded.world,require 'defs'
+local tiles={floor=0,terrain=D.t.grass}
+for name in pairs(tiles) do ground[name]=setmetatable({},{__index=function() return tiles[name] end}) end
+local function walked(name,owner)
+  local from=clock
+  for _=1,40 do clock=clock+.05 A.collect() work() end
+  for _,q in ipairs(made) do q.over=0 end
+  A.play(name,1,nil,0,owner)
+  for _=1,20 do clock=clock+1/60 A.collect() work() end
+  local q={} for _,m in ipairs(made) do if m.over>from then q[#q+1]=plain(m.name) q[plain(m.name)]=m.name end end
+  return q
+end
+local hero=G.hero
+for floor,want in pairs{planks='foot_wood',flag='foot_stone',carpet='foot_soft',loomrose3='foot_soft',ringfloor='foot_stone'} do tiles.floor=D.f[floor] check('a step on %s',walked('step')[want],floor) end
+tiles.floor=0
+for land,want in pairs{grass='step',snow='foot_snow',sand='foot_sand',forest='foot_leaf',mud='foot_mud',cobble='foot_stone'} do tiles.terrain=D.t[land] check('a step on %s',walked('step')[want],land) end
+tiles.terrain=D.t.cobble check('a hoof on stone',walked('hoof')['hoof_stone']) tiles.terrain=D.t.grass check('a hoof on grass',walked('hoof')['hoof'])
+check('no armour sounds without armour',#walked('step')==1)
+for id,want in pairs{plate='gear_plate',chainmail='gear_mail'} do hero.gear.body={id=id} check('the steps in %s',walked('step')[want],id) end
+check('another body wears no armour of the hero',#walked('step',{x=2,y=2})==1)
+walked('equip')
+for _,q in ipairs{{'body','robe','equip'},{'body','leather','equip_leather'},{'body','plate','equip_metal'},{'weapon','longsword','equip_blade'},{'weapon','bow','equip_wood'},{'shield','buckler','equip_wood'},{'shield','kite','equip_metal'}} do
+  hero.gear[q[1]]={id=q[2]} check('the sound of %s',walked('equip')[q[3]],q[2])
+end
+hero.gear={}
+local before,same=nil,0
+for _=1,40 do local now=walked('step')['step'] if now==before then same=same+1 end before=now end
+check('a step comes twice in a row %d times',same==0,same)
+for name in pairs(S.foley.specs) do check('no sound %s',walked(name)[name] or name=='step' or name=='equip',name) end
+-- A sound that is not in the memory plays a moment after the deed, and not when it is late.
+start(1000*1024) for _=1,200 do A.collect() work() end check('the anvil is not in the memory',now('anvil')==0) check('a sound comes in time',walked('anvil')['anvil'])
+start(1000*1024) for _=1,200 do A.collect() work() end A.play('anvil') clock=clock+1 for _=1,9 do A.collect() work() end check('a late sound stays silent',now('anvil')==0)
+-- The blows fit the body.
+local Foley=S.foley
+local function blow(id,o,weapon) local X=require 'data' local c=X.creatures[id] return Foley.blow({def=c,look=require 'cast'[c.look]},o or {},weapon and X.items[weapon]) end
+for _,q in ipairs{{'wolf','hit_cut','longsword'},{'wolf','hit','warhammer'},{'wolf','hit_arrow','bow'},{'skeleton','hit_bone','longsword'},{'golem','hit_stone','warhammer'},{'pale_knight','hit_plate','axe'},{'draugr','hit_mail','axe'},{'slime','hit_slime','dagger'},{'treant','hit_wood','axe'},{'spider','hit_shell','axe'},{'wraith','hit_mist','axe'}} do
+  local s=blow(q[1],nil,q[3]) check('a blow with %s on %s sounds like %s',s==q[2],q[3],q[1],s)
+end
+check('the spells hit',blow('wolf',{magic=true,fire=5})=='hit_fire' and blow('golem',{magic=true,cold=4})=='hit_ice' and blow('wolf',{magic=true})=='hit_spark')
+for _,list in ipairs{Foley.ground,Foley.hoof,Foley.swing,Foley.body,Foley.cast} do for key,name in pairs(list) do check('%s has no sound %s',S.specs[name],key,name) end end
+-- The order of the loudness: the ground, the air, the body, and then the large sounds.
+local function mean(...) local s,n=0,0 for _,name in ipairs{...} do s,n=s+all[name].ear,n+1 end return s/n end
+local feet,air,body=mean('step','foot_stone','foot_wood','foot_snow'),mean('swing','stab','heavy'),mean('hit','hit_cut','hit_plate','block')
+check('steps %.1f, weapons %.1f, blows %.1f dB',feet+6<air and air+1.5<body and body+1<all.boom.ear and body<all.thunder.ear,feet,air,body)
 -- With little memory, the module holds the families that the game uses, and it builds the others again when a creature needs them.
 local large,fixed=0,0
 for _,name in ipairs(names) do large=max(large,all[name].bytes) if not S.specs[name].family then fixed=fixed+all[name].bytes end end

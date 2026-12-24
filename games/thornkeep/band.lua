@@ -221,12 +221,13 @@ local function vary(list,sign,dice)
 end
 -- Return all notes of a piece in the order of their time. t and d are in steps from the start. round is the number of times that the game
 -- played this piece, so a repeat sounds a little different.
+local alone={'A'}
 function M.compile(name,p,round)
   local dice=seeded(name..(round or 0))
   local out,bars={},{}
   local piece={notes=out,bars=bars,name=name,steps=0,marks={}}
   local key=p.key
-  for _,entry in ipairs(p.form) do
+  for _,entry in ipairs(p.form or alone) do
     local id,star,volume,parts=entry:match('^(%w+)(%*?)@?([%d.]*):?%s*(.*)$')
     local s=p[id]
     if not s then error(name..' has no part '..tostring(id)) end
@@ -404,11 +405,11 @@ function M.player()
   for i=1,VOICES do q.voices[i]=newVoice() end
   return q
 end
--- Start a piece. from is the step at which it starts, and round makes a repeat a little different.
-function Player:play(name,round,from)
-  local p=M.themes[name]
-  self.def,self.name,self.piece=p,name,M.piece(name,(round or 0)%3)
-  self.pos,self.next,self.wait,self.fierce,self.wild,self.leave,self.over=from or 0,1,RATE*.09,false,false,nil,nil
+-- Start a piece. from is the step at which it starts, and round makes a repeat a little different. A piece that is not in the score
+-- comes in def, and it starts at once.
+function Player:play(name,round,from,def)
+  self.def,self.name,self.piece=def or M.themes[name],name,def and M.compile(name,def,0) or M.piece(name,(round or 0)%3)
+  self.pos,self.next,self.wait,self.fierce,self.wild,self.leave,self.over=from or 0,1,def and 0 or RATE*.09,false,false,nil,nil
   self.time=0
   local notes=self.piece.notes
   while notes[self.next] and notes[self.next].t<self.pos-1e-6 do self.next=self.next+1 end
@@ -655,5 +656,23 @@ function Player:render(out)
     return self.over>1.5+hall*.8 and (not busy or self.over>6)
   end
   return false
+end
+-- Add the short piece def to the n numbers of x, for the sounds of foley.lua.
+local soloist,page
+function M.write(def,x,n,rate)
+  soloist,page=soloist or M.player(),page or ffi.new('int16_t[?]',BLOCK*2)
+  soloist:play('tune',0,0,def)
+  local step,at,last,i=RATE/rate,0,0,0
+  -- Read the sound at another rate: at is the place of the next number in this block.
+  while i<n do
+    soloist:render(page)
+    while at<BLOCK and i<n do
+      local k=floor(at)
+      local a=k>0 and page[k*2-2]+page[k*2-1] or last
+      x[i]=x[i]+(a+(page[k*2]+page[k*2+1]-a)*(at-k))/65536
+      i,at=i+1,at+step
+    end
+    at,last=at-BLOCK,page[BLOCK*2-2]+page[BLOCK*2-1]
+  end
 end
 return M

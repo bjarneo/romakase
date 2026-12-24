@@ -280,11 +280,4 @@ function A.trial(T)
     return T.fight()
   end)
 end
--- The pieces of a set close with a click and a chord. A foe burns with a hiss, and cold rings like ice.
-function A.voices(specs)
-  specs.set_part={{'noise',0,0,.05,.3,0,.7},{'square',980,930,.06,.06},{'sine',523,523,.2,.18,.06},{'sine',784,784,.34,.16,.15}}
-  specs.set_full={{'noise',0,0,.06,.34,0,.6},{'square',760,710,.09,.08},{'noise',0,0,.05,.26,.11,.75},{'sine',392,392,.6,.16,.12},{'sine',523,523,.55,.15,.22},{'sine',659,659,.5,.14,.32},{'sine',1046,1046,.8,.12,.42}}
-  specs.singe={{'noise',0,0,.34,.19,0,.36,'swell'},{'saw',150,58,.24,.07}}
-  specs.numb={{'sine',2093,1568,.2,.1},{'sine',1396,1046,.26,.1,.05},{'noise',0,0,.14,.16,0,.9}}
-end
 return A

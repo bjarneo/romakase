@@ -1,10 +1,10 @@
 -- Play the sounds and choose the music. The game stores no audio files: soundthread.lua writes the sounds and plays the pieces of score.lua.
 local synth,score=require 'synth',require 'score'
 -- room is the number of bytes for all sounds without the music. Two sounds more can be on their way.
-local M={volume=.8,music=.55,room=2960*1024}
+local M={volume=.8,music=.55,room=2912*1024}
 local floor,min,max,sqrt=math.floor,math.min,math.max,math.sqrt
-local dry={move=true,select=true,deny=true,coin=true,equip=true,rank=true,triumph=true}  -- The sounds of the windows and of the good news.
-local specs=synth.specs
+local dry={move=true,select=true,deny=true,coin=true,equip=true,equip_leather=true,equip_metal=true,equip_blade=true,equip_wood=true,rank=true,triumph=true}  -- The sounds of the windows and of the good news.
+local specs,takes,foley=synth.specs,synth.takes,synth.foley
 local sounds,last,air={},{},{}
 local ask,got,tune
 local decks={}             -- The two players of the music. One fades while the other one starts.
@@ -17,19 +17,24 @@ local MOST=3               -- One group plays at most this many sounds at once.
 local own                  -- The family of the hero. It never makes room for another one.
 local wet=setmetatable({},{__mode='k'})  -- The sources with the echo of a cave.
 local below=false          -- True while the hero is in a cave.
+local due={}               -- The sounds that the game asked for before the thread had built them, with their time and their numbers.
+local realm                -- The game, for the ground below a step.
 function M.start()
   if not love.audio or not love.thread then return end
   local new=love.thread.newChannel
   ask,got,tune=new(),new(),new()
   for i=1,2 do decks[i]={line=new(),asked=0,got=0,level=0,more='more '..i,number=i} end
   love.thread.newThread('soundthread.lua'):start(ask,got,tune,decks[1].line,decks[2].line)
+  local core={}
   for k,v in pairs(specs) do
     if v.family then
       local f=kin[v.family]
       if not f then f={ready=0,bytes=0,at=0,wait=false} kin[v.family]=f end
       f[#f+1],later[#later+1]=k,k
-    else ask:push(k) end
+    else core[#core+1]=k end
   end
+  table.sort(core)
+  for _,k in ipairs(core) do ask:push(k) end
   ask:push('loop rain') ask:push('loop wind') ask:push('loop cave')
   table.sort(later)
 end
@@ -48,6 +53,7 @@ local function drop(new)
   held,f.bytes,f.ready,f.wait=held-f.bytes,0,0,false
   return true
 end
+local LATE=.35             -- A sound that comes later than this many seconds after its deed does not play.
 -- Store a sound that the thread sends.
 local function keep(job,data)
   local src,bytes=love.audio.newSource(data),data:getSize()
@@ -57,6 +63,9 @@ local function keep(job,data)
   sounds[job]={src}
   local f=kin[specs[job].family]
   if f then f.bytes,f.ready=f.bytes+bytes,f.ready+1 if f.ready==#f then f.wait=false end end
+  -- The thread needs a few frames for a sound, so the first one still comes in time.
+  local q=due[job]
+  if q then due[job]=nil if love.timer.getTime()-q.t<LATE then M.play(job,q.volume,q.pitch,q.side,q.owner) end end
 end
 -- Collect at most one finished sound in each frame.
 function M.collect()
@@ -83,13 +92,75 @@ function M.near(family)
 end
 -- The hero uses this family from now on.
 function M.hold(family) own=family M.near(family) end
+-- The ground --------------------------------------------------------------------
+-- The sound of a step on each floor and each terrain. A floor of a pack that is not in foley.lua is stone.
+local floors,terrains,World
+local function map()
+  World,floors,terrains=require 'world',{},{}
+  local D=require 'defs'
+  for name,i in pairs(D.f) do floors[i]=foley.ground[name:gsub('%d+$','')] or 'foot_stone' end
+  for name,i in pairs(D.t) do terrains[i]=foley.ground[name] end
+end
+local function ground(b)
+  local i=World.at(b.x,b.y)
+  local f=World.floor[i]
+  return f>0 and floors[f] or terrains[World.terrain[i]] or 'step'
+end
+-- The gear of the hero as the game saw it last. It tells which piece he puts on or takes off.
+local gear={}
+local function piece(h)
+  local X=require 'data'
+  local found
+  for _,slot in ipairs(X.slots) do
+    local it=h.gear[slot.id]
+    local id=it and it.id
+    if gear[slot.id]~=id then found=id or gear[slot.id] gear[slot.id]=id end
+  end
+  return found and X.items[found]
+end
+-- A door opens when the hero comes to its tile.
+local tile
+local function doors(h)
+  local i=World.at(h.x,h.y)
+  if i==tile then return end
+  tile=i
+  local d=World.def(i)
+  if d and d.door and not h.wings and not h.shade then M.play 'door' end
+end
+-- Choose the version of a sound that fits the ground or the piece of gear.
+local function fit(name,volume,owner)
+  local h=realm and realm.hero
+  if name=='equip' then
+    local d=h and piece(h)
+    return d and foley.gear(d) or name,volume
+  end
+  local b=owner and owner.x and owner or h
+  if not b then return name,volume end
+  local on=ground(b)
+  if name=='hoof' then return foley.hoof[on] or name,volume end
+  if b==h then
+    -- The armour moves with each step, and a hero who hides walks softly.
+    local d=h.gear.body and require 'data'.items[h.gear.body.id]
+    if h.sneak then volume=(volume or 1)*.4 end
+    if foley.mailed(d) then M.play(d.id:find 'plate' and 'gear_plate' or 'gear_mail',volume) end
+  end
+  return on,volume
+end
 -- side is the place of the sound. At -.5 and .5 only one speaker plays. owner is the creature that makes the sound.
 -- Return true when the sound plays.
 function M.play(name,volume,pitch,side,owner)
   if not ask or M.volume<=0 then return false end
+  if name=='step' or name=='hoof' or name=='equip' then name,volume=fit(name,volume,owner) end
   local s,spec=sounds[name],specs[name]
-  if not s then if spec then M.near(spec.family) end return false end
   local t=love.timer.getTime()
+  if not s then
+    if not spec then return false end
+    M.near(spec.family)
+    -- A voice waits for the next cry. Each other sound plays when the thread has built it.
+    if not spec.family or synth.families[spec.family].size then return false end
+    due[name]={t=t,volume=volume,pitch=pitch,side=side,owner=owner}
+    return true
+  end
   if last[name] and t-last[name]<.045 then return false end
   local g
   if spec.family then
@@ -112,6 +183,14 @@ function M.play(name,volume,pitch,side,owner)
     M.near(spec.family)
   end
   last[name]=t
+  -- Take another version than the last time.
+  local list=takes[name]
+  if list then
+    local n=love.math.random(#list)
+    if n==list.last then n=n%#list+1 end
+    list.last=n
+    s=sounds[list[n]] or s
+  end
   local src
   for i=1,#s do if not s[i]:isPlaying() then src=s[i] break end end
   if not src then if #s<3 then src=s[1]:clone() s[#s+1]=src else src=s[1] src:stop() end end
@@ -223,23 +302,23 @@ function M.warm(name)
   order('warm  '..name)
 end
 -- Return the name of the piece for the place of the hero.
-local W
 local function here(G)
   local h=G.hero
-  W=W or require 'world'
-  local at=W.at(h.x,h.y)
-  local r,own=W.region[at],W.tune(h.x,h.y)
+  local at=World.at(h.x,h.y)
+  local r,own=World.region[at],World.tune(h.x,h.y)
   if own and themes[own] then return own end
   if r>200 then return 'deep' end
   if r>100 then
-    local house=W.build and W.build[at] or 0
+    local house=World.build[at]
     house=house>0 and not h.wings and require('places').buildings[house]
     return house and house.kind=='inn' and 'tavern' or towns[r-100] or 'town'
   end
-  return M.land(W.land(h.x,h.y))
+  return M.land(World.land(h.x,h.y))
 end
 function M.updateMusic(dt,G,busy)
   if not ask then return end
+  realm=G and G.hero and G
+  if realm then if not World then map() end doors(G.hero) end
   if M.music<=0 then
     if song then song,goal,court,chief,deck=nil,nil,false,nil,nil for i=1,2 do silence(decks[i]) end end
     for i=1,2 do serve(decks[i],0) end

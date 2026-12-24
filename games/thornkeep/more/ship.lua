@@ -994,15 +994,16 @@ end
 -- The sounds of a ship are one family. When no ship is near, a sound module that limits its memory can use their room.
 function P.voices(specs,families)
   local v={
-    plank={{'noise',0,0,.05,.4,0,.25},{'sine',210,120,.09,.4},{'noise',0,0,.06,.3,.12,.2},{'sine',160,95,.1,.35,.12}},
-    cannon={{'noise',0,0,.05,.34,0,.6},{'noise',0,0,.64,.5,.02,.12},{'sine',120,30,.46,.36}},
-    crack={{'noise',0,0,.05,.44,0,.7},{'noise',0,0,.22,.4,.03,.22},{'sine',170,60,.16,.36}},
-    hail={{'noise',0,0,.04,.34,0,.75},{'noise',0,0,.04,.3,.05,.6},{'noise',0,0,.05,.32,.1,.7},{'noise',0,0,.04,.24,.17,.55},{'sine',230,120,.05,.2,.02}},
+    -- A plank on the rail, a gun, a ball in the hull, small shot, a torn sail, two hulls, the end of a ship, old timber and a bow wave.
+    plank={rate=11025,len=.4,loud=.6,{'body',hz=205,modes='wood',fall=.045,hard=.0014,hits={0,1,.13,.8},loose=.05},{'body',at=.02,hz=520,modes='wood',fall=.018,hard=.0006,hits={0,.7,.14,.6},vol=.5},{'air',len=.24,hz={0,900,1,1500},wide=1,env={0,0,.3,1,1,0},vol=.3}},
+    cannon={rate=11025,len=1.5,loud=1.25,{'air',pass='low',hz={0,2600,.06,1300,.3,420,1,140},wide=1.1,env={0,0,.015,1,.2,.55,.5,.25,1,0}},{'knock',len=.8,hz={44,52},count=1,fall=.18,bend=.6,snap=.7,vol=.22},{'air',at=.25,len=1.2,pass='low',hz={0,520,1,160},wide=.9,grit={7,.5},env={0,0,.2,1,.6,.5,1,0},vol=.4}},
+    crack={rate=11025,len=.7,loud=.95,{'body',hz=240,modes='wood',fall=.04,hard=.0005,hits={0,1,.05,.6,.11,.4},loose=.12},{'air',len=.6,hz={0,3300,1,1500},wide=1.1,grit={110,.97},env={0,0,.03,1,.3,.5,1,0},vol=.8},{'knock',len=.3,hz={74,92},count=1,fall=.06,bend=.6,snap=.4,vol=.24}},
+    hail={rate=11025,len=.5,loud=.8,{'body',hz=430,modes='wood',fall=.016,hard=.0005,hits={0,1,.04,.8,.09,.9,.15,.6,.2,.7,.29,.4},loose=.1},{'air',len=.45,hz={0,3000,1,1700},wide=1,grit={90,.97},env={0,0,.05,1,.5,.6,1,0},vol=.6}},
     rip={rate=11025,len=.4,level=1.05,{'air',hz={0,900,.6,2600,.75,1500,1,3400},wide=1.6,flutter={{0,34,1,60},{0,.5,1,.8}},env={0,0,.12,.7,.6,1,.68,.35,.76,1,1,0}}},
-    crash={{'noise',0,0,.5,.45,0,.14},{'sine',95,38,.46,.36},{'noise',0,0,.08,.36,.16,.5},{'noise',0,0,.08,.3,.3,.4}},
-    sinking={{'noise',0,0,1.05,.36,0,.05,'swell'},{'saw',70,38,1,.11,.08},{'sine',60,26,1.05,.32},{'noise',0,0,.55,.28,.5,.3,'swell'}},
-    creak={{'saw',92,128,.3,.1,0,1,'swell'},{'saw',136,100,.25,.08,.26,1,'swell'}},
-    wave={{'noise',0,0,1,.26,0,.1,'swell'}}
+    crash={rate=11025,len=1.2,loud=1.1,{'knock',len=.6,hz={48,58},count=1,fall=.13,bend=.6,snap=.4,vol=.22},{'body',hz=170,modes='wood',fall=.07,hard=.001,hits={0,1,.12,.6,.27,.7,.41,.4},loose=.12},{'throat',at=.08,len=.8,hz={0,42,.4,74,1,36},mouth={0,'o',.5,'a',1,'o'},rough=.6,bright=.8,env={0,0,.2,1,.7,.6,1,0},vol=.4},{'air',at=.05,len=1.1,hz={0,2300,1,1100},wide=1.1,grit={80,.98},env={0,0,.05,1,.4,.5,1,0},vol=.4}},
+    sinking={rate=8000,len=2.4,loud=1,{'throat',hz={0,34,.3,58,.6,40,1,28},mouth={0,'u',.4,'o',1,'u'},long=1.5,rough=.5,breath=.5,env={0,0,.15,1,.6,.7,1,0},vol=.7},{'air',pass='low',hz={0,420,.6,700,1,260},wide=.9,env={0,0,.4,1,1,0}},{'knock',at=.7,len=1.6,hz={170,620},rate={0,12,.5,30,1,9},fall=.03,bend=1.6,env={0,.3,.5,1,1,.2},vol=.6}},
+    creak={rate=11025,len=.8,loud=.4,{'throat',len=.42,hz={0,26,.5,62,1,38},mouth={0,'o',.6,'a',1,'o'},long=.9,rough=.45,bright=.9,env={0,0,.2,.8,.7,1,1,0}},{'throat',at=.44,len=.34,hz={0,44,.4,33,1,22},mouth={0,'a',1,'o'},long=.95,rough=.5,bright=.9,env={0,0,.2,1,1,0},vol=.8}},
+    wave={rate=8000,len=1.6,loud=.46,{'air',hz={0,420,.35,1100,1,480},wide=1,env={0,0,.3,1,.55,.5,1,0}},{'air',at=.4,len=1.2,hz={0,2300,1,1500},wide=1.1,grit={260,.8},env={0,0,.2,1,1,0},vol=.5}}
   }
   if families then families.ship=v else for name,layers in pairs(v) do specs['ship_'..name]=layers end end
 end

@@ -3,29 +3,15 @@ local ffi=require 'ffi'
 local S={}
 local floor,sin,cos,tan,min,max,abs,exp,log,sqrt,pi=math.floor,math.sin,math.cos,math.tan,math.min,math.max,math.abs,math.exp,math.log,math.sqrt,math.pi
 local RATE=22050
--- A layer holds: wave, start and end pitch, seconds, volume, delay, and a filter for noise.
-local specs={
-  move={{'sine',620,620,.03,.16}},select={{'square',520,780,.06,.1}},deny={{'square',180,120,.14,.13}},
-  step={{'noise',0,0,.05,.13,0,.12}},hoof={{'noise',0,0,.05,.24,0,.1},{'sine',150,90,.05,.2}},
-  swing={{'noise',0,0,.13,.26,0,.45,'swell'}},heavy={{'noise',0,0,.22,.4,0,.2,'swell'}},dodge={{'noise',0,0,.15,.2,0,.3,'swell'}},
-  hit={{'noise',0,0,.07,.4,0,.35},{'sine',190,70,.11,.5}},block={{'square',920,900,.12,.12},{'square',1390,1360,.09,.09},{'noise',0,0,.03,.3,0,.8}},
-  hurt={{'saw',240,110,.15,.26},{'noise',0,0,.08,.26,0,.25}},fall={{'noise',0,0,.2,.32,0,.12},{'sine',120,50,.2,.4}},fallbig={{'noise',0,0,.5,.5,0,.06},{'sine',90,30,.55,.7}},
-  shoot={{'noise',0,0,.09,.25,0,.6,'swell'},{'saw',420,140,.08,.16}},bolt={{'sine',980,320,.2,.26},{'sine',1470,480,.16,.12}},burst={{'noise',0,0,.2,.35,0,.3},{'sine',240,60,.18,.35}},
-  boom={{'noise',0,0,.45,.6,0,.1},{'sine',110,32,.45,.7}},cast={{'sine',330,660,.24,.17},{'sine',495,990,.24,.1,.04}},spell={{'sine',520,1040,.35,.18},{'sine',780,1560,.3,.12,.06}},
-  heal={{'sine',523,523,.3,.17},{'sine',659,659,.3,.16,.08},{'sine',784,784,.4,.16,.16}},blink={{'sine',300,1800,.16,.2},{'sine',1800,500,.14,.14,.12}},fizzle={{'noise',0,0,.25,.24,0,.5},{'sine',400,90,.22,.2}},
-  thunder={{'noise',0,0,1.1,.8,0,.05},{'noise',0,0,.12,.6,0,.7},{'sine',70,28,.9,.5}},growl={{'saw',88,58,.38,.3},{'saw',93,61,.38,.24}},breath={{'noise',0,0,.6,.5,0,.16,'swell'}},
-  chop={{'noise',0,0,.05,.5,0,.3},{'sine',260,130,.08,.4}},mine={{'square',1250,1180,.09,.12},{'noise',0,0,.05,.5,0,.5}},pick={{'noise',0,0,.08,.2,0,.5},{'sine',500,760,.09,.16}},dig={{'noise',0,0,.16,.45,0,.12}},
-  saw={{'noise',0,0,.14,.25,0,.55},{'noise',0,0,.14,.25,.18,.45}},anvil={{'square',1560,1540,.3,.1},{'sine',2340,2320,.35,.18},{'square',1560,1540,.3,.08,.22},{'sine',2340,2320,.35,.14,.22}},
-  brew={{'sine',180,320,.12,.25},{'sine',220,380,.12,.25,.12},{'sine',200,420,.12,.25,.24}},sizzle={{'noise',0,0,.5,.22,0,.85}},coin={{'sine',1320,1320,.06,.2},{'sine',1980,1980,.18,.2,.05}},
-  chest={{'saw',120,190,.22,.18},{'noise',0,0,.08,.3,.2,.2}},equip={{'noise',0,0,.06,.28,0,.4},{'square',700,560,.05,.07,.03}},drink={{'sine',300,520,.08,.25},{'sine',340,600,.08,.25,.12}},eat={{'noise',0,0,.06,.32,0,.3},{'noise',0,0,.06,.28,.13,.3}},
-  rank={{'sine',659,659,.12,.2},{'sine',988,988,.3,.2,.1}},triumph={{'square',392,392,.14,.1},{'square',523,523,.14,.1,.13},{'square',659,659,.14,.1,.26},{'square',784,784,.5,.12,.39},{'sine',392,392,.5,.16,.39}},
-  death={{'sine',330,110,1.1,.34},{'sine',247,82,1.2,.28,.1}},horn={{'saw',147,147,.5,.2},{'saw',220,220,.7,.2,.42}},mount={{'saw',260,420,.16,.14},{'saw',420,240,.2,.14,.15}},
-  splash={{'noise',0,0,.3,.4,0,.35}},cast_line={{'noise',0,0,.12,.18,0,.6,'swell'},{'sine',420,300,.1,.2,.2}},bite={{'sine',880,440,.08,.3},{'sine',880,440,.08,.3,.12}},travel={{'sine',220,880,.7,.22},{'sine',330,1320,.7,.15,.05},{'noise',0,0,.7,.14,0,.3,'swell'}}
-}
+-- The everyday sounds stand in foley.lua, and the voices of creatures in voices.lua. The packs add more.
+local foley=require 'foley'
+local specs={}
+for name,v in pairs(foley.specs) do specs[name]=v end
 S.specs=specs
 -- The voices of creatures. Each part of a family is a sound, such as wolf_call.
 S.families=require 'voices'
 require('more').each('voices',specs,S.families)
+for _,name in ipairs(foley.keep) do specs[name]=foley.specs[name] end
 for id,family in pairs(S.families) do
   for part,v in pairs(family) do
     if type(v)=='table' then
@@ -36,6 +22,29 @@ for id,family in pairs(S.families) do
     end
   end
 end
+-- A sound with the field takes has more than one version. The version 2 of step is step~2. S.takes holds the names for each sound.
+S.takes={}
+for name,v in pairs(specs) do if v.takes then S.takes[name]={name} end end
+for name,list in pairs(S.takes) do
+  for i=2,specs[name].takes do
+    local w={}
+    for k,x in pairs(specs[name]) do w[k]=x end
+    w.base,w.takes=name,nil
+    list[i]=name..'~'..i
+    specs[list[i]]=w
+  end
+end
+-- A sound that is not always in the memory is a family without a voice, together with its versions.
+for name in pairs(foley.specs) do
+  local v=specs[name]
+  if v==foley.specs[name] and not foley.core[name] then
+    local id='fx_'..name
+    S.families[id]={}
+    v.family,v.level=id,v.loud
+    for _,take in ipairs(S.takes[name] or {}) do specs[take].family,specs[take].level=id,v.loud end
+  end
+end
+S.foley=foley
 -- Each sound starts the noise at a number of its own, so it is the same sound in each game.
 local noise=1
 local function seed(name) noise=7 for i=1,#name do noise=(noise*31+name:byte(i))%2147483646+1 end end
@@ -44,6 +53,7 @@ local function sample(n,rate)
   local data=love.sound.newSoundData(n,rate,16,1)
   return data,ffi.cast('int16_t*',data:getFFIPointer())
 end
+-- The short form: a row of plain tones. A layer holds: wave, start and end pitch, seconds, volume, delay, and a filter for noise.
 local function layers(list)
   local len=0
   for _,l in ipairs(list) do len=max(len,(l[6] or 0)+l[4]) end
@@ -73,6 +83,8 @@ end
 --   throat: a tone or a row of pulses that runs through a mouth
 --   air: noise through a filter that moves
 --   knock: a row of short hits, clicks, drops or bells
+--   body: a thing of wood, stone or metal that something strikes
+--   tune: a short piece in the form of score.lua, for the instruments of the music
 -- A number that changes is a list of points. Each point is a part of the time from 0 to 1 and the value at that time.
 local BLOCK=32             -- The numbers change once in this many samples.
 local function line(t,u)
@@ -228,7 +240,7 @@ end
 local one={1,1}
 local function knock(x,n,rate,l)
   local time,at,count=n/rate,0,0
-  local over,fall,bend,snap,loose=l.over or one,l.fall or .02,l.bend or 1,l.snap or 0,l.loose or .5
+  local over,fall,bend,snap,loose=foley.modes[l.over] or l.over or one,l.fall or .02,l.bend or 1,l.snap or 0,l.loose or .5
   while at<time and count<(l.count or 1e9) do
     local u=at/time
     local vol=line(l.env or 1,u)*(1-loose*.35*(1+rand()))
@@ -251,6 +263,32 @@ local function knock(x,n,rate,l)
     count,at=count+1,at+(1+loose*.9*rand())/line(l.rate or 1,u)
   end
 end
+-- hz is the lowest tone of the thing, and modes holds pairs of an overtone and its level, or the name of a row in foley.lua. fall is the time in which the lowest tone fades,
+-- and the high ones fade sooner. hits holds pairs of a time in seconds and a strength. hard is the time of the touch in seconds: a short one
+-- is hard and bright. loose makes each version a little different.
+local whole={0,1}
+local function body(x,n,rate,l)
+  local hits,modes,fall,loose=l.hits or whole,foley.modes[l.modes] or l.modes or one,l.fall or .03,l.loose or .04
+  local hard=max(1,(l.hard or .002)*rate)
+  local push=ffi.new('float[?]',n)
+  for i=1,#hits,2 do
+    local at,vol=max(0,floor(hits[i]*(1+loose*rand())*rate)),hits[i+1]*(1+loose*3*rand())/hard
+    for j=0,min(floor(hard),n-1-at) do push[at+j]=push[at+j]+vol*(hard<2 and 1 or sin(pi*(j+.5)/(hard+1)))*(1+.3*rand()) end
+  end
+  for i=1,#modes,2 do
+    local hz=l.hz*modes[i]*(1+loose*.6*rand())
+    if hz<rate*.45 then
+      local r,w=exp(-1/(fall/max(1,modes[i])^.8*(1+loose*2*rand())*rate)),2*pi*hz/rate
+      local a,b,g,y1,y2=2*r*cos(w),-r*r,modes[i+1]*sin(w),0,0
+      for k=0,n-1 do
+        local y=push[k]*g+a*y1+b*y2
+        y2,y1=y1,y
+        x[k]=x[k]+y
+      end
+    end
+  end
+end
+local function tune(x,n,rate,l) require 'band'.write(l,x,n,rate) end
 -- Four loops of different length give the sound of a valley. time is the time in which the echo fades.
 local function echo(x,n,rate,time,wet)
   local out=ffi.new('float[?]',n)
@@ -269,7 +307,7 @@ local function echo(x,n,rate,time,wet)
   for i=0,n-1 do x[i]=x[i]+out[i] end
 end
 local function bend(x) if x>3 then return 1 elseif x<-3 then return -1 end return x*(27+x*x)/(27+9*x*x) end
-local kinds={throat=throat,air=air,knock=knock}
+local kinds={throat=throat,air=air,knock=knock,body=body,tune=tune}
 local LOUD=.12             -- The loudness of a voice beside the hero.
 local function voice(v)
   local rate=v.rate or 11025
@@ -301,7 +339,7 @@ local function voice(v)
     x0=u
     mix[i]=y0*min(1,i/24)*min(1,(n-1-i)/fade)
   end
-  local k=LOUD*v.level/loudness(mix,n,rate)
+  local k=LOUD*(v.level or v.loud or 1)/loudness(mix,n,rate)
   local data,out=sample(n,rate)
   -- A peak bends before the limit, so no sound clips.
   for i=0,n-1 do out[i]=bend(mix[i]*k/.9)*.9*32000 end

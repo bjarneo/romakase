@@ -607,7 +607,8 @@ When a creature with a `light` in `data.lua` dies, this light goes out during it
 The game has no audio files. A background thread writes each sound and each piece of music from numbers.
 
 - `voices.lua` holds the voices in families, such as `wolf`. A voice has the parts `call`, `hurt`, `blow` and `fall`. The file also holds the sounds of feet, wings, burning blades and marks on the ground.
-- `synth.lua` turns the numbers into sound.
+- `foley.lua` holds the everyday sounds: steps, blows, spells, crafts, doors and gear.
+- `synth.lua` turns the numbers into sound. It explains the kinds of layers.
 - `score.lua` holds the music as notes that you can read and change. Its head explains the fields of a piece.
 - `instruments.lua` builds the lute, the harp, the fiddle, the horn and the other instruments.
 - `band.lua` reads a piece and plays it.
@@ -618,16 +619,26 @@ A piece has a tune, a second voice, a bass, chords and sections. The thread send
 The music follows the place of the hero. The table `towns` in `score.lua` gives a town its own piece, and an inn has the piece `tavern`. A land, a cave or a lord of a pack has a piece in the file of that pack. When the hero comes to another land, the old piece fades and the new one starts after 2.5 seconds. A fight starts at once.
 After a piece, the land is silent for the seconds in its field `rest`. After a fight, the piece of the land goes on at the section where it stopped.
 
+The rules call a sound by its plain name, and the game chooses the version that fits:
+
+- `step` and `hoof` follow the ground. The table `ground` in `foley.lua` has a row for each floor and terrain. The steps of a hero in mail or plate also clink.
+- `equip` follows the piece that changed: cloth, leather, metal, a blade or wood.
+- `Synth.foley.blow(m,o,d)` returns the sound of a blow on the creature `m`. It looks at the armour and the body of the creature, the element of the blow and the weapon.
+- `Synth.foley.cast` holds the sound of a spell while the hero speaks. A bolt has the sound with the name of its picture, such as `bolt_fire`.
+
+The field `takes` gives a sound more than one version, and no version plays twice in a row. The list `core` names the sounds that are always in the memory.
+The thread builds each other sound when the game asks for it the first time. The sound then plays a few frames later.
+
 The hero has the families `hero_low` and `hero_high` with the parts `blow`, `hurt`, `roll`, `fall` and `low`. `G.cry` plays them, at most one in one second. Only the fall does not wait.
 Below the ground, each sound has an echo, a far wind blows, and drops of water fall in each cave without lava. OpenAL makes the echo in a thread of its own.
 The piece `boss` starts when a lord or a boss sees the hero. In his last phase it is faster and two half tones higher, and the parts with `fierce=true` join. It slows down and fades after the fight.
 
 The field `voice` of a creature in `data.lua` names its family. A larger body sounds lower, and the field `pitch` changes the voice of one creature.
-A content pack adds families with its function `voices(specs,families)`. A family can use a sound of another family.
+A content pack adds families with its function `voices(specs,families)`. A family can use a sound of another family. A layer can use a row of overtones of `foley.lua` by its name, such as `modes='wood'`.
 The game holds at most 3 MB of sounds, without the music. The thread keeps the recordings of the last pieces, at most 3.5 MB. When the packs bring more, the family that was not in use for the longest time makes room.
 The thread builds that family again when such a creature appears.
 
-The check script measures all sounds without a speaker and compares them with the limits for loudness, memory and time.
+The check script measures all sounds without a speaker and compares them with the limits for loudness, memory and time. It also tests the ground of the steps and the sound of a blow on each kind of body.
 With a folder and a name, it also writes WAV files and draws the wave and the spectrum of one family.
 
 ```sh
