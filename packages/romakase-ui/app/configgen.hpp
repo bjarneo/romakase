@@ -54,7 +54,8 @@ struct PlayerConfig {
 bool resolve_player_config(const std::string& system_id,
                            const std::string& rom_input,
                            PlayerConfig& out,
-                           std::string& err);
+                           std::string& err,
+                           const std::string& core_override = {});
 
 // Entry point for `romakase-configgen` symlink or `romakase-ui --configgen`.
 int run_configgen_cli(int argc, char** argv);

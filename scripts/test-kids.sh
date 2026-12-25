@@ -325,6 +325,32 @@ int main(int, char** argv) {
         check("a game without the launcher uses the active profile", saves(nullptr) == "/u/saves/snes /u/states/snes nord");
         fs::remove_all(data / "roms/snes");
     }
+    {
+        const auto rom = data / "test.cue";
+        const auto cores = data / "cores";
+        const auto conf = data / "psx.conf";
+        write(rom, "x");
+        setenv("ROMAKASE_CONF", conf.c_str(), 1);
+        setenv("ROMAKASE_CORE_DIR", cores.c_str(), 1);
+        setenv("ROMAKASE_HANDHELD", "1", 1);
+        rk::PlayerConfig cfg;
+        std::string err;
+        const auto psx = [&](const std::string& core = "") {
+            return rk::resolve_player_config("psx", rom, cfg, err, core);
+        };
+        check("a handheld without PCSX uses Beetle", psx() && cfg.core_name == "mednafen_psx_hw");
+        write(cores / "pcsx_rearmed_libretro.so", "x");
+        check("PCSX shares memory cards but not states with Beetle", psx() && cfg.core_name == "pcsx_rearmed" &&
+              cfg.saves_dir == "/u/saves/psx" && cfg.states_dir == "/u/states/psx/pcsx_rearmed");
+        check("--core selects the matching states", psx("mednafen_psx_hw") && cfg.states_dir == "/u/states/psx");
+        write(conf, "psx[\"test.cue\"].core=mednafen_psx_hw\n");
+        check("a game can resume its Beetle state", psx() && cfg.core_name == "mednafen_psx_hw" &&
+              cfg.states_dir == "/u/states/psx" && cfg.core_options.at("beetle_psx_hw_renderer") == "software");
+        unsetenv("ROMAKASE_HANDHELD");
+        setenv("ROMAKASE_CONF", paths.conf_path.c_str(), 1);
+        check("the PC still uses Beetle with both cores installed", psx() && cfg.core_name == "mednafen_psx_hw");
+        unsetenv("ROMAKASE_CORE_DIR");
+    }
     write(paths.conf_path, read(paths.conf_path) + "kids.pin=" + pin + "\nprofile.p2.kids.enabled=1\n");
     {
         Launcher l(paths);
