@@ -41,6 +41,13 @@ build() {
   rm -rf \
     "$BUILDROOT/usr/lib/udev/hwdb.bin" \
     "$BUILDROOT/etc/udev/hwdb.bin"
+
+  # The image of the handheld has no udev and no modules. So it needs no kmod
+  # and no OpenSSL, which is the largest file. A smaller image loads faster.
+  if [[ " ${HOOKS[*]} " != *" udev "* ]]; then
+    rm -f "$BUILDROOT"/usr/bin/{kmod,modprobe,insmod,rmmod,lsmod,modinfo,depmod} \
+      "$BUILDROOT"/usr/lib/lib{crypto,brotlienc,brotlidec,brotlicommon}.so*
+  fi
 }
 
 help() {

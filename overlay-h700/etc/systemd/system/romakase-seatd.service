@@ -1,0 +1,15 @@
+# Gives the display and the controls to the launcher. It starts much earlier
+# than systemd-logind, which needs D-Bus.
+[Unit]
+Description=Romakase: seat for the launcher
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=simple
+# udev gives the same access to the graphics chip and the display, but later.
+ExecStartPre=-/usr/bin/bash -c 'chgrp video /dev/dri/card*; chmod 0660 /dev/dri/card*; chmod 0666 /dev/dri/renderD*'
+ExecStart=/usr/bin/seatd -g romakase
+Restart=always
+RestartSec=1

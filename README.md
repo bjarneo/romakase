@@ -748,6 +748,7 @@ system/community/     the covers and the installed games of the community
 system/schemes/       more colour schemes, <name>.conf
 system/shaders/       more shaders, <name>.glsl
 system/core-options/  per-core libretro options saved from the Game Menu
+system/shader-cache/  compiled shaders of Mesa, safe to delete
 system/nm-connections Wi-Fi profiles      (bind-mounted to /etc/NetworkManager/system-connections)
 system/bluetooth      Bluetooth pairings  (bind-mounted to /var/lib/bluetooth)
 system/access         password hashes     (only root can change them)
@@ -794,6 +795,8 @@ UEFI firmware
   as it does in most VMs and on GPUs that gamescope cannot drive. The
   fallback stays on until the next boot.
 - When you quit `romakase-ui`, the login ends and autologin starts it again.
+- On the Anbernic handhelds the menu starts first and without a login. See
+  [Fast start](docs/anbernic-h700.md#fast-start).
 
 `romakase-ui` launches every game through `romakase-configgen` /
 `romakase-play`, releasing controllers and audio while the game runs and
@@ -1151,7 +1154,9 @@ scripts/
   run-qemu.sh           boot the image in QEMU
   build-h700.sh         build the handheld image
   build-h700-kernel.sh  build the handheld kernel and U-Boot from source
+  build-h700-mesa.sh    build the handheld graphics driver without LLVM
   h700-packages.sh      download or update the locked Arch Linux ARM packages
+  h700-boot-files.sh    list the files that the handheld reads first at a start
   sign-update.sh        sign a release for romakase-update
   test-*.sh             checks for updates, passwords, Web Drop, the phone gamepad, kids mode, profiles, community games and shaders
   preview-shader.sh     draw a picture with a shader

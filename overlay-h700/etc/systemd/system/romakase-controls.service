@@ -1,0 +1,15 @@
+# Lets udev find the controls while the launcher starts. systemd-udev-trigger.service
+# finds all other devices after the menu shows. The sound card and the backlight
+# start many more services, which slow down the launcher.
+[Unit]
+Description=Romakase: find the controls
+DefaultDependencies=no
+Wants=systemd-udevd.service
+After=romakase-launcher.service systemd-modules-load.service systemd-udevd-kernel.socket systemd-udevd-control.socket
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/udevadm trigger --action=add --subsystem-match=input --subsystem-match=drm

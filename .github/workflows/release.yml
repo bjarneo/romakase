@@ -127,9 +127,34 @@ jobs:
           retention-days: 2
           path: h700-kernel.tar.zst
 
+  build-h700-mesa:
+    name: Build Mesa for the H700
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache the finished Mesa package
+        id: mesa
+        uses: actions/cache@v4
+        with:
+          path: h700-mesa.tar
+          key: h700-mesa-${{ hashFiles('scripts/build-h700-mesa.sh', 'config/h700/packages.lock', 'config/pacman.conf') }}
+
+      - name: Build Mesa without LLVM
+        if: steps.mesa.outputs.cache-hit != 'true'
+        run: |
+          ./scripts/build-h700-mesa.sh
+          tar -C out/h700/mesa -cf h700-mesa.tar .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: h700-mesa
+          retention-days: 2
+          path: h700-mesa.tar
+
   build-h700:
     name: Build Anbernic H700 (ARM64)
-    needs: build-h700-kernel
+    needs: [build-h700-kernel, build-h700-mesa]
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -172,6 +197,16 @@ jobs:
         run: |
           mkdir -p out/h700/kernel
           tar --zstd -xf h700-kernel.tar.zst -C out/h700/kernel
+
+      - name: Download Mesa of the job build-h700-mesa
+        uses: actions/download-artifact@v4
+        with:
+          name: h700-mesa
+
+      - name: Install the Mesa package
+        run: |
+          mkdir -p out/h700/mesa
+          tar -xf h700-mesa.tar -C out/h700/mesa
 
       - name: Build H700 base, repo, rootfs, and disk image
         env:

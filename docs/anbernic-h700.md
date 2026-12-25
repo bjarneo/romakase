@@ -42,7 +42,15 @@ The first run compiles Linux 7.2, the device trees, Trusted Firmware-A and U-Boo
 ./scripts/build-h700-kernel.sh
 ```
 
-3. To use another kernel, pass `H700_KERNEL_DIR`:
+3. To build only the graphics driver, run:
+
+```sh
+./scripts/build-h700-mesa.sh
+```
+
+The script compiles Mesa with only the Panfrost driver and without LLVM. The package stays in `out/h700/mesa/`. When `config/h700/packages.lock` gets another Mesa version, set `VERSION` and `SHA256` in the script to that version.
+
+4. To use another kernel, pass `H700_KERNEL_DIR`:
 
 ```sh
 H700_BOARD=rg40xx-h H700_KERNEL_DIR=/path/to/h700-kernel ./scripts/build-h700.sh
@@ -50,7 +58,7 @@ H700_BOARD=rg40xx-h H700_KERNEL_DIR=/path/to/h700-kernel ./scripts/build-h700.sh
 
 `H700_KERNEL_DIR` must contain `Image`, `dtbs/*.dtb`, `lib/modules/<version>/` and `u-boot-sunxi-with-spl.bin`. The folder `lib/firmware/` is optional. `scripts/build-h700.sh` puts `lib/firmware/panels/*.panel` and `lib/firmware/rtw88/rtw8821c_fw.bin` into `initramfs-romakase.img`, so built-in display and Wi-Fi drivers find them.
 
-4. To use another `u-boot-sunxi-with-spl.bin`, pass `UBOOT_BIN`:
+5. To use another `u-boot-sunxi-with-spl.bin`, pass `UBOOT_BIN`:
 
 ```sh
 UBOOT_BIN=/path/to/u-boot-sunxi-with-spl.bin ./scripts/build-h700.sh
@@ -222,6 +230,8 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 | N64 GLideN64 options | `320x240`, `BilinearMode=standard`, `EnableCopyColorToRDRAM=Off`, `EnableCopyDepthToRDRAM=Off`, `EnableLODEmulation=False`, `HybridFilter=False`, `MaxTxCacheSize=1500`, `FrameDuping=True` | Avoids costly per-frame Panfrost GPU→CPU readbacks and 3-point shader emulation while keeping `EnableFBEmulation=True` for accurate framebuffer effects (2–3× faster on Mali-G31: *Super Mario 64* 55→107 FPS, *Ocarina of Time* 28→91 FPS uncapped). Keep `ThreadedRenderer=False` on Panfrost. |
 | CPU & GPU governors | `performance` | `romakase-h700-hwinit` locks Cortex-A53 cores (1.416 GHz) and Mali-G31 devfreq (648 MHz instead of idling at 420 MHz under `simple_ondemand`) to prevent frame-pacing dips. |
 | Compressed swap (`zram`) | `512` MiB (`zstd`/`lz4`) | Zero RAM cost when idle; prevents OOM kills on 1 GiB handhelds when loading large ROMs or N64 savestates. |
+| System image | `threads=percpu` | Each of the 4 cores unpacks its own SquashFS blocks, directly into the page cache. The initramfs hook uses the kernel default when a custom kernel refuses the option. |
+| Shader cache | `/userdata/system/shader-cache`, 128 MB | Compiled shaders stay after a restart. The home folder is in RAM. |
 | `MESA_EXTENSION_OVERRIDE` | disables `*_copy_image` | Avoids slow synchronous CPU untiling fallbacks on Mali-G31 Panfrost. |
 
 User settings in the `START` menu, the in-game Game Menu, or `/userdata/system/romakase.conf` override the handheld defaults. To enable a shader on one system or change a core option, edit `/userdata/system/romakase.conf`:
@@ -229,6 +239,32 @@ User settings in the `START` menu, the in-game Game Menu, or `/userdata/system/r
 ```ini
 gba.shader=lcd
 psx.core_opt.beetle_psx_hw_cd_fastload=4x
+```
+
+## Fast start
+
+The menu starts before the other parts of the system. The order is:
+
+1. The kernel starts the initramfs. It has no `udev`, because the drivers of the card and the display are in the kernel.
+2. The initramfs mounts `romakase.sfs` and `/userdata`. It also starts to read the files of `/usr/share/romakase/boot-files` into the memory.
+3. systemd starts `romakase-boot.target`. This target has only `/userdata`, `seatd` and the launcher.
+4. `romakase-launcher.service` starts `cage` and `romakase-ui` as the user `romakase`. There is no login on `tty1`.
+5. `romakase-ui` creates the file `/run/romakase-launcher/romakase-menu` when the menu shows.
+6. `romakase-boot-rest.service` sees this file and starts `multi-user.target` with the sound, Wi-Fi, Bluetooth and SSH. It starts them after 10 seconds in any case.
+
+These parts of the build also make the start faster:
+
+| Part | Effect |
+|---|---|
+| `scripts/build-h700-mesa.sh` | The graphics driver has 21 MB. The driver of Arch Linux ARM and LLVM have 214 MB. |
+| `-b 128K` for `romakase.sfs` | A read of a small part of a file does not load 1 MB from the card. |
+| `config/h700/boot-order.list` | The files of a start are next to each other on the card. |
+| `CONFIG_CRYPTO_DEV_SUN8I_CE_TRNG` | The chip gives random numbers at once. Without it, the first program that needs one waits for 0.7 seconds. |
+
+To see when the menu showed, in seconds after the start of the kernel, run this command over SSH:
+
+```sh
+grep 'menu on the screen' /run/romakase-launcher/cage.log
 ```
 
 ## Controls on H700

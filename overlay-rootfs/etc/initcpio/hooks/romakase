@@ -8,6 +8,8 @@
 
 run_hook() {
   mount_handler="romakase_mount_handler"
+  # Without the udev hook, no udev rule draws the boot picture.
+  [ "$udevd_running" -eq 1 ] || romakase-splash 2>/dev/null
 }
 
 romakase_mount_handler() {
@@ -39,7 +41,10 @@ romakase_mount_handler() {
   esac
   msg ":: romakase: root image $sfs_name"
 
-  if ! mount -t squashfs -o ro,loop "/run/romakase/boot/$sfs_name" /run/romakase/lower; then
+  # With "percpu", each processor core unpacks its own blocks. The kernel default is one core.
+  # A kernel without this option refuses the first mount.
+  if ! mount -t squashfs -o ro,loop,threads=percpu "/run/romakase/boot/$sfs_name" /run/romakase/lower 2>/dev/null &&
+     ! mount -t squashfs -o ro,loop "/run/romakase/boot/$sfs_name" /run/romakase/lower; then
     echo "Failed to mount /run/romakase/boot/$sfs_name"
     launch_interactive_shell
   fi
@@ -63,6 +68,22 @@ romakase_mount_handler() {
   mount -t overlay overlay \
     -o "lowerdir=/run/romakase/lower,upperdir=/run/romakase/rw/upper,workdir=/run/romakase/rw/work" \
     "$newroot"
+
+  # The handheld has no udev here. There, these two steps save seconds at each start.
+  if [ "$udevd_running" -eq 0 ]; then
+    # Mount /userdata now. Later, systemd waits for udev to find the partition.
+    share="$(blkid -L SHARE 2>/dev/null)" &&
+      mount -t ext4 -o noatime "$share" "$newroot/userdata" 2>/dev/null
+    # Read the files of the start from the card while systemd starts. Each line
+    # of the list is one reader. All readers start now, because the switch to the
+    # new root deletes the programs of this image.
+    if [ -f "$newroot/usr/share/romakase/boot-files" ]; then
+      while read -r files; do
+        # shellcheck disable=SC2086 # the names have wildcards
+        (cd "$newroot" && exec cat $files >/dev/null 2>&1) &
+      done <"$newroot/usr/share/romakase/boot-files"
+    fi
+  fi
 }
 
 # vim: set ft=sh ts=2 sw=2 et:

@@ -1,0 +1,50 @@
+# The order of the files in the system image of the handheld. The files of
+# scripts/h700-boot-files.sh come first, then these files and folders. A start
+# reads them, so they are next to each other on the card.
+
+# systemd and the display
+usr/lib/systemd/system
+etc/systemd
+usr/lib/systemd/system-generators
+usr/lib/udev/rules.d
+usr/share/drirc.d
+usr/share/libinput
+usr/share/xkeyboard-config-2
+usr/share/X11/xkb
+usr/share/glvnd
+usr/local/bin
+etc/fstab
+etc/passwd
+etc/group
+etc/nsswitch.conf
+etc/ld.so.cache
+etc/romakase-release
+usr/lib/locale
+
+# the pictures of the menu
+usr/share/romakase/scenes
+usr/share/romakase/defaults.yml
+usr/share/romakase/games/gamelist.xml
+
+# the services that start after the menu
+etc
+usr/lib/tmpfiles.d
+usr/lib/sysctl.d
+usr/lib/modules-load.d
+usr/share/dbus-1
+usr/share/polkit-1
+usr/lib/polkit-1
+usr/lib/security
+usr/bin/NetworkManager
+usr/bin/wpa_supplicant
+usr/lib/NetworkManager
+usr/share/pipewire
+usr/lib/pipewire-0.3
+usr/lib/spa-0.2
+usr/share/wireplumber
+usr/lib/wireplumber-0.5
+usr/share/alsa
+usr/share/alsa-card-profile
+usr/lib/systemd/user
+usr/lib/systemd/network
+usr/lib/bluetooth

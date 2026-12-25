@@ -1,0 +1,11 @@
+# The default target of the handheld. It has only what the menu needs.
+# romakase-boot-rest.service starts multi-user.target when the menu shows.
+[Unit]
+Description=Romakase: menu
+DefaultDependencies=no
+Wants=romakase-launcher.service romakase-boot-rest.service
+# The menu waits for these two at the first start and after an update.
+Wants=romakase-firstboot-grow.service romakase-userdata-init.service
+Wants=systemd-modules-load.service systemd-udevd.service romakase-controls.service
+Conflicts=rescue.target emergency.target
+AllowIsolate=yes

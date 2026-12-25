@@ -1,8 +1,11 @@
 [Unit]
 Description=Romakase: grow SHARE to fill the disk (first boot)
+# The launcher waits for this service, so it starts before sysinit.target.
+DefaultDependencies=no
+Conflicts=shutdown.target
 RequiresMountsFor=/userdata
 ConditionPathExists=!/userdata/system/.grown
-Before=romakase-userdata-init.service
+Before=shutdown.target romakase-userdata-init.service
 
 [Service]
 Type=oneshot

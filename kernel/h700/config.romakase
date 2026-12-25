@@ -14,3 +14,15 @@ CONFIG_VIRTIO_MENU=y
 CONFIG_VIRTIO_MMIO=y
 CONFIG_VIRTIO_PCI=y
 CONFIG_VIRTIO_BLK=y
+
+# The system image is one SquashFS file. Each core unpacks its own blocks, directly into the page cache.
+# CONFIG_SQUASHFS_FILE_CACHE is not set
+CONFIG_SQUASHFS_FILE_DIRECT=y
+CONFIG_SQUASHFS_CHOICE_DECOMP_BY_MOUNT=y
+CONFIG_SQUASHFS_MOUNT_DECOMP_THREADS=y
+
+# The first program that asks for random numbers waits until the kernel has
+# enough entropy. Without a hardware source, that takes 0.7 seconds of the start.
+CONFIG_CRYPTO_ENGINE=y
+CONFIG_CRYPTO_DEV_SUN8I_CE=y
+CONFIG_CRYPTO_DEV_SUN8I_CE_TRNG=y

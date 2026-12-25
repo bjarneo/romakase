@@ -1,0 +1,30 @@
+# The launcher of the handheld. It takes the place of the login on tty1. It
+# needs only the display and /userdata, so it does not wait for D-Bus, the
+# audio, the network or a login. The controls connect when udev finds them.
+[Unit]
+Description=Romakase: launcher
+DefaultDependencies=no
+Requires=romakase-seatd.service userdata.mount
+Wants=tmp.mount
+After=romakase-seatd.service userdata.mount tmp.mount
+Conflicts=getty@tty1.service shutdown.target
+Before=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=romakase
+WorkingDirectory=/home/romakase
+# /run/user/1000 does not exist yet, so Wayland uses a folder of its own.
+RuntimeDirectory=romakase-launcher
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=restart
+Environment=XDG_RUNTIME_DIR=/run/romakase-launcher LIBSEAT_BACKEND=seatd
+# cage starts before udev finds the controls. Without this, it stops when there are none.
+Environment=WLR_LIBINPUT_NO_DEVICES=1
+Environment=PIPEWIRE_RUNTIME_DIR=/run/user/1000 PULSE_RUNTIME_PATH=/run/user/1000/pulse
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+# seatd does not report when its socket is ready, so wait for the socket.
+ExecStart=/usr/bin/bash -c 'for ((i = 0; i < 500; ++i)); do [[ -S /run/seatd.sock ]] && break; sleep 0.01; done; . /etc/profile.d/romakase-h700.sh; . /usr/local/bin/romakase-session'
+Restart=always
+RestartSec=1

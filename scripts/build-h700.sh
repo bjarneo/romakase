@@ -6,6 +6,7 @@
 # Produces:
 #   out/h700/repo/                    local aarch64 [romakase] pacman repo
 #   out/h700/kernel/                  kernel, modules, device trees and U-Boot
+#   out/h700/mesa/                    Mesa for the Mali-G31, without LLVM
 #   out/h700/u-boot-sunxi-with-spl.bin  U-Boot + SPL + TF-A BL31 for sun50i_h616/H700
 #   out/h700/romakase-h700.sfs        read-only root (SquashFS, zstd)
 #   out/h700/romakase-h700.img        raw MBR SD card image (for dd / balenaEtcher)
@@ -17,7 +18,7 @@
 #   Partition 1  ROMAKASE  1536 MiB  FAT32  extlinux.conf, Image, initramfs, dtb.img, romakase.sfs
 #   Partition 2  SHARE      256 MiB  ext4   /userdata (grown on first boot)
 #
-# Usage: ./scripts/build-h700.sh [kernel] [base] [repo] [uboot] [rootfs] [image]
+# Usage: ./scripts/build-h700.sh [kernel] [mesa] [base] [repo] [uboot] [rootfs] [image]
 #        (default: all)
 #
 # Environment:
@@ -49,9 +50,9 @@ CUSTOM_KERNEL="${H700_KERNEL_DIR:-}"
 KERNEL_DIR="${CUSTOM_KERNEL:-$OUT/kernel}"
 
 STAGES=("$@")
-((${#STAGES[@]})) || STAGES=(kernel base repo uboot rootfs image)
+((${#STAGES[@]})) || STAGES=(kernel mesa base repo uboot rootfs image)
 for s in "${STAGES[@]}"; do
-  case "$s" in kernel | base | repo | uboot | rootfs | image) ;; *) echo "unknown stage: $s" >&2; exit 1 ;; esac
+  case "$s" in kernel | mesa | base | repo | uboot | rootfs | image) ;; *) echo "unknown stage: $s" >&2; exit 1 ;; esac
 done
 
 log() { printf '\033[1;35m==> build-h700:\033[0m %s\n' "$*"; }
@@ -68,6 +69,10 @@ stage_kernel() {
     return 0
   fi
   ENGINE="$ENGINE" "$ROOT/scripts/build-h700-kernel.sh"
+}
+
+stage_mesa() {
+  ENGINE="$ENGINE" "$ROOT/scripts/build-h700-mesa.sh"
 }
 
 stage_base() {
@@ -164,6 +169,8 @@ stage_rootfs() {
   log "building aarch64 H700 rootfs"
   [[ -f "$OUT_REPO/romakase.db.tar.zst" ]] || die "local repo missing; run ./scripts/build-h700.sh repo first"
 
+  compgen -G "$OUT/mesa/*.pkg.tar.zst" >/dev/null || die "no Mesa in out/h700/mesa; run ./scripts/build-h700.sh mesa first"
+
   local f
   for f in Image dtbs lib/modules; do
     [[ -e "$KERNEL_DIR/$f" ]] || die "no $f in $KERNEL_DIR; run ./scripts/build-h700.sh kernel first"
@@ -183,9 +190,12 @@ stage_rootfs() {
       rm -rf --one-file-system "$ROOTFS"
       mkdir -p "$ROOTFS"
 
-      # The files of the lock, and the packages from the stage "repo". No download.
+      # The files of the lock, the packages from the stage "repo" and the Mesa
+      # package from the stage "mesa". No download. This Mesa needs no LLVM.
       mapfile -t files < <(
-        ./scripts/h700-packages.sh list image | sed "s|^|work/h700/packages/|"
+        ./scripts/h700-packages.sh list image |
+          grep -vE "^(mesa|llvm-libs|lm_sensors|spirv-tools)-([0-9]+:)?[0-9]" | sed "s|^|work/h700/packages/|"
+        printf "%s\n" out/h700/mesa/*.pkg.tar.zst
         tar -xOf out/h700/repo/romakase.db.tar.zst --wildcards "*/desc" |
           sed -n "/^%FILENAME%\$/{n;s|^|out/h700/repo/|;p}"
       )
@@ -356,12 +366,14 @@ CHROOT
       umount "$ROOTFS"
 
       ln -sf ../run/systemd/resolve/stub-resolv.conf "$ROOTFS/etc/resolv.conf"
-      systemctl --root="$ROOTFS" set-default multi-user.target
       systemctl --root="$ROOTFS" enable \
         NetworkManager.service systemd-resolved.service bluetooth.service systemd-timesyncd.service \
         romakase-firstboot-grow.service romakase-userdata-init.service \
         romakase-system-setup.service romakase-h700-hwinit.service romakase-h700-keys.service
-      systemctl --root="$ROOTFS" mask \
+      # The menu starts first, without a login on tty1. romakase-boot-rest.service
+      # starts multi-user.target when the menu shows.
+      systemctl --root="$ROOTFS" set-default romakase-boot.target
+      systemctl --root="$ROOTFS" mask getty@tty1.service \
         systemd-firstboot.service sshdgenkeys.service NetworkManager-wait-online.service \
         systemd-journal-flush.service systemd-update-utmp.service \
         systemd-binfmt.service proc-sys-fs-binfmt_misc.automount \
@@ -378,6 +390,10 @@ CHROOT
         remote-fs.target archlinux-keyring-wkd-sync.timer shadow.timer
       systemctl --root="$ROOTFS" --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
       : >"$ROOTFS/etc/machine-id"
+
+      # The initramfs reads these files from the card while systemd starts.
+      chroot "$ROOTFS" /bin/bash -s <scripts/h700-boot-files.sh >"$ROOTFS/usr/share/romakase/boot-files"
+      [[ "$(wc -l <"$ROOTFS/usr/share/romakase/boot-files")" == 2 ]] || { echo "wrong list of boot files" >&2; exit 1; }
 
       rm -rf "$ROOTFS"/var/cache/pacman/pkg/* "$ROOTFS"/var/lib/pacman/sync/* \
         "$ROOTFS"/var/log/* "$ROOTFS"/tmp/* "$ROOTFS"/root/.cache \
@@ -443,10 +459,15 @@ stage_image() {
       SOURCE_DATE_EPOCH="$(stat -c %Y "$ROOTFS/etc/romakase-release")"
       export SOURCE_DATE_EPOCH MTOOLS_SKIP_CHECK=1
 
+      # The card reads 24 MB in one second. So the blocks are small, and the
+      # files that a start reads are next to each other.
       echo "==> h700-image: mksquashfs (zstd level $SFS_LEVEL)"
       rm -f "$SFS"
+      { tr " " "\n" <"$ROOTFS/usr/share/romakase/boot-files" | awk "!seen[\$0]++"
+        sed "/^#/d; /^\$/d" /src/config/h700/boot-order.list
+      } | awk "!seen[\$0]++ { print \$0, 32000 - NR }" >"$STAGE/sort"
       mksquashfs "$ROOTFS" "$SFS" -noappend -quiet -no-progress -no-exports \
-        -comp zstd -Xcompression-level "$SFS_LEVEL" -b 1M \
+        -comp zstd -Xcompression-level "$SFS_LEVEL" -b 128K -sort "$STAGE/sort" \
         -wildcards -e "boot/*" "var/cache/pacman/pkg/*" "var/lib/pacman/sync/*" "tmp/*" "run/*"
       echo "==> h700-image: romakase-h700.sfs: $(du -h "$SFS" | cut -f1)"
 

@@ -1,0 +1,14 @@
+# The audio, the network and all other services start here, after the menu shows.
+# So they do not take the processor and the card from the launcher.
+[Unit]
+Description=Romakase: start the other services when the menu shows
+DefaultDependencies=no
+After=romakase-launcher.service
+Conflicts=shutdown.target
+Before=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The launcher writes this file. After 10 seconds, start the services in all cases.
+ExecStart=/usr/bin/bash -c 'for ((i = 0; i < 200; ++i)); do [[ -e /run/romakase-launcher/romakase-menu ]] && break; sleep 0.05; done; exec systemctl --no-block start multi-user.target'

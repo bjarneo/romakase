@@ -1,8 +1,12 @@
 [Unit]
 Description=Romakase: prepare /userdata (folders and default config)
+# The launcher waits for this service, so it starts before sysinit.target.
+DefaultDependencies=no
+Conflicts=shutdown.target
 RequiresMountsFor=/userdata
-After=romakase-firstboot-grow.service
-Before=getty@tty1.service romakase-webdrop.service
+Wants=home-romakase-.ssh.mount
+After=romakase-firstboot-grow.service home-romakase-.ssh.mount
+Before=shutdown.target getty@tty1.service romakase-webdrop.service
 
 [Service]
 Type=oneshot

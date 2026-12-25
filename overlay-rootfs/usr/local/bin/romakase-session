@@ -15,6 +15,16 @@ CONF=/userdata/system/romakase.conf
 STAMP="$RUN/romakase-gamescope-failed"
 GRACE=20
 
+# On the handheld, this session starts before romakase-userdata-init.service ends.
+# At the first start and after an update, wait until /userdata is ready.
+version=""
+[[ -r /etc/romakase-release ]] && version="$(</etc/romakase-release)"
+for ((i = 0; i < 1200; ++i)); do
+  [[ -z "$version" ]] && break
+  [[ -r /userdata/system/.init-version && "$(</userdata/system/.init-version)" == "$version" ]] && break
+  sleep 0.05
+done
+
 setting=""
 if [[ -r "$CONF" ]]; then
   while IFS='=' read -r k v; do
@@ -29,6 +39,13 @@ if [[ -r "$CONF" ]]; then
   done <"$CONF"
 fi
 
+# The home folder is in RAM, so a restart deletes the shader cache of Mesa.
+# Keep the cache on SHARE. Mesa removes the oldest shaders above the limit.
+SHADER_CACHE=/userdata/system/shader-cache
+if mkdir -p "$SHADER_CACHE" 2>/dev/null && [[ -w "$SHADER_CACHE" ]]; then
+  export MESA_SHADER_CACHE_DIR="$SHADER_CACHE" MESA_SHADER_CACHE_MAX_SIZE=128M
+fi
+
 # Show the boot picture until the compositor draws, also after a restart of the launcher.
 romakase-splash 2>/dev/null
 
@@ -36,6 +53,13 @@ romakase-splash 2>/dev/null
 # (Linux 7.x simpledrm handoff may leave the active GPU on card1).
 for ((i = 0; i < 150; ++i)); do
   compgen -G "/dev/dri/card[0-9]*" >/dev/null && break
+  sleep 0.02
+done
+
+# The compositor also draws through the render node, when there is one. udev gives access to it.
+for ((i = 0; i < 150; ++i)); do
+  nodes=(/dev/dri/renderD*)
+  [[ ! -e "${nodes[0]}" || -r "${nodes[0]}" && -w "${nodes[0]}" ]] && break
   sleep 0.02
 done
 
@@ -75,6 +99,7 @@ if ((skip_gamescope == 0)); then
   romakase-splash 2>/dev/null
 fi
 
+[[ ! -f "$RUN/cage.log" ]] || mv -f "$RUN/cage.log" "$RUN/cage.log.old"
 export ROMAKASE_DISPLAY=cage
 # Force native Wayland so wlroots does not spawn Xwayland (saves ~62 MiB RAM).
 export SDL_VIDEODRIVER=wayland

@@ -1,7 +1,8 @@
 [Unit]
 Description=Romakase Allwinner H700 hardware initialization
 After=systemd-udevd.service sound.target
-Before=getty@tty1.service
+# The launcher does not wait for this service. PipeWire needs the mixer first.
+Before=user@1000.service
 
 [Service]
 Type=oneshot
