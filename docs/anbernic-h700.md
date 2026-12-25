@@ -226,7 +226,7 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 | `gba.scaling` | `fit` | Fills the full width (`640×427` sharp-bilinear on 4:3 panels, exact 3× `720×480` on 3:2/1:1 panels) instead of shrinking 240×160 to a 2× `480×320` box on 640×480 displays. |
 | `audio_latency` | `64` ms | Prevents audio crackles under Wayland when frame times vary, paired with Dynamic Rate Control. |
 | `rewind_buffer_mb` | `32` MiB | Keeps rewind memory bounded on 1 GiB handhelds. |
-| PSX renderer | `software` | Consistent frame pacing on Mali-G31; overridable via `psx.core_opt.beetle_psx_hw_renderer`. |
+| PSX core | [PCSX-ReARMed](../packages/libretro-pcsx-rearmed/PKGBUILD) | Uses the ARM64 recompiler and NEON renderer. Set `psx.core=mednafen_psx_hw` to use Beetle PSX HW and its existing save states. |
 | N64 GLideN64 options | `320x240`, `BilinearMode=standard`, `EnableCopyColorToRDRAM=Off`, `EnableCopyDepthToRDRAM=Off`, `EnableLODEmulation=False`, `HybridFilter=False`, `MaxTxCacheSize=1500`, `FrameDuping=True` | Avoids costly per-frame Panfrost GPU→CPU readbacks and 3-point shader emulation while keeping `EnableFBEmulation=True` for accurate framebuffer effects (2–3× faster on Mali-G31: *Super Mario 64* 55→107 FPS, *Ocarina of Time* 28→91 FPS uncapped). Keep `ThreadedRenderer=False` on Panfrost. |
 | CPU & GPU governors | `performance` | `romakase-h700-hwinit` locks Cortex-A53 cores (1.416 GHz) and Mali-G31 devfreq (648 MHz instead of idling at 420 MHz under `simple_ondemand`) to prevent frame-pacing dips. |
 | Compressed swap (`zram`) | `512` MiB (`zstd`/`lz4`) | Zero RAM cost when idle; prevents OOM kills on 1 GiB handhelds when loading large ROMs or N64 savestates. |
@@ -238,6 +238,7 @@ User settings in the `START` menu, the in-game Game Menu, or `/userdata/system/r
 
 ```ini
 gba.shader=lcd
+psx.core=mednafen_psx_hw
 psx.core_opt.beetle_psx_hw_cd_fastload=4x
 ```
 
