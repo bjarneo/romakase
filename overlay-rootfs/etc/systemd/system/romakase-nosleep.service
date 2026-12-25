@@ -1,0 +1,9 @@
+# romakase-system-setup starts this service when system.nosleep is on.
+[Unit]
+Description=Romakase: keep the device awake
+After=NetworkManager.service
+
+[Service]
+ExecStartPre=/usr/local/bin/romakase-nosleep on
+ExecStart=/usr/bin/systemd-inhibit --what=sleep:idle:handle-lid-switch:handle-suspend-key --mode=block --who=RomakaseOS "--why=No sleep is on in the settings" sleep infinity
+ExecStopPost=/usr/local/bin/romakase-nosleep off

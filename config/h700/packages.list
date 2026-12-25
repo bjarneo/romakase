@@ -14,7 +14,7 @@ extra/mesa
 pipewire pipewire-alsa pipewire-pulse wireplumber alsa-utils
 
 # Network and sharing
-networkmanager polkit bluez bluez-utils openssh
+networkmanager iw polkit bluez bluez-utils openssh
 
 # Frontend, native player & emulation cores (cage Wayland kiosk compositor;
 # gamescope is omitted because Mali-G31 lacks the Vulkan extensions it requires)

@@ -17,6 +17,7 @@ dd2b30b9047f37aa3059c5c314681d00888cc3b31320a4f530b1f13bc7a4f24d build       cor
 bb43865ef5175a607337bbe4d90c3e05a3b7b216c8284c6b5a4625b0caadfaf4 image       core/gpm-1.20.7.r38.ge82d1a6-7-aarch64.pkg.tar.xz
 a68225c6b46bb72f80e2bf7349588042785fabf32b1c9f60e8e59919085a762c build       core/groff-1.24.2-1-aarch64.pkg.tar.xz
 7230d6a893b7222098a919dc2f5ef1b36c1f9a476e68049cb2f3f33ca0118a0a build       core/guile-3.0.12-1-aarch64.pkg.tar.xz
+e925035ffa55196d8627810ec30be3c4a87291ff61e8881aa22767d76c85f3e7 image       core/iw-6.17-1-aarch64.pkg.tar.xz
 09fbdc36a162be970ca6a2bdf95e778b998eeaacfc1655a8d73ae262ad1f9298 build       core/libisl-0.28-1-aarch64.pkg.tar.xz
 91c23ad752247d9784bbd2c3da96f379efd6360a5a88c2316d458bb2ecda093c build       core/libmpc-1.4.1-1-aarch64.pkg.tar.xz
 064e9d5e1dcd6840943e87964ea233694e9911d281e1747b6c7f885199dcaa86 build       core/libtool-2.6.0+r23+gb08cb0a0-1-aarch64.pkg.tar.xz

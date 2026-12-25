@@ -55,6 +55,7 @@ if [[ -z "$webdrop_want" ]]; then
   webdrop_want="$(get system.samba.enabled 1)"
 fi
 toggle romakase-webdrop.service "$webdrop_want"
+toggle romakase-nosleep.service "$(get system.nosleep 0)"
 
 ssid="$(get wifi.ssid)"
 if enabled "$(get wifi.enabled 0)" && [[ -n "$ssid" ]]; then

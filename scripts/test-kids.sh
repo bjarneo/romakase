@@ -354,6 +354,12 @@ int main(int, char** argv) {
         check("the list has only the real profile", l.ui.profile() == "p2");
     }
 
+    {
+        Launcher l(paths);
+        l.press("start up up up up up a a");
+        check("the developer mode keeps the device awake", has(read(paths.conf_path), "system.nosleep=1\n"));
+    }
+
     int counted = 0, calls = 0;
     const std::string saved = (data / "saved").string();
     double ran = play(("trap 'echo yes >" + saved + "; exit 0' TERM; while :; do sleep 0.05; done").c_str(), 1.2, 5, counted, calls);

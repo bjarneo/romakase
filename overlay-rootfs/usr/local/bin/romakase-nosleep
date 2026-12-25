@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Turn the power saving of Wi-Fi off and on again. romakase-nosleep.service uses this script.
+#
+# Usage: romakase-nosleep on|off
+set -euo pipefail
+
+CONF=/run/NetworkManager/conf.d/romakase-nosleep.conf
+
+case "${1:-}" in
+  on)
+    # NetworkManager uses this file for the next connection.
+    mkdir -p "${CONF%/*}"
+    printf '[connection]\nwifi.powersave=2\n' >"$CONF"
+    power_save=off
+    ;;
+  off)
+    rm -f "$CONF"
+    power_save=on
+    ;;
+  *)
+    echo "Usage: romakase-nosleep on|off" >&2
+    exit 2
+    ;;
+esac
+nmcli general reload conf 2>/dev/null || true
+
+# iw changes the connection that is open now.
+for wifi in /sys/class/net/*/phy80211; do
+  [[ -e "$wifi" ]] || continue
+  wifi="${wifi%/*}"
+  iw dev "${wifi##*/}" set power_save "$power_save" || true
+done

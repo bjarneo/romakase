@@ -84,7 +84,7 @@ public:
 
 private:
     enum class MenuScope { Global, System, Game };
-    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, PadQr, Access, Profiles, Kids, KidsGames, Pin, Update };
+    enum class MenuPage { Main, Wifi, Osk, Bluetooth, WebDropQr, PadQr, Access, Profiles, Kids, KidsGames, Pin, Update, Developer };
     enum class OskPurpose { Wifi, CurrentPassword, NewPassword, ProfileName };
     enum class AccessRow { Password, Ssh, WebDrop };
     enum class KidsRow { Mode, Games, Time, Pin };
@@ -111,6 +111,7 @@ private:
         Profiles,
         Kids,
         Update,
+        Developer,
         Rescan,
         Reboot,
         Poweroff,
@@ -202,6 +203,8 @@ private:
     void handle_osk_action(Action act, double now_sec);
     bool handle_typed(char c, double now_sec, LaunchRequest* out_launch);
     void handle_access_action(Action act);
+    void handle_developer_action(Action act);
+    bool no_sleep() const;
     void leave_page();
 
     void open_kids();
@@ -260,6 +263,7 @@ private:
     void render_wifi_page(float panel_x, float panel_w);
     void render_bt_page(float panel_x, float panel_w);
     void render_access_page(float panel_x, float panel_w);
+    void render_developer_page(float panel_x, float panel_w);
     void render_kids_page(float panel_x, float panel_w);
     void render_kids_games_page(float panel_x, float panel_w);
     void render_pin_overlay();

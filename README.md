@@ -232,6 +232,17 @@ To turn off SSH or Web Drop, open `Remote access` in the launcher. You can also
 set `system.ssh.enabled=0` or `system.webdrop.enabled=0` in
 [`romakase.conf`](#settings).
 
+### Developer mode
+
+Press `START` and open `Developer mode`. When `No sleep` is on:
+
+- Wi-Fi does not save power, so SSH answers faster.
+- The picture does not become dark after 10 minutes.
+- A closed lid does not stop a laptop.
+
+The battery is empty sooner. The setting stays after a restart. Its name in
+[`romakase.conf`](#settings) is `system.nosleep`.
+
 ## Supported systems
 
 Each row is one folder under `/userdata/roms/`. The core is the libretro
@@ -708,6 +719,7 @@ These system keys apply at the next boot:
 | `system.timezone` | `UTC` | time zone, for example `Europe/Oslo` |
 | `system.gamescope` | `auto` | `auto` tries gamescope first; `0` (or `false`, `no`, `off`) always uses cage |
 | `system.ssh.enabled` | `1` | SSH server, starts only with a password or an SSH key |
+| `system.nosleep` | `0` | [no sleep](#developer-mode), for work over SSH |
 | `system.webdrop.enabled` | `1` | browser upload portal at `http://romakase.local` |
 | `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or press **START > wi-fi** in the UI) |
 

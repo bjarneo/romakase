@@ -280,6 +280,10 @@ bool RomakaseUi::system_enabled(const char* key) const {
     return value.empty() || is_on(value);
 }
 
+bool RomakaseUi::no_sleep() const {
+    return is_on(conf_.get("system", "", "nosleep"));
+}
+
 // The game menu and Web Drop write the same file, so an old copy here would delete their changes.
 bool RomakaseUi::save_setting(const std::string& scope, const std::string& game, const std::string& key,
                               const std::string& value) {
@@ -537,6 +541,7 @@ void RomakaseUi::build_menu_rows() {
     menu_rows_.push_back(MenuRowKind::Profiles);
     menu_rows_.push_back(MenuRowKind::Kids);
     menu_rows_.push_back(MenuRowKind::Update);
+    menu_rows_.push_back(MenuRowKind::Developer);
     menu_rows_.push_back(MenuRowKind::Rescan);
     menu_rows_.push_back(MenuRowKind::Reboot);
     menu_rows_.push_back(MenuRowKind::Poweroff);
@@ -662,6 +667,7 @@ std::string RomakaseUi::menu_row_label(MenuRowKind kind) const {
         case MenuRowKind::Profiles:  return "Profile";
         case MenuRowKind::Kids:      return "Kids mode";
         case MenuRowKind::Update:    return "System update";
+        case MenuRowKind::Developer: return "Developer mode";
         case MenuRowKind::Rescan:    return "Rescan games";
         case MenuRowKind::Reboot:    return "Restart";
         case MenuRowKind::Poweroff:  return "Power off";
@@ -714,6 +720,7 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
             if (system_update_.state == SystemUpdate::State::Restart) return "Restart to finish >";
             if (system_update_.state == SystemUpdate::State::Available) return "New: " + system_update_.version + " >";
             return running_version_ + " >";
+        case MenuRowKind::Developer: return no_sleep() ? "No sleep >" : "off >";
         case MenuRowKind::Rescan:    return "";
         case MenuRowKind::Reboot:
             return (confirm_armed_ && confirm_kind_ == kind) ? "press A to confirm" : "";
@@ -962,6 +969,15 @@ void RomakaseUi::handle_access_action(Action act) {
     }
     const char* key = row == AccessRow::Ssh ? "ssh.enabled" : "webdrop.enabled";
     save_setting("system", "", key, system_enabled(key) ? "0" : "1");
+    audio_.play_sfx(SfxKind::Move);
+    start_apply_settings();
+}
+
+void RomakaseUi::handle_developer_action(Action act) {
+    if (act == Action::Back) { leave_page(); return; }
+    if (act == Action::Menu) { close_menu(); return; }
+    if ((act != Action::Accept && act != Action::Left && act != Action::Right) || async_busy_) return;
+    save_setting("system", "", "nosleep", no_sleep() ? "0" : "1");
     audio_.play_sfx(SfxKind::Move);
     start_apply_settings();
 }
@@ -1509,6 +1525,11 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
         return;
     }
 
+    if (menu_page_ == MenuPage::Developer) {
+        handle_developer_action(act);
+        return;
+    }
+
     if (menu_page_ == MenuPage::Profiles) {
         handle_profiles_action(act, now_sec);
         return;
@@ -1622,6 +1643,9 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
                 audio_.play_sfx(SfxKind::Accept);
                 if (system_update_.state != SystemUpdate::State::Restart &&
                     system_update_.state != SystemUpdate::State::Installing) start_update_check();
+            } else if (cur == MenuRowKind::Developer) {
+                menu_page_ = MenuPage::Developer;
+                audio_.play_sfx(SfxKind::Accept);
             } else if (cur == MenuRowKind::Rescan) {
                 rescan_library();
                 toast_text_ = "library rescanned";
@@ -1912,7 +1936,7 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
     menu_anim_ += (target_menu - menu_anim_) * (1.0f - std::exp(-static_cast<float>(dt_sec) * 16.0f));
     if (std::abs(target_menu - menu_anim_) < 0.002f) menu_anim_ = target_menu;
 
-    bool idle_timeout = (now_sec - last_activity_) >= kScreensaverSeconds;
+    bool idle_timeout = (now_sec - last_activity_) >= kScreensaverSeconds && !no_sleep();
     float target_dim = idle_timeout ? 0.72f : 0.0f;
     screensaver_dim_ += (target_dim - screensaver_dim_) * std::min(1.0f, static_cast<float>(dt_sec) * 3.0f);
 
@@ -2171,6 +2195,9 @@ void RomakaseUi::render_bottom_bar() {
             if (idle) x = draw_hint_pill(x, y, "A", update_cursor_ == 1 ? (confirm_armed_ ? "Confirm" : "Go back")
                                                     : state == State::Available ? "Install"
                                                     : state == State::Restart ? "Restart" : "Check");
+            draw_hint_pill(x, y, "B", "Back");
+        } else if (menu_page_ == MenuPage::Developer) {
+            if (!async_busy_) x = draw_hint_pill(x, y, "A", no_sleep() ? "Turn off" : "Turn on");
             draw_hint_pill(x, y, "B", "Back");
         } else if (menu_page_ == MenuPage::Profiles) {
             render_profiles_hints(x, y);
@@ -2904,6 +2931,30 @@ void RomakaseUi::render_access_page(float panel_x, float panel_w) {
         y += 20.0f;
     }
     if (!has_password_) line("One password opens SSH, sudo and Web Drop.", FontWeight::Regular, sc.fg, 44);
+}
+
+void RomakaseUi::render_developer_page(float panel_x, float panel_w) {
+    const Scheme& sc = scheme();
+    const float x = panel_x + 36.0f, right = panel_x + panel_w - 36.0f, row_h = 54.0f;
+    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Developer mode", x, 44.0f, sc.bright_fg, TextAlign::Left);
+    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
+
+    float y = 104.0f;
+    draw_menu_focus(panel_x, y, panel_w, row_h);
+    fonts_.draw_text(renderer_, FontWeight::Bold, 25, "No sleep", x, y + row_h * 0.5f, sc.bright_fg, TextAlign::Left);
+    fonts_.draw_text(renderer_, FontWeight::Medium, 24, no_sleep() ? "on" : "off", right, y + row_h * 0.5f, sc.bright_fg,
+                     TextAlign::Right);
+    y += row_h + 20.0f;
+    renderer_.draw_rect(x, y, right - x, 2, sc.muted);
+    y += 4.0f;
+    for (const char* text : {"Wi-Fi does not save power, so SSH answers faster. The picture does not become dark, and a closed lid does not stop the device.",
+                             "The battery is empty sooner."}) {
+        y += 12.0f;
+        for (const auto& line : fonts_.wrap(FontWeight::Regular, 24, text, right - x, 6)) {
+            y += 34.0f + 8.0f * fonts_.readability_boost();
+            fonts_.draw_text(renderer_, FontWeight::Regular, 24, line, x, y, sc.fg, TextAlign::Left, right - x);
+        }
+    }
 }
 
 void RomakaseUi::render_kids_page(float panel_x, float panel_w) {
@@ -3648,6 +3699,8 @@ void RomakaseUi::render_menu_overlay() {
         render_kids_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::KidsGames) {
         render_kids_games_page(panel_x, panel_w);
+    } else if (menu_page_ == MenuPage::Developer) {
+        render_developer_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Update) {
         render_update_page(panel_x, panel_w);
     } else if (menu_page_ == MenuPage::Bluetooth) {
