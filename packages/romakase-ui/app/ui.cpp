@@ -314,6 +314,15 @@ void RomakaseUi::load_settings(const std::string& initial_scheme_override) {
     music_enabled_ = !(music_val == "0" || music_val == "false" || music_val == "no" || music_val == "off");
     kids_mode_ = is_on(profile_setting("kids", "enabled"));
     kids_minutes_ = std::clamp(std::atoi(profile_setting("kids", "minutes").c_str()), 0, 24 * 60);
+
+    // On a handheld the launcher starts before romakase-system-setup sets the time zone of the
+    // system. The games inherit this variable.
+    const std::string zone = "/usr/share/zoneinfo/" + conf_.get("system", "", "timezone");
+    std::error_code ec;
+    if (fs::is_regular_file(zone, ec)) {
+        setenv("TZ", (":" + zone).c_str(), 1);
+        tzset();
+    }
 }
 
 // Reads the history of the profile and the games, and selects the system of the last time.

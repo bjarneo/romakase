@@ -360,6 +360,20 @@ int main(int, char** argv) {
         check("the developer mode keeps the device awake", has(read(paths.conf_path), "system.nosleep=1\n"));
     }
 
+    write(paths.conf_path, "ui.welcome=done\nsystem.timezone=Asia/Tokyo\n");
+    {
+        Launcher l(paths);
+        const std::time_t noon = 12 * 3600; // in UTC
+        check("the clock has the time zone from romakase.conf", std::localtime(&noon)->tm_hour == 21);
+    }
+    unsetenv("TZ");
+    write(paths.conf_path, "ui.welcome=done\nsystem.timezone=No/Zone\n");
+    {
+        Launcher l(paths);
+        check("an unknown time zone changes nothing", !getenv("TZ"));
+    }
+    tzset();
+
     int counted = 0, calls = 0;
     const std::string saved = (data / "saved").string();
     double ran = play(("trap 'echo yes >" + saved + "; exit 0' TERM; while :; do sleep 0.05; done").c_str(), 1.2, 5, counted, calls);
