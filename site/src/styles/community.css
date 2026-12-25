@@ -1,237 +1,170 @@
-/* The community page: the counter inside the sushi bar, with a conveyor belt.
-   It uses the tokens and the sections of bar.css. */
+/* The community page: the counter by day, with the shared items on the belt.
+   day.css has the shared parts. */
 
-/* Hero. The art is the window of the bar, enlarged. */
-.counter {
-  position: relative;
-  overflow: hidden;
-  background: #04133a;
-}
-.counter-art {
-  position: absolute;
-  inset: 0;
-}
-.counter-art img {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: max(300%, 2900px);
-  max-width: none;
-  /* Moves the counter of the bar to the lower right corner. */
-  transform: translate(35.4%, 41.6%);
-  image-rendering: pixelated;
-}
-.counter-art::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, #04133a 26%, rgb(4 19 58 / 0.82) 48%, transparent 78%),
-    linear-gradient(#04133a, transparent 24%);
-}
-.counter-copy {
-  position: relative;
-  padding-bottom: clamp(190px, 17vw, 250px);
-}
-.counter h1 {
-  /* Two lines, so that the text stays on the dark side of the art. */
-  max-width: 4.4em;
-  margin-top: clamp(28px, 4vw, 60px);
-  font-size: clamp(88px, 12vw, 172px);
-  line-height: 0.8;
-  text-shadow: 0 6px 0 #04133a;
-}
-.counter-copy > p {
-  max-width: 560px;
-  margin-top: 34px;
-  font-size: clamp(18px, 1.5vw, 21px);
-  line-height: 1.5;
-}
-.counter .ctas {
-  margin-top: 28px;
+/* The two letters f touch without a seam. */
+.hero .tight {
+  letter-spacing: -0.045em;
 }
 
-/* One pixel of the belt is 6 CSS pixels. The strip repeats after 200 pixels. */
-.belt {
-  --cell: 6px;
-  position: absolute;
-  inset: auto 0 0;
-  height: calc(22 * var(--cell));
+/* Belt. The colour of a plate names the kind of the item. */
+.plate-game {
+  --plate: #f2b632;
+  --rim: #b07a0c;
 }
-.belt div {
-  width: calc(100% + 200 * var(--cell));
-  height: 100%;
-  margin-left: calc(-200 * var(--cell));
-  background: url('../assets/belt.png') 0 0 / calc(200 * var(--cell)) 100% repeat-x;
-  image-rendering: pixelated;
-  animation: belt 40s steps(200) infinite;
+.plate-scheme {
+  --plate: #b9da4c;
+  --rim: #7e9c1e;
 }
-@keyframes belt {
-  to { transform: translateX(calc(200 * var(--cell))); }
+.plate-shader {
+  --plate: #3d6fe0;
+  --rim: #2747a0;
+}
+.plate-free {
+  --plate: #ff6b4a;
+  --rim: #c23a1c;
+}
+.belt-track {
+  min-width: 100%;
+}
+.home .plate {
+  text-decoration-line: none;
+}
+/* Each cartridge has the inks of its colour scheme. */
+.plate-scheme .plate-logo {
+  --logo-neck: var(--muted);
+  --logo-label: var(--selection);
+  --logo-shell: var(--bright-fg);
+  --logo-grip: var(--dark-fg);
+  --logo-pins: var(--accent);
+}
+.plate-screen {
+  width: 212px;
+  height: auto;
+  border: 9px solid var(--nori);
+  border-radius: 12px;
+}
+.belt-legend {
+  padding-top: 24px;
 }
 
-/* The shared games: one full row for each game. */
-.lp .risk {
-  color: var(--fg);
-}
-.shared {
-  margin-top: 44px;
-}
+/* Games: one row for each game */
 .shared li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 28px clamp(32px, 4.4vw, 64px);
-  padding-block: 36px;
-  border-top: 3px solid var(--line);
+  gap: 24px clamp(32px, 4.4vw, 64px);
+  padding-block: 32px;
+  border-top: 3px solid var(--nori);
 }
-.shared-cover {
-  flex: 1.15 1 min(480px, 100%);
-  border: 3px solid var(--fg);
-}
-.shared-cover:hover {
-  border-color: var(--accent);
-}
-.shared-cover img {
-  width: 100%;
+.shared img {
+  flex: 1.3 1 min(480px, 100%);
+  min-width: 0;
   aspect-ratio: 960 / 544;
-  image-rendering: pixelated;
+  border-radius: 20px;
+  object-fit: cover;
 }
 .shared-text {
-  flex: 1 1 min(400px, 100%);
+  flex: 1 1 min(380px, 100%);
   min-width: 0;
 }
 .shared-text > * + * {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .shared h3 {
-  font-size: clamp(48px, 5.4vw, 80px);
-  line-height: 0.88;
+  font-size: clamp(32px, 3.6vw, 52px);
+  line-height: 1.06;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
-.shared-facts {
-  font-weight: 600;
-}
-.shared-release {
-  font-variant-numeric: tabular-nums;
-}
-.shared-links {
+.links {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px 32px;
+  font-weight: 700;
 }
-.shared-empty {
-  gap: 16px;
-  margin-top: 44px;
-  padding: 40px 24px;
+.nori .looks a,
+.nori .links a {
+  color: var(--wasabi);
+}
+.seat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px 48px;
+  padding: 36px clamp(24px, 3.4vw, 48px);
+  border: 3px dashed var(--nori);
+  border-radius: 20px;
+}
+.seat > div {
+  flex: 1 1 min(320px, 100%);
+}
+.seat h3 {
+  font-size: clamp(24px, 2.3vw, 32px);
+  line-height: 1.15;
+}
+.seat p {
+  margin-top: 8px;
 }
 
 /* The two ways to install a game */
 .ways {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
-  gap: 40px 72px;
-  margin-top: 48px;
+  grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr));
+  gap: 36px 64px;
+  margin-top: 36px;
 }
 .ways > div {
-  padding-top: 24px;
-  border-top: 3px solid var(--bg);
+  padding-top: 20px;
+  border-top: 3px solid var(--nori);
 }
-.ways h3 {
-  font-size: 46px;
-  line-height: 1;
+.ways h3,
+.looks-h {
+  font-size: clamp(26px, 2.5vw, 34px);
+  line-height: 1.12;
 }
 .ways p {
-  max-width: 66ch;
-  margin-top: 14px;
+  max-width: 62ch;
+  margin-top: 12px;
 }
 
-/* Colour schemes: each card has the colours of its own scheme. */
-.looks-h {
-  margin-top: 56px;
-  font-size: 46px;
-  line-height: 1;
-}
-.swatches,
-.shaders {
+/* Colour schemes and shaders */
+.looks {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-  gap: 32px;
-  margin-top: 28px;
+  grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+  gap: 32px 24px;
+  margin-block: 20px 52px;
 }
-.swatches h4,
-.shaders h4 {
-  font-family: var(--font-pixel);
-  font-weight: 400;
-  font-size: 40px;
-  line-height: 0.95;
-  overflow-wrap: anywhere;
+.looks li {
+  min-width: 0;
+  scroll-margin-top: 24px;
 }
-.swatches li {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 24px;
-  border: 3px solid var(--s-accent);
-  background: var(--s-bg);
-  color: var(--s-fg);
-}
-.swatches h4 {
-  color: var(--s-bright);
-}
-.swatches .swatch-by {
-  margin-top: auto;
-}
-.swatch-row {
-  display: flex;
-  height: 28px;
-}
-.swatch-row i {
-  flex: 1;
-  background: var(--s-accent);
-}
-.swatch-row i:nth-child(2) { background: var(--s-fg); }
-.swatch-row i:nth-child(3) { background: var(--s-dark); }
-.swatch-row i:nth-child(4) { background: var(--s-muted); }
-.swatch-row i:nth-child(5) { background: var(--s-selection); }
-
-.shaders img {
+.look-screen,
+.looks li > img {
+  overflow: hidden;
   width: 100%;
-  height: auto;
-  border: 3px solid var(--fg);
+  border: 9px solid #050807;
+  border-radius: 20px;
 }
-.shaders h4 {
-  margin-top: 18px;
+.look-screen {
+  background: var(--bg);
+  font-family: 'Jersey 15', var(--mono);
+  font-weight: 400;
+  container-type: inline-size;
 }
-.shaders p {
-  margin-top: 10px;
+.home .looks h4 {
+  margin-top: 14px;
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1.15;
 }
-.looks-share {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 32px;
-  margin-top: 40px;
+.looks li > p {
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.5;
 }
 
 /* Share */
-.steps pre {
+.steps .code {
   margin-top: 14px;
-  background: var(--deep);
-}
-
-@media (max-width: 760px) {
-  .belt {
-    --cell: 4px;
-  }
-  .counter-copy {
-    padding-bottom: 170px;
-  }
-  .counter-art::after {
-    background: linear-gradient(#04133a 52%, rgb(4 19 58 / 0.55) 76%, transparent);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .belt div {
-    animation: none;
-  }
 }

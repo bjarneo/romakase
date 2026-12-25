@@ -1,0 +1,36 @@
+---
+// The launcher as it looks on a handheld, at 640 by 480 units. It prints with the
+// scheme tokens of its parent, which must be a container with an inline size.
+import Battery from './Battery.astro';
+import Cursor from './Cursor.astro';
+import { ROWS, handRowLeft } from '../data/launcher';
+
+interface Props {
+  scene: string;
+  title: string;
+  /** The line below the title. */
+  facts: string;
+  /** The name above the list. */
+  head: string;
+  rows: string[];
+  /** The selected row. */
+  on?: number;
+  /** Each button and what it does. */
+  hints?: [string, string][];
+  /** The start of the ids that scripts/landing.ts uses. */
+  id?: string;
+}
+const { scene, title, facts, head, rows, on = 0, hints = [['A', 'Play'], ['START', 'Menu']], id } = Astro.props;
+const part = (name: string) => id && `${id}-${name}`;
+---
+<div class="hand-launcher">
+  <img class="hand-scene" id={part('scene')} src={scene} alt="" width="1080" height="720" loading="lazy" decoding="async" />
+  <i class="hand-edge"></i>
+  <p class:list={['hand-title', { long: title.length > 11 }]} id={part('title')}>{title}</p>
+  <p class="hand-facts" id={part('facts')}>{facts}</p>
+  <p class="hand-top"><span class="hand-head" id={part('head')}>{head}</span><span><Battery />21:59</span></p>
+  {Array.from({ length: ROWS }, (_, i) => (
+    <p class:list={['hand-row', { on: i === on }]} style={`--i:${i};--b:${handRowLeft(i).toFixed(1)}`} hidden={i >= rows.length}><Cursor /><span>{rows[i]}</span></p>
+  ))}
+  <p class="hand-hints">{hints.map(([key, does]) => <Fragment><b>{key}</b>{does}</Fragment>)}</p>
+</div>

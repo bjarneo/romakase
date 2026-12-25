@@ -1,6 +1,6 @@
 ---
 name: RomakaseOS
-description: Retro gaming OS for PCs and handhelds. The landing page is a sushi counter in daylight with a conveyor belt of consoles. The community page is the same bar at night, in the scheme of the launcher.
+description: Retro gaming OS for PCs and handhelds. The landing page and the community page are a sushi counter in daylight with a conveyor belt. The launcher and the other pages use the colour schemes.
 colors:
   scheme-bg: "#05182e"
   scheme-fg: "#f6dcac"
@@ -115,15 +115,15 @@ components:
 
 ## Overview
 
-The website has two looks. The landing page is **The Counter by Day**. The community page at `/games/` is **The Sushi Bar at Night**. The handheld guide and `/try/` use the logo, the fonts and the scheme of the night look.
+The website has two looks. The landing page and the community page at `/games/` are **The Counter by Day**. The handheld guide and `/try/` use the logo, the fonts and the scheme of the launcher.
 
-The section "Landing page" describes the day look. The sections from "Colors" to "Do's and Don'ts" describe the night look.
+The sections "Landing page" and "Community page" describe the day look. The sections from "Colors" to "Do's and Don'ts" describe the scheme look.
 
 ## Landing page
 
 **Creative North Star: "The Counter by Day"**
 
-The visitor sits at a bright counter, and the consoles go past on a conveyor belt. The styles are in `site/src/styles/landing.css`, and the script is `site/src/scripts/landing.ts`. The user supplied the design on 2026-12-25 as the canvas "RomakaseOS landing page".
+The visitor sits at a bright counter, and the consoles go past on a conveyor belt. `site/src/styles/day.css` has the parts that both day pages share. The other styles are in `site/src/styles/landing.css`, and the script is `site/src/scripts/landing.ts`. The user supplied the design on 2026-12-25 as the canvas "RomakaseOS landing page".
 
 ### Colours
 - **Nori** `nori`, **Rice** `rice`, **Salmon** `salmon` and **Wasabi** `wasabi`: The grounds of the sections. Text is nori on the three light grounds and rice on nori.
@@ -149,25 +149,28 @@ The visitor sits at a bright counter, and the consoles go past on a conveyor bel
 - **Do** keep the belt still under `prefers-reduced-motion`. The visitor then scrolls it.
 - **Don't** use the scheme tokens outside the hardware section.
 
+## Community page
+
+The page at `/games/` uses the parts of the landing page. Its own styles are in `site/src/styles/community.css`.
+
+- **Belt**: Every shared item has a plate, and each plate is a link to the item. The colour of the plate names the kind: `egg` is a game, `wasabi` a colour scheme and `soy` a shader. The salmon plate is free and leads to the steps. The items repeat until half of the track is wider than the widest screen.
+- **Dishes**: A colour scheme is the cartridge logo in its inks. A game or a shader is a screen with its picture.
+- **Games**: Rows with 3px rules between them. The cover is on the left, and the name, the facts, the release and two links are on the right. The risk text stands beside the heading. An empty list shows a dashed seat with an empty plate.
+- **Colour schemes**: `HandLauncher.astro` draws the launcher of a handheld in the inks of each scheme, with the list "Colours" open.
+- **Menu names**: The text names a row of the menu, but not its group, because older versions have no groups.
+
 ## Colors
 
-These are the colours of the night look.
+These are the colours of the scheme look and of the installer.
 
 ### Scheme roles
 - **`--bg`**, **`--fg`**, **`--accent`**, **`--muted`**, **`--selection`**, **`--bright-fg`** and **`--dark-fg`**: The seven roles of the launcher. The frontmatter lists Retro 82, the default of the website. The values come from `site/src/data/schemes.ts`.
-- **`--soft`**: Ink 82% into the ground. Use it for support text. On paper it is ground 86% into ink.
-- **`--line`**: Ink 26% into the ground. Use it for 3px rules.
-- **`--deep`**: The ground 72% into black. Use it for code blocks and for the base of a keycap.
 
 ### Night colours
 - **Night** `night`, **Cream** `cream` and **Lamp** `lamp`: The ground, the ink and the accent on night surfaces.
-- **Sky** `sky-top`: The ground of the hero.
-- **Wet Street** `wet-street`: The ground of the footer.
 
 ### Named Rules
 **The Two Surfaces Rule.** A scheme surface uses scheme tokens only. A night surface uses night colours only. Do not mix them in one section.
-
-**The Paper Rule.** A paper section swaps `--bg` and `--fg`. It adds no new colour.
 
 **The One Accent Rule.** `--accent` marks the selected item, the primary action and links. Do not use it as a section fill.
 
@@ -178,7 +181,7 @@ These are the colours of the night look.
 **Mono Font:** JetBrains Mono, without ligatures
 
 ### Hierarchy
-- **Display** `display`: The hero h1. The community page uses 172px at most, on two lines.
+- **Display** `display`: The hero h1.
 - **Headline** `headline`: Section headings.
 - **Title** `title`: Subheadings, from 40px to 64px. Slab titles are 32px.
 - **Button** `button`: Main buttons at 30px. Smaller controls use 24px to 28px.
@@ -192,13 +195,10 @@ These are the colours of the night look.
 
 - **Container:** 1440px wide, with side padding from 20px to 40px.
 - **Section heads:** The heading is on the left. A lede of 480px at most is on the right and aligns with the bottom of the heading.
-- **Full-width art:** The hero art and the footer art ignore the container.
 - **Wrapping:** Splits use flex-wrap with a flex-basis, so they need no breakpoint.
-- **Breakpoint:** At 760px the navigation keeps 2 links, and one pixel of the belt is 4 CSS pixels.
 
 ## Motion
 
-- **Belt:** The belt moves 1 pixel in each step.
 - **Buttons:** Hover moves a button up 4px in 2 steps. A press moves it down 2px.
 
 **The Sprite Rule.** Small movements use `steps()`.
@@ -207,21 +207,15 @@ These are the colours of the night look.
 
 ## Shapes
 
-Every surface is square. Borders and rules are 3px. A dashed border marks an empty seat.
+Every surface is square. Borders and rules are 3px.
 
 ## Components
 
 ### Logo
-`Logo.astro` draws the ROMAKASE cartridge. It prints with the scheme roles by default. On night surfaces it uses fixed Retro 82 inks. The hero logo is 146px wide, and the footer logo is up to 728px wide. The landing page sets its own inks and sizes.
-
-### Belt
-The hero of `/games/` shows the counter inside the bar, and a conveyor belt runs along its lower edge. The belt uses the sushi of the installer from `site/src/assets/belt.png`, at 6 CSS pixels for each pixel. It moves 1 pixel in each step. One plate is empty, because it waits for a new game. The heading stays on the dark side of the art, on two lines.
-
-### Shared games
-Full-width rows with 3px rules between them. The cover is on the left with a 3px border. The name, the facts, the text, the release and two links are on the right. The risk text stands beside the heading of the list. An empty list shows the dashed seat with a link to the steps.
+`Logo.astro` draws the ROMAKASE cartridge. It prints with the scheme roles by default. The day pages set their own inks and sizes.
 
 ### Focus
-A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg` on paper and `lamp` on night surfaces.
+A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces and `lamp` on night surfaces.
 
 ## Do's and Don'ts
 

@@ -1,0 +1,643 @@
+/* The counter by day: the parts that the landing page and the community page
+   share. The colours are fixed. */
+
+@import '@fontsource/dela-gothic-one/latin-400.css';
+@import '@fontsource/zen-kaku-gothic-new/latin-400.css';
+@import '@fontsource/zen-kaku-gothic-new/latin-500.css';
+@import '@fontsource/zen-kaku-gothic-new/latin-700.css';
+@import '@fontsource/m-plus-1-code/latin-400.css';
+
+/* The part of the font that has the hiragana in the hero. */
+@font-face {
+  font-family: 'Dela Gothic One';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('../../node_modules/@fontsource/dela-gothic-one/files/dela-gothic-one-japanese-400-normal-1.woff2') format('woff2');
+  unicode-range: U+3041-307F;
+}
+
+html {
+  background: #ff6b4a;
+  color-scheme: light;
+  scrollbar-color: #0e1f1b #f3f5f1;
+}
+
+.home {
+  --nori: #0e1f1b;
+  --nori-soft: #29463e;
+  --rice: #f3f5f1;
+  --grain: #f8faf6;
+  --salmon: #ff6b4a;
+  --wasabi: #b9da4c;
+  --soy: #3d6fe0;
+  --egg: #f2b632;
+  --hair: #a9b5ac;
+
+  --display: 'Dela Gothic One', 'Arial Black', sans-serif;
+  --text: 'Zen Kaku Gothic New', 'Hiragino Sans', system-ui, sans-serif;
+  --mono: 'M PLUS 1 Code', ui-monospace, monospace;
+
+  overflow-x: clip;
+  background: var(--rice);
+  color: var(--nori);
+  font-family: var(--text);
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.salmon {
+  background: var(--salmon);
+}
+.wasabi {
+  background: var(--wasabi);
+}
+.nori {
+  background: var(--nori);
+  color: var(--rice);
+}
+
+.wide {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 4vw, 60px);
+}
+.sec {
+  padding-block: clamp(56px, 4.5vw, 65px);
+}
+.home h1,
+.home h2,
+.home h3 {
+  color: inherit;
+  font-family: var(--display);
+  font-weight: 400;
+}
+.home h2 {
+  font-size: clamp(36px, 5.1vw, 74px);
+  line-height: 1.02;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 48px;
+  margin-bottom: 36px;
+}
+.head h2 {
+  flex: 0 1 800px;
+}
+.head p {
+  flex: 0 1 420px;
+}
+.home a {
+  text-decoration-line: underline;
+}
+.home strong {
+  font-weight: 700;
+}
+.home button {
+  cursor: pointer;
+}
+.home code,
+.home pre {
+  font-family: var(--mono);
+}
+.home code {
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+.home .code {
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: var(--nori);
+  color: var(--rice);
+  font-size: 15px;
+  line-height: 1.75;
+}
+.home pre {
+  overflow-x: auto;
+}
+.home :focus-visible {
+  outline: 4px solid var(--soy);
+  outline-offset: 3px;
+}
+/* The blue ring has too little contrast on these grounds. */
+.home .salmon :focus-visible,
+.home .wasabi :focus-visible {
+  outline-color: var(--nori);
+}
+.home .nori :focus-visible {
+  outline-color: var(--wasabi);
+}
+
+.home .pill {
+  border-radius: 999px;
+  font-weight: 700;
+  transition: transform 0.15s;
+}
+.home .pill:hover {
+  transform: translateY(-3px);
+}
+.home .pill:active {
+  transform: translateY(1px);
+}
+.ctas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.home .cta,
+.home .nav a:not(:hover) {
+  text-decoration-line: none;
+}
+.cta {
+  display: inline-flex;
+  align-items: center;
+  min-height: 54px;
+  padding-inline: 28px;
+  border: 3px solid currentColor;
+  font-size: 19px;
+}
+.cta-solid {
+  min-height: 60px;
+  padding-inline: 30px;
+  border: 0;
+  background: var(--nori);
+  color: var(--rice);
+}
+.foot .cta-solid {
+  background: var(--salmon);
+  color: var(--nori);
+}
+
+/* Hero */
+.hero {
+  position: relative;
+  overflow: hidden;
+  --logo-neck: #0a1613;
+  --logo-label: var(--salmon);
+  --logo-shell: var(--nori);
+  --logo-grip: #3a564d;
+  --logo-pins: var(--nori);
+}
+.grain-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.hero-in {
+  position: relative;
+  padding-top: 28px;
+}
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 30px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.nav a {
+  padding-block: 10px;
+}
+.nav a:hover {
+  text-decoration-thickness: 3px;
+}
+.nav .nav-home {
+  margin-right: auto;
+  padding: 0;
+}
+.nav-logo {
+  width: 169px;
+}
+.hero-copy {
+  position: relative;
+  padding-top: clamp(36px, 3.2vw, 46px);
+}
+.hero h1 {
+  font-size: clamp(54px, 11.4vw, 166px);
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+}
+.hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px 44px;
+  margin-top: clamp(30px, 3.6vw, 52px);
+}
+.hero-row p {
+  flex: 0 1 500px;
+  font-size: 20px;
+  line-height: 1.5;
+}
+.kana {
+  position: absolute;
+  top: 22px;
+  right: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+}
+.kana p {
+  width: 128px;
+  margin-bottom: 14px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: right;
+}
+.kana span {
+  color: var(--grain);
+  font-family: var(--display);
+  font-size: 118px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  writing-mode: vertical-rl;
+}
+
+/* The belt. Each plate is 300px wide, which is 5 segments of the belt. */
+.belt {
+  position: relative;
+  overflow: hidden;
+  padding-top: 14px;
+}
+.belt-track {
+  display: flex;
+  width: max-content;
+  background:
+    linear-gradient(var(--rice) 0 6px, transparent 6px) 0 100% / 100% 168px repeat-x,
+    repeating-linear-gradient(90deg, var(--nori) 0 57px, var(--nori-soft) 57px 60px) 0 100% / 100% 168px repeat-x;
+  animation: belt 110s linear infinite;
+}
+.belt:hover .belt-track,
+.belt:has(:focus-visible) .belt-track,
+.belt.stopped .belt-track {
+  animation-play-state: paused;
+}
+@keyframes belt {
+  to { transform: translateX(-50%); }
+}
+.plate-crt {
+  --plate: #ff6b4a;
+  --rim: #c23a1c;
+}
+.plate-lcd {
+  --plate: #b9da4c;
+  --rim: #7e9c1e;
+}
+.plate-sharp {
+  --plate: #3d6fe0;
+  --rim: #2747a0;
+}
+.plate-native {
+  --plate: #f2b632;
+  --rim: #b07a0c;
+}
+.plate {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  width: 300px;
+  height: 318px;
+  padding-bottom: 18px;
+}
+.home .plate:focus-visible {
+  outline-color: var(--grain);
+  outline-offset: -6px;
+}
+.plate-dish {
+  position: relative;
+  z-index: 1;
+  margin-bottom: -46px;
+  object-fit: contain;
+  object-position: center bottom;
+  transition: transform 0.25s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.plate-logo {
+  width: 234px;
+  --logo-neck: #7c8a83;
+  --logo-label: var(--nori);
+  --logo-shell: var(--rice);
+  --logo-grip: #c6cfc7;
+  --logo-pins: var(--egg);
+}
+.plate:hover .plate-dish,
+.plate:focus-visible .plate-dish {
+  transform: translateY(-14px);
+}
+.plate-name {
+  margin-top: 8px;
+  padding: 3px 14px;
+  border-radius: 999px;
+  color: var(--rice);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.plate[aria-pressed='true'] .plate-name {
+  background: var(--rice);
+  color: var(--nori);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+  font-size: 16px;
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.dot {
+  flex: none;
+  width: 28px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--plate);
+}
+.legend button {
+  min-height: 44px;
+  margin-left: auto;
+  padding-inline: 20px;
+  border: 2px solid var(--nori);
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+/* The marks of the launcher screens */
+.tv-row svg,
+.hand-row svg {
+  display: none;
+  flex: none;
+  width: 0.52em;
+  height: 0.667em;
+}
+.tv-row[aria-pressed='true'] svg,
+.hand-row.on svg {
+  display: block;
+}
+.tv-row[hidden],
+.hand-row[hidden] {
+  display: none;
+}
+.tv-hints,
+.hand-hints {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+}
+.tv-hints b,
+.hand-hints b {
+  display: grid;
+  place-items: center;
+  min-width: calc(52 * var(--u));
+  height: calc(52 * var(--u));
+  padding-inline: calc(12 * var(--u));
+  background: var(--selection);
+  color: var(--bright-fg);
+  font-weight: 400;
+}
+.tv-hints b:not(:first-child),
+.hand-hints b:not(:first-child) {
+  margin-left: calc(10 * var(--u));
+}
+.tv-hints b:first-child,
+.hand-hints b:first-child {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+/* The compact launcher has 640 by 480 units. */
+.hand-launcher {
+  --u: calc(100cqw / 640);
+  position: relative;
+  height: 75cqw;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: calc(27 * var(--u));
+  line-height: 1;
+  white-space: nowrap;
+}
+.hand-launcher > * {
+  position: absolute;
+}
+.hand-scene {
+  top: 0;
+  left: 0;
+  width: calc(392 * var(--u));
+  max-width: none;
+  height: calc(372 * var(--u));
+  object-fit: cover;
+  object-position: 78% 50%;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 82 * var(--u)) 100%, 0 100%);
+}
+.hand-scene.shot {
+  object-position: 21% 50%;
+}
+.hand-edge {
+  top: 0;
+  left: calc(280 * var(--u));
+  width: calc(112 * var(--u));
+  height: 100%;
+  background: var(--accent);
+  clip-path: polygon(94.6% 0, 100% 0, 5.4% 100%, 0 100%);
+}
+.hand-title {
+  top: calc(382 * var(--u));
+  left: calc(24 * var(--u));
+  max-width: calc(262 * var(--u));
+  overflow: hidden;
+  color: var(--bright-fg);
+  font-size: calc(48 * var(--u));
+  text-overflow: ellipsis;
+}
+.hand-title.long {
+  padding-top: calc(8 * var(--u));
+  font-size: calc(36 * var(--u));
+}
+.hand-facts {
+  top: calc(440 * var(--u));
+  left: calc(24 * var(--u));
+}
+.hand-top {
+  top: calc(18 * var(--u));
+  right: calc(20 * var(--u));
+  left: calc(402 * var(--u));
+  display: flex;
+  justify-content: space-between;
+}
+.hand-top span:last-child {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+}
+.hand-top svg {
+  width: calc(32 * var(--u));
+}
+.hand-head {
+  color: var(--bright-fg);
+}
+.hand-row {
+  top: calc((64 + 56 * var(--i)) * var(--u));
+  right: 0;
+  left: calc(var(--b) * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  height: calc(48 * var(--u));
+  padding-inline: calc(16 * var(--u));
+  clip-path: polygon(calc(11 * var(--u)) 0, 100% 0, 100% 100%, 0 100%);
+  font-size: calc(32 * var(--u));
+}
+.hand-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hand-row.on {
+  left: calc((var(--b) - 30) * var(--u));
+  padding-left: calc(24 * var(--u));
+  background: var(--accent);
+  color: var(--bg);
+  font-size: calc(36 * var(--u));
+}
+.hand-hints {
+  top: calc(424 * var(--u));
+  left: calc(312 * var(--u));
+  gap: calc(8 * var(--u));
+}
+.hand-hints b {
+  min-width: calc(36 * var(--u));
+  height: calc(36 * var(--u));
+  padding-inline: calc(8 * var(--u));
+}
+
+/* Numbered steps */
+.steps {
+  border-block: 3px solid var(--nori);
+}
+.steps li {
+  display: grid;
+  grid-template-columns: 90px 260px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px 24px;
+  padding-block: 18px;
+}
+.steps li + li {
+  border-top: 1px solid var(--hair);
+}
+.steps .num {
+  color: #d8411f;
+  font-family: var(--display);
+  font-size: 44px;
+  line-height: 1;
+}
+.steps h3 {
+  font-size: 30px;
+  line-height: 1.1;
+}
+.steps div {
+  min-width: 0;
+}
+.steps a {
+  font-weight: 700;
+}
+.warn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--salmon);
+}
+
+/* Footer */
+.foot {
+  --logo-neck: #8b968f;
+  --logo-label: var(--nori);
+  --logo-shell: var(--rice);
+  --logo-grip: #b9c4bb;
+  --logo-pins: var(--salmon);
+}
+.foot-art {
+  width: 100%;
+  height: clamp(260px, 31vw, 540px);
+  object-fit: cover;
+  object-position: 50% 57%;
+}
+.foot-in {
+  padding-block: 44px 52px;
+}
+.foot-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px 48px;
+}
+.foot-logo {
+  width: min(420px, 100%);
+}
+.foot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 16px 48px;
+  margin-top: 40px;
+  font-size: 16px;
+}
+.foot-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: start;
+  gap: 4px 24px;
+  font-weight: 700;
+}
+
+@media (max-width: 1000px) {
+  .kana {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .nav {
+    column-gap: 20px;
+  }
+  .nav .nav-more {
+    display: none;
+  }
+  .nav-logo {
+    width: 143px;
+  }
+  .steps li {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+  .steps li > div {
+    grid-column: 1 / -1;
+  }
+}
+/* The belt stands still, and the visitor scrolls it. A pill does not move, because
+   a move without a transition starts a hover loop at the edge of the pill. */
+@media (prefers-reduced-motion: reduce) {
+  .home .pill,
+  .plate .plate-dish {
+    transform: none !important;
+  }
+  .belt {
+    overflow-x: auto;
+  }
+  .belt-track {
+    animation: none;
+  }
+  .plate.copy,
+  .legend button {
+    display: none;
+  }
+}

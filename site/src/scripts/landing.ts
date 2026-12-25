@@ -1,6 +1,7 @@
 // Behaviour of the landing page. The page works without this script: it then
 // shows the first system, the first scheme and the first shortcut.
 
+import './belt';
 import { headOf, slice, type Row } from '../data/launcher';
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
@@ -103,19 +104,6 @@ $('tv').addEventListener('keydown', (e) => {
   e.preventDefault();
   // The row with the focus can go away with its system.
   if ((document.activeElement as HTMLElement).matches('.tv-row, body')) tvRows[Math.max(game, 0)].focus();
-});
-
-// --- The belt ---------------------------------------------------------------
-
-const belt = $('belt');
-const toggle = $('belt-toggle');
-toggle.addEventListener('click', () => {
-  toggle.textContent = belt.classList.toggle('stopped') ? 'Start the belt' : 'Stop the belt';
-});
-// The browser scrolls the belt to a plate that gets the focus. Undo this when
-// the focus leaves, because the loop needs the start position.
-belt.addEventListener('focusout', (e) => {
-  if (!belt.contains(e.relatedTarget as Node | null) && getComputedStyle(belt).overflowX === 'hidden') belt.scrollLeft = 0;
 });
 
 // --- Colour schemes ---------------------------------------------------------

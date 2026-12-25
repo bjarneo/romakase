@@ -1,15 +1,16 @@
 ---
+import '../styles/day.css';
 import '../styles/landing.css';
 import Base from '../layouts/Base.astro';
-import Battery from '../components/Battery.astro';
 import Cursor from '../components/Cursor.astro';
+import Foot from '../components/Foot.astro';
+import HandLauncher from '../components/HandLauncher.astro';
 import Logo from '../components/Logo.astro';
 import { schemes } from '../data/schemes';
 import { shaderLook, systems, type System } from '../data/systems';
 import { games } from '../data/games';
-import { ROWS, handRowLeft, headOf, rowLeft, rowsOf, slice } from '../data/launcher';
+import { ROWS, headOf, rowLeft, rowsOf, slice } from '../data/launcher';
 import street from '../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
-import trailer from '../../../docs/romakase.mp4?url';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const asset = (p: string) => `${base}${p}`;
@@ -305,17 +306,7 @@ snes.shader=sharp`}</pre>
 
             <div class="hand" aria-hidden="true">
               <div class="hand-screen">
-                <div class="hand-launcher">
-                  <img id="hand-scene" src={scene(current)} alt="" width="1080" height="720" loading="lazy" decoding="async" />
-                  <i class="hand-edge"></i>
-                  <p class:list={["hand-title", { long: current.name.length > 11 }]} id="hand-title">{current.name}</p>
-                  <p class="hand-facts" id="hand-facts">{head}</p>
-                  <p class="hand-top"><span id="hand-head">{tag(current)}</span><span><Battery />21:59</span></p>
-                  {Array.from({ length: ROWS }, (_, i) => (
-                    <p class:list={['hand-row', { on: i === 0 }]} style={`--i:${i};--b:${handRowLeft(i).toFixed(1)}`} hidden={i >= rows.length}><Cursor /><span>{rows[i]?.name}</span></p>
-                  ))}
-                  <p class="hand-hints"><b>A</b>Play<b>START</b>Menu</p>
-                </div>
+                <HandLauncher id="hand" scene={scene(current)} title={current.name} facts={head} head={tag(current)} rows={rows.map((r) => r.name)} />
               </div>
               <svg viewBox="0 0 264 170" width="264" height="170">
                 <path d="M40 14h22v22h22v22H62v22H40V58H18V36h22z" fill="#0e1f1b" />
@@ -450,23 +441,7 @@ sudo dd if=romakase-x86_64.img of=/dev/sdX \\
       </section>
     </main>
 
-    <footer class="foot nori">
-      <img class="foot-art" src={street} width="1536" height="1024" loading="lazy" decoding="async" alt={streetAlt} />
-      <div class="wide foot-in">
-        <div class="foot-top">
-          <Logo class="foot-logo" label="Romakase" />
-          <div class="ctas">
-            <a class="pill cta cta-solid" href={tryHref}>Play in your browser</a>
-            <a class="pill cta" href={releases}>Download for PC</a>
-          </div>
-        </div>
-        <div class="foot-grid">
-          <p class="foot-links"><a href={repo}>GitHub</a><a href={trailer}>60-second promo</a><a href="https://x.com/iamdothash">@iamdothash on X</a></p>
-          <p>RomakaseOS code and games are MIT licensed. Bundled software keeps its own licence.</p>
-          <p>Built on Arch Linux, libretro, LÖVE and SDL2. Palettes and design language from Omarchy.</p>
-        </div>
-      </div>
-    </footer>
+    <Foot />
   </div>
   <script is:inline type="application/json" id="systems-data" set:html={JSON.stringify(shown)} />
 </Base>

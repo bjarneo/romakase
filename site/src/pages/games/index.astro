@@ -1,11 +1,13 @@
 ---
-import '../../styles/bar.css';
+import '../../styles/day.css';
 import '../../styles/community.css';
 import Base from '../../layouts/Base.astro';
 import Foot from '../../components/Foot.astro';
+import HandLauncher from '../../components/HandLauncher.astro';
 import Logo from '../../components/Logo.astro';
 import { communityGames } from '../../data/community';
-import { communitySchemes, communityShaders } from '../../data/looks';
+import { ROWS } from '../../data/launcher';
+import { communitySchemes, communityShaders, type CommunityScheme } from '../../data/looks';
 import street from '../../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
@@ -18,17 +20,36 @@ const shaders = await communityShaders();
 const megabytes = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 const day = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
 const players = (n: string) => (n === '1' ? '1 player' : `${n} players`);
+const inks = (s: CommunityScheme) =>
+  `--bg:${s.bg};--fg:${s.fg};--bright-fg:${s.bright_fg};--dark-fg:${s.dark_fg};--muted:${s.muted};--accent:${s.accent};--selection:${s.selection}`;
+
+// The list of the launcher scrolls, so a card shows the page that has its scheme.
+const pageOf = (i: number) => schemes.slice(i - (i % ROWS), i - (i % ROWS) + ROWS).map((s) => s.name);
+
+// Every shared item has a plate, and one plate is free for the visitor.
+const plates = [
+  ...games.map((g) => ({ kind: 'game', name: g.name, label: `${g.name}, a game`, href: `#${g.id}`, cover: new URL(g.cover).pathname, style: undefined })),
+  ...schemes.map((s) => ({ kind: 'scheme', name: s.name, label: `${s.name}, a colour scheme`, href: `#scheme-${s.id}`, cover: undefined, style: inks(s) })),
+  ...shaders.map((s) => ({ kind: 'shader', name: s.name, label: `${s.name}, a shader`, href: `#shader-${s.id}`, cover: new URL(s.cover).pathname, style: undefined })),
+  { kind: 'free', name: 'Yours', label: 'A free plate for your game', href: '#share', cover: undefined, style: undefined },
+];
+// Half of the track must be wider than the widest screen, or the loop has a gap.
+const rounds = Math.ceil(15 / plates.length);
+const half = rounds * plates.length;
+const belt = Array.from({ length: 2 * half }, (_, i) => ({ ...plates[i % plates.length], copy: i >= plates.length }));
 ---
 <Base
   title="Community games, colours and shaders | RomakaseOS"
   description="LÖVE games, colour schemes and shaders that players share for RomakaseOS. Install them from the launcher, or share your own."
-  themeColor="#04133a"
+  themeColor="#ff6b4a"
 >
-  <div class="lp" id="top">
-    <!-- The counter of the bar. The colours here stay the same in every scheme. -->
-    <header class="counter night">
-      <div class="counter-art" aria-hidden="true"><img src={street} width="1536" height="1024" fetchpriority="high" alt="" /></div>
-      <div class="lp-wrap counter-copy">
+  <div class="home" id="top">
+    <header class="hero salmon">
+      <svg class="grain-art" aria-hidden="true" viewBox="0 0 1440 700" preserveAspectRatio="xMidYMid slice" fill="none" stroke-linecap="round">
+        <g stroke="#ff8566" stroke-width="46"><path d="M-60 640C260 560 420 330 620 -80M240 780C560 660 760 380 900 -80M600 800C880 660 1060 380 1160 -80M930 800C1160 660 1330 400 1420 -80M1240 800C1400 680 1520 480 1580 200" /></g>
+        <g stroke="#ffa58c" stroke-width="10"><path d="M90 720C410 610 590 350 760 -80M420 800C720 660 910 380 1030 -80M770 800C1020 660 1195 390 1290 -80M1090 800C1290 670 1430 430 1500 40" /></g>
+      </svg>
+      <div class="wide hero-in">
         <nav class="nav" aria-label="Main">
           <a class="nav-home" href={base} aria-label="RomakaseOS home"><Logo class="nav-logo" /></a>
           <a class="nav-more" href={`${base}#games`}>Built-in games</a>
@@ -37,156 +58,205 @@ const players = (n: string) => (n === '1' ? '1 player' : `${n} players`);
           <a href="#share">Share</a>
           <a href={repo}>GitHub</a>
         </nav>
-        <h1>Fresh off the belt.</h1>
-        <p>Games, colour schemes and shaders that players make and share for RomakaseOS. Browse them here or in the launcher, and put your own next to them.</p>
-        <div class="ctas">
-          {games.length > 0 && <a class="btn cta cta-solid" href="#games">Browse the games</a>}
-          <a class:list={['btn cta', games.length > 0 ? 'cta-line' : 'cta-solid']} href="#share">Share your game</a>
+        <div class="hero-copy">
+          <h1>Fresh o<span class="tight">f</span>f<br />the belt.</h1>
+          <div class="hero-row">
+            <p>Games, colour schemes and shaders that players make and share for RomakaseOS. Browse them here or in the launcher, and put your own next to them.</p>
+            <div class="ctas">
+              {games.length > 0 && <a class="pill cta cta-solid" href="#games">Browse the games</a>}
+              <a class:list={['pill cta', { 'cta-solid': games.length === 0 }]} href="#share">Share your game</a>
+              {games.length === 0 && <a class="pill cta" href="#looks">See the colours</a>}
+            </div>
+          </div>
+          <div class="kana">
+            <p>Douzo: “Please, help yourself.”</p>
+            <span lang="ja" aria-hidden="true">どうぞ</span>
+          </div>
         </div>
       </div>
-      <div class="belt" aria-hidden="true"><div></div></div>
+
+      <div class="belt" id="belt" role="group" aria-label="Shared games, colour schemes and shaders on the conveyor belt">
+        <div class="belt-track" style={`animation-duration:${Math.round(half * 7.33)}s`}>
+          {belt.map((p) => (
+            <a
+              class:list={['plate', `plate-${p.kind}`, { copy: p.copy }]}
+              href={p.href}
+              aria-label={p.label}
+              aria-hidden={p.copy ? 'true' : undefined}
+              tabindex={p.copy ? -1 : undefined}
+              style={p.style}
+            >
+              {p.kind === 'scheme' && <Logo class="plate-dish plate-logo" />}
+              {p.cover && <img class="plate-dish plate-screen" src={p.cover} alt="" width="960" height="544" decoding="async" />}
+              <svg class="plate-ware" aria-hidden="true" viewBox="0 0 270 92" width="270" height="92">
+                <path d="M78 62h114l-12 26H90zM3 38c0 24 58 42 132 42s132-18 132-42z" fill="var(--rim)" />
+                <ellipse cx="135" cy="37" rx="132" ry="35" fill="var(--plate)" />
+                <ellipse cx="135" cy="35" rx="98" ry="22" fill="#f8faf6" />
+              </svg>
+              <span class="plate-name">{p.name}</span>
+            </a>
+          ))}
+        </div>
+      </div>
     </header>
 
     <main>
-      <section id="games" class="sec" aria-labelledby="games-h">
-        <div class="lp-wrap">
-          <div class="sec-head">
-            <h2 id="games-h">{games.length > 0 ? 'Take a plate.' : 'No plates yet.'}</h2>
-            <p class="soft"><strong class="risk">Install at your own risk.</strong> RomakaseOS does not check these games. A game is a program, so it can read, change and delete the files on your device. Look at its repository first.</p>
-          </div>
-
-          {games.length > 0 ? (
-            <ol class="shared">
-              {games.map((g, i) => (
-                <li id={g.id}>
-                  <a class="shared-cover" href={g.repo} tabindex="-1" aria-hidden="true">
-                    <img src={new URL(g.cover).pathname} alt="" width="960" height="544" loading={i < 2 ? 'eager' : 'lazy'} decoding="async" />
-                  </a>
-                  <div class="shared-text">
-                    <h3>{g.name}</h3>
-                    <p class="shared-facts">{g.genre}, {players(g.players)}, by {g.author}</p>
-                    <p>{g.desc}</p>
-                    <p class="soft shared-release">Version {g.version.replace(/^v(?=\d)/, '')} from <time datetime={g.date}>{day.format(new Date(g.date))}</time></p>
-                    <p class="shared-links">
-                      <a class="more" href={g.repo}>View {g.name} on GitHub</a>
-                      <a class="more" href={g.file}>Download the .love file, {megabytes(g.size)}</a>
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <div class="seat shared-empty">
-              <span>The first one is yours.</span>
-              <p>Nobody has shared a game yet. <a class="more" href="#share">Be the first</a></p>
-            </div>
-          )}
+      <div class="wide belt-legend">
+        <div class="legend">
+          <strong>The plate colour is the kind.</strong>
+          <span><i class="dot plate-game"></i>Game</span>
+          <span><i class="dot plate-scheme"></i>Colour scheme</span>
+          <span><i class="dot plate-shader"></i>Shader</span>
+          <span><i class="dot plate-free"></i>Free for yours</span>
+          <button type="button" id="belt-toggle">Stop the belt</button>
         </div>
+      </div>
+
+      <section id="games" class="wide sec" aria-labelledby="games-h">
+        <div class="head">
+          <h2 id="games-h">{games.length > 0 ? 'Take a plate.' : 'The first plate is free.'}</h2>
+          <p><strong class="warn">Install at your own risk.</strong> RomakaseOS does not check these games. A game is a program, so it can read, change and delete the files on your device. Look at its repository first.</p>
+        </div>
+
+        {games.length > 0 ? (
+          <ol class="shared">
+            {games.map((g, i) => (
+              <li id={g.id}>
+                <img src={new URL(g.cover).pathname} alt="" width="960" height="544" loading={i < 2 ? 'eager' : 'lazy'} decoding="async" />
+                <div class="shared-text">
+                  <h3>{g.name}</h3>
+                  <p><strong>{g.genre}, {players(g.players)}, by {g.author}</strong></p>
+                  <p>{g.desc}</p>
+                  <p>Version {g.version.replace(/^v(?=\d)/, '')} from <time datetime={g.date}>{day.format(new Date(g.date))}</time></p>
+                  <p class="links">
+                    <a href={g.repo}>View {g.name} on GitHub</a>
+                    <a href={g.file}>Download the .love file, {megabytes(g.size)}</a>
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div class="seat">
+            <svg aria-hidden="true" viewBox="0 0 270 92" width="270" height="92">
+              <path d="M78 62h114l-12 26H90zM3 38c0 24 58 42 132 42s132-18 132-42z" fill="#b07a0c" />
+              <ellipse cx="135" cy="37" rx="132" ry="35" fill="var(--egg)" />
+              <ellipse cx="135" cy="35" rx="98" ry="22" fill="#f8faf6" />
+            </svg>
+            <div>
+              <h3>Nobody has shared a game yet.</h3>
+              <p>Yours can be the first one that every RomakaseOS launcher shows.</p>
+            </div>
+            <a class="pill cta cta-solid" href="#share">Share your game</a>
+          </div>
+        )}
       </section>
 
-      <section id="install" class="sec paper" aria-labelledby="install-h">
-        <div class="lp-wrap">
-          <h2 id="install-h">Two ways to&nbsp;get&nbsp;a&nbsp;game.</h2>
+      <section id="install" class="wasabi" aria-labelledby="install-h">
+        <div class="wide sec">
+          <h2 id="install-h">Two ways to get a game.</h2>
           <div class="ways">
             <div>
               <h3>In the launcher</h3>
-              <p>Press START and select <strong>Community</strong>. Pick a game and press A. The launcher downloads it, compares it with the list and puts it into the Romakase section.</p>
+              <p>Press START and find <strong>Community</strong> in the menu. Pick a game and press A. The launcher downloads it, compares it with the list and puts it into the Romakase section.</p>
               <p>An arrow marks a game with a new version. Press X to remove a game. Its saves stay.</p>
-              <p>This row needs version 0.8.0 or newer. To get it, open System update in the same menu.</p>
+              <p>Community needs version 0.8.0 or newer. To get it, open System update in the same menu.</p>
             </div>
             <div>
               <h3>With the .love file</h3>
-              <p>Download the file from this page. On the TV, press START, select <strong>Upload games</strong> and scan the QR code with your phone. Then send the file to the Romakase section.</p>
+              <p>Download the file from this page. On the TV, press START, find <strong>Upload games</strong> in the menu and scan the QR code with your phone. Then send the file to the Romakase section.</p>
               <p>You can also copy the file to <code>/userdata/roms/romakase/</code>. LÖVE 11.5 plays the same file on Linux, macOS and Windows.</p>
             </div>
           </div>
         </div>
       </section>
 
-      <section id="looks" class="sec" aria-labelledby="looks-h">
-        <div class="lp-wrap">
-          <div class="sec-head">
-            <h2 id="looks-h">Season to&nbsp;taste.</h2>
-            <p class="soft">In the launcher, press START and select <strong>Community</strong>. Then press R1 for the colours and again for the shaders. The launcher shows itself in each colour scheme before you use it.</p>
+      <section id="looks" class="nori" aria-labelledby="looks-h">
+        <div class="wide sec">
+          <div class="head">
+            <h2 id="looks-h">Season to taste.</h2>
+            <p>Community has a list of colours and a list of shaders too. The launcher shows itself in each colour scheme before you use it, like the screens below.</p>
           </div>
 
           <h3 class="looks-h">Colour schemes</h3>
-          <ul class="swatches">
-            {schemes.map((s) => (
-              <li style={`--s-bg:${s.bg};--s-fg:${s.fg};--s-bright:${s.bright_fg};--s-dark:${s.dark_fg};--s-muted:${s.muted};--s-accent:${s.accent};--s-selection:${s.selection}`}>
+          <ul class="looks">
+            {schemes.map((s, i) => (
+              <li id={`scheme-${s.id}`}>
+                <div class="look-screen" style={inks(s)} aria-hidden="true">
+                  <HandLauncher scene={street} title={s.name} facts={`by ${s.author}`} head="Colours" rows={pageOf(i)} on={i % ROWS} hints={[['A', 'Use'], ['B', 'Back']]} />
+                </div>
                 <h4>{s.name}</h4>
                 <p>{s.desc}</p>
-                <p class="swatch-by">by {s.author}</p>
-                <div class="swatch-row" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+                <p><strong>By {s.author}</strong></p>
               </li>
             ))}
           </ul>
 
           <h3 class="looks-h">Shaders</h3>
-          <ul class="shaders">
+          <ul class="looks">
             {shaders.map((s) => (
-              <li>
+              <li id={`shader-${s.id}`}>
                 <img src={new URL(s.cover).pathname} alt={`A game with the shader ${s.name}`} width="960" height="544" loading="lazy" decoding="async" />
                 <h4>{s.name}</h4>
                 <p>{s.desc}</p>
-                <p class="soft">by {s.author}. <a class="more" href={`${repo}/blob/main/community/shaders/${s.id}/shader.glsl`}>Read the code</a></p>
+                <p><strong>By {s.author}.</strong> <a href={`${repo}/blob/main/community/shaders/${s.id}/shader.glsl`}>Read the code of {s.name}</a></p>
               </li>
             ))}
           </ul>
-          <p class="looks-share"><a class="more" href={`${guide}#share-a-colour-scheme`}>Share your colours</a> <a class="more" href={`${guide}#share-a-shader`}>Share your shader</a></p>
+          <p class="links"><a href={`${guide}#share-a-colour-scheme`}>Share your colours</a> <a href={`${guide}#share-a-shader`}>Share your shader</a></p>
         </div>
       </section>
 
-      <section id="share" class="sec" aria-labelledby="share-h">
-        <div class="lp-wrap install">
-          <div class="install-copy">
-            <h2 id="share-h">Put your game on the belt.</h2>
-            <p class="soft">A shared game is a link to your GitHub repository. You keep the code, the licence and the releases. This page and the launcher only point to them.</p>
-            <p class="soft">No game yet? <a href={`${repo}/blob/main/docs/game-spec.md#create-a-game`}>Start with the template</a>.</p>
-          </div>
-          <ol class="steps">
-            <li>
-              <span class="num" aria-hidden="true">1</span>
-              <div>
-                <h3>Tag a release</h3>
-                <p>Attach exactly one <code>.love</code> file to it.</p>
-                <pre tabindex="0" aria-label="Commands to make a release">{`git tag v1.0.0
+      <section id="share" class="wide sec" aria-labelledby="share-h">
+        <div class="head">
+          <h2 id="share-h">Put your game on the belt.</h2>
+          <p>A shared game is a link to your GitHub repository. You keep the code, the licence and the releases. No game yet? <a href={`${repo}/blob/main/docs/game-spec.md#create-a-game`}>Start with the template</a>.</p>
+        </div>
+        <ol class="steps">
+          <li>
+            <span class="num" aria-hidden="true">1</span>
+            <h3>Tag a release</h3>
+            <div>
+              <p>Attach exactly one <code>.love</code> file to it.</p>
+              <pre class="code" tabindex="0" aria-label="Commands to make a release">{`git tag v1.0.0
 git push origin v1.0.0
 gh release create v1.0.0 my-game.love`}</pre>
-              </div>
-            </li>
-            <li>
-              <span class="num" aria-hidden="true">2</span>
-              <div>
-                <h3>Add a folder</h3>
-                <p>Fork the RomakaseOS repository. Add <code>community/my-game/</code> with a <code>cover.png</code> of 960 by 544 pixels and this <code>meta.yml</code>:</p>
-                <pre tabindex="0" aria-label="Example of meta.yml">{`name: My Game
+            </div>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">2</span>
+            <h3>Add a folder</h3>
+            <div>
+              <p>Fork the RomakaseOS repository. Add <code>community/my-game/</code> with a <code>cover.png</code> of 960 by 544 pixels and this <code>meta.yml</code>:</p>
+              <pre class="code" tabindex="0" aria-label="Example of meta.yml">{`name: My Game
 desc: One or two sentences about the game.
 genre: Puzzle
 players: "1"
 repo: https://github.com/you/my-game`}</pre>
-              </div>
-            </li>
-            <li>
-              <span class="num" aria-hidden="true">3</span>
-              <div>
-                <h3>Open a pull request</h3>
-                <p>A check reads your release and the cover. After the merge, the game is on this page and in the launcher.</p>
-                <p><a class="more" href={guide}>Read the guide and the rules</a></p>
-              </div>
-            </li>
-            <li>
-              <span class="num" aria-hidden="true">4</span>
-              <div>
-                <h3>Ship the next version</h3>
-                <p>Tag another release in your repository. The list picks it up within one day, and the launcher offers the update. You need no other pull request.</p>
-              </div>
-            </li>
-          </ol>
-        </div>
+            </div>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">3</span>
+            <h3>Open a pull request</h3>
+            <div>
+              <p>A check reads your release and the cover. After the merge, the game is on this page and in the launcher. <a href={guide}>Read the guide and the rules</a></p>
+            </div>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">4</span>
+            <h3>Ship the next version</h3>
+            <div>
+              <p>Tag another release in your repository. The list picks it up within one day, and the launcher offers the update. You need no other pull request.</p>
+            </div>
+          </li>
+        </ol>
       </section>
     </main>
 
     <Foot />
   </div>
 </Base>
+
+<script>
+  import '../../scripts/belt';
+</script>
