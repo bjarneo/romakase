@@ -26,5 +26,7 @@ Environment=PIPEWIRE_RUNTIME_DIR=/run/user/1000 PULSE_RUNTIME_PATH=/run/user/100
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 # seatd does not report when its socket is ready, so wait for the socket.
 ExecStart=/usr/bin/bash -c 'for ((i = 0; i < 500; ++i)); do [[ -S /run/seatd.sock ]] && break; sleep 0.01; done; . /etc/profile.d/romakase-h700.sh; . /usr/local/bin/romakase-session'
+# A game gets 10 seconds to save. The default is 90 seconds.
+TimeoutStopSec=12
 Restart=always
 RestartSec=1

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# Test kids mode, the introduction and the profiles. The script compiles the
-# launcher without its window and presses the buttons of a gamepad.
+# Test kids mode, the introduction, the profiles, the power button and the
+# developer mode. The script compiles the launcher without its window and
+# presses the buttons of a gamepad.
 #
 # Needs a C++20 compiler, pkg-config and the headers of SDL2, FreeType, libwebp,
 # libpng, libjpeg, libsndfile and OpenSSL.
@@ -19,9 +20,11 @@ cat >"$TMP/test.cpp" <<'CPP'
 #include "configgen.hpp"
 #include "launcher.hpp"
 #include "play_time.hpp"
+#include "power_button.hpp"
 #include "ui.hpp"
 #include "webdrop_auth.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
@@ -364,6 +367,31 @@ int main(int, char** argv) {
     setenv(rk::kStopAt, std::to_string(rk::play_clock() + 42.5).c_str(), 1);
     check("the countdown shows the last minute", rk::play_time_notice(text) && std::string(text) == "0:42");
 
+    // The power button. A game that ignores the end gets the time to save, then it stops.
+    {
+        const pid_t game = fork();
+        if (game == 0) {
+            execl("/bin/sh", "sh", "-c", "trap '' TERM; while :; do sleep 0.1; done", nullptr);
+            _exit(127);
+        }
+        const double start = rk::play_clock();
+        int status = 0;
+        rk::wait_with_limit(game, HUGE_VAL, [](int) {}, status, 0.5, [&] { return rk::play_clock() - start > 0.3; });
+        const double ran = rk::play_clock() - start;
+        check("the power button ends a game without a time limit", ran >= 0.8 && ran < 2.0);
+
+        using Answer = rk::PowerPrompt::Answer;
+        rk::PowerPrompt prompt;
+        prompt.open(true, false);
+        check("the first button keeps the device on", prompt.update({Action::Accept}) == Answer::Stay && !prompt.is_open());
+        prompt.open(true, false);
+        check("the second button turns the device off", prompt.update({Action::Right, Action::Accept}) == Answer::TurnOff);
+        prompt.open(true, false);
+        check("B keeps the device on", prompt.update({Action::Right, Action::Back, Action::Accept}) == Answer::Stay);
+        prompt.open(false, true);
+        check("the device stays on during an update", prompt.update({Action::Right, Action::Accept}) == Answer::Stay);
+    }
+
     std::printf(failures ? "%d checks failed\n" : "All checks passed\n", failures);
     return failures != 0;
 }
@@ -371,7 +399,7 @@ CPP
 
 read -ra flags < <(pkg-config --cflags --libs sdl2 freetype2 libwebp libpng libjpeg sndfile libcrypto)
 jobs=()
-for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,process,qr,system_update,ui,ui_community,ui_profiles,volume_osd,webdrop_auth}.cpp; do
+for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_profiles,volume_osd,webdrop_auth}.cpp; do
   "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -I"$APP" "${flags[@]}" -c -o "$TMP/$(basename "$src" .cpp).o" "$src" &
   jobs+=($!)
 done
@@ -381,5 +409,6 @@ for job in "${jobs[@]}"; do wait "$job"; done
 # wpctl reports the volume of this computer, and the row of the volume then moves the others.
 mkdir "$TMP/bin"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/wpctl"
-chmod +x "$TMP/bin/wpctl"
+cp "$TMP/bin/wpctl" "$TMP/bin/sudo" # the settings of this computer stay as they are
+chmod +x "$TMP/bin/"*
 PATH="$TMP/bin:$PATH" ROMAKASE_DEFAULTS="$ROOT/config/defaults.yml" "$TMP/test" "$TMP/data"

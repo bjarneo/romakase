@@ -36,6 +36,8 @@ public:
 
     // Polls SDL events and fills out_actions; returns true if any user activity occurred.
     bool poll(double now_seconds, std::vector<Action>& out_actions);
+    // True while a button of a controller or a key is down.
+    bool is_button_down() const;
     int controller_count() const { return static_cast<int>(controllers_.size()); }
 
     // While a text field is open, the keyboard types instead of starting actions. The arrow keys,

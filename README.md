@@ -379,6 +379,18 @@ Xbox pad they are A, B, X and Y.
 In the search and in the password fields, the keyboard types text. `Enter`
 confirms the text, and `Esc` closes the field.
 
+### Power button
+
+A press of the power button asks before the device turns off. A game stands
+still while you answer.
+
+- To continue, select **Keep playing** or press B.
+- To turn the device off, select **Turn off**. The game first gets 10 seconds
+  to save.
+- To turn the device off without the question, hold the button for 3 seconds.
+  The button of most PCs reports only a short press. There, the firmware turns
+  the PC off at once after about 4 seconds.
+
 ### In-game hotkeys
 
 Hold **SELECT** and press a second button. On a keyboard, hold **Right

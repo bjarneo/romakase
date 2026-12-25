@@ -42,6 +42,7 @@ add_executable(romakase-ui
     app/pause_menu.cpp
     app/phone_pad.cpp
     app/player.cpp
+    app/power_button.cpp
     app/process.cpp
     app/system_update.cpp
     app/qr.cpp

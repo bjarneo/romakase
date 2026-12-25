@@ -17,10 +17,10 @@ pid_t start_game(const std::string& configgen_bin, const std::string& system_id,
 // With `wait`, the function returns only after the end of the game.
 bool game_ended(pid_t game, bool wait, int& status);
 
-// Wait for the end of a game, and end it when `seconds` are over. The game first gets the time to save.
-// `played` gets the seconds since its last call, each minute and at the end.
+// Wait for the end of a game, and end it when `seconds` are over or when `end_now` returns true. The game first
+// gets the time to save. `played` gets the seconds since its last call, each minute and at the end.
 void wait_with_limit(pid_t game, double seconds, const std::function<void(int)>& played, int& status,
-                     double save_seconds = 10.0);
+                     double save_seconds = 10.0, const std::function<bool()>& end_now = {});
 
 // System helper commands for the appliance overlay.
 int read_volume_percent();

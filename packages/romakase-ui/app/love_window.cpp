@@ -1,4 +1,4 @@
-// configgen.cpp preloads this library into LÖVE. It adds two things around the pictures of a game.
+// configgen.cpp preloads this library into LÖVE. It adds three things around a game.
 //
 // Loading screen: LÖVE opens its window before the game loads. X11 shows the empty window at once, as a
 // black screen. Under gamescope, which uses X11 windows, the window stays transparent until its first
@@ -8,11 +8,15 @@
 // mode, it draws the countdown of play_time.hpp. ROMAKASE_LOVE_COLORS holds three colours, for the box, its edge
 // and the text. The library fills rectangles with glClear and no shader, so it changes only four values of the
 // GL state. LÖVE keeps its own copy of that state, so the values go back after it.
+//
+// Power button: the launcher stops the process while it asks to turn off the device. The buttons that answer the
+// question also reach the game when it continues. The library removes these presses.
 
 #include "play_time.hpp"
 
 #include <SDL.h>
 #include <SDL_opengles2.h>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -157,7 +161,30 @@ bool under_gamescope() {
 bool transparent = false;
 bool has_picture = false;
 
+volatile std::sig_atomic_t continued = 0;
+
+[[gnu::constructor]] void watch_pause() {
+    struct sigaction action{};
+    action.sa_handler = [](int) { continued = 1; };
+    action.sa_flags = SA_RESTART;
+    sigaction(SIGCONT, &action, nullptr);
+}
+
+bool is_press(const SDL_Event& event) {
+    return event.type == SDL_JOYBUTTONDOWN || event.type == SDL_CONTROLLERBUTTONDOWN || event.type == SDL_KEYDOWN ||
+        (event.type == SDL_JOYHATMOTION && event.jhat.value != SDL_HAT_CENTERED);
+}
+
 } // namespace
+
+int SDL_PollEvent(SDL_Event* event) {
+    static const auto next = reinterpret_cast<decltype(&SDL_PollEvent)>(dlsym(RTLD_NEXT, "SDL_PollEvent"));
+    while (next(event)) {
+        if (!continued || !event || !is_press(*event)) return 1;
+    }
+    continued = 0;
+    return 0;
+}
 
 SDL_Window* SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint32 flags) {
     static const auto next = reinterpret_cast<decltype(&SDL_CreateWindow)>(dlsym(RTLD_NEXT, "SDL_CreateWindow"));

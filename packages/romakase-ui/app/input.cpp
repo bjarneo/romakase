@@ -33,6 +33,19 @@ void InputManager::open_controllers() {
     }
 }
 
+bool InputManager::is_button_down() const {
+    SDL_PumpEvents();
+    int keys = 0;
+    const Uint8* key = SDL_GetKeyboardState(&keys);
+    if (std::any_of(key, key + keys, [](Uint8 down) { return down != 0; })) return true;
+    for (const auto& [id, gc] : controllers_) {
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) {
+            if (SDL_GameControllerGetButton(gc, static_cast<SDL_GameControllerButton>(b))) return true;
+        }
+    }
+    return false;
+}
+
 void InputManager::close_controllers() {
     for (auto& [id, gc] : controllers_) {
         if (gc) SDL_GameControllerClose(gc);

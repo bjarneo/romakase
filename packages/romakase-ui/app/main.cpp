@@ -7,10 +7,15 @@
 #include "image.hpp"
 #include "input.hpp"
 #include "launcher.hpp"
+#include "power_button.hpp"
+#include "system_update.hpp"
 #include "ui.hpp"
 #include "webdrop.hpp"
 
 #include <SDL2/SDL.h>
+#include <algorithm>
+#include <cmath>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -85,7 +90,7 @@ void print_usage() {
         "  --shaders <dir>      More shaders (default: /userdata/system/shaders)\n"
         "  --community-dir <dir> Covers and installed games (default: /userdata/system/community)\n"
         "  --scheme <id>        Initial colour scheme override\n"
-        "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | splash | loading (screenshot only)\n"
+        "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | splash | loading | power (screenshot only)\n"
         "  --press <list>       Buttons to press before the screenshot, for example a,down,start. =1234 types text\n"
         "  --at <seconds>       Time of the picture for --view loading (default: 0.9)\n"
         "  --windowed           Run in a 1280x720 window instead of fullscreen\n"
@@ -319,6 +324,11 @@ int main(int argc, char** argv) {
             if (view_arg == "splash") draw_splash(renderer, ui.active_scheme(), 0.55f, 1);
             else if (view_arg == "loading") ui.render_loading(loading_at);
             else ui.render(1.4);
+            if (view_arg == "power") {
+                rk::PowerPrompt prompt;
+                prompt.open(true, false);
+                prompt.render(renderer, fonts, ui.active_scheme());
+            }
             renderer.end_frame();
             bool ok = renderer.save_screenshot(screenshot_path);
             textures.clear();
@@ -346,16 +356,64 @@ int main(int argc, char** argv) {
         bool splash = true;
         const float startup = (SDL_GetTicks64() - splash_start) * 0.001f;
 
+        SDL_Window* target = window;
         const auto draw_frame = [&](const auto& paint) {
             int dw = 0, dh = 0;
-            SDL_GL_GetDrawableSize(window, &dw, &dh);
+            SDL_GL_GetDrawableSize(target, &dw, &dh);
             renderer.begin_frame(dw, dh, ui.active_scheme().bg);
             fonts.set_dpi_scale(renderer.dpi_scale());
             textures.begin_frame();
             paint();
             textures.end_frame(12);
             renderer.end_frame();
-            SDL_GL_SwapWindow(window);
+            SDL_GL_SwapWindow(target);
+        };
+
+        rk::PowerButton power;
+        rk::PowerPrompt prompt;
+        const auto wants_quit = [&] { return std::find(actions.begin(), actions.end(), rk::Action::Quit) != actions.end(); };
+        const auto ask_power = [&](bool in_game) {
+            prompt.open(in_game, rk::read_update_state(paths).state == rk::SystemUpdate::State::Installing);
+        };
+        // The game stands still while the question is in front of it. The launcher is behind the game, so the
+        // question has a window of its own. Returns true when the player wants to turn off the device.
+        const auto ask_in_game = [&](pid_t game) {
+            SDL_Window* front = SDL_CreateWindow("Romakase", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                                 req_w, req_h, win_flags);
+            if (!front) return false;
+            kill(game, SIGSTOP);
+            bool turn_off = false;
+            if (SDL_GL_MakeCurrent(front, gl_ctx) == 0) {
+                SDL_GL_SetSwapInterval(1);
+                target = front;
+                input.open_controllers();
+                input.flush();
+                ask_power(true);
+                while (prompt.is_open()) {
+                    if (power.take()) prompt.close();
+                    input.poll(static_cast<double>(SDL_GetPerformanceCounter() - start_ticks) / static_cast<double>(freq),
+                               actions);
+                    if (wants_quit()) {
+                        // systemd stops all programs. The event goes back for the check after the game.
+                        prompt.close();
+                        SDL_Event quit{};
+                        quit.type = SDL_QUIT;
+                        SDL_PushEvent(&quit);
+                    }
+                    turn_off = prompt.update(actions) == rk::PowerPrompt::Answer::TurnOff;
+                    draw_frame([&] { prompt.render(renderer, fonts, ui.active_scheme()); });
+                    SDL_WaitEventTimeout(nullptr, 32);
+                }
+                // A button that is still down is also a press for the game.
+                for (int i = 0; i < 100 && !wants_quit() && input.is_button_down(); ++i) SDL_Delay(10);
+                input.close_controllers();
+                target = window;
+            }
+            SDL_GL_MakeCurrent(window, gl_ctx);
+            SDL_DestroyWindow(front);
+            SDL_PumpEvents(); // the compositor shows the game again
+            kill(game, SIGCONT);
+            return turn_off;
         };
 
         while (running) {
@@ -371,8 +429,20 @@ int main(int argc, char** argv) {
                 });
             }
 
-            input.set_text_mode(ui.wants_text());
+            input.set_text_mode(ui.wants_text() && !prompt.is_open());
             bool had_activity = input.poll(now_sec, actions);
+            if (power.take()) {
+                had_activity = true;
+                if (prompt.is_open()) prompt.close();
+                else ask_power(false);
+            }
+            if (prompt.is_open() && !wants_quit()) {
+                if (prompt.update(actions) == rk::PowerPrompt::Answer::TurnOff) {
+                    rk::run_system_power_action("poweroff");
+                    break;
+                }
+                actions.clear();
+            }
             if (had_activity || !actions.empty()) splash = false;
             textures.pump_uploads(ui.is_animating() ? 1 : 2);
 
@@ -394,7 +464,7 @@ int main(int argc, char** argv) {
 
                 // Draw the loading screen until the window of the game opens and takes the focus away.
                 const uint64_t opened = SDL_GetTicks64();
-                bool ended = false, covered = false;
+                bool ended = false, covered = false, turn_off = false;
                 int status = -1;
                 while (!ended && !covered) {
                     const float seconds = (SDL_GetTicks64() - opened) * 0.001f;
@@ -412,11 +482,19 @@ int main(int argc, char** argv) {
                 if (!ended) {
                     // Put the list behind the game, so that the player sees it at once after the game.
                     draw_frame([&] { ui.render(now_sec); });
-                    if (left) rk::wait_with_limit(game, *left, [&](int s) { ui.add_kids_seconds(s); }, status);
-                    else rk::game_ended(game, true, status);
+                    rk::wait_with_limit(game, left ? *left : HUGE_VAL,
+                                        [&](int s) { if (left) ui.add_kids_seconds(s); }, status, 10.0,
+                                        [&] { return power.take() && (turn_off = ask_in_game(game)); });
                 }
 
                 ui.on_game_returned(launch_req, status != 0 && !covered);
+                if (turn_off) {
+                    rk::run_system_power_action("poweroff");
+                    break;
+                }
+                // systemd stops the launcher together with the game. flush() below removes this event.
+                SDL_PumpEvents();
+                if (SDL_HasEvent(SDL_QUIT)) break;
                 input.open_controllers();
                 input.flush();
                 audio.resume();
@@ -428,6 +506,7 @@ int main(int argc, char** argv) {
 
             draw_frame([&] {
                 ui.render(now_sec);
+                prompt.render(renderer, fonts, ui.active_scheme());
                 if (!splash) return;
                 const float elapsed = startup + now_sec;
                 const float fade = std::clamp((elapsed - std::max(0.85f, startup)) / 0.2f, 0.f, 1.f);
@@ -435,7 +514,11 @@ int main(int argc, char** argv) {
                 if (splash) draw_splash(renderer, ui.active_scheme(), elapsed, 1 - fade);
             });
 
-            if (!reported) report_menu();
+            if (!reported) {
+                report_menu();
+                // romakase-session sets this variable. On another computer, the power button stays as it is.
+                if (std::getenv("ROMAKASE_DISPLAY")) power.start();
+            }
             reported = true;
 
             // Event-driven idle pacing: pass nullptr so SDL wakes immediately without
