@@ -1,10 +1,13 @@
 ---
 import '../styles/landing.css';
 import Base from '../layouts/Base.astro';
+import Battery from '../components/Battery.astro';
+import Cursor from '../components/Cursor.astro';
 import Logo from '../components/Logo.astro';
 import { schemes } from '../data/schemes';
 import { shaderLook, systems, type System } from '../data/systems';
 import { games } from '../data/games';
+import { ROWS, handRowLeft, headOf, rowLeft, rowsOf, slice } from '../data/launcher';
 import street from '../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
 import trailer from '../../../docs/romakase.mp4?url';
 
@@ -20,6 +23,11 @@ const streetAlt = 'Pixel art of a small sushi bar on a rainy night, with red lan
 const first = systems.findIndex((s) => s.id === 'snes');
 const current = systems[first];
 const near = (step: number) => systems[(first + step + systems.length) % systems.length];
+const tag = (s: System) => s.tag ?? s.name;
+// The place of a system on the TV, from 3 on the left to the others on the right.
+const place = (i: number) => ((i - first + systems.length + 3) % systems.length) - 3;
+const rows = rowsOf(current.id, asset);
+const head = headOf(current.id, rows);
 const scaling = (s: System) => (s.fit ? 'Fit to screen, 4:3' : 'Whole pixels only');
 const scene = (s: System) => (s.id === 'romakase' ? street : asset(`scenes/${s.id}.webp`));
 const sceneAlt = (s: System) => (s.id === 'romakase' ? streetAlt : `Pixel art scene for ${s.name}`);
@@ -34,7 +42,7 @@ const inks = `--bg:${launcher.bg};--fg:${launcher.fg};--bright-fg:${launcher.bri
 
 // What scripts/landing.ts shows for each system.
 const shown = systems.map((s) => ({
-  id: s.id, name: s.name, core: s.core, shader: s.shader, look: shaderLook[s.shader], scaling: scaling(s), scene: scene(s), alt: sceneAlt(s),
+  id: s.id, name: s.name, core: s.core, shader: s.shader, look: shaderLook[s.shader], scaling: scaling(s), scene: scene(s), alt: sceneAlt(s), tag: tag(s), rows: rowsOf(s.id, asset),
 }));
 
 const [feature, ...courses] = games;
@@ -262,19 +270,34 @@ snes.shader=sharp`}</pre>
           <div class="devices">
             <div class="tv">
               <div class="tv-frame">
-                <div class="tv-screen">
-                  <div class="tv-top"><Logo class="tv-logo" /><span>21:59</span></div>
-                  <div class="tv-band" id="tv-band">
-                    {[-2, -1, 0, 1, 2].map((d) => (
-                      <div class:list={{ mid: d === 0 }}><img src={scene(near(d))} alt="" width="1080" height="720" loading="lazy" decoding="async" /></div>
-                    ))}
+                <div class="tv-screen" id="tv" role="group" aria-label="The launcher. Left and right change the system, up and down change the game.">
+                  {systems.map((s, i) => {
+                    const d = place(i);
+                    const [left, width] = slice(d);
+                    return (
+                      <div class:list={['tv-slice', { on: d === 0, far: d < -1 || d > 3 }]} style={`--x:${left};--w:${width}`} data-slice={i}>
+                        <img src={scene(s)} alt="" width="1080" height="720" loading="lazy" decoding="async" />
+                      </div>
+                    );
+                  })}
+                  <div class="tv-plate">
+                    <p class="tv-title" id="tv-title">{current.name}</p>
+                    <p id="tv-desc" hidden></p>
+                    <p id="tv-facts" hidden></p>
                   </div>
-                  <div class="tv-pick">
-                    <button type="button" data-step="-1"><span class="sr-only">Previous system: </span><span id="tv-prev">{near(-1).name}</span></button>
-                    <span class="tv-name" data-sys-name>{current.name}</span>
-                    <button type="button" data-step="1"><span class="sr-only">Next system: </span><span id="tv-next">{near(1).name}</span></button>
+                  <i class="tv-edge" aria-hidden="true"></i>
+                  <p class="tv-top"><span id="tv-head">{head}</span><span aria-hidden="true">21:59</span></p>
+                  {Array.from({ length: ROWS }, (_, i) => (
+                    <button type="button" class="tv-row" data-row={i} style={`--i:${i};--b:${rowLeft(i).toFixed(1)}`} aria-pressed={i === 0 ? 'true' : 'false'} hidden={i >= rows.length}>
+                      <Cursor /><span>{rows[i]?.name}</span>
+                    </button>
+                  ))}
+                  <div class="tv-ring">
+                    <button type="button" data-step="-1"><span class="sr-only">Previous system: </span><span id="tv-prev">{tag(near(-1))}</span></button>
+                    <span class="tv-pins" aria-hidden="true">{systems.map((_, i) => <i class:list={{ on: i === first }}></i>)}</span>
+                    <button type="button" data-step="1"><span class="sr-only">Next system: </span><span id="tv-next">{tag(near(1))}</span></button>
                   </div>
-                  <p class="tv-hints" aria-hidden="true"><b>A</b>Open<b>X</b>Search<b>START</b>Menu</p>
+                  <p class="tv-hints" aria-hidden="true"><b>A</b>Play<b>Y</b>Favorite<b>START</b>Menu</p>
                 </div>
               </div>
               <div class="tv-foot" aria-hidden="true"></div>
@@ -282,8 +305,17 @@ snes.shader=sharp`}</pre>
 
             <div class="hand" aria-hidden="true">
               <div class="hand-screen">
-                <img id="hand-scene" src={scene(current)} alt="" width="1080" height="720" loading="lazy" decoding="async" />
-                <p data-sys-name>{current.name}</p>
+                <div class="hand-launcher">
+                  <img id="hand-scene" src={scene(current)} alt="" width="1080" height="720" loading="lazy" decoding="async" />
+                  <i class="hand-edge"></i>
+                  <p class:list={["hand-title", { long: current.name.length > 11 }]} id="hand-title">{current.name}</p>
+                  <p class="hand-facts" id="hand-facts">{head}</p>
+                  <p class="hand-top"><span id="hand-head">{tag(current)}</span><span><Battery />21:59</span></p>
+                  {Array.from({ length: ROWS }, (_, i) => (
+                    <p class:list={['hand-row', { on: i === 0 }]} style={`--i:${i};--b:${handRowLeft(i).toFixed(1)}`} hidden={i >= rows.length}><Cursor /><span>{rows[i]?.name}</span></p>
+                  ))}
+                  <p class="hand-hints"><b>A</b>Play<b>START</b>Menu</p>
+                </div>
               </div>
               <svg viewBox="0 0 264 170" width="264" height="170">
                 <path d="M40 14h22v22h22v22H62v22H40V58H18V36h22z" fill="#0e1f1b" />

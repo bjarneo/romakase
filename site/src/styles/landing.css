@@ -677,114 +677,238 @@ html {
   font-weight: 400;
   container-type: inline-size;
 }
+/* The screen has 1920 by 1080 units, as the canvas of the launcher. */
 .tv-screen {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 56.25cqw;
-  padding-block: 3cqw 2.6cqw;
-}
-.tv-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-inline: 3.4cqw;
-  font-size: 3cqw;
+  --u: calc(100cqw / 1920);
+  position: relative;
+  height: 56.25cqw;
+  overflow: hidden;
+  background: var(--bg);
   line-height: 1;
 }
-.tv-logo {
-  width: 16cqw;
+.tv-screen > * {
+  position: absolute;
 }
-.tv-band {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1.3cqw;
-  height: 30cqw;
-  margin-inline: -7cqw;
+.tv-screen,
+.hand-launcher {
+  --slide: 0.36s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.tv-band div {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 25cqw;
-  overflow: hidden;
-  outline: 1px solid var(--muted);
-  opacity: 0.72;
-  transform: skewX(-12deg);
+.tv-slice {
+  top: 0;
+  left: calc(var(--x) * var(--u));
+  width: calc(var(--w) * var(--u));
+  height: 100%;
+  background: var(--selection);
+  clip-path: polygon(calc(238 * var(--u)) 0, 100% 0, calc(100% - 238 * var(--u)) 100%, 0 100%);
+  transition: left var(--slide), width var(--slide);
 }
-.tv-band .mid {
-  flex-grow: 3.9;
-  height: 30cqw;
-  outline: 0.55cqw solid var(--accent);
-  outline-offset: 0.5cqw;
-  opacity: 1;
+.tv-slice:not(.on) {
+  cursor: pointer;
 }
-.tv-band img {
-  width: calc(100% + 9cqw);
+.tv-slice.far {
+  visibility: hidden;
+}
+.tv-slice img {
+  width: 100%;
   max-width: none;
   height: 100%;
-  margin-left: -4.5cqw;
   object-fit: cover;
-  object-position: 50% 80%;
-  transform: skewX(12deg);
+  opacity: 0.58;
+  transition: height var(--slide), opacity 0.24s;
 }
-.tv-pick {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 2cqw;
-  padding-inline: 3.4cqw;
+.tv-slice.on {
+  background: var(--bg);
 }
-.tv-pick button {
-  display: flex;
-  align-items: center;
-  gap: 1cqw;
-  min-height: 44px;
-  font-size: max(3cqw, 15px);
-  line-height: 1;
-  text-align: left;
+.tv-slice.on img {
+  height: calc(904 * var(--u));
+  object-position: 85% 50%;
+  opacity: 1;
 }
-.tv-pick button:last-child {
-  justify-self: end;
-  text-align: right;
+.shot .tv-slice.on img {
+  height: calc(656 * var(--u));
+  object-position: 50% 50%;
 }
-.tv-pick button:first-child::before,
-.tv-pick button:last-child::after {
-  content: '';
-  flex: none;
-  border: 1cqw solid transparent;
-  border-right: 1.5cqw solid var(--accent);
-  border-left: 0;
+.tv-plate {
+  bottom: 0;
+  left: 0;
+  width: calc(1077 * var(--u));
+  height: calc(176 * var(--u));
+  padding: calc(26 * var(--u)) calc(200 * var(--u)) 0 calc(64 * var(--u));
+  background: var(--bg);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 39 * var(--u)) 100%, 0 100%);
+  font-size: calc(36 * var(--u));
+  line-height: 1.2;
+  transition: height var(--slide);
 }
-.tv-pick button:last-child::after {
-  border-right: 0;
-  border-left: 1.5cqw solid var(--accent);
+.shot .tv-plate {
+  width: calc(1022 * var(--u));
+  height: calc(424 * var(--u));
+  clip-path: polygon(0 0, 100% 0, calc(100% - 93 * var(--u)) 100%, 0 100%);
 }
-.tv-name {
+.tv-plate p + p {
+  margin-top: calc(18 * var(--u));
+}
+.tv-plate .tv-title,
+#tv-facts,
+#tv-head {
   color: var(--bright-fg);
-  font-size: 6.6cqw;
-  line-height: 1;
+}
+.tv-title {
+  font-size: calc(135 * var(--u));
+  line-height: 0.92;
   white-space: nowrap;
 }
-.tv-hints {
+.tv-title.long {
+  font-size: calc(108 * var(--u));
+}
+.tv-edge {
+  top: 0;
+  left: calc(878 * var(--u));
+  width: calc(252 * var(--u));
+  height: 100%;
+  background: var(--accent);
+  clip-path: polygon(94.44% 0, 100% 0, 5.56% 100%, 0 100%);
+}
+.tv-top {
+  top: calc(48 * var(--u));
+  left: calc(1138 * var(--u));
+  display: flex;
+  justify-content: space-between;
+  width: calc(510 * var(--u));
+  font-size: calc(45 * var(--u));
+}
+.tv-row {
+  top: calc((160 + 104 * var(--i)) * var(--u));
+  left: calc((var(--b) + 6) * var(--u));
   display: flex;
   align-items: center;
-  gap: 1.2cqw;
-  padding-inline: 3.4cqw;
-  font-size: 2.5cqw;
-  line-height: 1;
+  gap: calc(18 * var(--u));
+  width: calc(576 * var(--u));
+  height: calc(80 * var(--u));
+  padding-inline: calc(30 * var(--u));
+  clip-path: polygon(calc(18 * var(--u)) 0, 100% 0, calc(100% - 18 * var(--u)) 100%, 0 100%);
+  font-size: calc(45 * var(--u));
+  text-align: left;
+  white-space: nowrap;
 }
-.tv-hints b {
-  padding: 0.6cqw 1.1cqw;
-  background: var(--selection);
-  font-weight: 400;
+.tv-row:hover {
+  color: var(--bright-fg);
 }
-.tv-hints b:not(:first-child) {
-  margin-left: 1.2cqw;
-}
-.tv-hints b:first-child {
+.tv-row[aria-pressed='true'] {
+  left: calc((var(--b) - 58) * var(--u));
+  width: calc(640 * var(--u));
+  padding-left: calc(46 * var(--u));
   background: var(--accent);
   color: var(--bg);
+  font-size: calc(54 * var(--u));
+}
+/* The slant cuts an outline, so the focus shows inside the row. */
+.home .tv-row:focus-visible {
+  outline: none;
+  text-decoration: underline;
+}
+.tv-row svg,
+.hand-row svg {
+  display: none;
+  flex: none;
+  width: 0.52em;
+  height: 0.667em;
+}
+.tv-row[aria-pressed='true'] svg,
+.hand-row.on svg {
+  display: block;
+}
+.tv-row[hidden],
+.hand-row[hidden] {
+  display: none;
+}
+.tv-ring {
+  top: calc(878 * var(--u));
+  left: calc(958 * var(--u));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(536 * var(--u));
+  height: calc(36 * var(--u));
+  font-size: calc(36 * var(--u));
+}
+.tv-ring button {
+  position: relative;
+  width: calc(170 * var(--u));
+  text-align: left;
+  white-space: nowrap;
+}
+/* A larger area for the pointer than the text. */
+.tv-ring button::after {
+  content: '';
+  position: absolute;
+  inset: -14px -6px;
+}
+.tv-ring button:first-child::before {
+  content: '< ';
+}
+.tv-ring button:last-child {
+  text-align: right;
+}
+.tv-ring button:last-child span:last-child::after {
+  content: ' >';
+}
+.tv-pins {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(4 * var(--u));
+  height: calc(36 * var(--u));
+}
+.tv-pins i {
+  width: calc(8 * var(--u));
+  height: calc(20 * var(--u));
+  background: var(--muted);
+  transform: skewX(-12.4deg);
+}
+.tv-pins .on {
+  height: calc(36 * var(--u));
+  background: var(--accent);
+}
+.tv-hints {
+  top: calc(976 * var(--u));
+  left: calc(940 * var(--u));
+  font-size: calc(36 * var(--u));
+}
+.tv-hints,
+.hand-hints {
+  display: flex;
+  align-items: center;
+  gap: calc(12 * var(--u));
+}
+.tv-hints b,
+.hand-hints b {
+  display: grid;
+  place-items: center;
+  min-width: calc(52 * var(--u));
+  height: calc(52 * var(--u));
+  padding-inline: calc(12 * var(--u));
+  background: var(--selection);
+  color: var(--bright-fg);
+  font-weight: 400;
+}
+.tv-hints b:not(:first-child),
+.hand-hints b:not(:first-child) {
+  margin-left: calc(10 * var(--u));
+}
+.tv-hints b:first-child,
+.hand-hints b:first-child {
+  background: var(--accent);
+  color: var(--bg);
+}
+/* On a phone, the neighbours on the right give their room to the list. */
+@container (max-width: 600px) {
+  .tv-screen {
+    --u: calc(100cqw / 1500);
+    height: 72cqw;
+  }
+  .tv-top {
+    width: calc(330 * var(--u));
+  }
 }
 .tv-foot {
   width: 26%;
@@ -812,20 +936,109 @@ html {
   font-weight: 400;
   container-type: inline-size;
 }
-.hand-screen img {
-  width: 100%;
-  height: 56cqw;
-  border-bottom: 1.6cqw solid var(--accent);
-  object-fit: cover;
-}
-.hand-screen p {
-  display: flex;
-  align-items: center;
-  height: 19cqw;
-  padding-inline: 5cqw;
-  font-size: 10cqw;
+/* The compact launcher has 640 by 480 units. */
+.hand-launcher {
+  --u: calc(100cqw / 640);
+  position: relative;
+  height: 75cqw;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: calc(27 * var(--u));
   line-height: 1;
   white-space: nowrap;
+}
+.hand-launcher > * {
+  position: absolute;
+}
+#hand-scene {
+  top: 0;
+  left: 0;
+  width: calc(392 * var(--u));
+  max-width: none;
+  height: calc(372 * var(--u));
+  object-fit: cover;
+  object-position: 78% 50%;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 82 * var(--u)) 100%, 0 100%);
+}
+#hand-scene.shot {
+  object-position: 21% 50%;
+}
+.hand-edge {
+  top: 0;
+  left: calc(280 * var(--u));
+  width: calc(112 * var(--u));
+  height: 100%;
+  background: var(--accent);
+  clip-path: polygon(94.6% 0, 100% 0, 5.4% 100%, 0 100%);
+}
+.hand-title {
+  top: calc(382 * var(--u));
+  left: calc(24 * var(--u));
+  max-width: calc(262 * var(--u));
+  overflow: hidden;
+  color: var(--bright-fg);
+  font-size: calc(48 * var(--u));
+  text-overflow: ellipsis;
+}
+.hand-title.long {
+  padding-top: calc(8 * var(--u));
+  font-size: calc(36 * var(--u));
+}
+.hand-facts {
+  top: calc(440 * var(--u));
+  left: calc(24 * var(--u));
+}
+.hand-top {
+  top: calc(18 * var(--u));
+  right: calc(20 * var(--u));
+  left: calc(402 * var(--u));
+  display: flex;
+  justify-content: space-between;
+}
+.hand-top span:last-child {
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+}
+.hand-top svg {
+  width: calc(32 * var(--u));
+}
+#hand-head {
+  color: var(--bright-fg);
+}
+.hand-row {
+  top: calc((64 + 56 * var(--i)) * var(--u));
+  right: 0;
+  left: calc(var(--b) * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--u));
+  height: calc(48 * var(--u));
+  padding-inline: calc(16 * var(--u));
+  clip-path: polygon(calc(11 * var(--u)) 0, 100% 0, 100% 100%, 0 100%);
+  font-size: calc(32 * var(--u));
+}
+.hand-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hand-row.on {
+  left: calc((var(--b) - 30) * var(--u));
+  padding-left: calc(24 * var(--u));
+  background: var(--accent);
+  color: var(--bg);
+  font-size: calc(36 * var(--u));
+}
+.hand-hints {
+  top: calc(424 * var(--u));
+  left: calc(312 * var(--u));
+  gap: calc(8 * var(--u));
+}
+.hand-hints b {
+  min-width: calc(36 * var(--u));
+  height: calc(36 * var(--u));
+  padding-inline: calc(8 * var(--u));
 }
 .hand > svg {
   width: 100%;
@@ -1105,6 +1318,9 @@ html {
   .home .pill,
   .plate .plate-dish {
     transform: none !important;
+  }
+  .tv-screen * {
+    transition: none !important;
   }
   .belt {
     overflow-x: auto;

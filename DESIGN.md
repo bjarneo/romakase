@@ -139,6 +139,7 @@ The visitor sits at a bright counter, and the consoles go past on a conveyor bel
 - **Belt**: 15 plates that move by 4500px in 110 seconds. The track holds the plates twice, so the loop has no seam. The belt stops on hover, on keyboard focus and with the button "Stop the belt".
 - **Plates**: `site/public/plates/<id>.webp` has the console without its background. `site/src/data/systems.ts` has its size.
 - **One selection**: The plates, the two arrows and the TV select the same system. The scene, the facts, the TV and the handheld follow it.
+- **TV and handheld**: Both draw the launcher itself, at 1920 by 1080 and 640 by 480 units. The visitor selects a system and a game with the pointer or with the arrow keys. `site/src/data/launcher.ts` has the geometry and the names of the games. Change it together with the launcher.
 - **Nigiri**: The salmon is memory, the seaweed is the system and the rice is the partition of the player. Roe shows a change, and a blue grain shows a saved item. A power cut lifts the salmon and removes the roe.
 - **Gamepad**: SELECT is always lit. The chosen shortcut lights the second button.
 - **Social image**: `site/public/og.png` is the hero at 1200 by 630 pixels.

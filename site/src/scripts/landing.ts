@@ -1,6 +1,8 @@
 // Behaviour of the landing page. The page works without this script: it then
 // shows the first system, the first scheme and the first shortcut.
 
+import { headOf, slice, type Row } from '../data/launcher';
+
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 const all = <T extends Element = HTMLElement>(selector: string) => Array.from(document.querySelectorAll<T>(selector));
 const press = (buttons: HTMLElement[], on: (b: HTMLElement) => boolean) =>
@@ -9,15 +11,58 @@ const press = (buttons: HTMLElement[], on: (b: HTMLElement) => boolean) =>
 // --- Systems ----------------------------------------------------------------
 // The plates, the arrows and the TV select the same system.
 
-interface Shown { id: string; name: string; core: string; shader: string; look: string; scaling: string; scene: string; alt: string }
+interface Shown {
+  id: string; name: string; tag: string; core: string; shader: string; look: string; scaling: string; scene: string; alt: string; rows: Row[];
+}
 const systems: Shown[] = JSON.parse($('systems-data').textContent!);
 const plates = all('.plate');
 const names = all('[data-sys-name]');
-const slices = all<HTMLImageElement>('#tv-band img');
-const wrap = (i: number) => (i + systems.length) % systems.length;
+const slices = all('.tv-slice');
+const pins = all('.tv-pins i');
+const tvRows = all<HTMLButtonElement>('.tv-row');
+const handRows = all('.hand-row');
+const wrap = (i: number, n = systems.length) => (i + n) % n;
+const text = (id: string, value: string) => {
+  $(id).textContent = value;
+  $(id).hidden = !value;
+};
 let system = Number(plates.find((p) => p.getAttribute('aria-pressed') === 'true')!.dataset.system);
+let game = -1; // the launcher shows the system until the visitor selects a game
+
+const showGame = (index: number) => {
+  const s = systems[system];
+  game = index < 0 ? -1 : wrap(index, s.rows.length);
+  const at = Math.max(game, 0);
+  const g = game < 0 ? undefined : s.rows[game];
+  const name = g?.name ?? s.name;
+  const count = headOf(s.id, s.rows);
+  const art = g?.shot ?? s.scene;
+  $('tv').classList.toggle('shot', !!g?.shot);
+  slices[system].querySelector('img')!.src = art;
+  text('tv-title', name);
+  $('tv-title').classList.toggle('long', name.length > 14);
+  text('tv-desc', g?.desc ?? '');
+  text('tv-facts', g?.facts ?? '');
+  text('tv-head', g ? s.name : count);
+  const hand = $<HTMLImageElement>('hand-scene');
+  hand.src = art;
+  hand.classList.toggle('shot', !!g?.shot);
+  text('hand-title', name);
+  $('hand-title').classList.toggle('long', name.length > 11);
+  text('hand-facts', g ? (g.facts ?? s.name) : count);
+  text('hand-head', s.tag);
+  [tvRows, handRows].forEach((rows) =>
+    rows.forEach((row, i) => {
+      row.hidden = i >= s.rows.length;
+      row.lastElementChild!.textContent = s.rows[i]?.name ?? '';
+      row.classList.toggle('on', i === at);
+    }),
+  );
+  press(tvRows, (row) => Number(row.dataset.row) === at);
+};
 
 const showSystem = (index: number) => {
+  slices[system].querySelector('img')!.src = systems[system].scene;
   system = wrap(index);
   const s = systems[system];
   press(plates, (p) => Number(p.dataset.system) === system);
@@ -30,13 +75,35 @@ const showSystem = (index: number) => {
   const scene = $<HTMLImageElement>('sys-scene');
   scene.src = s.scene;
   scene.alt = s.alt;
-  $<HTMLImageElement>('hand-scene').src = s.scene;
-  slices.forEach((img, i) => (img.src = systems[wrap(system + i - 2)].scene));
-  $('tv-prev').textContent = systems[wrap(system - 1)].name;
-  $('tv-next').textContent = systems[wrap(system + 1)].name;
+  slices.forEach((el, i) => {
+    const d = wrap(i - system + systems.length + 3) - 3;
+    const [left, width] = slice(d);
+    el.style.setProperty('--x', String(left));
+    el.style.setProperty('--w', String(width));
+    el.classList.toggle('on', d === 0);
+    el.classList.toggle('far', d < -1 || d > 3);
+  });
+  pins.forEach((pin, i) => pin.classList.toggle('on', i === system));
+  $('tv-prev').textContent = systems[wrap(system - 1)].tag;
+  $('tv-next').textContent = systems[wrap(system + 1)].tag;
+  showGame(-1);
 };
 plates.forEach((p) => p.addEventListener('click', () => showSystem(Number(p.dataset.system))));
 all('[data-step]').forEach((b) => b.addEventListener('click', () => showSystem(system + Number(b.dataset.step))));
+slices.forEach((el, i) => el.addEventListener('click', () => i !== system && showSystem(i)));
+tvRows.forEach((row, i) => row.addEventListener('click', () => showGame(i)));
+// The arrow keys do what the D-pad does, while a button of the TV has the focus.
+$('tv').addEventListener('keydown', (e) => {
+  const at = Math.max(game, 0);
+  if (e.key === 'ArrowLeft') showSystem(system - 1);
+  else if (e.key === 'ArrowRight') showSystem(system + 1);
+  else if (e.key === 'ArrowUp') showGame(game < 0 ? at : at - 1);
+  else if (e.key === 'ArrowDown') showGame(at + 1);
+  else return;
+  e.preventDefault();
+  // The row with the focus can go away with its system.
+  if ((document.activeElement as HTMLElement).matches('.tv-row, body')) tvRows[Math.max(game, 0)].focus();
+});
 
 // --- The belt ---------------------------------------------------------------
 
