@@ -66,7 +66,7 @@ private:
     std::atomic<bool> ducked_{false};
     std::atomic<bool> faded_{false};
     bool suspended_ = false;
-    bool initialized_ = false;
+    std::atomic<bool> initialized_{false};
     float current_gain_ = 0.0f;
 };
 

@@ -39,10 +39,11 @@ bool AudioPlayer::init(const std::string& bgm_path, bool enabled) {
         }
     }
 
-    initialized_ = true;
     current_gain_ = 0.0f;
     // Open device for UI SFX even if BGM starts muted.
-    return open_device();
+    const bool ok = open_device();
+    initialized_ = true; // last, because init() can run beside the main thread
+    return ok;
 }
 
 void AudioPlayer::shutdown() {
@@ -55,6 +56,7 @@ void AudioPlayer::shutdown() {
     for (auto& v : voices_) v.active = false;
     initialized_ = false;
     suspended_ = false;
+    faded_ = false;
     current_gain_ = 0.0f;
 }
 

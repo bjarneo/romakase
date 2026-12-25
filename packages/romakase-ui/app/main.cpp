@@ -24,6 +24,27 @@
 
 namespace {
 
+// PipeWire can start after the launcher. Without it, SDL opens the sound card
+// directly, and then PipeWire cannot use the card.
+bool audio_server_ready() {
+    const char* dir = std::getenv("PIPEWIRE_RUNTIME_DIR");
+    if (!dir) dir = std::getenv("XDG_RUNTIME_DIR");
+    std::error_code ec;
+    return !dir || std::filesystem::exists(std::filesystem::path(dir) / "pipewire-0", ec);
+}
+
+// The menu is on the screen. romakase-boot-rest.service waits for this file,
+// and the log of the session gets the time since the start of the kernel.
+void report_menu() {
+    timespec t{};
+    clock_gettime(CLOCK_BOOTTIME, &t);
+    std::fprintf(stderr, "romakase-ui: menu on the screen at %.2f s\n", t.tv_sec + t.tv_nsec / 1e9);
+    if (const char* dir = std::getenv("XDG_RUNTIME_DIR")) {
+        const auto path = std::filesystem::path(dir) / "romakase-menu";
+        if (FILE* f = std::fopen(path.c_str(), "we")) std::fclose(f);
+    }
+}
+
 void draw_splash(rk::GlRenderer& r, const rk::Scheme& sc, float seconds, float opacity) {
     const float cx = r.vw() * 0.5f;
     r.draw_rect(0, 0, r.vw(), r.vh(), sc.bg.with_alpha(opacity));
@@ -313,7 +334,8 @@ int main(int argc, char** argv) {
                 active_bgm = "/userdata/system/bgm.opus";
             }
         }
-        audio.init(active_bgm, ui.is_music_enabled());
+        std::future<bool> audio_start;
+        bool reported = false;
 
         uint64_t freq = SDL_GetPerformanceFrequency();
         uint64_t start_ticks = SDL_GetPerformanceCounter();
@@ -342,6 +364,13 @@ int main(int argc, char** argv) {
             double dt_sec = std::min(0.05, static_cast<double>(now_ticks - prev_ticks) / static_cast<double>(freq));
             prev_ticks = now_ticks;
 
+            // The menu does not wait for the audio.
+            if (!audio_start.valid() && (audio_server_ready() || now_sec > 15)) {
+                audio_start = std::async(std::launch::async, [&audio, &active_bgm, music = ui.is_music_enabled()] {
+                    return audio.init(active_bgm, music);
+                });
+            }
+
             input.set_text_mode(ui.wants_text());
             bool had_activity = input.poll(now_sec, actions);
             if (had_activity || !actions.empty()) splash = false;
@@ -356,6 +385,7 @@ int main(int argc, char** argv) {
                 // Flush any debounced state before handing control to the game process.
                 ui.flush_state();
                 input.close_controllers();
+                if (audio_start.valid()) audio_start.wait();
                 audio.fade_out();
                 const std::optional<int> left = ui.kids_seconds_left();
                 const pid_t game = rk::start_game(paths.configgen_bin, launch_req.system_id, launch_req.rom_path,
@@ -405,6 +435,9 @@ int main(int argc, char** argv) {
                 if (splash) draw_splash(renderer, ui.active_scheme(), elapsed, 1 - fade);
             });
 
+            if (!reported) report_menu();
+            reported = true;
+
             // Event-driven idle pacing: pass nullptr so SDL wakes immediately without
             // popping and re-pushing controller events (which drops gamepad presses under sdl2-compat).
             if (!splash && !ui.is_animating()) {
@@ -414,6 +447,7 @@ int main(int argc, char** argv) {
         }
 
         ui.flush_state();
+        if (audio_start.valid()) audio_start.wait();
         audio.shutdown();
         textures.clear();
     }
