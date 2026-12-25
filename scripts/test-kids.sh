@@ -83,6 +83,7 @@ struct Launcher {
             else if (key == "down") act = Action::Down;
             else if (key == "left") act = Action::Left;
             else if (key == "right") act = Action::Right;
+            else if (key == "l1") act = Action::PagePrev;
             else if (key == "r1") act = Action::PageNext;
             else if (key == "start") act = Action::Menu;
             else if (key == "select") act = Action::Filter;
@@ -151,11 +152,11 @@ int main(int, char** argv) {
         l.press("start");
         check("START ends the introduction", has(read(paths.conf_path), "ui.welcome=done"));
         check("the other settings stay", has(read(paths.conf_path), "# a comment\nui.scheme=nord\n"));
-        check("a game starts after the introduction", l.press("a a") == "romakase/wild.love ");
+        check("a game starts after the introduction", l.press("a") == "romakase/wild.love ");
     }
     {
         Launcher l(paths);
-        check("the second start has no introduction", l.press("a a") == "romakase/wild.love ");
+        check("the second start has no introduction", l.press("a") == "romakase/wild.love ");
     }
 
     // Kids mode from the last screen of the introduction. The picks are Romakase, Calm, Wild, SNES, one, two.
@@ -179,18 +180,18 @@ int main(int, char** argv) {
     }
     {
         Launcher l(paths);
-        check("Continue Playing hides the other games", l.press("a a") == "romakase/calm.love ");
+        check("Continue Playing hides the other games", l.press("a") == "romakase/calm.love ");
         check("the list has 1 game", l.press("down a") == "romakase/calm.love ");
-        check("the other systems have only the picks", l.press("r1 a down a r1 a") == "snes/one.sfc snes/one.sfc romakase/calm.love ");
+        check("the other systems have only the picks", l.press("right a right a down a") == "snes/one.sfc romakase/calm.love romakase/calm.love ");
         l.press("b x");
         check("the search does not find the other games", l.press("wild y a b").empty());
         check("the search finds the picks", l.press("x one y a") == "snes/one.sfc ");
     }
     {
-        // The rows without a volume: scheme, music, kids mode, restart, power off.
+        // The groups in kids mode: Colours, Sound, Connections, Players, System.
         Launcher l(paths);
         const std::string before = read(paths.conf_path);
-        l.press("start up up up a");
+        l.press("start up up a down a");
         l.press("0000 a a 9999 a b");
         check("a wrong PIN changes nothing", read(paths.conf_path) == before);
         l.press("a 1111 1111 1111 1234 a");
@@ -198,14 +199,14 @@ int main(int, char** argv) {
         l.now += 31;
         l.press("1234 a");
         check("the PIN turns kids mode off after the wait", has(read(paths.conf_path), "kids.enabled=0"));
-        check("all games are back", l.press("left a a") == "romakase/wild.love ");
+        check("all games are back", l.press("left a") == "romakase/wild.love ");
         check("the PIN stays", has(read(paths.conf_path), "kids.pin="));
     }
     {
         write(paths.conf_path, "kids.enabled=1\n");
         Launcher l(paths);
-        check("kids mode has no introduction, because it opens the Wi-Fi settings", l.press("a a") == "romakase/calm.love ");
-        l.press("start up up up a a");
+        check("kids mode has no introduction, because it opens the Wi-Fi settings", l.press("a") == "romakase/calm.love ");
+        l.press("start up up a down a a");
         check("kids mode without a PIN can end", has(read(paths.conf_path), "kids.enabled=0"));
     }
     // The play time. The only game for kids is Calm again.
@@ -220,7 +221,7 @@ int main(int, char** argv) {
     {
         Launcher l(paths);
         check("no limit without a setting", !l.ui.kids_seconds_left());
-        l.press("start up up up a 1234 down down right right");
+        l.press("start up up a down a 1234 down down right right");
         check("the parent sets 30 minutes", has(read(paths.conf_path), "kids.minutes=30") && l.ui.kids_seconds_left() == 1800);
         l.press("left left");
         check("the limit goes back to none", has(read(paths.conf_path), "kids.minutes=0") && !l.ui.kids_seconds_left());
@@ -232,7 +233,7 @@ int main(int, char** argv) {
     {
         Launcher l(paths);
         check("the time of today counts after a restart", l.ui.kids_seconds_left() == 100);
-        check("a game starts while time is left", l.press("a a") == "romakase/calm.love ");
+        check("a game starts while time is left", l.press("a") == "romakase/calm.love ");
         l.ui.add_kids_seconds(60);
         check("the played time is in the file at once", has(read(paths.state_path), "\"kids_seconds\": 1760"));
         l.ui.add_kids_seconds(60);
@@ -242,7 +243,7 @@ int main(int, char** argv) {
         Launcher l(paths);
         check("no game starts after the limit", l.press("a a").empty());
         l.press("b");
-        check("the list still opens after B", l.press("a").empty());
+        check("A asks for the PIN again after B", l.press("a").empty());
         l.press("b x");
         check("no game starts from the search", l.press("calm y a").empty());
         l.press("9999");
@@ -271,7 +272,7 @@ int main(int, char** argv) {
     write(paths.conf_path, "ui.welcome=done\nkids.minutes=30\n");
     {
         Launcher l(paths);
-        check("the limit applies only in kids mode", !l.ui.kids_seconds_left() && l.press("a a") == "romakase/calm.love ");
+        check("the limit applies only in kids mode", !l.ui.kids_seconds_left() && l.press("a") == "romakase/calm.love ");
     }
 
     // The profiles. Continue Playing of the first profile has Wild, and gamelist.xml has a favorite.
@@ -281,11 +282,11 @@ int main(int, char** argv) {
     write(paths.state_path, first_state);
     {
         Launcher l(paths);
-        check("the first profile is active", l.ui.profile() == "main" && l.press("a a") == "romakase/wild.love ");
+        check("the first profile is active", l.ui.profile() == "main" && l.press("a") == "romakase/wild.love ");
         l.press("b select down a Bo enter");
         const std::string conf = read(paths.conf_path);
         check("a new profile", has(conf, "profile.list=p2\n") && has(conf, "profile.active=p2\n") && has(conf, "profile.p2.name=Bo\n"));
-        check("a new profile has no history", l.ui.profile() == "p2" && l.press("a a") == "romakase/calm.love ");
+        check("a new profile has no history", l.ui.profile() == "p2" && l.press("a") == "romakase/calm.love ");
         l.press("y");
         check("the favorites of gamelist.xml belong to the first profile", has(read(second / "state.json"), R"("favorite": true)"));
         l.ui.on_game_returned(l.last, false);
@@ -306,7 +307,7 @@ int main(int, char** argv) {
         l.press("select x a");
         check("the active profile stays", l.ui.profile() == "p2" && fs::exists(second));
         l.press("select up a");
-        check("back to the first profile", l.ui.profile() == "main" && l.ui.active_scheme().id == "nord" && l.press("a a") == "romakase/wild.love ");
+        check("back to the first profile", l.ui.profile() == "main" && l.ui.active_scheme().id == "nord" && l.press("a") == "romakase/wild.love ");
     }
     {
         setenv("ROMAKASE_CONF", paths.conf_path.c_str(), 1);
@@ -328,13 +329,13 @@ int main(int, char** argv) {
     write(paths.conf_path, read(paths.conf_path) + "kids.pin=" + pin + "\nprofile.p2.kids.enabled=1\n");
     {
         Launcher l(paths);
-        check("kids mode of another profile changes nothing here", l.press("a a") == "romakase/wild.love ");
+        check("kids mode of another profile changes nothing here", l.press("a") == "romakase/wild.love ");
         l.press("b select down a");
-        check("the second profile has kids mode", l.ui.profile() == "p2" && l.press("a a r1 a") == "romakase/calm.love romakase/calm.love ");
-        l.press("b select up a b start up up up up a up a b b");
+        check("the second profile has kids mode", l.ui.profile() == "p2" && l.press("a right a") == "romakase/calm.love romakase/calm.love ");
+        l.press("b select up a b start up up a a up a b b b");
         check("a child cannot leave the profile", l.ui.profile() == "p2");
         l.press("select 1234 up a");
-        check("the PIN opens the other profiles", l.ui.profile() == "main" && l.press("a a") == "romakase/wild.love ");
+        check("the PIN opens the other profiles", l.ui.profile() == "main" && l.press("a") == "romakase/wild.love ");
         l.press("b select x a");
         check("the first profile stays", read(paths.state_path) == first_state);
         l.press("select down x b b b");
@@ -356,8 +357,36 @@ int main(int, char** argv) {
 
     {
         Launcher l(paths);
-        l.press("start up up up up up a a");
+        l.press("start up a down a a");
         check("the developer mode keeps the device awake", has(read(paths.conf_path), "system.nosleep=1\n"));
+    }
+
+    // The home screen and the menu. The systems are Continue Playing, Romakase and Super Nintendo.
+    write(data / "roms/snes/one.sfc", "x");
+    write(data / "roms/snes/two.sfc", "x");
+    write(paths.conf_path, "ui.welcome=done\n");
+    write(paths.state_path, first_state);
+    {
+        Launcher l(paths);
+        check("up and down select a game", l.press("right right down a up a") == "snes/two.sfc snes/one.sfc ");
+        check("left and right change the system", l.press("left a right right a") == "romakase/calm.love romakase/wild.love ");
+        check("B goes back to the system", l.press("left down b up a") == "snes/two.sfc ");
+        l.press("b y");
+        check("Y works on the highlighted game", has(read(paths.state_path), R"("snes/two.sfc": {"last_played": 0, "play_count": 0, "favorite": true)"));
+        check("SELECT shows only the favorites of the system", l.press("down select a down a") == "snes/two.sfc snes/two.sfc ");
+        check("R1 stops at the last game", l.press("select l1 a r1 r1 a") == "snes/one.sfc snes/two.sfc ");
+    }
+    write(paths.state_path, first_state);
+    {
+        Launcher l(paths);
+        l.press("right right start down down a down right b b");
+        check("a menu row without a selected game applies to all systems", has(read(paths.conf_path), "global.scaling=integer\n"));
+        l.press("down start down down a down right right right");
+        check("a menu row with a selected game applies to its system", has(read(paths.conf_path), "snes.scaling="));
+        l.press("b b");
+        check("B leaves the rows, then the menu", !l.press("a").empty());
+        l.press("start up a left");
+        check("left goes back to the groups", l.press("b a") != "");
     }
 
     write(paths.conf_path, "ui.welcome=done\nsystem.timezone=Asia/Tokyo\n");
@@ -419,7 +448,7 @@ CPP
 
 read -ra flags < <(pkg-config --cflags --libs sdl2 freetype2 libwebp libpng libjpeg sndfile libcrypto)
 jobs=()
-for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_profiles,volume_osd,webdrop_auth}.cpp; do
+for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_home,ui_menu,ui_profiles,volume_osd,webdrop_auth}.cpp; do
   "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -I"$APP" "${flags[@]}" -c -o "$TMP/$(basename "$src" .cpp).o" "$src" &
   jobs+=($!)
 done

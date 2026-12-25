@@ -13,8 +13,6 @@ namespace rk {
 
 namespace {
 
-constexpr int kPage = 7; // games for one step to the left or right, as in the game list
-
 // GitHub tags usually start with a v. The text says "version" already.
 std::string version_name(const std::string& tag) {
     return tag.size() > 1 && tag[0] == 'v' && std::isdigit(static_cast<unsigned char>(tag[1])) ? tag.substr(1) : tag;
@@ -203,13 +201,13 @@ bool RomakaseUi::handle_community_action(Action act, double now_sec, LaunchReque
         case Action::Down:
             if (count > 0) select((community_.selected + 1) % count, 1.0f);
             break;
-        case Action::Left:
-        case Action::Right:
-            if (count > 0) select(std::clamp(community_.selected + (act == Action::Left ? -kPage : kPage), 0, count - 1), 0.0f);
-            break;
         case Action::PagePrev:
         case Action::PageNext:
-            if (!community_.loading && community_.list.error.empty()) change_community_section(act == Action::PagePrev ? -1 : 1);
+            if (count > 0) select(std::clamp(community_.selected + (act == Action::PagePrev ? -kListRows : kListRows), 0, count - 1), 0.0f);
+            break;
+        case Action::Left:
+        case Action::Right:
+            if (!community_.loading && community_.list.error.empty()) change_community_section(act == Action::Left ? -1 : 1);
             break;
         case Action::Accept:
             if (!community_.list.error.empty()) {
@@ -272,7 +270,8 @@ void RomakaseUi::render_community_view() {
         if (shot.id) community_.shown_cover = path;
         else if (textures_.has_pending() && !community_.shown_cover.empty()) shot = textures_.get_async(community_.shown_cover, false);
     }
-    draw_list_art(shot, "sushi-bar");
+    // The row of systems has no place here, so the list runs to the edge of the screen.
+    render_art(shot, "sushi-bar", 0.49f, renderer_.vw() >= kWideMin ? 656.0f : 837.0f);
 
     ListPanels panels;
     const auto section = static_cast<size_t>(community_.section);
@@ -284,7 +283,7 @@ void RomakaseUi::render_community_view() {
         const auto at = static_cast<size_t>(i);
         const State state = list_of_games ? games[at].state : looks[at].state;
         return ListRow{list_of_games ? games[at].name : looks[at].name,
-                       state == State::Installed ? RowMark::Check : state == State::Update ? RowMark::Down : RowMark::None};
+                       state == State::Installed ? RowMark::Check : state == State::Update ? RowMark::Down : RowMark::None, {}};
     };
     float progress = -1.0f;
     if (game) {
@@ -379,7 +378,7 @@ void RomakaseUi::render_community_hints() {
     using State = CommunityGame::State;
     const CommunityGame* game = selected_community_game();
     const CommunityLook* look = selected_community_look();
-    const Hint back{"B", "Back"}, remove{"X", "Remove"}, next{"R1", kSections[(static_cast<size_t>(community_.section) + 1) % 3]};
+    const Hint back{"B", "Back"}, remove{"X", "Remove"}, next{"→", kSections[(static_cast<size_t>(community_.section) + 1) % 3]};
     if (community_.confirm != Confirm::None) {
         const bool update = game && game->state == State::Update;
         draw_list_hints({{"A", community_.confirm == Confirm::Remove ? "Remove" : update ? "Update" : "Install"}, {"B", "Cancel"}});

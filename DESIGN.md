@@ -243,14 +243,17 @@ A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg`
 
 `romakase-ui` is a separate surface. It draws on a virtual canvas that is 1080 units high, and it uses only the seven scheme roles.
 
-- **Logo:** The cartridge prints with `bright-fg` for the shell and the letters, `dark-fg` for the grip, `selection` for the label, `muted` for the neck and `accent` for the pins. Each cell covers whole display pixels. The game list has no logo.
-- **Type:** Jersey 15 sets the picker, the game list and the hints. Its em is a 27-pixel grid, so `FontManager` snaps a size to a multiple of 27 when it is within 12%. The smallest size is 27 display pixels. JetBrains Mono sets the settings, the search and the Game Menu.
-- **Picker:** A 1000 by 600 card stands on a full-width band of 250-unit slices with a slope of 0.22. The focused card has a doubled accent outline, so focus does not depend on color.
-- **Game list:** The list sits on the left. A capture and a description box sit on the right. An ordered-dither edge joins them. The selected game has an arrow and brighter text. On wide screens its name is also larger. Only the name of the system stands above the list. The clock and the battery are on the picker.
-- **Community:** The page has three lists: games, colours and shaders. L1 and R1 change the list, and a hint names the next one. The page takes the colours of the selected colour scheme, so the launcher is its own preview. The page uses the layout of the game list. A check mark shows an installed game, and a down arrow shows a new version. A bar on the edge of the capture shows a download. The question before an installation has the risk text and a QR code of the repository. Without a cover or a list, the page shows `sushi-bar.webp`.
+- **Logo:** The cartridge prints with `bright-fg` for the shell and the letters, `dark-fg` for the grip, `selection` for the label, `muted` for the neck and `accent` for the pins. Each cell covers whole display pixels. Only the start screen shows it.
+- **Type:** Jersey 15 sets the home screen, the menu, the Game Menu and the hints. Its em is a 27-pixel grid, so `FontManager` snaps a size to a multiple of 27 when it is within 12%. The smallest size is 27 display pixels. JetBrains Mono sets the search, the notes in the menu and the arrows.
+- **Line:** One slanted accent line with a slope of 0.22 divides each screen. The art is on one side and the text is on the other. The rows of a list follow the slope, and the selected row is a solid accent slab with an arrow, so the selection does not depend on color.
+- **Home screen:** The art of the system or the capture of the selected game sits on the left, with its name in large type below. The list sits on the right with 6 rows. On wide screens, slices of the previous and next systems stand at the edges, and a row of ticks shows the position. The name of the system, the battery and the clock stand above the list.
+- **Menu:** The groups sit on the left of the line and the rows of the group sit on the right. The slab turns to `selection` when the cursor is in the rows. Compact screens move the line to the left for the rows. The group Colours shows each scheme as a slice with its own colours.
+- **Game Menu:** The commands sit on the left, and the stopped picture of the game sits on the right. Save state and Load state show the slots as slanted cards with their pictures. A dashed card is an empty slot.
+- **Loading screen:** The art fills the upper part. A row of slanted tiles divides it from the title and the buttons.
+- **Community:** The page has three lists: games, colours and shaders. Left and right change the list, and a hint names the next one. The page takes the colours of the selected colour scheme, so the launcher is its own preview. The page uses the layout of the home screen. A check mark shows an installed game, and a down arrow shows a new version. A bar on the edge of the capture shows a download. The question before an installation has the risk text and a QR code of the repository. Without a cover or a list, the page shows `sushi-bar.webp`.
 - **Introduction:** Four screens at the first start. The art `sushi-bar.webp` fills the upper part, and the slanted tiles of the boot picture fill up with each step. The hints name the keys of the keyboard when no gamepad is connected.
-- **Kids mode:** The pages use the settings panel. A picked game has a filled box, so the pick does not depend on color. The PIN keypad shows a new PIN and hides an old one. The countdown of the play time uses only numbers, so a child who does not read can follow it. It has the place and the shape of the FPS box.
-- **Layouts:** Screens of 1660 units or more use the wide layout. 4:3, 3:2 and 1:1 handhelds use the compact layout, with the hints under both columns.
+- **Kids mode:** The pages are in the menu. A picked game has a filled box, so the pick does not depend on color. The PIN keypad shows a new PIN and hides an old one. The countdown of the play time uses only numbers, so a child who does not read can follow it. It has the place and the shape of the FPS box.
+- **Layouts:** Screens of 1660 units or more use the wide layout. 4:3, 3:2 and 1:1 handhelds use the compact layout, without the slices of the other systems.
 - **Console scenes:** Each console fills the lower half of its 1536 by 1024 scene and has a light rim, so it reads against the background.
 
 ## Installer
@@ -260,7 +263,7 @@ A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg`
 - **Bar:** The bar is dark when the installer starts. The lights come on from left to right as the installation progresses, and all lights are on at the end. A lamp flashes twice before it stays on.
 - **Belt:** The spinner is a conveyor belt with 4 kinds of sushi on coloured plates. It moves only while the player waits.
 - **Tiles:** The progress bar is the row of 15 slanted tiles from the boot picture.
-- **Panel:** The text sits on the left 42% of the screen. An ordered-dither edge joins the panel and the art, as in the game list.
+- **Panel:** The text sits on the left 42% of the screen. An ordered-dither edge joins the panel and the art.
 - **Type:** Jersey 15 at whole multiples of its 27-pixel em, from `installer/font.hpp`.
 - **Selection:** The selected drive swaps the ground and the ink and has an arrow.
 - **Danger:** The player holds the button for 1.2 seconds to erase a drive. The key fills with the accent during that time.

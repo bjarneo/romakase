@@ -48,6 +48,8 @@ add_executable(romakase-ui
     app/qr.cpp
     app/ui.cpp
     app/ui_community.cpp
+    app/ui_home.cpp
+    app/ui_menu.cpp
     app/ui_profiles.cpp
     app/volume_osd.cpp
     app/webdrop.cpp

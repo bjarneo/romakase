@@ -1,6 +1,6 @@
 // The geometry and the text of the launcher screens on the landing page. The
 // TV is a drawing of the launcher at 1920 by 1080 units, and the handheld one
-// at 640 by 480 units. The launcher itself is packages/romakase-ui/app/ui.cpp.
+// at 640 by 480 units. The launcher itself is packages/romakase-ui/app/ui_home.cpp.
 import { games } from './games';
 
 export interface Row { name: string; facts?: string; desc?: string; shot?: string }

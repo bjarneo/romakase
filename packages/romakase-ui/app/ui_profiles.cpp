@@ -49,11 +49,10 @@ void RomakaseUi::switch_profile(const std::string& id, double now_sec) {
     if (!save_setting("profile", "", "active", id == kMainProfile ? "" : id)) return;
     load_settings("");
     close_menu();
-    view_ = ViewMode::System;
-    favorites_only_ = false;
     sys_anim_ = 0.0f;
     meta_alpha_ = 0.0f;
     load_state();
+    deselect_game();
     toast_text_ = "Profile: " + profile_name();
     toast_until_ = now_sec + 2.5;
 }
@@ -164,21 +163,11 @@ void RomakaseUi::handle_profiles_action(Action act, double now_sec) {
     }
 }
 
-void RomakaseUi::render_profiles_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    const float left = panel_x + 36.0f, width = panel_w - 72.0f;
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Profiles", left, 44.0f, sc.bright_fg);
-    renderer_.draw_rect(panel_x + 2, 88.0f, panel_w - 2, 2, sc.muted);
-
-    constexpr float kRowH = 54.0f;
-    float y = 104.0f;
+void RomakaseUi::render_profiles_page(const MenuGeom& g) {
+    draw_page_title(g, "Profiles");
+    float y = 164.0f;
     const auto row = [&](int index, const std::string& label, const std::string& value) {
-        const bool focused = index == profile_cursor_;
-        if (focused) draw_menu_focus(panel_x, y, panel_w, kRowH);
-        const Color ink = focused ? sc.bright_fg : sc.fg;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25, label, left, y + kRowH / 2, ink);
-        fonts_.draw_text(renderer_, FontWeight::Medium, 24, value, left + width, y + kRowH / 2, ink, TextAlign::Right);
-        y += kRowH;
+        y = draw_page_row(g, y, 66.0f, index == profile_cursor_, label, value) + 8.0f;
     };
     for (size_t i = 0; i < profiles_.size(); ++i) {
         const auto& p = profiles_[i];
@@ -190,43 +179,21 @@ void RomakaseUi::render_profiles_page(float panel_x, float panel_w) {
     }
     if (profiles_.size() < kMaxProfiles) row(static_cast<int>(profiles_.size()), "Add a profile", ">");
 
-    y += 20.0f;
-    renderer_.draw_rect(left, y, width, 2, sc.muted);
-    y += 4.0f;
-    std::vector<std::string> texts = {"Each person has own saves, favorites, play history and colours.",
-                                      "Kids mode and its play time are also different for each profile.",
-                                      "All profiles have the same games and settings."};
+    y += 16.0f;
     if (profile_delete_) {
-        texts = {"Delete " + profiles_[static_cast<size_t>(profile_cursor_)].name + "?",
-                 "This deletes all saves, save states and favorites of this profile. You cannot get them back."};
-    }
-    for (const auto& text : texts) {
-        const bool question = profile_delete_ && &text == &texts.front();
-        for (const auto& line : fonts_.wrap(question ? FontWeight::Bold : FontWeight::Regular, 24, text, width, 5)) {
-            y += 40.0f;
-            fonts_.draw_text(renderer_, question ? FontWeight::Bold : FontWeight::Regular, 24, line, left, y,
-                             profile_delete_ ? sc.bright_fg : sc.fg);
-        }
-        y += 14.0f;
-    }
-}
-
-void RomakaseUi::render_profiles_hints(float x, float y) {
-    if (profile_delete_) {
-        x = draw_hint_pill(x, y, "A", "Delete");
-        draw_hint_pill(x, y, "B", "Keep");
+        y = draw_page_note(g, y, "Delete " + profiles_[static_cast<size_t>(profile_cursor_)].name +
+                                 "? This deletes all saves, save states and favorites of this profile. You cannot get them back.", true);
         return;
     }
-    x = draw_hint_pill(x, y, "↑↓", "Move");
-    if (profile_cursor_ >= static_cast<int>(profiles_.size())) {
-        x = draw_hint_pill(x, y, "A", "Add");
-    } else {
-        const std::string& id = profiles_[static_cast<size_t>(profile_cursor_)].id;
-        x = draw_hint_pill(x, y, "A", "Play");
-        x = draw_hint_pill(x, y, "Y", "Rename");
-        if (id != kMainProfile && id != profile_) x = draw_hint_pill(x, y, "X", "Delete");
-    }
-    draw_hint_pill(x, y, "B", "Back");
+    y = draw_page_note(g, y, "Each person has own saves, favorites, play history, colours and kids mode. All profiles have the same games.");
+}
+
+std::vector<Hint> RomakaseUi::profiles_hints() const {
+    if (profile_delete_) return {{"A", "Delete"}, {"B", "Keep"}};
+    if (profile_cursor_ >= static_cast<int>(profiles_.size())) return {{"A", "Add"}, {"B", "Back"}};
+    const std::string& id = profiles_[static_cast<size_t>(profile_cursor_)].id;
+    if (id == kMainProfile || id == profile_) return {{"A", "Play"}, {"Y", "Rename"}, {"B", "Back"}};
+    return {{"A", "Play"}, {"Y", "Rename"}, {"X", "Delete"}, {"B", "Back"}};
 }
 
 } // namespace rk

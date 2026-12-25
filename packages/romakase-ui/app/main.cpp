@@ -60,20 +60,6 @@ void draw_splash(rk::GlRenderer& r, const rk::Scheme& sc, float seconds, float o
     r.draw_tiles(cx - 44 * unit, 647, 15, unit, std::fmod(seconds * 18, 20.f), 5, sc, opacity);
 }
 
-// The buttons of --press, by their name on the pad.
-rk::Action action_named(const std::string& name) {
-    static const std::pair<const char*, rk::Action> kNames[] = {
-        {"left", rk::Action::Left}, {"right", rk::Action::Right}, {"up", rk::Action::Up}, {"down", rk::Action::Down},
-        {"a", rk::Action::Accept}, {"b", rk::Action::Back}, {"x", rk::Action::ActionX}, {"y", rk::Action::ActionY},
-        {"l1", rk::Action::PagePrev}, {"r1", rk::Action::PageNext}, {"start", rk::Action::Menu}, {"select", rk::Action::Filter},
-    };
-    for (const auto& [key, action] : kNames) {
-        if (name == key) return action;
-    }
-    std::fprintf(stderr, "romakase-ui: unknown button '%s'\n", name.c_str());
-    std::exit(2);
-}
-
 void print_usage() {
     std::printf(
         "Usage: romakase-ui [options]\n"
@@ -305,7 +291,7 @@ int main(int argc, char** argv) {
                 for (std::string name; std::getline(buttons, name, ',');) {
                     rk::LaunchRequest req;
                     const bool text = name.starts_with('=');
-                    ui.update(1.4, 0.05, text ? none : std::vector{action_named(name)}, true, 1, &req, text ? name.substr(1) : "");
+                    ui.update(1.4, 0.05, text ? none : std::vector{rk::action_named(name)}, true, 1, &req, text ? name.substr(1) : "");
                     if (!req.rom_path.empty()) std::printf("play %s/%s\n", req.system_id.c_str(), req.rom_filename.c_str());
                 }
                 ui.flush_state();

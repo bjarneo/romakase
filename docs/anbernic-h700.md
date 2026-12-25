@@ -122,10 +122,10 @@ After the first flash of the microSD card, manage games, BIOS files, saves, sett
 
 ### 1. Join your Wi-Fi network
 
-1. Press `START` or `M` on the handheld to open the settings menu.
-2. Select `Wi-Fi` to scan for networks.
+1. Press `START` or `M` on the handheld to open the menu.
+2. Open `Connections` and select `Wi-Fi` to scan for networks.
 3. Select your network and enter the password with the on-screen keyboard.
-4. Select `Upload games` to view the QR code, the LAN IP address, and the login code.
+4. Open `Games` and select `Upload games` to view the QR code, the LAN IP address, and the login code.
 
 NetworkManager saves Wi-Fi profiles in `/userdata/system/nm-connections`. Profiles persist across reboots and OS updates.
 
@@ -135,7 +135,7 @@ Scan the QR code in `Upload games` with your phone. On a computer, open `http://
 
 ### 3. Transfer files and run commands over SSH
 
-The image has no password, and SSH is off until you set one. Press `START`, select `Remote access`, then `Password`. The user name is `romakase`, and the same password opens Web Drop. SSH host keys live in `/userdata/system/ssh`, and user keys live in `/userdata/system/ssh-user`, which mounts at `/home/romakase/.ssh`.
+The image has no password, and SSH is off until you set one. Press `START`, open `Connections`, select `Remote access`, then `Password`. The user name is `romakase`, and the same password opens Web Drop. SSH host keys live in `/userdata/system/ssh`, and user keys live in `/userdata/system/ssh-user`, which mounts at `/home/romakase/.ssh`.
 
 ```sh
 ssh-copy-id romakase@romakase.local
@@ -152,7 +152,7 @@ scp -r romakase@romakase.local:/userdata/saves/ ./backup-saves/
 
 ### 4. Update the OS over Wi-Fi
 
-To install the newest release, press `START` and open **System update**. Select **Install**, then **Restart now**.
+To install the newest release, press `START`, open **System** and select **System update**. Select **Install**, then **Restart now**.
 
 To do the same over SSH:
 
@@ -274,7 +274,7 @@ Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, Nor
 - `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b3,y:b2`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. The H700 device tree swaps the PA2/PA3 GPIOs relative to their printed labels, so hardware emits `b3` for physical `X` (North) and `b2` for physical `Y` (West), matching ROCKNIX's `gamecontrollerdb.txt`. With this mapping, each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE 2D games, and libretro cores.
 - `romakase-play` detects Nintendo-labeled controllers (H700, Switch Pro, Joy-Con) and maps them to RetroPad by physical diamond position so `A`, `B`, `X`, and `Y` match Nintendo consoles both by label and by position while Xbox and PlayStation controllers keep standard positional mapping.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
-- Both `START` and the dedicated `M` menu button open and close the settings overlay in `romakase-ui`.
+- Both `START` and the dedicated `M` menu button open and close the menu in `romakase-ui`.
 - In games, press `M` (or hold `SELECT + B`) to open the native RomakaseOS Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.
 

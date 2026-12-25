@@ -55,8 +55,10 @@ public:
     // Called from libretro video_refresh callback
     void submit_frame(const void* data, unsigned width, unsigned height, size_t pitch);
 
-    // Renders the latest game frame to the default framebuffer (win_w x win_h)
-    void present(int win_w, int win_h, uint64_t frame_count);
+    // Renders the latest game frame to the default framebuffer (win_w x win_h).
+    // `area` is a part of the window for the picture, from the top left corner. Without it, the picture gets the window.
+    // With a `cover` of 1, the picture fills the area. The caller then draws over the parts outside of it.
+    void present(int win_w, int win_h, uint64_t frame_count, const ViewportRect* area = nullptr, float cover = 0.0f);
 
     // Screenshots & save-state thumbnails
     bool save_screenshot(const std::string& path, int win_w, int win_h) const;

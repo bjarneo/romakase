@@ -602,7 +602,7 @@ ViewportRect CoreVideo::compute_viewport(int win_w, int win_h) const {
     return cached_vp_;
 }
 
-void CoreVideo::present(int win_w, int win_h, uint64_t frame_count) {
+void CoreVideo::present(int win_w, int win_h, uint64_t frame_count, const ViewportRect* area, float cover) {
     if (gl_state_dirty_) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glDisable(GL_SCISSOR_TEST);
@@ -631,7 +631,15 @@ void CoreVideo::present(int win_w, int win_h, uint64_t frame_count) {
     const unsigned tex_h = use_hw ? hw_fbo_h_ : sw_tex_h_;
     if (!tex || tex_w == 0 || tex_h == 0) return;
 
-    const ViewportRect vp = compute_viewport(win_w, win_h);
+    ViewportRect vp = area ? compute_viewport(area->w, area->h) : compute_viewport(win_w, win_h);
+    if (area) {
+        const float grow = 1.0f + cover * (std::max(static_cast<float>(area->w) / vp.w, static_cast<float>(area->h) / vp.h) - 1.0f);
+        vp.w = static_cast<int>(std::lround(vp.w * grow));
+        vp.h = static_cast<int>(std::lround(vp.h * grow));
+        vp.x = (area->w - vp.w) / 2 + area->x;
+        vp.y = (area->h - vp.h) / 2;
+        vp.y += win_h - area->y - area->h; // GL counts from the lower edge
+    }
     if (vp.x != last_gl_vp_.x || vp.y != last_gl_vp_.y ||
         vp.w != last_gl_vp_.w || vp.h != last_gl_vp_.h) {
         glViewport(vp.x, vp.y, vp.w, vp.h);

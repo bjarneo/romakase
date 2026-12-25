@@ -20,6 +20,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <time.h>
 #include <vector>
@@ -211,6 +212,8 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
         max_frames = std::max(0, std::atoi(v));
     }
     const std::string auto_shot = std::getenv("ROMAKASE_PLAY_SHOT") ? std::getenv("ROMAKASE_PLAY_SHOT") : "";
+    // ROMAKASE_PLAY_MENU_PRESS=down,a presses these buttons in the menu before the screenshot.
+    const std::string auto_menu_press = std::getenv("ROMAKASE_PLAY_MENU_PRESS") ? std::getenv("ROMAKASE_PLAY_MENU_PRESS") : "";
     const std::string auto_menu_shot = std::getenv("ROMAKASE_PLAY_MENU_SHOT") ? std::getenv("ROMAKASE_PLAY_MENU_SHOT") : "";
 
     int exit_code = 0;
@@ -427,6 +430,12 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             video.present(dw, dh, frame_count);
         };
 
+        // The Game Menu moves the picture of the game to its place beside the rows.
+        auto present_game = [&](int dw, int dh) {
+            const ViewportRect area = pause_menu.picture_area(dw, dh);
+            video.present(dw, dh, frame_count, pause_menu.anim() > 0.005f ? &area : nullptr, pause_menu.picture_cover());
+        };
+
         auto render_hud = [&](int dw, int dh, bool rewinding) {
             const bool need_menu = pause_menu.anim() > 0.005f;
             const bool need_toast = (!toast_text.empty() && now_sec < toast_until);
@@ -638,10 +647,10 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                     next_frame_ns = monotonic_ns();
                 }
 
-                video.present(dw, dh, frame_count);
+                present_game(dw, dh);
                 render_hud(dw, dh, false);
                 swap();
-                const bool menu_idle = (pause_menu.anim() >= 0.999f) &&
+                const bool menu_idle = !pause_menu.moving() &&
                                        (toast_text.empty() || now_sec >= toast_until) &&
                                        !volume_osd.visible(now_sec);
                 if (menu_idle) {
@@ -756,7 +765,7 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
             }
 
             // Present game + HUD
-            video.present(dw, dh, frame_count);
+            present_game(dw, dh);
             render_hud(dw, dh, rewinding);
             swap();
 
@@ -768,14 +777,21 @@ int run_player_with_config(const PlayerConfig& initial_cfg) {
                 }
                 if (!auto_menu_shot.empty() && ensure_ui()) {
                     pause_menu.open(active_slot);
+                    std::istringstream buttons(auto_menu_press);
+                    for (std::string name; std::getline(buttons, name, ',');) {
+                        PauseMenuResult r{};
+                        pause_menu.update(0.03, {action_named(name)}, r);
+                        active_slot = pause_menu.active_slot();
+                        if (r.save_state) do_save_state(dw, dh);
+                    }
                     for (int i = 0; i < 30; ++i) {
                         PauseMenuResult r{};
                         pause_menu.update(0.03, {}, r);
                     }
-                    video.present(dw, dh, frame_count);
+                    present_game(dw, dh);
                     ui_renderer.begin_overlay(dw, dh);
                     fonts.set_dpi_scale(ui_renderer.dpi_scale());
-                    pause_menu.render(now_sec);
+                    for (int i = 0; i < 6; ++i) pause_menu.render(now_sec); // each frame loads the picture of one slot
                     ui_renderer.end_frame();
                     video.save_screenshot(auto_menu_shot, dw, dh);
                 }

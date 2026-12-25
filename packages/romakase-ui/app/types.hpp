@@ -53,6 +53,7 @@ struct Scheme {
 struct SystemDef {
     std::string id;
     std::string name;
+    std::string tag; // a short name for the lists and the neighbors
     std::string scene;
     float slice_focus_x = 0.50f;
     std::string default_core;

@@ -19,17 +19,12 @@ namespace rk {
 
 namespace {
 
-constexpr float kBandY = 470.0f;
-constexpr float kTitleY = 866.0f;
-constexpr float kStatusY = 84.0f;
 constexpr float kHintY = 1012.0f;
-constexpr float kLoadingArtH = 700.0f; // the picture on the loading screen
 
 // Overlays
 constexpr float kHeaderH = 88.0f;
 constexpr float kFooterY = 980.0f;
 constexpr double kScreensaverSeconds = 600.0;
-constexpr int kGamePage = 7;
 
 constexpr int kOskRows = 5;
 constexpr const char* kOskLower[4] = {
@@ -56,7 +51,6 @@ constexpr double kPinBlockSeconds = 30.0;
 
 // The choices for the play time of a day in kids mode. 0 is no limit.
 constexpr int kKidsMinutes[] = {0, 15, 30, 45, 60, 90, 120, 180};
-constexpr int kMoreMinutes = 30;
 
 constexpr int kWelcomeSteps = 4;
 
@@ -72,114 +66,13 @@ constexpr const char* kSearchActionLabels[4] = {"SPACE", "DEL", "CLEAR", "RESULT
 
 float screen_margin(float vw) { return vw < kWideMin ? 54.0f : 64.0f; }
 
-struct PickerGeom {
-    float cx;
-    float card_w;
-    float card_h;
-    float slice_w = 250.0f;
-    float slice_h;
-    float gap = 26.0f;
-    int side_slots; // slices per side until the band runs off the screen
-};
-
-PickerGeom compute_picker_geom(float vw) {
-    PickerGeom g;
-    const bool wide = vw >= kWideMin;
-    g.cx = vw * 0.5f;
-    g.card_w = std::min(1000.0f, vw * 0.634f);
-    g.card_h = wide ? 600.0f : 576.0f;
-    g.slice_h = wide ? 520.0f : 488.0f;
-    const float side = g.cx + GlRenderer::SLOPE * g.slice_h * 0.5f - g.card_w * 0.5f - g.gap;
-    g.side_slots = std::max(1, static_cast<int>(std::ceil(side / (g.slice_w + g.gap))));
-    return g;
-}
-
-struct GamesGeom {
-    float panel_w;      // solid list panel, before the dither edge
-    float edge_right;   // right end of the dither edge of the panel
-    float column_right; // right end of the text in the panel
-    float cell = 8.0f;  // dither cell
-    float shot_x;       // the capture starts under the dither edge
-    float shot_h;
-    float box_bottom;
-    float header_y;
-    float list_top;
-    float list_bottom;
-};
-
-GamesGeom compute_games_geom(float vw) {
-    GamesGeom g;
-    const bool wide = vw >= kWideMin;
-    // Very wide screens give the list more room and keep the capture near 16:9.
-    g.shot_x = wide ? std::max(560.0f, vw - 1400.0f) : vw * 0.36f;
-    g.panel_w = g.shot_x + 40.0f;
-    g.edge_right = g.panel_w + GlRenderer::kDitherCols * g.cell;
-    g.column_right = g.panel_w - (wide ? 30.0f : 12.0f);
-    g.shot_h = wide ? std::min(771.0f, (vw - g.shot_x) * 0.567f) : (vw - g.shot_x) * 0.58f;
-    g.box_bottom = wide ? GlRenderer::VH : kHintY - 60.0f;
-    g.header_y = kStatusY;
-    g.list_top = 128.0f;
-    g.list_bottom = wide ? 960.0f : g.box_bottom - 12.0f;
-    return g;
-}
-
-// The middle of the visible capture, where tall box art stands.
-float list_box_x(const GamesGeom& g, float vw) {
-    return (g.edge_right + vw) * 0.5f;
-}
-
-float slot_center_x(const PickerGeom& g, float pos) {
-    float s = pos < 0.0f ? -1.0f : (pos > 0.0f ? 1.0f : 0.0f);
-    float a = std::abs(pos);
-    float first_step = g.card_w * 0.5f + g.gap + g.slice_w * 0.5f;
-    float next_step = g.slice_w + g.gap;
-    if (a <= 1.0f) return g.cx + s * a * first_step;
-    return g.cx + s * (first_step + (a - 1.0f) * next_step);
-}
-
-int wrap_index(int i, int n) {
-    if (n <= 0) return 0;
-    int r = i % n;
-    return r < 0 ? r + n : r;
-}
-
 bool is_on(const std::string& value) {
     return value == "1" || value == "true" || value == "yes" || value == "on";
-}
-
-// The date in the time zone of the device, as 2026-12-24.
-std::string local_day() {
-    const std::time_t now = std::time(nullptr);
-    std::tm tm{};
-    localtime_r(&now, &tm);
-    char text[16]{};
-    std::strftime(text, sizeof(text), "%Y-%m-%d", &tm);
-    return text;
-}
-
-std::string count_minutes(int minutes) {
-    return std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes");
 }
 
 std::string lowercase_ascii(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
-}
-
-// A small pixel icon uses the same whole-pixel grid as the wordmark.
-template<size_t N>
-void draw_icon(GlRenderer& renderer, const char* const (&rows)[N], float x, float y, float size, Color ink) {
-    const float pitch = std::max(1.0f, std::round(size * renderer.dpi_scale() / N)) / renderer.dpi_scale();
-    const float top = y - N * pitch / 2;
-    for (size_t row = 0; row < N; ++row) {
-        const char* line = rows[row];
-        for (int i = 0; line[i];) {
-            if (line[i] != '#') { ++i; continue; }
-            const int start = i;
-            while (line[i] == '#') ++i;
-            renderer.draw_rect(x + start * pitch, top + row * pitch, (i - start) * pitch, pitch, ink);
-        }
-    }
 }
 
 constexpr const char* kPad[] = {
@@ -192,16 +85,6 @@ constexpr const char* kArrow[] = {
 constexpr const char* kArrowLeft[] = {
     "......##", "....####", "..######", "########", "########", "..######", "....####", "......##"
 };
-constexpr const char* kCheck[] = {
-    ".........##", "........###", ".......###.", "##....###..", "###..###...", ".######....", "..####.....", "...##......"
-};
-constexpr const char* kDown[] = {
-    "...###...", "...###...", "...###...", "#########", ".#######.", "..#####..", "...###...", "....#...."
-};
-constexpr const char* kStar[] = {
-    "....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".#.....#."
-};
-
 // Fill a rectangle with an image and crop what does not fit.
 void draw_cover(GlRenderer& renderer, const Texture& tex, float x, float y, float w, float h,
                 float focus_y, Color tint) {
@@ -225,6 +108,19 @@ void draw_card_ring(GlRenderer& renderer, float cx, float cy, float w, float h, 
 }
 
 } // namespace
+
+std::string local_day() {
+    const std::time_t now = std::time(nullptr);
+    std::tm tm{};
+    localtime_r(&now, &tm);
+    char text[16]{};
+    std::strftime(text, sizeof(text), "%Y-%m-%d", &tm);
+    return text;
+}
+
+std::string count_minutes(int minutes) {
+    return std::to_string(minutes) + (minutes == 1 ? " minute" : " minutes");
+}
 
 RomakaseUi::RomakaseUi(Paths paths, GlRenderer& renderer, FontManager& fonts,
                        TextureCache& textures, AudioPlayer& audio)
@@ -348,11 +244,9 @@ void RomakaseUi::init_library(ViewMode initial_view) {
     load_state();
     watcher_.reset(paths_.roms_dir);
 
-    if (initial_view == ViewMode::Gamelist && !systems_.empty()) {
-        view_ = ViewMode::Gamelist;
-    } else {
-        view_ = ViewMode::System;
-    }
+    deselect_game();
+    if (initial_view == ViewMode::Gamelist && !systems_.empty()) view_ = ViewMode::Gamelist;
+    details_anim_ = has_details() ? 1.0f : 0.0f;
 }
 
 void RomakaseUi::rescan_library() {
@@ -393,6 +287,17 @@ void RomakaseUi::rescan_library() {
     }
 
     rebuild_game_filter();
+    if (systems_[selected_sys_].def.id == "recent") view_ = ViewMode::Gamelist;
+}
+
+// Shows the system again. Continue Playing keeps its game, because it has no picture of its own.
+void RomakaseUi::deselect_game() {
+    const bool recent = !systems_.empty() && systems_[selected_sys_].def.id == "recent";
+    view_ = recent ? ViewMode::Gamelist : ViewMode::System;
+    if (favorites_only_) {
+        favorites_only_ = false;
+        rebuild_game_filter();
+    }
 }
 
 void RomakaseUi::preload_visible_sync() {
@@ -401,10 +306,9 @@ void RomakaseUi::preload_visible_sync() {
         return;
     }
     int n = static_cast<int>(systems_.size());
-    for (int k = -3; k <= 3; ++k) {
+    for (int k = -2; k <= 4; ++k) {
         const auto& sys = systems_[wrap_index(selected_sys_ + k, n)];
-        textures_.get_sync(scene_path(sys.def.scene), true, true);
-        if (sys.def.id == "recent" && !sys.games.empty()) textures_.get_sync(sys.games.front().cover_path, false);
+        textures_.get_sync(scene_path(art_system(sys).scene), true, true);
     }
     const auto& cur = systems_[selected_sys_];
     if (view_ == ViewMode::Gamelist && !filtered_games_.empty()) {
@@ -446,6 +350,8 @@ void RomakaseUi::select_system(int new_index, int delta_hint) {
     int wrapped = wrap_index(new_index, n);
     if (wrapped == selected_sys_) return;
     selected_sys_ = wrapped;
+    deselect_game();
+    game_anim_ = 0.0f;
     if (n > 1) {
         sys_anim_ = std::clamp(sys_anim_ + static_cast<float>(delta_hint), -2.5f, 2.5f);
         meta_alpha_ = 0.0f;
@@ -494,13 +400,13 @@ void RomakaseUi::open_menu() {
     volume_pct_ = read_volume_percent();
     refresh_access();
     load_update_state();
-    if (view_ == ViewMode::Gamelist && !systems_.empty() && !filtered_games_.empty()) {
-        menu_scope_ = MenuScope::System;
-    } else {
-        menu_scope_ = MenuScope::Global;
-    }
+    // Continue Playing is the first list, and its games come from all systems.
+    const bool system = selected_game() && systems_[selected_sys_].def.id != "recent";
+    menu_scope_ = system ? MenuScope::System : MenuScope::Global;
+    menu_group_ = menu_cursor_ = 0;
+    menu_in_rows_ = false;
+    menu_slide_ = scheme_anim_ = 0.0f;
     build_menu_rows();
-    menu_cursor_ = 0;
     audio_.play_sfx(SfxKind::Accept);
 }
 
@@ -515,48 +421,57 @@ void RomakaseUi::close_menu() {
 }
 
 void RomakaseUi::build_menu_rows() {
-    menu_rows_.clear();
-    menu_rows_.push_back(MenuRowKind::Scheme);
-    menu_rows_.push_back(MenuRowKind::Music);
+    using Kind = MenuRowKind;
+    // The rows can change under the cursor. It then stays on the same row.
+    const Kind current = menu_groups_.empty() || menu_rows().empty() ? Kind::Scheme : menu_rows()[static_cast<size_t>(menu_cursor_)];
+    const std::string group = menu_groups_.empty() ? "" : menu_groups_[static_cast<size_t>(menu_group_)].name;
+
+    std::vector<Kind> sound{Kind::Music};
+    if (volume_pct_ >= 0) sound.push_back(Kind::Volume);
     if (kids_mode_) {
         // The other rows change games, networks or the system. They come back after the PIN.
-        if (volume_pct_ >= 0) menu_rows_.push_back(MenuRowKind::Volume);
-        menu_rows_.insert(menu_rows_.end(), {MenuRowKind::PadQr, MenuRowKind::Profiles, MenuRowKind::Kids, MenuRowKind::Reboot, MenuRowKind::Poweroff});
+        menu_groups_ = {{"Colours", {Kind::Scheme}},
+                        {"Sound", sound},
+                        {"Connections", {Kind::PadQr}},
+                        {"Players", {Kind::Profiles, Kind::Kids}},
+                        {"System", {Kind::Reboot, Kind::Poweroff}}};
+    } else {
+        std::vector<Kind> picture, play;
+        // The list of recent games has no system of its own. The scope then follows the selected game.
+        if (!systems_.empty() && (systems_[selected_sys_].def.id != "recent" || !filtered_games_.empty())) play.push_back(Kind::Scope);
+        // A .love game draws its own picture and saves its own progress, so only the frame rate applies to it.
+        if (!scope_has_love_games()) {
+            picture = {Kind::Shader, Kind::Scaling, Kind::Aspect};
+            play.insert(play.end(), {Kind::Autosave, Kind::Rewind});
+            // Run-ahead needs a software core. The N64 core draws with the GPU.
+            if (current_scope_name() != "n64") play.push_back(Kind::Runahead);
+        }
+        picture.push_back(Kind::ShowFps);
+        menu_groups_ = {{"Colours", {Kind::Scheme}},
+                        {"Sound", sound},
+                        {"Picture", picture},
+                        {"Play", play},
+                        {"Games", {Kind::WebDropQr, Kind::Community, Kind::Rescan}},
+                        {"Connections", {Kind::PadQr, Kind::Bluetooth, Kind::Wifi, Kind::Access}},
+                        {"Players", {Kind::Profiles, Kind::Kids}},
+                        {"System", {Kind::Update, Kind::Developer, Kind::Reboot, Kind::Poweroff, Kind::Quit}}};
+    }
+    menu_group_ = menu_cursor_ = 0;
+    for (size_t i = 0; i < menu_groups_.size(); ++i) {
+        if (menu_groups_[i].name == group) menu_group_ = static_cast<int>(i);
+    }
+    const auto it = std::find(menu_rows().begin(), menu_rows().end(), current);
+    if (it != menu_rows().end()) menu_cursor_ = static_cast<int>(it - menu_rows().begin());
+}
+
+void RomakaseUi::select_menu_group(MenuRowKind kind) {
+    for (size_t i = 0; i < menu_groups_.size(); ++i) {
+        const auto& rows = menu_groups_[i].rows;
+        const auto it = std::find(rows.begin(), rows.end(), kind);
+        if (it == rows.end()) continue;
+        menu_group_ = static_cast<int>(i);
+        menu_cursor_ = static_cast<int>(it - rows.begin());
         return;
-    }
-    // The list of recent games has no system of its own. The scope then follows the selected game.
-    if (!systems_.empty() && (systems_[selected_sys_].def.id != "recent" || menu_scope_ != MenuScope::Global ||
-                              (view_ == ViewMode::Gamelist && !filtered_games_.empty()))) {
-        menu_rows_.push_back(MenuRowKind::Scope);
-    }
-    // A .love game draws its own picture and saves its own progress, so only the frame rate applies to it.
-    if (!scope_has_love_games()) {
-        menu_rows_.push_back(MenuRowKind::Shader);
-        menu_rows_.push_back(MenuRowKind::Scaling);
-        menu_rows_.push_back(MenuRowKind::Aspect);
-        // Run-ahead needs a software core. The N64 core draws with the GPU.
-        if (current_scope_name() != "n64") menu_rows_.push_back(MenuRowKind::Runahead);
-        menu_rows_.push_back(MenuRowKind::Rewind);
-        menu_rows_.push_back(MenuRowKind::Autosave);
-    }
-    menu_rows_.push_back(MenuRowKind::ShowFps);
-    if (volume_pct_ >= 0) menu_rows_.push_back(MenuRowKind::Volume);
-    menu_rows_.push_back(MenuRowKind::Wifi);
-    menu_rows_.push_back(MenuRowKind::Bluetooth);
-    menu_rows_.push_back(MenuRowKind::Community);
-    menu_rows_.push_back(MenuRowKind::WebDropQr);
-    menu_rows_.push_back(MenuRowKind::PadQr);
-    menu_rows_.push_back(MenuRowKind::Access);
-    menu_rows_.push_back(MenuRowKind::Profiles);
-    menu_rows_.push_back(MenuRowKind::Kids);
-    menu_rows_.push_back(MenuRowKind::Update);
-    menu_rows_.push_back(MenuRowKind::Developer);
-    menu_rows_.push_back(MenuRowKind::Rescan);
-    menu_rows_.push_back(MenuRowKind::Reboot);
-    menu_rows_.push_back(MenuRowKind::Poweroff);
-    menu_rows_.push_back(MenuRowKind::Quit);
-    if (menu_cursor_ >= static_cast<int>(menu_rows_.size())) {
-        menu_cursor_ = static_cast<int>(menu_rows_.size()) - 1;
     }
 }
 
@@ -606,6 +521,7 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
 
     if (kind == MenuRowKind::Scheme) {
         scheme_idx_ = wrap_index(scheme_idx_ + dir, static_cast<int>(all_schemes().size()));
+        scheme_anim_ = std::clamp(scheme_anim_ + static_cast<float>(dir), -1.0f, 1.0f);
         save_profile_setting("ui", "scheme", scheme().id);
         return;
     }
@@ -616,7 +532,7 @@ void RomakaseUi::cycle_menu_value(MenuRowKind kind, int dir) {
         return;
     }
     if (kind == MenuRowKind::Scope) {
-        bool has_game = (view_ == ViewMode::Gamelist && !systems_.empty() && !filtered_games_.empty());
+        const bool has_game = !systems_.empty() && !filtered_games_.empty();
         int count = has_game ? 3 : 2;
         int cur = static_cast<int>(menu_scope_);
         menu_scope_ = static_cast<MenuScope>(wrap_index(cur + dir, count));
@@ -732,9 +648,9 @@ std::string RomakaseUi::menu_row_value(MenuRowKind kind) const {
         case MenuRowKind::Developer: return no_sleep() ? "No sleep >" : "off >";
         case MenuRowKind::Rescan:    return "";
         case MenuRowKind::Reboot:
-            return (confirm_armed_ && confirm_kind_ == kind) ? "press A to confirm" : "";
+            return (confirm_armed_ && confirm_kind_ == kind) ? "press A again" : "";
         case MenuRowKind::Poweroff:
-            return (confirm_armed_ && confirm_kind_ == kind) ? "press A to confirm" : "";
+            return (confirm_armed_ && confirm_kind_ == kind) ? "press A again" : "";
         case MenuRowKind::Quit:
             return "";
     }
@@ -1241,8 +1157,8 @@ void RomakaseUi::handle_kids_games_action(Action act, double now_sec) {
     switch (act) {
         case Action::Up:    next = wrap_index(kids_pick_ - 1, n); break;
         case Action::Down:  next = wrap_index(kids_pick_ + 1, n); break;
-        case Action::Left:  next = std::max(kids_pick_ - kGamePage, 0); break;
-        case Action::Right: next = std::min(kids_pick_ + kGamePage, n - 1); break;
+        case Action::Left:  next = std::max(kids_pick_ - kListRows, 0); break;
+        case Action::Right: next = std::min(kids_pick_ + kListRows, n - 1); break;
         case Action::PagePrev:
             for (--next; next > 0 && kids_picks_[static_cast<size_t>(next)].game >= 0;) --next;
             next = std::max(next, 0);
@@ -1600,23 +1516,54 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
         return;
     }
 
-    MenuRowKind cur = menu_rows_[static_cast<size_t>(menu_cursor_)];
+    if (!menu_in_rows_) {
+        switch (act) {
+            case Action::Up:
+            case Action::Down:
+                menu_group_ = wrap_index(menu_group_ + (act == Action::Up ? -1 : 1), static_cast<int>(menu_groups_.size()));
+                menu_cursor_ = 0;
+                audio_.play_sfx(SfxKind::Move);
+                break;
+            case Action::Left:
+                if (on_schemes()) cycle_menu_value(MenuRowKind::Scheme, -1);
+                break;
+            case Action::Right:
+            case Action::Accept:
+                if (on_schemes()) {
+                    cycle_menu_value(MenuRowKind::Scheme, 1);
+                    break;
+                }
+                menu_in_rows_ = true;
+                audio_.play_sfx(SfxKind::Accept);
+                break;
+            case Action::Back:
+            case Action::Menu:
+                close_menu();
+                break;
+            default:
+                break;
+        }
+        return;
+    }
+
+    const MenuRowKind cur = menu_rows()[static_cast<size_t>(menu_cursor_)];
+    const auto back_to_groups = [&] {
+        menu_in_rows_ = confirm_armed_ = false;
+        audio_.play_sfx(SfxKind::Back);
+    };
     switch (act) {
         case Action::Up:
-            menu_cursor_ = wrap_index(menu_cursor_ - 1, static_cast<int>(menu_rows_.size()));
-            confirm_armed_ = false;
-            audio_.play_sfx(SfxKind::Move);
-            break;
         case Action::Down:
-            menu_cursor_ = wrap_index(menu_cursor_ + 1, static_cast<int>(menu_rows_.size()));
+            menu_cursor_ = wrap_index(menu_cursor_ + (act == Action::Up ? -1 : 1), static_cast<int>(menu_rows().size()));
             confirm_armed_ = false;
             audio_.play_sfx(SfxKind::Move);
             break;
         case Action::Left:
-            cycle_menu_value(cur, -1);
+            if (cur < MenuRowKind::Wifi) cycle_menu_value(cur, -1);
+            else back_to_groups();
             break;
         case Action::Right:
-            cycle_menu_value(cur, 1);
+            if (cur < MenuRowKind::Wifi) cycle_menu_value(cur, 1);
             break;
         case Action::Accept:
             if (cur == MenuRowKind::Wifi) {
@@ -1690,6 +1637,8 @@ void RomakaseUi::handle_menu_action(Action act, double now_sec, bool& out_quit) 
             }
             break;
         case Action::Back:
+            back_to_groups();
+            break;
         case Action::Menu:
             close_menu();
             break;
@@ -1801,134 +1750,88 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
             continue;
         }
 
-        if (act == Action::Filter && (view_ == ViewMode::System || systems_.empty())) {
+        const bool recent = !systems_.empty() && systems_[selected_sys_].def.id == "recent";
+        if (act == Action::Filter && (view_ == ViewMode::System || recent)) {
             open_menu();
+            select_menu_group(MenuRowKind::Profiles);
             open_profiles();
             continue;
         }
 
         if (systems_.empty()) continue;
 
-        if (view_ == ViewMode::System) {
-            switch (act) {
-                case Action::Left:
-                case Action::PagePrev:
-                    select_system(selected_sys_ - 1, -1);
-                    break;
-                case Action::Right:
-                case Action::PageNext:
-                    select_system(selected_sys_ + 1, 1);
-                    break;
-                case Action::ActionX:
-                    open_search(true);
-                    break;
-                case Action::Accept:
-                    view_ = ViewMode::Gamelist;
+        // Select a game. The first press after a change of the system keeps the game under the cursor.
+        const auto show_game = [&] {
+            if (view_ == ViewMode::Gamelist) return;
+            view_ = ViewMode::Gamelist;
+            meta_alpha_ = 0.0f;
+            audio_.play_sfx(SfxKind::Move);
+        };
+        const int count = static_cast<int>(filtered_games_.size());
+        switch (act) {
+            case Action::Left:
+                select_system(selected_sys_ - 1, -1);
+                break;
+            case Action::Right:
+                select_system(selected_sys_ + 1, 1);
+                break;
+            case Action::Up:
+                if (view_ == ViewMode::Gamelist) select_game(selected_filtered_pos_ - 1, -1);
+                show_game();
+                break;
+            case Action::Down:
+                select_game(selected_filtered_pos_ + 1, 1);
+                show_game();
+                break;
+            case Action::PagePrev:
+            case Action::PageNext: {
+                // Move one page. Stop at the ends so that a long press does not wrap.
+                const int step = act == Action::PagePrev ? -kListRows : kListRows;
+                select_game(std::clamp(selected_filtered_pos_ + step, 0, std::max(0, count - 1)), 0);
+                show_game();
+                break;
+            }
+            case Action::Back:
+                if (view_ == ViewMode::System || recent) break;
+                deselect_game();
+                meta_alpha_ = 0.0f;
+                audio_.play_sfx(SfxKind::Back);
+                break;
+            case Action::ActionX:
+                open_search(view_ == ViewMode::System || recent);
+                break;
+            case Action::ActionY:
+                toggle_favorite(now_sec);
+                break;
+            case Action::Filter: {
+                const auto& games = systems_[selected_sys_].games;
+                if (favorites_only_) {
                     favorites_only_ = false;
-                    rebuild_game_filter();
-                    game_anim_ = 0.0f;
-                    meta_alpha_ = 0.0f;
+                    toast_text_ = "showing all games";
+                } else if (std::any_of(games.begin(), games.end(), [](const GameEntry& g) { return g.favorite; })) {
+                    favorites_only_ = true;
+                    toast_text_ = "showing favorites";
+                } else {
+                    toast_text_ = "no favorites in this system";
+                }
+                rebuild_game_filter();
+                toast_until_ = now_sec + 1.6;
+                audio_.play_sfx(SfxKind::Move);
+                break;
+            }
+            case Action::Accept:
+                if (out_launch && count > 0 && !play_time_over(now_sec)) {
+                    const auto& sys = systems_[selected_sys_];
+                    const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
+                    out_launch->system_id = g.system_id.empty() ? sys.def.id : g.system_id;
+                    out_launch->rom_path = g.path;
+                    out_launch->rom_filename = g.filename;
                     audio_.play_sfx(SfxKind::Accept);
-                    break;
-                default:
-                    break;
-            }
-        } else {
-            switch (act) {
-                case Action::Up:
-                    select_game(selected_filtered_pos_ - 1, -1);
-                    break;
-                case Action::Down:
-                    select_game(selected_filtered_pos_ + 1, 1);
-                    break;
-                case Action::Left:
-                case Action::Right: {
-                    // Move one page. Stop at the ends so that a long press does not wrap.
-                    const int step = act == Action::Left ? -kGamePage : kGamePage;
-                    const int last = static_cast<int>(filtered_games_.size()) - 1;
-                    select_game(std::clamp(selected_filtered_pos_ + step, 0, std::max(0, last)), 0);
-                    break;
+                    return true;
                 }
-                case Action::PagePrev:
-                    select_system(selected_sys_ - 1, -1);
-                    game_anim_ = 0.0f;
-                    break;
-                case Action::PageNext:
-                    select_system(selected_sys_ + 1, 1);
-                    game_anim_ = 0.0f;
-                    break;
-                case Action::Back:
-                    view_ = ViewMode::System;
-                    favorites_only_ = false;
-                    sys_anim_ = 0.0f;
-                    meta_alpha_ = 0.0f;
-                    audio_.play_sfx(SfxKind::Back);
-                    break;
-                case Action::ActionY: {
-                    if (!filtered_games_.empty()) {
-                        auto& sys = systems_[selected_sys_];
-                        auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
-                        std::string real_sys = g.system_id.empty() ? sys.def.id : g.system_id;
-                        const bool favorite = !g.favorite;
-                        state_.games[UserState::game_key(real_sys, g.filename)].favorite = favorite;
-                        // Continue Playing and the source system share one favorite.
-                        for (auto& library : systems_) {
-                            if (library.def.id != "recent" && library.def.id != real_sys) continue;
-                            for (auto& item : library.games) {
-                                if (item.system_id == real_sys && item.filename == g.filename) item.favorite = favorite;
-                            }
-                        }
-                        state_.save(state_path());
-                        audio_.play_sfx(SfxKind::Favorite);
-                        toast_text_ = g.favorite ? "added to favorites" : "removed from favorites";
-                        toast_until_ = now_sec + 1.6;
-                        rebuild_game_filter();
-                    }
-                    break;
-                }
-                case Action::Filter: {
-                    if (!systems_.empty()) {
-                        auto& sys = systems_[selected_sys_];
-                        bool any_fav = std::any_of(sys.games.begin(), sys.games.end(),
-                                                   [](const GameEntry& g) { return g.favorite; });
-                        if (favorites_only_) {
-                            favorites_only_ = false;
-                            rebuild_game_filter();
-                            toast_text_ = "showing all games";
-                            toast_until_ = now_sec + 1.6;
-                        } else if (any_fav) {
-                            favorites_only_ = true;
-                            rebuild_game_filter();
-                            toast_text_ = "showing favorites";
-                            toast_until_ = now_sec + 1.6;
-                        } else {
-                            toast_text_ = "no favorites in this system";
-                            toast_until_ = now_sec + 1.6;
-                        }
-                        audio_.play_sfx(SfxKind::Move);
-                    }
-                    break;
-                }
-                case Action::ActionX: {
-                    bool all = systems_[selected_sys_].def.id == "recent";
-                    open_search(all);
-                    break;
-                }
-                case Action::Accept: {
-                    if (out_launch && !filtered_games_.empty() && !play_time_over(now_sec)) {
-                        const auto& sys = systems_[selected_sys_];
-                        const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
-                        out_launch->system_id = g.system_id.empty() ? sys.def.id : g.system_id;
-                        out_launch->rom_path = g.path;
-                        out_launch->rom_filename = g.filename;
-                        audio_.play_sfx(SfxKind::Accept);
-                        return true;
-                    }
-                    break;
-                }
-                default:
-                    break;
-            }
+                break;
+            default:
+                break;
         }
     }
 
@@ -1938,6 +1841,14 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
 
     game_anim_ *= (1.0f - decay);
     if (std::abs(game_anim_) < 0.001f) game_anim_ = 0.0f;
+
+    const auto ease = [](float& value, float target, float part) {
+        value += (target - value) * part;
+        if (std::abs(target - value) < 0.002f) value = target;
+    };
+    ease(details_anim_, has_details() ? 1.0f : 0.0f, decay);
+    ease(menu_slide_, menu_in_rows_ || menu_page_ != MenuPage::Main ? 1.0f : 0.0f, decay);
+    ease(scheme_anim_, 0.0f, decay);
 
     meta_alpha_ = std::min(1.0f, meta_alpha_ + static_cast<float>(dt_sec) * 6.0f);
 
@@ -1954,6 +1865,28 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
     }
 
     return true;
+}
+
+void RomakaseUi::toggle_favorite(double now_sec) {
+    if (filtered_games_.empty()) return;
+    auto& sys = systems_[selected_sys_];
+    auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
+    const std::string real_sys = g.system_id.empty() ? sys.def.id : g.system_id;
+    const std::string filename = g.filename;
+    const bool favorite = !g.favorite;
+    state_.games[UserState::game_key(real_sys, filename)].favorite = favorite;
+    // Continue Playing and the source system share one favorite.
+    for (auto& library : systems_) {
+        if (library.def.id != "recent" && library.def.id != real_sys) continue;
+        for (auto& item : library.games) {
+            if (item.system_id == real_sys && item.filename == filename) item.favorite = favorite;
+        }
+    }
+    state_.save(state_path());
+    audio_.play_sfx(SfxKind::Favorite);
+    toast_text_ = favorite ? "added to favorites" : "removed from favorites";
+    toast_until_ = now_sec + 1.6;
+    rebuild_game_filter();
 }
 
 void RomakaseUi::flush_state() {
@@ -1981,7 +1914,9 @@ void RomakaseUi::on_game_returned(const LaunchRequest& req, bool failed) {
 }
 
 bool RomakaseUi::is_animating() const {
-    return sys_anim_ != 0.0f || game_anim_ != 0.0f || meta_alpha_ < 1.0f ||
+    return sys_anim_ != 0.0f || game_anim_ != 0.0f || meta_alpha_ < 1.0f || scheme_anim_ != 0.0f ||
+           details_anim_ != (has_details() ? 1.0f : 0.0f) ||
+           (menu_open_ && menu_slide_ != (menu_in_rows_ || menu_page_ != MenuPage::Main ? 1.0f : 0.0f)) ||
            (menu_anim_ > 0.0f && menu_anim_ < 1.0f) || textures_.has_pending() || async_busy_;
 }
 
@@ -1991,10 +1926,7 @@ void RomakaseUi::render(double now_sec) {
     } else {
         if (community_.open) render_community_view();
         else if (systems_.empty()) render_empty_state();
-        else if (view_ == ViewMode::System) render_system_view();
-        else render_gamelist_view();
-        // A game list has no top bar, so the list gets the full height.
-        if (!list_on_screen()) render_top_bar();
+        else render_home();
         if (community_.open) render_community_confirm();
     }
 
@@ -2009,33 +1941,19 @@ void RomakaseUi::render(double now_sec) {
         render_search_overlay();
     }
 
-    render_bottom_bar();
+    render_hints();
     render_toast(now_sec);
 
     if (screensaver_dim_ > 0.005f) {
         renderer_.draw_rect(0.0f, 0.0f, renderer_.vw(), GlRenderer::VH,
                             Color{0.0f, 0.0f, 0.0f, screensaver_dim_});
     }
-    // On compact screens the wordmark and the status fill the top bar, so the level goes below them.
-    const bool top = renderer_.vw() >= kWideMin || menu_open_ || search_open_ || list_on_screen();
-    const bool toast = !toast_text_.empty() && now_sec < toast_until_;
-    volume_osd_.render(renderer_, fonts_, scheme(), now_sec, top ? 24.0f : toast ? 186.0f : 152.0f);
+    volume_osd_.render(renderer_, fonts_, scheme(), now_sec, 24.0f);
 }
 
-bool RomakaseUi::list_on_screen() const {
-    return community_.open || (!systems_.empty() && view_ == ViewMode::Gamelist);
-}
-
-void RomakaseUi::render_top_bar() {
-    const float vw = renderer_.vw();
-    const float margin = screen_margin(vw);
-    renderer_.draw_logo(margin, kStatusY, vw >= kWideMin ? 88.0f : 112.0f, scheme());
-    draw_status(vw - margin, kStatusY, margin + 520.0f);
-}
-
-void RomakaseUi::draw_status(float right, float y, float min_x) {
-    const Scheme& sc = scheme();
-    constexpr float size = 54.0f;
+float RomakaseUi::draw_status(float right, float y, float min_x, float size, float alpha) {
+    const Color ink = scheme().fg.with_alpha(alpha), bright = scheme().bright_fg.with_alpha(alpha);
+    const float k = size / 54.0f;
 
     std::time_t t = std::time(nullptr);
     std::int64_t minute = static_cast<std::int64_t>(t) / 60;
@@ -2047,269 +1965,95 @@ void RomakaseUi::draw_status(float right, float y, float min_x) {
         std::strftime(clock_buf, sizeof(clock_buf), "%H:%M", &tm);
         clock_str_ = clock_buf;
     }
-    fonts_.draw_text(renderer_, FontWeight::Display, size, clock_str_, right, y, sc.bright_fg, TextAlign::Right);
-    right -= fonts_.measure_width(FontWeight::Display, size, clock_str_) + 24;
+    fonts_.draw_text(renderer_, FontWeight::Display, size, clock_str_, right, y, ink, TextAlign::Right);
+    right -= fonts_.measure_width(FontWeight::Display, size, clock_str_) + 24 * k;
 
     if (battery_pct_ >= 0) {
-        constexpr float w = 48, h = 28, line = 4;
+        const float w = 48 * k, h = 28 * k, line = 4 * k, step = k;
         const std::string charge = std::to_string(battery_pct_) + "%";
         const float text_w = fonts_.measure_width(FontWeight::Display, size, charge);
-        if (right - text_w - 16 - w >= min_x) {
-            fonts_.draw_text(renderer_, FontWeight::Display, size, charge, right, y, sc.fg, TextAlign::Right);
-            right -= text_w + 16;
+        if (right - text_w - 16 * k - w >= min_x) {
+            fonts_.draw_text(renderer_, FontWeight::Display, size, charge, right, y, ink, TextAlign::Right);
+            right -= text_w + 16 * k;
         }
-        if (right - w - 6 < min_x) return;
-        right -= 6;
-        renderer_.draw_rect(right, y - 6, 6, 12, sc.fg);
-        renderer_.draw_rect_outline(right - w, y - h / 2, w, h, line, sc.fg);
+        if (right - w - 6 * step < min_x) return right;
+        right -= 6 * step;
+        renderer_.draw_rect(right, y - 6 * step, 6 * step, 12 * step, ink);
+        renderer_.draw_rect_outline(right - w, y - h / 2, w, h, line, ink);
         const float fill = (w - 4 * line) * battery_pct_ / 100.0f;
-        renderer_.draw_rect(right - w + 2 * line, y - h / 2 + 2 * line, fill, h - 4 * line, sc.fg);
-        right -= w + 14;
-        if (battery_charging_ && right - 20 >= min_x) {
-            renderer_.draw_rect(right - 20, y - 3, 20, 6, sc.bright_fg);
-            renderer_.draw_rect(right - 13, y - 10, 6, 20, sc.bright_fg);
-            right -= 34;
+        renderer_.draw_rect(right - w + 2 * line, y - h / 2 + 2 * line, fill, h - 4 * line, ink);
+        right -= w + 14 * step;
+        if (battery_charging_ && right - 20 * step >= min_x) {
+            renderer_.draw_rect(right - 20 * step, y - 3 * step, 20 * step, 6 * step, bright);
+            renderer_.draw_rect(right - 13 * step, y - 10 * step, 6 * step, 20 * step, bright);
+            right -= 34 * step;
         }
-        right -= 18;
+        right -= 18 * step;
     }
     if (const auto left = kids_seconds_left()) {
         const std::string text = std::to_string((*left + 59) / 60) + " min";
         const float text_w = fonts_.measure_width(FontWeight::Display, size, text);
-        if (right - text_w < min_x) return;
-        fonts_.draw_text(renderer_, FontWeight::Display, size, text, right, y, sc.accent, TextAlign::Right);
-        right -= text_w + 32;
+        if (right - text_w < min_x) return right;
+        fonts_.draw_text(renderer_, FontWeight::Display, size, text, right, y, scheme().accent.with_alpha(alpha), TextAlign::Right);
+        right -= text_w + 32 * k;
     }
     if (profiles_.size() > 1) {
         const std::string name = profile_name();
         const float text_w = fonts_.measure_width(FontWeight::Display, size, name);
-        if (right - text_w < min_x) return;
-        fonts_.draw_text(renderer_, FontWeight::Display, size, name, right, y, sc.fg, TextAlign::Right);
-        right -= text_w + 32;
+        if (right - text_w < min_x) return right;
+        fonts_.draw_text(renderer_, FontWeight::Display, size, name, right, y, ink, TextAlign::Right);
+        right -= text_w + 32 * k;
     }
     if (controller_count_ > 0) {
         const std::string count = std::to_string(controller_count_);
         const float text_w = fonts_.measure_width(FontWeight::Display, size, count);
-        if (right - text_w - 76 < min_x) return;
-        fonts_.draw_text(renderer_, FontWeight::Display, size, count, right, y, sc.fg, TextAlign::Right);
-        draw_icon(renderer_, kPad, right - text_w - 76, y, 32, sc.fg);
+        if (right - text_w - 76 * k < min_x) return right;
+        fonts_.draw_text(renderer_, FontWeight::Display, size, count, right, y, ink, TextAlign::Right);
+        draw_icon(renderer_, kPad, right - text_w - 76 * k, y, 32 * k, ink);
+        right -= text_w + 76 * k;
     }
+    return right;
 }
 
-float RomakaseUi::draw_hints(std::initializer_list<Hint> hints, float x, float y, float size, float width) {
-    const Scheme& sc = scheme();
-    const float text = fonts_.actual_size(FontWeight::Display, size);
-    const float cap_h = text * 1.5f;
-    const float end = x + width;
-    const auto cap_width = [&](const Hint& hint) {
-        return std::max(cap_h, fonts_.measure_width(FontWeight::Display, size, hint.cap) + text * 0.7f);
-    };
-    float label_gap = text * 0.4f, hint_gap = text * 0.7f;
-    float total = -hint_gap;
-    for (const auto& hint : hints) {
-        total += cap_width(hint) + label_gap + fonts_.measure_width(FontWeight::Display, size, hint.label) + hint_gap;
-    }
-    if (total > width) {
-        // Close the gaps before a hint drops out.
-        label_gap = text * 0.25f;
-        hint_gap = text * 0.4f;
-    }
-    for (const auto& hint : hints) {
-        const float cap_w = cap_width(hint);
-        const float label_x = x + cap_w + label_gap;
-        const float label_end = label_x + fonts_.measure_width(FontWeight::Display, size, hint.label);
-        if (label_end > end) continue;
-        // On a keyboard, A is a different button. It is never the first hint.
-        const std::string_view cap = hint.cap;
-        const bool primary = cap == "ENTER" || (cap == "A" && &hint == hints.begin());
-        renderer_.draw_rect(x, y - cap_h * 0.5f, cap_w, cap_h, primary ? sc.accent : sc.selection);
-        fonts_.draw_text(renderer_, FontWeight::Display, size, hint.cap, x + cap_w * 0.5f, y,
-                         primary ? sc.bg : sc.bright_fg, TextAlign::Center);
-        fonts_.draw_text(renderer_, FontWeight::Display, size, hint.label, label_x, y, sc.bright_fg);
-        x = label_end + hint_gap;
-    }
-    return x;
-}
-
-float RomakaseUi::draw_hint_pill(float x, float y, const std::string& cap, const std::string& label, bool measure) {
-    const Scheme& sc = scheme();
-    const bool compact = renderer_.vw() < 1500;
-    const bool primary = cap == "A";
-    const float cap_size = compact ? 21 : 22;
-    const float label_size = compact ? 23 : 25;
-    float cap_w = fonts_.measure_width(FontWeight::Bold, cap_size, cap);
-    float pill_h = 36.0f + 10 * fonts_.readability_boost();
-    float pill_w = std::max(pill_h, cap_w + 16.0f);
-    float label_x = x + pill_w + 10.0f;
-    float label_w = fonts_.measure_width(FontWeight::Medium, label_size, label);
-    float next = label_x + label_w + (compact ? 22 : 32);
-    if (measure) return next;
-
-    renderer_.draw_rect(x, y - pill_h * 0.5f, pill_w, pill_h, primary ? sc.accent : sc.selection, 3.0f);
-    fonts_.draw_text(renderer_, FontWeight::Bold, cap_size, cap,
-                     x + pill_w * 0.5f, y, primary ? sc.bg : sc.bright_fg, TextAlign::Center);
-
-    fonts_.draw_text(renderer_, FontWeight::Medium, label_size, label,
-                     label_x, y, primary ? sc.bright_fg : sc.fg, TextAlign::Left);
-    return next;
-}
-
-void RomakaseUi::render_bottom_bar() {
+void RomakaseUi::render_hints() {
     const Scheme& sc = scheme();
     const float vw = renderer_.vw();
-    const float margin = vw < 1500.0f ? 28.0f : 40.0f;
-    float y = (kFooterY + GlRenderer::VH) / 2;
-    float x = margin;
-
-    if (search_open_ || menu_open_) {
-        renderer_.draw_rect(0, kFooterY, vw, GlRenderer::VH - kFooterY, sc.bg);
-        renderer_.draw_full_rule(kFooterY, 1.0f, sc.muted);
-    }
+    const bool wide = vw >= kWideMin;
 
     if (search_open_) {
-        if (search_in_results_) {
-            if (!search_hits_.empty()) {
-                x = draw_hint_pill(x, y, "A", "Play");
-                x = draw_hint_pill(x, y, "↑↓", "Pick");
-            }
-            x = draw_hint_pill(x, y, "Y", "Keys");
-            if (systems_.size() > 1) x = draw_hint_pill(x, y, "SELECT", search_all_systems_ ? "System" : "All");
-            draw_hint_pill(x, y, "B", "Back");
-        } else {
-            x = draw_hint_pill(x, y, "A", "Type");
-            x = draw_hint_pill(x, y, "X", "Del");
-            if (!search_hits_.empty()) x = draw_hint_pill(x, y, "Y", "Results");
-            if (systems_.size() > 1) x = draw_hint_pill(x, y, "SELECT", search_all_systems_ ? "System" : "All");
-            draw_hint_pill(x, y, "B", "Close");
-        }
+        const float x = wide ? 64.0f : 28.0f;
+        renderer_.draw_rect(0, kFooterY, vw, GlRenderer::VH - kFooterY, sc.bg);
+        renderer_.draw_full_rule(kFooterY, 1.0f, sc.muted);
+        std::vector<Hint> hints;
+        if (!search_in_results_) hints = {{"A", "Type"}, {"X", "Delete"}};
+        else if (!search_hits_.empty()) hints = {{"A", "Play"}};
+        if (search_in_results_) hints.push_back({"Y", "Keys"});
+        else if (!search_hits_.empty()) hints.push_back({"Y", "Results"});
+        hints.push_back({"B", search_in_results_ ? "Back" : "Close"});
+        if (systems_.size() > 1) hints.push_back({"SELECT", search_all_systems_ ? "System" : "All"});
+        draw_hint_row(renderer_, fonts_, sc, hints, x, (kFooterY + GlRenderer::VH) / 2, wide ? 36.0f : 40.0f, vw - 2 * x);
         return;
     }
-
     if (menu_open_) {
-        if (vw >= 1500 && menu_page_ == MenuPage::Main && !webdrop_code_.empty() && !kids_mode_) {
-            fonts_.draw_text(renderer_, FontWeight::Medium, 23, "Web Drop  " + webdrop_url(),
-                             vw - margin, y, sc.fg, TextAlign::Right, vw - 940);
-        }
-        if (menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr) {
-            draw_hint_pill(x, y, "B", "Close");
-        } else if (menu_page_ == MenuPage::Access) {
-            x = draw_hint_pill(x, y, "↑↓", "Move");
-            const bool password = static_cast<AccessRow>(access_cursor_) == AccessRow::Password;
-            if (!async_busy_) x = draw_hint_pill(x, y, "A", !password ? "Change" : has_password_ ? "New password" : "Set password");
-            draw_hint_pill(x, y, "B", "Back");
-        } else if (menu_page_ == MenuPage::Update) {
-            using State = SystemUpdate::State;
-            const State state = system_update_.state;
-            const bool idle = !update_busy_ && state != State::Installing;
-            if (!previous_version_.empty()) x = draw_hint_pill(x, y, "↑↓", "Move");
-            if (idle) x = draw_hint_pill(x, y, "A", update_cursor_ == 1 ? (confirm_armed_ ? "Confirm" : "Go back")
-                                                    : state == State::Available ? "Install"
-                                                    : state == State::Restart ? "Restart" : "Check");
-            draw_hint_pill(x, y, "B", "Back");
-        } else if (menu_page_ == MenuPage::Developer) {
-            if (!async_busy_) x = draw_hint_pill(x, y, "A", no_sleep() ? "Turn off" : "Turn on");
-            draw_hint_pill(x, y, "B", "Back");
-        } else if (menu_page_ == MenuPage::Profiles) {
-            render_profiles_hints(x, y);
-        } else if (menu_page_ == MenuPage::Kids) {
-            x = draw_hint_pill(x, y, "↑↓", "Move");
-            const auto row = static_cast<KidsRow>(kids_cursor_);
-            if (row == KidsRow::Time) x = draw_hint_pill(x, y, "←→", "Change");
-            else x = draw_hint_pill(x, y, "A", row == KidsRow::Games ? "Pick" : row == KidsRow::Pin ? "New PIN"
-                                               : kids_mode_ ? "Turn off" : "Turn on");
-            draw_hint_pill(x, y, "B", "Back");
-        } else if (menu_page_ == MenuPage::KidsGames) {
-            x = draw_hint_pill(x, y, "↑↓", "Move");
-            x = draw_hint_pill(x, y, "A", "Pick");
-            if (kids_setup_) x = draw_hint_pill(x, y, "START", "Next");
-            draw_hint_pill(x, y, "B", "Back");
-        } else if (menu_page_ == MenuPage::Pin) {
-            x = draw_hint_pill(x, y, "A", "Type");
-            x = draw_hint_pill(x, y, "X", "Delete");
-            draw_hint_pill(x, y, "B", "Cancel");
-        } else if (menu_page_ == MenuPage::Osk) {
-            x = draw_hint_pill(x, y, "A", "Type");
-            x = draw_hint_pill(x, y, "X", "Delete");
-            x = draw_hint_pill(x, y, "Y", "Shift");
-            draw_hint_pill(x, y, "B", "Cancel");
-        } else if (menu_page_ == MenuPage::Wifi || menu_page_ == MenuPage::Bluetooth) {
-            std::lock_guard lock(async_mutex_);
-            const bool wifi = menu_page_ == MenuPage::Wifi;
-            if (!(wifi ? wifi_nets_.empty() : bt_devs_.empty())) {
-                x = draw_hint_pill(x, y, "↑↓", "Move");
-                const bool disconnect = !wifi && bt_devs_[bt_cursor_].connected;
-                if (!async_busy_) x = draw_hint_pill(x, y, "A", disconnect ? "Disconnect" : "Connect");
-            }
-            if (!async_busy_) x = draw_hint_pill(x, y, "X", "Scan");
-            draw_hint_pill(x, y, "B", "Back");
-        } else {
-            x = draw_hint_pill(x, y, "↑↓", "Move");
-            if (menu_rows_[menu_cursor_] < MenuRowKind::Wifi) x = draw_hint_pill(x, y, "←→", "Change");
-            x = draw_hint_pill(x, y, "A", confirm_armed_ ? "Confirm" : "Select");
-            draw_hint_pill(x, y, "B", "Close");
-        }
+        render_menu_hints();
         return;
     }
-
-    if (community_.open) {
-        render_community_hints();
-        return;
-    }
-
-    x = screen_margin(vw);
-    const float width = vw - 2 * x;
     if (welcome_open_) {
+        const float x = screen_margin(vw), width = vw - 2 * x;
         const bool pad = controller_count_ > 0;
         const Hint next{pad ? "A" : "ENTER", welcome_step_ != WelcomeStep::Players ? "Next" : welcome_kids_ ? "Pick games" : "Play"};
         const Hint back{pad ? "B" : "BACKSPACE", "Back"}, skip{pad ? "START" : "ESC", "Skip"};
-        if (welcome_step_ == WelcomeStep::Buttons) draw_hints({next, skip}, x, kHintY, 40, width);
-        else if (welcome_step_ == WelcomeStep::Games) draw_hints({next, {pad ? "X" : "A", "Wi-Fi"}, back, skip}, x, kHintY, 40, width);
-        else draw_hints({next, back, skip}, x, kHintY, 40, width);
+        std::vector<Hint> hints{next, back, skip};
+        if (welcome_step_ == WelcomeStep::Buttons) hints = {next, skip};
+        else if (welcome_step_ == WelcomeStep::Games) hints = {next, {pad ? "X" : "A", "Wi-Fi"}, back, skip};
+        draw_hint_row(renderer_, fonts_, sc, hints, x, kHintY, 40, width);
         return;
     }
-    if (systems_.empty()) {
-        draw_hints({{"START", "Menu"}, {"F5", "Rescan"}}, x, kHintY, 40, width);
-        return;
-    }
-
-    if (view_ == ViewMode::Gamelist) {
-        render_list_hints();
-        return;
-    }
-
-    if (profiles_.size() > 1 && vw >= kWideMin)
-        x = draw_hints({{"A", "Open"}, {"X", "Search"}, {"START", "Menu"}, {"SELECT", "Profile"}}, x, kHintY, 40, width);
-    else
-        x = draw_hints({{"A", "Open"}, {"X", "Search"}, {"START", "Menu"}}, x, kHintY, 40, width);
-
-    // Cartridge pins show the position in the ring. The current pin is taller.
-    const int count = static_cast<int>(systems_.size());
-    const float px = 1.0f / renderer_.dpi_scale();
-    const float right = vw - screen_margin(vw);
-    const float pad = 20;
-    const float pitch = std::floor(std::min(44.0f, (right - x - 2 * pad) / count) / px) * px;
-    if (count < 2 || pitch < 3 * px) return;
-    const float space = std::max(px, std::round(pitch * 0.28f / px) * px);
-    const float body_w = count * pitch - space + 2 * pad;
-    renderer_.draw_rect(right - body_w, GlRenderer::VH - 84, body_w, 84, sc.selection);
-    for (int i = 0; i < count; ++i) {
-        const bool on = i == selected_sys_;
-        const float h = on ? 68 : 44;
-        renderer_.draw_rect(right - body_w + pad + i * pitch, GlRenderer::VH - h, pitch - space, h,
-                            on ? sc.accent : sc.muted);
-    }
-}
-
-void RomakaseUi::render_list_hints(float dx) {
-    if (renderer_.vw() >= kWideMin) draw_list_hints({{"A", "Play"}, {"B", "Back"}, {"Y", "Favorite"}}, dx);
-    else draw_list_hints({{"A", "Play"}, {"B", "Back"}, {"Y", "Favorite"}, {"X", "Search"}, {"START", "Menu"}}, dx);
-}
-
-void RomakaseUi::draw_list_hints(std::initializer_list<Hint> hints, float dx) {
-    // The hints sit in the list column on wide screens and under both columns on compact screens.
-    const float vw = renderer_.vw();
-    const float x = screen_margin(vw);
-    if (vw >= kWideMin) draw_hints(hints, x + dx, kHintY, 34, compute_games_geom(vw).panel_w + 8 - x);
-    else draw_hints(hints, x + dx, kHintY, 40, vw - 2 * x);
+    if (menu_anim_ > 0.0f) return; // the menu still leaves
+    if (community_.open) render_community_hints();
+    else if (systems_.empty()) draw_list_hints({{"START", "Menu"}, {"F5", "Rescan"}});
+    else if (wide) draw_list_hints({{"A", "Play"}, {"Y", "Favorite"}, {"START", "Menu"}});
+    else draw_list_hints({{"A", "Play"}, {"START", "Menu"}});
 }
 
 void RomakaseUi::render_qr_box(const QrCode& qr, float cx, float cy, float box_size) {
@@ -2371,689 +2115,6 @@ void RomakaseUi::render_qr_modal() {
         : ("Scan or open http://" + mdns_host_);
     fonts_.draw_text(renderer_, FontWeight::Regular, 24, subtitle,
                      vw * 0.5f, by + 596, sc.fg, TextAlign::Center, box_w - 48.0f);
-}
-
-void RomakaseUi::render_empty_state() {
-    const Scheme& sc = scheme();
-    const PickerGeom geom = compute_picker_geom(renderer_.vw());
-    Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.22f);
-    Texture tex = textures_.get_async(scene_path("sushi-bar"), true, true);
-    const bool qr = renderer_.vw() >= 1500.0f && webdrop_qr_.size > 0 && !kids_mode_;
-    const float card_w = qr ? 760.0f : geom.card_w;
-    const float card_x = qr ? geom.cx - 190.0f : geom.cx;
-
-    draw_card_ring(renderer_, card_x, kBandY, card_w, geom.card_h, 1.0f, sc);
-    renderer_.draw_parallelogram(tex.id, tex.width, tex.height, card_x, kBandY, card_w, geom.card_h,
-                                 0.45f, 0.58f, 1.0f, 1.0f, 1.0f, 8.0f, sc.accent, well);
-    if (qr) {
-        render_qr_box(webdrop_qr_, geom.cx + 440.0f, kBandY - 30.0f, 320.0f);
-        fonts_.draw_text(renderer_, FontWeight::Display, 54, "Scan to upload",
-                         geom.cx + 440.0f, kBandY + 176.0f, sc.bright_fg, TextAlign::Center);
-    }
-
-    const float room = renderer_.vw() - 2 * screen_margin(renderer_.vw());
-    fonts_.draw_text(renderer_, FontWeight::Display, 108, kids_mode_ ? "No games for kids yet" : "No games yet",
-                     geom.cx, 836, sc.bright_fg, TextAlign::Center, room);
-    std::string how = "Open Settings to turn on Web Drop";
-    if (kids_mode_) {
-        how = "Open Settings, then Kids mode";
-    } else if (!webdrop_code_.empty()) {
-        how = "Open " + webdrop_url() + " with code " + webdrop_code_;
-        if (fonts_.measure_width(FontWeight::Display, 54, how) > room) {
-            how = "Open " + (lan_ip_.empty() ? mdns_host_ : lan_ip_) + ", code " + webdrop_code_;
-        }
-    }
-    fonts_.draw_text(renderer_, FontWeight::Display, 54, how, geom.cx, 916, sc.fg, TextAlign::Center, room);
-}
-
-void RomakaseUi::render_system_view() {
-    const Scheme& sc = scheme();
-    const float vw = renderer_.vw();
-    const PickerGeom geom = compute_picker_geom(vw);
-    const int n = static_cast<int>(systems_.size());
-    Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.22f);
-
-    // One system has no neighbors. Extend its scene across the entire strip.
-    if (n == 1) {
-        const auto& def = systems_.front().def;
-        const Texture scene = textures_.get_async(scene_path(def.scene), true, true);
-        draw_card_ring(renderer_, geom.cx, kBandY, geom.card_w, geom.card_h, 1.0f, sc);
-        for (int k = -geom.side_slots; k <= geom.side_slots; ++k) {
-            const bool on = k == 0;
-            renderer_.draw_parallelogram_strip(scene.id, scene.width, scene.height,
-                slot_center_x(geom, k), kBandY, on ? geom.card_w : geom.slice_w, on ? geom.card_h : geom.slice_h,
-                kBandY, 0.58f, on ? 1.0f : 0.6f, on ? 8 : 3, on ? sc.accent : sc.muted, well);
-        }
-    }
-    const int max_k = n > 1 ? geom.side_slots + 1 : -1;
-    for (int dist = max_k; dist >= 0; --dist) {
-        int ks[2] = {-dist, dist};
-        int count = (dist == 0) ? 1 : 2;
-        for (int j = 0; j < count; ++j) {
-            int k = ks[j];
-            float pos = static_cast<float>(k) + sys_anim_;
-            float a = std::abs(pos);
-            if (a >= static_cast<float>(geom.side_slots) + 0.95f) continue;
-
-            const auto& sys = systems_[wrap_index(selected_sys_ + k, n)];
-            Texture tex = textures_.get_async(scene_path(sys.def.scene), true, true);
-            float focus_y = 0.58f; // Consoles stand in the lower half of their scenes.
-            if (sys.def.id == "recent" && !sys.games.empty()) {
-                const auto last = textures_.get_async(sys.games.front().cover_path, false);
-                if (last.id) {
-                    tex = last;
-                    focus_y = 0.5f;
-                }
-            }
-
-            float t = std::clamp(a, 0.0f, 1.0f);
-            float cx = slot_center_x(geom, pos);
-            float w = geom.card_w + (geom.slice_w - geom.card_w) * t;
-            float h = geom.card_h + (geom.slice_h - geom.card_h) * t;
-            float brightness = 1.0f - 0.28f * t;
-            float saturation = 1.0f + (0.92f - 1.0f) * t;
-            float border_px = 8.0f - 5.0f * t;
-            Color border_col = mix(sc.accent, sc.muted, t);
-            float fade_start = static_cast<float>(geom.side_slots);
-            float opacity = a > fade_start ? std::clamp(fade_start + 1.0f - a, 0.0f, 1.0f) : 1.0f;
-
-            if (a > n / 2) opacity *= std::clamp(1.0f - (a - n / 2), 0.0f, 1.0f);
-            if (opacity <= 0) continue;
-
-            float focus = sys.def.slice_focus_x;
-            if (n % 2 == 0 && a > n / 2 - 1) {
-                // The two ends of a short ring share an entry. Show opposite sides of its scene.
-                focus += std::copysign(0.22f * std::min(1.0f, a - (n / 2 - 1)), pos);
-            }
-            draw_card_ring(renderer_, cx, kBandY, w, h, 1.0f - t, sc);
-            renderer_.draw_parallelogram(
-                tex.id, tex.width, tex.height,
-                cx, kBandY, w, h,
-                focus, focus_y,
-                brightness, saturation, opacity,
-                border_px, border_col, well);
-        }
-    }
-
-    const auto& cur = systems_[selected_sys_];
-    const float margin = screen_margin(vw);
-    const float y = kTitleY + (1.0f - meta_alpha_) * 8.0f;
-    const Color title_ink = sc.bright_fg.with_alpha(meta_alpha_);
-    const Color count_ink = sc.fg.with_alpha(meta_alpha_);
-    const int count = static_cast<int>(cur.games.size());
-    const std::string count_str = std::to_string(count) + (count == 1 ? " game" : " games");
-    const float count_w = fonts_.measure_width(FontWeight::Display, 54, count_str);
-    const float gap = 36;
-    // Text centers on its capitals, which are 15 of the 27 grid cells. This aligns two sizes on one baseline.
-    const auto same_baseline = [&](float title_px) {
-        return y + (title_px - fonts_.actual_size(FontWeight::Display, 54)) * 7.5f / 27.0f;
-    };
-
-    if (vw < kWideMin) {
-        const float room = vw - 2 * margin - count_w - gap;
-        const float px = fonts_.fit_display(182, 54, cur.def.name, room);
-        fonts_.draw_text(renderer_, FontWeight::Display, px, cur.def.name, margin, y, title_ink, TextAlign::Left, room);
-        fonts_.draw_text(renderer_, FontWeight::Display, 54, count_str, vw - margin, same_baseline(px), count_ink,
-                         TextAlign::Right);
-        return;
-    }
-
-    // Name both neighbors. The longer name gives way first when the title needs the room.
-    constexpr float kNeighborY = kTitleY + 10;
-    constexpr float kIcon = 32, kIconGap = 18;
-    std::string sides[2];
-    float widths[2] = {};
-    if (n > 1) {
-        for (int i = 0; i < 2; ++i) {
-            sides[i] = systems_[wrap_index(selected_sys_ + (i ? 1 : -1), n)].def.name;
-            widths[i] = fonts_.measure_width(FontWeight::Display, 54, sides[i]) + kIconGap;
-        }
-    }
-    const float edge = margin + (n > 1 ? kIcon : 0) + 40;
-    const auto title_room = [&] {
-        return vw - 2 * (edge + std::max(widths[0], widths[1])) - count_w - gap;
-    };
-    const float wanted = fonts_.measure_width(FontWeight::Display, 135, cur.def.name);
-    while (title_room() < wanted && widths[0] + widths[1] > 0) {
-        const int longer = widths[1] > widths[0] ? 1 : 0;
-        widths[longer] = 0;
-        sides[longer].clear();
-    }
-    const float room = title_room();
-    const float px = fonts_.fit_display(135, 54, cur.def.name, room);
-    const float title_w = std::min(room, fonts_.measure_width(FontWeight::Display, px, cur.def.name));
-    const float left = geom.cx - (title_w + gap + count_w) * 0.5f;
-    fonts_.draw_text(renderer_, FontWeight::Display, px, cur.def.name, left, y, title_ink, TextAlign::Left, room);
-    fonts_.draw_text(renderer_, FontWeight::Display, 54, count_str, left + title_w + gap, same_baseline(px), count_ink);
-    if (n < 2) return;
-    draw_icon(renderer_, kArrowLeft, margin, kNeighborY, kIcon, sc.accent);
-    draw_icon(renderer_, kArrow, vw - margin - kIcon, kNeighborY, kIcon, sc.accent);
-    fonts_.draw_text(renderer_, FontWeight::Display, 54, sides[0], margin + kIcon + kIconGap, kNeighborY, title_ink);
-    fonts_.draw_text(renderer_, FontWeight::Display, 54, sides[1], vw - margin - kIcon - kIconGap, kNeighborY,
-                     title_ink, TextAlign::Right);
-}
-
-void RomakaseUi::render_gamelist_view() {
-    if (filtered_games_.empty()) return;
-    const auto& sys = systems_[selected_sys_];
-    const int n = static_cast<int>(filtered_games_.size());
-    const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
-
-    // Capture. Load the selected one first, then both neighbors in the list.
-    Texture shot = textures_.get_async(g.cover_path, false, false, true);
-    for (int d : {1, -1}) {
-        textures_.get_async(sys.games[filtered_games_[wrap_index(selected_filtered_pos_ + d, n)]].cover_path, false);
-    }
-    if (shot.id) shown_capture_ = g.cover_path;
-    else if (g.cover_path.empty()) shown_capture_.clear();
-    else if (textures_.has_pending()) shot = textures_.get_async(shown_capture_, false); // Hold the last one for now.
-
-    draw_list_art(shot, sys.def.scene);
-    render_game_panels();
-}
-
-void RomakaseUi::draw_list_art(const Texture& shot, const std::string& scene) {
-    const float vw = renderer_.vw();
-    const GamesGeom geom = compute_games_geom(vw);
-    render_game_art(shot, scene, geom.shot_x, vw - geom.shot_x, geom.shot_h, list_box_x(geom, vw));
-}
-
-// A bar on the edge between the picture and the description.
-void RomakaseUi::draw_list_progress(float part) {
-    const GamesGeom geom = compute_games_geom(renderer_.vw());
-    const float x = geom.edge_right, w = renderer_.vw() - x;
-    renderer_.draw_rect(x, geom.shot_h - 16, w, 16, scheme().selection);
-    renderer_.draw_rect(x, geom.shot_h - 16, w * std::clamp(part, 0.0f, 1.0f), 16, scheme().accent);
-}
-
-void RomakaseUi::render_game_art(const Texture& shot, const std::string& scene, float x, float w, float h,
-                                 float box_x, float light) {
-    const float aspect = shot.id && shot.height > 0 ? static_cast<float>(shot.width) / shot.height : 0.0f;
-    const Color tint{light, light, light, 1};
-    if (aspect >= 1.2f) {
-        draw_cover(renderer_, shot, x, 0, w, h, 0.5f, tint);
-        return;
-    }
-    // No capture, or tall box art. The console scene fills the frame.
-    const float dim = shot.id ? 0.35f * light : light;
-    draw_cover(renderer_, textures_.get_async(scene_path(scene), true, true), x, 0, w, h, 0.58f, Color{dim, dim, dim, 1});
-    if (shot.id) {
-        const float box_h = h - 64, box_w = box_h * aspect;
-        renderer_.draw_texture(shot.id, box_x - box_w * 0.5f, 32, box_w, box_h, tint);
-    }
-}
-
-void RomakaseUi::render_game_panels(float open) {
-    const auto& sys = systems_[selected_sys_];
-    const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
-    const std::string played = g.last_played > 0
-        ? "played " + format_relative_time(g.last_played, static_cast<std::int64_t>(std::time(nullptr)))
-        : "not played yet";
-    std::string facts;
-    if (sys.def.id == "recent") {
-        const auto& defs = all_systems();
-        const auto it = std::find_if(defs.begin(), defs.end(), [&](const SystemDef& d) { return d.id == g.system_id; });
-        facts = (it != defs.end() ? it->name : g.system_id) + ", " + played;
-    } else {
-        facts = g.genre;
-        if (!g.players.empty()) {
-            if (!facts.empty()) facts += ", ";
-            facts += g.players + (g.players == "1" ? " player" : " players");
-        }
-    }
-    if (facts.empty()) {
-        facts = played;
-        facts[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(facts[0])));
-    }
-
-    draw_list_panels({
-        .title = g.title,
-        .facts = facts,
-        .note = {},
-        .desc = g.desc.empty() ? "No description. The file is " + g.filename + "." : g.desc,
-        .header = favorites_only_ ? "Favorites" : sys.def.name,
-        .selected = selected_filtered_pos_,
-        .count = static_cast<int>(filtered_games_.size()),
-        .row = [&](int i) {
-            const auto& game = sys.games[filtered_games_[i]];
-            return ListRow{game.title, game.favorite ? RowMark::Star : RowMark::None};
-        },
-    }, open);
-}
-
-void RomakaseUi::draw_list_panels(const ListPanels& list, float open) {
-    const Scheme& sc = scheme();
-    const float vw = renderer_.vw();
-    const GamesGeom geom = compute_games_geom(vw);
-    const float dx = -open * geom.edge_right;
-    const float dy = open * (GlRenderer::VH - geom.shot_h);
-    const int n = list.count;
-
-    // Description box, list panel and the dither edge that joins them.
-    renderer_.draw_rect(geom.shot_x, geom.shot_h + dy, vw - geom.shot_x, geom.box_bottom - geom.shot_h, sc.selection);
-    renderer_.draw_rect(dx, 0, geom.panel_w, GlRenderer::VH, sc.bg);
-    renderer_.draw_dither_edge(geom.panel_w + dx, 0, geom.cell, geom.box_bottom, sc.bg);
-
-    const float text_x = geom.panel_w + GlRenderer::kDitherCols * geom.cell * 0.9f + 12;
-    const float text_w = vw - screen_margin(vw) - text_x;
-    const Color ink = sc.bright_fg.with_alpha(meta_alpha_);
-    const bool wide = vw >= kWideMin;
-    const float body = fonts_.actual_size(FontWeight::Display, 44);
-    const float facts_w = fonts_.measure_width(FontWeight::Display, 44, list.facts);
-    const float title_room = wide ? text_w - facts_w - 32 : text_w;
-    const float title_px = fonts_.fit_display(wide ? 108 : 122, 54, list.title, title_room);
-    float y = geom.shot_h + dy + 36 + title_px * 7.5f / 27.0f;
-    if (open > 0.0f) {
-        // The title goes to its place on the loading screen. The other text leaves with the box.
-        const float margin = screen_margin(vw);
-        const auto move = [open](float from, float to) { return from + (to - from) * open; };
-        fonts_.draw_text(renderer_, FontWeight::Display, move(title_px, loading_title_px(list.title)), list.title,
-                         move(text_x, margin), move(y - dy, kTitleY), ink, TextAlign::Left,
-                         move(title_room, vw - 2 * margin));
-    } else {
-        fonts_.draw_text(renderer_, FontWeight::Display, title_px, list.title, text_x, y, ink, TextAlign::Left, title_room);
-    }
-    if (wide) {
-        fonts_.draw_text(renderer_, FontWeight::Display, 44, list.facts, vw - screen_margin(vw),
-                         y + (title_px - body) * 7.5f / 27.0f, ink, TextAlign::Right);
-        y += title_px * 7.5f / 27.0f + 24 + body * 0.5f;
-    } else {
-        y += title_px * 7.5f / 27.0f + body * 0.75f;
-        fonts_.draw_text(renderer_, FontWeight::Display, 44, list.facts, text_x, y,
-                         sc.fg.with_alpha(meta_alpha_), TextAlign::Left, text_w);
-        y += body * 1.1f;
-    }
-    const float line_h = body * 1.1f;
-    if (!list.note.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Display, 44, list.note, text_x, y, sc.fg.with_alpha(meta_alpha_),
-                         TextAlign::Left, text_w);
-        y += line_h;
-    }
-    const int max_lines = std::max(1, static_cast<int>((geom.box_bottom + dy - 24 - y) / line_h + 0.5f));
-    for (const auto& line : fonts_.wrap(FontWeight::Display, 44, list.desc, text_w, max_lines)) {
-        fonts_.draw_text(renderer_, FontWeight::Display, 44, line, text_x, y, ink);
-        y += line_h;
-    }
-
-    // List header
-    const float left = screen_margin(vw) + dx;
-    const float right = geom.column_right + dx;
-    fonts_.draw_text(renderer_, FontWeight::Display, 44, list.header, left, geom.header_y, sc.fg, TextAlign::Left,
-                     right - left);
-
-    if (n <= 0) return;
-
-    // List. The cursor eases to its row, and a long list scrolls to keep it in the middle.
-    const float region = geom.list_bottom - geom.list_top;
-    const float pitch = std::max(84.0f, fonts_.actual_size(FontWeight::Display, 54) * 1.3f);
-    const int visible = std::min(n, static_cast<int>(region / pitch));
-    const float cursor = std::clamp(list.selected - game_anim_, 0.0f, static_cast<float>(n - 1));
-    const float first = std::clamp(cursor - (visible - 1) * 0.5f, 0.0f, static_cast<float>(n - visible));
-    const float top = geom.list_top + (region - visible * pitch) * 0.5f + pitch * 0.5f;
-    const float name_x = left + 62;
-    for (int i = static_cast<int>(first); i <= static_cast<int>(std::ceil(first)) + visible - 1 && i < n; ++i) {
-        const float row = i - first;
-        const float alpha = std::clamp(std::min(row + 1.0f, visible - row), 0.0f, 1.0f);
-        if (alpha <= 0.05f) continue;
-        const ListRow item = list.row(i);
-        const bool on = i == list.selected;
-        const float size = on ? 66 : 54;
-        const float row_y = top + row * pitch;
-        const float room = right - name_x - (item.mark != RowMark::None ? 52 : 0);
-        const auto name = fonts_.ellipsize(FontWeight::Display, size, item.title, room);
-        fonts_.draw_text(renderer_, FontWeight::Display, size, name, name_x, row_y,
-                         (on ? sc.bright_fg : sc.fg).with_alpha(alpha));
-        if (item.mark == RowMark::None) continue;
-        const float mark_x = name_x + fonts_.measure_width(FontWeight::Display, size, name) + 16;
-        const Color mark_ink = sc.accent.with_alpha(alpha);
-        if (item.mark == RowMark::Star) draw_icon(renderer_, kStar, mark_x, row_y, 32, mark_ink);
-        else if (item.mark == RowMark::Check) draw_icon(renderer_, kCheck, mark_x, row_y, 32, mark_ink);
-        else draw_icon(renderer_, kDown, mark_x, row_y, 32, mark_ink);
-    }
-    draw_icon(renderer_, kArrow, left, top + (cursor - first) * pitch, 40, sc.accent);
-}
-
-void RomakaseUi::begin_loading(const LaunchRequest& req) {
-    loading_ = {};
-    loading_.from_search = req.from_search;
-    meta_alpha_ = 1.0f;
-    // After a search, these pictures are not in memory yet. The game starts at the same time.
-    const auto& sys = systems_[selected_sys_];
-    const Texture shot = textures_.get_sync(sys.games[filtered_games_[selected_filtered_pos_]].cover_path, false);
-    if (!shot.id || shot.width < shot.height * 1.2f) textures_.get_sync(scene_path(sys.def.scene), true, true);
-
-    // Show the default buttons only. Leave out an action when romakase.conf changes its button.
-    const auto is_default = [&](const char* action) {
-        for (const char* name : {"enable", action}) {
-            const std::string key = std::string("hotkeys.") + name;
-            if (!conf_.get("global", "", key).empty() || !conf_.get(req.system_id, "", key).empty() ||
-                !conf_.get(req.system_id, req.rom_filename, key).empty()) return false;
-        }
-        return true;
-    };
-    const bool love = lowercase_ascii(fs::path(req.rom_filename).extension().string()) == ".love";
-    const char* handheld = std::getenv("ROMAKASE_HANDHELD");
-    loading_.menu_button = !love && handheld && std::string_view(handheld) == "1";
-    loading_.game_menu = !love && (loading_.menu_button || is_default("menu"));
-    loading_.quit_hint = love || is_default("exit");
-}
-
-float RomakaseUi::loading_title_px(const std::string& title) {
-    const float vw = renderer_.vw();
-    return fonts_.fit_display(vw < kWideMin ? 182 : 135, 54, title, vw - 2 * screen_margin(vw));
-}
-
-void RomakaseUi::render_loading(float seconds) {
-    const Scheme& sc = scheme();
-    const float vw = renderer_.vw();
-    const float margin = screen_margin(vw), room = vw - 2 * margin;
-    const GamesGeom geom = compute_games_geom(vw);
-    const auto& sys = systems_[selected_sys_];
-    const auto& g = sys.games[filtered_games_[selected_filtered_pos_]];
-
-    const float rest = 1.0f - std::min(1.0f, seconds / kLoadingOpen);
-    const float eased = 1.0f - rest * rest * rest * rest;
-    // The list was not on the screen before a start from the search. The picture then only gets brighter.
-    const float open = loading_.from_search ? 1.0f : eased;
-    const float light = loading_.from_search ? eased : 1.0f;
-
-    // The picture grows from its place in the list to the full width.
-    const float art_x = geom.shot_x * (1.0f - open);
-    const float art_h = geom.shot_h + (kLoadingArtH - geom.shot_h) * open;
-    const float box_x = list_box_x(geom, vw) * (1.0f - open) + vw * 0.5f * open;
-    render_game_art(textures_.get_async(g.cover_path, false, false, true), sys.def.scene,
-                    art_x, vw - art_x, art_h, box_x, light);
-
-    // The tiles of the boot splash run along the lower edge of the picture, from side to side.
-    constexpr float kTrail = 12, kTilesPerSecond = 44;
-    const float unit = renderer_.tile_unit(6);
-    const int tiles = static_cast<int>(std::ceil(vw / (6 * unit))) + 1;
-    renderer_.draw_tiles(-2 * unit, art_h + 5 * unit, tiles, unit,
-                         std::fmod(seconds * kTilesPerSecond, tiles + kTrail), kTrail, sc);
-
-    const char* status = "Loading";
-    const float status_w = fonts_.measure_width(FontWeight::Display, 40, status);
-    fonts_.draw_text(renderer_, FontWeight::Display, 40, status, vw - margin, kHintY, sc.fg, TextAlign::Right);
-    const float hints_end = vw - margin - status_w - 40;
-    float x = margin;
-    if (loading_.game_menu) {
-        x = draw_hints({{loading_.menu_button ? "M" : "SELECT + A", "Game Menu"}}, x, kHintY, 40, hints_end - x);
-    }
-    if (loading_.quit_hint) draw_hints({{"SELECT + START", "Quit"}}, x, kHintY, 40, hints_end - x);
-
-    if (open < 1.0f) {
-        // The list leaves to the left with its dither edge, and the description box leaves downward.
-        render_game_panels(open);
-        if (vw >= kWideMin) render_list_hints(-open * geom.edge_right);
-    } else {
-        fonts_.draw_text(renderer_, FontWeight::Display, loading_title_px(g.title), g.title, margin, kTitleY,
-                         sc.bright_fg, TextAlign::Left, room);
-    }
-}
-
-void RomakaseUi::draw_menu_focus(float x, float y, float w, float h) {
-    const auto& sc = scheme();
-    renderer_.draw_rect(x + 2, y, w - 2, h, sc.selection);
-    renderer_.draw_parallelogram(0, 0, 0, x + 19, y + h / 2, 8, 24, 0, 0, 1, 1, 1, 0, sc.accent, sc.accent);
-}
-
-void RomakaseUi::render_wifi_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Wi-Fi",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    std::lock_guard<std::mutex> lock(async_mutex_);
-    if (!async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Medium, 24, async_status_,
-                         panel_x + 36, 130, sc.bright_fg, TextAlign::Left, panel_w - 72);
-    }
-
-    if (wifi_nets_.empty() && async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "No networks found. Press X to scan again.",
-                         panel_x + 36, 130, sc.fg, TextAlign::Left);
-        return;
-    }
-
-    float row_y = async_status_.empty() ? 104.0f : 164.0f;
-    float row_h = 54.0f;
-    int max_visible = 14;
-    int start = std::max(0, wifi_cursor_ - max_visible + 1);
-    int end = std::min(static_cast<int>(wifi_nets_.size()), start + max_visible);
-
-    for (int i = start; i < end; ++i) {
-        const auto& net = wifi_nets_[static_cast<size_t>(i)];
-        bool focused = (i == wifi_cursor_);
-        if (focused) draw_menu_focus(panel_x, row_y, panel_w, row_h);
-        float cy = row_y + row_h * 0.5f;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
-                         net.ssid, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
-                         TextAlign::Left, panel_w - 318 - 60 * fonts_.readability_boost());
-
-        std::string right;
-        if (net.active) right = "connected  ";
-        else if (net.secured) right = "secured  ";
-        right += std::to_string(net.signal) + "%";
-        fonts_.draw_text(renderer_, FontWeight::Medium, 23, right,
-                         panel_x + panel_w - 36.0f, cy, net.active ? sc.bright_fg : sc.fg,
-                         TextAlign::Right);
-        row_y += row_h;
-    }
-}
-
-void RomakaseUi::render_bt_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Bluetooth",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    std::lock_guard<std::mutex> lock(async_mutex_);
-    if (!async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Medium, 24, async_status_,
-                         panel_x + 36, 130, sc.bright_fg, TextAlign::Left, panel_w - 72);
-    }
-
-    if (bt_devs_.empty() && async_status_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "No devices found. Press X to scan again.",
-                         panel_x + 36, 130, sc.fg, TextAlign::Left);
-        return;
-    }
-
-    float row_y = async_status_.empty() ? 104.0f : 164.0f;
-    float row_h = 54.0f;
-    int max_visible = 14;
-    int start = std::max(0, bt_cursor_ - max_visible + 1);
-    int end = std::min(static_cast<int>(bt_devs_.size()), start + max_visible);
-
-    for (int i = start; i < end; ++i) {
-        const auto& d = bt_devs_[static_cast<size_t>(i)];
-        bool focused = (i == bt_cursor_);
-        if (focused) draw_menu_focus(panel_x, row_y, panel_w, row_h);
-        float cy = row_y + row_h * 0.5f;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25,
-                         d.name, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
-                         TextAlign::Left, panel_w - 244 - 40 * fonts_.readability_boost());
-
-        std::string st = d.connected ? "connected" : (d.paired ? "paired" : "pair");
-        fonts_.draw_text(renderer_, FontWeight::Medium, 23, st,
-                         panel_x + panel_w - 36.0f, cy, d.connected ? sc.bright_fg : sc.fg,
-                         TextAlign::Right);
-        row_y += row_h;
-    }
-}
-
-void RomakaseUi::render_access_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Remote access",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    std::string status;
-    {
-        std::lock_guard<std::mutex> lock(async_mutex_);
-        status = async_status_;
-    }
-    const bool ssh = system_enabled("ssh.enabled");
-    const char* home = std::getenv("HOME");
-    std::error_code ec;
-    const auto keys = fs::file_size(fs::path(home ? home : "/") / ".ssh/authorized_keys", ec);
-    const bool ssh_login = has_password_ || (!ec && keys > 0);
-    const struct { const char* label; std::string value; } rows[] = {
-        {"Password", has_password_ ? "set >" : "not set >"},
-        {"SSH", !ssh ? "off" : ssh_login ? "on" : "needs a password"},
-        {"Web Drop", system_enabled("webdrop.enabled") ? "on" : "off"},
-    };
-
-    float y = 104.0f;
-    const float row_h = 54.0f;
-    for (int i = 0; i < 3; ++i) {
-        const bool focused = i == access_cursor_;
-        if (focused) draw_menu_focus(panel_x, y, panel_w, row_h);
-        const float cy = y + row_h * 0.5f;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25, rows[i].label,
-                         panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Left);
-        fonts_.draw_text(renderer_, FontWeight::Medium, 24, rows[i].value,
-                         panel_x + panel_w - 36.0f, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Right);
-        y += row_h;
-    }
-    y += 20.0f;
-    renderer_.draw_rect(panel_x + 36, y, panel_w - 72, 2, sc.muted);
-
-    const auto line = [&](const std::string& text, FontWeight weight, const Color& color, float step) {
-        y += step;
-        fonts_.draw_text(renderer_, weight, 24, text, panel_x + 36.0f, y, color, TextAlign::Left, panel_w - 72.0f);
-    };
-    if (!status.empty()) {
-        line(status, FontWeight::Medium, sc.bright_fg, 44);
-        return;
-    }
-    const std::string host = lan_ip_.empty() ? mdns_host_ : lan_ip_;
-    if (!webdrop_code_.empty()) {
-        line("Web Drop: copy games with a browser", FontWeight::Regular, sc.fg, 44);
-        line(webdrop_url(), FontWeight::Bold, sc.bright_fg, 40);
-        line("Login code " + webdrop_code_ + (has_password_ ? ", or the password" : ""), FontWeight::Medium, sc.bright_fg, 40);
-        y += 20.0f;
-    }
-    if (ssh && ssh_login) {
-        line("SSH: use a terminal", FontWeight::Regular, sc.fg, 44);
-        line("ssh romakase@" + host, FontWeight::Bold, sc.bright_fg, 40);
-        y += 20.0f;
-    }
-    if (!has_password_) line("One password opens SSH, sudo and Web Drop.", FontWeight::Regular, sc.fg, 44);
-}
-
-void RomakaseUi::render_developer_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    const float x = panel_x + 36.0f, right = panel_x + panel_w - 36.0f, row_h = 54.0f;
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Developer mode", x, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    float y = 104.0f;
-    draw_menu_focus(panel_x, y, panel_w, row_h);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 25, "No sleep", x, y + row_h * 0.5f, sc.bright_fg, TextAlign::Left);
-    fonts_.draw_text(renderer_, FontWeight::Medium, 24, no_sleep() ? "on" : "off", right, y + row_h * 0.5f, sc.bright_fg,
-                     TextAlign::Right);
-    y += row_h + 20.0f;
-    renderer_.draw_rect(x, y, right - x, 2, sc.muted);
-    y += 4.0f;
-    for (const char* text : {"Wi-Fi does not save power, so SSH answers faster. The picture does not become dark, and a closed lid does not stop the device.",
-                             "The battery is empty sooner."}) {
-        y += 12.0f;
-        for (const auto& line : fonts_.wrap(FontWeight::Regular, 24, text, right - x, 6)) {
-            y += 34.0f + 8.0f * fonts_.readability_boost();
-            fonts_.draw_text(renderer_, FontWeight::Regular, 24, line, x, y, sc.fg, TextAlign::Left, right - x);
-        }
-    }
-}
-
-void RomakaseUi::render_kids_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Kids mode",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    const int count = count_kids_games();
-    const struct { const char* label; std::string value; } rows[] = {
-        {"Kids mode", kids_mode_ ? "on" : "off"},
-        {"Games for kids", std::to_string(count) + (count == 1 ? " game >" : " games >")},
-        {"Time each day", kids_minutes_ == 0 ? "< no limit >" : "< " + std::to_string(kids_minutes_) + " min >"},
-        {"PIN", conf_.get("kids", "", "pin").empty() ? "not set >" : "set >"},
-    };
-    float y = 104.0f;
-    const float row_h = 54.0f, left = panel_x + 36.0f, width = panel_w - 72.0f;
-    for (int i = 0; i < 4; ++i) {
-        const bool focused = i == kids_cursor_;
-        if (focused) draw_menu_focus(panel_x, y, panel_w, row_h);
-        const float cy = y + row_h * 0.5f;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25, rows[i].label,
-                         left, cy, focused ? sc.bright_fg : sc.fg);
-        fonts_.draw_text(renderer_, FontWeight::Medium, 24, rows[i].value,
-                         left + width, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Right);
-        y += row_h;
-    }
-    y += 20.0f;
-    renderer_.draw_rect(left, y, width, 2, sc.muted);
-    y += 4.0f;
-    std::vector<std::string> texts = {"The launcher shows only the games that you pick.",
-                                      "Wi-Fi, uploads, remote access and updates are not in the settings.",
-                                      "The PIN opens this page again."};
-    if (kids_minutes_ > 0) {
-        const bool today = local_day() <= state_.kids_day;
-        const auto played = today ? state_.kids_seconds / 60 : 0, limit = kids_minutes_ + (today ? state_.kids_extra / 60 : 0);
-        texts.push_back("Played today: " + std::to_string(played) + " of " + std::to_string(limit) +
-                        " minutes. When the time is over, the game saves and closes. The PIN then adds " +
-                        count_minutes(kMoreMinutes) + ".");
-    }
-    for (const auto& text : texts) {
-        for (const auto& line : fonts_.wrap(FontWeight::Regular, 24, text, width, 5)) {
-            y += 40.0f;
-            fonts_.draw_text(renderer_, FontWeight::Regular, 24, line, left, y, sc.fg);
-        }
-        y += 14.0f;
-    }
-}
-
-void RomakaseUi::render_kids_games_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    const float left = panel_x + 36.0f, right = panel_x + panel_w - 36.0f;
-    size_t total = 0;
-    for (const auto& lib : kids_library_) total += lib.games.size();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Games for kids", left, 44.0f, sc.bright_fg);
-    fonts_.draw_text(renderer_, FontWeight::Medium, 24, std::to_string(count_kids_games()) + " of " + std::to_string(total),
-                     right, 44.0f, sc.fg, TextAlign::Right);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-    if (kids_picks_.empty()) {
-        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "No games yet", left, 130, sc.fg);
-        return;
-    }
-
-    constexpr float kTop = 104.0f, kRowH = 50.0f, kBox = 24.0f;
-    const int n = static_cast<int>(kids_picks_.size());
-    const int visible = std::min(n, static_cast<int>((kFooterY - kTop - 8.0f) / kRowH));
-    const int first = std::clamp(kids_pick_ - visible / 2, 0, n - visible);
-    for (int i = first; i < first + visible; ++i) {
-        const KidsPick pick = kids_picks_[static_cast<size_t>(i)];
-        const auto& lib = kids_library_[static_cast<size_t>(pick.sys)];
-        const bool focused = i == kids_pick_;
-        const float y = kTop + (i - first) * kRowH, cy = y + kRowH * 0.5f;
-        if (focused) draw_menu_focus(panel_x, y, panel_w, kRowH);
-        if (pick.game < 0) {
-            const auto picked = std::count_if(lib.games.begin(), lib.games.end(), [](const GameEntry& g) { return g.kids; });
-            const std::string info = std::to_string(picked) + " of " + std::to_string(lib.games.size());
-            const float info_w = fonts_.measure_width(FontWeight::Medium, 23, info);
-            fonts_.draw_text(renderer_, FontWeight::Bold, 25, lib.def.name, left, cy, sc.bright_fg, TextAlign::Left,
-                             right - left - info_w - 24.0f);
-            fonts_.draw_text(renderer_, FontWeight::Medium, 23, info, right, cy, focused ? sc.bright_fg : sc.fg,
-                             TextAlign::Right);
-            continue;
-        }
-        const auto& g = lib.games[static_cast<size_t>(pick.game)];
-        const Color ink = g.kids || focused ? sc.bright_fg : sc.fg;
-        renderer_.draw_rect_outline(left + 8.0f, cy - kBox * 0.5f, kBox, kBox, 3.0f, ink);
-        if (g.kids) renderer_.draw_rect(left + 14.0f, cy - kBox * 0.5f + 6.0f, kBox - 12.0f, kBox - 12.0f, sc.accent);
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 25, g.title, left + 52.0f, cy, ink,
-                         TextAlign::Left, right - left - 52.0f);
-    }
 }
 
 void RomakaseUi::render_pin_overlay() {
@@ -3131,9 +2192,10 @@ void RomakaseUi::render_welcome() {
         const bool pad = controller_count_ > 0;
         const float row = body * 1.5f + 28.0f;
         y += 16.0f;
-        draw_hints({{pad ? "A" : "ENTER", "Open and play"}, {pad ? "B" : "BACKSPACE", "Go back"}}, margin, y, 44, room);
-        draw_hints({{pad ? "START" : "ESC", "Settings"}, {pad ? "SELECT + START" : "RIGHT SHIFT + ENTER", "Leave a game"}},
-                   margin, y + row, 44, room);
+        draw_hint_row(renderer_, fonts_, sc, {{pad ? "A" : "ENTER", "Open and play"}, {pad ? "B" : "BACKSPACE", "Go back"}}, margin, y, 44, room);
+        draw_hint_row(renderer_, fonts_, sc,
+                      {{pad ? "START" : "ESC", "Menu"}, {pad ? "SELECT + START" : "RIGHT SHIFT + ENTER", "Leave a game"}},
+                      margin, y + row, 44, room);
     } else if (welcome_step_ == WelcomeStep::Colours) {
         const auto& schemes = all_schemes();
         const float pitch = room / schemes.size(), cy = y + 60.0f;
@@ -3157,7 +2219,7 @@ void RomakaseUi::render_welcome() {
         } else {
             write("Connect to Wi-Fi, then copy games from a phone or a computer.", 3);
         }
-        write("To do this later, open Settings.", 2);
+        write("To do this later, open the menu.", 2);
     } else {
         const float row = std::max(84.0f, fonts_.actual_size(FontWeight::Display, 66) * 1.2f);
         const char* names[] = {"Everyone", "Kids"};
@@ -3169,86 +2231,6 @@ void RomakaseUi::render_welcome() {
         y += 2 * row;
         write(welcome_kids_ ? "Only the games that you pick. A PIN protects the settings." : "All games and all settings.", 2);
     }
-}
-
-void RomakaseUi::render_update_page(float panel_x, float panel_w) {
-    using State = SystemUpdate::State;
-    const Scheme& sc = scheme();
-    const SystemUpdate& up = system_update_;
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "System update",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    std::string label = "Check for updates", value, text;
-    switch (up.state) {
-        case State::Unknown: break;
-        case State::Checking:
-            value = "please wait";
-            break;
-        case State::Current:
-            value = "up to date";
-            text = "This is the newest version.";
-            break;
-        case State::Available:
-            label = "Install " + up.version;
-            value = std::to_string((up.size + 999999) / 1000000) + " MB";
-            text = "A new version is ready. Your games, saves and settings stay.";
-            break;
-        case State::Installing:
-            label = "Install " + up.version;
-            value = up.step == "copy" ? "copy" : up.step == "check" ? "check" : "download";
-            text = "You can play while the update installs. Do not turn off the device.";
-            break;
-        case State::Restart:
-            label = "Restart now";
-            text = "Restart to use " + up.version + ".";
-            break;
-        case State::Failed:
-            label = "Try again";
-            text = up.error;
-            break;
-    }
-
-    float y = 104.0f;
-    const float row_h = 54.0f, left = panel_x + 36.0f, right = panel_x + panel_w - 36.0f;
-    const auto row = [&](int index, const std::string& name, const std::string& info) {
-        const bool focused = index == update_cursor_;
-        const auto weight = focused ? FontWeight::Bold : FontWeight::Regular;
-        if (focused) draw_menu_focus(panel_x, y, panel_w, row_h);
-        const float cy = y + row_h * 0.5f, info_w = fonts_.measure_width(FontWeight::Medium, 24, info);
-        fonts_.draw_text(renderer_, weight, 25, name, left, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Left,
-                         right - left - info_w - 24.0f);
-        fonts_.draw_text(renderer_, FontWeight::Medium, 24, info, right, cy, focused ? sc.bright_fg : sc.fg, TextAlign::Right);
-        y += row_h;
-    };
-    row(0, label, value);
-    if (!previous_version_.empty()) {
-        row(1, "Go back to " + previous_version_, confirm_armed_ && update_cursor_ == 1 ? "press A to confirm" : "");
-    }
-    y += 20.0f;
-    renderer_.draw_rect(left, y, right - left, 2, sc.muted);
-
-    const auto line = [&](const std::string& s, FontWeight weight, const Color& color) {
-        y += 40.0f;
-        fonts_.draw_text(renderer_, weight, 24, s, left, y, color, TextAlign::Left, right - left);
-    };
-    y += 4.0f;
-    line("Current version: " + running_version_, FontWeight::Regular, sc.fg);
-    if (up.state == State::Available) line("New version: " + up.version + ", " + up.date, FontWeight::Regular, sc.fg);
-    y += 20.0f;
-
-    if (up.state == State::Installing) {
-        // Three steps of the same length make one bar.
-        const int step = up.step == "copy" ? 1 : up.step == "check" ? 2 : 0;
-        const float done = (step + up.percent * 0.01f) / 3.0f;
-        y += 32.0f;
-        renderer_.draw_rect(left, y, right - left, 14.0f, sc.selection);
-        renderer_.draw_rect(left, y, (right - left) * done, 14.0f, sc.accent);
-        y += 14.0f;
-        line("Step " + std::to_string(step + 1) + " of 3: " + std::to_string(up.percent) + "%", FontWeight::Medium, sc.bright_fg);
-        y += 12.0f;
-    }
-    for (const auto& part : fonts_.wrap(FontWeight::Medium, 24, text, right - left, 6)) line(part, FontWeight::Medium, sc.bright_fg);
 }
 
 void RomakaseUi::open_search(bool all_systems) {
@@ -3683,91 +2665,6 @@ void RomakaseUi::render_osk_overlay() {
                          kx + act_w * 0.5f, ay + key_h * 0.5f,
                          foc ? sc.bg : sc.bright_fg, TextAlign::Center);
     }
-}
-
-void RomakaseUi::render_menu_overlay() {
-    const Scheme& sc = scheme();
-    const float vw = renderer_.vw();
-    float t = menu_anim_;
-
-    renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.76f * t));
-
-    float panel_w = std::min(768.0f + 160 * fonts_.readability_boost(), vw * 0.84f);
-    float panel_x = vw - panel_w * t;
-    renderer_.draw_rect(panel_x, 0, panel_w, kFooterY, sc.bg);
-    renderer_.draw_rect(panel_x, 0, 2, kFooterY, sc.muted);
-
-    const auto behind_osk = [&](OskPurpose purpose) { return menu_page_ == MenuPage::Osk && osk_purpose_ == purpose; };
-    if (menu_page_ == MenuPage::Wifi || behind_osk(OskPurpose::Wifi)) {
-        render_wifi_page(panel_x, panel_w);
-    } else if (menu_page_ == MenuPage::Profiles || behind_osk(OskPurpose::ProfileName)) {
-        render_profiles_page(panel_x, panel_w);
-    } else if (menu_page_ == MenuPage::Access || menu_page_ == MenuPage::Osk) {
-        render_access_page(panel_x, panel_w);
-    } else if (menu_page_ == MenuPage::Kids || (menu_page_ == MenuPage::Pin && pin_purpose_ == PinPurpose::Create)) {
-        render_kids_page(panel_x, panel_w);
-    } else if (menu_page_ == MenuPage::KidsGames) {
-        render_kids_games_page(panel_x, panel_w);
-    } else if (menu_page_ == MenuPage::Developer) {
-        render_developer_page(panel_x, panel_w);
-    } else if (menu_page_ == MenuPage::Update) {
-        render_update_page(panel_x, panel_w);
-    } else if (menu_page_ == MenuPage::Bluetooth) {
-        render_bt_page(panel_x, panel_w);
-    } else {
-        fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Settings",
-                         panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-        renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-        float row_y = 104;
-        const float row_h = std::min(52.0f, (kFooterY - row_y - 62) / menu_rows_.size());
-
-        for (int i = 0; i < static_cast<int>(menu_rows_.size()); ++i) {
-            MenuRowKind kind = menu_rows_[static_cast<size_t>(i)];
-            bool focused = (i == menu_cursor_);
-
-            if (kind == MenuRowKind::Scope || (i == 2 && kind <= MenuRowKind::ShowFps) ||
-                kind == MenuRowKind::Reboot || kind == MenuRowKind::Volume ||
-                (kind == MenuRowKind::Wifi && i > 0 && menu_rows_[static_cast<size_t>(i - 1)] != MenuRowKind::Volume)) {
-                renderer_.draw_rect(panel_x + 36, row_y + 7, panel_w - 72, 2, sc.muted);
-                row_y += 16;
-            }
-
-            if (focused) draw_menu_focus(panel_x, row_y, panel_w, row_h);
-
-            float cy = row_y + row_h * 0.5f;
-            Color lbl_col = focused ? sc.bright_fg : sc.fg;
-            Color val_col = focused ? sc.bright_fg : mix(sc.fg, sc.bg, 0.13f);
-
-            const auto weight = focused ? FontWeight::Bold : FontWeight::Regular;
-            const auto label = menu_row_label(kind);
-            fonts_.draw_text(renderer_, weight, 25, label, panel_x + 36.0f, cy, lbl_col, TextAlign::Left);
-
-            std::string val = menu_row_value(kind);
-            if (!val.empty()) {
-                bool cyclable = kind < MenuRowKind::Wifi;
-                std::string shown = (focused && cyclable) ? ("< " + val + " >") : val;
-                float right_x = panel_x + panel_w - 36.0f;
-                if (kind == MenuRowKind::Scheme) {
-                    float sw_x = right_x - 54.0f;
-                    renderer_.draw_rect(sw_x, cy - 8.0f, 16.0f, 16.0f, sc.bg);
-                    renderer_.draw_rect_outline(sw_x, cy - 8.0f, 16.0f, 16.0f, 1.0f, sc.muted);
-                    renderer_.draw_rect(sw_x + 19.0f, cy - 8.0f, 16.0f, 16.0f, sc.accent);
-                    renderer_.draw_rect(sw_x + 38.0f, cy - 8.0f, 16.0f, 16.0f, sc.bright_fg);
-                    right_x = sw_x - 14.0f;
-                }
-                const float label_end = panel_x + 36 + fonts_.measure_width(weight, 25, label);
-                fonts_.draw_text(renderer_, FontWeight::Medium, 24, shown,
-                                 right_x, cy, val_col, TextAlign::Right, right_x - label_end - 28);
-            }
-
-            row_y += row_h;
-        }
-    }
-
-    if (menu_page_ == MenuPage::Osk || menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr ||
-        menu_page_ == MenuPage::Pin)
-        renderer_.draw_rect(0, 0, vw, kFooterY, sc.bg.with_alpha(0.78f));
 }
 
 void RomakaseUi::render_toast(double now_sec) {

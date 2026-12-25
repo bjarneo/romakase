@@ -280,7 +280,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             }
         }
         SystemLibrary recent;
-        recent.def = {"recent", "Continue Playing", top_scene, 0.50f, "", "", false, {}};
+        recent.def = {"recent", "Continue Playing", "Continue", top_scene, 0.50f, "", "", false, {}};
         recent.games = std::move(recent_games);
         result.insert(result.begin(), std::move(recent));
     }

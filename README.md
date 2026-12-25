@@ -162,7 +162,7 @@ three ways:
 
 | Method | How |
 |---|---|
-| Web Drop | Press `START`, select `Upload games` and scan the QR code with a phone. On a computer, open `http://romakase.local`, type the login code from the screen and drag files in. |
+| Web Drop | Press `START`, open `Games`, select `Upload games` and scan the QR code with a phone. On a computer, open `http://romakase.local`, type the login code from the screen and drag files in. |
 | SSH and SCP | [Set a password](#login-and-security), then run `scp game.sfc romakase@romakase.local:/userdata/roms/snes/`. |
 | Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot RomakaseOS once first, so SHARE has grown and the folders exist. |
 
@@ -189,7 +189,7 @@ The image has no password. You set your own on the device.
 
 #### Set the password
 
-1. Press `START` and select `Remote access`.
+1. Press `START`, open `Connections` and select `Remote access`.
 2. Select `Password` and type 8 characters or more.
 
 One password opens SSH, `sudo` and Web Drop. It stays after a reboot and after
@@ -207,7 +207,7 @@ start removes the password, the PIN of [kids mode](#kids-mode) and the file.
 
 #### Log in to Web Drop
 
-1. Press `START` and select `Upload games`.
+1. Press `START`, open `Games` and select `Upload games`.
 2. Scan the QR code with a phone. The code logs you in.
 
 On a computer, open `http://romakase.local` and type the login code from the
@@ -234,7 +234,7 @@ set `system.ssh.enabled=0` or `system.webdrop.enabled=0` in
 
 ### Developer mode
 
-Press `START` and open `Developer mode`. When `No sleep` is on:
+Press `START`, open `System` and select `Developer mode`. When `No sleep` is on:
 
 - Wi-Fi does not save power, so SSH answers faster.
 - The picture does not become dark after 10 minutes.
@@ -376,16 +376,20 @@ Xbox pad they are A, B, X and Y.
 | Action | Pad | Keyboard |
 |---|---|---|
 | Change system | D-pad left / right | Left / Right |
-| Open a system, play a game | A (south) | Z or Enter |
-| Back | B (east) | X or Backspace |
 | Previous / next game | D-pad up / down | Up / Down |
-| Move 7 games at a time | D-pad left / right in the game list | Left / Right |
-| Change system in the game list | L1 / R1 | Q / W |
+| Move 6 games at a time | L1 / R1 | Q / W |
+| Play the highlighted game | A (south) | Z or Enter |
+| Show the system again | B (east) | X or Backspace |
 | Mark a favorite | Y (north) | S |
-| Show only favorites | SELECT in the game list | Right Shift |
-| Open the [profiles](#profiles) | SELECT on the main screen | Right Shift |
+| Show only favorites | SELECT while a game is selected | Right Shift |
+| Open the [profiles](#profiles) | SELECT while the system shows, or in Continue Playing | Right Shift |
 | Search | X (west) | A |
-| Settings | START | Tab or Esc |
+| Menu | START | Tab or Esc |
+
+The menu has its groups on the left and the rows of the selected group on the
+right. Press up or down to select a group, and press A or right to go to its
+rows. B goes back to the groups and then to the games. In `Colours`, left and
+right change the colour scheme.
 
 In the search and in the password fields, the keyboard types text. `Enter`
 confirms the text, and `Esc` closes the field.
@@ -446,7 +450,7 @@ to turn a hotkey off.
 
 A phone can be a gamepad. It needs a browser and the same network, and no app.
 
-1. Press `START` and select `Phone gamepad`.
+1. Press `START`, open `Connections` and select `Phone gamepad`.
 2. Scan the QR code with the phone.
 
 Up to 4 phones can play at the same time, and each phone is one player. A phone
@@ -466,12 +470,12 @@ the files and settings of Web Drop.
 
 Players share LÖVE games, colour schemes and shaders for RomakaseOS. Browse
 them [on the website](https://bjarneo.github.io/romakase/games/) or in the
-launcher. Press `START`, select `Community`, and press L1 or R1 to change
-between the three lists.
+launcher. Press `START`, open `Games`, select `Community`, and press left or
+right to change between the three lists.
 
 ### Games
 
-1. Press `START` and select `Community`.
+1. Press `START`, open `Games` and select `Community`.
 2. Select a game and press A.
 3. Read the question, then press A to install the game.
 
@@ -493,7 +497,7 @@ folder. Kids mode hides `Community`.
 - **Colour schemes:** The launcher shows itself in the colours of the selected
   scheme. Press A to install it and to use it. Each profile can have another one.
 - **Shaders:** Press A to install the selected shader. Then select it under
-  `Shader` in the settings, or in the Game Menu while a game runs.
+  `Shader` in the group `Picture` of the menu, or in the Game Menu while a game runs.
 
 An arrow marks a new version. Press X to remove a colour scheme or a shader. A
 game whose shader is gone starts with `sharp`.
@@ -519,7 +523,8 @@ Each person can have a profile with own saves, save states, play history,
 favorites and colours. [Kids mode](#kids-mode) is also different for each profile.
 All profiles share the games and the other settings.
 
-1. Press `START` and select `Profile`, or press `SELECT` on the main screen.
+1. Press `START`, open `Players` and select `Profile`. In Continue Playing, `SELECT`
+   opens the same page.
 2. Select `Add a profile` and type a name.
 
 The new profile is active at once. The launcher starts with the profile of the last
@@ -539,12 +544,12 @@ The limit is 8 profiles. A profile has no password of its own.
 In kids mode, the launcher shows and starts only the games that you pick. A PIN
 of 4 digits protects the choice.
 
-1. Press `START` and select `Kids mode`.
+1. Press `START`, open `Players` and select `Kids mode`.
 2. Select `Kids mode` again to turn it on.
 3. Pick the games with A. A press on the name of a system picks all its games.
 4. Press `START` and choose a PIN.
 
-Continue Playing and the search hide all other games too. The settings keep only
+Continue Playing and the search hide all other games too. The menu keeps only
 the colour scheme, the music, the volume, `Phone gamepad`, `Profile`, `Kids mode`,
 `Restart` and `Power off`.
 Kids mode stays on after a restart.
@@ -594,13 +599,12 @@ RomakaseOS ships its own native frontend and player inside a single C++20 binary
 the launcher, software cores, H700 handhelds, and browser demo; OpenGL 3.3+
 Core for hardware-accelerated N64 and PSX on PC).
 
-- **Game browser (`romakase-ui`):** Styled after Omarchy's theme picker and
-  made for a TV. A band of skewed pixel-art slices, one per system, runs the
-  full width of the screen around a large card for the selected system.
-  Cartridge pins at the bottom show the position in the band. A system opens
-  into a game list with a large capture and a description. The screens use
-  Jersey 15, a pixel font that snaps to whole display pixels. Settings and
-  search use JetBrains Mono.
+- **Game browser (`romakase-ui`):** One screen, made for a TV. The art of the
+  selected system or the capture of the selected game fills the left side. The
+  games of the system stand on the right of a slanted line, and slices of the
+  next systems stand at the edges. The menu and the Game Menu use the same
+  slanted line. The screens use Jersey 15, a pixel font that snaps to whole
+  display pixels. Notes and the search use JetBrains Mono.
 - **Game details:** The launcher reads `<name>`, `<desc>`, `<genre>` and
   `<players>` from `roms/<system>/gamelist.xml`. It looks for captures in
   `media/<system>/screenshots` first and for box art in
@@ -629,7 +633,7 @@ The UI and Game Menu share 12 colour schemes from Omarchy's themes:
 | Hackerman | Lumon | Ethereal |
 
 To switch colour schemes, toggle background music, or adjust game defaults,
-press **START** to open the settings overlay. Changes save straight to
+press **START** to open the menu. Changes save straight to
 `/userdata/system/romakase.conf`.
 
 Players share more of them, see
@@ -698,7 +702,7 @@ wifi.key=secret
 
 Game settings apply the next time a game starts. A `.love` game draws its own
 picture and saves its own progress, so only `show_fps` applies to it. The
-settings menu hides the other keys for the Romakase system.
+menu hides the other keys for the Romakase system.
 
 **Save settings** in the Game Menu saves only the settings that you changed.
 
@@ -721,7 +725,7 @@ These system keys apply at the next boot:
 | `system.ssh.enabled` | `1` | SSH server, starts only with a password or an SSH key |
 | `system.nosleep` | `0` | [no sleep](#developer-mode), for work over SSH |
 | `system.webdrop.enabled` | `1` | browser upload portal at `http://romakase.local` |
-| `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or press **START > wi-fi** in the UI) |
+| `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or open **START > Connections > Wi-Fi** in the launcher) |
 
 You can configure Wi-Fi and Bluetooth controllers directly from the **START**
 menu in `romakase-ui`, or over SSH with `nmtui` and `bluetoothctl`.
@@ -843,7 +847,7 @@ saved layer. The Recovery entry ignores it.
 
 To update from the launcher:
 
-1. Press **START** and open **System update**. The page looks for a newer release.
+1. Press **START**, open **System** and select **System update**. The page looks for a newer release.
 2. Select **Install**. You can play while the update installs.
 3. Select **Restart now**.
 
@@ -1224,7 +1228,7 @@ RomakaseOS builds on the work of these projects:
 - **[Jersey 15](https://github.com/scfried/soft-type-jersey)**: the pixel font
   of the launcher screens. SIL Open Font License (OFL).
 - **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the font of the
-  settings, the search and the Game Menu. SIL Open Font License (OFL).
+  search and of the notes in the menu. SIL Open Font License (OFL).
 - **[Omarchy](https://omarchy.org)**: the design language, the theme picker
   layout and the 12 colour palettes, and the omakase idea of opinionated
   defaults.

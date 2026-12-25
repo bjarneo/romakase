@@ -58,20 +58,9 @@ public:
         float brightness, float saturation, float opacity,
         float border_px, Color border_color, Color fallback_fill);
 
-    // Skewed parallelogram slat sampling a shared panoramic strip.
-    void draw_parallelogram_strip(
-        GLuint tex, int tex_w, int tex_h,
-        float cx, float cy, float inner_w, float h,
-        float band_cy, float strip_focus_y,
-        float opacity, float border_px, Color border_color, Color fallback_fill);
-
     // Cartridge logo in scheme inks. Each cell covers whole display pixels (batched into 1 draw call).
     void draw_logo(float x, float y_center, float height, const Scheme& scheme, float opacity = 1.0f,
                    bool centered = false);
-
-    // Ordered-dither edge that fades to the right. It is kDitherCols cells wide.
-    static constexpr int kDitherCols = 14;
-    void draw_dither_edge(float x, float y, float cell, float h, Color color);
 
     // The busy sign: a row of slanted tiles in whole display pixels. A light runs over them.
     // `head` is the tile under the light, and `trail` is the length of its tail in tiles.
@@ -164,7 +153,6 @@ private:
     GLuint field_fbo_ = 0;
     GLuint field_tex_ = 0;
     GLuint logo_tex_ = 0;
-    GLuint dither_tex_ = 0;
     bool field_ready_ = false;
     float field_last_time_ = -100.0f;
     Color field_last_accent_{};
