@@ -58,8 +58,9 @@ elif [[ -f "$TARGET" ]]; then
   TMP="$(mktemp)"
   trap 'rm -f "$TMP"' EXIT
   export MTOOLS_SKIP_CHECK=1
-  mcopy -i "${TARGET}@@${BOOT_OFFSET_BYTES}" "::/dtbs/$DTB" "$TMP"
+  mcopy -o -i "${TARGET}@@${BOOT_OFFSET_BYTES}" "::/dtbs/$DTB" "$TMP"
   mcopy -o -i "${TARGET}@@${BOOT_OFFSET_BYTES}" "$TMP" ::/dtb.img
+  mcopy -i "${TARGET}@@${BOOT_OFFSET_BYTES}" ::/dtb.img - | cmp - "$TMP"
   echo "select-h700-board: set dtb.img inside $TARGET -> $DTB ($BOARD)"
 else
   echo "select-h700-board: target not found: $TARGET" >&2

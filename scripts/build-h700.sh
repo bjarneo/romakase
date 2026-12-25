@@ -496,17 +496,7 @@ stage_image() {
         cp "${dtbs[@]}" "$STAGE/boot/dtbs/"
       fi
 
-      if [[ -f "$STAGE/boot/dtbs/$BOARD_DTB" ]]; then
-        cp "$STAGE/boot/dtbs/$BOARD_DTB" "$STAGE/boot/dtb.img"
-      else
-        first_dtb="$(find "$STAGE/boot/dtbs" -maxdepth 1 -name "sun50i-h700-anbernic-*.dtb" | sort | head -n1 || true)"
-        if [[ -n "$first_dtb" ]]; then
-          echo "==> h700-image: warning: $BOARD_DTB not in kernel; defaulting dtb.img to $(basename "$first_dtb")" >&2
-          cp "$first_dtb" "$STAGE/boot/dtb.img"
-        else
-          echo "==> h700-image: warning: no sun50i-h700-anbernic-*.dtb found; supply H700_KERNEL_DIR or copy dtb.img before booting" >&2
-        fi
-      fi
+      [[ -s "$STAGE/boot/dtbs/$BOARD_DTB" ]] || { echo "missing device tree: $BOARD_DTB" >&2; exit 1; }
 
       OPTIONS="console=ttyS0,115200 console=tty1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 nowatchdog"
       cat >"$STAGE/boot/extlinux/extlinux.conf" <<EOF
@@ -532,7 +522,7 @@ EOF
       mcopy -i "$BOOT_IMG" -s -p -m "$STAGE/boot/extlinux" "$STAGE/boot/dtbs" ::/
       mcopy -i "$BOOT_IMG" -p -m "$STAGE/boot/Image" "$STAGE/boot/initramfs-romakase.img" \
         "$STAGE/boot/romakase-release" ::/
-      [[ -f "$STAGE/boot/dtb.img" ]] && mcopy -i "$BOOT_IMG" -p -m "$STAGE/boot/dtb.img" ::/
+      mcopy -i "$BOOT_IMG" -p -m "$STAGE/boot/dtbs/$BOARD_DTB" ::/dtb.img
       mcopy -i "$BOOT_IMG" -p -m "$SFS" ::/romakase.sfs
 
       # SHARE ext4 partition
@@ -561,6 +551,10 @@ EOF
       dd if="$UBOOT" of="$IMG.part" bs=1024 seek=8 conv=notrunc status=none
       dd if="$BOOT_IMG" of="$IMG.part" bs=1M seek="$BOOT_START_MIB" conv=notrunc,sparse status=none
       dd if="$STAGE/share.img" of="$IMG.part" bs=1M seek="$SHARE_START_MIB" conv=notrunc,sparse status=none
+
+      # Verify both hardware-specific inputs in the assembled image before compression.
+      cmp -n "$(stat -c %s "$UBOOT")" "$IMG.part" "$UBOOT" 8192 0
+      mcopy -i "$IMG.part@@$((BOOT_START_MIB * 1024 * 1024))" ::/dtb.img - | cmp - "$DTB_SRC/$BOARD_DTB"
       mv "$IMG.part" "$IMG"
 
       if [[ "$NO_ZST" != 1 ]]; then

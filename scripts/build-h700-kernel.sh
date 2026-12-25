@@ -5,7 +5,7 @@
 #
 # Produces out/h700/kernel/, which scripts/build-h700.sh installs:
 #   Image  dtbs/*.dtb  lib/modules/  lib/firmware/  kernel.config
-#   u-boot-sunxi-with-spl.bin
+#   u-boot-sunxi-with-spl.bin (LPDDR4 and LPDDR3)
 #
 # The build runs in an x86_64 Arch Linux container on the snapshot date of
 # config/pacman.conf. The script skips the build when no input changed.
@@ -33,6 +33,14 @@ apply_patches() {
   done < <(find "$patches" -name '*.patch' | LC_ALL=C sort)
 }
 
+check_dram_supply() {
+  local node=/soc/i2c@7081400/pmic@34/regulators/dcdc3
+  [[ "$(fdtget "$1" "$node" regulator-name)" == vdd-dram &&
+     "$(fdtget -t u "$1" "$node" regulator-min-microvolt)" == 1100000 &&
+     "$(fdtget -t u "$1" "$node" regulator-max-microvolt)" == 1200000 ]] ||
+    die "$1 does not preserve the LPDDR4 and LPDDR3 supply voltages"
+}
+
 build_kernel() {
   log "kernel: apply patches"
   cd /build
@@ -58,7 +66,7 @@ build_kernel() {
     grep -qxF -- "$line" .config || die "the kernel configuration does not keep $line"
   done < <(grep '^CONFIG_' /kernel/config.romakase)
 
-  local dts dtbs=()
+  local dts dtb dtbs=()
   for dts in arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-*.dts; do
     dts="${dts#arch/arm64/boot/dts/}"
     dtbs+=("${dts%.dts}.dtb")
@@ -83,6 +91,7 @@ build_kernel() {
   install -Dm644 arch/arm64/boot/Image /build/out/Image
   install -Dm644 .config /build/out/kernel.config
   install -Dm644 -t /build/out/dtbs arch/arm64/boot/dts/allwinner/sun50i-h700-anbernic-*.dtb
+  for dtb in /build/out/dtbs/*.dtb; do check_dram_supply "$dtb"; done
   mkdir -p /build/out/lib/firmware
   cp -r external-firmware/. /build/out/lib/firmware/
   unset ARCH CROSS_COMPILE
@@ -115,11 +124,37 @@ build_uboot() {
     SUNXI_SUSPEND_STUB=/build/stub/suspend_stub_lpddr4.bin \
     SUNXI_SUSPEND_STUB2=/build/stub/suspend_stub_lpddr3.bin bl31
 
-  log "U-Boot: compile"
-  make --quiet -C u-boot CROSS_COMPILE="$CROSS" anbernic_rg35xx_h700_lpddr4_defconfig
+  # Apply boot-time detection only after the two suspend stubs have copied
+  # the original DRAM driver. Resume must never probe RAM that holds a game.
+  local p
+  for p in uboot-check-memory.patch tetsu-dram.patch; do
+    patch -d u-boot -p1 --fuzz=0 --forward --batch --quiet <"/sources/$p" || die "patch failed: $p"
+  done
+  apply_patches u-boot /kernel/patches/spl
+
+  # Derive the cold boot settings from the same two defconfigs as resume.
+  local base=u-boot/configs/anbernic_rg35xx_h700 auto=u-boot/configs/romakase_h700_defconfig
+  sed 's/^CONFIG_SUNXI_DRAM_H616_LPDDR4=y$/CONFIG_SUNXI_DRAM_H616_LPDDR4_OR_LPDDR3=y/' \
+    "${base}_lpddr4_defconfig" >"$auto"
+  sed -nE '
+    s/^CONFIG_DRAM_SUNXI_(DX_ODT|DX_DRI|CA_DRI|ODT_EN|TPR6|TPR10|TPR11|TPR12)=/CONFIG_DRAM_SUNXI_LPDDR3_\1=/p
+    s/^CONFIG_AXP_DCDC3_VOLT=/CONFIG_DRAM_SUNXI_LPDDR3_VOLT=/p
+  ' "${base}_lpddr3_defconfig" >>"$auto"
+
+  log "U-Boot: compile with LPDDR4/LPDDR3 detection"
+  make --quiet -C u-boot CROSS_COMPILE="$CROSS" romakase_h700_defconfig
   # OpenSSL 4 has no engines. The U-Boot tools need only the names of the functions.
   make --quiet -C u-boot -j"$JOBS" CROSS_COMPILE="$CROSS" HOSTCFLAGS=-DOPENSSL_ENGINE_STUBS \
     BL31=/build/tf-a/build/sun50i_h616/release/bl31.bin
+  local setting
+  for setting in CONFIG_SUNXI_DRAM_H616_LPDDR4_OR_LPDDR3=y CONFIG_DRAM_CLK=672 \
+    CONFIG_AXP_DCDC3_VOLT=1100 CONFIG_DRAM_SUNXI_LPDDR3_VOLT=1200; do
+    grep -qxF "$setting" u-boot/.config || die "U-Boot did not keep $setting"
+  done
+  while IFS= read -r setting; do
+    grep -qxF "$setting" u-boot/.config || die "U-Boot did not keep $setting"
+  done < <(grep '^CONFIG_DRAM_SUNXI_' "$auto")
+  check_dram_supply u-boot/u-boot.dtb
   install -Dm644 u-boot/u-boot-sunxi-with-spl.bin /build/out/u-boot-sunxi-with-spl.bin
 }
 
@@ -158,7 +193,7 @@ SNAPSHOT="$(sed -nE 's|^Server = https://archive.archlinux.org/repos/([0-9]{4}/[
 [[ -n "$SNAPSHOT" ]] || die "could not read the snapshot date from config/pacman.conf"
 
 stamp="$( (cd "$ROOT" && echo "$SNAPSHOT" &&
-  find kernel/h700 scripts/build-h700-kernel.sh -type f ! -name '*.md' -print0 |
+  find kernel/h700 scripts/build-h700-kernel.sh config/h700/boards.tsv -type f ! -name '*.md' -print0 |
   LC_ALL=C sort -z | xargs -0 sha256sum) | sha256sum | cut -d' ' -f1)"
 if [[ "${FORCE:-0}" != 1 && -f "$OUT/.stamp" && "$(<"$OUT/.stamp")" == "$stamp" ]]; then
   log "out/h700/kernel is up to date"
@@ -186,6 +221,10 @@ done <"$KERNEL/sources.tsv"
   -e SNAPSHOT="$SNAPSHOT" -e JOBS="$JOBS" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   "$IMAGE" bash /build-h700-kernel.sh --in-container
 
+awk -F'\t' '
+  /^#|^$/ {next}
+  NF != 5 || id[$1]++ || file[$2]++ {print "Invalid or duplicate board: " $0 > "/dev/stderr"; exit 1}
+' "$ROOT/config/h700/boards.tsv"
 while IFS=$'\t' read -r board dtb _; do
   [[ "$board" == \#* || -z "$board" ]] && continue
   [[ -f "$ROOT/out/h700/kernel.build/new/dtbs/$dtb" ]] || die "no device tree for $board: $dtb"
