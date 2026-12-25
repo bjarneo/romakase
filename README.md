@@ -1228,9 +1228,6 @@ RomakaseOS builds on the work of these projects:
 - **[Omarchy](https://omarchy.org)**: the design language, the theme picker
   layout and the 12 colour palettes, and the omakase idea of opinionated
   defaults.
-- **[KNULLI](https://knulli.org)**: the inspiration for the architecture:
-  read-only root, RAM overlay, one data partition and configs generated at
-  launch.
 - **[gamescope](https://github.com/ValveSoftware/gamescope)** and
   **[cage](https://github.com/cage-kiosk/cage)**: the compositors.
 - **[Arch Linux](https://archlinux.org)** and

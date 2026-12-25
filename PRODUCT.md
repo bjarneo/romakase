@@ -16,7 +16,7 @@ RomakaseOS is an immutable, console-style retro gaming OS built from Arch Linux:
 
 ## Positioning
 
-"Omakase" for retro gaming: KNULLI's appliance architecture with Omarchy's opinionated defaults (shaders, hotkeys, scaling, unified theming) and Omarchy's visual language, on generic x86_64 UEFI hardware.
+"Omakase" for retro gaming: an appliance architecture with Omarchy's opinionated defaults (shaders, hotkeys, scaling, unified theming) and Omarchy's visual language, on generic x86_64 UEFI hardware.
 
 ## Operating Context
 
