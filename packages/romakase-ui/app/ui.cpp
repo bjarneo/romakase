@@ -301,6 +301,7 @@ void RomakaseUi::deselect_game() {
 }
 
 void RomakaseUi::preload_visible_sync() {
+    if (picker_ != Picker::None) textures_.get_sync(scene_path("avatars"), true, true);
     if (systems_.empty()) {
         textures_.get_sync(scene_path("sushi-bar"), true, true);
         return;
@@ -845,6 +846,7 @@ void RomakaseUi::close_osk() {
     menu_page_ = osk_purpose_ == OskPurpose::Wifi          ? MenuPage::Wifi
                : osk_purpose_ == OskPurpose::ProfileName ? MenuPage::Profiles
                                                          : MenuPage::Access;
+    if (picker_ != Picker::None) close_menu();
     osk_text_.clear();
     current_password_.clear();
 }
@@ -907,9 +909,9 @@ void RomakaseUi::handle_developer_action(Action act) {
     start_apply_settings();
 }
 
-// Go back from a page of the menu. The introduction opens single pages, so the menu then closes.
+// Go back from a page of the menu. The introduction and the picker open single pages, so the menu then closes.
 void RomakaseUi::leave_page() {
-    if (welcome_open_) {
+    if (welcome_open_ || picker_ != Picker::None) {
         close_menu();
         return;
     }
@@ -1069,6 +1071,11 @@ void RomakaseUi::submit_pin(double now_sec) {
     if (check_password_key(conf_.get("kids", "", "pin"), pin)) {
         pin_misses_ = 0;
         audio_.play_sfx(SfxKind::Accept);
+        if (pin_purpose_ == PinPurpose::Picker) {
+            close_menu();
+            choose_profile(now_sec, true);
+            return;
+        }
         if (pin_purpose_ == PinPurpose::Unlock || pin_purpose_ == PinPurpose::Profiles) {
             menu_page_ = pin_purpose_ == PinPurpose::Unlock ? MenuPage::Kids : MenuPage::Profiles;
             return;
@@ -1198,7 +1205,7 @@ void RomakaseUi::handle_pin_action(Action act, double now_sec) {
         case Action::Back:
         case Action::Menu:
             pin_.clear();
-            if (pin_purpose_ == PinPurpose::Unlock || pin_purpose_ == PinPurpose::Profiles) {
+            if (pin_purpose_ == PinPurpose::Unlock || pin_purpose_ == PinPurpose::Profiles || pin_purpose_ == PinPurpose::Picker) {
                 leave_page();
                 return;
             }
@@ -1723,6 +1730,15 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
             continue;
         }
 
+        if (picker_ == Picker::Avatar) {
+            handle_avatar_action(act);
+            continue;
+        }
+        if (picker_ == Picker::Profile && !menu_open_) {
+            handle_picker_action(act, now_sec);
+            continue;
+        }
+
         if (search_open_) {
             if (handle_search_action(act, now_sec, out_launch)) return true;
             continue;
@@ -1921,7 +1937,11 @@ bool RomakaseUi::is_animating() const {
 }
 
 void RomakaseUi::render(double now_sec) {
-    if (welcome_open_) {
+    if (picker_ == Picker::Avatar) {
+        render_avatars();
+    } else if (picker_ == Picker::Profile) {
+        render_picker();
+    } else if (welcome_open_) {
         render_welcome();
     } else {
         if (community_.open) render_community_view();
@@ -1930,8 +1950,8 @@ void RomakaseUi::render(double now_sec) {
         if (community_.open) render_community_confirm();
     }
 
-    if (menu_anim_ > 0.002f) {
-        render_menu_overlay();
+    if (menu_anim_ > 0.002f && picker_ != Picker::Avatar) {
+        if (picker_ == Picker::None) render_menu_overlay();
         if (menu_page_ == MenuPage::Osk) render_osk_overlay();
         else if (menu_page_ == MenuPage::WebDropQr || menu_page_ == MenuPage::PadQr) render_qr_modal();
         else if (menu_page_ == MenuPage::Pin) render_pin_overlay();
@@ -2032,6 +2052,10 @@ void RomakaseUi::render_hints() {
         hints.push_back({"B", search_in_results_ ? "Back" : "Close"});
         if (systems_.size() > 1) hints.push_back({"SELECT", search_all_systems_ ? "System" : "All"});
         draw_hint_row(renderer_, fonts_, sc, hints, x, (kFooterY + GlRenderer::VH) / 2, wide ? 36.0f : 40.0f, vw - 2 * x);
+        return;
+    }
+    if (picker_ == Picker::Avatar || (picker_ == Picker::Profile && !menu_open_)) {
+        render_picker_hints();
         return;
     }
     if (menu_open_) {

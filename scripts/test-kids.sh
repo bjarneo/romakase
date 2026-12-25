@@ -284,6 +284,7 @@ int main(int, char** argv) {
         Launcher l(paths);
         check("the first profile is active", l.ui.profile() == "main" && l.press("a") == "romakase/wild.love ");
         l.press("b select down a Bo enter");
+        check("a new profile asks for its avatar", l.press("a") == "");
         const std::string conf = read(paths.conf_path);
         check("a new profile", has(conf, "profile.list=p2\n") && has(conf, "profile.active=p2\n") && has(conf, "profile.p2.name=Bo\n"));
         check("a new profile has no history", l.ui.profile() == "p2" && l.press("a") == "romakase/calm.love ");
@@ -343,7 +344,7 @@ int main(int, char** argv) {
         l.press("select down x a b b");
         check("the profile and its saves are away", !fs::exists(second) && !has(read(paths.conf_path), "profile."));
         fs::create_directories(second);
-        l.press("select down a Z x enter");
+        l.press("select down a Z x enter b");
         check("the folder of a deleted profile stays free", l.ui.profile() == "p3" && has(read(paths.conf_path), "profile.list=p3\n"));
         check("a profile without a name", !has(read(paths.conf_path), "p3.name"));
     }
@@ -355,6 +356,51 @@ int main(int, char** argv) {
         check("the list has only the real profile", l.ui.profile() == "p2");
     }
 
+    // The question at each start.
+    write(paths.conf_path, "ui.welcome=done\nprofile.list=p2,p3\nprofile.p2.kids.enabled=1\nprofile.p3.kids.enabled=1\nkids.pin=" + pin + "\n");
+    {
+        Launcher l(paths);
+        l.ui.open_picker();
+        check("the start waits for a profile", l.press("b start x select") == "" && l.ui.profile() == "main");
+        l.press("y right down a");
+        check("the picker saves an avatar", has(read(paths.conf_path), "profile.main.avatar=viking\n") == false && has(read(paths.conf_path), "profile.main.avatar=wizard\n"));
+        l.press("y down b");
+        check("B keeps the avatar", has(read(paths.conf_path), "profile.main.avatar=wizard\n"));
+        l.press("right a");
+        check("a parent opens the profile of a child without a PIN", l.ui.profile() == "p2" && !l.press("a").empty());
+    }
+    {
+        Launcher l(paths);
+        l.ui.open_picker();
+        l.press("right a");
+        check("a child opens the profile of another child", l.ui.profile() == "p3");
+        l.ui.open_picker();
+        l.press("left left a 9999");
+        check("a wrong PIN does not open the profile of a parent", l.ui.profile() == "p3");
+        l.press("b y a");
+        check("a child does not change the avatar of a parent", l.ui.profile() == "p3" && has(read(paths.conf_path), "profile.main.avatar=wizard\n"));
+        l.press("b right right right a");
+        l.press("Eve enter");
+        check("a new profile needs the PIN", !has(read(paths.conf_path), "Eve"));
+        l.press("b left left left a 1234");
+        check("the PIN opens the profile of a parent", l.ui.profile() == "main" && !l.press("a").empty());
+    }
+    {
+        Launcher l(paths);
+        l.ui.open_picker();
+        l.press("left a b");
+        check("B leaves the name of a new profile", l.press("a b") == "" && l.ui.profile() == "main");
+        l.press("a Eve enter left a");
+        check("the picker adds a profile", l.ui.profile() == "p4" && has(read(paths.conf_path), "profile.p4.name=Eve\n") && has(read(paths.conf_path), "profile.p4.avatar="));
+        check("the new profile plays at once", !l.press("a").empty());
+        l.press("b select down down a b b");
+        check("the question at the start can go away", has(read(paths.conf_path), "ui.pick_profile=0\n"));
+        l.ui.open_picker();
+        check("no question at the start", !l.press("a").empty());
+    }
+    fs::remove_all(second);
+
+    write(paths.conf_path, "ui.welcome=done\n");
     {
         Launcher l(paths);
         l.press("start up a down a a");

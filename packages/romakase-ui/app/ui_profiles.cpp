@@ -1,13 +1,21 @@
 // The page "Profiles": one profile for each person, with own saves, play history, favorites and colours.
+// The picker asks at each start which person plays.
 #include "ui.hpp"
+#include "avatars.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <system_error>
 
 namespace fs = std::filesystem;
 
 namespace rk {
+
+namespace {
+constexpr float kPickerHintY = 1012.0f;
+bool is_on(const std::string& value) { return value == "1" || value == "true" || value == "yes" || value == "on"; }
+} // namespace
 
 std::string RomakaseUi::profile_setting(const std::string& scope, const std::string& key) const {
     if (profile_ == kMainProfile) return conf_.get(scope, "", key);
@@ -80,7 +88,10 @@ void RomakaseUi::save_profile_name(std::string name, double now_sec) {
     if (id.empty()) return;
     conf_.set("profile", "", "list", list + id);
     if (!name.empty()) conf_.set("profile", "", id + ".name", name);
-    if (save_conf()) switch_profile(id, now_sec);
+    if (!save_conf()) return;
+    switch_profile(id, now_sec);
+    picker_ = Picker::None;
+    if (profile_ == id) open_avatars(id, Picker::None);
 }
 
 void RomakaseUi::delete_profile(const std::string& id, double now_sec) {
@@ -92,7 +103,7 @@ void RomakaseUi::delete_profile(const std::string& id, double now_sec) {
     }
     if (list.empty()) conf_.remove("profile", "", "list");
     else conf_.set("profile", "", "list", list);
-    for (const char* key : {".name", ".ui.scheme", ".kids.enabled", ".kids.minutes"}) conf_.remove("profile", "", id + key);
+    for (const char* key : {".name", ".avatar", ".ui.scheme", ".kids.enabled", ".kids.minutes"}) conf_.remove("profile", "", id + key);
     if (!save_conf()) return;
     profiles_ = load_profiles(conf_);
     profile_cursor_ = std::min(profile_cursor_, static_cast<int>(profiles_.size()) - 1);
@@ -104,8 +115,9 @@ void RomakaseUi::delete_profile(const std::string& id, double now_sec) {
 
 void RomakaseUi::handle_profiles_action(Action act, double now_sec) {
     const auto count = static_cast<int>(profiles_.size());
-    const bool add = profile_cursor_ >= count;
-    const Profile current = add ? Profile{} : profiles_[static_cast<size_t>(profile_cursor_)];
+    const int add_row = profiles_.size() < kMaxProfiles ? count : -1, ask_row = count + (add_row < 0 ? 0 : 1);
+    const bool add = profile_cursor_ == add_row, ask = profile_cursor_ == ask_row;
+    const Profile current = add || ask ? Profile{} : profiles_[static_cast<size_t>(profile_cursor_)];
     const auto refuse = [&](const char* why) {
         toast_text_ = why;
         toast_until_ = now_sec + 2.5;
@@ -123,12 +135,20 @@ void RomakaseUi::handle_profiles_action(Action act, double now_sec) {
         case Action::Menu: close_menu(); break;
         case Action::Up:
         case Action::Down: {
-            const int rows = count + (profiles_.size() < kMaxProfiles ? 1 : 0);
+            const int rows = ask_row + 1;
             profile_cursor_ = (profile_cursor_ + (act == Action::Up ? rows - 1 : 1)) % rows;
             audio_.play_sfx(SfxKind::Move);
             break;
         }
+        case Action::Left:
+        case Action::Right:
         case Action::Accept:
+            if (ask) {
+                save_setting("ui", "", "pick_profile", asks_at_start() ? "0" : "");
+                audio_.play_sfx(SfxKind::Move);
+                break;
+            }
+            if (act != Action::Accept) break;
             if (!add && current.id == profile_) {
                 close_menu();
                 break;
@@ -143,14 +163,19 @@ void RomakaseUi::handle_profiles_action(Action act, double now_sec) {
             osk_shift_ = true;
             break;
         case Action::ActionY:
-            if (add) break;
+            if (add || ask) break;
             audio_.play_sfx(SfxKind::Accept);
             profile_renamed_ = current.id;
             open_osk(OskPurpose::ProfileName);
             osk_text_ = current.name;
             break;
+        case Action::Filter:
+            if (add || ask) break;
+            audio_.play_sfx(SfxKind::Accept);
+            open_avatars(current.id, Picker::None);
+            break;
         case Action::ActionX:
-            if (add) break;
+            if (add || ask) break;
             if (current.id == kMainProfile) refuse("The first profile stays.");
             else if (current.id == profile_) refuse("Open another profile first.");
             else {
@@ -171,13 +196,14 @@ void RomakaseUi::render_profiles_page(const MenuGeom& g) {
     };
     for (size_t i = 0; i < profiles_.size(); ++i) {
         const auto& p = profiles_[i];
-        const std::string kids = conf_.get(p.id == kMainProfile ? "kids" : "profile", "",
-                                           p.id == kMainProfile ? "enabled" : p.id + ".kids.enabled");
-        const std::string mode = kids == "1" || kids == "true" || kids == "yes" || kids == "on" ? "kids mode" : "";
+        const std::string mode = profile_in_kids_mode(p.id) ? "kids mode" : "";
         const std::string active = p.id == profile_ ? "active" : "";
+        draw_avatar(p.avatar, g.text_x(y) - 66.0f, y + 33.0f, 72.0f);
         row(static_cast<int>(i), p.name, mode + (mode.empty() || active.empty() ? "" : ", ") + active);
     }
-    if (profiles_.size() < kMaxProfiles) row(static_cast<int>(profiles_.size()), "Add a profile", ">");
+    int next = static_cast<int>(profiles_.size());
+    if (profiles_.size() < kMaxProfiles) row(next++, "Add a profile", ">");
+    row(next, "Ask at each start", asks_at_start() ? "On" : "Off");
 
     y += 16.0f;
     if (profile_delete_) {
@@ -190,10 +216,208 @@ void RomakaseUi::render_profiles_page(const MenuGeom& g) {
 
 std::vector<Hint> RomakaseUi::profiles_hints() const {
     if (profile_delete_) return {{"A", "Delete"}, {"B", "Keep"}};
-    if (profile_cursor_ >= static_cast<int>(profiles_.size())) return {{"A", "Add"}, {"B", "Back"}};
+    const int count = static_cast<int>(profiles_.size());
+    if (profile_cursor_ >= count) {
+        const bool add = profile_cursor_ == count && profiles_.size() < kMaxProfiles;
+        return {{"A", add ? "Add" : "Change"}, {"B", "Back"}};
+    }
     const std::string& id = profiles_[static_cast<size_t>(profile_cursor_)].id;
-    if (id == kMainProfile || id == profile_) return {{"A", "Play"}, {"Y", "Rename"}, {"B", "Back"}};
-    return {{"A", "Play"}, {"Y", "Rename"}, {"X", "Delete"}, {"B", "Back"}};
+    if (id == kMainProfile || id == profile_) return {{"A", "Play"}, {"Y", "Rename"}, {"SELECT", "Avatar"}, {"B", "Back"}};
+    return {{"A", "Play"}, {"Y", "Rename"}, {"X", "Delete"}, {"SELECT", "Avatar"}, {"B", "Back"}};
+}
+
+// --- The picker ---
+
+bool RomakaseUi::profile_in_kids_mode(const std::string& id) const {
+    return is_on(id == kMainProfile ? conf_.get("kids", "", "enabled") : conf_.get("profile", "", id + ".kids.enabled"));
+}
+
+bool RomakaseUi::asks_at_start() const { return conf_.get("ui", "", "pick_profile") != "0"; }
+
+bool RomakaseUi::profile_needs_pin(const std::string& id) const {
+    return kids_mode_ && !conf_.get("kids", "", "pin").empty() && id != profile_ && (id.empty() || !profile_in_kids_mode(id));
+}
+
+void RomakaseUi::open_picker(bool always) {
+    if (welcome_open_ || (!always && !asks_at_start())) return;
+    picker_ = Picker::Profile;
+    profile_cursor_ = 0;
+    for (size_t i = 0; i < profiles_.size(); ++i) {
+        if (profiles_[i].id == profile_) profile_cursor_ = static_cast<int>(i);
+    }
+}
+
+void RomakaseUi::choose_profile(double now_sec, bool pin_ok) {
+    const bool add = profile_cursor_ >= static_cast<int>(profiles_.size());
+    const std::string id = add ? "" : profiles_[static_cast<size_t>(profile_cursor_)].id;
+    if (!pin_ok && profile_needs_pin(id)) {
+        open_menu();
+        open_pin(PinPurpose::Picker);
+        return;
+    }
+    if (add) {
+        open_menu();
+        profile_renamed_.clear();
+        open_osk(OskPurpose::ProfileName);
+        osk_shift_ = true;
+        return;
+    }
+    if (id == profile_) audio_.play_sfx(SfxKind::Accept);
+    else switch_profile(id, now_sec);
+    if (id != profile_) return; // romakase.conf did not save
+    picker_ = Picker::None;
+    menu_anim_ = 0.0f;
+}
+
+void RomakaseUi::handle_picker_action(Action act, double now_sec) {
+    const int count = static_cast<int>(profiles_.size());
+    const int tiles = count + (profiles_.size() < kMaxProfiles ? 1 : 0);
+    const int columns = tiles <= 4 ? tiles : (tiles + 1) / 2;
+    int next = profile_cursor_;
+    switch (act) {
+        case Action::Left: next = wrap_index(next - 1, tiles); break;
+        case Action::Right: next = wrap_index(next + 1, tiles); break;
+        case Action::Up:
+        case Action::Down:
+            if (tiles > columns) next = std::min(next < columns ? next + columns : next - columns, tiles - 1);
+            break;
+        case Action::Accept:
+            choose_profile(now_sec, false);
+            return;
+        case Action::ActionY: {
+            if (next >= count) return;
+            const std::string id = profiles_[static_cast<size_t>(next)].id;
+            if (profile_needs_pin(id)) {
+                toast_text_ = "Only a parent changes this profile.";
+                toast_until_ = now_sec + 2.5;
+                audio_.play_sfx(SfxKind::Back);
+                return;
+            }
+            audio_.play_sfx(SfxKind::Accept);
+            open_avatars(id, Picker::Profile);
+            return;
+        }
+        default: return;
+    }
+    if (next == profile_cursor_) return;
+    profile_cursor_ = next;
+    audio_.play_sfx(SfxKind::Move);
+}
+
+void RomakaseUi::open_avatars(const std::string& id, Picker back) {
+    avatar_profile_ = id;
+    avatar_back_ = back;
+    avatar_cursor_ = 0;
+    for (const auto& p : profiles_) {
+        if (p.id == id) avatar_cursor_ = p.avatar;
+    }
+    picker_ = Picker::Avatar;
+}
+
+void RomakaseUi::handle_avatar_action(Action act) {
+    int next = avatar_cursor_;
+    switch (act) {
+        case Action::Left: next = wrap_index(next - 1, kAvatarCount); break;
+        case Action::Right: next = wrap_index(next + 1, kAvatarCount); break;
+        case Action::Up: next = wrap_index(next - kAvatarColumns, kAvatarCount); break;
+        case Action::Down: next = wrap_index(next + kAvatarColumns, kAvatarCount); break;
+        case Action::Accept:
+        case Action::Back:
+        case Action::Menu:
+            if (act == Action::Accept) {
+                save_setting("profile", "", avatar_profile_ + ".avatar", std::string(kAvatars[avatar_cursor_]));
+                profiles_ = load_profiles(conf_);
+            }
+            picker_ = avatar_back_;
+            if (!menu_open_) menu_anim_ = 0.0f;
+            audio_.play_sfx(act == Action::Accept ? SfxKind::Accept : SfxKind::Back);
+            return;
+        default: return;
+    }
+    avatar_cursor_ = next;
+    audio_.play_sfx(SfxKind::Move);
+}
+
+// Each pixel of an avatar covers the same number of whole display pixels.
+void RomakaseUi::draw_avatar(int avatar, float cx, float cy, float size) {
+    const Texture sheet = textures_.get_async(scene_path("avatars"), true, true);
+    if (!sheet.id) return;
+    const float scale = renderer_.dpi_scale();
+    const float px = std::max(1.0f, std::floor(size * scale / kAvatarPixels)) * kAvatarPixels / scale;
+    const float x = std::round((cx - px * 0.5f) * scale) / scale, y = std::round((cy - px * 0.5f) * scale) / scale;
+    const float w = static_cast<float>(kAvatarPixels) / sheet.width, h = static_cast<float>(kAvatarPixels) / sheet.height;
+    const float u = static_cast<float>(avatar % kAvatarColumns) * w, v = static_cast<float>(avatar / kAvatarColumns) * h;
+    renderer_.draw_texture(sheet.id, x, y, px, px, {1, 1, 1, 1}, u, v, u + w, v + h);
+}
+
+void RomakaseUi::render_picker() {
+    const Scheme& sc = scheme();
+    const float vw = renderer_.vw();
+    const int count = static_cast<int>(profiles_.size());
+    const int tiles = count + (profiles_.size() < kMaxProfiles ? 1 : 0);
+    const int rows = tiles <= 4 ? 1 : 2, columns = rows == 1 ? tiles : (tiles + 1) / 2;
+    fonts_.draw_text(renderer_, FontWeight::Display, 135, "Who plays?", vw * 0.5f, 118.0f, sc.bright_fg, TextAlign::Center);
+
+    const float card_h = rows == 1 ? 390.0f : 236.0f, row_pitch = rows == 1 ? 0.0f : 370.0f;
+    const float pitch = std::min(rows == 1 ? 430.0f : 380.0f, (vw - 170.0f) / columns);
+    const float card_w = std::min(card_h * 0.92f, pitch - 34.0f);
+    const float top = rows == 1 ? 500.0f : 336.0f;
+    for (int i = 0; i < tiles; ++i) {
+        const int row = i / columns, in_row = std::min(columns, tiles - row * columns);
+        const float cx = vw * 0.5f + (static_cast<float>(i - row * columns) - (in_row - 1) * 0.5f) * pitch;
+        const float cy = top + row * row_pitch;
+        const bool on = i == profile_cursor_, add = i >= count;
+        const float grow = on ? 24.0f : 0.0f;
+        const Color fill = on ? sc.accent : sc.selection;
+        renderer_.draw_parallelogram(0, 0, 0, cx, cy, card_w + grow, card_h + grow, 0, 0, 1, 1, 1, 0, fill, fill);
+        const float name_y = cy + card_h * 0.5f + (rows == 1 ? 72.0f : 52.0f);
+        const float size = rows == 1 ? 66.0f : 54.0f;
+        if (add) {
+            const float arm = card_h * 0.36f, line = arm * 0.2f;
+            const Color ink = on ? sc.bg : sc.fg;
+            renderer_.draw_rect(cx - arm * 0.5f, cy - line * 0.5f, arm, line, ink);
+            renderer_.draw_rect(cx - line * 0.5f, cy - arm * 0.5f, line, arm, ink);
+        } else {
+            draw_avatar(profiles_[static_cast<size_t>(i)].avatar, cx, cy, std::min(card_h, card_w * 1.05f) * (on ? 0.92f : 0.78f));
+        }
+        const std::string name = add ? "New" : profiles_[static_cast<size_t>(i)].name;
+        fonts_.draw_text(renderer_, FontWeight::Display, fonts_.fit_display(size, 30, name, pitch - 20.0f), name, cx, name_y,
+                         on ? sc.bright_fg : sc.fg, TextAlign::Center, pitch - 20.0f);
+        if (rows == 1 && profile_needs_pin(add ? "" : profiles_[static_cast<size_t>(i)].id)) {
+            fonts_.draw_text(renderer_, FontWeight::Display, 45, "PIN", cx, name_y + 62.0f, sc.accent, TextAlign::Center);
+        }
+    }
+}
+
+void RomakaseUi::render_avatars() {
+    const Scheme& sc = scheme();
+    const float vw = renderer_.vw();
+    constexpr int rows = kAvatarCount / kAvatarColumns;
+    std::string name;
+    for (const auto& p : profiles_) {
+        if (p.id == avatar_profile_) name = p.name;
+    }
+    fonts_.draw_text(renderer_, FontWeight::Display, 81, "Avatar for " + name, vw * 0.5f, 74.0f, sc.bright_fg, TextAlign::Center, vw - 80.0f);
+
+    const float pitch_x = std::min(178.0f, (vw - 40.0f) / kAvatarColumns), pitch_y = 162.0f;
+    const float left = vw * 0.5f - (kAvatarColumns - 1) * 0.5f * pitch_x, top = 212.0f;
+    static_assert(rows == 5);
+    const auto place = [&](int i, float size) {
+        draw_avatar(i, left + (i % kAvatarColumns) * pitch_x, top + (i / kAvatarColumns) * pitch_y, size);
+    };
+    const float sx = left + (avatar_cursor_ % kAvatarColumns) * pitch_x, sy = top + (avatar_cursor_ / kAvatarColumns) * pitch_y;
+    renderer_.draw_parallelogram(0, 0, 0, sx, sy, pitch_x - 8.0f, 168.0f, 0, 0, 1, 1, 1, 0, sc.accent, sc.accent);
+    for (int i = 0; i < kAvatarCount; ++i) place(i, 146.0f);
+}
+
+void RomakaseUi::render_picker_hints() {
+    const float vw = renderer_.vw(), x = vw < kWideMin ? 54.0f : 64.0f;
+    const bool pad = controller_count_ > 0;
+    std::vector<Hint> hints;
+    if (picker_ == Picker::Avatar) hints = {{pad ? "A" : "ENTER", "Use"}, {pad ? "B" : "BACKSPACE", "Keep the old one"}};
+    else if (profile_cursor_ >= static_cast<int>(profiles_.size())) hints = {{pad ? "A" : "ENTER", "Add a profile"}};
+    else hints = {{pad ? "A" : "ENTER", "Play"}, {pad ? "Y" : "S", "Avatar"}};
+    draw_hint_row(renderer_, fonts_, scheme(), hints, x, kPickerHintY, 40, vw - 2 * x);
 }
 
 } // namespace rk

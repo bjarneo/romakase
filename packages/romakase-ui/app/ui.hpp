@@ -55,6 +55,8 @@ public:
     void init_library(ViewMode initial_view);
     // The introduction runs one time. Kids mode never shows it, because it opens the Wi-Fi settings.
     void open_welcome(bool only_once = true);
+    // The question at each start: which person plays? `always` ignores the setting.
+    void open_picker(bool always = false);
     void rescan_library();
     void preload_visible_sync();
 
@@ -93,7 +95,8 @@ private:
     enum class OskPurpose { Wifi, CurrentPassword, NewPassword, ProfileName };
     enum class AccessRow { Password, Ssh, WebDrop };
     enum class KidsRow { Mode, Games, Time, Pin };
-    enum class PinPurpose { Unlock, Create, MoreTime, Profiles };
+    enum class PinPurpose { Unlock, Create, MoreTime, Profiles, Picker };
+    enum class Picker { None, Profile, Avatar }; // a full screen in front of the home screen
     enum class WelcomeStep { Buttons, Colours, Games, Players };
     enum class MenuRowKind {
         Scheme,
@@ -180,6 +183,18 @@ private:
     void delete_profile(const std::string& id, double now_sec);
     void handle_profiles_action(Action act, double now_sec);
     void render_profiles_page(const MenuGeom& g);
+    bool profile_in_kids_mode(const std::string& id) const;
+    bool asks_at_start() const;
+    void draw_avatar(int avatar, float cx, float cy, float size);
+    // A child needs the PIN for a profile that shows all games. An empty id is a new profile.
+    bool profile_needs_pin(const std::string& id) const;
+    void choose_profile(double now_sec, bool pin_ok);
+    void open_avatars(const std::string& id, Picker back);
+    void handle_picker_action(Action act, double now_sec);
+    void handle_avatar_action(Action act);
+    void render_picker();
+    void render_avatars();
+    void render_picker_hints();
     std::vector<Hint> profiles_hints() const;
 
     void rebuild_game_filter();
@@ -394,6 +409,10 @@ private:
     std::string profile_ = kMainProfile;
     std::vector<Profile> profiles_;
     int profile_cursor_ = 0;
+    Picker picker_ = Picker::None;
+    Picker avatar_back_ = Picker::None; // the screen after the choice of an avatar
+    std::string avatar_profile_;
+    int avatar_cursor_ = 0;
     bool profile_delete_ = false;  // the question before a profile goes away
     std::string profile_renamed_; // the id for the name on the keyboard, empty for a new profile
 

@@ -1,7 +1,7 @@
 # Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-theme
 pkgver=1.0.0
-pkgrel=12
+pkgrel=13
 pkgdesc="Romakase branding, icons, pixel-art scenes, launcher font, monochrome system logos, and menu music"
 arch=('any')
 url="https://github.com/bjarneo/romakase"

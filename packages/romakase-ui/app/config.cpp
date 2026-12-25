@@ -1,6 +1,8 @@
 #include "config.hpp"
+#include "avatars.hpp"
 #include "json.hpp"
 
+#include <cstdlib>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -357,7 +359,13 @@ std::vector<Profile> load_profiles(const RomakaseConf& conf) {
             continue;
         std::string name = conf.get("profile", "", id + ".name");
         if (name.empty()) name = "Player " + (id == kMainProfile ? "1" : id.substr(1));
-        profiles.push_back({id, name});
+        // Without a choice, each profile gets another picture.
+        int avatar = id == kMainProfile ? 0 : std::atoi(id.c_str() + 1) * 17 % kAvatarCount;
+        const std::string chosen = conf.get("profile", "", id + ".avatar");
+        for (int i = 0; i < kAvatarCount; ++i) {
+            if (kAvatars[i] == chosen) avatar = i;
+        }
+        profiles.push_back({id, name, avatar});
     }
     return profiles;
 }

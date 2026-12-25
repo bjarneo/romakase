@@ -76,7 +76,7 @@ void print_usage() {
         "  --shaders <dir>      More shaders (default: /userdata/system/shaders)\n"
         "  --community-dir <dir> Covers and installed games (default: /userdata/system/community)\n"
         "  --scheme <id>        Initial colour scheme override\n"
-        "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | splash | loading | power (screenshot only)\n"
+        "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | profiles | splash | loading | power (screenshot only)\n"
         "  --press <list>       Buttons to press before the screenshot, for example a,down,start. =1234 types text\n"
         "  --at <seconds>       Time of the picture for --view loading (default: 0.9)\n"
         "  --windowed           Run in a 1280x720 window instead of fullscreen\n"
@@ -278,6 +278,7 @@ int main(int argc, char** argv) {
         } else if (view_arg == "welcome" || screenshot_path.empty()) {
             ui.open_welcome(view_arg != "welcome");
         }
+        if (view_arg == "profiles" || screenshot_path.empty()) ui.open_picker(view_arg == "profiles");
 
         // Offscreen/hidden single-frame screenshot mode for verification.
         if (!screenshot_path.empty()) {

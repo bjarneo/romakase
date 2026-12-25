@@ -523,17 +523,26 @@ Each person can have a profile with own saves, save states, play history,
 favorites and colours. [Kids mode](#kids-mode) is also different for each profile.
 All profiles share the games and the other settings.
 
+The launcher asks `Who plays?` at each start. Press left or right to select a
+profile, then press A. To choose one of the 50 avatars, press Y. `New` adds a
+profile.
+
 1. Press `START`, open `Players` and select `Profile`. In Continue Playing, `SELECT`
    opens the same page.
 2. Select `Add a profile` and type a name.
+3. Choose an avatar and press A.
 
-The new profile is active at once. The launcher starts with the profile of the last
-time, and it shows the name next to the clock.
+The new profile is active at once. The launcher shows its name next to the clock. The
+question at the next start has the profile of the last time selected.
 
 - To change to another profile, press A on its name.
 - To give a profile a new name, press Y.
+- To change its avatar, press `SELECT`.
 - To delete a profile, press X and read the question. This also deletes its saves.
   The first profile and the active profile cannot go away.
+
+To start without the question, set `Ask at each start` to `Off` on the same page.
+The launcher then opens the profile of the last start.
 
 The first profile has the saves from before, in `/userdata/saves` and
 `/userdata/states`. The other profiles have a folder in `/userdata/profiles`.
@@ -559,7 +568,7 @@ After 5 wrong PINs, the launcher waits 30 seconds.
 
 A child can have its own [profile](#profiles). Kids mode, the picked games and the
 play time then apply only to that profile. The PIN is the same for all profiles, and
-a child needs it to change to another profile.
+a child needs it to open a profile without kids mode, also at the start.
 
 ### Limit the play time
 
@@ -715,6 +724,8 @@ These system keys apply at the next boot:
 | `ui.welcome` | not set | `done` after the introduction |
 | `profile.active`, `profile.list` | the first profile | the [profiles](#profiles), set them in the launcher |
 | `profile.<id>.name` | `Player <number>` | name of a profile, the first one has the id `main` |
+| `profile.<id>.avatar` | a different one for each profile | avatar of a profile, the names are in `packages/romakase-ui/app/avatars.hpp` |
+| `ui.pick_profile` | `1` | ask at each start which person plays |
 | `profile.<id>.ui.scheme` | `ui.scheme` | colour scheme of a profile |
 | `profile.<id>.kids.enabled`, `profile.<id>.kids.minutes` | `0` | kids mode of a profile |
 | `kids.enabled` | `0` | [kids mode](#kids-mode), set it in the launcher |
@@ -1193,6 +1204,7 @@ scripts/
   preview-shader.sh     draw a picture with a shader
   test-iso.py           install from the ISO in QEMU
   make-installer-font.py  regenerate the font of the installer
+  make-avatars.py       regenerate the avatars of the profiles
   make-branding.py      regenerate the branding PNGs
 docs/screenshots/     README screenshots
 ```
