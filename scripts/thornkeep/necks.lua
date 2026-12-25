@@ -64,7 +64,7 @@ function T.test(kit)
       -- The numbers of a shape stand in the order of fields. The comparison is also false for a number that is not a number.
       for k=j*FLOATS,j*FLOATS+11 do if not (abs(numbers[k])<=1e6) then return false,'number '..fields[k%FLOATS+1] end end
       local kind=floor(q.a/32)
-      local d=kind==0 and max(abs(q.az)+q.aw,abs(q.bz)+q.bw) or kind==1 and abs(q.az)+sqrt(q.cy) or kind==3 and abs(q.bx) or max(abs(q.bz),abs(q.bw),abs(q.cy))
+      local d=kind==7 and (q.g==0 and require 'skins'.reach(out,j) or 0) or kind==0 and max(abs(q.az)+q.aw,abs(q.bz)+q.bw) or kind==1 and abs(q.az)+sqrt(q.cy) or kind==3 and abs(q.bx) or max(abs(q.bz),abs(q.bw),abs(q.cy))
       if d>250 then return false,'depth '..d end
     end
     return true

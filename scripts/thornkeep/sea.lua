@@ -23,7 +23,8 @@ function T.test(kit)
     local h=0
     for i=0,n-1 do
       local q=out[i]
-      if kind(q)==0 then h=max(h,q.az*SE-q.ay*CE+q.aw,q.bz*SE-q.by*CE+q.bw) elseif kind(q)==1 then h=max(h,q.az*SE-q.ay*CE+sqrt(q.cy)) end
+      if kind(q)==0 then h=max(h,q.az*SE-q.ay*CE+q.aw,q.bz*SE-q.by*CE+q.bw) elseif kind(q)==1 then h=max(h,q.az*SE-q.ay*CE+sqrt(q.cy))
+      elseif kind(q)==7 and q.g==0 then local _,high=require 'skins'.reach(out,i) h=max(h,high) end
     end
     return h
   end
@@ -147,7 +148,7 @@ function T.test(kit)
       local sum=abs(q.ax)+abs(q.ay)+abs(q.az)+abs(q.aw)+abs(q.bx)+abs(q.by)+abs(q.bz)+abs(q.bw)+abs(q.cx)+abs(q.cy)+abs(q.cz)+abs(q.cw)
       if not (sum<1e6) then return false,'shape '..j..' is not a number' end
       local a,d=q.a,0
-      if a<32 then d=max(abs(q.az)+q.aw,abs(q.bz)+q.bw) elseif a<64 then d=abs(q.az)+sqrt(q.cy) elseif a<96 then d=max(abs(q.bz),abs(q.bw),abs(q.cy)) elseif a<128 then d=abs(q.bx) end
+      if a<32 then d=max(abs(q.az)+q.aw,abs(q.bz)+q.bw) elseif a<64 then d=abs(q.az)+sqrt(q.cy) elseif a<96 then d=max(abs(q.bz),abs(q.bw),abs(q.cy)) elseif a<128 then d=abs(q.bx) elseif a>=224 and q.g==0 then d=require 'skins'.reach(out,j) end
       if d>250 then return false,'depth '..d end
       if a<128 and a%16<4 then return false,'a shape without a water line' end
     end
@@ -347,19 +348,38 @@ function T.test(kit)
         check('the '..name..' stays out of the hull in '..id..' '..(act or ''),worst<7,worst)
       end
     end
-    -- The suckers of the crown sit up to 11 units along a link. A curled arm has short links, and no sucker leaves them.
-    local loose=-9
+    -- Each arm of the crown is a mesh, and each corner of it follows two joints. A curled arm has short links. The skin and the
+    -- suckers must stay beside the link between their two joints. The root of an arm has a radius of 15 units with its skin.
+    local Skins=require 'skins'
+    local loose,ends=0,{}
     for i=0,40 do for _,act in ipairs{'heavy','sweep','flinch','lurk'} do
       local w,q,f=0,0,0
       if act=='heavy' or act=='sweep' then w,q,f=motion.blow(i*.035,.7,.55,.13,.4) end
-      place(kraken,pose{act=act,u=i/40,k=1,wind=w,hit=q,follow=f,extra=Sea.pack(0,i%2==0 and deck or 37,false,52,0,1)})
-      for n=0,5 do for j=1,2 do
-        local x,y,z=where(kraken,21+n*5+j)
-        local a,b,c=where(kraken,21+n*5+j,11) local d,e,g=where(kraken,22+n*5+j)
-        loose=max(loose,sqrt((a-x)^2+(b-y)^2+(c-z)^2)-sqrt((d-x)^2+(e-y)^2+(g-z)^2))
-      end end
+      local n=draw(kraken,0,pose{act=act,u=i/40,k=1,wind=w,hit=q,follow=f,extra=Sea.pack(0,i%2==0 and deck or 37,false,52,0,1)},out)
+      for j=0,n-1 do
+        local o=out[j]
+        if kind(o)==7 and o.g==0 and Skins.all()[o.r].name=='kraken_limb' then
+          -- The picture is larger than the model. The size of an axis across the arm gives the scale.
+          local skin,v,scale=Skins.bend(out,j)
+          scale=sqrt(o.ay^2+o.by^2+o.cy^2)
+          for k=0,skin.bones-1 do
+            local m,x=out[j+k],-skin.bone[k].back[3]
+            ends[k]={m.ax*x+m.aw,m.bx*x+m.bw,m.cx*x+m.cw}
+          end
+          for k=0,skin.corners-1 do
+            local c=skin.corner[k]
+            local a,b=ends[c.b1],ends[c.b2]
+            local x,y,z=b[1]-a[1],b[2]-a[2],b[3]-a[3]
+            local e,g,h=v[k*6]-a[1],v[k*6+1]-a[2],v[k*6+2]-a[3]
+            local t=max(0,min(1,(e*x+g*y+h*z)/max(1e-6,x*x+y*y+z*z)))
+            -- The skin behind the last joint is the tip. It is 10 units long.
+            local far=sqrt((e-t*x)^2+(g-t*y)^2+(h-t*z)^2)/scale-(c.b2==skin.bones-1 and c.w==255 and 10 or 0)
+            loose=max(loose,far)
+          end
+        end
+      end
     end end
-    check('no sucker leaves the crown',loose<1,loose)
+    check('the skin of an arm stays beside its links',loose>10 and loose<17,loose)
     for i=0,1 do
       -- Here the head looks at the viewer over the ship, so the back of the hand shows above the rail.
       place(head,pose{extra=Sea.pack(0,deck,false,44,0,1)}) local x,_,z=where(head,24+i) check('a hand at rest holds the rail',abs(x-45)<3 and abs(z-39)<2,x..' '..z)

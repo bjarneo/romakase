@@ -63,7 +63,7 @@ local function measure(q,look,pose,name,first,step)
       for k=0,n-1 do
         local s=out[k]
         local kind=floor(s.a/32)
-        local z=kind==0 and max(abs(s.az),abs(s.bz),s.az+s.aw,s.bz+s.bw) or kind==1 and abs(s.az)+sqrt(s.cy) or kind==2 and max(abs(s.bz),abs(s.bw),abs(s.cy)) or kind==3 and abs(s.bx) or kind==6 and max(two(s.bz),two(s.bw)) or 0
+        local z=kind==0 and max(abs(s.az),abs(s.bz),s.az+s.aw,s.bz+s.bw) or kind==1 and abs(s.az)+sqrt(s.cy) or kind==2 and max(abs(s.bz),abs(s.bw),abs(s.cy)) or kind==3 and abs(s.bx) or kind==7 and (s.g==0 and require 'skins'.reach(out,k) or 0) or kind==6 and max(two(s.bz),two(s.bw)) or 0
         sum=sum+s.ax+s.ay+s.az+s.bx+s.by+z
         if z>deep then deep=z end
       end

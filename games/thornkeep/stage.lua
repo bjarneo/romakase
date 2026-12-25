@@ -335,6 +335,8 @@ local tick=0
 
 -- One group for each shader: its shapes in this batch, how many they are, and its meshes.
 local groups={}
+-- The skins of this batch: the mesh of each one, its first shape and its place. hide holds the shader and the meshes.
+local coats,coatCount,hide={},0,nil
 local kinds=Shapes.group
 local function build()
   assert(g.getSupported().instancing and g.getSystemLimits().multicanvas>1)
@@ -363,6 +365,20 @@ local function build()
     groups[k]=q
   end
   shapes=ffi.new('tk_shape[?]',MAXS)
+  hide={shader=g.newShader(Shapes.skin(new)),meshes={},copies=new and 24 or 1}
+  hide.shader:send('tones',Shapes.tones()) hide.shader:send('grain',grain)
+  hide.data=love.data.newByteData(Shapes.BONES*48) hide.rows=ffi.cast('float*',hide.data:getFFIPointer())
+  hide.placeData=love.data.newByteData(24*16) hide.places=ffi.cast('float*',hide.placeData:getFFIPointer())
+  for i,q in ipairs(require 'skins'.all()) do
+    local size=ffi.sizeof 'tk_corner'
+    local data=love.data.newByteData(q.corners*size)
+    ffi.copy(data:getFFIPointer(),q.corner,q.corners*size)
+    local m=g.newMesh({{'VertexPosition','float',3},{'SkinNormal','byte',4},{'SkinColor','byte',4},{'SkinBones','byte',4}},q.corners,'triangles','static')
+    m:setVertices(data)
+    local map={} for k=0,q.faces*3-1 do map[k+1]=q.index[k]+1 end
+    m:setVertexMap(map)
+    hide.meshes[i]={mesh=m,bones=q.bones,most=min(hide.copies,floor(Shapes.BONES/q.bones))}
+  end
   tiles={}
   for i=1,TURNS do tiles[i]=g.newMesh({{'VertexPosition','float',2},{'VertexTexCoord','float',2}},MAXCELLS*4,'triangles','static') end
   local map={}
@@ -457,6 +473,7 @@ end
 local function sort(from,count)
   local a,b,c=groups[1],groups[2],groups[3]
   local as,bs,cs,an,bn,cn=a.shapes,b.shapes,c.shapes,0,0,0
+  coatCount=0
   for i=from,from+count-1 do
     local j=jobs[i]
     local ox,oy=j.x-j.left+j.ex,j.y-j.top+j.ey
@@ -464,10 +481,38 @@ local function sort(from,count)
       local s=shapes[k]
       s.ox,s.oy=ox,oy
       local q=kinds[s.a]
-      if q==1 then as[an]=s an=an+1 elseif q==2 then bs[bn]=s bn=bn+1 else cs[cn]=s cn=cn+1 end
+      if q==1 then as[an]=s an=an+1 elseif q==2 then bs[bn]=s bn=bn+1 elseif q==3 then cs[cn]=s cn=cn+1
+      elseif s.g==0 then
+        coatCount=coatCount+1
+        local t=coats[coatCount]
+        if not t then t={} coats[coatCount]=t end
+        t.skin,t.at,t.wet=s.r,k,s.a%8>=4
+      end
     end
   end
   a.count,b.count,c.count=an,bn,cn
+end
+-- Draw the skins of a batch. Equal meshes that follow each other share one draw call.
+local function dress()
+  local shader=hide.shader
+  g.setShader(shader)
+  local i=1
+  while i<=coatCount do
+    local t=coats[i]
+    local q=hide.meshes[t.skin]
+    local n=0
+    while n<q.most and i+n<=coatCount and coats[i+n].skin==t.skin and coats[i+n].wet==t.wet do
+      local at=coats[i+n].at
+      for k=0,q.bones-1 do ffi.copy(hide.rows+(n*q.bones+k)*12,shapes+at+k,48) end
+      local s,p=shapes[at],hide.places+n*4
+      p[0],p[1],p[2],p[3]=s.ox,s.oy,s.b,0
+      n=n+1
+    end
+    shader:send('bones',hide.data,0,n*q.bones*48) shader:send('copies',hide.placeData,0,n*16)
+    shader:send('count',q.bones) shader:send('wet',t.wet and 1 or 0)
+    g.drawInstanced(q.mesh,n)
+    i=i+n
+  end
 end
 local function batch(from,count,raw,card)
   sort(from,count)
@@ -486,6 +531,7 @@ local function batch(from,count,raw,card)
       g.drawInstanced(m.corner,n)
     end
   end
+  if coatCount>0 then dress() end
   g.setDepthMode()
   g.setCanvas(card or page)
   g.setBlendMode('replace','premultiplied')

@@ -115,7 +115,14 @@ function P.models(M,kit)
     s.node=FOAM wave(s,0,0,0,8,8,15,white)
     s.node=FOAM+1 wave(s,0,0,0,40,6,16,white)
     s.node=FOAM+2 pool(s,0,0,0,17,17,deep)
-    for i=0,11 do
+    if o.skin then
+      -- One mesh with its suckers. scripts/thornkeep/skins/make.py models it in Blender.
+      local list={}
+      for i=0,12 do list[i+1]={at=LINK+i} end
+      Rig.skin(s,o.skin,list)
+      m.smooth=true
+    end
+    for i=0,o.skin and -1 or 11 do
       local r,q,l=wide[i],wide[i+1],LONG[i]
       s.node=LINK+i
       -- The whole skin has one number, so no ink shows at the joints.
@@ -320,9 +327,12 @@ function P.models(M,kit)
         OX[i],OY[i],OH[i]=mix(OX[i],ox,k),mix(OY[i],oy,k),OH[i]*(1-k)
       end
     end
+    local smooth=s.m.smooth and 1 or 0
     for i=0,12 do
+      -- A link points to the next one. The links of a mesh lie along the bow through both neighbours, so the skin has no edges.
       local j=min(i,11)
-      link(LINK+i,ROOT,X[i],Y[i],H[i],X[j+1]-X[j],Y[j+1]-Y[j],H[j+1]-H[j],OX[i],OY[i],OH[i])
+      local a=max(0,j-smooth)
+      link(LINK+i,ROOT,X[i],Y[i],H[i],X[j+1]-X[a],Y[j+1]-Y[a],H[j+1]-H[a],OX[i],OY[i],OH[i])
     end
     -- The ring lies where the arm goes through the water.
     local i=0
@@ -718,7 +728,7 @@ function P.models(M,kit)
 
   -- The head of the kraken: a large mantle, two eyes with a slit, and a beak in the middle of a crown of six arms.
   -- The crown opens upward, so the suckers show on its upper side.
-  local MANTLE,FACE,GAZE,SLIT,BLINK,BILL,JAW,THROAT,CROWN,RING,SHAFT=10,11,12,14,16,18,19,20,21,4,51
+  local MANTLE,FACE,GAZE,SLIT,BLINK,BILL,JAW,THROAT,CROWN,RING=10,11,12,14,16,18,19,20,21,4
   -- The way around the beak of the three arms on one side, from the front to the back.
   local AROUND={[0]=.5,1.25,1.95}
   local THICK={[0]=9.6,8.6,6.8,4.6,1.5}
@@ -730,115 +740,32 @@ function P.models(M,kit)
   local rail={[0]=0,.6,1,1,1}            -- The arms rise with the rail that they hold.
   local SHUT_R,SHUT_H={[0]=12,21,20,11,2},{[0]=0,15,30,38,33}
   -- The large eggs of the body give the ring of foam its size: the place along the body, the height and the three radii.
-  local BULK={[0]={-20,18,46,42,46},{-36,30,34,33,38},{-52,4,27,29,26},{18,6,29,31,25}}
-  -- A point on an egg and the way out of its skin. t runs from the top down and f runs around.
-  local function skin(x,y,z,a,b,c,t,f)
-    local nx,ny,nz=sin(t)*cos(f),sin(t)*sin(f),cos(t)
-    x,y,z=x+a*nx,y+b*ny,z+c*nz
-    nx,ny,nz=nx/a,ny/b,nz/c
-    local l=1/sqrt(nx*nx+ny*ny+nz*nz)
-    return x,y,z,nx*l,ny*l,nz*l
-  end
+  local BULK={[0]={-20,30,34,32,31},{-38,8,34,32,22},{-60,28,21,20,20},{10,8,31,29,23}}
   forms.kraken={build=function(s,o)
     local c=o.c
-    local cx,cz,ra,rb,rc=-20,18,46,42,46
     local m=s.m
     m.idle={{'look',2.8},{'blink',1.2}}
     s.node=FOAM wave(s,0,0,0,60,46,28,white)
     s.node=FOAM+1 wave(s,0,0,0,24,28,14,white)
     s.node=FOAM+2 pool(s,0,0,0,84,68,deep)
     for i=0,5 do s.node=RING+i wave(s,0,0,0,6,6,11,white) end
-    s.node=MANTLE
-    -- One number for the whole skin, so that no ink cuts the body.
-    s.n=0 egg(s,cx,0,cz,ra,rb,rc,c)
-    s.n=0 egg(s,-36,0,30,34,33,38,c)
-    s.n=0 egg(s,-52,0,4,27,29,26,c)
-    s.node=FACE
-    s.n=0 egg(s,18,0,6,29,31,25,c)
+    -- One mesh holds the mantle, the face and the beak. Each arm of the crown is a mesh of its own.
+    -- scripts/thornkeep/skins/make.py models them in Blender.
+    Rig.skin(s,'kraken_body',{{at=MANTLE},{at=FACE},{at=BILL},{at=JAW}})
+    for i=0,5 do
+      local list={}
+      for j=0,4 do list[j+1]={at=CROWN+i*5+j} end
+      Rig.skin(s,'kraken_limb',list)
+    end
     for i=0,1 do
       local d=1-2*i
-      -- The eye lies in a socket, and the lid is a fold of the skin above it.
-      s.node=FACE s.n=0 limb(s,22,d*22,17,10,d*14,20,13,14,c)
-      s.node=GAZE+i s.n=1 egg(s,0,0,0,7,9.4,9.4,o.eye,true)
-      s.node=SLIT+i s.n=1 egg(s,5.4,0,0,1.9,1.9,6.6,0x1c0e10)
+      -- The lid is a fold of the skin above the eye.
+      s.node=GAZE+i s.n=100 egg(s,0,0,0,7,9.4,9.4,o.eye,true)
+      s.node=SLIT+i s.n=100 egg(s,5.4,0,0,1.9,1.9,6.6,0x1c0e10)
       s.node=GAZE+i dot(s,7,2.6,4,0xfffbe8,2,3,3)
       s.node=BLINK+i s.n=0 egg(s,0,0,0,9.4,12.6,8,c)
     end
-    -- The beak has a hook, a lower half and a red throat. A thick lip lies around it.
-    s.node=THROAT s.n=4 egg(s,-3,0,0,7,17,13,o.band) egg(s,4,0,0,7,10.5,9,0x3a0c14) egg(s,9,0,-2,7,4.6,3,0xa84048)
-    s.node=BILL s.n=8 limb(s,0,0,0,11,0,4.5,11.5,9.4,o.horn) s.n=8 limb(s,11,0,4.5,25,0,-6.5,9.2,1.2,o.horn)
-    s.node=JAW s.n=10 limb(s,0,0,-1,16,0,-1,10,3.4,o.tip)
-    for i=0,5 do
-      for j=0,3 do
-        local a,b=CROWN+i*5+j,CROWN+i*5+j+1
-        local r,q=THICK[j],THICK[j+1]
-        s.n=12+i*5 bond(s,a,0,0,0,b,0,0,0,r,q,c)
-        if j<2 then
-          s.n=13+i*5 bond(s,a,0,0,-r*.42,b,0,0,-q*.42,r*.74,q*.74,o.under)
-        end
-        if j>0 and (i<4 and j<3 or j<2) then
-          s.node=a
-          for e=0,1 do s.n=14+i*5 egg(s,2+e*9,(1-2*e)*r*.36,-r*1.02,r*.36,r*.36,r*.16,o.sucker) end
-        end
-      end
-    end
-    -- Rocks, weed and shells grow on the back.
-    s.node=MANTLE
-    s.n=50
-    -- A crag has a ring of six points at its foot and a ridge of two points at its top.
-    local function crag(t,f,r,h,c)
-      local x,y,z,nx,ny,nz=skin(cx,0,cz,ra,rb,rc,t,f)
-      local l=1/sqrt(nz*nz+nx*nx)
-      local ux,uy,uz=nz*l,0,-nx*l
-      local vx,vy,vz=ny*uz-nz*uy,nz*ux-nx*uz,nx*uy-ny*ux
-      local function at(e,g,h) return {x+ux*e+vx*g+nx*h,y+uy*e+vy*g+ny*h,z+uz*e+vz*g+nz*h} end
-      local top={[0]=at(r*.34,-r*.3,h),at(-r*.3,r*.34,h*.74)}
-      local ring={}
-      for i=0,5 do
-        local a=i*TAU/6+2.2
-        local q=r*(.78+.1*((i*2+1)%5))
-        ring[i]=at(cos(a)*q,sin(a)*q,-4)
-      end
-      for i=0,5 do tri(s,ring[i],ring[(i+1)%6],top[i<3 and 1 or 0],c) end
-      tri(s,ring[3],top[0],top[1],c) tri(s,ring[0],top[0],top[1],c)
-    end
-    -- Moss covers the skin around the rocks.
-    s.n=0 egg(s,-22,1,46,24,20,19.6,o.weed)
-    crag(.2,2.2,13,13,o.rock)
-    s.n=62 egg(s,-4,-4,60,7,8,5.5,o.stone) s.n=63 egg(s,-24,-17,57,8,8,7,o.rock) s.n=64 egg(s,-12,13,60,5,6,4.4,o.stone)
-    -- The back has a skin of its own. A point there is on its egg.
-    local function hide(t,f)
-      if cos(f)<-.6 then return skin(-36,0,30,34,33,38,t,f) end
-      return skin(cx,0,cz,ra,rb,rc,t,f)
-    end
-    local function weed(t,f,n,step,c)
-      local x,y,z,nx,ny,nz=hide(t,f)
-      for i=1,n do
-        local a,b,d,e,g,h=hide(t+step*i,f+.1*((i*5+n)%3-1))
-        s.n=70 limb(s,x+nx,y+ny,z+nz,a+e,b+g,d+h,2.4-(i-1)*.8,2.4-i*.8,c)
-        x,y,z,nx,ny,nz=a,b,d,e,g,h
-      end
-    end
-    -- The strands hang down from the rocks.
-    weed(.4,.5,2,.34,o.weed) weed(.44,.95,2,.4,o.leaf) weed(.42,-1.05,2,.38,o.leaf)
-    -- An old harpoon with a broken shaft.
-    s.node=SHAFT limb(s,0,0,0,-12,-16,24,1.6,1.4,o.wood)
-    -- Dark patches lie in the skin. Each one is a smaller copy of the egg around it that comes out by less than one pixel, so it is flat.
-    s.node=MANTLE
-    for _,q in ipairs{{.95,1.5,.78},{1.24,.8,.62},{.92,-1.6,.8},{1.22,-.95,.6},{.6,3.0,.8},{1.12,2.45,.66},{1.2,-2.5,.7}} do
-      local t,f,m=q[1],q[2],q[3]
-      local back=cos(f)<-.6
-      local ax,az,a,b,d=back and -36 or cx,back and 30 or cz,back and 34 or ra,back and 33 or rb,back and 38 or rc
-      local x,y,z,nx,ny,nz=skin(ax,0,az,a,b,d,t,f)
-      s.n=0 egg(s,ax+(1-m)*(x-ax)+nx*.8,(1-m)*y+ny*.8,az+(1-m)*(z-az)+nz*.8,a*m,b*m,d*m,o.band)
-    end
-    -- A row of spines runs down the back.
-    for i=0,3 do
-      local x,y,z,nx,ny,nz
-      if i<3 then x,y,z,nx,ny,nz=hide(.6+.31*i,pi) else x,y,z,nx,ny,nz=skin(-52,0,4,27,29,26,.62,pi) end
-      local l=11+5*sin(1+i)
-      s.n=80+i limb(s,x-nx*3,y,z-nz*3,x+nx*l*.75-l*.25,y,z+nz*l*.75+l*.4,5-i*.5,.6,o.horn)
-    end
+    s.node=THROAT s.n=104 egg(s,4,0,0,6,9.5,8,0x3a0c14) egg(s,9,0,-2,6,4.6,3,0xa84048)
     for i=0,4 do s.node=SPRAY+i dot(s,-1,0,0,water,1,i%2==0 and 4 or 3,i%2==0 and 5 or 4) end
   end,move=function(s,p)
     local act,u,k=p.act,p.u,p.k
@@ -948,10 +875,8 @@ function P.models(M,kit)
     z=z-dip
     local g=1+.018*sin(b+.6)
     joint(MANTLE,ROOT,x,0,z,yaw,pitch,roll) stretch(MANTLE,g,g,1+.02*sin(b+.9))
-    -- After the death, the face goes below the water first and the shaft of the harpoon breaks.
+    -- After the death, the face goes below the water first.
     joint(FACE,ROOT,x-tuck,0,z-22*ease(fall,.5,.95),yaw*1.4,pitch*1.2,roll)
-    -- In a sink, the shaft leaves the surface together with the skin around it.
-    spot(SHAFT,MANTLE,-46,-22,48) local a=min(1-ease(fall,.3,.7),ease(z,-50,-34)) stretch(SHAFT,a,a,a) if a<.05 then Z[SHAFT]=0 end
     for i=0,1 do
       local d=1-2*i
       joint(GAZE+i,FACE,28.5,d*26.5,19,d*.62,-.1,0)
@@ -972,7 +897,7 @@ function P.models(M,kit)
       local lag=b-1.3*n-i%2*.8
       -- A raised crown is open to the front, so that the beak shows.
       local t=d*mix(mix(AROUND[n],.82+.46*n,high),.34+.3*n,hold)
-      local reach=short+hold*(.08-.02*n)
+      local reach=short+hold*(.05-.02*n)
       -- The strokes run along each side from the front to the back, and the two sides take turns.
       local stroke=TAU*(p.step-n/3+i%2*.5)
       local swim=pace*(1-max(high,down))*(1-hold)
@@ -997,13 +922,18 @@ function P.models(M,kit)
         end
         if aboard>0 then H[j]=max(H[j],mix(H[j],deck+THICK[j]+1,aboard*ease(X[j],ship-24,ship-6))) end
       end
+      -- An arm at rest turns its suckers to the front, a raised one turns them to the beak, and one that holds a ship turns them down.
+      local twist=mix(1.35,2.7,hold)*(1-high)*(1-.7*curl)
+      local cw,sw=cos(twist),-d*sin(twist)
       for j=0,4 do
-        local e=min(j,3)
-        local dx,dy,dz=X[e+1]-X[e],Y[e+1]-Y[e],H[e+1]-H[e]
-        local l=1/max(.01,sqrt(dx*dx+dy*dy))
-        link(CROWN+i*5+j,ROOT,X[j],Y[j],H[j],dx,dy,dz,dz*dx*l,dz*dy*l,-(dx*dx+dy*dy)*l)
-        -- The suckers of a short link move together, so that none leaves the skin.
-        stretch(CROWN+i*5+j,min(1,sqrt(dx*dx+dy*dy+dz*dz)/16),1,1)
+        -- The links lie along the bow through both neighbours, so the skin has no edges.
+        local e,q=min(j+1,4),max(j-1,0)
+        local dx,dy,dz=X[e]-X[q],Y[e]-Y[q],H[e]-H[q]
+        local flat=sqrt(dx*dx+dy*dy)
+        local l,m=1/max(.01,flat),1/max(.01,sqrt(dx*dx+dy*dy+dz*dz))
+        link(CROWN+i*5+j,ROOT,X[j],Y[j],H[j],dx,dy,dz,cw*dz*dx*l*m-sw*dy*l,cw*dz*dy*l*m+sw*dx*l,-cw*flat*m)
+        -- A short arm gets a short skin.
+        stretch(CROWN+i*5+j,min(1,1/(m*((e-q)*16))),1,1)
       end
       -- Foam lies at the bend before the tip, which is the lowest part of the arm. When one of the two is below the water,
       -- the foam moves to the place where the arm goes through it. The roots have the ring of the beak.
@@ -1271,11 +1201,10 @@ function P.models(M,kit)
   if jit then for _,q in pairs(forms) do jit.off(q.move) end end
 end
 function P.cast(add)
-  add('kraken_arm','arm',{c=0x7a3a34,band=0x5c2428,under=0xb4745e,sucker=0xf0d4b4,hole=0x8a4a42},96,120)
+  add('kraken_arm','arm',{skin='kraken_arm',c=0x7a3a34,band=0x5c2428,under=0xb4745e,sucker=0xf0d4b4,hole=0x8a4a42},96,120)
   add('sea_horror','arm',{c=0x4e3270,under=0x8a5f9c,sucker=0x9cecc4,lit=true,hole=0x2f6a62,hook=0xeadcc0},96,120)
   add('black_head','dome',{form='black',c=0x0e1836,web=0x22305a,eye=0xffd06a,gloss=0x1c2a52,shine=0x5a70a8},180,150)
-  add('kraken_head','dome',{form='kraken',c=0x7a3a34,band=0x5c2428,under=0xb4745e,sucker=0xf0d4b4,eye=0xf2dc6a,horn=0xd8bc84,tip=0x9a7248,
-    rock=0x6c6e74,stone=0x575a60,weed=0x3a5a34,leaf=0x5a7a3a,wood=0x8a6a44},220,170)
+  add('kraken_head','dome',{form='kraken',c=0x62283a,eye=0xf2dc6a},220,170)
   add('water_horse_head','dome',{form='horse',c=0x1a2c28,throat=0x2c443c,shine=0x5c8478,eye=0xdcefb4,tooth=0xe4e0c8,weed=0x304e30,leaf=0x507034},110,100)
 end
 function P.motion(T)

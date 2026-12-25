@@ -2,12 +2,12 @@
 -- stage.lua for all kinds costs a small graphics chip about ten times more for each pixel. It draws the rest: cloth, waves, streaks,
 -- rare finishes and figures in the water. All three shaders give the same picture. sculpt.lua holds the rules for the processor.
 local S={}
-S.ROUND,S.FLAT,S.OTHER=1,2,3
+S.ROUND,S.FLAT,S.OTHER,S.SKIN=1,2,3,4
 -- Return the shader for a shape from its byte a. rig.lua tells the meaning of the bits.
 S.group=require('ffi').new('uint8_t[256]')
 for a=0,255 do
   local kind,low=math.floor(a/32),a%16
-  S.group[a]=kind<2 and low==0 and S.ROUND or (kind==2 and (low==0 or low==2) or kind==3 and low%8<4) and S.FLAT or S.OTHER
+  S.group[a]=kind==7 and S.SKIN or kind<2 and low==0 and S.ROUND or (kind==2 and (low==0 or low==2) or kind==3 and low%8<4) and S.FLAT or S.OTHER
 end
 -- GLSL 3 keeps a value that is equal at all corners without work for each pixel.
 local function head(new) return new and '#pragma language glsl3\n#define FLAT flat\n' or '#define FLAT\n' end
@@ -158,6 +158,60 @@ void effect() {
   love_Canvases[0]=vec4(K.rgb*(1.0+Q.x*Texel(grain,P.xy).r),1.0);
   highp float e=clamp(P.z,0.0,1.0)*255.0;
   love_Canvases[1]=vec4(floor(e)/255.0,fract(e),K.a,1.0)*Q.y;
+}
+#endif
+]] end
+-- A mesh that bends with its bones. One draw call has many copies of one mesh, and each copy has its own bones.
+S.BONES=72                  -- The most bones of one draw call. Each one takes three rows.
+function S.skin(new) return head(new)..'#define ROWS '..S.BONES*3 ..'\n'..(new and '#define COPY float(love_InstanceID)\n' or '#define COPY 0.0\n')..[[
+varying highp vec3 P;        // The place in the figure and the depth.
+varying highp vec4 V;        // The normal, and how open the place is to the light.
+varying mediump vec3 C;      // The colour.
+FLAT varying highp vec4 W;   // The side of a ship beside the figure, as in stage.lua.
+FLAT varying highp float I;  // The number of the part.
+extern highp float wet;
+#ifdef VERTEX
+attribute highp vec4 SkinNormal;
+attribute highp vec4 SkinColor;
+attribute highp vec4 SkinBones;
+extern highp vec4 bones[ROWS];
+extern highp vec4 copies[24];
+extern highp float count;    // The bones of one copy.
+vec4 position(mat4 m, vec4 v) {
+  highp vec4 b=floor(SkinBones*255.0+0.5), n=floor(SkinNormal*255.0+0.5), place=copies[int(COPY)];
+  int i=int(COPY*count+b.x+0.5)*3, j=int(COPY*count+b.y+0.5)*3;
+  highp float w=SkinBones.z;
+  highp vec4 r=mix(bones[i],bones[j],w), s=mix(bones[i+1],bones[j+1],w), t=mix(bones[i+2],bones[j+2],w), q=vec4(v.xyz,1.0);
+  P=vec3(dot(r,q),dot(s,q),dot(t,q));
+  highp vec3 a=n.xyz/127.5-1.0;
+  V=vec4(normalize(vec3(dot(r.xyz,a),dot(s.xyz,a),dot(t.xyz,a))+vec3(0.0,0.0,1e-5)),SkinColor.a);
+  C=SkinColor.rgb*255.0;
+  I=place.z+n.w;
+  highp vec2 o=floor(place.xy), e=place.xy-o;
+  highp float k=floor(e.x*64.0), side=k*0.09817477;
+  W=vec4(-sin(side),cos(side),e.y*512.0,(e.x*64.0-k)*128.0);
+  return m*vec4(P.xy+o,0.0,1.0);
+}
+#endif
+#ifdef PIXEL
+extern Image tones;
+extern Image grain;
+bool behind(highp float z) {
+  highp float d=W.z-W.x*P.x-W.y*(z*0.8660254+P.y*0.5), h=z*0.5-P.y*0.8660254;
+  return W.w>3.0 && (d>0.0 ? h+d*0.5773503/W.y<W.w : h<W.w*0.62);
+}
+void effect() {
+  highp float z=P.z;
+  if (wet>0.5 && (z*0.5<P.y*0.8660254 || behind(z))) discard;
+  // A place in a fold gets less light, so it falls to a darker tone.
+  float d=dot(normalize(V.xyz),vec3(-0.46,-0.62,0.64))-(1.0-V.w)*0.9;
+  vec4 c=Texel(tones,vec2(d*0.5+0.5,0.25));
+  highp vec2 g=(floor(P.xy)+vec2(mod(I*7.0,64.0),mod(I*13.0,64.0)))/64.0;
+  z=(z+256.0)/512.0;
+  gl_FragDepth=z;
+  love_Canvases[0]=vec4((C/255.0*c.a+c.rgb)*(0.9+0.16*Texel(grain,g).r),1.0);
+  highp float e=clamp(z,0.0,1.0)*255.0;
+  love_Canvases[1]=vec4(floor(e)/255.0,fract(e),I/255.0,1.0);
 }
 #endif
 ]] end

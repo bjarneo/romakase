@@ -3,7 +3,7 @@
 -- Model axes: x points forward, y points to the left hand, z points up. One unit is one pixel.
 local ffi=require 'ffi'
 local S={}
-local sin,cos,floor,max,min,abs,sqrt,atan2=math.sin,math.cos,math.floor,math.max,math.min,math.abs,math.sqrt,math.atan2
+local sin,cos,floor,ceil,max,min,abs,sqrt,atan2=math.sin,math.cos,math.floor,math.ceil,math.max,math.min,math.abs,math.sqrt,math.atan2
 -- The camera looks down at 30 degrees, which gives a 2:1 ground tile.
 local CE,SE=cos(math.rad(30)),sin(math.rad(30))
 -- The light comes from the upper left of the screen.
@@ -81,6 +81,7 @@ end
 -- dim makes a pixel of a cloth darker, fold turns its light, and low is how far its hem is away.
 local function shade(s,i,nx,ny,nz,c,glow,dim,fold,low)
   local d=nx*LX+ny*-LY+nz*LZ
+  if s.shut then d=d-s.shut end
   -- Cloth spreads the light, so its dark side is not as dark as the one of a solid part.
   if fold then d=d*.84+.2+.42*s.turn*fold end
   local fin=s.fin or 0
@@ -449,6 +450,40 @@ local function drape(s,p,c,glow)
   draw(x1,y1,z1,x2,y2,z2,x3,y3,z3,false)
   draw(x1,y1,z1,x3,y3,z3,x4,y4,z4,true)
 end
+-- A mesh that bends with its bones. The bones are the shapes from the place i on. The shader in shapes.lua has the same rules.
+local function skin(s,list,i)
+  local q,spots=require 'skins'.bend(list,i)
+  local id=list[i].b
+  s.sheen,s.fin,s.gx,s.gy=false,0,0,0
+  for f=0,q.faces-1 do
+    local i1,i2,i3=q.index[f*3],q.index[f*3+1],q.index[f*3+2]
+    local a,b,c=spots+i1*6,spots+i2*6,spots+i3*6
+    local ux,uy,vx,vy=b[0]-a[0],b[1]-a[1],c[0]-a[0],c[1]-a[1]
+    local det=ux*vy-uy*vx
+    if abs(det)>1e-6 then
+      local A,B,C=q.corner[i1],q.corner[i2],q.corner[i3]
+      for py=max(0,ceil(min(a[1],b[1],c[1])+s.oy-.5)),min(s.h-1,floor(max(a[1],b[1],c[1])+s.oy-.5)) do
+        for px=max(0,ceil(min(a[0],b[0],c[0])+s.ox-.5)),min(s.w-1,floor(max(a[0],b[0],c[0])+s.ox-.5)) do
+          local x,y=px+.5-s.ox-a[0],py+.5-s.oy-a[1]
+          local u,v=(x*vy-y*vx)/det,(ux*y-uy*x)/det
+          if u>=0 and v>=0 and u+v<=1 then
+            local t=1-u-v
+            local depth=a[2]*t+b[2]*u+c[2]*v
+            local i=py*s.w+px
+            if depth>s.z[i] and dry(s,px,py,depth) then
+              local nx,ny,nz=a[3]*t+b[3]*u+c[3]*v,a[4]*t+b[4]*u+c[4]*v,a[5]*t+b[5]*u+c[5]*v
+              local l=1/max(1e-6,sqrt(nx*nx+ny*ny+nz*nz))
+              s.z[i],s.id[i]=depth,id+A.part
+              s.part,s.shut=id+A.part,(1-(A.open*t+B.open*u+C.open*v)/255)*.9
+              shade(s,i,nx*l,ny*l,nz*l,floor(A.r*t+B.r*u+C.r*v+.5)*65536+floor(A.g*t+B.g*u+C.g*v+.5)*256+floor(A.b*t+B.b*u+C.b*v+.5))
+            end
+          end
+        end
+      end
+    end
+  end
+  s.shut=nil
+end
 -- Draw the shapes that rig.lua traced.
 function S.paint(s,list,from,to)
   for i=from,to-1 do
@@ -466,6 +501,7 @@ function S.paint(s,list,from,to)
       if not s.wet or (s.top or 0)<3 or not behind(s,p.ax+p.az/2,p.ay+p.aw/2,p.bx) then speck(s,p.ax+s.ox,p.ay+s.oy,p.bx-3,p.bx,c,p.az,p.aw) end
     elseif kind==4 then streak(s,p,c)
     elseif kind==5 then wave(s,p,c,glow)
+    elseif kind==7 then if p.g==0 then skin(s,list,i) end
     else drape(s,p,c,glow) end
   end
   s.part,s.wet,s.fin=nil,nil,nil

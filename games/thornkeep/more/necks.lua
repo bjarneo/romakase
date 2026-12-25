@@ -18,6 +18,10 @@
 --   spikes=false  no spikes and no dark stripe on the back
 --   moss   the colour of a back like a hill, with rocks and pines
 --   burn   a black scar on a burnt stump
+--   skin   the name of its meshes in skins.bin: one for the body, one for a neck with its head, and one for the gold neck. With it, the
+--          options of the shape describe only the skeleton. scripts/thornkeep/skins/make.py models the meshes in Blender.
+--   snout  the length of a head            room  the least way between two heads
+--   eyes   the place of an eye on the head: forward, to the side, up, and its size
 local P={}
 local sin,cos,pi,max,min,abs,floor,sqrt,atan2=math.sin,math.cos,math.pi,math.max,math.min,math.abs,math.floor,math.sqrt,math.atan2
 local TAU=2*pi
@@ -57,7 +61,7 @@ local function fan(o)
     -- The place of the head on the ground when it sleeps, and in front of it the place of a barrel.
     local R,w=len*.92+i%2*5,f*1.5
     m.gx[i],m.gy[i]=R*cos(w),R*sin(w)
-    R=R+(o.head=='dragon' and 9 or 7)*(o.skull or 1)+7/(o.k or 1)
+    R=R+(o.snout and o.snout+.5 or o.head=='dragon' and 9 or 7)*(o.skull or 1)+7/(o.k or 1)
     m.px[i],m.py[i]=R*cos(w),R*sin(w)
     x,y=m.gx[i]-m.bx[i],m.gy[i]-m.by[i]
     m.gF[i],m.gS[i]=x*ca+y*sa,y*ca-x*sa
@@ -126,6 +130,13 @@ function P.models(M,kit)
     limb(s,0,0,-.6*g,6.8*g,0,-.7*g,1.8*g,1.1*g,o.belly)
     return 4*g,.4*g,3.2*g,1.4*g,.6*g
   end
+  -- The eyes of a head that is a mesh. They glow, and they go away when the head sleeps.
+  local function eyes(s,o,b,g,c,horn,eye)
+    local x,y,z,r=unpack(o.eyes)
+    s.node=b+EYE
+    for d=-1,1,2 do limb(s,(x-.7)*g,d*(y+.1)*g,(z+.1)*g,(x+.7)*g,d*(y-.1)*g,(z-.1)*g,r*g,r*.75*g,eye,true) end
+    return 3.4*g,.5*g,2.9*g,1.1*g,.4*g
+  end
   -- A back like a hill, with moss, rocks and small pines.
   local function hill(s,o,L,W,H)
     s.node=RUMP
@@ -149,7 +160,11 @@ function P.models(M,kit)
     end
   end
 
+  -- With a skin, only the eyes, the mouth, the light and the scar are shapes.
+  local function none() end
   local function build(s,own)
+    local limb,egg,bond=limb,egg,bond
+    if own.skin then limb,egg,bond=none,none,none end
     -- A look needs only its number of heads and the colour c.
     local o=setmetatable({},{__index=function(_,k) local v=own[k] if v==nil then v=normal[k] end return v end})
     local m,n=s.m,o.heads
@@ -168,7 +183,7 @@ function P.models(M,kit)
     s.node=RUMP egg(s,0,0,0,7.6*big,W*.9,H*.94,c)
     s.node=BODY egg(s,0,0,-.3,L*.92,W,H,c)
     -- The back is a hill, or it is darker than the sides.
-    if o.moss then hill(s,o,L,W,H) else
+    if o.moss then if not o.skin then hill(s,o,L,W,H) end else
       egg(s,-1,0,1.3,L*.86,W*.72,H*.92,c2)
       if o.spikes~=false then s.node=RUMP egg(s,-.6,0,1.1,7*big,W*.6,H*.86,c2) s.node=CHEST egg(s,-1.6,0,1.6,6.6*big,W*.74,H*1.02,c2) end
     end
@@ -177,6 +192,20 @@ function P.models(M,kit)
     -- Legs.
     local g=o.leg or 1
     m.foot,m.out=1.5*g,3.4*g
+    local skin=o.skin
+    if skin then
+      -- One skin for the trunk, the legs and the tails.
+      local list={{at=BODY},{at=CHEST},{at=RUMP}}
+      for l=0,3 do
+        list[#list+1]={at=THIGH+l,aim=SHIN+l,side=true} list[#list+1]={at=SHIN+l,aim=FOOT+l,side=true} list[#list+1]={at=FOOT+l}
+      end
+      local n=o.links or 8
+      for t=1,o.tails or 1 do
+        local node=TAIL+(t-1)*n
+        for i=0,n-1 do list[#list+1]=i<n-1 and {at=node+i,aim=node+i+1} or {at=node+i,away=node+i-1} end
+      end
+      Rig.skin(s,skin..'_body',list)
+    end
     m.seat={BODY,-L*.24,0,H*(o.moss and 1.2 or 1.02)}  -- The place of a rider, behind the necks.
     m.tread=sqrt((L*.62)^2+(W*.72+m.out)^2)  -- The way from the middle of the body to a foot.
     local claws=o.claws or 3
@@ -217,23 +246,38 @@ function P.models(M,kit)
     local q=fan(own)
     for k,v in pairs(q) do m[k]=v end
     m.mx,m.my,m.mz,m.mf,m.mh,m.nose={},{},{},{},{},{}
-    m.room,m.clear=6.2*(o.skull or 1),7+6*(o.skull or 1)
+    m.room,m.clear=(o.room or 6.2)*(o.skull or 1),7+6*(o.skull or 1)
+    if skin then
+      -- Equal necks follow each other, so the graphics chip draws them at once.
+      for q=0,o.gold and 1 or 0 do
+        for i=1,n do
+          if (q>0)==(o.gold==i) then
+            local b=NECK+(i-1)*EACH
+            local list={{at=b,turn=b+1,tube=true}}
+            for j=1,5 do list[j+1]={at=b+j,tube=true} end
+            list[7],list[8]={at=b+HEAD},{at=b+JAW}
+            Rig.skin(s,skin..(q>0 and '_gold' or '_neck'),list)
+          end
+        end
+      end
+      limb,egg=Rig.limb,Rig.egg
+    end
     for i=1,n do
       local b,gold=NECK+(i-1)*EACH,o.gold==i
-      local g=(gold and 1.3 or 1+.1*sin(i*2.4))*(o.skull or 1)
+      local g=(gold and 1.3 or skin and 1 or 1+.1*sin(i*2.4))*(o.skull or 1)
       -- The tube.
       local k1,k2=gold and o.goldc or c,gold and o.goldc2 or o.horn
-      for j=0,5 do
+      for j=0,skin and -1 or 5 do
         local r1,r2=r*(1.3-j*.115),r*(1.185-j*.115)
         local own=gold and j>=3
         bond(s,b+j,0,0,0,b+j+1,0,0,0,r1,r2*.95,own and k1 or o.ring and j%2==1 and o.ring or c)
         if j>0 and j<=(o.scutes or 3) then bond(s,b+j,0,0,-r1*.42,b+j+1,0,0,-r2*.42,r1*.74,r2*.74,j%2==0 and belly or belly2) end
         if j==2 and (o.thorns or 2)>1 or j==4 and (o.thorns or 2)>0 then s.node=b+j limb(s,1,0,r1*.6,-1.6,0,r1+2.2,1.1,.2,own and o.goldc2 or o.horn) end
       end
-      local x,z,rx,ry,rz=(o.head=='dragon' and dragon or snake)(s,o,b,g,gold and k1 or o.face or c,k2,gold and o.goldeye or o.eye)
+      local x,z,rx,ry,rz=(skin and eyes or o.head=='dragon' and dragon or snake)(s,o,b,g,gold and k1 or o.face or c,k2,gold and o.goldeye or o.eye)
       -- The inside of the mouth is also the wound of a stump, because a neck shows only one of them.
       s.node=b+MOUTH egg(s,x,0,z,rx,ry,rz,o.mouth)
-      m.nose[i]=(o.head=='dragon' and 8.4 or 6.6)*g
+      m.nose[i]=(o.snout or o.head=='dragon' and 8.4 or 6.6)*g
       m.mx[i],m.my[i],m.mz[i],m.mf[i],m.mh[i]=r*.62/rx,r*1.02/ry,r*1.02/rz,x*r*.62/rx,z*r*1.02/rz
       -- The light of a stump and of the breath. Its tail points into the neck or shows the way of a drop.
       s.node=b+GLOW limb(s,0,0,0,-2.4*r,0,0,r,.3*r,o.glow,true)
@@ -643,7 +687,7 @@ function P.models(M,kit)
         Z[b+SCAR],Z[b+GLOW]=0,0
         if kind==1 then
           Z[b+HEAD],Z[b+JAW],Z[b+EYE]=0,0,0
-          spot(b+HEAD,b+5,0,0,0) spot(b+SCAR,b+5,1.5,0,0)
+          spot(b+HEAD,b+5,0,0,0) spot(b+JAW,b+5,0,0,0) spot(b+SCAR,b+5,1.5,0,0)
           spot(b+MOUTH,b+5,1.2-m.mf[i],0,-m.mh[i]) stretch(b+MOUTH,m.mx[i],m.my[i],m.mz[i])
           Z[b+4]=1.15
           if more==7 then Z[b+5],Z[b+SCAR]=1.35,1
@@ -690,10 +734,13 @@ function P.models(M,kit)
 end
 
 function P.cast(add,C)
-  add('hydra','necks',{heads=9,gold=5,k=1.55,skull=1.1,c=0x35683f,c2=0x234c36,face=0x478a4e,belly2=0xb09a48,burn=true},160,130)
-  add('hydra_young','necks',{heads=3,k=.8,skull=1.28,c=0x4a8a4a,c2=0x3a7646,face=0x62a854,belly=0xdccf7a,belly2=0xc4b05c,horn=0xd09a58,plates=1,claws=2,links=5,tailStep=5.6,spikes=false,thorns=1,scutes=2,fan=.8,neck=20},72,64)
+  add('hydra','necks',{heads=9,gold=5,k=1.55,skull=1.1,c=0x35683f,c2=0x234c36,face=0x478a4e,belly2=0xb09a48,burn=true,
+    skin='hydra',eyes={4.2,1.72,1.5,.5},snout=8.6,room=7},160,130)
+  add('hydra_young','necks',{heads=3,k=.8,skull=1.28,c=0x4a8a4a,c2=0x3a7646,face=0x62a854,belly=0xdccf7a,belly2=0xc4b05c,horn=0xd09a58,plates=1,claws=2,links=5,tailStep=5.6,spikes=false,thorns=1,scutes=2,fan=.8,neck=20,
+    skin='young',eyes={4.2,1.72,1.5,.62},snout=8.6,room=6},72,64)
   add('eight_heads','necks',{heads=8,head='dragon',tails=8,links=5,tailStep=6.6,k=1.9,skull=1.2,neck=36,rise=.85,long=17,wide=13,high=10.4,stand=12.6,shift=-2,leg=1.6,r=3.3,claws=2,plates=2,thorns=0,
-    c=0x5e5038,c2=0x4c5c34,face=0x6a7a42,ring=0x55683a,nose=0x4c5c34,belly=0xb0a888,belly2=0x958c6c,horn=0xe0d4b8,mane=0x46602c,moss=0x52703a,eye=0xff3a2a,mouth=0xb0302e,glow=0xb48aff},220,170)
+    c=0x5e5038,c2=0x4c5c34,face=0x6a7a42,ring=0x55683a,nose=0x4c5c34,belly=0xb0a888,belly2=0x958c6c,horn=0xe0d4b8,mane=0x46602c,moss=0x52703a,eye=0xff3a2a,mouth=0xb0302e,glow=0xb48aff,
+    skin='eight',eyes={4.9,1.72,1.5,.5},snout=10.2,room=7.4},220,170)
 end
 function P.motion(T) T.clocks.necks=1 end
 

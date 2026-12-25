@@ -19,7 +19,7 @@ typedef struct { float x1,y1,z1,x2,y2,z2,x3,y3,z3,x4,y4,z4,bias,code,trim; int32
 // It holds 4 more for a figure in the water. Such a figure shows only what is above the ground of its root.
 typedef struct { float ax,ay,az,aw,bx,by,bz,bw,cx,cy,cz,cw,ox,oy; uint8_t r,g,b,a; } tk_shape;
 ]]
-R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK,R.WAVE,R.CLOTH=0,1,2,3,4,5,6
+R.LIMB,R.EGG,R.FACE,R.DOT,R.STREAK,R.WAVE,R.CLOTH,R.SKIN=0,1,2,3,4,5,6,7
 -- A colour can carry a finish above its 24 bits: the look of a rare dye, or the strands of hair, fur and straw.
 -- A finish uses the bits 1, 2 and 8 of the alpha byte. Gold and silver share one, and the colour tells them apart.
 R.finish={ember=1,night=3,gold=8,silver=8,frost=9,spring=10,strand=11}
@@ -208,6 +208,20 @@ function R.wave(s,x,y,z,rx,ry,wide,c) put(s.waves,0,c,5,false,x,y,z,rx,ry,wide,s
 function R.pool(s,x,y,z,rx,ry,c) put(s.waves,0,c,5,true,x,y,z,rx,ry,0,s.node) end
 -- A soft spot of mist or smoke. Where these spots overlap, the denser one shows, so they join into one cloud. The way 1 marks them.
 function R.mist(s,x,y,z,rx,ry,c) put(s.waves,0,c,5,true,x,y,z,rx,ry,1,s.node) end
+-- A mesh from skins.bin that bends with the nodes. Its bones stand in the order of the file. Each bone is a table:
+--   at    the node that gives the place             turn  another node that gives the axes, or nil for the same node
+--   aim   the node to which the x axis points, for a node that has no turn of its own. away is the node from which it points
+--   side  the front of the node and not its top gives the last axis, for a bone that stands upright
+--   tube  the size of the node changes only the thickness of the skin and not its length
+-- One bone takes one shape of the list. The shape holds the way from the mesh to the view.
+function R.skin(s,name,bones)
+  local q=assert(require 'skins'.all()[name],'There is no skin with the name '..name)
+  assert(#bones==q.bones,'The skin '..name..' has '..q.bones..' bones')
+  for _,b in ipairs(bones) do for _,k in ipairs{'at','turn','aim','away'} do assert(not b[k] or b[k]<NODES,'A bone uses a node above the limit') end end
+  s.skins=s.skins or {}
+  -- Two skins that touch need different numbers for the ink. A skin can use 4 numbers for its own parts.
+  s.skins[#s.skins+1]={skin=q,bones=bones,id=1+#s.skins*4%116}
+end
 -- Record a look. The model keeps its measures in s.m. With s.m.wet, the figure stands in the water.
 function R.record(model,o)
   local s={o=o,n=0,node=0,m={},limbs={},eggs={},faces={},dots={},trails={},waves={},cloths={},tide=0,move=model.move}
@@ -238,6 +252,7 @@ function R.record(model,o)
   s.waves,s.waveCount=pack(s.waves,'tk_wave',{'x','y','z','rx','ry','wide','n'})
   s.cloths,s.clothCount=pack(s.cloths,'tk_cloth',{'x1','y1','z1','x2','y2','z2','x3','y3','z3','x4','y4','z4','bias','code','trim','n1','n2','n3','n4'})
   s.count=s.limbCount+s.eggCount+s.faceCount+s.dotCount+s.trailCount+s.waveCount+s.clothCount
+  for _,q in ipairs(s.skins or {}) do s.count=s.count+q.skin.bones end
   return s
 end
 
@@ -468,8 +483,71 @@ local function waves(list,count,out,n,k,tide)
   x0,y0,x1,y1=l,t,r,b
   return n
 end
+-- The matrix of a bone in the view: three rows, each with the place at its end.
+local B=ffi.new('float[12]')
+local function bone(b)
+  local m,t=N+b.at*12,N+(b.turn or b.at)*12
+  local a1,b1,c1,a2,b2,c2,a3,b3,c3=t[0],t[4],t[8],t[1],t[5],t[9],t[2],t[6],t[10]
+  if b.aim or b.away then
+    -- The x axis leads to the next node, and the z axis stays close to the one of the node.
+    local q=N+(b.aim or b.away)*12
+    local x,y,z=q[3]-m[3],q[7]-m[7],q[11]-m[11]
+    if b.away then x,y,z=-x,-y,-z end
+    if b.side then a3,b3,c3=a1,b1,c1 end
+    local k=sqrt(a3*a3+b3*b3+c3*c3)
+    local l=k/max(1e-6,sqrt(x*x+y*y+z*z))
+    if l<k*1e5 then
+      a1,b1,c1=x*l,y*l,z*l
+      l=(a3*a1+b3*b1+c3*c1)/(k*k)
+      a3,b3,c3=a3-a1*l,b3-b1*l,c3-c1*l
+      l=k/max(1e-6,sqrt(a3*a3+b3*b3+c3*c3))
+      a3,b3,c3=a3*l,b3*l,c3*l
+      -- The axes of the view are left-handed, because y points down there.
+      a2,b2,c2=-(b3*c1-c3*b1)/k,-(c3*a1-a3*c1)/k,-(a3*b1-b3*a1)/k
+    end
+  end
+  local wide=Z[b.at]
+  local long=b.tube and wide>0 and 1 or wide
+  B[0],B[1],B[2],B[3]=a1*long,a2*wide,a3*wide,m[3]
+  B[4],B[5],B[6],B[7]=b1*long,b2*wide,b3*wide,m[7]
+  B[8],B[9],B[10],B[11]=c1*long,c2*wide,c3*wide,m[11]
+  return wide
+end
+R.bone,R.B=bone,B
+local function skins(list,out,n,wet)
+  local l,t,r,b=x0,y0,x1,y1
+  for _,s in ipairs(list) do
+    local skin,from,shows=s.skin,n,false
+    for i,q in ipairs(s.bones) do
+      local p=skin.bone[i-1]
+      if bone(q)>0 then
+        shows=true
+        -- The box around the corners of this bone.
+        local x,y,z,u,v,w=p.mid[0],p.mid[1],p.mid[2],p.half[0],p.half[1],p.half[2]
+        local cx,cy,cz=B[0]*x+B[1]*y+B[2]*z+B[3],B[4]*x+B[5]*y+B[6]*z+B[7],B[8]*x+B[9]*y+B[10]*z+B[11]
+        local hx,hy,hz=abs(B[0])*u+abs(B[1])*v+abs(B[2])*w,abs(B[4])*u+abs(B[5])*v+abs(B[6])*w,abs(B[8])*u+abs(B[9])*v+abs(B[10])*w
+        if not wet or (cz+hz)*SE-(cy-hy)*CE>0 then
+          local d=cy+hy
+          if wet then d=min(d,(cz+hz)*FLAT) end
+          l,r,t,b=min(l,cx-hx),max(r,cx+hx),min(t,cy-hy),max(b,d)
+        end
+      end
+      local a,o=p.back,out[n]
+      n=n+1
+      o.ax,o.ay,o.az,o.aw=B[0]*a[0]+B[1]*a[4]+B[2]*a[8],B[0]*a[1]+B[1]*a[5]+B[2]*a[9],B[0]*a[2]+B[1]*a[6]+B[2]*a[10],B[0]*a[3]+B[1]*a[7]+B[2]*a[11]+B[3]
+      o.bx,o.by,o.bz,o.bw=B[4]*a[0]+B[5]*a[4]+B[6]*a[8],B[4]*a[1]+B[5]*a[5]+B[6]*a[9],B[4]*a[2]+B[5]*a[6]+B[6]*a[10],B[4]*a[3]+B[5]*a[7]+B[6]*a[11]+B[7]
+      o.cx,o.cy,o.cz,o.cw=B[8]*a[0]+B[9]*a[4]+B[10]*a[8],B[8]*a[1]+B[9]*a[5]+B[10]*a[9],B[8]*a[2]+B[9]*a[6]+B[10]*a[10],B[8]*a[3]+B[9]*a[7]+B[10]*a[11]+B[11]
+      o.r,o.g,o.b,o.a=skin.id,i-1,s.id,wet and 228 or 224
+    end
+    if not shows then n=from end
+  end
+  x0,y0,x1,y1=l,t,r,b
+  return n
+end
+if jit then jit.off(skins) end
 function R.trace(f,out,n)
   local k,wet=R.k,f.m.wet
+  if f.skins then n=skins(f.skins,out,n,wet) end
   if f.waveCount>0 then n=waves(f.waves,f.waveCount,out,n,k,f.tide) end
   if f.trailCount>0 then n=streaks(f.trails,f.trailCount,out,n,f.trailLevel) end
   n=limbs(f.limbs,f.limbCount,out,n,k,wet)
