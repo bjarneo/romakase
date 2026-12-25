@@ -1,12 +1,12 @@
 ---
 import '../styles/landing.css';
 import Base from '../layouts/Base.astro';
-import Foot from '../components/Foot.astro';
 import Logo from '../components/Logo.astro';
-import { defaultScheme, schemes } from '../data/schemes';
-import { shaderLook, systems } from '../data/systems';
+import { schemes } from '../data/schemes';
+import { shaderLook, systems, type System } from '../data/systems';
 import { games } from '../data/games';
 import street from '../../../packages/romakase-theme/art/scenes/sushi-bar.webp?url';
+import trailer from '../../../docs/romakase.mp4?url';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const asset = (p: string) => `${base}${p}`;
@@ -15,15 +15,29 @@ const releases = `${repo}/releases/latest`;
 const handheld = asset('docs/anbernic-h700/');
 const tryHref = asset('try/');
 const community = asset('games/');
+const streetAlt = 'Pixel art of a small sushi bar on a rainy night, with red lanterns, a blue door curtain and a cat asleep under the window';
 
 const first = systems.findIndex((s) => s.id === 'snes');
 const current = systems[first];
-const near = (step: number) => systems[(first + step + systems.length) % systems.length].name;
-const scaling = (s: (typeof systems)[number]) => (s.fit ? 'Fit to screen, 4:3' : 'Whole pixels only');
-const scene = (id: string) => (id === 'romakase' ? street : asset(`scenes/${id}.webp`));
+const near = (step: number) => systems[(first + step + systems.length) % systems.length];
+const scaling = (s: System) => (s.fit ? 'Fit to screen, 4:3' : 'Whole pixels only');
+const scene = (s: System) => (s.id === 'romakase' ? street : asset(`scenes/${s.id}.webp`));
+const sceneAlt = (s: System) => (s.id === 'romakase' ? streetAlt : `Pixel art scene for ${s.name}`);
 
-// The default scheme comes first.
-const swatches = [...schemes].sort((a, b) => Number(b.id === defaultScheme) - Number(a.id === defaultScheme));
+// The hardware section starts with Tokyo Night, as the launcher does. The
+// default scheme of the website comes second.
+const order = ['tokyo-night', 'retro-82'];
+const rank = (id: string) => (order.indexOf(id) + order.length + 1) % (order.length + 1);
+const swatches = [...schemes].sort((a, b) => rank(a.id) - rank(b.id));
+const launcher = swatches[0];
+const inks = `--bg:${launcher.bg};--fg:${launcher.fg};--bright-fg:${launcher.brightFg};--dark-fg:${launcher.darkFg};--muted:${launcher.muted};--accent:${launcher.accent};--selection:${launcher.selection}`;
+
+// What scripts/landing.ts shows for each system.
+const shown = systems.map((s) => ({
+  id: s.id, name: s.name, core: s.core, shader: s.shader, look: shaderLook[s.shader], scaling: scaling(s), scene: scene(s), alt: sceneAlt(s),
+}));
+
+const [feature, ...courses] = games;
 
 const shortcuts = [
   ['A', 'Open the Game Menu'],
@@ -41,16 +55,23 @@ const flash = [
   'lsblk',
   'sudo dd if=romakase-x86_64.img of=/dev/sdX bs=4M conv=fsync status=progress',
 ].join('\n');
+
+// The nigiri: grains of rice for saved things, salmon roe for changes.
+const grains = [[104, 332, -18], [476, 328, 14], [190, 334, 20], [538, 324, -24], [146, 366, 6], [446, 346, -10]];
+const roe = [[120, 124], [498, 98], [186, 92], [556, 126], [152, 106], [440, 82]];
 ---
 <Base
   title="RomakaseOS | Retro gaming OS for PCs and handhelds"
   description="RomakaseOS turns a PC or an Anbernic H700 handheld into a games console. It boots straight to your games, and six original games come with it. Try it in your browser."
-  themeColor="#04133a"
+  themeColor="#ff6b4a"
 >
-  <div class="lp" id="top">
-    <!-- The shop at night. The colours here stay the same in every scheme. -->
-    <header class="hero night">
-      <div class="lp-wrap hero-copy">
+  <div class="home" id="top">
+    <header class="hero salmon">
+      <svg class="grain-art" aria-hidden="true" viewBox="0 0 1440 700" preserveAspectRatio="xMidYMid slice" fill="none" stroke-linecap="round">
+        <g stroke="#ff8566" stroke-width="46"><path d="M-60 640C260 560 420 330 620 -80M240 780C560 660 760 380 900 -80M600 800C880 660 1060 380 1160 -80M930 800C1160 660 1330 400 1420 -80M1240 800C1400 680 1520 480 1580 200" /></g>
+        <g stroke="#ffa58c" stroke-width="10"><path d="M90 720C410 610 590 350 760 -80M420 800C720 660 910 380 1030 -80M770 800C1020 660 1195 390 1290 -80M1090 800C1290 670 1430 430 1500 40" /></g>
+      </svg>
+      <div class="wide hero-in">
         <nav class="nav" aria-label="Main">
           <a class="nav-home" href={base} aria-label="RomakaseOS home"><Logo class="nav-logo" /></a>
           <a class="nav-more" href="#systems">Systems</a>
@@ -60,275 +81,362 @@ const flash = [
           <a href="#install">Install</a>
           <a href={repo}>GitHub</a>
         </nav>
-        <h1>Sit down and play.</h1>
-        <div class="hero-row">
-          <p>RomakaseOS turns a PC or an Anbernic H700 handheld into a games console. It boots straight to your games, with no desktop. Kids mode shows only the games that you pick.</p>
-          <div class="ctas">
-            <a class="btn cta cta-solid" href={tryHref}>Play in your browser</a>
-            <a class="btn cta cta-line" href={releases}>Download for PC</a>
+        <div class="hero-copy">
+          <h1>Sit down<br />and play.</h1>
+          <div class="hero-row">
+            <p>RomakaseOS turns a PC or an Anbernic H700 handheld into a games console. It boots straight to your games, with no desktop.</p>
+            <div class="ctas">
+              <a class="pill cta cta-solid" href={tryHref}>Play in your browser</a>
+              <a class="pill cta" href={releases}>Download for PC</a>
+            </div>
+          </div>
+          <div class="kana">
+            <p>Omakase: “I’ll leave it to you.”</p>
+            <span lang="ja" aria-hidden="true">おまかせ</span>
           </div>
         </div>
       </div>
-      <div class="street">
-        <div class="street-art">
-          <img
-            src={street}
-            width="1536"
-            height="1024"
-            fetchpriority="high"
-            alt="Pixel art of a small sushi bar on a rainy night, with red lanterns, a blue door curtain and a cat asleep under the window"
-          />
-          <div class="glow" style="left:12%" aria-hidden="true"></div>
-          <div class="glow b" style="left:24.5%" aria-hidden="true"></div>
-          <div class="glow c" style="left:34.5%" aria-hidden="true"></div>
-          <button type="button" class="cat" id="cat" aria-label="Pet the cat"></button>
-          <div role="status"><span class="purr" id="purr" hidden></span></div>
+
+      <!-- The track holds the plates twice, so the loop has no seam. -->
+      <div class="belt" id="belt" role="group" aria-label="Systems on the conveyor belt. Pick one to see its settings.">
+        <div class="belt-track">
+          {[false, true].map((copy) => systems.map((s, i) => (
+            <button
+              type="button"
+              class:list={['plate', `plate-${s.shader}`, { copy }]}
+              data-system={i}
+              aria-label={s.name}
+              aria-pressed={i === first ? 'true' : 'false'}
+              aria-hidden={copy ? 'true' : undefined}
+              tabindex={copy ? -1 : undefined}
+            >
+              {s.id === 'romakase'
+                ? <Logo class="plate-dish plate-logo" />
+                : <img class="plate-dish" src={asset(`plates/${s.id}.webp`)} alt="" style={`width:${s.plate[0]}px;height:${s.plate[1]}px`} decoding="async" />}
+              <svg class="plate-ware" aria-hidden="true" viewBox="0 0 270 92" width="270" height="92">
+                <path d="M78 62h114l-12 26H90zM3 38c0 24 58 42 132 42s132-18 132-42z" fill="var(--rim)" />
+                <ellipse cx="135" cy="37" rx="132" ry="35" fill="var(--plate)" />
+                <ellipse cx="135" cy="35" rx="98" ry="22" fill="#f8faf6" />
+              </svg>
+              <span class="plate-name">{s.name}</span>
+            </button>
+          )))}
         </div>
-        <div class="street-fade" aria-hidden="true"></div>
       </div>
-      <canvas class="rain" id="rain" aria-hidden="true"></canvas>
     </header>
 
     <main>
-      <section id="systems" class="sec sec-systems" aria-labelledby="systems-h">
-        <div class="lp-wrap sec-head">
-          <h2 id="systems-h">Pick a system.</h2>
-          <p class="soft">The image holds 25 systems. Each one comes with its core, shader and scaling already chosen, the way an omakase chef chooses for you. Browse the band below like you would on the TV.</p>
+      <section id="systems" class="wide systems" aria-labelledby="systems-h">
+        <div class="legend">
+          <strong>The plate colour is the shader.</strong>
+          <span><i class="dot plate-crt"></i>CRT scanlines</span>
+          <span><i class="dot plate-lcd"></i>LCD subpixel grid</span>
+          <span><i class="dot plate-sharp"></i>Sharp pixels</span>
+          <span><i class="dot plate-native"></i>Native, the house plate</span>
+          <button type="button" id="belt-toggle">Stop the belt</button>
         </div>
 
-        <div class="band" id="band" role="group" aria-label="Systems. Use the left and right arrow keys to browse.">
-          {systems.map((s, i) => (
-            <button
-              type="button"
-              class:list={['slice', { far: Math.abs(i - first) > 2 }]}
-              aria-label={s.name}
-              aria-pressed={i === first ? 'true' : 'false'}
-              data-id={s.id}
-              data-core={s.core}
-              data-shader={s.shader}
-              data-look={shaderLook[s.shader]}
-              data-scale={scaling(s)}
-            >
-              <img src={scene(s.id)} alt="" width="1080" height="720" loading="lazy" decoding="async" />
-            </button>
-          ))}
+        <div class="head">
+          <h2 id="systems-h">Pick a plate.</h2>
+          <p>The image holds 25 systems. Each one comes with its core, shader and scaling already chosen, the way an omakase chef chooses for you.</p>
         </div>
 
-        <div class="lp-wrap">
-          <div class="picker">
-            <button type="button" class="step" id="sys-prev">
-              <svg viewBox="0 0 10 12" width="18" height="22" aria-hidden="true"><path d="M10 0v12L0 6z" /></svg>
-              <span class="sr-only">Previous system:</span>
-              <span id="sys-prev-name">{near(-1)}</span>
-            </button>
-            <p class="sys-name" id="sys-name" aria-live="polite">{current.name}</p>
-            <button type="button" class="step" id="sys-next">
-              <span class="sr-only">Next system:</span>
-              <span id="sys-next-name">{near(1)}</span>
-              <svg viewBox="0 0 10 12" width="18" height="22" aria-hidden="true"><path d="M0 0v12L10 6z" /></svg>
-            </button>
+        <div class="order">
+          <img class="order-scene" id="sys-scene" src={scene(current)} alt={sceneAlt(current)} width="1080" height="720" decoding="async" />
+          <div class="order-text">
+            <p class="order-name" data-sys-name aria-live="polite">{current.name}</p>
+            <dl class="facts">
+              <div><dt>Core</dt><dd><code id="sys-core">{current.core}</code></dd></div>
+              <div><dt>Shader</dt><dd class="look"><i class={`dot plate-${current.shader}`} id="sys-dot"></i><span id="sys-look">{shaderLook[current.shader]}</span></dd></div>
+              <div><dt>Scaling</dt><dd id="sys-scale">{scaling(current)}</dd></div>
+              <div><dt>Games go in</dt><dd><code>/userdata/roms/<span id="sys-id">{current.id}</span>/</code></dd></div>
+            </dl>
+            <div class="arrows">
+              <button type="button" class="pill arrow" data-step="-1" aria-label="Previous system">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="M20 12H4M10 5l-7 7 7 7" /></svg>
+              </button>
+              <button type="button" class="pill arrow" data-step="1" aria-label="Next system">
+                <svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><path d="M4 12h16M14 5l7 7-7 7" /></svg>
+              </button>
+            </div>
           </div>
-          <dl class="facts">
-            <div><dt>Core</dt><dd><code id="sys-core">{current.core}</code></dd></div>
-            <div><dt>Shader</dt><dd id="sys-look">{shaderLook[current.shader]}</dd></div>
-            <div><dt>Scaling</dt><dd id="sys-scale">{scaling(current)}</dd></div>
-            <div><dt>Put games in</dt><dd><code>/userdata/roms/<span id="sys-id">{current.id}</span>/</code></dd></div>
-          </dl>
-          <p class="soft also">Also in the image: Famicom, Famicom Disk System, SG-1000, Sega CD, PC Engine CD and TurboGrafx-16. Empty systems stay hidden until you add a game.</p>
+        </div>
+        <p class="also">Also in the image: Famicom, Famicom Disk System, SG-1000, Sega CD, PC Engine CD and TurboGrafx-16. Empty systems stay hidden until you add a game.</p>
 
-          <div class="schemes-head">
-            <h3 id="schemes">Twelve colour schemes from Omarchy</h3>
-            <p class="soft">Pick one. It re-inks this page the way it re-inks your TV.</p>
+        <div class="defaults">
+          <div class="defaults-text">
+            <h3>You don’t have to order.</h3>
+            <div>
+              <p><strong>Picture.</strong> Whole pixels, each core’s own aspect ratio and no smoothing.</p>
+              <p><strong>Saves.</strong> A game saves when you quit and loads when you come back.</p>
+              <p><strong>Hotkeys.</strong> The same shortcuts work on every pad.</p>
+            </div>
           </div>
-          <div class="schemes" role="group" aria-labelledby="schemes">
+          <div class="defaults-conf">
+            <p><strong>Not to your taste?</strong> Change any default in one text file.</p>
+            <pre class="code" tabindex="0" aria-label="Example settings"><span class="rem"># /userdata/system/romakase.conf</span>{`
+global.rewind=true
+snes.shader=sharp`}</pre>
+          </div>
+        </div>
+      </section>
+
+      <section id="games" class="nori" aria-labelledby="games-h">
+        <div class="wide sec">
+          <div class="head">
+            <h2 id="games-h">Six courses, on the house.</h2>
+            <p>The first boot already has something to play. All six are originals under the MIT licence.</p>
+          </div>
+          <div class="courses">
+            <article class="course feature">
+              <img src={asset(`games/${feature.slug}.webp`)} alt={feature.alt} width="960" height="544" loading="lazy" decoding="async" />
+              <div class="feature-head">
+                <h3>{feature.name}</h3>
+                <p><strong>{feature.genre}, {feature.count.toLowerCase()}, {feature.players}</strong></p>
+              </div>
+              <p class="feature-desc">{feature.desc}</p>
+            </article>
+            {courses.map((g) => (
+              <article class="course">
+                <img src={asset(`games/${g.slug}.webp`)} alt={g.alt} width="960" height="544" loading="lazy" decoding="async" />
+                <h3>{g.name}</h3>
+                <p><strong>{g.genre}, {g.players}.</strong> {g.short}</p>
+              </article>
+            ))}
+          </div>
+          <p class="courses-more">Players share their own games too. <a href={community}>Browse the community games</a></p>
+        </div>
+      </section>
+
+      <section id="read-only" class="wasabi" aria-labelledby="ro-h">
+        <div class="wide sec">
+          <div class="head">
+            <h2 id="ro-h">The counter is wiped every night.</h2>
+            <p>Updates are signed, and you can keep playing while one installs. The old version stays on the drive, so you can go back from the same menu.</p>
+          </div>
+          <div class="wipe">
+            <svg class="nigiri" id="nigiri" role="img" aria-label="A piece of nigiri. The salmon on top is memory, the seaweed band is the system and the rice is your partition." viewBox="0 30 660 396">
+              <ellipse cx="330" cy="396" rx="312" ry="28" fill="#8fb02a" />
+              <path d="M92 238c-34 14-52 58-38 100 14 44 70 58 276 58s262-14 276-58c14-42-4-86-38-100z" fill="#f8faf6" stroke="#0e1f1b" stroke-width="7" stroke-linejoin="round" />
+              <path fill="none" stroke="#b4c0b4" stroke-width="5" stroke-linecap="round" d="M88 318q10-10 22-4M132 352q12 6 22-4M168 306q12-6 20 6M196 364q12 4 22-6M112 372q10 4 20 0M224 322q8-12 20-6M430 322q12-8 22 2M470 360q12 6 22-4M508 312q12-6 22 4M546 350q10-10 20-2M424 368q10 4 20-2M578 316q8 8 4 18M74 346q2 10 10 14" />
+              <g id="grains" fill="#3d6fe0">
+                {grains.map(([x, y, turn], i) => (
+                  <rect class:list={{ on: i < 2 }} x={x} y={y} width="26" height="12" rx="6" transform={`rotate(${turn} ${x + 13} ${y + 6})`} />
+                ))}
+              </g>
+              <g class="topping">
+                <path d="M34 226C22 142 128 72 330 66s304 66 296 156c-4 44-58 52-112 40-106-24-262-24-366 6-62 18-108 2-114-42z" fill="#ff6b4a" stroke="#0e1f1b" stroke-width="7" stroke-linejoin="round" />
+                <path fill="none" stroke="#ffc4b2" stroke-width="13" stroke-linecap="round" d="M84 226c-2-44 18-76 54-98M146 236c-6-58 14-104 54-128M214 222c-4-56 12-98 40-124M432 214c10-52 2-90-20-116M500 222c14-54 0-94-32-114M566 232c14-42 0-78-36-100" />
+                <g id="roe" fill="#d92b12" stroke="#0e1f1b" stroke-width="4">
+                  {roe.map(([x, y], i) => <circle class:list={{ on: i < 2 }} cx={x} cy={y} r="17" />)}
+                </g>
+              </g>
+              <path d="M262 62c44-6 92-6 136 0l6 334c-46 6-102 6-148 0z" fill="#0e1f1b" />
+              <path stroke="#29463e" stroke-width="3" stroke-linecap="round" d="M282 96v66M304 140v90M330 84v52M352 176v84M376 104v70M286 250v80M318 288v70M368 300v62M342 330v40" />
+            </svg>
+            <div class="wipe-text">
+              <dl class="layers">
+                <div><dt><i class="swab swab-ram" aria-hidden="true"></i>Memory, gone at power-off</dt><dd id="ram">a package you tried, a config edit</dd></div>
+                <div><dt><i class="swab swab-sys" aria-hidden="true"></i>System, read-only</dt><dd><code>romakase.sfs</code> holds the whole OS in one compressed file. Nothing writes to it.</dd></div>
+                <div><dt><i class="swab swab-share" aria-hidden="true"></i>Your partition, always kept</dt><dd id="share">Lava Chicken save, three SNES games</dd></div>
+              </dl>
+              <div class="wipe-acts">
+                <button type="button" class="pill act" id="act-mess">Change the system</button>
+                <button type="button" class="pill act" id="act-save">Save something</button>
+                <button type="button" class="pill act act-solid" id="act-power">Cut the power</button>
+              </div>
+              <p class="wipe-status" id="wipe-status" aria-live="polite">Try it. Change the system, save something, then cut the power.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- This section prints with the scheme tokens. The buttons re-ink it. -->
+      <section id="hardware" class="hardware" aria-labelledby="hw-h" style={inks}>
+        <div class="wide sec">
+          <div class="head">
+            <h2 id="hw-h">On the TV, or in your hand.</h2>
+            <p id="schemes">Twelve colour schemes come from Omarchy. Pick one. It re-inks this section the way it re-inks your TV.</p>
+          </div>
+
+          <div class="devices">
+            <div class="tv">
+              <div class="tv-frame">
+                <div class="tv-screen">
+                  <div class="tv-top"><Logo class="tv-logo" /><span>21:59</span></div>
+                  <div class="tv-band" id="tv-band">
+                    {[-2, -1, 0, 1, 2].map((d) => (
+                      <div class:list={{ mid: d === 0 }}><img src={scene(near(d))} alt="" width="1080" height="720" loading="lazy" decoding="async" /></div>
+                    ))}
+                  </div>
+                  <div class="tv-pick">
+                    <button type="button" data-step="-1"><span class="sr-only">Previous system: </span><span id="tv-prev">{near(-1).name}</span></button>
+                    <span class="tv-name" data-sys-name>{current.name}</span>
+                    <button type="button" data-step="1"><span class="sr-only">Next system: </span><span id="tv-next">{near(1).name}</span></button>
+                  </div>
+                  <p class="tv-hints" aria-hidden="true"><b>A</b>Open<b>X</b>Search<b>START</b>Menu</p>
+                </div>
+              </div>
+              <div class="tv-foot" aria-hidden="true"></div>
+            </div>
+
+            <div class="hand" aria-hidden="true">
+              <div class="hand-screen">
+                <img id="hand-scene" src={scene(current)} alt="" width="1080" height="720" loading="lazy" decoding="async" />
+                <p data-sys-name>{current.name}</p>
+              </div>
+              <svg viewBox="0 0 264 170" width="264" height="170">
+                <path d="M40 14h22v22h22v22H62v22H40V58H18V36h22z" fill="#0e1f1b" />
+                <g fill="#ff6b4a"><circle cx="212" cy="18" r="13" /><circle cx="212" cy="76" r="13" /><circle cx="183" cy="47" r="13" /><circle cx="241" cy="47" r="13" /></g>
+                <g fill="#0e1f1b"><circle cx="84" cy="130" r="30" /><circle cx="180" cy="130" r="30" /><rect x="108" y="28" width="20" height="9" rx="4" /><rect x="136" y="28" width="20" height="9" rx="4" /></g>
+                <g fill="#3a564d"><circle cx="84" cy="130" r="18" /><circle cx="180" cy="130" r="18" /></g>
+              </svg>
+            </div>
+          </div>
+
+          <div class="schemes" role="group" aria-label="Colour schemes">
             {swatches.map((s) => (
               <button
                 type="button"
-                class="btn swatch"
+                class="pill swatch"
                 data-scheme={s.id}
-                aria-pressed={s.id === defaultScheme ? 'true' : 'false'}
-                style={`--s-bg:${s.bg};--s-fg:${s.fg};--s-muted:${s.muted};--s-accent:${s.accent};--s-sel:${s.selection}`}
-              >
-                <span class="chips" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span>{s.label}</span>
-              </button>
+                aria-pressed={s === launcher ? 'true' : 'false'}
+                style={`--s-bg:${s.bg};--s-fg:${s.fg};--s-accent:${s.accent}`}
+              ><i aria-hidden="true"></i>{s.label}</button>
             ))}
           </div>
-        </div>
-      </section>
 
-      <!-- The menu, printed on paper. -->
-      <section id="games" class="sec paper" aria-labelledby="games-h">
-        <div class="lp-wrap">
-          <div class="sec-head">
-            <h2 id="games-h">Six courses, on&nbsp;the&nbsp;house.</h2>
-            <p class="soft">RomakaseOS ships its own games, so the first boot already has something to play. All six are originals under the MIT licence.</p>
-          </div>
-          <div class="menu">
-            <div class="dishes" role="group" aria-label="Games">
-              {games.map((g, i) => (
-                <button type="button" class="dish" aria-pressed={i === 0 ? 'true' : 'false'} data-game={g.slug}>
-                  <span>{g.name}</span>
-                  <span class="genre">{g.genre}</span>
-                </button>
-              ))}
+          <div class="machines">
+            <div>
+              <h3>PC</h3>
+              <p>Any x86_64 computer that boots in UEFI mode, with a USB stick, SSD or other drive of 1794 MiB or more. The launcher scales cleanly up to 4K.</p>
+              <a href={releases}>Get the PC image</a>
             </div>
-            <div class="plates" aria-live="polite">
-              {games.map((g, i) => (
-                <article class="plate" id={`game-${g.slug}`} aria-label={g.name} hidden={i !== 0}>
-                  <div class="plate-frame">
-                    <img src={asset(`games/${g.slug}.webp`)} alt={g.alt} width="960" height="544" loading="lazy" decoding="async" />
-                  </div>
-                  <div class="plate-text">
-                    <p class="plate-desc">{g.desc}</p>
-                    <p class="plate-meta"><strong>{g.count}</strong><br />{g.players}</p>
-                  </div>
-                </article>
-              ))}
+            <div>
+              <h3>Anbernic H700 handhelds</h3>
+              <p>RG35XX Plus, H, SP, 2024 and Pro. RG40XX H and V. RG28XX, RG34XX, RG34XX SP and RG CubeXX. They boot from their own microSD image.</p>
+              <a href={handheld}>Read the handheld guide</a>
             </div>
-          </div>
-          <p class="menu-more">Players share their own games too. <a href={community}>Browse the community games</a></p>
-        </div>
-      </section>
-
-      <section id="read-only" class="sec" aria-labelledby="ro-h">
-        <div class="lp-wrap split">
-          <div class="split-copy">
-            <h2 id="ro-h">The counter is wiped every night.</h2>
-            <p class="soft">The system is one read-only image, the same on every boot. Changes to it sit in memory and disappear at power-off. Your games, saves and settings live on their own partition, which the system never replaces.</p>
-            <p class="soft">Updates are signed, and you can keep playing while one installs. The old version stays on the drive, so you can go back from the same menu.</p>
-          </div>
-          <div class="split-main">
-            <div class="slabs" id="slabs">
-              <div class="slab slab-ram">
-                <div class="slab-head"><strong>Memory</strong><span>gone at power-off</span></div>
-                <div class="chips-row" id="ram"><span class="chip">a package you tried</span></div>
-              </div>
-              <div class="slab slab-sys">
-                <div class="slab-head"><strong>System</strong><span>read-only</span></div>
-                <p><code>romakase.sfs</code> holds the whole OS in one compressed file. Nothing writes to it.</p>
-              </div>
-              <div class="slab slab-share">
-                <div class="slab-head"><strong>Your partition</strong><span>always kept</span></div>
-                <div class="chips-row" id="share"><span class="chip">Lava Chicken save</span><span class="chip">three SNES games</span></div>
-              </div>
-            </div>
-            <div class="slab-actions">
-              <button type="button" class="btn act" id="act-mess">Change the system</button>
-              <button type="button" class="btn act" id="act-save">Save something</button>
-              <button type="button" class="btn act act-solid" id="act-power">Cut the power</button>
-            </div>
-            <p class="soft slab-status" id="slab-status" aria-live="polite">Try it. Change the system, save something, then cut the power.</p>
           </div>
         </div>
       </section>
 
-      <section id="hardware" class="hardware" aria-labelledby="hw-h">
-        <div class="lp-wrap hw-head"><h2 id="hw-h">On the TV, or in your hand.</h2></div>
-        <img
-          class="hw-art"
-          src={asset('shots/tv-and-handheld.webp')}
-          width="1920"
-          height="920"
-          loading="lazy"
-          decoding="async"
-          alt="The RomakaseOS launcher on a TV screen and on an Anbernic RG35XX Pro handheld"
-        />
-        <div class="lp-wrap hw-grid">
-          <div>
-            <h3>PC</h3>
-            <p>Any x86_64 computer that boots in UEFI mode, with a USB stick, SSD or other drive of 1794 MiB or more. The launcher scales cleanly up to 4K.</p>
-            <p><a class="more" href={releases}>Get the PC image</a></p>
-          </div>
-          <div>
-            <h3>Anbernic H700 handhelds</h3>
-            <p>RG35XX Plus, H, SP, 2024 and Pro. RG40XX H and V. RG28XX, RG34XX, RG34XX SP and RG CubeXX. They boot from their own microSD image.</p>
-            <p><a class="more" href={handheld}>Read the handheld guide</a></p>
-          </div>
+      <section id="install" class="wide sec" aria-labelledby="install-h">
+        <div class="head">
+          <h2 id="install-h">Four steps to your first game.</h2>
+          <p><strong>Bring your own ROMs and BIOS files.</strong> RomakaseOS never ships commercial ones. Use games you own, or free homebrew.</p>
         </div>
-      </section>
-
-      <section id="install" class="sec paper" aria-labelledby="install-h">
-        <div class="lp-wrap install">
-          <div class="install-copy">
-            <h2 id="install-h">Four steps to your first game.</h2>
-            <p><strong>Bring your own ROMs and BIOS files.</strong> RomakaseOS never ships commercial ones. Use games you own, or free homebrew.</p>
-          </div>
-          <ol class="steps">
-            <li>
-              <span class="num" aria-hidden="true">1</span>
-              <div>
-                <h3>Download</h3>
-                <p>Get <code>romakase-x86_64.img.zst</code> from the <a href={releases}>latest release</a>.</p>
-              </div>
-            </li>
-            <li>
-              <span class="num" aria-hidden="true">2</span>
-              <div>
-                <h3>Flash</h3>
-                <p>Use <a href="https://apps.gnome.org/Impression/">Impression</a> or <a href="https://etcher.balena.io/">balenaEtcher</a>, or run this on Linux:</p>
-                <div class="flash">
-                  <pre tabindex="0" aria-label="Flash commands">{`zstd -d romakase-x86_64.img.zst
+        <ol class="steps">
+          <li>
+            <span class="num" aria-hidden="true">1</span>
+            <h3>Download</h3>
+            <div><p>Get <code>romakase-x86_64.img.zst</code> from the <a href={releases}>latest release</a>.</p></div>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">2</span>
+            <h3>Flash</h3>
+            <div>
+              <p>Use <a href="https://apps.gnome.org/Impression/">Impression</a> or <a href="https://etcher.balena.io/">balenaEtcher</a>, or run this on Linux:</p>
+              <div class="code flash">
+                <pre tabindex="0" aria-label="Flash commands">{`zstd -d romakase-x86_64.img.zst
 lsblk
 sudo dd if=romakase-x86_64.img of=/dev/sdX \\
   bs=4M conv=fsync status=progress`}</pre>
-                  <button type="button" id="copy" data-copy={flash} aria-live="polite">Copy commands</button>
-                </div>
-                <p class="warn"><strong>This erases the drive.</strong> <code>dd</code> does not ask first, so check the device name in <code>lsblk</code> twice before you replace <code>/dev/sdX</code>.</p>
+                <button type="button" class="pill" id="copy" data-copy={flash} aria-live="polite">Copy commands</button>
               </div>
-            </li>
-            <li>
-              <span class="num" aria-hidden="true">3</span>
-              <div>
-                <h3>Boot</h3>
-                <p>Choose the drive in the UEFI boot menu. On the first boot, your partition grows to fill the rest of the drive.</p>
-              </div>
-            </li>
-            <li>
-              <span class="num" aria-hidden="true">4</span>
-              <div>
-                <h3>Add games</h3>
-                <p>Press START, select Upload games and scan the QR code with your phone. New games show up on their own. <code>scp</code> and mounting the drive work too.</p>
-              </div>
-            </li>
-          </ol>
+              <p><strong class="warn">This erases the drive.</strong> <code>dd</code> does not ask first, so check the device name in <code>lsblk</code> twice before you replace <code>/dev/sdX</code>.</p>
+            </div>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">3</span>
+            <h3>Boot</h3>
+            <div><p>Choose the drive in the UEFI boot menu. On the first boot, your partition grows to fill the rest of the drive.</p></div>
+          </li>
+          <li>
+            <span class="num" aria-hidden="true">4</span>
+            <h3>Add games</h3>
+            <div><p>Press START, select Upload games and scan the QR code with your phone. New games show up on their own. <code>scp</code> and mounting the drive work too.</p></div>
+          </li>
+        </ol>
+      </section>
+
+      <section id="controls" class="salmon" aria-labelledby="ctl-h">
+        <div class="wide sec controls">
+          <div>
+            <h2 id="ctl-h">Hold SELECT, press one more.</h2>
+            <svg class="pad" id="pad" role="img" aria-label="A gamepad with SELECT and the chosen button lit up" viewBox="0 0 600 340" text-anchor="middle">
+              <g stroke-width="7">
+                <rect data-key="L1" x="92" y="10" width="130" height="60" rx="24" />
+                <rect data-key="R1" x="378" y="10" width="130" height="60" rx="24" />
+                <path d="M150 46h300c70 0 104 40 122 122l20 92c12 62-60 92-102 44l-46-54H156l-46 54c-42 48-114 18-102-44l20-92C46 86 80 46 150 46z" />
+              </g>
+              <g stroke-width="6">
+                <path d="M134 100h42v42h-42zM134 184h42v42h-42z" />
+                <path data-key="Left" d="M92 142h42v42H92z" />
+                <path data-key="Right" d="M176 142h42v42h-42z" />
+                <path d="M134 142h42v42h-42z" />
+                <circle data-key="Y" cx="446" cy="112" r="27" />
+                <circle data-key="A" class="lit" cx="446" cy="214" r="27" />
+                <circle data-key="X" cx="395" cy="163" r="27" />
+                <circle cx="497" cy="163" r="27" />
+                <rect class="lit" x="232" y="150" width="50" height="26" rx="13" />
+                <rect data-key="START" x="298" y="150" width="50" height="26" rx="13" />
+              </g>
+              <g class="pad-text">
+                <g font-size="20"><text x="157" y="36">L1</text><text x="443" y="36">R1</text></g>
+                <g font-size="24"><text x="446" y="121">Y</text><text x="446" y="223">A</text><text x="395" y="172">X</text><text x="497" y="172">B</text></g>
+                <g font-size="14"><text x="257" y="200">SELECT</text><text x="323" y="200">START</text></g>
+              </g>
+            </svg>
+          </div>
+          <div>
+            <div class="keys" role="group" aria-label="Shortcuts">
+              {shortcuts.map(([key, does], i) => (
+                <button type="button" data-show={key} aria-pressed={i === 0 ? 'true' : 'false'}><span class="key">{key}</span><span>{does}</span></button>
+              ))}
+            </div>
+            <p class="keys-more">On a keyboard, hold Right Shift instead. On an H700 handheld, M opens the Game Menu by itself.</p>
+          </div>
         </div>
       </section>
 
-      <section id="controls" class="sec" aria-labelledby="ctl-h">
-        <div class="lp-wrap">
-          <div class="sec-head">
-            <h2 id="ctl-h">Hold SELECT, press one more.</h2>
-            <p class="soft">The same shortcuts work in every emulated game, on every pad. On a keyboard, hold Right Shift instead. On an H700 handheld, M opens the Game Menu by itself.</p>
+      <section id="make" class="nori" aria-labelledby="make-h">
+        <div class="wide sec make">
+          <div>
+            <h2 id="make-h">The seventh course is yours.</h2>
+            <p>Every built-in game is a LÖVE 11.5 project in one folder. Copy the template, edit <code>main.lua</code> and play it on your own machine.</p>
           </div>
-          <dl class="keys">
-            {shortcuts.map(([key, does]) => (
-              <div><dt>{key}</dt><dd>{does}</dd></div>
-            ))}
-          </dl>
-
-          <div class="make" id="make">
-            <div class="seat" aria-hidden="true">
-              <span>Your game</span>
-              <code>games/my-game</code>
-            </div>
-            <div class="make-copy">
-              <h2>There’s an eighth seat.</h2>
-              <p class="soft">Every built-in game is a LÖVE 11.5 project in one folder. Copy the template, edit <code>main.lua</code> and play it on your own machine.</p>
-              <pre tabindex="0" aria-label="Commands to start a game">{`cp -r games/TEMPLATE games/my-game
+          <div>
+            <pre class="code" tabindex="0" aria-label="Commands to start a game">{`cp -r games/TEMPLATE games/my-game
 ./scripts/play-game.sh games/my-game`}</pre>
-              <p class="make-links">
-                <a class="more" href={`${repo}/blob/main/docs/game-spec.md`}>Read the game spec</a>
-                <a class="more" href={`${community}#share`}>Share your game</a>
-              </p>
-            </div>
+            <p class="make-links">
+              <a href={`${repo}/blob/main/docs/game-spec.md`}>Read the game spec</a>
+              <a href={`${community}#share`}>Share your game</a>
+            </p>
           </div>
         </div>
       </section>
     </main>
 
-    <Foot />
+    <footer class="foot nori">
+      <img class="foot-art" src={street} width="1536" height="1024" loading="lazy" decoding="async" alt={streetAlt} />
+      <div class="wide foot-in">
+        <div class="foot-top">
+          <Logo class="foot-logo" label="Romakase" />
+          <div class="ctas">
+            <a class="pill cta cta-solid" href={tryHref}>Play in your browser</a>
+            <a class="pill cta" href={releases}>Download for PC</a>
+          </div>
+        </div>
+        <div class="foot-grid">
+          <p class="foot-links"><a href={repo}>GitHub</a><a href={trailer}>60-second promo</a><a href="https://x.com/iamdothash">@iamdothash on X</a></p>
+          <p>RomakaseOS code and games are MIT licensed. Bundled software keeps its own licence.</p>
+          <p>Built on Arch Linux, libretro, LÖVE and SDL2. Palettes and design language from Omarchy. Appliance idea from KNULLI.</p>
+        </div>
+      </div>
+    </footer>
   </div>
+  <script is:inline type="application/json" id="systems-data" set:html={JSON.stringify(shown)} />
 </Base>
 
 <script>

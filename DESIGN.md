@@ -1,6 +1,6 @@
 ---
 name: RomakaseOS
-description: Retro gaming OS for PCs and handhelds. The landing page is a sushi bar on a rainy night, and the page prints in the scheme of the launcher.
+description: Retro gaming OS for PCs and handhelds. The landing page is a sushi counter in daylight with a conveyor belt of consoles. The community page is the same bar at night, in the scheme of the launcher.
 colors:
   scheme-bg: "#05182e"
   scheme-fg: "#f6dcac"
@@ -16,7 +16,33 @@ colors:
   sky: "#07275f"
   dark-room: "#050f22"
   wet-street: "#04142b"
+  nori: "#0e1f1b"
+  rice: "#f3f5f1"
+  salmon: "#ff6b4a"
+  wasabi: "#b9da4c"
+  soy: "#3d6fe0"
+  egg: "#f2b632"
 typography:
+  landing-display:
+    fontFamily: "Dela Gothic One, Arial Black, sans-serif"
+    fontSize: "clamp(54px, 11.4vw, 166px)"
+    fontWeight: 400
+    lineHeight: 0.98
+  landing-headline:
+    fontFamily: "Dela Gothic One, Arial Black, sans-serif"
+    fontSize: "clamp(36px, 5.1vw, 74px)"
+    fontWeight: 400
+    lineHeight: 1.02
+  landing-body:
+    fontFamily: "Zen Kaku Gothic New, Hiragino Sans, system-ui, sans-serif"
+    fontSize: "18px"
+    fontWeight: 500
+    lineHeight: 1.55
+  landing-mono:
+    fontFamily: "M PLUS 1 Code, ui-monospace, monospace"
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: 1.75
   display:
     fontFamily: "Jersey 15, Archivo Variable, sans-serif"
     fontSize: "clamp(92px, 13.9vw, 202px)"
@@ -89,23 +115,42 @@ components:
 
 ## Overview
 
-**Creative North Star: "The Sushi Bar at Night"**
+The website has two looks. The landing page is **The Counter by Day**. The community page at `/games/` is **The Sushi Bar at Night**. The handheld guide and `/try/` use the logo, the fonts and the scheme of the night look.
 
-The landing page starts in front of a small sushi bar in the rain. The visitor sits down, picks a console, reads the menu and leaves along the wet street. The community page at `/games/` shows the counter inside the bar. The page uses the art, the font and the colour schemes of the launcher, so the website and the TV look like one product.
+The section "Landing page" describes the day look. The sections from "Colors" to "Do's and Don'ts" describe the night look.
 
-The page has two kinds of surface. Scheme surfaces print with the live scheme tokens, and the 12 swatches re-ink them. Night surfaces show art, so their colours stay the same. These are the hero, the hardware section and the footer.
+## Landing page
 
-Hierarchy comes from very large pixel type and from full-width art. The page has no cards, no rounded corners and no soft shadows.
+**Creative North Star: "The Counter by Day"**
 
-**Key Characteristics:**
-- Full-width pixel art in the hero, with rain, lantern light and a cat that reacts to a click.
-- Jersey 15 at a very large size for headings. Archivo for text. JetBrains Mono for code.
-- Retro 82 as the default scheme, and 12 schemes that re-ink the page.
-- Dark sections and paper sections that alternate. Paper swaps the ground and the ink.
-- 3px rules and 3px borders.
-- Controls that behave like the launcher: a skewed system band with arrow keys.
+The visitor sits at a bright counter, and the consoles go past on a conveyor belt. The styles are in `site/src/styles/landing.css`, and the script is `site/src/scripts/landing.ts`. The user supplied the design on 2026-12-25 as the canvas "RomakaseOS landing page".
+
+### Colours
+- **Nori** `nori`, **Rice** `rice`, **Salmon** `salmon` and **Wasabi** `wasabi`: The grounds of the sections. Text is nori on the three light grounds and rice on nori.
+- **Plates**: The colour of a plate names the shader. Salmon is CRT, wasabi is LCD, `soy` is sharp and `egg` is native.
+- **Hardware section**: The only section with the scheme tokens. It starts with Tokyo Night, as the launcher does. The 12 swatches re-ink it and save the scheme for the other pages.
+
+### Type and shape
+- Dela Gothic One sets the headings, Zen Kaku Gothic New the text and M PLUS 1 Code the code. Jersey 15 appears only on the screens of the TV and the handheld.
+- Buttons are pills. Pictures have a radius of 20px, and code blocks have a radius of 16px.
+- Lists have a rule of 3px at the top and rules of 1px between the rows.
+
+### Parts
+- **Belt**: 15 plates that move by 4500px in 110 seconds. The track holds the plates twice, so the loop has no seam. The belt stops on hover, on keyboard focus and with the button "Stop the belt".
+- **Plates**: `site/public/plates/<id>.webp` has the console without its background. `site/src/data/systems.ts` has its size.
+- **One selection**: The plates, the two arrows and the TV select the same system. The scene, the facts, the TV and the handheld follow it.
+- **Nigiri**: The salmon is memory, the seaweed is the system and the rice is the partition of the player. Roe shows a change, and a blue grain shows a saved item. A power cut lifts the salmon and removes the roe.
+- **Gamepad**: SELECT is always lit. The chosen shortcut lights the second button.
+- **Social image**: `site/public/og.png` is the hero at 1200 by 630 pixels.
+
+### Rules
+- **Do** use a nori focus ring on salmon and wasabi, because the blue ring has too little contrast there.
+- **Do** keep the belt still under `prefers-reduced-motion`. The visitor then scrolls it.
+- **Don't** use the scheme tokens outside the hardware section.
 
 ## Colors
+
+These are the colours of the night look.
 
 ### Scheme roles
 - **`--bg`**, **`--fg`**, **`--accent`**, **`--muted`**, **`--selection`**, **`--bright-fg`** and **`--dark-fg`**: The seven roles of the launcher. The frontmatter lists Retro 82, the default of the website. The values come from `site/src/data/schemes.ts`.
@@ -115,8 +160,7 @@ Hierarchy comes from very large pixel type and from full-width art. The page has
 
 ### Night colours
 - **Night** `night`, **Cream** `cream` and **Lamp** `lamp`: The ground, the ink and the accent on night surfaces.
-- **Sky** `sky-top` to `sky`: The gradient above the art in the hero.
-- **Dark Room** `dark-room`: The ground of the hardware section.
+- **Sky** `sky-top`: The ground of the hero.
 - **Wet Street** `wet-street`: The ground of the footer.
 
 ### Named Rules
@@ -133,7 +177,7 @@ Hierarchy comes from very large pixel type and from full-width art. The page has
 **Mono Font:** JetBrains Mono, without ligatures
 
 ### Hierarchy
-- **Display** `display`: The hero h1. 202px is the largest size that stays on one line.
+- **Display** `display`: The hero h1. The community page uses 172px at most, on two lines.
 - **Headline** `headline`: Section headings.
 - **Title** `title`: Subheadings, from 40px to 64px. Slab titles are 32px.
 - **Button** `button`: Main buttons at 30px. Smaller controls use 24px to 28px.
@@ -147,52 +191,33 @@ Hierarchy comes from very large pixel type and from full-width art. The page has
 
 - **Container:** 1440px wide, with side padding from 20px to 40px.
 - **Section heads:** The heading is on the left. A lede of 480px at most is on the right and aligns with the bottom of the heading.
-- **Full-width art:** The hero art, the system band and the footer art ignore the container.
-- **System band:** 430px high. Slices have a skew of -10deg, and the scenes inside stay upright. The selected slice has a flex-grow of 10, and each other slice has 1.
+- **Full-width art:** The hero art and the footer art ignore the container.
 - **Wrapping:** Splits use flex-wrap with a flex-basis, so they need no breakpoint.
-- **Breakpoint:** At 760px the navigation keeps 2 links, the band is 300px high, and only the 2 nearest slices on each side stay.
+- **Breakpoint:** At 760px the navigation keeps 2 links, and one pixel of the belt is 4 CSS pixels.
 
 ## Motion
 
-- **Rain:** `site/src/scripts/landing.ts` draws the rain on a canvas. One canvas pixel is 3 CSS pixels. The rain runs at 25 frames per second and stops off screen.
-- **Lanterns:** Three light spots flicker in steps.
+- **Belt:** The belt moves 1 pixel in each step.
 - **Buttons:** Hover moves a button up 4px in 2 steps. A press moves it down 2px.
-- **Chips:** A new chip drops 14px in 4 steps.
-- **Band:** The selected slice grows in 420ms with an ease-out.
 
-**The Sprite Rule.** Small movements use `steps()`. Only the system band moves smoothly, because the launcher does the same.
+**The Sprite Rule.** Small movements use `steps()`.
 
-**The Still Rule.** Under `prefers-reduced-motion`, the rain is a still picture, and no animation or transition runs.
+**The Still Rule.** Under `prefers-reduced-motion`, no animation or transition runs.
 
 ## Shapes
 
-Every surface is square. Borders and rules are 3px. The outline of the selected slice is 5px. A dashed border marks a thing that is not permanent, such as memory or the empty eighth seat.
+Every surface is square. Borders and rules are 3px. A dashed border marks an empty seat.
 
 ## Components
 
 ### Logo
-`Logo.astro` draws the ROMAKASE cartridge. It prints with the scheme roles by default. On night surfaces it uses fixed Retro 82 inks. The hero logo is 146px wide, and the footer logo is up to 728px wide.
-
-### System band
-Twelve buttons with the scenes of the launcher. A click, a tap, the arrow keys and the two named buttons below select a system. The selected slice shows its shader as an overlay. The facts below name the core, the shader, the scaling and the ROM folder.
-
-### Swatches
-Twelve buttons, each in its own scheme. A click re-inks the page, sets `aria-pressed` and saves the scheme in localStorage. The other pages of the site read the same value.
-
-### Menu
-A list of six games on paper. The selected row swaps the ground and the ink. The capture, the description and the size of the game are beside the list.
+`Logo.astro` draws the ROMAKASE cartridge. It prints with the scheme roles by default. On night surfaces it uses fixed Retro 82 inks. The hero logo is 146px wide, and the footer logo is up to 728px wide. The landing page sets its own inks and sizes.
 
 ### Belt
 The hero of `/games/` shows the counter inside the bar, and a conveyor belt runs along its lower edge. The belt uses the sushi of the installer from `site/src/assets/belt.png`, at 6 CSS pixels for each pixel. It moves 1 pixel in each step. One plate is empty, because it waits for a new game. The heading stays on the dark side of the art, on two lines.
 
 ### Shared games
 Full-width rows with 3px rules between them. The cover is on the left with a 3px border. The name, the facts, the text, the release and two links are on the right. The risk text stands beside the heading of the list. An empty list shows the dashed seat with a link to the steps.
-
-### Slabs
-Three stacked layers show the read-only system. Three buttons add a change, save an item and cut the power. A power cut empties the memory slab only.
-
-### Keycaps
-A square key in `--selection` with a 5px base in `--deep`. The first key uses `--accent`.
 
 ### Focus
 A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces, `--bg` on paper and `lamp` on night surfaces.
