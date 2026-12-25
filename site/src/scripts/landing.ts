@@ -72,7 +72,7 @@ dishes.forEach((dish) =>
 // --- Read-only system -------------------------------------------------------
 
 const MESS = ['a package you tried', 'an edited /etc/hosts', 'a stray temp file', 'a broken config'];
-const KEEP = ['Norn save', 'three SNES games', 'Wi-Fi password', 'CRT shader off', 'a screenshot'];
+const KEEP = ['Lava Chicken save', 'three SNES games', 'Wi-Fi password', 'CRT shader off', 'a screenshot'];
 const ram = $('ram');
 const share = $('share');
 const slabs = $('slabs');

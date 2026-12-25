@@ -301,7 +301,7 @@
       "kind": "custom",
       "refersTo": "dish-selected",
       "description": "A selected game on the paper menu.",
-      "html": "<button class=\"ds-dish\" type=\"button\" aria-pressed=\"true\"><span>Norn</span><span>Open world RPG</span></button>",
+      "html": "<button class=\"ds-dish\" type=\"button\" aria-pressed=\"true\"><span>Lava Chicken</span><span>Platformer</span></button>",
       "css": ".ds-dish { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-height: 72px; padding: 6px 16px; border: 0; background: #05182e; color: #f6dcac; font-family: 'Jersey 15', 'Archivo Variable', sans-serif; font-weight: 400; line-height: 1; font-size: 46px; text-align: left; } .ds-dish span + span { font-family: 'Archivo Variable', system-ui, sans-serif; font-size: 16px; font-weight: 600; }"
     }
   ],

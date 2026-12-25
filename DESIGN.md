@@ -180,7 +180,7 @@ Twelve buttons with the scenes of the launcher. A click, a tap, the arrow keys a
 Twelve buttons, each in its own scheme. A click re-inks the page, sets `aria-pressed` and saves the scheme in localStorage. The other pages of the site read the same value.
 
 ### Menu
-A list of seven games on paper. The selected row swaps the ground and the ink. The capture, the description and the size of the game are beside the list.
+A list of six games on paper. The selected row swaps the ground and the ink. The capture, the description and the size of the game are beside the list.
 
 ### Belt
 The hero of `/games/` shows the counter inside the bar, and a conveyor belt runs along its lower edge. The belt uses the sushi of the installer from `site/src/assets/belt.png`, at 6 CSS pixels for each pixel. It moves 1 pixel in each step. One plate is empty, because it waits for a new game. The heading stays on the dark side of the art, on two lines.
