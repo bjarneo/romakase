@@ -141,6 +141,23 @@ rm /userdata/system/romakase.conf
 reset_device
 expect "continue a download after a broken connection" pass "v2.0.0 is installed" romakase-update "$W/cut"
 
+# The running system reads romakase.sfs through a loop device. An install must not
+# delete this file, because FAT then loses its space.
+reset_device
+loop="$(losetup -f)"
+losetup -r "$loop" "$BOOT/romakase.sfs"
+expect "install while the system runs" pass "v2.0.0 is installed" romakase-update "$W/new"
+if romakase-update --unsigned "$W/plain" >/tmp/out 2>&1; then ok "install again without a restart"; else bad "install again without a restart"; fi
+same "the second install is current" "$BOOT/vmlinuz-linux" "new kernel v2.1.0"
+same "the running kernel stays .prev" "$BOOT/vmlinuz-linux.prev" "old vmlinuz-linux"
+same "the running system stays .prev" "$BOOT/romakase.sfs.prev" "old romakase.sfs"
+if grep -q 'linux   /vmlinuz-linux.prev' "$BOOT/loader/entries/romakase-recovery.conf"; then ok "Recovery starts the running system"; else bad "Recovery starts the running system"; fi
+# The device stops while the file is still in use.
+sync
+cp /boot.img /stopped.img
+if fsck.fat -n /stopped.img >/tmp/out 2>&1; then ok "no lost space on ROMAKASE"; else bad "no lost space on ROMAKASE"; fi
+losetup -d "$loop"
+
 # --- Attacks and failures ---------------------------------------------------
 
 reset_device

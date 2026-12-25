@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Romakase updater for the paired boot files on the ROMAKASE partition:
 #   the kernel, initramfs-romakase.img and romakase.sfs
-# The running set becomes *.prev. The Recovery boot entry starts that set.
+# The running set becomes *.prev, or stays *.prev. The Recovery boot entry starts that set.
 #
 # Usage:
 #   romakase-update --check [folder|url]   look for a newer signed release
@@ -208,6 +208,10 @@ status() {
   return 0
 }
 
+# The running system reads its root file system through a loop device. FAT loses the
+# space of a deleted file that is still in use.
+prev_is_running() { grep -qsxF "$BOOT/romakase.sfs.prev" /sys/block/loop*/loop/backing_file; }
+
 # The power button can stop this program. Finish the change of the file names first.
 hold_signals() { trap '' HUP INT TERM; }
 
@@ -327,7 +331,7 @@ download() {
 
 SOURCE_IS_STAGE=0
 install_update() {
-  local a needed=0 free=0 written=0 installed_date from_url=0
+  local a needed=0 free=0 written=0 installed_date from_url=0 keep_prev=0
   load_update
   installed_date="$(release_value ROMAKASE_BUILD_DATE "$(installed_file)")"
   if ! ((allow_older)) && [[ "$new_date" < "$installed_date" ]]; then
@@ -354,11 +358,19 @@ install_update() {
     needed=$((needed + SIZE[$a]))
   done
   free=$(($(stat -f -c '%a * %S' "$BOOT")))
-  for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] && free=$((free + $(size_of "$BOOT/$a.prev"))); done
+  # After a rollback, in Recovery and after an update without a restart, the .prev
+  # set runs. It works, so it stays, and the new system replaces the other set.
+  prev_is_running && keep_prev=1
+  if ! ((keep_prev)); then
+    for a in "${ARTIFACTS[@]}"; do [[ -f "$BOOT/$a.prev" ]] && free=$((free + $(size_of "$BOOT/$a.prev"))); done
+  fi
   ((free > needed + 16 * 1024 * 1024)) || die "not enough free space on ROMAKASE. The update needs $((needed / 1048576 + 16)) MiB."
 
   rw
-  for a in "${ARTIFACTS[@]}" romakase-release; do rm -f "$BOOT/$a.prev" "$BOOT/$a.new"; done
+  for a in "${ARTIFACTS[@]}" romakase-release; do
+    rm -f "$BOOT/$a.new"
+    ((keep_prev)) || rm -f "$BOOT/$a.prev"
+  done
 
   say "copying the new system to ROMAKASE"
   for a in "${ARTIFACTS[@]}" romakase-release; do
@@ -382,15 +394,17 @@ install_update() {
     report check "$written" "$needed"
   done
 
-  # Rotate as a set: current -> .prev, .new -> current.
+  # Rotate as a set: current -> .prev, .new -> current. A running .prev set stays.
   hold_signals
   for a in "${ARTIFACTS[@]}" romakase-release; do
-    [[ -f "$BOOT/$a" ]] && mv "$BOOT/$a" "$BOOT/$a.prev"
-    mv "$BOOT/$a.new" "$BOOT/$a"
+    [[ -f "$BOOT/$a" ]] && ! ((keep_prev)) && mv "$BOOT/$a" "$BOOT/$a.prev"
+    mv -f "$BOOT/$a.new" "$BOOT/$a"
   done
 
   # A saved overlay belongs to the old root image. Keep it with the .prev set.
-  if [[ -f "$BOOT/overlay.tar.zst" ]]; then
+  if ((keep_prev)); then
+    rm -f "$BOOT/overlay.tar.zst"
+  elif [[ -f "$BOOT/overlay.tar.zst" ]]; then
     mv "$BOOT/overlay.tar.zst" "$BOOT/overlay.tar.zst.prev"
     say "saved overlay moved to overlay.tar.zst.prev (it belonged to the old system)"
   fi

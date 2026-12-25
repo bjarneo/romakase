@@ -887,7 +887,10 @@ The update runs in this order:
    the next run continues the download.
 4. Copy the new files to ROMAKASE as `*.new`, then read them back and check
    them against the manifest.
-5. Rename the current set to `*.prev`, then `*.new` to the current set.
+5. Rename the current set to `*.prev`, then `*.new` to the current set. If the
+   `*.prev` set runs, it stays, and the new system replaces the other set. This
+   is the case in Recovery, after a rollback and after an update without a
+   restart.
 6. Move a saved overlay to `overlay.tar.zst.prev`, because it belongs to the
    old system.
 7. Point the Recovery entry at the `.prev` set.
