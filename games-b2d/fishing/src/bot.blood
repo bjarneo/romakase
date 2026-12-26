@@ -1,0 +1,107 @@
+/// The computer plays: for the title, for tests, and to measure the game.
+namespace game
+
+/// What the hand of the computer does now. `skill` goes from 0 to 1.
+fn Dive.think(mut d: Dive, l: Lake, who: u64, skill: f32) -> rk.Hand {
+    let h = d.hooks[who]
+    let hand = rk.Hand {}
+    // A person does not always see the red line in time.
+    let slip = rk.max(0.0, b2d.noise(d.t * 0.8, 3.0 + who.to_f32(), 41) - 0.55) * 1.2 * (1.0 - skill)
+    match h.phase {
+        .Down => {
+            let best: f32 = 0.0
+            let worst: f32 = 999999.0
+            // It looks at 11 ways and takes the one with the fewest fish and the most rings.
+            for i in 0..11u32 {
+                let off = (i.to_f32() - 5.0) * 62.0
+                let x = h.x + off
+                let cost = abs(off) * 0.02 + abs(x) * 0.012
+                let y = h.y + 210.0
+                if x < l.wall_left(y) + 50.0 || x > l.wall_right(y) - 50.0 { cost += 60.0 }
+                if x < l.wall_left(h.y + 90.0) + 40.0 || x > l.wall_right(h.y + 90.0) - 40.0 { cost += 60.0 }
+                for f in d.fish {
+                    if !f.on || f.y < h.y - 40.0 || f.y > h.y + 200.0 + 330.0 * skill { continue }
+                    let k = kind_of(f.kind)
+                    if k.way is .Swarm | .Still { continue }
+                    let time = (f.y - h.y) / 400.0
+                    let far = abs(f.x + f.vx * time - x)
+                    let near = k.r * f.size + 42.0
+                    if far < near { cost += (near - far) * 0.5 * (1.0 - rk.max(0.0, time) * 0.7) + 6.0 }
+                }
+                for b in d.bits { if b.on && b.y > h.y && b.y < h.y + 420.0 && abs(b.x - x) < 46.0 { cost -= if b.ring { 11.0 } else { 3.5 } } }
+                if cost < worst { worst = cost; best = off }
+            }
+            hand.x = rk.clamp(best / 60.0, -1.0, 1.0)
+            if !d.duel && d.goal > 0.0 && h.y > d.goal { hand.a = true; hand.a_hit = true }
+        }
+        .Up => {
+            if h.fight > 0 {
+                // Pull until the line is nearly red, then wait until it is loose.
+                let high: f32 = 0.62 + 0.24 * skill + slip
+                hand.a = if h.pulls { h.tension < high } else { h.tension < 0.36 }
+                if d.fish[h.fight.to_u64() - 1].kind == OCTOPUS && !h.pulls { hand.a = h.tension < 0.6 }
+                hand.x = -h.pull
+                return hand
+            }
+            // First what the day asks for: go to it, and go slowly when it is far to the side.
+            if d.gear.want < 48 {
+                for f in d.fish {
+                    if !f.on || f.kind != d.gear.want || f.y > h.y + 50.0 || f.y < h.y - 560.0 || kind_of(f.kind).way is .Hunt { continue }
+                    let x = f.x
+                    for s in 1..5u32 { let y = h.y - s.to_f32() * 40.0; if y > f.y { x = rk.clamp(x, l.wall_left(y) + 34.0, l.wall_right(y) - 34.0) } }
+                    let dx = x - h.x
+                    hand.x = rk.clamp(dx / 40.0, -1.0, 1.0)
+                    let need = abs(f.x - h.x) / 335.0 * 178.0
+                    if need > h.y - f.y - 50.0 { hand.y = 1.0 }
+                    return hand
+                }
+            }
+            let best: f32 = 0.0
+            let most: f32 = -999999.0
+            let room = if d.gear.room > d.load(who) { d.gear.room - d.load(who) } else { 0 }
+            let any = false
+            for i in 0..13u32 {
+                let off = (i.to_f32() - 6.0) * 56.0
+                let x = h.x + off
+                let good = -abs(off) * 0.01 - abs(x) * 0.004
+                let y = h.y - 170.0
+                if x < l.wall_left(y) + 40.0 || x > l.wall_right(y) - 40.0 { good -= 30.0 }
+                for f in d.fish {
+                    if !f.on || f.y > h.y + 30.0 || f.y < h.y - 470.0 { continue }
+                    let k = kind_of(f.kind)
+                    let time = (h.y - f.y) / 180.0
+                    let far = abs(f.x + f.vx * rk.min(time, 1.2) - x)
+                    let near = k.r * f.size
+                    if k.way is .Jelly && f.kind != CROWN && f.kind != DISCO || k.way is .Shock && f.state > 0 || k.way is .Puff && f.state == 1 { if far < near + 48.0 { good -= 26.0 }; continue }
+                    if k.way is .Sleep && d.gear.strength < 2.0 { continue }
+                    if far > near || k.coins <= 0.0 { continue }
+                    let worth = std.f32.sqrt(k.coins) * (if f.kind == d.gear.want { 4.0 } else { 1.0 })
+                    if room_of(f.kind) <= room && !(f.state == 2 && f.kind == CHEST && d.gear.tnt == 0) { good += worth * (1.2 - time * 0.3); any = true }
+                }
+                for b in d.bits { if b.on && !b.ring && b.y < h.y && b.y > h.y - 330.0 && abs(b.x - x) < 40.0 { good += 0.8 } }
+                if good > most { most = good; best = off }
+            }
+            hand.x = rk.clamp(best / 50.0, -1.0, 1.0)
+            // Quick through empty water, and quick away from hunters.
+            let danger = false
+            for f in d.fish { if f.on && (f.kind == PIKE || f.kind == SEAL || f.kind == SWORD) && f.state < 3 && f.group == who.to_u32() && abs(f.y - h.y) < 500.0 { danger = true } }
+            let limit: f32 = (if danger { 0.92 } else { 0.8 }) + slip
+            let wants = danger || room == 0 || !any
+            hand.a = wants && (if h.pulls { h.tension < limit } else { h.tension < 0.3 || danger && h.tension < 0.7 })
+        }
+        .Ride => {
+            for b in d.bits { if b.on && b.y < h.y - 30.0 && b.y > h.y - 260.0 { hand.x = rk.clamp((b.x - h.x) / 40.0, -1.0, 1.0); break } }
+        }
+        _ => {}
+    }
+    if d.duel && d.hooks.len() > 1 {
+        // In a match it also hits the other hook.
+        hand.a = false
+        hand.a_hit = false
+        let o = d.hooks[1 - who]
+        let (dx, dy) = (o.x - h.x, o.y - h.y)
+        if h.wait <= 0.0 && abs(dy) < 44.0 && abs(dx) < 150.0 && o.safe <= 0.0 && d.load(1 - who) > 0 && d.d.chance(0.03 + 0.09 * skill) { hand.x = sign(dx); hand.a_hit = true; hand.a = true }
+        if d.rising && abs(dx) < 260.0 && d.worth(1 - who) > d.worth(who) + 10 && d.d.chance(0.5) { hand.x = sign(dx); hand.y = rk.clamp(dy / 60.0, -1.0, 1.0) }
+    }
+    hand
+}

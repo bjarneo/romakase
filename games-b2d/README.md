@@ -6,6 +6,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 |---|---|---|
 | `curling` | Curling Night: slide, sweep and win the cup of a village at night | 1-2 |
 | `firefly` | Firefly Jar: light up ten dark forests, for small children | 1-2 |
+| `fishing` | Ice Fishing: drop a hook into five depths of a living lake | 1-2 |
 | `goats` | Goat Football: two goats against two goats, and one huge ball | 1-2 |
 | `graveyard` | Graveyard Shift: hold the zombies back, wave after wave | 1-2 |
 | `grudge` | Grudge Monsters: two teams, silly weapons, and ground that breaks, on 20 maps | 1-2 |

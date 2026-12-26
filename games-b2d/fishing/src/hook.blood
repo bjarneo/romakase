@@ -1,0 +1,595 @@
+/// The hook and its line: down between the fish, up with the fish, and the pull of a large one.
+namespace game
+
+/// How strong the line is for each level that the hut sells.
+const STRONG: [f32; 5] = [1.0, 1.35, 1.8, 2.4, 3.2]
+
+/// One step of the dive. Long frames become two or more steps.
+fn Dive.update(mut d: Dive, l: Lake, dt: f32, hands: [rk.Hand; 2]) {
+    let left = rk.min(dt, 0.1)
+    let first = true
+    while left > 0.0001 {
+        let step = rk.min(left, 0.021)
+        left -= step
+        let h = hands
+        if !first { for i in 0..2u64 { h[i].a_hit = false; h[i].b_hit = false } }
+        first = false
+        d.step(l, step, h)
+    }
+}
+fn Dive.step(mut d: Dive, l: Lake, dt: f32, hands: [rk.Hand; 2]) {
+    d.t += dt
+    d.still = rk.max(0.0, d.still - dt)
+    d.boom = rk.max(0.0, d.boom - dt)
+    if d.duel { d.move_path(dt) }
+    d.turn = !d.turn
+    for n in 0..d.hooks.len() {
+        // No player is always the first one.
+        let i = if d.turn { d.hooks.len() - 1 - n } else { n }
+        let hand = hands[i]
+        if !d.duel && hand.b_hit && d.gear.soup > 0 && d.still <= 0.0 && (d.hooks[i].phase is .Down | .Up) {
+            d.gear.soup -= 1
+            d.still = 7.0
+            d.say(.Soup, d.hooks[i].x, d.hooks[i].y, 1.0, i)
+        }
+        match d.hooks[i].phase {
+            .Wait => {}
+            .Down => d.go_down(l, i, dt, hand)
+            .Up => { if d.hooks[i].fight > 0 { d.pull_fish(l, i, dt, hand) } else { d.go_up(l, i, dt, hand) } }
+            .Home => d.go_home(l, i, dt)
+            .Ride => d.go_ride(l, i, dt, hand)
+            .Done => {}
+        }
+        d.move_rope(i, dt)
+    }
+    d.swim(l, dt)
+    if d.duel && d.hooks.len() > 1 { d.bump_hooks() }
+    d.move_bag(dt)
+    for i in 0..d.bubbles.len() {
+        let b = d.bubbles[i]
+        b.age += dt
+        b.y -= (46.0 + b.r * 9.0) * dt
+        b.x += sin(b.phase + b.age * 5.0) * 22.0 * dt
+        d.bubbles[i] = b
+    }
+    d.bubbles.retain({ (b) -> bool => b.age < b.life && b.y > 6.0 })
+    for i in 0..d.notes.len() { d.notes[i].age += dt; d.notes[i].y -= 46.0 * dt }
+    d.notes.retain({ (n) -> bool => n.age < 1.3 })
+    if d.still > 0.0 && d.still - dt <= 0.0 { d.say(.SoupEnd, 0.0, 0.0, 1.0, 0) }
+}
+
+/// Let the hook go through the hole.
+fn Dive.drop(mut d: Dive, who: u64) {
+    let h = d.hooks[who]
+    if h.phase != .Wait { return }
+    h.phase = .Down
+    h.y = -40.0
+    h.vy = 160.0
+    d.hooks[who] = h
+    d.say(.Drop, h.x, 0.0, 1.0, who)
+    d.puff_bubbles(h.x, 34.0, 12, 26.0)
+}
+
+fn Dive.steer(mut d: Dive, mut h: Hook, l: Lake, dt: f32, hand: rk.Hand, speed: f32) {
+    let push = hand.x * speed
+    if d.gear.storm && h.y > 60.0 { push += 135.0 * sin(d.t * 0.8 + h.y * 0.002) * rk.max(0.25, 1.0 - h.y / 9000.0) }
+    if h.stun > 0.0 { push *= 0.15 }
+    h.vx = rk.mix(h.vx, push, rk.ease(8.0, dt))
+    h.x += h.vx * dt
+    if hand.x != 0.0 { h.way = sign(hand.x) }
+    let y = h.y
+    if y > 40.0 {
+        let _ = l.keep_in(mut h.x, mut h.y, 22.0)
+        let a = l.wall_left(h.y + 11.0) + 22.0
+        let b = l.wall_right(h.y + 11.0) - 22.0
+        // On a flat top it slides to the open water.
+        if h.x < a { h.y = y - rk.max(0.0, h.vy) * dt; h.x += 250.0 * dt; h.vy = 0.0 }
+        if h.x > b { h.y = y - rk.max(0.0, h.vy) * dt; h.x -= 250.0 * dt; h.vy = 0.0 }
+    } else { h.x = rk.clamp(h.x, h.hole - 14.0, h.hole + 14.0) }
+    h.angle = rk.mix(h.angle, rk.clamp(-h.vx * 0.0016, -0.6, 0.6), rk.ease(6.0, dt))
+    h.stun = rk.max(0.0, h.stun - dt)
+    h.safe = rk.max(0.0, h.safe - dt)
+    h.full_said = rk.max(0.0, h.full_said - dt)
+    h.wait = rk.max(0.0, h.wait - dt)
+    h.lunge = rk.max(0.0, h.lunge - dt)
+    h.deep = rk.max(h.deep, h.y)
+}
+
+fn Dive.go_down(mut d: Dive, l: Lake, i: u64, dt: f32, hand: rk.Hand) {
+    let h = d.hooks[i]
+    let speed: f32 = 400.0 + 130.0 * hand.y
+    if h.stun > 0.0 { speed = 90.0 }
+    if d.duel {
+        // Both hooks stay in the picture.
+        speed = (d.path + hand.y * 150.0 - h.y) * 3.0 + d.path_speed()
+        d.lunge_step(mut h, hand)
+        if d.rising { h.phase = .Up; d.hooks[i] = h; if i == 0 { d.say(.Turn_, h.x, h.y, 1.0, i) }; return }
+    }
+    h.vy = rk.mix(h.vy, speed, rk.ease(5.0, dt))
+    h.y += h.vy * dt
+    d.steer(mut h, l, dt, hand, 335.0)
+    if d.d.chance(dt * 9.0) { d.puff_bubbles(h.x, h.y - 16.0, 1, 7.0) }
+    d.take_bits(mut h, i)
+    // A fish in the way takes line.
+    if h.safe <= 0.0 && h.y > 90.0 {
+        for n in 0..d.fish.len() {
+            let f = d.fish[n]
+            if !f.on || f.loose > 0.0 { continue }
+            let k = kind_of(f.kind)
+            if k.way is .Swarm | .Still | .Hunt | .Steal | .Sword | .Sleep | .Grab { continue }
+            let r = k.r * f.size * 0.72 + 15.0
+            let (dx, dy) = (f.x - h.x, (f.y - h.y) * 1.25)
+            if dx * dx + dy * dy > r * r { continue }
+            let hard: u32 = if k.way is .Jelly && f.kind != CROWN { 12 } else if k.way is .Shock && f.state == 2 { 18 } else if f.state == 1 && k.way is .Puff { 12 } else { 8 }
+            h.safe = 0.9
+            h.vx = -sign(dx) * 420.0
+            h.vy = 40.0
+            h.stun = if hard == 18 { 0.9 } else { 0.28 }
+            if !d.duel { h.line = rk.max(h.y + 30.0, h.line - hard.to_f32() * METRE) }
+            f.fear = 1.4
+            f.vx = sign(dx) * 320.0
+            d.fish[n] = f
+            d.say(if hard == 18 { .Shock } else if hard == 12 { .Sting } else { .Bump }, h.x, h.y, 1.0, i)
+            if !d.duel { d.note(h.x, h.y - 30.0, 1, hard) }
+            d.puff_bubbles(h.x, h.y, 7, 16.0)
+            break
+        }
+    }
+    if d.gear.ring && h.y > FLOOR - 330.0 { h.phase = .Ride; h.wait = 7.0; h.vy = 0.0; d.hooks[i] = h; d.say(.Bell, h.x, h.y, 1.0, i); return }
+    if !d.duel && (h.y >= h.line || h.y > FLOOR - 40.0 || hand.a_hit && h.y > 170.0) {
+        h.phase = .Up
+        h.safe = 0.35
+        d.say(.Turn_, h.x, h.y, 1.0, i)
+        d.note(h.x, h.y - 40.0, 2, metres(h.y))
+    }
+    d.hooks[i] = h
+}
+
+fn Dive.take_bits(mut d: Dive, mut h: Hook, i: u64) {
+    for n in 0..d.bits.len() {
+        let b = d.bits[n]
+        if !b.on || abs(b.y - h.y) > 60.0 || abs(b.x - h.x) > 62.0 { continue }
+        if hypot(b.x - h.x, b.y - h.y) > (if b.ring { 58.0 } else { 40.0 }) { continue }
+        if b.ring && h.phase != .Down && !d.duel { continue }
+        d.bits[n].on = false
+        if b.ring {
+            if d.duel { h.coins += 5; d.note(b.x, b.y, 3, 5) } else { h.line = rk.min(h.line + 7.0 * METRE, rk.min(FLOOR, rk.max(d.gear.reach * 1.18, h.line))); d.note(b.x, b.y, 0, 7) }
+            d.say(.Ring, b.x, b.y, 1.0, i)
+            d.puff_bubbles(b.x, b.y, 6, 20.0)
+        } else { h.coins += b.worth; d.say(.Coin, b.x, b.y, (n % 5).to_f32() * 0.2, i); d.note(b.x, b.y, 3, b.worth) }
+    }
+}
+
+fn Dive.go_up(mut d: Dive, l: Lake, i: u64, dt: f32, hand: rk.Hand) {
+    let h = d.hooks[i]
+    let load = d.load(i).to_f32()
+    let steel = std.f32.sqrt(STRONG_of(d.gear.strength))
+    // A full hook has nothing more to do here, so it comes home quickly.
+    let speed: f32 = if d.is_full(i) { -310.0 } else { -178.0 }
+    h.pulls = false
+    if d.duel {
+        speed = (d.path + hand.y * 150.0 - h.y) * 3.0 + d.path_speed()
+        d.lunge_step(mut h, hand)
+    } else {
+        if hand.a && h.stun <= 0.0 && h.wait <= 0.0 {
+            h.pulls = true
+            speed = -395.0
+            h.tension += (0.25 + 0.022 * load) / steel * dt
+        } else {
+            h.tension = rk.max(0.0, h.tension - 0.6 * dt)
+            if hand.y > 0.3 { speed = -60.0 } else if hand.y < -0.3 { speed = rk.min(speed, -235.0) }
+        }
+        if d.too_hard(mut h, i, dt) { return }
+    }
+    if h.stun > 0.0 { speed *= 0.3 }
+    h.vy = rk.mix(h.vy, speed, rk.ease(if d.duel { 6.0 } else { 4.5 }, dt))
+    h.y += h.vy * dt
+    // The last metres lead to the hole.
+    let k = rk.clamp(1.0 - h.y / 230.0, 0.0, 1.0)
+    d.steer(mut h, l, dt, hand, 335.0 * (1.0 - k))
+    h.x = rk.mix(h.x, h.hole, k * k * rk.ease(12.0, dt))
+    if d.d.chance(dt * 4.0) { d.puff_bubbles(h.x, h.y + 10.0, 1, 8.0) }
+    d.take_bits(mut h, i)
+    d.hooks[i] = h
+    if h.y <= 4.0 { d.land(i); return }
+    if h.y > 60.0 { d.touch(l, i, hand) }
+}
+fn STRONG_of(s: f32) -> f32 { rk.max(1.0, s) }
+
+/// A line that stays red breaks.
+fn Dive.too_hard(mut d: Dive, mut h: Hook, i: u64, dt: f32) -> bool {
+    if h.tension >= 1.0 {
+        h.tension = 1.0
+        h.red += dt
+        if h.red > 0.55 { d.hooks[i] = h; d.break_line(i); return true }
+    } else { h.red = rk.max(0.0, h.red - dt * 2.0) }
+    false
+}
+
+fn Dive.break_line(mut d: Dive, i: u64) {
+    let h = d.hooks[i]
+    d.say(.Break, h.x, h.y, 1.0, i)
+    d.puff_bubbles(h.x, h.y, 14, 34.0)
+    if h.fight > 0 { let f = d.fish[h.fight.to_u64() - 1]; f.fear = 4.0; f.vx = h.pull * 420.0; f.hx = f.x; f.hy = f.y; f.state = 0; d.fish[h.fight.to_u64() - 1] = f }
+    h.fight = 0
+    h.breaks += 1
+    h.tension = 0.0
+    h.red = 0.0
+    h.phase = .Home
+    h.stun = 0.7
+    h.vy = 120.0
+    d.hooks[i] = h
+    // Half of the fish swim away.
+    let n: u32 = 0
+    for c in d.bag { if c.who == i { n += 1 } }
+    for _ in 0..(n + 1) / 2 { d.lose_best(i, false) }
+}
+/// The rest comes home with the short line.
+fn Dive.go_home(mut d: Dive, l: Lake, i: u64, dt: f32) {
+    let h = d.hooks[i]
+    h.vy = rk.mix(h.vy, if h.stun > 0.0 { 60.0 } else { -640.0 }, rk.ease(3.0, dt))
+    h.y += h.vy * dt
+    let k = rk.clamp(1.0 - h.y / 400.0, 0.0, 1.0)
+    d.steer(mut h, l, dt, rk.Hand {}, 0.0)
+    h.x = rk.mix(h.x, h.hole, rk.ease(0.5 + k * 9.0, dt))
+    d.hooks[i] = h
+    if h.y <= 4.0 { d.land(i) }
+}
+fn Dive.land(mut d: Dive, i: u64) {
+    let h = d.hooks[i]
+    h.phase = .Done
+    h.y = 0.0
+    h.vy = 0.0
+    h.x = h.hole
+    h.pulls = false
+    h.tension = 0.0
+    d.hooks[i] = h
+    d.say(.Land, h.x, 0.0, rk.min(1.0, 0.4 + d.load(i).to_f32() * 0.1), i)
+}
+
+/// The best fish falls off. A hunter eats it, or it lies in the water for a moment.
+fn Dive.lose_best(mut d: Dive, who: u64, eaten: bool) -> bool {
+    let best: u64 = 9999
+    let worth: u32 = 0
+    for i in 0..d.bag.len() { let c = d.bag[i]; if c.who == who && c.coins >= worth && !(c.kind is BELL | RADIO) { best = i; worth = c.coins } }
+    if best == 9999 { return false }
+    d.let_go(best, eaten)
+    d.hooks[who].safe = 0.8
+    true
+}
+fn Dive.let_go(mut d: Dive, best: u64, eaten: bool) {
+    let c = d.bag[best]
+    let rest: Vec<Caught> = []
+    for i in 0..d.bag.len() { if i != best { rest.push(d.bag[i]) } }
+    d.bag = move rest
+    let who = c.who
+    let h = d.hooks[who]
+    if !eaten {
+        let vx = d.d.range(-210.0, 210.0)
+        d.fish.push(Fish { kind: c.kind, x: h.x, y: h.y + 46.0, vx, vy: -40.0, hx: h.x, hy: h.y, size: c.size, look: sign(vx), loose: 3.6, range: 260.0 })
+        d.say(.Loose, h.x, h.y, 1.0, who)
+    }
+}
+
+/// What the hook touches on its way up.
+fn Dive.touch(mut d: Dive, l: Lake, i: u64, hand: rk.Hand) {
+    let _ = l
+    let _ = hand
+    for n in 0..d.fish.len() {
+        let h = d.hooks[i]
+        if h.phase != .Up || h.fight != 0 { return }
+        let f = d.fish[n]
+        if !f.on || abs(f.y - h.y) > 260.0 || abs(f.x - h.x) > 330.0 { continue }
+        let k = kind_of(f.kind)
+        if k.way is .Hunt | .Steal | .Sword | .Grab { continue }
+        if f.loose > 0.0 && f.loose > 3.1 { continue }
+        // A long fish has a long body, and the hook gets it at any place.
+        let long = rk.max(k.r * f.size * 0.8, if k.way is .Long | .Shock | .Sleep | .Cruise | .Snake { k.r * 1.7 } else { 0.0 })
+        let r = k.r * f.size * 0.72 + 17.0
+        let (dx, dy) = ((f.x - h.x) / (long + 17.0), (f.y - h.y - 8.0) / r)
+        if dx * dx + dy * dy > 1.0 { continue }
+        // Bad things first.
+        if h.safe <= 0.0 && f.loose <= 0.0 {
+            if k.way is .Jelly && f.kind != CROWN && f.kind != DISCO { d.hurt(i, .Sting, f.x); return }
+            if k.way is .Shock && f.state == 2 { d.hurt(i, .Shock, f.x); return }
+            if k.way is .Puff && f.state == 1 { d.hurt(i, .Puff, f.x); return }
+        } else if f.loose <= 0.0 && (k.way is .Jelly | .Shock | .Puff) { continue }
+        if f.state == 6 { if h.full_said <= 0.0 { d.hooks[i].full_said = 2.0; d.say(.Bell, f.x, f.y, 1.0, i); d.note(f.x, f.y - 60.0, 7, 0) }; continue }
+        if f.state == 2 && f.kind == CHEST {
+            if d.gear.tnt > 0 { d.gear.tnt -= 1; f.state = 3; f.fear = 1.3; d.fish[n] = f; d.say(.Fuse, f.x, f.y, 1.0, i) } else if h.full_said <= 0.0 { d.hooks[i].full_said = 2.0; d.say(.Stuck, f.x, f.y, 1.0, i); d.note(f.x, f.y - 60.0, 5, 0) }
+            continue
+        }
+        if f.state == 3 && f.kind == CHEST { continue }
+        // What the day asks for always finds room.
+        if f.kind == d.gear.want { d.clear_room(i, room_of(f.kind)) }
+        if d.load(i) + room_of(f.kind) > d.gear.room || room_of(f.kind) == 0 && d.count(i, f.kind) >= 8 {
+            if h.full_said <= 0.0 { d.hooks[i].full_said = 1.6; d.say(.Full, h.x, h.y, 1.0, i); d.note(h.x, h.y - 46.0, 4, 0) }
+            continue
+        }
+        if k.fight > 0.0 && f.loose <= 0.0 && !d.duel { d.start_fight(i, n); return }
+        d.take(i, n)
+    }
+    // The fuse of the dynamite burns, and then the chest flies to the hook.
+    for n in 0..d.fish.len() {
+        let f = d.fish[n]
+        if f.kind != CHEST || f.state != 3 && f.state != 4 || !f.on { continue }
+        let h = d.hooks[i]
+        if f.state == 3 {
+            f.fear -= 0.0166
+            if f.fear <= 0.0 { f.state = 4; d.boom = 0.6; d.boom_x = f.x; d.boom_y = f.y; d.say(.Boom, f.x, f.y, 1.0, i); d.puff_bubbles(f.x, f.y, 26, 70.0) }
+        } else {
+            let far = rk.max(1.0, hypot(h.x - f.x, h.y - f.y))
+            let step = rk.min(far, 11.0)
+            f.x += (h.x - f.x) / far * step
+            f.y += (h.y - f.y) / far * step
+            if far < 40.0 { d.fish[n] = f; if d.load(i) + 2 <= d.gear.room { d.take(i, n) } else { f.state = 5 }; if f.state == 4 { return } }
+        }
+        d.fish[n] = f
+    }
+}
+/// Small fish leave the hook until there is room.
+fn Dive.clear_room(mut d: Dive, who: u64, room: u32) {
+    for _ in 0..12u32 {
+        if d.load(who) + room <= d.gear.room { return }
+        let least: u64 = 9999
+        let worth: u32 = 999999
+        for i in 0..d.bag.len() { let c = d.bag[i]; if c.who == who && room_of(c.kind) > 0 && c.coins < worth { least = i; worth = c.coins } }
+        if least == 9999 { return }
+        d.let_go(least, false)
+    }
+}
+fn Dive.hurt(mut d: Dive, i: u64, what: What, x: f32) {
+    let h = d.hooks[i]
+    h.safe = 1.2
+    h.stun = if what == .Shock { 1.0 } else { 0.35 }
+    h.vx = sign(h.x - x) * 380.0
+    h.vy = 120.0
+    h.tension = rk.min(0.95, h.tension + 0.2)
+    d.hooks[i] = h
+    d.say(what, h.x, h.y, 1.0, i)
+    d.puff_bubbles(h.x, h.y, 8, 20.0)
+    if what != .Puff { let _ = d.lose_best(i, false) }
+}
+
+/// Put a fish on the hook.
+fn Dive.take(mut d: Dive, i: u64, n: u64) {
+    let f = d.fish[n]
+    let k = kind_of(f.kind)
+    f.on = false
+    d.fish[n] = f
+    let s = f.size
+    let kg = k.kg * s * s * s * (if s > 1.2 { 1.25 } else { 1.0 })
+    let coins = rk.max(if k.coins > 0.0 { 1.0 } else { 0.0 }, k.coins * std.f32.pow(s, 1.6) + 0.5).to_u32()
+    let c = Caught { kind: f.kind, size: s, kg, coins, who: i, side: (d.bag.len() % 5).to_f32() * 0.5 - 1.0, swing: f.look, spin: 5.0 }
+    d.bag.push(c)
+    let h = d.hooks[i]
+    d.say(.Catch, h.x, h.y, rk.min(1.0, 0.3 + k.room.to_f32() * 0.2), i)
+    d.note(h.x, h.y - 40.0, 6, f.kind)
+    d.puff_bubbles(h.x, h.y, 5, 16.0)
+    if d.is_full(i) { d.say(.Full, h.x, h.y, 0.5, i) }
+}
+
+fn Dive.start_fight(mut d: Dive, i: u64, n: u64) {
+    let f = d.fish[n]
+    let k = kind_of(f.kind)
+    let h = d.hooks[i]
+    h.fight = n.to_u32() + 1
+    h.whole = k.fight * rk.mix(1.0, f.size, 0.7)
+    h.left = h.whole
+    h.pull = if f.look < 0.0 { -1.0 } else { 1.0 }
+    h.turn_in = 1.4
+    h.rage = 0.0
+    h.tension = rk.max(h.tension, 0.3)
+    d.hooks[i] = h
+    f.state = if f.kind == GIANT { 1 } else { 0 }
+    d.fish[n] = f
+    d.say(.Fight, f.x, f.y, k.power * 0.3, i)
+    if f.kind == GIANT || f.kind == SERPENT { d.say(.Roar, f.x, f.y, 1.0, i) }
+    d.puff_bubbles(h.x, h.y, 10, 30.0)
+}
+/// A large fish pulls. Hold to pull it up, and let go when the line is red.
+fn Dive.pull_fish(mut d: Dive, l: Lake, i: u64, dt: f32, hand: rk.Hand) {
+    let h = d.hooks[i]
+    let n = h.fight.to_u64() - 1
+    let f = d.fish[n]
+    let k = kind_of(f.kind)
+    let power = k.power / d.gear.strength
+    h.turn_in -= dt
+    if h.turn_in <= 0.0 { h.pull = -h.pull; h.turn_in = d.d.range(1.1, 2.3); h.rage = if d.d.chance(0.5) { 0.7 } else { 0.0 }; d.puff_bubbles(h.x, h.y, 4, 20.0) }
+    h.rage = rk.max(0.0, h.rage - dt)
+    let against = hand.x * h.pull < -0.3
+    h.pulls = hand.a
+    if hand.a {
+        h.tension += (0.2 + 0.5 * power * (if h.rage > 0.0 { 1.9 } else { 1.0 }) * (if against { 0.7 } else { 1.0 })) * dt
+        h.left -= dt * (if against { 1.35 } else { 1.0 })
+    } else {
+        h.tension = rk.max(0.0, h.tension - (if h.rage > 0.0 { 0.3 } else { 0.95 }) * dt)
+        h.left = rk.min(h.whole, h.left + dt * 0.08)
+    }
+    // An octopus takes a fish when you wait too long.
+    if f.kind == OCTOPUS && !hand.a { f.fear += dt; if f.fear > 3.2 { f.fear = 5.0; d.fish[n] = f; h.fight = 0; d.hooks[i] = h; let _ = d.lose_best(i, true); d.say(.Free, h.x, h.y, 1.0, i); return } } else if f.kind == OCTOPUS { f.fear = 0.0 }
+    let wild: f32 = if h.rage > 0.0 { 1.7 } else { 1.0 }
+    let want_x = h.pull * (70.0 + 42.0 * k.power) * wild + hand.x * 130.0
+    let want_y: f32 = if hand.a { -105.0 / rk.max(0.8, power) } else { 26.0 * k.power * wild }
+    if f.kind == OCTOPUS || f.kind == BELL { want_x = (f.hx - h.x) * 1.5 + hand.x * 90.0; want_y = if hand.a { -46.0 } else { rk.max(0.0, f.hy - 130.0 - h.y) } }
+    h.vx = rk.mix(h.vx, want_x, rk.ease(3.0, dt))
+    h.vy = rk.mix(h.vy, want_y, rk.ease(3.0, dt))
+    h.y += h.vy * dt
+    let calm = rk.Hand {}
+    let vx = h.vx
+    d.steer(mut h, l, dt, calm, 0.0)
+    h.vx = vx
+    h.x += vx * dt
+    let _ = l.keep_in(mut h.x, mut h.y, 40.0)
+    // The fish hangs with its mouth at the hook.
+    if f.kind != OCTOPUS {
+        f.look = toward(f.look, h.pull, dt * 5.0)
+        f.tilt = rk.mix(f.tilt, if hand.a { -0.35 } else { 0.25 }, rk.ease(4.0, dt))
+        f.vx = h.vx
+        f.vy = h.vy
+        let deep_ = if f.kind == GIANT { 60.0f32 } else { 14.0f32 }
+        f.x = rk.mix(f.x, h.x, rk.ease(14.0, dt))
+        f.y = rk.mix(f.y, h.y + deep_, rk.ease(14.0, dt))
+    }
+    f.phase += dt * (1.0 + wild)
+    f.age += dt
+    d.fish[n] = f
+    if d.d.chance(dt * 12.0) { d.puff_bubbles(h.x, h.y, 1, 26.0) }
+    if d.too_hard(mut h, i, dt) { return }
+    if h.y < 130.0 { h.y = 130.0; h.left -= dt }
+    d.hooks[i] = h
+    if h.left <= 0.0 {
+        h.fight = 0
+        h.tension = rk.min(h.tension, 0.35)
+        h.safe = 0.6
+        h.wait = 0.0
+        d.hooks[i] = h
+        d.say(.Won, h.x, h.y, 1.0, i)
+        d.take(i, n)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the last night
+
+/// The bell rings in the deep. The legend comes, takes the hook, and carries it up through the whole lake.
+fn Dive.go_ride(mut d: Dive, l: Lake, i: u64, dt: f32, hand: rk.Hand) {
+    let h = d.hooks[i]
+    if h.wait > 0.0 {
+        let was = h.wait
+        d.steer(mut h, l, dt, hand, 90.0)
+        h.wait = was - dt
+        h.vy = rk.mix(h.vy, 0.0, rk.ease(3.0, dt))
+        h.y += h.vy * dt
+        if (was * 0.5).to_u32() != (h.wait * 0.5).to_u32() && h.wait > 1.0 { d.say(.Bell, h.x, h.y, 1.0, i) }
+        if was > 3.4 && h.wait <= 3.4 { d.say(.Roar, h.x, h.y, 1.0, i) }
+        if h.wait <= 0.0 { d.say(.Up_, h.x, h.y, 1.0, i); d.legend = true; d.lay_stars(l, h.y) }
+    } else {
+        h.vy = rk.mix(h.vy, -560.0 - 60.0 * hand.y * -1.0, rk.ease(0.9, dt))
+        h.y += h.vy * dt
+        let k = rk.clamp(1.0 - h.y / 500.0, 0.0, 1.0)
+        d.steer(mut h, l, dt, hand, 420.0 * (1.0 - k))
+        h.x = rk.mix(h.x, h.hole, k * k * rk.ease(8.0, dt))
+        for n in 0..d.bits.len() {
+            let b = d.bits[n]
+            if b.on && abs(b.y - h.y) < 60.0 && abs(b.x - h.x) < 90.0 { d.bits[n].on = false; d.stars += 1; h.coins += 10; d.say(.Coin, b.x, b.y, (d.stars % 6).to_f32() * 0.16, i); d.puff_bubbles(b.x, b.y, 3, 14.0) }
+        }
+        if d.d.chance(dt * 22.0) { d.puff_bubbles(h.x, h.y + 200.0, 1, 160.0) }
+        for n in 0..d.fish.len() { let f = d.fish[n]; if f.on && abs(f.y - h.y) < 300.0 && abs(f.x - h.x) < 260.0 && f.fear <= 0.0 { f.fear = 2.0; f.vx = sign(f.x - h.x) * 260.0; d.fish[n] = f } }
+    }
+    d.hooks[i] = h
+    if h.y <= 4.0 { d.land(i) }
+}
+/// Pieces of light lie on the way up.
+fn Dive.lay_stars(mut d: Dive, l: Lake, from: f32) {
+    d.bits.clear()
+    let y = from - 300.0
+    let k: f32 = 0.0
+    while y > 420.0 {
+        k += 0.24
+        let mid = (l.wall_left(y) + l.wall_right(y)) * 0.5
+        d.bits.push(Bit { ring: false, x: mid + 215.0 * sin(k) + 60.0 * sin(k * 2.7), y, phase: k, worth: 10 })
+        y -= 96.0
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- two players
+
+fn Dive.path_speed(d: Dive) -> f32 { if d.rising { -205.0 } else { 440.0 } }
+fn Dive.move_path(mut d: Dive, dt: f32) {
+    if d.hooks[0].phase == .Wait { return }
+    if d.rising { d.path = rk.max(0.0, d.path - 205.0 * dt) } else {
+        d.path += 440.0 * dt
+        if d.path >= d.goal { d.rising = true }
+    }
+}
+/// A push to the side: it moves the own hook quickly, and hits the hook of the other.
+fn Dive.lunge_step(mut d: Dive, mut h: Hook, hand: rk.Hand) {
+    if hand.a_hit && h.wait <= 0.0 && h.stun <= 0.0 && h.y > 60.0 {
+        h.wait = 0.75
+        h.lunge = 0.24
+        h.vx = h.way * 900.0
+        d.say(.Dash, h.x, h.y, 0.6, h.who)
+        d.puff_bubbles(h.x, h.y, 4, 14.0)
+    }
+}
+fn Dive.bump_hooks(mut d: Dive) {
+    let a = d.hooks[0]
+    let b = d.hooks[1]
+    if a.y < 80.0 || b.y < 80.0 || a.phase == .Done || b.phase == .Done { return }
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    if hypot(dx, dy) > 78.0 { return }
+    let side = if dx == 0.0 { 1.0f32 } else { sign(dx) }
+    let (hit_b, hit_a) = (a.lunge > 0.0 && b.safe <= 0.0, b.lunge > 0.0 && a.safe <= 0.0)
+    if hit_b { d.knock(1, side, 0) }
+    if hit_a { d.knock(0, -side, 1) }
+    if !hit_a && !hit_b {
+        d.hooks[0].vx -= side * 30.0
+        d.hooks[1].vx += side * 30.0
+    }
+}
+fn Dive.knock(mut d: Dive, i: u64, side: f32, by: u64) {
+    let h = d.hooks[i]
+    h.vx = side * 620.0
+    h.stun = 0.45
+    h.safe = 1.1
+    d.hooks[i] = h
+    d.say(.Hit, h.x, h.y, 1.0, by)
+    d.puff_bubbles(h.x, h.y, 10, 24.0)
+    let _ = d.lose_best(i, false)
+    d.hooks[i].safe = 1.1
+}
+
+// ---------------------------------------------------------------------------------------------- the line
+
+/// The line is a chain. Its first part hangs at the hook, and the rest goes up to the hole.
+fn Dive.move_rope(mut d: Dive, who: u64, dt: f32) {
+    let h = d.hooks[who]
+    let from = who * NODES
+    let drag = 1.0 - rk.min(0.9, 3.2 * dt)
+    let top_y = h.y - (NODES - 1).to_f32() * LINK
+    for i in 0..NODES {
+        let (x, y, ox, oy) = d.rope[from + i]
+        if i == 0 { d.rope[from] = (h.x, h.y - 26.0, x, y); continue }
+        let vx = (x - ox) * drag
+        d.rope[from + i] = (x + vx, h.y - 26.0 - i.to_f32() * LINK, x, oy)
+    }
+    // The far end goes slowly to the hole.
+    let goal = if top_y < 0.0 { h.hole } else { rk.mix(h.x, h.hole, 0.55) }
+    let (x, y, ox, oy) = d.rope[from + NODES - 1]
+    d.rope[from + NODES - 1] = (rk.mix(x, goal, rk.ease(2.5, dt)), y, ox, oy)
+    let tight = rk.clamp(0.24 + h.tension * 0.3, 0.0, 0.5)
+    for _ in 0..3u32 {
+        for i in 1..NODES - 1 {
+            let (x1, y1, ox1, oy1) = d.rope[from + i]
+            let mid = (d.rope[from + i - 1].0 + d.rope[from + i + 1].0) * 0.5
+            d.rope[from + i] = (rk.mix(x1, mid, tight), y1, ox1, oy1)
+        }
+    }
+    // Above the ice it goes to the rod, so the part near the hole is straight.
+    for i in 1..NODES {
+        let (x1, y1, ox1, oy1) = d.rope[from + i]
+        if y1 < 60.0 { d.rope[from + i] = (rk.mix(x1, h.hole, rk.clamp((60.0 - y1) / 60.0, 0.0, 1.0)), y1, ox1, oy1) }
+    }
+}
+/// Where the line is at a depth.
+fn Dive.line_at(d: Dive, who: u64, y: f32) -> f32 {
+    let h = d.hooks[who]
+    if y >= h.y { return h.x }
+    let i = (h.y - 26.0 - y) / LINK
+    if i <= 0.0 { return h.x }
+    let n = i.to_u64()
+    if n + 1 >= NODES { return d.rope[who * NODES + NODES - 1].0 }
+    rk.mix(d.rope[who * NODES + n].0, d.rope[who * NODES + n + 1].0, i - n.to_f32())
+}
+/// The fish on the hook hang and swing.
+fn Dive.move_bag(mut d: Dive, dt: f32) {
+    for i in 0..d.bag.len() {
+        let c = d.bag[i]
+        c.age += dt
+        let h = d.hooks[c.who]
+        let want = rk.clamp(-h.vx * 0.0022, -0.8, 0.8) + c.side * 0.26
+        c.spin += ((want - c.swing) * 70.0 - c.spin * 5.0) * dt
+        c.swing = rk.clamp(c.swing + c.spin * dt, -2.6, 2.6)
+        d.bag[i] = c
+    }
+}

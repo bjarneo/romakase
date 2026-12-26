@@ -1,0 +1,280 @@
+/// The pictures of all screens.
+namespace game
+
+const SEA_BOX: u32 = 0x2C5FA8
+
+/// The name of the game: each letter moves on its own small wave, with snow on it and a fish on a hook.
+fn draw_logo(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let _ = v
+    // Two rows if there is much room, and one row if not.
+    let rows: Vec<str> = if v.h > 1000.0 { ["Ice", "Fishing"] } else { ["Ice Fishing"] }
+    let ends: (f32, f32) = (0.0, 0.0)
+    for r in 0..rows.len() {
+        let s = rows[r].clone()
+        g.font(l.font.sized(size))
+        let w = g.text_width(s)
+        let at = x - w * 0.5
+        let base = y + r.to_f32() * size * 0.86
+        for i in 0..s.len() {
+            let c = s[i..i + 1].clone()
+            g.font(l.font.sized(size))
+            let q = g.text_width(c)
+            let dy = 5.0 * sin(t * 1.8 + i.to_f32() * 0.7 + r.to_f32() * 2.0)
+            let turn_ = 0.035 * sin(t * 1.3 + i.to_f32() * 1.9)
+            g.push()
+            g.move_by(at + q * 0.5, base + dy)
+            g.turn(turn_)
+            // A thick block of ice under each letter.
+            for q in 0..3u64 { rk.words(mut g, l, c, 0.0, [11.0f32, 7.0, 0.0][q], size, b2d.hex([0x12204Au32, 0x2C6BC8, 0xF4FCFF][q]), .Middle) }
+            g.pop()
+            at += q
+        }
+        ends = (at, base)
+    }
+    // The last letter holds a line with a fish.
+    let (hx, hy) = (ends.0 - size * 0.12, ends.1 + size * 0.42)
+    let swing = 0.14 * sin(t * 1.5)
+    let (fx, fy) = (hx + sin(-swing) * 74.0, hy + 62.0)
+    g.color(ink())
+    g.line_width(5.0)
+    g.line(hx, hy, fx, fy)
+    g.color(white())
+    g.line_width(2.4)
+    g.line(hx, hy, fx, fy)
+    draw_creature(mut g, a, Pose { kind: PERCH, x: fx, y: fy + 12.0, size: size / 120.0, phase: t * 1.2, tilt: swing, hang: true, beat: 1.0 })
+    g.color(white())
+    put_with(mut g, a.hook, fx, fy - 12.0, swing, 0.8, 0.8)
+}
+
+fn draw_title(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, w: World, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    rk.sky(mut g, a.white, 0.0, v.h - 330.0, v.w, 330.0, b2d.hex(0x0A1030).with_alpha(0.0), b2d.hex(0x0A1030).with_alpha(0.62))
+    draw_logo(mut g, v, l, a, v.w * (if v.h > 1000.0 { 0.5 } else { 0.44 }), 92.0 + (v.h - 720.0) * 0.12, if v.h > 800.0 { 150.0 } else { 128.0 }, t)
+    if w.book.begun {
+        w.menu.draw(mut g, l, ["Go on: day ${w.book.day}", "New journey", "Two players", "Album", "Go home"], v.w * 0.8, v.h * 0.5 - 84.0)
+    } else { w.menu.draw(mut g, l, ["Start the journey", "Two players", "Go home"], v.w * 0.8, v.h * 0.5 + 10.0) }
+}
+
+/// Four people on the ice, and the choice of one or two of them.
+fn draw_who(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, w: World, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let n: u64 = if w.two { 2 } else { 1 }
+    rk.words(mut g, l, if w.two { "Who sits on the ice?" } else { "Who are you?" }, v.w * 0.5, 74.0, 64.0, white(), .Middle)
+    if !w.two && w.book.begun { rk.words(mut g, l, "The journey of day ${w.book.day} ends when you choose. B goes back.", v.w * 0.5, 124.0, 27.0, b2d.hex(0xFFE9A0), .Middle) }
+    let step = rk.min(270.0, (v.w - 40.0) / 4.0)
+    let y = v.h * 0.5 + 150.0
+    for i in 0..4u64 {
+        let x = v.w * 0.5 + (i.to_f32() - 1.5) * step
+        let (mine, other) = (w.who[0] == i, n > 1 && w.who[1] == i)
+        let here = mine || other
+        let sure = mine && w.ready[0] || other && w.ready[1]
+        let c = b2d.hex(WHO_COLOR[i])
+        // A round piece of ice to stand on.
+        g.color(ink())
+        g.ellipse(x, y + 10.0, step * 0.46, 30.0)
+        g.color(if here { c } else { b2d.hex(0x9CC4E8) })
+        g.ellipse(x, y + 7.0, step * 0.46 - 6.0, 25.0)
+        g.color(white())
+        g.ellipse(x, y + 3.0, step * 0.46 - 16.0, 18.0)
+        let mood: Mood = if sure { .Cheer } else if here { .Dance } else { .Sit }
+        draw_person(mut g, a, Person { who: i, mood, age: w.age + i.to_f32(), look_x: 40.0 * sin(t + i.to_f32()), look_y: 10.0 }, x - (if mood == .Sit { 14.0 } else { 0.0 }), y, if here { 1.55 } else { 1.25 }, 1.0, t + i.to_f32() * 0.3, false, 0.0)
+        rk.words(mut g, l, WHO[i], x, y + 72.0, if step < 200.0 { 30.0 } else { 38.0 }, if here { b2d.hex(GOLD) } else { white() }, .Middle)
+        // The mark of each player.
+        for q in 0..n {
+            if w.who[q] != i { continue }
+            let mx = x + (if n > 1 && mine && other { (q.to_f32() - 0.5) * 84.0 } else { 0.0 })
+            let my = y - 340.0 - 8.0 * abs(sin(t * 4.0 + q.to_f32()))
+            g.color(white())
+            if n > 1 { put_with(mut g, a.floats[q], mx, my, 0.1 * sin(t * 3.0), 1.3, 1.3); rk.words(mut g, l, "${q + 1}", mx, my - 50.0, 38.0, white(), .Middle) } else { put_with(mut g, a.hook, mx, my, 0.1 * sin(t * 3.0), 1.3, 1.3) }
+            if w.ready[q] { g.color(white()); put_with(mut g, a.tick, mx + 32.0, my + 10.0, 0.0, 1.0, 1.0) }
+        }
+    }
+    rk.help(mut g, l, v, ["D-pad", "Choose", "A", "That one", "B", "Back"])
+}
+
+/// The fish fly from the hole to the bucket.
+fn draw_haul(mut g: b2d.Game, v: rk.View, stage: Stage, l: rk.Look, a: Art, w: World, t: f32) needs { b2d.Host } {
+    let n = w.dive.bag.len()
+    if w.at < n && !w.card && w.fly > 0.0 {
+        let c = w.dive.bag[w.at]
+        v.camera(mut g, stage.x + stage.shake.x, stage.y + stage.shake.y, stage.zoom, 0.0)
+        let k = rk.min(1.0, w.fly)
+        let x = rk.mix(0.0, 196.0, k)
+        let y = SNOW + 40.0 - sin(k * 3.14) * 190.0 - k * 60.0
+        let f = a.fact[c.kind.to_u64()]
+        let s = rk.min(1.1, 150.0 / f.long) * (if k > 0.8 { 1.0 - (k - 0.8) * 3.0 } else { 1.0 }) * (if c.kind == SERPENT { 0.4 } else { 1.0 })
+        for i in 0..5u32 { let q = k * 2.4 - i.to_f32() * 0.1; if q > 0.0 && q < 1.0 { g.color(b2d.hex(0xBFE8FF).with_alpha(1.0 - q)); g.circle(-26.0 + i.to_f32() * 13.0 + (i.to_f32() - 2.0) * q * 26.0, SNOW + 6.0 - sin(q * 3.14) * (60.0 + (i % 2).to_f32() * 34.0), 6.0 * (1.0 - q * 0.5)) } }
+        draw_creature(mut g, a, Pose { kind: c.kind, x, y, size: s, phase: t * 3.0, tilt: -1.2 + k * 2.9, beat: 1.6 })
+    }
+    v.hud(mut g)
+    let _ = purse(mut g, l, a, { let sum = w.book.coins; if w.at < n { for i in 0..w.at { sum += w.dive.bag[i].coins } }; sum }, v.w - 22.0, 44.0, 38.0, .Right)
+    if w.card { draw_card(mut g, v, l, a, w.dive.bag[w.at], w.fresh, w.card_age, t); if w.card_age > 0.6 { rk.help(mut g, l, v, ["A", "Go on"]) }; return }
+    if n == 0 { let _ = tag(mut g, l, if w.sold > 0 { "No fish, but ${w.sold} coins" } else { "Nothing. The fish laugh" }, v.w * 0.5, v.h * 0.26, 36.0, b2d.hex(DARK), white(), .Middle) } else if w.at < n { let _ = tag(mut g, l, NAMES[w.dive.bag[w.at].kind.to_u64()], v.w * 0.5, v.h * 0.2, 34.0, b2d.hex(DARK), white(), .Middle) }
+    if w.at >= n && w.book.done && w.goal_age < 3.2 {
+        let k = rk.pop(w.goal_age * 3.0)
+        g.push()
+        g.move_by(v.w * 0.5, v.h * 0.27)
+        g.scale(k, k)
+        rk.panel(mut g, l, -330.0, -86.0, 660.0, 172.0, b2d.hex(0x3E9A5A))
+        for i in 0..2u32 { g.color(white()); put_with(mut g, a.star, if i == 0 { -280.0 } else { 280.0 }, -30.0, t * 1.4, 1.0, 1.0) }
+        rk.words(mut g, l, "Goal reached", 0.0, -38.0, 52.0, b2d.hex(GOLD), .Middle)
+        let q = GOALS[w.book.goal.to_u64()]
+        if q.pay > 0 { let _ = purse(mut g, l, a, q.pay, 0.0, 34.0, 38.0, .Middle) } else { rk.words(mut g, l, "Look at the lake", 0.0, 34.0, 38.0, white(), .Middle) }
+        g.pop()
+    }
+}
+
+/// The help at the lower edge in the first dives.
+fn draw_play_help(mut g: b2d.Game, v: rk.View, l: rk.Look, w: World) needs { b2d.Host } {
+    let h = w.dive.hooks[0]
+    if h.phase == .Wait {
+        let _ = tag(mut g, l, if w.dive.gear.ring { "Press A: take the bell down" } else { "Press A: drop the hook" }, v.w * 0.5, v.h - 88.0, 38.0, b2d.hex(DARK), b2d.hex(0xFFE9A0), .Middle)
+        return
+    }
+    if w.book.dives >= 3 || h.fight > 0 { return }
+    if h.phase == .Down { rk.help(mut g, l, v, ["D-pad", "Steer around the fish", "A", "Turn back"]) }
+    if h.phase == .Up { if w.dive.gear.soup > 0 { rk.help(mut g, l, v, ["D-pad", "Touch the fish", "A", "Pull fast", "B", "Soup"]) } else { rk.help(mut g, l, v, ["D-pad", "Touch the fish", "A", "Pull fast"]) } }
+}
+
+/// The score after a dive of two players, and after the match.
+fn draw_score(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, w: World, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let last = w.round == 2
+    let k = rk.pop(w.age * 2.4)
+    let up = 152.0 + (v.h - 720.0) * 0.3
+    g.push()
+    g.move_by(v.w * 0.5, up)
+    g.scale(k, k)
+    rk.panel(mut g, l, -350.0, -140.0, 700.0, 280.0, b2d.hex(0x3A4680))
+    let (x, y) = (w.coins[0], w.coins[1])
+    let first: u64 = if x > y { 0 } else { 1 }
+    let head: str = if last { if x == y { "Nobody loses" } else { "${WHO[w.who[first]]} wins" } } else { "Dive ${w.round + 1} of 3" }
+    rk.words(mut g, l, head, 0.0, -92.0, 56.0, b2d.hex(GOLD), .Middle)
+    for i in 0..2u64 {
+        let px: f32 = if i == 0 { -170.0 } else { 170.0 }
+        let now = w.dive.worth(i) + w.dive.hooks[i].coins
+        g.color(white())
+        put_with(mut g, a.floats[i], px - 118.0, 14.0, 0.0, 1.1, 1.1)
+        rk.words(mut g, l, WHO[w.who[i]], px, -34.0, 32.0, white(), .Middle)
+        let shown = ((w.coins[i] - now).to_f32() + now.to_f32() * rk.clamp(w.age - 0.5, 0.0, 1.0)).to_u32()
+        let _ = purse(mut g, l, a, shown, px, 22.0, 46.0, .Middle)
+        let best: u32 = 9999
+        let most: u32 = 0
+        for c in w.dive.bag { if c.who == i && c.coins >= most { most = c.coins; best = c.kind } }
+        rk.words(mut g, l, if best < 48 { "${NAMES[best.to_u64()]}, +${most}" } else { "No fish" }, px, 92.0, 27.0, b2d.hex(0xC8D4FF), .Middle)
+    }
+    g.pop()
+    if last && w.age > 1.6 { rk.help(mut g, l, v, ["A", "Once more", "B", "Home"]) } else if !last { rk.help(mut g, l, v, ["A", "Next dive"]) }
+    if last { let _ = tag(mut g, l, "Matches: ${w.book.wins[0]} to ${w.book.wins[1]}", v.w * 0.5, v.h - 84.0, 28.0, b2d.hex(DARK), white(), .Middle) }
+    let _ = t
+}
+
+/// The last night: the light under the ice, and all dance.
+fn draw_end(mut g: b2d.Game, v: rk.View, stage: Stage, l: rk.Look, a: Art, w: World, t: f32) needs { b2d.Host } {
+    v.camera(mut g, stage.x, stage.y, stage.zoom, 0.0)
+    let come = rk.smooth(w.age / 5.0)
+    let x = 620.0 - 620.0 * come + 60.0 * sin(t * 0.3)
+    let y = 205.0 + 14.0 * sin(t * 0.7)
+    g.blend(.Add)
+    glow_at(mut g, a, x, y - 60.0, 760.0, b2d.hex(0xFFC860).with_alpha(0.55))
+    g.blend(.Alpha)
+    draw_creature(mut g, a, Pose { kind: WHALE, x, y, look: -1.0, size: 0.94, phase: t, lx: -30.0, ly: -60.0 })
+    for i in 0..5u32 {
+        let k = i.to_f32()
+        let (lx, ly) = (x - 210.0 + k * 105.0, y - 130.0 - 12.0 * sin(k * 0.8 + 0.4) + 5.0 * sin(t * 3.0 + k))
+        g.blend(.Add)
+        glow_at(mut g, a, lx, ly, 90.0, b2d.hex(0xFFE090).with_alpha(0.8))
+        g.blend(.Alpha)
+        g.color(white())
+        put_with(mut g, a.lamp, lx, ly, 0.2 * sin(t * 3.0 + k), 0.72, 0.72)
+    }
+    // Light comes up through the hole.
+    g.blend(.Add)
+    let c = b2d.hex(0xFFD880)
+    let k = come * (0.5 + 0.1 * sin(t * 2.0))
+    g.quad(a.white, b2d.Corner { x: -34.0, y: SNOW + 6.0, color: c.with_alpha(k) }, b2d.Corner { x: 34.0, y: SNOW + 6.0, color: c.with_alpha(k) }, b2d.Corner { x: 190.0, y: SNOW - 560.0, color: c.with_alpha(0.0) }, b2d.Corner { x: -190.0, y: SNOW - 560.0, color: c.with_alpha(0.0) })
+    g.blend(.Alpha)
+    for i in 0..4u64 {
+        let px = [-330.0f32, -150.0, 150.0, 330.0][i]
+        let who = (w.book.who.to_u64() + i) % 4
+        draw_person(mut g, a, Person { who, mood: if w.age < 2.0 { .Cheer } else { .Dance }, age: w.age, look_x: -px * 0.3, look_y: 40.0 }, px, SNOW + 4.0, 0.98, if px > 0.0 { -1.0 } else { 1.0 }, t + i.to_f32() * 0.21, false, 0.0)
+    }
+    // Small lights rise.
+    g.blend(.Add)
+    for i in 0..22u32 {
+        let q = fract(i.to_f32() * 0.618 + t * 0.07)
+        glow_at(mut g, a, -440.0 + fract(i.to_f32() * 0.37) * 880.0 + 20.0 * sin(t + i.to_f32()), SNOW - q * 420.0, 15.0, b2d.hex(0xFFE090).with_alpha((1.0 - q) * come))
+    }
+    g.blend(.Alpha)
+    if w.age < 3.0 { return }
+    v.hud(mut g)
+    let p = rk.pop((w.age - 3.0) * 2.0)
+    g.push()
+    g.move_by(v.w * 0.5, 118.0)
+    g.scale(p, p)
+    rk.panel(mut g, l, -390.0, -104.0, 780.0, 214.0, b2d.hex(0x2F3A78))
+    rk.words(mut g, l, "The Old Light is back", 0.0, -54.0, 58.0, b2d.hex(GOLD), .Middle)
+    rk.words(mut g, l, "It heard the bell, and it carried your hook home.", 0.0, 4.0, 29.0, white(), .Middle)
+    let kinds: u32 = 0
+    for i in 0..48u64 { if w.book.many[i] > 0 { kinds += 1 } }
+    rk.words(mut g, l, "${w.book.day} days   ·   ${w.book.dives} dives   ·   ${kinds} of 48 in the album", 0.0, 58.0, 29.0, b2d.hex(0xC8D4FF), .Middle)
+    g.pop()
+    if w.age > 6.0 { rk.help(mut g, l, v, ["A", "The lake is yours now"]) }
+}
+
+/// The whole picture of the screen that is on.
+fn World.draw(w: World, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, lake: Lake, sc: Scenery, stage: Stage, join: rk.Join, hands: rk.Hands) needs { b2d.Host } {
+    let t = w.t
+    if w.screen == .Hut { w.hut.draw(mut g, v, l, a, w.book, w.sky, t); if !w.hut.book { rk.help(mut g, l, v, []) }; return }
+    if w.screen == .Album { v.hud(mut g); rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, b2d.hex(0x5AAEF8), b2d.hex(0x123A78)); w.hut.draw_album(mut g, v, l, a, w.book, t); return }
+    stage.draw(mut g, v, a, lake, sc, w.dive, w.sky, w.people, w.cat, w.holes.view_of(), l, t)
+    match w.screen {
+        .Title => draw_title(mut g, v, l, a, w, t)
+        .Join => join.draw(mut g, v, l, hands, "Push the other", "", b2d.hex(0xD8483F), b2d.hex(0x2F6FD0))
+        .Who => draw_who(mut g, v, l, a, w, t)
+        .Morning => { draw_morning(mut g, v, l, a, w.book, w.gift, w.age, t); rk.help(mut g, l, v, ["A", "To the ice"]) }
+        .Play => {
+            draw_hud(mut g, v, l, a, w.dive, w.book, w.people[0], t)
+            draw_zone(mut g, v, l, w.zone, w.zone_age)
+            draw_play_help(mut g, v, l, w)
+        }
+        .Haul => draw_haul(mut g, v, stage, l, a, w, t)
+        .Evening => { draw_evening(mut g, v, l, a, w.book, w.age, t); rk.help(mut g, l, v, ["A", "Sleep"]) }
+        .End => draw_end(mut g, v, stage, l, a, w, t)
+        .Duel => {
+            draw_duel_hud(mut g, v, l, a, w.dive, w.people, w.coins, w.round, w.left(), t)
+            if w.dive.hooks[0].phase == .Wait {
+                let n = (w.age / 0.7).to_u32()
+                let k = rk.pop(fract(w.age / 0.7) * 2.0)
+                g.push()
+                g.move_by(v.w * 0.5, v.h * 0.3)
+                g.scale(k, k)
+                rk.words(mut g, l, if n == 0 { "Ready" } else { ["3", "2", "1", "1"][std.num.min(3, n - 1).to_u64()] }, 0.0, 0.0, 110.0, b2d.hex(GOLD), .Middle)
+                g.pop()
+                if w.round == 0 { rk.help(mut g, l, v, ["D-pad", "Steer", "A", "Push the other hook", "Goal", "Most coins"]) }
+            }
+        }
+        .Score => draw_score(mut g, v, l, a, w, t)
+        _ => {}
+    }
+}
+
+fn World.song(w: World) -> str {
+    match w.screen {
+        .Hut | .Evening => if w.book.radio { "hut" } else { "title" }
+        .Duel | .Score | .Join => "duel"
+        .Who => if w.two { "duel" } else { "title" }
+        .End => "legend"
+        .Play | .Haul => {
+            let h = w.dive.hooks[0]
+            if w.dive.gear.ring && h.phase == .Ride { return "legend" }
+            if w.screen == .Haul || h.phase == .Wait || h.y < 60.0 { return "title" }
+            match zone_of(rk.max(0.0, h.y + (if h.phase == .Down { 200.0 } else { -200.0 }))) { 0 | 1 => "blue", 2 => "village", 3 => "caves", _ => "deep" }
+        }
+        _ => "title"
+    }
+}
+/// How loud the music is on each screen.
+fn World.loudness(w: World) -> f32 {
+    match w.screen { .Hut | .Evening => if w.book.radio { 0.55 } else { 0.28 }, .Title | .Who => 0.72, .End => 0.8, .Haul => 0.5, _ => 0.62 }
+}

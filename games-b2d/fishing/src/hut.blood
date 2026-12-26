@@ -1,0 +1,360 @@
+/// The hut on the ice: a walrus sells and buys, a stove burns, and a cat waits for fish.
+namespace game
+
+const DOOR: u64 = 11
+const ALBUM_AT: u64 = 10
+const CAT_AT: u64 = 9
+/// The places of the goods, the cat, the album and the door, from the middle of the picture.
+const SPOTS: [(f32, f32); 12] = [
+    (30.0, 176.0), (142.0, 176.0), (254.0, 176.0)
+    (30.0, 316.0), (142.0, 316.0), (254.0, 316.0)
+    (30.0, 456.0), (142.0, 456.0), (254.0, 456.0)
+    (-318.0, 588.0), (-92.0, 424.0), (400.0, 440.0)
+]
+const GOODS: [str; 12] = ["g_line", "g_strong", "g_hook", "g_lamp", "g_corn", "g_cheese", "g_glow", "g_soup", "g_tnt", "", "g_book", "g_door"]
+const WARES: [str; 12] = ["Longer line", "Stronger line", "Larger hook", "Lamp", "Corn", "Old cheese", "Glow worms", "Warm soup", "Dynamite", "The cat", "Album", "Go out"]
+const ABOUT: [str; 12] = [
+    "How deep you can go", "Large fish cannot break it so soon", "Room for more fish", "It shows what waits in the dark"
+    "Small fish come to the hook. For one dive", "Large fish love it. Nobody else does. For one dive", "Rare fish come. For one dive", "Press B in the water, and the lake stands still", "It frees a chest that is stuck"
+    "Give it a fish. It remembers that", "All that you brought up", "Back to the ice"
+]
+
+struct Hut {
+    at: u64
+    age: f32
+    /// The sale: how many coins are still in the air.
+    sold: u32
+    shown: f32
+    from: u32
+    no: f32
+    glad: f32
+    talk: str
+    talk_age: f32
+    fed: f32
+    /// The album is open: the page and the picture on it.
+    book: bool
+    page: u64
+    pick: u64
+    turned: f32
+}
+fn Hut.new(b: Book, sold: u32) -> Hut {
+    let first = b.advice()
+    let h = Hut { at: if first < 9 && b.coins >= b.price(first) { first } else { DOOR }, age: 0.0, sold, shown: 0.0, from: if b.coins >= sold { b.coins - sold } else { 0 }, no: 0.0, glad: if sold > 0 { 1.6 } else { 0.0 }, talk: "", talk_age: 0.0, fed: 0.0, book: false, page: 0, pick: 0, turned: 0.0 }
+    h.talk = if sold == 0 { "No fish? The ice is patient. So am I." } else if sold < 60 { "${sold} coins for you. The herrings thank you." } else if sold < 400 { "${sold} coins. That smells wonderful." } else { "${big(sold)} coins. I need a larger purse." }
+    h
+}
+fn Hut.say(mut h: Hut, s: str) { h.talk = s.clone(); h.talk_age = 0.0 }
+fn Book.tip(b: Book) -> str {
+    match b.advice() {
+        0 => "You need a longer line. It is on the shelf."
+        1 => "Your line is thin. Large fish laugh at it."
+        2 => "A larger hook, and nobody must swim home."
+        3 => "Take a lamp. Down there the sun is only a story."
+        8 => "Dynamite? I never saw you here."
+        _ => match b.day % 4 { 0 => "The seal still owes me nine herrings.", 1 => "In winter it is dark. In summer it is wet.", 2 => "My moustache froze once. It was a quiet week.", _ => "The cat does the books. That is why we have no fish." }
+    }
+}
+
+/// Choose, buy and leave. Returns true when the person goes out.
+fn Hut.update(mut h: Hut, mut g: b2d.Game, mut b: Book, hand: rk.Hand, s: Sounds) -> bool needs { b2d.Host } {
+    let dt = g.dt()
+    h.age += dt
+    h.talk_age += dt
+    h.no = rk.max(0.0, h.no - dt)
+    h.glad = rk.max(0.0, h.glad - dt)
+    h.fed = rk.max(0.0, h.fed - dt)
+    h.turned = rk.max(0.0, h.turned - dt * 4.0)
+    if h.book {
+        if hand.step_x != 0 || hand.step_y != 0 {
+            g.play_with(s.move_, b2d.Play { volume: 0.4 })
+            let (x, y) = ((h.pick % 4).to_i64() + hand.step_x.to_i64(), (h.pick / 4).to_i64() + hand.step_y.to_i64())
+            if x > 3 && h.page < 2 { h.page += 1; h.pick = std.num.max(0, std.num.min(3, y)).to_u64() * 4; h.turned = 1.0; g.play_with(s.page, b2d.Play { volume: 0.7 }) }
+            else if x < 0 && h.page > 0 { h.page -= 1; h.pick = std.num.max(0, std.num.min(3, y)).to_u64() * 4 + 3; h.turned = 1.0; g.play_with(s.page, b2d.Play { volume: 0.7 }) }
+            else { h.pick = (std.num.max(0, std.num.min(3, y)) * 4 + std.num.max(0, std.num.min(3, x))).to_u64() }
+        }
+        if hand.b_hit || hand.a_hit { h.book = false; g.play_with(s.page, b2d.Play { volume: 0.6 }) }
+        return false
+    }
+    // The coins fly for a moment. A button makes it quick.
+    if h.shown < h.sold.to_f32() {
+        h.shown = rk.min(h.sold.to_f32(), h.shown + dt * rk.max(40.0, h.sold.to_f32() / 1.1))
+        if fract(h.age * 11.0) < dt * 11.0 { g.play_with(s.coin, b2d.Play { volume: 0.4, pitch: 0.9 + 0.5 * h.shown / h.sold.to_f32() }) }
+        if hand.a_hit { h.shown = h.sold.to_f32(); return false }
+        if h.shown >= h.sold.to_f32() { h.talk_age = rk.max(h.talk_age, 0.4) }
+    }
+    if h.age > 4.5 && h.talk_age > 4.5 && h.talk_age - dt <= 4.5 { h.say(b.tip()) }
+    if hand.step_x != 0 || hand.step_y != 0 {
+        let (x, y) = SPOTS[h.at]
+        let best = h.at
+        let far: f32 = 99999.0
+        for i in 0..12u64 {
+            if i == h.at { continue }
+            let (dx, dy) = (SPOTS[i].0 - x, SPOTS[i].1 - y)
+            let (go, side) = if hand.step_x != 0 { (dx * hand.step_x.to_f32(), abs(dy)) } else { (dy * hand.step_y.to_f32(), abs(dx)) }
+            if go < 20.0 || side > go * 2.4 { continue }
+            let q = go + side * 1.7
+            if q < far { far = q; best = i }
+        }
+        if best != h.at { h.at = best; g.play_with(s.move_, b2d.Play { volume: 0.45 }) }
+    }
+    if hand.a_hit && h.age > 0.3 {
+        if h.at == DOOR { return true }
+        if h.at == ALBUM_AT { h.book = true; g.play_with(s.page, b2d.Play { volume: 0.8 }); return false }
+        if b.buy(h.at) {
+            h.from = b.coins
+            h.sold = 0
+            h.shown = 0.0
+            h.glad = 0.9
+            if h.at == CAT_AT { h.fed = 2.4; h.say(if b.gift > 0 { "Look at that face. It plans something nice." } else { "It likes you. It likes the fish more." }); g.play_with(s.cat, b2d.Play { volume: 0.8 }) } else { g.play_with(s.buy, b2d.Play { volume: 0.7 }); h.say(["Down you go.", "Solid work. My cousin made it.", "Room for the whole family.", "Do not look into it.", "Fresh from the can.", "Please take it with you. Quickly.", "They glow in the pocket, too.", "Eat it slowly. Time will wait.", "Hold it far away. Further."][h.at]) }
+        } else {
+            h.no = 0.4
+            g.play_with(s.no, b2d.Play { volume: 0.55 })
+            h.say(if b.sold_out(h.at) { if h.at == CAT_AT { "It is full. It says that it is not." } else { "You have that already." } } else { "That costs ${big(b.price(h.at))} coins." })
+        }
+    }
+    if hand.b_hit && h.age > 0.3 && h.at != DOOR { h.at = DOOR; g.play_with(s.move_, b2d.Play { volume: 0.45 }) }
+    false
+}
+
+fn Hut.draw(h: Hut, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, sky: Sky, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let cx = v.w * 0.5
+    // Taller pictures show more of the floor and of the wall.
+    let up = (v.h - 720.0) * 0.5
+    let floor_: f32 = 596.0 + up
+    // The wall of planks.
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, floor_, b2d.hex(0x5C3A44), b2d.hex(0x9A6248))
+    let n = (v.w / 92.0).to_u32() + 1
+    for i in 0..n {
+        let x = i.to_f32() * 92.0
+        g.color(b2d.hex(0x3E2536).with_alpha(0.55))
+        g.rect(x, 0.0, 5.0, floor_)
+        g.color(white().with_alpha(0.05))
+        g.rect(x + 5.0, 0.0, 6.0, floor_)
+        g.color(b2d.hex(0x3E2536).with_alpha(0.4))
+        g.ellipse(x + 40.0 + 18.0 * fract(i.to_f32() * 0.618), 120.0 + fract(i.to_f32() * 0.37) * 380.0, 7.0, 13.0)
+    }
+    rk.sky(mut g, a.white, 0.0, floor_, v.w, v.h - floor_, b2d.hex(0x7A4A38), b2d.hex(0x4C2C34))
+    g.color(ink())
+    g.rect(0.0, floor_ - 4.0, v.w, 8.0)
+    for i in 1..4u32 { g.color(ink().with_alpha(0.2)); g.rect(0.0, floor_ + i.to_f32() * 34.0, v.w, 4.0) }
+    // The window shows the weather.
+    let (wx, wy) = (cx - 208.0, 158.0 + up)
+    rk.sky(mut g, a.white, wx - 74.0, wy - 60.0, 148.0, 74.0, sky.top(), sky.mid())
+    rk.sky(mut g, a.white, wx - 74.0, wy + 10.0, 148.0, 52.0, sky.mid(), sky.low())
+    g.color(b2d.hex(0xF6FBFF))
+    g.ellipse(wx - 20.0, wy + 62.0, 80.0, 22.0)
+    g.color(b2d.hex(0xD0E0F6))
+    g.ellipse(wx + 50.0, wy + 64.0, 60.0, 18.0)
+    g.color(white())
+    put_with(mut g, a.pic("pine2"), wx + 40.0, wy + 54.0, 0.0, 0.42, 0.42)
+    if sky.weather is .Snow | .Storm { for i in 0..14u32 { let k = i.to_f32(); g.circle(wx - 66.0 + fract(k * 0.618 + t * 0.05) * 132.0, wy - 52.0 + fract(k * 0.37 + t * (if sky.weather == .Storm { 0.9 } else { 0.25 })) * 104.0, 2.6) } }
+    if sky.hour > 2.0 { for i in 0..8u32 { let k = i.to_f32(); g.color(white().with_alpha(0.7)); g.circle(wx - 62.0 + fract(k * 0.618) * 124.0, wy - 48.0 + fract(k * 0.37) * 50.0, 1.8) } }
+    g.color(white())
+    put(mut g, a.pic("window"), wx, wy)
+    put_with(mut g, a.pic("lights"), cx - 330.0, 14.0, 0.0, 1.05, 1.0)
+    put_with(mut g, a.pic("lights"), cx + 0.0, 14.0, 0.0, 1.05, 1.0)
+    put_with(mut g, a.pic("lights"), cx + 330.0, 14.0, 0.0, 1.05, 1.0)
+    // The stove.
+    let (sx, sy) = (cx - 408.0, floor_ + 8.0)
+    g.color(white())
+    put(mut g, a.pic("stove"), sx, sy)
+    if up > 60.0 { g.color(ink()); g.rect(sx - 22.0, 0.0, 44.0, sy - 410.0); g.color(b2d.hex(0x5A5474)); g.rect(sx - 16.0, 0.0, 32.0, sy - 408.0) }
+    for i in 0..3u32 { let k = i.to_f32(); g.color(white()); put_with(mut g, a.pic("fire"), sx - 20.0 + k * 20.0, sy - 34.0, 0.1 * sin(t * 7.0 + k), 0.62 + 0.1 * sin(t * 13.0 + k * 2.0), 0.62 + 0.16 * sin(t * 11.0 + k * 1.3)) }
+    g.color(white())
+    put(mut g, a.pic("stove_bars"), sx, sy)
+    // The keeper behind the counter.
+    let (kx, ky) = (cx - 204.0, floor_ - 74.0)
+    let glad = if h.glad > 0.0 { abs(sin(h.glad * 9.0)) * 9.0 } else { 0.0 }
+    g.color(white())
+    put_with(mut g, a.pic("walrus"), kx, ky + 6.0, 0.0, 1.0, 1.0 + 0.012 * sin(t * 1.7))
+    let talks = h.talk_age < 2.2 && h.age > 0.3
+    g.push()
+    g.move_by(kx, ky - 146.0 - glad)
+    g.turn(0.03 * sin(t * 1.1) + (if talks { 0.03 * sin(t * 13.0) } else { 0.0 }))
+    g.color(white())
+    put(mut g, a.pic("walrus_head"), 0.0, 0.0)
+    let f = a.facts.lookup("walrus_head") ?? Fact {}
+    let (sel_x, sel_y) = SPOTS[h.at]
+    let blink = if fract(t * 0.21) < 0.04 { 1.0f32 } else if h.glad > 0.0 { 0.5 } else { 0.0 }
+    for s in [-1.0f32, 1.0] { eye(mut g, f.ex + s * f.fx, f.ey, f.er, sel_x + 204.0, sel_y + up - ky + 200.0, blink, b2d.hex(0xA8705A), white()) }
+    g.pop()
+    // The counter with the scale.
+    let (bx, by) = (cx - 322.0, floor_ - 86.0)
+    g.color(ink())
+    g.round_rect(bx - 6.0, by - 6.0, 300.0, 100.0, 10.0)
+    rk.sky(mut g, a.white, bx, by + 14.0, 288.0, 74.0, b2d.hex(0xB87A4C), b2d.hex(0x84503C))
+    g.color(b2d.hex(0xD99A5C))
+    g.round_rect(bx - 2.0, by - 2.0, 292.0, 20.0, 7.0)
+    g.color(ink().with_alpha(0.25))
+    for i in 1..5u32 { g.rect(bx + i.to_f32() * 58.0, by + 20.0, 4.0, 66.0) }
+    let busy = h.shown < h.sold.to_f32()
+    let tip = if busy { 0.14 + 0.05 * sin(t * 9.0) } else { 0.03 * sin(t * 1.2) }
+    let (qx, qy) = (bx + 70.0, by - 2.0)
+    g.color(white())
+    put_with(mut g, a.pic("scale"), qx, qy, 0.0, 0.82, 0.82)
+    for s in [-1.0f32, 1.0] { put_with(mut g, a.pic("pan"), qx + s * 41.0, qy - 57.0 + s * tip * 60.0, 0.0, 0.7, 0.7) }
+    if busy { draw_creature(mut g, a, Pose { kind: if b.best_kind < 48 { b.best_kind } else { PERCH }, x: qx + 41.0, y: qy - 40.0 + tip * 60.0, size: rk.min(0.62, 86.0 / a.fact[(if b.best_kind < 48 { b.best_kind } else { PERCH }).to_u64()].long), phase: t * 2.0 }) }
+    // The rug and the cat.
+    g.color(white())
+    put_with(mut g, a.pic("rug"), cx - 276.0, 660.0 + up, 0.0, 0.92, 1.0)
+    let cat_mode: u32 = if h.fed > 0.0 { 1 } else if h.at == CAT_AT { 3 } else if b.fed { 2 } else { 0 }
+    draw_cat(mut g, a, cx - 318.0, 654.0 + up, 0.98, 1.0, t, cat_mode, 60.0, -40.0)
+    if h.fed > 0.0 { for i in 0..3u32 { let k = fract(h.fed * 0.7 + i.to_f32() * 0.33); g.color(white().with_alpha(k)); put_with(mut g, a.heart, cx - 318.0 + (i.to_f32() - 1.0) * 34.0, 560.0 + up - (1.0 - k) * 60.0, 0.0, 0.5, 0.5) } }
+    // Shelves with the goods.
+    for r in 0..3u32 {
+        let y = 226.0 + r.to_f32() * 140.0 + up
+        g.color(ink())
+        g.round_rect(cx - 34.0, y - 5.0, 356.0, 24.0, 7.0)
+        g.color(b2d.hex(0xC98A54))
+        g.round_rect(cx - 29.0, y, 346.0, 13.0, 4.0)
+        g.color(white().with_alpha(0.25))
+        g.rect(cx - 24.0, y + 2.0, 336.0, 3.0)
+    }
+    let hint = b.advice()
+    for i in 0..12u64 {
+        if i == CAT_AT { if h.at == i { mark(mut g, a, cx + SPOTS[i].0, 566.0 + up, t) }; continue }
+        let here = h.at == i
+        let (x, y) = (cx + SPOTS[i].0, SPOTS[i].1 + up)
+        let p = a.pic(GOODS[i])
+        let shake = if here && h.no > 0.0 { sin(h.no * 60.0) * 7.0 } else { 0.0 }
+        let size: f32 = (if i == DOOR { 1.0 } else if i == ALBUM_AT { 0.72 } else { 0.86 }) * (if here { 1.1 + 0.025 * sin(t * 6.0) } else { 1.0 })
+        if here { g.blend(.Add); glow_at(mut g, a, x, if i == DOOR { y + 10.0 } else { y }, if i == DOOR { 170.0 } else { 105.0 }, b2d.hex(0xFFD070).with_alpha(0.75)); g.blend(.Alpha) }
+        let gone = i < 9 && b.sold_out(i)
+        g.color(if gone { b2d.hex(0x9A8AA8) } else { white() })
+        put_with(mut g, p, x + shake, if i == DOOR { floor_ + 4.0 } else { y }, if here && i != DOOR { 0.05 * sin(t * 5.0) } else { 0.0 }, size, size)
+        if i < 9 {
+            let ty = y + 63.0
+            if gone { g.color(white()); if i < 4 { rk.words(mut g, l, "Best", x, ty, 24.0, b2d.hex(0x9AF08A), .Middle) } else { put_with(mut g, a.tick, x, ty - 2.0, 0.0, 0.62, 0.62) } } else {
+                let can = b.coins >= b.price(i)
+                rk.words(mut g, l, big(b.price(i)), x + 10.0, ty, 26.0, if can { b2d.hex(0xFFE9A0) } else { b2d.hex(0xB89AA8) }, .Middle)
+                g.font(l.font.sized(26.0))
+                let w = g.text_width(big(b.price(i)))
+                g.color(if can { white() } else { b2d.hex(0x9A8AA8) })
+                put_with(mut g, a.coin, x - w * 0.5 - 6.0, ty + 1.0, 0.0, 0.3, 0.3)
+            }
+            if i < 4 {
+                // Dots show the level.
+                let (have, all) = match i { 0 => (b.line, 6u32), 1 => (b.strong, 4u32), 2 => (b.hook, 4u32), _ => (b.lamp, 3u32) }
+                for q in 0..all { g.color(ink()); g.circle(x - (all.to_f32() - 1.0) * 6.5 + q.to_f32() * 13.0, y - 62.0, 6.5); g.color(if q < have { b2d.hex(0x8FF08A) } else { b2d.hex(0x5C4A5C) }); g.circle(x - (all.to_f32() - 1.0) * 6.5 + q.to_f32() * 13.0, y - 62.0, 4.0) }
+            }
+            let have = if i == 7 { b.soup } else if i == 8 { b.tnt } else { 0 }
+            if have > 0 { rk.words(mut g, l, "x${have}", x + 42.0, y - 38.0, 26.0, white(), .Middle) }
+            if i == hint && !here { g.color(white()); put_with(mut g, a.star, x + 40.0, y - 44.0 - 5.0 * abs(sin(t * 4.0)), 0.2 * sin(t * 3.0), 0.5, 0.5) }
+        }
+    }
+    // Warm light from the stove, and the dark corners of the room.
+    g.blend(.Add)
+    glow_at(mut g, a, sx, sy - 60.0, 420.0 + 16.0 * sin(t * 9.0), b2d.hex(0xFF8A3A).with_alpha(0.32))
+    glow_at(mut g, a, cx, 40.0, 620.0, b2d.hex(0xFFC070).with_alpha(0.16))
+    g.blend(.Alpha)
+    // Coins jump from the scale to the purse.
+    if busy {
+        for i in 0..7u32 {
+            let k = fract(h.age * 1.5 + i.to_f32() / 7.0)
+            let (x0, y0) = (qx + 30.0, qy - 40.0)
+            let (x1, y1) = (v.w - 130.0, 44.0f32)
+            g.color(white())
+            put_with(mut g, a.coin, rk.mix(x0, x1, k), rk.mix(y0, y1, k) - sin(k * 3.14) * 170.0, 0.0, 0.5 * cos(k * 20.0), 0.5)
+        }
+    }
+    let _ = purse(mut g, l, a, if h.sold > 0 { h.from + h.shown.to_u32() } else { b.coins }, v.w - 22.0, 44.0, 38.0, .Right)
+    let _ = tag(mut g, l, if b.dive >= DIVES { "Day ${b.day}: evening" } else { "Day ${b.day}: dive ${b.dive + 1} of ${DIVES}" }, 22.0, 40.0, 27.0, b2d.hex(DARK), white(), .Left)
+    draw_goal(mut g, l, a, b, cx + 30.0, 40.0, 25.0)
+    // What the keeper says.
+    if h.age > 0.25 && h.talk_age < 6.0 && h.talk != "" {
+        let k = rk.pop(h.talk_age * 5.0)
+        g.font(l.font.sized(25.0))
+        let w = rk.min(236.0, kx - 116.0)
+        let tall = g.text_height(h.talk, w - 32.0) + 26.0
+        g.push()
+        g.move_by(kx - 96.0 - w * 0.5, ky - 196.0)
+        g.scale(k, k)
+        g.color(ink())
+        g.round_rect(-w * 0.5 - 5.0, -tall * 0.5 - 5.0, w + 10.0, tall + 10.0, 20.0)
+        g.triangle(w * 0.5, -14.0, w * 0.5, 22.0, w * 0.5 + 28.0, 8.0)
+        g.color(b2d.hex(0xFFF8EA))
+        g.round_rect(-w * 0.5, -tall * 0.5, w, tall, 16.0)
+        g.triangle(w * 0.5 - 2.0, -7.0, w * 0.5 - 2.0, 15.0, w * 0.5 + 17.0, 7.0)
+        g.color(b2d.hex(0x4A3A5C))
+        g.text_in(h.talk, -w * 0.5 + 16.0, -tall * 0.5 + 11.0, w - 32.0, .Center)
+        g.pop()
+    }
+    // The name of the thing, and what it does.
+    let i = h.at
+    let name: str = if i == DOOR && b.dive >= DIVES { "Go to sleep" } else if i == 0 && b.line < 6 { "Longer line: ${REACH[b.line.to_u64() + 1]} m" } else if i == 2 && b.hook < 4 { "Larger hook: room for ${ROOM[b.hook.to_u64() + 1]}" } else { WARES[i] }
+    let what: str = if i == DOOR { if b.dive >= DIVES { "The day is over" } else { ABOUT[i] } } else { ABOUT[i] }
+    let py = v.h - 62.0
+    rk.panel(mut g, l, cx - 130.0, py - 34.0, 594.0, 78.0, b2d.hex(0x3A2B52))
+    rk.words(mut g, l, name, cx + 167.0, py - 14.0, 32.0, b2d.hex(GOLD), .Middle)
+    rk.plain(mut g, l, what, cx + 167.0, py + 20.0, 25.0, white(), .Middle)
+    if h.book { h.draw_album(mut g, v, l, a, b, t) }
+}
+fn mark(mut g: b2d.Game, a: Art, x: f32, y: f32, t: f32) needs { b2d.Host } { g.color(white()); put_with(mut g, a.heart, x, y - 26.0 - 6.0 * abs(sin(t * 4.0)), 0.0, 0.7, 0.7) }
+
+/// The album: 16 pictures on the left page, and one large picture on the right page.
+fn Hut.draw_album(h: Hut, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(b2d.hex(0x1A1026).with_alpha(0.72))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let (cx, cy) = (v.w * 0.5, v.h * 0.5 - 6.0)
+    let paper = b2d.hex(0xFFF3DC)
+    g.color(ink())
+    g.round_rect(cx - 470.0, cy - 314.0, 940.0, 636.0, 24.0)
+    g.color(b2d.hex(0x3F7BE0))
+    g.round_rect(cx - 464.0, cy - 308.0, 928.0, 622.0, 20.0)
+    g.color(b2d.hex(0xE8D8B8))
+    g.round_rect(cx - 446.0, cy - 292.0, 892.0, 594.0, 14.0)
+    g.color(paper)
+    g.round_rect(cx - 446.0, cy - 296.0, 442.0, 588.0, 14.0)
+    g.round_rect(cx + 4.0, cy - 296.0, 442.0, 588.0, 14.0)
+    rk.sky(mut g, a.white, cx - 34.0, cy - 292.0, 34.0, 580.0, paper, paper)
+    for i in 0..5u32 { g.color(ink().with_alpha(0.045)); g.rect(cx - 6.0 - i.to_f32() * 6.0, cy - 292.0, 12.0 + i.to_f32() * 12.0, 580.0) }
+    let kinds: u32 = 0
+    for i in 0..48u64 { if b.many[i] > 0 { kinds += 1 } }
+    rk.words(mut g, l, "${kinds} of 48", cx - 225.0, cy - 264.0, 34.0, b2d.hex(GOLD), .Middle)
+    for i in 0..16u64 {
+        let k = h.page * 16 + i
+        let (x, y) = (cx - 378.0 + (i % 4).to_f32() * 102.0, cy - 184.0 + (i / 4).to_f32() * 118.0)
+        let here = i == h.pick
+        g.color(if here { b2d.hex(0xFF9A3C) } else { b2d.hex(0xDCC9A4) })
+        g.round_rect(x - 47.0, y - 52.0, 94.0, 106.0, 14.0)
+        g.color(if here { b2d.hex(0xFFE9B0) } else { b2d.hex(0xF8E8C8) })
+        g.round_rect(x - 42.0, y - 47.0, 84.0, 96.0, 10.0)
+        let f = a.fact[k]
+        let has = b.many[k] > 0
+        let s = rk.min(76.0 / f.long, 66.0 / f.high)
+        let extra: f32 = if k == CRAB.to_u64() || k == TEAPOT.to_u64() { 0.66 } else if upright(k.to_u32()) && k != SUB.to_u64() { 0.72 } else if k == FROG.to_u64() { 0.58 } else { 1.0 }
+        draw_creature(mut g, a, Pose { kind: k.to_u32(), x: if k == SERPENT.to_u64() { x + 20.0 } else { x }, y: if extra < 1.0 && k != FROG.to_u64() { y - 14.0 } else { y }, size: s * extra * (if k == SERPENT.to_u64() { 0.36 } else { 1.0 }), phase: if here { t } else { 0.6 }, shade: if has { white() } else { b2d.hex(0x7A6A72) }, state: if k == GIANT.to_u64() { 1 } else { 0 } })
+        if !has { cover(mut g, l, x, y, here, t) }
+    }
+    // Small marks for the three pages.
+    for i in 0..3u64 { g.color(ink()); g.circle(cx - 245.0 + i.to_f32() * 22.0, cy + 274.0, 7.5); g.color(if i == h.page { b2d.hex(GOLD) } else { b2d.hex(0xC8B490) }); g.circle(cx - 245.0 + i.to_f32() * 22.0, cy + 274.0, 5.0) }
+    let k = h.page * 16 + h.pick
+    let has = b.many[k] > 0
+    let f = a.fact[k]
+    let mx = cx + 225.0
+    g.color(b2d.hex(0xBCE6F4))
+    g.round_rect(mx - 196.0, cy - 270.0, 392.0, 246.0, 18.0)
+    rk.sky(mut g, a.white, mx - 188.0, cy - 262.0, 376.0, 230.0, water(kind_of(k.to_u32()).zone.to_f32() * ZONE + 300.0).mix(white(), 0.15), water(kind_of(k.to_u32()).zone.to_f32() * ZONE + 1500.0))
+    if has {
+        draw_creature(mut g, a, Pose { kind: k.to_u32(), x: if k == SERPENT.to_u64() { mx + 90.0 } else { mx }, y: if upright(k.to_u32()) && k != SUB.to_u64() { cy - 160.0 } else { cy - 146.0 }, size: rk.min(1.7, rk.min(330.0 / f.long, 140.0 / f.high)) * (if k == SERPENT.to_u64() { 0.42 } else if upright(k.to_u32()) && k != SUB.to_u64() { 0.76 } else { 1.0 }), phase: t, state: if k == GIANT.to_u64() { 1 } else { 0 }, lx: 20.0, ly: 4.0 })
+        rk.words(mut g, l, NAMES[k], mx, cy + 14.0, 44.0, white(), .Middle)
+        rk.words(mut g, l, "${weight(b.kg[k])}   x${b.many[k]}", mx, cy + 62.0, 32.0, b2d.hex(GOLD), .Middle)
+        g.color(b2d.hex(0x4A3A5C))
+        g.font(l.font.sized(29.0))
+        g.text_in(JOKES[k], mx - 188.0, cy + 100.0, 376.0, .Center)
+    } else {
+        rk.words(mut g, l, "?", mx, cy - 148.0, 130.0, white(), .Middle)
+        rk.words(mut g, l, "Not found yet", mx, cy + 14.0, 40.0, white(), .Middle)
+        let z = kind_of(k.to_u32()).zone
+        rk.plain(mut g, l, "Look in: ${ZONES[z]}", mx, cy + 66.0, 29.0, b2d.hex(0x4A3A5C), .Middle)
+    }
+    rk.help(mut g, l, v, ["B", "Close"])
+}
+/// A creature that nobody has seen is only a dark shape.
+fn cover(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, here: bool, t: f32) needs { b2d.Host } {
+    g.color(b2d.hex(if here { 0xFFE9B0 } else { 0xF8E8C8 }).with_alpha(0.62))
+    g.round_rect(x - 42.0, y - 47.0, 84.0, 96.0, 10.0)
+    rk.words(mut g, l, "?", x, y + (if here { 3.0 * sin(t * 6.0) } else { 0.0 }), 46.0, white(), .Middle)
+}

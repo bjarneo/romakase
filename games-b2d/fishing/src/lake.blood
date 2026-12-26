@@ -1,0 +1,390 @@
+/// The lake as a cut from the side: the walls, the ledges, and everything that stands in it. The ground is always the same.
+namespace game
+
+/// The walls are a table with one place for each 8 units of depth.
+const STEP: f32 = 8.0
+const ROWS: u64 = 1501
+
+/// A ledge with a flat top: metres, side, how far from the middle it ends, and how thick it is.
+@derive(Copy)
+struct Ledge { m: f32, side: f32, reach: f32, thick: f32 }
+const LEDGES: [Ledge; 20] = [
+    Ledge { m: 40.0, side: -1.0, reach: 340.0, thick: 170.0 }, Ledge { m: 62.0, side: 1.0, reach: 270.0, thick: 190.0 }, Ledge { m: 86.0, side: -1.0, reach: 290.0, thick: 180.0 }
+    Ledge { m: 113.0, side: 1.0, reach: 320.0, thick: 170.0 }, Ledge { m: 130.0, side: -1.0, reach: 240.0, thick: 200.0 }, Ledge { m: 149.0, side: 1.0, reach: 225.0, thick: 210.0 }
+    Ledge { m: 168.0, side: -1.0, reach: 300.0, thick: 170.0 }, Ledge { m: 186.0, side: 1.0, reach: 280.0, thick: 180.0 }
+    Ledge { m: 210.0, side: -1.0, reach: 260.0, thick: 190.0 }, Ledge { m: 228.0, side: 1.0, reach: 170.0, thick: 230.0 }, Ledge { m: 262.0, side: -1.0, reach: 120.0, thick: 290.0 }
+    Ledge { m: 286.0, side: 1.0, reach: 250.0, thick: 210.0 }
+    Ledge { m: 313.0, side: -1.0, reach: 270.0, thick: 180.0 }, Ledge { m: 334.0, side: 1.0, reach: 260.0, thick: 180.0 }, Ledge { m: 360.0, side: -1.0, reach: 290.0, thick: 170.0 }
+    Ledge { m: 384.0, side: 1.0, reach: 230.0, thick: 200.0 }
+    Ledge { m: 412.0, side: -1.0, reach: 270.0, thick: 180.0 }, Ledge { m: 432.0, side: 1.0, reach: 290.0, thick: 180.0 }, Ledge { m: 458.0, side: -1.0, reach: -30.0, thick: 330.0 }
+    Ledge { m: 480.0, side: 1.0, reach: 290.0, thick: 170.0 }
+]
+/// The church stands here, with the bell in its tower.
+const CHURCH_X: f32 = -345.0
+const CHURCH_Y: f32 = 6288.0
+const BELL_X: f32 = -396.0
+const BELL_Y: f32 = 6076.0
+/// The bed of the sleeping giant, and the places of the chests that are stuck.
+const BED_X: f32 = -300.0
+const BED_Y: f32 = 10992.0
+const CHESTS: [(f32, f32); 3] = [(306.0, 1488.0), (288.0, 6864.0), (268.0, 9216.0)]
+const RADIO_X: f32 = -345.0
+const RADIO_Y: f32 = 4032.0
+
+/// The colours of each depth: the water at its top, the edge of the walls, their inside, and the flat tops.
+const WATER: [u32; 6] = [0x9BE8F2, 0x46B6C8, 0x2E8A8E, 0x35449A, 0x3D2378, 0x090620]
+const EDGE: [u32; 5] = [0x8EA9D2, 0x8A7A58, 0x7E6FA8, 0x7A58C0, 0x453F70]
+const DEEP: [u32; 5] = [0x5F78A8, 0x574A3E, 0x4F447C, 0x44307E, 0x25204A]
+const CAP: [u32; 5] = [0xF2FAFF, 0x86D650, 0xE9CB8C, 0xCFA6FF, 0x7F76C0]
+
+/// A colour of a list with one entry for each depth, soft at the borders.
+fn by_depth(list: [u32; 5], y: f32) -> b2d.Color {
+    let z = y / ZONE
+    let near = rk.clamp(std.f32.floor(z + 0.5), 1.0, 4.0)
+    let k = rk.smooth((z - near) * 6.0 + 0.5)
+    let i = near.to_u64()
+    b2d.hex(list[i - 1]).mix(b2d.hex(list[i]), k)
+}
+fn water(y: f32) -> b2d.Color {
+    let z = rk.clamp(y / ZONE, 0.0, 4.999)
+    let i = z.to_u64()
+    b2d.hex(WATER[i]).mix(b2d.hex(WATER[i + 1]), z - i.to_f32())
+}
+
+@derive(Copy)
+struct Lamp { x: f32, y: f32, r: f32, color: u32, k: f32, blink: f32 = 0.0 }
+/// A plant that moves: `n` pictures on top of each other.
+@derive(Copy)
+struct Weed { x: f32, y: f32, n: u32, size: f32, phase: f32, kind: u64, front: bool, tint: u32 = 0xFFFFFF }
+
+struct Lake {
+    left: Vec<f32>
+    right: Vec<f32>
+    lamps: Vec<Lamp>
+    weeds: Vec<Weed>
+}
+
+fn wall_base(y: f32, side: f32) -> f32 {
+    let z = y / ZONE
+    let near = std.f32.floor(z + 0.5)
+    let d = (y - near * ZONE) / 230.0
+    let gate = if near > 0.5 && near < 4.5 { 190.0 * std.f32.exp(-d * d) } else { 0.0 }
+    let cave = if y > 3.0 * ZONE { 40.0 } else { 0.0 }
+    let big_one = b2d.noise(y * 0.0016, side * 7.0 + 20.0, 11) - 0.5
+    let small = b2d.noise(y * 0.011, side * 3.0 + 40.0, 12) - 0.5
+    640.0 - gate - cave + big_one * 170.0 + small * 60.0
+}
+
+fn Lake.new() -> Lake {
+    let left: Vec<f32> = Vec.with_capacity(ROWS)
+    let right: Vec<f32> = Vec.with_capacity(ROWS)
+    for i in 0..ROWS {
+        let y = i.to_f32() * STEP
+        let l = -wall_base(y, -1.0)
+        let r = wall_base(y, 1.0)
+        for q in LEDGES {
+            let top = q.m * METRE
+            if y < top - 0.1 || y > top + q.thick { continue }
+            let t = (y - top) / q.thick
+            let nose = 16.0 * std.f32.exp(-(y - top) / 10.0)
+            let rough = (b2d.noise(y * 0.03, q.m, 14) - 0.5) * 40.0 * rk.min(1.0, t * 5.0)
+            if q.side < 0.0 { l = rk.max(l, rk.mix(-q.reach - nose, l, std.f32.pow(t, 1.5)) + rough) } else { r = rk.min(r, rk.mix(q.reach + nose, r, std.f32.pow(t, 1.5)) + rough) }
+        }
+        left.push(l)
+        right.push(r)
+    }
+    let lake = Lake { left, right, lamps: [], weeds: [] }
+    lake.plant()
+    lake
+}
+fn row_of(y: f32) -> u64 { rk.clamp(y / STEP, 0.0, (ROWS - 1).to_f32()).to_u64() }
+fn Lake.wall_left(l: Lake, y: f32) -> f32 { l.left[row_of(y)] }
+fn Lake.wall_right(l: Lake, y: f32) -> f32 { l.right[row_of(y)] }
+
+/// Keep a thing with this radius out of the rock. `true` when it touches.
+fn Lake.keep_in(l: Lake, mut x: f32, mut y: f32, r: f32) -> bool {
+    let hit = false
+    if y > FLOOR - r { y = FLOOR - r; hit = true }
+    if y < 0.0 { return hit }
+    let a = l.wall_left(y + r * 0.5) + r
+    let b = l.wall_right(y + r * 0.5) - r
+    // A flat top holds it, and it slides to the middle by itself.
+    if x < a - 34.0 || x > b + 34.0 { return true }
+    if x < a { x = a; hit = true }
+    if x > b { x = b; hit = true }
+    hit
+}
+
+/// Put the lamps and the plants into the lake.
+fn Lake.plant(mut l: Lake) {
+    let d = b2d.Random.new(77)
+    let add = [
+        Lamp { x: -500.0, y: 5000.0, r: 230.0, color: 0xFFD98A, k: 0.8 }, Lamp { x: -298.0, y: 4915.0, r: 330.0, color: 0xFFC878, k: 1.0 }
+        Lamp { x: 470.0, y: 5420.0, r: 240.0, color: 0xFFD98A, k: 0.8 }, Lamp { x: 305.0, y: 5400.0, r: 260.0, color: 0xFFD98A, k: 0.8 }, Lamp { x: 212.0, y: 5346.0, r: 330.0, color: 0xFFC878, k: 1.0 }
+        Lamp { x: -300.0, y: 6215.0, r: 330.0, color: 0xFF9AB0, k: 0.8 }, Lamp { x: -235.0, y: 6230.0, r: 260.0, color: 0x8FD8FF, k: 0.7 }, Lamp { x: -396.0, y: 6076.0, r: 250.0, color: 0xFFE6A0, k: 0.8 }
+        Lamp { x: -150.0, y: 6170.0, r: 330.0, color: 0xFFC878, k: 1.0 }, Lamp { x: 520.0, y: 6780.0, r: 240.0, color: 0xFFD98A, k: 0.8 }, Lamp { x: 356.0, y: 6745.0, r: 320.0, color: 0xFFC878, k: 1.0, blink: 1.0 }
+    ]
+    for q in add { l.lamps.push(q) }
+    // Green plants stand on the ledges and at the walls of the forest, and a few in other depths.
+    for i in 0..64u32 {
+        let y = 2300.0 + i.to_f32() * 41.0
+        let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let edge = if side < 0.0 { l.wall_left(y) } else { l.wall_right(y) }
+        let x = edge - side * d.range(-10.0, 34.0)
+        l.weeds.push(Weed { x, y: y + 20.0, n: 2 + d.below(3).to_u32(), size: d.range(0.75, 1.15), phase: d.range(0.0, 6.0), kind: d.below(2), front: false, tint: if d.chance(0.5) { 0x9AD8B0 } else { 0xFFFFFF } })
+    }
+    for q in LEDGES {
+        let (y, z) = (q.m * METRE, zone_of(q.m * METRE))
+        let n: u32 = if z == 1 { 7 } else if z == 0 { 2 } else if z == 2 { 2 } else { 0 }
+        for i in 0..n {
+            let inner = if z == 2 { q.reach + 30.0 } else { rk.mix(q.reach + 24.0, 590.0, d.range(0.0, 1.0)) }
+            l.weeds.push(Weed { x: q.side * inner, y: y + 6.0, n: 1 + d.below(if z == 1 { 4 } else { 1 }).to_u32(), size: d.range(0.6, 1.0), phase: d.range(0.0, 6.0), kind: d.below(2), front: i % 3 == 0 })
+        }
+    }
+    // Crystals and small lights have their own glow.
+    for q in GEMS() { l.lamps.push(Lamp { x: q.x, y: q.y - q.ny * 60.0, r: 230.0 * q.size, color: GEM_LIGHT[q.kind], k: 0.75 }) }
+    for i in 0..26u32 {
+        let y = 9700.0 + i.to_f32() * 86.0 + d.range(-30.0, 30.0)
+        let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let edge = if side < 0.0 { l.wall_left(y) } else { l.wall_right(y) }
+        l.lamps.push(Lamp { x: edge + side * 6.0, y, r: d.range(80.0, 150.0), color: if i % 3 == 0 { 0xFF7AF0 } else { 0x5AFFE0 }, k: 0.8, blink: 2.0 })
+    }
+    for x in [-560.0f32, -250.0, 170.0, 480.0] { l.lamps.push(Lamp { x, y: FLOOR - 160.0, r: 250.0, color: 0xFF7A3A, k: 0.9, blink: 1.0 }) }
+}
+
+/// A crystal that grows out of the wall.
+@derive(Copy)
+struct Gem { x: f32, y: f32, nx: f32, ny: f32, size: f32, kind: u64, small: bool }
+const GEM_LIGHT: [u32; 3] = [0x6AD0FF, 0xFF8AE0, 0xB07AFF]
+const GEM_NAMES: [str; 6] = ["crystal_blue", "crystal_pink", "crystal_violet", "shard_blue", "shard_pink", "shard_violet"]
+fn GEMS() -> Vec<Gem> {
+    let d = b2d.Random.new(31)
+    let v: Vec<Gem> = []
+    for i in 0..34u32 {
+        let y = 7060.0 + i.to_f32() * 76.0 + d.range(-24.0, 24.0)
+        let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        if on_ledge(y, side) { continue }
+        v.push(Gem { x: side * (wall_base(y, side) + 10.0), y, nx: -side, ny: d.range(-0.5, 0.5), size: d.range(0.7, 1.35), kind: d.below(3), small: d.chance(0.35) })
+    }
+    // On the ledges of the caves they stand up.
+    for q in LEDGES {
+        if zone_of(q.m * METRE) != 3 { continue }
+        for i in 0..3u32 { v.push(Gem { x: q.side * rk.mix(q.reach + 50.0, 560.0, i.to_f32() * 0.5), y: q.m * METRE + 6.0, nx: 0.0, ny: 1.0, size: d.range(0.8, 1.5), kind: d.below(3), small: i == 0 }) }
+    }
+    v
+}
+fn on_ledge(y: f32, side: f32) -> bool {
+    for q in LEDGES { if q.side == side && y > q.m * METRE - 130.0 && y < q.m * METRE + q.thick * 0.8 { return true } }
+    false
+}
+
+/// What stands on the ledges: name, metres, x, size, and -1 for a mirrored one.
+struct Prop { name: str, m: f32, x: f32, size: f32 = 1.0, turn: f32 = 1.0, angle: f32 = 0.0 }
+const PROPS: [Prop; 66] = [
+    Prop { name: "stone1", m: 40.0, x: -470.0, size: 1.1 }, Prop { name: "coral", m: 40.0, x: -390.0, size: 0.9 }, Prop { name: "stone3", m: 40.0, x: -560.0, size: 1.3 }
+    Prop { name: "boat", m: 62.0, x: 450.0, size: 1.0, turn: -1.0, angle: 0.08 }, Prop { name: "stone2", m: 62.0, x: 560.0, size: 0.8 }
+    Prop { name: "stone3", m: 86.0, x: -340.0, size: 0.8 }, Prop { name: "sponge", m: 86.0, x: -430.0, size: 1.0 }, Prop { name: "shell", m: 86.0, x: -385.0, size: 0.7 }, Prop { name: "stone1", m: 86.0, x: -540.0, size: 1.2 }
+    Prop { name: "fern", m: 113.0, x: 400.0 }, Prop { name: "shroom", m: 113.0, x: 480.0, size: 1.3 }, Prop { name: "stone2", m: 113.0, x: 550.0, size: 1.0 }, Prop { name: "grass", m: 113.0, x: 350.0 }
+    Prop { name: "flower", m: 130.0, x: -290.0, size: 1.0 }, Prop { name: "fern", m: 130.0, x: -390.0, size: 1.2 }, Prop { name: "grass", m: 130.0, x: -470.0, size: 1.2 }, Prop { name: "shroom", m: 130.0, x: -340.0, size: 0.8 }
+    Prop { name: "stone1", m: 149.0, x: 470.0, size: 1.4 }, Prop { name: "fern", m: 149.0, x: 330.0, size: 1.1 }, Prop { name: "flower", m: 149.0, x: 268.0, size: 0.9 }, Prop { name: "grass", m: 149.0, x: 400.0, size: 1.1 }
+    Prop { name: "grass", m: 168.0, x: -410.0 }, Prop { name: "stone3", m: 168.0, x: -470.0, size: 1.2 }, Prop { name: "fern", m: 168.0, x: -530.0, size: 1.2 }
+    Prop { name: "shroom", m: 186.0, x: 330.0, size: 1.1 }, Prop { name: "shroom", m: 186.0, x: 400.0, size: 1.6 }, Prop { name: "grass", m: 186.0, x: 460.0 }, Prop { name: "sign", m: 186.0, x: 530.0, size: 1.1 }
+    Prop { name: "house1", m: 210.0, x: -470.0, size: 1.1 }, Prop { name: "post", m: 210.0, x: -330.0, size: 1.05 }, Prop { name: "fence", m: 210.0, x: -590.0 }
+    Prop { name: "house2", m: 228.0, x: 480.0, size: 1.1 }, Prop { name: "house3", m: 228.0, x: 320.0, size: 1.0, turn: -1.0 }, Prop { name: "post", m: 228.0, x: 245.0, size: 1.05, turn: -1.0 }, Prop { name: "fence", m: 228.0, x: 590.0 }
+    Prop { name: "church", m: 262.0, x: CHURCH_X }, Prop { name: "post", m: 262.0, x: -182.0, size: 1.05 }, Prop { name: "fence", m: 262.0, x: -530.0 }, Prop { name: "coral", m: 262.0, x: -235.0, size: 0.6 }
+    Prop { name: "house1", m: 286.0, x: 530.0, size: 1.1, turn: -1.0 }, Prop { name: "post", m: 286.0, x: 385.0, size: 1.05, turn: -1.0, angle: -0.1 }, Prop { name: "sponge", m: 286.0, x: 430.0, size: 0.6 }
+    Prop { name: "tubes", m: 412.0, x: -330.0, size: 1.1 }, Prop { name: "tubes", m: 412.0, x: -420.0, size: 1.5, turn: -1.0 }, Prop { name: "anemone1", m: 412.0, x: -500.0 }
+    Prop { name: "anemone2", m: 432.0, x: 350.0 }, Prop { name: "stone3", m: 432.0, x: 460.0, size: 1.4 }, Prop { name: "tubes", m: 432.0, x: 540.0, size: 1.2 }
+    Prop { name: "anemone1", m: 458.0, x: -30.0, size: 0.8 }, Prop { name: "stone2", m: 458.0, x: -540.0, size: 1.4 }
+    Prop { name: "vent", m: 480.0, x: 440.0 }, Prop { name: "anemone1", m: 480.0, x: 340.0, size: 0.8 }, Prop { name: "tubes", m: 480.0, x: 540.0 }
+    Prop { name: "vent", m: 500.0, x: -560.0, size: 1.1 }, Prop { name: "vent", m: 500.0, x: -250.0, size: 0.9 }, Prop { name: "vent", m: 500.0, x: 170.0, size: 0.8 }, Prop { name: "vent", m: 500.0, x: 480.0, size: 1.15 }
+    Prop { name: "skull", m: 500.0, x: -60.0, size: 1.6 }, Prop { name: "ribs", m: 500.0, x: 330.0, size: 0.9 }, Prop { name: "tubes", m: 500.0, x: -410.0, size: 1.6 }, Prop { name: "tubes", m: 500.0, x: 80.0, size: 1.0 }
+    Prop { name: "anemone2", m: 500.0, x: -150.0, size: 1.2 }, Prop { name: "anemone1", m: 500.0, x: 250.0 }, Prop { name: "anemone2", m: 500.0, x: 560.0, size: 1.3 }, Prop { name: "stone1", m: 500.0, x: -350.0, size: 0.9 }
+    Prop { name: "stone2", m: 500.0, x: 20.0, size: 1.2 }
+]
+
+/// The still pictures of the lake, which the graphics card keeps.
+@derive(Copy)
+struct Scenery { walls: b2d.Layer, lit: b2d.Layer, far: b2d.Layer }
+/// The far picture moves slower than the near one.
+const FAR: f32 = 0.6
+
+fn Lake.build(l: Lake, mut g: b2d.Game, a: Art) -> Scenery needs { b2d.Host } {
+    g.begin_layer()
+    l.draw_far(mut g, a)
+    let far = g.end_layer()
+    g.begin_layer()
+    l.draw_walls(mut g, a)
+    let walls = g.end_layer()
+    // The windows with light in them go over the dark.
+    g.begin_layer()
+    g.color(white())
+    for q in PROPS {
+        let on: str = match q.name { "house1" => "house1_on", "house2" => "house2_on", "house3" => "house3_on", "church" => "church_on", _ => "" }
+        if on != "" { put_with(mut g, a.pic(on), q.x, q.m * METRE + 4.0, q.angle, q.size * q.turn, q.size) }
+        if q.name == "post" { g.color(b2d.hex(0xFFE7A0)); g.circle(q.x + 26.0 * q.turn * q.size, q.m * METRE - 82.0 * q.size, 10.0); g.color(white()) }
+    }
+    let lit = g.end_layer()
+    Scenery { walls, lit, far }
+}
+
+/// The picture behind: a second pair of walls, and shapes that belong to the depth.
+fn Lake.draw_far(l: Lake, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let _ = l
+    let n = (FLOOR * FAR / 40.0).to_u32() + 14
+    let d = b2d.Random.new(5)
+    for side in [-1.0f32, 1.0] {
+        for i in 0..n {
+            let y = i.to_f32() * 40.0
+            let (y0, y1) = (y - 40.0, y)
+            let far_x = { let k = 470.0 + (b2d.noise(y0 * 0.006, side + 60.0, 21) - 0.5) * 330.0 + (b2d.noise(y0 * 0.02, side + 70.0, 22) - 0.5) * 90.0; k * side }
+            let far_x2 = { let k = 470.0 + (b2d.noise(y1 * 0.006, side + 60.0, 21) - 0.5) * 330.0 + (b2d.noise(y1 * 0.02, side + 70.0, 22) - 0.5) * 90.0; k * side }
+            let c0 = far_color(y0 / FAR)
+            let c1 = far_color(y1 / FAR)
+            g.quad(a.white, b2d.Corner { x: far_x, y: y0, color: c0 }, b2d.Corner { x: side * 1300.0, y: y0, color: c0 }, b2d.Corner { x: side * 1300.0, y: y1, color: c1 }, b2d.Corner { x: far_x2, y: y1, color: c1 })
+        }
+    }
+    // For each depth its own shapes, in two rows.
+    for i in 0..5u64 {
+        let top = i.to_f32() * ZONE * FAR
+        g.color(far_color((top + 500.0) / FAR))
+        match i {
+            0 => {
+                for k in 0..7u32 { put_with(mut g, a.pic("far_berg"), -780.0 + k.to_f32() * 260.0, -8.0, 0.0, d.range(0.45, 0.8), d.range(0.5, 1.2)) }
+                for k in 0..4u32 { put_with(mut g, a.pic("far_kelp"), -520.0 + k.to_f32() * 350.0, 1500.0, 0.0, 0.8, 0.8) }
+            }
+            1 => { for k in 0..12u32 { g.color(far_color((top + 200.0 + (k % 3).to_f32() * 500.0) / FAR)); put_with(mut g, a.pic("far_kelp"), -700.0 + (k * 5 % 12).to_f32() * 125.0, top + 560.0 + (k % 3).to_f32() * 420.0, 0.0, if k % 2 == 0 { 0.95 } else { -0.95 }, d.range(0.9, 1.3)) } }
+            2 => { for k in 0..3u32 { let y = top + 520.0 + k.to_f32() * 440.0; g.color(far_color(y / FAR)); put_with(mut g, a.pic("far_town"), if k % 2 == 0 { -210.0 } else { 230.0 }, y, 0.0, if k % 2 == 0 { 0.9 } else { -0.8 }, 0.9); g.rect(if k % 2 == 0 { -900.0 } else { -100.0 }, y, 1000.0, 46.0) } }
+            3 => { for k in 0..8u32 { let y = top + 260.0 + (k % 4).to_f32() * 360.0; g.color(far_color(y / FAR)); put_with(mut g, a.pic("far_crystal"), -640.0 + (k * 3 % 8).to_f32() * 190.0, y, d.range(-0.2, 0.2), d.range(0.7, 1.1), d.range(0.8, 1.2)) } }
+            _ => { for k in 0..5u32 { let y = top + 330.0 + k.to_f32() * 290.0; g.color(far_color(y / FAR)); put_with(mut g, a.pic("far_deep"), if k % 2 == 0 { -260.0 } else { 280.0 }, y, 0.0, if k % 2 == 0 { 0.9 } else { -0.9 }, 0.9); g.rect(if k % 2 == 0 { -1100.0 } else { -40.0 }, y + 118.0, 1140.0, 26.0) } }
+        }
+    }
+}
+fn far_color(y: f32) -> b2d.Color {
+    let w = water(y)
+    let k: f32 = if y > 9000.0 { 0.14 } else { -0.2 }
+    if k > 0.0 { w.mix(b2d.hex(0x3A3490), k) } else { w.mix(by_depth(DEEP, y), 0.34) }
+}
+
+fn Lake.draw_walls(l: Lake, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let d = b2d.Random.new(9)
+    // Points of the outline: many where it is flat, few where it is straight.
+    for side in [-1.0f32, 1.0] {
+        let xs: Vec<f32> = []
+        let ys: Vec<f32> = []
+        for i in 0..ROWS {
+            let x = if side < 0.0 { l.left[i] } else { l.right[i] }
+            let jump = { let last = if i == 0 { x } else if side < 0.0 { l.left[i - 1] } else { l.right[i - 1] }; abs(x - last) > 12.0 }
+            let coming = { let j = std.num.min(ROWS - 1, i + 1); let next = if side < 0.0 { l.left[j] } else { l.right[j] }; abs(x - next) > 12.0 }
+            if i % 4 == 0 || jump || coming { xs.push(x); ys.push(i.to_f32() * STEP) }
+        }
+        // The rock: light at its edge, dark inside.
+        for i in 1..xs.len() {
+            let (y0, y1) = (ys[i - 1], ys[i])
+            let (e0, e1) = (by_depth(EDGE, y0), by_depth(EDGE, y1))
+            let (d0, d1) = (by_depth(DEEP, y0), by_depth(DEEP, y1))
+            let wide: f32 = 190.0
+            let far_out = side * 1400.0
+            let (m0, m1) = (side * (rk.max(wall_base(y0, side), abs(xs[i - 1])) + wide), side * (rk.max(wall_base(y1, side), abs(xs[i])) + wide))
+            g.quad(a.white, b2d.Corner { x: xs[i - 1], y: y0, color: e0 }, b2d.Corner { x: m0, y: y0, color: d0 }, b2d.Corner { x: m1, y: y1, color: d1 }, b2d.Corner { x: xs[i], y: y1, color: e1 })
+            g.quad(a.white, b2d.Corner { x: m0, y: y0, color: d0 }, b2d.Corner { x: far_out, y: y0, color: d0.mix(ink(), 0.45) }, b2d.Corner { x: far_out, y: y1, color: d1.mix(ink(), 0.45) }, b2d.Corner { x: m1, y: y1, color: d1 })
+        }
+        // Flat stones and old things in the rock.
+        for i in 0..210u32 {
+            let y = 120.0 + i.to_f32() * 56.0 + d.range(-20.0, 20.0)
+            let edge = if side < 0.0 { l.wall_left(y) } else { l.wall_right(y) }
+            let x = edge + side * d.range(46.0, 260.0)
+            let c = by_depth(EDGE, y).mix(by_depth(DEEP, y), 0.5)
+            g.color(if d.chance(0.5) { c.mix(white(), 0.08) } else { by_depth(DEEP, y).mix(ink(), 0.12) })
+            let r = d.range(12.0, 34.0)
+            g.ellipse(x, y, r, r * d.range(0.45, 0.7))
+        }
+        for i in 0..17u32 {
+            let y = 420.0 + i.to_f32() * 690.0 + side * 160.0
+            let edge = if side < 0.0 { l.wall_left(y) } else { l.wall_right(y) }
+            g.color(b2d.hex(0xD8CCE8).mix(by_depth(EDGE, y), 0.35))
+            let what: str = match i % 4 { 0 => "ammonite", 1 => "bone", 2 => "mole", _ => "bone" }
+            if what == "mole" { g.color(white()) }
+            put_with(mut g, a.pic(what), edge + side * 92.0, y, if what == "mole" { 0.0 } else { d.range(-0.9, 0.9) }, 0.8, 0.8)
+        }
+        // A light band inside the edge, then the thick outline.
+        g.line_width(9.0)
+        for i in 1..xs.len() {
+            if abs(xs[i] - xs[i - 1]) > 26.0 { continue }
+            g.color(by_depth(EDGE, ys[i]).mix(white(), 0.24))
+            g.line(xs[i - 1] + side * 13.0, ys[i - 1], xs[i] + side * 13.0, ys[i])
+        }
+        g.color(ink())
+        g.line_width(9.0)
+        for i in 1..xs.len() { g.line(xs[i - 1], ys[i - 1], xs[i], ys[i]) }
+    }
+    // Bergs hang down from the ice.
+    g.color(white())
+    for (x, k, n) in [(-590.0f32, 0.9f32, 1u32), (-470.0, 0.6, 2), (-355.0, 0.42, 1), (345.0, 0.45, 2), (452.0, 0.72, 1), (590.0, 1.0, 2), (-720.0, 1.2, 2), (720.0, 1.2, 1)] { put_with(mut g, a.pic(if n == 1 { "berg1" } else { "berg2" }), x, -6.0, 0.0, k, k) }
+    // The ground of the lake.
+    rk.sky(mut g, a.white, -1400.0, FLOOR - 4.0, 2800.0, 700.0, b2d.hex(EDGE[4]), b2d.hex(DEEP[4]).mix(ink(), 0.4))
+    g.color(ink())
+    g.rect(-1400.0, FLOOR - 6.0, 2800.0, 9.0)
+    // Flat tops have grass, sand or snow.
+    for q in LEDGES {
+        let y = q.m * METRE
+        let out_x = if q.side < 0.0 { l.wall_left(y - 12.0) } else { l.wall_right(y - 12.0) }
+        cap(mut g, q.side * (q.reach + 6.0), out_x, y, by_depth(CAP, y))
+    }
+    cap(mut g, l.wall_left(FLOOR - 10.0), l.wall_right(FLOOR - 10.0), FLOOR, b2d.hex(CAP[4]))
+    g.color(white())
+    for q in GEMS() {
+        let p = a.pic(GEM_NAMES[q.kind + (if q.small { 3 } else { 0 })])
+        put_with(mut g, p, q.x, q.y, std.f32.atan2(q.nx, q.ny), q.size, q.size)
+    }
+    for q in PROPS { put_with(mut g, a.pic(q.name), q.x, q.m * METRE + 4.0, q.angle, q.size * q.turn, q.size) }
+    // Small balls of light grow at the walls of the deep.
+    for q in l.lamps { if q.blink == 2.0 { g.color(ink()); g.circle(q.x, q.y, 13.0); g.color(b2d.hex(q.color)); g.circle(q.x, q.y, 8.5); g.color(white()); g.circle(q.x - 2.5, q.y - 3.0, 2.6) } }
+}
+/// The soft cover of a flat top, with small waves at its lower edge.
+fn cap(mut g: b2d.Game, x0: f32, x1: f32, y: f32, color: b2d.Color) needs { b2d.Host } {
+    let (a, b) = (rk.min(x0, x1), rk.max(x0, x1))
+    let n = ((b - a) / 34.0).to_u32()
+    let w = (b - a) / rk.max(1.0, n.to_f32())
+    g.color(ink())
+    for i in 0..n { g.circle(a + (i.to_f32() + 0.5) * w, y + 6.0 + (i * 7 % 3).to_f32() * 3.0, w * 0.5 + 6.0) }
+    g.round_rect(a - 6.0, y - 11.0, b - a + 12.0, 22.0, 11.0)
+    g.color(color.mix(ink(), 0.24))
+    for i in 0..n { g.circle(a + (i.to_f32() + 0.5) * w, y + 6.0 + (i * 7 % 3).to_f32() * 3.0, w * 0.5) }
+    g.color(color)
+    for i in 0..n { g.circle(a + (i.to_f32() + 0.5) * w - 1.0, y + 1.0 + (i * 7 % 3).to_f32() * 3.0, w * 0.5) }
+    g.round_rect(a, y - 6.0, b - a, 14.0, 7.0)
+    g.color(white().with_alpha(0.45))
+    g.round_rect(a + 8.0, y - 4.0, b - a - 16.0, 4.0, 2.0)
+}
+
+fn Lake.draw_weeds(l: Lake, mut g: b2d.Game, a: Art, t: f32, cy: f32, front: bool) needs { b2d.Host } {
+    for q in l.weeds {
+        if q.front != front || q.y < cy - 560.0 || q.y - q.n.to_f32() * 300.0 * q.size > cy + 560.0 { continue }
+        strand(mut g, a.kelp[q.kind], q, t)
+    }
+}
+/// A long plant of `n` pictures. All of it bends as one.
+fn strand(mut g: b2d.Game, p: Pic, q: Weed, t: f32) needs { b2d.Host } {
+    let k = p.k * q.size
+    let tall = (p.py - 12.0) * k
+    let (l, r) = (-p.px * k, (p.w - p.px) * k)
+    let c = b2d.hex(q.tint)
+    let whole_ = tall * q.n.to_f32()
+    for j in 0..q.n {
+        // The last picture ends the plant. The others go on in the next one.
+        let parts: u32 = 5
+        for i in 0..parts {
+            let (h0, h1) = ((i.to_f32() / parts.to_f32() + j.to_f32()) * tall, ((i.to_f32() + 1.0) / parts.to_f32() + j.to_f32()) * tall)
+            let tip = j + 1 == q.n && i + 1 == parts
+            let (x0, x1) = (lean(h0, whole_, q.phase, t), lean(h1, whole_, q.phase, t))
+            let (v0, v1) = (p.py - i.to_f32() / parts.to_f32() * (p.py - 12.0), p.py - (i.to_f32() + 1.0) / parts.to_f32() * (p.py - 12.0))
+            if tip { v1 = 0.0; h1 += 12.0 * k }
+            g.quad(p.flat, b2d.Corner { x: q.x + l + x1, y: q.y - h1, u: 0.0, v: v1, color: c }, b2d.Corner { x: q.x + r + x1, y: q.y - h1, u: p.w, v: v1, color: c }, b2d.Corner { x: q.x + r + x0, y: q.y - h0, u: p.w, v: v0, color: c }, b2d.Corner { x: q.x + l + x0, y: q.y - h0, u: 0.0, v: v0, color: c })
+        }
+    }
+}
+fn lean(h: f32, whole_: f32, phase: f32, t: f32) -> f32 {
+    let k = h / 300.0
+    k * 15.0 * sin(t * 0.8 + phase + h * 0.008) + k * k * 6.0 * sin(t * 0.5 + phase * 2.0) * rk.min(1.0, 600.0 / rk.max(1.0, whole_))
+}

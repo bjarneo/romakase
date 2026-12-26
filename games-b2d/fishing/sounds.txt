@@ -1,0 +1,36 @@
+bell | https://opengameart.org/content/correct-bell | CC0 | by 
+blue | https://opengameart.org/content/mirror-lake | CC0 | by Bobjt
+boom | https://opengameart.org/content/chunky-explosion | CC0 | by looneybits
+bub1 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+bub2 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+bub3 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+buy | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by LunaVR
+caves | https://opengameart.org/content/the-field-of-dreams | CC0 | by Anonymous (not verified)
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+coin | https://opengameart.org/content/rpg-sound-pack | CC0 | by HaelDB
+deep | https://opengameart.org/content/snow-theme | CC0 | by 
+door | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by LunaVR
+duel | https://opengameart.org/content/medieval-the-bards-tale | CC0 | by Flixberry Enter...
+fire | https://opengameart.org/content/fire-crackling | CC0 | by Stoner Games
+gong | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+growl | https://opengameart.org/content/16-monster-growls | CC0 | by 
+hit | https://opengameart.org/content/3-melee-sounds | CC0 | by Dream2Reality
+hut | https://opengameart.org/content/medieval-the-old-tower-inn | CC0 | by AntumDeluge
+jingle | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+legend | https://opengameart.org/content/at-the-end-of-hope | CC0 | by Chasersgaming
+move_ | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+no | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+page | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by LunaVR
+plop | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+roar | https://opengameart.org/content/16-monster-growls | CC0 | by 
+slime | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+snap | https://opengameart.org/content/ice-breakingshattering | CC0 | by Chris_M_The_Gam...
+splash2 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+splash3 | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+spring | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+swish | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+title | https://opengameart.org/content/snowfall | CC0 | by Casimir
+village | https://opengameart.org/content/the-frigid-seas | CC0 | by Snabisch
+win | https://opengameart.org/content/win-jingle | CC0 | by FlabbyWalls
+wood | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl

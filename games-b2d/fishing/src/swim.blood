@@ -1,0 +1,338 @@
+/// How the creatures behave. Each kind has its own way.
+namespace game
+
+/// The hook that is next to a point, and how far it is.
+fn Dive.near(d: Dive, x: f32, y: f32) -> (u64, f32) {
+    let best: u64 = 0
+    let far: f32 = 99999.0
+    for i in 0..d.hooks.len() {
+        let h = d.hooks[i]
+        if h.phase == .Wait || h.phase == .Done { continue }
+        let q = hypot(h.x - x, h.y - y)
+        if q < far { far = q; best = i }
+    }
+    (best, far)
+}
+
+fn Dive.swim(mut d: Dive, l: Lake, dt0: f32) {
+    let dt = if d.still > 0.0 { dt0 * 0.06 } else { dt0 }
+    let mid = d.middle()
+    for i in 0..d.fish.len() {
+        let f = d.fish[i]
+        if !f.on { continue }
+        if abs(f.y - mid) > 1150.0 && f.kind != SERPENT { continue }
+        // A fish that fights hangs on a hook, which moves it.
+        let fights = false
+        for h in d.hooks { if h.fight == i.to_u32() + 1 { fights = true } }
+        if fights { d.fish[i].age += dt; continue }
+        d.one(l, mut f, dt)
+        d.fish[i] = f
+    }
+    d.hunt(l, dt)
+}
+/// Where the picture looks: fish that are far from it wait.
+fn Dive.middle(d: Dive) -> f32 {
+    if d.duel { return d.path }
+    d.hooks[0].y
+}
+
+fn Dive.one(mut d: Dive, l: Lake, mut f: Fish, dt: f32) {
+    let k = kind_of(f.kind)
+    f.age += dt
+    f.phase += dt
+    f.fear = rk.max(0.0, f.fear - dt)
+    if f.loose > 0.0 {
+        // It is free again, and does not know it yet.
+        f.loose -= dt
+        f.vx *= 1.0 - 1.6 * dt
+        f.vy = rk.mix(f.vy, 40.0, rk.ease(1.5, dt))
+        f.x += f.vx * dt
+        f.y += f.vy * dt
+        let _ = l.keep_in(mut f.x, mut f.y, 24.0)
+        if f.loose <= 0.0 { f.hx = f.x; f.hy = f.y; f.fear = 1.5; f.vx = f.look * k.speed * 2.0 }
+        return
+    }
+    let (who, far) = d.near(f.x, f.y)
+    let h = d.hooks[who]
+    let there = far < 9000.0
+    let (dx, dy) = (h.x - f.x, h.y - f.y)
+    let up = h.phase == .Up
+    let want_x: f32 = f.look * k.speed
+    let want_y: f32 = sin(f.phase * 0.9) * 12.0 + rk.clamp(f.hy - f.y, -60.0, 60.0) * 0.5
+    let quick: f32 = 2.2
+    // Turn back at the end of the own place.
+    let side = if f.vx < 0.0 { -1.0f32 } else { 1.0f32 }
+    let dir = if (f.x - f.hx) * side > f.range { -side } else { side }
+    match k.way {
+        .Calm => {
+            want_x = dir * k.speed
+            // A bait brings them to the hook.
+            if there && up && d.gear.bait > 0 && far < 290.0 && !d.is_full(who) && f.fear <= 0.0 { want_x = dx * 0.7; want_y = dy * 0.4 }
+            if f.kind == BLOB { want_y += sin(f.phase * 0.5) * 16.0 }
+        }
+        .Swarm => {
+            // The swarm turns around a point that moves, and opens where the hook comes.
+            let i = (f.group % 10).to_f32()
+            let g0 = (f.group / 10).to_f32()
+            let cx = f.hx + 210.0 * sin(f.age * 0.42 + g0)
+            let cy = f.hy + 60.0 * sin(f.age * 0.63 + g0 * 2.0)
+            let q = f.age * (0.9 + 0.1 * sin(g0)) + i * 0.785
+            let r = 36.0 + 26.0 * sin(i * 2.4) + 12.0 * sin(f.age + i)
+            want_x = (cx + cos(q) * r * 1.5 - f.x) * 2.6
+            want_y = (cy + sin(q) * r - f.y) * 2.6
+            quick = 4.0
+            if there && far < 100.0 && !up { want_x -= dx * 5.0; want_y -= dy * 3.0 }
+            if there && up && d.gear.bait == 1 && far < 260.0 { want_x += dx * 1.4; want_y += dy * 0.8 }
+        }
+        .Shy | .Hide => {
+            let sees: f32 = if k.way is .Hide { 118.0 } else if d.gear.bait > 0 { 130.0 } else { 185.0 }
+            want_x = dir * k.speed * (if f.fear > 0.0 { 3.4 } else { 1.0 })
+            if k.way is .Hide && f.fear <= 0.0 { want_x = sin(f.phase * 1.3) * 14.0 }
+            if there && far < sees && f.fear < 0.5 { f.fear = 1.3; f.vx = -sign(dx) * k.speed * 3.0; f.hx = f.x - sign(dx) * 200.0; d.puff_bubbles(f.x, f.y, 3, 10.0) }
+            if f.fear > 0.0 { quick = 5.0; want_x = sign(f.vx) * k.speed * 3.0 }
+        }
+        .Light => {
+            want_x = dir * k.speed * 0.6
+            if there && d.gear.lamp > 0 && far < 430.0 && far > 24.0 { want_x = dx / far * k.speed * 1.5; want_y = dy / far * k.speed * 1.5 }
+        }
+        .Puff => {
+            want_x = dir * k.speed
+            // It needs a moment to become a ball, so a quick hook gets it.
+            let near_ = there && far < 175.0
+            let goal: f32 = if near_ || f.state == 1 && f.fear > 0.0 { 1.0 } else { 0.0 }
+            if near_ { f.fear = 1.6 }
+            let was = f.group
+            if goal > 0.5 && f.tilt < 1.0 { f.tilt = rk.min(1.0, f.tilt + dt * 1.75) } else if goal < 0.5 { f.tilt = rk.max(0.0, f.tilt - dt * 1.2) }
+            f.state = if f.tilt > 0.5 { 1 } else { 0 }
+            if f.state == 1 && was == 0 { f.group = 1; d.say(.Puff, f.x, f.y, 1.0, who); d.puff_bubbles(f.x, f.y, 5, 24.0) }
+            if f.state == 0 { f.group = 0 }
+            if f.state == 1 { want_x *= 0.3; want_y -= 18.0 }
+        }
+        .Hop => {
+            // One stroke of the legs, then it glides.
+            let beat = fract(f.age * 0.62 + f.hx)
+            if beat < 0.14 { want_x = dir * k.speed * 3.2; want_y = -150.0; quick = 9.0 } else { want_x = dir * k.speed * 0.25; want_y = 34.0 + rk.clamp(f.hy - f.y, -40.0, 40.0); quick = 1.6 }
+            f.state = if beat < 0.24 { 1 } else { 0 }
+        }
+        .Jet => {
+            let beat = fract(f.age * 0.5 + f.hx)
+            let back = if f.kind == NAUTILUS { -1.0f32 } else { 1.0f32 }
+            if beat < 0.12 { want_x = dir * k.speed * 4.0; quick = 9.0 } else { want_x = dir * k.speed * 0.2; quick = 1.3 }
+            f.state = if beat < 0.2 { 1 } else { 0 }
+            if f.kind == SQUID && there && far < 170.0 && f.fear <= 0.0 && f.group == 0 { f.group = 1; f.fear = 2.0; f.vx = -sign(dx) * 420.0; d.say(.Ink, f.x, f.y, 1.0, who) }
+            if f.kind == SQUID && f.fear > 0.0 { want_x = sign(f.vx) * 260.0 }
+            f.look = toward(f.look, sign(f.vx) * back, dt * 5.0)
+        }
+        .Ground => {
+            let walk = sin(f.age * 0.5 + f.hx) > -0.2
+            want_x = if walk { dir * k.speed } else { 0.0 }
+            if there && far < 150.0 && f.kind != FLOUNDER { want_x = -sign(dx) * k.speed * 1.5; f.fear = 0.6 }
+            f.x += (f.vx + (want_x - f.vx) * rk.ease(4.0, dt)) * dt
+            f.vx = rk.mix(f.vx, want_x, rk.ease(4.0, dt))
+            f.x = rk.clamp(f.x, f.hx - f.range, f.hx + f.range)
+            if f.kind == FLOUNDER { f.y = f.hy - rk.max(0.0, sin(f.age * 1.7)) * 16.0 }
+            f.look = toward(f.look, if f.vx == 0.0 { sign(f.look) } else { sign(f.vx) }, dt * 5.0)
+            return
+        }
+        .Glide => { want_x = dir * k.speed; want_y = 70.0 * sin(f.age * 0.7) + (f.hy - f.y) * 0.4; quick = 1.2 }
+        .Long | .Shock => {
+            want_x = dir * k.speed
+            want_y = 62.0 * sin(f.age * 1.1 + f.hx) + (f.hy - f.y) * 0.5
+            // An electric eel is dangerous only while it glows.
+            if k.way is .Shock { let beat = fract(f.age / 3.6 + f.hx * 0.01); f.state = if beat > 0.52 { 2 } else if beat > 0.42 { 1 } else { 0 } }
+        }
+        .Jelly => {
+            let beat = fract(f.age * 0.45 + f.hx * 0.013)
+            want_x = sin(f.age * 0.3 + f.hx) * 16.0
+            want_y = (if beat < 0.25 { -76.0 } else { 26.0 }) + (f.hy - f.y) * 0.25
+            quick = 3.0
+        }
+        .Angler => {
+            // It waits in the dark with its small light. Who comes near on the way up meets the teeth.
+            want_x = dir * k.speed * 0.5
+            if there && far < 330.0 { want_x = 0.0; f.look = toward(f.look, sign(dx), dt * 4.0) }
+            if there && up && far < 230.0 && f.state == 0 && h.fight == 0 && h.safe <= 0.0 { f.state = 1; f.fear = 0.9; d.say(.Lure, f.x, f.y, 1.0, who) }
+            if f.state == 1 {
+                want_x = dx * 3.2
+                want_y = dy * 3.2 - 110.0
+                quick = 5.0
+                if f.fear <= 0.0 { f.state = 2; f.fear = 3.0 }
+            }
+            if f.state == 2 && f.fear <= 0.0 { f.state = 0 }
+        }
+        .Cruise => { want_x = dir * k.speed; want_y = 14.0 * sin(f.age * 0.6) + (f.hy - f.y) * 0.4; quick = 0.8; if d.d.chance(dt * 2.0) { d.puff_bubbles(f.x - f.look * 150.0, f.y, 1, 8.0) } }
+        .Snake => {
+            want_x = dir * k.speed
+            want_y = 170.0 * sin(f.age * 0.9) + (f.hy - f.y) * 0.3
+            quick = 1.6
+            f.x += f.vx * dt
+            f.y += f.vy * dt
+            f.vx = rk.mix(f.vx, want_x, rk.ease(quick, dt))
+            f.vy = rk.mix(f.vy, want_y, rk.ease(quick, dt))
+            f.look = toward(f.look, sign(f.vx), dt * 2.0)
+            return
+        }
+        .Sleep => { if there && far < 420.0 && f.state == 0 { f.fear = 0.4 }; return }
+        .Still => {
+            if f.state != 0 { return }
+            f.y = f.hy + sin(f.phase * 0.8) * 9.0
+            f.x = f.hx + sin(f.phase * 0.5) * 7.0
+            return
+        }
+        .Whale => { return }
+        .Hunt | .Steal | .Sword | .Grab => { return }
+    }
+    f.vx = rk.mix(f.vx, want_x, rk.ease(quick, dt))
+    f.vy = rk.mix(f.vy, want_y, rk.ease(quick, dt))
+    f.x += f.vx * dt
+    f.y = rk.max(46.0, f.y + f.vy * dt)
+    let (x0, y0) = (f.x, f.y)
+    if l.keep_in(mut f.x, mut f.y, 40.0) { let c = if x0 < 0.0 { 1.0f32 } else { -1.0f32 }; f.vx = c * abs(f.vx); f.hx += c * 40.0; f.hy = rk.min(f.hy, y0); if f.x == x0 { f.x += c * 60.0 * dt; f.y -= 60.0 * dt } }
+    if !(k.way is .Jet | .Jelly | .Angler) { f.look = toward(f.look, sign(f.vx), dt * 5.0) } else if k.way is .Angler && f.state == 0 { f.look = toward(f.look, sign(f.vx), dt * 3.0) }
+    if !(k.way is .Puff) { f.tilt = rk.mix(f.tilt, rk.clamp(f.vy / (abs(f.vx) + 60.0), -0.6, 0.6), rk.ease(4.0, dt)) }
+}
+
+/// The hunters: a pike that rushes from the side, a seal that takes, a swordfish that cuts, and an octopus that holds.
+fn Dive.hunt(mut d: Dive, l: Lake, dt: f32) {
+    d.next_foe -= dt
+    for who in 0..d.hooks.len() {
+        let h = d.hooks[who]
+        if h.phase != .Up || h.fight != 0 || d.next_foe > 0.0 { continue }
+        let m = h.y / METRE
+        let has = d.load(who) > 0
+        let from = if d.d.chance(0.5) { 1.0f32 } else { -1.0f32 }
+        if d.pike && m > 78.0 && m < 196.0 && has { d.pike = d.gear.want == PIKE; d.next_foe = 4.0; d.send(l, PIKE, who, from) }
+        else if d.sword && m > 206.0 && m < 292.0 { d.sword = false; d.next_foe = 4.0; d.send(l, SWORD, who, from) }
+        else if d.seal && m > 14.0 && m < 68.0 && has { d.seal = false; d.next_foe = 5.0; d.send(l, SEAL, who, from) }
+    }
+    for i in 0..d.fish.len() {
+        let f = d.fish[i]
+        if !f.on { continue }
+        let k = kind_of(f.kind)
+        let fights = false
+        for h in d.hooks { if h.fight == i.to_u32() + 1 { fights = true } }
+        if fights { continue }
+        match k.way {
+            .Hunt => { d.pike_step(mut f, i, dt) }
+            .Sword => { d.sword_step(mut f, i, dt) }
+            .Steal => { d.seal_step(mut f, dt) }
+            .Grab => { d.octopus_step(mut f, i, dt) }
+            _ => { continue }
+        }
+        f.age += dt
+        f.phase += dt
+        d.fish[i] = f
+    }
+}
+fn Dive.send(mut d: Dive, l: Lake, kind: u32, who: u64, from: f32) {
+    let h = d.hooks[who]
+    let y = rk.max(120.0, h.y - 260.0)
+    let x = if from < 0.0 { l.wall_left(y) - 60.0 } else { l.wall_right(y) + 60.0 }
+    d.fish.push(Fish { kind, x: if kind == PIKE { x - from * 170.0 } else { from * 900.0 }, y: if kind == SEAL { rk.max(110.0, h.y - 330.0) } else { y }, hx: x, hy: y, look: -from, group: who.to_u32(), size: if kind == PIKE { d.d.range(0.9, 1.3) } else { 1.0 } })
+    d.say(.Warn, h.x + from * 300.0, h.y, 1.0, who)
+}
+
+/// 0: it comes out and looks. 1: it aims, and its line is red. 2: it rushes. 3: it goes away.
+fn Dive.pike_step(mut d: Dive, mut f: Fish, i: u64, dt: f32) {
+    let who = f.group.to_u64()
+    let h = d.hooks[who]
+    if f.state == 0 {
+        f.y = rk.mix(f.y, h.y + h.vy * 0.5, rk.ease(4.0, dt))
+        if f.age > 1.0 { f.state = 1; f.age = 0.0; f.hy = h.y + rk.max(-240.0, h.vy) * 0.62 }
+        if h.phase != .Up { f.state = 3 }
+    } else if f.state == 1 {
+        f.y = rk.mix(f.y, f.hy, rk.ease(9.0, dt))
+        f.x -= f.look * 60.0 * dt
+        if f.age > 0.55 { f.state = 2; f.age = 0.0; d.say(.Dash, f.x, f.y, 1.0, who); d.puff_bubbles(f.x, f.y, 8, 30.0) }
+    } else if f.state == 2 {
+        f.vx = f.look * 980.0
+        f.x += f.vx * dt
+        for w in 0..d.hooks.len() {
+            let q = d.hooks[w]
+            if q.phase == .Up && q.fight == 0 && q.safe <= 0.0 && abs(q.x - (f.x + f.look * 100.0)) < 70.0 && abs(q.y + 20.0 - f.y) < 62.0 {
+                f.state = 3
+                f.age = 0.0
+                // Who pulls in this moment gets the pike itself.
+                if q.pulls && !d.duel { d.make_room(w, 3); d.fish[i] = f; d.start_fight(w, i); f = d.fish[i] } else { d.lose_best(w, true); d.say(.Bite, q.x, q.y, 1.0, w); f.group = who.to_u32() }
+            }
+        }
+        if abs(f.x) > 1100.0 { f.on = false }
+    } else {
+        f.vx = rk.mix(f.vx, f.look * 420.0, rk.ease(2.0, dt))
+        f.x += f.vx * dt
+        f.y += 40.0 * dt
+        if abs(f.x) > 1100.0 { f.on = false }
+    }
+}
+/// It crosses above the hook: be above its red line, or it cuts the line.
+fn Dive.sword_step(mut d: Dive, mut f: Fish, i: u64, dt: f32) {
+    let who = f.group.to_u64()
+    if f.state == 0 {
+        f.y = f.hy
+        if f.age > 1.7 { f.state = 2; f.age = 0.0; d.say(.Dash, f.x, f.y, 1.2, who) }
+    } else {
+        let was = f.x
+        f.vx = f.look * 1250.0
+        f.x += f.vx * dt
+        for w in 0..d.hooks.len() {
+            let q = d.hooks[w]
+            if q.phase != .Up && q.phase != .Down || q.fight != 0 || q.safe > 0.0 { continue }
+            let tip = f.x + f.look * 150.0
+            let line_x = d.line_at(w, f.y)
+            if f.state == 2 && (was + f.look * 150.0 - line_x) * (tip - line_x) <= 0.0 {
+                f.state = 3
+                if abs(q.y - f.y) < 58.0 && q.pulls && !d.duel { d.make_room(w, 4); d.fish[i] = f; d.start_fight(w, i); f = d.fish[i] }
+                else if q.y > f.y + 20.0 && q.phase == .Up {
+                    // A line of steel holds.
+                    if d.gear.strength > 2.3 || d.duel { d.hooks[w].tension = rk.min(0.9, q.tension + 0.5); d.lose_best(w, true); d.say(.Bite, line_x, f.y, 1.0, w) } else { d.break_line(w) }
+                }
+            }
+        }
+        if abs(f.x) > 1200.0 { f.on = false }
+    }
+}
+fn Dive.seal_step(mut d: Dive, mut f: Fish, dt: f32) {
+    let who = f.group.to_u64()
+    let h = d.hooks[who]
+    let (dx, dy) = (h.x - f.x, h.y + 40.0 - f.y)
+    let far = rk.max(1.0, hypot(dx, dy))
+    if f.state == 0 {
+        // It is quick on a straight way and slow in turns.
+        f.vx = rk.mix(f.vx, dx / far * 285.0, rk.ease(1.7, dt))
+        f.vy = rk.mix(f.vy, dy / far * 285.0, rk.ease(1.7, dt))
+        if h.phase != .Up || f.age > 9.0 { f.state = 1; f.age = 0.0 }
+        if far < 72.0 && h.safe <= 0.0 && h.phase == .Up {
+            d.seen_seal = true
+            d.lose_best(who, true)
+            d.say(.Steal, h.x, h.y, 1.0, who)
+            f.state = 1
+            f.age = 0.0
+            f.fear = 9.0
+        }
+    } else {
+        f.vx = rk.mix(f.vx, f.look * 330.0, rk.ease(2.0, dt))
+        f.vy = rk.mix(f.vy, 60.0, rk.ease(1.0, dt))
+        if abs(f.x) > 1100.0 { f.on = false }
+    }
+    f.x += f.vx * dt
+    f.y = rk.max(70.0, f.y + f.vy * dt)
+    f.look = toward(f.look, sign(f.vx), dt * 5.0)
+    f.tilt = rk.mix(f.tilt, rk.clamp(f.vy / (abs(f.vx) + 80.0), -0.7, 0.7), rk.ease(4.0, dt))
+}
+/// A hunter that hangs on the hook has eaten what was in its way.
+fn Dive.make_room(mut d: Dive, who: u64, room: u32) {
+    for _ in 0..12u32 {
+        if d.load(who) + room <= d.gear.room { return }
+        if !d.lose_best(who, true) { return }
+    }
+}
+/// It sits still until a line comes near. Then it holds on, and you must pull.
+fn Dive.octopus_step(mut d: Dive, mut f: Fish, i: u64, dt: f32) {
+    let _ = dt
+    if f.fear > 0.0 { f.fear -= dt; f.state = 0; return }
+    let (who, far) = d.near(f.x, f.y - 40.0)
+    let h = d.hooks[who]
+    f.look = toward(f.look, sign(h.x - f.x), dt * 3.0)
+    f.state = if far < 330.0 { 1 } else { 0 }
+    if far < 200.0 && h.phase == .Up && h.fight == 0 && h.safe <= 0.0 && !d.duel { d.fish[i] = f; d.make_room(who, 3); d.start_fight(who, i); d.say(.Grab, f.x, f.y, 1.0, who); f = d.fish[i] }
+}

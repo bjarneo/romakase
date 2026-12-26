@@ -1,0 +1,325 @@
+/// How each creature is drawn: its picture bends, and its arms, eyes and jaws move.
+namespace game
+
+@derive(Copy)
+struct Pose {
+    kind: u32
+    x: f32
+    y: f32
+    look: f32 = 1.0
+    size: f32 = 1.0
+    phase: f32 = 0.0
+    tilt: f32 = 0.0
+    state: u32 = 0
+    /// How afraid it is, or how round a puffer is.
+    fear: f32 = 0.0
+    /// What the eyes look at, from the creature.
+    lx: f32 = 20.0
+    ly: f32 = 0.0
+    shade: b2d.Color = b2d.hex(0xFFFFFF)
+    /// It hangs with its mouth at the point.
+    hang: bool = false
+    /// How quickly the tail beats.
+    beat: f32 = 1.0
+    /// Sleepy eyes: 1 is asleep.
+    lid: f32 = 0.0
+}
+/// The colour of the eyelids.
+const SKIN: [u32; 50] = [
+    0xB9CE4E, 0x8FC8F0, 0x3F93C4, 0xBFE8FF, 0xFFB04A, 0x6E9A3A, 0x90A4CC, 0x9CCB3C, 0xF0A838, 0xE0B050, 0x5FCF5A, 0xA0CC68, 0x4F7FE0, 0xF08A2E, 0xFF9AC0
+    0xFF6A50, 0xE8F6FF, 0xD9A066, 0xD8B07A, 0xF4F8FF, 0x4A66B8, 0xA868E0, 0xFFD868, 0x6A44C0, 0xF05A9A, 0xA8F0F0, 0x4A5AD0, 0xFFE8D0, 0xFF9A5A
+    0x5A3A8A, 0x34509E, 0x44265E, 0xFFB0BC, 0xFFA84A, 0x4FB8C0, 0xB8A8FF, 0x6A8472, 0x3FC0A8, 0xD84A3A, 0x3F52C8
+    0x8A5A34, 0x5A5470, 0xD83A50, 0x5FC8A0, 0xFFD23B, 0xC87838, 0xB87038, 0xFFC040, 0x8AE4FF, 0xFF9AE0
+]
+fn skin(kind: u32) -> b2d.Color { b2d.hex(SKIN[kind.to_u64()]) }
+
+fn draw_creature(mut g: b2d.Game, a: Art, q: Pose) needs { b2d.Host } {
+    let i = q.kind.to_u64()
+    let f = a.fact[i]
+    g.push()
+    g.move_by(q.x, q.y)
+    if q.hang {
+        g.turn(q.tilt - 1.5708 * (if q.kind == SEAHORSE || q.kind >= BOOT && q.kind <= BELL || upright(q.kind) { 0.0 } else { 1.0 }))
+        g.scale(q.size, q.size)
+        g.move_by(-f.mx, -f.my)
+    } else {
+        let l = if abs(q.look) < 0.16 { 0.16 * sign(q.look) } else { q.look }
+        g.turn(q.tilt * sign(q.look))
+        g.scale(l * q.size, q.size)
+    }
+    let lx = if q.look < 0.0 && !q.hang { -q.lx } else { q.lx }
+    let ly = q.ly
+    let c = q.shade
+    let t = q.phase * q.beat
+    let p = a.body[i]
+    match q.kind {
+        3 => {
+            if q.fear > 0.5 {
+                // A ball with needles.
+                let k = 0.86 + 0.14 * rk.pop((q.fear - 0.5) * 2.0) + 0.02 * sin(t * 9.0)
+                g.color(c)
+                put_with(mut g, a.puffed, 0.0, 0.0, 0.06 * sin(t * 3.0), k, k)
+                let e = a.puffed_fact
+                eye(mut g, e.ex * k, e.ey * k, e.er * 0.95, lx, ly, 0.0, skin(3), c)
+            } else {
+                let k = 1.0 + q.fear * 0.5
+                g.scale(1.0 + q.fear * 0.2, k)
+                fishy(mut g, a, i, f, t, 5.0, 0.5, c)
+                eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.0, skin(3), c)
+            }
+        }
+        5 => {
+            let open = if q.state == 2 || q.fear > 0.0 { 0.42 + 0.1 * sin(t * 14.0) } else { 0.06 + 0.04 * sin(t * 2.0) }
+            g.color(c)
+            put_with(mut g, a.pic("pike_jaw"), 88.0, 12.0, open, 1.0, 1.0)
+            fishy(mut g, a, i, f, t * 1.2, 15.0, 0.7, c)
+            eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.34, skin(5), c)
+        }
+        8 => {
+            g.color(c)
+            let w = 0.08 * sin(t * 2.4)
+            put_with(mut g, a.fin[i], f.fx - 10.0, f.fy, 0.4 * sin(t * 22.0), 1.0, 1.0)
+            put_with(mut g, p, 0.0, 0.0, w, 1.0, 1.0)
+            eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.0, skin(8), c)
+        }
+        10 => {
+            let kick: f32 = if q.state == 1 { -0.5 } else { 0.35 + 0.1 * sin(t * 2.0) }
+            g.color(c)
+            put_with(mut g, a.pic("frog_leg"), -22.0, 8.0, kick * 0.8, 1.0, 1.0)
+            put_with(mut g, a.pic("frog_arm"), 16.0, 16.0, 0.3 - kick, 1.0, 1.0)
+            put(mut g, p, 0.0, 0.0)
+            eye(mut g, f.ex, f.ey, f.er, lx, ly, if q.state == 1 { 0.0 } else { 0.3 }, skin(10), c)
+        }
+        11 => {
+            let k = sin(t * 2.2)
+            g.color(c)
+            put_with(mut g, a.pic("turtle_flip"), 30.0, 16.0, 0.6 + 0.5 * k, 1.0, 1.0)
+            put_with(mut g, a.pic("turtle_flip"), -46.0, 14.0, 0.9 - 0.35 * k, 0.8, 0.8)
+            let nod = 2.0 * sin(t * 2.2 + 1.0)
+            put_with(mut g, a.pic("turtle_head"), 58.0, 4.0 + nod, 0.05 * k, 1.0, 1.0)
+            eye(mut g, 58.0 + f.ex, 4.0 + nod + f.ey, f.er, lx, ly, 0.4, skin(11), c)
+            g.color(c)
+            put(mut g, p, 0.0, 0.0)
+        }
+        12 | 23 | 31 => {
+            bend(mut g, p, 18, t * 5.0, if q.kind == GULPER { 17.0 } else { 21.0 }, 1.15, c)
+            let dy = bend_at(p, f.ex, t * 5.0, if q.kind == GULPER { 17.0 } else { 21.0 }, 1.15)
+            eye(mut g, f.ex, f.ey + dy, f.er, lx, ly, 0.0, skin(q.kind), c)
+        }
+        15 | 19 => {
+            // Legs, claws, then the body.
+            let walk = t * 9.0
+            for s in [-1.0f32, 1.0] {
+                for n in 0..3u32 {
+                    let k = n.to_f32()
+                    let lift = 5.0 * rk.max(0.0, sin(walk + k * 2.1 + s))
+                    limb(mut g, s * (26.0 + k * 6.0), 12.0, s * (46.0 + k * 11.0), 4.0 + k * 4.0 - lift, s * (50.0 + k * 15.0), 30.0 - lift, 5.0, b2d.hex(0xE0402E), c)
+                }
+            }
+            let up = if q.fear > 0.0 || q.hang { 1.0f32 } else { 0.3 + 0.3 * sin(t * 1.4) }
+            for s in [-1.0f32, 1.0] {
+                limb(mut g, s * 40.0, 8.0, s * 62.0, 6.0 - up * 12.0, s * 66.0, -6.0 - up * 26.0, 6.0, b2d.hex(0xE0402E), c)
+                g.color(c)
+                put_with(mut g, a.pic("crab_claw"), s * 66.0, -8.0 - up * 28.0, s * (0.2 + 0.2 * sin(t * 5.0 + s)), s * 0.8, 0.8)
+            }
+            g.color(c)
+            put_with(mut g, p, 0.0, 1.5 * sin(walk), 0.03 * sin(walk * 0.5), 1.0, 1.0)
+            if q.kind == CRAB { for s in [-1.0f32, 1.0] { eye(mut g, s * 14.0, -2.0, 7.0, q.lx, ly, 0.0, skin(15), c) } } else { for s in [-1.0f32, 1.0] { eye(mut g, s * 13.0 - 2.0, 6.0, 7.5, q.lx, ly, 0.0, skin(19), c) } }
+        }
+        18 => { fishy(mut g, a, i, f, t * 0.6, 5.0, 0.4, c); eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.35, skin(18), c); eye(mut g, f.ex - 17.0, f.ey - 6.0, f.er * 0.95, lx, ly, 0.35, skin(18), c) }
+        21 => {
+            arms(mut g, 7, 56.0, 28.0, 128.0, 14.0, t, q.fear, b2d.hex(0xA868E0), b2d.hex(0xE8B8FF), c)
+            g.color(c)
+            let k = 1.0 + 0.03 * sin(t * 3.0)
+            put_with(mut g, p, 0.0, -10.0, 0.0, 2.0 - k, k)
+            for s in [-1.0f32, 1.0] { eye(mut g, s * 19.0, 4.0, 11.5, q.lx, ly, if q.state == 0 { 0.5 } else { 0.0 }, skin(21), c) }
+        }
+        22 | 48 | 49 => {
+            let beat = fract(t * 0.45)
+            let k = if beat < 0.25 { sin(beat * 12.57) } else { 0.0f32 }
+            let (tone, light): (u32, u32) = if q.kind == CROWN { (0xF0A030, 0xFFE9A0) } else if q.kind == JELLY { (0x5AC4F4, 0xC8F4FF) } else { (0xE870D0, 0xFFD0F4) }
+            arms(mut g, 5, 32.0, 2.0, 88.0, 7.0, t, 0.0, b2d.hex(tone), b2d.hex(light), c)
+            g.color(c)
+            put_with(mut g, p, 0.0, -k * 6.0, 0.0, 1.0 - k * 0.14, 1.0 + k * 0.16)
+            for s in [-1.0f32, 1.0] { eye(mut g, s * 15.0, 2.0 - k * 6.0, 6.0, q.lx, ly, 0.0, skin(q.kind), c) }
+        }
+        26 => {
+            let k = 1.0 + 0.13 * sin(t * 2.6)
+            g.scale(1.0, k)
+            bend(mut g, p, 8, t * 2.6, 6.0, 0.5, c)
+        }
+        27 => { g.color(c); put_with(mut g, p, 0.0, 0.0, 0.12 * sin(t * 1.4), 1.0, 1.0); g.turn(0.12 * sin(t * 1.4)); eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.0, skin(27), c) }
+        28 => {
+            let out_ = if q.state == 1 { 0.3f32 } else { 1.0f32 }
+            for n in 0..5u32 {
+                let k = n.to_f32() - 2.0
+                let w = sin(t * 4.0 + k * 1.3) * 7.0 * out_
+                limb(mut g, 24.0, k * 5.0, 52.0, k * 12.0 * out_ + w, 82.0 + (n % 2).to_f32() * 12.0, k * 13.0 * out_ - w, 5.0, b2d.hex(0xFF9A5A), c)
+            }
+            bend(mut g, p, 6, t * 4.0, 4.0, 0.5, c)
+            eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.0, skin(28), c)
+        }
+        29 => {
+            // The rod with the light in front of the head.
+            let open: f32 = if q.state == 1 { 0.75 } else { 0.12 + 0.06 * sin(t * 1.6) }
+            g.color(times(b2d.hex(0x2A143E), c))
+            g.line_width(11.0)
+            let (bx, by) = lure(t)
+            g.lines([20.0, -46.0, 40.0, -92.0, 80.0, -104.0, bx, by])
+            g.color(times(b2d.hex(0x7A52B0), c))
+            g.line_width(4.5)
+            g.lines([20.0, -46.0, 40.0, -92.0, 80.0, -104.0, bx, by])
+            g.color(c)
+            put_with(mut g, a.pic("angler_jaw"), 28.0, 22.0, open * 0.6, 1.0, 1.0)
+            fishy(mut g, a, i, f, t * 0.8, 8.0, 0.45, c)
+            g.color(white())
+            put(mut g, a.pic("bulb"), bx, by)
+            eye(mut g, f.ex, f.ey, f.er, lx, ly, if q.state == 1 { 0.0 } else { 0.4 }, skin(29), c)
+        }
+        30 => { fishy(mut g, a, i, f, t * 1.4, 4.0, 0.6, c); eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.0, skin(30), c); g.color(white()); put(mut g, a.pic("glow_lantern"), 0.0, 0.0) }
+        32 => { g.color(c); let k = 0.03 * sin(t * 2.0); put_with(mut g, p, 0.0, 0.0, k, 1.0 + k, 1.0 - k); eye(mut g, 6.0, -12.0, 6.5, lx, ly + 20.0, 0.42, skin(32), c); eye(mut g, 31.0, -14.0, 6.5, lx, ly + 20.0, 0.42, skin(32), c) }
+        33 => {
+            g.color(c)
+            let k = 0.7 * sin(t * 5.0)
+            put_with(mut g, a.pic("ears_ear"), 34.0, -12.0, k, 1.0, 1.0)
+            put_with(mut g, a.pic("ears_ear"), -34.0, -12.0, -k, -1.0, 1.0)
+            put_with(mut g, p, 0.0, 2.0 * sin(t * 5.0), 0.0, 1.0, 1.0)
+            for s in [-1.0f32, 1.0] { eye(mut g, s * 17.0, -4.0 + 2.0 * sin(t * 5.0), 8.5, q.lx, ly, 0.0, skin(33), c) }
+        }
+        34 => { fishy(mut g, a, i, f, t * 1.1, 10.0, 0.6, c); eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.2, skin(34), c); g.color(white()); put(mut g, a.pic("glow_viper"), 0.0, 0.0) }
+        35 => { disco(mut g, a, t, c, q.lx, ly) }
+        36 => {
+            // Whiskers behind and in front of the big head.
+            let w = 14.0 * sin(t * 1.2)
+            for s in [0.0f32, 1.0] { limb(mut g, 286.0 - s * 14.0, 30.0, 330.0 + s * 20.0, 66.0 + w * s, 300.0 + s * 60.0, 122.0 + w, 7.0, b2d.hex(0x5C7464), c) }
+            fishy(mut g, a, i, f, t * 0.35, if q.state == 0 { 7.0 } else { 26.0 }, 0.5, c)
+            eye(mut g, f.ex, f.ey, f.er, lx, ly, if q.state == 0 { if q.fear > 0.0 { 0.72 } else { 1.0 } } else { 0.1 }, skin(36), c)
+        }
+        37 => serpent(mut g, a, t, q.hang, lx, ly, c)
+        38 => {
+            g.color(c)
+            let spin = cos(t * 16.0)
+            put_with(mut g, a.pic("propeller"), -160.0, 4.0, 0.0, 1.0, spin)
+            put(mut g, p, 0.0, 0.0)
+            g.color(white())
+            put_with(mut g, a.pic("window_light"), -26.0, -10.0, 0.0, 0.92, 0.92)
+            put_with(mut g, a.pic("window_light"), 74.0, -10.0, 0.0, 1.18, 1.18)
+            // The crew looks out.
+            let peek = 6.0 * sin(t * 0.9)
+            for s in [-1.0f32, 1.0] { g.color(ink()); g.circle(-26.0 + s * 5.0 + peek * 0.6, -9.0, 2.8); g.circle(74.0 + s * 7.0 + peek, -9.0, 3.6) }
+            g.line_width(2.6)
+            g.arc(74.0 + peek, -5.0, 6.0, 0.4, 2.7)
+        }
+        39 => {
+            fishy(mut g, a, i, f, t * 0.5, 34.0, 0.45, c)
+            eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.3, skin(39), c)
+        }
+        _ => {
+            if q.kind >= BOOT && q.kind <= BELL {
+                g.color(c)
+                put_with(mut g, p, 0.0, 0.0, if q.state == 0 && !q.hang { 0.12 * sin(t * 1.1) } else { 0.0 }, 1.0, 1.0)
+            } else {
+                let amp = rk.clamp(f.high * 0.17, 3.0, 13.0)
+                fishy(mut g, a, i, f, t, if q.fear > 0.0 { amp * 1.4 } else { amp }, 0.62, c)
+                eye(mut g, f.ex, f.ey, f.er, lx, ly, q.lid + (if q.kind == COD { 0.45 } else { 0.0 }), skin(q.kind), c)
+            }
+        }
+    }
+    g.pop()
+}
+/// These hang with the head up, as they are drawn.
+fn upright(kind: u32) -> bool { kind == CRAB || kind == TEAPOT || kind == OCTOPUS || kind == CROWN || kind == EARS || kind == DISCO || kind == JELLY || kind == JELLY2 || kind == SUB }
+
+/// The common body: a wave from the head to the tail, and a fin.
+fn fishy(mut g: b2d.Game, a: Art, i: u64, f: Fact, t: f32, amp: f32, waves: f32, c: b2d.Color) needs { b2d.Host } {
+    bend(mut g, a.body[i], if f.long > 170.0 { 12 } else { 7 }, t * 7.0, amp, waves, c)
+    if a.has_fin[i] { g.color(c); put_with(mut g, a.fin[i], f.fx, f.fy, 0.36 * sin(t * 4.6) - 0.1, 1.0, 1.0) }
+}
+/// How far the wave of `bend` moves a point of the body.
+fn bend_at(p: Pic, x: f32, phase: f32, amp: f32, waves: f32) -> f32 {
+    let back = 1.0 - (x + p.px * p.k) / (p.w * p.k)
+    amp * (0.08 + back * back * 0.92) * sin(phase - back * waves * TURN)
+}
+fn lure(t: f32) -> (f32, f32) { (118.0 + 5.0 * sin(t * 1.7), -76.0 + 7.0 * sin(t * 2.3)) }
+
+/// A thin leg with one joint.
+fn limb(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, w: f32, color: b2d.Color, c: b2d.Color) needs { b2d.Host } {
+    g.color(times(ink(), c))
+    g.line_width(w + 6.5)
+    g.lines([x0, y0, x1, y1, x2, y2])
+    g.color(times(color, c))
+    g.line_width(w)
+    g.lines([x0, y0, x1, y1, x2, y2])
+}
+/// Soft arms that wave under a head.
+fn arms(mut g: b2d.Game, n: u32, wide: f32, top: f32, long: f32, w: f32, t: f32, curl: f32, color: b2d.Color, light: b2d.Color, c: b2d.Color) needs { b2d.Host } {
+    for pass in 0..2u32 {
+        for i in 0..n {
+            let k = (i.to_f32() + 0.5) / n.to_f32() * 2.0 - 1.0
+            let (px, py) = (k * wide * 0.8, top)
+            let l = long * (0.8 + 0.2 * sin(i.to_f32() * 2.3)) * (1.0 - 0.3 * rk.min(1.0, curl))
+            for s in 1..=6u32 {
+                let q = s.to_f32() / 6.0
+                let x = k * wide * (0.8 + q * 0.5) + sin(t * 2.6 + i.to_f32() * 1.1 - q * 3.4) * w * 1.5 * q
+                let y = top + q * l
+                let thick = w * (1.0 - q * 0.62)
+                g.color(times(if pass == 0 { ink() } else if i % 2 == 0 { color } else { color.mix(light, 0.35) }, c))
+                g.line_width(if pass == 0 { thick + 6.5 } else { thick })
+                g.line(px, py, x, y)
+                px = x
+                py = y
+            }
+        }
+    }
+}
+
+const RAINBOW_: [u32; 6] = [0xFF5A7D, 0xFFB04A, 0xFFF06A, 0x6AF08A, 0x5AC8FF, 0xC07AFF]
+/// A jelly of glass with lights that run over it in all colours.
+fn disco(mut g: b2d.Game, a: Art, t: f32, c: b2d.Color, lx: f32, ly: f32) needs { b2d.Host } {
+    arms(mut g, 6, 34.0, 24.0, 70.0, 5.0, t, 0.0, b2d.hex(0x9A8AF0), b2d.hex(0xFFC0FF), c)
+    let k = 1.0 + 0.05 * sin(t * 3.0)
+    g.color(times(ink(), c))
+    g.ellipse(0.0, 0.0, 48.0 * k + 4.5, 36.0 / k + 4.5)
+    g.color(times(b2d.hex(0x5A4AB0), c))
+    g.ellipse(0.0, 0.0, 48.0 * k, 36.0 / k)
+    g.color(times(b2d.hex(0x8A7AE8), c))
+    g.ellipse(-4.0, -7.0, 38.0 * k, 24.0 / k)
+    for line in 0..5u32 {
+        let x = (line.to_f32() - 2.0) * 0.5
+        for i in 0..6u32 {
+            let q = (i.to_f32() + 0.5) / 6.0
+            let on = fract(q - t * 0.9 + line.to_f32() * 0.13)
+            g.color(b2d.hex(RAINBOW_[((t * 3.0).to_u64() + line.to_u64() + i.to_u64()) % 6]).with_alpha(0.35 + 0.65 * on))
+            let yy = (q - 0.5) * 56.0
+            g.circle(x * 44.0 * k * std.f32.sqrt(rk.max(0.05, 1.0 - (yy / 36.0) * (yy / 36.0))), yy / k, 3.4)
+        }
+    }
+    for s in [-1.0f32, 1.0] { eye(mut g, s * 14.0, 10.0, 6.5, lx, ly, 0.0, b2d.hex(0x8A7AE8), c) }
+    let _ = a
+}
+/// The long body goes the way that the head went before.
+fn serpent(mut g: b2d.Game, a: Art, t: f32, hang: bool, lx: f32, ly: f32, c: b2d.Color) needs { b2d.Host } {
+    let mid = a.pic("serpent_mid")
+    let fin = a.pic("serpent_fin")
+    let n: u32 = if hang { 5 } else { 9 }
+    let at = { let b: Vec<(f32, f32)> = []; for i in 0..=n + 1 { let s = 60.0 + i.to_f32() * 80.0; b.push((-s, 44.0 * sin(t * 2.0 - s * 0.012) * rk.min(1.0, s / 260.0))) }; b }
+    g.color(c)
+    let (ex, ey) = at[n.to_u64() + 1]
+    let (qx, qy) = at[n.to_u64()]
+    put_with(mut g, a.pic("serpent_tail"), ex + 26.0, ey, std.f32.atan2(qy - ey, qx - ex), 1.0, 0.8)
+    for j in 0..=n {
+        let i = (n - j).to_u64()
+        let (x0, y0) = at[i]
+        let (x1, y1) = at[i + 1]
+        let k = 1.0 - i.to_f32() * 0.045
+        let turn = std.f32.atan2(y0 - y1, x0 - x1)
+        let mx = (x0 + x1) * 0.5
+        let my = (y0 + y1) * 0.5
+        if i % 2 == 0 { put_with(mut g, fin, mx, my - 36.0 * k, turn, 0.8 * k, 0.8 * k) }
+        put_with(mut g, mid, mx, my, turn, 1.06, k)
+    }
+    let p = a.body[SERPENT.to_u64()]
+    put_with(mut g, p, 0.0, 0.0, 0.05 * sin(t * 2.0), 1.0, 1.0)
+    let f = a.fact[SERPENT.to_u64()]
+    eye(mut g, f.ex, f.ey, f.er, lx, ly, 0.25, skin(SERPENT), c)
+}

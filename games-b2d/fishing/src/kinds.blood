@@ -1,0 +1,196 @@
+/// All that can hang on the hook: the creatures, the legends and the lost things.
+namespace game
+
+/// How something behaves.
+@derive(Copy, Eq)
+enum Way {
+    Calm, Swarm, Shy, Light, Puff, Hide, Hop, Jet, Ground, Glide, Long, Shock, Jelly, Hunt, Steal, Grab, Sword, Angler, Sleep, Cruise, Snake, Still, Whale
+}
+@derive(Copy)
+struct Kind {
+    zone: u64
+    way: Way
+    /// How much room it takes on the hook.
+    room: u32 = 1
+    kg: f32
+    coins: f32
+    /// Seconds of pull until it gives up, and how hard it pulls. 0 comes without a fight.
+    fight: f32 = 0.0
+    power: f32 = 1.0
+    speed: f32 = 60.0
+    /// How near the hook must be, and how often it is there.
+    r: f32
+    often: f32 = 1.0
+}
+const KINDS: u64 = 50
+const ALBUM: u64 = 48
+const PERCH: u32 = 0
+const SMELT: u32 = 1
+const CHAR: u32 = 2
+const PUFF: u32 = 3
+const RAINBOW: u32 = 4
+const PIKE: u32 = 5
+const SEAL: u32 = 6
+const LEAF: u32 = 7
+const SEAHORSE: u32 = 8
+const BREAM: u32 = 9
+const FROG: u32 = 10
+const TURTLE: u32 = 11
+const EEL: u32 = 12
+const CARP: u32 = 13
+const AXOLOTL: u32 = 14
+const CRAB: u32 = 15
+const KOI: u32 = 16
+const COD: u32 = 17
+const FLOUNDER: u32 = 18
+const TEAPOT: u32 = 19
+const SWORD: u32 = 20
+const OCTOPUS: u32 = 21
+const CROWN: u32 = 22
+const SHOCK: u32 = 23
+const RUBY: u32 = 24
+const GLASS: u32 = 25
+const RAY: u32 = 26
+const NAUTILUS: u32 = 27
+const SQUID: u32 = 28
+const ANGLER: u32 = 29
+const LANTERN: u32 = 30
+const GULPER: u32 = 31
+const BLOB: u32 = 32
+const EARS: u32 = 33
+const VIPER: u32 = 34
+const DISCO: u32 = 35
+const GIANT: u32 = 36
+const SERPENT: u32 = 37
+const SUB: u32 = 38
+const WHALE: u32 = 39
+const BOOT: u32 = 40
+const TYRE: u32 = 41
+const RADIO: u32 = 42
+const BOTTLE: u32 = 43
+const DUCK: u32 = 44
+const GRAMOPHONE: u32 = 45
+const CHEST: u32 = 46
+const BELL: u32 = 47
+const JELLY: u32 = 48
+const JELLY2: u32 = 49
+
+const KIND: [Kind; 50] = [
+    Kind { zone: 0, way: .Calm, kg: 0.6, coins: 5.0, speed: 62.0, r: 34.0, often: 9.0 }
+    Kind { zone: 0, way: .Swarm, kg: 0.05, coins: 2.0, speed: 95.0, r: 26.0, often: 2.2 }
+    Kind { zone: 0, way: .Shy, kg: 1.8, coins: 11.0, speed: 85.0, r: 38.0, often: 4.0 }
+    Kind { zone: 0, way: .Puff, kg: 0.9, coins: 10.0, speed: 34.0, r: 34.0, often: 3.0 }
+    Kind { zone: 0, way: .Shy, kg: 2.4, coins: 45.0, speed: 130.0, r: 38.0, often: 0.5 }
+    Kind { zone: 1, way: .Hunt, room: 3, kg: 11.0, coins: 60.0, fight: 3.2, power: 1.5, speed: 70.0, r: 62.0, often: 0.0 }
+    Kind { zone: 0, way: .Steal, kg: 90.0, coins: 0.0, speed: 120.0, r: 60.0, often: 0.0 }
+    Kind { zone: 1, way: .Hide, kg: 0.3, coins: 14.0, speed: 24.0, r: 34.0, often: 3.0 }
+    Kind { zone: 1, way: .Calm, kg: 0.1, coins: 17.0, speed: 26.0, r: 36.0, often: 2.6 }
+    Kind { zone: 1, way: .Calm, room: 2, kg: 3.0, coins: 20.0, speed: 55.0, r: 46.0, often: 5.0 }
+    Kind { zone: 1, way: .Hop, kg: 0.4, coins: 16.0, speed: 120.0, r: 34.0, often: 3.0 }
+    Kind { zone: 1, way: .Calm, room: 3, kg: 14.0, coins: 42.0, fight: 2.2, power: 1.0, speed: 30.0, r: 58.0, often: 1.2 }
+    Kind { zone: 1, way: .Long, room: 2, kg: 2.6, coins: 26.0, fight: 1.4, power: 1.1, speed: 80.0, r: 50.0, often: 2.0 }
+    Kind { zone: 1, way: .Calm, room: 3, kg: 12.0, coins: 48.0, fight: 2.6, power: 1.3, speed: 60.0, r: 60.0, often: 1.8 }
+    Kind { zone: 1, way: .Light, kg: 0.2, coins: 28.0, speed: 45.0, r: 36.0, often: 1.4 }
+    Kind { zone: 2, way: .Ground, room: 2, kg: 3.4, coins: 40.0, fight: 1.2, power: 1.2, speed: 60.0, r: 48.0, often: 2.0 }
+    Kind { zone: 2, way: .Calm, room: 2, kg: 4.0, coins: 46.0, speed: 50.0, r: 48.0, often: 3.4 }
+    Kind { zone: 2, way: .Calm, room: 2, kg: 5.0, coins: 40.0, speed: 48.0, r: 48.0, often: 4.4 }
+    Kind { zone: 2, way: .Ground, room: 2, kg: 2.2, coins: 44.0, speed: 26.0, r: 46.0, often: 1.8 }
+    Kind { zone: 2, way: .Ground, kg: 0.7, coins: 52.0, speed: 30.0, r: 42.0, often: 1.6 }
+    Kind { zone: 2, way: .Sword, room: 4, kg: 70.0, coins: 130.0, fight: 3.8, power: 2.2, speed: 95.0, r: 60.0, often: 0.0 }
+    Kind { zone: 2, way: .Grab, room: 3, kg: 16.0, coins: 110.0, fight: 3.0, power: 2.0, speed: 0.0, r: 60.0, often: 0.0 }
+    Kind { zone: 3, way: .Jelly, kg: 1.2, coins: 120.0, speed: 30.0, r: 40.0, often: 0.8 }
+    Kind { zone: 3, way: .Shock, room: 3, kg: 18.0, coins: 115.0, fight: 2.8, power: 2.4, speed: 60.0, r: 56.0, often: 1.4 }
+    Kind { zone: 3, way: .Calm, kg: 6.0, coins: 85.0, speed: 60.0, r: 42.0, often: 3.4 }
+    Kind { zone: 3, way: .Shy, kg: 0.4, coins: 70.0, speed: 70.0, r: 40.0, often: 4.0 }
+    Kind { zone: 3, way: .Glide, room: 4, kg: 60.0, coins: 170.0, fight: 3.6, power: 2.8, speed: 100.0, r: 70.0, often: 1.0 }
+    Kind { zone: 3, way: .Jet, room: 2, kg: 1.4, coins: 88.0, speed: 60.0, r: 44.0, often: 2.4 }
+    Kind { zone: 3, way: .Jet, room: 2, kg: 3.0, coins: 80.0, speed: 100.0, r: 44.0, often: 2.4 }
+    Kind { zone: 4, way: .Angler, room: 4, kg: 34.0, coins: 280.0, fight: 4.0, power: 3.4, speed: 34.0, r: 70.0, often: 1.4 }
+    Kind { zone: 4, way: .Swarm, kg: 0.1, coins: 28.0, speed: 90.0, r: 28.0, often: 1.4 }
+    Kind { zone: 4, way: .Long, room: 3, kg: 5.0, coins: 200.0, fight: 2.4, power: 3.0, speed: 60.0, r: 56.0, often: 1.8 }
+    Kind { zone: 4, way: .Calm, room: 2, kg: 9.0, coins: 150.0, speed: 14.0, r: 46.0, often: 3.0 }
+    Kind { zone: 4, way: .Light, room: 2, kg: 1.0, coins: 165.0, speed: 50.0, r: 44.0, often: 2.4 }
+    Kind { zone: 4, way: .Shy, room: 2, kg: 2.6, coins: 175.0, speed: 100.0, r: 46.0, often: 2.4 }
+    Kind { zone: 4, way: .Jelly, kg: 0.8, coins: 150.0, speed: 26.0, r: 40.0, often: 1.6 }
+    Kind { zone: 4, way: .Sleep, room: 8, kg: 312.0, coins: 1200.0, fight: 9.0, power: 4.2, speed: 0.0, r: 130.0, often: 0.0 }
+    Kind { zone: 4, way: .Snake, room: 8, kg: 2400.0, coins: 1600.0, fight: 10.0, power: 4.4, speed: 210.0, r: 90.0, often: 0.0 }
+    Kind { zone: 3, way: .Cruise, room: 6, kg: 9800.0, coins: 900.0, fight: 6.0, power: 3.0, speed: 60.0, r: 100.0, often: 0.0 }
+    Kind { zone: 4, way: .Whale, room: 9, kg: 91000.0, coins: 0.0, fight: 9.0, power: 4.0, speed: 0.0, r: 200.0, often: 0.0 }
+    Kind { zone: 0, way: .Still, kg: 1.1, coins: 2.0, r: 40.0, often: 1.0 }
+    Kind { zone: 1, way: .Still, room: 2, kg: 8.0, coins: 5.0, r: 44.0, often: 0.8 }
+    Kind { zone: 1, way: .Still, kg: 2.0, coins: 22.0, r: 42.0, often: 0.7 }
+    Kind { zone: 2, way: .Still, kg: 0.5, coins: 12.0, r: 38.0, often: 0.8 }
+    Kind { zone: 0, way: .Still, kg: 0.1, coins: 15.0, r: 40.0, often: 0.4 }
+    Kind { zone: 2, way: .Still, room: 2, kg: 7.0, coins: 90.0, r: 46.0, often: 0.6 }
+    Kind { zone: 2, way: .Still, room: 2, kg: 40.0, coins: 160.0, r: 56.0, often: 0.0 }
+    Kind { zone: 2, way: .Still, room: 3, kg: 120.0, coins: 200.0, fight: 4.0, power: 1.9, r: 60.0, often: 0.0 }
+    Kind { zone: 3, way: .Jelly, kg: 0.5, coins: 0.0, speed: 24.0, r: 44.0, often: 6.0 }
+    Kind { zone: 4, way: .Jelly, kg: 0.5, coins: 0.0, speed: 24.0, r: 44.0, often: 2.0 }
+]
+fn kind_of(i: u32) -> Kind { KIND[i.to_u64()] }
+fn is_junk(k: u32) -> bool { k >= BOOT && k <= BELL }
+fn is_legend(k: u32) -> bool { k >= GIANT && k <= WHALE }
+
+/// The names of the parts in the sheet.
+const PARTS: [str; 48] = [
+    "perch", "smelt", "char", "puff", "rainbow", "pike", "seal", "leaf", "seahorse", "bream", "frog", "turtle", "eel", "carp", "axolotl"
+    "crab", "koi", "cod", "flounder", "teapot", "sword", "octopus", "crown", "shock", "ruby", "glass", "ray", "nautilus", "squid"
+    "angler", "lantern", "gulper", "blob", "ears", "viper", "crown", "giant", "serpent", "sub", "whale"
+    "boot", "tyre", "radio", "bottle", "duck", "gramophone", "chest", "bell"
+]
+const NAMES: [str; 48] = [
+    "Perch", "Silver smelt", "Arctic char", "Snowball puffer", "Rainbow trout", "Pike", "Seal", "Leaf fish", "Reed horse", "Bream", "Winter frog", "Old turtle", "Ribbon eel", "Mirror carp", "Axolotl"
+    "Mayor crab", "Ghost koi", "Nightcap cod", "Jumper flounder", "Teapot crab", "Swordfish", "Octopus", "Crown jelly", "Electric eel", "Ruby fish", "Glass fish", "Star ray", "Nautilus", "Cave squid"
+    "Anglerfish", "Lantern fish", "Gulper", "Blobfish", "Ear octopus", "Needletooth", "Disco jelly", "Giant catfish", "Lake serpent", "Lost submarine", "The Old Light"
+    "Left boot", "Tyre", "Old radio", "Message in a bottle", "Rubber duck", "Gramophone", "Treasure chest", "Church bell"
+]
+const JOKES: [str; 48] = [
+    "It wears stripes because they make it look slim."
+    "Alone it is nothing. In a group it is lunch."
+    "It is shy. It does not like photos from the left."
+    "When it is afraid, it is a ball. When it is glad, it is also a ball."
+    "It swam through a painter's bucket and never looked back."
+    "It says that it only wanted to look at your fish."
+    "It has eaten more of your fish than you have."
+    "It fell from a tree in October and stayed."
+    "It gallops at one metre an hour."
+    "It thinks that every hook is a compliment."
+    "It sleeps all winter. You woke it. It is not amused."
+    "It is 104 years old and still waits for dessert."
+    "Nobody knows where its neck ends. It does not know either."
+    "It looks at itself all day. That is why it is so well combed."
+    "It smiles at everybody. Also at the hook."
+    "It won the election. No other crab had a hat."
+    "It says boo, but only bubbles come out."
+    "Do not wake it before ten o'clock."
+    "Grandmother made the jumper. It is a little tight."
+    "One lump of sugar, please, and close the lid."
+    "It is excellent with olives."
+    "It gives the best hugs. It does not stop."
+    "Its Majesty has no brain, and rules very well."
+    "It pays no bill for electricity."
+    "It costs a fortune, and it knows it."
+    "It has a big heart. Everybody can see that."
+    "If you make a wish, it does nothing. But it is polite."
+    "It always goes backwards and is always surprised."
+    "It writes long letters and throws the ink at you."
+    "The light is on, and somebody is at home."
+    "They hold a street party each night at 420 metres."
+    "It once ate a word that was larger than itself."
+    "It is not sad. This is its happy face."
+    "It hears everything. It also flies a little."
+    "It never found a dentist who came a second time."
+    "Nobody told it that the seventies are over."
+    "It dreams of a very large breakfast. Do not be there."
+    "It has nine necks of scarf at home."
+    "The crew has played cards since 1931. Nobody has won yet."
+    "It has carried the lights of the village for a hundred years."
+    "The right boot lives in another lake."
+    "It is still looking for the other three."
+    "It only knows one song, and the song is about herrings."
+    "The letter says: turn the bottle around. On the back: thank you."
+    "It has seen everything, and it still smiles."
+    "It plays waltzes for crabs."
+    "It holds coins, a sock, and one more sock."
+    "It rings when the lake is glad."
+]

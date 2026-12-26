@@ -1,0 +1,260 @@
+/// What lies over the picture: the pull of the line, the hook, the goal, and how deep it is.
+namespace game
+
+const GOLD: u32 = 0xFFD23B
+const DARK: u32 = 0x1B2748
+
+/// A small dark box with round ends.
+fn pill(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, color: b2d.Color) needs { b2d.Host } {
+    g.color(ink().with_alpha(0.85 * color.a))
+    g.round_rect(x - 3.5, y - 3.5, w + 7.0, h + 8.0, h * 0.5 + 3.0)
+    g.color(color)
+    g.round_rect(x, y, w, h, h * 0.5)
+    g.color(white().with_alpha(0.16 * color.a))
+    g.round_rect(x + h * 0.4, y + 3.0, w - h * 0.8, 4.0, 2.0)
+}
+/// Text on such a box. Returns how wide it is. `at` is its left edge, its middle or its right edge.
+fn tag(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, size: f32, box: b2d.Color, paper: b2d.Color, at: rk.At) -> f32 needs { b2d.Host } {
+    g.font(l.font.sized(size))
+    let w = g.text_width(s) + size * 1.1
+    let left = match at { .Left => x, .Middle => x - w * 0.5, .Right => x - w }
+    pill(mut g, left, y - size * 0.72, w, size * 1.44, box)
+    rk.words(mut g, l, s, left + w * 0.5, y - 1.0, size, paper, .Middle)
+    w
+}
+/// Coins and a number.
+fn purse(mut g: b2d.Game, l: rk.Look, a: Art, n: u32, x: f32, y: f32, size: f32, at: rk.At) -> f32 needs { b2d.Host } {
+    let s = big(n)
+    g.font(l.font.sized(size))
+    let w = g.text_width(s) + size * 2.0
+    let left = match at { .Left => x, .Middle => x - w * 0.5, .Right => x - w }
+    pill(mut g, left, y - size * 0.7, w, size * 1.4, b2d.hex(DARK))
+    g.color(white())
+    let k = size / 62.0
+    put_with(mut g, a.coin, left + size * 0.72, y, 0.0, k, k)
+    rk.words(mut g, l, s, left + size * 1.4, y - 1.0, size, b2d.hex(0xFFE9A0), .Left)
+    w
+}
+/// The goal of the day with its number.
+fn draw_goal(mut g: b2d.Game, l: rk.Look, a: Art, b: Book, x: f32, y: f32, size: f32) needs { b2d.Host } {
+    if b.over { let _ = tag(mut g, l, "Free fishing", x, y, size, b2d.hex(DARK), white(), .Middle); return }
+    let (n, all) = b.count()
+    let q = GOALS[b.goal.to_u64()]
+    let s = if b.done { "${q.text}" } else if q.what == .Reach { "${q.text}: ${n} m" } else if all > 1 { "${q.text}: ${n} of ${all}" } else { "${q.text}" }
+    let w = tag(mut g, l, s, x, y, size, if b.done { b2d.hex(0x3E9A5A) } else { b2d.hex(DARK) }, white(), .Middle)
+    g.color(white())
+    if b.done { put_with(mut g, a.tick, x + w * 0.5 + 6.0, y - 4.0, 0.0, size / 34.0, size / 34.0) }
+}
+
+/// The scale of the depth at the right edge.
+fn draw_depth(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, d: Dive, deepest: u32) needs { b2d.Host } {
+    let x = v.w - 34.0
+    let (top, tall) = (112.0f32, v.h - 224.0)
+    g.color(ink().with_alpha(0.85))
+    g.round_rect(x - 11.0, top - 11.0, 22.0, tall + 22.0, 11.0)
+    for i in 0..5u32 {
+        let q = i.to_f32()
+        rk.sky(mut g, a.white, x - 6.0, top + tall * q * 0.2, 12.0, tall * 0.2 + 1.0, b2d.hex(WATER[i.to_u64()]).mix(white(), 0.12), b2d.hex(WATER[i.to_u64() + 1]).mix(white(), 0.12))
+    }
+    for i in 1..5u32 { g.color(ink()); g.rect(x - 6.0, top + tall * i.to_f32() * 0.2 - 1.5, 12.0, 3.0) }
+    let at = { let y: f32 = 0.0; y }
+    let _ = at
+    for h in d.hooks {
+        // The line ends at the white mark.
+        let end = top + rk.min(1.0, h.line / FLOOR) * tall
+        if !d.duel && h.phase == .Down { g.color(ink()); g.round_rect(x - 17.0, end - 5.0, 34.0, 10.0, 5.0); g.color(white()); g.round_rect(x - 14.0, end - 2.5, 28.0, 5.0, 2.5) }
+    }
+    if deepest > 0 { let y = top + rk.min(1.0, deepest.to_f32() / 500.0) * tall; g.color(b2d.hex(GOLD)); g.triangle(x + 24.0, y - 8.0, x + 24.0, y + 8.0, x + 11.0, y) }
+    let h = d.hooks[0]
+    let y = top + rk.clamp(h.y / FLOOR, 0.0, 1.0) * tall
+    g.color(white())
+    put_with(mut g, a.hook, x + 2.0, y - 14.0, 0.0, 0.5, 0.5)
+    let _ = tag(mut g, l, "${metres(h.y)} m", x - 24.0, y, 30.0, b2d.hex(DARK), white(), .Right)
+}
+
+/// The big fish: its name, and how strong it still is.
+fn draw_fight(mut g: b2d.Game, v: rk.View, l: rk.Look, d: Dive, t: f32) needs { b2d.Host } {
+    let h = d.hooks[0]
+    if h.fight == 0 { return }
+    let f = d.fish[h.fight.to_u64() - 1]
+    let (x, y) = (v.w * 0.5, 150.0f32)
+    let w: f32 = 380.0
+    rk.words(mut g, l, NAMES[f.kind.to_u64()], x, y - 36.0, 38.0, white(), .Middle)
+    pill(mut g, x - w * 0.5, y - 9.0, w, 24.0, b2d.hex(DARK))
+    let k = rk.clamp(h.left / h.whole, 0.0, 1.0)
+    g.color(b2d.hex(0xFF8A3C))
+    if k > 0.05 { g.round_rect(x - w * 0.5 + 4.0, y - 5.0, (w - 8.0) * k, 16.0, 8.0) }
+    // The most important word of the game stands near the hook.
+    let hot = h.tension > 0.74
+    if hot { rk.words(mut g, l, "Let go", x, v.h - 104.0, 56.0 , if fract(t * 6.0) < 0.5 { b2d.hex(0xFF4A5A) } else { white() }, .Middle) } else if h.tension < 0.5 && !h.pulls { rk.words(mut g, l, "Hold A", x, v.h - 104.0, 56.0, b2d.hex(0x8FF08A), .Middle) }
+}
+
+fn draw_hud(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, d: Dive, b: Book, p: Person, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let h = d.hooks[0]
+    draw_badge(mut g, a, p, 76.0, 78.0, 48.0, t, h.tension, h.red)
+    // What hangs on the hook, and what it is worth.
+    let load = d.load(0)
+    let full = load >= d.gear.room
+    let s = "${load} of ${d.gear.room}"
+    g.font(l.font.sized(30.0))
+    let w = g.text_width(s) + 62.0
+    pill(mut g, 152.0, 34.0, w, 42.0, if full { b2d.hex(0xC8433F) } else { b2d.hex(DARK) })
+    g.color(white())
+    put_with(mut g, a.hook, 176.0, 40.0, 0.2, 0.52, 0.52)
+    rk.words(mut g, l, s, 200.0, 54.0, 30.0, white(), .Left)
+    let _ = purse(mut g, l, a, d.worth(0) + h.coins, 152.0, 108.0, 28.0, .Left)
+    // Soup and dynamite.
+    let y: f32 = 172.0
+    for i in 0..2u32 {
+        let n = if i == 0 { d.gear.soup } else { d.gear.tnt }
+        if n == 0 { continue }
+        g.color(white())
+        put_with(mut g, a.pic(if i == 0 { "g_soup" } else { "g_tnt" }), 44.0, y, 0.0, 0.5, 0.5)
+        if i == 0 { rk.words(mut g, l, "B", 76.0, y - 2.0, 28.0, b2d.hex(0xFFB04A), .Left); if n > 1 { rk.words(mut g, l, "x${n}", 98.0, y - 2.0, 24.0, white(), .Left) } } else { rk.words(mut g, l, "x${n}", 76.0, y - 2.0, 24.0, white(), .Left) }
+        y += 58.0
+    }
+    if h.phase != .Ride { draw_goal(mut g, l, a, b, v.w * 0.5 + (if v.w < 1100.0 { 60.0 } else { 0.0 }), 40.0, 27.0) }
+    draw_depth(mut g, v, l, a, d, b.deepest)
+    draw_fight(mut g, v, l, d, t)
+    if h.fight == 0 && h.phase == .Up && h.tension > 0.74 { rk.words(mut g, l, "Let go", v.w * 0.5, v.h - 104.0, 50.0, if fract(t * 6.0) < 0.5 { b2d.hex(0xFF4A5A) } else { white() }, .Middle) }
+    if d.still > 0.0 { let _ = tag(mut g, l, "The lake waits: ${d.still.to_u32() + 1}", v.w * 0.5, 100.0, 30.0, b2d.hex(0xB8541F), white(), .Middle) }
+}
+
+/// The name of a depth when the hook goes into it.
+fn draw_zone(mut g: b2d.Game, v: rk.View, l: rk.Look, zone: u64, age: f32) needs { b2d.Host } {
+    if age > 2.6 { return }
+    v.hud(mut g)
+    let k = rk.smooth(age * 3.0) * rk.smooth((2.6 - age) * 2.0)
+    let y = v.h * 0.3 - 14.0 * (1.0 - k)
+    rk.words(mut g, l, ZONES[zone], v.w * 0.5, y, 62.0, white().with_alpha(k), .Middle)
+    rk.words(mut g, l, "${zone * 100} metres", v.w * 0.5, y + 48.0, 28.0, b2d.hex(0xFFE9A0).with_alpha(k), .Middle)
+}
+
+/// Two players: a face with a score at each side, and the round.
+fn draw_duel_hud(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, d: Dive, people: Vec<Person>, coins: [u32; 2], round: u64, left: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    for i in 0..2u64 {
+        let right = i == 1
+        let x = if right { v.w - 76.0 } else { 76.0 }
+        let h = d.hooks[i]
+        draw_badge(mut g, a, people[i], x, 78.0, 48.0, t, rk.min(0.7, d.load(i).to_f32() / d.gear.room.to_f32() * 0.7), 0.0)
+        g.color(white())
+        put_with(mut g, a.floats[i], x + (if right { -46.0 } else { 46.0 }), 122.0, 0.0, 0.8, 0.8)
+        let _ = purse(mut g, l, a, coins[i] + (if h.phase == .Done { 0 } else { d.worth(i) + h.coins }), if right { v.w - 152.0 } else { 152.0 }, 56.0, 38.0, if right { .Right } else { .Left })
+        let s = "${d.load(i)} of ${d.gear.room}"
+        let _ = tag(mut g, l, s, if right { v.w - 154.0 } else { 154.0 }, 106.0, 24.0, if d.is_full(i) { b2d.hex(0xC8433F) } else { b2d.hex(DARK) }, white(), if right { .Right } else { .Left })
+    }
+    let _ = tag(mut g, l, "Dive ${round + 1} of 3", v.w * 0.5, 38.0, 28.0, b2d.hex(DARK), white(), .Middle)
+    let _ = tag(mut g, l, "${left.to_u32()}", v.w * 0.5, 88.0, 36.0, if left < 10.0 { b2d.hex(0xC8433F) } else { b2d.hex(DARK) }, b2d.hex(0xFFE9A0), .Middle)
+}
+
+/// A card with a creature: when it is new, or larger than all before.
+fn draw_card(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, c: Caught, fresh: bool, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.pop(age * 3.4)
+    let i = c.kind.to_u64()
+    let w: f32 = 560.0
+    g.push()
+    g.move_by(v.w * 0.5, v.h * 0.5 - 14.0)
+    g.scale(k, k)
+    g.turn(0.012 * sin(t * 1.4))
+    let f = a.fact[i]
+    let tone = water(kind_of(c.kind).zone.to_f32() * ZONE + 900.0).mix(white(), 0.22)
+    rk.panel(mut g, l, -w * 0.5, -230.0, w, 460.0, b2d.hex(0xFFF3DC))
+    // Rays turn behind the creature.
+    g.color(tone)
+    g.round_rect(-w * 0.5 + 20.0, -210.0, w - 40.0, 236.0, 18.0)
+    g.color(tone.mix(white(), 0.3))
+    for n in 0..9u32 {
+        let q = n.to_f32() / 9.0 * TURN + t * 0.25
+        let (s0, c0) = std.f32.sin_cos(q)
+        let (s1, c1) = std.f32.sin_cos(q + 0.3)
+        g.triangle(0.0, -92.0, c0 * 116.0, -92.0 + s0 * 112.0, c1 * 116.0, -92.0 + s1 * 112.0)
+    }
+    let s = rk.min(1.9, rk.min(420.0 / f.long, 150.0 / f.high)) * rk.min(1.12, 0.92 + 0.12 * c.size)
+    draw_creature(mut g, a, Pose { kind: c.kind, x: if c.kind == SERPENT { 120.0 } else { 0.0 }, y: if upright(c.kind) && c.kind != SUB { -104.0 } else { -90.0 }, size: s, phase: t, state: if c.kind == GIANT { 1 } else { 0 }, lx: 12.0, ly: 6.0 })
+    if fresh {
+        g.push()
+        g.move_by(w * 0.5 - 62.0, -208.0)
+        g.turn(0.2 + 0.05 * sin(t * 5.0))
+        g.color(ink())
+        g.circle(0.0, 0.0, 49.0)
+        g.color(b2d.hex(0xFF5A6A))
+        g.circle(0.0, 0.0, 43.0)
+        rk.words(mut g, l, "New", 0.0, -1.0, 36.0, white(), .Middle)
+        g.pop()
+    }
+    rk.words(mut g, l, NAMES[i], 0.0, 62.0, 52.0, white(), .Middle)
+    rk.words(mut g, l, weight(c.kg), 0.0, 110.0, 36.0, b2d.hex(GOLD), .Middle)
+    g.color(b2d.hex(0x4A3A5C))
+    g.font(l.font.sized(27.0))
+    g.text_in(JOKES[i], -w * 0.5 + 36.0, 142.0, w - 72.0, .Center)
+    g.pop()
+}
+
+/// A box with a title and lines in it, for the morning and the evening.
+fn draw_morning(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, gift: u32, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.pop(age * 2.6)
+    g.push()
+    g.move_by(v.w * 0.5, 196.0 + (v.h - 720.0) * 0.4)
+    g.scale(k, k)
+    let tall: f32 = if gift > 0 { 334.0 } else { 280.0 }
+    rk.panel(mut g, l, -360.0, -170.0, 720.0, tall, b2d.hex(0xFFF3DC))
+    rk.words(mut g, l, "Day ${b.day}", 0.0, -124.0, 60.0, b2d.hex(GOLD), .Middle)
+    if b.over {
+        rk.words(mut g, l, "Free fishing", 0.0, -62.0, 42.0, white(), .Middle)
+        rk.plain(mut g, l, "The lake has 48 pages in the album. How many do you have?", 0.0, -8.0, 26.0, b2d.hex(0x4A3A5C), .Middle)
+    } else {
+        let q = GOALS[b.goal.to_u64()]
+        g.color(white())
+        put_with(mut g, a.star, -320.0, -60.0, 0.2 * sin(t * 2.0), 0.7, 0.7)
+        rk.words(mut g, l, q.text, 0.0, -60.0, 44.0, white(), .Middle)
+        g.color(b2d.hex(0x4A3A5C))
+        g.font(l.font.sized(27.0))
+        g.text_in(q.story, -326.0, -22.0, 652.0, .Center)
+        if q.pay > 0 { let _ = purse(mut g, l, a, q.pay, 0.0, 74.0, 28.0, .Middle) }
+    }
+    if gift > 0 {
+        let s = match gift { 1 => "The cat brings you a soup", 2 => "The cat brings you 60 coins", 3 => "The cat brings you glow worms", _ => "The cat brings you dynamite. Where from?" }
+        g.color(white())
+        put_with(mut g, a.pic(match gift { 1 => "g_soup", 2 => "coin", 3 => "g_glow", _ => "g_tnt" }), -300.0, 128.0, 0.1 * sin(t * 3.0), 0.5, 0.5)
+        rk.words(mut g, l, s, 20.0, 128.0, 28.0, b2d.hex(0xFFB04A), .Middle)
+    }
+    g.pop()
+}
+
+fn draw_evening(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.pop(age * 2.6)
+    g.push()
+    g.move_by(v.w * 0.5, 198.0 + (v.h - 720.0) * 0.4)
+    g.scale(k, k)
+    rk.panel(mut g, l, -340.0, -176.0, 680.0, 360.0, b2d.hex(0x3A4680))
+    rk.words(mut g, l, "Day ${b.day} is over", 0.0, -128.0, 54.0, b2d.hex(GOLD), .Middle)
+    let _ = purse(mut g, l, a, b.earned, -170.0, -62.0, 34.0, .Middle)
+    rk.words(mut g, l, "today", -170.0, -22.0, 26.0, b2d.hex(0xC8D4FF), .Middle)
+    if b.best_kind < 48 {
+        let f = a.fact[b.best_kind.to_u64()]
+        let s = rk.min(170.0 / f.long, 64.0 / f.high)
+        draw_creature(mut g, a, Pose { kind: b.best_kind, x: 170.0, y: -66.0, size: s, phase: t, state: if b.best_kind == GIANT { 1 } else { 0 } })
+        rk.words(mut g, l, "${NAMES[b.best_kind.to_u64()]}, ${weight(b.best_kg)}", 170.0, -14.0, 26.0, b2d.hex(0xC8D4FF), .Middle)
+    } else { rk.words(mut g, l, "No fish today", 170.0, -50.0, 28.0, b2d.hex(0xC8D4FF), .Middle) }
+    if !b.over {
+        let q = GOALS[b.goal.to_u64()]
+        let (n, all) = b.count()
+        rk.words(mut g, l, q.text, 0.0, 44.0, 34.0, white(), .Middle)
+        if b.done {
+            g.color(white())
+            let kk = rk.pop((age - 0.5) * 3.0)
+            put_with(mut g, a.tick, -160.0, 104.0, 0.0, kk * 1.4, kk * 1.4)
+            rk.words(mut g, l, "Well done", 20.0, 104.0, 46.0, b2d.hex(0x9AF08A), .Middle)
+        } else { rk.words(mut g, l, if all > 1 { "${n} of ${all}. Tomorrow is a new day" } else { "Tomorrow is a new day" }, 0.0, 104.0, 32.0, b2d.hex(0xFFE9A0), .Middle) }
+    } else {
+        let kinds: u32 = 0
+        for i in 0..48u64 { if b.many[i] > 0 { kinds += 1 } }
+        rk.words(mut g, l, "${kinds} of 48 in the album", 0.0, 70.0, 36.0, white(), .Middle)
+    }
+    g.pop()
+}
