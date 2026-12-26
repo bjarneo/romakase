@@ -1,0 +1,388 @@
+/// How everybody looks: the children, the pets, the fireflies, the sleepers and the large ones.
+namespace game
+
+const INKY: u32 = 0x1D1420
+const K_HEDGEHOG: u64 = 12
+const K_HARE: u64 = 16
+const K_CRAB: u64 = 29
+const K_BIRD: u64 = 33
+
+/// How large a thing is at this depth.
+fn depth(y: f32) -> f32 { 0.88 + 0.2 * (y - BACK) / (FRONT - BACK) }
+
+fn shadow(mut g: b2d.Game, x: f32, y: f32, w: f32, k: f32) needs { b2d.Host } {
+    g.color(b2d.hex(0x101838).with_alpha(0.3 * k))
+    g.ellipse(x, y, w, w * 0.26)
+    g.color(white())
+}
+
+/// A child with a jar in one hand and the net in the other one. `beat` is for the dance, and -1 is no dance.
+fn draw_kid(mut g: b2d.Game, a: Art, k: Kid, now: f32, beat: f32, size: f32) needs { b2d.Host } {
+    let art = a.kids[k.look]
+    let sits = k.look == 2
+    let speed = rk.min(1.0, std.f32.hypot(k.vx, k.vy) / 200.0)
+    let dance = beat >= 0.0
+    let (step, _) = std.f32.sin_cos(k.walk * 0.075)
+    let hop = if dance { 16.0 * std.f32.abs(std.f32.sin(beat * 3.1416)) } else if sits { 1.5 * speed * std.f32.abs(std.f32.sin(k.walk * 0.05)) } else { 5.0 * speed * std.f32.abs(std.f32.cos(k.walk * 0.075)) }
+    let air = k.z > 4.0
+    shadow(mut g, k.x, k.y + 1.0, 34.0 * size * (1.0 - rk.min(0.6, k.z / 260.0)), 1.0)
+    g.push()
+    g.move_by(k.x, k.y - k.z - hop)
+    let lean = if dance { 0.09 * std.f32.sin(beat * 3.1416) } else { 0.05 * speed }
+    g.scale(k.face * size, size)
+    g.turn(lean)
+    let breath = 1.0 + 0.012 * std.f32.sin(now * 2.4 + k.look.to_f32())
+    let up: f32 = if sits { 14.0 } else { 0.0 }
+    let sway = 0.04 * std.f32.sin(now * 1.7) + 0.05 * step * speed
+    // The net: over the shoulder, and in a bow when it goes.
+    let q = k.swing / 0.26
+    let net = if q < 1.0 { rk.mix(-1.5, 2.1, rk.smooth(q)) } else { rk.mix(2.1, -0.62, rk.smooth(rk.min(1.0, (k.swing - 0.26) * 3.6))) }
+    let arm = if q < 1.4 { -1.4 } else { -0.5 + 0.12 * step * speed }
+    if dance { net = -0.5 + 0.6 * std.f32.sin(beat * 3.1416); arm = -2.3 }
+    let (as_, ac) = std.f32.sin_cos(arm)
+    let (nx, ny) = (-9.0 - as_ * 22.0, -57.0 - up + ac * 22.0)
+    rk.put_with(mut g, a.p[P_NET], nx, ny, net, 0.92, 0.92)
+    rk.put_with(mut g, art.arm, -9.0, -57.0 - up, arm, 0.95, 0.95)
+    rk.put_with(mut g, art.hand, nx, ny, 0.0, 1.0, 1.0)
+    // What is behind the head.
+    let (hx, hy) = (2.0f32, -64.0 - up - 1.5 * std.f32.sin(now * 2.4))
+    if !sits { rk.put_with(mut g, art.back, hx, hy, sway, 1.0, 1.0) }
+    if k.look == 3 { rk.put_with(mut g, a.p[P_KID3_TAIL], -18.0, -26.0, 0.12 * std.f32.sin(now * 3.0) + 0.1 * step, 1.0, 1.0) }
+    if sits {
+        // The chair: the wheel turns with the way.
+        draw(mut g, a.p[P_CHAIR], 0.0, -36.0, 1.0)
+        rk.put_with(mut g, art.back, hx, hy, sway, 1.0, 1.0)
+        rk.put_with(mut g, art.body, 0.0, -38.0, 0.0, 1.0, breath)
+        rk.put_with(mut g, a.p[P_CASTER], 25.0, -8.0, k.walk * 0.12, 1.0, 1.0)
+        rk.put_with(mut g, art.leg, -7.0, -35.0, k.walk * 0.028 * k.face, 1.0, 1.0)
+    } else {
+        let swing = if air { 0.5 } else { 0.75 * step * speed }
+        rk.put_with(mut g, art.leg, -8.0, -24.0, swing, 1.0, 1.0)
+        rk.put_with(mut g, art.leg, 7.0, -24.0, if air { -0.5 } else { -swing }, 1.0, 1.0)
+        rk.put_with(mut g, art.body, 0.0, -24.0, 0.0, 1.0, breath)
+    }
+    rk.put_with(mut g, art.head, hx, hy, sway * 0.7, 1.0, 1.0)
+    let blink = std.f32.fract(now * 0.23 + k.look.to_f32() * 0.37) > 0.972
+    let face = if dance || k.glad > 0.25 { a.p[P_FACE_B] } else if k.wow > 0.1 || air { a.p[P_FACE_W] } else if blink { a.p[P_FACE_S] } else { a.p[P_FACE_A] }
+    rk.put_with(mut g, face, hx, hy, sway * 0.7, 1.0, 1.0)
+    // The jar in front, held high while it opens.
+    let lift = if k.open < 0.9 { std.f32.sin(k.open / 0.9 * 3.1416) } else { 0.0 }
+    let front = if dance { -2.2 + 0.4 * std.f32.sin(beat * 3.1416 + 1.0) } else { -0.62 - 1.2 * lift - 0.16 * step * speed }
+    let (fs, fc) = std.f32.sin_cos(front)
+    let (jx, jy) = (11.0 - fs * 22.0, -56.0 - up + fc * 22.0)
+    rk.put_with(mut g, a.p[P_JAR], jx + 1.0, jy, -sway * 1.5, 0.82, 0.82)
+    for i in 0..k.n {
+        // The lights fly around in the jar.
+        let c = k.jar[i] % 4
+        let z = i.to_f32() * 2.1 + now * (1.6 + 0.3 * i.to_f32())
+        g.color(if c == ANY { rainbow(now * 0.5) } else { b2d.hex(light_color(c)) })
+        g.circle(jx + 1.0 + 9.5 * std.f32.sin(z), jy + 33.0 + 10.0 * std.f32.cos(z * 1.3 + i.to_f32()), 5.0)
+    }
+    g.color(white())
+    rk.put_with(mut g, art.arm, 11.0, -56.0 - up, front, 0.95, 0.95)
+    rk.put_with(mut g, art.hand, jx, jy, 0.0, 1.0, 1.0)
+    g.pop()
+    if k.bubble >= 0.0 {
+        g.color(white().with_alpha(0.9))
+        rk.put_with(mut g, a.p[P_BUBBLE], k.x, k.y - k.z - 62.0, 0.1 * std.f32.sin(now * 3.0), 5.4 * size, 5.4 * size)
+        g.color(white())
+    }
+}
+
+fn draw_pet(mut g: b2d.Game, a: Art, k: Kid, now: f32, beat: f32, size: f32) needs { b2d.Host } {
+    let art = a.pets[k.pet]
+    let run = rk.min(1.0, k.pspeed / 160.0)
+    let dance = beat >= 0.0
+    let step = std.f32.sin(k.pwalk * 0.13)
+    let hop = if dance { 13.0 * std.f32.abs(std.f32.sin(beat * 3.1416 + 0.8)) } else { k.pz + 4.0 * run * std.f32.abs(std.f32.cos(k.pwalk * 0.13)) }
+    shadow(mut g, k.px, k.py + 1.0, 28.0 * size, 0.9)
+    g.push()
+    g.move_by(k.px, k.py - hop)
+    g.scale(k.pface * size, size)
+    let wag = std.f32.sin(now * (if k.pglad > 0.0 || dance { 16.0 } else { 5.0 })) * (if k.pet == 1 { 0.4 } else { 0.16 })
+    let duck = k.pet == 2
+    let (by, hx, hy): (f32, f32, f32) = if duck { (-26.0, 16.0, -38.0) } else { (-26.0, 24.0, -34.0) }
+    rk.put_with(mut g, art.tail, -24.0, by - 2.0, wag, 1.0, 1.0)
+    if k.pet == 3 { rk.put_with(mut g, art.wing, -2.0, by - 8.0, 0.3 * std.f32.sin(now * 6.0) - 0.1, 0.8, 0.8) }
+    if duck {
+        rk.put_with(mut g, art.leg, -5.0, -14.0, 0.7 * step * run, 1.0, 1.0)
+        rk.put_with(mut g, art.leg, 6.0, -14.0, -0.7 * step * run, 1.0, 1.0)
+    } else {
+        for q in 0..4u32 { let x = [-17.0f32, -7.0, 10.0, 19.0][q.to_u64()]; rk.put_with(mut g, art.leg, x, -15.0, (if q % 2 == 0 { 0.65 } else { -0.65 }) * step * run, 1.0, 1.0) }
+    }
+    rk.put_with(mut g, art.body, 0.0, by, 0.0, 1.0, 1.0 + 0.015 * std.f32.sin(now * 3.0))
+    if duck { rk.put_with(mut g, art.wing, 4.0, by, if k.pglad > 0.0 || dance { 0.4 * std.f32.sin(now * 20.0) } else { 0.0 }, 1.0, 1.0) }
+    if k.pet == 3 { rk.put_with(mut g, art.wing, 4.0, by - 6.0, -0.3 * std.f32.sin(now * 6.0) - 0.1, 0.9, 0.9) }
+    let nod = 0.05 * std.f32.sin(now * 2.2) + (if dance { 0.12 * std.f32.sin(beat * 3.1416) } else { 0.0 })
+    rk.put_with(mut g, art.head, hx, hy, nod, 1.0, 1.0)
+    if k.pet == 1 { rk.put_with(mut g, art.ear, hx - 13.0, hy - 20.0, 0.15 + 0.3 * step * run + nod, 0.9, 0.9) }
+    g.pop()
+}
+
+/// One firefly: its light comes later, over the dark.
+fn draw_fly(mut g: b2d.Game, a: Art, f: Fly, now: f32, size: f32) needs { b2d.Host } {
+    if f.kind == DOZER && f.asleep {
+        // It sleeps in a flower with a closed head.
+        g.color(b2d.hex(0x5CC890))
+        draw(mut g, a.p[P_STEM0], f.x, f.y, 0.72)
+        g.color(b2d.hex(light_color(f.color)))
+        draw(mut g, a.heads[2], f.x + 3.0, f.y - 76.0, 0.9 + 0.03 * std.f32.sin(now * 2.0))
+        g.color(white())
+        return
+    }
+    if f.state != F_AWAY && f.z < 200.0 { shadow(mut g, f.x, f.y + 2.0, 13.0, 0.7) }
+    g.push()
+    g.move_by(f.x, f.y - f.z)
+    let face: f32 = if std.f32.cos(now * 0.9 + f.seed) > 0.0 { 1.0 } else { -1.0 }
+    g.scale(face * size, size)
+    g.turn(0.12 * std.f32.sin(now * 2.0 + f.seed))
+    let flap = 0.5 * std.f32.sin(now * 38.0 + f.seed)
+    g.color(white().with_alpha(0.85))
+    rk.put_with(mut g, a.p[P_FLY_WING], -3.0, -9.0, flap - 0.3, 1.0, 1.0)
+    rk.put_with(mut g, a.p[P_FLY_WING], 1.0, -9.0, 0.5 - flap, 1.0, 1.0)
+    g.color(if f.color == ANY { rainbow(now * 0.6) } else { b2d.hex(light_color(f.color)) })
+    draw(mut g, a.p[if std.f32.fract(now * 0.31 + f.seed) > 0.95 { P_FLY_S } else { P_FLY_A }], 0.0, 0.0, 1.0)
+    g.color(white())
+    if f.kind > 0 { draw(mut g, a.hats[f.kind.to_u64()], 0.0, 0.0, 1.0) }
+    g.pop()
+}
+
+// ---------------------------------------------------------------------------------------------- the sleepers
+
+fn draw_sleeper(mut g: b2d.Game, a: Art, w: World, i: u64, beat: f32) needs { b2d.Host } {
+    let s = w.sleepers[i]
+    if s.giant() { draw_giant(mut g, a, w, s, beat); return }
+    let now = w.time
+    let on = s.state != ASLEEP
+    let k = s.size * depth(s.y)
+    let dance = beat >= 0.0 && s.state == AWAKE
+    let glad = s.state == AWAKE && (s.t < 2.6 || s.rest > 1.2)
+    // The dance: it goes up and down with the music.
+    let hop = if dance { 14.0 * std.f32.abs(std.f32.sin((beat + s.seed) * 3.1416)) } else if glad { 20.0 * std.f32.abs(std.f32.sin(s.t * 7.0)) * rk.max(0.0, 1.0 - s.t * 0.4) } else { 0.0 }
+    let breath = if on { 0.012 * std.f32.sin(now * 3.0 + s.seed) } else { 0.022 * std.f32.sin(now * 1.5 + s.seed) }
+    let (sx, sy) = (k * (1.0 - s.s * 0.12 - breath), k * (1.0 + s.s * 0.12 + breath))
+    let lean = if dance { 0.08 * std.f32.sin((beat + s.seed) * 3.1416) } else { 0.0 }
+    let tint = if on { b2d.hex(mixed(s.need)) } else { b2d.hex(mixed(s.need)).mix(b2d.hex(0xB8BCD8), 0.42) }
+    let lamp = s.kind < LAMPS
+    let high = if lamp { 0.0 } else { hop }
+    if s.kind != K_BAT { shadow(mut g, s.x, s.y + 2.0, (if s.kind == K_BLOOM || s.kind == K_LANTERN || s.kind == K_SIGNAL { 30.0 } else { 56.0 }) * k, 0.9) }
+    match s.kind {
+        3 => {
+            g.color(b2d.hex(w.place.stem))
+            rk.put_with(mut g, a.p[P_STEM0], s.x, s.y, lean, 1.3 * k, 1.35 * sy)
+            g.color(white())
+            draw(mut g, a.p[P_BLOOM_LEAF], s.x, s.y - 14.0, k)
+            g.color(tint)
+            let (hx, hy) = (s.x + 4.0 + lean * 130.0, s.y - 134.0 * sy)
+            if on { rk.put_with(mut g, a.p[P_BLOOM_A], hx, hy, 0.1 * std.f32.sin(now * 0.8) + lean, sx * 1.12, sy * 1.12); g.color(white()); draw(mut g, a.p[P_BLOOM_EYE], hx, hy, k * 1.1) } else { rk.put_with(mut g, a.asleep[K_BLOOM], hx, hy + 48.0 * k, 0.05 * std.f32.sin(now * 1.2), sx, sy); g.color(white()) }
+        }
+        4 => {
+            g.color(white())
+            draw(mut g, a.p[P_LANTERN_POST], s.x, s.y, k * 1.12)
+            let lean2 = 0.07 * std.f32.sin(now * 1.5 + s.seed) + s.s * 0.1 + lean
+            let (hx, hy) = (s.x + 47.0 * k, s.y - 163.0 * k)
+            g.color(if on { tint } else { tint.mix(b2d.hex(0x8890B8), 0.4) })
+            rk.put_with(mut g, a.p[P_LANTERN_GLASS], hx, hy, lean2, k * 1.12, k * 1.12)
+            g.color(white())
+            rk.put_with(mut g, a.p[P_LANTERN_CAP], hx, hy, lean2, k * 1.12, k * 1.12)
+            // It has a face on its glass.
+            let (hs, hc) = std.f32.sin_cos(lean2)
+            rk.put_with(mut g, a.p[if glad || dance { P_FACE_B } else if on { P_FACE_A } else { P_FACE_S }], hx - hs * 52.0 * k - 4.0 * k, hy + hc * 52.0 * k, lean2, 0.72 * k, 0.72 * k)
+        }
+        6 => {
+            g.color(white())
+            rk.put_with(mut g, a.p[P_SIGNAL_POST], s.x, s.y, 0.0, k * 1.1, k * 1.1)
+            g.color(if on { tint } else { b2d.hex(0x59607C) })
+            draw(mut g, a.p[P_SIGNAL_GLASS], s.x, s.y - 165.0 * k, k * 1.25 * (1.0 + 0.06 * s.s))
+            g.color(white())
+            draw(mut g, a.p[if glad || dance { P_FACE_B } else if on { P_FACE_A } else { P_FACE_S }], s.x - 3.0 * k, s.y - 148.0 * k, 0.56 * k)
+        }
+        5 | 9 => {
+            let float: f32 = if s.kind == K_STARLAMP { 34.0 } else { 0.0 }
+            g.color(white())
+            if s.kind == K_STARLAMP { draw(mut g, a.p[P_CLOUD], s.x, s.y, 0.95 * k) }
+            g.color(tint)
+            let p = if dance || glad { a.dance[s.kind] } else if on { a.awake[s.kind] } else { a.asleep[s.kind] }
+            rk.put_with(mut g, p, s.x, s.y - float * 1.6 * k - (if on { hop * 0.5 } else { 0.0 }), if s.kind == K_STARLAMP { lean * 2.0 } else { 0.0 }, sx, sy)
+            g.color(white())
+        }
+        _ => {
+            g.color(white())
+            let p = if dance && std.f32.fract((beat + s.seed) * 0.5) > 0.5 || glad { a.dance[s.kind] } else if on { a.awake[s.kind] } else { a.asleep[s.kind] }
+            let y = if s.kind == K_BAT { if on { s.y - 150.0 + 12.0 * std.f32.sin(now * 3.0) } else { s.y - 262.0 } } else { s.y }
+            if s.kind == K_BAT && !on { g.color(b2d.hex(0x9C8CD8)); g.line_width(5.0); g.line(s.x, 40.0, s.x, y); g.color(white()) }
+            let turn = if s.state == TRAVELS { 1.0 } else { side_of(w, s) }
+            rk.put_with(mut g, p, s.x, y - high, lean, sx * turn * 1.1, sy * 1.1)
+            if s.kind == K_CLOCK && on {
+                rk.put_with(mut g, a.p[P_CLOCK_HAND], s.x, y - 114.0 * k, now * 1.2, k * 0.9, k * 0.9)
+                rk.put_with(mut g, a.p[P_CLOCK_HAND], s.x, y - 114.0 * k, now * 0.1 + 2.0, k * 0.9, k * 0.62)
+            }
+        }
+    }
+    if s.ice > 0.0 { g.color(white().with_alpha(0.72 * s.ice)); draw(mut g, a.p[P_ICE], s.x, s.y + 6.0, 1.2 * k * (0.6 + 0.4 * s.ice)); g.color(white()) }
+    if s.state == TRAVELS {
+        // Its home: a ring of flowers with a small light.
+        g.color(b2d.hex(mixed(s.need)).with_alpha(0.5 + 0.3 * std.f32.sin(now * 4.0)))
+        g.line_width(5.0)
+        g.ellipse_line(s.push_to, s.y, 70.0, 20.0)
+        g.color(white())
+    }
+}
+/// Everyone looks at the nearest child.
+fn side_of(w: World, s: Sleeper) -> f32 {
+    if s.state == ASLEEP { return 1.0 }
+    let k = if w.people == 2 && std.f32.abs(w.kids[1].x - s.x) < std.f32.abs(w.kids[0].x - s.x) { w.kids[1] } else { w.kids[0] }
+    if k.x < s.x { -1.0 } else { 1.0 }
+}
+
+/// What a sleeper still needs, as a cloud with coloured lights. Nobody has to read.
+fn draw_wish(mut g: b2d.Game, a: Art, w: World, i: u64, top: f32) needs { b2d.Host } {
+    let s = w.sleepers[i]
+    if s.state != ASLEEP { return }
+    let all = s.need[0] + s.need[1] + s.need[2]
+    let near: f32 = 99999.0
+    for q in 0..w.people { near = rk.min(near, std.f32.abs(w.kids[q].x - s.x)) }
+    let turn = w.its_turn(i)
+    let show = rk.clamp((620.0 - near) / 160.0, 0.0, 1.0)
+    if show <= 0.0 || s.glade > w.glade() { return }
+    let (x, y) = (s.x + (if s.kind == K_LANTERN { 47.0 } else { 0.0 }), rk.max(top, wish_y(s)) + 5.0 * std.f32.sin(w.time * 2.0 + s.seed))
+    let k = rk.pop(show) * (if s.giant() { 1.35 } else { 1.0 })
+    let cols = if all > 5 { (all + 1) / 2 } else { all }
+    let rows: u32 = if all > 5 { 2 } else { 1 }
+    let wide = cols.to_f32() * 34.0 + 22.0
+    let tall = rows.to_f32() * 34.0 + 16.0
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    let dim: f32 = if turn { 1.0 } else { 0.45 }
+    g.color(b2d.hex(INKY).with_alpha(0.75 * dim))
+    g.round_rect(-wide * 0.5 - 4.0, -tall * 0.5 - 4.0, wide + 8.0, tall + 8.0, 27.0)
+    g.triangle(-13.0, tall * 0.5, 13.0, tall * 0.5, 0.0, tall * 0.5 + 20.0)
+    g.color(b2d.hex(0xF6F2FF).with_alpha(0.94 * dim))
+    g.round_rect(-wide * 0.5, -tall * 0.5, wide, tall, 23.0)
+    g.triangle(-8.0, tall * 0.5 - 1.0, 8.0, tall * 0.5 - 1.0, 0.0, tall * 0.5 + 12.0)
+    let n: u32 = 0
+    for c in 0..3u64 {
+        for q in 0..s.need[c] {
+            let full = q < s.got[c]
+            let (cx, cy) = (((n % cols).to_f32() - (cols.to_f32() - 1.0) * 0.5) * 34.0, ((n / cols).to_f32() - (rows.to_f32() - 1.0) * 0.5) * 34.0)
+            g.color(b2d.hex(INKY).with_alpha(dim))
+            g.circle(cx, cy, 14.5)
+            g.color(b2d.hex(light_color(c.to_u32())).mix(b2d.hex(0x2A2F58), if full { 0.0 } else { 0.42 }).with_alpha(dim))
+            g.circle(cx, cy, 11.0)
+            if full { g.color(white()); draw(mut g, a.p[P_STAR], cx, cy, 0.3) } else { g.color(b2d.hex(light_color(c.to_u32())).with_alpha(dim)); g.circle(cx, cy, 5.0 + 1.6 * std.f32.sin(w.time * 5.0 + n.to_f32())) }
+            n += 1
+        }
+    }
+    g.color(white())
+    g.pop()
+}
+fn wish_y(s: Sleeper) -> f32 {
+    if s.giant() { return s.y - 420.0 }
+    let high: f32 = match s.kind { 3 => 240.0, 4 | 6 => 246.0, 9 | 10 => 200.0, 28 => 330.0, 0 | 1 | 2 | 5 | 11 => 176.0, _ => 142.0 }
+    s.y - high * s.size * depth(s.y)
+}
+
+// ---------------------------------------------------------------------------------------------- the large ones
+
+fn draw_giant(mut g: b2d.Game, a: Art, w: World, s: Sleeper, beat: f32) needs { b2d.Host } {
+    let now = w.time
+    let on = s.state == AWAKE
+    let dance = beat >= 0.0
+    let (mx, my) = w.giant_moves()
+    let breath = if on { 0.0 } else { 0.012 * std.f32.sin(now * 1.2) }
+    let bob = if dance { 0.03 * std.f32.sin(beat * 6.2832) } else { 0.0 }
+    let (sx, sy) = (1.0 - s.s * 0.04 - breath - bob, 1.0 + s.s * 0.04 + breath + bob)
+    let (x, y) = (s.x + mx, s.y + my)
+    let face = if on { a.p[[P_GIANT0_AWAKE, P_GIANT1_AWAKE, P_GIANT2_AWAKE, P_GIANT3_AWAKE, P_GIANT0_AWAKE, P_GIANT5_AWAKE, P_GIANT6_AWAKE, P_GIANT7_AWAKE, P_GIANT8_AWAKE, P_GIANT9_AWAKE][w.n]] } else { a.p[[P_GIANT0_SLEEP, P_GIANT1_SLEEP, P_GIANT2_SLEEP, P_GIANT3_SLEEP, P_GIANT0_SLEEP, P_GIANT5_SLEEP, P_GIANT6_SLEEP, P_GIANT7_SLEEP, P_GIANT8_SLEEP, P_GIANT9_SLEEP][w.n]] }
+    g.color(white())
+    match w.n {
+        1 => {
+            // The frog sings: its throat grows with the music.
+            shadow(mut g, x, y, 200.0, 1.0)
+            rk.put_with(mut g, a.p[P_GIANT1], x, y, 0.0, sx, sy)
+            if dance { let k = 0.55 + 0.5 * std.f32.abs(std.f32.sin(beat * 3.1416)); rk.put_with(mut g, a.p[P_GIANT1_THROAT], x, y - 118.0 * sy, 0.0, k, k) }
+            rk.put_with(mut g, face, x, y, 0.0, sx, sy)
+        }
+        2 => {
+            shadow(mut g, x, y, 190.0, 1.0)
+            rk.put_with(mut g, a.p[P_GIANT2], x, y, 0.0, sx, sy)
+            if on { for q in 0..3u64 { let (wx, wy, wk) = ([-112.0f32, 118.0, -6.0][q], [-228.0f32, -197.0, -326.0][q], [1.0f32, 0.95, 0.92][q]); rk.put_with(mut g, a.p[P_GIANT2_LIT], x + wx * sx, y + wy * sy, 0.0, wk, wk) } }
+            rk.put_with(mut g, face, x, y, 0.0, sx, sy)
+        }
+        4 => {
+            shadow(mut g, x, y, 190.0, 1.0)
+            let p = if !on { a.p[P_GIANT4_SLEEP] } else if dance && std.f32.fract(beat * 0.5) > 0.5 { a.p[P_GIANT4_B] } else { a.p[P_GIANT4_A] }
+            rk.put_with(mut g, p, x, y - (if dance { 14.0 * std.f32.abs(std.f32.sin(beat * 3.1416)) } else { 0.0 }), 0.0, sx, sy)
+        }
+        5 => {
+            let turn = x * 0.028
+            let jolt = if dance { 2.4 * std.f32.sin(now * 17.0) } else { 0.0 }
+            // Two wagons with room for the children.
+            for q in 0..2u32 {
+                let wx = x - 300.0 - q.to_f32() * 246.0
+                rk.put_with(mut g, a.p[P_WAGON], wx, y + jolt * 0.6, 0.0, 1.0, 1.0)
+                for z in 0..2u32 { rk.put_with(mut g, a.p[P_TRAIN_WHEEL], wx - 66.0 + z.to_f32() * 132.0, y - 20.0, turn, 0.62, 0.62) }
+            }
+            rk.put_with(mut g, a.p[P_GIANT5], x, y - 8.0 + jolt, 0.0, sx, sy)
+            if on { rk.put_with(mut g, a.p[P_GIANT5_LIT], x, y - 8.0 + jolt, 0.0, sx, sy) }
+            for q in 0..3u64 { rk.put_with(mut g, a.p[P_TRAIN_WHEEL], x + [-88.0f32, 18.0, 98.0][q], y - 26.0, turn, [1.15f32, 0.86, 0.86][q], [1.15f32, 0.86, 0.86][q]) }
+            rk.put_with(mut g, face, x, y - 8.0 + jolt, 0.0, sx, sy)
+        }
+        6 => {
+            shadow(mut g, x, y, 120.0, 1.0)
+            rk.put_with(mut g, a.p[P_GIANT6], x, y, 0.0, sx, sy)
+            if on { rk.put_with(mut g, a.p[P_GIANT6_LIT], x, y, 0.0, sx, sy) }
+            rk.put_with(mut g, face, x, y, 0.0, sx, sy)
+        }
+        7 => {
+            // The whale lies on a cloud until it swims in the sky.
+            let wy = y - 130.0 + (if on { 0.0 } else { 6.0 * std.f32.sin(now * 1.1) })
+            if !on || w.show < 3.0 { g.color(white()); for q in 0..5u32 { let z = q.to_f32() - 2.0; draw(mut g, a.p[P_CLOUD], s.x + z * 96.0, s.y - 6.0 - 12.0 * std.f32.cos(z), 1.35) } }
+            rk.put_with(mut g, a.p[P_GIANT7_TAIL], x - 196.0 * sx, wy - 6.0, if on { 0.2 * std.f32.sin(now * 2.4) } else { 0.04 * std.f32.sin(now) }, 1.0, 1.0)
+            rk.put_with(mut g, a.p[P_GIANT7], x, wy, 0.0, sx, sy)
+            rk.put_with(mut g, face, x, wy, 0.0, sx, sy)
+            rk.put_with(mut g, a.p[P_GIANT7_FIN], x + 34.0, wy + 52.0, if on { 0.5 + 0.5 * std.f32.sin(now * 2.4 + 1.0) } else { 0.3 }, 0.95, 0.95)
+        }
+        8 => {
+            shadow(mut g, x, y, 110.0, 1.0)
+            rk.put_with(mut g, a.p[P_GIANT8], x, y, 0.0, sx, sy)
+            rk.put_with(mut g, a.p[P_PENDULUM], x, y - 178.0 * sy, if on { 0.3 * std.f32.sin(w.beat * 3.1416) } else { 0.0 }, 0.85, 0.85)
+            let t = if on { now * 1.6 } else { 0.4 }
+            rk.put_with(mut g, a.p[P_CLOCK_HAND], x, y - 312.0 * sy, t, 0.8, 0.9)
+            rk.put_with(mut g, a.p[P_CLOCK_HAND], x, y - 312.0 * sy, t * 0.1 + 2.2, 0.9, 0.66)
+            rk.put_with(mut g, face, x, y, 0.0, sx, sy)
+        }
+        9 => {
+            let r = if on { 0.08 * std.f32.sin(now * 0.9) } else { -0.14 }
+            if !on { shadow(mut g, x, y + 4.0, 150.0, 1.0) }
+            rk.put_with(mut g, a.p[P_GIANT9], x, y - 138.0, r, sx, sy)
+            rk.put_with(mut g, face, x, y - 138.0, r, sx, sy)
+            if !on { g.color(b2d.hex(w.place.land)); g.ellipse(x, y + 8.0, 176.0, 26.0); g.color(white()) }
+        }
+        _ => {
+            shadow(mut g, x, y, 180.0, 1.0)
+            rk.put_with(mut g, a.p[if w.n == 0 { P_GIANT0 } else { P_GIANT3 }], x, y, 0.0, sx, sy)
+            rk.put_with(mut g, face, x, y, 0.0, sx, sy)
+        }
+    }
+    g.color(white())
+}
+/// Where the light of the large one comes from, and where children sit who ride on it.
+fn giant_heart(n: u64) -> f32 { match n { 6 => 370.0, 8 => 310.0, 9 => 138.0, 7 => 130.0, 4 => 150.0, 5 => 130.0, _ => 210.0 } }
+
+fn draw_owl(mut g: b2d.Game, a: Art, o: Owl, now: f32) needs { b2d.Host } {
+    if o.on <= 0.0 { return }
+    g.push()
+    g.move_by(o.x, o.y)
+    g.scale(o.face * 0.95, 0.95)
+    g.turn(0.06 * std.f32.sin(now * 3.0))
+    let flap = 0.7 * std.f32.sin(now * 11.0)
+    g.color(white())
+    rk.put_with(mut g, a.p[P_OWL_WING], 18.0, -8.0, flap, 1.0, 1.0)
+    rk.put_with(mut g, a.p[P_OWL_WING], -18.0, -8.0, -flap, -1.0, 1.0)
+    draw(mut g, a.p[P_OWL_FEET], 0.0, 24.0, 1.0)
+    draw(mut g, a.p[P_OWL_BODY], 0.0, 0.0, 1.0)
+    draw(mut g, a.p[if std.f32.fract(now * 0.3) > 0.96 { P_OWL_SHUT } else { P_OWL_OPEN }], 0.0, 0.0, 1.0)
+    g.pop()
+}

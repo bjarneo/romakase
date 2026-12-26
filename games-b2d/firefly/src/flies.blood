@@ -1,0 +1,268 @@
+/// The fireflies: how each kind behaves, how it gets into a jar, and how it brings its light to a sleeper.
+namespace game
+
+// The kinds.
+const CALM: u32 = 0
+const SHY: u32 = 1
+const WHIRL: u32 = 2
+const TWIN: u32 = 3
+const DOZER: u32 = 4
+const RAINBOW: u32 = 5
+const DANCER: u32 = 6
+const GIGGLER: u32 = 7
+const COMET: u32 = 8
+const MOONY: u32 = 9
+const FLY_NAMES: [str; 10] = ["Sunny", "Shy", "Whirl", "Twins", "Dozy", "Rainbow", "Dancer", "Giggles", "Starling", "Moony"]
+
+/// The place of a new firefly: not too near, and in the part of the forest that still sleeps.
+fn World.spawn_one(mut w: World, color: u32, first: bool) {
+    let (ys, bs, rs) = flies_of(w.n)
+    let kind = match color { 0 => ys[w.dice.below(4)], 1 => bs[w.dice.below(2)], 2 => rs[w.dice.below(2)], _ => RAINBOW }
+    if first { kind = CALM }
+    let k = w.kids[w.dice.below(w.people)]
+    let lo = match w.glade() { 0 => 120.0, 1 => GATE1 + 120.0, _ => GATE2 + 120.0 }
+    let hi = rk.max(lo + 200.0, rk.min(w.right() - 60.0, match w.glade() { 0 => GATE1 - 160.0, 1 => GATE2 - 160.0, _ => WIDE - 200.0 }))
+    let side: f32 = if w.dice.chance(0.62) { 1.0 } else { -1.0 }
+    let x = k.x + side * w.dice.range(260.0, 760.0)
+    if x < lo { x = rk.min(hi, lo + w.dice.range(0.0, 380.0)) }
+    if x > hi { x = rk.max(lo, hi - w.dice.range(0.0, 420.0)) }
+    let y = w.dice.range(BACK + 20.0, FRONT - 20.0)
+    if kind == GIGGLER {
+        // It starts behind a tree.
+        for t in w.trees { if std.f32.abs(t.x - x) < 130.0 && t.x > lo && t.x < hi { x = t.x } }
+        y = BACK - 8.0
+    }
+    let f = Fly { kind, color, x, y, z: 10.0, hx: x, hy: y, vx: 0.0, vy: 0.0, t: 0.0, seed: w.dice.range(0.0, 6.28), state: F_FREE, who: 0, mate: 0, id: w.next_id, hides: 0, asleep: kind == DOZER, delay: 0.0 }
+    w.next_id += 1
+    if kind == COMET { f.z = 620.0; f.vx = -160.0 }
+    if kind == TWIN {
+        f.mate = w.next_id
+        let g = f
+        g.id = w.next_id
+        g.mate = f.id
+        g.x += 150.0
+        g.hx += 150.0
+        g.seed += 3.14
+        w.next_id += 1
+        w.flies.push(g)
+    }
+    w.flies.push(f)
+}
+
+/// Keep enough lights of each colour that somebody needs in the forest.
+fn World.keep_flies(mut w: World, dt: f32) {
+    w.spawn -= dt
+    w.rare -= dt
+    if w.spawn > 0.0 || w.phase != .Play { return }
+    w.spawn = 0.8
+    let k = w.kids[0]
+    let full = w.flies.len() > 13
+    if w.rare <= 0.0 && !full { w.rare = w.dice.range(55.0, 90.0); w.spawn_one(ANY, false); return }
+    for c in 0..3u32 {
+        let want = w.missing(c.to_u64())
+        if want == 0 { if c == YELLOW { want = 2 } else { continue } } else { want = std.num.min(3, want + 1) }
+        let have: u32 = 0
+        for f in w.flies { if f.state == F_FREE && f.color == c && std.f32.abs(f.x - k.x) < 1300.0 && f.x > (match w.glade() { 0 => 0.0, 1 => GATE1, _ => GATE2 }) { have += 1 } }
+        if have >= want || full && have > 0 { continue }
+        // A colour that somebody needs always finds a place, or the forest could stay dark for ever.
+        if full { w.let_go() }
+        w.spawn_one(c, false)
+        return
+    }
+}
+
+/// One firefly of the colour that nobody needs, or that is there most often, flies away.
+fn World.let_go(mut w: World) {
+    let n = [0u32, 0, 0]
+    for f in w.flies { if f.state == F_FREE && f.color != ANY { n[f.color.to_u64()] += 1 } }
+    for c in 0..3u32 { if n[c.to_u64()] > 0 && !w.wanted(c) { n[c.to_u64()] += 20 } }
+    let c: u32 = if n[0] >= n[1] && n[0] >= n[2] { 0 } else if n[1] >= n[2] { 1 } else { 2 }
+    let (far, at) = (-1.0f32, 9999u64)
+    for i in 0..w.flies.len() { let f = w.flies[i]; let d = std.f32.abs(f.x - w.kids[0].x); if f.state == F_FREE && f.color == c && d > far { far = d; at = i } }
+    if at == 9999 { return }
+    let f = w.flies[at]
+    f.state = F_AWAY
+    f.t = 0.0
+    w.flies[at] = f
+}
+
+fn World.step_flies(mut w: World, dt: f32) {
+    let i: u64 = 0
+    while i < w.flies.len() {
+        let f = w.flies[i]
+        f.t += dt
+        let gone = false
+        match f.state {
+            0 => { w.fly_free(mut f, dt); if f.t > 45.0 && w.far_away(f) { f.state = F_AWAY; f.t = 0.0 } }
+            1 => {
+                // It goes to the jar in a bow, and rings.
+                let k = w.kids[f.who]
+                let q = rk.min(1.0, f.t / 0.45)
+                let (jx, jy) = (k.x + k.face * 26.0, k.y)
+                f.x += (jx - f.x) * rk.ease(4.0 + 20.0 * q, dt)
+                f.y += (jy - f.y) * rk.ease(4.0 + 20.0 * q, dt)
+                f.z += (44.0 + k.z + 60.0 * std.f32.sin(q * 3.1416) - f.z) * rk.ease(14.0, dt)
+                if q >= 1.0 { gone = true; w.arrive(f) }
+            }
+            2 => {
+                f.delay -= dt
+                let s = w.sleepers[f.who]
+                if f.delay <= 0.0 {
+                    f.vx = rk.min(1.0, f.vx + dt / 0.62)
+                    let q = rk.smooth(f.vx)
+                    let high = if s.giant() { 190.0 } else { 70.0 * s.size }
+                    f.x = rk.mix(f.hx, s.x, q)
+                    f.y = rk.mix(f.hy, s.y, q)
+                    f.z = rk.mix(50.0, high, q) + 90.0 * std.f32.sin(q * 3.1416)
+                    if f.vx >= 1.0 { gone = true; w.light_in(f.who, f.color.to_u64(), f.x, f.y - f.z) }
+                }
+            }
+            _ => { f.z += 160.0 * dt; f.x += 40.0 * std.f32.sin(f.t * 5.0) * dt; if f.t > 2.0 { gone = true } }
+        }
+        if gone {
+            let last = w.flies.len() - 1
+            w.flies[i] = w.flies[last]
+            w.flies.truncate(last)
+        } else { w.flies[i] = f; i += 1 }
+    }
+}
+fn World.far_away(w: World, f: Fly) -> bool {
+    for i in 0..w.people { if std.f32.abs(w.kids[i].x - f.x) < 900.0 { return false } }
+    true
+}
+
+fn World.fly_free(mut w: World, mut f: Fly, dt: f32) {
+    // The nearest child.
+    let who: u64 = if w.people == 2 && std.f32.hypot(w.kids[1].x - f.x, w.kids[1].y - f.y) < std.f32.hypot(w.kids[0].x - f.x, w.kids[0].y - f.y) { 1 } else { 0 }
+    let k = w.kids[who]
+    let (dx, dy) = (k.x - f.x, k.y - f.y)
+    let d = std.f32.hypot(dx, dy) + 1.0
+    let t = w.time + f.seed * 4.0
+    // Where it wants to be, and how high.
+    let (tx, ty, high, quick) = (f.hx + 46.0 * std.f32.sin(t * 0.7), f.hy + 26.0 * std.f32.sin(t * 0.93 + f.seed), 62.0 + 16.0 * std.f32.sin(t * 1.7), 2.4f32)
+    match f.kind {
+        1 => {
+            // Shy: it goes away from steps, and comes when the child stands still. After some time it gets brave.
+            if k.still > 0.5 && d < 430.0 || f.hides > 0 { tx = k.x + k.face * 20.0; ty = k.y; high = 52.0; quick = 1.5; f.hx = f.x; f.hy = f.y; if f.hides == 0 && w.dice.chance(dt * 0.6) { w.float_up(P_HEART, f.x, f.y - f.z - 20.0, 0.4, 1.2, 0xFFFFFF) } } else if d < 230.0 && k.still < 0.3 {
+                f.hx = rk.clamp(f.hx - dx / d * 170.0 * dt, w.left() + 60.0, w.right() - 10.0)
+                f.hy = rk.clamp(f.hy - dy / d * 90.0 * dt, BACK + 6.0, FRONT - 6.0)
+                f.vy += dt
+                if f.vy > 3.2 { f.hides = 1 }
+            }
+        }
+        2 => { let a = t * 2.7; tx = f.hx + 84.0 * std.f32.cos(a); ty = f.hy + 30.0 * std.f32.sin(a); high = 66.0; quick = 9.0 }
+        3 => {
+            // The twins want to be together, so they stay near each other.
+            let mid = f.hx
+            for g in w.flies { if g.id == f.mate { mid = (f.hx + g.hx) * 0.5 } }
+            f.hx += (mid - f.hx) * dt * 0.12
+            high = 70.0 + 20.0 * std.f32.sin(t * 2.4)
+        }
+        4 => { if f.asleep { tx = f.hx; ty = f.hy; high = 74.0; quick = 9.0 } else { high = 90.0 + 10.0 * std.f32.sin(t * 2.0); quick = 1.6 } }
+        5 => {
+            // The rainbow: it crosses the picture, and is slower near a child.
+            f.hx += (if d < 260.0 { 30.0 } else { 150.0 }) * (if f.seed > 3.14 { 1.0 } else { -1.0 }) * dt
+            if f.hx > w.right() - 20.0 || f.hx < 80.0 { f.seed = if f.hx < 90.0 { 5.0 } else { 1.0 }; f.hx = rk.clamp(f.hx, 90.0, w.right() - 30.0) }
+            ty = f.hy + 60.0 * std.f32.sin(t * 1.4)
+            high = 90.0 + 34.0 * std.f32.sin(t * 2.2)
+            if w.dice.chance(dt * 16.0) { let c = pack(rainbow(w.time * 0.7)); w.bit(Bit { part: P_SPARK, x: f.x, y: f.y - f.z, vx: 0.0, vy: 14.0, pull: 0.0, drag: 0.0, age: 0.0, life: 0.9, size: 0.6, grow: 0.0, angle: 0.0, spin: 2.0, color: c, glows: true }) }
+        }
+        6 => {
+            // It goes where music is.
+            if w.song_age < 3.5 && std.f32.abs(w.song_x - f.x) < 760.0 { f.hx = w.song_x; f.hy = rk.clamp(w.song_y, BACK, FRONT); quick = 1.9 }
+            high = 74.0 + 24.0 * std.f32.abs(std.f32.sin(w.beat * 3.1416 * 0.5))
+        }
+        7 => {
+            // It hides behind a tree and laughs. After two times it is tired from the laughs.
+            if d < 165.0 && f.hides < 2 && f.t > 1.0 {
+                f.hides += 1
+                f.t = 0.0
+                let (best, far) = (f.x, 99999.0f32)
+                for q in w.trees { let away = std.f32.abs(q.x - f.x); if away > 130.0 && away < far && q.x > w.left() + 60.0 && q.x < w.right() - 30.0 && std.f32.abs(q.x - k.x) > 150.0 { far = away; best = q.x } }
+                f.hx = best
+                w.noise(N_GIGGLE, f.x, 0.7, w.dice.range(0.95, 1.15))
+                for _ in 0..3u32 { w.float_up(P_NOTE, f.x, f.y - f.z, 0.35, 0.9, 0xFFFFFF) }
+                w.news(false)
+            }
+            if f.hides < 2 { tx = f.hx + (if f.t > 1.2 { 30.0 * std.f32.max(0.0, std.f32.sin(t * 1.3)) } else { 0.0 }); ty = BACK - 8.0; high = 58.0; quick = 3.4 } else { ty = rk.max(f.hy, BACK + 40.0); f.hy = ty; high = 50.0 + 26.0 * std.f32.abs(std.f32.sin(t * 6.0)) }
+        }
+        8 => { if f.z > 90.0 && f.t < 3.0 { f.z -= 430.0 * dt; f.x += f.vx * dt; f.hx = f.x; if w.dice.chance(dt * 40.0) { w.bit(Bit { part: P_SPARK, x: f.x, y: f.y - f.z, vx: 40.0, vy: -60.0, pull: 0.0, drag: 1.0, age: 0.0, life: 0.8, size: 0.7, grow: 0.0, angle: 0.0, spin: 3.0, color: 0xFFE9A0, glows: true }) }; return }; high = 56.0 + 8.0 * std.f32.sin(t * 5.0) }
+        9 => { high = 100.0 + 24.0 * std.f32.sin(t * 0.8); if d < 420.0 { f.hx += dx / d * 26.0 * dt; f.hy += dy / d * 14.0 * dt } }
+        _ => {}
+    }
+    // When nothing happens for a long time, the owl brings them.
+    if w.owl.level >= 2 && !f.asleep && d < 1100.0 && w.goal_color(who, f.color) { f.hx = k.x; f.hy = k.y; tx = k.x; ty = k.y; high = 50.0; quick = 1.3; f.hides = 3 }
+    f.x += (tx - f.x) * rk.ease(quick, dt)
+    f.y += (ty - f.y) * rk.ease(quick, dt)
+    f.z += (high - f.z) * rk.ease(3.0, dt)
+    // Who comes this near is in the jar without the net.
+    if !f.asleep && d < 40.0 && f.t > 0.7 && k.bubble < 0.0 { w.take(mut f, who) }
+}
+/// Whether a light of this colour is what the child looks for.
+fn World.goal_color(w: World, who: u64, color: u32) -> bool {
+    let g = w.goal(who)
+    g.what == 0 && (w.flies[g.at].color == color || color == ANY)
+}
+fn pack(c: b2d.Color) -> u32 { (rk.clamp(c.r, 0.0, 1.0) * 255.0).to_u32() * 65536 + (rk.clamp(c.g, 0.0, 1.0) * 255.0).to_u32() * 256 + (rk.clamp(c.b, 0.0, 1.0) * 255.0).to_u32() }
+
+/// The firefly is on its way to the jar of a child.
+fn World.take(mut w: World, mut f: Fly, who: u64) {
+    let k = w.kids[who]
+    if k.n + k.coming >= JAR {
+        // The jar is full: let one go that nobody needs. If each one has a use now, the new one stays free.
+        if k.n < JAR || (f.color != ANY && !w.wanted(f.color)) { return }
+        let out: u64 = 99
+        for j in 0..k.n { let c = k.jar[j] % 4; if c != ANY && w.spare(who, c) { out = j; break } }
+        if out == 99 { for j in 0..k.n { let c = k.jar[j] % 4; if c != ANY && !w.wanted(c) { out = j; break } } }
+        if out == 99 { return }
+        let q = k.jar[out]
+        for j in out..k.n - 1 { k.jar[j] = k.jar[j + 1] }
+        k.n -= 1
+        w.flies.push(Fly { kind: q / 4, color: q % 4, x: k.x, y: k.y, z: 60.0, hx: k.x, hy: k.y, vx: 0.0, vy: 0.0, t: 0.0, seed: 0.0, state: F_AWAY, who: 0, mate: 0, id: 0, hides: 0, asleep: false, delay: 0.0 })
+    }
+    k.coming += 1
+    k.glad = 1.0
+    w.kids[who] = k
+    f.state = F_JAR
+    f.t = 0.0
+    f.who = who
+}
+/// Whether a sleeper needs this colour now, and not only later.
+fn World.wanted(w: World, c: u32) -> bool {
+    for i in 0..w.sleepers.len() { let s = w.sleepers[i]; if s.state == ASLEEP && s.glade <= w.glade() && s.lacks(c.to_u64()) > 0 && w.its_turn(i) { return true } }
+    false
+}
+/// Whether the open forest needs less light of this colour than this child carries.
+fn World.spare(w: World, who: u64, c: u32) -> bool {
+    let (need, have) = (0u32, 0u32)
+    for i in 0..w.sleepers.len() { let s = w.sleepers[i]; if s.state == ASLEEP && s.glade <= w.glade() && (!s.giant() || w.its_turn(i)) { need += s.lacks(c.to_u64()) } }
+    let k = w.kids[who]
+    for j in 0..k.n { if k.jar[j] % 4 == c { have += 1 } }
+    have > need
+}
+
+/// It is in the jar now: the next note of the melody.
+fn World.arrive(mut w: World, f: Fly) {
+    let k = w.kids[f.who]
+    if k.coming > 0 { k.coming -= 1 }
+    let useful = f.color == ANY || w.missing(f.color.to_u64()) + 1 > 0 && !w.spare(f.who, f.color)
+    if k.n < JAR { k.jar[k.n] = f.kind * 4 + f.color; k.n += 1 }
+    w.kids[f.who] = k
+    w.caught += 1
+    w.met[f.kind.to_u64()] = true
+    w.note(V_BOX, melody_step(w.n, w.tune), k.x, k.y, 0.9)
+    if f.color == ANY { for q in 1..4i32 { w.note(V_GLASS, melody_step(w.n, w.tune) + q * 2, k.x, k.y, 0.5) } }
+    w.tune += 1
+    let color = if f.color == ANY { 0xFFFFFF } else { light_color(f.color) }
+    w.burst(P_SPARK, 7, k.x + k.face * 26.0, k.y - 48.0 - k.z, 130.0, 20.0, 0.62, 0.7, color, true)
+    w.ring(k.x + k.face * 26.0, k.y - 46.0 - k.z, 1.6, 0.45, color)
+    w.flash(k.x + k.face * 26.0, k.y - 46.0, 170.0, 0.5, color)
+    w.news(useful)
+    // The twin comes as well.
+    if f.mate > 0 {
+        for i in 0..w.flies.len() {
+            let g = w.flies[i]
+            if g.id == f.mate && g.state == F_FREE { w.take(mut g, f.who); g.t = -0.5; w.flies[i] = g; w.float_up(P_HEART, g.x, g.y - g.z, 0.5, 1.2, 0xFFFFFF) }
+        }
+    }
+}

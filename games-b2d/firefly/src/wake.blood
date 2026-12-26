@@ -1,0 +1,336 @@
+/// How the forest wakes: the sleepers, the two gates, the owl that helps, and the feast at the end.
+namespace game
+
+/// One light has come to a sleeper.
+fn World.light_in(mut w: World, i: u64, c: u64, x: f32, y: f32) {
+    let s = w.sleepers[i]
+    if s.coming[c] > 0 { s.coming[c] -= 1 }
+    s.got[c] += 1
+    s.v += 5.0
+    let have = s.got[0] + s.got[1] + s.got[2]
+    let all = s.need[0] + s.need[1] + s.need[2]
+    let color = light_color(c.to_u32())
+    w.burst(P_SPARK, 9, x, y, 170.0, 30.0, 0.8, 0.8, color, true)
+    w.ring(x, y, 2.4, 0.5, color)
+    w.flash(s.x, s.y - 50.0, 260.0, 0.7, color)
+    w.note(if s.giant() { V_BELL } else { V_BOX }, have.to_i32() * 2 - 2, s.x, s.y, 0.8)
+    if s.ice > 0.0 && c == RED.to_u64() {
+        // Warm light melts the ice.
+        s.ice = 0.99
+        w.noise(N_ICE, s.x, 0.8, 1.0)
+        w.burst(P_FLAKE, 12, s.x, s.y - 60.0, 190.0, 80.0, 0.7, 1.1, 0xDDF2FF, true)
+    }
+    w.sleepers[i] = s
+    if have >= all { if s.push_to > 0.0 { w.set_out(i) } else { w.wake(i) } } else { w.news(true) }
+}
+
+/// The snail opens its eyes, but it is not at home yet.
+fn World.set_out(mut w: World, i: u64) {
+    let s = w.sleepers[i]
+    s.state = TRAVELS
+    s.t = 0.0
+    s.v += 6.0
+    w.sleepers[i] = s
+    w.noise(N_POP, s.x, 0.8, 0.9)
+    w.news(true)
+}
+
+/// It wakes: its light grows, the flowers open, and the music gets one more voice.
+fn World.wake(mut w: World, i: u64) {
+    let s = w.sleepers[i]
+    s.state = AWAKE
+    s.t = 0.0
+    s.v += 9.0
+    w.sleepers[i] = s
+    let color = mixed(s.need)
+    let high = if s.giant() { 200.0 } else { 60.0 * s.size }
+    w.flash(s.x, s.y - high, if s.giant() { 900.0 } else { 520.0 }, 1.4, color)
+    w.ring(s.x, s.y - high, 7.0, 0.9, color)
+    w.ring(s.x, s.y - high, 4.0, 0.7, 0xFFFFFF)
+    w.burst(P_PETAL, 16, s.x, s.y - high, 300.0, 140.0, 1.1, 1.9, color, false)
+    w.burst(P_SPARK, 18, s.x, s.y - high, 330.0, 60.0, 1.0, 1.3, 0xFFF3C0, true)
+    if s.order == 0 { for q in 0..4i32 { w.note(V_GLASS, q * 2, s.x, s.y, 0.6 - 0.08 * q.to_f32()) } } else { w.note(voice_of(s.kind), s.order.to_i32() * 2 - 2, s.x, s.y, 1.0) }
+    w.noise(N_WAKE, s.x, 0.7, 1.0)
+    if s.kind < K_GIANT { w.noise(N_ANIMAL + s.kind.to_u32(), s.x, 0.8, 1.0) }
+    for q in 0..w.people { w.kids[q].glad = 1.6; w.kids[q].wow = 1.0 }
+    w.news(true)
+    if s.giant() {
+        w.phase = .Finale
+        w.show = 0.0
+        w.noise(N_FEAST, s.x, 0.9, 1.0)
+        return
+    }
+    // The last one of a part opens its gate.
+    let g = s.glade.to_u64()
+    if g < 2 && !w.opened[g] {
+        for q in w.sleepers { if q.glade == s.glade && q.state != AWAKE { return } }
+        w.opened[g] = true
+        w.look_x = if g == 0 { GATE1 } else { GATE2 }
+        w.look_t = 2.9
+        w.noise(N_GATE, w.look_x, 0.9, 1.0)
+    }
+}
+
+fn World.step_sleepers(mut w: World, dt: f32) {
+    for i in 0..w.sleepers.len() {
+        let s = w.sleepers[i]
+        s.t += dt
+        s.rest = rk.max(0.0, s.rest - dt)
+        s.v += (-s.s * 190.0 - s.v * 7.0) * dt
+        s.s += s.v * dt
+        if s.state == AWAKE { s.r += (s.far() - s.r) * rk.ease(1.9, dt) } else {
+            let have = s.got[0] + s.got[1] + s.got[2]
+            let want = have.to_f32() * (if s.giant() { 60.0 } else { 58.0 })
+            s.r += (want - s.r) * rk.ease(3.0, dt)
+        }
+        if s.ice > 0.0 && s.ice < 1.0 { s.ice = rk.max(0.0, s.ice - dt * 0.8) }
+        if s.state == TRAVELS {
+            // It goes away from the light, and that is the way home.
+            let pushed = false
+            for q in 0..w.people { let k = w.kids[q]; if std.f32.hypot(k.x - s.x, k.y - s.y) < 200.0 { pushed = true } }
+            if w.owl.level >= 2 { pushed = true }
+            if pushed {
+                let slow = 0.5 + 0.5 * std.f32.sin(s.t * 5.0)
+                s.x += 104.0 * (0.35 + slow) * dt
+                if w.dice.chance(dt * 1.8) { w.note(V_WOOD, w.dice.below(5).to_i32(), s.x, s.y, 0.35); w.news(true) }
+                w.idle = rk.min(w.idle, 20.0)
+            }
+            if s.x >= s.push_to { s.x = s.push_to; w.sleepers[i] = s; w.wake(i); continue }
+        }
+        // Who is awake likes to be touched.
+        if s.state == AWAKE && s.t > 1.5 && s.rest <= 0.0 && w.phase == .Play {
+            for q in 0..w.people {
+                let k = w.kids[q]
+                if std.f32.hypot(k.x - s.x, (k.y - s.y) * 1.4) < 72.0 && k.still < 0.4 {
+                    s.rest = 2.4
+                    s.v += 6.0
+                    w.note(voice_of(s.kind), (s.seed * 1.4).to_i32(), s.x, s.y, 0.6)
+                    if s.kind >= LAMPS && s.kind < K_GIANT { w.noise(N_ANIMAL + s.kind.to_u32(), s.x, 0.5, w.dice.range(1.0, 1.2)); w.float_up(P_HEART, s.x, s.y - 100.0 * s.size, 0.5, 1.3, 0xFFFFFF) } else { w.burst(P_SPARK, 6, s.x, s.y - 90.0, 120.0, 30.0, 0.6, 0.8, mixed(s.need), true) }
+                }
+            }
+        }
+        if s.state == ASLEEP && w.dice.chance(dt * 0.5) && s.ice < 1.0 && w.phase == .Play { w.float_up(P_ZED, s.x + 26.0, s.y - (if s.giant() { 230.0 } else { 74.0 * s.size }), if s.giant() { 1.0 } else { 0.55 }, 2.0, 0xBFD0FF) }
+        w.sleepers[i] = s
+    }
+    for g in 0..2u64 {
+        if w.opened[g] && w.gates[g] < 1.0 {
+            w.gates[g] = rk.min(1.0, w.gates[g] + dt / 2.6)
+            if w.dice.chance(dt * 24.0) { let x = (if g == 0 { GATE1 } else { GATE2 }) + w.dice.range(-90.0, 90.0); w.bit(Bit { part: P_SPARK, x, y: w.dice.range(430.0, 660.0), vx: 0.0, vy: -70.0, pull: 0.0, drag: 0.5, age: 0.0, life: 1.0, size: 0.7, grow: 0.0, angle: 0.0, spin: 2.0, color: 0xFFF0B0, glows: true }) }
+        }
+    }
+}
+/// The voice of a sleeper.
+fn voice_of(kind: u64) -> u32 {
+    if kind >= K_FROG && kind < K_FROG + 3 { V_FROG } else if kind == K_CRYSTAL || kind == K_STARLAMP { V_GLASS } else if kind >= LAMPS && kind < K_GIANT { V_WOOD } else { V_BELL }
+}
+
+/// The small owl: it comes when nothing goes ahead, shows the way, and then does the next step itself.
+fn World.step_owl(mut w: World, dt: f32) {
+    if w.phase != .Play { w.owl.on = rk.max(0.0, w.owl.on - dt); w.owl.level = 0; return }
+    w.idle += dt
+    // Who takes a long time gets help earlier.
+    let late = rk.clamp((w.time - 30.0 - 13.0 * w.woken().to_f32()) / 40.0, 0.0, 1.0)
+    let wait = 1.0 - 0.6 * late
+    let level: u32 = if w.idle > 32.0 * wait { 3 } else if w.idle > 21.0 * wait { 2 } else if w.idle > 11.0 * wait { 1 } else { 0 }
+    if level > w.owl.level && w.owl.level == 0 {
+        w.owl_came += 1
+        let k = w.kids[0]
+        if w.owl.on <= 0.0 { w.owl.x = k.x - 700.0; w.owl.y = 120.0 }
+        w.noise(N_OWL, k.x, 0.8, 1.0)
+    }
+    w.owl.level = level
+    w.owl.on = rk.clamp(w.owl.on + (if level > 0 { dt * 2.0 } else { -dt * 0.7 }), 0.0, 1.0)
+    if w.owl.on <= 0.0 { return }
+    // Help the child who is nearer to the next step.
+    let who: u64 = 0
+    let goal = w.goal(0)
+    if w.people == 2 {
+        let other = w.goal(1)
+        if std.f32.abs(other.x - w.kids[1].x) < std.f32.abs(goal.x - w.kids[0].x) { who = 1; goal = other }
+    }
+    let k = w.kids[who]
+    let (dx, dy) = (goal.x - k.x, goal.y - k.y)
+    let d = std.f32.hypot(dx, dy) + 1.0
+    let lead = rk.min(d, 175.0)
+    let (tx, ty): (f32, f32) = if level > 0 { (k.x + dx / d * lead, k.y + dy / d * lead - 128.0 + 12.0 * std.f32.sin(w.time * 3.0)) } else { (k.x + 500.0, -120.0) }
+    w.owl.x += (tx - w.owl.x) * rk.ease(2.6, dt)
+    w.owl.y += (ty - w.owl.y) * rk.ease(2.6, dt)
+    w.owl.tx = goal.x
+    w.owl.ty = goal.y
+    w.owl.face = if dx >= 0.0 { 1.0 } else { -1.0 }
+    w.owl.hoot -= dt
+    if w.owl.hoot <= 0.0 && level > 0 { w.owl.hoot = 5.0; w.noise(N_OWL, w.owl.x, 0.6, w.dice.range(0.95, 1.1)); w.float_up(P_NOTE, w.owl.x, w.owl.y - 40.0, 0.4, 1.2, 0xFFF0B0) }
+    if level == 3 {
+        // The owl takes the lights and brings them to the sleeper.
+        if goal.what == 1 && w.fits(who, goal.at) > 0 && k.bubble < 0.0 {
+            w.give(who, goal.at)
+            w.owl_gave += 1
+            w.burst(P_SPARK, 10, w.owl.x, w.owl.y, 160.0, 0.0, 0.7, 0.8, 0xFFF0B0, true)
+        } else if goal.what == 0 {
+            // It wakes who still sleeps in a flower.
+            let f = w.flies[goal.at]
+            if f.asleep { f.asleep = false; f.t = 0.0; w.flies[goal.at] = f }
+        }
+    }
+}
+
+/// How long the feast is.
+const FEAST: f32 = 28.0
+
+/// The large one is awake: all is bright, the picture flies over the forest, and everyone dances.
+fn World.step_feast(mut w: World, dt: f32) {
+    w.show += dt
+    w.bright = rk.min(1.0, w.bright + dt / 5.0)
+    let (cx, _) = w.feast_eye()
+    if w.show > 1.0 && w.dice.chance(dt * 5.0) {
+        // Fireflies like a firework.
+        let (x, y) = (cx + w.dice.range(-560.0, 560.0), w.dice.range(60.0, 330.0))
+        let color = [0xFFDC55u32, 0x58B8FF, 0xFF6A62, 0x7CE88A, 0xC890FF, 0xFFA850][w.dice.below(6)]
+        w.burst(P_SPARK, 14, x, y, 230.0, 10.0, 0.9, 1.5, color, true)
+        if w.dice.chance(0.3) { w.ring(x, y, 1.7, 0.6, color) }
+        w.flash(x, y, 260.0, 0.9, color)
+        w.noise(N_SPARK, x, 0.25, w.dice.range(0.9, 1.4))
+    }
+    if w.dice.chance(dt * 12.0) { let p = w.place.flowers[w.dice.below(5)]; w.bit(Bit { part: P_PETAL, x: cx + w.dice.range(-800.0, 800.0), y: -60.0, vx: w.dice.range(-40.0, 20.0), vy: w.dice.range(60.0, 110.0), pull: 0.0, drag: 0.0, age: 0.0, life: 7.0, size: 1.1, grow: 0.0, angle: 0.0, spin: w.dice.range(-3.0, 3.0), color: p, glows: false }) }
+}
+/// Where the picture looks in the feast, and how large it is.
+fn World.feast_eye(w: World) -> (f32, f32) {
+    let t = w.show
+    let home = w.sleepers[LAST].x
+    if t < 3.4 { return (home, rk.mix(1.06, 0.98, rk.smooth(t / 3.4))) }
+    // To the start of the forest, and back.
+    let way = if t < 14.0 { rk.smooth((t - 3.4) / 10.6) } else { 1.0 - rk.smooth((t - 14.0) / 9.0) }
+    (rk.mix(home, 620.0, way), 0.98 - 0.13 * rk.smooth(rk.min(1.0, (t - 3.4) / 2.0)) + 0.1 * rk.smooth((t - 20.0) / 3.0))
+}
+/// How far the large one has moved in the feast: the train drives, the whale swims, and the moon goes up.
+fn World.giant_moves(w: World) -> (f32, f32) {
+    if w.phase != .Finale { return (0.0, 0.0) }
+    let t = w.show
+    match w.n {
+        5 => { let (x, _) = w.feast_eye(); if t < 3.4 { (0.0, 0.0) } else { (x - w.sleepers[LAST].x, 0.0) } }
+        7 => { let (x, _) = w.feast_eye(); (if t < 3.4 { 0.0 } else { x - w.sleepers[LAST].x }, -190.0 * rk.smooth(t / 4.5) + 16.0 * std.f32.sin(t * 1.3)) }
+        9 => { let (x, _) = w.feast_eye(); (if t < 3.4 { 0.0 } else { (x - w.sleepers[LAST].x) * 0.92 }, -330.0 * rk.smooth((t - 1.0) / 6.0)) }
+        _ => (0.0, 0.0)
+    }
+}
+/// Whether the children ride on the large one.
+fn World.rides(w: World) -> bool { w.phase == .Finale && (w.n == 5 || w.n == 7) && w.show > 2.2 && w.show < FEAST - 0.5 }
+
+// ---------------------------------------------------------------------------------------------- one step of all
+
+fn World.step(mut w: World, dt: f32, hands: [rk.Hand; 2], widest: f32) {
+    w.time += dt
+    w.beat += dt * song_of(w.n).bpm / 60.0
+    w.song_age += dt
+    w.quiet += dt
+    if w.quiet > w.longest { w.longest = w.quiet }
+    w.look_t = rk.max(0.0, w.look_t - dt)
+    let part = w.woken().to_f32() / ALL.to_f32()
+    if w.phase == .Play { w.bright += (part * 0.24 - w.bright) * rk.ease(0.7, dt) }
+    for i in 0..w.people {
+        w.step_kid(i, if w.phase == .Finale { rk.Hand { a_hit: hands[i].a_hit } } else { hands[i] }, dt)
+        w.step_pet(i, dt)
+    }
+    if w.people == 2 && w.phase == .Play { w.step_two(dt, widest) }
+    w.step_flies(dt)
+    w.keep_flies(dt)
+    w.step_sleepers(dt)
+    w.step_toys(dt)
+    w.step_plants(dt)
+    w.step_owl(dt)
+    if w.phase == .Finale { w.step_feast(dt) }
+    w.step_star(dt)
+    // Small things and lights that go.
+    let i: u64 = 0
+    while i < w.bits.len() {
+        let b = w.bits[i]
+        b.age += dt
+        if b.age >= b.life { let last = w.bits.len() - 1; w.bits[i] = w.bits[last]; w.bits.truncate(last); continue }
+        b.vy += b.pull * dt
+        let slow = 1.0 - rk.min(1.0, b.drag * dt)
+        b.vx *= slow
+        b.vy *= slow
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        b.angle += b.spin * dt
+        w.bits[i] = b
+        i += 1
+    }
+    i = 0
+    while i < w.flashes.len() {
+        let f = w.flashes[i]
+        f.age += dt
+        if f.age >= f.life { let last = w.flashes.len() - 1; w.flashes[i] = w.flashes[last]; w.flashes.truncate(last); continue }
+        w.flashes[i] = f
+        i += 1
+    }
+}
+
+/// How bright the light of the sleepers is on the ground, from 0 to 1.
+fn World.lit(w: World, x: f32, y: f32) -> f32 {
+    let most: f32 = 0.0
+    if w.phase == .Finale { most = rk.clamp((w.show * 900.0 - std.f32.abs(x - w.sleepers[LAST].x)) / 500.0, 0.0, 1.0) }
+    for s in w.sleepers {
+        if s.r < 90.0 || std.f32.abs(s.x - x) > s.r { continue }
+        let d = std.f32.hypot(s.x - x, (s.y - y) * 0.9) / s.r
+        if d < 1.0 { most = rk.max(most, rk.min(1.0, (1.0 - d) * 2.2)) }
+    }
+    most
+}
+
+fn World.step_plants(mut w: World, dt: f32) {
+    for i in 0..w.plants.len() {
+        let p = w.plants[i]
+        // Only near a child or in the feast: the others wait.
+        let near = w.phase == .Finale || std.f32.abs(p.x - w.kids[0].x) < 1250.0 || w.people == 2 && std.f32.abs(p.x - w.kids[1].x) < 1250.0
+        if !near { continue }
+        let want = w.lit(p.x, p.y)
+        if want > p.grow || p.v != 0.0 { p.v += ((want - p.grow) * 46.0 - p.v * 8.0) * dt; p.grow += p.v * dt }
+        for q in 0..w.people {
+            let k = w.kids[q]
+            if std.f32.abs(k.x - p.x) < 34.0 && std.f32.abs(k.y - p.y) < 22.0 && std.f32.abs(k.vx) + std.f32.abs(k.vy) > 40.0 { p.bv += (if k.vx > 0.0 { 1.0 } else { -1.0 }) * 7.0 * dt }
+        }
+        p.bv += (-p.bend * 60.0 - p.bv * 4.0) * dt
+        p.bend = rk.clamp(p.bend + p.bv * dt * 6.0, -0.8, 0.8)
+        w.plants[i] = p
+    }
+    for i in 0..w.trees.len() { let t = w.trees[i]; t.shake = rk.max(0.0, t.shake - dt); w.trees[i] = t }
+}
+
+/// Now and then a star falls. It lies in the grass for some time.
+fn World.step_star(mut w: World, dt: f32) {
+    if w.place.cave { return }
+    let s = w.star
+    if !s.on {
+        s.wait -= dt
+        if s.wait <= 0.0 {
+            s.on = true
+            s.t = 0.0
+            s.wait = w.dice.range(12.0, 22.0)
+            let k = w.kids[0]
+            s.x = rk.clamp(k.x + w.dice.range(-380.0, 380.0), w.left() + 40.0, w.right() - 20.0)
+            s.y = w.dice.range(BACK + 20.0, FRONT - 10.0)
+            w.noise(N_FALL, s.x, 0.4, 1.0)
+        }
+        w.star = s
+        return
+    }
+    s.t += dt
+    if s.t < 1.1 { if w.dice.chance(dt * 50.0) { let q = 1.0 - s.t / 1.1; w.bit(Bit { part: P_SPARK, x: s.x + 420.0 * q, y: s.y - 640.0 * q, vx: 30.0, vy: -30.0, pull: 0.0, drag: 1.0, age: 0.0, life: 0.8, size: 0.6, grow: 0.0, angle: 0.0, spin: 3.0, color: 0xFFF0B0, glows: true }) } } else if s.t - dt < 1.1 { w.burst(P_SPARK, 8, s.x, s.y - 14.0, 140.0, 40.0, 0.6, 0.7, 0xFFF0B0, true); w.note(V_BELL, 7, s.x, s.y, 0.35) } else {
+        for q in 0..w.people {
+            let k = w.kids[q]
+            if std.f32.hypot(k.x - s.x, (k.y - s.y) * 1.3) < 52.0 {
+                // It is happy, and goes up to the sky again.
+                for z in 0..5i32 { w.note(V_BELL, 5 + z, s.x, s.y, 0.45) }
+                w.burst(P_STAR, 10, s.x, s.y - 20.0, 240.0, 150.0, 0.5, 1.3, 0xFFFFFF, false)
+                w.flash(s.x, s.y - 20.0, 320.0, 1.0, 0xFFF0B0)
+                w.kids[q].glad = 1.5
+                w.news(false)
+                s.on = false
+                break
+            }
+        }
+        if s.t > 14.0 { s.on = false }
+    }
+    w.star = s
+}

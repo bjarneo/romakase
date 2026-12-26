@@ -1,0 +1,201 @@
+/// The children and their pets: how they walk, swing the net and open the jar.
+namespace game
+
+/// The net reaches this far. It is much, because the hands are small.
+const NET: f32 = 138.0
+
+fn World.step_kid(mut w: World, who: u64, h: rk.Hand, dt: f32) {
+    let k = w.kids[who]
+    k.swing += dt
+    k.open += dt
+    k.five += dt
+    k.glad = rk.max(0.0, k.glad - dt * 0.8)
+    k.wow = rk.max(0.0, k.wow - dt * 0.7)
+    if k.bubble >= 0.0 {
+        // A bubble carries this child back to the other one.
+        k.bubble += dt / 1.7
+        let o = w.kids[1 - who]
+        let q = rk.smooth(k.bubble)
+        k.x = rk.mix(k.bx, o.x - o.face * 90.0, q)
+        k.y = rk.mix(k.by, rk.clamp(o.y + 24.0, BACK, FRONT), q)
+        k.z = 150.0 * std.f32.sin(rk.min(1.0, k.bubble) * 3.1416)
+        k.vz = 0.0
+        if k.bubble >= 1.0 {
+            k.bubble = -1.0
+            w.burst(P_DOT, 10, k.x, k.y - 60.0, 160.0, 0.0, 0.5, 0.5, 0xCDEBFF, true)
+            w.noise(N_POP, k.x, 0.8, 1.0)
+        }
+        k.still = 0.0
+        w.kids[who] = k
+        return
+    }
+    let far = std.f32.hypot(h.x, h.y)
+    let quick: f32 = 228.0
+    // On ice a child slides on.
+    let grip: f32 = if k.slide > 0.0 { 1.1 } else { 11.0 }
+    k.slide = rk.max(0.0, k.slide - dt)
+    k.vx += (h.x * quick - k.vx) * rk.ease(grip, dt)
+    k.vy += (h.y * quick * 0.68 - k.vy) * rk.ease(grip, dt)
+    let (ox, oy) = (k.x, k.y)
+    k.x = rk.clamp(k.x + k.vx * dt, w.left(), w.right())
+    k.y = rk.clamp(k.y + k.vy * dt, BACK, FRONT)
+    // Nobody walks through the feet of the large one.
+    if std.f32.abs(k.x - w.sleepers[LAST].x) < 150.0 && k.y < 512.0 { k.y += (512.0 - k.y) * rk.ease(12.0, dt) }
+    if h.x > 0.25 { k.face = 1.0 }
+    if h.x < -0.25 { k.face = -1.0 }
+    let speed = std.f32.hypot(k.x - ox, k.y - oy) / rk.max(dt, 0.001)
+    k.walk += speed * dt
+    if speed < 12.0 && far < 0.2 { k.still += dt } else { k.still = 0.0 }
+    // Up in the air, and down again.
+    if k.z > 0.0 || k.vz > 0.0 {
+        k.vz -= 900.0 * dt
+        k.z += k.vz * dt
+        if k.z <= 0.0 { k.z = 0.0; k.vz = 0.0; w.dust(k.x, k.y, 5); w.noise(N_STEP + step_of(w.place, w.n), k.x, 0.5, 0.9) }
+    } else if speed > 60.0 {
+        k.step += speed * dt
+        if k.step > 74.0 { k.step = 0.0; w.noise(N_STEP + step_of(w.place, w.n), k.x, 0.34, w.dice.range(0.85, 1.15)); if w.dice.chance(0.5) { w.dust(k.x - k.face * 10.0, k.y, 1) } }
+    }
+    // The jar shines more with each firefly.
+    let shine = 150.0 + 27.0 * k.n.to_f32() + 60.0 * k.glad
+    k.shine += (shine - k.shine) * rk.ease(4.0, dt)
+
+    // A sleeper that is near, and for which there is light.
+    let (near, far_) = (99u64, 99999.0f32)
+    for i in 0..w.sleepers.len() {
+        let s = w.sleepers[i]
+        if s.state != ASLEEP || s.glade > w.glade() { continue }
+        let d = std.f32.hypot(s.x - k.x, (s.y - k.y) * 1.2)
+        if d < s.reach() && d < far_ && w.its_turn(i) && w.fits(who, i) > 0 { far_ = d; near = i }
+    }
+    w.kids[who] = k
+    if near != 99 {
+        k.near += dt
+        w.kids[who].near = k.near
+        // After some time the jar opens by itself.
+        if h.a_hit || k.near > (if w.owl.level > 0 { 0.7 } else { 1.7 }) { w.give(who, near); w.kids[who].near = 0.0; if h.a_hit { w.touch(who, true) }; return }
+    } else { w.kids[who].near = 0.0 }
+    if h.a_hit { w.swing(who) }
+}
+
+fn World.dust(mut w: World, x: f32, y: f32, n: u32) {
+    let color = if w.place.snow { 0xFFFFFF } else { w.place.patch }
+    for _ in 0..n { let s = w.dice.range(-50.0, 50.0); w.bit(Bit { part: P_DOT, x: x + s * 0.2, y: y - 2.0, vx: s, vy: w.dice.range(-40.0, -10.0), pull: 0.0, drag: 3.0, age: 0.0, life: 0.45, size: 0.6, grow: 0.7, angle: 0.0, spin: 0.0, color, glows: false }) }
+}
+
+/// The net goes in a bow. Everything near lands in it.
+fn World.swing(mut w: World, who: u64) {
+    if w.kids[who].swing < 0.24 { return }
+    w.kids[who].swing = 0.0
+    let k = w.kids[who]
+    w.noise(N_SWISH, k.x, 0.5, w.dice.range(0.95, 1.2))
+    let got = false
+    for i in 0..w.flies.len() {
+        let f = w.flies[i]
+        if f.state != F_FREE { continue }
+        let d = std.f32.hypot(f.x - k.x - k.face * 26.0, (f.y - k.y) * 1.15)
+        if d > NET || f.z > 260.0 { continue }
+        if f.asleep {
+            // It sleeps in its flower: the net shakes it awake.
+            f.asleep = false
+            f.t = 0.0
+            f.hx = f.x + 20.0
+            w.flies[i] = f
+            w.noise(N_POP, f.x, 0.7, 1.3)
+            w.note(V_PLUCK, melody_step(w.n, w.tune) + 2, f.x, f.y, 0.5)
+            w.burst(P_PETAL, 9, f.x, f.y - 74.0, 150.0, 60.0, 0.9, 1.2, light_color(f.color), false)
+            w.news(false)
+            got = true
+            continue
+        }
+        if f.t < 0.2 { continue }
+        w.take(mut f, who)
+        w.flies[i] = f
+        if f.state == F_JAR { got = true }
+    }
+    w.touch(who, true)
+    let p = w.kids[who]
+    if !got && std.f32.hypot(p.px - p.x, p.py - p.y) < 90.0 && p.pglad <= 0.0 && w.dice.chance(0.4) { w.stroke(who) }
+}
+
+/// The pet is glad.
+fn World.stroke(mut w: World, who: u64) {
+    let k = w.kids[who]
+    k.pglad = 1.6
+    k.pvz = 210.0
+    w.kids[who] = k
+    w.float_up(P_HEART, k.px, k.py - 60.0, 0.6, 1.4, 0xFFFFFF)
+    w.noise(N_PET + k.pet.to_u32(), k.px, 0.7, w.dice.range(0.95, 1.1))
+}
+
+/// Open the jar: each light that fits flies to the sleeper.
+fn World.give(mut w: World, who: u64, i: u64) {
+    let k = w.kids[who]
+    let s = w.sleepers[i]
+    let sent: u32 = 0
+    let j: u64 = 0
+    while j < k.n {
+        let q = k.jar[j]
+        let c = q % 4
+        let to: u64 = 9
+        if c == ANY { for z in 0..3u64 { if s.lacks(z) > 0 { to = z; break } } } else if s.lacks(c.to_u64()) > 0 { to = c.to_u64() }
+        if to == 9 { j += 1; continue }
+        s.coming[to] += 1
+        for z in j..k.n - 1 { k.jar[z] = k.jar[z + 1] }
+        k.n -= 1
+        w.flies.push(Fly { kind: q / 4, color: to.to_u32(), x: k.x + k.face * 26.0, y: k.y, z: 50.0, hx: k.x + k.face * 26.0, hy: k.y, vx: 0.0, vy: 0.0, t: 0.0, seed: 0.0, state: F_GIVE, who: i, mate: 0, id: 0, hides: 0, asleep: false, delay: sent.to_f32() * 0.17 })
+        sent += 1
+    }
+    if sent == 0 { return }
+    k.open = 0.0
+    k.glad = 1.0
+    if s.x > k.x + 12.0 { k.face = 1.0 } else if s.x < k.x - 12.0 { k.face = -1.0 }
+    w.kids[who] = k
+    w.sleepers[i] = s
+    w.given += sent
+    w.noise(N_OPEN, k.x, 0.6, 1.0)
+    w.news(true)
+}
+
+fn World.step_pet(mut w: World, who: u64, dt: f32) {
+    let k = w.kids[who]
+    k.pglad = rk.max(0.0, k.pglad - dt)
+    let (tx, ty) = (k.x - k.face * 74.0, rk.clamp(k.y + (if who == 0 { 10.0 } else { -14.0 }), BACK - 4.0, FRONT + 6.0))
+    let (dx, dy) = (tx - k.px, ty - k.py)
+    let d = std.f32.hypot(dx, dy)
+    let go = if d > 130.0 { rk.min(430.0, d * 2.2) } else if d > 26.0 && k.pspeed > 10.0 { rk.min(260.0, d * 2.0) } else { 0.0 }
+    k.pspeed += (go - k.pspeed) * rk.ease(8.0, dt)
+    if d > 2.0 { k.px += dx / d * k.pspeed * dt; k.py += dy / d * k.pspeed * dt }
+    if k.pspeed > 24.0 { k.pface = if dx > 0.0 { 1.0 } else { -1.0 } } else { k.pface = if k.x > k.px { 1.0 } else { -1.0 } }
+    k.pwalk += k.pspeed * dt
+    if k.pz > 0.0 || k.pvz > 0.0 { k.pvz -= 900.0 * dt; k.pz = rk.max(0.0, k.pz + k.pvz * dt); if k.pz <= 0.0 { k.pvz = if k.pglad > 0.3 { 170.0 } else { 0.0 } } }
+    if k.bubble >= 0.0 { k.px = k.x - 60.0; k.py = k.y }
+    w.kids[who] = k
+}
+
+/// Two children: they clap their hands when they meet, and a bubble brings one back who is too far away.
+fn World.step_two(mut w: World, dt: f32, widest: f32) {
+    let (a, b) = (w.kids[0], w.kids[1])
+    let _ = dt
+    if a.bubble < 0.0 && b.bubble < 0.0 {
+        let d = std.f32.abs(a.x - b.x)
+        if d > widest {
+            // The one who stands still comes, or the one who is behind.
+            let who: u64 = if a.still > b.still + 0.2 { 0 } else if b.still > a.still + 0.2 { 1 } else if a.x < b.x { 0 } else { 1 }
+            let k = w.kids[who]
+            k.bubble = 0.0
+            k.bx = k.x
+            k.by = k.y
+            w.kids[who] = k
+            w.noise(N_BUBBLE, k.x, 0.8, 0.8)
+        }
+        if d < 78.0 && std.f32.abs(a.y - b.y) < 40.0 && a.five > 6.0 && b.five > 6.0 && (a.swing < 0.1 || b.swing < 0.1) {
+            let (mx, my) = ((a.x + b.x) * 0.5, (a.y + b.y) * 0.5)
+            for i in 0..2u64 { let k = w.kids[i]; k.five = 0.0; k.glad = 1.4; k.vz = 230.0; k.z = 0.1; k.face = if i == 0 { if a.x < b.x { 1.0 } else { -1.0 } } else { if b.x < a.x { 1.0 } else { -1.0 } }; w.kids[i] = k }
+            w.burst(P_STAR, 9, mx, my - 90.0, 220.0, 60.0, 0.55, 1.0, 0xFFFFFF, false)
+            w.ring(mx, my - 90.0, 3.0, 0.5, 0xFFE9A0)
+            w.flash(mx, my - 80.0, 260.0, 0.7, 0xFFE9A0)
+            w.noise(N_CLAP, mx, 0.9, 1.0)
+            for q in 0..3i32 { w.note(V_BELL, 2 * q, mx, my, 0.5) }
+        }
+    }
+}

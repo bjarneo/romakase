@@ -1,0 +1,268 @@
+/// Firefly Jar: a child walks through a dark forest, catches fireflies, and wakes the forest with their light.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Join, Choose, Night, Play }
+
+fn word(s: str, i: u64, other: u32) -> u32 {
+    let f = s.split(" ")
+    if i < f.len() { number(f[i]).to_u32() } else { other }
+}
+
+/// Let bots play until so many are awake, and then for some seconds more.
+fn show(n: u64, people: u64, looks: [u64; 2], pets: [u64; 2], seed: u64, awake: u32, more: f32) -> World {
+    let w = World.new(n, people, looks, pets, seed)
+    w.demo = true
+    let bots = [Bot.new(false), Bot.new(false)]
+    let dt: f32 = 1.0 / 30.0
+    let left = more
+    while w.time < 900.0 && (w.woken() < awake || left > 0.0) {
+        if w.woken() >= awake { left -= dt }
+        let hands = [rk.Hand {}, rk.Hand {}]
+        for i in 0..people { hands[i] = bots[i].hand(mut w, i, dt) }
+        w.step(dt, hands, 940.0)
+        w.noises.clear()
+    }
+    w
+}
+/// The forest behind the title.
+fn demo(seed: u64, n: u64) -> World { show(n % 10, 2, [seed % 4, (seed + 1) % 4], [(seed / 4) % 4, (seed / 4 + 2) % 4], seed, 5 + (seed % 4).to_u32(), 1.0) }
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Firefly Jar", background: b2d.hex(0x10183A) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFC93B), box: b2d.hex(0x35478F) }
+        let a = Art.load(mut g)?
+        let snd = Sounds.load(mut g)?
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let join = rk.Join.new()
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let start = rk.scene()
+        let words = start.split(" ")
+        let kind = words[0].clone()
+        // A test does not read the book of the player, and does not save.
+        let testing = start != ""
+        // Only the test of the saved book itself does, with RK_SAVE and its own data folder.
+        let keeps = !testing || rk.env("RK_SAVE") != ""
+        let book = if keeps { Book.read(g) } else { Book {} }
+        let stage = Stage.new(mut g)
+        let people: u64 = 1
+        let picked: u64 = 0
+        let (at, age) = (0u64, 0.0f32)
+        // The card at the end of a forest: its time, and its button.
+        let (card, card_at) = (0.0f32, 0u64)
+        let told = false
+        let choice = Choice.new(1, book)
+        let pages = Pages.new(book.newest())
+        let turn = if testing { 7u64 } else { g.random_below(1000) }
+        let measure = kind == "measure"
+        let w = if measure || kind == "many" { World.new(0, 1, [0, 1], [0, 1], 1) } else { demo(turn, turn) }
+        let bots = [Bot.new(false), Bot.new(false)]
+        // In a test the bots play for the people, too.
+        let auto = testing
+        let report = Report.new(if measure { word(start, 1, 0) } else { 0 }.to_u64(), if measure { word(start, 2, 9) } else { 0 }.to_u64(), if measure { word(start, 3, 1) } else { 1 }.to_u64(), word(start, 4, 0), word(start, 5, 5).to_u64())
+        // "many FIRST LAST PEOPLE CHILD RUNS": the same over many random numbers.
+        let many = Many.new(if kind == "many" { word(start, 1, 0) } else { 0 }.to_u64(), if kind == "many" { word(start, 2, 9) } else { 0 }.to_u64(), if kind == "many" { word(start, 3, 1) } else { 1 }.to_u64(), word(start, 4, 0) == 1, word(start, 5, 20).to_u64())
+        let (frames, worst, worst_at, sum, turns) = (0u32, 0.0f32, 0u32, 0.0f32, 0u32)
+        // Slow frames while the music is made, and later.
+        let (made, slow_made, slow, sum_made) = (0u32, 0u32, 0u32, 0.0f32)
+        let n = word(start, 1, 0).to_u64() % 10
+        match kind {
+            // "play FOREST AWAKE PEOPLE SECONDS CHILD SEED": bots play a forest.
+            "play" => {
+                people = word(start, 3, 1).to_u64()
+                let k = word(start, 5, 0).to_u64()
+                w = show(n, people, [k % 4, (k + 1) % 4], [k % 4, (k + 1) % 4], word(start, 6, 3).to_u64(), word(start, 2, 0), word(start, 4, 1).to_f32())
+                w.demo = false
+                screen = .Play
+            }
+            // "feast FOREST SECONDS PEOPLE CHILD": the end of a forest.
+            "feast" => {
+                people = word(start, 3, 2).to_u64()
+                let k = word(start, 4, 0).to_u64()
+                w = show(n, people, [k % 4, (k + 1) % 4], [k % 4, (k + 1) % 4], 3, 15, word(start, 2, 6).to_f32())
+                w.demo = false
+                screen = .Play
+            }
+            "end" => { w = show(n, 2, [0, 1], [0, 1], 3, 15, FEAST + 0.2); w.demo = false; people = 2; screen = .Play }
+            "pause" => { w = show(n, 1, [0, 1], [0, 1], 3, 4, 1.0); w.demo = false; screen = .Play; pause.on = true }
+            "join" => { screen = .Join; people = 2 }
+            "choose" => { people = word(start, 1, 1).to_u64(); choice = Choice.new(people, book); choice.step = [word(start, 2, 0), 0]; screen = .Choose }
+            "again" => { w = show(n, 1, [0, 1], [0, 1], 3, 6, 1.0); w.demo = false; screen = .Play; picked = n }
+            "book" | "beasts" | "reset" => {
+                for i in 0..word(start, 1, 4).to_u64() { book.done[i] = 1 }
+                book.animals = 0x2F3A5
+                book.flies = 0x2DF
+                book.toys = 0x3FFFF
+                book.caught = 214
+                pages = Pages.new(book.newest())
+                if kind != "book" { pages.page = 1 }
+                screen = .Night
+            }
+            _ => {}
+        }
+
+        while g.next() {
+            let dt = g.dt()
+            hands.read(g)
+            let v = rk.View.of(g)
+            frames += 1
+            let work = g.stats().work
+            if frames > 30 { if work > worst { worst = work; worst_at = frames }; sum += work; turns += 1; if snd.writes { made += 1; if work > 3.0 { slow_made += 1 }; sum_made += work } else if work > 3.0 { slow += 1 } }
+            if measure || kind == "many" {
+                if measure { report.step(400) } else { many.step(1500) }
+                v.hud(mut g)
+                g.color(l.paper)
+                g.font(l.font.sized(22.0))
+                g.text(if measure { report.text } else { many.text }, 20.0, 10.0)
+                continue
+            }
+            if kind == "flow" {
+                // A test presses the buttons, and goes through all screens.
+                let hit = screen != .Play && frames % 50 == 40 || screen == .Play && card > 3.6 && frames % 90 == 0
+                hands.all = rk.Hand { a_hit: hit, step_x: if screen == .Title && word(start, 1, 1) == 2 && at == 0 && frames % 50 == 20 || screen == .Choose && frames % 50 == 20 { 1 } else { 0 } }
+                hands.one = hands.all
+                hands.two = hands.all
+            }
+            let wish = pause.update(mut g, hands, screen == .Play || screen == .Choose || screen == .Join || screen == .Night)
+            // Tests: "again" starts the forest again and then goes to the title, "reset" makes a new book.
+            if kind == "again" && frames == 120 { wish = .Again }
+            if kind == "again" && frames == 420 { wish = .Home }
+            if kind == "reset" { hands.all = rk.Hand { c: true } }
+            if wish == .Again && screen == .Play { next = .Play; wipe.close() }
+            if wish == .Home { next = .Title; wipe.close() }
+            // A pause waits until the screen has changed, and does not keep the picture dark.
+            if pause.on { if wipe.busy() { pause.on = false; g.pause_music(false) } else { let _ = wipe.update(dt) } }
+            snd.hold(mut g, pause.on)
+            if !pause.on {
+                age += dt
+                match screen {
+                    .Title => {
+                        if hands.all.step_x != 0 || hands.all.step_y != 0 { at = (at + (if hands.all.step_x > 0 || hands.all.step_y > 0 { 1 } else { 3 })) % 4; snd.menu(mut g, at.to_i32()) }
+                        if hands.all.a_hit && age > 0.5 && !wipe.busy() {
+                            snd.chosen(mut g)
+                            match at {
+                                0 => { people = 1; next = .Choose; wipe.close() }
+                                1 => { people = 2; next = .Join; wipe.close() }
+                                2 => { people = 1; next = .Night; wipe.close() }
+                                _ => g.quit()
+                            }
+                        }
+                    }
+                    .Join => {
+                        if join.update(g, mut hands) && !wipe.busy() { snd.chosen(mut g); next = .Choose; wipe.close() }
+                        if hands.all.b_hit && !wipe.busy() { next = .Title; wipe.close() }
+                    }
+                    .Choose => {
+                        if !wipe.busy() {
+                            match choice.update(hands, dt) {
+                                1 => { snd.chosen(mut g); book.looks = choice.looks; book.pets = choice.pets; if keeps { book.keep(mut g) }; next = .Night; wipe.close() }
+                                2 => { next = .Title; wipe.close() }
+                                3 => snd.menu(mut g, (choice.looks[0] + choice.pets[0]).to_i32())
+                                4 => { snd.chosen(mut g); snd.pet(mut g, choice.pets[0]) }
+                                _ => {}
+                            }
+                        }
+                    }
+                    .Night => {
+                        if !wipe.busy() {
+                            match pages.update(hands.all, book, dt) {
+                                1 => { snd.chosen(mut g); picked = pages.at; next = .Play; wipe.close() }
+                                2 => { next = .Title; wipe.close() }
+                                3 => snd.menu(mut g, (pages.at % 5).to_i32())
+                                4 => snd.no(mut g)
+                                5 => { let (x, y) = (book.looks, book.pets); book = Book {}; book.looks = x; book.pets = y; if keeps { book.keep(mut g) }; snd.chosen(mut g); pages = Pages.new(0) }
+                                _ => {}
+                            }
+                        }
+                    }
+                    .Play => {
+                        if w.phase == .Finale && !told {
+                            // Save at once, so that nobody loses a forest when the power goes.
+                            told = true
+                            picked = w.n
+                            book.done[w.n] += 1
+                            book.caught += w.caught
+                            book.learn(w)
+                            if keeps { book.keep(mut g) }
+                        }
+                        if w.phase == .Finale && w.show > FEAST {
+                            if card == 0.0 { snd.play(mut g, Noise { what: N_FEAST, x: stage.x, loud: 0.8, pitch: 1.0 }, stage.x) }
+                            card += dt
+                            if card > 2.6 && !wipe.busy() {
+                                if hands.all.step_x != 0 { card_at = (card_at + (if hands.all.step_x > 0 { 1 } else { 2 })) % 3; snd.menu(mut g, card_at.to_i32()) }
+                                if hands.all.a_hit {
+                                    snd.chosen(mut g)
+                                    match card_at {
+                                        0 => if w.n < 9 { picked = w.n + 1; next = .Play } else { next = .Night }
+                                        1 => { picked = w.n; next = .Play }
+                                        _ => next = .Night
+                                    }
+                                    wipe.close()
+                                }
+                                if hands.all.b_hit { next = .Night; wipe.close() }
+                            }
+                        }
+                    }
+                }
+                if wipe.update(dt) {
+                    if screen == .Play && !told && !w.demo { book.learn(w); if keeps { book.keep(mut g) } }
+                    screen = next
+                    age = 0.0
+                    card = 0.0
+                    card_at = 0
+                    told = false
+                    join = rk.Join.new()
+                    let luck = g.random_below(1000000)
+                    match screen {
+                        .Play => { w = World.new(picked, people, book.looks, book.pets, luck); bots = [Bot.new(false), Bot.new(false)]; stage.fresh = true }
+                        .Title => { w = demo(luck, luck); stage.fresh = true }
+                        .Join => { if w.phase == .Finale { w = demo(luck, luck); stage.fresh = true } }
+                        .Choose => { choice = Choice.new(people, book) }
+                        .Night => { pages = Pages.new(if book.done[picked] > 0 && picked < 9 && book.done[picked + 1] == 0 { picked + 1 } else { book.newest() }) }
+                    }
+                }
+                if screen == .Play || screen == .Title || screen == .Join {
+                    let h = [if people == 1 { hands.all } else { hands.one }, hands.two]
+                    if w.demo || auto { for i in 0..w.people { h[i] = bots[i].hand(mut w, i, dt) } }
+                    w.step(dt, h, widest(v))
+                    for q in w.noises { if screen == .Play { snd.play(mut g, q, stage.x) } }
+                    w.noises.clear()
+                    // The forest behind the title begins again after its feast.
+                    if w.demo && w.phase == .Finale && w.show > FEAST - 2.0 && !wipe.busy() { next = screen; wipe.close() }
+                    if kind == "play" && word(start, 7, 0) == 1 && w.phase == .Finale && card > 1.0 { w = World.new((w.n + 1) % 10, w.people, book.looks, book.pets, 5); card = 0.0; told = false; stage.fresh = true }
+                }
+            }
+            if screen == .Play { snd.music(mut g, w.n, w.woken(), w.phase == .Finale && w.show > 1.6, 0.36, dt) } else { snd.music(mut g, 0, 9, false, 0.26, dt) }
+
+            match screen {
+                .Title | .Play | .Join => {
+                    stage.prepare(mut g, a, w)
+                    stage.follow(w, v, if pause.on { 0.0 } else { dt })
+                    draw_world(mut g, v, stage, a, l, w, screen == .Play)
+                    if screen == .Title { draw_title(mut g, a, l, v, at, age, book) }
+                    if screen == .Join { join.draw(mut g, v, l, hands, "Net and jar", "", b2d.hex(ONE), b2d.hex(TWO)) }
+                    if screen == .Play {
+                        if w.phase == .Play {
+                            draw_hud(mut g, a, w, v)
+                            if w.time < 3.6 && !testing { rk.words(mut g, l, NAMES[w.n], v.w * 0.5, v.h * 0.3, 64.0, b2d.hex(GOLD).with_alpha(rk.min(1.0, w.time * 2.0) * rk.min(1.0, (3.6 - w.time) * 1.5)), .Middle) }
+                        }
+                        if card > 0.0 { draw_card(mut g, a, l, v, w, card_at, card) }
+                    }
+                }
+                .Choose => draw_choice(mut g, a, v, choice)
+                .Night => draw_book(mut g, a, l, v, pages, book)
+            }
+            pause.draw(mut g, v, l)
+            wipe.draw(mut g, v, b2d.hex(0x0C1236))
+            if testing && rk.env("RK_WORK") != "" {
+                v.hud(mut g)
+                rk.words(mut g, l, "work ${(work * 100.0).to_u32()} worst ${(worst * 100.0).to_u32()} at ${worst_at} mean ${(sum / rk.max(1.0, turns.to_f32()) * 100.0).to_u32()} quads ${g.stats().quads} frame ${frames} | music ${made} mean ${(sum_made / rk.max(1.0, made.to_f32()) * 100.0).to_u32()} slow ${slow_made} | later slow ${slow}", 16.0, v.h - 30.0, 24.0, l.paper, .Left)
+            }
+        }
+    }
+}

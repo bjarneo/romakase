@@ -1,0 +1,254 @@
+/// All sounds: the notes of the hands, the voices of the animals, and the parts of the music.
+namespace game
+
+// The voices of the notes.
+const V_BOX: u32 = 0
+const V_GLASS: u32 = 1
+const V_PLUCK: u32 = 2
+const V_BELL: u32 = 3
+const V_WOOD: u32 = 4
+const V_FROG: u32 = 5
+const V_DRUM: u32 = 6
+
+// The noises. What plays from a file comes first.
+const N_POP: u32 = 0
+const N_SWISH: u32 = 1
+const N_BUBBLE: u32 = 2
+const N_CREAK: u32 = 3
+const N_ICE: u32 = 4
+const N_RUSTLE: u32 = 5
+const N_SPLASH: u32 = 6
+const N_SNOW: u32 = 7
+const N_WIND: u32 = 8
+const N_RAIN: u32 = 9
+const N_SPARK: u32 = 10
+const N_PAGE: u32 = 11
+const N_FEAST: u32 = 12
+const N_STEP: u32 = 13
+// What the game makes from numbers.
+const N_SPRING: u32 = 20
+const N_OWL: u32 = 21
+const N_GIGGLE: u32 = 22
+const N_SQUEAK: u32 = 23
+const N_WHISTLE: u32 = 24
+const N_CUCKOO: u32 = 25
+const N_CROW: u32 = 26
+const N_TICK: u32 = 27
+const N_FALL: u32 = 28
+const N_WAKE: u32 = 29
+const N_GATE: u32 = 30
+const N_OPEN: u32 = 31
+const N_CLAP: u32 = 32
+const N_PET: u32 = 36
+/// The animals, by their number in KINDS.
+const N_ANIMAL: u32 = 50
+const N_NOTE: u32 = 200
+
+fn step_of(p: Place, n: u64) -> u32 { if p.snow { 3 } else { match n { 2 => 1, 3 | 9 => 2, 5 | 6 => 4, _ => 0 } } }
+
+/// One part of a voice: it goes from one height to another one.
+@derive(Copy)
+struct Cry { from: f32, to: f32, at: f32, long: f32, loud: f32 }
+/// A voice from numbers. `rough` is how many high tones it has, `shake` is how much it trembles, and `air` is breath.
+fn cry(rows: [Cry], rough: f32, shake: f32, air: f32) -> Vec<i16> {
+    let end: f32 = 0.0
+    for r in rows { end = rk.max(end, r.at + r.long) }
+    let sum = Vec.filled<f32>(((end + 0.06) * 24000.0).to_u64(), 0.0)
+    let dice = b2d.Random.new(5)
+    for r in rows {
+        let (phase, low) = (0.0f32, 0.0f32)
+        let first = (r.at * 24000.0).to_u64()
+        let count = (r.long * 24000.0).to_u32()
+        for i in 0..count {
+            let q = i.to_f32() / count.to_f32()
+            let t = i.to_f32() / 24000.0
+            let f = rk.mix(r.from, r.to, rk.smooth(q)) * (1.0 + shake * std.f32.sin(t * 6.2831853 * 26.0))
+            phase = std.f32.fract(phase + f / 24000.0)
+            let w = phase * 6.2831853
+            let y = std.f32.sin(w)
+            if rough > 0.0 { y += rough * (0.7 * std.f32.sin(w * 2.0) + 0.55 * std.f32.sin(w * 3.0) + 0.4 * std.f32.sin(w * 4.0) + 0.25 * std.f32.sin(w * 6.0)) }
+            if air > 0.0 { low += (dice.range(-1.0, 1.0) - low) * 0.35; y += low * air * 2.0 }
+            let k = rk.min(1.0, q * 9.0) * rk.min(1.0, (1.0 - q) * 3.2)
+            sum[first + i.to_u64()] += y * k * r.loud
+        }
+    }
+    let out: Vec<i16> = Vec.with_capacity(sum.len())
+    for x in sum { let y = rk.clamp(x * 0.55, -1.0, 1.0); out.push((y * 24000.0).to_i16()) }
+    out
+}
+/// The voice of an animal, by its name in KINDS.
+fn animal_cry(kind: u64) -> Vec<i16> {
+    match kind {
+        12 => cry([Cry { from: 900.0, to: 1300.0, at: 0.0, long: 0.08, loud: 0.6 }, Cry { from: 1000.0, to: 1500.0, at: 0.12, long: 0.09, loud: 0.6 }], 0.1, 0.0, 0.4)
+        13 | 26 => cry([Cry { from: 260.0, to: 340.0, at: 0.0, long: 0.3, loud: 0.8 }, Cry { from: 340.0, to: 300.0, at: 0.32, long: 0.34, loud: 0.7 }], 0.12, 0.0, 0.1)
+        14 | 25 => cry([Cry { from: 700.0, to: 760.0, at: 0.0, long: 0.3, loud: 0.5 }], 0.2, 0.09, 0.2)
+        15 | 16 | 23 | 24 => cry([Cry { from: 1500.0, to: 2200.0, at: 0.0, long: 0.09, loud: 0.5 }, Cry { from: 1700.0, to: 2500.0, at: 0.11, long: 0.1, loud: 0.5 }], 0.05, 0.0, 0.1)
+        17 | 18 | 19 => cry([Cry { from: 210.0, to: 330.0, at: 0.0, long: 0.16, loud: 0.8 }], 0.8, 0.12, 0.2)
+        20 => cry([Cry { from: 330.0, to: 260.0, at: 0.0, long: 0.13, loud: 0.8 }, Cry { from: 340.0, to: 250.0, at: 0.17, long: 0.15, loud: 0.8 }], 1.0, 0.05, 0.3)
+        21 => cry([Cry { from: 520.0, to: 640.0, at: 0.0, long: 0.36, loud: 0.4 }], 0.3, 0.14, 0.2)
+        22 => cry([Cry { from: 220.0, to: 300.0, at: 0.0, long: 0.4, loud: 0.8 }], 0.2, 0.0, 0.2)
+        27 => cry([Cry { from: 420.0, to: 560.0, at: 0.0, long: 0.12, loud: 0.7 }, Cry { from: 380.0, to: 500.0, at: 0.16, long: 0.14, loud: 0.7 }], 0.4, 0.0, 0.3)
+        28 => cry([Cry { from: 2400.0, to: 3000.0, at: 0.0, long: 0.06, loud: 0.4 }, Cry { from: 2600.0, to: 3100.0, at: 0.09, long: 0.06, loud: 0.4 }, Cry { from: 2300.0, to: 2900.0, at: 0.18, long: 0.08, loud: 0.4 }], 0.0, 0.0, 0.1)
+        29 => cry([Cry { from: 900.0, to: 700.0, at: 0.0, long: 0.04, loud: 0.7 }, Cry { from: 900.0, to: 700.0, at: 0.1, long: 0.04, loud: 0.7 }, Cry { from: 1100.0, to: 800.0, at: 0.2, long: 0.05, loud: 0.7 }], 0.3, 0.0, 0.3)
+        30 => cry([Cry { from: 420.0, to: 520.0, at: 0.0, long: 0.16, loud: 0.8 }, Cry { from: 440.0, to: 360.0, at: 0.2, long: 0.22, loud: 0.8 }], 0.8, 0.02, 0.4)
+        31 => cry([Cry { from: 300.0, to: 380.0, at: 0.0, long: 0.2, loud: 0.7 }, Cry { from: 380.0, to: 280.0, at: 0.2, long: 0.3, loud: 0.7 }], 0.6, 0.04, 0.2)
+        32 => cry([Cry { from: 400.0, to: 350.0, at: 0.0, long: 0.5, loud: 0.7 }], 0.8, 0.07, 0.1)
+        33 => cry([Cry { from: 2200.0, to: 2800.0, at: 0.0, long: 0.07, loud: 0.5 }, Cry { from: 2600.0, to: 2100.0, at: 0.1, long: 0.08, loud: 0.5 }, Cry { from: 2400.0, to: 3100.0, at: 0.22, long: 0.12, loud: 0.5 }], 0.0, 0.0, 0.0)
+        _ => cry([Cry { from: 600.0, to: 900.0, at: 0.0, long: 0.2, loud: 0.5 }], 0.0, 0.0, 0.0)
+    }
+}
+
+struct Sounds {
+    files: Vec<b2d.Sound>
+    made: Map<u32, b2d.Sound>
+    tones: Vec<b2d.Sound>
+    /// The night: crickets, water, wind, and cold wind.
+    airs: [b2d.Sound; 4]
+    air: Option<b2d.Loop>
+    air_of: u64
+    /// The music of the forests that were open, and what plays now.
+    songs: Map<u64, [b2d.Sound; 7]>
+    writer: Composer
+    writes: bool
+    fresh: Vec<b2d.Sound>
+    loops: Vec<b2d.Loop>
+    plays: u64
+    level: [f32; 7]
+    sent: [f32; 7]
+    held: bool
+    /// The time since the music began, for its beat and for its changes.
+    clock: f32
+    /// No loops in a run that only counts.
+    mute: bool
+}
+
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    let files: Vec<b2d.Sound> = []
+    for name in ["pop", "swish", "bubbles", "creak", "ice", "rustle", "splash", "snow", "gust", "rain", "spark", "page", "clap", "step0", "step1", "step2", "step3", "step4"] { files.push(g.load_sound("${name}.ogg")?) }
+    let made: Map<u32, b2d.Sound> = Map.new()
+    let tones: Vec<b2d.Sound> = []
+    for v in 0..7u32 {
+        let dry = g.make_sound(24000, 1, tone(v))
+        // Notes ring in the forest, so that they lie well over the music.
+        tones.push(if v == V_WOOD || v == V_DRUM { dry } else { g.echo_sound(dry, b2d.Room { long: 1.3, echo: 0.3, soft: 0.5 }) })
+    }
+    made.insert(N_SPRING, g.make_sound(24000, 1, cry([Cry { from: 170.0, to: 460.0, at: 0.0, long: 0.3, loud: 0.8 }], 0.12, 0.05, 0.0)))
+    let hoot = g.make_sound(24000, 1, cry([Cry { from: 430.0, to: 400.0, at: 0.0, long: 0.2, loud: 0.8 }, Cry { from: 420.0, to: 360.0, at: 0.28, long: 0.5, loud: 0.9 }], 0.05, 0.012, 0.1))
+    made.insert(N_OWL, g.echo_sound(hoot, b2d.Room { long: 1.4, echo: 0.4, soft: 0.6 }))
+    made.insert(N_GIGGLE, g.make_sound(24000, 1, cry([Cry { from: 1250.0, to: 1500.0, at: 0.0, long: 0.07, loud: 0.5 }, Cry { from: 1450.0, to: 1650.0, at: 0.1, long: 0.07, loud: 0.5 }, Cry { from: 1300.0, to: 1500.0, at: 0.2, long: 0.07, loud: 0.5 }, Cry { from: 1150.0, to: 1350.0, at: 0.3, long: 0.08, loud: 0.5 }, Cry { from: 1000.0, to: 1200.0, at: 0.41, long: 0.1, loud: 0.45 }], 0.12, 0.0, 0.2)))
+    made.insert(N_SQUEAK, g.make_sound(24000, 1, cry([Cry { from: 1100.0, to: 1900.0, at: 0.0, long: 0.12, loud: 0.5 }], 0.08, 0.0, 0.1)))
+    made.insert(N_WHISTLE, g.make_sound(24000, 1, cry([Cry { from: 523.0, to: 523.0, at: 0.0, long: 0.8, loud: 0.34 }, Cry { from: 659.0, to: 659.0, at: 0.0, long: 0.8, loud: 0.3 }, Cry { from: 784.0, to: 784.0, at: 0.0, long: 0.8, loud: 0.26 }], 0.12, 0.004, 0.5)))
+    made.insert(N_CUCKOO, g.make_sound(24000, 1, cry([Cry { from: 784.0, to: 780.0, at: 0.0, long: 0.22, loud: 0.8 }, Cry { from: 659.0, to: 650.0, at: 0.3, long: 0.36, loud: 0.8 }], 0.06, 0.0, 0.1)))
+    made.insert(N_CROW, g.make_sound(24000, 1, cry([Cry { from: 520.0, to: 640.0, at: 0.0, long: 0.14, loud: 0.6 }, Cry { from: 560.0, to: 680.0, at: 0.18, long: 0.12, loud: 0.6 }, Cry { from: 700.0, to: 520.0, at: 0.34, long: 0.5, loud: 0.7 }], 0.6, 0.02, 0.2)))
+    made.insert(N_TICK, g.make_sound(24000, 1, cry([Cry { from: 1500.0, to: 900.0, at: 0.0, long: 0.03, loud: 0.8 }, Cry { from: 1100.0, to: 700.0, at: 0.16, long: 0.03, loud: 0.7 }], 0.3, 0.0, 0.3)))
+    made.insert(N_FALL, g.make_sound(24000, 1, cry([Cry { from: 2600.0, to: 900.0, at: 0.0, long: 1.0, loud: 0.26 }], 0.0, 0.02, 0.05)))
+    made.insert(N_WAKE, g.make_sound(24000, 1, cry([Cry { from: 300.0, to: 900.0, at: 0.0, long: 0.5, loud: 0.3 }], 0.05, 0.0, 0.8)))
+    made.insert(N_GATE, g.make_sound(24000, 1, cry([Cry { from: 110.0, to: 220.0, at: 0.0, long: 1.6, loud: 0.5 }, Cry { from: 220.0, to: 440.0, at: 0.3, long: 1.4, loud: 0.24 }], 0.3, 0.03, 0.5)))
+    made.insert(N_OPEN, g.make_sound(24000, 1, cry([Cry { from: 500.0, to: 1100.0, at: 0.0, long: 0.16, loud: 0.5 }], 0.05, 0.0, 0.3)))
+    made.insert(N_CLAP, g.make_sound(24000, 1, cry([Cry { from: 900.0, to: 500.0, at: 0.0, long: 0.05, loud: 0.5 }], 0.3, 0.0, 2.6)))
+    made.insert(N_PET, g.make_sound(24000, 1, cry([Cry { from: 560.0, to: 860.0, at: 0.0, long: 0.16, loud: 0.6 }, Cry { from: 860.0, to: 520.0, at: 0.14, long: 0.3, loud: 0.6 }], 0.42, 0.01, 0.1)))
+    made.insert(N_PET + 1, g.make_sound(24000, 1, cry([Cry { from: 520.0, to: 300.0, at: 0.0, long: 0.1, loud: 0.9 }, Cry { from: 560.0, to: 320.0, at: 0.18, long: 0.12, loud: 0.9 }], 0.7, 0.0, 0.6)))
+    made.insert(N_PET + 2, g.make_sound(24000, 1, animal_cry(20)))
+    made.insert(N_PET + 3, g.make_sound(24000, 1, cry([Cry { from: 300.0, to: 520.0, at: 0.0, long: 0.3, loud: 0.7 }, Cry { from: 520.0, to: 620.0, at: 0.28, long: 0.14, loud: 0.5 }], 0.4, 0.05, 0.2)))
+    for k in LAMPS..KINDS.len() { made.insert(N_ANIMAL + k.to_u32(), g.make_sound(24000, 1, animal_cry(k))) }
+    Sounds {
+        files: move files, made: move made, tones: move tones
+        airs: [g.load_sound("crickets.ogg")?, g.load_sound("water.ogg")?, g.load_sound("wind.ogg")?, g.load_sound("chilly.ogg")?]
+        air: .None, air_of: 99, songs: Map.new(), writer: Composer.new(0), writes: false, fresh: [], loops: [], plays: 99, level: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], sent: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], held: false, clock: 0.0, mute: false
+    }
+}
+
+/// Play one noise of the world. `cx` is the middle of the picture.
+fn Sounds.play(s: Sounds, mut g: b2d.Game, n: Noise, cx: f32) needs { b2d.Host } {
+    let off = std.f32.abs(n.x - cx)
+    if off > 1100.0 { return }
+    let near = 1.0 - rk.clamp((off - 420.0) / 700.0, 0.0, 0.8)
+    let how = b2d.Play { volume: 0.78 * n.loud * near, pitch: rk.clamp(n.pitch, 0.25, 4.0), pan: rk.clamp((n.x - cx) / 1100.0, -0.6, 0.6) }
+    if n.what >= N_NOTE {
+        let v = n.what - N_NOTE
+        how.volume *= [0.6f32, 0.42, 0.6, 0.5, 0.75, 0.8, 0.9][v.to_u64()]
+        g.play_with(s.tones[v.to_u64()], how)
+        return
+    }
+    if n.what < 18 {
+        how.volume *= [0.5f32, 0.3, 0.45, 0.4, 0.5, 0.45, 0.45, 0.5, 0.35, 0.45, 0.4, 0.6, 0.55, 0.3, 0.16, 0.26, 0.26, 0.3][n.what.to_u64()]
+        g.play_with(s.files[n.what.to_u64()], how)
+        return
+    }
+    if s.made.lookup(n.what) is .Some(q) { how.volume *= 0.42; g.play_with(q, how) }
+}
+
+/// The night and the music of a forest. `lit` is how many are awake, and `feast` is the end.
+fn Sounds.music(mut s: Sounds, mut g: b2d.Game, n: u64, lit: u32, feast: bool, loud: f32, dt: f32) needs { b2d.Host } {
+    if s.mute { return }
+    if s.plays != n {
+        for l in s.loops { g.stop_loop(l) }
+        s.loops.clear()
+        s.level = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        s.sent = s.level
+        s.plays = n
+        s.clock = 0.0
+        s.writes = false
+        if s.songs.lookup(n) is .None { s.writer = Composer.new(n); s.writes = true; s.fresh.clear() }
+        // The sounds of the night.
+        let air: u64 = match n { 1 | 6 => 1, 7 => 2, 4 | 3 => 3, _ => 0 }
+        if air != s.air_of {
+            if s.air is .Some(l) { g.stop_loop(l) }
+            s.air = .Some(g.play_loop(s.airs[air], b2d.Play { volume: [0.12f32, 0.16, 0.2, 0.14][air] }))
+            s.air_of = air
+        }
+    }
+    if s.songs.lookup(n) is .None {
+        if !s.writes { return }
+        // One note in each frame, and one part in each frame, so that the picture never stops.
+        if !s.writer.done { s.writer.work(1); return }
+        let i = s.fresh.len()
+        if i < 7 { s.fresh.push(g.make_sound([12000i32, 24000, 12000, 24000, 24000, 24000, 24000][i], 1, s.writer.out[i].clone())); return }
+        s.songs.insert(n, [s.fresh[0], s.fresh[1], s.fresh[2], s.fresh[3], s.fresh[4], s.fresh[5], s.fresh[6]])
+        s.fresh.clear()
+        s.writes = false
+        s.writer.out = []
+        return
+    }
+    if s.loops.is_empty() {
+        // All parts start in the same frame, so they stay together.
+        if s.songs.lookup(n) is .Some(q) { for p in q { s.loops.push(g.play_loop(p, b2d.Play { volume: 0.0 })) } }
+        s.clock = 0.0
+    }
+    s.clock += dt
+    // The piece changes with each turn, so that it does not get dull: a part rests for eight bars.
+    let song = song_of(n)
+    let turn = s.clock / (30.0 / song.bpm * song.eighths.to_f32() * 8.0)
+    let t = turn.to_u32() % 4
+    let x = lit.to_f32() * 0.67
+    let want: [f32; 7] = [0.5 + 0.3 * since(x, 0.0), 0.62, 0.75 * since(x, 0.5), 0.6 * since(x, 2.0), 0.55 * since(x, 4.0), 0.6 * since(x, 6.0), 0.0]
+    if feast { want = [0.8, 0.8, 0.95, 0.7, 0.75, 0.5, 0.75] } else {
+        if t == 1 { want[T_SONG] = 0.0 }
+        if t == 2 { want[T_BOX] = if x >= 5.0 { 0.0 } else { 0.3 }; want[T_HARP] = rk.max(want[T_HARP], 0.3) }
+        if t == 3 { want[T_HARP] *= 0.4 }
+    }
+    // The piece also gets louder with the light.
+    let grown = loud * (if feast { 1.3 } else { 0.72 + 0.034 * rk.min(x, 10.0) })
+    for i in 0..7u64 {
+        s.level[i] += (want[i] * grown - s.level[i]) * rk.ease(if feast { 2.4 } else { 0.7 }, dt)
+        if std.f32.abs(s.level[i] - s.sent[i]) > 0.006 { s.sent[i] = s.level[i]; g.change_loop(s.loops[i], b2d.Play { volume: s.level[i] }) }
+    }
+}
+/// A part comes in slowly when so many are awake.
+fn since(x: f32, from: f32) -> f32 { rk.clamp((x - from) / 2.0, 0.0, 1.0) }
+/// The pause holds the music and the night.
+fn Sounds.hold(mut s: Sounds, mut g: b2d.Game, on: bool) needs { b2d.Host } {
+    if s.held == on { return }
+    s.held = on
+    for l in s.loops { g.pause_loop(l, on) }
+    if s.air is .Some(l) { g.pause_loop(l, on) }
+}
+
+// ---------------------------------------------------------------------------------------------- the menus
+
+fn Sounds.menu(s: Sounds, mut g: b2d.Game, step: i32) needs { b2d.Host } { g.play_with(s.tones[V_WOOD.to_u64()], b2d.Play { volume: 0.5, pitch: song_of(0).pitch(step + 2) }) }
+fn Sounds.chosen(s: Sounds, mut g: b2d.Game) needs { b2d.Host } {
+    for q in 0..3i32 { g.play_with(s.tones[V_BOX.to_u64()], b2d.Play { volume: 0.4, pitch: song_of(0).pitch(q * 2) }) }
+}
+fn Sounds.no(s: Sounds, mut g: b2d.Game) needs { b2d.Host } { g.play_with(s.tones[V_DRUM.to_u64()], b2d.Play { volume: 0.5, pitch: 1.2 }) }
+fn Sounds.pet(s: Sounds, mut g: b2d.Game, n: u64) needs { b2d.Host } { if s.made.lookup(N_PET + n.to_u32()) is .Some(q) { g.play_with(q, b2d.Play { volume: 0.3 }) } }

@@ -1,0 +1,84 @@
+/// The pictures: the parts of the sheet, and soft lights.
+namespace game
+
+/// The parts of a child.
+@derive(Copy)
+struct KidArt { head: rk.Part, back: rk.Part, body: rk.Part, arm: rk.Part, hand: rk.Part, leg: rk.Part }
+@derive(Copy)
+struct PetArt { body: rk.Part, head: rk.Part, leg: rk.Part, tail: rk.Part, ear: rk.Part, wing: rk.Part }
+
+struct Art {
+    /// All parts, by their numbers.
+    p: Vec<rk.Part>
+    kids: [KidArt; 4]
+    pets: [PetArt; 4]
+    /// What can wake, in the order of KINDS: asleep, awake, and dancing.
+    asleep: Vec<rk.Part>
+    awake: Vec<rk.Part>
+    dance: Vec<rk.Part>
+    hats: [rk.Part; 10]
+    heads: [rk.Part; 6]
+    tufts: [rk.Part; 3]
+    /// A light that gets weak slowly, and one that is even in its middle.
+    glow: b2d.Image
+    soft: b2d.Image
+    white: b2d.Image
+    /// The pictures of the ten forests for the book.
+    book: b2d.Image
+}
+
+fn kid_art(s: rk.Sheet, n: u32) -> KidArt fails { b2d.Error } {
+    let leg = if n == 2 { "wheel" } else { "kid${n}_leg" }
+    KidArt { head: s.part("kid${n}_head")?, back: s.part("kid${n}_back")?, body: s.part("kid${n}_body")?, arm: s.part("kid${n}_arm")?, hand: s.part("kid${n}_hand")?, leg: s.part(leg)? }
+}
+fn pet_art(s: rk.Sheet, n: u32) -> PetArt fails { b2d.Error } {
+    let wing = if n < 2 { "pet3_wing" } else { "pet${n}_wing" }
+    PetArt { body: s.part("pet${n}_body")?, head: s.part("pet${n}_head")?, leg: s.part("pet${n}_leg")?, tail: s.part("pet${n}_tail")?, ear: s.part("pet${n}_ear")?, wing: s.part(wing)? }
+}
+
+/// A round light whose middle is even. It makes the areas that stay bright.
+fn soft_light(mut g: b2d.Game) -> b2d.Image needs { b2d.Host } {
+    let px: Vec<u8> = Vec.with_capacity(128 * 128 * 4)
+    for y in 0..128u32 {
+        for x in 0..128u32 {
+            let far = std.f32.hypot(x.to_f32() - 63.5, y.to_f32() - 63.5) / 63.0
+            let k = rk.smooth(rk.clamp((1.0 - far) * 1.7, 0.0, 1.0))
+            for _ in 0..3u32 { px.push(255) }
+            px.push((k * 255.0).to_u8())
+        }
+    }
+    g.make_image(128, 128, move px).centered()
+}
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.load(mut g)?
+    let p: Vec<rk.Part> = []
+    for i in 0..PARTS.len() { p.push(s.part(PARTS[i])?) }
+    let (asleep, awake, dance): (Vec<rk.Part>, Vec<rk.Part>, Vec<rk.Part>) = ([], [], [])
+    for i in 0..KINDS.len() {
+        let name = KINDS[i]
+        // A lantern and a signal have their own way to be drawn.
+        if i == K_LANTERN || i == K_SIGNAL {
+            for _ in 0..1u32 { asleep.push(p[P_LANTERN_POST]); awake.push(p[P_LANTERN_POST]); dance.push(p[P_LANTERN_POST]) }
+            continue
+        }
+        asleep.push(s.part("${name}_sleep")?)
+        awake.push(s.part("${name}_a")?)
+        dance.push(s.part("${name}_b") catch { _ => s.part("${name}_a")? })
+    }
+    Art {
+        p: move p
+        kids: [kid_art(s, 0)?, kid_art(s, 1)?, kid_art(s, 2)?, kid_art(s, 3)?]
+        pets: [pet_art(s, 0)?, pet_art(s, 1)?, pet_art(s, 2)?, pet_art(s, 3)?]
+        asleep: move asleep, awake: move awake, dance: move dance
+        hats: [s.part("dot")?, s.part("fly_hat1")?, s.part("fly_hat2")?, s.part("fly_hat3")?, s.part("fly_hat4")?, s.part("fly_hat5")?, s.part("fly_hat6")?, s.part("fly_hat7")?, s.part("fly_hat8")?, s.part("fly_hat9")?]
+        heads: [s.part("head0")?, s.part("head1")?, s.part("head2")?, s.part("head3")?, s.part("head4")?, s.part("head5")?]
+        tufts: [s.part("tuft0")?, s.part("tuft1")?, s.part("tuft2")?]
+        glow: rk.glow(mut g), soft: soft_light(mut g), white: rk.white(mut g)
+        book: g.load_image("book.jpg")?
+    }
+}
+
+fn draw(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, size: f32) needs { b2d.Host } { rk.put_with(mut g, p, x, y, 0.0, size, size) }
+fn shine(mut g: b2d.Game, i: b2d.Image, x: f32, y: f32, r: f32) needs { b2d.Host } { g.place(i, b2d.Place { x, y, sx: r / 64.0, sy: r / 64.0 }) }
+fn white() -> b2d.Color { b2d.hex(0xFFFFFF) }

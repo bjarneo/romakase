@@ -1,0 +1,372 @@
+/// The numbers of all pictures. art/names.py writes this file from data/art.txt.
+namespace game
+
+const PARTS: [str; 333] = [
+    "badger_a", "badger_b", "badger_sleep", "ball", "bat_a", "bat_b", "bat_sleep", "bigcap", "bigfoot", "bird_a"
+    "bird_b", "bird_sleep", "bloom_a", "bloom_eye", "bloom_leaf", "bloom_sleep", "bubble", "bush", "butterfly", "caster"
+    "chair", "clock_a", "clock_hand", "clock_sleep", "cloud", "cloudtree", "column", "cone", "crab_a", "crab_b"
+    "crab_sleep", "crown0", "crown1", "crown2", "crystal_a", "crystal_b", "crystal_sleep", "dot", "dragonfly_a", "dragonfly_b"
+    "dragonfly_sleep", "duck_a", "duck_b", "duck_sleep", "face_a", "face_b", "face_s", "face_w", "far_cloud", "far_cone"
+    "far_pine", "far_round", "far_shroom", "far_spike", "far_tall", "fern", "flake", "fly_a", "fly_hat1", "fly_hat2"
+    "fly_hat3", "fly_hat4", "fly_hat5", "fly_hat6", "fly_hat7", "fly_hat8", "fly_hat9", "fly_s", "fly_wing", "fox_a"
+    "fox_b", "fox_sleep", "frog0_a", "frog0_b", "frog0_sleep", "frog1_a", "frog1_b", "frog1_sleep", "frog2_a", "frog2_b"
+    "frog2_sleep", "g_arm", "g_fern", "g_hedge", "g_post", "g_step", "g_thorn", "giant0", "giant0_awake", "giant0_sleep"
+    "giant1", "giant1_awake", "giant1_sleep", "giant1_throat", "giant2", "giant2_awake", "giant2_lit", "giant2_sleep", "giant3", "giant3_awake"
+    "giant3_sleep", "giant4_a", "giant4_b", "giant4_sleep", "giant5", "giant5_awake", "giant5_lit", "giant5_sleep", "giant6", "giant6_awake"
+    "giant6_lit", "giant6_sleep", "giant7", "giant7_awake", "giant7_fin", "giant7_sleep", "giant7_tail", "giant8", "giant8_awake", "giant8_sleep"
+    "giant9", "giant9_awake", "giant9_sleep", "hare_a", "hare_b", "hare_sleep", "head0", "head1", "head2", "head3"
+    "head4", "head5", "heap", "heart", "hedgehog_a", "hedgehog_b", "hedgehog_sleep", "ice", "jar", "kid0_arm"
+    "kid0_back", "kid0_body", "kid0_hand", "kid0_head", "kid0_leg", "kid1_arm", "kid1_back", "kid1_body", "kid1_hand", "kid1_head"
+    "kid1_leg", "kid2_arm", "kid2_back", "kid2_body", "kid2_hand", "kid2_head", "kid3_arm", "kid3_back", "kid3_body", "kid3_hand"
+    "kid3_head", "kid3_leg", "kid3_tail", "ladybird_a", "ladybird_b", "ladybird_sleep", "lantern_cap", "lantern_glass", "lantern_post", "leaf"
+    "lock", "mole_a", "mole_b", "mole_sleep", "moonstone_a", "moonstone_b", "moonstone_sleep", "mouse_a", "mouse_b", "mouse_sleep"
+    "near_fern", "near_grass", "near_leaves", "net", "note", "owl_body", "owl_feet", "owl_open", "owl_shut", "owl_wing"
+    "pebbles", "pendulum", "pet0_body", "pet0_ear", "pet0_head", "pet0_leg", "pet0_tail", "pet1_body", "pet1_ear", "pet1_head"
+    "pet1_leg", "pet1_tail", "pet2_body", "pet2_ear", "pet2_head", "pet2_leg", "pet2_tail", "pet2_wing", "pet3_body", "pet3_ear"
+    "pet3_head", "pet3_leg", "pet3_tail", "pet3_wing", "petal", "pine", "puff", "puffin_a", "puffin_b", "puffin_sleep"
+    "rabbit_a", "rabbit_b", "rabbit_sleep", "reed", "ring", "rock", "seal_a", "seal_b", "seal_sleep", "sheep_a"
+    "sheep_b", "sheep_sleep", "shell_a", "shell_sleep", "shroom0_a", "shroom0_b", "shroom0_sleep", "shroom1_a", "shroom1_b", "shroom1_sleep"
+    "shroom2_a", "shroom2_b", "shroom2_sleep", "shrooms", "signal_glass", "signal_post", "snail_a", "snail_b", "snail_sleep", "snowcaps"
+    "snowlamp_a", "snowlamp_sleep", "spark", "squirrel_a", "squirrel_b", "squirrel_sleep", "star", "starlamp_a", "starlamp_b", "starlamp_sleep"
+    "stem0", "stem1", "t_acorn", "t_bell", "t_bellhead", "t_box", "t_bubble", "t_buoy", "t_castle", "t_chime"
+    "t_conch", "t_cuckoo", "t_door", "t_drip", "t_drop", "t_drum", "t_echo", "t_fir", "t_firsnow", "t_fish"
+    "t_flag", "t_flowerface", "t_gear", "t_harp", "t_hat", "t_icicle", "t_key", "t_kite", "t_leaves", "t_letter"
+    "t_lever", "t_leverbase", "t_mouth", "t_pad", "t_pinwheel", "t_pipe", "t_plank", "t_raincloud", "t_rooster", "t_scope"
+    "t_seesaw", "t_shard", "t_snowhead", "t_snowman", "t_spider", "t_spring", "t_stump", "t_sun", "t_swing", "t_vane"
+    "t_vanes", "t_whistle", "train_wheel", "trunk0", "trunk1", "trunk2", "tuft0", "tuft1", "tuft2", "turtle_a"
+    "turtle_b", "turtle_sleep", "ui_arrow", "ui_book", "ui_hand", "ui_jar", "ui_moon", "ui_net", "ui_ok", "wagon"
+    "wheel", "yolk", "zed"
+]
+const P_BADGER_A: u64 = 0
+const P_BADGER_B: u64 = 1
+const P_BADGER_SLEEP: u64 = 2
+const P_BALL: u64 = 3
+const P_BAT_A: u64 = 4
+const P_BAT_B: u64 = 5
+const P_BAT_SLEEP: u64 = 6
+const P_BIGCAP: u64 = 7
+const P_BIGFOOT: u64 = 8
+const P_BIRD_A: u64 = 9
+const P_BIRD_B: u64 = 10
+const P_BIRD_SLEEP: u64 = 11
+const P_BLOOM_A: u64 = 12
+const P_BLOOM_EYE: u64 = 13
+const P_BLOOM_LEAF: u64 = 14
+const P_BLOOM_SLEEP: u64 = 15
+const P_BUBBLE: u64 = 16
+const P_BUSH: u64 = 17
+const P_BUTTERFLY: u64 = 18
+const P_CASTER: u64 = 19
+const P_CHAIR: u64 = 20
+const P_CLOCK_A: u64 = 21
+const P_CLOCK_HAND: u64 = 22
+const P_CLOCK_SLEEP: u64 = 23
+const P_CLOUD: u64 = 24
+const P_CLOUDTREE: u64 = 25
+const P_COLUMN: u64 = 26
+const P_CONE: u64 = 27
+const P_CRAB_A: u64 = 28
+const P_CRAB_B: u64 = 29
+const P_CRAB_SLEEP: u64 = 30
+const P_CROWN0: u64 = 31
+const P_CROWN1: u64 = 32
+const P_CROWN2: u64 = 33
+const P_CRYSTAL_A: u64 = 34
+const P_CRYSTAL_B: u64 = 35
+const P_CRYSTAL_SLEEP: u64 = 36
+const P_DOT: u64 = 37
+const P_DRAGONFLY_A: u64 = 38
+const P_DRAGONFLY_B: u64 = 39
+const P_DRAGONFLY_SLEEP: u64 = 40
+const P_DUCK_A: u64 = 41
+const P_DUCK_B: u64 = 42
+const P_DUCK_SLEEP: u64 = 43
+const P_FACE_A: u64 = 44
+const P_FACE_B: u64 = 45
+const P_FACE_S: u64 = 46
+const P_FACE_W: u64 = 47
+const P_FAR_CLOUD: u64 = 48
+const P_FAR_CONE: u64 = 49
+const P_FAR_PINE: u64 = 50
+const P_FAR_ROUND: u64 = 51
+const P_FAR_SHROOM: u64 = 52
+const P_FAR_SPIKE: u64 = 53
+const P_FAR_TALL: u64 = 54
+const P_FERN: u64 = 55
+const P_FLAKE: u64 = 56
+const P_FLY_A: u64 = 57
+const P_FLY_HAT1: u64 = 58
+const P_FLY_HAT2: u64 = 59
+const P_FLY_HAT3: u64 = 60
+const P_FLY_HAT4: u64 = 61
+const P_FLY_HAT5: u64 = 62
+const P_FLY_HAT6: u64 = 63
+const P_FLY_HAT7: u64 = 64
+const P_FLY_HAT8: u64 = 65
+const P_FLY_HAT9: u64 = 66
+const P_FLY_S: u64 = 67
+const P_FLY_WING: u64 = 68
+const P_FOX_A: u64 = 69
+const P_FOX_B: u64 = 70
+const P_FOX_SLEEP: u64 = 71
+const P_FROG0_A: u64 = 72
+const P_FROG0_B: u64 = 73
+const P_FROG0_SLEEP: u64 = 74
+const P_FROG1_A: u64 = 75
+const P_FROG1_B: u64 = 76
+const P_FROG1_SLEEP: u64 = 77
+const P_FROG2_A: u64 = 78
+const P_FROG2_B: u64 = 79
+const P_FROG2_SLEEP: u64 = 80
+const P_G_ARM: u64 = 81
+const P_G_FERN: u64 = 82
+const P_G_HEDGE: u64 = 83
+const P_G_POST: u64 = 84
+const P_G_STEP: u64 = 85
+const P_G_THORN: u64 = 86
+const P_GIANT0: u64 = 87
+const P_GIANT0_AWAKE: u64 = 88
+const P_GIANT0_SLEEP: u64 = 89
+const P_GIANT1: u64 = 90
+const P_GIANT1_AWAKE: u64 = 91
+const P_GIANT1_SLEEP: u64 = 92
+const P_GIANT1_THROAT: u64 = 93
+const P_GIANT2: u64 = 94
+const P_GIANT2_AWAKE: u64 = 95
+const P_GIANT2_LIT: u64 = 96
+const P_GIANT2_SLEEP: u64 = 97
+const P_GIANT3: u64 = 98
+const P_GIANT3_AWAKE: u64 = 99
+const P_GIANT3_SLEEP: u64 = 100
+const P_GIANT4_A: u64 = 101
+const P_GIANT4_B: u64 = 102
+const P_GIANT4_SLEEP: u64 = 103
+const P_GIANT5: u64 = 104
+const P_GIANT5_AWAKE: u64 = 105
+const P_GIANT5_LIT: u64 = 106
+const P_GIANT5_SLEEP: u64 = 107
+const P_GIANT6: u64 = 108
+const P_GIANT6_AWAKE: u64 = 109
+const P_GIANT6_LIT: u64 = 110
+const P_GIANT6_SLEEP: u64 = 111
+const P_GIANT7: u64 = 112
+const P_GIANT7_AWAKE: u64 = 113
+const P_GIANT7_FIN: u64 = 114
+const P_GIANT7_SLEEP: u64 = 115
+const P_GIANT7_TAIL: u64 = 116
+const P_GIANT8: u64 = 117
+const P_GIANT8_AWAKE: u64 = 118
+const P_GIANT8_SLEEP: u64 = 119
+const P_GIANT9: u64 = 120
+const P_GIANT9_AWAKE: u64 = 121
+const P_GIANT9_SLEEP: u64 = 122
+const P_HARE_A: u64 = 123
+const P_HARE_B: u64 = 124
+const P_HARE_SLEEP: u64 = 125
+const P_HEAD0: u64 = 126
+const P_HEAD1: u64 = 127
+const P_HEAD2: u64 = 128
+const P_HEAD3: u64 = 129
+const P_HEAD4: u64 = 130
+const P_HEAD5: u64 = 131
+const P_HEAP: u64 = 132
+const P_HEART: u64 = 133
+const P_HEDGEHOG_A: u64 = 134
+const P_HEDGEHOG_B: u64 = 135
+const P_HEDGEHOG_SLEEP: u64 = 136
+const P_ICE: u64 = 137
+const P_JAR: u64 = 138
+const P_KID0_ARM: u64 = 139
+const P_KID0_BACK: u64 = 140
+const P_KID0_BODY: u64 = 141
+const P_KID0_HAND: u64 = 142
+const P_KID0_HEAD: u64 = 143
+const P_KID0_LEG: u64 = 144
+const P_KID1_ARM: u64 = 145
+const P_KID1_BACK: u64 = 146
+const P_KID1_BODY: u64 = 147
+const P_KID1_HAND: u64 = 148
+const P_KID1_HEAD: u64 = 149
+const P_KID1_LEG: u64 = 150
+const P_KID2_ARM: u64 = 151
+const P_KID2_BACK: u64 = 152
+const P_KID2_BODY: u64 = 153
+const P_KID2_HAND: u64 = 154
+const P_KID2_HEAD: u64 = 155
+const P_KID3_ARM: u64 = 156
+const P_KID3_BACK: u64 = 157
+const P_KID3_BODY: u64 = 158
+const P_KID3_HAND: u64 = 159
+const P_KID3_HEAD: u64 = 160
+const P_KID3_LEG: u64 = 161
+const P_KID3_TAIL: u64 = 162
+const P_LADYBIRD_A: u64 = 163
+const P_LADYBIRD_B: u64 = 164
+const P_LADYBIRD_SLEEP: u64 = 165
+const P_LANTERN_CAP: u64 = 166
+const P_LANTERN_GLASS: u64 = 167
+const P_LANTERN_POST: u64 = 168
+const P_LEAF: u64 = 169
+const P_LOCK: u64 = 170
+const P_MOLE_A: u64 = 171
+const P_MOLE_B: u64 = 172
+const P_MOLE_SLEEP: u64 = 173
+const P_MOONSTONE_A: u64 = 174
+const P_MOONSTONE_B: u64 = 175
+const P_MOONSTONE_SLEEP: u64 = 176
+const P_MOUSE_A: u64 = 177
+const P_MOUSE_B: u64 = 178
+const P_MOUSE_SLEEP: u64 = 179
+const P_NEAR_FERN: u64 = 180
+const P_NEAR_GRASS: u64 = 181
+const P_NEAR_LEAVES: u64 = 182
+const P_NET: u64 = 183
+const P_NOTE: u64 = 184
+const P_OWL_BODY: u64 = 185
+const P_OWL_FEET: u64 = 186
+const P_OWL_OPEN: u64 = 187
+const P_OWL_SHUT: u64 = 188
+const P_OWL_WING: u64 = 189
+const P_PEBBLES: u64 = 190
+const P_PENDULUM: u64 = 191
+const P_PET0_BODY: u64 = 192
+const P_PET0_EAR: u64 = 193
+const P_PET0_HEAD: u64 = 194
+const P_PET0_LEG: u64 = 195
+const P_PET0_TAIL: u64 = 196
+const P_PET1_BODY: u64 = 197
+const P_PET1_EAR: u64 = 198
+const P_PET1_HEAD: u64 = 199
+const P_PET1_LEG: u64 = 200
+const P_PET1_TAIL: u64 = 201
+const P_PET2_BODY: u64 = 202
+const P_PET2_EAR: u64 = 203
+const P_PET2_HEAD: u64 = 204
+const P_PET2_LEG: u64 = 205
+const P_PET2_TAIL: u64 = 206
+const P_PET2_WING: u64 = 207
+const P_PET3_BODY: u64 = 208
+const P_PET3_EAR: u64 = 209
+const P_PET3_HEAD: u64 = 210
+const P_PET3_LEG: u64 = 211
+const P_PET3_TAIL: u64 = 212
+const P_PET3_WING: u64 = 213
+const P_PETAL: u64 = 214
+const P_PINE: u64 = 215
+const P_PUFF: u64 = 216
+const P_PUFFIN_A: u64 = 217
+const P_PUFFIN_B: u64 = 218
+const P_PUFFIN_SLEEP: u64 = 219
+const P_RABBIT_A: u64 = 220
+const P_RABBIT_B: u64 = 221
+const P_RABBIT_SLEEP: u64 = 222
+const P_REED: u64 = 223
+const P_RING: u64 = 224
+const P_ROCK: u64 = 225
+const P_SEAL_A: u64 = 226
+const P_SEAL_B: u64 = 227
+const P_SEAL_SLEEP: u64 = 228
+const P_SHEEP_A: u64 = 229
+const P_SHEEP_B: u64 = 230
+const P_SHEEP_SLEEP: u64 = 231
+const P_SHELL_A: u64 = 232
+const P_SHELL_SLEEP: u64 = 233
+const P_SHROOM0_A: u64 = 234
+const P_SHROOM0_B: u64 = 235
+const P_SHROOM0_SLEEP: u64 = 236
+const P_SHROOM1_A: u64 = 237
+const P_SHROOM1_B: u64 = 238
+const P_SHROOM1_SLEEP: u64 = 239
+const P_SHROOM2_A: u64 = 240
+const P_SHROOM2_B: u64 = 241
+const P_SHROOM2_SLEEP: u64 = 242
+const P_SHROOMS: u64 = 243
+const P_SIGNAL_GLASS: u64 = 244
+const P_SIGNAL_POST: u64 = 245
+const P_SNAIL_A: u64 = 246
+const P_SNAIL_B: u64 = 247
+const P_SNAIL_SLEEP: u64 = 248
+const P_SNOWCAPS: u64 = 249
+const P_SNOWLAMP_A: u64 = 250
+const P_SNOWLAMP_SLEEP: u64 = 251
+const P_SPARK: u64 = 252
+const P_SQUIRREL_A: u64 = 253
+const P_SQUIRREL_B: u64 = 254
+const P_SQUIRREL_SLEEP: u64 = 255
+const P_STAR: u64 = 256
+const P_STARLAMP_A: u64 = 257
+const P_STARLAMP_B: u64 = 258
+const P_STARLAMP_SLEEP: u64 = 259
+const P_STEM0: u64 = 260
+const P_STEM1: u64 = 261
+const P_T_ACORN: u64 = 262
+const P_T_BELL: u64 = 263
+const P_T_BELLHEAD: u64 = 264
+const P_T_BOX: u64 = 265
+const P_T_BUBBLE: u64 = 266
+const P_T_BUOY: u64 = 267
+const P_T_CASTLE: u64 = 268
+const P_T_CHIME: u64 = 269
+const P_T_CONCH: u64 = 270
+const P_T_CUCKOO: u64 = 271
+const P_T_DOOR: u64 = 272
+const P_T_DRIP: u64 = 273
+const P_T_DROP: u64 = 274
+const P_T_DRUM: u64 = 275
+const P_T_ECHO: u64 = 276
+const P_T_FIR: u64 = 277
+const P_T_FIRSNOW: u64 = 278
+const P_T_FISH: u64 = 279
+const P_T_FLAG: u64 = 280
+const P_T_FLOWERFACE: u64 = 281
+const P_T_GEAR: u64 = 282
+const P_T_HARP: u64 = 283
+const P_T_HAT: u64 = 284
+const P_T_ICICLE: u64 = 285
+const P_T_KEY: u64 = 286
+const P_T_KITE: u64 = 287
+const P_T_LEAVES: u64 = 288
+const P_T_LETTER: u64 = 289
+const P_T_LEVER: u64 = 290
+const P_T_LEVERBASE: u64 = 291
+const P_T_MOUTH: u64 = 292
+const P_T_PAD: u64 = 293
+const P_T_PINWHEEL: u64 = 294
+const P_T_PIPE: u64 = 295
+const P_T_PLANK: u64 = 296
+const P_T_RAINCLOUD: u64 = 297
+const P_T_ROOSTER: u64 = 298
+const P_T_SCOPE: u64 = 299
+const P_T_SEESAW: u64 = 300
+const P_T_SHARD: u64 = 301
+const P_T_SNOWHEAD: u64 = 302
+const P_T_SNOWMAN: u64 = 303
+const P_T_SPIDER: u64 = 304
+const P_T_SPRING: u64 = 305
+const P_T_STUMP: u64 = 306
+const P_T_SUN: u64 = 307
+const P_T_SWING: u64 = 308
+const P_T_VANE: u64 = 309
+const P_T_VANES: u64 = 310
+const P_T_WHISTLE: u64 = 311
+const P_TRAIN_WHEEL: u64 = 312
+const P_TRUNK0: u64 = 313
+const P_TRUNK1: u64 = 314
+const P_TRUNK2: u64 = 315
+const P_TUFT0: u64 = 316
+const P_TUFT1: u64 = 317
+const P_TUFT2: u64 = 318
+const P_TURTLE_A: u64 = 319
+const P_TURTLE_B: u64 = 320
+const P_TURTLE_SLEEP: u64 = 321
+const P_UI_ARROW: u64 = 322
+const P_UI_BOOK: u64 = 323
+const P_UI_HAND: u64 = 324
+const P_UI_JAR: u64 = 325
+const P_UI_MOON: u64 = 326
+const P_UI_NET: u64 = 327
+const P_UI_OK: u64 = 328
+const P_WAGON: u64 = 329
+const P_WHEEL: u64 = 330
+const P_YOLK: u64 = 331
+const P_ZED: u64 = 332

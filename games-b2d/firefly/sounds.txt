@@ -1,0 +1,22 @@
+bubbles | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+chilly | https://opengameart.org/content/winter-wind | CC0 | by gerardogc2378
+clap | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by 
+creak | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by LunaVR
+crickets | https://opengameart.org/content/crickets-ambient-noise-loopable | CC0 | by 2DPIXX
+gust | https://opengameart.org/content/wind1 | CC0 | by qubodup
+ice | https://opengameart.org/content/ice-breakingshattering | CC0 | by Chris_M_The_Gam...
+page | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by LunaVR
+pop | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+rain | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+rustle | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by LunaVR
+snow | https://opengameart.org/content/walking-on-snow-sound | CC0 | by Corerupted
+spark | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by Snabisch
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+step0 | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | CC0 | by qubodup
+step1 | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | CC0 | by qubodup
+step2 | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | CC0 | by qubodup
+step3 | https://opengameart.org/content/4-dry-snow-steps | CC0 | by 
+step4 | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | CC0 | by qubodup
+swish | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+water | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+wind | https://opengameart.org/content/wind1 | CC0 | by qubodup

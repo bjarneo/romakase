@@ -1,0 +1,358 @@
+/// Things to touch, for fun only. Each one answers when a child comes to it or presses A near it.
+namespace game
+
+// The numbers of the toys, as in TOYS.
+const O_SPRING: u32 = 0
+const O_ROLLER: u32 = 3
+const O_SEESAW: u32 = 4
+const O_KEYS: u32 = 12
+const O_SWING: u32 = 14
+const O_ACORN: u32 = 17
+const O_CHIME: u32 = 18
+const O_DRIP: u32 = 20
+const O_SPIDER: u32 = 21
+const O_ICICLE: u32 = 24
+const O_SLIDE: u32 = 25
+const O_PUDDLE: u32 = 13
+const O_TRAMP: u32 = 33
+const O_RAIN: u32 = 34
+
+/// How near a child must be.
+fn toy_reach(kind: u32) -> f32 { match kind { 12 => 38.0, 13 | 25 => 62.0, 4 => 104.0, 14 | 18 | 24 | 20 => 74.0, _ => 60.0 } }
+/// Toys at the back can only be reached from the front, so they reach further down.
+fn toy_deep(y: f32) -> f32 { if y < 545.0 { 78.0 } else { 34.0 } }
+
+/// A press of A near a toy.
+fn World.touch(mut w: World, who: u64, pressed: bool) {
+    let k = w.kids[who]
+    let _ = pressed
+    for i in 0..w.toys.len() {
+        let t = w.toys[i]
+        if std.f32.abs(k.x - t.x) > toy_reach(t.kind) + 42.0 || std.f32.abs(k.y - t.y) > toy_deep(t.y) + 22.0 || t.t < 0.4 { continue }
+        w.play_toy(i, who)
+        return
+    }
+}
+
+/// The toy answers.
+fn World.play_toy(mut w: World, i: u64, who: u64) {
+    let t = w.toys[i]
+    let k = w.kids[who]
+    t.t = 0.0
+    t.n += 1
+    t.v += 8.0
+    if !t.found { t.found = true; w.toys_found += 1 }
+    let (x, y) = (t.x, t.y)
+    let up = (t.n % 5).to_i32()
+    let jump: f32 = 0.0
+    match t.kind {
+        0 => { jump = 470.0; w.noise(N_SPRING, x, 0.7, 0.9 + 0.08 * up.to_f32()); w.note(V_PLUCK, up, x, y, 0.6) }
+        1 => { for _ in 0..12u32 { let s = w.dice.range(-90.0, 90.0); w.bit(Bit { part: P_STAR, x: x + s * 0.2, y: y - 112.0, vx: s + 30.0, vy: w.dice.range(-110.0, -40.0), pull: -10.0, drag: 0.5, age: 0.0, life: 2.6, size: 0.36, grow: 0.0, angle: 0.0, spin: 1.5, color: 0xFFFFFF, glows: false }) }; w.noise(N_WIND, x, 0.4, 1.4); for q in 0..3i32 { w.note(V_BOX, q + 3, x, y, 0.35) } }
+        2 => { for q in 0..3i32 { w.note(V_PLUCK, q * 2 + up % 2, x, y, 0.45) }; w.burst(P_PETAL, 8, x, y - 118.0, 140.0, 60.0, 1.0, 1.4, 0xFFD23B, false) }
+        3 => { w.noise(N_SQUEAK, x, 0.5, w.dice.range(0.95, 1.15)); w.note(V_WOOD, up, x, y, 0.5) }
+        4 => { jump = 250.0; t.on = k.x > x; w.noise(N_SPRING, x, 0.5, 0.7); if w.people == 2 { let o = w.kids[1 - who]; if std.f32.abs(o.x - x) < 130.0 && std.f32.abs(o.y - y) < 60.0 && o.z <= 0.0 { w.kids[1 - who].vz = 440.0; w.kids[1 - who].z = 0.1; w.kids[1 - who].glad = 1.0 } } }
+        5 => { w.note(V_DRUM, up, x, y, 0.9); w.ring(x, y - 50.0, 2.0, 0.4, 0xFFE0B0) }
+        6 => { w.noise(N_RUSTLE, x, 0.7, 1.0); for _ in 0..5u32 { let c = w.place.flowers[w.dice.below(5)]; let s = w.dice.range(-90.0, 90.0); w.bit(Bit { part: P_BUTTERFLY, x: x + s * 0.4, y: y - 50.0, vx: s, vy: w.dice.range(-120.0, -50.0), pull: -16.0, drag: 0.3, age: 0.0, life: 3.2, size: 0.8, grow: 0.0, angle: 0.0, spin: 0.0, color: c, glows: false }) } }
+        7 => { w.noise(N_RUSTLE, x, 0.8, w.dice.range(0.9, 1.2)); for _ in 0..16u32 { let c = [0xE8703Cu32, 0xF2B53A, 0xD9503F, 0xFF9A4A][w.dice.below(4)]; let s = w.dice.range(-170.0, 170.0); w.bit(Bit { part: P_LEAF, x: x + s * 0.15, y: y - 10.0, vx: s, vy: w.dice.range(-300.0, -120.0), pull: 260.0, drag: 1.4, age: 0.0, life: 1.7, size: 0.75, grow: 0.0, angle: s, spin: w.dice.range(-5.0, 5.0), color: c, glows: false }) } }
+        8 => { w.noise(N_SPLASH, x, 0.6, 1.2); w.splash(x - 60.0, y, 7); w.note(V_BOX, up + 1, x, y, 0.4) }
+        9 => { for q in 0..2i32 { w.note(V_BELL, up + q * 2, x, y, 0.55) } }
+        10 => { w.noise(N_BUBBLE, x, 0.6, 1.0); for _ in 0..8u32 { let s = w.dice.range(-60.0, 60.0); w.bit(Bit { part: P_BUBBLE, x: x + s * 0.3, y: y - 100.0, vx: s, vy: w.dice.range(-120.0, -50.0), pull: 0.0, drag: 0.25, age: 0.0, life: w.dice.range(1.8, 3.4), size: w.dice.range(0.4, 1.0), grow: 0.1, angle: 0.0, spin: 0.4, color: 0xFFFFFF, glows: false }) } }
+        11 => { jump = 330.0; w.noise(N_SPRING, x, 0.45, 1.25); w.ring(x, y, 1.6, 0.6, 0xBFF0FF); w.note(V_WOOD, up + 1, x, y, 0.5) }
+        12 => {
+            // Five stones, and each one has its note.
+            let q = rk.clamp((k.x - x) / 62.0 + 2.5, 0.0, 4.0).to_u32()
+            t.n = q
+            w.note(V_WOOD, q.to_i32(), x, y, 0.8)
+            w.ring(x + (q.to_f32() - 2.0) * 62.0, y, 1.5, 0.5, w.place.flowers[q.to_u64()])
+            w.flash(x + (q.to_f32() - 2.0) * 62.0, y - 10.0, 120.0, 0.6, w.place.flowers[q.to_u64()])
+        }
+        13 => { w.noise(N_SPLASH, x, 0.55, w.dice.range(0.9, 1.3)); w.splash(k.x, k.y, 11) }
+        14 => { w.noise(N_CREAK, x, 0.4, 1.0); w.note(V_BOX, up, x, y, 0.4) }
+        15 => { t.on = true; w.noise(N_POP, x, 0.6, 1.1); w.note(V_BELL, 4, x, y, 0.5); w.float_up(P_T_LETTER, x + 10.0, y - 90.0, 1.0, 2.0, 0xFFFFFF); w.float_up(P_HEART, x, y - 100.0, 0.5, 1.6, 0xFFFFFF) }
+        16 => { t.on = true; w.noise(N_CREAK, x, 0.5, 1.3); w.noise(N_ANIMAL + 24, x, 0.6, 1.1) }
+        17 => { w.noise(N_RUSTLE, x, 0.5, 1.2); w.note(V_WOOD, up, x, y, 0.6); w.note(V_WOOD, up + 2, x, y, 0.4) }
+        18 => { for q in 0..5i32 { w.note(V_GLASS, w.dice.below(8).to_i32(), x, y, 0.36 - 0.03 * q.to_f32()) } }
+        19 => { t.on = true; w.noise(N_OWL, x, 0.5, 0.7); w.note(V_BELL, up, x, y, 0.7) }
+        20 => { w.note(V_GLASS, 7 - up, x, y, 0.5) }
+        21 => { w.noise(N_SQUEAK, x, 0.4, 1.4); w.note(V_PLUCK, up + 2, x, y, 0.5) }
+        22 => { w.noise(N_POP, x, 0.6, 0.8); w.note(V_WOOD, up, x, y, 0.5) }
+        23 => { t.on = !t.on; w.noise(N_SNOW, x, 0.7, 1.0); for q in 0..3i32 { w.note(V_BELL, q * 2, x, y, 0.35) }; w.burst(P_FLAKE, 10, x, y - 90.0, 130.0, -20.0, 0.6, 1.4, 0xFFFFFF, false) }
+        24 => { for q in 0..5i32 { w.note(V_GLASS, 7 - q, x, y, 0.34) } }
+        25 => { w.kids[who].slide = 1.2; w.kids[who].vx = k.vx * 1.9; w.noise(N_SWISH, x, 0.5, 0.6); w.note(V_GLASS, up + 2, x, y, 0.3) }
+        26 => { w.noise(N_SNOW, x, 0.8, 0.8); w.burst(P_FLAKE, 14, x, y - 20.0, 210.0, 130.0, 0.6, 1.2, 0xFFFFFF, false); t.on = true }
+        27 => { w.noise(N_WHISTLE, x, 0.6, 1.0); for _ in 0..7u32 { let s = w.dice.range(-30.0, 30.0); w.bit(Bit { part: P_DOT, x, y: y - 112.0, vx: s, vy: w.dice.range(-130.0, -60.0), pull: 0.0, drag: 0.8, age: 0.0, life: 1.4, size: 1.0, grow: 1.6, angle: 0.0, spin: 0.0, color: 0xFFFFFF, glows: false }) } }
+        28 => { t.on = !t.on; w.noise(N_TICK, x, 0.8, 0.8); w.note(V_BELL, if t.on { 4 } else { 0 }, x, y, 0.5); w.flash(x, y - 60.0, 260.0, 0.9, if t.on { 0x7CFF9A } else { 0xFF8A7A }) }
+        29 => { t.v += 6.0; w.noise(N_WIND, x, 0.4, 1.2); w.note(V_PLUCK, up, x, y, 0.4) }
+        30 => { t.on = true; w.noise(N_POP, x, 0.6, 1.0); w.note(V_WOOD, up + 1, x, y, 0.5) }
+        31 => { w.noise(N_WIND, x, 0.6, 0.8); for q in 0..3u32 { w.float_up(P_NOTE, x + 40.0, y - 30.0, 0.5, 1.6 + 0.2 * q.to_f32(), 0xFFFFFF) }; w.note(V_BELL, up, x, y, 0.6) }
+        32 => { w.note(V_BELL, 0, x, y, 0.7); w.splash(x, y + 4.0, 5) }
+        33 => { jump = 540.0; w.noise(N_SPRING, x, 0.6, 1.1); w.note(V_GLASS, up, x, y, 0.5); w.burst(P_DOT, 7, x, y - 10.0, 120.0, 10.0, 0.8, 0.7, 0xFFFFFF, false) }
+        34 => { t.on = true; w.noise(N_RAIN, x, 0.6, 1.0); w.note(V_BOX, 5 - up, x, y, 0.5) }
+        35 => { t.on = true; w.noise(N_WIND, x, 0.6, 1.0); w.note(V_BOX, up + 2, x, y, 0.5) }
+        36 => { for q in 0..6i32 { w.note(V_PLUCK, q + up % 2, x, y, 0.36) } }
+        37 => { t.on = true; w.noise(N_CUCKOO, x, 0.8, 1.0) }
+        38 => { w.noise(N_TICK, x, 0.8, 1.0); w.note(V_WOOD, up, x, y, 0.5) }
+        39 => { t.v += 8.0; w.noise(N_CROW, x, 0.5, 1.0) }
+        40 => { w.note(V_GLASS, up, x, y, 0.6); w.note(V_BELL, up, x, y, 0.4); w.burst(P_SPARK, 8, x, y - 40.0, 130.0, 60.0, 0.7, 1.0, 0xFFF3C0, true) }
+        _ => { t.on = true; w.star.wait = rk.min(w.star.wait, 0.4); for q in 0..4i32 { w.note(V_BOX, 7 - q, x, y, 0.35) } }
+    }
+    if jump > 0.0 && k.z <= 1.0 && k.bubble < 0.0 { w.kids[who].vz = jump; w.kids[who].z = 0.1; w.kids[who].glad = rk.max(k.glad, 0.8) } else { w.kids[who].glad = rk.max(k.glad, 0.45) }
+    w.toys[i] = t
+    w.news(false)
+}
+fn World.splash(mut w: World, x: f32, y: f32, n: u32) {
+    for _ in 0..n { let s = w.dice.range(-130.0, 130.0); w.bit(Bit { part: P_T_DROP, x: x + s * 0.15, y: y - 4.0, vx: s, vy: w.dice.range(-250.0, -110.0), pull: 700.0, drag: 0.2, age: 0.0, life: 0.65, size: 0.62, grow: 0.0, angle: 0.0, spin: 0.0, color: 0xFFFFFF, glows: false }) }
+    w.ring(x, y, 1.4, 0.6, 0xBFF0FF)
+}
+
+fn World.step_toys(mut w: World, dt: f32) {
+    for i in 0..w.toys.len() {
+        let t = w.toys[i]
+        t.t += dt
+        t.v += (-t.s * 210.0 - t.v * 6.0) * dt
+        t.s += t.v * dt
+        // The hedgehog rolls away, and waits there.
+        if t.kind == O_ROLLER && t.t < 1.1 { t.x += (if t.n % 2 == 1 { 150.0 } else { -150.0 }) * (1.0 - t.t / 1.1) * 1.5 * dt }
+        if t.kind == O_RAIN && t.t < 3.0 && t.on {
+            if w.dice.chance(dt * 30.0) { let q = w.dice.range(-46.0, 46.0); w.bit(Bit { part: P_T_DROP, x: t.x + q, y: t.y - 176.0, vx: 0.0, vy: 240.0, pull: 200.0, drag: 0.0, age: 0.0, life: 0.6, size: 0.5, grow: 0.0, angle: 0.0, spin: 0.0, color: 0xFFFFFF, glows: false }) }
+        } else if t.t > 3.4 && t.kind != 28 && t.kind != 23 { if t.kind != O_SEESAW { t.on = false } }
+        w.toys[i] = t
+        // Walk into it: one answer for each time.
+        for q in 0..w.people {
+            let k = w.kids[q]
+            if k.bubble >= 0.0 || k.z > 6.0 || w.phase != .Play { continue }
+            let here = if t.kind == O_KEYS { std.f32.abs(k.x - t.x) < 160.0 && std.f32.abs(k.y - t.y) < 30.0 } else { std.f32.abs(k.x - t.x) < toy_reach(t.kind) * 0.82 && std.f32.abs(k.y - t.y) < toy_deep(t.y) }
+            if !here || std.f32.abs(k.vx) + std.f32.abs(k.vy) < 60.0 { continue }
+            if t.kind == O_KEYS {
+                let z = rk.clamp((k.x - t.x) / 62.0 + 2.5, 0.0, 4.0).to_u32()
+                if z != t.n || t.t > 1.6 { w.play_toy(i, q) }
+            } else {
+                let rest: f32 = match t.kind { 0 | 11 | 33 => 0.5, 13 => 0.42, 3 => 1.6, _ => 3.6 }
+                if t.t > rest { w.play_toy(i, q) }
+            }
+        }
+    }
+}
+
+/// Toys that hang from a tree need a tree.
+fn hangs(kind: u32) -> bool { kind == O_SWING || kind == O_CHIME || kind == O_ACORN || kind == O_ICICLE }
+
+/// Draw one toy. What belongs to the ground comes before all others.
+fn draw_flat_toy(mut g: b2d.Game, a: Art, w: World, t: Toy) needs { b2d.Host } {
+    match t.kind {
+        12 => {
+            for q in 0..5u32 {
+                let on = t.n == q && t.t < 0.35
+                let c = b2d.hex(w.place.flowers[q.to_u64()])
+                g.color(if on { c.mix(white(), 0.35) } else { c })
+                draw(mut g, a.p[P_T_KEY], t.x + (q.to_f32() - 2.0) * 62.0, t.y + (if on { 4.0 } else { 0.0 }), 0.92)
+            }
+            g.color(white())
+        }
+        13 => {
+            g.color(b2d.hex(INKY).with_alpha(0.55))
+            g.ellipse(t.x, t.y, 68.0, 20.0)
+            g.color(b2d.hex(0x6FC8F0))
+            g.ellipse(t.x, t.y, 64.0, 17.0)
+            g.color(b2d.hex(0xD8F6FF).with_alpha(0.8))
+            g.ellipse(t.x - 20.0, t.y - 6.0, 16.0, 3.0)
+            g.ellipse(t.x + 24.0, t.y + 6.0, 10.0, 2.2)
+            g.color(white())
+        }
+        25 => {
+            g.color(b2d.hex(0x7FB4E8))
+            g.ellipse(t.x, t.y, 92.0, 22.0)
+            g.color(b2d.hex(0xC8ECFF))
+            g.ellipse(t.x, t.y - 2.0, 87.0, 18.0)
+            g.color(b2d.hex(0xFFFFFF).with_alpha(0.85))
+            g.ellipse(t.x - 34.0, t.y - 8.0, 22.0, 3.0)
+            g.ellipse(t.x + 30.0, t.y + 4.0, 16.0, 2.4)
+            g.color(white())
+        }
+        _ => {}
+    }
+}
+
+fn draw_toy(mut g: b2d.Game, a: Art, w: World, t: Toy) needs { b2d.Host } {
+    let (x, y, now) = (t.x, t.y, w.time)
+    let (sx, sy) = (1.0 - t.s * 0.16, 1.0 + t.s * 0.16)
+    // How far a thing is out that comes out for a time.
+    let out = if t.on { rk.pop(rk.min(1.0, t.t * 4.0)) * rk.min(1.0, rk.max(0.0, 3.4 - t.t) * 4.0) } else { 0.0 }
+    g.color(white())
+    match t.kind {
+        0 => rk.put_with(mut g, a.p[P_T_SPRING], x, y, 0.0, 1.1 * sx, 1.1 * sy)
+        1 => {
+            g.color(b2d.hex(w.place.stem))
+            rk.put_with(mut g, a.p[P_STEM0], x, y, t.s * 0.2, 1.0, 1.05)
+            g.color(white())
+            if t.t > 2.0 { let k = rk.pop(rk.min(1.0, (t.t - 2.0) * 1.5)); rk.put_with(mut g, a.p[P_PUFF], x + 4.0 * std.f32.sin(now + t.seed), y - 114.0, now * 0.2, 1.1 * k, 1.1 * k) } else { g.color(b2d.hex(0xE8F0D0)); g.circle(x, y - 108.0, 7.0); g.color(white()) }
+        }
+        2 => {
+            rk.put_with(mut g, a.p[P_T_FLOWERFACE], x, y, 0.0, 1.0, 1.25 * sy)
+            rk.put_with(mut g, a.p[P_T_SUN], x, y - 118.0, 0.12 * std.f32.sin(now * 1.3 + t.seed) + rk.max(0.0, 1.0 - t.t) * 6.28 * rk.max(0.0, 1.0 - t.t), 0.86 * sy, 0.86 * sy)
+        }
+        3 => {
+            if t.t < 1.3 { let roll = t.t * 9.0 * (if t.n % 2 == 1 { 1.0 } else { -1.0 }); rk.put_with(mut g, a.asleep[K_HEDGEHOG], x, y - 26.0 - 10.0 * std.f32.abs(std.f32.sin(t.t * 6.0)), 0.0, std.f32.cos(roll) * 0.2 + 0.9, 0.95); let _ = roll } else { rk.put_with(mut g, a.awake[K_HEDGEHOG], x, y, 0.0, (if t.n % 2 == 1 { -0.95 } else { 0.95 }) * sx, 0.95 * sy) }
+        }
+        4 => {
+            let lean = rk.clamp((if t.on { 0.17 } else { -0.17 }) + t.s * 0.12, -0.22, 0.22)
+            rk.put_with(mut g, a.p[P_T_PLANK], x, y - 34.0, lean, 1.05, 1.05)
+            draw(mut g, a.p[P_T_SEESAW], x, y, 1.05)
+        }
+        5 => rk.put_with(mut g, a.p[P_T_DRUM], x, y, 0.0, 1.08 * sx, 1.08 * sy)
+        6 => { g.color(b2d.hex(w.place.crown2)); rk.put_with(mut g, a.p[P_BUSH], x, y, 0.0, 1.35 * sx, 1.35 * sy) }
+        7 => rk.put_with(mut g, a.p[P_T_LEAVES], x, y, 0.0, 1.5 * sx, 1.5 * sy)
+        8 => {
+            // The fish jumps in a bow over the water.
+            if t.t < 1.0 { let q = t.t; rk.put_with(mut g, a.p[P_T_FISH], x - 60.0 + 120.0 * q, y - 150.0 * std.f32.sin(q * 3.1416), rk.mix(-1.0, 1.0, q), 1.0, 1.0) } else { rk.put_with(mut g, a.p[P_T_FISH], x + 30.0 * std.f32.sin(now * 0.7 + t.seed), y - 8.0 + 3.0 * std.f32.sin(now * 2.0), 0.0, if std.f32.cos(now * 0.7 + t.seed) > 0.0 { 0.8 } else { -0.8 }, 0.8) }
+        }
+        9 => {
+            draw(mut g, a.p[P_T_BELL], x, y, 1.15)
+            g.color(b2d.hex(w.place.flowers[(t.seed * 0.7).to_u64() % 5]))
+            rk.put_with(mut g, a.p[P_T_BELLHEAD], x + 66.0, y - 104.0, t.s * 0.7 + 0.06 * std.f32.sin(now * 1.6), 1.2, 1.2)
+        }
+        10 => rk.put_with(mut g, a.p[P_T_BUBBLE], x, y, 0.04 * std.f32.sin(now * 1.4 + t.seed), 1.15 * sx, 1.15 * sy)
+        11 => rk.put_with(mut g, a.p[P_T_PAD], x, y + t.s * 6.0, 0.0, 1.0 + t.s * 0.05, 1.0)
+        14 => {
+            // The swing hangs from the tree behind it.
+            let lean = 0.42 * std.f32.sin(t.t * 2.6) * std.f32.exp(-t.t * 0.35) + 0.03 * std.f32.sin(now)
+            rk.put_with(mut g, a.p[P_T_SWING], x, y - 252.0, lean, 1.15, 1.15)
+        }
+        15 => {
+            rk.put_with(mut g, a.p[P_T_FLAG], x + 32.0, y - 70.0, if t.on { 0.0 } else { 1.3 }, 1.1, 1.1)
+            rk.put_with(mut g, a.p[P_T_BOX], x, y, t.s * 0.05, 1.12, 1.12 * sy)
+        }
+        16 => {
+            draw(mut g, a.p[P_T_STUMP], x, y, 1.1)
+            if out > 0.02 { rk.put_with(mut g, a.awake[24], x + 2.0, y - 2.0, 0.0, 0.62 * out, 0.62 * out) }
+            rk.put_with(mut g, a.p[P_T_DOOR], x - 21.0, y - 1.0, 0.0, 1.08 * (1.0 - 0.8 * out), 1.08)
+        }
+        17 => {
+            for q in 0..3u32 {
+                let z = q.to_f32()
+                let from = y - 238.0 + 16.0 * std.f32.sin(z * 2.0)
+                let fall = rk.max(0.0, t.t - z * 0.12)
+                let high = if t.t > 5.0 { from } else { rk.min(y - 14.0 - 34.0 * rk.max(0.0, std.f32.sin(rk.min(3.14, rk.max(0.0, fall - 0.64) * 7.0))), from + 540.0 * fall * fall) }
+                let k = if t.t > 5.0 { rk.pop(rk.min(1.0, (t.t - 5.0) * 2.0)) } else { 1.0 }
+                rk.put_with(mut g, a.p[P_T_ACORN], x + (z - 1.0) * 44.0, high, if t.t > 5.0 { 0.12 * std.f32.sin(now * 1.8 + z) } else { rk.min(fall, 0.9) * 5.0 }, 1.25 * k, 1.25 * k)
+            }
+        }
+        18 => {
+            let lean = t.s * 0.12 + 0.03 * std.f32.sin(now * 1.2)
+            g.color(b2d.hex(INKY))
+            g.line_width(5.0)
+            g.line(x, y - 330.0, x, y - 238.0)
+            g.color(white())
+            rk.put_with(mut g, a.p[P_T_CHIME], x, y - 246.0, lean, 1.2, 1.2)
+            for q in 0..5u32 {
+                let z = q.to_f32() - 2.0
+                g.color(b2d.hex(w.place.flowers[q.to_u64()]))
+                rk.put_with(mut g, a.p[P_T_PIPE], x + z * 16.0 + lean * -50.0, y - 188.0, lean + 0.25 * std.f32.sin(t.t * 9.0 + z) * std.f32.exp(-t.t * 1.6), 1.05, 1.0 + 0.12 * z)
+            }
+            g.color(white())
+        }
+        19 => {
+            rk.put_with(mut g, a.p[P_T_ECHO], x, y, 0.0, 1.1 * sx, 1.1 * sy)
+            if t.on { for q in 0..3u32 { let z = t.t - q.to_f32() * 0.55; if z > 0.0 && z < 0.4 { rk.put_with(mut g, a.p[P_T_MOUTH], x - 1.0, y - 42.0, 0.0, 1.1, 0.5 + std.f32.sin(z / 0.4 * 3.14) * 0.8); g.blend(.Add); g.color(b2d.hex(0xC8B8FF).with_alpha(0.7 - z)); g.line_width(4.0); g.circle_line(x, y - 42.0, 30.0 + z * 190.0); g.blend(.Alpha); g.color(white()) } } }
+        }
+        20 => {
+            rk.put_with(mut g, a.p[P_T_DRIP], x, 96.0, t.s * 0.03, 1.7, 1.7)
+            let q = std.f32.fract(now * 0.35 + t.seed)
+            let drop = if t.t < 0.6 { t.t / 0.6 } else { rk.max(0.0, q * 3.0 - 2.0) }
+            draw(mut g, a.p[P_T_DROP], x, rk.mix(280.0, y - 6.0, drop * drop), 0.9)
+        }
+        21 => {
+            // The spider comes down on its thread, and waves.
+            let down = rk.mix(120.0, y - 210.0, if t.t < 3.6 { rk.pop(rk.min(1.0, t.t * 2.2)) } else { rk.max(0.24, 1.0 - (t.t - 3.6)) }) + 6.0 * std.f32.sin(now * 2.0)
+            g.color(b2d.hex(0xE8E4FF))
+            g.line_width(2.4)
+            g.line(x, 60.0, x, down)
+            g.color(white())
+            rk.put_with(mut g, a.p[P_T_SPIDER], x, down + 10.0, 0.14 * std.f32.sin(now * (if t.t < 3.6 { 9.0 } else { 1.5 })), 1.15, 1.15)
+        }
+        22 => {
+            let up = if t.t < 0.9 { 90.0 * std.f32.sin(t.t / 0.9 * 3.1416) } else { 0.0 }
+            rk.put_with(mut g, a.p[P_T_SNOWMAN], x, y, 0.0, 1.15 * sx, 1.15 * sy)
+            rk.put_with(mut g, a.p[P_T_SNOWHEAD], x, y - 82.0 - t.s * 6.0, t.s * 0.12, 1.15, 1.15)
+            rk.put_with(mut g, a.p[P_T_HAT], x - 2.0, y - 106.0 - up, up * 0.07, 1.1, 1.1)
+        }
+        23 => {
+            rk.put_with(mut g, a.p[P_T_FIR], x, y, t.s * 0.03, 1.5 * sx, 1.5 * sy)
+            if t.t > 4.0 { g.color(white().with_alpha(rk.min(1.0, t.t - 4.0))); rk.put_with(mut g, a.p[P_T_FIRSNOW], x, y, t.s * 0.03, 1.5, 1.5); g.color(white()) }
+            if t.on { for q in 0..7u32 { let z = q.to_f32(); g.color(rainbow(z * 0.23 + (now * 1.5).floor() * 0.23)); g.circle(x + 44.0 * std.f32.sin(z * 2.4) * (1.0 - z * 0.09), y - 40.0 - z * 20.0, 6.5) }; g.color(white()) }
+        }
+        24 => rk.put_with(mut g, a.p[P_T_ICICLE], x, y - 306.0, t.s * 0.03, 1.25, 1.25 * sy)
+        26 => {
+            if out > 0.02 { rk.put_with(mut g, a.awake[K_HARE], x + 4.0, y - 8.0 + 40.0 * (1.0 - out), 0.0, 0.8, 0.8 * out + 0.1) }
+            rk.put_with(mut g, a.p[P_HEAP], x, y + 3.0, 0.0, 1.2 * sx, 1.2 * sy)
+        }
+        27 => rk.put_with(mut g, a.p[P_T_WHISTLE], x, y, 0.0, 1.2 * sx, 1.2 * sy)
+        28 => {
+            let k = rk.pop(rk.min(1.0, t.t * 3.0))
+            let lean = if t.on { rk.mix(-0.6, 0.6, k) } else { rk.mix(0.6, -0.6, k) }
+            rk.put_with(mut g, a.p[P_T_LEVER], x, y - 14.0, lean, 1.2, 1.2)
+            draw(mut g, a.p[P_T_LEVERBASE], x, y, 1.2)
+        }
+        29 => {
+            draw(mut g, a.p[P_T_PINWHEEL], x, y, 1.35)
+            rk.put_with(mut g, a.p[P_T_VANES], x, y - 120.0, now * 0.8 + t.seed + 14.0 * (1.0 - std.f32.exp(-t.t * 1.1)), 1.35, 1.35)
+        }
+        30 => {
+            rk.put_with(mut g, a.p[P_T_FLAG], x, y - 66.0 - 26.0 * out, t.s * 0.1, 1.1, 1.1)
+            if out > 0.02 { rk.put_with(mut g, a.awake[K_CRAB], x + 62.0 * out, y + 4.0, 0.0, 0.5, 0.5) }
+            rk.put_with(mut g, a.p[P_T_CASTLE], x, y, 0.0, 1.2 * sx, 1.2 * sy)
+        }
+        31 => rk.put_with(mut g, a.p[P_T_CONCH], x, y, 0.0, 1.05 * sx, 1.05 * sy)
+        32 => rk.put_with(mut g, a.p[P_T_BUOY], x, y + 3.0 * std.f32.sin(now * 1.6), 0.09 * std.f32.sin(now * 1.3) + t.s * 0.25, 1.1, 1.1)
+        33 => rk.put_with(mut g, a.p[P_CLOUD], x, y - 2.0, 0.0, 1.05 * (1.0 + t.s * 0.1), 0.95 * (1.0 - t.s * 0.2))
+        34 => {
+            if t.on { let k = rk.min(1.0, t.t * 1.2) * rk.min(1.0, rk.max(0.0, 3.4 - t.t) * 2.0); bow(mut g, x, y - 30.0, 100.0, 9.0, k) }
+            rk.put_with(mut g, a.p[P_T_RAINCLOUD], x, y - 196.0 + 5.0 * std.f32.sin(now * 1.4), 0.0, 1.25 * sx, 1.25 * sy)
+        }
+        35 => {
+            let up = out * 110.0
+            let (kx, ky) = (x + 24.0 * std.f32.sin(now * 1.1) + 80.0 * out * std.f32.sin(t.t * 3.4), y - 200.0 - up + 14.0 * std.f32.sin(now * 1.7))
+            g.color(b2d.hex(0xFFF4D8))
+            g.line_width(2.6)
+            g.lines([x, y, x + (kx - x) * 0.3 + 16.0, y - 90.0, kx, ky + 50.0])
+            g.color(white())
+            rk.put_with(mut g, a.p[P_T_KITE], kx, ky, 0.14 * std.f32.sin(now * 1.3) + t.s * 0.1, 1.05, 1.05)
+        }
+        36 => rk.put_with(mut g, a.p[P_T_HARP], x, y, 0.0, 1.15 * sx, 1.15 * sy)
+        37 => {
+            draw(mut g, a.p[P_T_CUCKOO], x, y, 1.25)
+            if out > 0.02 { rk.put_with(mut g, a.awake[K_BIRD], x + 26.0 * out, y - 62.0, 0.0, 0.52 * out, 0.52 * out) }
+        }
+        38 => {
+            rk.put_with(mut g, a.p[P_T_GEAR], x, y - 58.0, now * 0.5 + 5.0 * (1.0 - std.f32.exp(-t.t * 1.6)), 1.0, 1.0)
+            rk.put_with(mut g, a.p[P_T_GEAR], x + 66.0, y - 24.0, -now * 0.8 - 8.0 * (1.0 - std.f32.exp(-t.t * 1.6)), 0.52, 0.52)
+        }
+        39 => {
+            draw(mut g, a.p[P_T_VANE], x, y, 1.45)
+            let turn = std.f32.cos(now * 0.4 + 16.0 * (1.0 - std.f32.exp(-t.t * 1.2)))
+            rk.put_with(mut g, a.p[P_T_ROOSTER], x, y - 142.0, 0.0, 1.05 * (if std.f32.abs(turn) < 0.12 { 0.12 } else { turn }), 1.05)
+        }
+        40 => rk.put_with(mut g, a.p[P_T_SHARD], x, y - 6.0 * std.f32.abs(std.f32.sin(t.t * 7.0)) * std.f32.exp(-t.t * 1.5), t.s * 0.1, 1.05 * sx, 1.05 * sy)
+        41 => rk.put_with(mut g, a.p[P_T_SCOPE], x, y, t.s * 0.05, 1.3, 1.3)
+        _ => {}
+    }
+    g.color(white())
+}
+
+/// A rainbow that grows from the left to the right.
+fn bow(mut g: b2d.Game, x: f32, y: f32, r: f32, thick: f32, k: f32) needs { b2d.Host } {
+    let colors = [0xFF7A7Au32, 0xFFB45A, 0xFFE76A, 0x8CE88A, 0x7AC4FF, 0xC09AFF]
+    for q in 0..6u32 {
+        let z = r - q.to_f32() * thick
+        g.color(b2d.hex(colors[q.to_u64()]).with_alpha(0.85))
+        for i in 0..18u32 {
+            let (from, to) = (i.to_f32() / 18.0, (i.to_f32() + 1.15) / 18.0)
+            if from > k { break }
+            let (s1, c1) = std.f32.sin_cos(3.1416 + from * 3.1416)
+            let (s2, c2) = std.f32.sin_cos(3.1416 + to * 3.1416)
+            g.line_width(thick + 1.0)
+            g.line(x + c1 * z, y + s1 * z, x + c2 * z, y + s2 * z)
+        }
+    }
+    g.color(white())
+}

@@ -1,0 +1,223 @@
+/// The ten forests: their colours, and what stands in them.
+namespace game
+
+const FORESTS: u64 = 10
+const NAMES: [str; 10] = ["Mushroom Meadow", "Frog Pond", "Lantern Village", "Singing Cave", "Snow Forest", "Railway Wood", "Lighthouse Bay", "Cloud Forest", "Clock Garden", "The Fallen Moon"]
+
+/// How wide a forest is, and where its two gates and its large sleeper are.
+const WIDE: f32 = 7240.0
+const GATE1: f32 = 2450.0
+const GATE2: f32 = 4830.0
+const GIANT: f32 = 6760.0
+/// How many sleepers a forest has. The last one is the large one.
+const ALL: u64 = 15
+const LAST: u64 = 14
+/// The ground: where it starts at the back, and where the children can walk.
+const HORIZON: f32 = 404.0
+const BACK: f32 = 462.0
+const FRONT: f32 = 648.0
+
+/// Everything that can wake. The first twelve are lamps, and the others are animals.
+const KINDS: [str; 34] = [
+    "shroom0", "shroom1", "shroom2", "bloom", "lantern", "crystal", "signal", "shell", "snowlamp", "starlamp", "clock", "moonstone"
+    "hedgehog", "snail", "ladybird", "rabbit", "hare", "frog0", "frog1", "frog2", "duck", "dragonfly", "turtle", "squirrel", "mouse", "fox", "badger", "mole", "bat", "crab", "seal", "puffin", "sheep", "bird"
+]
+const LAMPS: u64 = 12
+const K_BLOOM: u64 = 3
+const K_LANTERN: u64 = 4
+const K_CRYSTAL: u64 = 5
+const K_SIGNAL: u64 = 6
+const K_STARLAMP: u64 = 9
+const K_CLOCK: u64 = 10
+const K_SNAIL: u64 = 13
+const K_FROG: u64 = 17
+const K_BAT: u64 = 28
+/// The large one at the end of a forest.
+const K_GIANT: u64 = 99
+
+// What closes the way.
+const G_FERN: u32 = 0
+const G_PADS: u32 = 1
+const G_PLANKS: u32 = 2
+const G_CRYSTAL: u32 = 3
+const G_ICE: u32 = 4
+const G_BARRIER: u32 = 5
+const G_FLOWERS: u32 = 6
+const G_RAINBOW: u32 = 7
+const G_HEDGE: u32 = 8
+const G_THORN: u32 = 9
+
+// The trees at the back.
+const T_SHROOM: u32 = 0
+const T_ROUND: u32 = 1
+const T_TALL: u32 = 2
+const T_COLUMN: u32 = 3
+const T_PINE: u32 = 4
+const T_BIRCH: u32 = 5
+const T_CLOUD: u32 = 6
+const T_BALL: u32 = 7
+const T_WILLOW: u32 = 8
+const T_SNOWPINE: u32 = 9
+
+@derive(Copy)
+struct Place {
+    /// The sky when the forest shines.
+    top: u32
+    low: u32
+    /// The shapes far away: two rows, and their picture.
+    far1: u32
+    far2: u32
+    shape: u64
+    /// The ground at the back and at the front, and its patches.
+    land: u32
+    land2: u32
+    patch: u32
+    tree: u32
+    tree2: u32
+    trunk: u32
+    crown: u32
+    crown2: u32
+    grass: u32
+    grass2: u32
+    stem: u32
+    flowers: [u32; 5]
+    heads: [u64; 3]
+    /// The dark, and the light when all is awake.
+    dark: u32
+    lit: u32
+    /// What lies close to the eye.
+    near: u32
+    gate: u32
+    /// Water behind the ground.
+    water: bool
+    snow: bool
+    cave: bool
+}
+
+fn place_of(n: u64) -> Place {
+    match n {
+        0 => Place {
+            top: 0x2C5AA8, low: 0x7FD8C4, far1: 0x4AA3B4, far2: 0x2F7F96, shape: P_FAR_SHROOM, land: 0x4FBF92, land2: 0x2E9A86, patch: 0x7FDBA0
+            tree: T_SHROOM, tree2: T_ROUND, trunk: 0xC9A88C, crown: 0xFF8A7A, crown2: 0x5CC7A0, grass: 0x6FE0A0, grass2: 0x3FB890, stem: 0x58CF8E
+            flowers: [0xFFD84A, 0xFF8FB8, 0xFFFFFF, 0xFFA25A, 0xC79BFF], heads: [0, 1, 5], dark: 0x2A3A78, lit: 0xFFF6E4, near: 0x1F7A78, gate: G_FERN, water: false, snow: false, cave: false
+        }
+        1 => Place {
+            top: 0x2A3F9A, low: 0x68C8E8, far1: 0x4690C8, far2: 0x2C6BA8, shape: P_FAR_ROUND, land: 0x58C48A, land2: 0x2C9880, patch: 0x86DE98
+            tree: T_WILLOW, tree2: T_ROUND, trunk: 0x9C8AA0, crown: 0x68D0A0, crown2: 0x3FAF9C, grass: 0x7CE09A, grass2: 0x3DBB98, stem: 0x4FCB92
+            flowers: [0xFF9EC6, 0xFFFFFF, 0x8FB8FF, 0xFFE07A, 0xFF7FA8], heads: [3, 2, 1], dark: 0x24387C, lit: 0xF6FBF4, near: 0x1D6A88, gate: G_PADS, water: true, snow: false, cave: false
+        }
+        2 => Place {
+            top: 0x4A3A8E, low: 0xFFB27A, far1: 0xA8709A, far2: 0x7A5088, shape: P_FAR_ROUND, land: 0xA8B45A, land2: 0x7A9048, patch: 0xCBD070
+            tree: T_ROUND, tree2: T_ROUND, trunk: 0xC08A64, crown: 0x9CC45A, crown2: 0xF0A848, grass: 0xC4DC68, grass2: 0x8FB850, stem: 0x9CCB5C
+            flowers: [0xFFC23B, 0xFF7A5A, 0xFFF0C0, 0xFF9AA8, 0xE86AA0], heads: [1, 0, 3], dark: 0x34306E, lit: 0xFFF2DC, near: 0x5E5A3E, gate: G_PLANKS, water: false, snow: false, cave: false
+        }
+        3 => Place {
+            top: 0x3A2470, low: 0x8E5AC8, far1: 0x7A50B8, far2: 0x5A3A98, shape: P_FAR_SPIKE, land: 0x8A74C4, land2: 0x65529E, patch: 0xA890DC
+            tree: T_COLUMN, tree2: T_COLUMN, trunk: 0x8F7CC4, crown: 0x9A86D0, crown2: 0x7A68B4, grass: 0x6FD8E0, grass2: 0xB08CF0, stem: 0x5CC8C8
+            flowers: [0x6FF0E8, 0xFF8FE0, 0xC8A0FF, 0xFFFFFF, 0x8FC0FF], heads: [5, 4, 2], dark: 0x32246A, lit: 0xF8F0FF, near: 0x40307A, gate: G_CRYSTAL, water: false, snow: false, cave: true
+        }
+        4 => Place {
+            top: 0x2F4C9E, low: 0xFFB8D0, far1: 0x8FA8DC, far2: 0x6A88C8, shape: P_FAR_PINE, land: 0xCFE0FA, land2: 0x9DB8E8, patch: 0xF0F6FF
+            tree: T_SNOWPINE, tree2: T_BIRCH, trunk: 0xA89098, crown: 0x4FA8A0, crown2: 0xDCE8FF, grass: 0xA8D8E8, grass2: 0x88B8E0, stem: 0x5FB8A8
+            flowers: [0xFF7A8A, 0xFFFFFF, 0xFFB0D0, 0x9AD0FF, 0xFFD88A], heads: [5, 1, 4], dark: 0x2C3F86, lit: 0xFFF8F4, near: 0x5A7CB8, gate: G_ICE, water: false, snow: true, cave: false
+        }
+        5 => Place {
+            top: 0x2A4A8C, low: 0xFFC08A, far1: 0xC08A7A, far2: 0x8E607A, shape: P_FAR_TALL, land: 0xD89A5A, land2: 0xB07448, patch: 0xF0BC6C
+            tree: T_BIRCH, tree2: T_ROUND, trunk: 0xA87058, crown: 0xFF9A4A, crown2: 0xF0C04A, grass: 0xF0C868, grass2: 0xD8904C, stem: 0xB8B050
+            flowers: [0xFF6A4A, 0xFFD84A, 0xFFF0D0, 0xC86AC0, 0xFF9AB0], heads: [0, 3, 1], dark: 0x2E3470, lit: 0xFFF4E0, near: 0x7A4A3C, gate: G_BARRIER, water: false, snow: false, cave: false
+        }
+        6 => Place {
+            top: 0x2458A8, low: 0xFFD0A0, far1: 0x6AB0D0, far2: 0x4A90B8, shape: P_FAR_PINE, land: 0xF0D498, land2: 0xD0A870, patch: 0xFFEAB8
+            tree: T_PINE, tree2: T_PINE, trunk: 0xA87A58, crown: 0x4FB890, crown2: 0x3A9A90, grass: 0xB8D880, grass2: 0x7CC090, stem: 0x6CC48A
+            flowers: [0xFF8A7A, 0xFFFFFF, 0x7AB8FF, 0xFFD060, 0xFF9AC8], heads: [1, 0, 4], dark: 0x24407E, lit: 0xFFF8E8, near: 0x2F7A80, gate: G_FLOWERS, water: true, snow: false, cave: false
+        }
+        7 => Place {
+            top: 0x5A4CB0, low: 0xFFC0C8, far1: 0xD8A8E0, far2: 0xB08CD8, shape: P_FAR_CLOUD, land: 0xE4D4FA, land2: 0xB8A4E8, patch: 0xFFF4FF
+            tree: T_CLOUD, tree2: T_CLOUD, trunk: 0xD9B8E8, crown: 0xFFD8E8, crown2: 0xC8E4FF, grass: 0xE8C8FF, grass2: 0xB8D0FF, stem: 0x9CC8D8
+            flowers: [0xFFE07A, 0xFF9EC0, 0xA0D8FF, 0xFFFFFF, 0xC8A0FF], heads: [5, 3, 1], dark: 0x3A3682, lit: 0xFFF8FF, near: 0x8A78C8, gate: G_RAINBOW, water: false, snow: false, cave: false
+        }
+        8 => Place {
+            top: 0x3A2A72, low: 0xF08A8A, far1: 0xA85A8A, far2: 0x7A3E78, shape: P_FAR_CONE, land: 0x5CB078, land2: 0x3A8868, patch: 0x86CC88
+            tree: T_BALL, tree2: T_BALL, trunk: 0xB98A5C, crown: 0x5CC080, crown2: 0x3FA078, grass: 0x84D888, grass2: 0x48A878, stem: 0x58B878
+            flowers: [0xE8384F, 0xFFCE54, 0xFF8FA8, 0xFFF4E0, 0xB04AC0], heads: [3, 2, 0], dark: 0x34286A, lit: 0xFFF6E0, near: 0x4A2C5C, gate: G_HEDGE, water: false, snow: false, cave: false
+        }
+        _ => Place {
+            top: 0x1E2A78, low: 0x9A8CF0, far1: 0x6A70D0, far2: 0x464EB0, shape: P_FAR_TALL, land: 0x7C88D8, land2: 0x565EB4, patch: 0xA4ACF0
+            tree: T_TALL, tree2: T_ROUND, trunk: 0x8C8CC8, crown: 0x9AA4F0, crown2: 0x7AC8E0, grass: 0xB0C0FF, grass2: 0x7C90E8, stem: 0x7CB0D8
+            flowers: [0xFFF0A8, 0xFFFFFF, 0x9AD8FF, 0xFFA8D8, 0xB8A0FF], heads: [5, 0, 4], dark: 0x28306E, lit: 0xFFFFFF, near: 0x343C8C, gate: G_THORN, water: false, snow: false, cave: false
+        }
+    }
+}
+
+/// Who sleeps in each forest: the kind, the place, and the light that it needs. y is yellow, b is blue, and r is red.
+/// More words: `s0.7` is the size, `o1` is the turn in a row, `push2900` is where a snail wants to go, and `ice` is ice.
+fn sleepers_of(n: u64) -> [str; 15] {
+    match n {
+        0 => ["shroom0 640 505 y", "hedgehog 1040 590 yy", "shroom2 1440 515 yy", "ladybird 1840 600 yyy", "shroom1 2200 510 yyy", "snail 2790 600 yy push3230", "bloom 3560 515 bb", "rabbit 3900 595 yyy", "shroom0 4230 510 yyb", "hedgehog 4570 600 bb", "ladybird 5220 540 yyy", "bloom 5600 515 rr", "rabbit 5980 595 yyb", "shroom2 6340 510 yyr", "giant 6780 500 yyyyyy"]
+        1 => ["bloom 640 515 bb", "dragonfly 1040 595 yb", "bloom 1440 515 bbb", "duck 1840 600 yyb", "turtle 2200 560 yy", "frog2 2860 595 bb s0.62 o1", "frog0 3270 530 yy s0.84 o2", "frog1 3680 600 bby s1.08 o3", "frog0 4110 540 yyb s1.34 o4", "bloom 4560 520 yyy", "duck 5220 600 yb s0.62 o1", "duck 5590 545 bb s0.8 o2", "duck 5970 600 yyb s1.02 o3", "dragonfly 6340 540 bbr", "giant 6780 500 yyybbb"]
+        2 => ["lantern 640 510 yy", "squirrel 1040 595 yyr", "lantern 1440 510 yb", "mouse 1840 600 rr", "lantern 2200 510 yr", "bird 2860 595 bb", "lantern 3260 512 rb", "squirrel 3670 600 yyr", "lantern 4080 510 yyb", "mouse 4520 595 bbr", "lantern 5220 510 rrb", "bird 5600 600 yyb", "lantern 5980 512 yrb", "squirrel 6340 590 yrr", "giant 6780 500 yyrrbb"]
+        3 => ["crystal 640 520 bb", "bat 1040 600 bbr", "crystal 1440 515 rr", "mole 1840 595 yyb", "crystal 2200 520 rb", "crystal 2850 595 yy s0.66 o1", "crystal 3230 520 bb s0.84 o2", "crystal 3630 600 rr s1.02 o3", "crystal 4050 520 rbb s1.24 o4", "bat 4520 600 yyr", "mole 5220 560 yyr", "crystal 5600 515 yyb", "bat 5980 600 rrb", "crystal 6340 520 yrb", "giant 6780 505 yyrrbb"]
+        4 => ["snowlamp 640 520 yy", "hare 1040 595 rb ice", "snowlamp 1440 515 yyr", "fox 1840 600 rry", "bird 2200 540 rb ice", "snowlamp 2860 520 yyb", "hare 3270 600 rbb ice", "fox 3680 545 yrr", "snowlamp 4090 595 yyr", "squirrel 4540 540 ryy ice", "hare 5220 595 rry ice", "snowlamp 5600 520 ybb", "fox 5980 600 yyr", "bird 6330 540 rbb ice", "giant 6720 520 rrrryy"]
+        5 => ["signal 640 520 rr", "mouse 1040 600 yyb", "lantern 1440 520 yyr", "rabbit 1840 600 rrb", "mouse 2200 560 yy", "signal 2860 520 rrr o1", "badger 3270 600 yyb", "signal 3680 520 yyy o2", "rabbit 4090 600 bbr", "signal 4530 520 yybb o3", "badger 5220 600 yrr", "lantern 5600 520 rrb", "mouse 5960 600 bby", "signal 6290 520 yybb", "giant 6800 490 yyyrrb"]
+        6 => ["bloom 640 520 rr", "crab 1040 605 yyr", "shell 1440 540 yyr", "seal 1840 600 bbb", "puffin 2200 550 yb", "crab 2860 600 rry", "bloom 3270 520 yyb", "seal 3680 600 bby", "shell 4090 545 bbb", "puffin 4530 595 rrb", "shell 5220 550 yyrr", "crab 5600 605 rrb", "bloom 5980 520 yybb", "puffin 6330 590 bbr", "giant 6780 495 yyyyrr"]
+        7 => ["starlamp 640 540 yy", "sheep 1040 600 bbb", "starlamp 1440 530 rb", "bird 1840 595 yyr", "sheep 2200 550 bby", "starlamp 2850 600 rr o1", "starlamp 3260 530 yyr o2", "starlamp 3680 600 yy o3", "starlamp 4100 530 yyb o4", "starlamp 4530 600 bb o5", "sheep 5220 560 bbr", "starlamp 5600 600 rrb", "bird 5970 540 yyb", "sheep 6300 600 brr", "giant 6710 500 yyrrbb"]
+        8 => ["clock 640 535 yy", "mouse 1040 600 rrb", "clock 1440 530 yyr", "squirrel 1840 595 rr", "hedgehog 2200 560 yyb", "snail 2790 600 bb push3260", "clock 3560 530 rrr", "bird 3900 600 yybb", "clock 4230 530 yyr", "mouse 4570 600 bbr", "snail 5180 600 yr push5600", "clock 5900 530 yrb", "squirrel 6180 600 rry", "hedgehog 6440 560 bbr", "giant 6800 500 yyrrbb"]
+        _ => ["moonstone 640 540 yyb", "fox 1040 600 rrr", "moonstone 1440 530 rrb", "frog0 1840 600 yyb", "sheep 2200 560 bbb", "moonstone 2850 540 yr s0.7 o1", "moonstone 3250 600 yyb s0.85 o2", "moonstone 3660 540 rrb s1.02 o3", "rabbit 4090 600 yyr", "puffin 4530 560 bbr", "hare 5220 600 rry ice", "moonstone 5600 540 yyrr", "turtle 5970 600 yybb", "bird 6290 560 rrbb", "giant 6720 520 yyyrrrbbb"]
+    }
+}
+/// The fireflies that live in each forest: for yellow, blue and red light.
+fn flies_of(n: u64) -> ([u32; 4], [u32; 2], [u32; 2]) {
+    match n {
+        0 => ([0, 0, 3, 0], [1, 1], [2, 2])
+        1 => ([0, 3, 0, 7], [1, 1], [2, 2])
+        2 => ([0, 3, 7, 0], [1, 6], [2, 2])
+        3 => ([0, 7, 0, 3], [6, 1], [4, 2])
+        4 => ([0, 3, 7, 0], [1, 6], [4, 4])
+        5 => ([7, 0, 3, 7], [6, 1], [2, 4])
+        6 => ([0, 3, 7, 0], [1, 6], [2, 4])
+        7 => ([8, 0, 3, 8], [1, 6], [2, 4])
+        8 => ([0, 7, 3, 0], [6, 1], [4, 2])
+        _ => ([8, 9, 3, 7], [9, 1], [2, 4])
+    }
+}
+
+/// The names of the toys, in the order of their numbers.
+const TOYS: [str; 42] = [
+    "spring", "seeds", "sun", "roller", "seesaw", "drum", "bush", "leaves", "fish", "bell", "bubble", "hopper", "keys", "puddle"
+    "swing", "box", "stump", "acorn", "chime", "echo", "drip", "spider", "snowman", "fir", "icicle", "slide", "heap"
+    "whistle", "lever", "pinwheel", "castle", "conch", "buoy", "tramp", "rain", "kite", "harp", "cuckoo", "gear", "vane", "shard", "scope"
+]
+/// Things to touch, for fun only.
+fn toys_of(n: u64) -> [str; 14] {
+    match n {
+        0 => ["spring 420 590", "seeds 840 612", "roller 1240 600", "sun 1640 500", "drum 2020 510", "bush 2640 490", "seesaw 3060 520", "seeds 3400 612", "keys 3730 625", "spring 4400 520", "sun 5060 505", "seesaw 5410 615", "roller 5790 600", "bush 6160 490"]
+        1 => ["puddle 420 600", "fish 850 470", "bell 1240 505", "keys 1640 625", "bubble 2020 510", "hopper 2690 620", "fish 3060 470", "bell 3470 505", "puddle 3890 622", "bubble 4330 510", "hopper 5060 520", "fish 5400 470", "keys 5790 520", "bell 6160 505"]
+        2 => ["swing 420 520", "leaves 840 610", "box 1240 570", "stump 1640 512", "acorn 2020 500", "chime 2690 500", "leaves 3060 620", "swing 3470 520", "stump 3880 520", "box 4300 580", "acorn 5050 510", "drum 5410 620", "chime 5790 500", "leaves 6160 620"]
+        3 => ["echo 420 520", "drip 840 560", "keys 1240 622", "spider 1640 540", "puddle 2020 610", "drum 2680 515", "drip 3040 560", "keys 3430 625", "spider 3850 540", "echo 4290 520", "puddle 5050 610", "drip 5410 560", "keys 5790 622", "spider 6160 540"]
+        4 => ["heap 420 600", "snowman 840 595", "icicle 1240 490", "slide 1640 612", "fir 2020 512", "bell 2670 505", "icicle 3060 490", "heap 3470 612", "slide 3880 612", "snowman 4310 590", "fir 5050 512", "slide 5410 610", "heap 5790 520", "icicle 6160 490"]
+        5 => ["whistle 420 530", "leaves 840 612", "lever 1240 600", "pinwheel 1640 530", "seesaw 2020 618", "drum 2690 530", "leaves 3060 620", "whistle 3470 535", "lever 3880 540", "pinwheel 4310 530", "puddle 5050 620", "seesaw 5420 540", "leaves 5780 620", "whistle 6130 535"]
+        6 => ["castle 420 600", "conch 840 600", "fish 1240 468", "buoy 1640 490", "kite 2020 530", "castle 2670 610", "conch 3060 540", "fish 3470 468", "puddle 3880 622", "kite 4310 525", "buoy 5050 490", "conch 5420 615", "castle 5790 600", "fish 6150 468"]
+        7 => ["tramp 420 600", "rain 840 600", "harp 1240 515", "bubble 1640 512", "kite 2020 525", "tramp 2670 540", "keys 3050 540", "rain 3470 600", "harp 3890 515", "tramp 4310 540", "bubble 5050 510", "kite 5420 525", "rain 5790 560", "tramp 6130 612"]
+        8 => ["cuckoo 420 515", "gear 840 530", "pinwheel 1240 530", "bush 1640 490", "sun 2020 505", "vane 2680 505", "chime 3060 500", "gear 3400 612", "cuckoo 3730 515", "sun 4060 505", "roller 4400 520", "vane 5050 505", "pinwheel 5750 530", "gear 6040 620"]
+        _ => ["shard 420 595", "scope 840 560", "seeds 1240 612", "harp 1640 515", "spring 2020 610", "shard 2680 570", "spider 3050 540", "bell 3450 505", "keys 3880 625", "scope 4310 560", "roller 5050 520", "shard 5410 600", "chime 5790 500", "tramp 6130 605"]
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- light
+
+const YELLOW: u32 = 0
+const BLUE: u32 = 1
+const RED: u32 = 2
+/// The rainbow: it is each colour that is missing.
+const ANY: u32 = 3
+fn light_color(c: u32) -> u32 { match c { 0 => 0xFFDC55, 1 => 0x58B8FF, 2 => 0xFF6A62, _ => 0xFFFFFF } }
+/// The colour that comes out when these lights are together.
+fn mixed(need: [u32; 3]) -> u32 {
+    let (y, b, r) = (need[0] > 0, need[1] > 0, need[2] > 0)
+    if y && b && r { 0xFFE8FF } else if y && b { 0x62DC70 } else if y && r { 0xFF9C40 } else if r && b { 0xB87CFF } else if b { 0x5CBCFF } else if r { 0xFF6E68 } else { 0xFFDA50 }
+}
+/// The colours of the rainbow, for things that change.
+fn rainbow(t: f32) -> b2d.Color {
+    let k = std.f32.fract(t) * 6.2831853
+    b2d.Color { r: 0.72 + 0.28 * std.f32.sin(k), g: 0.72 + 0.28 * std.f32.sin(k + 2.094), b: 0.72 + 0.28 * std.f32.sin(k + 4.189) }
+}

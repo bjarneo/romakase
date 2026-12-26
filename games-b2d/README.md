@@ -4,6 +4,8 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 
 | Folder | Game | Players |
 |---|---|---|
+| `curling` | Curling Night: slide, sweep and win the cup of a village at night | 1-2 |
+| `firefly` | Firefly Jar: light up ten dark forests, for small children | 1-2 |
 | `goats` | Goat Football: two goats against two goats, and one huge ball | 1-2 |
 | `graveyard` | Graveyard Shift: hold the zombies back, wave after wave | 1-2 |
 | `grudge` | Grudge Monsters: two teams, silly weapons, and ground that breaks, on 20 maps | 1-2 |
@@ -92,3 +94,5 @@ The compiler is in `~/.cache/romakase-b2d/blood`, and the Python tools are in `~
 - `rk.Pause` holds the music, but not the sound loops. The game must hold its own loops.
 - `B2D_PACK` stores `data/font.ttf`, but the games load `font.ttf`. Use `tools/build.sh SLUG pack OUT.b2d`, which stores the right names.
 - A test must not save. When `rk.scene()` is not empty, do not call `g.save`.
+- `g.make_sound` never frees its memory. Make each sound one time, and use it again.
+- `g.stats().work` counts real time, so a fast film shows false peaks. Call `g.frame_rate(60.0)` when you measure.

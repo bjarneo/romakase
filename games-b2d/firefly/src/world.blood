@@ -1,0 +1,363 @@
+/// A forest while somebody plays in it: what there is, and how it starts. The other files let it live.
+namespace game
+
+const JAR: u64 = 6
+
+// What a firefly does.
+const F_FREE: u32 = 0
+const F_JAR: u32 = 1
+const F_GIVE: u32 = 2
+const F_AWAY: u32 = 3
+
+/// One firefly. `kind` is how it behaves, and `color` is its light.
+@derive(Copy)
+struct Fly {
+    kind: u32, color: u32
+    x: f32, y: f32, z: f32
+    /// Its home, and its speed.
+    hx: f32, hy: f32, vx: f32, vy: f32
+    t: f32, seed: f32
+    state: u32
+    /// The child or the sleeper that it flies to.
+    who: u64
+    /// The number of its twin, or 0.
+    mate: u32, id: u32
+    /// How often it has hidden, and whether it sleeps in a flower.
+    hides: u32, asleep: bool
+    delay: f32
+}
+
+@derive(Copy)
+struct Kid {
+    x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32
+    face: f32, walk: f32
+    /// Which child, and which pet.
+    look: u64, pet: u64
+    /// The pet: its place, its height, its steps, and how glad it is.
+    px: f32, py: f32, pz: f32, pvz: f32, pface: f32, pwalk: f32, pglad: f32, pspeed: f32
+    /// The lights in the jar: kind times 4, and the colour.
+    jar: [u32; 6], n: u64, coming: u64
+    /// Seconds since the net went, and since the jar opened.
+    swing: f32, open: f32
+    glad: f32, wow: f32, still: f32, near: f32
+    /// How far a bubble has carried the child, from 0 to 1. -1 is no bubble.
+    bubble: f32, bx: f32, by: f32
+    slide: f32, shine: f32, step: f32
+    five: f32
+}
+fn Kid.new(look: u64, pet: u64, x: f32, y: f32) -> Kid {
+    Kid {
+        x, y, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, face: 1.0, walk: 0.0, look, pet
+        px: x - 70.0, py: y + 6.0, pz: 0.0, pvz: 0.0, pface: 1.0, pwalk: 0.0, pglad: 0.0, pspeed: 0.0
+        jar: [0, 0, 0, 0, 0, 0], n: 0, coming: 0, swing: 9.0, open: 9.0, glad: 0.0, wow: 0.0, still: 0.0, near: 0.0, bubble: -1.0, bx: 0.0, by: 0.0, slide: 0.0, shine: 150.0, step: 0.0, five: 9.0
+    }
+}
+
+// How far a sleeper is.
+const ASLEEP: u32 = 0
+const TRAVELS: u32 = 1
+const AWAKE: u32 = 2
+
+@derive(Copy)
+struct Sleeper {
+    kind: u64, x: f32, y: f32, size: f32
+    need: [u32; 3], got: [u32; 3], coming: [u32; 3]
+    /// Its turn in a row, or 0.
+    order: u32
+    push_to: f32
+    /// 1 is a block of ice, and 0 is none.
+    ice: f32
+    glade: u32
+    state: u32, t: f32
+    /// A spring for its size.
+    s: f32, v: f32
+    /// How far its light goes now.
+    r: f32
+    rest: f32, seed: f32
+}
+fn Sleeper.giant(s: Sleeper) -> bool { s.kind == K_GIANT }
+fn Sleeper.lacks(s: Sleeper, c: u64) -> u32 { let have = s.got[c] + s.coming[c]; if s.need[c] > have { s.need[c] - have } else { 0 } }
+fn Sleeper.lacks_any(s: Sleeper) -> bool { s.lacks(0) + s.lacks(1) + s.lacks(2) > 0 }
+fn Sleeper.far(s: Sleeper) -> f32 { if s.giant() { 760.0 } else { 400.0 } }
+/// How near a child must come.
+fn Sleeper.reach(s: Sleeper) -> f32 { if s.giant() { 250.0 } else { 165.0 } }
+
+@derive(Copy)
+struct Toy { kind: u32, x: f32, y: f32, t: f32, s: f32, v: f32, n: u32, on: bool, seed: f32, found: bool }
+/// A flower or grass. It opens when light comes to it.
+@derive(Copy)
+struct Plant { kind: u32, x: f32, y: f32, size: f32, color: u32, grow: f32, v: f32, bend: f32, bv: f32, seed: f32 }
+@derive(Copy)
+struct Tree { kind: u32, x: f32, y: f32, size: f32, flip: f32, color: u32, seed: f32, shake: f32 }
+
+/// A small thing that flies away: a petal, a spark, a note.
+@derive(Copy)
+struct Bit { part: u64, x: f32, y: f32, vx: f32, vy: f32, pull: f32, drag: f32, age: f32, life: f32, size: f32, grow: f32, angle: f32, spin: f32, color: u32, glows: bool }
+/// Light that is gone soon.
+@derive(Copy)
+struct Flash { x: f32, y: f32, r: f32, age: f32, life: f32, color: u32 }
+@derive(Copy)
+struct Noise { what: u32, x: f32, loud: f32, pitch: f32 }
+
+@derive(Copy)
+struct Owl { on: f32, x: f32, y: f32, tx: f32, ty: f32, hoot: f32, level: u32, face: f32, carry: u32 }
+
+/// A star that falls from the sky, lies there for some seconds, and rings when somebody comes.
+@derive(Copy)
+struct Fallen { wait: f32, t: f32, x: f32, y: f32, on: bool }
+
+@derive(Copy, Eq)
+enum Phase { Play, Finale }
+
+struct World {
+    n: u64
+    place: Place
+    people: u64
+    time: f32
+    phase: Phase
+    /// Seconds since the large one woke.
+    show: f32
+    kids: [Kid; 2]
+    sleepers: Vec<Sleeper>
+    flies: Vec<Fly>
+    toys: Vec<Toy>
+    plants: Vec<Plant>
+    trees: Vec<Tree>
+    bits: Vec<Bit>
+    flashes: Vec<Flash>
+    noises: Vec<Noise>
+    /// How far the two gates are open, from 0 to 1, and whether they open.
+    gates: [f32; 2]
+    opened: [bool; 2]
+    /// Seconds without a step ahead, and without anything that happened.
+    idle: f32
+    quiet: f32
+    longest: f32
+    owl: Owl
+    star: Fallen
+    dice: b2d.Random
+    next_id: u32
+    spawn: f32
+    rare: f32
+    /// Where music was last, and how long ago.
+    song_x: f32, song_y: f32, song_age: f32
+    /// Counts for the melody of the catches.
+    tune: u32
+    caught: u32
+    given: u32
+    owl_came: u32
+    owl_gave: u32
+    /// The kinds of fireflies in the jar so far, and how many toys were touched.
+    met: [bool; 10]
+    toys_found: u32
+    /// Look at a place for a short time.
+    look_x: f32, look_t: f32
+    /// The beat of the music, in beats since it started.
+    beat: f32
+    demo: bool
+    /// How bright all is, from 0 to 1.
+    bright: f32
+}
+
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32() }
+fn glade_of(x: f32) -> u32 { if x < GATE1 { 0 } else if x < GATE2 { 1 } else { 2 } }
+fn count_of(s: str) -> [u32; 3] {
+    let c: [u32; 3] = [0, 0, 0]
+    for i in 0..s.len() { match s.byte(i) { 'y' => { c[0] += 1 }, 'b' => { c[1] += 1 }, 'r' => { c[2] += 1 }, _ => {} } }
+    c
+}
+
+fn World.new(n: u64, people: u64, looks: [u64; 2], pets: [u64; 2], seed: u64) -> World {
+    let p = place_of(n)
+    let dice = b2d.Random.new(seed * 31 + n + 7)
+    let sleepers: Vec<Sleeper> = []
+    for row in sleepers_of(n) {
+        let f = row.split(" ")
+        let kind: u64 = K_GIANT
+        for i in 0..KINDS.len() { if KINDS[i] == f[0] { kind = i } }
+        let s = Sleeper {
+            kind, x: number(f[1]), y: number(f[2]), size: 1.0, need: count_of(f[3]), got: [0, 0, 0], coming: [0, 0, 0], order: 0, push_to: 0.0, ice: 0.0
+            glade: glade_of(number(f[1])), state: ASLEEP, t: 0.0, s: 0.0, v: 0.0, r: 0.0, rest: 0.0, seed: dice.range(0.0, 6.0)
+        }
+        for i in 4..f.len() {
+            let q = f[i]
+            if q == "ice" { s.ice = 1.0 } else if q.starts_with("push") { s.push_to = number(q[4..q.len()]) } else if q.starts_with("o") { s.order = number(q[1..q.len()]).to_u32() } else if q.starts_with("s") { s.size = number(q[1..q.len()]) }
+        }
+        sleepers.push(s)
+    }
+    let toys: Vec<Toy> = []
+    for row in toys_of(n) {
+        let f = row.split(" ")
+        let kind: u32 = 0
+        for i in 0..TOYS.len() { if TOYS[i] == f[0] { kind = i.to_u32() } }
+        toys.push(Toy { kind, x: number(f[1]), y: number(f[2]), t: 99.0, s: 0.0, v: 0.0, n: 0, on: false, seed: dice.range(0.0, 6.0), found: false })
+    }
+    // Flowers and grass, but not where a gate or the large one stands.
+    let plants: Vec<Plant> = []
+    let i: u32 = 0
+    while i < 450 {
+        i += 1
+        let x = i.to_f32() * WIDE / 450.0 + dice.range(-9.0, 9.0)
+        // Most of them stand at the back and at the front, so that the way is free.
+        let y = if dice.chance(0.55) { dice.range(428.0, 480.0) } else if dice.chance(0.6) { dice.range(636.0, 700.0) } else { dice.range(480.0, 636.0) }
+        if std.f32.abs(x - GATE1) < 120.0 || std.f32.abs(x - GATE2) < 120.0 { continue }
+        if std.f32.abs(x - GIANT) < 210.0 && y < 540.0 { continue }
+        let near = false
+        for s in sleepers { if std.f32.abs(s.x - x) < 62.0 && std.f32.abs(s.y - y) < 26.0 { near = true } }
+        for t in toys { if std.f32.abs(t.x - x) < 56.0 && std.f32.abs(t.y - y) < 26.0 { near = true } }
+        if near { continue }
+        let flower = dice.chance(0.52)
+        let low = y > 480.0 && y < 636.0
+        plants.push(Plant {
+            kind: if flower { p.heads[dice.below(3)].to_u32() } else { 10 + dice.below(5).to_u32() }, x, y
+            size: (if flower { dice.range(0.62, 1.18) } else { dice.range(0.75, 1.25) }) * (if low { 0.7 } else { 1.0 }) * (0.86 + 0.2 * (y - BACK) / 190.0)
+            color: if flower { p.flowers[dice.below(5)] } else if dice.chance(0.5) { p.grass } else { p.grass2 }, grow: 0.0, v: 0.0, bend: 0.0, bv: 0.0, seed: dice.range(0.0, 6.28)
+        })
+    }
+    plants.sort_by(|a, b| if a.y < b.y { .Less } else if a.y > b.y { .Greater } else { .Equal })
+    let trees: Vec<Tree> = []
+    let x: f32 = -60.0
+    while x < WIDE + 100.0 {
+        let kind = if dice.chance(0.62) { p.tree } else { p.tree2 }
+        let hung = false
+        for t in toys { if hangs(t.kind) && std.f32.abs(t.x - x) < 190.0 { hung = true } }
+        if !hung && std.f32.abs(x - GIANT) > 235.0 && std.f32.abs(x - GATE1) > 90.0 && std.f32.abs(x - GATE2) > 90.0 {
+            trees.push(Tree { kind, x, y: dice.range(414.0, 440.0), size: dice.range(0.82, 1.16), flip: if dice.chance(0.5) { 1.0 } else { -1.0 }, color: if kind == p.tree { p.crown } else { p.crown2 }, seed: dice.range(0.0, 6.28), shake: 0.0 })
+        }
+        x += if kind == T_SHROOM { dice.range(270.0, 430.0) } else { dice.range(180.0, 330.0) }
+    }
+    // The swing, the chime and the acorns hang from a tree of their own.
+    for t in toys { if hangs(t.kind) { trees.push(Tree { kind: T_ROUND, x: t.x, y: 436.0, size: 1.0, flip: 1.0, color: p.crown, seed: 1.0, shake: 0.0 }) } }
+    let w = World {
+        n, place: p, people, time: 0.0, phase: .Play, show: 0.0
+        kids: [Kid.new(looks[0], pets[0], 230.0, 560.0), Kid.new(looks[1], pets[1], 330.0, 610.0)]
+        sleepers: move sleepers, flies: [], toys: move toys, plants: move plants, trees: move trees, bits: [], flashes: [], noises: []
+        gates: [0.0, 0.0], opened: [false, false], idle: 0.0, quiet: 0.0, longest: 0.0
+        owl: Owl { on: 0.0, x: -100.0, y: 100.0, tx: 0.0, ty: 0.0, hoot: 0.0, level: 0, face: 1.0, carry: 9 }
+        star: Fallen { wait: 7.0, t: 0.0, x: 0.0, y: 0.0, on: false }
+        dice: move dice, next_id: 1, spawn: 0.0, rare: 30.0, song_x: 0.0, song_y: 0.0, song_age: 99.0, tune: 0, caught: 0, given: 0, owl_came: 0, owl_gave: 0
+        met: [false, false, false, false, false, false, false, false, false, false], toys_found: 0, look_x: 0.0, look_t: 0.0, beat: 0.0, demo: false, bright: 0.0
+    }
+    for _ in 0..4u32 { w.spawn_one(YELLOW, true) }
+    w
+}
+
+// ---------------------------------------------------------------------------------------------- what all use
+
+fn World.noise(mut w: World, what: u32, x: f32, loud: f32, pitch: f32) { if w.noises.len() < 24 { w.noises.push(Noise { what, x, loud, pitch }) } }
+/// A note of the forest: `step` counts in its scale. Fireflies that like music hear it.
+fn World.note(mut w: World, voice: u32, step: i32, x: f32, y: f32, loud: f32) {
+    let song = song_of(w.n)
+    w.noise(200 + voice, x, loud, song.pitch(step))
+    w.song_x = x
+    w.song_y = y
+    w.song_age = 0.0
+}
+/// Something new happened. `ahead` is a step to the end of the forest.
+fn World.news(mut w: World, ahead: bool) {
+    if w.quiet > w.longest { w.longest = w.quiet }
+    w.quiet = 0.0
+    if ahead { w.idle = 0.0 }
+}
+fn World.bit(mut w: World, b: Bit) { if w.bits.len() < 420 { w.bits.push(b) } }
+fn World.flash(mut w: World, x: f32, y: f32, r: f32, life: f32, color: u32) { if w.flashes.len() < 24 { w.flashes.push(Flash { x, y, r, age: 0.0, life, color }) } }
+
+/// Small things that jump away from a point. `up` is how much they go up.
+fn World.burst(mut w: World, part: u64, count: u32, x: f32, y: f32, speed: f32, up: f32, size: f32, life: f32, color: u32, glows: bool) {
+    for _ in 0..count {
+        let a = w.dice.range(0.0, 6.2832)
+        let s = speed * w.dice.range(0.35, 1.0)
+        let l = life * w.dice.range(0.6, 1.2)
+        w.bit(Bit { part, x: x + std.f32.cos(a) * 8.0, y: y + std.f32.sin(a) * 6.0, vx: std.f32.cos(a) * s, vy: std.f32.sin(a) * s * 0.7 - up, pull: if glows { 30.0 } else { 260.0 }, drag: 1.8, age: 0.0, life: l, size: size * w.dice.range(0.6, 1.2), grow: 0.0, angle: a, spin: w.dice.range(-4.0, 4.0), color, glows })
+    }
+}
+/// One slow thing that goes up: a note, a heart, a bubble.
+fn World.float_up(mut w: World, part: u64, x: f32, y: f32, size: f32, life: f32, color: u32) {
+    let side = w.dice.range(-26.0, 26.0)
+    w.bit(Bit { part, x, y, vx: side, vy: w.dice.range(-86.0, -56.0), pull: 0.0, drag: 0.4, age: 0.0, life, size, grow: 0.1, angle: w.dice.range(-0.25, 0.25), spin: w.dice.range(-0.5, 0.5), color, glows: false })
+}
+fn World.ring(mut w: World, x: f32, y: f32, size: f32, life: f32, color: u32) {
+    w.bit(Bit { part: P_RING, x, y, vx: 0.0, vy: 0.0, pull: 0.0, drag: 0.0, age: 0.0, life, size: 0.3, grow: size, angle: 0.0, spin: 0.0, color, glows: true })
+}
+
+/// Where the children can walk now.
+fn World.left(_: World) -> f32 { 70.0 }
+fn World.right(w: World) -> f32 { if w.gates[0] < 0.75 { GATE1 - 78.0 } else if w.gates[1] < 0.75 { GATE2 - 78.0 } else { WIDE - 80.0 } }
+/// The first part that is not done.
+fn World.glade(w: World) -> u32 { if !w.opened[0] { 0 } else if !w.opened[1] { 1 } else { 2 } }
+fn World.woken(w: World) -> u32 { let n = 0u32; for s in w.sleepers { if s.state == AWAKE { n += 1 } }; n }
+
+/// Whether it is the turn of a sleeper in a row, such as the frogs from small to large.
+fn World.its_turn(w: World, i: u64) -> bool {
+    let s = w.sleepers[i]
+    if s.state != ASLEEP { return false }
+    if s.giant() {
+        for q in w.sleepers { if !q.giant() && q.state != AWAKE { return false } }
+        return true
+    }
+    if s.order == 0 { return true }
+    for q in w.sleepers { if q.order > 0 && q.order < s.order && q.glade == s.glade && q.state == ASLEEP { return false } }
+    true
+}
+/// How much light of a colour is missing in the open parts, with what is in the jars.
+fn World.missing(w: World, c: u64) -> u32 {
+    let n: u32 = 0
+    for i in 0..w.sleepers.len() {
+        let s = w.sleepers[i]
+        if s.glade > w.glade() || s.state != ASLEEP { continue }
+        if s.giant() && !w.its_turn(i) { continue }
+        n += s.lacks(c)
+    }
+    let have: u32 = 0
+    // A child who does not play for some time does not count.
+    for i in 0..w.people { let k = w.kids[i]; if w.people == 2 && k.still > 8.0 { continue }; for j in 0..k.n { let l = k.jar[j] % 4; if l.to_u64() == c || l == ANY { have += 1 } } }
+    for f in w.flies { if f.state == F_JAR && f.color.to_u64() == c { have += 1 } }
+    if n > have { n - have } else { 0 }
+}
+/// How many lights in the jar this sleeper needs now.
+fn World.fits(w: World, who: u64, i: u64) -> u32 {
+    let (k, s) = (w.kids[who], w.sleepers[i])
+    let lacks = [s.lacks(0), s.lacks(1), s.lacks(2)]
+    let n: u32 = 0
+    for j in 0..k.n {
+        let c = k.jar[j] % 4
+        if c == ANY { for q in 0..3u64 { if lacks[q] > 0 { lacks[q] -= 1; n += 1; break } } } else if lacks[c.to_u64()] > 0 { lacks[c.to_u64()] -= 1; n += 1 }
+    }
+    n
+}
+
+/// What a child can do next: walk to a firefly (0), to a sleeper (1), behind a snail (2), or just on (3).
+@derive(Copy)
+struct Goal { x: f32, y: f32, what: u32, at: u64 }
+fn World.goal(w: World, who: u64) -> Goal {
+    let k = w.kids[who]
+    let (best, at) = (99999.0f32, 9999u64)
+    for i in 0..w.sleepers.len() {
+        let s = w.sleepers[i]
+        if s.glade > w.glade() { continue }
+        if s.state == TRAVELS { return Goal { x: s.x - 60.0, y: s.y, what: 2, at: i } }
+        if !w.its_turn(i) || !s.lacks_any() { continue }
+        let d = std.f32.abs(s.x - k.x) + std.f32.abs(s.y - k.y) * 0.5
+        // With a full jar, only a sleeper counts that can use it.
+        if k.n >= JAR && w.fits(who, i) == 0 { d += 50000.0 }
+        if d < best { best = d; at = i }
+    }
+    if at == 9999 { return Goal { x: rk.min(k.x + 400.0, w.right()), y: 560.0, what: 3, at: 0 } }
+    let s = w.sleepers[at]
+    // Which light does it need that is not in the jar?
+    let lacks = [s.lacks(0), s.lacks(1), s.lacks(2)]
+    for j in 0..k.n { let c = k.jar[j] % 4; if c == ANY { for q in 0..3u64 { if lacks[q] > 0 { lacks[q] -= 1; break } } } else if lacks[c.to_u64()] > 0 { lacks[c.to_u64()] -= 1 } }
+    let (near, fly) = (99999.0f32, 9999u64)
+    if k.n < JAR || w.fits(who, at) == 0 {
+        for i in 0..w.flies.len() {
+            let f = w.flies[i]
+            if f.state != F_FREE || f.x > w.right() + 60.0 { continue }
+            if f.color != ANY && lacks[f.color.to_u64()] == 0 { continue }
+            if f.color == ANY && lacks[0] + lacks[1] + lacks[2] == 0 { continue }
+            let d = std.f32.hypot(f.x - k.x, f.y - k.y)
+            if d < near { near = d; fly = i }
+        }
+    }
+    if fly != 9999 { let f = w.flies[fly]; return Goal { x: f.x, y: f.y, what: 0, at: fly } }
+    Goal { x: s.x, y: s.y + 26.0, what: 1, at }
+}
