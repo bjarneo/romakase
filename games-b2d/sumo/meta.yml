@@ -1,0 +1,9 @@
+name: Sumo Slimes
+desc: Push the other slimes off the ice before it melts. Load a dash, brace against a hit, and be the first with three crowns. Two can play on one device.
+genre: Action
+players: "1-2"
+developer: Romakase
+publisher: Romakase
+releasedate: "20261226T000000"
+kids: true
+engine: b2d

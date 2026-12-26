@@ -1,0 +1,15 @@
+brace | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+crack | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+cup | https://opengameart.org/content/gui-sound-effects | CC0 | by Anonymous (not verified)
+dash | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+get | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+go | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+hit1 | https://opengameart.org/content/37-hitspunches | CC0 | by supergamez2014
+hit2 | https://opengameart.org/content/37-hitspunches | CC0 | by supergamez2014
+hit3 | https://opengameart.org/content/37-hitspunches | CC0 | by supergamez2014
+move | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+song | https://opengameart.org/content/enchanted-tiki-86 | CC0 | by Tozan
+splash | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+tick | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+win | https://opengameart.org/content/gui-sound-effects | CC0 | by Anonymous (not verified)
