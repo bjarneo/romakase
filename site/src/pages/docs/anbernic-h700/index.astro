@@ -18,10 +18,14 @@ const boards = [
   { id: 'rg35xx-2024-rev6', model: 'Anbernic RG35XX 2024 rev6 panel', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-2024-rev6-panel.dtb' },
   { id: 'rg35xx-pro', model: 'Anbernic RG35XX Pro', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg35xx-pro.dtb' },
   { id: 'rg40xx-h', model: 'Anbernic RG40XX H', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg40xx-h.dtb' },
+  { id: 'rg40xx-h-v2', model: 'Anbernic RG40XX H v2 panel', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg40xx-h-v2-panel.dtb' },
   { id: 'rg40xx-v', model: 'Anbernic RG40XX V', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg40xx-v.dtb' },
+  { id: 'rg40xx-v-v2', model: 'Anbernic RG40XX V v2 panel', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg40xx-v-v2-panel.dtb' },
   { id: 'rg28xx', model: 'Anbernic RG28XX', screen: '4:3 · 640×480', dtb: 'sun50i-h700-anbernic-rg28xx.dtb' },
   { id: 'rg34xx', model: 'Anbernic RG34XX', screen: '3:2 · 720×480', dtb: 'sun50i-h700-anbernic-rg34xx.dtb' },
   { id: 'rg34xx-sp', model: 'Anbernic RG34XX SP', screen: '3:2 · 720×480', dtb: 'sun50i-h700-anbernic-rg34xx-sp.dtb' },
+  { id: 'rg34xx-sp-v2', model: 'Anbernic RG34XX SP v2 panel', screen: '3:2 · 720×480', dtb: 'sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb' },
+  { id: 'rg-sp', model: 'Anbernic RG SP', screen: '3:2 · 720×480', dtb: 'sun50i-h700-anbernic-rg-sp.dtb' },
   { id: 'rgcubexx', model: 'Anbernic RG CubeXX', screen: '1:1 · 720×720', dtb: 'sun50i-h700-anbernic-rgcubexx.dtb' },
 ];
 ---
@@ -45,7 +49,8 @@ const boards = [
     <header class="doc-hero">
       <h1>Anbernic Allwinner H700</h1>
       <p class="doc-lede">
-        Use the ARM64 microSD image for the RG35XX Pro and other supported H700 models. Check your board ID and panel revision before you build.
+        Use the ARM64 microSD image for the RG35XX Pro and other supported H700 models.
+        To install a release, <a href="#flash">flash the card and select your board</a>.
         The PC image cannot boot on these devices.
       </p>
       <figure style="max-width:640px;margin-block:2rem">
@@ -147,7 +152,32 @@ const boards = [
 
     <section id="flash" class="doc-sec" aria-labelledby="flash-h">
       <h2 id="flash-h">Flash and select your board DTB</h2>
-      <p>Decompress the image and write it to your TF1 microSD card.</p>
+      <p>All listed models use the same image. The bootloader detects the memory type automatically.</p>
+      <ol class="doc-list list-decimal">
+        <li>Download <code class="ic">romakase-h700.img.zst</code> from the <a href={`${repo}/releases/latest`}>latest release</a> and flash it to a microSD card.</li>
+        <li>
+          <strong>Before the first boot, replace <code class="ic">dtb.img</code>.</strong> Skip this step if you have an RG35XX Pro, the default model.
+          <ul class="doc-list list-disc">
+            <li>
+              Look up the <strong>DTB file</strong> for your model in the <a href="#models">table above</a>.
+              If you are unsure which panel you have, try the first entry for your model.
+            </li>
+            <li>
+              Open the <code class="ic">ROMAKASE</code> partition on the card.
+              Copy the file from <code class="ic">dtbs/</code> to your computer and rename the copy to <code class="ic">dtb.img</code>.
+            </li>
+            <li>Copy it back to the top level of <code class="ic">ROMAKASE</code>, replacing the existing <code class="ic">dtb.img</code>.</li>
+          </ul>
+        </li>
+        <li>Eject the card, insert it in the <strong>TF1</strong> slot and turn on the handheld.</li>
+      </ol>
+      <p>
+        If you hear music but see a black or garbled screen, hold Power for 10 seconds to shut down.
+        Repeat step 2 with the other panel entry for your model, if listed. You do not need to flash the card again.
+      </p>
+
+      <h3>From the command line</h3>
+      <p>To flash an image you built, decompress it and write it to your microSD card:</p>
       <Shell
         label="Flash SD card"
         lines={[
@@ -161,7 +191,8 @@ const boards = [
       </p>
 
       <p>
-        To switch the active board DTB on a mounted <code class="ic">ROMAKASE</code> partition or directly inside the <code class="ic">.img</code> file, run <code class="ic">scripts/select-h700-board.sh</code>.
+        Instead of copying the file by hand in step 2, run <code class="ic">scripts/select-h700-board.sh</code> with your board ID.
+        It works on a mounted <code class="ic">ROMAKASE</code> partition or directly inside the <code class="ic">.img</code> file.
       </p>
       <Shell
         label="Select board DTB"
@@ -171,9 +202,6 @@ const boards = [
           './scripts/select-h700-board.sh rg35xx-sp out/h700/romakase-h700.img',
         ]}
       />
-      <p>
-        If the screen displays garbage on an RG35XX model, hold Power for 10 seconds to shut down, switch to the <code class="ic">rev6</code> or <code class="ic">v2</code> panel DTB, and boot again.
-      </p>
     </section>
 
     <section id="connect" class="doc-sec" aria-labelledby="connect-h">

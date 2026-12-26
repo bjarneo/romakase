@@ -1,6 +1,7 @@
 # Anbernic Allwinner H700
 
 RomakaseOS includes an ARM64 (`aarch64`) build pipeline for Anbernic handhelds that use the Allwinner H700 SoC.
+To install a release, [flash the card and select your board](#flash-and-select-your-board-dtb).
 
 ## Supported models
 
@@ -18,10 +19,14 @@ Each model uses a specific device tree blob in `config/h700/boards.tsv`.
 | `rg35xx-2024-rev6` | Anbernic RG35XX 2024 rev6 panel | 4:3, 640x480 | `sun50i-h700-anbernic-rg35xx-2024-rev6-panel.dtb` |
 | `rg35xx-pro` | Anbernic RG35XX Pro | 4:3, 640x480 | `sun50i-h700-anbernic-rg35xx-pro.dtb` |
 | `rg40xx-h` | Anbernic RG40XX H | 4:3, 640x480 | `sun50i-h700-anbernic-rg40xx-h.dtb` |
+| `rg40xx-h-v2` | Anbernic RG40XX H v2 panel | 4:3, 640x480 | `sun50i-h700-anbernic-rg40xx-h-v2-panel.dtb` |
 | `rg40xx-v` | Anbernic RG40XX V | 4:3, 640x480 | `sun50i-h700-anbernic-rg40xx-v.dtb` |
+| `rg40xx-v-v2` | Anbernic RG40XX V v2 panel | 4:3, 640x480 | `sun50i-h700-anbernic-rg40xx-v-v2-panel.dtb` |
 | `rg28xx` | Anbernic RG28XX | 4:3, 640x480 | `sun50i-h700-anbernic-rg28xx.dtb` |
 | `rg34xx` | Anbernic RG34XX | 3:2, 720x480 | `sun50i-h700-anbernic-rg34xx.dtb` |
 | `rg34xx-sp` | Anbernic RG34XX SP | 3:2, 720x480 | `sun50i-h700-anbernic-rg34xx-sp.dtb` |
+| `rg34xx-sp-v2` | Anbernic RG34XX SP v2 panel | 3:2, 720x480 | `sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb` |
+| `rg-sp` | Anbernic RG SP | 3:2, 720x480 | `sun50i-h700-anbernic-rg-sp.dtb` |
 | `rgcubexx` | Anbernic RG CubeXX | 1:1, 720x720 | `sun50i-h700-anbernic-rgcubexx.dtb` |
 
 ## Build the SD card image
@@ -94,14 +99,27 @@ The script checks that Arch Linux ARM signed each package, then writes the lock.
 
 ## Flash and select your board DTB
 
-1. Decompress and write the image to your TF1 microSD card:
+All listed models use the same image. The bootloader detects the memory type automatically.
+
+1. Download `romakase-h700.img.zst` from the [latest release](https://github.com/bjarneo/romakase/releases/latest) and flash it to a microSD card.
+2. **Before the first boot, replace `dtb.img`.** Skip this step if you have an RG35XX Pro, the default model.
+   - Look up the **DTB file** for your model in the [table above](#supported-models). If you are unsure which panel you have, try the first entry for your model.
+   - Open the `ROMAKASE` partition on the card. Copy the file from `dtbs/` to your computer and rename the copy to `dtb.img`.
+   - Copy it back to the top level of `ROMAKASE`, replacing the existing `dtb.img`.
+3. Eject the card, insert it in the **TF1** slot and turn on the handheld.
+
+If you hear music but see a black or garbled screen, hold Power for 10 seconds to shut down. Repeat step 2 with the other panel entry for your model, if listed. You do not need to flash the card again.
+
+### From the command line
+
+To flash an image you built, decompress it and write it to your microSD card:
 
 ```sh
 zstd -d out/h700/romakase-h700.img.zst
 sudo dd if=out/h700/romakase-h700.img of=/dev/sdX bs=4M conv=fsync status=progress
 ```
 
-2. To change the active board DTB before or after flashing, run `scripts/select-h700-board.sh`:
+Instead of copying the file by hand in step 2, run `scripts/select-h700-board.sh` with your board ID:
 
 ```sh
 ./scripts/select-h700-board.sh --list
@@ -113,8 +131,6 @@ You can also patch `dtb.img` directly inside the `.img` file without mounting it
 ```sh
 ./scripts/select-h700-board.sh rg35xx-sp out/h700/romakase-h700.img
 ```
-
-If the screen displays garbage on an RG35XX model, power off the unit by holding Power for 10 seconds, switch to the `rev6` or `v2` panel DTB, and boot again.
 
 ## Connect over Wi-Fi
 
