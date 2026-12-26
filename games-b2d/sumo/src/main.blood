@@ -159,7 +159,7 @@ fn gone(steps: u32) -> f32 { steps.to_f32() * 34.0 }
 const STEP_FIRST: f32 = 9.0
 const STEP_EACH: f32 = 7.0
 const STEP_WARN: f32 = 2.6
-fn steps_most(arena: u32) -> u32 { match arena { 0 => 7, 1 => 7, 2 => 6, _ => 6 } }
+fn steps_most(arena: u32) -> u32 { match arena { 0 => 7, 1 => 7, 2 => 7, _ => 7 } }
 
 /// How far a point is from the nearest edge: below 0 is water.
 fn depth(arena: u32, lost: f32, x: f32, y: f32) -> f32 {
@@ -168,7 +168,7 @@ fn depth(arena: u32, lost: f32, x: f32, y: f32) -> f32 {
         2 => {
             let r = 205.0 - lost
             let d = rk.max(r - std.f32.hypot(x - 185.0, y), r - std.f32.hypot(x + 185.0, y))
-            if std.f32.abs(x) < 185.0 { rk.max(d, 58.0 - lost * 0.2 - std.f32.abs(y)) } else { d }
+            if std.f32.abs(x) < 185.0 { rk.max(d, 58.0 - lost * 0.3 - std.f32.abs(y)) } else { d }
         }
         _ => 335.0 - lost - std.f32.hypot(x, y)
     }
@@ -187,7 +187,7 @@ fn ice(mut g: b2d.Game, arena: u32, lost: f32, grow: f32, low: f32, color: b2d.C
     g.color(color)
     if arena == 2 {
         let r = 205.0 - lost + grow
-        let h = (58.0 - lost * 0.2 + grow) * Q
+        let h = (58.0 - lost * 0.3 + grow) * Q
         g.rect(-185.0, low - h, 370.0, h * 2.0)
         g.ellipse(-185.0, low, r, r * Q)
         g.ellipse(185.0, low, r, r * Q)
