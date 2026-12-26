@@ -440,7 +440,7 @@ void RomakaseUi::build_menu_rows() {
         std::vector<Kind> picture, play;
         // The list of recent games has no system of its own. The scope then follows the selected game.
         if (!systems_.empty() && (systems_[selected_sys_].def.id != "recent" || !filtered_games_.empty())) play.push_back(Kind::Scope);
-        // A .love game draws its own picture and saves its own progress, so only the frame rate applies to it.
+        // A LÖVE or b2d game draws its own picture and saves its own progress, so only the frame rate applies to it.
         if (!scope_has_love_games()) {
             picture = {Kind::Shader, Kind::Scaling, Kind::Aspect};
             play.insert(play.end(), {Kind::Autosave, Kind::Rewind});

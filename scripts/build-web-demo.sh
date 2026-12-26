@@ -151,6 +151,7 @@ NoExtract = usr/share/terminfo/* !usr/share/terminfo/x/xterm* !usr/share/terminf
 NoExtract = usr/share/file/misc/magic.mgc usr/share/hwdata/* usr/share/kbd/* usr/share/libwacom/* usr/share/iana-etc/port-numbers.iana
 NoExtract = usr/share/libretro/info/* usr/share/mime/* usr/share/alsa/ucm2/* usr/share/bash-completion/* usr/share/wayland-protocols/* usr/share/grub/* usr/share/gettext/* usr/share/factory/* usr/share/libmysofa/* usr/share/vala/* usr/share/xcb/* usr/share/slsh/*
 NoExtract = usr/lib/udev/hwdb.d/*
+NoExtract = usr/share/romakase/games/*.b2d
 NoExtract = usr/share/zoneinfo/* !usr/share/zoneinfo/UTC
 NoExtract = usr/share/X11/locale/* !usr/share/X11/locale/locale.dir !usr/share/X11/locale/compose.dir !usr/share/X11/locale/C/* !usr/share/X11/locale/en_US.UTF-8/*
 NoExtract = usr/lib/libasan.so* usr/lib/libtsan.so* usr/lib/libhwasan.so* usr/lib/liblsan.so* usr/lib/libubsan.so* usr/lib/libgfortran.so* usr/lib/libobjc.so* usr/lib/libPyImath*

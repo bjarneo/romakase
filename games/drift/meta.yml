@@ -1,0 +1,9 @@
+name: Drift
+desc: Race five other cars over three laps. Slide through the corners on the handbrake to score, and each race has a new road.
+genre: Racing
+players: "1"
+developer: b2d
+publisher: Romakase
+releasedate: "20261226T000000"
+kids: true
+engine: b2d

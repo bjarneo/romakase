@@ -3,7 +3,7 @@ name: Test
 on:
   push:
     branches: [main]
-    paths: ['overlay-rootfs/**', 'packages/romakase-ui/**', 'scripts/**', '.github/workflows/test.yml']
+    paths: ['overlay-rootfs/**', 'packages/romakase-ui/**', 'packages/romakase-games/**', 'games/**', 'scripts/**', '.github/workflows/test.yml']
   pull_request:
 
 permissions:
@@ -55,3 +55,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./scripts/test-community.sh
+
+  games:
+    name: Test the LÖVE and b2d games
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-games.sh

@@ -182,7 +182,7 @@ const std::vector<SystemDef>& all_systems() {
     // Primary ring order matches DESIGN.md and Hero.astro; regional aliases follow.
     static const std::vector<SystemDef> kSystems = {
         {"romakase", "Romakase", "Romakase", "sushi-bar", 0.45f, "love", "crt", false,
-         {".love"}},
+         {".love", ".b2d"}},
         {"snes", "Super Nintendo", "SNES", "snes", 0.50f, "snes9x", "crt", false,
          {".sfc", ".smc", ".swc", ".fig", ".bs", ".st", ".zip", ".7z"}},
         {"megadrive", "Mega Drive", "Mega Drive", "megadrive", 0.46f, "genesis_plus_gx", "crt", false,

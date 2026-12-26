@@ -1,0 +1,9 @@
+name: Koi
+desc: Swim through a garden pond. Eat the smaller fish and grow, but stay away from the large ones.
+genre: Arcade
+players: "1"
+developer: b2d
+publisher: Romakase
+releasedate: "20261226T000000"
+kids: true
+engine: b2d

@@ -3,7 +3,7 @@
 # (/usr/bin/romakase-configgen, /usr/bin/romakase-play) are provided by romakase-ui.
 pkgname=romakase-configgen
 pkgver=1.0.0
-pkgrel=15
+pkgrel=16
 pkgdesc="Romakase omakase defaults and player config templates"
 arch=('any')
 url="https://github.com/bjarneo/romakase"

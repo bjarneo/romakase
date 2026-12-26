@@ -458,11 +458,11 @@ void RomakaseUi::begin_loading(const LaunchRequest& req) {
     };
     std::string ext = fs::path(req.rom_filename).extension().string();
     for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const bool love = ext == ".love";
+    const bool native = ext == ".love" || ext == ".b2d";
     const char* handheld = std::getenv("ROMAKASE_HANDHELD");
-    loading_.menu_button = !love && handheld && std::string_view(handheld) == "1";
-    loading_.game_menu = !love && (loading_.menu_button || is_default("menu"));
-    loading_.quit_hint = love || is_default("exit");
+    loading_.menu_button = !native && handheld && std::string_view(handheld) == "1";
+    loading_.game_menu = !native && (loading_.menu_button || is_default("menu"));
+    loading_.quit_hint = native || is_default("exit");
 }
 
 float RomakaseUi::loading_title_px(const std::string& title) {

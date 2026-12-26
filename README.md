@@ -579,7 +579,7 @@ The choices are 15 minutes to 3 hours, or no limit.
 - The game shows a countdown for 8 seconds when 5 minutes are left, and again in
   the last minute.
 - When the time is over, the game saves and closes. This is the auto-save of an
-  emulator or the save of a LÖVE game. When `autosave` is off, an emulator keeps
+  emulator or the save of a built-in game. When `autosave` is off, an emulator keeps
   only the battery save.
 - No game starts after that. Press A on a game and type the PIN to add 30 minutes.
 
@@ -590,7 +590,8 @@ The full time then comes back when the clock is right again.
 
 ### Pick games and reset the PIN
 
-Maki Stack, Neon Drift and Omarchy Dash are picked from the start. For your own
+Maki Stack, Neon Drift, Omarchy Dash, Drift, Dunes, Gems, Hop, Koi and Pulse are
+picked from the start. For your own
 games, the launcher also reads `<kidgame>true</kidgame>` from
 `roms/<system>/gamelist.xml`. Your choice in the launcher replaces that value.
 
@@ -670,8 +671,9 @@ launch it reads three layers. A later layer overrides an earlier one:
    `global.<key>` applies first, then `<system>.<key>`, then
    `<system>["<rom file>"].<key>` for one game.
 
-Then it launches `romakase-play` (or `love` for `.love` originals) directly with
-the resolved core, shader, hotkeys, and core options.
+Then it launches `romakase-play` directly with the resolved core, shader,
+hotkeys, and core options. In the `romakase` section, it launches `love` for a
+`.love` game, and a `.b2d` game starts by itself.
 
 ### Example
 
@@ -709,8 +711,8 @@ wifi.key=secret
 | `hotkeys.<action>` | button name | see [Controls](#controls) |
 | `core_opt.<option>` | any value | libretro core option |
 
-Game settings apply the next time a game starts. A `.love` game draws its own
-picture and saves its own progress, so only `show_fps` applies to it. The
+Game settings apply the next time a game starts. A LÖVE or b2d game draws
+its own picture and saves its own progress, so only `show_fps` applies to it. The
 menu hides the other keys for the Romakase system.
 
 **Save settings** in the Game Menu saves only the settings that you changed.
@@ -1122,6 +1124,8 @@ image. A fork needs its own key pair:
 schemes and shaders against a local web server.
 `scripts/test-shaders.sh` compiles the community shaders for a PC and for a
 handheld.
+`scripts/test-games.sh` builds the launcher and the games with the packages of the
+PC image, then starts the games of both engines.
 
 ## Test in QEMU
 
@@ -1184,7 +1188,7 @@ packages/             PKGBUILDs built into out/repo
   romakase-games/       built-in RomakaseOS original games
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
   romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, phone gamepad, and boot picture
-games/                source files for built-in RomakaseOS LÖVE games
+games/                source files of the built-in LÖVE games, and the names and pictures of the b2d games
 community/            links to the LÖVE games, and the colour schemes and shaders that players share
 installer/            installer of the ISO: screens, drive setup and initramfs hook
 overlay-rootfs/       files copied as-is into the root filesystem
@@ -1231,7 +1235,10 @@ RomakaseOS builds on the work of these projects:
   [Supported systems](#supported-systems), hosted natively by `romakase-play`.
   Each core keeps its own licence.
 - **[LÖVE](https://love2d.org/)**: the Lua game engine
-  that runs the built-in RomakaseOS original games.
+  that runs the RomakaseOS original games.
+- **[b2d](https://github.com/bjarneo/b2d)** (MIT): the 2D engine of ten more
+  built-in games: Cavern, Drift, Dunes, Gems, Hop, Horde, Koi, Pulse, Siege and
+  Swarm.
 - **[SDL2](https://www.libsdl.org/)** (zlib), **FreeType**, **libarchive**,
   **libwebp**, **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries
   powering `romakase-ui` and `romakase-play`.

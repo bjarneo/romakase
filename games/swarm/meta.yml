@@ -1,0 +1,8 @@
+name: Swarm
+desc: Hold the arena against waves of neon ships. The floor bends with each shot, and three bombs clear the screen when it gets too full.
+genre: Shooter
+players: "1"
+developer: b2d
+publisher: Romakase
+releasedate: "20261226T000000"
+engine: b2d

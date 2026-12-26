@@ -6,6 +6,7 @@ description: Create, edit or test a built-in Romakase game in Lua with LÖVE 11.
 # Make a Romakase game
 
 Read `docs/game-spec.md` for the current game format, controls, package commands and save paths.
+These steps are for a LÖVE game. For a game of b2d, read the part "Games of b2d" there: the code is in another repository, and `games/<slug>/` has only `meta.yml` and `screenshot.png`.
 
 1. Define the goal, controls, loss condition, score and difficulty curve.
 2. For a new game, copy `games/TEMPLATE` to a new directory under `games/`.

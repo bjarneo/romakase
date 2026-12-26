@@ -1,0 +1,9 @@
+name: Pulse
+desc: Hit the notes on the beat while the road runs into the sunset. More notes in a row give more points.
+genre: Music
+players: "1"
+developer: b2d
+publisher: Romakase
+releasedate: "20261226T000000"
+kids: true
+engine: b2d

@@ -271,11 +271,12 @@ grep 'menu on the screen' /run/romakase-launcher/cage.log
 
 Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, North is `X`, and West is `Y`.
 
-- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b3,y:b2`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. The H700 device tree swaps the PA2/PA3 GPIOs relative to their printed labels, so hardware emits `b3` for physical `X` (North) and `b2` for physical `Y` (West), matching ROCKNIX's `gamecontrollerdb.txt`. With this mapping, each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE 2D games, and libretro cores.
+- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b3,y:b2`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. The H700 device tree swaps the PA2/PA3 GPIOs relative to their printed labels, so hardware emits `b3` for physical `X` (North) and `b2` for physical `Y` (West), matching ROCKNIX's `gamecontrollerdb.txt`. With this mapping, each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE and b2d games, and libretro cores.
 - `romakase-play` detects Nintendo-labeled controllers (H700, Switch Pro, Joy-Con) and maps them to RetroPad by physical diamond position so `A`, `B`, `X`, and `Y` match Nintendo consoles both by label and by position while Xbox and PlayStation controllers keep standard positional mapping.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
 - Both `START` and the dedicated `M` menu button open and close the menu in `romakase-ui`.
 - In games, press `M` (or hold `SELECT + B`) to open the native RomakaseOS Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
+- The ten [b2d](https://github.com/bjarneo/b2d) games draw with OpenGL ES 3.1, which Panfrost has for the Mali-G31. `START` pauses, and `SELECT + START` quits.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.
 
 ## Emulation & Panfrost GLES 3.1 notes
@@ -292,7 +293,7 @@ Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Pa
 - **Display and compositor:** The Mali-G31 GPU uses Mesa Panfrost with OpenGL ES 3.1. RomakaseOS runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
 - **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot. The kernel build compiles this driver from the ROCKNIX source.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
-- **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in LÖVE games do not show the level.
+- **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in games do not show the level.
 - **Wi-Fi:** `romakase-h700-hwinit.service` rebinds unbound RTL8821CS SDIO devices to `rtw88_8821cs` when the initial probe fails on boot.
 - **Kernel:** RomakaseOS builds Linux 7.2 with the H700 patches of ROCKNIX for the display engine, the panels, the joypad, the battery and suspend. The stock Arch Linux ARM kernel does not drive the panels of all models.
 - **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set (keeping `.prev` bootable via the Recovery entry without touching `/userdata`).

@@ -1,0 +1,9 @@
+name: Hop
+desc: Run and jump through pixel lands as a small fox. Collect coins, hop on slimes and find the flag.
+genre: Platformer
+players: "1"
+developer: b2d
+publisher: Romakase
+releasedate: "20261226T000000"
+kids: true
+engine: b2d

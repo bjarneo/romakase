@@ -1,17 +1,53 @@
 # Maintainer: Romakase <https://github.com/bjarneo/romakase>
 pkgname=romakase-games
 pkgver=1.0.0
-pkgrel=12
+pkgrel=13
 pkgdesc="Built-in original retro games for the Romakase section"
-arch=('any')
+arch=('x86_64' 'aarch64')
 url="https://github.com/bjarneo/romakase"
 license=('MIT')
-depends=('love')
+# LÖVE plays the .love games. The .b2d games are programs that use the other libraries.
+depends=('love' 'sdl3' 'libglvnd' 'freetype2' 'libvorbis' 'mpg123')
 makedepends=('python' 'python-yaml')
-options=('!debug')
+options=('!debug' '!strip')
+
+# The demo games of b2d, https://github.com/bjarneo/b2d. A release has one file of each game for each processor.
+_b2d=0.7.0
+_b2d_games=(cavern drift dunes gems hop horde koi pulse siege swarm)
+source_x86_64=()
+source_aarch64=()
+for _game in "${_b2d_games[@]}"; do
+  _url="https://github.com/bjarneo/b2d/releases/download/v$_b2d/$_game"
+  source_x86_64+=("$_game-$_b2d-x86_64.b2d::$_url-x86_64.b2d")
+  source_aarch64+=("$_game-$_b2d-aarch64.b2d::$_url-aarch64.b2d")
+done
+sha256sums_x86_64=(
+  'bccfc03c1cc8f9c387e3e410b10c199407807a4019d473d07d567c64c2df24ba'  # cavern
+  'ab65cd86b99f4494dbda85efbc7dbcda042e8656aeb3bc597e51449e866114bb'  # drift
+  'fb7fe865baef340b8ea49390cee9568ee67df1bf625c70d31dcfeb4a18fdc9f5'  # dunes
+  '8439a771b4f4c0ed36f43de9d3d4e7a34ddf129169a51b3d996b86e788a4fc56'  # gems
+  'da7d7acde9288374494780d08713cdd5a447e89647aab0fe72279eda1493c11f'  # hop
+  '82bd2b1a41a5ceb50e4b7b3d1fbd6cedcff3025d27d2ae9fd4d2d7a428b09bbe'  # horde
+  'b4e7756407240dcb65fb01789c4db689bce71f596a6c40264d86f62306300a8d'  # koi
+  'edae8c8debae50c4ff60fbf643789e1040f0f962bce998541c7ee46491d1c40c'  # pulse
+  '30ec231b9e317d42dba2bef590fdbd886ecba18d678d8285ac3a0f829335cd57'  # siege
+  'b9d5d425e82c0ca6b7e6dbaa07c57ea733b8a6dcc433999c737f11390742ac67'  # swarm
+)
+sha256sums_aarch64=(
+  'ef31ba8a371aafa140f5fc30c05889f209d2d1d7a457f6924031ce5a3c1ece03'  # cavern
+  '8d28435d950f8c4905b9b31aba75e964c3326847c4ee93fbc082b7097110743c'  # drift
+  '7754980733cf0553e3d1e876dce1cef5d19ec76c232ae3de25cce8c3c82d2a92'  # dunes
+  '20ac6c0894d649f0278cc7906ea298fbfb018beb6cdcbbcd91f47083251d8595'  # gems
+  'e3149b6117caa0ef3a2241f3130ddcfd08700c106637536fe8933acc4f80c1c6'  # hop
+  '951b3483efd07e26717622d03780f034d0d759f46b2558fd44296241de996c25'  # horde
+  'c20db62cc0b0a136d3f18ac593f4a504c91b1eb156545f48be0d3aa86e26d61b'  # koi
+  'f02ff1bff3497d855c652272a5fa2c8627fa4a51ed801e961c576614d7125619'  # pulse
+  '4c95d30a9c319342ccd048caa34d1d39b7024feee59b87a9992a2dfd2d7bb711'  # siege
+  '775c0cfc4dbc6d51c938a650a07d489deae3edf1d475c7a05b791e9aa67d780b'  # swarm
+)
 
 package() {
   local out="$pkgdir/usr/share/romakase/games"
-  python3 "$startdir/pack-games.py" build-all "$startdir/games" "$out"
-  find "$out" -type d -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
+  python3 "$startdir/pack-games.py" build-all "$startdir/games" "$out" --b2d "$srcdir/{}-$_b2d-$CARCH.b2d"
+  find "$out" -type d -exec chmod 755 {} + -o -name '*.b2d' -exec chmod 755 {} + -o -type f -exec chmod 644 {} +
 }

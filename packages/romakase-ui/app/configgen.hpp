@@ -62,7 +62,7 @@ int run_configgen_cli(int argc, char** argv);
 // Entry point for `romakase-play` symlink or `romakase-ui --play`.
 int run_player_cli(int argc, char** argv);
 
-// Executes a resolved PlayerConfig directly (never returns on success for .love; returns exit code for libretro).
+// Executes a resolved PlayerConfig directly (never returns on success for .love and .b2d; returns exit code for libretro).
 int run_player_with_config(const PlayerConfig& cfg);
 
 } // namespace rk
