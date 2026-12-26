@@ -134,9 +134,12 @@ The handheld mounts the card at `/mnt/card`, so you can copy games over SSH too:
 
 ```sh
 scp game.sfc romakase@romakase.local:/mnt/card/roms/snes/
+ssh romakase@romakase.local sync
 ```
 
-If both cards have a game with the same file name, the launcher shows the game in TF1. To remove the card, close the game and wait until uploads are complete. When the handheld is on, the games of the card go away from the launcher.
+The command `sync` writes the files to the card. Without it, you can lose the last files when you remove the card. Web Drop does this for you.
+
+If both cards have a game with the same file name, the launcher shows the game in TF1. To remove the card, close the game and wait until the page shows that the uploads are complete. When the handheld is on, the games of the card go away from the launcher.
 
 If the card has an older RomakaseOS installation, format it first. Two cards with the partition names `ROMAKASE` and `SHARE` can stop the start.
 

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -390,6 +391,16 @@ bool resolve_target_dir(const Folders& folders, const std::string& target, bool 
     return false;
 }
 
+// The player can remove the second card at any time, so a change must be on the
+// card before the page shows it. Returns false when the card is gone.
+bool store_on_card(const Folders& folders, const fs::path& dir) {
+    if (!dir.native().starts_with(folders.card_roms)) return true;
+    const int fd = open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    const bool stored = fd >= 0 && syncfs(fd) == 0;
+    if (fd >= 0) close(fd);
+    return stored;
+}
+
 // The folder for an upload. A new game goes to the second card. A file that is on the system card stays there,
 // because the library shows only one file with each name.
 bool resolve_upload_dir(const Folders& folders, const std::string& target, const std::string& name, fs::path& out_dir) {
@@ -700,8 +711,8 @@ void handle_client(int fd, const Folders& folders, WebDropAuth& auth, PhonePads&
                 out.write(io_buf, n);
                 written += n;
             }
+            out.close();
             if (!out.good() || written != content_length) {
-                out.close();
                 fs::remove(tmp, ec);
                 send_response(fd, 400, "Bad Request", "text/plain", "incomplete upload");
                 close(fd);
@@ -712,6 +723,8 @@ void handle_client(int fd, const Folders& folders, WebDropAuth& auth, PhonePads&
         if (ec) {
             fs::remove(tmp, ec);
             send_response(fd, 500, "Internal Server Error", "text/plain", "rename failed");
+        } else if (!store_on_card(folders, dir)) {
+            send_response(fd, 500, "Internal Server Error", "text/plain", "the card is gone");
         } else {
             send_response(fd, 200, "OK", "text/plain", "ok");
         }
@@ -739,6 +752,7 @@ void handle_client(int fd, const Folders& folders, WebDropAuth& auth, PhonePads&
             }
         }
         if (fs::remove(p, ec) && !ec) {
+            store_on_card(folders, dir);
             send_response(fd, 200, "OK", "text/plain", "deleted");
         } else {
             send_response(fd, 404, "Not Found", "text/plain", "not found");
