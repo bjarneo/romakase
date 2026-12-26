@@ -1,0 +1,30 @@
+boost | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+bump | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+choose | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by gopherapps
+clap | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by 
+cup | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by hc
+ding | https://opengameart.org/content/correct-bell | CC0 | by 
+exit | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+fan | https://opengameart.org/content/victory | CC0 | by Snabisch
+fire | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by Snabisch
+garden | https://opengameart.org/content/bossa-nova | CC0 | by looneybits
+goo | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+gum | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+jelly | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+knock | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by hc
+land | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+moon | https://opengameart.org/content/chill-lofi-inspired | CC0 | by isaiah658
+pipe | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+pirate | https://opengameart.org/content/reggae | CC0 | by 
+putt | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+sad | https://opengameart.org/content/gui-sound-effects | CC0 | by Anonymous (not verified)
+sand | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by hc
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+sweet | https://opengameart.org/content/puppydog-swing | CC0 | by Zamoar
+swing | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+tick | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by gopherapps
+title | https://opengameart.org/content/catchy-swing | CC0 | by 
+turn | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+wall | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+win | https://opengameart.org/content/win-jingle | CC0 | by FlabbyWalls
+wood | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl

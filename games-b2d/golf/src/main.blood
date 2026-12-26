@@ -1,0 +1,10 @@
+/// Nine Holes: a round of small golf for one to four players on one device.
+namespace game
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Nine Holes", background: b2d.hex(0x5DB35A) })?
+        defer g.close()
+        run(mut g)?
+    }
+}

@@ -1,0 +1,540 @@
+/// How a ball moves. `Hole.step` moves it by a fixed short time, and it depends only on the ball and the clock of the
+/// hole. So the computer players can try a stroke before they play it, and the dots in front of the ball are right.
+namespace game
+
+const DT: f32 = 0.0083333333
+
+/// The strongest stroke, and the slowest one.
+const FAST: f32 = 860.0
+const SLOW: f32 = 45.0
+
+@derive(Copy, Eq)
+enum State {
+    /// It is not in play yet.
+    Off
+    Rest
+    Roll
+    /// A pipe, a cannon or a loop has it.
+    Ride
+    /// In the cup, in the water, or beside the course.
+    Cup
+    Wet
+    Out
+}
+
+const E_WALL: u32 = 1
+const E_POST: u32 = 2
+const E_BUMP: u32 = 4
+const E_MOVER: u32 = 8
+const E_SAND: u32 = 16
+const E_BOOST: u32 = 32
+const E_PIPE: u32 = 64
+const E_EXIT: u32 = 128
+const E_LOAD: u32 = 256
+const E_FIRE: u32 = 512
+const E_JELLY: u32 = 1024
+const E_MOLE: u32 = 2048
+const E_LOOP: u32 = 4096
+const E_CUP: u32 = 8192
+const E_LIP: u32 = 16384
+const E_LAND: u32 = 32768
+const E_JUMP: u32 = 65536
+const E_WET: u32 = 131072
+const E_OUT: u32 = 262144
+
+@derive(Copy)
+struct Ball {
+    x: f32
+    y: f32
+    /// The height of its lowest point.
+    z: f32
+    vx: f32
+    vy: f32
+    vz: f32
+    st: State
+    /// Seconds in this state, and seconds since the stroke.
+    t: f32
+    age: f32
+    /// Where it was some time ago, to see that it does not go on.
+    ox: f32
+    oy: f32
+    check: f32
+    air: bool
+    /// The ride: from where to where, how it leaves, and the thing that has it.
+    ride: u64
+    rx: f32
+    ry: f32
+    turn: f32
+    speed: f32
+    cool: f32
+    /// What happened in this step, how hard, and at which thing.
+    ev: u32
+    hard: f32
+    at: u64
+    /// Which kind of ground it is on.
+    on: u32
+}
+
+fn Ball.new(x: f32, y: f32) -> Ball {
+    Ball {
+        x, y, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0, st: .Rest, t: 0.0, age: 0.0, ox: x, oy: y, check: 0.0, air: false, ride: 99, rx: 0.0, ry: 0.0, turn: 0.0, speed: 0.0, cool: 0.0
+        ev: 0, hard: 0.0, at: 99, on: 0
+    }
+}
+fn Ball.fast(b: Ball) -> f32 { std.f32.hypot(b.vx, b.vy) }
+fn Ball.hit(mut b: Ball, angle: f32, speed: f32) {
+    let (s, c) = std.f32.sin_cos(angle)
+    b.vx = c * speed
+    b.vy = s * speed
+    b.vz = 0.0
+    b.st = .Roll
+    b.t = 0.0
+    b.age = 0.0
+    b.check = 0.0
+    b.ox = b.x
+    b.oy = b.y
+}
+/// The speed for a power from 0 to 1.
+fn speed_of(power: f32) -> f32 { SLOW + (FAST - SLOW) * power }
+
+/// Friction, weight on a slope, and weight in the air, for each course. The moon has little weight.
+fn drag_of(theme: u32) -> f32 { if theme == 2 { 112.0 } else { 150.0 } }
+fn slope_of(theme: u32) -> f32 { if theme == 2 { 380.0 } else { 540.0 } }
+fn fall_of(theme: u32) -> f32 { if theme == 2 { 330.0 } else { 720.0 } }
+
+/// How the floor of a ship pulls now.
+fn Hole.tilt_now(h: Hole, time: f32) -> f32 { if h.tilt == 0.0 { 0.0 } else { h.tilt * std.f32.sin((time / h.tilt_time + h.tilt_phase) * TAU) } }
+
+// ---------------------------------------------------------------------------------------------- things that move
+
+fn Thing.spin_angle(t: Thing, time: f32) -> f32 { t.g + t.d * time }
+/// Where a thing that slides is, from its middle, and how quickly it goes.
+fn Thing.slide_at(t: Thing, time: f32) -> (f32, f32, f32, f32) {
+    let (s, c) = std.f32.sin_cos((time / t.f + t.g) * TAU)
+    let w = TAU / t.f
+    (t.c * s, t.d * s, t.c * c * w, t.d * c * w)
+}
+/// How far a gate is up, from 0 to 1.
+fn Thing.gate_up(t: Thing, time: f32) -> f32 {
+    let p = std.f32.fract(time / t.d + t.f)
+    let share = t.e
+    if p < share { rk.min(1.0, rk.min(p, share - p) * t.d / 0.16) } else { 0.0 }
+}
+/// The angle of the first blade of a mill. 0 is straight down.
+fn Thing.mill_angle(t: Thing, time: f32) -> f32 { t.c * TAU + t.b * time }
+fn Thing.mill_shut(t: Thing, time: f32) -> bool {
+    let quarter = TAU * 0.25
+    let a = t.mill_angle(time) / quarter
+    let off = (a - std.f32.floor(a + 0.5)) * quarter
+    std.f32.abs(off) < 0.27
+}
+/// How far a mole is out of the ground, from 0 to 1.
+fn Thing.mole_up(t: Thing, time: f32) -> f32 {
+    let p = std.f32.fract(time / t.b + t.d) * t.b
+    if p < t.c { rk.min(1.0, rk.min(p, t.c - p) / 0.13) } else { 0.0 }
+}
+fn Thing.magnet_force(t: Thing, time: f32) -> f32 {
+    if t.c <= 0.0 { return t.b }
+    let s = std.f32.sin((time / t.c + t.d) * TAU)
+    t.b * rk.clamp(s * 5.0, -1.0, 1.0)
+}
+
+/// The radius of a loop, and how far it goes on to the side.
+const LOOP_ON: f32 = 70.0
+
+// ---------------------------------------------------------------------------------------------- hits
+
+/// A ball touches something with its normal (nx, ny), which is `over` too near and has the speed (wx, wy).
+/// Returns how hard the hit was, or 0.
+fn Ball.bounce(mut b: Ball, nx: f32, ny: f32, over: f32, wx: f32, wy: f32, back: f32) -> f32 {
+    b.x += nx * over
+    b.y += ny * over
+    let come = (b.vx - wx) * nx + (b.vy - wy) * ny
+    if come >= 0.0 { return 0.0 }
+    // A very soft hit does not bounce: the ball stays at the wall and rolls along it.
+    let k = 1.0 + (if come > -14.0 { 0.0 } else { back })
+    b.vx -= come * k * nx
+    b.vy -= come * k * ny
+    -come
+}
+fn Ball.touch(mut b: Ball, what: u32, hard: f32, at: u64) {
+    if hard <= 0.0 { return }
+    b.ev = b.ev | what
+    if hard >= b.hard { b.hard = hard; b.at = at }
+}
+
+/// Keep the ball away from a thick line that can move.
+fn Ball.capsule(mut b: Ball, x0: f32, y0: f32, x1: f32, y1: f32, r: f32, wx: f32, wy: f32, back: f32) -> f32 {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let t = rk.clamp(((b.x - x0) * dx + (b.y - y0) * dy) / rk.max(0.0001, dx * dx + dy * dy), 0.0, 1.0)
+    let (px, py) = (b.x - x0 - dx * t, b.y - y0 - dy * t)
+    let d2 = px * px + py * py
+    let far = r + BALL
+    if d2 >= far * far { return 0.0 }
+    let d = rk.max(0.01, std.f32.sqrt(d2))
+    b.bounce(px / d, py / d, far - d, wx, wy, back)
+}
+
+fn Hole.walls(h: Hole, mut b: Ball, ground: f32) {
+    // Two rounds, for corners.
+    for _ in 0..2u32 {
+        let (best, nx, ny): (f32, f32, f32) = (BALL, 0.0, 0.0)
+        for k in h.near[h.cell(b.x, b.y)] {
+            let s = h.segs[k.to_u64()]
+            if s.low && b.z > ground + WALL + 1.0 { continue }
+            let (dx, dy) = (s.x1 - s.x0, s.y1 - s.y0)
+            let t = ((b.x - s.x0) * dx + (b.y - s.y0) * dy) / (s.long * s.long)
+            if t > 0.0 && t < 1.0 {
+                // The side of the line, with a sign: a ball that is half through still goes back to the floor.
+                let d = ((b.x - s.x0) * dy - (b.y - s.y0) * dx) / s.long
+                if d < best && d > -BALL {
+                    best = d
+                    let (mx, my) = (rk.mix(s.nx0, s.nx1, t), rk.mix(s.ny0, s.ny1, t))
+                    let l = std.f32.hypot(mx, my)
+                    nx = mx / l
+                    ny = my / l
+                }
+            } else {
+                let (px, py) = if t <= 0.0 { (b.x - s.x0, b.y - s.y0) } else { (b.x - s.x1, b.y - s.y1) }
+                let d = std.f32.hypot(px, py)
+                if d < best && d > 0.01 && px * dy - py * dx >= 0.0 { best = d; nx = px / d; ny = py / d }
+            }
+        }
+        if best >= BALL { return }
+        let hard = b.bounce(nx, ny, BALL - best, 0.0, 0.0, 0.76)
+        b.touch(E_WALL, hard, 99)
+    }
+}
+
+fn Hole.meet(h: Hole, mut b: Ball, time: f32, ground: f32) {
+    let high = b.z - ground
+    for i in 0..h.things.len() {
+        let t = h.things[i]
+        match t.kind {
+            .Bump => {
+                let (dx, dy) = (b.x - t.x, b.y - t.y)
+                let d2 = dx * dx + dy * dy
+                let far = t.a + BALL
+                if d2 < far * far && high < 34.0 {
+                    let d = rk.max(0.01, std.f32.sqrt(d2))
+                    let hard = b.bounce(dx / d, dy / d, far - d, 0.0, 0.0, 0.9)
+                    if hard > 0.0 {
+                        // It kicks the ball away.
+                        let out = b.vx * dx / d + b.vy * dy / d
+                        let more = rk.max(0.0, rk.min(300.0, 160.0 + hard * 0.7) - out)
+                        b.vx += dx / d * more
+                        b.vy += dy / d * more
+                        b.touch(E_BUMP, rk.max(hard, 120.0), i)
+                    }
+                }
+            }
+            .Post => { let hard = b.capsule(t.x, t.y, t.x, t.y, t.a, 0.0, 0.0, 0.7); b.touch(E_POST, hard, i) }
+            .Spin => {
+                let (dx, dy) = (b.x - t.x, b.y - t.y)
+                let reach = t.b + t.c + BALL
+                if dx * dx + dy * dy < reach * reach && high < 26.0 {
+                    let arms = t.e.to_u32()
+                    for k in 0..arms {
+                        let (s, c) = std.f32.sin_cos(t.spin_angle(time) + k.to_f32() * TAU / t.e)
+                        let along = rk.clamp(dx * c + dy * s, t.a, t.b)
+                        let hard = b.capsule(t.x + c * along, t.y + s * along, t.x + c * along, t.y + s * along, t.c, -s * along * t.d, c * along * t.d, 0.6)
+                        b.touch(E_MOVER, hard, i)
+                    }
+                }
+            }
+            .Slide => {
+                let (ox, oy, wx, wy) = t.slide_at(time)
+                let (x, y) = (t.x + ox, t.y + oy)
+                if high < 34.0 { let hard = b.capsule(x - t.a, y - t.b, x + t.a, y + t.b, t.e, wx, wy, 0.7); b.touch(E_MOVER, hard, i) }
+            }
+            .Gate => { if t.gate_up(time) > 0.4 { let hard = b.capsule(t.x, t.y, t.a, t.b, t.c, 0.0, 0.0, 0.7); b.touch(E_POST, hard, i) } }
+            .Mill => {
+                if std.f32.abs(b.x - t.x) < t.a + 6.0 && std.f32.abs(b.y - t.y) < 30.0 && t.mill_shut(time) {
+                    let hard = b.capsule(t.x - t.a, t.y + 6.0, t.x + t.a, t.y + 6.0, 5.0, 0.0, 0.0, 0.7)
+                    b.touch(E_MOVER, hard, i)
+                }
+            }
+            .Mole => {
+                let up = t.mole_up(time)
+                if up > 0.3 && high < 30.0 {
+                    let (dx, dy) = (b.x - t.x, b.y - t.y)
+                    let d = rk.max(0.01, std.f32.hypot(dx, dy))
+                    let far = t.a * up + BALL
+                    if d < far {
+                        let hard = b.bounce(dx / d, dy / d, far - d, 0.0, 0.0, 0.8)
+                        let out = b.vx * dx / d + b.vy * dy / d
+                        if out < 170.0 { b.vx += dx / d * (170.0 - out); b.vy += dy / d * (170.0 - out) }
+                        b.touch(E_MOLE, rk.max(hard, 90.0), i)
+                    }
+                }
+            }
+            .Pipe => {
+                if b.cool <= 0.0 && high < 6.0 && std.f32.hypot(b.x - t.x, b.y - t.y) < t.a - 3.0 {
+                    b.take(i)
+                    b.speed = b.fast()
+                    b.turn = std.f32.atan2(b.vy, b.vx)
+                    b.touch(E_PIPE, 100.0, i)
+                }
+            }
+            .Cannon => {
+                if b.cool <= 0.0 && high < 6.0 && std.f32.hypot(b.x - t.x, b.y - t.y) < t.a - 3.0 {
+                    b.take(i)
+                    b.speed = b.fast()
+                    b.touch(E_LOAD, 100.0, i)
+                }
+            }
+            .Loop => {
+                let along = (b.x - t.x) * t.a
+                if b.cool <= 0.0 && along > 0.0 && along < 12.0 && b.vx * t.a > 0.0 && std.f32.abs(b.y - t.y) < t.c {
+                    b.take(i)
+                    b.speed = b.vx * t.a
+                    b.turn = 0.0
+                    b.touch(E_LOOP, 100.0, i)
+                }
+            }
+            .Jelly => {
+                if b.z <= ground + 0.5 && std.f32.hypot(b.x - t.x, b.y - t.y) < t.a && b.fast() > 60.0 {
+                    b.vz = t.b
+                    b.z = ground + 1.5
+                    b.air = true
+                    b.touch(E_JELLY, 200.0, i)
+                }
+            }
+            _ => {}
+        }
+        if b.st != .Roll { return }
+    }
+}
+fn Ball.take(mut b: Ball, i: u64) {
+    b.st = .Ride
+    b.t = 0.0
+    b.ride = i
+    b.rx = b.x
+    b.ry = b.y
+}
+
+// ---------------------------------------------------------------------------------------------- one step
+
+/// Put the ball back in play after a ride.
+fn Ball.leave(mut b: Ball, x: f32, y: f32, angle: f32, speed: f32) {
+    let (s, c) = std.f32.sin_cos(angle)
+    b.x = x
+    b.y = y
+    b.vx = c * speed
+    b.vy = s * speed
+    b.vz = 0.0
+    b.st = .Roll
+    b.t = 0.0
+    b.cool = 0.35
+    b.check = 0.0
+    b.ox = x
+    b.oy = y
+}
+
+const FUSE: f32 = 0.75
+
+fn Hole.go_on(h: Hole, mut b: Ball) {
+    let t = h.things[b.ride]
+    match t.kind {
+        .Pipe => {
+            if b.t >= t.f {
+                // A portal keeps the direction and a part of the speed. A tunnel has its own way out.
+                if t.e < 0.0 { b.leave(t.b, t.c, b.turn, b.speed * -t.e) } else { b.leave(t.b, t.c, t.d, t.e) }
+                b.z = h.up(b.x, b.y)
+                b.ev = b.ev | E_EXIT
+                b.at = b.ride
+            }
+        }
+        .Cannon => {
+            if b.t < FUSE { b.x += (t.x - b.x) * 0.1; b.y += (t.y - b.y) * 0.1; return }
+            if b.t - DT < FUSE { b.ev = b.ev | E_FIRE; b.at = b.ride }
+            let k = (b.t - FUSE) / t.f
+            b.x = rk.mix(t.x, t.b, k)
+            b.y = rk.mix(t.y, t.c, k)
+            b.z = 190.0 * 4.0 * k * (1.0 - k) * rk.min(1.0, t.f)
+            if k >= 1.0 {
+                b.leave(t.b, t.c, t.d, 60.0 + b.speed * t.e)
+                b.z = h.up(b.x, b.y)
+                b.ev = b.ev | E_LAND
+                b.hard = 300.0
+            }
+        }
+        .Loop => {
+            // The ball is a bead on a ring: it needs enough speed for the top, or it comes back.
+            let (s, c) = std.f32.sin_cos(b.turn)
+            b.speed -= 760.0 * s * DT
+            b.turn += b.speed / t.b * DT
+            let k = b.turn / TAU
+            b.x = t.x + t.a * (LOOP_ON * k + t.b * s)
+            b.z = t.b * (1.0 - c)
+            // The way in is wide, and the track is narrow: it takes the ball to its middle.
+            b.y = b.ry + (t.y - b.ry) * rk.min(1.0, k * 4.0)
+            if b.turn >= TAU { b.leave(t.x + t.a * (LOOP_ON + 1.0), b.y, if t.a > 0.0 { 0.0 } else { 3.14159265 }, b.speed); b.z = 0.0; b.ev = b.ev | E_EXIT }
+            else if b.turn <= 0.0 { b.leave(t.x - t.a, b.y, if t.a > 0.0 { 3.14159265 } else { 0.0 }, -b.speed); b.z = 0.0 }
+        }
+        _ => { b.st = .Roll }
+    }
+}
+
+/// Move the ball by `DT` seconds. `time` is the clock of the hole.
+fn Hole.step(h: Hole, mut b: Ball, time: f32) {
+    b.ev = 0
+    b.hard = 0.0
+    b.t += DT
+    b.age += DT
+    match b.st {
+        .Off => { return }
+        .Cup => { return }
+        .Wet => { return }
+        .Out => { return }
+        .Ride => { h.go_on(mut b); return }
+        .Rest => {
+            // Things that move push it, and a raft takes it along.
+            let i = h.zone_at(b.x, b.y, time)
+            if i < 99 && h.zones[i].period > 0.0 { let (_, _, wx, wy) = h.zones[i].shift(time); b.x += wx * DT; b.y += wy * DT }
+            let (x, y) = (b.x, b.y)
+            b.vx = 0.0
+            b.vy = 0.0
+            h.meet(mut b, time, b.z)
+            if b.st == .Rest && (b.x != x || b.y != y || b.vx != 0.0 || b.vy != 0.0) { b.st = .Roll; b.t = 0.0; b.check = 0.0; b.ox = b.x; b.oy = b.y } else if b.st == .Rest { b.x = x; b.y = y }
+            return
+        }
+        .Roll => {}
+    }
+    b.cool -= DT
+    let (g0, gx, gy) = h.ground(b.x, b.y, true)
+    let i = h.zone_at(b.x, b.y, time)
+    let kind = if i < 99 { h.zones[i].kind } else { 0 }
+    let floor = !b.air
+    if floor {
+        if kind == WATER {
+            b.st = .Wet
+            b.t = 0.0
+            b.ev = b.ev | E_WET
+            b.hard = b.fast()
+            return
+        }
+        let (ax, ay) = (-slope_of(h.theme) * gx, -slope_of(h.theme) * gy)
+        let lean = h.tilt_now(time)
+        ax += h.tilt_x * lean
+        ay += h.tilt_y * lean
+        let drag = drag_of(h.theme)
+        let (sx, sy): (f32, f32) = (0.0, 0.0)
+        match kind {
+            SAND => { drag = 640.0; if b.on != SAND && b.fast() > 60.0 { b.ev = b.ev | E_SAND; b.hard = b.fast() } }
+            ICE => { drag = 26.0 }
+            BOOST => {
+                let (s, c) = std.f32.sin_cos(h.zones[i].a)
+                let now = b.vx * c + b.vy * s
+                if now < 760.0 { ax += c * h.zones[i].b * 2.4; ay += s * h.zones[i].b * 2.4 }
+                if b.on != BOOST { b.ev = b.ev | E_BOOST; b.hard = 200.0 }
+            }
+            BELT => { let (s, c) = std.f32.sin_cos(h.zones[i].a); sx = c * h.zones[i].b; sy = s * h.zones[i].b; drag = 330.0 }
+            _ => {}
+        }
+        if i < 99 && h.zones[i].period > 0.0 { let (_, _, wx, wy) = h.zones[i].shift(time); sx = wx; sy = wy }
+        b.on = kind
+        for t in h.things {
+            if t.kind == .Magnet {
+                let (dx, dy) = (t.x - b.x, t.y - b.y)
+                let d = std.f32.hypot(dx, dy)
+                if d < t.a && d > 1.0 { let f = t.magnet_force(time) * rk.min(1.0, (1.0 - d / t.a) * 1.7); ax += dx / d * f; ay += dy / d * f }
+            }
+            if t.kind == .Swirl {
+                let (dx, dy) = (b.x - t.x, b.y - t.y)
+                let d = std.f32.hypot(dx, dy)
+                // The water turns against the clock.
+                // It gets tired of a ball that goes round and round, so that every stroke ends.
+                let still = rk.clamp((13.0 - b.age) * 0.25, 0.0, 1.0)
+                if d > t.a - 20.0 && d < t.b { sx = dy / d * t.c * still; sy = -dx / d * t.c * still; drag = 260.0; b.on = BELT; ax += dx / d * 30.0; ay += dy / d * 30.0 }
+            }
+        }
+        b.vx += ax * DT
+        b.vy += ay * DT
+        let (rx, ry) = (b.vx - sx, b.vy - sy)
+        let r = std.f32.hypot(rx, ry)
+        let k = if r <= drag * DT { 0.0 } else { (1.0 - drag * DT / r) * (1.0 - 0.22 * DT) }
+        b.vx = sx + rx * k
+        b.vy = sy + ry * k
+        // On a raft a ball lies still, and the raft takes it along.
+        if k == 0.0 && i < 99 && h.zones[i].period > 0.0 { b.halt(); return }
+        // The cup pulls a ball at its edge, and takes a slow one.
+        let (dx, dy) = (h.cup_x - b.x, h.cup_y - b.y)
+        let d = std.f32.hypot(dx, dy)
+        if d < CUP {
+            let v = b.fast()
+            if v < 345.0 * (1.0 - 0.55 * d / CUP) || (d < 6.0 && v < 420.0) {
+                b.st = .Cup
+                b.t = 0.0
+                b.ev = b.ev | E_CUP
+                b.hard = v
+                return
+            }
+            b.vx += dx / rk.max(d, 1.0) * 2100.0 * DT
+            b.vy += dy / rk.max(d, 1.0) * 2100.0 * DT
+            b.vx *= 0.992
+            b.vy *= 0.992
+            b.ev = b.ev | E_LIP
+            b.hard = v
+        }
+        b.vz = b.vx * gx + b.vy * gy
+    } else { b.vz -= fall_of(h.theme) * DT }
+
+    let (x, y) = (b.x, b.y)
+    b.x += b.vx * DT
+    b.y += b.vy * DT
+    let (g1, _, _) = h.ground(b.x, b.y, true)
+    if floor {
+        if g1 > g0 + 7.0 {
+            // The high end of a ramp is a wall from the other side.
+            b.x = x
+            b.y = y
+            b.vx *= -0.5
+            b.vy *= -0.5
+            b.touch(E_WALL, b.fast(), 99)
+        } else if g1 < g0 - 5.0 {
+            b.air = true
+            b.z = g0
+            b.ev = b.ev | E_JUMP
+        } else { b.z = g1 }
+    } else {
+        b.z += b.vz * DT
+        if b.z <= g1 {
+            if g1 - b.z > 9.0 {
+                b.x = x
+                b.y = y
+                b.vx *= -0.4
+                b.vy *= -0.4
+            }
+            b.z = g1
+            if b.vz < -40.0 { b.ev = b.ev | E_LAND; b.hard = -b.vz }
+            if b.vz < -130.0 { b.vz *= -0.32 } else { b.air = false }
+            if b.z < WALL && !h.inside(b.x, b.y) { b.st = .Out; b.t = 0.0; b.ev = b.ev | E_OUT; return }
+        }
+    }
+    let deep = if b.air { g1 } else { b.z }
+    if b.air && b.z < WALL && !h.inside(b.x, b.y) { b.st = .Out; b.t = 0.0; b.ev = b.ev | E_OUT; return }
+    h.walls(mut b, deep)
+    h.meet(mut b, time, deep)
+    if b.st != .Roll { return }
+    if h.things.len() > 0 { h.walls(mut b, deep) }
+
+    // It stops when it does not go on any more, also on a belt that pushes it against a wall.
+    b.check += DT
+    if b.check > 0.4 {
+        let far = std.f32.hypot(b.x - b.ox, b.y - b.oy)
+        b.check = 0.0
+        b.ox = b.x
+        b.oy = b.y
+        if far < 2.5 && !b.air { b.halt() }
+        if b.age > 16.0 && !b.air && far < 60.0 { b.halt() }
+    }
+}
+fn Ball.halt(mut b: Ball) {
+    b.st = .Rest
+    b.t = 0.0
+    b.vx = 0.0
+    b.vy = 0.0
+    b.vz = 0.0
+}
+fn Ball.moves(b: Ball) -> bool { b.st == .Roll || b.st == .Ride }

@@ -1,0 +1,433 @@
+/// One hole with everything on it that lives: the clock, the guests, small waves, sparks, and the order of the drawings.
+namespace game
+
+@derive(Copy)
+struct Wave { x: f32, y: f32, up: f32, n: u32, sea: bool }
+@derive(Copy)
+struct Slope { x: f32, y: f32, dx: f32, dy: f32, hard: f32, n: u32 }
+/// Something that flies over the course.
+@derive(Copy)
+struct Bird { x: f32, y: f32, turn: f32, speed: f32, n: u32, high: f32 }
+
+@derive(Copy, Eq)
+enum Dust { Drop, Sand, Spark, Star, Paper, Puff, Ring, Leaf }
+@derive(Copy)
+struct Speck { kind: Dust, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, life: f32, full: f32, size: f32, turn: f32, color: b2d.Color }
+
+/// Something that swims: a duckling, a leaf of a water lily, or a marshmallow.
+@derive(Copy)
+struct Swim { x: f32, y: f32, r: f32, n: u32 }
+
+struct Stage {
+    h: Hole
+    ground: Ground
+    time: f32
+    /// For each thing: 1 after a hit, and then less and less.
+    hits: Vec<f32>
+    crowd: Crowd
+    waves: Vec<Wave>
+    slope: Vec<Slope>
+    deck: Vec<Slope>
+    birds: Vec<Bird>
+    swims: Vec<Swim>
+    /// The northern shore, for the ship that sails by.
+    shore: f32
+    specks: Vec<Speck>
+    /// How far the flag is up.
+    flag: f32
+    /// The splash: where, and since when.
+    splash_x: f32
+    splash_y: f32
+    splash: f32
+}
+
+fn Stage.new(mut g: b2d.Game, a: Art, move h: Hole) -> Stage needs { b2d.Host } fails { b2d.Error } {
+    let ground = Ground.new(mut g, h, a.sheet, a.white)?
+    let hits = Vec.filled<f32>(h.things.len(), 0.0)
+    let dice = b2d.Random.new((h.theme * 9 + h.n + 77).to_u64())
+    let s_shore = h.y0
+    for p in h.areas { for k in 0..p.len() / 2 { s_shore = rk.min(s_shore, p[k * 2 + 1]) } }
+    let s = Stage { h: move h, ground: move ground, time: 0.0, hits: move hits, crowd: Crowd.new(), waves: [], slope: [], deck: [], birds: [], swims: [], shore: s_shore, specks: [], flag: 0.0, splash_x: 0.0, splash_y: 0.0, splash: 9.0 }
+    s.crowd.x = s.h.tee_x
+    s.crowd.y = s.h.tee_y * Q
+    for z in s.h.zones {
+        if z.kind != WATER { continue }
+        let n = ((z.x1 - z.x0) * (z.y1 - z.y0) / (if s.h.theme == 2 { 1100.0 } else { 3400.0 })).to_u32() + 2
+        for i in 0..n {
+            let (x, y) = (dice.range(z.x0, z.x1), dice.range(z.y0, z.y1))
+            if !in_points(z.points, x - 20.0, y) || !in_points(z.points, x + 20.0, y) || !in_points(z.points, x, y - 20.0) || !in_points(z.points, x, y + 8.0) { continue }
+            let dry = false
+            for q in s.h.zones { if q.kind == PLANK && q.period <= 0.0 && x > q.x0 - 16.0 && x < q.x1 + 16.0 && y > q.y0 - 16.0 && y < q.y1 + 22.0 { dry = true } }
+            if !dry && s.h.inside(x, y) { s.waves.push(Wave { x, y, up: s.h.up(x, y), n: i, sea: false }) }
+        }
+    }
+    // Ducklings and lilies on a pond, marshmallows in the chocolate.
+    if s.h.theme == 0 || s.h.theme == 3 {
+        for z in s.h.zones {
+            if z.kind != WATER || z.period > 0.0 { continue }
+            let some = rk.min(7.0, (z.x1 - z.x0) * (z.y1 - z.y0) / 16000.0).to_u32() + 1
+            for _ in 0..some * 30 {
+                let (x, y) = (dice.range(z.x0, z.x1), dice.range(z.y0, z.y1))
+                let r: f32 = 30.0
+                let good = s.h.inside(x, y) && s.h.near_wall(x, y) > 40.0
+                for k in 0..8u32 { let (q, w) = std.f32.sin_cos(k.to_f32() / 8.0 * TAU); if !in_points(z.points, x + w * (r + 8.0), y + q * (r + 8.0)) { good = false } }
+                // Not where a bridge is, or where one goes.
+                for q in s.h.zones { if q.kind == PLANK && x > q.x0 - std.f32.abs(q.dx) - 44.0 && x < q.x1 + std.f32.abs(q.dx) + 44.0 && y > q.y0 - std.f32.abs(q.dy) - 44.0 && y < q.y1 + std.f32.abs(q.dy) + 52.0 { good = false } }
+                for q in s.swims { if std.f32.hypot(q.x - x, q.y - y) < 74.0 { good = false } }
+                if good { s.swims.push(Swim { x, y, r: dice.range(8.0, 16.0), n: s.swims.len().to_u32() }) }
+                if s.swims.len().to_u32() >= some { break }
+            }
+        }
+    }
+    if s.h.theme == 1 && s.h.areas.len() > 0 {
+        for i in 0..240u32 {
+            let (x, y) = (dice.range(s.h.x0 - 620.0, s.h.x1 + 620.0), dice.range(s.h.y0 - 560.0, s.h.y1 + 560.0))
+            if s.h.inside(x, y) || in_points(s.h.areas[0], x, y) { continue }
+            s.waves.push(Wave { x, y, up: 0.0, n: i, sea: true })
+        }
+    }
+    // Points on slopes.
+    let n: u32 = 0
+    let y = s.h.y0 + 20.0
+    while y < s.h.y1 {
+        let x = s.h.x0 + 20.0 + (if n % 2 == 0 { 0.0 } else { 20.0 })
+        while x < s.h.x1 {
+            if s.h.inside(x, y) && s.h.near_wall(x, y) > 17.0 && s.h.zone_at(x, y, 0.0) == 99 {
+                let (_, gx, gy) = s.h.ground(x, y, false)
+                let k = std.f32.hypot(gx, gy)
+                if k > 0.075 { s.slope.push(Slope { x, y, dx: -gx / k, dy: -gy / k, hard: k, n: s.slope.len().to_u32() }) }
+            }
+            if s.h.tilt > 0.0 && (x * 0.025).to_i32() % 3 == 0 && s.h.inside(x, y) && s.h.near_wall(x, y) > 34.0 { s.deck.push(Slope { x, y, dx: 0.0, dy: 0.0, hard: 0.0, n: s.deck.len().to_u32() }) }
+            x += 40.0
+        }
+        y += 34.0
+        n += 1
+    }
+    for i in 0..(if s.h.theme == 0 { 7u32 } else { 4u32 }) { s.birds.push(Bird { x: dice.range(s.h.x0, s.h.x1), y: dice.range(s.h.y0, s.h.y1), turn: dice.range(0.0, TAU), speed: dice.range(0.8, 1.2), n: i, high: if s.h.theme == 0 { 26.0 } else { 120.0 } }) }
+    s
+}
+
+/// How far the nearest wall is, up to about 40 units.
+fn Hole.near_wall(h: Hole, x: f32, y: f32) -> f32 {
+    let best: f32 = 60.0
+    for k in h.near[h.cell(x, y)] { best = rk.min(best, seg_far(h.segs[k.to_u64()], x, y)) }
+    best
+}
+
+fn Stage.update(mut s: Stage, mut g: b2d.Game, dt: f32) {
+    for i in 0..s.hits.len() { s.hits[i] = rk.max(0.0, s.hits[i] - dt * 2.2) }
+    s.crowd.update(dt)
+    s.splash += dt
+    let (cx, cy) = ((s.h.x0 + s.h.x1) * 0.5, (s.h.y0 + s.h.y1) * 0.5)
+    for i in 0..s.birds.len() {
+        let b = s.birds[i]
+        let k = b2d.noise(g.time().to_f32() * 0.5, i.to_f32() * 9.0, 11) - 0.5
+        b.turn += k * dt * (if s.h.theme == 0 { 7.0 } else { 1.2 })
+        // Back to the course when it is far away.
+        if std.f32.hypot(b.x - cx, b.y - cy) > rk.max(s.h.x1 - s.h.x0, s.h.y1 - s.h.y0) * 0.75 { b.turn += rk.turn_to(b.turn, std.f32.atan2(cy - b.y, cx - b.x)) * dt * 1.6 }
+        let v = (if s.h.theme == 0 { 46.0 } else { 95.0 }) * b.speed
+        b.x += std.f32.cos(b.turn) * v * dt
+        b.y += std.f32.sin(b.turn) * v * dt
+        s.birds[i] = b
+    }
+    let k: u64 = 0
+    while k < s.specks.len() {
+        let p = s.specks[k]
+        p.life -= dt
+        if p.life <= 0.0 { let last = s.specks.len() - 1; s.specks[k] = s.specks[last]; s.specks.truncate(last); continue }
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.z += p.vz * dt
+        if p.kind == .Paper || p.kind == .Leaf { p.vz = rk.max(-60.0, p.vz - 420.0 * dt); p.vx *= std.f32.exp(-1.6 * dt); p.vy *= std.f32.exp(-1.6 * dt); p.turn += dt * 7.0 }
+        else if p.kind != .Puff && p.kind != .Ring && p.kind != .Star { p.vz -= 640.0 * dt }
+        if p.z < 0.0 { p.z = 0.0; p.vx *= 0.8; p.vy *= 0.8; p.vz = 0.0; if p.kind == .Drop { p.life = 0.0 } }
+        s.specks[k] = p
+        k += 1
+    }
+}
+
+/// Throw some small things into the air.
+fn Stage.burst(mut s: Stage, mut g: b2d.Game, kind: Dust, x: f32, y: f32, n: u32, hard: f32, color: b2d.Color) {
+    let z = s.h.up(x, y)
+    for i in 0..n {
+        if s.specks.len() > 260 { return }
+        let a = g.random(0.0, TAU)
+        let v = hard * g.random(0.25, 1.0)
+        let c = if kind == .Paper { hue([0xFF5A5Fu32, 0xFFC93C, 0x5CD6FF, 0x8ADF6A, 0xFF8FC0, 0xB08CFF][g.random_below(6)]) } else { color }
+        let life = match kind { .Paper => g.random(1.2, 2.6), .Puff => g.random(0.3, 0.6), .Star => g.random(0.4, 0.8), .Ring => 0.5, _ => g.random(0.3, 0.7) }
+        s.specks.push(Speck { kind, x, y, z: z + 4.0, vx: std.f32.cos(a) * v, vy: std.f32.sin(a) * v, vz: match kind { .Puff => 20.0, .Ring => 0.0, .Star => 30.0, .Paper => g.random(120.0, 420.0), _ => g.random(0.5, 1.2) * hard }, life, full: life, size: g.random(0.7, 1.3), turn: g.random(0.0, TAU), color: c })
+        if i == 0 && kind == .Ring { return }
+    }
+}
+
+fn Stage.draw_specks(s: Stage, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    for p in s.specks {
+        let k = p.life / p.full
+        let (x, y) = (p.x, p.y * Q - p.z)
+        match p.kind {
+            .Paper => { g.color(p.color.with_alpha(rk.min(1.0, k * 4.0))); g.push(); g.move_by(x, y); g.turn(p.turn); g.scale(1.0, std.f32.sin(p.turn * 1.7)); g.rect(-5.0 * p.size, -3.5 * p.size, 10.0 * p.size, 7.0 * p.size); g.pop() }
+            .Star => { g.color(hue(0xFFFFFF)); let q = 0.55 * p.size * rk.min(1.0, k * 2.5); a.put_with(mut g, "star", x, y, p.turn, q, q) }
+            .Ring => { g.color(p.color.with_alpha(k)); g.line_width(6.0 * k + 1.0); g.ellipse_line(x, y, 20.0 + (1.0 - k) * 50.0, (20.0 + (1.0 - k) * 50.0) * Q) }
+            .Puff => { g.color(p.color.with_alpha(0.75 * k)); g.circle(x, y, (6.0 + (1.0 - k) * 12.0) * p.size) }
+            _ => {
+                g.color(hue(rk.INK).with_alpha(rk.min(1.0, k * 3.0)))
+                g.circle(x, y, 5.2 * p.size)
+                g.color(p.color.with_alpha(rk.min(1.0, k * 3.0)))
+                g.circle(x, y, 3.2 * p.size)
+            }
+        }
+    }
+}
+
+/// What stands on the hole, from the north to the south.
+@derive(Copy)
+struct Item { y: f32, kind: u32, i: u64 }
+
+/// The ground with everything that lies flat, and the shadows of the balls. The camera is set before.
+fn Stage.draw_ground(s: Stage, mut g: b2d.Game, a: Art, who: Vec<Figure>) needs { b2d.Host } {
+    g.color(hue(0xFFFFFF))
+    if s.ground.layer is .Some(l) { g.layer(l) }
+    s.flats_water(mut g, a)
+    s.zones(mut g)
+    s.slopes(mut g)
+    s.flats(mut g, a)
+    // The shadows of the balls lie under everything that stands.
+    for f in who { if f.b.st != .Off && f.b.st != .Cup && f.b.st != .Wet && f.b.st != .Out && f.show > 0.01 && !(f.b.st == .Ride && s.hidden(f.b)) { f.shadow(mut g, s.h) } }
+}
+
+/// What stands on the hole, and the balls. `active` is the ball whose turn it is, or 99.
+fn Stage.draw(s: Stage, mut g: b2d.Game, a: Art, who: Vec<Figure>, active: u64) needs { b2d.Host } {
+    g.color(hue(0xFFFFFF))
+    if s.ground.walls is .Some(l) { g.layer(l) }
+    let list: Vec<Item> = []
+    for i in 0..s.h.things.len() {
+        let q = s.h.things[i]
+        let y = match q.kind { .Slide => { let (_, oy, _, _) = q.slide_at(s.time); q.y + oy }, .Gate => rk.max(q.y, q.b) - 40.0, .Loop => q.y + q.c * 0.5, .Magnet => q.y, .Mill => q.y - 2.0, .Cannon => q.y - 6.0, .Mole => q.y, .Spin => if q.skin == 1 { q.y + 20.0 } else { q.y }, _ => q.y }
+        list.push(Item { y, kind: 0, i })
+    }
+    for i in 0..who.len() {
+        let f = who[i]
+        if f.b.st == .Off || f.show <= 0.01 { continue }
+        list.push(Item { y: f.b.y + (if f.b.st == .Ride { 0.5 } else { 0.0 }), kind: 1, i })
+    }
+    for i in 0..s.h.fans.len() { list.push(Item { y: s.h.fans[i].y, kind: 2, i }) }
+    list.push(Item { y: s.h.cup_y, kind: 3, i: 0 })
+    for i in 1..list.len() {
+        let it = list[i]
+        let k = i
+        while k > 0 && list[k - 1].y > it.y { list[k] = list[k - 1]; k -= 1 }
+        list[k] = it
+    }
+    for it in list {
+        match it.kind {
+            0 => {
+                // A high thing gets clear when a ball is behind it.
+                let q = s.h.things[it.i]
+                let clear: f32 = 1.0
+                if q.kind == .Mill || (q.kind == .Post && q.skin == 3) { for f in who { if f.b.st != .Off && f.b.st != .Cup && std.f32.abs(f.b.x - q.x) < 74.0 && f.b.y < q.y - 4.0 && f.b.y > q.y - 230.0 { clear = 0.38 } } }
+                s.stand(mut g, a, it.i, clear)
+            }
+            1 => { s.ball(mut g, a, who[it.i], it.i == active) }
+            2 => { let f = s.h.fans[it.i]; if s.h.deck { s.raft(mut g, f.x, f.y * Q, it.i) }; s.crowd.draw(mut g, a, s.h.names[f.name], it.i, f.x, f.y * Q, s.time) }
+            _ => { s.pole(mut g) }
+        }
+    }
+    s.splash_now(mut g, a)
+    s.draw_specks(mut g, a)
+    s.fly(mut g, a)
+}
+
+fn Stage.hidden(s: Stage, b: Ball) -> bool {
+    let q = s.h.things[b.ride]
+    match q.kind { .Pipe => b.t > 0.12, .Cannon => b.t > 0.1 && b.t < FUSE, _ => false }
+}
+fn Figure.shadow(f: Figure, mut g: b2d.Game, h: Hole) needs { b2d.Host } {
+    let up = if f.b.st == .Ride { h.up(f.b.x, f.b.y) } else { let (u, _, _) = h.ground(f.b.x, f.b.y, true); u }
+    let high = rk.max(0.0, f.b.z - up)
+    g.color(hue(rk.INK).with_alpha(rk.max(0.12, 0.34 - high * 0.0012) * f.show))
+    let k = 1.0 + high * 0.002
+    g.ellipse(f.b.x + 6.0 + high * 0.55, f.b.y * Q + 4.0 - up + high * 0.28, 15.5 * k, 10.5 * k)
+}
+
+const VIEW_R: f32 = 16.5
+fn Stage.ball(s: Stage, mut g: b2d.Game, a: Art, f: Figure, active: bool) needs { b2d.Host } {
+    let (x, y) = (f.b.x, f.b.y * Q - f.b.z - 9.0)
+    if f.b.st == .Cup {
+        // It falls into the cup, and then its happy face jumps out.
+        let k = f.b.t / 0.22
+        if k < 1.0 { f.draw(mut g, a, rk.mix(x, s.h.cup_x, k), rk.mix(y, s.h.cup_y * Q - s.h.up(s.h.cup_x, s.h.cup_y) + 2.0, k), VIEW_R * (1.0 - k * 0.55), s.time) }
+        else if f.b.t > 0.55 && f.b.t < 2.4 {
+            let q = f.b.t - 0.55
+            let side = (f.who % 3).to_f32() - 1.0
+            let hop = std.f32.abs(std.f32.sin(q * 5.2)) * (56.0 - q * 12.0)
+            let go = rk.min(1.0, q * 2.0)
+            let fade = rk.min(1.0, (2.4 - f.b.t) * 4.0)
+            f.draw(mut g, a, s.h.cup_x + side * 34.0 * go, s.h.cup_y * Q - s.h.up(s.h.cup_x, s.h.cup_y) + 26.0 * go - hop - 9.0, VIEW_R * fade, s.time)
+        }
+        return
+    }
+    if f.b.st == .Wet || f.b.st == .Out { return }
+    if f.b.st == .Ride && s.hidden(f.b) { return }
+    let r = VIEW_R * f.show
+    if f.b.st == .Ride && s.h.things[f.b.ride].kind == .Pipe { f.draw(mut g, a, x, y + 6.0, r * (1.0 - f.b.t * 5.0), s.time); return }
+    if active && f.b.st == .Rest {
+        g.color(who_color(f.who).with_alpha(0.65))
+        g.line_width(4.0)
+        dash_ring(mut g, f.b.x, f.b.y * Q - f.b.z, 25.0 + std.f32.sin(s.time * 5.0) * 1.5, 10, s.time * 0.8, 0.55)
+    }
+    f.draw(mut g, a, x, y, r, s.time)
+    if f.b.z - s.h.up(f.b.x, f.b.y) < 8.0 { s.ground.front(mut g, s.h, f.b.x, f.b.y) }
+}
+
+/// The flag in the cup. It goes up when a ball is near.
+fn Stage.pole(s: Stage, mut g: b2d.Game) needs { b2d.Host } {
+    let (x, y) = (s.h.cup_x, s.h.cup_y * Q - s.h.up(s.h.cup_x, s.h.cup_y) - s.flag * 70.0)
+    let alpha = 1.0 - s.flag * 0.55
+    let high: f32 = 104.0
+    if s.flag < 0.5 { g.color(hue(rk.INK).with_alpha(0.22)); g.line_width(5.0); g.line(x, y, x + 58.0, y + 28.0) }
+    g.color(hue(rk.INK).with_alpha(alpha))
+    g.line_width(10.0)
+    g.line(x, y, x, y - high)
+    let c: u32 = match s.h.theme { 0 => 0xFF5A5F, 1 => 0xFFC93C, 2 => 0xFF7AC8, _ => 0x7B5CFF }
+    // A flag in the wind: small strips, each at its own height.
+    let n: u32 = 8
+    for round in 0..2u32 {
+        let (px, py) = (x, y - high + 2.0)
+        for i in 1..n + 1 {
+            let k = i.to_f32() / n.to_f32()
+            let (nx, ny) = (x + k * 52.0, y - high + 2.0 + std.f32.sin(s.time * 5.5 - k * 4.5) * 5.0 * k)
+            if round == 0 { g.color(hue(rk.INK).with_alpha(alpha)); g.line_width(9.0); g.line(px, py, nx, ny); g.line(px, py + 32.0, nx, ny + 32.0); if i == n { g.line(nx, ny, nx, ny + 32.0) } }
+            else { let q = hue(c).mix(hue(0xFFFFFF), rk.max(0.0, std.f32.cos(s.time * 5.5 - k * 4.5)) * 0.25).with_alpha(alpha); four(mut g, s.ground.white, px, py, nx, ny, nx, ny + 32.0, px, py + 32.0, q, q) }
+            px = nx
+            py = ny
+        }
+    }
+    g.color(hue(0xFFFFFF).with_alpha(alpha))
+    g.line_width(5.0)
+    g.line(x, y, x, y - high)
+    g.color(hue(0xFFD23B).with_alpha(alpha))
+    g.circle(x, y - high - 3.0, 6.0)
+}
+
+/// The guests of a ship have a small raft each.
+fn Stage.raft(s: Stage, mut g: b2d.Game, x: f32, y: f32, i: u64) needs { b2d.Host } {
+    let k = std.f32.sin(s.time * 1.8 + i.to_f32() * 2.0)
+    g.color(hue(0xFFFFFF).with_alpha(0.6))
+    g.ellipse(x, y + 8.0, 58.0 + k * 2.0, 27.0 + k)
+    g.color(hue(rk.INK))
+    g.ellipse(x, y + 6.0, 49.0, 22.0)
+    g.color(hue(0x94552F))
+    g.ellipse(x, y + 5.0, 45.0, 18.5)
+    g.color(hue(0xE8B878))
+    g.ellipse(x, y, 45.0, 17.5)
+    g.color(hue(0xC98E54))
+    g.line_width(3.0)
+    for q in 0..3u32 { let f = (q.to_f32() - 1.0) * 9.0; let w = std.f32.sqrt(1.0 - f * f / 306.0) * 44.0; g.line(x - w, y + f, x + w, y + f) }
+}
+
+/// Ducks on the pond, a ship on the sea.
+fn Stage.flats_water(s: Stage, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    for q in s.swims {
+        let t = s.time * (0.35 + 0.05 * (q.n % 3).to_f32()) + q.n.to_f32() * 2.1
+        let (sin, cos) = std.f32.sin_cos(t)
+        let duck = s.h.theme == 0 && q.n % 2 == 0
+        let r = if duck { q.r } else { 3.0 }
+        let (x, y) = (q.x + cos * r, (q.y + sin * r) * Q + std.f32.sin(s.time * 2.0 + q.n.to_f32()) * 1.2)
+        g.color(hue(0xFFFFFF).with_alpha(0.35))
+        g.line_width(2.5)
+        let k = std.f32.fract(s.time * 0.5 + q.n.to_f32() * 0.4)
+        if duck { g.ellipse_line(x, y + 5.0, 20.0 + k * 16.0, 9.0 + k * 9.0) }
+        g.color(hue(0xFFFFFF))
+        if s.h.theme == 3 { g.color(hue(0x4A2716)); g.ellipse(x, y + 4.0, 19.0, 10.0); g.color(hue(rk.INK)); g.round_rect(x - 16.0, y - 15.0, 32.0, 25.0, 9.0); g.color(hue([0xFFFFFFu32, 0xFFC2D8][(q.n % 2).to_u64()])); g.round_rect(x - 12.5, y - 11.5, 25.0, 18.0, 6.5); g.color(hue(0xFFFFFF).with_alpha(0.7)); g.ellipse(x - 5.0, y - 7.0, 5.0, 2.4) }
+        else if duck { a.put_with(mut g, "duckling", x, y + 7.0, std.f32.sin(s.time * 3.0 + q.n.to_f32()) * 0.05, if sin > 0.0 { -0.42 } else { 0.42 }, 0.42) }
+        else { a.put_with(mut g, "lily", x, y, std.f32.sin(s.time * 0.7 + q.n.to_f32()) * 0.06, 0.62, 0.62) }
+    }
+    if s.h.theme == 1 {
+        // Far out a ship sails by.
+        let wide = s.h.x1 - s.h.x0 + 1500.0
+        let x = s.h.x0 - 750.0 + std.f32.fract(s.time * 0.011 + s.h.n.to_f32() * 0.23) * wide
+        let y = s.shore * Q - 130.0
+        let sway = std.f32.sin(s.time * 1.3)
+        g.color(hue(0xFFFFFF).with_alpha(0.55))
+        g.ellipse(x - 8.0, y + 4.0, 104.0 + sway * 4.0, 15.0)
+        g.color(hue(0xFFFFFF))
+        a.put_with(mut g, "ship", x, y + 6.0 + sway * 2.0, sway * 0.025, 0.42, 0.42)
+    }
+}
+
+fn Stage.splash_now(s: Stage, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    if s.splash > 1.0 { return }
+    let k = s.splash
+    let (x, y) = (s.splash_x, s.splash_y * Q)
+    let c = match s.h.theme { 0 => hue(0xDDF6FF), 1 => hue(0xE6FCFF), 2 => hue(0xB9A6FF), _ => hue(0xB8764A) }
+    g.color(c.with_alpha(1.0 - k))
+    g.line_width(5.0)
+    for i in 0..3u32 { let f = k - i.to_f32() * 0.12; if f > 0.0 { g.ellipse_line(x, y, 14.0 + f * 80.0, (14.0 + f * 80.0) * 0.6) } }
+    if k < 0.42 {
+        let f = k / 0.42
+        let up = std.f32.sin(f * 3.14159)
+        g.color(c)
+        a.put_with(mut g, "splash", x, y + 4.0, 0.0, 0.7 + f * 0.35, up * 1.05)
+    }
+}
+
+/// Butterflies, gulls and a small saucer.
+fn Stage.fly(s: Stage, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    for b in s.birds {
+        let (x, y) = (b.x, b.y * Q)
+        let beat = std.f32.sin(s.time * (if s.h.theme == 0 { 17.0 } else { 7.0 }) + b.n.to_f32())
+        match s.h.theme {
+            0 => {
+                g.color(hue(rk.INK).with_alpha(0.18))
+                g.ellipse(x + 14.0, y + 8.0, 6.0, 3.0)
+                let c = hue([0xFFFFFFu32, 0xFFD23B, 0xFF9AC4, 0x8FD9FF][(b.n % 4).to_u64()])
+                let w = 3.0 + std.f32.abs(beat) * 7.0
+                let yy = y - b.high - std.f32.sin(s.time * 3.0 + b.n.to_f32() * 2.0) * 7.0
+                for k in 0..2u32 {
+                    let side: f32 = if k == 0 { -1.0 } else { 1.0 }
+                    g.color(hue(rk.INK))
+                    g.ellipse(x + side * w * 0.62, yy - 2.5, w * 0.62 + 2.2, 8.2)
+                    g.ellipse(x + side * w * 0.5, yy + 5.0, w * 0.45 + 2.2, 6.0)
+                    g.color(c)
+                    g.ellipse(x + side * w * 0.62, yy - 2.5, w * 0.62, 6.0)
+                    g.ellipse(x + side * w * 0.5, yy + 5.0, w * 0.45, 3.8)
+                }
+                g.color(hue(rk.INK))
+                g.line_width(3.4)
+                g.line(x, yy - 6.0, x, yy + 7.0)
+            }
+            1 => {
+                g.color(hue(rk.INK).with_alpha(0.16))
+                g.ellipse(x + 60.0, y + 34.0, 24.0, 7.0)
+                g.color(hue(0xFFFFFF))
+                a.put_with(mut g, "gull", x, y - 40.0, 0.0, if std.f32.cos(b.turn) < 0.0 { -0.95 } else { 0.95 }, 0.68 + beat * 0.3)
+            }
+            2 => {
+                // A falling star now and then.
+                let k = std.f32.fract(s.time * 0.17 + b.n.to_f32() * 0.27) * 6.0
+                if k > 1.0 { continue }
+                let (px, py) = (s.h.x0 + (s.h.x1 - s.h.x0) * std.f32.fract(b.n.to_f32() * 0.37 + std.f32.floor(s.time * 0.17 + b.n.to_f32() * 0.27) * 0.41), s.h.y0 * Q - 60.0)
+                g.color(hue(0xFFFFFF).with_alpha(0.8 * (1.0 - k)))
+                g.line_width(4.0)
+                g.line(px + k * 260.0, py + k * 130.0, px + k * 260.0 - 46.0, py + k * 130.0 - 23.0)
+            }
+            _ => {
+                if b.n > 0 { continue }
+                // Balloons.
+                let c = hue([0xFF5C86u32, 0x5CD6FF][(b.n % 2).to_u64()])
+                let yy = y - 60.0 + beat * 2.0
+                g.color(hue(rk.INK).with_alpha(0.16))
+                g.ellipse(x + 46.0, y + 30.0, 14.0, 7.0)
+                g.color(hue(rk.INK))
+                g.line_width(2.5)
+                g.line(x, yy + 18.0, x + std.f32.sin(s.time * 2.0) * 5.0, yy + 46.0)
+                g.ellipse(x, yy, 18.5, 22.0)
+                g.triangle(x, yy + 18.0, x - 7.0, yy + 28.0, x + 7.0, yy + 28.0)
+                g.color(c)
+                g.ellipse(x, yy, 14.5, 18.0)
+                g.color(hue(0xFFFFFF).with_alpha(0.8))
+                g.ellipse(x - 5.0, yy - 7.0, 3.4, 5.0)
+            }
+        }
+    }
+}

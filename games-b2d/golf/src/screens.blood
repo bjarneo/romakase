@@ -1,0 +1,642 @@
+/// Everything that is drawn over the hole, and the screens before it.
+namespace game
+
+const COURSES: [str; 4] = ["Windmill Garden", "Pirate Bay", "Moon Base", "Sweet Shop"]
+const TALES: [str; 4] = ["Hedges, moles and a mill that turns", "Cannons, crabs and a floor that sways", "Light balls, magnets and long jumps", "Jelly, chocolate and rolling pins"]
+
+fn course_color(i: u64) -> b2d.Color { hue([0x58B64Au32, 0x1FA0D6, 0x6A5BD0, 0xFF6F9C][i]) }
+
+/// The line of help, on a dark strip, so that it can be read on every ground.
+fn tips(mut g: b2d.Game, l: rk.Look, v: rk.View, pairs: [str]) needs { b2d.Host } {
+    g.font(l.font.sized(24.0))
+    let long: f32 = 0.0
+    for i in 0..pairs.len() { long += g.text_width(pairs[i]) + (if i % 2 == 0 { 34.0 } else { 26.0 }) }
+    g.color(l.ink.with_alpha(0.55))
+    g.round_rect(v.w * 0.5 - long * 0.5 - 14.0, v.h - 60.0, long + 14.0, 52.0, 24.0)
+    rk.help(mut g, l, v, pairs)
+}
+
+/// Sizes of text in steps, so that the font does not need a new size in each frame.
+fn steps(k: f32) -> f32 { std.f32.floor(k * 8.0 + 0.5) / 8.0 }
+
+/// A large ball for menus: it breathes, looks around and shows a mood.
+fn big_ball(mut g: b2d.Game, a: Art, who: u64, x: f32, y: f32, r: f32, time: f32, mood: Mood, ex: f32, ey: f32) needs { b2d.Host } {
+    let f = Figure.new(who, 0.0, 0.0)
+    f.mood = mood
+    f.ex = ex
+    f.ey = ey
+    f.blink = if std.f32.fract(time * 0.31 + who.to_f32() * 0.37) < 0.045 { -0.05 } else { 1.0 }
+    f.squash = std.f32.sin(time * 3.4 + who.to_f32()) * 0.05
+    f.roll(4.0, 3.0)
+    f.draw(mut g, a, x, y, r, time)
+}
+
+/// Mown stripes that move slowly: the ground behind menus.
+fn lawn(mut g: b2d.Game, v: rk.View, a: Art, c: b2d.Color, time: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(c)
+    g.rect(0.0, 0.0, v.w, v.h)
+    g.color(c.mix(hue(0xFFFFFF), 0.10))
+    let go = std.f32.fract(time * 0.06) * 180.0
+    let x = -v.h * 0.4 - 180.0 + go
+    while x < v.w {
+        g.polygon([x, 0.0, x + 90.0, 0.0, x + 90.0 + v.h * 0.4, v.h, x + v.h * 0.4, v.h])
+        x += 180.0
+    }
+    g.color(hue(rk.INK).with_alpha(0.16))
+    rk.glow_at(mut g, a.glow, 0.0, 0.0, v.w * 0.5)
+    rk.glow_at(mut g, a.glow, v.w, v.h, v.w * 0.5)
+}
+
+/// The name of the game. The o is a cup, and a ball looks out of it.
+fn logo(mut g: b2d.Game, a: Art, l: rk.Look, x: f32, y: f32, age: f32, who: u64) needs { b2d.Host } {
+    let time = age
+    let size: f32 = 132.0
+    let letters: [str; 9] = ["N", "i", "n", "e", "H", "o", "l", "e", "s"]
+    let c: [u32; 9] = [0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFD23B, 0xFFD23B, 0xFFD23B, 0xFFD23B, 0xFFD23B]
+    g.font(l.font.sized(size))
+    let wide: Vec<f32> = []
+    let long: f32 = 34.0
+    for i in 0..9u64 { let w = if i == 5 { 92.0 } else { g.text_width(letters[i]) }; wide.push(w); long += w + 5.0 }
+    let at = x - long * 0.5
+    for i in 0..9u64 {
+        let k = rk.pop((age - i.to_f32() * 0.05) * 2.4)
+        let yy = y - (1.0 - k) * 260.0 + std.f32.sin(time * 2.0 + i.to_f32() * 0.7) * 5.0
+        if i == 5 {
+            let cx = at + 46.0
+            g.color(l.ink)
+            g.circle(cx + 2.0, yy + 24.0, 52.0)
+            g.circle(cx, yy + 14.0, 50.0)
+            g.color(hue(0xFFFFFF))
+            g.circle(cx, yy + 14.0, 41.0)
+            g.color(hue(0x2A3A2E))
+            g.circle(cx, yy + 14.0, 34.0)
+            let up = rk.smooth(rk.clamp((age - 0.9) * 2.0, 0.0, 1.0))
+            big_ball(mut g, a, who, cx, yy + 14.0 - up * 10.0, 31.0 * rk.max(0.05, up), time, if std.f32.fract(time * 0.13) > 0.8 { .Proud } else { .Calm }, std.f32.sin(time * 0.9), 0.4)
+        } else {
+            rk.words(mut g, l, letters[i], at, yy, size, hue(c[i]), .Left)
+        }
+        at += wide[i] + 5.0 + (if i == 3 { 34.0 } else { 0.0 })
+    }
+}
+
+/// A small picture of a course on a card.
+fn diorama(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32, w: f32, h: f32, time: f32) needs { b2d.Host } {
+    let p = paint_of(i.to_u32())
+    let (cx, low) = (x + w * 0.5, y + h)
+    g.color(if i == 2 { hue(0x1B1444) } else if i == 1 { hue(0x8FDDF7) } else if i == 3 { hue(0xFFD9E8) } else { hue(0xBDEBFF) })
+    g.round_rect(x, y, w, h, 14.0)
+    if i == 2 { for k in 0..14u32 { let q = k.to_f32(); g.color(hue(0xFFFFFF).with_alpha(0.5 + 0.5 * std.f32.sin(time * 2.0 + q))); g.circle(x + 12.0 + std.f32.fract(q * 0.379) * (w - 24.0), y + 10.0 + std.f32.fract(q * 0.617) * h * 0.55, 2.2) } }
+    else { g.color(hue(0xFFFFFF).with_alpha(0.85)); for k in 0..2u32 { let q = x + 40.0 + std.f32.fract(time * 0.02 + k.to_f32() * 0.5) * (w - 90.0); let yy = y + 26.0 + k.to_f32() * 22.0; g.ellipse(q, yy, 22.0, 9.0); g.ellipse(q + 12.0, yy - 6.0, 12.0, 9.0) } }
+    g.color(hue(p.ground))
+    g.round_rect(x, low - h * 0.36, w, h * 0.36, 14.0)
+    g.color(hue(rk.INK))
+    g.ellipse(cx, low - h * 0.15, w * 0.44, h * 0.13)
+    g.color(hue(p.floor))
+    g.ellipse(cx, low - h * 0.16, w * 0.42, h * 0.11)
+    g.color(hue(0xFFFFFF))
+    let s = w / 270.0
+    let sway = std.f32.sin(time * 1.6) * 0.03
+    match i {
+        0 => {
+            a.put_with(mut g, "poplar", x + w * 0.88, low - h * 0.26, sway, 0.55 * s, 0.55 * s)
+            a.put_with(mut g, "tree", x + w * 0.16, low - h * 0.24, sway, 0.52 * s, 0.52 * s)
+            a.put_with(mut g, "mill_tower", cx, low - h * 0.20, 0.0, 0.62 * s, 0.62 * s)
+            for k in 0..4u32 { a.put_with(mut g, "mill_blade", cx, low - h * 0.20 - 108.0 * s, time * 0.9 + k.to_f32() * 1.5707963, 0.55 * s, 0.55 * s) }
+            a.put_with(mut g, "mill_hub", cx, low - h * 0.20 - 108.0 * s, 0.0, 0.55 * s, 0.55 * s)
+            a.put_with(mut g, "sunflower", x + w * 0.76, low - h * 0.10, -sway, 0.55 * s, 0.55 * s)
+            a.put_with(mut g, "tulips", x + w * 0.22, low - h * 0.05, sway, 0.6 * s, 0.6 * s)
+        }
+        1 => {
+            a.put_with(mut g, "ship", x + w * 0.44, low - h * 0.24 + std.f32.sin(time * 1.4) * 2.0, std.f32.sin(time * 1.1) * 0.03, 0.36 * s, 0.36 * s)
+            a.put_with(mut g, "palm", x + w * 0.85, low - h * 0.13, sway, 0.55 * s, 0.55 * s)
+            a.put_with(mut g, "crab", x + w * 0.27 + std.f32.sin(time) * 8.0, low - h * 0.07, 0.0, 0.42 * s, 0.42 * s)
+            a.put_with(mut g, "chest", x + w * 0.66, low - h * 0.07, 0.0, 0.5 * s, 0.5 * s)
+        }
+        2 => {
+            a.put_with(mut g, "earth", x + w * 0.2, y + h * 0.24, time * 0.1, 0.34 * s, 0.34 * s)
+            a.put_with(mut g, "planet", x + w * 0.8, y + h * 0.26, 0.0, 0.2 * s, 0.2 * s)
+            a.put_with(mut g, "rocket", cx, low - h * 0.18 - std.f32.abs(std.f32.sin(time * 1.3)) * 10.0, 0.0, 0.72 * s, 0.72 * s)
+            a.put_with(mut g, "crystal", x + w * 0.84, low - h * 0.10, 0.0, 0.6 * s, 0.6 * s)
+            a.put_with(mut g, "alien", x + w * 0.2, low - h * 0.08, sway, 0.42 * s, 0.42 * s)
+        }
+        _ => {
+            a.put_with(mut g, "floss", x + w * 0.15, low - h * 0.18, sway, 0.55 * s, 0.55 * s)
+            a.put_with(mut g, "lolly", x + w * 0.86, low - h * 0.14, -sway, 0.68 * s, 0.68 * s)
+            a.put_with(mut g, "cone", x + w * 0.36, low - h * 0.12, sway, 0.62 * s, 0.62 * s)
+            a.put_with(mut g, "cupcake", cx + w * 0.10, low - h * 0.09, 0.0, 0.78 * s, 0.78 * s)
+            a.put_with(mut g, "gumdrop", x + w * 0.76, low - h * 0.05, 0.0, 0.45 * s, 0.45 * s)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- who plays
+
+struct Who { people: Vec<u64>, at: u64, age: f32, most: u64, jump: f32 }
+fn Who.new(most: u64, last: u32) -> Who { Who { people: [], at: last.to_u64() % WHO, age: 0.0, most, jump: 9.0 } }
+fn Who.taken(w: Who, i: u64) -> bool { for p in w.people { if p == i { return true } }; false }
+/// Go to a free ball beside the last choice.
+fn Who.free_one(mut w: Who) { while w.taken(w.at) { w.at = (w.at + 1) % WHO } }
+
+/// Returns 1 when all are ready, and 2 to go back.
+fn Who.update(mut w: Who, mut g: b2d.Game, s: Sounds, hand: rk.Hand, dt: f32) -> u32 needs { b2d.Host } {
+    w.age += dt
+    w.jump += dt
+    if hand.step_x != 0 || hand.step_y != 0 {
+        s.say(mut g, s.tick, 0.5, 1.0)
+        let (col, row) = (w.at % 5, w.at / 5)
+        if hand.step_x > 0 { col = (col + 1) % 5 }
+        if hand.step_x < 0 { col = (col + 4) % 5 }
+        if hand.step_y != 0 { row = 1 - row }
+        w.at = row * 5 + col
+    }
+    if w.age < 0.25 { return 0 }
+    if hand.b_hit {
+        s.say(mut g, s.tick, 0.6, 0.7)
+        if w.people.len() == 0 { return 2 }
+        w.people.truncate(w.people.len() - 1)
+        return 0
+    }
+    if hand.a_hit {
+        if w.taken(w.at) { s.say(mut g, s.wood, 0.3, 0.7); return 0 }
+        w.people.push(w.at)
+        w.jump = 0.0
+        s.say(mut g, s.exit, 0.8, 1.0)
+        if w.people.len() == w.most { return 1 }
+        w.free_one()
+        return 0
+    }
+    if hand.c_hit && w.people.len() > 0 { s.say(mut g, s.choose, 0.7, 1.0); return 1 }
+    0
+}
+fn Who.draw(w: Who, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    lawn(mut g, v, a, hue(0x4FA85A), w.age)
+    let n = w.people.len()
+    let x = v.w * 0.5
+    let many = w.most > 1
+    rk.words(mut g, l, if !many { "Choose your ball" } else if n < 4 { "Player ${n + 1}: choose a ball" } else { "Ready!" }, x, 62.0, 52.0, l.paper, .Middle)
+    // The balls stand on small tees.
+    for i in 0..WHO {
+        let (cx, cy) = (x + ((i % 5).to_f32() - 2.0) * 172.0, 212.0 + (i / 5).to_f32() * 168.0)
+        let here = i == w.at
+        let taken = w.taken(i)
+        let k = rk.pop((w.age - i.to_f32() * 0.03) * 3.0)
+        rk.panel(mut g, l, cx - 78.0, cy - 74.0, 156.0, 150.0, if here { l.main } else if taken { hue(0x2F5A3A) } else { hue(0x3E8F4C) })
+        g.color(l.ink.with_alpha(0.3))
+        g.ellipse(cx, cy + 32.0, 36.0, 9.0)
+        let hop = if here && !taken { std.f32.abs(std.f32.sin(w.age * 5.0)) * 9.0 } else { 0.0 }
+        big_ball(mut g, a, i, cx, cy - 2.0 - hop, 36.0 * k, w.age, if taken { .Proud } else if here { .Happy } else { .Calm }, if here { 0.0 } else { rk.clamp(((w.at % 5).to_f32() - (i % 5).to_f32()), -1.0, 1.0) }, if here { 0.0 } else { rk.clamp(((w.at / 5).to_f32() - (i / 5).to_f32()), -1.0, 1.0) })
+        rk.words(mut g, l, who_name(i), cx, cy + 54.0, 26.0, l.paper, .Middle)
+        for q in 0..n { if w.people[q] == i { g.color(l.ink); g.circle(cx + 60.0, cy - 56.0, 21.0); g.color(who_color(i)); g.circle(cx + 60.0, cy - 56.0, 17.0); rk.words(mut g, l, "${q + 1}", cx + 60.0, cy - 58.0, 26.0, l.paper, .Middle) } }
+    }
+    rk.words(mut g, l, "${who_name(w.at)}: ${who_words(w.at)}", x, 490.0, 30.0, l.main, .Middle)
+    if many {
+        for i in 0..4u64 {
+            let cx = x + (i.to_f32() - 1.5) * 150.0
+            let full = i < n
+            rk.panel(mut g, l, cx - 66.0, 536.0, 132.0, 92.0, if full { who_color(w.people[i]) } else if i == n { l.main } else { hue(0x2F5A3A) })
+            if full {
+                let jump = if i + 1 == n { std.f32.sin(rk.min(1.0, w.jump * 3.0) * 3.14159) * 26.0 } else { 0.0 }
+                big_ball(mut g, a, w.people[i], cx, 584.0 - jump, 29.0, w.age, .Happy, 0.0, -0.3)
+            } else { rk.words(mut g, l, "${i + 1}", cx, 578.0, 44.0, l.paper.with_alpha(if i == n { 1.0 } else { 0.35 }), .Middle) }
+        }
+    }
+    if !many { tips(mut g, l, v, ["D-pad", "Choose", "A", "Take this ball", "B", "Back"]) }
+    else if n == 0 { tips(mut g, l, v, ["D-pad", "Choose", "A", "Take this ball", "B", "Back"]) }
+    else { tips(mut g, l, v, ["A", "Add a player", "X", if n == 1 { "Play alone" } else { "Play with ${n}" }, "B", "Back"]) }
+}
+
+// ---------------------------------------------------------------------------------------------- which course
+
+struct Pick { at: u64, age: f32, hole: u64, holes: bool, map: Option<Hole>, map_of: u64 }
+fn Pick.new(at: u64) -> Pick { Pick { at, age: 0.0, hole: 0, holes: false, map: .None, map_of: 99 } }
+
+/// Returns 1 when the choice is made, and 2 to go back.
+fn Pick.update(mut p: Pick, mut g: b2d.Game, s: Sounds, hand: rk.Hand, dt: f32, single: bool, mut book: Book) -> u32 needs { b2d.Host } {
+    p.age += dt
+    if hand.step_x != 0 || hand.step_y != 0 { s.say(mut g, s.tick, 0.5, 1.0) }
+    if !p.holes {
+        if hand.step_x > 0 { p.at = (p.at + 1) % 4 }
+        if hand.step_x < 0 { p.at = (p.at + 3) % 4 }
+        if p.age < 0.25 { return 0 }
+        if hand.b_hit { s.say(mut g, s.tick, 0.6, 0.7); return 2 }
+        if hand.a_hit {
+            s.say(mut g, s.choose, 0.7, 1.0)
+            if !single { return 1 }
+            p.holes = true
+            p.age = 0.0
+        }
+        return 0
+    }
+    let (col, row) = (p.hole % 3, p.hole / 3)
+    if hand.step_x > 0 { col = (col + 1) % 3 }
+    if hand.step_x < 0 { col = (col + 2) % 3 }
+    if hand.step_y > 0 { row = (row + 1) % 3 }
+    if hand.step_y < 0 { row = (row + 2) % 3 }
+    p.hole = row * 3 + col
+    let of = p.at * 9 + p.hole
+    if p.map_of != of { p.map = .Some(book.hole(of)); p.map_of = of }
+    if p.age < 0.25 { return 0 }
+    if hand.b_hit { s.say(mut g, s.tick, 0.6, 0.7); p.holes = false; p.age = 0.25; return 0 }
+    if hand.a_hit { s.say(mut g, s.choose, 0.7, 1.0); return 1 }
+    0
+}
+
+fn three_stars(total: u32, par: u32) -> u32 { if total == 0 { 0 } else if total <= par { 3 } else if total <= par + 7 { 2 } else { 1 } }
+fn Book.course_par(b: Book, c: u64) -> u32 { let n: u32 = 0; for i in 0..9u64 { n += b.par[c * 9 + i] }; n }
+
+fn Pick.draw(p: Pick, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, r: Records, b: Book, mode: Mode) needs { b2d.Host } {
+    lawn(mut g, v, a, course_color(p.at).mix(hue(rk.INK), 0.18), g.time().to_f32())
+    if p.holes { p.draw_holes(mut g, a, l, v, r, b); return }
+    let x = v.w * 0.5
+    rk.words(mut g, l, match mode { .Tour => "Tournament", .Practice => "Practice", _ => "Choose a course" }, x, 66.0, 56.0, l.paper, .Middle)
+    let gap: f32 = 22.0
+    let w = rk.min(276.0, (v.w - 70.0) / 4.0 - gap)
+    for i in 0..4u64 {
+        let k = rk.pop((p.age - i.to_f32() * 0.07) * 3.0)
+        let here = i == p.at
+        let cx = x + (i.to_f32() - 1.5) * (w + gap)
+        let y = 128.0 + (1.0 - k) * 500.0 - (if here { 14.0 } else { 0.0 })
+        rk.panel(mut g, l, cx - w * 0.5, y, w, 372.0, if here { l.main } else { course_color(i) })
+        diorama(mut g, a, i, cx - w * 0.5 + 12.0, y + 16.0, w - 24.0, 212.0, g.time().to_f32())
+        let two = COURSES[i].split(" ")
+        rk.words(mut g, l, two[0].clone(), cx, y + 256.0, 32.0, l.paper, .Middle)
+        rk.words(mut g, l, two[1].clone(), cx, y + 290.0, 32.0, l.paper, .Middle)
+        if mode == .Tour {
+            if r.cup[i] > 0 { g.color(hue(0xFFFFFF)); a.put_with(mut g, ["cup_gold", "cup_silver", "cup_bronze"][(r.cup[i] - 1).to_u64()], cx, y + 366.0, 0.0, 0.42, 0.42) }
+            else { rk.words(mut g, l, "No cup yet", cx, y + 338.0, 24.0, l.paper.with_alpha(0.8), .Middle) }
+        } else {
+            let n = three_stars(r.round[i], b.course_par(i))
+            g.color(hue(0xFFFFFF))
+            for q in 0..3u32 { a.put_with(mut g, if q < n { "star" } else { "star_off" }, cx + (q.to_f32() - 1.0) * 46.0, y + 338.0, 0.0, 0.68, 0.68) }
+        }
+    }
+    let par = b.course_par(p.at)
+    rk.words(mut g, l, TALES[p.at], x, 556.0, 30.0, l.paper, .Middle)
+    let best = r.round[p.at]
+    rk.words(mut g, l, if best == 0 { "Nine holes, par ${par}" } else { "Par ${par}. Best round: ${best}" }, x, 602.0, 28.0, l.main, .Middle)
+    tips(mut g, l, v, ["D-pad", "Choose", "A", if mode == .Practice { "Holes" } else { "Play" }, "B", "Back"])
+}
+
+fn Pick.draw_holes(p: Pick, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, r: Records, b: Book) needs { b2d.Host } {
+    let x = v.w * 0.5
+    rk.words(mut g, l, COURSES[p.at], x, 62.0, 52.0, l.paper, .Middle)
+    let at = x - 440.0
+    for i in 0..9u64 {
+        let k = rk.pop((p.age - i.to_f32() * 0.03) * 3.4)
+        let here = i == p.hole
+        let (cx, cy) = (at + 64.0 + (i % 3).to_f32() * 136.0, 190.0 + (i / 3).to_f32() * 150.0)
+        rk.panel(mut g, l, cx - 56.0 * k, cy - 56.0 * k, 112.0 * k, 116.0 * k, if here { l.main } else { course_color(p.at) })
+        rk.words(mut g, l, "${i + 1}", cx, cy - 16.0, 50.0, l.paper, .Middle)
+        let best = r.hole[p.at * 9 + i]
+        rk.words(mut g, l, if best == 0 { "-" } else if best == 1 { "Ace" } else { "Best ${best}" }, cx, cy + 34.0, 24.0, if best > 0 && best <= b.par[p.at * 9 + i] { hue(0xFFF0A0) } else { l.paper }, .Middle)
+    }
+    // A small map of the hole.
+    let (mx, my, mw, mh): (f32, f32, f32, f32) = (x + 12.0, 134.0, 438.0, 472.0)
+    rk.panel(mut g, l, mx, my, mw, mh, hue(paint_of(p.at.to_u32()).ground))
+    let of = p.at * 9 + p.hole
+    if p.map is .Some(h) {
+        let zoom = rk.min((mw - 60.0) / (h.x1 - h.x0), (mh - 150.0) / ((h.y1 - h.y0) * Q))
+        g.push()
+        g.move_by(mx + mw * 0.5, my + 74.0 + (mh - 100.0) * 0.5)
+        g.scale(zoom, zoom * Q)
+        g.move_by(-(h.x0 + h.x1) * 0.5, -(h.y0 + h.y1) * 0.5)
+        h.small_map(mut g, a.white)
+        g.pop()
+    }
+    rk.words(mut g, l, b.name[of].clone(), mx + mw * 0.5, my + 34.0, 34.0, l.paper, .Middle)
+    rk.words(mut g, l, "Par ${b.par[of]}", mx + mw * 0.5, my + 70.0, 26.0, l.main, .Middle)
+    tips(mut g, l, v, ["D-pad", "Choose", "A", "Play", "B", "Courses"])
+}
+
+/// Triangles in one colour, without smooth edges, so that no lines are between them.
+fn flat(mut g: b2d.Game, white: b2d.Image, t: Vec<f32>, c: b2d.Color) needs { b2d.Host } {
+    for i in 0..t.len() / 6 { let k = i * 6; four(mut g, white, t[k], t[k + 1], t[k + 2], t[k + 3], t[k + 4], t[k + 5], t[k + 4], t[k + 5], c, c) }
+}
+/// The floor, the zones and the walls in plain colours.
+fn Hole.small_map(h: Hole, mut g: b2d.Game, white: b2d.Image) needs { b2d.Host } {
+    let p = paint_of(h.theme)
+    g.color(hue(rk.INK))
+    g.line_width(30.0)
+    for s in h.segs { if s.line == 0 { g.line(s.x0, s.y0, s.x1, s.y1) } }
+    flat(mut g, white, h.floor, hue(p.floor))
+    for z in h.zones {
+        flat(mut g, white, z.mesh, match z.kind { 1 => hue(p.sand), 2 => hue(0xD9F6FF), 3 => hue(p.water), 6 => hue(0xC98E54), _ => hue(0xFFC93C) })
+    }
+    g.line_width(15.0)
+    g.color(hue(p.top))
+    for s in h.segs { g.line(s.x0, s.y0, s.x1, s.y1) }
+    for t in h.things {
+        g.color(hue(rk.INK))
+        g.circle(t.x, t.y, 21.0)
+        g.color(match t.kind { .Bump => hue(0xFF5A5F), .Pipe => hue(0x7B5CFF), .Cannon => hue(0x4A4458), _ => hue(0xFFB03B) })
+        g.circle(t.x, t.y, 15.0)
+    }
+    g.color(hue(rk.INK))
+    g.circle(h.cup_x, h.cup_y, 24.0)
+    g.line_width(10.0)
+    g.line(h.cup_x, h.cup_y, h.cup_x, h.cup_y - 96.0)
+    g.color(hue(0xFF4F5E))
+    g.triangle(h.cup_x, h.cup_y - 98.0, h.cup_x + 62.0, h.cup_y - 76.0, h.cup_x, h.cup_y - 54.0)
+    g.color(hue(rk.INK))
+    g.circle(h.tee_x, h.tee_y, 20.0)
+    g.color(hue(0xFFFFFF))
+    g.circle(h.tee_x, h.tee_y, 13.0)
+}
+
+// ---------------------------------------------------------------------------------------------- over the hole
+
+/// The colour of a score against the par.
+fn score_color(n: u32, par: u32) -> b2d.Color { if n < par { hue(0xFFD23B) } else if n == par { hue(0x9BF06A) } else if n == par + 1 { hue(0xFFFFFF) } else { hue(0xFFB8A8) } }
+
+fn Match.hud(m: Match, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    v.hud(mut g)
+    if m.mode == .Demo { return }
+    let theme = course_color(m.course)
+    let show = m.phase != .Card && m.phase != .End
+    if show && m.phase != .Fly {
+        rk.panel(mut g, l, 22.0, 20.0, 196.0, 74.0, theme)
+        rk.words(mut g, l, "Hole ${m.n + 1}", 38.0, 42.0, 34.0, l.paper, .Left)
+        rk.words(mut g, l, "Par ${m.par()}", 38.0, 73.0, 25.0, l.main, .Left)
+        if m.mode != .Practice { rk.words(mut g, l, "${m.n + 1}/9", 204.0, 73.0, 24.0, l.paper.with_alpha(0.85), .Right) }
+        m.chips(mut g, a, l, v)
+    }
+    match m.phase {
+        .Fly => { m.name_card(mut g, l, v) }
+        .Aim => {
+            if m.whole { rk.words(mut g, l, "The whole hole", v.w * 0.5, 56.0, 34.0, l.paper, .Middle) }
+            if m.players[m.turn].f.b.st == .Rest && !m.auto { tips(mut g, l, v, ["D-pad", "Aim", "A", "Hold, let go", "B", "Look", "X", "Map"]) }
+        }
+        .Load => { m.bar(mut g, l, v) }
+        .Swing => { m.bar(mut g, l, v) }
+        _ => {}
+    }
+    if m.sign < 1.5 && show { m.turn_sign(mut g, a, l, v) }
+    if m.big_t < 1.9 && show {
+        let k = steps(rk.pop(m.big_t * 4.0))
+        let fade = rk.clamp((1.9 - m.big_t) * 4.0, 0.0, 1.0)
+        let y = v.h * 0.27
+        if k > 0.1 {
+            rk.words(mut g, l, m.big, v.w * 0.5, y, 92.0 * k, m.big_color.with_alpha(fade), .Middle)
+            if m.small != "" && m.big_t > 0.18 { rk.words(mut g, l, m.small, v.w * 0.5, y + 74.0, 34.0, l.paper.with_alpha(fade), .Middle) }
+        }
+    }
+    if m.phase == .Card { if m.mode == .Practice { m.short_card(mut g, a, l, v) } else { m.card(mut g, a, l, v) } }
+}
+
+/// The balls of all players with the strokes on this hole.
+fn Match.chips(m: Match, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    let n = m.players.len()
+    let w: f32 = if n == 1 { 150.0 } else { 118.0 }
+    for i in 0..n {
+        let p = m.players[i]
+        let x = v.w - 22.0 - (n - i).to_f32() * (w + 14.0) + 14.0
+        let here = i == m.turn && m.phase != .After && !p.done
+        let y: f32 = if here && n > 1 { 26.0 } else { 20.0 }
+        rk.panel(mut g, l, x, y, w, 66.0, if here { who_color(p.who) } else { l.box })
+        big_ball(mut g, a, p.who, x + 34.0, y + 34.0, 20.0, m.age, if p.done { .Proud } else { .Calm }, 0.0, 0.4)
+        rk.words(mut g, l, "${p.strokes}", x + w - 34.0, y + 30.0, 46.0, if p.done { score_color(p.strokes, m.par()) } else { l.paper }, .Middle)
+    }
+}
+
+/// The card with the name of the hole, while the camera flies.
+fn Match.name_card(m: Match, mut g: b2d.Game, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    let k = rk.pop(m.t * 2.8)
+    let out = rk.clamp((m.t - 2.9) * 3.0, 0.0, 1.0)
+    let y = v.h - 196.0 + (1.0 - k) * 260.0 + out * out * 320.0
+    g.font(l.font.sized(52.0))
+    let w = rk.max(420.0, g.text_width(m.names[m.n]) + 250.0)
+    let x = v.w * 0.5 - w * 0.5
+    rk.panel(mut g, l, x, y, w, 118.0, course_color(m.course))
+    g.color(l.ink)
+    g.circle(x + 66.0, y + 58.0, 50.0)
+    g.color(l.main)
+    g.circle(x + 66.0, y + 57.0, 43.0)
+    rk.words(mut g, l, "${m.n + 1}", x + 66.0, y + 53.0, 60.0, l.paper, .Middle)
+    rk.words(mut g, l, m.names[m.n], x + 136.0, y + 40.0, 52.0, l.paper, .Left)
+    rk.words(mut g, l, "Par ${m.par()}", x + 138.0, y + 86.0, 32.0, l.main, .Left)
+    if m.t > 0.7 && out <= 0.0 { rk.words(mut g, l, "A: go on", x + w - 22.0, y + 90.0, 24.0, l.paper.with_alpha(0.85), .Right) }
+}
+
+fn Match.turn_sign(m: Match, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    let t = m.sign
+    let k = rk.pop(t * 3.6)
+    let out = rk.clamp((t - 1.15) * 3.4, 0.0, 1.0)
+    let who = m.players[m.turn].who
+    let word = "${who_name(who)}'s turn"
+    g.font(l.font.sized(64.0))
+    let w = g.text_width(word) + 210.0
+    let x = v.w * 0.5 - w * 0.5 - (1.0 - k) * v.w + out * out * v.w
+    let y = v.h * 0.5 - 150.0
+    rk.panel(mut g, l, x, y, w, 124.0, who_color(who))
+    big_ball(mut g, a, who, x + 80.0, y + 62.0 - std.f32.abs(std.f32.sin(t * 7.0)) * 14.0, 47.0, t, .Happy, 0.3, 0.1)
+    rk.words(mut g, l, word, x + 152.0, y + 44.0, 64.0, l.paper, .Left)
+    rk.words(mut g, l, "Player ${m.turn + 1}   Stroke ${m.players[m.turn].strokes + 1}", x + 154.0, y + 95.0, 28.0, l.paper, .Left)
+}
+
+/// The power of the stroke.
+fn Match.bar(m: Match, mut g: b2d.Game, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    let w: f32 = 560.0
+    let (x, y) = (v.w * 0.5 - w * 0.5, v.h - 100.0)
+    let jump = if m.power > 0.93 { std.f32.sin(m.age * 60.0) * 3.0 } else { 0.0 }
+    g.color(l.ink.with_alpha(0.35))
+    g.round_rect(x - 8.0, y + 4.0 + jump, w + 16.0, 56.0, 26.0)
+    g.color(l.ink)
+    g.round_rect(x - 8.0, y - 8.0 + jump, w + 16.0, 56.0, 26.0)
+    g.color(hue(0x3A2B52))
+    g.round_rect(x, y + jump, w, 40.0, 20.0)
+    let n: u32 = 28
+    for i in 0..n {
+        let k = i.to_f32() / (n - 1).to_f32()
+        let on = k <= m.power
+        let c = if k < 0.5 { hue(0x6FE05A).mix(hue(0xFFD23B), k * 2.0) } else { hue(0xFFD23B).mix(hue(0xFF4F4F), k * 2.0 - 1.0) }
+        g.color(if on { c } else { c.mix(hue(0x3A2B52), 0.78) })
+        g.round_rect(x + 12.0 + k * (w - 39.0), y + 7.0 + jump, 15.0, 26.0, 5.0)
+    }
+    let at = x + 19.0 + m.power * (w - 39.0)
+    // Where the last stroke was.
+    let last = m.players[m.turn].last
+    if last >= 0.0 {
+        let q = x + 19.0 + last * (w - 39.0)
+        g.color(l.ink)
+        g.triangle(q - 15.0, y - 28.0 + jump, q + 15.0, y - 28.0 + jump, q, y - 2.0 + jump)
+        g.color(hue(0xFFFFFF))
+        g.triangle(q - 8.5, y - 24.0 + jump, q + 8.5, y - 24.0 + jump, q, y - 9.0 + jump)
+    }
+    g.color(l.ink)
+    g.round_rect(at - 9.0, y - 13.0 + jump, 18.0, 66.0, 9.0)
+    g.color(l.paper)
+    g.round_rect(at - 4.5, y - 8.5 + jump, 9.0, 57.0, 4.5)
+    if !m.auto { tips(mut g, l, v, ["A", "Let go to hit", "B", "Stop"]) }
+}
+
+fn Match.card(m: Match, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    let k = rk.smooth(rk.clamp(m.t * 3.2, 0.0, 1.0))
+    g.color(l.ink.with_alpha(0.5 * k))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let rows = m.players.len()
+    let high = 214.0 + rows.to_f32() * 76.0
+    let w: f32 = 900.0
+    let x = v.w * 0.5 - w * 0.5
+    let y = v.h * 0.5 - high * 0.5 - 10.0 + (1.0 - k) * v.h
+    rk.panel(mut g, l, x, y, w, high, hue(0xFFF6E0))
+    rk.panel(mut g, l, x + 150.0, y - 34.0, w - 300.0, 66.0, course_color(m.course))
+    rk.words(mut g, l, COURSES[m.course], x + w * 0.5, y - 4.0, 42.0, l.paper, .Middle)
+    let col: f32 = 62.0
+    let first = x + 216.0
+    let dark = hue(0x4A3560)
+    rk.plain(mut g, l, "Hole", x + 34.0, y + 70.0, 28.0, dark, .Left)
+    rk.plain(mut g, l, "Par", x + 34.0, y + 112.0, 28.0, dark, .Left)
+    let sum: u32 = 0
+    for i in 0..9u64 {
+        let cx = first + i.to_f32() * col
+        if i == m.n { g.color(l.main.with_alpha(0.55)); g.round_rect(cx - 27.0, y + 50.0, 54.0, high - 118.0, 14.0) }
+        else if i % 2 == 0 { g.color(hue(0xE9D7B4).with_alpha(0.55)); g.round_rect(cx - 27.0, y + 50.0, 54.0, high - 118.0, 14.0) }
+        rk.plain(mut g, l, "${i + 1}", cx, y + 70.0, 30.0, dark, .Middle)
+        rk.plain(mut g, l, "${m.pars[i]}", cx, y + 112.0, 28.0, hue(0x9A7F9E), .Middle)
+        sum += m.pars[i]
+    }
+    let tx = x + w - 66.0
+    rk.plain(mut g, l, "Total", tx, y + 70.0, 28.0, dark, .Middle)
+    rk.plain(mut g, l, "${sum}", tx, y + 112.0, 28.0, hue(0x9A7F9E), .Middle)
+    for i in 0..rows {
+        let p = m.players[i]
+        let cy = y + 172.0 + i.to_f32() * 76.0
+        g.color(who_color(p.who).with_alpha(0.28))
+        g.round_rect(x + 18.0, cy - 33.0, w - 36.0, 66.0, 18.0)
+        let lead = p.place == 1 && rows > 1
+        big_ball(mut g, a, p.who, x + 54.0, cy + 3.0, 21.0, m.age + i.to_f32(), if lead { .Proud } else { .Calm }, 0.6, 0.0)
+        rk.plain(mut g, l, who_name(p.who), x + 94.0, cy - 2.0, 27.0, dark, .Left)
+        for q in 0..p.score.len() {
+            let cx = first + q.to_f32() * col
+            let n = p.score[q]
+            let par = m.pars[q]
+            let new = q == m.n
+            let grow = if new { steps(rk.pop((m.t - 0.35 - i.to_f32() * 0.15) * 4.0)) } else { 1.0 }
+            if grow < 0.1 { continue }
+            if n < par { g.color(dark); g.circle(cx, cy, 25.0 * grow); g.color(hue(0xFFC93C)); g.circle(cx, cy, 21.0 * grow) }
+            else if n > par + 1 { g.color(hue(0xF2A492)); g.round_rect(cx - 22.0 * grow, cy - 22.0 * grow, 44.0 * grow, 44.0 * grow, 9.0) }
+            else if n == par { g.color(hue(0xA6E27C)); g.circle(cx, cy, 22.0 * grow) }
+            rk.plain(mut g, l, "${n}", cx, cy - 2.0, 32.0 * grow, dark, .Middle)
+        }
+        rk.words(mut g, l, "${p.total()}", tx - 14.0, cy - 2.0, 40.0, l.paper, .Middle)
+        rk.plain(mut g, l, rel(m.under(p)), tx + 34.0, cy - 2.0, 24.0, dark, .Middle)
+    }
+    if m.t > 0.6 {
+        let last = m.n + 1 >= m.holes
+        let q = 1.0 + 0.02 * std.f32.sin(m.t * 6.0)
+        let _ = q
+        rk.words(mut g, l, if last { "A: the winner" } else { "A: hole ${m.n + 2}" }, x + w * 0.5, y + high - 32.0, 32.0, l.main, .Middle)
+    }
+}
+
+fn Match.short_card(m: Match, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    let k = rk.pop(m.t * 3.0)
+    let (w, h): (f32, f32) = (560.0, 190.0)
+    let (x, y) = (v.w * 0.5 - w * 0.5, 70.0 - (1.0 - k) * 320.0)
+    rk.panel(mut g, l, x, y, w, h, course_color(m.course))
+    let p = m.players[0]
+    let n = p.score[p.score.len() - 1]
+    big_ball(mut g, a, p.who, x + 92.0, y + 100.0, 56.0, m.t, if n <= m.par() { .Proud } else { .Calm }, 0.0, 0.0)
+    rk.words(mut g, l, result_name(n, m.par()), x + 176.0, y + 54.0, 50.0, score_color(n, m.par()), .Left)
+    rk.words(mut g, l, if n > LIMIT { "No more strokes left" } else { "${n} ${if n == 1 { "stroke" } else { "strokes" }}, par ${m.par()}" }, x + 178.0, y + 106.0, 30.0, l.paper, .Left)
+    rk.words(mut g, l, "Tries on this hole: ${p.score.len()}", x + 178.0, y + 148.0, 25.0, l.main, .Left)
+}
+
+// ---------------------------------------------------------------------------------------------- the end
+
+/// The winners on their steps, with a cup, paper and light.
+fn Match.finale(m: Match, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let c = course_color(m.course)
+    // The order: the winner is first.
+    let order: Vec<u64> = []
+    for i in 0..m.players.len() { order.push(i) }
+    for i in 1..order.len() { let it = order[i]; let k = i; while k > 0 && m.players[order[k - 1]].place > m.players[it].place { order[k] = order[k - 1]; k -= 1 }; order[k] = it }
+    let best = m.players[order[0]]
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, c.mix(hue(0x1B1444), 0.45), c)
+    // Rays that turn.
+    let (x, y) = (v.w * 0.5, v.h * 0.52)
+    g.color(hue(0xFFFFFF).with_alpha(0.10))
+    for i in 0..12u32 {
+        let q = i.to_f32() / 12.0 * TAU + t * 0.12
+        let far = v.w
+        g.triangle(x, y - 120.0, x + std.f32.cos(q) * far, y - 120.0 + std.f32.sin(q) * far, x + std.f32.cos(q + 0.26) * far, y - 120.0 + std.f32.sin(q + 0.26) * far)
+    }
+    g.color(hue(0xFFFFFF))
+    rk.glow_at(mut g, a.glow, x, y - 130.0, 330.0)
+    let floor = v.h - 176.0
+    g.color(l.ink)
+    g.ellipse(x, floor + 60.0, 480.0, 72.0)
+    g.color(hue(0x6CC95A))
+    g.ellipse(x, floor + 56.0, 470.0, 62.0)
+    let n = order.len()
+    let ends = m.players.len() == 1
+    let place_x: [f32; 4] = [0.0, -196.0, 196.0, 372.0]
+    let place_h: [f32; 4] = [176.0, 118.0, 84.0, 34.0]
+    let wide: f32 = 178.0
+    for q in 0..n {
+        let i = n - 1 - q
+        let p = m.players[order[i]]
+        // Two equal players stand at the same height.
+        let step = (p.place - 1).to_u64()
+        let k = rk.pop((t - 0.2 - q.to_f32() * 0.28) * 2.2)
+        let high = place_h[step] * rk.max(0.02, k)
+        let cx = x + place_x[i] - (if n == 4 { 88.0 } else if n == 2 { -98.0 } else { 0.0 }) * (if n == 4 { 1.0 } else { 1.0 })
+        let top = floor + 34.0 - high
+        g.color(l.ink)
+        g.round_rect(cx - wide * 0.5, top - 6.0, wide, high + 14.0, 12.0)
+        g.color(who_color(p.who))
+        g.round_rect(cx - wide * 0.5 + 6.0, top, wide - 12.0, high + 2.0, 8.0)
+        g.color(hue(0xFFFFFF).with_alpha(0.35))
+        g.round_rect(cx - wide * 0.5 + 6.0, top, wide - 12.0, 12.0, 6.0)
+        if k > 0.7 && high > 60.0 { rk.words(mut g, l, "${p.place}", cx, top + high * 0.5 + 6.0, 58.0, l.paper, .Middle) }
+        let hop = if p.place == 1 { std.f32.abs(std.f32.sin(t * 4.2)) * 26.0 } else if p.place == 2 { std.f32.abs(std.f32.sin(t * 3.0 + 1.0)) * 7.0 } else { 0.0 }
+        let r: f32 = if p.place == 1 { 58.0 } else { 45.0 }
+        let gold = (i == 0 && m.mode == .Tour && m.players[0].place == 1) || (m.mode != .Tour && p.place == 1)
+        if k > 0.3 { big_ball(mut g, a, p.who, cx, top - r * 0.9 - hop, r, t, if p.place == 1 { .Proud } else if p.place == 2 { .Happy } else { .Calm }, if p.place == 1 { 0.0 } else { rk.clamp((x - cx) / 100.0, -1.0, 1.0) }, -0.2) }
+        if gold && t > 1.2 {
+            let f = rk.pop((t - 1.2) * 2.2)
+            g.color(hue(0xFFFFFF))
+            a.put_with(mut g, "cup_gold", cx + 78.0, top + 2.0 - hop * 0.3, std.f32.sin(t * 3.0) * 0.06, 0.62 * f, 0.62 * f)
+        }
+        if k > 0.7 {
+            rk.words(mut g, l, "${who_name(p.who)}", cx, floor + 58.0, 30.0, l.paper, .Middle)
+            rk.words(mut g, l, "${p.total()} (${rel(m.under(p))})", cx, floor + 90.0, 26.0, l.main, .Middle)
+        }
+    }
+    // The words above.
+    let tie = n > 1 && m.players[order[1]].place == 1
+    let word = if m.mode == .Tour { match m.players[0].place { 1 => "You won the cup!", 2 => "Second place!", 3 => "Third place!", _ => "Fourth place" } } else if ends { if m.under(best) < 0 { "What a round!" } else if m.under(best) < 6 { "Well played!" } else { "Round done!" } } else if tie { "It is a draw!" } else { "${who_name(best.who)} wins!" }
+    let k = steps(rk.pop((t - 0.5) * 2.5))
+    if k > 0.1 { rk.words(mut g, l, word, x, 78.0, 84.0 * k, l.main, .Middle) }
+    if t > 1.0 {
+        let aces: u32 = 0
+        for p in m.players { if p.bot { continue }; for s in p.score { if s == 1 { aces += 1 } } }
+        let line = if m.record { "New record on this course: ${m.least()}" } else if aces > 0 { "${aces} ${if aces == 1 { "hole" } else { "holes" }} in one" } else { COURSES[m.course] }
+        rk.words(mut g, l, line, x, 146.0, 32.0, l.paper, .Middle)
+    }
+    if ends && t > 1.2 {
+        let sum: u32 = 0
+        for q in m.pars { sum += q }
+        let stars = three_stars(best.total(), sum)
+        g.color(hue(0xFFFFFF))
+        for i in 0..3u32 { let f = rk.pop((t - 1.3 - i.to_f32() * 0.3) * 3.0); if f > 0.02 { a.put_with(mut g, if i < stars { "star" } else { "star_off" }, x + (i.to_f32() - 1.0) * 104.0, 216.0 - (if i == 1 { 14.0 } else { 0.0 }), std.f32.sin(t * 2.0 + i.to_f32()) * 0.08, 1.35 * f, 1.35 * f) } }
+    }
+    // Paper falls all the time.
+    for i in 0..70u32 {
+        let q = i.to_f32()
+        let fall = std.f32.fract(t * (0.10 + std.f32.fract(q * 0.37) * 0.09) + q * 0.618)
+        if t < fall * 1.5 { continue }
+        g.color(hue([0xFF5A5Fu32, 0xFFC93C, 0x5CD6FF, 0x8ADF6A, 0xFF8FC0, 0xB08CFF][(i % 6).to_u64()]))
+        g.push()
+        g.move_by(std.f32.fract(q * 0.7548) * v.w + std.f32.sin(t * 2.0 + q) * 24.0, fall * (v.h + 60.0) - 30.0)
+        g.turn(t * 2.0 + q)
+        g.scale(1.0, std.f32.sin(t * 5.0 + q))
+        g.rect(-8.0, -5.0, 16.0, 10.0)
+        g.pop()
+    }
+    if t > 1.6 { tips(mut g, l, v, ["A", "Play again", "B", "Main menu"]) }
+}
+/// The least strokes of the people.
+fn Match.least(m: Match) -> u32 { let n: u32 = 999; for p in m.players { if !p.bot && p.total() < n { n = p.total() } }; n }

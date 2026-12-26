@@ -1,0 +1,243 @@
+/// The game around the match: the title, the menus, the music, and the scenes for tests.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Who, Pick, Play, Short, Final }
+
+const SONGS: [str; 5] = ["garden.ogg", "pirate.ogg", "moon.ogg", "sweet.ogg", "title.ogg"]
+
+fn number_in(s: str) -> u64 {
+    let n: u64 = 0
+    for c in std.bytes.of_str(s) { if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_u64() } }
+    n
+}
+
+fn run(mut g: b2d.Game) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let book = Book.load()?
+    let art = Art.load(mut g)?
+    let font = g.load_font("font.ttf", 34.0)?
+    let look = rk.Look { font, box: hue(0x3A2B52) }
+    let snd = Sounds.load(mut g)?
+    let scene = rk.scene()
+    if scene.starts_with("measure") { let told = measure(mut book, number_in(scene)); let _ = try b2d.write_file(rk.env("GOLF_OUT"), std.bytes.of_str(told)) }
+    if scene.starts_with("trace") { let told = trace(mut book, number_in(scene)); let _ = try b2d.write_file(rk.env("GOLF_OUT"), std.bytes.of_str(told)) }
+    let records = Records.load(mut g, scene == "")
+    let hands = rk.Hands.new()
+    let pause = rk.Pause.new()
+    let wipe = rk.Wipe.new()
+    let menu = rk.Menu.new()
+    let screen: Screen = .Title
+    let next: Screen = .Title
+    let mode: Mode = .Round
+    let who = Who.new(4, records.who[0])
+    let pick = Pick.new(0)
+    let people: Vec<u64> = []
+    let end_t: f32 = 0.0
+    let age: f32 = 0.0
+    let song: u64 = 9
+    let laps: u32 = 0
+    let again = false
+    let seed = if scene == "" { (g.random(0.0, 60000.0)).to_u64() } else { 7 + number_in(scene) }
+    let m = Match.new(mut g, art, mut book, .Demo, seed % 4, (seed / 4) % 9, [seed % 10, (seed + 3) % 10, (seed + 7) % 10], seed)?
+
+    if scene == "load" {
+        // How long it takes to get all 36 holes ready: only the numbers, or the pictures too.
+        let deep = rk.env("GOLF_LOAD")
+        for i in 0..36u64 { if deep == "2" { let q = Stage.new(mut g, art, book.hole(i))?; q.ground.free(mut g) } else { let q = book.hole(i); if q.segs.len() == 0 { break } } }
+        return
+    }
+
+    // Tests: hole12 shows a hole at the first stroke. play4x1 is a round of four that the computer plays on course 1.
+    let auto = false
+    if scene.starts_with("play") || scene.starts_with("tour") || scene.starts_with("hole") || scene.starts_with("single") || scene.starts_with("aim") {
+        let n = number_in(scene)
+        let (count, course, from): (u64, u64, u64) = if scene.starts_with("play") { (n / 1000 % 10, n / 100 % 10, n / 10 % 10) } else if scene.starts_with("tour") { (1, n / 100 % 10, n / 10 % 10) } else { (1, n / 9 % 4, n % 9) }
+        for i in 0..count { people.push((n + i * 3) % WHO) }
+        mode = if scene.starts_with("tour") { .Tour } else if scene.starts_with("play") { .Round } else { .Practice }
+        m.stage.ground.free(mut g)
+        m = Match.new(mut g, art, mut book, mode, course, from, people.clone(), n + 11)?
+        m.auto = !scene.starts_with("aim")
+        auto = true
+        screen = .Play
+        next = .Play
+    }
+    if scene.starts_with("card") || scene.starts_with("final") || scene.starts_with("short") {
+        // The score card and the end with numbers by chance: card4, final1, final9 is a tournament.
+        let n = number_in(scene)
+        mode = if n == 9 { .Tour } else if scene.starts_with("short") { .Practice } else { .Round }
+        let count: u64 = if n == 9 || n == 0 { 1 } else { n % 10 }
+        for i in 0..count { people.push((i * 3 + 1) % WHO) }
+        let holes: u64 = if scene.starts_with("card") { 5 } else { 9 }
+        m.stage.ground.free(mut g)
+        m = Match.new(mut g, art, mut book, mode, n % 4, holes - 1, people.clone(), 5)?
+        let dice = b2d.Random.new(n + 3)
+        for i in 0..m.players.len() { for q in 0..(if mode == .Practice { 1u64 } else { holes }) { let par = m.pars[q]; m.players[i].score.push(rk.max(1.0, par.to_f32() + dice.range(-1.6, 2.6)).to_u32()) }; m.players[i].done = true; m.players[i].f.b.st = .Off }
+        m.place()
+        m.go(.Card)
+        screen = if scene.starts_with("final") { .Final } else { .Play }
+        if screen == .Final { records.keeps = false; m.record = n == 1 }
+        next = screen
+    }
+    if scene == "who" || scene == "who1" { screen = .Who; if scene == "who" { who.people = [3, 7]; who.at = 5 } else { who.most = 1 } }
+    if scene.starts_with("pick") { screen = .Pick; pick.at = number_in(scene) % 4; if number_in(scene) >= 4 { pick.holes = true; mode = .Practice; pick.hole = 4 + pick.at } else if pick.at == 1 { mode = .Tour; records.cup = [1, 2, 3, 0] } else { records.round = [21, 28, 0, 40] } }
+    let still = rk.env("GOLF_PAUSE") != ""
+    let told = ""
+    let heavy: f64 = 0.0
+    let sum: f64 = 0.0
+    let frames: f64 = 0.0
+
+    // The scene `monkey1` presses keys by chance: it finds screens that stop the game.
+    let monkey = scene.starts_with("monkey")
+    let paw = rk.Hand {}
+    let luck = b2d.Random.new(seed + 99)
+    let seen: Vec<u32> = [0, 0, 0, 0, 0, 0]
+
+    while g.next() {
+        let dt = rk.min(g.dt(), 0.05)
+        age += dt
+        hands.read(g)
+        let v = rk.View.of(g)
+        if monkey {
+            let was = paw
+            if luck.chance(0.08) { paw = rk.Hand { x: if luck.chance(0.25) { luck.range(-1.4, 1.4) } else { 0.0 }, y: if luck.chance(0.25) { luck.range(-1.4, 1.4) } else { 0.0 }, a: luck.chance(0.45), b: luck.chance(0.06), c: luck.chance(0.06), l: luck.chance(0.05), r: luck.chance(0.05) } }
+            paw.a_hit = paw.a && !was.a
+            paw.a_up = was.a && !paw.a
+            paw.b_hit = paw.b && !was.b
+            paw.c_hit = paw.c && !was.c
+            paw.l_hit = paw.l && !was.l
+            paw.r_hit = paw.r && !was.r
+            paw.step_x = if paw.x > 0.5 && was.x <= 0.5 { 1 } else if paw.x < -0.5 && was.x >= -0.5 { -1 } else { 0 }
+            paw.step_y = if paw.y > 0.5 && was.y <= 0.5 { 1 } else if paw.y < -0.5 && was.y >= -0.5 { -1 } else { 0 }
+            hands.all = paw
+            seen[match screen { .Title => 0u64, .Who => 1, .Pick => 2, .Play => 3, .Short => 4, .Final => 5 }] += 1
+            if g.time() > 100.0 && rk.env("GOLF_OUT") != "" && luck.chance(0.01) { let _ = try b2d.write_file(rk.env("GOLF_OUT"), std.bytes.of_str("frames on title ${seen[0]}, who ${seen[1]}, pick ${seen[2]}, play ${seen[3]}, short ${seen[4]}, final ${seen[5]}; course ${m.course} hole ${m.n + 1} mode ${m.mode} players ${m.players.len()}\n${told}")) }
+        }
+        let hand = hands.all
+        // The right music for the screen. It starts while the picture is closed.
+        let want: u64 = if screen == .Play || screen == .Short { m.course } else { 4 }
+        if want != song { song = want; g.play_music_with(SONGS[song], b2d.Song { fade: 0.8 }) catch { _ => {} } }
+        g.music_volume(match screen { .Play => 0.42, .Short => 0.42, _ => 0.5 })
+        let wish = pause.update(mut g, hands, screen != .Title)
+        if still { pause.on = true }
+        if wish == .Again { again = true }
+        if wish == .Again && (screen == .Play || screen == .Short || screen == .Final) { next = .Play; wipe.close() }
+        if wish == .Home { next = .Title; wipe.close() }
+        if !pause.on {
+            let free = !wipe.busy()
+            if m.mode == .Demo { snd.all = 0.0 } else { snd.all = 1.0 }
+            match screen {
+                .Title => {
+                    if hand.step_y != 0 { g.play_with(snd.tick, b2d.Play { volume: 0.5 }) }
+                    if menu.update(g, hand, 4) is .Some(n) {
+                        if free {
+                            g.play(snd.choose)
+                            if n == 3 { if !monkey { g.quit() } } else {
+                                mode = [Mode.Round, Mode.Tour, Mode.Practice][n]
+                                next = .Who
+                                wipe.close()
+                            }
+                        }
+                    }
+                    if m.phase == .End && free { if laps < 2 { laps += 1; for i in 0..m.players.len() { m.players[i].score = [] }; m.begin() } else { next = .Title; wipe.close() } }
+                    let _ = m.update(mut g, mut snd, rk.Hand {}, v)
+                }
+                .Who => {
+                    let k = if free { who.update(mut g, snd, hand, dt) } else { 0 }
+                    if k == 1 { people = who.people.clone(); for i in 0..people.len() { records.who[i] = people[i].to_u32() }; next = .Pick; wipe.close() }
+                    if k == 2 { next = .Title; wipe.close() }
+                }
+                .Pick => {
+                    let k = if free { pick.update(mut g, snd, hand, dt, mode == .Practice, mut book) } else { 0 }
+                    if k == 1 { next = .Play; wipe.close() }
+                    if k == 2 { next = .Who; wipe.close() }
+                }
+                .Play => {
+                    let was = m.phase
+                    if auto || monkey { heavy = std.f64.max(heavy, g.stats().work.to_f64()); sum += g.stats().work.to_f64(); frames += 1.0 }
+                    let done = m.update(mut g, mut snd, hand, v)
+                    if m.phase == .Card && was != .Card { records.note_hole(m); if m.mode == .Practice || m.n + 1 >= m.holes { records.note_round(mut m) }; records.save(mut g)
+                        if (auto || monkey) && rk.env("GOLF_OUT") != "" { told.push("${m.course}.${m.n + 1} at ${age.to_u32()} s, work ${(sum / frames * 100.0).to_u32()} most ${(heavy * 100.0).to_u32()}:"); for p in m.players { told.push(" ${p.score[p.score.len() - 1]}") }; told.push("\n"); heavy = 0.0; let _ = try b2d.write_file(rk.env("GOLF_OUT"), std.bytes.of_str(told)) } }
+                    if done && free { next = .Play; wipe.close() }
+                    if m.phase == .End && was != .End { if m.mode == .Practice { screen = .Short; menu = rk.Menu.new() } else { next = .Final; wipe.close() } }
+                }
+                .Short => {
+                    if hand.step_y != 0 { g.play_with(snd.tick, b2d.Play { volume: 0.5 }) }
+                    if auto && menu.age > 1.0 && free { wipe.close(); next = .Play }
+                    if menu.update(g, hand, 3) is .Some(n) {
+                        if free {
+                            g.play(snd.choose)
+                            if n == 1 { pick.hole = (pick.hole + 1) % 9; if pick.hole == 0 { pick.at = (pick.at + 1) % 4 } }
+                            next = if n == 2 { .Pick } else { .Play }
+                            wipe.close()
+                        }
+                    }
+                    let _ = m.update(mut g, mut snd, rk.Hand {}, v)
+                }
+                .Final => {
+                    end_t += dt
+                    if end_t > 1.6 && free {
+                        if hand.a_hit || (auto && end_t > 3.0) { g.play(snd.choose); next = .Play; wipe.close() }
+                        else if hand.b_hit { g.play(snd.choose); next = .Title; wipe.close() }
+                    }
+                    snd.update(mut g, dt, 0.0, 0.0, 1.0, 0.0, 1.0)
+                }
+            }
+            if screen == .Who || screen == .Pick { snd.update(mut g, dt, 0.0, 0.0, 1.0, 0.0, 1.0) }
+        } else { snd.update(mut g, dt, 0.0, 0.0, 1.0, 0.0, 1.0) }
+        if wipe.update(dt) {
+            let was = screen
+            let restart = again
+            again = false
+            screen = next
+            match screen {
+                .Title => {
+                    if m.mode != .Demo || laps >= 2 || was != .Title {
+                        laps = 0
+                        let n = m.dice.below(36)
+                        let q = m.dice.below(10)
+                        m.stage.ground.free(mut g)
+                        m = Match.new(mut g, art, mut book, .Demo, n / 9, n % 9, [q, (q + 3) % 10, (q + 7) % 10], n + q * 77)?
+                    }
+                    if was != .Title { menu = rk.Menu.new(); age = 0.0 }
+                }
+                .Who => { who = Who.new(if mode == .Round { 4 } else { 1 }, records.who[0]) }
+                .Pick => { if was == .Who { pick = Pick.new(pick.at) } else { pick.age = 0.0 } }
+                .Play => {
+                    if was == .Play && !restart && m.phase == .Card && m.n + 1 < m.holes { m.next_hole(mut g, art, mut book)? }
+                    else {
+                        let from = if mode == .Practice { pick.hole } else { 0 }
+                        let at = if auto { m.course } else { pick.at }
+                        let old: Vec<u32> = if was == .Short && mode == .Practice && m.n == from && m.course == at { m.players[0].score.clone() } else { [] }
+                        let dice = m.dice.below(100000)
+                        m.stage.ground.free(mut g)
+                        m = Match.new(mut g, art, mut book, mode, at, from, people.clone(), dice)?
+                        if old.len() > 0 { m.players[0].score = move old }
+                        m.auto = auto && !scene.starts_with("aim")
+                    }
+                }
+                .Final => { end_t = 0.0; m.auto = m.auto; if mode != .Tour || m.players[0].place <= 3 { snd.say(mut g, snd.win, 0.8, 1.0); snd.say(mut g, snd.clap, 0.7, 1.0) } }
+                .Short => {}
+            }
+        }
+
+        // The picture.
+        match screen {
+            .Title => {
+                m.draw(mut g, art, v)
+                v.hud(mut g)
+                rk.sky(mut g, art.white, 0.0, 0.0, v.w, v.h * 0.6, look.ink.with_alpha(0.42), look.ink.with_alpha(0.0))
+                logo(mut g, art, look, v.w * 0.5, 152.0, age, m.players[0].who)
+                menu.draw(mut g, look, ["Play a round", "Tournament", "Practice", "Quit"], if v.w > 1150.0 { v.w * 0.17 } else { v.w * 0.5 }, 318.0)
+                tips(mut g, look, v, ["D-pad", "Choose", "A", "Go"])
+            }
+            .Who => { who.draw(mut g, art, look, v) }
+            .Pick => { pick.draw(mut g, art, look, v, records, book, mode) }
+            .Play => { m.draw(mut g, art, v); m.hud(mut g, art, look, v) }
+            .Short => { m.draw(mut g, art, v); v.hud(mut g); m.short_card(mut g, art, look, v); menu.draw(mut g, look, ["Try again", "Next hole", "Other hole"], v.w * 0.5, 350.0) }
+            .Final => { m.finale(mut g, art, look, v, end_t) }
+        }
+        pause.draw(mut g, v, look)
+        wipe.draw(mut g, v, course_color(m.course).mix(look.ink, 0.35))
+        if rk.env("GOLF_WORK") != "" { v.hud(mut g); rk.words(mut g, look, "${(g.stats().work * 100.0).to_u32()} ${m.stage.h.n}", 20.0, v.h - 20.0, 24.0, look.main, .Left) }
+    }
+}

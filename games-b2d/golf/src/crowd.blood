@@ -1,0 +1,87 @@
+/// Those who look on: they follow the ball with their eyes, jump when it goes in, and duck when it is lost.
+namespace game
+
+/// How a guest looks: where its eyes are, and the colour of its arms.
+fn guest(name: str) -> (f32, f32, u32) {
+    match name {
+        "rabbit" => (10.0, -47.0, 0xF4EDE6), "hedgehog" => (9.0, -31.0, 0xFFDCB0), "cat" => (11.0, -47.0, 0xFFB35C), "duck" => (10.0, -52.0, 0xFFFFFF), "bear" => (12.0, -50.0, 0xB57A4C)
+        "parrot" => (11.0, -53.0, 0xF2545F), "turtle" => (9.0, -56.0, 0x8FDC8A), "seal" => (11.0, -49.0, 0x8FA6C8), "pirate" => (9.0, -48.0, 0xFFC79A), "monkey" => (8.0, -52.0, 0xA8683A)
+        "alien" => (10.0, -50.0, 0x8FE86A), "robot" => (10.0, -50.0, 0x9DB4E8), "spacecat" => (9.0, -55.0, 0xEEF2FF), "blobby" => (10.0, -42.0, 0xFF9AD8), "spaceman" => (8.0, -54.0, 0xFFFFFF)
+        "ginger" => (9.0, -59.0, 0xD99052), "gummy" => (10.0, -50.0, 0x5CD6FF), "cherry" => (10.0, -45.0, 0xFFE3EE), "marsh" => (10.0, -47.0, 0xFFFFFF), _ => (9.0, -51.0, 0x4A5A90)
+    }
+}
+
+@derive(Copy)
+struct Crowd {
+    /// The ball that they look at.
+    x: f32
+    y: f32
+    /// Seconds of joy, and seconds of a fright.
+    joy: f32
+    fright: f32
+    clap: f32
+}
+fn Crowd.new() -> Crowd { Crowd { x: 0.0, y: 0.0, joy: 0.0, fright: 0.0, clap: 0.0 } }
+fn Crowd.update(mut c: Crowd, dt: f32) {
+    c.joy = rk.max(0.0, c.joy - dt)
+    c.fright = rk.max(0.0, c.fright - dt)
+    c.clap = rk.max(0.0, c.clap - dt)
+}
+
+fn arm(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, c: u32) needs { b2d.Host } {
+    g.color(hue(rk.INK))
+    g.line_width(15.0)
+    g.line(x0, y0, x1, y1)
+    g.color(hue(c))
+    g.line_width(7.0)
+    g.line(x0, y0, x1, y1)
+}
+
+fn Crowd.draw(c: Crowd, mut g: b2d.Game, a: Art, name: str, i: u64, x: f32, y: f32, time: f32) needs { b2d.Host } {
+    let (ex, ey, skin) = guest(name)
+    let t = time + i.to_f32() * 1.37
+    let hop = if c.joy > 0.0 { std.f32.abs(std.f32.sin(t * 9.0)) * 26.0 * rk.min(1.0, c.joy * 2.0) } else { 0.0 }
+    let sway = std.f32.sin(t * 1.9) * 0.035
+    let sit: f32 = if c.fright > 0.0 { 0.10 * rk.min(1.0, c.fright * 3.0) } else { 0.0 }
+    let breath = 1.0 + std.f32.sin(t * 2.6) * 0.018 - sit
+    let land = if c.joy > 0.0 && hop < 6.0 { 0.10 } else { 0.0 }
+    g.color(hue(rk.INK).with_alpha(0.24))
+    g.ellipse(x + 8.0, y + 1.0, 30.0 - hop * 0.3, 11.0 - hop * 0.1)
+    g.push()
+    g.move_by(x, y - hop)
+    g.turn(sway)
+    g.scale(0.92 * (1.0 + land + sit * 0.5), 0.92 * (breath - land))
+    let shoulder: f32 = if name == "hedgehog" { -22.0 } else { -28.0 }
+    // The arms go behind the body when they hang, and up for joy.
+    let wave = i % 3 == 0 && std.f32.sin(t * 0.7) > 0.86
+    for k in 0..2u32 {
+        let side: f32 = if k == 0 { -1.0 } else { 1.0 }
+        let (hx, hy) = if c.joy > 0.0 { (side * (38.0 + 5.0 * std.f32.sin(t * 16.0 + side)), shoulder - 34.0) }
+            else if c.fright > 0.0 { (side * 26.0, shoulder - 20.0) }
+            else if c.clap > 0.0 { (side * (8.0 + 12.0 * std.f32.abs(std.f32.sin(t * 13.0))), shoulder + 4.0) }
+            else if wave && k == 1 { (side * (40.0 + 7.0 * std.f32.sin(t * 11.0)), shoulder - 28.0) }
+            else { (side * 33.0, shoulder + 17.0) }
+        if c.clap <= 0.0 && c.fright <= 0.0 { arm(mut g, side * 22.0, shoulder, hx, hy, skin) }
+    }
+    g.color(hue(0xFFFFFF))
+    a.put(mut g, name, 0.0, 0.0)
+    let (dx, dy) = (c.x - x, c.y - (y - 50.0))
+    let d = rk.max(1.0, std.f32.hypot(dx, dy))
+    let shut = b2d.noise(t * 0.9, i.to_f32() * 7.0, 6) > 0.78
+    for k in 0..2u32 {
+        let side: f32 = if k == 0 { -1.0 } else { 1.0 }
+        let px = side * ex + (if name == "parrot" { -3.0 } else { 0.0 })
+        if c.joy > 0.3 || shut { a.put(mut g, "fan_lid", px, ey) }
+        else {
+            let big: f32 = if c.fright > 0.0 { 1.25 } else { 1.0 }
+            a.put_with(mut g, "fan_eye", px, ey, 0.0, big, big)
+            a.put(mut g, "fan_pupil", px + dx / d * 2.7, ey + dy / d * 3.4)
+        }
+    }
+    for k in 0..2u32 {
+        let side: f32 = if k == 0 { -1.0 } else { 1.0 }
+        if c.joy <= 0.0 && c.fright > 0.0 { arm(mut g, side * 23.0, shoulder, side * 15.0, shoulder - 6.0, skin) }
+        else if c.joy <= 0.0 && c.clap > 0.0 { arm(mut g, side * 23.0, shoulder, side * (6.0 + 12.0 * std.f32.abs(std.f32.sin(t * 13.0))), shoulder + 6.0, skin) }
+    }
+    g.pop()
+}

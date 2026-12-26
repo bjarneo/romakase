@@ -8,6 +8,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 | `firefly` | Firefly Jar: light up ten dark forests, for small children | 1-2 |
 | `fishing` | Ice Fishing: drop a hook into five depths of a living lake | 1-2 |
 | `goats` | Goat Football: two goats against two goats, and one huge ball | 1-2 |
+| `golf` | Nine Holes: mini golf on four courses with 36 holes | 1-4 |
 | `graveyard` | Graveyard Shift: hold the zombies back, wave after wave | 1-2 |
 | `grudge` | Grudge Monsters: two teams, silly weapons, and ground that breaks, on 20 maps | 1-2 |
 | `pinball` | Midnight Pinball: three haunted tables with missions | 1-4 |

@@ -1,0 +1,127 @@
+/// Numbers for each hole, without a picture. The scenes `measure0` to `measure3` do one course each.
+namespace game
+
+/// The most strokes for one hole. After them, the player writes one more and goes on.
+const LIMIT: u32 = 7
+
+/// Where a ball lies again after water or a flight over the edge: where the stroke began.
+/// A `person` looks at few ways, does not know the moment of the stroke, and stops the bar early or late.
+fn play_out(h: Hole, skill: f32, tries: u64, person: bool, mut dice: b2d.Random) -> (u32, u32, f32, u32) {
+    let b = Ball.new(h.tee_x, h.tee_y)
+    b.z = h.up(b.x, b.y)
+    let time = dice.range(0.0, 20.0)
+    let from = time
+    let (strokes, lost, odd): (u32, u32, u32) = (0, 0, 0)
+    let bot = Bot.new()
+    // A person who gets no nearer hits harder the next time.
+    let push: f32 = 1.0
+    while strokes < LIMIT {
+        time += 1.5
+        // Things can push the ball while the player thinks.
+        for _ in 0..180u32 { h.step(mut b, time); time += DT }
+        let q: u32 = 0
+        while b.moves() && q < 2000 { h.step(mut b, time); time += DT; q += 1 }
+        if b.st == .Cup { break }
+        let (x, y) = (b.x, b.y)
+        if b.st == .Wet || b.st == .Out { b = Ball.new(h.tee_x, h.tee_y) }
+        bot.start(h, b, time, if person { 0.3 + skill * 0.4 } else { skill }, tries, mut dice)
+        let _ = bot.think(h, tries, mut dice)
+        let (a, p) = bot.stroke(mut dice)
+        if person {
+            let (a2, p2) = bot.human(skill, push, mut dice)
+            a = a2
+            p = p2
+            let wait = dice.range(0.0, human_late(skill))
+            while wait > 0.0 { h.step(mut b, time); time += DT; wait -= DT }
+        }
+        strokes += 1
+        b.hit(a, speed_of(p))
+        time = h.finish(mut b, time)
+        push = if h.to_cup(b.x, b.y) > h.to_cup(x, y) - 50.0 { push * 1.3 } else { 1.0 }
+        if b.st == .Cup { return (strokes, lost, time - from, odd) }
+        if b.st == .Wet || b.st == .Out { lost += 1; strokes += 1; let dry = h.zone_at(x, y, time); b = if dry < 99 && h.zones[dry].kind == WATER { Ball.new(h.tee_x, h.tee_y) } else { Ball.new(x, y) }; b.z = h.up(b.x, b.y) }
+        else if !h.inside(b.x, b.y) { odd += 1 }
+    }
+    (LIMIT + 1, lost, time - from, odd)
+}
+
+fn measure(mut book: Book, course: u64) -> str {
+    let out = "hole                 par | person weak  good  best | one stroke | lost by persons, bots | s for a turn\n"
+    let dice = b2d.Random.new(7)
+    let rival: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for n in 0..9u64 {
+        let h = book.hole(course * 9 + n)
+        let (weak, good, best, lost, long, odd): (f32, f32, u32, u32, f32, u32) = (0.0, 0.0, 99, 0, 0.0, 0)
+        let (person, wet, most): (f32, u32, u32) = (0.0, 0, 0)
+        for _ in 0..40u32 { let (s, l, _, o) = play_out(h, 0.0, 14, true, mut dice); person += s.to_f32() / 40.0; wet += l; odd += o; if s > LIMIT { most += 1 } }
+        let rounds: u32 = 24
+        let turns: u32 = 0
+        for i in 0..rounds {
+            let (s, l, t, o) = play_out(h, if i % 2 == 0 { 0.35 } else { 0.8 }, if i % 2 == 0 { 40 } else { 90 }, false, mut dice)
+            if i % 2 == 0 { weak += s.to_f32() } else { good += s.to_f32() }
+            best = if s < best { s } else { best }
+            lost += l
+            odd += o
+            long += t
+            turns += s
+        }
+        for k in 0..4u64 { let level = k.to_f32() / 3.0; for _ in 0..16u32 { let (s, _, _, _) = play_out(h, level, human_tries(level), true, mut dice); rival[k] += s.to_f32() / 16.0 } }
+        // Whether one stroke is enough: all directions, at some times.
+        let (ones, tries): (u32, u32) = (0, 0)
+        for i in 0..72000u32 {
+            if i >= 3600 && ones > 0 { break }
+            let b = Ball.new(h.tee_x, h.tee_y)
+            b.z = h.up(b.x, b.y)
+            b.hit(i.to_f32() / 719.7 * TAU, speed_of(0.12 + 0.88 * dice.range(0.0, 1.0)))
+            let _ = h.finish(mut b, dice.range(0.0, 20.0))
+            tries += 1
+            if b.st == .Cup { ones += 1 }
+        }
+        let half = rounds.to_f32() * 0.5
+        let name = "${n + 1} ${h.name}"
+        while name.len() < 20 { name.push(" ") }
+        out.push("${name} ${h.par}   | ${tenth(person)} (${most} over)  ${tenth(weak / half)}   ${tenth(good / half)}   ${best}    | ${ones} of ${tries} | ${wet} ${lost} | ${tenth(long / turns.to_f32())}${if odd > 0 { "  ODD ${odd}" } else { "" }}\n")
+    }
+    out.push("A round of nine holes at the levels 0, 0.33, 0.67 and 1: ${tenth(rival[0])}, ${tenth(rival[1])}, ${tenth(rival[2])}, ${tenth(rival[3])}. Par ${book.course_par(course)}\n")
+    out
+}
+/// A number with one digit after the point.
+fn tenth(x: f32) -> str {
+    let n = (x * 10.0 + 0.5).to_u32()
+    "${n / 10}.${n % 10}"
+}
+/// Where the balls of eight persons lie after each stroke: the scene `trace8` does this for hole 9 of the first course.
+fn trace(mut book: Book, i: u64) -> str {
+    let h = book.hole(i)
+    let dice = b2d.Random.new(3)
+    let out = "${h.name}\n"
+    for _ in 0..8u32 {
+        let b = Ball.new(h.tee_x, h.tee_y)
+        let time = dice.range(0.0, 20.0)
+        let push: f32 = 1.0
+        for _ in 0..8u32 {
+            let bot = Bot.new()
+            bot.start(h, b, time, 0.3, 14, mut dice)
+            let _ = bot.think(h, 14, mut dice)
+            let (x, y) = (b.x, b.y)
+            let (a, p) = bot.human(-0.2, push, mut dice)
+            b.hit(a, speed_of(p))
+            time = h.finish(mut b, time + dice.range(0.0, 0.7))
+            out.push(" ${b.x.to_i32()},${b.y.to_i32()}(${tenth(p * 10.0)}${if b.st == .Cup { " cup" } else if b.st == .Wet { " wet" } else { "" }})")
+            if b.st == .Cup { break }
+            push = if h.to_cup(b.x, b.y) > h.to_cup(x, y) - 50.0 { push * 1.3 } else { 1.0 }
+            if b.st != .Rest { b = Ball.new(x, y) }
+        }
+        out.push("\n")
+    }
+    // Strong strokes beside the first direction: where they end.
+    for i in 0..24u32 {
+        let b = Ball.new(h.tee_x, h.tee_y)
+        b.hit(TAU * -0.25 + (i.to_f32() - 12.0) * 0.012, FAST)
+        out.push("${i}:")
+        let time: f32 = 0.0
+        for q in 0..1500u32 { h.step(mut b, time); time += DT; if q % 60 == 0 { out.push(" ${b.x.to_i32()},${b.y.to_i32()}") }; if !b.moves() { break } }
+        out.push("\n")
+    }
+    out
+}

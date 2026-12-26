@@ -1,0 +1,776 @@
+/// The still picture of a hole: the ground, the floor with its heights, sand, ice and water, the walls and their
+/// shadows, and everything that stands beside it. It is drawn one time into a layer.
+namespace game
+
+fn hue(c: u32) -> b2d.Color { b2d.hex(c) }
+
+/// The colours of a course.
+@derive(Copy)
+struct Paint {
+    ground: u32
+    ground2: u32
+    apron: u32
+    rim: u32
+    floor: u32
+    floor2: u32
+    dark: u32
+    top: u32
+    side: u32
+    line: u32
+    sand: u32
+    sand2: u32
+    water: u32
+    water2: u32
+    bank: u32
+}
+fn paint_of(theme: u32) -> Paint {
+    match theme {
+        0 => Paint { ground: 0x4FA64F, ground2: 0x67BC58, apron: 0x7CCB5E, rim: 0x5FB452, floor: 0xBCF070, floor2: 0xA3E25B, dark: 0x2E7D45, top: 0xFFF3DC, side: 0xD9A676, line: 0xC48F63, sand: 0xFBE6A8, sand2: 0xE2BF76, water: 0x4FC3F5, water2: 0x2E9BDC, bank: 0x8A5A3A }
+        1 => Paint { ground: 0x1E9FD4, ground2: 0x35B9E2, apron: 0xFBE2A4, rim: 0xE6BD78, floor: 0x5CDDB4, floor2: 0x49CDA5, dark: 0x0E6C74, top: 0xE0A566, side: 0x94552F, line: 0x7A4326, sand: 0xFFE9B0, sand2: 0xE3BC74, water: 0x3CC0EA, water2: 0x1C93CC, bank: 0x7A4326 }
+        2 => Paint { ground: 0xA79CD8, ground2: 0xC2B8EC, apron: 0xD0C8F4, rim: 0x9C90D0, floor: 0x5A57B4, floor2: 0x504DA6, dark: 0x201B58, top: 0xF4F6FF, side: 0x969BD6, line: 0x5BE6FF, sand: 0xD9CFF6, sand2: 0xA99BDE, water: 0x1B1444, water2: 0x120C30, bank: 0x3A3474 }
+        _ => Paint { ground: 0xFFAFCB, ground2: 0xFFC6DA, apron: 0xFFE0EA, rim: 0xF593B6, floor: 0xD2FBE6, floor2: 0xB2F0D3, dark: 0x4C9F88, top: 0xFFFFFF, side: 0xD9C4DE, line: 0xFF5C86, sand: 0xF3CF9A, sand2: 0xCF9C5E, water: 0x8A4E2E, water2: 0x6B3820, bank: 0x55291A }
+    }
+}
+
+/// A short piece of a wall, as it is drawn.
+@derive(Copy)
+struct Bit {
+    x0: f32
+    y0: f32
+    x1: f32
+    y1: f32
+    ox0: f32
+    oy0: f32
+    ox1: f32
+    oy1: f32
+    /// How high the floor is here.
+    up0: f32
+    up1: f32
+    /// The way along the wall, in pieces.
+    n: u32
+    skin: u32
+    long: f32
+}
+
+const W_PLAIN: u32 = 0
+const W_HEDGE: u32 = 1
+const W_ROCK: u32 = 2
+const W_WAFER: u32 = 3
+const W_VENT: u32 = 4
+
+struct Ground {
+    white: b2d.Image
+    paint: Paint
+    theme: u32
+    bits: Vec<Bit>
+    /// The ground with the floor, and what stands on it: the walls and the props. Things that lie flat are between them.
+    layer: Option<b2d.Layer>
+    walls: Option<b2d.Layer>
+    /// How deep the sides of a ship go down to the water.
+    drop: f32
+}
+
+fn wall_skin(kind: str) -> u32 { match kind { "hedge" => W_HEDGE, "octopus" => W_ROCK, "planet" => W_ROCK, "wafer" => W_WAFER, "vent" => W_VENT, _ => W_PLAIN } }
+
+fn four(mut g: b2d.Game, w: b2d.Image, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, a: b2d.Color, b: b2d.Color) needs { b2d.Host } {
+    g.quad(w, b2d.Corner { x: x0, y: y0, color: a }, b2d.Corner { x: x1, y: y1, color: a }, b2d.Corner { x: x2, y: y2, color: b }, b2d.Corner { x: x3, y: y3, color: b })
+}
+
+/// Cut a form with a line: keep the part where `axis` (0 is x, 1 is y) is above or below `at`.
+fn cut(p: Vec<f32>, axis: u64, at: f32, above: bool) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let n = p.len() / 2
+    if n < 3 { return out }
+    let (ax, ay) = (p[n * 2 - 2], p[n * 2 - 1])
+    for k in 0..n {
+        let (bx, by) = (p[k * 2], p[k * 2 + 1])
+        let (da, db): (f32, f32) = if axis == 0 { (ax - at, bx - at) } else { (ay - at, by - at) }
+        let (ia, ib) = if above { (da >= 0.0, db >= 0.0) } else { (da <= 0.0, db <= 0.0) }
+        if ia != ib {
+            let t = da / (da - db)
+            out.push(if axis == 0 { at } else { ax + (bx - ax) * t })
+            out.push(if axis == 1 { at } else { ay + (by - ay) * t })
+        }
+        if ib { out.push(bx); out.push(by) }
+        ax = bx
+        ay = by
+    }
+    out
+}
+
+const CELL: f32 = 30.0
+
+/// The colour of the floor at a square.
+fn Ground.floor_color(r: Ground, h: Hole, i: i32, j: i32) -> b2d.Color {
+    let p = r.paint
+    let (a, b) = (hue(p.floor), hue(p.floor2))
+    let (ci, cj) = ((i + 200) / 2, (j + 200) / 2)
+    if h.deck {
+        let k = b2d.noise(j.to_f32() * 3.1, ((i + 200) / 7).to_f32() * 5.3 + j.to_f32() * 1.7, 5)
+        return hue(0xE8B878).mix(hue(0xC98E54), k)
+    }
+    match r.theme {
+        0 => { let c = if ci % 2 == 0 { a } else { b }; if cj % 2 == 0 { c } else { c.mix(b, 0.28) } }
+        1 => { if cj % 2 == 0 { a } else { b } }
+        2 => { let k = b2d.noise(((i + 200) / 3).to_f32() * 7.7, ((j + 200) / 3).to_f32() * 3.9, 8); a.mix(b, k) }
+        _ => { if (ci + cj) % 2 == 0 { a } else { b } }
+    }
+}
+/// Light comes from the north west: ground that looks there is light, and the other side of a hill is dark.
+fn lit(c: b2d.Color, p: Paint, gx: f32, gy: f32) -> b2d.Color {
+    let k = (gx + gy) * 0.95
+    if k > 0.0 { c.mix(hue(0xFFFFE8), rk.min(0.62, k)) } else { c.mix(hue(p.dark), rk.min(0.72, -k * 1.15)) }
+}
+
+fn Ground.floor(r: Ground, mut g: b2d.Game, h: Hole) needs { b2d.Host } {
+    for t in 0..h.floor.len() / 6 {
+        let tri: Vec<f32> = []
+        for k in 0..6u64 { tri.push(h.floor[t * 6 + k]) }
+        let (x0, x1) = (rk.min(tri[0], rk.min(tri[2], tri[4])), rk.max(tri[0], rk.max(tri[2], tri[4])))
+        let i0 = std.f32.floor((x0 - h.x0) / CELL)
+        let i = i0
+        while h.x0 + i * CELL < x1 {
+            let strip = cut(cut(tri, 0, h.x0 + i * CELL, true), 0, h.x0 + (i + 1.0) * CELL, false)
+            if strip.len() >= 6 {
+                let (y0, y1): (f32, f32) = (1.0e9, -1.0e9)
+                for k in 0..strip.len() / 2 { y0 = rk.min(y0, strip[k * 2 + 1]); y1 = rk.max(y1, strip[k * 2 + 1]) }
+                let j = std.f32.floor((y0 - h.y0) / CELL)
+                while h.y0 + j * CELL < y1 {
+                    let p = cut(cut(strip, 1, h.y0 + j * CELL, true), 1, h.y0 + (j + 1.0) * CELL, false)
+                    let n = p.len() / 2
+                    if n >= 3 {
+                        let base = r.floor_color(h, i.to_i32(), j.to_i32())
+                        let c: Vec<b2d.Corner> = []
+                        for k in 0..n {
+                            let (x, y) = (p[k * 2], p[k * 2 + 1])
+                            let (up, gx, gy) = h.ground(x, y, false)
+                            c.push(b2d.Corner { x, y: y * Q - up, color: lit(base, r.paint, gx, gy) })
+                        }
+                        let k: u64 = 1
+                        while k + 1 < n { g.quad(r.white, c[0], c[k], c[k + 1], if k + 2 < n { c[k + 2] } else { c[k + 1] }); k += 2 }
+                    }
+                    j += 1.0
+                }
+            }
+            i += 1.0
+        }
+    }
+}
+
+/// Where a straight line crosses the floor: pairs of numbers along it. `flat`: the line goes from west to east.
+fn Hole.spans(h: Hole, at: f32, flat: bool) -> Vec<f32> {
+    let v: Vec<f32> = []
+    for s in h.segs {
+        let (a0, b0, a1, b1) = if flat { (s.x0, s.y0, s.x1, s.y1) } else { (s.y0, s.x0, s.y1, s.x1) }
+        if (b0 > at) != (b1 > at) { v.push(a0 + (a1 - a0) * (at - b0) / (b1 - b0)) }
+    }
+    // Few numbers: the simplest sort is enough.
+    for i in 0..v.len() { for j in i + 1..v.len() { if v[j] < v[i] { let t = v[i]; v[i] = v[j]; v[j] = t } } }
+    v
+}
+/// A line on the floor, which follows its heights.
+fn Hole.floor_line(h: Hole, mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let n: u32 = if h.rises.len() == 0 { 1 } else { (std.f32.hypot(x1 - x0, y1 - y0) / 24.0).to_u32() + 1 }
+    let (px, py) = (x0, y0 * Q - h.up(x0, y0))
+    for i in 1..n + 1 {
+        let k = i.to_f32() / n.to_f32()
+        let (x, y) = (rk.mix(x0, x1, k), rk.mix(y0, y1, k))
+        let sy = y * Q - h.up(x, y)
+        g.line(px, py, x, sy)
+        px = x
+        py = sy
+    }
+}
+/// Lines between the parts of the floor, on a ship and on the moon.
+fn Ground.joints(r: Ground, mut g: b2d.Game, h: Hole) needs { b2d.Host } {
+    let ship = h.deck
+    if !ship && r.theme != 2 { return }
+    let each: f32 = if ship { CELL } else { CELL * 3.0 }
+    g.line_width(if ship { 3.0 } else { 2.5 })
+    g.color(if ship { hue(0x8A5230).with_alpha(0.75) } else { hue(r.paint.line).with_alpha(0.34) })
+    let y = h.y0 + each
+    while y < h.y1 {
+        let v = h.spans(y, true)
+        for k in 0..v.len() / 2 { h.floor_line(mut g, v[k * 2], y, v[k * 2 + 1], y) }
+        y += each
+    }
+    let x = h.x0 + each
+    let j: u32 = 0
+    while x < h.x1 {
+        if ship {
+            // The ends of the planks, and two nails beside each one.
+            let row: u32 = 0
+            while h.y0 + (row.to_f32() + 1.0) * each < h.y1 {
+                let yy = h.y0 + row.to_f32() * each
+                if (row * 3 + j) % 7 == 0 && h.inside(x, yy + 4.0) && h.inside(x, yy + each - 4.0) { h.floor_line(mut g, x, yy, x, yy + each); g.circle(x - 6.0, (yy + each * 0.5) * Q - h.up(x, yy), 1.8); g.circle(x + 6.0, (yy + each * 0.5) * Q - h.up(x, yy), 1.8) }
+                row += 1
+            }
+        } else {
+            let v = h.spans(x, false)
+            for k in 0..v.len() / 2 { h.floor_line(mut g, x, v[k * 2], x, v[k * 2 + 1]) }
+        }
+        x += each
+        j += 1
+    }
+    if !ship { return }
+}
+
+fn mesh(mut g: b2d.Game, m: Vec<f32>, w: b2d.Image, c: b2d.Color, dx: f32, dy: f32) needs { b2d.Host } {
+    for t in 0..m.len() / 6 {
+        let p = t * 6
+        let last = b2d.Corner { x: m[p + 4] + dx, y: m[p + 5] * Q + dy, color: c }
+        g.quad(w, b2d.Corner { x: m[p] + dx, y: m[p + 1] * Q + dy, color: c }, b2d.Corner { x: m[p + 2] + dx, y: m[p + 3] * Q + dy, color: c }, last, last)
+    }
+}
+fn round_line(mut g: b2d.Game, p: Vec<f32>, dx: f32, dy: f32) needs { b2d.Host } {
+    let n = p.len() / 2
+    for k in 0..n { let e = (k + 1) % n; g.line(p[k * 2] + dx, p[k * 2 + 1] * Q + dy, p[e * 2] + dx, p[e * 2 + 1] * Q + dy) }
+}
+
+/// Sand, ice, water, boost strips, belts and bridges that do not move.
+fn Ground.zones(r: Ground, mut g: b2d.Game, h: Hole, mut dice: b2d.Random) needs { b2d.Host } {
+    let p = r.paint
+    for z in h.zones {
+        if z.period > 0.0 { continue }
+        let up = h.up(z.mx, z.my)
+        if z.kind == WATER || (z.kind == BELT && z.skin == 1) {
+            mesh(mut g, z.mesh, r.white, hue(p.water2), 0.0, -up)
+            // The water lies deeper than the floor: at its north side, a player sees the bank.
+            mesh(mut g, z.mesh, r.white, hue(p.water), 0.0, -up)
+            for e in z.edges {
+                let n = e.len() / 2
+                for k in 0..n {
+                    let q = (k + 1) % n
+                    let (x0, y0, x1, y1) = (e[k * 2], e[k * 2 + 1] * Q - up, e[q * 2], e[q * 2 + 1] * Q - up)
+                    // The lines go round so that the inside is at one side.
+                    if x1 >= x0 { continue }
+                    four(mut g, r.white, x0, y0, x1, y1, x1, y1 + 22.0, x0, y0 + 22.0, hue(p.water2), hue(p.water2).with_alpha(0.0))
+                    four(mut g, r.white, x0, y0, x1, y1, x1, y1 + 9.0, x0, y0 + 9.0, hue(p.bank), hue(p.bank))
+                }
+                g.line_width(5.0)
+                g.color(hue(rk.INK))
+                round_line(mut g, e, 0.0, -up)
+            }
+            continue
+        }
+        let (c, edge): (u32, u32) = match z.kind {
+            SAND => (p.sand, p.sand2)
+            ICE => (if r.theme == 3 { 0xFFFFFF } else { 0xD2F6FF }, 0x8FD9F2)
+            BOOST => (if r.theme == 2 { 0x2A2566 } else { 0xFF9A3D }, if r.theme == 2 { 0x5BE6FF } else { 0xE06A1E })
+            BELT => (0x6E688E, 0x3C3658)
+            _ => (0xE0A566, 0x94552F)
+        }
+        if z.kind == PLANK {
+            g.line_width(9.0)
+            g.color(hue(rk.INK))
+            for e in z.edges { round_line(mut g, e, 0.0, -up); round_line(mut g, e, 0.0, 7.0 - up) }
+            mesh(mut g, z.mesh, r.white, hue(0x94552F), 0.0, 7.0 - up)
+        }
+        // A form with heights under it follows them roughly: these parts of the ground are nearly flat.
+        mesh(mut g, z.mesh, r.white, hue(c), 0.0, -up)
+        g.line_width(if z.kind == SAND || z.kind == ICE { 6.0 } else { 5.0 })
+        g.color(hue(if z.kind == PLANK { rk.INK } else { edge }))
+        for e in z.edges { round_line(mut g, e, 0.0, -up) }
+        let area = (z.x1 - z.x0) * (z.y1 - z.y0)
+        if z.kind == SAND {
+            for _ in 0..(area / 420.0).to_u32() {
+                let (x, y) = (dice.range(z.x0, z.x1), dice.range(z.y0, z.y1))
+                if !in_points(z.points, x, y) || !in_points(z.points, x + 7.0, y) || !in_points(z.points, x - 7.0, y) { continue }
+                g.color(hue(edge).with_alpha(dice.range(0.35, 0.9)))
+                g.circle(x, y * Q - up, dice.range(1.2, 2.8))
+            }
+            // Soft waves of a rake.
+            g.line_width(3.0)
+            g.color(hue(edge).with_alpha(0.5))
+            for _ in 0..(area / 5200.0).to_u32() + 1 {
+                let (x, y) = (dice.range(z.x0 + 24.0, z.x1 - 24.0), dice.range(z.y0 + 12.0, z.y1 - 12.0))
+                if in_points(z.points, x - 24.0, y) && in_points(z.points, x + 24.0, y) { g.arc(x - 8.0, y * Q - up, 8.0, 3.5, 5.9); g.arc(x + 8.0, y * Q - up, 8.0, 3.5, 5.9) }
+            }
+        }
+        if z.kind == ICE {
+            g.line_width(5.0)
+            g.color(hue(if r.theme == 3 { 0xFFD6E4 } else { 0xFFFFFF }).with_alpha(0.9))
+            for _ in 0..(area / 3400.0).to_u32() + 1 {
+                let (x, y, l) = (dice.range(z.x0, z.x1), dice.range(z.y0, z.y1), dice.range(10.0, 26.0))
+                if in_points(z.points, x - l, y + l * 0.5) && in_points(z.points, x + l, y - l * 0.5) { g.line(x - l, (y + l * 0.45) * Q - up, x + l, (y - l * 0.45) * Q - up) }
+            }
+        }
+        if z.kind == PLANK {
+            let wide = z.x1 - z.x0 > z.y1 - z.y0
+            g.line_width(3.0)
+            g.color(hue(0x94552F))
+            let at: f32 = if wide { z.x0 + 20.0 } else { z.y0 + 20.0 }
+            while at < (if wide { z.x1 } else { z.y1 }) - 4.0 {
+                if wide { g.line(at, (z.y0 + 3.0) * Q - up, at, (z.y1 - 3.0) * Q - up) } else { g.line(z.x0 + 3.0, at * Q - up, z.x1 - 3.0, at * Q - up) }
+                at += 20.0
+            }
+        }
+    }
+}
+
+/// A ramp to jump from: a board that goes up, with a striped end.
+fn Ground.kicks(r: Ground, mut g: b2d.Game, h: Hole) needs { b2d.Host } {
+    for q in h.rises {
+        if q.kind != 3 { continue }
+        let l = std.f32.hypot(q.a, q.b)
+        let (ax, ay) = (q.a / l, q.b / l)
+        let (sx, sy) = (-ay * q.c, ax * q.c)
+        let full = l + q.e
+        // Its shadow lies behind the high end.
+        let (ex, ey) = (q.x + ax * full, q.y + ay * full)
+        let dark = hue(rk.INK).with_alpha(0.3)
+        four(mut g, r.white, ex - sx, (ey - sy) * Q, ex + sx, (ey + sy) * Q, ex + sx + 24.0 + ax * 18.0, (ey + sy) * Q + 14.0 + ay * 14.0, ex - sx + 24.0 + ax * 18.0, (ey - sy) * Q + 14.0 + ay * 14.0, dark, dark.with_alpha(0.08))
+        let n: u32 = 9
+        let points: Vec<(f32, f32, f32)> = []
+        for i in 0..n + 1 {
+            let along = full * i.to_f32() / n.to_f32()
+            let (up, _, _) = h.ground(q.x + ax * rk.max(0.01, rk.min(along, full - 0.01)), q.y + ay * rk.max(0.01, rk.min(along, full - 0.01)), true)
+            points.push((q.x + ax * along, (q.y + ay * along) * Q, up))
+        }
+        g.color(hue(rk.INK))
+        g.line_width(9.0)
+        for i in 0..n {
+            let (x0, y0, u0) = points[i.to_u64()]
+            let (x1, y1, u1) = points[i.to_u64() + 1]
+            for s in 0..2u32 {
+                let k: f32 = if s == 0 { 1.0 } else { -1.0 }
+                g.line(x0 + sx * k, y0 + sy * Q * k - u0, x1 + sx * k, y1 + sy * Q * k - u1)
+                g.line(x0 + sx * k, y0 + sy * Q * k, x1 + sx * k, y1 + sy * Q * k)
+            }
+        }
+        let (xe, ye, ue) = points[n.to_u64()]
+        for s in 0..2u32 { let k: f32 = if s == 0 { 1.0 } else { -1.0 }; g.line(xe + sx * k, ye + sy * Q * k, xe + sx * k, ye + sy * Q * k - ue) }
+        g.line(xe + sx, ye + sy * Q - ue, xe - sx, ye - sy * Q - ue)
+        g.line(xe + sx, ye + sy * Q, xe - sx, ye - sy * Q)
+        let (body, face): (u32, u32) = if r.theme == 2 { (0xF4F6FF, 0x8C90D0) } else if r.theme == 3 { (0xFFD79A, 0xC98A4A) } else { (0xF0B870, 0x94552F) }
+        // The end and the sides, then the board.
+        four(mut g, r.white, xe + sx, ye + sy * Q - ue, xe - sx, ye - sy * Q - ue, xe - sx, ye - sy * Q, xe + sx, ye + sy * Q, hue(face), hue(face))
+        for i in 0..n {
+            let (x0, y0, u0) = points[i.to_u64()]
+            let (x1, y1, u1) = points[i.to_u64() + 1]
+            for s in 0..2u32 { let k: f32 = if s == 0 { 1.0 } else { -1.0 }; four(mut g, r.white, x0 + sx * k, y0 + sy * Q * k - u0, x1 + sx * k, y1 + sy * Q * k - u1, x1 + sx * k, y1 + sy * Q * k, x0 + sx * k, y0 + sy * Q * k, hue(face), hue(face)) }
+        }
+        for i in 0..n {
+            let (x0, y0, u0) = points[i.to_u64()]
+            let (x1, y1, u1) = points[i.to_u64() + 1]
+            let c = if i + 1 == n { hue(0xFF5A5F) } else if i % 2 == 0 { hue(body) } else { hue(body).mix(hue(face), 0.16) }
+            four(mut g, r.white, x0 + sx, y0 + sy * Q - u0, x0 - sx, y0 - sy * Q - u0, x1 - sx, y1 - sy * Q - u1, x1 + sx, y1 + sy * Q - u1, c, c)
+        }
+        // Two arrows show the way.
+        g.color(hue(0xFFFFFF).with_alpha(0.9))
+        g.line_width(6.0)
+        for i in 0..2u64 {
+            let (x, y, u) = points[2 + i * 3]
+            let (x1, y1, u1) = points[4 + i * 3]
+            g.line(x + sx * 0.45, y + sy * Q * 0.45 - u, x1, y1 - u1)
+            g.line(x - sx * 0.45, y - sy * Q * 0.45 - u, x1, y1 - u1)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- walls
+
+fn Ground.make_bits(mut r: Ground, h: Hole) {
+    let each: f32 = if r.theme == 3 { 17.0 } else { 24.0 }
+    for s in h.segs {
+        let skin = wall_skin(h.line_kind[s.line.to_u64()])
+        // Low parts of the outer line belong to a wafer or a vent that lies at the wall.
+        let own: u32 = if skin == W_PLAIN && s.low { if r.theme == 2 { W_VENT } else if r.theme == 3 { W_WAFER } else if r.theme == 0 { W_HEDGE } else { W_ROCK } } else { skin }
+        let from = s.along
+        let n = (from / each).to_u32()
+        let at = from
+        while at < from + s.long - 0.05 {
+            let to = rk.min(from + s.long, (n.to_f32() + 1.0) * each)
+            if from + s.long - to < 0.3 { to = from + s.long }
+            if to - at > 0.02 {
+                let (k0, k1) = ((at - from) / s.long, (to - from) / s.long)
+                let (x0, y0, x1, y1) = (rk.mix(s.x0, s.x1, k0), rk.mix(s.y0, s.y1, k0), rk.mix(s.x0, s.x1, k1), rk.mix(s.y0, s.y1, k1))
+                // In the middle of a piece, "away" is straight. At its ends it meets the next piece.
+                let (nx, ny) = (-(s.y1 - s.y0) / s.long, (s.x1 - s.x0) / s.long)
+                let (ox0, oy0) = if k0 < 0.001 { (s.ox0, s.oy0) } else { (nx, ny) }
+                let (ox1, oy1) = if k1 > 0.999 { (s.ox1, s.oy1) } else { (nx, ny) }
+                r.bits.push(Bit { x0, y0, x1, y1, ox0, oy0, ox1, oy1, up0: h.up(x0, y0), up1: h.up(x1, y1), n, skin: own, long: to - at })
+            }
+            at = to
+            n += 1
+        }
+    }
+}
+
+fn Ground.colors(r: Ground, b: Bit) -> (b2d.Color, b2d.Color) {
+    let p = r.paint
+    let (top, side): (u32, u32) = match b.skin {
+        W_HEDGE => (0x6CCB55, 0x358A3F)
+        W_ROCK => if r.theme == 1 { (0xCDBBC2, 0x7A6880) } else { (0xD6CDF0, 0x8579BC) }
+        W_WAFER => (0xF7C987, 0xB97A3F)
+        W_VENT => (0x7D83C8, 0x4A4C94)
+        _ => {
+            if r.theme == 3 { if (b.n / 1) % 2 == 0 { (0xFF5C86, 0xC22F5C) } else { (0xFFFFFF, 0xDCC8E2) } }
+            else if r.theme == 1 { if (b.n / 3) % 2 == 0 { (0xE8B070, 0x9C5C34) } else { (0xDB9F60, 0x8E522E) } }
+            else if r.theme == 0 { let k = (b.n / 2) % 3; if k == 0 { (0xFFF6E2, 0xDDAC7C) } else if k == 1 { (0xFBE8CB, 0xD5A172) } else { (0xFFF0D6, 0xE2B386) } }
+            else { (p.top, p.side) }
+        }
+    }
+    (hue(top), hue(side))
+}
+/// The ink around a piece of a wall: at the ground, at its top, and between them.
+fn Bit.ink(b: Bit, mut g: b2d.Game, foot: f32) needs { b2d.Host } {
+    let (ax, ay, bx, by) = (b.x0 + b.ox0 * THICK, (b.y0 + b.oy0 * THICK) * Q, b.x1 + b.ox1 * THICK, (b.y1 + b.oy1 * THICK) * Q)
+    let (y0, y1) = (b.y0 * Q, b.y1 * Q)
+    let low = if b.oy0 + b.oy1 > 0.0 { foot } else { 0.0 }
+    g.line(b.x0, y0 - b.up0, b.x1, y1 - b.up1)
+    g.line(ax, ay - low, bx, by - low)
+    g.line(b.x0, y0 - b.up0 - WALL, b.x1, y1 - b.up1 - WALL)
+    g.line(ax, ay - b.up0 - WALL, bx, by - b.up1 - WALL)
+}
+fn Ground.wall(r: Ground, mut g: b2d.Game, b: Bit) needs { b2d.Host } {
+    let (top, side) = r.colors(b)
+    let (ax, ay, bx, by) = (b.x0 + b.ox0 * THICK, (b.y0 + b.oy0 * THICK) * Q, b.x1 + b.ox1 * THICK, (b.y1 + b.oy1 * THICK) * Q)
+    let (y0, y1) = (b.y0 * Q, b.y1 * Q)
+    // The side to the floor, and the side away from it: only what looks to the south is to see.
+    if b.oy0 + b.oy1 < 0.0 { four(mut g, r.white, b.x0, y0 - b.up0 - WALL, b.x1, y1 - b.up1 - WALL, b.x1, y1 - b.up1, b.x0, y0 - b.up0, side, side.mix(hue(rk.INK), 0.12)) }
+    else { four(mut g, r.white, ax, ay - b.up0 - WALL, bx, by - b.up1 - WALL, bx, by + r.drop, ax, ay + r.drop, side, side.mix(hue(rk.INK), if r.drop > 0.0 { 0.3 } else { 0.12 })) }
+}
+fn Ground.wall_top(r: Ground, mut g: b2d.Game, b: Bit) needs { b2d.Host } {
+    let (top, side) = r.colors(b)
+    let (ax, ay, bx, by) = (b.x0 + b.ox0 * THICK, (b.y0 + b.oy0 * THICK) * Q - WALL, b.x1 + b.ox1 * THICK, (b.y1 + b.oy1 * THICK) * Q - WALL)
+    let (y0, y1) = (b.y0 * Q - WALL, b.y1 * Q - WALL)
+    four(mut g, r.white, b.x0, y0 - b.up0, b.x1, y1 - b.up1, bx, by - b.up1, ax, ay - b.up0, top, top)
+}
+/// Joints, lights and leaves on the top.
+fn Ground.wall_more(r: Ground, mut g: b2d.Game, b: Bit) needs { b2d.Host } {
+    let (mx0, my0, mx1, my1) = (b.x0 + b.ox0 * THICK * 0.5, (b.y0 + b.oy0 * THICK * 0.5) * Q - WALL - b.up0, b.x1 + b.ox1 * THICK * 0.5, (b.y1 + b.oy1 * THICK * 0.5) * Q - WALL - b.up1)
+    let (ax, ay) = (b.x0 + b.ox0 * THICK, (b.y0 + b.oy0 * THICK) * Q - WALL - b.up0)
+    match b.skin {
+        W_HEDGE => {
+            g.color(hue(if b.n % 2 == 0 { 0x8FE070 } else { 0x4FAE48 }))
+            g.circle(mx0, my0 - 1.0, 4.5)
+            if b.n % 5 == 0 { g.color(hue(0xFF8FC0)); g.circle(mx1, my1, 3.0) }
+        }
+        W_WAFER => { g.color(hue(0xB97A3F)); g.line_width(2.6); g.line(b.x0, b.y0 * Q - WALL - b.up0, ax, ay) }
+        W_VENT => { g.color(hue(0x4A4C94)); g.line_width(2.6); g.line(b.x0, b.y0 * Q - WALL - b.up0, ax, ay) }
+        W_ROCK => {}
+        _ => {
+            if r.theme == 2 { g.color(hue(0x5BE6FF)); g.line_width(4.0); g.line(mx0, my0, mx1, my1); return }
+            if r.theme == 3 { return }
+            let each: u32 = if r.theme == 0 { 2 } else { 3 }
+            if b.n % each != 0 || b.long < 12.0 { return }
+            g.color(hue(r.paint.line))
+            g.line_width(3.0)
+            g.line(b.x0, b.y0 * Q - WALL - b.up0, ax, ay)
+            if b.oy0 < 0.0 { g.line(b.x0, b.y0 * Q - WALL - b.up0, b.x0, b.y0 * Q - b.up0) } else { g.line(ax, ay, ax, ay + WALL + b.up0) }
+        }
+    }
+}
+
+/// Draw the walls again that stand before a ball, so that they cover its lowest part.
+fn Ground.front(r: Ground, mut g: b2d.Game, h: Hole, x: f32, y: f32) needs { b2d.Host } {
+    let near: Vec<u32> = []
+    let some = false
+    for i in 0..r.bits.len() {
+        let b = r.bits[i]
+        let (mx, my) = ((b.x0 + b.x1) * 0.5, (b.y0 + b.y1) * 0.5)
+        if std.f32.abs(mx - x) < 66.0 && my > y - 4.0 && my < y + 66.0 { near.push(i.to_u32()); if b.oy0 + b.oy1 > 0.3 && my < y + 34.0 { some = true } }
+    }
+    if !some { return }
+    g.color(hue(rk.INK))
+    g.line_width(9.0)
+    for i in near { let b = r.bits[i.to_u64()]; let my = (b.y0 + b.y1) * 0.5; if b.oy0 + b.oy1 > 0.3 && std.f32.abs((b.x0 + b.x1) * 0.5 - x) < 32.0 && my > y + 10.0 && my < y + 36.0 { b.ink(mut g, -r.drop) } }
+    for i in near { r.wall(mut g, r.bits[i.to_u64()]) }
+    for i in near { r.wall_top(mut g, r.bits[i.to_u64()]) }
+    for i in near { r.wall_more(mut g, r.bits[i.to_u64()]) }
+    for i in 0..h.covers.len() {
+        let c = h.covers[i]
+        let close = false
+        for k in 0..c.len() / 2 { if std.f32.abs(c[k * 2] - x) < 70.0 && std.f32.abs(c[k * 2 + 1] - y) < 60.0 { close = true } }
+        if close { r.cover(mut g, h, i) }
+    }
+}
+
+/// The top of an island that touches the outer wall.
+fn Ground.cover(r: Ground, mut g: b2d.Game, h: Hole, i: u64) needs { b2d.Host } {
+    let p = h.covers[i]
+    let m = h.lids[i]
+    let kind = h.cover_kind[i]
+    let n = p.len() / 2
+    let up = h.up(p[0], p[1]) + WALL
+    let (top, side, mark): (u32, u32, u32) = match kind { "vent" => (0x7D83C8, 0x4A4C94, 0x4A4C94), "cane" => (0xFFFFFF, 0xDCC8E2, 0xFF5C86), "hedge" => (0x6CCB55, 0x358A3F, 0x8FE070), _ => (0xF7C987, 0xB97A3F, 0xC98A4A) }
+    g.color(hue(rk.INK))
+    g.line_width(9.0)
+    round_line(mut g, p, 0.0, -up)
+    for k in 0..n {
+        let e = (k + 1) % n
+        // The line goes round against the clock: a piece that goes to the right looks to the south.
+        if p[e * 2] <= p[k * 2] + 0.5 { continue }
+        let (ax, ay, bx, by) = (p[k * 2], p[k * 2 + 1] * Q - up, p[e * 2], p[e * 2 + 1] * Q - up)
+        g.color(hue(rk.INK))
+        g.line(ax, ay + WALL, bx, by + WALL)
+        four(mut g, r.white, ax, ay, bx, by, bx, by + WALL, ax, ay + WALL, hue(side), hue(side).mix(hue(rk.INK), 0.12))
+    }
+    mesh(mut g, m, r.white, hue(top), 0.0, -up)
+    // Its long way: from one end to the other.
+    let (far, x0, y0, x1, y1): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
+    for a in 0..n { for b in a + 1..n { let d = std.f32.hypot(p[a * 2] - p[b * 2], p[a * 2 + 1] - p[b * 2 + 1]); if d > far { far = d; x0 = p[a * 2]; y0 = p[a * 2 + 1]; x1 = p[b * 2]; y1 = p[b * 2 + 1] } } }
+    let (dx, dy) = ((x1 - x0) / far, (y1 - y0) / far)
+    let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+    let each: f32 = if kind == "cane" { 30.0 } else { 15.0 }
+    let along = -far * 0.5 + each * 0.5
+    g.color(hue(mark))
+    while along < far * 0.5 {
+        // Look how far the island goes to both sides at this place.
+        let (s0, s1): (f32, f32) = (0.0, 0.0)
+        while s0 > -90.0 && in_isle(m, cx + dx * along - dy * (s0 - 2.0), cy + dy * along + dx * (s0 - 2.0)) { s0 -= 2.0 }
+        while s1 < 90.0 && in_isle(m, cx + dx * along - dy * (s1 + 2.0), cy + dy * along + dx * (s1 + 2.0)) { s1 += 2.0 }
+        if s1 - s0 > 6.0 {
+            let (ax, ay, bx, by) = (cx + dx * along - dy * s0, (cy + dy * along + dx * s0) * Q - up, cx + dx * along - dy * s1, (cy + dy * along + dx * s1) * Q - up)
+            if kind == "cane" { let (wx, wy) = (dx * 7.5, dy * 7.5 * Q); let c = hue(mark); four(mut g, r.white, ax - wx, ay - wy, ax + wx, ay + wy, bx + wx, by + wy, bx - wx, by - wy, c, c) }
+            else { g.line_width(3.0); g.line(ax, ay, bx, by) }
+        }
+        along += each
+    }
+    if kind == "wafer" { g.line_width(3.0); g.line(x0 + dx * 6.0, (y0 + dy * 6.0) * Q - up, x1 - dx * 6.0, (y1 - dy * 6.0) * Q - up) }
+}
+
+// ---------------------------------------------------------------------------------------------- shadows
+
+const SUN_X: f32 = 30.0
+const SUN_Y: f32 = 20.0
+
+/// The shadow of a wall on the floor beside it.
+fn Ground.shade(r: Ground, mut g: b2d.Game, h: Hole, inner: bool) needs { b2d.Host } {
+    let (near, far) = (hue(if r.theme == 2 { 0x120C36 } else { 0x1B2A4A }).with_alpha(0.42), hue(0x1B2A4A).with_alpha(0.10))
+    for b in r.bits {
+        // Away from the floor is (ox, oy). The sun goes to the south east.
+        let away = (b.ox0 + b.ox1) * SUN_X + (b.oy0 + b.oy1) * SUN_Y
+        if inner {
+            if away >= 0.0 { continue }
+            let (y0, y1) = (b.y0 * Q - b.up0, b.y1 * Q - b.up1)
+            four(mut g, r.white, b.x0, y0, b.x1, y1, b.x1 + SUN_X, y1 + SUN_Y * Q, b.x0 + SUN_X, y0 + SUN_Y * Q, near, far)
+        } else if away > 0.0 && std.f32.hypot(b.x1 + b.ox1 * THICK - b.x0 - b.ox0 * THICK, b.y1 + b.oy1 * THICK - b.y0 - b.oy0 * THICK) > b.long * 0.75 {
+            let more = 1.0 + (b.up0 + b.up1) * 0.5 / WALL
+            let (ax, ay, bx, by) = (b.x0 + b.ox0 * THICK, (b.y0 + b.oy0 * THICK) * Q, b.x1 + b.ox1 * THICK, (b.y1 + b.oy1 * THICK) * Q)
+            four(mut g, r.white, ax, ay, bx, by, bx + SUN_X * 1.3 * more, by + SUN_Y * Q * 1.3 * more, ax + SUN_X * 1.3 * more, ay + SUN_Y * Q * 1.3 * more, near, far)
+        }
+    }
+}
+/// The long shadow of something that stands at a point: its own form, lying on the ground.
+fn cast(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, sx: f32, sy: f32, long: f32, alpha: f32) needs { b2d.Host } {
+    let w = p.w * 0.5 * std.f32.abs(sx)
+    let up = p.h * sy
+    let (a, b) = (hue(0x1B2A4A).with_alpha(alpha), hue(0x1B2A4A).with_alpha(alpha * 0.45))
+    let (iw, ih) = (p.w / p.k, p.h / p.k)
+    let (u0, u1): (f32, f32) = if sx > 0.0 { (0.0, iw) } else { (iw, 0.0) }
+    let (tx, ty) = (x + up * 0.62 * long, y + up * 0.30 * long)
+    g.quad(p.image, b2d.Corner { x: tx - w, y: ty, u: u0, v: 0.0, color: b }, b2d.Corner { x: tx + w, y: ty, u: u1, v: 0.0, color: b }, b2d.Corner { x: x + w, y, u: u1, v: ih, color: a }, b2d.Corner { x: x - w, y, u: u0, v: ih, color: a })
+}
+
+// ---------------------------------------------------------------------------------------------- the ground around
+
+fn Hole.lane_far(h: Hole, x: f32, y: f32) -> f32 {
+    if h.inside(x, y) { return 0.0 }
+    let best: f32 = 1.0e9
+    for s in h.segs { best = rk.min(best, seg_far(s, x, y)) }
+    best
+}
+
+fn land_color(a: b2d.Color, b: b2d.Color, x: f32, y: f32) -> b2d.Color { a.mix(b, rk.smooth(b2d.noise(x * 0.0042 + 9.0, y * 0.0042, 3) * 1.6 - 0.3)) }
+fn Ground.land(r: Ground, mut g: b2d.Game, h: Hole, mut dice: b2d.Random) needs { b2d.Host } {
+    let p = r.paint
+    let (x0, y0, x1, y1) = (h.far[0] - 1500.0, h.far[1] - 1200.0, h.far[2] + 1500.0, h.far[3] + 1200.0)
+    let each: f32 = 120.0
+    let (a, b) = (hue(p.ground), hue(p.ground2))
+    let y = y0
+    while y < y1 {
+        let x = x0
+        while x < x1 {
+            let c00 = b2d.Corner { x, y: y * Q, color: land_color(a, b, x, y) }
+            let c10 = b2d.Corner { x: x + each, y: y * Q, color: land_color(a, b, x + each, y) }
+            let c11 = b2d.Corner { x: x + each, y: (y + each) * Q, color: land_color(a, b, x + each, y + each) }
+            let c01 = b2d.Corner { x, y: (y + each) * Q, color: land_color(a, b, x, y + each) }
+            g.quad(r.white, c00, c10, c11, c01)
+            x += each
+        }
+        y += each
+    }
+    // The soft ground around the lane. The bay has shallow water, foam and a beach.
+    for k in 0..h.areas.len() {
+        let (fill, rim): (b2d.Color, b2d.Color) = if r.theme == 1 {
+            if k == 0 { (hue(0x5ED3EA), hue(0x7FE2F0)) } else if k == 1 { (hue(0xE8FFFB), hue(0xFFFFFF)) } else { (hue(p.apron), hue(p.rim)) }
+        } else { (hue(p.apron), hue(p.rim)) }
+        g.line_width(if r.theme == 1 && k < 2 { 10.0 } else { 9.0 })
+        g.color(rim)
+        round_line(mut g, h.areas[k], 0.0, 0.0)
+        mesh(mut g, h.fills[k], r.white, fill, 0.0, 0.0)
+    }
+    r.flecks(mut g, h, mut dice)
+}
+
+/// Small things on the ground that give it life: blades of grass, holes of the moon, and sugar.
+fn Ground.flecks(r: Ground, mut g: b2d.Game, h: Hole, mut dice: b2d.Random) needs { b2d.Host } {
+    let p = r.paint
+    let (x0, y0, x1, y1) = (h.x0 - 520.0, h.y0 - 480.0, h.x1 + 520.0, h.y1 + 480.0)
+    let last = h.areas.len()
+    let n: u32 = if r.theme == 2 { 90 } else { 420 }
+    for i in 0..n {
+        let (x, y) = (dice.range(x0, x1), dice.range(y0, y1))
+        let far = h.lane_far(x, y)
+        if far < 40.0 { continue }
+        let sy = y * Q
+        let on = last > 0 && in_points(h.areas[last - 1], x, y)
+        match r.theme {
+            0 => {
+                if i % 9 == 0 { g.color(hue(if i % 2 == 0 { 0xFFFFFF } else { 0xFFE680 })); for k in 0..4u32 { let (s, c) = std.f32.sin_cos(k.to_f32() * 1.57 + 0.4); g.circle(x + c * 3.4, sy + s * 3.0, 2.5) }; g.color(hue(0xFFB02E)); g.circle(x, sy, 2.0) }
+                else { g.color(hue(if on { 0x5FB452 } else { 0x3F9447 }).with_alpha(0.8)); g.line_width(3.0); g.line(x, sy, x - 3.0, sy - 7.0); g.line(x + 5.0, sy, x + 6.0, sy - 9.0); g.line(x + 10.0, sy, x + 14.0, sy - 6.0) }
+            }
+            1 => {
+                if on { g.color(hue(0xE6BD78).with_alpha(0.8)); g.circle(x, sy, dice.range(1.5, 3.4)) }
+            }
+            2 => {
+                if far < 74.0 { continue }
+                let s = dice.range(10.0, 46.0)
+                g.color(hue(0x8F84C4).with_alpha(0.75))
+                g.ellipse(x, sy, s, s * 0.62)
+                g.color(hue(0xDDD6FA))
+                g.ellipse(x + s * 0.05, sy + s * 0.13, s * 0.93, s * 0.52)
+                g.color(hue(0xB1A6E0))
+                g.ellipse(x + s * 0.03, sy + s * 0.06, s * 0.88, s * 0.50)
+            }
+            _ => {
+                let c: u32 = match i % 5 { 0 => 0xFF5C86, 1 => 0x5CD6FF, 2 => 0xFFD23B, 3 => 0x8ADF6A, _ => 0xFFFFFF }
+                let (s, co) = std.f32.sin_cos(dice.range(0.0, 3.14))
+                g.color(hue(c).with_alpha(0.95))
+                g.line_width(5.0)
+                g.line(x - co * 5.0, sy - s * 4.0, x + co * 5.0, sy + s * 4.0)
+            }
+        }
+    }
+}
+
+/// The tops of the islands, with what grows on them.
+fn Ground.tops(r: Ground, mut g: b2d.Game, h: Hole, a: rk.Sheet, mut dice: b2d.Random) needs { b2d.Host } fails { b2d.Error } {
+    for i in 0..h.isles.len() {
+        let kind = h.isle_kind[i]
+        let m = h.isles[i]
+        let (mx, my) = (m[0], m[1])
+        let up = h.up(mx, my) + WALL
+        let c: u32 = match kind { "hedge" => 0x5ABD4E, "octopus" => 0x2E9BDC, "planet" => 0xB9AEE6, "wafer" => 0xF0BE78, "vent" => 0x5A5EA8, "cane" => 0xFFFFFF, _ => match r.theme { 0 => 0xA06A42, 1 => 0xF3D08A, 2 => 0xBDB2E8, _ => 0xFFE3EE } }
+        mesh(mut g, m, r.white, hue(c), 0.0, -up)
+        let (x0, y0, x1, y1): (f32, f32, f32, f32) = (1.0e9, 1.0e9, -1.0e9, -1.0e9)
+        for k in 0..m.len() / 2 { x0 = rk.min(x0, m[k * 2]); x1 = rk.max(x1, m[k * 2]); y0 = rk.min(y0, m[k * 2 + 1]); y1 = rk.max(y1, m[k * 2 + 1]) }
+        let plants: [str; 3] = match r.theme { 0 => ["tulips", "daisies", "tuft"], 1 => ["fern", "shell", "starfish"], 2 => ["crystal2", "pebble", "pebble"], _ => ["gumdrop", "sweet", "gumdrop2"] }
+        if kind == "bed" {
+            // From the north to the south, so that they cover each other well.
+            if x1 - x0 < 110.0 { g.color(hue(0xFFFFFF)); for k in 0..3u64 { let q = a.part(plants[k % 2])?; rk.put_with(mut g, q, (x0 + x1) * 0.5 + [-13.0f32, 14.0, 0.0][k], ((y0 + y1) * 0.5 + [-2.0f32, 2.0, 14.0][k]) * Q - up, 0.0, 0.8, 0.8) } }
+            let y = y0 + 34.0
+            while x1 - x0 >= 110.0 && y < y1 - 8.0 {
+                let x = x0 + dice.range(18.0, 40.0)
+                while x < x1 - 12.0 {
+                    if in_isle(m, x - 24.0, y) && in_isle(m, x + 24.0, y) && in_isle(m, x, y + 12.0) && in_isle(m, x, y - 20.0) { g.color(hue(0xFFFFFF)); let p = a.part(plants[dice.below(3)])?; let s = dice.range(0.7, 0.95); rk.put_with(mut g, p, x, y * Q - up, 0.0, s, s) }
+                    x += dice.range(34.0, 52.0)
+                }
+                y += 25.0
+            }
+        } else if kind == "hedge" {
+            for _ in 0..((x1 - x0) * (y1 - y0) / 260.0).to_u32() {
+                let (x, y) = (dice.range(x0, x1), dice.range(y0, y1))
+                if !in_isle(m, x - 9.0, y) || !in_isle(m, x + 9.0, y) { continue }
+                g.color(hue(if dice.chance(0.5) { 0x7DD863 } else { 0x449F45 }))
+                g.line_width(3.5)
+                g.arc(x, y * Q - up, 5.0, 3.4, 6.0)
+                if dice.chance(0.14) { g.color(hue(0xFF8FC0)); g.circle(x, y * Q - up, 3.4) }
+            }
+        } else if kind == "wafer" || kind == "vent" {
+            g.color(hue(if kind == "wafer" { 0xC98A4A } else { 0x34366E }))
+            g.line_width(3.0)
+            let s = x0 - (y1 - y0) + 12.0
+            while s < x1 + (y1 - y0) {
+                for way in 0..2u32 {
+                    let (px, py, on) = (0.0f32, 0.0f32, false)
+                    for q in 0..((y1 - y0) / 4.0).to_u32() + 1 {
+                        let y = y0 + q.to_f32() * 4.0
+                        let x = if way == 0 { s + (y - y0) } else { s + (y1 - y0) - (y - y0) }
+                        let here = in_isle(m, x, y)
+                        if here && on { g.line(px, py * Q - up, x, y * Q - up) }
+                        px = x
+                        py = y
+                        on = here
+                    }
+                    if kind == "vent" { break }
+                }
+                s += 22.0
+            }
+        }
+    }
+}
+fn in_isle(m: Vec<f32>, x: f32, y: f32) -> bool {
+    for t in 0..m.len() / 6 {
+        let p = t * 6
+        let a = (m[p + 2] - m[p]) * (y - m[p + 1]) - (m[p + 3] - m[p + 1]) * (x - m[p])
+        let b = (m[p + 4] - m[p + 2]) * (y - m[p + 3]) - (m[p + 5] - m[p + 3]) * (x - m[p + 2])
+        let c = (m[p] - m[p + 4]) * (y - m[p + 5]) - (m[p + 1] - m[p + 5]) * (x - m[p + 4])
+        if (a >= 0.0 && b >= 0.0 && c >= 0.0) || (a <= 0.0 && b <= 0.0 && c <= 0.0) { return true }
+    }
+    false
+}
+
+/// Draw the whole hole into a layer.
+fn Ground.new(mut g: b2d.Game, h: Hole, a: rk.Sheet, white: b2d.Image) -> Ground needs { b2d.Host } fails { b2d.Error } {
+    let r = Ground { white, paint: paint_of(h.theme), theme: h.theme, bits: [], layer: .None, walls: .None, drop: if h.deck { 30.0 } else { 0.0 } }
+    let dice = b2d.Random.new((h.theme * 9 + h.n + 3).to_u64())
+    r.make_bits(h)
+    g.reset()
+    g.begin_layer()
+    r.land(mut g, h, mut dice)
+    g.color(hue(0xFFFFFF))
+    for p in h.props { let part = a.part(h.names[p.name])?; if part.h > 26.0 { cast(mut g, part, p.x, p.y * Q, p.sx, p.sy, 1.0, 0.30) } }
+    if h.deck {
+        // A ship swims: foam runs along its sides.
+        for w in 0..3u32 {
+            g.color(hue([0x35B9E2u32, 0x7FE2F0, 0xFFFFFF][w.to_u64()]))
+            g.line_width([96.0f32, 62.0, 40.0][w.to_u64()])
+            for b in r.bits { g.line(b.x0 + b.ox0 * THICK, (b.y0 + b.oy0 * THICK) * Q + r.drop, b.x1 + b.ox1 * THICK, (b.y1 + b.oy1 * THICK) * Q + r.drop) }
+        }
+    } else { r.shade(mut g, h, false) }
+    r.floor(mut g, h)
+    r.joints(mut g, h)
+    r.zones(mut g, h, mut dice)
+    r.shade(mut g, h, true)
+    r.kicks(mut g, h)
+    // The place to begin, and the cup.
+    let up = h.up(h.tee_x, h.tee_y)
+    g.color(hue(rk.INK).with_alpha(0.30))
+    g.round_rect(h.tee_x - 27.0, h.tee_y * Q - 20.0 - up, 54.0, 44.0, 9.0)
+    g.color(hue(if h.theme == 2 { 0x34317A } else { 0x3C6E6A }))
+    g.round_rect(h.tee_x - 27.0, h.tee_y * Q - 22.0 - up, 54.0, 44.0, 9.0)
+    g.color(hue(0xFFFFFF).with_alpha(0.85))
+    for j in 0..3u32 { for i in 0..3u32 { g.circle(h.tee_x - 16.0 + i.to_f32() * 16.0, h.tee_y * Q - 12.0 + j.to_f32() * 12.0 - up, 2.2) } }
+    r.cup(mut g, h)
+    r.layer = .Some(g.end_layer())
+    // Walls: first all ink, then the sides, then the tops.
+    g.begin_layer()
+    g.color(hue(rk.INK))
+    g.line_width(9.0)
+    for b in r.bits { b.ink(mut g, -r.drop) }
+    for i in 0..h.isles.len() { mesh(mut g, h.isles[i], white, hue(rk.INK), 0.0, -h.up(h.isles[i][0], h.isles[i][1]) - WALL) }
+    for b in r.bits { r.wall(mut g, b) }
+    r.tops(mut g, h, a, mut dice)?
+    for b in r.bits { r.wall_top(mut g, b) }
+    for b in r.bits { r.wall_more(mut g, b) }
+    for i in 0..h.covers.len() { r.cover(mut g, h, i) }
+    g.color(hue(0xFFFFFF))
+    for p in h.props { rk.put_with(mut g, a.part(h.names[p.name])?, p.x, p.y * Q, 0.0, p.sx, p.sy) }
+    r.walls = .Some(g.end_layer())
+    r
+}
+fn Ground.cup(r: Ground, mut g: b2d.Game, h: Hole) needs { b2d.Host } {
+    let (x, y) = (h.cup_x, h.cup_y * Q - h.up(h.cup_x, h.cup_y))
+    g.color(hue(0xFFFFFF).with_alpha(0.55))
+    g.ellipse(x, y, CUP + 8.0, (CUP + 8.0) * Q)
+    g.color(hue(rk.INK))
+    g.ellipse(x, y, CUP + 3.5, (CUP + 3.5) * Q)
+    g.color(hue(0x4A3A5E))
+    g.ellipse(x, y, CUP - 0.5, (CUP - 0.5) * Q)
+    g.color(hue(0x160E1C))
+    g.ellipse(x, y + 5.0, CUP - 2.0, (CUP - 2.0) * Q - 4.0)
+}
+fn Ground.free(mut r: Ground, mut g: b2d.Game) needs { b2d.Host } { if r.layer is .Some(l) { g.free_layer(l) }; r.layer = .None; if r.walls is .Some(l) { g.free_layer(l) }; r.walls = .None }
