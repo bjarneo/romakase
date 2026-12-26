@@ -71,6 +71,7 @@ public:
     // `failed` is true when the game ended before it drew a picture.
     void on_game_returned(const LaunchRequest& req, bool failed);
     void flush_state();
+    bool no_sleep() const; // the developer mode
     void render(double now_sec);
 
     bool is_animating() const;
@@ -237,7 +238,6 @@ private:
     bool handle_typed(char c, double now_sec, LaunchRequest* out_launch);
     void handle_access_action(Action act);
     void handle_developer_action(Action act);
-    bool no_sleep() const;
     void leave_page();
 
     void open_kids();

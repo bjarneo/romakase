@@ -239,6 +239,8 @@ Press `START`, open `System` and select `Developer mode`. When `No sleep` is on:
 - Wi-Fi does not save power, so SSH answers faster.
 - The picture does not become dark after 10 minutes.
 - A closed lid does not stop a laptop.
+- The power button does not let a handheld sleep. It asks before the device
+  turns off.
 
 The battery is empty sooner. The setting stays after a restart. Its name in
 [`romakase.conf`](#settings) is `system.nosleep`.
@@ -396,8 +398,19 @@ confirms the text, and `Esc` closes the field.
 
 ### Power button
 
-A press of the power button asks before the device turns off. A game stands
-still while you answer.
+On an Anbernic H700 handheld, a short press lets the device sleep. This works
+in the launcher and in a game. Press the button again to wake the device. You
+return to the same screen, and the game continues where you left it.
+
+- To turn the handheld off, hold the button for 3 seconds, or press `START`,
+  open `System` and select `Power off`.
+- A sleeping handheld still uses a small amount of power. When the battery is
+  empty, you lose what you did after the last save.
+- When [`No sleep`](#developer-mode) is on, or while an update installs, the
+  handheld stays awake and shows the question below.
+
+On a PC, a press asks before the device turns off. A game stands still while
+you answer.
 
 - To continue, select **Keep playing** or press B.
 - To turn the device off, select **Turn off**. The game first gets 10 seconds

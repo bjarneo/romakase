@@ -24,10 +24,18 @@ namespace rk {
 namespace {
 
 constexpr double kHoldSeconds = 3.0;
+constexpr double kWakeSeconds = 1.0; // the press that wakes the device can arrive later than the wake
 
 bool has_power_key(int fd) {
     std::uint8_t keys[KEY_MAX / 8 + 1] = {};
     return ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keys)), keys) >= 0 && (keys[KEY_POWER / 8] >> (KEY_POWER % 8) & 1);
+}
+
+// The kernel can lose the end of a press while the device sleeps, so ask for the button before the device turns off.
+// This call also deletes the events that wait, so do not use it for a short press.
+bool power_key_down(int fd) {
+    std::uint8_t keys[KEY_MAX / 8 + 1] = {};
+    return ioctl(fd, EVIOCGKEY(sizeof(keys)), keys) >= 0 && (keys[KEY_POWER / 8] >> (KEY_POWER % 8) & 1);
 }
 
 // Open the devices with a power button that are not open yet.
@@ -57,11 +65,41 @@ pid_t start_lock() {
 
 } // namespace
 
-void PowerButton::start() {
-    if (!thread_.joinable()) thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+PowerKey::Result PowerKey::change(bool down, double now) {
+    if (down) {
+        if (now - woke_at_ < kWakeSeconds) return Result::None;
+        held_since_ = now;
+        return on_release_ ? Result::None : Result::Press;
+    }
+    const bool held = held_since_ >= 0.0;
+    const Result late = check(now);
+    held_since_ = -1.0;
+    if (late != Result::None) return late;
+    return held && on_release_ ? Result::Press : Result::None;
 }
 
-void PowerButton::run(std::stop_token stop) {
+PowerKey::Result PowerKey::check(double now) {
+    if (held_since_ < 0.0 || now - held_since_ < kHoldSeconds) return Result::None;
+    held_since_ = -1.0;
+    return Result::TurnOff;
+}
+
+void PowerKey::woke(double now) {
+    woke_at_ = now;
+    held_since_ = -1.0;
+}
+
+double PowerKey::wait(double now) const {
+    return held_since_ < 0.0 ? -1.0 : std::max(held_since_ + kHoldSeconds - now, 0.0);
+}
+
+void PowerButton::start(bool on_release) {
+    if (!thread_.joinable()) {
+        thread_ = std::jthread([this, on_release](std::stop_token stop) { run(stop, on_release); });
+    }
+}
+
+void PowerButton::run(std::stop_token stop, bool on_release) {
     const int quit = eventfd(0, EFD_CLOEXEC);
     const std::stop_callback wake(stop, [quit] { eventfd_write(quit, 1); });
     // udev changes the access to a device after the kernel adds it.
@@ -71,7 +109,12 @@ void PowerButton::run(std::stop_token stop) {
     std::map<std::string, int> buttons;
     find_buttons(buttons);
     pid_t lock = -1;
-    double held_since = -1.0;
+    PowerKey key(on_release);
+    int sleeps = sleep_counts().done; // the launcher does not start each sleep: a closed lid does it too
+    const auto act = [&](PowerKey::Result result) {
+        if (result == PowerKey::Result::Press) pressed_ = true;
+        else if (result == PowerKey::Result::TurnOff) run_system_power_action("poweroff");
+    };
 
     while (!stop.stop_requested()) {
         if (lock > 0 && waitpid(lock, nullptr, WNOHANG) != 0) lock = -1;
@@ -79,8 +122,13 @@ void PowerButton::run(std::stop_token stop) {
 
         std::vector<pollfd> fds{{quit, POLLIN, 0}, {changes, POLLIN, 0}};
         for (const auto& [path, fd] : buttons) fds.push_back({fd, POLLIN, 0});
-        const double left = held_since < 0.0 ? 2.0 : std::clamp(held_since + kHoldSeconds - play_clock(), 0.0, 2.0);
-        poll(fds.data(), fds.size(), static_cast<int>(left * 1000.0) + 1);
+        const double left = key.wait(play_clock());
+        poll(fds.data(), fds.size(), static_cast<int>((left < 0.0 ? 2.0 : std::min(left, 2.0)) * 1000.0) + 1);
+
+        if (const int count = sleep_counts().done; count != sleeps) {
+            sleeps = count;
+            key.woke(play_clock());
+        }
 
         if (fds[1].revents) {
             alignas(inotify_event) char skip[4096];
@@ -91,21 +139,18 @@ void PowerButton::run(std::stop_token stop) {
             input_event event{};
             ssize_t got;
             while ((got = read(it->second, &event, sizeof(event))) == sizeof(event)) {
-                if (event.type != EV_KEY || event.code != KEY_POWER) continue;
-                if (event.value == 1) {
-                    held_since = play_clock();
-                    pressed_ = true;
-                } else if (event.value == 0) {
-                    held_since = -1.0;
-                }
+                // The value 2 is a repeat of a button that is down.
+                if (event.type != EV_KEY || event.code != KEY_POWER || event.value > 1) continue;
+                act(key.change(event.value == 1, play_clock()));
             }
             const bool gone = got < 0 && errno == ENODEV;
             if (gone) close(it->second);
             it = gone ? buttons.erase(it) : std::next(it);
         }
-        if (held_since >= 0.0 && play_clock() - held_since >= kHoldSeconds) {
-            held_since = -1.0;
-            run_system_power_action("poweroff");
+        const PowerKey::Result held = key.check(play_clock());
+        if (held != PowerKey::Result::None &&
+            std::any_of(buttons.begin(), buttons.end(), [](const auto& button) { return power_key_down(button.second); })) {
+            act(held);
         }
     }
 

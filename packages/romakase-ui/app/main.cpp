@@ -24,6 +24,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -359,6 +360,21 @@ int main(int argc, char** argv) {
         rk::PowerButton power;
         rk::PowerPrompt prompt;
         const auto wants_quit = [&] { return std::find(actions.begin(), actions.end(), rk::Action::Quit) != actions.end(); };
+        const char* handheld_env = std::getenv("ROMAKASE_HANDHELD");
+        const bool handheld = handheld_env && std::string_view(handheld_env) == "1";
+        // A press lets a handheld sleep, also during a game (`game` is 0 without one). The game stands still at
+        // once, because the sleep starts a moment later. Returns false when the device has to stay awake.
+        const auto sleep = [&](pid_t game) {
+            if (!handheld || ui.no_sleep() || rk::read_update_state(paths).state == rk::SystemUpdate::State::Installing) {
+                return false;
+            }
+            ui.flush_state(); // the battery can become empty during the sleep
+            if (game > 0) kill(game, SIGSTOP);
+            const bool slept = rk::sleep_device();
+            power.take(); // a second press before the sleep
+            if (game > 0) kill(game, SIGCONT);
+            return slept;
+        };
         const auto ask_power = [&](bool in_game) {
             prompt.open(in_game, rk::read_update_state(paths).state == rk::SystemUpdate::State::Installing);
         };
@@ -421,7 +437,7 @@ int main(int argc, char** argv) {
             if (power.take()) {
                 had_activity = true;
                 if (prompt.is_open()) prompt.close();
-                else ask_power(false);
+                else if (!sleep(0)) ask_power(false);
             }
             if (prompt.is_open() && !wants_quit()) {
                 if (prompt.update(actions) == rk::PowerPrompt::Answer::TurnOff) {
@@ -471,7 +487,7 @@ int main(int argc, char** argv) {
                     draw_frame([&] { ui.render(now_sec); });
                     rk::wait_with_limit(game, left ? *left : HUGE_VAL,
                                         [&](int s) { if (left) ui.add_kids_seconds(s); }, status, 10.0,
-                                        [&] { return power.take() && (turn_off = ask_in_game(game)); });
+                                        [&] { return power.take() && !sleep(game) && (turn_off = ask_in_game(game)); });
                 }
 
                 ui.on_game_returned(launch_req, status != 0 && !covered);
@@ -504,7 +520,7 @@ int main(int argc, char** argv) {
             if (!reported) {
                 report_menu();
                 // romakase-session sets this variable. On another computer, the power button stays as it is.
-                if (std::getenv("ROMAKASE_DISPLAY")) power.start();
+                if (std::getenv("ROMAKASE_DISPLAY")) power.start(handheld);
             }
             reported = true;
 

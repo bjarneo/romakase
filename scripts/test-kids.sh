@@ -485,6 +485,35 @@ int main(int, char** argv) {
         check("B keeps the device on", prompt.update({Action::Right, Action::Back, Action::Accept}) == Answer::Stay);
         prompt.open(false, true);
         check("the device stays on during an update", prompt.update({Action::Right, Action::Accept}) == Answer::Stay);
+
+        using Press = rk::PowerKey::Result;
+        rk::PowerKey pc(false);
+        check("on a computer, a press counts at once", pc.change(true, 10.0) == Press::Press && pc.change(false, 10.2) == Press::None);
+        check("a press of 3 seconds turns a computer off", pc.change(true, 20.0) == Press::Press &&
+              pc.check(22.9) == Press::None && pc.check(23.0) == Press::TurnOff && pc.change(false, 23.5) == Press::None);
+        rk::PowerKey hand(true);
+        check("on a handheld, a press counts when it ends", hand.change(true, 10.0) == Press::None &&
+              hand.check(10.1) == Press::None && hand.change(false, 10.2) == Press::Press);
+        check("a press of 3 seconds turns a handheld off and does not let it sleep", hand.change(true, 20.0) == Press::None &&
+              hand.check(23.0) == Press::TurnOff && hand.change(false, 23.5) == Press::None);
+        check("a late report of a long press turns a handheld off", hand.change(true, 30.0) == Press::None &&
+              hand.change(false, 33.5) == Press::TurnOff);
+        check("the thread wakes up for the end of a long press", hand.wait(40.0) < 0.0 && hand.change(true, 40.0) == Press::None &&
+              std::abs(hand.wait(41.0) - 2.0) < 1e-9 && hand.change(false, 41.0) == Press::Press && hand.wait(41.0) < 0.0);
+        hand.woke(50.0);
+        check("the press that wakes a handheld does nothing else", hand.change(true, 50.4) == Press::None &&
+              hand.check(54.0) == Press::None && hand.change(false, 54.0) == Press::None);
+        check("the next press lets it sleep again", hand.change(true, 55.0) == Press::None && hand.change(false, 55.1) == Press::Press);
+        hand.change(true, 60.0);
+        hand.woke(70.0);
+        check("a press from before the sleep does not turn a handheld off", hand.check(70.0) == Press::None &&
+              hand.change(false, 70.1) == Press::None);
+
+        write(data / "stats/success", "4\n");
+        write(data / "stats/fail", "1\n");
+        const auto counts = rk::sleep_counts(data / "stats");
+        const auto none = rk::sleep_counts(data / "no-stats");
+        check("the launcher reads how often the device slept", counts.done == 4 && counts.failed == 1 && none.done == 0 && none.failed == 0);
     }
 
     std::printf(failures ? "%d checks failed\n" : "All checks passed\n", failures);

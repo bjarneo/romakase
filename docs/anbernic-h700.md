@@ -275,6 +275,7 @@ Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, Nor
 - `romakase-play` detects Nintendo-labeled controllers (H700, Switch Pro, Joy-Con) and maps them to RetroPad by physical diamond position so `A`, `B`, `X`, and `Y` match Nintendo consoles both by label and by position while Xbox and PlayStation controllers keep standard positional mapping.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
 - Both `START` and the dedicated `M` menu button open and close the menu in `romakase-ui`.
+- A short press of Power lets the handheld sleep, and the next press wakes it. Hold Power for 3 seconds to turn it off.
 - In games, press `M` (or hold `SELECT + B`) to open the native RomakaseOS Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
 - The ten [b2d](https://github.com/bjarneo/b2d) games draw with OpenGL ES 3.1, which Panfrost has for the Mali-G31. `START` pauses, and `SELECT + START` quits.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.
@@ -294,6 +295,7 @@ Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Pa
 - **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot. The kernel build compiles this driver from the ROCKNIX source.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
 - **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in games do not show the level.
+- **Sleep:** A short press of Power runs `systemctl suspend`. The kernel stops, and Trusted Firmware-A puts the memory into self-refresh. A second press wakes the device. `romakase-ui` reads the result from `/sys/power/suspend_stats` and shows the power question when the device did not sleep.
 - **Wi-Fi:** `romakase-h700-hwinit.service` rebinds unbound RTL8821CS SDIO devices to `rtw88_8821cs` when the initial probe fails on boot.
 - **Kernel:** RomakaseOS builds Linux 7.2 with the H700 patches of ROCKNIX for the display engine, the panels, the joypad, the battery and suspend. The stock Arch Linux ARM kernel does not drive the panels of all models.
 - **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set (keeping `.prev` bootable via the Recovery entry without touching `/userdata`).

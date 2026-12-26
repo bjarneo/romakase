@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
+#include <fstream>
 #include <string_view>
 #include <sys/wait.h>
 #include <time.h>
@@ -145,6 +146,35 @@ void run_system_power_action(const char* systemctl_verb) {
         execlp("systemctl", "systemctl", systemctl_verb, nullptr);
         _exit(127);
     }
+}
+
+SleepCounts sleep_counts(const std::string& stats_dir) {
+    const auto read_count = [&](const char* name) {
+        int count = 0;
+        std::ifstream(stats_dir + "/" + name) >> count;
+        return count;
+    };
+    return {read_count("success"), read_count("fail")};
+}
+
+bool sleep_device() {
+    const SleepCounts before = sleep_counts();
+    std::string out;
+    if (run_capture({"systemctl", "suspend"}, out) != 0) {
+        std::fprintf(stderr, "romakase-ui: cannot sleep: %s\n", out.c_str());
+        return false;
+    }
+    // systemctl does not wait for the sleep. This clock stands still during the sleep.
+    constexpr double kSleepSeconds = 10.0;
+    for (const double start = play_clock(); play_clock() - start < kSleepSeconds;) {
+        const SleepCounts now = sleep_counts();
+        if (now.done > before.done) return true;
+        if (now.failed > before.failed) break;
+        constexpr timespec kPause{0, 30'000'000};
+        nanosleep(&kPause, nullptr);
+    }
+    std::fprintf(stderr, "romakase-ui: the device did not sleep\n");
+    return false;
 }
 
 std::string set_access_password(const std::string& current, const std::string& password) {
