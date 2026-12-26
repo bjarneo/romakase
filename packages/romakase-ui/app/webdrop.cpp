@@ -115,6 +115,7 @@ const char* kIndexHtml = R"HTML(<!doctype html>
     <div class="drop" id="drop">
       <strong>Drop ROM or BIOS files here, or click to pick</strong>
       <span>Games appear on the TV automatically as soon as upload finishes.</span>
+      <span id="place"></span>
       <input type="file" id="picker" multiple hidden>
     </div>
     <div class="bar-wrap" id="barWrap"><div class="bar" id="bar"></div></div>
@@ -168,7 +169,7 @@ async function login(secret) {
 loginEl.onsubmit = e => { e.preventDefault(); login(secretEl.value); };
 logoutEl.onclick = async () => { await fetch('/api/logout', {method: 'POST'}); showLogin(true); };
 
-let data = {targets: []};
+let data = {targets: []}, space = {};
 const targetEl = document.getElementById('target');
 const filesEl = document.getElementById('files');
 const statusEl = document.getElementById('status');
@@ -195,7 +196,10 @@ async function refresh() {
   const prev = targetEl.value;
   const [st, sys] = await Promise.all([api('/api/status').then(r => r.json()), api('/api/systems').then(r => r.json())]);
   showLogin(false);
-  document.getElementById('disk').textContent = st.hostname + ' · ' + fmtBytes(st.free_bytes) + ' free';
+  space = st;
+  const card = st.card_free_bytes !== undefined;
+  document.getElementById('disk').textContent = st.hostname + ' · ' + (card ? 'TF1 ' : '') + fmtBytes(st.free_bytes) + ' free' +
+    (card ? ' · TF2 ' + fmtBytes(st.card_free_bytes) + ' free' : '');
   data = sys;
   targetEl.innerHTML = sys.targets.map(t =>
     `<option value="${t.id}">${t.label} (${t.files.length})</option>`).join('');
@@ -203,7 +207,17 @@ async function refresh() {
   renderFiles();
 }
 
+// With a second card, the page tells where the next file goes.
+function renderPlace() {
+  const card = space.card_free_bytes !== undefined;
+  const second = card && targetEl.value.startsWith('roms/');
+  document.getElementById('place').textContent = !card ? '' : second
+    ? `New games go to the second card (TF2), ${fmtBytes(space.card_free_bytes)} free.`
+    : `These files go to the system card (TF1), ${fmtBytes(space.free_bytes)} free.`;
+}
+
 function renderFiles() {
+  renderPlace();
   const t = data.targets.find(x => x.id === targetEl.value);
   if (!t || !t.files.length) {
     filesEl.innerHTML = '<tr><td colspan="3" style="color:var(--dark)">Empty folder</td></tr>';
@@ -212,7 +226,7 @@ function renderFiles() {
   // File names can contain any character, so they go into the page only as text.
   filesEl.replaceChildren(...t.files.map(f => {
     const row = document.createElement('tr');
-    row.insertCell().textContent = f.name;
+    row.insertCell().textContent = f.name + (f.card ? ' (TF2)' : '');
     const size = row.insertCell();
     size.className = 'sz';
     size.textContent = fmtBytes(f.size);
@@ -225,7 +239,7 @@ function renderFiles() {
       const del = document.createElement('button');
       del.className = 'danger';
       del.textContent = 'delete';
-      del.onclick = () => delFile(f.name);
+      del.onclick = () => delFile(f);
       act.append(del);
     }
     return row;
@@ -258,9 +272,10 @@ async function uploadFiles(list) {
   refresh();
 }
 
-async function delFile(name) {
-  const r = await api(`/api/file?target=${encodeURIComponent(targetEl.value)}&name=${encodeURIComponent(name)}`, {method: 'DELETE'});
-  statusEl.textContent = r.ok ? `Deleted ${name}.` : 'Delete failed.';
+async function delFile(f) {
+  const place = f.card ? '&card=1' : '';
+  const r = await api(`/api/file?target=${encodeURIComponent(targetEl.value)}&name=${encodeURIComponent(f.name)}${place}`, {method: 'DELETE'});
+  statusEl.textContent = r.ok ? `Deleted ${f.name}.` : 'Delete failed.';
   refresh();
 }
 
@@ -348,21 +363,54 @@ bool valid_filename(const std::string& name) {
     return true;
 }
 
-bool resolve_target_dir(const std::string& userdata, const std::string& target, fs::path& out_dir) {
-    if (target == "bios") {
-        out_dir = fs::path(userdata) / "bios";
+// The folders with the files. The second card has only games, and it can be absent.
+struct Folders {
+    std::string userdata;
+    std::string card_roms;
+
+    // romakase-card creates the folder when it mounts the card. A card can also be read-only.
+    bool card_ready() const { return !card_roms.empty() && access(card_roms.c_str(), W_OK | X_OK) == 0; }
+};
+
+// The folder of a target on the system card, and with `card` on the second card.
+bool resolve_target_dir(const Folders& folders, const std::string& target, bool card, fs::path& out_dir) {
+    if (target == "bios" && !card) {
+        out_dir = fs::path(folders.userdata) / "bios";
         return true;
     }
     if (target.rfind("roms/", 0) == 0) {
         std::string sys_id = target.substr(5);
         for (const auto& def : all_systems()) {
             if (def.id == sys_id) {
-                out_dir = fs::path(userdata) / "roms" / sys_id;
+                out_dir = card ? fs::path(folders.card_roms) / sys_id : fs::path(folders.userdata) / "roms" / sys_id;
                 return true;
             }
         }
     }
     return false;
+}
+
+// The folder for an upload. A new game goes to the second card. A file that is on the system card stays there,
+// because the library shows only one file with each name.
+bool resolve_upload_dir(const Folders& folders, const std::string& target, const std::string& name, fs::path& out_dir) {
+    if (!resolve_target_dir(folders, target, false, out_dir)) return false;
+    std::error_code ec;
+    fs::path card_dir;
+    if (folders.card_ready() && !fs::exists(fs::symlink_status(out_dir / name, ec)) &&
+        resolve_target_dir(folders, target, true, card_dir)) {
+        // Only this one folder: without the card, its files must not go to the memory.
+        fs::create_directory(card_dir, ec);
+        out_dir = card_dir;
+    } else {
+        fs::create_directories(out_dir, ec);
+    }
+    return true;
+}
+
+std::uint64_t free_bytes(const std::string& dir) {
+    struct statvfs st{};
+    if (statvfs(dir.c_str(), &st) != 0) return 0;
+    return static_cast<std::uint64_t>(st.f_bavail) * static_cast<std::uint64_t>(st.f_frsize);
 }
 
 void send_all(int fd, const void* data, size_t len) {
@@ -419,7 +467,8 @@ std::string header_value(const std::string& line, size_t colon) {
     return a == std::string::npos ? "" : line.substr(a, line.find_last_not_of(" \t") - a + 1);
 }
 
-void handle_client(int fd, const std::string& userdata, WebDropAuth& auth, PhonePads& pads) {
+void handle_client(int fd, const Folders& folders, WebDropAuth& auth, PhonePads& pads) {
+    const std::string& userdata = folders.userdata;
     struct timeval tv{30, 0};
     setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 
@@ -554,14 +603,11 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth, Phone
     if (method == "GET" && path == "/api/status") {
         char host[128] = "romakase";
         gethostname(host, sizeof(host) - 1);
-        struct statvfs st{};
-        uint64_t free_b = 0;
-        if (statvfs(userdata.c_str(), &st) == 0) {
-            free_b = static_cast<uint64_t>(st.f_bavail) * static_cast<uint64_t>(st.f_frsize);
-        }
         std::ostringstream js;
         js << "{\"hostname\":\"" << json_esc(host) << "\",\"ip\":\"" << json_esc(get_lan_ip())
-           << "\",\"free_bytes\":" << free_b << "}";
+           << "\",\"free_bytes\":" << free_bytes(userdata);
+        if (folders.card_ready()) js << ",\"card_free_bytes\":" << free_bytes(folders.card_roms);
+        js << "}";
         send_response(fd, 200, "OK", "application/json", js.str());
         close(fd);
         return;
@@ -570,44 +616,51 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth, Phone
     if (method == "GET" && path == "/api/systems") {
         std::ostringstream js;
         js << "{\"targets\":[";
-        auto emit_target = [&](const std::string& id, const std::string& label, const fs::path& dir, bool first) {
+        // The files of the second card follow the files of the system card.
+        auto emit_target = [&](const std::string& id, const std::string& label, const fs::path& dir,
+                               const fs::path& card_dir, bool first) {
             if (!first) js << ",";
             js << "{\"id\":\"" << json_esc(id) << "\",\"label\":\"" << json_esc(label) << "\",\"files\":[";
             std::error_code ec;
-            std::vector<fs::directory_entry> entries;
-            if (fs::is_directory(dir, ec)) {
-                for (const auto& e : fs::directory_iterator(dir, ec)) {
-                    std::string fn = e.path().filename().string();
-                    if (fn.empty() || fn[0] == '.' || fn == "gamelist.xml") continue;
-                    if (e.is_regular_file(ec) || e.is_symlink(ec)) entries.push_back(e);
-                }
-            }
-            std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
-                return a.path().filename().string() < b.path().filename().string();
-            });
             bool ff = true;
-            for (const auto& e : entries) {
-                if (!ff) js << ",";
-                ff = false;
-                uint64_t sz = fs::file_size(e.path(), ec);
-                if (ec) sz = 0;
-                bool builtin = false;
-                if (e.is_symlink(ec)) {
-                    fs::path tgt = fs::read_symlink(e.path(), ec);
-                    if (!ec && tgt.string().rfind("/usr/share/romakase/games/", 0) == 0) builtin = true;
+            for (const bool card : {false, true}) {
+                std::vector<fs::directory_entry> entries;
+                const fs::path& from = card ? card_dir : dir;
+                if (!from.empty() && fs::is_directory(from, ec)) {
+                    for (const auto& e : fs::directory_iterator(from, ec)) {
+                        std::string fn = e.path().filename().string();
+                        if (fn.empty() || fn[0] == '.' || fn == "gamelist.xml") continue;
+                        if (e.is_regular_file(ec) || e.is_symlink(ec)) entries.push_back(e);
+                    }
                 }
-                js << "{\"name\":\"" << json_esc(e.path().filename().string())
-                   << "\",\"size\":" << sz << ",\"builtin\":" << (builtin ? "true" : "false") << "}";
+                std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) {
+                    return a.path().filename().string() < b.path().filename().string();
+                });
+                for (const auto& e : entries) {
+                    if (!ff) js << ",";
+                    ff = false;
+                    uint64_t sz = fs::file_size(e.path(), ec);
+                    if (ec) sz = 0;
+                    bool builtin = false;
+                    if (e.is_symlink(ec)) {
+                        fs::path tgt = fs::read_symlink(e.path(), ec);
+                        if (!ec && tgt.string().rfind("/usr/share/romakase/games/", 0) == 0) builtin = true;
+                    }
+                    js << "{\"name\":\"" << json_esc(e.path().filename().string())
+                       << "\",\"size\":" << sz << ",\"builtin\":" << (builtin ? "true" : "false")
+                       << (card ? ",\"card\":true}" : "}");
+                }
             }
             js << "]}";
         };
         bool first = true;
         for (const auto& def : all_systems()) {
             emit_target("roms/" + def.id, def.name + " (" + def.id + ")",
-                        fs::path(userdata) / "roms" / def.id, first);
+                        fs::path(userdata) / "roms" / def.id,
+                        folders.card_roms.empty() ? fs::path() : fs::path(folders.card_roms) / def.id, first);
             first = false;
         }
-        emit_target("bios", "BIOS / Firmware (bios)", fs::path(userdata) / "bios", false);
+        emit_target("bios", "BIOS / Firmware (bios)", fs::path(userdata) / "bios", {}, false);
         js << "]}";
         send_response(fd, 200, "OK", "application/json", js.str());
         close(fd);
@@ -618,13 +671,12 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth, Phone
         std::string target = query_param(query, "target");
         std::string name = query_param(query, "name");
         fs::path dir;
-        if (!resolve_target_dir(userdata, target, dir) || !valid_filename(name) || content_length < 0) {
+        if (!valid_filename(name) || content_length < 0 || !resolve_upload_dir(folders, target, name, dir)) {
             send_response(fd, 400, "Bad Request", "text/plain", "invalid target or filename");
             close(fd);
             return;
         }
         std::error_code ec;
-        fs::create_directories(dir, ec);
         fs::path dest = dir / name;
         fs::path tmp = dir / ("." + name + ".part");
         {
@@ -671,7 +723,7 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth, Phone
         std::string target = query_param(query, "target");
         std::string name = query_param(query, "name");
         fs::path dir;
-        if (!resolve_target_dir(userdata, target, dir) || !valid_filename(name)) {
+        if (!resolve_target_dir(folders, target, query_param(query, "card") == "1", dir) || !valid_filename(name)) {
             send_response(fd, 400, "Bad Request", "text/plain", "invalid target or filename");
             close(fd);
             return;
@@ -734,7 +786,8 @@ void handle_client(int fd, const std::string& userdata, WebDropAuth& auth, Phone
 
 int run_webdrop_server(int argc, char** argv) {
     int port = 80;
-    std::string userdata = "/userdata";
+    Folders folders{"/userdata", Paths{}.card_roms_dir};
+    const std::string& userdata = folders.userdata;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--webdrop") continue;
@@ -747,7 +800,8 @@ int run_webdrop_server(int argc, char** argv) {
             return 0;
         }
         if (a == "--port" && i + 1 < argc) port = std::atoi(argv[++i]);
-        else if (a == "--userdata" && i + 1 < argc) userdata = argv[++i];
+        else if (a == "--userdata" && i + 1 < argc) folders.userdata = argv[++i];
+        else if (a == "--card-roms" && i + 1 < argc) folders.card_roms = argv[++i];
     }
 
     std::signal(SIGINT, on_signal);
@@ -804,8 +858,8 @@ int run_webdrop_server(int argc, char** argv) {
             continue;
         }
         ++clients;
-        std::thread([cfd, userdata, auth, pads] {
-            handle_client(cfd, userdata, *auth, *pads);
+        std::thread([cfd, folders, auth, pads] {
+            handle_client(cfd, folders, *auth, *pads);
             --clients;
         }).detach();
     }

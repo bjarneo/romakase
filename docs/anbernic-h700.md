@@ -116,6 +116,30 @@ You can also patch `dtb.img` directly inside the `.img` file without mounting it
 
 If the screen displays garbage on an RG35XX model, power off the unit by holding Power for 10 seconds, switch to the `rev6` or `v2` panel DTB, and boot again.
 
+## Add games on a second card
+
+Put a microSD card with games in the **TF2** slot. The launcher shows these games next to the games of the system card in TF1.
+
+1. Format the card as exFAT, FAT32 or ext4. A new card is already exFAT or FAT32.
+2. Copy your games to `roms/<system>/` on the card, for example `roms/snes/game.sfc`. The folder names are the same as in `/userdata/roms/`.
+3. Put the card in TF2. You can do this while the handheld is on.
+
+You can also start with an empty card and use Web Drop. When a card is in TF2:
+
+- Web Drop sends new games to TF2. The page shows the destination and the free space of both cards.
+- A game that is already in TF1 stays there when you upload it again.
+- BIOS files, saves, save states and settings stay in TF1.
+
+The handheld mounts the card at `/mnt/card`, so you can copy games over SSH too:
+
+```sh
+scp game.sfc romakase@romakase.local:/mnt/card/roms/snes/
+```
+
+If both cards have a game with the same file name, the launcher shows the game in TF1. To remove the card, close the game and wait until uploads are complete. When the handheld is on, the games of the card go away from the launcher.
+
+If the card has an older RomakaseOS installation, format it first. Two cards with the partition names `ROMAKASE` and `SHARE` can stop the start.
+
 ## Connect over Wi-Fi
 
 After the first flash of the microSD card, manage games, BIOS files, saves, settings, and OS updates over Wi-Fi. `romakase-webdrop.service` starts at boot, `sshd.service` starts when you set a password, and `systemd-resolved` advertises the device over mDNS as `romakase.local`.
@@ -294,6 +318,7 @@ Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Pa
 - **Display and compositor:** The Mali-G31 GPU uses Mesa Panfrost with OpenGL ES 3.1. RomakaseOS runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
 - **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot. The kernel build compiles this driver from the ROCKNIX source.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
+- **Second card:** The rule `92-romakase-card.rules` starts `romakase-card@.service` for a card in TF2. The service runs `romakase-card`, which mounts the first partition with a `roms` folder at `/mnt/card`. Without such a folder, it takes the largest partition and creates the folder. The service starts after the menu shows, so the games of the card appear a moment later.
 - **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in games do not show the level.
 - **Sleep:** A short press of Power runs `systemctl suspend`. The kernel stops, and Trusted Firmware-A puts the memory into self-refresh. A second press wakes the device. `romakase-ui` reads the result from `/sys/power/suspend_stats` and shows the power question when the device did not sleep.
 - **Wi-Fi:** `romakase-h700-hwinit.service` rebinds unbound RTL8821CS SDIO devices to `rtw88_8821cs` when the initial probe fails on boot.

@@ -178,6 +178,7 @@ private:
     std::string profile_name() const;
     std::string state_path() const;
     void load_state();
+    void select_last_system();
     void open_profiles();
     void switch_profile(const std::string& id, double now_sec);
     void save_profile_name(std::string name, double now_sec);
@@ -462,6 +463,7 @@ private:
 
     int controller_count_ = 0;
     double last_activity_ = 0.0;
+    bool navigated_ = false; // a button since the start or since the change of the profile
     float screensaver_dim_ = 0.0f;
 
     bool state_dirty_ = false;

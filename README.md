@@ -157,13 +157,14 @@ Put each game in the folder for its system: `/userdata/roms/<system>/`.
 The folder names are in [Supported systems](#supported-systems). For example,
 SNES games go in `/userdata/roms/snes/`.
 
-`/userdata` is the data partition, also called SHARE. You can reach it in
-three ways:
+`/userdata` is the data partition, also called SHARE. You can add games in
+four ways:
 
 | Method | How |
 |---|---|
 | Web Drop | Press `START`, open `Games`, select `Upload games` and scan the QR code with a phone. On a computer, open `http://romakase.local`, type the login code from the screen and drag files in. |
 | SSH and SCP | [Set a password](#login-and-security), then run `scp game.sfc romakase@romakase.local:/userdata/roms/snes/`. |
+| Second card in a handheld | Copy the games to `roms/<system>/` on a microSD card and [put it in the slot TF2](docs/anbernic-h700.md#add-games-on-a-second-card). |
 | Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot RomakaseOS once first, so SHARE has grown and the folders exist. |
 
 `romakase-ui` watches `/userdata/roms/` with `inotify`, so new games appear
@@ -1132,6 +1133,7 @@ image. A fork needs its own key pair:
    ```
 
 `scripts/test-update.sh` tests the updater in a container.
+`scripts/test-card.sh` tests the second card of a handheld with files as cards.
 `scripts/test-kids.sh` tests kids mode and the introduction without a screen.
 `scripts/test-community.sh` tests the installation of community games, colour
 schemes and shaders against a local web server.

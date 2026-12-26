@@ -59,18 +59,19 @@ password='correct horse 9"<é'
 printf '%s\n' "$password" | "$TMP/webdrop" --hash-password >"$TMP/userdata/system/access/webdrop"
 
 port=$((20000 + RANDOM % 20000))
-PADS="$TMP/pads" RUNTIME_DIRECTORY="$TMP/run" "$TMP/webdrop" --port "$port" --userdata "$TMP/userdata" 2>/dev/null &
+PADS="$TMP/pads" RUNTIME_DIRECTORY="$TMP/run" "$TMP/webdrop" --port "$port" --userdata "$TMP/userdata" \
+  --card-roms "$TMP/card/roms" 2>/dev/null &
 server=$!
 for _ in {1..100}; do [[ -s "$TMP/run/pad" ]] && break; sleep 0.05; done
 
 PASSWORD="$password" CODE="$(<"$TMP/run/code")" CODE_MODE="$(stat -c %a "$TMP/run/code" "$TMP/run/pad" | xargs)" \
   PAD_CODE="$(<"$TMP/run/pad")" PADS="$TMP/pads" URL="http://127.0.0.1:$port" \
-  FILES="$TMP/userdata" node --input-type=module - <<'JS'
+  FILES="$TMP/userdata" CARD="$TMP/card" node --input-type=module - <<'JS'
 import {createHash, createHmac, pbkdf2Sync} from 'node:crypto';
-import {existsSync, readFileSync} from 'node:fs';
+import {chmodSync, existsSync, mkdirSync, readFileSync, rmSync} from 'node:fs';
 import {connect} from 'node:net';
 
-const {PASSWORD, CODE, CODE_MODE, PAD_CODE, PADS, URL: base, FILES} = process.env;
+const {PASSWORD, CODE, CODE_MODE, PAD_CODE, PADS, URL: base, FILES, CARD} = process.env;
 let failures = 0;
 const check = (name, ok, detail = '') => {
   console.log(ok ? 'PASS ' : 'FAIL ', name, ok ? '' : detail);
@@ -134,6 +135,40 @@ check('delete', (await call('DELETE', '/api/file?' + query)).status === 200 && !
 const conf = 'ui.music=0\n' + '# text\n'.repeat(3000);
 check('save the settings', (await call('PUT', '/api/conf', conf)).status === 200 && await (await call('GET', '/api/conf')).text() === conf);
 check('no handler text in the page', !/onclick="/.test(page));
+
+// The second card of a handheld.
+const text = path => existsSync(path) ? readFileSync(path, 'utf8') : null;
+const put = (target, name, body) => call('PUT', `/api/upload?target=${target}&name=${name}`, body).then(r => r.status);
+const state = async () => (await call('GET', '/api/status')).json();
+check('no second card in the status', !('card_free_bytes' in await state()));
+check('a call without the card does not make its folder', (await call('DELETE', '/api/file?target=roms/snes&name=a.sfc&card=1')).status === 404 &&
+  !existsSync(CARD));
+await put('roms/snes', 'old.sfc', 'one');
+mkdirSync(CARD + '/roms', {recursive: true});
+check('the status has the free space of the second card', (await state()).card_free_bytes > 0);
+check('a new game goes to the second card', await put('roms/snes', 'new.sfc', 'two') === 200 &&
+  text(CARD + '/roms/snes/new.sfc') === 'two' && !existsSync(FILES + '/roms/snes/new.sfc'));
+check('a game of the system card stays there', await put('roms/snes', 'old.sfc', 'three') === 200 &&
+  text(FILES + '/roms/snes/old.sfc') === 'three' && !existsSync(CARD + '/roms/snes/old.sfc'));
+check('a BIOS file goes to the system card', await put('bios', 'a.bin', 'b') === 200 && text(FILES + '/bios/a.bin') === 'b');
+const cards = (await (await call('GET', '/api/systems')).json()).targets.find(t => t.id === 'roms/snes').files
+  .map(f => f.name + (f.card ? '@card' : '')).join(' ');
+check('the list shows the files of both cards', cards === 'old.sfc new.sfc@card', cards);
+check('no path out of the second card', await put('roms/..', 'x', 'x') === 400 &&
+  (await call('DELETE', '/api/file?target=bios&name=a.bin&card=1')).status === 400);
+check('delete on the second card', (await call('DELETE', '/api/file?target=roms/snes&name=new.sfc&card=1')).status === 200 &&
+  !existsSync(CARD + '/roms/snes/new.sfc'));
+if (process.getuid() !== 0) {
+  chmodSync(CARD + '/roms', 0o555);
+  check('a read-only card gets no upload', !('card_free_bytes' in await state()) && await put('roms/snes', 'c.sfc', 'c') === 200 &&
+    text(FILES + '/roms/snes/c.sfc') === 'c');
+  chmodSync(CARD + '/roms', 0o755);
+}
+rmSync(CARD, {recursive: true});
+check('uploads work after the card is gone', await put('roms/snes', 'd.sfc', 'd') === 200 && text(FILES + '/roms/snes/d.sfc') === 'd');
+let pageError = '';
+try { new Function(`return async () => {${page.split('<script>')[1].split('</script>')[0]}}`); } catch (error) { pageError = error.message; }
+check('the script of the page has no syntax error', !pageError, pageError);
 
 check('log out', (await call('POST', '/api/logout')).status === 200 && (await call('GET', '/api/status')).status === 401);
 check('the other session stays', (await fetch(base + '/api/status', {headers: {cookie: cookieOf(byPassword)}})).status === 200);

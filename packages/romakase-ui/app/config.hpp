@@ -13,6 +13,7 @@ namespace rk {
 
 struct Paths {
     std::string roms_dir = "/userdata/roms";
+    std::string card_roms_dir = "/mnt/card/roms";                 // the second card, from romakase-card
     std::string media_dir = "/userdata/media";
     std::string esde_gamelists_dir = "/userdata/system/es-de/gamelists";
     std::string conf_path = "/userdata/system/romakase.conf";

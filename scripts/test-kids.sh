@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Test kids mode, the introduction, the profiles, the power button and the
-# developer mode. The script compiles the launcher without its window and
+# Test kids mode, the introduction, the profiles, the power button, the
+# developer mode and the games of the second card. The script compiles the launcher without its window and
 # presses the buttons of a gamepad.
 #
 # Needs a C++20 compiler, pkg-config and the headers of SDL2, FreeType, libwebp,
@@ -125,6 +125,7 @@ int main(int, char** argv) {
     const fs::path data = argv[1];
     rk::Paths paths;
     paths.roms_dir = data / "roms";
+    paths.card_roms_dir = data / "card/roms";
     paths.media_dir = data / "media";
     paths.esde_gamelists_dir = data / "gamelists";
     paths.conf_path = data / "romakase.conf";
@@ -461,6 +462,53 @@ int main(int, char** argv) {
     char text[8];
     setenv(rk::kStopAt, std::to_string(rk::play_clock() + 42.5).c_str(), 1);
     check("the countdown shows the last minute", rk::play_time_notice(text) && std::string(text) == "0:42");
+
+    // The second card of a handheld.
+    {
+        const fs::path both = data / "both";
+        rk::Paths p = paths;
+        p.roms_dir = both / "system";
+        p.card_roms_dir = both / "card/roms";
+        p.state_path = both / "state.json";
+        p.conf_path = both / "romakase.conf";
+        write(p.conf_path, "ui.welcome=done\n");
+        write(p.state_path, R"({"last_system": "psx", "games": {}})");
+        write(both / "system/snes/one.sfc", "x");
+        write(both / "system/snes/both.sfc", "x");
+        const auto names = [&] {
+            std::string out;
+            for (const auto& lib : rk::scan_library(p, {}))
+                for (const auto& g : lib.games) out += lib.def.id + "/" + g.title + (g.path.starts_with(p.card_roms_dir) ? "@card " : " ");
+            return out;
+        };
+        check("the library works without a second card", names() == "snes/both snes/one ");
+
+        Launcher l(p);
+        const auto wait = [&](double seconds) {
+            for (const double end = l.now + seconds; l.now < end; l.now += 0.1) l.ui.update(l.now, 0.05, {}, false, 1, nullptr);
+        };
+        wait(2.0);
+        write(both / "new/snes/both.sfc", "x");
+        write(both / "new/snes/two.sfc", "x");
+        write(both / "new/snes/gamelist.xml", "<gameList><game><path>./two.sfc</path><name>Zwei</name></game></gameList>");
+        write(both / "new/psx/disc.cue", "x");
+        write(both / "new/psx/disc.bin", "x");
+        fs::create_directories(both / "card");
+        fs::rename(both / "new", both / "card/roms");
+        check("the library shows the games of both cards", names() == "snes/both snes/one snes/Zwei@card psx/disc@card ");
+        wait(2.0);
+        check("the launcher finds the card and selects the last system", l.press("a") == "psx/disc.cue " &&
+              l.last.rom_path == (both / "card/roms/psx/disc.cue").string());
+        l.press("b");
+        fs::create_directories(both / "card/roms/nes");
+        wait(1.0);
+        write(both / "card/roms/nes/new.nes", "x");
+        wait(1.0);
+        check("a new game on the card shows without a restart", has(l.press("right a b right a"), "nes/new.nes"));
+        fs::rename(both / "card/roms", both / "gone");
+        wait(2.0);
+        check("the games go away with the card", names() == "snes/both snes/one " && has(l.press("b a"), "snes/"));
+    }
 
     // The power button. A game that ignores the end gets the time to save, then it stops.
     {

@@ -8,10 +8,11 @@ User=romakase
 Group=romakase
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
-# The server writes only to /userdata. It cannot use sudo.
+# The server writes only to /userdata and to the second card of a handheld.
+# It cannot use sudo.
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/userdata
+ReadWritePaths=/userdata -/mnt/card
 ProtectHome=yes
 PrivateTmp=yes
 # Only the usual devices such as /dev/null, and the one that adds a gamepad.

@@ -1,0 +1,12 @@
+# A udev rule starts this service for each microSD card. It stops when the
+# player removes the card.
+[Unit]
+Description=Romakase: games on the second microSD card (%i)
+BindsTo=dev-%i.device
+After=dev-%i.device
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/romakase-card mount %i
+ExecStop=/usr/local/bin/romakase-card unmount %i

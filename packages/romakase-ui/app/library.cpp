@@ -8,6 +8,7 @@
 #include <fstream>
 #include <sstream>
 #include <sys/inotify.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <unordered_set>
@@ -167,24 +168,35 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
     std::error_code ec;
 
     for (const auto& def : all_systems()) {
-        fs::path sys_dir = fs::path(paths.roms_dir) / def.id;
-        if (!fs::is_directory(sys_dir, ec)) continue;
+        const fs::path sys_dir = fs::path(paths.roms_dir) / def.id;
+        const fs::path card_dir = fs::path(paths.card_roms_dir) / def.id;
 
         std::unordered_set<std::string> allowed(def.extensions.begin(), def.extensions.end());
         std::vector<fs::path> raw_files;
-        bool has_cue_or_m3u = false;
+        std::unordered_set<std::string> names;
 
-        for (const auto& entry : fs::directory_iterator(sys_dir, ec)) {
-            if (!entry.is_regular_file(ec) && !entry.is_symlink(ec)) continue;
-            fs::path p = entry.path();
-            std::string fname = p.filename().string();
-            if (fname.empty() || fname[0] == '.') continue;
-            std::error_code sz_ec;
-            if (fs::file_size(p, sz_ec) == 0 && !sz_ec) continue;
-            std::string ext = to_lower(p.extension().string());
-            if (allowed.find(ext) == allowed.end()) continue;
-            if (ext == ".cue" || ext == ".m3u") has_cue_or_m3u = true;
-            raw_files.push_back(std::move(p));
+        // The play history and the saves use the name of the file. When both cards have the same name, the
+        // library shows the file of the system card.
+        for (const auto& dir : {sys_dir, card_dir}) {
+            std::vector<fs::path> found;
+            bool has_cue_or_m3u = false;
+            for (const auto& entry : fs::directory_iterator(dir, ec)) {
+                if (!entry.is_regular_file(ec) && !entry.is_symlink(ec)) continue;
+                fs::path p = entry.path();
+                std::string fname = p.filename().string();
+                if (fname.empty() || fname[0] == '.') continue;
+                std::error_code sz_ec;
+                if (fs::file_size(p, sz_ec) == 0 && !sz_ec) continue;
+                std::string ext = to_lower(p.extension().string());
+                if (allowed.find(ext) == allowed.end()) continue;
+                if (ext == ".cue" || ext == ".m3u") has_cue_or_m3u = true;
+                found.push_back(std::move(p));
+            }
+            for (auto& p : found) {
+                const std::string ext = to_lower(p.extension().string());
+                if (def.is_cd && has_cue_or_m3u && (ext == ".bin" || ext == ".img")) continue;
+                if (names.insert(p.filename().string()).second) raw_files.push_back(std::move(p));
+            }
         }
 
         if (raw_files.empty()) continue;
@@ -196,6 +208,7 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
             }
         }
         parse_gamelist_xml((fs::path(paths.esde_gamelists_dir) / def.id / "gamelist.xml").string(), xml_meta);
+        parse_gamelist_xml((card_dir / "gamelist.xml").string(), xml_meta);
         parse_gamelist_xml((sys_dir / "gamelist.xml").string(), xml_meta);
         auto cover_index = build_cover_index(paths.media_dir, def.id);
 
@@ -203,10 +216,6 @@ std::vector<SystemLibrary> scan_library(const Paths& paths, const UserState& sta
         lib.def = def;
         lib.games.reserve(raw_files.size());
         for (const auto& p : raw_files) {
-            std::string ext = to_lower(p.extension().string());
-            if (def.is_cd && has_cue_or_m3u && (ext == ".bin" || ext == ".img")) {
-                continue;
-            }
             GameEntry g;
             g.system_id = def.id;
             g.filename = p.filename().string();
@@ -307,18 +316,26 @@ void InotifyWatcher::clear_watches() {
     watch_fds_.clear();
 }
 
-void InotifyWatcher::reset(const std::string& roms_dir) {
+std::pair<std::uint64_t, std::uint64_t> InotifyWatcher::card_id() const {
+    struct stat st{};
+    if (card_roms_dir_.empty() || stat(card_roms_dir_.c_str(), &st) != 0) return {0, 0};
+    return {st.st_dev, st.st_ino};
+}
+
+void InotifyWatcher::reset(const std::string& roms_dir, const std::string& card_roms_dir) {
     clear_watches();
     pending_ = false;
+    card_roms_dir_ = card_roms_dir;
+    card_ = card_id();
     if (fd_ < 0) return;
 
     const uint32_t mask = IN_CLOSE_WRITE | IN_MOVED_TO | IN_MOVED_FROM | IN_DELETE | IN_CREATE;
-    int root_wd = inotify_add_watch(fd_, roms_dir.c_str(), mask);
-    if (root_wd >= 0) watch_fds_.push_back(root_wd);
+    for (const auto& dir : {roms_dir, card_roms_dir}) {
+        int root_wd = inotify_add_watch(fd_, dir.c_str(), mask);
+        if (root_wd >= 0) watch_fds_.push_back(root_wd);
 
-    std::error_code ec;
-    if (fs::is_directory(roms_dir, ec)) {
-        for (const auto& entry : fs::directory_iterator(roms_dir, ec)) {
+        std::error_code ec;
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
             if (entry.is_directory(ec)) {
                 int wd = inotify_add_watch(fd_, entry.path().c_str(), mask);
                 if (wd >= 0) watch_fds_.push_back(wd);
@@ -340,6 +357,15 @@ bool InotifyWatcher::poll_changed(double now_seconds) {
             // The kernel sends IN_IGNORED for each watch that reset() removes. The library did not change.
             if (!(event->mask & IN_IGNORED)) saw_event = true;
             p += sizeof(inotify_event) + event->len;
+        }
+    }
+
+    // inotify does not report a mount, so look at the folder of the card.
+    if (now_seconds >= next_card_check_) {
+        next_card_check_ = now_seconds + 1.0;
+        if (const auto card = card_id(); card != card_) {
+            card_ = card;
+            saw_event = true;
         }
     }
 

@@ -227,12 +227,15 @@ void RomakaseUi::load_state() {
     state_.load(state_path());
     systems_.clear();
     rescan_library();
-    if (!state_.last_system.empty()) {
-        for (int i = 0; i < static_cast<int>(systems_.size()); ++i) {
-            if (systems_[i].def.id == state_.last_system) {
-                selected_sys_ = i;
-                break;
-            }
+    select_last_system();
+    navigated_ = false;
+}
+
+void RomakaseUi::select_last_system() {
+    for (int i = 0; i < static_cast<int>(systems_.size()); ++i) {
+        if (systems_[i].def.id == state_.last_system) {
+            selected_sys_ = i;
+            break;
         }
     }
     rebuild_game_filter();
@@ -242,7 +245,7 @@ void RomakaseUi::init_library(ViewMode initial_view) {
     refresh_access();
     battery_pct_ = read_battery_percent(battery_charging_);
     load_state();
-    watcher_.reset(paths_.roms_dir);
+    watcher_.reset(paths_.roms_dir, paths_.card_roms_dir);
 
     deselect_game();
     if (initial_view == ViewMode::Gamelist && !systems_.empty()) view_ = ViewMode::Gamelist;
@@ -1707,9 +1710,15 @@ bool RomakaseUi::update(double now_sec, double dt_sec, const std::vector<Action>
         }
     }
 
+    if (!actions.empty()) navigated_ = true;
     if (watcher_.poll_changed(now_sec)) {
         rescan_library();
-        watcher_.reset(paths_.roms_dir);
+        // The second card arrives after the menu. The last system can be on that card.
+        if (!navigated_) {
+            select_last_system();
+            deselect_game();
+        }
+        watcher_.reset(paths_.roms_dir, paths_.card_roms_dir);
         toast_text_ = library_note_.empty() ? "library updated" : library_note_;
         toast_until_ = now_sec + 2.2;
         library_note_.clear();

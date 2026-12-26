@@ -31,6 +31,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: ./scripts/test-access.sh
 
+  card:
+    name: Test the second card of a handheld
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/test-card.sh
+
   webdrop:
     name: Test the Web Drop login
     runs-on: ubuntu-latest

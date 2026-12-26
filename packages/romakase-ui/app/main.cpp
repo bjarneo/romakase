@@ -65,6 +65,7 @@ void print_usage() {
     std::printf(
         "Usage: romakase-ui [options]\n"
         "  --roms <dir>         ROM directory (default: /userdata/roms)\n"
+        "  --card-roms <dir>    ROM directory of the second card (default: /mnt/card/roms)\n"
         "  --media <dir>        Media directory (default: /userdata/media)\n"
         "  --scenes <dir>       Scene masters directory (default: /usr/share/romakase/scenes)\n"
         "  --bgm <path>         Background music file (default: /usr/share/romakase/audio/bgm.opus)\n"
@@ -133,6 +134,7 @@ int main(int argc, char** argv) {
         };
 
         if (a == "--roms") paths.roms_dir = next("--roms");
+        else if (a == "--card-roms") paths.card_roms_dir = next("--card-roms");
         else if (a == "--media") paths.media_dir = next("--media");
         else if (a == "--scenes") paths.scenes_dir = next("--scenes");
         else if (a == "--bgm") { paths.bgm_path = next("--bgm"); bgm_override = true; }
