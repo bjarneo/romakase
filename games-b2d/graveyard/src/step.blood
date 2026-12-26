@@ -1,0 +1,266 @@
+/// The course of the night: waves, coins, helpers, and all small things that fly.
+namespace game
+
+fn Night.start_wave(mut n: Night, wave: u32) {
+    n.wave = wave
+    n.phase = .Sign
+    n.age = 0.0
+    n.clock = 0.0
+    n.of_wave = crowd_of(wave, n.people)
+    n.to_come = n.of_wave
+    n.come = 3.0
+    n.second = false
+    n.combo = 0
+    n.fill(1.0)
+    for i in 0..n.people.to_u64() {
+        let h = n.heroes[i]
+        if h.down { h.down = false; h.life = 2 }
+        h.safe = 2.0
+        n.heroes[i] = h
+    }
+    n.shots.retain({ (s) -> bool => s.kind < 10 })
+    n.patches.clear()
+    n.say(N_BELL, WIDE * 0.5, 0.9, if wave % 5 == 0 { 0.7 } else { 1.0 })
+}
+/// The next wave, after the shop.
+fn Night.go_on(mut n: Night) { let w = n.wave + 1; n.start_wave(w) }
+
+/// One frame. `real` is the time that went by, and in slow motion less of it counts.
+fn Night.update(mut n: Night, real: f32, hands: [rk.Hand; 2]) {
+    n.age += real
+    n.flash = rk.max(0.0, n.flash - real * 2.6)
+    n.combo_pop = rk.max(0.0, n.combo_pop - real * 5.0)
+    if n.still > 0.0 { n.still -= real; return }
+    let k = 1.0
+    if n.slow > 0.0 { n.slow -= real; k = if n.slow > 0.35 { 0.2 } else { 0.2 + 0.8 * (1.0 - rk.max(0.0, n.slow) / 0.35) } }
+    // Two short steps are safer than a long one.
+    let dt = rk.min(real, 0.05) * k
+    if dt > 0.022 { n.step(dt * 0.5, hands); let later = [Hand_after(hands[0]), Hand_after(hands[1])]; n.step(dt * 0.5, later) } else { n.step(dt, hands) }
+}
+/// The same hand without what happens only one time.
+fn Hand_after(h: rk.Hand) -> rk.Hand { rk.Hand { a_hit: false, b_hit: false, c_hit: false, a_up: false, ..h } }
+
+fn Night.step(mut n: Night, dt: f32, hands: [rk.Hand; 2]) {
+    n.time += dt
+    match n.phase {
+        .Sign => {
+            if n.age > 1.5 {
+                n.phase = .Fight
+                n.age = 0.0
+                if n.wave % 5 == 0 {
+                    let kind = boss_kind(n.place, n.wave)
+                    let spot = n.free_place()
+                    n.bring_boss(kind, spot.0, spot.1)
+                    n.second = n.wave % 20 == 0
+                }
+            }
+        }
+        .Fight => {
+            n.clock += dt
+            n.bring(dt)
+            // The second large one of the last wave comes later, or when the first one is weak.
+            if n.second && (n.clock > 45.0 || n.bosses.len() == 0 || n.bosses[0].life < n.bosses[0].most * 0.35) {
+                n.second = false
+                let spot = n.free_place()
+                n.bring_boss((boss_kind(n.place, n.wave) + 1) % 4, spot.0, spot.1)
+            }
+        }
+        _ => {}
+    }
+    n.sort_in()
+    for i in 0..n.people.to_u64() { n.step_hero(i, hands[i], dt) }
+    n.step_shots(dt)
+    n.step_foes(dt)
+    n.step_bosses(dt)
+    n.step_helpers(dt)
+    n.foes.retain({ (f) -> bool => !f.done })
+    n.most_alive = std.num.max(n.most_alive, n.foes.len().to_u32())
+    if n.combo_left > 0.0 { n.combo_left -= dt; if n.combo_left <= 0.0 { n.combo = 0 } }
+    n.step_small(dt)
+    if n.phase == .Fight {
+        let up: u32 = 0
+        for i in 0..n.people.to_u64() { if !n.heroes[i].down { up += 1 } }
+        if up == 0 { n.phase = .Over; n.age = 0.0; n.slow = 1.6 } else if n.to_come == 0 && !n.second && n.foes.len() == 0 && n.bosses.len() == 0 {
+            let dawn = n.wave == LAST_WAVE && !n.endless
+            n.phase = if dawn { .Dawn } else { .Clear }
+            n.age = 0.0
+            n.slow = rk.max(n.slow, 1.25)
+            n.shots.retain({ (s) -> bool => s.kind < 10 })
+            n.patches.clear()
+            n.say(N_CLEAR, WIDE * 0.5, 0.8, 1.0)
+        }
+    }
+}
+
+fn Night.step_helpers(mut n: Night, dt: f32) {
+    // The owls of iron.
+    for i in 0..n.owls.len() {
+        let o = n.owls[i]
+        o.age += dt
+        o.wait -= dt
+        o.kick *= std.f32.exp(-9.0 * dt)
+        o.hit = rk.max(0.0, o.hit - dt * 5.0)
+        if o.life <= 0.0 { continue }
+        if o.wait <= 0.0 {
+            o.wait = 0.12
+            let (best, bx, by) = (360.0f32, 0.0f32, 0.0f32)
+            for f in n.foes {
+                if f.done || f.state == UNDER { continue }
+                let (dx, dy) = (f.x - o.x, f.y - o.y)
+                if std.f32.abs(dx) > best || std.f32.abs(dy) > best { continue }
+                let far = std.f32.hypot(dx, dy) + 0.01
+                if far < best { best = far; bx = dx / far; by = dy / far }
+            }
+            for b in n.bosses { let (dx, dy) = (b.x - o.x, b.y - o.y); let far = std.f32.hypot(dx, dy) + 0.01; if far < best && !b.away() { best = far; bx = dx / far; by = dy / far } }
+            if best < 360.0 {
+                o.ax = bx
+                o.ay = by
+                o.wait = 0.3
+                o.kick = 1.0
+                n.shots.push(Shot { x: o.x + bx * 30.0, y: o.y + by * 30.0, z: 46.0, vx: bx * 900.0, vy: by * 900.0, kind: S_NAIL, left: 0.45, hurt: 9.0 + n.wave.to_f32() * 0.5, holes: 1, push: 90.0 })
+                n.lights.push(Light { x: o.x + bx * 34.0, y: o.y * Q - 46.0, r: 90.0, color: 0xFFE9A0, life: 0.07 })
+                n.say(N_NAIL, o.x, 0.16, 1.35)
+            }
+        }
+        n.owls[i] = o
+        if o.life <= 0.0 { n.burst(o.x, o.y, 60.0, 0xFFB060); n.say(N_STONE, o.x, 0.8, 1.2) }
+    }
+    n.owls.retain({ (o) -> bool => o.life > 0.0 })
+    for i in 0..n.fences.len() { let w = n.fences[i]; w.age += dt; w.hit = rk.max(0.0, w.hit - dt * 5.0); n.fences[i] = w }
+    n.fences.retain({ (w) -> bool => w.life > 0.0 })
+    // The dog.
+    if n.dog.level > 0 {
+        let d = n.dog
+        let h = n.heroes[if n.heroes[0].down && n.people == 2 { 1 } else { 0 }]
+        let (best, tx, ty, at) = (99999.0f32, h.x - h.look_x * 60.0, h.y - h.look_y * 60.0 + 20.0, 99999u64)
+        for i in 0..n.foes.len() {
+            let f = n.foes[i]
+            if f.done || f.state == UNDER || f.kind == COOK || f.slab > 0.0 { continue }
+            if std.f32.abs(f.x - h.x) > 330.0 || std.f32.abs(f.y - h.y) > 330.0 { continue }
+            let far = std.f32.hypot(f.x - d.x, f.y - d.y) + 0.6 * std.f32.hypot(f.x - h.x, f.y - h.y)
+            if far < best { best = far; at = i }
+        }
+        d.wait = rk.max(0.0, d.wait - dt)
+        d.bite = rk.max(0.0, d.bite - dt * 3.0)
+        if at < 99999 {
+            tx = n.foes[at].x
+            ty = n.foes[at].y
+            if std.f32.hypot(tx - d.x, ty - d.y) < 36.0 && d.wait <= 0.0 {
+                d.wait = 0.62 - 0.1 * d.level.to_f32()
+                d.bite = 1.0
+                d.vz = 150.0
+                let far = std.f32.hypot(tx - d.x, ty - d.y) + 0.01
+                n.hurt(at, 16.0 * d.level.to_f32() + n.wave.to_f32(), (tx - d.x) / far, (ty - d.y) / far, 260.0, 23, 0)
+                if n.dice.chance(0.4) { let pitch = n.near(0.9, 1.2); n.say(N_BARK, d.x, 0.4, pitch) }
+            }
+        } else {
+            for c in n.coins { let far = std.f32.hypot(c.x - d.x, c.y - d.y); if far < rk.min(best, 420.0) { best = far; tx = c.x; ty = c.y } }
+        }
+        let (dx, dy) = (tx - d.x, ty - d.y)
+        let far = std.f32.hypot(dx, dy) + 0.01
+        let v = if far < 14.0 { 0.0 } else { rk.min(330.0, far * 5.0) }
+        let k = rk.ease(9.0, dt)
+        d.vx += (dx / far * v - d.vx) * k
+        d.vy += (dy / far * v - d.vy) * k
+        d.x += d.vx * dt
+        d.y += d.vy * dt
+        d.step += std.f32.hypot(d.vx, d.vy) * dt
+        if d.z > 0.0 || d.vz > 0.0 { d.vz -= 900.0 * dt; d.z = rk.max(0.0, d.z + d.vz * dt); if d.z <= 0.0 { d.vz = 0.0 } }
+        if std.f32.abs(d.vx) > 16.0 { d.face = if d.vx > 0.0 { 1.0 } else { -1.0 } }
+        n.dog = d
+    }
+}
+
+fn Night.step_small(mut n: Night, dt: f32) {
+    let done = n.phase == .Clear || n.phase == .Dawn
+    let got: u32 = 0
+    for i in 0..n.coins.len() {
+        let c = n.coins[i]
+        c.age += dt
+        c.pull += dt
+        // To the nearest person that stands.
+        let (best, tx, ty) = (99999.0f32, c.x, c.y)
+        for k in 0..n.people.to_u64() { let h = n.heroes[k]; if h.down { continue }; let far = std.f32.hypot(h.x - c.x, h.y - c.y); if far < best { best = far; tx = h.x; ty = h.y } }
+        let fetch = n.dog.level > 0 && std.f32.hypot(n.dog.x - c.x, n.dog.y - c.y) < 60.0
+        if c.pull > 0.0 && (best < 190.0 || done || c.pull > 1000.0 || fetch) {
+            if c.pull < 1000.0 { c.pull = 1001.0 }
+            let v = 240.0 + (c.pull - 1001.0) * 900.0
+            let far = best + 0.01
+            c.vx = (tx - c.x) / far * v
+            c.vy = (ty - c.y) / far * v
+            c.z += (26.0 - c.z) * rk.ease(8.0, dt)
+            c.vz = 0.0
+            if best < 20.0 + v * dt { c.age = -99.0; n.purse += c.worth; n.earned += c.worth; got += 1 }
+        } else {
+            c.vz -= 700.0 * dt
+            c.z += c.vz * dt
+            if c.z < 0.0 { c.z = 0.0; c.vz = -c.vz * 0.45; c.vx *= 0.5; c.vy *= 0.5; if c.vz < 40.0 { c.vz = 0.0 } }
+            if c.z <= 0.0 && c.vz == 0.0 { c.vx *= 0.8; c.vy *= 0.8 }
+        }
+        c.x += c.vx * dt
+        c.y += c.vy * dt
+        if c.pull < 900.0 { c.x = rk.clamp(c.x, 20.0, WIDE - 20.0); c.y = rk.clamp(c.y, 20.0, DEEP - 10.0) }
+        n.coins[i] = c
+    }
+    if got > 0 { let pitch = n.near(0.95, 1.25); n.say(N_COIN, n.heroes[0].x, 0.3, pitch) }
+    n.coins.retain({ (c) -> bool => c.age > -50.0 && c.age < 40.0 })
+    for i in 0..n.items.len() { let it = n.items[i]; it.age += dt; if n.phase == .Fight { it.left -= dt }; n.items[i] = it }
+    n.items.retain({ (it) -> bool => it.left > 0.0 })
+    for i in 0..n.bits.len() {
+        let b = n.bits[i]
+        b.age += dt
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        b.turn += b.spin * dt
+        match b.kind {
+            1 | 9 => { let k = std.f32.exp(-3.5 * dt); b.vx *= k; b.vy *= k; b.vz *= k; b.z += b.vz * dt * 0.35 }
+            4 => { b.z += b.vz * dt }
+            _ => {
+                b.vz -= 780.0 * dt
+                b.z += b.vz * dt
+                if b.z < 0.0 {
+                    b.z = 0.0
+                    if b.kind == 0 { b.age = 99.0 } else { b.vz = -b.vz * 0.4; b.vx *= 0.6; b.vy *= 0.6; b.spin *= 0.5 }
+                    if b.kind == 6 && b.vz < 40.0 { b.age = 99.0; if n.marks.len() < 60 { n.marks.push(Mark { x: b.x, y: b.y, kind: 3, size: 0.5, turn: b.turn, color: 0xFFFFFF }) } }
+                }
+            }
+        }
+        n.bits[i] = b
+    }
+    n.bits.retain({ (b) -> bool => b.age < b.life })
+    for i in 0..n.limbs.len() {
+        let l = n.limbs[i]
+        l.age += dt
+        l.vz -= 820.0 * dt
+        l.x += l.vx * dt
+        l.y += l.vy * dt
+        l.z += l.vz * dt
+        l.turn += l.spin * dt
+        if l.z < 0.0 { l.z = 0.0; l.vz = -l.vz * 0.48; l.vx *= 0.6; l.vy *= 0.6; l.spin *= 0.55 }
+        n.limbs[i] = l
+    }
+    n.limbs.retain({ (l) -> bool => l.age < 1.5 })
+    for i in 0..n.corpses.len() {
+        let c = n.corpses[i]
+        c.t += dt
+        c.x += c.vx * dt
+        c.y += c.vy * dt
+        c.vz -= 760.0 * dt
+        c.z += c.vz * dt
+        c.turn += c.spin * dt
+        if c.z < 0.0 { c.z = 0.0; c.vz = -c.vz * 0.3; c.vx *= 0.5; c.vy *= 0.5 }
+        // It ends flat on the ground.
+        c.turn = rk.clamp(c.turn, -1.5, 1.5)
+        n.corpses[i] = c
+    }
+    n.corpses.retain({ (c) -> bool => c.t < 0.62 })
+    for w in mut n.words { w.age += dt; w.z += dt * 46.0 }
+    n.words.retain({ (w) -> bool => w.age < 1.3 })
+    for l in mut n.lights { l.age += dt }
+    n.lights.retain({ (l) -> bool => l.age < l.life })
+    for b in mut n.booms { b.age += dt }
+    n.booms.retain({ (b) -> bool => b.age < 0.34 })
+    for b in mut n.bolts { b.age += dt }
+    n.bolts.retain({ (b) -> bool => b.age < 0.22 })
+    n.shake *= std.f32.exp(-6.5 * dt)
+}

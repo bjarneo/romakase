@@ -1,0 +1,306 @@
+/// The guards: how they walk, aim, shoot and help each other up. The computer can play for them.
+namespace game
+
+const GUNS: [str; 8] = ["Nail Gun", "Double Shotgun", "Salt Sprayer", "Flame Lantern", "Ghost Vacuum", "Garlic Mortar", "Lightning Rake", "Coffin Cannon"]
+const HERO_COLORS: [u32; 2] = [0x5C86FF, 0xFFA04A]
+
+@derive(Copy)
+struct Hero {
+    x: f32
+    y: f32
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    here: bool = true
+    /// Where the player looks, and where the weapon points.
+    look_x: f32 = 1.0
+    look_y: f32 = 0.0
+    aim_x: f32 = 1.0
+    aim_y: f32 = 0.0
+    life: u32 = 5
+    /// Seconds in which nothing hurts, the roll that goes on, and the wait for the next one.
+    safe: f32 = 0.0
+    roll: f32 = 0.0
+    roll_wait: f32 = 0.0
+    roll_x: f32 = 1.0
+    roll_y: f32 = 0.0
+    gun: u64 = 0
+    ammo: [f32; 8] = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    wait: f32 = 0.0
+    /// Shots since the last reload of the shotgun.
+    clip: u32 = 0
+    fire: bool = false
+    /// How long nobody stood in front of the weapon.
+    lost: f32 = 0.0
+    seen: bool = false
+    far: f32 = 300.0
+    /// The ghosts in the vacuum.
+    full: u32 = 0
+    kick: f32 = 0.0
+    step: f32 = 0.0
+    down: bool = false
+    help: f32 = 0.0
+    hurt: f32 = 0.0
+    blink: f32 = 2.0
+    swap: f32 = 0.0
+    /// The computer: when it thinks again, where it goes, and whether it shoots.
+    think: f32 = 0.0
+    go_x: f32 = 0.0
+    go_y: f32 = 0.0
+    shoot: bool = false
+    wants_roll: bool = false
+}
+
+fn ammo_most(gun: u64, level: u32) -> f32 {
+    let base: f32 = match gun { 1 => 18.0, 2 => 130.0, 3 => 110.0, 4 => 7.0, 5 => 9.0, 6 => 20.0, 7 => 5.0, _ => 1.0 }
+    base * (1.0 + 0.3 * (rk.max(1.0, level.to_f32()) - 1.0))
+}
+fn reach_of(gun: u64) -> f32 { match gun { 0 => 540.0, 1 => 330.0, 2 => 235.0, 3 => 270.0, 4 => 300.0, 5 => 400.0, 6 => 350.0, _ => 560.0 } }
+
+/// Put a weapon in the hand that still has something to shoot. Everyone has nails for ever.
+fn Night.next_gun(mut n: Night, i: u64, way: u64) {
+    let h = n.heroes[i]
+    for k in 1..9u64 {
+        let g = (h.gun + k * way) % 8
+        if n.guns[g] > 0 && (g == 0 || h.ammo[g] >= 1.0) {
+            if g != h.gun { h.swap = 1.0; h.clip = 0; h.wait = rk.max(h.wait, 0.16); h.full = 0; n.say(N_RELOAD, h.x, 0.35, 1.3) }
+            h.gun = g
+            break
+        }
+    }
+    n.heroes[i] = h
+}
+/// Fill all weapons again. Two players start with different ones.
+fn Night.fill(mut n: Night, part: f32) {
+    for i in 0..2u64 {
+        let h = n.heroes[i]
+        for g in 0..8u64 { if n.guns[g] > 0 { let most = ammo_most(g, n.guns[g]); h.ammo[g] = rk.min(most, h.ammo[g] + rk.max(1.0, most * part)) } }
+        n.heroes[i] = h
+    }
+}
+
+/// Find somebody in front of the hero.
+fn Night.aim(n: Night, h: Hero) -> (bool, f32, f32, f32) {
+    let reach = reach_of(h.gun)
+    let (best, bx, by, bf) = (99999.0f32, 0.0f32, 0.0f32, 0.0f32)
+    for f in n.foes {
+        if f.done || f.state == UNDER { continue }
+        let (dx, dy) = (f.x - h.x, f.y - h.y)
+        if std.f32.abs(dx) > reach || std.f32.abs(dy) > reach { continue }
+        let far = std.f32.hypot(dx, dy) + 0.01
+        if far > reach { continue }
+        let cos = (dx * h.look_x + dy * h.look_y) / far
+        if cos < (if far < 95.0 { 0.1 } else { 0.55 }) { continue }
+        let score = far * (1.0 + 1.6 * (1.0 - cos)) - (if f.kind == BRIDE || f.kind == SPITTER { 60.0 } else { 0.0 })
+        if score < best { best = score; bx = dx / far; by = dy / far; bf = far }
+    }
+    for b in n.bosses {
+        let (dx, dy) = (b.x - h.x, b.y - h.y)
+        let far = std.f32.hypot(dx, dy) + 0.01
+        if far - b.r > reach || b.away() || b.life <= 0.0 { continue }
+        let cos = (dx * h.look_x + dy * h.look_y) / far
+        if cos < 0.45 { continue }
+        let score = rk.max(20.0, far - b.r) * (1.0 + 1.6 * (1.0 - cos))
+        if score < best { best = score; bx = dx / far; by = dy / far; bf = far }
+    }
+    (best < 9999.0, bx, by, bf)
+}
+
+fn Night.step_hero(mut n: Night, i: u64, hand_: rk.Hand, dt: f32) {
+    let hand = hand_
+    let h = n.heroes[i]
+    if !h.here { return }
+    h.kick *= std.f32.exp(-11.0 * dt)
+    h.hurt = rk.max(0.0, h.hurt - dt * 2.2)
+    h.safe = rk.max(0.0, h.safe - dt)
+    h.swap = rk.max(0.0, h.swap - dt * 4.0)
+    h.blink -= dt
+    if h.blink < -0.12 { h.blink = n.near(1.4, 4.5) }
+    if h.down {
+        // The other one helps this one up by standing near.
+        h.fire = false
+        let o = n.heroes[1 - i]
+        let near = n.people == 2 && !o.down && std.f32.hypot(o.x - h.x, o.y - h.y) < 82.0
+        h.help = rk.clamp(h.help + (if near { dt / 2.4 } else { -dt * 0.2 }), 0.0, 1.0)
+        if h.help >= 1.0 {
+            h.down = false
+            h.life = 2
+            h.safe = 2.5
+            n.say(N_HELP, h.x, 0.9, 1.0)
+            n.lights.push(Light { x: h.x, y: h.y * Q - 30.0, r: 320.0, color: 0xFFE9A0, life: 0.8 })
+            n.heroes[i] = h
+            let _ = n.strike(h.x, h.y, 150.0, 5.0, 500.0, 20, i)
+            return
+        }
+        n.heroes[i] = h
+        return
+    }
+    if n.demo || n.bots { hand = n.bot(i, mut h, dt) }
+    let l = std.f32.hypot(hand.x, hand.y)
+    let (ix, iy) = if l > 0.25 { (hand.x / l, hand.y / l) } else { (0.0f32, 0.0f32) }
+    h.roll = rk.max(0.0, h.roll - dt)
+    h.roll_wait = rk.max(0.0, h.roll_wait - dt)
+    if hand.b_hit && h.roll <= 0.0 && h.roll_wait <= 0.0 {
+        h.roll = 0.36
+        h.roll_wait = 0.85
+        let (x, y) = if l > 0.25 { (ix, iy) } else { (h.look_x, h.look_y) }
+        h.roll_x = x
+        h.roll_y = y
+        n.say(N_ROLL, h.x, 0.5, 1.0)
+        n.bits_of(6, h.x, h.y, 3.0, 1, 0xFFFFFF, 60.0)
+    }
+    let wet = false
+    for p in n.pools { let (ox, oy) = ((h.x - p.x) / p.rx, (h.y - p.y) / p.ry); if ox * ox + oy * oy < 0.8 { wet = true } }
+    // While the main button is down, the look stays, and the hero walks sideways.
+    h.fire = hand.a && h.roll <= 0.0
+    let speed = (if h.fire { 168.0 } else { 212.0 }) * (if wet { 0.62 } else { 1.0 })
+    if h.roll > 0.0 { h.vx = h.roll_x * 500.0; h.vy = h.roll_y * 500.0 } else {
+        let k = rk.ease(17.0, dt)
+        h.vx += (ix * speed - h.vx) * k
+        h.vy += (iy * speed - h.vy) * k
+    }
+    h.x += h.vx * dt
+    h.y += h.vy * dt
+    h.step += std.f32.hypot(h.vx, h.vy) * dt
+    for b in n.blocks {
+        let (bx, by) = (h.x - b.x, h.y - b.y)
+        let d = std.f32.hypot(bx, by) + 0.01
+        if d < b.r + 14.0 { h.x = b.x + bx / d * (b.r + 14.0); h.y = b.y + by / d * (b.r + 14.0) }
+    }
+    h.x = rk.clamp(h.x, 24.0, WIDE - 24.0)
+    h.y = rk.clamp(h.y, 26.0, DEEP - 6.0)
+    // Two players stay in one picture.
+    if n.people == 2 && !n.heroes[1 - i].down {
+        let o = n.heroes[1 - i]
+        h.x = rk.clamp(h.x, o.x - 1010.0, o.x + 1010.0)
+        h.y = rk.clamp(h.y, o.y - 780.0, o.y + 780.0)
+    }
+    if !h.fire && l > 0.25 { h.look_x = ix; h.look_y = iy; h.lost = 0.0 }
+    let (seen, ax, ay, far) = n.aim(h)
+    h.seen = seen
+    if seen {
+        h.far = far
+        h.lost = 0.0
+        if h.fire {
+            // The look follows the crowd slowly.
+            let k = rk.ease(1.6, dt)
+            h.look_x += (ax - h.look_x) * k
+            h.look_y += (ay - h.look_y) * k
+        }
+    } else {
+        h.far = 320.0
+        h.lost += dt
+        if h.fire && h.lost > 0.3 && l > 0.25 { let k = rk.ease(9.0, dt); h.look_x += (ix - h.look_x) * k; h.look_y += (iy - h.look_y) * k }
+    }
+    let ll = std.f32.hypot(h.look_x, h.look_y) + 0.001
+    h.look_x /= ll
+    h.look_y /= ll
+    let (wx, wy) = if seen { (ax, ay) } else { (h.look_x, h.look_y) }
+    let turn = rk.ease(24.0, dt)
+    h.aim_x += (wx - h.aim_x) * turn
+    h.aim_y += (wy - h.aim_y) * turn
+    let al = std.f32.hypot(h.aim_x, h.aim_y)
+    if al < 0.05 { h.aim_x = wx; h.aim_y = wy } else { h.aim_x /= al; h.aim_y /= al }
+    n.heroes[i] = h
+    if hand.c_hit { n.next_gun(i, 1) }
+    n.shoot(i, hand.a_up, dt)
+    // Things on the ground.
+    for k in 0..n.items.len() {
+        let it = n.items[k]
+        if it.left <= 0.0 || it.age < 0.4 || std.f32.hypot(it.x - h.x, it.y - h.y) > 42.0 { continue }
+        n.items[k].left = 0.0
+        n.say(N_TAKE, h.x, 0.8, 1.0)
+        match it.kind {
+            0 => { n.fill(0.45); n.words.push(Word { x: h.x, y: h.y, z: 80.0, n: 0, what: 2, color: 0xFFD23B }) }
+            1 => { for q in 0..n.people.to_u64() { if !n.heroes[q].down { n.heroes[q].life = std.num.min(n.hearts, n.heroes[q].life + 2) } }; n.words.push(Word { x: h.x, y: h.y, z: 80.0, n: 0, what: 3, color: 0xFF6F8A }) }
+            _ => {
+                if n.guns[it.gun] < 3 { n.guns[it.gun] += 1 }
+                for q in 0..2u64 { n.heroes[q].ammo[it.gun] = ammo_most(it.gun, n.guns[it.gun]) }
+                n.heroes[i].gun = it.gun
+                n.heroes[i].swap = 1.0
+                n.words.push(Word { x: h.x, y: h.y, z: 90.0, n: it.gun.to_u32(), what: 4, size: 40.0, color: 0xFFE14A })
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the computer plays
+
+fn Night.bot(mut n: Night, i: u64, mut h: Hero, dt: f32) -> rk.Hand {
+    h.think -= dt
+    if h.think <= 0.0 {
+        h.think = n.near(0.07, 0.16)
+        let (mx, my, near, count) = (0.0f32, 0.0f32, 9999.0f32, 0u32)
+        let (nx, ny) = (0.0f32, 0.0f32)
+        // Eight directions: how much stands there, for the aim.
+        let weight: [f32; 8] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        let reach = reach_of(h.gun)
+        for f in n.foes {
+            if f.done || f.state == UNDER { continue }
+            let (dx, dy) = (f.x - h.x, f.y - h.y)
+            let far = std.f32.hypot(dx, dy) + 1.0
+            if far > 640.0 { continue }
+            if far < 260.0 { let k = 2600.0 / (far * far) * (if f.kind == GNOME || f.kind == RUN { 1.4 } else { 1.0 }); mx -= dx / far * k; my -= dy / far * k }
+            if far < near { near = far; nx = dx / far; ny = dy / far }
+            if far < 120.0 { count += 1 }
+            if far < reach { weight[eighth(dx, dy)] += 1.0 + 260.0 / (far + 20.0) }
+        }
+        for b in n.bosses {
+            if b.life <= 0.0 { continue }
+            let (dx, dy) = (b.x - h.x, b.y - h.y)
+            let far = std.f32.hypot(dx, dy) + 1.0
+            if far < 330.0 { mx -= dx / far * 1.1; my -= dy / far * 1.1 }
+            if far < reach && !b.away() { weight[eighth(dx, dy)] += 9.0 }
+        }
+        for s in n.shots {
+            if s.kind < 10 { continue }
+            let (dx, dy) = (s.x + s.vx * 0.25 - h.x, s.y + s.vy * 0.25 - h.y)
+            let far = std.f32.hypot(dx, dy) + 1.0
+            if far < 110.0 { mx -= dx / far * 1.2; my -= dy / far * 1.2 }
+        }
+        for p in n.patches {
+            if p.kind == P_FIRE || p.kind == P_GARLIC { continue }
+            let (dx, dy) = (p.x - h.x, p.y - h.y)
+            let far = std.f32.hypot(dx, dy) + 1.0
+            if far < p.r + 40.0 { mx -= dx / far * 1.6; my -= dy / far * 1.6 }
+        }
+        // Not into a corner, and in a slow circle around the middle.
+        mx += (WIDE * 0.5 - h.x) * 0.0011
+        my += (DEEP * 0.5 - h.y) * 0.0017
+        let t = n.time * 0.3 + i.to_f32() * 3.0
+        mx += std.f32.cos(t) * 0.22
+        my += std.f32.sin(t) * 0.22
+        if h.x < 150.0 { mx += 0.8 }
+        if h.x > WIDE - 150.0 { mx -= 0.8 }
+        if h.y < 130.0 { my += 0.8 }
+        if h.y > DEEP - 130.0 { my -= 0.8 }
+        for it in n.items { let far = std.f32.hypot(it.x - h.x, it.y - h.y) + 1.0; if far < 520.0 && it.left > 0.0 { mx += (it.x - h.x) / far * 0.75; my += (it.y - h.y) / far * 0.75 } }
+        if near > 200.0 { for c in n.coins { let far = std.f32.hypot(c.x - h.x, c.y - h.y) + 1.0; if far < 330.0 { mx += (c.x - h.x) / far * 0.08; my += (c.y - h.y) / far * 0.08 } } }
+        if n.people == 2 && n.heroes[1 - i].down { let o = n.heroes[1 - i]; let far = std.f32.hypot(o.x - h.x, o.y - h.y) + 1.0; if far > 40.0 { mx += (o.x - h.x) / far * 1.5; my += (o.y - h.y) / far * 1.5 } else { mx *= 0.2; my *= 0.2 } }
+        let l = std.f32.hypot(mx, my)
+        if l > 0.14 { h.go_x = mx / l; h.go_y = my / l } else { h.go_x = 0.0; h.go_y = 0.0 }
+        let (best, at) = (0.0f32, 0u64)
+        for k in 0..8u64 { if weight[k] > best { best = weight[k]; at = k } }
+        h.shoot = best > 0.0
+        if near < 90.0 { h.look_x = nx; h.look_y = ny } else if best > 0.0 { let (s, c) = std.f32.sin_cos(at.to_f32() * 0.7854); h.look_x = c; h.look_y = s }
+        h.wants_roll = near < 46.0 && count >= 3 || count >= 7
+        // Roll over rings and through notes, and out of the red circles.
+        for p in n.patches {
+            let far = std.f32.hypot(p.x - h.x, p.y - h.y)
+            if p.kind == P_RING { let r = p.r * p.age / (p.age + rk.max(0.01, p.left)); if far > r && far - r < 46.0 { h.wants_roll = true } }
+            if p.kind == P_WARN && far < p.r && p.left < 0.35 { h.wants_roll = true }
+        }
+        for s in n.shots { if s.kind == S_NOTE { let (dx, dy) = (s.x + s.vx * 0.15 - h.x, s.y + s.vy * 0.15 - h.y); if dx * dx + dy * dy < 1700.0 { h.wants_roll = true } } }
+        // The right weapon for so many.
+        if h.gun == 0 && n.dice.chance(0.25) && best > 3.0 { let (gun, way) = (h.gun, n.dice.below(3) * 2 + 1); n.heroes[i] = h; n.next_gun(i, way); h.gun = n.heroes[i].gun; let _ = gun }
+        if h.gun != 0 && (h.ammo[h.gun] < 1.0 || n.dice.chance(0.01)) { n.heroes[i] = h; n.next_gun(i, 1); h.gun = n.heroes[i].gun }
+    }
+    let roll = h.wants_roll && h.roll_wait <= 0.0
+    if roll { h.wants_roll = false }
+    // The vacuum needs that somebody lets go of the button.
+    let hold = h.shoot && !(h.gun == 4 && h.full >= 5)
+    rk.Hand { x: h.go_x, y: h.go_y, a: hold, a_up: !hold && h.fire, b_hit: roll }
+}
+fn eighth(dx: f32, dy: f32) -> u64 {
+    let a = std.f32.atan2(dy, dx) / 0.7854 + 8.5
+    std.f32.floor(a).to_u64() % 8
+}

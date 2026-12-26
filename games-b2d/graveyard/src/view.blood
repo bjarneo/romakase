@@ -1,0 +1,517 @@
+/// The picture of the night: the camera, the ground that remembers, the crowd from the back to the front, and the light.
+namespace game
+
+/// One pixel of the canvas for the light is so many pixels of the screen.
+const COARSE: f32 = 6.0
+const ROWS: u64 = 760
+
+// The kinds of things in the list that goes from the back to the front.
+const D_PROP: u32 = 0
+const D_FOE: u32 = 1
+const D_HERO: u32 = 2
+const D_BOSS: u32 = 3
+const D_CORPSE: u32 = 4
+const D_OWL: u32 = 5
+const D_FENCE: u32 = 6
+const D_DOG: u32 = 7
+const D_COIN: u32 = 8
+const D_ITEM: u32 = 9
+const D_LIMB: u32 = 10
+const D_SHOT: u32 = 11
+
+struct Stage {
+    ground: b2d.Canvas
+    ground_k: f32
+    place: u32
+    dark: b2d.Canvas
+    mist: b2d.Canvas
+    x: f32
+    y: f32
+    zoom: f32
+    fresh: bool
+    /// How far the picture moves to the side, so that the name of the game does not cover the people.
+    side: f32
+    rows: Vec<u32>
+    links: Vec<u32>
+    things: Vec<u32>
+}
+fn Stage.new(mut g: b2d.Game) -> Stage needs { b2d.Host } {
+    let c = g.make_canvas(4, 4)
+    Stage { ground: c, ground_k: 1.0, place: 99, dark: c, mist: c, x: WIDE * 0.5, y: 500.0, zoom: 1.0, fresh: true, side: 0.0, rows: Vec.filled<u32>(ROWS, NONE), links: [], things: [] }
+}
+
+/// Make all pictures that belong to a place, one time. After that, it costs nothing.
+fn Stage.prepare(mut s: Stage, mut g: b2d.Game, mut a: Art, n: Night, v: rk.View) needs { b2d.Host } {
+    let k = rk.clamp(v.s, 0.6, 1.5)
+    let (w, h) = ((WIDE * k).to_u32(), ((LOW - TOP) * k).to_u32())
+    if s.ground.image.w != w.to_f32() || s.ground.image.h != h.to_f32() { s.ground = g.make_canvas(w, h); s.place = 99 }
+    if s.place != n.place {
+        s.place = n.place
+        s.ground_k = k
+        s.fresh = true
+        g.begin_canvas(s.ground)
+        g.scale(k, k)
+        g.move_by(0.0, -TOP)
+        paint(mut g, a, n)
+        g.end_canvas()
+    }
+    a.bake(mut g, n.place, v.s * 1.12)
+    let (dw, dh) = (std.f32.ceil(g.width() / COARSE), std.f32.ceil(g.height() / COARSE))
+    if s.dark.image.w != dw || s.dark.image.h != dh { s.dark = g.make_canvas(dw.to_u32(), dh.to_u32()); s.mist = g.make_canvas(dw.to_u32(), dh.to_u32()) }
+}
+/// Forget the marks on the ground.
+fn Stage.clean(mut s: Stage) { s.place = 99 }
+
+fn Stage.follow(mut s: Stage, n: Night, v: rk.View, dt: f32) {
+    let h = n.heroes[0]
+    let (x, y) = (h.x + h.aim_x * 36.0, h.y * Q - 34.0 + h.aim_y * 22.0)
+    let crowd = rk.min(1.0, n.foes.len().to_f32() / 260.0)
+    let zoom = 1.2 - 0.2 * crowd - (if n.bosses.len() > 0 { 0.14 } else { 0.0 })
+    if n.people == 1 && n.bosses.len() > 0 {
+        // Show the large one too, when it is not far away.
+        let b = n.bosses[0]
+        if !b.away() { x += rk.clamp((b.x - h.x) * 0.3, -170.0, 170.0); y += rk.clamp((b.y - h.y) * Q * 0.3, -110.0, 110.0) }
+    }
+    if n.people == 2 {
+        let o = n.heroes[1]
+        x = (h.x + o.x) * 0.5
+        y = (h.y + o.y) * 0.5 * Q - 34.0
+        let need = rk.min(v.w / (std.f32.abs(h.x - o.x) + 260.0), v.h / (std.f32.abs(h.y - o.y) * Q + 260.0))
+        zoom = rk.clamp(rk.min(zoom, need), 0.8, 1.2)
+    }
+    // At the end of a wave, look at the last one.
+    if (n.phase == .Clear || n.phase == .Dawn) && n.slow > 0.0 && n.people == 1 { x = rk.mix(x, n.last_x, 0.55); y = rk.mix(y, n.last_y * Q, 0.55); zoom *= 1.18 }
+    if n.phase == .Over { zoom *= 1.12 }
+    zoom = rk.max(zoom, v.w / WIDE)
+    x -= s.side / zoom
+    let k = if s.fresh { 1.0 } else { rk.ease(4.5, dt) }
+    s.zoom += (zoom - s.zoom) * (if s.fresh { 1.0 } else { rk.ease(1.8, dt) })
+    s.zoom = rk.max(s.zoom, v.w / WIDE)
+    s.fresh = false
+    let (hw, hh) = (v.w * 0.5 / s.zoom, v.h * 0.5 / s.zoom)
+    s.x += (x - s.x) * k
+    s.y += (y - s.y) * k
+    s.x = rk.clamp(s.x, hw, WIDE - hw)
+    s.y = rk.clamp(s.y, TOP + 70.0 + hh, LOW - hh)
+}
+
+fn Stage.list(mut s: Stage, y: f32, kind: u32, i: u64) {
+    let row = rk.clamp((y + 120.0) * 0.5, 0.0, ROWS.to_f32() - 1.0).to_u64()
+    s.things.push(kind * 65536 + i.to_u32())
+    s.links.push(s.rows[row])
+    s.rows[row] = s.links.len().to_u32() - 1
+}
+
+/// What new marks there are goes on the picture of the ground, where it stays.
+fn Stage.stamp(mut s: Stage, mut g: b2d.Game, a: Art, mut n: Night) needs { b2d.Host } {
+    if n.marks.len() == 0 { return }
+    g.begin_canvas(s.ground)
+    g.scale(s.ground_k, s.ground_k)
+    g.move_by(0.0, -TOP)
+    for m in n.marks {
+        let y = m.y * Q
+        // Not on the walls at the back.
+        if y < 6.0 { continue }
+        match m.kind {
+            0 | 1 | 2 => {
+                let p = a.goos[m.kind.to_u64()]
+                g.push()
+                g.move_by(m.x, y)
+                g.scale(1.0, 0.7)
+                g.color(b2d.hex(m.color).mix(b2d.hex(rk.INK), 0.45).with_alpha(0.5))
+                rk.put_with(mut g, p, 1.5, 4.0, m.turn, m.size * 0.5, m.size * 0.5)
+                g.color(b2d.hex(m.color).mix(b2d.hex(rk.INK), 0.12).with_alpha(0.85))
+                rk.put_with(mut g, p, 0.0, 0.0, m.turn, m.size * 0.46, m.size * 0.46)
+                g.pop()
+            }
+            3 => { g.color(b2d.hex(0xFFFFFF)); rk.put_with(mut g, a.shell, m.x, y, m.turn, 0.42, 0.42) }
+            4 => { g.color(b2d.hex(0x1A1024).with_alpha(0.5)); g.place(a.glow, b2d.Place { x: m.x, y, sx: m.size * 0.95, sy: m.size * 0.62 }) }
+            5 => { g.color(b2d.hex(0xFFFFFF)); rk.put_with(mut g, a.flat[HOLE], m.x, y, 0.0, 1.1, 1.0) }
+            _ => { g.color(b2d.hex(0xFFFFFF)); rk.put_with(mut g, a.dirt, m.x, y, m.turn * 0.05, m.size * 0.8, m.size * 0.6) }
+        }
+    }
+    g.color(b2d.hex(0xFFFFFF))
+    g.end_canvas()
+    n.marks.clear()
+}
+
+/// The frame of one of the crowd, as it is now.
+fn frame_of(f: Foe) -> u64 {
+    if f.hit > 0.55 { return F_WHITE }
+    if f.hit > 0.0 && f.state != HIT { return F_HURT }
+    match f.state {
+        2 => if f.t < 0.42 { F_WIND } else if f.t < 0.62 { F_STRIKE } else { F_BACK }
+        3 => if f.kind == GNOME { if f.z > 0.0 { F_STRIKE } else { F_WIND } } else if f.kind == SPITTER { if f.t < 0.5 { F_WIND } else { F_STRIKE } } else { F_WIND }
+        4 => F_HURT
+        _ => (f.phase * 1.0).to_u64() % 8
+    }
+}
+
+fn Stage.draw(mut s: Stage, mut g: b2d.Game, v: rk.View, mut a: Art, mut n: Night, dt: f32) needs { b2d.Host } {
+    let t = n.time
+    s.prepare(mut g, mut a, n, v)
+    s.stamp(mut g, a, mut n)
+    s.follow(n, v, dt)
+    let clock = g.time().to_f32() * 34.0
+    let (sx, sy) = ((b2d.noise(clock, 1.0, 3) - 0.5) * 2.0 * n.shake, (b2d.noise(clock, 9.0, 4) - 0.5) * 2.0 * n.shake)
+    let (cx, cy) = (s.x + sx, s.y + sy)
+    v.camera(mut g, cx, cy, s.zoom, 0.0)
+    let white = b2d.hex(0xFFFFFF)
+    g.color(white)
+    g.place(s.ground.image, b2d.Place { x: 0.0, y: TOP, sx: 1.0 / s.ground_k, sy: 1.0 / s.ground_k })
+    let half = v.w * 0.5 / s.zoom + 90.0
+    let (x0, x1) = (cx - half, cx + half)
+    let (y0, y1) = (cy - v.h * 0.5 / s.zoom - 20.0, cy + v.h * 0.5 / s.zoom + 110.0)
+    if n.place == 1 { draw_wheel(mut g, a, t) }
+
+    // What lies flat.
+    for p in n.patches { draw_patch(mut g, a, p, t) }
+    // Shadows of the moon, all together.
+    let ink = b2d.hex(0x140C28)
+    g.color(ink.with_alpha(0.3))
+    for p in n.props { if p.r > 0.0 && p.x > x0 && p.x < x1 { g.ellipse(p.x + 10.0, p.y * Q + 3.0, p.r * 1.35, p.r * 0.72) } }
+    let shade = ink.with_alpha(0.34)
+    for f in n.foes {
+        if f.state == UNDER || f.x < x0 || f.x > x1 { continue }
+        let y = f.y * Q
+        if y < y0 || y > y1 { continue }
+        let k = bones(f.look).size * f.size
+        g.color(ink.with_alpha(0.3))
+        g.ellipse(f.x, y + 1.0, radius(f.kind) * 1.15, radius(f.kind) * 0.55)
+        if f.state == RISE { continue }
+        // The moon is behind them, so the shadow of each one falls to the front.
+        let c = a.cell(f.look, frame_of(f))
+        let q = a.crowd.k
+        let bone = bones(f.look)
+        let (left, right, up) = (bone.left * k * f.face, bone.right * k * f.face, bone.up * k)
+        let (lx, ly) = (up * 0.34 + f.z * 0.4, up * 0.3)
+        let h = c.h * bone.up / (bone.up + 12.0)
+        let _ = q
+        g.quad(c, b2d.Corner { x: f.x - left + lx, y: y + ly, u: 0.0, v: 0.0, color: shade }, b2d.Corner { x: f.x + right + lx, y: y + ly, u: c.w, v: 0.0, color: shade }, b2d.Corner { x: f.x + right, y, u: c.w, v: h, color: shade }, b2d.Corner { x: f.x - left, y, u: 0.0, v: h, color: shade })
+    }
+    g.color(ink.with_alpha(0.34))
+    for i in 0..n.people.to_u64() { let h = n.heroes[i]; g.ellipse(h.x + 5.0, h.y * Q + 1.0, 21.0, 9.0) }
+    for b in n.bosses { if !b.away() { g.ellipse(b.x + 12.0, b.y * Q + 4.0, 64.0, 25.0) } }
+    if n.dog.level > 0 { g.ellipse(n.dog.x + 3.0, n.dog.y * Q, 20.0, 7.0) }
+    for c in n.coins { if c.x > x0 && c.x < x1 { g.ellipse(c.x, c.y * Q + 1.0, 6.0, 2.6) } }
+    for q in n.shots { if q.kind == S_GARLIC || q.kind == S_SPIT || q.kind == S_STONE || q.kind == S_BOMB { g.ellipse(q.x, q.y * Q, 12.0, 6.0) } }
+    // The ring under each person, and where each one looks.
+    if !n.demo {
+        for i in 0..n.people.to_u64() {
+            let h = n.heroes[i]
+            if h.down { continue }
+            let c = b2d.hex(HERO_COLORS[i]).mix(white, 0.25)
+            g.color(c.with_alpha(0.75))
+            g.line_width(3.0)
+            g.ellipse_line(h.x, h.y * Q + 1.0, 27.0, 14.0)
+            let (px, py) = (h.x + h.look_x * 46.0, (h.y + h.look_y * 46.0) * Q)
+            let (qx, qy) = (h.look_x * 13.0, h.look_y * 13.0 * Q)
+            let (wx, wy) = (-h.look_y * 9.0, h.look_x * 9.0 * Q)
+            g.triangle(px + qx, py + qy, px + wx, py + wy, px - wx, py - wy)
+        }
+    }
+    g.color(white)
+
+    // Everything that stands, from the back to the front.
+    for k in 0..ROWS { s.rows[k] = NONE }
+    s.links.clear()
+    s.things.clear()
+    for i in 0..n.props.len() { let p = n.props[i]; if p.x > x0 - 170.0 && p.x < x1 + 170.0 && p.y * Q < y1 + 200.0 { s.list(p.y, D_PROP, i) } }
+    for i in 0..n.foes.len() { let f = n.foes[i]; if f.x > x0 && f.x < x1 && f.y * Q > y0 && f.y * Q < y1 { s.list(f.y, D_FOE, i) } }
+    for i in 0..n.corpses.len() { s.list(n.corpses[i].y, D_CORPSE, i) }
+    for i in 0..n.people.to_u64() { s.list(n.heroes[i].y, D_HERO, i) }
+    for i in 0..n.bosses.len() { s.list(n.bosses[i].y, D_BOSS, i) }
+    for i in 0..n.owls.len() { s.list(n.owls[i].y, D_OWL, i) }
+    for i in 0..n.fences.len() { s.list(n.fences[i].y, D_FENCE, i) }
+    for i in 0..n.coins.len() { s.list(n.coins[i].y, D_COIN, i) }
+    for i in 0..n.items.len() { s.list(n.items[i].y, D_ITEM, i) }
+    for i in 0..n.limbs.len() { s.list(n.limbs[i].y, D_LIMB, i) }
+    for i in 0..n.shots.len() { s.list(n.shots[i].y, D_SHOT, i) }
+    if n.dog.level > 0 { s.list(n.dog.y, D_DOG, 0) }
+    for row in 0..ROWS {
+        let at = s.rows[row]
+        while at != NONE {
+            let thing = s.things[at.to_u64()]
+            at = s.links[at.to_u64()]
+            let i = (thing & 0xFFFF).to_u64()
+            match thing >> 16 {
+                0 => draw_prop(mut g, a, n.props[i], t, n)
+                1 => draw_foe(mut g, a, n.foes[i])
+                2 => {
+                    let h = n.heroes[i]
+                    let blink = h.safe > 0.0 && h.roll <= 0.0 && std.f32.fract(h.safe * 7.0) > 0.6 && n.phase == .Fight
+                    if !blink { draw_hero(mut g, a, i, h, h.x, h.y * Q, 0.4, t) }
+                }
+                3 => { let b = n.bosses[i]; draw_boss(mut g, a, b, b.x, b.y * Q, t) }
+                4 => draw_corpse(mut g, a, n.corpses[i])
+                5 => { let o = n.owls[i]; draw_owl(mut g, a, o, o.x, o.y * Q, t) }
+                6 => {
+                    let w = n.fences[i]
+                    let k = 0.66 * rk.pop(rk.min(1.0, w.age * 2.5))
+                    rk.put_with(mut g, if w.life > 4.0 { a.fence } else { a.fence2 }, w.x, w.y * Q + 4.0, w.hit * 0.05 * std.f32.sin(t * 50.0), k, k)
+                }
+                7 => draw_dog(mut g, a, n.dog, n.dog.x, n.dog.y * Q, 0.44, t)
+                8 => { let c = n.coins[i]; let turn = std.f32.cos(c.age * 9.0 + i.to_f32()); let q = if c.worth >= 4 { a.medal } else { a.coin }; rk.put_with(mut g, q, c.x, c.y * Q - c.z - 8.0, 0.0, turn * 0.36, 0.36) }
+                9 => draw_item(mut g, a, n.items[i], t)
+                10 => {
+                    let l = n.limbs[i]
+                    let f = a.figure(n.place, l.look)
+                    let k = l.size * rk.min(1.0, (1.5 - l.age) * 4.0)
+                    rk.put_with(mut g, if l.what == 0 { f.head } else { f.arm }, l.x, l.y * Q - l.z - 6.0, l.turn, k, k)
+                }
+                _ => draw_shot(mut g, a, n.shots[i], t)
+            }
+        }
+    }
+    for b in n.bits { if b.x > x0 && b.x < x1 { draw_bit(mut g, a, b) } }
+    g.color(white)
+    for b in n.booms { draw_boom(mut g, a, b) }
+    s.darken(mut g, v, a, n, cx, cy)
+    v.camera(mut g, cx, cy, s.zoom, 0.0)
+    s.shine(mut g, v, a, n, t, x0, x1)
+    // Rain and snow are only a few lines.
+    draw_weather(mut g, v, a, n)
+    if n.flash > 0.0 { v.hud(mut g); g.color(b2d.hex(n.flash_color).with_alpha(rk.min(0.5, n.flash * 0.6))); g.rect(0.0, 0.0, v.w, v.h) }
+    g.color(white)
+}
+
+fn draw_wheel(mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    // The big wheel turns behind the fair.
+    let (x, y) = (900.0f32, -200.0f32)
+    let turn = t * 0.12
+    rk.put_with(mut g, a.props[prop_named("wheel")], x, y, turn, 0.94, 0.94)
+    for k in 0..8u32 {
+        let (s, c) = std.f32.sin_cos(turn + k.to_f32() * 0.7854)
+        let p = a.props[prop_named(match k % 3 { 0 => "cabin1", 1 => "cabin2", _ => "cabin3" })]
+        rk.put_with(mut g, p, x + c * 162.0, y + s * 162.0, 0.08 * std.f32.sin(t * 1.3 + k.to_f32()), 0.66, 0.66)
+    }
+}
+
+fn draw_prop(mut g: b2d.Game, a: Art, p: Prop, t: f32, n: Night) needs { b2d.Host } {
+    let part = a.props[p.kind]
+    let y = p.y * Q
+    // The leaves move a little in the wind.
+    let name = PROPS[p.kind]
+    let sway = if name == "balloons" { 0.05 * std.f32.sin(t * 1.4 + p.x) } else if name == "willow" || name == "reeds" { 0.018 * std.f32.sin(t * 1.1 + p.x) } else { 0.0 }
+    let q: f32 = if p.flip { -p.size } else { p.size }
+    if name == "round_low" { draw_round(mut g, a, p, t); return }
+    if p.r > 0.0 && p.r < 60.0 {
+        // Who stands behind a high thing can be seen through it.
+        let hide = false
+        for i in 0..n.people.to_u64() { let h = n.heroes[i]; if h.y < p.y && std.f32.abs(h.x - p.x) < part.w * 0.34 * p.size && y - h.y * Q < part.h * 0.8 * p.size { hide = true } }
+        if hide && part.h > 90.0 { g.color(b2d.hex(0xFFFFFF).with_alpha(0.5)) }
+    }
+    rk.put_with(mut g, part, p.x, y, sway, q, p.size)
+    if a.has_on[p.kind] { rk.put_with(mut g, a.ons[p.kind], p.x, y, sway, q, p.size) }
+    g.color(b2d.hex(0xFFFFFF))
+}
+fn draw_round(mut g: b2d.Game, a: Art, p: Prop, t: f32) needs { b2d.Host } {
+    // The roundabout: the horses go round between the floor and the roof.
+    let y = p.y * Q
+    rk.put(mut g, a.props[p.kind], p.x, y)
+    for half in 0..2u32 {
+        for k in 0..6u32 {
+            let (s, c) = std.f32.sin_cos(t * 0.5 + k.to_f32() * 1.0472)
+            if (half == 0) != (s < 0.0) { continue }
+            let hy = y - 44.0 + s * 22.0 + 9.0 * std.f32.sin(t * 2.2 + k.to_f32() * 2.0)
+            g.color(b2d.hex(0xFFD23B))
+            g.line_width(4.0)
+            g.line(p.x + c * 82.0, y - 150.0, p.x + c * 82.0, y - 12.0 + s * 18.0)
+            g.color(b2d.hex(0xFFFFFF))
+            rk.put_with(mut g, a.props[prop_named("horse")], p.x + c * 82.0, hy, 0.0, if s > 0.0 { 0.62 } else { -0.55 }, if s > 0.0 { 0.62 } else { 0.55 })
+        }
+    }
+    rk.put(mut g, a.props[prop_named("round_top")], p.x, y)
+}
+
+fn draw_foe(mut g: b2d.Game, a: Art, f: Foe) needs { b2d.Host } {
+    let y = f.y * Q
+    if f.state == UNDER {
+        let k = 0.36 + 0.05 * std.f32.sin(f.t * 30.0)
+        rk.put_with(mut g, a.dirt, f.x, y, 0.0, k, k)
+        return
+    }
+    let q = a.crowd.k * f.size
+    let c = a.cell(f.look, frame_of(f))
+    if f.state == RISE {
+        // Only what is over the ground can be seen.
+        let bone = bones(f.look)
+        let k = rk.smooth(rk.min(1.0, f.t / 0.85))
+        let (left, right, up) = (bone.left * bone.size * f.size * f.face, bone.right * bone.size * f.size * f.face, bone.up * bone.size * f.size)
+        let shake = std.f32.sin(f.t * 40.0) * 2.0 * (1.0 - k)
+        let w = b2d.hex(0xFFFFFF)
+        let h = c.h * k
+        g.quad(c, b2d.Corner { x: f.x - left + shake, y: y - up * k, u: 0.0, v: 0.0, color: w }, b2d.Corner { x: f.x + right + shake, y: y - up * k, u: c.w, v: 0.0, color: w }, b2d.Corner { x: f.x + right + shake, y: y + 2.0, u: c.w, v: h, color: w }, b2d.Corner { x: f.x - left + shake, y: y + 2.0, u: 0.0, v: h, color: w })
+        rk.put_with(mut g, a.dirt, f.x, y + 5.0, 0.0, 0.42 * (1.3 - 0.6 * k), 0.4 * (1.3 - 0.8 * k))
+        return
+    }
+    if f.salt > 0.0 && f.hit <= 0.0 { g.color(b2d.hex(0xD9E8FF)) }
+    if f.burn > 0.0 { g.color(b2d.hex(0xFFB48A)) }
+    if f.state == STUN { g.color(b2d.hex(0x9FF0FF)) }
+    let shiver = if f.state == STUN { std.f32.sin(f.t * 90.0) * 2.5 } else { 0.0 }
+    g.place(c, b2d.Place { x: f.x + shiver, y: y - f.z, sx: q * f.face, sy: q })
+    g.color(b2d.hex(0xFFFFFF))
+}
+fn draw_corpse(mut g: b2d.Game, a: Art, c: Corpse) needs { b2d.Host } {
+    let k = c.t / 0.62
+    let q = a.crowd.k * c.size
+    let flat = if k > 0.55 { 1.0 - (k - 0.55) / 0.45 } else { 1.0 }
+    g.color((if c.how == 1 { b2d.hex(0xEAF4FF) } else if c.how == 2 { b2d.hex(0x5A4048) } else { b2d.hex(0xFFFFFF).mix(b2d.hex(goo_color(c.look)), k) }).with_alpha(rk.min(1.0, flat * 1.8)))
+    g.push()
+    g.move_by(c.x, c.y * Q - c.z)
+    g.scale(1.0 + (1.0 - flat) * 0.35, 0.35 + 0.65 * flat)
+    g.place(a.cell(c.look, if c.t < 0.07 { F_WHITE } else { F_HURT }), b2d.Place { x: 0.0, y: 0.0, angle: c.turn, sx: q * c.face, sy: q })
+    g.pop()
+    g.color(b2d.hex(0xFFFFFF))
+}
+fn draw_item(mut g: b2d.Game, a: Art, it: Item, t: f32) needs { b2d.Host } {
+    if it.left < 4.0 && std.f32.fract(it.left * 4.0) > 0.6 { return }
+    let k = rk.pop(rk.min(1.0, it.age * 3.0)) * 0.6
+    let hop = std.f32.abs(std.f32.sin(t * 3.2 + it.x)) * 6.0
+    let p = if it.kind == 0 { a.crate } else if it.kind == 1 { a.lunch } else { a.gift }
+    rk.put_with(mut g, p, it.x, it.y * Q - hop, 0.06 * std.f32.sin(t * 3.2), k, k)
+}
+
+fn draw_shot(mut g: b2d.Game, a: Art, s: Shot, t: f32) needs { b2d.Host } {
+    let (x, y) = (s.x, s.y * Q - s.z)
+    let turn = std.f32.atan2(s.vy * Q, s.vx)
+    match s.kind {
+        0 => {
+            g.color(b2d.hex(0xFFE9A0).with_alpha(0.5))
+            g.line_width(4.0)
+            g.line(x, y, x - s.vx * 0.035, y - s.vy * Q * 0.035)
+            g.color(b2d.hex(0xFFFFFF))
+            rk.put_with(mut g, a.nail, x, y, turn, 0.6, 0.6)
+        }
+        1 => {
+            g.color(b2d.hex(0xFFC24A))
+            g.line_width(5.0)
+            g.line(x, y, x - s.vx * 0.03, y - s.vy * Q * 0.03)
+            g.color(b2d.hex(0xFFF6D0))
+            g.circle(x, y, 3.5)
+        }
+        2 => {
+            let k = s.age / 0.36
+            g.color(b2d.hex(0xF4FAFF).with_alpha(0.85 - 0.5 * k))
+            for i in 0..3u32 { let (p, q) = std.f32.sin_cos(i.to_f32() * 2.1 + s.x); g.circle(x + q * 13.0 * k, y + p * 10.0 * k, 2.8 - k) }
+        }
+        3 => {
+            let k = s.age / 0.6
+            let c = b2d.hex(0xFFF2A0).mix(b2d.hex(0xFF7A2A), rk.min(1.0, k * 1.8)).mix(b2d.hex(0x4A3448), rk.max(0.0, k * 2.2 - 1.2))
+            g.color(c.with_alpha(rk.min(0.92, (1.0 - k) * 2.2)))
+            rk.put_with(mut g, a.puff, x, y - k * 16.0, s.age * 5.0 + s.x, 0.16 + 0.44 * k, 0.16 + 0.42 * k)
+        }
+        4 => {
+            g.color(b2d.hex(0xFFFFFF).with_alpha(0.9))
+            rk.put_with(mut g, a.ghost, x, y + 14.0, 0.2 * std.f32.sin(t * 20.0 + s.y), if s.vx < 0.0 { -0.44 } else { 0.44 }, 0.44 + 0.06 * std.f32.sin(s.age * 30.0))
+        }
+        5 => rk.put_with(mut g, a.garlic, x, y, s.age * s.spin, 0.52, 0.52)
+        6 => {
+            let hop = std.f32.abs(std.f32.sin(s.age * 14.0)) * 7.0
+            rk.put_with(mut g, a.coffin, x, s.y * Q - 20.0 - hop, turn + 0.06 * std.f32.sin(s.age * 28.0), 0.92, 0.92)
+        }
+        10 => rk.put_with(mut g, a.spit, x, y, std.f32.atan2(s.vy * Q - s.vz, s.vx), 0.55, 0.55)
+        11 => { let k = 0.62 + 0.08 * std.f32.sin(t * 16.0 + s.spin); rk.put_with(mut g, a.note, x, y, 0.2 * std.f32.sin(t * 9.0 + s.spin), k, k) }
+        12 => rk.put_with(mut g, a.bomb, x, y, s.age * s.spin, 0.6, 0.6)
+        _ => rk.put_with(mut g, a.tomb, x, y + 16.0, s.age * s.spin, 0.55, 0.55)
+    }
+    g.color(b2d.hex(0xFFFFFF))
+}
+
+fn draw_patch(mut g: b2d.Game, a: Art, p: Patch, t: f32) needs { b2d.Host } {
+    let (x, y) = (p.x, p.y * Q)
+    let come = rk.pop(rk.min(1.0, p.age * 5.0))
+    let fade = rk.min(1.0, p.left * 2.0)
+    match p.kind {
+        0 => {
+            let part = a.goos[(p.seed % 3).to_u64()]
+            let k = p.r / 62.0 * come
+            g.push()
+            g.move_by(x, y)
+            g.scale(1.0, 0.72)
+            g.color(b2d.hex(rk.INK).with_alpha(0.75 * fade))
+            rk.put_with(mut g, part, 0.0, 4.0, p.seed.to_f32(), k * 1.12, k * 1.12)
+            g.color(b2d.hex(0xA8F04A).with_alpha(fade))
+            rk.put_with(mut g, part, 0.0, 0.0, p.seed.to_f32(), k, k)
+            g.color(b2d.hex(0xE4FFB0).with_alpha(fade))
+            for i in 0..3u32 { let q = std.f32.fract(t * 0.8 + i.to_f32() * 0.37); let (s, c) = std.f32.sin_cos(i.to_f32() * 2.3 + p.x); g.circle(c * p.r * 0.45, s * p.r * 0.4, 5.0 * q * (1.0 - q) * 4.0) }
+            g.pop()
+        }
+        1 => {
+            for i in 0..3u32 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 2.1 + p.seed.to_f32())
+                let k = (0.4 + 0.1 * std.f32.sin(t * 17.0 + i.to_f32() * 2.0)) * fade
+                rk.put_with(mut g, a.flame, x + c * p.r * 0.5, y + s * p.r * 0.3 - 8.0, 0.1 * std.f32.sin(t * 11.0 + i.to_f32()), k, k * 1.15)
+            }
+        }
+        2 => {
+            for i in 0..5u32 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 1.2566 + t * 0.7 + p.x)
+                g.color(b2d.hex(0xE4FFC0).with_alpha(0.34 * fade))
+                rk.put_with(mut g, a.puff, x + c * p.r * 0.5, y + s * p.r * 0.36 - 12.0, t * 0.5 + i.to_f32(), 0.9 * come, 0.7 * come)
+            }
+        }
+        3 => {
+            let k = 1.0 - p.left / (p.left + p.age + 0.001)
+            g.color(b2d.hex(0xFF3B5C).with_alpha(0.22 + 0.12 * std.f32.sin(t * 22.0)))
+            g.ellipse(x, y, p.r, p.r * Q)
+            g.color(b2d.hex(0xFF3B5C).with_alpha(0.45))
+            g.ellipse(x, y, p.r * k, p.r * k * Q)
+            g.color(b2d.hex(0xFFD0D8))
+            g.line_width(3.0)
+            g.ellipse_line(x, y, p.r, p.r * Q)
+        }
+        _ => {
+            let k = p.age / (p.age + rk.max(0.0, p.left))
+            g.color(b2d.hex(rk.INK).with_alpha(0.6 * (1.0 - k)))
+            g.line_width(20.0)
+            g.ellipse_line(x, y + 3.0, p.r * k + 6.0, (p.r * k + 6.0) * Q)
+            g.color(b2d.hex(0xFFF0B0).with_alpha(rk.min(1.0, (1.0 - k) * 3.0)))
+            g.line_width(11.0)
+            g.ellipse_line(x, y, p.r * k + 4.0, (p.r * k + 4.0) * Q)
+        }
+    }
+    g.color(b2d.hex(0xFFFFFF))
+}
+
+fn draw_bit(mut g: b2d.Game, a: Art, b: Bit) needs { b2d.Host } {
+    let (x, y) = (b.x, b.y * Q - b.z)
+    let k = b.age / b.life
+    match b.kind {
+        0 => {
+            let r = b.size * (1.0 - 0.4 * k) * 0.72
+            g.color(b2d.hex(rk.INK))
+            g.circle(x, y, r + 2.2)
+            g.color(b2d.hex(b.color))
+            g.circle(x, y, r)
+        }
+        1 => { g.color(b2d.hex(b.color).with_alpha(0.5 * (1.0 - k))); rk.put_with(mut g, a.puff, x, y - k * 8.0, b.turn * 0.2, b.size * (0.03 + 0.05 * k), b.size * (0.03 + 0.05 * k)) }
+        2 => { g.color(b2d.hex(b.color).with_alpha(1.0 - k)); g.line_width(3.0); g.line(x, y, x - b.vx * 0.04, y - (b.vy * Q - b.vz) * 0.04) }
+        4 => { g.color(b2d.hex(0xFFFFFF).with_alpha(1.0 - k)); rk.put_with(mut g, a.flame, x, y, 0.0, 0.3 * (1.0 - 0.6 * k), 0.34 * (1.0 - 0.6 * k)) }
+        6 => { g.color(b2d.hex(0xFFFFFF)); rk.put_with(mut g, a.shell, x, y, b.turn, 0.5, 0.5) }
+        7 => { g.color(b2d.hex(0xFFFFFF).with_alpha(rk.min(1.0, (1.0 - k) * 3.0))); rk.put_with(mut g, a.bone, x, y, b.turn, 0.4, 0.4) }
+        _ => { g.color(b2d.hex(b.color).with_alpha(rk.min(1.0, (1.0 - k) * 3.0))); rk.put_with(mut g, a.chunk, x, y, b.turn, b.size * 0.06, b.size * 0.06) }
+    }
+}
+fn draw_boom(mut g: b2d.Game, a: Art, b: Boom) needs { b2d.Host } {
+    let k = b.age / 0.34
+    if b.kind == 1 {
+        // The flash in front of a weapon.
+        if k > 0.35 { return }
+        g.color(b2d.hex(0xFFB03A))
+        rk.put_with(mut g, a.flame, b.x, b.y * Q - 28.0, b.turn + 1.5708, b.r / 48.0, b.r / 34.0)
+        g.color(b2d.hex(0xFFFFFF))
+        return
+    }
+    let y = b.y * Q - 18.0
+    let q = b.r / 106.0 * (0.45 + 0.75 * rk.pop(rk.min(1.0, k * 1.6)))
+    let fade = rk.min(1.0, (1.0 - k) * 2.4)
+    g.color(b2d.hex(0xFFB03A).with_alpha(fade))
+    rk.put_with(mut g, a.boom, b.x, y, b.turn, q * 1.1, q * 0.95)
+    g.color(b2d.hex(0xFFF6C8).with_alpha(fade))
+    rk.put_with(mut g, a.boom, b.x, y, b.turn + 0.4, q * 0.66, q * 0.58)
+    g.color(b2d.hex(0xFFFFFF).with_alpha(0.7 * (1.0 - k)))
+    g.line_width(7.0 * (1.0 - k) + 1.0)
+    g.ellipse_line(b.x, y + 14.0, b.r * (0.5 + 0.9 * k), b.r * (0.5 + 0.9 * k) * Q)
+    g.color(b2d.hex(0xFFFFFF))
+}

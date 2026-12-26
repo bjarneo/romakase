@@ -1,0 +1,73 @@
+/// What the game keeps: the open places, the records, and a night that is not over.
+namespace game
+
+struct Book {
+    /// How many places are open.
+    open: u32
+    /// The best wave of the endless mode in each place, and how many fell there.
+    best: [u32; 4]
+    fell: [u32; 4]
+    /// The night at the last shop, as numbers.
+    night: Vec<u32>
+    /// A test does not change the files of the player.
+    silent: bool
+}
+fn Book.new(silent: bool) -> Book { Book { open: 1, best: [0, 0, 0, 0], fell: [0, 0, 0, 0], night: [], silent } }
+
+fn Book.read(mut b: Book, g: b2d.Game) needs { b2d.Host } fails { b2d.Error } {
+    if b.silent { return }
+    if g.load("night.txt")? is .Some(text) {
+        for line in text.lines() {
+            let f = line.split(" ")
+            if f.len() < 2 { continue }
+            if f[0] == "open" { b.open = rk.clamp(number(f[1]), 1.0, 4.0).to_u32() }
+            for i in 0..4u64 { if f[0] == "best${i}" && f.len() > 2 { b.best[i] = rk.clamp(number(f[1]), 0.0, 9999.0).to_u32(); b.fell[i] = rk.clamp(number(f[2]), 0.0, 9999999.0).to_u32() } }
+            if f[0] == "night" { b.night.clear(); for i in 1..f.len() { b.night.push(rk.clamp(number(f[i]), 0.0, 9999999.0).to_u32()) } }
+        }
+        if b.night.len() != 21 || b.night[0] > 3 || b.night[2] < 1 || b.night[2] > 20 { b.night.clear() }
+    }
+}
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32() }
+fn Book.write(b: Book, mut g: b2d.Game) needs { b2d.Host } {
+    if b.silent { return }
+    let text = "open ${b.open}\n"
+    for i in 0..4u64 { text.push("best${i} ${b.best[i]} ${b.fell[i]}\n") }
+    if b.night.len() > 0 { text.push("night"); for x in b.night { text.push(" ${x}") }; text.push("\n") }
+    try { g.save("night.txt", text)? } catch { _ => {} }
+}
+
+/// Note the wave of an endless night. Returns true when it is the best one.
+fn Book.mark(mut b: Book, n: Night) -> bool {
+    let p = n.place.to_u64()
+    if n.wave < b.best[p] || n.wave == b.best[p] && n.kills <= b.fell[p] { return false }
+    b.best[p] = n.wave
+    b.fell[p] = n.kills
+    true
+}
+
+/// Keep the night at the shop, before the next wave.
+fn Book.keep(mut b: Book, n: Night) {
+    b.night = [
+        n.place, n.people, n.wave + 1, n.purse, n.hearts, n.dog.level, n.owls.len().to_u32(), n.fences.len().to_u32(), n.kills, n.combo_best
+        n.guns[0], n.guns[1], n.guns[2], n.guns[3], n.guns[4], n.guns[5], n.guns[6], n.guns[7], n.heroes[0].life, n.heroes[1].life, n.earned
+    ]
+}
+/// Go on with that night.
+fn Book.go_on(b: Book, seed: u64) -> Night {
+    let q = b.night
+    let n = Night.new(q[0], std.num.max(1, std.num.min(2, q[1])), false, false, seed)
+    n.purse = 9999999
+    for _ in 0..std.num.min(4, q[6]) { let _ = n.buy(W_OWL) }
+    for _ in 0..(std.num.min(6, q[7]) + 1) / 2 { let _ = n.buy(W_FENCE) }
+    for _ in 0..std.num.min(3, q[5]) { let _ = n.buy(W_DOG) }
+    n.hearts = std.num.max(5, std.num.min(10, q[4]))
+    n.purse = q[3]
+    n.kills = q[8]
+    n.combo_best = q[9]
+    for i in 0..8u64 { n.guns[i] = std.num.min(3, q[10 + i]) }
+    n.guns[0] = std.num.max(1, n.guns[0])
+    for i in 0..2u64 { n.heroes[i].life = std.num.max(1, std.num.min(n.hearts, q[18 + i])) }
+    n.earned = q[20]
+    n.start_wave(q[2])
+    n
+}
