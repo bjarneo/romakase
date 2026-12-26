@@ -54,8 +54,7 @@ cd "$work"
 [[ -f package.lock ]] || blood pkg lock >/dev/null
 if [[ $what == pack ]]; then
   BLOOD_CPU=generic blood build game.main --release -o "$work/game-pack"
-  B2D_PACK="data:${3:?name the file}" "$work/game-pack"
-  exit
+  exec "$HERE/tools/pack.py" "$work/game-pack" "$game/data" "${3:?name the file}"
 fi
 blood build game.main --release -o "$work/game"
 cd "$game/data"

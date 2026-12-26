@@ -6,6 +6,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 |---|---|---|
 | `goats` | Goat Football: two goats against two goats, and one huge ball | 1-2 |
 | `graveyard` | Graveyard Shift: hold the zombies back, wave after wave | 1-2 |
+| `grudge` | Grudge Monsters: two teams, silly weapons, and ground that breaks, on 20 maps | 1-2 |
 | `pinball` | Midnight Pinball: three haunted tables with missions | 1-4 |
 | `powder` | Powder Panic: ski down for ever, before the snow monster eats you | 1-2 |
 | `sumo` | Sumo Slimes: push the others off the ice | 1-2 |
@@ -19,7 +20,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 | `SLUG/data/` | What goes in the program: `art.png`, `art.txt`, `font.ttf`, sounds and music. |
 | `SLUG/sounds.txt` | Where each sound comes from. `tools/sound.sh` writes it. |
 | `shared/src/rk.blood` | The kit for all games: screen size, picture parts, text, players, menus, pause. |
-| `tools/` | `build.sh`, `atlas.py` and `sound.sh`. Each one explains itself at its top. |
+| `tools/` | `build.sh`, `atlas.py`, `sound.sh` and `pack.py`. Each one explains itself at its top. |
 
 ## Commands
 
@@ -89,3 +90,5 @@ The compiler is in `~/.cache/romakase-b2d/blood`, and the Python tools are in `~
 - `g.play_music_with` opens the file and decodes one second in the same frame. Start a song in a quiet moment.
 - `B2D_SHOT` and `B2D_FILM` always use the same random numbers. Put a number in the scene name to get another run.
 - `rk.Pause` holds the music, but not the sound loops. The game must hold its own loops.
+- `B2D_PACK` stores `data/font.ttf`, but the games load `font.ttf`. Use `tools/build.sh SLUG pack OUT.b2d`, which stores the right names.
+- A test must not save. When `rk.scene()` is not empty, do not call `g.save`.
