@@ -1,0 +1,110 @@
+/// Tests without a picture: thousands of balls in random directions, and 30 balls that the computer plays.
+namespace game
+
+/// The squares of the table where a ball can be, from the lane of the plunger on.
+fn reach(t: Table) -> Vec<bool> {
+    let far = 4.0f32
+    let ok: Vec<bool> = Vec.filled<bool>(140 * 250, false)
+    let open: Vec<bool> = Vec.filled<bool>(140 * 250, false)
+    for y in 0..250u64 { for x in 0..140u64 {
+        let (px, py) = (x.to_f32() * far + 2.0, y.to_f32() * far + 2.0)
+        let free = py < 950.0 && px > 12.0 && px < 548.0 && py > 12.0
+        for p in t.prims {
+            if p.kind == .Gate || p.kind == .Target || p.kind == .Bumper { continue }
+            let (d, _, _) = away(p, px, py)
+            if d < p.half + BALL - 5.0 { free = false; break }
+        }
+        open[y * 140 + x] = free
+    } }
+    let todo: Vec<u64> = [(889 / 4) * 140 + 524 / 4]
+    ok[todo[0]] = true
+    while todo.len() > 0 {
+        let at = todo[todo.len() - 1]
+        todo.truncate(todo.len() - 1)
+        let (x, y) = (at % 140, at / 140)
+        for k in 0..4u32 {
+            if (k == 0 && x == 0) || (k == 1 && x == 139) || (k == 2 && y == 0) || (k == 3 && y == 249) { continue }
+            let n = match k { 0 => at - 1, 1 => at + 1, 2 => at - 140, _ => at + 140 }
+            if open[n] && !ok[n] { ok[n] = true; todo.push(n) }
+        }
+    }
+    ok
+}
+fn inside(ok: Vec<bool>, b: Ball) -> bool {
+    if b.x < 0.0 || b.y < 0.0 || b.x >= 560.0 || b.y >= 1000.0 { return false }
+    ok[(b.y / 4.0).to_u64() * 140 + (b.x / 4.0).to_u64()]
+}
+
+/// Shoot balls from everywhere in all directions, with flippers that move by chance.
+fn stress(id: u32, many: u32) -> str needs { b2d.Host } fails { b2d.Error } {
+    let w = World.new(Table.load(id)?)
+    let ok = reach(w.t)
+    let dice = b2d.Random.new(99 + many.to_u64() + id.to_u64())
+    let (out, shot, jammed): (u32, u32, u32) = (0, 0, 0)
+    let where_ = ""
+    let spots = ""
+    while shot < many {
+        w.balls.clear()
+        while w.balls.len() < 3 {
+            let b = Ball { x: dice.range(20.0, 500.0), y: dice.range(24.0, 800.0), vx: dice.range(-1690.0, 1690.0), vy: dice.range(-1690.0, 1690.0), mode: .Free }
+            if !inside(ok, b) { continue }
+            let bad = false
+            for m in w.movers { if std.f32.hypot(b.x - m.x, b.y - m.y) < m.r + BALL { bad = true } }
+            for m in w.t.bumpers { if std.f32.hypot(b.x - m.x, b.y - m.y) < m.r + BALL { bad = true } }
+            if bad { continue }
+            w.balls.push(b)
+            shot += 1
+        }
+        for f in 0..260u32 {
+            if f % 7 == 0 { w.hold = [dice.chance(0.5), dice.chance(0.5)] }
+            w.update(1.0 / 60.0)
+            for h in w.hits { if h.what == .Rescue && spots.len() < 200 { spots.push(" (${h.x.to_i32()},${h.y.to_i32()})") } }
+            w.hits.clear()
+            for t in mut w.t.targets { if !t.up && t.age > 1.0 { t.up = true } }
+            for i in 0..w.balls.len() {
+                let b = w.balls[i]
+                if b.mode == .Free && !inside(ok, b) && b.y < 930.0 {
+                    out += 1
+                    if where_.len() < 200 { where_.push(" (${b.x.to_i32()},${b.y.to_i32()})") }
+                    w.balls[i].mode = .Gone
+                }
+            }
+        }
+    }
+    "table ${id}: ${shot} balls, ${out} left the table, ${w.rescues} rescues, fastest ${w.fastest.to_u32()}${where_}${spots}\n"
+}
+
+/// The computer plays 30 balls with all rules.
+fn measure(id: u32, balls: u32, skill: f32) -> str needs { b2d.Host } fails { b2d.Error } {
+    let w = World.new(Table.load(id)?)
+    let bot = Bot.new(Table.load(id)?, 5 + id.to_u64(), skill)
+    let r = Rules.new(id, 1, balls, 11)
+    r.serve(mut w)
+    let (least, most, last): (f32, f32, f32) = (9999.0, 0.0, 0.0)
+    let times: Vec<f32> = []
+    let frames: u64 = 0
+    while r.phase != .Over && frames < 1000000 {
+        frames += 1
+        let (hold, fly) = bot.think(w, r.want(), 1.0 / 60.0)
+        w.hold = hold
+        if fly >= 0.0 { w.launch(fly) }
+        w.update(1.0 / 60.0)
+        let was = r.phase
+        r.update(mut w, 1.0 / 60.0)
+        r.cues.clear()
+        if r.phase == .Bonus && was == .Play {
+            let t = r.tally.time - last
+            last = r.tally.time
+            least = rk.min(least, t)
+            most = rk.max(most, t)
+            times.push(t)
+        }
+    }
+    times.sort_by({ a, b => if a < b { .Less } else if a > b { .Greater } else { .Equal } })
+    let t = r.tally
+    let out = "${TABLES[id.to_u64()]}: ${t.balls} balls, ${(t.time / t.balls.to_f32()).to_u32()} s each (${least.to_u32()} to ${most.to_u32()}, middle ${times[times.len() / 2].to_u32()}), ${dots(r.players[0].score / t.balls.to_u64())} points each\n"
+    out.push("  missions: ")
+    for k in 0..5u32 { out.push("${task(id, k).name} ${t.started[k.to_u64()]}/${t.won[k.to_u64()]}, ") }
+    out.push("\n  multiball ${t.multi}, jackpots ${t.jackpots}, saves ${t.saves}, kickers ${t.kicks}, ramps ${t.ramps[0]} and ${t.ramps[1]}, rescues ${w.rescues}, speed ${w.slowest.to_u32()} to ${w.fastest.to_u32()}\n")
+    out
+}

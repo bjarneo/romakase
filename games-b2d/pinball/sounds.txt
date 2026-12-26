@@ -1,0 +1,33 @@
+back | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+ball | https://opengameart.org/content/metal-impact-sounds | CC0 | by Hazmat Harry
+bell | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+bubble | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+bump | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+crowd | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by 
+drain | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+drop | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+extra | https://opengameart.org/content/correct-bell | CC0 | by 
+fast0 | https://opengameart.org/content/electro-swing-type | CC0 | by isaiah658
+fast1 | https://opengameart.org/content/funked-up | CC0 | by 
+fast2 | https://opengameart.org/content/underwater-theme | CC0 | by 2DPIXX
+flap | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+flip | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+gong | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+hole | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+jack | https://opengameart.org/content/hyper-ultra-fanfare | CC0 | by 
+kick | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+launch | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+move | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+ramp | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+sling | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+spin | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+table0 | https://opengameart.org/content/electro-swing-type | CC0 | by isaiah658
+table1 | https://opengameart.org/content/funked-up | CC0 | by 
+table2 | https://opengameart.org/content/underwater-theme | CC0 | by 2DPIXX
+target | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+title | https://opengameart.org/content/catchy-swing | CC0 | by 
+voice1 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+voice2 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+wall | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+win | https://opengameart.org/content/win-sound-effect | CC0 | by Snabisch

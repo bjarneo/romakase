@@ -1,0 +1,789 @@
+/// Points, missions, multiball, tilt and turns: what the ball hits becomes a game here.
+namespace game
+
+const TABLES: [str; 3] = ["Ghost Carnival", "Mad Doctor", "Deep Sea Witch"]
+const STORIES: [str; 3] = ["The fair opens at midnight.", "He only needs one more storm.", "She wants her pearl back."]
+
+struct Task { name: str, help: str, need: u32, time: f32 }
+fn task(table: u32, n: u32) -> Task {
+    match table * 5 + n {
+        0 => Task { name: "Ghost Train", help: "Shoot the train ramp", need: 2, time: 75.0 }
+        1 => Task { name: "Ring Toss", help: "Knock over the bottles", need: 3, time: 75.0 }
+        2 => Task { name: "Wild Horses", help: "Hit the horses", need: 15, time: 75.0 }
+        3 => Task { name: "Feed the Clown", help: "Shoot into his mouth", need: 2, time: 75.0 }
+        4 => Task { name: "Midnight Parade", help: "Ramps and mouth hurt the clown", need: 10, time: 100.0 }
+        5 => Task { name: "Wake Him Up", help: "Hit the targets at the bed", need: 5, time: 75.0 }
+        6 => Task { name: "Full Power", help: "Hit the coils", need: 25, time: 75.0 }
+        7 => Task { name: "Brain Juice", help: "Shoot the glass ramp", need: 2, time: 90.0 }
+        8 => Task { name: "Suction Test", help: "Shoot into the pipe", need: 3, time: 75.0 }
+        9 => Task { name: "He Is Alive!", help: "Bed, ramp and pipe calm him", need: 14, time: 100.0 }
+        10 => Task { name: "Pearl Thief", help: "Shoot into the chest", need: 1, time: 75.0 }
+        11 => Task { name: "Bubble Hunt", help: "Pop the bubbles", need: 12, time: 75.0 }
+        12 => Task { name: "Tickle Time", help: "Hit the arms", need: 25, time: 75.0 }
+        13 => Task { name: "Lost in the Whirl", help: "Shoot into the whirlpool", need: 3, time: 75.0 }
+        _ => Task { name: "The Kraken", help: "Hit the arms and the head", need: 40, time: 100.0 }
+    }
+}
+
+/// The sounds of the game, by number.
+const PARTY: [u32; 4] = [0xFFC83B, 0xFF5A9C, 0x58D6FF, 0x9BFF3D]
+const S_FLIP: u32 = 0
+const S_BACK: u32 = 1
+const S_BUMP: u32 = 2
+const S_SLING: u32 = 3
+const S_TARGET: u32 = 4
+const S_DROP: u32 = 5
+const S_SPIN: u32 = 6
+const S_LANE: u32 = 7
+const S_RAMP: u32 = 8
+const S_DONE: u32 = 9
+const S_HOLE: u32 = 10
+const S_KICK: u32 = 11
+const S_LAUNCH: u32 = 12
+const S_DRAIN: u32 = 13
+const S_SAVE: u32 = 14
+const S_JACK: u32 = 15
+const S_START: u32 = 16
+const S_WIN: u32 = 17
+const S_FAIL: u32 = 18
+const S_TILT: u32 = 19
+const S_WARN: u32 = 20
+const S_EXTRA: u32 = 21
+const S_MULTI: u32 = 22
+const S_WALL: u32 = 23
+const S_VOICE: u32 = 24
+const S_BUBBLE: u32 = 25
+const S_COUNT: u32 = 26
+const S_BALL: u32 = 27
+const S_CROWD: u32 = 28
+const S_MOVE: u32 = 29
+const S_OK: u32 = 30
+const S_ZAP: u32 = 31
+const S_THUNDER: u32 = 32
+const S_GONG: u32 = 33
+
+@derive(Copy)
+struct Cue { sound: u32, volume: f32, pitch: f32, x: f32 }
+
+@derive(Copy, Eq)
+enum Phase { Serve, Play, Bonus, Over }
+
+@derive(Copy)
+struct Player {
+    score: u64 = 0
+    /// Balls that it has played, and balls that it gets again.
+    played: u32 = 0
+    again: u32 = 0
+    got_again: bool = false
+    done: [bool; 4] = [false, false, false, false]
+    /// How often it won the big final.
+    wins: u32 = 0
+    times: u32 = 1
+    lamps: [bool; 5] = [false, false, false, false, false]
+    locks: u32 = 0
+    lit: bool = false
+}
+struct Note { text: str, small: str, age: f32, long: f32, big: bool }
+struct Pop { x: f32, y: f32, text: str, age: f32, color: u32 }
+@derive(Copy)
+struct Bubble { x: f32, y: f32, r: f32, age: f32, pop: f32 }
+@derive(Copy)
+struct Spark { x: f32, y: f32, vx: f32, vy: f32, age: f32, long: f32, size: f32, color: u32 }
+
+/// What the game counted, for the test `measure`.
+struct Tally { started: [u32; 5], won: [u32; 5], multi: u32, jackpots: u32, saves: u32, kicks: u32, ramps: [u32; 4], time: f32, balls: u32 }
+
+struct Rules {
+    table: u32
+    people: u32
+    players: Vec<Player>
+    now: u64
+    most: u32
+    phase: Phase
+    age: f32
+    /// The mission that runs: 0 to 3, 4 is the final, and -1 is none.
+    mission: i32
+    pick: u32
+    count: u32
+    need: u32
+    time: f32
+    multi: bool
+    jackpot: u64
+    jacks: u32
+    ready: bool
+    /// Balls that still come from the plunger by themselves.
+    more: u32
+    more_wait: f32
+    save: f32
+    saved: u32
+    kick: [bool; 2]
+    skill: u32
+    combo: f32
+    chain: u32
+    bumps: u32
+    ramps: u32
+    shake: f32
+    warns: u32
+    tilted: bool
+    bonus: u64
+    bonus_left: u64
+    notes: Vec<Note>
+    pops: Vec<Pop>
+    cues: Vec<Cue>
+    sparks: Vec<Spark>
+    bubbles: Vec<Bubble>
+    next_bubble: f32
+    /// How the figure feels: above 0 it is glad, below 0 it is shocked, and it calms down.
+    mood: f32
+    talk: f32
+    line: str
+    flash: f32
+    flash_color: u32
+    jolt: f32
+    /// The boss was hit, or an answer of the table: seconds since then.
+    boss: f32
+    bank_wait: [f32; 3]
+    ball_time: f32
+    alive: [f32; 5]
+    /// The lamps of the three lanes at the top, and the seconds since all were lit.
+    top: [bool; 3]
+    top_age: f32
+    /// Until the plunger shoots by itself.
+    auto: f32
+    tally: Tally
+    dice: b2d.Random
+}
+
+fn color_of(table: u32) -> u32 { match table { 0 => 0xFFC83B, 1 => 0x9BFF3D, _ => 0x5FF0E8 } }
+
+fn Rules.new(table: u32, people: u32, balls: u32, seed: u64) -> Rules {
+    let r = Rules {
+        table, people, players: [], now: 0, most: balls, phase: .Serve, age: 0.0, mission: -1, pick: 0, count: 0, need: 0, time: 0.0, multi: false, jackpot: 100000, jacks: 0, ready: false
+        more: 0, more_wait: 0.0, save: 0.0, saved: 0, kick: [true, true], skill: 0, combo: 0.0, chain: 0, bumps: 0, ramps: 0, shake: 0.0, warns: 0, tilted: false, bonus: 0, bonus_left: 0
+        notes: [], pops: [], cues: [], sparks: [], bubbles: [], next_bubble: 0.0, mood: 0.0, talk: 0.0, line: "", flash: 0.0, flash_color: 0xFFFFFF, jolt: 0.0, boss: 9.0, bank_wait: [0.0, 0.0, 0.0], ball_time: 0.0
+        alive: [9.0, 9.0, 9.0, 9.0, 9.0], top: [false, false, false], top_age: 9.0, auto: 0.0
+        tally: Tally { started: [0, 0, 0, 0, 0], won: [0, 0, 0, 0, 0], multi: 0, jackpots: 0, saves: 0, kicks: 0, ramps: [0, 0, 0, 0], time: 0.0, balls: 0 }, dice: b2d.Random.new(seed)
+    }
+    for _ in 0..(if people == 0 { 1 } else { people }) { r.players.push(Player {}) }
+    r
+}
+
+fn Rules.cue(mut r: Rules, sound: u32, volume: f32, pitch: f32, x: f32) { if r.cues.len() < 24 { r.cues.push(Cue { sound, volume, pitch, x }) } }
+fn Rules.say(mut r: Rules, text: str, small: str, long: f32, big: bool) {
+    // A new big message takes the place of the old one.
+    if big { r.notes.clear() }
+    if r.notes.len() > 2 { let _ = try r.notes.remove(0) }
+    r.notes.push(Note { text: text.clone(), small: small.clone(), age: 0.0, long, big })
+}
+/// What the figure beside the table says.
+fn line_of(table: u32, what: u32) -> str {
+    match what * 3 + table {
+        0 => "Step right up!", 1 => "Do not touch that!", 2 => "Hello, little fish."
+        3 => "Show me!", 4 => "For science!", 5 => "Dive, dive!"
+        6 => "Bravo! Bravo!", 7 => "It works!", 8 => "How lovely!"
+        9 => "What a show!", 10 => "More power!", 11 => "So shiny!"
+        12 => "Oh, my bones.", 13 => "Back to the lab.", 14 => "Glub, glub."
+        15 => "Hands off!", 16 => "Careful, it leaks!", 17 => "You made waves!"
+        18 => "Three for one!", 19 => "He moves!", 20 => "It rains gold!"
+        21 => "The clown is mad!", 22 => "Run! No, stay!", 23 => "Kraken, wake up!"
+        24 => "Encore! Encore!", 25 => "My good boy!", 26 => "My sweet squid!"
+        27 => "Lucky you!", 28 => "Interesting.", _ => "The tide is kind."
+    }
+}
+fn Rules.speak(mut r: Rules, what: u32, long: f32) { r.line = line_of(r.table, what); r.talk = long }
+/// Points for the player. Three balls make them count twice.
+fn Rules.score(mut r: Rules, n: u64, x: f32, y: f32, show: bool) { r.exact(if r.multi { n * 2 } else { n }, x, y, show) }
+/// Points that never count twice: jackpots and missions, because a message shows their number.
+fn Rules.exact(mut r: Rules, n: u64, x: f32, y: f32, show: bool) {
+    r.players[r.now].score += n
+    if !show || r.pops.len() >= 12 { return }
+    // Numbers at the same place stand over each other.
+    let high = y
+    for _ in 0..3u32 { for p in r.pops { if p.age < 0.7 && std.f32.abs(p.x - x) < 90.0 && std.f32.abs(p.y - 44.0 * p.age - high) < 27.0 { high = p.y - 44.0 * p.age - 29.0 } } }
+    r.pops.push(Pop { x, y: high, text: dots(n), age: 0.0, color: 0xFFFFFF })
+}
+fn Rules.spark(mut r: Rules, x: f32, y: f32, n: u32, speed: f32, color: u32) {
+    for _ in 0..n {
+        if r.sparks.len() > 220 { return }
+        let (s, c) = std.f32.sin_cos(r.dice.range(0.0, 6.2832))
+        let v = speed * r.dice.range(0.3, 1.0)
+        r.sparks.push(Spark { x, y, vx: c * v, vy: s * v, age: 0.0, long: r.dice.range(0.25, 0.7), size: r.dice.range(2.0, 5.0), color })
+    }
+}
+/// A number with points between the thousands.
+fn dots(n: u64) -> str {
+    let s = "${n}"
+    let out = ""
+    for i in 0..s.len() {
+        if i > 0 && (s.len() - i) % 3 == 0 { out.push(",") }
+        out.push(s[i..i + 1])
+    }
+    out
+}
+
+/// Which hole starts a mission, and which one starts the multiball.
+fn start_hole(table: u32) -> u64 { if table == 0 { 0 } else { 1 } }
+
+/// Start with a new ball for the player whose turn it is.
+fn Rules.serve(mut r: Rules, mut w: World) {
+    r.phase = .Serve
+    r.age = 0.0
+    r.mission = -1
+    r.multi = false
+    r.jacks = 0
+    r.ready = false
+    r.more = 0
+    r.save = 0.0
+    r.saved = 0
+    r.kick = [true, true]
+    r.skill = (r.dice.below(3)).to_u32()
+    r.combo = 0.0
+    r.chain = 0
+    r.bumps = 0
+    r.ramps = 0
+    r.warns = 0
+    r.shake = 0.0
+    r.tilted = false
+    r.ball_time = 0.0
+    r.auto = 0.0
+    r.bank_wait = [0.0, 0.0, 0.0]
+    r.bubbles.clear()
+    w.dead = false
+    w.balls.clear()
+    w.pull = 0.0
+    for t in mut w.t.targets { t.up = true }
+    for m in mut w.movers { m.on = true }
+    r.doors(mut w)
+    w.add_ball()
+    if r.players[r.now].played == 0 { r.speak(0, 3.0) }
+    if r.people > 1 { r.say("Player ${r.now + 1}", "Ball ${r.players[r.now].played + 1}", 2.0, true) }
+}
+/// Open and close the holes as the rules want.
+fn Rules.doors(mut r: Rules, mut w: World) {
+    if w.t.id == 1 {
+        let all = true
+        for t in w.t.targets { if t.bank == 1 && t.up { all = false } }
+        w.t.holes[0].open = all
+    }
+    if w.t.id == 2 {
+        for t in w.t.targets { if t.bank == 2 { w.t.holes[0].open = !t.up && t.age > 0.35 } }
+    }
+}
+
+/// What the computer should shoot at now.
+fn Rules.want(r: Rules) -> Want {
+    let v = Want.any()
+    let home = start_hole(r.table)
+    if r.mission < 0 { v.holes[home] = 14.0 }
+    if r.multi { v.ramps[0] = 14.0; if r.table == 0 { v.ramps[1] = 14.0 } else { v.holes[1] = 14.0 } }
+    if r.multi && r.ready { v.holes[0] = 24.0 }
+    if r.table != 0 { v.holes[0] = 14.0 }
+    if r.table == 0 && r.players[r.now].lit { v.ramps[1] = 18.0 }
+    match r.table * 5 + (if r.mission < 0 { 9 } else { r.mission.to_u32() }) + (if r.mission < 0 { 90 } else { 0 }) {
+        0 => { v.ramps[1] = 18.0 }
+        1 => { v.banks[1] = 16.0 }
+        2 => { v.bumps = 6.0 }
+        3 => { v.holes[0] = 18.0 }
+        4 => { v.ramps[0] = 14.0; v.ramps[1] = 14.0; v.holes[0] = 20.0 }
+        5 => { v.banks[1] = 16.0 }
+        6 => { v.bumps = 6.0 }
+        7 => { v.ramps[0] = 18.0 }
+        8 => { v.holes[1] = 18.0 }
+        9 => { v.banks[1] = 14.0; v.ramps[0] = 14.0; v.holes[1] = 14.0 }
+        10 => { v.banks[2] = 18.0; v.holes[0] = 24.0 }
+        11 => { v.bumps = 4.0 }
+        12 => { v.bumps = 6.0 }
+        13 => { v.holes[1] = 18.0 }
+        14 => { v.bumps = 7.0 }
+        _ => {}
+    }
+    v
+}
+
+fn Rules.start_mission(mut r: Rules, mut w: World) {
+    let p = r.players[r.now]
+    let all = true
+    for i in 0..4u64 { if !p.done[i] { all = false } }
+    if all { r.mission = 4 } else {
+        while p.done[r.pick.to_u64()] { r.pick = (r.pick + 1) % 4 }
+        r.mission = r.pick.to_i32()
+    }
+    let t = task(r.table, r.mission.to_u32())
+    r.count = 0
+    r.need = t.need
+    r.time = t.time
+    r.tally.started[r.mission.to_u64()] += 1
+    r.say(t.name, t.help, 2.6, true)
+    r.mood = 1.4
+    r.speak(if r.mission == 4 { 7 } else { 1 }, 2.6)
+    r.flash = 0.7
+    r.flash_color = color_of(r.table)
+    if r.mission == 4 {
+        r.cue(S_THUNDER, 1.0, 1.0, 0.0)
+        r.cue(S_VOICE, 1.0, 0.8, 0.0)
+        r.start_multi(2)
+    } else { r.cue(S_START, 0.9, 1.0, 0.0) }
+    // What a mission needs must be there.
+    let bank: u32 = if r.table == 2 { 2 } else { 1 }
+    if (r.table == 0 && r.mission == 1) || (r.table == 1 && (r.mission == 0 || r.mission == 4)) {
+        for t in mut w.t.targets { if t.bank == bank { t.up = true; t.age = 9.0 } }
+    }
+    if r.table == 2 && r.mission == 1 { r.next_bubble = 0.0 }
+}
+/// One step forward in a mission.
+fn Rules.step_mission(mut r: Rules, mut w: World, n: i32, by: u32, x: f32, y: f32) {
+    if r.mission != n { return }
+    r.count = if r.count + by > r.need { r.need } else { r.count + by }
+    if n == 4 { r.boss = 0.0; r.jolt = 6.0; r.score(20000, x, y, true) } else { r.score(2500, x, y, false) }
+    if r.count < r.need {
+        if r.need <= 5 || n == 4 && r.count % 5 == 0 { r.say("${r.need - r.count} more", "", 1.0, false) }
+        return
+    }
+    let k = r.mission.to_u64()
+    r.tally.won[k] += 1
+    r.mission = -1
+    r.mood = 2.5
+    r.speak(if k == 4 { 8 } else { 2 }, 2.4)
+    r.flash = 1.0
+    r.flash_color = 0xFFF3B0
+    r.cue(S_WIN, 1.0, 1.0, 0.0)
+    r.cue(S_CROWD, 0.8, 1.0, 0.0)
+    for _ in 0..4u32 { let (sx, sy) = (r.dice.range(80.0, 440.0), r.dice.range(150.0, 700.0)); r.spark(sx, sy, 22, 420.0, PARTY[r.dice.below(4)]) }
+    if k == 4 {
+        r.exact(1000000, 260.0, 420.0, true)
+        r.players[r.now].wins += 1
+        r.players[r.now].done = [false, false, false, false]
+        r.players[r.now].again += 1
+        for m in mut w.movers { m.on = true }
+        r.say(match r.table { 0 => "The clown sleeps!", 1 => "The monster smiles!", _ => "The sea is calm!" }, "1,000,000 and an extra ball", 4.0, true)
+        return
+    }
+    r.players[r.now].done[k] = true
+    let done: u32 = 0
+    for i in 0..4u64 { if r.players[r.now].done[i] { done += 1 } }
+    r.exact(75000 * done.to_u64() + 25000, 260.0, 420.0, true)
+    r.say("Mission done!", if done == 4 { "The final is lit" } else { "${done} of 4" }, 2.4, true)
+    if done == 2 && !r.players[r.now].got_again {
+        r.players[r.now].got_again = true
+        r.players[r.now].again += 1
+        r.say("Extra ball!", "Mission done", 2.6, true)
+        r.cue(S_EXTRA, 1.0, 1.0, 0.0)
+    }
+}
+fn Rules.start_multi(mut r: Rules, more: u32) {
+    if !r.multi { r.jackpot = 100000; r.jacks = 0; r.ready = false }
+    r.multi = true
+    r.more += more
+    r.more_wait = 0.9
+    r.save = 16.0
+    r.saved = 0
+    r.tally.multi += 1
+    r.mood = 2.0
+    if r.mission != 4 { r.speak(6, 2.6) }
+    r.cue(S_MULTI, 1.0, 1.0, 0.0)
+}
+fn Rules.jack(mut r: Rules, mut w: World, x: f32, y: f32) {
+    r.exact(r.jackpot, x, y, true)
+    r.jackpot += 25000
+    r.jacks += 1
+    r.tally.jackpots += 1
+    r.mood = 2.0
+    r.speak(3, 1.6)
+    r.flash = 0.8
+    r.flash_color = 0xFFE27A
+    r.jolt = 8.0
+    r.say("Jackpot!", dots(r.jackpot - 25000), 1.8, true)
+    r.cue(S_JACK, 1.0, 1.0, 0.0)
+    r.spark(x, y, 40, 520.0, 0xFFC83B)
+    if r.jacks % 3 == 0 {
+        r.ready = true
+        if r.table == 1 { for t in mut w.t.targets { if t.bank == 1 { t.up = false; t.age = 9.0 } } }
+        if r.table == 2 { for t in mut w.t.targets { if t.bank == 2 { t.up = false; t.age = 9.0 } } }
+        r.say("Super jackpot is lit", match r.table { 0 => "Shoot the mouth", 1 => "Shoot the bed", _ => "Shoot the chest" }, 2.4, true)
+    }
+}
+fn Rules.super(mut r: Rules, x: f32, y: f32) {
+    r.ready = false
+    r.exact(500000, x, y, true)
+    r.tally.jackpots += 1
+    r.mood = 3.0
+    r.flash = 1.0
+    r.flash_color = 0xFFFFFF
+    r.jolt = 14.0
+    r.say("Super jackpot!", "500,000", 2.6, true)
+    r.cue(S_JACK, 1.0, 1.25, 0.0)
+    r.cue(S_CROWD, 1.0, 1.0, 0.0)
+    r.spark(x, y, 70, 640.0, 0xFF5A9C)
+}
+
+fn Rules.hit(mut r: Rules, mut w: World, h: Hit) {
+    if r.tilted && h.what != .Drain { return }
+    let hue = color_of(r.table)
+    match h.what {
+        .Wall => { r.cue(S_WALL, rk.clamp(h.power / 1500.0, 0.04, 0.5), r.dice.range(0.85, 1.15), h.x) }
+        .BallBall => { r.cue(S_BALL, rk.clamp(h.power / 900.0, 0.1, 0.8), r.dice.range(0.95, 1.1), h.x) }
+        .Flipper => { if h.power > 200.0 { r.cue(S_WALL, rk.clamp(h.power / 2200.0, 0.03, 0.3), 0.8, h.x) } }
+        .Sling => {
+            r.score(110, h.x, h.y, false)
+            r.cue(S_SLING, 0.6, r.dice.range(0.92, 1.08), h.x)
+            r.spark(h.x, h.y, 5, 200.0, hue)
+            r.alive[3 + h.id] = 0.0
+            r.jolt = rk.max(r.jolt, 2.0)
+            if r.mission < 0 { r.pick = (r.pick + 1) % 4 }
+        }
+        .Bumper | .Mover => {
+            r.bumps += 1
+            r.score(500 + 100 * (r.bumps / 20).to_u64(), h.x, h.y, false)
+            r.cue(S_BUMP, 0.7, 0.9 + (r.bumps % 5).to_f32() * 0.06, h.x)
+            if r.table == 1 { r.cue(S_ZAP, 0.4, r.dice.range(0.9, 1.2), h.x) }
+            r.spark(h.x, h.y, 8, 280.0, if r.table == 1 { 0x9FF5FF } else if r.table == 0 { 0xFFC83B } else { 0xFF9AB0 })
+            r.jolt = rk.max(r.jolt, 2.5)
+            if r.multi { r.jackpot += 500 }
+            if r.table == 0 { w.turn_speed = rk.min(3.2, w.turn_speed + 0.22); r.step_mission(mut w, 2, 1, h.x, h.y) }
+            if r.table == 1 { r.step_mission(mut w, 1, 1, h.x, h.y) }
+            if r.table == 2 {
+                r.step_mission(mut w, 2, 1, h.x, h.y)
+                r.step_mission(mut w, 4, 1, h.x, h.y)
+            }
+        }
+        .Target => {
+            let t = w.t.targets[h.id]
+            r.cue(if t.drop { S_DROP } else { S_TARGET }, 0.7, 1.0 + t.n.to_f32() * 0.06, h.x)
+            r.spark(h.x, h.y, 10, 260.0, hue)
+            r.score(if t.drop { 3000 } else { 1500 }, h.x, h.y, true)
+            if t.bank == 0 {
+                w.t.targets[h.id].up = true
+                r.players[r.now].lamps[t.n.to_u64()] = true
+                let n: u32 = 0
+                let all = true
+                for q in w.t.targets { if q.bank == 0 { n += 1; if !r.players[r.now].lamps[q.n.to_u64()] { all = false } } }
+                // On the table of the doctor, both sides have switches.
+                if all {
+                    r.players[r.now].lamps = [false, false, false, false, false]
+                    // One kicker for each time: first the one that is missing at the left.
+                    let left = !r.kick[0]
+                    r.kick[if left { 0u64 } else { 1u64 }] = true
+                    r.score(15000, h.x, h.y - 30.0, true)
+                    r.say("Kicker is lit", if left { "Left lane is safe" } else { "Right lane is safe" }, 1.6, false)
+                    r.cue(S_LANE, 0.8, 1.3, 0.0)
+                }
+            }
+            if t.bank == 1 {
+                if r.table == 0 { r.step_mission(mut w, 1, 1, h.x, h.y) }
+                if r.table == 1 { r.alive[t.n.to_u64()] = 0.0; r.step_mission(mut w, 0, 1, h.x, h.y); r.step_mission(mut w, 4, 1, h.x, h.y) }
+                let all = true
+                for q in w.t.targets { if q.bank == 1 && q.up { all = false } }
+                if all {
+                    r.score(15000, h.x, h.y - 30.0, true)
+                    r.bank_wait[1] = if r.table == 1 { -1.0 } else { 1.2 }
+                    r.mood = 1.0
+                    if !r.multi {
+                        if r.table == 0 { r.players[r.now].lit = true; r.say("All aboard!", "The train ramp starts 3 balls", 2.4, true) }
+                        if r.table == 1 { r.say("The bed is open", "Shoot in: 3 balls", 2.4, true) }
+                        if r.table == 2 { r.say("Shell bank", "15,000", 1.6, false) }
+                        r.cue(S_LANE, 0.9, 1.5, 0.0)
+                    } else if r.table == 1 && !r.ready { r.bank_wait[1] = 1.2 }
+                }
+            }
+            if t.bank == 2 { r.say("The chest is open", "Shoot in", 1.8, false); r.cue(S_LANE, 0.8, 0.8, h.x); r.mood = 0.8 }
+        }
+        .Spin => { r.score(1000, h.x, h.y, false); r.cue(S_SPIN, 0.5, 1.0, h.x) }
+        .Lane => {
+            let l = w.t.lanes[h.id]
+            match l.kind {
+                0 => {
+                    let k = l.n.to_u64()
+                    if r.age < 12.0 && r.ball_time < 6.0 && l.n == r.skill && !r.multi && r.skill < 3 {
+                        r.exact(50000, h.x, h.y + 30.0, true)
+                        r.say("Skill shot!", "50,000", 1.8, true)
+                        r.mood = 1.6
+                        r.speak(9, 1.8)
+                        r.cue(S_EXTRA, 0.8, 1.2, h.x)
+                    }
+                    r.skill = 9
+                    r.score(1000, h.x, h.y, false)
+                    r.cue(S_LANE, 0.6, 1.0 + l.n.to_f32() * 0.12, h.x)
+                    r.lanes_lit(k)
+                }
+                1 => { r.score(500, h.x, h.y, false); r.cue(S_LANE, 0.4, 0.8, h.x) }
+                2 => {
+                    r.score(2000, h.x, h.y, false)
+                    if r.kick[l.n.to_u64()] && !h.up {
+                        r.kick[l.n.to_u64()] = false
+                        w.kick_back(h.ball, l.n.to_u64())
+                        r.cue(S_KICK, 0.9, 1.0, h.x)
+                        r.say("Saved!", "", 1.2, false)
+                        r.spark(h.x, h.y + 30.0, 18, 340.0, 0xFF5A5F)
+                        r.jolt = 6.0
+                        r.tally.kicks += 1
+                    } else if !h.up { r.mood = -1.2 }
+                }
+                _ => { if h.up { r.score(5000, h.x, h.y, true); r.cue(S_LANE, 0.6, 1.4, h.x) } }
+            }
+        }
+        .RampIn => { if h.id < 2 && h.power > 0.0 { r.cue(S_RAMP, 0.55, if h.id == 0 { 1.0 } else { 0.85 }, h.x) } }
+        .RampBack => {}
+        .RampDone => {
+            if h.id > 1 { return }
+            r.tally.ramps[h.id] += 1
+            if !w.t.paths[h.id].shot { return }
+            r.ramps += 1
+            r.chain = if r.combo > 0.0 { r.chain + 1 } else { 1 }
+            r.combo = 6.0
+            r.score(10000 * r.chain.to_u64(), h.x, h.y - 20.0, true)
+            if r.chain > 1 { r.say("Combo x${r.chain}", "", 1.2, false) }
+            r.cue(S_DONE, 0.6, 0.9 + r.chain.to_f32() * 0.1, h.x)
+            r.mood = rk.max(r.mood, 0.7)
+            if r.table == 0 {
+                if h.id == 1 {
+                    r.step_mission(mut w, 0, 1, h.x, h.y)
+                    if r.players[r.now].lit && !r.multi { r.players[r.now].lit = false; r.say("Ghost ride!", "3 balls", 2.4, true); r.start_multi(2); return }
+                }
+                r.step_mission(mut w, 4, 1, h.x, h.y)
+                if r.multi && !r.ready { r.jack(mut w, h.x, h.y) }
+            } else {
+                if r.table == 1 { r.step_mission(mut w, 2, 1, h.x, h.y); r.step_mission(mut w, 4, 2, h.x, h.y) }
+                if r.table == 2 { r.step_mission(mut w, 4, 3, h.x, h.y) }
+                if r.multi && !r.ready { r.jack(mut w, h.x, h.y) }
+            }
+        }
+        .Hole => {
+            let home = start_hole(r.table)
+            r.score(8000, h.x, h.y - 20.0, true)
+            r.cue(S_HOLE, 0.8, 1.0, h.x)
+            r.mood = rk.max(r.mood, 0.8)
+            r.boss = 0.0
+            r.jolt = rk.max(r.jolt, 4.0)
+            w.t.holes[h.id].hold = 0.8
+            if r.table == 0 { r.step_mission(mut w, 3, 1, h.x, h.y); r.step_mission(mut w, 4, 2, h.x, h.y) }
+            if r.table == 1 && h.id == 1 { r.step_mission(mut w, 3, 1, h.x, h.y); r.step_mission(mut w, 4, 2, h.x, h.y) }
+            if r.table == 2 && h.id == 1 { r.step_mission(mut w, 3, 1, h.x, h.y); r.step_mission(mut w, 4, 2, h.x, h.y) }
+            if r.table != 0 && h.id == 0 {
+                // The bed and the chest: they close behind the ball when it is out again.
+                r.bank_wait[r.table.to_u64()] = 1.9
+                if r.table == 1 { r.step_mission(mut w, 4, 3, h.x, h.y) }
+                if r.table == 2 { r.step_mission(mut w, 0, 1, h.x, h.y); r.step_mission(mut w, 4, 5, h.x, h.y) }
+                if r.ready { r.super(h.x, h.y) } else if !r.multi {
+                    r.players[r.now].locks += 1
+                    // The first time at the bed is a gift. After it, both tables want two balls.
+                    if (r.table == 1 && r.players[r.now].locks == 1) || r.players[r.now].locks >= (if r.table == 1 { 3 } else { 2 }) {
+                        r.players[r.now].locks = if r.table == 1 { 1 } else { 0 }
+                        r.say(if r.table == 1 { "It moves!" } else { "Treasure rain!" }, "3 balls", 2.4, true)
+                        r.start_multi(2)
+                    } else { r.score(25000, h.x, h.y, true); r.say(if r.table == 1 { "It twitches!" } else { "Gold!" }, "One more for 3 balls", 2.0, true) }
+                }
+            } else if h.id == home {
+                if r.table == 0 && r.ready { r.super(h.x, h.y) } else if r.multi && r.table != 0 && !r.ready { r.jack(mut w, h.x, h.y) }
+                if r.mission < 0 && r.phase == .Play && !r.multi {
+                    r.start_mission(mut w)
+                    w.t.holes[h.id].hold = 1.5
+                    for i in 0..w.balls.len() { if w.balls[i].mode == .Held && w.balls[i].at == h.id { w.balls[i].wait = 1.5 } }
+                }
+            }
+        }
+        .Launch => {
+            if h.id == 0 { r.cue(S_LAUNCH, 0.5 + 0.5 * h.power, 1.0, h.x) } else { r.cue(S_KICK, 0.6, 1.1, h.x) }
+        }
+        .Drain => {
+            r.cue(S_DRAIN, 0.8, 1.0, h.x)
+            if r.save > 0.0 && !r.tilted && r.saved < 4 {
+                r.saved += 1
+                r.more += 1
+                r.more_wait = rk.max(r.more_wait, 0.4)
+                r.tally.saves += 1
+                r.say("Ball saved", "", 1.4, false)
+                r.cue(S_SAVE, 0.7, 1.0, 0.0)
+            }
+        }
+        _ => {}
+    }
+}
+/// A lane at the top: three of them make the bonus larger.
+fn Rules.lanes_lit(mut r: Rules, k: u64) {
+    r.top[k] = true
+    if !(r.top[0] && r.top[1] && r.top[2]) { return }
+    r.top = [false, false, false]
+    r.top_age = 0.0
+    r.score(10000, 240.0, 130.0, true)
+    if r.players[r.now].times < 6 { r.players[r.now].times += 1 }
+    r.say("Bonus x${r.players[r.now].times}", "", 1.6, false)
+    r.cue(S_LANE, 0.9, 1.8, 0.0)
+}
+
+/// The flippers move the lit lamps of the lanes at the top.
+fn Rules.shift(mut r: Rules, right: bool) {
+    let t = r.top
+    r.top = if right { [t[2], t[0], t[1]] } else { [t[1], t[2], t[0]] }
+    if r.phase == .Serve && r.skill < 3 { r.skill = (r.skill + (if right { 1 } else { 2 })) % 3 }
+}
+/// Push the table. Too much of it ends the ball.
+fn Rules.nudge(mut r: Rules, mut w: World, way: f32) {
+    if r.phase != .Play || r.tilted { return }
+    w.nudge(way)
+    r.jolt = 12.0
+    r.cue(S_WALL, 0.7, 0.5, 0.0)
+    r.shake += 1.0
+    if r.shake <= 2.2 { return }
+    r.shake = 1.2
+    r.warns += 1
+    if r.warns < 3 {
+        r.say("Careful!", "${3 - r.warns} left before tilt", 1.4, true)
+        r.cue(S_WARN, 0.9, 1.0, 0.0)
+        return
+    }
+    r.tilted = true
+    r.mission = -1
+    r.multi = false
+    r.more = 0
+    r.save = 0.0
+    w.dead = true
+    r.mood = -2.5
+    r.speak(5, 3.0)
+    r.say("Tilt!", "The table sleeps", 3.0, true)
+    r.cue(S_TILT, 1.0, 1.0, 0.0)
+}
+
+/// One frame of the game. Returns true when a ball is over and its bonus is counted.
+fn Rules.update(mut r: Rules, mut w: World, dt: f32) {
+    r.age += dt
+    for n in mut r.notes { n.age += dt }
+    if r.notes.len() > 0 && r.notes[0].age > r.notes[0].long { let _ = try r.notes.remove(0) }
+    // Only the first message gets older, the others wait.
+    for i in 1..r.notes.len() { r.notes[i].age = 0.0 }
+    for p in mut r.pops { p.age += dt }
+    r.pops.retain({ (p) -> bool => p.age < 1.0 })
+    for s in mut r.sparks { s.age += dt; s.vy += 500.0 * dt; s.x += s.vx * dt; s.y += s.vy * dt }
+    r.sparks.retain({ (s) -> bool => s.age < s.long })
+    r.mood -= rk.clamp(r.mood, -dt, dt)
+    r.talk = rk.max(0.0, r.talk - dt)
+    r.flash = rk.max(0.0, r.flash - dt * 1.8)
+    r.jolt *= std.f32.exp(-7.0 * dt)
+    r.boss += dt
+    r.top_age += dt
+    r.combo = rk.max(0.0, r.combo - dt)
+    r.shake = rk.max(0.0, r.shake - dt * 0.55)
+    for i in 0..5u64 { r.alive[i] += dt }
+    if r.phase == .Bonus {
+        let part = r.bonus / 40 + 1
+        let k = if part > r.bonus_left { r.bonus_left } else { part }
+        if r.age > 0.7 {
+            r.bonus_left -= k
+            r.players[r.now].score += k
+            if k > 0 && (r.age * 16.0).to_u32() != ((r.age - dt) * 16.0).to_u32() { r.cue(S_COUNT, 0.4, 1.0 + 0.5 * (1.0 - r.bonus_left.to_f32() / rk.max(1.0, r.bonus.to_f32())), 0.0) }
+        }
+        if r.age > 2.6 && r.bonus_left == 0 { r.next_ball(mut w) }
+        return
+    }
+    if r.phase == .Over { return }
+    r.doors(mut w)
+    for i in 0..w.hits.len() { let h = w.hits[i]; r.hit(mut w, h) }
+    w.hits.clear()
+    for i in 0..3u64 {
+        if r.bank_wait[i] <= 0.0 { continue }
+        r.bank_wait[i] -= dt
+        if r.bank_wait[i] <= 0.0 {
+            // Not on top of a ball.
+            let free = true
+            for b in w.balls { for t in w.t.targets { if t.bank == i.to_u32() && std.f32.hypot(b.x - t.x, b.y - t.y) < 48.0 { free = false } } }
+            if free { for t in mut w.t.targets { if t.bank == i.to_u32() { t.up = true; t.age = 9.0 } } } else { r.bank_wait[i] = 0.3 }
+        }
+    }
+    let out = false
+    for b in w.balls { if !in_lane(b) { out = true } }
+    if r.phase == .Serve && out { r.phase = .Play; r.age = 0.0; r.save = 14.0 }
+    if r.phase == .Play {
+        r.ball_time += dt
+        r.tally.time += dt
+        // The time of a mission stands still while a hole or a ramp has the ball.
+        let free = false
+        for b in w.balls { if b.mode == .Free && !in_lane(b) { free = true } }
+        if free { r.save = rk.max(0.0, r.save - dt) }
+        if r.mission >= 0 && free {
+            r.time -= dt
+            if r.time <= 0.0 {
+                r.mission = -1
+                r.mood = -1.2
+                r.say("Time is up", "", 1.8, true)
+                r.cue(S_FAIL, 0.8, 1.0, 0.0)
+                if r.pick < 3 { r.pick += 1 } else { r.pick = 0 }
+            }
+        }
+        if r.more > 0 {
+            r.more_wait -= dt
+            let busy = false
+            for b in w.balls { if in_lane(b) { busy = true } }
+            if !busy && r.more_wait <= 0.0 { w.add_ball(); r.more -= 1; r.more_wait = 0.5; r.auto = 0.35 }
+        }
+        if r.auto > 0.0 { r.auto -= dt; if r.auto <= 0.0 { let k = r.dice.range(0.55, 1.0); w.launch(k) } }
+        // A ball that fell back into the lane also flies by itself, when others play.
+        if r.auto <= 0.0 && w.waits() && out { r.auto = 0.4 }
+        if r.multi && w.balls.len() + r.more.to_u64() <= 1 {
+            r.multi = false
+            r.ready = false
+            if r.table != 0 { r.bank_wait[r.table.to_u64()] = 0.4 }
+        }
+        if w.balls.len() == 0 && r.more == 0 { r.end_ball() }
+    }
+    if r.table == 2 { r.update_bubbles(mut w, dt) }
+}
+fn Rules.update_bubbles(mut r: Rules, mut w: World, dt: f32) {
+    let hunt = r.mission == 1
+    r.next_bubble -= dt
+    if r.next_bubble <= 0.0 && r.bubbles.len() < (if hunt { 11 } else { 5 }) {
+        r.next_bubble = if hunt { 0.45 } else { 1.8 }
+        let x = r.dice.range(80.0, 440.0)
+        let size = r.dice.range(0.7, 1.15)
+        r.bubbles.push(Bubble { x, y: 800.0, r: 17.0 * size, age: r.dice.range(0.0, 6.0), pop: -1.0 })
+    }
+    for i in 0..r.bubbles.len() {
+        let b = r.bubbles[i]
+        b.age += dt
+        if b.pop >= 0.0 { b.pop += dt } else {
+            b.y -= (if hunt { 42.0 } else { 62.0 }) * dt
+            b.x += std.f32.sin(b.age * 1.7) * 14.0 * dt
+            for q in w.balls {
+                if q.mode == .Free && std.f32.hypot(q.x - b.x, q.y - b.y) < b.r + BALL + 3.0 && b.pop < 0.0 {
+                    b.pop = 0.0
+                    r.score(2000, b.x, b.y, true)
+                    r.cue(S_BUBBLE, 0.6, r.dice.range(0.8, 1.3), b.x)
+                    r.spark(b.x, b.y, 7, 180.0, 0xC8FFF6)
+                    r.step_mission(mut w, 1, 1, b.x, b.y)
+                }
+            }
+        }
+        r.bubbles[i] = b
+    }
+    r.bubbles.retain({ (b) -> bool => b.pop < 0.25 && b.y > 330.0 })
+}
+fn Rules.end_ball(mut r: Rules) {
+    r.phase = .Bonus
+    r.age = 0.0
+    r.mission = -1
+    r.multi = false
+    r.mood = if r.tilted { -2.0 } else { -1.6 }
+    if !r.tilted { r.speak(4, 2.4) }
+    r.tally.balls += 1
+    let done: u64 = 0
+    for i in 0..4u64 { if r.players[r.now].done[i] { done += 1 } }
+    r.bonus = if r.tilted { 0 } else { (r.bumps.to_u64() * 200 + r.ramps.to_u64() * 3000 + done * 10000 + 1000) * r.players[r.now].times.to_u64() }
+    r.bonus_left = r.bonus
+}
+fn Rules.next_ball(mut r: Rules, mut w: World) {
+    r.players[r.now].times = 1
+    if r.players[r.now].again > 0 {
+        r.players[r.now].again -= 1
+        r.serve(mut w)
+        r.say("Shoot again", "", 1.8, true)
+        return
+    }
+    r.players[r.now].played += 1
+    // The next one who still has a ball.
+    for k in 1..r.players.len() + 1 {
+        let n = (r.now + k) % r.players.len()
+        if r.players[n].played < r.most { r.now = n; r.serve(mut w); return }
+    }
+    r.phase = .Over
+    r.age = 0.0
+    r.cue(S_GONG, 1.0, 0.8, 0.0)
+    r.cue(S_CROWD, 0.7, 1.0, 0.0)
+}

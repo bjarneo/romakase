@@ -1,0 +1,46 @@
+/// The best five of each table, with three letters.
+namespace game
+
+struct Record { name: str, score: u64 }
+struct Records { of: [Vec<Record>; 3] }
+const MOST: u64 = 5
+
+fn Records.load(mut g: b2d.Game) -> Records needs { b2d.Host } {
+    let r = Records { of: [[], [], []] }
+    let text = (g.load("records.txt") catch { _ => .None }) ?? ""
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f.len() < 3 { continue }
+        let id = std.num.parse_u64(f[0]) catch { _ => 9 }
+        let score = std.num.parse_u64(f[2]) catch { _ => 0 }
+        if id < 3 && r.of[id].len() < MOST { r.of[id].push(Record { name: f[1].clone(), score }) }
+    }
+    let names: [str; 5] = ["BOO", "HEX", "ZAP", "MOO", "EEK"]
+    let first: [u64; 5] = [5000000, 2500000, 1000000, 500000, 250000]
+    for id in 0..3u64 { if r.of[id].len() == 0 { for i in 0..MOST { r.of[id].push(Record { name: names[i].clone(), score: first[i] }) } } }
+    r
+}
+/// The place of a score in the list, or 9 when it is not good enough.
+fn Records.place(r: Records, id: u32, score: u64) -> u64 {
+    for i in 0..r.of[id.to_u64()].len() { if score > r.of[id.to_u64()][i].score { return i } }
+    if r.of[id.to_u64()].len() < MOST && score > 0 { return r.of[id.to_u64()].len() }
+    9
+}
+fn Records.add(mut r: Records, id: u32, name: str, score: u64) -> u64 {
+    let at = r.place(id, score)
+    if at > MOST { return at }
+    let next: Vec<Record> = []
+    for i in 0..r.of[id.to_u64()].len() + 1 {
+        if i == at { next.push(Record { name: name.clone(), score }) }
+        if i < r.of[id.to_u64()].len() { next.push(Record { name: r.of[id.to_u64()][i].name.clone(), score: r.of[id.to_u64()][i].score }) }
+    }
+    while next.len() > MOST { let _ = try next.pop() }
+    r.of[id.to_u64()] = move next
+    at
+}
+fn Records.save(r: Records, mut g: b2d.Game) needs { b2d.Host } {
+    let text = ""
+    for id in 0..3u64 { for q in r.of[id] { text.push("${id} ${q.name} ${q.score}\n") } }
+    // A full card must not stop the game.
+    let _ = try g.save("records.txt", text)
+}

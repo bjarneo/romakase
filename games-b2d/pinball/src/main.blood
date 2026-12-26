@@ -1,0 +1,277 @@
+/// Midnight Pinball: three haunted tables.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Choose, Play, Letters, Records }
+
+fn frame_of(mut c: Cam, v: rk.View) {
+    // On the title, the whole table stands beside the name.
+    let wide = v.w > 1180.0
+    let tall = v.h > 900.0
+    c.zoom = if tall { 0.80 } else { 0.745 }
+    c.x = if wide { 582.0 } else { v.w - 560.0 * c.zoom - 8.0 }
+    c.y = if tall { v.h - 950.0 * c.zoom } else { 4.0 }
+    c.wide = wide
+    c.ready = false
+}
+
+/// Put a table in a state that a test wants to see.
+fn stage_for(start: str, seed: u64) -> Option<Stage> needs { b2d.Host } fails { b2d.Error } {
+    for i in 0..3u32 {
+        let on = i.to_u64()
+        for name in ["table", "multi", "boss", "people", "mission", "bonus", "first", "tilt", "over", "letters"] {
+            if start != "${name}${i}" { continue }
+            let s = Stage.new(i, if name == "people" { 4 } else { 1 }, 3 + on)?
+            s.self_ = true
+            s.r.players[0].score = 1234560
+            if name == "people" { for k in 0..4u64 { s.r.players[k].score = [2345670u64, 812300, 13090500, 45000][k] } }
+            if name == "multi" { s.r.phase = .Play; s.r.start_multi(2); s.w.launch(0.9) }
+            if name == "boss" { s.r.players[0].done = [true, true, true, true]; s.r.phase = .Play; s.r.start_mission(mut s.w); s.w.launch(0.9) }
+            if name == "mission" { s.r.phase = .Play; s.r.pick = 1; s.r.start_mission(mut s.w); s.r.count = 2; s.w.launch(0.9) }
+            if name == "bonus" { s.w.balls.clear(); s.r.bumps = 87; s.r.ramps = 6; s.r.players[0].times = 3; s.r.end_ball() }
+            if name == "first" { s.self_ = false; s.r.players[0].score = 0 }
+            if name == "tilt" { s.self_ = false; s.r.phase = .Play; s.w.launch(0.9); s.r.warns = 2; s.r.shake = 2.0; s.r.nudge(mut s.w, 1.0) }
+            if name == "over" || name == "letters" { s.w.balls.clear(); s.r.phase = .Over; s.r.players[0].score = 7654320 }
+            return .Some(s)
+        }
+    }
+    .None
+}
+
+/// A hand that goes through all screens as a person does, for a test.
+fn tour(screen: Screen, n: u32, was: rk.Hand) -> rk.Hand {
+    let h = rk.Hand {}
+    let beat = n % 40
+    match screen {
+        .Title => { h.a = beat == 39 }
+        .Choose => { h.x = if beat == 10 { 1.0 } else { 0.0 }; h.y = if beat == 20 { -1.0 } else { 0.0 }; h.a = beat == 39 }
+        .Play => { h.b = n % 90 < 50; h.l = n % 37 < 9; h.a = n % 53 < 11; h.c = n % 400 == 7; h.r = n % 41 < 9 }
+        .Letters => { h.y = if beat == 5 { 1.0 } else { 0.0 }; h.a = beat == 39 }
+        .Records => { h.x = if beat == 9 { 1.0 } else { 0.0 }; h.a = beat == 39 }
+    }
+    h.a_hit = h.a && !was.a
+    h.b_hit = h.b && !was.b
+    h.c_hit = h.c && !was.c
+    h.step_x = if h.x > 0.5 && was.x <= 0.5 { 1 } else { 0 }
+    h.step_y = if h.y > 0.5 && was.y <= 0.5 { 1 } else if h.y < -0.5 && was.y >= -0.5 { -1 } else { 0 }
+    h
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Midnight Pinball", background: b2d.hex(0x100818) })?
+        defer g.close()
+        let start = rk.scene()
+        let text = ""
+        if start == "stress" { for i in 0..3u32 { text.push(stress(i, 3000)?); text.push(stress(i, 5000)?) } }
+        if start == "measure" { for i in 0..3u32 { text.push(measure(i, 30, 0.8)?) } }
+        if start == "poor" { for i in 0..3u32 { text.push(measure(i, 30, 0.35)?) } }
+        if text.len() > 0 {
+            if rk.env("OUT") != "" { b2d.write_file("${rk.env("OUT")}", std.bytes.of_str(text))? }
+            // Show it also on the screen, for a test on a device.
+            while g.next() { g.font_size(20.0); g.text(text, 20.0, 20.0); if rk.env("OUT") != "" { g.quit() } }
+            return
+        }
+
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFF4F8B), box: b2d.hex(0x3D2C66) }
+        let a = Art.load(mut g)?
+        let f = rk.Look { font: a.title, main: b2d.hex(0xFFD85A) }
+        let band = Band.load(mut g)?
+        let rec = Records.load(mut g)
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let menu = rk.Menu.new()
+        let seed = (g.random(1.0, 900000.0)).to_u64()
+        // The tables of the title and of the cards. They play by themselves.
+        let halls: Vec<Stage> = [Stage.new(0, 0, seed)?, Stage.new(1, 0, seed + 1)?, Stage.new(2, 0, seed + 2)?]
+        let hall: u64 = 0
+        let hall_age: f32 = 0.0
+        // The game that runs: none or one.
+        let game: Vec<Stage> = []
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let table: u32 = 0
+        let people: u32 = 1
+        let age: f32 = 0.0
+        let letters = Letters.new(0)
+        let fresh: u64 = 9
+        let playing: u32 = 3
+        let watch = start != ""
+
+        if stage_for(start, seed)? is .Some(s) { table = s.r.table; game.push(s); screen = if start.starts_with("letters") { .Letters } else { .Play } }
+        if start == "pause" { game.push(Stage.new(0, 1, 5)?); screen = .Play; pause.on = true; wipe.k = 0.0; wipe.way = 0.0 }
+        if start == "choose" { screen = .Choose }
+        if start == "records" { screen = .Records; fresh = 2 }
+        for i in 0..3u64 { if start == "title${i}" { hall = i } }
+        for i in 0..3u32 { if start == "self${i}" { table = i } }
+        if start.starts_with("self") { let s = Stage.new(table, 1, seed)?; s.self_ = true; game.push(s); screen = .Play }
+        band.start(mut g, if screen == .Play { table } else { 3 })?
+        playing = if screen == .Play { table } else { 3 }
+
+        // A test counts the work of so many frames.
+        let limit = num(rk.env("FRAMES"))
+        let (frames, sum, high, draws, quads): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 0.0)
+        let ends: u32 = 0
+        let ticks: u32 = 0
+        let robot_hand = rk.Hand {}
+        let slow = ""
+        let path = ""
+
+        while g.next() {
+            let dt = g.dt()
+            let t = g.time().to_f32()
+            hands.read(g)
+            let v = rk.View.of(g)
+            if start == "tour" { ticks += 1; hands.all = tour(screen, ticks, robot_hand); robot_hand = hands.all }
+            let h = hands.all
+            let wish = pause.update(mut g, hands, screen == .Play)
+            band.hold(mut g, pause.on)
+            if wish == .Again { next = .Play; wipe.close() }
+            if wish == .Home { next = .Title; wipe.close() }
+            if !pause.on {
+                age += dt
+                if screen != .Play && (h.step_y != 0 || (h.step_x != 0 && screen != .Title)) && screen != .Letters { g.play_with(band.s[S_MOVE.to_u64()], b2d.Play { volume: 0.5 }) }
+                match screen {
+                    .Title => {
+                        if menu.update(g, h, 3) is .Some(n) {
+                            if !wipe.busy() {
+                                g.play(band.s[S_OK.to_u64()])
+                                if n == 2 { g.quit() } else { next = if n == 0 { .Choose } else { .Records }; fresh = 9; wipe.close() }
+                            }
+                        }
+                    }
+                    .Choose => {
+                        if h.step_x > 0 { table = (table + 1) % 3 }
+                        if h.step_x < 0 { table = (table + 2) % 3 }
+                        if h.step_y < 0 && people < 4 { people += 1 }
+                        if h.step_y > 0 && people > 1 { people -= 1 }
+                        if h.a_hit && age > 0.3 && !wipe.busy() { g.play(band.bell); next = .Play; wipe.close() }
+                        if h.b_hit && !wipe.busy() { next = .Title; wipe.close() }
+                    }
+                    .Records => {
+                        if h.step_x > 0 { table = (table + 1) % 3; age = 0.0; fresh = 9 }
+                        if h.step_x < 0 { table = (table + 2) % 3; age = 0.0; fresh = 9 }
+                        if (h.a_hit || h.b_hit) && age > 0.3 && !wipe.busy() { g.play(band.s[S_OK.to_u64()]); next = if game.len() > 0 { .Choose } else { .Title }; wipe.close() }
+                    }
+                    .Letters => {
+                        let (ready, tick) = letters.update(h, dt)
+                        if tick { g.play_with(band.s[S_MOVE.to_u64()], b2d.Play { volume: 0.6 }) }
+                        if ready && !wipe.busy() {
+                            g.play(band.s[S_EXTRA.to_u64()])
+                            if game.len() > 0 {
+                                let s = game[0]
+                                fresh = rec.add(table, letters.text(), s.r.players[letters.who].score)
+                                rec.save(mut g)
+                                // The next player with a good score.
+                                next = .Records
+                                for i in letters.who + 1..s.r.players.len() { if rec.place(table, s.r.players[i].score) < 9 { letters = Letters.new(i); next = .Letters; break } }
+                                if next == .Records { wipe.close() }
+                            }
+                        }
+                    }
+                    .Play => {
+                        if game.len() > 0 {
+                            game[0].update(mut g, h, dt)
+                            game[0].show_it(mut g, v, mut band, dt)?
+                            let robot = game[0].self_
+                            let late = game[0].r.age
+                            if game[0].r.phase == .Over && late > 1.4 && (h.a_hit || (watch && late > 4.0 && robot)) && !wipe.busy() {
+                                g.play(band.s[S_OK.to_u64()])
+                                next = if robot { .Play } else { .Records }
+                                fresh = 9
+                                if !robot { for i in 0..game[0].r.players.len() { if rec.place(table, game[0].r.players[i].score) < 9 { letters = Letters.new(i); next = .Letters; break } } }
+                                wipe.close()
+                            }
+                        }
+                    }
+                }
+                if wipe.update(dt) {
+                    let was = screen
+                    screen = next
+                    if limit > 0.0 { path.push(match screen { .Title => "T", .Choose => "C", .Play => "P", .Letters => "L", .Records => "R" }) }
+                    age = 0.0
+                    menu = rk.Menu.new()
+                    if screen == .Play {
+                        ends += 1
+                        let robot = if game.len() > 0 { game[0].self_ && watch } else { false }
+                        let first = g.random_below(900000)
+                        if game.len() > 0 && game[0].r.table == table { game[0].again(if robot { 1 } else { people }, robot, first) } else {
+                            game.clear()
+                            let s = Stage.new(table, if robot { 1 } else { people }, first)?
+                            s.self_ = robot
+                            game.push(s)
+                        }
+                    }
+                    if screen == .Title || screen == .Choose { game.clear() }
+                    let song = if screen == .Play { table } else { 3 }
+                    if song != playing || screen == .Play { band.start(mut g, song)?; playing = song }
+                    let _ = was
+                }
+                if screen == .Title {
+                    halls[hall].update(mut g, rk.Hand {}, dt)
+                    halls[hall].r.cues.clear()
+                    if halls[hall].r.phase == .Over { halls[hall].again(0, true, g.random_below(900000)) }
+                    frame_of(mut halls[hall].cam, v)
+                    hall_age += dt
+                    if hall_age > 24.0 { hall_age = 0.0; hall = (hall + 1) % 3 }
+                }
+                if screen == .Choose {
+                    let i = table.to_u64()
+                    halls[i].update(mut g, rk.Hand {}, dt)
+                    halls[i].r.cues.clear()
+                    if halls[i].r.phase == .Over { halls[i].again(0, true, g.random_below(900000)) }
+                }
+            }
+
+            match screen {
+                .Title => {
+                    draw_back(mut g, a, v, hall.to_u32(), halls[hall].show.storm, t)
+                    dim(mut g, v, 0.30)
+                    halls[hall].draw_table(mut g, a, v, t)
+                    draw_title(mut g, a, l, f, v, halls[hall], menu, t)
+                }
+                .Choose => {
+                    draw_back(mut g, a, v, table, 0.0, t)
+                    dim(mut g, v, 0.55)
+                    draw_choose(mut g, a, l, f, v, halls, table, people, rec, age, t)
+                }
+                .Records => {
+                    draw_back(mut g, a, v, table, 0.0, t)
+                    dim(mut g, v, 0.45)
+                    draw_records(mut g, a, l, f, v, rec, table, fresh, age, t)
+                }
+                .Letters => {
+                    draw_back(mut g, a, v, table, 0.0, t)
+                    dim(mut g, v, 0.55)
+                    if game.len() > 0 { draw_letters(mut g, a, l, f, v, letters, game[0], t) }
+                }
+                .Play => {
+                    if game.len() > 0 {
+                        draw_back(mut g, a, v, table, game[0].show.storm, t)
+                        dim(mut g, v, 0.26)
+                        game[0].draw_table(mut g, a, v, t)
+                        v.hud(mut g)
+                        if game[0].r.phase != .Over { game[0].draw_words(mut g, a, l, v, t); game[0].draw_side(mut g, a, l, f, v, t) }
+                        if game[0].r.phase == .Over { draw_end(mut g, a, l, f, v, game[0], t) }
+                    }
+                }
+            }
+            pause.draw(mut g, v, l)
+            wipe.draw(mut g, v, b2d.hex(0x0B0616))
+            if limit > 0.0 {
+                // How long the work for one picture takes.
+                let q = g.stats()
+                frames += 1.0
+                if q.work > 12.0 { slow.push("  ${frames}: ${q.work}") }
+                if frames > 30.0 { sum += q.work; high = rk.max(high, q.work); draws = rk.max(draws, q.draws.to_f32()); quads = rk.max(quads, q.quads.to_f32()) }
+                if frames >= limit {
+                    let score = if game.len() > 0 { game[0].r.players[0].score } else { 0 }
+                    let line = "${start}: ${frames} frames, work ${sum / (frames - 30.0)} ms, most ${high} ms, ${draws} draws, ${quads} quads, ${score} points, ${ends} new games ${path}${slow}\n"
+                    b2d.write_file("${rk.env("OUT")}", std.bytes.of_str(line))?
+                    g.quit()
+                }
+            }
+        }
+    }
+}

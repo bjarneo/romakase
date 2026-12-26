@@ -4,6 +4,8 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 
 | Folder | Game | Players |
 |---|---|---|
+| `graveyard` | Graveyard Shift: hold the zombies back, wave after wave | 1-2 |
+| `pinball` | Midnight Pinball: three haunted tables with missions | 1-4 |
 | `powder` | Powder Panic: ski down for ever, before the snow monster eats you | 1-2 |
 | `sumo` | Sumo Slimes: push the others off the ice | 1-2 |
 

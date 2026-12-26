@@ -1,0 +1,296 @@
+/// What stands beside the table: the score, the mission, and the host of the table, who looks at the game.
+namespace game
+
+const LAMP: [u32; 3] = [0xFFD85A, 0xFF9A3D, 0x8FFFF0]
+const PAPER: [u32; 3] = [0xFFE9B0, 0xD8FFC0, 0xC8F4FF]
+
+fn fit(mut g: b2d.Game, l: rk.Look, s: str, size: f32, most: f32) -> f32 needs { b2d.Host } {
+    g.font(l.font.sized(size))
+    let w = g.text_width(s)
+    if w > most { size * most / w } else { size }
+}
+fn say(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, size: f32, most: f32, c: b2d.Color, at: rk.At) needs { b2d.Host } {
+    let k = fit(mut g, l, s, size, most)
+    rk.words(mut g, l, s, x, y, k, c, at)
+}
+
+/// The score with numbers that turn like wheels. (x, y) is the corner of its frame.
+fn draw_score(mut g: b2d.Game, a: Art, l: rk.Look, r: Rules, s: Show, x: f32, y: f32, t: f32) needs { b2d.Host } {
+    let id = r.table.to_u64()
+    let c = b2d.hex(LAMP[id])
+    g.color(b2d.hex(WHITE))
+    rk.put(mut g, a.p[A_SCORE0 + id], x, y)
+    if id == 0 {
+        // The bulbs around the frame run.
+        for i in 0..14u32 {
+            let k = wave(t * 7.0 - i.to_f32() * 1.1)
+            g.color(hue(0xFFE27A, k))
+            for row in [14.0f32, 146.0] { g.circle(x + 16.0 + i.to_f32() * 23.6, y + row, 4.4) }
+        }
+    }
+    let p = r.players[r.now]
+    let (left, wide, low) = (x + 26.0, 288.0f32, y + 92.0)
+    rk.plain(mut g, l, "Player ${r.now + 1}", left, y + 41.0, 24.0, c.mix(b2d.hex(WHITE), 0.4), .Left)
+    let ball = if p.played + 1 > r.most { r.most } else { p.played + 1 }
+    rk.plain(mut g, l, "Ball ${ball} of ${r.most}", left + wide, y + 41.0, 24.0, c.mix(b2d.hex(WHITE), 0.4), .Right)
+    // How many wheels: 7, or more for a large score.
+    let n: u64 = if s.seen >= 100000000 { 9 } else if s.seen >= 10000000 { 8 } else { 7 }
+    let size: f32 = match n { 7 => 56.0, 8 => 50.0, _ => 45.0 }
+    let (step, comma) = (size * 0.60, size * 0.26)
+    let long = step * n.to_f32() + comma * 2.0
+    let first = left + wide * 0.5 + long * 0.5
+    g.clip(x + 24.0, y + 58.0, 292.0, 74.0)
+    g.font(l.font.sized(size))
+    let high = g.line_height()
+    let digits: u64 = 1
+    let left_ = s.seen / 10
+    while left_ > 0 { digits += 1; left_ = left_ / 10 }
+    let at = first
+    for i in 0..n {
+        if i == 3 || i == 6 {
+            at -= comma
+            g.color(c.with_alpha(if digits > i { 1.0 } else { 0.13 }))
+            let w = g.text_width(",")
+            g.text(",", at + (comma - w) * 0.5, low - high * 0.5)
+        }
+        at -= step
+        let v = s.shown[i]
+        let base = std.f32.floor(v)
+        let part = v - base
+        let on = i < digits
+        g.color(c.mix(b2d.hex(WHITE), 0.35 * s.grow).with_alpha(if on { 1.0 } else { 0.13 }))
+        for k in 0..2u32 {
+            if k == 1 && part < 0.01 { continue }
+            let d = "${(base.to_u32() + k) % 10}"
+            let w = g.text_width(d)
+            g.text(d, at + (step - w) * 0.5, low - high * 0.5 + (part - k.to_f32()) * high * -1.0 * 0.92)
+        }
+    }
+    g.no_clip()
+    g.blend(.Add)
+    g.color(c.with_alpha(0.16 + 0.24 * s.grow))
+    g.place(a.glow, b2d.Place { x: left + wide * 0.5, y: low, sx: 2.6, sy: 0.9 })
+    g.blend(.Alpha)
+    g.color(b2d.hex(WHITE))
+}
+
+/// The mission that runs, or what to do now.
+fn draw_note(mut g: b2d.Game, a: Art, l: rk.Look, r: Rules, x: f32, y: f32, t: f32) needs { b2d.Host } {
+    let id = r.table.to_u64()
+    g.color(b2d.hex(WHITE))
+    rk.put(mut g, a.p[A_NOTE0 + id], x, y)
+    let paper = b2d.hex(PAPER[id])
+    let bright = b2d.hex(LAMP[id])
+    let middle = x + 170.0
+    let white = b2d.hex(WHITE)
+    if r.tilted { say(mut g, l, "Tilt", middle, y + 82.0, 64.0, 280.0, b2d.hex(0xFF5A5F), .Middle); return }
+    if r.mission >= 0 {
+        let q = task(r.table, r.mission.to_u32())
+        say(mut g, l, q.name, x + 30.0, y + 46.0, 32.0, 214.0, bright, .Left)
+        let hurry = r.time < 10.0 && std.f32.sin(t * 12.0) > 0.0
+        rk.words(mut g, l, "${std.f32.ceil(r.time).to_u32()}", x + 310.0, y + 46.0, 36.0, if hurry { b2d.hex(0xFF5A5F) } else { white }, .Right)
+        let small = fit(mut g, l, q.help, 24.0, 282.0)
+        rk.plain(mut g, l, q.help, x + 30.0, y + 82.0, small, paper, .Left)
+        if r.need <= 5 {
+            for i in 0..r.need {
+                let bx = x + 46.0 + i.to_f32() * 40.0
+                g.color(b2d.hex(rk.INK))
+                g.circle(bx, y + 121.0, 15.0)
+                g.color(if i < r.count { bright } else { bright.with_alpha(0.2) })
+                g.circle(bx, y + 121.0, 11.0)
+            }
+            g.color(white)
+        } else {
+            let k = r.count.to_f32() / r.need.to_f32()
+            g.color(b2d.hex(rk.INK))
+            g.round_rect(x + 30.0, y + 108.0, 196.0, 26.0, 13.0)
+            g.color(bright.with_alpha(0.22))
+            g.round_rect(x + 34.0, y + 112.0, 188.0, 18.0, 9.0)
+            g.color(bright)
+            if k > 0.0 { g.round_rect(x + 34.0, y + 112.0, rk.max(18.0, 188.0 * k), 18.0, 9.0) }
+        }
+        rk.words(mut g, l, "${r.count} / ${r.need}", x + 310.0, y + 121.0, 26.0, white, .Right)
+        return
+    }
+    if r.multi {
+        rk.words(mut g, l, if r.ready { "Super jackpot" } else { "Jackpot" }, middle, y + 46.0, 32.0, bright, .Middle)
+        rk.words(mut g, l, if r.ready { "500,000" } else { dots(r.jackpot) }, middle, y + 84.0, 42.0, white, .Middle)
+        let where_ = if r.ready { (match r.table { 0 => "Shoot the mouth", 1 => "Shoot the bed", _ => "Shoot the chest" }) } else { (match r.table { 0 => "Shoot a ramp", 1 => "Glass ramp or pipe", _ => "Coral ramp or whirlpool" }) }
+        rk.plain(mut g, l, where_, middle, y + 122.0, fit(mut g, l, where_, 24.0, 282.0), paper, .Middle)
+        return
+    }
+    let p = r.players[r.now]
+    let done: u32 = 0
+    for i in 0..4u64 { if p.done[i] { done += 1 } }
+    let name = if done == 4 { task(r.table, 4).name } else { let k = r.pick; while p.done[k.to_u64()] { k = (k + 1) % 4 }; task(r.table, k).name }
+    let go = match r.table { 0 => "Shoot the clown's mouth", 1 => "Shoot into the pipe", _ => "Shoot into the whirlpool" }
+    rk.plain(mut g, l, if done == 4 { "The final is ready" } else { "Next mission" }, middle, y + 44.0, 24.0, paper, .Middle)
+    say(mut g, l, name, middle, y + 82.0, 36.0, 280.0, bright, .Middle)
+    rk.plain(mut g, l, go, middle, y + 120.0, fit(mut g, l, go, 24.0, 282.0), white, .Middle)
+}
+
+/// Four missions, the balls that are left, and the bonus.
+fn draw_state(mut g: b2d.Game, a: Art, l: rk.Look, r: Rules, x: f32, y: f32, t: f32) needs { b2d.Host } {
+    let id = r.table.to_u64()
+    let p = r.players[r.now]
+    let icons: [u64; 12] = [A_TRAIN, A_BOTTLE, A_HORSE, A_NOSE, A_M_HEAD, A_BOLT, A_D_FLASK, A_FAN, A_LID, A_BUBBLE, A_SUCKER, A_WHIRL]
+    let sizes: [f32; 12] = [0.42, 0.72, 0.48, 0.9, 0.46, 0.52, 0.31, 0.48, 0.31, 0.74, 0.70, 0.22]
+    for i in 0..4u64 {
+        let cx = x + 28.0 + i.to_f32() * 52.0
+        g.color(b2d.hex(rk.INK))
+        g.circle(cx, y, 24.0)
+        let on = p.done[i] || (r.mission == i.to_i32() && std.f32.sin(t * 9.0) > -0.2)
+        g.color(if on { b2d.hex(LAMP[id]) } else { b2d.hex(0x4A3F66) })
+        g.circle(cx, y, 19.5)
+        g.color(hue(WHITE, if on { 1.0 } else { 0.5 }))
+        rk.put_with(mut g, a.p[icons[id * 4 + i]], cx, y + (match id * 4 + i { 2 => 6.0, 6 => 3.0, 8 => 4.0, _ => 0.0 }), 0.0, sizes[id * 4 + i], sizes[id * 4 + i])
+    }
+    rk.words(mut g, l, "Bonus x${p.times}", x + 338.0, y - 1.0, 26.0, b2d.hex(PAPER[id]), .Right)
+}
+
+/// The keys as small caps with their names. `x` is the left edge.
+fn cap(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, key: str) -> f32 needs { b2d.Host } {
+    let arrow = key == "<" || key == ">" || key == "v" || key == "^"
+    g.font(l.font.sized(24.0))
+    let w = if arrow { 38.0 } else { rk.max(38.0, g.text_width(key) + 20.0) }
+    g.color(l.ink)
+    g.round_rect(x, y - 20.0, w, 40.0, 11.0)
+    g.color(l.paper)
+    g.round_rect(x + 3.0, y - 17.0, w - 6.0, 32.0, 8.0)
+    if arrow {
+        g.color(l.ink)
+        g.push()
+        g.move_by(x + w * 0.5, y - 1.0)
+        g.turn(match key { ">" => 0.0, "v" => 1.5708, "<" => 3.1416, _ => -1.5708 })
+        g.triangle(9.0, 0.0, -6.0, 9.0, -6.0, -9.0)
+        g.pop()
+    } else { rk.plain(mut g, l, key, x + w * 0.5, y - 2.0, 24.0, l.ink, .Middle) }
+    w + 6.0
+}
+fn draw_keys(mut g: b2d.Game, l: rk.Look, x: f32, y: f32) needs { b2d.Host } {
+    let pad = g.has_pad(0)
+    let rows: [(str, str, str); 3] = if pad { [("L", "R", "Flippers"), ("v", "B", "Hold: plunger"), ("^", "X", "Push the table")] } else { [("<", ">", "Flippers"), ("v", "", "Hold: plunger"), ("^", "", "Push the table")] }
+    for i in 0..3u64 {
+        let (one, two, what) = rows[i].clone()
+        let cy = y + i.to_f32() * 46.0
+        let at = x + cap(mut g, l, x, cy, one)
+        if two != "" { let _ = cap(mut g, l, at, cy, two) }
+        rk.words(mut g, l, what, x + 100.0, cy - 2.0, 25.0, l.paper, .Left)
+    }
+}
+
+/// The host of a table: a showman, a doctor or a witch. (x, y) is the neck.
+fn draw_host(mut g: b2d.Game, a: Art, id: u32, x: f32, y: f32, k: f32, mood: f32, talk: f32, shut: bool, look: f32, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.color(b2d.hex(WHITE))
+    let glad = rk.clamp(mood, 0.0, 1.0)
+    let sad = rk.clamp(-mood, 0.0, 1.0)
+    let hop = std.f32.abs(std.f32.sin(t * 9.0)) * 15.0 * glad
+    let breathe = std.f32.sin(t * 2.0) * 2.0
+    let sway = std.f32.sin(t * 1.4) * 0.02 + std.f32.sin(t * 9.0) * 0.05 * glad
+    let mouth = if talk > 0.0 { std.f32.abs(std.f32.sin(t * 15.0)) * 13.0 } else if glad > 0.1 { 9.0 } else { 1.5 + 9.0 * sad }
+    let (body, head, jaw, arm) = match id { 0 => (A_S_BODY, A_S_HEAD, A_S_JAW, A_S_ARM), 1 => (A_D_BODY, A_D_HEAD, A_D_JAW, A_D_ARM), _ => (A_W_BODY, A_W_HEAD, A_W_JAW, A_W_ARM) }
+    let wide: f32 = if id == 2 { 66.0 } else { 80.0 }
+    // The far arm holds a stick, a flask or a staff.
+    let up = 0.45 - 1.15 * glad + 0.5 * sad + std.f32.sin(t * 9.0) * 0.18 * glad + breathe * 0.01
+    let (sin, cos) = std.f32.sin_cos(up)
+    let (sx, sy) = (wide, 42.0 - hop + breathe)
+    let (hx, hy) = (sx + cos * 112.0, sy + sin * 112.0)
+    if id == 0 { rk.put_with(mut g, a.p[A_S_CANE], hx, hy, 0.22 + up * 0.35, 0.9, 0.9) }
+    if id == 2 { rk.put_with(mut g, a.p[A_W_STAFF], hx, hy, 0.10 + up * 0.25, 0.95, 0.95) }
+    if id == 1 { rk.put_with(mut g, a.p[A_D_FLASK], hx + 6.0, hy - 32.0, 0.15 + std.f32.sin(t * 9.0) * 0.2 * glad, 0.95, 0.95) }
+    rk.put_with(mut g, a.p[arm], sx, sy, up, 1.0, 1.0)
+    rk.put_with(mut g, a.p[body], 0.0, breathe - hop, 0.0, 1.0, 1.0 + breathe * 0.002 + hop * 0.002)
+    // The near arm waves, or it covers the eyes.
+    let wave_ = 2.55 + 1.15 * glad + std.f32.sin(t * 9.0 + 1.0) * 0.2 * glad - breathe * 0.01
+    if sad < 0.3 { rk.put_with(mut g, a.p[arm], -wide, 42.0 - hop + breathe, wave_, 1.0, -1.0) }
+    g.push()
+    g.move_by(0.0, breathe * 1.4 - hop * 1.15 + 6.0 * sad)
+    g.turn(sway + 0.10 * sad)
+    let (jx, jy): (f32, f32) = match id { 0 => (0.0, -40.0), 1 => (0.0, -46.0), _ => (1.0, -42.0) }
+    if id == 0 { rk.put(mut g, a.p[jaw], jx, jy + mouth) }
+    rk.put(mut g, a.p[head], 0.0, 0.0)
+    if id != 0 { rk.put_with(mut g, a.p[jaw], jx, jy, 0.0, 1.0, 0.72 + mouth * 0.035) }
+    match id {
+        0 => {
+            for q in [-27.0f32, 31.0] {
+                if shut { g.color(b2d.hex(0xFFB52E)); g.line_width(4.0); g.line(q - 9.0, -91.0, q + 9.0, -91.0) } else {
+                    let r = 7.5 + 5.0 * glad
+                    shine(mut g, a, q + look * 8.0, -91.0, r * 4.2, 0xFFB52E, 1.0)
+                    g.color(b2d.hex(0xFFD85A))
+                    g.circle(q + look * 8.0, -91.0 + 4.0 * sad, r)
+                    g.color(b2d.hex(WHITE))
+                    g.circle(q + look * 8.0 - 2.0, -93.0 + 4.0 * sad, r * 0.4)
+                }
+            }
+            g.color(b2d.hex(WHITE))
+            rk.put_with(mut g, a.p[A_S_HAT], 2.0, -150.0 - hop * 1.6, -0.08 + sway * 2.0, 1.0, 1.0)
+        }
+        1 => {
+            for q in [-26.0f32, 24.0] {
+                if shut { g.color(b2d.hex(0x7DFF5A)); g.line_width(4.0); g.line(q - 9.0, -92.0, q + 9.0, -92.0) } else {
+                    g.color(b2d.hex(0x9BFF3D))
+                    g.circle(q + look * 6.0, -92.0 + 3.0 * sad, 5.5 + 3.5 * glad)
+                    shine(mut g, a, q, -92.0, 34.0, 0x7DFF5A, 0.35 + 0.65 * glad)
+                }
+                // Light runs over the glass.
+                g.color(hue(WHITE, 0.5))
+                g.line_width(3.0)
+                g.line(q - 10.0, -96.0, q - 3.0, -103.0)
+            }
+        }
+        _ => {
+            for q in [-22.0f32, 22.0] {
+                if shut { g.color(b2d.hex(rk.INK)); g.line_width(4.0); g.line(q - 11.0, -83.0, q + 11.0, -83.0) } else {
+                    g.color(b2d.hex(rk.INK))
+                    g.ellipse(q + look * 6.0, -84.0 + 4.0 * sad, 4.0 + 3.0 * glad, 8.0)
+                    g.color(b2d.hex(WHITE))
+                    g.circle(q + look * 6.0 - 1.5, -87.0 + 4.0 * sad, 1.8)
+                }
+            }
+            g.color(b2d.hex(WHITE))
+            rk.put_with(mut g, a.p[A_W_HAT], 0.0, -118.0 - hop * 1.4, sway * 2.0, 1.0, 1.0)
+        }
+    }
+    g.color(b2d.hex(WHITE))
+    g.pop()
+    if sad >= 0.3 {
+        rk.put_with(mut g, a.p[arm], -wide, 42.0 + breathe, -0.95 - 0.15 * std.f32.sin(t * 5.0), 1.0, 1.0)
+    }
+    g.pop()
+}
+/// What the host says, in a bubble with its tip at (tx, ty).
+fn draw_speech(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, w: f32, tx: f32, ty: f32, k: f32) needs { b2d.Host } {
+    if s == "" || k <= 0.0 { return }
+    let size = fit(mut g, l, s, 28.0, w - 34.0)
+    g.font(l.font.sized(size))
+    let wide = g.text_width(s) + 38.0
+    // The tip points to the host, but it stays short.
+    let far = rk.max(1.0, std.f32.hypot(tx - x, ty - y))
+    let long = rk.min(far, 62.0)
+    let (ax, ay) = ((tx - x) / far * long, (ty - y) / far * long)
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    for pass in 0..2u32 {
+        let e: f32 = if pass == 0 { 5.0 } else { 0.0 }
+        g.color(if pass == 0 { l.ink } else { l.paper })
+        g.round_rect(-wide * 0.5 - e, -26.0 - e, wide + e * 2.0, 52.0 + e * 2.0, 20.0 + e)
+        g.triangle(ax * 0.35 - 13.0 - e * 1.6, ay * 0.3, ax * 0.35 + 13.0 + e * 1.6, ay * 0.3, ax, ay + e * 1.4)
+    }
+    rk.plain(mut g, l, s, 0.0, -2.0, size, l.ink, .Middle)
+    g.pop()
+}
+
+/// The other players and their points.
+fn draw_people(mut g: b2d.Game, l: rk.Look, r: Rules, x: f32, y: f32) needs { b2d.Host } {
+    for i in 0..r.players.len() {
+        let cy = y + i.to_f32() * 34.0
+        let here = i == r.now
+        let c = if here { l.main } else { l.paper.with_alpha(0.75) }
+        rk.words(mut g, l, "${i + 1}", x + 8.0, cy, 26.0, c, .Left)
+        rk.words(mut g, l, dots(r.players[i].score), x + 330.0, cy, 26.0, c, .Right)
+    }
+}

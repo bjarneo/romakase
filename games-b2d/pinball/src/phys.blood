@@ -1,0 +1,655 @@
+/// The physics of the ball: a circle against lines, arcs, posts, bumpers and flippers, in steps of 1/960 second.
+/// In one step the ball moves 2.6 units at most, and it is 24 units wide: it cannot pass through a wall.
+namespace game
+
+const BALL: f32 = 12.0
+const STEP: f32 = 0.00104166667
+const GRAVITY: f32 = 900.0
+const FASTEST: f32 = 2400.0
+const CELL: f32 = 32.0
+const ACROSS: i32 = 18
+const DOWN: i32 = 31
+
+/// What the ball can hit and what stays in its place.
+@derive(Copy, Eq)
+enum Kind { Line, Arc, Post, Bumper, Target, Sling, Gate }
+
+@derive(Copy)
+struct Prim {
+    kind: Kind
+    x1: f32
+    y1: f32
+    /// The end of a line. For an arc: its radius, and nothing.
+    x2: f32
+    y2: f32
+    half: f32
+    /// Arc: the direction to its middle, and the cosine of half its angle.
+    mx: f32 = 0.0
+    my: f32 = 0.0
+    wide: f32 = 0.0
+    mat: u32 = 0
+    /// Its number under those of its kind.
+    id: u32 = 0
+}
+@derive(Copy)
+struct Target { x: f32, y: f32, nx: f32, ny: f32, x1: f32, y1: f32, x2: f32, y2: f32, bank: u32, n: u32, drop: bool, up: bool, age: f32, prim: u64 }
+@derive(Copy)
+struct Lane { x: f32, y: f32, half: f32, kind: u32, n: u32 }
+@derive(Copy)
+struct Spin { x1: f32, y1: f32, x2: f32, y2: f32, angle: f32, speed: f32, turns: f32 }
+@derive(Copy)
+struct Hole { x: f32, y: f32, r: f32, ry: f32, vx: f32, vy: f32, path: i32, open: bool, hold: f32 }
+struct Path { x: Vec<f32>, y: Vec<f32>, h: Vec<f32>, step: f32, crest: f32, long: f32, shot: bool }
+@derive(Copy)
+struct Flip { x: f32, y: f32, long: f32, r1: f32, r2: f32, rest: f32, up: f32, side: u32, angle: f32, speed: f32, down: bool }
+/// A bumper that moves: a horse of the carousel, or the end of an arm.
+@derive(Copy)
+struct Mover { x: f32, y: f32, vx: f32, vy: f32, r: f32, hit: f32, kick: f32, on: bool }
+
+struct Table {
+    id: u32
+    prims: Vec<Prim>
+    /// Which prims are near each square of the table.
+    from: Vec<u32>
+    near: Vec<u32>
+    targets: Vec<Target>
+    lanes: Vec<Lane>
+    spins: Vec<Spin>
+    holes: Vec<Hole>
+    paths: Vec<Path>
+    flips: Vec<Flip>
+    bumpers: Vec<Mover>
+}
+
+@derive(Copy, Eq)
+enum Mode { Free, Path, Held, Gone }
+
+@derive(Copy)
+struct Ball {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    mode: Mode
+    /// The path or the hole that has the ball, how far it is, and how quick.
+    at: u64 = 0
+    s: f32 = 0.0
+    v: f32 = 0.0
+    off: f32 = 0.0
+    /// The height, for the drawing.
+    h: f32 = 0.0
+    wait: f32 = 0.0
+    gate: bool = false
+    /// A hole that threw it out: it does not catch it again at once.
+    skip: i32 = -1
+    /// For the rescue: where it was, and since when it is there.
+    rx: f32 = 0.0
+    ry: f32 = 0.0
+    rest: f32 = 0.0
+    tries: u32 = 0
+    /// Seconds since it touched a flipper that is up.
+    cradle: f32 = 9.0
+    age: f32 = 0.0
+    /// How far it rolled, for the drawing.
+    roll: f32 = 0.0
+}
+
+@derive(Copy, Eq)
+enum What { Wall, Bumper, Mover, Target, Sling, Flipper, Lane, Spin, Hole, RampIn, RampDone, RampBack, BallBall, Drain, Rescue, Launch, Bubble }
+@derive(Copy)
+struct Hit { what: What, id: u64, x: f32, y: f32, power: f32, ball: u64, up: bool = false }
+
+struct World {
+    t: Table
+    balls: Vec<Ball>
+    movers: Vec<Mover>
+    hits: Vec<Hit>
+    left: f32
+    /// Whether the player holds the left and the right button.
+    hold: [bool; 2]
+    dead: bool
+    /// How far the plunger is pulled, and how quick the ball leaves it.
+    pull: f32
+    time: f32
+    turn: f32
+    turn_speed: f32
+    rescues: u32
+    slowest: f32
+    fastest: f32
+    dice: b2d.Random
+}
+
+fn atan2(y: f32, x: f32) -> f32 { std.f32.atan2(y, x) }
+
+fn num(s: str) -> f32 { (std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32() }
+
+fn Table.load(id: u32) -> Table needs { b2d.Host } fails { b2d.Error } {
+    let bytes = b2d.read_file("table${id}.txt")?
+    let text = std.text.from_utf8(bytes) ?? ""
+    let t = Table { id, prims: [], from: [], near: [], targets: [], lanes: [], spins: [], holes: [], paths: [], flips: [], bumpers: [] }
+    for line in text.lines() {
+        let w = line.split(" ")
+        let f: [f32; 10] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for i in 1..w.len() { if i <= 10 { f[i - 1] = num(w[i]) } }
+        let name = w[0].clone()
+        if name == "p" {
+            let n = t.paths.len() - 1
+            t.paths[n].x.push(f[0])
+            t.paths[n].y.push(f[1])
+            t.paths[n].h.push(f[2])
+        }
+        if name == "seg" { t.prims.push(Prim { kind: .Line, x1: f[0], y1: f[1], x2: f[2], y2: f[3], half: f[4], mat: f[5].to_u32() }) }
+        if name == "arc" {
+            let mid = (f[3] + f[4]) * 0.5
+            t.prims.push(Prim { kind: .Arc, x1: f[0], y1: f[1], x2: f[2], y2: 0.0, half: f[5], mat: f[6].to_u32(), mx: std.f32.cos(mid), my: std.f32.sin(mid), wide: std.f32.cos((f[4] - f[3]) * 0.5) })
+            for k in 3..5u64 {
+                t.prims.push(Prim { kind: .Post, x1: f[0] + std.f32.cos(f[k]) * f[2], y1: f[1] + std.f32.sin(f[k]) * f[2], x2: 0.0, y2: 0.0, half: f[5], mat: f[6].to_u32() })
+            }
+        }
+        if name == "post" { t.prims.push(Prim { kind: .Post, x1: f[0], y1: f[1], x2: 0.0, y2: 0.0, half: f[2], mat: f[3].to_u32() }) }
+        if name == "bump" {
+            t.prims.push(Prim { kind: .Bumper, x1: f[0], y1: f[1], x2: 0.0, y2: 0.0, half: f[2], id: t.bumpers.len().to_u32() })
+            t.bumpers.push(Mover { x: f[0], y: f[1], vx: 0.0, vy: 0.0, r: f[2], hit: 9.0, kick: 520.0, on: true })
+        }
+        if name == "target" {
+            let (dx, dy) = (f[2] - f[0], f[3] - f[1])
+            let l = std.f32.hypot(dx, dy)
+            t.targets.push(Target { x: (f[0] + f[2]) * 0.5, y: (f[1] + f[3]) * 0.5, nx: -dy / l, ny: dx / l, x1: f[0], y1: f[1], x2: f[2], y2: f[3], bank: f[5].to_u32(), n: f[6].to_u32(), drop: f[7] > 0.5, up: true, age: 9.0, prim: t.prims.len() })
+            t.prims.push(Prim { kind: .Target, x1: f[0], y1: f[1], x2: f[2], y2: f[3], half: f[4], id: t.targets.len().to_u32() - 1 })
+        }
+        if name == "sling" { t.prims.push(Prim { kind: .Sling, x1: f[0], y1: f[1], x2: f[2], y2: f[3], half: f[4], mat: 1, id: f[5].to_u32() }) }
+        if name == "gate" { t.prims.push(Prim { kind: .Gate, x1: f[0], y1: f[1], x2: f[2], y2: f[3], half: 2.0 }) }
+        if name == "lane" { t.lanes.push(Lane { x: f[0], y: f[1], half: f[2], kind: f[3].to_u32(), n: f[4].to_u32() }) }
+        if name == "spin" { t.spins.push(Spin { x1: f[0], y1: f[1], x2: f[2], y2: f[3], angle: 0.0, speed: 0.0, turns: 0.0 }) }
+        if name == "hole" { t.holes.push(Hole { x: f[0], y: f[1], r: f[2], ry: rk.min(f[2], 24.0), vx: f[3], vy: f[4], path: f[5].to_i32(), open: true, hold: 0.8 }) }
+        if name == "path" { t.paths.push(Path { x: [], y: [], h: [], step: 8.0, crest: f[1] * 8.0, long: (f[0] - 1.0) * 8.0, shot: f[2] > 0.5 }) }
+        if name == "flip" { t.flips.push(Flip { x: f[0], y: f[1], long: f[2], r1: f[3], r2: f[4], rest: f[5], up: f[6], side: f[7].to_u32(), angle: f[5], speed: 0.0, down: false }) }
+    }
+    // Sort the prims into squares.
+    for cy in 0..DOWN {
+        for cx in 0..ACROSS {
+            t.from.push(t.near.len().to_u32())
+            let (x, y) = ((cx.to_f32() + 0.5) * CELL, (cy.to_f32() + 0.5) * CELL)
+            for i in 0..t.prims.len() {
+                let p = t.prims[i]
+                // Most prims are far away, and one look at the middle is enough.
+                let thick = BALL + p.half + CELL * 0.2
+                let rough = if p.kind == .Arc { std.f32.abs(std.f32.hypot(x - p.x1, y - p.y1) - p.x2) } else { let (d, _, _) = away(p, x, y); d }
+                if rough > thick + CELL * 0.8 { continue }
+                let far: f32 = 999.0
+                for k in 0..25u32 {
+                    let (d, _, _) = away(p, x + ((k % 5).to_f32() - 2.0) * CELL * 0.25, y + ((k / 5).to_f32() - 2.0) * CELL * 0.25)
+                    far = rk.min(far, d)
+                }
+                if far < thick { t.near.push(i.to_u32()) }
+            }
+        }
+    }
+    t.from.push(t.near.len().to_u32())
+    t
+}
+
+/// How far a point is from the middle line of a prim, and the direction to the point.
+@inline
+fn away(p: Prim, x: f32, y: f32) -> (f32, f32, f32) {
+    let qx = p.x1
+    let qy = p.y1
+    if p.kind == .Arc {
+        let (dx, dy) = (x - p.x1, y - p.y1)
+        let far = rk.max(0.001, std.f32.hypot(dx, dy))
+        let (ux, uy) = (dx / far, dy / far)
+        // Its ends are posts of their own.
+        if ux * p.mx + uy * p.my < p.wide { return (999.0, 0.0, 1.0) }
+        return if far > p.x2 { (far - p.x2, ux, uy) } else { (p.x2 - far, -ux, -uy) }
+    }
+    if p.kind != .Post && p.kind != .Bumper {
+        let (dx, dy) = (p.x2 - p.x1, p.y2 - p.y1)
+        let k = rk.clamp(((x - p.x1) * dx + (y - p.y1) * dy) / (dx * dx + dy * dy), 0.0, 1.0)
+        qx += dx * k
+        qy += dy * k
+    }
+    let (dx, dy) = (x - qx, y - qy)
+    let far = std.f32.hypot(dx, dy)
+    if far < 0.001 { return (0.0, 0.0, -1.0) }
+    (far, dx / far, dy / far)
+}
+
+/// How much of its speed a ball keeps: hard hits lose more, and very soft ones all.
+@inline
+fn bounce(e: f32, vn: f32) -> f32 { if vn < 24.0 { 0.0 } else { e / (1.0 + vn * 0.00035) } }
+
+/// Move a ball out of a surface, and turn its speed around. `sx` and `sy` are the speed of the surface.
+/// Returns how hard it hit.
+@inline
+fn Ball.push_off(mut b: Ball, nx: f32, ny: f32, deep: f32, e: f32, rough: f32, sx: f32, sy: f32) -> f32 {
+    b.x += nx * deep
+    b.y += ny * deep
+    let vn = (b.vx - sx) * nx + (b.vy - sy) * ny
+    if vn >= 0.0 { return 0.0 }
+    let hard = -vn
+    let j = hard * (1.0 + bounce(e, hard))
+    b.vx += nx * j
+    b.vy += ny * j
+    if hard > 30.0 {
+        let vt = (b.vx - sx) * -ny + (b.vy - sy) * nx
+        let rub = rk.min(rough * j, std.f32.abs(vt) * 0.28)
+        let k = if vt > 0.0 { -rub } else { rub }
+        b.vx += -ny * k
+        b.vy += nx * k
+    }
+    hard
+}
+
+fn World.new(move t: Table) -> World {
+    let w = World { t, balls: [], movers: [], hits: [], left: 0.0, hold: [false, false], dead: false, pull: 0.0, time: 0.0, turn: 0.0, turn_speed: 0.7, rescues: 0, slowest: 99999.0, fastest: 0.0, dice: b2d.Random.new(7) }
+    if w.t.id == 0 { for _ in 0..3u32 { w.movers.push(Mover { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 20.0, hit: 9.0, kick: 480.0, on: true }) } }
+    if w.t.id == 2 { for _ in 0..5u32 { w.movers.push(Mover { x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, r: 17.0, hit: 9.0, kick: 480.0, on: true }) } }
+    if w.t.id == 2 { w.t.bumpers.push(Mover { x: 250.0, y: 214.0, vx: 0.0, vy: 0.0, r: 44.0, hit: 9.0, kick: 380.0, on: true }) }
+    w.move_movers(0.0)
+    w
+}
+/// Put a ball in the lane of the plunger.
+fn World.add_ball(mut w: World) { w.balls.push(Ball { x: 524.0, y: 889.0, vx: 0.0, vy: 0.0, mode: .Free, rx: 524.0, ry: 889.0 }) }
+fn in_lane(b: Ball) -> bool { b.x > 505.0 && b.y > 215.0 }
+/// Whether a ball waits on the plunger.
+fn World.waits(w: World) -> bool {
+    for b in w.balls { if b.mode == .Free && in_lane(b) && b.y > 850.0 && std.f32.abs(b.vy) < 60.0 { return true } }
+    false
+}
+/// Let the plunger go: `k` from 0 to 1.
+fn World.launch(mut w: World, k: f32) {
+    for i in 0..w.balls.len() {
+        let b = w.balls[i]
+        if b.mode == .Free && in_lane(b) && b.y > 850.0 {
+            b.vy = -(1040.0 + 860.0 * k)
+            b.rest = 0.0
+            w.balls[i] = b
+            w.hits.push(Hit { what: .Launch, id: 0, x: b.x, y: b.y, power: k, ball: i })
+        }
+    }
+    w.pull = 0.0
+}
+
+fn World.move_movers(mut w: World, dt: f32) {
+    if w.t.id == 0 {
+        w.turn_speed += (0.75 - w.turn_speed) * dt * 0.35
+        w.turn += w.turn_speed * dt
+        for i in 0..w.movers.len() {
+            let (s, c) = std.f32.sin_cos(w.turn + i.to_f32() * 2.0943951)
+            w.movers[i].x = 262.0 + c * 60.0
+            w.movers[i].y = 205.0 + s * 60.0
+            w.movers[i].vx = -s * 60.0 * w.turn_speed
+            w.movers[i].vy = c * 60.0 * w.turn_speed
+        }
+    }
+    if w.t.id == 2 {
+        for i in 0..w.movers.len() {
+            let k = i.to_f32()
+            let a = 0.349 + k * 0.6109 + 0.10 * std.f32.sin(w.time * 1.3 + k * 0.7)
+            let (s, c) = std.f32.sin_cos(a)
+            let long = 118.0 + 5.0 * std.f32.sin(w.time * 1.9 + k)
+            w.movers[i].x = 250.0 + c * long
+            w.movers[i].y = 214.0 + s * long
+        }
+    }
+}
+
+fn World.move_flips(mut w: World) {
+    for i in 0..w.t.flips.len() {
+        let f = w.t.flips[i]
+        let on = w.hold[f.side.to_u64()] && !w.dead
+        let goal = if on { f.up } else { f.rest }
+        let way: f32 = if goal > f.angle { 1.0 } else { -1.0 }
+        f.down = on
+        if f.angle == goal { f.speed = 0.0 } else {
+            let most: f32 = if on { 19.0 } else { 11.0 }
+            f.speed = rk.clamp(f.speed + way * (if on { 950.0 } else { 420.0 }) * STEP, -most, most)
+            f.angle += f.speed * STEP
+            if (goal - f.angle) * way <= 0.0 { f.angle = goal; f.speed = 0.0 }
+        }
+        w.t.flips[i] = f
+    }
+}
+
+/// The ball against a flipper: a bar that is thicker at its hinge.
+@inline
+fn against_flip(f: Flip, mut b: Ball) -> f32 {
+    let (dx, dy) = (b.x - f.x, b.y - f.y)
+    if dx * dx + dy * dy > (f.long + 40.0) * (f.long + 40.0) { return -1.0 }
+    let (s, c) = std.f32.sin_cos(f.angle)
+    let along = dx * c + dy * s
+    let side = -dx * s + dy * c
+    let over: f32 = if side < 0.0 { -1.0 } else { 1.0 }
+    let far = std.f32.abs(side)
+    let lean = (f.r1 - f.r2) / f.long
+    let flat = std.f32.sqrt(1.0 - lean * lean)
+    let k = along * flat - far * lean
+    let (gap, nx, ny) = if k < 0.0 {
+        let l = rk.max(0.001, std.f32.hypot(along, far))
+        (l - f.r1, along / l, far / l)
+    } else if k > f.long * flat {
+        let l = rk.max(0.001, std.f32.hypot(along - f.long, far))
+        (l - f.r2, (along - f.long) / l, far / l)
+    } else { (along * lean + far * flat - f.r1, lean, flat) }
+    if gap >= BALL { return -1.0 }
+    let ly = ny * over
+    let (wx, wy) = (nx * c - ly * s, nx * s + ly * c)
+    // The speed of the flipper where it touches the ball.
+    let (px, py) = (b.x - wx * (gap + 0.0) - f.x, b.y - wy * (gap + 0.0) - f.y)
+    let hard = b.push_off(wx, wy, BALL - gap, 0.52, 0.12, -py * f.speed, px * f.speed)
+    if f.down && std.f32.abs(f.angle - f.up) < 0.05 { b.cradle = 0.0 }
+    hard
+}
+
+fn World.step_ball(mut w: World, i: u64) {
+    let b = w.balls[i]
+    b.age += STEP
+    b.cradle += STEP
+    b.vy += GRAVITY * STEP
+    let speed = std.f32.hypot(b.vx, b.vy)
+    let slow = 1.0 - 0.10 * STEP - (if speed > FASTEST { 1.0 - FASTEST / speed } else { 0.0 })
+    b.vx *= slow
+    b.vy *= slow
+    let (ox, oy) = (b.x, b.y)
+    b.x += b.vx * STEP
+    b.y += b.vy * STEP
+    b.roll += speed * STEP
+
+    // The whirlpool of the witch turns the ball, and pulls it to its middle.
+    if w.t.id == 2 {
+        let (dx, dy) = (b.x - 392.0, b.y - 372.0)
+        let d = std.f32.hypot(dx, dy)
+        if d < 56.0 && d > 0.5 {
+            let k = (1.0 - d / 70.0) * STEP
+            b.vx += (-dx / d * 1250.0 - dy / d * 1000.0) * k
+            b.vy += (-dy / d * 1250.0 + dx / d * 1000.0) * k - GRAVITY * STEP * 0.5
+            b.vx -= b.vx * 1.1 * STEP
+            b.vy -= b.vy * 1.1 * STEP
+        }
+    }
+
+    // Walls and everything that stays in its place.
+    let near_gate = false
+    for turn in 0..2u32 {
+        let cx = (b.x / CELL).to_i32()
+        let cy = (b.y / CELL).to_i32()
+        if cx < 0 || cy < 0 || cx >= ACROSS || cy >= DOWN { break }
+        let cell = (cy * ACROSS + cx).to_u64()
+        for k in w.t.from[cell].to_u64()..w.t.from[cell + 1].to_u64() {
+            let p = w.t.prims[w.t.near[k].to_u64()]
+            if p.kind == .Target && !w.t.targets[p.id.to_u64()].up { continue }
+            let (far, nx, ny) = away(p, b.x, b.y)
+            let deep = BALL + p.half - far
+            if deep <= 0.0 { continue }
+            let id = p.id.to_u64()
+            if p.kind == .Gate {
+                near_gate = true
+                let side = (p.x2 - p.x1) * (b.y - p.y1) - (p.y2 - p.y1) * (b.x - p.x1)
+                if side > 0.0 { b.gate = true }
+                if b.gate { continue }
+            }
+            let e: f32 = if p.kind == .Target { 0.34 } else { match p.mat { 0 => 0.42, 1 => 0.70, 2 => 0.34, _ => 0.12 } }
+            let hard = b.push_off(nx, ny, deep, e, if p.mat == 1 { 0.12 } else { 0.05 }, 0.0, 0.0)
+            if hard <= 0.0 { continue }
+            if p.kind == .Bumper {
+                let vn = b.vx * nx + b.vy * ny
+                let kick = w.t.bumpers[id].kick
+                if vn < kick { b.vx += nx * (kick - vn); b.vy += ny * (kick - vn) }
+                w.t.bumpers[id].hit = 0.0
+                w.hits.push(Hit { what: .Bumper, id, x: b.x - nx * BALL, y: b.y - ny * BALL, power: hard, ball: i })
+            } else if p.kind == .Sling && hard > 80.0 && !w.dead {
+                let vn = b.vx * nx + b.vy * ny
+                let kick = w.dice.range(370.0, 440.0)
+                if vn < kick { b.vx += nx * (kick - vn); b.vy += ny * (kick - vn) }
+                w.hits.push(Hit { what: .Sling, id, x: b.x - nx * BALL, y: b.y - ny * BALL, power: hard, ball: i })
+            } else if p.kind == .Target && hard > 45.0 {
+                w.t.targets[id].age = 0.0
+                if w.t.targets[id].drop { w.t.targets[id].up = false }
+                w.hits.push(Hit { what: .Target, id, x: b.x - nx * BALL, y: b.y - ny * BALL, power: hard, ball: i })
+            } else if hard > 90.0 { w.hits.push(Hit { what: .Wall, id: p.mat.to_u64(), x: b.x - nx * BALL, y: b.y - ny * BALL, power: hard, ball: i }) }
+        }
+        if turn == 1 { break }
+        for k in 0..w.movers.len() {
+            let m = w.movers[k]
+            let (dx, dy) = (b.x - m.x, b.y - m.y)
+            let reach = m.r + BALL
+            if !m.on || dx * dx + dy * dy >= reach * reach { continue }
+            let far = rk.max(0.001, std.f32.hypot(dx, dy))
+            let (nx, ny) = (dx / far, dy / far)
+            let hard = b.push_off(nx, ny, reach - far, 0.6, 0.05, m.vx, m.vy)
+            if hard <= 0.0 { continue }
+            let vn = b.vx * nx + b.vy * ny
+            if vn < m.kick { b.vx += nx * (m.kick - vn); b.vy += ny * (m.kick - vn) }
+            w.movers[k].hit = 0.0
+            w.hits.push(Hit { what: .Mover, id: k, x: b.x - nx * BALL, y: b.y - ny * BALL, power: hard, ball: i })
+        }
+        // The pole of the carousel, and the head of the octopus.
+        if w.t.id != 1 {
+            let (px, py, pr): (f32, f32, f32) = if w.t.id == 0 { (262.0, 205.0, 13.0) } else { (250.0, 214.0, 44.0) }
+            let (dx, dy) = (b.x - px, b.y - py)
+            let far = rk.max(0.001, std.f32.hypot(dx, dy))
+            if far < pr + BALL {
+                let (nx, ny) = (dx / far, dy / far)
+                let hard = b.push_off(nx, ny, pr + BALL - far, 0.6, 0.05, 0.0, 0.0)
+                if w.t.id == 2 && hard > 40.0 {
+                    let vn = b.vx * nx + b.vy * ny
+                    if vn < 380.0 { b.vx += nx * (380.0 - vn); b.vy += ny * (380.0 - vn) }
+                    w.t.bumpers[0].hit = 0.0
+                    w.hits.push(Hit { what: .Bumper, id: 0, x: b.x - nx * BALL, y: b.y - ny * BALL, power: hard, ball: i })
+                }
+            }
+        }
+        for k in 0..w.t.flips.len() {
+            let f = w.t.flips[k]
+            let hard = against_flip(f, mut b)
+            if hard > 60.0 { w.hits.push(Hit { what: .Flipper, id: k, x: b.x, y: b.y, power: hard, ball: i }) }
+        }
+    }
+    if !near_gate { b.gate = false }
+
+    // Lanes and spinners only feel the ball.
+    for k in 0..w.t.lanes.len() {
+        let l = w.t.lanes[k]
+        if (oy - l.y) * (b.y - l.y) <= 0.0 && oy != b.y && std.f32.abs(b.x - l.x) < l.half { w.hits.push(Hit { what: .Lane, id: k, x: l.x, y: l.y, power: speed, ball: i, up: b.y < oy }) }
+    }
+    for k in 0..w.t.spins.len() {
+        let s = w.t.spins[k]
+        if (oy - s.y1) * (b.y - s.y1) <= 0.0 && oy != b.y && b.x > s.x1 && b.x < s.x2 {
+            w.t.spins[k].speed = (if b.y < oy { -1.0 } else { 1.0 }) * rk.clamp(speed * 0.05, 9.0, 60.0)
+            w.hits.push(Hit { what: .Spin, id: k, x: (s.x1 + s.x2) * 0.5, y: s.y1, power: speed, ball: i, up: b.y < oy })
+        }
+    }
+    // Holes catch it.
+    let skips = false
+    for k in 0..w.t.holes.len() {
+        let h = w.t.holes[k]
+        let d = std.f32.hypot(b.x - h.x, (b.y - h.y) * h.r / h.ry)
+        if b.skip == k.to_i32() { if d < h.r + 14.0 { skips = true }; continue }
+        // A ball that is too quick jumps over the small hole of the whirlpool.
+        if h.open && d < h.r && (h.r > 12.0 || speed < 640.0) {
+            b.mode = .Held
+            b.at = k
+            b.wait = h.hold
+            w.hits.push(Hit { what: .Hole, id: k, x: h.x, y: h.y, power: speed, ball: i })
+            break
+        }
+    }
+    if !skips { b.skip = -1 }
+    // The mouth of a ramp.
+    if b.mode == .Free {
+        for k in 0..w.t.paths.len() {
+            if !w.t.paths[k].shot { continue }
+            let (x0, y0) = (w.t.paths[k].x[0], w.t.paths[k].y[0])
+            if std.f32.abs(b.x - x0) < 23.0 && b.y < y0 && b.y > y0 - 26.0 && b.vy < -40.0 {
+                b.mode = .Path
+                b.at = k
+                b.s = y0 - b.y
+                b.v = -b.vy
+                b.off = b.x - x0
+                w.hits.push(Hit { what: .RampIn, id: k, x: b.x, y: b.y, power: b.v, ball: i })
+                break
+            }
+        }
+    }
+    if b.y > 944.0 && b.x < 505.0 && b.mode == .Free {
+        b.mode = .Gone
+        w.hits.push(Hit { what: .Drain, id: 0, x: b.x, y: b.y, power: speed, ball: i })
+    }
+    // A ball that rests somewhere gets a push. Nobody waits for it on the plunger or on a flipper that is up.
+    if std.f32.hypot(b.x - b.rx, b.y - b.ry) > 7.0 { b.rx = b.x; b.ry = b.y; b.rest = 0.0; if b.age > 0.0 { b.age = 0.0 } } else { b.rest += STEP }
+    if b.rest > 1.6 && b.cradle > 0.3 && !(in_lane(b) && b.y > 850.0) && b.mode == .Free {
+        b.tries += 1
+        b.rest = 0.0
+        w.rescues += 1
+        if b.tries > 5 { b.x = 524.0; b.y = 889.0; b.vx = 0.0; b.vy = 0.0; b.tries = 0 } else { b.vx = w.dice.range(-260.0, 260.0); b.vy = w.dice.range(-420.0, -160.0) }
+        w.hits.push(Hit { what: .Rescue, id: 0, x: b.x, y: b.y, power: 0.0, ball: i })
+    }
+    if !in_lane(b) { w.slowest = rk.min(w.slowest, speed); w.fastest = rk.max(w.fastest, speed) }
+    w.balls[i] = b
+}
+
+/// The point of a path at a length: x, y, height, and its direction.
+fn Path.at(p: Path, s: f32) -> (f32, f32, f32, f32, f32) {
+    let k = rk.clamp(s / p.step, 0.0, p.x.len().to_f32() - 1.001)
+    let i = k.to_u64()
+    let f = k - i.to_f32()
+    let (dx, dy) = (p.x[i + 1] - p.x[i], p.y[i + 1] - p.y[i])
+    let l = rk.max(0.01, std.f32.hypot(dx, dy))
+    (p.x[i] + dx * f, p.y[i] + dy * f, rk.mix(p.h[i], p.h[i + 1], f), dx / l, dy / l)
+}
+
+fn World.ride(mut w: World, i: u64) {
+    let b = w.balls[i]
+    let (_, _, h0, _, ty) = w.t.paths[b.at].at(b.s)
+    let (_, _, h1, _, _) = w.t.paths[b.at].at(b.s + 8.0)
+    b.v += (GRAVITY * ty - 90000.0 * (h1 - h0) / 8.0 - b.v * 0.35) * STEP
+    let sure = b.s > w.t.paths[b.at].crest || !w.t.paths[b.at].shot
+    if sure { b.v = rk.clamp(b.v, if b.at >= 2 { 900.0 } else { 260.0 }, 1150.0) }
+    b.s += b.v * STEP
+    b.roll += b.v * STEP
+    b.rest = 0.0
+    b.off *= 1.0 - 9.0 * STEP
+    let (x, y, h, tx, ty2) = w.t.paths[b.at].at(b.s)
+    b.x = x - ty2 * b.off
+    b.y = y + tx * b.off
+    b.h = h
+    b.vx = tx * b.v
+    b.vy = ty2 * b.v
+    if b.s <= 0.0 && b.v < 0.0 {
+        b.mode = .Free
+        b.y = w.t.paths[b.at].y[0] + 1.0
+        w.hits.push(Hit { what: .RampBack, id: b.at, x, y, power: 0.0, ball: i })
+    }
+    if b.s >= w.t.paths[b.at].long {
+        b.mode = .Free
+        b.h = 0.0
+        let v = if b.at >= 2 { 760.0 } else { rk.min(b.v * 0.5, 380.0) }
+        b.vx = tx * v
+        b.vy = ty2 * v
+        w.hits.push(Hit { what: .RampDone, id: b.at, x, y, power: v, ball: i })
+    }
+    w.balls[i] = b
+}
+
+fn World.held(mut w: World, i: u64) {
+    let b = w.balls[i]
+    let h = w.t.holes[b.at]
+    let k = 14.0 * STEP
+    b.x += (h.x - b.x) * k
+    b.y += (h.y - b.y) * k
+    b.vx = 0.0
+    b.vy = 0.0
+    b.rest = 0.0
+    b.wait -= STEP
+    if b.wait <= 0.0 {
+        if h.path >= 0 {
+            b.mode = .Path
+            b.at = h.path.to_u64()
+            b.s = 0.0
+            b.v = 520.0
+            b.off = 0.0
+            w.hits.push(Hit { what: .RampIn, id: b.at, x: b.x, y: b.y, power: 500.0, ball: i })
+        } else {
+            b.mode = .Free
+            b.skip = b.at.to_i32()
+            b.vx = h.vx + w.dice.range(-30.0, 30.0)
+            b.vy = h.vy + w.dice.range(-30.0, 60.0)
+            w.hits.push(Hit { what: .Launch, id: 1, x: b.x, y: b.y, power: 0.5, ball: i })
+        }
+    }
+    w.balls[i] = b
+}
+
+/// Let time pass in small steps. What happened is in `hits`: the caller empties it.
+fn World.update(mut w: World, dt: f32) {
+    w.left += dt
+    while w.left >= STEP {
+        w.left -= STEP
+        w.time += STEP
+        w.move_flips()
+        w.move_movers(STEP)
+        for i in 0..w.balls.len() {
+            match w.balls[i].mode { .Free => w.step_ball(i), .Path => w.ride(i), .Held => w.held(i), .Gone => {} }
+        }
+        for i in 0..w.balls.len() {
+            for k in i + 1..w.balls.len() {
+                let a = w.balls[i]
+                let b = w.balls[k]
+                if a.mode != .Free || b.mode != .Free { continue }
+                let (dx, dy) = (b.x - a.x, b.y - a.y)
+                let d2 = dx * dx + dy * dy
+                if d2 >= 4.0 * BALL * BALL { continue }
+                let d = rk.max(0.01, std.f32.sqrt(d2))
+                let (nx, ny) = if d2 < 0.01 { (0.0f32, 1.0f32) } else { (dx / d, dy / d) }
+                let deep = (BALL * 2.0 - d) * 0.5
+                a.x -= nx * deep
+                a.y -= ny * deep
+                b.x += nx * deep
+                b.y += ny * deep
+                let come = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+                if come > 0.0 {
+                    let j = come * (if come > 30.0 { 0.94 } else { 0.5 })
+                    a.vx -= nx * j
+                    a.vy -= ny * j
+                    b.vx += nx * j
+                    b.vy += ny * j
+                    if come > 70.0 { w.hits.push(Hit { what: .BallBall, id: 0, x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5, power: come, ball: i }) }
+                }
+                w.balls[i] = a
+                w.balls[k] = b
+            }
+        }
+        for i in 0..w.t.spins.len() {
+            let s = w.t.spins[i]
+            if s.speed == 0.0 { continue }
+            s.angle += s.speed * STEP
+            s.turns += std.f32.abs(s.speed) * STEP / 3.14159
+            s.speed *= 1.0 - 1.1 * STEP
+            if std.f32.abs(s.speed) < 2.0 { s.speed = 0.0 }
+            w.t.spins[i] = s
+        }
+    }
+    for t in mut w.t.targets { t.age += dt }
+    for m in mut w.movers { m.hit += dt }
+    for m in mut w.t.bumpers { m.hit += dt }
+    w.balls.retain({ (b) -> bool => b.mode != .Gone })
+}
+
+/// Send a ball that is in the lane at the edge back up.
+fn World.kick_back(mut w: World, i: u64, side: u64) {
+    let b = w.balls[i]
+    b.mode = .Path
+    b.at = 2 + side
+    b.s = 0.0
+    b.v = 1000.0
+    b.off = 0.0
+    w.balls[i] = b
+}
+/// Push the whole table: every free ball feels it.
+fn World.nudge(mut w: World, way: f32) {
+    for b in mut w.balls {
+        if b.mode != .Free { continue }
+        b.vx += way * 120.0
+        b.vy -= 95.0
+    }
+}

@@ -1,0 +1,107 @@
+/// The computer at the flippers. It looks one second ahead in a copy of the table: what happens if I flip now, and
+/// what happens if I wait? So it finds the shot that it wants, and sometimes it is a little late, as people are.
+namespace game
+
+struct Bot {
+    /// The copy of the table that shows it the future.
+    ghost: World
+    up: [f32; 2]
+    wait: [f32; 2]
+    /// A flip that it decided, with the time until its finger moves.
+    late: [f32; 2]
+    pull: f32
+    strong: f32
+    /// How good it is: 0 to 1.
+    skill: f32
+    dice: b2d.Random
+}
+fn Bot.new(move t: Table, seed: u64, skill: f32) -> Bot {
+    Bot { ghost: World.new(t), up: [0.0, 0.0], wait: [0.0, 0.0], late: [-1.0, -1.0], pull: 0.0, strong: 0.7, skill, dice: b2d.Random.new(seed) }
+}
+
+/// What a hit is worth for the computer. `want` has a number for each ramp, hole and bank that it should hit now.
+struct Want { ramps: [f32; 4], holes: [f32; 3], banks: [f32; 3], bumps: f32, spin: f32, orbit: f32, lanes: f32 }
+fn Want.any() -> Want { Want { ramps: [6.0, 6.0, 0.0, 0.0], holes: [6.0, 6.0, 0.0], banks: [4.0, 5.0, 5.0], bumps: 2.0, spin: 3.0, orbit: 3.0, lanes: 2.0 } }
+
+/// Play one ball in the copy, and count what it is worth.
+fn Bot.look(mut b: Bot, w: World, ball: Ball, want: Want, flip: i32) -> f32 {
+    b.ghost.balls.clear()
+    b.ghost.balls.push(ball)
+    b.ghost.hits.clear()
+    b.ghost.time = w.time
+    b.ghost.turn = w.turn
+    b.ghost.turn_speed = w.turn_speed
+    b.ghost.left = 0.0
+    b.ghost.dead = false
+    for i in 0..w.t.flips.len() { b.ghost.t.flips[i] = w.t.flips[i] }
+    for i in 0..w.t.targets.len() { b.ghost.t.targets[i].up = w.t.targets[i].up }
+    for i in 0..w.t.holes.len() { b.ghost.t.holes[i].open = w.t.holes[i].open }
+    for i in 0..w.movers.len() { b.ghost.movers[i] = w.movers[i] }
+    let worth: f32 = 0.0
+    for k in 0..28u32 {
+        b.ghost.hold = [w.hold[0] || (flip == 0 && k < 3), w.hold[1] || (flip == 1 && k < 3)]
+        if k >= 3 { b.ghost.hold = [false, false] }
+        b.ghost.update(0.05)
+        for h in b.ghost.hits {
+            let id = h.id
+            worth += match h.what {
+                .RampIn => (if b.ghost.t.paths[id].shot { want.ramps[id] * 0.5 } else { 0.0 })
+                .RampDone => want.ramps[id]
+                .Hole => want.holes[id]
+                .Target => want.banks[b.ghost.t.targets[id].bank.to_u64()]
+                .Mover => want.bumps
+                .Bumper => want.bumps
+                .Spin => want.spin
+                .Lane => (match b.ghost.t.lanes[id].kind { 0 => want.lanes, 2 => -9.0, 3 => want.orbit, _ => 0.0 })
+                .Drain => -40.0
+                _ => 0.0
+            }
+        }
+        b.ghost.hits.clear()
+        if b.ghost.balls.len() == 0 { break }
+        let q = b.ghost.balls[0]
+        if q.mode != .Free { worth += 3.0; break }
+        // A ball that falls through the middle is as good as lost.
+        if k == 27 && q.y > 880.0 { worth -= 25.0 }
+        if k == 27 && q.vy > 200.0 && q.y > 700.0 && std.f32.abs(q.x - 260.0) < 26.0 { worth -= 8.0 }
+    }
+    worth
+}
+
+/// Decide for one frame. The result says which sides are down, and whether the plunger flies now, and how strong.
+fn Bot.think(mut b: Bot, w: World, want: Want, dt: f32) -> ([bool; 2], f32) {
+    for s in 0..2u64 {
+        b.up[s] = rk.max(0.0, b.up[s] - dt)
+        b.wait[s] = rk.max(0.0, b.wait[s] - dt)
+        if b.late[s] >= 0.0 {
+            b.late[s] -= dt
+            if b.late[s] < 0.0 { b.up[s] = 0.15; b.wait[s] = 0.26; b.late[s] = -1.0 }
+        }
+    }
+    for q in w.balls {
+        if q.mode != .Free || in_lane(q) || q.vy < -150.0 { continue }
+        for f in w.t.flips {
+            let s = f.side.to_u64()
+            if b.up[s] > 0.0 || b.wait[s] > 0.0 || b.late[s] >= 0.0 { continue }
+            let (sin, cos) = std.f32.sin_cos(f.rest)
+            let (dx, dy) = (q.x - f.x, q.y - f.y)
+            let along = (dx * cos + dy * sin) / f.long
+            let gap = (if f.side == 0 { dx * sin - dy * cos } else { -dx * sin + dy * cos }) - BALL - 9.0
+            if along < 0.05 || along > 1.25 || gap > 26.0 || gap < -14.0 { continue }
+            let now = b.look(w, q, want, s.to_i32())
+            let later = b.look(w, q, want, -1)
+            // Late on a slow ball, there is still time for a better shot.
+            let slow = std.f32.hypot(q.vx, q.vy) < 420.0 && along < 0.9
+            if now > later && (now >= 3.0 || (!slow && now > -8.0) || along > 0.95) {
+                b.late[s] = if b.dice.chance(b.skill) { 0.0 } else { b.dice.range(0.0, 0.05) }
+                if b.late[s] <= 0.0 { b.up[s] = 0.15; b.wait[s] = 0.26; b.late[s] = -1.0 }
+            }
+        }
+    }
+    if w.waits() {
+        if b.pull == 0.0 { b.strong = b.dice.range(0.25, 1.0) }
+        b.pull += dt
+    } else { b.pull = 0.0 }
+    let fly: f32 = if b.pull > 0.5 + b.strong * 0.5 { b.pull = 0.0; b.strong } else { -1.0 }
+    ([b.up[0] > 0.0, b.up[1] > 0.0], fly)
+}
