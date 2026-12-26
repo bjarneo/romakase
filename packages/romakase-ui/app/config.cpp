@@ -12,81 +12,82 @@ namespace fs = std::filesystem;
 
 namespace rk {
 
+// The first scheme is the default. The colours come from the Omarchy themes of
+// Pristine and from the themes that Omarchy ships.
 static const std::vector<Scheme>& builtin_schemes() {
-    static const std::vector<Scheme> kSchemes = {
-        {
-            "tokyo-night", "Tokyo Night",
-            Color::from_hex(0x1a1b26), Color::from_hex(0xa9b1d6), Color::from_hex(0xc0caf5),
-            Color::from_hex(0x565f89), Color::from_hex(0x414868), Color::from_hex(0x7aa2f7),
-            Color::from_hex(0x292e42),
-        },
-        {
-            "catppuccin", "Catppuccin",
-            Color::from_hex(0x1e1e2e), Color::from_hex(0xcdd6f4), Color::from_hex(0xcdd6f4),
-            Color::from_hex(0x6c7086), Color::from_hex(0x585b70), Color::from_hex(0x89b4fa),
-            Color::from_hex(0x45475a),
-        },
-        {
-            "gruvbox", "Gruvbox",
-            Color::from_hex(0x282828), Color::from_hex(0xd4be98), Color::from_hex(0xd4be98),
-            Color::from_hex(0x7c6f64), Color::from_hex(0x665c54), Color::from_hex(0x7daea3),
-            Color::from_hex(0x504945),
-        },
-        {
-            "nord", "Nord",
-            Color::from_hex(0x2e3440), Color::from_hex(0xd8dee9), Color::from_hex(0xd8dee9),
-            Color::from_hex(0x667080), Color::from_hex(0x4c566a), Color::from_hex(0x81a1c1),
-            Color::from_hex(0x434c5e),
-        },
-        {
-            "everforest", "Everforest",
-            Color::from_hex(0x2d353b), Color::from_hex(0xd3c6aa), Color::from_hex(0xd3c6aa),
-            Color::from_hex(0x4f585e), Color::from_hex(0x475258), Color::from_hex(0x7fbbb3),
-            Color::from_hex(0x3d484d),
-        },
-        {
-            "kanagawa", "Kanagawa",
-            Color::from_hex(0x1f1f28), Color::from_hex(0xdcd7ba), Color::from_hex(0xdcd7ba),
-            Color::from_hex(0x727169), Color::from_hex(0x54546d), Color::from_hex(0xdcd7ba),
-            Color::from_hex(0x363646),
-        },
-        {
-            "matte-black", "Matte Black",
-            Color::from_hex(0x121212), Color::from_hex(0xbebebe), Color::from_hex(0xbebebe),
-            Color::from_hex(0x555555), Color::from_hex(0x333333), Color::from_hex(0xe68e0d),
-            Color::from_hex(0x2a2a2a),
-        },
-        {
-            "ristretto", "Ristretto",
-            Color::from_hex(0x2c2525), Color::from_hex(0xe6d9db), Color::from_hex(0xe6d9db),
-            Color::from_hex(0x72696a), Color::from_hex(0x72696a), Color::from_hex(0xf38d70),
-            Color::from_hex(0x403e41),
-        },
-        {
-            "retro-82", "Retro 82",
-            Color::from_hex(0x05182e), Color::from_hex(0xf6dcac), Color::from_hex(0xf6dcac),
-            Color::from_hex(0x3f8f8a), Color::from_hex(0x2a6b78), Color::from_hex(0xfaa968),
-            Color::from_hex(0x134e5a),
-        },
-        {
-            "hackerman", "Hackerman",
-            Color::from_hex(0x0b0c16), Color::from_hex(0xddf7ff), Color::from_hex(0xddf7ff),
-            Color::from_hex(0x6a6e95), Color::from_hex(0x2d3450), Color::from_hex(0x82fb9c),
-            Color::from_hex(0x1f253a),
-        },
-        {
-            "lumon", "Lumon",
-            Color::from_hex(0x16242d), Color::from_hex(0xd6e2ee), Color::from_hex(0xf2fcff),
-            Color::from_hex(0x4d86b0), Color::from_hex(0x304860), Color::from_hex(0x8bc9eb),
-            Color::from_hex(0x243d56),
-        },
-        {
-            "ethereal", "Ethereal",
-            Color::from_hex(0x060b1e), Color::from_hex(0xffcead), Color::from_hex(0xffcead),
-            Color::from_hex(0x6d7db6), Color::from_hex(0x6d7db6), Color::from_hex(0x7d82d9),
-            Color::from_hex(0x252e56),
-        },
+    static constexpr struct {
+        const char *id, *label;
+        uint32_t bg, fg, bright_fg, dark_fg, muted, accent, selection;
+    } kPalettes[] = {
+        // Dark schemes
+        {"romakase", "Romakase", 0x0e1f1b, 0xdfe5dc, 0xf8faf6, 0x8b9b92, 0x3a564d, 0xff6b4a, 0x29463e},
+        {"amber-console", "Amber Console", 0x100600, 0xff6c0a, 0xffa86d, 0xdd5800, 0xdd5800, 0xffa86d, 0x542303},
+        {"ayu-dark", "Ayu Dark", 0x0b0e14, 0xbfbdb6, 0xd0cfca, 0x737372, 0x515253, 0xffb454, 0x253340},
+        {"ayu-mirage", "Ayu Mirage", 0x1f2430, 0xcccac2, 0xdad8d2, 0x838485, 0x626569, 0xffcc66, 0x343f4c},
+        {"catppuccin", "Catppuccin", 0x1e1e2e, 0xcdd6f4, 0xcdd6f4, 0x6c7086, 0x585b70, 0x89b4fa, 0x45475a},
+        {"darcula", "Darcula", 0x2b2b2b, 0xacb9c8, 0xc0cad5, 0x747c85, 0x5c6267, 0xffa657, 0x414956},
+        {"dracula", "Dracula", 0x282a36, 0xf8f8f2, 0xfafaf6, 0xa1a1a3, 0x797a7f, 0xbd93f9, 0x44475a},
+        {"ethereal", "Ethereal", 0x060b1e, 0xffcead, 0xffcead, 0x6d7db6, 0x6d7db6, 0x7d82d9, 0x252e56},
+        {"ethereal-dark", "Ethereal Dark", 0x060b1e, 0xffcead, 0xffe3d0, 0x6d7db6, 0x7082bd, 0x7d82d9, 0x252e56},
+        {"everforest", "Everforest", 0x2d353b, 0xd3c6aa, 0xd3c6aa, 0x777e83, 0x475258, 0x7fbbb3, 0x3d484d},
+        {"evergreen-dark", "Evergreen Dark", 0x101913, 0xa1af9c, 0xb9c3b5, 0x798375, 0x4a684a, 0x4a9a68, 0x28302b},
+        {"fire-goat-dark", "Fire Goat Dark", 0x181112, 0xf0dfc9, 0xf4e8d8, 0x95887c, 0x6c6159, 0xefc174, 0x493131},
+        {"github-dark", "GitHub Dark", 0x0d1117, 0xe6edf3, 0xedf2f6, 0x8b9197, 0x62676d, 0x58a6ff, 0x264466},
+        {"gruvbox", "Gruvbox", 0x282828, 0xd4be98, 0xd4be98, 0x7c6f64, 0x665c54, 0x7daea3, 0x504945},
+        {"hackerman", "Hackerman", 0x0b0c16, 0xddf7ff, 0xddf7ff, 0x6a6e95, 0x2d3450, 0x82fb9c, 0x1f253a},
+        {"horizon", "Horizon", 0x1c1e26, 0xd5d8da, 0xe0e3e4, 0x878a8e, 0x64676c, 0xe95678, 0x36394a},
+        {"kanagawa", "Kanagawa", 0x1f1f28, 0xdcd7ba, 0xdcd7ba, 0x727169, 0x54546d, 0xdcd7ba, 0x363646},
+        {"kanagawa-dragon", "Kanagawa Dragon", 0x181616, 0xc5c9c5, 0xdcd7ba, 0xa6a69c, 0x625e5a, 0x658594, 0x282727},
+        {"lumon", "Lumon", 0x16242d, 0xd6e2ee, 0xf2fcff, 0x4d86b0, 0x304860, 0x8bc9eb, 0x243d56},
+        {"material-ocean", "Material Ocean", 0x0f111a, 0xb2ccd6, 0xc7dae1, 0x6e7d87, 0x4f5a63, 0x89ddff, 0x273446},
+        {"matte-black", "Matte Black", 0x121212, 0xbebebe, 0xbebebe, 0x555555, 0x333333, 0xe68e0d, 0x2a2a2a},
+        {"monokai", "Monokai", 0x0a1220, 0xf0f2f5, 0xffffff, 0xb3bdcc, 0x555c65, 0x78dce8, 0x555c65},
+        {"night-owl", "Night Owl", 0x011627, 0xd6deeb, 0xe1e7f0, 0x7d8a99, 0x546473, 0x82aaff, 0x1d3b53},
+        {"nord", "Nord", 0x2e3440, 0xe5e9f0, 0xeceff4, 0x5e81ac, 0x4c566a, 0x88c0d0, 0x434c5e},
+        {"one-dark", "One Dark", 0x282c34, 0xb3b9c5, 0xc2c7d0, 0x747a85, 0x5b606a, 0x61afef, 0x3e4451},
+        {"palenight", "Palenight", 0x292d3e, 0xc8d3f5, 0xd7dff8, 0x858da8, 0x676e85, 0xc792ea, 0x414863},
+        {"poimandres", "Poimandres", 0x1b1e28, 0xe4f0fb, 0xebf4fc, 0x9098a2, 0x69707a, 0x5de4c7, 0x303340},
+        {"retro-82", "Retro 82", 0x05182e, 0xf6dcac, 0xf6dcac, 0x3f8f8a, 0x2a6b78, 0xfaa968, 0x134e5a},
+        {"ristretto", "Ristretto", 0x2c2525, 0xe6d9db, 0xe6d9db, 0x72696a, 0x72696a, 0xf38d70, 0x403e41},
+        {"romance", "Romance", 0x1b111c, 0xf6e3e6, 0xfff5ef, 0xb993a6, 0xa17c91, 0xff8baa, 0x53243d},
+        {"rose-pine", "Rosé Pine", 0x191724, 0xe0def4, 0xe8e7f7, 0x8c8a9d, 0x676575, 0xc4a7e7, 0x403d52},
+        {"solarized", "Solarized", 0x002b36, 0xa9b4b4, 0xb0baba, 0x5c757a, 0x395960, 0x2aa198, 0x073642},
+        {"synthwave-84", "SynthWave ’84", 0x262335, 0xf8f8f2, 0xfafaf6, 0xa09fa3, 0x78767f, 0xff7edb, 0x463465},
+        {"tokyo-night", "Tokyo Night", 0x1a1b26, 0xa9b1d6, 0xc0caf5, 0x5d658e, 0x414868, 0x7aa2f7, 0x292e42},
+        {"trollsk", "Trollsk", 0x131918, 0xddd6bf, 0xf3ead2, 0x8e9890, 0x78837d, 0xd6b779, 0x354442},
+        {"vantablack", "Vantablack", 0x000000, 0xffffff, 0xffffff, 0x5a5a5a, 0x7a7a7a, 0x8d8d8d, 0x1a1a1a},
+        {"zenburn", "Zenburn", 0x3f3f3f, 0xdcdccc, 0xe5e5da, 0x9a9a91, 0x7c7c76, 0xf0dfaf, 0x505550},
+        // Light schemes
+        {"ayu-light", "Ayu Light", 0xfafafa, 0x475764, 0x35404a, 0x899199, 0xb5bbc0, 0xcb7f14, 0xd1e4f0},
+        {"catppuccin-latte", "Catppuccin Latte", 0xeff1f5, 0x4c4f69, 0x4c4f69, 0x868a97, 0xacb0be, 0x1e66f5, 0xccd0da},
+        {"dayfox", "Dayfox", 0xf6f2ee, 0x3d2b5a, 0x2d1f42, 0x8b7f98, 0xaea4b4, 0x2848a9, 0xe4dcd4},
+        {"ethereal-light", "Ethereal Light", 0xfcf7f2, 0x212646, 0x060b1e, 0x626680, 0x8b829d, 0x5359a7, 0xdedff3},
+        {"everforest-light", "Everforest Light", 0xfdf6e3, 0x405258, 0x2f3c40, 0x888f8b, 0xb3b6ad, 0x33a077, 0xe6e2cc},
+        {"evergreen-light", "Evergreen Light", 0xf1f5eb, 0x22382d, 0x192921, 0x79877d, 0xa0aba1, 0x276742, 0xd1e3cd},
+        {"fire-goat-light", "Fire Goat Light", 0xfaf3e3, 0x382824, 0x291d1a, 0x897d74, 0xaea499, 0xac3326, 0xead8be},
+        {"flexoki", "Flexoki", 0xfffcf0, 0x100f0f, 0x100f0f, 0x878580, 0xb7b5ac, 0x205ea6, 0xcecdc3},
+        {"github-light", "GitHub Light", 0xffffff, 0x1f2328, 0x171a1d, 0x7d7f82, 0xa8a9ab, 0x0969da, 0xb6d7fc},
+        {"gruvbox-light", "Gruvbox Light", 0xfbf1c7, 0x3c3836, 0x2c2927, 0x8c8673, 0xb1a98e, 0x076678, 0xebdab2},
+        {"kanagawa-lotus", "Kanagawa Lotus", 0xf1e9d2, 0x4b4b59, 0x43436c, 0x87867d, 0x8a8980, 0x4d699b, 0xc9cbd1},
+        {"light-owl", "Light Owl", 0xfbfbfb, 0x403f53, 0x2f2e3d, 0x8f8e9a, 0xb2b2b9, 0x4876d6, 0xdce9ef},
+        {"lupine", "Lupine", 0xfafafa, 0x212121, 0x000000, 0x757575, 0x9e9e9e, 0x3264eb, 0xd0d0d0},
+        {"material-lighter", "Material Lighter", 0xfafafa, 0x44545c, 0x323d43, 0x899296, 0xb3b9bc, 0x397d8e, 0xd7e6ed},
+        {"one-light", "One Light", 0xfafafa, 0x383a42, 0x292a30, 0x898b8f, 0xaeafb2, 0x4078f2, 0xd9e4f2},
+        {"papercolor-light", "PaperColor Light", 0xeeeeee, 0x444444, 0x323232, 0x888888, 0xacacac, 0x005f87, 0xd0d0d0},
+        {"rose-pine-dawn", "Rosé Pine Dawn", 0xfaf4ed, 0x534e73, 0x575279, 0x8f8a9b, 0xcecacd, 0x56949f, 0xdfdad9},
+        {"solarized-light", "Solarized Light", 0xfdf6e3, 0x405662, 0x30414a, 0x87908f, 0xb4b9b2, 0x268bd2, 0xeee8d5},
+        {"tokyo-night-day", "Tokyo Night Day", 0xe1e2e7, 0x34446b, 0x26324e, 0x777f97, 0x9ea4b7, 0x2e7de9, 0xc4c8da},
+        {"white", "White", 0xffffff, 0x000000, 0x000000, 0x949494, 0x808080, 0x6e6e6e, 0xc0c0c0},
     };
+    static const std::vector<Scheme> kSchemes = [] {
+        std::vector<Scheme> list;
+        for (const auto& p : kPalettes) {
+            list.push_back({p.id, p.label, Color::from_hex(p.bg), Color::from_hex(p.fg), Color::from_hex(p.bright_fg),
+                            Color::from_hex(p.dark_fg), Color::from_hex(p.muted), Color::from_hex(p.accent),
+                            Color::from_hex(p.selection)});
+        }
+        return list;
+    }();
     return kSchemes;
 }
 

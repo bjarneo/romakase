@@ -51,7 +51,7 @@ const char* kIndexHtml = R"HTML(<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Romakase Drop</title>
 <style>
-  :root{--bg:#1a1b26;--fg:#a9b1d6;--bright:#c0caf5;--dark:#565f89;--muted:#414868;--accent:#7aa2f7;--sel:#292e42;--well:#12131b}
+  :root{--bg:#0e1f1b;--fg:#dfe5dc;--bright:#f8faf6;--dark:#8b9b92;--muted:#3a564d;--accent:#ff6b4a;--sel:#29463e;--well:#0a1613}
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:var(--bg);color:var(--fg);font:15px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;min-height:100vh}
   header{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid var(--muted)}

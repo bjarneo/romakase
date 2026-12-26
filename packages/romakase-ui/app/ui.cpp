@@ -2230,14 +2230,18 @@ void RomakaseUi::render_welcome() {
                       {{pad ? "START" : "ESC", "Menu"}, {pad ? "SELECT + START" : "RIGHT SHIFT + ENTER", "Leave a game"}},
                       margin, y + row, 44, room);
     } else if (welcome_step_ == WelcomeStep::Colours) {
+        // The active scheme stays in the middle, and the row moves.
         const auto& schemes = all_schemes();
-        const float pitch = room / schemes.size(), cy = y + 60.0f;
-        for (size_t i = 0; i < schemes.size(); ++i) {
-            const bool on = static_cast<int>(i) == scheme_idx_;
-            const float h = on ? 150.0f : 110.0f, w = pitch - 40.0f;
-            const float cx = margin + (static_cast<float>(i) + 0.5f) * pitch;
-            if (on) draw_card_ring(renderer_, cx, cy, w, h, 0.8f, sc);
-            renderer_.draw_parallelogram(0, 0, 0, cx, cy, w, h, 0, 0, 1, 1, 1, 8.0f, schemes[i].accent, schemes[i].bg);
+        const int side = wide ? 6 : 4;
+        const float pitch = room / (2 * side + 1), cy = y + 60.0f;
+        for (int i = -side; i <= side; ++i) {
+            const float pos = i + scheme_anim_;
+            if (std::abs(pos) > side) continue;
+            const Scheme& s = schemes[static_cast<size_t>(wrap_index(scheme_idx_ + i, static_cast<int>(schemes.size())))];
+            const float h = mix_to(150.0f, 110.0f, std::min(1.0f, std::abs(pos))), w = pitch - 40.0f;
+            const float cx = vw * 0.5f + pos * pitch;
+            if (i == 0) draw_card_ring(renderer_, cx, cy, w, h, 0.8f, sc);
+            renderer_.draw_parallelogram(0, 0, 0, cx, cy, w, h, 0, 0, 1, 1, 1, 8.0f, s.accent, s.bg);
         }
         y = cy + 146.0f;
         const float name_w = fonts_.measure_width(FontWeight::Display, 66, sc.label);

@@ -34,7 +34,8 @@ int main(int, char** argv) {
     if (command == "files") { // what the settings and the player see
         rk::load_user_schemes(paths.schemes_dir);
         const auto& schemes = rk::all_schemes();
-        for (size_t i = 12; i < schemes.size(); ++i) {
+        for (size_t i = 0; i < schemes.size(); ++i) {
+            if (rk::is_builtin_scheme(schemes[i].id)) continue;
             const auto& c = schemes[i].accent;
             std::printf("%s|%s|%.0f %.0f %.0f\n", schemes[i].id.c_str(), schemes[i].label.c_str(), c.r * 255, c.g * 255, c.b * 255);
         }
@@ -247,7 +248,7 @@ writeFileSync(schemeFile('broken'), 'bg=#101010\n');
 writeFileSync(schemeFile('nord'), readFileSync(schemeFile('sea')));
 writeFileSync(shaderFile('Bad Name'), 'x');
 check('the launcher and the player see the files', (out = await run('files')) ===
-  `sea|Scheme sea|255 128 0\nfirst tokyo-night\n${shaderFile('glow')}\n${shaderFile('own')}`, out);
+  `sea|Scheme sea|255 128 0\nfirst romakase\n${shaderFile('glow')}\n${shaderFile('own')}`, out);
 
 publish([], {schemes: [scheme('sea', {accent: '#0080ff'})], shaders: [shader('glow')]});
 check('other colours are a new version', (out = await run('looks')) === 'sea|Scheme sea|2\nglow|Shader glow|1', out);

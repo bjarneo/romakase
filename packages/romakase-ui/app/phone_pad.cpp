@@ -137,10 +137,10 @@ const char* kPadHead = R"HTML(<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#1a1b26">
+<meta name="theme-color" content="#0e1f1b">
 <title>Romakase gamepad</title>
 <style>
-  :root{--bg:#1a1b26;--fg:#a9b1d6;--bright:#c0caf5;--dark:#565f89;--muted:#414868;--accent:#7aa2f7;--sel:#292e42;--well:#12131b}
+  :root{--bg:#0e1f1b;--fg:#dfe5dc;--bright:#f8faf6;--dark:#8b9b92;--muted:#3a564d;--accent:#ff6b4a;--sel:#29463e;--well:#0a1613}
   *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
   [hidden]{display:none!important}
   html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--fg);

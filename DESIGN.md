@@ -128,7 +128,7 @@ The visitor sits at a bright counter, and the consoles go past on a conveyor bel
 ### Colours
 - **Nori** `nori`, **Rice** `rice`, **Salmon** `salmon` and **Wasabi** `wasabi`: The grounds of the sections. Text is nori on the three light grounds and rice on nori.
 - **Plates**: The colour of a plate names the shader. Salmon is CRT, wasabi is LCD, `soy` is sharp and `egg` is native.
-- **Hardware section**: The only section with the scheme tokens. It starts with Tokyo Night, as the launcher does. The 12 swatches re-ink it and save the scheme for the other pages.
+- **Hardware section**: The only section with the scheme tokens. It starts with Romakase, as the launcher does. The 57 swatches re-ink it and save the scheme for the other pages.
 
 ### Type and shape
 - Dela Gothic One sets the headings, Zen Kaku Gothic New the text and M PLUS 1 Code the code. Jersey 15 appears only on the screens of the TV and the handheld.
@@ -223,7 +223,7 @@ A 3px solid outline at 4px offset. It uses `--accent` on scheme surfaces and `la
 - **Do** use the scenes from `packages/romakase-theme/art/scenes` and real captures from the games.
 - **Do** keep game captures at `image-rendering: pixelated`.
 - **Do** mark a selection with size, a border or swapped ink, and with `aria-pressed`.
-- **Do** check a new section in 3 schemes: Retro 82, Tokyo Night and Kanagawa.
+- **Do** check a new section in 4 schemes: Romakase, Retro 82, Kanagawa and Gruvbox Light.
 - **Do** compare facts on the page with `README.md`.
 
 ### Don't:

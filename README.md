@@ -647,14 +647,37 @@ Core for hardware-accelerated N64 and PSX on PC).
   DualShock), multi-disc control, core options, and one-click persistence back
   to `romakase.conf`.
 
-The UI and Game Menu share 12 colour schemes from Omarchy's themes:
+The UI and Game Menu share 57 colour schemes. They have the colours of the
+themes in [Pristine](https://github.com/bjarneo/pristine) and of themes that
+[Omarchy](https://omarchy.org) ships.
 
-| | | |
-|---|---|---|
-| Tokyo Night (default) | Catppuccin | Gruvbox |
-| Nord | Everforest | Kanagawa |
-| Matte Black | Ristretto | Retro 82 |
-| Hackerman | Lumon | Ethereal |
+37 dark schemes:
+
+| | | | |
+|---|---|---|---|
+| Romakase (default) | Amber Console | Ayu Dark | Ayu Mirage |
+| Catppuccin | Darcula | Dracula | Ethereal |
+| Ethereal Dark | Everforest | Evergreen Dark | Fire Goat Dark |
+| GitHub Dark | Gruvbox | Hackerman | Horizon |
+| Kanagawa | Kanagawa Dragon | Lumon | Material Ocean |
+| Matte Black | Monokai | Night Owl | Nord |
+| One Dark | Palenight | Poimandres | Retro 82 |
+| Ristretto | Romance | Rosé Pine | Solarized |
+| SynthWave ’84 | Tokyo Night | Trollsk | Vantablack |
+| Zenburn | | | |
+
+20 light schemes:
+
+| | | | |
+|---|---|---|---|
+| Ayu Light | Catppuccin Latte | Dayfox | Ethereal Light |
+| Everforest Light | Evergreen Light | Fire Goat Light | Flexoki |
+| GitHub Light | Gruvbox Light | Kanagawa Lotus | Light Owl |
+| Lupine | Material Lighter | One Light | PaperColor Light |
+| Rosé Pine Dawn | Solarized Light | Tokyo Night Day | White |
+
+In `romakase.conf`, write the name in small letters with hyphens, for example
+`ui.scheme=rose-pine-dawn` or `ui.scheme=synthwave-84`.
 
 To switch colour schemes, toggle background music, or adjust game defaults,
 press **START** to open the menu. Changes save straight to
@@ -735,7 +758,7 @@ These system keys apply at the next boot:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ui.scheme` | `tokyo-night` | active colour scheme |
+| `ui.scheme` | `romakase` | active colour scheme |
 | `ui.music` | `on` | menu background music |
 | `ui.welcome` | not set | `done` after the introduction |
 | `profile.active`, `profile.list` | the first profile | the [profiles](#profiles), set them in the launcher |
@@ -1264,7 +1287,7 @@ RomakaseOS builds on the work of these projects:
 - **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the font of the
   search and of the notes in the menu. SIL Open Font License (OFL).
 - **[Omarchy](https://omarchy.org)**: the design language, the theme picker
-  layout and the 12 colour palettes, and the omakase idea of opinionated
+  layout and the colour palettes, and the omakase idea of opinionated
   defaults.
 - **[gamescope](https://github.com/ValveSoftware/gamescope)** and
   **[cage](https://github.com/cage-kiosk/cage)**: the compositors.

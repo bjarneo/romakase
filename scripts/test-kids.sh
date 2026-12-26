@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # Test kids mode, the introduction, the profiles, the power button, the
-# developer mode and the games of the second card. The script compiles the launcher without its window and
-# presses the buttons of a gamepad.
+# developer mode, the colour schemes and the games of the second card. The
+# script compiles the launcher without its window and presses the buttons of a
+# gamepad.
 #
 # Needs a C++20 compiler, pkg-config and the headers of SDL2, FreeType, libwebp,
 # libpng, libjpeg, libsndfile and OpenSSL.
@@ -30,6 +31,7 @@ cat >"$TMP/test.cpp" <<'CPP'
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <unistd.h>
 
@@ -145,6 +147,34 @@ int main(int, char** argv) {
     write(paths.conf_path, "# a comment\nui.scheme=nord\n");
     write(paths.state_path, R"({"last_system": "", "games": {"romakase/wild.love": {"last_played": 1700000000, "play_count": 3, "favorite": false}}})");
 
+    // The colour schemes. The website has the same list.
+    {
+        std::set<std::string> ids;
+        std::string wrong;
+        const std::string site = read(argv[2]);
+        for (const auto& s : rk::all_schemes()) {
+            std::string line = "{ id: '" + s.id + "', label: '" + s.label + "'";
+            const std::pair<const char*, rk::Color> colors[] = {{"bg", s.bg}, {"fg", s.fg}, {"brightFg", s.bright_fg}, {"darkFg", s.dark_fg},
+                                                                {"muted", s.muted}, {"accent", s.accent}, {"selection", s.selection}};
+            for (const auto& [key, c] : colors) {
+                char text[40];
+                std::snprintf(text, sizeof text, ", %s: '#%02x%02x%02x'", key, static_cast<int>(c.r * 255 + 0.5f),
+                              static_cast<int>(c.g * 255 + 0.5f), static_cast<int>(c.b * 255 + 0.5f));
+                line += text;
+            }
+            if (!rk::valid_look_id(s.id) || !ids.insert(s.id).second || !has(site, (line + " }").c_str())) wrong += s.id + " ";
+        }
+        check("the launcher and the website have the same colour schemes", wrong.empty());
+        if (!wrong.empty()) std::printf("      %s\n", wrong.c_str());
+        const size_t start = site.find("Scheme[] = [");
+        size_t count = 0;
+        for (size_t at = start; (at = site.find("{ id: '", at)) != std::string::npos; ++at) ++count;
+        check("the website has no other colour scheme", start != std::string::npos && count == ids.size());
+        Launcher l(paths);
+        check("an unknown scheme gives Romakase", rk::all_schemes()[static_cast<size_t>(rk::find_scheme_index("gone"))].id == "romakase" &&
+              rk::PlayerConfig{}.scheme_id == "romakase");
+    }
+
     // The first list is Continue Playing with Wild, then Romakase and Super Nintendo.
     {
         Launcher l(paths);
@@ -165,7 +195,7 @@ int main(int, char** argv) {
     {
         Launcher l(paths);
         l.press("a right a a down a");
-        check("the introduction changes the colours", has(read(paths.conf_path), "ui.scheme=everforest"));
+        check("the introduction changes the colours", has(read(paths.conf_path), "ui.scheme=one-dark"));
         l.press("down a start");
         check("no PIN without a game", l.press("1234").empty() && !has(read(paths.conf_path), "kids.pin"));
         l.press("a r1 down a start 123 a");
@@ -295,11 +325,11 @@ int main(int, char** argv) {
         check("the history goes to the profile", has(read(second / "state.json"), R"("play_count": 1)"));
         check("the history of the first profile stays", read(paths.state_path) == first_state);
         l.press("start right");
-        check("each profile has its own colours", has(read(paths.conf_path), "ui.scheme=nord\n") && has(read(paths.conf_path), "profile.p2.ui.scheme=everforest\n"));
+        check("each profile has its own colours", has(read(paths.conf_path), "ui.scheme=nord\n") && has(read(paths.conf_path), "profile.p2.ui.scheme=one-dark\n"));
     }
     {
         Launcher l(paths);
-        check("the profile stays after a restart", l.ui.profile() == "p2" && l.ui.active_scheme().id == "everforest");
+        check("the profile stays after a restart", l.ui.profile() == "p2" && l.ui.active_scheme().id == "one-dark");
         l.press("select y x x Kim enter");
         check("a new name", has(read(paths.conf_path), "profile.p2.name=Kim\n"));
         l.press("y z x x x x enter");
@@ -323,7 +353,7 @@ int main(int, char** argv) {
             return rk::resolve_player_config("snes", data / "roms/snes/one.sfc", cfg, err) ? cfg.saves_dir + " " + cfg.states_dir + " " + cfg.scheme_id : err;
         };
         check("the first profile keeps its folders", saves("main") == "/u/saves/snes /u/states/snes nord");
-        check("the second profile has own folders", saves("p2") == "/u/profiles/p2/saves/snes /u/profiles/p2/states/snes everforest");
+        check("the second profile has own folders", saves("p2") == "/u/profiles/p2/saves/snes /u/profiles/p2/states/snes one-dark");
         check("a wrong profile is not a path", saves("../../etc") == "/u/saves/snes /u/states/snes nord");
         check("a game without the launcher uses the active profile", saves(nullptr) == "/u/saves/snes /u/states/snes nord");
         fs::remove_all(data / "roms/snes");
@@ -583,4 +613,4 @@ mkdir "$TMP/bin"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/wpctl"
 cp "$TMP/bin/wpctl" "$TMP/bin/sudo" # the settings of this computer stay as they are
 chmod +x "$TMP/bin/"*
-PATH="$TMP/bin:$PATH" ROMAKASE_DEFAULTS="$ROOT/config/defaults.yml" "$TMP/test" "$TMP/data"
+PATH="$TMP/bin:$PATH" ROMAKASE_DEFAULTS="$ROOT/config/defaults.yml" "$TMP/test" "$TMP/data" "$ROOT/site/src/data/schemes.ts"

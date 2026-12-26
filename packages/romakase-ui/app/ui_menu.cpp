@@ -66,25 +66,26 @@ void RomakaseUi::render_menu_groups(const MenuGeom& g) {
 
 // Each scheme is a strip with its own colours. The active one is the wide strip at the line.
 void RomakaseUi::render_scheme_strips(const MenuGeom& g) {
-    constexpr float kActive = 376.0f, kStrip = 86.0f, kGap = 6.0f;
+    constexpr float kStrip = 86.0f, kGap = 6.0f;
+    const float active = g.wide ? 470.0f : 500.0f, pad = g.wide ? 60.0f : 40.0f;
     const auto& schemes = all_schemes();
     const int n = static_cast<int>(schemes.size());
     for (int i = -1; i < 40; ++i) {
         const float pos = i + scheme_anim_;
         if (pos <= -1.0f) continue;
-        const float w = mix_to(kActive, kStrip, std::min(1.0f, std::abs(pos)));
-        const float x = g.right + 14.0f + (pos <= 0 ? pos * (kActive + kGap)
-                                          : pos < 1 ? pos * (kActive + kGap)
-                                                    : kActive + kGap + (pos - 1.0f) * (kStrip + kGap));
+        const float w = mix_to(active, kStrip, std::min(1.0f, std::abs(pos)));
+        const float x = g.right + 14.0f + (pos <= 0 ? pos * (active + kGap)
+                                          : pos < 1 ? pos * (active + kGap)
+                                                    : active + kGap + (pos - 1.0f) * (kStrip + kGap));
         if (x - GlRenderer::VH * GlRenderer::SLOPE > g.vw) break;
         const Scheme& s = schemes[static_cast<size_t>(wrap_index(scheme_idx_ + i, n))];
         const struct { float y, h; Color color; } bands[] = {
             {0, 190, s.selection}, {190, 432, s.bg}, {622, 64, s.muted}, {686, 64, s.bright_fg}, {750, 330, s.accent}};
         for (const auto& band : bands) draw_slab(renderer_, x - band.y * GlRenderer::SLOPE, band.y, w, band.h, band.color);
     }
-    const float y = 544.0f, x = g.edge(y) + 104.0f;
+    const float y = 544.0f, x = g.edge(y) + 14.0f + pad;
     const float alpha = std::clamp(1.0f - std::abs(scheme_anim_) * 2.0f, 0.0f, 1.0f);
-    const float room = g.edge(y) + 14.0f + kActive - x - 6.0f;
+    const float room = g.edge(y) + 14.0f + active - x - 6.0f;
     fonts_.draw_text(renderer_, FontWeight::Display, fonts_.fit_display(64, 27, scheme().label, room), scheme().label, x, y,
                      scheme().bright_fg.with_alpha(alpha), TextAlign::Left, room);
 }

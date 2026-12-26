@@ -23,10 +23,10 @@
 
 namespace {
 
-// The scheme "tokyo-night" in app/config.cpp.
-constexpr std::uint32_t kBackground = 0x1a1b26;
-constexpr std::uint32_t kTiles = 0x414868;
-constexpr std::uint32_t kInks[rk::kLogoInks] = {0xc0caf5, 0x565f89, 0x292e42, 0x414868, 0x7aa2f7};
+// The scheme "romakase" in app/config.cpp.
+constexpr std::uint32_t kBackground = 0x0e1f1b;
+constexpr std::uint32_t kTiles = 0x3a564d;
+constexpr std::uint32_t kInks[rk::kLogoInks] = {0xf8faf6, 0x8b9b92, 0x29463e, 0x3a564d, 0xff6b4a};
 
 int nearest(float v) { return static_cast<int>(v + 0.5f); }
 

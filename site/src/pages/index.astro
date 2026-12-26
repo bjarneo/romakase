@@ -33,9 +33,9 @@ const scaling = (s: System) => (s.fit ? 'Fit to screen, 4:3' : 'Whole pixels onl
 const scene = (s: System) => (s.id === 'romakase' ? street : asset(`scenes/${s.id}.webp`));
 const sceneAlt = (s: System) => (s.id === 'romakase' ? streetAlt : `Pixel art scene for ${s.name}`);
 
-// The hardware section starts with Tokyo Night, as the launcher does. The
+// The hardware section starts with Romakase, as the launcher does. The
 // default scheme of the website comes second.
-const order = ['tokyo-night', 'retro-82'];
+const order = ['romakase', 'retro-82'];
 const rank = (id: string) => (order.indexOf(id) + order.length + 1) % (order.length + 1);
 const swatches = [...schemes].sort((a, b) => rank(a.id) - rank(b.id));
 const launcher = swatches[0];
@@ -265,7 +265,7 @@ snes.shader=sharp`}</pre>
         <div class="wide sec">
           <div class="head">
             <h2 id="hw-h">On the TV, or in your hand.</h2>
-            <p id="schemes">Twelve colour schemes come from Omarchy. Pick one. It re-inks this section the way it re-inks your TV.</p>
+            <p id="schemes">{schemes.length} colour schemes come from Omarchy themes. Pick one. It re-inks this section the way it re-inks your TV.</p>
           </div>
 
           <div class="devices">

@@ -55,6 +55,7 @@ const palettes = Object.fromEntries(
           var root = document.documentElement;
           for (var i = 0; i < keys.length; i++) root.style.setProperty(keys[i], p[i]);
           root.dataset.scheme = id;
+          if (!fixedTheme) root.style.colorScheme = parseInt(p[0].slice(3, 5), 16) > 127 ? 'light' : 'dark';
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta && !fixedTheme) meta.setAttribute('content', p[0]);
           return true;
