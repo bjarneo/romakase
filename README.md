@@ -251,7 +251,8 @@ The battery is empty sooner. The setting stays after a restart. Its name in
 Each row is one folder under `/userdata/roms/`. The core is the libretro
 core that runs the games inside the native player, `romakase-play`.
 The shader is the built-in visual filter applied on top of the game.
-All values come from [`config/defaults.yml`](config/defaults.yml).
+The defaults come from [`config/defaults.yml`](config/defaults.yml) with
+[handheld overrides](docs/anbernic-h700.md#performance-defaults).
 
 | Folder | Group | Core | Shader | Other defaults |
 |---|---|---|---|---|
@@ -276,7 +277,7 @@ All values come from [`config/defaults.yml`](config/defaults.yml).
 | `pcenginecd` | NEC | `mednafen_pce_fast` | `crt` | |
 | `tg16` | NEC | `mednafen_pce_fast` | `crt` | |
 | `tg-cd` | NEC | `mednafen_pce_fast` | `crt` | |
-| `psx` | Sony | `mednafen_psx_hw` | `sharp` | `scaling: fit`, `aspect: 4:3` |
+| `psx` | Sony | `mednafen_psx_hw` (PC), `pcsx_rearmed` (H700) | `sharp` | `scaling: fit`, `aspect: 4:3` |
 | `dos` | Computer | `dosbox_pure` | `sharp` | `scaling: fit`, `aspect: 4:3` |
 | `c64` | Computer | `vice_x64` | `crt` | `scaling: fit`, fast disk loads |
 | `amiga` | Computer | `puae2021` | `crt` | `scaling: fit`, [Kickstart ROM](#amiga) |
@@ -1272,6 +1273,8 @@ RomakaseOS builds on the work of these projects:
 - **[libretro](https://www.libretro.com/) cores**: the emulator cores listed in
   [Supported systems](#supported-systems), hosted natively by `romakase-play`.
   Each core keeps its own licence.
+- **[PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed)** ([GPL-2.0-or-later](https://github.com/libretro/pcsx_rearmed/blob/e18c57469424764a191275868fa292da5899cb42/COPYING)):
+  the default PlayStation core on H700 handhelds.
 - **[LÖVE](https://love2d.org/)**: the Lua game engine
   that runs the RomakaseOS original games.
 - **[b2d](https://github.com/bjarneo/b2d)** (MIT): the 2D engine of ten more

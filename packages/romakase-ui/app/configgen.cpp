@@ -365,7 +365,8 @@ void print_dry_run(const PlayerConfig& cfg) {
 bool resolve_player_config(const std::string& system_id,
                            const std::string& rom_input,
                            PlayerConfig& out,
-                           std::string& err) {
+                           std::string& err,
+                           const std::string& core_override) {
     const std::string defaults_path = env_or("ROMAKASE_DEFAULTS", "/usr/share/romakase/defaults.yml");
     const std::string user_conf_path = env_or("ROMAKASE_CONF", "/userdata/system/romakase.conf");
     const std::string userdata = env_or("ROMAKASE_USERDATA", "/userdata");
@@ -410,6 +411,9 @@ bool resolve_player_config(const std::string& system_id,
             resolved.flat["scaling"] = "fit";
         }
         if (system_id == "psx") {
+            if (fs::is_regular_file(fs::path(core_dir) / "pcsx_rearmed_libretro.so", ec)) {
+                resolved.flat["core"] = "pcsx_rearmed";
+            }
             resolved.core_options["beetle_psx_hw_renderer"] = "software";
         }
         if (system_id == "n64") {
@@ -452,7 +456,7 @@ bool resolve_player_config(const std::string& system_id,
         return (it != resolved.flat.end() && !it->second.empty()) ? it->second : std::string(def);
     };
 
-    std::string core = get_flat("core");
+    const std::string core = core_override.empty() ? get_flat("core") : core_override;
     if (core.empty()) {
         err = "no core configured for '" + system_id + "'";
         return false;
@@ -471,6 +475,10 @@ bool resolve_player_config(const std::string& system_id,
     const std::string own = profile_folder(userdata);
     out.saves_dir = own + "/saves/" + system_id;
     out.states_dir = own + "/states/" + system_id;
+    // Both PSX cores use the same memory card format, but their save states are incompatible.
+    if (system_id == "psx" && fs::path(out.core_so_path).filename() == "pcsx_rearmed_libretro.so") {
+        out.states_dir += "/pcsx_rearmed";
+    }
     out.screenshots_dir = userdata + "/screenshots";
     out.core_options_dir = userdata + "/system/core-options";
     out.shaders_dir = userdata + "/system/shaders";
@@ -642,14 +650,9 @@ int run_player_cli(int argc, char** argv) {
 
     PlayerConfig cfg;
     std::string err;
-    if (!resolve_player_config(system_id, rom_path, cfg, err)) {
+    if (!resolve_player_config(system_id, rom_path, cfg, err, core_override)) {
         std::fprintf(stderr, "romakase-play: %s\n", err.c_str());
         return 1;
-    }
-    if (!core_override.empty()) {
-        cfg.core_so_path = (core_override[0] == '/')
-            ? core_override
-            : (env_or("ROMAKASE_CORE_DIR", "/usr/lib/libretro") + "/" + core_override + "_libretro.so");
     }
     if (!shader_override.empty()) cfg.shader = shader_override;
     cfg.windowed = windowed;

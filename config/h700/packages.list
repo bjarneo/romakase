@@ -30,4 +30,4 @@ ttf-jetbrains-mono terminus-font
 
 # Packages from packages/, which scripts/build-h700.sh builds
 romakase-ui romakase-configgen romakase-theme romakase-games
-libretro-dosbox-pure libretro-vice-x64 libretro-puae2021
+libretro-dosbox-pure libretro-vice-x64 libretro-puae2021 libretro-pcsx-rearmed

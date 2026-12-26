@@ -151,6 +151,7 @@ stage_repo() {
       build_as_builder romakase-games
       build_as_builder romakase-ui
       build_as_builder libretro-mupen64plus-next
+      build_as_builder libretro-pcsx-rearmed
       build_as_builder libretro-dosbox-pure
       build_as_builder libretro-vice-x64
       build_as_builder libretro-puae2021
