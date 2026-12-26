@@ -1,0 +1,42 @@
+bark | https://opengameart.org/content/16-monster-growls | CC0 | by 
+boost | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+burp | https://opengameart.org/content/16-monster-growls | CC0 | by 
+cheer | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by 
+chew | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+chili | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by joaquinton
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+crash1 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+crash2 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+fall | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+finish | https://opengameart.org/content/win-jingle | CC0 | by FlabbyWalls
+gate | https://opengameart.org/content/correct-bell | CC0 | by 
+get | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by joaquinton
+go | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+growl | https://opengameart.org/content/16-monster-growls | CC0 | by 
+gulp | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+hot | https://opengameart.org/content/16-monster-growls | CC0 | by 
+hunt | https://opengameart.org/content/boss-battle-9-metal | CC0 | by Umplix
+jump | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+land | https://opengameart.org/content/4-dry-snow-steps | CC0 | by 
+miss | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by joaquinton
+moose | https://opengameart.org/content/16-monster-growls | CC0 | by 
+move | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+ouch1 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+ouch2 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+ouch3 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+pant | https://opengameart.org/content/16-monster-growls | CC0 | by 
+park | https://opengameart.org/content/funked-up | CC0 | by 
+pop | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+race | https://opengameart.org/content/black-diamond | CC0 | by withthelove
+ramp | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+ride | https://opengameart.org/content/midnight-cruiser | CC0 | by Ragnar Random
+roar | https://opengameart.org/content/16-monster-growls | CC0 | by 
+shake | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | CC0 | by qubodup
+snowman | https://opengameart.org/content/walking-on-snow-sound | CC0 | by Corerupted
+splash | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+splat | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+step | https://opengameart.org/content/chunky-explosion | CC0 | by looneybits
+tick | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+trick | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by joaquinton
+whoosh | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+wood | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances

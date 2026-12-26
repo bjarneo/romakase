@@ -132,7 +132,7 @@ pub fn glow_at(mut g: b2d.Game, glow: b2d.Image, x: f32, y: f32, r: f32) needs {
 /// A white image for `sky` and for `g.quad` with only colours.
 pub fn white(mut g: b2d.Game) -> b2d.Image needs { b2d.Host } { g.make_image(4, 4, Vec.filled<u8>(64, 255)).part(1.0, 1.0, 2.0, 2.0) }
 /// A box whose colour goes from the top to the bottom.
-pub fn sky(mut g: b2d.Game, white: b2d.Image, x: f32, y: f32, w: f32, h: f32, top: b2d.Color, low: b2d.Color) {
+pub fn sky(mut g: b2d.Game, white: b2d.Image, x: f32, y: f32, w: f32, h: f32, top: b2d.Color, low: b2d.Color) needs { b2d.Host } {
     g.quad(white, b2d.Corner { x, y, color: top }, b2d.Corner { x: x + w, y, color: top }, b2d.Corner { x: x + w, y: y + h, color: low }, b2d.Corner { x, y: y + h, color: low })
 }
 

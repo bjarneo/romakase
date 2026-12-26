@@ -1,0 +1,414 @@
+/// Powder Panic: ski down for ever, do tricks, and do not become the dinner of the snow monster.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Join, Choose, Courses, Play }
+
+/// The song for what happens now.
+fn song_of(s: Screen, r: Run) -> u32 {
+    if s != .Play { return 0 }
+    if r.beast.hunts() || r.flood.on { return 3 }
+    match r.mode { .Free => 1, .Park => 0, _ => 2 }
+}
+const SONGS: [str; 4] = ["park.ogg", "ride.ogg", "race.ogg", "hunt.ogg"]
+
+/// A run of the computer for the title screen.
+fn demo(n: u64) -> Run {
+    let level = (n % 5).to_u32()
+    let r = Run.new(.Demo, level, 40 + n * 7, [(n % 6).to_u32(), 1], 0)
+    r.riders[0].skill = 0.9
+    r.next_beast = 6500.0
+    r.next_flood = 1.0e9
+    r
+}
+
+/// Move a run by the time of one picture, in small steps.
+fn Run.go(mut r: Run, dt: f32, hands: [rk.Hand; 2]) {
+    let n = rk.clamp(std.f32.ceil(dt * 58.0), 1.0, 6.0)
+    for _ in 0..n.to_u32() { r.step(dt / n, hands) }
+}
+
+/// Let a run go on without a picture until `far` or until something is true.
+fn Run.skip(mut r: Run, seconds: f32) {
+    r.seen = false
+    for _ in 0..(seconds * 60.0).to_u32() { r.step(1.0 / 60.0, [rk.Hand {}, rk.Hand {}]); r.evs.clear() }
+    r.seen = true
+}
+
+/// Numbers of many runs of the computer.
+fn measure() -> str {
+    let out = ""
+    let (sum, crashes, first, hunts, escapes, points): (f32, u32, f32, u32, u32, u32) = (0.0, 0, 0.0, 0, 0, 0)
+    let (low, high): (f32, f32) = (0.0, 0.0)
+    let ways: [u32; 3] = [0, 0, 0]
+    let (least, most, time, buried): (f32, f32, f32, u32) = (1.0e9, 0.0, 0.0, 0)
+    for i in 0..40u64 {
+        let r = Run.new(.Free, 0, 100 + i, [(i % 6).to_u32(), 0], 0)
+        r.riders[0].skill = 0.35 + 0.5 * (i % 5).to_f32() / 4.0
+        r.seen = false
+        while r.phase != .Over && r.clock < 420.0 { r.step(1.0 / 60.0, [rk.Hand {}, rk.Hand {}]); r.evs.clear(); r.pops.clear() }
+        let d = r.distance(0) / METRE
+        sum += d
+        least = rk.min(least, d)
+        most = rk.max(most, d)
+        crashes += r.riders[0].crashes
+        points += r.riders[0].points
+        time += r.clock
+        hunts += r.hunts
+        escapes += r.escapes
+        for k in 0..3u64 { ways[k] += r.ways[k] }
+        if r.first_hunt > 0.0 { first += r.first_hunt / METRE } else { first += 1400.0 }
+        if r.riders[0].state == .Buried { buried += 1 }
+        if i % 5 == 0 { low += d }
+        if i % 5 == 4 { high += d }
+    }
+    out.push("40 runs: ${(sum / 40.0).to_u32()} m, ${least.to_u32()} to ${most.to_u32()} m, ${(time / 40.0).to_u32()} s, ${points / 40} points\n")
+    out.push("Weak ${(low / 8.0).to_u32()} m, good ${(high / 8.0).to_u32()} m. ")
+    out.push("Crashes per km: ${(crashes.to_f32() / sum * 10000.0).to_u32().to_f32() / 10.0}, monster at ${(first / 40.0).to_u32()} m\n")
+    out.push("Hunts ${hunts}, escapes ${escapes}: gap ${ways[0]}, tired ${ways[1]}, chilli ${ways[2]}. Buried ${buried}\n")
+    for i in 0..8u32 {
+        out.push("${COURSES[i.to_u64()]}:")
+        let (best, clean, mean, missed): (f32, u32, f32, u32) = (999.0, 0, 0.0, 0)
+        for k in 0..16u64 {
+            let r = Run.new(.Slalom, i, 7 + k * 31, [(k % 6).to_u32(), 0], 0)
+            r.riders[0].skill = if k < 12 { 1.0 } else { 0.7 }
+            r.seen = false
+            while r.phase != .Over && r.clock < 120.0 { r.step(1.0 / 60.0, [rk.Hand {}, rk.Hand {}]); r.evs.clear(); r.pops.clear() }
+            let q = r.riders[0]
+            mean += q.time / 16.0
+            missed += q.missed
+            if q.missed == 0 { clean += 1; best = rk.min(best, q.time) }
+        }
+        let c = course(i)
+        out.push(" best ${clock_text(best)}, mean ${clock_text(mean)}, all gates in ${clean} of 16, ${missed} missed, medals ${clock_text(c.gold)} ${clock_text(c.silver)} ${clock_text(c.bronze)}")
+        out.push("\n")
+    }
+    out.push("Park:")
+    for k in 0..8u64 {
+        let r = Run.new(.Park, (k % 5).to_u32(), 7 + k * 31, [(k % 6).to_u32(), 0], 0)
+        r.riders[0].skill = if k < 4 { 1.0 } else { 0.6 }
+        r.seen = false
+        while r.phase != .Over && r.clock < 130.0 { r.step(1.0 / 60.0, [rk.Hand {}, rk.Hand {}]); r.evs.clear(); r.pops.clear() }
+        out.push(" ${r.riders[0].points}")
+    }
+    out.push("\nRace:")
+    for k in 0..6u64 {
+        let r = Run.new(.Race, (k % 5).to_u32(), 7 + k * 31, [(k % 6).to_u32(), 2], 0)
+        r.seen = false
+        while r.phase != .Over && r.clock < 200.0 { r.step(1.0 / 60.0, [rk.Hand {}, rk.Hand {}]); r.evs.clear(); r.pops.clear() }
+        out.push(" ${r.clock.to_u32()}s w${r.winner} h${r.hunts}")
+    }
+    out
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Powder Panic", background: b2d.hex(0x9CCBEE) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFC93C), box: b2d.hex(0x2F7FE0) }
+        let a = Art.load(mut g)?
+        let snd = Sounds.load(mut g)?
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let join = rk.Join.new()
+        let menu = rk.Menu.new()
+        let shakes = [rk.Shake.new(), rk.Shake.new()]
+        let w = Painter { turns: [], order: [] }
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let want: Mode = .Free
+        let level: u32 = 0
+        let people: u32 = 1
+        let demos: u64 = 0
+        let r = demo(0)
+        let eyes = [Eye {}, Eye {}]
+        let at: [u64; 2] = [0, 1]
+        let ok: [bool; 2] = [false, false]
+        let course_at: u64 = 0
+        let age: f32 = 0.0
+        let wins: [u32; 2] = [0, 0]
+        let told = false
+        let cloud: f32 = 0.0
+        let fresh = false
+        let playing: u32 = 9
+        let rec = Records {}
+        let start = rk.scene()
+        let testing = start != ""
+        // A test does not change the records of the player, or only in its own folder.
+        let keeps = !testing || rk.env("RK_KEEP") != ""
+        if keeps { if g.load("records.txt")? is .Some(text) { rec = Records.read(text) } }
+        at = [rec.one.to_u64(), rec.two.to_u64()]
+        let measured = ""
+        let bench = rk.env("RK_BENCH") != ""
+        let (work, worst, worst_quads): (f32, f32, u64) = (0.0, 0.0, 0)
+        let frames: u32 = 0
+        let warm = false
+        let slow = ""
+
+        // A test starts in the middle of the game, and the computer plays for all.
+        if testing && !keeps {
+            rec.far = 1450
+            rec.points = 12400
+            rec.park = 7300
+            rec.times = [2250, 0, 2900, 0, 0, 0, 0, 0]
+        }
+        if testing {
+            for i in 0..5u32 { if start == "zone${i}" { r = Run.new(.Free, i, 60 + i.to_u64(), [i, 0], 0); r.phase = .Go; r.next_beast = 1.0e9; r.next_flood = 1.0e9; r.skip(4.0); screen = .Play } }
+            for i in 0..8u32 { if start == "slalom${i}" { r = Run.new(.Slalom, i, 5, [i % 6, 0], 0); screen = .Play } }
+            for i in 0..5u32 { if start == "park${i}" { r = Run.new(.Park, i, 5, [i, 0], 0); screen = .Play } }
+            for i in 0..5u32 { if start == "race${i}" { r = Run.new(.Race, i, 5 + i.to_u64(), [i, i + 1], 0); people = 2; screen = .Play } }
+            for i in 0..6u32 { if start == "skier${i}" { r = Run.new(.Free, 0, 9, [i, 0], 0); r.phase = .Go; screen = .Play } }
+            if start == "free" { r = Run.new(.Free, 0, 12, [0, 0], 0); screen = .Play }
+            if start == "monster" { r = Run.new(.Free, 0, 13, [2, 0], 0); r.phase = .Go; r.next_beast = 1500.0; r.riders[0].skill = 1.0; screen = .Play }
+            if start == "night" { r = Run.new(.Free, 3, 13, [4, 0], 0); r.phase = .Go; r.next_beast = 1500.0; r.riders[0].skill = 1.0; screen = .Play }
+            if start == "meal" { r = Run.new(.Free, 0, 13, [5, 0], 0); r.phase = .Go; r.skip(2.0); r.beast = Beast { act: .Chase, x: r.riders[0].x + 30.0, y: r.riders[0].y - 130.0, v: 900.0, left: 9.0, times: 1 }; r.riders[0].vy = 60.0; r.riders[0].slow = 3.0; screen = .Play }
+            if start == "chili" { r = Run.new(.Free, 0, 13, [1, 0], 0); r.phase = .Go; r.skip(2.0); r.riders[0].chilis = 2; r.beast = Beast { act: .Chase, x: r.riders[0].x + 30.0, y: r.riders[0].y - 130.0, v: 900.0, left: 9.0, times: 1 }; r.riders[0].vy = 60.0; r.riders[0].slow = 3.0; screen = .Play }
+            for i in 0..5u32 { if start == "poster${i}" {
+                // The picture for the launcher: the monster is near.
+                r = Run.new(.Free, i, 60 + i.to_u64(), [i, 0], 0)
+                r.phase = .Go
+                r.riders[0].skill = 1.0
+                r.next_beast = 1.0e9
+                r.skip(5.0)
+                r.beast = Beast { act: .Chase, x: r.riders[0].x - 130.0, y: r.riders[0].y - 300.0, v: 700.0, left: 30.0, times: 1 }
+                screen = .Play
+            } }
+            if start == "avalanche" { r = Run.new(.Free, 0, 21, [3, 0], 0); r.phase = .Go; r.next_flood = 900.0; r.riders[0].skill = 1.0; screen = .Play }
+            if start == "buried" { r = Run.new(.Free, 0, 21, [3, 0], 0); r.phase = .Go; r.next_flood = 700.0; r.riders[0].skill = 0.0; screen = .Play }
+            if start == "gap" || start == "river" {
+                r = Run.new(.Free, 0, 31, [1, 0], 0)
+                r.phase = .Go
+                r.next_beast = 1.0e9
+                r.next_flood = 1.0e9
+                r.seen = false
+                for _ in 0..20000u32 { let near = false; for c in r.slope.crosses { if c.gap == (start == "gap") && c.y - r.riders[0].y < 700.0 && c.y > r.riders[0].y { near = true } }; if near { break }; r.step(1.0 / 60.0, [rk.Hand {}, rk.Hand {}]); r.evs.clear() }
+                r.seen = true
+                screen = .Play
+            }
+            if start == "join" { screen = .Join; people = 2; want = .Race }
+            if start == "choose" { screen = .Choose }
+            if start == "choose2" { screen = .Choose; people = 2; want = .Race; ok = [false, true] }
+            if start == "courses" { screen = .Courses; want = .Slalom }
+            if start == "end" { r = Run.new(.Free, 0, 13, [5, 0], 0); r.phase = .Go; r.skip(9.0); r.riders[0].state = .Eaten; r.riders[0].t = 9.0; screen = .Play }
+            if start == "endslalom" { r = Run.new(.Slalom, 0, 13, [0, 0], 0); r.skip(40.0); screen = .Play }
+            if start == "endpark" { r = Run.new(.Park, 0, 13, [0, 0], 0); r.skip(125.0); screen = .Play }
+            if start == "endrace" { r = Run.new(.Race, 0, 13, [0, 1], 0); r.skip(100.0); people = 2; wins = [1, 1]; screen = .Play }
+            if start == "measure" { measured = measure() }
+            // A test without an end: all modes, one after the other. And two tests with the hands of a player.
+            if start == "soak" { r = Run.new(.Free, 0, 1, [0, 0], 0); people = 0; screen = .Play }
+            if start == "hands" { r = Run.new(.Free, 0, 9, [3, 0], 1); screen = .Play }
+            if start == "hands2" { r = Run.new(.Race, 0, 9, [2, 4], 2); people = 2; screen = .Play }
+        }
+        g.music_volume(0.5)
+
+        while g.next() {
+            let dt = g.dt()
+            hands.read(g)
+            let v = rk.View.of(g)
+            let t = g.time().to_f32()
+            let wish = pause.update(mut g, hands, screen != .Title)
+            if wish == .Again && screen == .Play { next = .Play; wins = [0, 0]; wipe.close() }
+            if wish == .Home { next = .Title; wipe.close() }
+            if !pause.on {
+                age += dt
+                let two = people == 2
+                if hands.all.step_y != 0 && (screen == .Title || screen == .Play && r.phase == .Over) { g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+                match screen {
+                    .Title => {
+                        if menu.update(g, hands.all, 5) is .Some(n) { if !wipe.busy() {
+                            g.play(snd.choose)
+                            if n == 4 { g.quit() } else {
+                                want = match n { 0 => .Free, 1 => .Slalom, 2 => .Park, _ => .Race }
+                                people = if n == 3 { 2 } else { 1 }
+                                wins = [0, 0]
+                                next = if n == 3 { .Join } else { .Choose }
+                                wipe.close()
+                            }
+                        } }
+                    }
+                    .Join => {
+                        if hands.all.b_hit && !wipe.busy() { next = .Title; wipe.close() }
+                        if join.update(g, mut hands) && !wipe.busy() { g.play(snd.choose); next = .Choose; wipe.close() }
+                    }
+                    .Choose => {
+                        for i in 0..people.to_u64() {
+                            let h = if !two { hands.all } else if i == 0 { hands.one } else { hands.two }
+                            if age < 0.3 || wipe.busy() { continue }
+                            if h.step_x != 0 && !ok[i] { at[i] = if h.step_x > 0 { (at[i] + 1) % 6 } else { (at[i] + 5) % 6 }; g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+                            if h.a_hit && !ok[i] { ok[i] = true; g.play(snd.choose) }
+                            if h.b_hit { if ok[i] { ok[i] = false } else { next = .Title; wipe.close() } }
+                        }
+                        if ok[0] && (ok[1] || !two) && !wipe.busy() && !testing { next = if want == .Slalom { .Courses } else { .Play }; wipe.close() }
+                    }
+                    .Courses => {
+                        let h = hands.all
+                        if h.step_x != 0 { course_at = if course_at % 2 == 0 { course_at + 1 } else { course_at - 1 } }
+                        if h.step_y > 0 { course_at = (course_at + 2) % 8 }
+                        if h.step_y < 0 { course_at = (course_at + 6) % 8 }
+                        if h.step_x != 0 || h.step_y != 0 { g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+                        if h.a_hit && age > 0.3 && !wipe.busy() { g.play(snd.choose); next = .Play; wipe.close() }
+                        if h.b_hit && !wipe.busy() { next = .Title; wipe.close() }
+                    }
+                    .Play => {
+                        if r.phase == .Over {
+                            let n: u64 = if r.mode == .Race { 2 } else { 3 }
+                            if r.age > 0.7 { if menu.update(g, hands.all, n) is .Some(k) { if !wipe.busy() {
+                                g.play(snd.choose)
+                                if k == n - 1 { next = .Title } else {
+                                    next = .Play
+                                    if r.mode == .Slalom && k == 1 { course_at = (course_at + 1) % 8 }
+                                    if (r.mode == .Free || r.mode == .Park) && k == 1 { next = .Choose }
+                                    if r.mode == .Race && (wins[0] >= 2 || wins[1] >= 2) { wins = [0, 0] }
+                                }
+                                wipe.close()
+                            } } }
+                        }
+                    }
+                }
+                if wipe.update(dt) {
+                    let was = screen
+                    screen = next
+                    join = rk.Join.new()
+                    menu = rk.Menu.new()
+                    age = 0.0
+                    if screen == .Choose { ok = [false, false] }
+                    if screen == .Play {
+                        rec.one = at[0].to_u32()
+                        if two { rec.two = at[1].to_u32() }
+                        rec.runs += 1
+                        level = match want { .Slalom => course_at.to_u32(), .Free => 0, _ => rec.runs % 5 }
+                        r = Run.new(want, level, (g.time() * 1000.0).to_u64() + rec.runs.to_u64() * 977, [at[0].to_u32(), at[1].to_u32()], people)
+                        eyes = [Eye {}, Eye {}]
+                        told = false
+                        fresh = false
+                    } else if was == .Play || screen == .Title { demos += 1; r = demo(demos); eyes = [Eye {}, Eye {}] }
+                }
+                r.evs.clear()
+                if start == "soak" && r.phase == .Over && r.age > 1.6 && !wipe.busy() {
+                    want = match r.mode { .Free => .Slalom, .Slalom => .Park, .Park => .Race, _ => .Free }
+                    course_at = (course_at + 1) % 8
+                    at = [(at[0] + 1) % 6, (at[1] + 5) % 6]
+                    next = .Play
+                    wipe.close()
+                }
+                if start == "hands" || start == "hands2" {
+                    // Turn, tuck, jump, and hold the button for a moment.
+                    let q = std.f32.fract(t * 0.31)
+                    let h = rk.Hand { x: if q < 0.2 { 1.0 } else if q > 0.4 && q < 0.6 { -1.0 } else { 0.0 }, y: if q > 0.75 { 1.0 } else { 0.0 }, a: q > 0.62 && q < 0.9, b: q > 0.2 && q < 0.4 }
+                    hands.all = h
+                    hands.one = h
+                    hands.two = rk.Hand { x: -h.x, y: h.y, a: h.a }
+                }
+                if measured.len() == 0 && screen != .Choose { r.go(dt, [if two { hands.one } else { hands.all }, hands.two]) }
+                // The run behind the menu starts again behind white snow.
+                if r.mode == .Demo && (r.phase == .Over && r.age > 0.6 || r.clock > 45.0) {
+                    cloud += dt * 2.5
+                    if cloud >= 1.0 { demos += 1; r = demo(demos); eyes = [Eye {}, Eye {}] }
+                } else { cloud = rk.max(0.0, cloud - dt * 1.6) }
+                for i in 0..r.riders.len() { eyes[i].follow(r, i, dt); shakes[i].update(g) }
+                // The records.
+                if r.phase == .Over && !told && r.mode != .Demo {
+                    told = true
+                    menu = rk.Menu.new()
+                    let q = r.riders[0]
+                    match r.mode {
+                        .Free => { let d = metres(r.distance(0)); fresh = d > rec.far; rec.far = if fresh { d } else { rec.far }; if q.points > rec.points { rec.points = q.points } }
+                        .Slalom => { let k = r.level.to_u64(); let h = hundredths(q.time); fresh = rec.times[k] == 0 || h < rec.times[k]; if fresh { rec.times[k] = h } }
+                        .Park => { fresh = q.points > rec.park; if fresh { rec.park = q.points } }
+                        _ => { if r.winner < 2 { wins[r.winner] += 1 } }
+                    }
+                    if keeps { g.save("records.txt", rec.text())? }
+                }
+                if screen == .Play || screen == .Title {
+                    if screen == .Title { r.evs.retain({ (e) -> bool => e.what is .Roar | .Ramp | .Snowman | .Gulp | .Burp }) }
+                    snd.tell(mut g, r, mut shakes)
+                }
+                snd.follow(mut g, r, screen == .Play)
+                let song = song_of(screen, r)
+                if song != playing { g.play_music_with(SONGS[song.to_u64()], b2d.Song { fade: if song == 3 { 0.35 } else { 0.9 } })?; playing = song }
+                g.music_volume(if screen == .Play { 0.5 } else { 0.42 })
+            }
+
+            v.hud(mut g)
+            if !warm { warm_letters(mut g, l); warm = true }
+            let busy = r.zone_age < 0.0
+            if screen == .Choose { draw_choose(mut g, v, l, a, at, ok, people, t, age) } else if r.mode == .Race {
+                // Two halves beside each other.
+                let hw = v.w * 0.5
+                for i in 0..2u64 {
+                    let left = if i == 0 { 0.0 } else { hw }
+                    let c = eyes[i].cam(left, hw, v.h, true, shakes[i])
+                    g.clip(left, 0.0, hw, v.h)
+                    r.draw(mut g, l, a, mut w, c, i, t, 0.0)
+                    r.draw_hud(mut g, v, l, a, c, i, rec, t, busy)
+                    g.no_clip()
+                }
+                r.draw_split(mut g, v, l, a, wins, t)
+            } else {
+                let c = eyes[0].cam(0.0, v.w, v.h, false, shakes[0])
+                // On the title, the skier is at the right of the menu.
+                if screen == .Title { c.x -= v.w * 0.17 / c.zoom }
+                let best = if r.mode == .Free && screen == .Play && !fresh { rec.far.to_f32() * METRE + 330.0 } else { 0.0 }
+                r.draw(mut g, l, a, mut w, c, 0, t, best)
+                if screen == .Play { r.draw_hud(mut g, v, l, a, c, 0, rec, t, busy) }
+                if cloud > 0.0 && r.mode == .Demo { g.color(white().with_alpha(rk.min(1.0, cloud))); g.rect(0.0, 0.0, v.w, v.h) }
+            }
+            match screen {
+                .Title => {
+                    fade(mut g, a.white, 0.0, v.h * 0.3, v.w, v.h * 0.7, b2d.hex(0x123A8A).with_alpha(0.0), b2d.hex(0x123A8A).with_alpha(0.55))
+                    draw_title(mut g, l, a, v.w * 0.5, 108.0, t)
+                    if rec.far > 0 { rk.words(mut g, l, "Best run ${big(rec.far)} m", v.w * 0.25, v.h - 446.0, 32.0, l.paper, .Middle) }
+                    menu.draw(mut g, l, ["Free run", "Slalom", "Trick park", "2 players", "End"], v.w * 0.25, v.h - 384.0)
+                }
+                .Join => { join.draw(mut g, v, l, hands, "Tap: jump, hold: boost", "", b2d.hex(0x2F7FE0), b2d.hex(0xD63F6C)) }
+                .Choose => {}
+                .Courses => { draw_courses(mut g, v, l, a, course_at, rec, t, age) }
+                .Play => {
+                    if r.phase == .Over { r.draw_end(mut g, v, l, a, rec, fresh, menu, wins, t) } else if r.phase == .Ready || r.phase == .Go && r.age < 5.0 && rec.runs < 6 {
+                        if r.mode == .Race {
+                            for i in 0..2u32 { g.push(); g.move_by(i.to_f32() * v.w * 0.5, 0.0); rk.help(mut g, l, rk.View { w: v.w * 0.5, h: v.h - 46.0, s: v.s }, ["Press", "Jump", "Hold", "Boost"]); g.pop() }
+                        } else { help_above(mut g, l, v, r.mode) }
+                    }
+                }
+            }
+            if measured.len() > 0 { v.hud(mut g); g.color(l.ink); g.rect(0.0, 0.0, v.w, v.h); g.color(l.paper); g.font(l.font.sized(24.0)); g.text(measured, 30.0, 30.0) }
+            pause.draw(mut g, v, l)
+            wipe.draw(mut g, v, b2d.hex(0x14306B))
+            if bench {
+                // The cost of the last pictures, for tests.
+                frames += 1
+                if frames > 30 { let s = g.stats(); work += s.work; if s.work > 1.2 && slow.len() < 90 { slow.push(" ${frames}:${(s.work * 10.0).to_u32()}") }; if s.work > worst { worst = s.work }; if s.quads > worst_quads { worst_quads = s.quads }; v.hud(mut g); g.color(l.ink); g.rect(0.0, v.h * 0.5, 620.0, 40.0); rk.plain(mut g, l, "work ${(work / (frames - 30).to_f32() * 100.0).to_u32()} max ${(worst * 100.0).to_u32()} us*10, quads ${worst_quads}, draws ${s.draws}, frame ${frames}", 8.0, v.h * 0.5 + 18.0, 22.0, l.paper, .Left); g.color(l.ink); g.rect(0.0, v.h * 0.5 + 40.0, v.w, 36.0); rk.plain(mut g, l, slow, 8.0, v.h * 0.5 + 56.0, 22.0, l.paper, .Left) }
+            }
+        }
+    }
+}
+
+fn help_above(mut g: b2d.Game, l: rk.Look, v: rk.View, mode: Mode) needs { b2d.Host } {
+    let place = rk.View { w: v.w, h: v.h - 46.0, s: v.s }
+    if mode == .Slalom { rk.help(mut g, l, place, ["Down", "Fast", "Up", "Brake", "A", "Jump", "B", "Boost"]) } else { rk.help(mut g, l, place, ["Down", "Fast", "Up", "Brake", "A", "Jump", "In the air: direction", "Trick", "B", "Boost"]) }
+}
+
+/// The name of the game: each letter hops on its own.
+fn draw_title(mut g: b2d.Game, l: rk.Look, a: Art, x: f32, y: f32, t: f32) needs { b2d.Host } {
+    let name = ["P", "o", "w", "d", "e", "r", " ", "P", "a", "n", "i", "c"]
+    let size: f32 = 132.0
+    let long: f32 = 0.0
+    g.font(l.font.sized(size))
+    for s in name { long += if s == " " { 34.0 } else { g.text_width(s) + 2.0 } }
+    let px = x - long * 0.5
+    for i in 0..name.len() {
+        g.font(l.font.sized(size))
+        let w = if name[i] == " " { 34.0 } else { g.text_width(name[i]) + 2.0 }
+        let q = i.to_f32()
+        let hop = rk.max(0.0, sin(t * 3.0 - q * 0.5)) * 16.0
+        if name[i] != " " {
+            g.push()
+            g.move_by(px + w * 0.5, y - hop)
+            g.turn(0.05 * sin(t * 3.0 - q * 0.5 + 1.0) + (if i % 2 == 0 { -0.03 } else { 0.03 }))
+            rk.words(mut g, l, name[i], 0.0, 0.0, size, if i < 6 { l.paper } else { l.main }, .Middle)
+            g.pop()
+        }
+        px += w
+    }
+}

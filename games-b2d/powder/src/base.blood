@@ -1,0 +1,85 @@
+/// Numbers and small things that all files of the game use.
+namespace game
+
+/// Units for one metre on the signs. The slope goes down when y grows.
+const METRE: f32 = 20.0
+/// The slope is seen at an angle: a length along it is drawn at this part of its size, and a height at the other part.
+const FLAT: f32 = 0.62
+const TALL: f32 = 0.94
+/// How long one piece of the slope is.
+const PIECE: f32 = 1200.0
+
+@derive(Copy)
+struct P3 { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0 }
+
+/// The camera of one player. All its numbers are units of the picture, and x and y are a point on the slope.
+/// The ground behind the skier bends away over a horizon, so that everything that comes from behind is seen early.
+@derive(Copy)
+struct Cam {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    zoom: f32 = 1.0
+    /// Its part of the picture.
+    left: f32 = 0.0
+    w: f32 = 1280.0
+    h: f32 = 720.0
+    /// Where the point is in the picture, and how high the horizon is over it.
+    mid: f32 = 640.0
+    line: f32 = 250.0
+    deep: f32 = 150.0
+}
+/// A place in the picture, and the size of things there.
+@derive(Copy)
+struct Spot { x: f32, y: f32, s: f32 }
+
+const GROW: f32 = 0.00022
+const LEAST: f32 = 0.16
+
+fn Cam.at(c: Cam, x: f32, y: f32) -> Spot {
+    let u = (y - c.y) * c.zoom
+    if u >= 0.0 {
+        let s = 1.0 + u * GROW
+        return Spot { x: c.mid + (x - c.x) * c.zoom * s, y: c.line + FLAT * u * (1.0 + u * GROW * 0.5), s: c.zoom * s }
+    }
+    let e = std.f32.exp(u * FLAT / c.deep)
+    let s = LEAST + (1.0 - LEAST) * e * (2.0 - e)
+    Spot { x: c.mid + (x - c.x) * c.zoom * s, y: c.line - c.deep * (1.0 - e), s: c.zoom * s }
+}
+/// The last y that the picture shows, with a little more.
+fn Cam.low(c: Cam) -> f32 { c.y + (c.h - c.line) / (FLAT * c.zoom) }
+fn Cam.sees(c: Cam, p: Spot, r: f32) -> bool { p.x > c.left - r * p.s && p.x < c.left + c.w + r * p.s }
+
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn sign(x: f32) -> f32 { if x < 0.0 { -1.0f32 } else { 1.0f32 } }
+fn pick(on: bool, a: f32, b: f32) -> f32 { if on { a } else { b } }
+fn white() -> b2d.Color { b2d.hex(0xFFFFFF) }
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+fn times(a: b2d.Color, b: b2d.Color) -> b2d.Color { b2d.Color { r: a.r * b.r, g: a.g * b.g, b: a.b * b.b, a: a.a * b.a } }
+/// Whole metres of a way.
+fn metres(d: f32) -> u32 { (rk.max(0.0, d) / METRE).to_u32() }
+/// A time as minutes, seconds and hundredths.
+fn clock_text(t: f32) -> str {
+    let all = (rk.max(0.0, t) * 100.0 + 0.5).to_u32()
+    let (m, s, c) = (all / 6000, all / 100 % 60, all % 100)
+    let z = if s < 10 { "0" } else { "" }
+    let q = if c < 10 { "0" } else { "" }
+    if m > 0 { "${m}:${z}${s}.${q}${c}" } else { "${s}.${q}${c}" }
+}
+/// A number with a space between the thousands.
+fn big(n: u32) -> str {
+    if n < 1000 { return "${n}" }
+    let low = n % 1000
+    let z = if low < 10 { "00" } else if low < 100 { "0" } else { "" }
+    "${big(n / 1000)} ${z}${low}"
+}
+
+/// What the picture and the sound have to show after a step.
+@derive(Copy, Eq)
+enum What {
+    Jump, Ramp, Land, Trick, Crash, Rise, Snowman, Shake, Bump, Get, Chili, Boost, Splash, Gate, Miss, Close, Splat, Throw, Step
+    Roar, Growl, Grab, Gulp, Chew, Burp, Hot, Tumble, Bark, Moose, Kid, Slide, Buried, Cheer, Finish, Tick, Go, Balloon, Whoosh, Pant
+}
+@derive(Copy)
+struct Ev { what: What, x: f32 = 0.0, hard: f32 = 1.0, who: u64 = 9 }

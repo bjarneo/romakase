@@ -1,0 +1,481 @@
+/// How the figures look. A skier is a small skeleton with height, width and length: it turns in all directions,
+/// also in the air. The head and the body are pictures, and the arms, the legs and the skis are thick lines.
+namespace game
+
+@derive(Copy)
+struct Look { head: rk.Part, face: rk.Part, torso: rk.Part, front: rk.Part, arm: u32, glove: u32, leg: u32, boot: u32, ski: u32, scarf: u32, scarf2: u32 }
+
+@derive(Copy)
+struct Art {
+    looks: [Look; 7]
+    glasses: rk.Part
+    visor: rk.Part
+    horn: rk.Part
+    plume: rk.Part
+    eye: rk.Part
+    pupil: rk.Part
+    lid: rk.Part
+    dizzy: rk.Part
+    brow: rk.Part
+    shout: rk.Part
+    m_body: rk.Part
+    m_face: rk.Part
+    m_grin: rk.Part
+    m_open: rk.Part
+    m_shut: rk.Part
+    m_eye: rk.Part
+    m_pupil: rk.Part
+    m_brow: rk.Part
+    m_horn: rk.Part
+    m_foot: rk.Part
+    m_hand: rk.Part
+    m_bib: rk.Part
+    m_fork: rk.Part
+    pines: [rk.Part; 3]
+    bare: rk.Part
+    sh_pine: rk.Part
+    stump: rk.Part
+    rocks: [rk.Part; 2]
+    ball: rk.Part
+    ball_line: rk.Part
+    man_head: rk.Part
+    knot: rk.Part
+    mug: rk.Part
+    chili: rk.Part
+    flame: rk.Part
+    star: rk.Part
+    balloon: rk.Part
+    drift: rk.Part
+    puff: rk.Part
+    cabin: rk.Part
+    cabin_light: rk.Part
+    pylon: rk.Part
+    chairs: [rk.Part; 2]
+    gondola: rk.Part
+    torch: rk.Part
+    signs: [rk.Part; 2]
+    fans: [rk.Part; 4]
+    fan_arm: rk.Part
+    moose: rk.Part
+    moose_head: rk.Part
+    dog: rk.Part
+    dog_tail: rk.Part
+    dog_head: rk.Part
+    barrel: rk.Part
+    bird: rk.Part
+    ramp: rk.Part
+    bump: rk.Part
+    log: rk.Part
+    medal: rk.Part
+    cup: rk.Part
+    peaks: [rk.Part; 2]
+    cloud: rk.Part
+    sun: rk.Part
+    moon: rk.Part
+    glow: b2d.Image
+    white: b2d.Image
+}
+
+fn look(s: rk.Sheet, name: str, arm: u32, glove: u32, leg: u32, boot: u32, ski: u32, scarf: u32, scarf2: u32) -> Look fails { b2d.Error } {
+    Look { head: s.part("head_${name}")?, face: s.part("face_${name}")?, torso: s.part("torso_${name}")?, front: s.part("front_${name}")?, arm, glove, leg, boot, ski, scarf, scarf2 }
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.load(mut g)?
+    Art {
+        looks: [
+            look(s, "granny", 0xB06BE0, 0xFF8FC0, 0x5B6EA8, 0x7A3B2A, 0xFF5A7D, 0x45C4FF, 0xFFFFFF)?
+            look(s, "viking", 0xFFCF9F, 0x5F3A22, 0x5F6E8C, 0x5F3A22, 0xD9A05B, 0xE2A93A, 0x8A5A36)?
+            look(s, "penguin", 0x33406E, 0x33406E, 0xFFB02E, 0xFF8A2E, 0x45C4FF, 0xFF5A5F, 0xFFF4E2)?
+            look(s, "knight", 0xAEBBD2, 0xE4ECF8, 0x8C9DBD, 0x6B7A9B, 0xFFC83B, 0xFF4B5C, 0xC0263F)?
+            look(s, "astro", 0xF7FBFF, 0xFF8A3C, 0xDFE7F5, 0xFF8A3C, 0x3F7BE0, 0xFF8A3C, 0xFFD23B)?
+            look(s, "banana", 0xFFDC3D, 0xFFFFFF, 0x9A6238, 0x54301D, 0x8FDC4A, 0x8FDC4A, 0x4FA82F)?
+            look(s, "kid", 0xFFFFFF, 0xFFD23B, 0x3D4A7A, 0x33263F, 0xFF8A2E, 0xFFFFFF, 0xFFFFFF)?
+        ]
+        glasses: s.part("over_granny")?, visor: s.part("over_astro")?, horn: s.part("horn")?, plume: s.part("plume")?
+        eye: s.part("eye")?, pupil: s.part("pupil")?, lid: s.part("lid")?, dizzy: s.part("dizzy")?, brow: s.part("brow")?, shout: s.part("shout")?
+        m_body: s.part("mon_body")?, m_face: s.part("mon_face")?, m_grin: s.part("mon_grin")?, m_open: s.part("mon_open")?, m_shut: s.part("mon_shut")?, m_eye: s.part("mon_eye")?
+        m_pupil: s.part("mon_pupil")?, m_brow: s.part("mon_brow")?, m_horn: s.part("mon_horn")?, m_foot: s.part("mon_foot")?, m_hand: s.part("mon_hand")?, m_bib: s.part("mon_bib")?, m_fork: s.part("mon_fork")?
+        pines: [s.part("pine1")?, s.part("pine2")?, s.part("pine3")?], bare: s.part("bare")?, sh_pine: s.part("sh_pine")?, stump: s.part("stump")?, rocks: [s.part("rock1")?, s.part("rock2")?]
+        ball: s.part("ball")?, ball_line: s.part("ball_line")?, man_head: s.part("man_head")?, knot: s.part("scarf_knot")?, mug: s.part("mug")?, chili: s.part("chili")?, flame: s.part("flame")?
+        star: s.part("star")?, balloon: s.part("balloon")?, drift: s.part("drift")?, puff: s.part("puff")?, cabin: s.part("cabin")?, cabin_light: s.part("cabin_light")?, pylon: s.part("pylon")?
+        chairs: [s.part("chair1")?, s.part("chair2")?], gondola: s.part("gondola")?, torch: s.part("torch")?, signs: [s.part("sign_beast")?, s.part("sign_gap")?]
+        fans: [s.part("fan1")?, s.part("fan2")?, s.part("fan3")?, s.part("fan4")?], fan_arm: s.part("arm")?, moose: s.part("moose_body")?, moose_head: s.part("moose_head")?
+        dog: s.part("dog_body")?, dog_tail: s.part("dog_tail")?, dog_head: s.part("dog_head")?, barrel: s.part("barrel")?, bird: s.part("bird")?, ramp: s.part("ramp")?, bump: s.part("bump")?, log: s.part("log")?
+        medal: s.part("medal")?, cup: s.part("cup")?, peaks: [s.part("peaks1")?, s.part("peaks2")?], cloud: s.part("cloud")?, sun: s.part("sun")?, moon: s.part("moon")?
+        glow: rk.glow(mut g), white: rk.white(mut g)
+    }
+}
+
+@derive(Copy, Eq)
+enum Arms { Poles, Tuck, Up, Grab, Wild, Rest }
+
+/// How a figure stands.
+@derive(Copy)
+struct Pose {
+    /// Which way it looks: 0 is to us, and above 0 is to the right.
+    yaw: f32 = 0.0
+    flip: f32 = 0.0
+    lean: f32 = 0.0
+    bend: f32 = 0.0
+    brake: f32 = 0.0
+    arms: Arms = .Poles
+    skis: bool = true
+    /// 0 is calm, 1 shouts, 2 is dizzy, 3 is glad.
+    mood: u32 = 0
+    blink: bool = false
+    eye_x: f32 = 0.0
+    eye_y: f32 = 0.0
+    t: f32 = 0.0
+    scarf: bool = true
+    points: [P3; 5] = [P3 {}, P3 {}, P3 {}, P3 {}, P3 {}]
+    /// Snow on the head: 0 to 1.
+    snow: f32 = 0.0
+    tint: b2d.Color = b2d.hex(0xFFFFFF)
+    /// Another colour for the coat and the helmet of a beginner.
+    coat: b2d.Color = b2d.hex(0xFFFFFF)
+}
+
+/// From the skeleton to the picture.
+@derive(Copy)
+struct Bones { x: f32, y: f32, s: f32, sy: f32, cy: f32, sl: f32, cl: f32, sf: f32, cf: f32 }
+@derive(Copy)
+struct Joint { x: f32, y: f32, k: f32 }
+fn Bones.at(b: Bones, f: f32, r: f32, u: f32) -> Joint {
+    let (f1, u1) = (f * b.cf + (u - 44.0) * b.sf, (u - 44.0) * b.cf - f * b.sf + 44.0)
+    let (r2, u2) = (r * b.cl + u1 * b.sl, u1 * b.cl - r * b.sl)
+    let (wx, wy) = (f1 * b.sy + r2 * b.cy, f1 * b.cy - r2 * b.sy)
+    Joint { x: b.x + wx * b.s, y: b.y + (wy * FLAT - u2 * TALL) * b.s, k: wy * TALL + u2 * FLAT }
+}
+
+/// A line through three points with an outline.
+fn limb(mut g: b2d.Game, a: Joint, b: Joint, c: Joint, w: f32, edge: f32, color: b2d.Color) needs { b2d.Host } {
+    g.color(ink())
+    g.line_width(w + edge * 2.0)
+    g.line(a.x, a.y, b.x, b.y)
+    g.line(b.x, b.y, c.x, c.y)
+    g.color(color)
+    g.line_width(w)
+    g.line(a.x, a.y, b.x, b.y)
+    g.line(b.x, b.y, c.x, c.y)
+}
+fn between(a: Joint, b: Joint) -> Joint { Joint { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5, k: (a.k + b.k) * 0.5 } }
+
+fn draw_figure(mut g: b2d.Game, a: Art, who: u32, p: Pose, x: f32, y: f32, s: f32) needs { b2d.Host } {
+    let l = a.looks[who.to_u64()]
+    let (sy, cy) = std.f32.sin_cos(p.yaw)
+    let (sl, cl) = std.f32.sin_cos(p.lean)
+    let (sf, cf) = std.f32.sin_cos(p.flip)
+    let b = Bones { x, y, s, sy, cy, sl, cl, sf, cf }
+    let c = rk.clamp(p.bend, -0.3, 1.0)
+    let hip = 31.0 - 13.0 * c
+    let front = 15.0 * rk.max(0.0, c)
+    let edge = 2.7 * s
+    let coat = times(b2d.hex(l.arm), times(p.tint, p.coat))
+    let neck = b.at(front, 0.0, hip + 33.0)
+    let hips = b.at(0.0, 0.0, hip)
+    let head = b.at(front + 4.0 * c, 0.0, hip + 54.0 - 3.0 * c)
+    let up = std.f32.atan2(neck.x - hips.x, hips.y - neck.y)
+    // The face looks this way.
+    let fw = b.at(front + 34.0, 0.0, hip + 54.0 - 3.0 * c)
+    let (dx, dy) = ((fw.x - head.x) / (34.0 * s), (fw.y - head.y) / (34.0 * s))
+    let seen = (fw.k - head.k) / 30.0
+    let parts: [(f32, u32); 9] = [(0.0, 0), (0.0, 1), (0.0, 2), (0.0, 3), (hips.k + 10.0, 4), (head.k + 8.0, 5), (0.0, 6), (0.0, 7), (0.0, 8)]
+    let feet: [Joint; 2] = [b.at(0.0, -9.5, 5.0), b.at(0.0, 9.5, 5.0)]
+    let hands: [Joint; 2] = [neck, neck]
+    let elbows: [Joint; 2] = [neck, neck]
+    let poles: [Joint; 2] = [neck, neck]
+    for i in 0..2u64 {
+        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+        let w = p.t * 6.0 + side
+        let (hf, hr, hu): (f32, f32, f32) = match p.arms {
+            .Poles => (14.0 + 5.0 * sin(w), 27.0 + 2.0 * sin(w * 1.3), hip + 9.0 + 4.0 * cos(w) - p.lean * side * 16.0)
+            .Tuck => (27.0, 13.0, hip + 17.0 + sin(w))
+            .Up => (2.0, 27.0 + 5.0 * sin(p.t * 14.0 + side), hip + 60.0 + 4.0 * cos(p.t * 14.0))
+            .Grab => if i == 0 { (16.0, 13.0, 9.0) } else { (-4.0, 34.0, hip + 54.0) }
+            .Wild => (10.0 * sin(p.t * 21.0 + side * 2.0), 32.0, hip + 32.0 + 24.0 * sin(p.t * 24.0 + side))
+            _ => (7.0, 22.0, hip + 3.0 + sin(w * 0.5))
+        }
+        hands[i] = b.at(hf + front * 0.5, hr * side, hu)
+        elbows[i] = b.at((hf + front) * 0.5 - 4.0, side * (hr * 0.55 + 14.0), (hu + hip + 27.0) * 0.5 - 4.0)
+        poles[i] = b.at(hf - 34.0, side * (hr + (if p.arms == .Tuck { 9.0 } else { 17.0 })), hu - (if p.arms == .Tuck { 6.0 } else { 27.0 }))
+        parts[i] = (feet[i].k - 12.0, i.to_u32())
+        parts[i + 2] = ((feet[i].k + hips.k) * 0.5, i.to_u32() + 2)
+        parts[i + 6] = ((hands[i].k + elbows[i].k) * 0.5 + 2.0, i.to_u32() + 6)
+    }
+    parts[8] = (neck.k + 2.0 - 16.0 * cy, 8)
+    for n in 0..8u64 { for k in 0..8u64 - n { let (k0, i0) = parts[k]; let (k1, i1) = parts[k + 1]; if k0 > k1 { parts[k] = (k1, i1); parts[k + 1] = (k0, i0) } } }
+    for q in parts {
+        let (_, id) = q
+        match id {
+            0 | 1 => {
+                if !p.skis { continue }
+                let i = id.to_u64()
+                let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+                let toe = -side * 13.0 * p.brake
+                let out = side * (9.5 + 8.0 * p.brake)
+                let (tail, tip, nose) = (b.at(-46.0, out - toe * 1.2, 1.5), b.at(52.0, out + toe * 1.2, 1.5), b.at(66.0, out + toe * 1.5, 10.0))
+                limb(mut g, tail, tip, nose, 7.2 * s, edge, times(b2d.hex(l.ski), p.tint))
+                g.color(times(white(), p.tint).with_alpha(0.55))
+                g.line_width(2.0 * s)
+                let (t0, t1) = (b.at(18.0, out + toe * 0.4 - 1.4, 3.0), b.at(50.0, out + toe * 1.1 - 1.4, 3.0))
+                g.line(t0.x, t0.y, t1.x, t1.y)
+            }
+            2 | 3 => {
+                let i = (id - 2).to_u64()
+                let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+                let foot = b.at(0.0, side * (9.5 + 8.0 * p.brake), 5.0)
+                let knee = b.at(5.0 + 17.0 * rk.max(0.0, c), side * (9.5 + 3.0 * p.brake), (hip + 4.0) * 0.5)
+                limb(mut g, b.at(0.0, side * 7.0, hip), knee, foot, 9.0 * s, edge, times(b2d.hex(l.leg), p.tint))
+                limb(mut g, b.at(-6.0, side * (9.5 + 8.0 * p.brake), 6.0), foot, b.at(9.0, side * (9.5 + 8.0 * p.brake), 6.0), 9.5 * s, edge, times(b2d.hex(l.boot), p.tint))
+            }
+            4 => {
+                g.color(times(p.tint, p.coat))
+                let long = std.f32.hypot(neck.x - hips.x, neck.y - hips.y) / (33.0 * TALL * s)
+                rk.put_with(mut g, l.torso, hips.x, hips.y, up, s * (0.96 + 0.05 * c), s * rk.clamp(long, 0.75, 1.1))
+                if seen > -0.1 && cy > -0.2 {
+                    g.color(p.tint)
+                    rk.put_with(mut g, l.front, hips.x + sy * 11.0 * s, hips.y, up, s * rk.clamp(0.35 + 0.65 * cy, 0.3, 1.0), s * rk.clamp(long, 0.75, 1.1))
+                }
+            }
+            6 | 7 => {
+                let i = (id - 6).to_u64()
+                let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+                if p.arms == .Poles || p.arms == .Tuck || p.arms == .Wild {
+                    g.color(ink())
+                    g.line_width(5.6 * s)
+                    g.line(hands[i].x, hands[i].y, poles[i].x, poles[i].y)
+                    g.color(times(b2d.hex(0xDDE6F5), p.tint))
+                    g.line_width(2.2 * s)
+                    g.line(hands[i].x, hands[i].y, poles[i].x, poles[i].y)
+                    g.color(ink())
+                    g.line_width(3.4 * s)
+                    g.ellipse_line(poles[i].x, poles[i].y - 3.0 * s, 6.5 * s, 4.0 * s)
+                }
+                limb(mut g, b.at(front, side * 15.0, hip + 28.0), elbows[i], hands[i], 8.5 * s, edge, coat)
+                g.color(ink())
+                g.circle(hands[i].x, hands[i].y, 8.6 * s)
+                g.color(times(b2d.hex(l.glove), p.tint))
+                g.circle(hands[i].x, hands[i].y, 6.0 * s)
+            }
+            8 => { if p.scarf { draw_scarf(mut g, l, p, neck, s) } }
+            _ => draw_head(mut g, a, who, l, p, head, up, s, dx, dy, seen, sy, cy)
+        }
+    }
+}
+
+fn draw_scarf(mut g: b2d.Game, l: Look, p: Pose, neck: Joint, s: f32) needs { b2d.Host } {
+    for pass in 0..2u32 {
+        let (x, y) = (neck.x, neck.y + 1.0 * s)
+        for i in 0..5u64 {
+            let q = p.points[i]
+            let (nx, ny) = (neck.x + q.x * s, neck.y + (q.y * FLAT - q.z * TALL + 1.0) * s)
+            g.color(if pass == 0 { ink() } else { times(b2d.hex(if i % 2 == 0 { l.scarf } else { l.scarf2 }), p.tint) })
+            g.line_width((if pass == 0 { 13.0 } else { 8.0 }) * s)
+            g.line(x, y, nx, ny)
+            x = nx
+            y = ny
+        }
+    }
+    g.color(ink())
+    g.line_width(14.0 * s)
+    g.line(neck.x - 9.0 * s, neck.y, neck.x + 9.0 * s, neck.y)
+    g.color(times(b2d.hex(l.scarf), p.tint))
+    g.line_width(8.6 * s)
+    g.line(neck.x - 9.0 * s, neck.y, neck.x + 9.0 * s, neck.y)
+}
+
+fn draw_head(mut g: b2d.Game, a: Art, who: u32, l: Look, p: Pose, at: Joint, up: f32, s: f32, dx: f32, dy: f32, seen: f32, sy: f32, cy: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(at.x, at.y)
+    g.turn(up)
+    g.scale(s, s)
+    let t = p.tint
+    // Horns, and the plume: they stand at the sides or behind.
+    if who == 1 { for side in [-1.0f32, 1.0] { if side * -sy < 0.0 { g.color(t); rk.put_with(mut g, a.horn, cy * side * 25.0, -8.0, 0.0, side * rk.max(0.25, abs(cy)) * sign(cy), 1.0) } } }
+    if who == 3 && cy > 0.0 { g.color(t); rk.put_with(mut g, a.plume, -sy * 12.0 - 2.0, -27.0, 0.1 * sin(p.t * 7.0), if sy > 0.0 { -0.95 } else { 0.95 }, 0.95) }
+    g.color(times(t, p.coat))
+    rk.put(mut g, l.head, 0.0, 0.0)
+    g.color(t)
+    if seen > 0.02 {
+        // The face slides over the ball of the head.
+        let (fx, fy) = (dx * 12.5, rk.clamp(dy * 11.0 - 6.0, -9.0, 9.0))
+        let wide = rk.clamp(0.42 + 0.58 * cy, 0.42, 1.0)
+        rk.put_with(mut g, l.face, fx, fy, 0.0, wide, 1.0)
+        let ey = fy + (if who == 3 { -1.5 } else if who == 6 { 0.5 } else { -1.0 })
+        for side in [-1.0f32, 1.0] {
+            let ex = fx + side * 8.8 * wide + sy * 2.4
+            if side * sy > 0.86 { continue }
+            if p.mood == 2 { rk.put_with(mut g, a.dizzy, ex, ey, p.t * 6.0 * side, 1.0, 1.0) } else if p.blink || p.mood == 3 { if who == 3 { g.color(b2d.hex(0xFFE27A)) }; rk.put_with(mut g, a.lid, ex, ey, 0.0, wide, 1.0); g.color(t) } else {
+                if who == 3 {
+                    // Two lights in the slit of the helmet.
+                    g.color(b2d.hex(0xFFE27A))
+                    g.ellipse(ex, ey, 5.2 * wide, 4.4)
+                    g.color(b2d.hex(0xFFFFFF))
+                    g.ellipse(ex + p.eye_x * 2.0, ey + p.eye_y, 2.2, 2.4)
+                    g.color(t)
+                    continue
+                }
+                let wide_open = if p.mood == 1 { 1.2 } else { 1.0 }
+                rk.put_with(mut g, a.eye, ex, ey, 0.0, wide * wide_open, wide_open)
+                rk.put(mut g, a.pupil, ex + p.eye_x * 2.8, ey + 0.8 + p.eye_y * 3.0)
+                if p.mood == 1 { rk.put_with(mut g, a.brow, ex, ey - 11.5, 0.0, -side * 0.8, 0.8) } else if who == 1 { g.color(b2d.hex(0xE8622C)); g.color(t); rk.put_with(mut g, a.brow, ex, ey - 8.5, 0.0, side * 0.9, 1.0) }
+            }
+        }
+        if p.mood == 1 && who != 3 { rk.put_with(mut g, a.shout, fx, fy + 14.0, 0.0, 0.85 * wide, 0.85) }
+        if who == 0 { rk.put_with(mut g, a.glasses, fx, fy, 0.0, wide, 1.0) }
+        if who == 4 { rk.put_with(mut g, a.visor, fx, fy, 0.0, wide, 1.0) }
+    }
+    if who == 1 { for side in [-1.0f32, 1.0] { if side * -sy >= 0.0 { rk.put_with(mut g, a.horn, cy * side * 25.0, -8.0, 0.0, side * rk.max(0.25, abs(cy)) * sign(cy), 1.0) } } }
+    if who == 3 && cy <= 0.0 { rk.put_with(mut g, a.plume, -sy * 12.0 - 2.0, -27.0, 0.1 * sin(p.t * 7.0), if sy > 0.0 { -0.95 } else { 0.95 }, 0.95) }
+    if p.snow > 0.0 {
+        g.color(ink().with_alpha(p.snow))
+        g.ellipse(0.0, -26.0, 23.0, 13.0 * p.snow + 2.5)
+        g.color(t.with_alpha(p.snow))
+        g.ellipse(0.0, -26.0, 20.0, 13.0 * p.snow)
+    }
+    g.pop()
+}
+
+/// A skier of the run, with all that happens to it.
+fn draw_rider(mut g: b2d.Game, a: Art, q: Rider, p: Spot, tint: b2d.Color, t: f32, who: u32) needs { b2d.Host } {
+    let s = p.s * 1.16
+    let y = p.y - q.z * TALL * p.s
+    match q.state {
+        .Fall => {
+            let k = rk.min(1.0, q.t * 5.0)
+            let r = 34.0 * s * rk.pop(k)
+            let l = a.looks[q.figure.to_u64()]
+            let cy = y - 32.0 * s
+            for i in 0..4u32 {
+                let ang = q.roll + i.to_f32() * 1.5708 + 0.3 * sin(t * 17.0 + i.to_f32() * 2.0)
+                let (sn, cs) = std.f32.sin_cos(ang)
+                let j = Joint { x: p.x + cs * r * 0.7, y: cy + sn * r * 0.7, k: 0.0 }
+                let e = Joint { x: p.x + cs * (r + 22.0 * s), y: cy + sn * (r + 22.0 * s), k: 0.0 }
+                let boot = i % 2 == 0
+                limb(mut g, j, j, e, 9.0 * s, 2.7 * s, times(b2d.hex(if boot { l.leg } else { l.arm }), tint))
+                if boot { let q2 = Joint { x: e.x - sn * 26.0 * s, y: e.y + cs * 26.0 * s, k: 0.0 }; let q3 = Joint { x: e.x + sn * 30.0 * s, y: e.y - cs * 30.0 * s, k: 0.0 }; limb(mut g, q2, e, q3, 6.5 * s, 2.7 * s, times(b2d.hex(l.ski), tint)) } else {
+                    g.color(ink())
+                    g.circle(e.x, e.y, 8.6 * s)
+                    g.color(times(b2d.hex(l.glove), tint))
+                    g.circle(e.x, e.y, 6.0 * s)
+                }
+            }
+            g.color(tint)
+            rk.put_with(mut g, a.ball, p.x, cy, 0.0, r / 30.0, r / 30.0)
+            rk.put_with(mut g, a.ball_line, p.x, cy, q.roll, r / 30.0, r / 30.0)
+            // The head looks out on top.
+            let face = Pose { t, mood: 2, tint, scarf: false }
+            let up = sin(q.roll)
+            g.push()
+            g.move_by(p.x + cos(q.roll) * r * 0.3, cy - (0.35 + 0.35 * up) * r)
+            g.turn(sin(q.roll * 0.5) * 0.7)
+            let at = Joint { x: 0.0, y: 0.0, k: 0.0 }
+            if up > -0.2 { draw_head(mut g, a, q.figure, l, face, at, 0.0, s * 0.8 * rk.clamp(up + 0.6, 0.0, 1.0), 0.0, 0.55, 1.0, 0.0, 1.0) }
+            g.pop()
+        }
+        .Buried => {
+            let l = a.looks[q.figure.to_u64()]
+            let k = rk.pop(q.t * 2.5)
+            for side in [-1.0f32, 1.0] {
+                let w = sin(t * 9.0 + side * 1.4) * 5.0
+                let (j, e) = (Joint { x: p.x + side * 9.0 * s, y: y, k: 0.0 }, Joint { x: p.x + (side * 14.0 + w) * s, y: y - 44.0 * s * k, k: 0.0 })
+                limb(mut g, j, j, e, 9.5 * s, 2.7 * s, times(b2d.hex(l.leg), tint))
+                limb(mut g, Joint { x: e.x - 30.0 * s, y: e.y - (6.0 + w) * s, k: 0.0 }, e, Joint { x: e.x + 32.0 * s, y: e.y + (4.0 + w) * s, k: 0.0 }, 6.5 * s, 2.7 * s, times(b2d.hex(l.ski), tint))
+            }
+            g.color(tint)
+            rk.put_with(mut g, a.puff, p.x, y + 12.0 * s, 0.0, 1.0 * s, 0.62 * s)
+        }
+        .Down | .Eaten => {}
+        _ => {
+            let rise = q.state == .Rise
+            let shake = if rise { rk.clamp(q.t / rise_time(q.figure), 0.0, 1.0) } else { 1.0 }
+            let fast = q.speed() > 640.0 || q.boost || q.hot > 0.0
+            let big_eyes = q.air && (q.big || q.z > 130.0) || q.state == .Caught
+            let arms: Arms = if q.state == .Caught { .Wild } else if q.state == .Done && !q.air { .Up } else if q.grabs { .Grab } else if q.air && (q.spin_way != 0.0 || q.flip_way != 0.0) { .Wild } else if fast && !q.air { .Tuck } else { .Poles }
+            let pose = Pose {
+                yaw: q.h + q.spin + (if rise { sin(q.t * 34.0) * 0.6 * (1.0 - shake) } else { 0.0 }), flip: q.flip, lean: q.lean + (if q.state == .Caught { sin(t * 13.0) * 0.3 } else { 0.0 })
+                bend: (if rise { 0.9 - 0.8 * shake } else if q.air { if q.grabs { 0.95 } else { 0.3 } } else { q.bend }) , brake: q.brake, arms
+                mood: if rise { 2 } else if big_eyes || q.slow > 0.0 { 1 } else if q.state == .Done { 3 } else { 0 }
+                blink: q.blink < 0.0, eye_x: q.look * 0.9, eye_y: 0.35, t: t + who.to_f32(), points: q.scarf, snow: if rise { 1.0 - shake } else { rk.min(1.0, q.slow) }, tint
+            }
+            // A new start blinks for a moment.
+            if q.safe > 0.0 && q.state == .Ride && (t * 14.0).to_u32() % 3 == 0 { return }
+            if q.hot > 0.0 { g.color(b2d.hex(0xFFA040).with_alpha(0.55)); g.blend(.Add); rk.glow_at(mut g, a.glow, p.x, y - 30.0 * s, 90.0 * s); g.blend(.Alpha) }
+            draw_figure(mut g, a, q.figure, pose, p.x, y, s)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the monster
+
+fn draw_beast(mut g: b2d.Game, a: Art, b: Beast, p: Spot, tint: b2d.Color, t: f32, eye_x: f32, meal: bool) needs { b2d.Host } {
+    let s = p.s * 1.12
+    let hot = b.act == .Burn
+    let sink: f32 = if b.act == .Fall { rk.min(1.0, b.t * 3.0) * 150.0 } else { 0.0 }
+    let run = b.act is .Chase | .Throw | .Burn
+    let (ls, lc) = std.f32.sin_cos(b.legs)
+    let pant = if b.act == .Tired { sin(b.t * 13.0) * 0.05 } else { 0.03 * sin(t * 3.0) }
+    let k = 1.0 + b.squash + pant
+    let bob = if run { abs(ls) * 12.0 } else { 0.0 }
+    let far = b.act == .Far
+    let red = if hot { rk.min(1.0, b.t * 2.0) * (0.75 + 0.25 * sin(t * 20.0)) } else { 0.0 }
+    let skin = tint.mix(times(tint, b2d.hex(0xFF7A5A)), red)
+    let full = b.act == .Eat && b.t > 1.75
+    g.push()
+    g.move_by(p.x, p.y - b.z * TALL * p.s)
+    g.scale(s, s)
+    if sink > 0.0 { g.move_by(0.0, 24.0) } else { g.color(skin); for side in [-1.0f32, 1.0] { let ph = ls * side; rk.put_with(mut g, a.m_foot, side * 36.0, -8.0 + (if run { lc * side * 7.0 - rk.max(0.0, ph) * 26.0 } else { 0.0 }), if run { ph * 0.2 } else { 0.0 }, side, 1.0) } }
+    g.turn(b.lean + (if b.act == .Stumble { sin(b.t * 9.0) * 0.34 } else if run { ls * 0.06 } else { 0.0 }))
+    if sink > 0.0 {
+        // Only the arms wave out of the gap.
+        for side in [-1.0f32, 1.0] { let w = sin(b.t * 16.0 + side) * 14.0; limb(mut g, Joint { x: side * 40.0, y: 10.0, k: 0.0 }, Joint { x: side * 52.0, y: -20.0, k: 0.0 }, Joint { x: side * 46.0 + w, y: -52.0, k: 0.0 }, 26.0, 5.0, times(b2d.hex(0xC2E6F6), skin)); g.color(skin); rk.put_with(mut g, a.m_hand, side * 46.0 + w, -56.0, 3.14159 + w * 0.02, side, 1.0) }
+        g.pop()
+        return
+    }
+    g.move_by(0.0, -6.0 - bob)
+    g.scale((2.0 - k) * (if full { 1.12 } else { 1.0 }), k)
+    g.color(skin)
+    for side in [-1.0f32, 1.0] { rk.put_with(mut g, a.m_horn, side * 46.0, -158.0, side * 0.25, side * 1.05, 1.05) }
+    rk.put(mut g, a.m_body, 0.0, 0.0)
+    let (lx, ly): (f32, f32) = (eye_x * 9.0, if far { -4.0 } else { 0.0 })
+    rk.put(mut g, a.m_face, lx, ly)
+    // The mouth.
+    let roars = far && b.t < 1.3 || b.act is .Stumble | .Burn | .Tired
+    let burp = b.act == .Eat && b.t > 3.7 && b.t < 4.4
+    let wide_open = b.act == .Eat && b.t > 0.6 && b.t < 1.78
+    let chews = b.act == .Eat && b.t >= 1.78 && b.t < 3.7
+    if chews { let c = sin(b.t * 19.0); rk.put_with(mut g, a.m_shut, lx + c * 3.0, -76.0 + abs(c) * 4.0, c * 0.06, 1.0, 1.0) } else if wide_open || burp || roars { rk.put_with(mut g, a.m_open, lx, -88.0 + ly, 0.0, if wide_open { 1.15 } else { 1.0 }, if b.act == .Tired { 0.7 + 0.2 * sin(b.t * 13.0) } else if wide_open { 1.15 } else { 0.95 }) } else { rk.put(mut g, a.m_grin, lx, -84.0 + ly) }
+    for side in [-1.0f32, 1.0] {
+        let (ex, ey) = (lx + side * 23.0, -120.0 + ly)
+        if chews || b.act == .Eat && b.t > 4.4 { rk.put_with(mut g, a.lid, ex, ey, 0.0, 2.3, 2.3) } else if b.act == .Stumble || hot { rk.put_with(mut g, a.dizzy, ex, ey, t * 5.0 * side, 2.0, 2.0) } else {
+            rk.put(mut g, a.m_eye, ex, ey)
+            let small = if far { 0.8 } else { 1.0 }
+            rk.put_with(mut g, a.m_pupil, ex + eye_x * 6.0, ey + 4.0, 0.0, small, small)
+        }
+        let mad = if b.act is .Tired | .Eat { -0.25 } else { 0.32 }
+        rk.put_with(mut g, a.m_brow, ex + side * 2.0, ey - 21.0, side * mad, side, 1.0)
+    }
+    rk.put_with(mut g, a.m_bib, lx * 0.4, -52.0, 0.04 * sin(t * 6.0), 1.0, 0.95)
+    // The arms: the right one has the fork.
+    for side in [-1.0f32, 1.0] {
+        let ph = ls * side
+        let throws = b.act == .Throw && side > 0.0
+        let (hx, hy): (f32, f32) = if b.act == .Eat && !full && side > 0.0 { (64.0, -190.0 + 80.0 * rk.max(0.0, 0.4 - b.t)) } else if full { (side * (34.0 + 10.0 * cos(t * 7.0)), -44.0 + 9.0 * sin(t * 7.0)) } else if b.act == .Toss && side > 0.0 { let q = rk.smooth(b.t / 0.85); (100.0 - 40.0 * q, -40.0 - 150.0 * q) } else if throws { let q = rk.clamp(b.t / 0.36, 0.0, 1.0); (110.0 - 50.0 * q, -60.0 - 130.0 * sin(q * 2.6)) } else if far { (side * (100.0 + 6.0 * sin(b.t * 20.0)), -176.0) } else if b.act == .Tired { (side * 48.0, -14.0) } else if hot { (side * (64.0 + 12.0 * sin(t * 24.0)), -150.0) } else { (side * (102.0 + 8.0 * ph), -78.0 + ph * 36.0) }
+        let (sx, sy): (f32, f32) = (side * 62.0, -112.0)
+        let mid = Joint { x: (sx + hx) * 0.5 + side * 16.0, y: (sy + hy) * 0.5 + 6.0, k: 0.0 }
+        if side < 0.0 && !full && b.act != .Tired && !hot { rk.put_with(mut g, a.m_fork, hx, hy, -0.35 + 0.25 * ph, 1.15, 1.15) }
+        limb(mut g, Joint { x: sx, y: sy, k: 0.0 }, mid, Joint { x: hx, y: hy, k: 0.0 }, 27.0, 5.0, times(b2d.hex(if side < 0.0 { 0xD4F1FC } else { 0xB4DFF3 }), skin))
+        g.color(skin)
+        rk.put_with(mut g, a.m_hand, hx, hy, if hy < sy { 3.14159 } else { 0.0 }, side, 1.0)
+        if throws && b.t < 0.34 { rk.put_with(mut g, a.ball, hx, hy - 34.0, 0.0, 0.85, 0.85) }
+    }
+    if b.act == .Tired || hot { for i in 0..3u32 { let q = std.f32.fract(t * 1.3 + i.to_f32() * 0.33); g.color(b2d.hex(if hot { 0xFFFFFF } else { 0x7FD6FF }).with_alpha(1.0 - q)); g.circle((i.to_f32() - 1.0) * 62.0, -170.0 - q * 50.0, 7.0 + (if hot { 12.0 * q } else { 0.0 })) } }
+    g.pop()
+}
+/// Where the skier is while the monster eats: the way from the hand to the mouth, seen from the feet of the monster.
+fn meal_place(t: f32) -> (f32, f32, f32) {
+    if t < 0.4 { let k = rk.smooth(t / 0.4); return (rk.mix(20.0, 70.0, k), rk.mix(0.0, -205.0, k), 0.95) }
+    if t < 1.0 { return (70.0, -205.0, 0.95) }
+    let k = rk.clamp((t - 1.0) / 0.75, 0.0, 1.0)
+    (rk.mix(70.0, 2.0, k), -205.0 - 620.0 * k * (1.0 - k) + 125.0 * k, rk.mix(0.95, 0.4, k * k))
+}

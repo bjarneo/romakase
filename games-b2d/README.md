@@ -4,6 +4,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 
 | Folder | Game | Players |
 |---|---|---|
+| `powder` | Powder Panic: ski down for ever, before the snow monster eats you | 1-2 |
 | `sumo` | Sumo Slimes: push the others off the ice | 1-2 |
 
 ## Folders
