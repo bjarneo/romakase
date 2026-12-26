@@ -1,0 +1,71 @@
+beep | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by gopherapps
+bees | made with ffmpeg for this game | CC0
+boom1 | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by Snabisch
+boom2 | https://opengameart.org/content/synthesized-explosion | CC0 | by megaboots
+boom3 | https://opengameart.org/content/chunky-explosion | CC0 | by looneybits
+bounce | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+build | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+choose | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by gopherapps
+clack | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+crate | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+croak | https://opengameart.org/content/frog-croaks | CC0 | by 
+crow | https://opengameart.org/content/superpowers-assets-sound-effects | CC0 | by Chasersgaming
+dig | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+egg | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+flap | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+flood | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by joaquinton
+funny | https://opengameart.org/content/childrens-march-theme | CC0 | by Snabisch
+fuse | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by Snabisch
+get | https://opengameart.org/content/gui-sound-effects | CC0 | by Anonymous (not verified)
+glass | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+jump | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+land | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+launch | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by Snabisch
+lose | https://opengameart.org/content/level-up-power-up-coin-get-13-sounds | CC0 | by joaquinton
+magic | https://opengameart.org/content/rpg-sound-pack | CC0 | by HaelDB
+moon | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by Snabisch
+move | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by gopherapps
+no | https://opengameart.org/content/gui-sound-effects | CC0 | by Anonymous (not verified)
+orc_die | https://opengameart.org/content/orc-voice | CC0 | by 
+orc_hurt1 | https://opengameart.org/content/orc-voice | CC0 | by 
+orc_hurt2 | https://opengameart.org/content/orc-voice | CC0 | by 
+orc_hurt3 | https://opengameart.org/content/orc-voice | CC0 | by 
+orc_laugh | https://opengameart.org/content/orc-voice | CC0 | by 
+orc_ready1 | https://opengameart.org/content/orc-voice | CC0 | by 
+orc_ready2 | https://opengameart.org/content/orc-voice | CC0 | by 
+pop | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+pump_die | https://opengameart.org/content/zomby-sfx-pack | CC0 | by 
+pump_hurt1 | https://opengameart.org/content/zomby-sfx-pack | CC0 | by 
+pump_hurt2 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+pump_hurt3 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+pump_laugh | https://opengameart.org/content/zomby-sfx-pack | CC0 | by 
+pump_ready1 | https://opengameart.org/content/zomby-sfx-pack | CC0 | by 
+pump_ready2 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+shot | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by Snabisch
+skel_die | https://opengameart.org/content/16-monster-growls | CC0 | by 
+skel_hurt1 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+skel_hurt2 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+skel_hurt3 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+skel_laugh | https://opengameart.org/content/16-monster-growls | CC0 | by 
+skel_ready1 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+skel_ready2 | https://opengameart.org/content/16-monster-growls | CC0 | by 
+slash | https://opengameart.org/content/3-melee-sounds | CC0 | by Dream2Reality
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rockseller
+spooky | https://opengameart.org/content/zombies-march | CC0 | by bart
+step | https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud | CC0 | by qubodup
+swing | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+throw | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+thud1 | https://opengameart.org/content/35-wooden-crackshitsdestructions | CC0 | by Pompei2
+thud2 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+thud3 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+title | https://opengameart.org/content/hungry-ghoul | CC0 | by 
+tomb | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+turn | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+win | https://opengameart.org/content/win-jingle | CC0 | by FlabbyWalls
+zomb_die | https://opengameart.org/content/zombies-sound-pack | CC0 | by Dome
+zomb_hurt1 | https://opengameart.org/content/zombies-sound-pack | CC0 | by Dome
+zomb_hurt2 | https://opengameart.org/content/zombies-sound-pack | CC0 | by Dome
+zomb_hurt3 | https://opengameart.org/content/zombies-sound-pack | CC0 | by Dome
+zomb_laugh | https://opengameart.org/content/zombies-sound-pack | CC0 | by Dome
+zomb_ready1 | https://opengameart.org/content/zombies-sound-pack | CC0 | by Dome
+zomb_ready2 | https://opengameart.org/content/zombies-sound-pack | CC0 | by Dome

@@ -1,0 +1,163 @@
+/// What flies about: smoke, fire, pieces of ground, rings of air, and numbers.
+namespace game
+
+@derive(Copy, Eq)
+enum Stuff { Smoke, Fire, Dust, Gas, Splash, Spark, Magic }
+
+@derive(Copy)
+struct Puff { x: f32, y: f32, vx: f32, vy: f32, r: f32, grow: f32, age: f32, life: f32, kind: Stuff, color: u32 }
+@derive(Copy)
+struct Bit { x: f32, y: f32, vx: f32, vy: f32, r: f32, angle: f32, spin: f32, age: f32, life: f32, color: u32 }
+@derive(Copy)
+struct Ring { x: f32, y: f32, r: f32, age: f32, life: f32, color: u32 }
+@derive(Copy)
+struct Note { x: f32, y: f32, age: f32, what: i32, color: u32 }
+@derive(Copy)
+struct Bang { x: f32, y: f32, r: f32, age: f32, angle: f32 }
+/// Words that can fly up: they stand here, because a note is only numbers.
+const SHOUTS: [str; 8] = ["Splash!", "Kaboom!", "Yum!", "Stink!", "Zap!", "Bonk!", "Pop!", "Flood!"]
+const SHOUT: i32 = -1000
+
+struct Fx {
+    puffs: Vec<Puff>
+    bits: Vec<Bit>
+    rings: Vec<Ring>
+    notes: Vec<Note>
+    bangs: Vec<Bang>
+    flash: f32
+    shake: rk.Shake
+}
+fn Fx.new() -> Fx { Fx { puffs: [], bits: [], rings: [], notes: [], bangs: [], flash: 0.0, shake: rk.Shake.new() } }
+
+fn Fx.puff(mut f: Fx, mut g: b2d.Game, x: f32, y: f32, speed: f32, r: f32, life: f32, kind: Stuff, color: u32) {
+    if f.puffs.len() > 420 { return }
+    let (sin, cos) = std.f32.sin_cos(g.random(0.0, 6.2832))
+    let v = g.random(0.15, 1.0) * speed
+    let size = r * g.random(0.6, 1.2)
+    f.puffs.push(Puff { x: x + cos * r * 0.3, y: y + sin * r * 0.3, vx: cos * v, vy: sin * v, r: size, grow: 0.5, age: 0.0, life: life * g.random(0.7, 1.3), kind, color })
+}
+fn Fx.puffs_at(mut f: Fx, mut g: b2d.Game, n: u32, x: f32, y: f32, speed: f32, r: f32, life: f32, kind: Stuff, color: u32) { for _ in 0..n { f.puff(mut g, x, y, speed, r, life, kind, color) } }
+fn Fx.bits_at(mut f: Fx, mut g: b2d.Game, n: u32, x: f32, y: f32, speed: f32, r: f32, colors: [u32; 2]) {
+    if f.bits.len() > 260 { return }
+    for i in 0..n {
+        let a = g.random(-3.0, -0.14)
+        let (sin, cos) = std.f32.sin_cos(a)
+        let v = g.random(0.35, 1.0) * speed
+        f.bits.push(Bit { x: x + cos * r, y: y + sin * r, vx: cos * v, vy: sin * v, r: g.random(3.0, 9.0), angle: a, spin: g.random(-9.0, 9.0), age: 0.0, life: g.random(0.7, 1.5), color: colors[(i % 2).to_u64()] })
+    }
+}
+fn Fx.note(mut f: Fx, x: f32, y: f32, what: i32, color: u32) { f.notes.push(Note { x, y, age: 0.0, what, color }) }
+fn Fx.shout(mut f: Fx, x: f32, y: f32, word: u32, color: u32) { f.notes.push(Note { x, y, age: 0.0, what: SHOUT - word.to_i32(), color }) }
+
+fn Fx.explode(mut f: Fx, mut g: b2d.Game, x: f32, y: f32, r: f32, bits: [u32; 2]) {
+    let n = rk.clamp(r * 0.24, 6.0, 26.0).to_u32()
+    f.bangs.push(Bang { x, y, r, age: 0.0, angle: g.random(0.0, 6.0) })
+    f.rings.push(Ring { x, y, r: r * 1.7, age: 0.0, life: 0.34, color: 0xFFF6D0 })
+    f.puffs_at(mut g, n, x, y, r * 2.6, r * 0.42, 0.75, .Fire, 0)
+    f.puffs_at(mut g, n / 2, x, y - r * 0.2, r * 1.5, r * 0.38, 1.5, .Smoke, 0x6B5F78)
+    f.puffs_at(mut g, n, x, y, r * 7.0, 6.0, 0.6, .Spark, 0)
+    f.bits_at(mut g, n, x, y, 170.0 + r * 5.0, r * 0.4, bits)
+    f.shake.add(r * 0.17)
+    f.flash = rk.min(0.5, r * 0.004)
+}
+
+fn Fx.update(mut f: Fx, l: Land, dt: f32) {
+    f.flash = rk.max(0.0, f.flash - dt * 2.6)
+    for p in mut f.puffs {
+        p.age += dt
+        let slow = std.f32.exp(-(if p.kind == .Spark { 2.2 } else { 4.4 }) * dt)
+        p.vx *= slow
+        p.vy *= slow
+        match p.kind {
+            .Smoke => { p.vy -= 60.0 * dt }
+            .Fire => { p.vy -= 90.0 * dt }
+            .Gas => { p.vy -= 6.0 * dt }
+            .Splash => { p.vy += 900.0 * dt }
+            .Spark => { p.vy += 420.0 * dt }
+            _ => {}
+        }
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+    }
+    f.puffs.retain({ (p) -> bool => p.age < p.life })
+    for b in mut f.bits {
+        b.age += dt
+        b.vy += 820.0 * dt
+        let (x, y) = (b.x + b.vx * dt, b.y + b.vy * dt)
+        if b.age > 0.12 && b.vy > 0.0 && l.at(x, y) > 0.0 {
+            b.vy *= -0.36
+            b.vx *= 0.6
+            b.spin *= 0.5
+        } else {
+            b.x = x
+            b.y = y
+        }
+        b.angle += b.spin * dt
+    }
+    f.bits.retain({ (b) -> bool => b.age < b.life })
+    for r in mut f.rings { r.age += dt }
+    f.rings.retain({ (r) -> bool => r.age < r.life })
+    for n in mut f.notes { n.age += dt }
+    f.notes.retain({ (n) -> bool => n.age < 1.5 })
+    for b in mut f.bangs { b.age += dt }
+    f.bangs.retain({ (b) -> bool => b.age < 0.3 })
+}
+
+fn puff_color(p: Puff) -> u32 {
+    let k = p.age / p.life
+    match p.kind {
+        .Fire => { if k < 0.18 { 0xFFFBD8 } else if k < 0.42 { 0xFFD23F } else if k < 0.66 { 0xFF8A2A } else if k < 0.82 { 0xC8432F } else { 0x5A4A60 } }
+        .Spark => { if k < 0.5 { 0xFFF3A0 } else { 0xFF9A33 } }
+        _ => p.color
+    }
+}
+fn Fx.draw(f: Fx, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let ink = b2d.hex(rk.INK)
+    for r in f.rings {
+        let k = r.age / r.life
+        g.color(b2d.hex(r.color).with_alpha((1.0 - k) * 0.8))
+        g.line_width(3.0 + 13.0 * (1.0 - k))
+        g.circle_line(r.x, r.y, r.r * (0.35 + 0.65 * std.f32.sqrt(k)))
+    }
+    for pass in 0..2u32 {
+        for b in f.bits {
+            let r = b.r * rk.min(1.0, (b.life - b.age) * 4.0) + (if pass == 0 { 3.0 } else { 0.0 })
+            let (sin, cos) = std.f32.sin_cos(b.angle)
+            g.color(if pass == 0 { ink } else { b2d.hex(b.color) })
+            g.triangle(b.x + cos * r, b.y + sin * r, b.x - sin * r - cos * r * 0.6, b.y + cos * r - sin * r * 0.6, b.x + sin * r - cos * r * 0.7, b.y - cos * r - sin * r * 0.7)
+        }
+    }
+    // First all the dark edges and then the colours, so that a cloud has one outline.
+    for pass in 0..3u32 {
+        for p in f.puffs {
+            let k = p.age / p.life
+            let size = p.r * (if k < 0.15 { 0.4 + k * 4.0 } else { 1.0 + (k - 0.15) * p.grow }) * rk.min(1.0, (1.0 - k) * 3.2)
+            if size < 0.6 { continue }
+            if p.kind == .Gas {
+                if pass == 1 { g.color(b2d.hex(p.color).with_alpha(0.5 * rk.min(1.0, (1.0 - k) * 3.0))); g.circle(p.x, p.y, size) }
+                continue
+            }
+            if pass == 0 { g.color(ink); g.circle(p.x, p.y, size + 3.2) }
+            if pass == 1 { g.color(b2d.hex(puff_color(p))); g.circle(p.x, p.y, size) }
+            if pass == 2 && size > 7.0 { g.color(b2d.hex(0xFFFFFF).with_alpha(0.26)); g.circle(p.x - size * 0.26, p.y - size * 0.3, size * 0.46) }
+        }
+    }
+    g.color(b2d.hex(0xFFFFFF))
+    for b in f.bangs {
+        let k = b.age / 0.3
+        let s = b.r / 78.0 * (0.5 + 0.8 * rk.min(1.0, k * 2.6)) * (if k > 0.6 { 1.0 - (k - 0.6) * 2.2 } else { 1.0 })
+        if s > 0.02 { rk.put_with(mut g, a.boom, b.x, b.y, b.angle, s, s) }
+    }
+}
+/// b2d draws each letter again for each size in pixels, and that is slow. So a text grows in few steps.
+fn steps(k: f32) -> f32 { if k > 0.94 && k < 1.06 { 1.0 } else { rk.max(0.2, std.f32.round(k * 5.0) * 0.2) } }
+
+/// `zoom` keeps the words at the same size on the screen, wherever the camera is.
+fn Fx.draw_notes(f: Fx, mut g: b2d.Game, l: rk.Look, zoom: f32) needs { b2d.Host } {
+    for n in f.notes {
+        let k = steps(rk.pop(n.age * 5.0)) / zoom
+        let y = n.y - 40.0 * rk.smooth(n.age / 1.2)
+        let c = b2d.hex(n.color).with_alpha(rk.clamp((1.5 - n.age) * 3.0, 0.0, 1.0))
+        if n.what <= SHOUT { rk.words(mut g, l, SHOUTS[(SHOUT - n.what).to_u64()], n.x, y, 44.0 * k, c, .Middle) } else { rk.words(mut g, l, if n.what > 0 { "+${n.what}" } else { "${n.what}" }, n.x, y, 42.0 * k, c, .Middle) }
+    }
+}

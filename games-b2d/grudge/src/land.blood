@@ -1,0 +1,340 @@
+/// The ground. For each place it knows how far the next edge is: above 0 in the ground, and below 0 in the air. Holes,
+/// walls, the way that things roll and the outline in the picture all come from this one number.
+namespace game
+
+const LW: u64 = 1024
+const LH: u64 = 512
+/// The size of the world in units: two units for each number.
+const WIDE: f32 = 2048.0
+const HIGH: f32 = 1024.0
+/// The water at the start.
+const SEA: f32 = 940.0
+
+struct Land {
+    d: Vec<f32>
+    /// The same for the second material: bricks, wood or bone.
+    second: Vec<f32>
+    /// 128 is plain ground. Above it is grass, 255 at the surface. Below it, something burned here.
+    top: Vec<u8>
+    image: b2d.Image
+    shader: b2d.Shader
+    map: u64
+    theme: Theme
+    /// The part that changed and is not in the picture yet.
+    x0: u64
+    y0: u64
+    x1: u64
+    y1: u64
+}
+
+const GROUND: str = "
+vec4 pixel(vec4 color, vec2 uv) {
+    vec2 p = value(0).xy + vec2(gl_FragCoord.x, value(0).w - gl_FragCoord.y) * value(0).z;
+    vec2 q = p / 2048.0;
+    vec4 m = look(q);
+    float d = (m.r * 255.0 - 128.0) * 0.25;
+    float a = clamp(d / value(0).z + 0.5, 0.0, 1.0);
+    if (a <= 0.0) return vec4(0.0);
+    float up = d - (look(q - vec2(3.0, 6.0) / 2048.0).r * 255.0 - 128.0) * 0.25;
+    float two = (m.b * 255.0 - 128.0) * 0.25;
+    bool built = two > 0.0;
+    vec3 c = built ? look(uv + vec2(0.5, 0.0)).rgb : color.rgb;
+    float wave = sin(p.x * 0.071) * 0.6 + sin(p.x * 0.173 + 1.7) * 0.4;
+    // Dark inside, in one clear step.
+    c *= d > 21.0 + wave * 3.0 ? 0.86 : 1.0;
+    float grass = m.g > 0.5 ? (1.0 - m.g) * 96.0 : 99.0;
+    float burn = max(0.0, 0.5 - m.g) * 2.0;
+    if (built && value(1).z < 0.5) grass = 99.0;
+    float edge = value(1).x + wave * value(1).y;
+    c *= grass < edge + 13.0 ? 0.8 : 1.0;
+    if (burn > 0.12) c = mix(c, vec3(0.16, 0.10, 0.13), burn > 0.55 ? 0.62 : 0.34);
+    // A light edge above and a dark one below.
+    if (d < 9.5 && up > 3.2) c = mix(c, vec3(1.0), 0.28 - burn * 0.2);
+    if (d < 11.0 && up < -2.5) c *= 0.72;
+    vec3 ink = vec3(0.114, 0.078, 0.125);
+    if (abs(two) < 2.6 && d > 0.0) c = ink;
+    if (grass < edge + 3.4) c = ink;
+    if (grass < edge) {
+        c = value(3).rgb;
+        if (grass > edge - 5.5) c = value(4).rgb;
+        if (d < 9.5 && up > 1.0) c = value(2).rgb;
+    }
+    float line = value(1).w;
+    c = mix(ink, c, clamp((d - line) / value(0).z + 0.5, 0.0, 1.0));
+    return vec4(c, a);
+}
+"
+
+fn unpack(path: str, size: u64) -> Vec<u8> needs { b2d.Host } fails { b2d.Error } {
+    let packed = b2d.read_file(path)?
+    let out: Vec<u8> = Vec.with_capacity(size)
+    let _ = std.compress.deflate.inflate_zlib_into(packed, std.compress.deflate.Options {}, mut out) catch { _ => fail .BadFile { path: path.clone() } }
+    if out.len() != size { fail .BadFile { path: path.clone() } }
+    out
+}
+
+fn Land.new(mut g: b2d.Game) -> Land needs { b2d.Host } fails { b2d.Error } {
+    let n = LW * LH
+    Land {
+        d: Vec.filled<f32>(n, -30.0), second: Vec.filled<f32>(n, -30.0), top: Vec.filled<u8>(n, 128)
+        image: g.make_image(1024, 1024, Vec.filled<u8>(1024 * 1024 * 4, 255)), shader: g.make_shader(GROUND)?
+        map: 99, theme: theme(0), x0: 0, y0: 0, x1: 0, y1: 0
+    }
+}
+
+/// Read a map from its file.
+fn Land.load(mut l: Land, map: u64) needs { b2d.Host } fails { b2d.Error } {
+    let n = LW * LH
+    let raw = unpack("map_${map}.bin", n * 2)?
+    l.map = map
+    l.theme = theme(MAP_THEME[map])
+    for plane in 0..2u64 {
+        let at = plane * n
+        for y in 0..LH {
+            let row = at + y * LW
+            for x in 0..LW {
+                let i = row + x
+                let guess: i32 = if y == 0 { (if x == 0 { 0 } else { raw[i - 1].to_i32() }) } else if x == 0 { raw[i - LW].to_i32() } else {
+                    let k = raw[i - 1].to_i32() + raw[i - LW].to_i32() - raw[i - LW - 1].to_i32()
+                    if k < 0 { 0 } else if k > 255 { 255 } else { k }
+                }
+                raw[i] = ((raw[i].to_i32() + guess) % 256).to_u8()
+            }
+        }
+    }
+    for i in 0..n {
+        l.d[i] = (raw[i].to_f32() - 128.0) * 0.25
+        l.second[i] = (raw[n + i].to_f32() - 128.0) * 0.25
+    }
+    // Grass grows where the air is above: it knows how deep each place is below the surface.
+    for x in 0..LW {
+        let deep: f32 = 99.0
+        for y in 0..LH {
+            let i = y * LW + x
+            if l.d[i] <= 0.0 {
+                deep = 0.0
+                l.top[i] = 128
+                if y + 4 < LH && l.d[i + 3 * LW] > 0.0 { l.top[i] = 255 }
+            } else {
+                deep += 2.0
+                l.top[i] = if deep < 48.0 { (255.0 - deep / 48.0 * 127.0).to_u8() } else { 128 }
+            }
+        }
+    }
+    // Make the lower edge of the grass smooth.
+    for _ in 0..2u32 {
+        for y in 0..LH {
+            let was = l.top[y * LW].to_u32()
+            for x in 1..LW - 1 {
+                let i = y * LW + x
+                let here = l.top[i].to_u32()
+                l.top[i] = ((was + here * 2 + l.top[i + 1].to_u32()) / 4).to_u8()
+                was = here
+            }
+        }
+    }
+}
+
+/// Put the whole map in the picture, with its materials.
+fn Land.show(mut l: Land, mut g: b2d.Game) needs { b2d.Host } fails { b2d.Error } {
+    let size: u64 = 192 + 512 * 512
+    let soil = unpack("tile_${THEME_NAMES[MAP_THEME[l.map]]}.bin", size)?
+    let other = unpack("tile_${MAP_SECOND[l.map]}.bin", size)?
+    let px: Vec<u8> = Vec.with_capacity(1024 * 1024 * 4)
+    for i in 0..LW * LH { l.texel(i, mut px) }
+    for y in 0..512u64 {
+        for side in 0..2u64 {
+            for x in 0..512u64 {
+                let c = (if side == 0 { soil[192 + y * 512 + x] } else { other[192 + y * 512 + x] }).to_u64() * 3
+                for k in 0..3u64 { px.push(if side == 0 { soil[c + k] } else { other[c + k] }) }
+                px.push(255)
+            }
+        }
+    }
+    g.update_image(l.image, 0, 0, 1024, 1024, px)
+    l.x1 = 0
+}
+fn Land.texel(l: Land, i: u64, mut px: Vec<u8>) {
+    px.push((rk.clamp(l.d[i], -31.5, 31.5) * 4.0 + 128.0).to_u8())
+    px.push(l.top[i])
+    px.push((rk.clamp(l.second[i], -31.5, 31.5) * 4.0 + 128.0).to_u8())
+    px.push(255)
+}
+fn Land.changed(mut l: Land, x0: u64, y0: u64, x1: u64, y1: u64) {
+    if l.x1 == 0 { l.x0 = x0; l.y0 = y0; l.x1 = x1; l.y1 = y1; return }
+    if x0 < l.x0 { l.x0 = x0 }
+    if y0 < l.y0 { l.y0 = y0 }
+    if x1 > l.x1 { l.x1 = x1 }
+    if y1 > l.y1 { l.y1 = y1 }
+}
+/// Bring what changed to the picture. Call it before anything is drawn.
+fn Land.refresh(mut l: Land, mut g: b2d.Game) needs { b2d.Host } {
+    if l.x1 == 0 { return }
+    let px: Vec<u8> = Vec.with_capacity((l.x1 - l.x0) * (l.y1 - l.y0) * 4)
+    for y in l.y0..l.y1 { for x in l.x0..l.x1 { l.texel(y * LW + x, mut px) } }
+    g.update_image(l.image, l.x0.to_u32(), l.y0.to_u32(), (l.x1 - l.x0).to_u32(), (l.y1 - l.y0).to_u32(), px)
+    l.x1 = 0
+}
+
+/// How far the edge is: above 0 in the ground. Around the world is air.
+fn Land.at(l: Land, x: f32, y: f32) -> f32 {
+    let fx = (x - 1.0) * 0.5
+    let fy = (y - 1.0) * 0.5
+    if fx < 0.0 || fy < 0.0 || fx >= 1022.9 || fy >= 510.9 { return -30.0 }
+    let ix = fx.to_u64()
+    let iy = fy.to_u64()
+    let u = fx - ix.to_f32()
+    let v = fy - iy.to_f32()
+    let i = iy * LW + ix
+    let a = l.d[i] + (l.d[i + 1] - l.d[i]) * u
+    let b = l.d[i + LW] + (l.d[i + LW + 1] - l.d[i + LW]) * u
+    a + (b - a) * v
+}
+fn Land.solid(l: Land, x: f32, y: f32) -> bool { l.at(x, y) > 0.0 }
+/// The direction out of the ground.
+fn Land.out(l: Land, x: f32, y: f32) -> (f32, f32) {
+    let nx = l.at(x - 4.0, y) - l.at(x + 4.0, y)
+    let ny = l.at(x, y - 4.0) - l.at(x, y + 4.0)
+    let k = std.f32.hypot(nx, ny)
+    if k < 0.01 { return (0.0, -1.0) }
+    (nx / k, ny / k)
+}
+/// The first ground below a point, or a number below the world.
+fn Land.floor(l: Land, x: f32, y: f32) -> f32 {
+    let at = y
+    while at < HIGH {
+        let d = l.at(x, at)
+        if d > 0.0 { return at }
+        at += rk.max(1.0, -d * 0.7)
+    }
+    HIGH + 200.0
+}
+
+/// Cut a round hole. `rough` makes its edge uneven, and `burn` paints it black.
+fn Land.cut(mut l: Land, x: f32, y: f32, r: f32, rough: f32, burn: f32) {
+    let far = r * (1.0 + rough) + 34.0
+    let x0 = rk.clamp((x - far) * 0.5, 0.0, 1024.0).to_u64()
+    let x1 = rk.clamp((x + far) * 0.5 + 1.0, 0.0, 1024.0).to_u64()
+    let y0 = rk.clamp((y - far) * 0.5, 0.0, 512.0).to_u64()
+    let y1 = rk.clamp((y + far) * 0.5 + 1.0, 0.0, 512.0).to_u64()
+    if x0 >= x1 || y0 >= y1 { return }
+    for j in y0..y1 {
+        for i in x0..x1 {
+            let (dx, dy) = (i.to_f32() * 2.0 + 1.0 - x, j.to_f32() * 2.0 + 1.0 - y)
+            let dist = std.f32.sqrt(dx * dx + dy * dy)
+            let edge = r
+            // The uneven edge costs time, so count it only near the edge.
+            if rough > 0.0 && std.f32.abs(dist - r) < r * rough + 26.0 {
+                let a = std.f32.atan2(dy, dx)
+                edge = r * (1.0 + rough * (std.f32.sin(a * 5.0 + x) * 0.55 + std.f32.sin(a * 9.0 + y) * 0.45))
+            }
+            let d = dist - edge
+            let n = j * LW + i
+            if d < l.d[n] { l.d[n] = d }
+            // No grass at the edge of a hole.
+            if d < 10.0 && l.top[n] > 128 { l.top[n] = 128 }
+            if d < 22.0 && burn > 0.0 {
+                let black = (128.0 - 127.0 * burn * rk.min(1.0, (22.0 - d) / 17.0)).to_u8()
+                if black < l.top[n] { l.top[n] = black }
+            }
+        }
+    }
+    l.settle(x0, y0, x1, y1)
+}
+/// Add a plank or a wall of the second material: its middle, half its length, half its width and its angle.
+fn Land.build(mut l: Land, x: f32, y: f32, long: f32, thick: f32, angle: f32) {
+    let far = long + 34.0
+    let x0 = rk.clamp((x - far) * 0.5, 0.0, 1024.0).to_u64()
+    let x1 = rk.clamp((x + far) * 0.5 + 1.0, 0.0, 1024.0).to_u64()
+    let y0 = rk.clamp((y - far) * 0.5, 0.0, 512.0).to_u64()
+    let y1 = rk.clamp((y + far) * 0.5 + 1.0, 0.0, 512.0).to_u64()
+    if x0 >= x1 || y0 >= y1 { return }
+    let (sin, cos) = std.f32.sin_cos(angle)
+    for j in y0..y1 {
+        for i in x0..x1 {
+            let (dx, dy) = (i.to_f32() * 2.0 + 1.0 - x, j.to_f32() * 2.0 + 1.0 - y)
+            let u = std.f32.abs(dx * cos + dy * sin) - long + 5.0
+            let v = std.f32.abs(dy * cos - dx * sin) - thick + 5.0
+            let d = 5.0 - std.f32.hypot(rk.max(u, 0.0), rk.max(v, 0.0)) - rk.min(rk.max(u, v), 0.0)
+            let n = j * LW + i
+            if d > -3.0 && d > l.d[n] { l.top[n] = 128 }
+            if d > l.d[n] { l.d[n] = d }
+            if d > l.second[n] { l.second[n] = d }
+        }
+    }
+    l.settle(x0, y0, x1, y1)
+}
+
+/// After a change, the numbers near the edge are right, and the others are only a guess. Count them again from the edge.
+fn Land.settle(mut l: Land, x0: u64, y0: u64, x1: u64, y1: u64) {
+    if x1 < x0 + 3 || y1 < y0 + 3 { return }
+    let (ax, ay, bx, by) = (x0 + 1, y0 + 1, x1 - 1, y1 - 1)
+    for y in ay..by {
+        for x in ax..bx {
+            let i = y * LW + x
+            let d = l.d[i]
+            let inside = d > 0.0
+            if (l.d[i - 1] > 0.0) != inside || (l.d[i + 1] > 0.0) != inside || (l.d[i - LW] > 0.0) != inside || (l.d[i + LW] > 0.0) != inside {
+                // It lies at the edge: keep it. It moves a little, so that the mark below does not change its side.
+                l.d[i] = rk.clamp(d, -2.0, 2.0)
+            } else { l.d[i] = if inside { 200.0 } else { -200.0 } }
+        }
+    }
+    for y in ay..by {
+        for x in ax..bx {
+            let i = y * LW + x
+            l.d[i] = nearer(l.d[i], l.d[i - 1], l.d[i - LW], l.d[i - LW - 1], l.d[i - LW + 1])
+        }
+    }
+    for y in 0..by - ay {
+        for x in 0..bx - ax {
+            let i = (by - 1 - y) * LW + (bx - 1 - x)
+            l.d[i] = rk.clamp(nearer(l.d[i], l.d[i + 1], l.d[i + LW], l.d[i + LW + 1], l.d[i + LW - 1]), -31.5, 31.5)
+        }
+    }
+    l.changed(x0, y0, x1, y1)
+}
+@inline
+fn nearer(d: f32, a: f32, b: f32, c: f32, e: f32) -> f32 {
+    if d > 0.0 {
+        let k = d
+        if a > 0.0 { k = rk.min(k, a + 1.95) }
+        if b > 0.0 { k = rk.min(k, b + 1.95) }
+        if c > 0.0 { k = rk.min(k, c + 2.75) }
+        if e > 0.0 { k = rk.min(k, e + 2.75) }
+        k
+    } else {
+        let k = d
+        if a <= 0.0 { k = rk.max(k, a - 1.95) }
+        if b <= 0.0 { k = rk.max(k, b - 1.95) }
+        if c <= 0.0 { k = rk.max(k, c - 2.75) }
+        if e <= 0.0 { k = rk.max(k, e - 2.75) }
+        k
+    }
+}
+
+/// Draw the ground. The camera is set already: its middle in the world, and how many pixels a unit has.
+fn Land.draw(l: Land, mut g: b2d.Game, cx: f32, cy: f32, zoom: f32) needs { b2d.Host } {
+    let px = 1.0 / zoom
+    let t = l.theme
+    g.shader(l.shader)
+    g.shader_value(l.shader, 0, cx - g.width() * 0.5 * px, cy - g.height() * 0.5 * px, px / g.pixels(), g.height() * g.pixels())
+    g.shader_value(l.shader, 1, t.thick, t.drip, MAP_CRUST[l.map], 4.6)
+    for k in 0..3u64 {
+        let c = b2d.hex(t.crust[k])
+        g.shader_value(l.shader, 2 + k.to_u32(), c.r, c.g, c.b, 1.0)
+    }
+    g.color(b2d.hex(0xFFFFFF))
+    let tile = l.image.part(4.0, 516.0, 504.0, 504.0)
+    let k: f32 = 512.0 / 504.0
+    let (left, right) = (cx - g.width() * 0.5 * px, cx + g.width() * 0.5 * px)
+    let (top, low) = (cy - g.height() * 0.5 * px, cy + g.height() * 0.5 * px)
+    for ty in 0..2u32 {
+        for tx in 0..4u32 {
+            let (x, y) = (tx.to_f32() * 512.0, ty.to_f32() * 512.0)
+            if x > right || x + 512.0 < left || y > low || y + 512.0 < top { continue }
+            g.place(tile, b2d.Place { x, y, sx: k, sy: k })
+        }
+    }
+    g.no_shader()
+}

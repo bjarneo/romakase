@@ -1,0 +1,300 @@
+/// The picture of a match.
+namespace game
+
+/// Where the camera wants to be.
+fn Match.wanted(m: Match, v: rk.View) -> Eye {
+    let b = m.mons[m.active]
+    let whole = rk.max(0.44, rk.min(v.w / (WIDE + 60.0), v.h / 820.0))
+    let e = Eye { x: b.x + b.face * 90.0, y: b.y - 70.0, zoom: 1.2 }
+    if m.phase == .Intro { return Eye { x: WIDE * 0.5, y: 600.0, zoom: whole } }
+    if m.phase == .Over {
+        let (x, y, n): (f32, f32, f32) = (0.0, 0.0, 0.0)
+        for o in m.mons { if !o.gone && (o.team == m.winner || m.winner > 1) { x += o.x; y += o.y; n += 1.0 } }
+        if n > 0.0 && m.age > 1.0 {
+            // Look at one of the winners.
+            let best: f32 = 9000.0
+            for o in m.mons { if !o.gone && o.team == m.winner && std.f32.abs(o.x - x / n) < best { best = std.f32.abs(o.x - x / n); e = Eye { x: o.x, y: o.y - 60.0, zoom: 1.35 } } }
+            return e
+        }
+        return Eye { x: m.seen_x, y: m.seen_y, zoom: 1.0 }
+    }
+    if m.phase == .Ready { return Eye { x: b.x, y: b.y - 60.0, zoom: 1.28 } }
+    if m.phase == .Gift {
+        for c in m.crates { if !c.down { return Eye { x: c.x, y: c.y + 120.0, zoom: 1.05 } } }
+        if std.f32.abs(m.sea - m.sea_to) > 1.0 { return Eye { x: WIDE * 0.5, y: 620.0, zoom: whole } }
+        return Eye { x: m.seen_x, y: m.seen_y, zoom: 1.05 }
+    }
+    if m.phase == .Act {
+        if m.choosing { return Eye { x: m.cx, y: m.cy, zoom: 0.72 } }
+        if m.lift > 0.0 { e.zoom = 0.85 }
+        return e
+    }
+    // The first shot that still flies, and the last blast.
+    if m.dying < 99 { return Eye { x: m.seen_x, y: m.seen_y - 20.0, zoom: 1.45 } }
+    if m.slow > 0.0 { return Eye { x: m.seen_x, y: m.seen_y - 20.0, zoom: 1.5 } }
+    if m.shots.len() > 0 {
+        if m.seen > 0.3 && m.shots[0].kind != .Moon { return Eye { x: m.seen_x, y: m.seen_y, zoom: 1.08 } }
+        let s = m.shots[0]
+        if s.kind == .Barrel && m.flee > 0.0 && !b.gone { return Eye { x: (s.x + b.x) * 0.5, y: b.y - 60.0, zoom: 0.95 } }
+        return Eye { x: s.x + rk.clamp(s.vx * 0.22, -190.0, 190.0), y: s.y + rk.clamp(s.vy * 0.16, -110.0, 130.0), zoom: if s.kind == .Moon { 0.86 } else { 1.0 } }
+    }
+    if m.birds.len() > 0 && m.seen <= 0.0 { return Eye { x: m.cx, y: m.cy - 90.0, zoom: 0.72 } }
+    if m.seen > 0.0 || m.phase == .Toll || m.phase == .Rest {
+        // Follow somebody who flies away.
+        for o in m.mons { if !o.gone && !o.ground && std.f32.hypot(o.vx, o.vy) > 160.0 { return Eye { x: o.x, y: o.y - 50.0, zoom: 1.08 } } }
+        return Eye { x: m.seen_x, y: m.seen_y - 10.0, zoom: 1.15 }
+    }
+    e
+}
+
+fn Match.watch(m: Match, mut e: Eye, v: rk.View, dt: f32, jump: bool) {
+    let w = m.wanted(v)
+    // Keep inside the map: below is only water, and beside it is nothing.
+    let half_h = v.h * 0.5 / w.zoom
+    let half_w = v.w * 0.5 / w.zoom
+    w.y = rk.min(w.y, 1040.0 - half_h)
+    w.x = if half_w * 2.0 > WIDE + 500.0 { WIDE * 0.5 } else { rk.clamp(w.x, half_w - 250.0, WIDE + 250.0 - half_w) }
+    if jump { e = w; return }
+    let fast: f32 = if m.phase == .Fly || m.slow > 0.0 { 7.0 } else if m.phase == .Act { 6.0 } else { 3.4 }
+    e.x += (w.x - e.x) * rk.ease(fast, dt)
+    e.y += (w.y - e.y) * rk.ease(fast, dt)
+    e.zoom += (w.zoom - e.zoom) * rk.ease(3.2, dt)
+}
+
+fn Match.pose(m: Match, i: u64) -> Pose {
+    let b = m.mons[i]
+    let p = Pose { aim: b.aim }
+    if m.phase == .Over && b.team == m.winner && !b.gone { p.happy = b.ground; return p }
+    if m.phase == .Intro && !b.gone { return p }
+    let s = m.side.to_u64()
+    if i == m.active && b.dying < 0.0 {
+        let arm = m.arm[s]
+        if m.phase == .Act || (m.phase == .Fly && m.age < 0.5) {
+            if m.dig > 0.0 { p.hold = 5; return p }
+            if m.lift > 0.0 { p.fly = true; return p }
+            p.load = rk.max(0.0, m.load)
+            p.hold = match arm { 0 => 2, 2 => 3, 3 => 4, 15 => 5, _ => 1 }
+            p.item = arm
+            if m.phase == .Fly && p.hold == 1 { p.hold = 0 }
+        }
+        p.lx = std.f32.cos(b.aim)
+        p.ly = -std.f32.sin(b.aim)
+        if m.phase == .Act && m.brain.mind == .Search && !m.is_human() { p.lx = std.f32.sin(m.time * 3.0) }
+        return p
+    }
+    // The others look at what happens.
+    let (tx, ty) = if m.shots.len() > 0 { (m.shots[0].x, m.shots[0].y) } else { (m.mons[m.active].x, m.mons[m.active].y - 40.0) }
+    let (dx, dy) = ((tx - b.x) * b.face, ty - b.y + 40.0)
+    let far = std.f32.hypot(dx, dy) + 1.0
+    p.lx = dx / far
+    p.ly = dy / far
+    p
+}
+
+fn shot_part(a: Art, k: Fly) -> (rk.Part, f32) {
+    match k {
+        .Rocket => (a.arms[ROCKET], 0.56)
+        .Eye => (a.arms[EYE], 0.5)
+        .Teeth => (a.arms[TEETH], 0.54)
+        .Tooth => (a.tooth, 0.5)
+        .Barrel => (a.arms[BARREL], 0.6)
+        .Bone => (a.arms[BONE], 0.56)
+        .Jar => (a.arms[JAR], 0.52)
+        .Bee => (a.bee, 0.6)
+        .Egg => (a.arms[EGG], 0.54)
+        .Toad => (a.arms[TOAD], 0.62)
+        .Stone => (a.arms[EGG], 0.46)
+        .Moon => (a.arms[MOON], 1.0)
+    }
+}
+
+fn Match.draw(m: Match, mut g: b2d.Game, v: rk.View, l: Land, k: Kit, look: rk.Look, e: Eye, t: f32, hud: bool) needs { b2d.Host } {
+    let a = k.a
+    let n = MAP_THEME[m.order.map]
+    let shaken = Eye { x: e.x + m.fx.shake.x / e.zoom, y: e.y + m.fx.shake.y / e.zoom, zoom: e.zoom }
+    let e = shaken
+    draw_back(mut g, a, v, e, m.order.map, m.sea, t)
+    if n == 0 { draw_weather(mut g, a, v, e, n, m.wind, t) }
+    v.camera(mut g, e.x, e.y, e.zoom, 0.0)
+    let half = v.w * 0.5 / e.zoom + 20.0
+    let low = e.y + v.h * 0.5 / e.zoom + 20.0
+    draw_water(mut g, a, e, half, low, n, m.sea, t, false)
+    m.draw_plants(mut g, a, e, half, t)
+    l.draw(mut g, e.x, e.y, e.zoom * v.s)
+    m.draw_tufts(mut g, a, e, half, t)
+
+    for s in m.mines {
+        rk.put_with(mut g, a.mine, s.x, s.y, s.x * 0.05, 0.42, 0.42)
+        let on = if s.fuse >= 0.0 { std.f32.sin(s.fuse * 32.0) > 0.0 } else { std.f32.fract(s.blink * 0.5) < 0.08 }
+        if on { g.blend(.Add); g.color(b2d.hex(0xFF4030)); rk.glow_at(mut g, a.glow, s.x, s.y - 2.0, 30.0); g.blend(.Alpha); g.color(b2d.hex(0xFFFFFF)) }
+    }
+    for s in m.tombs {
+        let sq = 1.0 + (if s.still { std.f32.exp(-s.age * 7.0) * std.f32.sin(s.age * 26.0) * 0.25 } else { 0.0 })
+        rk.put_with(mut g, a.teams[s.team.to_u64()].tomb, s.x, s.y + 3.0, 0.0, 0.42 * (2.0 - sq), 0.42 * sq)
+    }
+    for c in m.crates {
+        if !c.down && c.age < 8.9 { rk.put_with(mut g, a.web, c.x, c.y - 60.0, std.f32.sin(t * 2.0 + c.x) * 0.1, 0.56, 0.56) }
+        let sq = if c.down { 1.0 } else { 1.0 + std.f32.sin(t * 5.0) * 0.03 }
+        rk.put_with(mut g, if c.heart { a.heart_box } else { a.crate }, c.x, c.y + 3.0, if c.down { 0.0 } else { std.f32.sin(t * 2.0 + c.x) * 0.1 }, 0.5 * (2.0 - sq), 0.5 * sq)
+    }
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        if b.gone || (i == m.active && b.dying < 0.0) { continue }
+        draw_mon(mut g, a, b, m.pose(i), b.x, b.y + 2.0, 1.0, t)
+    }
+    let b = m.mons[m.active]
+    if !b.gone && b.dying < 0.0 {
+        if m.lift > 0.0 && m.phase == .Act {
+            for s in 0..2u32 {
+                let side: f32 = if s == 0 { -27.0 } else { 27.0 }
+                let flap = std.f32.sin(t * 24.0 + s.to_f32())
+                rk.put_with(mut g, a.arms[BAT], b.x + side, b.y - 112.0 + flap * 5.0, side * 0.006, 0.66, 0.66 * (0.85 + 0.3 * flap))
+            }
+        }
+        draw_mon(mut g, a, b, m.pose(m.active), b.x, b.y + 2.0, 1.0, t)
+    }
+    for b in m.birds { rk.put_with(mut g, a.crow[(std.f32.fract(t * 5.0 + b.drop * 0.01) * 2.0).to_u64() % 2], b.x, b.y, 0.0, 0.62 * b.face, 0.62) }
+    for s in m.shots {
+        let (part, size) = shot_part(a, s.kind)
+        let way = std.f32.atan2(s.vy, s.vx)
+        match s.kind {
+            .Rocket => rk.put_with(mut g, part, s.x, s.y, way, size, if s.vx < 0.0 { -size } else { size })
+            .Bee => rk.put_with(mut g, part, s.x, s.y, 0.0, if s.vx < 0.0 { -size } else { size }, size * (1.0 + 0.1 * std.f32.sin(t * 60.0)))
+            .Toad => { let sq = 1.0 + rk.clamp(-s.vy, -200.0, 300.0) * 0.0008; rk.put_with(mut g, part, s.x, s.y + 6.0, 0.0, size * s.face * (2.0 - sq), size * sq) }
+            .Barrel => {
+                rk.put_with(mut g, part, s.x, s.y, s.angle, size, size)
+                let c = std.f32.ceil(s.fuse).to_i32()
+                rk.words(mut g, look, "${c}", s.x, s.y - 74.0, 44.0 / e.zoom, b2d.hex(0xFFD84A), .Middle)
+                g.color(b2d.hex(0xFFFFFF))
+            }
+            .Eye => {
+                rk.put_with(mut g, part, s.x, s.y, s.angle, size, size)
+                if s.fuse < 2.95 { rk.words(mut g, look, "${std.f32.ceil(s.fuse).to_i32()}", s.x, s.y - 44.0, 36.0 / e.zoom, b2d.hex(0xFFD84A), .Middle); g.color(b2d.hex(0xFFFFFF)) }
+            }
+            .Moon => {
+                g.blend(.Add)
+                g.color(b2d.hex(0xFFB040).with_alpha(0.7))
+                rk.glow_at(mut g, a.glow, s.x, s.y, 150.0)
+                g.blend(.Alpha)
+                g.color(b2d.hex(0xFFFFFF))
+                rk.put_with(mut g, part, s.x, s.y, s.angle, size, size)
+            }
+            _ => rk.put_with(mut g, part, s.x, s.y, s.angle, size, size)
+        }
+    }
+    for s in m.ghosts {
+        let up = rk.min(1.0, s.age * 3.0)
+        g.color(b2d.hex(0xFFFFFF).with_alpha(rk.clamp((4.0 - s.age) * 0.6, 0.0, 0.85)))
+        let flap = std.f32.sin(t * 9.0) * 0.3
+        rk.put_with(mut g, a.wing, s.x + 14.0, s.y, flap, -0.22 * up, 0.22 * up)
+        rk.put_with(mut g, a.wing, s.x - 14.0, s.y, -flap, 0.22 * up, 0.22 * up)
+        rk.put_with(mut g, a.ghost, s.x, s.y, std.f32.sin(s.age * 2.6) * 0.14, 0.42 * up * s.face, 0.42 * up)
+    }
+    g.color(b2d.hex(0xFFFFFF))
+    m.fx.draw(mut g, a)
+    draw_water(mut g, a, e, half, low, n, m.sea, t, true)
+    if hud {
+        m.draw_aim(mut g, a, look, e, t)
+        m.draw_names(mut g, a, look, e, t)
+    }
+    m.fx.draw_notes(mut g, look, e.zoom)
+    if n != 0 { draw_weather(mut g, a, v, e, n, m.wind, t) }
+    if m.fx.flash > 0.02 {
+        v.hud(mut g)
+        g.color(b2d.hex(0xFFF4D0).with_alpha(m.fx.flash * 0.8))
+        g.rect(0.0, 0.0, v.w, v.h)
+    }
+}
+
+/// The dots that show the direction, and the cone that shows how hard the shot is.
+fn Match.draw_aim(m: Match, mut g: b2d.Game, a: Art, look: rk.Look, e: Eye, t: f32) needs { b2d.Host } {
+    if m.phase != .Act { return }
+    let b = m.mons[m.active]
+    if m.choosing {
+        let s = 1.0 / e.zoom * (1.0 + 0.06 * std.f32.sin(t * 6.0))
+        let bad = m.arm[m.side.to_u64()] == SCROLL
+        g.color(b2d.hex(0xFFFFFF).with_alpha(0.6))
+        g.line_width(3.0 / e.zoom)
+        if !bad { g.line(m.cx, m.cy - 1400.0, m.cx, m.cy - 60.0) }
+        g.color(b2d.hex(0xFFFFFF))
+        rk.put_with(mut g, a.aim, m.cx, m.cy, t * 0.8, s, s)
+        return
+    }
+    if m.lift > 0.0 || m.dig > 0.0 {
+        let k = if m.lift > 0.0 { m.lift / 6.0 } else { m.dig / 2.4 }
+        g.color(look.ink)
+        g.round_rect(b.x - 34.0, b.y - 172.0, 68.0, 16.0, 8.0)
+        g.color(b2d.hex(0xFFD84A))
+        g.round_rect(b.x - 31.0, b.y - 169.0, 62.0 * rk.clamp(k, 0.0, 1.0), 10.0, 5.0)
+        return
+    }
+    let (sin, cos) = std.f32.sin_cos(b.aim)
+    let (dx, dy) = (cos * b.face, -sin)
+    let (x, y) = (b.x + dx * 30.0, b.y - 34.0 + dy * 30.0)
+    let arm = m.arm[m.side.to_u64()]
+    if arm == WALL {
+        g.push()
+        g.move_by(b.x + dx * 74.0, b.y - 34.0 + dy * 74.0)
+        g.turn(std.f32.atan2(dy, dx) + 1.5708)
+        g.color(b2d.hex(0xFFFFFF).with_alpha(0.5 + 0.2 * std.f32.sin(t * 6.0)))
+        g.line_width(4.0)
+        g.rect_line(-58.0, -12.0, 116.0, 24.0, 6.0)
+        g.pop()
+        return
+    }
+    if m.load >= 0.0 {
+        let many = (m.load * 15.0).to_u32() + 1
+        for pass in 0..2u32 {
+            for i in 0..many {
+                let k = i.to_f32() / 15.0
+                let r = 5.0 + k * 13.0
+                let at = 16.0 + k * 150.0
+                g.color(if pass == 0 { look.ink } else { b2d.hex(0xFFE64A).mix(b2d.hex(0xFF3B2A), k) })
+                g.circle(x + dx * at, y + dy * at, r + (if pass == 0 { 3.5 } else { 0.0 }))
+            }
+        }
+        return
+    }
+    let long: f32 = if use_of(arm) == .Load || arm == GUN { 7.0 } else { 3.0 }
+    for pass in 0..2u32 {
+        for i in 1..long.to_u32() {
+            let at = i.to_f32() * 22.0 + std.f32.fract(t * 1.6) * 22.0
+            let far = long * 22.0
+            let r = 4.6 * rk.min(1.0, (far - at) / 40.0 + 0.2)
+            if r <= 0.0 { continue }
+            g.color(if pass == 0 { look.ink } else { b2d.hex(0xFFFFFF) })
+            g.circle(x + dx * at, y + dy * at, r + (if pass == 0 { 2.6 } else { 0.0 }))
+        }
+    }
+    g.color(b2d.hex(0xFFFFFF))
+    rk.put_with(mut g, a.aim, x + dx * (long * 22.0 + 14.0), y + dy * (long * 22.0 + 14.0), t * 1.2, 0.34, 0.34)
+}
+
+/// Names and health over the heads.
+fn Match.draw_names(m: Match, mut g: b2d.Game, a: Art, look: rk.Look, e: Eye, t: f32) needs { b2d.Host } {
+    if m.phase == .Over { return }
+    // The same size on the screen in each zoom.
+    let s = 1.0 / e.zoom
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        if b.gone || b.dying >= 0.0 { continue }
+        let me = i == m.active && (m.phase == .Ready || m.phase == .Act)
+        if me && (m.load >= 0.0 || m.moves_now(b)) { continue }
+        let c = b2d.hex(TEAM_COLORS[b.kind.to_u64()])
+        let y = b.y - 90.0 - 18.0 * s
+        // Two names in one place would not be readable: move this one up.
+        for j in 0..i {
+            let o = m.mons[j]
+            if !o.gone && std.f32.abs(o.x - b.x) < 74.0 * s && std.f32.abs(o.y - b.y) < 46.0 * s { y -= 52.0 * s }
+        }
+        rk.words(mut g, look, "${std.f32.round(b.show).to_i32()}", b.x, y, 26.0 * s, if b.poison > 0 { b2d.hex(0xC6F24A) } else { b2d.hex(0xFFFFFF) }, .Middle)
+        if e.zoom > 0.7 { rk.words(mut g, look, MON_NAMES[b.kind.to_u64()][b.who.to_u64()], b.x, y - 25.0 * s, 22.0 * s, c.mix(b2d.hex(0xFFFFFF), 0.25), .Middle) }
+        if me {
+            let up = std.f32.abs(std.f32.sin(t * 5.0)) * 12.0
+            g.color(c)
+            rk.put_with(mut g, a.arrow, b.x, y - (46.0 + up) * s, 0.0, 0.42 * s, 0.42 * s)
+            g.color(b2d.hex(0xFFFFFF))
+        }
+    }
+}
+fn Match.moves_now(m: Match, b: Mon) -> bool { m.phase == .Act && (b.moving > 0.5 || m.aim_age > 0.0 || m.lift > 0.0 || m.dig > 0.0) }

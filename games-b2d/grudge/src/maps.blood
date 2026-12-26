@@ -1,0 +1,74 @@
+/// The maps and the themes: names, colours and rules. The forms of the maps are pictures in art/maps.py.
+namespace game
+
+const MAPS: u64 = 20
+const MAP_NAMES: [str; 20] = [
+    "Bonehill", "Toad Pond", "Sugar Hoops", "Rib Cage", "Glowcaps", "Crooked Bridge", "The Stuck Ship", "Cloud Steps", "Cinder Peak", "Lost Pyramid"
+    "The Old Stump", "The Big Cake", "Root Cellar", "Snow Teeth", "Two Keeps", "The Forge", "The Whale", "Big Skull", "Old Serpent", "The Stone Hand"
+]
+/// The theme of each map, and its second material.
+const MAP_THEME: [u64; 20] = [0, 1, 4, 5, 6, 0, 3, 7, 2, 5, 1, 4, 6, 3, 0, 2, 7, 5, 3, 2]
+const MAP_SECOND: [str; 20] = [
+    "brick", "wood", "cookie", "bone", "cap", "brick", "wood", "cloud", "slab", "sandstone"
+    "wood", "cake", "wood", "brick", "brick", "metal", "whale", "bone", "scales", "slab"
+]
+/// Whether grass, snow or cream also lies on the second material.
+const MAP_CRUST: [f32; 20] = [0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0]
+/// The team that waits on each map of the journey.
+const MAP_FOE: [u32; 20] = [2, 0, 3, 1, 2, 1, 0, 3, 0, 1, 2, 3, 0, 2, 1, 0, 3, 1, 2, 0]
+
+const THEMES: u64 = 8
+const THEME_NAMES: [str; 8] = ["graveyard", "swamp", "volcano", "ice", "candy", "desert", "mushroom", "sky"]
+
+@derive(Copy, Eq)
+enum Weather { Bats, Rain, Embers, Snow, Sprinkles, Sand, Spores, Leaves }
+
+@derive(Copy)
+struct Theme {
+    /// The sky at the top and at the bottom.
+    sky: u32
+    low: u32
+    /// What hides far things.
+    haze: u32
+    /// Grass, snow or cream: light, normal and dark.
+    crust: [u32; 3]
+    /// How thick it is, and how far it runs down in drops.
+    thick: f32
+    drip: f32
+    /// Pieces that fly out of the ground: light and dark.
+    bits: [u32; 2]
+    /// Water, goo or lava: its edge, its top and its bottom.
+    foam: u32
+    water: u32
+    deep: u32
+    weather: Weather
+    /// The colour of the sun or the moon, and whether it is a moon.
+    moon: bool
+    glow: u32
+}
+fn theme(i: u64) -> Theme {
+    match i {
+        0 => Theme { sky: 0x1B1446, low: 0x8A55A8, haze: 0x5A4797, crust: [0xC8F47A, 0x7CC94E, 0x3F8F4C], thick: 17.0, drip: 5.0, bits: [0x8B7096, 0x5D4569], foam: 0xC9FFE2, water: 0x35C49B, deep: 0x125C66, weather: .Bats, moon: true, glow: 0xFFE3B0 }
+        1 => Theme { sky: 0x1C6A66, low: 0xF3DB86, haze: 0x9CC48A, crust: [0xE2F07A, 0xA5C63C, 0x64892C], thick: 16.0, drip: 9.0, bits: [0x9A9A50, 0x6D5C38], foam: 0xF1FFB0, water: 0x9CCB3A, deep: 0x3C6E2E, weather: .Rain, moon: false, glow: 0xFFF2B0 }
+        2 => Theme { sky: 0x2A0A1E, low: 0xFF7A35, haze: 0xA23A35, crust: [0xF3E2D2, 0xBFA9A2, 0x7E6A72], thick: 13.0, drip: 3.0, bits: [0x7A6470, 0x4A3846], foam: 0xFFF3A0, water: 0xFF8A24, deep: 0xD0301E, weather: .Embers, moon: true, glow: 0xFF9A50 }
+        3 => Theme { sky: 0x0B2A5E, low: 0x9BE0F0, haze: 0x8CC3E6, crust: [0xFFFFFF, 0xEAF7FF, 0x9CCBEA], thick: 20.0, drip: 8.0, bits: [0xB9E6FB, 0x69AEDE], foam: 0xFFFFFF, water: 0x2F86CC, deep: 0x123D7C, weather: .Snow, moon: true, glow: 0xE8F8FF }
+        4 => Theme { sky: 0xFF8FC2, low: 0xFFEBC0, haze: 0xFFC4D8, crust: [0xFFFFFF, 0xFFE9F4, 0xF3A6CB], thick: 18.0, drip: 13.0, bits: [0xB8745A, 0x8A4C3C], foam: 0xFFFFFF, water: 0x58CDEB, deep: 0x2B86C9, weather: .Sprinkles, moon: false, glow: 0xFFFFFF }
+        5 => Theme { sky: 0x1E9CC4, low: 0xFFE6AA, haze: 0xF6CB8A, crust: [0xFFF6C4, 0xFFDC8C, 0xE0A450], thick: 14.0, drip: 3.0, bits: [0xEFC081, 0xC98A48], foam: 0xE4FFF6, water: 0x2FBBAF, deep: 0x147078, weather: .Sand, moon: false, glow: 0xFFFFFF }
+        6 => Theme { sky: 0x0C1642, low: 0x3A86B8, haze: 0x33509A, crust: [0xC8FFF0, 0x4FD8BC, 0x23909A], thick: 16.0, drip: 8.0, bits: [0x7279C4, 0x454A8C], foam: 0xF3D8FF, water: 0xA95BEA, deep: 0x4A2A9A, weather: .Spores, moon: true, glow: 0xA8F4FF }
+        _ => Theme { sky: 0x3A86FF, low: 0xD6F4FF, haze: 0xD9F0FF, crust: [0xE4FA8E, 0x8FDB4C, 0x4EA23E], thick: 17.0, drip: 6.0, bits: [0xD3A06C, 0xA8703F], foam: 0xFFFFFF, water: 0xB9D3F2, deep: 0x6C88C4, weather: .Leaves, moon: false, glow: 0xFFFFFF }
+    }
+}
+/// Which song belongs to a theme.
+const THEME_SONG: [u64; 8] = [1, 0, 1, 2, 2, 2, 0, 2]
+const SONGS: [str; 3] = ["title.ogg", "spooky.ogg", "funny.ogg"]
+
+const TEAMS: u32 = 4
+const TEAM_KEYS: [str; 4] = ["orc", "skel", "zomb", "pump"]
+const TEAM_NAMES: [str; 4] = ["Orcs", "Bones", "Zombies", "Pumpkins"]
+const TEAM_COLORS: [u32; 4] = [0x7CC63C, 0x46B4F2, 0xB987F5, 0xFF9A2E]
+const MON_NAMES: [[str; 4]; 4] = [
+    ["Potgut", "Snagtusk", "Grubba", "Bonk"]
+    ["Rattles", "Captain Rib", "King Femur", "Sir Clonk"]
+    ["Brainy", "Pointy", "Wick", "Moldy"]
+    ["Hexy", "Sir Pulp", "Sprout", "Hayhead"]
+]

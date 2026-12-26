@@ -1,0 +1,187 @@
+/// The monsters: how they stand, walk, aim, laugh and fall over.
+namespace game
+
+/// Units of the world for one unit of the drawings.
+const SIZE: f32 = 0.42
+
+@derive(Copy)
+struct Mon {
+    team: u32
+    kind: u32
+    who: u32
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    face: f32
+    /// The angle that it aims at: 0 is forward, and above 0 is up.
+    aim: f32
+    ground: bool
+    hp: i32
+    /// The number over its head, which follows `hp`.
+    show: f32
+    walk: f32
+    moving: f32
+    squash: f32
+    squash_v: f32
+    tilt: f32
+    hurt: f32
+    laugh: f32
+    blink: f32
+    /// Turns that the poison still works.
+    poison: u32
+    /// Seconds since it began to go, or below 0.
+    dying: f32
+    gone: bool
+    /// It threw or hit a short time ago.
+    swing: f32
+    soot: f32
+    talk: f32
+    /// Where it was in the step before, how long it does not fall, and whether it hangs between two walls.
+    old_x: f32
+    old_y: f32
+    hang: f32
+    held: bool
+}
+
+/// What the figure does in the picture.
+@derive(Copy)
+struct Pose {
+    /// 0 is empty hands, 1 holds something small, 2 has the tube, 3 the gun, 4 the axe, 5 the shovel.
+    hold: u32 = 0
+    item: u64 = 0
+    aim: f32 = 0.0
+    load: f32 = 0.0
+    happy: bool = false
+    fly: bool = false
+    /// Where it looks.
+    lx: f32 = 1.0
+    ly: f32 = 0.0
+}
+
+fn new_mon(team: u32, kind: u32, who: u32, x: f32, y: f32, hp: i32, mut g: b2d.Game) -> Mon {
+    Mon {
+        team, kind, who, x, y, vx: 0.0, vy: 0.0, face: if x < WIDE * 0.5 { 1.0 } else { -1.0 }, aim: 0.3, ground: false, hp, show: hp.to_f32(), walk: 0.0, moving: 0.0, squash: 1.0, squash_v: 0.0
+        tilt: 0.0, hurt: 0.0, laugh: 0.0, blink: g.random(0.5, 4.0), poison: 0, dying: -1.0, gone: false, swing: 0.0, soot: 0.0, talk: 0.0, old_x: 0.0, old_y: 0.0, hang: 0.0, held: false
+    }
+}
+
+fn draw_mon(mut g: b2d.Game, a: Art, b: Mon, p: Pose, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let k = b.kind.to_u64()
+    let s = a.teams[k]
+    let seed = b.who.to_f32() * 1.7 + b.team.to_f32() * 2.9
+    let air = !b.ground
+    let step = b.walk
+    let bob = std.f32.abs(std.f32.sin(step)) * 5.0 * b.moving
+    let breath = std.f32.sin(t * 2.3 + seed)
+    let laugh = if b.laugh > 0.0 || p.happy { std.f32.abs(std.f32.sin(t * 13.0 + seed)) } else { 0.0 }
+    let hop = if p.happy { std.f32.abs(std.f32.sin(t * 6.0 + seed)) * 24.0 } else { 0.0 }
+    let sq = b.squash + breath * 0.012 - laugh * 0.05
+    g.push()
+    g.move_by(x, y)
+    g.scale(size * SIZE * b.face, size * SIZE)
+    // It falls over when it flies.
+    if b.tilt != 0.0 { g.move_by(0.0, -80.0); g.turn(b.tilt * b.face); g.move_by(0.0, 80.0) }
+    g.move_by(0.0, -hop)
+    let grow = if b.dying >= 0.0 { 1.0 + rk.max(0.0, b.dying - 0.35) * 0.5 } else { 1.0 }
+    g.scale((2.0 - sq) * grow, sq * grow)
+    let red = b.hurt > 0.0 && std.f32.sin(b.hurt * 40.0) > 0.0
+    let tint = if red { b2d.hex(0xFF8A80) } else if b.poison > 0 { b2d.hex(0xD8FFA0) } else { b2d.hex(0xFFFFFF) }
+    if b.dying >= 0.0 { tint = tint.mix(b2d.hex(0xFF5A3A), rk.clamp(b.dying * 0.8, 0.0, 0.8) * (0.5 + 0.5 * std.f32.sin(b.dying * 26.0))) }
+    g.color(tint)
+
+    let dizzy = b.hurt > 0.0 || b.dying >= 0.0
+    let flail = air && !p.fly && (std.f32.abs(b.vy) > 90.0 || dizzy)
+    let rest = 1.36 - std.f32.sin(step) * 0.7 * b.moving + breath * 0.05
+    let far_rest = 1.2 + std.f32.sin(step) * 0.7 * b.moving - breath * 0.05
+    let up = -p.aim
+    let (near, far): (f32, f32) = if flail { (-0.9 + std.f32.sin(t * 24.0 + seed) * 0.6, -0.7 + std.f32.cos(t * 22.0) * 0.6) } else if b.dying >= 0.0 { (0.9, 0.7) } else {
+        match p.hold {
+            0 => if laugh > 0.0 { (-0.4 - laugh * 0.5, -0.2 - laugh * 0.5) } else { (rest, far_rest) }
+            1 => (up - 0.25 - p.load * 1.3 + b.swing * 1.6, far_rest)
+            2 => (up + 0.5, up - 0.1)
+            3 => (up + 0.2, up + 0.25)
+            _ => (up - 0.1 + b.swing * 1.4, far_rest)
+        }
+    }
+    let (l1, l2): (f32, f32) = if air { (0.5, -0.35) } else { (std.f32.sin(step) * 0.75 * b.moving, -std.f32.sin(step) * 0.75 * b.moving) }
+    let lift1 = rk.max(0.0, std.f32.cos(step)) * 9.0 * b.moving
+    let lift2 = rk.max(0.0, -std.f32.cos(step)) * 9.0 * b.moving
+    rk.put_with(mut g, s.arm, 22.0, -78.0 - bob, far, 1.0, 1.0)
+    rk.put_with(mut g, s.leg, 15.0, -38.0 - lift2, l2, 1.0, 1.0)
+    rk.put_with(mut g, s.leg, -12.0, -38.0 - lift1, l1, 1.0, 1.0)
+    rk.put_with(mut g, s.body, 0.0, -34.0 - bob, std.f32.sin(step) * 0.05 * b.moving, 1.0, 1.0)
+
+    // The head moves a little after the body.
+    let nod = std.f32.sin(step * 2.0) * 0.05 * b.moving + breath * 0.02 - b.vx * 0.0002 * b.face + laugh * 0.12 - (if p.hold > 0 { p.aim * 0.16 } else { 0.0 })
+    let (hx, hy): (f32, f32) = (2.0, -88.0 - bob * 1.3 - breath * 1.4)
+    g.push()
+    g.move_by(hx, hy)
+    g.turn(nod)
+    if b.dying >= 0.0 { let swell = 1.0 + rk.max(0.0, b.dying - 0.3) * 0.55; g.scale(swell, swell) }
+    rk.put(mut g, s.heads[b.who.to_u64()], 0.0, 0.0)
+    let shut = b.blink < 0.0 || laugh > 0.0
+    if dizzy {
+        let c = if k == 1 || k == 3 { a.cross_light } else { a.cross }
+        rk.put(mut g, c, 6.0, -61.0)
+        rk.put_with(mut g, c, 45.0, -60.0, 0.0, 0.85, 0.85)
+    } else if shut { rk.put(mut g, s.shut, 0.0, 0.0) } else {
+        let (lx, ly) = (p.lx * 5.0, p.ly * 6.0)
+        match k {
+            1 => { rk.put(mut g, s.open, lx * 0.8 - 2.0, ly * 0.9) }
+            _ => { rk.put(mut g, s.open, 0.0, 0.0) }
+        }
+        if k == 0 {
+            rk.put(mut g, a.pupil, 8.0 + lx, -60.0 + ly * 0.6)
+            rk.put(mut g, a.pupil, 46.0 + lx * 0.8, -60.0 + ly * 0.6)
+        }
+        if k == 2 {
+            rk.put_with(mut g, a.pupil, 9.0 + lx * 1.6, -61.0 + ly * 1.6, 0.0, 1.15, 1.15)
+            rk.put(mut g, a.pupil, 47.0 + lx, -58.0 + ly)
+        }
+    }
+    if k == 0 { rk.put_with(mut g, a.brow, 0.0, if dizzy { -6.0 } else if p.load > 0.0 { 2.0 } else { 0.0 }, 0.0, 1.0, 1.0) }
+    let mouth = if dizzy || flail || laugh > 0.3 || b.talk > 0.0 && std.f32.sin(t * 22.0) > -0.2 { s.yell } else if p.load > 0.0 || p.hold > 1 { s.grit } else { s.calm }
+    rk.put(mut g, mouth, 0.0, 0.0)
+    g.pop()
+
+    let (sin, cos) = std.f32.sin_cos(near)
+    let (ax, ay): (f32, f32) = (-20.0, -76.0 - bob)
+    if !flail && b.dying < 0.0 {
+        match p.hold {
+            1 => { rk.put_with(mut g, a.arms[p.item], ax + cos * 72.0, ay + sin * 72.0, near * 0.4, 1.05, 1.05) }
+            2 => { rk.put_with(mut g, a.tube, 6.0, -88.0 - bob, up, 1.3, 1.3) }
+            3 => { rk.put_with(mut g, a.gun, ax + cos * 52.0, ay + sin * 52.0, up, 1.25, 1.25) }
+            4 => { rk.put_with(mut g, a.axe, ax + cos * 50.0, ay + sin * 50.0, near - 0.75, 1.3, 1.3) }
+            5 => { rk.put_with(mut g, a.shovel, ax + cos * 48.0, ay + sin * 48.0, near, 1.3, 1.3) }
+            _ => {}
+        }
+    }
+    rk.put_with(mut g, s.arm, ax, ay, near, 1.0, 1.0)
+    g.pop()
+    g.color(b2d.hex(0xFFFFFF))
+}
+
+/// Only the head, for lists and for the edge of the picture.
+fn draw_head(mut g: b2d.Game, a: Art, kind: u32, who: u32, x: f32, y: f32, size: f32, mood: u32) needs { b2d.Host } {
+    let s = a.teams[kind.to_u64()]
+    g.push()
+    g.move_by(x, y)
+    // Below 0, it looks to the left.
+    g.scale(size, std.f32.abs(size))
+    rk.put(mut g, s.heads[who.to_u64()], 0.0, 0.0)
+    if mood == 2 {
+        let c = if kind == 1 || kind == 3 { a.cross_light } else { a.cross }
+        rk.put(mut g, c, 6.0, -61.0)
+        rk.put(mut g, c, 45.0, -60.0)
+    } else {
+        rk.put(mut g, if mood == 1 { s.shut } else { s.open }, 0.0, 0.0)
+        if mood == 0 && (kind == 0 || kind == 2) {
+            rk.put(mut g, a.pupil, 11.0, -60.0)
+            rk.put(mut g, a.pupil, 49.0, -58.0)
+        }
+    }
+    if kind == 0 { rk.put(mut g, a.brow, 0.0, 0.0) }
+    rk.put(mut g, if mood == 0 { s.calm } else { s.yell }, 0.0, 0.0)
+    g.pop()
+}

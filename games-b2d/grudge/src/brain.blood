@@ -1,0 +1,272 @@
+/// The computer: it walks a little, tries many shots in its head, and then presses the same buttons as a player.
+namespace game
+
+@derive(Copy, Eq)
+enum Mind { Start, Walk, Search, Aim, Load, Done }
+
+@derive(Copy)
+struct Plan { arm: u64, face: f32, aim: f32, power: f32, score: f32, x: f32, y: f32 }
+
+@derive(Copy)
+struct Brain {
+    mind: Mind
+    age: f32
+    /// Where it walks to, and how long it did not get nearer.
+    to: f32
+    stuck: f32
+    walks: u32
+    /// The weapons that it thinks about, and how many shots it tried.
+    arms: [u64; 3]
+    many: u32
+    tries: u32
+    best: Plan
+    close: bool
+    /// How many shots it tries in one frame. On a slow device it takes fewer, so that no frame is late.
+    pace: f32
+}
+const NO_PLAN: Plan = Plan { arm: 0, face: 1.0, aim: 0.7, power: 0.6, score: -999.0, x: 0.0, y: 0.0 }
+fn Brain.new() -> Brain { Brain { mind: .Start, age: 0.0, to: 0.0, stuck: 0.0, walks: 0, arms: [0, 1, 0], many: 2, tries: 0, best: NO_PLAN, close: false, pace: 15.0 } }
+
+const ANGLES: u32 = 17
+const POWERS: u32 = 12
+/// The first look tries each angle with each power, to both sides. The second look tries more shots near the best one.
+const LOOK: u32 = 408
+const NEAR: u32 = 110
+
+/// How good a blast is for this team.
+fn Match.worth(m: Match, x: f32, y: f32, r: f32, dmg: f32, skill: f32) -> f32 {
+    let sum: f32 = 0.0
+    let near: f32 = 3000.0
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        if b.gone || b.hp <= 0 { continue }
+        let n = harm(b, x, y, r, dmg)
+        if b.team == m.side {
+            sum -= n * (if i == m.active { 1.6 } else { 1.25 }) * (0.4 + skill)
+        } else {
+            near = rk.min(near, apart(b, x, y))
+            sum += rk.min(n, b.hp.to_f32() + 4.0)
+            if n >= b.hp.to_f32() { sum += 30.0 * skill }
+            // A push into the water is worth more.
+            if n > 8.0 && b.y > m.sea - 110.0 { sum += 14.0 * skill }
+        }
+    }
+    sum - near * 0.012
+}
+
+/// Try one shot in its head.
+fn Match.dream(m: Match, l: Land, arm: u64, face: f32, aim: f32, power: f32, skill: f32) -> Plan {
+    let b = m.mons[m.active]
+    b.face = face
+    b.aim = aim
+    let (x, y, dx, dy) = muzzle(b)
+    let v = speed_of(power)
+    let out = Plan { arm, face, aim, power, score: -500.0, x, y }
+    if l.at(x, y) > -6.0 { return out }
+    let kind: Fly = match arm {
+        1 => .Eye
+        4 => .Teeth
+        5 => .Egg
+        7 => .Jar
+        9 => .Toad
+        _ => .Rocket
+    }
+    let s = Shot { kind, x, y, vx: dx * v, vy: dy * v, face, who: m.active, fuse: if arm == EYE { 3.0 } else { 9.0 } }
+    let u = rule(kind)
+    for _ in 0..460u32 {
+        s.fuse -= DT
+        let (touch, _) = fly_on(l, m.mons, mut s, m.wind, m.sea)
+        if touch == .Sea || touch == .Away { out.score = -200.0; return out }
+        if touch == .Body || (touch == .Ground && u.touch) || s.fuse <= 0.0 { break }
+    }
+    out.x = s.x
+    out.y = s.y
+    out.score = match arm {
+        4 => m.worth(s.x, s.y, 78.0, 50.0, skill)
+        5 => m.worth(s.x, s.y, 96.0, 27.0, skill)
+        7 => {
+            // The bees find their way: near is enough.
+            let near: f32 = 2000.0
+            for b in m.mons { if !b.gone && b.team != m.side { near = rk.min(near, apart(b, s.x, s.y)) } }
+            (if near < 260.0 { 34.0 - near * 0.05 } else { -near * 0.02 }) + rk.min(0.0, m.worth(s.x, s.y, 24.0, 8.0, skill))
+        }
+        _ => m.worth(s.x, s.y, u.hole, u.dmg, skill)
+    }
+    out
+}
+
+/// Things that need no flight: the axe, the gun, and what comes from the sky.
+fn Match.other_plans(mut m: Match, l: Land, mut g: b2d.Game, skill: f32) {
+    let me = m.mons[m.active]
+    let s = m.side.to_u64()
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        if b.gone || b.hp <= 0 || b.team == m.side { continue }
+        let (dx, dy) = (b.x - me.x, b.y - me.y)
+        let far = std.f32.hypot(dx, dy)
+        let face: f32 = if dx < 0.0 { -1.0 } else { 1.0 }
+        let aim = std.f32.atan2(-dy, std.f32.abs(dx) + 0.1)
+        let hp = b.hp.to_f32()
+        if far < 66.0 {
+            let sea: f32 = if b.y > m.sea - 160.0 { 30.0 } else { 0.0 }
+            let score = rk.min(hp, 32.0) + sea * skill + g.random(0.0, 14.0)
+            if score > m.brain.best.score { m.brain.best = Plan { arm: AXE, face, aim: rk.clamp(aim, -1.0, 1.3), power: 1.0, score, x: b.x, y: b.y } }
+        } else if far < 380.0 {
+            // Is there earth between them?
+            let free = true
+            let n = (far * 0.1).to_u32()
+            for j in 2..n { let k = j.to_f32() / n.to_f32(); if l.at(me.x + dx * k, me.y - 34.0 + dy * k) > -3.0 { free = false } }
+            let score = rk.min(hp, if far < 180.0 { 44.0 } else if far < 300.0 { 26.0 } else { 12.0 }) + g.random(0.0, 8.0)
+            if free && aim > -1.2 && aim < 1.4 && score > m.brain.best.score { m.brain.best = Plan { arm: GUN, face, aim, power: 1.0, score, x: b.x, y: b.y } }
+        }
+        let open = l.floor(b.x, -100.0) > b.y - 60.0
+        if open && m.ammo[s][MOON] > 0 && far > 260.0 {
+            let score = m.worth(b.x, b.y - 10.0, 150.0, 90.0, skill)
+            if score > m.brain.best.score { m.brain.best = Plan { arm: MOON, face, aim: 0.8, power: 1.0, score, x: b.x, y: b.y - 60.0 } }
+        }
+        if open && m.ammo[s][CROWS] > 0 && far > 200.0 && m.turns > 4 {
+            let score = m.worth(b.x, b.y - 10.0, 90.0, 46.0, skill) - 8.0 + g.random(0.0, 10.0)
+            if score > m.brain.best.score { m.brain.best = Plan { arm: CROWS, face, aim: 0.8, power: 1.0, score, x: b.x, y: b.y - 40.0 } }
+        }
+        if m.ammo[s][BONE] > 0 && far < 330.0 && far > 70.0 && std.f32.abs(aim) < 1.0 {
+            let score = rk.min(hp, 30.0) + g.random(-6.0, 12.0)
+            if score > m.brain.best.score { m.brain.best = Plan { arm: BONE, face, aim: aim + 0.1, power: 0.5 + far / 700.0, score, x: b.x, y: b.y } }
+        }
+        if m.ammo[s][BARREL] > 0 && far < 105.0 && std.f32.abs(dy) < 60.0 && skill > 0.25 {
+            let score = rk.min(hp, 76.0) - 16.0
+            if score > m.brain.best.score { m.brain.best = Plan { arm: BARREL, face, aim: 0.0, power: 1.0, score, x: b.x, y: b.y } }
+        }
+    }
+}
+
+/// Whether the way in this direction is safe for some steps.
+fn Match.safe(m: Match, l: Land, b: Mon, dir: f32) -> bool {
+    for i in 0..3u32 {
+        let x = b.x + dir * (16.0 + i.to_f32() * 17.0)
+        let y = l.floor(x, b.y - 46.0)
+        if y > b.y + 40.0 + i.to_f32() * 24.0 || y > m.sea - 40.0 || x < 30.0 || x > WIDE - 30.0 { return false }
+        for s in m.mines { if std.f32.abs(s.x - x) < 42.0 && std.f32.abs(s.y - b.y) < 70.0 { return false } }
+    }
+    true
+}
+
+/// Whether a jump in this direction ends on the ground.
+fn Match.can_jump(m: Match, l: Land, b: Mon, dir: f32) -> bool {
+    for i in 0..4u32 {
+        let x = b.x + dir * (60.0 + i.to_f32() * 32.0)
+        let y = l.floor(x, b.y - 90.0)
+        if y > b.y + 70.0 || y > m.sea - 45.0 || x < 30.0 || x > WIDE - 30.0 { return false }
+    }
+    true
+}
+
+/// What the computer presses in this step.
+fn Match.think(mut m: Match, l: Land, mut g: b2d.Game) -> rk.Hand {
+    let h = rk.Hand {}
+    let me = m.mons[m.active]
+    if m.phase == .Fly && m.flee > 0.0 && !me.gone {
+        // Run away from the barrel.
+        for s in m.shots { if s.kind == .Barrel {
+            let dir: f32 = if me.x > s.x { 1.0 } else { -1.0 }
+            if std.f32.abs(me.x - s.x) < 230.0 && m.safe(l, me, dir) { h.x = dir; if g.chance(0.02) && m.can_jump(l, me, dir) { h.b_hit = true } }
+        } }
+        return h
+    }
+    if m.phase != .Act { return h }
+    let s = m.side.to_u64()
+    let skill = m.order.skill[s]
+    m.brain.age += DT
+    match m.brain.mind {
+        .Start => {
+            // A box in reach is worth a walk. If not, it walks a few steps, so that it looks alive.
+            m.brain.to = me.x + g.random(-110.0, 110.0)
+            for c in m.crates { if c.down && std.f32.abs(c.x - me.x) < 330.0 && std.f32.abs(c.y - me.y) < 90.0 { m.brain.to = c.x } }
+            m.brain.mind = .Walk
+            m.brain.age = 0.0
+            m.brain.stuck = 0.0
+            m.brain.arms = [ROCKET, EYE, ROCKET]
+            m.brain.many = 2
+            // One of the special weapons, when it still has some.
+            let more = [TEETH, EGG, JAR, TOAD][g.random_below(4)]
+            if m.ammo[s][more] > 0 && g.chance(0.15 + 0.4 * skill) { m.brain.arms[2] = more; m.brain.many = 3 }
+        }
+        .Walk => {
+            let far = m.brain.to - me.x
+            let dir: f32 = if far > 0.0 { 1.0 } else { -1.0 }
+            if std.f32.abs(far) < 8.0 || m.brain.age > 3.4 || m.clock < 9.0 || (me.ground && !m.safe(l, me, dir)) { m.brain.mind = .Search; m.brain.age = 0.0; m.brain.tries = 0; m.brain.best = NO_PLAN; return h }
+            h.x = dir
+            if me.moving < 0.6 && me.ground { m.brain.stuck += DT } else { m.brain.stuck = 0.0 }
+            if m.brain.stuck > 0.25 { if m.can_jump(l, me, dir) { h.b_hit = true } else { m.brain.to = me.x }; m.brain.stuck = -0.4; m.brain.walks += 1; if m.brain.walks > 3 { m.brain.to = me.x } }
+        }
+        .Search => {
+            if !me.ground { return h }
+            let all = m.brain.many * LOOK
+            if m.brain.tries == 0 { m.other_plans(l, mut g, skill) }
+            m.brain.pace = rk.clamp(m.brain.pace + (if g.stats().work > 6.0 { -2.0 } else { 0.25 }), 4.0, 15.0)
+            for _ in 0..m.brain.pace.to_u32() {
+                let n = m.brain.tries
+                m.brain.tries += 1
+                let p = m.brain.best
+                if n < all {
+                    let arm = m.brain.arms[(n / LOOK).to_u64()]
+                    let i = n % LOOK
+                    let face: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+                    let a = (i / 2) / POWERS
+                    p = m.dream(l, arm, face, -0.25 + a.to_f32() * 0.105 + g.random(-0.03, 0.03), 0.12 + ((i / 2) % POWERS).to_f32() * 0.08 + g.random(-0.03, 0.03), skill)
+                } else if n < all + NEAR && use_of(p.arm) == .Load && p.arm != BONE {
+                    let k = 1.0 - (n - all).to_f32() / NEAR.to_f32() * 0.8
+                    p = m.dream(l, p.arm, p.face, rk.clamp(p.aim + g.random(-0.1, 0.1) * k, -1.2, 1.5), rk.clamp(p.power + g.random(-0.09, 0.09) * k, 0.03, 1.0), skill)
+                } else {
+                    // Nothing hits: go nearer, and look again. An old scroll also helps.
+                    if m.brain.best.score < 6.0 && m.brain.walks < 4 && m.clock > 13.0 {
+                        let to = me.x
+                        let near: f32 = 9000.0
+                        for b in m.mons { if !b.gone && b.team != m.side && std.f32.hypot(b.x - me.x, b.y - me.y) < near { near = std.f32.hypot(b.x - me.x, b.y - me.y); to = b.x } }
+                        let dir: f32 = if to > me.x { 1.0 } else { -1.0 }
+                        m.brain.walks = 4
+                        if m.safe(l, me, dir) { m.brain.to = me.x + dir * 200.0; m.brain.mind = .Walk; m.brain.age = 0.0; m.brain.stuck = 0.0; return h }
+                    }
+                    let good = m.brain.best
+                    // Nobody is perfect: the first maps have a bad eye.
+                    let miss = (1.0 - skill) * (if good.arm == AXE || good.arm == GUN { 0.4 } else { 1.0 })
+                    good.aim = rk.clamp(good.aim + (g.random(-1.0, 1.0) + g.random(-1.0, 1.0)) * 0.15 * miss, -1.24, 1.5)
+                    good.power = rk.clamp(good.power + (g.random(-1.0, 1.0) + g.random(-1.0, 1.0)) * 0.15 * miss, 0.03, 1.0)
+                    if use_of(good.arm) == .Choose { good.x += g.random(-190.0, 190.0) * miss }
+                    m.brain.best = good
+                    m.arm[s] = good.arm
+                    m.brain.mind = .Aim
+                    m.brain.age = 0.0
+                    return h
+                }
+                if p.score > m.brain.best.score { m.brain.best = p }
+            }
+        }
+        .Aim => {
+            let p = m.brain.best
+            m.arm[s] = p.arm
+            if m.choosing {
+                let (dx, dy) = (p.x - m.cx, p.y - m.cy)
+                if std.f32.abs(dx) < 10.0 && std.f32.abs(dy) < 10.0 || m.brain.age > 6.0 { h.a_hit = m.brain.age > 1.0; if h.a_hit { m.brain.mind = .Done } } else {
+                    h.x = rk.clamp(dx * 0.02, -1.0, 1.0)
+                    h.y = rk.clamp(dy * 0.02, -1.0, 1.0)
+                }
+                return h
+            }
+            if me.face != p.face { h.x = p.face; return h }
+            let off = p.aim - me.aim
+            if std.f32.abs(off) > 0.03 && m.brain.age < 5.0 { h.y = if off > 0.0 { -1.0 } else { 1.0 }; return h }
+            m.mons[m.active].aim = p.aim
+            if m.brain.age < 0.45 || !me.ground { return h }
+            h.a = true
+            h.a_hit = true
+            if use_of(p.arm) == .Load { m.brain.mind = .Load } else if use_of(p.arm) == .Now { m.brain.mind = .Done } else { m.brain.age = 0.0 }
+        }
+        .Load => {
+            h.a = m.load < m.brain.best.power - DT * 0.4
+            if !h.a { m.load = m.brain.best.power - DT * 0.8; m.brain.mind = .Done }
+            if m.load < 0.0 && m.brain.age > 3.0 { m.brain.mind = .Start }
+        }
+        .Done => { if m.brain.age > 9.0 { m.fired = true } }
+    }
+    h
+}

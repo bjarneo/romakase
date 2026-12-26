@@ -1,0 +1,329 @@
+/// The screens before and after a match: the title, the journey, the choice of teams and the end.
+namespace game
+
+/// What stays on the device.
+struct Book {
+    stars: [u32; 20]
+    /// The fewest turns for each map, or 0.
+    best: [u32; 20]
+    team: u32
+    /// Matches that the two players won against each other.
+    wins: [u32; 2]
+    /// A test plays, and not a person.
+    trial: bool
+}
+fn Book.new() -> Book { Book { stars: [0; 20], best: [0; 20], team: 0, wins: [0, 0], trial: false } }
+fn Book.open(g: b2d.Game) -> Book needs { b2d.Host } {
+    let b = Book.new()
+    let text = g.load("journey") catch { _ => .None }
+    if text is .Some(s) {
+        // 45 numbers with a space between them.
+        let n: u64 = 0
+        for word in s.split(" ") {
+            let x = (std.num.parse_u64(word) catch { _ => 0 }).to_u32()
+            if n < 20 { b.stars[n] = if x > 3 { 3 } else { x } } else if n < 40 { b.best[n - 20] = x } else if n == 40 { b.team = x % 4 } else if n < 43 { b.wins[n - 41] = x }
+            n += 1
+        }
+    }
+    b
+}
+fn Book.keep(b: Book, mut g: b2d.Game) needs { b2d.Host } {
+    // A test does not change the journey of the player.
+    if b.trial { return }
+    let s = ""
+    for x in b.stars { s.push("${x} ") }
+    for x in b.best { s.push("${x} ") }
+    s.push("${b.team} ${b.wins[0]} ${b.wins[1]}")
+    g.save("journey", s) catch { _ => {} }
+}
+/// A map is open when the one before it has a star.
+fn Book.is_open(b: Book, map: u64) -> bool { map == 0 || b.stars[map - 1] > 0 }
+fn Book.sum(b: Book) -> u32 {
+    let n: u32 = 0
+    for x in b.stars { n += x }
+    n
+}
+/// The first map without a star.
+fn Book.next_map(b: Book) -> u64 {
+    for i in 0..MAPS { if b.stars[i] == 0 { return i } }
+    0
+}
+
+/// The match for a map of the journey: more enemies, with more health and a better eye.
+fn journey_order(map: u64, team: u32) -> Order {
+    let foe = MAP_FOE[map]
+    if foe == team { foe = (foe + 1 + (map % 3).to_u32()) % TEAMS; if foe == team { foe = (foe + 1) % TEAMS } }
+    let k = map.to_f32() / 19.0
+    let mine: u32 = if map < 10 { 3 } else { 4 }
+    let theirs: u32 = if map < 2 { 2 } else if map < 10 { 3 } else { 4 }
+    Order { map, kinds: [team, foe], size: [mine, theirs], hp: [100, (60.0 + 50.0 * k).to_i32()], human: [true, false], skill: [0.5, 0.05 + 0.9 * k], level: map }
+}
+
+fn thumb(mut g: b2d.Game, maps: b2d.Image, map: u64, x: f32, y: f32, w: f32) needs { b2d.Host } {
+    // The picture stands a little inside its frame, so that its neighbours never show.
+    let p = maps.part((map % 5).to_f32() * 320.0 + 1.0, (map / 5).to_f32() * 160.0 + 1.0, 318.0, 158.0)
+    let k = w / 318.0
+    g.place(p.anchored(0.5, 0.5), b2d.Place { x, y, sx: k, sy: k })
+}
+
+// ---------------------------------------------------------------------------------------------- the title
+
+fn draw_title(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let dark = b2d.hex(0x120A1C)
+    slope(mut g, a.white, 0.0, 0.0, v.w, v.h * 0.62, dark.with_alpha(0.62), dark.with_alpha(0.1))
+    slope(mut g, a.white, 0.0, v.h * 0.62, v.w, v.h * 0.38, dark.with_alpha(0.1), dark.with_alpha(0.6))
+    let lines = [["G", "R", "U", "D", "G", "E", "", ""], ["M", "O", "N", "S", "T", "E", "R", "S"]]
+    for row in 0..2u64 {
+        let size: f32 = if row == 0 { 168.0 } else { 124.0 }
+        let n: u64 = if row == 0 { 6 } else { 8 }
+        let sum: f32 = 0.0
+        g.font(l.font.sized(size))
+        for i in 0..n { sum += g.text_width(lines[row][i]) + 4.0 }
+        let x = v.w * 0.5 - sum * 0.5
+        for i in 0..n {
+            g.font(l.font.sized(size))
+            let w = g.text_width(lines[row][i])
+            let k = steps(rk.pop((age - (row * 6 + i).to_f32() * 0.05) * 3.0))
+            let y = (if row == 0 { 108.0 } else { 236.0 }) + std.f32.sin(t * 2.2 + i.to_f32() * 0.7 + row.to_f32()) * 5.0
+            let c = if row == 0 { b2d.hex(0xFFFFFF) } else { b2d.hex(TEAM_COLORS[((i + 1) % 4)]).mix(b2d.hex(0xFFFFFF), 0.12) }
+            if k > 0.2 {
+                g.push()
+                g.move_by(x + w * 0.5, y)
+                g.turn(std.f32.sin(i.to_f32() * 2.3 + row.to_f32()) * 0.07)
+                g.scale(k, k)
+                rk.words(mut g, l, lines[row][i], 0.0, 0.0, size, c, .Middle)
+                g.pop()
+            }
+            x += w + 4.0
+        }
+    }
+    g.color(b2d.hex(0xFFFFFF))
+}
+
+// ---------------------------------------------------------------------------------------------- the journey
+
+fn draw_stars(mut g: b2d.Game, a: Art, n: u32, x: f32, y: f32, size: f32) needs { b2d.Host } {
+    g.color(b2d.hex(0xFFFFFF))
+    for i in 0..3u32 {
+        let k = size / 60.0
+        rk.put_with(mut g, if i < n { a.star } else { a.star_no }, x + (i.to_f32() - 1.0) * size * 0.92, y - (if i == 1 { size * 0.12 } else { 0.0 }), 0.0, k, k)
+    }
+}
+/// Where a map stands on the way: it goes to the right, then to the left.
+fn spot(v: rk.View, map: u64) -> (f32, f32) {
+    let row = map / 5
+    let c = map % 5
+    if row % 2 == 1 { c = 4 - c }
+    (v.w * 0.5 + (c.to_f32() - 2.0) * 184.0, 144.0 + row.to_f32() * 114.0)
+}
+fn draw_journey(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, maps: b2d.Image, b: Book, at: u64, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let th = theme(MAP_THEME[at])
+    slope(mut g, a.white, 0.0, 0.0, v.w, v.h, b2d.hex(th.sky).mix(l.ink, 0.35), b2d.hex(th.haze).mix(l.ink, 0.45))
+    // Large faint figures in the back.
+    g.color(b2d.hex(0xFFFFFF).with_alpha(0.05))
+    for i in 0..12u32 { rk.put_with(mut g, a.skull, ring(chance_of(i, 31) * (v.w + 200.0) + t * 9.0, v.w + 200.0) - 100.0, chance_of(i, 32) * v.h, i.to_f32(), 1.5, 1.5) }
+    rk.words(mut g, l, "The journey", v.w * 0.5 - 60.0, 44.0, 52.0, l.paper, .Middle)
+    g.color(b2d.hex(0xFFFFFF))
+    rk.put_with(mut g, a.star, v.w * 0.5 + 190.0, 46.0, 0.0, 0.75, 0.75)
+    rk.words(mut g, l, "${b.sum()} of 60", v.w * 0.5 + 220.0, 44.0, 32.0, l.main, .Left)
+    // The way between the maps.
+    for i in 0..MAPS - 1 {
+        let (x0, y0) = spot(v, i)
+        let (x1, y1) = spot(v, i + 1)
+        let on = b.is_open(i + 1)
+        for k in 0..9u32 {
+            let q = (k.to_f32() + 0.5) / 9.0
+            let bend = if y0 != y1 { std.f32.sin(q * 3.1416) * (if x0 > v.w * 0.5 { 100.0 } else { -100.0 }) } else { 0.0 }
+            g.color(l.ink)
+            g.circle(rk.mix(x0, x1, q) + bend, rk.mix(y0, y1, q), 7.5)
+            g.color(if on { l.main } else { b2d.hex(0x7A6A88) })
+            g.circle(rk.mix(x0, x1, q) + bend, rk.mix(y0, y1, q), 4.5)
+        }
+    }
+    for pass in 0..2u32 {
+        for i in 0..MAPS {
+            let here = i == at
+            if here != (pass == 1) { continue }
+            let (x, y) = spot(v, i)
+            let k = steps(rk.pop((age - i.to_f32() * 0.02) * 4.0)) * (if here { 1.16 } else { 1.0 })
+            if k < 0.3 { continue }
+            let open = b.is_open(i)
+            g.push()
+            g.move_by(x, y)
+            g.scale(k, k)
+            g.color(l.ink)
+            g.round_rect(-79.0, -45.0, 158.0, 92.0, 14.0)
+            g.color(if here { l.main } else if open { l.paper } else { b2d.hex(0x6A5A78) })
+            g.round_rect(-75.0, -41.0, 150.0, 82.0, 11.0)
+            g.color(if open { b2d.hex(0xFFFFFF) } else { b2d.hex(0x55486A) })
+            thumb(mut g, maps, i, 0.0, 0.0, 138.0)
+            if !open { g.color(b2d.hex(0xFFFFFF)); rk.put_with(mut g, a.lock, 0.0, 2.0, 0.0, 0.62, 0.62) } else if b.stars[i] > 0 { draw_stars(mut g, a, b.stars[i], 0.0, 34.0, 30.0) }
+            rk.words(mut g, l, "${i + 1}", -60.0, -26.0, 27.0, l.paper, .Middle)
+            g.pop()
+        }
+    }
+    // What the chosen map has.
+    let y = v.h - 114.0
+    let open = b.is_open(at)
+    rk.panel(mut g, l, v.w * 0.5 - 440.0, y - 38.0, 880.0, 92.0, l.box)
+    g.color(b2d.hex(0xFFFFFF))
+    let o = journey_order(at, b.team)
+    let hop = std.f32.abs(std.f32.sin(t * 4.0)) * 5.0
+    draw_head(mut g, a, b.team, 0, v.w * 0.5 - 392.0, y + 47.0 - hop, 0.68, 0)
+    draw_head(mut g, a, o.kinds[1], 1, v.w * 0.5 + 392.0, y + 47.0 - hop, -0.68, 0)
+    rk.words(mut g, l, "${at + 1}. ${MAP_NAMES[at]}", v.w * 0.5, y - 8.0, 38.0, l.main, .Middle)
+    let line = if !open { "Win the map before it" } else if b.best[at] > 0 { "${TEAM_NAMES[b.team.to_u64()]} against ${TEAM_NAMES[o.kinds[1].to_u64()]}.  Best: ${b.best[at]} turns" } else { "${TEAM_NAMES[b.team.to_u64()]} against ${TEAM_NAMES[o.kinds[1].to_u64()]}" }
+    rk.words(mut g, l, line, v.w * 0.5, y + 30.0, 27.0, l.paper, .Middle)
+    rk.help(mut g, l, v, ["A", "Play", "X", "Other team", "B", "Back"])
+}
+
+// ---------------------------------------------------------------------------------------------- the choice of teams
+
+/// A quick match against the computer, or a match of two players.
+@derive(Copy)
+struct Setup { two: bool, row: u64, map: u64, kinds: [u32; 2], size: u32, level: u32, age: f32 }
+const LEVELS: [str; 3] = ["Easy", "Normal", "Hard"]
+fn Setup.rows(s: Setup) -> u64 { if s.two { 5 } else { 6 } }
+fn Setup.order(s: Setup) -> Order {
+    let skill = [0.22f32, 0.6, 0.95][s.level.to_u64()]
+    Order { map: s.map, kinds: s.kinds, size: [s.size, s.size], hp: [100, 100], human: [true, s.two], skill: [0.5, skill], level: 99 }
+}
+/// Returns true when the match starts.
+fn Setup.update(mut s: Setup, h: rk.Hand) -> bool {
+    let n = s.rows()
+    if h.step_y > 0 { s.row = (s.row + 1) % n }
+    if h.step_y < 0 { s.row = (s.row + n - 1) % n }
+    if h.a_hit && s.row == n - 1 { return true }
+    let way: i32 = if h.a_hit { 1 } else { h.step_x }
+    if way == 0 { return false }
+    match s.row {
+        0 => { s.map = if way > 0 { (s.map + 1) % MAPS } else { (s.map + MAPS - 1) % MAPS } }
+        1 => s.other_team(0, way)
+        2 => s.other_team(1, way)
+        3 => { s.size = if way > 0 { if s.size == 4 { 2 } else { s.size + 1 } } else if s.size == 2 { 4 } else { s.size - 1 } }
+        4 => { if !s.two { s.level = if way > 0 { (s.level + 1) % 3 } else { (s.level + 2) % 3 } } }
+        _ => {}
+    }
+    false
+}
+/// The two teams are never the same, because their colours tell them apart.
+fn Setup.other_team(mut s: Setup, i: u64, way: i32) {
+    let next = if way > 0 { (s.kinds[i] + 1) % TEAMS } else { (s.kinds[i] + TEAMS - 1) % TEAMS }
+    if next == s.kinds[1 - i] { next = if way > 0 { (next + 1) % TEAMS } else { (next + TEAMS - 1) % TEAMS } }
+    s.kinds[i] = next
+}
+fn Setup.draw(s: Setup, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, maps: b2d.Image, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let th = theme(MAP_THEME[s.map])
+    slope(mut g, a.white, 0.0, 0.0, v.w, v.h, b2d.hex(th.sky).mix(l.ink, 0.3), b2d.hex(th.haze).mix(l.ink, 0.4))
+    let mid = v.w * 0.5
+    rk.words(mut g, l, if s.two { "Two players" } else { "Quick match" }, mid, 42.0, 48.0, l.paper, .Middle)
+    g.color(l.ink)
+    g.round_rect(mid - 212.0, 76.0, 424.0, 216.0, 18.0)
+    g.color(if s.row == 0 { l.main } else { l.paper })
+    g.round_rect(mid - 206.0, 82.0, 412.0, 204.0, 14.0)
+    g.color(b2d.hex(0xFFFFFF))
+    thumb(mut g, maps, s.map, mid, 184.0, 390.0)
+    // The two teams stand beside the list.
+    for i in 0..2u64 {
+        let way: f32 = if i == 0 { 1.0 } else { -1.0 }
+        let c = b2d.hex(TEAM_COLORS[s.kinds[i].to_u64()])
+        let x = mid - 330.0 * way
+        g.color(c.mix(l.ink, 0.45).with_alpha(0.9))
+        g.ellipse(x, 566.0, 150.0, 26.0)
+        for j in 0..s.size {
+            let who = s.size - 1 - j
+            let off = [0.0f32, -66.0, 62.0, -4.0][who.to_u64()]
+            let up = [0.0f32, 26.0, 34.0, 62.0][who.to_u64()]
+            let b = plain_mon(s.kinds[i], who, way)
+            let p = Pose { happy: s.row == i + 1 && who == 0, lx: std.f32.sin(t * 0.8 + who.to_f32()) }
+            b.blink = std.f32.fract(t * 0.23 + who.to_f32() * 0.37) * 3.0 - 0.1
+            draw_mon(mut g, a, b, p, x + off * way, 562.0 - up, if who == 0 { 2.1 } else { 1.55 }, t)
+        }
+        rk.words(mut g, l, if i == 0 { "Player 1" } else if s.two { "Player 2" } else { "Computer" }, x, 616.0, 32.0, c.mix(l.paper, 0.35), .Middle)
+    }
+    let n = s.rows()
+    for i in 0..n {
+        let y = 330.0 + i.to_f32() * 54.0
+        let here = i == s.row
+        let k = steps(rk.pop((s.age - i.to_f32() * 0.04) * 4.0))
+        if k < 0.3 { continue }
+        let text = match i {
+            0 => "${s.map + 1}. ${MAP_NAMES[s.map]}"
+            1 => TEAM_NAMES[s.kinds[0].to_u64()].clone()
+            2 => "or ${TEAM_NAMES[s.kinds[1].to_u64()]}"
+            3 => "${s.size} monsters each"
+            _ => if i == n - 1 { "Start!" } else { "Computer: ${LEVELS[s.level.to_u64()]}" }
+        }
+        let text = if i == 2 { "against ${TEAM_NAMES[s.kinds[1].to_u64()]}" } else { text }
+        g.push()
+        g.move_by(mid, y)
+        g.scale(k, k)
+        let c = if here { l.main } else if i == n - 1 { b2d.hex(0x4E9A3A) } else { l.box }
+        rk.panel(mut g, l, -160.0, -20.0, 320.0, 40.0, c)
+        rk.words(mut g, l, text, 0.0, -2.0, 27.0, l.paper, .Middle)
+        if here && i < n - 1 {
+            let off = 178.0 + 4.0 * std.f32.sin(t * 7.0)
+            for side in 0..2u32 {
+                let w: f32 = if side == 0 { -1.0 } else { 1.0 }
+                for pass in 0..2u32 {
+                    let r: f32 = if pass == 0 { 17.0 } else { 11.0 }
+                    g.color(if pass == 0 { l.ink } else { l.main })
+                    g.triangle(w * (off - r * 0.6), -r, w * (off + r), 0.0, w * (off - r * 0.6), r)
+                }
+            }
+        }
+        g.pop()
+    }
+    rk.help(mut g, l, v, ["Up, down", "Choose", "Left, right", "Change", "B", "Back"])
+}
+/// A monster that only stands there.
+fn plain_mon(kind: u32, who: u32, face: f32) -> Mon {
+    Mon {
+        team: 0, kind, who, x: 0.0, y: 0.0, vx: 0.0, vy: 0.0, face, aim: 0.0, ground: true, hp: 100, show: 100.0, walk: 0.0, moving: 0.0, squash: 1.0, squash_v: 0.0
+        tilt: 0.0, hurt: 0.0, laugh: 0.0, blink: 1.0, poison: 0, dying: -1.0, gone: false, swing: 0.0, soot: 0.0, talk: 0.0, old_x: 0.0, old_y: 0.0, hang: 0.0, held: false
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the end
+
+/// How many stars a match gives: one to win, and more when the team is still strong.
+fn Match.stars(m: Match) -> u32 {
+    if m.winner != 0 { return 0 }
+    let part = m.health(0) / (m.order.size[0].to_f32() * m.order.hp[0].to_f32())
+    if part >= 0.5 { 3 } else if part >= 0.22 { 2 } else { 1 }
+}
+fn Match.draw_end(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, menu: rk.Menu, t: f32) needs { b2d.Host } {
+    if m.phase != .Over || m.age < 1.6 { return }
+    v.hud(mut g)
+    let k = steps(rk.pop((m.age - 1.6) * 2.4))
+    let mid = v.w * 0.5
+    let two = m.order.human[0] && m.order.human[1]
+    let c = if m.winner < 2 { b2d.hex(TEAM_COLORS[m.order.kinds[m.winner.to_u64()].to_u64()]).mix(l.paper, 0.2) } else { l.paper }
+    let dark = b2d.hex(0x120A1C)
+    slope(mut g, a.white, 0.0, 0.0, v.w, 330.0, dark.with_alpha(0.66), dark.with_alpha(0.0))
+    slope(mut g, a.white, 0.0, v.h - 300.0, v.w, 300.0, dark.with_alpha(0.0), dark.with_alpha(0.7))
+    let text = if m.winner > 1 { "Nobody is left!" } else if two { "Player ${m.winner + 1} wins!" } else if m.winner == 0 && m.order.level == 19 { "You won it all!" } else if m.winner == 0 { "You win!" } else { "You lose!" }
+    rk.words(mut g, l, text, mid, 178.0, 96.0 * k, c, .Middle)
+    if m.order.level < 99 && m.winner == 0 {
+        let n = m.stars()
+        for i in 0..3u32 {
+            let s = rk.pop((m.age - 2.0 - i.to_f32() * 0.35) * 3.0)
+            let x = mid + (i.to_f32() - 1.0) * 118.0
+            let y: f32 = if i == 1 { 276.0 } else { 290.0 }
+            g.color(b2d.hex(0xFFFFFF))
+            rk.put_with(mut g, a.star_no, x, y, 0.0, 0.95, 0.95)
+            if i < n && s > 0.02 { rk.put_with(mut g, a.star, x, y, (1.0 - s) * 3.0, 1.05 * s, 1.05 * s) }
+        }
+    } else if two {
+        rk.words(mut g, l, "${b.wins[0]} : ${b.wins[1]}", mid, 262.0, 54.0, l.main, .Middle)
+    } else if m.order.level < 99 { rk.words(mut g, l, "Try another weapon", mid, 258.0, 34.0, l.main, .Middle) } else { rk.words(mut g, l, "${m.turns} turns", mid, 258.0, 36.0, l.main, .Middle) }
+    if m.age > 2.6 { menu.draw(mut g, l, end_lines(m), mid, v.h - 220.0) }
+    g.color(b2d.hex(0xFFFFFF))
+    let _ = t
+}
+fn end_lines(m: Match) -> Vec<str> {
+    if m.order.level < 99 { if m.winner == 0 && m.order.level < 19 { ["Next map", "Play it again", "The journey"] } else { ["Play it again", "The journey"] } } else { ["Play again", "Other teams", "Main menu"] }
+}

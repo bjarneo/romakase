@@ -1,0 +1,145 @@
+/// Pictures and sounds.
+namespace game
+
+@derive(Copy)
+struct Team4 { open: rk.Part, shut: rk.Part, calm: rk.Part, grit: rk.Part, yell: rk.Part, body: rk.Part, arm: rk.Part, leg: rk.Part, tomb: rk.Part, heads: [rk.Part; 4] }
+
+@derive(Copy)
+struct Art {
+    teams: [Team4; 4]
+    brow: rk.Part
+    pupil: rk.Part
+    cross: rk.Part
+    cross_light: rk.Part
+    /// The weapons as they lie in the menu, and as they fly.
+    arms: [rk.Part; 16]
+    tube: rk.Part
+    gun: rk.Part
+    axe: rk.Part
+    shovel: rk.Part
+    tooth: rk.Part
+    bee: rk.Part
+    crow: [rk.Part; 2]
+    crate: rk.Part
+    heart_box: rk.Part
+    web: rk.Part
+    mine: rk.Part
+    ghost: rk.Part
+    wing: rk.Part
+    heart: rk.Part
+    star: rk.Part
+    star_no: rk.Part
+    lock: rk.Part
+    arrow: rk.Part
+    flag: rk.Part
+    aim: rk.Part
+    skull: rk.Part
+    sun: rk.Part
+    moon: rk.Part
+    cloud: rk.Part
+    snow: rk.Part
+    leaf: rk.Part
+    boom: rk.Part
+    tuft: rk.Part
+    decor: [[rk.Part; 4]; 8]
+    /// The far strip and the near strip of each theme.
+    backs: [b2d.Image; 8]
+    glow: b2d.Image
+    white: b2d.Image
+}
+
+fn team4(s: rk.Sheet, t: str) -> Team4 fails { b2d.Error } {
+    Team4 {
+        open: s.part("${t}_open")?, shut: s.part("${t}_shut")?, calm: s.part("${t}_calm")?, grit: s.part("${t}_grit")?, yell: s.part("${t}_yell")?
+        body: s.part("${t}_body")?, arm: s.part("${t}_arm")?, leg: s.part("${t}_leg")?, tomb: s.part("tomb_${t}")?
+        heads: [s.part("${t}_0")?, s.part("${t}_1")?, s.part("${t}_2")?, s.part("${t}_3")?]
+    }
+}
+fn four(s: rk.Sheet, t: str) -> [rk.Part; 4] fails { b2d.Error } { [s.part("d_${t}_0")?, s.part("d_${t}_1")?, s.part("d_${t}_2")?, s.part("d_${t}_3")?] }
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.load(mut g)?
+    Art {
+        teams: [team4(s, "orc")?, team4(s, "skel")?, team4(s, "zomb")?, team4(s, "pump")?]
+        brow: s.part("orc_brow")?, pupil: s.part("pupil")?, cross: s.part("cross")?, cross_light: s.part("cross_light")?
+        arms: [
+            s.part("w_rocket")?, s.part("w_eye")?, s.part("w_gun")?, s.part("w_axe")?, s.part("w_teeth")?, s.part("w_egg")?, s.part("w_bone")?, s.part("w_bees")?
+            s.part("w_barrel")?, s.part("w_toad")?, s.part("w_crow")?, s.part("w_moon")?, s.part("w_bat")?, s.part("w_scroll")?, s.part("w_wall")?, s.part("w_shovel")?
+        ]
+        tube: s.part("h_tube")?, gun: s.part("h_gun")?, axe: s.part("h_axe")?, shovel: s.part("h_shovel")?, tooth: s.part("w_tooth")?, bee: s.part("bee")?
+        crow: [s.part("crow_0")?, s.part("crow_1")?], crate: s.part("crate")?, heart_box: s.part("heart_box")?, web: s.part("web")?, mine: s.part("mine")?
+        ghost: s.part("ghost")?, wing: s.part("wing")?, heart: s.part("heart")?, star: s.part("star")?, star_no: s.part("star_no")?, lock: s.part("lock")?
+        arrow: s.part("arrow")?, flag: s.part("flag")?, aim: s.part("cross_hair")?, skull: s.part("skullmark")?, sun: s.part("sun")?, moon: s.part("moon")?
+        cloud: s.part("cloud")?, snow: s.part("snowflake")?, leaf: s.part("leaf_dead")?, boom: s.part("boom")?, tuft: s.part("tuft")?
+        decor: [four(s, "graveyard")?, four(s, "swamp")?, four(s, "volcano")?, four(s, "ice")?, four(s, "candy")?, four(s, "desert")?, four(s, "mushroom")?, four(s, "sky")?]
+        backs: [
+            g.load_image("back_graveyard.png")?, g.load_image("back_swamp.png")?, g.load_image("back_volcano.png")?, g.load_image("back_ice.png")?
+            g.load_image("back_candy.png")?, g.load_image("back_desert.png")?, g.load_image("back_mushroom.png")?, g.load_image("back_sky.png")?
+        ]
+        glow: rk.glow(mut g), white: rk.white(mut g)
+    }
+}
+
+@derive(Copy)
+struct Sounds {
+    boom: [b2d.Sound; 3]
+    thud: [b2d.Sound; 3]
+    /// What a team says: when it is hurt, when it starts its turn, when it laughs, and when it goes.
+    hurt: [[b2d.Sound; 3]; 4]
+    ready: [[b2d.Sound; 2]; 4]
+    laugh: [b2d.Sound; 4]
+    die: [b2d.Sound; 4]
+    launch: b2d.Sound
+    throw_: b2d.Sound
+    shot: b2d.Sound
+    swing: b2d.Sound
+    slash: b2d.Sound
+    bounce: b2d.Sound
+    clack: b2d.Sound
+    glass: b2d.Sound
+    bees: b2d.Sound
+    croak: b2d.Sound
+    crow: b2d.Sound
+    moon: b2d.Sound
+    flap: b2d.Sound
+    magic: b2d.Sound
+    build: b2d.Sound
+    dig: b2d.Sound
+    splash: b2d.Sound
+    fuse: b2d.Sound
+    beep: b2d.Sound
+    jump: b2d.Sound
+    step: b2d.Sound
+    land: b2d.Sound
+    crate: b2d.Sound
+    get: b2d.Sound
+    tomb: b2d.Sound
+    pop: b2d.Sound
+    turn: b2d.Sound
+    no: b2d.Sound
+    move_: b2d.Sound
+    choose: b2d.Sound
+    win: b2d.Sound
+    lose: b2d.Sound
+    flood: b2d.Sound
+    egg: b2d.Sound
+}
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    Sounds {
+        boom: [g.load_sound("boom1.ogg")?, g.load_sound("boom2.ogg")?, g.load_sound("boom3.ogg")?]
+        thud: [g.load_sound("thud1.ogg")?, g.load_sound("thud2.ogg")?, g.load_sound("thud3.ogg")?]
+        hurt: [three(mut g, "orc")?, three(mut g, "skel")?, three(mut g, "zomb")?, three(mut g, "pump")?]
+        ready: [two(mut g, "orc")?, two(mut g, "skel")?, two(mut g, "zomb")?, two(mut g, "pump")?]
+        laugh: [g.load_sound("orc_laugh.ogg")?, g.load_sound("skel_laugh.ogg")?, g.load_sound("zomb_laugh.ogg")?, g.load_sound("pump_laugh.ogg")?]
+        die: [g.load_sound("orc_die.ogg")?, g.load_sound("skel_die.ogg")?, g.load_sound("zomb_die.ogg")?, g.load_sound("pump_die.ogg")?]
+        launch: g.load_sound("launch.ogg")?, throw_: g.load_sound("throw.ogg")?, shot: g.load_sound("shot.ogg")?, swing: g.load_sound("swing.ogg")?, slash: g.load_sound("slash.ogg")?
+        bounce: g.load_sound("bounce.ogg")?, clack: g.load_sound("clack.ogg")?, glass: g.load_sound("glass.ogg")?, bees: g.load_sound("bees.ogg")?, croak: g.load_sound("croak.ogg")?
+        crow: g.load_sound("crow.ogg")?, moon: g.load_sound("moon.ogg")?, flap: g.load_sound("flap.ogg")?, magic: g.load_sound("magic.ogg")?, build: g.load_sound("build.ogg")?
+        dig: g.load_sound("dig.ogg")?, splash: g.load_sound("splash.ogg")?, fuse: g.load_sound("fuse.ogg")?, beep: g.load_sound("beep.ogg")?, jump: g.load_sound("jump.ogg")?
+        step: g.load_sound("step.ogg")?, land: g.load_sound("land.ogg")?, crate: g.load_sound("crate.ogg")?, get: g.load_sound("get.ogg")?, tomb: g.load_sound("tomb.ogg")?
+        pop: g.load_sound("pop.ogg")?, turn: g.load_sound("turn.ogg")?, no: g.load_sound("no.ogg")?, move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?
+        win: g.load_sound("win.ogg")?, lose: g.load_sound("lose.ogg")?, flood: g.load_sound("flood.ogg")?, egg: g.load_sound("egg.ogg")?
+    }
+}
+fn three(mut g: b2d.Game, t: str) -> [b2d.Sound; 3] needs { b2d.Host } fails { b2d.Error } { [g.load_sound("${t}_hurt1.ogg")?, g.load_sound("${t}_hurt2.ogg")?, g.load_sound("${t}_hurt3.ogg")?] }
+fn two(mut g: b2d.Game, t: str) -> [b2d.Sound; 2] needs { b2d.Host } fails { b2d.Error } { [g.load_sound("${t}_ready1.ogg")?, g.load_sound("${t}_ready2.ogg")?] }
