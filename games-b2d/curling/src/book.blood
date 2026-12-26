@@ -1,0 +1,115 @@
+/// What stays after the game: stars, cups, the cup that goes on, and the last choice.
+namespace game
+
+/// The village cup: eight teams and three rounds.
+@derive(Copy)
+struct Cup {
+    on: bool = false
+    you: u32 = 0
+    wild: bool = false
+    round: u32 = 0
+    /// The teams of the first round, side by side, and the winners: four, two and one. 9 is nobody yet.
+    order: [u32; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+    won: [u32; 7] = [9; 7]
+    out: bool = false
+}
+fn Cup.start(you: u32, wild: bool, mut d: b2d.Random) -> Cup {
+    let c = Cup { on: true, you, wild }
+    for i in 0..7u64 {
+        let j = i + d.below(8 - i)
+        let q = c.order[i]
+        c.order[i] = c.order[j]
+        c.order[j] = q
+    }
+    c
+}
+/// The two teams of a match in a round.
+fn Cup.pair(c: Cup, round: u32, i: u64) -> (u32, u32) {
+    match round { 0 => (c.order[i * 2], c.order[i * 2 + 1]), 1 => (c.won[i * 2], c.won[i * 2 + 1]), _ => (c.won[4], c.won[5]) }
+}
+fn first_of(round: u32) -> u64 { match round { 0 => 0, 1 => 4, _ => 6 } }
+fn matches_of(round: u32) -> u64 { match round { 0 => 4, 1 => 2, _ => 1 } }
+/// Who plays against you now.
+fn Cup.other(c: Cup) -> u32 {
+    if c.round > 2 { return c.you }
+    for i in 0..matches_of(c.round) { let (a, b) = c.pair(c.round, i); if a == c.you { return b }; if b == c.you { return a } }
+    c.you
+}
+/// Write the result of your match, and play the others.
+fn Cup.after(mut c: Cup, good: bool, mut d: b2d.Random) {
+    if c.round > 2 { return }
+    for i in 0..matches_of(c.round) {
+        let (a, b) = c.pair(c.round, i)
+        c.won[first_of(c.round) + i] = if a == c.you || b == c.you { if good { c.you } else if a == c.you { b } else { a } } else if d.chance(0.5) { a } else { b }
+    }
+    c.out = !good
+    c.round += 1
+    // Without you, the rest of the cup goes on alone.
+    if c.out { while c.round < 3 { for i in 0..matches_of(c.round) { let (a, b) = c.pair(c.round, i); c.won[first_of(c.round) + i] = if d.chance(0.5) { a } else { b } }; c.round += 1 } }
+}
+fn Cup.done(c: Cup) -> bool { c.round > 2 }
+
+@derive(Copy)
+struct Book {
+    stars: [u32; 24] = [0; 24]
+    /// Cups that each team won.
+    cups: [u32; 8] = [0; 8]
+    games: u32 = 0
+    wins: u32 = 0
+    /// The most points in one end.
+    best: u32 = 0
+    mine: u32 = 1
+    other: u32 = 0
+    level: u32 = 0
+    long: u32 = 0
+    wild: u32 = 0
+    cup: Cup = Cup {}
+}
+fn Book.total(b: Book) -> u32 { let n: u32 = 0; for i in 0..24u64 { n += b.stars[i] }; n }
+fn Book.all_cups(b: Book) -> u32 { let n: u32 = 0; for i in 0..8u64 { n += b.cups[i] }; n }
+fn Book.solved(b: Book) -> u32 { let n: u32 = 0; for i in 0..24u64 { if b.stars[i] > 0 { n += 1 } }; n }
+/// The first four puzzles are open, and each solved one opens another one.
+fn Book.open(b: Book, i: u32) -> bool { i < b.solved() + 4 }
+
+fn flag(b: bool) -> u32 { if b { 1 } else { 0 } }
+fn Book.text(b: Book) -> str {
+    let s = "curling1"
+    for i in 0..24u64 { s.push(" ${b.stars[i]}") }
+    for i in 0..8u64 { s.push(" ${b.cups[i]}") }
+    s.push(" ${b.games} ${b.wins} ${b.best} ${b.mine} ${b.other} ${b.level} ${b.long} ${b.wild}")
+    let c = b.cup
+    s.push(" ${flag(c.on)} ${c.you} ${flag(c.wild)} ${c.round} ${flag(c.out)}")
+    for i in 0..8u64 { s.push(" ${c.order[i]}") }
+    for i in 0..7u64 { s.push(" ${c.won[i]}") }
+    s
+}
+fn Book.read(text: str) -> Book {
+    let b = Book {}
+    let f = text.trim().split(" ")
+    if f.len() != 61 || f[0] != "curling1" { return b }
+    let n: Vec<u32> = []
+    // A file with wrong numbers must not stop the game.
+    for i in 1..61u64 { let x = std.num.parse_u64(f[i]) catch { _ => 0 }; n.push(if x > 999999 { 999999 } else { x.to_u32() }) }
+    for i in 0..24u64 { b.stars[i] = std.num.min(n[i], 3) }
+    for i in 0..8u64 { b.cups[i] = n[24 + i] }
+    b.games = n[32]
+    b.wins = n[33]
+    b.best = std.num.min(n[34], 8)
+    b.mine = n[35] % 8
+    b.other = n[36] % 8
+    if b.other == b.mine { b.other = (b.mine + 1) % 8 }
+    b.level = std.num.min(n[37], 2)
+    b.long = std.num.min(n[38], 1)
+    b.wild = std.num.min(n[39], 1)
+    let c = Cup { on: n[40] == 1, you: n[41] % 8, wild: n[42] == 1, round: n[43], out: n[44] == 1 }
+    let seen: [bool; 8] = [false; 8]
+    let good = c.round <= 3
+    for i in 0..8u64 { c.order[i] = n[45 + i]; if n[45 + i] > 7 { good = false } else { if seen[n[45 + i].to_u64()] { good = false }; seen[n[45 + i].to_u64()] = true } }
+    for i in 0..7u64 { c.won[i] = n[53 + i]; let need = (i < 4 && c.round > 0) || (i >= 4 && i < 6 && c.round > 1) || c.round > 2; if n[53 + i] > 9 || (need && n[53 + i] > 7) { good = false } }
+    if good { b.cup = c }
+    b
+}
+fn Book.keep(b: Book, mut g: b2d.Game, keeps: bool) needs { b2d.Host } {
+    // A full disk must not end the game, and a test must not change the records.
+    if keeps { g.save("book.txt", b.text()) catch { _ => {} } }
+}

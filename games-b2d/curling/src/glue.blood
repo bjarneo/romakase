@@ -1,0 +1,199 @@
+/// What connects a match with the village, the records and the tests.
+namespace game
+
+fn seed_of(mut d: b2d.Random) -> u64 { d.below(900000) + 1 }
+
+/// Show one cue: pieces of ice, paper, and a shake.
+fn Cue.show(q: Cue, mut g: b2d.Game, mut w: Village, mut s: Show, m: Match) needs { b2d.Host } {
+    let ice: [u32; 3] = [0xF4FFFA, 0xBFE6DA, 0x9CD6CC]
+    let small: f32 = if m.r.mode == .Demo { 0.4 } else { 1.0 }
+    match q.what {
+        .Clack => {
+            w.burst(mut g, q.x, q.y, 3 + rk.min(9.0, q.k * 3.0).to_u32(), 0.5 + 0.3 * rk.min(3.0, q.k), ice)
+            w.rings.push((q.x, q.y, 0.0, 0.15 + 0.14 * rk.min(3.5, q.k)))
+            s.shake.add(rk.min(12.0, q.k * 4.0) * small)
+            if s.pads && m.is_person() && q.k > 0.5 { g.rumble(0, rk.min(0.7, 0.15 + q.k * 0.15), 0.12) }
+        }
+        .Boom => {
+            w.burst(mut g, q.x, q.y, 34, 1.7, [0xFF8A2E, 0xFFE27A, 0x5A5566])
+            w.burst(mut g, q.x, q.y, 16, 1.1, ice)
+            w.rings.push((q.x, q.y, 0.0, 1.5))
+            w.rings.push((q.x, q.y, -0.12, 0.9))
+            s.shake.add(26.0 * small)
+            if s.pads && m.r.mode != .Demo { g.rumble(0, 0.9, 0.3) }
+        }
+        .Split => { w.burst(mut g, q.x, q.y, 16, 1.1, [0xFFD23B, 0xF4FFFA, 0xD13A34]); w.rings.push((q.x, q.y, 0.0, 0.6)); s.shake.add(7.0 * small) }
+        .Out => { w.burst(mut g, q.x, q.y, 10, 0.7, ice) }
+        .Pull => { w.rings.push((q.x, q.y, 0.0, 1.3)) }
+        .Let => { w.burst(mut g, q.x, q.y - 0.3, 8, 0.6, ice) }
+        .Point => { w.rings.push((q.x, q.y, 0.0, 0.5)); s.shake.add(3.0) }
+        .Cheer => { if m.phase == .Board && m.r.mode != .Demo && m.r.person[rk.min(1.0, m.won.to_f32()).to_u64()] { w.party(mut g, 26 + 14 * m.points) } }
+        .Win => { if m.r.mode != .Demo { w.party(mut g, 120) } }
+        .Star => { w.party(mut g, 30 + 30 * m.stars()) }
+        .Paw => { w.burst(mut g, q.x, q.y, 5, 0.5, ice) }
+        _ => {}
+    }
+}
+/// The way of the stone on the ice, and the snow that the brooms throw up.
+fn Village.follow(mut w: Village, mut g: b2d.Game, m: Match, c: Cam, dt: f32) needs { b2d.Host } {
+    if m.phase == .Aim || m.phase == .Open || m.phase == .Count { w.trail.clear(); return }
+    if m.phase != .Run { return }
+    let s = m.rink.s[m.rink.thrown]
+    if s.state != .Go || s.kind == .Chip { return }
+    let n = w.trail.len()
+    if n == 0 || hypot(w.trail[n - 1].0 - s.x, w.trail[n - 1].1 - s.y) > 0.12 { w.trail.push((s.x, s.y, m.effort)) }
+    if m.effort > 0.15 {
+        let p = c.at(s.x + g.random(-0.2, 0.2), s.y + 0.5, 0.0)
+        if p.s > 0.0 && g.random(0.0, 1.0) < m.effort * dt * 70.0 { w.puffs.x = p.x; w.puffs.y = p.y; w.puffs.burst(2) }
+    }
+}
+
+/// Keep the result of a match or a puzzle.
+fn Book.write(mut b: Book, m: Match, mut d: b2d.Random) {
+    if m.r.mode == .Puzzle {
+        let i = m.r.puzzle.to_u64()
+        b.stars[i] = std.num.max(b.stars[i], m.stars())
+        return
+    }
+    b.games += 1
+    if m.r.mode == .Two { return }
+    let good = m.winner == 0
+    if good { b.wins += 1 }
+    for i in 0..m.table.len() { if i % 2 == 0 { b.best = std.num.max(b.best, std.num.min(m.table[i], 8)) } }
+    if m.r.mode == .Cup {
+        b.cup.after(good, mut d)
+        if b.cup.done() && !b.cup.out { b.cups[b.cup.you.to_u64()] += 1 }
+    }
+}
+/// Show the way that solves the puzzle, or hide it.
+fn Match.show_way(mut m: Match, on: bool) {
+    m.hint = on
+    if on { m.helped = true; m.known = guess_of(m.rink, m.stone(), HINTS[m.r.puzzle.to_u64()]) }
+}
+/// The same puzzle again.
+fn Match.try_again(mut m: Match) {
+    let t = m.t
+    m.set_puzzle()
+    m.next_turn()
+    m.t = t
+    if m.r.auto { m.t.aim = 0.0 }
+}
+
+/// All signs for the time of a match.
+fn Match.draw_hud(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, v: rk.View, w: Show, t: f32) needs { b2d.Host } {
+    draw_hush(mut g, a, v, m.hush)
+    m.draw_tape(mut g, l, a, w.cam, t)
+    let show = m.phase != .Over && m.phase != .Board
+    if show {
+        if m.r.mode == .Puzzle { m.draw_puzzle(mut g, l, a, v, t) } else { m.draw_score(mut g, l, a, t) }
+        // The map is of no use when the camera is over the house.
+        let far = rk.clamp((0.72 - w.cam.pitch) * 5.0, 0.0, 1.0)
+        m.draw_map(mut g, a, v, far, t)
+    }
+    if m.is_person() || m.r.mode == .Two {
+        if m.phase == .Aim || m.phase == .Load || m.phase == .Glide { m.draw_power(mut g, l, a, v, t) }
+        let s = m.rink.s[m.rink.thrown]
+        if m.phase == .Run && !m.rink.met && s.state == .Go && s.kind != .Chip { m.draw_strength(mut g, l, a, v, t) }
+    }
+    if m.r.mode != .Puzzle { m.draw_turn(mut g, l, a, v, t) }
+    if m.phase == .Open && m.r.mode != .Puzzle {
+        let k = rk.pop(m.age * 2.6) * rk.clamp((2.5 - m.age) * 5.0, 0.0, 1.0)
+        big(mut g, l, if m.end >= m.r.ends { "Extra end" } else if m.end + 1 == m.r.ends { "Last end" } else { "End ${m.end + 1}" }, v.w * 0.5, v.h * 0.5 - 60.0, 92.0, k, col(GOLD))
+        big(mut g, l, "The last stone: ${m.name(m.hammer)}", v.w * 0.5, v.h * 0.5 + 16.0, 34.0, k, col(CREAM))
+    }
+    m.draw_table(mut g, l, a, v, t)
+    m.draw_over(mut g, l, a, v, t)
+    if m.phase == .Over && m.age > 2.0 {
+        if m.r.mode == .Cup { rk.help(mut g, l, v, ["A", "To the cup"]) } else { rk.help(mut g, l, v, ["A", "Again", "B", "Main menu"]) }
+    }
+    m.draw_help(mut g, l, v)
+}
+
+// ---------------------------------------------------------------------------------------------- tests
+
+/// Where a test starts.
+struct Place {
+    on: bool
+    auto: bool
+    screen: Screen
+    book: Book
+    choice: Choice
+    puzzle: u32
+    rules: Rules
+    /// Let the match go on without a picture until this phase of this throw.
+    phase: Phase
+    n: u32
+    end: u32
+    more: f32
+    skip: bool
+    hint: bool
+}
+/// A name can end with a number, which changes the teams and the random numbers: `aim3`.
+fn Place.of(name: str) -> Place {
+    let word = ""
+    let n: u64 = 0
+    let bytes = std.bytes.of_str(name)
+    for i in 0..name.len() { let c = bytes[i]; if c >= 48 && c <= 57 { n = n * 10 + (c - 48).to_u64() } else { word.push(name[i..i + 1]) } }
+    let b = Book {}
+    let a = (n % 8).to_u32()
+    b.mine = a
+    b.other = (a + 1 + (n / 8 % 7).to_u32()) % 8
+    b.level = (n % 3).to_u32()
+    let r = Rules { mode: .One, teams: [b.mine, b.other], person: [true, false], skill: [0.8, 0.7], level: b.level, ends: 3, each: 4, seed: 40 + n, auto: true }
+    let p = Place { on: true, auto: true, screen: .Play, book: b, choice: Choice { age: 1.0 }, puzzle: 0, rules: r, phase: .Aim, n: 0, end: 0, more: 0.0, skip: false, hint: false }
+    match word {
+        "aim" | "pause" => { p.phase = .Aim; p.n = 4; p.skip = true; p.auto = false }
+        "load" => { p.phase = .Load; p.n = 5; p.skip = true }
+        "run" => { p.phase = .Run; p.n = 3; p.skip = true }
+        "count" => { p.phase = .Count; p.n = 8; p.skip = true }
+        "board" => { p.phase = .Board; p.n = 8; p.end = 1; p.skip = true }
+        "over" => { p.phase = .Over; p.n = 8; p.end = 9; p.skip = true }
+        "cat" => { p.rules.wild = true; p.phase = .Cat; p.n = 1; p.end = 0; p.skip = true }
+        "wild" => { p.rules.wild = true; p.phase = .Aim; p.n = 2; p.skip = true }
+        "two" => { p.rules.mode = .Two; p.rules.person = [true, true]; p.phase = .Aim; p.n = 3; p.skip = true }
+        "long" => { p.rules.each = 8; p.rules.ends = 6; p.phase = .Aim; p.n = 11; p.end = 2; p.skip = true }
+        "puzzle" => { p.puzzle = (n % 24).to_u32(); p.book.stars = [3; 24]; p.rules = p.book.puzzle_match(p.puzzle, 5); p.rules.auto = true }
+        "hint" => { p.puzzle = (n % 24).to_u32(); p.rules = p.book.puzzle_match(p.puzzle, 5); p.hint = true }
+        "puzzles" | "list" => { p.screen = .Puzzles; for i in 0..14u64 { p.book.stars[i] = 1 + ((i * 7 + 2) % 3).to_u32() }; p.puzzle = 8 }
+        "choose" => { p.screen = .Choose; p.choice.row = (n % 5).to_u32(); p.book.wild = (n % 2).to_u32() }
+        "pair" => { p.screen = .Choose; p.choice.two = true }
+        "cupteam" => { p.screen = .Choose; p.choice.cup = true }
+        "cup" | "cupend" => {
+            p.screen = .Cup
+            let d = b2d.Random.new(3 + n)
+            p.book.cup = Cup.start(b.mine, false, mut d)
+            let k: u64 = if word == "cupend" { 3 } else { n % 3 }
+            for _ in 0..k { p.book.cup.after(true, mut d) }
+        }
+        "self" => { p.rules = next_run(r, n) }
+        "title" => { p.screen = .Title; p.auto = false; p.book.cups[1] = 2; for i in 0..9u64 { p.book.stars[i] = 2 } }
+        _ => { p.on = false }
+    }
+    p
+}
+/// Play on without a picture until the test wants to see something.
+fn Match.prepare(mut m: Match, p: Place) {
+    if p.hint { m.tries = 2; m.show_way(true) }
+    if !p.skip { return }
+    m.fast = true
+    for _ in 0..400000u32 {
+        if m.phase == .Over { break }
+        if m.phase == p.phase && m.n >= p.n && m.end >= p.end { break }
+        // The last part of a throw needs its true time.
+        if m.phase == .Board && p.phase == .Board && m.end < p.end { m.age = 9.0 }
+        m.update(1.0 / 60.0, rk.Hand {})
+    }
+    m.fast = false
+    m.age = 0.0
+    m.cues.clear()
+    m.r.auto = p.auto
+}
+/// Another match for the long test: all modes, teams and levels in turn.
+fn next_run(r: Rules, n: u64) -> Rules {
+    let a = (n * 3 % 8).to_u32()
+    let level = (n % 3).to_u32()
+    let q = Rules { mode: .One, teams: [a, (a + 1 + (n % 7).to_u32()) % 8], person: [true, n % 4 == 2], level, skill: [0.8, 0.3 + 0.25 * level.to_f32()], ends: 1 + (n % 2).to_u32(), each: if n % 5 == 4 { 8 } else { 4 }, wild: n % 2 == 1, seed: 90 + n, auto: true }
+    if n % 4 == 2 { q.mode = .Two }
+    if n % 4 == 3 { q.mode = .Cup }
+    q
+}

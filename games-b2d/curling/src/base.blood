@@ -1,0 +1,73 @@
+/// Numbers and small things that all files of the game use.
+namespace game
+
+/// The sheet of ice in metres. x goes to the right, y goes from the thrower to the house, and z goes up.
+/// Where the thrower lets go of the stone.
+const LET_GO: f32 = 3.2
+const NEAR_HOG: f32 = 3.6
+const HOG: f32 = 11.6
+const TEE: f32 = 17.5
+const HOUSE: f32 = 1.8
+const BACK: f32 = 19.3
+/// Half of the width of the sheet.
+const SIDE: f32 = 2.3
+/// The ice goes on behind the back line until the boards.
+const END: f32 = 20.6
+const START: f32 = -2.6
+const STONE: f32 = 0.2
+
+const WHITE: b2d.Color = b2d.Color { r: 1.0, g: 1.0, b: 1.0 }
+
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn hypot(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn sqrt(x: f32) -> f32 { std.f32.sqrt(x) }
+fn sign(x: f32) -> f32 { if x < 0.0 { -1.0 } else { 1.0 } }
+fn col(rgb: u32) -> b2d.Color { b2d.hex(rgb) }
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+
+/// The camera. It looks along the ice and down, and it never turns to the side. So each line across the ice stays level.
+@derive(Copy)
+struct Cam {
+    x: f32 = 0.0
+    y: f32 = -4.6
+    z: f32 = 3.3
+    /// How far it looks down, in radians.
+    pitch: f32 = 0.24
+    /// Units of the picture for one metre at a distance of one metre.
+    f: f32 = 900.0
+    /// The point of the picture where it looks.
+    mx: f32 = 640.0
+    my: f32 = 360.0
+}
+/// A place in the picture, and the units for one metre there. `s` is 0 behind the camera.
+@derive(Copy)
+struct Spot { x: f32, y: f32, s: f32 }
+
+fn Cam.at(c: Cam, x: f32, y: f32, z: f32) -> Spot {
+    let (sp, cp) = std.f32.sin_cos(c.pitch)
+    let (dy, dz) = (y - c.y, z - c.z)
+    let deep = dy * cp - dz * sp
+    if deep < 0.35 { return Spot { x: 0.0, y: 9999.0, s: 0.0 } }
+    let s = c.f / deep
+    Spot { x: c.mx + (x - c.x) * s, y: c.my - (dy * sp + dz * cp) * s, s }
+}
+/// How steep the camera sees the ice at a place: the height of a flat circle against its width.
+fn Cam.flat(c: Cam, y: f32) -> f32 {
+    let d = hypot(y - c.y, c.z)
+    rk.clamp(c.z / rk.max(d, 0.1), 0.05, 1.0)
+}
+/// The height of the horizon in the picture.
+fn Cam.horizon(c: Cam) -> f32 { c.my - c.f * std.f32.tan(c.pitch) }
+/// The nearest place on the ice that the picture shows.
+fn Cam.near(c: Cam, h: f32) -> f32 {
+    let a = c.pitch + std.f32.atan2(h - c.my, c.f)
+    c.y + c.z / std.f32.tan(rk.clamp(a, 0.02, 1.5))
+}
+fn Cam.mix(a: Cam, b: Cam, k: f32) -> Cam {
+    Cam { x: rk.mix(a.x, b.x, k), y: rk.mix(a.y, b.y, k), z: rk.mix(a.z, b.z, k), pitch: rk.mix(a.pitch, b.pitch, k), f: rk.mix(a.f, b.f, k), mx: b.mx, my: rk.mix(a.my, b.my, k) }
+}
+
+/// A random number around 0, mostly between -1 and 1.
+fn bell(mut d: b2d.Random) -> f32 { (d.range(-1.0, 1.0) + d.range(-1.0, 1.0) + d.range(-1.0, 1.0)) * 0.66 }

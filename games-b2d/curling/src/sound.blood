@@ -1,0 +1,244 @@
+/// All sounds. The stone, the brooms, the voices of the crowd, the cat and the heart come from numbers.
+namespace game
+
+const TURN: f32 = 6.2831853
+struct Sounds {
+    clack: [b2d.Sound; 3]
+    knock: b2d.Sound
+    broom: [b2d.Sound; 3]
+    hey: [b2d.Sound; 4]
+    hurry: [b2d.Sound; 2]
+    clap: b2d.Sound
+    bell: b2d.Sound
+    point: b2d.Sound
+    win: b2d.Sound
+    win2: b2d.Sound
+    boom: b2d.Sound
+    split: b2d.Sound
+    move_: b2d.Sound
+    choose: b2d.Sound
+    ooh: b2d.Sound
+    aww: b2d.Sound
+    yay: b2d.Sound
+    meow: b2d.Sound
+    heart: b2d.Sound
+    sad: b2d.Sound
+    pull: b2d.Sound
+    tick: b2d.Sound
+    roll: b2d.Loop
+    brush: b2d.Loop
+    crowd: b2d.Loop
+}
+
+/// Noise that repeats without a gap. `soft` takes high tones away, `cut` takes low ones away, and `wave` lets it swell `beats` times.
+fn noise_loop(mut g: b2d.Game, seconds: f32, soft: f32, cut: f32, wave: f32, beats: f32, seed: u64) -> b2d.Sound needs { b2d.Host } {
+    let n = (seconds * 22050.0).to_u64()
+    let over: u64 = 3000
+    let d = b2d.Random.new(seed)
+    let raw: Vec<f32> = Vec.with_capacity(n + over)
+    let (a, b, low): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in 0..n + over {
+        a += (d.range(-1.0, 1.0) - a) * soft
+        b += (a - b) * rk.min(1.0, soft * 1.6)
+        low += (b - low) * cut
+        raw.push((b - low) * (1.0 - wave * 0.5 * (1.0 + sin(i.to_f32() / n.to_f32() * TURN * beats))))
+    }
+    let most: f32 = 0.001
+    for x in raw { most = rk.max(most, abs(x)) }
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        // The end goes over into the start.
+        let k = if i < over { i.to_f32() / over.to_f32() } else { 1.0 }
+        let x = if i < over { raw[i] * sqrt(k) + raw[n + i] * sqrt(1.0 - k) } else { raw[i] }
+        out.push((rk.clamp(x / most, -1.0, 1.0) * 26000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+
+/// Voices that sing one vowel together. `from` and `to` are the tone at the start and at the end, in Hz,
+/// and `f1`, `f2` are the two tones that make the vowel.
+fn voices(mut g: b2d.Game, seconds: f32, from: f32, to: f32, f1: f32, f2: f32, n: u32, seed: u64) -> b2d.Sound needs { b2d.Host } {
+    let rate: f32 = 16000.0
+    let long = (seconds * rate).to_u64()
+    let sum: Vec<f32> = Vec.filled<f32>(long, 0.0)
+    let d = b2d.Random.new(seed)
+    for v in 0..n {
+        let high: f32 = if v % 3 == 2 { 1.9 } else if v % 3 == 1 { 1.45 } else { 1.0 }
+        let tone = high * d.range(0.9, 1.1)
+        let late = if n > 1 { d.range(0.0, 0.16) * rate } else { 0.0 }
+        let shake = d.range(4.0, 6.5)
+        let loud = d.range(0.6, 1.0)
+        for h in 1..9u32 {
+            let turn = d.range(0.0, TURN)
+            for i in 0..long {
+                let t = i.to_f32() - late
+                if t < 0.0 { continue }
+                let k = t / long.to_f32()
+                let f = rk.mix(from, to, k * k) * tone * (1.0 + 0.012 * sin(t / rate * TURN * shake)) * h.to_f32()
+                turn += f / rate * TURN
+                if turn > 1000.0 { turn -= TURN * 150.0 }
+                let (a, b) = ((f - f1) / 130.0, (f - f2) / 190.0)
+                let w = 1.0 / (1.0 + a * a) + 0.5 / (1.0 + b * b) + 0.03
+                let e = rk.min(1.0, k * 9.0) * rk.min(1.0, (1.0 - k) * 2.6)
+                sum[i] += sin(turn) * w * e * loud / h.to_f32().max(1.0)
+            }
+        }
+    }
+    finish_sound(mut g, move sum, 16000)
+}
+fn finish_sound(mut g: b2d.Game, move sum: Vec<f32>, rate: i32) -> b2d.Sound needs { b2d.Host } {
+    let most: f32 = 0.001
+    for x in sum { most = rk.max(most, abs(x)) }
+    let out: Vec<i16> = Vec.with_capacity(sum.len())
+    for x in sum { out.push((x / most * 27000.0).to_i16()) }
+    g.make_sound(rate, 1, move out)
+}
+
+/// The cat: one voice whose vowel opens and closes.
+fn make_meow(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n: u64 = 11000
+    let sum: Vec<f32> = Vec.filled<f32>(n, 0.0)
+    for h in 1..13u32 {
+        let turn: f32 = 0.0
+        for i in 0..n {
+            let k = i.to_f32() / n.to_f32()
+            let open = sin(rk.clamp(k * 1.15, 0.0, 1.0) * 3.14159)
+            let f = (420.0 + 300.0 * sin(rk.min(1.0, k * 1.3) * 2.6)) * h.to_f32()
+            turn += f / 16000.0 * TURN
+            if turn > 1000.0 { turn -= TURN * 150.0 }
+            let (a, b) = ((f - rk.mix(320.0, 950.0, open)) / 200.0, (f - rk.mix(2300.0, 1500.0, open)) / 320.0)
+            let w = 1.0 / (1.0 + a * a) + 0.8 / (1.0 + b * b)
+            sum[i] += sin(turn) * w * rk.min(1.0, k * 14.0) * rk.min(1.0, (1.0 - k) * 4.0)
+        }
+    }
+    finish_sound(mut g, move sum, 16000)
+}
+/// Two low knocks.
+fn make_heart(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let sum: Vec<f32> = Vec.filled<f32>(7000, 0.0)
+    for i in 0..7000u64 {
+        for q in 0..2u32 {
+            let t = i.to_f32() / 16000.0 - q.to_f32() * 0.17
+            if t > 0.0 { sum[i] += sin(t * TURN * (52.0 + 60.0 * std.f32.exp(-t * 50.0))) * std.f32.exp(-t * 17.0) * rk.min(1.0, t * 400.0) * (if q == 0 { 1.0 } else { 0.7 }) }
+        }
+    }
+    finish_sound(mut g, move sum, 16000)
+}
+/// Three notes of a horn that is not happy.
+fn make_sad(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let notes: [f32; 3] = [311.1, 293.7, 233.1]
+    let n: u64 = 24000
+    let sum: Vec<f32> = Vec.filled<f32>(n, 0.0)
+    for h in 1..9u32 {
+        let turn: f32 = 0.0
+        for i in 0..n {
+            let t = i.to_f32() / 16000.0
+            let q = rk.min(2.0, std.f32.floor(t / 0.36))
+            let u = t - q * 0.36
+            let long: f32 = if q == 2.0 { 0.78 } else { 0.34 }
+            let f = notes[q.to_u64()] * (1.0 + (if q == 2.0 { 0.02 * sin(t * 34.0) - 0.05 * u } else { 0.0 })) * h.to_f32()
+            turn += f / 16000.0 * TURN
+            if turn > 1000.0 { turn -= TURN * 150.0 }
+            let wah = 500.0 + 900.0 * sin(rk.clamp(u / long, 0.0, 1.0) * 3.14159)
+            let w = 1.0 / (1.0 + (f / wah) * (f / wah) * (f / wah))
+            sum[i] += sin(turn) * w * rk.min(1.0, u * 40.0) * rk.clamp((long - u) * 14.0, 0.0, 1.0)
+        }
+    }
+    finish_sound(mut g, move sum, 16000)
+}
+/// The magnet: a tone that shakes and rises.
+fn make_pull(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n: u64 = 14000
+    let sum: Vec<f32> = Vec.filled<f32>(n, 0.0)
+    let turn: f32 = 0.0
+    for i in 0..n {
+        let k = i.to_f32() / n.to_f32()
+        turn += (90.0 + 160.0 * k) * (1.0 + 0.3 * sin(k * 90.0)) / 16000.0 * TURN
+        sum[i] = (sin(turn) + 0.5 * sin(turn * 2.0) + 0.3 * sin(turn * 5.0)) * sin(k * 3.14159)
+    }
+    finish_sound(mut g, move sum, 16000)
+}
+
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    let quiet = b2d.Play { volume: 0.0 }
+    let roll = noise_loop(mut g, 3.0, 0.028, 0.003, 0.35, 11.0, 5)
+    let brush = noise_loop(mut g, 1.0, 0.5, 0.12, 0.9, 7.0, 9)
+    let crowd = g.load_sound("crowd.ogg")?
+    Sounds {
+        clack: [g.load_sound("clack1.ogg")?, g.load_sound("clack2.ogg")?, g.load_sound("clack3.ogg")?], knock: g.load_sound("knock.ogg")?
+        broom: [g.load_sound("broom1.ogg")?, g.load_sound("broom2.ogg")?, g.load_sound("broom3.ogg")?]
+        hey: [g.load_sound("hey1.ogg")?, g.load_sound("hey2.ogg")?, g.load_sound("hey3.ogg")?, g.load_sound("hey4.ogg")?], hurry: [g.load_sound("hurry.ogg")?, g.load_sound("hurry2.ogg")?]
+        clap: g.load_sound("clap.ogg")?, bell: g.load_sound("bell.ogg")?, point: g.load_sound("point.ogg")?, win: g.load_sound("win.ogg")?, win2: g.load_sound("win2.ogg")?
+        boom: g.load_sound("boom.ogg")?, split: g.load_sound("split.ogg")?, move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?, tick: g.load_sound("move.ogg")?
+        ooh: voices(mut g, 1.3, 190.0, 150.0, 330.0, 850.0, 9, 3), aww: voices(mut g, 1.4, 215.0, 130.0, 600.0, 950.0, 9, 5), yay: voices(mut g, 1.5, 200.0, 285.0, 700.0, 1700.0, 10, 8)
+        meow: make_meow(mut g), heart: make_heart(mut g), sad: make_sad(mut g), pull: make_pull(mut g)
+        roll: g.play_loop(roll, quiet), brush: g.play_loop(brush, quiet), crowd: g.play_loop(crowd, quiet)
+    }
+}
+
+/// How high each team shouts.
+const VOICE: [f32; 8] = [0.62, 0.82, 0.75, 1.5, 0.9, 1.25, 0.58, 0.68]
+
+/// Play one cue.
+fn Sounds.tell(s: Sounds, mut g: b2d.Game, m: Match, q: Cue) needs { b2d.Host } {
+    let any = g.random(0.93, 1.08)
+    let pan = rk.clamp(q.x / 3.5, -0.6, 0.6)
+    let small: f32 = if m.r.mode == .Demo { 0.55 } else { 1.0 }
+    match q.what {
+        .Clack => {
+            let v = rk.clamp(0.22 + q.k * 0.24, 0.0, 1.0) * small
+            g.play_with(s.clack[g.random_below(2)], b2d.Play { volume: v, pitch: any * 0.78, pan })
+            g.play_with(s.clack[2], b2d.Play { volume: v * 0.8, pitch: any * 0.62, pan })
+            if q.k > 1.4 { g.play_with(s.knock, b2d.Play { volume: v * 0.4, pitch: any * 0.7, pan }) }
+        }
+        .Boom => { g.play_with(s.boom, b2d.Play { volume: small, pitch: 0.7 }); g.play_with(s.split, b2d.Play { volume: 0.6 * small, pitch: 0.6 }) }
+        .Split => { g.play_with(s.split, b2d.Play { volume: 0.8 * small, pitch: 1.1 }) }
+        .Out | .Hog => { g.play_with(s.clack[2], b2d.Play { volume: rk.clamp(0.2 + q.k * 0.2, 0.0, 0.8) * small, pitch: 0.5 * any, pan }) }
+        .Pull => { g.play_with(s.pull, b2d.Play { volume: 0.6 * small }) }
+        .Let => { g.play_with(s.broom[1], b2d.Play { volume: 0.5 * small, pitch: 0.6 }) }
+        .Tick => { g.play_with(s.tick, b2d.Play { volume: 0.22, pitch: 1.0 + q.k * 0.9 }) }
+        .Turn => { g.play_with(s.choose, b2d.Play { volume: 0.4, pitch: if q.k > 0.5 { 0.85 } else { 1.0 } }) }
+        .Spin => { g.play_with(s.broom[0], b2d.Play { volume: 0.5, pitch: if q.k > 0.0 { 1.1 } else { 0.8 } }) }
+        .Cheer => { g.play_with(s.yay, b2d.Play { volume: (0.35 + 0.35 * q.k) * small, pitch: any }); g.play_with(s.clap, b2d.Play { volume: (0.35 + 0.4 * q.k) * small }) }
+        .Ooh => { g.play_with(s.ooh, b2d.Play { volume: 0.55 * q.k * small, pitch: any }) }
+        .Groan => { g.play_with(s.aww, b2d.Play { volume: 0.6 * q.k * small, pitch: any }) }
+        .Clap => { g.play_with(s.clap, b2d.Play { volume: 0.5 * q.k * small, pitch: 1.0 }) }
+        .Point => { g.play_with(s.point, b2d.Play { volume: 0.55 * small, pitch: 0.8 + 0.14 * q.k }) }
+        .None_ => { g.play_with(s.clack[2], b2d.Play { volume: 0.5 * small, pitch: 0.7 }) }
+        .Bell => { g.play_with(s.bell, b2d.Play { volume: 0.5 * small, pitch: 0.62 }) }
+        .Win => { g.play_with(if m.r.wild { s.win2 } else { s.win }, b2d.Play { volume: 0.9 * small }); g.play_with(s.clap, b2d.Play { volume: 0.8 * small }); g.play_with(s.yay, b2d.Play { volume: 0.6 * small }) }
+        .Lose => { g.play_with(s.sad, b2d.Play { volume: 0.55 }); g.play_with(s.clap, b2d.Play { volume: 0.35 }) }
+        .Sweep => { g.play_with(s.broom[2], b2d.Play { volume: 0.5 * small, pitch: any }) }
+        .Meow => { g.play_with(s.meow, b2d.Play { volume: 0.55 * small, pitch: any * q.k }) }
+        .Paw => { g.play_with(s.broom[0], b2d.Play { volume: 0.7 * small }); g.play_with(s.clack[2], b2d.Play { volume: 0.4 * small, pitch: 0.9 }) }
+        .Hop | .Stone => {}
+        .Star => { g.play_with(s.win2, b2d.Play { volume: 0.8 }) }
+        .Fail => { g.play_with(s.sad, b2d.Play { volume: 0.4 }) }
+        .Heart => { g.play_with(s.heart, b2d.Play { volume: 0.9 * q.k }) }
+        .Shout => {
+            let who = m.r.teams[q.k.to_u64()].to_u64()
+            let fast = m.say == "Hurry! Hard!"
+            let v = VOICE[who]
+            if fast && v > 0.7 { g.play_with(s.hurry[flag(v > 1.1).to_u64()], b2d.Play { volume: 0.6 * small, pitch: rk.clamp(v, 0.8, 1.25) }) } else { g.play_with(s.hey[g.random_below(4)], b2d.Play { volume: 0.5 * small, pitch: v * any }) }
+        }
+    }
+}
+/// The deep roll of the stone follows its speed, and the brush follows the brooms.
+fn Sounds.follow(s: Sounds, mut g: b2d.Game, m: Match, on: bool) needs { b2d.Host } {
+    let (v, near): (f32, f32) = (0.0, 0.0)
+    if on && (m.phase == .Run || m.phase == .Cat) { for i in 0..m.rink.n { let q = m.rink.s[i]; if q.state == .Go { v = rk.max(v, hypot(q.vx, q.vy)) } } }
+    if on && m.phase == .Glide { v = 1.6 * m.glide }
+    let small: f32 = if m.r.mode == .Demo { 0.5 } else { 1.0 }
+    let k = rk.clamp(v / 4.2, 0.0, 1.4)
+    g.change_loop(s.roll, b2d.Play { volume: rk.min(0.85, 0.95 * sqrt(k)) * small, pitch: (0.55 + 0.65 * k) * (0.45 + 0.55 * m.pace) })
+    near = if on && m.phase == .Run { m.effort } else { 0.0 }
+    g.change_loop(s.brush, b2d.Play { volume: 0.5 * near * small, pitch: 0.85 + 0.4 * near })
+    // The people talk, hold their breath, and shout when they are happy.
+    let talk = if on { (0.13 + 0.3 * rk.min(1.0, m.joy)) * (1.0 - 0.95 * m.hush) * (0.6 + 0.4 * small) } else { 0.0 }
+    g.change_loop(s.crowd, b2d.Play { volume: talk, pitch: 1.0 + 0.06 * m.joy })
+}
+fn Sounds.hold(s: Sounds, mut g: b2d.Game, on: bool) needs { b2d.Host } {
+    g.pause_loop(s.roll, on)
+    g.pause_loop(s.brush, on)
+    g.pause_loop(s.crowd, on)
+}

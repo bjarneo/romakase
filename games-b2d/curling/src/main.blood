@@ -1,0 +1,211 @@
+/// Curling Night: stones, brooms and a village that looks on.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Choose, Cup, Puzzles, Play }
+
+/// The song for what happens now.
+fn song_of(s: Screen, m: Match) -> u32 { if s != .Play { 0 } else if m.r.wild { 2 } else { 1 } }
+const SONGS: [str; 3] = ["title.ogg", "match.ogg", "wild.ogg"]
+
+fn demo(n: u64) -> Match {
+    let a = (n * 3 % 8).to_u32()
+    Match.new(Rules { mode: .Demo, teams: [a, (a + 1 + (n % 7).to_u32()) % 8], skill: [0.8, 0.8], ends: 2, each: 4, wild: n % 2 == 1, seed: 20 + n })
+}
+fn Book.friendly(b: Book, two: bool, seed: u64) -> Rules {
+    let good: f32 = match b.level { 0 => 0.0, 1 => 0.45, _ => 0.85 }
+    Rules { mode: if two { .Two } else { .One }, teams: [b.mine, b.other], person: [true, two], level: b.level, skill: [0.6, good], ends: if b.long == 1 { 6 } else { 3 }, each: if b.long == 1 { 8 } else { 4 }, wild: b.wild == 1, seed }
+}
+fn Book.cup_match(b: Book, seed: u64) -> Rules {
+    let good: f32 = match b.cup.round { 0 => 0.0, 1 => 0.25, _ => 0.45 }
+    Rules { mode: .Cup, teams: [b.cup.you, b.cup.other()], person: [true, false], level: if b.cup.round == 0 { 0 } else { 1 }, skill: [0.6, good], ends: if b.cup.round == 2 { 4 } else { 3 }, each: 4, wild: b.cup.wild, seed, round: b.cup.round }
+}
+fn Book.puzzle_match(b: Book, i: u32, seed: u64) -> Rules { Rules { mode: .Puzzle, teams: [1, 2], person: [true, false], level: 0, puzzle: i, seed } }
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Curling Night", background: b2d.hex(0x0E2A30) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, paper: b2d.hex(CREAM), main: b2d.hex(0xE8872E), box: b2d.hex(0x24646A) }
+        let a = Art.load(mut g)?
+        let start = rk.scene()
+        let keeps = start == ""
+        // Numbers for the makers of the game.
+        let text = ""
+        for i in 0..17u64 { if start == "measure${i}" { text = measure(i) } }
+        if start == "puzzles" { text = measure_puzzles() }
+        for i in 0..8u64 { if start == "team${i}" { text = measure_team(i.to_u32()) } }
+        if start == "book" { text = check_book() }
+        if start == "ways" { text = check_ways() }
+        if start == "cups" { text = check_cups() }
+        for i in 0..6u64 { if start == "person${i}" { text = measure_person((i % 3).to_u32(), i > 2) } }
+        let out = rk.env("RK_OUT")
+        // The picture of a test that is not a film comes at the speed of a screen.
+        if out != "" { g.frame_rate(60.0) }
+        if out != "" && text != "" { b2d.write_file(out, std.bytes.of_str(text))? }
+
+        let book = Book {}
+        if keeps { let found = g.load("book.txt") catch { _ => .None }; if found is .Some(s) { book = Book.read(s) } }
+        let snd = Sounds.load(mut g)?
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let menu = rk.Menu.new()
+        let vil = Village.new()
+        let show = Show.new()
+        show.pads = keeps
+        let dice = b2d.Random.new(if keeps { g.random_below(900000) + 1 } else { 7 })
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let choice = Choice {}
+        let demos: u64 = 0
+        let m = demo(0)
+        let rules = m.r
+        let at: u32 = 0
+        let age: f32 = 0.0
+        let written = false
+        let auto = false
+        let runs: u64 = 0
+
+        // Places where a test can start.
+        let place = Place.of(start)
+        if place.on {
+            auto = place.auto
+            screen = place.screen
+            book = place.book
+            choice = place.choice
+            at = place.puzzle
+            if screen == .Play { rules = place.rules; m = Match.new(rules); m.prepare(place) }
+        }
+        let song = song_of(screen, m)
+        g.play_music(SONGS[song.to_u64()])?
+        g.music_volume(0.5)
+        let held = false
+        let (heavy, sum): (f32, f32) = (0.0, 0.0)
+        let frames: u32 = 0
+
+        while g.next() {
+            let v = rk.View.of(g)
+            let dt = g.dt()
+            hands.read(g)
+            let h = hands.all
+            let wish = pause.update(mut g, hands, screen == .Play)
+            if wish == .Again { m = Match.new(rules); written = false; show.snap = true }
+            if wish == .Home { next = if m.r.mode == .Puzzle { .Puzzles } else if m.r.mode == .Cup { .Cup } else { .Title }; wipe.close() }
+            if start == "pause" && age > 1.5 { pause.on = true }
+            if pause.on != held { held = pause.on; snd.hold(mut g, held) }
+            if !pause.on {
+                age += dt
+                if screen != .Play && (h.step_y != 0 || h.step_x != 0) { g.play_with(snd.move_, b2d.Play { volume: 0.5, pitch: g.random(0.95, 1.1) }) }
+                let to: Option<Screen> = .None
+                if !wipe.busy() {
+                    match screen {
+                        .Title => {
+                            if menu.update(g, h, 5) is .Some(n) {
+                                if n == 4 { g.quit() } else {
+                                    to = .Some(match n { 1 => .Cup, 2 => .Puzzles, _ => .Choose })
+                                    choice = Choice { two: n == 3 }
+                                    if n == 1 { if !book.cup.on || book.cup.done() { to = .Some(.Choose); choice = Choice { cup: true } } }
+                                }
+                            }
+                        }
+                        .Choose => {
+                            if h.b_hit { to = .Some(.Title) } else if choice.update(mut book, h, dt) {
+                                if choice.cup { book.cup = Cup.start(book.mine, book.wild == 1, mut dice); to = .Some(.Cup) } else { rules = book.friendly(choice.two, seed_of(mut dice)); to = .Some(.Play) }
+                                book.keep(mut g, keeps)
+                            }
+                        }
+                        .Cup => {
+                            if age > 0.4 {
+                                if h.b_hit { to = .Some(.Title) }
+                                if h.a_hit { if book.cup.done() { to = .Some(.Choose); choice = Choice { cup: true } } else { rules = book.cup_match(seed_of(mut dice)); to = .Some(.Play) } }
+                                if h.c_hit && !book.cup.done() { to = .Some(.Choose); choice = Choice { cup: true } }
+                            }
+                        }
+                        .Puzzles => {
+                            if h.step_x != 0 { at = if h.step_x > 0 { (at + 1) % 24 } else { (at + 23) % 24 } }
+                            if h.step_y != 0 { at = if h.step_y > 0 { (at + 6) % 24 } else { (at + 18) % 24 } }
+                            if h.b_hit { to = .Some(.Title) }
+                            if h.a_hit && age > 0.3 { if book.open(at) { rules = book.puzzle_match(at, seed_of(mut dice)); to = .Some(.Play) } else { g.play_with(snd.clack[2], b2d.Play { volume: 0.5, pitch: 0.6 }) } }
+                        }
+                        .Play => {
+                            let go = h.a_hit || (auto && m.age > 3.0)
+                            if m.phase == .Judge && m.age > 0.5 {
+                                if go {
+                                    if m.solved {
+                                        // The next one that is open.
+                                        at = (m.r.puzzle + 1) % 24
+                                        if !book.open(at) { to = .Some(.Puzzles) } else { rules = book.puzzle_match(at, seed_of(mut dice)); to = .Some(.Play) }
+                                        if auto { rules = book.puzzle_match(at, 5); to = .Some(.Play) }
+                                    } else { m.try_again() }
+                                }
+                                if h.b_hit { at = m.r.puzzle; to = .Some(.Puzzles) }
+                            }
+                            if m.phase == .Over && m.age > 2.0 && (h.a_hit || (auto && m.age > 6.0)) {
+                                if auto { runs += 1; rules = next_run(rules, runs); to = .Some(.Play) }
+                                else if m.r.mode == .Cup { to = .Some(.Cup) } else { rules.seed = seed_of(mut dice); to = .Some(.Play) }
+                            }
+                            if m.phase == .Over && m.age > 2.0 && h.b_hit && m.r.mode != .Cup { to = .Some(.Title) }
+                        }
+                    }
+                }
+                if to is .Some(s) { g.play_with(snd.choose, b2d.Play { volume: 0.7 }); next = s; wipe.close() }
+                if wipe.update(dt) {
+                    screen = next
+                    age = 0.0
+                    menu = rk.Menu.new()
+                    choice.age = 0.0
+                    if screen == .Play { vil.paper.clear(); m = Match.new(rules); m.r.auto = auto; show.snap = true; written = false; vil.trail.clear() }
+                    else if m.r.mode != .Demo { demos += 1; m = demo(demos); show.snap = true; vil.trail.clear() }
+                    let s = song_of(screen, m)
+                    if s != song { song = s; g.play_music_with(SONGS[song.to_u64()], b2d.Song { fade: 0.8 })? }
+                }
+
+                // The demo behind the title starts again after a while.
+                if m.r.mode == .Demo && m.phase == .Over && m.age > 6.0 { demos += 1; m = demo(demos); show.snap = true }
+                let mine = if m.r.mode == .Demo || wipe.busy() { rk.Hand {} } else { h }
+                m.update(dt, mine)
+                // The turn of the others can go quicker.
+                if h.b && !m.is_person() && m.r.mode != .Demo && (m.phase == .Aim || m.phase == .Load || m.phase == .Glide || m.phase == .Run) { m.update(dt, rk.Hand {}); m.update(dt, rk.Hand {}) }
+                if h.c_hit && m.r.mode == .Puzzle && m.phase == .Aim && m.tries >= 2 { m.show_way(!m.hint) }
+                for q in m.cues { snd.tell(mut g, m, q); q.show(mut g, mut vil, mut show, m) }
+                m.cues.clear()
+                vil.follow(mut g, m, show.cam, dt)
+                vil.update(dt * (1.0 - 0.5 * m.hush))
+                show.update(m, v, g, dt)
+                // Write the result one time.
+                if !written && (m.phase == .Over || (m.phase == .Judge && m.solved)) && m.r.mode != .Demo {
+                    written = true
+                    book.write(m, mut dice)
+                    book.keep(mut g, keeps)
+                }
+            }
+            snd.follow(mut g, m, !pause.on && screen != .Puzzles)
+            g.music_volume(0.5 * (1.0 - 0.75 * m.hush) * (if m.phase == .Over && screen == .Play && m.age < 4.0 { 0.25 } else { 1.0 }))
+
+            let t = show.t
+            show.draw(mut g, a, l, v, vil, m)
+            v.hud(mut g)
+            match screen {
+                .Title => {
+                    draw_title(mut g, l, a, v, book, t)
+                    menu.draw(mut g, l, ["Match", "Village Cup", "Puzzles", "2 players", "End"], v.w * 0.5, v.h - 384.0)
+                }
+                .Choose => { choice.draw(mut g, l, a, v, book, t) }
+                .Cup => { book.cup.draw(mut g, l, a, v, age, t) }
+                .Puzzles => { draw_puzzles(mut g, l, a, v, book, at, t) }
+                .Play => { m.draw_hud(mut g, l, a, v, show, t) }
+            }
+            if screen == .Play { vil.draw_paper(mut g, v) }
+            pause.draw(mut g, v, l)
+            wipe.draw(mut g, v, b2d.hex(0x0E2A30))
+            // How long the work of a picture is, for the makers of the game.
+            if out != "" {
+                let w = g.stats().work
+                frames += 1
+                if frames > 30 { heavy = rk.max(heavy, w); sum += w }
+                if frames % 300 == 0 { b2d.write_file(out, std.bytes.of_str("${start}: ${frames} pictures, work ${sum / (frames - 30).to_f32()} ms, most ${heavy} ms, ${g.stats().quads} images, ${g.stats().draws} orders, ${runs} matches\n"))? }
+            }
+        }
+    }
+}

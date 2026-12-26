@@ -1,0 +1,423 @@
+/// The stones on the ice: how they slow down, curl and hit each other. The computer uses the same rules to think.
+namespace game
+
+/// What stops a stone, in metres for each second and second.
+const SLOW: f32 = 0.5
+/// How strongly a stone turns to the side of its spin. It turns more when it gets slow.
+const CURL: f32 = 0.085
+const BOUNCE: f32 = 0.9
+const STEP: f32 = 0.0083333333
+const MOST: u64 = 28
+
+@derive(Copy, Eq)
+enum Kind { Plain, Bomb, Ghost, Heavy, Magnet, Hot, Split, Chip }
+@derive(Copy, Eq)
+enum State { Rest, Go, Out }
+
+@derive(Copy)
+struct Stone {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    /// Where it was before the last step, to draw between two steps.
+    px: f32 = 0.0
+    py: f32 = 0.0
+    spin: f32 = 0.0
+    angle: f32 = 0.0
+    r: f32 = STONE
+    m: f32 = 1.0
+    /// How much it curls.
+    curl: f32 = 1.0
+    /// The look, and the side in the match: 0 or 1.
+    team: u32 = 0
+    side: u32 = 0
+    kind: Kind = Kind.Plain
+    state: State = State.Rest
+    /// Something touched it since the last throw.
+    hit: bool = false
+    /// A ghost is not solid before it stops.
+    solid: bool = true
+    /// Seconds until the bomb goes off, or how long the magnet still pulls.
+    fuse: f32 = 0.0
+    /// The number that a puzzle gives it.
+    mark: u32 = 0
+}
+/// A round place where the ice is not as usual: wet ice is quick, and rough ice is slow.
+@derive(Copy)
+struct Patch { x: f32 = 0.0, y: f32 = 0.0, r: f32 = 0.0, slow: f32 = 1.0 }
+@derive(Copy, Eq)
+enum Did { Clack, Boom, Split, Stop, Out, Pull }
+@derive(Copy)
+struct Happen { what: Did = Did.Clack, x: f32 = 0.0, y: f32 = 0.0, hard: f32 = 0.0, who: u64 = 0 }
+
+@derive(Copy)
+struct Rink {
+    s: [Stone; 28]
+    n: u64
+    patch: [Patch; 12]
+    np: u64
+    /// The stone that somebody threw last.
+    thrown: u64
+    /// The work of the sweepers, 0 to 1, and to which side they work.
+    effort: f32
+    lean: f32
+    /// How good the sweepers of this team are.
+    strong: f32
+    /// Who sits on the thrown stone makes it slower.
+    load: f32
+    clock: f32
+    last_wet: f32
+    /// Whether the thrown stone met another one.
+    met: bool
+    ev: [Happen; 12]
+    ne: u64
+}
+
+/// A throw: where the line meets the middle of the house, how quick the stone is, and the side of the spin.
+@derive(Copy)
+struct Throw { aim: f32 = 0.0, speed: f32 = 3.8, spin: f32 = 1.0 }
+
+fn Rink.new() -> Rink {
+    Rink { s: [Stone {}; 28], n: 0, patch: [Patch {}; 12], np: 0, thrown: 0, effort: 0.0, lean: 0.0, strong: 1.0, load: 1.0, clock: 0.0, last_wet: 0.0, met: false, ev: [Happen {}; 12], ne: 0 }
+}
+/// The speed that brings a stone from the hand to this place, on plain ice.
+fn speed_to(y: f32) -> f32 { sqrt(2.0 * SLOW * rk.max(0.1, y - LET_GO)) }
+fn stops_at(speed: f32) -> f32 { LET_GO + speed * speed / (2.0 * SLOW) }
+
+fn Rink.add(mut r: Rink, s: Stone) -> u64 {
+    // Use the place of a stone that is out before the list gets longer.
+    for i in 0..r.n { if r.s[i].state == .Out && r.n > 20 { r.s[i] = s; return i } }
+    if r.n >= MOST { return MOST - 1 }
+    r.s[r.n] = s
+    r.n += 1
+    r.n - 1
+}
+fn make_stone(team: u32, side: u32, kind: Kind) -> Stone {
+    let t = TEAMS[team.to_u64()]
+    let s = Stone { team, side, kind, m: t.mass, curl: t.curl }
+    if kind == .Heavy { s.m = 2.8; s.r = 0.235 }
+    if kind == .Ghost { s.solid = false }
+    s
+}
+/// Put a stone in the hand and let it go.
+fn Rink.throw(mut r: Rink, s: Stone, t: Throw) {
+    let q = s
+    let (dx, dy) = (t.aim, TEE)
+    let l = hypot(dx, dy)
+    q.x = t.aim * LET_GO / TEE
+    q.y = LET_GO
+    q.px = q.x
+    q.py = q.y
+    q.vx = dx / l * t.speed
+    q.vy = dy / l * t.speed
+    q.spin = t.spin
+    q.state = .Go
+    r.thrown = r.add(q)
+    r.strong = TEAMS[s.team.to_u64()].broom
+    r.effort = 0.0
+    r.lean = 0.0
+    r.load = 1.0
+    r.met = false
+    r.last_wet = 0.0
+    for i in 0..r.n { if i != r.thrown { r.s[i].hit = false } }
+}
+fn Rink.tell(mut r: Rink, what: Did, x: f32, y: f32, hard: f32, who: u64) {
+    if r.ne < 12 { r.ev[r.ne] = Happen { what, x, y, hard, who }; r.ne += 1 }
+}
+/// Nothing moves any more, and no bomb waits.
+fn Rink.quiet(r: Rink) -> bool {
+    for i in 0..r.n {
+        if r.s[i].state == .Go { return false }
+        if r.s[i].fuse > 0.0 && r.s[i].state != .Out { return false }
+    }
+    true
+}
+fn Rink.wet(mut r: Rink, x: f32, y: f32, rad: f32) {
+    if r.np >= 12 { return }
+    r.patch[r.np] = Patch { x, y, r: rad, slow: 0.42 }
+    r.np += 1
+}
+
+fn Rink.boom(mut r: Rink, i: u64) {
+    let b = r.s[i]
+    r.tell(.Boom, b.x, b.y, 1.0, i)
+    for k in 0..r.n {
+        let o = r.s[k]
+        if k == i || o.state == .Out || !o.solid { continue }
+        let (dx, dy) = (o.x - b.x, o.y - b.y)
+        let d = rk.max(0.05, hypot(dx, dy))
+        if d > 1.9 { continue }
+        let v = (3.4 * (1.0 - d / 2.1) + 0.3) / sqrt(o.m)
+        o.vx += dx / d * v
+        o.vy += dy / d * v
+        o.state = .Go
+        o.hit = true
+        r.s[k] = o
+    }
+    b.state = .Out
+    b.fuse = 0.0
+    b.vx = 0.0
+    b.vy = 0.0
+    r.s[i] = b
+}
+fn Rink.break_up(mut r: Rink, i: u64) {
+    let a = r.s[i]
+    r.tell(.Split, a.x, a.y, 1.0, i)
+    a.kind = .Chip
+    a.r = 0.14
+    a.m = 0.5
+    let v = hypot(a.vx, a.vy)
+    r.s[i] = a
+    for side in [-1.0f32, 1.0] {
+        let b = a
+        let (sn, cs) = std.f32.sin_cos(side * 0.17)
+        b.vx = (a.vx * cs - a.vy * sn) * 0.96
+        b.vy = (a.vx * sn + a.vy * cs) * 0.96
+        if v > 0.01 {
+            b.x -= a.vy / v * side * -0.0 + a.vy / v * side * 0.29
+            b.y += a.vx / v * side * 0.29
+        }
+        b.px = b.x
+        b.py = b.y
+        r.add(b)
+    }
+}
+
+/// One step of STEP seconds.
+fn Rink.step(mut r: Rink) {
+    let dt = STEP
+    r.clock += dt
+    let any = false
+    for i in 0..r.n {
+        let s = r.s[i]
+        if s.state == .Out { continue }
+        if s.fuse > 0.0 {
+            any = true
+            s.fuse -= dt
+            r.s[i].fuse = s.fuse
+            if s.kind == .Bomb && s.fuse <= 0.0 { r.boom(i); continue }
+        }
+        if s.state != .Go { continue }
+        any = true
+        s.px = s.x
+        s.py = s.y
+        let v = hypot(s.vx, s.vy)
+        let slow = SLOW
+        for k in 0..r.np {
+            let p = r.patch[k]
+            let (dx, dy) = (s.x - p.x, s.y - p.y)
+            if dx * dx + dy * dy < p.r * p.r { slow = SLOW * p.slow }
+        }
+        let curl = CURL * s.curl * s.spin
+        let turn: f32 = 0.0
+        if i == r.thrown {
+            slow *= (1.0 - 0.24 * r.effort * r.strong) * r.load
+            curl *= 1.0 - 0.5 * r.effort
+            turn = r.lean * r.effort * 0.035 * r.strong
+        }
+        let w = v - slow * dt
+        if w <= 0.0 {
+            s.vx = 0.0
+            s.vy = 0.0
+            s.state = .Rest
+            r.s[i] = s
+            r.stopped(i)
+            continue
+        }
+        let a = (curl / (v + 0.6) + turn) * dt
+        // A small turn of the way, and the mean speed of this step.
+        let (ux, uy) = ((s.vx + s.vy * a) / v, (s.vy - s.vx * a) / v)
+        let mean = (v + w) * 0.5 * dt
+        s.x += ux * mean
+        s.y += uy * mean
+        s.vx = ux * w
+        s.vy = uy * w
+        s.angle += s.spin * (0.5 + 0.35 * v) * dt
+        if abs(s.x) > SIDE - s.r * 0.5 || s.y > BACK + s.r {
+            s.state = .Out
+            r.s[i] = s
+            r.tell(.Out, s.x, s.y, v, i)
+            continue
+        }
+        r.s[i] = s
+        if s.kind == .Hot && i == r.thrown && s.y > HOG && v < 2.6 && s.y - r.last_wet > 0.42 && r.np < 10 { r.last_wet = s.y; r.wet(s.x, s.y - 0.1, 0.3) }
+        if s.kind == .Split && s.y > TEE - 4.4 { r.break_up(i) }
+        if s.kind == .Magnet && v < 1.9 { r.pull(i, dt) }
+    }
+    if !any { return }
+    for i in 0..r.n { if r.s[i].kind == .Magnet && r.s[i].state == .Rest && r.s[i].fuse > 0.0 { r.pull(i, dt) } }
+    // The stones hit each other.
+    for i in 0..r.n {
+        if r.s[i].state != .Go || !r.s[i].solid { continue }
+        for k in 0..r.n {
+            if k == i || r.s[k].state == .Out || !r.s[k].solid || (r.s[k].state == .Go && k < i) { continue }
+            let (dx, dy) = (r.s[k].x - r.s[i].x, r.s[k].y - r.s[i].y)
+            let far = r.s[i].r + r.s[k].r
+            if dx * dx + dy * dy < far * far { r.clash(i, k) }
+        }
+    }
+}
+
+/// Two stones touch. Go back to the moment when they met, change their speeds, and go on.
+fn Rink.clash(mut r: Rink, i: u64, k: u64) {
+    let a = r.s[i]
+    let b = r.s[k]
+    let far = a.r + b.r
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    let (wx, wy) = (b.vx - a.vx, b.vy - a.vy)
+    let come = dx * wx + dy * wy
+    let t: f32 = 0.0
+    let w2 = wx * wx + wy * wy
+    if come < 0.0 && w2 > 0.000001 {
+        let c = dx * dx + dy * dy - far * far
+        t = rk.clamp((come + sqrt(rk.max(0.0, come * come - w2 * c))) / w2, 0.0, 0.05)
+        // The larger root is the moment before now.
+        a.x -= a.vx * t
+        a.y -= a.vy * t
+        b.x -= b.vx * t
+        b.y -= b.vy * t
+    }
+    let (nx, ny) = (b.x - a.x, b.y - a.y)
+    let d = rk.max(0.0001, hypot(nx, ny))
+    nx /= d
+    ny /= d
+    let over = far - d
+    if over > 0.0 {
+        let share = b.m / (a.m + b.m)
+        a.x -= nx * (over + 0.0002) * share
+        a.y -= ny * (over + 0.0002) * share
+        b.x += nx * (over + 0.0002) * (1.0 - share)
+        b.y += ny * (over + 0.0002) * (1.0 - share)
+    }
+    let speed = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+    if speed > 0.0 {
+        let e = if speed < 0.15 { 0.2 } else { BOUNCE }
+        let hit = speed * (1.0 + e) / (1.0 / a.m + 1.0 / b.m)
+        a.vx -= hit / a.m * nx
+        a.vy -= hit / a.m * ny
+        b.vx += hit / b.m * nx
+        b.vy += hit / b.m * ny
+        b.spin = if b.state == .Rest { -a.spin * 0.25 } else { b.spin }
+        a.spin *= 0.8
+        a.state = .Go
+        b.state = .Go
+        a.hit = true
+        b.hit = true
+        if i == r.thrown || k == r.thrown { r.met = true }
+        r.tell(.Clack, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, speed, k)
+    }
+    a.x += a.vx * t
+    a.y += a.vy * t
+    b.x += b.vx * t
+    b.y += b.vy * t
+    if a.kind == .Bomb && speed > 0.0 && a.fuse <= 0.0 { a.fuse = 0.02 }
+    if b.kind == .Bomb && speed > 0.0 && b.fuse <= 0.0 { b.fuse = 0.02 }
+    let broke = a.kind == .Split && speed > 0.0
+    r.s[i] = a
+    r.s[k] = b
+    if broke { r.break_up(i) }
+}
+
+/// The magnet pulls the stones around it.
+fn Rink.pull(mut r: Rink, i: u64, dt: f32) {
+    let a = r.s[i]
+    for k in 0..r.n {
+        let o = r.s[k]
+        if k == i || o.state == .Out || !o.solid { continue }
+        let (dx, dy) = (a.x - o.x, a.y - o.y)
+        let d = hypot(dx, dy)
+        if d > 1.7 || d < a.r + o.r + 0.015 { continue }
+        let g = 2.1 * (1.0 - d / 1.9)
+        if g < SLOW * 1.1 { continue }
+        o.vx += dx / d * g * dt
+        o.vy += dy / d * g * dt
+        if o.state == .Rest { o.state = .Go; o.spin = 0.0; r.tell(.Pull, o.x, o.y, 1.0, k) }
+        r.s[k] = o
+    }
+}
+
+/// What a stone does when it stops.
+fn Rink.stopped(mut r: Rink, i: u64) {
+    let s = r.s[i]
+    if s.y < HOG + s.r && !s.hit && i == r.thrown {
+        s.state = .Out
+        r.s[i] = s
+        r.tell(.Out, s.x, s.y, 0.0, i)
+        return
+    }
+    r.tell(.Stop, s.x, s.y, 0.0, i)
+    if i != r.thrown { return }
+    match s.kind {
+        .Bomb => { if s.fuse <= 0.0 { s.fuse = 0.9 } }
+        .Magnet => { s.fuse = 1.3 }
+        .Hot => { r.wet(s.x, s.y, 0.5) }
+        .Ghost => {
+            if !s.solid {
+                s.solid = true
+                // It takes its place among the others, and they go apart.
+                for k in 0..r.n {
+                    let o = r.s[k]
+                    if k == i || o.state == .Out { continue }
+                    let (dx, dy) = (o.x - s.x, o.y - s.y)
+                    let d = hypot(dx, dy)
+                    if d >= s.r + o.r { continue }
+                    let (nx, ny): (f32, f32) = if d < 0.01 { (0.0, 1.0) } else { (dx / d, dy / d) }
+                    o.vx += nx * 0.45
+                    o.vy += ny * 0.45
+                    o.state = .Go
+                    o.hit = true
+                    r.s[k] = o
+                    s.vx -= nx * 0.45
+                    s.vy -= ny * 0.45
+                    s.state = .Go
+                }
+            }
+        }
+        _ => {}
+    }
+    r.s[i] = s
+}
+
+/// Let everything go on until nothing moves. This is how the computer looks ahead.
+fn Rink.finish(mut r: Rink) {
+    r.effort = 0.0
+    r.lean = 0.0
+    for _ in 0..2600u32 {
+        r.step()
+        r.ne = 0
+        if r.quiet() { return }
+    }
+}
+/// The same, but the sweepers work for a time first.
+fn Rink.finish_swept(mut r: Rink, seconds: f32, effort: f32, lean: f32) {
+    r.effort = effort
+    r.lean = lean
+    for _ in 0..(seconds / STEP).to_u32() {
+        r.step()
+        r.ne = 0
+        if r.quiet() { return }
+    }
+    r.finish()
+}
+
+// ---------------------------------------------------------------------------------------------- the score
+
+fn from_tee(s: Stone) -> f32 { hypot(s.x, s.y - TEE) }
+fn Stone.in_house(s: Stone) -> bool { s.state != .Out && from_tee(s) < HOUSE + s.r }
+
+/// Which side is nearest to the centre, and how many points it gets. The first number is 2 if the house is empty.
+fn Rink.count(r: Rink) -> (u32, u32) {
+    let best: [f32; 2] = [99.0, 99.0]
+    for i in 0..r.n {
+        let s = r.s[i]
+        if !s.in_house() { continue }
+        let side = r.s[i].side.to_u64()
+        best[side] = rk.min(best[side], from_tee(s))
+    }
+    if best[0] > 50.0 && best[1] > 50.0 { return (2, 0) }
+    let won: u64 = if best[0] <= best[1] { 0 } else { 1 }
+    let n: u32 = 0
+    for i in 0..r.n { if r.s[i].in_house() && r.s[i].side.to_u64() == won && from_tee(r.s[i]) < best[1 - won] { n += 1 } }
+    (won.to_u32(), n)
+}

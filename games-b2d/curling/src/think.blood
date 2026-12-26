@@ -1,0 +1,291 @@
+/// How the computer plays: it tries many throws on a copy of the ice, over several frames, and takes the best one.
+namespace game
+
+/// What the thinking player knows about the end.
+@derive(Copy)
+struct Sight {
+    side: u32
+    /// Stones that are left after this one, for both sides, and whether this side has the last stone.
+    left: u32
+    last: bool
+    /// The points before this end, seen from this side, and how many ends come after this one.
+    ahead: i32
+    ends: u32
+}
+
+@derive(Copy)
+struct Idea {
+    t: Throw = Throw {}, worth: f32 = -999.0, sure: f32 = 0.0, tries: f32 = 0.0, why: u32 = 0
+    /// The place for the stone. A speed above 0 means: go over the place with this speed.
+    x: f32 = 0.0
+    y: f32 = 0.0
+    fast: f32 = 0.0
+}
+
+struct Mind {
+    ideas: Vec<Idea>
+    /// The next idea to try, and the round: first each idea one time, then the best ones with small mistakes.
+    at: u64
+    round: u32
+    done: bool
+    best: Idea
+    stone: Stone
+    sight: Sight
+    /// 0 is a beginner, 1 is a champion.
+    skill: f32
+    dice: b2d.Random
+    /// The team of the other side, and how many throws were tried.
+    other: u32
+    cost: u32
+}
+
+fn Mind.new(seed: u64) -> Mind {
+    Mind { ideas: [], at: 0, round: 0, done: true, best: Idea {}, stone: Stone {}, sight: Sight { side: 0, left: 0, last: false, ahead: 0, ends: 0 }, skill: 0.5, dice: b2d.Random.new(seed), other: 0, cost: 0 }
+}
+
+/// The mistakes of a throw: how far it stops from the plan, and how far it goes to the side at the house, in metres.
+fn slip_long(skill: f32) -> f32 { rk.mix(2.4, 0.5, rk.clamp(skill, 0.0, 1.0)) }
+fn slip_side(skill: f32) -> f32 { rk.mix(0.62, 0.14, rk.clamp(skill, 0.0, 1.0)) }
+
+/// How good a position is for one side.
+fn worth(r: Rink, w: Sight) -> f32 {
+    let (won, n) = r.count()
+    let sum: f32 = 0.0
+    let real: f32 = 0.0
+    if n > 0 { real = if won == w.side { n.to_f32() } else { -n.to_f32() } }
+    if w.left == 0 {
+        // The last stone: only the points count.
+        let v = real * 10.0
+        if real > 0.0 { v += 2.0 }
+        if w.last && real == 1.0 && w.ends > 1 { v -= 4.0 }
+        if w.ends == 0 {
+            let total = w.ahead.to_f32() + real
+            v += if total > 0.0 { 40.0 } else if total < 0.0 { -40.0 } else { 0.0 }
+        }
+        // A better place breaks a tie.
+        let near: f32 = 9.0
+        for i in 0..r.n { let s = r.s[i]; if s.side == w.side && s.in_house() { near = rk.min(near, from_tee(s)) } }
+        return v - near * 0.2
+    }
+    // Later stones can still change much.
+    let sharp = 1.0 / (1.0 + w.left.to_f32() * 0.22)
+    sum += real * (3.0 + 6.0 * sharp)
+    let (shot, shot_far): (u64, f32) = (99, 9.0)
+    for i in 0..r.n {
+        let s = r.s[i]
+        if s.state == .Out { continue }
+        let me: f32 = if s.side == w.side { 1.0 } else { -1.0 }
+        let d = from_tee(s)
+        if d < HOUSE + s.r {
+            sum += me * (2.1 - d) * 1.5
+            if d < shot_far { shot_far = d; shot = i }
+            // Behind the centre is a worse place than before it.
+            if s.y > TEE + 0.5 { sum -= me * 0.4 }
+        } else if s.y > HOG && s.y < TEE - HOUSE { sum += me * 0.5 }
+    }
+    if shot < 99 {
+        let q = r.s[shot]
+        let me: f32 = if q.side == w.side { 1.0 } else { -1.0 }
+        let cover: f32 = 0.0
+        for i in 0..r.n {
+            let s = r.s[i]
+            if i == shot || s.state == .Out || s.y > q.y - 0.5 || s.y < HOG { continue }
+            let off = abs(s.x - q.x)
+            if off < 0.34 { cover = rk.max(cover, 1.0 - off * 1.6) }
+        }
+        sum += me * cover * 2.6
+    }
+    // Who has the last stone wants space, and the other one wants cover in the middle.
+    sum
+}
+
+/// The aim that brings a free stone to a place, with the speed for it.
+fn draw_to(r: Rink, s: Stone, x: f32, y: f32, spin: f32) -> Throw {
+    let t = Throw { aim: x, speed: speed_to(y), spin }
+    let bare = Rink.new()
+    bare.patch = r.patch
+    bare.np = r.np
+    let q = Stone { kind: .Plain, solid: true, ..s }
+    for _ in 0..3u32 {
+        let k = bare
+        k.throw(q, t)
+        k.finish()
+        let e = k.s[k.thrown]
+        let (ex, ey) = (e.x - x, e.y - y)
+        if e.state == .Out && e.y < BACK { t.speed += 0.15; continue }
+        t.aim -= ex
+        t.speed = rk.clamp(t.speed - ey * SLOW / rk.max(1.0, t.speed), 1.5, 7.0)
+        if abs(ex) + abs(ey) < 0.03 { break }
+    }
+    t
+}
+/// The aim that brings a stone with this speed over a place.
+fn hit_at(r: Rink, s: Stone, x: f32, y: f32, speed: f32, spin: f32) -> Throw {
+    let t = Throw { aim: x * TEE / y, speed, spin }
+    let bare = Rink.new()
+    bare.patch = r.patch
+    bare.np = r.np
+    let q = Stone { kind: .Plain, solid: true, ..s }
+    for _ in 0..2u32 {
+        let k = bare
+        k.throw(q, t)
+        let at: f32 = x
+        for _ in 0..2400u32 {
+            k.step()
+            k.ne = 0
+            let e = k.s[k.thrown]
+            at = e.x
+            if e.y >= y || e.state != .Go { break }
+        }
+        t.aim -= (at - x) * TEE / y
+    }
+    t
+}
+
+/// Keep an idea. The exact aim comes later, so that one picture does not have all the work.
+fn Mind.add(mut m: Mind, x: f32, y: f32, fast: f32, spin: f32, why: u32) { m.ideas.push(Idea { t: Throw { spin }, why, x, y, fast }) }
+
+/// Start to think about the next throw.
+fn Mind.start(mut m: Mind, r: Rink, s: Stone, w: Sight, skill: f32, other: u32) {
+    m.ideas.clear()
+    m.at = 0
+    m.round = 0
+    m.done = false
+    m.best = Idea {}
+    m.stone = s
+    m.sight = w
+    m.skill = skill
+    m.cost = 0
+    m.other = other
+    let spins = [-1.0f32, 1.0]
+    // Draws into the house.
+    let nice: [(f32, f32); 9] = [(0.0, 0.0), (0.0, -0.45), (-0.5, -0.2), (0.5, -0.2), (-0.9, -0.5), (0.9, -0.5), (0.0, 0.5), (-1.2, 0.0), (1.2, 0.0)]
+    let count: u64 = if skill < 0.25 { 3 } else if skill < 0.6 { 6 } else { 9 }
+    for i in 0..count { for spin in spins { m.add(nice[i].0, TEE + nice[i].1, 0.0, spin, 1) } }
+    // Guards.
+    if w.left > 1 {
+        for g in [(0.0f32, TEE - 3.2), (0.0, TEE - 4.2), (-0.7, TEE - 3.4), (0.7, TEE - 3.4)] { let spin = if m.dice.chance(0.5) { 1.0f32 } else { -1.0 }; m.add(g.0, g.1, 0.0, spin, 2) }
+    }
+    for i in 0..r.n {
+        let o = r.s[i]
+        if o.state == .Out || o.y < HOG { continue }
+        if o.side != w.side {
+            // Take it out: soft, quick and hard, in the middle and at both sides.
+            for v in [4.5f32, 5.2, 6.1] {
+                if v < 4.6 && skill < 0.4 { continue }
+                for off in [0.0f32, -0.17, 0.17] {
+                    if off != 0.0 && skill < 0.45 { continue }
+                    for spin in spins { m.add(o.x + off, o.y, v, spin, 3) }
+                }
+            }
+        } else if o.y < TEE && skill > 0.35 {
+            // Push an own stone to the centre, or put a guard before it.
+            for spin in spins { m.add(o.x + o.x * 0.12, o.y, speed_to(TEE + 0.4), spin, 5) }
+            if from_tee(o) < 1.2 && w.left > 0 { for spin in spins { m.add(o.x, rk.max(HOG + 0.6, o.y - 2.4), 0.0, spin, 2) } }
+        }
+        // Stop at its front, so that nobody can hit only one of them.
+        if skill > 0.55 && from_tee(o) < 1.3 { for spin in spins { m.add(o.x * 0.96, o.y - o.r - s.r - 0.03, 0.0, spin, 4) } }
+    }
+    if m.ideas.len() > 0 && s.kind == .Ghost { for spin in spins { m.add(0.0, TEE, 0.0, spin, 1) } }
+}
+
+/// The worth of a throw. `deep` also looks at the best answers of the other side.
+fn Mind.go(mut m: Mind, r: Rink, t: Throw, deep: bool) -> f32 {
+    let k = r
+    k.throw(m.stone, t)
+    k.finish()
+    m.cost += 1
+    let plain = worth(k, m.sight)
+    if !deep || m.sight.left == 0 { return plain }
+    let w = Sight { side: 1 - m.sight.side, left: m.sight.left - 1, last: !m.sight.last, ahead: -m.sight.ahead, ends: m.sight.ends }
+    let s = make_stone(m.other, w.side, .Plain)
+    // It can miss: then everything stays as it is.
+    let miss = worth(k, w)
+    let (one, two): (f32, f32) = (miss, miss)
+    for way in 0..k.n + 1 {
+        for spin in [-1.0f32, 1.0] {
+            let a = Throw {}
+            if way == k.n { a = Throw { aim: -spin * 0.95, speed: speed_to(TEE - 0.1), spin } } else {
+                let o = k.s[way]
+                if o.side == w.side || !o.in_house() { continue }
+                a = Throw { aim: o.x * TEE / o.y - spin * 0.27, speed: 5.6, spin }
+            }
+            let q = k
+            q.throw(s, a)
+            q.finish()
+            m.cost += 1
+            let v = worth(q, w)
+            if v > one { two = one; one = v } else if v > two { two = v }
+        }
+    }
+    // The better the answer, and the more ways to do it, the worse for this side.
+    -(one * 0.5 + two * 0.25 + miss * 0.25)
+}
+
+/// Go on with the thinking: about `n` tries now. Returns true when the plan is ready.
+fn Mind.think(mut m: Mind, r: Rink, n: u32) -> bool {
+    if m.done { return true }
+    let stop = m.cost + n
+    let deep = m.skill > 0.4
+    while m.cost < stop {
+        if m.round == 0 {
+            if m.at >= m.ideas.len() {
+                m.round = 1
+                m.at = 0
+                m.ideas.sort_by({ (a, b) -> Ordering => if a.worth > b.worth { .Less } else if a.worth < b.worth { .Greater } else { .Equal } })
+                m.ideas.truncate(if m.skill < 0.3 { 3 } else if deep { 9 } else { 7 })
+                for i in 0..m.ideas.len() { m.ideas[i].sure = if deep { 0.0 } else { m.ideas[i].worth }; m.ideas[i].tries = if deep { 0.0 } else { 1.0 } }
+                continue
+            }
+            let a = m.ideas[m.at]
+            a.t = if a.fast > 0.0 { hit_at(r, m.stone, a.x, a.y, a.fast, a.t.spin) } else { draw_to(r, m.stone, a.x, a.y, a.t.spin) }
+            m.cost += 2
+            if abs(a.t.aim) > 3.2 { m.at += 1; continue }
+            // A beginner does not see everything.
+            a.worth = m.go(r, a.t, false) + bell(mut m.dice) * (1.0 - m.skill) * 7.0
+            m.ideas[m.at] = a
+            m.at += 1
+        } else {
+            // Which of the best ideas still works with a small mistake?
+            let laps: u64 = if m.skill < 0.3 { 1 } else if m.skill < 0.7 { 3 } else { 5 }
+            let len = m.ideas.len()
+            if len == 0 || m.at >= laps * len {
+                m.best = Idea { t: Throw { aim: 0.0, speed: speed_to(TEE), spin: 1.0 } }
+                for a in m.ideas { if a.tries > 0.0 && a.sure / a.tries > m.best.worth { m.best = Idea { worth: a.sure / a.tries, ..a } } }
+                m.done = true
+                return true
+            }
+            let a = m.ideas[m.at % len]
+            let t = spoil(a.t, m.skill * 0.6 + 0.4, mut m.dice)
+            a.sure += m.go(r, t, deep)
+            a.tries += 1.0
+            m.ideas[m.at % len] = a
+            m.at += 1
+        }
+    }
+    false
+}
+
+/// A throw with the mistakes of a hand.
+fn spoil(t: Throw, skill: f32, mut d: b2d.Random) -> Throw {
+    let far = bell(mut d) * slip_long(skill)
+    Throw { aim: t.aim + bell(mut d) * slip_side(skill), speed: rk.clamp(t.speed + far * SLOW / t.speed, 1.2, 7.0), spin: t.spin }
+}
+
+/// Whether sweeping helps now. Returns the work and the side.
+fn sweep_plan(r: Rink, w: Sight, skill: f32) -> (f32, f32) {
+    let a = r
+    a.finish()
+    let none = worth(a, w)
+    let best: (f32, f32) = (0.0, 0.0)
+    let most = none + 0.12
+    for way in 0..3u32 {
+        if way > 0 && skill < 0.5 { break }
+        let lean: f32 = match way { 0 => 0.0, 1 => -1.0, _ => 1.0 }
+        let b = r
+        b.finish_swept(0.7, 0.85, lean)
+        let v = worth(b, w)
+        if v > most { most = v; best = (0.85, lean) }
+    }
+    best
+}

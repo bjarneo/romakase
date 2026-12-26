@@ -1,0 +1,274 @@
+/// Numbers for the balance of the game: the scene `measure` plays without a picture.
+namespace game
+
+fn part_of(a: f32, b: f32) -> f32 { if b == 0.0 { 0.0 } else { (a / b * 100.0 + 0.5).to_i32().to_f32() / 100.0 } }
+
+/// Matches of the computer against itself.
+fn measure_matches(skill: [f32; 2], n: u32, wild: bool, teams: [u32; 2], long: u32, each: u32, seed: u64) -> str {
+    let (points, ends, blank, steal, wins, last_wins, last_ends): (u32, u32, u32, u32, [u32; 2], u32, u32) = (0, 0, 0, 0, [0, 0], 0, 0)
+    let (kept, all, off, draws): (u32, u32, f32, u32) = (0, 0, 0.0, 0)
+    let big: u32 = 0
+    let slow: u32 = 0
+    for i in 0..n {
+        let m = Match.new(Rules { mode: .Demo, teams, skill, wild, ends: long, each, seed: seed + i.to_u64() * 7919 })
+        m.fast = true
+        let hammer = m.hammer
+        let steps: u32 = 0
+        for _ in 0..40000u32 {
+            let was = m.end
+            let had = m.hammer
+            let on = m.phase
+            m.update(0.0166, rk.Hand {})
+            if m.phase == .Board && on == .Count {
+                ends += 1
+                points += m.points
+                big = std.num.max(big, m.points)
+                if m.points == 0 { blank += 1 } else if m.won == had { last_ends += 1 } else { steal += 1 }
+            }
+            if m.phase == .Over { break }
+            steps += 1
+        }
+        slow = std.num.max(slow, steps)
+        if steps > 30000 { return "stuck in match ${i} at end ${m.end} stone ${m.n} score ${m.score[0]}:${m.score[1]} age ${m.age} hold ${m.hold} open ${m.phase == .Open} aim ${m.phase == .Aim} load ${m.phase == .Load} glide ${m.phase == .Glide} run ${m.phase == .Run} count ${m.phase == .Count} board ${m.phase == .Board} speed ${m.t.speed} aim ${m.t.aim} plan ${m.plan.speed} ${m.plan.aim} v ${m.rink.s[m.rink.thrown].vx} ${m.rink.s[m.rink.thrown].vy} y ${m.rink.s[m.rink.thrown].y}" }
+        if m.winner < 2 { wins[m.winner.to_u64()] += 1 }
+        if m.winner == hammer { last_wins += 1 }
+        kept += m.kept
+        all += m.all
+        off += m.off_plan
+        draws += m.draws
+    }
+    "points an end ${part_of(points.to_f32(), ends.to_f32())}, most ${big}, with last stone ${part_of(last_ends.to_f32(), ends.to_f32())}, stolen ${part_of(steal.to_f32(), ends.to_f32())}, empty ${part_of(blank.to_f32(), ends.to_f32())}, slow ${slow}, stays ${part_of(kept.to_f32(), all.to_f32())}, off plan ${part_of(off, draws.to_f32())} m, wins ${wins[0]}:${wins[1]}, first last stone wins ${part_of(last_wins.to_f32(), n.to_f32())}"
+}
+
+/// Try a net of throws on a puzzle. Returns how many work, and the throw in the middle of the largest group.
+fn search_puzzle(i: u64) -> (u32, u32, Throw) {
+    let p = PUZZLES[i]
+    let base = puzzle_rink(p, 0, 1)
+    let s = puzzle_stone(p, 0)
+    let ok: Vec<bool> = []
+    let (n, all): (u32, u32) = (0, 0)
+    // 61 aims, 40 powers and 2 spins.
+    for spin in 0..2u32 { for a in 0..61u32 { for v in 0..40u32 {
+        let t = Throw { aim: (a.to_f32() - 30.0) * 0.08, speed: speed_of(0.1 + v.to_f32() / 39.0 * 0.9), spin: if spin == 0 { -1.0 } else { 1.0 } }
+        let r = base
+        r.throw(s, t)
+        r.finish()
+        let good = solved(p, r)
+        ok.push(good)
+        all += 1
+        if good { n += 1 }
+    } } }
+    // The best place has the most good places around it.
+    let (best, most): (Throw, i32) = (Throw {}, -1)
+    for spin in 0..2i32 { for a in 0..61i32 { for v in 0..40i32 {
+        if !ok[((spin * 61 + a) * 40 + v).to_u64()] { continue }
+        let near: i32 = 0
+        for da in -2..3i32 { for dv in -3..4i32 {
+            let (x, y) = (a + da, v + dv)
+            if x < 0 || x > 60 || y < 0 || y > 39 { continue }
+            if ok[((spin * 61 + x) * 40 + y).to_u64()] { near += 1 }
+        } }
+        if near > most { most = near; best = Throw { aim: (a.to_f32() - 30.0) * 0.08, speed: speed_of(0.1 + v.to_f32() / 39.0 * 0.9), spin: if spin == 0 { -1.0 } else { 1.0 } } }
+    } } }
+    (n, most.to_u32(), best)
+}
+fn measure_puzzles() -> str {
+    let out = ""
+    for i in 0..PUZZLE_N.to_u64() {
+        let (n, near, t) = search_puzzle(i)
+        out.push("${i + 1} ${PUZZLE_NAMES[i]}: ${n} of 4880, group ${near} of 35 | Throw { aim: ${t.aim}, speed: ${t.speed}, spin: ${t.spin} }\n")
+    }
+    out
+}
+
+/// One line of numbers. The scenes `measure0` to `measure16` start it, so that they can run side by side.
+fn measure(k: u64) -> str {
+    let same: [u32; 2] = [1, 1]
+    match k {
+        0 => "Quick, both 0.0: ${measure_matches([0.0, 0.0], 100, false, same, 3, 4, 5)}\n"
+        1 => "Quick, both 0.45: ${measure_matches([0.45, 0.45], 100, false, same, 3, 4, 5)}\n"
+        2 => "Quick, both 0.85: ${measure_matches([0.85, 0.85], 100, false, same, 3, 4, 5)}\n"
+        3 => "Long, both 0.45: ${measure_matches([0.45, 0.45], 20, false, same, 6, 8, 5)}\n"
+        4 => "Wild, both 0.45: ${measure_matches([0.45, 0.45], 100, true, same, 3, 4, 5)}\n"
+        5 => "0.0 against 0.45: ${measure_matches([0.0, 0.45], 100, false, same, 3, 4, 5)}\n"
+        6 => "0.45 against 0.85: ${measure_matches([0.45, 0.85], 100, false, same, 3, 4, 5)}\n"
+        7 => "0.0 against 0.85: ${measure_matches([0.0, 0.85], 100, false, same, 3, 4, 5)}\n"
+        8 => "Wild, 0.0 against 0.85: ${measure_matches([0.0, 0.85], 100, true, same, 3, 4, 5)}\n"
+        _ => { let i = (k - 9) % 8; "${NAMES[i]} against the Lumberjacks: ${measure_matches([0.6, 0.6], 100, false, [i.to_u32(), 4], 3, 4, 77)}\n" }
+    }
+}
+
+/// A simple person, who sees only what the picture shows: the line, the mark and the brooms. It has slow fingers.
+struct Thumb { last: rk.Hand, wait: f32, late: f32, spin: f32, tried: u32, tap: f32, dice: b2d.Random }
+fn Thumb.new(seed: u64) -> Thumb { Thumb { last: rk.Hand {}, wait: 0.0, late: 0.0, spin: 1.0, tried: 0, tap: 0.0, dice: b2d.Random.new(seed) } }
+fn Thumb.press(mut q: Thumb, m: Match, dt: f32) -> rk.Hand {
+    let h = rk.Hand {}
+    let e = m.guess
+    match m.phase {
+        .Aim => {
+            q.wait += dt
+            if q.wait > 0.7 {
+                let blocked = e.met && e.ey < TEE - 1.0
+                if blocked && q.tried < 2 { h.r = m.t.spin < 0.0; h.l = m.t.spin > 0.0; q.tried += 1; q.wait = 0.3 }
+                else if abs(e.ex) > 0.1 && q.wait < 5.0 && !blocked { h.x = if e.ex > 0.0 { -1.0 } else { 1.0 }; if abs(e.ex) < 0.3 && q.last.x != 0.0 { h.x = 0.0 } }
+                else { h.a = true; q.late = q.dice.range(0.0, 0.14) }
+            }
+        }
+        .Load => {
+            // It lets go a little late.
+            let there = if e.met { e.ey > TEE - 1.0 && m.power > 0.56 || m.power > 0.8 } else { e.ey > TEE - 0.2 }
+            h.a = true
+            if there { q.late -= dt; if q.late <= 0.0 { h.a = false } }
+            q.wait = 0.0
+            q.tried = 0
+        }
+        .Run => {
+            q.wait = 0.0
+            q.tap += dt
+            // It sweeps when the ring is too short, with six presses in a second.
+            if m.stop.1 > 1.0 && m.stop.1 < TEE - 0.25 && m.rink.s[m.rink.thrown].y > m.hog_from() + 1.0 { h.a = std.f32.fract(q.tap * 6.0) < 0.5 }
+        }
+        .Judge | .Over => {}
+        _ => { if m.age > 1.0 { h.a = !q.last.a } }
+    }
+    h.a_hit = h.a && !q.last.a
+    h.l_hit = h.l && !q.last.l
+    h.r_hit = h.r && !q.last.r
+    q.last = h
+    h
+}
+/// Matches of the simple person against the computer of a level.
+fn measure_person(level: u32, wild: bool) -> str {
+    let (wins, points, others, kept, all, time): (u32, u32, u32, u32, u32, f32) = (0, 0, 0, 0, 0, 0.0)
+    let b = Book {}
+    b.level = level
+    b.wild = flag(wild)
+    for i in 0..30u64 {
+        b.mine = (i % 8).to_u32()
+        b.other = ((i * 3 + 1) % 8).to_u32()
+        if b.other == b.mine { b.other = (b.other + 1) % 8 }
+        let m = Match.new(b.friendly(false, 300 + i))
+        let q = Thumb.new(i + 5)
+        while m.phase != .Over && m.clock < 1500.0 {
+            let h = if m.turn == 0 || m.phase == .Board || m.phase == .Open { q.press(m, 0.0167) } else { rk.Hand {} }
+            let was = m.phase
+            m.update(0.0167, h)
+            if m.phase == .Calm && was == .Run && m.turn == 0 { all += 1; if m.rink.s[m.rink.thrown].in_house() { kept += 1 } }
+            m.cues.clear()
+        }
+        if m.phase != .Over { return "stuck in match ${i}: ${kind_name(m.kind())} end ${m.end} stone ${m.n} load ${m.phase == .Load} aim ${m.phase == .Aim} run ${m.phase == .Run} mark ${m.guess.ex} ${m.guess.ey} met ${m.guess.met}\n" }
+        if m.winner == 0 { wins += 1 }
+        points += m.score[0]
+        others += m.score[1]
+        time += m.clock
+    }
+    "level ${level}, wild ${wild}: a simple person wins ${wins} of 30, points ${points}:${others}, in the house ${part_of(kept.to_f32(), all.to_f32())}, one match ${(time / 30.0).to_u32()} s\n"
+}
+/// One team against the Lumberjacks, with a person who sweeps all the way. So the strength of the brooms counts.
+fn measure_team(team: u32) -> str {
+    let (wins, points, others, worn, all): (u32, u32, u32, u32, u32) = (0, 0, 0, 0, 0)
+    let low: f32 = 0.0
+    let b = Book { mine: team, other: 4 }
+    for i in 0..60u64 {
+        let m = Match.new(b.friendly(false, 700 + i))
+        let q = Thumb.new(i + 5)
+        while m.phase != .Over && m.clock < 1500.0 {
+            let h = if m.turn == 0 || m.phase == .Board || m.phase == .Open { q.press(m, 0.0167) } else { rk.Hand {} }
+            if m.phase == .Run && m.turn == 0 { h.a = true }
+            let was = m.phase
+            m.update(0.0167, h)
+            if m.turn == 0 && was == .Glide && m.phase == .Run { all += 1; low += m.strength[0] }
+            if m.turn == 0 && was == .Run && m.phase != .Run && (m.worn || m.strength[0] < 0.3) { worn += 1 }
+            m.cues.clear()
+        }
+        if m.winner == 0 { wins += 1 }
+        points += m.score[0]
+        others += m.score[1]
+    }
+    "${NAMES[team.to_u64()]}: a person who sweeps all the way wins ${wins} of 60, points ${points}:${others}, strength at the start of a throw ${part_of(low, all.to_f32())}, tired at the end ${part_of(worn.to_f32(), all.to_f32())}\n"
+}
+/// Write the book and read it again.
+fn check_book() -> str {
+    let d = b2d.Random.new(4)
+    let good: u32 = 0
+    for i in 0..200u32 {
+        let b = Book { games: i, wins: i / 2, best: i % 8, mine: i % 8, other: (i + 3) % 8, level: i % 3, long: i % 2, wild: i / 2 % 2 }
+        for k in 0..24u64 { b.stars[k] = d.below(4).to_u32() }
+        for k in 0..8u64 { b.cups[k] = d.below(40).to_u32() }
+        b.cup = Cup.start(i % 8, i % 2 == 0, mut d)
+        for _ in 0..i % 4 { b.cup.after(d.chance(0.7), mut d) }
+        if Book.read(b.text()).text() == b.text() { good += 1 }
+    }
+    // Wrong files must not stop the game.
+    for t in ["", "x", "curling1 1 2 3", "curling1 -1 a b", Book {}.text().replace(" 0", " 7777777")] { let _ = Book.read(t).text() }
+    "${good} of 200 books are the same after a save\n"
+}
+
+/// Each puzzle with its known way: once by the computer, and ten times by a hand that lets go a little late.
+fn check_ways() -> str {
+    let (auto, hand): (u32, u32) = (0, 0)
+    let bad = ""
+    let d = b2d.Random.new(3)
+    for i in 0..24u64 {
+        let r = Book {}.puzzle_match(i.to_u32(), 5)
+        r.auto = true
+        let m = Match.new(r)
+        while m.phase != .Judge && m.clock < 90.0 { m.update(0.0167, rk.Hand {}); m.cues.clear() }
+        if m.solved { auto += 1 } else { bad.push(" ${i + 1}") }
+        let w = HINTS[i]
+        let good: u32 = 0
+        for _ in 0..10u32 {
+            r.auto = false
+            let k = Match.new(r)
+            let late = d.range(0.0, 0.05)
+            let held = false
+            while k.phase != .Judge && k.clock < 90.0 {
+                let h = rk.Hand {}
+                if k.phase == .Aim && k.age > 0.3 {
+                    if k.t.spin != w.spin { h.r_hit = w.spin > 0.0; h.l_hit = w.spin < 0.0; h.r = h.r_hit; h.l = h.l_hit }
+                    else if abs(k.t.aim - w.aim) > 0.03 { h.x = if k.t.aim < w.aim { 1.0 } else { -1.0 } }
+                    else { h.a = true }
+                }
+                if k.phase == .Load { h.a = k.power < power_of(w.speed) + late * 0.4 }
+                h.a_hit = h.a && !held
+                held = h.a
+                k.update(0.0167, h)
+                k.cues.clear()
+            }
+            if k.solved { good += 1 }
+        }
+        hand += good
+        bad.push(" [${i + 1}: ${good}]")
+    }
+    "computer solves ${auto} of 24, a hand solves ${hand} of 240:${bad}\n"
+}
+/// Whole cups, with the simple person as the player.
+fn check_cups() -> str {
+    let d = b2d.Random.new(9)
+    let b = Book {}
+    let rounds: [u32; 4] = [0; 4]
+    let wrong: u32 = 0
+    for n in 0..48u32 {
+        b.cup = Cup.start(n % 8, n % 2 == 1, mut d)
+        let won: u64 = 0
+        while !b.cup.done() {
+            if b.cup.other() == b.cup.you { wrong += 1 }
+            let m = Match.new(b.cup_match(seed_of(mut d)))
+            let q = Thumb.new(d.below(9999))
+            while m.phase != .Over && m.clock < 1500.0 {
+                let h = if m.turn == 0 || m.phase == .Board || m.phase == .Open { q.press(m, 0.0167) } else { rk.Hand {} }
+                m.update(0.0167, h)
+                m.cues.clear()
+            }
+            if m.phase != .Over { return "stuck in cup ${n}\n" }
+            if m.winner == 0 { won += 1 } else if m.winner > 1 { wrong += 1 }
+            b.write(m, mut d)
+            if Book.read(b.text()).text() != b.text() { wrong += 1 }
+        }
+        rounds[won] += 1
+    }
+    let all: u32 = 0
+    for c in b.cups { all += c }
+    if all != rounds[3] { wrong += 1 }
+    "48 cups: ${rounds[0]} lost in round 1, ${rounds[1]} in round 2, ${rounds[2]} in the final, ${rounds[3]} won, faults ${wrong}\n"
+}

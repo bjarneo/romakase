@@ -1,0 +1,26 @@
+bell | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+boom | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+broom1 | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+broom2 | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+broom3 | https://opengameart.org/content/swishes-sound-pack | CC0 | by qubodup
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+clack1 | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+clack2 | https://opengameart.org/content/100-cc0-sfx | CC0 | by aijikl
+clack3 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+clap | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by 
+crowd | https://opengameart.org/content/crowd-shoutingspeaking-ambience | CC0 | by 
+hey1 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+hey2 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+hey3 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+hey4 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by Pompei2
+hurry2 | https://opengameart.org/content/voiceover-pack-40-lines | CC0 | by warrior1988
+hurry | https://opengameart.org/content/voiceover-pack-40-lines | CC0 | by warrior1988
+knock | https://opengameart.org/content/metal-impact-sounds | CC0 | by Hazmat Harry
+match | https://opengameart.org/content/medieval-the-old-tower-inn | CC0 | by AntumDeluge
+move | https://opengameart.org/content/rpg-sound-pack | CC0 | by HaelDB
+point | https://opengameart.org/content/correct-bell | CC0 | by 
+split | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by frances
+title | https://opengameart.org/content/puppydog-swing | CC0 | by Zamoar
+wild | https://opengameart.org/content/jazzy-blues | CC0 | by Charlie
+win2 | https://opengameart.org/content/win-jingle | CC0 | by FlabbyWalls
+win | https://opengameart.org/content/win-jingle | CC0 | by FlabbyWalls
