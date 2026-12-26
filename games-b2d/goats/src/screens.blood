@@ -1,0 +1,370 @@
+/// The screens around a match: choose teams and places, the cup, new things, and the champion.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, One, Two, Join, Setup, Bracket, Play, Opened, Champion }
+/// How the people play.
+@derive(Copy, Eq)
+enum Mode { Cup, Friendly, Against, Together, CupTwo }
+const LEVELS: [str; 3] = ["Easy", "Normal", "Hard"]
+
+// ---------------------------------------------------------------------------------------------- choose
+
+@derive(Copy)
+struct Setup {
+    mode: Mode
+    /// 0 is the own team, 1 the other team, 2 the place, and 3 how good the computer is.
+    step: u32 = 0
+    team: [u64; 2] = [0, 1]
+    place: u64 = 0
+    level: u64 = 0
+    ready: [bool; 2] = [false, false]
+    /// A small jump of a box after a change.
+    jump: [f32; 3] = [0.0, 0.0, 0.0]
+    no: f32 = 0.0
+    age: f32 = 0.0
+}
+@derive(Copy, Eq)
+enum Go { Stay, Back, On }
+
+fn Setup.two(s: Setup) -> bool { s.mode == .Against || s.mode == .Together || s.mode == .CupTwo }
+fn step_in(at: u64, by: i32, n: u64) -> u64 { if by > 0 { (at + 1) % n } else if by < 0 { (at + n - 1) % n } else { at } }
+
+fn Setup.update(mut s: Setup, mut g: b2d.Game, dt: f32, h: rk.Hands, saved: Saved, snd: Snd) -> Go needs { b2d.Host } {
+    s.age += dt
+    s.no = rk.max(0.0, s.no - dt)
+    for i in 0..3u64 { s.jump[i] = rk.max(0.0, s.jump[i] - dt * 4.0) }
+    if s.age < 0.25 { return .Stay }
+    if s.mode == .Against && s.step == 0 {
+        // Both choose at the same time.
+        let both = [h.one, h.two]
+        for i in 0..2u64 {
+            let q = both[i]
+            if q.step_x != 0 && !s.ready[i] { s.team[i] = step_in(s.team[i], q.step_x, 8); s.jump[i] = 1.0; g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+            if q.a_hit {
+                if s.ready[i] { continue }
+                if saved.team_open(s.team[i]) { s.ready[i] = true; s.jump[i] = 1.0; g.play(snd.choose) } else { s.no = 0.5; g.play_with(snd.slip, b2d.Play { volume: 0.4 }) }
+            }
+        }
+        if h.all.b_hit { if s.ready[0] || s.ready[1] { s.ready = [false, false] } else { return .Back } }
+        if s.ready[0] && s.ready[1] { s.step = 2; s.age = 0.0 }
+        return .Stay
+    }
+    let q = h.all
+    if q.step_x != 0 {
+        g.play_with(snd.move_, b2d.Play { volume: 0.5 })
+        if s.step < 2 { let i = s.step.to_u64(); s.team[i] = step_in(s.team[i], q.step_x, 8); s.jump[i] = 1.0 }
+        else if s.step == 2 { s.place = step_in(s.place, q.step_x, 7); s.jump[2] = 1.0 }
+        else { s.level = step_in(s.level, q.step_x, 3) }
+    }
+    if q.b_hit {
+        if s.step == 0 { return .Back }
+        s.step = if s.step == 2 && s.mode == .Against { 0 } else { s.step - 1 }
+        s.ready = [false, false]
+        return .Stay
+    }
+    if q.a_hit {
+        if (s.step < 2 && !saved.team_open(s.team[s.step.to_u64()])) || (s.step == 2 && !saved.place_open(s.place)) {
+            s.no = 0.5
+            g.play_with(snd.slip, b2d.Play { volume: 0.4 })
+            return .Stay
+        }
+        g.play(snd.choose)
+        let last: u32 = match s.mode { .Cup | .CupTwo => 0, .Against => 2, _ => 3 }
+        if s.step >= last { return .On }
+        s.step += 1
+    }
+    .Stay
+}
+
+/// A box with a team: its goats run while somebody chooses it.
+fn draw_card(mut g: b2d.Game, l: rk.Look, a: Art, k: u64, open: bool, x: f32, y: f32, size: f32, here: bool, jump: f32, look: f32, label: str, color: b2d.Color, t: f32) needs { b2d.Host } {
+    let team = TEAM[k].clone()
+    g.push()
+    g.move_by(x, y)
+    let s = size + 0.05 * std.f32.sin(jump * 3.14159) + (if here { 0.012 * std.f32.sin(t * 5.0) } else { 0.0 })
+    g.scale(s, s)
+    if here { g.color(color); g.round_rect(-222.0, -172.0, 444.0, 344.0, 30.0) }
+    rk.panel(mut g, l, -210.0, -160.0, 420.0, 320.0, if open { b2d.hex(team.color).mix(l.ink, 0.10) } else { b2d.hex(0x4A4163) })
+    // A light round place behind the goats.
+    g.color(l.paper.with_alpha(if open { 0.20 } else { 0.07 }))
+    g.ellipse(0.0, 6.0, 178.0, 92.0)
+    if open {
+        g.color(l.ink.with_alpha(0.22)); g.ellipse(-84.0, 76.0, 54.0, 14.0); g.ellipse(86.0, 88.0, 54.0, 14.0)
+        for i in 0..2u64 {
+            let run: f32 = if here { 1.0 } else { 0.0 }
+            let o = Goat { a: if look > 0.0 { 0.45 } else { 2.7 }, step: t * 10.0 * run + i.to_f32() * 1.7, vx: 300.0 * run * look, blink: std.f32.fract(t * 0.21 + i.to_f32() * 0.4) * 4.0 - 0.12, ear: std.f32.sin(t * 9.0) * 0.2 * run, z: 0.0, glad: if jump > 0.0 { 1.0 } else { 0.0 } }
+            draw_goat(mut g, a, k, i == 1, o, if i == 0 { -84.0 } else { 86.0 }, (if i == 0 { 76.0 } else { 88.0 }) - 46.0 * std.f32.sin(jump * 3.14159), 0.98, look, 0.1, t)
+        }
+        words(mut g, l, team.name, 0.0, -122.0, 44.0, l.paper, .Middle)
+        words(mut g, l, "${team.goats[0]} and ${team.goats[1]}", 0.0, 126.0, 27.0, l.paper, .Middle)
+    } else {
+        g.color(l.paper)
+        rk.put_with(mut g, a.lock, 0.0, 0.0, std.f32.sin(jump * 9.0) * 0.2, 1.5, 1.5)
+        words(mut g, l, "???", 0.0, -122.0, 44.0, l.paper, .Middle)
+        words(mut g, l, "Win cup matches to open", 0.0, 126.0, 27.0, l.paper, .Middle)
+    }
+    if label != "" { words(mut g, l, label, 0.0, -196.0, 32.0, color, .Middle) }
+    if here {
+        for d in [-1.0f32, 1.0] { g.color(l.paper); rk.put_with(mut g, a.arrow, d * (232.0 + std.f32.sin(t * 6.0) * 5.0), 0.0, if d < 0.0 { 3.14159 } else { 0.0 }, 1.25, 1.25) }
+    }
+    g.pop()
+}
+
+fn Setup.draw(s: Setup, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, saved: Saved, one: b2d.Color, two: b2d.Color) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let (mx, my) = (v.w * 0.5, v.h * 0.5)
+    g.color(l.ink.with_alpha(if s.step == 2 { 0.12 } else { 0.42 }))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let cup = s.mode == .Cup || s.mode == .CupTwo
+    let title = match s.step { 0 => (if s.mode == .Against { "Choose your teams" } else { "Choose your team" }), 1 => "Who do you play against?", 2 => "Where do you play?", _ => "How good are they?" }
+    if s.step == 2 && !saved.place_open(s.place) { g.color(l.ink.with_alpha(0.55)); g.rect(0.0, 0.0, v.w, v.h) }
+    words(mut g, l, title, mx, my - 306.0, 58.0 * rk.pop(s.age * 4.0 + 0.4), l.main, .Middle)
+    let wrong = s.no * std.f32.sin(s.no * 60.0) * 16.0
+    if s.step < 2 {
+        if cup {
+            draw_card(mut g, l, a, s.team[0], saved.team_open(s.team[0]), mx + wrong, my - 10.0, 1.0, true, s.jump[0], 1.0, "", one, t)
+            // All teams in a row, to see how many are open.
+            for i in 0..8u64 {
+                let x = mx + (i.to_f32() - 3.5) * 98.0
+                let here = i == s.team[0]
+                let open = saved.team_open(i)
+                rk.panel(mut g, l, x - 41.0, my + 198.0, 82.0, 82.0, if open { b2d.hex(TEAM[i].color).mix(l.ink, if here { 0.0 } else { 0.35 }) } else { b2d.hex(0x4A4163) })
+                if open { draw_face(mut g, a, i, x, my + 250.0, 0.58 + (if here { 0.08 } else { 0.0 }), 1.0, if here { 1 } else { 0 }, t) } else { g.color(l.paper); rk.put_with(mut g, a.lock, x, my + 238.0, 0.0, 0.55, 0.55) }
+            }
+        } else {
+            let names: (str, str) = if s.mode == .Against { ("Player 1", "Player 2") } else if s.mode == .Together { ("You two", "The others") } else { ("You", "The others") }
+            let (h0, h1) = if s.mode == .Against { (!s.ready[0], !s.ready[1]) } else { (s.step == 0, s.step == 1) }
+            draw_card(mut g, l, a, s.team[0], saved.team_open(s.team[0]), mx - 246.0 + (if h0 { wrong } else { 0.0 }), my + 10.0, 0.88, h0, s.jump[0], 1.0, names.0, one, t)
+            draw_card(mut g, l, a, s.team[1], saved.team_open(s.team[1]), mx + 246.0 + (if h1 { wrong } else { 0.0 }), my + 10.0, 0.88, h1, s.jump[1], -1.0, names.1, two, t)
+            if s.mode == .Against { for i in 0..2u64 { if s.ready[i] { words(mut g, l, "Ready!", mx + (if i == 0 { -246.0 } else { 246.0 }), my + 190.0, 44.0, l.paper, .Middle) } } }
+            else { words(mut g, l, TEAM[if s.step == 1 { s.team[1] } else { s.team[0] }].call, mx, my + 232.0, 36.0, l.paper, .Middle) }
+        }
+    } else if s.step == 2 {
+        let open = saved.place_open(s.place)
+        if !open {
+            g.color(l.paper); rk.put_with(mut g, a.lock, mx + wrong, my - 40.0, std.f32.sin(s.jump[2] * 9.0) * 0.2, 2.3, 2.3)
+        }
+        let y = my + 150.0
+        rk.panel(mut g, l, mx - 330.0, y - 62.0, 660.0, 130.0, b2d.hex(PAINT[s.place].wall2).mix(l.ink, 0.15))
+        words(mut g, l, if open { PLACE[s.place].name } else { "???" }, mx, y - 24.0, 54.0 * (1.0 + 0.1 * std.f32.sin(s.jump[2] * 3.14159)), l.paper, .Middle)
+        words(mut g, l, if open { PLACE[s.place].trick } else { "Win cup matches to open" }, mx, y + 30.0, 30.0, l.main, .Middle)
+        for d in [-1.0f32, 1.0] { g.color(l.paper); rk.put_with(mut g, a.arrow, mx + d * (364.0 + std.f32.sin(t * 6.0) * 5.0), y, if d < 0.0 { 3.14159 } else { 0.0 }, 1.4, 1.4) }
+        for i in 0..7u64 {
+            let x = mx + (i.to_f32() - 3.0) * 40.0
+            g.color(l.ink); g.circle(x, y + 104.0, 14.0)
+            g.color(if i == s.place { l.main } else if saved.place_open(i) { l.paper } else { b2d.hex(0x6B6188) }); g.circle(x, y + 104.0, 9.0)
+        }
+    } else {
+        for i in 0..3u64 {
+            let here = i == s.level
+            let x = mx + (i.to_f32() - 1.0) * 270.0
+            let k: f32 = if here { 1.06 + 0.02 * std.f32.sin(t * 6.0) } else { 0.94 }
+            g.push(); g.move_by(x, my - 10.0); g.scale(k, k)
+            rk.panel(mut g, l, -120.0, -130.0, 240.0, 270.0, if here { l.main.mix(b2d.hex(0xF08A2B), 0.35) } else { l.box })
+            // One, two or three pairs of angry eyes: the goats of the other team.
+            let o = Goat { a: 1.0, load: if i == 2 { 0.9 } else { -1.0 }, dizzy: if i == 0 { 1.0 } else { 0.0 }, blink: 2.0, vx: if i > 0 { 200.0 } else { 0.0 }, step: t * (4.0 + 4.0 * i.to_f32()) }
+            draw_goat(mut g, a, s.team[1], false, o, 0.0, 68.0, 0.90, 0.3, 0.1, t)
+            words(mut g, l, LEVELS[i], 0.0, 106.0, 40.0, l.paper, .Middle)
+            g.pop()
+        }
+    }
+    if s.mode == .Against && s.step == 0 { rk.help(mut g, l, v, ["Left, right", "Change", "Butt", "Take it"]) } else { rk.help(mut g, l, v, ["Left, right", "Change", "A", "Take it", "B", "Back"]) }
+}
+
+// ---------------------------------------------------------------------------------------------- the cup
+
+fn slot(mut g: b2d.Game, l: rk.Look, a: Art, k: u64, x: f32, y: f32, look: f32, size: f32, mine: bool, out: bool, t: f32) needs { b2d.Host } {
+    let r = 41.0 * size
+    let base = if k < 8 { b2d.hex(TEAM[k].color).mix(l.ink, if out { 0.55 } else { 0.08 }) } else { b2d.hex(0x4A3A78) }
+    if mine { g.color(l.main); g.round_rect(x - r - 11.0, y - r - 11.0, r * 2.0 + 22.0, r * 2.0 + 22.0, 26.0) }
+    rk.panel(mut g, l, x - r, y - r, r * 2.0, r * 2.0, base)
+    if k < 8 {
+        draw_face(mut g, a, k, x, y + 14.0 * size, 0.56 * size, look, if out { 2 } else { 0 }, t)
+        if out { g.color(l.ink.with_alpha(0.45)); g.round_rect(x - r, y - r, r * 2.0, r * 2.0, 17.0) }
+    } else { words(mut g, l, "?", x, y - 2.0, 44.0 * size, b2d.hex(0x9C8CD0), .Middle) }
+}
+fn way_line(mut g: b2d.Game, l: rk.Look, x0: f32, y0: f32, x1: f32, y1: f32, gold: bool) needs { b2d.Host } {
+    let xm = (x0 + x1) * 0.5
+    for pass in 0..2u32 {
+        g.color(if pass == 0 { l.ink } else if gold { l.main } else { b2d.hex(0x8B78C9) })
+        g.line_width(if pass == 0 { 16.0 } else { 8.0 })
+        g.line(x0, y0, xm, y0); g.line(xm, y0, xm, y1); g.line(xm, y1, x1, y1)
+    }
+}
+/// The eight teams, and how the cup goes on. `lost` is true after a match that the people lost.
+fn Cup.draw(c: Cup, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, lost: bool, age: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let (mx, my) = (v.w * 0.5, v.h * 0.5 - 44.0)
+    g.color(l.ink.with_alpha(0.62)); g.rect(0.0, 0.0, v.w, v.h)
+    // Slow rays of light behind the cup.
+    for i in 0..12u32 {
+        let (s0, c0) = std.f32.sin_cos(i.to_f32() * 0.5236 + t * 0.12)
+        let (s1, c1) = std.f32.sin_cos(i.to_f32() * 0.5236 + 0.26 + t * 0.12)
+        g.color(b2d.hex(0x7C5AD6).with_alpha(0.30))
+        g.triangle(mx, my, mx + c0 * 1000.0, my + s0 * 1000.0, mx + c1 * 1000.0, my + s1 * 1000.0)
+    }
+    words(mut g, l, "The Goat Cup", mx, 60.0, 70.0, l.main, .Middle)
+    let names: [str; 3] = ["Quarter-final", "Semi-final", "The final"]
+    let ys: [f32; 4] = [-168.0, -66.0, 54.0, 156.0]
+    for side in 0..2u64 {
+        let d: f32 = if side == 0 { -1.0 } else { 1.0 }
+        for i in 0..4u64 {
+            let n = side * 4 + i
+            let to = side * 2 + i / 2
+            way_line(mut g, l, mx + d * 400.0, my + ys[i], mx + d * 268.0, my + (if i < 2 { -117.0 } else { 105.0 }), c.round > 0 && c.semi[to] == c.teams[n])
+        }
+        for i in 0..2u64 { way_line(mut g, l, mx + d * 268.0, my + (if i == 0 { -117.0 } else { 105.0 }), mx + d * 140.0, my + 118.0, c.round > 1 && c.last[side] == c.semi[side * 2 + i]) }
+    }
+    for side in 0..2u64 {
+        let d: f32 = if side == 0 { -1.0 } else { 1.0 }
+        for i in 0..4u64 {
+            let k = c.teams[side * 4 + i]
+            slot(mut g, l, a, k, mx + d * 400.0, my + ys[i], -d, 1.0, side * 4 + i == 0, c.round > 0 && c.semi[side * 2 + i / 2] != k, t)
+        }
+        for i in 0..2u64 {
+            let k = c.semi[side * 2 + i]
+            slot(mut g, l, a, k, mx + d * 268.0, my + (if i == 0 { -117.0 } else { 105.0 }), -d, 1.0, side == 0 && i == 0 && k < 8, c.round > 1 && c.last[side] != k, t)
+        }
+        slot(mut g, l, a, c.last[side], mx + d * 130.0, my + 118.0, -d, 1.15, side == 0 && c.last[side] < 8, false, t)
+    }
+    g.color(b2d.hex(0xFFE9A0).with_alpha(0.55)); rk.glow_at(mut g, a.glow, mx, my - 70.0, 210.0)
+    g.color(l.paper)
+    rk.put_with(mut g, a.cup, mx, my - 60.0 + std.f32.sin(t * 2.0) * 7.0, std.f32.sin(t * 1.3) * 0.06, 1.65, 1.65)
+    if c.round < 3 {
+        let foe = c.foe()
+        let y = v.h - 122.0
+        rk.panel(mut g, l, mx - 400.0, y - 48.0, 800.0, 104.0, b2d.hex(TEAM[foe].color).mix(l.ink, 0.35))
+        words(mut g, l, if lost { "Second chance against ${TEAM[foe].name}" } else { "${names[c.round]}: ${TEAM[foe].name}" }, mx, y - 18.0, 40.0 * rk.pop(age * 3.0 + 0.3), if lost { l.main } else { l.paper }, .Middle)
+        words(mut g, l, "${PLACE[c.places[c.round]].name}. ${PLACE[c.places[c.round]].trick}.", mx, y + 26.0, 28.0, l.paper, .Middle)
+    }
+    rk.help(mut g, l, v, ["A", "Play", "X", "New cup", "B", "Main menu"])
+}
+
+// ---------------------------------------------------------------------------------------------- new things, and the champion
+
+/// Something opened: a team, or a place that is already the picture behind.
+fn draw_opened(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, what: u64, left: u64, age: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let (mx, my) = (v.w * 0.5, v.h * 0.5)
+    if what >= 10 {
+        g.color(l.ink.with_alpha(0.5)); g.rect(0.0, 0.0, v.w, v.h)
+        for i in 0..14u32 {
+            let (s0, c0) = std.f32.sin_cos(i.to_f32() * 0.4488 + t * 0.3)
+            let (s1, c1) = std.f32.sin_cos(i.to_f32() * 0.4488 + 0.22 + t * 0.3)
+            g.color(l.main.with_alpha(0.28))
+            g.triangle(mx, my, mx + c0 * 1100.0, my + s0 * 1100.0, mx + c1 * 1100.0, my + s1 * 1100.0)
+        }
+        let k = rk.max(0.01, rk.pop((age - 0.4) * 2.5))
+        g.push(); g.move_by(mx, my + 20.0); g.scale(k * 1.25, k * 1.25)
+        draw_card(mut g, l, a, what - 10, true, 0.0, 0.0, 1.0, true, 0.0, 1.0, "", l.paper, t)
+        g.pop()
+        words(mut g, l, "A new team!", mx, my - 275.0, 84.0 * rk.pop(age * 3.0), l.main, .Middle)
+        words(mut g, l, TEAM[what - 10].call, mx, my + 262.0, 36.0, l.paper, .Middle)
+    } else {
+        words(mut g, l, "A new place!", mx, my - 275.0, 84.0 * rk.pop(age * 3.0), l.main, .Middle)
+        let y = my + 200.0
+        rk.panel(mut g, l, mx - 330.0, y - 62.0, 660.0, 130.0, b2d.hex(PAINT[what].wall2).mix(l.ink, 0.15))
+        words(mut g, l, PLACE[what].name, mx, y - 24.0, 54.0 * rk.max(0.01, rk.pop((age - 0.3) * 3.0)), l.paper, .Middle)
+        words(mut g, l, PLACE[what].trick, mx, y + 30.0, 30.0, l.main, .Middle)
+    }
+    if age > 0.9 { rk.help(mut g, l, v, if left > 0 { ["A", "Go on, ${left} more to open"] } else { ["A", "Go on, everything is open"] }) }
+}
+
+fn draw_champion(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, team: u64, cups: u64, age: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let (mx, my) = (v.w * 0.5, v.h * 0.5)
+    g.color(b2d.hex(TEAM[team].color).mix(l.ink, 0.45)); g.rect(0.0, 0.0, v.w, v.h)
+    for i in 0..16u32 {
+        let (s0, c0) = std.f32.sin_cos(i.to_f32() * 0.3927 + t * 0.35)
+        let (s1, c1) = std.f32.sin_cos(i.to_f32() * 0.3927 + 0.196 + t * 0.35)
+        g.color(b2d.hex(TEAM[team].color).mix(l.paper, 0.30).with_alpha(0.55))
+        g.triangle(mx, my - 30.0, mx + c0 * 1200.0, my - 30.0 + s0 * 1200.0, mx + c1 * 1200.0, my - 30.0 + s1 * 1200.0)
+    }
+    g.color(b2d.hex(0xFFF1B0).with_alpha(0.8)); rk.glow_at(mut g, a.glow, mx, my - 50.0, 420.0)
+    // A stage in three steps.
+    for i in 0..3u32 {
+        let w = 360.0 - i.to_f32() * 92.0
+        rk.panel(mut g, l, mx - w, my + 200.0 - i.to_f32() * 42.0, w * 2.0, 90.0, b2d.hex(0xFFD23B).mix(b2d.hex(0xE07A2B), 0.25 + 0.2 * i.to_f32()))
+    }
+    let drop = std.f32.abs(std.f32.sin(rk.min(4.712, age * 5.0) + 1.5708)) * 260.0 * std.f32.exp(-age * 1.3)
+    g.color(l.paper)
+    rk.put_with(mut g, a.cup, mx, my + 6.0 - drop * 0.6, std.f32.sin(t * 2.0) * 0.07, 2.9, 2.9)
+    for i in 0..2u64 {
+        let d: f32 = if i == 0 { -1.0 } else { 1.0 }
+        let hop = std.f32.abs(std.f32.sin(t * 5.0 + i.to_f32() * 0.8)) * 62.0
+        let o = Goat { a: 1.57 - d * 1.05, step: t * 14.0, vx: 260.0, glad: 1.0, ear: std.f32.sin(t * 10.0) * 0.5, blink: 2.0, squash: 1.0 + 0.10 * std.f32.cos(t * 10.0 + i.to_f32() * 1.6) }
+        g.color(l.ink.with_alpha(0.25)); g.ellipse(mx + d * 262.0, my + 197.0, 74.0, 13.0)
+        draw_goat(mut g, a, team, i == 1, o, mx + d * 262.0, my + 192.0 - hop, 1.55, -d, -0.2, t)
+    }
+    words(mut g, l, "Champions!", mx, 88.0, 124.0 * rk.pop(age * 2.5), l.main, .Middle)
+    words(mut g, l, "${TEAM[team].name} won the Goat Cup", mx, my + 240.0, 40.0, l.paper, .Middle)
+    words(mut g, l, if cups == 1 { "This is your first cup" } else { "You have ${cups} cups now" }, mx, my + 284.0, 30.0, l.main, .Middle)
+}
+
+/// The numbers of a match, when it is over.
+fn Match.draw_end(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, menu: rk.Menu, lines: [str]) needs { b2d.Host } {
+    v.hud(mut g)
+    let mx = v.w * 0.5
+    let best: u64 = if m.goals[0] > m.goals[1] { 0 } else { 1 }
+    let word = if m.plan.who[best * 2] > 0 || m.plan.who[0] == 0 || m.plan.who[2] > 0 { "${TEAM[m.plan.teams[best]].name} win!" } else { "${TEAM[m.plan.teams[best]].name} win" }
+    words(mut g, l, word, mx, 178.0, 92.0 * rk.pop(m.age * 2.5), l.main, .Middle)
+    let k = rk.pop((m.age - 0.8) * 2.5)
+    if m.age < 0.8 { return }
+    let y = v.h - 262.0
+    g.push(); g.move_by(mx - 232.0, y + 112.0); g.scale(rk.max(0.01, k), rk.max(0.01, k))
+    rk.panel(mut g, l, -212.0, -112.0, 424.0, 224.0, l.box)
+    for team in 0..2u64 { words(mut g, l, "${m.goals[team]}", if team == 0 { -152.0 } else { 152.0 }, -78.0, 46.0, b2d.hex(TEAM[m.plan.teams[team]].color).mix(l.paper, 0.35), .Middle) }
+    let names: [str; 4] = ["Goals", "Butts", "Tackles", "Hind kicks"]
+    for i in 0..4u64 {
+        let q = -78.0 + i.to_f32() * 52.0
+        words(mut g, l, names[i], 0.0, q, 30.0, l.paper, .Middle)
+        if i == 0 { continue }
+        let n = if i == 1 { m.butts } else if i == 2 { m.knocks } else { m.kicks }
+        for team in 0..2u64 { words(mut g, l, "${n[team * 2] + n[team * 2 + 1]}", if team == 0 { -152.0 } else { 152.0 }, q, 34.0, b2d.hex(TEAM[m.plan.teams[team]].color).mix(l.paper, 0.45), .Middle) }
+    }
+    g.pop()
+    menu.draw(mut g, l, lines, mx + 236.0, y + 112.0 - 39.0 * (lines.len().to_f32() - 1.0))
+}
+
+/// The title over a match that plays itself.
+fn draw_title(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, saved: Saved, small: bool) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let mx = v.w * 0.5
+    g.color(l.ink.with_alpha(0.30)); g.rect(0.0, 0.0, v.w, v.h)
+    let word = "Goat Football"
+    let size: f32 = if small { 92.0 } else if v.w < 1100.0 { 104.0 } else { 128.0 }
+    let y: f32 = if small { 96.0 } else { 142.0 }
+    g.font(l.font.sized(size))
+    let wide = g.text_width(word)
+    // Two goats look over the word, and one butts it now and then.
+    let beat = std.f32.fract(t * 0.28)
+    let bump = if beat < 0.09 { std.f32.sin(beat / 0.09 * 3.14159) } else { 0.0 }
+    if !small {
+        for i in 0..2u64 {
+            let d: f32 = if i == 0 { -1.0 } else { 1.0 }
+            let team = [0u64, 3][i]
+            let push = if i == 0 { bump * 34.0 } else { 0.0 }
+            draw_face(mut g, a, team, mx + d * (wide * 0.5 + size * 0.52 - push), y + 34.0, size * 0.0105, -d, if i == 0 { 0 } else { 1 }, t)
+        }
+    }
+    for i in 0..word.len() {
+        g.font(l.font.sized(size))
+        let x = mx - wide * 0.5 + g.text_width(word[0..i].clone())
+        let late = rk.clamp((beat - 0.05) * 4.0 - i.to_f32() * 0.045, 0.0, 1.0)
+        let hop = std.f32.sin(late * 3.14159) * (30.0 - i.to_f32() * 1.2) + std.f32.sin(t * 2.0 + i.to_f32() * 0.5) * 3.0
+        let one: str = word[i..i + 1].clone()
+        words(mut g, l, one, x, y - hop, size, if i < 5 { l.main } else { l.paper }, .Left)
+    }
+    if !small { words(mut g, l, "Two goats, one huge ball", mx, y + 96.0, 38.0, l.paper, .Middle) }
+    if saved.cups > 0 && !small {
+        g.color(l.paper); rk.put_with(mut g, a.cup, 58.0, v.h - 58.0, 0.0, 0.55, 0.55)
+        words(mut g, l, "${saved.cups}", 100.0, v.h - 58.0, 44.0, l.main, .Left)
+    }
+    if saved.games > 0 && !small { words(mut g, l, "${saved.wins} of ${saved.games} matches won, ${saved.goals} goals", v.w - 30.0, v.h - 40.0, 26.0, l.paper, .Right) }
+}

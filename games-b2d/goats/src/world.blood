@@ -1,0 +1,230 @@
+/// The field, the teams, and all things that move. Everything here can be copied, so that a goal can be shown again.
+namespace game
+
+/// Half of the field: its length, its width, and how round its corners are.
+const X: f32 = 800.0
+const Y: f32 = 430.0
+const CORNER: f32 = 210.0
+/// The goal: half of its width, its height and how deep the net is.
+const MOUTH: f32 = 128.0
+const BAR: f32 = 205.0
+const DEEP: f32 = 125.0
+/// The camera looks down at an angle: a step to the back is this much shorter than a step to the side.
+const Q: f32 = 0.62
+/// How much smaller things get to the back.
+const FAR: f32 = 0.00032
+const TEAMS: u32 = 8
+const PLACES: u32 = 7
+const HALF: f32 = 60.0
+
+struct Team { name: str, call: str, goats: [str; 2], color: u32, leg: u32, leg2: u32, hoof: u32, neck: u32 }
+const TEAM: [Team; 8] = [
+    Team { name: "Alp Bells", call: "The bells ring!", goats: ["Fondue", "Yodel"], color: 0xF04444, leg: 0xF7E3C4, leg2: 0xD9B98E, hoof: 0x5B4038, neck: 0xFFF7E8 }
+    Team { name: "Disco Kids", call: "Let's dance!", goats: ["Boogie", "Glitter"], color: 0xFF5DB5, leg: 0x8A5A44, leg2: 0x673C30, hoof: 0xFFD23B, neck: 0xFF7AC6 }
+    Team { name: "Fjord Billies", call: "To the boats!", goats: ["Herring", "Thunder"], color: 0x3A78D8, leg: 0xF0A94E, leg2: 0xCB7A2C, hoof: 0x5B4038, neck: 0xF0A94E }
+    Team { name: "Punk Hooves", call: "Loud and rude!", goats: ["Riot", "Razor"], color: 0x7FD62A, leg: 0x4B4460, leg2: 0x352F47, hoof: 0xE8325C, neck: 0x4B4460 }
+    Team { name: "Astro Kids", call: "Lift off!", goats: ["Comet", "Crater"], color: 0xFF8A2B, leg: 0xF4F8FF, leg2: 0xC3D0E8, hoof: 0xFF8A2B, neck: 0xF4F8FF }
+    Team { name: "The Nannies", call: "Bless them!", goats: ["Crumpet", "Doily"], color: 0x25B8A0, leg: 0xF6E6E4, leg2: 0xD8B9BD, hoof: 0xB0799E, neck: 0xE6DFF2 }
+    Team { name: "Robo Goats", call: "Goal computed!", goats: ["Bolt", "Rusty"], color: 0xFFC928, leg: 0xB5C8DC, leg2: 0x8299B6, hoof: 0x2A3550, neck: 0x8299B6 }
+    Team { name: "Night Bleats", call: "Blood and grass!", goats: ["Fang", "Gloom"], color: 0x8B5FE0, leg: 0x6A4FA0, leg2: 0x4A347A, hoof: 0x2B1C3F, neck: 0x6A4FA0 }
+]
+
+/// How a place plays. `grip` is how quickly a goat turns its run, `roll` how quickly the ground stops the ball,
+/// `bounce` and `wall` how much speed stays after the ground and after the edge, and `pull` is the weight of things.
+struct Place { name: str, trick: str, grip: f32, roll: f32, bounce: f32, wall: f32, pull: f32 }
+const PLACE: [Place; 7] = [
+    Place { name: "Cow Meadow", trick: "A cow walks over the grass", grip: 8.0, roll: 0.62, bounce: 0.70, wall: 0.72, pull: 1250.0 }
+    Place { name: "Frozen Pond", trick: "Everything slides", grip: 1.9, roll: 0.16, bounce: 0.62, wall: 0.86, pull: 1250.0 }
+    Place { name: "Hot Rock", trick: "Bumps that spit fire", grip: 8.0, roll: 0.50, bounce: 0.76, wall: 0.76, pull: 1250.0 }
+    Place { name: "Crab Beach", trick: "The waves come in", grip: 6.4, roll: 0.95, bounce: 0.52, wall: 0.62, pull: 1250.0 }
+    Place { name: "City Roof", trick: "The walls throw the ball back", grip: 9.0, roll: 0.42, bounce: 0.78, wall: 1.22, pull: 1250.0 }
+    Place { name: "The Moon", trick: "Everything is light", grip: 3.2, roll: 0.30, bounce: 0.80, wall: 0.80, pull: 380.0 }
+    Place { name: "Pirate Deck", trick: "The ship rolls", grip: 7.0, roll: 0.34, bounce: 0.68, wall: 0.74, pull: 1250.0 }
+]
+
+// ---------------------------------------------------------------------------------------------- from the field to the picture
+
+@derive(Copy)
+struct Dot { x: f32, y: f32, s: f32 }
+/// Where a point of the field is in the picture, and how large things are there.
+fn see(x: f32, y: f32, z: f32) -> Dot {
+    let s = 1.0 / (1.0 - y * FAR)
+    Dot { x: x * s, y: y * Q * s - z * s, s }
+}
+fn len(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn sign(x: f32) -> f32 { if x < 0.0 { -1.0 } else { 1.0 } }
+
+/// How far the field goes to the front and to the back at this length of it.
+fn reach(x: f32) -> f32 {
+    let over = std.f32.abs(x) - (X - CORNER)
+    if over <= 0.0 { return Y }
+    Y - CORNER + std.f32.sqrt(rk.max(0.0, CORNER * CORNER - over * over))
+}
+
+// ---------------------------------------------------------------------------------------------- what moves
+
+@derive(Copy)
+struct Goat {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+    /// Where it looks, as an angle.
+    a: f32 = 0.0
+    /// The gallop goes on with the way that it runs.
+    step: f32 = 0.0
+    /// How far the butt is loaded, or below 0 when it is not.
+    load: f32 = -1.0
+    /// Seconds: the charge that goes on, and the wait for the next one.
+    charge: f32 = 0.0
+    wait: f32 = 0.0
+    /// How strong this charge is, and whether it already hit the ball.
+    power: f32 = 0.0
+    done: bool = false
+    /// It flies or rolls after a hit: how far it is turned, and how quickly it turns.
+    fly: bool = false
+    roll: f32 = 0.0
+    spin: f32 = 0.0
+    dizzy: f32 = 0.0
+    /// The kick with the hind legs: seconds that are left, and whether the goat turns over in the air.
+    kick: f32 = 0.0
+    flip: bool = false
+    squash: f32 = 1.0
+    squash_v: f32 = 0.0
+    ear: f32 = 0.0
+    ear_v: f32 = 0.0
+    blink: f32 = 2.0
+    pepper: f32 = 0.0
+    boots: f32 = 0.0
+    eat: f32 = 0.0
+    glad: f32 = 0.0
+    sad: f32 = 0.0
+    /// Seconds in which nobody can knock it over again.
+    safe: f32 = 0.0
+}
+
+@derive(Copy)
+struct Ball {
+    on: bool = false
+    x: f32 = 0.0
+    y: f32 = 0.0
+    /// The height of its lowest point.
+    z: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+    r: f32 = 46.0
+    /// How it is turned: three directions of the ball in the room.
+    m: [f32; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    hot: f32 = 0.0
+    squash: f32 = 0.0
+    /// Seconds: it is made of tin, it is a giant, and how long a second ball stays.
+    tin: f32 = 0.0
+    giant: f32 = 0.0
+    left: f32 = -1.0
+    /// Who touched it last, and who before.
+    last: u64 = 9
+    before: u64 = 9
+    /// How it was hit last: 0 with the horns, 1 with the hind legs, 2 over the head, 3 in a run.
+    how: u32 = 3
+}
+
+@derive(Copy, Eq)
+enum Kind { Pepper, Tin, Banana, Boots, Pump, Twins, Cabbage }
+@derive(Copy)
+struct Item { on: bool = false, kind: Kind = Kind.Pepper, x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0, vz: f32 = 0.0, age: f32 = 0.0, bites: f32 = 0.0 }
+
+@derive(Copy)
+struct Goose { x: f32 = 0.0, vx: f32 = 0.0, step: f32 = 0.0, side: f32 = 1.0, blow: f32 = 0.0, flap: f32 = 0.0 }
+@derive(Copy)
+struct Cow { x: f32 = 0.0, y: f32 = -200.0, tx: f32 = 0.0, ty: f32 = 0.0, side: f32 = 1.0, step: f32 = 0.0, hit: f32 = 0.0, rest: f32 = 1.0 }
+
+/// Everything that one picture of the match needs.
+@derive(Copy)
+struct World {
+    t: f32 = 0.0
+    goats: [Goat; 4]
+    balls: [Ball; 2]
+    items: [Item; 3]
+    goose: Goose
+    cow: Cow
+    /// How far the wave came in, from 0 to 1, and the way it goes. How far the ship leans, from -1 to 1.
+    wave: f32 = 0.0
+    lean: f32 = 0.0
+    /// Seconds until each of the bumps spits, and what is left of its fire.
+    spit: [f32; 5] = [3.0, 6.0, 8.0, 5.0, 10.0]
+    fire: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+    /// Half of the width of the goals: they grow in the golden time.
+    mouth: f32 = MOUTH
+}
+fn World.new() -> World {
+    let (o, b, i) = (Goat {}, Ball {}, Item {})
+    World { goats: [o, o, o, o], balls: [b, b], items: [i, i, i], goose: Goose {}, cow: Cow {} }
+}
+
+/// The bumps of the volcano: x, y, radius and height.
+const BUMPS: [(f32, f32, f32, f32); 5] = [(0.0, -215.0, 120.0, 46.0), (0.0, 215.0, 120.0, 46.0), (-390.0, 40.0, 105.0, 38.0), (390.0, -40.0, 105.0, 38.0), (0.0, 0.0, 0.0, 0.0)]
+fn bump(place: u32, x: f32, y: f32) -> f32 {
+    if place != 2 { return 0.0 }
+    let h: f32 = 0.0
+    for i in 0..4u64 {
+        let (bx, by, r, high) = BUMPS[i]
+        let d = len(x - bx, y - by) / r
+        if d < 1.0 { let k = 1.0 - d * d; h += high * k * k }
+    }
+    h
+}
+
+/// Turn the ball as it rolls: around the line that lies across its way.
+fn Ball.turn(mut b: Ball, dt: f32) {
+    let v = len(b.vx, b.vy)
+    if v < 1.0 { return }
+    let slow: f32 = if b.z > 4.0 { 0.55 } else { 1.0 }
+    let (s, c) = std.f32.sin_cos(v * dt / b.r * slow)
+    let (kx, ky) = (-b.vy / v, b.vx / v)
+    for i in 0..3u64 {
+        let (x, y, z) = (b.m[i * 3], b.m[i * 3 + 1], b.m[i * 3 + 2])
+        // The formula of Rodrigues, for a line on the ground.
+        let d = (kx * x + ky * y) * (1.0 - c)
+        b.m[i * 3] = x * c + ky * z * s + kx * d
+        b.m[i * 3 + 1] = y * c - kx * z * s + ky * d
+        b.m[i * 3 + 2] = z * c + (kx * y - ky * x) * s
+    }
+}
+
+fn between(a: World, b: World, k: f32) -> World {
+    let w = a
+    for i in 0..4u64 {
+        let (p, q) = (a.goats[i], b.goats[i])
+        let o = p
+        o.x = rk.mix(p.x, q.x, k)
+        o.y = rk.mix(p.y, q.y, k)
+        o.z = rk.mix(p.z, q.z, k)
+        o.a = p.a + rk.turn_to(p.a, q.a) * k
+        o.step = rk.mix(p.step, q.step, k)
+        o.roll = p.roll + rk.turn_to(p.roll, q.roll) * k
+        o.ear = rk.mix(p.ear, q.ear, k)
+        o.squash = rk.mix(p.squash, q.squash, k)
+        o.kick = rk.mix(p.kick, q.kick, k)
+        w.goats[i] = o
+    }
+    for i in 0..2u64 {
+        let (p, q) = (a.balls[i], b.balls[i])
+        let o = p
+        o.x = rk.mix(p.x, q.x, k)
+        o.y = rk.mix(p.y, q.y, k)
+        o.z = rk.mix(p.z, q.z, k)
+        o.r = rk.mix(p.r, q.r, k)
+        o.turn(k * rk.max(0.0, b.t - a.t))
+        w.balls[i] = o
+    }
+    w.goose.x = rk.mix(a.goose.x, b.goose.x, k)
+    w.cow.x = rk.mix(a.cow.x, b.cow.x, k)
+    w.cow.y = rk.mix(a.cow.y, b.cow.y, k)
+    w.wave = rk.mix(a.wave, b.wave, k)
+    w.lean = rk.mix(a.lean, b.lean, k)
+    w.t = rk.mix(a.t, b.t, k)
+    w
+}

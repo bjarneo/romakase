@@ -4,6 +4,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 
 | Folder | Game | Players |
 |---|---|---|
+| `goats` | Goat Football: two goats against two goats, and one huge ball | 1-2 |
 | `graveyard` | Graveyard Shift: hold the zombies back, wave after wave | 1-2 |
 | `pinball` | Midnight Pinball: three haunted tables with missions | 1-4 |
 | `powder` | Powder Panic: ski down for ever, before the snow monster eats you | 1-2 |
@@ -84,3 +85,7 @@ The compiler is in `~/.cache/romakase-b2d/blood`, and the Python tools are in `~
 - `rk.white` is a part of an image: in a shader, its `uv` goes from 0.25 to 0.75.
 - `u32` and `u64` stop the program below 0. Compare before you subtract.
 - Music needs a file. Other sounds can come from numbers with `g.make_sound`.
+- b2d makes each letter again for each new pixel size. Text that grows must use steps of size, for example 8 sizes.
+- `g.play_music_with` opens the file and decodes one second in the same frame. Start a song in a quiet moment.
+- `B2D_SHOT` and `B2D_FILM` always use the same random numbers. Put a number in the scene name to get another run.
+- `rk.Pause` holds the music, but not the sound loops. The game must hold its own loops.

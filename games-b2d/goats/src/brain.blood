@@ -1,0 +1,254 @@
+/// The computer: one goat of a team goes to the ball, and the other one helps in front or guards the goal.
+namespace game
+
+/// Where the ball is after some time.
+fn Match.later(m: Match, b: Ball, t: f32) -> (f32, f32) {
+    let k = PLACE[m.plan.place].roll
+    let far = (1.0 - std.f32.exp(-k * t)) / rk.max(0.05, k)
+    let (x, y) = (b.x + b.vx * far, b.y + b.vy * far)
+    // It comes back from the edge.
+    let (lx, ly) = (X - 60.0, Y - 60.0)
+    let rx = if std.f32.abs(x) > lx && std.f32.abs(y) > m.w.mouth { sign(x) * (2.0 * lx - std.f32.abs(x)) } else { x }
+    let ry = if std.f32.abs(y) > ly { sign(y) * (2.0 * ly - std.f32.abs(y)) } else { y }
+    (rx, ry)
+}
+/// The ball that matters most for a goat: near to it, or near to its own goal.
+fn Match.ball_for(m: Match, i: u64) -> u64 {
+    if !m.w.balls[1].on { return 0 }
+    let o = m.w.goats[i]
+    let d = way(side_of(i))
+    let cost: [f32; 2] = [0.0, 0.0]
+    for n in 0..2u64 { let b = m.w.balls[n]; cost[n] = len(b.x - o.x, b.y - o.y) + d * b.x * 0.4 }
+    // Two goats go to two balls.
+    if i % 2 == 1 { cost[0] += 120.0 } else { cost[1] += 120.0 }
+    if cost[1] < cost[0] { 1 } else { 0 }
+}
+
+/// Who goes to the ball in each team.
+fn Match.choose_roles(mut m: Match) {
+    let b = m.w.balls[0]
+    for team in 0..2u64 {
+        let d = way(team)
+        let cost: [f32; 2] = [0.0, 0.0]
+        for k in 0..2u64 {
+            let i = team * 2 + k
+            let o = m.w.goats[i]
+            let far = len(b.x - o.x, b.y - o.y)
+            let (x, y) = m.later(b, rk.min(0.9, far / 420.0))
+            let c = len(x - o.x, y - o.y)
+            // A goat on the wrong side of the ball must run around it first.
+            if (x - o.x) * d < 0.0 { c += 130.0 }
+            if o.fly { c += 330.0 }
+            c += o.dizzy * 300.0
+            // People like to have the ball.
+            if m.person(i) && !m.plan.auto { c = c * 0.72 - 60.0 }
+            if m.chaser[team] == i { c -= 70.0 }
+            cost[k] = c
+        }
+        m.chaser[team] = team * 2 + (if cost[1] < cost[0] { 1 } else { 0 })
+    }
+}
+
+fn Match.think(mut m: Match, i: u64, o: Goat, mut g: b2d.Game, dt: f32) {
+    let q = m.brains[i]
+    q.think -= dt
+    q.rush = rk.max(0.0, q.rush - dt)
+    q.dream = rk.max(0.0, q.dream - dt)
+    if o.load >= 0.0 { q.held += dt } else { q.held = 0.0 }
+    if q.think > 0.0 { m.brains[i] = q; return }
+    let team = side_of(i)
+    // The computer plays a little worse when it is far ahead of the people.
+    let foes = m.plan.who[(1 - team) * 2] + m.plan.who[(1 - team) * 2 + 1] > 0 && m.plan.who[team * 2] + m.plan.who[team * 2 + 1] == 0
+    let ahead = m.goals[team].to_f32() - m.goals[1 - team].to_f32()
+    let skill = if foes && ahead > 1.0 { rk.max(0.05, m.plan.skill[team] - 0.11 * rk.min(3.0, ahead - 1.0)) } else { m.plan.skill[team] }
+    q.think = if o.load >= 0.0 { 0.03 } else { g.random(0.05, 0.24 - 0.17 * skill) }
+    let d = way(team)
+    let n = m.ball_for(i)
+    let b = m.w.balls[n]
+    let mate = m.w.goats[if i % 2 == 0 { i + 1 } else { i - 1 }]
+    let first = m.chaser[team] == i || (m.w.balls[1].on && n == 1)
+    let near = len(b.x - o.x, b.y - o.y)
+    let pace = 0.74 + 0.26 * skill
+
+    // ------------------------------------------------------------ things that lie around
+    for it in m.w.items {
+        if !it.on || it.z > 260.0 { continue }
+        let (dx, dy) = (it.x - o.x, it.y - o.y)
+        let l = rk.max(1.0, len(dx, dy))
+        if it.kind == .Cabbage && l < 620.0 && near > 95.0 {
+            // No goat can say no.
+            q.x = dx / l; q.y = dy / l; q.hold = false
+            m.brains[i] = q
+            return
+        }
+        if it.kind == .Banana {
+            if l < 150.0 && skill > 0.45 && (dx * o.vx + dy * o.vy) > 0.0 && o.load < 0.0 {
+                q.x = -dy / l * 0.9 + dx / l * 0.2; q.y = dx / l * 0.9 + dy / l * 0.2; q.hold = false
+                m.brains[i] = q
+                return
+            }
+            continue
+        }
+        if l < (if first { 120.0 } else { 300.0 + 150.0 * skill }) && l < near && o.load < 0.0 {
+            q.x = dx / l; q.y = dy / l; q.hold = false
+            m.brains[i] = q
+            return
+        }
+    }
+
+    // ------------------------------------------------------------ help in front, or guard the goal
+    let danger = b.x * d < -X * 0.30
+    let close = near < 175.0 && (b.x - o.x) * d > -20.0
+    if !first && !close {
+        let (tx, ty): (f32, f32) = (0.0, 0.0)
+        let ours = b.last < 4 && side_of(b.last) == team
+        if ours && b.x * d > -140.0 {
+            // Free, in front of the goal, on the other side of the field.
+            tx = rk.clamp(b.x + d * 250.0, -X + 190.0, X - 190.0)
+            if b.x * d > 330.0 { tx = d * 430.0 }
+            ty = (if b.y > 0.0 { -1.0 } else { 1.0 }) * (150.0 + 40.0 * std.f32.sin(m.w.t * 0.9 + i.to_f32()))
+        } else {
+            let (gx, gy) = (-d * X, 0.0f32)
+            let (vx, vy) = (b.x - gx, b.y - gy)
+            let l = rk.max(1.0, len(vx, vy))
+            let k = rk.clamp(l * 0.30, 80.0, 260.0) / l
+            tx = gx + vx * k
+            ty = rk.clamp(gy + vy * k, -MOUTH - 30.0, MOUTH + 30.0)
+            // A shot at the goal: go to where it arrives.
+            let toward = -b.vx * d
+            if toward > 330.0 && skill > 0.25 {
+                let time = (b.x - (gx + d * 70.0)) * d / toward
+                if time > 0.0 && time < 1.4 {
+                    let at = b.y + b.vy * time
+                    if std.f32.abs(at) < MOUTH + 70.0 { tx = gx + d * 75.0; ty = rk.mix(ty, at, 0.35 + 0.65 * skill) }
+                }
+            }
+        }
+        let (dx, dy) = (tx - o.x, ty - o.y)
+        let l = rk.max(1.0, len(dx, dy))
+        let k = rk.min(1.0, l / 70.0) * pace
+        q.x = dx / l * k
+        q.y = dy / l * k
+        q.hold = false
+        // Stand and look at the ball.
+        if l < 26.0 { let r = rk.max(1.0, near); q.x = (b.x - o.x) / r * 0.27; q.y = (b.y - o.y) / r * 0.27 }
+        m.brains[i] = q
+        return
+    }
+
+    // ------------------------------------------------------------ to the ball
+    if q.rush <= 0.0 {
+        q.rush = g.random(0.5, 1.1)
+        q.aim = g.random(-1.0, 1.0)
+        // A weak player forgets the ball now and then, and looks at the flowers.
+        if g.chance((0.78 - skill) * 0.55) { q.dream = g.random(0.3, 0.9) }
+    }
+    if q.dream > 0.0 && o.load < 0.0 { q.x = 0.0; q.y = 0.0; q.hold = false; m.brains[i] = q; return }
+    let lead = rk.min(0.85, near / 430.0) * (0.25 + 0.75 * skill)
+    let (px, py) = m.later(b, lead)
+    if b.z > 150.0 && b.vz < 260.0 {
+        // It comes down later: go to that place.
+        let pull = PLACE[m.plan.place].pull
+        let fall = (b.vz + std.f32.sqrt(rk.max(0.0, b.vz * b.vz + 2.0 * pull * b.z))) / pull
+        px = b.x + b.vx * rk.min(1.6, fall) * 0.95
+        py = b.y + b.vy * rk.min(1.6, fall) * 0.95
+    }
+    // Where to hit it: into the goal, beside the goat that guards it, or to a friend.
+    let miss = (1.0 - skill) * 230.0
+    let guard = m.nearest_to_goal(team)
+    let corner: f32 = if guard > 0.0 { -1.0 } else { 1.0 }
+    let (gx, gy) = (d * (X + 40.0), corner * MOUTH * 0.52 * skill + q.aim * (40.0 + miss))
+    let to_goal = len(gx - px, gy - py)
+    if to_goal > 780.0 && (mate.x - px) * d > 130.0 && !mate.fly && skill > 0.35 && std.f32.abs(mate.y - py) < 330.0 {
+        // A pass a little in front of the friend.
+        gx = mate.x + mate.vx * 0.4 + d * 80.0
+        gy = mate.y + mate.vy * 0.4
+    } else if danger {
+        // Away from here, along the side.
+        gy = (if py > 0.0 { 1.0 } else { -1.0 }) * 260.0
+        gx = d * 200.0
+    }
+    let (wx, wy) = (gx - px, gy - py)
+    let wl = rk.max(1.0, len(wx, wy))
+    let (ax, ay) = (wx / wl, wy / wl)
+    let (rx, ry) = (px - o.x, py - o.y)
+    let rl = rk.max(1.0, len(rx, ry))
+    let along = (rx * ax + ry * ay) / rl
+    let (s, c) = std.f32.sin_cos(o.a)
+    let looks = c * ax + s * ay
+
+    if o.load >= 0.0 {
+        // Aim while the butt gets strong, and let go in time.
+        let (bx, by) = (b.x + b.vx * 0.16 - o.x, b.y + b.vy * 0.16 - o.y)
+        let l = rk.max(1.0, len(bx, by))
+        q.x = bx / l * 0.75 + ax * 0.35
+        q.y = by / l * 0.75 + ay * 0.35
+        let faces = (c * bx + s * by) / l
+        let foe = m.foe_near(team, o.x, o.y) < 150.0
+        let lost = l > 330.0 || (faces < 0.2 && q.held > 0.5)
+        if lost || ((faces > 0.90 || (faces < -0.4 && l < b.r + 80.0)) && (o.load >= q.need || (foe && o.load > 0.18) || l < b.r + 60.0) && b.z < 230.0) || q.held > 1.3 { q.hold = false }
+        m.brains[i] = q
+        return
+    }
+    // The ball is behind the goat, and the goal is there too: use the hind legs.
+    let (bx, by) = (b.x - o.x, b.y - o.y)
+    let behind = near < b.r + 86.0 && b.z < 170.0 && (c * bx + s * by) / rk.max(1.0, near) < -0.35
+    if behind && looks < -0.45 && o.wait <= 0.0 && skill > 0.3 && g.chance(0.35 + 0.5 * skill) {
+        q.hold = true
+        q.need = 0.05
+        q.x = c
+        q.y = s
+        m.brains[i] = q
+        return
+    }
+    if along > 0.80 && near < 250.0 && b.z < 210.0 && o.wait <= 0.0 && g.chance(0.35 + 0.6 * skill) {
+        q.hold = true
+        q.need = rk.clamp(0.15 + to_goal / 1500.0, 0.15, 0.85) * (0.45 + 0.55 * skill)
+        q.x = rx / rl
+        q.y = ry / rl
+        m.brains[i] = q
+        return
+    }
+    // Push a goat of the other team out of the way.
+    for k in 0..4u64 {
+        let e = m.w.goats[k]
+        if side_of(k) == team || e.fly || e.safe > 0.0 { continue }
+        let (ex, ey) = (e.x + e.vx * 0.2 - o.x, e.y + e.vy * 0.2 - o.y)
+        let l = rk.max(1.0, len(ex, ey))
+        if l < 210.0 && l > 60.0 && len(e.x - b.x, e.y - b.y) < 170.0 && (c * ex + s * ey) / l > 0.88 && o.wait <= 0.0 && g.chance(0.10 + 0.22 * skill) {
+            q.hold = true
+            q.need = 0.18 + 0.2 * skill
+            m.brains[i] = q
+            return
+        }
+    }
+    q.hold = false
+    let (tx, ty) = (px - ax * (b.r + 52.0), py - ay * (b.r + 52.0))
+    if along < 0.25 && rl < 330.0 {
+        // Go around the ball, not through it.
+        let turn: f32 = if rx * ay - ry * ax > 0.0 { 1.0 } else { -1.0 }
+        // Stay on the field on this way.
+        if std.f32.abs(py + ax * turn * 130.0) > Y - 40.0 { turn = -turn }
+        tx = px - ay * turn * (b.r + 95.0) - ax * 60.0
+        ty = py + ax * turn * (b.r + 95.0) - ay * 60.0
+    }
+    let (dx, dy) = (tx - o.x, ty - o.y)
+    let l = rk.max(1.0, len(dx, dy))
+    q.x = dx / l * pace
+    q.y = dy / l * pace
+    if l < 40.0 { q.x = rx / rl * pace; q.y = ry / rl * pace }
+    m.brains[i] = q
+}
+
+/// Where the goat stands that guards the other goal: above 0 is the front.
+fn Match.nearest_to_goal(m: Match, team: u64) -> f32 {
+    let d = way(team)
+    let e = (1 - team) * 2
+    let (a, b) = (m.w.goats[e], m.w.goats[e + 1])
+    if a.x * d > b.x * d { a.y } else { b.y }
+}
+fn Match.foe_near(m: Match, team: u64, x: f32, y: f32) -> f32 {
+    let e = (1 - team) * 2
+    let (a, b) = (m.w.goats[e], m.w.goats[e + 1])
+    rk.min(len(a.x - x, a.y - y), len(b.x - x, b.y - y))
+}

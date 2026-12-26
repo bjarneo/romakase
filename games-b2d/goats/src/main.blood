@@ -1,0 +1,447 @@
+/// Goat Football: two teams of two goats butt a huge ball into the goal of the others.
+namespace game
+
+const SONGS: [str; 7] = ["folk.ogg", "night.ogg", "funk.ogg", "reggae.ogg", "funk.ogg", "night.ogg", "folk.ogg"]
+
+/// The music that plays now. The same song does not start again.
+struct Tune { now: str }
+fn Tune.play(mut t: Tune, mut g: b2d.Game, name: str) needs { b2d.Host } {
+    if t.now == name { return }
+    t.now = name.clone()
+    g.play_music_with(name, b2d.Song { fade: 0.4 }) catch { _ => {} }
+    g.music_volume(0.5)
+}
+
+/// A match behind the menus, in which all goats are the computer.
+fn show_match(place: u64, mut g: b2d.Game) -> Match {
+    let a = g.random_below(8)
+    let b = (a + 1 + g.random_below(7)) % 8
+    let m = Match.new(Plan { teams: [a, b], place, who: [0, 0, 0, 0], skill: [0.8, 0.8], loud: false }, mut g)
+    m.go(.Ready)
+    m
+}
+fn plan_of(s: Setup, c: Cup, saved: Saved) -> Plan {
+    match s.mode {
+        .Friendly => Plan { teams: s.team, place: s.place, who: [1, 0, 0, 0], skill: [0.6, [0.08f32, 0.45, 0.90][s.level]] }
+        .Against => Plan { teams: s.team, place: s.place, who: [1, 0, 2, 0], skill: [0.55, 0.55] }
+        .Together => Plan { teams: s.team, place: s.place, who: [1, 2, 0, 0], skill: [0.6, [0.18f32, 0.58, 1.0][s.level]] }
+        .Cup => Plan { teams: [c.teams[0], c.foe()], place: c.places[c.round], who: [1, 0, 0, 0], skill: [0.6, c.skill(saved)] }
+        .CupTwo => Plan { teams: [c.teams[0], c.foe()], place: c.places[c.round], who: [1, 2, 0, 0], skill: [0.6, c.skill(saved)] }
+    }
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Goat Football", background: b2d.hex(0x2B1F45) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFD23B), box: b2d.hex(0x5B3FA0) }
+        let (yellow, pink) = (b2d.hex(0xE8A21A), b2d.hex(0xE24A8A))
+        let a = Art.load(mut g)?
+        let snd = Snd.load(mut g)?
+        // A test can have a number after the name of the scene, to get other random numbers: "tour 7".
+        let words_of = rk.scene().split(" ")
+        let start = if words_of.len() > 0 { words_of[0].clone() } else { "" }
+        if words_of.len() > 1 {
+            let turns = std.num.parse_u64(words_of[1]) catch { _ => 0 }
+            for i in 0..turns * 97 { if g.random(0.0, 1.0) > 2.0 { break } }
+        }
+        // A test does not change the saved game.
+        let real = start == "" || start == "save"
+        let saved = if real { Saved.read(g) } else { Saved {} }
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let join = rk.Join.new()
+        let menu = rk.Menu.new()
+        let tune = Tune { now: "" }
+        let cam = Camera {}
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let setup = Setup { mode: .Friendly, team: [saved.team, if saved.team == 1 { 2 } else { 1 }] }
+        let cup = saved.cup
+        let lost = false
+        let news: u64 = 99
+        let age: f32 = 0.0
+        let counted = false
+        let first = g.random_below(3)
+        let stage = Stage.new(mut g, a, first)?
+        let m = show_match(first, mut g)
+        let crowd = g.play_loop(snd.crowd, b2d.Play { volume: 0.0 })
+
+        // ------------------------------------------------------------ places where a test starts
+        let robot = false
+        let measured = ""
+        for i in 0..7u64 {
+            if start == "place${i}" || start == "work${i}" || start == "two${i}" {
+                let who: [u32; 4] = if start == "two${i}" { [1, 0, 2, 0] } else { [1, 0, 0, 0] }
+                m = Match.new(Plan { teams: [i % 8, (i + 3) % 8], place: i, who, skill: [0.8, 0.8], auto: true }, mut g)
+                screen = .Play
+                setup.mode = if start == "two${i}" { .Against } else { .Friendly }
+            }
+        }
+        if start == "goal" || start == "end" || start == "golden" || start == "half" {
+            m = Match.new(Plan { teams: [2, 7], place: 0, who: [1, 0, 0, 0], skill: [0.9, 0.3], auto: true }, mut g)
+            m.go(.Ready)
+            screen = .Play
+            if start == "goal" { m.go(.Play); m.w.goats[0].x = 200.0; m.w.goats[2].x = -500.0; m.w.goats[3].y = -330.0; m.w.balls[0] = Ball { on: true, x: 340.0, y: 40.0, z: 60.0 } }
+            if start == "end" { m.half = 1; m.goals = [3, 1]; m.clock = 0.4; m.butts = [21, 14, 11, 17]; m.knocks = [4, 2, 1, 2]; m.kicks = [3, 1, 2, 0] }
+            if start == "golden" { m.half = 1; m.goals = [2, 2]; m.clock = 0.4 }
+            if start == "half" { m.goals = [1, 0]; m.clock = 0.4 }
+        }
+        if start == "one" { screen = .One }
+        if start == "two" { screen = .Two }
+        if start == "join" { screen = .Join }
+        if start == "team" || start == "against" || start == "field" || start == "level" || start == "locked" { screen = .Setup; if start == "against" { setup.mode = .Against; setup.team = [1, 2] }; if start == "field" { setup.step = 2; setup.place = 1 }; if start == "level" { setup.step = 3 }; if start == "locked" { setup.step = 2; setup.place = 5 } }
+        if start == "cupteam" { screen = .Setup; setup.mode = .Cup; saved.opened = 4 }
+        if start == "cup" || start == "cup2" || start == "cup3" || start == "tour" || start == "tour2" {
+            setup.mode = if start == "tour2" { .CupTwo } else { .Cup }
+            cup = Cup.start(0, start == "tour2", saved, mut g)
+            if start == "cup2" { cup.next(mut g); lost = true }
+            if start == "cup3" { cup.next(mut g); cup.next(mut g) }
+            screen = .Bracket
+        }
+        if start == "opened" { news = 4; screen = .Opened; saved.opened = 3; m = show_match(4, mut g); stage = Stage.new(mut g, a, 4)? }
+        if start == "newteam" { news = 14; screen = .Opened; saved.opened = 4 }
+        if start == "champion" { screen = .Champion; saved.cups = 1; cup.teams[0] = 2 }
+        if start == "tour" || start == "tour2" || start == "save" { robot = true }
+        let monkey = start == "monkey"
+        if start == "pause" { screen = .Play; m = Match.new(Plan { teams: [2, 7], place: 0, who: [1, 0, 0, 0], skill: [0.9, 0.3], auto: true }, mut g); m.go(.Ready); pause.on = true; wipe.k = 0.0; cam.zoom = 0.8 }
+        for i in 0..2u64 {
+            if start != "things${i + 1}" { continue }
+            // All things that can happen, in one picture that stands still.
+            m = Match.new(Plan { teams: [i * 2, i * 2 + 3], place: i * 3, who: [1, 0, 0, 0], skill: [0.6, 0.6], auto: true }, mut g)
+            m.go(.Play)
+            m.age = 5.0
+            m.freeze = 99.0
+            screen = .Play
+            let w = m.w
+            w.cow.x = 520.0
+            let kinds: [Kind; 6] = [.Pepper, .Banana, .Twins, .Boots, .Pump, .Tin]
+            for k in 0..3u64 { w.items[k] = Item { on: true, kind: kinds[k + i * 3], x: -330.0 + k.to_f32() * 330.0, y: 240.0 } }
+            w.balls[0] = Ball { on: true, x: -60.0, y: -40.0, z: 20.0, tin: 1.0 - i.to_f32(), vx: 1200.0 * i.to_f32(), hot: i.to_f32() }
+            w.balls[1] = Ball { on: true, x: 330.0, y: -160.0, z: 30.0, r: 84.0, giant: 1.0 }
+            w.goats[0] = Goat { x: -390.0, y: 40.0, pepper: 3.0, load: 0.9, blink: 1.0 }
+            w.goats[1] = Goat { x: -390.0, y: -230.0, boots: 3.0, vx: 420.0, step: 1.0, blink: 1.0 }
+            w.goats[2] = Goat { x: 120.0, y: 60.0, z: 60.0, kick: 0.2, flip: i == 1, roll: i.to_f32() * 2.4, a: 3.14, blink: 1.0 }
+            w.goats[3] = Goat { x: 400.0, y: 110.0, eat: 0.4 * i.to_f32(), dizzy: 1.0 - i.to_f32(), a: 2.8, blink: 1.0 }
+            m.w = w
+            m.show = w
+        }
+        if start == "measure" { measured = measure(mut g, snd) }
+        if start == "measure2" { measured = measure2(mut g, snd) }
+        let (work, worst): (f32, f32) = (0.0, 0.0)
+        let frames: u32 = 0
+        let slow = ""
+        let film = start == "lineup"
+
+        while g.next() {
+            let dt = g.dt()
+            let t = g.time().to_f32()
+            hands.read(g)
+            age += dt
+            if robot {
+                // A test plays the whole game: it presses A on each screen.
+                let push = std.f32.fract(t * 0.8) < dt * 0.8
+                hands.all = rk.Hand { a: push, a_hit: push && (screen != .Play || m.phase == .End || m.phase == .Replay) }
+            }
+            if monkey {
+                // Another test presses all buttons without a plan.
+                hands.all = any_hand(mut g, hands.all)
+                hands.one = any_hand(mut g, hands.one)
+                hands.two = any_hand(mut g, hands.two)
+            }
+            let v = rk.View.of(g)
+            let away = screen == .Title || screen == .One || screen == .Two
+            let wish = pause.update(mut g, hands, !away)
+            if wish == .Again && screen == .Play { m = Match.new(m.plan, mut g); counted = false }
+            if wish == .Home { next = .Title; wipe.close() }
+            if !pause.on {
+                if (away || screen == .Play) && hands.all.step_y != 0 && (away || m.phase == .End) { g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+                let free = !wipe.busy()
+                match screen {
+                    .Title => {
+                        if menu.update(g, hands.all, 3) is .Some(n) { if free { g.play(snd.choose); if n == 2 { if !monkey { g.quit() } } else { screen = if n == 0 { .One } else { .Two }; menu = rk.Menu.new() } } }
+                    }
+                    .One => {
+                        if menu.update(g, hands.all, 3) is .Some(n) {
+                            if free {
+                                g.play(snd.choose)
+                                if n == 2 { screen = .Title; menu = rk.Menu.new() } else {
+                                    setup = Setup { mode: if n == 0 { .Cup } else { .Friendly }, team: [saved.team, if saved.team == 1 { 2 } else { 1 }] }
+                                    next = if n == 0 && cup.on && !cup.two { .Bracket } else { .Setup }
+                                    wipe.close()
+                                }
+                            }
+                        }
+                        if hands.all.b_hit && free { screen = .Title; menu = rk.Menu.new() }
+                    }
+                    .Two => {
+                        if menu.update(g, hands.all, 4) is .Some(n) {
+                            if free {
+                                g.play(snd.choose)
+                                if n == 3 { screen = .Title; menu = rk.Menu.new() } else {
+                                    setup = Setup { mode: if n == 0 { .Against } else if n == 1 { .Together } else { .CupTwo }, team: [saved.team, if saved.team == 1 { 2 } else { 1 }] }
+                                    next = .Join
+                                    wipe.close()
+                                }
+                            }
+                        }
+                        if hands.all.b_hit && free { screen = .Title; menu = rk.Menu.new() }
+                    }
+                    .Join => {
+                        if join.update(g, mut hands) && free { g.play(snd.choose); next = if setup.mode == .CupTwo && cup.on && cup.two { .Bracket } else { .Setup }; wipe.close() }
+                        if hands.all.b_hit && free { next = .Title; wipe.close() }
+                    }
+                    .Setup => {
+                        if free {
+                            let go = setup.update(mut g, dt, hands, saved, snd)
+                            if go == .Back { next = .Title; wipe.close() }
+                            if go == .On {
+                                saved.team = setup.team[0]
+                                if setup.mode == .Cup || setup.mode == .CupTwo { cup = Cup.start(setup.team[0], setup.mode == .CupTwo, saved, mut g); lost = false; next = .Bracket } else { next = .Play }
+                                saved.cup = cup
+                                if real { saved.keep(mut g) }
+                                wipe.close()
+                            }
+                            // The place that somebody looks at is the picture behind.
+                            if setup.step == 2 && setup.place != stage.place { g.free_layer(stage.back); g.free_layer(stage.front); stage = Stage.new(mut g, a, setup.place)?; m = show_match(setup.place, mut g) }
+                        }
+                    }
+                    .Bracket => {
+                        if free && age > 0.3 {
+                            if hands.all.a_hit { g.play(snd.choose); next = .Play; wipe.close() }
+                            else if hands.all.b_hit { next = .Title; wipe.close() }
+                            else if hands.all.c_hit { setup.step = 0; setup.age = 0.0; cup.on = false; next = .Setup; wipe.close() }
+                        }
+                    }
+                    .Play => {
+                        if m.phase == .End && !counted && m.said == 0 {
+                            // One time after each match: count it, and see what comes next.
+                            counted = true
+                            menu = rk.Menu.new()
+                            menu.age = -1.4
+                            let won = m.goals[0] > m.goals[1]
+                            let mine = setup.mode != .Against
+                            saved.games += 1
+                            if won || !mine { saved.wins += 1 }
+                            saved.goals += (m.scored[0] + (if setup.mode == .Together || setup.mode == .CupTwo { m.scored[1] } else if !mine { m.scored[2] } else { 0 })).to_u64()
+                            if won && (m.goals[0] - m.goals[1]).to_u64() > saved.best { saved.best = (m.goals[0] - m.goals[1]).to_u64() }
+                            news = 99
+                            if setup.mode == .Cup || setup.mode == .CupTwo {
+                                lost = !won
+                                if won {
+                                    cup.next(mut g)
+                                    if saved.opened < 9 { news = LOCKED[saved.opened]; saved.opened += 1 }
+                                    if !cup.on { saved.cups += 1 }
+                                } else if cup.again > 0 { cup.again -= 1 } else { cup.on = false }
+                            }
+                            saved.cup = cup
+                            if real { saved.keep(mut g) }
+                        }
+                        if counted && m.age > 1.6 {
+                            let n: u64 = if setup.mode == .Cup || setup.mode == .CupTwo { 1 } else { 3 }
+                            if menu.update(g, hands.all, n) is .Some(k) {
+                                if free {
+                                    g.play(snd.choose)
+                                    if n == 1 { next = if news < 99 { .Opened } else if cup.on { .Bracket } else if lost { .Title } else { .Champion } }
+                                    else { next = if k == 0 { .Play } else if k == 1 { .Setup } else { .Title }; if k == 1 { setup.step = 0; setup.age = 0.0; setup.ready = [false, false] } }
+                                    wipe.close()
+                                }
+                            }
+                        }
+                    }
+                    .Opened => { if age > 0.9 && hands.all.a_hit && free { g.play(snd.choose); next = if cup.on { .Bracket } else { .Champion }; wipe.close() } }
+                    .Champion => { if age > 1.5 && hands.all.a_hit && free { g.play(snd.choose); next = .Title; wipe.close() } }
+                }
+                if wipe.update(dt) {
+                    let old = screen
+                    screen = next
+                    age = 0.0
+                    join = rk.Join.new()
+                    menu = rk.Menu.new()
+                    if screen == .Play {
+                        let plan = plan_of(setup, cup, saved)
+                        plan.auto = robot
+                        m = Match.new(plan, mut g)
+                        counted = false
+                    } else if screen == .Opened && news < 10 { m = show_match(news, mut g); g.play(snd.open) }
+                    else if screen == .Opened { g.play(snd.open) }
+                    else if screen == .Champion { g.play_with(snd.brass, b2d.Play { volume: 0.8 }); g.play_with(snd.cheer, b2d.Play { volume: 0.7 }); m.confetti.clear() }
+                    else if old == .Play || old == .Champion || old == .Opened { m = show_match(g.random_below(3), mut g) }
+                }
+                if m.plan.place != stage.place { g.free_layer(stage.back); g.free_layer(stage.front); stage = Stage.new(mut g, a, m.plan.place)? }
+                let quiet = screen != .Play
+                if quiet && m.phase == .End && m.age > 4.0 { m = show_match(m.plan.place, mut g) }
+                let play: [rk.Hand; 2] = if setup.two() { [hands.one, hands.two] } else { [hands.all, hands.two] }
+                let skip = quiet || (hands.all.a_hit || (setup.two() && (hands.one.a_hit || hands.two.a_hit)))
+                if screen == .Champion { if g.chance(dt * 14.0) { m.party(mut g, 5) }; m.effects(mut g, dt) } else { m.update(mut g, dt, play, skip, snd) }
+                cam.follow(m, v, dt, quiet)
+            }
+            let noise: f32 = if pause.on { 0.0 } else if screen == .Play { 0.08 + 0.40 * m.excite * m.excite } else { 0.05 }
+            g.change_loop(crowd, b2d.Play { volume: noise })
+            tune.play(mut g, if screen == .Play || screen == .Opened { SONGS[m.plan.place] } else { "march.ogg" })
+
+            // ------------------------------------------------------------ the picture
+            if screen == .Champion {
+                draw_champion(mut g, v, l, a, cup.teams[0], saved.cups, age)
+                m.draw_confetti(mut g, v)
+                if age > 1.5 { rk.help(mut g, l, v, ["A", "Go on"]) }
+            } else {
+                m.draw(mut g, v, a, stage, cam, l)
+                m.draw_confetti(mut g, v)
+                match screen {
+                    .Title => {
+                        draw_title(mut g, v, l, a, saved, false)
+                        menu.draw(mut g, l, ["1 player", "2 players", "End"], v.w * 0.5, v.h - 290.0)
+                    }
+                    .One => { draw_title(mut g, v, l, a, saved, true); menu.draw(mut g, l, [if cup.on && !cup.two { "Go on with the cup" } else { "The Goat Cup" }, "Friendly match", "Back"], v.w * 0.5, v.h * 0.5 - 60.0) }
+                    .Two => { draw_title(mut g, v, l, a, saved, true); menu.draw(mut g, l, ["Against each other", "Together", if cup.on && cup.two { "Go on with the cup" } else { "The Goat Cup together" }, "Back"], v.w * 0.5, v.h * 0.5 - 90.0) }
+                    .Join => { join.draw(mut g, v, l, hands, "Hold: butt", "", yellow, pink) }
+                    .Setup => { setup.draw(mut g, v, l, a, saved, l.main, b2d.hex(0xFF7DB0)) }
+                    .Bracket => { cup.draw(mut g, v, l, a, lost, age) }
+                    .Opened => { draw_opened(mut g, v, l, a, news, 9 - saved.opened, age) }
+                    _ => {
+                        if m.phase != .Replay && m.phase != .Intro { m.draw_score(mut g, v, l, a) }
+                        m.draw_signs(mut g, v, l, a)
+                        if m.phase == .End && counted {
+                            if setup.mode == .Cup || setup.mode == .CupTwo { m.draw_end(mut g, v, l, menu, [if !lost { "Go on" } else if cup.on { "Second chance" } else { "Out of the cup" }]) }
+                            else { m.draw_end(mut g, v, l, menu, ["Play again", "Other teams", "Main menu"]) }
+                        } else if m.half == 0 && m.played < 9.0 && (m.phase == .Play || m.phase == .Ready) && saved.games < 4 {
+                            if setup.two() { rk.help(mut g, l, v, ["Hold", "Load a butt", "Let go", "Butt the ball, or a goat"]) } else { rk.help(mut g, l, v, ["Hold A", "Load a butt", "Let go", "Butt the ball, or a goat"]) }
+                        }
+                    }
+                }
+            }
+            if film { lineup(mut g, v, a, t) }
+            if measured.len() > 0 { v.hud(mut g); g.color(l.ink); g.rect(0.0, 0.0, v.w, v.h); g.color(l.paper); g.font(l.font.sized(27.0)); g.text(measured, 30.0, 24.0) }
+            if start.starts_with("work") {
+                // How long one picture takes this PC: the mean and the longest one, without the first second.
+                let q = g.stats().work
+                frames += 1
+                if frames > 60 { work += q; if q > worst { worst = q }; if q > 3.0 { slow.push(" ${frames}:${q.to_u32()}") } }
+                v.hud(mut g)
+                rk.words(mut g, l, "mean ${(work / rk.max(1.0, frames.to_f32() - 60.0) * 1000.0).to_u32()} us, most ${(worst * 1000.0).to_u32()} us, quads ${g.stats().quads}, slow${slow}", 30.0, v.h - 90.0, 30.0, l.paper, .Left)
+            }
+            wipe.draw(mut g, v, b2d.hex(0x2B1F45))
+            pause.draw(mut g, v, l)
+        }
+    }
+}
+
+fn any_hand(mut g: b2d.Game, was: rk.Hand) -> rk.Hand {
+    let h = was
+    h.a_hit = false; h.b_hit = false; h.c_hit = false; h.step_x = 0; h.step_y = 0
+    if g.chance(0.05) { let (s, c) = std.f32.sin_cos(g.random(0.0, 6.28)); h.x = c; h.y = s }
+    if g.chance(0.06) { h.a = !h.a; h.a_hit = h.a }
+    if g.chance(0.004) { h.b_hit = true }
+    if g.chance(0.002) { h.c_hit = true }
+    if g.chance(0.03) { h.step_x = if g.chance(0.5) { 1 } else { -1 } }
+    if g.chance(0.03) { h.step_y = if g.chance(0.5) { 1 } else { -1 } }
+    h
+}
+
+/// All teams from three sides, to see the drawings.
+fn lineup(mut g: b2d.Game, v: rk.View, a: Art, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(b2d.hex(0x7FD258)); g.rect(0.0, 0.0, v.w, v.h)
+    for k in 0..8u64 {
+        for i in 0..4u64 {
+            let o = Goat { a: [0.35f32, 1.4, -1.5, 2.6][i], step: t * 11.0 + k.to_f32(), vx: 330.0, blink: 1.0, ear: std.f32.sin(t * 8.0) * 0.3 }
+            if i == 3 { o.vx = 0.0; if k % 4 == 0 { o.glad = 1.0 } else if k % 4 == 1 { o.dizzy = 1.0 } else if k % 4 == 2 { o.sad = 1.0 } else { o.load = 0.9 } }
+            draw_goat(mut g, a, k, i == 1, o, 80.0 + (k % 4).to_f32() * 310.0 + (i % 2).to_f32() * 130.0, 170.0 + (k / 4).to_f32() * 360.0 + (i / 2).to_f32() * 165.0, 0.85, 0.7, 0.2, t)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- numbers
+
+struct Sum { goals: [u32; 2], wins: [u32; 2], golden: u32, corner: f32, played: f32, butts: u32, knocks: u32, kicks: u32, helped: u32, least: u32, most: u32, how: [u32; 4], own: u32, wall: [f32; 2] }
+/// Let the computer play `n` matches without a picture.
+fn many(mut g: b2d.Game, snd: Snd, n: u32, place: u64, skill: [f32; 2], person: u32) -> Sum needs { b2d.Host } {
+    let s = Sum { goals: [0, 0], wins: [0, 0], golden: 0, corner: 0.0, played: 0.0, butts: 0, knocks: 0, kicks: 0, helped: 0, least: 99, most: 0, how: [0, 0, 0, 0], own: 0, wall: [0.0, 0.0] }
+    for i in 0..n {
+        let k = i.to_u64()
+        let m = Match.new(Plan { teams: [k % 8, (k + 1) % 8], place: if place > 6 { k % 7 } else { place }, who: [if person > 0 { 1 } else { 0 }, 0, 0, 0], skill, loud: false, fast: true }, mut g)
+        let hand = rk.Hand {}
+        let steps: u32 = 0
+        let was: u32 = 0
+        while m.phase != .End && steps < 24000 {
+            if person > 0 { player(m, mut hand, person) }
+            m.update(mut g, 1.0 / 60.0, [hand, hand], true, snd)
+            steps += 1
+            if m.goals[0] + m.goals[1] > was { was = m.goals[0] + m.goals[1]; s.how[m.how.to_u64()] += 1; if m.own { s.own += 1 } }
+        }
+        for q in 0..2u64 { s.goals[q] += m.goals[q] }
+        let all = m.goals[0] + m.goals[1]
+        if all < s.least { s.least = all }
+        if all > s.most { s.most = all }
+        if m.goals[0] > m.goals[1] { s.wins[0] += 1 } else if m.goals[1] > m.goals[0] { s.wins[1] += 1 }
+        if m.half == 2 { s.golden += 1 }
+        s.corner += m.corner
+        s.played += m.played
+        for q in 0..2u64 { s.wall[q] += m.wall[q] }
+        s.helped += m.helped
+        for q in 0..4u64 { s.butts += m.butts[q]; s.knocks += m.knocks[q]; s.kicks += m.kicks[q] }
+    }
+    s
+}
+fn one_place(x: f32) -> str { let n = (x * 10.0 + 0.5).to_u32(); "${n / 10}.${n % 10}" }
+fn Sum.line(s: Sum, n: u32) -> str {
+    let k = n.to_f32()
+    "goals ${one_place((s.goals[0] + s.goals[1]).to_f32() / k)} (${s.least} to ${s.most}), wins ${s.wins[0]}:${s.wins[1]}, golden ${s.golden}, corner ${one_place(s.corner / rk.max(1.0, s.played) * 100.0)}%, tackles ${one_place(s.knocks.to_f32() / k)}, kicks ${one_place(s.kicks.to_f32() / k)}, butts ${one_place(s.butts.to_f32() / k)}, stuck ${one_place(s.helped.to_f32() / k)}\n"
+}
+/// Play as a person does, with eight directions. 1 only runs to the ball and butts it. 2 comes from behind the ball.
+fn player(m: Match, mut h: rk.Hand, how: u32) {
+    let o = m.w.goats[0]
+    let b = m.w.balls[0]
+    let (tx, ty) = (b.x, b.y)
+    if how == 2 {
+        let (gx, gy) = (X - b.x, -b.y * 0.6)
+        let l = rk.max(1.0, len(gx, gy))
+        if (b.x - o.x) / rk.max(1.0, len(b.x - o.x, b.y - o.y)) < 0.45 { tx = b.x - gx / l * 130.0; ty = b.y - gy / l * 130.0; if o.x > b.x - 20.0 { ty += if o.y > b.y { 120.0 } else { -120.0 } } }
+    }
+    let near = len(b.x - o.x, b.y - o.y)
+    // A person needs some time to see what happens.
+    if (m.w.t * 60.0).to_u32() % (if how == 1 { 14 } else { 8 }) != 0 { return }
+    let a = std.f32.floor(std.f32.atan2(ty - o.y, tx - o.x) / 0.7854 + 0.5) * 0.7854
+    let (s, c) = std.f32.sin_cos(a)
+    h.x = c
+    h.y = s
+    let ready = how == 1 || (b.x - o.x) > 30.0
+    h.a = if o.load >= 0.0 { !(near < 130.0 || o.load > 0.75) } else { near < 260.0 && ready }
+}
+fn measure2(mut g: b2d.Game, snd: Snd) -> str needs { b2d.Host } {
+    let out = "A person with a friend of 0.60 against the computer, 42 matches each\n"
+    for how in 1..3u32 {
+        for skill in [0.08f32, 0.10, 0.27, 0.45, 0.62, 0.79, 0.96] {
+            let s = many(mut g, snd, 42, 9, [0.6, skill], how)
+            out.push("${if how == 1 { "only butts" } else { "from behind" }}, ${(skill * 100.0 + 0.5).to_u32()}%: ")
+            out.push(s.line(42))
+        }
+    }
+    out
+}
+fn measure(mut g: b2d.Game, snd: Snd) -> str needs { b2d.Host } {
+    let out = "40 matches in all places, equal skill 0.6\n"
+    let s = many(mut g, snd, 40, 9, [0.6, 0.6], 0)
+    out.push(s.line(40))
+    out.push("How: butt ${s.how[0]}, hind legs ${s.how[1]}, over head ${s.how[2]}, run ${s.how[3]}, own goals ${s.own}, back edge ${one_place(s.wall[0] / s.played * 100.0)}%, front edge ${one_place(s.wall[1] / s.played * 100.0)}%\n")
+    let s2 = many(mut g, snd, 400, 9, [0.6, 0.6], 0)
+    out.push("400: "); out.push(s2.line(400))
+    out.push("Skill 0.9 against 0.2, 40 matches\n")
+    let q = many(mut g, snd, 20, 9, [0.9, 0.2], 0)
+    out.push(q.line(20))
+    let r = many(mut g, snd, 20, 9, [0.2, 0.9], 0)
+    out.push(r.line(20))
+    out.push("Skill 0.5 against 0.2, 0.55 against 0.9\n")
+    let u = many(mut g, snd, 30, 9, [0.5, 0.2], 0)
+    out.push(u.line(30))
+    let w = many(mut g, snd, 30, 9, [0.55, 0.9], 0)
+    out.push(w.line(30))
+    for i in 0..7u64 {
+        out.push("${PLACE[i].name}, 14 matches\n")
+        let p = many(mut g, snd, 14, i, [0.6, 0.6], 0)
+        out.push(p.line(14))
+    }
+    out
+}

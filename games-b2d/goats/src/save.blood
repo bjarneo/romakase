@@ -1,0 +1,128 @@
+/// What stays after the game: records, open teams and places, and the cup that goes on.
+namespace game
+
+/// The things that wins in the cup open, one after another: a place below 10, or 10 more than a team.
+const LOCKED: [u64; 9] = [3, 13, 4, 14, 5, 15, 6, 16, 17]
+
+/// The cup: eight teams in three rounds. The people have the first place in the list.
+@derive(Copy)
+struct Cup {
+    on: bool = false
+    two: bool = false
+    round: u64 = 0
+    /// How many times a lost match can be played again.
+    again: u64 = 1
+    teams: [u64; 8] = [0, 1, 2, 3, 4, 5, 6, 7]
+    semi: [u64; 4] = [9, 9, 9, 9]
+    last: [u64; 2] = [9, 9]
+    places: [u64; 3] = [0, 1, 2]
+}
+@derive(Copy)
+struct Saved {
+    cups: u64 = 0
+    opened: u64 = 0
+    games: u64 = 0
+    wins: u64 = 0
+    goals: u64 = 0
+    /// The largest win: how many goals more.
+    best: u64 = 0
+    /// The team that the people chose last.
+    team: u64 = 0
+    cup: Cup = Cup {}
+}
+
+fn Saved.team_open(s: Saved, k: u64) -> bool {
+    if k < 3 { return true }
+    for i in 0..s.opened { if i < 9 && LOCKED[i] == k + 10 { return true } }
+    false
+}
+fn Saved.place_open(s: Saved, k: u64) -> bool {
+    if k < 3 { return true }
+    for i in 0..s.opened { if i < 9 && LOCKED[i] == k { return true } }
+    false
+}
+/// The place that opened last, for the final.
+fn Saved.newest(s: Saved) -> u64 {
+    let k: u64 = 2
+    for i in 0..7u64 { if s.place_open(i) { k = i } }
+    k
+}
+
+fn Saved.keep(s: Saved, mut g: b2d.Game) needs { b2d.Host } {
+    let c = s.cup
+    let text = "goats1 ${s.cups} ${s.opened} ${s.games} ${s.wins} ${s.goals} ${s.best} ${s.team}"
+    text.push(" ${if c.on { 1u32 } else { 0 }} ${if c.two { 1u32 } else { 0 }} ${c.round} ${c.again}")
+    for i in 0..8u64 { text.push(" ${c.teams[i]}") }
+    for i in 0..4u64 { text.push(" ${c.semi[i]}") }
+    for i in 0..2u64 { text.push(" ${c.last[i]}") }
+    for i in 0..3u64 { text.push(" ${c.places[i]}") }
+    // A full disk must not end the game.
+    g.save("goats.txt", text) catch { _ => {} }
+}
+fn Saved.read(g: b2d.Game) -> Saved needs { b2d.Host } {
+    let s = Saved {}
+    let found = g.load("goats.txt") catch { _ => .None }
+    let text = found ?? ""
+    let f = text.trim().split(" ")
+    if f.len() != 29 || f[0] != "goats1" { return s }
+    let n: Vec<u64> = []
+    for i in 1..29u64 { n.push(std.num.parse_u64(f[i]) catch { _ => 99 }) }
+    // A file with wrong numbers must not stop the game.
+    s.cups = least(n[0], 9999)
+    s.opened = least(n[1], 9)
+    s.games = least(n[2], 999999)
+    s.wins = least(n[3], 999999)
+    s.goals = least(n[4], 999999)
+    s.best = least(n[5], 99)
+    s.team = if n[6] < 8 { n[6] } else { 0 }
+    let c = Cup { on: n[7] == 1, two: n[8] == 1, round: n[9], again: least(n[10], 1) }
+    let good = c.round < 3
+    for i in 0..8u64 { c.teams[i] = n[11 + i]; if n[11 + i] > 7 { good = false } }
+    for i in 0..4u64 { c.semi[i] = n[19 + i]; if n[19 + i] > 7 && (c.round > 0 || n[19 + i] != 9) { good = false } }
+    for i in 0..2u64 { c.last[i] = n[23 + i]; if n[23 + i] > 7 && (c.round > 1 || n[23 + i] != 9) { good = false } }
+    for i in 0..3u64 { c.places[i] = n[25 + i]; if n[25 + i] > 6 { good = false } }
+    if good { s.cup = c }
+    if !s.team_open(s.team) { s.team = 0 }
+    s
+}
+fn least(a: u64, b: u64) -> u64 { if a < b { a } else { b } }
+
+/// A new cup for this team.
+fn Cup.start(team: u64, two: bool, s: Saved, mut g: b2d.Game) -> Cup {
+    let c = Cup { on: true, two }
+    let others: Vec<u64> = []
+    for i in 0..8u64 { if i != team { others.push(i) } }
+    c.teams[0] = team
+    for i in 1..8u64 {
+        let k = g.random_below(others.len())
+        c.teams[i] = others[k]
+        others[k] = others[others.len() - 1]
+        let _ = others.pop() catch { _ => 0 }
+    }
+    // Three different places, and the newest one for the final.
+    c.places[2] = s.newest()
+    let free: Vec<u64> = []
+    for i in 0..7u64 { if s.place_open(i) && i != c.places[2] { free.push(i) } }
+    let k = g.random_below(free.len())
+    c.places[0] = free[k]
+    c.places[1] = free[(k + 1 + g.random_below(free.len() - 1)) % free.len()]
+    c
+}
+/// The team against which the people play now.
+fn Cup.foe(c: Cup) -> u64 { if c.round == 0 { c.teams[1] } else if c.round == 1 { c.semi[1] } else { c.last[1] } }
+/// The people won: the other matches of this round have a winner too.
+fn Cup.next(mut c: Cup, mut g: b2d.Game) {
+    if c.round == 0 {
+        c.semi[0] = c.teams[0]
+        for i in 1..4u64 { let k: u64 = if g.chance(0.5) { 0 } else { 1 }; c.semi[i] = c.teams[i * 2 + k] }
+    } else if c.round == 1 {
+        c.last[0] = c.teams[0]
+        let k: u64 = if g.chance(0.5) { 2 } else { 3 }
+        c.last[1] = c.semi[k]
+    } else { c.on = false }
+    c.round += 1
+}
+/// The computer gets better in each round, and with each cup that the people have.
+fn Cup.skill(c: Cup, s: Saved) -> f32 {
+    rk.min(1.0, 0.10 + 0.17 * c.round.to_f32() + 0.13 * least(s.cups, 4).to_f32() + (if c.two { 0.10 } else { 0.0 }))
+}
