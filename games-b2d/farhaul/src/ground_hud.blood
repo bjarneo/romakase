@@ -1,0 +1,387 @@
+/// What the player reads: hearts, air, weapon, gadget, bag, goal, arrows, cards and the map of the planet.
+namespace game
+
+fn Ground.draw_hud(w: Ground, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, cx: f32, cy: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = w.time
+    let f = a.fight
+    if w.scene == GR_S_CAVE {
+        // The picture closes around the hauler.
+        let k = if w.scene_t < 0.4 { w.scene_t / 0.4 } else { 1.0 - (w.scene_t - 0.4) / 0.4 }
+        g.color(hex(0x060408).with_alpha(rk.clamp(k * 1.15, 0.0, 1.0)))
+        g.rect(0.0, 0.0, v.w, v.h)
+    }
+    if w.scene == GR_S_FALL {
+        let k = rk.clamp(w.scene_t * 0.6, 0.0, 0.5)
+        g.color(hex(0x060408).with_alpha(k))
+        g.rect(0.0, 0.0, v.w, v.h)
+    }
+    w.go_glass(mut g, v, a)
+    let show = w.scene != GR_S_LAND && w.scene != GR_S_LAMP && !(w.scene == GR_S_FALL && w.scene_t > 1.9)
+    if w.hero.hurt > 0.0 {
+        // The edge of the picture gets red for a moment.
+        let (clear, red) = (hex(0x9A0A14).with_alpha(0.0), hex(0x9A0A14).with_alpha(0.62 * w.hero.hurt))
+        g.quad(a.white, b2d.Corner { x: 0.0, y: 0.0, color: red }, b2d.Corner { x: 130.0, y: 0.0, color: clear }, b2d.Corner { x: 130.0, y: v.h, color: clear }, b2d.Corner { x: 0.0, y: v.h, color: red })
+        g.quad(a.white, b2d.Corner { x: v.w - 130.0, y: 0.0, color: clear }, b2d.Corner { x: v.w, y: 0.0, color: red }, b2d.Corner { x: v.w, y: v.h, color: red }, b2d.Corner { x: v.w - 130.0, y: v.h, color: clear })
+    }
+    if show {
+        w.draw_arrows(mut g, v, a, b, cx, cy)
+        w.draw_state(mut g, v, l, a, b)
+    }
+    w.draw_card(mut g, v, l, a)
+    if w.scene == GR_S_FALL { w.death_page(mut g, v, l, a, b) }
+    let _ = t
+    let _ = f
+    g.color(hex(0xFFFFFF))
+}
+/// Hearts, air, bag, coins, weapon, gadget, goal and the guardian.
+fn Ground.draw_state(w: Ground, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let t = w.time
+    let f = a.fight
+    let q = w.hero
+    let most = b.hearts()
+    for i in 0..most {
+        let full = if q.life >= i * 2 + 2 { 2u32 } else if q.life == i * 2 + 1 { 1 } else { 0 }
+        // The last heart beats.
+        let beat = if q.life <= 2 && i == 0 { 1.0 + 0.14 * abs(sin(t * 6.0)) } else { 1.0 }
+        draw_heart(mut g, a, 36.0 + (i % 10).to_f32() * 33.0, 34.0 + (i / 10).to_f32() * 31.0, 0.78 * beat, full)
+    }
+    g.color(hex(0xFFFFFF))
+    let y = 78.0 + ((most - 1) / 10).to_f32() * 31.0
+    // The air is a tank.
+    let k = rk.clamp(q.air / b.air(), 0.0, 1.0)
+    let low = k < 0.25
+    let c = if low { hex(0xFF8A5A).mix(hex(0xFFE08A), 0.5 + 0.5 * sin(t * 4.0)) } else { hex(0x5CE1FF) }
+    let (x0, size) = (24.0f32, 1.0f32)
+    g.color(hex(0xFFFFFF))
+    gr_put(mut g, f.tank, x0 + 120.0, y, 0.0, size)
+    // The tank has its inside from 112 units left of its middle to 94 units right of it.
+    let (in_x, in_w) = (x0 + 10.0, 202.0f32)
+    if k > 0.01 {
+        g.color(c.mix(hex(INK), 0.25))
+        g.round_rect(in_x, y - 12.0, rk.max(16.0, in_w * k), 24.0, 9.0)
+        g.color(c)
+        g.round_rect(in_x, y - 12.0, rk.max(16.0, in_w * k), 19.0, 8.0)
+        g.color(hex(0xFFFFFF).with_alpha(0.4))
+        for i in 0..4u32 { let p = std.f32.fract(t * 0.13 + i.to_f32() * 0.27); if p < k - 0.04 { g.circle(in_x + 6.0 + in_w * p, y + 1.0 + 5.0 * sin(t * 3.0 + i.to_f32() * 2.0), 2.4) } }
+    }
+    g.color(hex(0xFFFFFF).with_alpha(0.8))
+    gr_put(mut g, f.tank_shine, x0 + 120.0, y, 0.0, size)
+    if low { rk.words(mut g, l, if q.air < 1.0 { "0" } else { "${q.air.to_u32()}" }, x0 + 256.0, y, 26.0, c, .Left) }
+
+    // Coins and the backpack.
+    let right = v.w - 24.0
+    draw_coin(mut g, a, right - 12.0, 34.0, 0.95)
+    rk.words(mut g, l, "${b.coins}", right - 34.0, 34.0, 28.0, l.paper, .Right)
+    let (n, room) = (b.in_bag(), b.pack())
+    let full = n >= room
+    let hop = if w.bag_full > 0.0 { 1.0 + 0.12 * abs(sin(t * 16.0)) } else { 1.0 }
+    g.color(hex(0xFFFFFF))
+    gr_put(mut g, f.bag, right - 14.0, 82.0, 0.0, 0.36 * hop)
+    let bag_color = if full { hex(0xFFB04A).mix(hex(0xFFFFFF), 0.3 + 0.3 * sin(t * 6.0)) } else { l.paper }
+    rk.words(mut g, l, if full { "Full" } else { "${n}/${room}" }, right - 40.0, 82.0, 28.0, bag_color, .Right)
+
+    // The weapon in the hands, and the other one behind it.
+    let gun = b.hands[b.up.to_u64()]
+    let low_y = v.h - 58.0
+    let turn = rk.pop(1.0 - w.gun.change)
+    if b.hands[1] != 99 {
+        let other = b.hands[(1 - b.up).to_u64()]
+        g.color(hex(0x120C10).with_alpha(0.55))
+        g.circle(150.0, low_y + 14.0, 28.0)
+        g.color(hex(0xFFFFFF))
+        draw_gun(mut g, a, other, 144.0, low_y + 14.0, -0.35, 0.42)
+        w.key(mut g, l, "X", 170.0, low_y + 36.0, hex(0x7FB8FF))
+    }
+    g.color(hex(0x120C10).with_alpha(0.8))
+    g.circle(66.0, low_y, 46.0)
+    g.color(hex(GUN[gun.to_u64()].color).with_alpha(0.32))
+    g.circle(66.0, low_y, 41.0)
+    let cold = if gun == 10 && w.gun.hot { 1.0 } else { 0.0 }
+    if q.wait > 0.25 {
+        // Time until the next shot.
+        g.color(hex(GUN[gun.to_u64()].color))
+        g.line_width(5.0)
+        g.arc(66.0, low_y, 43.0, -1.5708, -1.5708 + TURN * rk.clamp(1.0 - q.wait, 0.0, 1.0))
+    }
+    g.color(hex(0xFFFFFF).mix(hex(0xFF6A3A), cold * 0.6))
+    draw_gun(mut g, a, gun, 58.0, low_y + 4.0, -0.3 * turn, 0.72 * turn)
+    w.key(mut g, l, "A", 100.0, low_y + 32.0, hex(0xFF7A6B))
+    // Dots for its level.
+    let level = std.num.min(5, b.guns[gun.to_u64()])
+    for i in 0..5u32 { g.color(if i < level { hex(0xFFD24A) } else { hex(0x120C10).with_alpha(0.8) }); g.circle(34.0 + i.to_f32() * 13.0, low_y - 55.0, 4.6) }
+
+    // The gadget.
+    let gx = v.w - 62.0
+    let many = b.gadgets[b.gadget.to_u64()]
+    g.color(hex(0x120C10).with_alpha(0.8))
+    g.circle(gx, low_y + 6.0, 40.0)
+    g.color(hex(0xFFFFFF).with_alpha(if many > 0 { 1.0 } else { 0.4 }))
+    draw_gadget(mut g, a, b.gadget, gx, low_y + 4.0, 1.12)
+    rk.words(mut g, l, "${many}", gx + 26.0, low_y + 34.0, 28.0, if many > 0 { l.paper } else { hex(0x9FB0C9) }, .Middle)
+    w.key(mut g, l, "L", gx - 34.0, low_y - 20.0, hex(0xC8D4F0))
+    if w.pick_t > 0.22 { w.draw_row(mut g, v, l, a, b) }
+
+    // What works now.
+    let ix = v.w - 40.0
+    let iy = 132.0
+    for (on, k, color) in [(w.nose > 0.0, w.nose / 30.0, 7u32), (w.hidden > 0.0, w.hidden / 8.0, 6u32)] {
+        if !on { continue }
+        g.color(hex(0x120C10).with_alpha(0.7))
+        g.circle(ix, iy, 24.0)
+        g.color(hex(0x9BE564))
+        g.line_width(4.0)
+        g.arc(ix, iy, 24.0, -1.5708, -1.5708 + TURN * k)
+        g.color(hex(0xFFFFFF))
+        draw_gadget(mut g, a, color, ix, iy, 0.66)
+        iy += 58.0
+    }
+
+    if w.boss.on && w.fence > 0.3 {
+        // The guardian: its name and its life.
+        for e in w.foes {
+            if e.kind < BOSS || e.life <= 0.0 { continue }
+            let wide = rk.min(460.0, v.w - 640.0)
+            let (x, y) = (v.w * 0.5 - wide * 0.5, 64.0f32)
+            rk.words(mut g, l, FOE_NAME[e.kind.to_u64()], v.w * 0.5, 32.0, 30.0, hex(0xFFD8C0), .Middle)
+            g.color(hex(INK))
+            g.round_rect(x - 5.0, y - 5.0, wide + 10.0, 24.0, 12.0)
+            g.color(hex(0x4A2038))
+            g.round_rect(x, y, wide, 14.0, 7.0)
+            g.color(hex(0xFF5A6A))
+            g.round_rect(x, y, rk.max(8.0, wide * rk.clamp(e.life / e.full, 0.0, 1.0)), 14.0, 7.0)
+            g.color(hex(0xFFFFFF).with_alpha(0.35))
+            g.round_rect(x + 5.0, y + 2.0, rk.max(2.0, wide * rk.clamp(e.life / e.full, 0.0, 1.0) - 10.0), 3.5, 1.7)
+        }
+    } else if w.scene == GR_S_PLAY {
+        // The goal of the story, in a quiet line.
+        let goal = b.goal()
+        g.font(l.font.sized(24.0))
+        let wide = g.text_width(goal)
+        // With wide text, the line stands between the weapon and the gadget.
+        g.color(hex(0x120C10).with_alpha(0.5))
+        let room = v.w - 2.0 * 190.0
+        let size = rk.clamp(24.0 * room / rk.max(1.0, wide + 60.0), 22.0, 24.0)
+        let half = (wide * size / 24.0 + 58.0) * 0.5
+        let y = v.h - 30.0
+        g.round_rect(v.w * 0.5 - half + 14.0, y - 18.0, half * 2.0 - 14.0, 36.0, 18.0)
+        g.color(hex(0xFFFFFF))
+        draw_sign(mut g, a, SIGN_STAR, v.w * 0.5 - half + 32.0, y, 0.0, 0.62)
+        rk.plain(mut g, l, goal, v.w * 0.5 - half + 50.0, y - 1.0, size, hex(0xFFF4D8), .Left)
+    }
+    if w.map.cave { rk.words(mut g, l, "Cave", v.w * 0.5, 34.0, 28.0, hex(0xC9B8FF), .Middle) } else if w.time < 14.0 && w.cards.len() == 0 && !w.boss.on { w.key(mut g, l, "R", v.w * 0.5 - 34.0, 34.0, hex(0xC8D4F0)); rk.words(mut g, l, "Map", v.w * 0.5 - 12.0, 34.0, 26.0, l.paper, .Left) }
+    g.color(hex(0xFFFFFF))
+}
+/// A small round button with its letter.
+fn Ground.key(w: Ground, mut g: b2d.Game, l: rk.Look, name: str, x: f32, y: f32, color: b2d.Color) needs { b2d.Host } {
+    let _ = w
+    g.color(hex(INK))
+    g.circle(x, y, 16.0)
+    g.color(color)
+    g.circle(x, y, 13.0)
+    rk.plain(mut g, l, name, x, y - 1.0, 22.0, hex(INK), .Middle)
+    g.color(hex(0xFFFFFF))
+}
+/// All gadgets in a row, while L is down.
+fn Ground.draw_row(w: Ground, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let k = rk.pop((w.pick_t - 0.22) * 6.0)
+    let (wide, y) = (8.0 * 84.0 + 28.0f32, v.h * 0.5 - 170.0)
+    g.color(hex(0x060408).with_alpha(0.35 * k))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let x = v.w * 0.5 - wide * 0.5
+    rk.panel(mut g, l, x, y, wide, 158.0 * k, hex(0x1E161A))
+    if k < 0.7 { return }
+    for i in 0..GADGETS.to_u32() {
+        let px = x + 56.0 + i.to_f32() * 84.0
+        let on = i == b.gadget
+        if on { g.color(l.main); g.round_rect(px - 40.0, y + 10.0, 80.0, 84.0, 14.0); g.color(hex(0x3A4270)); g.round_rect(px - 35.0, y + 15.0, 70.0, 74.0, 10.0) }
+        let many = b.gadgets[i.to_u64()]
+        g.color(hex(0xFFFFFF).with_alpha(if many > 0 { 1.0 } else { 0.35 }))
+        draw_gadget(mut g, a, i, px, y + 48.0, if on { 1.2 + 0.05 * sin(w.time * 20.0) } else { 0.95 })
+        rk.words(mut g, l, "${many}", px + 24.0, y + 78.0, 24.0, if many > 0 { l.paper } else { hex(0x9FB0C9) }, .Middle)
+    }
+    let n = b.gadget.to_u64()
+    rk.words(mut g, l, GADGET_NAME[n], v.w * 0.5, y + 126.0, 30.0, l.main, .Middle)
+    g.color(hex(0xFFFFFF))
+}
+/// Arrows at the edge of the picture: the ship, the lamp, a traveller, and what the nose smells.
+fn Ground.draw_arrows(w: Ground, mut g: b2d.Game, v: rk.View, a: Art, b: Book, cx: f32, cy: f32) needs { b2d.Host } {
+    if w.boss.on && w.fence > 0.3 || w.scene != GR_S_PLAY { return }
+    let f = a.fight
+    if w.map.cave { w.arrow(mut g, v, a, f.gate_pin, w.map.places[0].x, w.map.places[0].y, cx, cy, 0xB8904A, 1.0); return }
+    let calls = w.hero.air < b.air() * 0.25 || b.in_bag() >= b.pack()
+    let beat = if calls { 1.0 + 0.16 * abs(sin(w.time * 5.0)) } else { 1.0 }
+    let (dx, dy) = w.map.door()
+    w.arrow(mut g, v, a, f.ship_pin, dx, dy, cx, cy, if calls { 0xFFC83B } else { 0xA8B0BC }, beat)
+    if !w.map.lit { w.arrow(mut g, v, a, f.boss_pin, w.map.lair_x, w.map.lair_y, cx, cy, 0xD8702A, 0.86) }
+    for p in w.map.places {
+        if p.kind == 4 && !p.done { w.arrow(mut g, v, a, f.help_pin, p.x, p.y, cx, cy, 0xE0B040, 0.92) }
+        if w.nose > 0.0 && !p.done && (p.kind == 0 || p.n == 4) && hypot(p.x - w.hero.x, p.y - w.hero.y) < 2600.0 { w.arrow(mut g, v, a, f.box_pin, p.x, p.y, cx, cy, 0xA8B860, 0.72) }
+    }
+}
+fn Ground.arrow(w: Ground, mut g: b2d.Game, v: rk.View, a: Art, pin: rk.Part, x: f32, y: f32, cx: f32, cy: f32, color: u32, size: f32) needs { b2d.Host } {
+    let _ = a
+    let (sx, sy) = (v.w * 0.5 + (x - cx) * w.zoom, v.h * 0.5 + (y * Q - 30.0 - cy) * w.zoom)
+    if sx > 40.0 && sx < v.w - 40.0 && sy > 60.0 && sy < v.h - 60.0 { return }
+    let (dx, dy) = (sx - v.w * 0.5, sy - v.h * 0.5)
+    // Where the line meets a box inside the picture. The corners keep free for the signs of the hauler.
+    let (bw, bh) = (v.w * 0.5 - 56.0, v.h * 0.5 - 152.0)
+    let k = rk.min(bw / rk.max(0.01, abs(dx)), bh / rk.max(0.01, abs(dy)))
+    let (px, py) = (v.w * 0.5 + dx * k, v.h * 0.5 + dy * k)
+    let an = atan2(dy, dx)
+    g.color(hex(INK))
+    g.circle(px, py, 27.0 * size)
+    let (ax, ay) = (cos(an), sin(an))
+    g.triangle(px + ax * 45.0 * size, py + ay * 45.0 * size, px + ax * 12.0 * size - ay * 26.0 * size, py + ay * 12.0 * size + ax * 26.0 * size, px + ax * 12.0 * size + ay * 26.0 * size, py + ay * 12.0 * size - ax * 26.0 * size)
+    g.color(hex(color))
+    g.triangle(px + ax * 38.0 * size, py + ay * 38.0 * size, px + ax * 14.0 * size - ay * 20.0 * size, py + ay * 14.0 * size + ax * 20.0 * size, px + ax * 14.0 * size + ay * 20.0 * size, py + ay * 14.0 * size - ax * 20.0 * size)
+    g.circle(px, py, 23.0 * size)
+    g.color(hex(0x1E161A))
+    g.circle(px, py, 19.5 * size)
+    g.color(hex(0xFFFFFF))
+    gr_put(mut g, pin, px, py, 0.0, 0.36 * size)
+}
+/// A name or something that one found, in large words.
+fn Ground.draw_card(w: Ground, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art) needs { b2d.Host } {
+    if w.cards.len() == 0 { return }
+    let c = w.cards[0].clone()
+    let k = rk.pop(rk.min(1.0, c.t * 4.0)) * rk.clamp((3.2 - c.t) * 4.0, 0.0, 1.0)
+    if k <= 0.01 { return }
+    let x = v.w * 0.5
+    if c.kind == 0 || c.kind == 5 || c.kind == 6 {
+        let y = if c.kind == 6 { v.h * 0.79 } else { v.h * 0.24 }
+        let color = match c.kind { 0 => hex(0xFFFFFF), 5 => hex(0xE83A2A), _ => hex(0xFFA850) }
+        g.color(hex(0x060408).with_alpha(0.42 * k))
+        g.round_rect(x - 380.0, y - 62.0 * k, 760.0, 150.0 * k, 34.0)
+        let size = rk.min(74.0, 1250.0 / rk.max(10.0, c.title.len().to_f32()))
+        big_words(mut g, a.title, c.title, x, y - 4.0, size * (0.6 + 0.4 * k), color.with_alpha(rk.min(1.0, k)))
+        rk.words(mut g, l, c.text, x, y + 56.0, 27.0, l.paper.with_alpha(rk.min(1.0, k)), .Middle)
+        return
+    }
+    // A find: its picture on a light that turns, its name and one line.
+    let y = v.h * 0.27
+    g.blend(.Add)
+    for i in 0..10u32 {
+        g.color(hex(0xFFE9A0).with_alpha(0.26 * k))
+        rk.put_with(mut g, a.fight.ray, x, y - 26.0, i.to_f32() * TURN / 10.0 + w.time * 0.5, 1.0 * k, 1.1 * k)
+    }
+    g.blend(.Alpha)
+    g.color(hex(0xFFFFFF))
+    let hop = 5.0 * sin(w.time * 3.0)
+    match c.kind {
+        1 => draw_item(mut g, a, c.n, x, y - 26.0 + hop, 2.3 * k)
+        2 => draw_coin(mut g, a, x, y - 26.0 + hop, 2.4 * k)
+        3 => gr_put(mut g, a.fight.egg, x, y + 24.0 + hop, 0.08 * sin(w.time * 9.0), 1.5 * k)
+        _ => gr_put(mut g, a.fight.song, x, y - 26.0 + hop, w.time * 1.5, 1.1 * k)
+    }
+    rk.words(mut g, l, c.title, x, y + 62.0, 38.0 * rk.max(0.6, k), hex(0xFFE08A), .Middle)
+    rk.words(mut g, l, c.text, x, y + 100.0, 26.0 * rk.max(0.85, k), l.paper, .Middle)
+}
+
+/// The map of the planet on R. The land goes one time into a canvas, and the signs move over it.
+fn Ground.draw_plan(mut w: Ground, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let m = w.map
+    let f = a.fight
+    let s = rk.min(860.0 / m.wide.to_f32(), 560.0 / (m.deep.to_f32() * Q))
+    let d = s * Q
+    let (wide, deep) = (m.wide.to_f32() * s, m.deep.to_f32() * d)
+    if w.plan_new { w.plan_new = false; w.paint_plan(mut g, a, s, d) }
+    v.hud(mut g)
+    let p = PLANET[w.planet.to_u64()]
+    g.color(hex(p.dark).mix(hex(0x060408), 0.72))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let (x0, y0) = (v.w * 0.5 - wide * 0.5, 82.0 + (v.h - 82.0 - 66.0 - deep) * 0.5)
+    rk.panel(mut g, l, x0 - 14.0, y0 - 14.0, wide + 28.0, deep + 28.0, hex(p.dark).mix(hex(0x120C10), 0.66))
+    g.color(hex(0xFFFFFF))
+    let c = a.fight.plan.image
+    g.place(c.part(0.0, 0.0, (wide + 20.0) * f.k, (deep + 20.0) * f.k), b2d.Place { x: x0 - 10.0, y: y0 - 10.0, sx: 1.0 / f.k, sy: 1.0 / f.k })
+    let (kx, ky) = (s / TILE, d / TILE)
+    let t = g.time().to_f32()
+    // Minerals are small gems in their colour, and grey when the drill is too weak.
+    for e in m.veins {
+        if e.left == 0 || !m.knows(e.x, e.y) { continue }
+        let (x, y) = (x0 + e.x * kx, y0 + e.y * ky)
+        let c = if b.suit[U_DRILL] < e.hard { hex(0x9FA6B8) } else { hex(ITEM[e.item.to_u64()].color) }
+        g.color(hex(INK))
+        g.triangle(x - 5.5, y, x + 5.5, y, x, y - 6.5)
+        g.triangle(x - 5.5, y, x + 5.5, y, x, y + 6.5)
+        g.color(c)
+        g.triangle(x - 3.6, y, x + 3.6, y, x, y - 4.4)
+        g.triangle(x - 3.6, y, x + 3.6, y, x, y + 4.4)
+    }
+    g.color(hex(0xFFFFFF))
+    for e in m.places {
+        let smells = w.nose > 0.0 && !e.done && (e.kind == 0 || e.n == 4)
+        if !m.knows(e.x, e.y) && !smells && !(e.kind == 4 && !e.done) { continue }
+        let (x, y) = (x0 + e.x * kx, y0 + e.y * ky)
+        match e.kind {
+            0 => if !e.done { gr_put(mut g, f.box_pin, x, y, 0.0, 0.3) }
+            1 => if e.life > 0.0 { gr_put(mut g, f.nest_pin, x, y, 0.0, 0.3) }
+            2 => gr_put(mut g, f.gate_pin, x, y, 0.0, 0.34)
+            4 => if !e.done { gr_put(mut g, f.help_pin, x, y - 3.0 * abs(sin(t * 4.0)), 0.0, 0.36) }
+            5 => if e.n != 96 { gr_put(mut g, f.note_pin, x, y, 0.0, 0.28) }
+            _ => {}
+        }
+    }
+    if !m.cave {
+        let (x, y) = (x0 + m.lair_x * kx, y0 + m.lair_y * ky)
+        if m.lit { draw_sign(mut g, a, SIGN_LAMP, x, y - 6.0, 0.0, 0.9) } else if m.knows(m.lair_x, m.lair_y) { gr_put(mut g, f.boss_pin, x, y, 0.0, 0.42) } else { draw_sign(mut g, a, SIGN_DARK, x, y - 6.0, 0.0, 0.9) }
+        let (x, y) = (x0 + m.ship_x * kx, y0 + m.ship_y * ky)
+        gr_put(mut g, f.ship_pin, x, y - 4.0, 0.0, 0.44)
+    }
+    // The hauler.
+    let (x, y) = (x0 + w.hero.x * kx, y0 + w.hero.y * ky)
+    let hop = 5.0 * abs(sin(t * 4.0))
+    g.color(hex(HERO_COLORS[b.who.to_u64()]).with_alpha(0.7 - 0.6 * std.f32.fract(t)))
+    g.line_width(3.0)
+    g.ellipse_line(x, y, 8.0 + 18.0 * std.f32.fract(t), 6.0 + 13.0 * std.f32.fract(t))
+    g.color(hex(0xFFFFFF))
+    gr_put(mut g, f.pin, x, y - hop, 0.0, 0.36)
+    big_words(mut g, a.title, if m.cave { "Under ${PLANET_NAME[w.planet.to_u64()]}" } else { PLANET_NAME[w.planet.to_u64()].clone() }, v.w * 0.5, 38.0, 46.0, hex(0xFFF4D8))
+    w.key(mut g, l, "B", v.w * 0.5 - 40.0, v.h - 30.0, hex(0xFFC83B))
+    rk.words(mut g, l, "Back", v.w * 0.5 - 16.0, v.h - 30.0, 26.0, l.paper, .Left)
+    g.color(hex(0xFFFFFF))
+    // The five secrets.
+    let found = count_true(b.secrets, w.planet.to_u64() * 5, w.planet.to_u64() * 5 + 5)
+    if m.cave { return }
+    for i in 0..5u32 { let x = v.w - 170.0 + i.to_f32() * 32.0; g.color(if i < found { hex(0xFFFFFF) } else { hex(0x4A5578) }); gr_put(mut g, f.star, x, 38.0, 0.0, 0.24) }
+    rk.words(mut g, l, "Buried", v.w - 192.0, 38.0, 24.0, hex(0xFFE08A), .Right)
+    g.color(hex(0xFFFFFF))
+}
+/// Paint the known land into the canvas: first a wide dark edge, then the colours.
+fn Ground.paint_plan(w: Ground, mut g: b2d.Game, a: Art, s: f32, d: f32) needs { b2d.Host } {
+    let m = w.map
+    let p = PLANET[w.planet.to_u64()]
+    let k = a.fight.k
+    g.begin_canvas(a.fight.plan)
+    g.clear(hex(0x000000).with_alpha(0.0))
+    g.scale(k, k)
+    g.move_by(10.0, 10.0)
+    for pass in 0..2u32 {
+        for j in 0..m.deep {
+            let i: u64 = 0
+            while i < m.wide {
+                let c = j * m.wide + i
+                let tile = m.tiles[c]
+                if !m.known[c] || tile == T_ROCK { i += 1; continue }
+                // Squares of the same kind in a row are one box.
+                let from = i
+                while i < m.wide && m.known[j * m.wide + i] && m.tiles[j * m.wide + i] == tile { i += 1 }
+                let (x, y, wide) = (from.to_f32() * s, j.to_f32() * d, (i - from).to_f32() * s)
+                if pass == 0 { g.color(hex(INK)); g.round_rect(x - 3.0, y - 3.0, wide + 6.0, d + 6.5, 3.5); continue }
+                let c = hex(p.color)
+                g.color(match tile {
+                    T_DEEP => hex(p.air).mix(hex(0x2A4A9A), 0.55)
+                    T_SLOW => hex(p.air).mix(hex(p.color), 0.35)
+                    T_ROAD => c.mix(hex(0xFFF0D0), 0.55)
+                    T_OTHER => c.mix(hex(p.dark), 0.24)
+                    T_SOFT => c.mix(hex(p.dark), 0.62)
+                    _ => c
+                }.mix(hex(if tile == T_ROAD { 0x8A7458 } else { 0x3A2C24 }), 0.58))
+                g.round_rect(x - 0.7, y - 0.7, wide + 1.4, d + 1.4, if tile == T_SOFT { 0.0 } else { 1.8 })
+            }
+        }
+    }
+    g.color(hex(0xFFFFFF))
+    g.end_canvas()
+}

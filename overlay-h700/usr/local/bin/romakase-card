@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Mount the card in the second microSD slot at /mnt/card. romakase-card@.service
+# uses this script.
+#
+# The library shows the games in roms/<system>/ of this card next to the games of
+# the system card. Saves, BIOS files and settings stay on the system card.
+#
+# Usage: romakase-card mount|unmount <disk>     for example: mount mmcblk1
+set -euo pipefail
+
+CARD="${ROMAKASE_CARD:-/mnt/card}"
+OWNER=romakase
+
+[[ $# == 2 && "$2" =~ ^[A-Za-z0-9]+$ ]] || { echo "Usage: romakase-card mount|unmount <disk>" >&2; exit 2; }
+disk="$2"
+
+# The disk that has the filesystem of a folder, for example mmcblk0.
+disk_of() {
+  local device disk
+  device="$(findmnt -no SOURCE --mountpoint "$1" | tail -n1)"
+  disk="$(lsblk -dnro PKNAME "$device" 2>/dev/null)" || true
+  printf '%s' "${disk:-${device##*/}}"
+}
+
+mount_partition() { # rw | ro, name of the partition, filesystem
+  local options="$1,noatime,nosuid,nodev" type="$3"
+  # These filesystems do not keep the owner of a file. All files belong to the player.
+  case "$type" in
+    exfat) options+=",errors=remount-ro" ;;
+    vfat) options+=",errors=remount-ro,utf8=1" ;;
+    ntfs) type=ntfs3 ;;
+    ext4 | btrfs | f2fs) ;;
+    *) return 1 ;;
+  esac
+  case "$type" in
+    exfat | vfat | ntfs3) options+=",uid=$(id -u "$OWNER"),gid=$(id -g "$OWNER"),fmask=0022,dmask=0022" ;;
+  esac
+  mount -t "$type" -o "$options" "/dev/$2" "$CARD"
+}
+
+case "$1" in
+  mount)
+    [[ "$(disk_of /run/romakase/boot)" != "$disk" && "$(disk_of /userdata)" != "$disk" ]] || exit 0
+    if mountpoint -q "$CARD"; then
+      echo "romakase-card: another card is in use, /dev/$disk stays unused"
+      exit 0
+    fi
+    mkdir -p "$CARD"
+
+    # Take the first partition with a folder roms/. Without one, take the largest partition.
+    # A card can have a filesystem and no partitions, so the disk is in this list too.
+    best="" best_type="" best_size=0
+    while read -r name size; do
+      type="$(blkid -p -s TYPE -o value "/dev/$name" 2>/dev/null)" || continue
+      mount_partition ro "$name" "$type" 2>/dev/null || continue
+      found=0
+      [[ ! -d "$CARD/roms" ]] || found=1
+      umount "$CARD"
+      if ((found || size > best_size)); then
+        best="$name" best_type="$type" best_size="$size"
+      fi
+      ((found == 0)) || break
+    done < <(lsblk -bnro NAME,SIZE "/dev/$disk")
+    if [[ -z "$best" ]]; then
+      echo "romakase-card: /dev/$disk has no filesystem for games" >&2
+      exit 0
+    fi
+
+    # A card with a write lock still shows its games.
+    mount_partition rw "$best" "$best_type" 2>/dev/null || mount_partition ro "$best" "$best_type"
+    # The launcher and Web Drop use the card when this folder exists.
+    if [[ ! -d "$CARD/roms" ]] && mkdir "$CARD/roms"; then
+      chown "$OWNER:$OWNER" "$CARD/roms" 2>/dev/null || true
+    fi
+    echo "romakase-card: /dev/$best ($best_type) is at $CARD"
+    ;;
+  unmount)
+    [[ "$(disk_of "$CARD")" == "$disk" || ! -b "/dev/$disk" ]] || exit 0
+    if mountpoint -q "$CARD"; then
+      sync --file-system "$CARD" 2>/dev/null || true
+      umount --lazy "$CARD" # a game can still use a file of the card
+    fi
+    ;;
+  *)
+    echo "Usage: romakase-card mount|unmount <disk>" >&2
+    exit 2
+    ;;
+esac

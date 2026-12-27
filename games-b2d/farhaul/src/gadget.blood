@@ -1,0 +1,129 @@
+/// The eight gadgets on L: press to use the chosen one, and hold with left and right to choose.
+namespace game
+
+/// How far a Riot Dome reaches.
+const GR_WALL_R: f32 = 122.0
+
+fn Ground.choose_gadget(mut w: Ground, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) {
+    if w.words.contains("use") && w.time > 0.4 && w.time < 0.4 + dt * 1.5 { w.use_gadget(mut b, mut ears) }
+    if h.l {
+        w.pick_t += dt
+        if h.step_x != 0 {
+            w.picked = true
+            w.pick_t = rk.max(w.pick_t, 0.23)
+            b.gadget = (b.gadget + (if h.step_x > 0 { 1 } else { 7 })) % GADGETS.to_u32()
+            ears.play("move")
+        }
+        return
+    }
+    if w.pick_t > 0.0 {
+        // The button went up: a short press uses the gadget.
+        if !w.picked && w.pick_t < 0.24 { w.use_gadget(mut b, mut ears) } else { ears.play("gr_swap") }
+        w.pick_t = 0.0
+        w.picked = false
+    }
+}
+fn Ground.use_gadget(mut w: Ground, mut b: Book, mut ears: Ears) {
+    let k = b.gadget.to_u64()
+    let q = w.hero
+    if q.life == 0 { return }
+    if b.gadgets[k] == 0 { ears.play("no"); w.pal_says("No ${GADGET_NAME[k]} left. A station sells them."); return }
+    let (ax, ay) = (cos(q.aim), sin(q.aim))
+    // Things that would do nothing stay in the bag.
+    if k == 0 && q.life >= b.hearts() * 2 { ears.play("no"); w.pal_says("You bleed less than usual. Keep the dressing."); return }
+    if k == 5 && q.air > b.air() * 0.92 { ears.play("no"); w.pal_says("The tank is full. Breathe slower."); return }
+    b.gadgets[k] -= 1
+    match b.gadget {
+        0 => { w.hero.life = std.num.min(b.hearts() * 2, q.life + 6); w.hero.glad = 1.0; w.burst(q.x, q.y, 50.0, 0, 0xFF6B8A, 14, 200.0); w.booms.push(GrBoom { x: q.x, y: q.y, r: 90.0, kind: 6, color: 0xFFB0C0, long: 0.8 }); ears.play("gr_heal") }
+        1 => { w.helpers.push(GrHelper { kind: 1, x: q.x + ax * 26.0, y: q.y + ay * 26.0, z: 40.0, vx: ax * 330.0, vy: ay * 330.0, vz: 250.0, left: 1.05 }); w.hero.kick = 0.8; ears.play("gr_throw") }
+        2 => { w.helpers.push(GrHelper { kind: 2, x: q.x, y: q.y, left: 6.0 }); w.booms.push(GrBoom { x: q.x, y: q.y, r: GR_WALL_R * 1.2, kind: 2, color: 0x5CE1FF, long: 0.4 }); ears.play("gr_wall") }
+        3 => { w.helpers.push(GrHelper { kind: 3, x: q.x + ax * 62.0, y: q.y + ay * 62.0, z: 90.0, left: 20.0, aim: q.aim }); ears.play("gr_throw") }
+        4 => { w.helpers.push(GrHelper { kind: 4, x: q.x + ax * 40.0, y: q.y + ay * 40.0, z: 30.0, vx: ax * 250.0, vy: ay * 250.0, vz: 260.0, left: 9.0 }); ears.play("gr_duck") }
+        5 => { w.hero.air = rk.min(b.air(), q.air + b.air() * 0.5); w.burst(q.x, q.y, 60.0, 1, 0xD8F6FF, 12, 150.0); w.booms.push(GrBoom { x: q.x, y: q.y, r: 80.0, kind: 6, color: 0xB6F3FF, long: 0.7 }); ears.play("gr_hiss") }
+        6 => { w.helpers.push(GrHelper { kind: 6, x: q.x, y: q.y, z: 20.0, vz: 200.0, left: 8.0 }); w.hidden = 8.0; for _ in 0..3u32 { w.burst(q.x, q.y, 20.0, 1, 0x8A9080, 9, 190.0) }; ears.play("gr_frog") }
+        _ => {
+            w.nose = 30.0
+            ears.play("gr_sniff")
+            // It shows where hidden things are, also on the map.
+            let n: u32 = 0
+            for i in 0..w.map.places.len() { let p = w.map.places[i]; if p.kind == 0 && !p.done || p.n == 4 && !p.done { n += 1 } }
+            w.pal_says(if n > 0 { "It smells ${n} graves with something in them." } else { "Nothing. Only the usual dead." })
+        }
+    }
+}
+/// The gadgets that stand in the world.
+fn Ground.step_helpers(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    w.hidden = rk.max(0.0, w.hidden - dt)
+    w.nose = rk.max(0.0, w.nose - dt)
+    w.lure_left = rk.max(0.0, w.lure_left - dt)
+    let power = foe_life(w.rank)
+    let i: u64 = 0
+    while i < w.helpers.len() {
+        let e = w.helpers[i]
+        e.age += dt
+        e.left -= dt
+        e.wait -= dt
+        e.kick = rk.max(0.0, e.kick - dt * 6.0)
+        // They fly, bounce one time and stand.
+        if e.z > 0.0 || e.vz > 0.0 {
+            e.vz -= 900.0 * dt
+            e.z += e.vz * dt
+            let (x, y) = w.map.walk(e.x, e.y, e.vx * dt, e.vy * dt, 12.0)
+            e.x = x
+            e.y = y
+            if e.z <= 0.0 { e.z = 0.0; e.vz = if e.vz < -150.0 { -e.vz * 0.35 } else { 0.0 }; e.vx *= 0.35; e.vy *= 0.35; if e.vz > 0.0 { let c = w.dust(); w.burst(e.x, e.y, 3.0, 1, c, 4, 80.0) } }
+        }
+        let gone = e.left <= 0.0
+        match e.kind {
+            1 => { if gone { w.boom(mut b, mut ears, e.x, e.y, 138.0, power * 2.6 * (if b.meal == 3 { 1.25 } else { 1.0 })) } }
+            2 => {
+                // Nothing gets in.
+                for k in 0..w.foes.len() {
+                    let f = w.foes[k]
+                    let far = hypot(f.x - e.x, f.y - e.y)
+                    if f.life > 0.0 && f.kind < BOSS && far < GR_WALL_R + f.r && far > 1.0 { let (x, y) = w.map.walk(f.x, f.y, (f.x - e.x) / far * 330.0 * dt, (f.y - e.y) / far * 330.0 * dt, f.r * 0.7); f.x = x; f.y = y; w.foes[k] = f }
+                }
+                let k: u64 = 0
+                while k < w.bads.len() { let s = w.bads[k]; if hypot(s.vx, s.vy) > 20.0 && hypot(s.x - e.x, s.y - e.y) < GR_WALL_R { w.burst(s.x, s.y, s.z, 0, 0x9BF0FF, 4, 180.0); let _ = try w.bads.swap_remove(k); e.kick = 1.0 } else { k += 1 } }
+                if gone { w.burst(e.x, e.y, 40.0, 0, 0xB8D8F0, 16, 300.0); ears.play("gr_dull") }
+            }
+            3 => {
+                let (best, near): (Option<u64>, f32) = (.None, 400.0)
+                for k in 0..w.foes.len() { let f = w.foes[k]; let far = hypot(f.x - e.x, f.y - e.y); if f.life > 0.0 && !f.under && far < near && w.map.clear_line(e.x, e.y, f.x, f.y, true) { near = far; best = .Some(k) } }
+                if best is .Some(k) {
+                    let f = w.foes[k]
+                    e.aim += rk.turn_to(e.aim, atan2(f.y - e.y, f.x - e.x)) * rk.ease(14.0, dt)
+                    if e.wait <= 0.0 && e.z <= 0.0 {
+                        e.wait = 0.24
+                        e.kick = 1.0
+                        let (ax, ay) = (cos(e.aim), sin(e.aim))
+                        w.shots.push(Shot { x: e.x + ax * 34.0, y: e.y + ay * 34.0, z: 32.0, vx: ax * 760.0, vy: ay * 760.0, gun: 0, left: 0.6, hurt: power * 0.2, r: 9.0 })
+                        w.booms.push(GrBoom { x: e.x + ax * 36.0, y: e.y + ay * 36.0, z: 32.0, r: 22.0, kind: 1, color: 0xFFD873, turn: atan2(ay * Q, ax), long: 0.08 })
+                        if w.gore.bits.len() < 200 { w.gore.bits.push(GoBit { x: e.x, y: e.y, z: 32.0, vx: -ay * 90.0, vy: ax * 60.0, vz: 190.0, kind: GO_CASE, color: 0x111111, size: 0.17, spin: 14.0 }) }
+                        ears.play_with("rivet", 0.6, 1.25, rk.clamp((e.x - w.hero.x) / 600.0, -0.8, 0.8))
+                    }
+                } else { e.aim += 0.8 * sin(e.age * 1.3) * dt }
+                if gone { w.burst(e.x, e.y, 24.0, 1, 0xE8DCD0, 6, 120.0); ears.play("gr_dull") }
+            }
+            4 => {
+                w.lure = .Some((e.x, e.y))
+                w.lure_left = rk.max(w.lure_left, 0.1)
+                if gr_h_tick(e.age, 1.1, dt) { e.kick = 1.0; ears.play_with("gr_duck", 0.9, w.random.range(0.85, 1.05), 0.0) }
+                // Who comes near tears at him, and he bleeds.
+                let near = false
+                for f in w.foes { if f.life > 0.0 && !f.under && hypot(f.x - e.x, f.y - e.y) < f.r + 46.0 { near = true; break } }
+                if near && w.random.chance(dt * 7.0) { let a = w.random.range(0.0, TURN); w.bleed(e.x, e.y, 40.0, cos(a), sin(a), GORE_RED, w.random.range(0.5, 1.3)); e.kick = rk.max(e.kick, 0.5); if w.random.chance(0.25) { ears.play("gr_hit") } }
+                if gone { w.boom(mut b, mut ears, e.x, e.y, 96.0, power * 1.1); w.tear(e.x, e.y, 40.0, 0.0, 0.0, GORE_RED, 0.8, TORN) }
+            }
+            6 => {
+                if w.random.chance(dt * 9.0) {
+                    let (ox, oy, size) = (w.random.range(-100.0, 100.0), w.random.range(-80.0, 80.0), w.random.range(20.0, 40.0))
+                    if w.fx.len() < 260 { w.fx.push(Fx { x: w.hero.x + ox, y: w.hero.y + oy, z: 14.0, kind: 1, color: 0x8A9080, size, left: 1.3, long: 1.3, pull: -16.0 }) }
+                }
+            }
+            _ => {}
+        }
+        w.helpers[i] = e
+        if gone { let _ = try w.helpers.swap_remove(i) } else { i += 1 }
+    }
+}

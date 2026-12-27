@@ -1,0 +1,79 @@
+/// Glowing night: Glimmer Eel, Lure Toad, Shade Cat and Night Owlet.
+namespace game
+
+fn Ground.fo_gloam(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind) {
+    let _ = i
+    let speed = kind.speed * s.quick
+    match f.kind {
+        // Swims around in the air, and then straight through the hauler.
+        16 => match f.mood {
+            2 => {
+                f.hover = 34.0 + 12.0 * sin(f.age * 3.0)
+                f.keep(s, 170.0, 260.0, speed)
+                f.wx += -s.dy * 60.0 * sin(f.age * 3.1)
+                f.wy += s.dx * 60.0 * sin(f.age * 3.1)
+                f.dir = atan2(f.vy, f.vx)
+                if s.far < 340.0 && f.wait <= 0.0 { f.to(FO_SIGN); f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 430.0, 15.0, kind.sign + 0.1); w.fo_voice(mut ears, f, "wake", 0.7) }
+            }
+            3 => { f.dir = f.ax; f.hover = 28.0; f.want(-cos(f.ax), -sin(f.ax), 46.0); f.p_to = 1.0; f.open_to = 0.8; if f.t > kind.sign { f.to(FO_ACT); f.dir = f.ax; f.push(f.ax, 650.0); w.fo_voice(mut ears, f, "bite", 0.8); w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 0.8, 1.2) } }
+            4 => {
+                f.grip = 0.4
+                f.open_to = 1.0
+                if w.random.chance(s.dt * 30.0) { w.burst(f.x, f.y, 30.0, 0, 0x6FF5E8, 1, 60.0) }
+                if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 17.0, 230.0, 1) { f.n = 1 }
+                if f.t > 0.62 { f.to(FO_REST) }
+            }
+            _ => { f.p_to = 0.0; f.want(cos(f.dir), sin(f.dir), speed * 0.4); if f.t > 0.7 { f.to(FO_HUNT); f.wait = w.random.range(1.2, 2.2) } }
+        }
+        // One sees only a lamp in the dark, until one is too near.
+        17 => match f.mood {
+            2 => {
+                f.hide = 0.0
+                f.m += s.dt
+                // Short, heavy jumps.
+                if f.z <= 0.0 && f.wait <= 0.4 { if s.far < 190.0 && f.wait <= 0.0 { f.to(FO_SIGN) } else if s.far >= 190.0 { f.vz = 210.0; f.push(atan2(s.wy, s.wx), 190.0); f.kick(0.2); f.wait = 0.9 } }
+                if f.z <= 0.0 { f.want(0.0, 0.0, 0.0); f.grip = 12.0 } else { f.grip = 0.0 }
+                if s.far > 470.0 { f.to(FO_IDLE); f.play = 4; f.awake = false; f.hide = 1.0; w.burst(f.x, f.y, 20.0, 1, 0x352A66, 6, 90.0) }
+            }
+            3 => { f.want(0.0, 0.0, 0.0); f.open_to = 1.0; f.lean_to = -0.16; if f.t > kind.sign { f.to(FO_ACT); f.push(atan2(s.dy, s.dx), rk.clamp(s.far / 0.5, 180.0, 380.0)); f.vz = 240.0; f.grip = 0.0; f.kick(0.25); w.fo_voice(mut ears, f, "bite", 1.0) } }
+            4 => {
+                f.grip = 0.0
+                f.open_to = if f.t < 0.42 { 1.0 } else { 0.0 }
+                if f.n == 0 && f.t > 0.2 && w.fo_bite(b, mut ears, f, f.r + 24.0, 260.0, if f.elder { 2 } else { 1 }) { f.n = 1; w.fo_say(mut ears, "fo_gulp", f.x, f.y, 1.0, 1.0) }
+                if f.landed || f.t > 1.0 { f.to(FO_REST); f.vx = 0.0; f.vy = 0.0; w.shake += 3.0; w.fo_say(mut ears, "fo_thud", f.x, f.y, 0.7, 0.8) }
+            }
+            _ => { f.want(0.0, 0.0, 0.0); f.open_to = 0.25 + 0.2 * sin(f.age * 8.0); if f.t > 1.1 { f.to(FO_HUNT); f.wait = w.random.range(0.5, 1.1) } }
+        }
+        // Nearly nobody sees it in the dark. It waits beside the light, and jumps when one looks away.
+        18 => {
+            let light = w.light(f.x, f.y)
+            let away = cos(w.hero.aim) * -s.dx + sin(w.hero.aim) * -s.dy < 0.1
+            let show: f32 = if f.mood >= FO_SIGN || light > 0.72 || f.seen > 1.4 { 1.0 } else { 0.3 }
+            f.fade += (show - f.fade) * rk.ease(5.0, s.dt)
+            match f.mood {
+                2 => {
+                    f.keep(s, 235.0, 330.0, speed * (if light > 0.72 { 1.25 } else { 0.8 }))
+                    if s.far < 380.0 && f.wait <= 0.0 && (away || f.wait < -2.2) { f.to(FO_SIGN); w.fo_voice(mut ears, f, "wake", 0.7) }
+                }
+                3 => { f.want(0.0, 0.0, 0.0); f.squash = rk.max(-0.3, f.squash - s.dt * 1.8); f.sway = 0.4 * sin(f.age * 24.0); if f.t > kind.sign { f.to(FO_ACT); f.push(atan2(s.dy, s.dx), rk.clamp(s.far / 0.42, 300.0, 640.0)); f.vz = 200.0; f.grip = 0.0; f.kick(0.3); w.fo_voice(mut ears, f, "bite", 0.9) } }
+                4 => { f.grip = 0.0; f.open_to = 1.0; f.lean_to = if f.vz > 0.0 { -0.3 } else { 0.25 }; if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 19.0, 210.0, 1) { f.n = 1 }; if f.landed || f.t > 0.8 { f.to(FO_REST) } }
+                // Oh, the light: away from here.
+                _ => { f.want(-s.dx, -s.dy, speed * 1.35); f.dir = atan2(-s.dy, -s.dx); f.wide = 0.8; if f.t > 0.9 { f.to(FO_HUNT); f.wait = w.random.range(0.9, 2.0) } }
+            }
+        }
+        // Wakes all others, and throws feathers from far away.
+        _ => match f.mood {
+            2 => { f.hover = 50.0 + 9.0 * sin(f.age * 4.0); f.keep(s, 230.0, 350.0, speed); if s.far < 450.0 && f.wait <= 0.0 { f.to(FO_SIGN) } }
+            3 => { f.want(-s.dx, -s.dy, 40.0); f.hover = 74.0; f.wide = 1.0; f.lean_to = -0.2; if f.t > kind.sign { f.to(FO_ACT); w.fo_voice(mut ears, f, "bite", 0.9) } }
+            4 => {
+                f.want(0.0, 0.0, 0.0)
+                f.open_to = 1.0
+                f.lean_to = 0.15
+                if f.once(0, 0.04) { w.fo_fan(B_QUILL, f.x, f.y, 50.0, atan2(s.dy, s.dx), 0.62, if f.elder || w.rank > 7 { 5 } else { 3 }, 265.0, 0xFFFFFF) }
+                if f.elder && f.once(1, 0.3) { w.fo_fan(B_QUILL, f.x, f.y, 50.0, atan2(s.dy, s.dx), 0.9, 4, 230.0, 0xFFFFFF) }
+                if f.t > 0.6 { f.to(FO_REST) }
+            }
+            _ => { f.want(-s.dx, -s.dy, speed * 0.7); f.hover = 40.0; if f.t > 0.6 { f.to(FO_HUNT); f.wait = w.random.range(1.3, 2.3) } }
+        }
+    }
+}

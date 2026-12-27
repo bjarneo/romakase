@@ -1,0 +1,362 @@
+/// How a monster dies, and what stays of it. A dead one becomes a `Corpse`: its own parts come off and fly away from the shot,
+/// or it runs in flames, breaks like ice, falls in two halves, lies flat, or melts. All of this is computed from the time since
+/// the death, so a corpse costs only its pictures.
+namespace game
+
+/// The newest pieces that stay on the ground. Older ones fade away.
+const FO_REMAINS: u32 = 60
+@derive(Copy)
+struct Corpse {
+    kind: u32
+    x: f32
+    y: f32
+    z: f32
+    face: f32
+    /// Units of the drawing to units of the world.
+    size: f32
+    /// The way of the shot, and how hard it was.
+    dx: f32
+    dy: f32
+    hard: f32
+    how: u32
+    t: f32 = 0.0
+    seed: f32
+    o: FoPose
+    tint: b2d.Color
+    goo: u32
+    /// How many pieces it has about, and how much of it one still sees.
+    many: u32
+    left: f32 = 1.0
+    /// A burning one runs so long.
+    run: f32 = 0.0
+    speed: f32 = 0.0
+    smoke: f32 = 0.0
+}
+
+// ---------------------------------------------------------------------------------------------- the death
+
+/// A monster falls: choose how it ends, and lay down its corpse. `dx` and `dy` are the way of the shot.
+fn Ground.fo_dies(mut w: Ground, mut ears: Ears, f: Foe, dx: f32, dy: f32, how: u32) {
+    let k = FO[f.kind.to_u64()]
+    let far = hypot(dx, dy)
+    let a = if far > 0.01 { atan2(dy, dx) } else { w.random.range(0.0, TURN) }
+    let (ax, ay) = (cos(a), sin(a))
+    let large = k.high * f.size
+    let mid = f.z + large * 0.45
+    let c = Corpse {
+        kind: f.kind, x: f.x, y: f.y, z: f.z, face: f.face, size: f.size * f.grow, dx: ax, dy: ay, hard: rk.clamp(far / 160.0, 0.35, 1.5), how, seed: w.random.range(0.0, 90.0), o: fo_pose(f), tint: fo_look(f, w.planet).with_alpha(1.0), goo: k.goo
+        many: if f.kind >= BOSS { 16 } else if how == CRUSHED || how == CUT { 5 } else { 8 }
+    }
+    c.o.wide = 0.0
+    c.o.hide = 0.0
+    c.o.sign = 0.0
+    // A stone or a wall behind it stops the parts.
+    if !w.map.free(f.x + ax * 90.0, f.y + ay * 90.0, 10.0) { c.hard *= 0.35 }
+    w.boss.tick = false
+    if how == BURNED && f.kind < BOSS && !f.under {
+        // It still runs a few steps, and it does not know where.
+        c.run = if k.speed > 0.0 { w.random.range(0.7, 1.35) } else { 0.5 }
+        for _ in 0..8u32 {
+            let q = w.random.range(0.0, TURN)
+            let v = rk.min(150.0, k.speed * 1.1)
+            if w.map.free(f.x + cos(q) * v * c.run, f.y + sin(q) * v * c.run, 16.0) && w.map.free(f.x + cos(q) * v * 0.5, f.y + sin(q) * v * 0.5, 16.0) { c.dx = cos(q); c.dy = sin(q); c.speed = v; break }
+        }
+        if abs(c.dx) > 0.1 && c.speed > 0.0 { c.face = if c.dx > 0.0 { 1.0 } else { -1.0 } }
+        // The tearing comes when it breaks down.
+        w.gore.tears += 1
+        w.fo_say(mut ears, "fo_scream", f.x, f.y, 0.8, w.random.range(0.85, 1.15) * (if large > 85.0 { 0.75 } else { 1.0 }))
+    } else {
+        w.tear(f.x, f.y, mid, dx, dy, k.goo, large / 72.0, how)
+        w.fo_say(mut ears, match how { FROZEN => "fo_shatter", CUT => "fo_slice", CRUSHED => "fo_crush", MELTED => "fo_melt", _ => "fo_tear" }, f.x, f.y, if large > 85.0 { 1.0 } else { 0.75 }, w.random.range(0.88, 1.12))
+    }
+    w.boss.dead.push(c)
+}
+/// The corpses get older. One that burns leaves smoke, and too old ones go away.
+fn Ground.fo_rot(mut w: Ground, mut ears: Ears, dt: f32) {
+    let sum = 0u32
+    let n = w.boss.dead.len()
+    for q in 0..n {
+        let i = n - 1 - q
+        let c = w.boss.dead[i]
+        let old = c.t
+        c.t += dt
+        sum += c.many
+        if sum > FO_REMAINS { c.left -= dt * 0.8 }
+        if c.how == MELTED && c.t > 5.0 { c.left -= dt * 0.4 }
+        if c.how == BURNED {
+            c.smoke -= dt
+            if c.t < c.run {
+                c.x += c.dx * c.speed * dt
+                c.y += c.dy * c.speed * dt
+                if c.smoke <= 0.0 { c.smoke = 0.07; w.burst(c.x, c.y, 34.0, 6, 0xFF8A3A, 1, 90.0); w.burst(c.x, c.y, 50.0, 1, 0x2A2226, 1, 50.0) }
+            } else if c.smoke <= 0.0 && c.t < c.run + 7.0 { c.smoke = 0.3 + 0.08 * (c.t - c.run); w.burst(c.x + w.random.range(-24.0, 24.0), c.y, 8.0, 1, 0x3A3236, 1, 34.0) }
+            if old < c.run && c.t >= c.run {
+                let high = FO[c.kind.to_u64()].high
+                w.tear(c.x, c.y, high * 0.3, c.dx, c.dy, c.goo, high * c.size / 72.0, BURNED)
+                w.fo_say(mut ears, "fo_crush", c.x, c.y, 0.6, 0.8)
+            }
+        }
+        w.boss.dead[i] = c
+    }
+    let i: u64 = 0
+    while i < w.boss.dead.len() { if w.boss.dead[i].left <= 0.0 { let _ = try w.boss.dead.remove(i) } else { i += 1 } }
+}
+/// One that has lost much blood leaves a trail. Only one of them drips at a time, so that a crowd costs the same.
+fn Ground.fo_drip(mut w: Ground, dt: f32) {
+    w.boss.drip -= dt
+    if w.boss.drip > 0.0 || w.foes.len() == 0 { return }
+    w.boss.drip = 0.16
+    for _ in 0..4u32 {
+        let f = w.foes[w.random.below(w.foes.len())]
+        if f.life > f.full * FO_WEAK || f.life <= 0.0 || f.under || f.gone || !f.awake || f.mood == FO_END { continue }
+        let k = FO[f.kind.to_u64()]
+        let big = if f.kind >= BOSS { 2.2f32 } else { 1.0f32 }
+        let (x, y) = (f.x + w.random.range(-0.4, 0.4) * f.r, f.y + w.random.range(-4.0, 6.0))
+        if w.random.chance(0.3) { w.bleed(x, y, f.z + k.high * f.size * 0.45, w.random.range(-1.0, 1.0), w.random.range(-1.0, 1.0), k.goo, 0.3 * big) } else { w.stain(x, y, w.random.range(8.0, 15.0) * big, 1, k.goo, w.random.range(0.0, TURN)) }
+        return
+    }
+}
+/// Below this part of its life a monster bleeds, limps and has an open wound.
+const FO_WEAK: f32 = 0.4
+
+// ---------------------------------------------------------------------------------------------- the pictures
+
+/// A number from 0 to 1 that stays the same for this corpse and this piece.
+fn fo_dice(seed: f32, n: u64, more: f32) -> f32 { let k = sin(seed * 12.9898 + n.to_f32() * 78.233 + more * 37.719) * 43758.547; k - floor(k) }
+
+/// Where a piece is now: it flies, bounces two times, slides, and lies still.
+struct FoFly { x: f32, y: f32, z: f32, k: f32, rest: f32 }
+fn fo_fly(t: f32, z0: f32, vx: f32, vy: f32, vz: f32, spin: f32, slide: f32) -> FoFly {
+    let fall = 950.0f32
+    let t1 = (vz + std.f32.sqrt(vz * vz + 2.0 * fall * rk.max(0.0, z0))) / fall
+    let hit = std.f32.sqrt(vz * vz + 2.0 * fall * rk.max(0.0, z0))
+    let v2 = hit * 0.34
+    let t2 = 2.0 * v2 / fall
+    let v3 = v2 * 0.35
+    let t3 = 2.0 * v3 / fall
+    let z = if t < t1 { z0 + vz * t - fall * 0.5 * t * t } else if t < t1 + t2 { let q = t - t1; v2 * q - fall * 0.5 * q * q } else if t < t1 + t2 + t3 { let q = t - t1 - t2; v3 * q - fall * 0.5 * q * q } else { 0.0 }
+    let q = rk.min(t, t1) + 0.55 * rk.clamp(t - t1, 0.0, t2 + t3) + slide * (1.0 - std.f32.exp(-6.0 * rk.max(0.0, t - t1 - t2 - t3)))
+    let turned = rk.min(t, t1) + 0.4 * rk.clamp(t - t1, 0.0, t2 + t3)
+    FoFly { x: vx * q, y: vy * q, z, k: spin * turned, rest: rk.clamp((t - t1) * 1.5, 0.0, 1.0) }
+}
+/// All remains. The ground scene calls this for the flat things, before the living ones.
+fn Ground.draw_remains(mut w: Ground, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    w.boss.laid = true
+    fo_remains(mut g, a, w, false)
+}
+/// `over` is for a picture that comes after the figures: then nothing may cover the hauler.
+fn fo_remains(mut g: b2d.Game, a: Art, w: Ground, over: bool) needs { b2d.Host } {
+    let wide = w.view_w * 0.5 / w.zoom + 190.0
+    let high = w.view_h * 0.5 / w.zoom + 260.0
+    for c in w.boss.dead {
+        if abs(c.x - w.cam_x) > wide || abs(c.y * Q - w.cam_y) > high { continue }
+        let e = c
+        if over && c.t > c.run {
+            // It fades where the hauler stands.
+            let off = hypot((c.x - w.hero.x) / 110.0, (c.y - 25.0 - w.hero.y) / 120.0)
+            e.left = rk.min(e.left, rk.clamp((off - 0.75) * 2.5, 0.0, 1.0))
+            if e.left <= 0.0 { continue }
+        }
+        fo_corpse(mut g, a, e)
+    }
+    g.color(hex(0xFFFFFF))
+}
+fn fo_corpse(mut g: b2d.Game, a: Art, c: Corpse) needs { b2d.Host } {
+    let rig = a.foes.rigs[c.kind.to_u64()]
+    if !rig.there { return }
+    let size = rig.size * c.size
+    let (x, y) = (c.x, c.y * Q)
+    let soft = rk.clamp(c.left, 0.0, 1.0)
+    match c.how {
+        BURNED => {
+            let black = hex(0x3A2C2A)
+            if c.t < c.run {
+                // It runs, and it is on fire.
+                let o = c.o
+                o.t += c.t
+                o.walk += c.t * 15.0
+                o.go = 1.0
+                o.open = 1.0
+                o.mood = 2
+                let hot = c.tint.mix(hex(0x6A3A2A), rk.min(1.0, c.t * 2.5))
+                g.push()
+                g.move_by(x, y - c.z)
+                g.scale(size * c.face, size)
+                g.turn(0.16 * sin(c.t * 19.0))
+                fo_figure(mut g, a, c.kind, o, hot, 0.0)
+                g.pop()
+                let r = FO[c.kind.to_u64()].r * c.size
+                let tall = FO[c.kind.to_u64()].high * c.size
+                g.color(hex(0xFFFFFF))
+                for i in 0..5u32 {
+                    let q = i.to_f32()
+                    let s = r / 44.0 * (0.8 + 0.3 * sin(c.t * 17.0 + q * 2.1))
+                    rk.put_with(mut g, a.foes.more[2], x + (q - 2.0) * r * 0.42, y - c.z - tall * (0.12 + 0.62 * fo_dice(c.seed, i.to_u64(), 1.0)), 0.2 * sin(c.t * 9.0 + q), s, s * 1.25)
+                }
+                g.blend(.Add)
+                g.color(hex(0xFF7A2A).with_alpha(0.35))
+                fo_light(mut g, a, x, y - tall * 0.4, r * 3.4)
+                g.blend(.Alpha)
+                return
+            }
+            fo_pieces(mut g, a, c, rig, c.t - c.run, size, fo_mul(c.tint, black).mix(black, 0.5), soft)
+        }
+        CRUSHED => {
+            // Flat, with all that was in it at the sides.
+            let k = rk.min(1.0, c.t * 11.0)
+            let up = 0.1 * std.f32.exp(-7.0 * c.t) * abs(sin(c.t * 26.0))
+            g.color(hex(c.goo).mix(hex(INK), 0.45).with_alpha(0.85 * soft))
+            rk.put_with(mut g, a.foes.bads[FP_BLOT], x, y - 2.0, c.seed, FO[c.kind.to_u64()].r * c.size / 54.0 * k, FO[c.kind.to_u64()].r * c.size / 54.0 * k * Q)
+            g.push()
+            g.move_by(x, y + 5.0)
+            g.scale(size * c.face * (1.0 + 0.42 * k), size * (1.0 - 0.76 * k + up))
+            let o = c.o
+            o.mood = 3
+            o.open = 1.0
+            fo_figure(mut g, a, c.kind, o, fo_mul(c.tint, hex(0xB88A88)).with_alpha(soft), 0.0)
+            g.pop()
+        }
+        MELTED => {
+            // It sinks into itself. Bones stay, and `tear` has thrown them.
+            let k = rk.clamp(c.t / 1.5, 0.0, 1.0)
+            let run = rk.smooth(k)
+            g.color(hex(0x7A8A2C).with_alpha(0.75 * soft * rk.min(1.0, c.t * 3.0)))
+            rk.put_with(mut g, a.foes.bads[FP_BLOT], x, y, c.seed, FO[c.kind.to_u64()].r * c.size / 48.0 * (0.4 + 0.7 * run), FO[c.kind.to_u64()].r * c.size / 48.0 * (0.4 + 0.7 * run) * Q)
+            let o = c.o
+            o.t += c.t
+            o.open = 1.0
+            o.mood = 3
+            g.push()
+            g.move_by(x + 2.0 * sin(c.t * 40.0) * (1.0 - k), y + 3.0)
+            g.scale(size * c.face * (1.0 + 0.32 * run), size * (1.0 - 0.85 * run))
+            fo_figure(mut g, a, c.kind, o, c.tint.mix(hex(0x98A84A), 0.6 * rk.min(1.0, c.t * 2.0)).with_alpha(soft * rk.clamp(2.6 - c.t, 0.25, 1.0)), 0.0)
+            g.pop()
+            g.color(hex(0xC8D860).with_alpha(0.7 * soft * (1.0 - k)))
+            for i in 0..4u64 { let q = (c.t * 1.6 + fo_dice(c.seed, i, 2.0)) % 1.0; g.circle(x + (fo_dice(c.seed, i, 3.0) - 0.5) * 70.0 * c.size, y - 4.0 - q * 26.0, 5.0 * (1.0 - q)) }
+        }
+        FROZEN => { fo_pieces(mut g, a, c, rig, c.t, size, c.tint.mix(hex(0xA8DCF4), 0.6), soft) }
+        CUT => { fo_halves(mut g, a, c, rig, size, soft) }
+        _ => { fo_pieces(mut g, a, c, rig, c.t, size, c.tint, soft) }
+    }
+}
+/// The parts of a body fly away one by one. An eye, a mouth or a tooth stays on the part that holds it.
+fn fo_pieces(mut g: b2d.Game, a: Art, c: Corpse, rig: FoRig, t: f32, size: f32, tint: b2d.Color, soft: f32) needs { b2d.Host } {
+    let many = std.num.min(48, rig.to - rig.from)
+    let at = fo_solve(a, rig, many, c.o)
+    let root: [u64; 48] = [99u64; 48]
+    let count = 0u32
+    let most: u32 = if c.kind >= BOSS { 14 } else { 9 }
+    for n in 0..many {
+        if !at[n].on { continue }
+        let e = a.foes.bits[rig.from + n]
+        let off = match e.role { 0 | 10 | 16 | 17 | 21 | 24 => false, 7 | 8 | 9 => fo_dice(c.seed, n, 4.0) > 0.5, _ => true }
+        if e.up >= 48 { root[n] = n; count += 1 } else if off && count < most { root[n] = n; count += 1 } else { root[n] = root[e.up.to_u64()] }
+    }
+    let ice = c.how == FROZEN
+    let cold = c.how == BURNED
+    for r in 0..many {
+        if root[r] != r { continue }
+        let j = at[r]
+        let (h1, h2, h3, h4) = (fo_dice(c.seed, r, 5.0), fo_dice(c.seed, r, 6.0), fo_dice(c.seed, r, 7.0), fo_dice(c.seed, r, 8.0))
+        let (ox, oy) = (j.x * size * c.face, j.y * size)
+        // Heavy parts, such as the chest, do not fly so far.
+        let light = if r == rig.main { 0.4f32 } else { 1.0f32 }
+        let v = (if cold { 0.3f32 } else if ice { 0.8f32 } else { 1.0f32 }) * light
+        let vx = (c.dx * c.hard * (110.0 + 210.0 * h1) + ox * 1.9 + (h2 - 0.5) * 190.0) * v
+        let vy = (c.dy * c.hard * (110.0 + 210.0 * h1) + (h3 - 0.5) * 230.0) * v
+        let vz = (90.0 + 300.0 * h4) * (if cold { 0.4 } else if ice { 0.55 } else { 0.45 + 0.55 * light })
+        let spin = (h2 - 0.5) * (if r == rig.main { 5.0 } else { 26.0 }) + c.dx * 3.0
+        let q = fo_fly(t, c.z - oy, vx, vy, vz, spin, if ice { 0.3 } else { 0.05 })
+        // It comes to lie on its side, and what lies in the shadow is dark.
+        let dim = 1.0 - 0.34 * q.rest
+        let color = b2d.Color { r: tint.r * dim, g: tint.g * dim, b: tint.b * dim, a: soft }
+        let (px, py) = (c.x + ox + q.x, c.y * Q + q.y * Q - q.z)
+        if q.rest < 1.0 { g.color(hex(INK).with_alpha(0.22 * soft * (1.0 - q.rest))); g.ellipse(px, py + q.z, 13.0 * c.size, 5.0 * c.size) }
+        let split = ice && r == rig.main
+        for half in 0..(if split { 2u32 } else { 1u32 }) {
+            g.push()
+            if split { let s = (half.to_f32() - 0.5) * (20.0 + 46.0 * rk.min(1.0, t * 2.2)) * c.size; g.move_by(px + s, py + s * 0.2) } else { g.move_by(px, py) }
+            g.scale(size * c.face, size * (1.0 - 0.18 * q.rest))
+            g.turn(q.k * c.face + (if split { (half.to_f32() - 0.5) * 1.1 * rk.min(1.0, t * 3.0) } else { 0.0 }))
+            for n in r..many {
+                if root[n] != r { continue }
+                let e = a.foes.bits[rig.from + n]
+                let i = at[n]
+                if split && n == r {
+                    g.color(color)
+                    g.place(if half == 0 { rig.up_half } else { rig.low_half }, b2d.Place { x: 0.0, y: 0.0, angle: i.k, sx: i.sx * e.part.k, sy: i.sy * e.part.k })
+                    continue
+                }
+                if split && ((i.y < rig.mid_y) != (half == 0)) { continue }
+                fo_dead_bit(mut g, a, e, i, i.x - j.x, i.y - j.y, color)
+            }
+            // The open side of the chest.
+            if r == rig.main && !ice && !cold { g.color(color); rk.put_with(mut g, a.foes.signs[(7 + c.kind % 3).to_u64()], rig.mid_x - j.x, rig.mid_y - j.y, c.seed, rig.wound, rig.wound) }
+            g.pop()
+        }
+    }
+}
+/// One picture of a dead body. Its eyes have turned up.
+fn fo_dead_bit(mut g: b2d.Game, a: Art, e: FoBit, i: FoJoint, x: f32, y: f32, color: b2d.Color) needs { b2d.Host } {
+    if e.role == 10 { return }
+    if e.role == 16 {
+        let k = e.a / 20.0
+        g.color(color)
+        rk.put_with(mut g, a.foes.ball, x, y, i.k, k, k)
+        rk.put_with(mut g, a.foes.dizzy, x, y, e.x, k, k)
+        return
+    }
+    g.color(if e.clear { color } else { fo_mul(color, e.c).with_alpha(color.a) })
+    rk.put_with(mut g, e.part, x, y, i.k, i.sx * e.sx, i.sy * e.sy)
+}
+/// A blade went through: the upper half slides off and falls, and the lower one still stands for a moment.
+fn fo_halves(mut g: b2d.Game, a: Art, c: Corpse, rig: FoRig, size: f32, soft: f32) needs { b2d.Host } {
+    let many = std.num.min(48, rig.to - rig.from)
+    let at = fo_solve(a, rig, many, c.o)
+    let way: f32 = if c.dx * c.face >= 0.0 { 1.0 } else { -1.0 }
+    let cut = rig.mid_y
+    let t = c.t
+    for half in 0..2u32 {
+        // The lower half is first, so that the upper one falls over it.
+        let up = half == 1
+        let h = fo_dice(c.seed, half.to_u64(), 5.0)
+        let (px, py, k, pivot, rest): (f32, f32, f32, f32, f32) = if up {
+            let slow = rk.max(0.0, t - 0.16)
+            let q = fo_fly(slow, c.z - cut * size, c.dx * (70.0 + 80.0 * h) * c.hard, c.dy * (60.0 + 60.0 * h) * c.hard + 26.0, 70.0, way * c.face * (2.3 + 1.2 * h), 0.05)
+            // First it slides along the cut.
+            let s = rk.min(1.0, t / 0.16)
+            (c.x + q.x + way * c.face * 16.0 * size * s, c.y * Q + q.y * Q - q.z + 7.0 * size * s, q.k * c.face, cut, q.rest)
+        } else {
+            let s = rk.clamp((t - 0.42) * 2.6, 0.0, 1.0)
+            let fall = s * s
+            (c.x, c.y * Q - rk.max(0.0, c.z - 480.0 * t * t), -way * (0.1 * rk.min(1.0, t * 5.0) + 1.32 * fall), 0.0, fall)
+        }
+        let dim = 1.0 - 0.34 * rest
+        let color = b2d.Color { r: c.tint.r * dim, g: c.tint.g * dim, b: c.tint.b * dim, a: soft }
+        g.push()
+        g.move_by(px, py)
+        g.scale(size * c.face, size)
+        g.turn(k)
+        for n in 0..many {
+            let i = at[n]
+            if !i.on { continue }
+            let e = a.foes.bits[rig.from + n]
+            if n == rig.main {
+                g.color(if e.clear { color } else { fo_mul(color, e.c).with_alpha(soft) })
+                // The inside of the body at the cut.
+                let wide = rig.wide * 0.4
+                g.place(if up { rig.up_half } else { rig.low_half }, b2d.Place { x: i.x, y: i.y - pivot, angle: i.k, sx: i.sx * e.part.k, sy: i.sy * e.part.k })
+                g.color(hex(INK).with_alpha(soft))
+                g.ellipse(rig.mid_x, cut - pivot, wide + 4.0, wide * 0.2 + 4.0)
+                g.color(hex(c.goo).mix(hex(0xC02832), 0.35).with_alpha(soft))
+                g.ellipse(rig.mid_x, cut - pivot, wide, wide * 0.2)
+                g.color(hex(0xE0D0A8).with_alpha(soft))
+                g.ellipse(rig.mid_x + wide * 0.1, cut - pivot, wide * 0.2, wide * 0.1)
+                continue
+            }
+            if (i.y < cut) != up { continue }
+            fo_dead_bit(mut g, a, e, i, i.x, i.y - pivot, color)
+        }
+        g.pop()
+    }
+}

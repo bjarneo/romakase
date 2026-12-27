@@ -1,0 +1,737 @@
+/// How the maps come to be: a valley for the ship, areas with their own character, ways and roads between them, rivers with bridges,
+/// soft stone with rooms behind it, and the lair with the lamp. The number of the planet decides all of it, so a map is always the same.
+namespace game
+
+/// How the land of one kind is made.
+@derive(Copy)
+struct GrMapStyle {
+    /// What lies between the areas: 0 is stone, 1 is a deep gap, and 2 is a swamp.
+    base: u32 = 0
+    /// How much of the stone is open land besides the areas, from 0 to 1, and how small its shapes are.
+    open: f32 = 0.45
+    grain: f32 = 0.1
+    /// Half the width of a way in squares, and how much it bends.
+    way: f32 = 2.2
+    bend: f32 = 0.35
+    /// The form of the areas: 0 is a cloud, 1 a circle, 2 a box, 3 a star.
+    shape: u32 = 0
+    /// Ways go in straight lines with corners.
+    square: bool = false
+    rivers: u32 = 1
+    river: f32 = 1.5
+    lakes: u32 = 1
+    /// The slow ground and the second ground lie where the noise is over these numbers.
+    slow: f32 = 2.0
+    other: f32 = 0.56
+    /// Rooms behind soft stone, and ruins.
+    dens: u32 = 5
+    ruins: u32 = 1
+}
+const GR_MAP_STYLE: [GrMapStyle; 12] = [
+    // Moss hills, fire fields, ice
+    GrMapStyle { open: 0.47, grain: 0.1, rivers: 1, river: 1.7, lakes: 2, other: 0.57 }
+    GrMapStyle { open: 0.42, grain: 0.12, way: 2.0, rivers: 3, river: 1.4, lakes: 2, other: 0.52 }
+    GrMapStyle { open: 0.5, grain: 0.09, way: 2.4, rivers: 1, river: 1.5, lakes: 3, slow: 0.63, other: 0.54 }
+    // Sand sea, glowing night, living nest
+    GrMapStyle { open: 0.72, grain: 0.085, way: 2.6, rivers: 0, lakes: 1, slow: 0.7, other: 0.55, ruins: 3 }
+    GrMapStyle { open: 0.36, grain: 0.14, way: 1.8, bend: 0.6, rivers: 1, river: 1.4, lakes: 1, slow: 0.72, other: 0.5, dens: 6 }
+    GrMapStyle { open: 0.0, way: 1.8, bend: 0.25, shape: 1, rivers: 0, lakes: 2, slow: 0.7, other: 0.5, dens: 8 }
+    // Crystal ground, machine city, reef
+    GrMapStyle { open: 0.44, grain: 0.11, way: 2.0, bend: 0.12, shape: 3, rivers: 3, river: 1.2, lakes: 0, other: 0.53 }
+    GrMapStyle { open: 0.0, way: 1.6, bend: 0.0, shape: 2, square: true, rivers: 1, river: 1.6, lakes: 0, other: 0.6, dens: 8, ruins: 2 }
+    GrMapStyle { base: 1, way: 2.6, bend: 0.5, rivers: 0, lakes: 0, slow: 0.5, other: 0.58, dens: 4 }
+    // Sky islands, scrap yard, swamp
+    GrMapStyle { base: 1, way: 1.2, bend: 0.08, rivers: 0, lakes: 0, other: 0.55, dens: 4 }
+    GrMapStyle { open: 0.44, grain: 0.13, way: 2.0, bend: 0.1, shape: 2, square: true, rivers: 1, river: 1.5, lakes: 1, slow: 0.71, other: 0.52, ruins: 2, dens: 6 }
+    GrMapStyle { base: 2, way: 1.6, bend: 0.5, rivers: 1, river: 2.0, lakes: 2, slow: 0.52, other: 0.55, dens: 4 }
+]
+
+// What `Map.dig` does with the squares in a circle.
+const GR_M_OPEN: u32 = 0
+const GR_M_ROAD: u32 = 1
+const GR_M_FORD: u32 = 2
+const GR_M_DEEP: u32 = 3
+const GR_M_SLOW: u32 = 4
+const GR_M_SOFT: u32 = 5
+const GR_M_WALL: u32 = 6
+const GR_M_LAND: u32 = 7
+const GR_M_WADE: u32 = 8
+
+fn gr_whole_of(x: f32) -> i32 { floor(x).to_i32() }
+fn Map.inside(m: Map, i: i32, j: i32) -> bool { i >= 0 && j >= 0 && i < m.wide.to_i32() && j < m.deep.to_i32() }
+fn Map.index(m: Map, i: i32, j: i32) -> u64 { j.to_u64() * m.wide + i.to_u64() }
+fn Map.at(m: Map, i: i32, j: i32) -> u8 { if m.inside(i, j) { m.tiles[m.index(i, j)] } else { T_ROCK } }
+fn Map.set(mut m: Map, i: i32, j: i32, t: u8) { if m.inside(i, j) { let c = m.index(i, j); m.tiles[c] = t } }
+fn Map.kept(m: Map, i: i32, j: i32) -> bool { !m.inside(i, j) || m.keep[m.index(i, j)] }
+fn Map.hold_free(mut m: Map, i: i32, j: i32) { if m.inside(i, j) { let c = m.index(i, j); m.keep[c] = true } }
+
+/// Change all squares in a circle. The place and the size are in squares.
+fn Map.dig(mut m: Map, x: f32, y: f32, r: f32, how: u32) {
+    for j in gr_whole_of(y - r)..=gr_whole_of(y + r) {
+        for i in gr_whole_of(x - r)..=gr_whole_of(x + r) {
+            let (dx, dy) = (i.to_f32() + 0.5 - x, j.to_f32() + 0.5 - y)
+            if dx * dx + dy * dy > r * r { continue }
+            m.change(i, j, how)
+        }
+    }
+}
+fn Map.change(mut m: Map, i: i32, j: i32, how: u32) {
+    let t = m.at(i, j)
+    match how {
+        0 => { if t == T_ROCK || t == T_SOFT { m.set(i, j, T_GROUND) } }
+        1 => { m.set(i, j, T_ROAD); m.hold_free(i, j) }
+        2 => { if t == T_ROCK || t == T_SOFT { m.set(i, j, T_GROUND) } else if t == T_DEEP { m.set(i, j, T_SLOW) }; m.hold_free(i, j) }
+        3 => { if !m.kept(i, j) { m.set(i, j, T_DEEP) } }
+        4 => { if t == T_GROUND || t == T_OTHER { m.set(i, j, T_SLOW) } }
+        5 => { if t == T_ROCK { m.set(i, j, T_SOFT) } else if t == T_DEEP { m.set(i, j, T_SLOW) } }
+        6 => { if !m.kept(i, j) { m.set(i, j, T_ROCK) } }
+        7 => { if t == T_ROCK || t == T_SOFT || t == T_DEEP || t == T_SLOW { m.set(i, j, T_GROUND) } }
+        _ => { if t == T_DEEP || t == T_ROCK { m.set(i, j, T_SLOW) } }
+    }
+}
+
+/// Make the map of a planet. The same planet always has the same map. The journal says which secrets are found.
+fn Map.new(b: Book, planet: u32) -> Map {
+    let p = PLANET[planet.to_u64()]
+    let r = b2d.Random.new(planet.to_u64() * 7717 + 5)
+    let _ = r.range(0.0, 1.0)
+    let style = GR_MAP_STYLE[p.land.to_u64()]
+    let seed = planet * 31 + 7
+    let wide = std.num.min(150, 96 + p.rank * 5)
+    let deep = std.num.min(120, 72 + p.rank * 9 / 2)
+    let (w, d) = (wide.to_f32(), deep.to_f32())
+    let m = Map.blank(planet, wide.to_u64(), deep.to_u64(), match style.base { 0 => T_ROCK, 1 => T_DEEP, _ => T_SLOW })
+    m.lit = b.lamps[planet.to_u64()]
+    m.ship_w = b.ship.wide().to_f32() * 90.0
+    m.ship_d = (b.ship.decks().to_f32() * 69.0 + 30.0) / Q * 0.8
+
+    // The valley with the ship, and the lair as far away as the map allows.
+    let (left, up) = (planet % 2 == 0, planet / 2 % 2 == 1)
+    let (sx, lx) = (if left { 16.0 } else { w - 17.0 }, if left { w - 15.0 } else { 15.0 })
+    let (sy, ly) = (if up { 13.0 } else { d - 12.0 }, if up { d - 14.0 } else { 14.0 })
+    if planet % 3 == 1 { sx = w * 0.5 }
+    if planet % 3 == 2 { ly = d * 0.5 }
+    m.ship_x = sx * TILE
+    m.ship_y = (sy - 1.0) * TILE
+    m.lair_x = lx * TILE
+    m.lair_y = ly * TILE
+    let mean = std.f32.sqrt(w * d / 9.5 / 3.1416)
+    // The places of the areas, in squares.
+    let pts: Vec<GrArea> = [GrArea { x: sx, y: sy + 1.0, r: 11.5, look: GR_A_SHIP }, GrArea { x: lx, y: ly, r: 9.6, look: GR_A_LAIR }]
+    let many = std.num.min(8, 5 + p.rank / 3)
+    for n in 0..many {
+        let (bx, by, best) = (w * 0.5, d * 0.5, -1000.0f32)
+        for _ in 0..36u32 {
+            let (x, y) = (r.range(12.0, w - 12.0), r.range(11.0, d - 11.0))
+            let near: f32 = 1000.0
+            for q in pts { near = rk.min(near, hypot(q.x - x, (q.y - y) * 1.15) - (if q.look <= GR_A_LAIR { 4.0 } else { 0.0 })) }
+            if near > best { best = near; bx = x; by = y }
+        }
+        let look = match n { 0 => GR_A_FIELD, 1 => GR_A_QUARRY, 2 => GR_A_NESTS, 3 => GR_A_RUIN, 4 => GR_A_CAMP, 5 => GR_A_LAKE, 6 => GR_A_CIRCLE, _ => GR_A_PILLARS }
+        pts.push(GrArea { x: bx, y: by, r: mean * r.range(0.62, 0.84), look })
+    }
+    // Which area gets which character changes from planet to planet.
+    for i in 2..pts.len() {
+        let k = 2 + r.below(pts.len() - 2)
+        if k == i { continue }
+        let (q1, q2) = (pts[i], pts[k])
+        let look = q1.look
+        q1.look = q2.look
+        q2.look = look
+        pts[i] = q1
+        pts[k] = q2
+    }
+
+    // Open land between the areas.
+    if style.base == 0 && style.open > 0.0 {
+        for j in 0..deep.to_i32() { for i in 0..wide.to_i32() {
+            let k = b2d.noise(i.to_f32() * style.grain, j.to_f32() * style.grain * 1.2, seed) * 0.72 + b2d.noise(i.to_f32() * style.grain * 2.3, j.to_f32() * style.grain * 2.6, seed + 1) * 0.28
+            if k < style.open { m.set(i, j, T_GROUND) }
+        } }
+    }
+    if style.base == 2 {
+        for j in 0..deep.to_i32() { for i in 0..wide.to_i32() {
+            let k = b2d.noise(i.to_f32() * 0.12, j.to_f32() * 0.14, seed)
+            if k > 0.6 { m.set(i, j, T_DEEP) } else if k < 0.33 { m.set(i, j, T_ROCK) }
+        } }
+    }
+    if m.land == L_REEF {
+        // Shallow water far around the sand.
+        for j in 0..deep.to_i32() { for i in 0..wide.to_i32() {
+            let k = b2d.noise(i.to_f32() * 0.09, j.to_f32() * 0.1, seed)
+            if k > 0.5 { m.set(i, j, T_SLOW) }
+            if k > 0.74 { m.set(i, j, T_ROCK) }
+        } }
+    }
+    if m.land == L_CITY { m.streets(mut r, w, d) }
+
+    // The areas.
+    for q in pts { m.blob(q, if q.look == GR_A_SHIP { 9 } else if q.look == GR_A_LAIR { 1 } else { style.shape }, seed + (q.x * 3.0).to_u32(), style) }
+
+    // Rivers go over the open land, and the ways cross them.
+    for n in 0..style.rivers {
+        let k = (n.to_f32() + 1.0) / (style.rivers.to_f32() + 1.0)
+        let across = (n + planet) % 2 == 0
+        let (ax, ay, bx, by) = if across { (w * rk.mix(0.2, 0.8, k), 0.0f32, w * rk.mix(0.8, 0.2, k), d) } else { (0.0f32, d * rk.mix(0.25, 0.75, k), w, d * rk.mix(0.75, 0.25, k)) }
+        m.river(ax, ay, bx, by, style.river, if m.land == L_GLASS || m.land == L_CITY { 0.04 } else { 0.35 }, seed + n * 5, pts)
+    }
+
+    // A tree of ways from the ship to all areas. The lair hangs at the area that is nearest to it.
+    let parent: Vec<u32> = Vec.filled<u32>(pts.len(), GR_NOTHING)
+    let inside: Vec<bool> = Vec.filled<bool>(pts.len(), false)
+    inside[0] = true
+    for _ in 0..pts.len() - 2 {
+        let (from, to, best) = (0u64, 0u64, 1.0e9f32)
+        for i in 0..pts.len() {
+            if !inside[i] || i == 1 { continue }
+            for k in 2..pts.len() {
+                if inside[k] { continue }
+                let far = hypot(pts[i].x - pts[k].x, pts[i].y - pts[k].y) * (if i == 0 { 1.25 } else { 1.0 })
+                if far < best { best = far; from = i; to = k }
+            }
+        }
+        inside[to] = true
+        parent[to] = from.to_u32()
+    }
+    let (door, best) = (2u64, 1.0e9f32)
+    for i in 2..pts.len() { let far = hypot(pts[i].x - lx, pts[i].y - ly); if far < best { best = far; door = i } }
+    parent[1] = door.to_u32()
+    // The road goes from the ship to the lair, to the camp and to the ruin.
+    let road: Vec<bool> = Vec.filled<bool>(pts.len(), false)
+    for start in 1..pts.len() {
+        if start != 1 && pts[start].look != GR_A_CAMP && pts[start].look != GR_A_RUIN { continue }
+        let at = start
+        while at != 0 && !road[at] { road[at] = true; at = parent[at].to_u64() }
+    }
+    // Plain ways first, so that the road lies over them.
+    for pass in 0..2u32 { for i in 1..pts.len() {
+        if road[i] != (pass == 1) { continue }
+        let k = parent[i].to_u64()
+        m.way(pts[i], pts[k], style, road[i], seed + i.to_u32() * 17)
+    } }
+    // More ways, so that one can walk in circles, and short cuts behind soft stone.
+    let (loops, cuts) = (0u32, 0u32)
+    for i in 0..pts.len() { for k in i + 1..pts.len() {
+        if i == 1 || parent[i] == k.to_u32() || parent[k] == i.to_u32() { continue }
+        let far = hypot(pts[i].x - pts[k].x, pts[i].y - pts[k].y)
+        if far > mean * 3.4 { continue }
+        if k == 1 || i == 0 || loops >= 2 {
+            if cuts < 3 && style.base == 0 { cuts += 1; m.short_cut(pts[i], pts[k]) }
+        } else { loops += 1; m.way(pts[i], pts[k], style, false, seed + 400 + i.to_u32() * 13 + k.to_u32()) }
+    } }
+    // Each area gets its inside.
+    for q in pts { m.furnish(q, mut r, style, seed) }
+
+    // The second ground and the slow ground.
+    for j in 0..deep.to_i32() { for i in 0..wide.to_i32() {
+        let t = m.at(i, j)
+        if t == T_GROUND && b2d.noise(i.to_f32() * 0.075, j.to_f32() * 0.09, seed + 9) > style.other { m.set(i, j, T_OTHER); t = T_OTHER }
+        if (t == T_GROUND || t == T_OTHER) && !m.kept(i, j) && b2d.noise(i.to_f32() * 0.11, j.to_f32() * 0.13, seed + 21) > style.slow && hypot(i.to_f32() - sx, j.to_f32() - sy) > 12.0 { m.set(i, j, T_SLOW) }
+        // The edge of the world.
+        if i < 3 || j < 3 || i + 3 >= wide.to_i32() || j + 3 >= deep.to_i32() { m.set(i, j, if style.base == 1 { T_DEEP } else { T_ROCK }) }
+    } }
+    m.tidy()
+    m.fill_far()
+    let dens = m.hide_rooms(mut r, style, pts)
+    m.fill_far()
+
+    // Areas in units, with their distance on foot.
+    let most: f32 = 1.0
+    for q in pts {
+        let e = GrArea { x: q.x * TILE, y: q.y * TILE, r: q.r * TILE, look: q.look }
+        let k = m.far[m.cell(e.x, e.y)]
+        e.far = if k == GR_NO_WAY { 0.0 } else { k.to_f32() }
+        most = rk.max(most, e.far)
+        m.areas.push(e)
+    }
+    for i in 0..m.areas.len() { let e = m.areas[i]; e.far /= most; m.areas[i] = e }
+    m.put_places(b, mut r, dens, most)
+    m.put_veins(mut r, dens, most)
+    dress(mut m, mut r)
+    m.prune()
+    m.sort_props()
+    // Under a burning lamp one sees all of the land.
+    if m.lit { for i in 0..m.known.len() { m.known[i] = true } }
+    m
+}
+
+/// One area, with its form: 0 a cloud, 1 a circle, 2 a box, 3 a star, and 9 the valley of the ship.
+fn Map.blob(mut m: Map, q: GrArea, shape: u32, seed: u32, style: GrMapStyle) {
+    let how = if style.base == 0 { GR_M_OPEN } else { GR_M_LAND }
+    for j in gr_whole_of(q.y - q.r * 1.6)..=gr_whole_of(q.y + q.r * 1.6) {
+        for i in gr_whole_of(q.x - q.r * 1.6)..=gr_whole_of(q.x + q.r * 1.6) {
+            let (dx, dy) = (i.to_f32() + 0.5 - q.x, j.to_f32() + 0.5 - q.y)
+            let a = atan2(dy, dx)
+            let far = hypot(dx, dy)
+            let soft = q.r * (0.72 + 0.56 * b2d.noise(cos(a) * 1.4 + 9.0, sin(a) * 1.4 + 9.0, seed))
+            let on = match shape {
+                0 => far < soft
+                1 => far < q.r * (0.93 + 0.1 * b2d.noise(cos(a) * 3.0 + 5.0, sin(a) * 3.0 + 5.0, seed))
+                2 => abs(dx) < q.r * 0.95 && abs(dy) < q.r * 0.74
+                3 => far < q.r * (0.66 + 0.44 * abs(sin(a * 2.5 + (seed % 7).to_f32())))
+                _ => hypot(dx / 12.5, dy / 8.4) < 0.92 + 0.16 * b2d.noise(cos(a) * 1.8 + 3.0, sin(a) * 1.8 + 3.0, seed)
+            }
+            if on { m.change(i, j, how) }
+            // Around the land of the reef the water is shallow.
+            if !on && m.land == L_REEF && far < soft + 4.0 && m.at(i, j) != T_GROUND { m.set(i, j, T_SLOW) }
+        }
+    }
+}
+/// A line of deep ground from one edge to the other. It goes around the valley and the lair.
+fn Map.river(mut m: Map, ax: f32, ay: f32, bx: f32, by: f32, r: f32, bend: f32, seed: u32, pts: Vec<GrArea>) {
+    let far = hypot(bx - ax, by - ay)
+    let n = (far * 1.6).to_u32()
+    for i in 0..=n {
+        let k = i.to_f32() / n.to_f32()
+        let off = (b2d.noise(k * 4.0, 3.0, seed) - 0.5) * bend * far * rk.min(1.0, rk.min(k, 1.0 - k) * 5.0 + 0.2)
+        let (x, y) = (rk.mix(ax, bx, k) - (by - ay) / far * off, rk.mix(ay, by, k) + (bx - ax) / far * off)
+        if hypot((x - pts[0].x) / 1.35, y - pts[0].y) < 11.5 || hypot(x - pts[1].x, y - pts[1].y) < 12.5 { continue }
+        let thick = r * (0.85 + 0.5 * b2d.noise(k * 14.0, 8.0, seed + 2))
+        m.dig(x, y, thick + 1.3, GR_M_SLOW)
+        m.dig(x, y, thick, GR_M_DEEP)
+    }
+}
+/// A way between two areas. A road has a floor, and it makes bridges.
+fn Map.way(mut m: Map, a: GrArea, c: GrArea, style: GrMapStyle, road: bool, seed: u32) {
+    if style.square {
+        let (x, y) = if seed % 2 == 0 { (a.x, c.y) } else { (c.x, a.y) }
+        m.line_way(a.x, a.y, x, y, style, road, 0.0, seed)
+        m.line_way(x, y, c.x, c.y, style, road, 0.0, seed)
+    } else { m.line_way(a.x, a.y, c.x, c.y, style, road, style.bend, seed) }
+}
+fn Map.line_way(mut m: Map, ax: f32, ay: f32, bx: f32, by: f32, style: GrMapStyle, road: bool, bend: f32, seed: u32) {
+    let far = rk.max(1.0, hypot(bx - ax, by - ay))
+    let n = (far * 2.0).to_u32()
+    for i in 0..=n {
+        let k = i.to_f32() / n.to_f32()
+        let off = (b2d.noise(k * 3.2, 5.0, seed) - 0.5) * 1.2 * bend * far * sin(k * 3.1416)
+        let (x, y) = (rk.mix(ax, bx, k) - (by - ay) / far * off, rk.mix(ay, by, k) + (bx - ax) / far * off)
+        if style.base == 0 { m.dig(x, y, style.way * (0.8 + 0.5 * b2d.noise(k * 9.0, 1.0, seed + 3)), GR_M_OPEN) }
+        if m.land == L_REEF { m.dig(x, y, style.way, GR_M_WADE) }
+        if style.base == 2 { m.dig(x, y, style.way + 0.8, GR_M_WADE) }
+        if road || m.land == L_SKY { m.dig(x, y, if m.land == L_SKY { 1.25 } else { 1.05 }, GR_M_ROAD) } else { m.dig(x, y, 1.1, GR_M_FORD) }
+    }
+}
+/// A straight tunnel through stone, closed with soft stone.
+fn Map.short_cut(mut m: Map, a: GrArea, c: GrArea) {
+    let far = rk.max(1.0, hypot(c.x - a.x, c.y - a.y))
+    let n = (far * 2.0).to_u32()
+    for i in 0..=n { let k = i.to_f32() / n.to_f32(); m.dig(rk.mix(a.x, c.x, k), rk.mix(a.y, c.y, k), 1.1, GR_M_SOFT) }
+}
+/// The streets of a city: straight, with blocks between them, and with squares.
+fn Map.streets(mut m: Map, mut r: b2d.Random, w: f32, d: f32) {
+    let x: f32 = 8.0
+    while x < w - 7.0 {
+        let wide = if r.chance(0.35) { 2.1 } else { 1.4 }
+        for j in 4..gr_whole_of(d) - 4 { for i in gr_whole_of(x - wide)..=gr_whole_of(x + wide) { m.set(i, j, T_ROAD) } }
+        x += r.range(12.0, 16.0)
+    }
+    let y: f32 = 8.0
+    while y < d - 7.0 {
+        let wide = if r.chance(0.35) { 2.1 } else { 1.4 }
+        for j in gr_whole_of(y - wide)..=gr_whole_of(y + wide) { for i in 4..gr_whole_of(w) - 4 { m.set(i, j, T_ROAD) } }
+        y += r.range(11.0, 14.0)
+    }
+    // Rubble closes a part of the streets, and the drill opens them.
+    for _ in 0..(w / 7.0).to_u32() {
+        let (px, py) = (r.range(12.0, w - 12.0), r.range(12.0, d - 12.0))
+        for j in gr_whole_of(py - 2.0)..=gr_whole_of(py + 2.0) { for i in gr_whole_of(px - 2.0)..=gr_whole_of(px + 2.0) { if m.at(i, j) == T_ROAD && hypot(i.to_f32() - px, j.to_f32() - py) < 2.4 { m.set(i, j, T_SOFT) } } }
+    }
+    // Small gardens inside of the blocks.
+    for _ in 0..(w * d / 260.0).to_u32() { let (px, py) = (r.range(10.0, w - 10.0), r.range(10.0, d - 10.0)); let k = r.range(1.6, 2.8); m.dig(px, py, k, GR_M_OPEN) }
+}
+
+/// The inside of an area: what makes it a place that one remembers.
+fn Map.furnish(mut m: Map, q: GrArea, mut r: b2d.Random, style: GrMapStyle, seed: u32) {
+    let dry = m.land == L_SKY || m.land == L_REEF
+    match q.look {
+        1 => {
+            // The arena is round and empty, with a floor around the lamp.
+            m.dig(q.x, q.y, q.r, GR_M_LAND)
+            m.dig(q.x, q.y - 2.6, 2.7, GR_M_ROAD)
+            for k in 0..14u32 { let a = k.to_f32() / 14.0 * TURN; m.change(gr_whole_of(q.x + cos(a) * q.r * 0.84), gr_whole_of(q.y + sin(a) * q.r * 0.84), GR_M_ROAD) }
+        }
+        3 => {
+            let k = q.r * 0.42
+            let (x, y) = (q.x + r.range(-0.2, 0.2) * q.r, q.y + r.range(-0.15, 0.15) * q.r)
+            m.dig(x, y, k + 2.0, GR_M_SLOW)
+            for _ in 0..4u32 { let (ox, oy) = (r.range(-0.5, 0.5) * k, r.range(-0.4, 0.4) * k); m.dig(x + ox, y + oy, k * 0.75, GR_M_DEEP) }
+        }
+        4 => { m.ruin(q.x, q.y, gr_whole_of(q.r * 0.62), gr_whole_of(q.r * 0.46), mut r, true) }
+        5 => {
+            for j in gr_whole_of(q.y - q.r)..=gr_whole_of(q.y + q.r) { for i in gr_whole_of(q.x - q.r)..=gr_whole_of(q.x + q.r) {
+                let far = hypot(i.to_f32() - q.x, j.to_f32() - q.y)
+                if far > q.r * 0.95 || far < 2.5 || m.kept(i, j) || m.at(i, j) != T_GROUND { continue }
+                if b2d.noise(i.to_f32() * 0.28, j.to_f32() * 0.3, seed + 5) > 0.6 { m.set(i, j, T_SOFT) }
+            } }
+        }
+        6 => { for _ in 0..5u32 { let (ox, oy, k) = (r.range(-0.6, 0.6) * q.r, r.range(-0.6, 0.6) * q.r, r.range(2.0, 3.6)); m.other(q.x + ox, q.y + oy, k) } }
+        7 => {
+            // A camp: a round road with a free middle.
+            for k in 0..40u32 { let a = k.to_f32() / 40.0 * TURN; m.dig(q.x + cos(a) * q.r * 0.5, q.y + sin(a) * q.r * 0.42, 0.95, GR_M_ROAD) }
+        }
+        8 => {
+            for _ in 0..(q.r * 1.1).to_u32() {
+                let (a, k, size) = (r.range(0.0, TURN), r.range(0.25, 0.85) * q.r, r.range(0.8, 1.6))
+                m.dig(q.x + cos(a) * k, q.y + sin(a) * k, if dry { 1.1 } else { size }, if dry { GR_M_DEEP } else { GR_M_WALL })
+            }
+        }
+        9 => {
+            // Stones in a circle around something old.
+            m.dig(q.x, q.y, 2.2, GR_M_ROAD)
+            for k in 0..12u32 { let a = (k.to_f32() + 0.5) / 12.0 * TURN; m.change(gr_whole_of(q.x + cos(a) * q.r * 0.56), gr_whole_of(q.y + sin(a) * q.r * 0.5), GR_M_WALL) }
+        }
+        2 => { for _ in 0..4u32 { let (a, k, size) = (r.range(0.0, TURN), r.range(0.4, 0.8) * q.r, r.range(0.9, 1.9)); if !dry { m.dig(q.x + cos(a) * k, q.y + sin(a) * k, size, GR_M_WALL) } } }
+        _ => {}
+    }
+    if style.ruins > 1 && (q.look == GR_A_FIELD || q.look == GR_A_PILLARS || q.look == GR_A_CAMP) {
+        let (x, y) = (q.x + r.range(-0.5, 0.5) * q.r, q.y + r.range(-0.5, 0.5) * q.r)
+        let (hw, hd) = (3 + r.below(3).to_i32(), 3 + r.below(2).to_i32())
+        m.ruin(x, y, hw, hd, mut r, false)
+    }
+}
+fn Map.other(mut m: Map, x: f32, y: f32, k: f32) {
+    for j in gr_whole_of(y - k)..=gr_whole_of(y + k) { for i in gr_whole_of(x - k)..=gr_whole_of(x + k) { if m.at(i, j) == T_GROUND && hypot(i.to_f32() + 0.5 - x, j.to_f32() + 0.5 - y) < k { m.set(i, j, T_OTHER) } } }
+}
+/// Walls of an old house with a floor. It has a door on each side, and the large one has rooms.
+fn Map.ruin(mut m: Map, x: f32, y: f32, hw: i32, hd: i32, mut r: b2d.Random, rooms: bool) {
+    let (cx, cy) = (gr_whole_of(x), gr_whole_of(y))
+    for j in 0 - hd..=hd { for i in 0 - hw..=hw {
+        let edge = i == 0 - hw || i == hw || j == 0 - hd || j == hd
+        let wall = edge || rooms && (i == 0 - hw / 3 || i == hw / 2 && j < 0)
+        let t = m.at(cx + i, cy + j)
+        if t == T_DEEP { if !edge { m.set(cx + i, cy + j, T_ROAD) }; continue }
+        if m.kept(cx + i, cy + j) { continue }
+        // Parts of the walls fell down.
+        if wall && !r.chance(0.16) { let soft = r.chance(0.12); m.set(cx + i, cy + j, if soft { T_SOFT } else { T_ROCK }) } else if r.chance(0.86) { m.set(cx + i, cy + j, T_ROAD) }
+    } }
+    for k in 0..4u32 {
+        let (oi, oj) = (r.below(hw.to_u64()).to_i32(), r.below(hd.to_u64()).to_i32())
+        let (i, j) = match k { 0 => (0 - hw, oj), 1 => (hw, 0 - oj), 2 => (oi / 2, 0 - hd), _ => (0 - oi / 2, hd) }
+        for o in 0..2i32 {
+            let (px, py) = if k < 2 { (cx + i, cy + j + o) } else { (cx + i + o, cy + j) }
+            if m.at(px, py) != T_DEEP { m.set(px, py, T_ROAD) }
+        }
+    }
+    if rooms { for o in 0..2i32 { m.change(cx - hw / 3, cy + o, GR_M_ROAD); m.change(cx + hw / 2, cy - hd / 2 + o, GR_M_ROAD) } }
+}
+/// Fill holes of one square, and open corners that look like a way and are none.
+fn Map.tidy(mut m: Map) {
+    for _ in 0..2u32 { for j in 3..m.deep.to_i32() - 3 { for i in 3..m.wide.to_i32() - 3 {
+        let t = m.at(i, j)
+        let walls = 0u32
+        for k in [m.at(i - 1, j), m.at(i + 1, j), m.at(i, j - 1), m.at(i, j + 1)] { if k == T_ROCK { walls += 1 } }
+        if !solid(t) && walls >= 3 && !m.kept(i, j) { m.set(i, j, T_ROCK); continue }
+        if solid(t) || t == T_ROAD { continue }
+        for k in [-1i32, 1i32] { if !solid(m.at(i + k, j + 1)) && m.at(i + k, j) == T_ROCK && m.at(i, j + 1) == T_ROCK { m.set(i + k, j, T_GROUND) } }
+    } } }
+}
+fn Map.fill_far(mut m: Map) { m.far = m.steps(m.ship_x + m.ship_w * 0.5 + 50.0, m.ship_y + 90.0, false) }
+fn Map.near_open(m: Map, i: i32, j: i32, most: f32) -> Option<(i32, i32)> {
+    let (bi, bj, best) = (0i32, 0i32, most)
+    let k = most.to_i32()
+    for y in j - k..=j + k { for x in i - k..=i + k {
+        if !m.inside(x, y) || m.far[m.index(x, y)] == GR_NO_WAY { continue }
+        let far = hypot((x - i).to_f32(), (y - j).to_f32())
+        if far < best { best = far; bi = x; bj = y }
+    } }
+    if best < most { .Some((bi, bj)) } else { .None }
+}
+/// Rooms that one finds only with the drill. Returns their places in squares.
+fn Map.hide_rooms(mut m: Map, mut r: b2d.Random, style: GrMapStyle, pts: Vec<GrArea>) -> Vec<(i32, i32)> {
+    let out: Vec<(i32, i32)> = []
+    let (w, d) = (m.wide.to_i32(), m.deep.to_i32())
+    // Open land that the ways do not reach: a large part gets a tunnel, and a small one goes away.
+    let seen = Vec.filled<bool>(m.wide * m.deep, false)
+    for start in 0..m.wide * m.deep {
+        if seen[start] || m.far[start] != GR_NO_WAY || solid(m.tiles[start]) { continue }
+        let list: Vec<u64> = [start]
+        seen[start] = true
+        let at: u64 = 0
+        while at < list.len() {
+            let c = list[at]
+            at += 1
+            // The edge of the map is always solid, so all four are there.
+            for n in [c - 1, c + 1, c - m.wide, c + m.wide] { if !seen[n] && !solid(m.tiles[n]) { seen[n] = true; list.push(n) } }
+        }
+        let c = list[list.len() / 2]
+        let (i, j) = ((c % m.wide).to_i32(), (c / m.wide).to_i32())
+        if list.len() < 9 { for k in list { m.tiles[k] = if style.base == 1 { T_DEEP } else { T_ROCK } }; continue }
+        if style.base == 1 { continue }
+        if m.near_open(i, j, 22.0) is .Some((x, y)) {
+            m.tunnel(i, j, x, y)
+            if list.len() > 14 { out.push((i, j)) }
+        } else { for k in list { m.tiles[k] = T_ROCK } }
+    }
+    let want = (style.dens + PLANET[m.planet.to_u64()].rank / 4).to_u64()
+    if style.base == 0 {
+        for _ in 0..900u32 {
+            if out.len() >= want + 4 { break }
+            let (i, j) = (7 + r.below(m.wide - 14).to_i32(), 7 + r.below(m.deep - 14).to_i32())
+            let rock = true
+            for y in j - 3..=j + 3 { for x in i - 3..=i + 3 { if m.at(x, y) != T_ROCK { rock = false } } }
+            if !rock { continue }
+            for (ox, oy) in out { if hypot((ox - i).to_f32(), (oy - j).to_f32()) < 9.0 { rock = false } }
+            if !rock { continue }
+            if m.near_open(i, j, 9.0) is .Some((x, y)) {
+                m.dig(i.to_f32() + 0.5, j.to_f32() + 0.5, 2.3, GR_M_OPEN)
+                m.tunnel(i, j, x, y)
+                out.push((i, j))
+            }
+        }
+    }
+    // Where there is no stone, a round hut stands on the land.
+    let tries: u32 = 0
+    while out.len() < want && tries < 500 {
+        tries += 1
+        let q = pts[2 + r.below(pts.len() - 2)]
+        let (a, k) = (r.range(0.0, TURN), r.range(0.3, 0.8) * q.r)
+        let (i, j) = (gr_whole_of(q.x + cos(a) * k), gr_whole_of(q.y + sin(a) * k))
+        let good = i > 7 && j > 7 && i < w - 7 && j < d - 7
+        for y in j - 3..=j + 4 { for x in i - 3..=i + 3 { let t = m.at(x, y); if solid(t) || m.kept(x, y) { good = false } } }
+        if !good { continue }
+        for y in j - 3..=j + 3 { for x in i - 3..=i + 3 {
+            let far = hypot((x - i).to_f32(), (y - j).to_f32())
+            if far < 3.3 && far > 2.1 { m.set(x, y, T_ROCK) } else if far <= 2.1 { m.set(x, y, T_ROAD) }
+        } }
+        for y in j + 2..=j + 3 { for x in i..=i + 1 { m.set(x, y, T_SOFT) } }
+        out.push((i, j))
+    }
+    m.join()
+    out
+}
+/// Open land that one does not reach even with the drill gets a way: a tunnel in stone, and a bridge over what is deep.
+fn Map.join(mut m: Map) {
+    for _ in 0..24u32 {
+        let near = m.steps(m.ship_x + m.ship_w * 0.5 + 50.0, m.ship_y + 90.0, true)
+        let found: Option<u64> = .None
+        for c in 0..m.tiles.len() { if near[c] == GR_NO_WAY && !solid(m.tiles[c]) { found = .Some(c); break } }
+        let .Some(c) = found else { return }
+        // All of this island, and its square that is nearest to the rest of the land.
+        let own = m.steps(((c % m.wide).to_f32() + 0.5) * TILE, ((c / m.wide).to_f32() + 0.5) * TILE, true)
+        let (many, best, from, to) = (0u32, 1.0e9f32, c, c)
+        for k in 0..own.len() {
+            if own[k] == GR_NO_WAY { continue }
+            many += 1
+            let (i, j) = ((k % m.wide).to_i32(), (k / m.wide).to_i32())
+            for dj in -14..=14i32 { for di in -14..=14i32 {
+                let far = hypot(di.to_f32(), dj.to_f32())
+                if far < best && m.inside(i + di, j + dj) { let n = m.index(i + di, j + dj); if near[n] != GR_NO_WAY { best = far; from = k; to = n } }
+            } }
+        }
+        if many < 9 || best > 100.0 { for k in 0..own.len() { if own[k] != GR_NO_WAY { m.tiles[k] = if m.land == L_SKY || m.land == L_REEF { T_DEEP } else { T_ROCK } } }; continue }
+        let (x0, y0, x1, y1) = ((from % m.wide).to_f32(), (from / m.wide).to_f32(), (to % m.wide).to_f32(), (to / m.wide).to_f32())
+        let n = (best * 2.0).to_u32() + 1
+        for q in 0..=n {
+            let k = q.to_f32() / n.to_f32()
+            for (ox, oy) in [(0i32, 0i32), (1i32, 0i32), (0i32, 1i32)] {
+                let (i, j) = (gr_whole_of(rk.mix(x0, x1, k) + 0.5) + ox, gr_whole_of(rk.mix(y0, y1, k) + 0.5) + oy)
+                let t = m.at(i, j)
+                if i < 3 || j < 3 || i + 3 >= m.wide.to_i32() || j + 3 >= m.deep.to_i32() { continue }
+                if t == T_ROCK { m.set(i, j, T_SOFT) } else if t == T_DEEP { m.set(i, j, T_ROAD) }
+            }
+        }
+    }
+}
+fn Map.tunnel(mut m: Map, i: i32, j: i32, x: i32, y: i32) {
+    let far = hypot((x - i).to_f32(), (y - j).to_f32())
+    let n = (far * 2.0).to_u32() + 1
+    for k in 0..=n { let q = k.to_f32() / n.to_f32(); m.dig(rk.mix(i.to_f32(), x.to_f32(), q) + 0.5, rk.mix(j.to_f32(), y.to_f32(), q) + 0.5, 0.95, GR_M_SOFT) }
+}
+
+// ---------------------------------------------------------------------------------------------- places and minerals
+
+/// Whether a thing can lie here: open ground on all sides, and not beside another one.
+fn Map.fits(m: Map, x: f32, y: f32, room: f32) -> bool {
+    let (i, j) = (gr_whole_of(x / TILE), gr_whole_of(y / TILE))
+    if m.kept(i, j) { return false }
+    for dj in -1..=1i32 { for di in -1..=1i32 { if solid(m.at(i + di, j + dj)) { return false } } }
+    if hypot(x - m.lair_x, y - m.lair_y) < 700.0 || hypot((x - m.ship_x) * 0.75, y - m.ship_y) < 480.0 { return false }
+    for p in m.places { if hypot(p.x - x, p.y - y) < room { return false } }
+    for e in m.veins { if hypot(e.x - x, e.y - y) < 90.0 { return false } }
+    true
+}
+/// A free place in a circle, which one can reach on foot.
+fn Map.spot(m: Map, mut r: b2d.Random, x: f32, y: f32, reach: f32, room: f32) -> Option<(f32, f32)> {
+    for k in 0..90u32 {
+        let (a, far) = (r.range(0.0, TURN), std.f32.sqrt(r.range(0.0, 1.0)) * reach * (0.4 + 0.6 * rk.min(1.0, k.to_f32() / 30.0)))
+        let (px, py) = (floor((x + cos(a) * far) / TILE) * TILE + 32.0, floor((y + sin(a) * far) / TILE) * TILE + 32.0)
+        if px < 200.0 || py < 200.0 || !m.fits(px, py, room) { continue }
+        if m.far[m.cell(px, py)] != GR_NO_WAY { return .Some((px, py)) }
+    }
+    .None
+}
+/// A free place anywhere: `lo` to `hi` is its distance on foot, from 0 to 1.
+fn Map.any_spot(m: Map, mut r: b2d.Random, lo: f32, hi: f32, most: f32, room: f32) -> Option<(f32, f32)> {
+    for _ in 0..500u32 {
+        let (px, py) = (floor(r.range(4.0, m.wide.to_f32() - 4.0)) * TILE + 32.0, floor(r.range(4.0, m.deep.to_f32() - 4.0)) * TILE + 32.0)
+        let k = m.far[m.cell(px, py)]
+        if k == GR_NO_WAY || k.to_f32() < lo * most || k.to_f32() > hi * most || !m.fits(px, py, room) { continue }
+        return .Some((px, py))
+    }
+    .None
+}
+fn Map.area_of(m: Map, look: u32) -> Option<GrArea> {
+    for q in m.areas { if q.look == look { return .Some(q) } }
+    .None
+}
+fn Map.put_places(mut m: Map, b: Book, mut r: b2d.Random, dens: Vec<(i32, i32)>, most: f32) {
+    let rank = PLANET[m.planet.to_u64()].rank
+    let at = m.planet.to_u64() * 5
+    m.places.push(Place { x: m.lair_x, y: m.lair_y - 160.0, kind: 3, done: m.lit })
+    // The secrets behind stone.
+    for i in 0..2u64 {
+        let n = i.to_u32() + 1
+        let done = b.secrets[at + i + 1]
+        if i < dens.len() { let (x, y) = dens[i]; m.places.push(Place { x: x.to_f32() * TILE + 32.0, y: y.to_f32() * TILE + 32.0, kind: 0, n, done }) } else {
+            let spot = m.any_spot(mut r, 0.5, 1.0, most, 300.0)
+            if spot is .None { spot = m.any_spot(mut r, 0.0, 1.0, most, 100.0) }
+            if spot is .Some((x, y)) { m.places.push(Place { x, y, kind: 0, n, done }) }
+        }
+    }
+    // The secrets in the open, in areas of their own.
+    for (n, look, other, kind) in [(0u32, GR_A_CAMP, GR_A_LAKE, 0u32), (3, GR_A_RUIN, GR_A_FIELD, 0), (4, GR_A_CIRCLE, GR_A_NESTS, 5)] {
+        let q = m.area_of(look) ?? (m.area_of(other) ?? m.areas[2])
+        let spot = m.spot(mut r, q.x, q.y, q.r * 0.8, 260.0)
+        if spot is .None { spot = m.any_spot(mut r, 0.3, 1.0, most, 260.0) }
+        if spot is .None { spot = m.any_spot(mut r, 0.0, 1.0, most, 100.0) }
+        if spot is .Some((x, y)) { m.places.push(Place { x, y, kind, n, done: b.secrets[at + n.to_u64()] }) }
+    }
+    // Gates to small caves.
+    for i in 0..std.num.min(3, 1 + rank / 4) { if m.any_spot(mut r, 0.25 + 0.2 * i.to_f32(), 1.0, most, 700.0) is .Some((x, y)) { m.places.push(Place { x, y, kind: 2, n: 90 + i }) } }
+    // Nests: most of them in their own area.
+    let life = foe_life(rank) * 5.0
+    if m.area_of(GR_A_NESTS) is .Some(q) { for _ in 0..2 + rank / 4 { if m.spot(mut r, q.x, q.y, q.r * 0.8, 330.0) is .Some((x, y)) { m.places.push(Place { x, y, kind: 1, life }) } } }
+    for _ in 0..1 + rank / 4 { if m.any_spot(mut r, 0.35, 1.0, most, 900.0) is .Some((x, y)) { m.places.push(Place { x, y, kind: 1, life }) } }
+    // A traveller who waits for help is far away.
+    if b.lost_on(m.planet) {
+        let spot = m.any_spot(mut r, 0.45, 0.95, most, 400.0)
+        if spot is .None { spot = m.any_spot(mut r, 0.0, 1.0, most, 100.0) }
+        if spot is .Some((x, y)) { m.places.push(Place { x, y, kind: 4 }) }
+    }
+    // Boxes in the other rooms and in all areas.
+    for i in 2..dens.len() { let (x, y) = dens[i]; if i % 3 != 2 { m.places.push(Place { x: x.to_f32() * TILE + 32.0, y: y.to_f32() * TILE + 32.0, kind: 0 }) } }
+    for i in 0..m.areas.len() { let q = m.areas[i]; if q.look >= GR_A_FIELD { if m.spot(mut r, q.x, q.y, q.r, 330.0) is .Some((x, y)) { m.places.push(Place { x, y, kind: 0 }) } } }
+    // Signs: one beside the valley, and one on the way to the lair.
+    if m.any_spot(mut r, 0.05, 0.25, most, 260.0) is .Some((x, y)) { m.places.push(Place { x, y, kind: 5 }) }
+    if m.any_spot(mut r, 0.7, 0.95, most, 260.0) is .Some((x, y)) { m.places.push(Place { x, y, kind: 5, n: 96 }) }
+    for i in 0..m.places.len() {
+        let p = m.places[i]
+        let (x, y) = (gr_whole_of(p.x / TILE), gr_whole_of(p.y / TILE))
+        for dj in -1..=1i32 { for di in -1..=1i32 { if !solid(m.at(x + di, y + dj)) { m.hold_free(x + di, y + dj) } } }
+    }
+}
+/// Minerals lie in groups. Better ones are further away, and the best ones are behind stone.
+fn Map.put_veins(mut m: Map, mut r: b2d.Random, dens: Vec<(i32, i32)>, most: f32) {
+    let p = PLANET[m.planet.to_u64()]
+    let base = p.rank / 3
+    let less = if base > 0 { base - 1 } else { 0 }
+    for i in 0..dens.len() {
+        let (x, y) = dens[i]
+        for k in 0..(if i < 2 { 3u32 } else { 4 }) {
+            let a = k.to_f32() * 1.6 + 0.6 + i.to_f32()
+            let (px, py) = ((x.to_f32() + 0.5 + cos(a) * 1.5) * TILE, (y.to_f32() + 0.5 + sin(a) * 1.4) * TILE)
+            if solid(m.tile(px, py)) { continue }
+            m.veins.push(Vein { x: px, y: py, item: p.ores[if k < 2 { 2u64 } else { 1 }], left: 4 + r.below(3).to_u32(), hard: base, life: 1.0 })
+        }
+    }
+    let groups = 15 + p.rank * 2
+    let (tries, n) = (0u32, 0u32)
+    let quarry = m.area_of(GR_A_QUARRY)
+    let dry = m.land == L_SKY || m.land == L_REEF
+    while n < groups && tries < 900 {
+        tries += 1
+        // The first groups lie near the ship, so that the first trip is short.
+        let (lo, hi) = if n < 3 { (0.02f32, 0.24f32) } else { (0.1f32, 1.0f32) }
+        let spot = m.any_spot(mut r, lo, hi, most, 130.0)
+        if n % 5 == 4 { if quarry is .Some(q) { spot = m.spot(mut r, q.x, q.y, q.r * 0.95, 130.0) } }
+        if spot is .None { if n < 3 { n += 1 }; continue }
+        let .Some((x, y)) = spot else { continue }
+        // They like walls.
+        let (i, j) = (gr_whole_of(x / TILE), gr_whole_of(y / TILE))
+        let wall = dry
+        for dj in -2..=2i32 { for di in -2..=2i32 { let t = m.at(i + di, j + dj); if t == T_ROCK || t == T_SOFT { wall = true } } }
+        if !wall && tries < 700 && !r.chance(0.25) { continue }
+        let roll = m.far[m.cell(x, y)].to_f32() / most + r.range(-0.18, 0.18)
+        let which: u64 = if n < 3 || roll < 0.32 { 0 } else if roll < 0.72 { 1 } else { 2 }
+        let count = 2 + r.below(3)
+        for k in 0..count {
+            let (ox, oy) = (r.range(-100.0, 100.0), r.range(-90.0, 90.0))
+            let (px, py) = if k == 0 { (x, y) } else { (x + ox, y + oy) }
+            if k > 0 && (!m.open(px, py, 30.0) || m.kept(gr_whole_of(px / TILE), gr_whole_of(py / TILE))) { continue }
+            let near = false
+            for e in m.veins { if hypot(e.x - px, e.y - py) < 62.0 { near = true } }
+            if near { continue }
+            m.veins.push(Vein { x: px, y: py, item: p.ores[if k == 3 && which > 0 { which - 1 } else { which }], left: 3 + r.below(3).to_u32(), hard: if which == 0 { less } else { base }, life: 1.0 })
+        }
+        n += 1
+    }
+}
+/// Take away what stands on the ways, under the ship, in the arena and on the places.
+fn Map.prune(mut m: Map) {
+    let keep: Vec<Prop> = []
+    for p in m.props {
+        let r = rk.max(p.r, 14.0)
+        if !m.cave && abs(p.x - m.ship_x) < 560.0 && p.y > m.ship_y - 330.0 && p.y < m.ship_y + 260.0 { continue }
+        if !m.cave && hypot(p.x - m.lair_x, p.y - m.lair_y) < 520.0 { continue }
+        let good = true
+        if p.r > 0.0 { for (dx, dy) in [(-r, 0.0f32), (r, 0.0f32), (0.0f32, -r), (0.0f32, r)] { if m.kept(gr_whole_of((p.x + dx) / TILE), gr_whole_of((p.y + dy) / TILE)) { good = false } } }
+        for e in m.places { if hypot(e.x - p.x, e.y - p.y) < r + 60.0 { good = false } }
+        for e in m.veins { if hypot(e.x - p.x, e.y - p.y) < r + 34.0 { good = false } }
+        if good { keep.push(p) }
+    }
+    m.props = move keep
+}
+
+// ---------------------------------------------------------------------------------------------- the small cave
+
+/// A small dark map under the ground, with better minerals, a chest and an old monster. The way out is place 0.
+fn Map.under(b: Book, planet: u32, n: u32) -> Map {
+    let p = PLANET[planet.to_u64()]
+    let r = b2d.Random.new(planet.to_u64() * 977 + n.to_u64() * 131 + 3)
+    let _ = r.range(0.0, 1.0)
+    let m = Map.blank(planet, 30, 24, T_ROCK)
+    m.cave = true
+    m.lit = b.lamps[planet.to_u64()]
+    m.ship_x = -9000.0
+    m.ship_y = -9000.0
+    m.lair_x = -9000.0
+    m.lair_y = -9000.0
+    let flip = r.chance(0.5)
+    let list: Vec<GrArea> = []
+    for i in 0..6u64 {
+        let (x, y, k) = [(6.5f32, 19.0f32, 3.0f32), (13.0f32, 16.5f32, 3.6f32), (22.5f32, 17.0f32, 3.8f32), (21.5f32, 8.5f32, 4.3f32), (13.0f32, 8.0f32, 3.2f32), (6.5f32, 7.5f32, 3.3f32)][i]
+        let (ox, oy) = (r.range(-0.8, 0.8), r.range(-0.6, 0.6))
+        list.push(GrArea { x: (if flip { 30.0 - x } else { x }) + ox, y: y + oy, r: k, look: GR_A_FIELD })
+    }
+    let plain = GrMapStyle { way: 1.5, bend: 0.3 }
+    let shape: u32 = if GR_MAP_STYLE[p.land.to_u64()].shape == 2 { 2 } else { 0 }
+    for i in 0..list.len() { m.blob(list[i], shape, planet + i.to_u32() * 7, plain) }
+    for i in 0..4u64 { m.way(list[i], list[i + 1], plain, false, planet + i.to_u32()) }
+    // The last room is behind soft stone.
+    m.short_cut(list[4], list[5])
+    m.dig(list[2].x + 1.0, list[2].y, 1.6, GR_M_DEEP)
+    for j in 0..24i32 { for i in 0..30i32 {
+        if m.at(i, j) == T_GROUND && b2d.noise(i.to_f32() * 0.2, j.to_f32() * 0.2, planet + 3) > 0.55 { m.set(i, j, T_OTHER) }
+        if i < 2 || j < 2 || i > 27 || j > 21 { m.set(i, j, T_ROCK) }
+    } }
+    m.tidy()
+    for q in list { m.areas.push(GrArea { x: q.x * TILE, y: q.y * TILE, r: q.r * TILE, look: GR_A_FIELD, far: 0.8 }) }
+    m.far = m.steps(m.areas[0].x, m.areas[0].y, true)
+    m.places.push(Place { x: m.areas[0].x, y: m.areas[0].y - 60.0, kind: 2, n: 98 })
+    m.places.push(Place { x: m.areas[5].x, y: m.areas[5].y, kind: 0, n: 97 })
+    let base = p.rank / 3
+    for i in 1..6u64 { for k in 0..(if i == 5 { 4u32 } else { 3 }) {
+        let a = r.range(0.0, TURN)
+        let (x, y) = (m.areas[i].x + cos(a) * m.areas[i].r * 0.62, m.areas[i].y + sin(a) * m.areas[i].r * 0.55)
+        if !m.open(x, y, 30.0) { continue }
+        let near = false
+        for e in m.veins { if hypot(e.x - x, e.y - y) < 64.0 { near = true } }
+        for e in m.places { if hypot(e.x - x, e.y - y) < 80.0 { near = true } }
+        if !near { m.veins.push(Vein { x, y, item: p.ores[if k == 0 && i < 4 { 1u64 } else { 2 }], left: 4 + r.below(3).to_u32(), hard: base, life: 1.0 }) }
+    } }
+    dress(mut m, mut r)
+    m.prune()
+    m.sort_props()
+    m
+}

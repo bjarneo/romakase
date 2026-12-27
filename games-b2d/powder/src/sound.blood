@@ -1,0 +1,162 @@
+/// All sounds. The wind, the skis and the avalanche are loops that the game makes from noise.
+namespace game
+
+@derive(Copy)
+struct Sounds {
+    jump: b2d.Sound
+    ramp: b2d.Sound
+    land: b2d.Sound
+    crash: [b2d.Sound; 2]
+    ouch: [b2d.Sound; 3]
+    fall: b2d.Sound
+    snowman: b2d.Sound
+    shake: b2d.Sound
+    get: b2d.Sound
+    chili: b2d.Sound
+    trick: b2d.Sound
+    miss: b2d.Sound
+    boost: b2d.Sound
+    splash: b2d.Sound
+    gate: b2d.Sound
+    splat: b2d.Sound
+    step: b2d.Sound
+    roar: b2d.Sound
+    growl: b2d.Sound
+    chew: b2d.Sound
+    gulp: b2d.Sound
+    burp: b2d.Sound
+    hot: b2d.Sound
+    bark: b2d.Sound
+    moose: b2d.Sound
+    cheer: b2d.Sound
+    finish: b2d.Sound
+    tick: b2d.Sound
+    go: b2d.Sound
+    pop: b2d.Sound
+    whoosh: b2d.Sound
+    pant: b2d.Sound
+    move_: b2d.Sound
+    choose: b2d.Sound
+    wood: b2d.Sound
+    wind: b2d.Loop
+    skis: b2d.Loop
+    slide: b2d.Loop
+}
+
+/// Noise that repeats without a gap. `soft` is how much the high tones are taken away, and `cut` how much the low ones.
+fn noise_loop(mut g: b2d.Game, seconds: f32, soft: f32, cut: f32, wave: f32, seed: u64) -> b2d.Sound needs { b2d.Host } {
+    let n = (seconds * 22050.0).to_u64()
+    let over: u64 = 4000
+    let d = b2d.Random.new(seed)
+    let raw: Vec<f32> = Vec.with_capacity(n + over)
+    let (a, b, low): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in 0..n + over {
+        a += (d.range(-1.0, 1.0) - a) * soft
+        b += (a - b) * rk.min(1.0, soft * 1.6)
+        low += (b - low) * cut
+        let k = 1.0 - wave * 0.5 * (1.0 + sin(i.to_f32() / n.to_f32() * TURN * 3.0))
+        raw.push((b - low) * k)
+    }
+    let most: f32 = 0.001
+    for x in raw { most = rk.max(most, abs(x)) }
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        // The end goes over into the start.
+        let k = if i < over { i.to_f32() / over.to_f32() } else { 1.0 }
+        let x = if i < over { raw[i] * std.f32.sqrt(k) + raw[n + i] * std.f32.sqrt(1.0 - k) } else { raw[i] }
+        out.push((rk.clamp(x / most, -1.0, 1.0) * 26000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    let quiet = b2d.Play { volume: 0.0 }
+    let wind = noise_loop(mut g, 5.0, 0.06, 0.006, 0.5, 5)
+    let skis = noise_loop(mut g, 2.0, 0.45, 0.16, 0.25, 9)
+    let slide = noise_loop(mut g, 4.0, 0.02, 0.001, 0.4, 3)
+    let roar = g.load_sound("roar.ogg")?
+    Sounds {
+        jump: g.load_sound("jump.ogg")?, ramp: g.load_sound("ramp.ogg")?, land: g.load_sound("land.ogg")?, crash: [g.load_sound("crash1.ogg")?, g.load_sound("crash2.ogg")?]
+        ouch: [g.load_sound("ouch1.ogg")?, g.load_sound("ouch2.ogg")?, g.load_sound("ouch3.ogg")?], fall: g.load_sound("fall.ogg")?, snowman: g.load_sound("snowman.ogg")?, shake: g.load_sound("shake.ogg")?
+        get: g.load_sound("get.ogg")?, chili: g.load_sound("chili.ogg")?, trick: g.load_sound("trick.ogg")?, miss: g.load_sound("miss.ogg")?, boost: g.load_sound("boost.ogg")?, splash: g.load_sound("splash.ogg")?
+        gate: g.load_sound("gate.ogg")?, splat: g.load_sound("splat.ogg")?, step: g.load_sound("step.ogg")?, roar: g.echo_sound(roar, b2d.Room { long: 2.2, echo: 0.6, soft: 0.3 }), growl: g.load_sound("growl.ogg")?
+        chew: g.load_sound("chew.ogg")?, gulp: g.load_sound("gulp.ogg")?, burp: g.load_sound("burp.ogg")?, hot: g.load_sound("hot.ogg")?, bark: g.load_sound("bark.ogg")?, moose: g.load_sound("moose.ogg")?
+        cheer: g.load_sound("cheer.ogg")?, finish: g.load_sound("finish.ogg")?, tick: g.load_sound("tick.ogg")?, go: g.load_sound("go.ogg")?, pop: g.load_sound("pop.ogg")?, whoosh: g.load_sound("whoosh.ogg")?
+        pant: g.load_sound("pant.ogg")?, move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?, wood: g.load_sound("wood.ogg")?
+        wind: g.play_loop(wind, quiet), skis: g.play_loop(skis, quiet), slide: g.play_loop(slide, quiet)
+    }
+}
+
+/// Play what happened in the last steps, and shake the picture and the gamepads.
+fn Sounds.tell(s: Sounds, mut g: b2d.Game, r: Run, mut shakes: [rk.Shake; 2]) needs { b2d.Host } {
+    for e in r.evs {
+        let who = rk.min(1.0, e.who.to_f32()).to_u64()
+        let at = r.riders[if who < r.riders.len() { who } else { 0 }]
+        let pan = rk.clamp((e.x - at.x) / 700.0, -0.8, 0.8)
+        let any = g.random(0.92, 1.08)
+        let (what, volume, pitch): (Option<b2d.Sound>, f32, f32) = match e.what {
+            .Jump => (.Some(s.jump), 0.5, any)
+            .Ramp => (.Some(s.ramp), 0.55, any * 0.9)
+            .Land => (.Some(s.land), 0.35 + 0.5 * e.hard, any)
+            .Trick => (.Some(s.trick), 0.35 + 0.25 * e.hard, 0.9 + 0.35 * e.hard)
+            .Crash => (.Some(s.crash[g.random_below(2)]), 0.8, any * 0.9)
+            .Rise => (.Some(s.shake), 0.5, 1.4)
+            .Snowman => (.Some(s.snowman), 0.9, any * 0.85)
+            .Shake => (.Some(s.shake), 0.7 * e.hard, any)
+            .Bump => (.Some(s.wood), 0.4, any * 0.8)
+            .Get => (.Some(s.get), 0.55, 1.0)
+            .Chili => (.Some(s.chili), 0.6, 1.0)
+            .Boost => (.Some(s.boost), 0.75, any)
+            .Splash => (.Some(s.splash), 0.9, any * 0.9)
+            .Gate => (.Some(s.gate), 0.4, 0.8 + 0.05 * (e.hard - std.f32.floor(e.hard / 8.0) * 8.0))
+            .Miss => (.Some(s.miss), 0.6, 1.0)
+            .Close => (.Some(s.whoosh), 0.6, 1.3)
+            .Splat => (.Some(s.splat), 0.9, any)
+            .Throw => (.Some(s.whoosh), 0.8, 0.7)
+            .Step => (.Some(s.step), 0.75 * e.hard, any)
+            .Roar => (.Some(s.roar), 1.0, 0.95)
+            .Growl => (.Some(s.growl), 0.55, any)
+            .Grab => (.Some(s.growl), 0.9, 1.15)
+            .Gulp => (.Some(s.gulp), 1.0, 0.7)
+            .Chew => (.Some(s.chew), 0.8, any * 0.85)
+            .Burp => (.Some(s.burp), 0.95, 0.75)
+            .Hot => (.Some(s.hot), 0.9, 1.2)
+            .Tumble => (.Some(s.fall), 0.75, 0.9)
+            .Bark => (.Some(s.bark), 0.45, any * 1.1)
+            .Moose => (.Some(s.moose), 0.9, any)
+            .Kid => (.Some(s.ouch[g.random_below(3)]), 0.5, 1.55 * any)
+            .Slide => (.Some(s.roar), 0.5, 0.45)
+            .Buried => (.Some(s.snowman), 1.0, 0.6)
+            .Cheer => (.Some(s.cheer), 0.6, 1.0)
+            .Finish => (.Some(s.finish), 0.7, 1.0)
+            .Tick => (.Some(s.tick), 0.6, 0.9)
+            .Go => (.Some(s.go), 0.8, 1.4)
+            .Balloon => (.Some(s.pop), 0.9, any * 1.2)
+            .Whoosh => (.Some(s.whoosh), 0.35, any * 1.1)
+            .Pant => (.Some(s.pant), 0.8, 1.0)
+        }
+        if what is .Some(x) { g.play_with(x, b2d.Play { volume, pitch, pan }) }
+        let (shake, rumble): (f32, f32) = match e.what { .Crash => (13.0, 0.7), .Snowman => (5.0, 0.35), .Land => (6.0 * e.hard * e.hard, 0.3 * e.hard), .Step => (4.5 * e.hard, 0.0), .Roar => (7.0, 0.4), .Slide => (9.0, 0.6), .Grab => (12.0, 0.9), .Gulp => (6.0, 0.5), .Burp => (7.0, 0.4), .Buried => (18.0, 0.9), .Splat => (6.0, 0.4), .Boost => (3.0, 0.3), _ => (0.0, 0.0) }
+        if e.what == .Crash {
+            let q = r.riders[who % r.riders.len()]
+            let pitch = any * (match q.figure { 0 => 1.45, 1 => 0.8, 2 => 1.7, 3 => 0.9, _ => 1.1 })
+            g.play_with(s.ouch[g.random_below(3)], b2d.Play { volume: 0.5, pitch, pan })
+        }
+        if e.what == .Finish { g.play_with(s.cheer, b2d.Play { volume: 0.7 }) }
+        if shake > 0.0 { if e.who < 2 { shakes[who].add(shake) } else { shakes[0].add(shake); shakes[1].add(shake) } }
+        if rumble > 0.0 && e.who < 2 { g.rumble(who, rumble, 0.18) }
+    }
+}
+/// The wind follows the speed, and the skis follow the turns.
+fn Sounds.follow(s: Sounds, mut g: b2d.Game, r: Run, on: bool) needs { b2d.Host } {
+    let (v, spray, near): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    if on {
+        for q in r.riders { if q.bot && r.mode == .Race { continue }; v = rk.max(v, if q.state == .Ride { q.speed() } else { 60.0 }); if !q.air { spray = rk.max(spray, q.spray * 0.8 + rk.min(0.25, q.speed() / 3000.0)) } }
+        if r.flood.on { near = rk.clamp(1.15 - (r.riders[0].y - r.flood.y) / 1300.0, 0.0, 1.0) * rk.clamp(r.flood.v / 300.0, 0.0, 1.0) }
+    }
+    let storm = if on { r.slope.zone_at(r.front).wind } else { 0.0 }
+    let k = rk.clamp(v / 900.0, 0.0, 1.2)
+    g.change_loop(s.wind, b2d.Play { volume: rk.min(0.5, 0.05 * v / (v + 1.0) + 0.42 * k * k + 0.2 * storm), pitch: 0.7 + 0.75 * k + 0.2 * storm * sin(r.clock * 0.55) })
+    g.change_loop(s.skis, b2d.Play { volume: 0.3 * rk.min(1.0, spray), pitch: 0.8 + 0.4 * k })
+    g.change_loop(s.slide, b2d.Play { volume: 0.85 * near, pitch: 0.8 + 0.3 * near })
+}

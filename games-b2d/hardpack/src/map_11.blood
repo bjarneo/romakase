@@ -1,0 +1,408 @@
+/// Long Way Home: from above the clouds at sunset, through a piece of each other world, down to a warm harbour at dusk.
+namespace game
+
+const CARD_11: Card = Card { name: "LONG WAY HOME", place: "Through a piece of each world, down to the harbour", top: b2d.hex(0x4A5AA8), low: b2d.hex(0xFFB070), snow: b2d.hex(0xFFF0DE), shade: b2d.hex(0x6A5AA0) }
+
+fn map_11() -> Map {
+    let snow = b2d.hex(0xFFF6EC)
+    let spots: Vec<Spot> = [Spot { model: 2, far: 30.0, side: 0.0 }, Spot { model: 2, far: 3180.0, side: 0.0 }]
+    let models: Vec<Model> = [Model { from: 42.0, ..fir(1) }, stone(1), gate(), pole(), Model { from: 42.0, ..fir(2) }, Model { from: 42.0, ..fir(3) }
+        // 6: the harbour.
+        far_11("m11_wall_l", "m11_cliff", 0.14), far_11("m11_wall_r", "m11_cliff", 0.14), far_11("m11_isle", "rock", 0.1), far_11("m11_tower", "cloud", 0.3), far_11("m11_lens", "", 1.0), far_11("m11_town", "cloud", 0.1), far_11("m11_glow", "", 1.0), far_11("m11_sea", "m11_sea", 0.35)
+        // 14: a beam of light, the evening in the sky, the water from far away, and the mist in the clouds.
+        far_11("m11_beam", "", 1.0), Model { near: evening_11(), end: 4000.0 }, Model { near: water_11(), end: 4000.0 }, Model { near: mist_ball_11(), end: 4000.0 }
+        // 18: the branch and its leaves.
+        Model { file: "m11_branch", image: "wood", end: 1500.0, glow: 0.1 }, Model { file: "m11_leaves", image: "cloud", simple: true, from: 170.0, end: 900.0, glow: 0.7 }, Model { file: "m11_leaves", image: "cloud", simple: true, from: 120.0, end: 900.0, glow: 0.6 }
+        // 21: lanterns, their posts, and balloons.
+        Model { file: "m11_lantern", simple: true, from: 45.0, end: 700.0, glow: 1.0 }, Model { file: "m11_post", end: 500.0, glow: 0.1 }, Model { file: "m11_balloon", end: 1500.0, glow: 0.35 }
+        // 24: the ribs of the sea giant, the hand, and mushrooms.
+        Model { file: "m11_ribs", image: "ice", end: 1200.0, glow: 0.4 }, Model { file: "m11_hand", image: "rock", end: 1500.0, glow: 0.3 }
+        Model { file: "m11_shroom0", simple: true, from: 60.0, end: 700.0, glow: 0.75 }, Model { file: "m11_shroom1", simple: true, from: 60.0, end: 700.0, glow: 0.75 }
+        // 28: the wave, wheels, and the house that floats.
+        Model { file: "m11_wave", image: "ice", end: 900.0, glow: 0.4, both_sides: true }, Model { file: "m11_ring", image: "brass", end: 900.0, glow: 0.2 }, Model { file: "m11_wheel", image: "brass", end: 900.0, glow: 0.2 }
+        Model { file: "m11_stair", end: 500.0, glow: 0.25 }, Model { file: "m11_door", end: 500.0, glow: 0.45 }, Model { file: "m11_lustre", end: 500.0, glow: 0.8 }
+        // 34: the dragon, its wing, and the giant.
+        Model { file: "m11_dragon", end: 4000.0, glow: 0.25 }, Model { file: "m11_wing", end: 4000.0, glow: 0.35, both_sides: true }, Model { file: "m11_giant", end: 4000.0 }
+        // 37: clouds, a piece of the moon in three parts, and crystals.
+        Model { file: "m11_cloud0", image: "cloud", simple: true, from: 85.0, end: 1500.0, glow: 0.35 }, Model { file: "m11_cloud1", image: "cloud", simple: true, from: 85.0, end: 1500.0, glow: 0.35 }
+        Model { file: "m10_crust0", image: "m10_moon", end: 1500.0, glow: 0.12 }, Model { file: "m10_break0", image: "m10_agate", end: 1500.0, glow: 0.4 }, Model { file: "m10_inner0", image: "ice", end: 1500.0, glow: 0.6 }, Model { file: "m10_gem0", end: 420.0, glow: 0.85 }, Model { file: "m10_gem1", end: 420.0, glow: 0.85 }
+        // 44: houses and their windows, lamps, boats, people and the quay.
+        Model { file: "m11_house0", simple: true, from: 75.0, end: 900.0, glow: 0.1, r: 6.5, high: 9.0 }, Model { file: "m11_house1", simple: true, from: 75.0, end: 900.0, glow: 0.1, r: 6.0, high: 9.0 }, Model { file: "m11_house2", simple: true, from: 75.0, end: 900.0, glow: 0.1, r: 7.0, high: 9.0 }
+        Model { file: "m11_pane0", end: 1200.0, glow: 1.0 }, Model { file: "m11_pane1", end: 1200.0, glow: 1.0 }, Model { file: "m11_pane2", end: 1200.0, glow: 1.0 }
+        Model { file: "m11_lamp", end: 300.0 }, Model { file: "m11_bulb", end: 700.0, glow: 1.0, lamp: b2d.hex(0xC87830), lamp_high: 4.6, lamp_reach: 20.0 }
+        Model { file: "m11_boat", simple: true, from: 130.0, end: 1300.0, glow: 0.12 }, Model { file: "m11_cabin", end: 1200.0, glow: 1.0 }, Model { file: "m11_person", simple: true, from: 40.0, end: 260.0, glow: 0.15 }, Model { file: "m11_quay", end: 900.0, glow: 0.1 }, Model { file: "m11_bulb", end: 700.0, glow: 1.0 }
+        // 57: the snow of the valley.
+        far_11("m11_snow_l", "cloud", 0.1), far_11("m11_snow_r", "cloud", 0.1)]
+    for k in [18u32, 24, 25, 28, 55] { spots.push(Spot { model: k, far: 0.0, side: 0.0, whole: true }) }
+    let dice = b2d.Random.new(11)
+    // Golden leaves at the ends of the branches.
+    for (far, side, lift) in [(142.0f32, 27.3f32, 30.0f32), (124.0, 57.0, 16.5), (188.0, -21.1, 34.0), (170.0, -47.0, 18.7), (238.0, 38.4, 36.0), (220.0, 75.0, 19.8), (284.0, -26.0, 24.0), (266.0, -55.0, 13.2), (330.0, 23.6, 32.0), (312.0, 51.0, 17.6), (422.0, -22.3, 26.0), (404.0, -49.0, 14.3)] {
+        spots.push(Spot { model: if lift > 21.0 { 20 } else { 19 }, far, side, lift: lift - 1.0, size: dice.range(0.8, 1.05), turn: far })
+    }
+    for i in 0..9u32 { for q in [1.0f32, -1.0] { spots.push(Spot { model: 22, far: 440.0 + i.to_f32() * 22.0, side: q * 1.6, edge: true }) } }
+    // Mushrooms: high ones that grow up from below, and small ones at the edge.
+    for i in 0..18u32 {
+        let q: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let size = dice.range(0.8, 1.7)
+        spots.push(Spot { model: 26 + i % 2, far: 1222.0 + i.to_f32() * 13.0, side: q * (20.0 + 14.0 * size + dice.range(0.0, 16.0)), lift: dice.range(-24.0, -10.0) * size, size, turn: dice.range(0.0, 6.0) })
+        if i % 3 != 2 { spots.push(Spot { model: 27 - i % 2, far: 1226.0 + i.to_f32() * 13.0, side: q * 1.8, edge: true, size: dice.range(0.08, 0.17), turn: dice.range(0.0, 6.0) }) }
+    }
+    // Two pieces of the moon, and crystals on the edge of the pipe between them.
+    for k in 39..42u32 { spots.push(Spot { model: k, far: 2215.0, side: 72.0, lift: -12.0, size: 0.3, turn: 2.6 }); spots.push(Spot { model: k, far: 2290.0, side: -78.0, lift: 4.0, size: 0.32, turn: -0.9 }) }
+    for i in 0..12u32 { spots.push(Spot { model: 42 + (i / 2) % 2, far: 2160.0 + i.to_f32() * 15.0, side: if i % 2 == 0 { 7.6 } else { -7.6 }, edge: true, lift: -0.4, size: dice.range(0.8, 1.5), turn: dice.range(0.0, 6.0) }) }
+    // Clouds: a few below the first part, and then a thick layer that the way goes through.
+    for i in 0..28u32 {
+        let far = i.to_f32() * 44.0 + dice.range(0.0, 20.0)
+        let q: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        spots.push(Spot { model: 37 + i % 2, far, side: q * dice.range(70.0, 260.0), lift: dice.range(-130.0, -50.0), size: dice.range(26.0, 58.0), turn: dice.range(0.0, 6.0) })
+    }
+    for i in 0..38u32 {
+        let far = 1130.0 + i.to_f32() * 24.5
+        let q: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let size = dice.range(18.0, 40.0)
+        spots.push(Spot { model: 37 + i % 2, far, side: q * (34.0 + size * 2.1 + dice.range(0.0, 90.0)), lift: dice.range(-60.0, 22.0), size, turn: dice.range(0.0, 6.0) })
+    }
+    // The village: houses on both sides, and a second row behind them.
+    let last = [2690.0f32, 2698.0]
+    for i in 0..50u32 {
+        let k = (i % 2).to_u64()
+        let q: f32 = if k == 0 { 1.0 } else { -1.0 }
+        if last[k] > 3050.0 { continue }
+        let kind = (dice.range(0.0, 2.99)).to_u32()
+        let back = if i % 6 > 3 { dice.range(30.0, 40.0) } else { dice.range(13.0, 18.0) }
+        let turn = -q * PI * 0.5 + dice.range(-0.25, 0.25)
+        let size = dice.range(0.9, 1.15)
+        for m in [44 + kind, 47 + kind] { spots.push(Spot { model: m, far: last[k], side: q * back, edge: true, lift: -0.3, turn, size }) }
+        last[k] += if i % 6 > 3 { 6.0 } else { dice.range(14.0, 21.0) }
+    }
+    for i in 0..19u32 { for m in [50u32, 51] { let far = 2690.0 + i.to_f32() * 27.0; spots.push(Spot { model: m, far, side: (if i % 2 == 0 { 1.0 } else { -1.0 }) * (if far > 3117.0 { 7.6 } else { 2.4 }), edge: true, turn: 0.4 }) } }
+    Map {
+        seed: 115
+        // sky land=1100 near=7600 eye=900 capped=0.1 cirrus=0.8 haze=1.2
+        legs: [
+            Leg { long: 84.0, drop: 0.3, wide: 16.0, body: .Cloud, trees: 0.0, deep: 18.0, left: OPEN, right: OPEN }
+            Leg { long: 240.0, turn: 26.0, drop: 0.5, wide: 14.0, body: .Wood, trees: 0.0, deep: 13.0, left: OPEN, right: OPEN }
+            Leg { long: 96.0, drop: 0.55, ramp: 2.4, gap: 22.0, wide: 15.0, body: .Wood, trees: 0.0, deep: 13.0, left: OPEN, right: OPEN }
+            Leg { long: 210.0, turn: -50.0, drop: 0.5, wide: 14.0, body: .Wood, trees: 0.0, deep: 9.0, left: OPEN, right: OPEN }
+            Leg { long: 135.0, fall: 18.0, drop: 0.85, wide: 16.0, body: .Ice, trees: 0.0, deep: 18.0, left: OPEN, right: OPEN }
+            Leg { long: 201.0, turn: 8.0, drop: 0.52, wide: 11.0, pipe: true, left: PIPE, right: PIPE, rim: 9.0, body: .Ice, trees: 0.0, deep: 20.0 }
+            Leg { long: 96.0, drop: 0.6, ramp: 2.8, gap: 26.0, wide: 15.0, body: .Ice, trees: 0.0, deep: 18.0, left: OPEN, right: OPEN }
+            Leg { long: 150.0, drop: 0.5, wide: 15.0, body: .Stone, trees: 0.0, deep: 13.0, left: OPEN, right: OPEN }
+            Leg { long: 240.0, turn: 62.0, drop: 0.5, wide: 14.0, body: .Rock, trees: 0.0, deep: 20.0, left: OPEN, right: OPEN }
+            Leg { long: 270.0, turn: -104.0, drop: 0.5, wide: 15.0, body: .Ice, trees: 0.0, deep: 18.0, left: WALL, right: OPEN, rim: 8.0 }
+            Leg { long: 99.0, drop: 0.62, ramp: 3.0, gap: 28.0, wide: 15.0, body: .Brass, trees: 0.0, deep: 10.0, left: OPEN, right: OPEN }
+            Leg { long: 180.0, turn: 58.0, drop: 0.5, wide: 14.0, body: .Stone, trees: 0.0, deep: 10.0, left: OPEN, right: OPEN }
+            Leg { long: 150.0, fall: 22.0, drop: 0.85, wide: 16.0, body: .Rock, trees: 0.0, deep: 24.0, left: OPEN, right: OPEN }
+            Leg { long: 180.0, turn: 26.0, drop: 0.52, wide: 11.0, pipe: true, left: PIPE, right: PIPE, rim: 9.0, body: .Rock, trees: 0.0, deep: 26.0 }
+            Leg { long: 96.0, drop: 0.6, ramp: 2.6, gap: 24.0, wide: 16.0, body: .Rock, trees: 0.0, deep: 22.0, left: OPEN, right: OPEN }
+            Leg { long: 42.0, turn: -8.0, drop: 0.5, wide: 17.0, left: FLOOR_11, right: FLOOR_11, trees: 0.0 }
+            Leg { long: 198.0, turn: -36.0, drop: 0.5, wide: 17.0, left: HILL, right: HILL, trees: 0.8 }
+            Leg { long: 270.0, turn: 34.0, drop: 0.46, wide: 14.0, left: HILL, right: HILL, trees: 0.0 }
+            Leg { long: 129.0, turn: -16.0, drop: 0.34, wide: 15.0, left: HILL, right: OPEN, trees: 0.0 }
+            Leg { long: 51.0, drop: 0.27, wide: 16.0, left: FLOOR_11, right: FLOOR_11, trees: 0.0 }
+            Leg { long: 105.0, drop: 0.12, wide: 17.0, body: .Wood, deep: 3.0, left: OPEN, right: OPEN, trees: 0.0 }
+        ]
+        post: 3, posts: 36.0, vaults: false
+        models: move models
+        grows: [Grow { model: 0, share: 0.4 }, Grow { model: 4, share: 0.7 }, Grow { model: 5, share: 1.0 }]
+        spots: move spots
+        main: b2d.hex(0xF0583C), other: b2d.hex(0xFFF0D8), rough: 0.7
+        snow, shade: b2d.hex(0xCDB4D4), rock: b2d.hex(0x5C4A6C), skin: b2d.hex(0x9A7470), dark: b2d.hex(0x3A2848)
+        top: b2d.hex(0x3A4C9E), mid: b2d.hex(0xC87C98), low: b2d.hex(0xFFB878), cloud: b2d.hex(0xFFD8A8), cloud_dark: b2d.hex(0x9A6A9C), clouds: 0.42
+        disc: 0.055, disc_color: b2d.hex(0xFFF0C0), halo: 1.0, sun: b2d.V3 { x: 0.16, y: 0.13, z: 1.0 }, light: b2d.hex(0xD4A878), air: b2d.hex(0x60608C)
+        below: .Clouds, peaks: 1.0, fog_start: 140.0, fog_end: 1900.0, song: 1
+    }
+}
+/// The sides where a track in the air begins or ends. They go down, or the end of its body would stand up as a wall.
+const FLOOR_11: Side = Side { bank: -1.0, rise: -0.26 }
+/// A large thing that one sees from everywhere.
+fn far_11(file: str, image: str, glow: f32) -> Model { Model { file: file.clone(), image: image.clone(), end: 4000.0, glow, both_sides: glow > 0.9 } }
+/// The middle of the harbour, and the foot of its lighthouse from there.
+const HOME_11: b2d.V3 = b2d.V3 { x: -105.0, y: -1712.0, z: 2970.0 }
+const TOWER_11: b2d.V3 = b2d.V3 { x: -150.0, y: 0.0, z: 430.0 }
+/// How it gets evening: from 0 at the start to 1 in the harbour.
+fn dusk_11(far: f32) -> f32 { soft_11(500.0, 3000.0, far) }
+/// A number from 0 to 1 without an order.
+fn mess_11(q: f32) -> f32 { std.f32.fract(std.f32.sin(q * 12.9898 + 4.1) * 43758.547) }
+fn soft_11(a: f32, b: f32, x: f32) -> f32 { rk.smooth(rk.clamp((x - a) / (b - a), 0.0, 1.0)) }
+
+/// The dark blue of the evening, high in the sky. Its lowest part has no colour.
+fn evening_11() -> b2d.Shape3 {
+    let s = b2d.Shape3 {}
+    let n: u32 = 32
+    let rows = [(-0.3f32, 0.0f32), (0.0f32, 0.12f32), (0.12f32, 0.3f32), (0.3f32, 0.66f32), (0.6f32, 0.86f32), (1.0f32, 0.92f32), (1.5707f32, 0.92f32)]
+    for (y, k) in rows { for i in 0..n + 1 {
+        let a = (i % n).to_f32() / n.to_f32() * PI * 2.0
+        let (high, wide) = std.f32.sin_cos(y)
+        // It is lighter around the sun.
+        let near = rk.max(0.0, std.f32.cos(a - 0.16))
+        let _ = s.point(b2d.Vertex { x: std.f32.sin(a) * wide, y: high, z: std.f32.cos(a) * wide, color: b2d.hex(0x4A3C88).mix(b2d.hex(0x161C5C), k).with_alpha(k * (1.0 - 0.45 * near * near * near)).bits() })
+    } }
+    for j in 0..rows.len().to_u32() - 1 { for i in 0..n { let a = j * (n + 1) + i; s.face(a, a + n + 1, a + n + 2); s.face(a, a + n + 2, a + 1) } }
+    s
+}
+/// The bay from far above: its edge goes softly into the painted sea.
+fn water_11() -> b2d.Shape3 {
+    let s = b2d.Shape3 {}
+    let n: u32 = 36
+    let rows = [(0.0f32, 1.0f32), (300.0f32, 1.0f32), (600.0f32, 0.9f32), (900.0f32, 0.5f32), (1250.0f32, 0.0f32)]
+    for (r, k) in rows { for i in 0..n + 1 {
+        let a = (i % n).to_f32() / n.to_f32() * PI * 2.0
+        let q = std.f32.cos(a - 0.13)
+        let warm = if q > 0.0 { std.f32.pow(q, 30.0) * rk.min(r / 400.0, 1.0) } else { 0.0 }
+        let _ = s.point(b2d.Vertex { x: std.f32.sin(a) * r, y: 0.0, z: std.f32.cos(a) * r, ny: 1.0, color: b2d.hex(0x6A68A4).mix(b2d.hex(0xFFD090), warm).with_alpha(k).bits() })
+    } }
+    for j in 0..rows.len().to_u32() - 1 { for i in 0..n { let a = j * (n + 1) + i; s.face(a, a + n + 1, a + n + 2); s.face(a, a + n + 2, a + 1) } }
+    s
+}
+/// A ball without a colour of its own: the mist inside the clouds.
+fn mist_ball_11() -> b2d.Shape3 {
+    let s = b2d.Shape3 {}
+    let n: u32 = 32
+    let rows = [(-1.5707f32, 0xA878B8u32, 1.0f32), (-0.6f32, 0xB884B8, 1.0f32), (-0.22f32, 0xDCA0B4, 1.0f32), (0.0f32, 0xF8C4B0, 0.98f32), (0.2f32, 0xF0B0A8, 0.94f32), (0.5f32, 0xC890B4, 0.82f32), (0.9f32, 0x9C80BC, 0.66f32), (1.5707f32, 0x8478BC, 0.6f32)]
+    for (y, col, k) in rows { for i in 0..n + 1 {
+        let a = (i % n).to_f32() / n.to_f32() * PI * 2.0
+        let (high, wide) = std.f32.sin_cos(y)
+        let near = std.f32.pow(rk.max(0.0, std.f32.cos(a - 0.16)), 5.0) * std.f32.pow(rk.max(0.0, std.f32.cos(y * 1.4)), 2.0)
+        let _ = s.point(b2d.Vertex { x: std.f32.sin(a) * wide, y: high, z: std.f32.cos(a) * wide, color: b2d.hex(col).mix(b2d.hex(0xFFE8B8), 0.85 * near).with_alpha(k).bits() })
+    } }
+    for j in 0..rows.len().to_u32() - 1 { for i in 0..n { let a = j * (n + 1) + i; s.face(a, a + n + 1, a + n + 2); s.face(a, a + n + 2, a + 1) } }
+    s
+}
+/// How thick the mist is: the way goes through the clouds, and falls out of them at the second cliff.
+fn mist_11(far: f32) -> f32 { soft_11(1090.0, 1330.0, far) * soft_11(2075.0, 1990.0, far) }
+/// A place beside the way, some metres above it.
+fn Course.near_11(c: Course, far: f32, side: f32, up: f32) -> (b2d.V3, f32) {
+    let k = rk.clamp(far / STEP, 0.0, (c.line.len() - 2).to_f32())
+    let i = k.to_u64()
+    (c.line[i].at.mix(c.line[i + 1].at, k - std.f32.floor(k)).plus(left_of(c.line[i].yaw), side).add(b2d.v3(0.0, up, 0.0)), c.line[i].yaw)
+}
+fn map_11_more(w: World, mut g: b2d.Game, time: f32) needs { b2d.Host } {
+    let m = w.map
+    let far = w.run.riders[0].far(w.c)
+    let eye = w.eye.at
+    let dusk = dusk_11(far)
+    let mist = mist_11(far)
+    let haze = b2d.hex(0xE8AC98).mix(b2d.hex(0xA684B4), dusk)
+    // The painted sun is low. The light comes from higher up, so that the snow stays bright.
+    // At the hand and under the wave it comes from the other side, or their shadows would lie on the whole way.
+    let (_, yaw) = w.c.near_11(far, 0.0, 0.0)
+    let under = soft_11(960.0, 1070.0, far) * soft_11(1790.0, 1690.0, far)
+    let sun = b2d.v3(0.42, 0.62, 0.42).unit().mix(way(yaw).mul(0.35).plus(left_of(yaw), -0.55).add(b2d.v3(0.0, 0.8, 0.0)).unit(), under).unit()
+    g.sun(b2d.Sun { way: sun, color: m.light.mix(b2d.hex(0xB48874), dusk).mix(b2d.hex(0xA08088), mist), sky: m.air.mix(b2d.hex(0x5468AC), dusk).mix(b2d.hex(0x8478A4), mist), ground: m.air.mix(m.shade, 0.3), soft: 0.25 })
+    g.fog(b2d.Fog { color: m.low.mix(b2d.hex(0x9C7CA8), 0.6 * dusk).mix(haze, mist), start: rk.mix(m.fog_start, 20.0, mist), end: rk.mix(rk.mix(m.fog_end, 1700.0, dusk), 460.0, mist), most: 0.96 })
+    let plain = b2d.Look { cover: .Clear, glow: 1.0, both_sides: true, fog: false, shadow: false }
+    if dusk > 0.01 && mist < 0.99 { g.mesh_as(w.view.kinds[15], b2d.Place3 { at: eye, size: 1480.0 }, b2d.Look { color: b2d.hex(0xFFFFFF).with_alpha(dusk), ..plain }) }
+    if mist > 0.01 { g.mesh_as(w.view.kinds[17], b2d.Place3 { at: eye, size: 1460.0 }, b2d.Look { color: b2d.hex(0xFFFFFF).with_alpha(mist), ..plain }) }
+    w.harbour_11(mut g, far, time, mist)
+    if far < 1000.0 { w.lanterns_11(mut g, time) }
+    if far > 1000.0 && far < 2080.0 { w.clouds_11(mut g, far, time) }
+    if far > 1960.0 && far < 2700.0 { w.dragon_11(mut g, far, time) }
+    if far > 2300.0 { w.village_11(mut g, far, time) }
+}
+/// The lighthouse, its beam and the bay. From above the clouds, only the light on its rock shows, far below. Out of the clouds, the whole valley is there.
+fn World.harbour_11(w: World, mut g: b2d.Game, far: f32, time: f32, mist: f32) needs { b2d.Host } {
+    let glow = b2d.Look { cover: .Add, glow: 1.0, both_sides: true, fog: false, shadow: false }
+    let dot = w.view.puff.anchored(0.5, 0.5)
+    let eye = w.eye.at
+    let (foot, size) = (HOME_11.add(TOWER_11), 1.35f32)
+    if far < 1400.0 {
+        // The camera sees 1,600 m far, so the light stands nearer in the picture, and at the start a little to the left, where nothing hides it.
+        let to = foot.sub(eye)
+        let (sin, cos) = std.f32.sin_cos(rk.mix(0.31, 0.2, soft_11(36.0, 100.0, far)) + 0.08 * soft_11(300.0, 1300.0, far))
+        let (x, z) = std.f32.sin_cos(std.f32.atan2(to.x, to.z) + rk.mix(0.19, 0.0, soft_11(20.0, 420.0, far)))
+        foot = eye.add(b2d.v3(x * cos, -sin, z * cos).mul(1180.0))
+    }
+    let clear = 1.0 - mist
+    // In the thick clouds only the walls of the valley show.
+    let hidden = clear < 0.02
+    if !hidden { for k in 8..11u64 { g.mesh(w.view.kinds[k], b2d.Place3 { at: foot, size }) } }
+    if far < 1400.0 { g.mesh_as(w.view.kinds[16], b2d.Place3 { at: foot.add(b2d.v3(0.0, 3.0, 0.0)), size: 0.42 }, b2d.Look { cover: .Clear, glow: 0.8, both_sides: true, shadow: false }) } else { for k in [6u64, 7, 57, 58, 11, 12, 13] { if !hidden || k < 8 || k > 50 { g.mesh(w.view.kinds[k], b2d.Place3 { at: HOME_11 }) } } }
+    let lamp = foot.add(b2d.v3(0.0, 139.0 * size, 0.0))
+    let turn = time * 0.8
+    let away = lamp.sub(eye)
+    if clear > 0.02 { for k in 0..2u32 {
+        let a = turn + k.to_f32() * PI
+        // The camera sees 1,600 m far. A beam that goes away from it ends before that.
+        let back = (std.f32.sin(a) * away.x + std.f32.cos(a) * away.z) / away.len()
+        let long = rk.min(900.0 * size, rk.max(80.0, 1560.0 - away.len()) / rk.max(back, 0.01))
+        g.mesh_as(w.view.kinds[14], b2d.Place3 { at: lamp, turn: b2d.Turn.angles(a, 0.03, 0.0), stretch: b2d.v3(75.0 * size, 75.0 * size, long) }, b2d.Look { color: b2d.hex(0x000000).mix(b2d.hex(0xFFFFFF), clear), ..glow })
+    } }
+    // The lights of the town around it, from far above.
+    if far < 1400.0 && clear > 0.02 {
+        let lights: Vec<b2d.Spot3> = []
+        for i in 0..90u32 {
+            let q = i.to_f32()
+            // Two shores with streets, and many lights near the water.
+            let (a, r, y) = (mess_11(q), mess_11(q + 37.0), mess_11(q + 71.0))
+            let side: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+            let x = side * (75.0 + 340.0 * r)
+            lights.push(b2d.Spot3 { at: foot.add(b2d.v3(x, 5.0 + 14.0 * r * y, -150.0 + 260.0 * a)), size: 7.0 + 14.0 * y * y, tint: (if i % 5 == 0 { b2d.hex(0xFF9850) } else { b2d.hex(0xFFC868) }).with_alpha(clear * (0.8 + 0.2 * std.f32.sin(time * 2.0 + q))).bits() })
+        }
+        g.sprites(b2d.Look { image: .Some(dot), ..glow }, .Camera, lights)
+    }
+    // It flashes when it looks at the rider. One sees that in the clouds too.
+    let to = eye.sub(lamp)
+    let look = std.f32.abs(to.unit().x * std.f32.sin(turn) + to.unit().z * std.f32.cos(turn))
+    let flash = std.f32.pow(look, 40.0)
+    let long = to.len()
+    let k = rk.min(1.0, 1300.0 / long)
+    g.sprites(b2d.Look { image: .Some(dot), color: b2d.hex(0xFFD890), ..glow }, .Camera, [b2d.Spot3 { at: eye.mix(lamp, k), size: k * size * (100.0 + 300.0 * flash), tint: 0xFFFFFFFF }, b2d.Spot3 { at: eye.mix(lamp, k), size: k * size * (44.0 + 70.0 * flash), tint: 0xFFFFFFFF }])
+}
+/// Lanterns on ropes over the way, others that fly up, and balloons that carry the way.
+fn World.lanterns_11(w: World, mut g: b2d.Game, time: f32) needs { b2d.Host } {
+    let tints = [b2d.hex(0xFF6A48), b2d.hex(0xFFA040), b2d.hex(0xFFD868), b2d.hex(0xFF7C8C), b2d.hex(0xFFB868)]
+    let places: Vec<b2d.Place3> = []
+    for i in 0..9u32 { for j in 0..8u32 {
+        let q = (j.to_f32() + 0.5) / 4.0 - 1.0
+        let (at, yaw) = w.c.near_11(440.0 + i.to_f32() * 22.0, q * 15.4, 6.0 + 3.4 * q * q + 0.2 * std.f32.sin(time * 1.3 + q * 4.0 + i.to_f32()))
+        places.push(b2d.Place3 { at, turn: b2d.Turn.angles(yaw + q, 0.12 * std.f32.sin(time * 1.6 + q * 3.0 + i.to_f32()), 0.0), size: 1.25, tint: tints[((i * 3 + j) % 5).to_u64()].bits() })
+    } }
+    for i in 0..46u32 {
+        let q = i.to_f32()
+        let k = std.f32.fract(q * 0.618 + time * 0.018)
+        let (at, yaw) = w.c.near_11(380.0 + std.f32.fract(q * 0.383) * 380.0, (if i % 2 == 0 { 1.0 } else { -1.0 }) * (24.0 + 90.0 * std.f32.fract(q * 0.757)) + 3.0 * std.f32.sin(time * 0.4 + q), -70.0 + 170.0 * k)
+        places.push(b2d.Place3 { at, turn: b2d.Turn.angles(yaw + q, 0.1 * std.f32.sin(time + q), 0.0), size: 2.4 * rk.min(1.0, rk.min(k * 8.0, (1.0 - k) * 8.0)), tint: tints[(i % 5).to_u64()].bits() })
+    }
+    g.meshes(w.view.kinds[21], places)
+    let fall: Vec<b2d.Spot3> = []
+    let near = w.run.riders[0].far(w.c)
+    if near < 440.0 { for i in 0..70u32 {
+        let q = i.to_f32()
+        let k = std.f32.fract(q * 0.618 + time * 0.07)
+        let (at, _) = w.c.near_11(100.0 + std.f32.fract(q * 0.383) * 330.0, (std.f32.fract(q * 0.757) - 0.5) * 80.0 + 3.0 * std.f32.sin(time * 1.1 + q), 26.0 - 34.0 * k)
+        fall.push(b2d.Spot3 { at, size: 0.7, tint: (if i % 2 == 0 { b2d.hex(0xFFC850) } else { b2d.hex(0xFF8A58) }).with_alpha(rk.min(1.0, rk.min(k, 1.0 - k) * 8.0)).bits() })
+    }
+    g.sprites(b2d.Look { image: .Some(w.view.puff.anchored(0.5, 0.5)), cover: .Clear, glow: 0.9 }, .Camera, fall) }
+    let balloons: Vec<b2d.Place3> = []
+    for (far, side, up, size) in [(452.0f32, 42.0f32, 26.0f32, 1.0f32), (508.0, -44.0, 30.0, 1.15), (572.0, 40.0, 22.0, 0.9), (640.0, -52.0, 10.0, 1.2), (700.0, 74.0, -6.0, 1.3)] {
+        let (at, yaw) = w.c.near_11(far, side, up + 3.0 * std.f32.sin(time * 0.35 + far))
+        balloons.push(b2d.Place3 { at, turn: b2d.Turn.angles(yaw + time * 0.05 + far, 0.0, 0.0), size })
+    }
+    g.meshes(w.view.kinds[23], balloons)
+}
+/// Inside the clouds: spores, the wheel to jump through, stairs and lamps of the hotel, and a giant who walks by.
+fn World.clouds_11(w: World, mut g: b2d.Game, far: f32, time: f32) needs { b2d.Host } {
+    let dot = w.view.puff.anchored(0.5, 0.5)
+    if far < 1560.0 {
+        let spores: Vec<b2d.Spot3> = []
+        for i in 0..80u32 {
+            let q = i.to_f32()
+            let k = std.f32.fract(q * 0.618 + time * 0.05)
+            let (at, _) = w.c.near_11(1215.0 + std.f32.fract(q * 0.383) * 250.0, (std.f32.fract(q * 0.757) - 0.5) * 90.0 + std.f32.sin(time * 0.7 + q), -14.0 + 44.0 * k)
+            spores.push(b2d.Spot3 { at, size: 0.5 + 0.6 * std.f32.fract(q * 0.29), tint: (if i % 3 == 0 { b2d.hex(0xFFA0C0) } else { b2d.hex(0x90FFE8) }).with_alpha(rk.min(1.0, rk.min(k, 1.0 - k) * 6.0)).bits() })
+        }
+        g.sprites(b2d.Look { image: .Some(dot), cover: .Add, glow: 1.0, fog: false }, .Camera, spores)
+    }
+    if far > 1400.0 {
+        // The ring turns around the jump.
+        let (at, yaw) = w.c.near_11(1806.0, 0.0, 8.0)
+        g.mesh(w.view.kinds[29], b2d.Place3 { at, turn: b2d.Turn.angles(0.0, 0.0, time * 0.35).then(b2d.Turn.angles(yaw, 0.0, 0.0)) })
+        for (far, side, up, size, spin) in [(1752.0f32, 33.0f32, -4.0f32, 1.0f32, 0.6f32), (1772.0, 52.0, 14.0, 1.2, -0.5), (1764.0, -36.0, 2.0, 1.1, -0.55), (1812.0, -51.0, 12.0, 1.0, 0.65), (1838.0, 48.0, -8.0, 1.3, -0.45)] {
+            let (at, yaw) = w.c.near_11(far, side, up)
+            g.mesh(w.view.kinds[30], b2d.Place3 { at, turn: b2d.Turn.angles(0.0, 0.0, time * spin).then(b2d.Turn.angles(yaw, 0.0, 0.0)), size })
+        }
+    }
+    if far > 1560.0 {
+        for (kind, far, side, up, turn, size) in [(31u64, 1850.0f32, 27.0f32, -5.0f32, 0.0f32, 1.2f32), (31, 1884.0, -30.0, -2.0, 2.4, 1.3), (31, 1926.0, 30.0, 2.0, 1.2, 1.3), (31, 1968.0, -28.0, -6.0, 3.6, 1.1), (32, 1842.0, -23.0, 1.0, PI + 0.3, 1.0), (32, 1872.0, 24.0, 6.0, PI - 0.4, 1.1), (32, 1908.0, -25.0, 7.0, PI + 0.5, 1.2), (32, 1950.0, 25.0, 0.0, PI - 0.3, 1.0), (32, 1984.0, 29.0, 9.0, PI - 0.5, 1.2), (33, 1846.0, 0.0, 13.0, 0.0, 1.5), (33, 1890.0, 3.0, 14.0, 0.0, 1.7), (33, 1934.0, -3.0, 14.0, 0.0, 1.7), (33, 1978.0, 0.0, 15.0, 0.0, 1.9)] {
+            let (at, yaw) = w.c.near_11(far, side, up + 1.2 * std.f32.sin(time * 0.6 + far))
+            g.mesh(w.view.kinds[kind], b2d.Place3 { at, turn: b2d.Turn.angles(yaw + turn, 0.05 * std.f32.sin(time * 0.5 + far), 0.04 * std.f32.sin(time * 0.43 + far * 2.0)), size })
+        }
+        // The giant waves with one arm, and turns to the rider.
+        let sway = std.f32.sin(time * 1.1)
+        let at = b2d.v3(-400.0 + 0.12 * (far - 1700.0), -1128.0 + 3.0 * std.f32.abs(sway), 1700.0)
+        let to = w.eye.at.sub(at)
+        let turn = b2d.Turn.angles(0.0, 0.0, 0.055 * sway).then(b2d.Turn.angles(std.f32.atan2(to.x, to.z), 0.0, 0.0))
+        g.mesh(w.view.kinds[36], b2d.Place3 { at, turn })
+        let eyes: Vec<b2d.Spot3> = []
+        for q in [1.0f32, -1.0] { eyes.push(b2d.Spot3 { at: at.add(turn.apply(b2d.v3(7.5 * q, 208.0, 27.0))), size: 13.0, tint: b2d.hex(0xFFE8B0).bits() }) }
+        g.sprites(b2d.Look { image: .Some(dot), cover: .Add, glow: 1.0, fog: false }, .Camera, eyes)
+    }
+}
+/// A dragon flies over the valley when the rider falls out of the clouds.
+fn World.dragon_11(w: World, mut g: b2d.Game, far: f32, time: f32) needs { b2d.Host } {
+    let k = (far - 1960.0) / 740.0
+    let at = b2d.v3(520.0 - 1150.0 * k, -1190.0 - 130.0 * k + 14.0 * std.f32.sin(time * 0.7), 2540.0 + 200.0 * std.f32.sin(k * 3.0))
+    let turn = b2d.Turn.angles(-PI * 0.5 - 0.5 * std.f32.cos(k * 3.0) + 0.3, 0.08, 0.16 * std.f32.sin(k * 5.0))
+    let size: f32 = 2.3
+    g.mesh(w.view.kinds[34], b2d.Place3 { at, turn, size })
+    let beat = 0.15 + 0.6 * std.f32.sin(time * 2.6)
+    for q in [1.0f32, -1.0] { g.mesh(w.view.kinds[35], b2d.Place3 { at, turn: b2d.Turn.angles(0.0, 0.0, beat * q).then(turn), stretch: b2d.v3(size * 1.25 * q, size, size * 1.25) }) }
+}
+/// The village: lights over the street, people who wave, smoke, boats, gulls, and lanterns that fly up at the end.
+fn World.village_11(w: World, mut g: b2d.Game, far: f32, time: f32) needs { b2d.Host } {
+    let dot = w.view.puff.anchored(0.5, 0.5)
+    let bulbs: Vec<b2d.Place3> = []
+    let tints = [b2d.hex(0xFF8C68), b2d.hex(0xFFD070), b2d.hex(0xFFF0C0), b2d.hex(0xFFA858), b2d.hex(0x9CE8D8)]
+    for i in 0..12u32 { for j in 0..13u32 {
+        let q = (j.to_f32() + 0.5) / 6.5 - 1.0
+        let start = 2703.5 + i.to_f32() * 40.5
+        let n = w.c.line[(start / STEP).to_u64()]
+        let (at, yaw) = w.c.near_11(start, q * (n.wide + 4.0), 2.0 + 4.4 + 3.6 * q * q + 0.12 * std.f32.sin(time * 1.7 + q * 5.0))
+        bulbs.push(b2d.Place3 { at, turn: b2d.Turn.angles(yaw, 0.0, 0.0), size: 0.9, tint: tints[((i + j) % 5).to_u64()].bits() })
+    } }
+    // Small lights throw no shadow.
+    for p in bulbs { g.mesh_as(w.view.kinds[56], p, b2d.Look { glow: 1.0, shadow: false }) }
+    let people: Vec<b2d.Place3> = []
+    let coats = [b2d.hex(0xFFFFFF), b2d.hex(0xFFC4B0), b2d.hex(0xB4D4FF), b2d.hex(0xFFE4A0), b2d.hex(0xC4F0C8), b2d.hex(0xE0C8FF)]
+    for i in 0..64u32 {
+        let q = i.to_f32()
+        let start = if i < 26 { 2700.0 + q * 15.0 } else { 3096.0 + (q - 26.0) * 2.6 }
+        if start < far - 12.0 || start > far + 280.0 { continue }
+        let side: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let n = w.c.line[(start / STEP).to_u64()]
+        let (at, yaw) = if start < 3118.0 { w.c.spot(start, side * (n.wide + 2.2 + 2.4 * std.f32.fract(q * 0.618))) } else { w.c.near_11(start, side * (n.wide + 1.4 + 5.0 * std.f32.fract(q * 0.618)), -0.3) }
+        let near = rk.clamp(1.0 - (start - far) / 110.0, 0.0, 1.0)
+        at.y += 0.28 * near * std.f32.abs(std.f32.sin(time * 5.0 + q * 1.7))
+        people.push(b2d.Place3 { at, turn: b2d.Turn.angles(0.0, 0.0, 0.16 * std.f32.sin(time * 5.5 + q * 2.0)).then(b2d.Turn.angles(yaw + PI + side * 0.75, 0.0, 0.0)), size: if i % 5 == 4 { 0.72 } else { 0.95 + 0.12 * std.f32.fract(q * 0.29) }, tint: coats[(i * 7 % 6).to_u64()].bits() })
+    }
+    if people.len() > 0 { g.meshes(w.view.kinds[54], people) }
+    // Smoke from the houses.
+    let smoke: Vec<b2d.Spot3> = []
+    for i in 0..12u32 {
+        let q = i.to_f32()
+        let (foot, _) = w.c.spot(2710.0 + q * 34.0, (if i % 2 == 0 { 1.0 } else { -1.0 }) * 33.0)
+        for j in 0..7u32 {
+            let k = std.f32.fract(j.to_f32() / 7.0 + time * 0.09 + q * 0.37)
+            smoke.push(b2d.Spot3 { at: foot.add(b2d.v3(9.0 * k * k, 13.0 + 20.0 * k, 5.0 * k)), size: 1.6 + 5.5 * k, angle: q + k * 2.0, tint: b2d.hex(0xF0D8E0).with_alpha(0.4 * (1.0 - k) * rk.min(1.0, k * 8.0)).bits() })
+        }
+    }
+    g.sprites(b2d.Look { image: .Some(dot), cover: .Clear, glow: 0.8 }, .Camera, smoke)
+    let boats: Vec<b2d.Place3> = []
+    for (x, z, turn, size) in [(44.0f32, -52.0f32, 0.3f32, 2.2f32), (47.0, -10.0, -0.2, 2.6), (70.0, 22.0, 0.7, 2.0), (43.0, 40.0, 0.1, 2.4), (-44.0, -40.0, -0.3, 2.4), (-50.0, 4.0, 0.25, 2.0), (-46.0, 42.0, 3.0, 2.7), (22.0, 66.0, 1.4, 2.0), (-74.0, 76.0, 2.5, 2.2), (92.0, 96.0, 2.0, 2.2), (30.0, 150.0, 0.6, 2.2), (-20.0, 230.0, -0.5, 2.4), (150.0, 300.0, 1.1, 2.6), (-330.0, 260.0, 0.4, 2.4)] {
+        boats.push(b2d.Place3 { at: HOME_11.add(b2d.v3(x, 0.4 + 0.25 * std.f32.sin(time * 1.1 + x), z)), turn: b2d.Turn.angles(0.0, 0.03 * std.f32.sin(time * 0.9 + z), 0.06 * std.f32.sin(time * 1.2 + x)).then(b2d.Turn.angles(turn, 0.0, 0.0)), size })
+    }
+    g.meshes(w.view.kinds[52], boats)
+    g.meshes(w.view.kinds[53], boats)
+    // Light of the sun on the water, and stars.
+    let sparks: Vec<b2d.Spot3> = []
+    for i in 0..110u32 {
+        let q = i.to_f32()
+        let r = 60.0 + 1100.0 * std.f32.fract(q * 0.618)
+        let a = 0.13 + 0.16 * (std.f32.fract(q * 0.383) - 0.5) * 2.0
+        let shine = std.f32.pow(rk.max(0.0, std.f32.sin(time * (1.4 + std.f32.fract(q * 0.29)) + q * 2.4)), 3.0)
+        sparks.push(b2d.Spot3 { at: HOME_11.add(b2d.v3(std.f32.sin(a) * r, 0.5, std.f32.cos(a) * r)), size: 1.2 + r * 0.011, tint: b2d.hex(0xFFD8A0).with_alpha(shine).bits() })
+    }
+    for i in 0..90u32 {
+        let q = i.to_f32()
+        let y = 0.25 + 0.7 * std.f32.fract(q * 0.618)
+        let a = q * 2.399
+        let flat = std.f32.sqrt(1.0 - y * y)
+        sparks.push(b2d.Spot3 { at: w.eye.at.add(b2d.v3(std.f32.sin(a) * flat, y, std.f32.cos(a) * flat).mul(1300.0)), size: 5.0 + 6.0 * std.f32.fract(q * 0.29), tint: b2d.hex(0xE8ECFF).with_alpha(dusk_11(far) * (0.65 + 0.35 * std.f32.sin(time * 2.0 + q))).bits() })
+    }
+    g.sprites(b2d.Look { image: .Some(dot), cover: .Add, glow: 1.0, fog: false }, .Camera, sparks)
+    // The people let lanterns fly when the rider comes home.
+    let rise = far - 2960.0
+    if rise > 0.0 {
+        let lights: Vec<b2d.Place3> = []
+        for i in 0..34u32 {
+            let q = i.to_f32()
+            let k = rk.clamp(rise / 220.0 - 0.35 * std.f32.fract(q * 0.618), 0.0, 1.0)
+            let up = k * (16.0 + 50.0 * std.f32.fract(q * 0.383)) + 6.0 * std.f32.fract(time * 0.03 + q * 0.17)
+            if k <= 0.0 { continue }
+            let (at, yaw) = w.c.near_11(3110.0 + 90.0 * std.f32.fract(q * 0.29), (if i % 2 == 0 { 1.0 } else { -1.0 }) * (19.0 + 40.0 * std.f32.fract(q * 0.757)) + 2.0 * std.f32.sin(time * 0.5 + q), up)
+            lights.push(b2d.Place3 { at, turn: b2d.Turn.angles(yaw + q, 0.08 * std.f32.sin(time + q), 0.0), size: 1.3 * rk.min(1.0, k * 6.0), tint: tints[(i % 4).to_u64()].bits() })
+        }
+        if lights.len() > 0 { g.meshes(w.view.kinds[21], lights) }
+    }
+}

@@ -1,0 +1,46 @@
+loop in_ship 0.3 in_ship
+loop in_engine 0.32 in_engine
+loop in_water 0.3 in_water
+loop in_cook 0.35 in_cook
+loop in_alarm 0.4 in_alarm
+loop in_hall 0.2 in_hall
+in_step 0.3 0.08 in_step0 in_step1 in_step2
+in_jump 0.35 0.1 in_jump
+in_sit 0.5 0.2 in_sit
+in_open 0.5 0.1 in_open
+in_close 0.4 0.1 in_close
+in_door 0.55 0.2 in_door0 in_door1
+in_make 0.6 0.1 in_make0 in_make1
+in_arm 0.6 0.1 in_arm
+in_pet 0.55 0.2 in_pet0 in_pet1 in_pet2
+in_eat 0.6 0.1 in_eat0 in_eat1
+in_plant 0.6 0.1 in_plant
+in_mix 0.6 0.2 in_mix
+in_disc 0.6 0.1 in_disc
+in_beep 0.35 0.1 in_beep0 in_beep1
+in_cash 0.55 0.08 in_cash
+in_stamp 0.6 0.1 in_stamp
+in_boost 0.5 0.3 in_boost
+in_snore 0.5 0.4 in_snore
+in_zap 0.35 0.08 in_zap0 in_zap1
+in_boom 0.6 0.2 in_boom
+in_knock 0.45 0.07 in_knock0 in_knock1
+in_spin 0.5 0.3 in_spin
+in_quack 0.5 0.2 in_quack
+in_drone 0.4 0.2 in_drone
+in_saw 0.45 0.3 in_saw
+in_wind 0.4 0.3 in_wind
+in_splash 0.5 0.2 in_splash
+in_crane 0.4 0.5 in_crane
+in_weld 0.35 0.1 in_weld0 in_weld1
+in_build 0.65 0.15 in_build
+in_cheer 0.6 0.5 in_cheer
+in_spray 0.4 0.3 in_spray
+in_dice_shake 0.6 0.2 in_dice_shake
+in_dice_throw 0.7 0.2 in_dice_throw0 in_dice_throw1
+in_dice_grab 0.45 0.08 in_dice_grab
+in_chips 0.55 0.08 in_chips0 in_chips1
+in_cup 0.6 0.2 in_cup
+in_glass 0.4 0.15 in_glass0 in_glass1
+in_drink 0.6 0.2 in_drink
+in_cough 0.35 1.2 in_cough0 in_cough1

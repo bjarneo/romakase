@@ -1,0 +1,379 @@
+/// The picture of a match: where the camera is, who stands where, and the help on the ice.
+namespace game
+
+struct Show {
+    cam: Cam
+    snap: bool
+    shake: rk.Shake
+    /// How far the skips and the sweepers moved to where they stand now.
+    aim_x: f32
+    aside: f32
+    look: f32
+    hush: f32
+    t: f32
+    /// The gamepad can shake. It does not in a test.
+    pads: bool
+}
+fn Show.new() -> Show { Show { cam: Cam {}, snap: true, shake: rk.Shake.new(), aim_x: 0.0, aside: 0.0, look: 0.0, hush: 0.0, t: 0.0, pads: false } }
+
+fn from_hand(v: rk.View, x: f32) -> Cam { Cam { x: x * 0.35, y: -4.9, z: 2.95, pitch: 0.215, f: 900.0, mx: v.w * 0.5, my: v.h * 0.5 - 6.0 } }
+fn over_house(v: rk.View) -> Cam { Cam { x: 0.0, y: TEE - 5.1, z: 5.9, pitch: 0.80, f: 900.0, mx: v.w * 0.5, my: v.h * 0.5 + 6.0 } }
+fn over_count(v: rk.View) -> Cam { Cam { x: 0.0, y: TEE - 3.6, z: 5.7, pitch: 1.0, f: 900.0, mx: v.w * 0.5, my: v.h * 0.5 + 10.0 } }
+
+/// Where the camera wants to be.
+fn Match.camera(m: Match, v: rk.View) -> Cam {
+    match m.phase {
+        .Open => over_house(v).mix(from_hand(v, 0.0), rk.smooth((m.age - (if m.r.mode == .Puzzle { 0.9 } else { 1.7 })) * 1.2))
+        .Aim | .Load => if m.look { over_house(v) } else { from_hand(v, 0.0) }
+        .Glide => { let k = rk.smooth(m.glide); let a = from_hand(v, 0.0); Cam { y: a.y + 2.2 * k, z: a.z + 0.15 * k, pitch: a.pitch + 0.05 * k, ..a } }
+        .Run => {
+            // It flies behind the stone, and it goes up when the stone comes near the house.
+            let s = m.rink.s[m.rink.thrown]
+            let y = if s.state == .Go { s.y } else { rk.max(s.y, TEE - 2.0) }
+            if s.state != .Go || m.rink.met { return over_house(v) }
+            let k = rk.smooth((y - 8.2) / 6.6)
+            let a = Cam { x: s.x * 0.5, y: y - 5.7, z: 3.1 + 0.3 * rk.smooth((y - 3.0) / 4.0), pitch: 0.265 + 0.12 * rk.smooth((y - 3.0) / 6.0), f: 900.0, mx: v.w * 0.5, my: v.h * 0.5 - 6.0 }
+            a.mix(over_house(v), k)
+        }
+        .Calm => over_house(v)
+        .Cat => Cam { x: m.cat.tx * 0.4, y: m.cat.ty - 4.4, z: 3.5, pitch: 0.54, f: 900.0, mx: v.w * 0.5, my: v.h * 0.5 - 20.0 }
+        .Count => over_count(v)
+        .Board => over_count(v)
+        .Judge => over_house(v)
+        .Over => Cam { x: 0.0, y: TEE - 6.4, z: 2.7, pitch: 0.17, f: 900.0, mx: v.w * 0.5, my: v.h * 0.5 + 40.0 }
+    }
+}
+
+fn Show.update(mut w: Show, m: Match, v: rk.View, g: b2d.Game, dt: f32) {
+    w.t += dt * (1.0 - 0.55 * m.hush)
+    w.shake.update(g)
+    let to = m.camera(v)
+    let speed: f32 = match m.phase { .Run | .Glide => 7.0, .Open => 9.0, .Aim => 3.4, _ => 3.0 }
+    if w.snap { w.cam = to; w.snap = false } else { w.cam = w.cam.mix(to, rk.ease(speed, dt)) }
+    // The view can have another size in the next frame.
+    w.cam.mx = v.w * 0.5
+    w.aim_x += (m.t.aim - w.aim_x) * rk.ease(12.0, dt)
+    let s = m.rink.s[m.rink.thrown]
+    let away = m.phase != .Run || s.state != .Go || m.rink.met || s.kind == .Chip
+    w.aside += ((if away { 1.0 } else { 0.0 }) - w.aside) * rk.ease(6.0, dt)
+    w.hush = m.hush
+}
+
+/// Where a stone is between two steps.
+fn Match.place(m: Match, i: u64) -> (f32, f32) {
+    let s = m.rink.s[i]
+    if s.state != .Go || m.phase != .Run { return (s.x, s.y) }
+    let k = rk.clamp(m.rest / STEP, 0.0, 1.0)
+    (rk.mix(s.px, s.x, k), rk.mix(s.py, s.y, k))
+}
+
+/// The line on the ice for the throw that comes, and the mark where the stone stops.
+fn Match.draw_guess(m: Match, mut g: b2d.Game, a: Art, c: Cam, t: f32) needs { b2d.Host } {
+    if m.phase != .Aim && m.phase != .Load || m.r.mode == .Demo { return }
+    if m.hint { m.draw_way(mut g, c, t) }
+    let q = m.guess
+    if q.n < 2 { return }
+    let team = m.team()
+    let far: f32 = match m.r.level { 0 => 1.0, 1 => 0.8, _ => 0.45 }
+    let n = (q.n.to_f32() * far).to_u64()
+    for i in 1..n {
+        // The points run along the way.
+        let k = std.f32.fract(t * 1.4)
+        let j = std.num.min(i + 1, q.n - 1)
+        let (x, y) = (rk.mix(q.x[i], q.x[j], k), rk.mix(q.y[i], q.y[j], k))
+        let p = c.at(x, y, 0.0)
+        if p.s <= 0.0 { continue }
+        let r = rk.max(3.6, 0.06 * p.s)
+        let e = c.flat(y)
+        g.color(ink().with_alpha(0.75))
+        g.ellipse(p.x, p.y, r + 2.4, rk.max(3.0, r * e) + 2.0)
+        g.color(col(team.cap).mix(WHITE, 0.62))
+        g.ellipse(p.x, p.y, r, rk.max(3.0, r * e))
+    }
+    if m.phase == .Aim && m.r.mode != .Puzzle && !m.look { return }
+    m.draw_mark(mut g, a, c, t)
+}
+/// The way that solves the puzzle, in gold.
+fn Match.draw_way(m: Match, mut g: b2d.Game, c: Cam, t: f32) needs { b2d.Host } {
+    let q = m.known
+    if q.n < 2 { return }
+    for pass in 0..2u32 {
+        g.color(if pass == 0 { ink().with_alpha(0.8) } else { col(GOLD) })
+        for i in 1..q.n {
+            let (p, o) = (c.at(q.x[i - 1], q.y[i - 1], 0.0), c.at(q.x[i], q.y[i], 0.0))
+            if p.s <= 0.0 || o.s <= 0.0 { continue }
+            g.line_width(rk.max(4.0, 0.05 * o.s) + (if pass == 0 { 5.0 } else { 0.0 }))
+            g.line(p.x, p.y, o.x, o.y)
+        }
+    }
+    let big = 1.0 + 0.12 * sin(t * 5.0)
+    g.color(ink())
+    ring(mut g, c, q.ex, q.ey, (STONE + 0.08) * big, 0.14)
+    g.color(col(GOLD))
+    ring(mut g, c, q.ex, q.ey, (STONE + 0.06) * big, 0.08)
+}
+fn Match.draw_mark(m: Match, mut g: b2d.Game, a: Art, c: Cam, t: f32) needs { b2d.Host } {
+    let q = m.guess
+    let team = m.team()
+    let blur = m.blur()
+    let p = c.at(q.ex, q.ey, 0.0)
+    if p.s <= 0.0 { return }
+    let e = c.flat(q.ey)
+    if blur > 0.02 && !q.out {
+        g.color(col(team.cap).with_alpha(0.32))
+        g.ellipse(p.x, p.y, (STONE + blur * 0.7) * p.s, (STONE + blur) * p.s * e)
+        g.color(WHITE.with_alpha(0.6))
+        ring(mut g, c, q.ex, q.ey, STONE + blur * 0.7, 0.03)
+    }
+    if q.met && blur < 0.35 && m.r.level < 2 {
+        // An arrow shows where the other stone goes.
+        let (o, e2) = (c.at(q.ox, q.oy, 0.0), c.at(q.ox + q.tx, q.oy + q.ty, 0.0))
+        if o.s > 0.0 && e2.s > 0.0 { arrow(mut g, o.x, o.y, e2.x, e2.y, rk.max(5.0, o.s * 0.07), col(0xFFF1D6)) }
+    }
+    let bad = q.out
+    let pulse = 1.0 + 0.1 * sin(t * 7.0)
+    g.color(ink())
+    ring(mut g, c, q.ex, q.ey, (STONE + 0.05) * pulse, 0.12)
+    g.color(if bad { col(0xFF5A4A) } else if q.met { col(0xFFF1D6) } else { col(0xFFE27A) })
+    ring(mut g, c, q.ex, q.ey, (STONE + 0.03) * pulse, 0.07)
+}
+fn arrow(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: b2d.Color) needs { b2d.Host } {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let l = hypot(dx, dy)
+    if l < w * 1.5 { return }
+    let (ux, uy) = (dx / l, dy / l)
+    for pass in 0..2u32 {
+        let o: f32 = if pass == 0 { rk.max(3.0, w * 0.35) } else { 0.0 }
+        g.color(if pass == 0 { ink() } else { c })
+        g.line_width(w + o * 2.0)
+        g.line(x0, y0, x1 - ux * w * 1.4, y1 - uy * w * 1.4)
+        let h = w * 1.5 + o * 1.6
+        g.triangle(x1 + ux * (w * 0.8 + o * 1.8), y1 + uy * (w * 0.8 + o * 1.8), x1 - ux * (w * 1.5 + o) - uy * h, y1 - uy * (w * 1.5 + o) + ux * h, x1 - ux * (w * 1.5 + o) + uy * h, y1 - uy * (w * 1.5 + o) - ux * h)
+    }
+}
+
+/// In the flight: a ring where the stone stops now, and a bar to where the brooms can bring it.
+fn Match.draw_flight(m: Match, mut g: b2d.Game, a: Art, c: Cam, t: f32) needs { b2d.Host } {
+    if m.phase != .Run || !m.is_person() || m.rink.met { return }
+    let s = m.rink.s[m.rink.thrown]
+    if s.state != .Go || s.y < m.hog_from() + 0.4 || s.kind == .Chip || m.stop.1 < 1.0 { return }
+    let (p, q) = (c.at(m.stop.0, m.stop.1, 0.0), c.at(m.reach.0, m.reach.1, 0.0))
+    if p.s <= 0.0 || q.s <= 0.0 { return }
+    let team = m.team()
+    if hypot(p.x - q.x, p.y - q.y) > 8.0 && !m.stop_out {
+        g.color(ink().with_alpha(0.6))
+        g.line_width(rk.max(8.0, p.s * 0.16))
+        g.line(p.x, p.y, q.x, q.y)
+        g.color(col(0x7FEBB8).with_alpha(0.75))
+        g.line_width(rk.max(4.0, p.s * 0.09))
+        g.line(p.x, p.y, q.x, q.y)
+        // Small marks run along the bar while the brooms work.
+        for i in 0..3u32 {
+            let k = std.f32.fract(t * (0.4 + m.effort * 1.6) + i.to_f32() / 3.0)
+            g.color(WHITE.with_alpha(0.9 * sin(k * 3.14)))
+            g.circle(rk.mix(p.x, q.x, k), rk.mix(p.y, q.y, k), rk.max(2.4, p.s * 0.04))
+        }
+    }
+    g.color(ink())
+    ring(mut g, c, m.stop.0, m.stop.1, STONE + 0.05, 0.12)
+    g.color(if m.stop_out { col(0xFF5A4A) } else { col(team.cap).mix(WHITE, 0.35) })
+    ring(mut g, c, m.stop.0, m.stop.1, STONE + 0.03, 0.07)
+}
+
+/// The circle of a puzzle.
+fn Match.draw_goal(m: Match, mut g: b2d.Game, a: Art, c: Cam, t: f32) needs { b2d.Host } {
+    if m.r.mode != .Puzzle { return }
+    let p = PUZZLES[m.r.puzzle.to_u64()]
+    if p.goal == .Land || p.goal == .Clean || p.goal == .Push {
+        let q = c.at(p.x, TEE + p.y, 0.0)
+        if q.s <= 0.0 { return }
+        let e = c.flat(TEE + p.y)
+        g.color(col(0xFFE27A).with_alpha(0.32 + 0.12 * sin(t * 4.0)))
+        g.ellipse(q.x, q.y, p.r * q.s, p.r * q.s * e)
+        g.color(ink())
+        ring(mut g, c, p.x, TEE + p.y, p.r + 0.03, 0.12)
+        // The edge is a dashed ring that turns.
+        g.color(col(0xFFE27A))
+        for i in 0..14u32 {
+            let (s0, c0) = std.f32.sin_cos(t * 0.5 + i.to_f32() * 0.4488)
+            let (s1, c1) = std.f32.sin_cos(t * 0.5 + i.to_f32() * 0.4488 + 0.26)
+            let r = (p.r - 0.03) * q.s
+            g.line_width(rk.max(3.0, 0.07 * q.s))
+            g.line(q.x + c0 * r, q.y + s0 * r * e, q.x + c1 * r, q.y + s1 * r * e)
+        }
+    }
+    if p.goal == .HitAll || p.goal == .Out {
+        for i in 0..m.rink.n {
+            let s = m.rink.s[i]
+            if s.mark == 0 || s.side != 1 || s.state == .Out || (p.goal == .HitAll && s.hit && m.phase != .Aim && m.phase != .Load) { continue }
+            let q = c.at(s.x, s.y, 0.5 + 0.06 * sin(t * 5.0 + i.to_f32()))
+            if q.s > 0.0 { arrow(mut g, q.x, q.y - 0.24 * q.s, q.x, q.y, rk.max(5.0, 0.07 * q.s), col(0xFFE27A)) }
+        }
+    }
+}
+
+fn bubble(mut g: b2d.Game, l: rk.Look, v: rk.View, words: str, x: f32, y: f32, left: f32, k: f32, c: b2d.Color) needs { b2d.Host } {
+    if k <= 0.0 { return }
+    g.font(l.font.sized(30.0))
+    let w = g.text_width(words) + 34.0
+    let by = rk.clamp(y - 40.0, 150.0, v.h - 60.0)
+    // The signs in the corner stay free.
+    let bx = rk.clamp(x, w * 0.5 + (if by < 250.0 { left } else { 14.0 }), v.w - w * 0.5 - 180.0)
+    g.push()
+    g.move_by(bx, by)
+    g.scale(k, k)
+    g.color(ink())
+    g.round_rect(-w * 0.5 - 5.0, -29.0, w + 10.0, 58.0, 24.0)
+    let tip = rk.clamp(x - bx, -w * 0.5 + 24.0, w * 0.5 - 24.0)
+    g.triangle(tip - 15.0, 22.0, tip + 15.0, 22.0, tip, 48.0)
+    g.color(col(0xFFF8E8))
+    g.round_rect(-w * 0.5, -24.0, w, 48.0, 20.0)
+    g.triangle(tip - 9.0, 21.0, tip + 9.0, 21.0, tip, 39.0)
+    rk.plain(mut g, l, words, 0.0, -1.0, 30.0, c, .Middle)
+    g.pop()
+    g.color(WHITE)
+}
+
+/// Draw everything that is in the world.
+fn Show.draw(w: Show, mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, vil: Village, m: Match) needs { b2d.Host } {
+    let c = w.cam
+    c.x += w.shake.x * 0.006
+    c.my += w.shake.y
+    let t = w.t
+    let mood = Mood { joy: m.joy, hush: m.hush }
+    v.hud(mut g)
+    vil.draw_far(mut g, a, v, c, mood, t)
+    vil.draw_ice(mut g, a, v, c, m.rink, mood, t)
+    vil.draw_sides(mut g, a, v, c, mood, t)
+    m.draw_goal(mut g, a, c, t)
+    m.draw_guess(mut g, a, c, t)
+    m.draw_flight(mut g, a, c, t)
+    if m.phase == .Over { w.draw_party(mut g, a, c, m, t); vil.draw_bits(mut g, c); vil.draw_snow(mut g, v, c, t); return }
+
+    let me = m.turn
+    let (us, them) = (m.r.teams[me.to_u64()], m.r.teams[(1 - me).to_u64()])
+    let flying = m.phase == .Run
+    let s = m.rink.s[m.rink.thrown]
+    // The two skips stand behind the house. The one who has the turn shows the place with the broom.
+    let aims = m.phase == .Aim || m.phase == .Load || m.phase == .Glide
+    let loud = m.say_age < 1.3
+    if m.r.mode != .Puzzle || true {
+        let bad = m.phase == .Calm && m.joy < 0.3
+        let other: Pose = if m.joy > 0.4 && m.glad == 1 - me { .Joy } else if m.phase == .Board && m.won == me { .Gloom } else { .Idle }
+        if m.r.mode != .Puzzle { skip(mut g, a, c, them, 1.95, BACK + 0.62, other, 1.0, 0.7, t) }
+        if !aims || m.look {
+            let mine: Pose = if m.joy > 0.4 && m.glad == me { .Joy } else if m.phase == .Board && m.won == 1 - me { .Gloom } else if loud && m.say_who == me && flying { .Yell } else if bad { .Gloom } else { .Idle }
+            skip(mut g, a, c, us, -1.95, BACK + 0.62, mine, 1.0, 0.2, t)
+        }
+    }
+    if aims && !m.look && m.phase != .Glide { skip(mut g, a, c, us, rk.clamp(w.aim_x, -2.2, 2.2), TEE + 0.3, .Aim, 1.0, 0.2, t) }
+    // Stones, players and the cat from far to near.
+    let order: [u64; 32] = [0; 32]
+    let n: u64 = 0
+    for i in 0..m.rink.n {
+        if m.rink.s[i].state == .Out && !(m.phase == .Run && m.rink.s[i].fuse > 0.0) { continue }
+        order[n] = i
+        n += 1
+    }
+    let i: u64 = 1
+    while i < n {
+        let k = i
+        while k > 0 && m.rink.s[order[k]].y > m.rink.s[order[k - 1]].y { let q = order[k]; order[k] = order[k - 1]; order[k - 1] = q; k -= 1 }
+        i += 1
+    }
+    let team_drawn = !flying && m.phase != .Calm && m.phase != .Aim && m.phase != .Load && m.phase != .Glide
+    let cat_drawn = !m.cat.on
+    let front: f32 = if m.phase == .Run { s.y + 0.7 } else { 4.6 }
+    for j in 0..n {
+        let q = m.rink.s[order[j]]
+        if !cat_drawn && m.cat.y >= q.y { draw_cat(mut g, a, c, m.cat, t); cat_drawn = true }
+        if !team_drawn && front >= q.y { w.draw_team(mut g, a, c, m, us, t); team_drawn = true }
+        let (x, y) = m.place(order[j])
+        let p = c.at(x, y, 0.0)
+        if p.s <= 0.0 { continue }
+        let pale: f32 = if q.kind == .Ghost && !q.solid { 0.6 + 0.15 * sin(t * 6.0) } else { 1.0 }
+        if q.kind == .Magnet && (q.state == .Go || q.fuse > 0.0) && q.y > HOG {
+            for k in 0..3u32 { let f = std.f32.fract(1.0 - t * 1.3 + k.to_f32() / 3.0); g.color(col(0xFF7A66).with_alpha(0.55 * (1.0 - f))); ring(mut g, c, x, y, 0.25 + 1.4 * f, 0.04) }
+        }
+        if q.kind == .Hot && q.state == .Go { light(mut g, a, p.x, p.y, p.s * 0.6, p.s * 0.45, col(0xFF8A2E).with_alpha(0.6)); g.color(WHITE) }
+        draw_stone(mut g, a, q, p.x, p.y, p.s, c.flat(y), pale, t)
+    }
+    if !cat_drawn { draw_cat(mut g, a, c, m.cat, t) }
+    if !team_drawn { w.draw_team(mut g, a, c, m, us, t) }
+    vil.draw_bits(mut g, c)
+    // The thrower and the stone in the hand.
+    if aims || (flying && m.age < 2.0) { w.draw_thrower(mut g, a, c, m, us, t) }
+    vil.draw_snow(mut g, v, c, t)
+    if loud && m.r.mode != .Demo {
+        let who = m.r.teams[m.say_who.to_u64()]
+        let at = c.at(if m.say_who == me { -1.95 } else { 1.95 }, BACK + 0.62, 1.35)
+        if at.s > 0.0 { bubble(mut g, l, v, m.say, at.x, at.y, if m.r.mode == .Puzzle { 505.0 } else { 318.0 }, rk.pop(m.say_age * 6.0) * rk.clamp((1.3 - m.say_age) * 6.0, 0.0, 1.0), col(TEAMS[who.to_u64()].dark)) }
+    }
+}
+
+fn Show.draw_team(w: Show, mut g: b2d.Game, a: Art, c: Cam, m: Match, us: u32, t: f32) needs { b2d.Host } {
+    let s = m.rink.s[m.rink.thrown]
+    let run = m.phase == .Run
+    let (sx, sy): (f32, f32) = if run { m.place(m.rink.thrown) } else { (0.0, 2.0) }
+    let v = if run { hypot(s.vx, s.vy) } else { 0.0 }
+    for side in [-1.0f32, 1.0] {
+        let out = 0.64 + 0.75 * w.aside + 0.1 * (1.0 - m.effort)
+        let (x, y): (f32, f32) = if run { (rk.clamp(s.x, -1.5, 1.5) + side * out, sy + 0.7) } else { (side * 1.72, 4.6) }
+        if m.phase == .Calm {
+            let glad = m.joy > 0.35 && m.glad == m.turn
+            skip(mut g, a, c, us, side * 2.05, rk.clamp(s.y, TEE - 2.1, TEE - 0.6), if glad { .Joy } else if m.joy > 0.35 || s.state == .Out { .Gloom } else { .Idle }, 1.0, 0.4 + side * 0.2, t)
+            continue
+        }
+        // They are not in the way when the camera flies over them.
+        if c.at(x, y, 0.0).s > 260.0 { continue }
+        let face: Face = if m.worn { .Tired } else if m.effort > 0.25 { .Work } else if m.hush > 0.4 { .Wow } else { .Calm }
+        sweeper(mut g, a, c, us, x, y, side, m.effort, rk.clamp(v / 2.6, 0.0, 1.3) * (1.0 - 0.6 * w.aside), m.worn, face, (if run { sx } else { x }) + side * (0.1 + 0.5 * w.aside), y - 0.22, t)
+    }
+}
+fn Show.draw_thrower(w: Show, mut g: b2d.Game, a: Art, c: Cam, m: Match, us: u32, t: f32) needs { b2d.Host } {
+    let aim = m.t.aim / TEE
+    let k = if m.phase == .Run { 1.0 } else { m.glide }
+    // The body goes on a little after the stone left.
+    let y0 = if m.phase == .Run { LET_GO + 0.9 * (1.0 - std.f32.exp(-m.age * 1.6)) } else { LET_GO * k * k * (1.35 - 0.35 * k) }
+    let load = if m.phase == .Load { m.power } else { 0.0 }
+    let y = y0 - load * 0.22
+    let x = aim * y
+    let side: f32 = 0.46
+    let p = c.at(x - side, y - 0.4, 0.0)
+    if p.s <= 0.0 || p.s > 700.0 { return }
+    let q = c.at(x, y, 0.0)
+    let held = m.phase != .Run
+    if held {
+        let s = m.stone()
+        s.angle = -0.5 + 0.5 * m.t.spin * k
+        // An arrow around the stone shows the side of its spin.
+        if m.phase != .Glide && m.is_person() {
+            let r = 0.36 * q.s
+            let e = c.flat(y)
+            for i in 0..9u32 {
+                let b = t * 2.2 * m.t.spin + i.to_f32() * 0.33 * m.t.spin
+                let (sn, cs) = std.f32.sin_cos(b)
+                g.color(ink().with_alpha(0.7))
+                g.circle(q.x + cs * r, q.y + sn * r * rk.max(e, 0.4) - 4.0, 4.0 + i.to_f32() * 0.75)
+                g.color(col(0xFFE27A))
+                g.circle(q.x + cs * r, q.y + sn * r * rk.max(e, 0.4) - 4.0, 1.5 + i.to_f32() * 0.75)
+            }
+        }
+        draw_stone(mut g, a, s, q.x, q.y, q.s, c.flat(y), 1.0, t)
+    }
+    let u = 100.0 / p.s
+    let flown = if held { 0.0 } else { rk.min(1.0, m.age * 4.0) }
+    let (hx, hy) = ((q.x - p.x) * u, (q.y - p.y) * u - 24.0 - flown * 16.0)
+    thrower(mut g, a, c, us, x - side, y - 0.4, k, load, hx, hy, t)
+}
+
+/// The end of a match: the winners jump, and the others look at their boots.
+fn Show.draw_party(w: Show, mut g: b2d.Game, a: Art, c: Cam, m: Match, t: f32) needs { b2d.Host } {
+    if m.winner > 1 { return }
+    let (win, lose) = (m.r.teams[m.winner.to_u64()], m.r.teams[(1 - m.winner).to_u64()])
+    for i in 0..3u32 { skip(mut g, a, c, lose, 1.75 + i.to_f32() * 0.42, TEE + 1.5 - (i % 2).to_f32() * 0.35, .Gloom, 0.92, 0.3 + i.to_f32() * 0.21, t) }
+    skip(mut g, a, c, win, -1.05, TEE + 0.2, .Joy, 1.15, 0.1, t)
+    skip(mut g, a, c, win, 0.85, TEE + 0.1, .Joy, 1.15, 0.6, t)
+    skip(mut g, a, c, win, -1.9, TEE - 0.4, .Joy, 1.15, 0.85, t)
+    skip(mut g, a, c, win, -0.1, TEE - 0.7, if m.r.mode == .Cup && m.r.round < 2 { .Joy } else { .Cup }, 1.3, 0.35, t)
+}

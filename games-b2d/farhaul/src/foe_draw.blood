@@ -1,0 +1,430 @@
+/// How a monster is put together from its parts, and how the parts move. The joints are in data/fo_rig.txt, which art/sheet_foes.py writes.
+namespace game
+
+/// One part of a figure. The roles are in art/foe_kit.py, and `a` and `b` say how much it moves.
+@derive(Copy)
+struct FoBit { part: rk.Part, role: u32, up: u32, x: f32, y: f32, a: f32, b: f32, sx: f32, sy: f32, c: b2d.Color, c2: b2d.Color, clear: bool, keep: bool }
+/// A figure: its parts from `from` to `to`, how large it is, and where a crown sits.
+@derive(Copy)
+struct FoRig {
+    from: u64
+    to: u64
+    size: f32
+    top_x: f32
+    top_y: f32
+    skin: u32
+    there: bool
+    back: u64
+    /// Its largest part: which one, its middle in the figure, its width, how large a wound on it is, and its two halves for a cut.
+    main: u64 = 0
+    mid_x: f32 = 0.0
+    mid_y: f32 = -60.0
+    wide: f32 = 60.0
+    wound: f32 = 0.6
+    up_half: b2d.Image
+    low_half: b2d.Image
+}
+
+/// How a figure stands now. All numbers are smooth, so that nothing jumps.
+@derive(Copy)
+struct FoPose {
+    t: f32 = 0.0
+    walk: f32 = 0.0
+    go: f32 = 0.0
+    /// The mouth, the sign before an attack, the attack, and two special parts, from 0 to 1.
+    open: f32 = 0.0
+    sign: f32 = 0.0
+    act: f32 = 0.0
+    p: f32 = 0.0
+    q: f32 = 0.0
+    look_x: f32 = 0.6
+    look_y: f32 = 0.0
+    /// How far the lids are down, and how wide the eyes are from fright.
+    shut: f32 = 0.0
+    wide: f32 = 0.0
+    sway: f32 = 0.0
+    spin: f32 = 0.0
+    /// 0 awake, 1 asleep, 2 a hit, 3 dizzy.
+    mood: u32 = 0
+    /// Over 0.5 one sees only the parts that stay while it hides, and the ones of its pile.
+    hide: f32 = 0.0
+    /// How many of its masks or other counted parts it still has.
+    many: f32 = 9.0
+    /// It has lost much blood: it limps, and one sees the wound.
+    weak: bool = false
+}
+@derive(Copy)
+struct FoJoint { x: f32 = 0.0, y: f32 = 0.0, k: f32 = 0.0, sx: f32 = 1.0, sy: f32 = 1.0, on: bool = true, kept: bool = false, alpha: f32 = 1.0 }
+
+struct FoeArt {
+    bits: Vec<FoBit>
+    rigs: Vec<FoRig>
+    ball: rk.Part
+    lid: rk.Part
+    wince: rk.Part
+    dizzy: rk.Part
+    /// Signs: wow, what, zed, star, note, crown, scar, and three wounds.
+    signs: Vec<rk.Part>
+    /// Ice, bubble, flame, glue.
+    more: Vec<rk.Part>
+    /// What flies and what lies on the ground: the numbers are the FP_ ones of foe_bad.blood.
+    bads: Vec<rk.Part>
+    mound: rk.Part
+    hole: rk.Part
+    /// Darkness with a hole of light, for the guardians that take the light or the colours.
+    dark: rk.Part
+}
+fn FoeArt.load(mut g: b2d.Game) -> FoeArt needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "foes")?
+    let bits: Vec<FoBit> = []
+    let blank = s.part("fo_ball")?.image
+    let none = FoRig { from: 0, to: 0, size: 0.5, top_x: 0.0, top_y: -110.0, skin: 0x8EDB5C, there: false, back: 0, up_half: blank, low_half: blank }
+    let rigs = Vec.filled<FoRig>(FOES, none)
+    fo_rig(s, s, "foes.txt", "fo_rig.txt", mut bits, mut rigs)?
+    let big = rk.Sheet.open(mut g, "fo_boss")?
+    fo_rig(big, s, "fo_boss.txt", "fo_rig2.txt", mut bits, mut rigs)?
+    let signs: Vec<rk.Part> = []
+    for n in ["wow", "what", "zed", "star", "note", "crown", "scar", "wound0", "wound1", "wound2"] { signs.push(s.part("fo_${n}")?) }
+    let more: Vec<rk.Part> = []
+    for n in ["ice", "bubble", "flame", "glue"] { more.push(s.part("fo_${n}")?) }
+    let bads: Vec<rk.Part> = []
+    for n in FP_NAME { bads.push(s.part("fo_${n}")?) }
+    FoeArt {
+        bits: move bits, rigs: move rigs, ball: s.part("fo_ball")?, lid: s.part("fo_lid")?, wince: s.part("fo_wince")?, dizzy: s.part("fo_dizzy")?
+        signs: move signs, more: move more, bads: move bads, mound: s.part("fo_mound")?, hole: s.part("fo_hole")?, dark: big.part("eater_dark")?
+    }
+}
+@derive(Copy)
+struct FoPin { x: f32, y: f32 }
+/// Read the joints of a sheet. The eyes of the guardians are in the first sheet too, so `fo_` parts that a sheet does not have come from there.
+fn fo_rig(s: rk.Sheet, eyes: rk.Sheet, places: str, file: str, mut bits: Vec<FoBit>, mut rigs: Vec<FoRig>) needs { b2d.Host } fails { b2d.Error } {
+    // Where the pivot of each part is, in pixels.
+    let list = b2d.read_file(places)?
+    let names: Vec<str> = []
+    let pins: Vec<FoPin> = []
+    for line in (std.text.from_utf8(list) ?? "").lines() { let f = line.split(" "); if f.len() >= 8 { names.push(f[0].clone()); pins.push(FoPin { x: number(f[5]), y: number(f[6]) }) } }
+    let bytes = b2d.read_file(file)?
+    let text = std.text.from_utf8(bytes) ?? ""
+    let at: u64 = 0
+    let best: f32 = 0.0
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f.len() < 6 { continue }
+        if f[0] == "foe" {
+            at = number(f[1]).to_u64()
+            rigs[at] = FoRig { from: bits.len(), to: bits.len(), size: number(f[2]), top_x: number(f[3]), top_y: number(f[4]), skin: number(f[5]).to_u32(), there: true, back: number(f[6]).to_u64(), ..rigs[at] }
+            best = 0.0
+            continue
+        }
+        let color = number(f[9]).to_u32()
+        bits.push(FoBit { part: if f[0].starts_with("fo_") { eyes.part(f[0])? } else { s.part(f[0])? }, role: number(f[1]).to_u32(), up: number(f[2]).to_u32(), x: number(f[3]), y: number(f[4]), a: number(f[5]), b: number(f[6]), sx: number(f[7]), sy: number(f[8]), c: hex(color), c2: hex(number(f[10]).to_u32()), clear: color == 0xFFFFFF, keep: f[10] == "1" })
+        rigs[at].to = bits.len()
+        let e = bits[bits.len() - 1]
+        let room = e.part.w * e.part.h * (if e.role == 13 { 3.0 } else if e.role == 3 { 1.2 } else { 1.0 })
+        if e.role != 13 && e.role != 3 && e.role != 5 && e.role != 7 && e.role != 0 || e.keep || f[0].starts_with("fo_") || room <= best { continue }
+        for i in 0..names.len() {
+            if names[i] != f[0] { continue }
+            let q = pins[i]
+            best = room
+            let (wide, high) = (e.part.w / e.part.k, e.part.h / e.part.k)
+            let r = rigs[at]
+            r.main = bits.len() - 1 - r.from
+            r.mid_x = e.x + (wide * 0.5 - q.x) * e.part.k
+            r.mid_y = e.y + (high * 0.5 - q.y) * e.part.k
+            r.wide = e.part.w
+            r.wound = rk.clamp(rk.min(e.part.w, e.part.h) / 105.0, 0.45, 1.7)
+            r.up_half = e.part.image.part(0.0, 0.0, wide, high * 0.5).anchored(q.x / wide, q.y / (high * 0.5))
+            r.low_half = e.part.image.part(0.0, high * 0.5, wide, high * 0.5).anchored(q.x / wide, (q.y - high * 0.5) / (high * 0.5))
+            rigs[at] = r
+        }
+    }
+}
+/// A colour through a coloured glass.
+fn fo_mul(a: b2d.Color, b: b2d.Color) -> b2d.Color { b2d.Color { r: a.r * b.r, g: a.g * b.g, b: a.b * b.b, a: a.a } }
+
+/// Where each part of a figure is now.
+fn fo_solve(a: Art, rig: FoRig, many: u64, o: FoPose) -> [FoJoint; 48] {
+    let at: [FoJoint; 48] = [FoJoint {}; 48]
+    let w = o.walk
+    // First where each part is: a part follows the one that holds it.
+    for n in 0..many {
+        let e = a.foes.bits[rig.from + n]
+        let up = if e.up < 48 { at[e.up.to_u64()] } else { FoJoint {} }
+        let (px, py): (f32, f32) = if e.up < 48 { let q = a.foes.bits[rig.from + e.up.to_u64()]; (q.x, q.y) } else { (0.0, 0.0) }
+        let (rx, ry) = ((e.x - px) * up.sx, (e.y - py) * up.sy)
+        let (s, c) = std.f32.sin_cos(up.k)
+        let j = FoJoint { x: up.x + rx * c - ry * s, y: up.y + rx * s + ry * c, k: up.k, on: up.on, kept: up.kept || e.role == 24 || e.role != 16 && e.keep }
+        let (sx, sy, k) = (1.0f32, 1.0f32, 0.0f32)
+        match e.role {
+            1 => { let q = w + e.a; k = sin(q) * e.b * o.go; j.y -= rk.max(0.0, cos(q)) * 11.0 * o.go }
+            2 => { k = (sin(w + e.a) * 0.3 * o.go + 0.06 * sin(o.t * 2.1 + e.a)) - o.sign * e.b + o.act * e.b * 0.9 }
+            3 => { k = 0.03 * sin(o.t * 2.3) - o.sign * e.a * 0.8 + o.act * e.a; j.y += sin(o.t * 2.3 + 0.6) * e.b + abs(sin(w)) * e.b * o.go * 1.5 }
+            4 => { k = o.open * e.a; j.y += o.open * e.b }
+            5 => { k = sin(o.t * e.b * (1.0 + 0.6 * o.go) + e.x * 0.025) * e.a + o.sway * 0.4 }
+            6 => { let q = sin(o.t * e.b); k = q * e.a; sy = 1.0 - 0.18 * q }
+            7 => { k = sin(o.t * 2.2 + e.x * 0.07) * e.a + o.sway * e.b }
+            8 => { k = o.p * e.a; j.y += o.p * e.b }
+            9 => { let q = e.a + (1.0 - e.a) * o.p; sx = q; sy = q; if q < 0.03 { j.on = false } }
+            10 => { j.alpha = (e.a + (1.0 - e.a) * o.p * 0.7) * (0.85 + 0.15 * sin(o.t * 5.0 + e.x)) }
+            11 => { k = o.t * e.a + w * e.b }
+            12 => { j.x += cos(o.t * e.b + e.x) * e.a * 0.4; j.y += sin(o.t * e.b + e.x * 0.05) * e.a }
+            13 => { let q = sin(o.t * 2.3) * e.a; sx = 1.0 + q * 0.6; sy = 1.0 - q; j.y -= abs(sin(w)) * 3.5 * o.go }
+            14 => { if o.p >= 0.5 { j.on = false } }
+            15 => { if o.p < 0.5 { j.on = false } }
+            17 => { sy = e.a + (1.05 - e.a) * o.open; sx = 1.0 - 0.12 * o.open }
+            18 => { let q = o.t * e.b + e.a; j.x += cos(q) * 30.0; j.y += sin(q) * 12.0 }
+            19 => { k = o.spin * e.a }
+            20 => { k = o.q * e.a; j.y += o.q * e.b }
+            21 => { j.alpha = o.p }
+            22 => { j.x += o.p * e.a; j.y += o.p * e.b }
+            23 => { j.x += o.q * e.a; j.y += o.q * e.b }
+            24 => { if o.hide <= 0.5 { j.on = false }; k = e.a * sin(o.t * 1.7 + e.x); j.y += e.b * sin(o.t * 2.1 + e.x) }
+            25 => { if o.many <= e.a { j.on = false }; k = 0.07 * sin(o.t * 1.9 + e.a * 2.1); j.y += e.b * sin(o.t * 2.0 + e.a * 2.1) }
+            _ => {}
+        }
+        if o.hide > 0.5 && !j.kept { j.on = false }
+        j.k += k
+        j.sx = sx * up.sx
+        j.sy = sy * up.sy
+        at[n] = j
+    }
+    at
+}
+/// Draw a figure with its feet at 0, 0, in the units of the drawing. `flash` adds light to all parts, for a hit.
+fn fo_figure(mut g: b2d.Game, a: Art, kind: u32, o: FoPose, tint: b2d.Color, flash: f32) needs { b2d.Host } {
+    let rig = a.foes.rigs[kind.to_u64()]
+    if !rig.there { return }
+    let many = std.num.min(48, rig.to - rig.from)
+    let at = fo_solve(a, rig, many, o)
+    // Then the pictures.
+    if flash > 0.0 { g.blend(.Add); g.color(hex(0xFFFFFF).with_alpha(flash)) }
+    for i in 0..many {
+        let n = if rig.back == 0 { i } else if i < many - rig.back { many - 1 - i } else { i - (many - rig.back) }
+        let j = at[n]
+        if !j.on { continue }
+        let e = a.foes.bits[rig.from + n]
+        if e.role == 16 { fo_eye(mut g, a, e, j, o, tint, flash); continue }
+        if e.role == 10 {
+            if flash > 0.0 { continue }
+            g.blend(.Add)
+            g.color(e.c.with_alpha(j.alpha * tint.a))
+            rk.put_with(mut g, e.part, j.x, j.y, 0.0, e.sx, e.sy)
+            g.blend(.Alpha)
+            continue
+        }
+        if flash <= 0.0 { g.color((if e.clear { tint } else { fo_mul(tint, e.c) }).with_alpha(tint.a * j.alpha)) }
+        rk.put_with(mut g, e.part, j.x, j.y, j.k, j.sx * e.sx, j.sy * e.sy)
+        // An open wound in the side of one that is nearly dead.
+        if n == rig.main && o.weak && flash <= 0.0 { g.color(hex(0xFFFFFF).with_alpha(tint.a)); rk.put_with(mut g, a.foes.signs[(7 + kind % 3).to_u64()], j.x + rig.mid_x - e.x - rig.wide * 0.16, j.y + rig.mid_y - e.y + 4.0, j.k + 0.3, rig.wound, rig.wound) }
+    }
+    if flash > 0.0 { g.blend(.Alpha) }
+}
+/// An eye: `a` is how large it is, and `b` how angry the lid looks.
+fn fo_eye(mut g: b2d.Game, a: Art, e: FoBit, j: FoJoint, o: FoPose, tint: b2d.Color, flash: f32) needs { b2d.Host } {
+    let k = e.a / 20.0
+    let plain = flash <= 0.0
+    let white = hex(0xFFFFFF).with_alpha(tint.a)
+    if o.mood == 1 || o.mood == 2 {
+        // Asleep, or a face that says ouch.
+        if plain { g.color(fo_mul(tint, e.c2)) }
+        rk.put_with(mut g, a.foes.lid, j.x, j.y - e.a, j.k, k, k)
+        if o.mood == 1 { return }
+        if plain { g.color(white) }
+        rk.put_with(mut g, a.foes.wince, j.x, j.y, j.k, k, k)
+        return
+    }
+    let big = k * (1.0 + 0.28 * o.wide)
+    if plain { g.color(e.c.with_alpha(tint.a)) }
+    rk.put_with(mut g, a.foes.ball, j.x, j.y, j.k, big, big)
+    if plain { g.color(white) }
+    if o.mood == 3 { rk.put_with(mut g, a.foes.dizzy, j.x, j.y - 2.0 * big, 0.25 * sin(o.t * 9.0), big, big); return }
+    let pup = big * (1.0 - 0.3 * o.wide)
+    rk.put_with(mut g, e.part, j.x + o.look_x * 4.0 * big, j.y + o.look_y * 4.0 * big, j.k, pup, pup)
+    // The lid comes down from above, and a grumpy one is turned to the nose.
+    let lid = rk.clamp(rk.max(o.shut, e.b * (1.0 - o.wide)), 0.0, 1.0)
+    if lid > 0.05 {
+        if plain { g.color(fo_mul(tint, e.c2)) }
+        let turn = j.k + e.b * 0.9 * (1.0 - o.shut)
+        rk.put_with(mut g, a.foes.lid, j.x + sin(turn) * e.a, j.y - cos(turn) * e.a, turn, big, big * lid)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- a monster in the world
+
+/// The colour of a monster on this planet: the first planet of a land has the plain one, and the others give it their own.
+fn fo_tint(planet: u32, elder: bool) -> b2d.Color {
+    let white = hex(0xFFFFFF)
+    let p = PLANET[planet.to_u64()]
+    let first = true
+    for i in 0..planet.to_u64() { if PLANET[i].land == p.land { first = false } }
+    let c = white
+    if !first {
+        let q = hex(p.color)
+        let most = rk.max(q.r, rk.max(q.g, q.b))
+        c = white.mix(b2d.Color { r: q.r / most, g: q.g / most, b: q.b / most }, 0.5)
+    }
+    if elder { c = c.mix(hex(0xFFA898), 0.4) }
+    c
+}
+/// The colours of the seven pieces of Seven Cuts: blood, bone, glass, bruise, fat, bile and ash.
+const RAIN: [u32; 7] = [0xE0484A, 0xD8C090, 0x9CC8D8, 0xA8609A, 0xD8A050, 0x8AA050, 0xA8A0A0]
+fn fo_pose(f: Foe) -> FoPose {
+    let blink = b2d.noise(f.age * 0.9 + f.seed, 3.0, 5)
+    let wink: f32 = if blink > 0.735 && blink < 0.76 { 1.0 } else { 0.0 }
+    FoPose {
+        t: f.age + f.seed, walk: f.walk, go: f.go, open: f.open, sign: f.sign, act: f.act, p: f.p, q: f.q, look_x: f.look_x * f.face, look_y: f.look_y
+        shut: rk.max(wink, f.shut), wide: f.wide, sway: f.sway * f.face, spin: f.spin
+        hide: f.hide, many: f.many, weak: f.life < f.full * FO_WEAK && f.life > 0.0 && f.awake
+        mood: if f.mood == FO_IDLE && f.play == 0 || f.mood == FO_END && f.how == 77 { 1 } else if f.hit > 0.4 { 2 } else if f.dizzy > 0.0 || f.lift > 0.0 { 3 } else { 0 }
+    }
+}
+/// The colour of a monster with what the weapons did to it.
+fn fo_look(f: Foe, planet: u32) -> b2d.Color {
+    let tint = fo_tint(planet, f.elder)
+    if f.kind >= BOSS { tint = if f.kind == 54 && f.part > 0 { hex(RAIN[((f.part - 1) % 7).to_u64()]).mix(hex(0xFFFFFF), 0.35) } else { hex(0xFFFFFF) } }
+    if f.ice > 0.0 { tint = tint.mix(hex(0x8CD8FF), 0.75) } else if f.cold > 0.0 { tint = tint.mix(hex(0x9CD8FF), 0.55) } else if f.burn > 0.0 { tint = tint.mix(hex(0xFF9A60), 0.35 + 0.15 * sin(f.age * 20.0)) }
+    if f.rage > 0.0 { tint = tint.mix(hex(0xFFA0A0), 0.3 + 0.2 * sin(f.age * 10.0)) }
+    tint.with_alpha(f.fade)
+}
+/// Draw monster number `i` with its feet at its place. The caller has sorted all things from the back to the front.
+fn draw_foe(mut g: b2d.Game, a: Art, w: Ground, i: u64) needs { b2d.Host } {
+    let f = w.foes[i]
+    let kind = FO[f.kind.to_u64()]
+    let (x, y) = (f.x, f.y * Q)
+    // The remains lie under all. The ground scene can also draw them itself with `draw_remains`.
+    if !w.boss.laid && w.boss.dead.len() > 0 && fo_first(w) == i { fo_remains(mut g, a, w, w.hero.y < w.foes[i].y) }
+    // Zones lie under the figures, and eggs stand behind the guardian.
+    if w.bads.len() > 0 {
+        if !FO_APART && fo_first(w) == i { fo_zones(mut g, a, w, 1) }
+        if f.kind >= BOSS && f.part == 0 { for e in w.bads { if e.kind == B_EGG && e.y < f.y { fo_egg(mut g, a, w, e) } } }
+    }
+    if f.under && f.kind < BOSS {
+        // Only a hill of earth that moves.
+        let hill = 0.9 + 0.12 * sin(f.age * 13.0)
+        g.color(tone(PLANET[w.planet.to_u64()].color, 0.92))
+        rk.put_with(mut g, a.foes.mound, x, y, 0.0, kind.r / 30.0 * hill, kind.r / 30.0 * (1.9 - hill))
+        g.color(hex(0xFFFFFF))
+        return
+    }
+    let rig = a.foes.rigs[f.kind.to_u64()]
+    let size = rig.size * f.size * f.grow
+    let low = rk.clamp(1.0 - f.z / 420.0, 0.35, 1.0) * rk.min(1.0, f.grow)
+    g.color(hex(INK).with_alpha(0.34 * f.fade * low))
+    g.ellipse(x, y + 1.0, kind.r * f.size * 1.12 * low, kind.r * f.size * 0.46 * low)
+    fo_before(mut g, a, w, f)
+    let tint = fo_look(f, w.planet)
+    let o = fo_pose(f)
+    let shake = if f.shock > 0.0 || f.ice > 0.0 && f.ice < 0.4 { sin(f.age * 90.0) * 3.0 } else { f.sign * f.sign * sin(f.age * 70.0) * 1.6 }
+    g.push()
+    g.move_by(x + shake, y - f.z)
+    g.scale(size * f.face * (1.0 - f.squash * 0.55), size * (1.0 + f.squash))
+    if f.spin != 0.0 && kind.rolls { let mid = kind.high / rig.size * 0.5; g.move_by(0.0, -mid); g.turn(f.spin); g.move_by(0.0, mid) }
+    g.turn(f.lean)
+    // One leg does not work any more.
+    if o.weak && f.z <= 0.0 { let q = sin(f.walk * 0.5); g.move_by(0.0, 5.0 * rk.max(0.0, q) * f.go); g.turn((0.05 + 0.1 * rk.max(0.0, q)) * (0.4 + 0.6 * f.go)) }
+    fo_figure(mut g, a, f.kind, o, tint, 0.0)
+    // Small shots hit a guardian all the time, so it gets only a soft light.
+    if f.kind >= BOSS { if f.hit > 0.3 { fo_figure(mut g, a, f.kind, o, tint, 0.38 * f.hit) } } else if f.hit > 0.3 { fo_figure(mut g, a, f.kind, o, tint, 0.9); if f.hit > 0.6 { fo_figure(mut g, a, f.kind, o, tint, 0.9) } }
+    // A crown does not roll with the one that has it.
+    if f.elder && f.hide < 0.5 && !(kind.rolls && f.p > 0.5 || f.kind == 34) {
+        g.color(hex(0xFFFFFF).with_alpha(f.fade))
+        rk.put_with(mut g, a.foes.signs[5], rig.top_x, rig.top_y + 6.0 + 2.0 * sin(o.t * 2.3), 0.08 * sin(o.t * 1.7) + f.sway * f.face * 0.3, 0.8, 0.8)
+    }
+    g.pop()
+    if f.elder && (f.kind == 34 || f.kind == 43 && f.p > 0.5) { g.color(hex(0xFFFFFF).with_alpha(f.fade)); let k = 0.62 * f.size * f.grow; rk.put_with(mut g, a.foes.signs[5], x, y - f.z - kind.high * f.size * f.grow * (1.0 + f.squash) - 2.0, 0.1 * sin(f.age * 9.0), k, k) }
+    fo_after(mut g, a, w, f)
+    fo_signs(mut g, a, f, x, y - f.z, kind.r * f.size, kind.high * f.size)
+}
+/// What lies over a monster: the effects of the weapons, sleep, surprise, stars, and how much life is left.
+fn fo_signs(mut g: b2d.Game, a: Art, f: Foe, x: f32, y: f32, r: f32, high: f32) needs { b2d.Host } {
+    let white = hex(0xFFFFFF)
+    let mid = y - high * 0.5
+    if f.glue > 0.0 { g.color(white.with_alpha(rk.min(1.0, f.glue * 2.0))); rk.put_with(mut g, a.foes.more[3], x, y - high * 0.42 + 3.0 * sin(f.age * 3.0), 0.0, r / 46.0, r / 46.0 * (1.0 + 0.06 * sin(f.age * 4.0))) }
+    if f.burn > 0.0 {
+        g.color(white)
+        for i in 0..3u32 {
+            let k = i.to_f32()
+            let s = r / 62.0 * (0.8 + 0.25 * sin(f.age * 15.0 + k * 2.1))
+            rk.put_with(mut g, a.foes.more[2], x + (k - 1.0) * r * 0.62, y - high * (0.2 + 0.3 * (1.0 - abs(k - 1.0))), 0.15 * sin(f.age * 9.0 + k), s, s * 1.1)
+        }
+    }
+    if f.ice > 0.0 { g.color(white); let k = rk.pop(rk.min(1.0, (f.ice_long - f.ice) * 6.0)); rk.put_with(mut g, a.foes.more[0], x, y + 4.0, 0.0, r / 56.0 * k, (high + 14.0) / 142.0 * k) }
+    if f.lift > 0.0 { g.color(white); let k = rk.max(r, high * 0.5) / 62.0 + 0.12; rk.put_with(mut g, a.foes.more[1], x, mid, 0.1 * sin(f.age * 3.0), k * (1.0 + 0.03 * sin(f.age * 6.0)), k * (1.0 - 0.03 * sin(f.age * 6.0))) }
+    if f.guard > 0.0 {
+        let k = rk.min(1.0, f.guard * 3.0)
+        g.color(hex(0xFFD27A).with_alpha(0.1 * k))
+        g.circle(x, mid, r * 1.3)
+        g.line_width(3.5)
+        g.color(hex(0xFFE9B0).with_alpha(0.6 * k))
+        g.circle_line(x, mid, r * 1.3)
+    }
+    if f.shock > 0.0 {
+        g.line_width(4.0)
+        for i in 0..3u32 { let k = i.to_f32() * 2.1 + floor(f.age * 18.0) * 1.3; fo_zig(mut g, x + cos(k) * r * 0.4, mid + sin(k) * high * 0.2, x + cos(k) * r * 1.3, mid + sin(k) * high * 0.7, f.age + i.to_f32(), 0xFFF6A8) }
+    }
+    if f.dizzy > 0.0 && f.ice <= 0.0 {
+        g.color(white)
+        for i in 0..3u32 { let k = f.age * 5.0 + i.to_f32() * 2.094; rk.put_with(mut g, a.foes.signs[3], x + cos(k) * r * 0.9, y - high - 8.0 + sin(k * 1.7) * 9.0, 0.4 * sin(k * 3.0), 0.5, 0.5 * (0.7 + 0.3 * sin(f.age * 60.0))) }
+    }
+    if f.mood == FO_IDLE && f.play == 0 || f.mood == FO_END && f.how == 77 {
+        for i in 0..2u32 {
+            let k = (f.age * 0.45 + f.seed + i.to_f32() * 0.5) % 1.0
+            g.color(white.with_alpha(rk.min(1.0, (1.0 - k) * 2.0) * f.fade))
+            rk.put_with(mut g, a.foes.signs[2], x + r * 0.5 + k * 20.0 + 5.0 * sin(k * 7.0), y - high - 4.0 - k * 34.0, 0.25, 0.3 + 0.5 * k, 0.3 + 0.5 * k)
+        }
+    }
+    if f.mood == FO_WAKE { g.color(white); let k = rk.pop(f.t * 5.0); rk.put_with(mut g, a.foes.signs[0], x, y - high - 6.0, 0.1 * sin(f.t * 30.0), k, k) }
+    if f.lost > 1.0 { g.color(white); let k = rk.pop((f.lost - 1.0) * 4.0) * 0.9; rk.put_with(mut g, a.foes.signs[1], x, y - high - 6.0, 0.1 * sin(f.age * 5.0), k, k) }
+    if f.seen > 0.0 && f.life < f.full && f.life > 0.0 && f.kind < BOSS {
+        let k = rk.min(1.0, f.seen * 2.0)
+        let wide = rk.max(34.0, r * 1.5)
+        let up = y - high - 12.0 - (if f.elder { 16.0 } else { 0.0 })
+        g.color(hex(INK).with_alpha(0.85 * k))
+        g.round_rect(x - wide * 0.5 - 3.0, up - 5.0, wide + 6.0, 10.0, 5.0)
+        g.color(hex(if f.elder { 0xD89A2A } else { 0xC8282A }).with_alpha(k))
+        g.round_rect(x - wide * 0.5, up - 2.0, rk.max(4.0, wide * f.life / f.full), 4.0, 2.0)
+    }
+    g.color(white)
+}
+/// A line of lightning.
+fn fo_zig(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, t: f32, color: u32) needs { b2d.Host } {
+    let k = floor(t * 20.0)
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let far = rk.max(1.0, hypot(dx, dy))
+    let (nx, ny) = (-dy / far, dx / far)
+    let (ox, oy) = (x0, y0)
+    let n = rk.clamp(far / 34.0, 3.0, 9.0).to_u32()
+    g.color(hex(color))
+    for i in 1..n + 1 {
+        let s = i.to_f32() / n.to_f32()
+        let off = if i == n { 0.0 } else { (b2d.noise(k * 7.31 + i.to_f32() * 3.7, x0 * 0.01, 9) - 0.5) * rk.min(60.0, far * 0.6) }
+        let (px, py) = (x0 + dx * s + nx * off, y0 + dy * s + ny * off)
+        g.line(ox, oy, px, py)
+        ox = px
+        oy = py
+    }
+}
+
+/// A monster for a page of the album and for a contract: about 120 units high, with its feet at the point.
+fn draw_foe_card(mut g: b2d.Game, a: Art, kind: u32, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let rig = a.foes.rigs[kind.to_u64()]
+    // It walks on the spot, looks around, gives its sign, attacks, and rests.
+    let c = (t * 0.2 + kind.to_f32() * 0.37) % 1.0
+    let s = rk.clamp((c - 0.55) * 8.0, 0.0, 1.0) * rk.clamp((0.72 - c) * 40.0, 0.0, 1.0)
+    let hit = rk.clamp((c - 0.7) * 40.0, 0.0, 1.0) * rk.clamp((0.84 - c) * 10.0, 0.0, 1.0)
+    let go = rk.smooth((0.45 - c) * 12.0) * rk.smooth(c * 12.0)
+    let o = FoPose {
+        t: t + kind.to_f32(), walk: t * 7.0, go: go * 0.8, open: rk.max(hit, 0.5 * s), sign: s, act: hit, p: rk.max(s, hit), q: rk.max(s, hit), look_x: 0.6 * cos(t * 0.8 + kind.to_f32()), look_y: 0.4 * sin(t * 1.3)
+        shut: if (t * 0.4 + kind.to_f32() * 0.3) % 1.0 > 0.95 { 1.0 } else { 0.0 }, sway: 0.15 * sin(t * 2.0) + hit * 0.4
+    }
+    let k = 118.0 / rk.max(118.0, -rig.top_y) * size
+    g.color(hex(INK).with_alpha(0.3))
+    g.ellipse(x, y, 50.0 * size, 13.0 * size)
+    g.push()
+    g.move_by(x + (hit * 10.0 - s * 5.0) * size, y - hit * 6.0 * size)
+    g.scale(k * (1.0 + 0.1 * s - 0.05 * hit), k * (1.0 - 0.1 * s + 0.07 * hit))
+    g.turn(hit * 0.08 - s * 0.06)
+    fo_figure(mut g, a, kind, o, hex(0xFFFFFF), 0.0)
+    g.pop()
+    g.color(hex(0xFFFFFF))
+}

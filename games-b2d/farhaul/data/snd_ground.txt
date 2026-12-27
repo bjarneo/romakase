@@ -1,0 +1,66 @@
+gr_step 0.34 0.05 gr_step gr_step2
+gr_floor 0.3 0.05 gr_floor gr_floor2
+gr_other 0.32 0.05 gr_other gr_other2
+gr_wade 0.3 0.05 gr_wade gr_wade2
+gr_roll 0.5 0.1 gr_roll
+gr_hit 0.42 0.035 gr_hit gr_hit2
+gr_pot 0.95 0.1 gr_pot
+gr_disc 0.5 0.08 gr_disc
+gr_saw 0.42 0.05 gr_saw gr_saw2
+gr_catch 0.4 0.06 gr_catch
+gr_foam 0.4 0.06 gr_foam gr_foam2
+gr_arc 0.6 0.08 gr_arc gr_arc2
+gr_flame 0.45 0.08 gr_flame gr_flame2
+gr_tube 0.85 0.1 gr_tube
+gr_boom 0.95 0.07 gr_boom gr_boom2
+gr_horn 0.62 0.1 gr_horn gr_horn2
+gr_needle 0.5 0.035 gr_needle gr_needle2
+gr_maul 0.8 0.08 gr_maul gr_maul2
+gr_swish 0.45 0.08 gr_swish
+gr_mortar 0.6 0.08 gr_mortar
+gr_bubble 0.65 0.05 gr_bubble gr_bubble2
+gr_bees 0.42 0.1 gr_bees gr_bees2
+gr_sting 0.3 0.05 gr_sting
+gr_slam 0.9 0.08 gr_slam
+gr_ready 0.45 0.1 gr_ready
+gr_hot 0.5 0.2 gr_hot
+gr_swap 0.45 0.06 gr_swap
+gr_dull 0.4 0.08 gr_dull
+gr_crack 0.6 0.05 gr_crack gr_crack2
+gr_break 0.65 0.05 gr_break gr_break2
+gr_nest 0.45 0.1 gr_nest
+gr_open 0.6 0.1 gr_open
+gr_heart 0.5 0.08 gr_heart
+gr_heal 0.6 0.1 gr_heal
+gr_hiss 0.5 0.1 gr_hiss
+gr_throw 0.45 0.06 gr_throw
+gr_wall 0.55 0.1 gr_wall
+gr_duck 0.7 0.3 gr_duck gr_duck2
+gr_frog 0.6 0.1 gr_frog
+gr_sniff 0.6 0.1 gr_sniff
+gr_map 0.55 0.08 gr_map
+gr_sign 0.5 0.1 gr_sign
+gr_gate 0.55 0.2 gr_gate
+gr_door 0.55 0.2 gr_door
+gr_land 0.75 0.2 gr_land
+gr_wake 0.95 0.5 gr_wake
+gr_fence 0.6 0.5 gr_fence
+gr_light 0.6 0.5 gr_light
+gr_lit 0.95 1.0 gr_lit
+gr_fall 0.8 0.5 gr_fall
+gr_carry 0.6 0.5 gr_carry
+gr_air 0.45 1.0 gr_air
+gr_beep 0.3 0.2 gr_beep
+gr_hurt 0.8 0.2 gr_hurt gr_hurt2
+gr_choke 0.85 0.5 gr_choke
+gr_breath 0.42 0.2 gr_breath
+gr_pulse 0.9 0.1 gr_pulse
+gr_chain 0.7 0.3 gr_chain
+gr_oven 0.9 0.5 gr_oven
+gr_scream 0.8 0.5 gr_scream
+loop gr_drill 0.34 gr_drill
+loop gr_beam 0.42 gr_beam
+loop gr_spin 0.3 gr_spin
+loop gr_charge 0.4 gr_charge
+loop gr_lamp 0.35 gr_lamp
+loop gr_engine 0.7 gr_engine

@@ -1,0 +1,52 @@
+/// Numbers and small things that all files of the game use.
+namespace game
+
+/// Units for one metre on the signs. The water starts at y = 0 and goes down.
+const METRE: f32 = 24.0
+/// How high each of the five depths is, and where the ground of the lake is.
+const ZONE: f32 = 2400.0
+const FLOOR: f32 = 12000.0
+const ICE: f32 = 44.0
+const TURN: f32 = 6.2831853
+
+const ZONES: [str; 5] = ["Under the ice", "The green forest", "The sunken village", "The crystal caves", "The black deep"]
+
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn hypot(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn fract(x: f32) -> f32 { x - std.f32.floor(x) }
+fn sign(x: f32) -> f32 { if x < 0.0 { -1.0f32 } else { 1.0f32 } }
+fn pick(on: bool, a: f32, b: f32) -> f32 { if on { a } else { b } }
+fn white() -> b2d.Color { b2d.hex(0xFFFFFF) }
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+fn times(a: b2d.Color, b: b2d.Color) -> b2d.Color { b2d.Color { r: a.r * b.r, g: a.g * b.g, b: a.b * b.b, a: a.a * b.a } }
+fn zone_of(y: f32) -> u64 { rk.clamp(y / ZONE, 0.0, 4.0).to_u64() }
+fn metres(y: f32) -> u32 { (rk.max(0.0, y) / METRE).to_u32() }
+/// Go to a number with a limit for the step.
+fn toward(x: f32, to: f32, most: f32) -> f32 { x + rk.clamp(to - x, -most, most) }
+
+/// A number with a space between the thousands.
+fn big(n: u32) -> str {
+    if n < 1000 { return "${n}" }
+    let low = n % 1000
+    let z = if low < 10 { "00" } else if low < 100 { "0" } else { "" }
+    "${big(n / 1000)} ${z}${low}"
+}
+/// A weight: grams, kilos or tons.
+fn weight(kg: f32) -> str {
+    if kg < 0.995 { return "${(kg * 1000.0 / 5.0 + 0.5).to_u32() * 5} g" }
+    if kg >= 1000.0 { let t = (kg / 100.0 + 0.5).to_u32(); return "${t / 10}.${t % 10} tons" }
+    if kg >= 100.0 { return "${(kg + 0.5).to_u32()} kg" }
+    let t = (kg * 10.0 + 0.5).to_u32()
+    "${t / 10}.${t % 10} kg"
+}
+
+/// What the picture and the sound have to show after a step.
+@derive(Copy, Eq)
+enum What {
+    Drop, Splash, Bump, Ring, Coin, Turn_, Out, Catch, New, Full, Fight, Won, Break, Snap, Sting, Shock, Puff, Bite, Steal, Grab, Free
+    Warn, Dash, Stick, Ink, Stuck, Fuse, Boom, Chest, Bell, Soup, SoupEnd, Wake, Roar, Up_, Land, Tick, Go, Hit, Loose, Goal, Quake, Lure
+}
+@derive(Copy)
+struct Ev { what: What, x: f32 = 0.0, y: f32 = 0.0, hard: f32 = 1.0, who: u64 = 0 }

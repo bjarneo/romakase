@@ -1,0 +1,404 @@
+/// The weapons, what they shoot, and what is left of it.
+namespace game
+
+fn Night.spend(mut n: Night, i: u64, much: f32) {
+    let h = n.heroes[i]
+    if h.gun == 0 { return }
+    h.ammo[h.gun] = rk.max(0.0, h.ammo[h.gun] - much)
+    n.heroes[i] = h
+}
+fn Night.recoil(mut n: Night, i: u64, kick: f32, back: f32, shake: f32) {
+    let h = n.heroes[i]
+    h.kick = rk.min(1.6, h.kick + kick)
+    h.vx -= h.aim_x * back
+    h.vy -= h.aim_y * back
+    n.shake = rk.min(26.0, n.shake + shake)
+    n.heroes[i] = h
+}
+
+/// The weapon of one person in this frame.
+fn Night.shoot(mut n: Night, i: u64, up: bool, dt: f32) {
+    let h = n.heroes[i]
+    let level = n.guns[h.gun]
+    let more = 1.0 + 0.32 * (rk.max(1.0, level.to_f32()) - 1.0)
+    h.wait = rk.max(0.0, h.wait - dt)
+    // The vacuum fires when the button goes up, or when it is full.
+    if h.gun == 4 && h.full > 0 && (up || !h.fire || h.full >= 6 + level * 3) {
+        n.heroes[i] = h
+        n.blow(i, more)
+        return
+    }
+    if !h.fire || h.wait > 0.0 { n.heroes[i] = h; return }
+    if h.gun != 0 && h.ammo[h.gun] < 1.0 {
+        n.heroes[i] = h
+        n.say(N_EMPTY, h.x, 0.5, 1.0)
+        n.next_gun(i, 1)
+        if n.heroes[i].gun == h.gun { n.heroes[i].gun = 0 }
+        return
+    }
+    let (ax, ay) = (h.aim_x, h.aim_y)
+    let (mx, my) = (h.x + ax * 40.0, h.y + ay * 40.0)
+    let flash = my * Q - 28.0
+    match h.gun {
+        0 => {
+            h.wait = 0.135 - 0.012 * level.to_f32()
+            n.heroes[i] = h
+            let turn = n.near(-0.035, 0.035)
+            let count: u32 = if level >= 3 { 2 } else { 1 }
+            for k in 0..count {
+                let side = (k.to_f32() - (count.to_f32() - 1.0) * 0.5) * 11.0
+                n.shots.push(Shot { x: mx - ay * side, y: my + ax * side, vx: (ax - ay * turn) * 950.0, vy: (ay + ax * turn) * 950.0, kind: S_NAIL, left: 0.6, hurt: 10.0 * more, holes: level, push: 95.0, who: i })
+            }
+            n.lights.push(Light { x: mx, y: flash, r: 130.0, color: 0xFFE9A0, life: 0.07 })
+            n.recoil(i, 0.28, 8.0, 0.7)
+            let pitch = n.near(0.92, 1.1)
+            n.say(N_NAIL, h.x, 0.4, pitch)
+        }
+        1 => {
+            h.clip += 1
+            h.wait = if h.clip >= 2 { 0.78 } else { 0.24 }
+            let last = h.clip >= 2
+            if last { h.clip = 0 }
+            n.heroes[i] = h
+            n.spend(i, 1.0)
+            for _ in 0..8 + level * 2 {
+                let a = n.near(-0.3, 0.3)
+                let (s, c) = std.f32.sin_cos(a)
+                let v = n.near(760.0, 1000.0)
+                n.shots.push(Shot { x: mx, y: my, vx: (ax * c - ay * s) * v, vy: (ay * c + ax * s) * v, kind: S_PELLET, left: n.near(0.26, 0.36), hurt: 12.0 * more, holes: 2, push: 330.0, r: 9.0, who: i })
+            }
+            n.lights.push(Light { x: mx, y: flash, r: 430.0, color: 0xFFC060, life: 0.13 })
+            n.booms.push(Boom { x: mx + ax * 16.0, y: my + ay * 16.0, r: 34.0, kind: 1, turn: std.f32.atan2(ay * Q, ax) })
+            n.recoil(i, 1.2, 190.0, 7.5)
+            let pitch = n.near(0.92, 1.06)
+            n.say(N_SHOTGUN, h.x, 0.95, pitch)
+            if last { n.say(N_RELOAD, h.x, 0.6, 1.0); for _ in 0..2u32 { let (vx, vy) = (-ax * 60.0 + n.near(-60.0, 60.0), n.near(-60.0, 60.0)); let spin = n.near(-12.0, 12.0); n.bits.push(Bit { x: h.x, y: h.y, z: 34.0, vx, vy, vz: 210.0, kind: 6, color: 0xFFFFFF, size: 11.0, life: 2.0, spin }) } }
+        }
+        2 => {
+            h.wait = 0.028
+            n.heroes[i] = h
+            n.spend(i, 0.55)
+            for _ in 0..2u32 {
+                let a = n.near(-0.27, 0.27)
+                let v = n.near(400.0, 620.0)
+                let z = n.near(18.0, 34.0)
+                n.shots.push(Shot { x: mx + ax * 8.0, y: my + ay * 8.0, z, vx: (ax - ay * a) * v, vy: (ay + ax * a) * v, kind: S_SALT, left: 0.36, hurt: 3.4 * more, holes: 2, push: 34.0, r: 13.0, who: i })
+            }
+            n.recoil(i, 0.09, 6.0, 0.25)
+            n.lights.push(Light { x: mx + ax * 40.0, y: flash, r: 170.0, color: 0xCFE9FF, life: 0.06 })
+            if n.dice.chance(0.4) { let pitch = n.near(0.95, 1.05); n.say(N_SALT, h.x, 0.3, pitch) }
+        }
+        3 => {
+            h.wait = 0.032
+            n.heroes[i] = h
+            n.spend(i, 0.55)
+            let a = 0.32 * std.f32.sin(n.time * 13.0) + n.near(-0.08, 0.08)
+            let v = n.near(330.0, 470.0)
+            n.shots.push(Shot { x: mx + ax * 6.0, y: my + ay * 6.0, z: 24.0, vx: (ax - ay * a) * v + h.vx * 0.3, vy: (ay + ax * a) * v + h.vy * 0.3, kind: S_FIRE, left: 0.6, hurt: 3.2 * more, holes: 4, push: 22.0, r: 17.0, who: i })
+            n.lights.push(Light { x: mx + ax * 70.0, y: flash, r: 330.0, color: 0xFF8A3A, life: 0.09 })
+            if n.dice.chance(0.035) { n.patches.push(Patch { x: h.x + ax * 190.0, y: h.y + ay * 190.0, r: 30.0, kind: P_FIRE, left: 2.6, seed: n.kills }) }
+            n.recoil(i, 0.06, 4.0, 0.3)
+            if n.dice.chance(0.2) { let pitch = n.near(0.85, 1.15); n.say(N_FIRE, h.x, 0.4, pitch) }
+        }
+        4 => {
+            // It pulls all in front of it, and swallows the light ones.
+            h.wait = 0.0
+            n.heroes[i] = h
+            n.recoil(i, 0.02, -14.0 * dt * 60.0 * 0.1, 0.12)
+            if n.dice.chance(dt * 9.0) { let pitch = 0.9 + h.full.to_f32() * 0.03; n.say(N_SUCK, h.x, 0.4, pitch) }
+            let reach = 270.0 + 25.0 * level.to_f32()
+            for k in 0..n.foes.len() {
+                let f = n.foes[k]
+                if f.done || f.state == UNDER || f.state == RISE { continue }
+                let (dx, dy) = (f.x - h.x, f.y - h.y)
+                if std.f32.abs(dx) > reach || std.f32.abs(dy) > reach { continue }
+                let far = std.f32.hypot(dx, dy) + 0.01
+                let cos = (dx * ax + dy * ay) / far
+                if far > reach || cos < 0.72 { continue }
+                let pull = 1500.0 * dt * (1.15 - far / reach) / mass(f.kind)
+                f.px -= dx / far * pull + (dx - ax * far) * 3.0 * dt
+                f.py -= dy / far * pull + (dy - ay * far) * 3.0 * dt
+                f.phase += dt * 9.0
+                if far < 66.0 && mass(f.kind) < 1.5 && h.full < 6 + level * 3 {
+                    f.done = true
+                    n.foes[k] = f
+                    n.kills += 1
+                    n.combo += 1
+                    n.combo_left = 2.2
+                    n.combo_best = std.num.max(n.combo_best, n.combo)
+                    n.last_x = f.x
+                    n.last_y = f.y
+                    h.full += 1
+                    n.heroes[i].full = h.full
+                    n.heroes[i].kick = 0.7
+                    n.say(N_GULP, h.x, 0.6, 0.8 + h.full.to_f32() * 0.05)
+                    n.bits_of(4, mx, my, 26.0, 0, goo_color(f.look), 110.0)
+                    let (vx, vy) = (n.near(-60.0, 60.0), n.near(-60.0, 60.0))
+                    n.coins.push(Coin { x: h.x + ax * 40.0, y: h.y + ay * 40.0, z: 20.0, vx, vy, vz: 220.0, worth: 1 })
+                } else { n.foes[k] = f }
+            }
+            if n.dice.chance(dt * 50.0) {
+                let (far, side) = (n.near(120.0, reach), n.near(-0.5, 0.5))
+                let (x, y) = (h.x + (ax - ay * side) * far, h.y + (ay + ax * side) * far)
+                let z = n.near(6.0, 50.0)
+                n.bits.push(Bit { x, y, z, vx: (mx - x) * 3.0, vy: (my - y) * 3.0, vz: 60.0, kind: 1, color: 0xD9C4FF, size: 7.0, life: 0.32 })
+            }
+        }
+        5 => {
+            h.wait = 0.62
+            n.heroes[i] = h
+            n.spend(i, 1.0)
+            let far = rk.clamp(h.far, 110.0, 380.0)
+            let time = 0.34 + far / 900.0
+            for k in 0..(if level >= 3 { 2u32 } else { 1u32 }) {
+                let off = k.to_f32() * 70.0
+                n.shots.push(Shot { x: mx, y: my, z: 36.0, vx: ax * (far + off - 40.0) / time, vy: ay * (far + off - 40.0) / time, vz: 300.0 * time - 36.0 / time, kind: S_GARLIC, left: time, hurt: 62.0 * more, holes: 1, push: 480.0, r: 4.0, spin: 9.0, who: i })
+            }
+            n.lights.push(Light { x: mx, y: flash, r: 200.0, color: 0xD9FF9A, life: 0.12 })
+            n.booms.push(Boom { x: mx, y: my, r: 20.0, kind: 1, turn: std.f32.atan2(ay * Q, ax) })
+            n.recoil(i, 0.9, 80.0, 3.5)
+            n.say(N_THROW, h.x, 0.7, 1.0)
+        }
+        6 => {
+            h.wait = 0.46
+            n.heroes[i] = h
+            n.spend(i, 1.0)
+            n.chain(i, mx, my, 5 + level * 2, 30.0 * more)
+            n.recoil(i, 0.7, 40.0, 4.5)
+        }
+        _ => {
+            h.wait = 1.25
+            n.heroes[i] = h
+            n.spend(i, 1.0)
+            n.shots.push(Shot { x: mx + ax * 20.0, y: my + ay * 20.0, z: 20.0, vx: ax * 640.0, vy: ay * 640.0, kind: S_COFFIN, left: 1.05, hurt: 95.0 * more, holes: 999, push: 620.0, r: 44.0, who: i })
+            n.lights.push(Light { x: mx, y: flash, r: 560.0, color: 0xFFB060, life: 0.2 })
+            n.booms.push(Boom { x: mx + ax * 24.0, y: my + ay * 24.0, r: 58.0, kind: 1, turn: std.f32.atan2(ay * Q, ax) })
+            n.bits_of(16, mx, my, 24.0, 1, 0xFFFFFF, 170.0)
+            n.recoil(i, 1.6, 430.0, 14.0)
+            n.say(N_CANNON, h.x, 1.0, 1.0)
+        }
+    }
+}
+
+/// All ghosts leave the vacuum.
+fn Night.blow(mut n: Night, i: u64, more: f32) {
+    let h = n.heroes[i]
+    let many = h.full
+    h.full = 0
+    h.wait = 0.35
+    n.heroes[i] = h
+    n.spend(i, 1.0)
+    for k in 0..many {
+        let a = (k.to_f32() - (many.to_f32() - 1.0) * 0.5) * 0.085
+        let (s, c) = std.f32.sin_cos(a)
+        let v = n.near(560.0, 760.0)
+        n.shots.push(Shot { x: h.x + h.aim_x * 44.0, y: h.y + h.aim_y * 44.0, z: 26.0, vx: (h.aim_x * c - h.aim_y * s) * v, vy: (h.aim_y * c + h.aim_x * s) * v, kind: S_GHOST, left: 0.95, hurt: 34.0 * more, holes: 5, push: 420.0, r: 17.0, who: i })
+    }
+    n.lights.push(Light { x: h.x + h.aim_x * 60.0, y: h.y * Q - 26.0, r: 420.0, color: 0xC9A0FF, life: 0.25 })
+    n.recoil(i, 1.4, 60.0 + many.to_f32() * 22.0, 4.0 + many.to_f32() * 0.8)
+    n.say(N_GHOST, h.x, 0.9, 1.0)
+}
+
+/// Lightning goes from one to the next.
+fn Night.chain(mut n: Night, i: u64, x0: f32, y0: f32, most: u32, hurt: f32) {
+    let h = n.heroes[i]
+    let (x, y) = (x0, y0)
+    let reach: f32 = 330.0
+    let met: u32 = 0
+    n.say(N_ZAP, h.x, 0.8, 1.0)
+    for jump in 0..most {
+        let (best, at) = (reach, 99999u64)
+        for k in 0..n.foes.len() {
+            let f = n.foes[k]
+            if f.done || f.state == UNDER || f.mute > 0.0 { continue }
+            let (dx, dy) = (f.x - x, f.y - y)
+            let far = std.f32.hypot(dx, dy) + 0.01
+            if far >= best { continue }
+            if jump == 0 && (dx * h.aim_x + dy * h.aim_y) / far < 0.5 { continue }
+            best = far
+            at = k
+        }
+        let boss: u64 = 99
+        for k in 0..n.bosses.len() {
+            let b = n.bosses[k]
+            let far = std.f32.hypot(b.x - x, b.y - y)
+            if far < best && !b.away() && b.life > 0.0 && b.mute <= 0.0 { best = far; boss = k }
+        }
+        if boss < 99 {
+            let b = n.bosses[boss]
+            n.bolts.push(Bolt { x0: x, y0: y * Q - 26.0, x1: b.x, y1: b.y * Q - 60.0, age: 0.0, seed: n.dice.range(0.0, 99.0) })
+            n.bosses[boss].mute = 0.2
+            n.hurt_boss(boss, hurt * 1.6, 0)
+            x = b.x
+            y = b.y
+            met += 1
+            continue
+        }
+        if at == 99999 { break }
+        let f = n.foes[at]
+        n.bolts.push(Bolt { x0: x, y0: y * Q - 26.0, x1: f.x, y1: f.y * Q - 26.0, age: 0.0, seed: n.dice.range(0.0, 99.0) })
+        n.foes[at].mute = 0.3
+        if f.state != RISE && f.z <= 0.0 { n.foes[at].state = STUN; n.foes[at].t = 0.0 }
+        n.lights.push(Light { x: f.x, y: f.y * Q - 26.0, r: 190.0, color: 0x8FE0FF, life: 0.2 })
+        let far = std.f32.hypot(f.x - x, f.y - y) + 0.01
+        n.hurt(at, hurt, (f.x - x) / far, (f.y - y) / far, 170.0, 21, i)
+        n.bits_of(3, f.x, f.y, 30.0, 2, 0xBFF4FF, 160.0)
+        x = f.x
+        y = f.y
+        met += 1
+        reach = 185.0
+    }
+    if met == 0 { n.bolts.push(Bolt { x0, y0: y0 * Q - 26.0, x1: x0 + h.aim_x * 200.0, y1: (y0 + h.aim_y * 200.0) * Q - 20.0, age: 0.0, seed: 4.0 }) }
+    n.lights.push(Light { x: x0, y: y0 * Q - 26.0, r: 380.0, color: 0x8FE0FF, life: 0.16 })
+}
+
+fn Night.step_shots(mut n: Night, dt: f32) {
+    for i in 0..n.shots.len() {
+        let s = n.shots[i]
+        s.age += dt
+        s.left -= dt
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        let falls = s.kind == S_GARLIC || s.kind == S_SPIT || s.kind == S_BOMB || s.kind == S_STONE
+        if falls { s.vz -= 600.0 * dt; s.z += s.vz * dt }
+        if s.kind == S_SALT || s.kind == S_FIRE { let k = std.f32.exp(-2.4 * dt); s.vx *= k; s.vy *= k }
+        // Stones and trees stop what flies low.
+        if s.kind < S_SALT || s.kind == S_COFFIN {
+            for b in n.blocks {
+                if std.f32.abs(b.x - s.x) > b.r || std.f32.abs(b.y - s.y) > b.r { continue }
+                if std.f32.hypot(b.x - s.x, b.y - s.y) < b.r * 0.72 {
+                    if s.kind == S_COFFIN { continue }
+                    s.left = 0.0
+                    n.bits_of(2, s.x, s.y, s.z, 2, 0xFFE9A0, 120.0)
+                }
+            }
+        }
+        if s.kind == S_GARLIC {
+            if s.left <= 0.0 {
+                n.burst(s.x, s.y, 118.0, 0xE9FFB0)
+                let _ = n.strike(s.x, s.y, 122.0, s.hurt, s.push, S_GARLIC, s.who)
+                n.patches.push(Patch { x: s.x, y: s.y, r: 92.0, kind: P_GARLIC, left: 2.8, seed: n.kills })
+                n.say(N_BOOM, s.x, 0.8, 1.1)
+            }
+            n.shots[i] = s
+            continue
+        }
+        if s.kind == S_SPIT || s.kind == S_STONE || s.kind == S_BOMB {
+            if s.left <= 0.0 {
+                if s.kind == S_SPIT {
+                    n.scare(s.x, s.y, 26.0, 1)
+                    n.patches.push(Patch { x: s.x, y: s.y, r: 30.0, kind: P_GOO, left: 3.0, seed: n.kills + 1 })
+                    n.bits_of(7, s.x, s.y, 5.0, 0, 0xA8F04A, 130.0)
+                    n.say(N_GOO, s.x, 0.5, 1.2)
+                } else if s.kind == S_BOMB {
+                    n.burst(s.x, s.y, 84.0, 0xFFA040)
+                    n.scare(s.x, s.y, 78.0, 1)
+                    n.say(N_BOOM, s.x, 0.7, 1.2)
+                } else {
+                    n.scare(s.x, s.y, 46.0, 1)
+                    n.bits_of(14, s.x, s.y, 8.0, 5, 0xB4C0D8, 220.0)
+                    n.shake = rk.min(26.0, n.shake + 7.0)
+                    n.say(N_STONE, s.x, 0.9, 0.7)
+                    for _ in 0..3u32 { let (x, y) = (s.x + n.near(-60.0, 60.0), s.y + n.near(-60.0, 60.0)); n.add(WALK, rk.clamp(x, 30.0, WIDE - 30.0), rk.clamp(y, 30.0, DEEP - 20.0), true) }
+                }
+            }
+            n.shots[i] = s
+            continue
+        }
+        if s.kind == S_NOTE {
+            for k in 0..n.people.to_u64() { let h = n.heroes[k]; if s.left > 0.0 && std.f32.hypot(h.x - s.x, h.y - s.y) < 25.0 && h.roll <= 0.0 && h.safe <= 0.0 && !h.down { n.wound(k, 1, s.x, s.y); s.left = 0.0 } }
+            n.shots[i] = s
+            continue
+        }
+        // Mine: they meet the dead.
+        let met = n.meet(mut s)
+        if s.kind == S_COFFIN {
+            if n.dice.chance(dt * 40.0) { n.bits_of(1, s.x, s.y, 4.0, 1, 0xFFFFFF, 90.0) }
+            if met > 0 { n.shake = rk.min(26.0, n.shake + 1.2) }
+            if s.left <= 0.0 || s.x < 0.0 || s.x > WIDE || s.y < 10.0 || s.y > DEEP {
+                s.left = 0.0
+                n.burst(s.x, s.y, 170.0, 0xFFB060)
+                let _ = n.strike(s.x, s.y, 175.0, s.hurt * 1.2, 560.0, 20, s.who)
+                n.bits_of(12, s.x, s.y, 20.0, 5, 0xA8623A, 330.0)
+                n.bits_of(9, s.x, s.y, 20.0, 7, 0xFFFFFF, 330.0)
+                n.shake = 22.0
+                n.still = 0.05
+                n.say(N_BOOM, s.x, 1.0, 0.8)
+            }
+        }
+        if s.x < -80.0 || s.x > WIDE + 80.0 || s.y < -10.0 || s.y > DEEP + 110.0 { s.left = 0.0 }
+        n.shots[i] = s
+    }
+    n.shots.retain({ (s) -> bool => s.left > 0.0 })
+    for k in 0..n.patches.len() {
+        let p = n.patches[k]
+        p.age += dt
+        p.left -= dt
+        match p.kind {
+            0 => { if p.age > 0.25 { n.scare(p.x, p.y, p.r * 0.72, 1) } }
+            1 => { if n.dice.chance(dt * 6.0) { let _ = n.strike(p.x, p.y, p.r, 3.0, 10.0, S_FIRE, 0) } }
+            2 => { if n.dice.chance(dt * 8.0) { let _ = n.strike(p.x, p.y, p.r, 3.0, 130.0, 22, 0) } }
+            4 => {
+                // The ring of a blow on the ground: jump over it with a roll.
+                let r = p.r * p.age / (p.age + rk.max(0.0, p.left))
+                for i in 0..n.people.to_u64() { let h = n.heroes[i]; let far = std.f32.hypot(h.x - p.x, h.y - p.y); if std.f32.abs(far - r) < 20.0 { n.wound(i, 1, p.x, p.y) } }
+            }
+            _ => {}
+        }
+        n.patches[k] = p
+    }
+    n.patches.retain({ (p) -> bool => p.left > 0.0 })
+}
+
+/// What a shot meets on its way in this frame.
+fn Night.meet(mut n: Night, mut s: Shot) -> u32 {
+    let met: u32 = 0
+    let v = std.f32.hypot(s.vx, s.vy) + 0.01
+    let (dx, dy) = (s.vx / v, s.vy / v)
+    let r = s.r
+    let i0 = rk.clamp((s.x - r - 26.0 + 100.0) / CELL, 0.0, GX.to_f32() - 1.0).to_u64()
+    let i1 = rk.clamp((s.x + r + 26.0 + 100.0) / CELL, 0.0, GX.to_f32() - 1.0).to_u64()
+    let j0 = rk.clamp((s.y - r - 26.0 + 100.0) / CELL, 0.0, GY.to_f32() - 1.0).to_u64()
+    let j1 = rk.clamp((s.y + r + 26.0 + 100.0) / CELL, 0.0, GY.to_f32() - 1.0).to_u64()
+    for j in j0..j1 + 1 {
+        for i in i0..i1 + 1 {
+            let k = n.head[j * GX + i]
+            while k != NONE && s.holes > 0 {
+                let at = k.to_u64()
+                k = n.after[at]
+                if at >= n.foes.len() { continue }
+                let f = n.foes[at]
+                if f.done || f.state == UNDER || f.mute > 0.0 && s.kind != S_NAIL && s.kind != S_PELLET { continue }
+                let (ox, oy) = (f.x - s.x, f.y - s.y)
+                let room = r + radius(f.kind)
+                if ox * ox + oy * oy > room * room { continue }
+                met += 1
+                if s.kind == S_COFFIN {
+                    // They fly to both sides like skittles.
+                    let side: f32 = if ox * -dy + oy * dx > 0.0 { 1.0 } else { -1.0 }
+                    n.foes[at].mute = 0.25
+                    n.hurt(at, s.hurt, dx * 0.8 - dy * side * 0.6, dy * 0.8 + dx * side * 0.6, s.push, s.kind, s.who)
+                    continue
+                }
+                if s.kind != S_NAIL && s.kind != S_PELLET { n.foes[at].mute = if s.kind == S_GHOST { 0.2 } else { 0.05 } }
+                n.hurt(at, s.hurt, dx, dy, s.push, s.kind, s.who)
+                s.holes -= 1
+                if s.holes == 0 { s.left = 0.0 }
+            }
+        }
+    }
+    if s.holes > 0 {
+        for i in 0..n.bosses.len() {
+            let b = n.bosses[i]
+            if b.life <= 0.0 || b.away() { continue }
+            if std.f32.hypot(b.x - s.x, b.y - s.y) < r + b.r {
+                met += 1
+                n.hurt_boss(i, s.hurt, s.kind)
+                n.bits_of(1, s.x, s.y, 40.0, 0, b.goo(), 110.0)
+                s.left = 0.0
+                s.holes = 0
+            }
+        }
+    }
+    met
+}

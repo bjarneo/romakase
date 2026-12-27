@@ -24,6 +24,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -60,24 +61,11 @@ void draw_splash(rk::GlRenderer& r, const rk::Scheme& sc, float seconds, float o
     r.draw_tiles(cx - 44 * unit, 647, 15, unit, std::fmod(seconds * 18, 20.f), 5, sc, opacity);
 }
 
-// The buttons of --press, by their name on the pad.
-rk::Action action_named(const std::string& name) {
-    static const std::pair<const char*, rk::Action> kNames[] = {
-        {"left", rk::Action::Left}, {"right", rk::Action::Right}, {"up", rk::Action::Up}, {"down", rk::Action::Down},
-        {"a", rk::Action::Accept}, {"b", rk::Action::Back}, {"x", rk::Action::ActionX}, {"y", rk::Action::ActionY},
-        {"l1", rk::Action::PagePrev}, {"r1", rk::Action::PageNext}, {"start", rk::Action::Menu}, {"select", rk::Action::Filter},
-    };
-    for (const auto& [key, action] : kNames) {
-        if (name == key) return action;
-    }
-    std::fprintf(stderr, "romakase-ui: unknown button '%s'\n", name.c_str());
-    std::exit(2);
-}
-
 void print_usage() {
     std::printf(
         "Usage: romakase-ui [options]\n"
         "  --roms <dir>         ROM directory (default: /userdata/roms)\n"
+        "  --card-roms <dir>    ROM directory of the second card (default: /mnt/card/roms)\n"
         "  --media <dir>        Media directory (default: /userdata/media)\n"
         "  --scenes <dir>       Scene masters directory (default: /usr/share/romakase/scenes)\n"
         "  --bgm <path>         Background music file (default: /usr/share/romakase/audio/bgm.opus)\n"
@@ -90,7 +78,7 @@ void print_usage() {
         "  --shaders <dir>      More shaders (default: /userdata/system/shaders)\n"
         "  --community-dir <dir> Covers and installed games (default: /userdata/system/community)\n"
         "  --scheme <id>        Initial colour scheme override\n"
-        "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | splash | loading | power (screenshot only)\n"
+        "  --view <name>        Initial view: system | gamelist | menu | kids | community | welcome | profiles | splash | loading | power (screenshot only)\n"
         "  --press <list>       Buttons to press before the screenshot, for example a,down,start. =1234 types text\n"
         "  --at <seconds>       Time of the picture for --view loading (default: 0.9)\n"
         "  --windowed           Run in a 1280x720 window instead of fullscreen\n"
@@ -146,6 +134,7 @@ int main(int argc, char** argv) {
         };
 
         if (a == "--roms") paths.roms_dir = next("--roms");
+        else if (a == "--card-roms") paths.card_roms_dir = next("--card-roms");
         else if (a == "--media") paths.media_dir = next("--media");
         else if (a == "--scenes") paths.scenes_dir = next("--scenes");
         else if (a == "--bgm") { paths.bgm_path = next("--bgm"); bgm_override = true; }
@@ -292,6 +281,7 @@ int main(int argc, char** argv) {
         } else if (view_arg == "welcome" || screenshot_path.empty()) {
             ui.open_welcome(view_arg != "welcome");
         }
+        if (view_arg == "profiles" || screenshot_path.empty()) ui.open_picker(view_arg == "profiles");
 
         // Offscreen/hidden single-frame screenshot mode for verification.
         if (!screenshot_path.empty()) {
@@ -305,7 +295,7 @@ int main(int argc, char** argv) {
                 for (std::string name; std::getline(buttons, name, ',');) {
                     rk::LaunchRequest req;
                     const bool text = name.starts_with('=');
-                    ui.update(1.4, 0.05, text ? none : std::vector{action_named(name)}, true, 1, &req, text ? name.substr(1) : "");
+                    ui.update(1.4, 0.05, text ? none : std::vector{rk::action_named(name)}, true, 1, &req, text ? name.substr(1) : "");
                     if (!req.rom_path.empty()) std::printf("play %s/%s\n", req.system_id.c_str(), req.rom_filename.c_str());
                 }
                 ui.flush_state();
@@ -372,6 +362,21 @@ int main(int argc, char** argv) {
         rk::PowerButton power;
         rk::PowerPrompt prompt;
         const auto wants_quit = [&] { return std::find(actions.begin(), actions.end(), rk::Action::Quit) != actions.end(); };
+        const char* handheld_env = std::getenv("ROMAKASE_HANDHELD");
+        const bool handheld = handheld_env && std::string_view(handheld_env) == "1";
+        // A press lets a handheld sleep, also during a game (`game` is 0 without one). The game stands still at
+        // once, because the sleep starts a moment later. Returns false when the device has to stay awake.
+        const auto sleep = [&](pid_t game) {
+            if (!handheld || ui.no_sleep() || rk::read_update_state(paths).state == rk::SystemUpdate::State::Installing) {
+                return false;
+            }
+            ui.flush_state(); // the battery can become empty during the sleep
+            if (game > 0) kill(game, SIGSTOP);
+            const bool slept = rk::sleep_device();
+            power.take(); // a second press before the sleep
+            if (game > 0) kill(game, SIGCONT);
+            return slept;
+        };
         const auto ask_power = [&](bool in_game) {
             prompt.open(in_game, rk::read_update_state(paths).state == rk::SystemUpdate::State::Installing);
         };
@@ -434,7 +439,7 @@ int main(int argc, char** argv) {
             if (power.take()) {
                 had_activity = true;
                 if (prompt.is_open()) prompt.close();
-                else ask_power(false);
+                else if (!sleep(0)) ask_power(false);
             }
             if (prompt.is_open() && !wants_quit()) {
                 if (prompt.update(actions) == rk::PowerPrompt::Answer::TurnOff) {
@@ -484,7 +489,7 @@ int main(int argc, char** argv) {
                     draw_frame([&] { ui.render(now_sec); });
                     rk::wait_with_limit(game, left ? *left : HUGE_VAL,
                                         [&](int s) { if (left) ui.add_kids_seconds(s); }, status, 10.0,
-                                        [&] { return power.take() && (turn_off = ask_in_game(game)); });
+                                        [&] { return power.take() && !sleep(game) && (turn_off = ask_in_game(game)); });
                 }
 
                 ui.on_game_returned(launch_req, status != 0 && !covered);
@@ -517,7 +522,7 @@ int main(int argc, char** argv) {
             if (!reported) {
                 report_menu();
                 // romakase-session sets this variable. On another computer, the power button stays as it is.
-                if (std::getenv("ROMAKASE_DISPLAY")) power.start();
+                if (std::getenv("ROMAKASE_DISPLAY")) power.start(handheld);
             }
             reported = true;
 

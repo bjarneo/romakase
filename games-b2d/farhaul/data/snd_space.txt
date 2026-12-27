@@ -1,0 +1,65 @@
+loop sp_engine 0.3 sp_engine
+loop sp_warp 0.35 sp_warp
+loop sp_burn 0.6 sp_burn
+loop sp_beam 0.3 sp_beam
+loop sp_ray 0.4 sp_ray
+loop sp_flail 0.35 sp_flail
+loop sp_suck 0.45 sp_suck
+loop sp_tunnel 0.6 sp_tunnel
+sp_wreck 0.9 0.5 sp_wreck
+sp_page 0.45 0.05 sp_page
+sp_move 0.4 0.03 sp_move
+sp_course 0.55 0.1 sp_course
+sp_drive 0.5 0.5 sp_drive
+sp_road 0.5 0.8 sp_road
+sp_there 0.5 0.3 sp_there
+sp_boost 0.5 0.3 sp_boost
+sp_hot 0.45 0.5 sp_hot
+sp_shield 0.35 0.12 sp_shield
+sp_shield_down 0.6 0.5 sp_shield_down
+sp_hurt 0.7 0.12 sp_hurt
+sp_land 0.6 0.5 sp_land
+sp_dock 0.6 0.5 sp_dock
+sp_no 0.45 0.2 sp_no
+sp_gate 0.7 0.5 sp_gate
+sp_boom 0.65 0.08 sp_boom sp_boom2 sp_boom3
+sp_stone 0.5 0.08 sp_stone sp_stone2
+sp_break 0.6 0.06 sp_break sp_break2
+sp_mend 0.5 0.1 sp_mend
+sp_coin 0.32 0.04 sp_coin
+sp_take 0.45 0.05 sp_take
+sp_pea 0.3 0.04 sp_pea sp_pea2
+sp_fan 0.32 0.06 sp_fan
+sp_rocket 0.45 0.1 sp_rocket
+sp_egg 0.4 0.08 sp_egg
+sp_ice 0.35 0.06 sp_ice
+sp_big 0.7 0.3 sp_big
+sp_lock 0.45 0.1 sp_lock
+sp_turret 0.2 0.06 sp_turret
+sp_ting 0.4 0.05 sp_ting
+sp_tick 0.3 0.05 sp_tick
+sp_pop 0.5 0.04 sp_pop
+sp_alarm 0.6 0.6 sp_alarm
+sp_clank 0.5 0.08 sp_clank
+sp_clear 0.55 0.5 sp_clear
+sp_spit 0.4 0.08 sp_spit
+sp_soap 0.45 0.06 sp_soap
+sp_bell 0.4 0.12 sp_bell
+sp_wind 0.35 0.15 sp_wind
+sp_toast 0.45 0.1 sp_toast
+sp_door 0.4 0.1 sp_door
+sp_grump 0.45 0.3 sp_grump sp_grump2 sp_grump3
+sp_guard 0.8 0.5 sp_guard
+sp_hit 0.4 0.05 sp_hit
+sp_win 0.65 0.3 sp_win
+sp_whale 0.75 1.5 sp_whale
+sp_radio 0.35 0.2 sp_radio sp_radio2
+sp_siren 0.55 0.5 sp_siren
+sp_quack 0.6 0.1 sp_quack
+sp_horn 0.5 0.3 sp_horn
+sp_chest 0.6 0.1 sp_chest
+sp_beep 0.4 0.08 sp_beep
+sp_note 0.5 0.05 sp_note
+sp_stamp 0.6 0.1 sp_stamp
+sp_giant 0.6 0.8 sp_giant
+sp_sneeze 0.9 0.5 sp_sneeze

@@ -1,0 +1,100 @@
+/// The old city: Dust Drone, Lamp Post, Gate Guard and Hollow Choir.
+namespace game
+
+fn Ground.fo_city(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind) {
+    let _ = i
+    let speed = kind.speed * s.quick
+    f.spin += s.dt * (4.0 + f.go * 14.0)
+    match f.kind {
+        // Cleans the floor in straight lines, and the hauler is dirt.
+        28 => match f.mood {
+            2 => {
+                // Always along the streets: to the side, or up and down.
+                f.m -= s.dt
+                if f.m <= 0.0 || f.bump { f.m = w.random.range(0.7, 1.4); let flat = if f.bump { abs(f.wx) < 1.0 } else { abs(s.dx) > abs(s.dy) }; f.ax = if flat { if s.dx > 0.0 { 0.0 } else { TURN * 0.5 } } else if s.dy > 0.0 { TURN * 0.25 } else { -TURN * 0.25 } }
+                f.want(cos(f.ax), sin(f.ax), speed)
+                if s.far < 330.0 && f.wait <= 0.0 { f.to(FO_SIGN); f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 430.0, 26.0, kind.sign + 0.1); w.fo_voice(mut ears, f, "wake", 0.7) }
+            }
+            3 => { f.want(-cos(f.ax), -sin(f.ax), 40.0); f.dir = f.ax; f.go = 1.0; f.lean_to = -0.08; if f.t > kind.sign { f.to(FO_ACT); f.dir = f.ax; f.push(f.ax, 440.0); w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 0.8, 0.8) } }
+            4 => {
+                f.grip = 0.4
+                if w.random.chance(s.dt * 30.0) { w.burst(f.x, f.y, 4.0, 1, 0xD8C8A8, 1, 80.0) }
+                if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 17.0, 300.0, 1) { f.n = 1 }
+                if f.t > 0.85 || f.bump { w.fo_zone(B_CLOUD, f.x, f.y, 58.0 * f.size, 2.4, 0xC8B898); w.fo_say(mut ears, "fo_soft", f.x, f.y, 0.7, 0.7); f.to(FO_REST) }
+            }
+            // The bag is full.
+            _ => { f.want(0.0, 0.0, 0.0); f.squash = 0.05 * sin(f.age * 30.0); if f.t > 1.1 { f.to(FO_HUNT); f.wait = w.random.range(1.4, 2.4) } }
+        }
+        // It stands in the street and shines, until one stands under it.
+        29 => match f.mood {
+            2 => { if s.far > 95.0 { f.want(s.wx, s.wy, speed) } else { f.want(-s.dy * f.side, s.dx * f.side, speed * 0.5) }; if s.far < 175.0 && f.wait <= 0.0 { f.to(FO_SIGN); f.ax = atan2(s.dy, s.dx); let far = rk.clamp(s.far, 60.0, 125.0 * f.size); w.fo_mark(B_SIGN, f.x + cos(f.ax) * far, f.y + sin(f.ax) * far, 52.0 * f.size, kind.sign + 0.12, 99, 0xFFFFFF); f.m = far; w.fo_voice(mut ears, f, "wake", 0.7) } else if s.far > 520.0 { f.to(FO_IDLE); f.play = 4; f.awake = false } }
+            3 => { f.want(0.0, 0.0, 0.0); f.dir = f.ax; f.lean_to = -0.3; if f.t > kind.sign { f.to(FO_ACT); w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 0.7, 0.9) } }
+            4 => {
+                f.want(0.0, 0.0, 0.0)
+                f.dir = f.ax
+                f.lean += 9.0 * s.dt
+                f.lean_to = 1.35
+                if f.once(0, 0.13) {
+                    let (x, y) = (f.x + cos(f.ax) * f.m, f.y + sin(f.ax) * f.m)
+                    if hypot(w.hero.x - x, w.hero.y - y) < 58.0 * f.size { let _ = w.fo_hit(b, mut ears, 1, f.x, f.y, 260.0) }
+                    w.shake += 4.0
+                    w.burst(x, y, 6.0, 0, 0xFFE08A, 8, 220.0)
+                    w.burst(x, y, 4.0, 1, 0xD8C8A8, 5, 120.0)
+                    w.fo_say(mut ears, "fo_clang", f.x, f.y, 1.0, 0.7)
+                }
+                if f.t > 0.4 { f.to(FO_REST); f.lean_to = 1.1 }
+            }
+            // It lies there for a moment, then it stands up like nothing was.
+            _ => { f.want(0.0, 0.0, 0.0); f.dir = f.ax; f.lean_to = if f.t < 0.9 { 1.1 } else { 0.0 }; if f.t > 1.4 { f.to(FO_HUNT); f.wait = w.random.range(0.8, 1.6) } }
+        }
+        // Marches along the streets with its sign in front. It does not know another way.
+        30 => match f.mood {
+            2 => {
+                let flat = abs(s.dx) > abs(s.dy) * (if f.how == 1 { 0.6 } else { 1.5 })
+                f.how = if flat { 1 } else { 0 }
+                let (x, y): (f32, f32) = if flat { (if s.dx > 0.0 { 1.0 } else { -1.0 }, 0.0) } else { (0.0, if s.dy > 0.0 { 1.0 } else { -1.0 }) }
+                if s.far > 80.0 { f.want(x, y, speed) } else { f.want(0.0, 0.0, 0.0) }
+                if f.bump { f.want(s.wx, s.wy, speed) }
+                if s.far < 370.0 && f.wait <= 0.0 { f.to(FO_SIGN); f.how = if s.far < 145.0 { 1 } else { 2 }; f.ax = atan2(s.dy, s.dx); if f.how == 2 { w.fo_path(f.x, f.y, f.ax, 470.0, 40.0, kind.sign + 0.1) }; w.fo_voice(mut ears, f, "wake", 0.9) }
+            }
+            3 => { f.want(0.0, 0.0, 0.0); f.lean_to = -0.12; if f.how == 2 { f.dir = f.ax; f.go = 1.0; f.walk += s.dt * 14.0 }; if f.t > kind.sign { f.to(FO_ACT); f.kick(-0.2); if f.how == 2 { f.dir = f.ax; f.push(f.ax, 370.0) } } }
+            4 => {
+                f.lean_to = 0.16
+                if f.how == 1 {
+                    f.want(0.0, 0.0, 0.0)
+                    if f.once(0, 0.06) { let (x, y) = (f.x + cos(f.dir) * 62.0 * f.size, f.y + sin(f.dir) * 62.0 * f.size); if hypot(w.hero.x - x, w.hero.y - y) < 88.0 * f.size { let _ = w.fo_hit(b, mut ears, 1, f.x, f.y, 420.0) }; w.fo_ring(x, y, 230.0, 130.0 * f.size, 0xFFFFFF); w.shake += 6.0; w.fo_say(mut ears, "fo_clang", f.x, f.y, 1.0, 0.6); w.burst(x, y, 6.0, 3, 0x8A7A6A, 8, 220.0) }
+                    if f.t > 0.5 { f.to(FO_REST) }
+                    return
+                }
+                f.grip = 0.4
+                if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 18.0, 480.0, 1) { f.n = 1 }
+                if f.bump { f.to(FO_REST); f.dizzy = 1.8; w.shake += 8.0; w.fo_say(mut ears, "fo_clang", f.x, f.y, 1.0, 0.5); return }
+                if f.t > 1.15 { f.to(FO_REST) }
+            }
+            _ => { f.want(0.0, 0.0, 0.0); if f.t > 1.1 { f.to(FO_HUNT); f.wait = w.random.range(1.2, 2.2) } }
+        }
+        // Three masks, and each one has its own song. A mask breaks with each third of its life.
+        _ => {
+            let many = floor(f.life / f.full * 2.99) + 1.0
+            if many < f.many { if f.many < 5.0 { w.burst(f.x, f.y, 100.0, 3, 0xFFF1CF, 9, 260.0); w.fo_say(mut ears, "fo_ice", f.x, f.y, 0.8, 0.7); f.shock = 0.3; f.kick(-0.2) }; f.many = many }
+            f.hover = 26.0 + 8.0 * sin(f.age * 2.0)
+            match f.mood {
+                2 => { f.keep(s, 190.0, 310.0, speed); if s.far < 430.0 && f.wait <= 0.0 { f.to(FO_SIGN); f.how = w.random.below(f.many.to_u64()).to_u32(); w.fo_say(mut ears, "fo_song", f.x, f.y, 0.6, 0.8 + 0.3 * f.how.to_f32()) } }
+                3 => { f.want(0.0, 0.0, 0.0); f.lean_to = 0.1 * sin(f.t * 12.0); f.hover = 52.0; if f.t > kind.sign { f.to(FO_ACT); f.kick(0.12) } }
+                4 => {
+                    f.want(0.0, 0.0, 0.0)
+                    match f.how {
+                        // The happy one: a fan of notes.
+                        0 => { let q = f.n; if q < 2 && f.t > q.to_f32() * 0.3 { f.n += 1; w.fo_fan(B_NOTE, f.x, f.y, 60.0, atan2(s.dy, s.dx) + (if q == 1 { 0.12 } else { 0.0 }), 1.0, if f.elder { 7 } else { 5 }, 210.0, 0xFFFFFF); w.fo_say(mut ears, "fo_note", f.x, f.y, 0.8, 1.0 + 0.2 * q.to_f32()) } }
+                        // The sad one: large tears.
+                        1 => { let q = f.n; if q < 6 && f.t > q.to_f32() * 0.12 { f.n += 1; let off: f32 = if q == 0 { 0.0 } else { 130.0 }; let (x, y) = w.fo_lead(s, 0.5); let (px, py) = (x + w.random.range(-off, off), y + w.random.range(-off, off)); w.fo_throw(B_DROP, px, py, 330.0, px, py, 0.95, 15.0, 99, 0x8FD0FF) } }
+                        // The angry one: to all sides.
+                        _ => { if f.once(0, 0.0) { w.fo_ring(f.x, f.y, 230.0, 250.0, 0xFFFFFF); for q in 0..8u32 { w.fo_shoot(B_SHOT, f.x, f.y, 50.0, q.to_f32() * TURN / 8.0 + f.seed, 190.0, 0xFFFFFF) }; w.fo_voice(mut ears, f, "bite", 1.0) } }
+                    }
+                    if f.t > 0.85 { f.to(FO_REST) }
+                }
+                _ => { f.want(-s.dx, -s.dy, speed * 0.4); if f.t > 0.9 { f.to(FO_HUNT); f.wait = w.random.range(1.2, 2.2) } }
+            }
+        }
+    }
+}

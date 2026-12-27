@@ -1,0 +1,196 @@
+/// What all parts share: where the player goes next, what one hears, small helpers, and the talk box.
+namespace game
+
+const INK: u32 = 0x1D1420
+const TURN: f32 = 6.2831853
+
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn hypot(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn atan2(y: f32, x: f32) -> f32 { std.f32.atan2(y, x) }
+fn floor(x: f32) -> f32 { std.f32.floor(x) }
+fn hex(c: u32) -> b2d.Color { b2d.hex(c) }
+/// A shade of a colour: a number from the ink (0) over the colour (1) to white (2).
+fn tone(c: u32, k: f32) -> b2d.Color { if k <= 1.0 { b2d.hex(INK).mix(b2d.hex(c), k) } else { b2d.hex(c).mix(b2d.hex(0xFFFFFF), k - 1.0) } }
+
+/// What a part of the game wants after a frame. `Stay` goes on.
+@derive(Copy, Eq)
+enum Go {
+    Stay
+    /// From space to a planet, and to a station.
+    Land { planet: u32 }
+    Dock { station: u32 }
+    /// From the pilot seat, from the ground and from the station into the ship.
+    Inside
+    /// From the inside: to the seat, and out of the door.
+    Seat
+    Out
+    /// From the seat on a planet or in a dock: up to space.
+    Leave
+    /// Through a gate to another sun.
+    Jump { sun: u32 }
+    /// The large map, and back from it.
+    Chart
+    Back
+    /// The hauler fell on a planet, or the ship broke in space.
+    Fell
+    Wrecked
+    /// The last lamp burns.
+    End
+}
+
+// ---------------------------------------------------------------------------------------------- sound
+
+/// One sound that a part wants to play now.
+struct Noise { name: str, volume: f32, pitch: f32, pan: f32 }
+/// A part writes here what one hears. The main loop plays it.
+struct Ears {
+    list: Vec<Noise>
+    /// Loops that sound in this frame: name, volume, pitch. A loop that nobody asks for gets quiet.
+    loops: Vec<Noise>
+    /// The music that plays now: the name of a file without its end. An empty name is silence.
+    song: str
+}
+fn Ears.new() -> Ears { Ears { list: [], loops: [], song: "" } }
+fn Ears.play(mut e: Ears, name: str) { e.play_with(name, 1.0, 1.0, 0.0) }
+fn Ears.play_with(mut e: Ears, name: str, volume: f32, pitch: f32, pan: f32) { if e.list.len() < 24 { e.list.push(Noise { name: name.clone(), volume, pitch, pan }) } }
+/// Ask for a loop in each frame in which it sounds.
+fn Ears.hum(mut e: Ears, name: str, volume: f32, pitch: f32) { e.loops.push(Noise { name: name.clone(), volume, pitch, pan: 0.0 }) }
+
+/// One entry of a list of sounds. The files data/snd_*.txt have one line for each sound: NAME VOLUME REST FILE [FILE ...].
+/// VOLUME is its normal loudness, REST the seconds until it can sound again, and one of the files plays each time.
+/// A line `loop NAME VOLUME FILE` is a loop.
+struct Voice { name: str, volume: f32, rest: f32, wait: f32, files: Vec<b2d.Sound> }
+struct Hum { name: str, volume: f32, now: f32, pitch: f32, on: bool, loop_: b2d.Loop }
+struct Sounds { voices: Vec<Voice>, hums: Vec<Hum>, song: str, next: str, wait: f32 }
+
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    let s = Sounds { voices: [], hums: [], song: "", next: "", wait: 0.0 }
+    for part in ["core", "space", "ground", "land", "foes", "inside"] {
+        let bytes = b2d.read_file("snd_${part}.txt") catch { _ => [] }
+        let text = std.text.from_utf8(bytes) ?? ""
+        for line in text.lines() {
+            let f = line.split(" ")
+            if f.len() < 4 { continue }
+            if f[0] == "loop" {
+                let sound = g.load_sound("${f[3]}.ogg")?
+                let l = g.play_loop(sound, b2d.Play { volume: 0.0 })
+                g.pause_loop(l, true)
+                s.hums.push(Hum { name: f[1].clone(), volume: number(f[2]), now: 0.0, pitch: 1.0, on: false, loop_: l })
+                continue
+            }
+            let files: Vec<b2d.Sound> = []
+            for i in 3..f.len() { files.push(g.load_sound("${f[i]}.ogg")?) }
+            s.voices.push(Voice { name: f[0].clone(), volume: number(f[1]), rest: number(f[2]), wait: 0.0, files: move files })
+        }
+    }
+    s
+}
+/// Play all that the parts asked for, and change the music slowly.
+fn Sounds.play(mut s: Sounds, mut g: b2d.Game, mut e: Ears, dt: f32, loud: f32) needs { b2d.Host } fails { b2d.Error } {
+    for i in 0..s.voices.len() { s.voices[i].wait = rk.max(0.0, s.voices[i].wait - dt) }
+    for n in e.list {
+        for i in 0..s.voices.len() {
+            if s.voices[i].name != n.name || s.voices[i].wait > 0.0 { continue }
+            s.voices[i].wait = s.voices[i].rest
+            let k = g.random_below(s.voices[i].files.len())
+            g.play_with(s.voices[i].files[k], b2d.Play { volume: rk.clamp(n.volume * s.voices[i].volume * loud, 0.0, 1.2), pitch: n.pitch * g.random(0.95, 1.05), pan: rk.clamp(n.pan, -0.9, 0.9) })
+        }
+    }
+    for i in 0..s.hums.len() {
+        let (want, pitch) = (0.0f32, s.hums[i].pitch)
+        for n in e.loops { if n.name == s.hums[i].name { want = rk.max(want, n.volume); pitch = n.pitch } }
+        s.hums[i].now += (want - s.hums[i].now) * rk.ease(7.0, dt)
+        s.hums[i].pitch += (pitch - s.hums[i].pitch) * rk.ease(6.0, dt)
+        let on = s.hums[i].now > 0.01
+        if on != s.hums[i].on { s.hums[i].on = on; g.pause_loop(s.hums[i].loop_, !on) }
+        if on { g.change_loop(s.hums[i].loop_, b2d.Play { volume: s.hums[i].now * s.hums[i].volume * loud, pitch: s.hums[i].pitch }) }
+    }
+    e.list.clear()
+    e.loops.clear()
+    if e.song != s.song {
+        // The file opens in the background, so that no frame is long.
+        if e.song == "" { g.stop_music(); s.song = "" } else if g.prepare_music("${e.song}.ogg") {
+            // A song that is not there is silence, and not the end of the game.
+            try { g.play_music_with("${e.song}.ogg", b2d.Song { fade: 1.2 })? } catch { _ => {} }
+            g.music_volume(0.5)
+            s.song = e.song.clone()
+        }
+    }
+}
+/// Hold all loops, for the pause screen.
+fn Sounds.hush(mut s: Sounds, mut g: b2d.Game) needs { b2d.Host } { for i in 0..s.hums.len() { if s.hums[i].on { s.hums[i].on = false; s.hums[i].now = 0.0; g.pause_loop(s.hums[i].loop_, true) } } }
+
+// ---------------------------------------------------------------------------------------------- the talk box
+
+/// Somebody says something, one line after the other. A goes on.
+/// `told` is the first step of the story that nobody has told yet, and `quiet` counts the time since it waits.
+struct Talk { list: Vec<Line>, at: u64, shown: f32, age: f32, told: u32, quiet: f32 }
+fn Talk.new() -> Talk { Talk { list: [], at: 0, shown: 0.0, age: 0.0, told: 0, quiet: 0.0 } }
+fn Talk.on(t: Talk) -> bool { t.at < t.list.len() }
+fn Talk.say(mut t: Talk, who: u32, text: str) { if !t.on() { t.list.clear(); t.at = 0; t.shown = 0.0; t.age = 0.0 }; t.list.push(Line { who, text: text.clone() }) }
+fn Talk.update(mut t: Talk, mut ears: Ears, hit: bool, dt: f32) {
+    if !t.on() { return }
+    t.age += dt
+    let long = t.list[t.at].text.len().to_f32()
+    let was = t.shown
+    t.shown = rk.min(long, t.shown + dt * 46.0)
+    if floor(t.shown / 3.0) != floor(was / 3.0) { ears.play_with("talk", 0.5, 0.8 + 0.09 * (t.list[t.at].who % 7).to_f32(), 0.0) }
+    if hit && t.age > (if t.at == 0 { 0.5 } else { 0.15 }) {
+        if t.shown < long { t.shown = long } else { t.at += 1; t.shown = 0.0; t.age = 0.0; ears.play("page") }
+    }
+}
+fn Talk.draw(t: Talk, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    if !t.on() { return }
+    let s = t.list[t.at].clone()
+    let w = rk.min(v.w - 40.0, 1000.0)
+    let (x, y) = ((v.w - w) * 0.5, v.h - 210.0)
+    v.hud(mut g)
+    let color = if s.who == 99 { HERO_COLORS[b.who.to_u64()] } else { PERSON[s.who.to_u64()].color }
+    rk.panel(mut g, l, x, y, w, 176.0, hex(0x26222A))
+    g.color(tone(color, 0.75))
+    g.round_rect(x + 14.0, y + 14.0, 142.0, 142.0, 14.0)
+    if s.who == 99 { draw_hero_face(mut g, a, b.who, x + 85.0, y + 88.0, 1.0) } else { draw_face(mut g, a, s.who, x + 85.0, y + 88.0, 1.0, g.time().to_f32(), t.shown < s.text.len().to_f32()) }
+    rk.words(mut g, l, if s.who == 99 { HERO_NAMES[b.who.to_u64()] } else { PERSON_NAME[s.who.to_u64()] }, x + 180.0, y + 34.0, 30.0, tone(color, 1.35), .Left)
+    g.font(l.font.sized(28.0))
+    g.color(l.paper)
+    let n = s.text.floor_char_boundary(t.shown.to_u64())
+    let part = "${s.text[0..n]}"
+    g.text_in(part, x + 180.0, y + 58.0, w - 210.0, .Left)
+    if t.shown >= s.text.len().to_f32() { rk.words(mut g, l, "A", x + w - 34.0, y + 146.0 + 4.0 * sin(g.time().to_f32() * 6.0), 28.0, l.main, .Middle) }
+}
+
+// ---------------------------------------------------------------------------------------------- pictures
+
+/// All pictures. Each part has its own sheet and its own struct.
+struct Art {
+    core: CoreArt
+    space: SpaceArt
+    fight: FightArt
+    land: LandArt
+    foes: FoeArt
+    inside: InsideArt
+    glow: b2d.Image
+    white: b2d.Image
+    /// The font for large names.
+    title: b2d.Font
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    Art { core: CoreArt.load(mut g)?, space: SpaceArt.load(mut g)?, fight: FightArt.load(mut g)?, land: LandArt.load(mut g)?, foes: FoeArt.load(mut g)?, inside: InsideArt.load(mut g)?, glow: rk.glow(mut g), white: rk.white(mut g), title: g.load_font("title.ttf", 100.0)? }
+}
+/// Large words with a thick outline and two tones.
+fn big_words(mut g: b2d.Game, f: b2d.Font, s: str, x: f32, y: f32, size: f32, color: b2d.Color) needs { b2d.Host } {
+    g.font(f.sized(size))
+    let (w, h) = (g.text_width(s), g.line_height())
+    let (left, top, thick) = (x - w * 0.5, y - h * 0.5, size * 0.085)
+    g.color(hex(INK))
+    for i in 0..18u32 {
+        let k = i.to_f32() / 18.0 * TURN
+        g.text(s, left + cos(k) * thick, top + sin(k) * thick + rk.max(0.0, sin(k)) * thick * 0.9)
+    }
+    g.color(color.mix(hex(INK), 0.3))
+    g.text(s, left, top + size * 0.03)
+    g.color(color)
+    g.text(s, left, top)
+}

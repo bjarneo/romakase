@@ -1,0 +1,291 @@
+/// The large map: page 1 is this sun with all its places, and page 2 the six suns with their gates.
+namespace game
+
+/// A place on the map: its course number and where it is.
+@derive(Copy)
+struct SpSpot { course: u32, x: f32, y: f32 }
+struct Chart {
+    /// The course number of the place under the mark.
+    at: u32
+    page: u32 = 0
+    /// The sun under the mark on page 2.
+    sun: u32
+    t: f32 = 0.0
+    /// The page as it is shown, which follows slowly, and the time since a course is set.
+    turn: f32 = 0.0
+    set: f32 = 0.0
+    mark_x: f32 = 0.0
+    mark_y: f32 = 0.0
+    roads: Vec<SpRoad>
+    way: Vec<(f32, f32)>
+}
+fn sp_spots(b: Book, sun: u32) -> Vec<SpSpot> {
+    let out: Vec<SpSpot> = []
+    for i in 0..PER_SUN { let n = sun * PER_SUN + i; out.push(SpSpot { course: n + 1, x: PLANET[n.to_u64()].x, y: PLANET[n.to_u64()].y }) }
+    for i in 0..2u32 { let n = sun * 2 + i; out.push(SpSpot { course: n + 101, x: STATION[n.to_u64()].x, y: STATION[n.to_u64()].y }) }
+    let s = SUN[sun.to_u64()]
+    if sun < 5 { out.push(SpSpot { course: 201, x: s.gate_x, y: s.gate_y }) }
+    if sun > 0 { out.push(SpSpot { course: 202, x: s.back_x, y: s.back_y }) }
+    let _ = b
+    out
+}
+fn Chart.new(b: Book) -> Chart {
+    let c = Chart { at: b.course, sun: b.sun, roads: sp_roads(b), way: [] }
+    let spots = sp_spots(b, b.sun)
+    let ok = false
+    for s in spots { if s.course == c.at { ok = true } }
+    if !ok {
+        // The goal of the story, or the nearest place.
+        let goal = STEP[b.step.to_u64()].course
+        let best: f32 = 1.0e12
+        for s in spots { let d = if s.course == goal { 0.0 } else { hypot(s.x - b.x, s.y - b.y) + 1.0 }; if d < best { best = d; c.at = s.course } }
+    }
+    for s in spots { if s.course == c.at { c.mark_x = s.x; c.mark_y = s.y } }
+    c.way = sp_way(b, c.roads, b.x, b.y)
+    c
+}
+fn Chart.update(mut c: Chart, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) -> Go {
+    c.t += dt
+    c.turn += (c.page.to_f32() - c.turn) * rk.ease(12.0, dt)
+    if c.set > 0.0 { c.set += dt; if c.set > 0.55 { return .Back }; return .Stay }
+    if h.l_hit || h.r_hit && c.t > 0.15 { c.page = 1 - c.page; ears.play("sp_page") }
+    if h.b_hit || h.c_hit { ears.play("sp_page"); return .Back }
+    if c.page == 0 {
+        let spots = sp_spots(b, b.sun)
+        let here = spots[0]
+        for s in spots { if s.course == c.at { here = s } }
+        if h.step_x != 0 || h.step_y != 0 {
+            // The nearest place in the direction that one presses.
+            let q = atan2(h.step_y.to_f32(), h.step_x.to_f32())
+            let (best, at) = (1.0e12f32, c.at)
+            for s in spots {
+                if s.course == c.at { continue }
+                let off = abs(rk.turn_to(q, atan2(s.y - here.y, s.x - here.x)))
+                if off > 1.35 { continue }
+                let d = hypot(s.x - here.x, s.y - here.y) * (1.0 + off * off * 1.6)
+                if d < best { best = d; at = s.course }
+            }
+            if at != c.at { c.at = at; ears.play("sp_move") }
+        }
+        for s in spots { if s.course == c.at { c.mark_x += (s.x - c.mark_x) * rk.ease(16.0, dt); c.mark_y += (s.y - c.mark_y) * rk.ease(16.0, dt) } }
+        if h.a_hit {
+            if b.course == c.at { b.course = 0; c.way.clear(); ears.play("sp_no") } else { b.course = c.at; c.way = sp_way(b, c.roads, b.x, b.y); c.set = 0.01; ears.play("sp_course") }
+        }
+    } else {
+        if h.step_x > 0 && c.sun < 5 { c.sun += 1; ears.play("sp_move") }
+        if h.step_x < 0 && c.sun > 0 { c.sun -= 1; ears.play("sp_move") }
+        if h.step_y != 0 { c.sun = if c.sun < 3 { c.sun + 3 } else { c.sun - 3 }; ears.play("sp_move") }
+        if h.a_hit { c.page = 0; ears.play("sp_page") }
+    }
+    .Stay
+}
+fn Chart.draw(c: Chart, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.max(v.w, v.h) * 1.1 / 960.0
+    g.color(hex(0x9A94C0))
+    g.place(a.space.skies[(if c.page == 0 { b.sun } else { c.sun }).to_u64()], b2d.Place { x: v.w * 0.5, y: v.h * 0.5, sx: k, sy: k })
+    g.color(hex(0x0C0E24).with_alpha(0.62))
+    g.rect(0.0, 0.0, v.w, v.h)
+    if c.turn < 0.5 { c.draw_sun(mut g, v, l, a, b, 1.0 - c.turn * 2.0) } else { c.draw_all(mut g, v, l, a, b, c.turn * 2.0 - 1.0) }
+    rk.help(mut g, l, v, if c.page == 0 { ["A", if b.course == c.at { "Take the course away" } else { "Fly there" }, "B", "Back", "L R", "All suns"] } else { ["A", "This sun", "B", "Back", "L R", "Map of ${SUN_NAME[b.sun.to_u64()]}"] })
+}
+/// Page 1.
+fn Chart.draw_sun(c: Chart, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, show: f32) needs { b2d.Host } {
+    let sun = SUN[b.sun.to_u64()]
+    let spots = sp_spots(b, b.sun)
+    let side: f32 = 318.0
+    // The map fits in the place left of the box.
+    let (lo_x, hi_x, lo_y, hi_y) = (rk.min(-4000.0, b.x), rk.max(4000.0, b.x), rk.min(-4000.0, b.y), rk.max(4000.0, b.y))
+    for s in spots { lo_x = rk.min(lo_x, s.x); hi_x = rk.max(hi_x, s.x); lo_y = rk.min(lo_y, s.y); hi_y = rk.max(hi_y, s.y) }
+    let (w, h) = (v.w - side - 150.0, v.h - 250.0)
+    let k = rk.min(w / (hi_x - lo_x), h / (hi_y - lo_y))
+    let (ox, oy) = ((v.w - side) * 0.5 - (lo_x + hi_x) * 0.5 * k, 62.0 + (v.h - 120.0) * 0.5 - (lo_y + hi_y) * 0.5 * k)
+    let t = c.t
+    rk.words(mut g, l, SUN_NAME[b.sun.to_u64()], 34.0, 44.0, 44.0, hex(sun.color).mix(hex(0xFFFFFF), 0.35), .Left)
+    g.font(l.font.sized(44.0))
+    let name = g.text_width(SUN_NAME[b.sun.to_u64()])
+    for i in 0..PER_SUN { draw_sign(mut g, a, if b.lamps[(b.sun * PER_SUN + i).to_u64()] { SIGN_LAMP } else { SIGN_DARK }, 34.0 + name + 36.0 + i.to_f32() * 34.0, 44.0, 0.0, 0.72) }
+    // The ways of the planets and the two belts of stones.
+    g.line_width(2.0)
+    for i in 0..PER_SUN { let p = PLANET[(b.sun * PER_SUN + i).to_u64()]; g.color(hex(0xFFFFFF).with_alpha(0.12)); g.circle_line(ox, oy, hypot(p.x, p.y) * k) }
+    for (r, n) in [(32000.0f32 + b.sun.to_f32() * 1500.0, 46u32), (49000.0 + b.sun.to_f32() * 900.0, 64)] {
+        for i in 0..n { let q = i.to_f32() / n.to_f32() * TURN + t * 0.01; let d = (r + 1700.0 * (sp_hash(i.to_i64(), 1, 71) - 0.5)) * k; let (px, py) = (ox + cos(q) * d, oy + sin(q) * d); if px > v.w - side - 26.0 || py > v.h - 62.0 || py < 70.0 { continue }; g.color(hex(0xA59CC4).with_alpha(0.55)); g.circle(px, py, 1.6 + 2.0 * sp_hash(i.to_i64(), 2, 71)) }
+    }
+    // Star roads.
+    for r in c.roads {
+        g.color(hex(0xFFC83B).with_alpha(0.25))
+        g.line_width(11.0)
+        g.line(ox + r.ax * k, oy + r.ay * k, ox + r.bx * k, oy + r.by * k)
+        g.color(hex(0xFFE9A0))
+        g.line_width(3.5)
+        g.line(ox + r.ax * k, oy + r.ay * k, ox + r.bx * k, oy + r.by * k)
+    }
+    // The course: points that run.
+    if b.course > 0 && c.way.len() > 0 {
+        let (px, py) = (ox + b.x * k, oy + b.y * k)
+        let run = sp_wrap(t * 26.0, 18.0)
+        for q in c.way {
+            let (qx, qy) = (ox + q.0 * k, oy + q.1 * k)
+            let long = rk.max(0.1, hypot(qx - px, qy - py))
+            while run < long { g.color(hex(0x74F2D6)); g.circle(px + (qx - px) * run / long, py + (qy - py) * run / long, 4.0); run += 18.0 }
+            run -= long
+            px = qx
+            py = qy
+        }
+    }
+    sp_sun(mut g, a, b.sun, ox, oy, rk.clamp(sun.r * k * 2.6, 13.0, 30.0), t)
+    let goal = STEP[b.step.to_u64()].course
+    for s in spots {
+        let (x, y) = (ox + s.x * k, oy + s.y * k)
+        let on = s.course == c.at
+        let z = if on { 1.28 + 0.05 * sin(t * 5.0) } else { 1.0 }
+        if s.course < 101 {
+            let n = s.course - 1
+            let p = PLANET[n.to_u64()]
+            let r = (19.0 + (p.r - 850.0) * 0.022) * z
+            if b.lamps[n.to_u64()] { g.blend(.Add); g.color(hex(0xFFE08A).with_alpha(0.75)); rk.glow_at(mut g, a.glow, x, y, r * 2.7); g.blend(.Alpha) }
+            sp_planet(mut g, a, n, x, y, r, SpPlanetPose { t, light: atan2(-s.y, -s.x), lamp: b.lamps[n.to_u64()], shut: n == LAST && !sp_last_open(b), px: r * v.s, beam: false })
+            if b.lamps[n.to_u64()] { draw_sign(mut g, a, SIGN_LAMP, x + r * 0.95, y - r * 0.95, 0.0, 0.62) }
+        } else if s.course < 200 { g.color(hex(0xFFFFFF)); sp_station(mut g, a, s.course - 101, x, y, 0.078 * z, t) } else {
+            let up = s.course == 201
+            sp_gate(mut g, a, x, y, 19.0 * z, !up || b.gate_open(b.sun), b.lit_at(b.sun), 0, SUN[(if up { b.sun + 1 } else { b.sun - 1 }).to_u64()].color, t)
+            if up && !b.gate_open(b.sun) { draw_sign(mut g, a, SIGN_LOCK, x, y, 0.0, 0.8) }
+        }
+        if s.course == goal && b.begun { let up = 7.0 * abs(sin(t * 3.0)); draw_sign(mut g, a, SIGN_STAR, x, y - 47.0 - up, 0.0, 0.85) }
+        for j in b.jobs { if sp_job_course(j) == s.course { g.color(hex(INK)); g.circle(x + 24.0, y + 20.0, 10.0); g.color(hex(0x9BE564)); g.circle(x + 24.0, y + 20.0, 7.0) } }
+        g.color(hex(0xFFFFFF))
+    }
+    // The mark.
+    let (mx, my) = (ox + c.mark_x * k, oy + c.mark_y * k)
+    let r = 40.0 + 3.0 * sin(t * 5.0) + 30.0 * rk.max(0.0, 1.0 - t * 4.0)
+    g.color(hex(INK))
+    g.line_width(11.0)
+    for i in 0..4u32 { let q = i.to_f32() * TURN / 4.0 + 0.35 + t * 0.4; g.arc(mx, my, r + 2.0, q, q + 0.9) }
+    g.color(if c.set > 0.0 { hex(0x74F2D6) } else { hex(0xFFC83B) })
+    g.line_width(5.5)
+    for i in 0..4u32 { let q = i.to_f32() * TURN / 4.0 + 0.35 + t * 0.4; g.arc(mx, my, r, q, q + 0.9) }
+    // The ship.
+    g.color(hex(0xFFFFFF))
+    let (sx, sy) = (ox + b.x * k, oy + b.y * k)
+    g.blend(.Add)
+    g.color(hex(0xFFFFFF).with_alpha(0.4 * (1.0 - sp_wrap(t * 0.8, 1.0))))
+    g.line_width(4.0)
+    g.circle_line(sx, sy, 12.0 + 34.0 * sp_wrap(t * 0.8, 1.0))
+    g.blend(.Alpha)
+    g.push()
+    g.move_by(sx, sy)
+    g.turn(b.angle)
+    g.color(hex(INK))
+    g.polygon([20.0, 0.0, -13.0, -15.0, -13.0, 15.0])
+    g.color(hex(PAINTS[b.ship.paint.to_u64()]))
+    g.polygon([13.0, 0.0, -8.5, -9.0, -8.5, 9.0])
+    g.pop()
+    c.draw_box(mut g, v, l, a, b, side)
+    let _ = show
+}
+/// The course number of the place where a contract goes on.
+fn sp_job_course(j: Job) -> u32 {
+    match j.kind { 0 | 3 => j.from + 101, 1 => if j.got >= j.many { j.from + 101 } else { j.to + 1 }, 4 => if j.got > 0 { j.from + 101 } else { j.to + 1 }, _ => j.to + 101 }
+}
+/// The box on the right: all about the place under the mark.
+fn Chart.draw_box(c: Chart, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, side: f32) needs { b2d.Host } {
+    let (x, y, w, h) = (v.w - side - 8.0, 24.0f32, side - 16.0, v.h - 96.0)
+    rk.panel(mut g, l, x, y, w, h, hex(0x26222A))
+    let m = x + w * 0.5
+    let t = c.t
+    let s = SpSpot { course: c.at, x: c.mark_x, y: c.mark_y }
+    // A picture of it in a round window.
+    g.color(hex(0x12142E))
+    g.round_rect(x + 14.0, y + 14.0, w - 28.0, 184.0, 14.0)
+    g.color(hex(0xFFFFFF))
+    for i in 0..16u32 { g.color(hex(0xFFFFFF).with_alpha(0.3 + 0.5 * sp_hash(i.to_i64(), 3, 81))); g.circle(x + 24.0 + sp_hash(i.to_i64(), 1, 81) * (w - 48.0), y + 24.0 + sp_hash(i.to_i64(), 2, 81) * 164.0, 1.4) }
+    let (name, what) = if s.course < 101 { (PLANET_NAME[s.course.to_u64() - 1].clone(), PLANET_WHAT[s.course.to_u64() - 1].clone()) } else if s.course < 200 { (STATION_NAME[s.course.to_u64() - 101].clone(), STATION_WHAT[s.course.to_u64() - 101].clone()) } else if s.course == 201 { ("Star gate", "The way to ${SUN_NAME[b.sun.to_u64() + 1]}") } else { ("Star gate", "The way back to ${SUN_NAME[b.sun.to_u64() - 1]}") }
+    let my = y + 106.0
+    g.clip(x + 14.0, y + 14.0, w - 28.0, 184.0)
+    if s.course < 101 { let n = s.course - 1; sp_planet(mut g, a, n, m, my + 10.0, 58.0, SpPlanetPose { t: t * 4.0, light: -2.5, lamp: b.lamps[n.to_u64()], shut: n == LAST && !sp_last_open(b), px: 70.0 }) } else if s.course < 200 { sp_station(mut g, a, s.course - 101, m, my, 0.23, t) } else { let up = s.course == 201; sp_gate(mut g, a, m, my + 6.0, 56.0, !up || b.gate_open(b.sun), b.lit_at(b.sun), GATE_LAMPS, SUN[(if up { b.sun + 1 } else { b.sun - 1 }).to_u64()].color, t) }
+    g.no_clip()
+    g.font(l.font.sized(32.0))
+    let big = rk.min(32.0, 32.0 * (w - 24.0) / rk.max(1.0, g.text_width(name)))
+    rk.words(mut g, l, name, m, y + 226.0, big, l.paper, .Middle)
+    g.font(l.font.sized(23.0))
+    g.color(hex(0xC8CCEC))
+    g.text_in(what, x + 18.0, y + 246.0, w - 36.0, .Center)
+    let q = y + 312.0
+    let d = rk.max(0.0, hypot(s.x - b.x, s.y - b.y) - 700.0)
+    rk.words(mut g, l, sp_far(d), x + 24.0, q, 28.0, hex(0x74F2D6), .Left)
+    rk.words(mut g, l, "${(d / (b.ship.speed() * b.ship.drive())).to_u32() + 1} s", x + w - 24.0, q, 28.0, hex(0x74F2D6), .Right)
+    q += 38.0
+    if s.course < 101 {
+        let n = (s.course - 1).to_u64()
+        let p = PLANET[n]
+        rk.words(mut g, l, "Danger", x + 24.0, q, 25.0, hex(0xFFB0B0), .Left)
+        for i in 0..6u32 { let on = p.rank / 2 >= i; g.color(hex(INK)); g.circle(x + 142.0 + i.to_f32() * 23.0, q, 10.0); g.color(if on { hex(0xFF4A5C) } else { hex(0x454A70) }); g.circle(x + 142.0 + i.to_f32() * 23.0, q, 6.5) }
+        q += 40.0
+        if n.to_u32() == LAST && !sp_last_open(b) { g.color(hex(0xC8B8FF)); g.font(l.font.sized(24.0)); g.text_in("The Hush keeps it closed. Light the other four lamps.", x + 20.0, q - 10.0, w - 40.0, .Center); q += 74.0 } else {
+            draw_sign(mut g, a, if b.lamps[n] { SIGN_LAMP } else { SIGN_DARK }, x + 38.0, q, 0.0, 0.85)
+            rk.words(mut g, l, if b.lamps[n] { "The lamp burns" } else { "The lamp is dark" }, x + 66.0, q, 25.0, if b.lamps[n] { hex(0xFFE08A) } else { hex(0xA0A4CC) }, .Left)
+            q += 48.0
+            if b.seen[n] { for i in 0..3u64 { let o = p.ores[i]; g.color(hex(0x1D2140)); g.round_rect(x + 20.0 + i.to_f32() * 88.0, q - 26.0, 78.0, 62.0, 12.0); g.color(hex(0xFFFFFF)); draw_item(mut g, a, o, x + 59.0 + i.to_f32() * 88.0, q + 5.0, 1.2) }; q += 66.0 } else { rk.words(mut g, l, "Nobody told you more", m, q, 24.0, hex(0xA0A4CC), .Middle); q += 36.0 }
+        }
+    } else if s.course < 200 {
+        let p = STATION[(s.course - 101).to_u64()]
+        rk.words(mut g, l, "Pays well for", m, q, 25.0, hex(0xFFE08A), .Middle)
+        q += 44.0
+        for i in 0..3u64 { g.color(hex(0x1D2140)); g.round_rect(x + 20.0 + i.to_f32() * 88.0, q - 26.0, 78.0, 62.0, 12.0); g.color(hex(0xFFFFFF)); draw_item(mut g, a, p.wants[i], x + 59.0 + i.to_f32() * 88.0, q + 5.0, 1.2) }
+        q += 66.0
+    } else if s.course == 201 && !b.gate_open(b.sun) {
+        let miss = GATE_LAMPS - std.num.min(GATE_LAMPS, b.lit_at(b.sun))
+        rk.words(mut g, l, if miss == 1 { "1 lamp is missing" } else { "${miss} lamps are missing" }, m, q, 25.0, hex(0xFFE08A), .Middle)
+        q += 40.0
+    } else { rk.words(mut g, l, "It is open", m, q, 26.0, hex(0x9BE564), .Middle); q += 40.0 }
+    // The story and the contracts for this place.
+    if STEP[b.step.to_u64()].course == s.course && b.begun { draw_sign(mut g, a, SIGN_STAR, x + 36.0, q + 2.0, 0.0, 0.8); g.font(l.font.sized(23.0)); g.color(hex(0xFFF2A8)); g.text_in(b.goal(), x + 60.0, q - 14.0, w - 78.0, .Left); q += if g.text_width(b.goal()) > w - 78.0 { 62.0 } else { 38.0 } }
+    for j in b.jobs {
+        if sp_job_course(j) != s.course || q > y + h - 40.0 { continue }
+        g.color(hex(INK))
+        g.circle(x + 36.0, q + 2.0, 10.0)
+        g.color(hex(0x9BE564))
+        g.circle(x + 36.0, q + 2.0, 7.0)
+        g.font(l.font.sized(23.0))
+        g.color(l.paper)
+        g.text_in(j.title(), x + 60.0, q - 14.0, w - 78.0, .Left)
+        q += if g.text_width(j.title()) > w - 78.0 { 62.0 } else { 38.0 }
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// Where a sun stands on page 2.
+fn sp_sun_at(v: rk.View, i: u32) -> (f32, f32) {
+    let col = if i < 3 { i } else { 5 - i }
+    (v.w * (0.18 + 0.32 * col.to_f32()), v.h * (if i < 3 { 0.33 } else { 0.64 }) + 14.0 * sin(i.to_f32() * 2.0))
+}
+/// Page 2: the six suns on one way, with the gates between them.
+fn Chart.draw_all(c: Chart, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, show: f32) needs { b2d.Host } {
+    rk.words(mut g, l, "The six suns", v.w * 0.5, 46.0, 44.0, l.paper, .Middle)
+    rk.words(mut g, l, "${b.lit()} of ${PLANETS} lamps burn", v.w * 0.5, 88.0, 27.0, hex(0xFFE08A), .Middle)
+    for i in 0..5u32 {
+        let ((x0, y0), (x1, y1)) = (sp_sun_at(v, i), sp_sun_at(v, i + 1))
+        let open = b.gates[i.to_u64()]
+        g.color(hex(INK).with_alpha(0.7))
+        g.line_width(15.0)
+        g.line(x0, y0, x1, y1)
+        g.color(if open { hex(0xFFE9A0) } else { hex(0x4A4C78) })
+        g.line_width(6.0)
+        g.line(x0, y0, x1, y1)
+        let (mx, my) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+        if open { for k in 0..3u32 { let f = sp_wrap(c.t * 0.4 + k.to_f32() * 0.33, 1.0); g.color(hex(0xFFFFFF)); g.circle(rk.mix(x0, x1, f), rk.mix(y0, y1, f), 5.0) } }
+        sp_gate(mut g, a, mx, my, 27.0, open, 0, 0, SUN[(i + 1).to_u64()].color, c.t)
+        if !open { draw_sign(mut g, a, SIGN_LOCK, mx, my, 0.0, 0.95) }
+    }
+    for i in 0..6u32 {
+        let (x, y) = sp_sun_at(v, i)
+        let known = i == 0 || b.gates[(i - 1).to_u64()]
+        let on = i == c.sun
+        let z = (if on { 1.2 } else { 1.0 }) * rk.pop(rk.clamp(show * 1.6 - i.to_f32() * 0.08, 0.0, 1.0))
+        if on { g.color(hex(0xFFC83B)); g.line_width(5.0); for k in 0..4u32 { let q = k.to_f32() * TURN / 4.0 + c.t * 0.5; g.arc(x, y, 74.0, q, q + 1.0) } }
+        if known { sp_sun(mut g, a, i, x, y, 33.0 * z, c.t) } else { g.color(hex(INK)); g.circle(x, y, 36.0 * z); g.color(hex(0x3A3C66)); g.circle(x, y, 31.0 * z); rk.words(mut g, l, "?", x, y - 2.0, 42.0, hex(0x9A9CCB), .Middle) }
+        rk.words(mut g, l, SUN_NAME[i.to_u64()], x, if i < 3 { y - 92.0 } else { y + 90.0 }, if on { 34.0 } else { 29.0 }, if known { hex(SUN[i.to_u64()].color).mix(hex(0xFFFFFF), 0.45) } else { hex(0x8F92BC) }, .Middle)
+        for k in 0..PER_SUN { g.color(hex(0xFFFFFF)); draw_sign(mut g, a, if b.lamps[(i * PER_SUN + k).to_u64()] { SIGN_LAMP } else { SIGN_DARK }, x + (k.to_f32() - 2.0) * 29.0, if i < 3 { y + 84.0 } else { y + 119.0 }, 0.0, 0.58) }
+        if i == b.sun { let bob = 6.0 * abs(sin(c.t * 3.0)); g.color(hex(0xFFFFFF)); draw_ship_top(mut g, a, b.ship, x + 74.0, y - 26.0 - bob, -0.4, 62.0 / (SP_FRONT[b.ship.frame.to_u64()] - SP_BACK[b.ship.frame.to_u64()]), 0.5, c.t) }
+    }
+    rk.words(mut g, l, SUN_WHAT[c.sun.to_u64()], v.w * 0.5, v.h - 80.0, 28.0, hex(0xD8DCF8), .Middle)
+}

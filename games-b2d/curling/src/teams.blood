@@ -1,0 +1,43 @@
+/// The eight teams of the village cup.
+namespace game
+
+const NAMES: [str; 8] = ["The Trolls", "The Grandpas", "The Vikings", "The Penguins", "The Lumberjacks", "The Ghosts", "The Snow Bears", "The Moose"]
+const SHORT: [str; 8] = ["Trolls", "Grandpas", "Vikings", "Penguins", "Lumberjacks", "Ghosts", "Bears", "Moose"]
+/// What each team does better.
+const GIFTS: [str; 8] = ["Heavy stones", "A calm hand", "Strong brooms", "Long breath", "Quick rest", "Stones that curl more", "Heavy, strong, soon tired", "Straight stones"]
+
+@derive(Copy)
+struct Team {
+    /// The colour of the cap of the stone, its dark tone, and the colour for words.
+    cap: u32
+    dark: u32
+    /// Clothes: the sleeves, the trousers, the boots and the mittens.
+    sleeve: u32
+    legs: u32
+    boots: u32
+    hands: u32
+    mass: f32 = 1.0
+    curl: f32 = 1.0
+    /// How well the brooms work, how quickly strength goes, and how quickly it comes back.
+    broom: f32 = 1.0
+    tired: f32 = 1.0
+    rest: f32 = 1.0
+    /// How exact the mark on the ice is.
+    calm: f32 = 1.0
+    /// Where the eyes and the mouth are on the head, in units, and the size of the eyes.
+    eye_x: f32 = 11.0
+    eye_y: f32 = -4.0
+    eye: f32 = 1.0
+    mouth_y: f32 = 15.0
+}
+
+const TEAMS: [Team; 8] = [
+    Team { cap: 0x6FB83F, dark: 0x3A6E2A, sleeve: 0x8A5A3A, legs: 0x5B3F33, boots: 0x8FB573, hands: 0x8FB573, mass: 1.22, eye_x: 12.0, eye_y: -7.0, eye: 1.05, mouth_y: 19.0 }
+    Team { cap: 0xF0A930, dark: 0xA8661E, sleeve: 0xB8433C, legs: 0x5A4A5E, boots: 0x3A2A2E, hands: 0xF2D9A8, calm: 0.5, eye_x: 10.5, eye_y: -3.0, eye: 0.92, mouth_y: 14.0 }
+    Team { cap: 0x3F7FD0, dark: 0x27548F, sleeve: 0x7A8AA0, legs: 0x6B4A34, boots: 0x4A3024, hands: 0x9A6A42, broom: 1.35, eye_x: 10.5, eye_y: -2.0, eye: 0.95, mouth_y: 15.0 }
+    Team { cap: 0xF0699A, dark: 0xA83A66, sleeve: 0x2B3350, legs: 0x2B3350, boots: 0xFFA032, hands: 0x2B3350, tired: 0.62, eye_x: 10.0, eye_y: -5.0, eye: 1.0, mouth_y: 13.0 }
+    Team { cap: 0xD13A34, dark: 0x8E2226, sleeve: 0xC2402E, legs: 0x3F5A78, boots: 0xB07A3E, hands: 0xD8A24A, rest: 2.0, eye_x: 10.5, eye_y: -4.0, eye: 0.95, mouth_y: 13.0 }
+    Team { cap: 0x9C7BE0, dark: 0x6448A8, sleeve: 0xE6F0EE, legs: 0xE6F0EE, boots: 0xE6F0EE, hands: 0xF6FBF8, curl: 1.45, eye_x: 10.0, eye_y: -5.0, eye: 1.15, mouth_y: 14.0 }
+    Team { cap: 0x2FB0A6, dark: 0x22706E, sleeve: 0xF4EFE4, legs: 0xE2D8C8, boots: 0xF4EFE4, hands: 0xF4EFE4, mass: 1.15, broom: 1.25, tired: 1.4, eye_x: 11.5, eye_y: -6.0, eye: 0.85, mouth_y: 15.0 }
+    Team { cap: 0xA06A42, dark: 0x623A20, sleeve: 0xE0B040, legs: 0x7A4E30, boots: 0x3E2A22, hands: 0x7A4E30, curl: 0.62, eye_x: 11.0, eye_y: -11.0, eye: 0.95, mouth_y: 20.0 }
+]

@@ -1,0 +1,217 @@
+/// The screens around the game: title, choice, letters, records and the end.
+namespace game
+
+/// Three letters that a player enters.
+@derive(Copy)
+struct Letters { c: [u32; 3], at: u64, age: f32, wait: f32, who: u64 }
+fn Letters.new(who: u64) -> Letters { Letters { c: [0, 0, 0], at: 0, age: 0.0, wait: 0.0, who } }
+fn letter(n: u32) -> str {
+    let all = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let i = (n % 26).to_u64()
+    all[i..i + 1].clone()
+}
+fn Letters.text(l: Letters) -> str { "${letter(l.c[0])}${letter(l.c[1])}${letter(l.c[2])}" }
+/// Returns true when the name is ready.
+fn Letters.update(mut l: Letters, h: rk.Hand, dt: f32) -> (bool, bool) {
+    l.age += dt
+    let step: i32 = h.step_y
+    // A held key goes on by itself.
+    if std.f32.abs(h.y) > 0.5 {
+        l.wait -= dt
+        if h.step_y != 0 { l.wait = 0.38 } else if l.wait <= 0.0 { l.wait = 0.09; step = if h.y > 0.0 { 1 } else { -1 } }
+    }
+    let ticked = step != 0
+    if step > 0 { l.c[l.at] = (l.c[l.at] + 1) % 26 }
+    if step < 0 { l.c[l.at] = (l.c[l.at] + 25) % 26 }
+    if h.step_x > 0 && l.at < 2 { l.at += 1; ticked = true }
+    if (h.step_x < 0 || h.b_hit) && l.at > 0 { l.at -= 1; ticked = true }
+    if h.a_hit && l.age > 0.4 { if l.at < 2 { l.at += 1; ticked = true } else { return (true, true) } }
+    (false, ticked)
+}
+
+fn dim(mut g: b2d.Game, v: rk.View, k: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(b2d.hex(0x0B0616).with_alpha(k))
+    g.rect(0.0, 0.0, v.w, v.h)
+    g.color(b2d.hex(WHITE))
+}
+fn arrow(mut g: b2d.Game, x: f32, y: f32, r: f32, way: f32, c: b2d.Color) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.turn(way)
+    g.color(b2d.hex(rk.INK))
+    g.triangle(r + 7.0, 0.0, -r * 0.7 - 5.0, r + 8.0, -r * 0.7 - 5.0, -r - 8.0)
+    g.color(c)
+    g.triangle(r, 0.0, -r * 0.7, r, -r * 0.7, -r)
+    g.pop()
+}
+
+fn draw_title(mut g: b2d.Game, a: Art, l: rk.Look, f: rk.Look, v: rk.View, s: Stage, menu: rk.Menu, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let wide = v.w > 1180.0
+    let x = if wide { 292.0 } else { 254.0 }
+    let size = if wide { 142.0 } else { 118.0 }
+    let y = if v.h > 900.0 { 190.0 } else { 118.0 }
+    // A lamp shines on the name, and it flickers now and then.
+    let k = if b2d.noise(t * 7.0, 1.0, 2) > 0.80 { 0.45 } else { 1.0 }
+    shine(mut g, a, x, y + size * 0.42, 330.0, 0xFF4F8B, 0.55 * k)
+    shine(mut g, a, x, y + size * 0.9, 240.0, 0xFFB52E, 0.45 * k)
+    rk.words(mut g, f, "Midnight", x, y + std.f32.sin(t * 1.6) * 4.0, size, b2d.hex(0xFFD85A).mix(b2d.hex(0x9A5A3A), 1.0 - k), .Middle)
+    rk.words(mut g, f, "Pinball", x + 6.0, y + size * 0.86 + std.f32.sin(t * 1.6 + 0.8) * 4.0, size * 1.08, b2d.hex(0xFF5A9C).mix(b2d.hex(0x6A2A5A), 1.0 - k), .Middle)
+    menu.draw(mut g, l, ["Play", "Records", "End"], x, y + size * 1.62 + (if v.h > 900.0 { 90.0 } else { 66.0 }))
+    let id = s.r.table
+    if wide {
+        draw_host(mut g, a, id, v.w - 144.0, v.h - 200.0, 0.85, rk.max(0.25, s.r.mood), s.r.talk, s.show.blink < 0.0, -0.8, t)
+        draw_speech(mut g, l, s.r.line, v.w - 150.0, 150.0, 270.0, v.w - 130.0, 252.0, rk.clamp(s.r.talk * 6.0, 0.0, 1.0))
+    }
+    rk.words(mut g, f, TABLES[id.to_u64()], s.cam.x + 280.0 * s.cam.zoom, v.h - 34.0, 40.0, b2d.hex(LAMP[id.to_u64()]), .Middle)
+}
+
+/// Three tables to choose from. Each one is alive in its card.
+fn draw_choose(mut g: b2d.Game, a: Art, l: rk.Look, f: rk.Look, v: rk.View, halls: [Stage], at: u32, people: u32, rec: Records, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let wide = v.w > 1180.0
+    let (cw, gap): (f32, f32) = if wide { (372.0, 34.0) } else { (290.0, 20.0) }
+    let tall = v.h > 900.0
+    let ch: f32 = if tall { 560.0 } else { 424.0 }
+    let top: f32 = if tall { 150.0 } else { 108.0 }
+    rk.words(mut g, f, "Choose a table", v.w * 0.5, if tall { 74.0 } else { 52.0 }, 62.0, b2d.hex(0xFFD85A), .Middle)
+    for i in 0..3u32 {
+        let n = i.to_u64()
+        let here = i == at
+        let k = rk.pop((age - i.to_f32() * 0.07) * 3.5)
+        let x = v.w * 0.5 + (i.to_f32() - 1.0) * (cw + gap) - cw * 0.5
+        let lift = if here { -8.0 + std.f32.sin(t * 5.0) * 3.0 } else { 0.0 }
+        let y = top + lift + (1.0 - k) * 500.0
+        let c = b2d.hex(LAMP[n])
+        if here { shine(mut g, a, x + cw * 0.5, y + ch * 0.5, cw * 1.1, LAMP[n], 0.7) }
+        g.color(l.ink)
+        g.round_rect(x - 12.0, y - 12.0, cw + 24.0, ch + 26.0, 30.0)
+        g.color(if here { c } else { b2d.hex(0x54486E) })
+        g.round_rect(x - 7.0, y - 7.0, cw + 14.0, ch + 14.0, 26.0)
+        g.color(l.ink)
+        g.round_rect(x - 2.0, y - 2.0, cw + 4.0, ch + 4.0, 20.0)
+        // The middle of the table itself.
+        let z = cw / 470.0
+        g.clip(x, y, cw, ch)
+        g.push()
+        g.move_by(x - 42.0 * z, y - (if n == 1 { 72.0 } else { 66.0 }) * z)
+        g.scale(z, z)
+        draw_table(mut g, a, halls[n].w, halls[n].r, halls[n].show, z * v.s, t)
+        g.pop()
+        g.no_clip()
+        v.hud(mut g)
+        if !here { g.color(b2d.hex(0x0B0616).with_alpha(0.52)); g.rect(x, y, cw, ch) }
+        // The name and the best one stand on a dark band.
+        g.color(l.ink.with_alpha(0.86))
+        g.rect(x, y + ch - 112.0, cw, 112.0)
+        g.color(c.with_alpha(if here { 1.0 } else { 0.4 }))
+        g.rect(x, y + ch - 116.0, cw, 5.0)
+        rk.words(mut g, f, TABLES[n], x + cw * 0.5, y + ch - 82.0, fit(mut g, f, TABLES[n], 44.0, cw - 24.0), if here { c } else { l.paper.with_alpha(0.7) }, .Middle)
+        let best = if rec.of[n].len() > 0 { "${rec.of[n][0].name}  ${dots(rec.of[n][0].score)}" } else { "" }
+        rk.words(mut g, l, best, x + cw * 0.5, y + ch - 32.0, 28.0, l.paper.with_alpha(if here { 1.0 } else { 0.7 }), .Middle)
+    }
+    let y = top + ch + (if tall { 74.0 } else { 56.0 })
+    let story = STORIES[at.to_u64()]
+    rk.words(mut g, l, story, v.w * 0.5, y, 30.0, b2d.hex(PAPER[at.to_u64()]), .Middle)
+    // The number of players: balls in a row.
+    let py = y + 58.0
+    rk.words(mut g, l, if people == 1 { "1 player" } else { "${people} players in turns" }, v.w * 0.5 + 100.0, py, 34.0, l.paper, .Left)
+    for i in 0..4u32 {
+        let x = v.w * 0.5 - 170.0 + i.to_f32() * 52.0
+        let on = i < people
+        g.color(l.ink)
+        g.circle(x, py, 22.0)
+        g.color(if on { b2d.hex(PARTY[i.to_u64()]) } else { b2d.hex(0x3A3050) })
+        g.circle(x, py, 17.0)
+        g.color(hue(WHITE, if on { 0.8 } else { 0.12 }))
+        g.circle(x - 5.0, py - 6.0, 5.0)
+    }
+    arrow(mut g, v.w * 0.5 - 220.0, py - 13.0, 8.0, -1.5708, l.main)
+    arrow(mut g, v.w * 0.5 - 220.0, py + 13.0, 8.0, 1.5708, l.main)
+}
+
+/// The lists of the best.
+fn draw_records(mut g: b2d.Game, a: Art, l: rk.Look, f: rk.Look, v: rk.View, rec: Records, id: u32, new_: u64, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let n = id.to_u64()
+    let c = b2d.hex(LAMP[n])
+    let wide = v.w > 1180.0
+    let x = if wide { v.w * 0.40 } else { v.w * 0.5 }
+    let top = v.h * 0.5 - 200.0
+    rk.words(mut g, f, TABLES[n], x, top - 78.0, 74.0, c, .Middle)
+    arrow(mut g, x - 330.0 - std.f32.sin(t * 5.0) * 4.0, top - 74.0, 17.0, 3.1416, l.main)
+    arrow(mut g, x + 330.0 + std.f32.sin(t * 5.0) * 4.0, top - 74.0, 17.0, 0.0, l.main)
+    for i in 0..rec.of[n].len() {
+        let k = rk.pop((age - i.to_f32() * 0.07) * 4.0)
+        let y = top + 30.0 + i.to_f32() * 78.0
+        let mine = i == new_
+        g.push()
+        g.move_by(x, y)
+        g.scale(k, k)
+        rk.panel(mut g, l, -330.0, -29.0, 660.0, 58.0, if mine { l.main } else { l.box })
+        rk.words(mut g, l, "${i + 1}", -296.0, -3.0, 36.0, if mine { l.paper } else { c }, .Middle)
+        rk.words(mut g, l, rec.of[n][i].name, -240.0, -3.0, 40.0, l.paper, .Left)
+        rk.words(mut g, l, dots(rec.of[n][i].score), 306.0, -3.0, 40.0, l.paper, .Right)
+        g.pop()
+    }
+    if wide { draw_host(mut g, a, id, v.w - 220.0, v.h - 232.0, 1.0, if new_ < 9 { 1.0 } else { 0.3 }, 0.0, std.f32.fract(t * 0.3) < 0.04, -0.6, t) }
+    rk.help(mut g, l, v, ["A", "Go on"])
+}
+
+fn draw_letters(mut g: b2d.Game, a: Art, l: rk.Look, f: rk.Look, v: rk.View, q: Letters, s: Stage, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let id = s.r.table.to_u64()
+    let c = b2d.hex(LAMP[id])
+    let x = v.w * 0.5
+    let y = v.h * 0.5
+    rk.words(mut g, f, "A new record!", x, y - 250.0, 80.0 * rk.pop(q.age * 3.0), c, .Middle)
+    rk.words(mut g, l, "Player ${q.who + 1}:  ${dots(s.r.players[q.who].score)}", x, y - 160.0, 44.0, l.paper, .Middle)
+    for i in 0..3u64 {
+        let bx = x + (i.to_f32() - 1.0) * 170.0
+        let here = i == q.at
+        let lift = if here { std.f32.sin(t * 6.0) * 4.0 } else { 0.0 }
+        rk.panel(mut g, l, bx - 68.0, y - 66.0 + lift, 136.0, 156.0, if here { l.main } else { l.box })
+        rk.words(mut g, l, letter(q.c[i]), bx, y + 10.0 + lift, 112.0, l.paper, .Middle)
+        if here { arrow(mut g, bx, y - 98.0 + lift, 15.0, -1.5708, c); arrow(mut g, bx, y + 124.0 + lift, 15.0, 1.5708, c) }
+    }
+    rk.help(mut g, l, v, ["A", if q.at < 2 { "Next letter" } else { "Done" }, "B", "Back"])
+}
+
+/// The end of a game: who has the most points.
+fn draw_end(mut g: b2d.Game, a: Art, l: rk.Look, f: rk.Look, v: rk.View, s: Stage, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let age = s.r.age
+    dim(mut g, v, 0.72 * rk.clamp(age * 2.0, 0.0, 1.0))
+    let id = s.r.table
+    let c = b2d.hex(LAMP[id.to_u64()])
+    let wide = v.w > 1180.0
+    let x = if wide { v.w * 0.40 } else { v.w * 0.5 }
+    let n = s.r.players.len()
+    let top = v.h * 0.5 - 60.0 - n.to_f32() * 38.0
+    rk.words(mut g, f, "The night is over", x, top - 80.0, 84.0 * rk.pop(age * 2.5), c, .Middle)
+    let best: u64 = 0
+    for i in 0..n { if s.r.players[i].score > s.r.players[best].score { best = i } }
+    if n == 1 {
+        rk.words(mut g, l, dots(s.r.players[0].score), x, top + 50.0, 104.0 * rk.pop((age - 0.3) * 2.5), l.paper, .Middle)
+        let p = s.r.players[0]
+        let done: u32 = 0
+        for i in 0..4u64 { if p.done[i] { done += 1 } }
+        rk.words(mut g, l, "Missions ${done + p.wins * 5}     Jackpots ${s.r.tally.jackpots}", x, top + 146.0, 36.0, c, .Middle)
+    } else {
+        for i in 0..n {
+            let k = rk.pop((age - 0.2 - i.to_f32() * 0.1) * 3.5)
+            let y = top + 30.0 + i.to_f32() * 80.0
+            let won = i == best
+            g.push()
+            g.move_by(x, y)
+            g.scale(k, k)
+            rk.panel(mut g, l, -330.0, -30.0, 660.0, 60.0, if won { l.main } else { l.box })
+            rk.words(mut g, l, "Player ${i + 1}", -300.0, -3.0, 38.0, l.paper, .Left)
+            rk.words(mut g, l, dots(s.r.players[i].score), 306.0, -3.0, 40.0, l.paper, .Right)
+            g.pop()
+        }
+    }
+    if wide { draw_host(mut g, a, id, v.w - 200.0, v.h - 232.0, 1.0, 0.8, 0.0, s.show.blink < 0.0, -0.6, t) }
+    if age > 1.4 { rk.help(mut g, l, v, ["A", "Go on"]) }
+}

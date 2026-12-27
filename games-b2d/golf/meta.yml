@@ -1,0 +1,9 @@
+name: Nine Holes
+desc: Mini golf with 36 holes in a garden, a pirate bay, a moon base and a sweet shop. Pick a ball with a face and a hat. Up to four play in turns on one device.
+genre: Sports
+players: "1-4"
+developer: Romakase
+publisher: Romakase
+releasedate: "20261226T000000"
+kids: true
+engine: b2d

@@ -1,0 +1,443 @@
+/// The signs over the picture: points, stones, the map of the house, power, strength, and help.
+namespace game
+
+const WOOD: u32 = 0x7A4A30
+const WOOD_DARK: u32 = 0x54301F
+const CREAM: u32 = 0xFFF1D6
+const GOLD: u32 = 0xFFCF5A
+
+/// Words that grow. Their size stays the same for the letters, so that no letter is made again.
+fn big(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, size: f32, k: f32, c: b2d.Color) needs { b2d.Host } {
+    if k <= 0.02 { return }
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    rk.words(mut g, l, s, 0.0, 0.0, size, c, .Middle)
+    g.pop()
+}
+/// A wooden sign.
+fn wood(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32) needs { b2d.Host } {
+    g.color(ink().with_alpha(0.3))
+    g.round_rect(x - 2.0, y + 4.0, w + 4.0, h + 6.0, 20.0)
+    g.color(ink())
+    g.round_rect(x - 5.0, y - 5.0, w + 10.0, h + 10.0, 20.0)
+    g.color(col(WOOD))
+    g.round_rect(x, y, w, h, 16.0)
+    g.color(col(0x8E5A3A))
+    g.round_rect(x, y, w, h - 6.0, 16.0)
+    g.color(col(WOOD).with_alpha(0.75))
+    g.line_width(3.0)
+    let i: f32 = 1.0
+    while i * 26.0 < h - 8.0 { g.line(x + 12.0 + sin(i * 9.0) * 6.0, y + i * 26.0, x + w - 14.0 + sin(i * 5.0) * 6.0, y + i * 26.0); i += 1.0 }
+    g.color(WHITE)
+}
+/// Snow that lies on a sign.
+fn snow_on(mut g: b2d.Game, a: Art, x: f32, y: f32, w: f32) needs { b2d.Host } {
+    g.color(WHITE)
+    let n = rk.max(1.0, std.f32.floor(w / 190.0))
+    let k = w / n / 118.0
+    for i in 0..n.to_u32() { rk.put_with(mut g, a.snowtop, x + (i.to_f32() + 0.5) * w / n, y - 1.0, 0.0, if i % 2 == 0 { k } else { -k }, 0.62) }
+}
+/// Only the head of a team, with its middle at a point. 1.0 is about 80 units high.
+fn face_at(mut g: b2d.Game, a: Art, team: u32, x: f32, y: f32, size: f32, face: Face, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(size, size)
+    g.color(WHITE)
+    head(mut g, a, team, 0.0, 28.0, sin(t * 1.3 + team.to_f32()) * 0.04, face, sin(t * 0.8 + team.to_f32() * 2.0) * 0.5, 0.2, team.to_f32() * 0.13, t)
+    g.pop()
+}
+/// How wide a head is, against a normal one.
+fn head_size(team: u32) -> f32 { match team { 0 => 0.72, 2 => 0.86, 7 => 0.72, 3 => 0.92, _ => 1.0 } }
+fn cap(mut g: b2d.Game, a: Art, team: u32, x: f32, y: f32, r: f32) needs { b2d.Host } { g.color(WHITE); rk.put_with(mut g, a.top[team.to_u64()], x, y, 0.0, r / 50.0, r / 50.0) }
+fn special_of(a: Art, k: Kind, team: u32) -> rk.Part { match k { .Bomb => a.special[0], .Ghost => a.special[1], .Heavy => a.special[2], .Magnet => a.special[3], .Hot => a.special[4], .Split => a.special[5], _ => a.top[team.to_u64()] } }
+
+fn Match.who(m: Match, i: u32) -> str {
+    if m.r.mode == .Two { return if i == 0 { "Player 1" } else { "Player 2" } }
+    SHORT[m.r.teams[i.to_u64()].to_u64()].clone()
+}
+
+/// The points, the stones that are left, and who has the last stone.
+fn Match.draw_score(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    let (x, y, w): (f32, f32, f32) = (20.0, 24.0, 284.0)
+    wood(mut g, x, y, w, 128.0)
+    snow_on(mut g, a, x + 4.0, y, w - 8.0)
+    for i in 0..2u32 {
+        let team = m.r.teams[i.to_u64()]
+        let q = TEAMS[team.to_u64()]
+        let ry = y + 6.0 + i.to_f32() * 60.0
+        let on = m.turn == i && m.phase != .Count && m.phase != .Board
+        if on {
+            g.color(col(GOLD).with_alpha(0.75 + 0.25 * sin(t * 5.0)))
+            g.round_rect(x + 5.0, ry, w - 10.0, 56.0, 13.0)
+            g.color(col(q.dark))
+            g.round_rect(x + 9.0, ry + 4.0, w - 18.0, 48.0, 10.0)
+        }
+        face_at(mut g, a, team, x + 38.0, ry + 27.0, 0.56 * head_size(team), if m.joy > 0.5 && m.glad == i { .Happy } else { .Calm }, t)
+        let name = m.who(i)
+        rk.words(mut g, l, name, x + 72.0, ry + 17.0, if name.len() > 9 { 20.0 } else { 24.0 }, col(CREAM), .Left)
+        // The stones that are left in this end.
+        let thrown = if m.turn == i { m.n / 2 } else { (m.n + 1) / 2 }
+        let left = if m.phase == .Count || m.phase == .Board || thrown > m.r.each { 0 } else { m.r.each - thrown }
+        if m.phase == .Run || m.phase == .Calm { if m.turn == i && left > 0 { left -= 1 } }
+        for k in 0..m.r.each {
+            let cx = x + 81.0 + k.to_f32() * (if m.r.each > 4 { 15.5 } else { 20.0 })
+            let r: f32 = if m.r.each > 4 { 6.0 } else { 7.5 }
+            g.color(ink())
+            g.circle(cx, ry + 41.0, r + 2.0)
+            g.color(if k < left { col(q.cap) } else { col(WOOD_DARK) })
+            g.circle(cx, ry + 41.0, r)
+        }
+        if m.hammer == i { g.color(WHITE); rk.put_with(mut g, a.hammer, x + w - 74.0, ry + 30.0, sin(t * 3.0) * 0.08, 0.62, 0.62) }
+        rk.words(mut g, l, "${m.score[i.to_u64()]}", x + w - 32.0, ry + 27.0, 46.0, col(CREAM), .Middle)
+    }
+    // Which end it is.
+    let label = if m.end >= m.r.ends { "Extra end" } else { "End ${m.end + 1} of ${m.r.ends}" }
+    wood(mut g, x + 70.0, y + 140.0, 146.0, 30.0)
+    rk.words(mut g, l, label, x + 143.0, y + 153.0, 23.0, col(GOLD), .Middle)
+}
+
+/// The house from above in the corner.
+fn Match.draw_map(m: Match, mut g: b2d.Game, a: Art, v: rk.View, alpha: f32, t: f32) needs { b2d.Host } {
+    if alpha <= 0.02 { return }
+    let k: f32 = 31.0
+    let (w, h) = (4.6 * k, 7.4 * k)
+    let (x, y): (f32, f32) = (v.w - w - 22.0, 22.0)
+    let (mx, my) = (x + w * 0.5, y + (19.6 - TEE) * k)
+    g.color(ink().with_alpha(alpha))
+    g.round_rect(x - 6.0, y - 6.0, w + 12.0, h + 12.0, 16.0)
+    g.color(col(0xDDF0E2).with_alpha(alpha))
+    g.round_rect(x, y, w, h, 11.0)
+    g.color(col(0xC9443C).with_alpha(0.5 * alpha))
+    g.rect(x + 2.0, my + (TEE - 12.45) * k, w - 4.0, 3.0)
+    g.color(WHITE.with_alpha(alpha))
+    let s = HOUSE * k / 180.0
+    rk.put_with(mut g, a.house, mx, my, 0.0, s, s)
+    if m.phase == .Aim || m.phase == .Load || m.phase == .Glide || (m.phase == .Run && !m.rink.met) {
+        if m.r.mode == .Puzzle {
+            let p = PUZZLES[m.r.puzzle.to_u64()]
+            if p.goal == .Land || p.goal == .Clean || p.goal == .Push { g.color(col(0xE8872E).with_alpha(alpha)); g.line_width(4.0); g.circle_line(mx + p.x * k, my - p.y * k, p.r * k) }
+        }
+    }
+    for i in 0..m.rink.n {
+        let q = m.rink.s[i]
+        if q.state == .Out || q.y < 12.3 || q.y > 19.6 { continue }
+        let (sx, sy) = (mx + q.x * k, my - (q.y - TEE) * k)
+        g.color(ink().with_alpha(alpha))
+        g.circle(sx, sy, 8.6)
+        g.color(col(TEAMS[q.team.to_u64()].cap).with_alpha(alpha))
+        g.circle(sx, sy, 6.4)
+    }
+    // Where the stone goes.
+    let (px, py, out): (f32, f32, bool) = if m.phase == .Run && !m.rink.met && m.is_person() && m.stop.1 > 1.0 && m.rink.s[m.rink.thrown].y > m.hog_from() { (m.stop.0, m.stop.1, m.stop_out) } else if (m.phase == .Aim || m.phase == .Load) && m.is_person() && m.guess.n > 1 && m.blur() < 0.5 { (m.guess.ex, m.guess.ey, m.guess.out) } else { (0.0, 0.0, true) }
+    if !out && py > 12.4 && py < 19.4 {
+        let (sx, sy) = (mx + px * k, my - (py - TEE) * k)
+        g.color(ink().with_alpha(alpha))
+        g.line_width(6.0)
+        g.circle_line(sx, sy, 11.0 + sin(t * 7.0))
+        g.color(col(0xFFE27A).with_alpha(alpha))
+        g.line_width(3.0)
+        g.circle_line(sx, sy, 11.0 + sin(t * 7.0))
+    }
+    g.color(WHITE)
+}
+
+/// The height of a power on the bar.
+fn up_bar(p: f32) -> f32 { 600.0 - p * 300.0 }
+/// The power, beside the ice. Its colours are the house from the side: aim for the middle.
+fn Match.draw_power(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    let (x, y, w, h): (f32, f32, f32, f32) = (v.w - 74.0, 300.0, 38.0, 300.0)
+    let on = m.phase == .Load
+    g.color(ink())
+    g.round_rect(x - 7.0, y - 7.0, w + 14.0, h + 14.0, 16.0)
+    g.color(col(0x9ED8CC))
+    g.rect(x, y, w, h)
+    let parts: [(f32, u32); 5] = [(1.8, 0xD8433B), (1.2, 0xFFF4DC), (0.6, 0x2F8A72), (0.21, 0xFFF4DC), (0.07, 0xD8433B)]
+    for p in parts {
+        let (lo, hi) = (up_bar(power_of(speed_to(TEE - p.0))), up_bar(power_of(speed_to(TEE + p.0))))
+        g.color(col(p.1))
+        g.rect(x, hi, w, lo - hi)
+    }
+    // The part for hard hits.
+    g.color(col(0x6A2438))
+    g.rect(x, y, w, up_bar(DRAW) - y)
+    for i in 0..3u32 {
+        let ay = up_bar(DRAW) - 14.0 - i.to_f32() * 21.0
+        g.color(col(0xFF8A5A).with_alpha(if on && m.power > DRAW { 0.6 + 0.4 * sin(t * 14.0 - i.to_f32()) } else { 0.75 }))
+        g.triangle(x + 8.0, ay, x + w - 8.0, ay, x + w * 0.5, ay - 13.0)
+    }
+    if !on { g.color(col(0x1B3C42).with_alpha(0.35)); g.rect(x, y, w, h) }
+    if m.hint {
+        // The power that works.
+        let gy = up_bar(power_of(HINTS[m.r.puzzle.to_u64()].speed))
+        g.color(ink())
+        g.rect(x - 9.0, gy - 7.0, w + 18.0, 14.0)
+        g.color(col(GOLD).mix(WHITE, 0.3 + 0.3 * sin(t * 6.0)))
+        g.rect(x - 5.0, gy - 3.5, w + 10.0, 7.0)
+    }
+    let py = up_bar(if on || m.phase == .Glide { m.power } else { 0.0 })
+    if on || m.phase == .Glide {
+        g.color(WHITE.with_alpha(0.28))
+        g.rect(x, py, w, y + h - py)
+        g.color(ink())
+        g.round_rect(x - 14.0, py - 8.0, w + 28.0, 16.0, 7.0)
+        g.triangle(x - 6.0, py, x - 26.0, py - 17.0, x - 26.0, py + 17.0)
+        g.color(col(GOLD))
+        g.round_rect(x - 10.0, py - 4.0, w + 20.0, 8.0, 4.0)
+        g.triangle(x - 9.0, py, x - 22.0, py - 11.0, x - 22.0, py + 11.0)
+    }
+    rk.words(mut g, l, "Power", x + w * 0.5, y + h + 24.0, 23.0, col(CREAM), .Middle)
+}
+
+/// The strength of the two with the brooms.
+fn Match.draw_strength(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    let (x, y, w, h): (f32, f32, f32, f32) = (v.w - 74.0, 300.0, 38.0, 300.0)
+    let k = rk.clamp(m.strength[m.turn.to_u64()], 0.0, 1.0)
+    let low = k < 0.25 || m.worn
+    let sh = if m.effort > 0.3 { sin(t * 50.0) * 1.5 } else { 0.0 }
+    g.color(ink())
+    g.round_rect(x - 7.0 + sh, y - 7.0, w + 14.0, h + 14.0, 16.0)
+    g.color(col(0x2A4A4E))
+    g.round_rect(x + sh, y, w, h, 9.0)
+    if k > 0.02 {
+        g.color(if low { col(0xFF6A5A).mix(col(GOLD), 0.5 + 0.5 * sin(t * 12.0)) } else { col(0x6FE0A8) })
+        g.round_rect(x + sh, y + h * (1.0 - k), w, h * k, rk.min(9.0, h * k * 0.5))
+        g.color(WHITE.with_alpha(0.4))
+        g.round_rect(x + 5.0 + sh, y + h * (1.0 - k) + 5.0, 7.0, rk.max(0.0, h * k - 10.0), 3.5)
+    }
+    g.color(WHITE)
+    rk.put_with(mut g, a.brush, x + w * 0.5 + sin(t * 30.0) * 7.0 * m.effort, y - 4.0, 0.0, 1.35, 1.35)
+    rk.words(mut g, l, if m.worn { "Tired" } else { "Brooms" }, x + w * 0.5 - 4.0, y + h + 24.0, 23.0, if low { col(0xFF9A8A) } else { col(CREAM) }, .Middle)
+}
+
+fn kind_name(k: Kind) -> str { match k { .Bomb => "Bomb", .Ghost => "Ghost stone", .Heavy => "Heavy stone", .Magnet => "Magnet", .Hot => "Hot stone", .Split => "Three in one", _ => "" } }
+fn kind_help(k: Kind) -> str { match k { .Bomb => "It goes off at the first stone", .Ghost => "It goes through all other stones", .Heavy => "It pushes everything away", .Magnet => "It pulls the stones around it", .Hot => "It melts the ice behind it", .Split => "Near the house it breaks in three", _ => "" } }
+
+/// Whose turn it is, at the top of the picture.
+fn Match.draw_turn(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    if m.phase != .Aim && m.phase != .Load { return }
+    let team = m.r.teams[m.turn.to_u64()]
+    let q = TEAMS[team.to_u64()]
+    let k = if m.phase == .Aim { rk.pop(m.age * 3.0) } else { 1.0 }
+    let what = if m.r.mode == .Two { "${m.who(m.turn)}, throw" } else if m.is_person() { "Your turn" } else { "${SHORT[team.to_u64()]} throw" }
+    g.font(l.font.sized(30.0))
+    let w = g.text_width(what) + 104.0
+    // In the middle between the points and the map.
+    let x = (318.0 + v.w - 172.0) * 0.5
+    g.push()
+    g.move_by(x, 44.0)
+    g.scale(k, k)
+    g.color(ink())
+    g.round_rect(-w * 0.5 - 5.0, -29.0, w + 10.0, 58.0, 29.0)
+    g.color(col(q.dark))
+    g.round_rect(-w * 0.5, -24.0, w, 48.0, 24.0)
+    g.color(col(q.cap))
+    g.round_rect(-w * 0.5, -24.0, w, 40.0, 20.0)
+    cap(mut g, a, team, -w * 0.5 + 24.0, 0.0, 29.0)
+    rk.words(mut g, l, what, 22.0, -5.0, 30.0, col(CREAM), .Middle)
+    g.pop()
+    let kind = m.kind()
+    if m.r.wild && kind != .Plain && m.r.mode != .Puzzle {
+        g.font(l.font.sized(23.0))
+        let help = kind_help(kind)
+        let w2 = g.text_width(help) + 92.0
+        g.push()
+        g.move_by(x, 118.0)
+        g.scale(k, k)
+        g.color(ink())
+        g.round_rect(-w2 * 0.5 - 4.0, -35.0, w2 + 8.0, 70.0, 20.0)
+        g.color(col(0x3A3158))
+        g.round_rect(-w2 * 0.5, -31.0, w2, 62.0, 17.0)
+        g.color(WHITE)
+        rk.put_with(mut g, special_of(a, kind, team), -w2 * 0.5 + 34.0, 0.0, sin(t * 2.0) * 0.2, 0.68, 0.68)
+        rk.words(mut g, l, kind_name(kind), -w2 * 0.5 + 72.0, -14.0, 27.0, col(GOLD), .Left)
+        rk.plain(mut g, l, help, -w2 * 0.5 + 72.0, 13.0, 23.0, col(CREAM), .Left)
+        g.pop()
+    }
+}
+
+/// The tape goes from the centre to each stone, and the points come up one by one.
+fn Match.draw_tape(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, c: Cam, t: f32) needs { b2d.Host } {
+    if m.phase != .Count && m.phase != .Board { return }
+    let o = c.at(0.0, TEE, 0.06)
+    for i in 0..m.tape.len() {
+        let begin = 0.8 + TAPE * i.to_f32() - 0.42
+        let k = if m.phase == .Board { 1.0 } else { rk.smooth((m.age - begin) / 0.42) }
+        if k <= 0.0 { continue }
+        let s = m.rink.s[m.tape[i]]
+        let good = i < m.points.to_u64()
+        let p = c.at(s.x * k, TEE + (s.y - TEE) * k, 0.06)
+        g.color(ink())
+        g.line_width(13.0)
+        g.line(o.x, o.y, p.x, p.y)
+        g.color(if good { col(0xFFD84A) } else { col(0xB8C4C8) })
+        g.line_width(7.0)
+        g.line(o.x, o.y, p.x, p.y)
+        let d = hypot(p.x - o.x, p.y - o.y)
+        let n = (d / 16.0).to_u32()
+        g.color(ink().with_alpha(0.65))
+        g.line_width(2.4)
+        for j in 1..n + 1 { let f = j.to_f32() * 16.0 / rk.max(d, 1.0); let (nx, ny) = (-(p.y - o.y) / rk.max(d, 1.0) * 3.2, (p.x - o.x) / rk.max(d, 1.0) * 3.2); let (qx, qy) = (rk.mix(o.x, p.x, f), rk.mix(o.y, p.y, f)); if f < 1.0 { g.line(qx - nx, qy - ny, qx + nx, qy + ny) } }
+    }
+    for i in 0..m.tape.len() {
+        let at = 0.8 + TAPE * i.to_f32()
+        let k = if m.phase == .Board { 1.0 } else { rk.pop((m.age - at) * 4.0) }
+        if k <= 0.0 || (m.phase == .Count && m.age < at) { continue }
+        let s = m.rink.s[m.tape[i]]
+        let good = i < m.points.to_u64()
+        let p = c.at(s.x, s.y, 0.3)
+        let q = TEAMS[s.team.to_u64()]
+        g.push()
+        g.move_by(p.x, p.y - 18.0)
+        g.scale(k, k)
+        g.color(ink())
+        g.circle(0.0, 0.0, 33.0)
+        g.color(if good { col(q.cap) } else { col(0x7C8A90) })
+        g.circle(0.0, 0.0, 28.0)
+        if good { rk.words(mut g, l, "${i + 1}", 0.0, -3.0, 42.0, WHITE, .Middle) } else { g.color(ink()); g.line_width(14.0); g.line(-9.0, -9.0, 9.0, 9.0); g.line(9.0, -9.0, -9.0, 9.0); g.color(WHITE); g.line_width(7.0); g.line(-9.0, -9.0, 9.0, 9.0); g.line(9.0, -9.0, -9.0, 9.0) }
+        g.pop()
+        let cm = (from_tee(s) * 100.0).to_u32()
+        rk.words(mut g, l, "${cm} cm", p.x, p.y + 34.0, 24.0, col(CREAM), .Middle)
+    }
+    if m.phase == .Count {
+        let k = rk.pop(m.age * 3.0)
+        let x = c.mx + (if c.mx < 560.0 { 160.0 } else { 0.0 })
+        big(mut g, l, "Who is nearest?", x, 56.0, 50.0, k, col(CREAM))
+        if m.points == 0 && m.age > 1.0 { big(mut g, l, "No stone in the house", x, 116.0, 36.0, rk.pop((m.age - 1.0) * 3.0), col(GOLD)) }
+    }
+}
+
+/// The big board after each end.
+fn Match.draw_table(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    if m.phase != .Board { return }
+    let k = rk.smooth(m.age * 3.0)
+    let (w, h): (f32, f32) = (820.0, 300.0)
+    let (x, y) = ((v.w - w) * 0.5, rk.mix(-h - 60.0, 118.0, k))
+    g.color(ink())
+    g.line_width(9.0)
+    g.line(x + 90.0, y - 200.0, x + 90.0, y)
+    g.line(x + w - 90.0, y - 200.0, x + w - 90.0, y)
+    wood(mut g, x, y, w, h)
+    snow_on(mut g, a, x + 6.0, y, w - 12.0)
+    let team = if m.won < 2 { m.r.teams[m.won.to_u64()] } else { 0 }
+    let title = if m.won > 1 { "Nobody gets points" } else if m.points == 1 { "1 point for ${m.name(m.won)}" } else { "${m.points} points for ${m.name(m.won)}" }
+    rk.words(mut g, l, title, v.w * 0.5, y + 44.0, 42.0, if m.won < 2 { col(TEAMS[team.to_u64()].cap).mix(WHITE, 0.45) } else { col(CREAM) }, .Middle)
+    let ends = (m.table.len() / 2).to_u32()
+    let cells = std.num.max(ends, m.r.ends)
+    let first = if cells > 7 { cells - 7 } else { 0 }
+    let shown = cells - first
+    let cw: f32 = 62.0
+    let x0 = x + w - 120.0 - shown.to_f32() * cw
+    for i in 0..shown {
+        let n = first + i + 1
+        rk.words(mut g, l, "${n}", x0 + (i.to_f32() + 0.5) * cw, y + 90.0, 24.0, col(0xE8C9A0), .Middle)
+    }
+    g.color(WHITE)
+    for s in 0..2u32 {
+        let ry = y + 112.0 + s.to_f32() * 66.0
+        let id = m.r.teams[s.to_u64()]
+        g.color(ink().with_alpha(0.28))
+        g.round_rect(x + 16.0, ry, w - 32.0, 58.0, 12.0)
+        face_at(mut g, a, id, x + 52.0, ry + 29.0, 0.58 * head_size(id), if m.won == s { .Happy } else if m.won < 2 { .Sad } else { .Calm }, t)
+        rk.words(mut g, l, m.who(s), x + 90.0, ry + 27.0, 30.0, col(CREAM), .Left)
+        for i in 0..shown {
+            let n = first + i
+            let cx = x0 + (i.to_f32() + 0.5) * cw
+            let new = n + 1 == ends
+            g.color(col(WOOD_DARK))
+            g.round_rect(cx - 26.0, ry + 6.0, 52.0, 46.0, 9.0)
+            if n < ends {
+                let p = m.table[(n * 2 + s).to_u64()]
+                let pop = if new { rk.pop((m.age - 0.45) * 4.0) } else { 1.0 }
+                if p > 0 && pop > 0.0 { g.color(col(TEAMS[id.to_u64()].cap)); g.round_rect(cx - 26.0, ry + 6.0, 52.0, 46.0, 9.0) }
+                big(mut g, l, "${p}", cx, ry + 27.0, 34.0, pop, if p > 0 { WHITE } else { col(0xC9A27E) })
+            }
+        }
+        rk.words(mut g, l, "${m.score[s.to_u64()]}", x + w - 62.0, ry + 26.0, 52.0, col(GOLD), .Middle)
+    }
+    let over = m.end + 1 >= m.r.ends
+    let last = over && m.score[0] != m.score[1]
+    let next = if last { "That was the last end" } else if over { "Even. One more end" } else if m.r.mode == .Two { "${m.who(m.hammer)} has the last stone now" } else { "${NAMES[m.r.teams[m.hammer.to_u64()].to_u64()]} have the last stone now" }
+    g.font(l.font.sized(26.0))
+    let wide = g.text_width(next)
+    if !last { g.color(WHITE); rk.put_with(mut g, a.hammer, v.w * 0.5 - wide * 0.5 - 14.0, y + 268.0, sin(t * 3.0) * 0.1, 0.6, 0.6) }
+    rk.words(mut g, l, next, v.w * 0.5 + 14.0, y + 266.0, 26.0, col(CREAM), .Middle)
+}
+/// The name for a sentence.
+fn Match.name(m: Match, i: u32) -> str { if m.r.mode == .Two { m.who(i) } else { "the ${SHORT[m.r.teams[i.to_u64()].to_u64()]}" } }
+
+/// A puzzle: its name, its task, and the stars that this throw can bring.
+fn Match.draw_puzzle(m: Match, mut g: b2d.Game, l: rk.Look, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    let i = m.r.puzzle.to_u64()
+    let p = PUZZLES[i]
+    let (x, y, w): (f32, f32, f32) = (20.0, 24.0, 470.0)
+    wood(mut g, x, y, w, 124.0)
+    snow_on(mut g, a, x + 4.0, y, w - 8.0)
+    rk.words(mut g, l, "${i + 1}. ${PUZZLE_NAMES[i]}", x + 20.0, y + 32.0, 32.0, col(GOLD), .Left)
+    rk.plain(mut g, l, goal_text(p), x + 20.0, y + 68.0, 24.0, col(CREAM), .Left)
+    let can: u32 = if m.phase == .Judge && m.solved { m.stars() } else if m.helped { 1 } else if m.tries == 0 { 3 } else if m.tries < 3 { 2 } else { 1 }
+    g.color(WHITE)
+    for k in 0..3u32 { rk.put_with(mut g, if k < can { a.star1 } else { a.star0 }, x + 36.0 + k.to_f32() * 40.0, y + 100.0, 0.0, 0.62, 0.62) }
+    rk.words(mut g, l, "Throw ${if m.phase == .Judge { m.tries } else { m.tries + 1 }}", x + w - 20.0, y + 100.0, 24.0, col(CREAM), .Right)
+    if p.kind != .Plain && (m.phase == .Aim || m.phase == .Load) {
+        g.font(l.font.sized(23.0))
+        let help = kind_help(p.kind)
+        let w2 = g.text_width(help) + 90.0
+        g.color(ink())
+        g.round_rect(x - 5.0, y + 138.0, w2 + 10.0, 58.0, 18.0)
+        g.color(col(0x3A3158))
+        g.round_rect(x, y + 143.0, w2, 48.0, 14.0)
+        g.color(WHITE)
+        rk.put_with(mut g, special_of(a, p.kind, 0), x + 32.0, y + 167.0, sin(t * 2.0) * 0.2, 0.55, 0.55)
+        rk.plain(mut g, l, help, x + 66.0, y + 165.0, 23.0, col(CREAM), .Left)
+    }
+    if m.phase == .Judge {
+        let k = rk.pop(m.age * 3.0)
+        let cy = v.h * 0.5 - 60.0
+        if m.solved {
+            g.color(ink().with_alpha(0.45 * rk.min(1.0, m.age * 3.0)))
+            g.rect(0.0, cy - 110.0, v.w, 230.0)
+            big(mut g, l, "Solved", v.w * 0.5, cy - 58.0, 76.0, k, col(GOLD))
+            for i in 0..3u32 {
+                let q = rk.pop((m.age - 0.35 - i.to_f32() * 0.28) * 4.0)
+                g.color(WHITE)
+                rk.put_with(mut g, a.star0, v.w * 0.5 + (i.to_f32() - 1.0) * 104.0, cy + 46.0, 0.0, 1.6, 1.6)
+                if i < m.stars() && q > 0.0 { rk.put_with(mut g, a.star1, v.w * 0.5 + (i.to_f32() - 1.0) * 104.0, cy + 46.0, sin(t * 2.0 + i.to_f32()) * 0.08, 1.7 * q, 1.7 * q) }
+            }
+        } else { big(mut g, l, "Not yet", v.w * 0.5, cy, 70.0, k, col(CREAM)) }
+    }
+}
+
+/// The help at the bottom: what the buttons do now.
+fn Match.draw_help(m: Match, mut g: b2d.Game, l: rk.Look, v: rk.View) needs { b2d.Host } {
+    if m.r.mode == .Demo { return }
+    match m.phase {
+        .Aim => {
+            if !m.is_person() { rk.help(mut g, l, v, ["Hold B", "Faster"]); return }
+            if m.look { rk.help(mut g, l, v, ["B", "Back to the stone"]) }
+            else if m.hint && m.t.spin != HINTS[m.r.puzzle.to_u64()].spin { rk.help(mut g, l, v, ["L R", "Turn the other way", "X", "Hide the way"]) }
+            else if m.hint { rk.help(mut g, l, v, ["Left Right", "Aim at the gold line", "Hold A", "Stop at the gold mark"]) }
+            else if m.r.mode == .Puzzle && m.tries >= 2 { rk.help(mut g, l, v, ["Left Right", "Aim", "L R", "Turn", "Hold A", "Throw", "X", "Show a way"]) }
+            else { rk.help(mut g, l, v, ["Left Right", "Aim", "L R", "Turn", "Hold A", "Throw", "B", "Look"]) }
+        }
+        .Load => { if m.is_person() { rk.help(mut g, l, v, ["Let go of A", "Throw"]) } }
+        .Glide | .Run => {
+            if !m.is_person() { rk.help(mut g, l, v, ["Hold B", "Faster"]) } else if !m.rink.met { rk.help(mut g, l, v, ["Press A quickly", "Sweep", "Left Right", "Steer"]) }
+        }
+        .Board => { if m.age > 0.6 && m.r.mode != .Demo { rk.help(mut g, l, v, ["A", "Go on"]) } }
+        .Judge => {
+            if m.solved { rk.help(mut g, l, v, ["A", "Next puzzle", "B", "All puzzles"]) } else { rk.help(mut g, l, v, ["A", "Again", "B", "All puzzles"]) }
+        }
+        _ => {}
+    }
+}
+
+/// Dark bars at the top and at the bottom while everybody holds their breath.
+fn draw_hush(mut g: b2d.Game, a: Art, v: rk.View, k: f32) needs { b2d.Host } {
+    if k < 0.02 { return }
+    let h = 62.0 * rk.smooth(k)
+    g.color(ink().with_alpha(0.85))
+    g.rect(0.0, 0.0, v.w, h)
+    g.rect(0.0, v.h - h, v.w, h)
+    g.color(WHITE)
+}

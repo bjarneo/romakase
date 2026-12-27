@@ -1,0 +1,576 @@
+/// The raiders: Baron Clank and his people, in ships made of kitchen things, bath tubs, bells and old engines.
+/// They are grumpy and not cruel. Also the animals of space, which nobody has to fight.
+namespace game
+
+const SP_K_COLANDER: u32 = 0
+const SP_K_TUB: u32 = 1
+const SP_K_BELL: u32 = 2
+const SP_K_TEAPOT: u32 = 3
+const SP_K_PAN: u32 = 4
+const SP_K_TOASTER: u32 = 5
+const SP_K_VACUUM: u32 = 6
+const SP_K_MINCER: u32 = 7
+const SP_K_UMBRELLA: u32 = 8
+const SP_K_CUPBOARD: u32 = 9
+const SP_K_FORK: u32 = 10
+/// The guardians of the six suns are 20 to 25.
+const SP_K_GUARD: u32 = 20
+/// From here on they are animals.
+const SP_K_JELLY: u32 = 40
+const SP_K_MOTH: u32 = 41
+const SP_K_WHALE: u32 = 42
+
+const SP_RAIDER_NAME: [str; 11] = ["Scavenger", "Leech", "Screamer", "Torch Rat", "Sawblade", "Cannibal", "Grave Robber", "Meat Grinder", "Bulwark", "Butcher Barge", "Meat Hook"]
+const SP_GUARD_NAME: [str; 6] = ["The Cauldron", "The Blast Furnace", "The Bleeding Twins", "The Dirge", "Madam Morgue", "Baron Clank"]
+/// How much each kind can take, how quick it is, how large, and how hard it bumps.
+@derive(Copy)
+struct SpKind { life: f32, speed: f32, r: f32, bump: f32 }
+const SP_KIND: [SpKind; 11] = [
+    SpKind { life: 26.0, speed: 0.95, r: 66.0, bump: 5.0 }
+    SpKind { life: 44.0, speed: 0.7, r: 84.0, bump: 6.0 }
+    SpKind { life: 38.0, speed: 0.65, r: 74.0, bump: 5.0 }
+    SpKind { life: 34.0, speed: 0.85, r: 72.0, bump: 5.0 }
+    SpKind { life: 30.0, speed: 1.35, r: 66.0, bump: 9.0 }
+    SpKind { life: 36.0, speed: 0.8, r: 74.0, bump: 5.0 }
+    SpKind { life: 50.0, speed: 0.8, r: 78.0, bump: 5.0 }
+    SpKind { life: 56.0, speed: 0.75, r: 78.0, bump: 13.0 }
+    SpKind { life: 48.0, speed: 0.75, r: 84.0, bump: 6.0 }
+    SpKind { life: 110.0, speed: 0.45, r: 102.0, bump: 8.0 }
+    SpKind { life: 9.0, speed: 1.5, r: 34.0, bump: 4.0 }
+]
+/// What they say when their ship is done.
+const SP_GRUMP: [str; 14] = [
+    "Tell the Baron I did not beg"
+    "Shit. That was the good engine"
+    "You are on the list now"
+    "I can see my own leg over there"
+    "I had two days left. Two damn days"
+    "Hold my hand. Anybody"
+    "Finally"
+    "Killed by a coffin. Very funny"
+    "You would have tasted good"
+    "Fire. Fire. Fire"
+    "It is so cold out here"
+    "See you in the Hush"
+    "My wife bought me that mask"
+    "You bastard, I was reloading"
+]
+
+@derive(Copy)
+struct SpRaider {
+    id: u32
+    kind: u32
+    x: f32
+    y: f32
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    angle: f32 = 0.0
+    life: f32
+    full: f32
+    r: f32
+    /// Seconds since it is here, until it shoots, and in the present mode.
+    t: f32 = 0.0
+    cool: f32 = 2.0
+    mode: u32 = 0
+    mode_t: f32 = 0.0
+    /// Which way it goes around the ship.
+    way: f32 = 1.0
+    slow: f32 = 0.0
+    flash: f32 = 0.0
+    bump: f32 = 0.0
+    /// The arm of a guardian, and how many times it has done its trick.
+    arm: f32 = 0.0
+    trick: u32 = 0
+    home_x: f32 = 0.0
+    home_y: f32 = 0.0
+}
+/// Some raiders of a kind around a place. Kind 99 takes what this sun has.
+fn SpFight.raid(mut s: SpFight, b: Book, x: f32, y: f32, kind: u32, many: u32) {
+    let from = s.dice.range(0.0, TURN)
+    for i in 0..many {
+        let what = if kind < 11 { kind } else if kind < 40 && kind != 99 { kind } else { sp_kind_of(b.sun, s.dice.range(0.0, 1.0)) }
+        let q = from + (i.to_f32() - many.to_f32() * 0.5) * 0.22
+        let far = s.dice.range(1500.0, 1800.0)
+        s.add_foe(b, what, x + cos(q) * far, y + sin(q) * far)
+    }
+    s.near = 1.0
+    s.raids += 1
+}
+/// Which kinds fly around each sun. New ones come from sun to sun.
+fn sp_kind_of(sun: u32, k: f32) -> u32 {
+    let list: [u32; 10] = [0, 4, 1, 3, 5, 6, 2, 7, 8, 9]
+    let n = [3u32, 6, 8, 9, 10, 10][sun.to_u64()]
+    let from = [0u32, 1, 1, 2, 2, 3][sun.to_u64()]
+    list[(from + (k * 0.999 * (n - from).to_f32()).to_u32()).to_u64()]
+}
+fn SpFight.add_foe(mut s: SpFight, b: Book, kind: u32, x: f32, y: f32) {
+    if s.foes.len() > 26 { return }
+    let id = s.next_id
+    s.next_id += 1
+    let hard = (1.0 + 0.85 * b.sun.to_f32()) * (if b.calm { 0.75 } else { 1.0 })
+    let (life, r) = if kind < 11 { (SP_KIND[kind.to_u64()].life * hard, SP_KIND[kind.to_u64()].r) } else if kind < SP_K_JELLY { ((if kind == 22 { 330.0f32 } else { 560.0f32 + 60.0 * b.sun.to_f32() }) * (1.0 + 0.4 * b.sun.to_f32()) * (if b.calm { 0.75 } else { 1.0 }), [170.0f32, 180.0, 150.0, 170.0, 175.0, 205.0][(kind - SP_K_GUARD).to_u64()]) } else { (60.0 * hard, if kind == SP_K_WHALE { 260.0f32 } else { 40.0f32 }) }
+    let way: f32 = if s.dice.chance(0.5) { 1.0 } else { -1.0 }
+    let cool = s.dice.range(1.4, 3.0)
+    s.foes.push(SpRaider { id, kind, x, y, life, full: life, r, cool, way, angle: atan2(-y, -x), home_x: x, home_y: y })
+}
+
+// ---------------------------------------------------------------------------------------------- when they come
+
+fn Flight.raiders_step(mut f: Flight, mut b: Book, mut ears: Ears, dt: f32) {
+    let was = f.fight.near
+    f.fight.near = rk.max(0.0, f.fight.near - dt)
+    f.fight.alarm = rk.max(0.0, f.fight.alarm - dt)
+    f.fight.laugh -= dt
+    let (door, _) = f.door(b)
+    // A new hauler meets nobody before the first lamp burns, and later there is always time between two raids.
+    let wants = STEP[b.step.to_u64()].deed == .Raider
+    let free = (b.lit() > 0 || wants) && b.begun && door == 0 && f.ev.kind == SP_E_NONE && f.fight.near <= 0.0 && f.film == SP_F_NONE
+    if free { f.fight.raid_wait -= dt * (if wants { 3.0 } else { 1.0 }) * (if f.inside { 0.6 } else { 1.0 }) }
+    if f.fight.raid_wait <= 0.0 && free {
+        f.fight.raid_wait = f.fight.dice.range(75.0, 140.0)
+        let more = if b.calm { 0 } else { f.fight.dice.below(2 + b.sun.to_u64() / 2).to_u32() }
+        f.fight.raid(b, f.x + f.vx * 0.7, f.y + f.vy * 0.7, 99, 2 + more + b.sun / 3)
+        ears.play("sp_alarm")
+        f.ev.say(P_CLANK, ["Cut the engine, and we only take the cargo", "Fresh meat on the road", "The Baron sends his regards", "Nice ship. We will wash you out of it"][f.fight.dice.below(4)], 4.0)
+        if f.inside { f.fight.alarm = 6.0; b.say("Raiders. Get to the damn seat", 99, 0xFF6B6B) }
+    }
+    f.guardian(mut b, mut ears, dt)
+    let near = false
+    let i: u64 = 0
+    while i < f.fight.foes.len() {
+        let e = f.fight.foes[i]
+        let d = hypot(e.x - f.x, e.y - f.y)
+        if d > (if e.kind >= SP_K_JELLY { 5200.0 } else { 4200.0 }) && !(e.kind >= SP_K_GUARD && e.kind < SP_K_JELLY && d < 9000.0) { if e.kind >= SP_K_GUARD && e.kind < SP_K_JELLY { f.fight.guard_on = false }; let _ = try f.fight.foes.swap_remove(i); continue }
+        e.t += dt
+        e.mode_t += dt
+        e.cool -= dt * (1.0 - 0.6 * e.slow)
+        e.flash = rk.max(0.0, e.flash - dt * 6.0)
+        e.bump = rk.max(0.0, e.bump - dt)
+        e.slow = rk.max(0.0, e.slow - dt * 0.35)
+        if e.kind >= SP_K_JELLY { f.animal(mut b, mut ears, mut e, d, dt) } else {
+            if d < 2300.0 { near = true }
+            if e.kind >= SP_K_GUARD { f.guard_think(mut b, mut ears, mut e, d, dt) } else { f.think(mut b, mut ears, mut e, d, dt) }
+        }
+        // They do not fly into each other.
+        for j in 0..f.fight.foes.len() {
+            if j == i { continue }
+            let o = f.fight.foes[j]
+            let (dx, dy) = (e.x - o.x, e.y - o.y)
+            let q = rk.max(1.0, hypot(dx, dy))
+            let need = (e.r + o.r) * 0.95
+            if q < need && o.kind < SP_K_JELLY == (e.kind < SP_K_JELLY) { e.vx += dx / q * (need - q) * 6.0 * dt * 10.0; e.vy += dy / q * (need - q) * 6.0 * dt * 10.0 }
+        }
+        e.x += e.vx * dt
+        e.y += e.vy * dt
+        // Against the ship.
+        let half = SP_HALF[b.ship.frame.to_u64()] * 1.1
+        if d < e.r + half && e.bump <= 0.0 && e.kind != SP_K_WHALE && e.kind != SP_K_MOTH {
+            let q = atan2(e.y - f.y, e.x - f.x)
+            e.bump = 0.7
+            let hard = if e.kind < 11 { SP_KIND[e.kind.to_u64()].bump * (1.0 + 0.25 * b.sun.to_f32()) } else if e.kind < SP_K_JELLY { 9.0 + 2.0 * b.sun.to_f32() } else { 2.0 }
+            f.hit(mut b, mut ears, hard, q)
+            f.vx -= cos(q) * 300.0
+            f.vy -= sin(q) * 300.0
+            e.vx += cos(q) * 420.0
+            e.vy += sin(q) * 420.0
+            ears.play_with("sp_clank", 0.9, 1.0, 0.0)
+            f.fight.foes[i] = e
+            if e.kind < 11 { if f.hurt_foe(mut b, mut ears, i, 6.0 * b.ship.strength(), f.x, f.y) { continue } }
+            i += 1
+            continue
+        }
+        f.fight.foes[i] = e
+        i += 1
+    }
+    if near { f.fight.near = 1.2; if f.inside { f.fight.alarm = rk.max(f.fight.alarm, 0.5) } } else if was > 0.0 && f.fight.near <= 0.0 { ears.play("sp_clear") }
+}
+/// The speed of raiders goes with the speed of the ship, so that a fight is fair with every ship.
+fn sp_pace(b: Book) -> f32 { 340.0 + 0.36 * b.ship.speed() }
+fn SpRaider.go(mut e: SpRaider, q: f32, v: f32, grip: f32, dt: f32) {
+    let k = v * (1.0 - 0.65 * e.slow)
+    e.vx += (cos(q) * k - e.vx) * rk.ease(grip, dt)
+    e.vy += (sin(q) * k - e.vy) * rk.ease(grip, dt)
+}
+fn SpRaider.look(mut e: SpRaider, q: f32, speed: f32, dt: f32) { e.angle += rk.turn_to(e.angle, q) * rk.ease(speed, dt) }
+/// The way a small raider flies and shoots.
+fn Flight.think(mut f: Flight, mut b: Book, mut ears: Ears, mut e: SpRaider, d: f32, dt: f32) {
+    let k = SP_KIND[e.kind.to_u64()]
+    let v = sp_pace(b) * k.speed
+    let to = atan2(f.y - e.y, f.x - e.x)
+    let hard = 4.0 + 1.6 * b.sun.to_f32()
+    let pan = rk.clamp((e.x - f.x) / 1100.0, -0.8, 0.8)
+    // Those who are far come nearer first.
+    if d > 1150.0 && e.mode != 2 { e.go(to, v * 1.35 + hypot(f.vx, f.vy) * 0.5, 1.6, dt); e.look(to, 5.0, dt); return }
+    match e.kind {
+        SP_K_COLANDER => {
+            // It goes around the ship and drips hot drops.
+            e.go(to + e.way * (1.25 + 0.0008 * (420.0 - d)), v, 2.2, dt)
+            e.look(to, 7.0, dt)
+            if e.cool <= 0.0 { e.cool = f.fight.dice.range(1.7, 2.6); f.fight.shoot(SP_S_DROP, true, e.x + cos(to) * 60.0, e.y + sin(to) * 60.0, to, 520.0, hard, 2.6, 18.0); ears.play_with("sp_spit", 0.6, 1.1, pan) }
+        }
+        SP_K_TUB => {
+            // Slow and heavy. It blows a cloud of soap.
+            e.go(to + (if d < 520.0 { e.way * 1.7 } else { e.way * 0.5 }), v, 1.4, dt)
+            e.look(to, 3.0, dt)
+            if e.cool <= 0.0 { e.cool = f.fight.dice.range(2.6, 3.4); for i in 0..4u32 { let (q, w, off) = (to + f.fight.dice.range(-0.4, 0.4), f.fight.dice.range(230.0, 400.0), i.to_f32()); f.fight.shoot(SP_S_SOAP, true, e.x + cos(to) * 80.0, e.y + sin(to) * 80.0, q, w, hard * 0.8 + off * 0.01, 3.4, 22.0) }; ears.play_with("sp_soap", 0.8, 1.0, pan) }
+        }
+        SP_K_BELL => {
+            // It rings, and the notes go out in a ring.
+            e.go(to + (if d < 560.0 { TURN * 0.5 } else { 0.0 }) + 0.5 * sin(e.t), v * 0.8, 1.2, dt)
+            e.look(0.35 * sin(e.t * 5.0), 6.0, dt)
+            if e.cool <= 0.0 { e.cool = 3.4; let turn = f.fight.dice.range(0.0, 1.0); for i in 0..8u32 { f.fight.shoot(SP_S_NOTE, true, e.x, e.y, turn + i.to_f32() / 8.0 * TURN, 330.0, hard, 3.2, 20.0) }; e.flash = 0.6; ears.play_with("sp_bell", 0.9, 1.0, pan) }
+        }
+        SP_K_TEAPOT => {
+            // Three hot drops in a row, and then it needs a rest.
+            e.go(to + e.way * 1.05, v, 1.8, dt)
+            e.look(to, 5.0, dt)
+            if e.cool <= 0.0 { e.trick += 1; e.cool = if e.trick % 3 == 0 { 2.4 } else { 0.24 }; f.fight.shoot(SP_S_DROP, true, e.x + cos(e.angle) * 90.0, e.y + sin(e.angle) * 90.0, e.angle, 640.0, hard * 0.9, 2.2, 17.0); ears.play_with("sp_spit", 0.6, 1.4, pan) }
+        }
+        SP_K_PAN => {
+            // It spins, waits, and comes like a thrown plate.
+            if e.mode == 0 { e.go(to + e.way * 1.4, v * 0.7, 2.0, dt); e.angle += dt * 5.0; if e.cool <= 0.0 { e.mode = 1; e.mode_t = 0.0; ears.play_with("sp_wind", 0.7, 1.2, pan) } } else if e.mode == 1 { e.vx *= 1.0 - rk.min(1.0, 4.0 * dt); e.vy *= 1.0 - rk.min(1.0, 4.0 * dt); e.angle += dt * (6.0 + e.mode_t * 30.0); e.flash = 0.35 + 0.35 * sin(e.t * 30.0); if e.mode_t > 0.75 { e.mode = 2; e.mode_t = 0.0; e.vx = cos(to) * v * 1.7; e.vy = sin(to) * v * 1.7 } } else { e.angle += dt * 26.0; let q = atan2(e.vy, e.vx); e.go(q + rk.clamp(rk.turn_to(q, to), -1.0, 1.0) * 0.5, v * 1.6, 1.5, dt); if e.mode_t > 1.5 { e.mode = 0; e.cool = f.fight.dice.range(1.4, 2.4) } }
+        }
+        SP_K_TOASTER => {
+            // Two toasts at a time, in a wide throw.
+            e.go(to + (if d < 480.0 { TURN * 0.42 } else { e.way * 0.9 }), v, 1.7, dt)
+            e.look(to, 5.0, dt)
+            if e.cool <= 0.0 { e.cool = f.fight.dice.range(2.2, 3.0); for side in [-0.2f32, 0.2] { f.fight.shoot(SP_S_TOAST, true, e.x + cos(to) * 50.0, e.y + sin(to) * 50.0, to + side, 560.0, hard * 1.1, 2.6, 22.0) }; e.vx -= cos(to) * 160.0; e.vy -= sin(to) * 160.0; ears.play_with("sp_toast", 0.8, 1.0, pan) }
+        }
+        SP_K_VACUUM => {
+            // It pulls the ship and the treasures, and it spits coal.
+            e.go(to + e.way * (if d < 420.0 { 2.0 } else { 0.7 }), v, 1.4, dt)
+            e.look(to, 4.0, dt)
+            if d < 760.0 { let p = 330.0 * dt * (1.0 - d / 900.0) * 2.0; f.vx -= cos(to) * p; f.vy -= sin(to) * p; ears.hum("sp_suck", 0.6, 1.0) }
+            for i in 0..f.fight.loot.len() { let o = f.fight.loot[i]; let q = hypot(o.x - e.x, o.y - e.y); if q < 700.0 && q > 1.0 { o.vx += (e.x - o.x) / q * 700.0 * dt; o.vy += (e.y - o.y) / q * 700.0 * dt; f.fight.loot[i] = o } }
+            if e.cool <= 0.0 { e.cool = 2.0; f.fight.shoot(SP_S_COAL, true, e.x + cos(to) * 90.0, e.y + sin(to) * 90.0, to, 500.0, hard * 1.2, 2.8, 24.0); ears.play_with("sp_spit", 0.7, 0.7, pan) }
+        }
+        SP_K_MINCER => {
+            // It takes a run and goes straight.
+            if e.mode == 0 { e.go(to + (if d < 600.0 { TURN * 0.5 } else { e.way * 0.6 }), v, 1.6, dt); e.look(to, 5.0, dt); if e.cool <= 0.0 && d < 1000.0 { e.mode = 1; e.mode_t = 0.0; ears.play_with("sp_wind", 0.8, 0.8, pan) } } else if e.mode == 1 { e.go(to + TURN * 0.5, v * 0.5, 3.0, dt); e.look(to, 9.0, dt); e.flash = 0.35 + 0.35 * sin(e.t * 30.0); if e.mode_t > 0.9 { e.mode = 2; e.mode_t = 0.0 } } else { e.vx = cos(e.angle) * v * 2.5 * (1.0 - 0.6 * e.slow); e.vy = sin(e.angle) * v * 2.5 * (1.0 - 0.6 * e.slow); if e.mode_t > 0.85 { e.mode = 0; e.cool = f.fight.dice.range(1.8, 2.8) } }
+        }
+        SP_K_UMBRELLA => {
+            // Its umbrella stops all shots from the front. It closes it to shoot.
+            e.go(to + e.way * (if d < 420.0 { 1.9 } else { 0.6 }), v, 1.6, dt)
+            e.look(to, 2.6, dt)
+            if e.mode == 0 && e.cool <= 0.0 { e.mode = 1; e.mode_t = 0.0 }
+            if e.mode == 1 {
+                if e.mode_t > 0.5 && e.trick % 4 < 3 { e.trick += 1; e.mode_t = 0.28; f.fight.shoot(SP_S_CUBE, true, e.x + cos(e.angle) * 90.0, e.y + sin(e.angle) * 90.0, e.angle, 700.0, hard, 2.2, 18.0); ears.play_with("sp_spit", 0.6, 1.3, pan) }
+                if e.trick % 4 == 3 && e.mode_t > 1.4 { e.mode = 0; e.trick += 1; e.cool = f.fight.dice.range(2.0, 3.0) }
+            }
+        }
+        SP_K_CUPBOARD => {
+            // It stays away and lets forks out.
+            e.go(to + (if d < 800.0 { TURN * 0.5 } else { e.way * 1.2 }), v, 1.2, dt)
+            e.look(to, 3.0, dt)
+            if e.cool <= 0.0 { e.cool = 5.0; e.arm = 1.0; for i in 0..2u32 { f.fight.add_foe(b, SP_K_FORK, e.x + cos(to + i.to_f32() - 0.5) * 100.0, e.y + sin(to + i.to_f32() - 0.5) * 100.0) }; ears.play_with("sp_door", 0.8, 1.0, pan) }
+        }
+        _ => {
+            // Forks: quick, and right at the ship.
+            let q = to + 0.55 * sin(e.t * 3.0 + e.id.to_f32())
+            e.go(q, v, 2.4, dt)
+            e.look(atan2(e.vy, e.vx), 12.0, dt)
+        }
+    }
+    // Teeth, handles and lids clatter now and then.
+    if f.fight.laugh <= 0.0 && f.fight.dice.chance(dt * 0.2) { f.fight.laugh = 5.0; ears.play_with("sp_grump", 0.6, f.fight.dice.range(0.85, 1.2), pan) }
+}
+
+// ---------------------------------------------------------------------------------------------- the guardians
+
+/// Where the guardian of this sun waits: in front of the next gate. The last one waits near the last planet.
+fn sp_guard_place(b: Book) -> (f32, f32) {
+    if b.sun < 5 { let s = SUN[b.sun.to_u64()]; let k = 1.0 - 2300.0 / hypot(s.gate_x, s.gate_y); return (s.gate_x * k, s.gate_y * k) }
+    let p = PLANET[LAST.to_u64()]
+    (p.x - 2300.0, p.y + 1700.0)
+}
+/// Whether it is still there. When somebody has seen a planet of the next sun, the hauler has passed it already.
+fn sp_guard_here(b: Book) -> bool {
+    if b.over { return false }
+    if b.sun < 5 { if !b.gate_open(b.sun) { return false }; for i in 0..PER_SUN { if b.seen[((b.sun + 1) * PER_SUN + i).to_u64()] { return false } }; return true }
+    b.lit_at(5) >= 3
+}
+fn Flight.guardian(mut f: Flight, mut b: Book, mut ears: Ears, dt: f32) {
+    if f.fight.guard_done || f.fight.guard_on || !b.begun || f.fight.guard_wait >= 0.0 && (b.wardens >> b.sun) & 1 == 1 { return }
+    let (x, y) = if f.fight.guard_wait < 0.0 { (f.x + 900.0, f.y - 500.0) } else { sp_guard_place(b) }
+    if f.fight.guard_wait >= 0.0 && (!sp_guard_here(b) || hypot(x - f.x, y - f.y) > 2300.0) { return }
+    f.fight.guard_on = true
+    let kind = SP_K_GUARD + b.sun
+    f.fight.add_foe(b, kind, x, y)
+    if b.sun == 2 { f.fight.add_foe(b, kind, x + 300.0, y + 260.0); let n = f.fight.foes.len(); let e = f.fight.foes[n - 1]; e.way = -1.0; e.trick = 1; f.fight.foes[n - 1] = e }
+    f.fight.near = 2.0
+    ears.play("sp_guard")
+    f.shake.add(12.0)
+    f.hud.boss_t = 0.0
+    f.ev.say(P_CLANK, ["Cauldron, boil them slowly", "Furnace, I want them as ash", "Twins, open them up. Both sides", "Let them hear the Dirge", "Madam, you have a new guest", "Everything I own is on fire. So are you"][b.sun.to_u64()], 5.0)
+    if f.inside { f.fight.alarm = 8.0 }
+}
+/// A ring, a fan or a spiral of shots.
+fn SpFight.ring(mut s: SpFight, kind: u32, x: f32, y: f32, n: u32, turn: f32, v: f32, hard: f32) { for i in 0..n { s.shoot(kind, true, x, y, turn + i.to_f32() / n.to_f32() * TURN, v, hard, 5.0, 22.0) } }
+fn SpFight.fan(mut s: SpFight, kind: u32, x: f32, y: f32, n: u32, q: f32, wide: f32, v: f32, hard: f32) { for i in 0..n { s.shoot(kind, true, x, y, q + (i.to_f32() - (n.to_f32() - 1.0) * 0.5) * wide, v, hard, 4.0, 22.0) } }
+/// A guardian does one trick after the other, and it gets quicker when it is hurt. mode 0 is the way between two tricks.
+fn Flight.guard_think(mut f: Flight, mut b: Book, mut ears: Ears, mut e: SpRaider, d: f32, dt: f32) {
+    let which = e.kind - SP_K_GUARD
+    let v = sp_pace(b) * 0.72
+    let to = atan2(f.y - e.y, f.x - e.x)
+    let part = e.life / e.full
+    let hard = (3.6 + 1.1 * b.sun.to_f32()) * (if which == 2 { 0.7 } else if which == 1 { 0.75 } else { 1.0 })
+    let shot = [SP_S_DROP, SP_S_COAL, SP_S_SOAP, SP_S_NOTE, SP_S_CUBE, SP_S_TOAST][which.to_u64()]
+    let quick = if part < 0.34 { 0.62 } else if part < 0.67 { 0.8 } else { 1.0 }
+    let pan = rk.clamp((e.x - f.x) / 1100.0, -0.8, 0.8)
+    if e.mode == 0 {
+        let q = if d > 760.0 { to + 0.3 * e.way } else if d < 430.0 { to + TURN * 0.5 - 0.5 * e.way } else { to + 1.5 * e.way }
+        e.go(q, v * (if d > 1500.0 { 2.2 } else { 1.0 }), 1.3, dt)
+        e.look(if which == 3 { 0.25 * sin(e.t * 2.0) } else { to }, 2.2, dt)
+        e.arm += (0.35 * sin(e.t * 2.0) - e.arm) * rk.ease(3.0, dt)
+        if e.cool <= 0.0 && d < 1500.0 {
+            e.mode = 1 + (e.trick + which) % (if which == 5 { 5 } else { 4 })
+            e.trick += 1
+            e.mode_t = 0.0
+            e.home_x = to
+            e.home_y = 0.0
+            ears.play_with("sp_wind", 0.8, 0.6, pan)
+        }
+        return
+    }
+    // Each trick starts with a light, so that one can fly away in time.
+    let warn = 0.7 * quick
+    if e.mode_t < warn { e.flash = 0.3 + 0.3 * sin(e.t * 28.0); e.go(to, 40.0, 3.0, dt); e.look(if which == 3 { 0.0 } else { to }, 3.0, dt); e.home_x = to; e.home_y = 0.0; return }
+    let t = e.mode_t - warn
+    let step = e.home_y
+    e.go(to, 60.0, 2.0, dt)
+    let done = false
+    match e.mode {
+        1 => {
+            // Rings, one after the other.
+            if t > step * 0.6 * quick { e.home_y += 1.0; f.fight.ring(shot, e.x, e.y, 10 + 2 * b.sun / 2, e.home_x + step * 0.17, 330.0, hard); ears.play_with("sp_bell", 0.8, 0.7, pan); f.shake.add(3.0) }
+            done = step >= (if part < 0.5 { 4.0 } else { 3.0 })
+        }
+        2 => {
+            // A run at the ship.
+            e.look(e.home_x, 12.0, dt)
+            e.vx = cos(e.home_x) * v * 3.0
+            e.vy = sin(e.home_x) * v * 3.0
+            if t > step * 0.16 { e.home_y += 1.0; f.fight.shoot(shot, true, e.x, e.y, e.home_x + TURN * 0.25, 210.0, hard * 0.8, 3.0, 20.0); f.fight.shoot(shot, true, e.x, e.y, e.home_x - TURN * 0.25, 210.0, hard * 0.8, 3.0, 20.0) }
+            done = t > 0.9
+        }
+        3 => {
+            // A spiral, from an arm that turns.
+            e.arm += dt * 7.0
+            if t > step * 0.085 { e.home_y += 1.0; f.fight.shoot(shot, true, e.x + cos(e.arm) * e.r, e.y + sin(e.arm) * e.r, e.arm, 360.0, hard * 0.85, 4.0, 20.0); if part < 0.5 { f.fight.shoot(shot, true, e.x - cos(e.arm) * e.r, e.y - sin(e.arm) * e.r, e.arm + TURN * 0.5, 360.0, hard * 0.85, 4.0, 20.0) }; ears.play_with("sp_spit", 0.4, 1.2, pan) }
+            done = t > 2.4
+        }
+        4 => {
+            // Helpers, and a fan of shots.
+            if step == 0.0 { e.home_y = 1.0; let small: u32 = 0; for o in f.fight.foes { if o.kind < SP_K_GUARD { small += 1 } }; let most: u32 = if b.calm || which == 2 || which == 3 { 1 } else { 2 }; for i in small..std.num.max(small, most) { f.fight.add_foe(b, [SP_K_COLANDER, SP_K_PAN, SP_K_TUB, SP_K_BELL, SP_K_FORK, SP_K_FORK][which.to_u64()], e.x + cos(i.to_f32() * 3.0) * 240.0, e.y + sin(i.to_f32() * 3.0) * 240.0) }; ears.play_with("sp_door", 0.9, 0.8, pan) } else if t > step * 0.45 { e.home_y += 1.0; f.fight.fan(shot, e.x + cos(to) * e.r * 0.8, e.y + sin(to) * e.r * 0.8, 5, to, 0.2, 520.0, hard); ears.play_with("sp_spit", 0.8, 0.8, pan) }
+            done = step >= 4.0
+        }
+        _ => {
+            // The Baron: the hands of his clock are two rays that turn. They come with a thin line first.
+            e.arm += dt * (if t < 0.7 { 0.15 } else { 0.95 }) * e.way
+            if t > 0.7 {
+                for side in [0.0f32, TURN * 0.5] {
+                    let (ux, uy) = (cos(e.arm + side), sin(e.arm + side))
+                    let k = rk.clamp((f.x - e.x) * ux + (f.y - e.y) * uy, 0.0, 1500.0)
+                    if hypot(e.x + ux * k - f.x, e.y + uy * k - f.y) < SP_HALF[b.ship.frame.to_u64()] * 0.75 + 20.0 && e.home_y <= 0.0 { e.home_y = 0.45; f.hit(mut b, mut ears, hard * 1.3, atan2(-uy, -ux)) }
+                }
+                ears.hum("sp_ray", 0.7, 0.7)
+            }
+            e.home_y -= dt
+            done = t > 4.6
+        }
+    }
+    if done { e.mode = 0; e.mode_t = 0.0; e.cool = f.fight.dice.range(1.3, 2.0) * quick }
+}
+
+// ---------------------------------------------------------------------------------------------- the end of a raider
+
+/// Take some life from raider number `i`. True when it is gone.
+fn Flight.hurt_foe(mut f: Flight, mut b: Book, mut ears: Ears, i: u64, hard: f32, from_x: f32, from_y: f32) -> bool {
+    let e = f.fight.foes[i]
+    e.life -= hard
+    e.flash = 1.0
+    if e.kind < SP_K_GUARD { let q = atan2(e.y - from_y, e.x - from_x); e.vx += cos(q) * rk.min(160.0, hard * 5.0); e.vy += sin(q) * rk.min(160.0, hard * 5.0) }
+    ears.play_with("sp_hit", 0.45, 1.0 + 0.3 * (1.0 - e.life / e.full), rk.clamp((e.x - f.x) / 1100.0, -0.8, 0.8))
+    f.fight.foes[i] = e
+    // A guardian loses a wrench each time that a fifth of its life is gone.
+    if e.kind >= SP_K_GUARD && e.kind < SP_K_JELLY && floor(e.life / e.full * 5.0) < floor((e.life + hard) / e.full * 5.0) { f.fight.drop(e.x, e.y, 101, 1); f.fight.drop(e.x, e.y, 100, 5 + 10 * b.sun) }
+    if e.life > 0.0 { return false }
+    let _ = try f.fight.foes.swap_remove(i)
+    let big = e.kind >= SP_K_GUARD
+    f.fight.burst(e.x, e.y, if big { 2.6 } else if e.kind == SP_K_FORK { 0.6 } else { 1.15 }, 0xFF9A4A)
+    f.fight.shards(e.x, e.y, if big { 26 } else { 9 }, if big { 1.7 } else { 1.1 }, 0xC9D0E2)
+    f.shake.add(if big { 26.0 } else { 7.0 })
+    f.stop = if big { 0.16 } else { 0.045 }
+    ears.play_with(if big { "sp_wreck" } else { "sp_boom" }, 1.0, 1.0, rk.clamp((e.x - f.x) / 1100.0, -0.8, 0.8))
+    if e.kind == SP_K_FORK { if f.fight.dice.chance(0.4) { f.fight.drop(e.x, e.y, 100, 2 + b.sun * 2) }; return true }
+    b.tell(.Raider, 0, b.sun, 1)
+    let (q, z) = (f.fight.dice.range(0.0, TURN), if big { 1.6f32 } else { 1.0f32 })
+    f.fight.bit(SpBit { kind: SP_B_BUBBLE, x: e.x, y: e.y, vx: cos(q) * 150.0, vy: sin(q) * 150.0 - 60.0, life: 4.0, size: z })
+    // What was in the ship: coins, scrap, and sometimes a find.
+    let coins: u32 = if big { 14 } else { 2 + f.fight.dice.below(2).to_u32() }
+    for _ in 0..coins { f.fight.drop(e.x, e.y, 100, 3 + b.sun * 5 + (if big { 9 + 20 * b.sun } else { 0 })) }
+    if f.fight.dice.chance(0.55) || big { f.fight.drop(e.x, e.y, I_CHIP, 1) }
+    if f.fight.dice.chance(0.3) || big { let what = if big { I_SHARD } else if b.sun > 1 { [I_SHELL, I_GOO, I_BONE, I_CHIP][f.fight.dice.below(4)] } else { I_CHIP }; f.fight.drop(e.x, e.y, what, 1) }
+    if b.hull < 0.75 && f.fight.dice.chance(0.4) || big { f.fight.drop(e.x, e.y, 101, 1) }
+    if big {
+        let last = true
+        for o in f.fight.foes { if o.kind == e.kind { last = false } }
+        if last {
+            f.fight.guard_done = true
+            b.wardens |= 1 << b.sun
+            f.fight.guard_on = false
+            b.say("${SP_GUARD_NAME[b.sun.to_u64()]} flies home", 100, 0xFFD24A)
+            ears.play("sp_win")
+            for k in 0..3u32 { f.fight.drop(e.x + k.to_f32() * 30.0, e.y, sp_ore(b, 0.3 * k.to_f32() + 0.1), 3) }
+            f.ev.say(P_CLANK, if b.sun == 5 { "Enough. God. Enough" } else { "Do you know what that ship cost me, you little shit" }, 5.0)
+            for o in f.fight.foes { if o.kind < SP_K_GUARD { f.fight.near = 1.0 } }
+        }
+    } else if f.fight.laugh <= 1.0 { f.fight.laugh = 6.0; f.ev.say(99, SP_GRUMP[f.fight.dice.below(14)], 2.6) }
+    true
+}
+
+// ---------------------------------------------------------------------------------------------- animals
+
+/// Jellies float, moths fly to the light of the ship, and the whale goes its way.
+fn Flight.animal(mut f: Flight, mut b: Book, mut ears: Ears, mut e: SpRaider, d: f32, dt: f32) {
+    match e.kind {
+        SP_K_JELLY => {
+            let beat = rk.max(0.0, sin(e.t * 1.8 + e.id.to_f32()))
+            let q = e.home_x * 0.0 + e.way * 0.7 + 0.6 * sin(e.t * 0.23 + e.id.to_f32())
+            e.go(q, 30.0 + 130.0 * beat, 1.6, dt)
+            e.look(atan2(e.vy, e.vx), 1.5, dt)
+            if d < 420.0 { let p = atan2(e.y - f.y, e.x - f.x); e.vx += cos(p) * 260.0 * dt; e.vy += sin(p) * 260.0 * dt }
+        }
+        SP_K_MOTH => {
+            // They circle around the ship, and they show where a treasure is.
+            let q = e.t * (1.2 + 0.1 * (e.id % 5).to_f32()) * e.way + e.id.to_f32() * 1.7
+            let far = 210.0 + SP_HALF[b.ship.frame.to_u64()] + 40.0 * (e.id % 4).to_f32()
+            let (tx, ty) = if e.t < 26.0 { (f.x + cos(q) * far, f.y + sin(q) * far) } else { (e.x + e.way * 900.0, e.y - 700.0) }
+            let p = atan2(ty - e.y, tx - e.x)
+            e.go(p, rk.min(900.0 + hypot(f.vx, f.vy), hypot(tx - e.x, ty - e.y) * 3.0), 3.0, dt)
+            e.look(atan2(e.vy, e.vx), 9.0, dt)
+            if e.cool <= 0.0 { e.cool = 5.0; if f.fight.dice.chance(0.5) { f.fight.drop(e.x, e.y, 100, 1 + b.sun) } }
+        }
+        _ => {
+            e.go(e.home_x, 230.0, 0.6, dt)
+            e.look(e.home_x + 0.05 * sin(e.t * 0.8), 0.7, dt)
+            if e.cool <= 0.0 { e.cool = 9.0; ears.play_with("sp_whale", 0.9, 1.0, rk.clamp((e.x - f.x) / 1500.0, -0.7, 0.7)) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- pictures
+
+fn sp_raider(mut g: b2d.Game, a: Art, e: SpRaider, t: f32, f: Flight) needs { b2d.Host } {
+    let flip: f32 = if cos(e.angle) < 0.0 { -1.0 } else { 1.0 }
+    let bob = 5.0 * sin(e.t * 3.0 + e.id.to_f32())
+    let (x, y) = (e.x, e.y + bob)
+    let tint = if e.slow > 0.05 { hex(0xFFFFFF).mix(hex(0x8FD8FF), 0.7 * e.slow) } else { hex(0xFFFFFF) }
+    g.color(tint)
+    if e.kind == SP_K_JELLY {
+        // The cap in the front, and six arms in waves behind it.
+        let c = [hex(0xFF9BE0), hex(0x8FE8FF), hex(0xC8A0FF)][(e.id % 3).to_u64()]
+        let beat = rk.max(0.0, sin(e.t * 1.8 + e.id.to_f32()))
+        sp_halo(mut g, a, x, y, 150.0, c.with_alpha(0.55 + 0.25 * beat))
+        g.push()
+        g.move_by(x, y)
+        g.turn(e.angle)
+        for i in 0..6u32 {
+            let side = (i.to_f32() - 2.5) * 16.0
+            let (px, py) = (0.0f32, side)
+            for w in [11.0f32, 5.5] {
+                g.color(if w > 8.0 { hex(INK) } else { c })
+                g.line_width(w)
+                let (ax, ay) = (px, py)
+                for k in 1..6u32 { let q = k.to_f32(); let (nx, ny) = (px - q * (21.0 - 5.0 * beat), py * (1.0 + 0.08 * q) + sin(e.t * 3.0 - q * 0.9 + i.to_f32()) * q * 3.2); g.line(ax, ay, nx, ny); ax = nx; ay = ny }
+            }
+        }
+        g.color(hex(0xFFFFFF).mix(c, 0.35))
+        sp_put(mut g, a, "jelly", 0.0, 0.0, 0.0, 1.0 - 0.1 * beat, 1.0 + 0.12 * beat)
+        g.pop()
+        g.color(hex(0xFFFFFF))
+        return
+    }
+    if e.kind == SP_K_MOTH {
+        sp_halo(mut g, a, x, y, 60.0, hex(0xFFF2A8).with_alpha(0.5))
+        let w = 0.25 + 0.75 * abs(sin(e.t * 16.0 + e.id.to_f32()))
+        g.push()
+        g.move_by(x, y)
+        g.turn(e.angle)
+        sp_put(mut g, a, "mothwing", 0.0, -3.0, 0.0, 1.0, w)
+        sp_put(mut g, a, "mothwing", 0.0, 3.0, 0.0, 1.0, -w)
+        sp_put(mut g, a, "moth", 0.0, 0.0, 0.0, 1.0, 1.0)
+        g.pop()
+        return
+    }
+    if e.kind == SP_K_WHALE {
+        sp_halo(mut g, a, x, y, 620.0, hex(0x7FA6FF).with_alpha(0.4))
+        g.push()
+        g.move_by(x, y)
+        g.turn(e.angle)
+        g.scale(1.7, 1.7 * flip)
+        sp_put(mut g, a, "whale_tail", -238.0, 6.0, 0.12 * sin(e.t * 1.1), 1.0, 1.0)
+        sp_put(mut g, a, "whale", 0.0, 0.0, 0.0, 1.0, 1.0)
+        sp_put(mut g, a, "whale_fin", 20.0, 62.0, 0.2 * sin(e.t * 1.1 + 0.6), 1.0, 1.0)
+        g.pop()
+        return
+    }
+    if e.kind >= SP_K_GUARD { sp_guard(mut g, a, e, x, y, flip, tint, t); return }
+    // The fire of their old engines.
+    let fast = rk.min(1.0, hypot(e.vx, e.vy) / 700.0)
+    if e.kind != SP_K_PAN && e.kind != SP_K_BELL { g.color(hex(0xFFFFFF)); rk.put_with(mut g, a.space.flame, x - cos(e.angle) * e.r * 1.15, y - sin(e.angle) * e.r * 1.15, e.angle, 0.35 + 0.6 * fast + 0.1 * sin(t * 40.0), 0.8) }
+    let puff = 1.0 + 0.07 * e.flash
+    g.color(tint)
+    let part = a.space.raiders[e.kind.to_u64()]
+    rk.put_with(mut g, part, x, y, e.angle, puff, puff * (if e.kind == SP_K_PAN { 1.0 } else { flip }))
+    if e.kind == SP_K_UMBRELLA && e.mode == 0 { g.color(hex(0xE0C8FF).with_alpha(0.7)); g.line_width(7.0); g.arc(x, y, e.r + 24.0, e.angle - 1.0, e.angle + 1.0) }
+    if e.kind == SP_K_VACUUM { for i in 0..3u32 { let k = 1.0 - sp_wrap(t * 1.6 + i.to_f32() * 0.33, 1.0); g.color(hex(0xD8E8FF).with_alpha(0.5 * (1.0 - k))); g.line_width(5.0); g.arc(x, y, e.r + 40.0 + k * 170.0, e.angle - 0.45, e.angle + 0.45) } }
+    if e.flash > 0.0 { sp_flash(mut g, a, x, y, e.r, e.flash) }
+    sp_bar(mut g, e, x, y)
+}
+/// White light on a thing that is hit.
+fn sp_flash(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, k: f32) needs { b2d.Host } {
+    g.blend(.Add)
+    g.color(hex(0xFFFFFF).with_alpha(0.75 * rk.min(1.0, k)))
+    rk.glow_at(mut g, a.glow, x, y, r * 1.7)
+    g.blend(.Alpha)
+    g.color(hex(0xFFFFFF))
+}
+/// A small bar over a raider that is hurt.
+fn sp_bar(mut g: b2d.Game, e: SpRaider, x: f32, y: f32) needs { b2d.Host } {
+    if e.life >= e.full { return }
+    let w = e.r * 1.3
+    g.color(hex(INK))
+    g.round_rect(x - w * 0.5 - 4.0, y - e.r - 42.0, w + 8.0, 18.0, 9.0)
+    g.color(hex(0xFF6B6B))
+    g.round_rect(x - w * 0.5, y - e.r - 38.0, w * rk.clamp(e.life / e.full, 0.05, 1.0), 10.0, 5.0)
+    g.color(hex(0xFFFFFF))
+}
+fn sp_guard(mut g: b2d.Game, a: Art, e: SpRaider, x: f32, y: f32, flip: f32, tint: b2d.Color, t: f32) needs { b2d.Host } {
+    let which = e.kind - SP_K_GUARD
+    sp_halo(mut g, a, x, y, e.r * 2.4, hex([0xFF9A4Au32, 0xFF6B3D, 0x9BE8FF, 0xC8A0FF, 0xB6F3FF, 0xFFD24A][which.to_u64()]).with_alpha(0.4))
+    for side in [-0.5f32, 0.5] { rk.put_with(mut g, a.space.flame, x - cos(e.angle + side) * e.r * 1.05, y - sin(e.angle + side) * e.r * 1.05, e.angle, 1.4 + 0.2 * sin(t * 37.0), 1.7) }
+    // The rays of the clock.
+    if which == 5 && e.mode == 5 && e.mode_t > 0.4 {
+        let on = e.mode_t > 1.35
+        for side in [0.0f32, TURN * 0.5] {
+            let (ex, ey) = (x + cos(e.arm + side) * 1500.0, y + sin(e.arm + side) * 1500.0)
+            g.color(hex(0xFF4A5C).with_alpha(if on { 0.45 } else { 0.4 + 0.3 * sin(t * 30.0) }))
+            g.line_width(if on { 62.0 } else { 6.0 })
+            g.line(x, y, ex, ey)
+            if on { g.color(hex(0xFFE08A)); g.line_width(30.0); g.line(x, y, ex, ey); g.color(hex(0xFFFFFF)); g.line_width(13.0); g.line(x, y, ex, ey) }
+        }
+    }
+    g.color(tint)
+    let puff = 1.05 + 0.04 * e.flash
+    let turn = e.angle * (if which == 3 { 1.0 } else { 1.0 })
+    if which == 3 { sp_put(mut g, a, "g3_arm", x, y + 40.0, TURN * 0.25 + 0.5 * sin(e.t * 4.0), 1.0, 1.0) }
+    rk.put_with(mut g, a.space.guards[which.to_u64()], x, y, turn, puff, puff * flip)
+    match which {
+        0 => { sp_put(mut g, a, "g0_arm", x, y - 60.0 * flip, e.angle + e.arm - 0.9 * flip, 1.0, flip) }
+        4 => { sp_put(mut g, a, "g4_arm", x + cos(e.angle) * 60.0, y + sin(e.angle) * 60.0, e.angle + rk.clamp(e.arm, -0.4, 0.4) * flip, 1.0, flip) }
+        5 => { sp_put(mut g, a, "g5_arm", x, y, e.arm, 1.0, 1.0); sp_put(mut g, a, "g5_arm", x, y, e.t * 0.9, 0.7, 0.9) }
+        _ => {}
+    }
+    if e.flash > 0.0 { sp_flash(mut g, a, x, y, e.r, e.flash * 0.6) }
+}

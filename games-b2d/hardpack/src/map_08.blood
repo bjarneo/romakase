@@ -1,0 +1,293 @@
+/// The Dragon's Bed: past the face of a dragon as large as a mountain, down its back and its tail, and through its volcano. Then it wakes.
+namespace game
+
+const CARD_8: Card = Card { name: "THE DRAGON'S BED", place: "Down the back of something that sleeps", top: b2d.hex(0x2A1C56), low: b2d.hex(0xFF9A58), snow: b2d.hex(0xFFE6DC), shade: b2d.hex(0x2C8A80) }
+
+/// The middle of the head of the dragon, and where it looks.
+const SKULL_8: b2d.V3 = b2d.V3 { x: 28.0, y: -66.0, z: 332.0 }
+const FACE_8: f32 = 2.7016
+const FIRE_8: b2d.Color = b2d.hex(0xFF7A24)
+
+fn map_8() -> Map {
+    let snow = b2d.hex(0xFFEDE6)
+    let spots: Vec<Spot> = [Spot { model: 0, far: 33.0, side: 0.0, size: 1.7, lift: 0.0 }, Spot { model: 0, far: 2380.0, side: 0.0 }]
+    for k in 2..13u32 { spots.push(Spot { model: k, far: 0.0, side: 0.0, whole: true }) }
+    // Two rows of plates on the back of the dragon. They get small on its tail.
+    for i in 0..29u32 { for q in [1.0f32, -1.0] {
+        let far = 560.0 + 28.5 * i.to_f32() + (if q > 0.0 { 0.0 } else { 9.0 })
+        if far > 606.0 && far < 752.0 && q < 0.0 { continue }
+        let size = if far < 700.0 { 1.0 + 0.4 * (far - 560.0) / 140.0 } else { 1.4 - 0.95 * (far - 700.0) / 690.0 }
+        let wide: f32 = if far < 850.0 { 22.5 } else if far < 1040.0 { 21.5 } else if far < 1240.0 { 19.5 } else { 16.5 }
+        spots.push(Spot { model: 13, far, side: q * wide, lift: -1.5, size, turn: q * 0.25 })
+    } }
+    for far in [1530.0f32, 1580.0, 1630.0, 1680.0, 1730.0] { spots.push(Spot { model: 14, far, side: 0.0 }) }
+    // Stairs of basalt and eggs beside the last part of the way.
+    for (far, side, size, turn) in [(1862.0f32, -34.0f32, 1.0f32, 0.3f32), (1905.0, 36.0, 0.8, 1.2), (1950.0, -40.0, 1.3, 2.0), (2020.0, -36.0, 0.9, 0.7), (2075.0, 40.0, 1.0, 2.6), (2140.0, -38.0, 0.8, 1.7), (2190.0, 42.0, 1.35, 0.2), (2250.0, -44.0, 1.1, 2.2), (2310.0, 46.0, 1.2, 1.0), (2400.0, -50.0, 1.4, 0.5)] { spots.push(Spot { model: 33, far, side, size, turn, lift: -2.0 }) }
+    for (far, side, size, turn) in [(2338.0f32, 27.0f32, 1.0f32, 0.0f32), (2347.0, 33.0, 0.8, 2.0), (2352.0, 25.0, 0.62, 4.0), (2372.0, -28.0, 0.9, 1.0), (2380.0, -35.0, 0.7, 3.0)] { spots.push(Spot { model: 32, far, side, size, turn, lift: -1.0 }) }
+    Map {
+        seed: 23
+        // sky land=1700 near=7000 eye=900 capped=0.75 cirrus=0.8 haze=1.1
+        // mark head 26 332 46
+        // mark volcano -760 1300 460
+        legs: [
+            Leg { long: 45.0, drop: 0.3, wide: 15.0, body: .Rock, trees: 0.0, deep: 26.0, left: OPEN, right: OPEN }
+            Leg { long: 105.0, drop: 0.46, wide: 14.0, body: .Rock, trees: 0.0, deep: 24.0, left: OPEN, right: OPEN }
+            Leg { long: 150.0, turn: -34.0, drop: 0.4, wide: 14.0, body: .Rock, trees: 0.0, deep: 22.0, left: OPEN, right: OPEN }
+            Leg { long: 99.0, turn: 22.0, drop: 0.42, ramp: 2.6, gap: 24.0, wide: 14.0, body: .Rock, trees: 0.0, deep: 20.0, left: OPEN, right: OPEN }
+            Leg { long: 120.0, fall: 16.0, drop: 0.8, wide: 16.0, body: .Stone, trees: 0.0, deep: 5.0, rim: 6.0, left: OPEN, right: OPEN }
+            Leg { long: 60.0, drop: 0.55, wide: 15.0, body: .Stone, trees: 0.0, deep: 5.0, rim: 6.0, left: OPEN, right: OPEN }
+            Leg { long: 180.0, turn: -10.0, drop: 0.55, wide: 13.0, body: .Stone, trees: 0.0, deep: 5.0, rim: 8.0, left: HILL, right: HILL }
+            Leg { long: 90.0, drop: 0.7, ramp: 2.4, gap: 22.0, wide: 15.0, body: .Stone, trees: 0.0, deep: 5.0, rim: 6.0, left: OPEN, right: OPEN }
+            Leg { long: 180.0, turn: 74.0, drop: 0.5, wide: 13.0, body: .Stone, trees: 0.0, deep: 4.0, rim: 8.0, left: OPEN, right: HILL }
+            Leg { long: 210.0, turn: -110.0, drop: 0.52, wide: 11.0, body: .Stone, trees: 0.0, deep: 4.0, rim: 8.0, left: HILL, right: OPEN }
+            Leg { long: 150.0, turn: 40.0, drop: 0.6, wide: 11.0, body: .Stone, trees: 0.0, deep: 3.0, rim: 5.0, left: OPEN, right: OPEN }
+            Leg { long: 120.0, fall: 20.0, drop: 0.85, wide: 16.0, body: .Rock, trees: 0.0, deep: 26.0, left: OPEN, right: OPEN }
+            Leg { long: 240.0, drop: 0.55, wide: 13.0, pipe: true, left: PIPE, right: PIPE, rim: 9.0, body: .Rock, trees: 0.0, deep: 24.0, roof: 24.0 }
+            Leg { long: 99.0, drop: 0.7, ramp: 3.0, gap: 28.0, wide: 15.0, body: .Rock, trees: 0.0, deep: 24.0, left: OPEN, right: OPEN }
+            Leg { long: 240.0, turn: 30.0, drop: 0.6, wide: 16.0, left: OPEN, right: HILL, trees: 1.0, rim: 60.0 }
+            Leg { long: 240.0, turn: -34.0, drop: 0.55, wide: 16.0, left: HILL, right: OPEN, trees: 1.4, rim: 70.0 }
+            Leg { long: 120.0, drop: 0.3, wide: 18.0, trees: 1.6, rim: 90.0 }
+        ]
+        post: 1, posts: 36.0, vaults: false
+        models: [gate(), pole()
+            // 2: the dragon that sleeps. All of its parts have the places of the map.
+            whole_8("m08_front", "scale", 0.0), whole_8("m08_belly", "scale", 0.0), whole_8("m08_tail", "scale", 0.0), whole_8("m08_claws", "bone", 0.1), Model { file: "m08_wings", image: "m08_wing", end: 3000.0, glow: 0.55, both_sides: true }
+            // 7: its bed, the volcano and the lava.
+            whole_8("m08_bed1", "m08_basalt", 0.0), whole_8("m08_bed2", "m08_basalt", 0.0), whole_8("m08_volcano", "m08_basalt", 0.0), whole_8("m08_spur", "m08_basalt", 0.0), whole_8("m08_lava", "m08_lava", 1.0), whole_8("m08_tunnel", "m08_lava", 0.85)
+            // 13: a plate of the back, and the light in the tunnel.
+            Model { file: "m08_spike", image: "cloud", simple: true, from: 75.0, end: 700.0, glow: 0.05 }, Model { near: nothing(), end: 1.0, lamp: FIRE_8, lamp_high: 7.0, lamp_reach: 34.0 }
+            // 15: its head, its horns, its ears, an eye and a lid.
+            whole_8("m08_head", "scale", 0.0), whole_8("m08_horns", "bone", 0.1), Model { file: "m08_ears", image: "m08_wing", end: 3000.0, glow: 0.5, both_sides: true }, whole_8("m08_eye", "cloud", 0.9), Model { file: "m08_lid", image: "scale", end: 3000.0, both_sides: true }
+            // 20: the same dragon in the air: head, horns, four parts of its wings, legs, the fin of its tail, and the body, which gets a new form in each picture.
+            whole_8("m08_fly", "scale", 0.15), whole_8("m08_fly2", "bone", 0.2), wing_8("m08_wing0"), wing_8("m08_wing1"), wing_8("m08_wing2"), wing_8("m08_wing3"), whole_8("m08_flyleg", "scale", 0.1), wing_8("m08_flyfin"), whole_8("m08_flyfin", "scale", 0.15)
+            // 29: a young dragon and its wings, an egg, and columns of basalt.
+            Model { file: "m08_kid", end: 400.0, glow: 0.25 }, Model { file: "m08_kid1", end: 400.0, glow: 0.4, both_sides: true }, Model { file: "m08_kid2", end: 400.0, glow: 0.4, both_sides: true }
+            Model { file: "m08_egg", end: 600.0, glow: 0.3, r: 3.6, high: 9.0, shade: 9.0, shade_long: 8.0 }, Model { file: "m08_rock1", image: "m08_basalt", end: 900.0, r: 9.0, high: 20.0, shade: 18.0, shade_long: 14.0 }
+            Model { file: "m08_rock2", image: "m08_basalt", end: 420.0, r: 2.6, high: 6.0, shade: 6.0, shade_long: 5.0 }, Model { file: "m08_rock3", image: "m08_basalt", end: 420.0, r: 1.8, high: 3.6, shade: 4.0, shade_long: 3.0 }, fir(1), fir(2)]
+        grows: [Grow { model: 34, share: 0.14, small: 0.7, large: 1.3 }, Grow { model: 35, share: 0.3, small: 0.6, large: 1.2 }, Grow { model: 36, share: 0.7 }, Grow { model: 37, share: 1.0 }]
+        spots
+        snow, shade: b2d.hex(0xB4A8D8), rock: b2d.hex(0x4A3A58), skin: b2d.hex(0x7A6480), dark: b2d.hex(0x1C1428)
+        main: b2d.hex(0x20B8A0), other: b2d.hex(0xFFE8C0)
+        top: b2d.hex(0x241A52), mid: b2d.hex(0x8A4478), low: b2d.hex(0xF08A5C), cloud: b2d.hex(0xFFB08A), cloud_dark: b2d.hex(0x6A3A74), clouds: 0.45, halo: 0.8
+        sun: b2d.V3 { x: -0.6, y: 0.7, z: -0.06 }, light: b2d.hex(0xF0B488), air: b2d.hex(0x646494)
+        below: .Lava, peaks: 0.6, fog_start: 200.0, fog_end: 2600.0, weather: .Embers, song: 4
+    }
+}
+/// A thing that is as large as the map, with the numbers of the map.
+fn whole_8(file: str, image: str, glow: f32) -> Model { Model { file: file.clone(), image: image.clone(), end: 3000.0, glow } }
+
+fn wing_8(file: str) -> Model { Model { file: file.clone(), image: "m08_wing", end: 3000.0, glow: 0.5, both_sides: true } }
+
+/// From 0 to 1 while x goes from a to b, with a soft start and a soft end.
+fn soft_8(a: f32, b: f32, x: f32) -> f32 { rk.smooth(rk.clamp((x - a) / (b - a), 0.0, 1.0)) }
+
+/// A number that goes softly from point to point of a table.
+fn along_8(t: [(f32, f32)], x: f32) -> f32 {
+    if x <= t[0].0 { return t[0].1 }
+    for i in 1..t.len() {
+        if x > t[i].0 { continue }
+        let (a, b) = (t[i - 1], t[i])
+        let (before, after) = (if i > 1 { t[i - 2] } else { a }, if i + 1 < t.len() { t[i + 1] } else { b })
+        let (m, n) = ((b.1 - before.1) / (b.0 - before.0), (after.1 - a.1) / (after.0 - a.0))
+        let (d, k) = (b.0 - a.0, (x - a.0) / (b.0 - a.0))
+        let (k2, k3) = (k * k, k * k * k)
+        return a.1 * (2.0 * k3 - 3.0 * k2 + 1.0) + m * d * (k3 - 2.0 * k2 + k) + b.1 * (3.0 * k2 - 2.0 * k3) + n * d * (k3 - k2)
+    }
+    t[t.len() - 1].1
+}
+/// A soft middle line of the way at so many metres, and its angle. Behind the finish it goes on.
+fn road_8(c: Course, far: f32) -> (b2d.V3, f32) {
+    let last = c.line.len().to_i32() - 1
+    let p = b2d.V3 {}
+    let k = far / STEP
+    for i in 0..5u32 {
+        let q = k + (i.to_f32() - 2.0) * 5.0
+        let n = rk.clamp(q, 0.0, last.to_f32() - 1.001)
+        let (a, b) = (c.line[n.to_u64()], c.line[n.to_u64() + 1])
+        p = p.plus(a.at.mix(b.at, n - std.f32.floor(n)).plus(way(b.yaw), (q - n) * STEP), 0.2)
+    }
+    (p, c.line[rk.clamp(k, 0.0, last.to_f32()).to_u64()].yaw)
+}
+/// The way of the dragon in the air: over the volcano, down beside the riders, across the way, and up into the sky.
+fn air_8(c: Course, u: f32) -> b2d.V3 {
+    let (p, yaw) = road_8(c, u)
+    let side = along_8([(1700.0f32, 0.0f32), (1760.0, 6.0), (1830.0, 34.0), (1920.0, 58.0), (2060.0, 62.0), (2160.0, 56.0), (2240.0, 10.0), (2320.0, -46.0), (2420.0, -70.0), (2560.0, -30.0), (2760.0, 70.0), (3000.0, 130.0)], u)
+    let high = along_8([(1700.0f32, 140.0f32), (1750.0, 116.0), (1820.0, 56.0), (1900.0, 30.0), (2000.0, 28.0), (2100.0, 34.0), (2180.0, 44.0), (2260.0, 56.0), (2360.0, 64.0), (2480.0, 80.0), (2700.0, 130.0), (3000.0, 220.0)], u)
+    p.plus(left_of(yaw), side).add(b2d.v3(0.0, high, 0.0))
+}
+
+fn map_8_more(w: World, mut g: b2d.Game, time: f32) needs { b2d.Host } {
+    // The lava lights all that looks down.
+    let m = w.map
+    g.sun(b2d.Sun { way: m.sun.unit(), color: m.light, sky: m.air, ground: b2d.hex(0xD85A20), soft: 0.25 })
+    let far = w.run.riders[0].far(w.c)
+    if far < 1450.0 { sleeper_8(w, mut g, time, far); smoke_8(w, mut g, time) }
+    if far > 540.0 && far < 1460.0 || far > 2100.0 { young_8(w, mut g, time, far) }
+    if far > 1690.0 { flyer_8(w, mut g, time, far) }
+}
+/// Smoke and sparks over the volcano.
+fn smoke_8(w: World, mut g: b2d.Game, time: f32) needs { b2d.Host } {
+    let spots: Vec<b2d.Spot3> = []
+    for i in 0..16u32 {
+        let k = (time * 0.03 + i.to_f32() / 16.0) % 1.0
+        let q = i.to_f32() * 2.4
+        let at = b2d.v3(-760.0 + 190.0 * k * k + (20.0 + 60.0 * k) * std.f32.sin(q), 60.0 + 420.0 * k, 1300.0 + (20.0 + 50.0 * k) * std.f32.cos(q))
+        spots.push(b2d.Spot3 { at, size: 110.0 + 260.0 * k, angle: q + time * 0.05, tint: b2d.hex(0xE87A48).mix(b2d.hex(0x54345C), soft_8(0.0, 0.3, k)).with_alpha(0.75 * rk.min(1.0, k * 8.0) * (1.0 - k)).bits() })
+    }
+    g.sprites(b2d.Look { image: .Some(w.view.puff), cover: .Clear, glow: 1.0, fog: false }, .Camera, spots)
+    spots.clear()
+    for i in 0..22u32 {
+        let k = (time * (0.32 + 0.03 * (i % 5).to_f32()) + i.to_f32() * 0.618) % 1.0
+        let q = i.to_f32() * 2.4
+        let wide = 40.0 + 90.0 * k
+        spots.push(b2d.Spot3 { at: b2d.v3(-760.0 + wide * std.f32.sin(q), 40.0 + 420.0 * k - 400.0 * k * k, 1300.0 + wide * std.f32.cos(q)), size: 46.0 * (1.0 - 0.6 * k), tint: b2d.hex(0xFFD070).mix(b2d.hex(0xFF4A10), k).with_alpha(1.0 - k).bits() })
+    }
+    g.sprites(b2d.Look { image: .Some(w.view.puff), cover: .Add, glow: 1.0, fog: false }, .Camera, spots)
+}
+/// Five young dragons fly beside the riders. They come from above, and they leave before the tunnel.
+fn young_8(w: World, mut g: b2d.Game, time: f32, far: f32) needs { b2d.Host } {
+    let up = b2d.v3(0.0, 1.0, 0.0)
+    let gone = 70.0 * (if far < 1500.0 { 1.0 - soft_8(560.0, 660.0, far) + soft_8(1370.0, 1450.0, far) } else { 1.0 - soft_8(2140.0, 2240.0, far) })
+    for i in 0..5u32 {
+        let k = i.to_f32()
+        let u = far + 16.0 + 8.0 * k + 7.0 * std.f32.sin(time * 0.6 + k * 2.1)
+        let sign: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let (a, yaw) = road_8(w.c, u)
+        let (b, _) = road_8(w.c, u + 4.0)
+        let side = sign * (9.0 + 2.2 * k) + 2.5 * std.f32.sin(time * 0.9 + k)
+        let at = a.plus(left_of(yaw), side).add(b2d.v3(0.0, 6.5 + 0.6 * k + 1.2 * std.f32.sin(time * 1.3 + k * 1.7) + gone, 0.0))
+        let base = b2d.Turn.around(b2d.v3(0.0, 0.0, 1.0), 0.35 * std.f32.cos(time * 0.9 + k)).then(b2d.Turn.facing(b.sub(a).unit().add(b2d.v3(0.0, 0.25, 0.0)).unit(), up))
+        let flap = 0.15 + 0.75 * std.f32.sin(time * 11.0 + k * 1.9)
+        g.mesh(w.view.kinds[29], b2d.Place3 { at, turn: base, size: 0.8 })
+        g.mesh(w.view.kinds[30], b2d.Place3 { at: at.add(base.apply(b2d.v3(0.3, 0.3, 0.0))), turn: b2d.Turn.around(b2d.v3(0.0, 0.0, 1.0), flap).then(base), size: 0.95 })
+        g.mesh(w.view.kinds[31], b2d.Place3 { at: at.add(base.apply(b2d.v3(-0.3, 0.3, 0.0))), turn: b2d.Turn.around(b2d.v3(0.0, 0.0, 1.0), -flap).then(base), size: 0.95 })
+    }
+}
+
+/// How large the dragon is in the air, against the models. And the size of its body at so many metres behind the head.
+const SMALL_8: f32 = 0.36
+const RINGS_8: u32 = 30
+const ROUND_8: u32 = 12
+const THICK_8: [(f32, f32); 10] = [(0.0, 9.5), (20.0, 8.0), (55.0, 9.0), (85.0, 17.0), (115.0, 19.5), (150.0, 15.0), (185.0, 9.0), (240.0, 5.0), (290.0, 2.4), (320.0, 1.4)]
+/// The dragon is awake: it flies over the riders and beside them, breathes fire over the way, and goes up into the sky.
+fn flyer_8(w: World, mut g: b2d.Game, time: f32, far: f32) needs { b2d.Host } {
+    let up = b2d.v3(0.0, 1.0, 0.0)
+    let lead = along_8([(1690.0f32, -170.0f32), (1745.0, -70.0), (1790.0, 30.0), (1840.0, 100.0), (1910.0, 112.0), (1970.0, 84.0), (2030.0, 50.0), (2090.0, 20.0), (2135.0, -4.0), (2180.0, 22.0), (2270.0, 140.0), (2350.0, 215.0), (2445.0, 260.0)], far)
+    let u = far + lead + w.run.age * 26.0
+    let line: Vec<b2d.V3> = []
+    let long = 320.0 / (RINGS_8 - 1).to_f32()
+    for i in 0..RINGS_8 {
+        let d = i.to_f32() * long
+        let wave = std.f32.sin(time * 2.4 - d * 0.024)
+        line.push(air_8(w.c, u - d).add(b2d.v3(0.0, wave * (1.5 + d * 0.026), 0.0)))
+    }
+    // The body: rings around the line, green above and golden below.
+    let s = b2d.Shape3 {}
+    for i in 0..line.len() {
+        let d = i.to_f32() * long
+        let f = line[if i > 0 { i - 1 } else { 0 }].sub(line[std.num.min(i + 1, line.len() - 1)]).unit()
+        let l = up.cross(f).unit()
+        let top = f.cross(l)
+        let r = along_8(THICK_8, d)
+        for j in 0..ROUND_8 + 1 {
+            let (sin, cos) = std.f32.sin_cos((j % ROUND_8).to_f32() / ROUND_8.to_f32() * 2.0 * PI)
+            let n = l.mul(sin).plus(top, cos)
+            let p = line[i].plus(n, r)
+            let tone = if cos < -0.45 { b2d.hex(0xF2C878).mix(b2d.hex(0xB07A40), (i % 2).to_f32() * 0.6) } else { b2d.hex(0x12606A).mix(b2d.hex(0x5CD0A8), rk.clamp(0.5 + 0.5 * cos, 0.0, 1.0)) }
+            let _ = s.point(b2d.Vertex { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, u: j.to_f32() / ROUND_8.to_f32() * 5.0, v: d / 11.0, color: tone.bits() })
+        }
+    }
+    for i in 0..RINGS_8 - 1 { for j in 0..ROUND_8 { let a = i * (ROUND_8 + 1) + j; let b = a + ROUND_8 + 1; s.face(a, b + 1, a + 1); s.face(a, b, b + 1) } }
+    g.change_mesh(w.view.kinds[28], s)
+    g.mesh(w.view.kinds[28], b2d.Place3 {})
+    // Plates on its back.
+    let plates: Vec<b2d.Place3> = []
+    for i in 1..25u64 {
+        let f = line[i - 1].sub(line[i + 1]).unit()
+        plates.push(b2d.Place3 { at: line[i].plus(f.cross(up.cross(f).unit()), along_8(THICK_8, i.to_f32() * long) - 1.2), turn: b2d.Turn.facing(f.mul(-1.0), up), size: 0.8 - 0.024 * i.to_f32() })
+    }
+    g.meshes(w.view.kinds[13], plates)
+    // Its wings beat slowly. The outer part follows the inner one.
+    let axis = b2d.v3(0.0, 0.0, 1.0)
+    let k = 90.0 / long
+    let chest = line[k.to_u64()]
+    let base = b2d.Turn.facing(line[k.to_u64() - 1].sub(line[k.to_u64() + 1]).unit(), up)
+    let beat = time * 2.6
+    let (one, two) = (0.30 + 0.34 * std.f32.sin(beat), -0.10 + 0.36 * std.f32.sin(beat - 1.0))
+    for (q, a, b) in [(1.0f32, 22u64, 23u64), (-1.0f32, 24u64, 25u64)] {
+        let at = chest.add(base.apply(b2d.v3(q * 11.0, 9.0, 0.0)))
+        let inner = b2d.Turn.around(axis, q * one).then(base)
+        g.mesh(w.view.kinds[a], b2d.Place3 { at, turn: inner, size: SMALL_8 })
+        g.mesh(w.view.kinds[b], b2d.Place3 { at: at.add(inner.apply(b2d.v3(q * 170.0, 0.0, 30.0)).mul(SMALL_8)), turn: b2d.Turn.around(axis, q * (one + two)).then(base), size: SMALL_8 })
+    }
+    for d in [78.0f32, 150.0] {
+        let i = (d / long).to_u64()
+        g.mesh(w.view.kinds[26], b2d.Place3 { at: line[i].sub(up.mul(5.0)), turn: b2d.Turn.facing(line[i - 1].sub(line[i + 1]).unit(), up), size: if d < 100.0 { 0.36 } else { 0.42 } })
+    }
+    let end = line.len() - 1
+    g.mesh(w.view.kinds[27], b2d.Place3 { at: line[end], turn: b2d.Turn.facing(line[end - 1].sub(line[end]).unit(), up), size: 0.42 })
+    // The head looks along the way. For the fire, it looks across the way.
+    let front = line[0].sub(line[2]).unit()
+    let fire = soft_8(1925.0, 1950.0, far) * (1.0 - soft_8(2140.0, 2165.0, far))
+    let head = line[0].plus(front, 14.0)
+    let (road, yaw) = road_8(w.c, u + 34.0)
+    let goal = road.plus(left_of(yaw), -52.0 + 10.0 * std.f32.sin(time * 1.4)).add(b2d.v3(0.0, 6.0, 0.0))
+    let look = b2d.Turn.facing(front, up)
+    look = look.mix(b2d.Turn.facing(goal.sub(head).unit(), up), soft_8(1890.0, 1940.0, far) * (1.0 - soft_8(2125.0, 2175.0, far)))
+    g.mesh(w.view.kinds[20], b2d.Place3 { at: head, turn: look, size: SMALL_8 })
+    g.mesh(w.view.kinds[21], b2d.Place3 { at: head, turn: look, size: SMALL_8 })
+    if fire > 0.01 { flame_8(w, mut g, time, head.add(look.apply(b2d.v3(0.0, -34.0, 96.0)).mul(SMALL_8)), goal, fire) }
+}
+/// Fire from its mouth over the way, and what burns where it comes down.
+fn flame_8(w: World, mut g: b2d.Game, time: f32, from: b2d.V3, to: b2d.V3, hot: f32) needs { b2d.Host } {
+    let n: u32 = if rich(g) { 150 } else { 80 }
+    let spots: Vec<b2d.Spot3> = []
+    let line = to.sub(from)
+    for i in 0..n {
+        let k = (time * 1.7 + i.to_f32() * 0.618034) % 1.0
+        let q = i.to_f32() * 2.39996
+        let wide = 1.0 + 10.0 * k * std.f32.sqrt(k)
+        let r = wide * (0.35 + 0.65 * ((i * 7) % 11).to_f32() / 10.0)
+        let at = from.plus(line, k * hot).add(b2d.v3(r * std.f32.sin(q), r * std.f32.cos(q) + 7.0 * k * (1.0 - k), r * std.f32.sin(q + 1.6)))
+        let tone = b2d.hex(0xFFD070).mix(b2d.hex(0xFF7A14), soft_8(0.02, 0.35, k)).mix(b2d.hex(0xD02C04), soft_8(0.4, 1.0, k))
+        spots.push(b2d.Spot3 { at, size: 4.0 + 17.0 * k, angle: q + time * 2.0, tint: tone.with_alpha(0.42 * hot * (1.0 - soft_8(0.82, 1.0, k))).bits() })
+    }
+    for i in 0..26u32 {
+        let k = (time * 0.9 + i.to_f32() * 0.618034) % 1.0
+        let q = i.to_f32() * 2.39996
+        spots.push(b2d.Spot3 { at: to.add(b2d.v3(16.0 * std.f32.sin(q), 14.0 * k - 2.0, 16.0 * std.f32.cos(q))), size: 13.0 * (1.0 - 0.6 * k), angle: q, tint: b2d.hex(0xFFA030).mix(b2d.hex(0xB02808), k).with_alpha(0.8 * hot * (1.0 - k)).bits() })
+    }
+    g.sprites(b2d.Look { image: .Some(w.view.puff), cover: .Add, glow: 1.0 }, .Camera, spots)
+    // The snow below gets its light.
+    let mid = from.mix(to, 0.55)
+    g.lamp(b2d.Lamp { at: mid, color: b2d.hex(0x000000).mix(FIRE_8, hot * (0.85 + 0.15 * std.f32.sin(time * 23.0))), reach: 75.0 })
+    g.lamp(b2d.Lamp { at: to.add(b2d.v3(0.0, 6.0, 0.0)), color: b2d.hex(0x000000).mix(FIRE_8, hot), reach: 60.0 })
+}
+/// The head that sleeps. When a rider comes, one eye opens, looks, and gets heavy again.
+fn sleeper_8(w: World, mut g: b2d.Game, time: f32, far: f32) needs { b2d.Host } {
+    let up = b2d.v3(0.0, 1.0, 0.0)
+    let turn = b2d.Turn.around(up, FACE_8)
+    // It breathes.
+    let at = SKULL_8.add(b2d.v3(0.0, 1.2 * std.f32.sin(time * 0.9), 0.0))
+    for k in 15..18u64 { g.mesh(w.view.kinds[k], b2d.Place3 { at, turn }) }
+    let me = w.run.riders[0].at
+    let open = 0.92 * soft_8(38.0, 78.0, far) * (1.0 - 0.9 * soft_8(112.0, 117.0, far) * (1.0 - soft_8(119.0, 127.0, far)))
+    for q in [1.0f32, -1.0] {
+        let eye = at.add(turn.apply(b2d.v3(37.0 * q, 13.0, 34.0)))
+        let base = FACE_8 + 0.62 * q
+        let to = me.sub(eye).unit()
+        let side = rk.clamp(rk.turn_to(base, std.f32.atan2(to.x, to.z)), -0.75, 0.75)
+        let high = rk.clamp(std.f32.asin(to.y), -0.35, 0.35)
+        g.mesh(w.view.kinds[18], b2d.Place3 { at: eye, turn: b2d.Turn.facing(way(base + side).mul(std.f32.cos(high)).add(b2d.v3(0.0, std.f32.sin(high), 0.0)), up) })
+        g.mesh(w.view.kinds[19], b2d.Place3 { at: eye, turn: b2d.Turn.around(b2d.v3(1.0, 0.0, 0.0), 0.12 - 1.55 * open).then(b2d.Turn.around(up, base)) })
+    }
+    // Its breath is warm: a glow in its nose, and slow smoke.
+    let spots: Vec<b2d.Spot3> = []
+    for i in 0..14u32 {
+        let k = (time * 0.16 + i.to_f32() * 0.618) % 1.0
+        let q: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+        let p = b2d.v3(q * (17.0 + 16.0 * k), 9.0 + 34.0 * k * k, 126.0 + 34.0 * k)
+        spots.push(b2d.Spot3 { at: at.add(turn.apply(p)), size: 7.0 + 26.0 * k, angle: i.to_f32() + time * 0.2, tint: b2d.hex(0xFFB27A).mix(b2d.hex(0x9C7CA8), k).with_alpha(0.5 * rk.min(1.0, k * 6.0) * (1.0 - k)).bits() })
+    }
+    g.sprites(b2d.Look { image: .Some(w.view.puff), cover: .Clear, glow: 1.0 }, .Camera, spots)
+}

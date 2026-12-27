@@ -1,0 +1,363 @@
+/// Dead Man's Dice, the game at the bar. Each of the two has three dice under a cup, and sees only its own.
+/// One says what all six dice show together at least. The other one says more, or lifts the cups. A skull counts nothing.
+/// The game is fair: all six dice fall from the same random numbers, and the opponent decides only with its own three dice.
+namespace game
+
+const DC_OFF: u32 = 0
+const DC_SHAKE: u32 = 1
+const DC_YOU: u32 = 2
+const DC_FOE: u32 = 3
+const DC_SHOW: u32 = 4
+const DC_END: u32 = 5
+const DC_MOST: u32 = 36
+
+const IN_DICE_NAME: [str; 3] = ["Old Lung", "Big Knuckle", "The Auditor"]
+const IN_DICE_WHAT: [str; 3] = [
+    "Forty years in the mine, one lung. Careful, and hard to fool"
+    "Broke the last table. Bluffs often, and laughs when it works"
+    "The Company sent it for your books. It knows the odds, and nothing else"
+]
+/// Three lines for the start, for a higher number, for the word liar, for a win and for a loss.
+const IN_DICE_SAY: [[str; 15]; 3] = [
+    [
+        "Sit. I have one lung and all night."
+        "My hands shake. The dice like that."
+        "Mind the tube. That is my breakfast."
+        "More. We counted worse things down there."
+        "Higher. One eye is enough to see that."
+        "I say more. My lung says nothing."
+        "No. That smells like a lie. I know the smell."
+        "Lift the cup, hauler."
+        "I have buried better liars."
+        "That is one more week of air."
+        "Thank you. I will breathe on your coins."
+        "Do not cry. It rusts the table."
+        "Take it. I was saving for a coffin."
+        "You cheat like my foreman. He is dead too."
+        "Fine. I owed it to somebody else anyway."
+    ]
+    [
+        "Coins on the table. Teeth stay in."
+        "I broke the last table. Then the last guest."
+        "Quick. My soup gets cold, and so do I."
+        "Higher. Look at my jaw. It never moves."
+        "More. I feel lucky, and a little violent."
+        "I say it once, and slowly, for you."
+        "Liar. I like liars. Show me."
+        "My hand says no. The metal one."
+        "Cup up. Now."
+        "Mine. The table may live."
+        "Buy yourself a better face."
+        "The last one who lost is under the floor. He is fixing it."
+        "I count to ten. Be gone at nine."
+        "Good. Now the table has a problem."
+        "Coins grow back. Fingers do not."
+    ]
+    [
+        "You owe 400,000. This is not a payment."
+        "I note the time, the stake and your pulse."
+        "The Company thanks you for your coins."
+        "The books say more."
+        "That number is approved."
+        "I was never wrong. It is in writing."
+        "This claim is denied."
+        "Open the books."
+        "I see no evidence."
+        "Thank you. It changes nothing."
+        "Your loss is on page nine."
+        "Sign here. And here. And here."
+        "I call this an expense."
+        "An error. Somebody else pays for it."
+        "Enjoy it until the next letter."
+    ]
+]
+/// How sure somebody must be to believe a number, and how often it bluffs.
+const IN_DICE_NERVE: [f32; 3] = [0.44, 0.27, 0.36]
+const IN_DICE_BLUFF: [f32; 3] = [0.12, 0.42, 0.2]
+
+struct Dice {
+    mode: u32
+    foe: u32
+    stake: u32
+    age: f32
+    wait: f32
+    mine: [u32; 3]
+    theirs: [u32; 3]
+    claim: u32
+    /// Who said the last number, and who starts the next hand.
+    said_you: bool
+    starts: bool
+    step: u32
+    say: u32
+    won: bool
+    hands: u32
+    heard: u32
+    r: b2d.Random
+}
+fn Dice.new() -> Dice { Dice { mode: DC_OFF, foe: 0, stake: 0, age: 0.0, wait: 0.0, mine: [2, 2, 2], theirs: [2, 2, 2], claim: 0, said_you: false, starts: true, step: 2, say: 0, won: false, hands: 0, heard: 0, r: b2d.Random.new(1) } }
+fn dc_worth(n: u32) -> u32 { if n == 1 { 0 } else { n } }
+fn dc_sum(q: [u32; 3]) -> u32 { dc_worth(q[0]) + dc_worth(q[1]) + dc_worth(q[2]) }
+fn dc_stake(foe: u32, station: u32) -> u32 { [40u32, 150, 600][(foe % 3).to_u64()] * (1 + std.num.min(5, station / 2)) }
+/// The chance that three dice that one does not see show at least `need`.
+fn dc_chance(need: i32) -> f32 {
+    if need <= 0 { return 1.0 }
+    let n: u32 = 0
+    for i in 1..7u32 { for j in 1..7u32 { for k in 1..7u32 { if (dc_worth(i) + dc_worth(j) + dc_worth(k)).to_i32() >= need { n += 1 } } } }
+    n.to_f32() / 216.0
+}
+/// What a player says who sees only the sum of its own dice: 0 is "liar", and all else is the next number.
+fn dc_think(own: u32, claim: u32, first: bool, nerve: f32, bluff: f32, luck: f32) -> u32 {
+    let far = claim.to_i32() - own.to_i32()
+    if claim >= DC_MOST || !first && dc_chance(far) < nerve { return 0 }
+    let best: u32 = 1
+    for k in 2..6u32 { if dc_chance(far + k.to_i32()) >= 0.6 { best = k } }
+    if !first && best == 1 && dc_chance(far + 1) < nerve * 0.8 && luck > bluff { return 0 }
+    if luck < bluff { best += 1 + (luck * 97.0).to_u32() % 3 }
+    std.num.min(DC_MOST, claim + best)
+}
+
+/// Sit down at the table and pay the stake. It is false when there are too few coins.
+fn Desk.dice_start(mut d: Desk, mut b: Book, mut ears: Ears, foe: u32) -> bool {
+    let stake = dc_stake(foe, d.station)
+    if b.coins < stake { return d.no(mut ears) }
+    b.coins -= stake
+    let q = d.dice
+    let seed = b.day.to_u64() * 7919 + b.coins.to_u64() * 31 + (d.age * 1000.0).to_u64() * 17 + (b.seconds * 60.0).to_u64() + q.hands.to_u64() * 104729 + 3
+    let r = b2d.Random.new(seed)
+    let _ = r.range(0.0, 1.0)
+    let roll: [u32; 6] = [0; 6]
+    for i in 0..6u64 { roll[i] = 1 + r.below(6).to_u32() }
+    let starts = if q.hands == 0 { r.chance(0.5) } else { !q.starts }
+    d.dice = Dice { mode: DC_SHAKE, foe: foe % 3, stake, age: 0.0, wait: 0.0, mine: [roll[0], roll[1], roll[2]], theirs: [roll[3], roll[4], roll[5]], claim: 7, said_you: false, starts, step: 3, say: r.below(3).to_u32(), won: false, hands: q.hands + 1, heard: 0, r: move r }
+    ears.play("in_dice_shake")
+    ears.play("in_chips")
+    true
+}
+fn Desk.dice_call(mut d: Desk, mut ears: Ears, you: bool) {
+    // The one who said the number wins when the dice show it.
+    let all = dc_sum(d.dice.mine) + dc_sum(d.dice.theirs)
+    let true_ = all >= d.dice.claim
+    d.dice.won = if you { !true_ } else { true_ }
+    d.dice.mode = DC_SHOW
+    d.dice.age = 0.0
+    if !you { d.dice.say = 6 + d.dice.r.below(3).to_u32() }
+    ears.play("in_knock")
+}
+fn Desk.dice_update(mut d: Desk, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) -> bool {
+    let was = d.dice.age
+    d.dice.age += dt
+    let t = d.dice.age
+    let first = d.dice.claim == 7
+    match d.dice.mode {
+        DC_SHAKE => {
+            if was < 0.75 && t >= 0.75 { ears.play("in_dice_throw") }
+            if t > 1.25 { d.dice.mode = if d.dice.starts { DC_YOU } else { DC_FOE }; d.dice.age = 0.0; d.dice.wait = 1.3 }
+            false
+        }
+        DC_YOU => {
+            // Up and right say more, down and left say less.
+            let (sx, sy) = d.steps(h, dt)
+            let way = sx - sy
+            let most = std.num.min(8, DC_MOST - d.dice.claim)
+            if way > 0 && d.dice.step < most { d.dice.step += 1; ears.play("move") }
+            if way < 0 && d.dice.step > 1 { d.dice.step -= 1; ears.play("move") }
+            if h.b_hit { d.dice = Dice.new(); ears.play("in_close"); return false }
+            if h.a_hit && most > 0 {
+                d.dice.claim += std.num.min(most, d.dice.step)
+                d.dice.said_you = true
+                d.dice.mode = DC_FOE
+                d.dice.age = 0.0
+                d.dice.wait = d.dice.r.range(0.9, 1.9)
+                ears.play("in_dice_grab")
+            } else if h.c_hit && !first { d.dice_call(mut ears, true) }
+            false
+        }
+        DC_FOE => {
+            if t < d.dice.wait { return false }
+            let k = d.dice.foe.to_u64()
+            let luck = d.dice.r.range(0.0, 1.0)
+            let next = dc_think(dc_sum(d.dice.theirs), d.dice.claim, first, IN_DICE_NERVE[k], IN_DICE_BLUFF[k], luck)
+            if next == 0 { d.dice_call(mut ears, false); return false }
+            d.dice.claim = next
+            d.dice.said_you = false
+            d.dice.say = 3 + d.dice.r.below(3).to_u32()
+            d.dice.mode = DC_YOU
+            d.dice.age = 0.0
+            d.dice.step = std.num.max(1, std.num.min(2, DC_MOST - next))
+            ears.play("in_chips")
+            if k == 0 && next % 3 == 0 { ears.play("in_cough") }
+            false
+        }
+        DC_SHOW => {
+            if was < 0.5 && t >= 0.5 { ears.play("in_cup") }
+            for i in 0..6u32 { let k = 0.8 + i.to_f32() * 0.26; if was < k && t >= k { ears.play("in_dice_grab") } }
+            if t > 2.7 {
+                d.dice.mode = DC_END
+                d.dice.age = 0.0
+                d.dice.say = (if d.dice.won { 12 } else { 9 }) + d.dice.r.below(3).to_u32()
+                if d.dice.won { b.earn(d.dice.stake * 2); ears.play("in_cash"); ears.play("win"); return true }
+                ears.play("in_glass")
+            }
+            false
+        }
+        _ => {
+            if t < 0.5 { return false }
+            if h.b_hit { let hands = d.dice.hands; d.dice = Dice.new(); d.dice.hands = hands; d.did += 1; ears.play("in_close"); return false }
+            if h.a_hit { let foe = d.dice.foe; return d.dice_start(mut b, mut ears, foe) }
+            false
+        }
+    }
+}
+/// The computer sits at the table. It thinks like the others, only with its own dice, and it leaves after two hands.
+fn Desk.dice_bot(d: Desk, b: Book, beat: bool) -> rk.Hand {
+    if !beat { return rk.Hand {} }
+    match d.dice.mode {
+        DC_YOU => {
+            if d.dice.age < 0.8 { return rk.Hand {} }
+            let want = dc_think(dc_sum(d.dice.mine), d.dice.claim, d.dice.claim == 7, 0.36, 0.0, 1.0)
+            if want == 0 { return rk.Hand { c: true, c_hit: true } }
+            let step = want - d.dice.claim
+            if d.dice.step < step { return rk.Hand { x: 1.0, step_x: 1 } }
+            if d.dice.step > step { return rk.Hand { x: -1.0, step_x: -1 } }
+            rk.Hand { a: true, a_hit: true }
+        }
+        DC_END => if d.dice.age < 1.6 { rk.Hand {} } else if d.dice.hands < 2 && b.coins > d.dice.stake * 3 { rk.Hand { a: true, a_hit: true } } else { rk.Hand { b: true, b_hit: true } }
+        _ => rk.Hand {}
+    }
+}
+/// The three who play today, as things in the list of the bar.
+fn Desk.dice_things(d: Desk, b: Book, mut out: Vec<Thing>) {
+    for i in 0..3u32 {
+        let stake = dc_stake(i, d.station)
+        out.push(Thing { pic: PIC_DICE, id: i, name: IN_DICE_NAME[i.to_u64()].clone(), what: IN_DICE_WHAT[i.to_u64()].clone(), coins: stake, a: "Sit down", why: if b.coins < stake { "You need ${stake - b.coins} more coins" } else { "" }, color: [0x6A5A2Cu32, 0x6A2A2C, 0x3A3444][i.to_u64()], facts: [("You can win", "${stake * 2}", ""), ("You can lose", "${stake}", ""), ("A skull counts", "nothing", "")] })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the picture
+
+fn dc_die(mut g: b2d.Game, a: Art, n: u32, x: f32, y: f32, angle: f32, size: f32) needs { b2d.Host } {
+    in_hall_with(mut g, a, [Z_TB_DICE_LIGHT1, Z_TB_DICE_LIGHT2, Z_TB_DICE_LIGHT3, Z_TB_DICE_LIGHT4, Z_TB_DICE_LIGHT5, Z_TB_DICE_LIGHT6][((n + 5) % 6).to_u64()], x, y, angle, size, size)
+}
+fn Desk.dice_draw(d: Desk, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, t: f32) needs { b2d.Host } {
+    let q = d.dice
+    let (cx, ty) = (v.w * 0.5, 322.0f32)
+    let k = q.foe.to_u64()
+    // The bar behind them, far away and dark.
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, hex(0x0E0A10), hex(0x2C1A1C))
+    g.color(hex(0x6A5450))
+    for i in 0..3u32 { in_hall_with(mut g, a, Z_ST_BAR, cx + (i.to_f32() - 1.0) * 520.0, ty + 130.0, 0.0, 2.0, 2.0) }
+    g.color(hex(0x0A0710).with_alpha(0.5))
+    g.rect(0.0, 0.0, v.w, ty)
+    let lit = if (t * 0.23) % 1.0 > 0.965 && sin(t * 50.0) > 0.0 { 0.4f32 } else { 0.95 + 0.05 * sin(t * 2.1) }
+    in_glow(mut g, a, cx, 170.0, 330.0, 0xFFA24A, 0.34 * lit)
+    // The opponent. It leans in when it lies, and also when it does not.
+    let talks = q.mode != DC_END && q.age < 1.1 && q.mode != DC_SHAKE || q.mode == DC_END && q.age < 1.4
+    let lean = (if q.mode == DC_FOE { 7.0 } else { 0.0 }) + 3.0 * sin(t * 0.8)
+    g.color(hex(0xFFFFFF))
+    in_hall_with(mut g, a, [Z_TB_BODY0, Z_TB_BODY1, Z_TB_BODY2][k], cx, ty + 8.0, 0.0, 1.0, 1.0 + 0.012 * sin(t * 1.9))
+    in_hall_with(mut g, a, [Z_TB_HEAD0, Z_TB_HEAD1, Z_TB_HEAD2][k], cx + 2.0 * sin(t * 0.6), ty - 188.0 + lean, 0.03 * sin(t * 0.7) + (if talks { 0.03 * sin(t * 11.0) } else { 0.0 }), 1.0, 1.0)
+    if k == 2 { for s in [-19.0f32, 19.0] { in_glow(mut g, a, cx + s, ty - 186.0 + lean, 22.0, 0xFF7A2E, 0.7) } }
+    if k == 0 { in_steam(mut g, a, cx + 118.0, ty - 160.0, 0xA8B8BC, t, 60.0, 0.25) }
+    // The table, and the light on it.
+    let wide = v.w / 900.0
+    g.color(hex(0xFFFFFF))
+    in_hall_with(mut g, a, Z_TB_TABLE, cx, ty, 0.0, wide, (v.h - ty) / 292.0)
+    g.blend(.Add)
+    g.color(hex(0xFFA24A).with_alpha(0.36 * lit))
+    g.place(a.glow, b2d.Place { x: cx, y: ty + 170.0, sx: 6.4, sy: 3.0 })
+    let (hot, cold) = (hex(0xFFB45A).with_alpha(0.16 * lit), hex(0xFFB45A).with_alpha(0.0))
+    g.quad(a.white, b2d.Corner { x: cx - 26.0, y: 62.0, color: hot }, b2d.Corner { x: cx + 26.0, y: 62.0, color: hot }, b2d.Corner { x: cx + 330.0, y: ty + 220.0, color: cold }, b2d.Corner { x: cx - 330.0, y: ty + 220.0, color: cold })
+    g.blend(.Alpha)
+    g.color(hex(0xFFFFFF))
+    in_hall_with(mut g, a, Z_HL0, cx, -28.0, 0.03 * sin(t * 0.9), 1.1, 1.1)
+    in_glow(mut g, a, cx, 66.0, 80.0, 0xFFC26A, 0.7 * lit)
+    // What lies around.
+    let show = if q.mode == DC_SHOW { rk.smooth(rk.clamp((q.age - 0.4) * 3.4, 0.0, 1.0)) } else if q.mode == DC_END { 1.0f32 } else { 0.0 }
+    in_hall_with(mut g, a, Z_TB_BOTTLE, cx - 292.0, ty + 128.0, 0.0, 1.0, 1.0)
+    in_hall_with(mut g, a, Z_TB_ASH, cx + 268.0, ty + 42.0, 0.0, 0.8, 0.8)
+    in_smoke(mut g, a, cx + 226.0, ty + 26.0, t, 120.0)
+    in_hall_with(mut g, a, Z_TB_CANDLE, cx - 236.0, ty + 34.0, 0.0, 1.0, 1.0)
+    in_glow(mut g, a, cx - 236.0, ty - 16.0, 60.0 + 6.0 * sin(t * 7.0), 0xFFA23A, 0.7)
+    g.color(hex(0xFFFFFF))
+    in_hall_with(mut g, a, Z_TB_GUN, cx + 236.0, ty + 96.0, 0.12, 0.9, 0.9)
+    // Its hands, its dice, and its cup over them.
+    let shake = if q.mode == DC_SHAKE && q.age < 0.75 { sin(q.age * 60.0) * 9.0 } else { 0.0 }
+    let hand = [Z_TB_HAND0, Z_TB_HAND1, Z_TB_HAND2][k]
+    in_hall_with(mut g, a, hand, cx + 122.0 + shake, ty + 64.0 + (if q.mode == DC_FOE { 2.0 * sin(t * 13.0) } else { 0.0 }), 0.0, 1.0, 1.0)
+    for i in 0..3u32 {
+        let on = q.mode == DC_END || q.mode == DC_SHOW && q.age > 0.8 + (i + 3).to_f32() * 0.26
+        if show > 0.0 { dc_die(mut g, a, q.theirs[i.to_u64()], cx + (i.to_f32() - 1.0) * 56.0, ty + 70.0 + 6.0 * (i % 2).to_f32(), (i.to_f32() - 1.0) * 0.13, if on { 1.06 } else { 0.94 }) }
+    }
+    in_hall_with(mut g, a, Z_TB_CUP, cx + shake + 30.0 * show, ty + 98.0 - 150.0 * show, 0.05 * shake * 0.1 + 0.9 * show, if show > 0.98 { 0.0 } else { 1.5 }, if show > 0.98 { 0.0 } else { 1.1 })
+    in_hall_with(mut g, a, hand, cx - 122.0 + shake, ty + 64.0, 0.0, -1.0, 1.0)
+    // The coins in the middle.
+    if q.mode != DC_END {
+        for i in 0..9u32 { let e = i.to_f32(); draw_coin(mut g, a, cx - 26.0 + ((i * 29) % 58).to_f32(), ty + 176.0 - e * 2.6 + ((i * 13) % 11).to_f32(), 1.0) }
+        rk.words(mut g, l, "${q.stake * 2}", cx + 48.0, ty + 170.0, 30.0, l.main, .Left)
+    }
+    // My own hand and my dice.
+    g.color(hex(0xFFFFFF))
+    in_hall_with(mut g, a, Z_TB_MINE, cx - 154.0 + shake, 612.0, 0.0, 1.0, 1.0)
+    if q.mode == DC_SHAKE && q.age < 0.8 { in_hall_with(mut g, a, Z_TB_CUP, cx + shake, 630.0, 0.0, 1.8, 1.2) } else {
+        for i in 0..3u32 {
+            let fall = if q.mode == DC_SHAKE { rk.clamp((q.age - 0.8) * 4.0, 0.0, 1.0) } else { 1.0 }
+            let on = q.mode == DC_SHOW && q.age > 0.8 + i.to_f32() * 0.26 && q.age < 1.0 + i.to_f32() * 0.26
+            dc_die(mut g, a, q.mine[i.to_u64()], cx - 58.0 + i.to_f32() * 76.0, 604.0 - 60.0 * (1.0 - fall), (i.to_f32() - 1.0) * 0.1 + (1.0 - fall) * 5.0, if on { 1.55 } else { 1.38 })
+        }
+        rk.words(mut g, l, "You see ${dc_sum(q.mine)}", cx + 18.0, 658.0, 27.0, l.paper, .Middle)
+    }
+    in_purse(mut g, v, l, a, b)
+    // What it says.
+    let side = rk.min(300.0, cx - 180.0)
+    rk.panel(mut g, l, 20.0, 84.0, side, 172.0, hex(0x241A20))
+    rk.words(mut g, l, IN_DICE_NAME[k], 38.0, 110.0, 27.0, l.main, .Left)
+    g.font(l.font.sized(25.0))
+    g.color(hex(0xE4D8C8))
+    g.text_in(IN_DICE_SAY[k][q.say.to_u64() % 15], 38.0, 130.0, side - 34.0, .Left)
+    // The number that is on the table.
+    let rx = v.w - 20.0 - side
+    rk.panel(mut g, l, rx, 84.0, side, 172.0, hex(0x241A20))
+    let mid = rx + side * 0.5
+    let all = dc_sum(q.mine) + dc_sum(q.theirs)
+    if q.claim == 7 {
+        rk.words(mut g, l, "Six dice", mid, 110.0, 27.0, l.main, .Middle)
+        g.font(l.font.sized(24.0))
+        g.color(hex(0xE4D8C8))
+        g.text_in("Say what all of them show together. Then say more, or say liar.", rx + 16.0, 130.0, side - 32.0, .Center)
+    } else {
+        rk.words(mut g, l, if q.said_you { "You said at least" } else { "They said at least" }, mid, 112.0, 26.0, hex(0xD0C0B0), .Middle)
+        big_words(mut g, a.title, "${q.claim}", mid, 164.0, 74.0 * (if q.mode == DC_YOU || q.mode == DC_FOE { 1.0 + 0.25 * rk.max(0.0, 1.0 - q.age * 4.0) } else { 1.0 }), if q.said_you { l.paper } else { hex(0xE8803A) })
+        if show > 0.0 {
+            // The dice count up, one after the other.
+            let n: u32 = 0
+            for i in 0..6u32 { if q.mode == DC_END || q.age > 0.8 + i.to_f32() * 0.26 { n += dc_worth(if i < 3 { q.mine[i.to_u64()] } else { q.theirs[i.to_u64() - 3] }) } }
+            rk.words(mut g, l, "The dice show ${n}", mid, 226.0, 27.0, if q.mode == DC_END && all >= q.claim { hex(0x9BC85A) } else if q.mode == DC_END { hex(0xFF7A6B) } else { l.paper }, .Middle)
+        } else { rk.words(mut g, l, "of 36", mid, 226.0, 25.0, hex(0xB0A090), .Middle) }
+    }
+    match q.mode {
+        DC_YOU => {
+            let bx = v.w - 20.0 - 286.0
+            let next = std.num.min(DC_MOST, q.claim + q.step)
+            rk.panel(mut g, l, bx, 446.0, 286.0, 214.0, hex(0x241A20))
+            big_words(mut g, a.title, "${next}", bx + 143.0, 492.0, 62.0, l.main)
+            for s in [-1.0f32, 1.0] {
+                let ax = bx + 143.0 + s * (74.0 + 4.0 * sin(t * 5.0))
+                g.color(hex(INK))
+                g.triangle(ax - s * 13.0, 470.0, ax - s * 13.0, 510.0, ax + s * 21.0, 490.0)
+                g.color(if s < 0.0 && q.step <= 1 || s > 0.0 && next >= DC_MOST { hex(0x5A4A50) } else { l.main })
+                g.triangle(ax - s * 8.0, 477.0, ax - s * 8.0, 503.0, ax + s * 13.0, 490.0)
+            }
+            in_button(mut g, l, "A", "Say ${next}", bx + 12.0, 536.0, 262.0, true, t)
+            if q.claim > 7 { in_button(mut g, l, "X", "Liar. Show them", bx + 12.0, 602.0, 262.0, false, t) } else { rk.words(mut g, l, "You start", bx + 143.0, 622.0, 25.0, hex(0xB0A090), .Middle) }
+            rk.help(mut g, l, v, ["D-pad", "Number", "B", "Give up"])
+        }
+        DC_FOE => { rk.words(mut g, l, "They think${["", ".", "..", "..."][(t * 3.0).to_u64() % 4]}", cx - 44.0, 694.0, 27.0, hex(0xD0C0B0), .Left) }
+        DC_END => {
+            let grow = rk.pop(rk.clamp(q.age * 3.0, 0.0, 1.0))
+            if grow > 0.02 { big_words(mut g, a.title, if q.won { "+${q.stake}" } else { "-${q.stake}" }, cx, ty + 172.0, 92.0 * grow, if q.won { l.main } else { hex(0xD93A34) }) }
+            if q.won { for i in 0..12u32 { let p = rk.clamp(q.age * 1.1 - i.to_f32() * 0.03, 0.0, 1.0); let e = i.to_f32() * 2.4; if p < 1.0 { draw_coin(mut g, a, rk.mix(cx + 70.0 * cos(e), 60.0, p * p), rk.mix(ty + 180.0 + 40.0 * sin(e), 40.0, p), 1.1) } } }
+            rk.help(mut g, l, v, ["A", "One more", "B", "Leave the table"])
+        }
+        _ => {}
+    }
+}

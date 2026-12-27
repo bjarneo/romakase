@@ -1,0 +1,129 @@
+/// The ship from the side with closed walls, as it stands on a planet and in the pictures of the yard.
+namespace game
+
+fn in_hall(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32) needs { b2d.Host } { rk.put(mut g, a.inside.h[i], x, y) }
+fn in_hall_with(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } { rk.put_with(mut g, a.inside.h[i], x, y, angle, sx, sy) }
+
+/// The ship from the side with closed walls, as it stands on a planet. The point is on the ground under its middle.
+/// One room is 90 by 69 units at size 1. The front is on the right, and the door with the ramp is there too.
+fn draw_ship_side(mut g: b2d.Game, a: Art, s: Ship, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let (wide, decks) = (s.wide(), s.decks())
+    let (w, h) = (wide.to_f32() * 90.0, decks.to_f32() * 69.0)
+    // The cold paints are dark already. Some light keeps them apart from each other.
+    let cold = s.paint == 2 || s.paint == 3 || s.paint == 5
+    let paint = if cold { hex(PAINTS[s.paint.to_u64()]).mix(hex([0u32, 0, 0x9CC060, 0x5C9CF0, 0, 0xA070E0, 0, 0][s.paint.to_u64()]), 0.5) } else { hex(PAINTS[s.paint.to_u64()]).mix(hex(INK), 0.3) }
+    let white = hex(0xFFFFFF)
+    let (left, low) = (-w * 0.5, -44.0f32)
+    let top = low - h
+    g.push()
+    g.move_by(x, y)
+    g.scale(size, size)
+    g.color(hex(INK).with_alpha(0.32))
+    g.ellipse(0.0, 0.0, w * 0.5 + 60.0, 13.0)
+    // Legs, one for each two rooms.
+    g.color(white)
+    let legs = std.num.max(2, wide / 2 + 1)
+    for i in 0..legs { in_hall_with(mut g, a, Z_SD_LEG, left + 38.0 + (w - 100.0) * i.to_f32() / (legs - 1).to_f32(), -34.0, 0.0, if i % 2 == 0 { 1.0 } else { -1.0 }, 1.0) }
+    // Engines at the back.
+    for d in 0..decks {
+        let cy = top + (d.to_f32() + 0.5) * 69.0
+        let strong = false
+        for c in 0..wide { if s.cell(c, d).room == R_ENGINE { strong = true } }
+        let k: f32 = if strong { 1.15 } else { 0.72 }
+        g.color(white)
+        in_hall_with(mut g, a, Z_SD_NOZZLE, left - 24.0, cy, 0.0, k, k)
+        if strong { in_glow(mut g, a, left - 26.0 - 40.0 * k, cy, 26.0 + 3.0 * sin(t * 6.0 + d.to_f32()), 0xFF9A4F, 0.6) }
+        g.color(paint.mix(hex(INK), 0.12))
+        in_hall(mut g, a, Z_SD_TAIL, left + 3.0, cy)
+    }
+    // The front: the nose of the cockpit, and round ends beside the other decks.
+    for d in 0..decks {
+        let cy = top + (d.to_f32() + 0.5) * 69.0
+        let nose = s.cell(wide - 1, d).room == R_COCKPIT
+        g.color(if nose { paint } else { paint.mix(hex(INK), 0.1) })
+        if nose {
+            in_hall(mut g, a, Z_SD_NOSE, -left - 2.0, cy)
+            g.color(white)
+            in_hall(mut g, a, Z_SD_GLASS, -left - 2.0, cy)
+        } else { in_hall_with(mut g, a, Z_SD_TAIL, -left - 3.0, cy, 0.0, -0.8, 1.0) }
+    }
+    // The ramp goes from the lowest deck to the ground.
+    g.color(white)
+    in_hall(mut g, a, Z_SD_RAMP, -left + 2.0, -36.0)
+    // The walls.
+    g.color(hex(INK))
+    g.round_rect(left - 5.0, top - 5.0, w + 10.0, h + 10.0, 8.0)
+    for d in 0..decks {
+        for c in 0..wide {
+            let (cx, cy) = (left + (c.to_f32() + 0.5) * 90.0, top + (d.to_f32() + 0.5) * 69.0)
+            let e = s.cell(c, d)
+            let n = d * 7 + c * 3
+            if e.room == R_NONE { g.color(white); in_hall(mut g, a, Z_SD_BARE, cx, cy); continue }
+            // The light comes from above, and each plate has its own small tone.
+            let shade = 0.05 * d.to_f32() + 0.035 * (n % 3).to_f32()
+            let stripe = (d == decks - 1) && e.room != R_COCKPIT
+            g.color(if stripe { paint.mix(white, 0.3).mix(hex(INK), shade) } else { paint.mix(hex(INK), shade) })
+            in_hall(mut g, a, [Z_SD_WALL0, Z_SD_WALL1, Z_SD_WALL2][n % 3], cx, cy)
+        }
+    }
+    g.color(white)
+    for d in 0..decks {
+        for c in 0..wide {
+            let e = s.cell(c, d)
+            // The door is always at the front of the lowest deck.
+            if e.room == R_NONE { if d + 1 == decks && c + 1 == wide { g.color(white); in_hall(mut g, a, Z_SD_DOOR, left + (c.to_f32() + 0.5) * 90.0 + 18.0, top + (d.to_f32() + 0.5) * 69.0 + 1.0) }; continue }
+            let (cx, cy) = (left + (c.to_f32() + 0.5) * 90.0, top + (d.to_f32() + 0.5) * 69.0)
+            g.color(white)
+            if d + 1 == decks && c + 1 == wide { in_hall(mut g, a, Z_SD_DOOR, cx + 18.0, cy + 1.0); in_hall_with(mut g, a, IN_SR[e.room.to_u64()], cx - 22.0, cy, 0.0, 0.62, 0.62) } else { in_hall(mut g, a, IN_SR[e.room.to_u64()], cx, cy) }
+            if e.level > 1 { for k in 0..e.level - 1 { in_hall_with(mut g, a, Z_ST14, cx + 36.0 - k.to_f32() * 12.0, cy - 14.0, 0.0, 0.32, 0.32) } }
+            if (d * 5 + c * 11) % 13 == 4 { in_hall_with(mut g, a, if c % 2 == 0 { Z_SD_PATCH0 } else { Z_SD_PATCH1 }, cx + 34.0, cy + 21.0, 0.0, 0.62, 0.62) }
+        }
+    }
+    // Bad light in the windows. One of them always fails.
+    for d in 0..decks {
+        for c in 0..wide {
+            let e = s.cell(c, d).room
+            if !(e == R_COCKPIT || e == R_CABIN || e == R_GARDEN || e == R_GUESTS || e == R_LAB || e == R_COUNTER) { continue }
+            let n = (d * 7 + c * 3).to_f32()
+            let on: f32 = if sin(t * 1.1 + n) > 0.94 && sin(t * 41.0) > 0.0 { 0.12 } else { 0.42 }
+            in_glow(mut g, a, left + (c.to_f32() + 0.5) * 90.0, top + (d.to_f32() + 0.5) * 69.0, 44.0, if e == R_GARDEN { 0xE0402A } else { 0xFF9A3A }, on)
+        }
+    }
+    g.color(white)
+    // Hooks and one long bag hang below the ship.
+    for c in 0..wide {
+        if c % 2 == 1 { continue }
+        let cx = left + (c.to_f32() + 0.5) * 90.0 - 14.0
+        in_hall_with(mut g, a, if c == 2 { Z_SD_BAG } else { Z_SD_HOOK }, cx, low + 8.0, 0.09 * sin(t * 1.3 + c.to_f32()), 0.72, 0.72)
+    }
+    // The edges above and below, and what stands on the roof.
+    for c in 0..wide {
+        let cx = left + (c.to_f32() + 0.5) * 90.0
+        g.color(white)
+        in_hall(mut g, a, Z_SD_BELLY, cx, low + 3.0)
+        let e = s.cell(c, 0)
+        if e.room != R_NONE && IN_ST[e.room.to_u64()] != 999 {
+            let lean: f32 = match e.room { R_RADAR => 0.12 * sin(t * 0.8), R_TURRET => 0.0, _ => 0.0 }
+            in_hall_with(mut g, a, IN_ST[e.room.to_u64()], cx + (if e.room == R_CANNON { -14.0 } else { 0.0 }), top - 10.0, lean, 1.0, 1.0)
+            if e.room == R_KITCHEN { in_steam(mut g, a, cx, top - 50.0, 0x8A7E74, t, 44.0, 0.5) }
+        }
+        g.color(paint.mix(white, 0.1))
+        in_hall(mut g, a, Z_SD_CAP, cx, top - 2.0)
+    }
+    // A rag at the back moves in the wind.
+    let (fx, fy) = (left + 8.0, top - 8.0)
+    let high = 34.0 + 6.0 * decks.to_f32()
+    g.color(hex(INK))
+    g.rect(fx - 3.5, fy - high, 7.0, high)
+    g.color(hex(0x8A8486))
+    g.rect(fx - 1.2, fy - high, 2.4, high)
+    let (c1, c2) = (hex(0x5C1A1E), hex(0x1D1420))
+    for i in 0..5u32 {
+        let (p, q) = (i.to_f32() / 5.0, (i + 1).to_f32() / 5.0)
+        let (y0, y1) = (fy - high + 2.0 + 4.0 * p * sin(t * 5.0 - p * 5.0), fy - high + 2.0 + 4.0 * q * sin(t * 5.0 - q * 5.0))
+        g.quad(a.white, b2d.Corner { x: fx - 36.0 * p - 3.0, y: y0 - 2.5, color: c2 }, b2d.Corner { x: fx - 36.0 * q - 3.0, y: y1 - 2.5, color: c2 }, b2d.Corner { x: fx - 36.0 * q - 3.0, y: y1 + 21.5 - 6.0 * q, color: c2 }, b2d.Corner { x: fx - 36.0 * p - 3.0, y: y0 + 21.5 - 6.0 * p, color: c2 })
+        g.quad(a.white, b2d.Corner { x: fx - 36.0 * p - 3.0, y: y0, color: c1 }, b2d.Corner { x: fx - 36.0 * q - 1.5, y: y1, color: c1 }, b2d.Corner { x: fx - 36.0 * q - 1.5, y: y1 + 19.0 - 6.0 * q, color: c1 }, b2d.Corner { x: fx - 36.0 * p - 3.0, y: y0 + 19.0 - 6.0 * p, color: c1 })
+    }
+    g.color(white)
+    g.pop()
+}

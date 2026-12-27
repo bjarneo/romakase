@@ -1,0 +1,605 @@
+/// Far Haul: what there is among the six suns. All parts of the game read these tables, and nothing here changes while one plays.
+namespace game
+
+// ---------------------------------------------------------------------------------------------- goods
+
+const ITEMS: u64 = 30
+const ORES: u64 = 16
+/// `kind`: 0 is a mineral, 1 is a find, 2 is for trade between stations.
+@derive(Copy)
+struct Item { price: u32, kind: u32, color: u32, dark: u32 }
+const ITEM_NAME: [str; 30] = [
+    "Slag Iron"
+    "Gallstone"
+    "Cinderglass"
+    "Quicklime"
+    "Fools Gold"
+    "Bone Coral"
+    "Hull Scrap"
+    "Gloamstone"
+    "Blood Ruby"
+    "Hive Amber"
+    "Voltquartz"
+    "Widow Glass"
+    "Moonmilk"
+    "Starsteel"
+    "Black Pearl"
+    "Heartfire"
+    "Ichor"
+    "Shell Plate"
+    "Skull Chip"
+    "Long Bone"
+    "Death Mask"
+    "Core Shard"
+    "Canned Meat"
+    "Rotgut Whiskey"
+    "Morphine"
+    "Tobacco"
+    "Spare Parts"
+    "Ammunition"
+    "Black Dust"
+    "Stolen Implants"
+]
+const ITEM: [Item; 30] = [
+    Item { price: 5, kind: 0, color: 0xB9C7D6, dark: 0x6F7F99 }
+    Item { price: 9, kind: 0, color: 0x6FD98A, dark: 0x2F8A63 }
+    Item { price: 14, kind: 0, color: 0xFF7A3D, dark: 0xA8322E }
+    Item { price: 19, kind: 0, color: 0xB6F3FF, dark: 0x4FA3D1 }
+    Item { price: 26, kind: 0, color: 0xFFD24A, dark: 0xC27A1E }
+    Item { price: 34, kind: 0, color: 0xFF8FA3, dark: 0xB23A6B }
+    Item { price: 44, kind: 0, color: 0xC98E60, dark: 0x6B4636 }
+    Item { price: 57, kind: 0, color: 0x8C7BFF, dark: 0x46338F }
+    Item { price: 72, kind: 0, color: 0xD9365A, dark: 0x6E1238 }
+    Item { price: 92, kind: 0, color: 0xFFA62B, dark: 0x9C4A12 }
+    Item { price: 116, kind: 0, color: 0x5CE1FF, dark: 0x1E6FC2 }
+    Item { price: 145, kind: 0, color: 0xDDF0FF, dark: 0x8FA8E8 }
+    Item { price: 182, kind: 0, color: 0xF4F0FF, dark: 0x9C93C9 }
+    Item { price: 230, kind: 0, color: 0x7FA6FF, dark: 0x3447A8 }
+    Item { price: 300, kind: 0, color: 0xFF9BE0, dark: 0xA63F9C }
+    Item { price: 420, kind: 0, color: 0xFFF2A8, dark: 0xFF7F6B }
+    Item { price: 7, kind: 1, color: 0x9BE564, dark: 0x4C8F2F }
+    Item { price: 16, kind: 1, color: 0xD98C5F, dark: 0x8A4A34 }
+    Item { price: 30, kind: 1, color: 0x4FC79A, dark: 0x1F6E5C }
+    Item { price: 52, kind: 1, color: 0xF3E6C8, dark: 0xB08F62 }
+    Item { price: 110, kind: 1, color: 0xE8C15A, dark: 0x8F5F22 }
+    Item { price: 220, kind: 1, color: 0x74F2D6, dark: 0x1D8C86 }
+    Item { price: 12, kind: 2, color: 0xFFE08A, dark: 0xD9592F }
+    Item { price: 22, kind: 2, color: 0xFF6B6B, dark: 0x9C2F4F }
+    Item { price: 36, kind: 2, color: 0xFFFFFF, dark: 0xE0455A }
+    Item { price: 50, kind: 2, color: 0x8FD96F, dark: 0x3D7A3A }
+    Item { price: 70, kind: 2, color: 0x9FB0C9, dark: 0x55637F }
+    Item { price: 95, kind: 2, color: 0xFFC83B, dark: 0x3F63C9 }
+    Item { price: 130, kind: 2, color: 0xC97BD1, dark: 0x6D3A86 }
+    Item { price: 190, kind: 2, color: 0x3A3550, dark: 0x5CE1FF }
+]
+const I_GOO: u32 = 16
+const I_SHELL: u32 = 17
+const I_CHIP: u32 = 18
+const I_BONE: u32 = 19
+const I_MASK: u32 = 20
+const I_SHARD: u32 = 21
+/// The first of the eight goods for trade.
+const I_TRADE: u32 = 22
+
+// ---------------------------------------------------------------------------------------------- lands
+
+/// The twelve kinds of land. Each has its own ground, plants, weather, monsters and guardian.
+const LANDS: u64 = 12
+const L_MOSS: u32 = 0
+const L_FIRE: u32 = 1
+const L_ICE: u32 = 2
+const L_SAND: u32 = 3
+const L_GLOAM: u32 = 4
+const L_HIVE: u32 = 5
+const L_GLASS: u32 = 6
+const L_CITY: u32 = 7
+const L_REEF: u32 = 8
+const L_SKY: u32 = 9
+const L_SCRAP: u32 = 10
+const L_BOG: u32 = 11
+const LAND_NAMES: [str; 12] = [
+    "Grave hills"
+    "Fire fields"
+    "Ice"
+    "Sand sea"
+    "Glowing night"
+    "Living nest"
+    "Crystal ground"
+    "Machine city"
+    "Drowned coast"
+    "Hanging islands"
+    "Scrap yard"
+    "Swamp"
+]
+
+// ---------------------------------------------------------------------------------------------- suns
+
+const SUNS: u64 = 6
+@derive(Copy)
+struct Sun {
+    /// The light of the sun, and the two colours of the clouds behind the stars.
+    color: u32
+    sky: u32
+    cloud: u32
+    cloud2: u32
+    /// How large the sun is. It stands at 0, 0, and it is hot.
+    r: f32
+    /// Where the gate to the next sun stands, and the gate back.
+    gate_x: f32
+    gate_y: f32
+    back_x: f32
+    back_y: f32
+}
+const SUN_NAME: [str; 6] = [
+    "Lantern"
+    "Ember"
+    "Twinfall"
+    "Murk"
+    "Shiver"
+    "The Quiet"
+]
+const SUN_WHAT: [str; 6] = [
+    "Home, and everybody here owes money"
+    "A red star that smokes like a pyre"
+    "Two blue stars that tear at each other"
+    "Green fog, and something breathes in it"
+    "Small, white, and it kills in minutes"
+    "A black star, and no sound"
+]
+const SUN: [Sun; 6] = [
+    Sun { color: 0xFFD66B, sky: 0x0E1030, cloud: 0x3A2C6E, cloud2: 0x1F5C7A, r: 1500.0, gate_x: -28000.0, gate_y: -48500.0, back_x: -30000.0, back_y: 0.0 }
+    Sun { color: 0xFF6B3D, sky: 0x1C0B1E, cloud: 0x7A2340, cloud2: 0x8A4A22, r: 2400.0, gate_x: 41300.0, gate_y: -59000.0, back_x: -47000.0, back_y: -17100.0 }
+    Sun { color: 0x7FC4FF, sky: 0x081633, cloud: 0x1F4C9C, cloud2: 0x3FA7B8, r: 1300.0, gate_x: 53700.0, gate_y: 53700.0, back_x: -45900.0, back_y: -32100.0 }
+    Sun { color: 0x9BE564, sky: 0x071A1A, cloud: 0x1F6B4A, cloud2: 0x4C7A2A, r: 1200.0, gate_x: -75200.0, gate_y: -27400.0, back_x: 56000.0, back_y: 0.0 }
+    Sun { color: 0xF4F8FF, sky: 0x10142B, cloud: 0x4A5C9C, cloud2: 0x8A7FC4, r: 800.0, gate_x: 42000.0, gate_y: -72700.0, back_x: -50200.0, back_y: -29000.0 }
+    Sun { color: 0x8C7BFF, sky: 0x05050F, cloud: 0x2A1F4A, cloud2: 0x3A1F3F, r: 1900.0, gate_x: 0.0, gate_y: 0.0, back_x: -62000.0, back_y: 0.0 }
+]
+/// So many lamps must burn around a sun before its gate to the next sun opens.
+const GATE_LAMPS: u32 = 3
+
+// ---------------------------------------------------------------------------------------------- planets
+
+const PLANETS: u64 = 30
+/// Five planets belong to each sun: number sun * 5 + 0 to 4.
+const PER_SUN: u32 = 5
+@derive(Copy)
+struct Planet {
+    land: u32
+    /// Where it is, from its sun, and how large it looks from space.
+    x: f32
+    y: f32
+    r: f32
+    color: u32
+    dark: u32
+    /// The colour of its air at the edge.
+    air: u32
+    /// What one digs here: much, some, and little. A number from ORES on is a find that lies in the ground.
+    ores: [u32; 3]
+    /// How hard it is, from 0 to 11.
+    rank: u32
+}
+const PLANET_NAME: [str; 30] = [
+    "Mossgrave"
+    "Cinderfall"
+    "Widowwind"
+    "Dunmere"
+    "Drownhead"
+    "Scrapfall"
+    "Soot"
+    "Saltpan"
+    "Rustmire"
+    "Clockfall"
+    "Vulture Rise"
+    "Glassmere"
+    "Sleet"
+    "Bluerot"
+    "Wreckers Bay"
+    "Gloam"
+    "Tangle"
+    "Bogmaw"
+    "Mothwing"
+    "The Comb"
+    "Shatter"
+    "Frostbite"
+    "Gallows Wind"
+    "Tinkers Tomb"
+    "Bonedry"
+    "Ashlight"
+    "Hollow"
+    "Last Garden"
+    "Echo"
+    "Stillhaven"
+]
+const PLANET_WHAT: [str; 30] = [
+    "Green hills. They are not hills"
+    "Rivers of fire, and what the fire left"
+    "Snow, and a wind that cries like people"
+    "A sea of sand full of dead ships"
+    "Knee deep. Do not look down"
+    "Every wreck lands here, with the crew"
+    "The oven of the first smiths"
+    "White salt, pink lakes, no survivors"
+    "Red mud, and it is not the iron"
+    "A city that still executes on time"
+    "The birds here have learned to wait"
+    "Blue glass that keeps your last face"
+    "Two suns, and still they froze"
+    "The blue comes from the corpses"
+    "Coral grows well in a ribcage"
+    "Everything that glows here is bait"
+    "A jungle that is one large stomach"
+    "It is deep, and it chews"
+    "The dust on your lips is wings"
+    "Sweet walls, and people inside of them"
+    "A broken world, and a loud one"
+    "The ice keeps them standing"
+    "They hang where the wind can sing"
+    "Machines come here to die badly"
+    "The bones of very large things"
+    "The blue flames whisper"
+    "The dark has your voice"
+    "Somebody still waters the graves"
+    "Every scream comes back twice"
+    "The first city, and the last lamp"
+]
+const PLANET: [Planet; 30] = [
+    Planet { land: L_MOSS, x: 15400.0, y: -7200.0, r: 900.0, color: 0x6CC46A, dark: 0x2E6B58, air: 0xB8FFD0, ores: [0, 1, 2], rank: 0 }
+    Planet { land: L_FIRE, x: 22100.0, y: 24500.0, r: 950.0, color: 0xC9502F, dark: 0x4A2036, air: 0xFFB070, ores: [2, 0, 4], rank: 1 }
+    Planet { land: L_ICE, x: -29900.0, y: 25100.0, r: 900.0, color: 0xBFE6F7, dark: 0x5479B8, air: 0xE8FBFF, ores: [3, 0, 1], rank: 1 }
+    Planet { land: L_SAND, x: 22100.0, y: -41500.0, r: 1100.0, color: 0xE8B45C, dark: 0x9C5A3A, air: 0xFFE6A8, ores: [4, 1, 3], rank: 2 }
+    Planet { land: L_REEF, x: -10400.0, y: 59100.0, r: 1000.0, color: 0x4FC7C9, dark: 0x2A5FA0, air: 0xC8FFF4, ores: [5, 3, 4], rank: 2 }
+    Planet { land: L_SCRAP, x: -20800.0, y: 12000.0, r: 1050.0, color: 0xB07A54, dark: 0x4A3440, air: 0xFFD0A0, ores: [6, 0, 18], rank: 2 }
+    Planet { land: L_FIRE, x: 23000.0, y: 19300.0, r: 850.0, color: 0x8A3A3F, dark: 0x2A1428, air: 0xFF8A5C, ores: [2, 6, 8], rank: 3 }
+    Planet { land: L_SAND, x: 7100.0, y: -40400.0, r: 1000.0, color: 0xF0D8D0, dark: 0xB0708A, air: 0xFFF0F0, ores: [4, 5, 6], rank: 3 }
+    Planet { land: L_BOG, x: -4900.0, y: 55800.0, r: 950.0, color: 0x9C4A3A, dark: 0x3F1F30, air: 0xE8A080, ores: [8, 6, 5], rank: 4 }
+    Planet { land: L_CITY, x: 58000.0, y: -27000.0, r: 1150.0, color: 0xC9A25C, dark: 0x5A3F4A, air: 0xFFE8B0, ores: [6, 18, 10], rank: 4 }
+    Planet { land: L_SKY, x: -16900.0, y: -14100.0, r: 1200.0, color: 0xBFD8FF, dark: 0x6F8FE0, air: 0xFFFFFF, ores: [11, 5, 7], rank: 4 }
+    Planet { land: L_GLASS, x: 22500.0, y: -26800.0, r: 950.0, color: 0x5CA8E8, dark: 0x24408F, air: 0xB0F0FF, ores: [10, 3, 11], rank: 5 }
+    Planet { land: L_ICE, x: 15000.0, y: 41300.0, r: 900.0, color: 0xA0C4F0, dark: 0x3F5FA8, air: 0xD8F0FF, ores: [3, 10, 12], rank: 5 }
+    Planet { land: L_MOSS, x: -49400.0, y: 28500.0, r: 950.0, color: 0x6F9CE8, dark: 0x2F4A9C, air: 0xD0E0FF, ores: [1, 7, 10], rank: 6 }
+    Planet { land: L_REEF, x: 66600.0, y: 17900.0, r: 1050.0, color: 0x3F8FC9, dark: 0x1F3F7A, air: 0xB0E8FF, ores: [5, 10, 11], rank: 6 }
+    Planet { land: L_GLOAM, x: 11500.0, y: 19900.0, r: 900.0, color: 0x4A3F9C, dark: 0x1E1A4A, air: 0x9C8CFF, ores: [7, 8, 10], rank: 6 }
+    Planet { land: L_HIVE, x: -36400.0, y: 6400.0, r: 1200.0, color: 0xA8557F, dark: 0x4C2350, air: 0xFFB0D9, ores: [9, 7, 12], rank: 7 }
+    Planet { land: L_BOG, x: 23500.0, y: -40700.0, r: 1000.0, color: 0x5F7A3F, dark: 0x26382F, air: 0xC8E890, ores: [8, 7, 9], rank: 7 }
+    Planet { land: L_GLOAM, x: -21200.0, y: 58300.0, r: 850.0, color: 0x8F6FB8, dark: 0x3A2560, air: 0xF0C8FF, ores: [7, 9, 12], rank: 8 }
+    Planet { land: L_HIVE, x: -24300.0, y: -66700.0, r: 1050.0, color: 0xE0A03F, dark: 0x7A4020, air: 0xFFE8A0, ores: [9, 10, 13], rank: 8 }
+    Planet { land: L_GLASS, x: 19700.0, y: -7200.0, r: 1050.0, color: 0xA8A0E8, dark: 0x443A8C, air: 0xE0D8FF, ores: [12, 10, 13], rank: 8 }
+    Planet { land: L_ICE, x: 3300.0, y: 37900.0, r: 950.0, color: 0xE0F0F8, dark: 0x7F9FC4, air: 0xFFFFFF, ores: [12, 3, 14], rank: 9 }
+    Planet { land: L_SKY, x: -24500.0, y: -42400.0, r: 1150.0, color: 0x9FB0E0, dark: 0x4F5FA8, air: 0xE8ECFF, ores: [11, 12, 13], rank: 9 }
+    Planet { land: L_SCRAP, x: 54600.0, y: 31500.0, r: 1000.0, color: 0x7F93A8, dark: 0x343F5C, air: 0xC0D8F0, ores: [13, 6, 21], rank: 10 }
+    Planet { land: L_SAND, x: -67100.0, y: 31300.0, r: 1100.0, color: 0xD8CBB0, dark: 0x7F6A60, air: 0xFFF8E0, ores: [4, 12, 19], rank: 10 }
+    Planet { land: L_FIRE, x: -13000.0, y: 22500.0, r: 950.0, color: 0x4F5FA8, dark: 0x1F1A3A, air: 0x7FA6FF, ores: [13, 2, 14], rank: 10 }
+    Planet { land: L_GLOAM, x: 41400.0, y: -7300.0, r: 900.0, color: 0x3A3A6A, dark: 0x12122A, air: 0x7F7FD0, ores: [14, 7, 15], rank: 10 }
+    Planet { land: L_MOSS, x: -33400.0, y: -39800.0, r: 1000.0, color: 0xB07FB0, dark: 0x4A2F5C, air: 0xFFD0F0, ores: [14, 1, 15], rank: 11 }
+    Planet { land: L_GLASS, x: 42400.0, y: 50600.0, r: 950.0, color: 0x3F4F7A, dark: 0x181C3A, air: 0xA0B0E8, ores: [15, 12, 20], rank: 11 }
+    Planet { land: L_CITY, x: 30100.0, y: -82700.0, r: 1300.0, color: 0x6A7390, dark: 0x20243F, air: 0xC0C8F0, ores: [15, 13, 14], rank: 11 }
+]
+/// The planet with the last lamp. The Hush waits there, and it lets nobody land until all six gates are open.
+const LAST: u32 = 29
+
+// ---------------------------------------------------------------------------------------------- stations
+
+const STATIONS: u64 = 12
+/// Two stations belong to each sun: number sun * 2 + 0 and 1.
+@derive(Copy)
+struct Station {
+    x: f32
+    y: f32
+    color: u32
+    /// How it looks: 0 dock, 1 market, 2 greenhouse, 3 lighthouse, 4 mine, 5 shipyard.
+    look: u32
+    /// The person who speaks for it.
+    host: u32
+    /// What it pays for minerals, finds and goods for trade.
+    pays: [f32; 3]
+    /// The goods that it sells cheaply, and the goods that it wants most.
+    sells: [u32; 3]
+    wants: [u32; 3]
+}
+const STATION_NAME: [str; 12] = [
+    "Lantern Dock"
+    "Black Lung Mine"
+    "Rust Market"
+    "Cinder Yard"
+    "The Green Ward"
+    "Bluewater Dock"
+    "Cutthroat Market"
+    "Green Fog Light"
+    "Icebox Yard"
+    "Old Glass House"
+    "Far Lamp"
+    "Zero Mine"
+]
+const STATION_WHAT: [str; 12] = [
+    "Home. It smells of fuel and old fear"
+    "They dig, they cough, they drink"
+    "Everything has a price, you too"
+    "New ships from dead ships"
+    "The doctor is in. Sadly"
+    "Two suns, two bosses, one knife"
+    "Nobody asks whose blood that is"
+    "So that you can see what is in the fog"
+    "Warm soup, cold guests"
+    "The plants know your name"
+    "The last light before the dark"
+    "A hole that ate forty men"
+]
+const STATION: [Station; 12] = [
+    Station { x: 8000.0, y: 700.0, color: 0xFFC83B, look: 0, host: 0, pays: [1.0, 0.9, 1.0], sells: [22, 26, 24], wants: [0, 1, 23] }
+    Station { x: 51500.0, y: 7200.0, color: 0x9FB0C9, look: 4, host: 12, pays: [1.15, 0.9, 1.0], sells: [26, 22, 23], wants: [4, 5, 28] }
+    Station { x: -13000.0, y: -1100.0, color: 0xE0703F, look: 1, host: 1, pays: [0.95, 1.25, 1.05], sells: [23, 27, 28], wants: [18, 4, 22] }
+    Station { x: 46600.0, y: 15100.0, color: 0xD9483F, look: 5, host: 13, pays: [1.05, 1.1, 1.0], sells: [26, 27, 22], wants: [6, 17, 29] }
+    Station { x: -1300.0, y: -14900.0, color: 0x6FD98A, look: 2, host: 2, pays: [1.05, 1.1, 1.0], sells: [25, 24, 28], wants: [16, 7, 23] }
+    Station { x: -17800.0, y: 48900.0, color: 0x5B8DEF, look: 0, host: 14, pays: [1.1, 1.0, 1.1], sells: [24, 29, 22], wants: [10, 11, 27] }
+    Station { x: 13200.0, y: 4800.0, color: 0xB9886A, look: 1, host: 15, pays: [1.0, 1.35, 1.1], sells: [27, 23, 28], wants: [19, 8, 24] }
+    Station { x: 5000.0, y: -56800.0, color: 0x9BE564, look: 3, host: 3, pays: [1.2, 1.1, 1.15], sells: [29, 25, 26], wants: [9, 12, 22] }
+    Station { x: 3100.0, y: -11600.0, color: 0xB6F3FF, look: 5, host: 16, pays: [1.1, 1.1, 1.1], sells: [26, 24, 29], wants: [13, 20, 28] }
+    Station { x: -28000.0, y: 48500.0, color: 0x4FC79A, look: 2, host: 17, pays: [1.15, 1.2, 1.15], sells: [25, 28, 27], wants: [12, 16, 29] }
+    Station { x: 3900.0, y: 14500.0, color: 0x9C8CFF, look: 3, host: 18, pays: [1.25, 1.2, 1.3], sells: [29, 26, 28], wants: [14, 21, 24] }
+    Station { x: -11800.0, y: -67000.0, color: 0x7F93A8, look: 4, host: 19, pays: [1.35, 1.2, 1.2], sells: [24, 26, 23], wants: [15, 13, 25] }
+]
+
+// ---------------------------------------------------------------------------------------------- people
+
+const PEOPLE: u64 = 20
+@derive(Copy)
+struct Person { color: u32 }
+const PERSON_NAME: [str; 20] = [
+    "Captain Olla"
+    "Tink"
+    "Doctor Fern"
+    "The Keeper"
+    "Pim Pockets"
+    "Grub"
+    "Baron Clank"
+    "Button"
+    "Bo"
+    "Survivor"
+    "Mallow"
+    "The Hush"
+    "Foreman Dott"
+    "Aunt Weld"
+    "Harbour Twins"
+    "Slick"
+    "Old Brrr"
+    "Ivy"
+    "Lamplighter Io"
+    "Echo Digger"
+]
+const PERSON_WHAT: [str; 20] = [
+    "lost a crew, kept the hat"
+    "fixes ships, forges papers"
+    "surgeon, struck off twice"
+    "counts the dead"
+    "a fence. Count your fingers"
+    "cooks it. Do not ask what it was"
+    "owns the lamps, and your debt"
+    "your robot, built to clean up bodies"
+    "sells guns to both sides"
+    "should be dead"
+    "pours drinks, sells secrets"
+    ""
+    "buried forty miners this year"
+    "welds hulls and coffins"
+    "share one liver"
+    "has never paid a bill, he says"
+    "nine coats, eight from the dead"
+    "talks to the plants that ate her crew"
+    "fed the last lamp"
+    "came back up alone"
+]
+const PERSON: [Person; 20] = [
+    Person { color: 0x4F8FD9 }
+    Person { color: 0x6FD98A }
+    Person { color: 0x9BE564 }
+    Person { color: 0x9C8CFF }
+    Person { color: 0xFFC83B }
+    Person { color: 0xFF8A5C }
+    Person { color: 0xD9483F }
+    Person { color: 0x5CE1FF }
+    Person { color: 0xB9886A }
+    Person { color: 0xFFB0D9 }
+    Person { color: 0xF4F0FF }
+    Person { color: 0x5A6080 }
+    Person { color: 0xFFC83B }
+    Person { color: 0xE0703F }
+    Person { color: 0x5B8DEF }
+    Person { color: 0x8F6FB8 }
+    Person { color: 0xB6F3FF }
+    Person { color: 0x4FC79A }
+    Person { color: 0xFFF2A8 }
+    Person { color: 0x7F93A8 }
+]
+const P_OLLA: u32 = 0
+const P_TINK: u32 = 1
+const P_FERN: u32 = 2
+const P_KEEPER: u32 = 3
+const P_PIM: u32 = 4
+const P_GRUB: u32 = 5
+const P_CLANK: u32 = 6
+const P_BUTTON: u32 = 7
+const P_BO: u32 = 8
+const P_LOST: u32 = 9
+const P_MALLOW: u32 = 10
+const P_HUSH: u32 = 11
+
+/// The four haulers to choose from.
+const HERO_NAMES: [str; 4] = ["Vance", "Moss", "Riggs", "Harrow"]
+const HERO_COLORS: [u32; 4] = [0xFF8A3D, 0x4FB477, 0x5B8DEF, 0xE0557F]
+
+// ---------------------------------------------------------------------------------------------- weapons and gadgets
+
+const GUNS: u64 = 14
+@derive(Copy)
+struct Gun {
+    /// Coins for the first level.
+    price: u32
+    /// The mineral that the workshop needs for the next levels.
+    ore: u32
+    /// Shops sell it after so many lamps burn.
+    after: u32
+    color: u32
+}
+const GUN_NAME: [str; 14] = [
+    "Rivet Gun"
+    "Coach Gun"
+    "Bone Saw"
+    "Tar Hose"
+    "Nerve Lash"
+    "Burner"
+    "Widowmaker"
+    "Cryo Horn"
+    "Nail Storm"
+    "Skull Maul"
+    "Sun Lance"
+    "Acid Mortar"
+    "Swarm Box"
+    "Last Rites"
+]
+const GUN_WHAT: [str; 14] = [
+    "Hot steel, straight through the bone"
+    "Both barrels. Bring a mop"
+    "It goes out, it cuts, it comes back wet"
+    "Hot tar. They stop, and then they cook"
+    "Lightning that likes nerves"
+    "Everybody screams the same in fire"
+    "Big rocket. Small pieces"
+    "Freeze them, then break them"
+    "It needs a moment. They get none"
+    "For heads that are very near"
+    "One white line, and two halves"
+    "It melts them from the feet up"
+    "They eat the soft parts first"
+    "Hold it, say a prayer, let it fall"
+]
+const GUN: [Gun; 14] = [
+    Gun { price: 0, ore: 0, after: 0, color: 0xFFC83B }
+    Gun { price: 160, ore: 1, after: 0, color: 0xE0703F }
+    Gun { price: 380, ore: 2, after: 1, color: 0x9FB0C9 }
+    Gun { price: 650, ore: 3, after: 2, color: 0xFF9BE0 }
+    Gun { price: 1100, ore: 4, after: 3, color: 0x5CE1FF }
+    Gun { price: 1600, ore: 5, after: 4, color: 0xFF7A3D }
+    Gun { price: 2400, ore: 6, after: 6, color: 0xD9483F }
+    Gun { price: 3300, ore: 7, after: 8, color: 0xB6F3FF }
+    Gun { price: 4500, ore: 8, after: 10, color: 0xD9365A }
+    Gun { price: 6000, ore: 9, after: 12, color: 0xFFA62B }
+    Gun { price: 7800, ore: 10, after: 14, color: 0xFFF2A8 }
+    Gun { price: 9800, ore: 11, after: 16, color: 0x8CE8C8 }
+    Gun { price: 12500, ore: 12, after: 19, color: 0xFFD24A }
+    Gun { price: 16000, ore: 13, after: 22, color: 0x9C8CFF }
+]
+const GUN_LEVELS: u32 = 5
+
+const GADGETS: u64 = 8
+@derive(Copy)
+struct Gadget { price: u32, most: u32, color: u32 }
+const GADGET_NAME: [str; 8] = [
+    "Field Dressing"
+    "Frag Grenade"
+    "Riot Dome"
+    "Sentry Gun"
+    "Screaming Bait"
+    "Spare Air"
+    "Smoke Can"
+    "Grave Nose"
+]
+const GADGET_WHAT: [str; 8] = [
+    "Staples and whiskey. Gives back 3 hearts"
+    "Pull, throw, look away"
+    "Nothing gets in for 6 seconds"
+    "Kills for you for 20 seconds"
+    "Half a dead man, wired to scream"
+    "Fills half of the tank"
+    "For 8 seconds nobody sees you"
+    "It smells what was buried"
+]
+const GADGET: [Gadget; 8] = [
+    Gadget { price: 30, most: 6, color: 0xFF6B6B }
+    Gadget { price: 25, most: 9, color: 0xFFC83B }
+    Gadget { price: 60, most: 5, color: 0x5CE1FF }
+    Gadget { price: 90, most: 5, color: 0xE0703F }
+    Gadget { price: 45, most: 5, color: 0xFFE08A }
+    Gadget { price: 20, most: 6, color: 0xB6F3FF }
+    Gadget { price: 55, most: 5, color: 0x9BE564 }
+    Gadget { price: 80, most: 5, color: 0xC97BD1 }
+]
+
+/// The weapons of the ship.
+const CANNONS: u64 = 7
+const CANNON_NAME: [str; 7] = [
+    "Twin Coughers"
+    "Shrapnel Fan"
+    "Swarm Rack"
+    "Mine Layer"
+    "Hull Cutter"
+    "Engine Killer"
+    "Wrecking Star"
+]
+const CANNON_WHAT: [str; 7] = [
+    "Two old guns in the nose. They cough lead"
+    "Five shots, side by side"
+    "Rockets that smell body heat"
+    "Leave something behind for them"
+    "It opens ships like cans"
+    "Cold engines, and slow deaths"
+    "A burning ball on a chain"
+]
+const CANNON: [Gun; 7] = [
+    Gun { price: 0, ore: 0, after: 0, color: 0xFFE08A }
+    Gun { price: 600, ore: 2, after: 1, color: 0xFF8A5C }
+    Gun { price: 1800, ore: 5, after: 4, color: 0xFF6B6B }
+    Gun { price: 3400, ore: 7, after: 7, color: 0xFFC83B }
+    Gun { price: 6200, ore: 10, after: 11, color: 0x5CE1FF }
+    Gun { price: 9000, ore: 11, after: 15, color: 0xB6F3FF }
+    Gun { price: 14000, ore: 13, after: 20, color: 0x9C8CFF }
+]
+
+// ---------------------------------------------------------------------------------------------- upgrades
+
+/// Each level costs coins and some of one mineral. Level 0 is what one starts with.
+@derive(Copy)
+struct Upgrade {
+    levels: u32
+    coins: [u32; 5]
+    ore: [u32; 5]
+    many: [u32; 5]
+}
+const SUIT_UPS: u64 = 6
+const SUIT_UP_NAME: [str; 6] = [
+    "Chest Plates"
+    "Air Tank"
+    "Backpack"
+    "Piston Legs"
+    "Drill"
+    "Head Lamp"
+]
+const SUIT_UP_WHAT: [str; 6] = [
+    "More hearts before you bleed out"
+    "Longer until you choke"
+    "Carry more away from the dead"
+    "Run faster, roll further"
+    "Through harder stone, or bone"
+    "See what makes the noise"
+]
+const SUIT_UP: [Upgrade; 6] = [
+    Upgrade { levels: 5, coins: [80, 260, 800, 2200, 5200], ore: [0, 2, 4, 8, 13], many: [8, 10, 12, 14, 12] }
+    Upgrade { levels: 4, coins: [70, 300, 1000, 3000, 0], ore: [1, 3, 7, 11, 0], many: [6, 10, 12, 10, 0] }
+    Upgrade { levels: 5, coins: [60, 220, 700, 1900, 4600], ore: [0, 1, 3, 8, 11], many: [6, 10, 12, 14, 12] }
+    Upgrade { levels: 3, coins: [150, 900, 3200, 0, 0], ore: [1, 4, 10, 0, 0], many: [8, 12, 10, 0, 0] }
+    Upgrade { levels: 5, coins: [50, 240, 850, 2400, 5600], ore: [0, 2, 3, 7, 11], many: [5, 8, 12, 14, 14] }
+    Upgrade { levels: 3, coins: [120, 600, 2000, 0, 0], ore: [2, 4, 10, 0, 0], many: [6, 8, 8, 0, 0] }
+]
+const U_HEART: u64 = 0
+const U_AIR: u64 = 1
+const U_PACK: u64 = 2
+const U_BOOTS: u64 = 3
+const U_DRILL: u64 = 4
+const U_LAMP: u64 = 5
+
+// ---------------------------------------------------------------------------------------------- monsters
+
+/// Four kinds live in each land: number land * 4 + 0 to 3. The guardian of a land is number 48 + land. The Hush is 60.
+const FOES: u64 = 61
+const BOSS: u32 = 48
+const HUSH: u32 = 60
+

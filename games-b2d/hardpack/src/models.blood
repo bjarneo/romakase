@@ -1,0 +1,127 @@
+/// The models that more than one mountain uses. A map puts them in its list `models`.
+/// A model stands on (0, 0, 0), y goes up, and its front looks to z. One unit is a metre.
+namespace game
+
+fn pine_model(snow: b2d.Color) -> Model { Model { near: pine(snow, 4, 8), far: .Some(pine(snow, 2, 5)), r: 0.38, high: 5.0, shade: 2.9, shade_long: 3.2 } }
+fn rock_model(snow: b2d.Color, stone: b2d.Color) -> Model { Model { near: flat(rock(snow, stone)), end: 260.0, r: 0.9, high: 0.8, shade: 2.6, shade_long: 1.2 } }
+
+/// The same things from art/common.py. n is 1, 2 or 3.
+fn fir(n: u32) -> Model { Model { file: "pine${n}", simple: true, r: 0.38, high: 5.0, shade: 3.4, shade_long: 3.6 } }
+/// The soft arch of the start and of the finish, and a pole for the edge of the track.
+fn gate() -> Model { Model { file: "gate", end: 900.0 } }
+fn pole() -> Model { Model { file: "pole", end: 220.0, shade: 0.35, shade_long: 1.0 } }
+fn stone(n: u32) -> Model { Model { file: "rock${n}", simple: true, from: 45.0, end: 320.0, r: if n == 3 { 2.0 } else { 1.1 }, high: if n == 2 { 2.6 } else { 0.9 }, shade: 3.0, shade_long: 1.5 } }
+/// Read a model of art/kit.py. The texture coordinates say how much snow lies on a corner and how light it is, so the snow gets the colour of the mountain.
+fn carved(name: str, m: Map, ready: bool) -> b2d.Shape3 needs { b2d.Host } fails { b2d.Error } {
+    let s = b2d.load_shape("${name}.glb")?
+    if ready { return s }
+    let (white, dim) = (m.snow, m.shade)
+    for i in 0..s.points.len() {
+        let p = s.points[i]
+        let own = b2d.Color { r: (p.color & 255).to_f32() / 255.0, g: ((p.color >> 8) & 255).to_f32() / 255.0, b: ((p.color >> 16) & 255).to_f32() / 255.0 }
+        if own.b > 0.97 && own.r + own.g > 0.97 && own.r + own.g < 1.06 && (own.r < 0.05 || own.g < 0.05) { own = if own.r > 0.5 { m.main } else { m.other } }
+        // Snow in a fold gets the colour of the shade, and the thing itself gets dark there.
+        let snowy = dim.mix(white, p.v)
+        let c = b2d.Color { r: own.r * p.v, g: own.g * p.v, b: own.b * p.v }.mix(snowy, p.u)
+        s.points[i].color = c.bits()
+        s.points[i].u = 0.0
+        s.points[i].v = 0.0
+    }
+    s
+}
+
+/// The gate of the start and of the finish: two posts and a banner over the track.
+fn arch_model(c: b2d.Color) -> Model {
+    let s = b2d.Shape3 {}
+    for way in [1.0f32, -1.0] {
+        s.add(b2d.Shape3.box(0.9, 9.0, 0.9).painted(b2d.hex(0x20283C)), b2d.Place3 { at: b2d.v3(way * 13.0, 3.5, 0.0) })
+        s.add(b2d.Shape3.box(1.1, 1.2, 1.1).painted(c), b2d.Place3 { at: b2d.v3(way * 13.0, 1.2, 0.0) })
+    }
+    s.add(b2d.Shape3.box(27.4, 2.2, 0.7).painted(c), b2d.Place3 { at: b2d.v3(0.0, 8.0, 0.0) })
+    // White and dark squares on both sides.
+    for i in 0..26u32 { for j in 0..2u32 {
+        let tone = if (i + j) % 2 == 0 { PAPER } else { INKY }
+        s.add(b2d.Shape3.box(1.0, 0.5, 0.8).painted(tone), b2d.Place3 { at: b2d.v3(i.to_f32() - 12.5, 6.4 - 0.5 * j.to_f32(), 0.0) })
+    } }
+    Model { near: s }
+}
+
+/// A street lamp with a warm light.
+fn lamp_model(light: b2d.Color) -> Model {
+    let s = b2d.Shape3.cylinder(0.09, 0.07, 5.0, 6).painted(b2d.hex(0x262C3A))
+    for i in 0..s.points.len() { s.points[i].y += 2.3 }
+    s.add(b2d.Shape3.cylinder(0.12, 0.3, 0.35, 8).painted(b2d.hex(0x262C3A)), b2d.Place3 { at: b2d.v3(0.0, 5.1, 0.0) })
+    s.add(b2d.Shape3.ball(0.24, 8).painted(light.mix(PAPER, 0.4)), b2d.Place3 { at: b2d.v3(0.0, 4.85, 0.0) })
+    Model { near: s, r: 0.2, high: 5.0, lamp: light, lamp_high: 4.6, lamp_reach: 17.0, end: 400.0 }
+}
+
+/// A flag on a thin pole. It bends, so nobody falls over it.
+fn flag_model(c: b2d.Color) -> Model {
+    let s = b2d.Shape3.cylinder(0.035, 0.03, 2.4, 5).painted(PAPER)
+    for i in 0..s.points.len() { s.points[i].y += 1.1 }
+    s.add(b2d.Shape3.box(0.9, 0.55, 0.03).painted(c), b2d.Place3 { at: b2d.v3(0.45, 1.95, 0.0) })
+    Model { near: s, end: 260.0, shade: 0.7, shade_long: 1.4 }
+}
+
+/// One floor of branches: snow lies on it, green looks out at its edge, and it is dark below.
+fn branches(mut s: b2d.Shape3, y: f32, wide: f32, high: f32, parts: u32, turn: f32, snow: b2d.Color, green: b2d.Color) {
+    let rows = [(0.0f32, high, snow), (0.80f32, high * 0.22, snow.mix(green, 0.06)), (0.95f32, high * 0.05, green), (1.0f32, -0.08f32, green.mix(b2d.hex(0x0C1C20), 0.35)), (0.25f32, high * 0.18, b2d.hex(0x10242A))]
+    for i in 0..parts {
+        let (a, b) = (turn + i.to_f32() / parts.to_f32() * 2.0 * PI, turn + (i + 1).to_f32() / parts.to_f32() * 2.0 * PI)
+        // Every second branch is longer.
+        let (ka, kb): (f32, f32) = if i % 2 == 0 { (1.0, 0.84) } else { (0.84, 1.0) }
+        for q in 0..4u64 {
+            let (r0, y0, c0) = rows[q]
+            let (r1, y1, c1) = rows[q + 1]
+            let spot = [way(a).mul(r0 * wide * ka), way(a).mul(r1 * wide * ka), way(b).mul(r1 * wide * kb), way(b).mul(r0 * wide * kb)]
+            let up = [y + y0, y + y1, y + y1, y + y0]
+            let first = s.points.len().to_u32()
+            let color = [c0, c1, c1, c0]
+            let below = q == 3
+            let out = way((a + b) * 0.5)
+            let n = b2d.v3(out.x * 0.75, if below { -0.8 } else { 0.7 }, out.z * 0.75).unit()
+            for k in 0..4u64 { let _ = s.point(b2d.Vertex { x: spot[k].x, y: up[k], z: spot[k].z, nx: n.x, ny: n.y, nz: n.z, color: color[k].bits() }) }
+            if r0 > 0.0 { s.face(first, first + 1, first + 2); s.face(first, first + 2, first + 3) } else { s.face(first, first + 1, first + 2) }
+        }
+    }
+}
+fn pine(snow: b2d.Color, floors: u32, parts: u32) -> b2d.Shape3 {
+    let s = b2d.Shape3.cylinder(0.17, 0.12, 1.3, 5).painted(b2d.hex(0x4E3A30))
+    for i in 0..s.points.len() { s.points[i].y += 0.5 }
+    for i in 0..floors {
+        let k = i.to_f32() / floors.to_f32()
+        branches(mut s, 0.85 + 3.6 * k, 1.5 - 1.05 * k, (1.9 - 0.5 * k) * (if floors < 4 { 1.35 } else { 1.0 }), parts, k * 5.0, snow, b2d.hex(0x24564A).mix(b2d.hex(0x3D7A62), k))
+    }
+    s
+}
+fn rock(snow: b2d.Color, stone: b2d.Color) -> b2d.Shape3 {
+    let s = b2d.Shape3.ball(1.0, 7)
+    for i in 0..s.points.len() {
+        let p = s.points[i]
+        let k = 0.72 + 0.5 * b2d.noise(p.x * 1.7 + 9.0, p.z * 1.7 + p.y * 1.3 + 9.0, 3)
+        s.points[i].x *= k
+        s.points[i].y *= k * 0.8
+        s.points[i].z *= k
+        s.points[i].color = (if p.ny > 0.6 { snow } else { stone }).bits()
+    }
+    s
+}
+
+/// Turn a shape into one with flat sides: each triangle gets its own light.
+fn flat(s: b2d.Shape3) -> b2d.Shape3 {
+    let to = b2d.Shape3 {}
+    let i: u64 = 0
+    while i + 2 < s.order.len() {
+        let (a, b, c) = (s.points[s.order[i].to_u64()], s.points[s.order[i + 1].to_u64()], s.points[s.order[i + 2].to_u64()])
+        let n = b.at().sub(a.at()).cross(c.at().sub(a.at())).unit()
+        for p in [a, b, c] { let _ = to.point(b2d.Vertex { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, u: p.u, v: p.v, color: p.color }) }
+        let k = to.points.len().to_u32()
+        to.face(k - 3, k - 2, k - 1)
+        i += 3
+    }
+    to
+}
+
+/// A shape without a size, for models that are only a lamp, or that the map draws by itself later.
+fn nothing() -> b2d.Shape3 { b2d.Shape3.box(0.001, 0.001, 0.001) }
+fn is_nothing(g: b2d.Game, m: b2d.Mesh) -> bool { g.mesh_box(m).half.x < 0.01 }

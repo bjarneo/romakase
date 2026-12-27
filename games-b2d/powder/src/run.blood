@@ -1,0 +1,574 @@
+/// One run: the slope, the skiers, the monster, the avalanche, and the rules of each mode.
+namespace game
+
+/// Words that rise from a skier.
+struct Pop { text: str, more: str, x: f32, y: f32, who: u64, age: f32, good: f32 }
+
+/// A small ball of snow, smoke or fire.
+@derive(Copy)
+struct Puff { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, r: f32, age: f32, life: f32, color: u32 }
+
+/// Where the skis were. `on` is false after a jump.
+@derive(Copy)
+struct Mark { x: f32, y: f32, h: f32, on: bool, wide: f32 }
+struct Trail { marks: Vec<Mark> }
+
+/// A snowball in the air.
+@derive(Copy)
+struct Ball { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, spin: f32 }
+
+/// The avalanche: where its front is.
+@derive(Copy)
+struct Flood { on: bool = false, y: f32 = 0.0, v: f32 = 0.0, t: f32 = 0.0, x: f32 = 0.0, times: u32 = 0 }
+
+@derive(Copy, Eq)
+enum Phase { Ready, Go, Over }
+
+struct Run {
+    mode: Mode
+    level: u32
+    slope: Slope
+    riders: Vec<Rider>
+    trails: Vec<Trail>
+    puffs: Vec<Puff>
+    pops: Vec<Pop>
+    evs: Vec<Ev>
+    balls: Vec<Ball>
+    beast: Beast
+    flood: Flood
+    next_beast: f32
+    next_flood: f32
+    phase: Phase
+    /// Seconds in this phase, and seconds since the start.
+    age: f32
+    clock: f32
+    said: u32
+    dice: b2d.Random
+    winner: u64
+    /// The largest y of all skiers.
+    front: f32
+    /// Numbers for `measure`.
+    hunts: u32
+    escapes: u32
+    first_hunt: f32
+    /// How it got away: a gap, no breath, or a chilli.
+    ways: [u32; 3]
+    /// Do not make puffs when nobody looks.
+    seen: bool
+    zone: u32
+    zone_age: f32
+}
+
+fn Run.new(mode: Mode, level: u32, seed: u64, figures: [u32; 2], people: u32) -> Run {
+    let n: u32 = if mode == .Race { 2 } else { 1 }
+    let riders: Vec<Rider> = []
+    let trails: Vec<Trail> = []
+    for i in 0..n {
+        let x: f32 = if n == 1 { 0.0 } else { (i.to_f32() - 0.5) * 220.0 }
+        riders.push(Rider { x, y: 330.0, figure: figures[i.to_u64()], bot: mode == .Demo || i >= people, bar: if mode == .Race { 0.5 } else { 0.35 } })
+        trails.push(Trail { marks: [] })
+    }
+    let slope = Slope.new(mode, seed, level)
+    let first = slope.zone_number(0.0)
+    let r = Run {
+        mode, level, slope: move slope, riders: move riders, trails: move trails, puffs: [], pops: [], evs: [], balls: [], beast: Beast {}, flood: Flood {}
+        next_beast: 28000.0, next_flood: 15500.0, phase: if mode == .Demo { .Go } else { .Ready }, age: 0.0, clock: 0.0, said: 9, dice: b2d.Random.new(seed + 77), winner: 9, front: 330.0
+        hunts: 0, escapes: 0, first_hunt: 0.0, ways: [0, 0, 0], seen: true, zone: first, zone_age: 0.0
+    }
+    if mode == .Race { r.next_beast = 11500.0; r.next_flood = 1.0e9 }
+    if mode == .Slalom || mode == .Park { r.next_beast = 1.0e9; r.next_flood = 1.0e9 }
+    r.slope.keep(-1400.0, 2200.0)
+    r
+}
+
+fn Run.distance(r: Run, i: u64) -> f32 { r.riders[i].y - 330.0 }
+
+fn Run.puff(mut r: Run, p: Puff) { if r.seen && r.puffs.len() < 420 { r.puffs.push(p) } }
+/// Snow that flies in all directions.
+fn Run.burst(mut r: Run, x: f32, y: f32, z: f32, n: u32, hard: f32, color: u32) {
+    if !r.seen { return }
+    for _ in 0..n {
+        let (s, c) = std.f32.sin_cos(r.dice.range(0.0, TURN))
+        let v = r.dice.range(0.2, 1.0) * hard
+        let (up, size, life) = (r.dice.range(0.2, 1.1) * hard, r.dice.range(3.0, 11.0), r.dice.range(0.35, 0.9))
+        r.puff(Puff { x: x + c * 8.0, y: y + s * 8.0, z, vx: c * v, vy: s * v, vz: up, r: size, age: 0.0, life, color })
+    }
+}
+
+/// How high the snow is at a point: ramps and bumps.
+fn Run.ground(r: Run, x: f32, y: f32) -> f32 {
+    let high: f32 = 0.0
+    for p in r.slope.pieces {
+        if y < p.n.to_f32() * PIECE - 200.0 || y > (p.n + 1).to_f32() * PIECE + 200.0 { continue }
+        for t in p.things {
+            if t.kind == .Ramp && abs(x - t.x) < 72.0 * t.size && y <= t.y && y > t.y - 120.0 * t.size { high = rk.max(high, (1.0 - (t.y - y) / (120.0 * t.size)) * 34.0 * t.size) }
+        }
+    }
+    high
+}
+
+/// One step of the whole run.
+fn Run.step(mut r: Run, dt: f32, hands: [rk.Hand; 2]) {
+    r.age += dt
+    if r.phase == .Ready {
+        let n = (3.0 - r.age * 1.3).to_u32()
+        if r.age > 0.3 && r.age < 2.3 && n != r.said { r.said = n; r.evs.push(Ev { what: .Tick }) }
+        if r.age > 2.31 { r.phase = .Go; r.age = 0.0; r.evs.push(Ev { what: .Go }); for i in 0..r.riders.len() { r.riders[i].vy = 260.0 } }
+    }
+    if r.phase == .Go { r.clock += dt }
+    r.zone_age += dt
+    let z = r.slope.zone_number(r.front)
+    if z != r.zone { r.zone = z; r.zone_age = 0.0 }
+    for i in 0..r.riders.len() {
+        if r.phase == .Ready { r.riders[i].scarf_step(dt); r.riders[i].blink -= dt; if r.riders[i].blink < -0.12 { r.riders[i].blink = 2.2 }; continue }
+        r.ski(i, dt, hands[i])
+    }
+    r.meet_riders()
+    r.move_things(dt)
+    r.beast_step(dt)
+    r.flood_step(dt)
+    r.move_puffs(dt)
+    r.rules(dt)
+    let (top, low): (f32, f32) = (1.0e9, 0.0)
+    for q in r.riders { top = rk.min(top, q.y); low = rk.max(low, q.y) }
+    r.front = rk.max(r.front, low)
+    r.slope.keep(top - 2600.0, low + 2200.0)
+}
+
+/// Move skier `i`, and look what it meets.
+fn Run.ski(mut r: Run, i: u64, dt: f32, hand: rk.Hand) {
+    let q = r.riders[i]
+    if q.state == .Caught || q.state == .Eaten { q.t += dt; q.blink -= dt; r.riders[i] = q; return }
+    let hand = hand
+    if q.bot { hand = r.think(i, mut q, dt) }
+    // Two players have one button each: a short press is a jump, and held down it is the boost.
+    q.held = if hand.a && !q.air && q.state == .Ride { q.held + dt } else { 0.0 }
+    if r.mode == .Race && !q.bot && q.held > 0.16 { hand.c = true }
+    let light = r.slope.zone_at(q.y)
+    let wind = light.wind * (r.slope.wind_at(r.clock)) * 260.0
+    let was = q.air
+    let y_was = q.y
+    q.step(dt, hand, wind, mut r.evs, i, mut r.pops)
+    if q.state == .Buried { r.riders[i] = q; return }
+    // The forest at the side holds everybody back.
+    let (mid, half) = (r.slope.middle(q.y), r.slope.half(q.y) + 230.0)
+    if q.x < mid - half { q.x = mid - half; q.vx = rk.max(q.vx, 60.0) }
+    if q.x > mid + half { q.x = mid + half; q.vx = rk.min(q.vx, -60.0) }
+    // Who fell in the forest comes back to the open snow.
+    if q.state == .Rise || q.state == .Ride && q.safe > 0.0 && !q.air {
+        let open = r.slope.half(q.y) - 60.0
+        let out = q.x - mid
+        if abs(out) > open { q.x -= sign(out) * rk.min(abs(out) - open, 420.0 * dt); q.safe = rk.max(q.safe, if q.state == .Rise { 1.6 } else { 0.1 }) }
+    }
+    // In a race, the last one gets a little more speed.
+    if r.mode == .Race { q.help = 1.0 + 0.12 * rk.clamp((r.riders[1 - i].y - q.y - 400.0) / 1600.0, 0.0, 1.0) }
+    if r.mode == .Slalom && q.state == .Ride { q.x = rk.clamp(q.x, -620.0, 620.0) }
+    r.meet_things(i, mut q, y_was, dt)
+    r.meet_crosses(i, mut q, y_was)
+    // What flies up.
+    if r.seen && !q.air && q.state != .Down {
+        let v = q.speed()
+        let (s, c) = std.f32.sin_cos(q.h)
+        let n = q.spray * dt * 95.0
+        let way = sign(q.vx * c - q.vy * s)
+        if r.dice.chance(rk.min(1.0, n)) {
+            for _ in 0..(1.0 + n).to_u32() {
+                let along = r.dice.range(-30.0, 24.0)
+                let (a, b, up) = (r.dice.range(60.0, 250.0) * q.spray, r.dice.range(0.1, 0.45), r.dice.range(40.0, 230.0) * (0.4 + q.spray))
+                r.puff(Puff { x: q.x + s * along, y: q.y + c * along, z: 4.0, vx: q.vx * b + c * way * a, vy: q.vy * b - s * way * a, vz: up, r: r.dice.range(4.0, 11.0), age: 0.0, life: r.dice.range(0.3, 0.7), color: 0xFFFFFF })
+            }
+        }
+        if v > 300.0 && r.dice.chance(dt * 22.0) { r.puff(Puff { x: q.x - s * 38.0 + r.dice.range(-8.0, 8.0), y: q.y - c * 38.0, z: 2.0, vx: q.vx * 0.3, vy: q.vy * 0.3, vz: r.dice.range(20.0, 80.0), r: r.dice.range(3.0, 7.0), age: 0.0, life: 0.4, color: 0xFFFFFF }) }
+        if q.boost || q.hot > 0.0 { for side in [-1.0f32, 1.0] { if r.dice.chance(dt * 30.0) { r.puff(Puff { x: q.x - s * 44.0 + c * 9.0 * side, y: q.y - c * 44.0 - s * 9.0 * side, z: 6.0, vx: q.vx * 0.2 + r.dice.range(-30.0, 30.0), vy: q.vy * 0.2, vz: r.dice.range(20.0, 90.0), r: r.dice.range(7.0, 14.0), age: 0.0, life: 0.45, color: if q.hot > 0.0 { 0xFF6A1F } else { 0x7FE3FF } }) } } }
+    }
+    if was && !q.air && q.state == .Ride { r.burst(q.x, q.y, 2.0, 12, 150.0, 0xFFFFFF) }
+    // The marks of the skis.
+    let ms = r.trails[i].marks.len()
+    let on = !q.air && (q.state == .Ride || q.state == .Fall || q.state == .Done)
+    let far = if ms == 0 { true } else { std.f32.hypot(r.trails[i].marks[ms - 1].x - q.x, r.trails[i].marks[ms - 1].y - q.y) > 24.0 || r.trails[i].marks[ms - 1].on != on }
+    if r.seen && far {
+        if ms > 110 { let _ = r.trails[i].marks.remove(0) ?? Mark { x: 0.0, y: 0.0, h: 0.0, on: false, wide: 0.0 } }
+        r.trails[i].marks.push(Mark { x: q.x, y: q.y, h: q.h, on, wide: if q.state == .Fall { 30.0 } else { 8.5 + 5.0 * q.brake } })
+    }
+    r.riders[i] = q
+}
+
+/// The wind in the storm comes and goes.
+fn Slope.wind_at(s: Slope, t: f32) -> f32 { sin(t * 0.55) * 0.8 + sin(t * 1.7 + 1.0) * 0.3 }
+
+fn Run.meet_crosses(mut r: Run, i: u64, mut q: Rider, y_was: f32) {
+    for c in r.slope.crosses {
+        let d = q.y - c.line(q.x)
+        if abs(d) > c.half { continue }
+        if c.gap {
+            if !q.air && (q.state == .Ride || q.state == .Fall) {
+                if q.state == .Ride { q.crashes += 1 }
+                q.state = .Down
+                q.t = 0.0
+                q.chain = 1
+                q.y = c.line(q.x) + 10.0
+                r.evs.push(Ev { what: .Tumble, x: q.x, who: i })
+                r.burst(q.x, q.y, 0.0, 16, 170.0, 0xFFFFFF)
+            }
+        } else if !q.air && !c.is_bridge(q.x) { q.on_ice = true }
+    }
+}
+
+/// Everything near a skier.
+fn Run.meet_things(mut r: Run, i: u64, mut q: Rider, y_was: f32, dt: f32) {
+    q.on_ice = false
+    if q.state != .Ride && q.state != .Fall { return }
+    let v = q.speed()
+    for p in 0..r.slope.pieces.len() {
+        let from = r.slope.pieces[p].n.to_f32() * PIECE
+        if q.y < from - 260.0 || q.y > from + PIECE + 260.0 { continue }
+        for k in 0..r.slope.pieces[p].things.len() {
+            let t = r.slope.pieces[p].things[k]
+            let (dx, dy) = (q.x - t.x, q.y - t.y)
+            if abs(dy) > 190.0 || abs(dx) > 330.0 { continue }
+            let z = q.z
+            match t.kind {
+                .Pine | .Bare => {
+                    if abs(dx) < 62.0 * t.size && abs(dy) < 34.0 && z < 150.0 {
+                        if t.age <= 0.0 { t.bend_v += sign(-dx) * rk.min(6.0, v * 0.009); t.age = 0.6; if t.kind == .Pine { t.state = 1; r.evs.push(Ev { what: .Shake, x: t.x, hard: 0.4, who: i }); r.drop_snow(t, 7) } }
+                        // So near, and still up: that gives points.
+                        if q.state == .Ride && !q.air && v > 420.0 && q.close <= 0.0 && abs(dx) > 25.0 && abs(dx) < 46.0 && abs(dy) < 14.0 { q.close = 1.2; q.points += 20; q.bar = rk.min(1.0, q.bar + 0.06); r.evs.push(Ev { what: .Close, x: q.x, who: i }); r.pops.push(Pop { text: "Close!", more: "+20", x: q.x, y: q.y, who: i, age: 0.0, good: 0.0 }) }
+                    }
+                    if q.free() && hits(q.x, y_was, q.y, t.x, t.y, 23.0 * t.size, 13.0) && z < 130.0 * t.size {
+                        t.bend_v += 9.0
+                        r.drop_snow(t, 22)
+                        q.y = t.y - 14.0
+                        q.vy *= -0.25
+                        q.vx += sign(dx) * 160.0
+                        r.evs.push(Ev { what: .Shake, x: t.x, who: i })
+                        q.crash(mut r.evs, i)
+                    }
+                }
+                .Stump => { if q.free() && z < 24.0 && hits(q.x, y_was, q.y, t.x, t.y, 30.0, 12.0) { q.crash(mut r.evs, i); r.burst(t.x, t.y, 20.0, 10, 200.0, 0xFFFFFF) } }
+                .Rock => { if q.free() && z < 40.0 && hits(q.x, y_was, q.y, t.x, t.y, 40.0 * t.size, 14.0) { q.crash(mut r.evs, i); r.burst(t.x, t.y, 20.0, 12, 220.0, 0xFFFFFF) } }
+                .Pylon => { if q.free() && z < 190.0 && hits(q.x, y_was, q.y, t.x, t.y, 22.0, 13.0) { q.crash(mut r.evs, i); t.bend_v += 5.0 } }
+                .Torch | .Sign => { if q.free() && z < 60.0 && hits(q.x, y_was, q.y, t.x, t.y, 17.0, 12.0) { q.crash(mut r.evs, i); t.bend_v += 9.0 } }
+                .Cabin => { if q.free() && z < 170.0 && hits(q.x, y_was, q.y, t.x, t.y - 34.0, 112.0 * t.size, 40.0) { q.y = t.y - 80.0; q.crash(mut r.evs, i); q.vy = -80.0; r.burst(q.x, q.y, 60.0, 16, 200.0, 0xFFFFFF) } }
+                .Snowman => {
+                    if t.state == 0 && z < 90.0 && hits(q.x, y_was, q.y, t.x, t.y, 44.0, 16.0) {
+                        t.state = 1
+                        t.age = 0.0
+                        t.vx = q.vx * 0.7
+                        t.vy = q.vy * 0.8
+                        t.vz = 380.0
+                        q.points += 50
+                        q.bar = rk.min(1.0, q.bar + 0.08)
+                        q.vx *= 0.86
+                        q.vy *= 0.86
+                        q.bend_v += 5.0
+                        r.burst(t.x, t.y, 40.0, 30, 300.0, 0xFFFFFF)
+                        r.evs.push(Ev { what: .Snowman, x: t.x, who: i })
+                        r.pops.push(Pop { text: "Splat!", more: "+50", x: q.x, y: q.y, who: i, age: 0.0, good: 0.2 })
+                    }
+                }
+                .Ramp => {
+                    let w = 72.0 * t.size
+                    if q.state == .Ride && !q.air && abs(dx) < w && y_was < t.y && q.y >= t.y - 2.0 {
+                        q.leave((190.0 + v * 0.56) * (0.72 + 0.28 * t.size) * gift(q.figure).jump)
+                        q.z = 30.0 * t.size
+                        q.y = rk.max(q.y, t.y + 1.0)
+                        q.big = t.size > 1.2
+                        r.evs.push(Ev { what: .Ramp, x: t.x, hard: t.size, who: i })
+                        r.burst(q.x, q.y, 20.0, 10, 160.0, 0xFFFFFF)
+                    }
+                }
+                .Bump => {
+                    if !q.air && q.state == .Ride && abs(dx) < 50.0 * t.size && y_was < t.y && q.y >= t.y {
+                        q.bend_v += 6.0
+                        if v > 330.0 { q.leave(if r.mode == .Slalom { 60.0 + v * 0.15 } else { 120.0 + v * 0.26 }); q.z = 10.0; r.evs.push(Ev { what: .Bump, x: t.x, who: i }) }
+                    }
+                }
+                .Log => {
+                    // Slide along it in the air, or fall over it.
+                    if q.state == .Ride && abs(dx) < 92.0 && y_was < t.y && q.y >= t.y {
+                        if z < 24.0 { if q.free() { q.crash(mut r.evs, i) } } else if z < 74.0 && q.vz < 0.0 {
+                            q.vz = 330.0
+                            q.points += 80
+                            q.bar = rk.min(1.0, q.bar + 0.1)
+                            t.bend_v += 6.0
+                            r.evs.push(Ev { what: .Bump, x: t.x, who: i })
+                            r.pops.push(Pop { text: "Log bounce", more: "+80", x: q.x, y: q.y, who: i, age: 0.0, good: 0.3 })
+                        }
+                    }
+                }
+                .Moose => {
+                    if q.free() && z < 78.0 && hits(q.x, y_was, q.y, t.x, t.y, 74.0, 14.0) {
+                        t.state = 2
+                        t.age = 0.0
+                        t.vz = 200.0
+                        q.crash(mut r.evs, i)
+                        r.evs.push(Ev { what: .Moose, x: t.x, who: i })
+                    }
+                }
+                .Kid => {
+                    if t.state == 0 && z < 60.0 && hits(q.x, y_was, q.y, t.x, t.y, 34.0, 18.0) {
+                        t.state = 1
+                        t.age = 0.0
+                        t.vx = q.vx * 0.6
+                        t.vy = q.vy * 0.5
+                        r.evs.push(Ev { what: .Kid, x: t.x, who: i })
+                        q.crash(mut r.evs, i)
+                    }
+                }
+                .Mug | .Chili => {
+                    if t.state == 0 && z < 110.0 && abs(dx) < 50.0 && abs(dy) < 40.0 && q.state == .Ride {
+                        t.state = 1
+                        t.age = 0.0
+                        if t.kind == .Mug {
+                            q.bar = rk.min(1.0, q.bar + 0.3)
+                            r.evs.push(Ev { what: .Get, x: t.x, who: i })
+                            r.pops.push(Pop { text: "Hot cocoa", more: "Boost", x: q.x, y: q.y, who: i, age: 0.0, good: 0.1 })
+                        } else {
+                            q.chilis = if q.chilis < 3 { q.chilis + 1 } else { 3 }
+                            q.hot = 1.4
+                            r.evs.push(Ev { what: .Chili, x: t.x, who: i })
+                            r.pops.push(Pop { text: "Hot chilli", more: "Feed the monster", x: q.x, y: q.y, who: i, age: 0.0, good: 0.6 })
+                        }
+                    }
+                }
+                .Balloon => {
+                    if t.state == 0 && abs(dx) < 64.0 && abs(dy) < 60.0 && abs(z + 45.0 - t.z) < 85.0 {
+                        t.state = 1
+                        t.age = 0.0
+                        q.points += 150
+                        r.evs.push(Ev { what: .Balloon, x: t.x, who: i })
+                        r.pops.push(Pop { text: "Pop!", more: "+150", x: q.x, y: q.y, who: i, age: 0.0, good: 0.4 })
+                        r.burst(t.x, t.y, t.z, 12, 220.0, BALLOONS[t.look.to_u64() % 5])
+                    }
+                }
+                .Ice => { if !q.air { let (ex, ey) = (dx / (190.0 * t.size), dy / (150.0 * t.size)); if ex * ex + ey * ey < 1.0 { q.on_ice = true } } }
+                .Hole => { if q.free() && !q.air { let (ex, ey) = (dx / (78.0 * t.size), dy / (44.0 * t.size)); if ex * ex + ey * ey < 1.0 { r.evs.push(Ev { what: .Splash, x: t.x, who: i }); r.burst(t.x, t.y, 4.0, 26, 330.0, 0x9BE4FF); q.crash(mut r.evs, i); q.vy = 330.0; q.vz = 420.0 } } }
+                .Dog => { if t.state == 0 && abs(dx) < 300.0 { t.state = 1; t.age = 0.0; r.evs.push(Ev { what: .Bark, x: t.x, who: i }) } }
+                .Fan | .Flag => {}
+            }
+            r.slope.pieces[p].things[k] = t
+        }
+    }
+    // On a ramp, the snow lifts the skier.
+    if !q.air { q.z = if q.state == .Fall { q.z } else { r.ground(q.x, q.y) } }
+}
+const BALLOONS: [u32; 5] = [0xFF5A5F, 0xFFD23B, 0x45C4FF, 0x8FDC4A, 0xB79CFF]
+
+/// Whether a way from y0 to y1 at x goes through a thing.
+fn hits(x: f32, y0: f32, y1: f32, tx: f32, ty: f32, wide: f32, long: f32) -> bool { abs(x - tx) < wide && y1 > ty - long && rk.min(y0, y1) < ty + long }
+
+fn Run.drop_snow(mut r: Run, t: Thing, n: u32) {
+    if !r.seen { return }
+    for _ in 0..n {
+        let high = r.dice.range(40.0, 170.0) * t.size
+        let wide = (190.0 - high) * 0.32
+        r.puff(Puff { x: t.x + r.dice.range(-wide, wide), y: t.y + 6.0, z: high, vx: r.dice.range(-40.0, 40.0), vy: r.dice.range(0.0, 50.0), vz: r.dice.range(-20.0, 60.0), r: r.dice.range(4.0, 12.0), age: 0.0, life: r.dice.range(0.5, 0.9), color: 0xFFFFFF })
+    }
+}
+
+fn Run.move_puffs(mut r: Run, dt: f32) {
+    let slow = std.f32.exp(-2.2 * dt)
+    for p in mut r.puffs {
+        p.age += dt
+        p.vz -= (if p.color == 0xFFFFFF || p.color == 0x9BE4FF { 420.0 } else { -60.0 }) * dt
+        p.vx *= slow
+        p.vy *= slow
+        p.x += p.vx * dt
+        p.y += p.vy * dt
+        p.z = rk.max(0.0, p.z + p.vz * dt)
+    }
+    r.puffs.retain({ (p) -> bool => p.age < p.life })
+    for p in mut r.pops { p.age += dt }
+    r.pops.retain({ (p) -> bool => p.age < 1.5 })
+}
+
+/// Two skiers push each other.
+fn Run.meet_riders(mut r: Run) {
+    if r.riders.len() < 2 { return }
+    let (a, b) = (r.riders[0], r.riders[1])
+    if a.state != .Ride || b.state != .Ride || abs(a.z - b.z) > 60.0 { return }
+    let (dx, dy) = (b.x - a.x, b.y - a.y)
+    if abs(dx) > 52.0 || abs(dy) > 40.0 { return }
+    let way = sign(dx)
+    a.vx -= way * 150.0
+    b.vx += way * 150.0
+    a.x -= way * 6.0
+    b.x += way * 6.0
+    a.bend_v += 3.0
+    b.bend_v += 3.0
+    r.evs.push(Ev { what: .Bump, x: a.x, hard: 0.7 })
+    r.riders[0] = a
+    r.riders[1] = b
+}
+
+/// Things that move by themselves.
+fn Run.move_things(mut r: Run, dt: f32) {
+    let first = r.riders[0]
+    for p in 0..r.slope.pieces.len() {
+        for k in 0..r.slope.pieces[p].things.len() {
+            let t = r.slope.pieces[p].things[k]
+            // The spring that all things have.
+            if t.bend != 0.0 || t.bend_v != 0.0 {
+                t.bend_v += -t.bend * 130.0 * dt - t.bend_v * 4.5 * dt
+                t.bend += t.bend_v * dt
+                if abs(t.bend) < 0.002 && abs(t.bend_v) < 0.02 { t.bend = 0.0; t.bend_v = 0.0 }
+            }
+            match t.kind {
+                .Pine | .Bare => { t.age = rk.max(0.0, t.age - dt) }
+                .Snowman => { if t.state == 1 { t.age += dt; t.vz -= 900.0 * dt; t.z += t.vz * dt; if t.z < 0.0 { t.z = 0.0; t.vz = abs(t.vz) * 0.4; t.vx *= 0.6; t.vy *= 0.6 }; t.x += 0.0; t.bend_v += 0.0 } }
+                .Mug | .Chili | .Balloon => { if t.state == 1 { t.age += dt } }
+                .Moose => {
+                    t.age += dt
+                    let near = near_of(r.riders, t.x, t.y)
+                    if t.state == 0 && near < 900.0 { t.x += t.side * 52.0 * dt; if near < 420.0 && first.y < t.y { t.state = 1; t.age = 0.0 } }
+                    // It stands and looks, or it jumps up when something hits it.
+                    if t.state == 1 && t.age > 1.2 { t.x += t.side * 170.0 * dt }
+                    if t.state == 2 { t.vz -= 900.0 * dt; t.z = rk.max(0.0, t.z + t.vz * dt); if t.age > 0.7 { t.state = 1 } }
+                }
+                .Kid => {
+                    t.age += dt
+                    if t.state == 0 && near_of(r.riders, t.x, t.y) < 1300.0 {
+                        t.vx = sin(t.seed + t.age * 1.1) * 80.0
+                        t.y += 62.0 * dt
+                        t.x += t.vx * dt
+                        // Some fall without help.
+                        if t.age > 3.0 + std.f32.fract(t.seed) * 9.0 { t.state = 1; t.age = 0.0; t.vy = 90.0 }
+                    } else if t.state == 1 {
+                        t.x += t.vx * dt
+                        t.y += t.vy * dt
+                        t.vx *= std.f32.exp(-2.4 * dt)
+                        t.vy *= std.f32.exp(-2.4 * dt)
+                        if t.age > 2.2 { t.state = 0; t.age = 0.0 }
+                    }
+                }
+                .Dog => { t.age += dt; if t.state == 1 { r.dog_step(mut t, dt) } }
+                _ => {}
+            }
+            r.slope.pieces[p].things[k] = t
+        }
+    }
+    for g in mut r.slope.gates {
+        g.v1 += -g.bend1 * 160.0 * dt - g.v1 * 5.0 * dt
+        g.bend1 += g.v1 * dt
+        g.v2 += -g.bend2 * 160.0 * dt - g.v2 * 5.0 * dt
+        g.bend2 += g.v2 * dt
+        g.age += dt
+    }
+}
+fn near_of(riders: Vec<Rider>, x: f32, y: f32) -> f32 {
+    let best: f32 = 9999.0
+    for q in riders { best = rk.min(best, std.f32.hypot(q.x - x, q.y - y)) }
+    best
+}
+/// The dog runs beside the nearest skier for a while, barks, and helps when somebody lies in the snow.
+fn Run.dog_step(mut r: Run, mut t: Thing, dt: f32) {
+    let to: u64 = 0
+    if r.riders.len() > 1 && std.f32.hypot(r.riders[1].x - t.x, r.riders[1].y - t.y) < std.f32.hypot(r.riders[0].x - t.x, r.riders[0].y - t.y) { to = 1 }
+    let q = r.riders[to]
+    let (gx, gy) = (q.x + t.side * 78.0 - t.x, q.y + 30.0 - t.y)
+    let far = rk.max(1.0, std.f32.hypot(gx, gy))
+    let v = rk.min(640.0, far * 4.0)
+    if t.age < 9.0 {
+        t.vx += (gx / far * v - t.vx) * rk.ease(4.0, dt)
+        t.vy += (gy / far * v - t.vy) * rk.ease(4.0, dt)
+        if q.state == .Fall || q.state == .Rise { if far < 130.0 { r.riders[to].t += dt * 0.9 } }
+        if r.dice.chance(dt * 0.9) { r.evs.push(Ev { what: .Bark, x: t.x }) }
+    } else {
+        t.vx *= std.f32.exp(-2.0 * dt)
+        t.vy *= std.f32.exp(-2.0 * dt)
+    }
+    t.x += t.vx * dt
+    t.y += t.vy * dt
+    if abs(t.vx) > 20.0 { t.side = t.side * 0.999 }
+}
+
+/// The avalanche.
+fn Run.flood_step(mut r: Run, dt: f32) {
+    let f = r.flood
+    let lead = r.riders[0]
+    if !f.on {
+        if r.phase == .Go && lead.y > r.next_flood && r.beast.act == .Away && lead.state == .Ride {
+            r.flood = Flood { on: true, y: lead.y - 1300.0, v: 520.0, t: 0.0, x: lead.x, times: f.times + 1 }
+            r.evs.push(Ev { what: .Slide })
+        }
+        return
+    }
+    f.t += dt
+    let long = rk.min(20.0, 10.0 + 1.5 * f.times.to_f32())
+    let back = lead.y - f.y
+    // It is a little slower than a skier who goes straight down, and faster than one who turns much.
+    let v = 535.0 + 14.0 * rk.min(6.0, f.times.to_f32()) + (if back > 1100.0 { 260.0 } else { 0.0 })
+    // It gives a skier who fell time to stand up.
+    if lead.state != .Ride && back < 700.0 { v *= 0.45 }
+    if f.t > long { v = rk.max(0.0, 560.0 - (f.t - long) * 330.0) }
+    f.v += (v - f.v) * rk.ease(2.0, dt)
+    f.y += f.v * dt
+    f.x += (lead.x - f.x) * rk.ease(1.0, dt)
+    if r.seen { for _ in 0..3u32 { let x = lead.x + r.dice.range(-800.0, 800.0); r.puff(Puff { x, y: f.y + r.dice.range(-20.0, 60.0), z: r.dice.range(20.0, 130.0), vx: r.dice.range(-60.0, 60.0), vy: f.v + r.dice.range(0.0, 170.0), vz: r.dice.range(60.0, 260.0), r: r.dice.range(8.0, 24.0), age: 0.0, life: r.dice.range(0.4, 0.9), color: 0xFFFFFF }) } }
+    if lead.y < f.y + 16.0 && lead.state != .Done && lead.state != .Buried && lead.z < 150.0 && f.t < long + 1.0 {
+        let q = lead
+        q.state = .Buried
+        q.t = 0.0
+        q.air = false
+        q.z = 0.0
+        r.riders[0] = q
+        r.evs.push(Ev { what: .Buried, x: q.x, who: 0 })
+        f.t = rk.max(f.t, long)
+    }
+    if f.t > long + 2.6 {
+        f.on = false
+        r.next_flood = lead.y + 30000.0
+        r.next_beast = rk.max(r.next_beast, lead.y + 5000.0)
+        if lead.state != .Buried { r.evs.push(Ev { what: .Cheer }); r.pops.push(Pop { text: "Faster than the snow", more: "+300", x: lead.x, y: lead.y, who: 0, age: 0.0, good: 0.8 }); r.riders[0].points += 300 }
+    }
+    r.flood = f
+}
+
+/// What ends a run, and what counts.
+fn Run.rules(mut r: Run, dt: f32) {
+    if r.phase != .Go { return }
+    for i in 0..r.riders.len() {
+        let q = r.riders[i]
+        if r.mode == .Slalom && q.state != .Done {
+            for k in 0..r.slope.gates.len() {
+                let g = r.slope.gates[k]
+                let (dx, dy) = (q.x - g.x, q.y - g.y)
+                if abs(dy) < 40.0 && q.z < 80.0 {
+                    if abs(dx + g.wide * 0.5) < 26.0 && abs(g.v1) < 1.0 { g.v1 += 9.0; r.evs.push(Ev { what: .Shake, x: q.x, hard: 0.5, who: i }) }
+                    if abs(dx - g.wide * 0.5) < 26.0 && abs(g.v2) < 1.0 { g.v2 += 9.0; r.evs.push(Ev { what: .Shake, x: q.x, hard: 0.5, who: i }) }
+                }
+                if g.done == 0 && q.y >= g.y {
+                    g.age = 0.0
+                    if abs(dx) < g.wide * 0.5 + 14.0 { g.done = 1; q.bar = rk.min(1.0, q.bar + 0.11); r.evs.push(Ev { what: .Gate, x: g.x, hard: k.to_f32(), who: i }) } else {
+                        g.done = 2
+                        q.missed += 1
+                        r.clock += 2.0
+                        r.evs.push(Ev { what: .Miss, x: g.x, who: i })
+                        r.pops.push(Pop { text: "Missed", more: "+2 s", x: q.x, y: q.y, who: i, age: 0.0, good: 0.0 })
+                    }
+                }
+                r.slope.gates[k] = g
+            }
+        }
+        if r.slope.finish > 0.0 && q.y >= r.slope.finish && q.state != .Done && q.state != .Caught {
+            q.time = r.clock
+            q.state = .Done
+            q.t = 0.0
+            r.evs.push(Ev { what: .Finish, x: q.x, who: i })
+            if r.winner > 3 { r.winner = i }
+        }
+        r.riders[i] = q
+    }
+    let first = r.riders[0]
+    let end = match r.mode {
+        .Park => r.clock >= 120.0
+        .Race => r.riders[0].state == .Done && r.riders[1].state == .Done || r.winner < 4 && r.riders[r.winner].t > 7.0
+        .Slalom => first.state == .Done
+        _ => first.state == .Eaten && first.t > 3.4 || first.state == .Buried && first.t > 3.0
+    }
+    if end {
+        r.phase = .Over
+        r.age = 0.0
+        if r.mode == .Park { r.riders[0].state = .Done; r.riders[0].t = 0.0; r.evs.push(Ev { what: .Finish }) }
+    }
+}

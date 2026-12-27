@@ -1,0 +1,127 @@
+/// The computer plays the whole journey, and writes what it finds: days, coins, when each thing is bought, and lines that break.
+namespace game
+
+/// One dive of the computer without a picture. Returns the seconds that it took.
+fn Dive.run(mut d: Dive, l: Lake, skill: [f32; 2]) -> f32 {
+    for i in 0..d.hooks.len() { d.drop(i) }
+    let dt: f32 = 0.02
+    let hands = [rk.Hand {}, rk.Hand {}]
+    let n: u32 = 0
+    while !d.over() && d.t < 260.0 {
+        // The eyes of a person are slower than the computer: it thinks 12 times in a second.
+        for i in 0..d.hooks.len() {
+            if n % 4 == 0 { let was = hands[i].a; hands[i] = d.think(l, i, skill[i]); hands[i].a_hit = hands[i].a_hit || hands[i].a && !was } else { hands[i].a_hit = false }
+        }
+        d.step(l, dt, hands)
+        d.evs.clear()
+        n += 1
+    }
+    d.t
+}
+
+/// What the computer buys: first what the goal needs, then the best that it can pay.
+fn Book.shop(mut b: Book) -> Vec<u64> {
+    let got: Vec<u64> = []
+    for _ in 0..12u32 {
+        let first = b.advice()
+        if first < 90 { if b.buy(first) { got.push(first); continue }; break }
+        let any = false
+        for i in [2u64, 0, 1, 3] {
+            // It keeps some coins for the next longer line.
+            if b.sold_out(i) { continue }
+            if b.coins >= b.price(i) + (if i == 0 { 0 } else { 20 }) && b.buy(i) { got.push(i); any = true; break }
+        }
+        if !any { break }
+    }
+    if b.goal >= 4 && b.soup < 1 && b.coins > 120 { if b.buy(7) { got.push(7) } }
+    if b.goal >= 4 && b.bait == 0 && b.coins > 160 { if b.buy(if b.goal >= 11 && b.coins > 700 { 6 } else if b.goal == 6 { 5 } else { 4 }) { got.push(4) } }
+    got
+}
+
+const THINGS: [str; 10] = ["line", "strong", "hook", "lamp", "corn", "cheese", "worms", "soup", "tnt", "cat"]
+
+/// Play one journey, at most 60 days.
+fn journey(l: Lake, skill: f32, seed: u64, mut say: str) -> (u32, f32, u32, u32) {
+    let b = Book.new(true)
+    b.fresh(0)
+    let seconds: f32 = 0.0
+    let luck = seed * 1000
+    let stop = false
+    while !stop && b.day <= 60 {
+        let day = b.day
+        let goal = b.goal
+        let before = b.coins
+        let bought = ""
+        let coins: u32 = 0
+        let deep: u32 = 0
+        let snaps: u32 = 0
+        let _ = b.take_gift()
+        for _ in 0..DIVES {
+            luck += 1
+            let gear = b.gear()
+            // It goes only as deep as the goal needs.
+            let deep_: f32 = if gear.want < 48 { rk.min(FLOOR, (kind_of(gear.want).zone.to_f32() + 1.0) * ZONE) } else { 0.0 }
+            if gear.want == PIKE { deep_ = 4900.0 }
+            let d = Dive.new(l, gear, [0.0], false, deep_, luck)
+            seconds += d.run(l, [skill, skill]) + 16.0
+            b.soup = d.gear.soup
+            b.tnt = d.gear.tnt
+            b.bait = 0
+            b.dives += 1
+            b.dive += 1
+            b.breaks += d.hooks[0].breaks
+            snaps += d.hooks[0].breaks
+            for c in d.bag { let _ = b.land(c) }
+            if d.seen_seal && b.many[SEAL.to_u64()] == 0 { b.many[SEAL.to_u64()] = 1 }
+            let n = d.worth(0) + d.hooks[0].coins
+            coins += n
+            b.earn(n)
+            b.reach(metres(d.hooks[0].deep))
+            deep = std.num.max(deep, metres(d.hooks[0].deep))
+            if d.legend { b.got = 1; b.many[WHALE.to_u64()] = 1; let _ = b.check(); b.over = true; stop = true; break }
+            let _ = b.check()
+            for i in b.shop() { bought.push(" "); bought.push(THINGS[i]) }
+        }
+        say.push("day ${day} goal ${goal + 1}${if b.done { " done" } else { "" }}: ${coins} coins, ${deep} m, broke ${snaps}, has ${b.coins} (${before}), buys${bought}\n")
+        if !stop { b.sleep() }
+    }
+    let kinds: u32 = 0
+    for i in 0..48u64 { if b.many[i] > 0 { kinds += 1 } }
+    say.push("skill ${(skill * 100.0).to_u32()}: ${b.day} days, ${b.dives} dives, ${(seconds / 60.0).to_u32()} minutes, ${b.total} coins, ${kinds} of 48 kinds, ${b.breaks} lines broke, ${if stop { "the end is reached" } else { "NO END" }}\n")
+    (b.day, seconds, kinds, b.breaks)
+}
+
+const ROUNDS: [f32; 3] = [100.0, 200.0, 320.0]
+fn duel_gear(round: u64) -> Gear { Gear { reach: 12000.0, strength: 2.0, room: 8, lamp: 1 + round.to_u32() / 2, has_bell: true, has_radio: true } }
+/// Matches of two computers with the same skill: both sides must win equally often.
+fn duels(l: Lake, n: u32, mut say: str) {
+    let (left, right, even): (u32, u32, u32) = (0, 0, 0)
+    let sum: u32 = 0
+    let time: f32 = 0.0
+    for i in 0..n {
+        let coins = [0u32, 0]
+        for r in 0..3u64 {
+            let d = Dive.new(l, duel_gear(r), [-170.0, 170.0], true, ROUNDS[r] * METRE, 5000 + i.to_u64() * 7 + r)
+            time += d.run(l, [0.8, 0.8])
+            for w in 0..2u64 { coins[w] += d.worth(w) + d.hooks[w].coins }
+        }
+        sum += coins[0] + coins[1]
+        if coins[0] > coins[1] { left += 1 } else if coins[1] > coins[0] { right += 1 } else { even += 1 }
+    }
+    say.push("two players, ${n} matches: left ${left}, right ${right}, even ${even}, ${sum / std.num.max(1, n * 2)} coins each, ${(time / rk.max(1.0, n.to_f32())).to_u32()} seconds\n")
+}
+/// How often the computer gets one kind, with the gear of a day.
+fn hunt_for(l: Lake, want: u32, reach: f32, strong: u64, room: u32, skill: f32, mut say: str) {
+    let (got, snaps): (u32, u32) = (0, 0)
+    let seconds: f32 = 0.0
+    let ends = [0u32, 0, 0, 0]
+    for i in 0..60u64 {
+        let zone = kind_of(want).zone.to_f32()
+        let d = Dive.new(l, Gear { reach: reach * METRE, strength: STRONG[strong], room, lamp: 1, tnt: 2, want }, [0.0], false, (zone + 1.0) * ZONE, 900 + i)
+        seconds += d.run(l, [skill, skill])
+        if d.count(0, want) > 0 { got += 1 }
+        snaps += d.hooks[0].breaks
+        if d.hooks[0].deep / METRE < zone * 100.0 + 20.0 { ends[0] += 1 }
+    }
+    say.push("${NAMES[want.to_u64()]}: ${got} of 60, ${snaps} lines broke, ${(seconds / 60.0).to_u32()} s for a dive, ${ends[0]} not deep enough\n")
+}

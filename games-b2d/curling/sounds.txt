@@ -1,0 +1,26 @@
+bell | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+boom | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+broom1 | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+broom2 | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+broom3 | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+clack1 | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+clack2 | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+clack3 | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by rubberduck
+clap | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by eXpl0it3r
+crowd | https://opengameart.org/content/crowd-shoutingspeaking-ambience | CC0 | by StarNinjas
+hey1 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by qubodup
+hey2 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by qubodup
+hey3 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by qubodup
+hey4 | https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds | CC0 | by qubodup
+hurry2 | https://opengameart.org/content/voiceover-pack-40-lines | CC0 | by Kenney
+hurry | https://opengameart.org/content/voiceover-pack-40-lines | CC0 | by Kenney
+knock | https://opengameart.org/content/metal-impact-sounds | CC0 | by BMacZero
+match | https://opengameart.org/content/medieval-the-old-tower-inn | CC0 | by RandomMind
+move | https://opengameart.org/content/rpg-sound-pack | CC0 | by artisticdude
+point | https://opengameart.org/content/correct-bell | CC0 | by Fupi
+split | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by rubberduck
+title | https://opengameart.org/content/puppydog-swing | CC0 | by Spring Spring
+wild | https://opengameart.org/content/jazzy-blues | CC0 | by LushoGames
+win2 | https://opengameart.org/content/win-jingle | CC0 | by Fupi
+win | https://opengameart.org/content/win-jingle | CC0 | by Fupi

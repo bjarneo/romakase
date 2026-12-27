@@ -1,0 +1,286 @@
+/// Far Haul: fly a small ship from planet to planet, dig, trade, light the old lamps, and build the ship larger and larger.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Adult, Title, Slots, New, Space, Ground, Inside, Dock, Chart, End }
+
+/// All that runs in one journey.
+struct World {
+    b: Book
+    flight: Flight
+    ground: Ground
+    inside: Inside
+    dock: Dock
+    chart: Chart
+    talk: Talk
+    screen: Screen
+    /// The screen under the map.
+    back: Screen
+    /// The computer plays: 0 is off.
+    bot: bool
+    seed: u64
+    /// Whether the last start was from a planet.
+    from_ground: bool
+}
+fn World.new(move b: Book, seed: u64) -> World {
+    let flight = Flight.new(b, seed)
+    let ground = Ground.new(b, 0, seed)
+    let inside = Inside.new(b, .Space)
+    let dock = Dock.new(b, b.sun * 2)
+    let chart = Chart.new(b)
+    World { b: move b, flight: move flight, ground: move ground, inside: move inside, dock: move dock, chart: move chart, talk: Talk.new(), screen: .Title, back: .Space, bot: false, seed, from_ground: false }
+}
+/// Go on where the journal says.
+fn World.resume(mut w: World) {
+    w.talk = Talk.new()
+    match w.b.spot {
+        .Space => { w.flight = Flight.new(w.b, w.seed); w.screen = .Space }
+        // A landed ship: one starts inside of it.
+        .Ground => { w.ground = Ground.new(w.b, w.b.at, w.seed); w.inside = Inside.new(w.b, .Ground); w.screen = .Inside }
+        .Dock => { w.dock = Dock.new(w.b, w.b.at); w.screen = .Dock }
+    }
+    // A journey that goes on has heard its talks already.
+    w.talk.told = if w.b.step == 0 && w.b.seconds < 1.0 { 0 } else { w.b.step + 1 }
+}
+/// Do what a part asked for. Returns true when the journal must go to the disk.
+fn World.go(mut w: World, go: Go) -> bool {
+    w.seed += 1
+    match go {
+        .Stay => { return false }
+        .Land { planet } => {
+            w.b.spot = .Ground
+            w.b.at = planet
+            w.b.tell(.Landed, 0, planet, 1)
+            if w.b.course == planet + 1 { w.b.course = 0 }
+            w.ground = Ground.new(w.b, planet, w.seed)
+            w.screen = .Ground
+            return true
+        }
+        .Dock { station } => {
+            w.b.spot = .Dock
+            w.b.at = station
+            w.b.hull = 1.0
+            w.b.tell(.Docked, 0, station, 1)
+            if w.b.course == station + 101 { w.b.course = 0 }
+            let _ = w.b.unload()
+            let _ = w.b.cash(station)
+            w.dock = Dock.new(w.b, station)
+            w.screen = .Dock
+            return true
+        }
+        .Inside => {
+            if w.screen == .Ground {
+                let n = w.b.unload()
+                if n > 0 { w.b.say("${n} things in the hold", 100, 0x9BE564) }
+                if w.b.in_bag() > 0 { w.b.say("The hold is full", 99, 0xFF6B6B) }
+                w.ground.hero.life = w.b.hearts() * 2
+                w.ground.hero.air = w.b.air()
+            }
+            w.inside = Inside.new(w.b, w.b.spot)
+            w.screen = .Inside
+            return w.b.spot != .Space
+        }
+        .Seat => { w.screen = .Space }
+        .Out => { w.screen = if w.b.spot == .Dock { Screen.Dock } else { Screen.Ground } }
+        .Leave => {
+            // Up from a planet or out of a dock: the ship starts beside it.
+            if w.b.spot == .Ground { let p = PLANET[w.b.at.to_u64()]; w.b.x = p.x; w.b.y = p.y - p.r - 260.0 } else { let s = STATION[w.b.at.to_u64()]; w.b.x = s.x; w.b.y = s.y + 520.0 }
+            w.from_ground = w.b.spot == .Ground
+            w.b.angle = if w.b.spot == .Ground { -TURN / 4.0 } else { TURN / 4.0 }
+            w.b.spot = .Space
+            w.flight = Flight.new(w.b, w.seed)
+            w.screen = .Space
+            return true
+        }
+        .Jump { sun } => {
+            let up = sun > w.b.sun
+            w.b.sun = sun
+            w.b.course = 0
+            let s = SUN[sun.to_u64()]
+            let (x, y) = if up { (s.back_x, s.back_y) } else { (s.gate_x, s.gate_y) }
+            let k = atan2(-y, -x)
+            w.b.x = x + cos(k) * 700.0
+            w.b.y = y + sin(k) * 700.0
+            w.b.angle = k
+            w.b.tell(.Gate, 0, sun, 1)
+            w.flight = Flight.new(w.b, w.seed)
+            w.screen = .Space
+            return true
+        }
+        .Chart => { w.back = w.screen; w.chart = Chart.new(w.b); w.screen = .Chart }
+        .Back => { w.screen = w.back }
+        .Fell => {
+            // Button carries the hauler home, and a third of the backpack is lost.
+            w.b.falls += 1
+            for i in 0..ITEMS { w.b.bag[i] -= w.b.bag[i] / 3 }
+            let _ = w.b.unload()
+            w.ground = Ground.new(w.b, w.ground.planet, w.seed)
+            w.inside = Inside.new(w.b, .Ground)
+            w.screen = .Inside
+            w.talk.say(P_BUTTON, "You were dead for four minutes. I restarted you with the ship battery. A third of the bag is gone. So is a rib.")
+            return true
+        }
+        .Wrecked => {
+            // The rescue ship pulls it to the first station of the sun, and that costs a part of the coins.
+            w.b.falls += 1
+            let cost = std.num.min(w.b.coins / 10, 2000)
+            w.b.coins -= cost
+            let host = STATION[(w.b.sun * 2).to_u64()].host
+            let _ = w.go(.Dock { station: w.b.sun * 2 })
+            w.talk.say(host, "We scraped you off the inside of your ship. It flies again. That was ${cost} coins, and somebody's spare lung.")
+            return true
+        }
+        .End => { w.b.over = true; w.screen = .End; return true }
+    }
+    false
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Far Haul", background: hex(0x0A0810) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: hex(0xD9A03C), box: hex(0x332E34) }
+        let a = Art.load(mut g)?
+        let snd = Sounds.load(mut g)?
+        let ears = Ears.new()
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let start = rk.scene()
+        let words = start.split(" ")
+        // A test does not save, unless RK_SAVE asks for it.
+        let silent = start != "" && rk.env("RK_SAVE") == ""
+        let w = World.new(Book.new(silent), if start == "" { g.random_below(1000000) } else { 3 })
+        let menus = Menus.new(mut w.b, g)?
+        // A normal start shows first that the game is for adults.
+        if start != "" { start_at(mut w, mut menus, words) } else { w.screen = .Adult }
+        // "load SLOT" goes on with a saved journey, as the menu does.
+        if words[0] == "load" { menus.at = number_at(words, 1, 0.0).to_u32() % 3; menus.begin(mut w, g)?; w.resume(); w.bot = false }
+        // What waits behind the closed picture.
+        let later: Go = .Stay
+        let choice: u32 = 0
+        let watch = rk.env("RK_WORK") != ""
+        // RK_LOG writes log.txt beside the saves, with one line for each minute of a journey. Set XDG_DATA_HOME to a test folder for it.
+        let (log, minute, journal) = (rk.env("RK_LOG") != "", 0u32, "")
+        let (frames, sum, worst, slow) = (0u32, 0.0f32, 0.0f32, 0u32)
+        let save_wait: f32 = 60.0
+        while g.next() {
+            let dt = g.dt()
+            hands.read(g)
+            let v = rk.View.of(g)
+            let playing = w.screen != .Adult && w.screen != .Title && w.screen != .Slots && w.screen != .New
+            let wish = pause.update(mut g, hands, playing)
+            if wish == .Again { choice = 2; wipe.close() }
+            if wish == .Home { choice = 1; wipe.close() }
+            if !pause.on {
+                w.plan()
+                let h = if wipe.busy() { rk.Hand {} } else if w.bot { w.think() } else { hands.all }
+                let was_talk = w.talk.on()
+                w.talk.update(mut ears, h.a_hit || w.bot && g.time().to_f32() > 0.0, dt)
+                let quiet = if was_talk { rk.Hand {} } else { h }
+                if playing { w.b.seconds += dt }
+                let go: Go = match w.screen {
+                    .Space => if was_talk { Go.Stay } else { w.flight.update(mut w.b, mut ears, quiet, dt) }
+                    .Ground => if was_talk { Go.Stay } else { w.ground.update(mut w.b, mut w.talk, mut ears, quiet, dt) }
+                    .Inside => w.inside.update(mut w.b, mut w.talk, mut ears, quiet, dt)
+                    .Dock => w.dock.update(mut w.b, mut w.talk, mut ears, quiet, dt)
+                    .Chart => w.chart.update(mut w.b, mut ears, quiet, dt)
+                    _ => Go.Stay
+                }
+                if playing && !wipe.busy() { w.tell_story(dt) }
+                if w.screen != .End { menus.end = 0.0 } else if menus.end > (if w.bot { 32.0 } else { 9.5 }) && h.a_hit && !wipe.busy() { later = .Inside; choice = 0; wipe.close() }
+                // The ship flies on while the hauler walks around in it.
+                if w.screen == .Inside && w.b.spot == .Space { w.inside.alarm = w.flight.drift(mut w.b, mut ears, dt); if w.b.hull <= 0.0 { go = .Wrecked } }
+                if go != .Stay && !wipe.busy() {
+                    // The map opens at once. The other ways close the picture first.
+                    if go == .Chart || go == .Back { let _ = w.go(go) } else { later = go; choice = 0; wipe.close() }
+                }
+                if !playing {
+                    // The title shows a flight that the computer flies.
+                    let hand = w.flight.bot(w.b)
+                    let _ = w.flight.update(mut w.b, mut ears, hand, dt)
+                    ears.loops.clear()
+                    ears.list.clear()
+                    match menus.update(mut g, mut w, mut ears, hands.all, dt) { 1 => { choice = 3; wipe.close() }, 2 => { g.quit() }, _ => {} }
+                }
+                if wipe.update(dt) {
+                    match choice {
+                        0 => { if w.go(later) { w.b.write(mut g) }; later = .Stay }
+                        1 => { w.b.write(mut g); menus = Menus.new(mut w.b, g)?; let seed = w.seed + 1; w = World.new(Book.new(silent), seed); menus.show(mut w) }
+                        2 => { if !silent { let slot = w.b.slot; w.b.read(g, slot)? }; w.resume() }
+                        _ => { menus.begin(mut w, g)?; w.resume(); w.b.write(mut g) }
+                    }
+                }
+                save_wait -= dt
+                if save_wait < 0.0 && playing && w.screen == .Space { save_wait = 60.0; w.b.write(mut g) }
+                ears.song = w.song()
+            }
+            match w.screen {
+                .Adult | .Title | .Slots | .New => { w.flight.draw(mut g, v, l, a, w.b, false, dt); menus.draw(mut g, v, l, a, w) }
+                .Space => { w.flight.draw(mut g, v, l, a, w.b, true, if pause.on { 0.0 } else { dt }) }
+                .Ground => { w.ground.draw(mut g, v, l, a, w.b, if pause.on { 0.0 } else { dt }) }
+                .Inside => { w.inside.draw(mut g, v, l, a, w.b, w.flight, if pause.on { 0.0 } else { dt }) }
+                .Dock => { w.dock.draw(mut g, v, l, a, w.b, if pause.on { 0.0 } else { dt }) }
+                .Chart => { w.chart.draw(mut g, v, l, a, w.b) }
+                .End => { menus.draw_end(mut g, v, l, a, w, if pause.on { 0.0 } else { dt }) }
+            }
+            if playing { menus.draw_news(mut g, v, l, a, mut w.b, w.screen, dt); w.talk.draw(mut g, v, l, a, w.b) }
+            if words[0] == "cast" { draw_cast(mut g, v, l, a, number_at(words, 1, 0.0).to_u32()) }
+            if pause.on { snd.hush(mut g); pause.draw(mut g, v, l) } else { snd.play(mut g, mut ears, dt, 1.0)? }
+            wipe.draw(mut g, v, hex(0x0A0708))
+            if log && playing && (w.b.seconds / 60.0).to_u32() >= minute {
+                let where_ = match w.screen { .Space => "space", .Ground => "ground", .Inside => "inside", .Dock => "dock", _ => "other" }
+                journal.push("minute ${minute} ${where_} step ${w.b.step} coins ${w.b.coins} earned ${w.b.earned} lamps ${w.b.lit()} sun ${w.b.sun} frame ${w.b.ship.frame} rooms ${w.b.ship.places()} dug ${w.b.dug} raiders ${w.b.raiders} falls ${w.b.falls} course ${w.b.course}\n")
+                g.save("log.txt", journal)?
+                minute += 1
+            }
+            if watch {
+                frames += 1
+                let work = g.stats().work
+                if frames > 240 { sum += work; worst = rk.max(worst, work); if work > 3.0 { slow += 1 } }
+                v.hud(mut g)
+                rk.words(mut g, l, "work ${(work * 100.0).to_u32()} worst ${(worst * 100.0).to_u32()} mean ${(sum / rk.max(1.0, frames.to_f32() - 240.0) * 100.0).to_u32()} slow ${slow} draws ${g.stats().draws} quads ${g.stats().quads}", 20.0, v.h - 30.0, 24.0, l.main, .Left)
+            }
+        }
+        if w.screen != .Title && w.screen != .Slots && w.screen != .New { w.b.write(mut g) }
+    }
+}
+/// Start the talk of a new step, a moment after the deed, so that one sees first what one did.
+fn World.tell_story(mut w: World, dt: f32) {
+    if w.talk.on() || w.talk.told > w.b.step || w.screen == .Chart || w.screen == .End { w.talk.quiet = 0.0; return }
+    w.talk.quiet += dt
+    let lamp = w.b.step > 0 && w.screen == .Ground && STEP[(w.b.step - 1).to_u64()].deed == .Lamp
+    if w.talk.quiet > (if lamp { 7.0 } else if w.b.step == 0 { 0.4 } else { 1.3 }) { w.talk.step(w.b.step) }
+}
+/// Where the computer flies when nobody set a course: where the story wants to go, and to a station when the hold is full.
+fn World.plan(mut w: World) {
+    if !w.bot || w.b.course != 0 || w.screen != .Space { return }
+    let s = STEP[w.b.step.to_u64()]
+    let home = w.b.sun * 2 + 101
+    let c = if s.course == 0 || s.course > 100 && s.course < 200 && (s.course - 101) / 2 != w.b.sun { home } else { s.course }
+    // A lamp that burns already is no goal. The next dark one around this sun is.
+    if c < 100 && (c == 0 || (c - 1) / PER_SUN != w.b.sun || s.deed == .Lamp && w.b.lamps[(c - 1).to_u64()]) {
+        c = home
+        for i in 0..PER_SUN { let p = w.b.sun * PER_SUN + i; if !w.b.lamps[p.to_u64()] && p != LAST { c = p + 1; break } }
+    }
+    // To build, one needs coins and minerals first, and one more trip brings both.
+    if s.deed == .Built && w.b.coins < 600 + 900 * w.b.sun && !w.from_ground { c = w.b.sun * PER_SUN + 1 + w.b.day % 3 }
+    // After each planet it goes to a station, to sell and to build.
+    if c < 100 && w.from_ground { c = home }
+    w.b.course = c
+}
+/// What the computer does now.
+fn World.think(w: World) -> rk.Hand {
+    match w.screen { .Space => w.flight.bot(w.b), .Ground => w.ground.bot(w.b), .Inside => w.inside.bot(w.b), .Dock => w.dock.bot(w.b), .End => rk.Hand { a_hit: true }, _ => rk.Hand {} }
+}
+/// The music for this moment.
+fn World.song(w: World) -> str {
+    match w.screen {
+        .Space | .Chart => { for e in w.flight.fight.foes { if e.kind >= SP_K_GUARD && e.kind < SP_K_JELLY { return "fury" } }; "space${w.b.sun / 2}" }
+        .Ground => if w.ground.boss.on { "boss" } else { "land${PLANET[w.ground.planet.to_u64()].land / 4}" }
+        .Inside => if w.inside.song != "" { w.inside.song.clone() } else { "home" }
+        .Dock => "dock"
+        .End => "end"
+        _ => "title"
+    }
+}

@@ -1,0 +1,30 @@
+boost | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+bump | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+choose | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by Kenney
+clap | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by eXpl0it3r
+cup | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+ding | https://opengameart.org/content/correct-bell | CC0 | by Fupi
+exit | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+fan | https://opengameart.org/content/victory | CC0 | by celestialghost8
+fire | https://opengameart.org/content/25-cc0-bang-firework-sfx | CC0 | by rubberduck
+garden | https://opengameart.org/content/bossa-nova | CC0 | by Joth
+goo | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+gum | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+jelly | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+knock | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+land | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by rubberduck
+moon | https://opengameart.org/content/chill-lofi-inspired | CC0 | by omfgdude
+pipe | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+pirate | https://opengameart.org/content/reggae | CC0 | by Pro Sensory
+putt | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by rubberduck
+sad | https://opengameart.org/content/gui-sound-effects | CC0 | by Lokif
+sand | https://opengameart.org/content/54-casino-sound-effects-cards-dice-chips | CC0 | by Kenney
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+sweet | https://opengameart.org/content/puppydog-swing | CC0 | by Spring Spring
+swing | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+tick | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by Kenney
+title | https://opengameart.org/content/catchy-swing | CC0 | by Doge
+turn | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+wall | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+win | https://opengameart.org/content/win-jingle | CC0 | by Fupi
+wood | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck

@@ -1,0 +1,56 @@
+/// The night book: what the children have done. It stays after the game.
+namespace game
+
+@derive(Copy)
+struct Book {
+    /// How many times each forest was lit.
+    done: [u32; 10] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    /// One bit for each animal, each firefly and each toy.
+    animals: u64 = 0
+    flies: u64 = 0
+    toys: u64 = 0
+    caught: u32 = 0
+    looks: [u64; 2] = [0, 1]
+    pets: [u64; 2] = [0, 1]
+}
+fn Book.open(b: Book, n: u64) -> bool { n == 0 || b.done[n] > 0 || b.done[n - 1] > 0 }
+/// The first forest that still sleeps, or the last one.
+fn Book.newest(b: Book) -> u64 { for i in 0..FORESTS { if b.done[i] == 0 { return i } }; FORESTS - 1 }
+fn Book.lit(b: Book) -> u32 { let n = 0u32; for i in 0..FORESTS { if b.done[i] > 0 { n += 1 } }; n }
+fn has(bits: u64, i: u64) -> bool { (bits >> i) % 2 == 1 }
+fn with(bits: u64, i: u64) -> u64 { if has(bits, i) { bits } else { bits + (1u64 << i) } }
+fn count(bits: u64) -> u32 { let n = 0u32; for i in 0..48u64 { if has(bits, i) { n += 1 } }; n }
+
+/// Remember what a world has seen.
+fn Book.learn(mut b: Book, w: World) {
+    for s in w.sleepers { if s.state == AWAKE && s.kind >= LAMPS && s.kind < K_GIANT { b.animals = with(b.animals, s.kind - LAMPS) } }
+    for i in 0..10u64 { if w.met[i] { b.flies = with(b.flies, i) } }
+    for t in w.toys { if t.found { b.toys = with(b.toys, t.kind.to_u64()) } }
+}
+fn Book.keep(b: Book, mut g: b2d.Game) needs { b2d.Host } {
+    let text = "firefly1"
+    for i in 0..FORESTS { text.push(" ${b.done[i]}") }
+    text.push(" ${b.animals} ${b.flies} ${b.toys} ${b.caught} ${b.looks[0]} ${b.looks[1]} ${b.pets[0]} ${b.pets[1]}")
+    // A full disk must not end the game.
+    g.save("firefly.txt", text) catch { _ => {} }
+}
+fn Book.read(g: b2d.Game) -> Book needs { b2d.Host } {
+    let b = Book {}
+    let found = g.load("firefly.txt") catch { _ => .None }
+    let text = found ?? ""
+    let f = text.trim().split(" ")
+    if f.len() != 19 || f[0] != "firefly1" { return b }
+    let n: Vec<u64> = []
+    for i in 1..19u64 { n.push(std.num.parse_u64(f[i]) catch { _ => 0 }) }
+    // A file with wrong numbers must not stop the game.
+    for i in 0..FORESTS { b.done[i] = std.num.min(n[i], 9999).to_u32() }
+    b.animals = n[10] % (1u64 << 22)
+    b.flies = n[11] % 1024
+    b.toys = n[12] % (1u64 << 42)
+    b.caught = std.num.min(n[13], 999999).to_u32()
+    b.looks = [n[14] % 4, n[15] % 4]
+    b.pets = [n[16] % 4, n[17] % 4]
+    if b.looks[0] == b.looks[1] { b.looks = [0, 1] }
+    if b.pets[0] == b.pets[1] { b.pets = [0, 1] }
+    b
+}

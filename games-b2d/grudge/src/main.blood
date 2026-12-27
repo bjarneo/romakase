@@ -1,0 +1,329 @@
+/// Grudge Monsters: two teams of monsters take turns with silly weapons, and the ground breaks.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Journey, Choose, Play }
+
+/// Matches of the computer against itself, without a picture: ten on each map. It shows how long they are, who wins,
+/// and how often a shot hurts an enemy.
+fn measure(mut l: Land, mut g: b2d.Game, k: Kit, skill: [f32; 2]) -> str needs { b2d.Host } fails { b2d.Error } {
+    let out = ""
+    for map in 0..MAPS {
+        let (turns, time, most, shots, hits, floods): (u32, f32, f32, u32, u32, u32) = (0, 0.0, 0.0, 0, 0, 0)
+        let wet: [u32; 3] = [0, 0, 0]
+        let wins: [u32; 3] = [0, 0, 0]
+        for _ in 0..10u32 {
+            l.load(map)?
+            let foe = MAP_FOE[map]
+            let m = Match.new(Order { map, kinds: [(foe + 1) % 4, foe], size: [3, 3], hp: [100, 100], human: [false, false], skill, level: 99 }, l, mut g)
+            while m.phase != .Over && m.time < 3600.0 { m.step(mut l, mut g, k, rk.Hand {}) }
+            turns += m.turns
+            time += m.time
+            most = rk.max(most, m.time)
+            shots += m.shots_all
+            hits += m.shots_hit
+            for i in 0..3u64 { wet[i] += m.drowned[i] }
+            if m.sea < SEA - 5.0 { floods += 1 }
+            wins[m.winner.to_u64()] += 1
+        }
+        out.push("${MAP_NAMES[map]}: ${turns / 10} turns, ${(time / 10.0).to_u32()} s, most ${most.to_u32()} s, wins ${wins[0]}:${wins[1]}:${wins[2]}, ${hits * 100 / (shots + 1)}% hit, drowned ${wet[0]} hit ${wet[1]} walk ${wet[2]} flood, ${floods} floods\n")
+    }
+    out
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Grudge Monsters", background: b2d.hex(0x1D1420) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFB92E), box: b2d.hex(0x4A3569) }
+        let land = Land.new(mut g)?
+        let maps = g.load_image("maps.webp")?
+        let kit = Kit { a: Art.load(mut g)?, snd: Sounds.load(mut g)?, quiet: false, loud: 1.0 }
+        let book = Book.open(g)
+        book.trial = rk.scene() != ""
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let menu = rk.Menu.new()
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let at = book.next_map()
+        let setup = Setup { two: false, row: 0, map: 0, kinds: [0, 1], size: 3, level: 1, age: 0.0 }
+        let order = Order { map: 0, kinds: [0, 1], size: [3, 3], hp: [100, 100], human: [false, false], skill: [0.7, 0.7], level: 99 }
+        let left: f32 = 0.0
+        let age: f32 = 0.0
+        let counted = false
+        let song: u64 = 9
+        let measured = ""
+        let slowest: f32 = 0.0
+        let slow_at = ""
+        let changed = false
+
+        // A test starts in the middle of the game. RK_SCENE is a word and a number, such as "map 3".
+        let start = rk.scene()
+        let word = ""
+        let number: u64 = 0
+        for part in start.split(" ") { if word == "" { word = part.clone() } else { number = std.num.parse_u64(part) catch { _ => 0 } } }
+        order.map = [2u64, 0, 6, 17, 4, 16][g.random_below(6)]
+        if word == "map" || word == "auto" || word == "fast" { order.map = number % MAPS; order.kinds = [(number % 4).to_u32(), ((number + 1) % 4).to_u32()] }
+        land.load(order.map)?
+        land.show(mut g)?
+        let m = Match.new(order, land, mut g)
+        let eye = Eye { x: WIDE * 0.5, y: 600.0, zoom: 0.5 }
+        if word == "map" || word == "auto" || word == "fast" { screen = .Play }
+        if word == "journey" { screen = .Journey; at = number % MAPS; if number > 0 { for i in 0..number { book.stars[i] = 1 + (i % 3).to_u32(); book.best[i] = 9 } } }
+        if word == "choose" { screen = .Choose; setup.two = number > 0; setup.map = number }
+        if word == "play" || word == "two" || word == "menu" || word == "end" || word == "lose" || word == "draw" {
+            // A match with people: `play 4` is map 4 of the journey, and `two 4` has two players.
+            order = if word == "two" { Order { map: number % MAPS, kinds: [2, 3], size: [3, 3], hp: [100, 100], human: [true, true], skill: [0.5, 0.5], level: 99 } } else { journey_order(number % MAPS, 0) }
+            land.load(order.map)?
+            land.show(mut g)?
+            m = Match.new(order, land, mut g)
+            screen = .Play
+            if word == "menu" { m.next_turn(mut g); m.enter(.Act); m.menu = true; m.menu_at = 6 }
+            if word == "end" { for b in mut m.mons { if b.team == 1 { b.gone = true; b.hp = 0 } }; m.winner = 0; m.enter(.Over) }
+            if word == "draw" { for b in mut m.mons { b.gone = true; b.hp = 0 }; m.winner = 2; m.enter(.Over) }
+            if word == "lose" { for b in mut m.mons { if b.team == 0 { b.gone = true; b.hp = 0 } }; m.winner = 1; m.enter(.Over) }
+        }
+        if word == "measure" {
+            let quiet = kit
+            quiet.quiet = true
+            measured = measure(mut land, mut g, quiet, if number == 0 { [0.7, 0.7] } else { [0.6, number.to_f32() / 100.0] })?
+        }
+        // `arm 3` makes the computer use weapon 3. With `try 3` a player uses it, with the keys that `script` presses.
+        let force: u64 = 99
+        let robot = rk.Hand {}
+        if word == "arm" { force = number % ARMS; screen = .Play; m.ammo[0][force] = 9; m.ammo[1][force] = 9 }
+        if word == "late" {
+            // The end of a match: everybody is weak, and the water rises.
+            order.map = number % MAPS
+            land.load(order.map)?
+            land.show(mut g)?
+            order.hp = [30, 30]
+            m = Match.new(order, land, mut g)
+            m.turns = 23
+            screen = .Play
+        }
+        if word == "try" {
+            order = journey_order(0, 0)
+            m = Match.new(order, land, mut g)
+            screen = .Play
+            m.next_turn(mut g)
+            m.enter(.Act)
+            m.side = 0
+            m.active = 0
+            m.ammo[0][number % ARMS] = 9
+            m.arm[0] = number % ARMS
+        }
+
+        while g.next() {
+            let dt = rk.min(g.dt(), 0.05)
+            let t = g.time().to_f32()
+            hands.read(g)
+            let v = rk.View.of(g)
+            let h = hands.all
+            if word == "robot" {
+                // Somebody who presses everything: to test all screens for a long time.
+                if g.chance(0.12) {
+                    let was = robot
+                    robot = rk.Hand { x: g.random_below(3).to_f32() - 1.0, y: g.random_below(3).to_f32() - 1.0, a: g.chance(0.4), b: g.chance(0.12), c: g.chance(0.06), l: g.chance(0.06), r: g.chance(0.1) }
+                    h = robot
+                    h.a_hit = robot.a && !was.a
+                    h.a_up = was.a && !robot.a
+                    h.b_hit = robot.b && !was.b
+                    h.c_hit = robot.c && !was.c
+                    h.l_hit = robot.l && !was.l
+                    h.r_hit = robot.r && !was.r
+                    if robot.x != was.x { h.step_x = robot.x.to_i32() }
+                    if robot.y != was.y { h.step_y = robot.y.to_i32() }
+                } else { h = robot }
+            }
+            if word == "try" && m.turns < 2 { h = script(number % ARMS, m.time) }
+            let real = m.order.human[0] || m.order.human[1]
+            let wish = pause.update(mut g, hands, screen != .Title)
+            if wish == .Again && !wipe.busy() { next = screen; if screen == .Play { wipe.close() } }
+            if wish == .Home { next = .Title; wipe.close() }
+            if word == "pause" && t > 1.0 && t < 1.1 { pause.on = true; screen = .Play }
+            age += dt
+            if !pause.on {
+                if h.step_y != 0 && (screen == .Title || (m.phase == .Over && screen == .Play)) { kit.tone(mut g, kit.snd.move_, 0.5, 1.0) }
+                match screen {
+                    .Title => {
+                        if menu.update(g, h, 4) is .Some(n) {
+                            if !wipe.busy() {
+                                g.play(kit.snd.choose)
+                                if n == 3 && word != "robot" { g.quit() } else {
+                                    next = if n == 0 { .Journey } else { .Choose }
+                                    setup.two = n == 2
+                                    wipe.close()
+                                }
+                            }
+                        }
+                    }
+                    .Journey => {
+                        if !wipe.busy() {
+                            // Left and right follow the way on the screen.
+                            let row = at / 5
+                            let step: i32 = if row % 2 == 0 { h.step_x } else { -h.step_x }
+                            let was = at
+                            if step > 0 && at < MAPS - 1 { at += 1 }
+                            if step < 0 && at > 0 { at -= 1 }
+                            if h.step_y > 0 && row < 3 { at = (row + 1) * 5 + (4 - at % 5) }
+                            if h.step_y < 0 && row > 0 { at = (row - 1) * 5 + (4 - at % 5) }
+                            if at != was { kit.tone(mut g, kit.snd.move_, 0.5, 1.0) }
+                            if h.c_hit { book.team = (book.team + 1) % TEAMS; book.keep(mut g); kit.hear(mut g, kit.snd.ready[book.team.to_u64()][0], 0.8) }
+                            if h.b_hit { next = .Title; wipe.close() }
+                            if h.a_hit && age > 0.3 {
+                                if book.is_open(at) { kit.tone(mut g, kit.snd.choose, 0.8, 1.0); order = journey_order(at, book.team); next = .Play; wipe.close() } else { kit.tone(mut g, kit.snd.no, 0.7, 1.0) }
+                            }
+                        }
+                    }
+                    .Choose => {
+                        setup.age += dt
+                        if !wipe.busy() {
+                            if h.step_x != 0 || h.step_y != 0 { kit.tone(mut g, kit.snd.move_, 0.5, 1.0) }
+                            if h.b_hit { next = .Title; wipe.close() } else if setup.age > 0.3 && setup.update(h) { kit.tone(mut g, kit.snd.choose, 0.8, 1.0); order = setup.order(); next = .Play; wipe.close() }
+                        }
+                    }
+                    .Play => {
+                        if m.phase == .Over && real {
+                            if !counted {
+                                counted = true
+                                if m.order.level < MAPS && m.winner == 0 {
+                                    let i = m.order.level
+                                    book.stars[i] = rk.max(book.stars[i].to_f32(), m.stars().to_f32()).to_u32()
+                                    if book.best[i] == 0 || m.turns < book.best[i] { book.best[i] = m.turns }
+                                    book.keep(mut g)
+                                }
+                                if m.order.human[0] && m.order.human[1] && m.winner < 2 { book.wins[m.winner.to_u64()] += 1; book.keep(mut g) }
+                                menu = rk.Menu.new()
+                            }
+                            if m.age > 2.6 && !wipe.busy() {
+                                let lines = end_lines(m)
+                                if menu.update(g, h, lines.len()) is .Some(n) {
+                                    g.play(kit.snd.choose)
+                                    if lines[n] == "Next map" { at = m.order.level + 1; order = journey_order(at, book.team); next = .Play } else if lines[n] == "The journey" { next = .Journey } else if lines[n] == "Other teams" { next = .Choose } else if lines[n] == "Main menu" { next = .Title } else { next = .Play }
+                                    wipe.close()
+                                }
+                            }
+                        }
+                    }
+                }
+                if wipe.update(dt) {
+                    let was = screen
+                    screen = next
+                    menu = rk.Menu.new()
+                    setup.age = 0.0
+                    age = 0.0
+                    counted = false
+                    if screen == .Play || (screen == .Title && (was == .Play || was == .Title)) {
+                        if screen == .Title { order = Order { map: g.random_below(MAPS), kinds: [0, 1], size: [3, 3], hp: [100, 100], human: [false, false], skill: [0.7, 0.7], level: 99 }; order.kinds[0] = g.random_below(4).to_u32(); order.kinds[1] = (order.kinds[0] + 1 + g.random_below(3).to_u32()) % 4 }
+                        land.load(order.map)?
+                        land.show(mut g)?
+                        m = Match.new(order, land, mut g)
+                        m.watch(mut eye, v, dt, true)
+                    }
+                }
+                // The match behind the title starts again by itself.
+                if !real && m.phase == .Over && m.age > 6.0 && !wipe.busy() && measured == "" { next = screen; wipe.close(); if screen == .Play { order.map = (order.map + 1) % MAPS } }
+
+                if screen == .Play || screen == .Title {
+                    kit.loud = if screen == .Title { 0.35 } else { 1.0 }
+                    if force < 99 && !m.is_human() && m.phase == .Act { m.brain.best.arm = force; if m.brain.mind == .Load || m.brain.mind == .Aim { m.arm[m.side.to_u64()] = force } }
+                    // The last moment of a match runs slowly.
+                    m.slow = rk.max(0.0, m.slow - dt)
+                    left += dt * (if m.slow > 0.0 { 0.35 } else if word == "fast" { 6.0 } else { 1.0 })
+                    if m.slow <= 0.0 && word != "fast" && std.f32.abs(dt - DT) < 0.002 { left = DT }
+                    let hand = if screen == .Play { h } else { rk.Hand {} }
+                    while left >= DT * 0.999 {
+                        m.step(mut land, mut g, kit, hand)
+                        left -= DT
+                        // A press counts one time.
+                        hand.a_hit = false
+                        hand.b_hit = false
+                        hand.c_hit = false
+                        hand.l_hit = false
+                        hand.r_hit = false
+                        hand.step_x = 0
+                        hand.step_y = 0
+                    }
+                    m.fx.shake.update(g)
+                    m.watch(mut eye, v, dt, g.time() < 0.1)
+                }
+                let want = if screen == .Play { THEME_SONG[MAP_THEME[m.order.map]] } else { 0 }
+                if want != song { song = want; g.play_music(SONGS[song])?; g.music_volume(0.5) }
+            }
+
+            let was_changed = land.x1 > 0
+            land.refresh(mut g)
+            match screen {
+                .Journey => draw_journey(mut g, v, l, kit.a, maps, book, at, age, t)
+                .Choose => setup.draw(mut g, v, l, kit.a, maps, t)
+                _ => {
+                    m.draw(mut g, v, land, kit, l, eye, t, screen == .Play)
+                    if screen == .Title {
+                        draw_title(mut g, v, l, kit.a, age, t)
+                        menu.draw(mut g, l, ["Journey", "Quick match", "2 players", "End"], v.w * 0.5, v.h - 330.0)
+                    } else {
+                        m.draw_hud(mut g, v, l, kit.a, t)
+                        if m.phase == .Intro { draw_intro(mut g, v, l, kit.a, m, t) }
+                        m.draw_menu(mut g, v, l, kit.a, t)
+                        if real { m.draw_end(mut g, v, l, kit.a, book, menu, t) }
+                    }
+                }
+            }
+            if word == "auto" || word == "fast" || word == "robot" {
+                // Numbers for a test: the time that a frame costs.
+                if g.time() > 1.0 && wipe.k <= 0.0 && g.stats().work > slowest { slowest = g.stats().work; slow_at = "${t.to_u32()} s ${if changed { "hole" } else { "" }}" }
+                changed = was_changed
+                v.hud(mut g)
+                rk.words(mut g, l, "work ${(g.stats().work * 100.0).to_u32()} most ${(slowest * 100.0).to_u32()} turn ${m.turns} at ${slow_at}", v.w * 0.5, v.h - 20.0, 24.0, l.paper, .Middle)
+            }
+            if measured != "" { v.hud(mut g); g.color(l.ink); g.rect(0.0, 0.0, v.w, v.h); g.color(l.paper); g.font_size(22.0); g.text(measured, 20.0, 20.0) }
+            pause.draw(mut g, v, l)
+            wipe.draw(mut g, v, b2d.hex(0x241433))
+        }
+    }
+}
+
+fn hits(t: f32, at: f32) -> bool { t >= at && t < at + DT }
+/// The keys that a player presses to use a weapon, for a test: `t` is the time since the start.
+fn script(arm: u64, t: f32) -> rk.Hand {
+    let h = rk.Hand {}
+    if hits(t, 1.0) { h.a_hit = true }
+    match use_of(arm) {
+        .Choose => { if t > 1.2 && t < 1.7 { h.x = 1.0; h.y = -0.6 }; if hits(t, 2.3) { h.a_hit = true } }
+        .Load => { h.a = t >= 1.0 && t < 1.8; if t < 0.8 { h.y = -1.0 } }
+        .Now => {
+            if arm == BAT { if t > 1.0 && t < 4.0 { h.x = 0.8; h.y = -0.5 }; if hits(t, 4.5) { h.a_hit = true } }
+            if arm == SHOVEL { if t < 0.9 { h.y = 0.9 } }
+            if arm == WALL { if t > 1.5 && t < 2.0 { h.x = -1.0 } }
+            if arm == BARREL { if t > 1.1 && t < 4.0 { h.x = -1.0 } }
+        }
+    }
+    h
+}
+
+/// The name of the map and the two teams, before the first turn.
+fn draw_intro(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, m: Match, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let k = rk.pop(m.age * 2.4)
+    let mid = v.w * 0.5
+    let out = rk.smooth((m.age - 3.4) * 2.0)
+    let dark = b2d.hex(0x120A1C)
+    slope(mut g, a.white, 0.0, 0.0, v.w, 230.0, dark.with_alpha(0.6 * (1.0 - out)), dark.with_alpha(0.0))
+    rk.words(mut g, l, MAP_NAMES[m.order.map], mid, 84.0 - out * 200.0, 84.0 * steps(k), l.paper, .Middle)
+    if m.order.level < 99 { rk.words(mut g, l, "Map ${m.order.level + 1} of 20", mid, 158.0 - out * 260.0, 34.0, l.main, .Middle) }
+    for i in 0..2u64 {
+        let way: f32 = if i == 0 { 1.0 } else { -1.0 }
+        let kind = m.order.kinds[i]
+        let c = b2d.hex(TEAM_COLORS[kind.to_u64()])
+        let x = mid - way * (250.0 + (1.0 - rk.smooth(m.age * 2.0)) * 700.0 + out * 700.0)
+        let y = v.h - 96.0
+        rk.panel(mut g, l, x - 200.0, y - 44.0, 400.0, 92.0, c.mix(l.ink, 0.2))
+        g.color(b2d.hex(0xFFFFFF))
+        for j in 0..m.order.size[i] { draw_head(mut g, a, kind, j, x - way * (150.0 - j.to_f32() * 62.0), y + 40.0 - std.f32.abs(std.f32.sin(t * 5.0 + j.to_f32())) * 7.0, 0.56 * way, 0) }
+        rk.words(mut g, l, TEAM_NAMES[kind.to_u64()], x + way * 188.0, y + 2.0, 30.0, l.paper, if i == 0 { .Right } else { .Left })
+    }
+    rk.words(mut g, l, "vs", mid, v.h - 94.0, 40.0, l.paper.with_alpha(1.0 - out), .Middle)
+}

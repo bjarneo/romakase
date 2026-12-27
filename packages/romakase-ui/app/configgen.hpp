@@ -23,7 +23,7 @@ struct PlayerConfig {
     std::string conf_path;
     std::string fonts_dir;
 
-    std::string scheme_id = "tokyo-night";
+    std::string scheme_id = "romakase";
     std::string shader = "sharp";        // sharp | crt | lcd | <id> of a file in shaders_dir | /abs/path.glsl
     std::string scaling = "integer";     // integer | fit | stretch
     std::string aspect = "core";         // core | 4:3 | 16:9 | 8:7 | square | full
@@ -54,7 +54,8 @@ struct PlayerConfig {
 bool resolve_player_config(const std::string& system_id,
                            const std::string& rom_input,
                            PlayerConfig& out,
-                           std::string& err);
+                           std::string& err,
+                           const std::string& core_override = {});
 
 // Entry point for `romakase-configgen` symlink or `romakase-ui --configgen`.
 int run_configgen_cli(int argc, char** argv);
@@ -62,7 +63,7 @@ int run_configgen_cli(int argc, char** argv);
 // Entry point for `romakase-play` symlink or `romakase-ui --play`.
 int run_player_cli(int argc, char** argv);
 
-// Executes a resolved PlayerConfig directly (never returns on success for .love; returns exit code for libretro).
+// Executes a resolved PlayerConfig directly (never returns on success for .love and .b2d; returns exit code for libretro).
 int run_player_with_config(const PlayerConfig& cfg);
 
 } // namespace rk

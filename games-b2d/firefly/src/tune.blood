@@ -1,0 +1,287 @@
+/// The music: ten pieces that the game makes from numbers. Each piece has seven parts with the same length,
+/// and the parts come in one after the other while the forest wakes.
+namespace game
+
+/// The parts.
+const T_PAD: u64 = 0
+const T_BOX: u64 = 1
+const T_BASS: u64 = 2
+const T_HARP: u64 = 3
+const T_SONG: u64 = 4
+const T_DRUMS: u64 = 5
+const T_FEAST: u64 = 6
+const PARTS_OF_SONG: u64 = 7
+
+struct Song {
+    /// The key as a number of a piano key, the scale, and the speed.
+    root: i32
+    scale: [i32; 7]
+    /// Five steps that sound good with each chord: the notes of the fireflies.
+    five: [i32; 5]
+    bpm: f32
+    /// Eighths in a bar.
+    eighths: u32
+    /// Eight chords, and the melody: 1 to 7 are the steps of the scale, a to g are the same an octave up.
+    chords: str
+    melody: str
+}
+const MAJOR: [i32; 7] = [0, 2, 4, 5, 7, 9, 11]
+const MINOR: [i32; 7] = [0, 2, 3, 5, 7, 8, 10]
+const DORIAN: [i32; 7] = [0, 2, 3, 5, 7, 9, 10]
+const LYDIAN: [i32; 7] = [0, 2, 4, 6, 7, 9, 11]
+const BRIGHT: [i32; 5] = [0, 2, 4, 7, 9]
+const DEEP: [i32; 5] = [0, 3, 5, 7, 10]
+
+fn song_of(n: u64) -> Song {
+    match n {
+        0 => Song { root: 65, scale: MAJOR, five: BRIGHT, bpm: 96.0, eighths: 6, chords: "16451451", melody: "5-3-5-6-3-a-6-4-6-5---2-3-5-a-a-6-4-5-4-2-1-----" }
+        1 => Song { root: 67, scale: MAJOR, five: BRIGHT, bpm: 88.0, eighths: 8, chords: "15641541", melody: "5-35a-5-7-5-2-5-6-a-c-a-6-4-6---5-35c-a-b-7-5-7-a-6-4-6-5-------" }
+        2 => Song { root: 62, scale: MAJOR, five: BRIGHT, bpm: 104.0, eighths: 6, chords: "13414125", melody: "3-5-a-7-5-3-6-a-6-5---3-4-6-a-5-3-1-2-4-6-5-7-b-" }
+        3 => Song { root: 57, scale: MINOR, five: DEEP, bpm: 80.0, eighths: 8, chords: "16371451", melody: "1-3-5-a-6-a-c-a-5-7-b-7-7-b-d-b-c-a-5-3-4-6-a-6-5-7-5-2-1-------" }
+        4 => Song { root: 63, scale: MAJOR, five: BRIGHT, bpm: 88.0, eighths: 6, chords: "14156451", melody: "a-5-3-a-6-4-5-3-5-7-5-2-c-a-6-a-6-a-b-7-5-a-----" }
+        5 => Song { root: 60, scale: MAJOR, five: BRIGHT, bpm: 112.0, eighths: 8, chords: "11415415", melody: "1-3-5-356-5-3---4-6-a-6a5-3-1---2-5-7-576-4-6-a-5-3-5-a-b-7-5-7-" }
+        6 => Song { root: 58, scale: MAJOR, five: BRIGHT, bpm: 108.0, eighths: 6, chords: "15141625", melody: "5-653-2-5-7-5-6-a-6---4-3-5-a-c-b-a-6-4-2-5-7-5-" }
+        7 => Song { root: 65, scale: LYDIAN, five: BRIGHT, bpm: 76.0, eighths: 8, chords: "12156241", melody: "5---7-5-6-4-6---3-5-7-a-b---7-5-c---a-6-6-4-b-a-a---6---5-------" }
+        8 => Song { root: 62, scale: DORIAN, five: DEEP, bpm: 112.0, eighths: 8, chords: "14143741", melody: "1-5-3-5-4-a-6-a-1-5-3-5-6-4-6-a-5-7-c-b-7-b-7-4-6-a-c-a-a-5-1---" }
+        _ => Song { root: 60, scale: MAJOR, five: BRIGHT, bpm: 76.0, eighths: 8, chords: "15634145", melody: "5-a-c-5-b-7-5-7-a-6-c-a-7-5-3-5-6-a-d-a-c-a-5-3-4-6-a-c-b-------" }
+    }
+}
+/// How much higher a note sounds than the note of its recording, which is a C in the middle of the piano, one octave up.
+fn Song.pitch(s: Song, step: i32) -> f32 {
+    let up = if step < 0 { 0 } else { step }
+    let key = s.root - 72 + s.five[(up % 5).to_u64()] + 12 * (up / 5)
+    // The keys of the forests lie between A and G, so the notes stay in the same range.
+    std.f32.exp(key.to_f32() / 12.0 * 0.6931472)
+}
+/// The melody of the catches: each firefly is the next note.
+fn melody_step(n: u64, at: u32) -> i32 {
+    let rows = ["2430245324304210", "0232432423542320", "2340423142345420", "0123420134543210", "4320342054320432", "0012342402345420", "2342013424310234", "4230453245342310", "0230243054230120", "2345432403524530"]
+    (rows[n].byte((at % 16).to_u64()) - '0').to_i32() + 5 * (if at % 32 > 23 { 1 } else { 0 })
+}
+fn step_at(s: str, i: u32) -> i32 {
+    let c = s.byte(i.to_u64())
+    if c >= '1' && c <= '7' { (c - '1').to_i32() } else if c >= 'a' && c <= 'g' { (c - 'a').to_i32() + 7 } else { -1 }
+}
+/// The key of a step of the scale. 7 is one octave up.
+fn Song.key(s: Song, step: i32) -> i32 { s.root + s.scale[(step % 7).to_u64()] + 12 * (step / 7) }
+fn hertz(key: i32) -> f32 { 440.0 * std.f32.exp((key - 69).to_f32() / 12.0 * 0.6931472) }
+
+/// Samples for each second: high for bells, low for what is soft and deep.
+fn rate_of(part: u64) -> u32 { if part == T_PAD || part == T_BASS { 12000 } else { 24000 } }
+/// Eight bars, and only two for the drums.
+fn bars_of(part: u64) -> u32 { if part == T_DRUMS || part == T_FEAST { 2 } else { 8 } }
+/// The length of an eighth in samples at 24000. It is a number that both rates can divide.
+fn Song.eighth(s: Song) -> u32 { (24000.0 * 30.0 / s.bpm / 4.0).round().to_u32() * 4 }
+
+/// It makes the parts of a piece note by note, some notes in each frame, so that no frame is slow.
+struct Composer { n: u64, song: Song, part: u64, note: u32, buf: Vec<f32>, dice: b2d.Random, wave: Vec<f32>, out: Vec<Vec<i16>>, done: bool }
+fn Composer.new(n: u64) -> Composer {
+    let wave: Vec<f32> = Vec.with_capacity(1025)
+    for i in 0..1025u32 { wave.push(std.f32.sin(i.to_f32() / 1024.0 * 6.2831853)) }
+    let c = Composer { n, song: song_of(n), part: 0, note: 0, buf: [], dice: b2d.Random.new(11 + n), wave: move wave, out: [], done: false }
+    c.begin()
+    c
+}
+fn Composer.begin(mut c: Composer) {
+    c.note = 0
+    let eighth = c.song.eighth() / (24000 / rate_of(c.part))
+    c.buf = Vec.filled<f32>((eighth * c.song.eighths * bars_of(c.part)).to_u64(), 0.0)
+}
+
+/// A string or a bell that somebody hits: up to four tones that get weak, each one with its own speed.
+fn Composer.ring(mut c: Composer, at: u32, key: i32, loud: f32, tones: [(f32, f32, f32); 4], attack: f32) {
+    let rate = rate_of(c.part).to_f32()
+    let size = c.buf.len()
+    for (times, level, fall) in tones {
+        if level <= 0.0 { continue }
+        let f = hertz(key) * times
+        if f > rate * 0.45 { continue }
+        let w = 6.2831853 * f / rate
+        let r = std.f32.exp(-1.0 / (fall * rate))
+        let (k1, k2) = (2.0 * r * std.f32.cos(w), r * r)
+        let (y1, y2) = (0.0f32, -std.f32.sin(w) * loud * level / r)
+        let long = rk.min(fall * 6.0 * rate, size.to_f32() - 1.0).to_u32()
+        let soft = attack * rate
+        let j = at.to_u64()
+        for i in 0..long {
+            let y = k1 * y1 - k2 * y2
+            y2 = y1
+            y1 = y
+            // The end of the piece goes on at its start, so that no one hears the seam.
+            if j >= size { j -= size }
+            let q = i.to_f32()
+            c.buf[j] += if q < soft { y * q / soft } else { y }
+            j += 1
+        }
+    }
+}
+/// A soft tone that lasts, with a slow start and end. `air` is how much its height moves.
+fn Composer.sing(mut c: Composer, at: u32, long: f32, key: f32, loud: f32, overs: [f32; 4], attack: f32, air: f32) {
+    let rate = rate_of(c.part).to_f32()
+    let size = c.buf.len()
+    let f = 440.0 * std.f32.exp((key - 69.0) / 12.0 * 0.6931472)
+    let count = (long * rate).to_u32()
+    let phase: f32 = c.dice.range(0.0, 1.0)
+    let j = at.to_u64() % size
+    let total = count.to_f32()
+    let soft = attack * rate
+    for i in 0..count {
+        let q = i.to_f32()
+        let shake = if air > 0.0 { c.wave[(std.f32.fract(q / rate * 5.2) * 1024.0).to_u64()] * air * rk.min(1.0, q / rate * 1.6) } else { 0.0 }
+        phase = std.f32.fract(phase + f * (1.0 + shake) / rate)
+        let y = c.wave[(phase * 1024.0).to_u64()] * overs[0] + c.wave[(std.f32.fract(phase * 2.0) * 1024.0).to_u64()] * overs[1] + c.wave[(std.f32.fract(phase * 3.0) * 1024.0).to_u64()] * overs[2] + c.wave[(std.f32.fract(phase * 4.0) * 1024.0).to_u64()] * overs[3]
+        let k = rk.min(rk.min(1.0, q / soft), rk.min(1.0, (total - q) / soft))
+        if j >= size { j -= size }
+        c.buf[j] += y * loud * k * k * (3.0 - 2.0 * k)
+        j += 1
+    }
+}
+/// A short noise: a brush, a shaker, or a soft clap.
+fn Composer.hiss(mut c: Composer, at: u32, loud: f32, fall: f32, bright: f32) {
+    let rate = rate_of(c.part).to_f32()
+    let size = c.buf.len()
+    let (old, k) = (0.0f32, loud)
+    let r = std.f32.exp(-1.0 / (fall * rate))
+    let j = at.to_u64()
+    for i in 0..(fall * 6.0 * rate).to_u32() {
+        let x = c.dice.range(-1.0, 1.0)
+        let y = x - old * bright
+        old = x
+        if j >= size { j -= size }
+        c.buf[j] += y * k * rk.min(1.0, i.to_f32() / 60.0)
+        k *= r
+        j += 1
+    }
+}
+fn Composer.kick(mut c: Composer, at: u32, loud: f32) {
+    let rate = rate_of(c.part).to_f32()
+    let phase: f32 = 0.0
+    let j = at.to_u64()
+    for i in 0..(0.32 * rate).to_u32() {
+        let t = i.to_f32() / rate
+        phase = std.f32.fract(phase + (52.0 + 70.0 * std.f32.exp(-t * 34.0)) / rate)
+        if j >= c.buf.len() { j -= c.buf.len() }
+        c.buf[j] += c.wave[(phase * 1024.0).to_u64()] * loud * std.f32.exp(-t * 11.0) * rk.min(1.0, i.to_f32() / 40.0)
+        j += 1
+    }
+}
+
+/// How many notes a part has, and one of them.
+fn Composer.count(c: Composer) -> u32 { match c.part { 0 => 32, 1 | 3 => 8 * c.song.eighths, 2 => 16, 4 => 16, _ => 2 * c.song.eighths } }
+fn Composer.one(mut c: Composer) {
+    let s = song_of(c.n)
+    let i = c.note
+    let div = 24000 / rate_of(c.part)
+    let eighth = s.eighth() / div
+    let bar = eighth * s.eighths
+    let waltz = s.eighths == 6
+    let sec = eighth.to_f32() / rate_of(c.part).to_f32()
+    match c.part {
+        0 => {
+            // The chords: four soft voices.
+            let (b, v) = (i / 4, i % 4)
+            let step = step_at(s.chords, b) + [0i32, 2, 4, 6][v.to_u64()]
+            let key = s.key(step) - 12
+            while key > 67 { key -= 12 }
+            if v == 3 { key = s.key(step_at(s.chords, b)) - 24; while key < 40 { key += 12 } }
+            let d = [0.0f32, 0.05, -0.06, 0.02][v.to_u64()]
+            c.sing(b * bar, sec * s.eighths.to_f32() * 1.22, key.to_f32() + d, 0.13, [1.0, 0.34, 0.16, 0.06], 0.55, 0.0)
+            c.sing(b * bar, sec * s.eighths.to_f32() * 1.22, key.to_f32() - d - 0.07, 0.09, [1.0, 0.3, 0.2, 0.05], 0.6, 0.0)
+        }
+        1 => {
+            // The music box plays the melody, with a small second voice on the first beat of a bar.
+            let step = step_at(s.melody, i)
+            if step >= 0 { c.ring(i * eighth, s.key(step) + 12, 0.34, [(1.0, 1.0, 0.62), (2.0, 0.24, 0.34), (5.42, 0.16, 0.1), (3.0, 0.1, 0.22)], 0.002) }
+            if i % s.eighths == 0 { c.ring(i * eighth, s.key(step_at(s.chords, i / s.eighths)), 0.2, [(1.0, 1.0, 0.8), (2.0, 0.2, 0.4), (5.42, 0.1, 0.08), (0.0, 0.0, 0.0)], 0.002) }
+        }
+        2 => {
+            let b = i / 2
+            let root = s.key(step_at(s.chords, b))
+            while root > 52 { root -= 12 }
+            let second = i % 2 == 1
+            let at = b * bar + (if second { if waltz { eighth * 4 } else { eighth * 4 } } else { 0 })
+            c.ring(at, if second { root + (if waltz { 12 } else { 7 }) } else { root }, if second { 0.3 } else { 0.5 }, [(1.0, 1.0, 0.55), (2.0, 0.42, 0.3), (3.0, 0.14, 0.16), (0.0, 0.0, 0.0)], 0.008)
+        }
+        3 => {
+            // The harp goes up and down in the chord.
+            let b = i / s.eighths
+            let q = i % s.eighths
+            let up: i32 = if waltz { [0i32, 2, 4, 7, 4, 2][q.to_u64()] } else { [0i32, 4, 7, 9, 11, 9, 7, 4][q.to_u64()] }
+            let key = s.key(step_at(s.chords, b) % 7 + up) - 12
+            c.ring(i * eighth, key + (if key < 55 { 12 } else { 0 }), if q == 0 { 0.26 } else { 0.18 }, [(1.0, 1.0, 0.42), (2.0, 0.5, 0.24), (3.0, 0.26, 0.15), (4.0, 0.12, 0.09)], 0.003)
+        }
+        4 => {
+            // A flute sings long notes over it: two in each bar, near to the one before.
+            let b = i / 2
+            let chord = step_at(s.chords, b)
+            let step = if i % 2 == 0 { chord + 2 } else { chord + 4 }
+            if b % 4 == 3 && i % 2 == 1 { return }
+            let key = s.key(step % 7) + 12
+            if key > 81 { key -= 12 }
+            if key < 68 { key += 12 }
+            let first = if waltz { 4 } else { 5 }
+            let long = if i % 2 == 0 { first } else { s.eighths - first }
+            c.sing(b * bar + (if i % 2 == 0 { 0 } else { eighth * first }), sec * long.to_f32() * 1.06, key.to_f32(), 0.17, [1.0, 0.2, 0.07, 0.02], 0.09, 0.0045)
+        }
+        5 => {
+            // Soft: a brush and a wooden stick.
+            let q = i % s.eighths
+            c.hiss(i * eighth, if q % 2 == 0 { 0.05 } else { 0.028 }, 0.05, 0.92)
+            if q == 0 { c.kick(i * eighth, 0.5) }
+            if !waltz && q == 4 { c.kick(i * eighth, 0.3) }
+            if waltz && (q == 2 || q == 4) || !waltz && (q == 2 || q == 6) { c.ring(i * eighth, 84, 0.12, [(1.0, 1.0, 0.03), (2.7, 0.4, 0.02), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)], 0.001) }
+        }
+        _ => {
+            // The feast: small bells on each eighth, claps and a drum.
+            let q = i % s.eighths
+            c.hiss(i * eighth, 0.075, 0.035, 0.98)
+            c.hiss(i * eighth + eighth / 2, 0.04, 0.025, 0.98)
+            if waltz { if q == 0 { c.kick(i * eighth, 0.7) } else if q == 2 || q == 4 { c.hiss(i * eighth, 0.2, 0.055, 0.55) } } else { if q % 4 == 0 { c.kick(i * eighth, 0.7) } else if q % 4 == 2 { c.hiss(i * eighth, 0.22, 0.06, 0.55) } }
+            if i == 2 * s.eighths - 1 { c.kick(i * eighth, 0.4) }
+            // The first and the fifth note of the key fit to each chord of the piece.
+            c.ring(i * eighth, s.root + (if s.root > 62 { 24 } else { 36 }) + [0i32, 7, 12, 7][(q % 4).to_u64()], 0.045, [(1.0, 1.0, 0.12), (2.4, 0.5, 0.07), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)], 0.001)
+        }
+    }
+}
+/// Make some notes. When a part is ready, it goes to `out`.
+fn Composer.work(mut c: Composer, notes: u32) {
+    if c.done { return }
+    for _ in 0..notes {
+        if c.note >= c.count() {
+            // A long part becomes a sound in small pieces.
+            if c.out.len() == c.part { c.out.push(Vec.with_capacity(c.buf.len())) }
+            let (from, size) = (c.out[c.part].len(), c.buf.len())
+            for i in from..std.num.min(size, from + 40000) { let y = rk.clamp(c.buf[i], -1.4, 1.4); c.out[c.part].push(((y - y * y * y * 0.12) * 26000.0).to_i16()) }
+            if from + 40000 < size { return }
+            c.part += 1
+            if c.part >= PARTS_OF_SONG { c.done = true; c.part = 0; c.buf = []; return }
+            c.begin()
+            return
+        }
+        c.one()
+        c.note += 1
+    }
+}
+
+/// One note for the hand of a child: the same tones as in the music, with the key of C.
+fn tone(voice: u32) -> Vec<i16> {
+    let c = Composer.new(0)
+    c.part = T_BOX
+    c.buf = Vec.filled<f32>(if voice == V_BELL || voice == V_GLASS { 36000 } else { 24000 }, 0.0)
+    match voice {
+        0 => c.ring(0, 72, 0.62, [(1.0, 1.0, 0.24), (2.0, 0.3, 0.18), (5.42, 0.24, 0.06), (3.0, 0.12, 0.1)], 0.002)
+        1 => c.ring(0, 84, 0.5, [(1.0, 1.0, 0.26), (2.76, 0.3, 0.16), (5.4, 0.12, 0.06), (0.0, 0.0, 0.0)], 0.004)
+        2 => c.ring(0, 72, 0.6, [(1.0, 1.0, 0.16), (2.0, 0.55, 0.1), (3.0, 0.3, 0.07), (4.0, 0.16, 0.05)], 0.003)
+        3 => c.ring(0, 72, 0.6, [(1.0, 1.0, 0.24), (2.0, 0.6, 0.2), (3.0, 0.24, 0.12), (4.2, 0.2, 0.07)], 0.003)
+        4 => c.ring(0, 72, 0.8, [(1.0, 1.0, 0.07), (4.0, 0.3, 0.03), (9.2, 0.1, 0.01), (0.0, 0.0, 0.0)], 0.002)
+        5 => {
+            // A frog: a soft voice that goes up a little.
+            c.sing(0, 0.34, 60.0, 0.42, [0.8, 0.7, 0.5, 0.36], 0.05, 0.02)
+            c.sing(0, 0.34, 48.0, 0.3, [0.5, 0.4, 0.6, 0.5], 0.05, 0.03)
+        }
+        _ => { c.ring(0, 48, 0.9, [(1.0, 1.0, 0.14), (1.6, 0.5, 0.09), (2.4, 0.25, 0.05), (0.0, 0.0, 0.0)], 0.002); c.hiss(0, 0.2, 0.012, 0.5) }
+    }
+    let out: Vec<i16> = Vec.with_capacity(c.buf.len())
+    for x in c.buf { let y = rk.clamp(x, -1.2, 1.2); out.push(((y - y * y * y * 0.12) * 28000.0).to_i16()) }
+    out
+}

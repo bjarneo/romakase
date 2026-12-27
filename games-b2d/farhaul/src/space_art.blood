@@ -1,0 +1,98 @@
+/// The pictures of the flight: skies, ships, planets, stations and all that flies.
+namespace game
+
+struct SpaceArt {
+    /// One sky for each sun.
+    skies: Vec<b2d.Image>
+    /// Ships, raiders and small things.
+    things: rk.Sheet
+    /// What a planet is made of.
+    worlds: rk.Sheet
+    /// The stations.
+    docks: rk.Sheet
+    /// For a name that no sheet has.
+    blank: rk.Part
+    hulls: Vec<rk.Part>
+    /// The rooms from above. Number 26 is an empty place.
+    rooms: Vec<rk.Part>
+    rocks: Vec<rk.Part>
+    raiders: Vec<rk.Part>
+    guards: Vec<rk.Part>
+    /// Two for each land, and four that stand on it.
+    patches: Vec<rk.Part>
+    features: Vec<rk.Part>
+    clouds: Vec<rk.Part>
+    cap: rk.Part
+    hole: rk.Part
+    /// Three for each kind of station: its base, the layer with its colour, and the part that turns.
+    stations: Vec<rk.Part>
+    flame: rk.Part
+    flame2: rk.Part
+    nozzle: rk.Part
+    gun: rk.Part
+    spark: rk.Part
+    boom: rk.Part
+    puff: rk.Part
+    shard: rk.Part
+}
+fn sp_parts(s: rk.Sheet, name: str, n: u64) -> Vec<rk.Part> fails { b2d.Error } {
+    let out: Vec<rk.Part> = []
+    for i in 0..n { out.push(s.part("${name}${i}")?) }
+    out
+}
+fn SpaceArt.load(mut g: b2d.Game) -> SpaceArt needs { b2d.Host } fails { b2d.Error } {
+    let things = rk.Sheet.open(mut g, "space")?
+    let worlds = rk.Sheet.open(mut g, "sp_space")?
+    let docks = rk.Sheet.open(mut g, "sp_space2")?
+    let skies: Vec<b2d.Image> = []
+    for i in 0..SUNS { skies.push(g.load_image("sp_sky${i}.jpg")?.centered()) }
+    let rooms = sp_parts(things, "room", ROOMS)?
+    rooms.push(things.part("room99")?)
+    let patches: Vec<rk.Part> = []
+    let features: Vec<rk.Part> = []
+    for i in 0..LANDS {
+        for k in ["a", "b"] { patches.push(worlds.part("p${i}${k}")?) }
+        for k in ["a", "b", "c", "d"] { features.push(if i == 4 && k == "d" { worlds.part("f4a")? } else { worlds.part("f${i}${k}")? }) }
+    }
+    let stations: Vec<rk.Part> = []
+    for i in 0..6u32 { stations.push(docks.part("st${i}")?); stations.push(docks.part("st${i}_tint")?); stations.push(docks.part("st${i}_turn")?) }
+    SpaceArt {
+        blank: things.part("spark")?
+        hulls: sp_parts(things, "hull", 9)?
+        rooms: move rooms
+        rocks: sp_parts(things, "rock", 4)?
+        raiders: sp_parts(things, "r", 11)?
+        guards: sp_parts(things, "g", 6)?
+        clouds: sp_parts(worlds, "pc", 3)?
+        cap: worlds.part("pcap")?
+        hole: worlds.part("phole")?
+        flame: things.part("flame")?
+        flame2: things.part("flame2")?
+        nozzle: things.part("nozzle")?
+        gun: things.part("gun")?
+        spark: things.part("spark")?
+        boom: things.part("boom")?
+        puff: things.part("puff")?
+        shard: things.part("shard")?
+        skies: move skies
+        patches: move patches
+        features: move features
+        stations: move stations
+        things: move things
+        worlds: move worlds
+        docks: move docks
+    }
+}
+/// A part of the sheet with the small things, by its name.
+fn SpaceArt.get(a: SpaceArt, name: str) -> rk.Part { if a.things.parts.lookup(name) is .Some(p) { p } else { a.blank } }
+/// Draw one of them.
+fn sp_put(mut g: b2d.Game, a: Art, name: str, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } { rk.put_with(mut g, a.space.get(name), x, y, angle, sx, sy) }
+
+/// A number from 0 to 1 that belongs to two numbers and a seed, and is always the same.
+fn sp_hash(x: i64, y: i64, seed: u64) -> f32 {
+    let r = b2d.Random.new(((x + 100000) * 7919 + (y + 100000) * 104729).to_u64() * 31 + seed * 977 + 13)
+    let _ = r.range(0.0, 1.0)
+    r.range(0.0, 1.0)
+}
+/// The part of a number after the point, also for a number below 0.
+fn sp_wrap(x: f32, most: f32) -> f32 { x - floor(x / most) * most }

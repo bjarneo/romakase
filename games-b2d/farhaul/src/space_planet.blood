@@ -1,0 +1,273 @@
+/// The planets. A planet is a ball, and the pictures of its land lie around it, so it turns like a real one.
+namespace game
+
+/// How a kind of land takes its colours. The ground below, the two patches, and whether the second one glows.
+struct SpLand { base: b2d.Color, one: b2d.Color, two: b2d.Color, glow: bool, many: u32, many2: u32, size: f32, size2: f32 }
+fn sp_land(p: Planet) -> SpLand {
+    let (c, d, air) = (p.color, hex(p.dark), hex(p.air))
+    match p.land {
+        0 => SpLand { base: hex(c).mix(d, 0.72), one: tone(c, 1.06), two: tone(c, 1.3), glow: false, many: 8, many2: 4, size: 0.66, size2: 0.5 }
+        1 => SpLand { base: hex(0xFF8A3D).mix(air, 0.25), one: hex(c).mix(d, 0.2), two: hex(0xFFB03D), glow: true, many: 13, many2: 4, size: 0.62, size2: 0.62 }
+        2 => SpLand { base: d, one: tone(c, 1.25), two: hex(0xFFFFFF).with_alpha(0.55), glow: false, many: 13, many2: 3, size: 0.6, size2: 0.6 }
+        3 => SpLand { base: hex(c).mix(d, 0.22), one: tone(c, 1.2), two: air, glow: false, many: 10, many2: 5, size: 0.62, size2: 0.48 }
+        4 => SpLand { base: d, one: tone(c, 1.12), two: air, glow: true, many: 9, many2: 7, size: 0.62, size2: 0.6 }
+        5 => SpLand { base: d, one: tone(c, 1.12), two: hex(c).mix(air, 0.55), glow: false, many: 10, many2: 4, size: 0.62, size2: 0.46 }
+        6 => SpLand { base: d, one: tone(c, 1.22), two: air, glow: false, many: 13, many2: 4, size: 0.6, size2: 0.5 }
+        7 => SpLand { base: hex(c).mix(d, 0.8), one: tone(c, 1.05), two: hex(0xFFE08A), glow: true, many: 12, many2: 12, size: 0.6, size2: 0.6 }
+        8 => SpLand { base: hex(c).mix(d, 0.35), one: hex(0xFFE6B0), two: hex(0xFF9FAE), glow: false, many: 7, many2: 4, size: 0.56, size2: 0.5 }
+        9 => SpLand { base: hex(c).mix(d, 0.4), one: hex(0x8FD96F).mix(hex(c), 0.18), two: hex(0xFFFFFF).with_alpha(0.75), glow: false, many: 6, many2: 7, size: 0.56, size2: 0.66 }
+        10 => SpLand { base: d, one: tone(c, 1.15), two: hex(c).mix(air, 0.6), glow: false, many: 13, many2: 4, size: 0.6, size2: 0.52 }
+        _ => SpLand { base: hex(c).mix(d, 0.55), one: tone(c, 1.25), two: hex(c).mix(air, 0.6), glow: false, many: 9, many2: 5, size: 0.62, size2: 0.5 }
+    }
+}
+/// Point number `i` of `n` points that lie evenly on a ball: its length and its width.
+fn sp_even(i: u32, n: u32, shift: f32) -> (f32, f32) {
+    let z = 1.0 - (2.0 * i.to_f32() + 1.0) / n.to_f32()
+    (i.to_f32() * 2.3999632 + shift, std.f32.asin(z * 0.94))
+}
+/// A picture on a ball of radius `r` at 0, 0. (lon, lat) is its middle, `s` its size, and `q` how it lies.
+fn sp_wrapped(mut g: b2d.Game, p: rk.Part, r: f32, lon: f32, lat: f32, s: f32, q: f32, n: u32, c: b2d.Color) needs { b2d.Host } {
+    let (sl, cl) = (sin(lon), cos(lon))
+    let (sb, cb) = (sin(lat), cos(lat))
+    // The middle of the picture in space: right, down and to the eye.
+    let (mx, my, mz) = (cb * sl, sb, cb * cl)
+    if mz < -s { return }
+    let (ex, ez) = (cl, -sl)
+    let (nx, ny, nz) = (-sb * sl, cb, -sb * cl)
+    let (sq, cq) = (sin(q), cos(q))
+    let at: Vec<(f32, f32, f32)> = Vec.with_capacity(((n + 1) * (n + 1)).to_u64())
+    for j in 0..n + 1 {
+        for i in 0..n + 1 {
+            let (u0, v0) = ((i.to_f32() / n.to_f32() * 2.0 - 1.0) * s, (j.to_f32() / n.to_f32() * 2.0 - 1.0) * s)
+            let (u, v) = (u0 * cq - v0 * sq, u0 * sq + v0 * cq)
+            let (x, y, z) = (mx + u * ex + v * nx, my + v * ny, mz + u * ez + v * nz)
+            let l = std.f32.sqrt(x * x + y * y + z * z)
+            let (px, py, pz) = (x / l, y / l, z / l)
+            // What lies behind the ball goes to its rim.
+            if pz < 0.0 { let k = rk.max(0.001, hypot(px, py)); at.push((px / k * r, py / k * r, pz)) } else { at.push((px * r, py * r, pz)) }
+        }
+    }
+    let (w, h) = (p.image.w, p.image.h)
+    for j in 0..n {
+        for i in 0..n {
+            let (a0, a1) = ((j * (n + 1) + i).to_u64(), ((j + 1) * (n + 1) + i).to_u64())
+            let (p0, p1, p2, p3) = (at[a0], at[a0 + 1], at[a1 + 1], at[a1])
+            if p0.2 < 0.0 && p1.2 < 0.0 && p2.2 < 0.0 && p3.2 < 0.0 { continue }
+            let (u0, u1, v0, v1) = (i.to_f32() / n.to_f32() * w, (i.to_f32() + 1.0) / n.to_f32() * w, j.to_f32() / n.to_f32() * h, (j.to_f32() + 1.0) / n.to_f32() * h)
+            g.quad(p.image, b2d.Corner { x: p0.0, y: p0.1, u: u0, v: v0, color: c }, b2d.Corner { x: p1.0, y: p1.1, u: u1, v: v0, color: c }, b2d.Corner { x: p2.0, y: p2.1, u: u1, v: v1, color: c }, b2d.Corner { x: p3.0, y: p3.1, u: u0, v: v1, color: c })
+        }
+    }
+}
+/// How dark a point of the ball is: `q` is its direction against the light, and `f` how far it is from the middle.
+fn sp_shade(q: f32, f: f32) -> f32 {
+    let k = cos(q) * f * 0.93 + std.f32.sqrt(rk.max(0.0, 1.0 - f * f)) * 0.36
+    rk.smooth(rk.clamp((0.42 - k) / 0.85, 0.0, 1.0)) * 0.86
+}
+/// How a planet looks now.
+@derive(Copy)
+struct SpPlanetPose {
+    t: f32 = 0.0
+    /// The direction to the sun.
+    light: f32 = 0.0
+    lamp: bool = false
+    /// The Hush holds it.
+    shut: bool = false
+    /// How many pixels its radius has on the screen. A small ball needs fewer parts.
+    px: f32 = 300.0
+    /// 0 has no words of light around it, for the map.
+    beam: bool = true
+}
+/// Planet number `n` with radius `r`.
+fn sp_planet(mut g: b2d.Game, a: Art, n: u32, x: f32, y: f32, r: f32, o: SpPlanetPose) needs { b2d.Host } {
+    let p = PLANET[n.to_u64()]
+    let l = sp_land(p)
+    let spin = o.t * 0.035 + n.to_f32() * 1.7
+    let tilt = (sp_hash(n.to_i64(), 3, 5) - 0.5) * 0.7
+    let fine: u32 = if o.px > 140.0 { 5 } else if o.px > 60.0 { 4 } else { 3 }
+    let (lx, ly) = (cos(o.light), sin(o.light))
+    g.push()
+    g.move_by(x, y)
+    // The air around it: bright on the side of the sun.
+    let air = hex(p.air)
+    let rings: u32 = if o.px > 100.0 { 32 } else { 18 }
+    let out = r * 1.2
+    for i in 0..rings {
+        let (q0, q1) = (i.to_f32() / rings.to_f32() * TURN, (i.to_f32() + 1.0) / rings.to_f32() * TURN)
+        let k0 = 0.2 + 0.5 * rk.max(0.0, cos(q0 - o.light) * 0.6 + 0.4)
+        let k1 = 0.2 + 0.5 * rk.max(0.0, cos(q1 - o.light) * 0.6 + 0.4)
+        g.quad(a.white, b2d.Corner { x: cos(q0) * r, y: sin(q0) * r, color: air.with_alpha(k0) }, b2d.Corner { x: cos(q1) * r, y: sin(q1) * r, color: air.with_alpha(k1) }, b2d.Corner { x: cos(q1) * out, y: sin(q1) * out, color: air.with_alpha(0.0) }, b2d.Corner { x: cos(q0) * out, y: sin(q0) * out, color: air.with_alpha(0.0) })
+    }
+    g.turn(tilt)
+    let look = o.light - tilt
+    let (tx, ty) = (cos(look), sin(look))
+    sp_ring(mut g, a, n, r, false, o.t)
+    sp_stand(mut g, a, p, n, r, spin, false, tx, ty)
+    g.color(hex(INK))
+    g.circle(0.0, 0.0, r + rk.max(5.0, r * 0.016))
+    g.color(l.base)
+    g.circle(0.0, 0.0, r)
+    // The land.
+    let first = (p.land * 2).to_u64()
+    for i in 0..l.many {
+        let (lon, lat) = sp_even(i, l.many, n.to_f32())
+        sp_wrapped(mut g, a.space.patches[first], r, lon + spin, lat, l.size, i.to_f32() * 2.1, fine, if i % 3 == 0 { l.one.mix(l.base, 0.16) } else { l.one })
+    }
+    if !l.glow { sp_second(mut g, a, l, first + 1, r, n, spin, fine) }
+    // Some have a cap of snow, or holes of old stones.
+    if p.land == 2 || p.land == 10 || p.land == 6 || p.land == 3 {
+        if p.land == 2 { sp_wrapped(mut g, a.space.cap, r, spin, -1.35, 0.55, 0.0, fine, hex(0xFFFFFF)); sp_wrapped(mut g, a.space.cap, r, spin, 1.38, 0.45, 0.0, fine, hex(0xFFFFFF)) } else {
+            for i in 0..4u32 { let (lon, lat) = sp_even(i, 4, n.to_f32() * 2.0 + 0.7); sp_wrapped(mut g, a.space.hole, r, lon + spin, lat, 0.17 + 0.1 * sp_hash(i.to_i64(), n.to_i64(), 9), 0.0, 3, l.one.mix(l.base, 0.35)) }
+        }
+    }
+    // Clouds have their own speed.
+    if p.land != 6 && p.land != 10 {
+        let many: u32 = if p.land == 9 { 6 } else if p.land == 1 || p.land == 4 { 3 } else { 5 }
+        let c = if p.land == 1 { hex(0x5A3A44).with_alpha(0.75) } else if p.land == 11 || p.land == 4 { air.with_alpha(0.5) } else { hex(0xFFFFFF).with_alpha(0.88) }
+        for i in 0..many { let (lon, lat) = sp_even(i, many, n.to_f32() * 3.0 + 1.0); sp_wrapped(mut g, a.space.clouds[(if i == 2 { 2 } else { i % 2 }).to_u64()], r, lon + spin * 1.0 + o.t * 0.02, lat * 0.8, if i == 2 { 0.3 } else { 0.42 }, 0.0, fine, c) }
+    }
+    // The side away from the sun is dark.
+    let dark = hex(0x0B0820).mix(hex(p.dark), 0.18)
+    let radii = [0.0f32, 0.4, 0.68, 0.88, 1.0]
+    let seg: u32 = if o.px > 100.0 { 24 } else { 14 }
+    for j in 0..4u64 {
+        for i in 0..seg {
+            let (q0, q1) = (i.to_f32() / seg.to_f32() * TURN, (i.to_f32() + 1.0) / seg.to_f32() * TURN)
+            let (f0, f1) = (radii[j], radii[j + 1])
+            let (s00, s01, s11, s10) = (sp_shade(q0 - look, f0), sp_shade(q1 - look, f0), sp_shade(q1 - look, f1), sp_shade(q0 - look, f1))
+            if s00 + s01 + s11 + s10 < 0.02 { continue }
+            g.quad(a.white, b2d.Corner { x: cos(q0) * r * f0, y: sin(q0) * r * f0, color: dark.with_alpha(s00) }, b2d.Corner { x: cos(q1) * r * f0, y: sin(q1) * r * f0, color: dark.with_alpha(s01) }, b2d.Corner { x: cos(q1) * r * f1, y: sin(q1) * r * f1, color: dark.with_alpha(s11) }, b2d.Corner { x: cos(q0) * r * f1, y: sin(q0) * r * f1, color: dark.with_alpha(s10) })
+        }
+    }
+    if l.glow { g.blend(.Add); sp_second(mut g, a, l, first + 1, r, n, spin, fine); g.blend(.Alpha) }
+    // A soft light and a sharp one on the side of the sun.
+    g.blend(.Add)
+    g.color(air.with_alpha(0.2))
+    rk.glow_at(mut g, a.glow, tx * r * 0.45, ty * r * 0.45, r * 0.56)
+    g.blend(.Alpha)
+    g.color(air.mix(hex(0xFFFFFF), 0.5).with_alpha(0.85))
+    g.line_width(rk.max(2.0, r * 0.02))
+    g.arc(0.0, 0.0, r * 0.975, look - 1.05, look + 1.05)
+    sp_stand(mut g, a, p, n, r, spin, true, tx, ty)
+    sp_ring(mut g, a, n, r, true, o.t)
+    sp_moons(mut g, a, n, r, o.t, tx, ty)
+    g.turn(-tilt)
+    if o.shut { sp_veil(mut g, a, r, o.t) }
+    if o.beam { sp_lamp_tower(mut g, a, r, o.lamp, o.t) }
+    let _ = lx + ly
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}
+fn sp_second(mut g: b2d.Game, a: Art, l: SpLand, patch: u64, r: f32, n: u32, spin: f32, fine: u32) needs { b2d.Host } {
+    for i in 0..l.many2 {
+        let (lon, lat) = sp_even(i, l.many2, n.to_f32() * 2.0 + 0.9)
+        sp_wrapped(mut g, a.space.patches[patch], r, lon + spin, lat, l.size2, if l.many2 == l.many { i.to_f32() * 2.1 } else { i.to_f32() * 1.3 }, fine, l.two)
+    }
+}
+/// Things that stand on the ball. They lean away from it, and those behind it are drawn before it.
+fn sp_stand(mut g: b2d.Game, a: Art, p: Planet, n: u32, r: f32, spin: f32, front: bool, tx: f32, ty: f32) needs { b2d.Host } {
+    let many: u32 = 24
+    for i in 0..many {
+        let (lon0, lat) = sp_even(i, many, n.to_f32() * 5.0 + 0.3)
+        let lon = lon0 + spin
+        let (x, y, z) = (cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon))
+        if (z > 0.0) != front || z < -0.4 { continue }
+        let far = hypot(x, y)
+        let up = rk.smooth(rk.clamp((far - 0.7) / 0.16, 0.0, 1.0))
+        if up <= 0.02 { continue }
+        let k = r / 900.0 * (2.1 + 1.1 * sp_hash(i.to_i64(), n.to_i64(), 6))
+        let light = rk.clamp(0.62 + 0.5 * (x * tx + y * ty), 0.34, 1.0)
+        g.color(hex(0x2A2350).mix(hex(0xFFFFFF), light))
+        let kind = (p.land * 4 + (sp_hash(i.to_i64(), n.to_i64(), 7) * 3.99).to_u32()).to_u64()
+        let foot = if front { 0.985 } else { 1.0 - 0.1 * z * z }
+        rk.put_with(mut g, a.space.features[kind], x * r * foot, y * r * foot, atan2(y, x) + TURN * 0.25, k * up * (if i % 2 == 0 { 1.0 } else { -1.0 }), k * up * far)
+    }
+}
+/// Planets with a ring around them: number of the planet, its inner and its outer edge.
+fn sp_ring_of(n: u32) -> f32 { match n { 3 | 9 | 14 | 22 | 24 | 19 | 28 => 1.0, _ => 0.0 } }
+fn sp_ring(mut g: b2d.Game, a: Art, n: u32, r: f32, front: bool, t: f32) needs { b2d.Host } {
+    if sp_ring_of(n) == 0.0 { return }
+    let p = PLANET[n.to_u64()]
+    let (c1, c2) = (hex(p.air), hex(p.color).mix(hex(p.air), 0.4))
+    let from = if front { 0.0 } else { TURN * 0.5 }
+    let flat = 0.24
+    // The bands, and stones that go around in them.
+    for b in 0..3u32 {
+        let (r0, r1) = (r * [1.34f32, 1.56, 1.8][b.to_u64()], r * [1.53f32, 1.76, 1.88][b.to_u64()])
+        let c = if b == 1 { c1.with_alpha(0.82) } else { c2.with_alpha(0.62) }
+        for i in 0..18u32 {
+            let (q0, q1) = (from + i.to_f32() / 18.0 * TURN * 0.5, from + (i.to_f32() + 1.0) / 18.0 * TURN * 0.5)
+            g.quad(a.white, b2d.Corner { x: cos(q0) * r0, y: sin(q0) * r0 * flat, color: c }, b2d.Corner { x: cos(q1) * r0, y: sin(q1) * r0 * flat, color: c }, b2d.Corner { x: cos(q1) * r1, y: sin(q1) * r1 * flat, color: c }, b2d.Corner { x: cos(q0) * r1, y: sin(q0) * r1 * flat, color: c })
+        }
+    }
+    for i in 0..26u32 {
+        let q = sp_wrap(i.to_f32() * 0.77 + t * 0.03, TURN)
+        if (q < TURN * 0.5) != front { continue }
+        let f = r * (1.38 + 0.46 * sp_hash(i.to_i64(), 2, 11))
+        let k = r / 900.0 * (0.22 + 0.3 * sp_hash(i.to_i64(), 3, 11))
+        g.color(c1.mix(hex(0xFFFFFF), 0.3))
+        rk.put_with(mut g, a.space.rocks[(i % 4).to_u64()], cos(q) * f, sin(q) * f * flat, i.to_f32() + t * 0.2, k, k)
+    }
+}
+/// Small moons that go around some planets.
+fn sp_moons(mut g: b2d.Game, a: Art, n: u32, r: f32, t: f32, tx: f32, ty: f32) needs { b2d.Host } {
+    let many: u32 = match n { 0 | 7 | 12 | 16 | 20 | 27 => 1, 4 | 11 | 18 | 25 => 2, _ => 0 }
+    for i in 0..many {
+        let q = t * (0.05 - 0.015 * i.to_f32()) + n.to_f32() + i.to_f32() * 2.6
+        let (mx, my) = (cos(q) * r * (1.42 + 0.22 * i.to_f32()), sin(q) * r * (1.12 + 0.2 * i.to_f32()))
+        let m = r * (0.13 - 0.035 * i.to_f32())
+        let c = hex(PLANET[n.to_u64()].air).mix(hex(0x9A94B0), 0.45)
+        g.color(hex(INK))
+        g.circle(mx, my, m + r * 0.012)
+        g.color(c.mix(hex(INK), 0.5))
+        g.circle(mx, my, m)
+        g.color(c)
+        g.circle(mx + tx * m * 0.12, my + ty * m * 0.12, m * 0.86)
+        g.color(c.mix(hex(INK), 0.25))
+        for (ex, ey, er) in [(-0.3f32, -0.2f32, 0.22f32), (0.3, 0.25, 0.16), (0.1, -0.5, 0.12), (-0.25, 0.45, 0.13)] { g.ellipse(mx + ex * m, my + ey * m, er * m, er * m * 0.85) }
+        let _ = a
+    }
+}
+/// The tower with the lamp on top of a planet. When it burns, its light turns and one sees it from far away.
+fn sp_lamp_tower(mut g: b2d.Game, a: Art, r: f32, lit: bool, t: f32) needs { b2d.Host } {
+    let k = r / 900.0
+    let y = -r - 190.0 * k
+    if lit {
+        g.blend(.Add)
+        for i in 0..2u32 {
+            // Two wide beams that turn.
+            let q = t * 0.35 + i.to_f32() * TURN * 0.5
+            let long = 2100.0 * k
+            let c = hex(0xFFE9A0)
+            let (x0, y0, x1, y1) = (cos(q - 0.12) * long, y + sin(q - 0.12) * long, cos(q + 0.12) * long, y + sin(q + 0.12) * long)
+            g.quad(a.white, b2d.Corner { x: 0.0, y, color: c.with_alpha(0.5) }, b2d.Corner { x: 0.0, y, color: c.with_alpha(0.5) }, b2d.Corner { x: x0, y: y0, color: c.with_alpha(0.0) }, b2d.Corner { x: x1, y: y1, color: c.with_alpha(0.0) })
+        }
+        g.color(hex(0xFFE08A).with_alpha(0.75))
+        rk.glow_at(mut g, a.glow, 0.0, y, 420.0 * k * (1.0 + 0.06 * sin(t * 2.0)))
+        g.blend(.Alpha)
+    }
+    g.color(hex(INK))
+    g.polygon([-44.0 * k, -r + 24.0 * k, -24.0 * k, y + 40.0 * k, 24.0 * k, y + 40.0 * k, 44.0 * k, -r + 24.0 * k])
+    g.color(hex(0xC9B8A0))
+    g.polygon([-34.0 * k, -r + 24.0 * k, -16.0 * k, y + 40.0 * k, 16.0 * k, y + 40.0 * k, 34.0 * k, -r + 24.0 * k])
+    g.color(hex(0xE0703F))
+    g.polygon([-29.0 * k, -r - 20.0 * k, -25.0 * k, -r - 54.0 * k, 25.0 * k, -r - 54.0 * k, 29.0 * k, -r - 20.0 * k])
+    g.color(hex(0xFFFFFF))
+    draw_sign(mut g, a, if lit { SIGN_LAMP } else { SIGN_DARK }, 0.0, y - 10.0 * k, 0.0, 2.7 * k)
+    g.color(hex(0xFFFFFF))
+}
+/// The dark veil of The Hush around the last planet.
+fn sp_veil(mut g: b2d.Game, a: Art, r: f32, t: f32) needs { b2d.Host } {
+    g.color(hex(0x05030F).with_alpha(0.55))
+    g.circle(0.0, 0.0, r * 1.06)
+    for i in 0..14u32 {
+        let k = i.to_f32()
+        let q = k * 0.449 + t * 0.09 * (if i % 2 == 0 { 1.0 } else { -1.0 })
+        let f = r * (1.0 + 0.12 * sin(t * 0.7 + k * 1.9))
+        g.color(hex(0x120A26).with_alpha(0.82))
+        g.circle(cos(q) * f, sin(q) * f, r * (0.24 + 0.05 * sin(t + k)))
+    }
+    let _ = a
+    g.color(hex(0x8C7BFF).with_alpha(0.5 + 0.2 * sin(t * 1.4)))
+    g.line_width(r * 0.012)
+    for i in 0..5u32 { let q = i.to_f32() * 1.257 + t * 0.2; g.arc(0.0, 0.0, r * (1.18 + 0.03 * i.to_f32()), q, q + 0.7) }
+}

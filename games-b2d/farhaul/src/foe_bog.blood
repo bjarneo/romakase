@@ -1,0 +1,103 @@
+/// The swamp: Mud Blob, Reed Stalker, Bubble Toad and Bog Lamp.
+namespace game
+
+fn Ground.fo_bog(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind) {
+    let speed = kind.speed * s.quick
+    match f.kind {
+        // At half of its life it is two. Two halves that meet are one again.
+        44 => {
+            if f.part == 0 && f.life < f.full * 0.55 && f.mood != FO_ACT {
+                f.part = 1
+                f.size *= 0.74
+                f.r *= 0.74
+                f.full *= 0.6
+                f.life = rk.min(f.life, f.full)
+                f.m = 5.0
+                w.fo_child(44, f.x + 34.0, f.y + 10.0, f.size, 0.5)
+                f.px = -170.0
+                f.kick(0.3)
+                w.burst(f.x, f.y, 24.0, 4, 0xA8765A, 9, 200.0)
+                w.fo_say(mut ears, "fo_splash", f.x, f.y, 0.9, 0.8)
+            }
+            if f.part == 1 {
+                f.m -= s.dt
+                if f.m <= 0.0 && f.m > -5.0 {
+                    for j in 0..w.foes.len() {
+                        let o = w.foes[j]
+                        if j == i || o.kind != 44 || o.part != 1 || o.gone || hypot(o.x - f.x, o.y - f.y) > f.r + o.r + 12.0 { continue }
+                        o.gone = true
+                        w.foes[j] = o
+                        f.part = 0
+                        f.size /= 0.74
+                        f.r /= 0.74
+                        f.life += o.life
+                        f.full = rk.max(f.full * 1.67, f.life)
+                        f.grow = 0.7
+                        f.kick(0.3)
+                        w.fo_say(mut ears, "fo_gulp", f.x, f.y, 0.8, 0.9)
+                        break
+                    }
+                }
+            }
+            match f.mood {
+                2 => { let k = 0.5 + 0.5 * sin(f.age * 6.0); f.want(s.wx, s.wy, speed * k * 1.4); f.squash = rk.clamp(f.squash + (0.12 * k - 0.06) * s.dt * 6.0, -0.3, 0.3); if s.far < 190.0 && f.wait <= 0.0 { f.to(FO_SIGN) } }
+                3 => { f.want(0.0, 0.0, 0.0); f.squash = rk.max(-0.38, f.squash - s.dt * 1.8); if f.t > kind.sign { f.to(FO_ACT); f.push(atan2(s.dy, s.dx), rk.clamp(s.far / 0.58, 140.0, 360.0)); f.grip = 0.0; f.vz = 270.0; f.kick(0.4); w.fo_voice(mut ears, f, "bite", 0.8) } }
+                4 => { f.grip = 0.0; f.open_to = 1.0; if f.landed || f.t > 1.0 { let _ = w.fo_bite(b, mut ears, f, f.r + 24.0, 200.0, 1); w.fo_zone(B_GLUE, f.x, f.y, 52.0 * f.size, 2.6, 0x8A5A44); w.fo_say(mut ears, "fo_splash", f.x, f.y, 0.8, 0.8); f.vx = 0.0; f.vy = 0.0; f.kick(-0.3); f.to(FO_REST) } }
+                _ => { f.want(0.0, 0.0, 0.0); if f.t > 0.8 { f.to(FO_HUNT); f.wait = w.random.range(0.8, 1.7) } }
+            }
+        }
+        // One sees only reeds. Then a long spear comes out of them.
+        45 => match f.mood {
+            2 => {
+                f.want(0.0, 0.0, 0.0)
+                f.hide = 0.0
+                if f.how == 9 { if w.fo_dig(mut ears, mut f, s, 120.0, 190.0, 260.0) { f.how = 0; f.hide = 1.0; f.to(FO_IDLE); f.play = 4; f.awake = false }; return }
+                if f.wait <= 0.0 { if s.far > 270.0 { f.how = 9 } else { f.to(FO_SIGN); f.ax = atan2(s.dy, s.dx); w.fo_line(f.x, f.y, f.ax, 235.0 * f.size, 13.0, kind.sign + 0.06, 0xFFFFFF) } }
+            }
+            3 => { f.want(0.0, 0.0, 0.0); f.dir = f.ax; f.q_to = -0.6; f.lean_to = -0.16; if f.t > kind.sign { f.to(FO_ACT); w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 0.7, 1.5); w.fo_voice(mut ears, f, "bite", 0.6) } }
+            4 => {
+                f.want(0.0, 0.0, 0.0)
+                f.dir = f.ax
+                f.q_to = 2.2
+                f.lean_to = 0.18
+                if f.t > 0.26 { f.bag += 1; if f.bag % 3 != 0 { f.to(FO_SIGN); f.t = 0.12; f.ax = atan2(s.dy, s.dx); w.fo_line(f.x, f.y, f.ax, 235.0 * f.size, 13.0, kind.sign - 0.06, 0xFFFFFF) } else { f.to(FO_REST) } }
+            }
+            _ => { f.q_to = 0.0; f.want(0.0, 0.0, 0.0); f.lean_to = 0.1; if f.t > 1.3 { f.to(FO_HUNT); f.wait = w.random.range(0.5, 1.1); if w.random.chance(0.4) { f.how = 9 } } }
+        }
+        // Large, slow bubbles that follow the hauler.
+        46 => match f.mood {
+            2 => {
+                f.p_to = 0.0
+                // It moves in jumps.
+                if f.z <= 0.0 { f.want(0.0, 0.0, 0.0); f.grip = 12.0; f.m -= s.dt; if f.m <= 0.0 { f.m = w.random.range(0.5, 1.0); f.keep(s, 180.0, 300.0, speed * 2.2); f.vx = f.wx; f.vy = f.wy; f.vz = 210.0; f.kick(0.2) } } else { f.grip = 0.0 }
+                if f.z <= 0.0 && s.far < 400.0 && f.wait <= 0.0 { f.to(FO_SIGN); w.fo_voice(mut ears, f, "wake", 0.8) }
+            }
+            3 => { f.want(0.0, 0.0, 0.0); f.p_to = 1.0; f.squash = rk.min(0.2, f.squash + s.dt); if f.t > kind.sign { f.to(FO_ACT) } }
+            4 => {
+                f.want(0.0, 0.0, 0.0)
+                f.p_to = 1.0
+                let many = if f.elder { 5u32 } else { 3 }
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.22 { f.n += 1; f.kick(-0.14); let k = f.dir + (q.to_f32() - (many - 1).to_f32() * 0.5) * 0.34; w.fo_add(Bad { x: f.x + cos(k) * 30.0, y: f.y + sin(k) * 30.0, z: 30.0, vx: cos(k) * 135.0, vy: sin(k) * 135.0, kind: B_BUBBLE, r: 21.0, left: 3.6, turn: 0.75 }); w.fo_say(mut ears, "fo_pop", f.x, f.y, 0.7, 0.7 + 0.1 * q.to_f32()) }
+                if q >= many && f.t > many.to_f32() * 0.22 + 0.2 { f.to(FO_REST) }
+            }
+            _ => { f.p_to = 0.0; f.want(0.0, 0.0, 0.0); if f.t > 0.9 { f.to(FO_HUNT); f.wait = w.random.range(1.5, 2.6) } }
+        }
+        // Always a little ahead. When one comes near, it is somewhere else, and sends small lights.
+        _ => {
+            f.hover = 30.0 + 10.0 * sin(f.age * 2.2)
+            match f.mood {
+                2 => { f.fade = rk.min(1.0, f.fade + s.dt * 4.0); f.keep(s, 160.0, 270.0, speed); if s.far < 100.0 || s.far < 380.0 && f.wait <= 0.0 { f.to(FO_SIGN); w.fo_voice(mut ears, f, "wake", 0.7) } }
+                3 => { f.want(0.0, 0.0, 0.0); f.p_to = 1.0; f.fade = rk.max(0.0, 1.0 - f.t / kind.sign); f.squash = rk.min(0.3, f.squash + s.dt * 1.5); if f.t > kind.sign { let (x, y) = (f.x, f.y); let k = atan2(s.dy, s.dx) + w.random.range(-0.9, 0.9); let (tx, ty) = (s.x + cos(k) * 190.0, s.y + sin(k) * 190.0); if w.fo_open(tx, ty) { f.x = tx; f.y = ty }; w.burst(x, y, 40.0, 1, 0x9BE5B0, 5, 100.0); w.burst(f.x, f.y, 40.0, 0, 0xD0FFE0, 6, 140.0); f.to(FO_ACT) } }
+                4 => {
+                    f.want(0.0, 0.0, 0.0)
+                    f.p_to = 0.0
+                    f.fade = rk.min(1.0, f.fade + s.dt * 5.0)
+                    if f.once(0, 0.3) { for q in 0..(if f.elder { 5u32 } else { 3 }) { let k = atan2(s.dy, s.dx) + (q.to_f32() - 1.0) * 0.7; w.fo_add(Bad { x: f.x, y: f.y, z: 34.0, vx: cos(k) * 165.0, vy: sin(k) * 165.0, kind: B_SPIT, r: 12.0, left: 2.6, turn: 1.3, color: 0x9BFFB8 }) }; w.fo_voice(mut ears, f, "bite", 0.8) }
+                    if f.t > 0.6 { f.to(FO_REST) }
+                }
+                _ => { f.fade = 1.0; f.want(-s.dx, -s.dy, speed * 0.5); if f.t > 0.8 { f.to(FO_HUNT); f.wait = w.random.range(1.6, 2.6) } }
+            }
+        }
+    }
+}

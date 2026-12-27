@@ -1,0 +1,505 @@
+/// What the later guardians do: Seven Cuts, the Night Shift, the Wrecker, the Carrion Queen, the Compactor, the Corpse Eater and the Hush.
+namespace game
+
+/// One, and then seven. A mirror is in front of it, until it shines itself.
+fn Ground.bo_prism(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    let phase = w.boss.phase
+    match f.mood {
+        2 => { f.p_to = 1.0; f.hover = 46.0 + 12.0 * sin(f.age * 2.0); f.keep(s, 190.0, 300.0, kind.speed); if f.wait <= 0.0 { w.bo_pick(mut ears, mut f, 4, 3) } }
+        3 => { f.p_to = 0.0; f.want(0.0, 0.0, 0.0); f.hover = 80.0; f.open_to = 0.7; f.lean_to = 0.06 * sin(f.t * 24.0); if f.t > kind.sign { f.to(FO_ACT); f.ax = atan2(s.dy, s.dx); w.fo_say(mut ears, if f.how == 1 { "fo_ice" } else { "fo_charge" }, f.x, f.y, 1.0, 1.0) } }
+        4 => match f.how {
+            0 => {
+                // Light in lines, that turn a little each time.
+                f.want(0.0, 0.0, 0.0)
+                f.open_to = 1.0
+                let many = 3 + phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.55 { f.n += 1; let arms = 4 + phase; let a = atan2(s.dy, s.dx); for e in 0..arms { w.fo_line(f.x, f.y, a + e.to_f32() * TURN / arms.to_f32(), 760.0, 17.0, 0.7, 0xFFFFFF) } }
+                if f.t > many.to_f32() * 0.55 + 0.6 { f.to(FO_REST) }
+            }
+            1 => {
+                // It breaks in seven.
+                if f.once(0, 0.0) {
+                    f.under = true
+                    f.hide = 1.0
+                    f.fade = 0.0
+                    f.m = f.life
+                    w.shake += 12.0
+                    w.burst(f.x, f.y, 110.0, 3, 0xFFFFFF, 18, 380.0)
+                    for q in 0..7u32 { let k = q.to_f32() * TURN / 7.0; w.foes.push(Foe { x: f.x + cos(k) * 30.0, y: f.y + sin(k) * 30.0, z: 70.0, hover: 34.0, kind: 54, r: 27.0, size: 0.4, life: f.life, full: f.full, part: q + 1, empty: true, awake: true, mood: FO_HUNT, seed: q.to_f32() * 3.7, grow: 0.3, vx: cos(k) * 380.0, vy: sin(k) * 380.0, wait: 1.2 + q.to_f32() * 0.55 }) }
+                }
+                f.want(s.dx, s.dy, rk.min(80.0, s.far))
+                if f.t > 8.5 + phase.to_f32() * 1.5 || f.m - f.life > f.full * 0.13 {
+                    // Together again, and it needs a moment.
+                    let (x, y) = (w.map.lair_x, w.map.lair_y)
+                    for j in 0..w.foes.len() { let o = w.foes[j]; if o.kind == 54 && o.part > 0 { o.gone = true; w.foes[j] = o; w.burst(o.x, o.y, 40.0, 0, RAIN[((o.part - 1) % 7).to_u64()], 8, 240.0) } }
+                    f.x = x
+                    f.y = y
+                    f.under = false
+                    f.hide = 0.0
+                    f.fade = 1.0
+                    f.grow = 1.0
+                    f.kick(0.4)
+                    f.dizzy = 3.0
+                    w.boss.count = 0
+                    w.fo_say(mut ears, "fo_ice", f.x, f.y, 1.0, 0.8)
+                    w.burst(x, y, 90.0, 2, 0xFFFFFF, 2, 80.0)
+                    f.to(FO_REST)
+                }
+            }
+            2 => {
+                // Seven colours at the same time.
+                f.want(0.0, 0.0, 0.0)
+                let many = 3 + phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.42 { f.n += 1; f.kick(-0.1); let a = atan2(s.dy, s.dx) + (if q % 2 == 1 { 0.13 } else { 0.0 }); for e in 0..7u32 { w.fo_shoot(B_SPIT, f.x, f.y, 60.0, a + (e.to_f32() - 3.0) * 0.26, 235.0, RAIN[e.to_u64()]) }; w.fo_say(mut ears, "fo_note", f.x, f.y, 0.9, 0.9 + 0.15 * q.to_f32()) }
+                if f.t > many.to_f32() * 0.42 + 0.3 { f.to(FO_REST) }
+            }
+            _ => {
+                // Crystals fall in rings around it.
+                f.want(0.0, 0.0, 0.0)
+                let q = f.n
+                if q < 4 && f.t > q.to_f32() * 0.32 { f.n += 1; let r = 110.0 + 105.0 * q.to_f32(); let many = 6 + 4 * q; let skip = w.random.below(many.to_u64()).to_u32(); for e in 0..many { if e == skip || e == (skip + 1) % many { continue }; let k = e.to_f32() * TURN / many.to_f32(); let (x, y) = (f.x + cos(k) * r, f.y + sin(k) * r); if w.fo_open(x, y) { w.fo_mark(B_SPIKE, x, y, 40.0, 0.85, 99, 0xCFF3FF) } } }
+                if f.t > 1.6 { f.to(FO_REST) }
+            }
+        }
+        _ => { f.p_to = 0.0; w.bo_rest(mut f, 0.8) }
+    }
+    let _ = b
+}
+/// One of the seven: it flies in a circle around the hauler, and runs through the middle when it is its turn.
+fn Ground.bo_shard(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    f.t += 0.0
+    f.grow += (1.0 - f.grow) * rk.ease(5.0, s.dt)
+    f.dir = atan2(s.dy, s.dx)
+    f.hover = 30.0 + 8.0 * sin(f.age * 3.0 + f.seed)
+    // All parts show the life of the whole one.
+    for o in w.foes { if o.kind == 54 && o.part == 0 { f.life = rk.max(1.0, o.life) } }
+    if !s.see { f.want(0.0, 0.0, 0.0); return }
+    match f.mood {
+        3 => { f.want(0.0, 0.0, 0.0); f.dir = f.ax; f.squash = rk.min(0.3, f.squash + s.dt * 1.4); if f.t > 0.6 { f.to(FO_ACT); f.push(f.ax, 560.0); w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 0.7, 1.5) } }
+        4 => { f.grip = 0.2; f.dir = f.ax; if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 18.0, 200.0, 1) { f.n = 1 }; if f.t > 0.8 { f.to(FO_HUNT); f.wait = 3.8 - 0.4 * w.boss.phase.to_f32() } }
+        _ => {
+            let k = w.boss.t * 0.7 + f.part.to_f32() * TURN / 7.0
+            let (dx, dy) = (s.x + cos(k) * 235.0 - f.x, s.y + sin(k) * 235.0 - f.y)
+            let far = rk.max(1.0, hypot(dx, dy))
+            f.want(dx / far, dy / far, rk.min(330.0, far * 4.0))
+            if f.wait <= 0.0 { f.to(FO_SIGN); f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 460.0, 22.0, 0.65); w.fo_say(mut ears, "fo_note", f.x, f.y, 0.6, 0.8 + 0.12 * f.part.to_f32()) }
+        }
+    }
+    let _ = kind
+}
+
+/// The caretaker. Doors of light come down in the arena, and its lamp looks for the hauler.
+fn Ground.bo_night(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    let phase = w.boss.phase
+    match f.mood {
+        2 => { f.want(s.wx, s.wy, if s.far > 170.0 { kind.speed * (1.0 + 0.2 * phase.to_f32()) } else { 0.0 }); w.bo_steps(mut ears, mut f); if f.wait <= 0.0 { w.bo_pick(mut ears, mut f, 3 + phase, 3) } }
+        3 => {
+            f.want(0.0, 0.0, 0.0)
+            match f.how {
+                2 => { f.lean_to = 0.12; f.go = 1.0; f.walk += s.dt * 14.0; if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 640.0, 58.0, kind.sign + 0.1) }; f.dir = f.ax; if f.t > kind.sign { f.to(FO_ACT); f.dir = f.ax; f.push(f.ax, 430.0); w.fo_voice(mut ears, f, "bite", 1.0) } }
+                _ => { f.open_to = 0.7; f.lean_to = -0.06; if f.t > kind.sign { f.to(FO_ACT); f.ax = atan2(s.dy, s.dx) } }
+            }
+        }
+        4 => match f.how {
+            0 => {
+                // The doors are closed.
+                f.want(0.0, 0.0, 0.0)
+                if f.once(0, 0.0) { w.bo_doors(s, 3 + phase, 1.1, 2.6, 0xFF9A3A); w.fo_say(mut ears, "fo_door", f.x, f.y, 1.0, 0.8); w.fo_say(mut ears, "fo_gong", f.x, f.y, 0.8, 1.0) }
+                if f.t > 1.0 { let q = f.n; if q < 3 + phase && f.t > 1.0 + q.to_f32() * 0.5 { f.n += 1; w.fo_fan(B_BOLT, f.x + cos(f.dir) * 80.0, f.y + sin(f.dir) * 40.0, 100.0, atan2(s.dy, s.dx), 0.5, 3, 250.0, 0xFFFFFF); w.fo_say(mut ears, "fo_shot", f.x, f.y, 0.7, 1.2) } }
+                if f.t > 3.2 { f.to(FO_REST) }
+            }
+            1 => {
+                // The light of the lamp goes from side to side.
+                f.want(0.0, 0.0, 0.0)
+                let many = 9 + 3 * phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.14 { f.n += 1; let k = q.to_f32() / (many - 1).to_f32(); let a = f.ax + (k * 2.0 - 1.0) * 1.1 * f.side; f.dir = a; w.fo_line(f.x, f.y, a, 620.0, 24.0, 0.62, 0xFFE9A0) }
+                if f.t > many.to_f32() * 0.14 + 0.7 { f.side = -f.side; if phase >= 2 && w.boss.n == 0 { w.boss.n = 1; f.to(FO_ACT); f.ax = atan2(s.dy, s.dx) } else { f.to(FO_REST) } }
+            }
+            2 => {
+                // It cleans the floor, and the floor is wet then.
+                f.grip = 0.2
+                f.go = 1.0
+                f.lean_to = 0.14
+                if f.t > f.n.to_f32() * 0.16 { f.n += 1; w.fo_zone(B_ICE, f.x - cos(f.ax) * 30.0, f.y - sin(f.ax) * 30.0, 62.0, 5.0, 0xA8E0F0) }
+                if w.fo_bite(b, mut ears, f, f.r + 22.0, 480.0, 1) { w.fo_say(mut ears, "fo_clang", f.x, f.y, 1.0, 0.7) }
+                if f.bump || f.t > 0.3 && w.bo_out(f.x, f.y) > 490.0 { f.vx = 0.0; f.vy = 0.0; f.to(FO_REST); f.dizzy = 2.0; w.boss.count = 0; w.shake += 14.0; w.fo_say(mut ears, "fo_clang", f.x, f.y, 1.0, 0.5); return }
+                if f.t > 1.35 { f.to(FO_REST) }
+            }
+            3 => {
+                // Keys that find each door, and each hauler.
+                f.want(0.0, 0.0, 0.0)
+                let many = 3 + phase
+                if f.n < many && f.t > f.n.to_f32() * 0.28 { let k = atan2(s.dy, s.dx) + (f.n.to_f32() - 1.5) * 0.7; f.n += 1; w.fo_add(Bad { x: f.x + cos(k) * 60.0, y: f.y + sin(k) * 60.0, z: 60.0, vx: cos(k) * 250.0, vy: sin(k) * 250.0, kind: B_THORN, r: 17.0, left: 4.0, turn: 1.5 }); w.fo_say(mut ears, "fo_clang", f.x, f.y, 0.6, 1.6) }
+                if f.t > many.to_f32() * 0.28 + 0.4 { f.to(FO_REST) }
+            }
+            _ => { f.want(0.0, 0.0, 0.0); if f.once(0, 0.0) { w.bo_call(f, 28, 2, 1.0); w.fo_say(mut ears, "fo_honk", f.x, f.y, 1.0, 0.8) }; if f.t > 0.7 { f.to(FO_REST) } }
+        }
+        _ => { w.bo_rest(mut f, 0.7) }
+    }
+}
+
+/// He lives in the ship that he lost. In it nobody can hurt him, and its cannons still work.
+fn Ground.bo_captain(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    let phase = w.boss.phase
+    match f.mood {
+        2 => {
+            f.p_to = 0.0
+            f.keep(s, 150.0, 260.0, kind.speed * (1.0 + 0.15 * phase.to_f32()))
+            if s.far >= 150.0 && s.far <= 260.0 { f.want(-s.dy * f.side, s.dx * f.side, kind.speed) }
+            w.bo_steps(mut ears, mut f)
+            if f.wait <= 0.0 { w.bo_pick(mut ears, mut f, 3 + (if phase > 0 { 1 } else { 0 }), 3) }
+        }
+        3 => {
+            f.want(0.0, 0.0, 0.0)
+            match f.how {
+                0 => { f.open_to = 1.0; f.lean_to = -0.08; if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 330.0, 74.0, kind.sign - 0.1) }; f.dir = f.ax; if f.t > kind.sign - 0.1 { f.to(FO_ACT); f.dir = f.ax; f.push(f.ax, 640.0); w.fo_voice(mut ears, f, "bite", 1.0) } }
+                3 => { f.p_to = 1.0; f.lean_to = 0.08 * sin(f.t * 30.0); if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 620.0, 70.0, kind.sign + 0.1) }; if f.t > kind.sign { f.to(FO_ACT); f.push(f.ax, 480.0); w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 1.0, 0.5) } }
+                _ => { if f.how == 1 { f.p_to = 1.0 } else { f.open_to = 1.0 }; if f.t > kind.sign { f.to(FO_ACT); f.ax = atan2(s.dy, s.dx); if f.how == 1 { w.fo_say(mut ears, "fo_gong", f.x, f.y, 1.0, 1.3) } else { w.fo_say(mut ears, "fo_splash", f.x, f.y, 1.0, 0.5) } } }
+            }
+        }
+        4 => match f.how {
+            0 => {
+                f.grip = 1.4
+                f.open_to = 1.0
+                if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 30.0, 360.0, 1) { f.n = 1; w.fo_say(mut ears, "fo_clang", f.x, f.y, 1.0, 1.0) }
+                if f.t > 0.5 { if w.boss.n < 1 + phase { w.boss.n += 1; f.to(FO_SIGN); f.t = 0.2 } else { f.to(FO_REST) } }
+            }
+            1 => {
+                // All cannons.
+                f.want(0.0, 0.0, 0.0)
+                f.p_to = 1.0
+                let many = 6 + 3 * phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.26 {
+                    f.n += 1
+                    f.kick(-0.08)
+                    let (x, y) = w.fo_lead(s, 0.7)
+                    let off: f32 = if q % 2 == 0 { 20.0 } else { 170.0 }
+                    w.fo_throw(B_STONE, f.x - 60.0 * f.face, f.y, 120.0, x + w.random.range(-off, off), y + w.random.range(-off, off), 1.0, 21.0, 99, 0xFFFFFF)
+                    if q % 3 == 1 { for e in 0..8u32 { w.fo_shoot(B_SHOT, f.x, f.y, 40.0, (e.to_f32() + 0.33 * q.to_f32()) * TURN / 8.0, 200.0, 0xFFFFFF) } }
+                    w.burst(f.x - 30.0 * f.face, f.y, 120.0, 1, 0xE8E0F0, 5, 160.0)
+                    w.fo_say(mut ears, "fo_shot", f.x, f.y, 1.0, 0.5)
+                }
+                if f.t > many.to_f32() * 0.26 + 0.6 { f.to(FO_REST) }
+            }
+            2 => {
+                // The sea comes over the arena, with a gap in each wave.
+                f.want(0.0, 0.0, 0.0)
+                f.open_to = 0.8
+                let many = 2 + phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 1.15 {
+                    f.n += 1
+                    let a = f.ax + q.to_f32() * TURN * 0.25
+                    let gap = w.random.range(-5.0, 4.0).to_i32()
+                    for i in -8..9i32 { if i >= gap && i <= gap + 2 { continue }; let off = i.to_f32() * 60.0; let (x, y) = (w.map.lair_x - cos(a) * 520.0 - sin(a) * off, w.map.lair_y - sin(a) * 520.0 + cos(a) * off); w.fo_add(Bad { x, y, z: 24.0, vx: cos(a) * 250.0, vy: sin(a) * 250.0, kind: B_DROP, r: 21.0, left: 4.1, color: 0x7FD8F0 }) }
+                    w.fo_say(mut ears, "fo_splash", f.x, f.y, 1.0, 0.5)
+                }
+                if f.t > many.to_f32() * 1.15 + 0.8 { f.to(FO_REST) }
+            }
+            _ => {
+                // The ship goes over the ground, from one side of the arena to the other.
+                f.grip = 0.0
+                f.p_to = 1.0
+                f.lean_to = 0.06 * sin(f.t * 26.0)
+                if w.random.chance(s.dt * 30.0) { w.burst(f.x, f.y, 6.0, 4, 0xBFF0FF, 1, 160.0) }
+                if w.fo_bite(b, mut ears, f, f.r + 20.0, 460.0, 1) { w.fo_say(mut ears, "fo_thud", f.x, f.y, 1.0, 0.8) }
+                if f.bump || f.t > 0.25 && w.bo_out(f.x + f.vx * 0.06, f.y + f.vy * 0.06) > 500.0 {
+                    w.shake += 12.0
+                    w.fo_say(mut ears, "fo_boom", f.x, f.y, 1.0, 1.0)
+                    w.fo_ring(f.x, f.y, 260.0, 280.0, 0xFFFFFF)
+                    if w.boss.n < 2 + phase { w.boss.n += 1; f.t = 0.0; f.ax = atan2(s.dy, s.dx); f.push(f.ax, 480.0 + 30.0 * phase.to_f32()) } else { f.vx = 0.0; f.vy = 0.0; f.p_to = 0.0; f.to(FO_REST); f.dizzy = 3.0; w.boss.count = 0; return }
+                }
+                if f.t > 2.4 { f.to(FO_REST) }
+            }
+        }
+        _ => { w.bo_rest(mut f, 0.7) }
+    }
+}
+
+/// Eggs that sleep in the arena. Who touches one wakes the lightning in it.
+fn Ground.bo_eggs(mut w: Ground, many: u32) {
+    let there = 0u32
+    for e in w.bads { if e.kind == B_EGG { there += 1 } }
+    for q in 0..many {
+        if there + q >= 9 { return }
+        let (k, r) = (w.random.range(0.0, TURN), w.random.range(90.0, 440.0))
+        let (x, y) = (w.map.lair_x + cos(k) * r, w.map.lair_y + sin(k) * r)
+        if w.fo_open(x, y) && hypot(x - w.hero.x, y - w.hero.y) > 100.0 { w.fo_add(Bad { x, y, z: 0.0, kind: B_EGG, r: 23.0, left: w.random.range(9.0, 13.0) }) }
+    }
+}
+/// She brings the thunder with her. Do not touch the eggs.
+fn Ground.bo_hen(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    let phase = w.boss.phase
+    match f.mood {
+        2 => { f.keep(s, 140.0, 270.0, kind.speed); w.bo_steps(mut ears, mut f); f.lean_to = 0.06 * sin(f.walk); if f.wait <= 0.0 { w.bo_pick(mut ears, mut f, 4 + (if phase > 0 { 1 } else { 0 }), 3) } }
+        3 => {
+            f.want(0.0, 0.0, 0.0)
+            match f.how {
+                0 => { f.lean_to = -0.14; if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx); let far = rk.clamp(s.far, 90.0, 260.0); f.hx = f.x + cos(f.ax) * far; f.hy = f.y + sin(f.ax) * far; w.fo_mark(B_SIGN, f.hx, f.hy, 74.0, 0.62, 99, 0xFFFFFF) }; f.dir = f.ax; if f.t > 0.42 { f.to(FO_ACT); let (dx, dy) = (f.hx - f.x, f.hy - f.y); let far = rk.max(1.0, hypot(dx, dy)); let go = rk.max(0.0, far - 90.0); f.push(f.ax, go / 0.22) } }
+                3 => { f.go = 1.0; f.walk += s.dt * 20.0; f.open_to = 1.0; if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx) + (if w.boss.n % 2 == 0 { 0.35 } else { -0.35 }); w.fo_path(f.x, f.y, f.ax, 400.0, 56.0, kind.sign * 0.8) }; f.dir = f.ax; if f.t > kind.sign * 0.8 { f.to(FO_ACT); f.dir = f.ax; f.push(f.ax, 600.0); w.fo_voice(mut ears, f, "bite", 1.0) } }
+                _ => { f.open_to = 0.8; f.p_to = 1.0; f.squash = rk.max(-0.2, f.squash - s.dt); if f.t > kind.sign { f.to(FO_ACT); f.kick(0.3); w.fo_voice(mut ears, f, "wake", 1.0) } }
+            }
+        }
+        4 => match f.how {
+            0 => {
+                // Pick, pick, pick.
+                f.grip = if f.t < 0.2 { 0.0 } else { 14.0 }
+                if f.t >= 0.2 { f.want(0.0, 0.0, 0.0) }
+                f.lean_to = 0.5
+                if f.once(0, 0.2) { if hypot(w.hero.x - f.hx, w.hero.y - f.hy) < 74.0 { let _ = w.fo_hit(b, mut ears, 1, f.x, f.y, 300.0) }; w.shake += 7.0; w.fo_say(mut ears, "fo_thud", f.hx, f.hy, 1.0, 1.0); w.burst(f.hx, f.hy, 6.0, 3, PLANET[w.planet.to_u64()].dark, 8, 230.0) }
+                if f.t > 0.48 { if w.boss.n < 2 + phase { w.boss.n += 1; f.to(FO_SIGN) } else { f.to(FO_REST) } }
+            }
+            1 => {
+                // Lightning follows the hauler.
+                f.want(0.0, 0.0, 0.0)
+                f.p_to = 1.0
+                let many = 7 + 3 * phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.26 { f.n += 1; let (x, y) = w.fo_lead(s, if q % 3 == 2 { 0.7 } else { 0.2 }); w.fo_mark(B_FLASH, x, y, 56.0, 0.68, 99, 0xFFFFFF); if phase > 0 && q % 2 == 0 { w.fo_mark(B_FLASH, x + w.random.range(-190.0, 190.0), y + w.random.range(-190.0, 190.0), 56.0, 0.8, 99, 0xFFFFFF) } }
+                if f.t > many.to_f32() * 0.26 + 0.5 { f.to(FO_REST) }
+            }
+            2 => { f.want(0.0, 0.0, 0.0); f.open_to = 1.0; if f.once(0, 0.0) { w.bo_eggs(4 + phase); w.fo_say(mut ears, "fo_pop", f.x, f.y, 1.0, 0.7); w.fo_ring_soft(f.x, f.y, 0xD8B878) }; if f.t > 0.7 { f.to(FO_REST) } }
+            3 => {
+                f.grip = 0.2
+                f.go = 1.0
+                f.open_to = 0.6 + 0.4 * sin(f.t * 40.0)
+                if w.random.chance(s.dt * 16.0) { w.burst(f.x, f.y, 90.0, 5, 0xFFFFFF, 1, 160.0) }
+                if w.fo_bite(b, mut ears, f, f.r + 18.0, 420.0, 1) { w.fo_say(mut ears, "fo_soft", f.x, f.y, 1.0, 0.8) }
+                if f.t > 0.62 || w.bo_out(f.x + f.vx * 0.05, f.y + f.vy * 0.05) > 500.0 { f.vx = 0.0; f.vy = 0.0; if w.boss.n < 3 + phase { w.boss.n += 1; f.to(FO_SIGN) } else { f.to(FO_REST); f.dizzy = 2.0; w.boss.count = 0 } }
+            }
+            _ => {
+                // Her wings make a storm.
+                f.want(0.0, 0.0, 0.0)
+                f.lean_to = 0.12
+                f.act = 0.5 + 0.5 * sin(f.t * 22.0)
+                if f.t > f.n.to_f32() * 0.09 { f.n += 1; let k = atan2(s.dy, s.dx) + w.random.range(-0.7, 0.7); w.fo_wind(f.x + cos(k) * 70.0, f.y + sin(k) * 70.0, k, 400.0, 30.0, 1.0, 0xFFFFFF); if f.n % 3 == 0 { w.fo_shoot(B_QUILL, f.x + cos(k) * 70.0, f.y + sin(k) * 70.0, 44.0, k, 290.0, 0xFFFFFF) } }
+                if f.t > 1.7 { f.to(FO_REST) }
+            }
+        }
+        _ => { w.bo_rest(mut f, 0.6) }
+    }
+}
+
+/// He presses cars, and everything else. When he is angry, the floor runs like a belt.
+fn Ground.bo_crusher(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    let phase = w.boss.phase
+    // The belt changes its way from time to time.
+    w.boss.b += ((if phase > 0 { 1.0 } else { 0.0 }) - w.boss.b) * rk.ease(2.0, s.dt)
+    if phase > 0 {
+        if w.boss.t > 9.0 { w.boss.t = 0.0; w.boss.a += w.random.range(1.2, 2.6); w.fo_say(mut ears, "fo_clang", w.hero.x, w.hero.y, 0.8, 0.6) }
+        if w.bo_out(w.hero.x, w.hero.y) < 520.0 { let v = 7.0 * (52.0 + 14.0 * phase.to_f32()) * w.boss.b * s.dt; w.hero.px += cos(w.boss.a) * v; w.hero.py += sin(w.boss.a) * v }
+    }
+    match f.mood {
+        2 => { f.p_to = 0.0; f.q_to = 0.1 + 0.1 * sin(f.age * 4.0); f.want(s.wx, s.wy, if s.far > 140.0 { kind.speed * (1.0 + 0.2 * phase.to_f32()) } else { 0.0 }); if w.random.chance(s.dt * 5.0) { w.burst(f.x - 60.0 * f.face, f.y, 230.0, 1, 0xB0A8B8, 1, 60.0) }; if f.wait <= 0.0 { w.bo_pick(mut ears, mut f, 3 + (if phase > 0 { 1 } else { 0 }), 3) } }
+        3 => {
+            f.want(0.0, 0.0, 0.0)
+            match f.how {
+                0 => { f.q_to = -0.5; f.lean_to = -0.08; f.squash = rk.min(0.12, f.squash + s.dt * 0.6); if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx); let far = rk.clamp(s.far, 90.0, 300.0); f.hx = f.x + cos(f.ax) * far; f.hy = f.y + sin(f.ax) * far; w.fo_mark(B_SIGN, f.hx, f.hy, 132.0, kind.sign + 0.32, 99, 0xFFFFFF) }; f.dir = f.ax; if f.t > kind.sign { f.to(FO_ACT); let (dx, dy) = (f.hx - f.x, f.hy - f.y); f.vx = dx / 0.32; f.vy = dy / 0.32; f.wx = f.vx; f.wy = f.vy; f.vz = 145.0; w.fo_say(mut ears, "fo_rocket", f.x, f.y, 1.0, 0.6) } }
+                2 => { f.lean_to = 0.03 * sin(f.t * 60.0); if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 700.0, 72.0, kind.sign + 0.15); w.fo_say(mut ears, "fo_honk", f.x, f.y, 1.0, 0.6) }; f.dir = f.ax; if f.t > kind.sign + 0.1 { f.to(FO_ACT); f.dir = f.ax; f.push(f.ax, 440.0); w.fo_say(mut ears, "fo_rocket", f.x, f.y, 1.0, 0.8) } }
+                _ => { f.q_to = if f.how == 1 { 1.0 } else { -0.4 }; if f.how == 1 && f.once(0, 0.3) { f.p_to = 1.0; f.kick(-0.15); w.shake += 5.0; w.fo_say(mut ears, "fo_clang", f.x, f.y, 1.0, 0.6) }; if f.t > kind.sign { f.to(FO_ACT) } }
+            }
+        }
+        4 => match f.how {
+            0 => {
+                f.grip = 0.0
+                f.q_to = 1.0
+                if f.landed || f.t > 0.6 {
+                    f.vx = 0.0
+                    f.vy = 0.0
+                    f.kick(-0.35)
+                    w.shake += 18.0
+                    if hypot(w.hero.x - f.x, w.hero.y - f.y) < 134.0 { let _ = w.fo_hit(b, mut ears, 2, f.x, f.y, 480.0) }
+                    w.fo_ring(f.x, f.y, 290.0, 330.0 + 40.0 * phase.to_f32(), 0xFFFFFF)
+                    w.burst(f.x, f.y, 6.0, 3, 0x9A8A90, 14, 340.0)
+                    w.fo_say(mut ears, "fo_boom", f.x, f.y, 1.0, 0.6)
+                    if w.boss.n < phase { w.boss.n += 1; f.to(FO_SIGN); f.t = 0.0 } else { f.to(FO_REST) }
+                }
+            }
+            1 => {
+                // Out come the cars, and they are small now.
+                f.want(0.0, 0.0, 0.0)
+                f.q_to = -0.3
+                f.p_to = 1.0
+                let many = 4 + 2 * phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.24 { f.n += 1; f.kick(-0.08); let (x, y) = w.fo_lead(s, 0.6); let off: f32 = if q % 2 == 0 { 25.0 } else { 180.0 }; w.fo_throw(B_CAN, f.x, f.y + 20.0, 90.0, x + w.random.range(-off, off), y + w.random.range(-off, off), 1.0, 27.0, 99, 0xFFFFFF); w.fo_say(mut ears, "fo_shot", f.x, f.y, 1.0, 0.6) }
+                if f.t > many.to_f32() * 0.24 + 0.4 { f.to(FO_REST) }
+            }
+            2 => {
+                f.grip = 0.2
+                if w.random.chance(s.dt * 40.0) { w.burst(f.x, f.y, 4.0, 1, 0xC8B8B0, 1, 140.0) }
+                w.shake += s.dt * 10.0
+                if w.fo_bite(b, mut ears, f, f.r + 22.0, 520.0, 1) { w.fo_say(mut ears, "fo_thud", f.x, f.y, 1.0, 0.7) }
+                if f.bump || f.t > 0.4 && w.bo_out(f.x + f.vx * 0.06, f.y + f.vy * 0.06) > 500.0 { f.vx = 0.0; f.vy = 0.0; f.kick(-0.3); w.shake += 18.0; f.to(FO_REST); f.dizzy = 2.6; w.boss.count = 0; w.fo_say(mut ears, "fo_boom", f.x, f.y, 1.0, 0.7); w.burst(f.x, f.y, 120.0, 3, 0xFFC83B, 12, 320.0); return }
+                if f.t > 1.8 { f.to(FO_REST) }
+            }
+            _ => {
+                // The magnet, and then the press.
+                f.want(0.0, 0.0, 0.0)
+                if f.t < 1.7 { f.q_to = -0.5; f.q = if f.q < 0.0 { f.q } else { rk.max(-0.5, f.q - s.dt * 4.0) }; w.bo_pull(s, 120.0 + 15.0 * phase.to_f32()); if f.t > f.n.to_f32() * 0.16 { f.n += 1; w.fo_ring_soft(f.x, f.y, 0x8FD8FF); if f.n % 3 == 1 { w.fo_say(mut ears, "fo_charge", f.x, f.y, 0.8, 0.6) } }; if f.n == 7 { f.n = 20; w.fo_mark(B_SIGN, f.x, f.y, 190.0, 0.9, 99, 0xFFFFFF) } } else {
+                    f.q_to = 1.0
+                    if f.n < 100 { f.n = 100; f.kick(-0.4); w.shake += 18.0; if s.far < 190.0 { let _ = w.fo_hit(b, mut ears, 1, f.x, f.y, 520.0) }; w.fo_say(mut ears, "fo_boom", f.x, f.y, 1.0, 0.6); w.fo_ring(f.x, f.y, 300.0, 420.0, 0xFFFFFF) }
+                    if f.t > 2.2 { f.to(FO_REST) }
+                }
+            }
+        }
+        _ => { w.bo_rest(mut f, 0.8) }
+    }
+}
+
+/// He was here before the water. He eats the ground, and mud stays where it was.
+fn Ground.bo_toad(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    let phase = w.boss.phase
+    match f.mood {
+        2 => {
+            f.m = 0.0
+            // Small, heavy jumps.
+            if f.z <= 0.0 { f.want(0.0, 0.0, 0.0); f.grip = 14.0; f.ay -= s.dt; if f.ay <= 0.0 && s.far > 170.0 { f.ay = 0.8 - 0.15 * phase.to_f32(); f.push(atan2(s.wy, s.wx), kind.speed * 2.6); f.vz = 260.0; f.kick(0.16) } } else { f.grip = 0.0 }
+            if f.landed { w.shake += 5.0; w.burst(f.x, f.y, 4.0, 4, 0x8A7A50, 8, 200.0); w.fo_say(mut ears, "fo_splash", f.x, f.y, 0.8, 0.6) }
+            if f.z <= 0.0 && f.wait <= 0.0 { w.bo_pick(mut ears, mut f, 3 + phase, 3) }
+        }
+        3 => {
+            f.want(0.0, 0.0, 0.0)
+            match f.how {
+                0 => { f.m = 0.0; f.lean_to = -0.08; f.open_to = 0.3; if f.once(0, 0.0) { f.ax = atan2(s.dy, s.dx); w.fo_path(f.x, f.y, f.ax, 470.0, 30.0, kind.sign) }; f.dir = f.ax; if f.t > kind.sign { f.to(FO_ACT); f.how = 0; f.m = 40.0; w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 1.0, 1.0) } }
+                1 => { f.squash = rk.max(-0.3, f.squash - s.dt * 1.3); if f.t > kind.sign { let air: f32 = 1.3; f.to(FO_ACT); f.vz = 900.0 * air * 0.5; f.grip = 0.0; f.push(atan2(s.dy, s.dx), rk.min(s.far, 430.0) / air); f.kick(0.4); w.fo_mark(B_SIGN, f.x + f.vx * air, f.y + f.vy * air, 135.0, air, 99, 0xFFFFFF); w.fo_voice(mut ears, f, "bite", 1.0) } }
+                _ => { f.open_to = 0.6; f.squash = rk.min(0.16, f.squash + s.dt * 0.7); if f.t > kind.sign { f.to(FO_ACT) } }
+            }
+        }
+        4 => match f.how {
+            0 => {
+                f.want(0.0, 0.0, 0.0)
+                f.dir = f.ax
+                f.open_to = 0.7
+                if f.n == 0 {
+                    f.m += 1050.0 * s.dt
+                    let (x, y) = (f.x + cos(f.ax) * f.m, f.y + sin(f.ax) * f.m)
+                    if hypot(w.hero.x - x, w.hero.y - y) < 44.0 && w.fo_hit(b, mut ears, 1, x, y, 0.0) { f.n = 2; w.fo_say(mut ears, "fo_gulp", x, y, 1.0, 1.0) } else if f.m > 470.0 { f.n = 1 }
+                } else if f.n == 1 { f.m -= 800.0 * s.dt; if f.m < 40.0 { f.m = 0.0; if w.boss.n < phase { w.boss.n += 1; f.to(FO_SIGN); f.t = 0.2 } else { f.to(FO_REST) } } } else { f.ax = atan2(s.dy, s.dx); f.m = s.far; w.bo_pull(s, 420.0); if s.far < f.r + 40.0 || f.t > 1.4 || w.hero.roll > 0.0 { f.m = 0.0; f.to(FO_REST) } }
+            }
+            1 => {
+                f.grip = 0.0
+                if f.landed || f.t > 2.0 {
+                    f.vx = 0.0
+                    f.vy = 0.0
+                    f.kick(-0.4)
+                    w.shake += 16.0
+                    let _ = w.fo_bite(b, mut ears, f, f.r + 26.0, 420.0, 1)
+                    w.fo_ring(f.x, f.y, 280.0, 340.0, 0xFFFFFF)
+                    // He takes a bite out of the ground.
+                    for q in 0..3 + phase { let k = f.seed + q.to_f32() * TURN / (3 + phase).to_f32(); let (x, y) = (f.x + cos(k) * 125.0, f.y + sin(k) * 125.0); if w.fo_open(x, y) { w.fo_zone(B_GLUE, x, y, 66.0, 13.0, 0x5A4632) } }
+                    w.burst(f.x, f.y, 6.0, 4, 0x8A7A50, 18, 340.0)
+                    w.fo_say(mut ears, "fo_boom", f.x, f.y, 1.0, 0.7)
+                    w.fo_say(mut ears, "fo_splash", f.x, f.y, 1.0, 0.5)
+                    f.to(FO_REST)
+                }
+            }
+            2 => {
+                f.want(0.0, 0.0, 0.0)
+                f.open_to = 0.5
+                let many = 5 + 2 * phase
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.2 { f.n += 1; f.kick(-0.07); let k = atan2(s.dy, s.dx) + w.random.range(-1.0, 1.0); w.fo_add(Bad { x: f.x + cos(k) * 100.0, y: f.y + sin(k) * 70.0, z: 40.0, vx: cos(k) * 150.0, vy: sin(k) * 150.0, kind: B_BUBBLE, r: 27.0, left: 5.0, turn: 0.8 }); w.fo_say(mut ears, "fo_pop", f.x, f.y, 0.8, 0.6 + 0.06 * q.to_f32()) }
+                if f.t > many.to_f32() * 0.2 + 0.3 { f.to(FO_REST) }
+            }
+            3 => {
+                // In goes the air with all in it, and out come the stones.
+                f.want(0.0, 0.0, 0.0)
+                f.open_to = 1.0
+                if f.t < 1.9 { f.q_to = 1.0; w.bo_pull(s, 130.0 + 12.0 * phase.to_f32()); if w.random.chance(s.dt * 30.0) { let k = w.random.range(0.0, TURN); w.fo_wind(f.x + cos(k) * 400.0, f.y + sin(k) * 400.0, k + TURN * 0.5, 310.0, 18.0, 1.0, 0xE8F0C0) }; if w.fo_bite(b, mut ears, f, f.r + 26.0, 520.0, 1) { f.t = 1.9 } } else {
+                    f.q_to = 0.0
+                    if f.n < 9 && f.t > 2.0 + f.n.to_f32() * 0.08 { f.n += 1; f.kick(-0.05); let (x, y) = w.fo_lead(s, 0.4); w.fo_throw(B_STONE, f.x + cos(f.dir) * 90.0, f.y, 80.0, x + w.random.range(-190.0, 190.0), y + w.random.range(-190.0, 190.0), 0.95, 20.0, 99, 0xFFFFFF); w.fo_say(mut ears, "fo_shot", f.x, f.y, 0.9, 0.6) }
+                    if f.t > 3.2 { f.to(FO_REST) }
+                }
+            }
+            _ => { f.want(0.0, 0.0, 0.0); f.open_to = 1.0; if f.once(0, 0.0) { w.bo_call(f, 46, 2, 0.8); w.fo_voice(mut ears, f, "wake", 1.0) }; if f.t > 0.7 { f.to(FO_REST) } }
+        }
+        _ => { f.m = 0.0; w.bo_rest(mut f, 0.8) }
+    }
+}
+
+/// It wants no sound and no colour. It took a trick from each of the others.
+fn Ground.bo_hush(mut w: Ground, mut b: Book, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    let phase = w.boss.phase
+    // The world gets more grey with each part of the fight. `boss.a` is how long no sound is there.
+    w.boss.b += ((0.25 + 0.25 * phase.to_f32()) - w.boss.b) * rk.ease(1.0, s.dt)
+    if w.boss.a > 0.0 { w.boss.a -= s.dt; ears.list.clear() }
+    match f.mood {
+        2 => {
+            f.p_to = 0.0
+            f.fade = rk.min(1.0, f.fade + s.dt * 3.0)
+            f.hover = 40.0 + 12.0 * sin(f.age * 1.7)
+            f.keep(s, 180.0, 310.0, kind.speed * (1.0 + 0.12 * phase.to_f32()))
+            if f.wait <= 0.0 { w.bo_pick(mut ears, mut f, 4 + phase, 4); w.fo_say(mut ears, "fo_song", f.x, f.y, 0.5, 0.7) }
+        }
+        3 => {
+            f.want(0.0, 0.0, 0.0)
+            f.hover = 66.0
+            if f.how == 2 { f.fade = rk.max(0.0, 1.0 - f.t / kind.sign) } else { f.p_to = if f.how == 1 { 1.0 } else { 0.0 } }
+            if f.t > kind.sign { f.to(FO_ACT); f.ax = atan2(s.dy, s.dx) }
+        }
+        4 => match f.how {
+            0 => {
+                // Quiet, please: slow rings through the whole arena, and no sound for a moment.
+                f.want(0.0, 0.0, 0.0)
+                let many = 2 + phase
+                if f.n < many && f.t > f.n.to_f32() * 0.7 { f.n += 1; f.kick(0.1); w.fo_ring(f.x, f.y, 235.0, 600.0, 0xFFFFFF); w.boss.a = 1.6 }
+                if f.t > many.to_f32() * 0.7 + 0.3 { f.to(FO_REST) }
+            }
+            1 => {
+                // The songs that it took come out.
+                f.want(0.0, 0.0, 0.0)
+                f.p_to = 1.0
+                let many = 16 + 5 * phase
+                if f.n < many && f.t > f.n.to_f32() * 0.12 { let q = f.n.to_f32(); f.n += 1; let arms = 2 + phase / 2; for e in 0..arms { w.fo_shoot(B_NOTE, f.x, f.y, 60.0, f.ax + (q * 0.27 + e.to_f32() * TURN / arms.to_f32()) * f.side, 205.0, 0xFFFFFF) }; if f.n % 2 == 0 { w.fo_say(mut ears, "fo_note", f.x, f.y, 0.8, 0.7 + 0.06 * (f.n % 9).to_f32()) } }
+                if f.t > many.to_f32() * 0.12 + 0.3 { f.side = -f.side; f.to(FO_REST) }
+            }
+            2 => {
+                // Gone, and then behind the hauler, with both hands.
+                f.want(0.0, 0.0, 0.0)
+                if f.once(0, 0.05) { for _ in 0..12 { let k = w.random.range(0.0, TURN); let (x, y) = (s.x + cos(k) * 165.0, s.y + sin(k) * 165.0); if w.bo_out(x, y) < 480.0 { f.x = x; f.y = y; break } }; f.ax = atan2(s.y - f.y, s.x - f.x); f.dir = f.ax; w.fo_mark(B_SIGN, f.x + cos(f.ax) * 100.0, f.y + sin(f.ax) * 100.0, 118.0, 0.65, 99, 0xFFFFFF); w.burst(f.x, f.y, 60.0, 1, 0xC8C0E8, 10, 180.0) }
+                f.fade = rk.min(1.0, f.t * 3.0)
+                f.dir = f.ax
+                f.act = if f.t > 0.6 { 1.0 } else { 0.0 }
+                if f.once(1, 0.7) { let (x, y) = (f.x + cos(f.ax) * 100.0, f.y + sin(f.ax) * 100.0); if hypot(w.hero.x - x, w.hero.y - y) < 116.0 { let _ = w.fo_hit(b, mut ears, 1, f.x, f.y, 420.0) }; w.shake += 10.0; w.fo_say(mut ears, "fo_boom", x, y, 0.9, 1.2); w.burst(x, y, 10.0, 2, 0xE8E0FF, 2, 80.0) }
+                if f.t > 1.0 { if w.boss.n < 1 + phase { w.boss.n += 1; f.to(FO_SIGN); f.t = kind.sign * 0.45 } else { f.to(FO_REST) } }
+            }
+            3 => {
+                // A trick of one of the others.
+                f.want(0.0, 0.0, 0.0)
+                f.open_to = 0.6
+                if f.once(0, 0.0) {
+                    f.m = w.random.below(5).to_f32()
+                    w.fo_say(mut ears, "fo_gong", f.x, f.y, 0.9, 0.7)
+                    if f.m == 0.0 { w.bo_plates(1.15, 58.0, B_HOT, 0xFF6A2A) } else if f.m == 1.0 { w.bo_doors(s, 3 + phase / 2, 1.1, 2.0, 0xFF9A3A) } else if f.m == 4.0 { w.bo_eggs(5) }
+                }
+                if f.m == 2.0 && f.n < 6 && f.t > (f.n - 1).to_f32() * 0.4 { let q = f.n - 1; f.n += 1; w.bo_row(B_SPIKE, f.ax, -330.0 + 165.0 * q.to_f32(), w.random.range(-4.0, 3.0).to_i32(), 42.0, 0.95, 99, 0xCFF3FF) }
+                if f.m == 3.0 && f.n < 12 && f.t > (f.n - 1).to_f32() * 0.22 { f.n += 1; let (x, y) = w.fo_lead(s, 0.3); w.fo_mark(B_FLASH, x, y, 56.0, 0.68, 99, 0xFFFFFF) }
+                if f.t > 2.6 { f.to(FO_REST) }
+            }
+            4 => { f.want(0.0, 0.0, 0.0); if f.once(0, 0.0) { let k = w.random.below(12).to_u32() * 4; w.bo_call(f, k, 2, 0.9); w.fo_say(mut ears, "fo_steal", f.x, f.y, 1.0, 0.6) }; if f.t > 0.8 { f.to(FO_REST) } }
+            5 => {
+                // It calls all sound to itself.
+                f.want(0.0, 0.0, 0.0)
+                f.p_to = 1.0
+                w.boss.a = rk.max(w.boss.a, 0.1)
+                w.bo_pull(s, 125.0)
+                if f.t > f.n.to_f32() * 0.2 { f.n += 1; let k = f.n.to_f32() * 0.9; w.fo_add(Bad { x: f.x + cos(k) * 480.0, y: f.y + sin(k) * 480.0, z: 30.0, vx: -cos(k) * 230.0, vy: -sin(k) * 230.0, kind: B_NOTE, r: 15.0, left: 1.9 }) }
+                if w.fo_bite(b, mut ears, f, f.r + 20.0, 520.0, 1) { f.t = 9.0 }
+                if f.t > 2.4 { f.to(FO_REST) }
+            }
+            _ => {
+                // The last trick: beams that turn.
+                f.want(0.0, 0.0, 0.0)
+                let q = f.n
+                if q < 6 && f.t > q.to_f32() * 0.45 { f.n += 1; for e in 0..5u32 { w.fo_line(f.x, f.y, f.ax + q.to_f32() * 0.24 * f.side + e.to_f32() * TURN / 5.0, 760.0, 16.0, 0.65, 0xFFFFFF) } }
+                if f.t > 3.4 { f.side = -f.side; f.to(FO_REST) }
+            }
+        }
+        _ => { f.fade = rk.min(1.0, f.fade + s.dt * 3.0); w.bo_rest(mut f, 0.5) }
+    }
+}

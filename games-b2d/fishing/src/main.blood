@@ -1,0 +1,199 @@
+namespace game
+
+const MOODS: [Mood; 8] = [Mood.Sit, Mood.Shiver, Mood.Pull, Mood.Fall, Mood.Drink, Mood.Dance, Mood.Cheer, Mood.Sad]
+
+fn number_at(w: Vec<str>, i: u64, other: f32) -> f32 { if w.len() > i { number(w[i]) } else { other } }
+
+/// A scene for a test starts in the middle of the game. A test saves nothing.
+fn World.start_at(mut w: World, l: Lake, words: Vec<str>, mut stage: Stage) {
+    w.bot = 0.0
+    match words[0] {
+        // "dive METRES DOWN_OR_UP GOAL SKILL": the computer plays a dive.
+        "dive" => {
+            w.book.fresh(number_at(words, 5, 0.0).to_u32() % 4)
+            w.book.goal = number_at(words, 3, 0.0).to_u32()
+            w.book.day = w.book.goal + 1
+            let y = number_at(words, 1, 0.0)
+            for i in 0..7u64 { if REACH[i].to_f32() <= y + 60.0 { w.book.line = i.to_u32() } }
+            w.book.line = std.num.min(6, w.book.line + 1)
+            w.book.strong = w.book.line / 2
+            w.book.hook = std.num.min(4, w.book.line * 2 / 3)
+            w.book.lamp = std.num.min(3, w.book.line / 2)
+            w.book.tnt = 1
+            w.book.soup = 1
+            w.book.dives = 9
+            w.enter(l, .Play, mut stage)
+            if y > 0.0 {
+                w.dive.drop(0)
+                w.dive.hooks[0].y = y * METRE
+                w.dive.hooks[0].deep = y * METRE
+                stage.y = y * METRE
+                stage.zoom = 1.0
+                w.zone = zone_of(y * METRE)
+                if words.len() > 2 && words[2] == "up" { w.dive.hooks[0].phase = .Up }
+                let (x0, y0) = (w.dive.hooks[0].x, w.dive.hooks[0].y)
+                for i in 0..NODES { w.dive.rope[i] = (x0, y0 - 26.0 - i.to_f32() * LINK, x0, y0) }
+            }
+            w.bot = number_at(words, 4, 85.0) / 100.0
+        }
+        // "ice HOUR WEATHER WHO MOOD"
+        "ice" => {
+            w.book.fresh(number_at(words, 3, 0.0).to_u32())
+            w.enter(l, .Play, mut stage)
+            w.sky = Sky { hour: number_at(words, 1, 1.0), weather: [Weather.Sun, Weather.Snow, Weather.Northern, Weather.Storm][number_at(words, 2, 0.0).to_u64()] }
+            w.people[0].set(MOODS[number_at(words, 4, 0.0).to_u64()])
+            w.hold[0] = 999.0
+        }
+        "who" => { w.two = words.len() > 1; w.enter(l, .Who, mut stage) }
+        "join" => { w.two = true; w.enter(l, .Join, mut stage) }
+        "morning" => { w.book.fresh(1); w.book.goal = number_at(words, 1, 0.0).to_u32(); w.book.day = w.book.goal + 2; w.book.gift = number_at(words, 2, 0.0).to_u32(); w.enter(l, .Morning, mut stage) }
+        // "haul KIND": three things on the hook come to the ice.
+        "haul" => {
+            w.book.fresh(2)
+            w.enter(l, .Haul, mut stage)
+            w.new_dive(l)
+            let k = number_at(words, 1, 0.0).to_u32()
+            for i in 0..3u32 { let c = kind_of((k + i) % 48); w.dive.bag.push(Caught { kind: (k + i) % 48, size: 1.1, kg: c.kg, coins: c.coins.to_u32(), who: 0 }) }
+            w.dive.hooks[0].phase = .Done
+            w.sold = w.dive.worth(0)
+            w.at = 0
+        }
+        // "hut COINS SOLD THING", "album PAGE PICTURE"
+        "hut" | "album" => {
+            w.book.fresh(0)
+            w.book.goal = 7
+            w.book.day = 9
+            w.book.dive = 2
+            w.book.radio = true
+            w.book.coins = number_at(words, 1, 900.0).to_u32()
+            w.book.line = 2
+            w.book.hook = 1
+            w.book.soup = 1
+            w.book.best_kind = 9
+            w.sold = number_at(words, 2, 0.0).to_u32()
+            for i in 0..48u64 { if i % 5 != 3 { w.book.many[i] = 1 + i.to_u32() % 4; w.book.kg[i] = KIND[i].kg * 1.2 } }
+            if words[0] == "album" { w.enter(l, .Album, mut stage); w.hut.page = number_at(words, 1, 0.0).to_u64(); w.hut.pick = number_at(words, 2, 0.0).to_u64() } else { w.enter(l, .Hut, mut stage); if words.len() > 3 { w.hut.at = number(words[3]).to_u64() } }
+        }
+        "evening" => { w.book.fresh(3); w.book.goal = number_at(words, 1, 3.0).to_u32(); w.book.day = 5; w.book.done = words.len() > 2; w.book.earned = 846; w.book.best_kind = 9; w.book.best_kg = 3.4; w.new_dive(l); w.enter(l, .Evening, mut stage); w.sky.hour = 3.0 }
+        "end" => { w.book.fresh(number_at(words, 1, 0.0).to_u32()); w.book.day = 21; w.book.dives = 83; w.book.over = true; for i in 0..41u64 { w.book.many[i] = 1 }; w.enter(l, .End, mut stage) }
+        // "duel ROUND WHO WHO": two computers play against each other.
+        "duel" => { w.two = true; w.who = [number_at(words, 2, 1.0).to_u64(), number_at(words, 3, 3.0).to_u64()]; w.enter(l, .Duel, mut stage); w.round = number_at(words, 1, 0.0).to_u64(); w.new_round(l); w.bot = 0.8 }
+        "score" => { w.two = true; w.enter(l, .Duel, mut stage); w.round = number_at(words, 1, 2.0).to_u64(); w.new_round(l); w.dive.hooks[0].phase = .Done; w.dive.hooks[1].phase = .Done; w.coins = [231, 187]; w.go(.Score); w.people[0].set(.Dance); w.people[1].set(.Sad); w.hold = [99.0, 99.0] }
+        // "auto SKILL": the computer plays the journey with all screens. "autoduel" plays matches.
+        "auto" => { w.bot = number_at(words, 1, 85.0) / 100.0; w.book.fresh(number_at(words, 2, 0.0).to_u32() % 4); w.enter(l, .Morning, mut stage); if words.len() > 3 { w.book.goal = number(words[3]).to_u32(); w.book.coins = 20000; let _ = w.book.shop(); w.book.day = w.book.goal + 1; w.enter(l, .Morning, mut stage) } }
+        "autoduel" => { w.bot = 0.8; w.two = true; w.enter(l, .Join, mut stage) }
+        "title" => { w.seed = number_at(words, 1, 0.0).to_u64(); w.book.begun = words.len() > 2; w.book.day = 7; w.enter(l, .Title, mut stage) }
+        _ => {}
+    }
+}
+
+fn run_measure(l: Lake, words: Vec<str>) needs { std.sys.Env, b2d.Host } fails { b2d.Error } {
+    let say = ""
+    if words.len() > 1 && words[1] == "duel" { duels(l, number_at(words, 2, 100.0).to_u32(), mut say) } else if words.len() > 1 && words[1] == "hunt" {
+        let k = number_at(words, 2, 80.0) / 100.0
+        for (kind, reach, strong, room) in [(RADIO, 200.0f32, 0u64, 5u32), (PIKE, 200.0, 0, 5), (BELL, 280.0, 1, 7), (CHEST, 280.0, 1, 7), (RUBY, 370.0, 1, 7), (SUB, 370.0, 2, 7), (GIANT, 450.0, 3, 10), (SERPENT, 500.0, 4, 13), (OCTOPUS, 280.0, 2, 7)] { hunt_for(l, kind, reach, strong, room, k, mut say) }
+    } else { for i in 1..words.len() { let _ = journey(l, number(words[i]) / 100.0, i, mut say) } }
+    b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(say))?
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Ice Fishing", background: b2d.hex(0x0A0C22) })?
+        defer g.close()
+        let l = Lake.new()
+        let start = rk.scene()
+        let words = start.split(" ")
+        if words[0] == "measure" { run_measure(l, words)?; return }
+        let a = Art.load(mut g)?
+        let sc = l.build(mut g, a)
+        let look = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(GOLD), box: b2d.hex(SEA_BOX) }
+        let snd = Sounds.load(mut g)?
+        let band = Band.new()
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let join = rk.Join.new()
+        let stage = Stage.new(mut g)
+        // A test does not save, unless RK_SAVE asks for it.
+        let book = Book.new(start != "" && rk.env("RK_SAVE") == "")
+        book.read(g)?
+        let w = World.new(l, book, if start == "" { g.random_below(1000000) } else { 3 })
+        w.enter(l, .Title, mut stage)
+        if start != "" { w.start_at(l, words, mut stage) }
+        if words[0] == "pause" { w.start_at(l, ["dive", "130", "down"], mut stage); pause.on = true }
+        let next: Screen = .Title
+        let n_: u32 = 0
+        // A test counts the work of each frame.
+        let watch = rk.env("RK_WORK") != ""
+        let (frames, sum, worst, worst_at): (u32, f32, f32, u32) = (0, 0.0, 0.0, 0)
+        while g.next() {
+            let dt = g.dt()
+            hands.read(g)
+            let v = rk.View.of(g)
+            let t = g.time().to_f32()
+            if watch {
+                frames += 1
+                let work = g.stats().work
+                if frames > 30 { sum += work; if work > worst { worst = work; worst_at = frames }; if work > 60.0 { w.log.push("${frames}: ${work.to_u32()} ms ${band.now} deep ${metres(w.dive.hooks[0].y)}\n") } }
+            }
+            if words[0] == "zoo" {
+                v.hud(mut g)
+                g.color(b2d.hex(0x3A6F90))
+                g.rect(0.0, 0.0, v.w, v.h)
+                let from = number_at(words, 1, 0.0).to_u32()
+                let on = words.len() > 2 && words[2] == "on"
+                for i in 0..20u32 {
+                    let k = from + i
+                    if k >= 50 { break }
+                    let s = rk.min(1.0, 190.0 / a.fact[k.to_u64()].long)
+                    draw_creature(mut g, a, Pose { kind: k, x: 130.0 + (i % 5).to_f32() * 255.0, y: 100.0 + (i / 5).to_f32() * 178.0, size: s, phase: t + i.to_f32(), hang: words.len() > 2 && words[2] == "hang", state: if on { 1 } else { 0 }, fear: if on { 1.0 } else { 0.0 } })
+                }
+                continue
+            }
+            if words[0] == "flow" {
+                // A test goes through the screens, stops the game often, and takes each line of the menus.
+                n_ += 1
+                let k = n_ % 500
+                if k == 400 && w.screen != .Title { pause.on = true; pause.menu = rk.Menu.new() }
+                let turn_ = n_ / 500 % 3
+                hands.all = rk.Hand { a_hit: k == 460 || k < 400 && k % 70 == 35, b_hit: k == 250 && turn_ == 1, step_y: if k > 410 && k < 440 && k % 10 == 0 && (k - 410) / 10 <= turn_ { 1 } else if w.screen == .Title && k % 23 == 0 || w.screen == .Hut && k % 31 == 0 { 1 } else { 0 }, step_x: if k % 41 == 0 { if n_ % 3 == 0 { -1 } else { 1 } } else { 0 } }
+                hands.one = hands.all
+                hands.two = hands.all
+            }
+            let wish = pause.update(mut g, hands, w.screen != .Title)
+            if !wipe.busy() {
+                if wish == .Again { next = w.again(); wipe.close() }
+                if wish == .Home { next = .Title; wipe.close() }
+            }
+            if !pause.on {
+                if w.screen == .Join && !wipe.busy() {
+                    if join.update(g, mut hands) || w.bot > 0.0 && w.age > 1.0 { g.play(snd.choose); next = .Who; wipe.close() } else if hands.all.b_hit { next = .Title; wipe.close() }
+                }
+                if w.update(l, mut g, hands, snd, wipe.busy()) is .Some(s) { if !wipe.busy() { g.play_with(snd.choose, b2d.Play { volume: 0.5 }); next = s; wipe.close() } }
+                stage.way = match w.screen { .Morning | .Evening | .Score => 1, .End => 2, .Title => 3, _ => 0 }
+                stage.follow(g, v, w.dive, dt)
+                let loud: f32 = if w.screen == .Title { 0.25 } else { 1.0 }
+                snd.tell(mut g, w.dive, w.dive.evs, stage.x, mut stage.shake, loud)
+            }
+            let hush: f32 = if pause.on { 0.0 } else if w.screen == .Title { 0.35 } else { 1.0 }
+            snd.loops(mut g, w.dive, if w.screen is .Play | .Duel | .Title { w.dive.hooks[0].y } else { -60.0 }, if w.screen == .Hut { 1 } else { 0 }, w.sky.weather == .Storm, hush)
+            band.play(mut g, w.song(), w.loudness())
+            if wipe.update(dt) {
+                w.enter(l, next, mut stage)
+                if watch { w.log.push("${frames}: screen ${match next { .Title => "title", .Join => "join", .Who => "who", .Morning => "morning", .Play => "play", .Haul => "haul", .Hut => "hut", .Evening => "evening", .End => "END", .Duel => "duel", .Score => "score", .Album => "album" }} day ${w.book.day} goal ${w.book.goal + 1} dive ${w.book.dive} coins ${w.book.coins}\n") }
+                if next == .Join { join = rk.Join.new() }
+                // The journey is safe after each dive, and after each day.
+                if next is .Hut | .Morning | .End { w.book.write(mut g) }
+            }
+            w.draw(mut g, v, look, a, l, sc, stage, join, hands)
+            if pause.on { pause.draw(mut g, v, look) }
+            wipe.draw(mut g, v, b2d.hex(0x0E1B40))
+            if watch {
+                v.hud(mut g)
+                let s = g.stats()
+                rk.words(mut g, look, "work ${s.work}  mean ${sum / rk.max(1.0, frames.to_f32() - 30.0)}  worst ${worst} at ${worst_at}  draws ${s.draws}  frame ${frames}  day ${w.book.day} goal ${w.book.goal + 1} coins ${w.book.coins}", 20.0, v.h - 18.0, 20.0, white(), .Left)
+                if rk.env("RK_OUT") != "" && frames % 2000 == 0 { b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(w.log))? }
+            }
+        }
+    }
+}

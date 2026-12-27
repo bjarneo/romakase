@@ -1,0 +1,159 @@
+/// The stations, and the star gates.
+namespace game
+
+/// Station number `n` in the world. It turns, it blinks, and small ships go around it.
+fn sp_station(mut g: b2d.Game, a: Art, n: u32, x: f32, y: f32, k: f32, t: f32) needs { b2d.Host } {
+    let s = STATION[n.to_u64()]
+    let color = hex(s.color)
+    let look = s.look.to_u64()
+    let (base, tint, turn) = (a.space.stations[look * 3], a.space.stations[look * 3 + 1], a.space.stations[look * 3 + 2])
+    let bob = sin(t * 0.5 + n.to_f32()) * 8.0
+    let flip: f32 = if n == 5 || n == 9 || n == 6 || n == 11 { -1.0 } else { 1.0 }
+    g.push()
+    g.move_by(x, y + bob)
+    g.scale(k, k)
+    g.blend(.Add)
+    g.color(color.with_alpha(0.3))
+    rk.glow_at(mut g, a.glow, 0.0, 0.0, 720.0)
+    g.blend(.Alpha)
+    g.color(hex(0xFFFFFF))
+    // Small ships behind it.
+    sp_buzz(mut g, a, n, t, false)
+    match s.look {
+        0 => { rk.put_with(mut g, turn, 0.0, 20.0, t * 0.12, 1.12, 1.12) }
+        1 => { rk.put_with(mut g, turn, 232.0 * flip, -196.0, t * 0.3, 1.25, 1.25); g.color(hex(INK)); g.line_width(16.0); g.line(232.0 * flip, -196.0, 232.0 * flip, -60.0); g.color(hex(0xFFFFFF)) }
+        2 => { rk.put_with(mut g, turn, 0.0, -262.0, t * 0.5, 0.8, 0.8) }
+        4 => { rk.put_with(mut g, turn, 176.0 * flip, -238.0, t * 0.7, 0.95, 0.95); rk.put_with(mut g, turn, 252.0 * flip, -170.0, -t * 0.7 + 0.2, 0.7, 0.7) }
+        _ => {}
+    }
+    rk.put_with(mut g, base, 0.0, 0.0, 0.0, flip, 1.0)
+    g.color(color.mix(hex(0xFFFFFF), 0.12))
+    rk.put_with(mut g, tint, 0.0, 0.0, 0.0, flip, 1.0)
+    g.color(hex(0xFFFFFF))
+    match s.look {
+        3 => {
+            // The light of the lighthouse goes around.
+            let q = t * 0.7
+            g.blend(.Add)
+            let wide = 0.13 + 0.05 * abs(cos(q))
+            for side in [0.0f32, TURN * 0.5] {
+                let long = 1500.0 * (0.35 + 0.65 * abs(cos(q)))
+                let dir = (if cos(q) >= 0.0 { 0.0 } else { TURN * 0.5 }) + side + sin(q) * 0.1
+                let c = hex(0xFFF2B8)
+                g.quad(a.white, b2d.Corner { x: 0.0, y: -266.0, color: c.with_alpha(0.55) }, b2d.Corner { x: 0.0, y: -242.0, color: c.with_alpha(0.55) }, b2d.Corner { x: cos(dir + wide) * long, y: -254.0 + sin(dir + wide) * long, color: c.with_alpha(0.0) }, b2d.Corner { x: cos(dir - wide) * long, y: -254.0 + sin(dir - wide) * long, color: c.with_alpha(0.0) })
+            }
+            g.color(hex(0xFFF2B8).with_alpha(0.7))
+            rk.glow_at(mut g, a.glow, 0.0, -254.0, 190.0 + 40.0 * abs(cos(q)))
+            g.blend(.Alpha)
+            g.color(hex(0xFFFFFF))
+            rk.put_with(mut g, turn, 0.0, -254.0, 0.0, 0.55 * cos(q), 0.55)
+        }
+        5 => {
+            rk.put_with(mut g, turn, -300.0, -196.0, t * 0.8, 0.85, 0.85)
+            rk.put_with(mut g, turn, 300.0, -196.0, -t * 0.8, 0.85, 0.85)
+            // Sparks where somebody welds.
+            if sin(t * 1.3) > -0.2 {
+                let (wx, wy) = ((16.0 + 60.0 * sin(t * 0.21)) * flip, -60.0 + 50.0 * sin(t * 0.33))
+                g.blend(.Add)
+                g.color(hex(0x9BE8FF).with_alpha(0.6 + 0.4 * sin(t * 60.0)))
+                rk.glow_at(mut g, a.glow, wx, wy, 90.0)
+                g.blend(.Alpha)
+                g.color(hex(0xFFFFFF))
+                for i in 0..5u32 { let f = sp_wrap(t * 2.4 + i.to_f32() * 0.2, 1.0); let q = i.to_f32() * 1.7; rk.put_with(mut g, a.space.spark, wx + cos(q) * 60.0 * f, wy + sin(q) * 40.0 * f + 60.0 * f * f, q, 0.5 * (1.0 - f), 0.5 * (1.0 - f)) }
+            }
+        }
+        2 => { for i in 0..8u32 { let f = i.to_f32(); let q = t * (0.4 + 0.07 * f) + f; g.color(hex(0xFFF2A8).with_alpha(0.6 + 0.4 * sin(t * 3.0 + f))); g.circle(cos(q) * (70.0 + 13.0 * f), -60.0 + sin(q * 1.3) * 90.0, 5.0) } }
+        _ => {}
+    }
+    // Lamps that go on and off, one after the other.
+    let lamps: u32 = 10
+    for i in 0..lamps {
+        let q = i.to_f32() / lamps.to_f32() * TURN
+        let on = sin(t * 2.4 - q * 2.0) > 0.4
+        if s.look == 0 {
+            let (px, py) = (cos(q + t * 0.12) * 262.0 * 1.12, 20.0 + sin(q + t * 0.12) * 262.0 * 1.12)
+            g.color(hex(INK))
+            g.circle(px, py, 11.0)
+            g.color(if on { hex(0xFFF6D0) } else { color.mix(hex(INK), 0.35) })
+            g.circle(px, py, 7.5)
+        }
+    }
+    g.color(hex(0xFFFFFF))
+    sp_buzz(mut g, a, n, t, true)
+    // The way in: arrows of light below the station.
+    for i in 0..4u32 {
+        let f = sp_wrap(t * 0.8 - i.to_f32() * 0.25, 1.0)
+        g.color(color.mix(hex(0xFFFFFF), 0.4).with_alpha(0.75 * (1.0 - abs(f * 2.0 - 1.0))))
+        g.line_width(9.0)
+        let py = 430.0 - f * 110.0
+        g.line(-34.0, py + 18.0, 0.0, py)
+        g.line(0.0, py, 34.0, py + 18.0)
+    }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}
+/// Small ships of the people who live there.
+fn sp_buzz(mut g: b2d.Game, a: Art, n: u32, t: f32, front: bool) needs { b2d.Host } {
+    for i in 0..4u32 {
+        let k = i.to_f32()
+        let q = t * (0.16 + 0.03 * k) * (if i % 2 == 0 { 1.0 } else { -1.0 }) + k * 1.9 + n.to_f32()
+        if (sin(q) > 0.0) != front { continue }
+        let (px, py) = (cos(q) * (430.0 + 50.0 * k), sin(q) * (150.0 + 40.0 * k) - 40.0 + 60.0 * sin(k * 2.0))
+        let way: f32 = if (sin(q) > 0.0) == (i % 2 == 0) { -1.0 } else { 1.0 }
+        let z = 0.36 + 0.08 * sin(q)
+        sp_put(mut g, a, ["taxi", "lostship", "trader", "barge"][((i + n) % 4).to_u64()], px, py, 0.0, z * way, z)
+    }
+}
+
+/// A star gate: a large ring with five locks. `lamps` is how many of them are done, and `open` lets its light turn.
+fn sp_gate(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, open: bool, lamps: u32, need: u32, color: u32, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    let k = r / 450.0
+    let c = hex(color)
+    if open {
+        g.color(c.mix(hex(INK), 0.55))
+        g.circle(0.0, 0.0, r * 0.9)
+        g.blend(.Add)
+        for i in 0..3u32 {
+            let f = i.to_f32()
+            g.color(c.mix(hex(0xFFFFFF), 0.2 * f).with_alpha(0.55 - 0.1 * f))
+            let z = k * (1.62 - 0.45 * f) * (1.0 + 0.03 * sin(t * 1.5 + f))
+            sp_put(mut g, a, "whirl", 0.0, 0.0, -t * (0.5 + 0.35 * f) + f, z, z)
+        }
+        g.color(hex(0xFFFFFF).with_alpha(0.85))
+        rk.glow_at(mut g, a.glow, 0.0, 0.0, r * (0.62 + 0.04 * sin(t * 3.0)))
+        g.color(c.with_alpha(0.4))
+        rk.glow_at(mut g, a.glow, 0.0, 0.0, r * 1.7)
+        // Bits of light that fall into it.
+        for i in 0..12u32 {
+            let f = sp_wrap(t * 0.35 + i.to_f32() * 0.083, 1.0)
+            let q = i.to_f32() * 2.4 + f * 2.6
+            let d = r * (1.75 - 1.6 * f)
+            g.color(hex(0xFFFFFF).with_alpha(0.8 * f))
+            rk.put_with(mut g, a.space.spark, cos(q) * d, sin(q) * d, q, k * 0.8 * (1.2 - f), k * 0.8 * (1.2 - f))
+        }
+        g.blend(.Alpha)
+    } else {
+        g.color(hex(0x0B0820).with_alpha(0.6))
+        g.circle(0.0, 0.0, r * 0.9)
+        g.color(c.mix(hex(INK), 0.45).with_alpha(0.5))
+        sp_put(mut g, a, "whirl", 0.0, 0.0, -t * 0.05, k * 1.5, k * 1.5)
+    }
+    g.color(hex(0xFFFFFF))
+    let turn = if open { t * 0.08 } else { 0.0 }
+    for i in 0..16u32 { let q = i.to_f32() / 16.0 * TURN + turn; sp_put(mut g, a, "gate", cos(q) * r, sin(q) * r, q + TURN * 0.25, k * 1.08, k * 1.12) }
+    // One lock for each lamp that it needs.
+    for i in 0..need {
+        let q = -TURN * 0.25 + (i.to_f32() - (need.to_f32() - 1.0) * 0.5) * 0.62
+        let (px, py) = (cos(q) * r * 1.2, sin(q) * r * 1.2)
+        g.color(hex(0xFFFFFF))
+        sp_put(mut g, a, "gate_lamp", px, py, q + TURN * 0.25, k * 1.9, k * 1.9)
+        let lit = open || i < lamps
+        if lit { g.blend(.Add); g.color(hex(0xFFE08A).with_alpha(0.8)); rk.glow_at(mut g, a.glow, px, py, 130.0 * k); g.blend(.Alpha) }
+        g.color(if lit { hex(0xFFF2B8) } else { hex(0x3A3560) })
+        g.circle(px + cos(q) * 11.0 * k, py + sin(q) * 11.0 * k, 26.0 * k)
+    }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}

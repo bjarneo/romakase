@@ -1,0 +1,197 @@
+/// The ship of the hauler from above. It is made from the grid of its rooms, so one sees what is built.
+namespace game
+
+/// The size of one room from above.
+const SP_CW: f32 = 60.0
+const SP_CH: f32 = 54.0
+/// Where each hull ends: half its height, its back and its front.
+const SP_HALF: [f32; 9] = [84.0, 84.0, 78.0, 108.0, 106.0, 112.0, 122.0, 128.0, 142.0]
+const SP_BACK: [f32; 9] = [-112.0, -138.0, -164.0, -170.0, -198.0, -228.0, -258.0, -260.0, -324.0]
+const SP_FRONT: [f32; 9] = [146.0, 172.0, 200.0, 204.0, 246.0, 270.0, 306.0, 300.0, 376.0]
+
+/// How the parts of the ship stand now, for the flight.
+@derive(Copy)
+struct SpShipPose {
+    /// The strength of the engines from 0 to 1, and the boost.
+    fire: f32 = 0.0
+    boost: f32 = 0.0
+    t: f32 = 0.0
+    /// Where the turrets look, against the ship.
+    aim: f32 = 0.0
+    /// The cannon at the front, and 99 for none. `kick` goes from 1 to 0 after a shot.
+    cannon: u32 = 99
+    kick: f32 = 0.0
+    big_kick: f32 = 0.0
+    /// 1 when something hits the ship, and how much of the hull is left.
+    hurt: f32 = 0.0
+    hull: f32 = 1.0
+}
+/// The ship from above. The point is its middle, and the front goes along the angle. `fire` is the strength of the engines from 0 to 1.
+fn draw_ship_top(mut g: b2d.Game, a: Art, s: Ship, x: f32, y: f32, angle: f32, size: f32, fire: f32, t: f32) needs { b2d.Host } {
+    sp_ship(mut g, a, s, x, y, angle, size, SpShipPose { fire, t, aim: 0.5 * sin(t * 0.6) })
+}
+/// A part of the ship at its place, and a second one on the other side, which is mirrored.
+fn sp_one(mut g: b2d.Game, a: Art, name: str, x: f32, y: f32, turn: f32) needs { b2d.Host } { sp_put(mut g, a, name, x, y, turn, 1.0, 1.0) }
+fn sp_two(mut g: b2d.Game, a: Art, name: str, x: f32, y: f32, turn: f32) needs { b2d.Host } {
+    sp_put(mut g, a, name, x, -y, turn, 1.0, 1.0)
+    sp_put(mut g, a, name, x, y, -turn, 1.0, -1.0)
+}
+fn sp_ship(mut g: b2d.Game, a: Art, s: Ship, x: f32, y: f32, angle: f32, size: f32, p: SpShipPose) needs { b2d.Host } {
+    let f = s.frame.to_u64()
+    let (half, back, front) = (SP_HALF[f], SP_BACK[f], SP_FRONT[f])
+    let (wide, decks) = (s.wide(), s.decks())
+    g.push()
+    g.move_by(x, y)
+    g.turn(angle)
+    g.scale(size, size)
+    // The engines with their fire, one for each deck that has an engine room.
+    let engines: u64 = 0
+    for d in 0..decks {
+        let level: u32 = 0
+        for c in 0..wide { let cell = s.cell(c, d); if cell.room == R_ENGINE { level += cell.level } }
+        if level == 0 { continue }
+        engines += 1
+        let py = (d.to_f32() - (decks.to_f32() - 1.0) * 0.5) * SP_CH
+        sp_engine(mut g, a, back - 12.0, py, 1.15 + 0.14 * rk.min(4.0, level.to_f32()), p, d.to_f32())
+    }
+    if engines == 0 { sp_engine(mut g, a, back - 12.0, 0.0, 1.1, p, 0.0) }
+    let drives = s.power(R_DRIVE)
+    if drives > 0 { for k in 0..2u32 { sp_engine(mut g, a, back + 26.0, (if k == 0 { -1.0 } else { 1.0 }) * (half + 8.0), 1.0 + 0.1 * rk.min(4.0, drives.to_f32()), p, 3.0 + k.to_f32()) } }
+    g.color(hex(0xFFFFFF))
+    sp_under(mut g, a, f, p.t)
+    // The hull: one half two times. It takes the paint, and it gets lighter for a moment when something hits it.
+    let paint = hex(PAINTS[s.paint.to_u64()])
+    g.color(if p.hurt > 0.0 { paint.mix(hex(0xFFFFFF), rk.min(1.0, p.hurt)) } else { paint })
+    let hull = a.space.hulls[f]
+    rk.put_with(mut g, hull, 0.0, 0.0, 0.0, 1.0, -1.0)
+    rk.put_with(mut g, hull, 0.0, 0.0, 0.0, 1.0, 1.0)
+    // A soft light on the upper side of the hull.
+    g.color(hex(0xFFFFFF))
+    sp_over(mut g, a, f, p.t)
+    // The rooms.
+    for d in 0..decks {
+        for c in 0..wide {
+            let cell = s.cell(c, d)
+            let (rx, ry) = ((c.to_f32() - (wide.to_f32() - 1.0) * 0.5) * SP_CW, (d.to_f32() - (decks.to_f32() - 1.0) * 0.5) * SP_CH)
+            rk.put(mut g, a.space.rooms[if cell.room == R_NONE { 26 } else { cell.room.to_u64() }], rx, ry)
+        }
+    }
+    // What moves stands over all rooms.
+    for d in 0..decks {
+        for c in 0..wide {
+            let cell = s.cell(c, d)
+            let (rx, ry) = ((c.to_f32() - (wide.to_f32() - 1.0) * 0.5) * SP_CW, (d.to_f32() - (decks.to_f32() - 1.0) * 0.5) * SP_CH)
+            if cell.room == R_TURRET { rk.put_with(mut g, a.space.gun, rx - 3.0 * p.kick, ry, p.aim, 0.95 + 0.1 * cell.level.to_f32(), 0.95 + 0.1 * cell.level.to_f32()) }
+            if cell.room == R_CANNON { sp_put(mut g, a, "bigcannon", rx + 2.0 - 14.0 * p.big_kick, ry, 0.0, 1.0, 1.0) }
+            if cell.room == R_RADAR { sp_put(mut g, a, "dish", rx, ry, p.t * 1.1 + c.to_f32(), 1.0, 1.0) }
+            if cell.room == R_AIR { sp_put(mut g, a, "fan", rx, ry, p.t * 5.0, 1.0, 1.0) }
+            // Small stars for the level of a room.
+            if cell.room != R_NONE && cell.level > 1 { g.color(hex(INK)); for k in 0..cell.level - 1 { g.circle(rx - 20.0 + k.to_f32() * 9.0, ry + 20.0, 5.0) }; g.color(hex(0xFFE08A)); for k in 0..cell.level - 1 { g.circle(rx - 20.0 + k.to_f32() * 9.0, ry + 20.0, 3.0) }; g.color(hex(0xFFFFFF)) }
+        }
+    }
+    if p.cannon < 7 { draw_cannon(mut g, a, p.cannon, front - 30.0 - 12.0 * p.kick, 0.0, 0.0, 1.0); g.color(hex(0xFFFFFF)) }
+    // A light at the front that the engines feed.
+    g.blend(.Add)
+    g.color(hex(0xFFF2B8).with_alpha(0.22 + 0.1 * p.fire))
+    rk.glow_at(mut g, a.glow, front - 6.0, 0.0, 70.0)
+    g.blend(.Alpha)
+    // Soot and sparks on a hull that is nearly done.
+    if p.hull < 0.5 {
+        for k in 0..((0.5 - p.hull) * 16.0).to_u32() + 1 {
+            let (kx, ky) = ((sp_hash(k.to_i64(), 5, 3) - 0.5) * (front - back) * 0.8, (sp_hash(k.to_i64(), 9, 4) - 0.5) * half * 1.7)
+            let age = sp_wrap(p.t * 0.7 + k.to_f32() * 0.37, 1.0)
+            g.color(hex(0x3A3348).with_alpha(0.55 * (1.0 - age)))
+            g.circle(kx - age * 70.0, ky, 9.0 + 16.0 * age)
+        }
+    }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}
+/// One engine at the back with its fire.
+fn sp_engine(mut g: b2d.Game, a: Art, x: f32, y: f32, k: f32, p: SpShipPose, id: f32) needs { b2d.Host } {
+    let beat = 1.0 + 0.12 * sin(p.t * 47.0 + id * 2.0) + 0.08 * sin(p.t * 83.0 + id)
+    let long = (0.25 + 0.95 * p.fire + 1.0 * p.boost) * beat
+    if p.fire > 0.02 || p.boost > 0.02 {
+        g.blend(.Add)
+        g.color((if p.boost > 0.1 { hex(0x5CD8FF) } else { hex(0xFF8A3D) }).with_alpha(0.3 * rk.min(1.0, p.fire + p.boost)))
+        rk.glow_at(mut g, a.glow, x - 34.0 * k, y, (52.0 + 60.0 * p.boost) * k)
+        g.blend(.Alpha)
+        g.color(hex(0xFFFFFF))
+        rk.put_with(mut g, if p.boost > 0.12 { a.space.flame2 } else { a.space.flame }, x - 9.0 * k, y, 0.0, k * long * 0.95, k * (0.95 + 0.35 * p.boost))
+    }
+    g.color(hex(0xFFFFFF))
+    rk.put_with(mut g, a.space.nozzle, x, y, 0.0, k, k)
+}
+/// What looks out from below each hull.
+fn sp_under(mut g: b2d.Game, a: Art, f: u64, t: f32) needs { b2d.Host } {
+    match f {
+        0 => { sp_one(mut g, a, "d_handle", -92.0, 0.0, 0.0) }
+        1 => { sp_one(mut g, a, "d_handle", -116.0, 0.0, 0.0); sp_two(mut g, a, "d_pod", 7.0, 88.0, 0.0) }
+        2 => { for k in 0..5u32 { sp_two(mut g, a, "d_tyre", -120.0 + k.to_f32() * 60.0, 82.0, 0.0) }; sp_one(mut g, a, "d_block", -168.0, 0.0, 0.0) }
+        3 => { sp_one(mut g, a, "d_porch", -180.0, 0.0, 0.0); sp_two(mut g, a, "d_flowers", -70.0, 108.0, 0.0); sp_two(mut g, a, "d_flowers", 22.0, 108.0, 0.0) }
+        4 => {
+            for k in 0..3u32 { sp_put(mut g, a, "d_crate${k}", -120.0 + k.to_f32() * 63.0, -116.0, 0.0, 1.0, 1.0); sp_put(mut g, a, "d_crate${(k + 2) % 5}", -90.0 + k.to_f32() * 63.0, 116.0, 0.0, 1.0, 1.0) }
+            sp_one(mut g, a, "d_block", -202.0, 0.0, 0.0)
+        }
+        5 => { sp_one(mut g, a, "d_block", -230.0, 0.0, 0.0) }
+        6 => { sp_put(mut g, a, "d_tail", -250.0, 0.0, 0.05 * sin(t * 2.2), 1.0, 1.0); sp_two(mut g, a, "d_fin", 26.0, 108.0, -0.06 * sin(t * 2.2)) }
+        7 => { sp_one(mut g, a, "d_block", -264.0, 0.0, 0.0); sp_two(mut g, a, "d_teeth", -190.0, 130.0, 0.0); sp_two(mut g, a, "d_teeth", -44.0, 130.0, 0.0); sp_two(mut g, a, "d_teeth", 104.0, 130.0, 0.0) }
+        _ => {
+            for (k, x, y) in [(0u32, -210.0f32, -164.0f32), (1, -60.0, -172.0), (0, 110.0, -168.0), (1, -150.0, 170.0), (0, 40.0, 172.0), (1, 200.0, 162.0)] { sp_one(mut g, a, "d_isle${k}", x, y, 0.0) }
+            sp_one(mut g, a, "d_block", -328.0, 0.0, 0.0)
+        }
+    }
+}
+/// What stands on each hull.
+fn sp_over(mut g: b2d.Game, a: Art, f: u64, t: f32) needs { b2d.Host } {
+    match f {
+        0 => { sp_two(mut g, a, "d_lid", -8.0, 84.0, 0.0); sp_one(mut g, a, "d_spout", 136.0, 0.0, 0.0); sp_one(mut g, a, "d_patch0", 70.0, 60.0, 0.3); sp_two(mut g, a, "d_lampr", 98.0, 46.0, 0.0) }
+        1 => { sp_two(mut g, a, "d_band", -62.0, 78.0, 0.0); sp_two(mut g, a, "d_band", 58.0, 78.0, 0.0); sp_one(mut g, a, "d_spout", 162.0, 0.0, 0.0); sp_one(mut g, a, "d_patch0", -96.0, 60.0, 0.2); sp_two(mut g, a, "d_lampr", 122.0, 46.0, 0.0) }
+        2 => { sp_one(mut g, a, "d_nose", 198.0, 0.0, 0.0); sp_two(mut g, a, "d_lampr", 160.0, 56.0, 0.0); sp_one(mut g, a, "d_patch1", -140.0, -62.0, 0.1) }
+        3 => { sp_one(mut g, a, "d_patch0", 120.0, 78.0, 0.5); sp_one(mut g, a, "d_patch1", -140.0, -90.0, 0.0); sp_two(mut g, a, "d_lampg", 150.0, 72.0, 0.0); sp_two(mut g, a, "d_house0", -120.0, 98.0, 0.0) }
+        4 => { sp_one(mut g, a, "d_nose", 244.0, 0.0, 0.0); sp_two(mut g, a, "d_lampr", 200.0, 74.0, 0.0); sp_one(mut g, a, "d_patch0", 168.0, -84.0, 0.4) }
+        5 => { sp_two(mut g, a, "d_bay", -116.0, 120.0, 0.0); sp_two(mut g, a, "d_bay", 20.0, 120.0, 0.0); sp_two(mut g, a, "d_bush", -190.0, 104.0, 0.0); sp_two(mut g, a, "d_bush", 92.0, 104.0, 0.0); sp_two(mut g, a, "d_bush", 156.0, 104.0, 0.0); sp_two(mut g, a, "d_lampg", 236.0, 60.0, 0.0) }
+        6 => { sp_two(mut g, a, "d_eye", 236.0, 80.0, 0.0); sp_one(mut g, a, "d_smile", 296.0, 0.0, 0.0); sp_one(mut g, a, "d_patch0", -210.0, 88.0, 0.4); sp_one(mut g, a, "d_patch1", 150.0, -104.0, -0.1) }
+        7 => { sp_two(mut g, a, "d_tower0", -250.0, 124.0, 0.0); sp_two(mut g, a, "d_tower1", 262.0, 118.0, 0.0); sp_two(mut g, a, "d_tower2", 30.0, 132.0, 0.0); sp_one(mut g, a, "d_gate", 292.0, 0.0, 0.0) }
+        _ => {
+            sp_two(mut g, a, "d_teeth", -250.0, 134.0, 0.0)
+            sp_two(mut g, a, "d_teeth", 250.0, 132.0, 0.0)
+            for (k, x, y) in [(0u32, -226.0f32, -172.0f32), (1, -188.0, -158.0), (2, -76.0, -180.0), (3, -40.0, -164.0), (4, 94.0, -176.0), (0, 132.0, -160.0), (1, -168.0, 176.0), (2, -130.0, 162.0), (3, 26.0, 180.0), (4, 62.0, 166.0), (0, 216.0, 158.0)] { sp_one(mut g, a, "d_house${k}", x, y, 0.0) }
+            for (x, y) in [(-250.0f32, -156.0f32), (-20.0, -186.0), (160.0, -178.0), (-108.0, 180.0), (86.0, 186.0), (184.0, 172.0)] { sp_one(mut g, a, "d_bush", x, y, 0.0) }
+            sp_two(mut g, a, "d_tower3", -316.0, 116.0, 0.0)
+            sp_two(mut g, a, "d_tower1", 326.0, 98.0, 0.0)
+            sp_one(mut g, a, "d_gate", 366.0, 0.0, 0.0)
+            // The flag of the town.
+            g.color(hex(INK))
+            g.line_width(6.0)
+            g.line(0.0, -136.0, 0.0, -190.0)
+            g.color(hex(0xFF6B6B))
+            g.triangle(2.0, -190.0, -42.0, -180.0 + 6.0 * sin(t * 5.0), 2.0, -166.0)
+            g.color(hex(0xFFFFFF))
+        }
+    }
+}
+/// The shield around the ship. `full` is how much of it is left, and `hit` goes from 1 to 0 after a hit from `side`.
+fn sp_shield(mut g: b2d.Game, a: Art, s: Ship, x: f32, y: f32, angle: f32, full: f32, hit: f32, side: f32, t: f32) needs { b2d.Host } {
+    if full <= 0.01 && hit <= 0.01 { return }
+    let f = s.frame.to_u64()
+    let (rx, ry) = ((SP_FRONT[f] - SP_BACK[f]) * 0.5 + 62.0, SP_HALF[f] + 66.0)
+    let k = 1.0 + 0.012 * sin(t * 3.0) + 0.05 * hit
+    g.push()
+    g.move_by(x, y)
+    g.turn(angle)
+    g.move_by((SP_FRONT[f] + SP_BACK[f]) * 0.5 - 6.0, 0.0)
+    g.blend(.Add)
+    g.color(hex(0x5CD8FF).with_alpha((0.05 + 0.06 * full) + 0.3 * hit))
+    g.ellipse(0.0, 0.0, rx * k, ry * k)
+    g.blend(.Alpha)
+    g.line_width(3.0 + 4.0 * full)
+    g.color(hex(0xBFF3FF).with_alpha(0.25 + 0.45 * full))
+    g.ellipse_line(0.0, 0.0, rx * k, ry * k)
+    if hit > 0.01 {
+        let c = side - angle
+        g.color(hex(0xFFFFFF).with_alpha(rk.min(1.0, hit * 1.4)))
+        for i in 0..5u32 { let q = c + (i.to_f32() - 2.0) * 0.17; g.circle(cos(q) * rx * k, sin(q) * ry * k, (9.0 - abs(i.to_f32() - 2.0) * 2.0) * hit * 1.6) }
+    }
+    g.pop()
+}

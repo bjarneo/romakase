@@ -1,0 +1,249 @@
+/// The story: one step after the other. A step ends when the journal hears of its deed, and then somebody says something.
+namespace game
+
+/// One line of a talk: the number of a person, and what they say. Person 99 is the hauler.
+struct Line { who: u32, text: str }
+/// What a step waits for. `what` and `at` are numbers for the deed, and 999 is any one.
+/// A step with the deed `.Lamp` and `at` 100 + sun wants lamps around this sun, and `.Built` with `what` 100 + frame wants this frame or a larger one.
+@derive(Copy)
+struct Step {
+    deed: Deed
+    what: u32 = 999
+    at: u32 = 999
+    many: u32 = 1
+    /// Coins at the end of the step.
+    pay: u32 = 0
+    /// The course that helps: the numbers of `Book.course`.
+    course: u32 = 0
+}
+const STEPS: u64 = 41
+const STEP_GOAL: [str; 41] = [
+    "Talk to Captain Olla"
+    "Fly to Mossgrave and land"
+    "Dig 6 Slag Iron on Mossgrave"
+    "Sell 6 things at a station"
+    "Kill the beast and light the lamp on Mossgrave"
+    "Buy the next frame for your ship"
+    "Build a new room in your ship"
+    "Talk to Foreman Dott at Black Lung Mine"
+    "Kill 3 raiders"
+    "Light 3 lamps around Lantern"
+    "Fly through the gate to Ember"
+    "Talk to Tink at the Rust Market"
+    "Dig 8 Hull Scrap on Scrapfall"
+    "Bring the Hull Scrap to Tink"
+    "Kill 5 raiders"
+    "Light 3 lamps around Ember"
+    "Talk to Aunt Weld at Cinder Yard"
+    "Build 2 more rooms"
+    "Fly through the gate to Twinfall"
+    "Talk to Doctor Fern at the Green Ward"
+    "Kill 15 monsters for their ichor"
+    "Light 3 lamps around Twinfall"
+    "Talk to the Harbour Twins"
+    "Fly through the gate to Murk"
+    "Find the Keeper at Green Fog Light"
+    "Listen to the old machine on Gloam"
+    "Light 3 lamps around Murk"
+    "Do 3 contracts"
+    "Fly through the gate to Shiver"
+    "Talk to Old Brrr at Icebox Yard"
+    "Dig 8 Starsteel"
+    "Bring the Starsteel to Old Brrr"
+    "Talk to Ivy at the Old Glass House"
+    "Build 3 more rooms"
+    "Light 3 lamps around Shiver"
+    "Fly through the last gate"
+    "Talk to Lamplighter Io at Far Lamp"
+    "Talk to Echo Digger at Zero Mine"
+    "Light 4 lamps around the Quiet"
+    "Light the last lamp on Stillhaven"
+    "Fly where you want"
+]
+const STEP: [Step; 41] = [
+    Step { deed: .Talked, what: 0, course: 101 }
+    Step { deed: .Landed, at: 0, course: 1 }
+    Step { deed: .Dug, what: 0, many: 6, course: 1 }
+    Step { deed: .Sold, many: 6, pay: 60, course: 101 }
+    Step { deed: .Lamp, at: 0, pay: 320, course: 1 }
+    Step { deed: .Built, what: 101, pay: 80, course: 101 }
+    Step { deed: .Built, course: 101 }
+    Step { deed: .Talked, what: 12, pay: 50, course: 102 }
+    Step { deed: .Raider, many: 3, pay: 160, course: 3 }
+    Step { deed: .Lamp, at: 100, many: 3, pay: 400, course: 2 }
+    Step { deed: .Gate, at: 1, course: 201 }
+    Step { deed: .Talked, what: 1, course: 103 }
+    Step { deed: .Dug, what: 6, many: 8, course: 6 }
+    Step { deed: .Talked, what: 1, pay: 420, course: 103 }
+    Step { deed: .Raider, many: 5, pay: 520, course: 7 }
+    Step { deed: .Lamp, at: 101, many: 3, pay: 950, course: 6 }
+    Step { deed: .Talked, what: 13, course: 104 }
+    Step { deed: .Built, many: 2, pay: 450, course: 104 }
+    Step { deed: .Gate, at: 2, course: 201 }
+    Step { deed: .Talked, what: 2, course: 105 }
+    Step { deed: .Beat, many: 15, pay: 900, course: 11 }
+    Step { deed: .Lamp, at: 102, many: 3, pay: 1800, course: 12 }
+    Step { deed: .Talked, what: 14, pay: 200, course: 106 }
+    Step { deed: .Gate, at: 3, course: 201 }
+    Step { deed: .Talked, what: 3, course: 108 }
+    Step { deed: .Found, what: 4, at: 15, pay: 1500, course: 16 }
+    Step { deed: .Lamp, at: 103, many: 3, pay: 3000, course: 16 }
+    Step { deed: .Job, many: 3, pay: 1500, course: 107 }
+    Step { deed: .Gate, at: 4, course: 201 }
+    Step { deed: .Talked, what: 16, course: 109 }
+    Step { deed: .Dug, what: 13, many: 8, course: 21 }
+    Step { deed: .Talked, what: 16, pay: 5000, course: 109 }
+    Step { deed: .Talked, what: 17, course: 110 }
+    Step { deed: .Built, many: 3, pay: 6000, course: 109 }
+    Step { deed: .Lamp, at: 104, many: 3, pay: 7000, course: 21 }
+    Step { deed: .Gate, at: 5, course: 201 }
+    Step { deed: .Talked, what: 18, course: 111 }
+    Step { deed: .Talked, what: 19, pay: 2000, course: 112 }
+    Step { deed: .Lamp, at: 105, many: 4, pay: 12000, course: 26 }
+    Step { deed: .Lamp, at: 29, course: 30 }
+    Step { deed: .Job, what: 998 }
+]
+/// The talks: the number of the step that they start, the number of the person, and the words. The steps must stay in order.
+const TALKS: u64 = 83
+const TALK: [str; 83] = [
+    "0 7 You are awake. Good. Your heart stopped twice. Captain Olla waits in the hall, and she has your debt papers."
+    "1 0 Sit down, corpse. Ten nights ago every lamp went out. All thirty. Nine hundred ships were on the roads."
+    "1 0 We heard them on the radio. Then we heard them scream. Then we heard nothing, and the nothing comes closer."
+    "1 0 You owe the Company four hundred thousand. Your ship is registered as the Coffin. Fly to Mossgrave, or die in here with us."
+    "2 7 Slag Iron. Grey, ugly, worth money. Drill six, and step over the bodies. They do not bite. Most of them."
+    "2 7 Watch your air. When the tank is empty, you have ten bad seconds. I have seen them. I clean the helmets."
+    "3 7 Enough. Fly to Lantern Dock and sell it. The buyer has a knife, so count the money and smile."
+    "4 0 Now the ugly part. A lamp does not burn oil. It burns meat. Something fat sleeps beside the one on Mossgrave."
+    "4 0 Kill it, drag it in, light it. And do not ask what the Company burned before there were beasts."
+    "4 7 She did not answer her own question. I have noted that. I have also packed two Field Dressings."
+    "5 0 Holy shit, it burns. I can smell it from here. Pour yourself something. You earned it."
+    "5 0 The Coffin has no free place left. The yard sells a larger frame. Bring coins and 20 Slag Iron."
+    "5 7 A larger ship. Then a larger one. Then a flying town with a bar. A robot may dream."
+    "6 7 So much space. The last owner died in the part that we cut off. Build a room at the yard."
+    "6 7 An engine to run away. A hold to get rich. Blast walls to stay in one piece. Choose."
+    "7 0 Foreman Dott at Black Lung Mine calls me every hour. Forty dead this year. Go there before it is forty one."
+    "8 12 WHO THE HELL IS THAT? A hauler? We dug, we coughed, we sang. Then the quiet came down the shaft and took the night shift."
+    "8 12 And now raiders cut up each ship that brings us food. They hang the crews outside. KILL THREE OF THEM. I want to hear it."
+    "9 12 HA. I heard them burn on the open channel. We drank to you. We drank to them too. We drank."
+    "9 12 Now listen. Three lamps around one sun wake its gate. Whoever built it like that was a sick bastard, but it works."
+    "10 0 The gate is awake. The last time it sang, I had a husband and two hands."
+    "10 0 Behind it is Ember. Find Tink at the Rust Market. Tink fixes ships and forges papers. Pay before, and never all of it."
+    "11 7 A new sun. It smells of hot iron and old blood. Keep one hand on the purse and one on the gun."
+    "12 1 A lamp finder? I built one before. It was in the box that I pawned, with my good kidney."
+    "12 1 Bring me eight Hull Scrap from Scrapfall. People live in that scrap. Well. They did."
+    "13 7 Eight. One piece has teeth marks. I do not tell Tink."
+    "14 1 It works. It finds lamps, it finds corpses, and it finds a very big fucking ship right behind you."
+    "14 6 You there, in the Coffin. I am Baron Clank. I own the lamps, the roads, and the skin you stand in."
+    "14 6 Light costs money. My people come to collect. Do not take the screaming personally."
+    "15 6 You killed my collectors. Do you know what a collector costs? About as much as you."
+    "15 1 Did you hear that? He did not say stop. He named a price. Light three lamps, and piss him off properly."
+    "16 7 Aunt Weld at Cinder Yard welds hulls and coffins. The same steel, she says. The same customers."
+    "17 13 Shh. Listen to your ship. That rattle is not the engine. That is somebody's jaw in the air duct."
+    "17 13 Give it two more rooms, and I take the jaw out for free. No place left? Buy a larger frame, you cheap bastard."
+    "18 13 Better. Now it sounds like a ship, and not like a tin full of teeth."
+    "18 0 Olla here. Doctor Fern does not answer. The last message was four hours of laughing. Fly to Twinfall."
+    "19 7 Two suns. Two shadows. One of mine moves late. If it waves, please shoot it."
+    "20 2 Come in, mind the floor, that is Henrik. My patients stopped sleeping ten nights ago. Then they stopped blinking."
+    "20 2 Something drinks the sound out of them. First the voice. Then the breath. I opened one. It was empty in there."
+    "20 2 I can cook a drug against it. I need ichor, fifteen bodies of it, still warm. Do not be gentle."
+    "21 2 It works. They all woke up in the same second, and they all said one name. Then nobody could make them stop screaming."
+    "21 2 The Hush. It comes from the first city. More light, please, and quickly. I have locked the ward from the outside."
+    "22 2 The Harbour Twins at Bluewater Dock know the way to Murk. They share one liver and no secrets. Ask both of them."
+    "23 14 You look for the Hush. It came through here. It was tall. It had faces. Many. One of them was our brother."
+    "23 14 Ask the Keeper. In the green fog. He counts the dead. Every night. He is behind."
+    "24 7 My sensors say that the fog is breathing. My sensors are cheap. I hope that they are cheap."
+    "25 3 Eleven thousand and six. Eleven thousand and seven. You interrupt a man who counts the dead, hauler."
+    "25 3 You want to know what the lamps burned before the beasts? Go to Gloam. A machine down there kept the books."
+    "25 3 Take a bottle with you. Nobody has listened to it sober twice."
+    "26 3 So now you know. Debtors. Strikers. Crews who asked for their wages. Eleven thousand people, thirty fires."
+    "26 3 The crates you hauled for years. Sealed, warm, no questions. Somewhere you knew. So did I. I stamped them."
+    "26 3 The Hush is all of them. It does not hate the light. It remembers it. Burn the beasts, and keep walking."
+    "27 15 Slick. A pleasure. Shiver is a hard place, friend. They shoot strangers there, and they sell the boots."
+    "27 15 So stop being a stranger. Do three contracts. Each station has a board, and each board has blood on it."
+    "28 15 Look at you. People spit less when you come in. I told them that you shot my business partner. They love you."
+    "28 7 Shiver. Minus ninety. If you must piss, do it before the airlock."
+    "29 7 Icebox Yard. Old Brrr wears nine coats. Eight of the owners still stand in the yard. Frozen."
+    "30 16 Nine coats, and I still hear it. It says names. Last night it said mine. Close the damn door."
+    "30 16 Your ship needs a heart that the quiet cannot stop. Starsteel. Eight pieces, from Shatter or Gallows Wind."
+    "31 7 It screams when I hit it. Listen. No? Only me? Fine. Only me."
+    "32 16 Good steel. One piece goes into the engine. One goes between your ribs. Doctor Fern sent the drawing, and the whiskey."
+    "32 16 Ivy at the Old Glass House says that you die in eleven days. She was wrong before. Once."
+    "33 17 You look worse than in the dream. In the dream you still had both eyes."
+    "33 17 We landed here with thirty people. The plants were hungry, and I was a coward. They talk with thirty voices now. They like you."
+    "33 17 They say that one fire is not enough out there. Bring a house full of guns. Three more rooms."
+    "34 17 Yes. That is the ship. That is how it looked when it burned. Light Shiver, and then prove me wrong."
+    "35 6 Do not shoot. I came alone. The ones I pay are dead, and the ones I owe are worse."
+    "35 6 My father built the first lamp. He lit it with the workers who built it. I was proud of him for forty years."
+    "35 6 I heard him last night, in the quiet, with all the others. Fly through. Nobody pays today."
+    "36 7 There is no sound out here. I scream as a test. You did not notice. I do not know if that is good."
+    "37 18 A fire. God. I kept the last lamp. When there was no more cargo, I fed it the crew. One by one. By rank."
+    "37 18 The first lamp and the last one stand on Stillhaven. The Hush stands in the door. Four fires open it."
+    "37 18 It does not want to burn again. It wants to be counted. Somebody carried the list of names up from Zero Mine."
+    "38 19 Hello. Hello. Forty of us went down to hide the book. The Company closed the hole. I climbed out. Over the others."
+    "38 19 Eleven thousand names. I learned them in the dark. I said them all the way up. Take it. Take it, for fuck's sake."
+    "38 99 I have it. My own name is on the last page."
+    "39 0 Olla to all stations. The door of Stillhaven is open. When it burns, each of us reads a page. Out loud. Drunk or sober."
+    "39 12 BLACK LUNG IS READY, YOU BASTARDS."
+    "39 6 I read the first page. It is in my father's handwriting."
+    "39 7 I am not afraid. My legs shake because I am a cheap model. Let us end this."
+    "40 0 The morning came. We read until noon. After that nobody said anything. Then somebody opened a bottle."
+    "40 11 It is loud. It is bright. We remember our names. May we stay?"
+    "40 7 There are still lamps, secrets, guns, and a hot tub to build. And whiskey. Where to, Captain?"
+]
+
+/// The talk that starts a step of the story, and the talks of the steps that ended at the same time. Each one comes only once.
+fn Talk.step(mut t: Talk, step: u32) {
+    if t.told > step { return }
+    for i in 0..TALKS {
+        let f = TALK[i].split(" ")
+        let n = whole(f[0], 999)
+        if n < t.told || n > step { continue }
+        let who = whole(f[1], 99)
+        let skip = f[0].len() + f[1].len() + 2
+        t.say(who, "${TALK[i][skip..TALK[i].len()]}")
+    }
+    t.told = step + 1
+}
+
+/// Whether a step is already done when it starts.
+fn Book.step_done(b: Book, s: Step) -> bool {
+    match s.deed {
+        .Lamp => if s.at >= 100 && s.at < 999 { b.lit_at(s.at - 100) >= s.many } else { s.at < 100 && b.lamps[s.at.to_u64()] }
+        .Built => s.what >= 100 && s.what < 999 && b.ship.frame >= s.what - 100
+        .Found => s.at < 100 && s.what < 5 && b.secrets[s.at.to_u64() * 5 + s.what.to_u64()]
+        .Gate => b.sun >= s.at
+        .Landed => s.at < 100 && b.seen[s.at.to_u64()]
+        _ => false
+    }
+}
+/// The step hears of a deed.
+fn Book.story(mut b: Book, deed: Deed, what: u32, at: u32, many: u32) {
+    let s = STEP[b.step.to_u64()]
+    if s.deed != deed || b.step.to_u64() + 1 >= STEPS { return }
+    // Guardians are monsters too, and a frame is not a room.
+    let big = deed == .Built && s.what >= 100 && s.what < 999
+    if !big && s.what != 999 && s.what != what || deed == .Built && !big && what >= 100 { return }
+    if deed == .Lamp && s.at >= 100 && s.at < 999 { b.got = b.lit_at(s.at - 100) } else if s.at != 999 && s.at != at { return } else if big { b.got = if b.step_done(s) { 1 } else { 0 } } else { b.got += many }
+    if b.got >= s.many { b.next_step() }
+}
+/// Pay for this step and start the next one. Steps that are done already end at once.
+fn Book.next_step(mut b: Book) {
+    while b.step.to_u64() + 1 < STEPS {
+        let pay = STEP[b.step.to_u64()].pay
+        if pay > 0 { b.earn(pay); b.say("${pay} coins", 101, 0xFFD24A) }
+        b.step += 1
+        b.got = 0
+        let s = STEP[b.step.to_u64()]
+        if !b.step_done(s) {
+            if s.deed == .Lamp && s.at >= 100 && s.at < 999 { b.got = b.lit_at(s.at - 100) }
+            return
+        }
+    }
+}
+/// The goal, with its numbers.
+fn Book.goal(b: Book) -> str {
+    let i = std.num.min(STEPS - 1, b.step.to_u64())
+    let s = STEP[i]
+    if i + 1 == STEPS { return if b.lit() < PLANETS.to_u32() { "${b.lit()} of ${PLANETS} lamps burn" } else { STEP_GOAL[i].clone() } }
+    if s.many > 1 { "${STEP_GOAL[i]} (${std.num.min(b.got, s.many)}/${s.many})" } else { STEP_GOAL[i].clone() }
+}

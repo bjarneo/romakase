@@ -1,0 +1,435 @@
+/// The Leviathan: along the spine of a sea giant, through its ribs, out of its jaw, and over the clear ice where a living one swims.
+namespace game
+
+const CARD_2: Card = Card { name: "THE LEVIATHAN", place: "Through the bones of a giant of the sea", top: b2d.hex(0x0B4A80), low: b2d.hex(0x9FE8E0), snow: b2d.hex(0xEAFBFF), shade: b2d.hex(0x2C8FB0) }
+
+/// The numbers of the models in the list of this map.
+const POST_2: u32 = 1
+const VERT_2: u64 = 6
+const FIN_2: u32 = 7
+const GATE_2: u32 = 8
+const WALL_2: u32 = 9
+const STACK_2: u32 = 11
+const SLAB_2: u64 = 13
+const CRYSTAL_2: u32 = 14
+const HEAD_2: u64 = 15
+const BIRD_2: u64 = 16
+const PENGUIN_2: u64 = 17
+const TENT_2: u32 = 18
+/// These three get a new shape in each picture: a living giant, the giant below the ice, and the cracks.
+const GIANT_2: u64 = 20
+const GHOST_2: u64 = 21
+const CRACK_2: u64 = 22
+/// The far form of a bone of the spine, a young giant, and a bow of ice.
+const VERT_FAR_2: u64 = 26
+const CALF_2: u64 = 27
+const ARCH_2: u32 = 28
+/// These remember when something started. See `World.since_2`.
+const SWIM_2: u64 = 23
+const LEAP_2: u64 = 24
+const RISE_2: u64 = 25
+/// The clear ice, in metres on the way, and half of its width.
+const LAKE_2: (f32, f32, f32) = (985.0, 1236.0, 29.0)
+/// The bones of the spine over the way: the place, the angle, how much it goes down, and the size. art/map_02.py makes the list.
+const SPINE_2: [(f32, f32, f32, f32, f32, f32); 57] = [(0.0, 28.3, 51.0, 0.000, 0.139, 0.80), (0.0, 27.0, 60.1, 0.000, 0.140, 0.81), (0.0, 25.7, 69.4, 0.000, 0.142, 0.82), (0.0, 24.3, 78.7, 0.000, 0.149, 0.83), (0.0, 22.8, 88.1, 0.000, 0.164, 0.84), (-0.0, 20.7, 97.7, -0.002, 0.267, 0.85), (-0.1, 17.9, 107.4, -0.019, 0.295, 0.86), (-0.4, 14.8, 117.2, -0.053, 0.320, 0.87), (-1.2, 11.4, 127.1, -0.102, 0.340, 0.88), (-2.5, 7.8, 137.1, -0.163, 0.354, 0.89), (-4.4, 4.0, 147.0, -0.229, 0.362, 0.90), (-7.1, 0.0, 156.9, -0.301, 0.366, 0.91), (-10.6, -4.0, 166.8, -0.372, 0.371, 0.92), (-14.8, -8.2, 176.5, -0.438, 0.408, 0.94), (-19.6, -13.7, 186.0, -0.494, 0.546, 0.95), (-24.9, -21.2, 195.4, -0.536, 0.680, 0.96), (-30.6, -31.3, 204.7, -0.556, 0.802, 0.97), (-36.5, -43.6, 214.1, -0.559, 0.850, 0.98), (-42.4, -56.2, 223.6, -0.559, 0.818, 0.99), (-48.4, -67.5, 233.2, -0.559, 0.753, 1.01), (-54.5, -77.7, 242.9, -0.559, 0.706, 1.02), (-60.6, -87.3, 252.7, -0.559, 0.685, 1.03), (-66.9, -96.9, 262.7, -0.559, 0.679, 1.04), (-73.2, -106.3, 272.8, -0.559, 0.663, 1.06), (-79.5, -115.4, 283.0, -0.559, 0.630, 1.07), (-86.0, -123.9, 293.3, -0.553, 0.574, 1.08), (-92.4, -131.2, 303.9, -0.534, 0.505, 1.09), (-98.6, -137.7, 314.7, -0.503, 0.450, 1.10), (-104.4, -143.4, 325.8, -0.461, 0.415, 1.10), (-109.7, -148.8, 337.2, -0.409, 0.398, 1.10), (-114.3, -154.0, 348.8, -0.349, 0.391, 1.10), (-118.2, -159.1, 360.7, -0.283, 0.387, 1.10), (-121.3, -164.2, 372.9, -0.211, 0.385, 1.10), (-123.5, -169.3, 385.2, -0.134, 0.384, 1.10), (-124.6, -174.6, 397.7, -0.055, 0.417, 1.10), (-124.8, -180.1, 410.2, 0.025, 0.417, 1.10), (-124.0, -185.7, 422.7, 0.104, 0.417, 1.10), (-122.2, -191.2, 435.2, 0.182, 0.416, 1.10), (-119.5, -196.8, 447.4, 0.258, 0.416, 1.10), (-115.9, -202.3, 459.4, 0.330, 0.416, 1.10), (-111.4, -207.8, 471.1, 0.395, 0.416, 1.10), (-106.2, -213.4, 482.5, 0.454, 0.416, 1.10), (-100.4, -218.9, 493.6, 0.504, 0.416, 1.10), (-94.2, -224.5, 504.5, 0.544, 0.416, 1.10), (-87.5, -230.0, 515.1, 0.573, 0.414, 1.10), (-80.6, -235.5, 525.6, 0.590, 0.409, 1.09), (-73.6, -240.8, 535.9, 0.599, 0.398, 1.07), (-66.6, -245.9, 545.9, 0.652, 0.385, 1.05), (-58.9, -250.6, 555.0, 0.755, 0.428, 1.03), (-50.3, -256.7, 563.0, 0.893, 0.480, 1.00), (-40.9, -262.6, 569.5, 1.050, 0.476, 0.98), (-30.8, -268.4, 574.2, 1.213, 0.474, 0.96), (-20.2, -274.0, 577.2, 1.377, 0.473, 0.94), (-9.6, -279.5, 578.5, 1.527, 0.472, 0.92), (0.9, -284.8, 578.3, 1.655, 0.472, 0.90), (11.1, -290.1, 576.8, 1.756, 0.470, 0.88), (20.9, -295.2, 574.6, 1.822, 0.468, 0.86)]
+
+/// High towers of ice: metres on the way, to its left, up, and the size.
+const STACKS_2: [(f32, f32, f32, f32); 30] = [(60.0, -90.0, -26.0, 1.5), (120.0, 96.0, -60.0, 1.3), (190.0, 150.0, -40.0, 1.9), (560.0, 150.0, -50.0, 1.6), (640.0, -88.0, 10.0, 1.5), (700.0, -110.0, 30.0, 1.9), (800.0, -130.0, 0.0, 2.1), (880.0, 140.0, -40.0, 1.7)
+    (930.0, -80.0, -10.0, 1.3), (1000.0, 86.0, 0.0, 1.4), (1080.0, -92.0, 14.0, 1.6), (1160.0, 100.0, -20.0, 1.5), (1250.0, -84.0, -30.0, 1.2), (1370.0, -110.0, -10.0, 1.6), (1400.0, 92.0, 16.0, 1.8), (1470.0, 74.0, 20.0, 1.5), (1540.0, 100.0, -20.0, 1.9)
+    (1600.0, -84.0, -16.0, 1.4), (1680.0, 70.0, -10.0, 1.3), (1760.0, -70.0, -30.0, 1.3), (1800.0, 96.0, 8.0, 1.8), (1880.0, -92.0, 6.0, 1.6), (1960.0, 78.0, -20.0, 1.3), (2050.0, -86.0, 10.0, 1.7), (2120.0, -74.0, 14.0, 1.5), (2180.0, 100.0, -30.0, 1.6)
+    (2240.0, -100.0, -10.0, 1.5), (2300.0, 96.0, 4.0, 1.7), (2424.0, 60.0, 10.0, 1.9), (2424.0, 0.0, -40.0, 2.3)]
+
+fn map_2() -> Map {
+    let spots: Vec<Spot> = [Spot { model: 0, far: 30.0, side: 0.0 }, Spot { model: 0, far: 2400.0, side: 0.0 }]
+    for k in 2..6u32 { spots.push(Spot { model: k, far: 0.0, side: 0.0, whole: true }) }
+    // Bones of the tail stand along the older giant.
+    for i in 0..8u32 { spots.push(Spot { model: FIN_2, far: 1898.0 + 30.0 * i.to_f32(), side: 0.0, lift: -2.6, size: 0.86 }) }
+    for i in 0..6u32 { spots.push(Spot { model: ARCH_2, far: 1584.0 + 27.0 * i.to_f32(), side: 0.0, lift: -3.0, turn: 0.12 * (if i % 2 == 0 { 1.0 } else { -1.0 }), size: 0.9 + 0.08 * (i % 3).to_f32() }) }
+    // Walls of ice on both sides of the ribs.
+    for (far, side, lift, turn) in [(60.0f32, -98.0f32, -44.0f32, 0.0f32), (146.0, -100.0, -30.0, 0.1), (100.0, 108.0, -60.0, 0.0), (200.0, 112.0, -60.0, 0.1), (232.0, -104.0, -20.0, 0.0), (318.0, -98.0, -6.0, 0.1), (404.0, -102.0, 4.0, -0.1), (490.0, -98.0, 0.0, 0.06), (576.0, -96.0, 10.0, -0.2), (300.0, 112.0, -70.0, 0.1), (420.0, 104.0, -66.0, -0.1)
+        (1388.0, 50.0, -30.0, 0.1), (1460.0, 51.0, -26.0, -0.1), (1530.0, 50.0, -24.0, 0.1), (2060.0, -48.0, -34.0, 0.0), (2130.0, -49.0, -26.0, 0.1), (2196.0, -48.0, -30.0, -0.1)] {
+        spots.push(Spot { model: WALL_2 + (far / 86.0).to_u32() % 2, far, side, lift, turn: PI * 0.5 + turn, size: if side > 0.0 { 0.8 } else { 1.05 } })
+    }
+    for (i, q) in [(0u32, 0u32)] { for k in 0..STACKS_2.len() { let (far, side, lift, size) = STACKS_2[k]; spots.push(Spot { model: STACK_2 + (k.to_u32() + i + q) % 2, far, side, lift, size, turn: far }) } }
+    // The way goes through five bones of the neck of an older giant.
+    for i in 0..5u32 { spots.push(Spot { model: GATE_2, far: 1884.0 + 30.0 * i.to_f32(), side: 0.0, lift: -3.2, turn: 0.10 * (if i % 2 == 0 { 1.0 } else { -1.0 }), size: 1.0 + 0.05 * (i % 3).to_f32() }) }
+    // Light in the skull, and in the pipe of ice.
+    for i in 0..13u32 { for q in [1.0f32, -1.0] { spots.push(Spot { model: CRYSTAL_2, far: 716.0 + 14.0 * i.to_f32() + q * 3.0, side: q * (16.4 + 0.8 * (i % 3).to_f32()), lift: -0.6, turn: i.to_f32() * 2.0, size: 0.7 + 0.25 * (i % 4).to_f32() }) } }
+    for i in 0..9u32 { spots.push(Spot { model: CRYSTAL_2, far: 1580.0 + 16.0 * i.to_f32(), side: (if i % 2 == 0 { 7.4f32 } else { -7.4 }), edge: true, turn: i.to_f32(), size: 1.0 }) }
+    for (far, side, k) in [(2240.0f32, 27.0f32, 0u32), (2262.0, -28.0, 1), (2290.0, 30.0, 1), (2330.0, -30.0, 0), (2352.0, 29.0, 0), (2378.0, -28.0, 1), (2396.0, 31.0, 1), (2412.0, -31.0, 0)] { spots.push(Spot { model: TENT_2 + k, far, side, turn: -PI * 0.5 * (if side > 0.0 { 1.0 } else { -1.0 }), size: 1.25 }) }
+    Map {
+        seed: 32
+        // sky land=2500 near=5600 eye=420 capped=0.02 cirrus=0.6 haze=1.7
+        legs: [
+            Leg { long: 96.0, drop: 0.34, wide: 14.0, body: .Ice, trees: 0.0, deep: 30.0, left: VALLEY_2, right: VALLEY_2, rim: 36.0 }
+            Leg { long: 120.0, turn: -32.0, drop: 0.5, wide: 14.0, body: .Ice, trees: 0.0, deep: 30.0, left: VALLEY_2, right: VALLEY_2, rim: 40.0 }
+            Leg { long: 90.0, fall: 20.0, drop: 0.85, wide: 16.0, body: .Ice, trees: 0.0, deep: 30.0, left: VALLEY_2, right: VALLEY_2, rim: 40.0 }
+            Leg { long: 270.0, turn: 66.0, drop: 0.42, wide: 15.0, body: .Ice, trees: 0.0, deep: 34.0, left: VALLEY_2, right: VALLEY_2, rim: 44.0 }
+            Leg { long: 126.0, turn: 72.0, drop: 0.35, wide: 13.0, body: .Ice, trees: 0.0, deep: 24.0, left: OPEN, right: HILL, rim: 8.0 }
+            Leg { long: 198.0, drop: 0.3, wide: 13.0, body: .Bone, trees: 0.0, deep: 8.0, left: OPEN, right: OPEN, roof: 22.0 }
+            Leg { long: 90.0, fall: 24.0, drop: 0.8, wide: 18.0, body: .Ice, trees: 0.0, deep: 20.0, left: OPEN, right: OPEN, rim: 8.0 }
+            Leg { long: 240.0, drop: 0.4, wide: 27.0, cover: .Ice, body: .Ice, trees: 0.0, deep: 26.0, left: OPEN, right: OPEN, rim: 12.0 }
+            Leg { long: 135.0, drop: 0.65, ramp: 2.6, gap: 24.0, wide: 16.0, body: .Ice, trees: 0.0, deep: 18.0, left: OPEN, right: OPEN }
+            Leg { long: 210.0, turn: -112.0, drop: 0.5, wide: 15.0, body: .Ice, trees: 0.0, deep: 20.0, left: WALL, right: OPEN, rim: 8.0 }
+            Leg { long: 144.0, turn: 34.0, drop: 0.6, wide: 13.0, pipe: true, cover: .Ice, left: PIPE, right: PIPE, rim: 9.0, body: .Ice, trees: 0.0, deep: 20.0 }
+            Leg { long: 150.0, fall: 18.0, drop: 0.85, wide: 16.0, body: .Ice, trees: 0.0, deep: 18.0, left: OPEN, right: OPEN }
+            Leg { long: 162.0, drop: 0.6, wide: 11.0, body: .Bone, trees: 0.0, deep: 8.0, left: OPEN, right: OPEN }
+            Leg { long: 180.0, turn: 84.0, drop: 0.55, wide: 15.0, body: .Ice, trees: 0.0, deep: 20.0, left: OPEN, right: WALL, rim: 8.0 }
+            Leg { long: 120.0, drop: 0.55, ramp: 2.2, gap: 18.0, wide: 18.0, body: .Ice, trees: 0.0, left: OPEN, right: OPEN, deep: 26.0, rim: 30.0 }
+            Leg { long: 99.0, drop: 0.3, wide: 18.0, body: .Ice, trees: 0.0, left: OPEN, right: OPEN, deep: 26.0, rim: 34.0 }
+        ]
+        post: POST_2, posts: 36.0, vaults: false
+        models: [gate(), pole()
+            // 2: the skull and the ribs, with the places of the map.
+            Model { file: "m02_skull", image: "m02_bone", end: 4000.0, glow: 0.20 }, Model { file: "m02_jaw", image: "m02_bone", end: 4000.0, glow: 0.20 }, Model { file: "m02_ribs1", image: "m02_bone", end: 4000.0, glow: 0.16 }, Model { file: "m02_ribs2", image: "m02_bone", end: 4000.0, glow: 0.16 }
+            Model { file: "m02_vert", image: "m02_bone", simple: true, from: 110.0, end: 1500.0, glow: 0.16 }, Model { file: "m02_fin", image: "m02_bone", simple: true, from: 90.0, end: 900.0, glow: 0.16 }, Model { file: "m02_gate", image: "m02_bone", end: 900.0, glow: 0.20 }
+            Model { file: "m02_wall1", image: "ice", end: 1500.0, glow: 0.25 }, Model { file: "m02_wall2", image: "ice", end: 1500.0, glow: 0.25 }
+            Model { file: "m02_stack1", image: "ice", simple: true, from: 260.0, end: 1500.0, glow: 0.25 }, Model { file: "m02_stack2", image: "ice", simple: true, from: 260.0, end: 1500.0, glow: 0.25 }
+            Model { file: "m02_slab", end: 260.0, glow: 0.2 }, Model { file: "m02_crystal", end: 420.0, glow: 1.0, lamp: b2d.hex(0x2C9CA8), lamp_high: 3.0, lamp_reach: 24.0 }
+            Model { file: "m02_head", end: 1500.0, glow: 0.30 }, Model { file: "m02_bird", end: 700.0, glow: 0.5, both_sides: true }, Model { file: "m02_penguin", simple: true, from: 34.0, end: 240.0 }
+            Model { file: "m02_tent1", end: 500.0, glow: 0.35, shade: 7.0, shade_long: 4.0 }, Model { file: "m02_tent2", end: 500.0, glow: 0.35, shade: 7.0, shade_long: 4.0 }
+            Model { near: nothing(), end: 2000.0 }, Model { near: nothing(), end: 2000.0 }, Model { near: nothing(), end: 2000.0 }, Model { near: nothing(), end: 2000.0 }, Model { near: nothing(), end: 2000.0 }, Model { near: nothing(), end: 2000.0 }
+            Model { file: "m02_vert_far", image: "m02_bone", end: 1500.0, glow: 0.16 }, Model { file: "m02_calf", end: 700.0, glow: 0.30 }, Model { file: "m02_arch", image: "ice", end: 700.0, glow: 0.30 }]
+        spots
+        snow: b2d.hex(0xEEFBFF), shade: b2d.hex(0x8CC8DE), rock: b2d.hex(0x9CD2E4), ice: b2d.hex(0x1C78A2), skin: b2d.hex(0x9ADCE8), dark: b2d.hex(0x2C7098)
+        main: b2d.hex(0xFF7A3C), other: b2d.hex(0xFFF2D8)
+        top: b2d.hex(0x0C4A86), mid: b2d.hex(0x3E9DBE), low: b2d.hex(0xB2E0F0), cloud: b2d.hex(0xFFF2E0), cloud_dark: b2d.hex(0x7FB2C8), clouds: 0.4, halo: 0.9
+        disc: 0.04, disc_color: b2d.hex(0xFFF6DC), sun: b2d.V3 { x: 0.66, y: 0.6, z: -0.36 }, light: b2d.hex(0xF4E2C6), air: b2d.hex(0x78B4CE)
+        below: .Sea, peaks: 0.5, fog_start: 160.0, fog_end: 1500.0, weather: .Snow, song: 2
+    }
+}
+/// The sides of the valley with the ribs.
+const VALLEY_2: Side = Side { bank: 1.6, rise: 0.34 }
+
+@inline fn dice_2(k: f32, seed: f32) -> f32 { std.f32.fract(std.f32.sin(k * 12.9898 + seed * 78.233) * 43758.547 + 4000.0) }
+/// The seconds since something started, or -1 before. The model `k` has no shape, and its place keeps the moment of the start.
+/// The clock of the race stops in a pause, and a new race starts it at 0. Then the event can start again.
+fn World.since_2(w: World, mut g: b2d.Game, k: u64, go: bool) -> f32 needs { b2d.Host } {
+    let m = w.view.kinds[k]
+    let now = w.run.clock + w.run.age
+    let from = g.mesh_box(m).middle.x
+    if from > 0.01 && now >= from { return now - from }
+    if from <= 0.01 && !go { return -1.0 }
+    let s = b2d.Shape3 {}
+    let at = b2d.v3(if go { rk.max(now, 0.02) } else { 0.0 }, 0.0, 0.0)
+    s.triangle(at, at, at, 0)
+    g.change_mesh(m, s)
+    if go { 0.0 } else { -1.0 }
+}
+
+/// The body of a living giant around a line of places, from its neck to its tail. With `nose`, it has a simple head too. Two fins and a tail like the one of a whale belong to it.
+fn body_2(mut s: b2d.Shape3, line: Vec<b2d.V3>, nose: bool, time: f32) {
+    let n = line.len().to_u32()
+    let around: u32 = 12
+    let (back, side_, belly, shine) = (b2d.hex(0x0C486C), b2d.hex(0x2088A6), b2d.hex(0xE8F6E0), b2d.hex(0x7CFFE4))
+    let up = b2d.v3(0.0, 1.0, 0.0)
+    let ring = s.points.len().to_u32()
+    for i in 0..n {
+        let t = i.to_f32() / (n - 1).to_f32()
+        let a = line[(if i > 0 { i - 1 } else { 0 }).to_u64()]
+        let b = line[(if i + 1 < n { i + 1 } else { i }).to_u64()]
+        let f = a.sub(b).unit()
+        let l = up.cross(f).unit()
+        let u = f.cross(l)
+        let last = ring
+        ring = s.points.len().to_u32()
+        let r = (9.4 + 3.4 * std.f32.sin(rk.min(t / 0.55, 1.0) * PI)) * (1.0 - 0.88 * rk.smooth(rk.clamp((t - 0.30) / 0.70, 0.0, 1.0)))
+        let wide = r
+        if nose && t < 0.20 { let q = 1.0 - t / 0.20; r *= std.f32.sqrt(rk.max(0.02, 1.0 - q * q)); wide = r * (1.0 - 0.25 * std.f32.sin(q * PI)) }
+        for j in 0..around + 1 {
+            let (sin, cos) = std.f32.sin_cos(j.to_f32() / around.to_f32() * 2.0 * PI)
+            let ridge = if j == 3 { 1.18f32 } else { 1.0 }
+            let p = line[i.to_u64()].plus(l, cos * wide).plus(u, sin * r * 0.92 * ridge)
+            let c = if sin > 0.0 { side_.mix(back, rk.smooth(sin)) } else { side_.mix(belly, rk.smooth(rk.min(1.0, -sin * 1.7))) }
+            // Two rows of light on each side, and one on the back.
+            if (j == 0 || j == 6 || j == 12) && i % 3 == 0 || (j == 2 || j == 4) && i % 4 == 1 { c = c.mix(shine, 0.95) }
+            let out = l.mul(cos).plus(u, sin)
+            let _ = s.point(b2d.Vertex { x: p.x, y: p.y, z: p.z, nx: out.x, ny: out.y, nz: out.z, color: c.bits() })
+        }
+        if i > 0 { for j in 0..around { let (q, e) = (last + j, ring + j); s.face(q, e + 1, q + 1); s.face(q, e, e + 1) } }
+        // Fins behind the neck, and the tail.
+        let fins = i == n / 5 || i == n / 5 + 6
+        if fins || i + 2 == n { for q in [1.0f32, -1.0] {
+            let long: f32 = if i == n / 5 { 30.0 } else if fins { 17.0 } else { 24.0 }
+            let beat = 0.30 * std.f32.sin(time * 2.4 + i.to_f32() * 0.4)
+            let root = line[i.to_u64()].plus(l, q * wide * 0.8).plus(u, if fins { -r * 0.35 } else { 0.0 })
+            let rows = [(0.0f32, 5.0f32, -5.0f32), (0.45, 1.0, -8.5), (0.8, -7.0, -14.0), (1.0, -15.0, -17.0)]
+            let first = s.points.len().to_u32()
+            for (k, front, rear) in rows { for z in [front, rear] {
+                let e = root.plus(l, q * long * k).plus(u, long * k * (beat + (if fins { -0.18 } else { 0.05 }) * k)).plus(f, z * long / 26.0)
+                let c = side_.mix(shine, if k > 0.9 { 0.9 } else { 0.25 * k })
+                for face in [1.0f32, -1.0] { let _ = s.point(b2d.Vertex { x: e.x, y: e.y, z: e.z, nx: u.x * face, ny: u.y * face, nz: u.z * face, color: (if face < 0.0 { c.mix(belly, 0.4) } else { c }).bits() }) }
+            } }
+            for k in 0..3u32 {
+                let (a, b, c, d) = (first + k * 4, first + k * 4 + 2, first + k * 4 + 4, first + k * 4 + 6)
+                if q > 0.0 { s.face(a, c, d); s.face(a, d, b); s.face(a + 1, d + 1, c + 1); s.face(a + 1, b + 1, d + 1) } else { s.face(a, d, c); s.face(a, b, d); s.face(a + 1, c + 1, d + 1); s.face(a + 1, d + 1, b + 1) }
+            }
+        } }
+    }
+}
+/// See a shape through the clear ice: each point goes to the place on the ice where the eye sees it.
+fn World.through_2(w: World, mut s: b2d.Shape3) {
+    let (from, to, wide) = LAKE_2
+    let n = w.c.line[((from + to) * 0.5 / STEP).to_u64()]
+    let (f, l) = (way(n.yaw), left_of(n.yaw))
+    // The eye of this picture is higher than the real one, so more of the giant shows.
+    let eye = w.eye.at.add(b2d.v3(0.0, 11.0, 0.0))
+    let ahead = eye.sub(n.at).dot(f)
+    let sea = b2d.hex(0x146A94)
+    for i in 0..s.points.len() {
+        let p = s.points[i].at()
+        let v = p.sub(eye)
+        let down = v.y + n.drop * v.dot(f)
+        let u = if down < -0.2 { (n.at.y - n.drop * ahead - eye.y) / down } else { 60.0 }
+        let q = eye.plus(v, rk.clamp(u, 0.0, 60.0))
+        let d = q.sub(n.at)
+        let (along, side) = (d.dot(f), std.f32.abs(d.dot(l)))
+        let k = rk.clamp((wide - side) / 6.0, 0.0, 1.0) * rk.clamp(((to - from) * 0.5 - std.f32.abs(along)) / 12.0, 0.0, 1.0) * (if u > 1.0 || u < 0.0 { 0.0 } else { 1.0 })
+        let y = w.c.ground.height(q.x, q.z)
+        if y < -9000.0 { y = n.at.y - n.drop * along; k = 0.0 }
+        // Deep things are pale and blue.
+        let c = s.points[i].color
+        let own = b2d.Color { r: (c & 255).to_f32() / 255.0, g: ((c >> 8) & 255).to_f32() / 255.0, b: ((c >> 16) & 255).to_f32() / 255.0 }
+        s.points[i].x = q.x
+        s.points[i].y = y + 0.05
+        s.points[i].z = q.z
+        s.points[i].color = own.mix(sea, 0.22).with_alpha(0.86 * k).bits()
+    }
+}
+/// White lines that run through the ice. They start at the feet of the riders and overtake them.
+fn World.cracks_2(w: World, mut s: b2d.Shape3, far: f32) {
+    let (from, to, wide) = LAKE_2
+    let up = b2d.v3(0.0, 1.0, 0.0)
+    for i in 0..34u32 {
+        let k = i.to_f32()
+        let start = from + 4.0 + 7.2 * k
+        let grown = rk.clamp((far + 62.0 - start) / 34.0, 0.0, 1.0)
+        if grown <= 0.0 || start < far - 40.0 { continue }
+        for q in 0..3u32 {
+            let e = k * 3.0 + q.to_f32()
+            let (x, z) = (9.0 * (dice_2(e, 1.0) - 0.5), start)
+            let turn = (if (i + q) % 2 == 0 { 1.0f32 } else { -1.0 }) * (0.5 + 1.0 * dice_2(e, 2.0))
+            let parts: u32 = 10
+            let (last, _) = w.c.spot(z, x)
+            for j in 0..(grown * parts.to_f32()).to_u32() {
+                let bend = turn + 2.0 * (dice_2(e, 5.0 + j.to_f32()) - 0.5)
+                let step = 1.5 + 2.6 * dice_2(e, 20.0 + j.to_f32())
+                x += step * std.f32.sin(bend)
+                z += step * std.f32.cos(bend)
+                if std.f32.abs(x) > wide || z > to { break }
+                let (next, _) = w.c.spot(z, x)
+                let out = next.sub(last).cross(up).unit()
+                for (thick, alpha) in [(0.75f32, 0.16f32), (0.10f32, 0.95f32)] {
+                    let r = thick * (1.0 - j.to_f32() / parts.to_f32() * 0.8)
+                    let tone = b2d.hex(0xEFFFFF).with_alpha(alpha).bits()
+                    let b = b2d.v3(0.0, 0.05 + 0.02 * alpha, 0.0)
+                    s.quad(last.plus(out, -r).add(b), last.plus(out, r).add(b), next.plus(out, r * 0.8).add(b), next.plus(out, -r * 0.8).add(b), tone)
+                }
+                last = next
+            }
+        }
+    }
+}
+
+fn map_2_more(w: World, mut g: b2d.Game, time: f32) needs { b2d.Host } {
+    let eye = w.eye.at
+    let me = w.run.riders[0]
+    let far = me.far(w.c)
+    let fine = rich(g)
+    let up = b2d.v3(0.0, 1.0, 0.0)
+    let (light, mist): (Vec<b2d.Spot3>, Vec<b2d.Spot3>) = ([], [])
+    // It is dark and green in the skull.
+    let inside = rk.smooth(rk.clamp((far - 706.0) / 26.0, 0.0, 1.0)) * (1.0 - rk.smooth(rk.clamp((far - 868.0) / 24.0, 0.0, 1.0)))
+    let toward = rk.clamp(way(w.c.line[rk.min(far / STEP + 5.0, (w.c.line.len() - 1).to_f32()).to_u64()].yaw).dot(w.map.sun.unit()) * 1.4, 0.0, 1.0)
+    g.sun(b2d.Sun { way: w.map.sun.unit(), color: b2d.hex(0xC8AE88).mix(b2d.hex(0x6E5C48), 0.75 * toward).mix(b2d.hex(0x584C3C), inside), sky: b2d.hex(0x4C88A4).mix(b2d.hex(0x5C9AA4), inside), ground: b2d.hex(0x5C98B4).mix(b2d.hex(0x2C6070), inside), soft: 0.25 })
+
+    // The spine over the way.
+    for i in 0..SPINE_2.len() {
+        let (x, y, z, yaw, tip, size) = SPINE_2[i]
+        let at = b2d.v3(x, y, z)
+        g.mesh(w.view.kinds[(if at.far(eye) < 95.0 { VERT_2 } else { VERT_FAR_2 })], b2d.Place3 { at, turn: b2d.Turn.angles(yaw, tip, 0.0), size })
+    }
+    // Light falls through the eyes of the skull.
+    if far > 560.0 && far < 960.0 {
+        let n = w.c.line[266]
+        let (f, l) = (way(n.yaw), left_of(n.yaw))
+        for q in [1.0f32, -1.0] { for i in 0..9u32 {
+            let k = i.to_f32() / 8.0
+            let at = n.at.plus(l, q * rk.mix(46.0, -6.0, k)).plus(f, rk.mix(-19.0, 8.0, k)).add(b2d.v3(0.0, rk.mix(52.0, 2.0, k), 0.0))
+            light.push(b2d.Spot3 { at, size: 20.0 + 12.0 * k, tint: b2d.hex(0xFFE2A0).with_alpha((if q > 0.0 { 0.13 } else { 0.05 }) * (0.8 + 0.2 * std.f32.sin(time + k * 3.0))).bits() })
+        } }
+        // Sparks of green light float in it.
+        for i in 0..70u32 {
+            let k = i.to_f32()
+            let at = n.at.plus(l, 60.0 * (dice_2(k, 1.0) - 0.5)).plus(f, 190.0 * (dice_2(k, 2.0) - 0.5)).add(b2d.v3(0.0, 4.0 + 42.0 * dice_2(k, 3.0) + 2.0 * std.f32.sin(time * 0.6 + k), 0.0))
+            at.y -= 0.3 * at.sub(n.at).dot(f)
+            light.push(b2d.Spot3 { at, size: 0.7 + 1.1 * dice_2(k, 4.0), tint: b2d.hex(0x60FFE0).with_alpha(0.5 + 0.5 * std.f32.sin(time * 2.0 + k * 2.0)).bits() })
+        }
+    }
+
+    // A living giant swims below the clear ice, under the riders and past them.
+    let swim = w.since_2(mut g, SWIM_2, far > 948.0)
+    if swim >= 0.0 && far < 1330.0 {
+        let line: Vec<b2d.V3> = []
+        let head = rk.min(far + 92.0, 915.0 + 52.0 * swim)
+        for i in 0..38u32 {
+            let s = head - 3.7 * i.to_f32()
+            let (p, yaw) = w.c.spot(s, 9.0 * std.f32.sin(s * 0.032 - time * 0.5))
+            let n = w.c.line[(rk.clamp(s, 0.0, 1300.0) / STEP).to_u64()]
+            let on = 1110.0
+            // Level with the ice, also before its start and behind its end.
+            let m = w.c.line[(on / STEP).to_u64()]
+            let q = m.at.plus(way(m.yaw), s - on).plus(left_of(m.yaw), 9.0 * std.f32.sin(s * 0.032 - time * 0.5))
+            q.y -= m.drop * (s - on) + 15.0 + 2.0 * std.f32.sin(s * 0.05 - time)
+            let _ = (p, yaw, n)
+            line.push(q)
+        }
+        let s = b2d.Shape3 {}
+        body_2(mut s, line, true, time)
+        w.through_2(mut s)
+        g.change_mesh(w.view.kinds[GHOST_2], s)
+        g.mesh_as(w.view.kinds[GHOST_2], b2d.Place3 {}, b2d.Look { cover: .Clear, on_ground: true, glow: 1.0, shadow: false })
+    }
+    // The ice breaks: cracks run past the riders, and plates stand up at the edges.
+    if far > 940.0 && far < 1300.0 {
+        let s = b2d.Shape3 {}
+        w.cracks_2(mut s, far)
+        if s.order.len() > 0 {
+            g.change_mesh(w.view.kinds[CRACK_2], s)
+            g.mesh_as(w.view.kinds[CRACK_2], b2d.Place3 {}, b2d.Look { cover: .Clear, on_ground: true, glow: 1.0, shadow: false })
+        }
+        for i in 0..64u32 {
+            let k = i.to_f32()
+            let q: f32 = if i % 2 == 0 { 1.0 } else { -1.0 }
+            let place = 996.0 + 3.8 * k
+            let up_ = rk.clamp((far + 40.0 - place) / 26.0, 0.0, 1.0)
+            if up_ <= 0.0 || place < far - 30.0 { continue }
+            let (at, yaw) = w.c.spot(place, q * (22.0 + 8.5 * dice_2(k, 3.0)))
+            let rise = rk.smooth(up_)
+            at.y += -1.4 + 2.6 * rise + 0.25 * std.f32.sin(time * 2.0 + k)
+            let turn = b2d.Turn.around(way(yaw), -q * rise * (0.35 + 0.7 * dice_2(k, 5.0))).then(b2d.Turn.angles(yaw + k, 0.0, 0.0))
+            g.mesh(w.view.kinds[SLAB_2], b2d.Place3 { at, turn: b2d.Turn.angles(yaw + 6.28 * dice_2(k, 9.0), rise * 0.5 * (dice_2(k, 6.0) - 0.5), q * rise * (0.25 + 0.55 * dice_2(k, 5.0))), size: 0.75 + 0.6 * dice_2(k, 4.0) })
+            let _ = turn
+            if up_ < 1.0 { for j in 0..5u32 {
+                let e = k * 5.0 + j.to_f32()
+                let t = up_
+                mist.push(b2d.Spot3 { at: at.add(b2d.v3(5.0 * (dice_2(e, 1.0) - 0.5), 9.0 * t * (1.3 - t) * (0.5 + dice_2(e, 2.0)), 5.0 * (dice_2(e, 3.0) - 0.5))), size: 1.6 + 4.0 * t, angle: e, tint: b2d.hex(0xF4FFFF).with_alpha(0.8 * (1.0 - t)).bits() })
+            } }
+        }
+    }
+
+    // Then it jumps over the way, out of the sea on the left and into the sea on the right.
+    let leap = w.since_2(mut g, LEAP_2, far > 1222.0)
+    if leap >= 0.0 && leap < 7.5 {
+        let (o, yaw) = w.c.spot(1374.0, 0.0)
+        let l = left_of(yaw)
+        let line: Vec<b2d.V3> = []
+        let q = -1.28 + 0.52 * leap
+        for i in 0..42u32 {
+            line.push(o.plus(l, -120.0 * q).plus(way(yaw), 10.0 * std.f32.sin(q * 2.0)).add(b2d.v3(0.0, 44.0 - 128.0 * q * q, 0.0)))
+            q -= 3.6 / std.f32.sqrt(120.0 * 120.0 + 65536.0 * q * q)
+        }
+        let s = b2d.Shape3 {}
+        body_2(mut s, line, false, time)
+        g.change_mesh(w.view.kinds[GIANT_2], s)
+        g.mesh_as(w.view.kinds[GIANT_2], b2d.Place3 {}, b2d.Look { glow: 0.28 })
+        let front = line[0].sub(line[1])
+        g.mesh(w.view.kinds[HEAD_2], b2d.Place3 { at: line[0], turn: b2d.Turn.facing(front, up) })
+        // Water runs from it.
+        for i in 0..(if fine { 240u32 } else { 90 }) {
+            let k = i.to_f32()
+            let t = std.f32.fract(time * 0.9 + dice_2(k, 1.0))
+            let at = line[(dice_2(k, 2.0) * 41.0).to_u64()].add(b2d.v3(22.0 * (dice_2(k, 3.0) - 0.5), -6.0 - 34.0 * t * t, 22.0 * (dice_2(k, 4.0) - 0.5)))
+            mist.push(b2d.Spot3 { at, size: (1.0 + 2.6 * dice_2(k, 5.0)) * (1.0 + t), angle: k, tint: b2d.hex(0xEAFFFF).with_alpha(0.75 * (1.0 - t)).bits() })
+        }
+    }
+
+    // At the end, a giant comes up beside the way and looks at the riders.
+    let rise = w.since_2(mut g, RISE_2, far > 2105.0)
+    if rise >= 0.0 {
+        let (o, yaw) = w.c.spot(2410.0, 0.0)
+        let k = rk.smooth(rk.clamp((rise - 0.6) / 3.2, 0.0, 1.0))
+        let top = o.plus(left_of(yaw), -47.0).add(b2d.v3(3.0 * std.f32.sin(time * 0.7), 33.0 - 96.0 * (1.0 - k) + 2.0 * std.f32.sin(time * 0.9), 3.0 * std.f32.cos(time * 0.5)))
+        let look = me.at.add(b2d.v3(0.0, 2.0, 0.0)).sub(top).unit()
+        // The neck goes back from the head, and then down into the sea.
+        let line: Vec<b2d.V3> = []
+        let back = look.mul(-1.0)
+        let p = top
+        let d = back
+        for i in 0..40u32 {
+            line.push(p)
+            let e = rk.smooth(rk.clamp(i.to_f32() / 12.0, 0.0, 1.0))
+            d = back.mix(b2d.v3(0.10 * std.f32.sin(i.to_f32() * 0.25 + time * 0.8), -1.0, 0.10 * std.f32.cos(i.to_f32() * 0.2)), e).unit()
+            p = p.plus(d, 3.4)
+        }
+        let s = b2d.Shape3 {}
+        body_2(mut s, line, false, time)
+        g.change_mesh(w.view.kinds[GIANT_2], s)
+        g.mesh_as(w.view.kinds[GIANT_2], b2d.Place3 {}, b2d.Look { glow: 0.28 })
+        g.mesh(w.view.kinds[HEAD_2], b2d.Place3 { at: top, turn: b2d.Turn.facing(look, up) })
+        // It breaks the ice around it.
+        for i in 0..22u32 {
+            let e = i.to_f32()
+            let out = way(e * 0.571).mul(17.0 + 9.0 * dice_2(e, 1.0))
+            let at = line[14].add(out)
+            let y = w.c.ground.height(at.x, at.z)
+            if y < -9000.0 { continue }
+            at.y = y - 2.0 + 3.0 * k
+            g.mesh(w.view.kinds[SLAB_2], b2d.Place3 { at, turn: b2d.Turn.facing(out.unit().add(b2d.v3(0.0, 0.5, 0.0)).unit(), up), size: 1.0 + 0.9 * dice_2(e, 4.0) })
+        }
+        if rise < 6.0 { for i in 0..(if fine { 160u32 } else { 60 }) {
+            let e = i.to_f32()
+            let t = std.f32.fract(time * 0.8 + dice_2(e, 1.0))
+            mist.push(b2d.Spot3 { at: line[(dice_2(e, 2.0) * 26.0).to_u64()].add(b2d.v3(20.0 * (dice_2(e, 3.0) - 0.5), -30.0 * t * t, 20.0 * (dice_2(e, 4.0) - 0.5))), size: 1.0 + 3.4 * t, angle: e, tint: b2d.hex(0xEAFFFF).with_alpha(0.7 * (1.0 - t) * (1.0 - rise / 6.0)).bits() })
+        } }
+    }
+
+    // Young giants jump beside the way.
+    for i in 0..SCHOOL_2.len() {
+        let (place, side) = SCHOOL_2[i]
+        if place < far - 60.0 || place > far + 420.0 { continue }
+        let k = i.to_f32()
+        let (o, yaw) = w.c.spot(place, 0.0)
+        o = o.plus(left_of(yaw), side)
+        let a = std.f32.fract(time * 0.23 + 0.37 * k) * 2.0 * PI
+        g.mesh(w.view.kinds[CALF_2], b2d.Place3 { at: o.add(b2d.v3(0.0, -13.0, 0.0)), turn: b2d.Turn.angles(yaw, a, 0.0), size: 1.45 + 0.35 * dice_2(k, 1.0) })
+        for j in 0..8u32 {
+            let e = k * 8.0 + j.to_f32()
+            let t = std.f32.fract(time * 0.8 + dice_2(e, 1.0))
+            let q = a - 0.9 * dice_2(e, 2.0)
+            mist.push(b2d.Spot3 { at: o.plus(way(yaw), 23.0 * std.f32.sin(q)).add(b2d.v3(3.0 * (dice_2(e, 3.0) - 0.5), -13.0 + 22.0 * std.f32.cos(q) - 10.0 * t * t, 3.0 * (dice_2(e, 4.0) - 0.5))), size: 0.7 + 2.2 * t, angle: e, tint: b2d.hex(0xF0FFFF).with_alpha(0.7 * (1.0 - t)).bits() })
+        }
+    }
+
+    // Birds in groups: at the skull, over the clear ice, and at the end.
+    for i in 0..48u32 {
+        let k = i.to_f32()
+        let group = i / 16
+        let (o, _) = w.c.spot(match group { 0 => 640.0, 1 => 1180.0, _ => 2200.0 }, 0.0)
+        if o.far(eye) > 700.0 { continue }
+        let a = time * (0.22 + 0.05 * dice_2(k, 1.0)) + k * 0.41
+        let r = 46.0 + 50.0 * dice_2(k, 2.0)
+        let at = o.add(way(a).mul(r)).add(b2d.v3(0.0, 58.0 + 34.0 * dice_2(k, 3.0) + 4.0 * std.f32.sin(time * 0.7 + k), 0.0))
+        g.mesh(w.view.kinds[BIRD_2], b2d.Place3 { at, turn: b2d.Turn.angles(a + PI * 0.5, 0.0, -0.4), size: 1.0, stretch: b2d.v3(1.0, 0.4 + 1.9 * std.f32.sin(time * (5.0 + 2.0 * dice_2(k, 4.0)) + k), 1.0) })
+    }
+    // Penguins look at the race. They hop when a rider comes.
+    for i in 0..PLACES_2.len() {
+        let (place, side) = PLACES_2[i]
+        if place < far - 20.0 || place > far + 230.0 { continue }
+        for j in 0..7u32 {
+            let k = i.to_f32() * 7.0 + j.to_f32()
+            let (at, yaw) = w.c.spot(place + 7.0 * dice_2(k, 1.0), side + 6.0 * (dice_2(k, 2.0) - 0.5))
+            let near = rk.clamp(1.0 - std.f32.abs(place - far) / 70.0, 0.0, 1.0)
+            at.y += near * 0.55 * std.f32.abs(std.f32.sin(time * (7.0 + 2.0 * dice_2(k, 3.0)) + k))
+            let to = me.at.sub(at)
+            g.mesh(w.view.kinds[PENGUIN_2], b2d.Place3 { at, turn: b2d.Turn.angles(std.f32.atan2(to.x, to.z) + 0.5 * (dice_2(k, 5.0) - 0.5), 0.0, 0.12 * std.f32.sin(time * 4.0 + k)), size: 1.1 + 0.5 * dice_2(k, 4.0) })
+            let _ = yaw
+        }
+    }
+    g.sprites(b2d.Look { image: .Some(w.view.puff), cover: .Add, glow: 1.0, fog: false }, .Camera, light)
+    g.sprites(b2d.Look { image: .Some(w.view.puff), cover: .Clear, glow: 1.0 }, .Camera, mist)
+}
+/// Young giants: metres on the way, and to its left.
+const SCHOOL_2: [(f32, f32); 15] = [(1430.0, -40.0), (1458.0, -48.0), (1486.0, -38.0), (1514.0, -46.0), (1540.0, -40.0), (1740.0, 40.0), (1764.0, -42.0), (1790.0, 46.0), (1816.0, -40.0), (1842.0, 40.0), (2052.0, 42.0), (2080.0, 48.0), (2108.0, 40.0), (2136.0, 47.0), (2164.0, 42.0)]
+/// Groups of penguins: metres on the way, and to its left.
+const PLACES_2: [(f32, f32); 14] = [(290.0, 24.0), (318.0, -25.0), (352.0, 27.0), (398.0, -24.0), (450.0, 25.0), (512.0, -26.0), (560.0, 24.0), (2236.0, -26.0), (2272.0, 27.0), (2310.0, -27.0), (2340.0, 26.0), (2366.0, -25.0), (2388.0, 27.0), (2404.0, -26.0)]

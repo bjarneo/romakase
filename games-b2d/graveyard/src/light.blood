@@ -1,0 +1,179 @@
+/// The night: a small dark picture with lights in it lies over the scene, one time for each frame. The fog is a second one.
+namespace game
+
+/// Draw in a small canvas as the camera sees the world.
+fn Stage.small(s: Stage, mut g: b2d.Game, v: rk.View, cx: f32, cy: f32) {
+    let k = s.zoom * v.s / COARSE
+    g.move_by(g.width() * 0.5 / COARSE, g.height() * 0.5 / COARSE)
+    g.scale(k, k)
+    g.move_by(-cx, -cy)
+}
+fn lamp_at(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, color: u32, k: f32) needs { b2d.Host } {
+    g.color(b2d.hex(color).with_alpha(rk.min(1.0, k)))
+    g.place(a.glow, b2d.Place { x, y, sx: r / 64.0, sy: r / 64.0 * 0.8 })
+}
+
+fn Stage.darken(s: Stage, mut g: b2d.Game, v: rk.View, a: Art, n: Night, cx: f32, cy: f32) needs { b2d.Host } {
+    let t = n.time
+    g.begin_canvas(s.dark)
+    let base = ambient(n.place, n.wave)
+    if n.phase == .Dawn { base = base.mix(b2d.hex(0xFFE4D0), rk.min(1.0, n.age * 0.25)) }
+    g.clear(base)
+    s.small(mut g, v, cx, cy)
+    g.blend(.Add)
+    let reach = v.w * 0.5 / s.zoom + 340.0
+    for l in n.lamps {
+        if std.f32.abs(l.x - cx) > reach { continue }
+        let waver = 0.9 + 0.1 * std.f32.sin(t * 7.0 + l.seed) * std.f32.sin(t * 3.1 + l.seed * 2.0)
+        lamp_at(mut g, a, l.x, l.y * Q - l.high * 0.35, l.r * waver, l.color, 0.85)
+        lamp_at(mut g, a, l.x, l.y * Q - l.high, l.r * 0.42, l.color, 0.9)
+    }
+    for i in 0..n.people.to_u64() {
+        // Each guard has a lamp, and its light goes ahead.
+        let h = n.heroes[i]
+        let (x, y) = (h.x, h.y * Q - 24.0)
+        lamp_at(mut g, a, x, y, 215.0, 0xFFF0D0, if h.down { 0.35 } else { 0.8 })
+        if !h.down { for k in 0..3u32 { let q = k.to_f32(); lamp_at(mut g, a, x + h.aim_x * (90.0 + q * 85.0), y + h.aim_y * (90.0 + q * 85.0) * Q, 110.0 + q * 34.0, 0xFFF0D0, 0.42 - q * 0.08) } }
+    }
+    for l in n.lights { let k = 1.0 - l.age / l.life; lamp_at(mut g, a, l.x, l.y, l.r * (0.75 + 0.25 * k), l.color, k * 1.2) }
+    for p in n.patches {
+        if p.kind == P_FIRE { lamp_at(mut g, a, p.x, p.y * Q, 160.0, 0xFF8A3A, 0.7) }
+        if p.kind == P_GOO { lamp_at(mut g, a, p.x, p.y * Q, p.r * 2.2, 0x9CF04A, 0.45) }
+        if p.kind >= P_WARN { lamp_at(mut g, a, p.x, p.y * Q, p.r * 1.6, 0xFF6A7A, 0.5) }
+    }
+    for q in n.shots {
+        match q.kind {
+            4 => lamp_at(mut g, a, q.x, q.y * Q - 26.0, 90.0, 0xC9A0FF, 0.6)
+            10 | 11 | 12 => lamp_at(mut g, a, q.x, q.y * Q - q.z, 80.0, if q.kind == S_NOTE { 0x7DFCFF } else if q.kind == S_SPIT { 0xA8F04A } else { 0xFFA040 }, 0.7)
+            _ => {}
+        }
+    }
+    for f in n.foes { if f.burn > 0.0 && std.f32.abs(f.x - cx) < reach { lamp_at(mut g, a, f.x, f.y * Q - 26.0, 86.0, 0xFF8A3A, 0.4) } }
+    for b in n.bosses { if !b.away() { lamp_at(mut g, a, b.x, b.y * Q - 90.0, 300.0, b.goo(), 0.5) } }
+    for it in n.items { lamp_at(mut g, a, it.x, it.y * Q - 20.0, 120.0, 0xFFE9A0, 0.6) }
+    g.blend(.Alpha)
+    g.end_canvas()
+
+    // The fog: soft clouds that move, in a small picture as well.
+    let fog = fog_of(n.place, n.wave)
+    g.begin_canvas(s.mist)
+    g.clear(b2d.hex(0).with_alpha(0.0))
+    s.small(mut g, v, cx, cy)
+    let color = match n.place { 0 => b2d.hex(0x9AA8E0), 1 => b2d.hex(0xC8A0D8), 2 => b2d.hex(0xA8D8C8), _ => b2d.hex(0xD8E4FF) }
+    for k in 0..26u32 {
+        let q = k.to_f32()
+        let y = -60.0 + std.f32.fract(q * 0.381) * 940.0
+        let x = std.f32.fract(q * 0.6180 + t * (0.006 + 0.004 * std.f32.fract(q * 0.77))) * (WIDE + 900.0) - 450.0
+        let r = 250.0 + 150.0 * std.f32.fract(q * 0.273)
+        g.color(color.with_alpha(fog * (0.3 + 0.14 * std.f32.sin(t * 0.4 + q))))
+        g.place(a.glow, b2d.Place { x, y, sx: r / 64.0 * 1.5, sy: r / 64.0 * 0.45 })
+    }
+    g.color(b2d.hex(0xFFFFFF))
+    g.end_canvas()
+
+    g.reset()
+    g.color(b2d.hex(0xFFFFFF))
+    // A small part of the light goes over the edge, so that no line shows there.
+    g.blend(.Multiply)
+    g.place(s.dark.image, b2d.Place { x: 0.0, y: 0.0, sx: COARSE, sy: COARSE })
+    g.blend(.Alpha)
+    g.place(s.mist.image, b2d.Place { x: 0.0, y: 0.0, sx: COARSE, sy: COARSE })
+}
+
+/// What glows by itself comes after the dark.
+fn Stage.shine(s: Stage, mut g: b2d.Game, v: rk.View, a: Art, n: Night, t: f32, x0: f32, x1: f32) needs { b2d.Host } {
+    g.blend(.Add)
+    for l in n.lamps {
+        if l.x < x0 - 90.0 || l.x > x1 + 90.0 { continue }
+        let waver = 0.85 + 0.15 * std.f32.sin(t * 7.0 + l.seed) * std.f32.sin(t * 3.1 + l.seed * 2.0)
+        g.color(b2d.hex(l.color).with_alpha(0.34 * waver))
+        rk.glow_at(mut g, a.glow, l.x, l.y * Q - l.high, rk.min(105.0, l.r * 0.34))
+    }
+    for l in n.lights { let k = 1.0 - l.age / l.life; g.color(b2d.hex(l.color).with_alpha(0.36 * k)); rk.glow_at(mut g, a.glow, l.x, l.y, l.r * 0.42) }
+    for q in n.shots {
+        let y = q.y * Q - q.z
+        match q.kind {
+            0 | 1 => { g.color(b2d.hex(0xFFD070).with_alpha(0.4)); rk.glow_at(mut g, a.glow, q.x, y, 17.0) }
+            3 => { let k = q.age / 0.6; g.color(b2d.hex(0xFF8A3A).with_alpha(0.32 * (1.0 - k))); rk.glow_at(mut g, a.glow, q.x, y - k * 16.0, 26.0 + 40.0 * k) }
+            4 => { g.color(b2d.hex(0xB07AFF).with_alpha(0.5)); rk.glow_at(mut g, a.glow, q.x, y, 46.0) }
+            10 | 11 | 12 => { g.color(b2d.hex(if q.kind == S_NOTE { 0x5AF0FF } else if q.kind == S_SPIT { 0xA8F04A } else { 0xFF9A3A }).with_alpha(0.55)); rk.glow_at(mut g, a.glow, q.x, y, 34.0) }
+            _ => {}
+        }
+    }
+    for b in n.booms { let k = 1.0 - b.age / 0.34; g.color(b2d.hex(0xFFA040).with_alpha(0.7 * k)); rk.glow_at(mut g, a.glow, b.x, b.y * Q - 20.0, b.r * 1.5) }
+    for p in n.patches { if p.kind == P_FIRE { g.color(b2d.hex(0xFF7A2A).with_alpha(0.4)); rk.glow_at(mut g, a.glow, p.x, p.y * Q - 10.0, 60.0) } }
+    for b in n.bolts {
+        let k = 1.0 - b.age / 0.22
+        for pass in 0..3u32 {
+            g.color((if pass == 0 { b2d.hex(0x2A8AFF).with_alpha(0.3) } else if pass == 1 { b2d.hex(0x7AE4FF).with_alpha(0.8) } else { b2d.hex(0xFFFFFF) }).with_alpha(k * (if pass == 0 { 0.35 } else { 0.95 })))
+            g.line_width(match pass { 0 => 20.0, 1 => 7.0, _ => 3.0 })
+            let (px, py) = (b.x0, b.y0)
+            let jag = (b.age * 40.0).to_u32()
+            for i in 1..8u32 {
+                let q = i.to_f32() / 7.0
+                let off = if i == 7 { 0.0 } else { (b2d.noise(b.seed + q * 40.0, jag.to_f32() * 3.7, 5) - 0.5) * 62.0 }
+                let (dx, dy) = (b.x1 - b.x0, b.y1 - b.y0)
+                let l = std.f32.hypot(dx, dy) + 1.0
+                let (x, y) = (b.x0 + dx * q - dy / l * off, b.y0 + dy * q + dx / l * off)
+                g.line(px, py, x, y)
+                px = x
+                py = y
+            }
+        }
+    }
+    g.blend(.Alpha)
+    // Things for all to see also in the dark: health of helpers, help for a friend, and numbers.
+    for i in 0..n.people.to_u64() {
+        let h = n.heroes[i]
+        if h.down && n.people == 2 {
+            g.color(b2d.hex(rk.INK).with_alpha(0.7))
+            g.line_width(12.0)
+            g.arc(h.x, h.y * Q - 36.0, 52.0, 0.0, 6.2831)
+            g.color(b2d.hex(0x9CF06A))
+            g.line_width(7.0)
+            if h.help > 0.01 { g.arc(h.x, h.y * Q - 36.0, 52.0, -1.5708, -1.5708 + 6.2831 * h.help) }
+        }
+        if h.gun == 4 && h.full > 0 && !h.down {
+            for k in 0..h.full { g.color(b2d.hex(0xD9C4FF)); g.circle(h.x - (h.full.to_f32() - 1.0) * 3.5 + k.to_f32() * 7.0, h.y * Q - 98.0, 3.0) }
+        }
+    }
+    let _ = v
+    g.color(b2d.hex(0xFFFFFF))
+}
+
+fn draw_weather(mut g: b2d.Game, v: rk.View, a: Art, n: Night) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    if n.place == 3 {
+        g.color(b2d.hex(0xFFFFFF).with_alpha(0.85))
+        for k in 0..90u32 {
+            let q = k.to_f32()
+            let deep = 0.4 + 0.6 * std.f32.fract(q * 0.37)
+            let x = std.f32.fract(q * 0.6180 + t * 0.02 * deep + 0.02 * std.f32.sin(t * 0.9 + q)) * (v.w + 40.0) - 20.0
+            let y = std.f32.fract(q * 0.2718 + t * (0.05 + 0.09 * deep)) * (v.h + 40.0) - 20.0
+            g.circle(x, y, 1.6 + 2.8 * deep)
+        }
+    } else if rain_of(n.place, n.wave) {
+        g.color(b2d.hex(0xB8CCFF).with_alpha(0.34))
+        g.line_width(2.0)
+        for k in 0..80u32 {
+            let q = k.to_f32()
+            let x = std.f32.fract(q * 0.6180 + t * 0.3) * (v.w + 200.0) - 40.0
+            let y = std.f32.fract(q * 0.2718 + t * 1.7) * (v.h + 80.0) - 60.0
+            g.line(x, y, x - 9.0, y + 40.0)
+        }
+    } else {
+        // Small lights: moths, sparks from the fair, and fireflies.
+        let c = match n.place { 0 => 0xFFE9A0, 1 => 0xFF9FE0, _ => 0xC8FF7A }
+        g.blend(.Add)
+        for k in 0..20u32 {
+            let q = k.to_f32()
+            let x = std.f32.fract(q * 0.6180 + 0.03 * std.f32.sin(t * 0.3 + q) - t * 0.004) * v.w
+            let y = std.f32.fract(q * 0.3819 + 0.04 * std.f32.sin(t * 0.41 + q * 2.0)) * v.h
+            g.color(b2d.hex(c).with_alpha(0.3 + 0.3 * std.f32.sin(t * 2.0 + q * 1.7)))
+            rk.glow_at(mut g, a.glow, x, y, 13.0)
+        }
+        g.blend(.Alpha)
+    }
+    g.color(b2d.hex(0xFFFFFF))
+}

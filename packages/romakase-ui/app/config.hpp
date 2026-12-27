@@ -13,6 +13,7 @@ namespace rk {
 
 struct Paths {
     std::string roms_dir = "/userdata/roms";
+    std::string card_roms_dir = "/mnt/card/roms";                 // the second card, from romakase-card
     std::string media_dir = "/userdata/media";
     std::string esde_gamelists_dir = "/userdata/system/es-de/gamelists";
     std::string conf_path = "/userdata/system/romakase.conf";
@@ -78,6 +79,7 @@ private:
 struct Profile {
     std::string id; // "main", "p2", "p3" and so on
     std::string name;
+    int avatar = 0; // the place in kAvatars
 };
 
 inline constexpr const char* kMainProfile = "main";

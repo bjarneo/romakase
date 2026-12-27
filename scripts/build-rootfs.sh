@@ -290,7 +290,7 @@ rm -f /usr/bin/{as,ld,ld.bfd,objdump,objcopy,readelf,nm,ar,ranlib,strip,gprof,ad
   /usr/lib/libbfd-*.so /usr/lib/libopcodes-*.so /usr/lib/libctf*.so* /usr/lib/libsframe*.so*
 
 # Verify core runtime binaries have no missing shared library dependencies.
-for bin in /usr/bin/romakase-ui /usr/bin/cage /usr/bin/gamescope /usr/bin/love /usr/bin/pipewire /usr/bin/NetworkManager /usr/bin/sshd; do
+for bin in /usr/bin/romakase-ui /usr/bin/cage /usr/bin/gamescope /usr/bin/love /usr/bin/pipewire /usr/bin/NetworkManager /usr/bin/sshd /usr/share/romakase/games/*.b2d; do
   [[ -x "$bin" ]] || continue
   if ldd "$bin" 2>&1 | grep -q "not found"; then
     echo "ERROR: missing shared library in $bin:" >&2

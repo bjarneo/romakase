@@ -1,0 +1,646 @@
+/// The picture of the ground: the floor in squares that are kept, everything that stands from the back to the front, shots, bits and light.
+namespace game
+
+/// A square of the floor: which one it is, when the picture showed it last, and how many of its strips are painted.
+@derive(Copy)
+struct GrChunk { i: i32 = -9999, j: i32 = -9999, used: f32 = -1.0, strips: u32 = 0, done: bool = false }
+/// The game paints a square ahead of time, and one strip of it in each picture. All at once is too slow for a handheld.
+const GR_STRIPS: u32 = 4
+
+// The kinds of things in the list that goes from the back to the front.
+const GR_D_PROP: u32 = 0
+const GR_D_VEIN: u32 = 1
+const GR_D_PLACE: u32 = 2
+const GR_D_FOE: u32 = 3
+const GR_D_LOOT: u32 = 4
+const GR_D_HERO: u32 = 5
+const GR_D_PAL: u32 = 6
+const GR_D_HELPER: u32 = 7
+const GR_D_SHOT: u32 = 8
+const GR_D_SHIP: u32 = 9
+const GR_D_FRIEND: u32 = 10
+const GR_D_POST: u32 = 11
+const GR_ROWS: u64 = 700
+
+/// The floor changed at a place: paint it there again.
+fn Ground.spoil(mut w: Ground, x: f32, y: f32) { w.spoiled.push((x, y)) }
+/// Paint the changed places again, and only those parts of their squares.
+fn Ground.mend(mut w: Ground, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    // More than two of them wait for the next picture. Dust lies over them anyway.
+    for _ in 0..2u32 {
+        if w.spoiled.len() == 0 { return }
+        let (x, y) = try { w.spoiled.pop()? } catch { std.NotFound { .. } => { return } }
+        let (xa, xb, ya, yb) = (x - 130.0, x + 130.0, y * Q - 120.0, y * Q + 120.0)
+        for k in 0..w.floor.len() {
+            let c = w.floor[k]
+            let (x0, y0) = (c.i.to_f32() * GR_CHUNK, c.j.to_f32() * GR_CHUNK)
+            let more = 2.0 * GR_CHUNK / (a.fight.floor[k].image.w - 4.0)
+            let (p, q, r, s) = (rk.max(xa, x0 - more), rk.max(ya, y0 - more), rk.min(xb, x0 + GR_CHUNK + more), rk.min(yb, y0 + GR_CHUNK + more))
+            if c.strips == 0 || r - p < 1.0 || s - q < 1.0 { continue }
+            // A square that is only half ready starts again.
+            if !c.done { c.strips = 0; w.floor[k] = c; continue }
+            w.open_chunk(mut g, a, k)
+            w.paint_box(mut g, a, p, q, r, s)
+            w.go_again(mut g, a, x0, y0)
+            g.color(hex(0xFFFFFF))
+            g.no_clip()
+            g.end_canvas()
+        }
+    }
+}
+/// Paint the squares that the picture needs, and one strip in each picture for the way ahead. Then draw them.
+fn Ground.draw_floor(mut w: Ground, mut g: b2d.Game, v: rk.View, a: Art, cx: f32, cy: f32, hw: f32, hh: f32) needs { b2d.Host } {
+    if w.floor.len() == 0 { w.floor = Vec.filled<GrChunk>(GR_CHUNKS, GrChunk {}) }
+    let (i0, i1) = (gr_whole_of((cx - hw) / GR_CHUNK), gr_whole_of((cx + hw) / GR_CHUNK))
+    let (j0, j1) = (gr_whole_of((cy - hh) / GR_CHUNK), gr_whole_of((cy + hh) / GR_CHUNK))
+    w.mend(mut g, a)
+    w.go_paint(mut g, a)
+    let shown: Vec<(u64, i32, i32)> = []
+    let painted = false
+    for j in j0..=j1 { for i in i0..=i1 {
+        if shown.len() >= GR_CHUNKS { continue }
+        let k = w.floor_at(i, j)
+        // The picture needs it now, so all of its strips.
+        while !w.floor[k].done { w.paint_strip(mut g, a, k); painted = true }
+        w.floor[k].used = w.time
+        shown.push((k, i, j))
+    } }
+    if !painted {
+        // One strip of a square around the picture. The way that the hauler walks comes first.
+        let (ax, ay) = (cx + cos(w.hero.way) * 420.0 * w.hero.speed, cy + sin(w.hero.way) * 420.0 * w.hero.speed)
+        let (best, bi, bj) = (1.0e9f32, 0i32, 0i32)
+        for j in j0 - 1..=j1 + 1 { for i in i0 - 1..=i1 + 1 {
+            if i < 0 || j < 0 || i.to_f32() * GR_CHUNK > w.map.wide.to_f32() * TILE || j.to_f32() * GR_CHUNK > w.map.deep.to_f32() * TILE * Q { continue }
+            let far = hypot((i.to_f32() + 0.5) * GR_CHUNK - ax, ((j.to_f32() + 0.5) * GR_CHUNK - ay) * 1.3)
+            if far < best && !w.is_painted(i, j) { best = far; bi = i; bj = j }
+        } }
+        if best < 1.0e9 { let k = w.floor_at(bi, bj); w.paint_strip(mut g, a, k); w.floor[k].used = w.time - 0.5 }
+    }
+    v.camera(mut g, cx, cy, w.zoom, 0.0)
+    g.color(hex(0xFFFFFF))
+    let side = a.fight.floor[0].image.w
+    for (k, i, j) in shown {
+        let f = a.fight.k
+        // The kept picture has two pixels more at each edge, so that no line shows between two squares.
+        g.place(a.fight.floor[k].image.part(2.0, 2.0, side - 4.0, side - 4.0), b2d.Place { x: i.to_f32() * GR_CHUNK, y: j.to_f32() * GR_CHUNK, sx: GR_CHUNK / (side - 4.0), sy: GR_CHUNK / (side - 4.0) })
+        let _ = f
+    }
+}
+fn Ground.is_painted(w: Ground, i: i32, j: i32) -> bool {
+    for c in w.floor { if c.i == i && c.j == j { return c.done } }
+    false
+}
+/// The place in the list for a square: its own one, or the one that nobody saw for the longest time.
+fn Ground.floor_at(mut w: Ground, i: i32, j: i32) -> u64 {
+    let (old, best) = (0u64, 1.0e9f32)
+    for k in 0..w.floor.len() {
+        let c = w.floor[k]
+        if c.i == i && c.j == j { return k }
+        if c.used < best { best = c.used; old = k }
+    }
+    w.floor[old] = GrChunk { i, j, used: w.time, done: false }
+    old
+}
+/// Paint the next strip of a square. The last one also brings the old blood back.
+fn Ground.paint_strip(mut w: Ground, mut g: b2d.Game, a: Art, k: u64) needs { b2d.Host } {
+    let c = w.floor[k]
+    let side = a.fight.floor[k].image.w
+    let one = GR_CHUNK / (side - 4.0)
+    let (x0, y0) = (c.i.to_f32() * GR_CHUNK, c.j.to_f32() * GR_CHUNK)
+    // The strips meet between two rows of pixels.
+    w.open_chunk(mut g, a, k)
+    w.paint_box(mut g, a, x0 - 2.0 * one, gr_row(y0, side, c.strips), x0 + GR_CHUNK + 2.0 * one, gr_row(y0, side, c.strips + 1))
+    g.no_clip()
+    c.strips += 1
+    c.done = c.strips >= GR_STRIPS
+    if c.done { w.go_again(mut g, a, x0, y0); g.color(hex(0xFFFFFF)) }
+    w.floor[k] = c
+    g.end_canvas()
+}
+fn gr_row(y0: f32, side: f32, n: u32) -> f32 { y0 + (floor(side * n.to_f32() / GR_STRIPS.to_f32()) - 2.0) * GR_CHUNK / (side - 4.0) }
+/// Paint the floor in a box, in units of the picture. The canvas is open, and the clip stays.
+fn Ground.paint_box(w: Ground, mut g: b2d.Game, a: Art, xa: f32, ya: f32, xb: f32, yb: f32) needs { b2d.Host } {
+    g.clip(xa, ya, xb - xa, yb - ya)
+    g.clear(hex(PLANET[w.planet.to_u64()].dark))
+    // Whole boxes of the net, so that two parts that meet get the same colours there.
+    let (n0, n1) = (floor(ya / Q / LA_NET) * LA_NET, (floor(yb / Q / LA_NET) + 1.0) * LA_NET)
+    paint_ground(mut g, a, w.map, floor(xa / LA_NET) * LA_NET, n0, (floor(xb / LA_NET) + 1.0) * LA_NET, n1)
+    g.color(hex(0xFFFFFF))
+    g.blend(.Alpha)
+}
+/// Begin to paint in the kept picture of a square, in units of the picture.
+fn Ground.open_chunk(w: Ground, mut g: b2d.Game, a: Art, k: u64) needs { b2d.Host } {
+    let c = w.floor[k]
+    let s = (a.fight.floor[k].image.w - 4.0) / GR_CHUNK
+    g.begin_canvas(a.fight.floor[k])
+    g.scale(s, s)
+    g.move_by(2.0 / s - c.i.to_f32() * GR_CHUNK, 2.0 / s - c.j.to_f32() * GR_CHUNK)
+}
+
+fn Ground.list(mut w: Ground, y: f32, top: f32, kind: u32, i: u64) {
+    let row = rk.clamp((y * Q - top) * 0.62, 0.0, GR_ROWS.to_f32() - 1.0).to_u64()
+    w.things.push(kind * 65536 + i.to_u32())
+    w.links.push(w.rows[row])
+    w.rows[row] = w.links.len().to_u32() - 1
+}
+
+fn Ground.draw(mut w: Ground, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, dt: f32) needs { b2d.Host } {
+    w.view_w = v.w
+    w.view_h = v.h
+    if b.seconds - w.clock < 0.35 {
+        w.clock = b.seconds
+        // A landing that waits for a talk: the ship is still in the sky.
+        if w.fresh { w.scene = GR_S_LAND }
+    }
+    let t = w.time
+    let (cx, cy) = (w.cam_x + (b2d.noise(t * 34.0, 1.0, 3) - 0.5) * 2.0 * w.shake, w.cam_y + (b2d.noise(t * 34.0, 9.0, 4) - 0.5) * 2.0 * w.shake)
+    let (hw, hh) = (v.w * 0.5 / w.zoom, v.h * 0.5 / w.zoom)
+    if w.plan && w.plan_t >= 1.0 { w.draw_plan(mut g, v, l, a, b); return }
+    w.draw_floor(mut g, v, a, cx, cy, hw, hh)
+    v.camera(mut g, cx, cy, w.zoom, 0.0)
+    let (x0, x1, y0, y1) = (cx - hw, cx + hw, cy - hh, cy + hh)
+    w.draw_flat(mut g, a, b, x0, x1, y0, y1)
+
+    // Everything that stands, from the back to the front.
+    if w.rows.len() == 0 { w.rows = Vec.filled<u32>(GR_ROWS, GR_NOTHING) }
+    for k in 0..GR_ROWS { w.rows[k] = GR_NOTHING }
+    w.links.clear()
+    w.things.clear()
+    let top = y0 - 60.0
+    for i in 0..w.map.props.len() { let p = w.map.props[i]; if p.x > x0 - 170.0 && p.x < x1 + 170.0 && p.y * Q > y0 - 20.0 && p.y * Q < y1 + 300.0 { w.list(p.y, top, GR_D_PROP, i) } }
+    for i in 0..w.map.veins.len() { let e = w.map.veins[i]; if (e.left > 0 || e.shake > 0.0) && e.x > x0 - 60.0 && e.x < x1 + 60.0 && e.y * Q > y0 - 20.0 && e.y * Q < y1 + 90.0 { w.list(e.y, top, GR_D_VEIN, i) } }
+    for i in 0..w.map.places.len() { let p = w.map.places[i]; if p.x > x0 - 170.0 && p.x < x1 + 170.0 && p.y * Q > y0 - 20.0 && p.y * Q < y1 + 330.0 { w.list(p.y, top, GR_D_PLACE, i) } }
+    for i in 0..w.foes.len() { let f = w.foes[i]; let more = f.r * 3.0 + 40.0; if !f.gone && f.x > x0 - more && f.x < x1 + more && f.y * Q > y0 - 30.0 && f.y * Q < y1 + more * 1.4 { w.list(f.y, top, GR_D_FOE, i) } }
+    for i in 0..w.loot.len() { let e = w.loot[i]; if e.x > x0 - 30.0 && e.x < x1 + 30.0 { w.list(e.y, top, GR_D_LOOT, i) } }
+    for i in 0..w.helpers.len() { let y = w.helpers[i].y; w.list(y, top, GR_D_HELPER, i) }
+    for i in 0..w.shots.len() { let s = w.shots[i]; if s.x > x0 - 60.0 && s.x < x1 + 60.0 { w.list(s.y, top, GR_D_SHOT, i) } }
+    let q = w.hero
+    let inside = w.scene == GR_S_LAND && w.scene_t < 2.7 || w.scene == GR_S_HOME && w.scene_t > 0.42
+    if !inside { w.list(q.y, top, GR_D_HERO, 0) }
+    if !inside { w.list(w.pal_y + 6.0, top, GR_D_PAL, 0) }
+    if w.friend { let y = w.friend_y; w.list(y, top, GR_D_FRIEND, 0) }
+    if !w.map.cave && abs(w.map.ship_x - cx) < hw + 620.0 && w.map.ship_y * Q > y0 - 20.0 && w.map.ship_y * Q < y1 + 1300.0 { let y = w.map.ship_y; w.list(y, top, GR_D_SHIP, 0) }
+    if w.fence > 0.0 && w.outer.len() == 0 { for i in 0..16u64 { let k = i.to_f32() / 16.0 * TURN; w.list(w.map.lair_y + sin(k) * GR_ARENA, top, GR_D_POST, i) } }
+    g.color(hex(0xFFFFFF))
+    for row in 0..GR_ROWS {
+        let at = w.rows[row]
+        while at != GR_NOTHING {
+            let thing = w.things[at.to_u64()]
+            at = w.links[at.to_u64()]
+            let i = (thing & 0xFFFF).to_u64()
+            match thing >> 16 {
+                0 => {
+                    let p = w.map.props[i]
+                    // Who stands behind a high thing can be seen through it: a prop near the front of the hauler gets a look through.
+                    draw_prop_over(mut g, a, w.map, p, t, q.x, q.y)
+                }
+                1 => { let e = w.map.veins[i]; if e.left > 0 { let shake = if e.shake > 0.05 { sin(t * 70.0) * 2.4 * e.shake } else { 0.0 }; e.x += shake; draw_vein(mut g, a, w.map, e, t) }; let k = w.map.veins[i].shake; w.map.veins[i].shake = rk.max(0.0, k - dt * 5.0) }
+                2 => w.draw_one_place(mut g, a, i)
+                3 => { draw_foe(mut g, a, w, i); if w.gore.stuck.len() > 0 { w.go_nails(mut g, a, w.foes[i]) } }
+                4 => w.draw_loot(mut g, a, w.loot[i])
+                5 => w.draw_hauler(mut g, a, b)
+                6 => { let air = false; draw_button(mut g, a, w.pal_x, w.pal_y * Q - (if air { (w.scene_t - 0.9) * (w.scene_t - 0.9) * 190.0 + 34.0 } else { 0.0 }), 0.66, if air { 1.0 } else if w.pal_x < q.x { 1.0 } else { -1.0 }, t) }
+                7 => w.draw_helper(mut g, a, w.helpers[i])
+                8 => w.draw_shot(mut g, a, w.shots[i])
+                9 => w.draw_ship(mut g, a, b)
+                10 => draw_hero(mut g, a, (b.who + 1) % 4, Pose { x: w.friend_x, y: w.friend_y * Q, size: GR_HERO_SIZE, face: if w.friend_x < q.x { 1.0 } else { -1.0 }, walk: t * 9.0, speed: if hypot(q.x - w.friend_x, q.y - w.friend_y) > 100.0 { 0.9 } else { 0.0 } })
+                _ => { let k = i.to_f32() / 16.0 * TURN; let up = rk.pop(w.fence * 1.4 - 0.3); gr_put(mut g, a.fight.post, w.map.lair_x + cos(k) * GR_ARENA, (w.map.lair_y + sin(k) * GR_ARENA) * Q, 0.0, 0.62 * up) }
+            }
+            g.color(hex(0xFFFFFF))
+        }
+    }
+    draw_bads(mut g, a, w)
+    g.color(hex(0xFFFFFF))
+    w.go_fires(mut g, a, x0, x1)
+    w.go_flying(mut g, a, x0, x1)
+    w.draw_bits(mut g, a, x0, x1, y0, y1)
+    g.color(hex(0xFFFFFF))
+    draw_weather(mut g, v, a, w.map, t, cx, cy, w.zoom)
+    g.blend(.Alpha)
+    w.darken(mut g, v, a, b, cx, cy, hw, hh)
+    v.camera(mut g, cx, cy, w.zoom, 0.0)
+    w.shine(mut g, a, x0, x1, y0, y1)
+    w.draw_marks(mut g, l, a, b)
+    w.draw_hud(mut g, v, l, a, b, cx, cy)
+    if w.plan_t > 0.0 { v.hud(mut g); g.color(hex(0x0B0D22).with_alpha(0.8 * w.plan_t)); g.rect(0.0, 0.0, v.w, v.h) }
+    g.color(hex(0xFFFFFF))
+}
+
+/// What lies flat on the ground: holes, foam, shadows, zones.
+fn Ground.draw_flat(mut w: Ground, mut g: b2d.Game, a: Art, b: Book, x0: f32, x1: f32, y0: f32, y1: f32) needs { b2d.Host } {
+    let ink = hex(0x140C28)
+    let f = a.fight
+    for e in w.booms {
+        if e.kind != 5 { continue }
+        let k = rk.min(1.0, (1.0 - e.age / e.long) * 2.0)
+        // A soft dark place, and cracks that go out from its middle.
+        g.color(ink.with_alpha(0.5 * k))
+        g.place(a.glow, b2d.Place { x: e.x, y: e.y * Q, sx: e.r / 58.0, sy: e.r / 58.0 * Q })
+        let open_ = rk.min(1.0, e.age * 9.0)
+        for pass in 0..2u32 {
+            g.color(if pass == 0 { ink.with_alpha(0.62 * k) } else { hex(e.color).mix(hex(0xFFFFFF), 0.3).with_alpha(rk.max(0.0, 0.9 - e.age * 1.3)) })
+            for n in 0..7u32 {
+                let an = n.to_f32() * 0.8976 + e.turn + 0.25 * sin(n.to_f32() * 5.0 + e.turn)
+                let (r, bend) = (e.r * (0.62 + 0.3 * sin(n.to_f32() * 3.7 + e.turn)) * open_, an + 0.3 * sin(n.to_f32() * 2.3))
+                let (mx, my) = (e.x + cos(an) * r * 0.5, (e.y + sin(an) * r * 0.5) * Q)
+                g.line_width(if pass == 0 { 7.0 } else { 4.0 })
+                g.line(e.x + cos(an) * 8.0, (e.y + sin(an) * 8.0) * Q, mx, my)
+                g.line_width(if pass == 0 { 4.0 } else { 2.0 })
+                g.line(mx, my, mx + cos(bend) * r * 0.5, my + sin(bend) * r * 0.5 * Q)
+            }
+        }
+    }
+    for e in w.fx { if e.kind == 9 { g.color(hex(e.color).with_alpha(rk.min(0.75, e.left))); rk.put_with(mut g, f.splat, e.x, e.y * Q, e.size, e.size / 42.0, e.size / 42.0 * Q) } }
+    w.go_pools(mut g, a)
+    w.long_shadows(mut g, a, x0, x1, y0, y1)
+    // Shadows.
+    g.color(ink.with_alpha(0.27))
+    for i in 0..w.foes.len() { let e = w.foes[i]; if e.life > 0.0 && e.x > x0 - 90.0 && e.x < x1 + 90.0 { let k = 1.0 / (1.0 + e.z * 0.006); g.ellipse(e.x + e.z * 0.12, e.y * Q + 2.0, e.r * 1.12 * k, e.r * 0.5 * k) } }
+    for e in w.loot { if e.x > x0 && e.x < x1 { g.ellipse(e.x, e.y * Q + 1.0, 9.0, 4.0) } }
+    for e in w.helpers { if e.kind != 2 { g.ellipse(e.x, e.y * Q + 1.0, 24.0, 10.0) } }
+    for s in w.shots { if s.x > x0 && s.x < x1 && s.gun != 5 && s.gun != 8 && s.gun != 0 { g.ellipse(s.x, s.y * Q + 1.0, s.r * 0.8, s.r * 0.36) } }
+    let q = w.hero
+    if !(w.scene == GR_S_LAND && w.scene_t < 2.7 || w.scene == GR_S_HOME && w.scene_t > 0.42) { g.ellipse(q.x + 2.0, q.y * Q + 1.0, 25.0, 10.0); g.ellipse(w.pal_x, w.pal_y * Q + 2.0, 14.0, 6.0) }
+    if w.friend { g.ellipse(w.friend_x, w.friend_y * Q + 1.0, 25.0, 10.0) }
+    if !w.map.cave { let up = w.ship_up(); let k = 1.0 - rk.min(0.6, up / 1400.0); g.color(ink.with_alpha(0.3 * k)); g.ellipse(w.map.ship_x + 10.0, w.map.ship_y * Q + 2.0, w.map.ship_w * 0.54 * k, 46.0 * k) }
+    w.draw_remains(mut g, a)
+    // The hauler stands in a thin ring, with a mark where they aim.
+    if w.scene == GR_S_PLAY && q.life > 0 {
+        let c = hex(HERO_COLORS[b.who.to_u64()]).mix(hex(0xFFFFFF), 0.35)
+        g.color(c.with_alpha(0.55))
+        g.line_width(2.6)
+        g.ellipse_line(q.x, q.y * Q + 1.0, 31.0, 15.0)
+        let (px, py) = (q.x + cos(q.aim) * 54.0, (q.y + sin(q.aim) * 54.0) * Q + 1.0)
+        let (ax, ay, bx, by) = (cos(q.aim) * 11.0, sin(q.aim) * 11.0 * Q, -sin(q.aim) * 8.0, cos(q.aim) * 8.0 * Q)
+        g.color(c.with_alpha(0.85))
+        g.triangle(px + ax, py + ay, px + bx, py + by, px - bx, py - by)
+    }
+    if w.fence > 0.0 {
+        // The floor of the arena glows along its edge.
+        g.color(hex(0xFF5A2A).with_alpha(0.4 * w.fence))
+        g.line_width(7.0)
+        g.ellipse_line(w.map.lair_x, w.map.lair_y * Q, GR_ARENA + 3.0, (GR_ARENA + 3.0) * Q)
+        g.color(hex(0xFFC890).with_alpha(0.8 * w.fence))
+        g.line_width(2.4)
+        g.ellipse_line(w.map.lair_x, w.map.lair_y * Q, GR_ARENA, GR_ARENA * Q)
+    }
+    if w.dig.on && w.dig.kind == 2 {
+        // Cracks in soft stone, which grow.
+        g.color(hex(INK).with_alpha(0.8))
+        g.line_width(4.0)
+        for k in 0..6u32 { let an = k.to_f32() * 1.05 + 0.4; let r = 34.0 * w.dig.k; g.line(w.dig.x + cos(an) * 5.0, w.dig.y * Q + sin(an) * 4.0, w.dig.x + cos(an + 0.3) * r, w.dig.y * Q + sin(an + 0.3) * r * Q) }
+    }
+    let _ = y0
+    let _ = y1
+    g.color(hex(0xFFFFFF))
+}
+/// How high the ship is over the ground while it lands.
+fn Ground.ship_up(w: Ground) -> f32 {
+    if w.scene != GR_S_LAND || w.scene_t >= 1.75 { return 0.0 }
+    let k = 1.0 - w.scene_t / 1.75
+    k * k * 980.0
+}
+fn Ground.draw_ship(w: Ground, mut g: b2d.Game, a: Art, b: Book) needs { b2d.Host } {
+    let up = w.ship_up()
+    let (x, y) = (w.map.ship_x, w.map.ship_y * Q - up)
+    if w.scene == GR_S_LAND && w.scene_t < 1.85 {
+        // Fire from the engines below the ship.
+        let k = rk.clamp((1.85 - w.scene_t) * 2.0, 0.0, 1.0)
+        for i in 0..4u32 {
+            let px = x + (i.to_f32() - 1.5) * w.map.ship_w * 0.22
+            let long = (0.9 + 0.35 * sin(w.time * 60.0 + i.to_f32() * 2.0)) * k
+            g.color(hex(0xFFFFFF))
+            rk.put_with(mut g, a.fight.lamp_fire, px, y - 6.0, 3.1416, 0.7 * k, long)
+        }
+        g.color(hex(0xFFFFFF))
+    }
+    // It gives way a little when it touches the ground.
+    let low = if w.scene == GR_S_LAND && w.scene_t >= 1.75 { rk.max(0.0, 1.0 - (w.scene_t - 1.75) * 2.6) * sin((w.scene_t - 1.75) * 16.0) } else { 0.0 }
+    g.push()
+    g.move_by(x, y)
+    g.scale(1.0 + 0.02 * low, 1.0 - 0.05 * low)
+    draw_ship_side(mut g, a, b.ship, 0.0, 0.0, 1.0, w.time)
+    g.pop()
+    g.color(hex(0xFFFFFF))
+}
+fn Ground.draw_hauler(w: Ground, mut g: b2d.Game, a: Art, b: Book) needs { b2d.Host } {
+    let q = w.hero
+    let gun = b.hands[b.up.to_u64()]
+    if w.scene == GR_S_FALL {
+        // They fall. Without air they first fight for it. Then Button drags them away by one leg.
+        let late: f32 = if w.gore.end == 2 { 0.8 } else { 0.0 }
+        let k = rk.smooth((w.scene_t - late) * 2.4)
+        let fight = if w.scene_t < late + 0.6 { sin(w.scene_t * 38.0) * (1.0 - w.scene_t / (late + 0.6)) } else { 0.0 }
+        if w.gore.end == 1 { g.color(hex(0xFFFFFF).mix(hex(0x1E1416), rk.min(0.9, w.scene_t * 0.9))) }
+        draw_hero(mut g, a, b.who, Pose { x: q.x + 2.0 * fight, y: q.y * Q + 8.0 * k, size: GR_HERO_SIZE, face: q.face, spin: -1.35 * k * q.face + 0.12 * fight, asleep: k > 0.4, hurt: q.hurt })
+        w.go_suit(mut g, a, b, k)
+        return
+    }
+    let blink = q.safe > 0.12 && q.roll <= 0.0 && q.hurt < 0.4 && std.f32.fract(q.safe * 7.0) > 0.62
+    if blink && w.scene == GR_S_PLAY { return }
+    let aim = q.aim
+    let kick = q.kick
+    if gun == 9 && w.gun.swing > 0.0 { aim += w.gun.side * (1.6 - 3.2 * rk.smooth(1.0 - w.gun.swing)) }
+    if gun == 13 {
+        if w.gun.charge > 0.0 { aim = -1.5708 - 0.5 * q.face * w.gun.charge + 0.05 * sin(w.time * 60.0) * w.gun.charge }
+        if w.gun.swing > 0.4 { aim = q.aim }
+    }
+    let spin = if q.roll > 0.0 { (0.36 - q.roll) / 0.36 * TURN * q.face } else { 0.0 }
+    let hold: u32 = if w.dig.on { 2 } else if w.scene == GR_S_HOME || w.scene == GR_S_LAMP { 0 } else if q.glad > 0.0 && q.kick <= 0.0 && q.speed < 0.2 { 4 } else { 1 }
+    if w.scene == GR_S_LAMP && w.scene_t > GR_FIRE_AT + 0.4 { hold = 4 }
+    if w.scene == GR_S_LAMP && w.scene_t < GR_PUSHED { w.draw_drag(mut g, a) }
+    if w.hidden > 0.0 { g.color(hex(0xFFFFFF).with_alpha(0.55)) }
+    let up = if q.roll > 0.0 { sin((0.36 - q.roll) / 0.36 * 3.1416) * 13.0 } else if q.glad > 0.0 && q.speed < 0.2 { abs(sin(w.time * 9.0)) * 8.0 } else { 0.0 }
+    draw_hero(mut g, a, b.who, Pose {
+        x: q.x, y: q.y * Q - up, size: GR_HERO_SIZE, face: q.face, walk: q.walk, speed: if q.roll > 0.0 { 0.0 } else { q.speed }, hold, gun, aim: if w.dig.on { atan2((w.dig.y - q.y) * Q, w.dig.x - q.x) } else { atan2(sin(aim) * Q, cos(aim)) }
+        kick: if w.dig.on { 0.5 + 0.4 * sin(w.time * 50.0) } else { kick }, hurt: q.hurt, spin, glad: q.glad > 0.0
+    })
+    w.go_suit(mut g, a, b, 0.0)
+    // Feet in water or in mud.
+    if w.map.tile(q.x, q.y) == T_SLOW && q.roll <= 0.0 {
+        let c = hex(PLANET[w.planet.to_u64()].air).mix(hex(PLANET[w.planet.to_u64()].color), 0.4)
+        g.color(c.with_alpha(0.75))
+        g.ellipse(q.x, q.y * Q + 1.0, 24.0 + 2.0 * sin(w.time * 5.0), 8.0)
+        g.color(hex(0xFFFFFF).with_alpha(0.5))
+        g.line_width(2.0)
+        g.ellipse_line(q.x, q.y * Q + 1.0, 29.0 + 3.0 * sin(w.time * 5.0), 10.0)
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// A place, and what the hauler finds in it.
+fn Ground.draw_one_place(w: Ground, mut g: b2d.Game, a: Art, i: u64) needs { b2d.Host } {
+    let p = w.map.places[i]
+    let y = p.y * Q
+    let hop = abs(sin(w.time * 2.6)) * 5.0
+    if p.kind == 0 && p.n == 2 {
+        gr_put(mut g, a.fight.nest_hay, p.x, y + 2.0, 0.0, 0.62)
+        if !p.done { gr_put(mut g, a.fight.egg, p.x, y - 4.0, 0.09 * sin(w.time * 5.0) * rk.max(0.0, sin(w.time * 1.1)), 0.62) }
+        return
+    }
+    if p.kind == 0 && p.n == 3 && !p.done { gr_put(mut g, a.fight.song, p.x, y - 34.0 - hop, w.time * 1.4, 0.5); return }
+    if p.kind == 0 && p.n == 3 { return }
+    if p.kind == 1 && p.done { g.color(hex(0x5A3A4C)); rk.put_with(mut g, a.fight.splat, p.x, y, p.x, 1.1, 0.7); g.color(hex(0xFFFFFF)); return }
+    if p.kind == 4 && p.done { return }
+    draw_place(mut g, a, w.map, p, w.time)
+}
+fn Ground.draw_loot(w: Ground, mut g: b2d.Game, a: Art, e: Loot) needs { b2d.Host } {
+    let k = rk.pop(rk.min(1.0, e.age * 5.0))
+    let y = e.y * Q - e.z - (if e.z <= 0.5 { 3.0 + 3.0 * sin(w.time * 4.0 + e.x) } else { 0.0 })
+    if e.item < 100 { draw_item(mut g, a, e.item, e.x, y - 13.0, 0.66 * k) } else if e.item == 100 { let turn = cos(e.age * 8.0 + e.x); g.push(); g.move_by(e.x, y - 10.0); g.scale(rk.max(0.2, abs(turn)), 1.0); draw_coin(mut g, a, 0.0, 0.0, 0.72 * k); g.pop() } else { draw_heart(mut g, a, e.x, y - 14.0, (0.8 + 0.06 * sin(w.time * 7.0)) * k, 2) }
+}
+fn Ground.draw_helper(w: Ground, mut g: b2d.Game, a: Art, e: GrHelper) needs { b2d.Host } {
+    let f = a.fight
+    let (x, y) = (e.x, e.y * Q - e.z)
+    let k = rk.pop(rk.min(1.0, e.age * 5.0))
+    match e.kind {
+        1 => {
+            let hot = 1.0 + 0.16 * sin(e.age * (14.0 + e.age * 22.0)) * rk.min(1.0, e.age)
+            let turn = e.age * 7.0 * (if e.z > 0.0 { 1.0 } else { 0.0 })
+            gr_put(mut g, f.bomb, x, y - 22.0, turn, 0.5 * hot)
+            gr_put(mut g, f.fuse, x + 13.0 * cos(turn) + 35.0 * sin(turn), y - 22.0 - 35.0 * cos(turn), e.age * 20.0, 0.5 + 0.2 * sin(e.age * 40.0))
+        }
+        3 => {
+            gr_put(mut g, f.turret_leg, x, y, 0.0, 0.62 * k)
+            let aim = atan2(sin(e.aim) * Q, cos(e.aim))
+            let side: f32 = if cos(aim) < 0.0 { -1.0 } else { 1.0 }
+            rk.put_with(mut g, f.turret_head, x - cos(aim) * 7.0 * e.kick, y - 42.0 - sin(aim) * 7.0 * e.kick, aim, 0.62 * k, 0.62 * k * side)
+            if e.left < 4.0 { g.color(hex(INK)); g.rect(x - 22.0, y - 84.0, 44.0, 9.0); g.color(hex(0xFFC83B)); g.rect(x - 20.0, y - 82.0, 40.0 * e.left / 4.0, 5.0); g.color(hex(0xFFFFFF)) }
+        }
+        4 => {
+            let s = 0.62 * k
+            // He jerks on the wire when the box screams.
+            rk.put_with(mut g, f.bait, x + 2.6 * e.kick * sin(e.age * 80.0), y, 0.05 * sin(e.age * 6.0) + 0.1 * e.kick * sin(e.age * 50.0), s, s * (1.0 + 0.06 * e.kick))
+            // Everybody hears it.
+            g.color(hex(0xFF5A3A).with_alpha(0.7 * e.kick))
+            g.line_width(3.0)
+            g.ellipse_line(x, y - 40.0, 40.0 + 60.0 * (1.0 - e.kick), 28.0 + 40.0 * (1.0 - e.kick))
+            g.color(hex(0xFFFFFF))
+        }
+        6 => gr_put(mut g, f.can, x, y, if e.z > 0.0 { e.age * 9.0 } else { 0.05 * sin(e.age * 40.0) }, 0.56 * k)
+        _ => {}
+    }
+}
+fn Ground.draw_shot(w: Ground, mut g: b2d.Game, a: Art, s: Shot) needs { b2d.Host } {
+    let f = a.fight
+    let (x, y) = (s.x, s.y * Q - s.z)
+    let turn = atan2(s.vy * Q - s.vz, s.vx)
+    match s.gun {
+        0 => gr_put(mut g, f.rivet, x, y, turn, 0.52)
+        1 => rk.put_with(mut g, f.bit, x, y, turn, 0.72, 0.46)
+        2 => {
+            g.color(hex(if s.last != 0xFFFFFFFF { w.gore.wet_saw } else { 0xDDE8FF }).with_alpha(0.32))
+            for k in 1..4u32 { let q = k.to_f32() * 0.018; rk.put_with(mut g, f.saw, x - s.vx * q, y - s.vy * Q * q, s.age * 26.0, 0.52, 0.42) }
+            g.color(hex(0xFFFFFF))
+            rk.put_with(mut g, f.saw, x, y, s.age * 26.0, 0.6, 0.48)
+        }
+        3 => gr_put(mut g, f.tar, x, y, s.seed + s.age * 4.0, s.r / 34.0)
+        5 => {
+            let k = rk.min(1.0, s.age / 0.52)
+            let c = hex(0xFFF6C0).mix(hex(0xFFA01E), rk.min(1.0, k * 2.6)).mix(hex(0xC83218), rk.clamp(k * 2.0 - 0.6, 0.0, 1.0)).mix(hex(0x1C141A), rk.clamp(k * 3.0 - 1.9, 0.0, 1.0))
+            g.color(c.with_alpha(rk.min(0.95, (1.0 - k) * 3.0)))
+            gr_put(mut g, f.ember, x, y - k * 18.0, s.seed + s.age * 5.0, 0.28 + 1.05 * k)
+            g.color(hex(0xFFFFFF))
+        }
+        6 => { gr_put(mut g, f.lamp_fire, x - cos(turn) * 46.0, y - sin(turn) * 46.0, turn - 1.5708, 0.32 + 0.1 * sin(s.age * 70.0)); gr_put(mut g, f.rocket, x, y, turn + 0.05 * sin(s.age * 30.0), 0.56) }
+        8 => { g.color(hex(0xFFC890).with_alpha(0.4)); g.line_width(2.6); g.line(x, y, x - s.vx * 0.045, y - s.vy * Q * 0.045); g.color(hex(0xFFFFFF)); gr_put(mut g, f.nail, x + cos(turn) * 14.0, y + sin(turn) * 14.0, turn, 0.42) }
+        11 => { let k = 0.54 + 0.05 * sin(s.age * 24.0); rk.put_with(mut g, f.acid, x, y, s.age * 5.0, k, 1.08 - k) }
+        12 => {
+            let face: f32 = if s.vx < 0.0 { -1.0 } else { 1.0 }
+            let flap = sin(w.time * 90.0 + s.seed)
+            rk.put_with(mut g, f.wing, x - 4.0 * face, y - 9.0, -0.5 * face + 0.4 * flap, 0.42 * face, 0.42)
+            rk.put_with(mut g, f.wing, x + 2.0 * face, y - 9.0, 0.2 * face - 0.4 * flap, 0.42 * face, 0.42)
+            rk.put_with(mut g, f.bee, x, y, 0.12 * flap, 0.44 * face, 0.44)
+        }
+        _ => { g.color(hex(0xFFE08A)); g.circle(x, y, s.r); g.color(hex(0xFFFFFF)) }
+    }
+}
+/// Everything small that flies, and large pictures for a short time.
+fn Ground.draw_bits(w: Ground, mut g: b2d.Game, a: Art, x0: f32, x1: f32, y0: f32, y1: f32) needs { b2d.Host } {
+    let f = a.fight
+    for e in w.fx {
+        let (x, y) = (e.x, e.y * Q - e.z)
+        if x < x0 - 40.0 || x > x1 + 40.0 || y < y0 - 40.0 || y > y1 + 40.0 { continue }
+        let k = e.left / rk.max(0.01, e.long)
+        match e.kind {
+            0 => { g.color(hex(e.color).with_alpha(rk.min(1.0, k * 2.0))); g.line_width(e.size * 0.55 * k + 1.0); g.line(x, y, x - e.vx * 0.035, y - (e.vy * Q - e.vz) * 0.035) }
+            1 => { g.color(hex(e.color).with_alpha(rk.min(if e.color == 0x8A9080 { 0.42 } else { 0.62 }, k * 0.9))); let s = e.size / 34.0 * (1.5 - 0.7 * k); gr_put(mut g, f.puff, x, y, e.size + e.age_turn(), s) }
+            2 => { g.color(hex(e.color).with_alpha(k)); g.line_width(3.0); g.ellipse_line(x, y, e.size * (2.0 - k), e.size * (2.0 - k) * Q) }
+            3 => { g.color(hex(e.color)); gr_put(mut g, if e.size > 7.5 { f.chunk1 } else { f.chunk2 }, x, y, e.size * 3.0 + e.left * 9.0, e.size / 42.0 * rk.min(1.0, k * 3.0)) }
+            4 => { g.color(hex(e.color)); gr_put(mut g, f.drop, x, y, atan2(e.vz - e.vy * Q, e.vx * 1.0) * 0.3, e.size / 40.0 * rk.min(1.0, k * 2.0)) }
+            5 => { g.color(hex(e.color).with_alpha(rk.min(1.0, k * 2.0))); gr_put(mut g, if e.color == 0xE8FBFF { f.flake } else { f.leaf }, x, y, e.size + e.left * 5.0, e.size / 46.0) }
+            7 => { g.color(hex(0xFFFFFF)); gr_put(mut g, f.star, x, y, e.size + e.left * 7.0, e.size / 34.0 * rk.min(1.0, k * 2.0)) }
+            10 => { g.color(go_dark(e.color, 1.1).with_alpha(0.62 * k)); gr_put(mut g, f.puff, x, y, e.size, e.size / 40.0 * (1.7 - 0.8 * k)) }
+            8 => { g.color(hex(0xFFFFFF).with_alpha(rk.min(1.0, k * 2.0))); gr_put(mut g, f.bubble, x, y, 0.0, e.size / 44.0) }
+            _ => {}
+        }
+    }
+    g.color(hex(0xFFFFFF))
+    for e in w.booms {
+        let k = e.age / e.long
+        let (x, y) = (e.x, e.y * Q - e.z)
+        match e.kind {
+            0 => {
+                // An explosion: a white star, then fire, then smoke that opens.
+                let s = e.r / 92.0
+                if k < 0.3 { g.color(hex(0xFFFFFF)); gr_put(mut g, f.boom, x, y - 10.0, e.turn, s * (0.7 + 1.5 * k)) }
+                for i in 0..7u32 {
+                    let an = i.to_f32() * 0.9 + e.turn
+                    let r = e.r * (0.25 + 0.72 * rk.min(1.0, k * 1.5))
+                    let c = hex(0xFFF0B0).mix(hex(e.color), rk.min(1.0, k * 3.0)).mix(hex(0x9A2A14), rk.clamp(k * 3.0 - 0.7, 0.0, 1.0)).mix(hex(0x1E161C), rk.clamp(k * 2.6 - 1.0, 0.0, 1.0))
+                    g.color(c.with_alpha(rk.min(1.0, (1.0 - k) * 2.2)))
+                    gr_put(mut g, f.puff, x + cos(an) * r, y - 10.0 + sin(an) * r * Q - 26.0 * k, an, s * (0.62 + 0.5 * k))
+                }
+            }
+            1 => { g.color(hex(0xFFFFFF)); rk.put_with(mut g, f.flash, x, y, e.turn, e.r / 70.0 * (1.2 - 0.5 * k), e.r / 70.0 * (1.0 - 0.6 * k)) }
+            2 => {
+                let r = e.r * (0.25 + 0.75 * rk.smooth(k * 1.3))
+                g.color(hex(e.color).with_alpha(0.9 * (1.0 - k)))
+                g.line_width(rk.max(2.0, 15.0 * (1.0 - k)))
+                g.ellipse_line(e.x, e.y * Q, r, r * Q)
+            }
+            3 => {
+                // Arcs of cold that open like a fan.
+                for i in 0..4u32 {
+                    let q = k * 1.35 - i.to_f32() * 0.13
+                    if q < 0.05 || q > 1.0 { continue }
+                    g.color(hex(if i % 2 == 0 { 0xE8FBFF } else { e.color }).with_alpha(0.85 * (1.0 - q)))
+                    g.line_width(5.0 + 9.0 * (1.0 - q))
+                    let r = e.r * q
+                    let pts: Vec<f32> = []
+                    for n in 0..9u32 { let an = e.turn - 0.6 + n.to_f32() * 0.15; let wave = 1.0 + 0.04 * sin(n.to_f32() * 2.4 + k * 9.0); pts.push(x + cos(an) * r * wave); pts.push(y + sin(an) * r * wave * Q) }
+                    g.lines(pts)
+                }
+            }
+            8 => { g.color(hex(0xFFFFFF)); rk.put_with(mut g, f.flash2, x, y, e.turn, e.r / 104.0 * (1.15 - 0.3 * k), e.r / 104.0 * (1.1 - 0.7 * k)) }
+            4 => {
+                // The way of the maul: a crescent that gets thin.
+                let from = e.turn - w.gun.side * 1.6
+                for n in 0..12u32 {
+                    let q = n.to_f32() / 11.0
+                    if q > k * 2.2 { continue }
+                    let an = from + w.gun.side * 3.2 * q
+                    let an2 = from + w.gun.side * 3.2 * rk.min(1.0, q + 0.1)
+                    g.color(hex(if n % 2 == 0 { 0xFFF0C0 } else { e.color }).with_alpha((1.0 - k) * (0.25 + 0.75 * q)))
+                    g.line_width(26.0 * q * (1.0 - k * 0.6) + 2.0)
+                    g.line(x + cos(an) * e.r * 0.86, y + sin(an) * e.r * 0.86 * Q, x + cos(an2) * e.r * 0.86, y + sin(an2) * e.r * 0.86 * Q)
+                }
+            }
+            7 => { g.color(hex(e.color)); gr_put(mut g, f.boom, x, y, e.x, e.r / 78.0 * (1.2 - 0.6 * k)) }
+            _ => {}
+        }
+    }
+    g.color(hex(0xFFFFFF))
+}
+fn Fx.age_turn(e: Fx) -> f32 { (e.long - e.left) * 1.4 }
+
+/// Signs over things: what B does, how far the drill is, and what Button says.
+fn Ground.draw_marks(w: Ground, mut g: b2d.Game, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let q = w.hero
+    if w.scene != GR_S_PLAY && w.scene != GR_S_FALL { return }
+    // The prompt.
+    let e = w.ask
+    if e.kind != 0 && w.scene == GR_S_PLAY && !w.dig.on && w.pick_t < 0.2 {
+        let hard = e.kind == GR_ASK_VEIN && b.suit[U_DRILL] < w.map.veins[e.i].hard
+        let words = if hard { "Drill level ${w.map.veins[e.i].hard}" } else if e.kind == GR_ASK_GATE && w.map.cave { "Go up" } else { GR_ASK_WORDS[e.kind.to_u64()].clone() }
+        let k = rk.pop(rk.min(1.0, e.age * 6.0))
+        g.push()
+        g.move_by(e.x, e.y * Q - e.z - 4.0 * sin(w.time * 4.0))
+        g.scale(k, k)
+        g.font(l.font.sized(22.0))
+        let wide = g.text_width(words) + 58.0
+        g.color(hex(INK).with_alpha(0.82))
+        g.round_rect(-wide * 0.5, -20.0, wide, 40.0, 20.0)
+        g.color(if hard { hex(0x9FB0C9) } else { hex(0xFFC83B) })
+        g.circle(-wide * 0.5 + 21.0, 0.0, 15.0)
+        rk.plain(mut g, l, "B", -wide * 0.5 + 21.0, -1.0, 22.0, hex(INK), .Middle)
+        rk.plain(mut g, l, words, -wide * 0.5 + 43.0, -1.0, 22.0, if hard { hex(0xFFB0A0) } else { hex(0xFFFFFF) }, .Left)
+        g.pop()
+    }
+    if w.hold_b > 0.15 {
+        g.color(hex(INK))
+        g.circle(q.x, q.y * Q - 96.0, 19.0)
+        g.color(hex(0xFFC83B))
+        g.pie(q.x, q.y * Q - 96.0, 15.0, -1.5708, -1.5708 + TURN * rk.clamp(w.hold_b, 0.02, 1.0))
+    }
+    if w.dig.on {
+        // How far the drill is: a ring.
+        let (x, y) = (w.dig.x, w.dig.y * Q - 58.0)
+        g.color(hex(INK))
+        g.circle(x, y, 19.0)
+        g.color(hex(0xFFC83B))
+        g.pie(x, y, 15.0, -1.5708, -1.5708 + TURN * rk.clamp(w.dig.k, 0.02, 1.0))
+    }
+    if w.say_left > 0.0 {
+        // Button speaks in a bubble.
+        let k = rk.pop(rk.min(1.0, (3.4 - w.say_left) * 5.0)) * rk.min(1.0, w.say_left * 5.0)
+        g.push()
+        let (hw, x) = (w.view_w * 0.5 / w.zoom, w.pal_x)
+        g.font(l.font.sized(22.0))
+        let wide = g.text_width(w.say) + 34.0
+        let at = rk.clamp(x, w.cam_x - hw + wide * 0.5 + 16.0, w.cam_x + hw - wide * 0.5 - 16.0)
+        g.move_by(at, w.pal_y * Q - 92.0)
+        g.scale(k, k)
+        g.color(hex(INK))
+        g.round_rect(-wide * 0.5 - 4.0, -23.0, wide + 8.0, 46.0, 18.0)
+        g.triangle(x - at - 12.0, 18.0, x - at + 12.0, 18.0, x - at, 40.0)
+        g.color(hex(0xD8CDBA))
+        g.round_rect(-wide * 0.5, -19.0, wide, 38.0, 15.0)
+        g.triangle(x - at - 7.0, 17.0, x - at + 7.0, 17.0, x - at, 32.0)
+        rk.plain(mut g, l, w.say, 0.0, -1.0, 22.0, hex(INK), .Middle)
+        g.pop()
+    }
+    // The state of a weapon that needs time.
+    let gun = b.hands[b.up.to_u64()]
+    let k = if gun == 13 { w.gun.charge } else if gun == 10 { w.gun.heat } else if gun == 8 { w.gun.spin } else { 0.0 }
+    if k > 0.02 && w.scene == GR_S_PLAY {
+        let (x, y) = (q.x - 34.0, q.y * Q - 104.0)
+        g.color(hex(INK))
+        g.round_rect(x, y, 68.0, 12.0, 6.0)
+        g.color(if gun == 10 { hex(0xFFF2A8).mix(hex(0xFF5A3A), k) } else if k >= 1.0 { hex(0xFFFFFF) } else { hex(GUN[gun.to_u64()].color) })
+        g.round_rect(x + 2.5, y + 2.5, 63.0 * k, 7.0, 3.5)
+    }
+    let _ = a
+    g.color(hex(0xFFFFFF))
+}
+
+/// The dead guardian on its way into the lamp: a chain, the body on its side, and then the furnace door takes it.
+fn Ground.draw_drag(w: Ground, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let t = w.scene_t
+    let kind = if w.planet == LAST { HUSH } else { BOSS + w.map.land }
+    let q = w.hero
+    let (lx, ly) = (w.map.lair_x, w.map.lair_y - 160.0)
+    // It follows the chain, and then it slides through the door.
+    let into = rk.smooth((t - GR_PUSH_AT) / (GR_PUSHED - GR_PUSH_AT))
+    let (bx, by) = (rk.mix(q.x + 108.0, lx + 4.0, into), rk.mix(q.y + 12.0, ly + 8.0, into))
+    let high = rk.max(60.0, FO[kind.to_u64()].high)
+    let size = 104.0 / high * rk.mix(1.0, 0.24, into)
+    let jerk = abs(sin(t * 7.0)) * (1.0 - into)
+    g.color(hex(0x05030A).with_alpha(0.5))
+    g.ellipse(bx, by * Q + 4.0, 74.0 * rk.mix(1.0, 0.3, into), 17.0)
+    if t < GR_PUSH_AT {
+        // The chain over the shoulder.
+        g.color(hex(0xFFFFFF))
+        let (sx, sy) = (q.x + 10.0, q.y * Q - 34.0)
+        let (ex, ey) = (bx - 42.0, by * Q - 18.0)
+        let n = 5u32
+        for i in 0..n {
+            let k = (i.to_f32() + 0.5) / n.to_f32()
+            let sag = 12.0 * (1.0 - jerk) * k * (1.0 - k) * 4.0
+            rk.put_with(mut g, a.fight.chain, rk.mix(sx, ex, k), rk.mix(sy, ey, k) + sag, atan2(ey - sy, ex - sx), 0.3, 0.3)
+        }
+        gr_put(mut g, a.fight.hook, ex, ey, 0.3, 0.42)
+    }
+    g.push()
+    g.move_by(bx + 54.0 * rk.mix(1.0, 0.1, into), by * Q - 2.0 * jerk)
+    g.turn(-1.5)
+    g.scale(size, size)
+    fo_figure(mut g, a, kind, FoPose { open: 0.8 }, hex(0xFFFFFF).mix(hex(0x5A4048), 0.55), 0.0)
+    g.pop()
+    if into > 0.0 {
+        g.blend(.Add)
+        g.color(hex(0xB02A10).with_alpha(0.7 * into))
+        rk.glow_at(mut g, a.glow, lx, ly * Q - 26.0, 70.0 + 30.0 * into)
+        g.blend(.Alpha)
+    }
+    g.color(hex(0xFFFFFF))
+}

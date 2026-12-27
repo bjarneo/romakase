@@ -1,0 +1,345 @@
+/// The journal: all that a journey keeps. Every part of the game reads it and changes it, and the file on the disk has the same lines.
+namespace game
+
+@derive(Copy, Eq)
+enum Spot { Space, Ground, Dock }
+
+struct Book {
+    /// Which of the three journeys this is.
+    slot: u32 = 0
+    begun: bool = false
+    /// Which hauler, and the easy mode: monsters hurt half as much.
+    who: u32 = 0
+    calm: bool = false
+    coins: u32 = 120
+    /// Seconds of play, and how many times one came to a station. Prices and contracts change with the day.
+    seconds: f32 = 0.0
+    day: u32 = 0
+    ship: Ship
+    /// Boxes in the ship, and what is in the backpack.
+    hold: Vec<u32>
+    bag: Vec<u32>
+    /// The level of each weapon, and 0 for one that is not there. The two in the hands, and which of them is up.
+    guns: Vec<u32>
+    hands: [u32; 2]
+    up: u32 = 0
+    gadgets: Vec<u32>
+    gadget: u32 = 0
+    suit: Vec<u32>
+    cannons: Vec<u32>
+    cannon: u32 = 0
+    /// How much of the hull is left, from 0 to 1.
+    hull: f32 = 1.0
+    /// Where the ship is: the sun, the place from that sun, and its direction.
+    sun: u32 = 0
+    x: f32 = 1500.0
+    y: f32 = 900.0
+    angle: f32 = 0.0
+    spot: Spot = Spot.Dock
+    /// The planet or the station, when the ship stands there.
+    at: u32 = 0
+    /// The course: 0 is none, 1 to 30 a planet, 101 to 112 a station, 201 the gate, 202 the gate back.
+    course: u32 = 0
+    /// For each planet: landed, the guardian is beaten, the lamp burns.
+    seen: Vec<bool>
+    beaten: Vec<bool>
+    lamps: Vec<bool>
+    /// The open gates: number sun is the gate from this sun to the next one.
+    gates: Vec<bool>
+    /// The five secrets of each planet: number planet * 5 + 0 to 4.
+    secrets: Vec<bool>
+    /// How many of each monster one has beaten, and how many raiders.
+    foes: Vec<u32>
+    raiders: u32 = 0
+    /// The guardians in space that are beaten, one bit for each sun.
+    wardens: u32 = 0
+    /// Pets and songs that one has found, one bit for each.
+    pets: u32 = 0
+    songs: u32 = 1
+    /// The pet that follows, or 99, and the song that plays in the ship: a number of IN_SONG_FILE.
+    pet: u32 = 99
+    song: u32 = 0
+    /// The meal of today: 0 is none, 1 more hearts, 2 more speed, 3 more damage.
+    meal: u32 = 0
+    /// What grows in the garden, and how many days are left.
+    plant: u32 = 0
+    grows: u32 = 0
+    jobs: Vec<Job>
+    /// The story: the step, and how much of it is done.
+    step: u32 = 0
+    got: u32 = 0
+    over: bool = false
+    /// Numbers for the last page.
+    dug: u32 = 0
+    sold: u32 = 0
+    earned: u32 = 0
+    falls: u32 = 0
+    /// Lines that the screen shows for a short time. The file does not keep them.
+    news: Vec<News>
+    /// A test does not change the files of the player.
+    silent: bool = false
+}
+/// `item` is the picture beside the line: an item, or 99 for none, 100 for a star, 101 for a coin.
+struct News { text: str, item: u32, color: u32 }
+
+fn Book.new(silent: bool) -> Book {
+    let b = Book {
+        ship: Ship.new(), hold: Vec.filled<u32>(ITEMS, 0), bag: Vec.filled<u32>(ITEMS, 0), guns: Vec.filled<u32>(GUNS, 0), hands: [0, 99], gadgets: Vec.filled<u32>(GADGETS, 0)
+        suit: Vec.filled<u32>(SUIT_UPS, 0), cannons: Vec.filled<u32>(CANNONS, 0), seen: Vec.filled<bool>(PLANETS, false), beaten: Vec.filled<bool>(PLANETS, false), lamps: Vec.filled<bool>(PLANETS, false)
+        gates: Vec.filled<bool>(SUNS, false), secrets: Vec.filled<bool>(PLANETS * 5, false), foes: Vec.filled<u32>(FOES, 0), jobs: [], news: [], silent
+    }
+    b.guns[0] = 1
+    b.cannons[0] = 1
+    b.gadgets[0] = 2
+    b.gadgets[1] = 2
+    b
+}
+fn Book.say(mut b: Book, text: str, item: u32, color: u32) {
+    if b.news.len() < 6 { b.news.push(News { text: text.clone(), item, color }) }
+}
+
+// ---------------------------------------------------------------------------------------------- numbers of the hauler
+
+/// Life is counted in half hearts.
+fn Book.hearts(b: Book) -> u32 { 4 + b.suit[U_HEART] + (if b.calm { 2 } else { 0 }) + b.ship.power(R_SICKBAY) + (if b.meal == 1 { 2 } else { 0 }) }
+/// Seconds of air on foot.
+fn Book.air(b: Book) -> f32 {
+    let k = [180.0f32, 240.0, 320.0, 420.0, 560.0][b.suit[U_AIR].to_u64()] + 60.0 * b.ship.power(R_AIR).to_f32()
+    if b.calm { k * 1.6 } else { k }
+}
+fn Book.pack(b: Book) -> u32 { [16u32, 24, 36, 52, 72, 100][b.suit[U_PACK].to_u64()] }
+fn Book.legs(b: Book) -> f32 { 1.0 + 0.1 * b.suit[U_BOOTS].to_f32() + (if b.meal == 2 { 0.15 } else { 0.0 }) }
+/// The strength of the drill. A mineral of planet rank `r` wants at least level r / 3.
+fn Book.drill(b: Book) -> f32 { [1.0f32, 1.5, 2.2, 3.1, 4.3, 6.0][b.suit[U_DRILL].to_u64()] }
+/// What a weapon does with its level and the meal: a factor for its damage.
+fn Book.punch(b: Book, gun: u32) -> f32 { [0.0f32, 1.0, 1.5, 2.2, 3.2, 4.6][std.num.min(5, b.guns[gun.to_u64()]).to_u64()] * (if b.meal == 3 { 1.25 } else { 1.0 }) }
+fn Book.hurt(b: Book) -> u32 { if b.calm { 1 } else { 2 } }
+
+fn total(v: Vec<u32>) -> u32 {
+    let n: u32 = 0
+    for x in v { n += x }
+    n
+}
+fn Book.in_bag(b: Book) -> u32 { total(b.bag) }
+fn Book.in_hold(b: Book) -> u32 { total(b.hold) }
+/// Put things in the backpack. Returns how many fit.
+fn Book.pick(mut b: Book, item: u32, many: u32) -> u32 {
+    let free = b.pack() - std.num.min(b.pack(), b.in_bag())
+    let n = std.num.min(free, many)
+    b.bag[item.to_u64()] += n
+    n
+}
+/// Put things in the hold. Returns how many fit.
+fn Book.store(mut b: Book, item: u32, many: u32) -> u32 {
+    let free = b.ship.hold() - std.num.min(b.ship.hold(), b.in_hold())
+    let n = std.num.min(free, many)
+    b.hold[item.to_u64()] += n
+    n
+}
+/// Move the backpack to the hold. Returns how many things moved. The rest stays in the backpack.
+fn Book.unload(mut b: Book) -> u32 {
+    let n: u32 = 0
+    for i in 0..ITEMS {
+        // The best things go first.
+        let k = [21u64, 15, 14, 13, 12, 20, 11, 10, 9, 8, 7, 19, 6, 5, 18, 4, 3, 17, 2, 1, 16, 0, 22, 23, 24, 25, 26, 27, 28, 29][i]
+        let put = b.store(k.to_u32(), b.bag[k])
+        b.bag[k] -= put
+        n += put
+    }
+    n
+}
+/// How many of an item there are in the hold and in the backpack together.
+fn Book.have(b: Book, item: u32) -> u32 { b.hold[item.to_u64()] + b.bag[item.to_u64()] }
+/// Take some of an item away: first from the hold, then from the backpack. False when there is not enough.
+fn Book.take(mut b: Book, item: u32, many: u32) -> bool {
+    if b.have(item) < many { return false }
+    let a = std.num.min(many, b.hold[item.to_u64()])
+    b.hold[item.to_u64()] -= a
+    b.bag[item.to_u64()] -= many - a
+    true
+}
+/// Pay coins and minerals together. False when something is missing, and then nothing changes.
+fn Book.pay(mut b: Book, coins: u32, item: u32, many: u32) -> bool {
+    if b.coins < coins || b.have(item) < many { return false }
+    b.coins -= coins
+    let _ = b.take(item, many)
+    true
+}
+fn Book.earn(mut b: Book, coins: u32) {
+    b.coins = std.num.min(9999999, b.coins + coins)
+    b.earned = std.num.min(99999999, b.earned + coins)
+}
+
+fn count_true(v: Vec<bool>, from: u64, to: u64) -> u32 {
+    let n: u32 = 0
+    for i in from..to { if v[i] { n += 1 } }
+    n
+}
+fn Book.lit(b: Book) -> u32 { count_true(b.lamps, 0, PLANETS) }
+fn Book.lit_at(b: Book, sun: u32) -> u32 { count_true(b.lamps, sun.to_u64() * 5, sun.to_u64() * 5 + 5) }
+fn Book.gate_open(b: Book, sun: u32) -> bool { sun + 1 < SUNS.to_u32() && b.gates[sun.to_u64()] }
+
+// ---------------------------------------------------------------------------------------------- prices
+
+/// The mood of a market: the same for one item, one station and one day.
+fn mood(item: u32, station: u32, day: u32) -> f32 {
+    let r = b2d.Random.new((item.to_u64() + 1) * 7919 + (station.to_u64() + 1) * 104729 + (day / 2).to_u64() * 1299709)
+    let _ = r.range(0.0, 1.0)
+    r.range(0.86, 1.16)
+}
+/// The coins that a station gives for one.
+fn Book.sell_price(b: Book, item: u32, station: u32) -> u32 {
+    let (i, s) = (ITEM[item.to_u64()], STATION[station.to_u64()])
+    let k = s.pays[i.kind.to_u64()] * mood(item, station, b.day)
+    if s.wants[0] == item || s.wants[1] == item || s.wants[2] == item { k *= 1.45 }
+    if s.sells[0] == item || s.sells[1] == item || s.sells[2] == item { k *= 0.72 }
+    std.num.max(1, (i.price.to_f32() * k).to_u32())
+}
+/// The coins that a station wants for one of the goods that it sells.
+fn Book.buy_price(b: Book, item: u32, station: u32) -> u32 { std.num.max(1, (ITEM[item.to_u64()].price.to_f32() * 0.82 * mood(item, station, b.day)).to_u32()) }
+
+// ---------------------------------------------------------------------------------------------- the file
+
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32() }
+fn whole(s: str, most: u32) -> u32 { rk.clamp(number(s), 0.0, most.to_f32()).to_u32() }
+fn one(on: bool) -> u32 { if on { 1 } else { 0 } }
+fn line_of(name: str, v: Vec<u32>) -> str {
+    let s = name.clone()
+    for x in v { s.push(" ${x}") }
+    s.push("\n")
+    s
+}
+fn line_on(name: str, v: Vec<bool>) -> str {
+    let s = name.clone()
+    for x in v { s.push(if x { " 1" } else { " 0" }) }
+    s.push("\n")
+    s
+}
+fn Book.text(b: Book) -> str {
+    let s = "begun ${one(b.begun)}\nwho ${b.who}\ncalm ${one(b.calm)}\ncoins ${b.coins}\nseconds ${b.seconds.to_u32()}\nday ${b.day}\n"
+    s.push("frame ${b.ship.frame}\npaint ${b.ship.paint}\n")
+    for i in 0..GRID { if b.ship.cells[i].room != R_NONE { s.push("room ${i} ${b.ship.cells[i].room} ${b.ship.cells[i].level}\n") } }
+    s.push(line_of("hold", b.hold))
+    s.push(line_of("bag", b.bag))
+    s.push(line_of("guns", b.guns))
+    s.push("hands ${b.hands[0]} ${b.hands[1]} ${b.up}\n")
+    s.push(line_of("gadgets", b.gadgets))
+    s.push("gadget ${b.gadget}\n")
+    s.push(line_of("suit", b.suit))
+    s.push(line_of("cannons", b.cannons))
+    s.push("cannon ${b.cannon}\nhull ${b.hull}\nsun ${b.sun}\nplace ${b.x + 500000.0} ${b.y + 500000.0} ${b.angle + 100.0}\n")
+    s.push("spot ${match b.spot { .Space => 0u32, .Ground => 1, .Dock => 2 }} ${b.at}\ncourse ${b.course}\n")
+    s.push(line_on("seen", b.seen))
+    s.push(line_on("beaten", b.beaten))
+    s.push(line_on("lamps", b.lamps))
+    s.push(line_on("gates", b.gates))
+    s.push(line_on("secrets", b.secrets))
+    s.push(line_of("foes", b.foes))
+    s.push("raiders ${b.raiders}\nwardens ${b.wardens}\npets ${b.pets}\nsongs ${b.songs}\nmeal ${b.meal}\npet ${b.pet}\nsong ${b.song}\nplant ${b.plant} ${b.grows}\n")
+    for j in b.jobs { s.push("job ${j.kind} ${j.what} ${j.many} ${j.got} ${j.to} ${j.from} ${j.pay}\n") }
+    s.push("step ${b.step}\ngot ${b.got}\nover ${one(b.over)}\ndug ${b.dug}\nsold ${b.sold}\nearned ${b.earned}\nfalls ${b.falls}\n")
+    s
+}
+fn read_list(mut v: Vec<u32>, f: Vec<str>, most: u32) { for i in 0..v.len() { if f.len() > i + 1 { v[i] = whole(f[i + 1], most) } } }
+fn read_flags(mut v: Vec<bool>, f: Vec<str>) { for i in 0..v.len() { if f.len() > i + 1 { v[i] = f[i + 1] == "1" } } }
+fn Book.parse(mut b: Book, text: str) {
+    let rooms = false
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f.len() < 2 { continue }
+        let x = f[1].clone()
+        match f[0] {
+            "begun" => { b.begun = x == "1" }
+            "who" => { b.who = whole(x, 3) }
+            "calm" => { b.calm = x == "1" }
+            "coins" => { b.coins = whole(x, 9999999) }
+            "seconds" => { b.seconds = rk.clamp(number(x), 0.0, 99999999.0) }
+            "day" => { b.day = whole(x, 999999) }
+            "frame" => { b.ship.frame = whole(x, 8) }
+            "paint" => { b.ship.paint = whole(x, 7) }
+            "room" => if f.len() > 3 {
+                if !rooms { b.ship.cells = Vec.filled<Cell>(GRID, Cell {}); rooms = true }
+                b.ship.cells[whole(x, 39).to_u64()] = Cell { room: whole(f[2], 25), level: std.num.max(1, whole(f[3], ROOM_LEVELS)) }
+            }
+            "hold" => { read_list(mut b.hold, f, 99999) }
+            "bag" => { read_list(mut b.bag, f, 999) }
+            "guns" => { read_list(mut b.guns, f, GUN_LEVELS) }
+            "hands" => if f.len() > 3 {
+                b.hands = [whole(x, 13), whole(f[2], 99)]
+                if b.hands[1] > 13 { b.hands[1] = 99 }
+                b.up = whole(f[3], 1)
+            }
+            "gadgets" => { read_list(mut b.gadgets, f, 99) }
+            "gadget" => { b.gadget = whole(x, 7) }
+            "suit" => { read_list(mut b.suit, f, 5); for i in 0..SUIT_UPS { b.suit[i] = std.num.min(SUIT_UP[i].levels, b.suit[i]) } }
+            "cannons" => { read_list(mut b.cannons, f, GUN_LEVELS) }
+            "cannon" => { b.cannon = whole(x, 6) }
+            "hull" => { b.hull = rk.clamp(number(x), 0.1, 1.0) }
+            "sun" => { b.sun = whole(x, 5) }
+            "place" => if f.len() > 3 {
+                b.x = rk.clamp(number(x), 0.0, 1000000.0) - 500000.0
+                b.y = rk.clamp(number(f[2]), 0.0, 1000000.0) - 500000.0
+                b.angle = rk.clamp(number(f[3]), 0.0, 200.0) - 100.0
+            }
+            "spot" => if f.len() > 2 {
+                b.spot = match whole(x, 2) { 0 => Spot.Space, 1 => Spot.Ground, _ => Spot.Dock }
+                b.at = whole(f[2], if b.spot == .Dock { 11 } else { 29 })
+            }
+            "course" => { b.course = whole(x, 202) }
+            "seen" => { read_flags(mut b.seen, f) }
+            "beaten" => { read_flags(mut b.beaten, f) }
+            "lamps" => { read_flags(mut b.lamps, f) }
+            "gates" => { read_flags(mut b.gates, f) }
+            "secrets" => { read_flags(mut b.secrets, f) }
+            "foes" => { read_list(mut b.foes, f, 999999) }
+            "raiders" => { b.raiders = whole(x, 999999) }
+            "wardens" => { b.wardens = whole(x, 63) }
+            "pets" => { b.pets = whole(x, 1048575) }
+            "songs" => { b.songs = whole(x, 1048575) }
+            "meal" => { b.meal = whole(x, 3) }
+            "pet" => { b.pet = whole(x, 99) }
+            "song" => { b.song = whole(x, 10) }
+            "plant" => if f.len() > 2 { b.plant = whole(x, 9); b.grows = whole(f[2], 99) }
+            "job" => if f.len() > 7 && b.jobs.len() < JOBS { b.jobs.push(Job { kind: whole(x, 5), what: whole(f[2], 99), many: whole(f[3], 9999), got: whole(f[4], 9999), to: whole(f[5], 29), from: whole(f[6], 11), pay: whole(f[7], 999999) }) }
+            "step" => { b.step = whole(x, 999) }
+            "got" => { b.got = whole(x, 9999) }
+            "over" => { b.over = x == "1" }
+            "dug" => { b.dug = whole(x, 9999999) }
+            "sold" => { b.sold = whole(x, 9999999) }
+            "earned" => { b.earned = whole(x, 99999999) }
+            "falls" => { b.falls = whole(x, 99999) }
+            _ => {}
+        }
+    }
+    b.mend()
+}
+/// Correct what a damaged file can say, so that the game always goes on.
+fn Book.mend(mut b: Book) {
+    b.step = std.num.min(STEPS.to_u32() - 1, b.step)
+    b.guns[0] = std.num.max(1, b.guns[0])
+    b.cannons[0] = std.num.max(1, b.cannons[0])
+    if b.guns[b.hands[0].to_u64()] == 0 { b.hands[0] = 0 }
+    if b.hands[1] != 99 && (b.guns[b.hands[1].to_u64()] == 0 || b.hands[1] == b.hands[0]) { b.hands[1] = 99 }
+    if b.hands[1] == 99 { b.up = 0 }
+    if b.cannons[b.cannon.to_u64()] == 0 { b.cannon = 0 }
+    // Rooms outside of the frame go away, and the ship always has a cockpit and an engine.
+    for i in 0..GRID { if i % GRID_WIDE >= b.ship.wide() || i / GRID_WIDE >= b.ship.decks() { b.ship.cells[i] = Cell {} } }
+    if b.ship.count(R_COCKPIT) == 0 { b.ship.cells[b.ship.wide() - 1] = Cell { room: R_COCKPIT, level: 1 } }
+    if b.ship.count(R_ENGINE) == 0 { b.ship.cells[(b.ship.decks() - 1) * GRID_WIDE] = Cell { room: R_ENGINE, level: 1 } }
+    // The last two suns have no way back when their gates are closed.
+    for s in 0..b.sun.to_u64() { b.gates[s] = true }
+    if b.spot == .Dock { b.sun = b.at / 2 }
+    if b.spot == .Ground { b.sun = b.at / PER_SUN }
+    if b.step >= STEPS.to_u32() { b.step = STEPS.to_u32() - 1 }
+}
+fn Book.read(mut b: Book, g: b2d.Game, slot: u32) needs { b2d.Host } fails { b2d.Error } {
+    let n = Book.new(b.silent)
+    n.slot = slot
+    if !b.silent { if g.load("journey${slot + 1}.txt")? is .Some(text) { n.parse(text) } }
+    b = move n
+}
+fn Book.write(b: Book, mut g: b2d.Game) needs { b2d.Host } {
+    if b.silent || !b.begun { return }
+    let s = b.text()
+    try { g.save("journey${b.slot + 1}.txt", s)? } catch { _ => {} }
+}

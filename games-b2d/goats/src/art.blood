@@ -1,0 +1,467 @@
+/// The pictures: goats from many parts, the ball, the referee and the cow.
+namespace game
+
+struct Art {
+    side: [rk.Part; 8]
+    front: [rk.Part; 8]
+    back: [rk.Part; 8]
+    head: [rk.Part; 8]
+    face: [rk.Part; 8]
+    nape: [rk.Part; 8]
+    ear: [rk.Part; 8]
+    beard: [rk.Part; 8]
+    tail: [rk.Part; 8]
+    pupil: [rk.Part; 8]
+    lid: [rk.Part; 8]
+    neck: [rk.Part; 8]
+    /// What some teams wear over the eyes: from the side and from the front.
+    over: [rk.Part; 3]
+    overface: [rk.Part; 3]
+    cape: rk.Part
+    eye: rk.Part
+    eye_robo: rk.Part
+    shut: rk.Part
+    dizzy: rk.Part
+    glad: rk.Part
+    love: rk.Part
+    brow: rk.Part
+    tongue: rk.Part
+    mouth: rk.Part
+    grit: rk.Part
+    boot: rk.Part
+    items: [rk.Part; 7]
+    star: rk.Part
+    puff: rk.Part
+    splash: rk.Part
+    flame: rk.Part
+    heart: rk.Part
+    note: rk.Part
+    drop: rk.Part
+    leaf: rk.Part
+    light: rk.Part
+    rivets: rk.Part
+    cup: rk.Part
+    lock: rk.Part
+    flag: rk.Part
+    tick: rk.Part
+    arrow: rk.Part
+    goose: [rk.Part; 4]
+    cow: [rk.Part; 2]
+    /// The guests: each kind sits, and then it cheers.
+    fans: [rk.Part; 26]
+    props: rk.Sheet
+    glow: b2d.Image
+    white: b2d.Image
+}
+fn team_parts(s: rk.Sheet, what: str) -> [rk.Part; 8] fails { b2d.Error } {
+    [s.part("alp_${what}")?, s.part("disco_${what}")?, s.part("fjord_${what}")?, s.part("punk_${what}")?, s.part("astro_${what}")?, s.part("nanny_${what}")?, s.part("robo_${what}")?, s.part("bat_${what}")?]
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.load(mut g)?
+    Art {
+        side: team_parts(s, "side")?, front: team_parts(s, "front")?, back: team_parts(s, "back")?, head: team_parts(s, "head")?, face: team_parts(s, "face")?, nape: team_parts(s, "nape")?
+        ear: team_parts(s, "ear")?, beard: team_parts(s, "beard")?, tail: team_parts(s, "tail")?, pupil: team_parts(s, "pupil")?, lid: team_parts(s, "lid")?, neck: team_parts(s, "neck")?
+        over: [s.part("disco_over")?, s.part("astro_over")?, s.part("nanny_over")?], overface: [s.part("disco_overface")?, s.part("astro_overface")?, s.part("nanny_overface")?]
+        cape: s.part("bat_cape")?, eye: s.part("eye")?, eye_robo: s.part("eye_robo")?, shut: s.part("eye_shut")?, dizzy: s.part("eye_dizzy")?, glad: s.part("eye_glad")?, love: s.part("eye_heart")?
+        brow: s.part("brow")?, tongue: s.part("tongue")?, mouth: s.part("mouth")?, grit: s.part("grit")?, boot: s.part("boot")?
+        items: [s.part("pepper")?, s.part("can")?, s.part("banana")?, s.part("boots")?, s.part("pump")?, s.part("twins")?, s.part("cabbage")?]
+        star: s.part("star")?, puff: s.part("puff")?, splash: s.part("splash")?, flame: s.part("flame")?, heart: s.part("heart")?, note: s.part("note")?, drop: s.part("drop")?, leaf: s.part("leaf")?
+        light: s.part("ball_light")?, rivets: s.part("rivets")?, cup: s.part("cup")?, lock: s.part("lock")?, flag: s.part("flag")?, tick: s.part("tick")?, arrow: s.part("arrow")?
+        goose: [s.part("goose_body")?, s.part("goose_wing")?, s.part("goose_head")?, s.part("goose_puff")?], cow: [s.part("cow_body")?, s.part("cow_head")?]
+        fans: [
+            s.part("cow_sit")?, s.part("cow_up")?, s.part("pig_sit")?, s.part("pig_up")?, s.part("sheep_sit")?, s.part("sheep_up")?, s.part("hen_sit")?, s.part("hen_up")?
+            s.part("bunny_sit")?, s.part("bunny_up")?, s.part("cat_sit")?, s.part("cat_up")?, s.part("bear_sit")?, s.part("bear_up")?, s.part("penguin_sit")?, s.part("penguin_up")?
+            s.part("lizard_sit")?, s.part("lizard_up")?, s.part("crab_sit")?, s.part("crab_up")?, s.part("coon_sit")?, s.part("coon_up")?, s.part("alien_sit")?, s.part("alien_up")?
+            s.part("blob_sit")?, s.part("blob_up")?
+        ]
+        glow: rk.glow(mut g), white: rk.white(mut g), props: move s
+    }
+}
+
+const WHITE: u32 = 0xFFFFFF
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+fn paper() -> b2d.Color { b2d.hex(WHITE) }
+
+/// How a goat feels. It decides the eyes and the mouth.
+@derive(Copy, Eq)
+enum Mood { Calm, Angry, Dizzy, Fly, Glad, Eat, Sad }
+fn Goat.mood(o: Goat) -> Mood {
+    if o.glad > 0.0 { return .Glad }
+    if o.fly { return .Fly }
+    if o.dizzy > 0.0 { return .Dizzy }
+    if o.eat > 0.0 { return .Eat }
+    if o.load >= 0.0 || o.charge > 0.0 || o.kick > 0.0 { return .Angry }
+    if o.sad > 0.0 { return .Sad }
+    .Calm
+}
+
+/// A line with an outline is drawn in two passes. This is one pass of a leg.
+fn leg_line(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, w: f32) needs { b2d.Host } {
+    g.line_width(w)
+    g.line(x0, y0, x1, y1)
+    g.line(x1, y1, x2, y2)
+}
+
+/// Draw a goat with its feet at a point of the picture. `size` is 1 for the size of the drawings. It looks at (`lx`, `ly`), a direction.
+fn draw_goat(mut g: b2d.Game, a: Art, k: u64, two: bool, o: Goat, px: f32, py: f32, size: f32, lx: f32, ly: f32, t: f32) needs { b2d.Host } {
+    let team = TEAM[k]
+    let mood = o.mood()
+    let (s, c) = std.f32.sin_cos(o.a)
+    let flat = std.f32.abs(c)
+    let f = sign(c)
+    // 0 is from the side, 1 from the front, and 2 from the back.
+    let view: u32 = if flat > 0.45 { 0 } else if s > 0.0 { 1 } else { 2 }
+    let speed = len(o.vx, o.vy)
+    let quick = rk.clamp(speed / 330.0, 0.0, 1.5)
+    let loads = rk.max(0.0, o.load)
+    let shake = if o.load > 0.55 { std.f32.sin(t * 75.0) * 2.4 * o.load } else { 0.0 }
+    let phase = o.step
+    // The body goes up and down with the gallop, and it leans.
+    let bob = std.f32.abs(std.f32.sin(phase)) * 7.0 * rk.min(1.0, quick) + std.f32.sin(t * 3.0 + px * 0.01) * 1.2 * (1.0 - rk.min(1.0, quick))
+    let pitch = std.f32.sin(phase + 0.6) * 0.16 * rk.min(1.0, quick)
+    if o.load >= 0.0 { pitch = 0.16 + 0.10 * loads }
+    if o.charge > 0.0 { pitch = -0.14 }
+    if o.glad > 0.0 { pitch = 0.35 + 0.25 * std.f32.sin(t * 9.0) }
+    if o.kick > 0.0 && !o.flip { pitch = -0.85 * std.f32.sin(rk.clamp(o.kick / 0.34, 0.0, 1.0) * 3.14159) }
+    if o.eat > 0.0 { pitch = -0.10 }
+    g.push()
+    g.move_by(px + shake, py)
+    let wide: f32 = if two { 1.05 } else { 1.0 }
+    g.scale(size * (2.0 - o.squash) * wide, size * o.squash * (if two { 0.95 } else { 1.02 }))
+    if o.roll != 0.0 { g.move_by(0.0, -60.0); g.turn(o.roll); g.move_by(0.0, 60.0) }
+    let lift = std.f32.sin(pitch)
+    let high = 66.0 + bob
+    let tint = if o.pepper > 0.0 { paper().mix(b2d.hex(0xFF6A3A), 0.40 + 0.25 * std.f32.sin(t * 13.0)) } else if two { b2d.hex(0xF3E9F2) } else { paper() }
+
+    // ------------------------------------------------------------ legs
+    let order: [u64; 4] = [0, 1, 2, 3]
+    let ways: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for i in 0..4u64 {
+        let along: f32 = if i < 2 { 27.0 } else { -27.0 }
+        let across: f32 = if i % 2 == 0 { 13.0 } else { -13.0 }
+        ways[i] = along * s + across * c
+    }
+    for n in 0..3u64 { for i in 0..3u64 - n { if ways[order[i]] > ways[order[i + 1]] { let q = order[i]; order[i] = order[i + 1]; order[i + 1] = q } } }
+    let gallop = rk.clamp((quick - 0.45) * 2.5, 0.0, 1.0)
+    for i in order {
+        let fore = i < 2
+        let along: f32 = if fore { 27.0 } else { -27.0 }
+        let across: f32 = if i % 2 == 0 { 13.0 } else { -13.0 }
+        // A trot moves the legs in crossed pairs. A gallop moves the front pair, then the hind pair.
+        let trot: f32 = if (i == 0) || (i == 3) { 0.0 } else { 3.14159 }
+        let run: f32 = (if fore { 3.3 } else { 0.0 }) + (if i % 2 == 0 { 0.0 } else { 0.7 })
+        let p = phase + rk.mix(trot, run, gallop)
+        let swing = std.f32.sin(p) * (15.0 + 13.0 * gallop) * rk.min(1.0, quick * 1.6)
+        let up = rk.max(0.0, std.f32.cos(p)) * (9.0 + 9.0 * gallop) * rk.min(1.0, quick * 1.6)
+        if o.fly {
+            swing = std.f32.sin(t * 21.0 + i.to_f32() * 1.9) * 24.0
+            up = 8.0 + std.f32.cos(t * 17.0 + i.to_f32()) * 9.0
+        } else if o.kick > 0.0 && !fore {
+            // Both hind legs shoot to the back.
+            let hit = std.f32.sin(rk.clamp(o.kick / 0.34, 0.0, 1.0) * 3.14159)
+            swing = -52.0 * hit
+            up = 46.0 * hit
+        } else if o.load >= 0.0 && i == 0 {
+            // One foot scratches the ground.
+            swing = 10.0 + std.f32.sin(t * 16.0) * 13.0
+            up = 5.0 + std.f32.cos(t * 16.0) * 6.0
+        } else if o.charge > 0.0 {
+            swing = (if fore { 1.0 } else { -1.0 }) * (12.0 + 16.0 * std.f32.sin(t * 34.0 + across))
+            up = 6.0 + 6.0 * std.f32.cos(t * 34.0 + across)
+        } else if o.glad > 0.0 && fore {
+            swing = 16.0 + std.f32.sin(t * 11.0 + across) * 9.0
+            up = 34.0 + std.f32.cos(t * 11.0 + across) * 9.0
+        }
+        let hip_z = high - 20.0 + (if fore { lift } else { -lift }) * 27.0
+        let (hx, hy) = (along * c - across * s, (along * s + across * c) * Q - hip_z)
+        let fa = along + swing
+        let (fx, fy) = (fa * c - across * s, (fa * s + across * c) * Q - up)
+        let bend = (if fore { 5.0 } else { -7.0 }) + (if fore { up * 0.5 } else { -up * 0.2 })
+        let (kx, ky) = ((hx + fx) * 0.5 + bend * c, (hy + fy) * 0.5 + bend * s * Q)
+        let dark = ways[i] < 0.0
+        g.color(ink())
+        leg_line(mut g, hx, hy, kx, ky, fx, fy - 5.0, 20.0)
+        g.line_width(21.0)
+        g.line(fx - 1.0 + 3.0 * c, fy - 5.0, fx + 1.0 + 4.0 * c, fy - 5.0)
+        g.color(b2d.hex(if dark { team.leg2 } else { team.leg }))
+        leg_line(mut g, hx, hy, kx, ky, fx, fy - 9.0, 10.5)
+        g.color(b2d.hex(team.hoof))
+        g.line_width(11.5)
+        g.line(fx - 1.0 + 3.0 * c, fy - 5.0, fx + 1.0 + 4.0 * c, fy - 5.0)
+        if o.boots > 0.0 {
+            g.color(paper())
+            rk.put_with(mut g, a.boot, fx, fy - 10.0, 0.0, f * 0.95, 0.95)
+            let fire = 0.4 + 0.25 * std.f32.sin(t * 40.0 + i.to_f32() * 2.0) + quick * 0.25
+            rk.put_with(mut g, a.flame, fx - f * 17.0, fy - 14.0, -1.57 * f, 0.5, fire)
+        }
+    }
+
+    // ------------------------------------------------------------ the parts at the back
+    let wag = std.f32.sin(t * (5.0 + 9.0 * (if o.glad > 0.0 { 1.0 } else { quick * 0.5 }))) * 0.3
+    let (tx, ty) = (-43.0 * c, -43.0 * s * Q - high - 9.0 + lift * 27.0)
+    g.color(tint)
+    let (hx, hy, turn) = head_at(o, view, c, s, f, high, lift, ly, t)
+    if view != 2 { rk.put_with(mut g, a.tail[k], tx, ty, -0.45 * c + wag, 1.0, 1.0) }
+    if view == 2 {
+        draw_neck(mut g, team.neck, 22.0 * c, 22.0 * s * Q - high - 6.0, hx, hy - 8.0)
+        g.color(tint)
+        draw_head(mut g, a, k, mood, view, o, hx, hy, turn, f, lx, ly, t)
+        g.color(tint)
+    }
+    // ------------------------------------------------------------ the body
+    let slope = std.f32.atan2(s * Q, rk.max(0.2, flat)) * 0.30 * f
+    if view == 0 {
+        let w = 0.80 + 0.22 * flat
+        rk.put_with(mut g, a.side[k], 0.0, -high, slope - pitch * f, f * w, 1.0)
+        if k == 7 {
+            // The cape flies behind.
+            let fly = 0.72 + 0.35 * rk.min(1.0, quick) + 0.05 * std.f32.sin(t * 11.0)
+            rk.put_with(mut g, a.cape, 24.0 * f, -high - 8.0, (0.10 - 0.22 * rk.min(1.0, quick) + 0.06 * std.f32.sin(t * 9.0)) * f, f * fly, 1.0)
+        }
+    } else {
+        let part = if view == 1 { a.front[k] } else { a.back[k] }
+        rk.put_with(mut g, part, 0.0, -high, c * 0.12, 1.0 + flat * 0.22, 1.0 + 0.10 * std.f32.abs(s) - std.f32.abs(lift) * 0.12)
+    }
+    if view == 2 {
+        rk.put_with(mut g, a.tail[k], tx, ty + 8.0, wag * 1.4, 1.15, 1.15)
+    } else {
+        let (nx, ny) = (24.0 * c, 24.0 * s * Q - high - 4.0 - lift * 20.0)
+        draw_neck(mut g, team.neck, nx, ny, hx, hy - 8.0)
+        g.color(tint)
+        rk.put_with(mut g, a.neck[k], rk.mix(nx, hx, 0.62), rk.mix(ny, hy, 0.55) + 4.0, 0.25 * f * flat + std.f32.sin(phase * 2.0) * 0.06, 0.95, 0.95)
+        draw_head(mut g, a, k, mood, view, o, hx, hy, turn, f, lx, ly, t)
+    }
+    // Steam comes out of the nose while the goat loads.
+    if o.load > 0.25 && view == 0 {
+        for i in 0..3u32 {
+            let q = std.f32.fract(t * 2.4 + i.to_f32() * 0.33)
+            g.color(paper().with_alpha((1.0 - q) * 0.9))
+            rk.put_with(mut g, a.puff, hx + f * (62.0 + q * 34.0), hy + 8.0 - q * 16.0, 0.0, 0.25 + q * 0.45, 0.25 + q * 0.45)
+        }
+    }
+    g.pop()
+    g.color(paper())
+}
+
+/// Where the neck meets the head, and how the head is turned.
+fn head_at(o: Goat, view: u32, c: f32, s: f32, f: f32, high: f32, lift: f32, ly: f32, t: f32) -> (f32, f32, f32) {
+    let low: f32 = if o.charge > 0.0 { 30.0 } else if o.load >= 0.0 { 12.0 + 16.0 * o.load } else if o.eat > 0.0 { 36.0 + 6.0 * std.f32.sin(t * 22.0) } else { 0.0 }
+    let nod = std.f32.sin(o.step + 1.0) * 4.0 * rk.min(1.0, len(o.vx, o.vy) / 300.0)
+    let far: f32 = if o.charge > 0.0 { 46.0 } else if o.load >= 0.0 { 34.0 - 8.0 * o.load } else { 36.0 }
+    let z = high + 24.0 - low + nod + lift * 40.0
+    let look: f32 = rk.clamp(ly * 0.28, -0.35, 0.3)
+    let turn: f32 = if o.charge > 0.0 { 0.72 } else if o.load >= 0.0 { 0.25 + 0.35 * o.load } else if o.eat > 0.0 { 0.6 } else if o.glad > 0.0 { -0.25 + 0.2 * std.f32.sin(t * 9.0) } else if o.sad > 0.0 { 0.45 } else { look }
+    if view == 0 { return (far * c + 2.0 * f, far * s * Q - z, turn * f) }
+    if view == 1 { return (far * c, far * s * Q - z + 13.0, c * 0.25 + std.f32.sin(t * 2.0 + o.x) * 0.03) }
+    (far * c, far * s * Q - z + 4.0, c * -0.25)
+}
+fn draw_neck(mut g: b2d.Game, color: u32, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    g.color(ink())
+    g.line_width(40.0)
+    g.line(x0, y0, x1, y1)
+    g.color(b2d.hex(color))
+    g.line_width(30.0)
+    g.line(x0, y0, x1, y1)
+}
+
+fn draw_head(mut g: b2d.Game, a: Art, k: u64, mood: Mood, view: u32, o: Goat, x: f32, y: f32, turn: f32, f: f32, lx: f32, ly: f32, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.turn(turn)
+    if view == 0 { g.scale(f, 1.0) }
+    let look = if view == 0 { lx * f } else { lx }
+    let flap = o.ear
+    let hang = rk.clamp(-o.vx * f * 0.0007, -0.5, 0.5) + std.f32.sin(t * 3.0 + o.x * 0.02) * 0.05
+    let hears = k != 4
+    if view == 2 {
+        if hears {
+            rk.put_with(mut g, a.ear[k], -25.0, -42.0, -flap, 1.0, 1.0)
+            rk.put_with(mut g, a.ear[k], 25.0, -42.0, flap, -1.0, 1.0)
+        }
+        rk.put(mut g, a.nape[k], 0.0, 0.0)
+        if k == 4 { rk.put(mut g, a.overface[1], 0.0, 0.0) }
+        g.pop()
+        return
+    }
+    if view == 0 {
+        if hears { rk.put_with(mut g, a.ear[k], -4.0, -52.0, 0.75 - flap * 0.8, 0.85, 0.85) }
+        if k != 6 || mood != .Fly { rk.put_with(mut g, a.beard[k], 32.0, 10.0, hang, 1.0, 1.0) }
+        rk.put(mut g, a.head[k], 0.0, 0.0)
+    } else {
+        if hears {
+            rk.put_with(mut g, a.ear[k], -26.0, -46.0, -0.15 - flap, 1.0, 1.0)
+            rk.put_with(mut g, a.ear[k], 26.0, -46.0, 0.15 + flap, -1.0, 1.0)
+        }
+        rk.put_with(mut g, a.beard[k], 0.0, 12.0, hang * 0.5, 1.0, 1.0)
+        rk.put(mut g, a.face[k], 0.0, 0.0)
+    }
+    // ------------------------------------------------------------ mouth
+    let (mx, my): (f32, f32) = if view == 0 { (52.0, 0.0) } else { (0.0, 5.0) }
+    let ms: f32 = if view == 0 { 0.82 } else { 0.9 }
+    let bright = g.time() >= 0.0
+    match mood {
+        .Fly => { rk.put_with(mut g, a.mouth, mx, my, 0.0, ms, ms * 1.15) }
+        .Glad => { rk.put_with(mut g, a.mouth, mx, my, 0.0, ms, ms); rk.put_with(mut g, a.tongue, mx + 3.0, my + 6.0, std.f32.sin(t * 13.0) * 0.4, 0.8, 0.8) }
+        .Dizzy => { rk.put_with(mut g, a.tongue, mx + 2.0, my + 1.0, std.f32.sin(t * 6.0) * 0.4, 1.0, 1.0) }
+        .Angry => { rk.put_with(mut g, a.grit, mx + 1.0, my - 1.0, 0.0, ms, ms) }
+        .Eat => { rk.put_with(mut g, a.mouth, mx, my, 0.0, ms, ms * (0.5 + 0.4 * std.f32.abs(std.f32.sin(t * 22.0)))) }
+        // A goat that runs quickly forgets its tongue.
+        _ => { if bright && len(o.vx, o.vy) > 285.0 && k != 6 { rk.put_with(mut g, a.tongue, mx - 4.0, my + 3.0, 0.5 + std.f32.sin(o.step * 2.0) * 0.25, 0.8, 0.8) } }
+    }
+    // ------------------------------------------------------------ eyes
+    for i in 0..2u32 {
+        let (ex, ey, es): (f32, f32, f32) = if view == 0 { if i == 0 { (36.0, -44.0, 0.86) } else { (13.0, -38.0, 1.0) } } else if i == 0 { (-15.5, -38.0, 0.96) } else { (15.5, -38.0, 0.96) }
+        let way: f32 = if view == 1 && i == 1 { -1.0 } else { 1.0 }
+        let shut = o.blink < 0.0 && mood == .Calm
+        if mood == .Glad { rk.put_with(mut g, a.glad, ex, ey, 0.0, es, es) }
+        else if mood == .Dizzy { rk.put_with(mut g, a.dizzy, ex, ey, t * 7.0 * way, es, es) }
+        else if mood == .Eat { rk.put_with(mut g, a.love, ex, ey, 0.0, es, es) }
+        else if shut { rk.put_with(mut g, a.shut, ex, ey, 0.0, es, es) }
+        else {
+            let big: f32 = if mood == .Fly { 1.16 } else { 1.0 }
+            rk.put_with(mut g, if k == 6 { a.eye_robo } else { a.eye }, ex, ey, 0.0, es * big, es * big)
+            rk.put_with(mut g, a.pupil[k], ex + look * 5.6 * es, ey + ly * 6.0 * es, 0.0, es / big, es / big)
+            // Punks and vampires look bored.
+            if (k == 3 || k == 7) && mood == .Calm { rk.put_with(mut g, a.lid[k], ex, ey - 1.0, 0.0, es * 1.06, es * 0.82) }
+            if mood == .Angry { rk.put_with(mut g, a.brow, ex + 1.0 * way, ey - 16.0, 0.12 * way, way * es, es) }
+            if mood == .Sad { rk.put_with(mut g, a.brow, ex, ey - 19.0, -0.62 * way, way * es * 0.8, es * 0.8) }
+        }
+    }
+    if k == 1 || k == 5 || k == 4 {
+        let n: u64 = match k { 1 => 0, 4 => 1, _ => 2 }
+        rk.put(mut g, if view == 0 { a.over[n] } else { a.overface[n] }, 0.0, 0.0)
+    }
+    if view == 0 && hears { rk.put_with(mut g, a.ear[k], -9.0, -40.0, -0.35 + flap, 1.0, 1.0) }
+    g.pop()
+}
+
+// ---------------------------------------------------------------------------------------------- the ball
+
+/// The twelve corners of a die with twenty sides: the dark parts of a ball.
+const DICE: [(f32, f32, f32); 12] = [
+    (0.0, 0.5257, 0.8507), (0.0, -0.5257, 0.8507), (0.0, 0.5257, -0.8507), (0.0, -0.5257, -0.8507), (0.5257, 0.8507, 0.0), (-0.5257, 0.8507, 0.0)
+    (0.5257, -0.8507, 0.0), (-0.5257, -0.8507, 0.0), (0.8507, 0.0, 0.5257), (-0.8507, 0.0, 0.5257), (0.8507, 0.0, -0.5257), (-0.8507, 0.0, -0.5257)
+]
+/// Colours of the ball in each place: the ball and its parts.
+const LEATHER: [(u32, u32); 7] = [(0xFFFFFF, 0x2B2140), (0xFFF4D8, 0xE8413C), (0xFFE9C9, 0x4C2638), (0xFFFFFF, 0xFF5A6E), (0xD8FF4A, 0x2A3550), (0xE6E3F5, 0x7A6FC0), (0xFFF1D6, 0x8A4B2A)]
+
+fn Ball.draw(b: Ball, mut g: b2d.Game, a: Art, place: u64, gold: bool, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let r = b.r * size
+    let (leather, dark) = LEATHER[place]
+    let base = if b.tin > 0.0 { b2d.hex(0xB9C7DC) } else if gold { b2d.hex(0xFFD23B) } else { b2d.hex(leather) }
+    let spot = if b.tin > 0.0 { b2d.hex(0x8495B0) } else if gold { b2d.hex(0xD9860F) } else { b2d.hex(dark) }
+    if b.hot > 0.05 {
+        g.color(b2d.hex(0xFF7A2B).with_alpha(0.65 * b.hot))
+        rk.glow_at(mut g, a.glow, x, y, r * 2.4)
+        base = base.mix(b2d.hex(0xFFB04A), 0.7 * b.hot)
+        spot = spot.mix(b2d.hex(0xE8301C), 0.8 * b.hot)
+    }
+    g.push()
+    g.move_by(x, y)
+    // The ball is long in the direction in which it flies, and flat after it lands.
+    let v = len(b.vx, b.vy * Q - b.vz)
+    let long = rk.clamp((v - 500.0) / 3200.0, 0.0, 0.16)
+    let way = std.f32.atan2(b.vy * Q - b.vz, b.vx)
+    g.turn(way)
+    g.scale(1.0 + long, 1.0 - long)
+    g.turn(-way)
+    g.scale(1.0 + b.squash * 0.22, 1.0 - b.squash * 0.26)
+    g.color(ink())
+    g.circle(0.0, 0.0, r + 5.0 * size)
+    g.color(base)
+    g.circle(0.0, 0.0, r)
+    let (cq, sq): (f32, f32) = (0.55, 0.835)
+    let part: Vec<f32> = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    for (dx, dy, dz) in DICE {
+        // The place of this part on the ball, as the ball is turned now.
+        let px = b.m[0] * dx + b.m[3] * dy + b.m[6] * dz
+        let py = b.m[1] * dx + b.m[4] * dy + b.m[7] * dz
+        let pz = b.m[2] * dx + b.m[5] * dy + b.m[8] * dz
+        // The camera looks down: turn the ball to it.
+        let (ux, uy, uz) = (px, py * cq - pz * sq, py * sq + pz * cq)
+        if uz < 0.08 { continue }
+        let far = rk.max(0.001, len(ux, uy))
+        let (ox, oy) = (ux / far, uy / far)
+        for i in 0..5u32 {
+            let (s, c) = std.f32.sin_cos(i.to_f32() * 1.25664 + dx * 2.0 + dz)
+            // A corner lies a little further on the round ball. Near the edge it gets flat.
+            let (e1, e2) = (c * 0.36, s * 0.36)
+            let qx = ux * 0.93 + ox * e1 * uz - oy * e2
+            let qy = uy * 0.93 + oy * e1 * uz + ox * e2
+            let l = rk.max(1.0, len(qx, qy) / 0.985)
+            part[(i * 2).to_u64()] = qx / l * r
+            part[(i * 2 + 1).to_u64()] = qy / l * r
+        }
+        g.color(spot)
+        g.polygon(part)
+    }
+    g.color(paper())
+    rk.put_with(mut g, a.light, 0.0, 0.0, 0.0, r / 46.0, r / 46.0)
+    if b.tin > 0.0 { rk.put_with(mut g, a.rivets, 0.0, 0.0, 0.0, r / 46.0, r / 46.0) }
+    g.pop()
+    if b.hot > 0.3 {
+        for i in 0..3u32 {
+            let q = i.to_f32() * 0.5 - 0.5
+            rk.put_with(mut g, a.flame, x - std.f32.cos(way + q) * r * 1.05, y - std.f32.sin(way + q) * r * 1.05, way - 1.5708 + q * 0.6, b.hot * size, b.hot * size * (0.9 + 0.35 * std.f32.sin(t * 37.0 + i.to_f32() * 2.0)))
+        }
+    }
+    g.color(paper())
+}
+
+// ---------------------------------------------------------------------------------------------- the referee and the cow
+
+fn Goose.draw(o: Goose, mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let quick = rk.min(1.0, std.f32.abs(o.vx) / 260.0)
+    g.push()
+    g.move_by(x, y)
+    g.scale(size * o.side, size)
+    let bob = std.f32.abs(std.f32.sin(o.step)) * 7.0 * quick
+    for i in 0..2u32 {
+        let p = o.step + i.to_f32() * 3.14159
+        let (fx, fy) = (std.f32.sin(p) * 20.0 * quick + i.to_f32() * 9.0 - 8.0, -rk.max(0.0, std.f32.cos(p)) * 14.0 * quick)
+        for pass in 0..2u32 {
+            g.color(if pass == 0 { ink() } else { b2d.hex(0xFF9B2E) })
+            g.line_width(if pass == 0 { 14.0 } else { 6.0 })
+            g.line(i.to_f32() * 8.0 - 8.0, -34.0 - bob, fx, fy - 3.0)
+            g.line(fx - 2.0, fy - 3.0, fx + 13.0, fy - 3.0)
+        }
+    }
+    g.color(paper())
+    let flap = rk.max(o.flap, quick * 0.55)
+    let up = std.f32.sin(t * 24.0) * 0.8 * flap
+    let head = if o.blow > 0.0 { a.goose[3] } else { a.goose[2] }
+    rk.put_with(mut g, head, 24.0, -72.0 - bob, 0.06 * std.f32.sin(o.step * 2.0) + (if o.blow > 0.0 { -0.12 + 0.05 * std.f32.sin(t * 50.0) } else { 0.0 }), 1.0, 1.0)
+    rk.put_with(mut g, a.goose[0], 0.0, -62.0 - bob, -0.05, 1.0, 1.0)
+    rk.put_with(mut g, a.goose[1], 6.0, -68.0 - bob, -up - 0.5 * flap, 1.0, 1.0)
+    g.pop()
+}
+
+fn Cow.draw(o: Cow, mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(size * o.side, size)
+    let walk: f32 = if o.rest > 0.0 { 0.0 } else { 1.0 }
+    for i in 0..4u32 {
+        let hx: f32 = match i { 0 => -44.0, 1 => 40.0, 2 => -34.0, _ => 50.0 }
+        let p = o.step + (if i == 0 || i == 3 { 0.0 } else { 3.14159 })
+        let (fx, fy) = (hx + std.f32.sin(p) * 13.0 * walk, -rk.max(0.0, std.f32.cos(p)) * 9.0 * walk + (if i < 2 { -8.0 } else { 0.0 }))
+        for pass in 0..2u32 {
+            g.color(if pass == 0 { ink() } else if i < 2 { b2d.hex(0xDCCFC9) } else { b2d.hex(0xFFFAF2) })
+            g.line_width(if pass == 0 { 26.0 } else { 15.0 })
+            g.line(hx, -46.0, fx, fy - 9.0)
+        }
+        g.color(b2d.hex(0x5B4038))
+        g.line_width(14.0)
+        g.line(fx - 2.0, fy - 6.0, fx + 3.0, fy - 6.0)
+    }
+    g.color(ink())
+    let tail = std.f32.sin(t * 3.0) * 9.0
+    g.line_width(8.0)
+    g.line(-66.0, -84.0, -80.0 + tail, -52.0)
+    g.color(paper())
+    let jolt = o.hit * 0.12 * std.f32.sin(t * 30.0)
+    rk.put_with(mut g, a.cow[0], 0.0, -70.0, jolt, 1.0, 1.0 + o.hit * 0.1)
+    let graze: f32 = if o.rest > 0.0 { 1.0 } else { 0.0 }
+    rk.put_with(mut g, a.cow[1], 66.0, -90.0 + graze * (24.0 + std.f32.sin(t * 5.0) * 4.0), graze * 0.35 + std.f32.sin(o.step) * 0.05 - o.hit * 0.4, 1.0, 1.0)
+    g.pop()
+}

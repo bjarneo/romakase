@@ -1,0 +1,121 @@
+/// The computer players. A bot tries many strokes on a copy of its ball and takes the best one. Then its hand shakes:
+/// how much depends on its skill.
+namespace game
+
+/// A stroke that a bot looked at.
+@derive(Copy)
+struct Try { angle: f32, power: f32, cost: f32 }
+
+struct Bot {
+    /// The ball and the clock at the time of the stroke.
+    ball: Ball
+    when: f32
+    list: Vec<Try>
+    /// How many tries it has made, and how many it wants.
+    n: u64
+    most: u64
+    best: Try
+    skill: f32
+    on: bool
+}
+
+fn Bot.new() -> Bot { Bot { ball: Ball.new(0.0, 0.0), when: 0.0, list: [], n: 0, most: 0, best: Try { angle: 0.0, power: 0.3, cost: 99.0 }, skill: 0.5, on: false } }
+
+/// Let a ball go until it stops. Returns the clock at the end.
+fn Hole.finish(h: Hole, mut b: Ball, time: f32) -> f32 {
+    let t = time
+    for _ in 0..2300u32 {
+        h.step(mut b, t)
+        t += DT
+        if !b.moves() { break }
+    }
+    t
+}
+
+/// How many more strokes a ball needs from here, more or less.
+fn Hole.cost(h: Hole, b: Ball) -> f32 {
+    match b.st {
+        .Cup => 0.0
+        .Wet => 2.6
+        .Out => 2.6
+        _ => {
+            let d = h.to_cup(b.x, b.y)
+            if d > 9000.0 { return 4.0 }
+            let near = std.f32.hypot(b.x - h.cup_x, b.y - h.cup_y)
+            // Near the cup, a short way is nearly sure.
+            let k = 1.0 + rk.min(1.0, near / 260.0) * 0.5 + d / 900.0
+            if b.on == SAND { k + 0.25 } else { k }
+        }
+    }
+}
+fn Hole.judge(h: Hole, b: Ball, time: f32, angle: f32, power: f32) -> f32 {
+    let q = b
+    q.hit(angle, speed_of(power))
+    let _ = h.finish(mut q, time)
+    h.cost(q)
+}
+
+/// Think about a new stroke. `tries` is how many it may look at.
+fn Bot.start(mut a: Bot, h: Hole, b: Ball, when: f32, skill: f32, tries: u64, mut dice: b2d.Random) {
+    a.ball = b
+    a.when = when
+    a.skill = skill
+    a.n = 0
+    a.most = tries
+    a.on = true
+    a.best = Try { angle: h.hint(b.x, b.y), power: 0.4, cost: 99.0 }
+    a.list.clear()
+    let d = h.to_cup(b.x, b.y)
+    // The power that a ball needs for this way on flat ground.
+    let need = rk.clamp((std.f32.sqrt(2.0 * drag_of(h.theme) * rk.min(d, 2500.0)) - SLOW) / (FAST - SLOW), 0.03, 1.0)
+    let straight = std.f32.atan2(h.cup_y - b.y, h.cup_x - b.x)
+    for i in 0..tries {
+        let k = i % 8
+        let angle = if k < 3 { a.best.angle + dice.range(-0.22, 0.22) } else if k == 3 { straight + dice.range(-0.06, 0.06) } else { dice.range(0.0, TAU) }
+        let power = if k < 5 { rk.clamp(need * dice.range(0.75, 1.5), 0.02, 1.0) } else { dice.range(0.15, 1.0) }
+        a.list.push(Try { angle, power, cost: 99.0 })
+    }
+    if d < 330.0 {
+        // A putt: look at it more closely.
+        for i in 0..(tries / 3) { a.list[i] = Try { angle: straight + (i.to_f32() / (tries / 3).to_f32() - 0.5) * 0.16, power: rk.clamp(need * (1.0 + 0.45 * (i % 5).to_f32() / 4.0), 0.02, 1.0), cost: 99.0 } }
+    }
+}
+/// Go on for a number of tries. Returns true when it has decided.
+fn Bot.think(mut a: Bot, h: Hole, steps: u64, mut dice: b2d.Random) -> bool {
+    for _ in 0..steps {
+        if a.n >= a.most { return true }
+        let q = a.list[a.n]
+        // The last third looks around the best one.
+        if a.n * 3 > a.most * 2 { q = Try { angle: a.best.angle + dice.range(-0.05, 0.05), power: rk.clamp(a.best.power + dice.range(-0.05, 0.05), 0.0, 1.0), cost: 99.0 } }
+        q.cost = h.judge(a.ball, a.when, q.angle, q.power)
+        // A careful player also asks what happens when the stroke is not exact.
+        if q.cost < a.best.cost && a.skill < 1.0 {
+            let (da, dp) = a.shakes()
+            let c1 = h.judge(a.ball, a.when, q.angle + da, q.power)
+            let c2 = h.judge(a.ball, a.when, q.angle - da, rk.min(1.0, q.power + dp))
+            q.cost = q.cost * 0.5 + (c1 + c2) * 0.25
+        }
+        if q.cost < a.best.cost { a.best = q }
+        a.n += 1
+    }
+    a.n >= a.most
+}
+/// How far its hand is off: the angle and the power.
+fn Bot.shakes(a: Bot) -> (f32, f32) { let k = 1.0 - a.skill; (0.004 + 0.05 * k, 0.004 + 0.05 * k) }
+/// The stroke that it plays in the end.
+fn Bot.stroke(a: Bot, mut dice: b2d.Random) -> (f32, f32) {
+    let (da, dp) = a.shakes()
+    let wide = (dice.range(-1.0, 1.0) + dice.range(-1.0, 1.0)) * 0.8
+    let long = (dice.range(-1.0, 1.0) + dice.range(-1.0, 1.0)) * 0.8
+    (a.best.angle + wide * da, rk.clamp(a.best.power + long * dp * (0.4 + a.best.power), 0.0, 1.0))
+}
+/// The stroke of a rival, or of a person at level 0: it looks at few ways and its hand is not steady. `push` is above 1
+/// after strokes that did not bring it nearer.
+fn Bot.human(a: Bot, level: f32, push: f32, mut dice: b2d.Random) -> (f32, f32) {
+    let wide = (dice.range(-1.0, 1.0) + dice.range(-1.0, 1.0)) * rk.mix(0.055, 0.020, level)
+    let long = (dice.range(-1.0, 1.0) + dice.range(-1.0, 1.0)) * (rk.mix(0.03, 0.012, level) + rk.mix(0.10, 0.035, level) * a.best.power)
+    (a.best.angle + wide, rk.clamp(a.best.power * push + long, 0.0, 1.0))
+}
+fn human_tries(level: f32) -> u64 { 14 + (rk.max(0.0, level) * 26.0).to_u64() }
+/// How long after the right moment it hits, at most.
+fn human_late(level: f32) -> f32 { 0.7 * (1.0 - level) }

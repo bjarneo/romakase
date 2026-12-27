@@ -1,0 +1,76 @@
+/// Moss hills: Nibbler, Spore Hopper, Mossram and Cap Shaman.
+namespace game
+
+fn Ground.fo_moss(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind) {
+    let _ = i
+    let speed = kind.speed * s.quick
+    match f.kind {
+        // Bites boots: it runs in a zigzag, opens its mouth, jumps, and laughs.
+        0 => match f.mood {
+            2 => {
+                let k = atan2(s.wy, s.wx) + 0.75 * sin(f.age * 5.0 + f.seed) * rk.min(1.0, s.far / 160.0)
+                f.want(cos(k), sin(k), speed)
+                f.open_to = 0.25 + 0.25 * sin(f.age * 14.0)
+                if f.z <= 0.0 && f.go > 0.6 { f.vz = 95.0 }
+                if s.far < 105.0 && f.wait <= 0.0 { f.to(FO_SIGN); w.fo_voice(mut ears, f, "wake", 0.4) }
+            }
+            3 => { f.want(-s.dx, -s.dy, 20.0); f.open_to = 1.0; f.lean_to = -0.28; if f.t > kind.sign { f.to(FO_ACT); f.push(atan2(s.dy, s.dx), 390.0); f.vz = 175.0; f.kick(0.16); w.fo_voice(mut ears, f, "bite", 0.8) } }
+            4 => { f.open_to = if f.t < 0.16 { 1.0 } else { 0.0 }; if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 21.0, 190.0, 1) { f.n = 1 }; if f.t > 0.38 { f.to(FO_REST) } }
+            _ => { f.want(-s.dx, -s.dy, speed * 0.75); f.open_to = 0.5 + 0.5 * sin(f.age * 18.0); if f.z <= 0.0 { f.vz = 80.0 }; if f.t > 0.7 { f.to(FO_HUNT); f.wait = w.random.range(0.7, 1.5) } }
+        }
+        // Hops, and leaves a cloud where it comes down.
+        1 => match f.mood {
+            2 => { f.want(0.0, 0.0, 0.0); f.q_to = 0.0; if f.wait <= 0.0 { f.to(FO_SIGN) } }
+            3 => { f.lean_to = -0.1; f.squash = rk.max(-0.3, f.squash - s.dt * 1.4); f.open_to = 0.6; if f.t > kind.sign { f.to(FO_ACT); let far = rk.min(230.0, rk.max(90.0, s.far)); let k = if s.far < 260.0 { atan2(s.dy, s.dx) } else { atan2(s.wy, s.wx) }; f.push(k, far / 0.72); f.grip = 0.0; f.vz = 325.0; f.kick(0.3); w.fo_voice(mut ears, f, "bite", 0.6) } }
+            4 => {
+                f.q_to = 1.0
+                if f.landed || f.t > 1.2 {
+                    f.vx = 0.0
+                    f.vy = 0.0
+                    f.kick(-0.22)
+                    let _ = w.fo_bite(b, mut ears, f, f.r + 22.0, 200.0, 1)
+                    w.fo_zone(B_CLOUD, f.x, f.y, 66.0 * f.size, 2.8, 0x98A83A)
+                    w.fo_say(mut ears, "fo_soft", f.x, f.y, 0.7, 0.8)
+                    f.to(FO_REST)
+                }
+            }
+            _ => { f.q_to = 0.0; f.want(0.0, 0.0, 0.0); if f.t > 0.7 { f.to(FO_HUNT); f.wait = w.random.range(0.2, 0.8) } }
+        }
+        // Runs straight, and cannot turn. A stone makes it dizzy.
+        2 => match f.mood {
+            2 => { f.keep(s, 170.0, 270.0, speed); if s.far < 380.0 && f.wait <= 0.0 { f.to(FO_SIGN) } }
+            3 => {
+                f.want(0.0, 0.0, 0.0)
+                f.lean_to = 0.16
+                f.go = 1.0
+                f.walk += s.dt * 16.0
+                if w.random.chance(s.dt * 16.0) { w.burst(f.x - cos(f.dir) * 24.0, f.y, 3.0, 1, 0xC8B08A, 1, 70.0) }
+                if f.t > kind.sign { let k = atan2(s.dy, s.dx); f.to(FO_ACT); f.dir = k; f.push(k, 430.0 * s.quick); f.grip = 1.0; w.fo_voice(mut ears, f, "bite", 1.0) }
+            }
+            4 => {
+                f.lean_to = 0.2
+                if w.random.chance(s.dt * 20.0) { w.burst(f.x, f.y, 3.0, 1, 0xC8B08A, 1, 60.0) }
+                if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 18.0, 430.0, 1) { f.n = 1 }
+                if f.bump { f.to(FO_REST); f.dizzy = 1.9; f.vx = -f.vx * 0.3; f.vy = -f.vy * 0.3; f.kick(-0.3); w.shake += 5.0; w.burst(f.x + cos(f.dir) * f.r, f.y + sin(f.dir) * f.r, 40.0, 3, PLANET[w.planet.to_u64()].dark, 8, 200.0); w.fo_say(mut ears, "fo_thud", f.x, f.y, 1.0, 0.8) } else if f.t > 1.15 { f.to(FO_REST) }
+            }
+            _ => { f.grip = 3.0; f.want(0.0, 0.0, 0.0); if f.t > 0.8 { f.to(FO_HUNT); f.wait = w.random.range(1.0, 2.0) } }
+        }
+        // Wakes the mushrooms: they jump out of the ground around the hauler.
+        _ => match f.mood {
+            2 => { f.keep(s, 230.0, 370.0, speed); f.p_to = 0.0; if s.far < 460.0 && f.wait <= 0.0 { f.to(FO_SIGN); w.fo_say(mut ears, "fo_wake6", f.x, f.y, 0.6, 1.2) } }
+            3 => { f.want(0.0, 0.0, 0.0); f.p_to = 1.0; f.z = 7.0 + 5.0 * sin(f.t * 11.0); f.vz = 0.0; if w.random.chance(s.dt * 14.0) { w.burst(f.x, f.y, 60.0, 0, 0x8FF5E0, 1, 110.0) }; if f.t > kind.sign { f.to(FO_ACT); f.vz = -90.0; f.kick(-0.2); w.fo_voice(mut ears, f, "bite", 0.9) } }
+            4 => {
+                let many = if f.elder { 7u32 } else { 3 + w.rank / 4 }
+                let q = f.n
+                if q < many && f.t > q.to_f32() * 0.13 {
+                    f.n += 1
+                    let (k, far) = (w.random.range(0.0, TURN), if q == 0 { 0.0 } else { w.random.range(50.0, 130.0) })
+                    let (x, y) = (s.x + cos(k) * far, s.y + sin(k) * far)
+                    if w.fo_open(x, y) { w.fo_mark(B_SHROOM, x, y, 44.0, 0.85, 99, 0xFF7A59) }
+                }
+                if q >= many && f.t > 0.6 { f.to(FO_REST) }
+            }
+            _ => { f.p_to = 0.0; f.keep(s, 260.0, 420.0, speed); if f.t > 0.7 { f.to(FO_HUNT); f.wait = w.random.range(1.6, 2.6) } }
+        }
+    }
+}

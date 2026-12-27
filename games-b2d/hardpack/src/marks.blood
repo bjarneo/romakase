@@ -1,0 +1,100 @@
+/// What the boards do to the snow: tracks, spray and shadows.
+namespace game
+
+/// The track of one board: a strip that lies on the snow.
+struct Track { at: Vec<(b2d.V3, b2d.V3, f32)>, last: b2d.V3, mesh: b2d.Mesh }
+const TRACK: u64 = 90
+
+fn Track.new(mut g: b2d.Game, m: Map) -> Track needs { b2d.Host } {
+    let s = b2d.Shape3 {}
+    s.quad(b2d.V3 {}, b2d.V3 {}, b2d.V3 {}, b2d.V3 {}, 0)
+    Track { at: [], last: b2d.V3 {}, mesh: g.make_mesh(s, b2d.Look { cover: .Clear, on_ground: true, color: m.shade.mix(b2d.hex(0x18264E), 0.6) }) }
+}
+fn Track.add(mut t: Track, r: Rider, c: Course) {
+    if r.state == .Wait || r.at.far(t.last) < 0.55 { return }
+    t.last = r.at
+    let l = left_of(r.yaw)
+    // An edge cuts a thin line. A board that slides leaves a wide one.
+    let wide = if r.state == .Fall { 0.3 } else { 0.04 + 0.2 * r.scrape }
+    let (a, b) = (r.at.plus(l, wide), r.at.plus(l, -wide))
+    a.y = c.under(a.x, a.z).0 + 0.02
+    b.y = c.under(b.x, b.z).0 + 0.02
+    if t.at.len() >= TRACK { let _ = try t.at.remove(0) }
+    t.at.push((a, b, if r.air { 0.0 } else { 0.42 + 0.45 * r.scrape }))
+}
+fn Track.draw(t: Track, mut g: b2d.Game) needs { b2d.Host } {
+    if t.at.len() < 2 { return }
+    let s = b2d.Shape3 {}
+    for i in 0..t.at.len() {
+        let (a, b, k) = t.at[i]
+        let c = b2d.hex(0xFFFFFF).with_alpha(0.34 * k * rk.min(1.0, i.to_f32() / 25.0)).bits()
+        for p in [a, b] { let _ = s.point(b2d.Vertex { x: p.x, y: p.y, z: p.z, color: c }) }
+        let k = i.to_u32() * 2
+        if i > 0 { s.face(k - 2, k + 1, k); s.face(k - 2, k - 1, k + 1) }
+    }
+    g.change_mesh(t.mesh, s)
+    g.mesh(t.mesh, b2d.Place3 {})
+}
+
+/// A piece of flying snow.
+@derive(Copy)
+struct Puff { at: b2d.V3, v: b2d.V3, t: f32, life: f32, size: f32, angle: f32 }
+struct Spray { puffs: Vec<Puff>, dice: b2d.Random, rest: f32 }
+fn Spray.new() -> Spray { Spray { puffs: [], dice: b2d.Random.new(5), rest: 0.0 } }
+
+fn Spray.puff(mut s: Spray, at: b2d.V3, v: b2d.V3, size: f32, life: f32) {
+    if s.puffs.len() < 260 { s.puffs.push(Puff { at, v, t: 0.0, life, size, angle: s.dice.range(0.0, 6.28) }) }
+}
+/// The edge throws snow to the outer side of the turn, and a hard landing throws it to all sides.
+fn Spray.from(mut s: Spray, r: Rider, dt: f32) {
+    let speed = r.speed()
+    if r.state == .Fall && r.at.y < r.at.y + 1.0 && s.dice.chance(dt * 30.0) {
+        s.puff(r.at.add(b2d.v3(s.dice.range(-0.4, 0.4), 0.2, s.dice.range(-0.4, 0.4))), r.v.mul(0.4).add(b2d.v3(s.dice.range(-1.5, 1.5), s.dice.range(1.0, 3.0), s.dice.range(-1.5, 1.5))), 0.9, 0.7)
+    }
+    if r.air || r.state != .Ride || speed < 4.0 { return }
+    let many = (26.0 + 80.0 * r.scrape) * rk.min(speed / 16.0, 1.5) * dt
+    let out = left_of(r.yaw).mul(if r.lean > 0.0 { -1.0 } else { 1.0 })
+    while many > 0.0 {
+        if !s.dice.chance(rk.min(many, 1.0)) { break }
+        many -= 1.0
+        let back = way(r.yaw).mul(s.dice.range(-0.8, 0.3))
+        let force = r.scrape * speed * 0.22
+        let v = r.v.mul(0.55).plus(out, force * s.dice.range(0.5, 1.4)).add(b2d.v3(0.0, s.dice.range(0.3, 1.0) * (0.6 + force * 0.7), 0.0))
+        s.puff(r.at.add(back).plus(out, 0.12), v, 0.34 + 0.9 * r.scrape * s.dice.range(0.5, 1.2), 0.4 + 0.45 * r.scrape)
+    }
+}
+fn Spray.burst(mut s: Spray, at: b2d.V3, v: b2d.V3, hard: f32) {
+    for _ in 0..(10.0 + 14.0 * hard).to_u32() {
+        let q = s.dice.range(0.0, 6.28)
+        let out = way(q).mul(s.dice.range(1.0, 4.5) * (0.6 + hard * 0.6))
+        s.puff(at, v.mul(0.5).add(out).add(b2d.v3(0.0, s.dice.range(0.5, 3.0), 0.0)), s.dice.range(0.5, 1.2), s.dice.range(0.4, 0.9))
+    }
+}
+fn Spray.update(mut s: Spray, dt: f32) {
+    let i: u64 = 0
+    while i < s.puffs.len() {
+        s.puffs[i].t += dt
+        if s.puffs[i].t > s.puffs[i].life { let _ = try s.puffs.swap_remove(i); continue }
+        s.puffs[i].v.y -= 7.0 * dt
+        s.puffs[i].v = s.puffs[i].v.mul(1.0 - rk.min(2.2 * dt, 1.0))
+        s.puffs[i].at = s.puffs[i].at.plus(s.puffs[i].v, dt)
+        i += 1
+    }
+}
+fn Spray.draw(s: Spray, mut g: b2d.Game, image: b2d.Image, m: Map) needs { b2d.Host } {
+    let spots: Vec<b2d.Spot3> = []
+    for p in s.puffs {
+        let k = p.t / p.life
+        spots.push(b2d.Spot3 { at: p.at, size: p.size * (0.5 + 1.3 * k), angle: p.angle, tint: b2d.hex(0xFFFFFF).with_alpha(0.85 * (1.0 - k)).bits() })
+    }
+    g.sprites(b2d.Look { image: .Some(image), cover: .Clear, color: m.snow.mix(m.shade, 0.12), glow: 1.0 }, .Camera, spots)
+}
+
+/// A soft shadow under a rider. It gets larger and paler when the rider is high in the air.
+fn shade_under(mut g: b2d.Game, blob: b2d.Mesh, r: Rider, c: Course) {
+    let (y, n, _) = c.under(r.at.x, r.at.z)
+    let high = rk.max(r.at.y - y, 0.0)
+    let k = rk.clamp(1.0 - high / 14.0, 0.25, 1.0)
+    let f = way(r.yaw + r.spin)
+    g.mesh(blob, b2d.Place3 { at: b2d.v3(r.at.x, y + 0.03, r.at.z), turn: b2d.Turn.facing(f.plus(n, -f.dot(n)).unit(), n), stretch: b2d.v3(1.3 + high * 0.12, 1.0, 2.0 + high * 0.12), tint: b2d.hex(0xFFFFFF).with_alpha(0.75 * k).bits() })
+}

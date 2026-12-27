@@ -1,0 +1,1169 @@
+/// A match: two teams, their turns, and everything that moves.
+namespace game
+
+@derive(Copy, Eq)
+enum Phase { Intro, Ready, Act, Fly, Rest, Toll, Gift, Over }
+
+@derive(Copy)
+struct Crate { x: f32, y: f32, vy: f32, arm: u64, heart: bool, down: bool, gone: bool, age: f32 }
+@derive(Copy)
+struct Mine { x: f32, y: f32, vx: f32, vy: f32, fuse: f32, gone: bool, blink: f32 }
+@derive(Copy)
+struct Tomb { x: f32, y: f32, vy: f32, team: u32, age: f32, still: bool }
+@derive(Copy)
+struct Ghost { x: f32, y: f32, age: f32, face: f32 }
+@derive(Copy)
+struct Gas { x: f32, y: f32, r: f32, turns: u32 }
+@derive(Copy)
+struct Plant { x: f32, y: f32, kind: u32, size: f32, lean: f32, fall: f32 }
+@derive(Copy)
+struct Bird { x: f32, y: f32, drop: f32, face: f32, dropped: bool }
+
+/// What a new match needs.
+@derive(Copy)
+struct Order {
+    map: u64
+    kinds: [u32; 2]
+    size: [u32; 2]
+    hp: [i32; 2]
+    human: [bool; 2]
+    skill: [f32; 2]
+    /// The number of the map in the journey, or 99.
+    level: u64
+}
+
+struct Match {
+    order: Order
+    mons: Vec<Mon>
+    shots: Vec<Shot>
+    crates: Vec<Crate>
+    mines: Vec<Mine>
+    tombs: Vec<Tomb>
+    ghosts: Vec<Ghost>
+    gas: Vec<Gas>
+    plants: Vec<Plant>
+    tufts: Vec<Plant>
+    birds: Vec<Bird>
+    ammo: [[u32; 16]; 2]
+    arm: [u64; 2]
+    side: u32
+    active: u64
+    last: [u32; 2]
+    phase: Phase
+    age: f32
+    time: f32
+    /// Seconds that are left in this turn.
+    clock: f32
+    turns: u32
+    wind: f32
+    sea: f32
+    sea_to: f32
+    /// How far the shot is loaded, or below 0.
+    load: f32
+    aim_age: f32
+    menu: bool
+    menu_at: u64
+    /// The place that a player chooses on the map.
+    choosing: bool
+    cx: f32
+    cy: f32
+    /// Seconds that the bats still carry, the shovel still digs, and that one can run from a barrel.
+    lift: f32
+    dig: f32
+    flee: f32
+    fired: bool
+    /// Seconds in which nothing moved.
+    calm: f32
+    dying: u64
+    /// 0 or 1 is the winner, and 2 is a draw.
+    winner: u32
+    /// Real seconds in which time runs slowly.
+    slow: f32
+    news: str
+    news_age: f32
+    /// Where the last big thing was, for the camera.
+    seen_x: f32
+    seen_y: f32
+    seen: f32
+    fx: Fx
+    brain: Brain
+    /// For the test: shots, and shots that hurt an enemy.
+    shots_all: u32
+    shots_hit: u32
+    this_hit: bool
+    /// Those who went into the water: by a hit, by their own feet, and by the flood.
+    drowned: [u32; 3]
+    /// Seconds in which the same phase waits for something that does not come to rest.
+    waits: f32
+    said: i32
+}
+
+/// Pictures and sounds together. `quiet` is for the computer that plays alone.
+@derive(Copy)
+struct Kit { a: Art, snd: Sounds, quiet: bool, loud: f32 }
+fn Kit.hear(k: Kit, mut g: b2d.Game, s: b2d.Sound, volume: f32) needs { b2d.Host } { if !k.quiet { g.play_with(s, b2d.Play { volume: volume * k.loud, pitch: g.random(0.92, 1.08) }) } }
+fn Kit.tone(k: Kit, mut g: b2d.Game, s: b2d.Sound, volume: f32, pitch: f32) needs { b2d.Host } { if !k.quiet { g.play_with(s, b2d.Play { volume: volume * k.loud, pitch }) } }
+
+fn Match.new(o: Order, l: Land, mut g: b2d.Game) -> Match {
+    let m = Match {
+        order: o, mons: [], shots: [], crates: [], mines: [], tombs: [], ghosts: [], gas: [], plants: [], tufts: [], birds: [], ammo: [ARM_COUNT, ARM_COUNT], arm: [0, 0]
+        side: 1, active: 0, last: [99, 99], phase: .Intro, age: 0.0, time: 0.0, clock: 30.0, turns: 0, wind: 0.0, sea: SEA, sea_to: SEA, load: -1.0, aim_age: 0.0, menu: false, menu_at: 0
+        choosing: false, cx: 0.0, cy: 0.0, lift: 0.0, dig: 0.0, flee: 0.0, fired: false, calm: 0.0, dying: 99, winner: 2, slow: 0.0, news: "", news_age: 9.0
+        seen_x: WIDE * 0.5, seen_y: 600.0, seen: 0.0, fx: Fx.new(), brain: Brain.new(), shots_all: 0, shots_hit: 0, this_hit: false, drowned: [0, 0, 0], waits: 0.0, said: 0
+    }
+    // Look for good places on the ground, and give them to the two teams in turn, so that enemies stand near each other.
+    let spots = places(l, mut g)
+    let all = o.size[0] + o.size[1]
+    let left: [u32; 2] = [o.size[0], o.size[1]]
+    let first = g.random_below(2).to_u32()
+    for k in 0..all {
+        let want = 150.0 + (WIDE - 300.0) * (k.to_f32() + 0.5) / all.to_f32()
+        let (best, at): (f32, u64) = (99999.0, 0)
+        for i in 0..spots.len() {
+            let (x, y) = spots[i]
+            let cost = std.f32.abs(x - want) + g.random(0.0, 110.0)
+            for b in m.mons { if std.f32.hypot(b.x - x, b.y - y) < 95.0 { cost += 3000.0 } }
+            if cost < best { best = cost; at = i }
+        }
+        let side = (first + (k + 1) / 2) % 2
+        if left[side.to_u64()] == 0 { side = 1 - side }
+        let s = side.to_u64()
+        let who = o.size[s] - left[s]
+        left[s] -= 1
+        let (x, y): (f32, f32) = if spots.len() > 0 { spots[at] } else { (want, 100.0) }
+        m.mons.push(new_mon(side, o.kinds[s], who, x, y, o.hp[s], mut g))
+    }
+    for _ in 0..40u32 {
+        if m.mines.len() >= 6 || spots.len() == 0 { break }
+        let (x, y) = spots[g.random_below(spots.len())]
+        let near = false
+        for b in m.mons { if std.f32.hypot(b.x - x, b.y - y) < 120.0 { near = true } }
+        for b in m.mines { if std.f32.hypot(b.x - x, b.y - y) < 90.0 { near = true } }
+        if !near { m.mines.push(Mine { x, y: y - 8.0, vx: 0.0, vy: 0.0, fuse: -1.0, gone: false, blink: g.random(0.0, 2.0) }) }
+    }
+    // Plants, and tufts of grass at the edge.
+    let x: f32 = 40.0
+    while x < WIDE - 40.0 {
+        let y = l.floor(x, 6.0)
+        let (_, ny) = l.out(x, y)
+        if y < SEA - 30.0 && ny < -0.9 && l.at(x - 26.0, y + 14.0) > 0.0 && l.at(x + 26.0, y + 14.0) > 0.0 && grassy(l, x, y + 3.0) {
+            m.plants.push(Plant { x, y: y + 7.0, kind: g.random_below(4).to_u32(), size: g.random(0.3, 0.46), lean: g.random(-0.06, 0.06), fall: 0.0 })
+            x += g.random(110.0, 230.0)
+        } else { x += 30.0 }
+    }
+    let x: f32 = 12.0
+    while x < WIDE - 12.0 {
+        let y: f32 = 6.0
+        for _ in 0..3u32 {
+            y = l.floor(x, y)
+            if y > SEA + 20.0 { break }
+            let (nx, ny) = l.out(x, y)
+            if ny < -0.72 && grassy(l, x, y + 3.0) { m.tufts.push(Plant { x, y: y + 4.0, kind: if g.chance(0.5) { 1 } else { 0 }, size: g.random(0.16, 0.27), lean: nx * 0.8, fall: 0.0 }) }
+            // Go through the ground to the next cave.
+            while y < HIGH && l.at(x, y) > -4.0 { y += 6.0 }
+        }
+        x += g.random(26.0, 58.0)
+    }
+    m
+}
+fn grassy(l: Land, x: f32, y: f32) -> bool {
+    let (i, j) = (rk.clamp(x * 0.5, 0.0, 1023.0).to_u64(), rk.clamp(y * 0.5, 0.0, 511.0).to_u64())
+    l.top[j * LW + i] > 150 && (l.second[j * LW + i] < 0.0 || MAP_CRUST[l.map] > 0.5)
+}
+/// All good places to stand.
+fn places(l: Land, mut g: b2d.Game) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let x: f32 = 110.0
+    while x < WIDE - 110.0 {
+        let y: f32 = 60.0
+        for _ in 0..5u32 {
+            y = l.floor(x, y)
+            if y > SEA - 45.0 { break }
+            let (_, ny) = l.out(x, y)
+            if ny < -0.8 && l.at(x, y - 20.0) < -14.0 && l.at(x, y - 48.0) < -14.0 && l.at(x, y - 80.0) < -4.0 { out.push((x, y)) }
+            while y < HIGH && l.at(x, y) > -4.0 { y += 6.0 }
+        }
+        x += g.random(16.0, 28.0)
+    }
+    out
+}
+
+fn Match.is_human(m: Match) -> bool { m.order.human[m.side.to_u64()] }
+fn Match.alive(m: Match, side: u32) -> u32 {
+    let n: u32 = 0
+    for b in m.mons { if b.team == side && !b.gone && b.hp > 0 { n += 1 } }
+    n
+}
+fn Match.health(m: Match, side: u32) -> f32 {
+    let n: f32 = 0.0
+    for b in m.mons { if b.team == side && !b.gone { n += rk.max(0.0, b.show) } }
+    n
+}
+fn Match.enter(mut m: Match, p: Phase) {
+    m.phase = p
+    m.age = 0.0
+    m.calm = 0.0
+}
+fn Match.tell(mut m: Match, s: str) {
+    m.news = s.clone()
+    m.news_age = 0.0
+}
+
+/// The next team, and its next monster.
+fn Match.next_turn(mut m: Match, mut g: b2d.Game) {
+    m.side = 1 - m.side
+    let s = m.side.to_u64()
+    let n = m.order.size[s]
+    let who = if m.last[s] > 90 { 0 } else { (m.last[s] + 1) % n }
+    for _ in 0..n {
+        let found = false
+        for i in 0..m.mons.len() {
+            let b = m.mons[i]
+            if b.team == m.side && b.who == who && !b.gone && b.hp > 0 { m.active = i; found = true }
+        }
+        if found { break }
+        who = (who + 1) % n
+    }
+    m.last[s] = who
+    m.turns += 1
+    m.wind = g.random(-1.0, 1.0)
+    m.wind *= std.f32.abs(m.wind) * 130.0
+    m.clock = 30.0
+    m.load = -1.0
+    m.menu = false
+    m.choosing = false
+    m.lift = 0.0
+    m.dig = 0.0
+    m.flee = 0.0
+    m.fired = false
+    m.this_hit = false
+    m.said = 0
+    if m.ammo[s][m.arm[s]] == 0 { m.arm[s] = ROCKET }
+    let pace = m.brain.pace
+    m.brain = Brain.new()
+    m.brain.pace = pace
+    m.enter(.Ready)
+}
+
+// ---------------------------------------------------------------------------------------------- how things get hurt
+
+fn Match.hurt(mut m: Match, mut g: b2d.Game, k: Kit, i: u64, amount: f32) needs { b2d.Host } {
+    let b = m.mons[i]
+    if b.gone || amount < 0.5 { return }
+    let n = std.f32.round(amount).to_i32()
+    let was = b.hp
+    b.hp -= n
+    b.hurt = 0.9
+    m.fx.note(b.x, b.y - 142.0, -n, 0xFF6A55)
+    if b.team != m.side { m.this_hit = true }
+    if !k.quiet {
+        let roll = g.random_below(3)
+        k.hear(mut g, k.snd.hurt[b.kind.to_u64()][roll], 0.85)
+    }
+    if i == m.active && m.phase == .Act { m.fired = true }
+    m.mons[i] = b
+    // The last hit of a match is slow.
+    if was > 0 && b.hp <= 0 && m.alive(b.team) == 0 { m.slow = 1.5 }
+}
+
+fn Match.blast(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit, x: f32, y: f32, r: f32, dmg: f32) needs { b2d.Host } {
+    l.cut(x, y, r, 0.055, 1.0)
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        if b.gone { continue }
+        let n = harm(b, x, y, r, dmg)
+        if n <= 0.0 { continue }
+        let (dx, dy) = (b.x - x, b.y - 26.0 - y)
+        let far = std.f32.hypot(dx, dy) + 0.1
+        let push = (100.0 + r * 3.2) * rk.min(1.0, n / dmg + 0.25)
+        b.vx += dx / far * push
+        b.vy += dy / far * push * 0.7 - push * 0.55
+        b.ground = false
+        b.soot = 2.5
+        m.mons[i] = b
+        m.hurt(mut g, k, i, n)
+    }
+    for s in mut m.mines {
+        let far = std.f32.hypot(s.x - x, s.y - y)
+        if far < r * 1.5 && !s.gone {
+            s.vx += (s.x - x) / (far + 1.0) * 240.0
+            s.vy -= 200.0
+            if s.fuse < 0.0 { s.fuse = 0.7 }
+        }
+    }
+    for c in mut m.crates {
+        if !c.gone && std.f32.hypot(c.x - x, c.y - 20.0 - y) < r * 1.2 { c.gone = true }
+    }
+    for s in mut m.shots { if s.kind == .Barrel && std.f32.hypot(s.x - x, s.y - y) < r * 1.3 { s.fuse = rk.min(s.fuse, 0.15) } }
+    if r > 24.0 {
+        m.seen_x = x
+        m.seen_y = y
+        m.seen = 1.3
+    }
+    m.calm = 0.0
+    if k.quiet { return }
+    m.fx.explode(mut g, x, y, r, l.theme.bits)
+    let size: u64 = if r > 90.0 { 2 } else if r > 45.0 { 1 } else { 0 }
+    k.hear(mut g, k.snd.boom[size], rk.min(1.0, 0.45 + r * 0.006))
+}
+
+fn Match.shoot(mut m: Match, s: Shot) {
+    let n = s
+    n.side = m.side
+    n.who = m.active
+    m.shots.push(n)
+}
+
+/// The place of the hand, and the direction that a monster aims at.
+fn muzzle(b: Mon) -> (f32, f32, f32, f32) {
+    let (sin, cos) = std.f32.sin_cos(b.aim)
+    let (dx, dy) = (cos * b.face, -sin)
+    (b.x + dx * 30.0, b.y - 34.0 + dy * 30.0, dx, dy)
+}
+
+/// Use the weapon. `power` is from 0 to 1.
+fn Match.fire(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit, power: f32) needs { b2d.Host } {
+    let s = m.side.to_u64()
+    let arm = m.arm[s]
+    let b = m.mons[m.active]
+    let (x, y, dx, dy) = muzzle(b)
+    let v = speed_of(power)
+    let shot = Shot { kind: .Rocket, x, y, vx: dx * v, vy: dy * v, face: b.face, spin: 9.0 * b.face }
+    let ends = true
+    b.swing = 1.0
+    m.load = -1.0
+    match arm {
+        0 => { m.shoot(shot); k.hear(mut g, k.snd.launch, 0.8); m.fx.puffs_at(mut g, 6, x - dx * 40.0, y - dy * 40.0, 90.0, 9.0, 0.6, .Smoke, 0xD8D0E0) }
+        1 => { shot.kind = .Eye; shot.fuse = 3.0; m.shoot(shot); k.hear(mut g, k.snd.throw_, 0.7) }
+        2 => {
+            k.hear(mut g, k.snd.shot, 0.95)
+            m.fx.puffs_at(mut g, 7, x + dx * 26.0, y + dy * 26.0, 220.0, 11.0, 0.35, .Fire, 0)
+            m.fx.shake.add(7.0)
+            for i in 0..9u32 {
+                let a = b.aim + (i.to_f32() - 4.0) * 0.045 + g.random(-0.02, 0.02)
+                m.pellet(mut l, mut g, k, b.x, b.y - 34.0, std.f32.cos(a) * b.face, -std.f32.sin(a))
+            }
+            b = m.mons[m.active]
+            b.vx -= dx * 70.0
+        }
+        3 => {
+            k.hear(mut g, k.snd.swing, 0.8)
+            l.cut(x + dx * 14.0, y + dy * 14.0, 15.0, 0.1, 0.0)
+            let any = false
+            for i in 0..m.mons.len() {
+                let o = m.mons[i]
+                if i == m.active || o.gone || apart(o, x + dx * 14.0, y + dy * 14.0) > 26.0 { continue }
+                o.vx += dx * 330.0 + b.face * 120.0
+                o.vy += dy * 200.0 - 300.0
+                o.ground = false
+                m.mons[i] = o
+                m.hurt(mut g, k, i, 32.0)
+                m.fx.shout(o.x, o.y - 130.0, 5, 0xFFD84A)
+                m.fx.puffs_at(mut g, 10, o.x, o.y - 40.0, 300.0, 6.0, 0.5, .Spark, 0)
+                m.seen_x = o.x
+                m.seen_y = o.y
+                m.seen = 1.5
+                any = true
+            }
+            if any { k.hear(mut g, k.snd.slash, 1.0); m.fx.shake.add(9.0) }
+        }
+        4 => { shot.kind = .Teeth; m.shoot(shot); k.hear(mut g, k.snd.clack, 0.8) }
+        5 => { shot.kind = .Egg; m.shoot(shot); k.hear(mut g, k.snd.throw_, 0.7) }
+        6 => { shot.kind = .Bone; shot.x0 = b.x; shot.y0 = b.y - 34.0; shot.count = 260.0; shot.spin = 22.0 * b.face; shot.vx = dx * (420.0 + 460.0 * power); shot.vy = dy * (420.0 + 460.0 * power); m.shoot(shot); k.hear(mut g, k.snd.throw_, 0.9) }
+        7 => { shot.kind = .Jar; m.shoot(shot); k.hear(mut g, k.snd.throw_, 0.7) }
+        8 => { shot.kind = .Barrel; shot.fuse = 5.0; shot.x = b.x + b.face * 26.0; shot.y = b.y - 24.0; shot.vx = b.face * 40.0; shot.vy = -60.0; shot.spin = 0.0; m.shoot(shot); m.flee = 5.0; k.hear(mut g, k.snd.fuse, 0.9) }
+        9 => { shot.kind = .Toad; shot.fuse = 9.0; shot.spin = 0.0; m.shoot(shot); k.hear(mut g, k.snd.croak, 0.9) }
+        10 => {
+            let way = if m.cx > b.x { 1.0 } else { -1.0 }
+            for i in 0..5u32 {
+                let at = m.cx + (i.to_f32() - 2.0) * 46.0 * way
+                m.birds.push(Bird { x: m.cx - way * (1000.0 + i.to_f32() * 70.0), y: rk.max(-150.0, m.cy - 560.0) + (i % 2).to_f32() * 34.0, drop: at, face: way, dropped: false })
+            }
+            k.hear(mut g, k.snd.crow, 1.0)
+        }
+        11 => { shot.kind = .Moon; shot.x = m.cx - 330.0; shot.y = -760.0; shot.vx = 0.0; shot.vy = 420.0; shot.vx = 330.0 / 1.35; shot.count = 2.0; shot.spin = 1.4; m.shoot(shot); k.hear(mut g, k.snd.moon, 1.0) }
+        12 => { m.lift = 6.0; b.ground = false; b.vy = -120.0; ends = false; k.hear(mut g, k.snd.flap, 0.9) }
+        13 => {
+            m.fx.puffs_at(mut g, 16, b.x, b.y - 34.0, 200.0, 13.0, 0.7, .Magic, 0xC79BFF)
+            b.x = m.cx
+            b.y = m.cy
+            b.vx = 0.0
+            b.vy = 0.0
+            b.ground = false
+            m.fx.puffs_at(mut g, 16, b.x, b.y - 34.0, 200.0, 13.0, 0.7, .Magic, 0xFFE27A)
+            m.fx.shout(b.x, b.y - 110.0, 4, 0xE0C2FF)
+            k.hear(mut g, k.snd.magic, 0.9)
+        }
+        14 => {
+            let (wx, wy) = (b.x + dx * 74.0, b.y - 34.0 + dy * 74.0)
+            l.build(wx, wy, 58.0, 12.0, std.f32.atan2(dy, dx) + 1.5708)
+            m.fx.puffs_at(mut g, 14, wx, wy, 130.0, 14.0, 0.7, .Dust, 0xE8DCC8)
+            m.fx.shake.add(5.0)
+            ends = false
+            k.hear(mut g, k.snd.build, 0.9)
+        }
+        _ => { m.dig = 2.4; ends = false; k.hear(mut g, k.snd.dig, 0.8) }
+    }
+    if m.ammo[s][arm] < 99 && m.ammo[s][arm] > 0 { m.ammo[s][arm] -= 1 }
+    // The others may have changed this monster too.
+    let now = m.mons[m.active]
+    now.swing = 1.0
+    now.vx = b.vx
+    now.vy = b.vy
+    now.x = b.x
+    now.y = b.y
+    now.ground = b.ground
+    m.mons[m.active] = now
+    m.choosing = false
+    if ends {
+        m.fired = true
+        m.shots_all += 1
+        m.enter(.Fly)
+    } else if m.ammo[s][arm] == 0 { m.arm[s] = ROCKET }
+}
+
+/// One ball of the blunderbuss: it hits at once.
+fn Match.pellet(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit, x0: f32, y0: f32, dx: f32, dy: f32) needs { b2d.Host } {
+    let (x, y) = (x0 + dx * 20.0, y0 + dy * 20.0)
+    let far: f32 = 20.0
+    while far < 470.0 {
+        let step = rk.clamp(-l.at(x, y), 3.0, 14.0)
+        far += step
+        x += dx * step
+        y += dy * step
+        for i in 0..m.mons.len() {
+            let b = m.mons[i]
+            if i == m.active || b.gone || apart(b, x, y) > 3.0 { continue }
+            b.vx += dx * 46.0
+            b.vy += dy * 30.0 - 26.0
+            b.ground = false
+            m.mons[i] = b
+            m.hurt(mut g, k, i, if far < 170.0 { 7.0 } else if far < 320.0 { 5.0 } else { 3.0 })
+            m.seen_x = b.x
+            m.seen_y = b.y
+            m.seen = 1.0
+            if !k.quiet { m.fx.puffs_at(mut g, 2, x, y, 160.0, 5.0, 0.4, .Spark, 0) }
+            return
+        }
+        if l.at(x, y) > 0.0 {
+            l.cut(x + dx * 4.0, y + dy * 4.0, 12.0, 0.1, 0.6)
+            if !k.quiet { m.fx.bits_at(mut g, 2, x, y, 200.0, 4.0, l.theme.bits); m.fx.puff(mut g, x, y, 40.0, 7.0, 0.4, .Dust, l.theme.bits[0]) }
+            return
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- flight
+
+fn Match.step_shots(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit) needs { b2d.Host } {
+    let n = m.shots.len()
+    for i in 0..n {
+        let s = m.shots[i]
+        let u = rule(s.kind)
+        s.angle += s.spin * DT
+        s.fuse -= DT
+        s.trail -= DT
+        let end = false
+        match s.kind {
+            .Bone => end = m.step_bone(mut l, mut g, k, mut s)
+            .Bee => end = m.step_bee(l, mut g, k, mut s)
+            _ => {
+                let was = s.vy
+                let (touch, body) = fly_on(l, m.mons, mut s, m.wind, m.sea)
+                if s.kind == .Barrel || s.kind == .Eye {
+                    // It rolls: its spin follows its way.
+                    if touch == .Ground {
+                        s.spin = s.vx * 0.09
+                        if std.f32.abs(was) > 90.0 { k.hear(mut g, k.snd.bounce, rk.min(0.7, std.f32.abs(was) * 0.0016)) }
+                        if std.f32.hypot(s.vx, s.vy) < 14.0 { s.vx = 0.0; s.spin = 0.0 }
+                    }
+                }
+                if s.kind == .Toad && touch == .Ground { k.hear(mut g, k.snd.croak, 0.5) }
+                if touch == .Sea {
+                    end = true
+                    m.splash(mut g, k, s.x, 1.0)
+                } else if touch == .Away { end = true } else if touch == .Body || (touch == .Ground && u.touch) || s.fuse <= 0.0 {
+                    end = true
+                    let _ = body
+                    match s.kind {
+                        .Teeth => {
+                            m.blast(mut l, mut g, k, s.x, s.y, u.hole, u.dmg)
+                            k.hear(mut g, k.snd.clack, 1.0)
+                            for j in 0..6u32 {
+                                let a = -1.5708 + (j.to_f32() - 2.5) * 0.34 + g.random(-0.08, 0.08)
+                                let v = g.random(270.0, 390.0)
+                                m.shots.push(Shot { kind: .Tooth, x: s.x, y: s.y - 12.0, vx: std.f32.cos(a) * v, vy: std.f32.sin(a) * v, spin: g.random(-12.0, 12.0), side: s.side, who: 99, fuse: 6.0 })
+                            }
+                        }
+                        .Egg => {
+                            m.blast(mut l, mut g, k, s.x, s.y, u.hole, u.dmg)
+                            m.gas.push(Gas { x: s.x, y: s.y - 18.0, r: 105.0, turns: 2 })
+                            m.fx.shout(s.x, s.y - 70.0, 3, 0xC6F24A)
+                            k.hear(mut g, k.snd.egg, 1.0)
+                            for j in 0..m.mons.len() {
+                                let b = m.mons[j]
+                                if !b.gone && apart(b, s.x, s.y) < 100.0 { b.poison = 3; m.mons[j] = b; if b.team != m.side { m.this_hit = true } }
+                            }
+                        }
+                        .Jar => {
+                            m.blast(mut l, mut g, k, s.x, s.y, u.hole, u.dmg)
+                            k.hear(mut g, k.snd.glass, 0.9)
+                            k.hear(mut g, k.snd.bees, 0.9)
+                            for j in 0..8u32 {
+                                let a = g.random(-3.1, 0.0)
+                                m.shots.push(Shot { kind: .Bee, x: s.x + std.f32.cos(a) * 12.0, y: s.y - 14.0 + std.f32.sin(a) * 12.0, vx: std.f32.cos(a) * 200.0, vy: std.f32.sin(a) * 200.0, side: s.side, who: s.who, fuse: 4.6 + j.to_f32() * 0.1, x0: g.random(0.0, 6.0) })
+                            }
+                        }
+                        .Moon => {
+                            m.blast(mut l, mut g, k, s.x, s.y + 24.0, u.hole, u.dmg)
+                            m.fx.shake.add(16.0)
+                            if s.count > 1.0 && s.y < m.sea { s.count -= 1.0; s.vy = -190.0; s.vx *= 0.35; s.y -= 30.0; end = false }
+                        }
+                        _ => m.blast(mut l, mut g, k, s.x, s.y, u.hole, u.dmg)
+                    }
+                }
+            }
+        }
+        if !k.quiet && s.trail <= 0.0 && !end {
+            s.trail = 0.03
+            match s.kind {
+                .Rocket => m.fx.puff(mut g, s.x - s.vx * 0.02, s.y - s.vy * 0.02, 20.0, 9.0, 0.7, .Smoke, 0xE8E2F0)
+                .Moon => { m.fx.puff(mut g, s.x - s.vx * 0.05, s.y - s.vy * 0.06, 60.0, 26.0, 0.8, .Fire, 0); m.fx.puff(mut g, s.x, s.y - 30.0, 120.0, 8.0, 0.8, .Spark, 0) }
+                .Barrel => m.fx.puff(mut g, s.x + 4.0, s.y - 26.0, 110.0, 4.5, 0.35, .Spark, 0)
+                .Bone => m.fx.puff(mut g, s.x, s.y, 10.0, 5.0, 0.25, .Magic, 0xFFFFFF)
+                .Tooth => m.fx.puff(mut g, s.x, s.y, 10.0, 4.0, 0.3, .Smoke, 0xFFFFFF)
+                _ => {}
+            }
+        }
+        s.dead = end
+        m.shots[i] = s
+    }
+    m.shots.retain({ (s) -> bool => !s.dead })
+}
+
+/// The bone flies out and comes back. In the ground it is slow, and cuts a way.
+fn Match.step_bone(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit, mut s: Shot) -> bool needs { b2d.Host } {
+    s.age += DT
+    let who = m.mons[s.who]
+    let (tx, ty) = if who.gone { (s.x0, s.y0) } else { (who.x, who.y - 34.0) }
+    let (dx, dy) = (tx - s.x, ty - s.y)
+    let far = std.f32.hypot(dx, dy) + 0.1
+    let back = s.age > 0.75
+    // After the first way it turns round.
+    let pull: f32 = if back { 1500.0 } else { 700.0 }
+    s.vx += dx / far * pull * DT
+    s.vy += (dy / far * pull + (if back { 0.0 } else { -140.0 })) * DT
+    let v = std.f32.hypot(s.vx, s.vy)
+    if v > 720.0 { s.vx *= 720.0 / v; s.vy *= 720.0 / v }
+    let slow: f32 = if l.at(s.x, s.y) > 2.0 { 0.42 } else { 1.0 }
+    for _ in 0..3u32 {
+        s.x += s.vx * slow * DT / 3.0
+        s.y += s.vy * slow * DT / 3.0
+        if l.at(s.x, s.y) > -8.0 {
+            l.cut(s.x, s.y, 15.0, 0.0, 0.0)
+            s.count -= 1.6
+            if !k.quiet && g.chance(0.4) { m.fx.bits_at(mut g, 1, s.x, s.y, 220.0, 5.0, l.theme.bits); k.hear(mut g, k.snd.dig, 0.25) }
+        }
+    }
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        let bit = 1u32 << (i.to_u32() + (if back { 8 } else { 0 }))
+        if i == s.who || b.gone || s.hits & bit != 0 || apart(b, s.x, s.y) > 11.0 { continue }
+        s.hits |= bit
+        b.vx += s.vx * 0.35
+        b.vy -= 190.0
+        b.ground = false
+        m.mons[i] = b
+        m.hurt(mut g, k, i, 28.0)
+        let roll = g.random_below(3)
+        k.hear(mut g, k.snd.thud[roll], 0.9)
+        m.fx.puffs_at(mut g, 8, s.x, s.y, 260.0, 5.0, 0.45, .Spark, 0)
+    }
+    m.calm = 0.0
+    if s.y > m.sea + 6.0 { m.splash(mut g, k, s.x, 0.8); return true }
+    if back && far < 26.0 { k.hear(mut g, k.snd.get, 0.5); return true }
+    if s.count <= 0.0 || s.age > 5.0 {
+        m.fx.puffs_at(mut g, 8, s.x, s.y, 140.0, 8.0, 0.5, .Dust, 0xF4EAD2)
+        return true
+    }
+    false
+}
+fn Match.step_bee(mut m: Match, l: Land, mut g: b2d.Game, k: Kit, mut s: Shot) -> bool needs { b2d.Host } {
+    s.age += DT
+    let (best, at): (f32, u64) = (700.0, 99)
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        if b.gone || b.team == s.side { continue }
+        let d = std.f32.hypot(b.x - s.x, b.y - 30.0 - s.y)
+        if d < best { best = d; at = i }
+    }
+    let t = s.age * 7.0 + s.x0
+    let (ax, ay) = (std.f32.sin(t) * 420.0, std.f32.cos(t * 1.3) * 420.0)
+    if at < 99 && s.age > 0.35 {
+        let b = m.mons[at]
+        ax += (b.x - s.x) / (best + 1.0) * 900.0
+        ay += (b.y - 30.0 - s.y) / (best + 1.0) * 900.0
+    }
+    s.vx = (s.vx + ax * DT) * 0.975
+    s.vy = (s.vy + ay * DT) * 0.975
+    s.x += s.vx * DT
+    s.y += s.vy * DT
+    let d = l.at(s.x, s.y)
+    if d > -7.0 {
+        let (nx, ny) = l.out(s.x, s.y)
+        s.x += nx * (d + 7.0)
+        s.y += ny * (d + 7.0)
+        // It climbs along the ground, to get over a hill.
+        s.vy -= 26.0
+    }
+    if at < 99 && s.age > 0.35 {
+        let b = m.mons[at]
+        if apart(b, s.x, s.y) < 7.0 {
+            b.vx += s.vx * 0.16
+            b.vy -= 40.0
+            b.ground = false
+            m.mons[at] = b
+            m.hurt(mut g, k, at, 6.0)
+            return true
+        }
+    }
+    if s.y > m.sea { return true }
+    s.fuse <= 0.0
+}
+
+fn Match.splash(mut m: Match, mut g: b2d.Game, k: Kit, x: f32, size: f32) needs { b2d.Host } {
+    if k.quiet { return }
+    let t = theme(MAP_THEME[m.order.map])
+    for i in 0..(12.0 * size).to_u32() { m.fx.puff(mut g, x, m.sea + 4.0, 300.0 * size, 9.0 * size, 0.7, .Splash, if i % 2 == 0 { t.foam } else { t.water }) }
+    for p in mut m.fx.puffs { if p.kind == .Splash && p.age == 0.0 { p.vy = -std.f32.abs(p.vy) * 1.3 - 120.0; p.vx *= 0.5 } }
+    k.hear(mut g, k.snd.splash, rk.min(1.0, 0.4 + 0.4 * size))
+}
+
+// ---------------------------------------------------------------------------------------------- the monsters
+
+/// One step on the ground. Returns false when something is in the way.
+fn walk(l: Land, mut b: Mon, dir: f32, speed: f32) -> bool {
+    let x = b.x + dir * speed * DT
+    if l.at(x + dir * 9.0, b.y - 26.0) > -5.0 || l.at(x + dir * 5.0, b.y - 48.0) > -7.0 { return false }
+    let y = b.y
+    if l.at(x, y - 1.0) > 0.0 {
+        let n: u32 = 0
+        while l.at(x, y - 1.0) > 0.0 { y -= 1.0; n += 1; if n > 5 { return false } }
+    } else {
+        let n: u32 = 0
+        while l.at(x, y) <= 0.0 && n < 14 { y += 1.0; n += 1 }
+        if n >= 14 {
+            // Over the edge.
+            b.x = x
+            b.ground = false
+            b.vx = dir * speed
+            b.vy = 20.0
+            return true
+        }
+    }
+    b.x = x
+    b.y = y
+    true
+}
+
+fn Match.step_mon(mut m: Match, l: Land, mut g: b2d.Game, k: Kit, i: u64) needs { b2d.Host } {
+    let b = m.mons[i]
+    if b.gone { return }
+    b.blink -= DT
+    if b.blink < -0.12 { b.blink = g.random(1.2, 4.5) }
+    b.hurt = rk.max(0.0, b.hurt - DT)
+    b.laugh = rk.max(0.0, b.laugh - DT)
+    b.talk = rk.max(0.0, b.talk - DT)
+    b.soot = rk.max(0.0, b.soot - DT)
+    b.swing = rk.max(0.0, b.swing - DT * 3.4)
+    b.moving = rk.max(0.0, b.moving - DT * 7.0)
+    b.show += (rk.max(0.0, b.hp.to_f32()) - b.show) * 0.06
+    b.squash_v += (1.0 - b.squash) * 320.0 * DT
+    b.squash_v *= std.f32.exp(-9.0 * DT)
+    b.squash = rk.clamp(b.squash + b.squash_v * DT, 0.6, 1.4)
+    let carried = i == m.active && m.lift > 0.0
+    if b.ground {
+        b.tilt *= 0.82
+        if std.f32.abs(b.tilt) < 0.02 { b.tilt = 0.0 }
+        b.vx *= 0.7
+        if b.held {
+            // It hangs between two walls until something changes there.
+            b.held = l.at(b.x, b.y - 18.0) > -16.5 || l.at(b.x, b.y - 46.0) > -16.0
+            if !b.held { b.ground = false }
+            m.mons[i] = b
+            if b.y <= m.sea + 26.0 { return }
+        }
+        // The ground can go away under its feet.
+        let n: u32 = 0
+        while l.at(b.x, b.y - 1.0) > 0.0 && n < 8 { b.y -= 1.0; n += 1 }
+        if l.at(b.x, b.y + 1.0) <= 0.0 {
+            let n: u32 = 0
+            while l.at(b.x, b.y) <= 0.0 && n < 7 { b.y += 1.0; n += 1 }
+            if n >= 7 { b.ground = false; b.y -= 6.0; b.vy = 0.0 }
+        }
+    } else {
+        if !carried { b.vy += 760.0 * DT }
+        let v = std.f32.hypot(b.vx, b.vy)
+        let far = v * DT
+        let n = (far * 0.2).to_u32() + 1
+        for _ in 0..n {
+            b.x += b.vx * DT / n.to_f32()
+            b.y += b.vy * DT / n.to_f32()
+            // The head and the body are round.
+            for part in 0..2u32 {
+                let up: f32 = if part == 0 { 18.0 } else { 46.0 }
+                let r: f32 = if part == 0 { 14.0 } else { 13.0 }
+                let d = l.at(b.x, b.y - up)
+                if d > -r {
+                    let (nx, ny) = l.out(b.x, b.y - up)
+                    b.x += nx * (d + r)
+                    b.y += ny * (d + r)
+                    let into = b.vx * nx + b.vy * ny
+                    if into < 0.0 {
+                        if into < -150.0 { b.squash_v -= 3.0; k.hear(mut g, k.snd.land, rk.min(0.8, -into * 0.0014)) }
+                        // A hard fall hurts.
+                        if into < -640.0 && !carried { m.mons[i] = b; m.hurt(mut g, k, i, (-into - 640.0) / 11.0 + 3.0); b = m.mons[i] }
+                        let bounce: f32 = if into < -230.0 { 0.32 } else { 0.0 }
+                        b.vx = (b.vx - nx * into) * 0.9 - nx * into * bounce
+                        b.vy = (b.vy - ny * into) * 0.9 - ny * into * bounce
+                        // After a jump it stands at once. After a hit it first tumbles on.
+                        if part == 0 && ny < -0.5 && !carried && (b.hurt <= 0.0 && into > -640.0 || std.f32.hypot(b.vx, b.vy) < 170.0) {
+                            // It stands again: find the ground below its feet.
+                            let y = b.y - 10.0
+                            let n: u32 = 0
+                            while l.at(b.x, y) <= 0.0 && n < 26 { y += 1.0; n += 1 }
+                            if n < 26 { b.y = y; b.ground = true; b.vx = 0.0; b.vy = 0.0; b.squash_v -= 2.0 }
+                        }
+                    }
+                }
+            }
+            if b.ground { break }
+        }
+        // Between two walls it can hang without a floor: then it holds on there.
+        if std.f32.hypot(b.x - b.old_x, b.y - b.old_y) > 9.0 || carried { b.old_x = b.x; b.old_y = b.y; b.hang = 0.0 } else { b.hang += DT }
+        if b.hang > 0.8 && !b.ground { b.ground = true; b.hang = 0.0; b.vx = 0.0; b.vy = 0.0; b.held = true }
+        if !b.ground {
+            let hit = b.hurt > 0.0 || std.f32.abs(b.tilt) > 0.3
+            if hit && v > 210.0 { b.tilt = rk.turn_to(0.0, b.tilt) + rk.clamp(b.vx * b.face, -400.0, 400.0) * 0.022 * DT } else { b.tilt = rk.turn_to(0.0, b.tilt) * 0.93 }
+        }
+    }
+    if b.y > m.sea + 26.0 {
+        // The water takes it, and nothing stays.
+        m.splash(mut g, k, b.x, 1.7)
+        m.fx.shout(b.x, m.sea - 50.0, 0, 0xFFFFFF)
+        b.hp = 0
+        b.show = 0.0
+        b.gone = true
+        let why: u64 = if i == m.active && (m.phase == .Act || m.flee > 0.0) { 1 } else if m.sea < SEA - 5.0 { 2 } else { 0 }
+        m.drowned[why] += 1
+        if b.team != m.side { m.this_hit = true }
+        m.ghosts.push(Ghost { x: b.x, y: m.sea - 10.0, age: 0.0, face: b.face })
+        m.mons[i] = b
+        k.hear(mut g, k.snd.die[b.kind.to_u64()], 0.8)
+        m.seen_x = b.x
+        m.seen_y = m.sea - 60.0
+        m.seen = 1.4
+        if m.alive(b.team) == 0 { m.slow = 1.2 }
+        if i == m.active && m.phase == .Act { m.fired = true }
+        return
+    }
+    m.mons[i] = b
+}
+
+/// Whether something still moves.
+fn Match.moves(m: Match) -> bool {
+    if m.shots.len() > 0 || m.birds.len() > 0 { return true }
+    for b in m.mons { if !b.gone && !b.ground { return true } }
+    for s in m.mines { if !s.gone && (s.fuse >= 0.0 || std.f32.abs(s.vy) > 30.0) { return true } }
+    for t in m.tombs { if !t.still { return true } }
+    std.f32.abs(m.sea - m.sea_to) > 1.0
+}
+
+// ---------------------------------------------------------------------------------------------- one step
+
+/// What the player with the turn does.
+fn Match.act(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit, h: rk.Hand) needs { b2d.Host } {
+    let s = m.side.to_u64()
+    let b = m.mons[m.active]
+    if m.menu {
+        if h.step_x != 0 { m.menu_at = if h.step_x > 0 { if m.menu_at % 4 == 3 { m.menu_at - 3 } else { m.menu_at + 1 } } else if m.menu_at % 4 == 0 { m.menu_at + 3 } else { m.menu_at - 1 }; k.tone(mut g, k.snd.move_, 0.5, 1.0) }
+        if h.step_y != 0 { m.menu_at = (m.menu_at + (if h.step_y > 0 { 4 } else { 12 })) % 16; k.tone(mut g, k.snd.move_, 0.5, 1.0) }
+        if h.a_hit { if m.ammo[s][m.menu_at] > 0 { m.arm[s] = m.menu_at; m.menu = false; k.tone(mut g, k.snd.choose, 0.7, 1.0) } else { k.tone(mut g, k.snd.no, 0.6, 1.0) } } else if h.b_hit || h.c_hit { m.menu = false }
+        return
+    }
+    m.clock -= DT
+    if m.clock < 5.0 && std.f32.ceil(m.clock).to_i32() != m.said { m.said = std.f32.ceil(m.clock).to_i32(); if m.said > 0 { k.tone(mut g, k.snd.beep, 0.5, 1.0) } }
+    if m.choosing {
+        let v: f32 = if h.b { 260.0 } else { 620.0 }
+        m.cx = rk.clamp(m.cx + h.x * v * DT, 20.0, WIDE - 20.0)
+        m.cy = rk.clamp(m.cy + h.y * v * DT, 40.0, m.sea - 20.0)
+        if h.b_hit { m.choosing = false }
+        if h.a_hit {
+            if m.arm[s] == SCROLL && !m.free(l, m.cx, m.cy) { k.tone(mut g, k.snd.no, 0.7, 1.0) } else { m.fire(mut l, mut g, k, 1.0) }
+        }
+        if m.clock <= 0.0 { m.fired = true }
+        return
+    }
+    if m.lift > 0.0 {
+        m.lift -= DT
+        b.vx += (h.x * 260.0 - b.vx) * 0.07
+        b.vy += (h.y * 220.0 - 24.0 - b.vy) * 0.07
+        if std.f32.abs(h.x) > 0.3 { b.face = if h.x > 0.0 { 1.0 } else { -1.0 } }
+        if b.y < 70.0 && b.vy < 0.0 { b.vy = 0.0 }
+        b.ground = false
+        if h.a_hit && m.lift < 5.6 { m.lift = 0.0 }
+        if m.lift <= 0.0 { m.lift = 0.0; b.vy = 0.0; b.vx *= 0.3 } else if (m.lift * 3.0).to_u32() != ((m.lift + DT) * 3.0).to_u32() { k.hear(mut g, k.snd.flap, 0.5) }
+        m.mons[m.active] = b
+        return
+    }
+    if m.dig > 0.0 {
+        m.dig -= DT
+        b.aim = rk.clamp(b.aim - h.y * 1.6 * DT, -1.3, 1.5)
+        let (sin, cos) = std.f32.sin_cos(b.aim)
+        let (dx, dy) = (cos * b.face, -sin)
+        let (x, y) = (b.x + dx * 24.0, b.y - 32.0 + dy * 26.0)
+        if (m.dig * 12.0).to_u32() != ((m.dig + DT) * 12.0).to_u32() {
+            let full = l.at(x + dx * 12.0, y + dy * 12.0) > 0.0
+            l.cut(x, y, 31.0, 0.05, 0.0)
+            b.swing = 1.0
+            if full && !k.quiet { m.fx.bits_at(mut g, 4, x, y, 230.0, 14.0, l.theme.bits); m.fx.puff(mut g, x, y, 60.0, 12.0, 0.5, .Dust, l.theme.bits[0]); if (m.dig * 4.0).to_u32() != ((m.dig + DT) * 4.0).to_u32() { k.hear(mut g, k.snd.dig, 0.7) } }
+        }
+        if b.ground { let _ = walk(l, mut b, b.face, 95.0 * rk.max(0.12, cos)); b.walk += DT * 9.0; b.moving = 0.7 }
+        // Upwards it climbs in the hole that it makes.
+        if b.aim > 0.5 && l.at(b.x + b.face * 5.0, b.y - 60.0) < -4.0 { b.ground = false; b.vy = -75.0; b.vx = b.face * 40.0 * cos }
+        if h.b_hit || (h.a_hit && m.dig < 2.0) { m.dig = 0.0 }
+        m.mons[m.active] = b
+        return
+    }
+    if h.c_hit && m.load < 0.0 { m.menu = true; m.menu_at = m.arm[s]; k.tone(mut g, k.snd.choose, 0.5, 1.2); return }
+    if m.load < 0.0 && (h.l_hit || h.r_hit) {
+        for _ in 0..ARMS {
+            m.arm[s] = (m.arm[s] + (if h.r_hit { 1 } else { 15 })) % 16
+            if m.ammo[s][m.arm[s]] > 0 { break }
+        }
+        k.tone(mut g, k.snd.move_, 0.5, 1.1)
+    }
+    let kind = use_of(m.arm[s])
+    if m.load < 0.0 {
+        if std.f32.abs(h.x) > 0.35 { m.step_walk(l, mut g, k, mut b, h.x) }
+        if h.b_hit && b.ground {
+            b.ground = false
+            let high = h.y < -0.4
+            b.vy = if high { -430.0 } else { -330.0 }
+            b.vx = if high { b.face * 34.0 } else { b.face * 158.0 }
+            b.y -= 3.0
+            b.squash_v += 5.0
+            k.hear(mut g, k.snd.jump, 0.5)
+        }
+    } else if h.b_hit { m.load = -1.0 }
+    if std.f32.abs(h.y) > 0.35 {
+        // Slow at first, so that a short press is a small step.
+        m.aim_age += DT
+        b.aim = rk.clamp(b.aim - h.y * DT * rk.min(1.7, 0.22 + m.aim_age * 1.9), -1.25, 1.52)
+    } else { m.aim_age = 0.0 }
+    m.mons[m.active] = b
+    if b.ground || m.load >= 0.0 {
+        if kind == .Load {
+            if h.a_hit && m.load < 0.0 { m.load = 0.0 }
+            if m.load >= 0.0 {
+                m.load += DT * 0.8
+                if !h.a || m.load >= 1.0 { m.fire(mut l, mut g, k, rk.min(1.0, m.load)); return }
+            }
+        } else if h.a_hit {
+            if kind == .Choose { m.choosing = true; m.cx = rk.clamp(b.x + b.face * 260.0, 40.0, WIDE - 40.0); m.cy = b.y - 60.0 } else { m.fire(mut l, mut g, k, 1.0); return }
+        }
+    }
+    if m.clock <= 0.0 { m.load = -1.0; m.fired = true }
+}
+fn Match.step_walk(mut m: Match, l: Land, mut g: b2d.Game, k: Kit, mut b: Mon, x: f32) needs { b2d.Host } {
+    let dir: f32 = if x > 0.0 { 1.0 } else { -1.0 }
+    if b.face != dir { b.face = dir; return }
+    if !b.ground { return }
+    let was = b.walk
+    let old = b.x
+    let _ = walk(l, mut b, dir, 104.0)
+    if b.x != old {
+        b.moving = 1.0
+        b.walk += DT * 11.5
+        if std.f32.floor(b.walk / 3.1416) != std.f32.floor(was / 3.1416) {
+            k.hear(mut g, k.snd.step, 0.22)
+            if !k.quiet { m.fx.puff(mut g, b.x - dir * 8.0, b.y - 2.0, 24.0, 5.0, 0.35, .Dust, l.theme.crust[1]) }
+        }
+    }
+}
+/// Whether a monster has room to stand here.
+fn Match.free(m: Match, l: Land, x: f32, y: f32) -> bool {
+    if l.at(x, y - 18.0) > -15.0 || l.at(x, y - 46.0) > -14.0 || y > m.sea - 10.0 { return false }
+    for i in 0..m.mons.len() { let b = m.mons[i]; if i != m.active && !b.gone && std.f32.hypot(b.x - x, b.y - y) < 40.0 { return false } }
+    true
+}
+
+fn Match.step(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit, person: rk.Hand) needs { b2d.Host } {
+    m.age += DT
+    m.time += DT
+    m.news_age += DT
+    m.seen = rk.max(0.0, m.seen - DT)
+    m.sea += rk.clamp(m.sea_to - m.sea, -26.0 * DT, 26.0 * DT)
+    let h = person
+    if !m.is_human() { h = m.think(l, mut g) }
+    match m.phase {
+        .Intro => { if m.age > 4.0 || (m.age > 0.6 && person.a_hit) { m.next_turn(mut g) } }
+        .Ready => {
+            if m.age < DT * 1.5 && !k.quiet {
+                let roll = g.random_below(2)
+                k.hear(mut g, k.snd.ready[m.mons[m.active].kind.to_u64()][roll], 0.9)
+                let b = m.mons[m.active]
+                b.talk = 0.8
+                m.mons[m.active] = b
+            }
+            let wait: f32 = if m.is_human() { if m.order.human[0] && m.order.human[1] { 4.0 } else { 2.2 } } else { 1.1 }
+            if m.age > wait || (m.is_human() && m.age > 0.35 && (person.a_hit || person.b_hit || person.x != 0.0)) { m.enter(.Act) }
+        }
+        .Act => {
+            m.act(mut l, mut g, k, h)
+            let b = m.mons[m.active]
+            if m.phase == .Act && m.fired { m.lift = 0.0; m.dig = 0.0; m.choosing = false; m.load = -1.0; m.enter(.Rest) } else if m.phase == .Act && b.gone { m.enter(.Rest) }
+        }
+        .Fly => {
+            if m.flee > 0.0 {
+                m.flee -= DT
+                let b = m.mons[m.active]
+                if !b.gone {
+                    if std.f32.abs(h.x) > 0.35 { m.step_walk(l, mut g, k, mut b, h.x) }
+                    if h.b_hit && b.ground { b.ground = false; b.vy = -330.0; b.vx = b.face * 158.0; b.y -= 3.0; k.hear(mut g, k.snd.jump, 0.5) }
+                    m.mons[m.active] = b
+                }
+            }
+            if h.a_hit && m.age > 0.3 { for s in mut m.shots { if s.kind == .Toad { s.fuse = 0.0 } } }
+            if !m.moves() || m.age > 16.0 { if m.age > 16.0 { m.shots.clear() }; m.enter(.Rest) }
+        }
+        .Rest => {
+            if m.moves() { m.calm = 0.0 } else { m.calm += DT }
+            if m.calm > 0.45 && m.seen <= 0.0 || m.age > 14.0 {
+                if m.this_hit && m.fired {
+                    // The team is happy when a shot was good.
+                    m.shots_hit += 1
+                    m.this_hit = false
+                    for b in mut m.mons { if b.team == m.side && !b.gone && b.hp > 0 { b.laugh = 1.1 } }
+                    k.hear(mut g, k.snd.laugh[m.order.kinds[m.side.to_u64()].to_u64()], 0.6)
+                }
+                // The poison works at the end of a turn, but it does not kill.
+                for i in 0..m.mons.len() {
+                    let b = m.mons[i]
+                    if b.gone || b.poison == 0 || b.team == m.side { continue }
+                    b.poison -= 1
+                    m.mons[i] = b
+                    if b.hp > 1 { m.hurt(mut g, k, i, rk.min(8.0, (b.hp - 1).to_f32())) }
+                }
+                m.this_hit = false
+                m.dying = 99
+                m.enter(.Toll)
+            }
+        }
+        .Toll => m.toll(mut l, mut g, k)
+        .Gift => {
+            let falls = false
+            for c in m.crates { if !c.down && !c.gone { falls = true } }
+            if (!falls && !m.moves() && m.age > 0.9) || m.age > 9.0 { m.check(mut g, k) }
+        }
+        .Over => {
+            for b in mut m.mons { if !b.gone && b.team == m.winner { b.laugh = 0.2 } }
+        }
+    }
+    for i in 0..m.mons.len() { m.step_mon(l, mut g, k, i) }
+    if m.shots.len() > 0 { m.step_shots(mut l, mut g, k) }
+    m.step_things(mut l, mut g, k)
+    if !k.quiet { m.fx.update(l, DT) } else { m.fx.notes.clear(); m.fx.puffs.clear() }
+}
+
+/// Those without health go one after the other.
+fn Match.toll(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit) needs { b2d.Host } {
+    if m.dying < 99 {
+        let i = m.dying
+        let b = m.mons[i]
+        if b.gone { m.dying = 99; m.age = 0.0; return }
+        b.dying += DT
+        b.talk = 0.2
+        m.mons[i] = b
+        m.seen_x = b.x
+        m.seen_y = b.y - 30.0
+        m.seen = 0.8
+        if b.dying > 1.25 {
+            b.gone = true
+            m.mons[i] = b
+            m.dying = 99
+            m.age = 0.0
+            m.blast(mut l, mut g, k, b.x, b.y - 22.0, 36.0, 14.0)
+            k.hear(mut g, k.snd.pop, 0.9)
+            m.tombs.push(Tomb { x: b.x, y: b.y - 40.0, vy: -230.0, team: b.kind, age: 0.0, still: false })
+            m.ghosts.push(Ghost { x: b.x, y: b.y - 30.0, age: 0.0, face: b.face })
+        }
+        return
+    }
+    // Do not wait for ever.
+    if m.moves() && m.waits < 7.0 { m.waits += DT; m.age = 0.0; return }
+    if m.age < 0.4 { return }
+    m.waits = 0.0
+    for i in 0..m.mons.len() {
+        let b = m.mons[i]
+        if b.gone || b.hp > 0 { continue }
+        b.dying = 0.0
+        m.mons[i] = b
+        m.dying = i
+        k.hear(mut g, k.snd.die[b.kind.to_u64()], 0.9)
+        return
+    }
+    if m.over(mut g, k) { return }
+    // After many turns the water rises, so that each match has an end.
+    let first = (m.order.size[0] + m.order.size[1]) * 4
+    let any = false
+    if m.turns >= first {
+        let n = (m.turns - first).to_f32()
+        m.sea_to = m.sea_to - 32.0 - n * 7.0
+        if m.turns == first { m.tell(if THEME_NAMES[MAP_THEME[m.order.map]] == "volcano" { "Flood! The lava rises" } else { "Flood! The water rises" }); k.hear(mut g, k.snd.flood, 1.0) }
+        any = true
+    }
+    for s in mut m.gas { if s.turns > 0 { s.turns -= 1 } }
+    m.gas.retain({ (s) -> bool => s.turns > 0 })
+    let here: u32 = 0
+    for c in m.crates { if !c.gone { here += 1 } }
+    if here < 4 && g.chance(0.45) && m.drop_crate(l, mut g) { any = true; m.said = 0; k.hear(mut g, k.snd.crate, 0.6) }
+    if any { m.enter(.Gift) } else { m.next_turn(mut g) }
+}
+fn Match.over(mut m: Match, mut g: b2d.Game, k: Kit) -> bool needs { b2d.Host } {
+    let (a, b) = (m.alive(0), m.alive(1))
+    if a > 0 && b > 0 { return false }
+    m.winner = if a > 0 { 0 } else if b > 0 { 1 } else { 2 }
+    m.enter(.Over)
+    let good = m.winner < 2 && m.order.human[m.winner.to_u64()] || (!m.order.human[0] && !m.order.human[1])
+    k.tone(mut g, if good { k.snd.win } else { k.snd.lose }, 0.8, 1.0)
+    true
+}
+/// After the water rose, somebody can be gone.
+fn Match.check(mut m: Match, mut g: b2d.Game, k: Kit) needs { b2d.Host } { if !m.over(mut g, k) { m.next_turn(mut g) } }
+
+fn Match.drop_crate(mut m: Match, l: Land, mut g: b2d.Game) -> bool {
+    for _ in 0..30u32 {
+        let x = g.random(90.0, WIDE - 90.0)
+        let y = l.floor(x, -60.0)
+        if y > m.sea - 40.0 { continue }
+        let heart = g.chance(0.36)
+        // Strong weapons are rare.
+        let arm = [TEETH, TEETH, EGG, BONE, JAR, JAR, BARREL, BARREL, TOAD, TOAD, CROWS, CROWS, MOON, BAT, SCROLL, WALL, SHOVEL][g.random_below(17)]
+        m.crates.push(Crate { x, y: rk.max(-120.0, y - 560.0), vy: 175.0, arm, heart, down: false, gone: false, age: 0.0 })
+        m.seen_x = x
+        m.seen_y = y - 60.0
+        return true
+    }
+    false
+}
+
+fn Match.step_things(mut m: Match, mut l: Land, mut g: b2d.Game, k: Kit) needs { b2d.Host } {
+    for i in 0..m.crates.len() {
+        let c = m.crates[i]
+        if c.gone { continue }
+        c.age += DT
+        if c.down && l.at(c.x, c.y + 3.0) <= 0.0 { c.down = false; c.vy = 60.0; c.age = 9.0 }
+        if !c.down {
+            if c.age > 8.9 { c.vy += 600.0 * DT }
+            c.y += c.vy * DT
+            if l.at(c.x, c.y) > 0.0 { c.down = true; c.vy = 0.0; k.hear(mut g, k.snd.land, 0.6); if !k.quiet { m.fx.puffs_at(mut g, 6, c.x, c.y, 80.0, 9.0, 0.5, .Dust, l.theme.crust[1]) } }
+        }
+        if c.y > m.sea + 20.0 { c.gone = true; m.splash(mut g, k, c.x, 1.0) }
+        for j in 0..m.mons.len() {
+            let b = m.mons[j]
+            if c.gone || b.gone || b.hp <= 0 || std.f32.abs(b.x - c.x) > 34.0 || std.f32.abs(b.y - 25.0 - (c.y - 22.0)) > 46.0 { continue }
+            c.gone = true
+            let s = b.team.to_u64()
+            k.hear(mut g, k.snd.get, 0.9)
+            if c.heart {
+                b.hp += 35
+                b.poison = 0
+                m.mons[j] = b
+                m.fx.note(b.x, b.y - 142.0, 35, 0x8CF07A)
+            } else {
+                let n: u32 = if c.arm == CROWS || c.arm == MOON || c.arm == TOAD || c.arm == BARREL { 1 } else { 2 }
+                m.ammo[s][c.arm] = rk.min((m.ammo[s][c.arm] + n).to_f32(), 9.0).to_u32()
+                m.fx.shout(b.x, b.y - 142.0, 2, 0xFFE27A)
+                if m.order.human[s] { m.tell("${ARM_NAMES[c.arm]} x${n}") }
+            }
+        }
+        m.crates[i] = c
+    }
+    m.crates.retain({ (c) -> bool => !c.gone })
+    for i in 0..m.mines.len() {
+        let s = m.mines[i]
+        if s.gone { continue }
+        s.blink += DT
+        let d = l.at(s.x, s.y)
+        if d > -9.0 {
+            let (nx, ny) = l.out(s.x, s.y)
+            s.x += nx * (d + 9.0)
+            s.y += ny * (d + 9.0)
+            let into = s.vx * nx + s.vy * ny
+            if into < 0.0 { s.vx = (s.vx - nx * into * 1.3) * 0.8; s.vy = (s.vy - ny * into * 1.3) * 0.8 }
+            if std.f32.hypot(s.vx, s.vy) < 26.0 { s.vx = 0.0; s.vy = 0.0 }
+        }
+        if d < -10.0 || s.vx != 0.0 || s.vy != 0.0 { s.vy += 760.0 * DT }
+        s.x += s.vx * DT
+        s.y += s.vy * DT
+        if s.y > m.sea + 10.0 { s.gone = true; m.splash(mut g, k, s.x, 0.7) }
+        if s.fuse < 0.0 && m.phase != .Intro {
+            for j in 0..m.mons.len() {
+                let b = m.mons[j]
+                if !b.gone && b.hp > 0 && apart(b, s.x, s.y) < 26.0 { s.fuse = 1.1; k.tone(mut g, k.snd.beep, 0.8, 1.5) }
+            }
+        } else if s.fuse >= 0.0 {
+            let was = s.fuse
+            s.fuse -= DT
+            if (was * 5.0).to_u32() != (rk.max(0.0, s.fuse) * 5.0).to_u32() { k.tone(mut g, k.snd.beep, 0.5, 1.7) }
+            if s.fuse <= 0.0 && !s.gone { s.gone = true; m.mines[i] = s; m.blast(mut l, mut g, k, s.x, s.y, 58.0, 38.0); continue }
+        }
+        m.mines[i] = s
+    }
+    m.mines.retain({ (s) -> bool => !s.gone })
+    for t in mut m.tombs {
+        t.age += DT
+        if t.still { if l.at(t.x, t.y + 3.0) <= 0.0 { t.still = false }; continue }
+        t.vy += 900.0 * DT
+        t.y += t.vy * DT
+        if t.vy > 0.0 && l.at(t.x, t.y) > 0.0 {
+            let n: u32 = 0
+            while l.at(t.x, t.y - 1.0) > 0.0 && n < 40 { t.y -= 1.0; n += 1 }
+            t.still = true
+            t.vy = 0.0
+            t.age = 0.0
+            k.hear(mut g, k.snd.tomb, 0.8)
+            if !k.quiet { m.fx.puffs_at(mut g, 5, t.x, t.y, 70.0, 8.0, 0.5, .Dust, l.theme.crust[1]) }
+        }
+        if t.y > HIGH + 60.0 { t.still = true }
+    }
+    m.tombs.retain({ (t) -> bool => t.y < HIGH + 50.0 })
+    for s in mut m.ghosts { s.age += DT; s.y -= 62.0 * DT; s.x += std.f32.sin(s.age * 2.6) * 30.0 * DT }
+    m.ghosts.retain({ (s) -> bool => s.age < 4.0 })
+    let drops: Vec<Shot> = []
+    for b in mut m.birds {
+        b.x += b.face * 560.0 * DT
+        // A stone falls on while it drops, so that it is let go early.
+        if !b.dropped && (b.x - b.drop) * b.face > -96.0 {
+            b.dropped = true
+            drops.push(Shot { kind: .Stone, x: b.x, y: b.y + 20.0, vx: b.face * 90.0, vy: 140.0, side: m.side, who: 99, spin: 4.0 })
+        }
+        if b.dropped { b.y -= 130.0 * DT }
+    }
+    for s in drops { m.shots.push(s) }
+    let (middle, side) = (WIDE * 0.5, WIDE * 0.5 + 1100.0)
+    m.birds.retain({ (b) -> bool => !b.dropped || (b.y > -700.0 && (b.x - middle) * b.face < side) })
+    if !k.quiet {
+        // The plants fall when the ground under them is gone.
+        for p in mut m.plants { if p.fall > 0.0 || l.at(p.x, p.y + 2.0) <= 0.0 { p.fall += DT } }
+        m.plants.retain({ (p) -> bool => p.fall < 1.4 })
+        if (m.time * 6.0).to_u32() != ((m.time - DT) * 6.0).to_u32() {
+            m.tufts.retain({ (p) -> bool => l.at(p.x, p.y + 1.0) > 0.0 })
+            for s in m.gas {
+                let (dx, dy) = (g.random(-0.7, 0.7) * s.r, g.random(-0.4, 0.5) * s.r)
+                m.fx.puff(mut g, s.x + dx, s.y + dy, 26.0, 26.0, 1.8, .Gas, if dx > 0.0 { 0xB4E03C } else { 0x86B82E })
+            }
+        }
+    }
+}

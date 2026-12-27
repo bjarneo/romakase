@@ -1,0 +1,21 @@
+la_crow 0.13 0.2 la_crow la_crow2
+la_scream 0.07 0.25 la_scream la_scream2
+la_moan 0.1 0.25 la_moan la_moan2
+la_howl 0.09 0.3 la_howl
+la_chain 0.16 0.25 la_chain la_chain2
+la_knell 0.16 0.05 la_knell
+la_breath 0.12 0.2 la_breath
+la_eat 0.13 0.25 la_eat la_eat2
+la_bug 0.2 0.2 la_bug la_bug2
+la_blub 0.24 0.2 la_blub la_blub2
+la_creak 0.22 0.4 la_creak la_creak2
+la_tap 0.3 0.2 la_tap
+loop la_wind 0.14 la_wind
+loop la_water 0.16 la_water
+loop la_rain 0.2 la_rain
+loop la_lava 0.5 la_lava
+loop la_blubs 0.3 la_blubs
+loop la_fire 0.42 la_fire
+loop la_flies 0.06 la_flies
+loop la_deep 0.18 la_deep
+loop la_hum 0.07 la_hum

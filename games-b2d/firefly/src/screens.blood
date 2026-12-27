@@ -1,0 +1,439 @@
+/// The title, the choice of a child and a pet, the night book, and the card at the end of a forest.
+/// Everything has a picture, because the children cannot read.
+namespace game
+
+const GOLD: u32 = 0xFFD75E
+const PAGE: u32 = 0xFFF3DC
+const ONE: u32 = 0xFF9A4A
+const TWO: u32 = 0x4AB8FF
+
+/// A round button with a picture. The one that is chosen is larger, and gold.
+fn button(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, here: bool, t: f32) needs { b2d.Host } {
+    let k = if here { r * (1.1 + 0.03 * std.f32.sin(t * 5.0)) } else { r }
+    if here { g.blend(.Add); lamp(mut g, a.glow, x, y, r * 2.5, 1.0, b2d.hex(0xFFD98A), 0.55); g.blend(.Alpha) }
+    g.color(b2d.hex(INKY).with_alpha(0.35))
+    g.circle(x, y + 7.0, k + 3.0)
+    g.color(b2d.hex(INKY))
+    g.circle(x, y, k + 5.0)
+    g.color(b2d.hex(if here { 0xE89A2E } else { 0x2C3C86 }))
+    g.circle(x, y, k)
+    g.color(b2d.hex(if here { 0xFFC93B } else { 0x4259B4 }))
+    g.circle(x, y - 3.0, k - 4.0)
+    g.color(white().with_alpha(0.22))
+    g.ellipse(x - k * 0.2, y - k * 0.62, k * 0.42, k * 0.14)
+    g.color(white())
+}
+/// Only the head of a child.
+fn head(mut g: b2d.Game, a: Art, n: u64, x: f32, y: f32, k: f32, glad: bool) needs { b2d.Host } {
+    g.color(white())
+    draw(mut g, a.kids[n].back, x, y, k)
+    draw(mut g, a.kids[n].head, x, y, k)
+    draw(mut g, a.p[if glad { P_FACE_B } else { P_FACE_A }], x, y, k)
+}
+
+fn draw_title(mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, at: u64, age: f32, b: Book) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    // A soft shade, so that the name is easy to see.
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, 330.0, b2d.hex(0x0C1236).with_alpha(0.8), b2d.hex(0x0C1236).with_alpha(0.0))
+    rk.sky(mut g, a.white, 0.0, v.h - 300.0, v.w, 300.0, b2d.hex(0x0C1236).with_alpha(0.0), b2d.hex(0x0C1236).with_alpha(0.97))
+    let mid = v.w * 0.5
+    g.blend(.Add)
+    lamp(mut g, a.glow, mid, 150.0, 430.0, 0.5, b2d.hex(0xFFC860), 0.34 + 0.05 * std.f32.sin(t * 2.0))
+    g.blend(.Alpha)
+    let name = ["F", "i", "r", "e", "f", "l", "y", " ", "J", "a", "r"]
+    let size: f32 = 128.0
+    g.font(l.font.sized(size))
+    let long: f32 = 0.0
+    for s in name { long += if s == " " { 34.0 } else { g.text_width(s) + 5.0 } }
+    let x = mid - long * 0.5
+    for i in 0..name.len() {
+        let s = name[i]
+        if s == " " { x += 34.0; continue }
+        g.font(l.font.sized(size))
+        let w = g.text_width(s)
+        let q = i.to_f32()
+        let fall = 1.0 - rk.pop(rk.clamp(age * 1.7 - q * 0.09, 0.0, 1.0))
+        // A light goes through the letters, one after the other.
+        let glow = rk.max(0.0, std.f32.sin(t * 1.5 - q * 0.5))
+        rk.words(mut g, l, s, x, 140.0 + 7.0 * std.f32.sin(t * 1.7 + q * 0.7) - fall * 260.0, size, b2d.hex(0xFFC43A).mix(b2d.hex(0xFFFBE0), glow * glow), .Left)
+        x += w + 5.0
+    }
+    // Fireflies go around the name.
+    for i in 0..5u32 {
+        let q = i.to_f32()
+        let z = t * (0.5 + 0.07 * q) + q * 1.257
+        let (fx, fy) = (mid + std.f32.cos(z) * (long * 0.5 + 60.0), 150.0 + std.f32.sin(z) * 100.0 + 8.0 * std.f32.sin(t * 3.0 + q))
+        let c = [YELLOW, BLUE, RED, YELLOW, ANY][i.to_u64()]
+        let f = Fly { kind: [CALM, SHY, WHIRL, GIGGLER, RAINBOW][i.to_u64()], color: c, x: fx, y: fy, z: 0.0, hx: 0.0, hy: 0.0, vx: 0.0, vy: 0.0, t: 1.0, seed: q * 1.7, state: F_AWAY, who: 0, mate: 0, id: 0, hides: 0, asleep: false, delay: 0.0 }
+        g.blend(.Add)
+        lamp(mut g, a.glow, fx, fy, 70.0, 1.0, if c == ANY { rainbow(t * 0.6) } else { b2d.hex(light_color(c)) }, 0.6)
+        g.blend(.Alpha)
+        draw_fly(mut g, a, f, t, 1.2)
+    }
+    // Four buttons.
+    let step = rk.min(220.0, v.w / 4.6)
+    for i in 0..4u64 {
+        let k = rk.pop(rk.clamp(age * 2.0 - 0.6 - i.to_f32() * 0.14, 0.0, 1.0))
+        if k <= 0.0 { continue }
+        let (bx, by) = (mid + (i.to_f32() - 1.5) * step, v.h - 134.0)
+        let here = i == at
+        g.push()
+        g.move_by(bx, by)
+        g.scale(k, k)
+        button(mut g, a, 0.0, 0.0, 66.0, here, t)
+        match i {
+            0 => head(mut g, a, b.looks[0], -2.0, 32.0, 0.98, here)
+            1 => { head(mut g, a, b.looks[1], 24.0, 26.0, 0.72, here); head(mut g, a, b.looks[0], -24.0, 34.0, 0.72, here) }
+            2 => draw(mut g, a.p[P_UI_BOOK], 0.0, 0.0, 1.35)
+            _ => draw(mut g, a.p[P_UI_MOON], 0.0, 0.0, 1.35)
+        }
+        g.pop()
+        rk.words(mut g, l, ["One child", "Two children", "Night book", "Good night"][i], bx, v.h - 38.0, 28.0, if here { b2d.hex(GOLD) } else { l.paper }, .Middle)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- who plays
+
+/// The children stand in a row, and the pets in front of them.
+@derive(Copy)
+struct Choice { people: u64, step: [u32; 2], looks: [u64; 2], pets: [u64; 2], age: f32, jump: [f32; 4], hop: [f32; 4] }
+fn Choice.new(people: u64, b: Book) -> Choice { Choice { people, step: [0, 0], looks: b.looks, pets: b.pets, age: 0.0, jump: [9.0, 9.0, 9.0, 9.0], hop: [9.0, 9.0, 9.0, 9.0] } }
+/// Returns 1 when all are ready, 2 to go back, and 3 when something moved.
+fn Choice.update(mut c: Choice, hands: rk.Hands, dt: f32) -> u32 {
+    c.age += dt
+    for i in 0..4u64 { c.jump[i] += dt; c.hop[i] += dt }
+    let out: u32 = 0
+    for p in 0..c.people {
+        let h = if c.people == 1 { hands.all } else if p == 0 { hands.one } else { hands.two }
+        if h.b_hit { if c.step[p] == 0 { return 2 }; c.step[p] -= 1; out = 3; continue }
+        if c.step[p] < 2 && h.step_x != 0 {
+            // Two children cannot take the same one.
+            let other: u64 = if c.people == 1 { 9 } else if c.step[p] == 0 { c.looks[1 - p] } else { c.pets[1 - p] }
+            let at = if c.step[p] == 0 { c.looks[p] } else { c.pets[p] }
+            for _ in 0..2u32 { at = (at + (if h.step_x > 0 { 1 } else { 3 })) % 4; if at != other { break } }
+            if c.step[p] == 0 { c.looks[p] = at; c.jump[at] = 0.0 } else { c.pets[p] = at; c.hop[at] = 0.0 }
+            out = 3
+        }
+        if h.a_hit && c.age > 0.4 && c.step[p] < 2 {
+            if c.step[p] == 0 { c.jump[c.looks[p]] = 0.0 } else { c.hop[c.pets[p]] = 0.0 }
+            c.step[p] += 1
+            out = 4
+        }
+    }
+    let ready = true
+    for p in 0..c.people { if c.step[p] < 2 { ready = false } }
+    if ready { 1 } else { out }
+}
+fn draw_choice(mut g: b2d.Game, a: Art, v: rk.View, c: Choice) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let mid = v.w * 0.5
+    night(mut g, a, v, t)
+    // A hill in the forest.
+    moon(mut g, a, mid, 128.0, t)
+    g.color(b2d.hex(0x245E7C))
+    g.ellipse(mid, v.h + 230.0, v.w * 1.5, 560.0)
+    g.color(b2d.hex(0x2F7C8C))
+    g.ellipse(mid, v.h + 330.0, v.w * 1.5, 560.0)
+    for i in 0..26u32 {
+        let q = i.to_f32()
+        let (x, y) = (dot(q, 41.0) * v.w, v.h - 230.0 + 226.0 * dot(q, 42.0))
+        if i % 3 == 0 { g.color(b2d.hex([0xFFD84Au32, 0xFF8FB8, 0xFFFFFF, 0xC79BFF][(i / 3 % 4).to_u64()]).mix(b2d.hex(0x245E7C), 0.35)); draw(mut g, a.heads[(i / 3 % 2).to_u64()], x, y, 0.36) } else { g.color(b2d.hex(0x3E9A98)); draw(mut g, a.tufts[(i % 3).to_u64()], x, y, 0.6) }
+    }
+    let step = rk.min(232.0, v.w / 4.5)
+    let (ky, py) = (v.h * 0.5 + 72.0, v.h - 96.0)
+    for i in 0..4u64 {
+        let x = mid + (i.to_f32() - 1.5) * step
+        let who: u64 = if c.looks[0] == i { 0 } else if c.people == 2 && c.looks[1] == i { 1 } else { 9 }
+        let on = who != 9
+        let j = c.jump[i]
+        let k = Kid.new(i, 0, x, ky + 14.0 * std.f32.sin(i.to_f32() * 2.0))
+        k.swing = 9.0
+        k.z = if j < 0.5 { 60.0 * std.f32.sin(j / 0.5 * 3.1416) } else { 0.0 }
+        k.glad = if on { 1.0 } else { 0.0 }
+        k.n = if on { 4 } else { 0 }
+        k.jar = [0, 1, 2, 0, 0, 0]
+        if on { ring_at(mut g, a, x, k.y, 92.0, if who == 0 { ONE } else { TWO }, t, c.step[who] == 0) }
+        draw_kid(mut g, a, k, t + i.to_f32(), -1.0, if on { 1.62 } else { 1.3 })
+        if !on { shade(mut g, a, x, k.y - 86.0, 150.0) }
+        if on && c.people == 2 { mark(mut g, x, k.y - 254.0, who, t) }
+    }
+    for i in 0..4u64 {
+        let x = mid + (i.to_f32() - 1.5) * step
+        let who: u64 = if c.pets[0] == i { 0 } else if c.people == 2 && c.pets[1] == i { 1 } else { 9 }
+        let on = who != 9 && c.step[who] > 0
+        let j = c.hop[i]
+        let k = Kid.new(0, i, x, py)
+        k.px = x
+        k.py = py
+        k.x = x + 40.0
+        k.pz = if j < 0.4 { 40.0 * std.f32.sin(j / 0.4 * 3.1416) } else { 0.0 }
+        k.pglad = if on { 1.0 } else { 0.0 }
+        if on { ring_at(mut g, a, x, py, 70.0, if who == 0 { ONE } else { TWO }, t, c.step[who] == 1) }
+        draw_pet(mut g, a, k, t + i.to_f32(), -1.0, if on { 1.5 } else { 1.2 })
+        if !on { shade(mut g, a, x, py - 34.0, 96.0) }
+        if on && c.people == 2 { mark(mut g, x, py - 112.0, who, t) }
+    }
+    // Two arrows show that left and right change the choice.
+    for p in 0..c.people {
+        if c.step[p] > 1 { continue }
+        let y = if c.step[p] == 0 { ky - 80.0 } else { py - 34.0 }
+        let push = 8.0 * std.f32.sin(t * 5.0)
+        g.color(white())
+        rk.put_with(mut g, a.p[P_UI_ARROW], mid + step * 2.0 - 4.0 + push, y, 0.0, 1.0, 1.0)
+        rk.put_with(mut g, a.p[P_UI_ARROW], mid - step * 2.0 + 4.0 - push, y, 0.0, -1.0, 1.0)
+    }
+}
+/// The moon sleeps over the hill.
+fn moon(mut g: b2d.Game, a: Art, x: f32, y: f32, t: f32) needs { b2d.Host } {
+    g.blend(.Add)
+    lamp(mut g, a.glow, x, y, 330.0, 0.9, b2d.hex(0xFFE9A8), 0.4)
+    g.blend(.Alpha)
+    g.color(white())
+    let lean = 0.05 * std.f32.sin(t * 0.8)
+    rk.put_with(mut g, a.p[P_GIANT9], x, y, lean, 0.56, 0.56)
+    rk.put_with(mut g, a.p[P_GIANT9_SLEEP], x, y, lean, 0.56, 0.56)
+}
+fn ring_at(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, color: u32, t: f32, now: bool) needs { b2d.Host } {
+    g.blend(.Add)
+    lamp(mut g, a.glow, x, y - r, r * 2.6, 1.0, b2d.hex(0xFFD98A), 0.5)
+    g.blend(.Alpha)
+    g.color(b2d.hex(INKY).with_alpha(0.6))
+    g.ellipse(x, y, r + 6.0, r * 0.3 + 6.0)
+    g.color(b2d.hex(color))
+    g.ellipse(x, y, r + (if now { 3.0 * std.f32.sin(t * 6.0) } else { 0.0 }), r * 0.3)
+    g.color(b2d.hex(color).mix(white(), 0.45))
+    g.ellipse(x, y - 2.0, r - 12.0, r * 0.3 - 5.0)
+}
+fn shade(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32) needs { b2d.Host } { lamp(mut g, a.soft, x, y, r, 1.0, b2d.hex(0x182C5C), 0.62); g.color(white()) }
+/// One dot for the first player, and two for the second one.
+fn mark(mut g: b2d.Game, x: f32, y: f32, who: u64, t: f32) needs { b2d.Host } {
+    let z = y + 5.0 * std.f32.sin(t * 5.0)
+    g.color(b2d.hex(INKY))
+    g.round_rect(x - 27.0, z - 21.0, 54.0, 42.0, 21.0)
+    g.triangle(x - 12.0, z + 18.0, x + 12.0, z + 18.0, x, z + 34.0)
+    g.color(b2d.hex(if who == 0 { ONE } else { TWO }))
+    g.round_rect(x - 23.0, z - 17.0, 46.0, 34.0, 17.0)
+    g.color(white())
+    if who == 0 { g.circle(x, z, 6.5) } else { g.circle(x - 9.0, z, 6.0); g.circle(x + 9.0, z, 6.0) }
+}
+
+/// The night sky behind a screen.
+fn night(mut g: b2d.Game, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, b2d.hex(0x101A4A), b2d.hex(0x2F4E9A))
+    g.blend(.Add)
+    for i in 0..60u32 {
+        let q = i.to_f32()
+        g.color(b2d.hex(0xDCE6FF).with_alpha((0.3 + 0.5 * dot(q, 31.0)) * (0.7 + 0.3 * std.f32.sin(t * 1.7 + q))))
+        draw(mut g, a.p[P_SPARK], dot(q, 32.0) * v.w, dot(q, 33.0) * v.h * 0.9, 0.3 + 0.5 * dot(q, 34.0))
+    }
+    g.blend(.Alpha)
+    g.color(b2d.hex(0x182C66))
+    for i in 0..12u32 { let q = i.to_f32(); rk.put_with(mut g, a.p[if i % 2 == 0 { P_FAR_ROUND } else { P_FAR_PINE }], v.w * (q + 0.3) / 11.0 - 30.0, v.h * 0.72, 0.0, 0.62 + 0.2 * dot(q, 35.0), 0.62 + 0.25 * dot(q, 35.0)) }
+    g.rect(0.0, v.h * 0.7, v.w, v.h * 0.3)
+    g.color(white())
+}
+
+// ---------------------------------------------------------------------------------------------- the night book
+
+/// The picture of a forest: `x` and `y` are its middle, and `k` is how much of its colour is there.
+fn picture(mut g: b2d.Game, a: Art, n: u64, x: f32, y: f32, w: f32, h: f32, k: f32) needs { b2d.Host } {
+    let i = a.book.part((n % 5).to_f32() * 336.0, (n / 5).to_f32() * 240.0, 336.0, 240.0)
+    g.color(b2d.hex(0x39488E).mix(white(), k))
+    g.place(i, b2d.Place { x: x - w * 0.5, y: y - h * 0.5, sx: w / 336.0, sy: h / 240.0 })
+    g.color(white())
+}
+fn frame(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, color: u32) needs { b2d.Host } {
+    g.color(b2d.hex(INKY).with_alpha(0.25))
+    g.round_rect(x - w * 0.5 - 7.0, y - h * 0.5 - 1.0, w + 14.0, h + 16.0, 14.0)
+    g.color(b2d.hex(INKY))
+    g.round_rect(x - w * 0.5 - 10.0, y - h * 0.5 - 10.0, w + 20.0, h + 20.0, 15.0)
+    g.color(b2d.hex(color))
+    g.round_rect(x - w * 0.5 - 6.5, y - h * 0.5 - 6.5, w + 13.0, h + 13.0, 12.0)
+}
+/// An open book.
+fn paper(mut g: b2d.Game, v: rk.View, w: f32, h: f32) needs { b2d.Host } {
+    let (x, y) = (v.w * 0.5, v.h * 0.5 - 4.0)
+    g.color(b2d.hex(INKY).with_alpha(0.4))
+    g.round_rect(x - w * 0.5 - 10.0, y - h * 0.5 + 6.0, w + 20.0, h + 22.0, 30.0)
+    g.color(b2d.hex(INKY))
+    g.round_rect(x - w * 0.5 - 18.0, y - h * 0.5 - 12.0, w + 36.0, h + 30.0, 30.0)
+    g.color(b2d.hex(0x7A4AA8))
+    g.round_rect(x - w * 0.5 - 13.0, y - h * 0.5 - 7.0, w + 26.0, h + 20.0, 26.0)
+    g.color(b2d.hex(0xE6D2AE))
+    g.round_rect(x - w * 0.5, y - h * 0.5 + 4.0, w, h, 20.0)
+    g.color(b2d.hex(PAGE))
+    g.round_rect(x - w * 0.5, y - h * 0.5, w, h - 4.0, 20.0)
+}
+
+struct Pages { at: u64, page: u32, age: f32, hold: f32, no: f32, col: [f32; 10] }
+fn Pages.new(at: u64) -> Pages { Pages { at, page: 0, age: 0.0, hold: 0.0, no: 9.0, col: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] } }
+/// Returns 1 to play, 2 to go back, 3 for a move, 4 for a forest that is closed, and 5 for a new book.
+fn Pages.update(mut p: Pages, h: rk.Hand, b: Book, dt: f32) -> u32 {
+    p.age += dt
+    p.no += dt
+    for i in 0..10u64 { p.col[i] += ((if p.page == 0 && p.at == i { 1.0 } else { 0.0 }) - p.col[i]) * rk.ease(12.0, dt) }
+    if h.b_hit { if p.page == 1 { p.page = 0; return 3 }; return 2 }
+    if p.page == 1 {
+        // A new book: hold X for two seconds, so that no child does it by accident.
+        p.hold = if h.c { p.hold + dt } else { 0.0 }
+        if p.hold > 2.0 { p.hold = 0.0; return 5 }
+        if h.a_hit || h.step_x < 0 || h.step_y < 0 { p.page = 0; return 3 }
+        return 0
+    }
+    let old = p.at
+    if h.step_x > 0 { p.at = (p.at + 1) % 10 }
+    if h.step_x < 0 { p.at = (p.at + 9) % 10 }
+    if h.step_y != 0 { if p.at >= 5 && h.step_y > 0 { p.page = 1; return 3 }; if h.step_y > 0 { p.at += 5 } else if p.at >= 5 { p.at -= 5 } else { p.page = 1; return 3 } }
+    if h.c_hit { p.page = 1; return 3 }
+    if h.a_hit && p.age > 0.3 { if b.open(p.at) { return 1 }; p.no = 0.0; return 4 }
+    if old != p.at { 3 } else { 0 }
+}
+fn draw_book(mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, p: Pages, b: Book) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    night(mut g, a, v, t)
+    let mid = v.w * 0.5
+    if p.page == 1 { draw_beasts(mut g, a, l, v, p, b, t); return }
+    paper(mut g, v, 920.0, 560.0)
+    // The fold of the book.
+    rk.sky(mut g, a.white, mid - 2.0, v.h * 0.5 - 274.0, 4.0, 530.0, b2d.hex(0xD8C096).with_alpha(0.5), b2d.hex(0xD8C096).with_alpha(0.5))
+    let (cw, ch) = (146.0f32, 104.3f32)
+    for turn in 0..2u32 {
+        for i in 0..10u64 {
+            let here = i == p.at
+            if here != (turn == 1) { continue }
+            let (x, y) = (mid + ((i % 5).to_f32() - 2.0) * 175.0, v.h * 0.5 - 168.0 + (i / 5).to_f32() * 184.0)
+            let k = rk.pop(rk.clamp(p.age * 2.4 - i.to_f32() * 0.07, 0.0, 1.0)) * (1.0 + 0.15 * p.col[i])
+            if k <= 0.0 { continue }
+            let open = b.open(i)
+            let done = b.done[i] > 0
+            g.push()
+            g.move_by(x + (if here && p.no < 0.4 { 9.0 * std.f32.sin(p.no * 50.0) } else { 0.0 }), y)
+            g.scale(k, k)
+            if here { g.turn(0.02 * std.f32.sin(t * 3.0)) }
+            frame(mut g, 0.0, 0.0, cw, ch, if here { GOLD } else if done { 0xFFFFFF } else { 0x8E9ACC })
+            picture(mut g, a, i, 0.0, 0.0, cw, ch, if done { 1.0 } else if open { 0.12 + 0.12 * std.f32.sin(t * 2.5) * p.col[i] } else { 0.0 })
+            if !open {
+                g.color(b2d.hex(0x141C48).with_alpha(0.55))
+                g.rect(-cw * 0.5, -ch * 0.5, cw, ch)
+                g.color(white())
+                draw(mut g, a.p[P_LOCK], 0.0, 0.0, 0.95)
+            } else if !done {
+                // The next forest: a firefly waits there.
+                g.blend(.Add)
+                lamp(mut g, a.glow, 0.0, 0.0, 74.0, 1.0, b2d.hex(0xFFDC55), 0.6 + 0.2 * std.f32.sin(t * 4.0))
+                g.blend(.Alpha)
+                g.color(b2d.hex(light_color(YELLOW)))
+                draw(mut g, a.p[P_FLY_A], 0.0, 2.0 + 5.0 * std.f32.sin(t * 3.0), 1.3)
+                g.color(white())
+            } else { draw(mut g, a.p[P_STAR], cw * 0.5 - 4.0, -ch * 0.5 + 4.0, 0.62) }
+            g.pop()
+        }
+    }
+    let name = if b.open(p.at) { NAMES[p.at] } else { "Not yet" }
+    rk.words(mut g, l, name, mid, v.h * 0.5 + 142.0, 48.0, b2d.hex(GOLD), .Middle)
+    if b.lit() == 10 { fireworks(mut g, a, v, t) }
+    // The way to the animals.
+    g.color(b2d.hex(0x9A7A50))
+    rk.plain(mut g, l, if b.lit() == 10 { "All 10 forests shine" } else { "${b.lit()} of 10 forests shine" }, mid, v.h * 0.5 + 200.0, 28.0, b2d.hex(0x8A6A44), .Middle)
+    rk.put_with(mut g, a.p[P_UI_ARROW], mid + 420.0, v.h * 0.5 + 214.0 + 4.0 * std.f32.sin(t * 4.0), 1.5708, 0.8, 0.8)
+    g.color(white())
+    draw(mut g, a.awake[17], mid + 352.0, v.h * 0.5 + 244.0, 0.72)
+    rk.help(mut g, l, v, ["A", "Play", "X", "Animals", "B", "Back"])
+}
+/// All ten forests shine: the fireflies dance around the book.
+fn fireworks(mut g: b2d.Game, a: Art, v: rk.View, t: f32) needs { b2d.Host } {
+    for i in 0..12u32 {
+        let q = i.to_f32()
+        let z = t * 0.35 + q * 0.5236
+        let (x, y) = (v.w * 0.5 + std.f32.cos(z) * 476.0, v.h * 0.5 - 6.0 + std.f32.sin(z) * 296.0 + 9.0 * std.f32.sin(t * 3.0 + q))
+        let c = [YELLOW, BLUE, RED][(i % 3).to_u64()]
+        g.blend(.Add)
+        lamp(mut g, a.glow, x, y, 80.0, 1.0, b2d.hex(light_color(c)), 0.7)
+        for j in 0..3u32 { let p = std.f32.fract(t * 0.7 + q * 0.37 + j.to_f32() * 0.33); g.color(b2d.hex(light_color(c)).with_alpha(1.0 - p)); draw(mut g, a.p[P_SPARK], x - 60.0 * p * std.f32.cos(z + 1.57 + j.to_f32()), y + 70.0 * p, 0.8 * (1.0 - p)) }
+        g.blend(.Alpha)
+        g.color(b2d.hex(light_color(c)))
+        draw(mut g, a.p[P_FLY_A], x, y, 0.95)
+        g.color(white())
+    }
+}
+/// All fireflies and animals. Who is not found yet is only a dark shape.
+fn draw_beasts(mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, p: Pages, b: Book, t: f32) needs { b2d.Host } {
+    let (mid, top) = (v.w * 0.5, v.h * 0.5 - 270.0)
+    paper(mut g, v, 920.0, 560.0)
+    g.color(b2d.hex(0x2A356E))
+    g.round_rect(mid - 446.0, top + 4.0, 262.0, 524.0, 18.0)
+    for i in 0..10u64 {
+        let (x, y) = (mid - 380.0 + (i % 2).to_f32() * 130.0, top + 62.0 + (i / 2).to_f32() * 100.0)
+        let on = has(b.flies, i)
+        let c: u32 = match i { 1 | 6 => BLUE, 2 | 4 => RED, 5 => ANY, _ => YELLOW }
+        if on { g.blend(.Add); lamp(mut g, a.glow, x, y, 62.0, 1.0, if c == ANY { rainbow(t * 0.6) } else { b2d.hex(light_color(c)) }, 0.6); g.blend(.Alpha) }
+        g.color(if on { if c == ANY { rainbow(t * 0.6) } else { b2d.hex(light_color(c)) } } else { b2d.hex(0x141C48) })
+        draw(mut g, a.p[P_FLY_A], x, y + (if on { 4.0 * std.f32.sin(t * 3.0 + i.to_f32()) } else { 0.0 }), 1.08)
+        g.color(white())
+        if on { if i > 0 { draw(mut g, a.hats[i], x, y + 4.0 * std.f32.sin(t * 3.0 + i.to_f32()), 1.08) }; rk.plain(mut g, l, FLY_NAMES[i], x, y + 41.0, 22.0, l.paper, .Middle) }
+    }
+    for i in 0..22u64 {
+        let (x, y) = (mid - 122.0 + (i % 6).to_f32() * 106.0, top + 112.0 + (i / 6).to_f32() * 118.0)
+        let on = has(b.animals, i)
+        let k: f32 = if i + LAMPS == K_BAT { 0.6 } else { 0.72 }
+        g.color(b2d.hex(0xD8C096).with_alpha(0.6))
+        g.ellipse(x, y, 42.0, 9.0)
+        if on { g.color(white()); draw(mut g, if std.f32.fract(t * 0.25 + i.to_f32() * 0.31) > 0.75 { a.dance[i + LAMPS] } else { a.awake[i + LAMPS] }, x, y, k) } else { g.color(b2d.hex(0x5A4E70)); draw(mut g, if i + LAMPS == K_BAT { a.awake[K_BAT] } else { a.asleep[i + LAMPS] }, x, y, k) }
+    }
+    g.color(white())
+    rk.plain(mut g, l, "${b.caught} fireflies   ·   ${count(b.toys)} of 42 toys", mid + 138.0, top + 512.0, 26.0, b2d.hex(0x8A6A44), .Middle)
+    if p.hold > 0.0 {
+        g.color(b2d.hex(INKY).with_alpha(0.8))
+        g.round_rect(mid - 210.0, v.h * 0.5 - 40.0, 420.0, 80.0, 24.0)
+        g.color(b2d.hex(0xFF6A62))
+        g.round_rect(mid - 200.0, v.h * 0.5 - 30.0, 400.0 * p.hold / 2.0 + 0.1, 60.0, 18.0)
+        rk.words(mut g, l, "Start a new book", mid, v.h * 0.5 - 2.0, 32.0, l.paper, .Middle)
+    }
+    rk.help(mut g, l, v, ["B", "Back", "X", "Hold: a new book"])
+}
+
+// ---------------------------------------------------------------------------------------------- the end of a forest
+
+/// The picture of the forest gets its colour. `age` is the time since the card came.
+fn draw_card(mut g: b2d.Game, a: Art, l: rk.Look, v: rk.View, w: World, at: u64, age: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let (mid, my) = (v.w * 0.5, v.h * 0.5 - 60.0)
+    g.color(b2d.hex(0x0C1236).with_alpha(0.45 * rk.min(1.0, age * 2.0)))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let k = rk.pop(rk.min(1.0, age * 1.6))
+    g.push()
+    g.move_by(mid, my)
+    g.scale(k, k)
+    g.turn(-0.03 + 0.02 * std.f32.sin(t * 1.4))
+    g.blend(.Add)
+    lamp(mut g, a.glow, 0.0, 0.0, 460.0, 0.8, b2d.hex(0xFFD98A), 0.5)
+    g.blend(.Alpha)
+    frame(mut g, 0.0, 0.0, 470.0, 336.0, 0xFFFFFF)
+    picture(mut g, a, w.n, 0.0, 0.0, 470.0, 336.0, rk.smooth(rk.clamp((age - 0.9) / 1.6, 0.0, 1.0)))
+    // A line of light goes over the picture.
+    let q = (age - 0.9) / 1.6
+    if q > 0.0 && q < 1.0 { g.blend(.Add); lamp(mut g, a.glow, -235.0 + 470.0 * q, 0.0, 210.0, 1.0, b2d.hex(0xFFF0C0), 0.9); g.blend(.Alpha) }
+    g.color(white())
+    if age > 2.4 { let s = rk.pop(rk.min(1.0, (age - 2.4) * 2.5)); for i in 0..3u32 { let z = i.to_f32() - 1.0; rk.put_with(mut g, a.p[P_STAR], z * 92.0, -190.0 + 16.0 * std.f32.abs(z), 0.2 * z + 0.08 * std.f32.sin(t * 3.0 + z), 1.5 * s, 1.5 * s) } }
+    g.pop()
+    rk.words(mut g, l, NAMES[w.n], mid, my + 200.0, 46.0, b2d.hex(GOLD), .Middle)
+    if age < 2.4 { return }
+    for i in 0..3u64 {
+        let s = rk.pop(rk.clamp((age - 2.6) * 2.6 - i.to_f32() * 0.25, 0.0, 1.0))
+        if s <= 0.0 { continue }
+        g.push()
+        g.move_by(mid + (i.to_f32() - 1.0) * 176.0, my + 306.0)
+        g.scale(s, s)
+        button(mut g, a, 0.0, 0.0, 52.0, i == at, t)
+        match i {
+            0 => { g.color(b2d.hex(INKY)); g.triangle(-20.0, -32.0, 34.0, 0.0, -20.0, 32.0); g.color(white()); g.triangle(-14.0, -22.0, 24.0, 0.0, -14.0, 22.0) }
+            1 => { g.color(white()); g.line_width(8.0); g.arc(0.0, 0.0, 22.0, 0.6, 5.6); g.triangle(8.0, -26.0, 32.0, -20.0, 14.0, -2.0) }
+            _ => draw(mut g, a.p[P_UI_BOOK], 0.0, 0.0, 1.1)
+        }
+        g.pop()
+    }
+}

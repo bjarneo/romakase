@@ -162,13 +162,14 @@ Put each game in the folder for its system: `/userdata/roms/<system>/`.
 The folder names are in [Supported systems](#supported-systems). For example,
 SNES games go in `/userdata/roms/snes/`.
 
-`/userdata` is the data partition, also called SHARE. You can reach it in
-three ways:
+`/userdata` is the data partition, also called SHARE. You can add games in
+four ways:
 
 | Method | How |
 |---|---|
-| Web Drop | Press `START`, select `Upload games` and scan the QR code with a phone. On a computer, open `http://romakase.local`, type the login code from the screen and drag files in. |
+| Web Drop | Press `START`, open `Games`, select `Upload games` and scan the QR code with a phone. On a computer, open `http://romakase.local`, type the login code from the screen and drag files in. |
 | SSH and SCP | [Set a password](#login-and-security), then run `scp game.sfc romakase@romakase.local:/userdata/roms/snes/`. |
+| Second card in a handheld | Copy the games to `roms/<system>/` on a microSD card and [put it in the slot TF2](docs/anbernic-h700.md#add-games-on-a-second-card). |
 | Mount the partition | Connect the drive to a Linux computer and mount the ext4 partition labelled `SHARE`. Copy files into `roms/<system>/`. Boot RomakaseOS once first, so SHARE has grown and the folders exist. |
 
 `romakase-ui` watches `/userdata/roms/` with `inotify`, so new games appear
@@ -194,7 +195,7 @@ The image has no password. You set your own on the device.
 
 #### Set the password
 
-1. Press `START` and select `Remote access`.
+1. Press `START`, open `Connections` and select `Remote access`.
 2. Select `Password` and type 8 characters or more.
 
 One password opens SSH, `sudo` and Web Drop. It stays after a reboot and after
@@ -212,7 +213,7 @@ start removes the password, the PIN of [kids mode](#kids-mode) and the file.
 
 #### Log in to Web Drop
 
-1. Press `START` and select `Upload games`.
+1. Press `START`, open `Games` and select `Upload games`.
 2. Scan the QR code with a phone. The code logs you in.
 
 On a computer, open `http://romakase.local` and type the login code from the
@@ -239,11 +240,13 @@ set `system.ssh.enabled=0` or `system.webdrop.enabled=0` in
 
 ### Developer mode
 
-Press `START` and open `Developer mode`. When `No sleep` is on:
+Press `START`, open `System` and select `Developer mode`. When `No sleep` is on:
 
 - Wi-Fi does not save power, so SSH answers faster.
 - The picture does not become dark after 10 minutes.
 - A closed lid does not stop a laptop.
+- The power button does not let a handheld sleep. It asks before the device
+  turns off.
 
 The battery is empty sooner. The setting stays after a restart. Its name in
 [`romakase.conf`](#settings) is `system.nosleep`.
@@ -253,7 +256,8 @@ The battery is empty sooner. The setting stays after a restart. Its name in
 Each row is one folder under `/userdata/roms/`. The core is the libretro
 core that runs the games inside the native player, `romakase-play`.
 The shader is the built-in visual filter applied on top of the game.
-All values come from [`config/defaults.yml`](config/defaults.yml).
+The defaults come from [`config/defaults.yml`](config/defaults.yml) with
+[handheld overrides](docs/anbernic-h700.md#performance-defaults).
 
 | Folder | Group | Core | Shader | Other defaults |
 |---|---|---|---|---|
@@ -278,7 +282,7 @@ All values come from [`config/defaults.yml`](config/defaults.yml).
 | `pcenginecd` | NEC | `mednafen_pce_fast` | `crt` | |
 | `tg16` | NEC | `mednafen_pce_fast` | `crt` | |
 | `tg-cd` | NEC | `mednafen_pce_fast` | `crt` | |
-| `psx` | Sony | `mednafen_psx_hw` | `sharp` | `scaling: fit`, `aspect: 4:3` |
+| `psx` | Sony | `mednafen_psx_hw` (PC), `pcsx_rearmed` (H700) | `sharp` | `scaling: fit`, `aspect: 4:3` |
 | `dos` | Computer | `dosbox_pure` | `sharp` | `scaling: fit`, `aspect: 4:3` |
 | `c64` | Computer | `vice_x64` | `crt` | `scaling: fit`, fast disk loads |
 | `amiga` | Computer | `puae2021` | `crt` | `scaling: fit`, [Kickstart ROM](#amiga) |
@@ -381,24 +385,39 @@ Xbox pad they are A, B, X and Y.
 | Action | Pad | Keyboard |
 |---|---|---|
 | Change system | D-pad left / right | Left / Right |
-| Open a system, play a game | A (south) | Z or Enter |
-| Back | B (east) | X or Backspace |
 | Previous / next game | D-pad up / down | Up / Down |
-| Move 7 games at a time | D-pad left / right in the game list | Left / Right |
-| Change system in the game list | L1 / R1 | Q / W |
+| Move 6 games at a time | L1 / R1 | Q / W |
+| Play the highlighted game | A (south) | Z or Enter |
+| Show the system again | B (east) | X or Backspace |
 | Mark a favorite | Y (north) | S |
-| Show only favorites | SELECT in the game list | Right Shift |
-| Open the [profiles](#profiles) | SELECT on the main screen | Right Shift |
+| Show only favorites | SELECT while a game is selected | Right Shift |
+| Open the [profiles](#profiles) | SELECT while the system shows, or in Continue Playing | Right Shift |
 | Search | X (west) | A |
-| Settings | START | Tab or Esc |
+| Menu | START | Tab or Esc |
+
+The menu has its groups on the left and the rows of the selected group on the
+right. Press up or down to select a group, and press A or right to go to its
+rows. B goes back to the groups and then to the games. In `Colours`, left and
+right change the colour scheme.
 
 In the search and in the password fields, the keyboard types text. `Enter`
 confirms the text, and `Esc` closes the field.
 
 ### Power button
 
-A press of the power button asks before the device turns off. A game stands
-still while you answer.
+On an Anbernic H700 handheld, a short press lets the device sleep. This works
+in the launcher and in a game. Press the button again to wake the device. You
+return to the same screen, and the game continues where you left it.
+
+- To turn the handheld off, hold the button for 3 seconds, or press `START`,
+  open `System` and select `Power off`.
+- A sleeping handheld still uses a small amount of power. When the battery is
+  empty, you lose what you did after the last save.
+- When [`No sleep`](#developer-mode) is on, or while an update installs, the
+  handheld stays awake and shows the question below.
+
+On a PC, a press asks before the device turns off. A game stands still while
+you answer.
 
 - To continue, select **Keep playing** or press B.
 - To turn the device off, select **Turn off**. The game first gets 10 seconds
@@ -451,7 +470,7 @@ to turn a hotkey off.
 
 A phone can be a gamepad. It needs a browser and the same network, and no app.
 
-1. Press `START` and select `Phone gamepad`.
+1. Press `START`, open `Connections` and select `Phone gamepad`.
 2. Scan the QR code with the phone.
 
 Up to 4 phones can play at the same time, and each phone is one player. A phone
@@ -471,12 +490,12 @@ the files and settings of Web Drop.
 
 Players share LÖVE games, colour schemes and shaders for RomakaseOS. Browse
 them [on the website](https://bjarneo.github.io/romakase/games/) or in the
-launcher. Press `START`, select `Community`, and press L1 or R1 to change
-between the three lists.
+launcher. Press `START`, open `Games`, select `Community`, and press left or
+right to change between the three lists.
 
 ### Games
 
-1. Press `START` and select `Community`.
+1. Press `START`, open `Games` and select `Community`.
 2. Select a game and press A.
 3. Read the question, then press A to install the game.
 
@@ -498,7 +517,7 @@ folder. Kids mode hides `Community`.
 - **Colour schemes:** The launcher shows itself in the colours of the selected
   scheme. Press A to install it and to use it. Each profile can have another one.
 - **Shaders:** Press A to install the selected shader. Then select it under
-  `Shader` in the settings, or in the Game Menu while a game runs.
+  `Shader` in the group `Picture` of the menu, or in the Game Menu while a game runs.
 
 An arrow marks a new version. Press X to remove a colour scheme or a shader. A
 game whose shader is gone starts with `sharp`.
@@ -524,16 +543,26 @@ Each person can have a profile with own saves, save states, play history,
 favorites and colours. [Kids mode](#kids-mode) is also different for each profile.
 All profiles share the games and the other settings.
 
-1. Press `START` and select `Profile`, or press `SELECT` on the main screen.
-2. Select `Add a profile` and type a name.
+The launcher asks `Who plays?` at each start. Press left or right to select a
+profile, then press A. To choose one of the 50 avatars, press Y. `New` adds a
+profile.
 
-The new profile is active at once. The launcher starts with the profile of the last
-time, and it shows the name next to the clock.
+1. Press `START`, open `Players` and select `Profile`. In Continue Playing, `SELECT`
+   opens the same page.
+2. Select `Add a profile` and type a name.
+3. Choose an avatar and press A.
+
+The new profile is active at once. The launcher shows its name next to the clock. The
+question at the next start has the profile of the last time selected.
 
 - To change to another profile, press A on its name.
 - To give a profile a new name, press Y.
+- To change its avatar, press `SELECT`.
 - To delete a profile, press X and read the question. This also deletes its saves.
   The first profile and the active profile cannot go away.
+
+To start without the question, set `Ask at each start` to `Off` on the same page.
+The launcher then opens the profile of the last start.
 
 The first profile has the saves from before, in `/userdata/saves` and
 `/userdata/states`. The other profiles have a folder in `/userdata/profiles`.
@@ -544,12 +573,12 @@ The limit is 8 profiles. A profile has no password of its own.
 In kids mode, the launcher shows and starts only the games that you pick. A PIN
 of 4 digits protects the choice.
 
-1. Press `START` and select `Kids mode`.
+1. Press `START`, open `Players` and select `Kids mode`.
 2. Select `Kids mode` again to turn it on.
 3. Pick the games with A. A press on the name of a system picks all its games.
 4. Press `START` and choose a PIN.
 
-Continue Playing and the search hide all other games too. The settings keep only
+Continue Playing and the search hide all other games too. The menu keeps only
 the colour scheme, the music, the volume, `Phone gamepad`, `Profile`, `Kids mode`,
 `Restart` and `Power off`.
 Kids mode stays on after a restart.
@@ -559,7 +588,7 @@ After 5 wrong PINs, the launcher waits 30 seconds.
 
 A child can have its own [profile](#profiles). Kids mode, the picked games and the
 play time then apply only to that profile. The PIN is the same for all profiles, and
-a child needs it to change to another profile.
+a child needs it to open a profile without kids mode, also at the start.
 
 ### Limit the play time
 
@@ -570,7 +599,7 @@ The choices are 15 minutes to 3 hours, or no limit.
 - The game shows a countdown for 8 seconds when 5 minutes are left, and again in
   the last minute.
 - When the time is over, the game saves and closes. This is the auto-save of an
-  emulator or the save of a LÖVE game. When `autosave` is off, an emulator keeps
+  emulator or the save of a built-in game. When `autosave` is off, an emulator keeps
   only the battery save.
 - No game starts after that. Press A on a game and type the PIN to add 30 minutes.
 
@@ -581,7 +610,8 @@ The full time then comes back when the clock is right again.
 
 ### Pick games and reset the PIN
 
-Maki Stack, Neon Drift and Omarchy Dash are picked from the start. For your own
+Maki Stack, Neon Drift, Omarchy Dash, Drift, Dunes, Gems, Hop, Koi and Pulse are
+picked from the start. For your own
 games, the launcher also reads `<kidgame>true</kidgame>` from
 `roms/<system>/gamelist.xml`. Your choice in the launcher replaces that value.
 
@@ -599,13 +629,12 @@ RomakaseOS ships its own native frontend and player inside a single C++20 binary
 the launcher, software cores, H700 handhelds, and browser demo; OpenGL 3.3+
 Core for hardware-accelerated N64 and PSX on PC).
 
-- **Game browser (`romakase-ui`):** Styled after Omarchy's theme picker and
-  made for a TV. A band of skewed pixel-art slices, one per system, runs the
-  full width of the screen around a large card for the selected system.
-  Cartridge pins at the bottom show the position in the band. A system opens
-  into a game list with a large capture and a description. The screens use
-  Jersey 15, a pixel font that snaps to whole display pixels. Settings and
-  search use JetBrains Mono.
+- **Game browser (`romakase-ui`):** One screen, made for a TV. The art of the
+  selected system or the capture of the selected game fills the left side. The
+  games of the system stand on the right of a slanted line, and slices of the
+  next systems stand at the edges. The menu and the Game Menu use the same
+  slanted line. The screens use Jersey 15, a pixel font that snaps to whole
+  display pixels. Notes and the search use JetBrains Mono.
 - **Game details:** The launcher reads `<name>`, `<desc>`, `<genre>` and
   `<players>` from `roms/<system>/gamelist.xml`. It looks for captures in
   `media/<system>/screenshots` first and for box art in
@@ -624,17 +653,40 @@ Core for hardware-accelerated N64 and PSX on PC).
   DualShock), multi-disc control, core options, and one-click persistence back
   to `romakase.conf`.
 
-The UI and Game Menu share 12 colour schemes from Omarchy's themes:
+The UI and Game Menu share 57 colour schemes. They have the colours of the
+themes in [Pristine](https://github.com/bjarneo/pristine) and of themes that
+[Omarchy](https://omarchy.org) ships.
 
-| | | |
-|---|---|---|
-| Tokyo Night (default) | Catppuccin | Gruvbox |
-| Nord | Everforest | Kanagawa |
-| Matte Black | Ristretto | Retro 82 |
-| Hackerman | Lumon | Ethereal |
+37 dark schemes:
+
+| | | | |
+|---|---|---|---|
+| Romakase (default) | Amber Console | Ayu Dark | Ayu Mirage |
+| Catppuccin | Darcula | Dracula | Ethereal |
+| Ethereal Dark | Everforest | Evergreen Dark | Fire Goat Dark |
+| GitHub Dark | Gruvbox | Hackerman | Horizon |
+| Kanagawa | Kanagawa Dragon | Lumon | Material Ocean |
+| Matte Black | Monokai | Night Owl | Nord |
+| One Dark | Palenight | Poimandres | Retro 82 |
+| Ristretto | Romance | Rosé Pine | Solarized |
+| SynthWave ’84 | Tokyo Night | Trollsk | Vantablack |
+| Zenburn | | | |
+
+20 light schemes:
+
+| | | | |
+|---|---|---|---|
+| Ayu Light | Catppuccin Latte | Dayfox | Ethereal Light |
+| Everforest Light | Evergreen Light | Fire Goat Light | Flexoki |
+| GitHub Light | Gruvbox Light | Kanagawa Lotus | Light Owl |
+| Lupine | Material Lighter | One Light | PaperColor Light |
+| Rosé Pine Dawn | Solarized Light | Tokyo Night Day | White |
+
+In `romakase.conf`, write the name in small letters with hyphens, for example
+`ui.scheme=rose-pine-dawn` or `ui.scheme=synthwave-84`.
 
 To switch colour schemes, toggle background music, or adjust game defaults,
-press **START** to open the settings overlay. Changes save straight to
+press **START** to open the menu. Changes save straight to
 `/userdata/system/romakase.conf`.
 
 Players share more of them, see
@@ -662,8 +714,9 @@ launch it reads three layers. A later layer overrides an earlier one:
    `global.<key>` applies first, then `<system>.<key>`, then
    `<system>["<rom file>"].<key>` for one game.
 
-Then it launches `romakase-play` (or `love` for `.love` originals) directly with
-the resolved core, shader, hotkeys, and core options.
+Then it launches `romakase-play` directly with the resolved core, shader,
+hotkeys, and core options. In the `romakase` section, it launches `love` for a
+`.love` game, and a `.b2d` game starts by itself.
 
 ### Example
 
@@ -701,9 +754,9 @@ wifi.key=secret
 | `hotkeys.<action>` | button name | see [Controls](#controls) |
 | `core_opt.<option>` | any value | libretro core option |
 
-Game settings apply the next time a game starts. A `.love` game draws its own
-picture and saves its own progress, so only `show_fps` applies to it. The
-settings menu hides the other keys for the Romakase system.
+Game settings apply the next time a game starts. A LÖVE or b2d game draws
+its own picture and saves its own progress, so only `show_fps` applies to it. The
+menu hides the other keys for the Romakase system.
 
 **Save settings** in the Game Menu saves only the settings that you changed.
 
@@ -711,11 +764,14 @@ These system keys apply at the next boot:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ui.scheme` | `tokyo-night` | active colour scheme |
+| `ui.scheme` | `romakase` | active colour scheme |
 | `ui.music` | `on` | menu background music |
+| `ui.clock` | `24h` | clock format, `24h` or `12h` |
 | `ui.welcome` | not set | `done` after the introduction |
 | `profile.active`, `profile.list` | the first profile | the [profiles](#profiles), set them in the launcher |
 | `profile.<id>.name` | `Player <number>` | name of a profile, the first one has the id `main` |
+| `profile.<id>.avatar` | a different one for each profile | avatar of a profile, the names are in `packages/romakase-ui/app/avatars.hpp` |
+| `ui.pick_profile` | `1` | ask at each start which person plays |
 | `profile.<id>.ui.scheme` | `ui.scheme` | colour scheme of a profile |
 | `profile.<id>.kids.enabled`, `profile.<id>.kids.minutes` | `0` | kids mode of a profile |
 | `kids.enabled` | `0` | [kids mode](#kids-mode), set it in the launcher |
@@ -726,7 +782,7 @@ These system keys apply at the next boot:
 | `system.ssh.enabled` | `1` | SSH server, starts only with a password or an SSH key |
 | `system.nosleep` | `0` | [no sleep](#developer-mode), for work over SSH |
 | `system.webdrop.enabled` | `1` | browser upload portal at `http://romakase.local` |
-| `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or press **START > wi-fi** in the UI) |
+| `wifi.enabled`, `wifi.ssid`, `wifi.key` | `0`, empty, empty | Wi-Fi network (or open **START > Connections > Wi-Fi** in the launcher) |
 
 You can configure Wi-Fi and Bluetooth controllers directly from the **START**
 menu in `romakase-ui`, or over SSH with `nmtui` and `bluetoothctl`.
@@ -848,7 +904,7 @@ saved layer. The Recovery entry ignores it.
 
 To update from the launcher:
 
-1. Press **START** and open **System update**. The page looks for a newer release.
+1. Press **START**, open **System** and select **System update**. The page looks for a newer release.
 2. Select **Install**. You can play while the update installs.
 3. Select **Restart now**.
 
@@ -1107,11 +1163,14 @@ image. A fork needs its own key pair:
    ```
 
 `scripts/test-update.sh` tests the updater in a container.
+`scripts/test-card.sh` tests the second card of a handheld with files as cards.
 `scripts/test-kids.sh` tests kids mode and the introduction without a screen.
 `scripts/test-community.sh` tests the installation of community games, colour
 schemes and shaders against a local web server.
 `scripts/test-shaders.sh` compiles the community shaders for a PC and for a
 handheld.
+`scripts/test-games.sh` builds the launcher and the games with the packages of the
+PC image, then starts the games of both engines.
 
 ## Test in QEMU
 
@@ -1174,7 +1233,7 @@ packages/             PKGBUILDs built into out/repo
   romakase-games/       built-in RomakaseOS original games
   romakase-theme/       logo, icons, scenes, launcher font, system logos, and menu music
   romakase-ui/          native SDL2/OpenGL launcher, libretro runner (romakase-play), configgen, Web Drop, phone gamepad, and boot picture
-games/                source files for built-in RomakaseOS LÖVE games
+games/                source files of the built-in LÖVE games, and the names and pictures of the b2d games
 community/            links to the LÖVE games, and the colour schemes and shaders that players share
 installer/            installer of the ISO: screens, drive setup and initramfs hook
 overlay-rootfs/       files copied as-is into the root filesystem
@@ -1194,6 +1253,7 @@ scripts/
   preview-shader.sh     draw a picture with a shader
   test-iso.py           install from the ISO in QEMU
   make-installer-font.py  regenerate the font of the installer
+  make-avatars.py       regenerate the avatars of the profiles
   make-branding.py      regenerate the branding PNGs
 docs/screenshots/     README screenshots
 ```
@@ -1219,8 +1279,13 @@ RomakaseOS builds on the work of these projects:
 - **[libretro](https://www.libretro.com/) cores**: the emulator cores listed in
   [Supported systems](#supported-systems), hosted natively by `romakase-play`.
   Each core keeps its own licence.
+- **[PCSX-ReARMed](https://github.com/libretro/pcsx_rearmed)** ([GPL-2.0-or-later](https://github.com/libretro/pcsx_rearmed/blob/e18c57469424764a191275868fa292da5899cb42/COPYING)):
+  the default PlayStation core on H700 handhelds.
 - **[LÖVE](https://love2d.org/)**: the Lua game engine
-  that runs the built-in RomakaseOS original games.
+  that runs the RomakaseOS original games.
+- **[b2d](https://github.com/bjarneo/b2d)** (MIT): the 2D engine of ten more
+  built-in games: Cavern, Drift, Dunes, Gems, Hop, Horde, Koi, Pulse, Siege and
+  Swarm.
 - **[SDL2](https://www.libsdl.org/)** (zlib), **FreeType**, **libarchive**,
   **libwebp**, **libpng**, **libjpeg-turbo**, and **libsndfile**: libraries
   powering `romakase-ui` and `romakase-play`.
@@ -1229,13 +1294,10 @@ RomakaseOS builds on the work of these projects:
 - **[Jersey 15](https://github.com/scfried/soft-type-jersey)**: the pixel font
   of the launcher screens. SIL Open Font License (OFL).
 - **[JetBrains Mono](https://www.jetbrains.com/lp/mono/)**: the font of the
-  settings, the search and the Game Menu. SIL Open Font License (OFL).
+  search and of the notes in the menu. SIL Open Font License (OFL).
 - **[Omarchy](https://omarchy.org)**: the design language, the theme picker
-  layout and the 12 colour palettes, and the omakase idea of opinionated
+  layout and the colour palettes, and the omakase idea of opinionated
   defaults.
-- **[KNULLI](https://knulli.org)**: the inspiration for the architecture:
-  read-only root, RAM overlay, one data partition and configs generated at
-  launch.
 - **[gamescope](https://github.com/ValveSoftware/gamescope)** and
   **[cage](https://github.com/cage-kiosk/cage)**: the compositors.
 - **[Arch Linux](https://archlinux.org)** and

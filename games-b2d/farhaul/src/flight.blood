@@ -1,0 +1,692 @@
+/// The flight between the planets: the wheel, the star drive, the star roads, and the ways to land and to dock.
+/// What flies around is in space_fight.blood, raider.blood and space_event.blood. The pictures are in the other space files.
+namespace game
+
+/// A short film in which nobody steers.
+const SP_F_NONE: u32 = 0
+const SP_F_LAND: u32 = 1
+const SP_F_DOCK: u32 = 2
+const SP_F_RISE: u32 = 3
+const SP_F_UNDOCK: u32 = 4
+const SP_F_WRECK: u32 = 5
+const SP_F_ARRIVE: u32 = 6
+
+/// A straight piece of a star road.
+@derive(Copy)
+struct SpRoad { ax: f32, ay: f32, bx: f32, by: f32 }
+
+struct Flight {
+    x: f32
+    y: f32
+    angle: f32
+    vx: f32
+    vy: f32
+    time: f32
+    dice: b2d.Random
+    heaven: SpHeaven
+    /// Seconds since somebody steered, and whether the ship flies the course by itself.
+    idle: f32 = 9.0
+    auto: bool = false
+    /// How strong the star drive is, and how much of the ship is on a star road.
+    drive: f32 = 0.0
+    road: f32 = 0.0
+    /// The boost and its heat. A hot engine must cool down first.
+    boost: f32 = 0.0
+    heat: f32 = 0.0
+    hot: bool = false
+    fire: f32 = 0.0
+    /// The points of the course, and for which course and which lamps they are.
+    roads: Vec<SpRoad>
+    /// For a test: the computer opens the map.
+    peek: bool = false
+    walk: bool = false
+    /// How far the picture leans to a raider.
+    lean_x: f32 = 0.0
+    lean_y: f32 = 0.0
+    cars: SpTraffic
+    path: Vec<(f32, f32)>
+    path_to: u32 = 9999
+    /// The way that is left, in units.
+    left: f32 = 0.0
+    there: bool = false
+    shield: f32 = 0.0
+    calm_time: f32 = 9.0
+    shield_hit: f32 = 0.0
+    side: f32 = 0.0
+    hurt: f32 = 0.0
+    shake: rk.Shake
+    zoom: f32 = 0.6
+    half_w: f32 = 900.0
+    half_h: f32 = 650.0
+    cam_x: f32
+    cam_y: f32
+    film: u32 = 0
+    film_t: f32 = 0.0
+    film_at: u32 = 0
+    film_x: f32 = 0.0
+    film_y: f32 = 0.0
+    /// The answer of a film goes out once.
+    told: bool = false
+    /// A hit stops the picture for a moment.
+    stop: f32 = 0.0
+    /// The hands of the computer have flown this ship.
+    robot: bool = false
+    inside: bool = false
+    fight: SpFight
+    ev: SpEvent
+    tunnel: SpTunnel
+    hud: SpHud
+    seed: u64
+    /// All units that this flight has made, for the view through a window.
+    trip: f32 = 0.0
+}
+/// Start at the place that the journal has.
+fn Flight.new(b: Book, first: u64) -> Flight {
+    // Each start has its own chances.
+    let seed = first * 131 + (b.seconds * 10.0).to_u64() + b.coins.to_u64()
+    // Behind the title the ship starts beside a planet.
+    let q = PLANET[(b.sun * PER_SUN).to_u64()]
+    let (x, y, angle) = if b.begun { (b.x, b.y, b.angle) } else { (q.x - q.r * 0.9 - 200.0, q.y - q.r - 380.0, 0.5f32) }
+    let f = Flight { x, y, angle, vx: 0.0, vy: 0.0, time: (seed % 97).to_f32(), dice: b2d.Random.new(seed * 31 + 7), heaven: SpHeaven.new(), roads: [], path: [], shake: rk.Shake.new(), cam_x: x, cam_y: y, fight: SpFight.new(seed), ev: SpEvent.new(seed), tunnel: SpTunnel.new(seed), hud: SpHud.new(), cars: SpTraffic.new(seed), seed }
+    f.shield = b.ship.shield()
+    f.zoom = sp_zoom(b)
+    // Beside a planet, a station or a gate the ship comes from there.
+    for i in 0..PER_SUN {
+        let p = PLANET[(b.sun * PER_SUN + i).to_u64()]
+        if hypot(p.x - b.x, p.y - p.r - 260.0 - b.y) < 2.0 { f.start_film(SP_F_RISE, b.sun * PER_SUN + i) }
+    }
+    for i in 0..2u32 { let s = STATION[(b.sun * 2 + i).to_u64()]; if hypot(s.x - b.x, s.y + 520.0 - b.y) < 2.0 { f.start_film(SP_F_UNDOCK, b.sun * 2 + i) } }
+    let s = SUN[b.sun.to_u64()]
+    if b.sun < 5 && abs(hypot(s.gate_x - b.x, s.gate_y - b.y) - 700.0) < 3.0 { f.start_film(SP_F_ARRIVE, 201) }
+    if b.sun > 0 && abs(hypot(s.back_x - b.x, s.back_y - b.y) - 700.0) < 3.0 { f.start_film(SP_F_ARRIVE, 202) }
+    f
+}
+fn Flight.start_film(mut f: Flight, film: u32, at: u32) { f.film = film; f.film_t = 0.0; f.film_at = at; f.film_x = f.x; f.film_y = f.y; f.told = false; f.auto = false }
+/// How near the picture is: a large ship needs more place.
+fn sp_zoom(b: Book) -> f32 { [0.66f32, 0.64, 0.62, 0.6, 0.57, 0.55, 0.52, 0.52, 0.47][b.ship.frame.to_u64()] }
+/// A word for a test: the scene "space SUN CODE" has the course in the last three digits, and the test in the digits before them.
+fn Flight.trial(mut f: Flight, mut b: Book) {
+    if b.course < 1000 { return }
+    let what = b.course / 1000
+    b.course = b.course % 1000
+    if what <= SP_EVENTS { f.ev.wait = 0.8; f.ev.next = what - 1 }
+    if what > 30 && what < 38 { b.cannon = what - 31; b.cannons[(what - 31).to_u64()] = 3; f.fight.raid(b, f.x, f.y, 99, 5) }
+    if what == 30 { let q = 0.7 * b.sun.to_f32() + 0.4; f.x = cos(q) * (32000.0 + b.sun.to_f32() * 1500.0); f.y = sin(q) * (32000.0 + b.sun.to_f32() * 1500.0) }
+    if what >= 40 && what < 51 { f.fight.raid(b, f.x, f.y, what - 40, if what - 40 < 9 { 4 } else { 1 }) }
+    if what == 60 { f.fight.guard_wait = -1.0 }
+    if what == 61 && b.sun < 5 { let s = SUN[b.sun.to_u64()]; f.x = s.gate_x + 1700.0; f.y = s.gate_y + 1000.0; b.course = 201 }
+    if what == 62 { let n = std.num.min(5, b.sun + 1); f.tunnel.start(b.sun, n) }
+    if what == 63 && b.sun > 0 { let s = SUN[b.sun.to_u64()]; f.x = s.back_x + 1300.0; f.y = s.back_y + 900.0 }
+    if what == 64 { b.hull = 0.0 }
+    if what == 89 { f.walk = true }
+    if what == 78 { let n = b.sun * PER_SUN; let p = PLANET[n.to_u64()]; f.x = p.x; f.y = p.y - p.r - 260.0; f.angle = -TURN * 0.25; f.start_film(SP_F_RISE, n) }
+    if what == 79 { let n = b.sun * 2; let q = STATION[n.to_u64()]; f.x = q.x; f.y = q.y + 520.0; f.angle = TURN * 0.25; f.start_film(SP_F_UNDOCK, n) }
+    if what == 65 { let s = STATION[(b.sun * 2).to_u64()]; f.x = s.x - 500.0; f.y = s.y + 380.0; b.course = b.sun * 2 + 101 }
+    if what == 66 { let s = STATION[(b.sun * 2 + 1).to_u64()]; f.x = s.x - 500.0; f.y = s.y + 380.0; b.course = b.sun * 2 + 102 }
+    if what >= 70 && what < 75 { let p = PLANET[(b.sun * PER_SUN + what - 70).to_u64()]; f.x = p.x - p.r * 0.75; f.y = p.y - p.r * 0.9 }
+    if what == 76 || what == 77 { for i in 0..PER_SUN { if i != 2 { b.lamps[(b.sun * PER_SUN + i).to_u64()] = true; b.seen[(b.sun * PER_SUN + i).to_u64()] = true } }; f.roads = sp_roads(b); f.peek = what == 77 }
+    if what == 75 { f.x = SUN[b.sun.to_u64()].r + 900.0; f.y = 500.0; b.course = 0 }
+    if what >= 80 && what < 89 { b.ship.frame = 0; for _ in 0..what - 80 { b.ship.grow() }; for i in 0..GRID { if i % GRID_WIDE < b.ship.wide() && i / GRID_WIDE < b.ship.decks() && b.ship.cells[i].room == R_NONE { b.ship.cells[i] = Cell { room: ((i * 7 + 3) % 25 + 1).to_u32(), level: (i % 3 + 1).to_u32() } } } }
+    f.cam_x = f.x
+    f.cam_y = f.y
+}
+
+/// Where the course goes, from the sun of the journal: the place and its name. `.None` when there is no course.
+fn course_place(b: Book) -> Option<(f32, f32, str)> {
+    let c = b.course
+    if c >= 1 && c <= 30 && (c - 1) / PER_SUN == b.sun { let p = PLANET[c.to_u64() - 1]; return .Some((p.x, p.y, PLANET_NAME[c.to_u64() - 1].clone())) }
+    if c >= 101 && c <= 112 && (c - 101) / 2 == b.sun { let s = STATION[c.to_u64() - 101]; return .Some((s.x, s.y, STATION_NAME[c.to_u64() - 101].clone())) }
+    let s = SUN[b.sun.to_u64()]
+    if c == 201 && b.sun < 5 { return .Some((s.gate_x, s.gate_y, "Gate to ${SUN_NAME[b.sun.to_u64() + 1]}")) }
+    if c == 202 && b.sun > 0 { return .Some((s.back_x, s.back_y, "Gate to ${SUN_NAME[b.sun.to_u64() - 1]}")) }
+    .None
+}
+/// How near the ship must come to the place of the course.
+fn sp_near(b: Book) -> f32 {
+    let c = b.course
+    if c >= 1 && c <= 30 { PLANET[c.to_u64() - 1].r + 330.0 } else if c > 200 { 300.0 } else { 480.0 }
+}
+
+// ---------------------------------------------------------------------------------------------- the star roads
+
+/// The roads of this sun: the planets with a lamp are joined, and each station hangs on the nearest one.
+fn sp_roads(b: Book) -> Vec<SpRoad> {
+    let out: Vec<SpRoad> = []
+    let lit: Vec<(f32, f32)> = []
+    for i in 0..PER_SUN { let n = (b.sun * PER_SUN + i).to_u64(); if b.lamps[n] { lit.push((PLANET[n].x, PLANET[n].y - PLANET[n].r - 420.0)) } }
+    if lit.len() == 0 { return out }
+    // The shortest net: join the nearest one that is not in it yet.
+    let has: Vec<(f32, f32)> = [lit[0]]
+    let rest: Vec<(f32, f32)> = []
+    for i in 1..lit.len() { rest.push(lit[i]) }
+    while rest.len() > 0 {
+        let (best, at, from) = (1.0e12f32, 0u64, 0u64)
+        for i in 0..rest.len() { for j in 0..has.len() { let d = hypot(rest[i].0 - has[j].0, rest[i].1 - has[j].1); if d < best { best = d; at = i; from = j } } }
+        let p = rest[at]
+        sp_road(mut out, has[from], p, SUN[b.sun.to_u64()].r)
+        has.push(p)
+        let _ = try rest.swap_remove(at)
+    }
+    let ends: Vec<(f32, f32)> = []
+    for i in 0..2u32 { let s = STATION[(b.sun * 2 + i).to_u64()]; ends.push((s.x, s.y + 560.0)) }
+    let s = SUN[b.sun.to_u64()]
+    if b.gate_open(b.sun) { let k = 1.0 - 1000.0 / hypot(s.gate_x, s.gate_y); ends.push((s.gate_x * k, s.gate_y * k)) }
+    for e in ends {
+        let (best, from) = (1.0e12f32, 0u64)
+        for j in 0..has.len() { let d = hypot(e.0 - has[j].0, e.1 - has[j].1); if d < best { best = d; from = j } }
+        sp_road(mut out, has[from], e, s.r)
+    }
+    out
+}
+/// A road between two points. It goes around the sun.
+fn sp_road(mut out: Vec<SpRoad>, a: (f32, f32), e: (f32, f32), r: f32) {
+    let (dx, dy) = (e.0 - a.0, e.1 - a.1)
+    let k = rk.clamp(-(a.0 * dx + a.1 * dy) / rk.max(1.0, dx * dx + dy * dy), 0.0, 1.0)
+    let (px, py) = (a.0 + dx * k, a.1 + dy * k)
+    let far = hypot(px, py)
+    let need = r * 1.3 + 2400.0
+    if far < need && k > 0.02 && k < 0.98 {
+        let (ux, uy) = if far > 1.0 { (px / far, py / far) } else { (0.0f32, 1.0f32) }
+        let m = (ux * need * 1.15, uy * need * 1.15)
+        out.push(SpRoad { ax: a.0, ay: a.1, bx: m.0, by: m.1 })
+        out.push(SpRoad { ax: m.0, ay: m.1, bx: e.0, by: e.1 })
+    } else { out.push(SpRoad { ax: a.0, ay: a.1, bx: e.0, by: e.1 }) }
+}
+/// How far a point is from a road, and how far along it is from 0 to 1.
+fn SpRoad.far(r: SpRoad, x: f32, y: f32) -> (f32, f32) {
+    let (dx, dy) = (r.bx - r.ax, r.by - r.ay)
+    let k = rk.clamp(((x - r.ax) * dx + (y - r.ay) * dy) / rk.max(1.0, dx * dx + dy * dy), 0.0, 1.0)
+    (hypot(r.ax + dx * k - x, r.ay + dy * k - y), k)
+}
+/// The quickest way from a point to the course, over the roads where that is better.
+fn sp_way(b: Book, roads: Vec<SpRoad>, x: f32, y: f32) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    if course_place(b) is .Some((gx, gy, _)) {
+        // Point 0 is the start, point 1 the goal, and then four for each road: its ends, and where it is nearest to the two.
+        let p: Vec<(f32, f32)> = [(x, y), (gx, gy)]
+        for r in roads {
+            let (_, k0) = r.far(x, y)
+            let (_, k1) = r.far(gx, gy)
+            for k in [0.0f32, 1.0, k0, k1] { p.push((r.ax + (r.bx - r.ax) * k, r.ay + (r.by - r.ay) * k)) }
+        }
+        let n = p.len()
+        let cost: Vec<f32> = Vec.filled<f32>(n, 1.0e12)
+        let from: Vec<u64> = Vec.filled<u64>(n, 0)
+        let done: Vec<bool> = Vec.filled<bool>(n, false)
+        cost[0] = 0.0
+        for _ in 0..n {
+            let (best, at) = (1.0e12f32, n)
+            for i in 0..n { if !done[i] && cost[i] < best { best = cost[i]; at = i } }
+            if at == n { break }
+            done[at] = true
+            for i in 0..n {
+                if done[i] { continue }
+                let same = at > 1 && i > 1 && (at - 2) / 4 == (i - 2) / 4
+                let c = best + hypot(p[i].0 - p[at].0, p[i].1 - p[at].1) * (if same { 0.52 } else { 1.0 }) + 250.0
+                if c < cost[i] { cost[i] = c; from[i] = at }
+            }
+        }
+        let way: Vec<u64> = []
+        let at: u64 = 1
+        while at != 0 && way.len() < 40 { way.push(at); at = from[at] }
+        for i in 0..way.len() { out.push(p[way[way.len() - 1 - i]]) }
+    }
+    out
+}
+fn Flight.plan(mut f: Flight, b: Book) {
+    f.path_to = b.course
+    f.there = false
+    f.path = sp_way(b, f.roads, f.x, f.y)
+}
+/// The way that is left on the course.
+fn Flight.way_left(f: Flight, b: Book) -> f32 {
+    let (d, x, y) = (0.0f32, f.x, f.y)
+    for p in f.path { d += hypot(p.0 - x, p.1 - y); x = p.0; y = p.1 }
+    rk.max(0.0, d - sp_near(b))
+}
+/// The direction to a point, but around the sun, the planets and the stations.
+fn Flight.around(f: Flight, b: Book, tx: f32, ty: f32) -> f32 {
+    let want = atan2(ty - f.y, tx - f.x)
+    let goal = hypot(tx - f.x, ty - f.y)
+    let list: Vec<(f32, f32, f32)> = [(0.0f32, 0.0f32, SUN[b.sun.to_u64()].r * 1.25 + 900.0)]
+    for i in 0..PER_SUN { let n = b.sun * PER_SUN + i; if n + 1 != b.course { let p = PLANET[n.to_u64()]; list.push((p.x, p.y, p.r + 420.0)) } }
+    let (best, turn) = (1.0e12f32, want)
+    for o in list {
+        let (dx, dy) = (o.0 - f.x, o.1 - f.y)
+        let d = hypot(dx, dy)
+        if d - o.2 > goal || d > best || d > o.2 + 9000.0 || hypot(tx - o.0, ty - o.1) < o.2 { continue }
+        let q = atan2(dy, dx)
+        let off = rk.turn_to(q, want)
+        let need = if d <= o.2 { TURN * 0.29 } else { std.f32.asin(rk.min(1.0, o.2 / d)) }
+        if abs(off) < need { best = d; turn = q + (if off >= 0.0 { need } else { -need }) }
+    }
+    turn
+}
+
+// ---------------------------------------------------------------------------------------------- one frame
+
+/// One frame with the hauler at the wheel.
+fn Flight.update(mut f: Flight, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) -> Go {
+    f.inside = false
+    f.step(mut b, mut ears, h, rk.min(dt, 0.05))
+}
+/// One frame while the hauler walks around in the ship: it flies on along the course. `alarm` is true when somebody must come to the seat.
+fn Flight.drift(mut f: Flight, mut b: Book, mut ears: Ears, dt: f32) -> bool {
+    f.inside = true
+    let _ = f.step(mut b, mut ears, rk.Hand {}, rk.min(dt, 0.05))
+    f.fight.alarm > 0.0 || b.hull < 0.3
+}
+fn Flight.step(mut f: Flight, mut b: Book, mut ears: Ears, hand: rk.Hand, dt0: f32) -> Go {
+    f.trial(mut b)
+    // A hard hit holds the time for a moment.
+    f.stop = rk.max(0.0, f.stop - dt0)
+    let dt = if f.stop > 0.0 { dt0 * 0.12 } else { dt0 }
+    f.time += dt
+    f.hurt = rk.max(0.0, f.hurt - dt * 4.0)
+    f.shield_hit = rk.max(0.0, f.shield_hit - dt * 3.2)
+    f.calm_time += dt
+    // The shield grows slowly in a fight, and quickly when nobody hits it for 4 seconds.
+    if f.shield < b.ship.shield() { f.shield = rk.min(b.ship.shield(), f.shield + (6.0 + b.ship.shield() * 0.14) * (if f.calm_time > 4.0 { 1.0 } else { 0.25 }) * dt) }
+    f.hud.update(b, dt)
+    if f.tunnel.on { return f.tunnel_step(mut b, mut ears, hand, dt) }
+    if f.film != SP_F_NONE { return f.film_step(mut b, mut ears, dt) }
+    if b.hull <= 0.0 { f.start_film(SP_F_WRECK, 0); f.fight.burst(f.x, f.y, 1.6, 0xFF8A3D); ears.play("sp_wreck"); f.shake.add(24.0); return .Stay }
+    let h = f.ev.hands(hand)
+    let go = f.wheel(mut b, mut ears, h, dt)
+    f.fight_step(mut b, mut ears, h, dt)
+    f.event_step(mut b, mut ears, hand, dt)
+    if b.begun { f.traffic_step(mut b, mut ears, dt) }
+    b.x = f.x
+    b.y = f.y
+    b.angle = f.angle
+    if h.c_hit { return .Inside }
+    if h.r_hit { ears.play("sp_page"); return .Chart }
+    go
+}
+/// The wheel, the star drive, the engines, and what stands in the way.
+fn Flight.wheel(mut f: Flight, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) -> Go {
+    if f.roads.len() == 0 && b.lit_at(b.sun) > 0 { f.roads = sp_roads(b); f.path_to = 9999 }
+    if b.course != 0 && f.path_to != b.course { if course_place(b) is .None { b.course = 0 } }
+    if f.path_to != b.course { f.plan(b) }
+    let steer = hypot(h.x, h.y) > 0.3
+    let danger = f.fight.near > 0.0
+    if steer || h.a || h.b || h.l { f.idle = 0.0; if f.auto { f.auto = false; f.path_to = 9999 } } else { f.idle += dt }
+    if b.course == 0 || danger || f.there { f.auto = false } else if f.idle > 1.2 && !f.auto { f.auto = true; f.plan(b); ears.play("sp_drive") }
+    f.left = f.way_left(b)
+    // The road: how much of the ship is on one.
+    let lane: f32 = 0.0
+    for r in f.roads { let (d, _) = r.far(f.x, f.y); lane = rk.max(lane, rk.clamp((620.0 - d) / 200.0, 0.0, 1.0)) }
+    let was = f.road
+    f.road += (lane - f.road) * rk.ease(3.0, dt)
+    if was < 0.5 && f.road >= 0.5 { ears.play("sp_road") }
+    let speed = b.ship.speed()
+    let turn = b.ship.turn()
+    let (tx, ty) = (0.0f32, 0.0f32)
+    if f.auto {
+        f.drive = if f.ev.hold > 0.0 { rk.max(0.0, f.drive - dt * 1.4) } else { rk.min(1.0, f.drive + dt * 0.55) }
+        // The next point of the way.
+        while f.path.len() > 1 && hypot(f.path[0].0 - f.x, f.path[0].1 - f.y) < 500.0 + speed * 0.5 { let _ = try f.path.remove(0) }
+        if f.path.len() > 0 {
+            let p = f.path[0]
+            let q = f.around(b, p.0, p.1)
+            f.angle += rk.clamp(rk.turn_to(f.angle, q), -turn * dt, turn * dt) * 1.15
+            let straight = rk.max(0.12, cos(rk.turn_to(f.angle, q)))
+            let fast = speed * (if f.ev.hold > 0.0 { 0.75 } else { rk.mix(1.0, b.ship.drive() * (1.0 + f.road), rk.smooth(f.drive)) }) * straight
+            let v = rk.min(fast, 140.0 + f.left * 0.95)
+            tx = cos(f.angle) * v
+            ty = sin(f.angle) * v
+        }
+        if f.left < 60.0 && !f.there { f.there = true; f.auto = false; ears.play("sp_there"); if b.course > 0 && f.inside { b.say("We are there", 100, 0x9BE564) } }
+    } else {
+        f.drive = rk.max(0.0, f.drive - dt * 1.8)
+        if steer {
+            f.angle += rk.clamp(rk.turn_to(f.angle, atan2(h.y, h.x)), -turn * dt, turn * dt)
+            f.there = false
+        }
+        let push = if steer { hypot(h.x, h.y) } else { 0.0 }
+        let v = speed * (push + 0.95 * f.boost) * (1.0 + f.road * 0.9)
+        tx = cos(f.angle) * v
+        ty = sin(f.angle) * v
+    }
+    // The boost gives heat. A hot engine rests.
+    let want = h.b && !f.hot
+    if want && f.boost < 0.05 { ears.play("sp_boost"); f.shake.add(5.0) }
+    f.boost += ((if want { 1.0 } else { 0.0 }) - f.boost) * rk.ease(if want { 7.0 } else { 3.0 }, dt)
+    f.heat = rk.clamp(f.heat + (if want { 0.27 } else if f.hot { -0.33 } else { -0.24 }) * dt, 0.0, 1.0)
+    if f.heat >= 1.0 && !f.hot { f.hot = true; ears.play("sp_hot"); b.say("The engine is hot", 99, 0xFF8A5C) }
+    if f.hot && f.heat < 0.25 { f.hot = false }
+    // Weight: a large ship needs longer to get fast, and it slides.
+    let weight = 1.0 + b.ship.places().to_f32() * 0.022
+    let grip = if steer || f.auto || f.boost > 0.2 { 2.3 / weight } else { 0.9 / weight }
+    f.vx += (tx - f.vx) * rk.ease(grip, dt)
+    f.vy += (ty - f.vy) * rk.ease(grip, dt)
+    let v = hypot(f.vx, f.vy)
+    f.fire += (rk.clamp(if steer || f.auto { 0.45 + 0.55 * rk.min(1.0, v / speed) } else { v / speed * 0.3 }, 0.0, 1.0) - f.fire) * rk.ease(6.0, dt)
+    f.x += f.vx * dt
+    f.y += f.vy * dt
+    f.trip += v * dt
+    ears.hum("sp_engine", 0.2 + 0.5 * f.fire + 0.35 * f.boost, 0.8 + 0.35 * f.fire + 0.5 * f.boost + 0.35 * f.drive)
+    if f.drive > 0.1 { ears.hum("sp_warp", 0.7 * f.drive, 0.8 + 0.3 * f.road) }
+    f.solid(mut b, mut ears, dt)
+    f.doors(mut b, mut ears, h)
+}
+/// Planets push the ship away softly, and the sun is hot.
+fn Flight.solid(mut f: Flight, mut b: Book, mut ears: Ears, dt: f32) {
+    let half = SP_HALF[b.ship.frame.to_u64()]
+    for i in 0..PER_SUN {
+        let p = PLANET[(b.sun * PER_SUN + i).to_u64()]
+        let (dx, dy) = (f.x - p.x, f.y - p.y)
+        let d = rk.max(1.0, hypot(dx, dy))
+        let deep = p.r + half + 30.0 - d
+        if deep > 0.0 { f.vx += dx / d * deep * 9.0 * dt * 4.0; f.vy += dy / d * deep * 9.0 * dt * 4.0; if deep > 60.0 { f.x += dx / d * (deep - 60.0); f.y += dy / d * (deep - 60.0) } }
+    }
+    let s = SUN[b.sun.to_u64()]
+    let d = rk.max(1.0, hypot(f.x, f.y))
+    let hot = s.r * 1.22 + half + 260.0
+    if d < hot {
+        let k = (hot - d) / 400.0
+        f.vx += f.x / d * 2600.0 * k * dt
+        f.vy += f.y / d * 2600.0 * k * dt
+        f.fight.sun_wait -= dt
+        if f.fight.sun_wait <= 0.0 { f.fight.sun_wait = 0.6; f.hit(mut b, mut ears, 5.0 + 8.0 * k, atan2(-f.y, -f.x)); if f.fight.sun_said <= 0.0 { f.fight.sun_said = 8.0; b.say(if b.sun == 5 { "The black star pulls at us" } else { "Too hot here" }, 99, 0xFF8A5C) } }
+        if d < s.r * 1.05 + half { f.x = f.x / d * (s.r * 1.05 + half); f.y = f.y / d * (s.r * 1.05 + half) }
+    }
+    f.fight.sun_said -= dt
+}
+/// Something hits the ship. The shield takes it first, and then the hull.
+fn Flight.hit(mut f: Flight, mut b: Book, mut ears: Ears, hard: f32, side: f32) {
+    if f.film != SP_F_NONE { return }
+    let k = hard * (if b.calm { 0.5 } else { 1.0 }) * (if f.inside { 0.6 } else { 1.0 })
+    f.calm_time = 0.0
+    f.side = side
+    let rest = k
+    if f.shield > 0.0 {
+        let part = rk.min(f.shield, k)
+        f.shield -= part
+        rest -= part
+        f.shield_hit = 1.0
+        ears.play_with("sp_shield", 0.9, 1.0, 0.0)
+        if f.shield <= 0.0 { ears.play("sp_shield_down") }
+    }
+    if rest > 0.0 {
+        b.hull = rk.max(0.0, b.hull - rest / b.ship.life())
+        f.hurt = 1.0
+        f.shake.add(6.0 + rk.min(12.0, rest * 0.5))
+        f.stop = 0.035
+        ears.play("sp_hurt")
+        f.fight.sparks(f.x + cos(side) * 90.0, f.y + sin(side) * 70.0, 6, 0xFFC83B)
+    } else { f.shake.add(3.0) }
+}
+
+// ---------------------------------------------------------------------------------------------- doors
+
+/// What the ship can do here: 0 nothing, 1 land, 2 dock, 3 the gate, 4 the gate back, 5 a planet that is closed, 6 a gate that is closed.
+fn Flight.door(f: Flight, b: Book) -> (u32, u32) {
+    for i in 0..PER_SUN {
+        let n = b.sun * PER_SUN + i
+        let p = PLANET[n.to_u64()]
+        if hypot(p.x - f.x, p.y - f.y) < p.r + 560.0 { return (if n == LAST && !sp_last_open(b) { 5 } else { 1 }, n) }
+    }
+    for i in 0..2u32 { let s = STATION[(b.sun * 2 + i).to_u64()]; if hypot(s.x - f.x, s.y - f.y) < 760.0 { return (2, b.sun * 2 + i) } }
+    let s = SUN[b.sun.to_u64()]
+    if b.sun < 5 && hypot(s.gate_x - f.x, s.gate_y - f.y) < 1100.0 { return (if b.gate_open(b.sun) { 3 } else { 6 }, b.sun + 1) }
+    if b.sun > 0 && hypot(s.back_x - f.x, s.back_y - f.y) < 1100.0 { return (4, b.sun - 1) }
+    (0, 0)
+}
+/// The last planet opens when lamps burn on the other four planets of its sun.
+fn sp_last_open(b: Book) -> bool { b.lit_at(5) >= 4 || b.lamps[LAST.to_u64()] }
+fn Flight.doors(mut f: Flight, mut b: Book, mut ears: Ears, h: rk.Hand) -> Go {
+    let (what, at) = f.door(b)
+    let slow = hypot(f.vx, f.vy) < b.ship.speed() * 1.5
+    // The ship holds its fire near a door, so A can open it.
+    f.hud.door = if f.fight.near > 0.0 && what != 3 && what != 4 { 0 } else { what }
+    f.hud.door_at = at
+    match f.hud.door {
+        1 => { if h.a_hit && slow { ears.play("sp_land"); f.start_film(SP_F_LAND, at) } }
+        2 => { if h.a_hit && slow { ears.play("sp_dock"); f.start_film(SP_F_DOCK, at) } }
+        5 => { if h.a_hit { ears.play("sp_no"); b.say("The Hush holds this planet", 99, 0xB0A0FF); b.say("Light the other four lamps here", 99, 0xB0A0FF) } }
+        6 => { if h.a_hit { ears.play("sp_no") } }
+        3 | 4 => {
+            let s = SUN[b.sun.to_u64()]
+            let (x, y) = if what == 3 { (s.gate_x, s.gate_y) } else { (s.back_x, s.back_y) }
+            let d = hypot(x - f.x, y - f.y)
+            // An open gate pulls the ship in.
+            if d < 900.0 { f.vx += (x - f.x) / rk.max(1.0, d) * 7.0; f.vy += (y - f.y) / rk.max(1.0, d) * 7.0 }
+            if d < 240.0 && !f.inside { ears.play("sp_gate"); f.tunnel.start(b.sun, at); f.fight.clear() }
+        }
+        _ => {}
+    }
+    .Stay
+}
+
+// ---------------------------------------------------------------------------------------------- films
+
+fn sp_film_long(film: u32) -> f32 { match film { 1 => 2.7, 2 => 1.9, 3 => 2.0, 4 => 1.5, 5 => 2.2, 6 => 1.5, _ => 0.0 } }
+fn Flight.film_step(mut f: Flight, mut b: Book, mut ears: Ears, dt: f32) -> Go {
+    f.film_t += dt
+    let long = sp_film_long(f.film)
+    let k = rk.min(1.0, f.film_t / long)
+    f.fire = 0.8
+    f.drive = 0.0
+    f.boost = 0.0
+    f.fight.bits_step(dt)
+    match f.film {
+        1 => {
+            let p = PLANET[f.film_at.to_u64()]
+            // A turn towards the planet, and then down to it.
+            let q = atan2(p.y - f.film_y, p.x - f.film_x)
+            f.angle += rk.turn_to(f.angle, q + 0.5 * (1.0 - k)) * rk.ease(5.0, dt)
+            let e = rk.smooth(k)
+            f.x = rk.mix(f.film_x, p.x - cos(q) * p.r * 0.35, e * 0.96)
+            f.y = rk.mix(f.film_y, p.y - sin(q) * p.r * 0.35, e * 0.96)
+            if k > 0.35 { f.shake.add(14.0 * dt * 6.0 * (k - 0.3)); ears.hum("sp_burn", k, 0.8 + 0.4 * k) }
+        }
+        2 => {
+            let s = STATION[f.film_at.to_u64()]
+            let e = rk.smooth(k)
+            f.angle += rk.turn_to(f.angle, atan2(s.y + 130.0 - f.y, s.x - f.x)) * rk.ease(6.0, dt)
+            f.x = rk.mix(f.film_x, s.x, e)
+            f.y = rk.mix(f.film_y, s.y + 130.0, e)
+        }
+        3 => {
+            let p = PLANET[f.film_at.to_u64()]
+            let e = 1.0 - (1.0 - k) * (1.0 - k)
+            f.x = p.x
+            f.y = rk.mix(p.y - p.r * 0.5, p.y - p.r - 260.0, e)
+            f.angle = -TURN / 4.0
+            ears.hum("sp_burn", 1.0 - k, 1.3 - 0.4 * k)
+        }
+        4 => { let s = STATION[f.film_at.to_u64()]; let e = rk.smooth(k); f.x = s.x; f.y = rk.mix(s.y + 130.0, s.y + 520.0, e); f.angle = TURN / 4.0 }
+        5 => {
+            f.angle += dt * 1.6
+            f.x += f.vx * dt
+            f.y += f.vy * dt
+            f.vx *= 1.0 - dt
+            f.vy *= 1.0 - dt
+            if f.dice.chance(dt * 9.0) { let (px, py) = (f.x + f.dice.range(-110.0, 110.0), f.y + f.dice.range(-80.0, 80.0)); f.fight.burst(px, py, 0.7, 0xFF8A3D); ears.play_with("sp_boom", 0.7, 1.2, 0.0); f.shake.add(8.0) }
+        }
+        6 => { f.vx = cos(f.angle) * 500.0 * (1.0 - k); f.vy = sin(f.angle) * 500.0 * (1.0 - k); f.x = f.film_x + cos(f.angle) * 380.0 * (rk.smooth(k) - 1.0); f.y = f.film_y + sin(f.angle) * 380.0 * (rk.smooth(k) - 1.0) }
+        _ => {}
+    }
+    if f.film >= SP_F_RISE && f.film != SP_F_WRECK {
+        b.x = f.x
+        b.y = f.y
+        b.angle = f.angle
+        if k >= 1.0 { let film = f.film; f.film = SP_F_NONE; f.idle = 0.0; f.vx = cos(f.angle) * 260.0; f.vy = sin(f.angle) * 260.0; if film == SP_F_ARRIVE { f.vx *= 0.3; f.vy *= 0.3 } }
+        return .Stay
+    }
+    if k >= 1.0 && !f.told {
+        f.told = true
+        return match f.film { 1 => Go.Land { planet: f.film_at }, 2 => Go.Dock { station: f.film_at }, _ => Go.Wrecked }
+    }
+    // Behind the title nobody takes the answer, so the ship comes back.
+    if f.film_t > long + 2.5 {
+        let (film, at) = (f.film, f.film_at)
+        if film == SP_F_WRECK { b.hull = 1.0; f.film = SP_F_NONE; f.told = false; f.fight.clear() } else { f.start_film(if film == SP_F_LAND { SP_F_RISE } else { SP_F_UNDOCK }, at); if b.course == at + 1 || b.course == at + 101 { b.course = 0 } }
+    }
+    .Stay
+}
+/// The size of the ship in a film, and where the camera is.
+fn Flight.film_size(f: Flight) -> f32 {
+    let k = rk.min(1.0, f.film_t / rk.max(0.1, sp_film_long(f.film)))
+    match f.film { 1 => rk.mix(1.0, 0.07, rk.smooth(rk.clamp(k * 1.15 - 0.1, 0.0, 1.0))), 2 => rk.mix(1.0, 0.3, rk.smooth(k)), 3 => rk.mix(0.1, 1.0, rk.smooth(k)), 4 => rk.mix(0.3, 1.0, rk.smooth(k)), 6 => rk.mix(0.2, 1.0, rk.smooth(k)), _ => 1.0 }
+}
+
+// ---------------------------------------------------------------------------------------------- the picture
+
+/// The picture of space with all in it. `hud` is false behind the title.
+fn Flight.draw(mut f: Flight, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, hud: bool, dt: f32) needs { b2d.Host } {
+    f.shake.update(g)
+    if f.tunnel.on { f.tunnel_draw(mut g, v, l, a, b, hud); return }
+    let speed = hypot(f.vx, f.vy)
+    // The camera looks ahead, and it goes away when the ship is fast.
+    let ahead = rk.min(1.0, speed / 2600.0)
+    let want = sp_zoom(b) * (1.0 - 0.2 * rk.smooth(f.drive) - 0.05 * f.boost - 0.05 * f.road * f.drive) * (if f.film == SP_F_LAND { 1.0 + 0.6 * rk.min(1.0, f.film_t / 2.7) } else if f.film == SP_F_RISE { 1.25 - 0.25 * rk.min(1.0, f.film_t / 2.0) } else if f.film == SP_F_DOCK { 1.0 + 0.25 * rk.min(1.0, f.film_t / 1.9) } else { 1.0 })
+    // Beside a planet the picture shows more, so that one sees how round it is.
+    let wide: f32 = 0.0
+    for i in 0..PER_SUN { let p = PLANET[(b.sun * PER_SUN + i).to_u64()]; wide = rk.max(wide, rk.clamp((p.r + 1500.0 - hypot(p.x - f.x, p.y - f.y)) / 900.0, 0.0, 1.0)) }
+    let sun = rk.clamp((SUN[b.sun.to_u64()].r + 2200.0 - hypot(f.x, f.y)) / 1300.0, 0.0, 1.0)
+    want *= 1.0 - rk.max(0.3 * rk.smooth(wide), 0.45 * rk.smooth(sun))
+    // In a fight the picture shows more, and it leans to the nearest raider.
+    let (near, foe_x, foe_y, big) = (1700.0f32, 0.0f32, 0.0f32, false)
+    for e in f.fight.foes { let d = hypot(e.x - f.x, e.y - f.y); if e.kind < SP_K_JELLY && d < near * (if e.kind >= SP_K_GUARD { 1.6 } else { 1.0 }) { near = rk.min(1700.0, d); foe_x = e.x - f.x; foe_y = e.y - f.y; big = big || e.kind >= SP_K_GUARD } }
+    if big { want *= 0.8 } else if foe_x != 0.0 { want *= 0.92 }
+    f.lean_x += (foe_x * 0.34 - f.lean_x) * rk.ease(1.6, dt)
+    f.lean_y += (foe_y * 0.34 - f.lean_y) * rk.ease(1.6, dt)
+    f.zoom += (want - f.zoom) * rk.ease(2.2, dt)
+    f.half_w = v.w * 0.5 / f.zoom
+    f.half_h = v.h * 0.5 / f.zoom
+    let k = rk.max(1.0, speed)
+    f.cam_x += (f.x + f.lean_x + f.vx / k * f.half_w * 0.34 * ahead - f.cam_x) * rk.ease(5.0, dt)
+    f.cam_y += (f.y + f.lean_y + f.vy / k * f.half_h * 0.34 * ahead - f.cam_y) * rk.ease(5.0, dt)
+    // At high speed the camera may not stay behind.
+    let (mx, my) = (f.half_w * 0.36, f.half_h * 0.34)
+    f.cam_x = rk.clamp(f.cam_x, f.x - mx, f.x + mx)
+    f.cam_y = rk.clamp(f.cam_y, f.y - my, f.y + my)
+    let (cx, cy) = (f.cam_x + f.shake.x / f.zoom, f.cam_y + f.shake.y / f.zoom)
+    v.hud(mut g)
+    f.heaven.draw(mut g, a, b.sun, 0.0, 0.0, v.w, v.h, cx, cy, f.vx, f.vy, f.time)
+    v.camera(mut g, cx, cy, f.zoom, 0.0)
+    f.world(mut g, a, b, cx, cy, v.s)
+    v.hud(mut g)
+    sp_dust(mut g, b.sun, v.w, v.h, cx, cy, f.zoom, f.vx, f.vy)
+    f.film_over(mut g, v, a, b)
+    if hud && f.film == SP_F_NONE { f.draw_hud(mut g, v, l, a, b) }
+}
+fn Flight.sees(f: Flight, x: f32, y: f32, r: f32) -> bool { abs(x - f.cam_x) < f.half_w + r && abs(y - f.cam_y) < f.half_h + r }
+/// All things of the world, from the back to the front.
+fn Flight.world(f: Flight, mut g: b2d.Game, a: Art, b: Book, cx: f32, cy: f32, s: f32) needs { b2d.Host } {
+    let t = f.time
+    let sun = SUN[b.sun.to_u64()]
+    if f.sees(0.0, 0.0, sun.r * 3.0) { sp_sun(mut g, a, b.sun, 0.0, 0.0, sun.r, t) }
+    for r in f.roads { f.draw_road(mut g, a, r, cx, cy) }
+    if b.sun < 5 && f.sees(sun.gate_x, sun.gate_y, 900.0) { sp_gate(mut g, a, sun.gate_x, sun.gate_y, 470.0, b.gate_open(b.sun), b.lit_at(b.sun), GATE_LAMPS, SUN[b.sun.to_u64() + 1].color, t) }
+    if b.sun > 0 && f.sees(sun.back_x, sun.back_y, 900.0) { sp_gate(mut g, a, sun.back_x, sun.back_y, 470.0, true, GATE_LAMPS, GATE_LAMPS, SUN[b.sun.to_u64() - 1].color, t) }
+    for i in 0..PER_SUN {
+        let n = b.sun * PER_SUN + i
+        let p = PLANET[n.to_u64()]
+        if f.sees(p.x, p.y, p.r * 2.6) { sp_planet(mut g, a, n, p.x, p.y, p.r, SpPlanetPose { t, light: atan2(-p.y, -p.x), lamp: b.lamps[n.to_u64()], shut: n == LAST && !sp_last_open(b), px: p.r * f.zoom * s }) }
+    }
+    for i in 0..2u32 { let n = b.sun * 2 + i; let q = STATION[n.to_u64()]; if f.sees(q.x, q.y, 1400.0) { sp_station(mut g, a, n, q.x, q.y, 1.3, t) } }
+    f.traffic_draw(mut g, a)
+    f.fight.draw_back(mut g, a, b, f)
+    f.event_draw(mut g, a, b)
+    let size = f.film_size()
+    if f.film != SP_F_WRECK || f.film_t < 1.7 {
+        if f.film == SP_F_LAND { let k = f.film_t / 2.7; g.blend(.Add); g.color(hex(0xFF7A3D).with_alpha(rk.clamp(k * 2.0 - 0.5, 0.0, 0.9))); rk.glow_at(mut g, a.glow, f.x + cos(f.angle) * 60.0 * size, f.y + sin(f.angle) * 60.0 * size, 330.0 * size); g.blend(.Alpha); g.color(hex(0xFFFFFF)) }
+        sp_ship(mut g, a, b.ship, f.x, f.y, f.angle, size, SpShipPose { fire: rk.max(f.fire, f.drive * 0.9), boost: rk.max(f.boost, rk.smooth(f.drive) * 0.7), t, aim: f.fight.aim - f.angle, cannon: b.cannon, kick: f.fight.kick, big_kick: f.fight.big_kick, hurt: f.hurt, hull: b.hull })
+        if f.film == SP_F_NONE { sp_shield(mut g, a, b.ship, f.x, f.y, f.angle, if b.ship.shield() > 0.0 { f.shield / b.ship.shield() } else { 0.0 }, f.shield_hit, f.side, t) }
+    }
+    if f.film == SP_F_WRECK && f.film_t > 1.5 {
+        // The hauler leaves in a small bubble.
+        let k = rk.pop(rk.clamp((f.film_t - 1.5) * 3.0, 0.0, 1.0))
+        let y = f.y - 90.0 * (f.film_t - 1.5)
+        g.color(hex(0xFFFFFF))
+        g.color(hex(0xBFEAFF).with_alpha(0.35))
+        g.circle(f.x, y, 74.0 * k)
+        g.color(hex(0xFFFFFF))
+        draw_hero_face(mut g, a, b.who, f.x, y + 6.0, 0.95 * k)
+        g.color(hex(INK))
+        g.line_width(12.0)
+        g.circle_line(f.x, y, 78.0 * k)
+        g.color(hex(0xDDF6FF))
+        g.line_width(6.0)
+        g.circle_line(f.x, y, 76.0 * k)
+        g.arc(f.x, y, 58.0 * k, -2.7, -1.9)
+        g.color(hex(0xFFFFFF))
+    }
+    f.fight.draw_front(mut g, a, b, f)
+    f.fog_draw(mut g, a, b)
+}
+/// A road of light. Only the part near the camera is drawn.
+fn Flight.draw_road(f: Flight, mut g: b2d.Game, a: Art, r: SpRoad, cx: f32, cy: f32) needs { b2d.Host } {
+    let (d, k) = r.far(cx, cy)
+    let far = f.half_w + f.half_h
+    if d > far { return }
+    let long = rk.max(1.0, hypot(r.bx - r.ax, r.by - r.ay))
+    let (ux, uy) = ((r.bx - r.ax) / long, (r.by - r.ay) / long)
+    let (from, to) = (rk.max(0.0, k * long - far), rk.min(long, k * long + far))
+    let (x0, y0, x1, y1) = (r.ax + ux * from, r.ay + uy * from, r.ax + ux * to, r.ay + uy * to)
+    let (nx, ny) = (-uy, ux)
+    let c = hex(0xFFE9A0)
+    g.blend(.Add)
+    // Two soft borders, and light between them.
+    for side in [-1.0f32, 1.0] {
+        let (e0, e1, e2) = (330.0 * side, 250.0 * side, 0.0f32)
+        for (p, q, ap, aq) in [(e0, e1, 0.0f32, 0.34f32), (e1, e2, 0.34, 0.07)] {
+            g.quad(a.white, b2d.Corner { x: x0 + nx * p, y: y0 + ny * p, color: c.with_alpha(ap) }, b2d.Corner { x: x1 + nx * p, y: y1 + ny * p, color: c.with_alpha(ap) }, b2d.Corner { x: x1 + nx * q, y: y1 + ny * q, color: c.with_alpha(aq) }, b2d.Corner { x: x0 + nx * q, y: y0 + ny * q, color: c.with_alpha(aq) })
+        }
+    }
+    g.blend(.Alpha)
+    // Lamps at both borders, and arrows of light that run.
+    let gap = 420.0
+    let i = floor(from / gap) + 1.0
+    let turn = atan2(uy, ux)
+    while i * gap < to {
+        let (px, py) = (r.ax + ux * i * gap, r.ay + uy * i * gap)
+        for side in [-1.0f32, 1.0] {
+            let (qx, qy) = (px + nx * 262.0 * side, py + ny * 262.0 * side)
+            g.color(hex(INK))
+            g.circle(qx, qy, 21.0)
+            g.color(if sin(f.time * 3.0 - i * 0.9) > 0.2 { hex(0xFFF6D0) } else { hex(0xE0A040) })
+            g.circle(qx, qy, 14.0)
+        }
+        i += 1.0
+    }
+    let run = floor(from / 640.0)
+    while run * 640.0 < to {
+        let m = run * 640.0 + sp_wrap(f.time * 900.0, 640.0)
+        if m > from && m < to {
+            for w in [0.0f32, 46.0] {
+                let (px, py) = (r.ax + ux * (m - w), r.ay + uy * (m - w))
+                g.color(c.with_alpha(0.42))
+                g.line_width(13.0)
+                for side in [-1.0f32, 1.0] { g.line(px, py, px - cos(turn + 0.75 * side) * 62.0, py - sin(turn + 0.75 * side) * 62.0) }
+            }
+        }
+        run += 1.0
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// Clouds and light over the whole picture in a film.
+fn Flight.film_over(f: Flight, mut g: b2d.Game, v: rk.View, a: Art, b: Book) needs { b2d.Host } {
+    let k = rk.min(1.0, f.film_t / rk.max(0.1, sp_film_long(f.film)))
+    let (air, light) = match f.film { 1 => (hex(PLANET[f.film_at.to_u64()].air), rk.clamp((k - 0.62) / 0.38, 0.0, 1.0)), 3 => (hex(PLANET[f.film_at.to_u64()].air), rk.clamp(1.0 - k * 2.2, 0.0, 1.0)), 2 => (hex(0x0B0D22), rk.clamp((k - 0.7) / 0.3, 0.0, 1.0)), 6 => (hex(0xFFFFFF), 1.0 - k), _ => (hex(0xFFFFFF), 0.0f32) }
+    if f.film == SP_F_NONE || light <= 0.0 { return }
+    if f.film == SP_F_LAND || f.film == SP_F_RISE {
+        let way: f32 = if f.film == SP_F_LAND { -1.0 } else { 1.0 }
+        for i in 0..14u32 {
+            let q = sp_hash(i.to_i64(), 4, 31)
+            let z = 1.6 + 2.4 * sp_hash(i.to_i64(), 5, 31)
+            let py = sp_wrap(q * v.h * 1.8 + way * f.film_t * (900.0 + 500.0 * z), v.h * 1.8) - v.h * 0.4
+            g.color(air.mix(hex(0xFFFFFF), 0.4 + 0.12 * z).with_alpha(rk.min(1.0, 1.6 * light)))
+            let c = a.space.clouds[(i % 2).to_u64()]
+            let wide = v.w * (0.16 + 0.1 * z) / c.w
+            rk.put_with(mut g, c, sp_hash(i.to_i64(), 6, 31) * v.w, py, 0.0, wide * (if i % 4 < 2 { 1.0 } else { -1.0 }), wide)
+        }
+    }
+    g.color(air.with_alpha(rk.smooth(light)))
+    g.rect(0.0, 0.0, v.w, v.h)
+    g.color(hex(0xFFFFFF))
+    let _ = b
+}

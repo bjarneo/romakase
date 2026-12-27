@@ -1,0 +1,118 @@
+/// How the guards, the dog, the owls and all things on the ground look.
+namespace game
+
+fn big_words(mut g: b2d.Game, font: b2d.Font, s: str, x: f32, y: f32, size: f32, color: b2d.Color, ink: b2d.Color) needs { b2d.Host } {
+    rk.words(mut g, rk.Look { font, ink }, s, x, y, size, color, .Middle)
+}
+
+/// Where the grip of each weapon is, how large it is drawn, and how far the front hand is.
+fn grip(gun: u64) -> (f32, f32) { match gun { 0 => (0.72, 26.0), 1 => (0.74, 60.0), 2 => (0.72, 30.0), 3 => (0.72, 20.0), 4 => (0.74, 34.0), 5 => (0.74, 40.0), 6 => (0.74, 34.0), _ => (0.78, 44.0) } }
+
+/// A guard with the feet at (x, y).
+fn draw_hero(mut g: b2d.Game, a: Art, i: u64, h: Hero, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let speed = std.f32.hypot(h.vx, h.vy)
+    let walk = h.step * 0.062
+    let s = if speed > 20.0 { std.f32.sin(walk) } else { 0.0 }
+    let bob = if speed > 20.0 { std.f32.abs(std.f32.cos(walk)) * 7.0 } else { 2.0 + 2.0 * std.f32.sin(t * 2.6 + i.to_f32()) }
+    let flip: f32 = if h.aim_x < 0.0 { -1.0 } else { 1.0 }
+    let back = h.aim_y < -0.62
+    let recoil = h.kick
+    g.push()
+    g.move_by(x, y)
+    g.scale(size * flip, size)
+    if h.down {
+        // On the ground, with a small ghost over the body.
+        g.push()
+        g.turn(-1.45)
+        g.move_by(24.0, -10.0)
+        g.color(b2d.hex(0xB9B4D8))
+        rk.put_with(mut g, a.legs[i], -12.0, -40.0, 0.2, 1.0, 1.0)
+        rk.put_with(mut g, a.legs[i], 14.0, -40.0, -0.3, 1.0, 1.0)
+        rk.put(mut g, a.bodies[i], 0.0, -36.0)
+        rk.put_with(mut g, a.heads[i], 2.0, -100.0, 0.25, 1.0, 1.0)
+        g.pop()
+        g.color(b2d.hex(0xFFFFFF).with_alpha(0.92))
+        let up = 1.0 - h.help
+        rk.put_with(mut g, a.ghost, 0.0, -74.0 - 14.0 * up + 7.0 * std.f32.sin(t * 3.0), 0.1 * std.f32.sin(t * 2.0), 0.95, 0.95)
+        g.color(b2d.hex(0xFFFFFF))
+        g.pop()
+        return
+    }
+    let white = b2d.hex(0xFFFFFF)
+    let tint = white.mix(b2d.hex(0xFF7A7A), h.hurt * 0.8)
+    if h.roll > 0.0 {
+        // Over the head, one time around.
+        g.move_by(0.0, -78.0)
+        let way: f32 = if h.roll_x * flip < 0.0 { -1.0 } else { 1.0 }
+        g.turn(way * (0.36 - h.roll) / 0.36 * 6.2832)
+        g.scale(0.9, 0.9)
+        g.move_by(0.0, 78.0)
+    } else {
+        // It gets lower when a heavy weapon kicks, and leans to where it goes.
+        g.turn(rk.clamp(h.vx * flip * 0.0004, -0.1, 0.1) - recoil * 0.07)
+        g.scale(1.0 + recoil * 0.03, 1.0 - recoil * 0.045)
+    }
+    g.color(tint)
+    rk.put_with(mut g, a.legs[i], 15.0, -42.0 - rk.max(0.0, -s) * 9.0, -s * 0.65, 1.0, 1.0)
+    rk.put_with(mut g, a.legs[i], -13.0, -42.0 - rk.max(0.0, s) * 9.0, s * 0.65, 1.0, 1.0)
+    g.move_by(0.0, -bob * 0.6)
+    let angle = std.f32.atan2(h.aim_y * Q, h.aim_x * flip)
+    if back && h.roll <= 0.0 { draw_gun(mut g, a, i, h, angle, recoil, t) }
+    rk.put(mut g, if back { a.bodies2[i] } else { a.bodies[i] }, 0.0, -38.0)
+    let nod = 0.03 * std.f32.sin(t * 3.0) - recoil * 0.09 + rk.clamp(h.aim_y * 0.12, -0.1, 0.12)
+    rk.put_with(mut g, if back { a.backs[i] } else { a.heads[i] }, 0.0, -100.0 - bob * 0.4, nod, 1.0, 1.0)
+    if !back && h.roll <= 0.0 { draw_gun(mut g, a, i, h, angle, recoil, t) }
+    g.pop()
+    g.color(white)
+}
+fn draw_gun(mut g: b2d.Game, a: Art, i: u64, h: Hero, angle: f32, recoil: f32, t: f32) needs { b2d.Host } {
+    let (k, front) = grip(h.gun)
+    g.push()
+    g.move_by(8.0, -56.0)
+    g.turn(angle - recoil * 0.16 - h.swap * 1.6)
+    let busy = h.fire && h.ammo[h.gun] >= 1.0
+    let shake = if busy && (h.gun == 2 || h.gun == 3 || h.gun == 4) { std.f32.sin(t * 90.0) * 2.0 } else { 0.0 }
+    g.move_by(24.0 - recoil * 17.0, shake)
+    let swell = if h.gun == 4 { 1.0 + 0.035 * h.full.to_f32() } else { 1.0 }
+    rk.put_with(mut g, a.guns[h.gun], 0.0, 0.0, 0.0, k * swell, k * swell)
+    rk.put_with(mut g, a.gloves[i], -3.0, 10.0, 0.0, 1.0, 1.0)
+    rk.put_with(mut g, a.gloves[i], front, 3.0, 0.0, 1.0, 1.0)
+    g.pop()
+}
+
+fn draw_dog(mut g: b2d.Game, a: Art, d: Dog, x: f32, y: f32, size: f32, t: f32) needs { b2d.Host } {
+    let run = std.f32.hypot(d.vx, d.vy) > 20.0 || d.x == 0.0
+    let w = d.step * 0.1
+    let hop = if run { std.f32.abs(std.f32.sin(w)) * 8.0 } else { 0.0 }
+    g.push()
+    g.move_by(x, y - d.z)
+    g.scale(size * d.face, size)
+    let s = if run { std.f32.sin(w) } else { 0.0 }
+    for k in [(30.0f32, 1.0f32), (-30.0, -1.0)] { rk.put_with(mut g, a.dog[3], k.0 + 6.0, -34.0 - hop, -s * k.1 * 0.9, 1.0, 1.0) }
+    rk.put_with(mut g, a.dog[4], -40.0, -42.0 - hop, 0.3 * std.f32.sin(t * 17.0), 1.0, 1.0)
+    rk.put_with(mut g, a.dog[0], 0.0, -40.0 - hop, 0.05 * s, 1.0, 1.0)
+    for k in [(30.0f32, 1.0f32), (-30.0, -1.0)] { rk.put_with(mut g, a.dog[3], k.0 - 4.0, -32.0 - hop, s * k.1 * 0.9, 1.0, 1.0) }
+    rk.put(mut g, a.dog[5], 34.0, -48.0 - hop)
+    let bite = d.bite
+    rk.put_with(mut g, a.dog[2], 46.0, -56.0 - hop + bite * 6.0, bite * 0.5, 1.0, 1.0)
+    rk.put_with(mut g, a.dog[1], 40.0, -58.0 - hop, -bite * 0.45 + 0.05 * std.f32.sin(t * 5.0), 1.0, 1.0)
+    g.pop()
+}
+
+fn draw_owl(mut g: b2d.Game, a: Art, o: Owl, x: f32, y: f32, t: f32) needs { b2d.Host } {
+    let k = 0.44 * rk.pop(rk.min(1.0, o.age * 2.5))
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.color(b2d.hex(0xFFFFFF).mix(b2d.hex(0xFF7A6A), o.hit * 0.7))
+    rk.put(mut g, a.owl_base, 0.0, 0.0)
+    let flip: f32 = if o.ax < 0.0 { -1.0 } else { 1.0 }
+    let angle = std.f32.atan2(o.ay * Q, o.ax * flip)
+    g.move_by(0.0, -58.0)
+    g.scale(flip, 1.0)
+    if o.ay < 0.0 { rk.put_with(mut g, a.owl_gun, 14.0 - o.kick * 14.0, -34.0, angle, 1.1, 1.1) }
+    rk.put_with(mut g, a.owl_head, -o.kick * 4.0, 0.0, 0.05 * std.f32.sin(t * 3.0 + x), 1.0, 1.0)
+    if o.ay >= 0.0 { rk.put_with(mut g, a.owl_gun, 14.0 - o.kick * 14.0, -26.0, angle, 1.1, 1.1) }
+    g.color(b2d.hex(0xFFFFFF))
+    g.pop()
+}

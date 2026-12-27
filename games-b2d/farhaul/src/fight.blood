@@ -1,0 +1,105 @@
+/// The pictures of the ground, and the canvases that keep its floor, its darkness and its map.
+namespace game
+
+/// A square of the floor that is painted one time and then kept, in units of the picture.
+const GR_CHUNK: f32 = 320.0
+const GR_CHUNKS: u64 = 60
+struct FightArt {
+    /// Pixels of a canvas for one unit.
+    k: f32
+    floor: Vec<b2d.Canvas>
+    dark: b2d.Canvas
+    mist: b2d.Canvas
+    /// The sky behind the windows of a dock.
+    far: b2d.Canvas
+    plan: b2d.Canvas
+    cone: b2d.Image
+    rivet: rk.Part
+    bit: rk.Part
+    saw: rk.Part
+    tar: rk.Part
+    acid: rk.Part
+    flash2: rk.Part
+    chain: rk.Part
+    hook: rk.Part
+    rocket: rk.Part
+    nail: rk.Part
+    bubble: rk.Part
+    bee: rk.Part
+    wing: rk.Part
+    star: rk.Part
+    flake: rk.Part
+    puff: rk.Part
+    boom: rk.Part
+    flash: rk.Part
+    spark: rk.Part
+    chunk1: rk.Part
+    chunk2: rk.Part
+    leaf: rk.Part
+    drop: rk.Part
+    splat: rk.Part
+    ember: rk.Part
+    bomb: rk.Part
+    fuse: rk.Part
+    turret_leg: rk.Part
+    turret_head: rk.Part
+    bait: rk.Part
+    can: rk.Part
+    post: rk.Part
+    egg: rk.Part
+    nest_hay: rk.Part
+    song: rk.Part
+    lamp_fire: rk.Part
+    tank: rk.Part
+    tank_shine: rk.Part
+    bag: rk.Part
+    pin: rk.Part
+    ship_pin: rk.Part
+    gate_pin: rk.Part
+    box_pin: rk.Part
+    nest_pin: rk.Part
+    note_pin: rk.Part
+    help_pin: rk.Part
+    boss_pin: rk.Part
+    ray: rk.Part
+    gore: GoreArt
+}
+fn FightArt.load(mut g: b2d.Game) -> FightArt needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "fight")?
+    let v = rk.View.of(g)
+    let k = rk.clamp(v.s, 0.6, 1.5)
+    let floor: Vec<b2d.Canvas> = []
+    let side = (GR_CHUNK * k).to_u32() + 4
+    for _ in 0..GR_CHUNKS { floor.push(g.make_canvas(side, side)) }
+    let dark = g.make_canvas((v.w * v.s / 6.0).to_u32() + 1, (v.h * v.s / 6.0).to_u32() + 1)
+    let mist = g.make_canvas((v.w * v.s / 10.0).to_u32() + 1, (v.h * v.s / 10.0).to_u32() + 1)
+    // What lies behind the windows of a dock is soft, so half of the size is enough.
+    let far = g.make_canvas((v.w * v.s * 0.5).to_u32() + 1, (v.h * v.s * 0.5).to_u32() + 1)
+    let plan = g.make_canvas((900.0 * k).to_u32(), (640.0 * k).to_u32())
+    FightArt {
+        k, floor: move floor, dark, mist, far, plan, cone: gr_cone_image(mut g), rivet: s.part("rivet_light")?, bit: s.part("bit_light")?, saw: s.part("saw")?, acid: s.part("acid")?, flash2: s.part("flash_fire")?, chain: s.part("chain")?, hook: s.part("hook")?, tar: s.part("tar")?, rocket: s.part("rocket")?, nail: s.part("nail")?
+        bubble: s.part("bubble")?, bee: s.part("bee")?, wing: s.part("wing")?, star: s.part("star")?, flake: s.part("flake")?, puff: s.part("puff")?, boom: s.part("boom_light")?, flash: s.part("muzzle_fire")?
+        spark: s.part("spark")?, chunk1: s.part("chunk1")?, chunk2: s.part("chunk2")?, leaf: s.part("leaf")?, drop: s.part("drop")?, splat: s.part("splat")?, ember: s.part("ember")?, bomb: s.part("bomb")?
+        fuse: s.part("fuse_spark")?, turret_leg: s.part("turret_leg")?, turret_head: s.part("turret_head")?, bait: s.part("bait")?, can: s.part("can")?, post: s.part("post")?, egg: s.part("egg")?
+        nest_hay: s.part("nest_hay")?, song: s.part("song")?, lamp_fire: s.part("lamp_fire")?, tank: s.part("tank")?, tank_shine: s.part("tank_shine")?, bag: s.part("bag")?
+        pin: s.part("pin")?, ship_pin: s.part("ship_pin")?, gate_pin: s.part("gate_pin")?, box_pin: s.part("box_pin")?, nest_pin: s.part("nest_pin")?, note_pin: s.part("note_pin")?, help_pin: s.part("help_pin")?
+        boss_pin: s.part("boss_pin")?, ray: s.part("ray")?, gore: GoreArt.load(s)?
+    }
+}
+/// The light of the head lamp: it starts at the left and gets wide. The point of the lamp is at the left edge, in the middle.
+fn gr_cone_image(mut g: b2d.Game) -> b2d.Image needs { b2d.Host } {
+    let px: Vec<u8> = Vec.with_capacity(128 * 128 * 4)
+    for y in 0..128u32 {
+        for x in 0..128u32 {
+            let (dx, dy) = (x.to_f32() + 4.0, y.to_f32() - 63.5)
+            let far = hypot(dx, dy) / 126.0
+            let side = abs(atan2(dy, dx)) / 0.5
+            let k = rk.smooth(rk.clamp((1.0 - side) * 1.9, 0.0, 1.0)) * rk.clamp((1.0 - far) * 1.6, 0.0, 1.0)
+            for _ in 0..3u32 { px.push(255) }
+            px.push((k * 255.0).to_u8())
+        }
+    }
+    g.make_image(128, 128, move px).anchored(0.0, 0.5)
+}
+/// Draw a part in white, with a turn and a size.
+fn gr_put(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, angle: f32, k: f32) needs { b2d.Host } { rk.put_with(mut g, p, x, y, angle, k, k) }

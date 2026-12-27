@@ -1,0 +1,79 @@
+/// Crystal deep: Shard Mite, Mirror Ray, Gravel Giant and Volt Wisp.
+namespace game
+
+fn Ground.fo_glass(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind) {
+    let speed = kind.speed * s.quick
+    match f.kind {
+        // Runs, stops, runs. Two small ones come out of a large one.
+        24 => match f.mood {
+            2 => {
+                let run = (f.age * 1.3 + f.seed) % 1.0 < 0.68
+                let k = atan2(s.wy, s.wx) + 0.5 * f.side
+                if run { f.want(cos(k), sin(k), speed * (if f.part == 1 { 1.35 } else { 1.0 })) } else { f.want(0.0, 0.0, 0.0); if w.random.chance(s.dt * 1.5) { f.side = -f.side } }
+                if s.far < 125.0 && f.wait <= 0.0 { f.to(FO_SIGN) }
+            }
+            3 => { f.want(-s.dx, -s.dy, 24.0); f.squash = rk.max(-0.25, f.squash - s.dt * 1.5); f.open_to = 0.8; if f.t > kind.sign { f.to(FO_ACT); f.push(atan2(s.dy, s.dx), 400.0); f.vz = 185.0; f.kick(0.2); w.fo_voice(mut ears, f, "bite", 0.6) } }
+            4 => { f.grip = 0.5; f.open_to = 1.0; if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 19.0, 200.0, 1) { f.n = 1 }; if f.landed || f.t > 0.5 { f.to(FO_REST) } }
+            _ => { f.want(0.0, 0.0, 0.0); if f.t > 0.7 { f.to(FO_HUNT); f.wait = w.random.range(0.8, 1.8) } }
+        }
+        // Its mirror looks at the hauler. It must put it down to shine.
+        25 => match f.mood {
+            2 => { f.p_to = 1.0; f.hover = 34.0 + 6.0 * sin(f.age * 3.0); f.keep(s, 180.0, 300.0, speed); if s.far < 400.0 && f.wait <= 0.0 { f.to(FO_SIGN); f.ax = atan2(s.dy, s.dx); w.fo_line(f.x, f.y, f.ax, 460.0, 17.0, kind.sign + 0.12, 0xBFF4FF); w.fo_say(mut ears, "fo_charge", f.x, f.y, 0.7, 1.4) } }
+            3 => { f.p_to = 0.0; f.dir = f.ax; f.want(0.0, 0.0, 0.0); f.lean_to = -0.1; if f.t > kind.sign { f.to(FO_ACT) } }
+            4 => { f.p_to = 0.0; f.want(-cos(f.ax), -sin(f.ax), 90.0); f.dir = f.ax; if f.elder && f.once(0, 0.15) { w.fo_line(f.x, f.y, f.ax + 0.35, 460.0, 15.0, 0.45, 0xBFF4FF); w.fo_line(f.x, f.y, f.ax - 0.35, 460.0, 15.0, 0.45, 0xBFF4FF) }; if f.t > 0.45 { f.to(FO_REST) } }
+            _ => { f.p_to = 0.0; f.want(0.0, 0.0, 0.0); f.hover = 22.0; if f.t > 1.1 { f.to(FO_HUNT); f.wait = w.random.range(1.4, 2.4); w.fo_say(mut ears, "fo_note", f.x, f.y, 0.5, 1.5) } }
+        }
+        // Heavy hands, and a row of crystals. Beaten, it is a heap for three seconds, and stands up again.
+        26 => match f.mood {
+            2 => { f.keep(s, 50.0, 300.0, speed); if s.far < 420.0 && f.wait <= 0.0 { f.how = if s.far < 160.0 { 1 } else { 0 }; f.to(FO_SIGN); w.fo_voice(mut ears, f, "wake", 0.8) } }
+            3 => { f.want(0.0, 0.0, 0.0); f.lean_to = -0.12; f.open_to = 0.7; if f.t > kind.sign { f.to(FO_ACT); f.kick(-0.26); f.ax = atan2(s.dy, s.dx); w.shake += 6.0; w.fo_say(mut ears, "fo_boom", f.x, f.y, 0.9, 0.8) } }
+            4 => {
+                f.want(0.0, 0.0, 0.0)
+                f.lean_to = 0.14
+                if f.how == 1 { if f.once(0, 0.02) { w.fo_ring(f.x + cos(f.dir) * 34.0, f.y + sin(f.dir) * 34.0, 290.0, 230.0 * f.size, 0xFFFFFF); w.burst(f.x, f.y, 6.0, 3, 0x8F8FC9, 10, 250.0) } } else {
+                    let q = f.n
+                    if q < 6 && f.t > q.to_f32() * 0.09 { f.n += 1; let far = 80.0 + 62.0 * q.to_f32(); w.fo_mark(B_SPIKE, f.x + cos(f.ax) * far, f.y + sin(f.ax) * far, 34.0, 0.55, 99, 0x9FF4FF); if f.elder { for e in 0..2u32 { let k = f.ax + (if e == 0 { 0.5 } else { -0.5 }); w.fo_mark(B_SPIKE, f.x + cos(k) * far, f.y + sin(k) * far, 34.0, 0.55, 99, 0x9FF4FF) } } }
+                }
+                if f.t > 0.75 { f.to(FO_REST) }
+            }
+            _ => {
+                f.want(0.0, 0.0, 0.0)
+                if f.hide > 0.5 {
+                    // The heap: it moves a little before it stands up.
+                    if f.t > 2.2 { f.shock = 0.0; f.squash = 0.06 * sin(f.t * 40.0) }
+                    if f.t > 3.0 { f.hide = 0.0; f.grow = 0.4; f.p_to = 0.0; f.kick(0.3); w.burst(f.x, f.y, 10.0, 3, 0x8F8FC9, 10, 200.0); w.fo_say(mut ears, "fo_stones", f.x, f.y, 1.0, 1.2); w.fo_voice(mut ears, f, "wake", 0.9); f.to(FO_HUNT); f.wait = 0.8 }
+                    return
+                }
+                if f.t > 1.0 { f.to(FO_HUNT); f.wait = w.random.range(1.1, 2.0) }
+            }
+        }
+        // Lightning goes from one to the other when they are near. One alone throws bolts.
+        _ => {
+            f.hover = 36.0 + 12.0 * sin(f.age * 2.6 + f.seed)
+            let friends = 0u32
+            for j in 0..w.foes.len() {
+                let o = w.foes[j]
+                if j == i || o.kind != 27 || o.mood < FO_HUNT || hypot(o.x - f.x, o.y - f.y) > VOLT { continue }
+                friends += 1
+                if o.x > f.x && fo_volt(w.time) >= 1.0 {
+                    let a = atan2(o.y - f.y, o.x - f.x)
+                    if fo_beside(w.hero.x, w.hero.y, f.x, f.y, a, hypot(o.x - f.x, o.y - f.y)) < 20.0 { if w.fo_hit(b, mut ears, 1, f.x, f.y, 180.0) { w.fo_say(mut ears, "fo_zap", w.hero.x, w.hero.y, 1.0, 1.2) } }
+                }
+            }
+            if friends > 0 && fo_volt(w.time) >= 1.0 { f.open_to = 1.0; if w.random.chance(s.dt * 3.0) { w.fo_say(mut ears, "fo_zap", f.x, f.y, 0.35, 1.5) } }
+            match f.mood {
+                2 => {
+                    // They try to have the hauler between them.
+                    let k = f.seed + f.age * 0.5 * f.side
+                    let (dx, dy) = (s.x + cos(k) * 125.0 - f.x, s.y + sin(k) * 125.0 - f.y)
+                    let far = rk.max(1.0, hypot(dx, dy))
+                    f.want(dx / far, dy / far, rk.min(speed, far * 2.0))
+                    if friends == 0 && s.far < 330.0 && f.wait <= 0.0 { f.to(FO_SIGN); w.fo_say(mut ears, "fo_charge", f.x, f.y, 0.5, 1.6) }
+                }
+                3 => { f.want(0.0, 0.0, 0.0); f.p_to = 1.0; f.wide = 0.8; if f.t > kind.sign { f.to(FO_ACT) } }
+                4 => { f.p_to = 0.0; f.open_to = 1.0; if f.once(0, 0.0) { let many = if f.elder { 8u32 } else { 4 }; let from = atan2(s.dy, s.dx); for q in 0..many { w.fo_shoot(B_BOLT, f.x, f.y, 40.0, from + q.to_f32() * TURN / many.to_f32(), 250.0, 0xFFFFFF) }; w.fo_say(mut ears, "fo_zap", f.x, f.y, 0.8, 1.2) }; if f.t > 0.3 { f.to(FO_REST) } }
+                _ => { f.want(-s.dx, -s.dy, speed * 0.5); if f.t > 0.7 { f.to(FO_HUNT); f.wait = w.random.range(1.5, 2.6) } }
+            }
+        }
+    }
+}

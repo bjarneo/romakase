@@ -1,0 +1,188 @@
+/// The computer plays the ground: it digs, fights, opens boxes, uses gadgets, goes home for air, and in the end it wakes the guardian.
+namespace game
+
+const GR_G_NONE: u32 = 0
+const GR_G_SHIP: u32 = 1
+const GR_G_VEIN: u32 = 2
+const GR_G_PLACE: u32 = 3
+const GR_G_LAIR: u32 = 4
+const GR_G_LAMP: u32 = 5
+const GR_G_UP: u32 = 6
+
+/// Choose where to go, when it is time.
+fn Ground.think(mut w: Ground, b: Book, dt: f32) {
+    w.plan_wait -= dt
+    let q = w.hero
+    if w.words.contains("gap") && gr_h_tick(w.time, 2.0, dt) { w.clock = -100.0 }
+    let far = hypot(q.x - w.plan_x, q.y - w.plan_y)
+    // Something is wrong when the feet do not move for some time.
+    w.stuck += dt
+    if hypot(q.x - w.old_x, q.y - w.old_y) > 60.0 || w.dig.on || w.boss.on { w.stuck = 0.0; w.old_x = q.x; w.old_y = q.y }
+    if w.stuck > 3.5 { w.stuck = 0.0; w.skip.push((w.plan_x + w.plan_y * 7.0).to_u32()); w.plan_wait = 0.0; w.old_x = q.x; w.old_y = q.y }
+    let home = !w.map.cave && (q.air < b.air() * 0.36 || b.in_bag() >= b.pack())
+    if home && w.plan_kind != GR_G_SHIP || w.map.cave && w.plan_kind != GR_G_UP && b.in_bag() >= b.pack() { w.plan_wait = 0.0 }
+    if w.plan_kind == GR_G_SHIP && q.air < b.air() * 0.95 && far < 200.0 { w.plan_wait = rk.max(w.plan_wait, 0.2) }
+    // The way to a burning lamp or to its guardian comes before everything else.
+    if w.plan_kind != GR_G_LAMP && !w.map.cave && !w.boss.on && b.beaten[w.planet.to_u64()] && !w.map.lit { w.plan_wait = 0.0 }
+    if w.plan_wait > 0.0 && w.plan_far.len() == w.map.tiles.len() { return }
+    let (dx, dy) = w.map.door()
+    let lamp_time = w.map.lit == false && !w.map.cave && w.time > 70.0
+    let (kind, x, y) = if home { (GR_G_SHIP, dx, dy) } else if !w.map.cave && b.beaten[w.planet.to_u64()] && !w.map.lit { (GR_G_LAMP, w.map.lair_x, w.map.lair_y - 90.0) } else if lamp_time { (GR_G_LAIR, w.map.lair_x, w.map.lair_y) } else { (GR_G_NONE, q.x, q.y) }
+    w.plan_wait = 14.0
+    if w.map.cave && (b.in_bag() >= b.pack() || q.air < b.air() * 0.4) { kind = GR_G_UP; x = w.map.places[0].x; y = w.map.places[0].y }
+    if kind == GR_G_NONE {
+        let steps = w.map.steps_round(q.x, q.y)
+        let best: u32 = 60000
+        for e in w.map.veins {
+            if e.left == 0 || e.hard > b.suit[U_DRILL] { continue }
+            let k = steps[w.map.cell(e.x, e.y)].to_u32()
+            if k < best && !w.skip.contains((e.x + e.y * 7.0).to_u32()) { best = k; kind = GR_G_VEIN; x = e.x; y = e.y }
+        }
+        for e in w.map.places {
+            let use_ = e.kind == 0 && !e.done || e.kind == 1 && e.life > 0.0 || e.kind == 4 && !e.done || e.kind == 5 && !e.done
+            if !use_ { continue }
+            // A box is worth a longer way.
+            let k = steps[w.map.cell(e.x, e.y)].to_u32()
+            if k < 60000 && k * 2 / 3 < best && !w.skip.contains((e.x + e.y * 7.0).to_u32()) { best = k * 2 / 3; kind = GR_G_PLACE; x = e.x; y = e.y }
+        }
+        if kind == GR_G_NONE { if w.map.cave { kind = GR_G_UP; x = w.map.places[0].x; y = w.map.places[0].y } else { kind = GR_G_LAIR; x = w.map.lair_x; y = w.map.lair_y } }
+    }
+    w.plan_kind = kind
+    w.plan_x = x
+    w.plan_y = y
+    w.plan_far = w.map.steps_round(x, y)
+}
+/// The hands of the computer.
+fn Ground.bot(w: Ground, b: Book) -> rk.Hand {
+    let h = rk.Hand {}
+    if w.scene != GR_S_PLAY || w.plan { return h }
+    let q = w.hero
+    let t = w.time
+    if w.words.contains("dps") { h.a = b.hands[b.up.to_u64()] != 13 || std.f32.fract(t * 0.76) < 0.76; return h }
+    if w.words.contains("row") { h.l = true; return h }
+    // The nearest monster, and shots that come near.
+    let (near, foe): (f32, Option<u64>) = (1.0e9, .None)
+    for i in 0..w.foes.len() { let f = w.foes[i]; if f.life <= 0.0 || f.under { continue }; let far = hypot(f.x - q.x, f.y - q.y) - f.r; if far < near && far < 700.0 && (far < 50.0 || f.kind >= BOSS || w.map.clear_line(q.x, q.y, f.x, f.y, true)) { near = far; foe = .Some(i) } }
+    let (away_x, away_y, danger) = w.gr_threat()
+    let gun = b.hands[b.up.to_u64()]
+    let reach = GR_GUN_REACH[gun.to_u64()]
+    let fights = near < reach
+    // Walk down the steps to the goal.
+    let (gx, gy) = (w.plan_x - q.x, w.plan_y - q.y)
+    let far = hypot(gx, gy)
+    if w.plan_far.len() == w.map.tiles.len() {
+        let c = w.map.cell(q.x, q.y)
+        let (i, j) = ((c % w.map.wide).to_i32(), (c / w.map.wide).to_i32())
+        let here = w.plan_far[c]
+        if far < (if w.plan_kind == GR_G_SHIP { 44.0 } else { 110.0 }) || here == GR_NO_WAY { h.x = gx / rk.max(1.0, far); h.y = gy / rk.max(1.0, far) } else {
+            let (bx, by, best) = (0i32, 0i32, here)
+            for k in 0..4u32 {
+                let (di, dj) = match k { 0 => (1i32, 0i32), 1 => (-1i32, 0i32), 2 => (0i32, 1i32), _ => (0i32, -1i32) }
+                if !w.map.inside(i + di, j + dj) { continue }
+                let s = w.plan_far[w.map.index(i + di, j + dj)]
+                if s < best { best = s; bx = di; by = dj }
+            }
+            let (tx, ty) = (((i + bx).to_f32() + 0.5) * TILE - q.x, ((j + by).to_f32() + 0.5) * TILE - q.y)
+            let l = rk.max(1.0, hypot(tx, ty))
+            h.x = tx / l
+            h.y = ty / l
+        }
+        // The feet do not move: step to one side, and then to the other side.
+        if w.stuck > 0.7 && far > 46.0 {
+            let side: f32 = if std.f32.fract(w.stuck / 1.4) < 0.5 { 1.0 } else { -1.0 }
+            let (x, y) = (h.x, h.y)
+            h.x = x * 0.4 - y * side
+            h.y = y * 0.4 + x * side
+        }
+    }
+    let works = w.ask.kind >= GR_ASK_VEIN && w.ask.kind <= GR_ASK_NEST
+    if works && (near > 150.0 || w.ask.kind == GR_ASK_SOFT) && !(w.ask.kind == GR_ASK_VEIN && b.suit[U_DRILL] < w.map.veins[w.ask.i].hard) {
+        // Stand still and dig.
+        h.b = true
+        if far < 90.0 || w.ask.kind == GR_ASK_SOFT { h.x *= 0.2; h.y *= 0.2 }
+        return h
+    }
+    let tap = std.f32.fract(t * 2.5) < 0.05
+    let wants = match w.ask.kind { GR_ASK_BOX | GR_ASK_LAMP | GR_ASK_LOST => true, GR_ASK_READ => !w.map.places[w.ask.i].done, GR_ASK_SHIP => b.in_bag() >= b.pack(), GR_ASK_GATE => w.map.cave && w.plan_kind == GR_G_UP, _ => false }
+    if wants && tap && near > 60.0 { h.b = true; h.b_hit = true; return h }
+    if far < 46.0 && !wants { h.x = 0.0; h.y = 0.0 }
+    if fights || w.boss.on {
+        h.a = true
+        // The hammer needs a pause to fall.
+        if gun == 13 { h.a = std.f32.fract(t * 0.72) < 0.8 }
+        if foe is .Some(i) {
+            let f = w.foes[i]
+            let (dx, dy) = ((f.x - q.x) / rk.max(1.0, near + f.r), (f.y - q.y) / rk.max(1.0, near + f.r))
+            let want = rk.min(230.0, reach * 0.62)
+            if (near < want * 1.6 || w.boss.on) && std.f32.fract(t / 11.0) < 0.8 {
+                // Around it, and not too near.
+                let k = rk.clamp((near - want) / 90.0, -1.0, 1.0)
+                let side: f32 = if sin(t * 0.5) > 0.0 { 1.0 } else { -1.0 }
+                h.x = dx * k - dy * side * 0.8
+                h.y = dy * k + dx * side * 0.8
+            }
+        }
+    }
+    // Away from all that hurts soon, and a roll at the last moment.
+    if away_x != 0.0 || away_y != 0.0 { h.x = away_x + h.x * 0.25; h.y = away_y + h.y * 0.25 }
+    if danger && q.rest <= 0.0 && q.roll <= 0.0 && (w.ask.kind == GR_ASK_NONE || w.ask.kind == GR_ASK_LEAVE) { h.b = true; h.b_hit = true }
+    // Change the weapon and use a gadget from time to time.
+    if fights && b.hands[1] != 99 && w.words.len() < 4 && std.f32.fract(t / 9.0) < 0.002 { h.c = true; h.c_hit = true }
+    let beat = std.f32.fract(t / 13.0) * 13.0
+    let useful = match b.gadget { 0 => q.life + 6 <= b.hearts() * 2, 5 => q.air < b.air() * 0.6, 7 => w.nose <= 0.0, _ => fights }
+    if useful && b.gadgets[b.gadget.to_u64()] > 0 && beat < 0.1 { h.l = true }
+    if beat > 6.0 && beat < 6.09 { h.l = true; h.step_x = if beat < 6.02 { 1 } else { 0 } }
+    let len = hypot(h.x, h.y)
+    if len > 1.0 { h.x /= len; h.y /= len }
+    h
+}
+
+/// Where the bot must go to be safe, and whether it hurts in the next moment.
+fn Ground.gr_threat(w: Ground) -> (f32, f32, bool) {
+    let q = w.hero
+    let (sx, sy, soon) = (0.0f32, 0.0f32, false)
+    for e in w.bads {
+        if e.hurt == 0 && e.kind != B_LINE { continue }
+        let (cx, cy) = if e.arc { (e.tx, e.ty) } else { (e.x, e.y) }
+        let (dx, dy) = (q.x - cx, q.y - cy)
+        let far = rk.max(1.0, hypot(dx, dy))
+        if e.kind == B_RING {
+            let gap = far - e.r
+            if gap > -10.0 && gap < e.vz * 0.13 + 24.0 && far < e.long + 20.0 { soon = true }
+        } else if e.kind == B_LINE {
+            if fo_beside(q.x, q.y, e.x, e.y, e.a, e.long) < e.r + 40.0 {
+                let side: f32 = if dx * -sin(e.a) + dy * cos(e.a) >= 0.0 { 1.0 } else { -1.0 }
+                sx -= sin(e.a) * side
+                sy += cos(e.a) * side
+                if e.wait < 0.22 { soon = true }
+            }
+        } else if e.kind >= B_CLOUD || e.arc {
+            if far < e.r + (if e.arc { 80.0 } else { 46.0 }) {
+                sx += dx / far
+                sy += dy / far
+                if e.kind >= B_MARK && e.wait < 0.2 && far < e.r + 26.0 { soon = true }
+            }
+        } else {
+            // A shot: how near it comes in the next 0.6 seconds.
+            let speed = rk.max(1.0, hypot(e.vx, e.vy))
+            let (ux, uy) = (e.vx / speed, e.vy / speed)
+            let along = dx * ux + dy * uy
+            let beside = dx * -uy + dy * ux
+            if along > 0.0 && along < speed * 0.6 && abs(beside) < e.r + 32.0 {
+                let side: f32 = if beside >= 0.0 { 1.0 } else { -1.0 }
+                sx -= uy * side
+                sy += ux * side
+                if along < speed * 0.16 { soon = true }
+            }
+        }
+    }
+    for f in w.foes {
+        if f.life <= 0.0 || f.mood != FO_ACT && f.mood != FO_SIGN { continue }
+        let (dx, dy) = (q.x - f.x, q.y - f.y)
+        let far = rk.max(1.0, hypot(dx, dy))
+        if far < f.r + 80.0 { sx += dx / far; sy += dy / far; if f.mood == FO_ACT && far < f.r + 48.0 { soon = true } }
+    }
+    let l = hypot(sx, sy)
+    if l > 1.0 { sx /= l; sy /= l }
+    (sx, sy, soon)
+}

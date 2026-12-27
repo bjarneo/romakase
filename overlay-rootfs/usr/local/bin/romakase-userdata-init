@@ -89,7 +89,7 @@ if [[ -d "$GAMES_SRC" ]]; then
       rm -f "$link"
     fi
   done
-  for cart in "$GAMES_SRC"/*.love; do
+  for cart in "$GAMES_SRC"/*.love "$GAMES_SRC"/*.b2d; do
     [[ -f "$cart" ]] || continue
     dest="$ROM_DIR/$(basename "$cart")"
     if [[ ! -e "$dest" || -L "$dest" ]]; then

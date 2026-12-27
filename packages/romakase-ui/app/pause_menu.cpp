@@ -10,21 +10,16 @@ namespace rk {
 
 namespace {
 
-constexpr float kHeaderH = 88.0f;
-constexpr float kFooterY = 980.0f;
-
-int wrap_idx(int i, int n) {
-    if (n <= 0) return 0;
-    int r = i % n;
-    return r < 0 ? r + n : r;
-}
+constexpr float kHintY = 1002.0f;
+constexpr float kLine = 14.0f;
+constexpr float kPageTop = 164.0f;
 
 std::string cycle_str(const std::vector<std::string>& opts, const std::string& cur, int dir) {
     int idx = 0;
     for (int i = 0; i < static_cast<int>(opts.size()); ++i) {
         if (opts[i] == cur) { idx = i; break; }
     }
-    return opts[static_cast<size_t>(wrap_idx(idx + dir, static_cast<int>(opts.size())))];
+    return opts[static_cast<size_t>(wrap_index(idx + dir, static_cast<int>(opts.size())))];
 }
 
 } // namespace
@@ -44,61 +39,43 @@ PauseMenu::PauseMenu(PlayerConfig& cfg,
 }
 
 PauseMenu::~PauseMenu() {
-    free_preview_texture();
+    for (auto& slot : slots_) {
+        if (slot.tex) glDeleteTextures(1, &slot.tex);
+    }
 }
 
 const Scheme& PauseMenu::scheme() const {
     return all_schemes()[static_cast<size_t>(scheme_idx_)];
 }
 
-void PauseMenu::free_preview_texture() {
-    if (preview_tex_) {
-        glDeleteTextures(1, &preview_tex_);
-        preview_tex_ = 0;
-    }
-    preview_w_ = preview_h_ = 0;
-    preview_loaded_path_.clear();
+void PauseMenu::inspect_slot(int slot) {
+    Slot& s = slots_[static_cast<size_t>(slot)];
+    if (s.tex) glDeleteTextures(1, &s.tex);
+    s = {};
+    s.info = states_.inspect_slot(slot);
 }
 
-void PauseMenu::load_preview_texture(const std::string& png_path) {
-    if (png_path == preview_loaded_path_) return;
-    free_preview_texture();
-    if (png_path.empty()) return;
-
+void PauseMenu::load_slot_texture(Slot& slot) {
+    slot.loaded = true;
     DecodedImage img;
-    if (!decode_image_file(png_path, img, 640) || img.width <= 0 || img.height <= 0) return;
-
-    glGenTextures(1, &preview_tex_);
-    glBindTexture(GL_TEXTURE_2D, preview_tex_);
+    if (!slot.info.exists || !decode_image_file(slot.info.thumb_path, img, 640) || img.width <= 0 || img.height <= 0) return;
+    renderer_.flush_batch();
+    glGenTextures(1, &slot.tex);
+    glBindTexture(GL_TEXTURE_2D, slot.tex);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, img.width, img.height, 0,
-                 GL_RGBA, GL_UNSIGNED_BYTE, img.rgba.data());
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    preview_w_ = img.width;
-    preview_h_ = img.height;
-    preview_loaded_path_ = png_path;
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, img.width, img.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, img.rgba.data());
+    renderer_.invalidate_texture_binding();
+    slot.w = img.width;
+    slot.h = img.height;
 }
 
-void PauseMenu::refresh_slot_preview() {
-    slot_info_ = states_.inspect_slot(slot_);
-    if (slot_info_.exists) {
-        // Force reload in case slot was just overwritten.
-        preview_loaded_path_.clear();
-        load_preview_texture(slot_info_.thumb_path);
-    } else {
-        free_preview_texture();
-    }
-}
+void PauseMenu::refresh_slot_preview() { inspect_slot(slot_); }
 
-void PauseMenu::set_active_slot(int slot) {
-    slot_ = wrap_idx(slot, 10);
-    if (open_) refresh_slot_preview();
-}
+void PauseMenu::set_active_slot(int slot) { slot_ = wrap_index(slot, kSlots); }
 
 void PauseMenu::rebuild_visible_options() {
     visible_opt_indices_.clear();
@@ -114,59 +91,65 @@ void PauseMenu::rebuild_visible_options() {
 }
 
 void PauseMenu::rebuild_rows() {
-    rows_.clear();
-    rows_.push_back(RowKind::Resume);
-    if (core_.has_keyboard()) rows_.push_back(RowKind::Keyboard);
-    if (core_.serialize_size() > 0) {
-        rows_.push_back(RowKind::SaveState);
-        rows_.push_back(RowKind::LoadState);
-        rows_.push_back(RowKind::StateSlot);
+    if (page_ == Page::Settings) {
+        rows_ = {RowKind::Scaling, RowKind::Aspect, RowKind::Smooth};
+        if (states_.can_runahead()) rows_.push_back(RowKind::Runahead);
+        if (states_.can_rewind()) rows_.push_back(RowKind::Rewind);
+        rows_.push_back(RowKind::ShowFps);
+        if (volume_pct_ >= 0) rows_.push_back(RowKind::Volume);
+        if (core_.controller_types(0).size() > 1) rows_.push_back(RowKind::ControllerTypeRow);
+        rows_.push_back(RowKind::Controls);
+        rows_.push_back(RowKind::SaveSettings);
+    } else {
+        rows_ = {RowKind::Resume};
+        if (core_.has_keyboard()) rows_.push_back(RowKind::Keyboard);
+        if (core_.serialize_size() > 0) rows_.insert(rows_.end(), {RowKind::SaveState, RowKind::LoadState});
+        rows_.push_back(RowKind::Shader);
+        if (core_.has_disk_control() && core_.disc_count() > 1) rows_.push_back(RowKind::DiscControl);
+        if (!visible_opt_indices_.empty()) rows_.push_back(RowKind::CoreOptions);
+        rows_.insert(rows_.end(), {RowKind::Settings, RowKind::Screenshot, RowKind::Restart, RowKind::Quit});
     }
-    rows_.push_back(RowKind::Screenshot);
-    rows_.push_back(RowKind::Restart);
-    if (core_.has_disk_control() && core_.disc_count() > 1) {
-        rows_.push_back(RowKind::DiscControl);
-    }
-    rows_.push_back(RowKind::Shader);
-    rows_.push_back(RowKind::Scaling);
-    rows_.push_back(RowKind::Aspect);
-    rows_.push_back(RowKind::Smooth);
-    if (states_.can_runahead()) rows_.push_back(RowKind::Runahead);
-    if (states_.can_rewind()) rows_.push_back(RowKind::Rewind);
-    rows_.push_back(RowKind::ShowFps);
-    if (volume_pct_ >= 0) {
-        rows_.push_back(RowKind::Volume);
-    }
-    if (core_.controller_types(0).size() > 1) {
-        rows_.push_back(RowKind::ControllerTypeRow);
-    }
-    if (!visible_opt_indices_.empty()) {
-        rows_.push_back(RowKind::CoreOptions);
-    }
-    rows_.push_back(RowKind::Controls);
-    rows_.push_back(RowKind::SaveSettings);
-    rows_.push_back(RowKind::Quit);
+    cursor_ = std::clamp(cursor_, 0, static_cast<int>(rows_.size()) - 1);
+}
 
-    if (cursor_ >= static_cast<int>(rows_.size())) {
-        cursor_ = std::max(0, static_cast<int>(rows_.size()) - 1);
-    }
+// Opens Main or Settings with the cursor on this row.
+void PauseMenu::open_page(Page page, RowKind cursor) {
+    page_ = page;
+    rebuild_rows();
+    const auto it = std::find(rows_.begin(), rows_.end(), cursor);
+    cursor_ = it == rows_.end() ? 0 : static_cast<int>(it - rows_.begin());
+}
+
+void PauseMenu::go_back() {
+    if (page_ == Page::Settings) open_page(Page::Main, RowKind::Settings);
+    else if (page_ == Page::Controls) open_page(Page::Settings, RowKind::Controls);
+    else open_page(Page::Main, page_ == Page::Discs ? RowKind::DiscControl : RowKind::CoreOptions);
+}
+
+bool PauseMenu::on_slots() const {
+    const RowKind kind = rows_[static_cast<size_t>(cursor_)];
+    return page_ == Page::Main && (kind == RowKind::SaveState || kind == RowKind::LoadState);
+}
+
+bool PauseMenu::has_choices(RowKind kind) {
+    return (kind >= RowKind::Shader && kind <= RowKind::ControllerTypeRow) || kind == RowKind::SaveSettings;
 }
 
 void PauseMenu::open(int current_slot) {
     open_ = true;
     page_ = Page::Main;
-    slot_ = wrap_idx(current_slot, 10);
-    cursor_ = 0;
+    slot_ = wrap_index(current_slot, kSlots);
+    cursor_ = first_slot_ = 0;
+    tall_ = slide_ = 0.0f;
     restart_armed_ = false;
     volume_pct_ = read_volume_percent();
     rebuild_visible_options();
     rebuild_rows();
-    refresh_slot_preview();
+    for (int i = 0; i < kSlots; ++i) inspect_slot(i);
 }
 
 void PauseMenu::close() {
     open_ = false;
-    page_ = Page::Main;
     restart_armed_ = false;
 }
 
@@ -176,7 +159,6 @@ std::string PauseMenu::row_label(RowKind kind) const {
         case RowKind::Keyboard:     return "On-screen keyboard";
         case RowKind::SaveState:    return "Save state";
         case RowKind::LoadState:    return "Load state";
-        case RowKind::StateSlot:    return "State slot";
         case RowKind::Screenshot:   return "Screenshot";
         case RowKind::Restart:      return "Restart game";
         case RowKind::DiscControl:  return "Disc control";
@@ -190,6 +172,7 @@ std::string PauseMenu::row_label(RowKind kind) const {
         case RowKind::Volume:            return "Volume";
         case RowKind::ControllerTypeRow: return "Controller";
         case RowKind::CoreOptions:       return "Core options";
+        case RowKind::Settings:     return "Settings";
         case RowKind::Controls:     return "Controls";
         case RowKind::SaveSettings: return "Save settings";
         case RowKind::Quit:         return "Quit to launcher";
@@ -200,17 +183,13 @@ std::string PauseMenu::row_label(RowKind kind) const {
 std::string PauseMenu::row_value(RowKind kind) const {
     switch (kind) {
         case RowKind::SaveState:
-            return "slot " + std::to_string(slot_);
         case RowKind::LoadState:
-            return slot_info_.exists ? ("slot " + std::to_string(slot_))
-                                     : ("slot " + std::to_string(slot_) + " (empty)");
-        case RowKind::StateSlot:
-            return std::to_string(slot_);
+            return on_slots() && kind == rows_[static_cast<size_t>(cursor_)] ? "Slot " + std::to_string(slot_) : "";
         case RowKind::Restart:
-            return restart_armed_ ? "press A to confirm" : "";
+            return restart_armed_ ? "press A again" : "";
         case RowKind::DiscControl:
             return "Disc " + std::to_string(core_.current_disc() + 1) + "/" +
-                   std::to_string(core_.disc_count()) + " >";
+                   std::to_string(core_.disc_count());
         case RowKind::Shader:
             return cfg_.shader;
         case RowKind::Scaling:
@@ -230,14 +209,10 @@ std::string PauseMenu::row_value(RowKind kind) const {
         case RowKind::ControllerTypeRow: {
             const auto& ct = core_.controller_types(0);
             if (ct.empty()) return "Standard";
-            return ct[static_cast<size_t>(wrap_idx(controller_type_idx_, static_cast<int>(ct.size())))].desc;
+            return ct[static_cast<size_t>(wrap_index(controller_type_idx_, static_cast<int>(ct.size())))].desc;
         }
-        case RowKind::CoreOptions:
-            return std::to_string(visible_opt_indices_.size()) + " >";
-        case RowKind::Controls:
-            return "Hotkeys >";
         case RowKind::SaveSettings:
-            return save_per_game_ ? "This game" : ("System: " + cfg_.system_id);
+            return save_per_game_ ? "this game" : "this system";
         default:
             return {};
     }
@@ -247,11 +222,9 @@ void PauseMenu::cycle_row(RowKind kind, int dir, PauseMenuResult& out) {
     restart_armed_ = false;
     if (kind >= RowKind::Shader && kind <= RowKind::ShowFps) changed_.insert(kind);
     switch (kind) {
-        case RowKind::StateSlot:
         case RowKind::SaveState:
         case RowKind::LoadState:
-            slot_ = wrap_idx(slot_ + dir, 10);
-            refresh_slot_preview();
+            slot_ = wrap_index(slot_ + dir, kSlots);
             break;
         case RowKind::Shader: {
             std::vector<std::string> shaders = {"sharp", "crt", "lcd"};
@@ -273,7 +246,7 @@ void PauseMenu::cycle_row(RowKind kind, int dir, PauseMenuResult& out) {
             out.video_changed = true;
             break;
         case RowKind::Runahead:
-            cfg_.runahead = wrap_idx(cfg_.runahead + dir, 5);
+            cfg_.runahead = wrap_index(cfg_.runahead + dir, 5);
             break;
         case RowKind::Rewind:
             cfg_.rewind = !cfg_.rewind;
@@ -291,7 +264,7 @@ void PauseMenu::cycle_row(RowKind kind, int dir, PauseMenuResult& out) {
         case RowKind::ControllerTypeRow: {
             const auto& ct = core_.controller_types(0);
             if (ct.size() > 1) {
-                controller_type_idx_ = wrap_idx(controller_type_idx_ + dir, static_cast<int>(ct.size()));
+                controller_type_idx_ = wrap_index(controller_type_idx_ + dir, static_cast<int>(ct.size()));
                 out.controller_changed = true;
                 out.new_controller_device = ct[static_cast<size_t>(controller_type_idx_)].id;
             }
@@ -384,6 +357,9 @@ void PauseMenu::activate_row(RowKind kind, PauseMenuResult& out) {
             rebuild_visible_options();
             page_ = Page::CoreOptions;
             break;
+        case RowKind::Settings:
+            open_page(Page::Settings, RowKind::Scaling);
+            break;
         case RowKind::Controls:
             page_ = Page::Controls;
             ctrl_scroll_ = 0;
@@ -400,26 +376,36 @@ void PauseMenu::activate_row(RowKind kind, PauseMenuResult& out) {
     }
 }
 
+bool PauseMenu::moving() const {
+    return anim_ != (open_ ? 1.0f : 0.0f) || tall_ != (page_ == Page::Settings ? 1.0f : 0.0f) || slide_ != (on_left() ? 0.0f : 1.0f);
+}
+
 void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseMenuResult& out) {
     out = PauseMenuResult{};
     float target = open_ ? 1.0f : 0.0f;
     float step = static_cast<float>(std::min(1.0, dt_sec * 11.0));
     anim_ += (target - anim_) * step;
     if (std::abs(anim_ - target) < 0.005f) anim_ = target;
+    const auto ease = [&](float& value, float to) {
+        value += (to - value) * step;
+        if (std::abs(value - to) < 0.005f) value = to;
+    };
+    ease(tall_, page_ == Page::Settings ? 1.0f : 0.0f);
+    ease(slide_, on_left() ? 0.0f : 1.0f);
 
     if (!open_) return;
 
     for (Action act : actions) {
-        if (page_ == Page::Main) {
+        if (on_left()) {
             switch (act) {
                 case Action::Up:
                     restart_armed_ = false;
-                    cursor_ = wrap_idx(cursor_ - 1, static_cast<int>(rows_.size()));
+                    cursor_ = wrap_index(cursor_ - 1, static_cast<int>(rows_.size()));
                     out.sfx = 0;
                     break;
                 case Action::Down:
                     restart_armed_ = false;
-                    cursor_ = wrap_idx(cursor_ + 1, static_cast<int>(rows_.size()));
+                    cursor_ = wrap_index(cursor_ + 1, static_cast<int>(rows_.size()));
                     out.sfx = 0;
                     break;
                 case Action::Left:
@@ -433,7 +419,8 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
                     break;
                 case Action::Back:
                 case Action::Menu:
-                    out.resume = true;
+                    if (act == Action::Back && page_ == Page::Settings) go_back();
+                    else out.resume = true;
                     out.sfx = 2;
                     break;
                 default:
@@ -443,10 +430,10 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
             const int n = static_cast<int>(visible_opt_indices_.size());
             switch (act) {
                 case Action::Up:
-                    if (n > 0) opt_cursor_ = wrap_idx(opt_cursor_ - 1, n);
+                    if (n > 0) opt_cursor_ = wrap_index(opt_cursor_ - 1, n);
                     break;
                 case Action::Down:
-                    if (n > 0) opt_cursor_ = wrap_idx(opt_cursor_ + 1, n);
+                    if (n > 0) opt_cursor_ = wrap_index(opt_cursor_ + 1, n);
                     break;
                 case Action::PagePrev:
                     if (n > 0) opt_cursor_ = std::max(0, opt_cursor_ - 6);
@@ -465,7 +452,7 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
                             if (opt.values[static_cast<size_t>(i)].first == cur) { cur_i = i; break; }
                         }
                         int dir = (act == Action::Left) ? -1 : +1;
-                        int nxt_i = wrap_idx(cur_i + dir, static_cast<int>(opt.values.size()));
+                        int nxt_i = wrap_index(cur_i + dir, static_cast<int>(opt.values.size()));
                         if (core_.set_option_value(opt.key, opt.values[static_cast<size_t>(nxt_i)].first)) {
                             core_.save_core_options();
                             persist_core_option(opt.key, opt.values[static_cast<size_t>(nxt_i)].first);
@@ -474,7 +461,7 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
                     }
                     break;
                 case Action::Back:
-                    page_ = Page::Main;
+                    go_back();
                     break;
                 case Action::Menu:
                     out.resume = true;
@@ -486,10 +473,10 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
             const int n = static_cast<int>(core_.disc_count());
             switch (act) {
                 case Action::Up:
-                    if (n > 0) disc_cursor_ = wrap_idx(disc_cursor_ - 1, n);
+                    if (n > 0) disc_cursor_ = wrap_index(disc_cursor_ - 1, n);
                     break;
                 case Action::Down:
-                    if (n > 0) disc_cursor_ = wrap_idx(disc_cursor_ + 1, n);
+                    if (n > 0) disc_cursor_ = wrap_index(disc_cursor_ + 1, n);
                     break;
                 case Action::Accept:
                     if (n > 0) {
@@ -498,7 +485,7 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
                     }
                     break;
                 case Action::Back:
-                    page_ = Page::Main;
+                    go_back();
                     break;
                 case Action::Menu:
                     out.resume = true;
@@ -510,7 +497,7 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
             switch (act) {
                 case Action::Up:   ctrl_scroll_ = std::max(0, ctrl_scroll_ - 1); break;
                 case Action::Down: ctrl_scroll_ += 1; break;
-                case Action::Back: page_ = Page::Main; break;
+                case Action::Back: go_back(); break;
                 case Action::Menu: out.resume = true; break;
                 default: break;
             }
@@ -518,199 +505,190 @@ void PauseMenu::update(double dt_sec, const std::vector<Action>& actions, PauseM
     }
 }
 
-void PauseMenu::draw_focus_bar(float panel_x, float y, float w, float h) {
-    const Scheme& sc = scheme();
-    renderer_.draw_rect(panel_x + 2, y, w - 2, h, sc.selection);
-    renderer_.draw_rect(panel_x + 2, y, 4, h, sc.accent);
+PauseMenu::Geom PauseMenu::geom() const {
+    Geom g{};
+    g.vw = renderer_.vw();
+    g.wide = g.vw >= 1660.0f; // the same limit as in the launcher
+    g.right = line_right(g.vw) - (1.0f - anim_) * 1000.0f;
+    // A narrow screen has no room for both sides. The rows then make room for the page.
+    if (!g.wide) g.right -= (line_right(g.vw) - 250.0f) * slide_;
+    return g;
 }
 
-void PauseMenu::render_left_preview(float panel_x) {
-    if (panel_x < 420.0f) return; // Keep 1:1 / narrow handheld screens uncluttered.
-    const Scheme& sc = scheme();
-
-    const bool show_slot_card = (page_ == Page::Main && !rows_.empty() &&
-        (rows_[static_cast<size_t>(cursor_)] == RowKind::SaveState ||
-         rows_[static_cast<size_t>(cursor_)] == RowKind::LoadState ||
-         rows_[static_cast<size_t>(cursor_)] == RowKind::StateSlot));
-
-    const float pad = 36.0f;
-    const float max_w = panel_x - pad * 2.0f;
-
-    // Continuous Omarchy top-left header bar matching the right panel header (kHeaderH = 88).
-    renderer_.draw_rect(0.0f, 0.0f, panel_x, kHeaderH, sc.bg.with_alpha(0.92f));
-    renderer_.draw_rect(0.0f, kHeaderH, panel_x, 2.0f, sc.muted);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 28.0f, cfg_.rom_stem,
-                     pad, 32.0f, sc.bright_fg, TextAlign::Left, max_w);
-    std::string subtitle = cfg_.system_id + "  ·  " + cfg_.core_name;
-    fonts_.draw_text(renderer_, FontWeight::Medium, 18.0f, subtitle,
-                     pad, 64.0f, sc.dark_fg, TextAlign::Left, max_w);
-
-    if (!show_slot_card) return;
-
-    // Bordered save-state preview card
-    const float card_w = std::min(560.0f, max_w);
-    const float card_h = card_w * 0.72f + 64.0f;
-    const float cx = (panel_x - card_w) * 0.5f;
-    const float cy = (kFooterY - card_h) * 0.5f + 20.0f;
-
-    Color well = mix(sc.bg, Color{0, 0, 0, 1}, 0.30f);
-    renderer_.draw_rect(cx, cy, card_w, card_h, sc.bg.with_alpha(0.94f));
-    renderer_.draw_rect_outline(cx, cy, card_w, card_h, 2.0f, sc.accent);
-
-    const float img_x = cx + 16.0f;
-    const float img_y = cy + 16.0f;
-    const float img_w = card_w - 32.0f;
-    const float img_h = card_h - 80.0f;
-    renderer_.draw_rect(img_x, img_y, img_w, img_h, well);
-
-    if (slot_info_.exists && preview_tex_ && preview_w_ > 0 && preview_h_ > 0) {
-        float asp = static_cast<float>(preview_w_) / static_cast<float>(preview_h_);
-        float dw = img_w;
-        float dh = dw / asp;
-        if (dh > img_h) { dh = img_h; dw = dh * asp; }
-        renderer_.draw_texture(preview_tex_, img_x + (img_w - dw) * 0.5f,
-                               img_y + (img_h - dh) * 0.5f, dw, dh, Color{1, 1, 1, 1});
-    } else {
-        std::string empty_lbl = slot_info_.exists ? "SAVED STATE (NO THUMBNAIL)" : "EMPTY SLOT";
-        fonts_.draw_text(renderer_, FontWeight::Medium, 22.0f, empty_lbl,
-                         img_x + img_w * 0.5f, img_y + img_h * 0.5f, sc.muted, TextAlign::Center);
-    }
-
-    std::string meta = "SLOT " + std::to_string(slot_);
-    if (slot_info_.exists && slot_info_.mtime > 0) {
-        meta += "  ·  " + format_relative_time(slot_info_.mtime, static_cast<std::int64_t>(std::time(nullptr)));
-    }
-    fonts_.draw_text(renderer_, FontWeight::Bold, 21.0f, meta,
-                     cx + 20.0f, cy + card_h - 32.0f, sc.bright_fg, TextAlign::Left, card_w - 40.0f);
+ViewportRect PauseMenu::picture_area(int win_w, int win_h) const {
+    // The same canvas as in GlRenderer::begin_overlay.
+    const float vw = std::clamp(GlRenderer::VH * win_w / win_h, 1080.0f, 2560.0f);
+    const float scale = std::min(win_w / vw, win_h / GlRenderer::VH);
+    const float off_x = (win_w - vw * scale) * 0.5f, off_y = (win_h - GlRenderer::VH * scale) * 0.5f;
+    const float h = picture_h();
+    // The line covers the upper left corner. The lower one stays free.
+    const float left = line_right(vw) + kLine - 600.0f * GlRenderer::SLOPE;
+    const auto px = [&](float full, float menu) { return static_cast<int>(std::lround(mix_to(full, menu, anim_))); };
+    const int x = px(0.0f, off_x + left * scale), y = px(0.0f, off_y);
+    return {x, y, std::max(1, px(static_cast<float>(win_w), off_x + vw * scale) - x),
+            std::max(1, px(static_cast<float>(win_h), off_y + h * scale) - y)};
 }
 
-void PauseMenu::render_main_page(float panel_x, float panel_w) {
+void PauseMenu::render_left(const Geom& g) {
     const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Game Menu",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
+    const float x = 64.0f + g.right - line_right(g.vw), room = g.edge(130.0f) - x - 24.0f;
+    draw_slab(renderer_, g.right - 3000.0f, 0, 3000.0f, GlRenderer::VH, sc.bg);
+    draw_slab(renderer_, g.right, 0, kLine, GlRenderer::VH, sc.accent);
+    if (!g.wide && slide_ > 0.6f) return; // the names are outside of the screen
+    const bool settings = page_ == Page::Settings || page_ == Page::Controls;
+    const std::string title = settings ? "Settings" : cfg_.rom_stem;
+    fonts_.draw_text(renderer_, FontWeight::Display, fonts_.fit_display(81, 54, title, room), title, x, 90.0f, sc.bright_fg,
+                     TextAlign::Left, room);
 
-    float row_y = 104.0f;
-    const float row_h = std::min(50.0f, (kFooterY - row_y - 54.0f) / std::max<size_t>(1, rows_.size()));
-
+    constexpr float kTop = 190.0f, kBottom = 958.0f;
+    const float pitch = std::min(96.0f, (kBottom - kTop) / rows_.size()), h = pitch > 90.0f ? 78.0f : pitch - 6.0f;
     for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
-        RowKind kind = rows_[static_cast<size_t>(i)];
-        bool focused = (i == cursor_);
-
-        if (kind == RowKind::Shader || kind == RowKind::SaveSettings) {
-            renderer_.draw_rect(panel_x + 36.0f, row_y + 6.0f, panel_w - 72.0f, 2.0f, sc.muted);
-            row_y += 14.0f;
+        const RowKind kind = rows_[static_cast<size_t>(i)];
+        const float y = kTop + i * pitch, cy = y + h * 0.5f;
+        const bool on = i == cursor_, focused = on && on_left();
+        const Color ink = !on ? sc.fg : focused ? sc.bg : sc.bright_fg;
+        const float text_x = on ? x + 46.0f : x;
+        float size = g.wide ? (on ? 54.0f : 45.0f) : (on ? 72.0f : 60.0f);
+        if (on) {
+            const float end = g.edge(y) + 60.0f * (1.0f - (g.wide ? 0.0f : slide_));
+            draw_slab(renderer_, end - 3000.0f, y, 3000.0f, h, focused ? sc.accent : sc.selection);
+            draw_icon(renderer_, kPlayIcon, x, cy, 36, ink);
         }
-
-        if (focused) draw_focus_bar(panel_x, row_y, panel_w, row_h);
-
-        float cy = row_y + row_h * 0.5f;
-        Color lbl_col = focused ? sc.bright_fg : sc.fg;
-        Color val_col = focused ? sc.bright_fg : mix(sc.fg, sc.bg, 0.14f);
-        FontWeight weight = focused ? FontWeight::Bold : FontWeight::Regular;
-
-        std::string label = row_label(kind);
-        fonts_.draw_text(renderer_, weight, 24.0f, label, panel_x + 36.0f, cy, lbl_col, TextAlign::Left);
-
-        std::string val = row_value(kind);
-        if (!val.empty()) {
-            bool cyclable = (kind == RowKind::StateSlot || kind == RowKind::Shader ||
-                             kind == RowKind::Scaling || kind == RowKind::Aspect ||
-                             kind == RowKind::Smooth || kind == RowKind::Runahead ||
-                             kind == RowKind::Rewind || kind == RowKind::ShowFps ||
-                             kind == RowKind::Volume || kind == RowKind::ControllerTypeRow ||
-                             kind == RowKind::SaveSettings);
-            std::string shown = (focused && cyclable) ? ("< " + val + " >") : val;
-            float right_x = panel_x + panel_w - 36.0f;
-            float label_end = panel_x + 36.0f + fonts_.measure_width(weight, 24.0f, label);
-            fonts_.draw_text(renderer_, FontWeight::Medium, 23.0f, shown,
-                             right_x, cy, val_col, TextAlign::Right, std::max(80.0f, right_x - label_end - 24.0f));
+        const std::string label = row_label(kind);
+        std::string value = row_value(kind);
+        if (focused && has_choices(kind)) value = "< " + value + " >";
+        const float right = g.edge(cy) + (on ? 14.0f : -66.0f), room_all = right - text_x - 20.0f;
+        const float label_room = (value.empty() ? g.edge(cy) - 14.0f : right) - text_x;
+        if (fonts_.measure_width(FontWeight::Display, size, label) > label_room) size *= 0.75f;
+        const float label_w = fonts_.measure_width(FontWeight::Display, size, label);
+        fonts_.draw_text(renderer_, FontWeight::Display, size, label, text_x, cy, ink, TextAlign::Left, label_room);
+        if (!value.empty() && room_all - label_w > 40.0f) {
+            fonts_.draw_text(renderer_, FontWeight::Display, 36, value, right, cy, ink, TextAlign::Right, room_all - label_w);
         }
-        row_y += row_h;
     }
 }
 
-void PauseMenu::render_core_options_page(float panel_x, float panel_w) {
+// The outline of an empty slot is a dashed line in the slant of the card.
+void PauseMenu::draw_empty_card(float cx, float cy, float w, float h) {
+    constexpr float kDash = 16.0f, kLineW = 4.0f;
+    const Color ink = scheme().muted;
+    const float lean = h * GlRenderer::SLOPE, top = cy - h * 0.5f, left = cx - w * 0.5f + lean * 0.5f; // the top left corner
+    const int across = static_cast<int>(w / (2 * kDash)), down = static_cast<int>(h / (2 * kDash));
+    const float step_x = (w - kDash) / across, step_y = (h - kDash) / down;
+    for (int i = 0; i <= across; ++i) {
+        renderer_.draw_rect(left + i * step_x, top - kLineW * 0.5f, kDash, kLineW, ink);
+        renderer_.draw_rect(left - lean + i * step_x, top + h - kLineW * 0.5f, kDash, kLineW, ink);
+    }
+    for (int i = 0; i <= down; ++i) {
+        const float x = left - i * step_y * GlRenderer::SLOPE;
+        draw_slab(renderer_, x - kLineW * 0.5f, top + i * step_y, kLineW, kDash, ink);
+        draw_slab(renderer_, x + w - kLineW * 0.5f, top + i * step_y, kLineW, kDash, ink);
+    }
+}
+
+void PauseMenu::render_slots(const Geom& g) {
+    constexpr float kTop = 664.0f, kH = 300.0f, kPitch = 290.0f, kLean = kH * GlRenderer::SLOPE, kW = 342.0f - kLean;
     const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Core Options",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    const int n = static_cast<int>(visible_opt_indices_.size());
-    if (n == 0) {
-        fonts_.draw_text(renderer_, FontWeight::Regular, 24, "No options exposed by this core.",
-                         panel_x + 36.0f, 140.0f, sc.fg, TextAlign::Left);
-        return;
-    }
-
-    const float row_h = 54.0f;
-    const int max_vis = 14;
-    int start = std::clamp(opt_cursor_ - max_vis / 2, 0, std::max(0, n - max_vis));
-    int end = std::min(n, start + max_vis);
-
-    float row_y = 104.0f;
-    for (int i = start; i < end; ++i) {
-        const auto& opt = core_.options()[visible_opt_indices_[static_cast<size_t>(i)]];
-        bool focused = (i == opt_cursor_);
-        if (focused) draw_focus_bar(panel_x, row_y, panel_w, row_h);
-
-        float cy = row_y + row_h * 0.5f;
-        std::string cur_val = core_.get_option_value(opt.key);
-        std::string val_lbl = cur_val;
-        for (const auto& [v, l] : opt.values) {
-            if (v == cur_val) { val_lbl = l; break; }
+    const float left = 690.0f + g.right - 758.0f; // the lower left corner of the first card
+    const int count = std::clamp(static_cast<int>((g.vw - (690.0f + line_right(g.vw) - 758.0f) - 52.0f) / kPitch), 1, kSlots);
+    first_slot_ = std::clamp(first_slot_, std::max(0, slot_ - count + 1), std::min(slot_, kSlots - count));
+    const auto now = static_cast<std::int64_t>(std::time(nullptr));
+    bool load = true; // one picture for each frame
+    for (int i = first_slot_; i < first_slot_ + count; ++i) {
+        Slot& slot = slots_[static_cast<size_t>(i)];
+        if (load && !slot.loaded && slot.info.exists) {
+            load_slot_texture(slot);
+            load = false;
         }
-        std::string shown = focused ? ("< " + val_lbl + " >") : val_lbl;
-        float val_w = std::min(panel_w * 0.42f, fonts_.measure_width(FontWeight::Medium, 22.0f, shown) + 12.0f);
-
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 22.0f,
-                         opt.desc, panel_x + 36.0f, cy, focused ? sc.bright_fg : sc.fg,
-                         TextAlign::Left, panel_w - 72.0f - val_w - 16.0f);
-        fonts_.draw_text(renderer_, FontWeight::Medium, 22.0f, shown,
-                         panel_x + panel_w - 36.0f, cy, focused ? sc.accent : sc.fg,
-                         TextAlign::Right, val_w);
-        row_y += row_h;
+        const bool on = i == slot_;
+        const float x = left + (i - first_slot_) * kPitch, cx = x + (kW + kLean) * 0.5f, cy = kTop + kH * 0.5f;
+        if (on || slot.info.exists) {
+            const float grow = on ? 12.0f : 4.0f;
+            renderer_.draw_parallelogram(slot.tex, slot.w, slot.h, cx, cy, kW + grow, kH + grow, 0.5f, 0.5f, 1, 1, 1, grow,
+                                         on ? sc.accent : sc.muted, sc.bg);
+        } else {
+            draw_empty_card(cx, cy, kW, kH);
+        }
+        std::string label = slot.info.exists ? "Slot " + std::to_string(i) : "Empty";
+        if (slot.info.exists && slot.info.mtime > 0) {
+            const std::string age = label + ", " + format_relative_time(slot.info.mtime, now);
+            if (fonts_.measure_width(FontWeight::Display, 36, age) <= kPitch - 16.0f) label = age;
+        }
+        fonts_.draw_text(renderer_, FontWeight::Display, 36, label, x - 8.0f, kHintY, on ? sc.bright_fg : sc.fg, TextAlign::Left,
+                         kPitch - 16.0f);
     }
+}
 
-    // Show description info for focused core option at bottom of panel.
+float PauseMenu::page_rows(const Geom& g, const std::string& title, float& pitch) {
+    const float y = 81.0f, x = g.text_x(y);
+    fonts_.draw_text(renderer_, FontWeight::Display, 81, title, x, y, scheme().bright_fg, TextAlign::Left, g.text_right(y) - x);
+    const float size = g.wide ? 36.0f : 40.0f;
+    pitch = std::max(60.0f, fonts_.actual_size(FontWeight::Display, size) * 1.25f);
+    return size;
+}
+
+void PauseMenu::draw_page_row(const Geom& g, float y, float h, float size, bool focused, const std::string& label,
+                              const std::string& value) {
+    const Scheme& sc = scheme();
+    const float cy = y + h * 0.5f, x = g.text_x(cy), right = g.text_right(cy), room = right - x - 30.0f;
+    if (focused) {
+        const float left = g.text_x(y) - 30.0f;
+        draw_slab(renderer_, left, y, (g.wide ? g.text_right(y) + 47.0f : g.vw + 300.0f) - left, h, sc.accent);
+    }
+    const Color ink = focused ? sc.bg : sc.fg;
+    const float label_w = fonts_.measure_width(FontWeight::Display, size, label);
+    const float value_w = value.empty() ? 0.0f
+        : std::min(fonts_.measure_width(FontWeight::Display, size, value), std::max(room - label_w, room * 0.42f));
+    fonts_.draw_text(renderer_, FontWeight::Display, size, label, x, cy, ink, TextAlign::Left, room - value_w);
+    if (value_w > 0.0f) {
+        fonts_.draw_text(renderer_, FontWeight::Display, size, value, right, cy, focused ? sc.bg : sc.bright_fg, TextAlign::Right,
+                         value_w + 1.0f);
+    }
+}
+
+void PauseMenu::render_core_options_page(const Geom& g) {
+    float pitch = 0;
+    const float size = page_rows(g, "Core options", pitch);
     const auto& cur_opt = core_.options()[visible_opt_indices_[static_cast<size_t>(opt_cursor_)]];
-    if (!cur_opt.info.empty()) {
-        renderer_.draw_rect(panel_x + 36.0f, kFooterY - 96.0f, panel_w - 72.0f, 1.0f, sc.muted);
-        fonts_.draw_text(renderer_, FontWeight::Regular, 18.0f, cur_opt.info,
-                         panel_x + 36.0f, kFooterY - 52.0f, sc.dark_fg, TextAlign::Left, panel_w - 72.0f);
-    }
-}
-
-void PauseMenu::render_discs_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Disc Control",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
-
-    const unsigned count = core_.disc_count();
-    const unsigned active = core_.current_disc();
-    float row_y = 112.0f;
-    const float row_h = 58.0f;
-    for (unsigned i = 0; i < count && i < 12; ++i) {
-        bool focused = (static_cast<int>(i) == disc_cursor_);
-        if (focused) draw_focus_bar(panel_x, row_y, panel_w, row_h);
-        float cy = row_y + row_h * 0.5f;
-        fonts_.draw_text(renderer_, focused ? FontWeight::Bold : FontWeight::Regular, 24.0f,
-                         core_.disc_label(i), panel_x + 36.0f, cy,
-                         focused ? sc.bright_fg : sc.fg, TextAlign::Left, panel_w - 200.0f);
-        if (i == active) {
-            fonts_.draw_text(renderer_, FontWeight::Bold, 21.0f, "INSERTED",
-                             panel_x + panel_w - 36.0f, cy, sc.accent, TextAlign::Right);
+    // The help of the option stands under the list.
+    const float note_h = 34.0f + 8.0f * fonts_.readability_boost(), bottom = 940.0f - 2 * note_h;
+    const int n = static_cast<int>(visible_opt_indices_.size());
+    const int visible = std::min(n, static_cast<int>((bottom - kPageTop) / pitch));
+    const int first = std::clamp(opt_cursor_ - visible / 2, 0, n - visible);
+    float y = kPageTop;
+    for (int i = first; i < first + visible; ++i, y += pitch) {
+        const auto& opt = core_.options()[visible_opt_indices_[static_cast<size_t>(i)]];
+        std::string value = core_.get_option_value(opt.key);
+        for (const auto& [v, l] : opt.values) {
+            if (v == value) { value = l; break; }
         }
-        row_y += row_h;
+        const bool focused = i == opt_cursor_;
+        draw_page_row(g, y, pitch - 4.0f, size, focused, opt.desc, focused ? "< " + value + " >" : value);
+    }
+    const float x = g.text_x(560.0f), width = g.text_right(g.wide ? 900.0f : 560.0f) - x;
+    y = bottom + note_h * 0.5f + 12.0f;
+    for (const auto& line : fonts_.wrap(FontWeight::Regular, 22, cur_opt.info, width, 2)) {
+        fonts_.draw_text(renderer_, FontWeight::Regular, 22, line, x, y, scheme().fg, TextAlign::Left, width);
+        y += note_h;
     }
 }
 
-void PauseMenu::render_controls_page(float panel_x, float panel_w) {
-    const Scheme& sc = scheme();
-    fonts_.draw_text(renderer_, FontWeight::Bold, 32, "Controls & Hotkeys",
-                     panel_x + 36.0f, 44.0f, sc.bright_fg, TextAlign::Left);
-    renderer_.draw_rect(panel_x + 2, kHeaderH, panel_w - 2, 2, sc.muted);
+void PauseMenu::render_discs_page(const Geom& g) {
+    float pitch = 0;
+    const float size = page_rows(g, "Discs", pitch);
+    const int n = static_cast<int>(core_.disc_count()), visible = std::min(n, static_cast<int>((950.0f - kPageTop) / pitch));
+    const int first = std::clamp(disc_cursor_ - visible / 2, 0, n - visible);
+    float y = kPageTop;
+    for (int i = first; i < first + visible; ++i, y += pitch) {
+        const auto disc = static_cast<unsigned>(i);
+        draw_page_row(g, y, pitch - 4.0f, size, i == disc_cursor_, core_.disc_label(disc), disc == core_.current_disc() ? "in the drive" : "");
+    }
+}
+
+void PauseMenu::render_controls_page(const Geom& g) {
+    float pitch = 0;
+    const float size = page_rows(g, "Controls", pitch);
+    pitch = std::max(52.0f, fonts_.actual_size(FontWeight::Display, size) * 1.1f);
 
     const bool nin = nintendo_labels_ || cfg_.handheld;
     struct Row { std::string left; std::string right; bool header = false; };
@@ -718,7 +696,7 @@ void PauseMenu::render_controls_page(float panel_x, float panel_w) {
     const bool pc = core_.has_keyboard();
     auto keys = [&](const std::string& pad, const char* key) { return pc ? pad : pad + " / " + key; };
     std::vector<Row> rows = {
-        {pc ? "IN-GAME HOTKEYS (HOLD SELECT)" : "IN-GAME HOTKEYS (HOLD SELECT / RSHIFT)", "", true},
+        {pc ? "Hold SELECT and press" : "Hold SELECT or Right Shift and press", "", true},
         {"Quit to launcher", keys("START", "Enter"), false},
         {"Game menu", std::string(nin ? "B" : "A") + " (south) / M / " + (pc ? "F12" : "F1"), false},
         {"Save state", keys("R1", "F2"), false},
@@ -735,7 +713,7 @@ void PauseMenu::render_controls_page(float panel_x, float panel_w) {
     for (const auto& d : descs) {
         if (d.port != 0 || d.device != RETRO_DEVICE_JOYPAD) continue;
         if (!added_hdr) {
-            rows.push_back({"CORE BUTTONS (PLAYER 1)", "", true});
+            rows.push_back({"Buttons of player 1", "", true});
             added_hdr = true;
         }
         const char* pad_name = "?";
@@ -759,85 +737,53 @@ void PauseMenu::render_controls_page(float panel_x, float panel_w) {
         rows.push_back({d.description, pad_name, false});
     }
 
-    const int max_vis = 15;
-    int max_scroll = std::max(0, static_cast<int>(rows.size()) - max_vis);
-    ctrl_scroll_ = std::clamp(ctrl_scroll_, 0, max_scroll);
-
-    float row_y = 108.0f;
-    const float row_h = 50.0f;
-    for (int i = ctrl_scroll_; i < static_cast<int>(rows.size()) && i < ctrl_scroll_ + max_vis; ++i) {
-        const auto& r = rows[static_cast<size_t>(i)];
-        float cy = row_y + row_h * 0.5f;
-        if (r.header) {
-            fonts_.draw_text(renderer_, FontWeight::Bold, 19.0f, r.left,
-                             panel_x + 36.0f, cy, sc.accent, TextAlign::Left, panel_w - 72.0f);
+    const int visible = static_cast<int>((950.0f - kPageTop) / pitch);
+    ctrl_scroll_ = std::clamp(ctrl_scroll_, 0, std::max(0, static_cast<int>(rows.size()) - visible));
+    float y = kPageTop;
+    for (int i = ctrl_scroll_; i < static_cast<int>(rows.size()) && i < ctrl_scroll_ + visible; ++i, y += pitch) {
+        const auto& row = rows[static_cast<size_t>(i)];
+        const float cy = y + pitch * 0.5f, x = g.text_x(cy);
+        if (row.header) {
+            fonts_.draw_text(renderer_, FontWeight::Display, size, row.left, x, cy, scheme().accent, TextAlign::Left, g.text_right(cy) - x);
         } else {
-            fonts_.draw_text(renderer_, FontWeight::Regular, 22.0f, r.left,
-                             panel_x + 36.0f, cy, sc.fg, TextAlign::Left, panel_w * 0.52f);
-            fonts_.draw_text(renderer_, FontWeight::Medium, 21.0f, r.right,
-                             panel_x + panel_w - 36.0f, cy, sc.bright_fg, TextAlign::Right);
+            draw_page_row(g, y, pitch, size, false, row.left, row.right);
         }
-        row_y += row_h;
     }
 }
 
-float PauseMenu::draw_hint_pill(float x, float y, const std::string& cap, const std::string& label) {
-    const Scheme& sc = scheme();
-    float cw = fonts_.measure_width(FontWeight::Bold, 19.0f, cap) + 18.0f;
-    float ch = 32.0f;
-    renderer_.draw_rect(x, y - ch * 0.5f, cw, ch, sc.selection, 3.0f);
-    fonts_.draw_text(renderer_, FontWeight::Bold, 19.0f, cap, x + cw * 0.5f, y, sc.bright_fg, TextAlign::Center);
-    float lx = x + cw + 10.0f;
-    fonts_.draw_text(renderer_, FontWeight::Medium, 20.0f, label, lx, y, sc.fg, TextAlign::Left);
-    return lx + fonts_.measure_width(FontWeight::Medium, 20.0f, label) + 28.0f;
-}
-
-void PauseMenu::render_bottom_hints() {
-    const Scheme& sc = scheme();
-    const float vw = renderer_.vw();
-    renderer_.draw_rect(0.0f, kFooterY, vw, GlRenderer::VH - kFooterY, sc.bg);
-    renderer_.draw_full_rule(kFooterY, 2.0f, sc.muted);
-
-    float y = kFooterY + (GlRenderer::VH - kFooterY) * 0.5f;
-    float x = 36.0f;
-    x = draw_hint_pill(x, y, "A", page_ == Page::Controls ? "back" : "select");
-    x = draw_hint_pill(x, y, "B", page_ == Page::Main ? "resume" : "back");
-    if (page_ == Page::Main || page_ == Page::CoreOptions) {
-        x = draw_hint_pill(x, y, "◀ ▶", "change");
-    }
-    draw_hint_pill(x, y, "START", "resume");
+void PauseMenu::render_hints(const Geom& g) {
+    const RowKind kind = rows_[static_cast<size_t>(cursor_)];
+    std::vector<Hint> hints;
+    if (page_ == Page::CoreOptions) hints.push_back({"A", "Change"});
+    else if (page_ == Page::Discs) hints.push_back({"A", "Insert"});
+    else if (on_left()) hints.push_back({"A", kind == RowKind::SaveState ? "Save" : kind == RowKind::LoadState ? "Load"
+                                              : kind == RowKind::SaveSettings ? "Save" : has_choices(kind) ? "Change"
+                                              : restart_armed_ ? "Confirm" : "Select"});
+    hints.push_back({"B", page_ == Page::Main && g.wide ? "Resume" : "Back"});
+    const float x = on_left() ? 64.0f + g.right - line_right(g.vw) : g.text_x(kHintY) - 30.0f;
+    draw_hint_row(renderer_, fonts_, scheme(), hints, x, kHintY, g.wide ? 36.0f : 40.0f,
+                  (on_left() ? g.edge(kHintY) - 6.0f : g.vw - 30.0f) - x);
 }
 
 void PauseMenu::render(double now_sec) {
     (void)now_sec;
     if (anim_ <= 0.005f) return;
-
     const Scheme& sc = scheme();
-    const float vw = renderer_.vw();
+    const Geom g = geom();
 
-    // Lighter dim when hovering video settings so live shader/scaling changes are immediately visible!
-    bool previewing_video = (page_ == Page::Main && !rows_.empty() &&
-        (rows_[static_cast<size_t>(cursor_)] == RowKind::Shader ||
-         rows_[static_cast<size_t>(cursor_)] == RowKind::Scaling ||
-         rows_[static_cast<size_t>(cursor_)] == RowKind::Aspect ||
-         rows_[static_cast<size_t>(cursor_)] == RowKind::Smooth));
-    float dim_alpha = (previewing_video ? 0.28f : 0.72f) * anim_;
-    renderer_.draw_rect(0.0f, 0.0f, vw, kFooterY, sc.bg.with_alpha(dim_alpha));
-
-    float panel_w = std::min(740.0f + 140.0f * fonts_.readability_boost(), vw * 0.86f);
-    float panel_x = vw - panel_w * anim_;
-
-    render_left_preview(panel_x);
-
-    renderer_.draw_rect(panel_x, 0.0f, panel_w, kFooterY, sc.bg.with_alpha(0.96f));
-    renderer_.draw_rect(panel_x, 0.0f, 2.0f, kFooterY, sc.muted);
-
-    if (page_ == Page::Main) render_main_page(panel_x, panel_w);
-    else if (page_ == Page::CoreOptions) render_core_options_page(panel_x, panel_w);
-    else if (page_ == Page::Discs) render_discs_page(panel_x, panel_w);
-    else if (page_ == Page::Controls) render_controls_page(panel_x, panel_w);
-
-    render_bottom_hints();
+    if (on_left()) {
+        // The player has drawn the game above this band.
+        const float top = mix_to(GlRenderer::VH, picture_h(), anim_);
+        renderer_.draw_rect(0, top, g.vw, GlRenderer::VH - top, sc.bg);
+        if (page_ == Page::Main && core_.serialize_size() > 0 && top < 640.0f) render_slots(g);
+    } else {
+        renderer_.draw_rect(0, 0, g.vw, GlRenderer::VH, sc.bg.with_alpha(g.wide ? 1.0f : std::min(1.0f, slide_ * 1.5f)));
+        if (page_ == Page::CoreOptions) render_core_options_page(g);
+        else if (page_ == Page::Discs) render_discs_page(g);
+        else render_controls_page(g);
+    }
+    render_left(g);
+    render_hints(g);
 }
 
 } // namespace rk

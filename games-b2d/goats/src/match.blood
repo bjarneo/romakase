@@ -1,0 +1,1204 @@
+/// The rules of a match: goats that run, butt, kick and fly, a ball, goals, and what falls from the sky.
+namespace game
+
+@derive(Copy, Eq)
+enum Phase { Intro, Ready, Play, Goal, Replay, Half, Golden, End }
+
+/// Who plays, and where.
+@derive(Copy)
+struct Plan {
+    teams: [u64; 2]
+    place: u64
+    /// For each goat: 0 is the computer, 1 and 2 are the people. The goats 0 and 1 are the left team.
+    who: [u32; 4]
+    /// How good the computer is in each team, from 0 to 1.
+    skill: [f32; 2]
+    /// The computer plays for the people too: for tests.
+    auto: bool = false
+    /// With sounds.
+    loud: bool = true
+    /// Only the numbers count: no small things, and no goal is shown again.
+    fast: bool = false
+}
+
+/// What the computer wants with a goat.
+@derive(Copy)
+struct Brain { think: f32 = 0.0, x: f32 = 0.0, y: f32 = 0.0, hold: bool = false, need: f32 = 0.3, aim: f32 = 0.0, rush: f32 = 0.0, held: f32 = 0.0, dream: f32 = 0.0 }
+
+/// Small things in the air. 0 is dust, 1 a star, 2 a leaf, 3 water, 4 fire, 5 grass, 6 a heart, 7 a note, 8 a ring, 9 a drop of sweat.
+@derive(Copy)
+struct Puff { kind: u32, x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, age: f32 = 0.0, life: f32, size: f32, spin: f32 = 0.0 }
+@derive(Copy)
+struct Flash { x: f32, y: f32, z: f32, age: f32, size: f32 }
+@derive(Copy)
+struct Drop { x: f32, y: f32, vx: f32, vy: f32, color: u32, spin: f32, angle: f32 }
+struct Pop { x: f32, y: f32, z: f32, age: f32, text: str, color: u32 }
+/// The back of a net: seven by four knots, and how far each one is pushed out.
+struct Net { d: Vec<f32>, v: Vec<f32> }
+
+struct Match {
+    plan: Plan
+    w: World
+    phase: Phase
+    age: f32
+    /// Seconds that are left in this half, and which half it is. 2 is the golden time.
+    clock: f32
+    half: u32
+    goals: [u32; 2]
+    /// The goat that hit the ball into the goal, how, and which team got the goal.
+    scorer: u64
+    how: u32
+    own: bool
+    lucky: u64
+    /// The ball that was in the goal.
+    which: u64
+    /// The last seconds, to show a goal again.
+    past: Vec<World>
+    at: u64
+    replay: f32
+    replay_from: f32
+    replay_to: f32
+    show: World
+    brains: [Brain; 4]
+    chaser: [u64; 2]
+    roles: f32
+    next_item: f32
+    puffs: Vec<Puff>
+    flashes: Vec<Flash>
+    confetti: Vec<Drop>
+    pops: Vec<Pop>
+    nets: Vec<Net>
+    ringing: [f32; 2]
+    excite: f32
+    freeze: f32
+    shake: rk.Shake
+    /// For tests and for the end: butts, goats that were knocked over, kicks to the back, and seconds of the ball in a corner.
+    butts: [u32; 4]
+    knocks: [u32; 4]
+    kicks: [u32; 4]
+    scored: [u32; 4]
+    corner: f32
+    wall: [f32; 2]
+    played: f32
+    helped: u32
+    anchor: (f32, f32)
+    still: f32
+    said: u32
+    wave_at: f32
+    warned: bool
+    /// Who comes first changes with each step, so that no side has an advantage.
+    turn: bool
+}
+
+const COLORS: [u32; 6] = [0xFF5A5F, 0xFFD23B, 0x45B9FF, 0x8FDC4A, 0xFF7DB0, 0xB79CFF]
+fn side_of(i: u64) -> u64 { i / 2 }
+/// The way in which a team plays: the left team goes to the right.
+fn way(team: u64) -> f32 { if team == 0 { 1.0 } else { -1.0 } }
+
+fn new_net() -> Net { Net { d: Vec.filled<f32>(28, 0.0), v: Vec.filled<f32>(28, 0.0) } }
+
+fn Match.new(plan: Plan, mut g: b2d.Game) -> Match {
+    let b = Brain {}
+    let m = Match {
+        plan, w: World.new(), phase: .Intro, age: 0.0, clock: HALF, half: 0, goals: [0, 0], scorer: 0, how: 0, own: false, lucky: 0, which: 0, past: [], at: 0, replay: 0.0, replay_from: 0.0, replay_to: 0.0
+        show: World.new(), brains: [b, b, b, b], chaser: [0, 2], roles: 0.0, next_item: g.random(6.0, 9.0), puffs: [], flashes: [], confetti: [], pops: [], nets: [new_net(), new_net()]
+        ringing: [0.0, 0.0], excite: 0.3, freeze: 0.0, shake: rk.Shake.new(), butts: [0, 0, 0, 0], knocks: [0, 0, 0, 0], kicks: [0, 0, 0, 0], scored: [0, 0, 0, 0], corner: 0.0, wall: [0.0, 0.0], played: 0.0
+        helped: 0, anchor: (0.0, 0.0), still: 0.0, said: 0, wave_at: 7.0, warned: false, turn: false
+    }
+    m.line_up(0.0)
+    m.show = m.w
+    m
+}
+
+/// All goats go to their places, and the ball waits high over the middle.
+fn Match.line_up(mut m: Match, shift: f32) {
+    let spots: [(f32, f32); 4] = [(-300.0, 60.0), (-560.0, -70.0), (300.0, 60.0), (560.0, -70.0)]
+    for i in 0..4u64 {
+        let old = m.w.goats[i]
+        let (x, y) = spots[i]
+        m.w.goats[i] = Goat { x, y, z: bump(m.plan.place.to_u32(), x, y), a: if side_of(i) == 0 { 0.0 } else { 3.14159 }, blink: old.blink, pepper: old.pepper, boots: old.boots }
+        m.brains[i] = Brain {}
+    }
+    m.w.balls[0] = Ball { on: true, x: shift, y: 0.0, z: 620.0 }
+    m.w.mouth = MOUTH
+    if len(m.w.cow.x, m.w.cow.y) < 230.0 { m.w.cow.x = 0.0; m.w.cow.y = -290.0 }
+    m.w.balls[1] = Ball {}
+    m.w.goose.x = 0.0
+    m.still = 0.0
+}
+fn Match.person(m: Match, i: u64) -> bool { m.plan.who[i] > 0 }
+fn Match.team(m: Match, i: u64) -> Team { TEAM[m.plan.teams[side_of(i)]].clone() }
+/// Things go up less where they fall slowly, so that they do not stay in the air for ever.
+fn Match.light(m: Match) -> f32 { std.f32.sqrt(PLACE[m.plan.place].pull / 1250.0) }
+
+// ---------------------------------------------------------------------------------------------- sounds and small things
+
+fn Match.sound(m: Match, mut g: b2d.Game, s: b2d.Sound, volume: f32, x: f32) needs { b2d.Host } {
+    if !m.plan.loud { return }
+    let pitch = g.random(0.91, 1.09)
+    g.play_with(s, b2d.Play { volume, pitch, pan: rk.clamp(x / 1500.0, -0.6, 0.6) })
+}
+fn Match.bleat(m: Match, mut g: b2d.Game, snd: Snd, i: u64, volume: f32) needs { b2d.Host } {
+    if !m.plan.loud { return }
+    // Each team has its own voice.
+    let k = m.plan.teams[side_of(i)]
+    let pitch = [1.0f32, 1.16, 0.80, 0.92, 1.10, 0.88, 1.30, 0.70][k] * (if i % 2 == 0 { 1.0 } else { 1.09 }) * g.random(0.95, 1.06)
+    let n = g.random_below(4)
+    g.play_with(snd.bleats[n], b2d.Play { volume, pitch, pan: rk.clamp(m.w.goats[i].x / 1500.0, -0.6, 0.6) })
+}
+fn Match.puff(mut m: Match, mut g: b2d.Game, kind: u32, x: f32, y: f32, z: f32, n: u32, hard: f32) {
+    if m.plan.fast { return }
+    for _ in 0..n {
+        if m.puffs.len() > 170 { return }
+        let (s, c) = std.f32.sin_cos(g.random(0.0, 6.2832))
+        let v = g.random(0.25, 1.0) * hard
+        m.puffs.push(Puff { kind, x: x + c * 10.0, y: y + s * 10.0, z: z + g.random(0.0, 14.0), vx: c * v, vy: s * v, vz: g.random(0.3, 1.0) * hard, life: g.random(0.35, 0.8), size: g.random(0.5, 1.0), spin: g.random(-8.0, 8.0) })
+    }
+}
+fn Match.say(mut m: Match, x: f32, y: f32, z: f32, text: str, color: u32) { if m.pops.len() < 8 { m.pops.push(Pop { x, y, z, age: 0.0, text: text.clone(), color }) } }
+fn Match.party(mut m: Match, mut g: b2d.Game, n: u32) {
+    if m.plan.fast { return }
+    for _ in 0..n {
+        if m.confetti.len() > 220 { return }
+        m.confetti.push(Drop { x: g.random(-0.6, 0.6), y: g.random(-0.75, -0.55), vx: g.random(-0.15, 0.15), vy: g.random(0.0, 0.2), color: COLORS[g.random_below(6)], spin: g.random(-9.0, 9.0), angle: g.random(0.0, 6.0) })
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- hits
+
+/// People aim with eight directions. When they aim near the goal, help them a little.
+fn Match.help(m: Match, i: u64, x: f32, y: f32, dx: f32, dy: f32) -> (f32, f32) {
+    let d = way(side_of(i))
+    if m.person(i) && !m.plan.auto {
+        // Nobody butts the ball straight into the own goal: it goes to the side.
+        let (ox, oy) = (-d * X - x, -y * 0.8)
+        let to = rk.max(1.0, len(ox, oy))
+        if to < 760.0 && (dx * ox + dy * oy) / to > 0.74 {
+            let away: f32 = if std.f32.abs(dy) > 0.2 { sign(dy) } else { sign(y) }
+            return (d * 0.35, away * 0.937)
+        }
+    }
+    let (tx, ty) = (d * (X + 30.0) - x, rk.clamp(y, -MOUTH * 0.45, MOUTH * 0.45) - y)
+    let far = rk.max(1.0, len(tx, ty))
+    let near = (dx * tx + dy * ty) / far
+    let k: f32 = if m.person(i) && !m.plan.auto { (if near > 0.70 { 0.95 } else { 0.0 }) } else if near > 0.86 { 0.45 * m.plan.skill[side_of(i)] } else { 0.0 }
+    let (ax, ay) = (dx + tx / far * k, dy + ty / far * k)
+    let l = rk.max(0.01, len(ax, ay))
+    (ax / l, ay / l)
+}
+fn Ball.touched(mut b: Ball, i: u64, how: u32) {
+    if b.last != i { b.before = b.last }
+    b.last = i
+    b.how = how
+}
+fn Match.hit(mut m: Match, mut g: b2d.Game, snd: Snd, x: f32, y: f32, z: f32, power: f32) needs { b2d.Host } {
+    m.flashes.push(Flash { x, y, z, age: 0.0, size: 0.6 + 0.6 * power })
+    m.freeze = 0.03 + 0.05 * power
+    m.shake.add(5.0 + 11.0 * power)
+    m.excite = rk.min(1.0, m.excite + 0.12)
+    let n = g.random_below(3)
+    m.sound(mut g, snd.hits[n], 0.35 + 0.5 * power, x)
+    m.sound(mut g, snd.bounce, 0.8, x)
+}
+
+/// A goat flies away and gets dizzy.
+fn Match.knock(mut m: Match, i: u64, mut o: Goat, dx: f32, dy: f32, power: f32, mut g: b2d.Game, snd: Snd) needs { b2d.Host } {
+    let up = m.light()
+    o.fly = true
+    o.vx = o.vx * 0.2 + dx * (270.0 + 260.0 * power)
+    o.vy = o.vy * 0.2 + dy * (270.0 + 260.0 * power)
+    o.vz = (330.0 + 170.0 * power) * up
+    o.spin = sign(dx) * (8.0 + 5.0 * power) * up
+    o.load = -1.0
+    o.charge = 0.0
+    o.kick = 0.0
+    o.eat = 0.0
+    o.dizzy = 0.65 + 0.5 * power
+    o.safe = 2.3
+    m.puff(mut g, 1, o.x, o.y, 70.0, 5, 260.0)
+    m.bleat(mut g, snd, i, 0.9)
+    if m.plan.who[i] > 0 && !m.plan.auto && m.plan.loud { g.rumble((m.plan.who[i] - 1).to_u64(), 0.7, 0.25) }
+}
+
+/// The button goes up: butt, or kick to the back when the ball is there.
+fn Match.release(mut m: Match, i: u64, mut o: Goat, mut g: b2d.Game, snd: Snd) needs { b2d.Host } {
+    let p = rk.clamp(o.load, 0.0, 1.0)
+    let up = m.light()
+    let (s, c) = std.f32.sin_cos(o.a)
+    o.load = -1.0
+    o.squash_v += 5.0
+    for n in 0..2u64 {
+        let b = m.w.balls[n]
+        if !b.on { continue }
+        let (dx, dy) = (b.x - o.x, b.y - o.y)
+        let d = rk.max(1.0, len(dx, dy))
+        if d > b.r + 92.0 || b.z > 190.0 || (dx * c + dy * s) / d > -0.25 { continue }
+        // The ball is behind: both hind legs.
+        let (ax, ay) = (dx / d * 0.6 - c * 0.7, dy / d * 0.6 - s * 0.7)
+        let l = rk.max(0.01, len(ax, ay))
+        let (kx, ky) = m.help(i, b.x, b.y, ax / l, ay / l)
+        let heavy: f32 = if b.tin > 0.0 { 0.55 } else { 1.0 }
+        let v = (800.0 + 420.0 * p + (if o.pepper > 0.0 { 200.0 } else { 0.0 })) * heavy
+        o.flip = b.z > 42.0
+        o.kick = if o.flip { 0.5 } else { 0.34 }
+        if o.flip { o.vz = 300.0 * up }
+        b.vx = kx * v
+        b.vy = ky * v
+        b.vz = (300.0 + 130.0 * p) * up * heavy
+        b.squash = 1.0
+        b.touched(i, if o.flip { 2 } else { 1 })
+        m.w.balls[n] = b
+        m.kicks[i] += 1
+        o.wait = 0.45
+        m.sound(mut g, snd.kick, 0.9, o.x)
+        m.hit(mut g, snd, b.x, b.y, b.z + b.r, 0.45 + 0.5 * p)
+        if m.person(i) { m.say(o.x, o.y, 190.0, if o.flip { "Over the head!" } else { "Hind legs!" }, 0xFFD23B) }
+        return
+    }
+    let v = 540.0 + 330.0 * p + (if o.pepper > 0.0 { 170.0 } else { 0.0 })
+    o.charge = 0.25 + 0.15 * p
+    o.power = p
+    o.done = false
+    o.vx = o.vx * 0.2 + c * v
+    o.vy = o.vy * 0.2 + s * v
+    o.wait = if o.pepper > 0.0 { 0.12 } else { 0.32 }
+    m.butts[i] += 1
+    // It jumps when the ball is in the air in front of it.
+    for n in 0..2u64 {
+        let b = m.w.balls[n]
+        if !b.on || o.z > 8.0 + bump(m.plan.place.to_u32(), o.x, o.y) { continue }
+        let (dx, dy) = (b.x + b.vx * 0.18 - o.x, b.y + b.vy * 0.18 - o.y)
+        let d = rk.max(1.0, len(dx, dy))
+        if b.z > 58.0 && b.z < 330.0 && d < 240.0 && (dx * c + dy * s) / d > 0.5 { o.vz = rk.min(560.0, 240.0 + b.z * 1.25) * up }
+    }
+    m.puff(mut g, if m.plan.place == 0 { 5 } else { 0 }, o.x - c * 30.0, o.y - s * 30.0, 4.0, 7, 170.0)
+    m.sound(mut g, snd.dash, 0.7, o.x)
+    if g.chance(0.45) { m.bleat(mut g, snd, i, 0.45) }
+}
+
+/// One goat and one ball.
+fn Match.touch(mut m: Match, i: u64, n: u64, mut g: b2d.Game, snd: Snd) needs { b2d.Host } {
+    let o = m.w.goats[i]
+    let b = m.w.balls[n]
+    let (dx, dy) = (b.x - o.x, b.y - o.y)
+    let flat = len(dx, dy)
+    if flat > b.r + 60.0 || b.z > o.z + 190.0 { return }
+    let cz = b.z + b.r
+    let dz = cz - rk.clamp(cz, o.z + 24.0, o.z + 84.0)
+    let d = rk.max(0.5, std.f32.sqrt(dx * dx + dy * dy + dz * dz))
+    let over = 38.0 + b.r - d
+    if over <= 0.0 { return }
+    let (nx, ny, nz) = (dx / d, dy / d, dz / d)
+    let heavy = b.tin > 0.0
+    let share: f32 = if heavy { 0.45 } else { 0.88 }
+    b.x += nx * over * share
+    b.y += ny * over * share
+    b.z = rk.max(0.0, b.z + nz * over * share)
+    o.x -= nx * over * (1.0 - share)
+    o.y -= ny * over * (1.0 - share)
+    let (s, c) = std.f32.sin_cos(o.a)
+    let up = m.light()
+    let speed = len(o.vx, o.vy)
+    if o.charge > 0.0 && !o.done {
+        // The butt.
+        o.done = true
+        o.charge = rk.min(o.charge, 0.08)
+        let (hx, hy) = (c + nx * 0.55, s + ny * 0.55)
+        let l = rk.max(0.01, len(hx, hy))
+        let (kx, ky) = m.help(i, b.x, b.y, hx / l, hy / l)
+        let v = (580.0 + 480.0 * o.power + (if o.pepper > 0.0 { 260.0 } else { 0.0 })) * (if heavy { 0.52 } else { 1.0 }) * (if b.giant > 0.0 { 0.86 } else { 1.0 })
+        let head = b.z > 55.0
+        b.vx = kx * v
+        b.vy = ky * v
+        b.vz = (if head { 60.0 } else { 120.0 + 215.0 * o.power }) * up * (if heavy { 0.6 } else { 1.0 })
+        b.squash = 1.0
+        if o.pepper > 0.0 { b.hot = 1.0 }
+        b.touched(i, 0)
+        o.vx *= 0.32
+        o.vy *= 0.32
+        o.squash_v -= 5.0
+        m.hit(mut g, snd, b.x - nx * b.r, b.y - ny * b.r, cz, 0.35 + 0.65 * o.power)
+        if heavy { m.sound(mut g, snd.tin, 0.8, b.x) }
+        m.w.goats[i] = o
+        m.w.balls[n] = b
+        return
+    }
+    // A computer goat on the wrong side of the ball is careful near its own goal.
+    let home = way(side_of(i))
+    let careful = !m.person(i) && nx * home < 0.0 && b.x * home < -X * 0.42 && std.f32.abs(b.y) < MOUTH + 80.0
+    let come = (b.vx - o.vx) * nx + (b.vy - o.vy) * ny + (b.vz - o.vz) * nz
+    if b.hot > 0.55 && b.last != i && come < -430.0 && !o.fly && o.safe <= 0.0 && o.z < 60.0 {
+        // A hot ball takes the goat with it.
+        let v = rk.max(1.0, len(b.vx, b.vy))
+        m.knock(i, mut o, b.vx / v, b.vy / v, 0.6, mut g, snd)
+        b.vx *= 0.42
+        b.vy *= 0.42
+        b.vz = 240.0 * up
+        m.hit(mut g, snd, o.x, o.y, 60.0, 0.6)
+        if m.person(i) { m.say(o.x, o.y, 190.0, "Hot!", 0xFF6A3A) }
+        m.w.goats[i] = o
+        m.w.balls[n] = b
+        return
+    }
+    if come < 0.0 {
+        let j = -1.42 * come
+        let k: f32 = if careful { 0.25 } else if heavy { 0.5 } else { 0.93 }
+        b.vx += nx * j * k
+        b.vy += ny * j * k
+        b.vz += nz * j * k
+        o.vx -= nx * j * (1.0 - k)
+        o.vy -= ny * j * (1.0 - k)
+        if come < -160.0 { b.squash = rk.min(1.0, -come / 700.0); m.sound(mut g, snd.bounce, rk.clamp(-come / 900.0, 0.15, 0.6), b.x) }
+    }
+    if speed > 110.0 && !careful && !o.fly && b.z < 40.0 && nx * c + ny * s > 0.1 {
+        // A goat that runs takes the ball with it, to where it looks.
+        let (hx, hy) = (c * 0.75 + nx * 0.45, s * 0.75 + ny * 0.45)
+        let l = rk.max(0.01, len(hx, hy))
+        let want = speed * (if heavy { 0.9 } else { 1.20 })
+        if b.vx * hx / l + b.vy * hy / l < want {
+            b.vx = rk.mix(b.vx, hx / l * want, 0.65)
+            b.vy = rk.mix(b.vy, hy / l * want, 0.65)
+        }
+    }
+    b.touched(i, 3)
+    m.w.goats[i] = o
+    m.w.balls[n] = b
+}
+
+/// How far a round thing is over the edge, and the way back.
+fn edge(x: f32, y: f32, r: f32) -> (f32, f32, f32) {
+    let (ax, ay) = (std.f32.abs(x) - (X - CORNER), std.f32.abs(y) - (Y - CORNER))
+    if ax > 0.0 && ay > 0.0 {
+        let d = rk.max(0.5, len(ax, ay))
+        return (-sign(x) * ax / d, -sign(y) * ay / d, d - (CORNER - r))
+    }
+    let (ox, oy) = (std.f32.abs(x) + r - X, std.f32.abs(y) + r - Y)
+    if ox > oy { (-sign(x), 0.0, ox) } else { (0.0, -sign(y), oy) }
+}
+
+// ---------------------------------------------------------------------------------------------- goats
+
+fn Match.run(mut m: Match, i: u64, mut g: b2d.Game, dt: f32, h: rk.Hand, snd: Snd) needs { b2d.Host } {
+    let o = m.w.goats[i]
+    let place = PLACE[m.plan.place].clone()
+    let live = m.phase == .Play
+    let machine = !m.person(i) || m.plan.auto
+    let (ix, iy, down): (f32, f32, bool) = if machine { m.think(i, o, mut g, dt); (m.brains[i].x, m.brains[i].y, m.brains[i].hold) } else { (h.x, h.y, h.a) }
+    if !live { ix *= 0.0; iy *= 0.0; down = false }
+    if o.glad > 0.0 && !o.fly && (m.phase == .Goal || m.phase == .End) {
+        // The dance: jump from one side to the other.
+        let left = std.f32.fract(m.w.t * 1.15 + i.to_f32() * 0.5) < 0.5
+        let to: f32 = if left { 2.55 } else { 0.6 }
+        if std.f32.abs(rk.turn_to(o.a, to)) > 1.0 && o.vz == 0.0 { o.vz = 255.0 * m.light(); o.squash_v += 4.0 }
+        o.a = to
+    }
+    for t in [0u32, 1] {
+        // Things that get less with time.
+        if t == 0 { o.wait = rk.max(0.0, o.wait - dt); o.charge = rk.max(0.0, o.charge - dt); o.safe = rk.max(0.0, o.safe - dt); o.pepper = rk.max(0.0, o.pepper - dt); o.boots = rk.max(0.0, o.boots - dt) }
+        else { o.eat = rk.max(0.0, o.eat - dt); o.glad = rk.max(0.0, o.glad - dt); o.sad = rk.max(0.0, o.sad - dt); o.kick = rk.max(0.0, o.kick - dt) }
+    }
+    if !o.fly { o.dizzy = rk.max(0.0, o.dizzy - dt) }
+    let floor = bump(m.plan.place.to_u32(), o.x, o.y)
+    let busy = o.fly || o.kick > 0.0 || o.eat > 0.0
+    // Turn to where the player points.
+    let l = len(ix, iy)
+    if l > 0.25 && !busy && o.charge <= 0.0 {
+        let quick: f32 = if o.boots > 0.0 { 6.0 } else { 13.0 }
+        o.a += rk.turn_to(o.a, std.f32.atan2(iy, ix)) * rk.ease(quick, dt)
+    }
+    // Run. A loaded goat and a dizzy goat are slow.
+    let wet: f32 = if m.plan.place == 3 && o.y > m.shore() { 0.72 } else { 1.0 }
+    let most = 335.0 * (if o.boots > 0.0 { 1.55 } else { 1.0 }) * (if o.pepper > 0.0 { 1.18 } else { 1.0 }) * (if o.load >= 0.0 { 0.42 } else { 1.0 }) * (if o.dizzy > 0.0 { 0.35 } else { 1.0 }) * wet
+    if !o.fly && o.charge <= 0.0 {
+        let grip = place.grip * (if o.z > floor + 6.0 { 0.25 } else { 1.0 }) * (if o.boots > 0.0 { 0.5 } else { 1.0 })
+        let k = rk.ease(grip, dt)
+        let (wx, wy): (f32, f32) = if busy { (0.0, 0.0) } else { (ix * most, iy * most) }
+        o.vx += (wx - o.vx) * k
+        o.vy += (wy - o.vy) * k
+    } else if o.fly {
+        let k = std.f32.exp(-(if o.z > floor + 3.0 { 0.4 } else { 3.2 }) * dt)
+        o.vx *= k
+        o.vy *= k
+    }
+    if m.plan.place == 6 { o.vx += m.w.lean * 210.0 * dt * (if o.fly { 2.0 } else { 1.0 }) }
+    if m.plan.place == 3 && o.y > m.shore() { o.vy += m.push_of_wave() * dt }
+    // Load and let go.
+    if live && !busy && o.dizzy <= 0.0 {
+        if down && o.load < 0.0 && o.wait <= 0.0 && o.charge <= 0.0 { o.load = 0.0; if !machine { m.sound(mut g, snd.tick, 0.25, o.x) } }
+        else if o.load >= 0.0 {
+            o.load = rk.min(1.0, o.load + dt * (if o.pepper > 0.0 { 2.4 } else { 1.55 }))
+            if !down { m.release(i, mut o, mut g, snd) }
+        }
+    } else if o.load >= 0.0 { o.load = -1.0 }
+    o.x += o.vx * dt
+    o.y += o.vy * dt
+    // Up and down.
+    let pull = place.pull
+    if o.z > floor + 0.5 || o.vz > 0.0 {
+        o.vz -= pull * dt
+        o.z += o.vz * dt
+        if o.z <= floor {
+            o.z = floor
+            if o.fly && o.vz < -170.0 {
+                o.vz *= -0.42
+                o.vx *= 0.72
+                o.vy *= 0.72
+                m.puff(mut g, 0, o.x, o.y, floor, 5, 120.0)
+                m.sound(mut g, snd.land, 0.5, o.x)
+            } else {
+                if o.vz < -260.0 { o.squash_v -= 5.0; m.puff(mut g, 0, o.x, o.y, floor, 4, 90.0) }
+                o.vz = 0.0
+                if o.fly && len(o.vx, o.vy) < 230.0 { o.fly = false; o.spin = 0.0; o.squash_v -= 3.0 }
+            }
+        }
+    } else {
+        o.z = floor
+        if o.fly && len(o.vx, o.vy) < 230.0 { o.fly = false; o.spin = 0.0 }
+        // On the moon a goat hops.
+        if m.plan.place == 5 && len(o.vx, o.vy) > 190.0 && o.charge <= 0.0 && o.load < 0.0 { o.vz = 105.0 }
+    }
+    if o.fly { o.roll += o.spin * dt }
+    else if o.kick > 0.0 && o.flip { o.roll = -sign(std.f32.cos(o.a)) * 6.2832 * rk.smooth(1.0 - o.kick / 0.5) }
+    else { o.roll = rk.turn_to(0.0, o.roll); o.roll -= o.roll * rk.ease(13.0, dt); if std.f32.abs(o.roll) < 0.01 { o.roll = 0.0 } }
+    // The edge, and the inside of the goals.
+    let inside = std.f32.abs(o.y) < m.w.mouth - 26.0
+    if std.f32.abs(o.x) > X - 40.0 && (inside || std.f32.abs(o.x) > X + 8.0) {
+        let most_x = X + DEEP - 44.0
+        if std.f32.abs(o.x) > most_x { o.x = sign(o.x) * most_x; o.vx *= -0.3 }
+        if std.f32.abs(o.x) > X { o.y = rk.clamp(o.y, -m.w.mouth + 34.0, m.w.mouth - 34.0) }
+    } else {
+        let (nx, ny, over) = edge(o.x, o.y, 38.0)
+        if over > 0.0 {
+            o.x += nx * over
+            o.y += ny * over
+            let v = o.vx * nx + o.vy * ny
+            if v < 0.0 {
+                let back: f32 = if o.charge > 0.0 || o.fly { 1.5 * rk.min(1.1, place.wall) } else { 1.0 }
+                o.vx -= nx * v * back
+                o.vy -= ny * v * back
+                if v < -480.0 && o.charge > 0.0 {
+                    // It ran into the wall.
+                    o.charge = 0.0
+                    o.dizzy = 0.45
+                    o.squash_v -= 6.0
+                    m.shake.add(6.0)
+                    m.puff(mut g, 1, o.x, o.y, 80.0, 3, 180.0)
+                    m.sound(mut g, if m.plan.place == 4 { snd.boing } else { snd.land }, 0.7, o.x)
+                }
+            }
+        }
+    }
+    // Springs: the body and the ears.
+    o.squash_v += (1.0 - o.squash) * 210.0 * dt - o.squash_v * 11.0 * dt
+    o.squash = rk.clamp(o.squash + o.squash_v * dt, 0.72, 1.28)
+    let lift = rk.clamp(len(o.vx, o.vy) / 900.0 + std.f32.abs(o.vz) / 900.0, 0.0, 0.7) + std.f32.sin(o.step * 2.0) * 0.12
+    o.ear_v += (lift - o.ear) * 130.0 * dt - o.ear_v * 8.0 * dt
+    o.ear = rk.clamp(o.ear + o.ear_v * dt, -0.7, 1.2)
+    let speed = len(o.vx, o.vy)
+    let before = o.step
+    o.step += dt * (if speed < 20.0 { 0.0 } else { 5.0 + speed * 0.036 })
+    if o.step > 6283.2 { o.step -= 6283.2 }
+    o.blink -= dt
+    if o.blink < -0.13 { o.blink = g.random(1.2, 4.5) }
+    // Dust under the feet.
+    if speed > 240.0 && o.z <= floor + 1.0 && (before / 3.14159).to_u32() != (o.step / 3.14159).to_u32() {
+        m.puff(mut g, if o.boots > 0.0 { 4 } else if m.plan.place == 0 { 5 } else if wet < 1.0 { 3 } else { 0 }, o.x, o.y, floor + 3.0, 1, 60.0)
+    }
+    if o.pepper > 0.0 && g.chance(dt * 9.0) { m.puff(mut g, 4, o.x, o.y, 70.0, 1, 70.0) }
+    if o.glad > 0.0 && g.chance(dt * 3.5) { let kind: u32 = if g.chance(0.5) { 7 } else { 6 }; m.puff(mut g, kind, o.x, o.y, 140.0, 1, 90.0) }
+    // A cabbage pulls everybody.
+    for q in m.w.items {
+        if !q.on || q.kind != .Cabbage || q.z > 60.0 || machine || busy { continue }
+        let (dx, dy) = (q.x - o.x, q.y - o.y)
+        let d = rk.max(1.0, len(dx, dy))
+        if d < 520.0 { o.vx += dx / d * 620.0 * dt; o.vy += dy / d * 620.0 * dt }
+    }
+    m.w.goats[i] = o
+}
+
+fn Match.goats_meet(mut m: Match, mut g: b2d.Game, snd: Snd) needs { b2d.Host } {
+    for i in 0..4u64 {
+        for k in i + 1..4u64 {
+            let (a, b) = (m.w.goats[i], m.w.goats[k])
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let d = rk.max(0.5, len(dx, dy))
+            if d > 74.0 || std.f32.abs(a.z - b.z) > 80.0 { continue }
+            let (nx, ny) = (dx / d, dy / d)
+            let over = 74.0 - d
+            a.x -= nx * over * 0.5
+            a.y -= ny * over * 0.5
+            b.x += nx * over * 0.5
+            b.y += ny * over * 0.5
+            let va = a.vx * nx + a.vy * ny
+            let vb = -(b.vx * nx + b.vy * ny)
+            let foes = side_of(i) != side_of(k)
+            let (hits, gets) = (a.charge > 0.0 && va > 240.0, b.charge > 0.0 && vb > 240.0)
+            if hits && gets && foes {
+                // Horns against horns.
+                a.vx = -nx * 330.0; a.vy = -ny * 330.0
+                b.vx = nx * 330.0; b.vy = ny * 330.0
+                a.charge = 0.0; b.charge = 0.0
+                a.dizzy = 0.5; b.dizzy = 0.5
+                m.hit(mut g, snd, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 80.0, 0.9)
+                m.sound(mut g, snd.post, 0.4, a.x)
+                m.puff(mut g, 1, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 90.0, 6, 260.0)
+            } else if hits && foes && b.safe <= 0.0 && !b.fly {
+                m.knock(k, mut b, nx, ny, a.power, mut g, snd)
+                m.knocks[i] += 1
+                a.vx *= 0.4; a.vy *= 0.4
+                a.charge = 0.0
+                m.hit(mut g, snd, b.x, b.y, 80.0, 0.4 + 0.5 * a.power)
+            } else if gets && foes && a.safe <= 0.0 && !a.fly {
+                m.knock(i, mut a, -nx, -ny, b.power, mut g, snd)
+                m.knocks[k] += 1
+                b.vx *= 0.4; b.vy *= 0.4
+                b.charge = 0.0
+                m.hit(mut g, snd, a.x, a.y, 80.0, 0.4 + 0.5 * b.power)
+            } else {
+                let come = va + vb
+                if come > 0.0 {
+                    a.vx -= nx * come * 0.55; a.vy -= ny * come * 0.55
+                    b.vx += nx * come * 0.55; b.vy += ny * come * 0.55
+                }
+            }
+            m.w.goats[i] = a
+            m.w.goats[k] = b
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the ball
+
+fn Match.roll(mut m: Match, n: u64, mut g: b2d.Game, dt: f32, snd: Snd) needs { b2d.Host } {
+    let b = m.w.balls[n]
+    if !b.on { return }
+    let place = PLACE[m.plan.place].clone()
+    let k = m.plan.place.to_u32()
+    b.tin = rk.max(0.0, b.tin - dt)
+    b.giant = rk.max(0.0, b.giant - dt)
+    b.r += ((if b.giant > 0.0 { 84.0 } else { 46.0 }) - b.r) * rk.ease(6.0, dt)
+    b.squash -= b.squash * rk.ease(9.0, dt)
+    if b.left >= 0.0 {
+        b.left -= dt
+        if b.left <= 0.0 { b.on = false; m.puff(mut g, 0, b.x, b.y, b.r, 8, 160.0); m.w.balls[n] = b; return }
+    }
+    let speed = len(b.vx, b.vy)
+    let most: f32 = 1500.0
+    if speed > most { b.vx *= most / speed; b.vy *= most / speed }
+    b.hot = if speed > 930.0 { rk.min(1.0, b.hot + dt * 6.0) } else { rk.max(0.0, b.hot - dt * 2.2) }
+    if m.plan.place == 6 { b.vx += m.w.lean * 330.0 * dt }
+    let floor = bump(k, b.x, b.y)
+    // The bumps throw the ball up, and it rolls down from them.
+    if k == 2 && b.z <= floor + 3.0 {
+        let (sx, sy) = ((bump(k, b.x + 4.0, b.y) - bump(k, b.x - 4.0, b.y)) / 8.0, (bump(k, b.x, b.y + 4.0) - bump(k, b.x, b.y - 4.0)) / 8.0)
+        b.vx -= sx * 900.0 * dt
+        b.vy -= sy * 900.0 * dt
+        let climb = b.vx * sx + b.vy * sy
+        if climb > 40.0 { b.vz = rk.max(b.vz, climb * 0.95) }
+    }
+    if m.plan.place == 3 && b.y > m.shore() {
+        b.vy += m.push_of_wave() * 2.1 * dt
+        b.vx *= std.f32.exp(-1.2 * dt)
+        if g.chance(dt * 14.0) { m.puff(mut g, 3, b.x, b.y, 6.0, 1, 90.0) }
+    }
+    b.vz -= place.pull * (if b.tin > 0.0 { 1.25 } else { 1.0 }) * dt
+    b.x += b.vx * dt
+    b.y += b.vy * dt
+    b.z += b.vz * dt
+    let ground = bump(k, b.x, b.y)
+    // The ground is a little higher at the edge, so that the ball comes back from it.
+    let (ex, ey, gap) = edge(b.x, b.y, b.r + 90.0)
+    if gap > 0.0 && b.z < ground + 30.0 && (std.f32.abs(b.y) > m.w.mouth + 40.0 || std.f32.abs(ey) > 0.5) {
+        let push = 330.0 * gap / 90.0
+        b.vx += ex * push * dt
+        b.vy += ey * push * dt
+    }
+    if b.z <= ground {
+        b.z = ground
+        if b.vz < -95.0 {
+            let hard = -b.vz
+            b.vz = hard * (if b.tin > 0.0 { 0.32 } else { place.bounce })
+            b.vx *= 0.95
+            b.vy *= 0.95
+            b.squash = rk.min(1.0, hard / 650.0)
+            m.sound(mut g, if b.tin > 0.0 { snd.tin } else { snd.bounce }, rk.clamp(hard / 800.0, 0.08, 0.8), b.x)
+            if hard > 330.0 { m.puff(mut g, if m.plan.place == 0 { 5 } else { 0 }, b.x, b.y, ground, 5, 130.0) }
+            if hard > 560.0 { m.shake.add(3.0) }
+        } else if b.vz < 0.0 { b.vz = 0.0 }
+        let slow = std.f32.exp(-(place.roll + (if b.tin > 0.0 { 0.9 } else { 0.0 })) * dt)
+        b.vx *= slow
+        b.vy *= slow
+    } else {
+        let slow = std.f32.exp(-0.10 * dt)
+        b.vx *= slow
+        b.vy *= slow
+    }
+    // The posts and the bar.
+    let end = sign(b.x)
+    let e: u64 = if end < 0.0 { 0 } else { 1 }
+    let mouth = m.w.mouth
+    let cz = b.z + b.r
+    if std.f32.abs(b.x) + b.r > X - 12.0 && std.f32.abs(b.x) < X + b.r + 12.0 {
+        for py in [-mouth, mouth] {
+            let (dx, dy) = (b.x - end * X, b.y - py)
+            let d = rk.max(0.5, len(dx, dy))
+            let over = b.r + 8.0 - d
+            if over > 0.0 && b.z < BAR {
+                let (nx, ny) = (dx / d, dy / d)
+                b.x += nx * over
+                b.y += ny * over
+                let v = b.vx * nx + b.vy * ny
+                if v < 0.0 {
+                    b.vx -= nx * v * 1.72
+                    b.vy -= ny * v * 1.72
+                    if v < -170.0 { m.ring(e, -v, b.x, mut g, snd) }
+                }
+            }
+        }
+        if std.f32.abs(b.y) < mouth {
+            let (dx, dz) = (b.x - end * X, cz - BAR)
+            let d = rk.max(0.5, len(dx, dz))
+            let over = b.r + 8.0 - d
+            if over > 0.0 && std.f32.abs(b.x) < X + 14.0 {
+                let (nx, nz) = (dx / d, dz / d)
+                b.x += nx * over
+                b.z = rk.max(0.0, b.z + nz * over)
+                let v = b.vx * nx + b.vz * nz
+                if v < 0.0 {
+                    b.vx -= nx * v * 1.7
+                    b.vz -= nz * v * 1.7
+                    if v < -170.0 { m.ring(e, -v, b.x, mut g, snd) }
+                }
+            }
+        }
+    }
+    let inside = std.f32.abs(b.y) < mouth && b.z + b.r < BAR + 4.0
+    if std.f32.abs(b.x) > X - b.r && (inside || std.f32.abs(b.x) > X + b.r * 0.4) {
+        // In the goal: the net holds the ball.
+        if std.f32.abs(b.x) > X + 4.0 {
+            let wide = rk.max(6.0, mouth - b.r * 0.86)
+            if std.f32.abs(b.y) > wide { b.y = sign(b.y) * wide; b.vy *= -0.2 }
+            if b.z + b.r * 2.0 > BAR + 24.0 { b.z = rk.max(0.0, BAR + 24.0 - b.r * 2.0); b.vz *= -0.2 }
+            let deep = X + DEEP - b.r * 0.55
+            if std.f32.abs(b.x) > deep {
+                m.pull_net(e, b.y, b.z + b.r, std.f32.abs(b.vx))
+                b.x = end * deep
+                b.vx *= -0.16
+                b.vy *= 0.4
+            }
+            b.vx *= std.f32.exp(-2.5 * dt)
+        }
+    } else {
+        let (nx, ny, over) = edge(b.x, b.y, b.r)
+        if over > 0.0 {
+            b.x += nx * over
+            b.y += ny * over
+            let v = b.vx * nx + b.vy * ny
+            if v < 0.0 {
+                let bounce = if b.tin > 0.0 { 0.35 } else { place.wall }
+                b.vx -= nx * v * (1.0 + bounce)
+                b.vy -= ny * v * (1.0 + bounce)
+                if v < -330.0 && ny > 0.5 && std.f32.abs(b.x - m.w.goose.x) < 150.0 && m.w.goose.flap < 0.2 {
+                    // The ball hits the board in front of the goose.
+                    m.w.goose.flap = 1.0
+                    m.sound(mut g, snd.honk, 0.7, b.x)
+                }
+                if v < -120.0 {
+                    b.squash = rk.min(1.0, -v / 700.0)
+                    m.sound(mut g, if m.plan.place == 4 { snd.boing } else { snd.bounce }, rk.clamp(-v / 900.0, 0.1, 0.8), b.x)
+                    if m.plan.place == 4 { m.puffs.push(Puff { kind: 8, x: b.x - nx * b.r, y: b.y - ny * b.r, z: b.z + b.r, vx: 0.0, vy: 0.0, vz: 0.0, life: 0.35, size: rk.clamp(-v / 600.0, 0.4, 1.5) }) }
+                }
+            }
+        }
+    }
+    b.turn(dt)
+    if b.hot > 0.5 && g.chance(dt * 40.0) { m.puff(mut g, 4, b.x, b.y, b.z + b.r, 1, 60.0) }
+    m.w.balls[n] = b
+}
+fn Match.ring(mut m: Match, e: u64, hard: f32, x: f32, mut g: b2d.Game, snd: Snd) needs { b2d.Host } {
+    m.ringing[e] = rk.min(1.0, hard / 600.0)
+    m.shake.add(rk.min(12.0, hard / 70.0))
+    m.excite = 1.0
+    m.sound(mut g, snd.post, rk.clamp(hard / 700.0, 0.25, 1.0), x)
+}
+fn Match.pull_net(mut m: Match, e: u64, y: f32, z: f32, hard: f32) {
+    for i in 0..7u32 {
+        for k in 0..4u32 {
+            let ny = -m.w.mouth + m.w.mouth * i.to_f32() / 3.0
+            let nz = k.to_f32() * 60.0
+            let d = len(ny - y, nz - z) / 100.0
+            m.nets[e].v[(i + k * 7).to_u64()] += rk.min(900.0, hard) * std.f32.exp(-d * d) * 1.3
+        }
+    }
+}
+fn Net.move_(mut n: Net, dt: f32) {
+    for k in 0..4u64 {
+        for i in 0..7u64 {
+            let at = i + k * 7
+            let around: f32 = 0.0
+            let c: f32 = 0.0
+            if i > 0 { around += n.d[at - 1]; c += 1.0 }
+            if i < 6 { around += n.d[at + 1]; c += 1.0 }
+            if k > 0 { around += n.d[at - 7]; c += 1.0 }
+            if k < 3 { around += n.d[at + 7]; c += 1.0 }
+            // The edges of the net are tied.
+            let tied: f32 = if i == 0 || i == 6 || k == 3 { 3.0 } else { 1.0 }
+            n.v[at] += ((around / c - n.d[at]) * 190.0 - n.d[at] * 60.0 * tied - n.v[at] * 5.0) * dt
+        }
+    }
+    for i in 0..28u64 { n.d[i] = rk.clamp(n.d[i] + n.v[i] * dt, -40.0, 75.0) }
+}
+
+// ---------------------------------------------------------------------------------------------- the tricks of the places
+
+/// The line in the sand to which the water goes now.
+fn Match.shore(m: Match) -> f32 { shore_of(m.w) }
+fn shore_of(w: World) -> f32 { Y + 40.0 - w.wave * 560.0 }
+fn Match.push_of_wave(m: Match) -> f32 {
+    let t = m.wave_at
+    if t < 0.0 && t > -1.5 { -950.0 } else if t < -2.1 { 420.0 } else { 0.0 }
+}
+fn Match.trick(mut m: Match, mut g: b2d.Game, dt: f32, snd: Snd) needs { b2d.Host } {
+    match m.plan.place {
+        0 => {
+            let c = m.w.cow
+            c.hit = rk.max(0.0, c.hit - dt * 2.0)
+            c.rest -= dt
+            if c.rest <= 0.0 {
+                let (dx, dy) = (c.tx - c.x, c.ty - c.y)
+                let d = len(dx, dy)
+                if d < 12.0 {
+                    c.rest = g.random(1.5, 4.0)
+                    c.tx = g.random(-420.0, 420.0)
+                    c.ty = g.random(-300.0, 300.0)
+                    if g.chance(0.4) { m.sound(mut g, snd.moo, 0.35, c.x) }
+                } else {
+                    c.x += dx / d * 62.0 * dt
+                    c.y += dy / d * 62.0 * dt
+                    c.step += dt * 5.0
+                    if std.f32.abs(dx) > 6.0 { c.side = sign(dx) }
+                }
+            }
+            m.w.cow = c
+            for i in 0..4u64 {
+                let o = m.w.goats[i]
+                let (dx, dy) = (o.x - c.x, (o.y - c.y) * 1.5)
+                let d = rk.max(0.5, len(dx, dy))
+                if d < 104.0 && o.z < 90.0 {
+                    o.x += dx / d * (104.0 - d)
+                    o.y += dy / d * (104.0 - d) / 1.5
+                    if o.charge > 0.0 && !o.done {
+                        o.done = true
+                        o.vx = dx / d * 260.0
+                        o.vy = dy / d * 260.0
+                        c.hit = 1.0
+                        m.w.cow = c
+                        m.sound(mut g, snd.moo, 0.8, c.x)
+                        m.sound(mut g, snd.bounce, 0.7, c.x)
+                    }
+                    m.w.goats[i] = o
+                }
+            }
+            for n in 0..2u64 {
+                let b = m.w.balls[n]
+                if !b.on || b.z > 95.0 { continue }
+                let (dx, dy) = (b.x - c.x, (b.y - c.y) * 1.5)
+                let d = rk.max(0.5, len(dx, dy))
+                let r = 72.0 + b.r
+                if d < r {
+                    let (nx, ny) = (dx / d, dy / d)
+                    b.x += nx * (r - d)
+                    b.y += ny * (r - d) / 1.5
+                    let v = b.vx * nx + b.vy * ny
+                    if v < 0.0 {
+                        b.vx -= nx * v * 1.8
+                        b.vy -= ny * v * 1.8
+                        if v < -260.0 { c.hit = 1.0; m.w.cow = c; b.vz = 200.0; m.sound(mut g, snd.moo, 0.8, c.x); m.sound(mut g, snd.bounce, 0.7, c.x) }
+                    }
+                    m.w.balls[n] = b
+                }
+            }
+        }
+        2 => {
+            for i in 0..4u64 {
+                m.w.fire[i] = rk.max(0.0, m.w.fire[i] - dt)
+                m.w.spit[i] -= dt
+                let (bx, by, r, _) = BUMPS[i]
+                if m.w.spit[i] < 0.9 && g.chance(dt * 16.0) { m.puff(mut g, 4, bx, by, 44.0, 1, 90.0) }
+                if m.w.spit[i] > 0.0 { continue }
+                m.w.spit[i] = g.random(6.5, 12.0)
+                m.w.fire[i] = 0.7
+                m.shake.add(5.0)
+                m.sound(mut g, snd.fire, 0.6, bx)
+                m.puff(mut g, 4, bx, by, 50.0, 14, 330.0)
+                for k in 0..4u64 {
+                    let o = m.w.goats[k]
+                    let (dx, dy) = (o.x - bx, o.y - by)
+                    let d = rk.max(1.0, len(dx, dy))
+                    if d < r * 0.72 && !o.fly { m.knock(k, mut o, dx / d, dy / d, 0.7, mut g, snd); o.vz = 560.0; m.w.goats[k] = o }
+                }
+                for n in 0..2u64 {
+                    let b = m.w.balls[n]
+                    let (dx, dy) = (b.x - bx, b.y - by)
+                    let d = rk.max(1.0, len(dx, dy))
+                    if b.on && d < r * 0.85 && b.z < 120.0 { b.vz = 640.0; b.vx += dx / d * 260.0; b.vy += dy / d * 260.0; b.hot = 1.0; m.w.balls[n] = b }
+                }
+            }
+        }
+        3 => {
+            m.wave_at -= dt
+            let t = m.wave_at
+            if t < 1.1 && !m.warned { m.warned = true; m.sound(mut g, snd.splash, 0.7, 0.0) }
+            m.w.wave = if t >= 0.0 { 0.03 + 0.02 * std.f32.sin(m.w.t * 1.6) } else if t > -1.5 { rk.mix(0.03, 1.0, rk.smooth(-t / 1.5)) } else if t > -2.1 { 1.0 } else { rk.mix(1.0, 0.03, rk.smooth((-t - 2.1) / 2.2)) }
+            if t < -4.3 { m.wave_at = g.random(6.0, 9.0); m.warned = false }
+            if t < 0.0 && t > -1.5 && g.chance(dt * 30.0) { let x = g.random(-X, X); m.puff(mut g, 3, x, m.shore(), 4.0, 1, 130.0) }
+        }
+        6 => { m.w.lean = std.f32.sin(m.w.t * 0.62) * (0.65 + 0.35 * std.f32.sin(m.w.t * 0.23)) }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- what falls from the sky
+
+fn Match.items(mut m: Match, mut g: b2d.Game, dt: f32, snd: Snd) needs { b2d.Host } {
+    m.next_item -= dt
+    if m.next_item <= 0.0 {
+        m.next_item = if m.half == 2 { g.random(4.0, 7.0) } else { g.random(6.5, 10.5) }
+        for k in 0..3u64 {
+            if m.w.items[k].on { continue }
+            let kinds: [Kind; 7] = [.Pepper, .Tin, .Banana, .Boots, .Pump, .Twins, .Cabbage]
+            let kind = kinds[g.random_below(7)]
+            // One second ball is enough, and a giant ball stays alone.
+            if (kind == .Twins && m.w.balls[1].on) || (kind == .Pump && m.w.balls[0].tin > 0.0) || (kind == .Tin && m.w.balls[0].giant > 0.0) { break }
+            m.w.items[k] = Item { on: true, kind, x: g.random(-560.0, 560.0), y: g.random(-300.0, 300.0), z: 760.0 }
+            break
+        }
+    }
+    for k in 0..3u64 {
+        let q = m.w.items[k]
+        if !q.on { continue }
+        q.age += dt
+        let floor = bump(m.plan.place.to_u32(), q.x, q.y)
+        if q.z > floor || q.vz > 0.0 {
+            q.vz = rk.max(-620.0, q.vz - 900.0 * dt)
+            q.z += q.vz * dt
+            if q.z <= floor {
+                q.z = floor
+                if q.vz < -160.0 { q.vz *= -0.38; m.puff(mut g, 0, q.x, q.y, floor, 5, 110.0); m.sound(mut g, snd.land, 0.5, q.x) } else { q.vz = 0.0 }
+                if q.kind == .Cabbage && q.vz > 100.0 { m.say(q.x, q.y, 110.0, "Cabbage!", 0x8FDC5A) }
+            }
+        }
+        if q.age > 15.0 { q.on = false; m.puff(mut g, 0, q.x, q.y, 20.0, 6, 110.0) }
+        if q.z < 75.0 {
+            for i in 0..4u64 {
+                let o = m.w.goats[i]
+                if !q.on || o.fly || o.z > 110.0 || len(o.x - q.x, (o.y - q.y) * 1.15) > 66.0 { continue }
+                m.take(i, mut o, mut q, mut g, snd)
+                m.w.goats[i] = o
+            }
+        }
+        m.w.items[k] = q
+    }
+}
+fn Match.take(mut m: Match, i: u64, mut o: Goat, mut q: Item, mut g: b2d.Game, snd: Snd) needs { b2d.Host } {
+    if q.kind == .Cabbage {
+        if o.eat > 0.0 { return }
+        o.eat = 0.75
+        o.load = -1.0
+        o.vx *= 0.2
+        o.vy *= 0.2
+        q.bites += 1.0
+        m.puff(mut g, 2, q.x, q.y, 50.0, 6, 190.0)
+        m.sound(mut g, snd.choose, 0.6, q.x)
+        if q.bites >= 3.0 { q.on = false }
+        return
+    }
+    q.on = false
+    if q.kind == .Banana {
+        // It slips, and keeps its way.
+        o.fly = true
+        o.vz = 270.0 * m.light()
+        o.vx *= 1.25
+        o.vy *= 1.25
+        o.spin = -sign(std.f32.cos(o.a)) * 15.0
+        o.dizzy = 0.7
+        o.load = -1.0
+        o.charge = 0.0
+        m.say(q.x, q.y, 150.0, "Slip!", 0xFFE14A)
+        m.sound(mut g, snd.slip, 0.9, q.x)
+        m.bleat(mut g, snd, i, 0.8)
+        return
+    }
+    m.puff(mut g, 1, q.x, q.y, 60.0, 7, 230.0)
+    m.sound(mut g, snd.get, 0.45, q.x)
+    m.excite = rk.min(1.0, m.excite + 0.2)
+    let b = m.w.balls[0]
+    match q.kind {
+        .Pepper => { o.pepper = 7.0; m.say(q.x, q.y, 170.0, "Hot pepper!", 0xFF6A3A) }
+        .Boots => { o.boots = 6.0; m.say(q.x, q.y, 170.0, "Rocket boots!", 0xFF8A2B) }
+        .Tin => { b.tin = 7.0; m.w.balls[0] = b; m.say(b.x, b.y, 170.0, "Tin ball!", 0xC7D3E2) }
+        .Pump => { b.giant = 9.0; b.vz = rk.max(b.vz, 260.0); m.w.balls[0] = b; m.say(b.x, b.y, 230.0, "Giant ball!", 0x8FDC4A) }
+        _ => {
+            let d = way(side_of(i))
+            m.w.balls[1] = Ball { on: true, x: q.x, y: q.y, z: 60.0, vx: d * 160.0, vz: 480.0 * m.light(), left: 15.0, last: i }
+            m.say(q.x, q.y, 170.0, "Two balls!", 0xFFFFFF)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the match
+
+/// Whether a ball is in a goal: 0 or 1 for the team that gets the point.
+fn Match.goal(m: Match) -> Option<(u64, u64)> {
+    for n in 0..2u64 {
+        let b = m.w.balls[n]
+        if b.on && std.f32.abs(b.x) > X + b.r * 0.45 && std.f32.abs(b.y) < m.w.mouth && b.z < BAR { return .Some((n, if b.x > 0.0 { 0 } else { 1 })) }
+    }
+    .None
+}
+fn Match.step(mut m: Match, mut g: b2d.Game, dt: f32, hands: [rk.Hand; 2], snd: Snd) needs { b2d.Host } {
+    m.w.t += dt
+    m.roles -= dt
+    if m.roles <= 0.0 { m.roles = 0.2; m.choose_roles() }
+    m.turn = !m.turn
+    for k in 0..4u64 {
+        let i = if m.turn { 3 - k } else { k }
+        let h = if m.plan.who[i] == 1 { hands[0] } else if m.plan.who[i] == 2 { hands[1] } else { rk.Hand {} }
+        m.run(i, mut g, dt, h, snd)
+    }
+    m.goats_meet(mut g, snd)
+    for n in 0..2u64 {
+        if !m.w.balls[n].on { continue }
+        // Quick things move in two steps, so that nothing goes through a goat.
+        for _ in 0..2u32 {
+            m.roll(n, mut g, dt * 0.5, snd)
+            for i in 0..4u64 { m.touch(if m.turn { 3 - i } else { i }, n, mut g, snd) }
+        }
+    }
+    let (a, b) = (m.w.balls[0], m.w.balls[1])
+    if a.on && b.on {
+        let (dx, dy, dz) = (b.x - a.x, b.y - a.y, b.z + b.r - a.z - a.r)
+        let d = rk.max(0.5, std.f32.sqrt(dx * dx + dy * dy + dz * dz))
+        let over = a.r + b.r - d
+        if over > 0.0 {
+            let (nx, ny) = (dx / d, dy / d)
+            let v = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+            a.x -= nx * over * 0.5; a.y -= ny * over * 0.5
+            b.x += nx * over * 0.5; b.y += ny * over * 0.5
+            if v > 0.0 { a.vx -= nx * v; a.vy -= ny * v; b.vx += nx * v; b.vy += ny * v }
+            m.w.balls[0] = a
+            m.w.balls[1] = b
+        }
+    }
+    m.trick(mut g, dt, snd)
+    // The goose runs along the line with the ball.
+    let o = m.w.goose
+    let want = rk.clamp((rk.clamp(m.w.balls[0].x * 0.92, -X + 230.0, X - 230.0) - o.x) * 2.4, -330.0, 330.0)
+    o.vx += (want - o.vx) * rk.ease(5.0, dt)
+    if std.f32.abs(o.vx) < 14.0 { o.vx = 0.0 }
+    o.x += o.vx * dt
+    o.step += std.f32.abs(o.vx) * dt * 0.05
+    if std.f32.abs(o.vx) > 40.0 { o.side = sign(o.vx) }
+    o.blow = rk.max(0.0, o.blow - dt)
+    o.flap = rk.max(0.0, o.flap - dt)
+    m.w.goose = o
+    // Keep this moment.
+    if !m.plan.fast {
+        if m.past.len() < 240 { m.past.push(m.w); m.at = m.past.len() - 1 } else { m.at = (m.at + 1) % 240; m.past[m.at] = m.w }
+    }
+}
+
+fn Match.whistle(mut m: Match, mut g: b2d.Game, snd: Snd, long: bool) needs { b2d.Host } {
+    m.w.goose.blow = if long { 1.0 } else { 0.4 }
+    m.w.goose.flap = 1.0
+    if m.plan.loud { g.play_with(if long { snd.long } else { snd.short }, b2d.Play { volume: 0.55 }) }
+}
+fn Match.go(mut m: Match, p: Phase) { m.phase = p; m.age = 0.0; m.said = 0 }
+
+/// Let time pass. `hands` are the people, and `skip` goes past what they do not want to see.
+fn Match.update(mut m: Match, mut g: b2d.Game, dt: f32, hands: [rk.Hand; 2], skip: bool, snd: Snd) needs { b2d.Host } {
+    m.age += dt
+    m.effects(mut g, dt)
+    if m.phase == .Replay { m.play_again(dt, skip); return }
+    if m.freeze > 0.0 { m.freeze -= dt; if m.phase == .Play { return } }
+    // Two smaller steps when the picture comes slowly.
+    let n: u32 = if dt > 0.023 { if dt > 0.045 { 4 } else { 2 } } else { 1 }
+    let slow: f32 = if m.phase == .Goal && m.age < 0.5 { 0.4 } else { 1.0 }
+    for _ in 0..n {
+        m.step(mut g, dt * slow / n.to_f32(), hands, snd)
+        if m.phase == .Play { m.rules(mut g, dt / n.to_f32(), snd) }
+    }
+    match m.phase {
+        .Intro => { if m.age > 3.2 || (skip && m.age > 0.4) { m.go(.Ready) } }
+        .Ready => {
+            // The ball waits in the sky.
+            let b = m.w.balls[0]
+            b.z = rk.max(b.z, 560.0)
+            b.vz = 0.0
+            m.w.balls[0] = b
+            if m.age > 1.0 { m.whistle(mut g, snd, false); m.go(.Play) }
+        }
+        .Goal => {
+            if g.chance(dt * 26.0) { m.party(mut g, 5) }
+            m.excite = 1.0
+            if m.age > (if m.plan.fast { 0.8 } else { 2.3 }) {
+                if !m.plan.fast && m.past.len() > 60 {
+                    m.replay = m.replay_from
+                    m.go(.Replay)
+                } else { m.after_goal() }
+            }
+        }
+        .Half => { if m.age > 3.4 || (skip && m.age > 0.5) { m.half = 1; m.clock = HALF; m.line_up(0.0); m.go(.Ready) } }
+        .Golden => { if m.age > 2.8 || (skip && m.age > 0.5) { m.half = 2; m.clock = 0.0; m.line_up(0.0); m.go(.Ready) } }
+        .End => { if m.said == 1 { m.finish(mut g, snd) } else if g.chance(dt * 5.0) { m.party(mut g, 8) } }
+        _ => {}
+    }
+    m.show = m.w
+}
+fn Match.winner(m: Match) -> Option<u64> { if m.goals[0] > m.goals[1] { .Some(0) } else if m.goals[1] > m.goals[0] { .Some(1) } else { .None } }
+
+/// Everything that counts only while the ball is in play.
+fn Match.rules(mut m: Match, mut g: b2d.Game, dt: f32, snd: Snd) needs { b2d.Host } {
+    m.items(mut g, dt, snd)
+    m.played += dt
+    let b = m.w.balls[0]
+    if std.f32.abs(b.x) > X - 170.0 && std.f32.abs(b.y) > Y - 170.0 { m.corner += dt }
+    if b.y < -Y + 120.0 { m.wall[0] += dt } else if b.y > Y - 120.0 { m.wall[1] += dt }
+    // A ball that stays at one place gets a kick from the ground.
+    if len(b.x - m.anchor.0, b.y - m.anchor.1) > 95.0 { m.anchor = (b.x, b.y); m.still = 0.0 } else { m.still += dt }
+    if m.still > 3.2 && b.z < 30.0 {
+        let l = rk.max(1.0, len(b.x, b.y))
+        m.w.balls[0].vz = 520.0 * m.light()
+        m.w.balls[0].vx = -b.x / l * 330.0
+        m.w.balls[0].vy = -b.y / l * 330.0
+        m.still = 0.0
+        m.helped += 1
+        m.puff(mut g, 0, b.x, b.y, 4.0, 10, 210.0)
+        m.sound(mut g, snd.boing, 0.7, b.x)
+    }
+    // The guests get loud when the ball comes near a goal.
+    let near = rk.clamp((std.f32.abs(b.x) - 330.0) / 420.0, 0.0, 1.0) * (0.45 + rk.min(0.4, len(b.vx, b.vy) / 1500.0))
+    m.excite += (0.14 + near - m.excite) * rk.ease(1.6, dt)
+    if m.goal() is .Some((n, team)) {
+        let hit = m.w.balls[n]
+        m.goals[team] += 1
+        m.lucky = team
+        m.which = n
+        m.scorer = if hit.last < 4 { hit.last } else { team * 2 }
+        m.own = side_of(m.scorer) != team
+        // The one who touched it before gets the goal when the other team only touched it on the way.
+        if m.own && hit.how == 3 && hit.before < 4 && side_of(hit.before) == team { m.scorer = hit.before; m.own = false }
+        m.how = hit.how
+        m.scored[m.scorer] += 1
+        for i in 0..4u64 {
+            if side_of(i) == team { m.w.goats[i].glad = if i == m.scorer || m.own { 3.0 } else { 2.2 } } else { m.w.goats[i].sad = 3.0 }
+            m.w.goats[i].load = -1.0
+        }
+        m.replay_from = m.w.t - 1.75
+        m.replay_to = m.w.t + 0.40
+        m.excite = 1.0
+        m.shake.add(18.0)
+        m.freeze = 0.0
+        m.party(mut g, 70)
+        m.whistle(mut g, snd, true)
+        if m.plan.loud {
+            g.play_with(snd.cheer, b2d.Play { volume: 0.7 })
+            g.play_with(snd.jingle, b2d.Play { volume: 0.6 })
+        }
+        m.bleat(mut g, snd, m.scorer, 0.9)
+        m.go(.Goal)
+        return
+    }
+    if m.half == 2 {
+        m.clock += dt
+        // The goals grow until somebody hits one.
+        if m.clock > 12.0 { m.w.mouth = rk.min(212.0, MOUTH + (m.clock - 12.0) * 3.5) }
+        return
+    }
+    let was = m.clock
+    m.clock -= dt
+    if m.clock < 5.0 && m.clock > 0.0 && was.to_u32() != m.clock.to_u32() && m.plan.loud { g.play_with(snd.tick, b2d.Play { volume: 0.6 }) }
+    // A ball on its way to a goal may arrive.
+    if m.clock > 0.0 || (m.clock > -1.2 && len(b.vx, b.vy) > 480.0 && std.f32.abs(b.x) > 300.0 && b.x * b.vx > 0.0) { return }
+    m.clock = 0.0
+    m.whistle(mut g, snd, true)
+    if m.half == 0 { if m.plan.loud { g.play_with(snd.bell, b2d.Play { volume: 0.6 }) }; m.go(.Half); return }
+    if m.goals[0] == m.goals[1] { m.go(.Golden); return }
+    m.finish(mut g, snd)
+}
+fn Match.finish(mut m: Match, mut g: b2d.Game, snd: Snd) needs { b2d.Host } {
+    m.go(.End)
+    // All goats fall from the sky: the winners to the middle, and the others behind them.
+    m.w.balls = [Ball { on: true, x: 0.0, y: -150.0, z: 900.0 }, Ball {}]
+    m.w.items = [Item {}, Item {}, Item {}]
+    m.w.wave = 0.03
+    m.w.cow.x = -560.0
+    m.w.cow.y = -300.0
+    for i in 0..4u64 {
+        let best = m.goals[side_of(i)] > m.goals[1 - side_of(i)]
+        let d: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        m.w.goats[i] = Goat { x: d * (if best { 95.0 } else { 330.0 }), y: if best { 70.0 } else { -90.0 }, z: 420.0 + i.to_f32() * 130.0, a: if d < 0.0 { 0.5 } else { 2.64 }, blink: 1.0 + i.to_f32() * 0.3 }
+    }
+    for i in 0..4u64 { if m.goals[side_of(i)] > m.goals[1 - side_of(i)] { m.w.goats[i].glad = 9999.0 } else { m.w.goats[i].sad = 9999.0 } }
+    let best: u64 = if m.goals[0] > m.goals[1] { 0 } else { 2 }
+    let people = m.plan.who[0] + m.plan.who[1] + m.plan.who[2] + m.plan.who[3] > 0
+    if m.plan.loud {
+        g.play_with(if people && m.plan.who[best] + m.plan.who[best + 1] == 0 { snd.lost } else { snd.brass }, b2d.Play { volume: 0.8 })
+        g.play_with(snd.cheer, b2d.Play { volume: 0.7 })
+    }
+}
+fn Match.after_goal(mut m: Match) {
+    if m.half == 2 { m.line_up(0.0); m.go(.End); m.said = 1; return }
+    // The other team is nearer to the ball now.
+    m.line_up(if m.lucky == 0 { 70.0 } else { -70.0 })
+    m.go(.Ready)
+}
+
+/// Show the goal again, slowly.
+fn Match.play_again(mut m: Match, dt: f32, skip: bool) {
+    let left = m.replay_to - 0.40 - m.replay
+    m.excite += (0.45 - m.excite) * rk.ease(1.5, dt)
+    m.replay += dt * (if left > 0.8 { 0.75 } else if left > -0.05 { 0.30 } else { 0.5 })
+    let n = m.past.len()
+    for i in 0..n - 1 {
+        // The oldest picture comes after the newest one.
+        let (a, b) = ((m.at + 1 + i) % n, (m.at + 2 + i) % n)
+        let (ta, tb) = (m.past[a].t, m.past[b].t)
+        if ta <= m.replay && tb > m.replay { m.show = between(m.past[a], m.past[b], (m.replay - ta) / rk.max(0.0001, tb - ta)); break }
+    }
+    if m.replay >= m.replay_to || (skip && m.age > 0.3) { m.after_goal() }
+}
+
+fn Match.effects(mut m: Match, mut g: b2d.Game, dt: f32) {
+    let slow = if m.phase == .Replay { dt * 0.4 } else { dt }
+    m.shake.update(g)
+    for e in 0..2u64 {
+        m.nets[e].move_(rk.min(0.02, slow))
+        m.ringing[e] = rk.max(0.0, m.ringing[e] - dt * 1.6)
+    }
+    for p in mut m.puffs {
+        p.age += slow
+        p.x += p.vx * slow
+        p.y += p.vy * slow
+        p.z += p.vz * slow
+        let heavy: f32 = match p.kind { 0 => 60.0, 4 => -120.0, 6 => -40.0, 7 => -40.0, 8 => 0.0, 2 => 260.0, _ => 620.0 }
+        p.vz -= heavy * slow
+        let drag = std.f32.exp(-(if p.kind == 0 || p.kind == 4 { 3.5 } else { 1.0 }) * slow)
+        p.vx *= drag
+        p.vy *= drag
+        if p.z < 0.0 { p.z = 0.0; p.vz *= -0.4 }
+    }
+    m.puffs.retain({ (p) -> bool => p.age < p.life })
+    for f in mut m.flashes { f.age += dt }
+    m.flashes.retain({ (f) -> bool => f.age < 0.26 })
+    for p in mut m.pops { p.age += dt }
+    m.pops.retain({ (p) -> bool => p.age < 1.3 })
+    for c in mut m.confetti {
+        c.x += c.vx * dt
+        c.y += c.vy * dt
+        c.vy = rk.min(0.34, c.vy + 0.4 * dt)
+        c.vx += std.f32.sin(c.angle) * 0.3 * dt
+        c.angle += c.spin * dt
+    }
+    m.confetti.retain({ (c) -> bool => c.y < 0.62 })
+}

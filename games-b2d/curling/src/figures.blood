@@ -1,0 +1,257 @@
+/// The players, the skip and the cat, put together from parts. 100 units of a figure are one metre, and its feet are at 0, 0.
+namespace game
+
+@derive(Copy, Eq)
+enum Face { Calm, Happy, Shout, Work, Sad, Wow, Tired }
+
+/// A thick line with an outline. Draw the outlines of an arm first, then its colour.
+fn bone(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, w: f32, c: b2d.Color) needs { b2d.Host } {
+    g.color(ink())
+    g.line_width(w + 8.0)
+    g.line(x0, y0, x1, y1)
+    g.line(x1, y1, x2, y2)
+    g.color(c)
+    g.line_width(w)
+    g.line(x0, y0, x1, y1)
+    g.line(x1, y1, x2, y2)
+    g.color(WHITE)
+}
+/// Where the elbow or the knee is between two points: `out` pushes it to one side.
+fn joint(x0: f32, y0: f32, x1: f32, y1: f32, out: f32) -> (f32, f32) {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let l = rk.max(1.0, hypot(dx, dy))
+    ((x0 + x1) * 0.5 - dy / l * out, (y0 + y1) * 0.5 + dx / l * out)
+}
+fn limb(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, out: f32, w: f32, c: b2d.Color) needs { b2d.Host } {
+    let (kx, ky) = joint(x0, y0, x1, y1, out)
+    bone(mut g, x0, y0, kx, ky, x1, y1, w, c)
+}
+fn tinted(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, angle: f32, sx: f32, sy: f32, rgb: u32) needs { b2d.Host } {
+    g.color(col(rgb))
+    rk.put_with(mut g, p, x, y, angle, sx, sy)
+    g.color(WHITE)
+}
+fn broom(mut g: b2d.Game, a: Art, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    g.color(ink())
+    g.line_width(9.0)
+    g.line(x0, y0, x1, y1)
+    g.color(col(0xE0B070))
+    g.line_width(4.5)
+    g.line(x0, y0, x1, y1)
+    g.color(WHITE)
+}
+
+/// The front of a head. `x` and `y` are its neck, and `lx`, `ly` are where it looks, from -1 to 1.
+fn head(mut g: b2d.Game, a: Art, team: u32, x: f32, y: f32, tilt: f32, face: Face, lx: f32, ly: f32, seed: f32, t: f32) needs { b2d.Host } {
+    let q = TEAMS[team.to_u64()]
+    let i = team.to_u64()
+    g.push()
+    g.move_by(x, y)
+    g.turn(tilt)
+    g.move_by(0.0, -24.0)
+    rk.put(mut g, a.head[i], 0.0, 24.0)
+    let shut = std.f32.fract(t * 0.29 + seed) < 0.035
+    for side in [-1.0f32, 1.0] {
+        let (ex, ey) = (side * q.eye_x + lx * 2.0, q.eye_y + ly * 1.6)
+        match face {
+            .Happy => { rk.put_with(mut g, a.lid, ex, ey, 0.0, q.eye, q.eye) }
+            .Tired => { rk.put_with(mut g, a.dizzy, ex, ey, 0.0, q.eye * 0.8, q.eye * 0.8) }
+            _ => {
+                if shut { rk.put_with(mut g, a.wink, ex, ey, 0.0, q.eye, q.eye); continue }
+                let big = if face == .Wow { q.eye * 1.25 } else { q.eye }
+                rk.put_with(mut g, a.eye, ex, ey, 0.0, big, big)
+                rk.put_with(mut g, a.pupil, ex + lx * 3.0, ey + ly * 3.2, 0.0, if face == .Wow { 0.7 } else { q.eye }, if face == .Wow { 0.7 } else { q.eye })
+                if face == .Work || face == .Shout { rk.put_with(mut g, a.brow, ex, ey - 10.0 * q.eye, 0.0, -side, 1.0) }
+                if face == .Sad { rk.put_with(mut g, a.brow, ex, ey - 11.0 * q.eye, 0.0, side, 1.0) }
+            }
+        }
+    }
+    if i == 1 { rk.put(mut g, a.glasses, 0.0, q.eye_y) }
+    let small: f32 = if i == 3 { 0.6 } else { 0.95 }
+    let low: f32 = if i == 3 { 4.0 } else { 0.0 }
+    match face {
+        .Calm => { if i != 3 { rk.put_with(mut g, a.flat, 0.0, q.mouth_y, 0.0, 0.8, 0.8) } }
+        .Happy => { rk.put_with(mut g, a.smile, 0.0, q.mouth_y + low, 0.0, small, small) }
+        .Shout | .Wow => { let k = 1.0 + 0.12 * sin(t * 26.0); rk.put_with(mut g, a.shout, 0.0, q.mouth_y + low, 0.0, small, small * k) }
+        .Work => { if i != 3 { rk.put_with(mut g, a.grit, 0.0, q.mouth_y, 0.0, small, small) } }
+        .Sad => { if i != 3 { rk.put_with(mut g, a.sad, 0.0, q.mouth_y, 0.0, 0.9, 0.9) } }
+        .Tired => { rk.put_with(mut g, a.shout, 0.0, q.mouth_y + low, 0.0, small * 0.8, small * 0.8) }
+    }
+    g.pop()
+}
+
+/// The clothes of a figure: the body with its neck at (x, y) up from the hips.
+fn body(mut g: b2d.Game, a: Art, team: u32, x: f32, y: f32, tilt: f32, sx: f32, sy: f32, front: bool) needs { b2d.Host } {
+    rk.put_with(mut g, a.torso[team.to_u64()], x, y, tilt, sx, sy)
+    if front && team == 3 { rk.put_with(mut g, a.belly, x, y, tilt, sx, sy) }
+}
+fn stand(mut g: b2d.Game, p: Spot) { g.push(); g.move_by(p.x, p.y); g.scale(p.s * 0.01, p.s * 0.01) }
+fn shade(mut g: b2d.Game, p: Spot, flat: f32, r: f32) needs { b2d.Host } {
+    g.color(col(0x173A40).with_alpha(0.3))
+    g.ellipse(p.x, p.y, r * p.s, r * p.s * rk.max(0.22, flat))
+    g.color(WHITE)
+}
+
+/// The thrower from behind, on one knee. `go` is 0 in the start and 1 when the stone leaves the hand.
+/// `hx`, `hy` are where the handle of the stone is, seen from the feet in units of the figure.
+fn thrower(mut g: b2d.Game, a: Art, c: Cam, team: u32, x: f32, y: f32, go: f32, load: f32, hx: f32, hy: f32, t: f32) needs { b2d.Host } {
+    let p = c.at(x, y, 0.0)
+    if p.s <= 0.0 { return }
+    let q = TEAMS[team.to_u64()]
+    let long = rk.smooth(go)
+    shade(mut g, p, c.flat(y), 0.42)
+    stand(mut g, p)
+    let breath = sin(t * 2.6) * 1.2
+    let back = load * 9.0
+    let hips_y = -34.0 + back * 0.4 - long * 3.0 + breath
+    let ghost = team == 5
+    // The leg that stays behind comes towards the camera.
+    let (fx, fy) = (rk.mix(20.0, 42.0, long), rk.mix(12.0, 38.0, long))
+    if !ghost {
+        limb(mut g, 8.0, hips_y, fx, fy, rk.mix(-14.0, 3.0, long), 15.0, col(q.legs))
+        tinted(mut g, a.bootb, fx + 2.0, fy + 2.0, 0.5 * long, 1.0, 1.0, q.boots)
+        // The other foot is flat under the body.
+        limb(mut g, -8.0, hips_y, -14.0, -6.0, 10.0, 15.0, col(q.legs))
+        tinted(mut g, a.bootb, -14.0, 0.0, 0.0, 1.0, 0.9, q.boots)
+    }
+    // The left arm holds the broom to the side, for balance.
+    let sway = sin(t * 1.9) * 2.0
+    let (bx, by) = (-52.0 - long * 8.0, -26.0 + sway)
+    broom(mut g, a, bx + 26.0, by - 26.0, bx - 34.0, by + 34.0)
+    rk.put_with(mut g, a.brush, bx - 36.0, by + 36.0, 0.5, 0.9, 0.9)
+    // The right arm goes to the stone.
+    limb(mut g, 15.0, hips_y - 30.0, hx, hy, -8.0, 13.0, col(q.sleeve))
+    tinted(mut g, a.mitten, hx, hy, 0.2, 0.95, 0.95, q.hands)
+    body(mut g, a, team, 0.0, hips_y + 4.0, 0.05, 1.06, 0.88 - load * 0.05, false)
+    limb(mut g, -16.0, hips_y - 30.0, bx, by, -10.0, 13.0, col(q.sleeve))
+    tinted(mut g, a.mitten, bx, by, -0.3, 0.95, 0.95, q.hands)
+    rk.put_with(mut g, a.back[team.to_u64()], 2.0, hips_y - 33.0 + load * 3.0, 0.04 + sin(t * 1.3) * 0.03, 1.0, 1.0)
+    g.pop()
+}
+
+/// A sweeper, who runs before the stone and looks at it. `side` is -1 or 1, and `work` is how hard the broom goes.
+fn sweeper(mut g: b2d.Game, a: Art, c: Cam, team: u32, x: f32, y: f32, side: f32, work: f32, run: f32, worn: bool, face: Face, bx: f32, by: f32, t: f32) needs { b2d.Host } {
+    let p = c.at(x, y, 0.0)
+    if p.s <= 0.0 { return }
+    let q = TEAMS[team.to_u64()]
+    shade(mut g, p, c.flat(y), 0.3)
+    // The brush, in the units of this figure.
+    let rub = sin(t * 34.0 + side) * 0.15 * work
+    let b = c.at(bx + rub, by, if work > 0.1 { 0.0 } else { 0.12 + 0.03 * sin(t * 5.0 + side) })
+    let k = 100.0 / p.s
+    let (ux, uy) = ((b.x - p.x) * k, (b.y - p.y) * k)
+    let step = t * 13.0 * run + side
+    let lift = [rk.max(0.0, sin(step)) * 10.0 * run, rk.max(0.0, -sin(step)) * 10.0 * run]
+    let bob = abs(sin(step)) * 4.0 * run + abs(sin(t * 17.0)) * 2.5 * work
+    let lean = -side * (0.1 + 0.2 * work)
+    let hips = -30.0 - bob
+    let ghost = team == 5
+    stand(mut g, p)
+    if !ghost {
+        for i in 0..2u64 {
+            let s: f32 = if i == 0 { -1.0 } else { 1.0 }
+            limb(mut g, s * 9.0, hips, s * 12.0, -7.0 - lift[i], s * -4.0, 14.0, col(q.legs))
+            tinted(mut g, a.boot, s * 11.0, -4.0 - lift[i], 0.0, s * 0.92, 0.92, q.boots)
+        }
+    }
+    let (sn, cs) = std.f32.sin_cos(lean)
+    let (nx, ny) = (sn * 40.0, hips - cs * 40.0)
+    let (gx, gy) = (rk.mix(nx, ux, 0.36), rk.mix(ny + 22.0, uy, 0.36))
+    // The far arm, the broom, the body, then the near arm.
+    broom(mut g, a, rk.mix(ux, nx, 1.25), rk.mix(uy, ny + 12.0, 1.25), ux, uy - 6.0)
+    body(mut g, a, team, 0.0, hips + 3.0, lean, side, 0.96, true)
+    head(mut g, a, team, nx, ny + 2.0, lean * 0.6 + sin(t * 17.0) * 0.05 * work, face, -side * 0.7, 0.8, side * 0.3 + 0.4, t)
+    limb(mut g, nx - 15.0, ny + 12.0, gx - side * 6.0, gy, 9.0, 12.0, col(q.sleeve))
+    limb(mut g, nx + 15.0, ny + 12.0, gx + side * 2.0, gy + 13.0, -9.0, 12.0, col(q.sleeve))
+    tinted(mut g, a.mitten, gx - side * 6.0, gy, 0.0, 0.9, 0.9, q.hands)
+    tinted(mut g, a.mitten, gx + side * 2.0, gy + 13.0, 0.0, 0.9, 0.9, q.hands)
+    rk.put_with(mut g, a.brush, ux, uy, 0.0, 0.95, 0.95)
+    // Sweat flies from the head.
+    if work > 0.4 || worn {
+        for i in 0..3u32 {
+            let f = std.f32.fract(t * 1.7 + i.to_f32() * 0.37 + side * 0.2)
+            let way = if i == 1 { -side } else { side }
+            g.color(WHITE.with_alpha(rk.min(1.0, (1.0 - f) * 2.5)))
+            rk.put_with(mut g, a.sweat, nx + way * (24.0 + f * 26.0), ny - 40.0 - 26.0 * f + 50.0 * f * f, way * 0.6, 0.9, 0.9)
+        }
+        g.color(WHITE)
+    }
+    g.pop()
+}
+
+@derive(Copy, Eq)
+enum Pose { Idle, Aim, Yell, Joy, Gloom, Cup }
+
+/// The skip, or a player who has nothing to do, from the front.
+fn skip(mut g: b2d.Game, a: Art, c: Cam, team: u32, x: f32, y: f32, pose: Pose, size: f32, seed: f32, t: f32) needs { b2d.Host } {
+    let p0 = c.at(x, y, 0.0)
+    if p0.s <= 0.0 { return }
+    let q = TEAMS[team.to_u64()]
+    let i = team.to_u64()
+    shade(mut g, p0, c.flat(y), 0.3 * size)
+    let jump: f32 = match pose { .Joy | .Cup => abs(sin(t * 7.5 + seed * 6.0)) * 26.0, .Yell => abs(sin(t * 11.0)) * 5.0, _ => 0.0 }
+    let p = Spot { x: p0.x, y: p0.y - jump * 0.01 * p0.s, s: p0.s * size }
+    let breath = sin(t * 2.2 + seed * 9.0)
+    stand(mut g, p)
+    let hips = -31.0 + breath * 0.6
+    let lean: f32 = match pose { .Joy | .Cup => sin(t * 7.5 + seed * 3.0) * 0.08, .Gloom => 0.0, .Yell => sin(t * 11.0) * 0.04, _ => breath * 0.012 }
+    if team != 5 {
+        for s in [-1.0f32, 1.0] {
+            let out = if jump > 6.0 { 5.0 } else { 0.0 }
+            limb(mut g, s * 9.0, hips, s * (11.0 + out), -7.0, 0.0, 14.0, col(q.legs))
+            tinted(mut g, a.boot, s * (10.0 + out), -4.0, 0.0, s * 0.92, 0.92, q.boots)
+        }
+    }
+    let (sn, cs) = std.f32.sin_cos(lean)
+    let droop: f32 = if pose == .Gloom { 6.0 } else { 0.0 }
+    let (nx, ny) = (sn * 42.0, hips - cs * 42.0 + droop)
+    if pose == .Aim {
+        // The broom stands on the place where the stone must go.
+        broom(mut g, a, 0.0, -84.0, 0.0, 6.0)
+    }
+    let show = pose == .Idle || pose == .Gloom
+    if show { broom(mut g, a, 27.0, -96.0, 31.0, -6.0); rk.put_with(mut g, a.brush, 31.0, -97.0, 3.14, 0.9, 0.9) }
+    body(mut g, a, team, 0.0, hips + 3.0, lean, 1.0, 1.0 - droop * 0.01, true)
+    let face: Face = match pose { .Idle | .Aim => .Calm, .Yell => .Shout, .Joy | .Cup => .Happy, .Gloom => .Sad }
+    head(mut g, a, team, nx, ny + 2.0, lean * 0.8 + (if pose == .Gloom { 0.12 * sin(t * 1.1) } else { 0.0 }), face, sin(t * 0.7 + seed * 5.0) * 0.5, if pose == .Gloom { 0.9 } else { 0.4 }, seed, t)
+    let (lx, ly, rx, ry): (f32, f32, f32, f32) = match pose {
+        .Idle | .Gloom => (nx - 24.0, ny + 34.0 + breath, 28.0, -52.0)
+        .Aim => (-6.0, -54.0, 7.0, -40.0)
+        // One hand at the mouth, and the other one points.
+        .Yell => (nx - 20.0, ny - 8.0, nx + 46.0 + sin(t * 11.0) * 6.0, ny - 6.0 + cos(t * 11.0) * 8.0)
+        .Joy => (nx - 34.0 + sin(t * 15.0) * 5.0, ny - 42.0, nx + 34.0 + sin(t * 15.0 + 1.0) * 5.0, ny - 42.0)
+        .Cup => (nx - 17.0, ny - 58.0, nx + 17.0, ny - 58.0)
+    }
+    let bend: f32 = if pose == .Joy || pose == .Cup { 8.0 } else { -8.0 }
+    limb(mut g, nx - 15.0, ny + 12.0, lx, ly, -bend, 12.0, col(q.sleeve))
+    limb(mut g, nx + 15.0, ny + 12.0, rx, ry, bend, 12.0, col(q.sleeve))
+    if pose == .Cup { rk.put_with(mut g, a.cup, nx, ny - 62.0, lean, 0.8, 0.8) }
+    tinted(mut g, a.mitten, lx, ly, 0.0, 0.92, 0.92, q.hands)
+    tinted(mut g, a.mitten, rx, ry, 0.0, -0.92, 0.92, q.hands)
+    if pose == .Aim { rk.put(mut g, a.brush, 0.0, 6.0) }
+    g.pop()
+}
+
+fn draw_cat(mut g: b2d.Game, a: Art, c: Cam, k: Cat, t: f32) needs { b2d.Host } {
+    if !k.on { return }
+    let p = c.at(k.x, k.y, 0.0)
+    if p.s <= 0.0 { return }
+    shade(mut g, p, c.flat(k.y), 0.3)
+    stand(mut g, p)
+    let way = if k.part == 4 { -k.way } else { k.way }
+    g.scale(way * 1.05, 1.05)
+    let walks = k.part == 0 || k.part == 4
+    let bob = if walks { abs(sin(t * 10.0)) * 2.5 } else { 0.0 }
+    if k.part == 3 {
+        rk.put_with(mut g, a.tail, -12.0, -5.0, -1.1 + sin(t * 3.0) * 0.25, 1.0, 1.0)
+        rk.put(mut g, a.cat[3], 0.0, 0.0)
+    } else {
+        rk.put_with(mut g, a.tail, -27.0, -30.0 - bob, 0.15 + sin(t * 5.0) * 0.3, 1.0, 1.0)
+        // It looks at the stone, thinks, and hits it.
+        let hit = k.part == 2 && k.age < 0.55
+        let frame: u64 = if hit { 2 } else if walks && std.f32.fract(t * 3.4) < 0.5 { 1 } else { 0 }
+        let low = if k.part == 1 { sin(rk.min(1.0, k.age) * 3.14) * 0.12 } else { 0.0 }
+        rk.put_with(mut g, a.cat[frame], if hit { 6.0 } else { 0.0 }, -bob, 0.0, 1.0 + low, 1.0 - low)
+    }
+    g.pop()
+}

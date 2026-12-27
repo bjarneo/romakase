@@ -1,0 +1,114 @@
+/// The dark is a small picture with lamps in it, which lies over the scene one time for each frame.
+namespace game
+
+/// One dot of the dark picture is this many pixels wide.
+const COARSE: f32 = 8.0
+const AMBIENT: [u32; 6] = [0xFFFFFF, 0xE2F4F0, 0xA4BEDC, 0x7672C6, 0x3A2F80, 0x0D0A28]
+
+struct Stage {
+    x: f32
+    y: f32
+    zoom: f32
+    shake: rk.Shake
+    dark: b2d.Canvas
+    w: f32
+    h: f32
+    /// 0 is the game, 1 has room for a card at the top, 2 is the last night, and 3 is the title.
+    way: u32
+}
+fn Stage.new(mut g: b2d.Game) -> Stage needs { b2d.Host } {
+    let (w, h) = (g.width(), g.height())
+    Stage { x: 0.0, y: -150.0, zoom: 1.3, shake: rk.Shake.new(), dark: g.make_canvas((w / COARSE).to_u32() + 1, (h / COARSE).to_u32() + 1), w, h, way: 0 }
+}
+
+fn ambient(s: Sky, y: f32) -> b2d.Color {
+    let z = rk.clamp(y / ZONE, 0.0, 4.999)
+    let i = z.to_u64()
+    let c = b2d.hex(AMBIENT[i]).mix(b2d.hex(AMBIENT[i + 1]), z - i.to_f32())
+    // The day shines down for 200 metres.
+    times(c, s.light().mix(white(), rk.clamp(y / 4800.0, 0.0, 1.0)))
+}
+
+/// All lights near the picture: lamps of the lake, the lamp on the hook, and creatures that glow.
+fn lights_of(d: Dive, l: Lake, s: Sky, cy: f32, t: f32) -> Vec<Lamp> {
+    let v: Vec<Lamp> = []
+    for q in l.lamps {
+        if abs(q.y - cy) > 760.0 { continue }
+        let k = q.k * (if q.blink == 1.0 { 0.75 + 0.25 * sin(t * 9.0 + q.x) * sin(t * 5.3) } else if q.blink == 2.0 { 0.65 + 0.35 * sin(t * 1.7 + q.y * 0.02) } else { 1.0 })
+        v.push(Lamp { x: q.x, y: q.y, r: q.r, color: q.color, k })
+    }
+    for h in d.hooks {
+        if h.phase == .Done || h.phase == .Wait { continue }
+        let r: f32 = match d.gear.lamp { 0 => 185.0, 1 => 330.0, 2 => 470.0, _ => 640.0 }
+        let f = 1.0 + 0.03 * sin(t * 11.0)
+        v.push(Lamp { x: h.x, y: h.y - 24.0, r: r * f, color: 0xFFF0C8, k: if d.gear.lamp == 0 { 0.75 } else { 1.0 } })
+        if d.gear.lamp > 0 { v.push(Lamp { x: h.x, y: h.y - 40.0, r: r * 0.5, color: 0xFFE2A0, k: 0.6 }) }
+        if d.gear.ring { v.push(Lamp { x: h.x, y: h.y + 40.0, r: 420.0, color: 0xFFD060, k: 0.6 + 0.3 * sin(t * 3.0) }) }
+    }
+    for f in d.fish {
+        if !f.on || abs(f.y - cy) > 700.0 { continue }
+        light_of(mut v, f, t)
+    }
+    for c in d.bag { let h = d.hooks[c.who]; if c.kind == LANTERN || c.kind == DISCO || c.kind == ANGLER || c.kind == VIPER { v.push(Lamp { x: h.x, y: h.y + 40.0, r: 170.0, color: 0x7AE8FF, k: 0.5 }) } }
+    for b in d.bits { if b.on && abs(b.y - cy) < 600.0 { v.push(Lamp { x: b.x, y: b.y, r: if b.ring { 130.0 } else { 74.0 }, color: 0xFFD87A, k: 0.6 }) } }
+    if d.boom > 0.0 { v.push(Lamp { x: d.boom_x, y: d.boom_y, r: 900.0, color: 0xFFB060, k: d.boom * 2.0 }) }
+    // Above the ice: the window of the hut and a lantern at the stool.
+    if cy < 700.0 && (s.hour > 1.3 || s.weather == .Storm) {
+        v.push(Lamp { x: -345.0, y: SNOW - 60.0, r: 300.0, color: 0xFFC070, k: 1.0 })
+        v.push(Lamp { x: 120.0, y: SNOW - 40.0, r: 250.0, color: 0xFFD890, k: 0.9 })
+        for h in d.hooks { v.push(Lamp { x: h.hole, y: SNOW - 70.0, r: 330.0, color: 0xFFE0B0, k: 0.8 }) }
+    }
+    v
+}
+fn light_of(mut v: Vec<Lamp>, f: Fish, t: f32) {
+    match f.kind {
+        29 => {
+            let (x, y) = lure(f.phase)
+            v.push(Lamp { x: f.x + x * f.look * f.size, y: f.y + y * f.size, r: 240.0, color: 0xFFF08A, k: 1.0 })
+        }
+        30 => { v.push(Lamp { x: f.x, y: f.y, r: 105.0, color: 0x6AE8FF, k: 0.8 }) }
+        34 => { v.push(Lamp { x: f.x, y: f.y, r: 170.0, color: 0xA8FF6A, k: 0.6 }) }
+        35 => { v.push(Lamp { x: f.x, y: f.y, r: 230.0, color: RAINBOW_[(t * 3.0).to_u64() % 6], k: 0.8 }) }
+        22 => { v.push(Lamp { x: f.x, y: f.y, r: 190.0, color: 0xFFD87A, k: 0.8 }) }
+        23 => { if f.state > 0 { v.push(Lamp { x: f.x, y: f.y, r: if f.state == 2 { 300.0 } else { 160.0 }, color: 0xFFF06A, k: 0.7 + 0.3 * sin(t * 40.0) }) } }
+        25 => { v.push(Lamp { x: f.x, y: f.y, r: 110.0, color: 0xA8FFF4, k: 0.4 }) }
+        24 => { v.push(Lamp { x: f.x, y: f.y, r: 130.0, color: 0xFF7AB8, k: 0.5 }) }
+        26 => { v.push(Lamp { x: f.x, y: f.y, r: 220.0, color: 0x8AA0FF, k: 0.5 }) }
+        33 => { v.push(Lamp { x: f.x, y: f.y, r: 130.0, color: 0xFFB060, k: 0.5 }) }
+        31 => { v.push(Lamp { x: f.x + f.look * 40.0, y: f.y, r: 120.0, color: 0xFF7AB0, k: 0.5 }) }
+        37 => { v.push(Lamp { x: f.x, y: f.y, r: 420.0, color: 0x6AFFD0, k: 0.7 }); v.push(Lamp { x: f.x - f.look * 380.0, y: f.y, r: 360.0, color: 0x6AFFD0, k: 0.5 }) }
+        38 => { v.push(Lamp { x: f.x + 40.0 * f.look, y: f.y, r: 330.0, color: 0xFFE090, k: 1.0 }) }
+        36 => { v.push(Lamp { x: f.x + 200.0, y: f.y, r: 300.0, color: 0x9AD0B0, k: 0.4 }) }
+        48 | 49 => { v.push(Lamp { x: f.x, y: f.y, r: 160.0 * f.size, color: if f.kind == JELLY { 0x7AE0FF } else { 0xFF9AF0 }, k: 0.65 }) }
+        46 => { if f.state == 3 { v.push(Lamp { x: f.x, y: f.y - 40.0, r: 150.0, color: 0xFFB040, k: 0.6 + 0.4 * sin(t * 40.0) }) } }
+        _ => {}
+    }
+}
+
+/// Lay the dark over the scene.
+fn Stage.darken(s: Stage, mut g: b2d.Game, v: rk.View, a: Art, sky: Sky, lights: Vec<Lamp>, whale: f32) needs { b2d.Host } {
+    let half = v.h * 0.5 / s.zoom
+    let (top, low) = (s.y - half - 20.0, s.y + half + 20.0)
+    let bright = sky.light()
+    if low < 1500.0 && bright.r > 0.97 && bright.b > 0.97 { return }
+    g.begin_canvas(s.dark)
+    let k = s.zoom * v.s / COARSE
+    g.move_by(g.width() * 0.5 / COARSE, g.height() * 0.5 / COARSE)
+    g.scale(k, k)
+    g.move_by(-s.x, -s.y)
+    let n: u32 = 6
+    let wide = v.w / s.zoom + 60.0
+    for i in 0..n {
+        let (y0, y1) = (rk.mix(top, low, i.to_f32() / n.to_f32()), rk.mix(top, low, (i.to_f32() + 1.0) / n.to_f32()))
+        rk.sky(mut g, a.white, s.x - wide * 0.5, y0, wide, y1 - y0 + 1.0, ambient(sky, y0).mix(white(), whale * 0.5), ambient(sky, y1).mix(white(), whale * 0.5))
+    }
+    g.blend(.Add)
+    for q in lights { glow_at(mut g, a, q.x, q.y, q.r * 1.15, b2d.hex(q.color).with_alpha(rk.min(1.0, q.k))) }
+    g.blend(.Alpha)
+    g.end_canvas()
+    g.reset()
+    g.blend(.Multiply)
+    g.color(white())
+    g.place(s.dark.image, b2d.Place { x: 0.0, y: 0.0, sx: COARSE, sy: COARSE })
+    g.blend(.Alpha)
+}

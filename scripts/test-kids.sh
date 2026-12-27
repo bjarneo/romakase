@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
-# Test kids mode, the introduction, the profiles, the power button and the
-# developer mode. The script compiles the launcher without its window and
-# presses the buttons of a gamepad.
+# Test kids mode, the introduction, the profiles, the power button, the
+# developer mode, the colour schemes and the games of the second card. The
+# script compiles the launcher without its window and presses the buttons of a
+# gamepad.
 #
 # Needs a C++20 compiler, pkg-config and the headers of SDL2, FreeType, libwebp,
 # libpng, libjpeg, libsndfile and OpenSSL.
@@ -30,6 +31,7 @@ cat >"$TMP/test.cpp" <<'CPP'
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <sstream>
 #include <unistd.h>
 
@@ -83,6 +85,7 @@ struct Launcher {
             else if (key == "down") act = Action::Down;
             else if (key == "left") act = Action::Left;
             else if (key == "right") act = Action::Right;
+            else if (key == "l1") act = Action::PagePrev;
             else if (key == "r1") act = Action::PageNext;
             else if (key == "start") act = Action::Menu;
             else if (key == "select") act = Action::Filter;
@@ -124,6 +127,7 @@ int main(int, char** argv) {
     const fs::path data = argv[1];
     rk::Paths paths;
     paths.roms_dir = data / "roms";
+    paths.card_roms_dir = data / "card/roms";
     paths.media_dir = data / "media";
     paths.esde_gamelists_dir = data / "gamelists";
     paths.conf_path = data / "romakase.conf";
@@ -143,6 +147,34 @@ int main(int, char** argv) {
     write(paths.conf_path, "# a comment\nui.scheme=nord\n");
     write(paths.state_path, R"({"last_system": "", "games": {"romakase/wild.love": {"last_played": 1700000000, "play_count": 3, "favorite": false}}})");
 
+    // The colour schemes. The website has the same list.
+    {
+        std::set<std::string> ids;
+        std::string wrong;
+        const std::string site = read(argv[2]);
+        for (const auto& s : rk::all_schemes()) {
+            std::string line = "{ id: '" + s.id + "', label: '" + s.label + "'";
+            const std::pair<const char*, rk::Color> colors[] = {{"bg", s.bg}, {"fg", s.fg}, {"brightFg", s.bright_fg}, {"darkFg", s.dark_fg},
+                                                                {"muted", s.muted}, {"accent", s.accent}, {"selection", s.selection}};
+            for (const auto& [key, c] : colors) {
+                char text[40];
+                std::snprintf(text, sizeof text, ", %s: '#%02x%02x%02x'", key, static_cast<int>(c.r * 255 + 0.5f),
+                              static_cast<int>(c.g * 255 + 0.5f), static_cast<int>(c.b * 255 + 0.5f));
+                line += text;
+            }
+            if (!rk::valid_look_id(s.id) || !ids.insert(s.id).second || !has(site, (line + " }").c_str())) wrong += s.id + " ";
+        }
+        check("the launcher and the website have the same colour schemes", wrong.empty());
+        if (!wrong.empty()) std::printf("      %s\n", wrong.c_str());
+        const size_t start = site.find("Scheme[] = [");
+        size_t count = 0;
+        for (size_t at = start; (at = site.find("{ id: '", at)) != std::string::npos; ++at) ++count;
+        check("the website has no other colour scheme", start != std::string::npos && count == ids.size());
+        Launcher l(paths);
+        check("an unknown scheme gives Romakase", rk::all_schemes()[static_cast<size_t>(rk::find_scheme_index("gone"))].id == "romakase" &&
+              rk::PlayerConfig{}.scheme_id == "romakase");
+    }
+
     // The first list is Continue Playing with Wild, then Romakase and Super Nintendo.
     {
         Launcher l(paths);
@@ -151,11 +183,11 @@ int main(int, char** argv) {
         l.press("start");
         check("START ends the introduction", has(read(paths.conf_path), "ui.welcome=done"));
         check("the other settings stay", has(read(paths.conf_path), "# a comment\nui.scheme=nord\n"));
-        check("a game starts after the introduction", l.press("a a") == "romakase/wild.love ");
+        check("a game starts after the introduction", l.press("a") == "romakase/wild.love ");
     }
     {
         Launcher l(paths);
-        check("the second start has no introduction", l.press("a a") == "romakase/wild.love ");
+        check("the second start has no introduction", l.press("a") == "romakase/wild.love ");
     }
 
     // Kids mode from the last screen of the introduction. The picks are Romakase, Calm, Wild, SNES, one, two.
@@ -163,7 +195,7 @@ int main(int, char** argv) {
     {
         Launcher l(paths);
         l.press("a right a a down a");
-        check("the introduction changes the colours", has(read(paths.conf_path), "ui.scheme=everforest"));
+        check("the introduction changes the colours", has(read(paths.conf_path), "ui.scheme=one-dark"));
         l.press("down a start");
         check("no PIN without a game", l.press("1234").empty() && !has(read(paths.conf_path), "kids.pin"));
         l.press("a r1 down a start 123 a");
@@ -179,18 +211,18 @@ int main(int, char** argv) {
     }
     {
         Launcher l(paths);
-        check("Continue Playing hides the other games", l.press("a a") == "romakase/calm.love ");
+        check("Continue Playing hides the other games", l.press("a") == "romakase/calm.love ");
         check("the list has 1 game", l.press("down a") == "romakase/calm.love ");
-        check("the other systems have only the picks", l.press("r1 a down a r1 a") == "snes/one.sfc snes/one.sfc romakase/calm.love ");
+        check("the other systems have only the picks", l.press("right a right a down a") == "snes/one.sfc romakase/calm.love romakase/calm.love ");
         l.press("b x");
         check("the search does not find the other games", l.press("wild y a b").empty());
         check("the search finds the picks", l.press("x one y a") == "snes/one.sfc ");
     }
     {
-        // The rows without a volume: scheme, music, kids mode, restart, power off.
+        // The groups in kids mode: Colours, Sound, Connections, Players, System.
         Launcher l(paths);
         const std::string before = read(paths.conf_path);
-        l.press("start up up up a");
+        l.press("start up up a down a");
         l.press("0000 a a 9999 a b");
         check("a wrong PIN changes nothing", read(paths.conf_path) == before);
         l.press("a 1111 1111 1111 1234 a");
@@ -198,14 +230,14 @@ int main(int, char** argv) {
         l.now += 31;
         l.press("1234 a");
         check("the PIN turns kids mode off after the wait", has(read(paths.conf_path), "kids.enabled=0"));
-        check("all games are back", l.press("left a a") == "romakase/wild.love ");
+        check("all games are back", l.press("left a") == "romakase/wild.love ");
         check("the PIN stays", has(read(paths.conf_path), "kids.pin="));
     }
     {
         write(paths.conf_path, "kids.enabled=1\n");
         Launcher l(paths);
-        check("kids mode has no introduction, because it opens the Wi-Fi settings", l.press("a a") == "romakase/calm.love ");
-        l.press("start up up up a a");
+        check("kids mode has no introduction, because it opens the Wi-Fi settings", l.press("a") == "romakase/calm.love ");
+        l.press("start up up a down a a");
         check("kids mode without a PIN can end", has(read(paths.conf_path), "kids.enabled=0"));
     }
     // The play time. The only game for kids is Calm again.
@@ -220,7 +252,7 @@ int main(int, char** argv) {
     {
         Launcher l(paths);
         check("no limit without a setting", !l.ui.kids_seconds_left());
-        l.press("start up up up a 1234 down down right right");
+        l.press("start up up a down a 1234 down down right right");
         check("the parent sets 30 minutes", has(read(paths.conf_path), "kids.minutes=30") && l.ui.kids_seconds_left() == 1800);
         l.press("left left");
         check("the limit goes back to none", has(read(paths.conf_path), "kids.minutes=0") && !l.ui.kids_seconds_left());
@@ -232,7 +264,7 @@ int main(int, char** argv) {
     {
         Launcher l(paths);
         check("the time of today counts after a restart", l.ui.kids_seconds_left() == 100);
-        check("a game starts while time is left", l.press("a a") == "romakase/calm.love ");
+        check("a game starts while time is left", l.press("a") == "romakase/calm.love ");
         l.ui.add_kids_seconds(60);
         check("the played time is in the file at once", has(read(paths.state_path), "\"kids_seconds\": 1760"));
         l.ui.add_kids_seconds(60);
@@ -242,7 +274,7 @@ int main(int, char** argv) {
         Launcher l(paths);
         check("no game starts after the limit", l.press("a a").empty());
         l.press("b");
-        check("the list still opens after B", l.press("a").empty());
+        check("A asks for the PIN again after B", l.press("a").empty());
         l.press("b x");
         check("no game starts from the search", l.press("calm y a").empty());
         l.press("9999");
@@ -271,7 +303,7 @@ int main(int, char** argv) {
     write(paths.conf_path, "ui.welcome=done\nkids.minutes=30\n");
     {
         Launcher l(paths);
-        check("the limit applies only in kids mode", !l.ui.kids_seconds_left() && l.press("a a") == "romakase/calm.love ");
+        check("the limit applies only in kids mode", !l.ui.kids_seconds_left() && l.press("a") == "romakase/calm.love ");
     }
 
     // The profiles. Continue Playing of the first profile has Wild, and gamelist.xml has a favorite.
@@ -281,22 +313,23 @@ int main(int, char** argv) {
     write(paths.state_path, first_state);
     {
         Launcher l(paths);
-        check("the first profile is active", l.ui.profile() == "main" && l.press("a a") == "romakase/wild.love ");
+        check("the first profile is active", l.ui.profile() == "main" && l.press("a") == "romakase/wild.love ");
         l.press("b select down a Bo enter");
+        check("a new profile asks for its avatar", l.press("a") == "");
         const std::string conf = read(paths.conf_path);
         check("a new profile", has(conf, "profile.list=p2\n") && has(conf, "profile.active=p2\n") && has(conf, "profile.p2.name=Bo\n"));
-        check("a new profile has no history", l.ui.profile() == "p2" && l.press("a a") == "romakase/calm.love ");
+        check("a new profile has no history", l.ui.profile() == "p2" && l.press("a") == "romakase/calm.love ");
         l.press("y");
         check("the favorites of gamelist.xml belong to the first profile", has(read(second / "state.json"), R"("favorite": true)"));
         l.ui.on_game_returned(l.last, false);
         check("the history goes to the profile", has(read(second / "state.json"), R"("play_count": 1)"));
         check("the history of the first profile stays", read(paths.state_path) == first_state);
         l.press("start right");
-        check("each profile has its own colours", has(read(paths.conf_path), "ui.scheme=nord\n") && has(read(paths.conf_path), "profile.p2.ui.scheme=everforest\n"));
+        check("each profile has its own colours", has(read(paths.conf_path), "ui.scheme=nord\n") && has(read(paths.conf_path), "profile.p2.ui.scheme=one-dark\n"));
     }
     {
         Launcher l(paths);
-        check("the profile stays after a restart", l.ui.profile() == "p2" && l.ui.active_scheme().id == "everforest");
+        check("the profile stays after a restart", l.ui.profile() == "p2" && l.ui.active_scheme().id == "one-dark");
         l.press("select y x x Kim enter");
         check("a new name", has(read(paths.conf_path), "profile.p2.name=Kim\n"));
         l.press("y z x x x x enter");
@@ -306,7 +339,7 @@ int main(int, char** argv) {
         l.press("select x a");
         check("the active profile stays", l.ui.profile() == "p2" && fs::exists(second));
         l.press("select up a");
-        check("back to the first profile", l.ui.profile() == "main" && l.ui.active_scheme().id == "nord" && l.press("a a") == "romakase/wild.love ");
+        check("back to the first profile", l.ui.profile() == "main" && l.ui.active_scheme().id == "nord" && l.press("a") == "romakase/wild.love ");
     }
     {
         setenv("ROMAKASE_CONF", paths.conf_path.c_str(), 1);
@@ -320,21 +353,47 @@ int main(int, char** argv) {
             return rk::resolve_player_config("snes", data / "roms/snes/one.sfc", cfg, err) ? cfg.saves_dir + " " + cfg.states_dir + " " + cfg.scheme_id : err;
         };
         check("the first profile keeps its folders", saves("main") == "/u/saves/snes /u/states/snes nord");
-        check("the second profile has own folders", saves("p2") == "/u/profiles/p2/saves/snes /u/profiles/p2/states/snes everforest");
+        check("the second profile has own folders", saves("p2") == "/u/profiles/p2/saves/snes /u/profiles/p2/states/snes one-dark");
         check("a wrong profile is not a path", saves("../../etc") == "/u/saves/snes /u/states/snes nord");
         check("a game without the launcher uses the active profile", saves(nullptr) == "/u/saves/snes /u/states/snes nord");
         fs::remove_all(data / "roms/snes");
     }
+    {
+        const auto rom = data / "test.cue";
+        const auto cores = data / "cores";
+        const auto conf = data / "psx.conf";
+        write(rom, "x");
+        setenv("ROMAKASE_CONF", conf.c_str(), 1);
+        setenv("ROMAKASE_CORE_DIR", cores.c_str(), 1);
+        setenv("ROMAKASE_HANDHELD", "1", 1);
+        rk::PlayerConfig cfg;
+        std::string err;
+        const auto psx = [&](const std::string& core = "") {
+            return rk::resolve_player_config("psx", rom, cfg, err, core);
+        };
+        check("a handheld without PCSX uses Beetle", psx() && cfg.core_name == "mednafen_psx_hw");
+        write(cores / "pcsx_rearmed_libretro.so", "x");
+        check("PCSX shares memory cards but not states with Beetle", psx() && cfg.core_name == "pcsx_rearmed" &&
+              cfg.saves_dir == "/u/saves/psx" && cfg.states_dir == "/u/states/psx/pcsx_rearmed");
+        check("--core selects the matching states", psx("mednafen_psx_hw") && cfg.states_dir == "/u/states/psx");
+        write(conf, "psx[\"test.cue\"].core=mednafen_psx_hw\n");
+        check("a game can resume its Beetle state", psx() && cfg.core_name == "mednafen_psx_hw" &&
+              cfg.states_dir == "/u/states/psx" && cfg.core_options.at("beetle_psx_hw_renderer") == "software");
+        unsetenv("ROMAKASE_HANDHELD");
+        setenv("ROMAKASE_CONF", paths.conf_path.c_str(), 1);
+        check("the PC still uses Beetle with both cores installed", psx() && cfg.core_name == "mednafen_psx_hw");
+        unsetenv("ROMAKASE_CORE_DIR");
+    }
     write(paths.conf_path, read(paths.conf_path) + "kids.pin=" + pin + "\nprofile.p2.kids.enabled=1\n");
     {
         Launcher l(paths);
-        check("kids mode of another profile changes nothing here", l.press("a a") == "romakase/wild.love ");
+        check("kids mode of another profile changes nothing here", l.press("a") == "romakase/wild.love ");
         l.press("b select down a");
-        check("the second profile has kids mode", l.ui.profile() == "p2" && l.press("a a r1 a") == "romakase/calm.love romakase/calm.love ");
-        l.press("b select up a b start up up up up a up a b b");
+        check("the second profile has kids mode", l.ui.profile() == "p2" && l.press("a right a") == "romakase/calm.love romakase/calm.love ");
+        l.press("b select up a b start up up a a up a b b b");
         check("a child cannot leave the profile", l.ui.profile() == "p2");
         l.press("select 1234 up a");
-        check("the PIN opens the other profiles", l.ui.profile() == "main" && l.press("a a") == "romakase/wild.love ");
+        check("the PIN opens the other profiles", l.ui.profile() == "main" && l.press("a") == "romakase/wild.love ");
         l.press("b select x a");
         check("the first profile stays", read(paths.state_path) == first_state);
         l.press("select down x b b b");
@@ -342,7 +401,7 @@ int main(int, char** argv) {
         l.press("select down x a b b");
         check("the profile and its saves are away", !fs::exists(second) && !has(read(paths.conf_path), "profile."));
         fs::create_directories(second);
-        l.press("select down a Z x enter");
+        l.press("select down a Z x enter b");
         check("the folder of a deleted profile stays free", l.ui.profile() == "p3" && has(read(paths.conf_path), "profile.list=p3\n"));
         check("a profile without a name", !has(read(paths.conf_path), "p3.name"));
     }
@@ -354,10 +413,116 @@ int main(int, char** argv) {
         check("the list has only the real profile", l.ui.profile() == "p2");
     }
 
+    // The question at each start.
+    write(paths.conf_path, "ui.welcome=done\nprofile.list=p2,p3\nprofile.p2.kids.enabled=1\nprofile.p3.kids.enabled=1\nkids.pin=" + pin + "\n");
     {
         Launcher l(paths);
-        l.press("start up up up up up a a");
+        l.ui.open_picker();
+        check("the start waits for a profile", l.press("b start x select") == "" && l.ui.profile() == "main");
+        l.press("y right down a");
+        check("the picker saves an avatar", has(read(paths.conf_path), "profile.main.avatar=viking\n") == false && has(read(paths.conf_path), "profile.main.avatar=wizard\n"));
+        l.press("y down b");
+        check("B keeps the avatar", has(read(paths.conf_path), "profile.main.avatar=wizard\n"));
+        l.press("right a");
+        check("a parent opens the profile of a child without a PIN", l.ui.profile() == "p2" && !l.press("a").empty());
+    }
+    {
+        Launcher l(paths);
+        l.ui.open_picker();
+        l.press("right a");
+        check("a child opens the profile of another child", l.ui.profile() == "p3");
+        l.ui.open_picker();
+        l.press("left left a 9999");
+        check("a wrong PIN does not open the profile of a parent", l.ui.profile() == "p3");
+        l.press("b y a");
+        check("a child does not change the avatar of a parent", l.ui.profile() == "p3" && has(read(paths.conf_path), "profile.main.avatar=wizard\n"));
+        l.press("b right right right a");
+        l.press("Eve enter");
+        check("a new profile needs the PIN", !has(read(paths.conf_path), "Eve"));
+        l.press("b left left left a 1234");
+        check("the PIN opens the profile of a parent", l.ui.profile() == "main" && !l.press("a").empty());
+    }
+    {
+        Launcher l(paths);
+        l.ui.open_picker();
+        l.press("left a b");
+        check("B leaves the name of a new profile", l.press("a b") == "" && l.ui.profile() == "main");
+        l.press("a Eve enter left a");
+        check("the picker adds a profile", l.ui.profile() == "p4" && has(read(paths.conf_path), "profile.p4.name=Eve\n") && has(read(paths.conf_path), "profile.p4.avatar="));
+        check("the new profile plays at once", !l.press("a").empty());
+        l.press("b select down down a b b");
+        check("the question at the start can go away", has(read(paths.conf_path), "ui.pick_profile=0\n"));
+        l.ui.open_picker();
+        check("no question at the start", !l.press("a").empty());
+    }
+    fs::remove_all(second);
+
+    write(paths.conf_path, "ui.welcome=done\n");
+    {
+        Launcher l(paths);
+        l.press("start up a down a a");
         check("the developer mode keeps the device awake", has(read(paths.conf_path), "system.nosleep=1\n"));
+    }
+
+    // Time format (24-hour and 12-hour).
+    {
+        const auto fmt = [](int hour, int min, bool use_12h) {
+            std::tm tm{};
+            tm.tm_hour = hour;
+            tm.tm_min = min;
+            return rk::format_clock_time(tm, use_12h);
+        };
+        check("24-hour time formatting",
+              fmt(0, 0, false) == "00:00" && fmt(1, 5, false) == "01:05" &&
+              fmt(12, 0, false) == "12:00" && fmt(13, 5, false) == "13:05" &&
+              fmt(23, 59, false) == "23:59");
+        check("12-hour time formatting",
+              fmt(0, 0, true) == "12:00 AM" && fmt(1, 5, true) == "1:05 AM" &&
+              fmt(12, 0, true) == "12:00 PM" && fmt(13, 5, true) == "1:05 PM" &&
+              fmt(23, 59, true) == "11:59 PM");
+    }
+    write(paths.conf_path, "ui.welcome=done\n");
+    {
+        Launcher l(paths);
+        check("time format defaults to 24-hour", !l.ui.is_clock_12h());
+        l.press("start up a down down right");
+        check("System > Time format switches to 12-hour", l.ui.is_clock_12h() && has(read(paths.conf_path), "ui.clock=12h\n"));
+        l.press("left");
+        check("System > Time format switches back to 24-hour", !l.ui.is_clock_12h() && has(read(paths.conf_path), "ui.clock=24h\n"));
+        l.press("a");
+        check("A toggles Time format to 12-hour", l.ui.is_clock_12h() && has(read(paths.conf_path), "ui.clock=12h\n"));
+    }
+    {
+        Launcher l(paths);
+        check("12-hour time format persists after restart", l.ui.is_clock_12h());
+    }
+
+    // The home screen and the menu. The systems are Continue Playing, Romakase and Super Nintendo.
+    write(data / "roms/snes/one.sfc", "x");
+    write(data / "roms/snes/two.sfc", "x");
+    write(paths.conf_path, "ui.welcome=done\n");
+    write(paths.state_path, first_state);
+    {
+        Launcher l(paths);
+        check("up and down select a game", l.press("right right down a up a") == "snes/two.sfc snes/one.sfc ");
+        check("left and right change the system", l.press("left a right right a") == "romakase/calm.love romakase/wild.love ");
+        check("B goes back to the system", l.press("left down b up a") == "snes/two.sfc ");
+        l.press("b y");
+        check("Y works on the highlighted game", has(read(paths.state_path), R"("snes/two.sfc": {"last_played": 0, "play_count": 0, "favorite": true)"));
+        check("SELECT shows only the favorites of the system", l.press("down select a down a") == "snes/two.sfc snes/two.sfc ");
+        check("R1 stops at the last game", l.press("select l1 a r1 r1 a") == "snes/one.sfc snes/two.sfc ");
+    }
+    write(paths.state_path, first_state);
+    {
+        Launcher l(paths);
+        l.press("right right start down down a down right b b");
+        check("a menu row without a selected game applies to all systems", has(read(paths.conf_path), "global.scaling=integer\n"));
+        l.press("down start down down a down right right right");
+        check("a menu row with a selected game applies to its system", has(read(paths.conf_path), "snes.scaling="));
+        l.press("b b");
+        check("B leaves the rows, then the menu", !l.press("a").empty());
+        l.press("start up a left");
+        check("left goes back to the groups", l.press("b a") != "");
     }
 
     write(paths.conf_path, "ui.welcome=done\nsystem.timezone=Asia/Tokyo\n");
@@ -387,6 +552,53 @@ int main(int, char** argv) {
     setenv(rk::kStopAt, std::to_string(rk::play_clock() + 42.5).c_str(), 1);
     check("the countdown shows the last minute", rk::play_time_notice(text) && std::string(text) == "0:42");
 
+    // The second card of a handheld.
+    {
+        const fs::path both = data / "both";
+        rk::Paths p = paths;
+        p.roms_dir = both / "system";
+        p.card_roms_dir = both / "card/roms";
+        p.state_path = both / "state.json";
+        p.conf_path = both / "romakase.conf";
+        write(p.conf_path, "ui.welcome=done\n");
+        write(p.state_path, R"({"last_system": "psx", "games": {}})");
+        write(both / "system/snes/one.sfc", "x");
+        write(both / "system/snes/both.sfc", "x");
+        const auto names = [&] {
+            std::string out;
+            for (const auto& lib : rk::scan_library(p, {}))
+                for (const auto& g : lib.games) out += lib.def.id + "/" + g.title + (g.path.starts_with(p.card_roms_dir) ? "@card " : " ");
+            return out;
+        };
+        check("the library works without a second card", names() == "snes/both snes/one ");
+
+        Launcher l(p);
+        const auto wait = [&](double seconds) {
+            for (const double end = l.now + seconds; l.now < end; l.now += 0.1) l.ui.update(l.now, 0.05, {}, false, 1, nullptr);
+        };
+        wait(2.0);
+        write(both / "new/snes/both.sfc", "x");
+        write(both / "new/snes/two.sfc", "x");
+        write(both / "new/snes/gamelist.xml", "<gameList><game><path>./two.sfc</path><name>Zwei</name></game></gameList>");
+        write(both / "new/psx/disc.cue", "x");
+        write(both / "new/psx/disc.bin", "x");
+        fs::create_directories(both / "card");
+        fs::rename(both / "new", both / "card/roms");
+        check("the library shows the games of both cards", names() == "snes/both snes/one snes/Zwei@card psx/disc@card ");
+        wait(2.0);
+        check("the launcher finds the card and selects the last system", l.press("a") == "psx/disc.cue " &&
+              l.last.rom_path == (both / "card/roms/psx/disc.cue").string());
+        l.press("b");
+        fs::create_directories(both / "card/roms/nes");
+        wait(1.0);
+        write(both / "card/roms/nes/new.nes", "x");
+        wait(1.0);
+        check("a new game on the card shows without a restart", has(l.press("right a b right a"), "nes/new.nes"));
+        fs::rename(both / "card/roms", both / "gone");
+        wait(2.0);
+        check("the games go away with the card", names() == "snes/both snes/one " && has(l.press("b a"), "snes/"));
+    }
+
     // The power button. A game that ignores the end gets the time to save, then it stops.
     {
         const pid_t game = fork();
@@ -410,6 +622,35 @@ int main(int, char** argv) {
         check("B keeps the device on", prompt.update({Action::Right, Action::Back, Action::Accept}) == Answer::Stay);
         prompt.open(false, true);
         check("the device stays on during an update", prompt.update({Action::Right, Action::Accept}) == Answer::Stay);
+
+        using Press = rk::PowerKey::Result;
+        rk::PowerKey pc(false);
+        check("on a computer, a press counts at once", pc.change(true, 10.0) == Press::Press && pc.change(false, 10.2) == Press::None);
+        check("a press of 3 seconds turns a computer off", pc.change(true, 20.0) == Press::Press &&
+              pc.check(22.9) == Press::None && pc.check(23.0) == Press::TurnOff && pc.change(false, 23.5) == Press::None);
+        rk::PowerKey hand(true);
+        check("on a handheld, a press counts when it ends", hand.change(true, 10.0) == Press::None &&
+              hand.check(10.1) == Press::None && hand.change(false, 10.2) == Press::Press);
+        check("a press of 3 seconds turns a handheld off and does not let it sleep", hand.change(true, 20.0) == Press::None &&
+              hand.check(23.0) == Press::TurnOff && hand.change(false, 23.5) == Press::None);
+        check("a late report of a long press turns a handheld off", hand.change(true, 30.0) == Press::None &&
+              hand.change(false, 33.5) == Press::TurnOff);
+        check("the thread wakes up for the end of a long press", hand.wait(40.0) < 0.0 && hand.change(true, 40.0) == Press::None &&
+              std::abs(hand.wait(41.0) - 2.0) < 1e-9 && hand.change(false, 41.0) == Press::Press && hand.wait(41.0) < 0.0);
+        hand.woke(50.0);
+        check("the press that wakes a handheld does nothing else", hand.change(true, 50.4) == Press::None &&
+              hand.check(54.0) == Press::None && hand.change(false, 54.0) == Press::None);
+        check("the next press lets it sleep again", hand.change(true, 55.0) == Press::None && hand.change(false, 55.1) == Press::Press);
+        hand.change(true, 60.0);
+        hand.woke(70.0);
+        check("a press from before the sleep does not turn a handheld off", hand.check(70.0) == Press::None &&
+              hand.change(false, 70.1) == Press::None);
+
+        write(data / "stats/success", "4\n");
+        write(data / "stats/fail", "1\n");
+        const auto counts = rk::sleep_counts(data / "stats");
+        const auto none = rk::sleep_counts(data / "no-stats");
+        check("the launcher reads how often the device slept", counts.done == 4 && counts.failed == 1 && none.done == 0 && none.failed == 0);
     }
 
     std::printf(failures ? "%d checks failed\n" : "All checks passed\n", failures);
@@ -419,7 +660,7 @@ CPP
 
 read -ra flags < <(pkg-config --cflags --libs sdl2 freetype2 libwebp libpng libjpeg sndfile libcrypto)
 jobs=()
-for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_profiles,volume_osd,webdrop_auth}.cpp; do
+for src in "$TMP/test.cpp" "$APP"/{audio,community,config,configgen,font,gl_api,gl_renderer,image,launcher,library,net_bt,power_button,process,qr,system_update,ui,ui_community,ui_home,ui_menu,ui_profiles,volume_osd,webdrop_auth}.cpp; do
   "${CXX:-g++}" -std=c++20 -O1 -Wall -Wextra -Wno-unused-parameter -I"$APP" "${flags[@]}" -c -o "$TMP/$(basename "$src" .cpp).o" "$src" &
   jobs+=($!)
 done
@@ -431,4 +672,4 @@ mkdir "$TMP/bin"
 printf '#!/bin/sh\nexit 1\n' >"$TMP/bin/wpctl"
 cp "$TMP/bin/wpctl" "$TMP/bin/sudo" # the settings of this computer stay as they are
 chmod +x "$TMP/bin/"*
-PATH="$TMP/bin:$PATH" ROMAKASE_DEFAULTS="$ROOT/config/defaults.yml" "$TMP/test" "$TMP/data"
+PATH="$TMP/bin:$PATH" ROMAKASE_DEFAULTS="$ROOT/config/defaults.yml" "$TMP/test" "$TMP/data" "$ROOT/site/src/data/schemes.ts"

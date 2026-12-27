@@ -1,0 +1,454 @@
+/// The places: what stays the same goes in two layers, one behind the goats and one in front of them.
+namespace game
+
+/// Colours of a place.
+struct Paint { sky: u32, sky2: u32, land: u32, land2: u32, grass: u32, grass2: u32, chalk: u32, wall: u32, wall2: u32, step1: u32, step2: u32, shade: u32 }
+const PAINT: [Paint; 7] = [
+    Paint { sky: 0x4FB4F5, sky2: 0xCDEFFF, land: 0x7CCB55, land2: 0x5DB046, grass: 0x6CC24A, grass2: 0x7FD258, chalk: 0xFFFFFF, wall: 0xC98D55, wall2: 0x9A6338, step1: 0xB77B47, step2: 0x8F5A32, shade: 0x1F5A2E }
+    Paint { sky: 0x5AA7E8, sky2: 0xE9F6FF, land: 0xF2F9FF, land2: 0xCFE4F6, grass: 0xB5E3F8, grass2: 0xC8ECFC, chalk: 0xF0566A, wall: 0xFFFFFF, wall2: 0xF0566A, step1: 0x7FA6D6, step2: 0x5C82B8, shade: 0x2C5E94 }
+    Paint { sky: 0x3A1D3F, sky2: 0xF0703A, land: 0x5E3446, land2: 0x452435, grass: 0x8A5262, grass2: 0x965C6B, chalk: 0xFFC24A, wall: 0x6B3A4A, wall2: 0x43222F, step1: 0x5A3242, step2: 0x41222F, shade: 0x2A1220 }
+    Paint { sky: 0x3FB6F2, sky2: 0xFFF1CF, land: 0xFFDFA0, land2: 0xF2C47C, grass: 0xFFD88F, grass2: 0xFFE0A2, chalk: 0xFFFFFF, wall: 0x3FC1C9, wall2: 0x2592A0, step1: 0xE0A765, step2: 0xBC8347, shade: 0x8A5A2C }
+    Paint { sky: 0x241A4F, sky2: 0xC04F9A, land: 0x57518A, land2: 0x413B6E, grass: 0x4B8F8C, grass2: 0x559C97, chalk: 0xE9FF7A, wall: 0xB4506A, wall2: 0x82374F, step1: 0x6A62A8, step2: 0x4D467F, shade: 0x1B1536 }
+    Paint { sky: 0x0D0B24, sky2: 0x2E2659, land: 0xA9A5C6, land2: 0x8783AB, grass: 0xB9B5D3, grass2: 0xC5C2DD, chalk: 0x5FF0D8, wall: 0xDFE6F5, wall2: 0x8D97BC, step1: 0x7F7AA6, step2: 0x5F5A88, shade: 0x2B2650 }
+    Paint { sky: 0x3F8FE0, sky2: 0xBFE9FF, land: 0x9A6338, land2: 0x7A4A28, grass: 0xC98D55, grass2: 0xD49A62, chalk: 0xFFF1D6, wall: 0x8A4B2A, wall2: 0x5F3018, step1: 0xA5714C, step2: 0x7D5233, shade: 0x3D2212 }
+]
+/// Which guests come to a place: numbers of pairs in `Art.fans`.
+const GUESTS: [[u64; 5]; 7] = [[0, 1, 2, 3, 4], [7, 6, 4, 7, 2], [8, 1, 8, 6, 3], [9, 3, 5, 9, 1], [10, 5, 10, 3, 4], [11, 12, 11, 0, 12], [5, 9, 3, 10, 1]]
+
+struct Fan { x: f32, row: u32, kind: u64, beat: f32, flag: u32 }
+struct Stage { place: u64, back: b2d.Layer, front: b2d.Layer, fans: Vec<Fan> }
+
+/// A box whose colour goes from the top to the bottom.
+fn fade(mut g: b2d.Game, white: b2d.Image, x: f32, y: f32, w: f32, h: f32, top: b2d.Color, low: b2d.Color) needs { b2d.Host } {
+    g.quad(white, b2d.Corner { x, y, color: top }, b2d.Corner { x: x + w, y, color: top }, b2d.Corner { x: x + w, y: y + h, color: low }, b2d.Corner { x, y: y + h, color: low })
+}
+/// A flat piece of ground between two lengths, as wide as the field and `grow` more.
+fn slab(mut g: b2d.Game, x0: f32, x1: f32, grow: f32) needs { b2d.Host } {
+    let n = rk.max(1.0, std.f32.ceil((x1 - x0) / 26.0)).to_u32()
+    let w = (x1 - x0) / n.to_f32()
+    for i in 0..n {
+        let (a, b) = (x0 + w * i.to_f32(), x0 + w * (i + 1).to_f32())
+        let (ra, rb) = (reach(a) + grow, reach(b) + grow)
+        let (p, q, r, s) = (see(a, -ra, 0.0), see(b + 0.7, -rb, 0.0), see(b + 0.7, rb, 0.0), see(a, ra, 0.0))
+        g.polygon([p.x, p.y, q.x, q.y, r.x, r.y, s.x, s.y])
+    }
+}
+/// The form of the field, larger by `grow`.
+fn whole(mut g: b2d.Game, grow: f32) needs { b2d.Host } {
+    let k = (X + grow) / X
+    let n: u32 = 64
+    let w = 2.0 * X / n.to_f32()
+    for i in 0..n {
+        let (a, b) = (-X + w * i.to_f32(), -X + w * (i + 1).to_f32())
+        let (ra, rb) = (reach(a) + grow, reach(b) + grow)
+        // A little overlap hides the lines between the pieces.
+        let (p, q, r, s) = (see(a * k - 0.6, -ra, 0.0), see(b * k + 0.6, -rb, 0.0), see(b * k + 0.6, rb, 0.0), see(a * k - 0.6, ra, 0.0))
+        g.polygon([p.x, p.y, q.x, q.y, r.x, r.y, s.x, s.y])
+    }
+}
+fn chalk(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, w: f32) needs { b2d.Host } {
+    let (a, b) = (see(x0, y0, 0.0), see(x1, y1, 0.0))
+    g.line_width(w * (a.s + b.s) * 0.5)
+    g.line(a.x, a.y, b.x, b.y)
+}
+fn round(mut g: b2d.Game, x: f32, y: f32, r: f32, from: f32, to: f32, w: f32) needs { b2d.Host } {
+    let n: u32 = 28
+    for i in 0..n {
+        let (s0, c0) = std.f32.sin_cos(rk.mix(from, to, i.to_f32() / n.to_f32()))
+        let (s1, c1) = std.f32.sin_cos(rk.mix(from, to, (i + 1).to_f32() / n.to_f32()))
+        chalk(mut g, x + c0 * r, y + s0 * r, x + c1 * r, y + s1 * r, w)
+    }
+}
+/// The points of the edge, from the left over the back or over the front to the right.
+fn rim(front: bool) -> Vec<(f32, f32)> {
+    let d: f32 = if front { 1.0 } else { -1.0 }
+    let p: Vec<(f32, f32)> = [(-X, d * MOUTH), (-X, d * (Y - CORNER))]
+    for i in 1..10u32 { let (s, c) = std.f32.sin_cos(i.to_f32() / 10.0 * 1.5708); p.push((-X + CORNER - c * CORNER, d * (Y - CORNER + s * CORNER))) }
+    for i in 0..13u32 { p.push((-X + CORNER + (2.0 * (X - CORNER)) * i.to_f32() / 12.0, d * Y)) }
+    for i in 1..10u32 { let (s, c) = std.f32.sin_cos(i.to_f32() / 10.0 * 1.5708); p.push((X - CORNER + s * CORNER, d * (Y - CORNER + c * CORNER))) }
+    p.push((X, d * (Y - CORNER)))
+    p.push((X, d * MOUTH))
+    p
+}
+/// The boards around the field.
+fn boards(mut g: b2d.Game, place: u64, front: bool) needs { b2d.Host } {
+    let c = PAINT[place].clone()
+    let p = rim(front)
+    let high: f32 = match place { 4 => 58.0, 1 => 44.0, 3 => 26.0, _ => 38.0 }
+    // The outline first, then the wall, then its top.
+    for pass in 0..3u32 {
+        for i in 0..p.len() - 1 {
+            let (a, b) = (p[i], p[i + 1])
+            let (l0, l1) = (see(a.0, a.1, 0.0), see(b.0, b.1, 0.0))
+            let (h0, h1) = (see(a.0, a.1, high), see(b.0, b.1, high))
+            if pass == 0 {
+                g.color(ink())
+                g.line_width(11.0)
+                g.line(l0.x, l0.y, l1.x, l1.y)
+                g.line(h0.x, h0.y, h1.x, h1.y)
+                if i == 0 { g.line(l0.x, l0.y, h0.x, h0.y) }
+                if i + 2 == p.len() { g.line(l1.x, l1.y, h1.x, h1.y) }
+            } else if pass == 1 {
+                let odd = i % 2 == 0
+                let base = b2d.hex(if place == 1 || place == 3 { (if odd { c.wall } else { c.wall2 }) } else { c.wall })
+                g.color(if front { base } else { base.mix(ink(), 0.10) })
+                g.polygon([h0.x, h0.y, h1.x, h1.y, l1.x, l1.y, l0.x, l0.y])
+                g.color(b2d.hex(c.wall2).with_alpha(if place == 1 || place == 3 { 0.35 } else { 0.8 }))
+                let (m0, m1) = (see(a.0, a.1, high * 0.36), see(b.0, b.1, high * 0.36))
+                g.polygon([m0.x, m0.y, m1.x, m1.y, l1.x, l1.y, l0.x, l0.y])
+                if place == 0 || place == 6 || place == 2 { g.color(ink().with_alpha(0.5)); g.line_width(3.0); g.line(h0.x, h0.y, l0.x, l0.y) }
+            } else {
+                g.color(b2d.hex(if place == 1 { 0x45B9FF } else if place == 4 { 0xFFD23B } else if place == 5 { 0x5FF0D8 } else { c.wall }).mix(paper(), 0.45))
+                g.line_width(4.0)
+                g.line(h0.x, h0.y, h1.x, h1.y)
+            }
+        }
+    }
+}
+
+/// Where a row of guests stands in the picture.
+fn stand(row: u32, x: f32) -> (f32, f32) {
+    let p = see(x, -Y - 96.0, 0.0)
+    (p.x, p.y - 6.0 - row.to_f32() * 52.0)
+}
+const ROWS: u32 = 3
+
+fn Stage.new(mut g: b2d.Game, a: Art, place: u64) -> Stage needs { b2d.Host } fails { b2d.Error } {
+    let c = PAINT[place].clone()
+    let dice = b2d.Random.new(77 + place)
+    g.begin_layer()
+    // ------------------------------------------------------------ the sky and what is far away
+    fade(mut g, a.white, -1500.0, -1000.0, 3000.0, 640.0, b2d.hex(c.sky), b2d.hex(c.sky2))
+    let hill: f32 = -372.0
+    match place {
+        0 => {
+            for (x, s) in [(-760.0f32, 1.15f32), (820.0, 1.3), (60.0, 0.95), (-300.0, 0.8), (430.0, 0.85)] { rk.put_with(mut g, a.props.part("mountain")?, x, hill - 40.0 * s, 0.0, s, s) }
+            cloud(mut g, -480.0, -640.0, 1.0); cloud(mut g, 330.0, -690.0, 1.3); cloud(mut g, 900.0, -600.0, 0.9); cloud(mut g, -1050.0, -700.0, 1.2)
+        }
+        1 => {
+            for (x, s) in [(-820.0f32, 1.5f32), (760.0, 1.7), (-160.0, 1.2), (300.0, 1.0), (-1160.0, 1.1), (1180.0, 1.2)] { rk.put_with(mut g, a.props.part("berg")?, x, hill - 14.0 * s, 0.0, if x > 0.0 { -s } else { s }, s) }
+            cloud(mut g, -480.0, -650.0, 1.1); cloud(mut g, 480.0, -700.0, 1.3)
+        }
+        2 => {
+            g.color(b2d.hex(0xFFD98A).with_alpha(0.55))
+            rk.glow_at(mut g, a.glow, 40.0, -560.0, 520.0)
+            for (x, s) in [(-860.0f32, 1.0f32), (900.0, 1.1)] { g.color(b2d.hex(0x8A4A5E)); rk.put_with(mut g, a.props.part("volcano")?, x, hill - 40.0, 0.0, s, s) }
+            g.color(paper())
+            rk.put_with(mut g, a.props.part("volcano")?, 40.0, hill - 50.0, 0.0, 1.35, 1.25)
+            for i in 0..5u32 { g.color(b2d.hex(0x5A2C46).with_alpha(0.8)); let k = i.to_f32(); g.circle(40.0 + std.f32.sin(k * 1.4) * 40.0 + k * 26.0, -690.0 - k * 44.0, 46.0 + k * 20.0) }
+        }
+        3 => {
+            g.color(b2d.hex(0xFFF6C9)); g.circle(640.0, -640.0, 70.0)
+            g.color(b2d.hex(0x2FA8D8)); g.rect(-1500.0, -470.0, 3000.0, 140.0)
+            g.color(b2d.hex(0x8FE3F5)); for _ in 0..26u32 { let x = dice.range(-1400.0, 1400.0); let y = dice.range(-462.0, -400.0); g.line_width(4.0); g.line(x, y, x + dice.range(20.0, 70.0), y) }
+            g.color(paper())
+            for (x, s) in [(-560.0f32, 1.0f32), (180.0, 0.7), (980.0, 0.9)] { rk.put_with(mut g, a.props.part("boat")?, x, -440.0, 0.0, s, s) }
+            cloud(mut g, -300.0, -660.0, 1.1); cloud(mut g, 260.0, -720.0, 0.9)
+        }
+        4 => {
+            for _ in 0..60u32 { g.color(b2d.hex(0xFFF0C9).with_alpha(dice.range(0.3, 0.9))); g.circle(dice.range(-1400.0, 1400.0), dice.range(-990.0, -560.0), dice.range(1.5, 3.4)) }
+            g.color(b2d.hex(0xFFE9AE)); g.circle(-620.0, -720.0, 58.0)
+            let names: [str; 3] = ["tower1", "tower2", "tower3"]
+            for i in 0..15u32 { let x = -1330.0 + i.to_f32() * 190.0 + dice.range(-30.0, 30.0); let s = dice.range(0.95, 1.4); g.color(b2d.hex(0x9A8FD0)); rk.put_with(mut g, a.props.part(names[(i % 3).to_u64()])?, x, hill + 30.0, 0.0, s, s * 1.12) }
+            for i in 0..13u32 { let x = -1250.0 + i.to_f32() * 210.0 + dice.range(-30.0, 30.0); let s = dice.range(0.8, 1.05); g.color(paper()); rk.put_with(mut g, a.props.part(names[((i + 1) % 3).to_u64()])?, x, hill + 50.0, 0.0, s, s) }
+        }
+        5 => {
+            for _ in 0..150u32 { g.color(paper().with_alpha(dice.range(0.3, 1.0))); g.circle(dice.range(-1450.0, 1450.0), dice.range(-990.0, -380.0), dice.range(1.4, 4.0)) }
+            g.color(paper())
+            rk.put_with(mut g, a.props.part("earth")?, 430.0, -640.0, -0.3, 1.25, 1.25)
+            g.color(b2d.hex(0x8783AB))
+            for i in 0..12u32 { let x = -1400.0 + i.to_f32() * 260.0; g.ellipse(x, -352.0, dice.range(150.0, 260.0), dice.range(40.0, 88.0)) }
+        }
+        _ => {
+            cloud(mut g, -420.0, -660.0, 1.2); cloud(mut g, 380.0, -700.0, 1.0); cloud(mut g, 1000.0, -640.0, 1.2); cloud(mut g, -1000.0, -720.0, 1.0)
+            g.color(b2d.hex(0x2A86C9)); g.rect(-1500.0, -500.0, 3000.0, 220.0)
+            g.color(b2d.hex(0x7CCBEE)); for _ in 0..34u32 { let x = dice.range(-1400.0, 1400.0); let y = dice.range(-490.0, -400.0); g.line_width(4.0); g.line(x, y, x + dice.range(20.0, 80.0), y) }
+            g.color(paper())
+            for (x, s) in [(-900.0f32, 0.8f32), (700.0, 0.7)] { rk.put_with(mut g, a.props.part("boat")?, x, -470.0, 0.0, s, s) }
+        }
+    }
+    g.color(paper())
+    // ------------------------------------------------------------ the land around the field
+    fade(mut g, a.white, -1500.0, -362.0, 3000.0, 260.0, b2d.hex(c.land2), b2d.hex(c.land))
+    g.color(b2d.hex(c.land))
+    g.rect(-1500.0, -104.0, 3000.0, 1200.0)
+    if place == 4 {
+        // The roof ends in front of the field, and the house goes down.
+        g.color(b2d.hex(0x35305E)); g.rect(-1500.0, 470.0, 3000.0, 700.0)
+        g.color(ink()); g.rect(-1500.0, 452.0, 3000.0, 14.0)
+        g.color(b2d.hex(0x8A83C4)); g.rect(-1500.0, 432.0, 3000.0, 20.0)
+        for i in 0..22u32 { for k in 0..5u32 { g.color(b2d.hex(if dice.chance(0.55) { 0xFFE08A } else { 0x4D467F })); g.round_rect(-1430.0 + i.to_f32() * 134.0, 506.0 + k.to_f32() * 104.0, 76.0, 62.0, 6.0) } }
+        g.color(b2d.hex(c.land2))
+        for i in 0..12u32 { g.line_width(4.0); g.line(-1500.0 + i.to_f32() * 270.0, -360.0, -1500.0 + i.to_f32() * 270.0, 430.0) }
+    } else if place == 3 || place == 6 {
+        // Water in front.
+        let y = see(0.0, Y + 46.0, 0.0).y
+        g.color(b2d.hex(if place == 3 { 0x35C3DD } else { 0x2A86C9 })); g.rect(-1500.0, y + 20.0, 3000.0, 1000.0)
+        g.color(b2d.hex(if place == 3 { 0x9CECF5 } else { 0x7CCBEE }))
+        for _ in 0..46u32 { let x = dice.range(-1450.0, 1400.0); let q = dice.range(y + 60.0, y + 620.0); let l = dice.range(26.0, 96.0); g.line_width(5.0); g.line(x, q, x + l, q); g.line(x + l * 0.3, q + 11.0, x + l * 0.8, q + 11.0) }
+        if place == 6 { g.rect(-1500.0, y - 1000.0, 1.0, 1.0) }
+    } else {
+        // Spots of another tone, so that the ground is not empty.
+        for _ in 0..70u32 {
+            let (x, y) = (dice.range(-1450.0, 1450.0), dice.range(-330.0, 900.0))
+            let r = dice.range(16.0, 70.0)
+            g.color(b2d.hex(c.land2).with_alpha(0.55))
+            g.ellipse(x, y, r, r * 0.34)
+        }
+        if place == 2 {
+            for (x, y, r) in [(-1120.0f32, -190.0f32, 150.0f32), (-1010.0, 30.0, 88.0), (-1230.0, 210.0, 170.0), (1090.0, -170.0, 140.0), (1200.0, 60.0, 130.0), (1030.0, 260.0, 96.0), (-930.0, 340.0, 110.0)] {
+                g.color(ink()); g.ellipse(x, y, r + 7.0, r * 0.36 + 7.0)
+                g.color(b2d.hex(0xD93A1E)); g.ellipse(x, y, r, r * 0.36)
+                g.color(b2d.hex(0xFF7A2B)); g.ellipse(x, y + 4.0, r * 0.88, r * 0.29)
+                g.color(b2d.hex(0xFFC83B)); g.ellipse(x - r * 0.1, y + 5.0, r * 0.62, r * 0.17)
+                g.color(b2d.hex(0xFFF0A0)); g.ellipse(x - r * 0.25, y + 3.0, r * 0.22, r * 0.06)
+            }
+        }
+        if place == 5 { for _ in 0..16u32 { let (x, y) = (dice.range(-1450.0, 1450.0), dice.range(-300.0, 900.0)); let r = dice.range(30.0, 80.0); g.color(b2d.hex(0x7772A0)); g.ellipse(x, y, r, r * 0.42); g.color(b2d.hex(0x9C97BD)); g.ellipse(x, y + r * 0.10, r * 0.86, r * 0.32) } }
+        if place == 2 { for _ in 0..14u32 { let (x, y) = (dice.range(-1450.0, 1450.0), dice.range(420.0, 900.0)); let r = dice.range(40.0, 120.0); g.color(ink()); g.ellipse(x, y, r + 6.0, r * 0.32 + 6.0); g.color(b2d.hex(0xFF7A2B)); g.ellipse(x, y, r, r * 0.32); g.color(b2d.hex(0xFFD23B)); g.ellipse(x, y + 3.0, r * 0.66, r * 0.17) } }
+    }
+    if place == 6 {
+        // The ship: a deck that is longer than the field.
+        g.color(ink()); g.round_rect(-1240.0, -372.0, 2480.0, 830.0, 120.0)
+        g.color(b2d.hex(c.land)); g.round_rect(-1230.0, -362.0, 2460.0, 780.0, 110.0)
+        g.color(b2d.hex(c.land2)); for i in 0..26u32 { g.line_width(4.0); g.line(-1200.0, -340.0 + i.to_f32() * 29.0, 1200.0, -340.0 + i.to_f32() * 29.0) }
+    }
+    if place == 6 { mast(mut g) }
+    // ------------------------------------------------------------ the stands
+    let (left, right) = (stand(0, -X - 60.0).0, stand(0, X + 60.0).0)
+    for r in 0..ROWS {
+        let row = ROWS - 1 - r
+        let y = stand(row, 0.0).1
+        g.color(ink())
+        g.round_rect(left - 26.0 - 6.0, y - 34.0, right - left + 52.0 + 12.0, 74.0, 10.0)
+        g.color(b2d.hex(c.step1).mix(ink(), row.to_f32() * 0.10))
+        g.round_rect(left - 26.0, y - 28.0, right - left + 52.0, 62.0, 8.0)
+        g.color(b2d.hex(c.step2).mix(ink(), row.to_f32() * 0.10))
+        g.rect(left - 24.0, y + 2.0, right - left + 48.0, 30.0)
+    }
+    // Flags of many colours over the stands.
+    let top = stand(ROWS - 1, 0.0).1 - 92.0
+    for i in 0..9u32 {
+        let x = left + (right - left) * i.to_f32() / 8.0
+        g.color(ink()); g.line_width(9.0); g.line(x, top + 70.0, x, top - 16.0)
+        g.color(b2d.hex(0xE9E2F5)); g.line_width(3.5); g.line(x, top + 70.0, x, top - 16.0)
+        if i < 8 {
+            let w = (right - left) / 8.0
+            for k in 0..7u32 {
+                let q = (k.to_f32() + 0.5) / 7.0
+                let sag = (1.0 - (2.0 * q - 1.0) * (2.0 * q - 1.0)) * 26.0
+                let fx = x + w * q
+                g.color(ink()); g.triangle(fx - 12.0, top - 14.0 + sag, fx + 12.0, top - 14.0 + sag, fx, top + 15.0 + sag)
+                g.color(b2d.hex(COLORS[((i * 3 + k) % 6).to_u64()])); g.triangle(fx - 8.0, top - 11.0 + sag, fx + 8.0, top - 11.0 + sag, fx, top + 9.0 + sag)
+            }
+        }
+    }
+    g.color(paper())
+    // ------------------------------------------------------------ things beside the stands
+    let sides: [(f32, f32, f32); 6] = [(-1010.0, -262.0, 1.0), (1010.0, -262.0, 1.0), (-1090.0, -90.0, 1.1), (1095.0, -70.0, 1.1), (-1120.0, 120.0, 1.2), (1125.0, 140.0, 1.2)]
+    let things: [str; 6] = match place {
+        0 => ["hut", "pine", "pine", "hut", "bush", "pine"]
+        1 => ["frost", "igloo", "igloo", "snowman", "frost", "frost"]
+        2 => ["deadtree", "rock", "rock", "ember", "ember", "deadtree"]
+        3 => ["palm", "palm", "parasol", "castle", "castle", "parasol"]
+        4 => ["tank", "vent", "vent", "tank", "vent", "vent"]
+        5 => ["dome", "rocket", "stone", "stone", "rocket", "dome"]
+        _ => ["barrel", "barrel", "chest", "cannon", "cannon", "chest"]
+    }
+    for i in 0..6u64 {
+        let (x, y, s) = sides[i]
+        g.color(b2d.hex(c.shade).with_alpha(0.28)); g.ellipse(x, y + 2.0, 84.0 * s, 16.0 * s)
+        g.color(paper())
+        rk.put_with(mut g, a.props.part(things[i])?, x, y, 0.0, if x > 0.0 { -1.35 * s } else { 1.35 * s }, 1.35 * s)
+    }
+    // ------------------------------------------------------------ the field
+    g.color(b2d.hex(c.land).mix(b2d.hex(c.shade), 0.38))
+    whole(mut g, 34.0)
+    g.color(b2d.hex(c.grass))
+    whole(mut g, 4.0)
+    ground_marks(mut g, place, mut dice)
+    // The floor of the goals.
+    for d in [-1.0f32, 1.0] {
+        let (q, r, s, t) = (see(d * X, -MOUTH, 0.0), see(d * (X + DEEP), -MOUTH + 14.0, 0.0), see(d * (X + DEEP), MOUTH - 14.0, 0.0), see(d * X, MOUTH, 0.0))
+        g.color(b2d.hex(c.grass).mix(ink(), 0.22))
+        g.polygon([q.x, q.y, r.x, r.y, s.x, s.y, t.x, t.y])
+    }
+    boards(mut g, place, false)
+    let back = g.end_layer()
+
+    // ------------------------------------------------------------ what stands in front
+    g.begin_layer()
+    boards(mut g, place, true)
+    if place != 4 && place != 3 && place != 6 {
+        let low: [str; 3] = match place { 0 => ["bush", "pine", "hut"], 1 => ["snowman", "frost", "frost"], 2 => ["ember", "rock", "deadtree"], _ => ["stone", "dome", "stone"] }
+        for i in 0..11u32 {
+            let x = -1300.0 + i.to_f32() * 262.0 + dice.range(-50.0, 50.0)
+            let y = 470.0 + dice.range(0.0, 60.0)
+            g.color(b2d.hex(c.shade).with_alpha(0.28)); g.ellipse(x, y + 2.0, 96.0, 18.0)
+            g.color(paper())
+            rk.put_with(mut g, a.props.part(low[(i % 3).to_u64()])?, x, y, 0.0, if i % 2 == 0 { 1.45 } else { -1.45 }, 1.45)
+        }
+    }
+    g.color(paper())
+    let front = g.end_layer()
+    let fans: Vec<Fan> = []
+    for r in 0..ROWS {
+        let row = ROWS - 1 - r
+        let n: u32 = 25
+        for i in 0..n {
+            if dice.chance(0.07) { continue }
+            let x = rk.mix(-X - 30.0, X + 30.0, (i.to_f32() + (if row % 2 == 0 { 0.25 } else { 0.75 })) / n.to_f32()) + dice.range(-9.0, 9.0)
+            fans.push(Fan { x, row, kind: GUESTS[place][dice.below(5)], beat: dice.range(0.0, 1.0), flag: if dice.chance(0.13) { 1 } else { 0 } })
+        }
+    }
+    Stage { place, back, front, fans }
+}
+fn cloud(mut g: b2d.Game, x: f32, y: f32, s: f32) needs { b2d.Host } {
+    g.color(b2d.hex(0xD5EAFA))
+    for (dx, dy, r) in [(-62.0f32, 8.0f32, 30.0f32), (-22.0, -8.0, 44.0), (30.0, -2.0, 38.0), (68.0, 10.0, 26.0)] { g.circle(x + dx * s, y + dy * s + 7.0 * s, r * s) }
+    g.color(paper())
+    for (dx, dy, r) in [(-62.0f32, 8.0f32, 28.0f32), (-22.0, -8.0, 42.0), (30.0, -2.0, 36.0), (68.0, 10.0, 24.0)] { g.circle(x + dx * s, y + dy * s, r * s) }
+}
+/// The masts and the sails of the ship, behind the stands.
+fn mast(mut g: b2d.Game) needs { b2d.Host } {
+    for x in [-470.0f32, 470.0] {
+        g.color(ink()); g.line_width(36.0); g.line(x, -330.0, x, -960.0)
+        g.color(b2d.hex(0x9A6338)); g.line_width(25.0); g.line(x, -330.0, x, -960.0)
+        for d in [-1.0f32, 1.0] { g.color(ink()); g.line_width(5.0); g.line(x + d * 190.0, -780.0, x + d * 260.0, -400.0) }
+        g.color(ink()); g.round_rect(x - 196.0, -780.0, 392.0, 300.0, 44.0)
+        g.color(b2d.hex(0xFFF1D6)); g.round_rect(x - 190.0, -774.0, 380.0, 288.0, 40.0)
+        g.color(b2d.hex(0xE8534A)); for i in 0..3u32 { g.rect(x - 158.0 + i.to_f32() * 126.0, -774.0, 62.0, 288.0) }
+        // The head of a goat with two horns.
+        g.color(ink()); g.circle(x, -622.0, 92.0)
+        g.color(b2d.hex(0xFFF1D6))
+        g.ellipse(x, -628.0, 32.0, 36.0); g.ellipse(x, -596.0, 20.0, 26.0)
+        g.line_width(12.0)
+        for d in [-1.0f32, 1.0] { g.line(x + d * 20.0, -652.0, x + d * 54.0, -676.0); g.line(x + d * 54.0, -676.0, x + d * 64.0, -640.0) }
+        g.color(ink()); g.ellipse(x - 13.0, -630.0, 9.0, 11.0); g.ellipse(x + 13.0, -630.0, 9.0, 11.0); g.circle(x - 6.0, -590.0, 3.5); g.circle(x + 6.0, -590.0, 3.5)
+        g.color(ink()); g.line_width(26.0); g.line(x - 214.0, -782.0, x + 214.0, -782.0)
+        g.color(b2d.hex(0xC98D55)); g.line_width(15.0); g.line(x - 214.0, -782.0, x + 214.0, -782.0)
+    }
+}
+
+fn ground_marks(mut g: b2d.Game, place: u64, mut dice: b2d.Random) needs { b2d.Host } {
+    let c = PAINT[place].clone()
+    // Stripes.
+    g.color(b2d.hex(c.grass2))
+    if place == 6 {
+        for i in 0..13u32 { let y = -Y + 20.0 + i.to_f32() * 66.0; let w = X - rk.max(0.0, std.f32.abs(y) - (Y - CORNER)) * 0.75 - 8.0; let (p, q, r, s) = (see(-w, y, 0.0), see(w, y, 0.0), see(w, y + 32.0, 0.0), see(-w, y + 32.0, 0.0)); if y + 32.0 < Y - 8.0 { g.polygon([p.x, p.y, q.x, q.y, r.x, r.y, s.x, s.y]) } }
+    } else if place != 1 && place != 5 {
+        for i in 0..6u32 { let x = -X + 66.67 + i.to_f32() * 266.67; slab(mut g, x, x + 133.33, -1.0) }
+    }
+    if place == 1 || place == 5 || place == 2 || place == 3 {
+        for _ in 0..46u32 {
+            let (x, y) = (dice.range(-X + 60.0, X - 60.0), dice.range(-Y + 50.0, Y - 50.0))
+            if std.f32.abs(y) > reach(x) - 40.0 { continue }
+            let q = see(x, y, 0.0)
+            let l = dice.range(20.0, 72.0)
+            if place == 1 { g.color(paper().with_alpha(0.8)); g.line_width(5.0); g.line(q.x, q.y, q.x + l, q.y - l * 0.35) }
+            else if place == 5 { g.color(b2d.hex(0x9A95BC)); g.ellipse(q.x, q.y, l * 0.62, l * 0.30); g.color(b2d.hex(0xD6D3EA)); g.ellipse(q.x, q.y + l * 0.05, l * 0.50, l * 0.22) }
+            else if place == 2 {
+                // Cracks with fire below them.
+                for (w, col) in [(11.0f32, 0x5A2F3Eu32), (5.0, 0xFF6A2B), (2.0, 0xFFD25A)] { g.color(b2d.hex(col)); g.line_width(w); g.lines([q.x, q.y, q.x + l * 0.4, q.y + 9.0, q.x + l * 0.7, q.y - 5.0, q.x + l, q.y + 6.0]) }
+            }
+            else { g.color(b2d.hex(0xEDBE74).with_alpha(0.8)); g.ellipse(q.x, q.y, l * 0.3, 4.0) }
+        }
+    }
+    if place == 0 {
+        for _ in 0..60u32 {
+            let (x, y) = (dice.range(-X + 40.0, X - 40.0), dice.range(-Y + 40.0, Y - 40.0))
+            if std.f32.abs(y) > reach(x) - 40.0 { continue }
+            let q = see(x, y, 0.0)
+            g.color(b2d.hex(0x4FA63A)); g.line_width(4.0); g.line(q.x, q.y, q.x - 5.0, q.y - 10.0); g.line(q.x, q.y, q.x + 5.0, q.y - 11.0)
+            if dice.chance(0.4) { g.color(paper()); g.circle(q.x + 14.0, q.y - 3.0, 5.0); g.color(b2d.hex(0xFFD23B)); g.circle(q.x + 14.0, q.y - 3.0, 2.2) }
+        }
+    }
+    // The lines of the field.
+    g.color(b2d.hex(c.chalk).with_alpha(0.88))
+    let w: f32 = 8.0
+    chalk(mut g, 0.0, -Y + 12.0, 0.0, Y - 12.0, w)
+    round(mut g, 0.0, 0.0, 150.0, 0.0, 6.2832, w)
+    let spot = see(0.0, 0.0, 0.0)
+    g.ellipse(spot.x, spot.y, 13.0, 9.0)
+    for d in [-1.0f32, 1.0] {
+        chalk(mut g, d * (X - 4.0), -MOUTH, d * (X - 4.0), MOUTH, w)
+        chalk(mut g, d * X, -MOUTH - 70.0, d * (X - 190.0), -MOUTH - 70.0, w)
+        chalk(mut g, d * X, MOUTH + 70.0, d * (X - 190.0), MOUTH + 70.0, w)
+        chalk(mut g, d * (X - 190.0), -MOUTH - 70.0, d * (X - 190.0), MOUTH + 70.0, w)
+    }
+    if place == 1 { g.color(b2d.hex(0x45B9FF).with_alpha(0.85)); for d in [-1.0f32, 1.0] { chalk(mut g, d * 330.0, -Y + 12.0, d * 330.0, Y - 12.0, w * 1.3) } }
+    if place == 2 {
+        for i in 0..4u64 {
+            let (x, y, r, high) = BUMPS[i]
+            // A hill from rings, darker at the front.
+            for k in 0..9u32 {
+                let q = k.to_f32() / 9.0
+                let e = 1.0 - q * q
+                let s = see(x, y, high * (1.0 - q * q) * 0.0 + high * hill_at(1.0 - q))
+                g.color(b2d.hex(0x7A4556).mix(b2d.hex(0xB9707A), 1.0 - e * 0.9 + 0.1 * q))
+                let rr = r * (1.0 - q) * s.s
+                g.ellipse(s.x, s.y, rr, rr * Q)
+            }
+            let s = see(x, y, high)
+            g.color(ink()); g.ellipse(s.x, s.y + 2.0, 30.0, 17.0)
+            g.color(b2d.hex(0xFF7A2B)); g.ellipse(s.x, s.y + 3.0, 25.0, 13.0)
+            g.color(b2d.hex(0xFFD23B)); g.ellipse(s.x, s.y + 5.0, 15.0, 7.0)
+        }
+    }
+}
+/// The height of a bump at a part of its radius.
+fn hill_at(d: f32) -> f32 { let k = 1.0 - d * d; k * k }
+
+// ---------------------------------------------------------------------------------------------- nets and goals
+
+/// The part of a goal that is behind the goats, or the part in front of them.
+fn draw_goal(mut g: b2d.Game, m: Match, w: World, e: u64, front: bool) needs { b2d.Host } {
+    let d: f32 = if e == 0 { -1.0 } else { 1.0 }
+    let mouth = w.mouth
+    let ring = m.ringing[e] * std.f32.sin(m.age * 70.0 + 1.0) * 5.0
+    let knot: Vec<Dot> = []
+    let n = m.nets[e]
+    for k in 0..4u32 {
+        for i in 0..7u32 {
+            let y = (-mouth + mouth * i.to_f32() / 3.0) * (0.93 + 0.02 * k.to_f32())
+            let deep = DEEP - k.to_f32() * 15.0
+            knot.push(see(d * (X + deep + n.d[(i + k * 7).to_u64()]), y, k.to_f32() / 3.0 * (BAR - 16.0)))
+        }
+    }
+    let (far0, far1) = (see(d * X, -mouth, 0.0), see(d * X + ring, -mouth, BAR))
+    let (near0, near1) = (see(d * X, mouth, 0.0), see(d * X + ring, mouth, BAR))
+    let net = paper().with_alpha(0.85)
+    if !front {
+        // A dark place behind the net makes it easy to see.
+        g.color(ink().with_alpha(0.16))
+        g.polygon([knot[0].x, knot[0].y, knot[6].x, knot[6].y, knot[27].x, knot[27].y, knot[21].x, knot[21].y])
+        g.color(net)
+        g.line_width(3.0)
+        for k in 0..4u64 { for i in 0..6u64 { let (a, b) = (knot[k * 7 + i], knot[k * 7 + i + 1]); g.line(a.x, a.y, b.x, b.y) } }
+        for k in 0..3u64 { for i in 0..7u64 { let (a, b) = (knot[k * 7 + i], knot[k * 7 + 7 + i]); g.line(a.x, a.y, b.x, b.y) } }
+        // The roof of the net, and its far side.
+        for i in 0..7u64 { let q = i.to_f32() / 6.0; let a = knot[21 + i]; g.line(a.x, a.y, rk.mix(far1.x, near1.x, q), rk.mix(far1.y, near1.y, q)) }
+        for q in [0.33f32, 0.66] { g.line(rk.mix(knot[21].x, far1.x, q), rk.mix(knot[21].y, far1.y, q), rk.mix(knot[27].x, near1.x, q), rk.mix(knot[27].y, near1.y, q)) }
+        for k in 0..4u64 { let q = k.to_f32() / 3.0; let a = knot[k * 7]; g.line(a.x, a.y, rk.mix(far0.x, far1.x, q), rk.mix(far0.y, far1.y, q)) }
+        for q in [0.33f32, 0.66] { g.line(rk.mix(knot[0].x, far0.x, q), rk.mix(knot[0].y, far0.y, q), rk.mix(knot[21].x, far1.x, q), rk.mix(knot[21].y, far1.y, q)) }
+        post(mut g, far0, far1, 0.96)
+        return
+    }
+    g.color(net)
+    g.line_width(3.4)
+    for k in 0..4u64 { let q = k.to_f32() / 3.0; let a = knot[k * 7 + 6]; g.line(a.x, a.y, rk.mix(near0.x, near1.x, q), rk.mix(near0.y, near1.y, q)) }
+    for q in [0.33f32, 0.66] { g.line(rk.mix(knot[6].x, near0.x, q), rk.mix(knot[6].y, near0.y, q), rk.mix(knot[27].x, near1.x, q), rk.mix(knot[27].y, near1.y, q)) }
+    post(mut g, far1, near1, 1.0)
+    post(mut g, near0, near1, 1.06)
+}
+fn post(mut g: b2d.Game, a: Dot, b: Dot, s: f32) needs { b2d.Host } {
+    g.color(ink())
+    g.line_width(22.0 * s)
+    g.line(a.x, a.y, b.x, b.y)
+    g.color(paper())
+    g.line_width(12.0 * s)
+    g.line(a.x, a.y, b.x, b.y)
+    g.color(b2d.hex(0xB9C4DC))
+    g.line_width(4.0 * s)
+    g.line(a.x + 3.0, a.y + 1.0, b.x + 3.0, b.y + 1.0)
+}

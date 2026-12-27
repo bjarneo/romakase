@@ -1,0 +1,196 @@
+/// The sky of each sun: its clouds, stars in three depths, the dust that shows the speed, and the sun itself.
+namespace game
+
+/// A star of the sky, from its number: its place from 0 to 1, its size, and how it blinks.
+fn sp_star(i: u32, deep: u32) -> (f32, f32, f32, f32) {
+    let k = i.to_i64()
+    (sp_hash(k, deep.to_i64(), 1), sp_hash(k, deep.to_i64(), 2), sp_hash(k, deep.to_i64(), 3), sp_hash(k, deep.to_i64(), 4))
+}
+/// The stars never change, so their numbers are made once.
+struct SpHeaven { stars: Vec<(f32, f32, f32, f32)> }
+fn SpHeaven.new() -> SpHeaven {
+    let h = SpHeaven { stars: [] }
+    for d in 0..3u32 { for i in 0..[64u32, 44, 26][d.to_u64()] { h.stars.push(sp_star(i, d)) } }
+    h
+}
+const SP_STAR_TINT: [u32; 6] = [0xFFE9B8, 0xFFC0A0, 0xBFE0FF, 0xD0FFC0, 0xFFFFFF, 0xC8B8FF]
+
+/// Draw the sky in a box of w by h units. (cx, cy) is where the camera is in the world, and (vx, vy) how fast it moves on the screen.
+fn SpHeaven.draw(s: SpHeaven, mut g: b2d.Game, a: Art, sun: u32, x: f32, y: f32, w: f32, h: f32, cx: f32, cy: f32, vx: f32, vy: f32, t: f32) needs { b2d.Host } {
+    let n = sun.to_u64()
+    let k = rk.max(w, h) * 1.34 / 960.0
+    let (ox, oy) = (rk.clamp(-cx * 0.0022, -w * 0.15, w * 0.15), rk.clamp(-cy * 0.0022, -w * 0.15, w * 0.15))
+    g.color(hex(0xFFFFFF))
+    g.place(a.space.skies[n], b2d.Place { x: x + w * 0.5 + ox, y: y + h * 0.5 + oy, sx: k, sy: k })
+    let tint = hex(SP_STAR_TINT[n])
+    let i: u64 = 0
+    let speed = hypot(vx, vy)
+    for d in 0..3u64 {
+        let par = [0.012f32, 0.03, 0.07][d]
+        let (sx, sy) = (cx * par, cy * par)
+        let long = speed * par * 0.05
+        for q in 0..[64u32, 44, 26][d] {
+            let _ = q
+            let (u, v, big, blink) = s.stars[i]
+            i += 1
+            let (px, py) = (x + sp_wrap(u * w * 1.1 - sx, w * 1.1) - w * 0.05, y + sp_wrap(v * h * 1.1 - sy, h * 1.1) - h * 0.05)
+            let light = 0.55 + 0.45 * sin(t * (0.6 + blink * 2.4) + u * 40.0)
+            if long > 4.0 && d > 0 {
+                g.color(tint.with_alpha(0.7))
+                g.line_width(1.4 + big * 1.6)
+                g.line(px, py, px - vx / speed * long, py - vy / speed * long)
+            } else if d == 2 && big > 0.62 {
+                g.color(tint.with_alpha(0.55 + 0.45 * light))
+                let z = 0.28 + 0.34 * big + 0.08 * light
+                rk.put_with(mut g, a.space.spark, px, py, 0.0, z, z)
+            } else {
+                g.color(tint.with_alpha((0.25 + 0.3 * d.to_f32() * 0.5 + 0.35 * big) * (0.6 + 0.4 * light)))
+                g.circle(px, py, 0.9 + 0.7 * d.to_f32() * big + big)
+            }
+        }
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// Dust near the ship. It makes the speed visible, and it is in units of the screen too.
+fn sp_dust(mut g: b2d.Game, sun: u32, w: f32, h: f32, cx: f32, cy: f32, zoom: f32, vx: f32, vy: f32) needs { b2d.Host } {
+    let speed = hypot(vx, vy) * zoom
+    if speed < 60.0 { return }
+    let k = rk.min(1.0, (speed - 60.0) / 500.0)
+    let long = rk.min(190.0, speed * 0.055)
+    let (dx, dy) = (vx * zoom / speed, vy * zoom / speed)
+    let c = hex(SP_STAR_TINT[sun.to_u64()])
+    for i in 0..22u32 {
+        let par = zoom * (0.95 + 0.5 * sp_hash(i.to_i64(), 1, 21))
+        let px = sp_wrap(sp_hash(i.to_i64(), 2, 21) * w * 1.3 - cx * par, w * 1.3) - w * 0.15
+        let py = sp_wrap(sp_hash(i.to_i64(), 3, 21) * h * 1.3 - cy * par, h * 1.3) - h * 0.15
+        g.color(c.with_alpha(0.13 + 0.24 * k))
+        g.line_width(1.5 + 2.2 * par)
+        g.line(px, py, px - dx * long * par * 1.6, py - dy * long * par * 1.6)
+    }
+}
+
+/// The sun in the middle of the world. Each one is different.
+fn sp_sun(mut g: b2d.Game, a: Art, n: u32, x: f32, y: f32, r: f32, t: f32) needs { b2d.Host } {
+    match n {
+        2 => {
+            // A double star: two that dance around each other.
+            let q = t * 0.12
+            let (dx, dy) = (cos(q) * r * 0.95, sin(q) * r * 0.62)
+            for back in [true, false] {
+                let front = if sin(q) > 0.0 { !back } else { back }
+                if front { sp_star_ball(mut g, a, x + dx, y + dy, r * 0.72, 0x7FC4FF, 0xEAF8FF, 0x2F6FD8, t) } else { sp_star_ball(mut g, a, x - dx, y - dy, r * 0.56, 0xB8A0FF, 0xF6EEFF, 0x5B3FC0, -t) }
+            }
+            // The bridge of light between the two.
+            g.blend(.Add)
+            g.color(hex(0xBFE6FF).with_alpha(0.18))
+            for i in 0..5u32 { let k = i.to_f32() / 4.0 * 2.0 - 1.0; rk.glow_at(mut g, a.glow, x + dx * k, y + dy * k + sin(t + k * 4.0) * r * 0.06, r * 0.5) }
+            g.blend(.Alpha)
+        }
+        4 => {
+            // Small, white and sharp.
+            g.blend(.Add)
+            for i in 0..4u32 {
+                g.color(hex(0xDDE8FF).with_alpha(0.15 + 0.05 * sin(t * 2.0 + i.to_f32())))
+                rk.put_with(mut g, a.space.spark, x, y, t * 0.03 + i.to_f32() * TURN / 8.0, r * (if i % 2 == 0 { 0.105 } else { 0.075 }), r * (if i % 2 == 0 { 0.105 } else { 0.075 }))
+            }
+            g.blend(.Alpha)
+            sp_star_ball(mut g, a, x, y, r, 0xE4ECFF, 0xFFFFFF, 0x9FB0F0, t)
+        }
+        5 => { sp_black_star(mut g, a, x, y, r, t) }
+        3 => {
+            sp_star_ball(mut g, a, x, y, r, 0x9BE564, 0xF4FFD0, 0x3F9A4A, t)
+            // Fog lies over it.
+            for i in 0..5u32 {
+                let k = i.to_f32()
+                g.color(hex(0x1F5A44).with_alpha(0.34))
+                let w = r * (1.5 + 0.3 * sin(k * 2.1))
+                let py = y - r * 0.7 + k * r * 0.36 + sin(t * 0.3 + k) * r * 0.04
+                g.round_rect(x - w + sin(t * 0.17 + k * 1.7) * r * 0.4, py, w * 2.0, r * 0.13, r * 0.065)
+            }
+        }
+        1 => {
+            // Large arcs of fire at its rim.
+            for i in 0..5u32 {
+                let k = i.to_f32()
+                let q = k * 1.31 + t * 0.02
+                let high = 0.5 + 0.5 * sin(t * 0.4 + k * 2.3)
+                g.color(hex(0xFFA04A))
+                g.line_width(r * (0.03 + 0.02 * high))
+                g.arc(x + cos(q) * r * 1.08, y + sin(q) * r * 1.08, r * (0.12 + 0.1 * high), q - 1.7, q + 1.7)
+                g.color(hex(0xFFE9A8))
+                g.line_width(r * 0.012)
+                g.arc(x + cos(q) * r * 1.08, y + sin(q) * r * 1.08, r * (0.12 + 0.1 * high), q - 1.5, q + 1.5)
+            }
+            sp_star_ball(mut g, a, x, y, r, 0xFF6B3D, 0xFFC27A, 0xA8242F, t * 0.8)
+        }
+        _ => { sp_star_ball(mut g, a, x, y, r, 0xFFC83B, 0xFFF6C8, 0xF08A2F, t) }
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// A hot ball with a rim that moves.
+fn sp_star_ball(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, color: u32, light: u32, dark: u32, t: f32) needs { b2d.Host } {
+    g.blend(.Add)
+    g.color(hex(color).with_alpha(0.55))
+    rk.glow_at(mut g, a.glow, x, y, r * (2.5 + 0.05 * sin(t * 0.9)))
+    g.blend(.Alpha)
+    // Waves of fire around the rim: many round flames.
+    for ring in 0..2u32 {
+        g.color(if ring == 0 { hex(dark) } else { hex(color) })
+        for i in 0..18u32 {
+            let q = i.to_f32() / 18.0 * TURN + (if ring == 0 { t * 0.05 } else { -t * 0.07 })
+            let k = 1.0 + 0.06 * sin(t * 1.3 + i.to_f32() * 2.4) - ring.to_f32() * 0.05
+            g.circle(x + cos(q) * r * 0.93 * k, y + sin(q) * r * 0.93 * k, r * (0.17 + 0.03 * sin(t * 0.8 + i.to_f32() * 1.7)))
+        }
+    }
+    g.circle(x, y, r * 0.98)
+    g.color(hex(color).mix(hex(light), 0.42))
+    g.circle(x - r * 0.05, y - r * 0.05, r * 0.84)
+    g.color(hex(color).mix(hex(light), 0.8))
+    g.circle(x - r * 0.09, y - r * 0.09, r * 0.64)
+    // Warm spots that wander over it.
+    for i in 0..9u32 {
+        let k = i.to_f32()
+        let (q, f) = (k * 2.4 + t * 0.03 * (1.0 + 0.2 * (k % 3.0)), 0.25 + 0.6 * sp_hash(i.to_i64(), 7, 8))
+        g.color(hex(if i % 3 == 0 { dark } else { light }).with_alpha(0.4))
+        g.ellipse(x + cos(q) * r * f, y + sin(q) * r * f, r * (0.07 + 0.05 * sin(t * 0.5 + k)), r * 0.05)
+    }
+}
+/// The light of the ring around the black star: it runs around.
+fn sp_shine(q: f32, k: f32, t: f32) -> f32 { rk.clamp(0.5 + 0.35 * sin(q * 5.0 - t * (1.5 - 0.2 * k) + k * 2.0) + 0.15 * sin(q * 13.0 - t * 2.6), 0.0, 1.0) }
+/// The black star in the last sun: a hole with a ring of light.
+fn sp_black_star(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, t: f32) needs { b2d.Host } {
+    g.blend(.Add)
+    g.color(hex(0x6A4FE0).with_alpha(0.6))
+    rk.glow_at(mut g, a.glow, x, y, r * 3.0)
+    g.color(hex(0xFFB06A).with_alpha(0.4))
+    rk.glow_at(mut g, a.glow, x, y, r * 1.9)
+    g.blend(.Alpha)
+    g.push()
+    g.move_by(x, y)
+    g.turn(-0.28)
+    for front in [false, true] {
+        if front {
+            g.color(hex(0xFFD9A0))
+            g.circle(0.0, 0.0, r * 0.86)
+            g.color(hex(0x07040F))
+            g.circle(0.0, 0.0, r * 0.82)
+            g.blend(.Add)
+            g.color(hex(0x8C6BFF).with_alpha(0.35))
+            g.line_width(r * 0.05)
+            g.circle_line(0.0, 0.0, r * 0.8)
+            g.blend(.Alpha)
+        }
+        // The ring: many bands, first the half behind the hole and then the half before it.
+        for b in 0..4u32 {
+            let k = b.to_f32()
+            let (r0, r1) = (r * (1.12 + k * 0.24), r * (1.33 + k * 0.24))
+            let c = [hex(0xFFF2C8), hex(0xFFB35C), hex(0xE0607A), hex(0x7A4FC8)][b.to_u64()]
+            for i in 0..20u32 {
+                let (q0, q1) = ((if front { 0.0 } else { TURN * 0.5 }) + i.to_f32() / 20.0 * TURN * 0.5, (if front { 0.0 } else { TURN * 0.5 }) + (i.to_f32() + 1.0) / 20.0 * TURN * 0.5)
+                let (c0, c1) = (c.with_alpha(0.35 + 0.6 * sp_shine(q0, k, t)), c.with_alpha(0.35 + 0.6 * sp_shine(q1, k, t)))
+                g.quad(a.white, b2d.Corner { x: cos(q0) * r0, y: sin(q0) * r0 * 0.24, color: c0 }, b2d.Corner { x: cos(q1) * r0, y: sin(q1) * r0 * 0.24, color: c1 }, b2d.Corner { x: cos(q1) * r1, y: sin(q1) * r1 * 0.24, color: c1 }, b2d.Corner { x: cos(q0) * r1, y: sin(q0) * r1 * 0.24, color: c0 })
+            }
+        }
+    }
+    g.pop()
+}

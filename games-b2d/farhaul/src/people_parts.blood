@@ -1,0 +1,166 @@
+/// The parts of the sheet `in_people`. art/sheet_in_people.py writes this file.
+namespace game
+
+const PE_PARTS: u64 = 80
+const PE_NAMES: [str; 80] = [
+    "body0"
+    "body1"
+    "body2"
+    "body3"
+    "body4"
+    "body5"
+    "body6"
+    "body8"
+    "body9"
+    "body10"
+    "body12"
+    "body13"
+    "body14"
+    "body15"
+    "body16"
+    "body17"
+    "body18"
+    "body19"
+    "arm"
+    "hand"
+    "claw"
+    "hookhand"
+    "h_wrench"
+    "h_ladle"
+    "h_lantern"
+    "h_cup"
+    "h_horn"
+    "h_can"
+    "h_pick"
+    "h_torch"
+    "h_shears"
+    "pass0"
+    "pass1"
+    "pass2"
+    "pass3"
+    "pass4"
+    "pass5"
+    "pass6"
+    "pass7"
+    "bot0"
+    "bot1"
+    "head0"
+    "head1"
+    "head2"
+    "head3"
+    "head4"
+    "head5"
+    "head6"
+    "head8"
+    "head9"
+    "head10"
+    "head11"
+    "head12"
+    "head13"
+    "head14"
+    "head15"
+    "head16"
+    "head17"
+    "head18"
+    "head19"
+    "pet0"
+    "pet1"
+    "pet2"
+    "pet3"
+    "pet4"
+    "pet5"
+    "pet6"
+    "pet7"
+    "pet8"
+    "pet9"
+    "pet10"
+    "pet11"
+    "pet12"
+    "pet13"
+    "pet14"
+    "pet15"
+    "pet16"
+    "pet17"
+    "pet18"
+    "pet19"
+]
+const Y_BODY0: u64 = 0
+const Y_BODY1: u64 = 1
+const Y_BODY2: u64 = 2
+const Y_BODY3: u64 = 3
+const Y_BODY4: u64 = 4
+const Y_BODY5: u64 = 5
+const Y_BODY6: u64 = 6
+const Y_BODY8: u64 = 7
+const Y_BODY9: u64 = 8
+const Y_BODY10: u64 = 9
+const Y_BODY12: u64 = 10
+const Y_BODY13: u64 = 11
+const Y_BODY14: u64 = 12
+const Y_BODY15: u64 = 13
+const Y_BODY16: u64 = 14
+const Y_BODY17: u64 = 15
+const Y_BODY18: u64 = 16
+const Y_BODY19: u64 = 17
+const Y_ARM: u64 = 18
+const Y_HAND: u64 = 19
+const Y_CLAW: u64 = 20
+const Y_HOOKHAND: u64 = 21
+const Y_H_WRENCH: u64 = 22
+const Y_H_LADLE: u64 = 23
+const Y_H_LANTERN: u64 = 24
+const Y_H_CUP: u64 = 25
+const Y_H_HORN: u64 = 26
+const Y_H_CAN: u64 = 27
+const Y_H_PICK: u64 = 28
+const Y_H_TORCH: u64 = 29
+const Y_H_SHEARS: u64 = 30
+const Y_PASS0: u64 = 31
+const Y_PASS1: u64 = 32
+const Y_PASS2: u64 = 33
+const Y_PASS3: u64 = 34
+const Y_PASS4: u64 = 35
+const Y_PASS5: u64 = 36
+const Y_PASS6: u64 = 37
+const Y_PASS7: u64 = 38
+const Y_BOT0: u64 = 39
+const Y_BOT1: u64 = 40
+const Y_HEAD0: u64 = 41
+const Y_HEAD1: u64 = 42
+const Y_HEAD2: u64 = 43
+const Y_HEAD3: u64 = 44
+const Y_HEAD4: u64 = 45
+const Y_HEAD5: u64 = 46
+const Y_HEAD6: u64 = 47
+const Y_HEAD8: u64 = 48
+const Y_HEAD9: u64 = 49
+const Y_HEAD10: u64 = 50
+const Y_HEAD11: u64 = 51
+const Y_HEAD12: u64 = 52
+const Y_HEAD13: u64 = 53
+const Y_HEAD14: u64 = 54
+const Y_HEAD15: u64 = 55
+const Y_HEAD16: u64 = 56
+const Y_HEAD17: u64 = 57
+const Y_HEAD18: u64 = 58
+const Y_HEAD19: u64 = 59
+const Y_PET0: u64 = 60
+const Y_PET1: u64 = 61
+const Y_PET2: u64 = 62
+const Y_PET3: u64 = 63
+const Y_PET4: u64 = 64
+const Y_PET5: u64 = 65
+const Y_PET6: u64 = 66
+const Y_PET7: u64 = 67
+const Y_PET8: u64 = 68
+const Y_PET9: u64 = 69
+const Y_PET10: u64 = 70
+const Y_PET11: u64 = 71
+const Y_PET12: u64 = 72
+const Y_PET13: u64 = 73
+const Y_PET14: u64 = 74
+const Y_PET15: u64 = 75
+const Y_PET16: u64 = 76
+const Y_PET17: u64 = 77
+const Y_PET18: u64 = 78
+const Y_PET19: u64 = 79

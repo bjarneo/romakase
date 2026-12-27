@@ -1,0 +1,151 @@
+/// The mountains: what a map is, and the list of all of them. Each mountain has its own file.
+namespace game
+
+/// How many mountains there are.
+const MAPS: u32 = 12
+
+/// A kind of thing in a map: how it looks, and how it acts.
+struct Model {
+    /// A file of the data folder without `.glb`, from art/kit.py. Without a file, `near` and `far` are the forms.
+    file: str = ""
+    near: b2d.Shape3 = b2d.Shape3 {}
+    /// Its simple form for far away, and where that starts. Without it, the thing goes away at `end`.
+    far: Option<b2d.Shape3> = .None
+    from: f32 = 70.0
+    /// The file has a simple form too: NAME_far.
+    simple: bool = false
+    /// A skin that repeats, such as "wood" for data/skin_wood.webp. The file has texture coordinates for it, and its colours are complete.
+    image: str = ""
+    end: f32 = 700.0
+    /// A rider hits it at this radius, up to this height, for the size 1. A radius of 0 stops nobody.
+    r: f32 = 0.0
+    high: f32 = 3.0
+    /// How much it shines by itself, from 0 to 1.
+    glow: f32 = 0.0
+    both_sides: bool = false
+    /// It throws a shadow, and gets its own. Turn this off for thin things that move.
+    shadow: bool = true
+    /// The width and the length of its shadow, for the size 1. 0 is none.
+    shade: f32 = 0.0
+    shade_long: f32 = 0.0
+    /// A lamp at this height, when its reach is above 0.
+    lamp: b2d.Color = b2d.hex(0xFFC880)
+    lamp_high: f32 = 0.0
+    lamp_reach: f32 = 0.0
+}
+/// A model that grows everywhere: its share of all things beside the track, and its sizes.
+@derive(Copy)
+struct Grow { model: u32, share: f32, small: f32 = 0.75, large: f32 = 1.5 }
+/// A thing at one place: metres down the way, and metres to the left of its middle, or behind the edge with `edge`.
+/// With `whole`, the model has the numbers of the map itself, so it goes to (0, 0, 0).
+@derive(Copy)
+struct Spot { model: u32, far: f32, side: f32, edge: bool = false, turn: f32 = 0.0, size: f32 = 1.0, lift: f32 = 0.0, whole: bool = false }
+/// A rail: where it starts, how long and how high it is, and how far it goes to the left on its way.
+@derive(Copy)
+struct RailSpot { far: f32, side: f32, long: f32 = 16.0, high: f32 = 0.7, lean: f32 = 0.0 }
+
+@derive(Copy, Eq)
+enum Weather { Clear, Snow, Storm, Embers, Leaves }
+
+struct Map {
+    seed: u32
+    legs: Vec<Leg>
+    models: Vec<Model> = []
+    grows: Vec<Grow> = []
+    spots: Vec<Spot> = []
+    rails: Vec<RailSpot> = []
+    /// A model that stands at both edges of the track, one for each `posts` metres. 0 is none.
+    post: u32 = 0
+    posts: f32 = 0.0
+    /// Whether a `roof` makes the walls and the roof of a cave. Without it, the map brings its own model for them.
+    vaults: bool = true
+    /// The colours of gates and flags. A model of art/kit.py has the paint `MAIN` or `OTHER` for them.
+    main: b2d.Color = b2d.hex(0xF0483C)
+    other: b2d.Color = b2d.hex(0xFFF6E8)
+    /// The size of a cell of the ground.
+    cell: f32 = 3.0
+    /// The height of small bumps on the track, and how wild the hills beside it are.
+    bumps: f32 = 0.7
+    rough: f32 = 1.0
+    snow: b2d.Color = b2d.hex(0xF2F6FF)
+    shade: b2d.Color = b2d.hex(0xC2D2EE)
+    rock: b2d.Color = b2d.hex(0x5D6074)
+    ice: b2d.Color = b2d.hex(0x7FC4E8)
+    /// The bodies of tracks in the air: the light and the dark colour.
+    skin: b2d.Color = b2d.hex(0x8A8FA8)
+    dark: b2d.Color = b2d.hex(0x343850)
+    /// The walls of caves and tunnels.
+    cave: b2d.Color = b2d.hex(0x6A84A8)
+    /// The sky, from its top to the horizon. The fog has the colour of the horizon.
+    top: b2d.Color = b2d.hex(0x3D7CC9)
+    low: b2d.Color = b2d.hex(0xCFE3F5)
+    /// The colour between them. Without it, it is their middle.
+    mid: b2d.Color = b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    /// Painted clouds: how many, from 0 to 1, and their light and dark side.
+    clouds: f32 = 0.35
+    cloud: b2d.Color = b2d.hex(0xFFFFFF)
+    cloud_dark: b2d.Color = b2d.hex(0xB4C4E0)
+    /// How strong the light around the sun is.
+    halo: f32 = 1.0
+    /// Planets and moons.
+    orbs: Vec<Orb> = []
+    /// How high the far mountains are. 0 is none.
+    peaks: f32 = 1.0
+    /// What lies far below.
+    below: Below = .Haze
+    stars: bool = false
+    /// A moon or a large sun in the sky, at the way to the sun. 0 is none, and 0.05 is a normal moon.
+    disc: f32 = 0.0
+    disc_color: b2d.Color = b2d.hex(0xFFF6E0)
+    /// Northern lights in these two colours, when it is above 0.
+    aurora: f32 = 0.0
+    aurora_low: b2d.Color = b2d.hex(0x3CFFB0)
+    aurora_high: b2d.Color = b2d.hex(0x8A5CFF)
+    /// The way to the sun, its light, and the light from the sky.
+    sun: b2d.V3 = b2d.V3 { x: 0.55, y: 0.5, z: 0.35 }
+    light: b2d.Color = b2d.hex(0xB89A78)
+    air: b2d.Color = b2d.hex(0x62789E)
+    fog_start: f32 = 60.0
+    fog_end: f32 = 620.0
+    weather: Weather = .Clear
+    /// The song: ride0 to ride5.
+    song: u32 = 0
+}
+
+/// What the page of the mountains shows. It is a list on its own, so that the page does not make whole maps.
+struct Card { name: str, place: str, top: b2d.Color, low: b2d.Color, snow: b2d.Color, shade: b2d.Color }
+const CARDS: [Card; 12] = [CARD_0, CARD_1, CARD_2, CARD_3, CARD_4, CARD_5, CARD_6, CARD_7, CARD_8, CARD_9, CARD_10, CARD_11]
+
+fn map_of(n: u32) -> Map {
+    match n {
+        1 => map_1()
+        2 => map_2()
+        3 => map_3()
+        4 => map_4()
+        5 => map_5()
+        6 => map_6()
+        7 => map_7()
+        8 => map_8()
+        9 => map_9()
+        10 => map_10()
+        11 => map_11()
+        _ => map_0()
+    }
+}
+/// What moves in a mountain and is not a rider. Each mountain can draw its own things here.
+fn World.more(w: World, mut g: b2d.Game, time: f32) needs { b2d.Host } {
+    match w.run.map {
+        1 => map_1_more(w, mut g, time)
+        2 => map_2_more(w, mut g, time)
+        3 => map_3_more(w, mut g, time)
+        4 => map_4_more(w, mut g, time)
+        5 => map_5_more(w, mut g, time)
+        6 => map_6_more(w, mut g, time)
+        7 => map_7_more(w, mut g, time)
+        8 => map_8_more(w, mut g, time)
+        9 => map_9_more(w, mut g, time)
+        10 => map_10_more(w, mut g, time)
+        11 => map_11_more(w, mut g, time)
+        _ => map_0_more(w, mut g, time)
+    }
+}

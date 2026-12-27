@@ -1,0 +1,8 @@
+glide 0.45
+ice 0.40
+carve 0.50
+wind 0.40
+rail 0.50
+storm 0.40
+crowd 0.55
+water 0.35

@@ -1,0 +1,528 @@
+/// How the 26 rooms of the ship look. One function draws a room at any size: for the inside, for the whole ship, and for the pictures in the yard.
+namespace game
+
+const IN_WIDE: f32 = 300.0
+const IN_HIGH: f32 = 230.0
+/// Where the feet are in a room, and where its ladder is.
+const IN_FLOOR: f32 = 206.0
+const IN_LADDER: f32 = 36.0
+
+fn in_put(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32) needs { b2d.Host } {
+    g.color(hex(0xFFFFFF))
+    rk.put(mut g, a.inside.p[i], x, y)
+}
+fn in_with(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } {
+    g.color(hex(0xFFFFFF))
+    rk.put_with(mut g, a.inside.p[i], x, y, angle, sx, sy)
+}
+/// Light on light.
+fn in_glow(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, color: u32, k: f32) needs { b2d.Host } {
+    g.blend(.Add)
+    g.color(hex(color).with_alpha(rk.clamp(k, 0.0, 1.0)))
+    rk.glow_at(mut g, a.glow, x, y, r)
+    g.blend(.Alpha)
+    g.color(hex(0xFFFFFF))
+}
+/// A soft cloud that goes up from a place, again and again.
+fn in_steam(mut g: b2d.Game, a: Art, x: f32, y: f32, color: u32, t: f32, high: f32, k: f32) needs { b2d.Host } {
+    for i in 0..3u32 {
+        let p = (t * 0.45 + i.to_f32() / 3.0) % 1.0
+        g.color(hex(color).with_alpha(k * (1.0 - p) * rk.min(1.0, p * 6.0)))
+        rk.glow_at(mut g, a.glow, x + 7.0 * sin(t * 1.7 + i.to_f32() * 2.1) * p, y - high * p, 9.0 + 16.0 * p)
+    }
+    g.color(hex(0xFFFFFF))
+}
+
+/// What a room shows now. `act` is the seconds since somebody used it, and 99 is long ago. `nth` counts the rooms of the same kind.
+@derive(Copy)
+struct RoomView { t: f32, act: f32 = 99.0, nth: u32 = 0, alarm: bool = false, dark: f32 = 0.0, top: bool = false, low: bool = true, seed: u32 = 0, hole: bool = true, bed: bool = false }
+
+/// The window of a room: 0 none, 1 round, 2 the front, 3 a dome, 4 a wall of glass, and its place.
+fn room_window(room: u32) -> (u32, f32, f32) {
+    match room {
+        0 => (2, 112.0, 24.0)
+        3 => (1, 226.0, 84.0)
+        11 => (1, 96.0, 66.0)
+        12 => (1, 204.0, 54.0)
+        13 => (4, 72.0, 42.0)
+        15 => (1, 186.0, 66.0)
+        18 => (1, 236.0, 70.0)
+        20 => (1, 216.0, 82.0)
+        22 => (3, 86.0, 16.0)
+        25 => (1, 166.0, 74.0)
+        _ => (0, 0.0, 0.0)
+    }
+}
+/// A part of the back wall, with the colours of its height.
+fn room_wall(mut g: b2d.Game, a: Art, x0: f32, y0: f32, x1: f32, y1: f32, top: b2d.Color, low: b2d.Color) needs { b2d.Host } {
+    if x1 <= x0 || y1 <= y0 { return }
+    rk.sky(mut g, a.white, x0, y0, x1 - x0, y1 - y0, top.mix(low, y0 / IN_FLOOR), top.mix(low, y1 / IN_FLOOR))
+}
+fn room_shell(mut g: b2d.Game, a: Art, room: u32, level: u32, k: RoomView) needs { b2d.Host } {
+    let none = room == R_NONE
+    let base = if none { hex(0x2A2224) } else { hex(0x4A3E38).mix(hex(ROOM[room.to_u64()].color), 0.16) }
+    let ink = hex(INK)
+    let red = if k.alarm { 0.18 + 0.12 * sin(k.t * 6.0) } else { 0.0 }
+    let top = base.mix(hex(0xFFE0B0), if none { 0.02 } else { 0.03 + 0.03 * level.to_f32() }).mix(hex(0xFF3030), red)
+    let low = base.mix(ink, if none { 0.6 } else { 0.62 }).mix(hex(0xA01030), red)
+    let (kind, wx, wy) = if none { (0u32, 0.0f32, 0.0f32) } else { room_window(room) }
+    let (hx, hy, hw, hh) = match kind { 1 => (wx - 32.0, wy - 32.0, 64.0f32, 64.0f32), 2 => (wx, wy, 176.0f32, 98.0f32), 3 => (wx, wy, 190.0f32, 128.0f32), 4 => (wx, wy, 200.0f32, 92.0f32), _ => (0.0f32, 0.0f32, 0.0f32, 0.0f32) }
+    if kind == 0 { room_wall(mut g, a, 0.0, 0.0, IN_WIDE, IN_FLOOR + 6.0, top, low) } else {
+        room_wall(mut g, a, 0.0, 0.0, IN_WIDE, hy, top, low)
+        room_wall(mut g, a, 0.0, hy + hh, IN_WIDE, IN_FLOOR + 6.0, top, low)
+        room_wall(mut g, a, 0.0, hy, hx, hy + hh, top, low)
+        room_wall(mut g, a, hx + hw, hy, IN_WIDE, hy + hh, top, low)
+        // A picture in the yard has no space behind it.
+        if !k.hole { rk.sky(mut g, a.white, hx, hy, hw, hh, hex(0x0A0810), hex(0x2A2028)); g.color(hex(0xFFFFFF)); for i in 0..6u32 { g.circle(hx + hw * ((i * 37 + 13) % 97).to_f32() / 97.0, hy + hh * ((i * 53 + 29) % 89).to_f32() / 89.0, 1.4 + 0.5 * (i % 3).to_f32()) } }
+        // The glass takes some light.
+        g.color(hex(0x8FA09A).with_alpha(0.08))
+        g.rect(hx, hy, hw, hh)
+    }
+    if none { in_put(mut g, a, X_BARE, 0.0, 0.0); in_put(mut g, a, X_BARE_BOX, 206.0, IN_FLOOR); return }
+    in_put(mut g, a, match level { 0 | 1 => X_WALL1, 2 => X_WALL2, _ => X_WALL3 }, 0.0, 0.0)
+    match kind {
+        1 => { in_put(mut g, a, if level >= 3 { X_WIN_GOLD } else { X_WIN }, wx, wy) }
+        2 => { in_put(mut g, a, X_WIN_BIG, wx, wy) }
+        3 => { in_put(mut g, a, X_WIN_DOME, wx, wy) }
+        4 => { in_put(mut g, a, X_WIN_GLASS, wx, wy) }
+        _ => {}
+    }
+    if room == R_ARMOURY || room == R_WALLS || room == R_GUESTS || room == R_LAB { in_put(mut g, a, X_CEIL_CABLE, 0.0, 0.0) }
+    // The lamp, and its light on the wall.
+    let lx: f32 = match room { 1 => 146.0, 2 | 11 => 176.0, 3 => 130.0, 4 => 214.0, 5 => 244.0, 8 => 202.0, 12 => 262.0, 13 => 172.0, 14 => 180.0, 15 => 160.0, 17 => 146.0, 18 => 184.0, 19 => 176.0, 20 => 246.0, 23 => 140.0, 24 => 190.0, 25 => 220.0, _ => 0.0 }
+    if lx > 0.0 {
+        in_put(mut g, a, match level { 0 | 1 => X_LAMP1, 2 => X_LAMP2, _ => X_LAMP3 }, lx, 12.0)
+        // A bad lamp: now and then it goes out for a moment.
+        let bad = level < 3 && (k.t * 0.21 + room.to_f32() * 0.37 + k.seed.to_f32() * 0.13) % 1.0 > 0.95 && sin(k.t * 47.0) > -0.2
+        let on: f32 = if bad { 0.25 } else { 1.0 }
+        in_glow(mut g, a, lx, 40.0, 60.0, 0xFFC26A, 0.42 * on)
+        g.blend(.Add)
+        let hot = hex(0xFFB45A).with_alpha(0.2 * on)
+        let cold = hex(0xFFB45A).with_alpha(0.0)
+        g.quad(a.white, b2d.Corner { x: lx - 14.0, y: 30.0, color: hot }, b2d.Corner { x: lx + 14.0, y: 30.0, color: hot }, b2d.Corner { x: rk.min(IN_WIDE - 6.0, lx + 104.0), y: IN_FLOOR, color: cold }, b2d.Corner { x: rk.max(6.0, lx - 104.0), y: IN_FLOOR, color: cold })
+        g.blend(.Alpha)
+        g.color(hex(0xFFFFFF))
+    }
+}
+
+/// The things of the ladder: a ladder up, a hatch down, and on the highest deck something else.
+fn room_ladder(mut g: b2d.Game, a: Art, k: RoomView) needs { b2d.Host } {
+    if !k.top { in_put(mut g, a, X_LADDER, IN_LADDER, 0.0) } else { in_put(mut g, a, [X_STRIP0, X_STRIP1, X_STRIP2, X_STRIP3][(k.seed % 4).to_u64()], IN_LADDER, IN_FLOOR) }
+}
+
+/// One room with all in it, but without the people, the floor and what stands in front of the people.
+fn draw_room(mut g: b2d.Game, a: Art, b: Book, room: u32, level: u32, x: f32, y: f32, k: RoomView) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    room_shell(mut g, a, room, level, k)
+    room_ladder(mut g, a, k)
+    let t = k.t + k.nth.to_f32() * 1.9
+    // 1 right after a use, then down to 0.
+    let hot = rk.clamp(1.0 - k.act * 0.7, 0.0, 1.0)
+    let two = level >= 2
+    let three = level >= 3
+    match room {
+        0 => {
+            in_put(mut g, a, X_RM0, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM0B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM0C, 0.0, 0.0); in_glow(mut g, a, 140.0, 144.0, 34.0, 0xA8B070, 0.4 + 0.15 * sin(t * 3.0)) }
+            in_put(mut g, a, X_RM0CHAIR, 158.0, IN_FLOOR)
+            in_with(mut g, a, X_RM0WHEEL, 194.0, 156.0, 0.14 * sin(t * 0.8), 1.0, 1.0)
+            in_glow(mut g, a, 225.0, 174.0, 34.0, 0xB8A060, 0.35)
+            in_glow(mut g, a, 268.0, 171.0, 34.0, 0x9AA04A, 0.3 + 0.1 * sin(t * 4.0))
+            in_glow(mut g, a, 86.0, 83.0, 40.0, 0xFFC83B, 0.35 + 0.1 * sin(t * 2.0))
+        }
+        1 => {
+            for i in 0..(if three { 4u32 } else { 2 }) { in_put(mut g, a, X_RM1PISTON, (if three { 136.0 } else { 146.0 }) + i.to_f32() * (if three { 30.0 } else { 62.0 }), 34.0 + 9.0 * sin(t * (5.0 + 5.0 * hot) + i.to_f32() * 2.4)) }
+            in_put(mut g, a, X_RM1, 0.0, 0.0)
+            let fire: u32 = match level { 0 | 1 => 0xFF7A2E, 2 => 0xFF9A3A, _ => 0x8E3A1E }
+            in_glow(mut g, a, 177.0, 114.0, 66.0 + 4.0 * sin(t * 9.0), fire, 0.8)
+            in_with(mut g, a, X_RM1ROTOR, 177.0, 114.0, t * (1.6 + level.to_f32()) + k.act * hot * 14.0, 1.0, 1.0)
+            in_glow(mut g, a, 177.0, 114.0, 30.0 + 60.0 * hot, fire, 0.55 + 0.2 * sin(t * 13.0) + hot)
+            in_glow(mut g, a, 177.0, 196.0, 40.0, fire, 0.4)
+            if two { in_put(mut g, a, X_RM1B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM1C, 0.0, 0.0) }
+            in_steam(mut g, a, 264.0, 48.0, 0xA89A90, t, 34.0, 0.3 + 0.4 * hot)
+        }
+        2 => {
+            in_put(mut g, a, if three { X_RM2C } else if two { X_RM2B } else { X_RM2 }, 0.0, 0.0)
+            room_boxes(mut g, a, b, k.nth)
+            if k.nth == 0 { room_sealed(mut g, a, t) }
+            room_rat(mut g, t + 2.0, 70.0, 280.0)
+            if three { in_with(mut g, a, X_RM2HOOK, 176.0 + 84.0 * sin(t * 0.5), 62.0, 0.12 * sin(t * 2.0), 0.7, 0.7) }
+        }
+        3 => {
+            if two { in_put(mut g, a, X_RM3B, 0.0, 0.0) }
+            in_put(mut g, a, X_RM3, 0.0, 0.0)
+            if !k.bed { in_put(mut g, a, X_RM3QUILT, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM3C, 0.0, 0.0) }
+            in_with(mut g, a, X_RM3STAR, 162.0, 12.0, 0.25 * sin(t * 1.4), 0.8, 0.8)
+            in_with(mut g, a, X_RM3STAR, 184.0, 12.0, 0.25 * sin(t * 1.4 + 1.0), 0.6, 0.6)
+            in_glow(mut g, a, 108.0, 142.0, 60.0, 0xFFA84A, 0.5 + 0.06 * sin(t * 9.0))
+            // Something runs over the floor, and is gone.
+            room_rat(mut g, t, 66.0, 280.0)
+        }
+        4 => {
+            in_put(mut g, a, X_RM4, 0.0, 0.0)
+            in_with(mut g, a, X_RM4WHEEL, 210.0, 117.0, t * 7.0, 0.9, 0.9)
+            if two { in_put(mut g, a, X_RM4B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM4C, 0.0, 0.0); in_glow(mut g, a, 264.0, 130.0, 50.0, 0xB8A060, 0.4 + 0.1 * sin(t * 5.0)) }
+            let work = hot > 0.0 || sin(t * 0.9) > 0.2
+            in_with(mut g, a, X_RM4ARM, 276.0, 14.0, 0.1 * sin(t * 1.1) - (if work { 0.05 } else { 0.35 }), 1.0, 1.0)
+            if work && !three || hot > 0.0 { in_glow(mut g, a, 266.0, 158.0, 30.0 + 26.0 * abs(sin(t * 31.0)), 0xBFE8FF, 0.9); room_sparks(mut g, 266.0, 160.0, t, 0xFFE08A) }
+        }
+        5 => {
+            in_put(mut g, a, X_RM5, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM5B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM5C, 0.0, 0.0) }
+            // The best six weapons hang on the wall.
+            let at: u32 = 0
+            for i in 0..GUNS {
+                let n = GUNS - 1 - i
+                if b.guns[n] == 0 || at >= 6 { continue }
+                draw_gun(mut g, a, n.to_u32(), 108.0 + (at % 2).to_f32() * 66.0, 52.0 + (at / 2).to_f32() * 29.0, 0.0, 0.62)
+                at += 1
+            }
+            in_with(mut g, a, X_RM5DUMMY, 192.0, IN_FLOOR, 0.5 * sin(k.act * 12.0) * hot + 0.03 * sin(t), 1.0, 1.0)
+        }
+        6 => {
+            in_put(mut g, a, X_RM6, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM6B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM6C, 0.0, 0.0) }
+            let r = 38.0 + 3.0 * sin(t * 2.4) + 26.0 * hot
+            in_glow(mut g, a, 179.0, 112.0, r * 2.0, 0x9AB0B8, 0.55)
+            g.color(hex(0x7A9098).with_alpha(0.4))
+            g.circle(179.0, 112.0, r)
+            g.color(hex(0xE4F6FF).with_alpha(0.9))
+            g.line_width(3.0)
+            g.circle_line(179.0, 112.0, r)
+            g.arc(179.0, 112.0, r - 8.0, 3.5, 4.5)
+            in_with(mut g, a, X_RM6RING, 179.0, 112.0, 0.5 * sin(t * 0.9), 0.95, 0.7 + 0.3 * sin(t * 1.3))
+            if two { in_with(mut g, a, X_RM6RING, 179.0, 112.0, 1.57 + 0.5 * sin(t * 0.7), 0.8, 0.7 + 0.3 * cos(t * 1.1)) }
+            // Small lightning between the two coils and the ball.
+            if sin(t * 5.0) > 0.3 { room_bolt(mut g, 84.0, 78.0, 179.0 - r, 108.0, t); room_bolt(mut g, 274.0, 78.0, 179.0 + r, 108.0, t + 3.0) }
+        }
+        7 => {
+            in_put(mut g, a, X_RM7, 0.0, 0.0)
+            if three { in_put(mut g, a, X_RM7C, 0.0, 0.0) }
+            in_with(mut g, a, X_RM7BALL, 180.0, 154.0 + 5.0 * hot * abs(sin(k.act * 30.0)), 0.16 * sin(t * 0.8), 1.0, 1.0)
+            if two { in_put(mut g, a, X_RM7B, 0.0, 0.0) }
+            if hot > 0.0 { in_glow(mut g, a, 180.0, 34.0, 60.0, 0xFFD27A, hot * abs(sin(k.act * 30.0))) }
+            in_glow(mut g, a, 88.0, 141.0, 36.0, 0xFF8A5C, 0.35 + 0.15 * sin(t * 5.0))
+        }
+        8 => {
+            in_put(mut g, a, X_RM8, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM8B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM8C, 0.0, 0.0) }
+            in_with(mut g, a, X_RM8SPRING, 202.0, 130.0, 0.0, 0.8, 1.35 + 0.12 * sin(t * 2.0) - 0.4 * hot * abs(sin(k.act * 16.0)))
+            in_glow(mut g, a, 140.0, 76.0, 34.0, 0x9AA8A8, 0.4 + 0.25 * sin(t * 1.7))
+        }
+        9 => {
+            in_put(mut g, a, X_RM9, 0.0, 0.0)
+            in_glow(mut g, a, 179.0, 100.0, 92.0 + 40.0 * hot, 0xC04A1E, 0.6)
+            in_with(mut g, a, X_RM9RING, 179.0, 100.0, t * 0.5 + 8.0 * hot * k.act, 1.0, 1.0)
+            in_with(mut g, a, X_RM9RING2, 179.0, 100.0, -t * 0.9 - 9.0 * hot * k.act, 1.0, 1.0)
+            in_glow(mut g, a, 179.0, 100.0, 60.0, 0xFFF2A8, 0.7 + 0.2 * sin(t * 5.0))
+            let s = 0.8 + 0.06 * sin(t * 5.0) + 0.25 * hot
+            in_with(mut g, a, X_RM9STAR, 179.0, 100.0, 0.12 * sin(t * 2.0), s, s)
+            if two { in_put(mut g, a, X_RM9B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM9C, 0.0, 0.0) }
+        }
+        10 => {
+            in_put(mut g, a, X_RM10, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM10B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM10C, 0.0, 0.0) }
+            let (hi, lo) = (hex(0xB8C86A).with_alpha(0.5), hex(0xB8C86A).with_alpha(0.08))
+            g.blend(.Add)
+            g.quad(a.white, b2d.Corner { x: 146.0, y: 93.0, color: hi }, b2d.Corner { x: 218.0, y: 93.0, color: hi }, b2d.Corner { x: 226.0, y: 192.0, color: lo }, b2d.Corner { x: 138.0, y: 192.0, color: lo })
+            g.blend(.Alpha)
+            in_with(mut g, a, X_RM10BOOT, 162.0 + 5.0 * sin(t), 152.0 + 16.0 * sin(t * 0.8), t * 0.6, 0.9, 0.9)
+            in_with(mut g, a, X_RM10DUCK, 200.0 + 5.0 * cos(t * 0.9), 140.0 + 18.0 * cos(t * 0.7) - 26.0 * hot * abs(sin(k.act * 7.0)), 0.4 * sin(t * 1.2) + 6.0 * hot * k.act, 1.0, 1.0)
+        }
+        11 => {
+            in_put(mut g, a, X_RM11, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM11B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM11C, 0.0, 0.0) }
+            let turn = (t * 1.6 + 6.0 * hot * k.act) % TURN
+            for i in 0..4u32 { g.color(hex(0x9AC04A).with_alpha(0.34 - 0.08 * i.to_f32())); g.pie(205.0, 104.0, 49.0, turn - 0.22 * (i + 1).to_f32(), turn - 0.22 * i.to_f32()) }
+            for (dx, dy) in [(20.0f32, -18.0f32), (-26.0, 10.0), (8.0, 30.0)] {
+                let late = (turn - atan2(dy, dx) + TURN * 2.0) % TURN
+                g.color(hex(0xE0F0A0).with_alpha(rk.max(0.12, 1.0 - late * 0.3)))
+                g.circle(205.0 + dx, 104.0 + dy, 4.0)
+            }
+            in_with(mut g, a, X_RM11DISH, 281.0, 160.0, 0.35 * sin(t * 0.9), 0.75, 0.75)
+        }
+        12 => {
+            if three { in_put(mut g, a, X_RM12C, 0.0, 0.0) }
+            in_put(mut g, a, X_RM12, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM12B, 0.0, 0.0) }
+            in_glow(mut g, a, 101.0, 170.0, 44.0, 0xFF9A3D, 0.5 + 0.15 * sin(t * 7.0))
+            let shake = 0.05 * sin(t * 23.0) * (0.4 + hot)
+            in_with(mut g, a, X_RM12POT, 90.0, 126.0, shake, 0.9, 0.9)
+            in_with(mut g, a, X_RM12LID, 90.0, 97.0 - 5.0 * abs(sin(t * 6.0)) - 26.0 * hot * abs(sin(k.act * 5.0)), shake * 3.0, 0.95, 0.95)
+            in_with(mut g, a, X_RM12POT, 138.0, 126.0, 0.0, 0.62, 0.62)
+            in_steam(mut g, a, 92.0, 88.0, 0xB8A890, t, 60.0, 0.4 + 0.4 * hot)
+            // One drop after the other falls in the jar.
+            let drop = (t * 0.9) % 1.0
+            g.color(hex(0xE0A040))
+            g.ellipse(231.0, 187.0 + 10.0 * drop * drop, 1.8, 3.0)
+        }
+        13 => {
+            in_put(mut g, a, X_RM13, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM13B, 0.0, 0.0); in_glow(mut g, a, 172.0, 40.0, 110.0, 0xE0303A, 0.42) }
+            if three { in_put(mut g, a, X_RM13C, 0.0, 0.0) }
+            if b.plant > 0 {
+                let old = if b.grows == 0 { 1.0 } else { rk.clamp(0.75 - 0.16 * b.grows.to_f32(), 0.3, 0.75) }
+                for i in 0..5u32 {
+                    let px = 116.0 + i.to_f32() * 28.0
+                    let lean = 0.07 * sin(t * 1.6 + i.to_f32())
+                    if old < 0.45 { in_with(mut g, a, X_SPROUT, px, 168.0, lean, 1.0, 1.0) } else { in_with(mut g, a, [X_PLANT1, X_PLANT2, X_PLANT3][((b.plant - 1) % 3).to_u64()], px, 168.0, lean, old * 1.15, old * 1.15) }
+                }
+                if b.grows == 0 { in_glow(mut g, a, 172.0, 130.0, 70.0, 0xFFB45A, 0.26 + 0.12 * sin(t * 3.0)) }
+            }
+            // The can waters by itself.
+            let wx = 150.0 + 44.0 * sin(t * 0.5)
+            in_with(mut g, a, X_RM13CAN, wx, 104.0 + 4.0 * sin(t * 2.0), 0.35 + 0.2 * hot, 0.95, 0.95)
+            g.color(hex(0xA0202A).with_alpha(0.9))
+            for i in 0..4u32 { let p = (t * 1.8 + i.to_f32() * 0.25) % 1.0; g.ellipse(wx + 38.0 + i.to_f32() * 3.0 + 5.0 * p, 100.0 + 58.0 * p * p, 1.8, 3.6) }
+        }
+        14 => {
+            in_put(mut g, a, X_RM14, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM14B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM14C, 0.0, 0.0) }
+            // The thirty lamps of the planets.
+            for i in 0..PLANETS {
+                let (lx, ly) = (194.0 + (i / 5).to_f32() * 15.5, 66.0 + (i % 5).to_f32() * 13.0)
+                g.color(hex(INK))
+                g.circle(lx, ly, 5.6)
+                let on = b.lamps[i]
+                g.color(if on { hex(SUN[i / 5].color) } else { hex(0x3A3032) })
+                g.circle(lx, ly, 3.8)
+                if on { in_glow(mut g, a, lx, ly, 13.0, SUN[i / 5].color, 0.5 + 0.2 * sin(t * 2.0 + i.to_f32())) }
+            }
+            in_with(mut g, a, X_RM14CUP, 232.0, 154.0, 0.12 * hot * sin(k.act * 20.0), 0.36 + 0.24 * hot, 0.36 + 0.24 * hot)
+        }
+        15 => {
+            in_put(mut g, a, X_RM15, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM15B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM15C, 0.0, 0.0) }
+            let bx = 180.0 + 66.0 * sin(t * 0.6)
+            in_with(mut g, a, X_RM15BALL, bx, IN_FLOOR - 10.0 - 24.0 * abs(sin(t * 2.4)) * (0.3 + hot), bx * 0.06, 1.0, 1.0)
+            room_pets(mut g, a, b, t, hot)
+        }
+        16 => {
+            in_put(mut g, a, X_RM16, 0.0, 0.0)
+            let c = [0xE0601Eu32, 0xF0801E, 0xFFA83A][std.num.min(2, level - std.num.min(level, 1)).to_u64()]
+            let up = 92.0 - 6.0 * hot * abs(sin(k.act * 9.0))
+            rk.sky(mut g, a.white, 176.0, up, 92.0, 92.0, hex(c).mix(hex(0xFFE08A), 0.4).with_alpha(0.95), hex(c).mix(hex(0x6A1408), 0.5))
+            g.color(hex(0xFFE8A0).with_alpha(0.6))
+            for i in 0..8u32 { let p = (t * (0.35 + hot) + i.to_f32() * 0.137) % 1.0; g.circle(188.0 + ((i * 29) % 70).to_f32() + 3.0 * sin(t * 3.0 + i.to_f32()), 176.0 - 82.0 * p, 2.0 + 2.6 * p) }
+            in_glow(mut g, a, 222.0, 130.0, 74.0, c, 0.5 + 0.4 * hot)
+            draw_item(mut g, a, 15, 222.0, 132.0 + 5.0 * sin(t * 1.5), 0.9)
+            in_put(mut g, a, X_RM16TANK, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM16B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM16C, 0.0, 0.0) }
+            in_steam(mut g, a, 84.0, 124.0, 0x8A7A6E, t, 60.0, 0.5)
+            in_glow(mut g, a, 84.0, 128.0, 26.0, 0xFF7A2A, 0.6)
+            room_sparks(mut g, 222.0, 92.0, t, 0xFFC06A)
+        }
+        17 => {
+            in_put(mut g, a, X_RM17, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM17B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM17C, 0.0, 0.0) }
+            for i in 0..std.num.min(3, level) { in_with(mut g, a, X_DRONE, 98.0, 58.0 + i.to_f32() * 58.0, 0.0, 0.62, 0.62) }
+            let (dx, dy) = (222.0 + 30.0 * sin(t * 0.9), 128.0 + 10.0 * sin(t * 1.9))
+            in_with(mut g, a, X_DRONE, dx, dy - 20.0 * hot, 0.12 * cos(t * 0.9) + TURN * rk.smooth(k.act * 1.2) * (if k.act < 2.0 { 1.0 } else { 0.0 }), if cos(t * 0.9) > 0.0 { 0.95 } else { -0.95 }, 0.95)
+            g.color(hex(0xBFE8FF).with_alpha(0.35))
+            for s in [-23.0f32, 23.0] { g.ellipse(dx + s * 0.95, dy - 23.0 - 20.0 * hot, 17.0, 3.0) }
+        }
+        18 => {
+            in_put(mut g, a, X_RM18, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM18B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM18C, 0.0, 0.0) }
+            let sx = 212.0 + 30.0 * sin(t * (0.8 + 2.0 * hot))
+            in_glow(mut g, a, sx, 160.0, 46.0, 0xF0DCA0, 0.6)
+            in_put(mut g, a, X_RM18SCAN, sx, 146.0)
+        }
+        19 => {
+            in_put(mut g, a, X_RM19, 0.0, 0.0)
+            in_with(mut g, a, X_RM19FAN, 118.0, 80.0, t * (3.0 + 9.0 * hot), 1.0, 1.0)
+            in_with(mut g, a, X_RM19FAN, 212.0, 60.0, -t * (4.0 + 9.0 * hot), 0.56, 0.56)
+            if two { in_put(mut g, a, X_RM19B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM19C, 0.0, 0.0) }
+            in_with(mut g, a, X_RM19LUNG, 210.0, IN_FLOOR, 0.0, 0.9, 1.35 + 0.35 * sin(t * 1.6))
+            g.color(hex(0xB0A898).with_alpha(0.5))
+            g.line_width(2.5)
+            for i in 0..3u32 { let p = (t * 0.7 + i.to_f32() * 0.33) % 1.0; let ly = 60.0 + i.to_f32() * 18.0; g.line(166.0 + 60.0 * p, ly, 176.0 + 72.0 * p, ly + 2.0 * sin(t * 6.0)) }
+        }
+        20 => {
+            in_put(mut g, a, X_RM20, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM20B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM20C, 0.0, 0.0) }
+            let beat = 1.0 + 0.14 * rk.max(0.0, sin(t * 9.0))
+            in_with(mut g, a, X_RM20CONE, 271.0, 128.0, 0.0, 0.95 * beat, 0.95 * beat)
+            in_with(mut g, a, X_RM20CONE, 271.0, 172.0, 0.0, 1.15 * beat, 1.15 * beat)
+            in_with(mut g, a, X_RM20BALL, 170.0, 12.0, 0.04 * sin(t), 0.85, 0.85)
+            for i in 0..5u32 { let q = t * 0.8 + i.to_f32() * 1.257; in_glow(mut g, a, 176.0 + 90.0 * cos(q), 120.0 + 52.0 * sin(q * 1.3), 15.0, [0xC0403Au32, 0xB8A060, 0xFFE08A, 0x8A8A3A, 0x8E3A1E][i.to_u64()], 0.4) }
+            in_glow(mut g, a, 104.0, 100.0, 60.0, 0xFFC060, 0.4 + 0.2 * sin(t * 4.5))
+            for i in 0..3u32 { let p = (t * 0.35 + i.to_f32() * 0.33) % 1.0; g.color(hex([0xC8B890u32, 0x9A8A70, 0xD8C8A0][i.to_u64()]).with_alpha(rk.min(1.0, (1.0 - p) * 3.0))); rk.put_with(mut g, a.inside.p[X_RM20NOTE], 140.0 + 16.0 * sin(t * 2.0 + i.to_f32() * 2.0) + i.to_f32() * 8.0, 96.0 - 60.0 * p, 0.3 * sin(t * 3.0 + i.to_f32()), 0.8, 0.8) }
+        }
+        21 => {
+            in_put(mut g, a, X_RM21, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM21B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM21C, 0.0, 0.0); in_glow(mut g, a, 180.0, 40.0, 70.0, 0xE0502A, if sin(t * 1.3) > 0.93 && sin(t * 40.0) > 0.0 { 0.1 } else { 0.5 }) }
+            in_glow(mut g, a, 180.0, 100.0, 110.0, 0xFFA85A, 0.2)
+        }
+        22 => {
+            in_put(mut g, a, X_RM22, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM22B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM22C, 0.0, 0.0) }
+            in_with(mut g, a, X_RM22SCOPE, 184.0, 146.0, 0.12 * sin(t * 0.6) - 0.2 * hot * sin(k.act * 6.0), 1.0, 1.0)
+        }
+        23 => {
+            in_put(mut g, a, X_RM23, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM23B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM23C, 0.0, 0.0); in_glow(mut g, a, 136.0, 60.0, 60.0, 0xFFB45A, 0.45) }
+            in_glow(mut g, a, 80.0, 144.0, 30.0 + 2.0 * sin(t * 9.0), 0xFFA23A, 0.6)
+            room_rat(mut g, t + 5.0, 66.0, 170.0)
+        }
+        24 => {
+            in_put(mut g, a, X_RM24, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM24B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM24C, 0.0, 0.0) }
+            in_with(mut g, a, X_RM24GUN, 206.0 - 22.0 * hot * hot, 122.0 + 1.0 * sin(t * 2.0), 0.0, 1.0, 1.0)
+            if hot > 0.0 { in_glow(mut g, a, 292.0, 122.0, 110.0 * hot, 0xFFB060, hot); in_steam(mut g, a, 280.0, 110.0, 0x9A8A80, t * 2.0, 60.0, hot) }
+        }
+        25 => {
+            in_put(mut g, a, X_RM25, 0.0, 0.0)
+            if two { in_put(mut g, a, X_RM25B, 0.0, 0.0) }
+            if three { in_put(mut g, a, X_RM25C, 0.0, 0.0) }
+            room_water(mut g, a, t, 146.0, 0.95)
+            in_with(mut g, a, X_RM25RING, 130.0 + 8.0 * sin(t * 0.7), 152.0 + 2.5 * sin(t * 2.0), 0.08 * sin(t * 1.4), 1.0, 1.0)
+        }
+        _ => {}
+    }
+    // A room is darker when nobody is in it, so that one sees where the hauler is.
+    if k.dark > 0.01 { g.color(hex(0x07050A).with_alpha(k.dark)); g.rect(0.0, 0.0, IN_WIDE, IN_FLOOR + 6.0) }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}
+/// The crate that nobody opens. It has a seal of the Company, and light comes out of it at the edges.
+fn room_sealed(mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    in_glow(mut g, a, 92.0, 186.0, 52.0, 0xFF5A1E, 0.34 + 0.14 * sin(t * 1.1))
+    g.color(hex(INK))
+    g.round_rect(66.0, 160.0, 52.0, 46.0, 3.0)
+    g.color(hex(0x2E2A30))
+    g.rect(69.0, 163.0, 46.0, 40.0)
+    g.color(hex(0x46404A))
+    g.rect(69.0, 163.0, 14.0, 40.0)
+    g.color(hex(0xFF7A2A).with_alpha(0.6 + 0.3 * sin(t * 1.1)))
+    g.rect(69.0, 172.0, 46.0, 2.0)
+    g.color(hex(INK))
+    g.rect(86.0, 160.0, 12.0, 46.0)
+    g.rect(66.0, 184.0, 52.0, 9.0)
+    g.color(hex(0x6A5A44))
+    g.rect(89.0, 162.0, 6.0, 42.0)
+    g.rect(68.0, 186.5, 48.0, 4.0)
+    g.color(hex(INK))
+    g.circle(92.0, 188.0, 10.0)
+    g.color(hex(0x9E1420))
+    g.circle(92.0, 188.0, 7.4)
+    g.color(hex(INK))
+    g.rect(88.0, 187.0, 8.0, 2.4)
+    g.color(hex(0xFFFFFF))
+}
+/// A rat that runs through the room now and then.
+fn room_rat(mut g: b2d.Game, t: f32, x0: f32, x1: f32) needs { b2d.Host } {
+    let p = (t * 0.09) % 1.0
+    if p > 0.22 { return }
+    let k = p / 0.22
+    let back = (t * 0.09).to_u32() % 2 == 1
+    let x = if back { rk.mix(x1, x0, k) } else { rk.mix(x0, x1, k) }
+    let s: f32 = if back { -1.0 } else { 1.0 }
+    let y = IN_FLOOR - 4.0 - abs(sin(t * 30.0)) * 1.5
+    g.color(hex(INK))
+    g.ellipse(x, y, 8.5, 4.6)
+    g.circle(x + s * 8.0, y - 0.5, 3.4)
+    g.circle(x + s * 6.0, y - 4.0, 2.2)
+    g.line_width(1.8)
+    g.arc(x - s * 13.0, y + 1.0, 6.0, 3.5, 6.0)
+    g.color(hex(0x4A3E44))
+    g.ellipse(x - s * 1.0, y - 1.0, 6.4, 2.8)
+    g.color(hex(0xD0402A))
+    g.circle(x + s * 9.0, y - 1.2, 0.9)
+    g.color(hex(0xFFFFFF))
+}
+/// What stands in front of the people.
+fn draw_room_front(mut g: b2d.Game, a: Art, room: u32, x: f32, y: f32, k: RoomView) needs { b2d.Host } {
+    let t = k.t + k.nth.to_f32() * 1.9
+    let hot = rk.clamp(1.0 - k.act * 0.7, 0.0, 1.0)
+    g.push()
+    g.move_by(x, y)
+    match room {
+        3 => if k.bed { in_put(mut g, a, X_RM3QUILT, 0.0, 0.0) }
+        21 => { in_put(mut g, a, X_RM21FRONT, 0.0, 0.0); if k.dark > 0.01 { g.color(hex(0x07050A).with_alpha(k.dark)); g.round_rect(68.0, 154.0, 224.0, 52.0, 4.0) } }
+        25 => {
+            room_water(mut g, a, t + 2.0, 160.0, 0.8)
+            in_with(mut g, a, X_RM10DUCK, 226.0 + 12.0 * sin(t * 0.5), 156.0 + 3.0 * sin(t * 2.0 + 1.0) - 20.0 * hot, 0.1 * sin(t * 1.7), 1.1, 1.1)
+            in_put(mut g, a, X_RM25RIM, 0.0, 0.0)
+            in_steam(mut g, a, 120.0, 140.0, 0xA8A890, t, 80.0, 0.3)
+            in_steam(mut g, a, 214.0, 140.0, 0xA8A890, t + 1.3, 90.0, 0.3)
+            if hot > 0.0 { g.color(hex(0x9AA870).with_alpha(hot)); for i in 0..10u32 { let q = -0.4 - 0.26 * i.to_f32(); let far = k.act * 110.0; g.circle(176.0 + cos(q) * far, 164.0 + sin(q) * far + k.act * k.act * 160.0, 4.0 + 2.0 * (i % 3).to_f32()) } }
+            if k.dark > 0.01 { g.color(hex(0x07050A).with_alpha(k.dark)); g.rect(58.0, 156.0, 238.0, 50.0) }
+        }
+        _ => {}
+    }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}
+fn room_water(mut g: b2d.Game, a: Art, t: f32, top: f32, k: f32) needs { b2d.Host } {
+    let (hi, lo) = (hex(0x5A6A3E).with_alpha(k), hex(0x241E14).with_alpha(rk.min(1.0, k + 0.1)))
+    for i in 0..8u32 {
+        let (x0, x1) = (68.0 + i.to_f32() * 27.25, 68.0 + (i + 1).to_f32() * 27.25)
+        let (y0, y1) = (top + 3.0 * sin(t * 2.0 + x0 * 0.05), top + 3.0 * sin(t * 2.0 + x1 * 0.05))
+        g.quad(a.white, b2d.Corner { x: x0, y: y0, color: hi }, b2d.Corner { x: x1, y: y1, color: hi }, b2d.Corner { x: x1, y: IN_FLOOR, color: lo }, b2d.Corner { x: x0, y: IN_FLOOR, color: lo })
+        g.color(hex(0xA8B080).with_alpha(0.8))
+        g.line_width(3.0)
+        g.line(x0, y0, x1, y1)
+    }
+}
+fn room_sparks(mut g: b2d.Game, x: f32, y: f32, t: f32, color: u32) needs { b2d.Host } {
+    g.color(hex(color))
+    for i in 0..6u32 {
+        let p = (t * 2.3 + i.to_f32() * 0.17) % 1.0
+        let q = -0.4 - 2.3 * ((i * 7) % 6).to_f32() / 6.0
+        g.circle(x + cos(q) * 42.0 * p, y + sin(q) * 34.0 * p + 40.0 * p * p, 2.6 * (1.0 - p))
+    }
+}
+fn room_bolt(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, t: f32) needs { b2d.Host } {
+    g.color(hex(0xDDF3FF).with_alpha(0.9))
+    g.line_width(2.6)
+    let (px, py) = (x0, y0)
+    for i in 1..6u32 {
+        let p = i.to_f32() / 5.0
+        let k = if i == 5 { 0.0 } else { 9.0 }
+        let (nx, ny) = (x0 + (x1 - x0) * p, y0 + (y1 - y0) * p + k * sin(floor(t * 18.0) * 2.3 + i.to_f32() * 4.1))
+        g.line(px, py, nx, ny)
+        px = nx
+        py = ny
+    }
+}
+/// The boxes in the racks. Each good has at least one, and much of a good has more. Each hold shows at most twelve boxes.
+fn room_boxes(mut g: b2d.Game, a: Art, b: Book, nth: u32) needs { b2d.Host } {
+    let at: u32 = 0
+    let holds = std.num.max(1, b.ship.count(R_HOLD))
+    for i in 0..ITEMS {
+        let n = b.hold[i]
+        if n == 0 { continue }
+        for _ in 0..std.num.min(4, 1 + n / 14) {
+            if at % holds == nth && at / holds < 12 {
+                let k = at / holds
+                let (x, y) = ([98.0f32, 146.0, 204.0, 252.0][(k % 4).to_u64()], [206.0f32, 140.0, 80.0][(k / 4).to_u64()])
+                in_with(mut g, a, [X_CRATE0, X_CRATE1, X_CRATE2][ITEM[i].kind.to_u64()], x, y, 0.0, 1.0, 1.0)
+                draw_item(mut g, a, i.to_u32(), x, y - 19.0, 0.62)
+            }
+            at += 1
+        }
+    }
+}

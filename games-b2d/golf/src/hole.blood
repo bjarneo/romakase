@@ -1,0 +1,562 @@
+/// One hole: its floor, walls, heights, zones and the things on it. art/holes.py writes the file that this reads.
+namespace game
+
+/// The camera looks from above at an angle: ways to the north are drawn at this part of their size.
+const Q: f32 = 0.8
+/// The radius of the ball and of the cup, and the height of a wall.
+const BALL: f32 = 14.0
+const CUP: f32 = 21.0
+const WALL: f32 = 15.0
+/// How thick a wall is.
+const THICK: f32 = 16.0
+
+const SAND: u32 = 1
+const ICE: u32 = 2
+const WATER: u32 = 3
+const BOOST: u32 = 4
+const BELT: u32 = 5
+const PLANK: u32 = 6
+
+const TAU: f32 = 6.2831853
+
+/// A piece of a wall. The floor is on the side of the normals.
+@derive(Copy)
+struct Seg {
+    x0: f32
+    y0: f32
+    x1: f32
+    y1: f32
+    /// The normals at both ends: on a curve they turn from piece to piece, so that a ball leaves a round wall well.
+    nx0: f32
+    ny0: f32
+    nx1: f32
+    ny1: f32
+    /// How to go 1 unit away from the floor at both ends.
+    ox0: f32
+    oy0: f32
+    ox1: f32
+    oy1: f32
+    long: f32
+    /// The way along the wall from the start of its line, for joints and stripes.
+    along: f32
+    /// A ball in the air flies over it.
+    low: bool
+    /// The number of its closed line: 0 is the outer one.
+    line: u32
+}
+
+/// What makes the ground higher or lower: 0 is a hill, 1 a high round place, 2 a ramp, and 3 a ramp to jump from.
+@derive(Copy)
+struct Rise { kind: u32, x: f32, y: f32, a: f32, b: f32, c: f32, d: f32, e: f32 }
+
+struct Zone {
+    kind: u32
+    /// The direction and the strength.
+    a: f32
+    b: f32
+    skin: u32
+    dx: f32
+    dy: f32
+    period: f32
+    phase: f32
+    points: Vec<f32>
+    x0: f32
+    y0: f32
+    x1: f32
+    y1: f32
+    /// Its middle.
+    mx: f32
+    my: f32
+    /// What a player sees of it: the lines around it, and triangles.
+    edges: Vec<Vec<f32>>
+    mesh: Vec<f32>
+}
+
+@derive(Copy, Eq)
+enum Kind { Bump, Post, Spin, Slide, Gate, Mill, Pipe, Cannon, Mole, Loop, Magnet, Swirl, Jelly }
+
+@derive(Copy)
+struct Thing {
+    kind: Kind
+    x: f32
+    y: f32
+    a: f32
+    b: f32
+    c: f32
+    d: f32
+    e: f32
+    f: f32
+    g: f32
+    skin: u32
+}
+
+@derive(Copy)
+struct Prop { name: u64, x: f32, y: f32, sx: f32, sy: f32 }
+@derive(Copy)
+struct Fan { name: u64, x: f32, y: f32 }
+@derive(Copy)
+struct Link { x0: f32, y0: f32, x1: f32, y1: f32 }
+
+struct Hole {
+    theme: u32
+    n: u32
+    par: u32
+    name: str
+    x0: f32
+    y0: f32
+    x1: f32
+    y1: f32
+    tee_x: f32
+    tee_y: f32
+    cup_x: f32
+    cup_y: f32
+    deck: bool
+    segs: Vec<Seg>
+    /// Triangles, six numbers each: the floor, and the tops of the islands with their kind.
+    floor: Vec<f32>
+    isles: Vec<Vec<f32>>
+    isle_kind: Vec<str>
+    /// What each closed line of walls is: "none", or the kind of its island.
+    line_kind: Vec<str>
+    /// Islands that touch the outer wall: their kind, their line and their triangles.
+    cover_kind: Vec<str>
+    covers: Vec<Vec<f32>>
+    lids: Vec<Vec<f32>>
+    areas: Vec<Vec<f32>>
+    fills: Vec<Vec<f32>>
+    far: [f32; 4]
+    rises: Vec<Rise>
+    zones: Vec<Zone>
+    things: Vec<Thing>
+    links: Vec<Link>
+    props: Vec<Prop>
+    fans: Vec<Fan>
+    names: Vec<str>
+    /// The floor of a ship goes up and down: how hard, how long, the direction, and where it starts.
+    tilt: f32
+    tilt_time: f32
+    tilt_x: f32
+    tilt_y: f32
+    tilt_phase: f32
+    /// Which walls are near each square of 40 units.
+    near: Vec<Vec<u32>>
+    near_w: u64
+    near_h: u64
+    /// How far it is to the cup from each square of 20 units, and how wide this map is.
+    way: Vec<f32>
+    way_w: u64
+    way_h: u64
+}
+
+/// Read words and numbers from a text, without a copy.
+struct Reader { data: Vec<u8>, at: u64 }
+
+fn Reader.new(move data: Vec<u8>) -> Reader { Reader { data: move data, at: 0 } }
+fn Reader.done(r: Reader) -> bool { r.at >= r.data.len() }
+/// Go to the next word of this line. Returns false at the end of the line.
+fn Reader.more(mut r: Reader) -> bool {
+    while r.at < r.data.len() && r.data[r.at] == ' ' { r.at += 1 }
+    r.at < r.data.len() && r.data[r.at] != '\n'
+}
+fn Reader.word(mut r: Reader) -> str {
+    if !r.more() { return "" }
+    let from = r.at
+    while r.at < r.data.len() && r.data[r.at] != ' ' && r.data[r.at] != '\n' { r.at += 1 }
+    std.text.from_utf8_slice(r.data.view_of()[from..r.at]) ?? ""
+}
+fn Reader.num(mut r: Reader) -> f32 {
+    if !r.more() { return 0.0 }
+    let sign: f32 = 1.0
+    if r.data[r.at] == '-' { sign = -1.0; r.at += 1 }
+    let v: f32 = 0.0
+    let part: f32 = 0.0
+    while r.at < r.data.len() {
+        let c = r.data[r.at]
+        if c == '.' { part = 1.0; r.at += 1; continue }
+        if c < '0' || c > '9' { break }
+        if part > 0.0 { part *= 0.1; v += (c - '0').to_f32() * part } else { v = v * 10.0 + (c - '0').to_f32() }
+        r.at += 1
+    }
+    v * sign
+}
+fn Reader.whole(mut r: Reader) -> u32 { rk.max(0.0, r.num() + 0.5).to_u32() }
+fn Reader.line(mut r: Reader) {
+    while r.at < r.data.len() && r.data[r.at] != '\n' { r.at += 1 }
+    r.at += 1
+}
+fn Reader.nums(mut r: Reader) -> Vec<f32> {
+    let v: Vec<f32> = []
+    while r.more() { v.push(r.num()) }
+    v
+}
+
+/// All holes: where each one starts in the file, its course, its par and its name.
+struct Book { file: Reader, at: Vec<u64>, par: Vec<u32>, name: Vec<str> }
+
+fn Book.load() -> Book needs { b2d.Host } fails { b2d.Error } {
+    let file = Reader.new(b2d.read_file("holes.txt")?)
+    let b = Book { file: move file, at: [], par: [], name: [] }
+    while !b.file.done() {
+        let at = b.file.at
+        if b.file.word() == "hole" {
+            b.at.push(at)
+            let _ = b.file.num()
+            let _ = b.file.num()
+            b.par.push(b.file.whole())
+            b.name.push(b.file.word().replace("_", " "))
+        }
+        b.file.line()
+    }
+    b
+}
+
+fn kind_of(w: str) -> Option<Kind> {
+    match w {
+        "bump" => .Some(.Bump), "post" => .Some(.Post), "spin" => .Some(.Spin), "slide" => .Some(.Slide), "gate" => .Some(.Gate), "mill" => .Some(.Mill), "pipe" => .Some(.Pipe)
+        "cannon" => .Some(.Cannon), "mole" => .Some(.Mole), "ring" => .Some(.Loop), "magnet" => .Some(.Magnet), "swirl" => .Some(.Swirl), "jelly" => .Some(.Jelly), _ => .None
+    }
+}
+
+/// Read hole number `i` of all holes: 9 for each course.
+fn Book.hole(mut book: Book, i: u64) -> Hole {
+    book.file.at = book.at[i]
+    let h = Hole {
+        theme: (i / 9).to_u32(), n: (i % 9).to_u32(), par: book.par[i], name: book.name[i].clone(), x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0, tee_x: 0.0, tee_y: 0.0, cup_x: 0.0, cup_y: 0.0, deck: false
+        segs: [], floor: [], isles: [], isle_kind: [], line_kind: [], cover_kind: [], covers: [], lids: [], areas: [], fills: [], far: [0.0, 0.0, 0.0, 0.0], rises: [], zones: [], things: [], links: [], props: [], fans: [], names: []
+        tilt: 0.0, tilt_time: 1.0, tilt_x: 0.0, tilt_y: 0.0, tilt_phase: 0.0, near: [], near_w: 0, near_h: 0, way: [], way_w: 0, way_h: 0
+    }
+    let lines: u32 = 0
+    book.file.line()
+    while !book.file.done() {
+        let w = book.file.word()
+        if w == "end" { break }
+        if w == "box" { h.x0 = book.file.num(); h.y0 = book.file.num(); h.x1 = book.file.num(); h.y1 = book.file.num() }
+        else if w == "tee" { h.tee_x = book.file.num(); h.tee_y = book.file.num() }
+        else if w == "cup" { h.cup_x = book.file.num(); h.cup_y = book.file.num() }
+        else if w == "deck" { h.deck = book.file.num() > 0.5 }
+        else if w == "loop" { read_loop(mut h, mut book.file, lines); lines += 1 }
+        else if w == "isle" { h.isle_kind.push(book.file.word()); h.isles.push(book.file.nums()) }
+        else if w == "cover" { h.cover_kind.push(book.file.word()); h.covers.push(book.file.nums()) }
+        else if w == "lid" { h.lids.push(book.file.nums()) }
+        else if w == "floor" { let more = book.file.nums(); for v in more { h.floor.push(v) } }
+        else if w == "area" { let _ = book.file.num(); h.areas.push(book.file.nums()) }
+        else if w == "fill" { let _ = book.file.num(); h.fills.push(book.file.nums()) }
+        else if w == "far" { for k in 0..4u64 { h.far[k] = book.file.num() } }
+        else if w == "hill" { let (x, y, r, up) = (book.file.num(), book.file.num(), book.file.num(), book.file.num()); h.rises.push(Rise { kind: 0, x, y, a: r, b: up, c: 0.0, d: 0.0, e: 0.0 }) }
+        else if w == "tier" { let (x, y, r0, r1, up) = (book.file.num(), book.file.num(), book.file.num(), book.file.num(), book.file.num()); h.rises.push(Rise { kind: 1, x, y, a: r0, b: r1, c: up, d: 0.0, e: 0.0 }) }
+        else if w == "ramp" || w == "kick" {
+            let (x, y, x1, y1, half, up, flat) = (book.file.num(), book.file.num(), book.file.num(), book.file.num(), book.file.num(), book.file.num(), book.file.num())
+            h.rises.push(Rise { kind: if w == "ramp" { 2 } else { 3 }, x, y, a: x1 - x, b: y1 - y, c: half, d: up, e: flat })
+        }
+        else if w == "tilt" {
+            h.tilt = book.file.num()
+            h.tilt_time = book.file.num()
+            let a = book.file.num()
+            h.tilt_x = std.f32.cos(a)
+            h.tilt_y = std.f32.sin(a)
+            h.tilt_phase = book.file.num()
+        }
+        else if w == "link" { let (x0, y0, x1, y1) = (book.file.num(), book.file.num(), book.file.num(), book.file.num()); h.links.push(Link { x0, y0, x1, y1 }) }
+        else if w == "zone" {
+            let z = Zone { kind: book.file.whole(), a: book.file.num(), b: book.file.num(), skin: book.file.whole(), dx: book.file.num(), dy: book.file.num(), period: book.file.num(), phase: book.file.num(), points: book.file.nums(), x0: 1.0e9, y0: 1.0e9, x1: -1.0e9, y1: -1.0e9, mx: 0.0, my: 0.0, edges: [], mesh: [] }
+            let n = z.points.len() / 2
+            for k in 0..n {
+                let (x, y) = (z.points[k * 2], z.points[k * 2 + 1])
+                z.x0 = rk.min(z.x0, x)
+                z.y0 = rk.min(z.y0, y)
+                z.x1 = rk.max(z.x1, x)
+                z.y1 = rk.max(z.y1, y)
+                z.mx += x / n.to_f32()
+                z.my += y / n.to_f32()
+            }
+            h.zones.push(move z)
+        }
+        else if w == "edge" { let last = h.zones.len() - 1; h.zones[last].edges.push(book.file.nums()) }
+        else if w == "mesh" { let last = h.zones.len() - 1; let more = book.file.nums(); for v in more { h.zones[last].mesh.push(v) } }
+        else if w == "prop" || w == "fan" {
+            let name = book.file.word()
+            let at: u64 = h.names.len()
+            for k in 0..h.names.len() { if h.names[k] == name { at = k } }
+            if at == h.names.len() { h.names.push(name.clone()) }
+            let (x, y) = (book.file.num(), book.file.num())
+            if w == "fan" { h.fans.push(Fan { name: at, x, y }) } else { let (sx, sy) = (book.file.num(), book.file.num()); h.props.push(Prop { name: at, x, y, sx, sy }) }
+        }
+        else if kind_of(w) is .Some(kind) {
+            let v = book.file.nums()
+            let last = v.len() - 1
+            while v.len() < 11 { v.push(0.0) }
+            // The last number of most things is their look.
+            let skin: u32 = match kind { .Loop => 0, .Swirl => 0, .Jelly => 0, .Spin => v[7].to_u32(), _ => rk.max(0.0, v[last]).to_u32() }
+            h.things.push(Thing { kind, x: v[0], y: v[1], a: v[2], b: v[3], c: v[4], d: v[5], e: v[6], f: v[7], g: v[8], skin })
+        }
+        book.file.line()
+    }
+    h.sort_walls()
+    h.find_way()
+    h
+}
+
+fn read_loop(mut h: Hole, mut r: Reader, line: u32) {
+    h.line_kind.push(r.word())
+    let _ = r.num()
+    let v = r.nums()
+    let n = v.len() / 5
+    let first = h.segs.len()
+    let along: f32 = 0.0
+    for i in 0..n {
+        let k = (i + 1) % n
+        let (x0, y0, x1, y1) = (v[i * 5], v[i * 5 + 1], v[k * 5], v[k * 5 + 1])
+        let long = rk.max(0.01, std.f32.hypot(x1 - x0, y1 - y0))
+        let (nx, ny) = ((y1 - y0) / long, (x0 - x1) / long)
+        h.segs.push(Seg { x0, y0, x1, y1, nx0: nx, ny0: ny, nx1: nx, ny1: ny, ox0: v[i * 5 + 2], oy0: v[i * 5 + 3], ox1: v[k * 5 + 2], oy1: v[k * 5 + 3], long, along, low: v[i * 5 + 4] > 0.5, line })
+        along += long
+    }
+    // Short pieces next to each other are a curve: their normals flow into each other.
+    let short: f32 = 22.0
+    for i in 0..n {
+        let a = h.segs[first + i]
+        let b = h.segs[first + (i + 1) % n]
+        let (an, bn) = ((a.y1 - a.y0) / a.long, (a.x0 - a.x1) / a.long)
+        let (cn, dn) = ((b.y1 - b.y0) / b.long, (b.x0 - b.x1) / b.long)
+        if an * cn + bn * dn < 0.9 { continue }
+        let (x, y) = if a.long > short && b.long <= short { (an, bn) } else if b.long > short && a.long <= short { (cn, dn) } else if a.long <= short { ((an + cn) * 0.5, (bn + dn) * 0.5) } else { continue }
+        let l = std.f32.hypot(x, y)
+        if a.long <= short { a.nx1 = x / l; a.ny1 = y / l; h.segs[first + i] = a }
+        if b.long <= short { b.nx0 = x / l; b.ny0 = y / l; h.segs[first + (i + 1) % n] = b }
+    }
+}
+
+const NEAR: f32 = 40.0
+fn Hole.sort_walls(mut h: Hole) {
+    h.near_w = ((h.x1 - h.x0) / NEAR).to_u64() + 3
+    h.near_h = ((h.y1 - h.y0) / NEAR).to_u64() + 3
+    let near: Vec<Vec<u32>> = []
+    for j in 0..h.near_h {
+        for i in 0..h.near_w {
+            let (cx, cy) = (h.x0 + (i.to_f32() - 0.5) * NEAR, h.y0 + (j.to_f32() - 0.5) * NEAR)
+            let list: Vec<u32> = []
+            for k in 0..h.segs.len() { if seg_far(h.segs[k], cx, cy) < NEAR * 0.72 + BALL + 8.0 { list.push(k.to_u32()) } }
+            near.push(move list)
+        }
+    }
+    h.near = move near
+}
+/// The number of the square with the walls near a point.
+@inline
+fn Hole.cell(h: Hole, x: f32, y: f32) -> u64 {
+    let i = rk.clamp((x - h.x0) / NEAR + 1.0, 0.0, h.near_w.to_f32() - 1.0).to_u64()
+    let j = rk.clamp((y - h.y0) / NEAR + 1.0, 0.0, h.near_h.to_f32() - 1.0).to_u64()
+    j * h.near_w + i
+}
+/// How far a point is from a line between two points.
+fn line_far(x0: f32, y0: f32, x1: f32, y1: f32, x: f32, y: f32) -> f32 {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let t = rk.clamp(((x - x0) * dx + (y - y0) * dy) / rk.max(0.0001, dx * dx + dy * dy), 0.0, 1.0)
+    std.f32.hypot(x - x0 - dx * t, y - y0 - dy * t)
+}
+fn seg_far(s: Seg, x: f32, y: f32) -> f32 { line_far(s.x0, s.y0, s.x1, s.y1, x, y) }
+
+/// Whether a point is on the floor.
+fn Hole.inside(h: Hole, x: f32, y: f32) -> bool {
+    let odd = false
+    for s in h.segs { if (s.y0 > y) != (s.y1 > y) && x < (s.x1 - s.x0) * (y - s.y0) / (s.y1 - s.y0) + s.x0 { odd = !odd } }
+    odd
+}
+
+fn in_points(p: Vec<f32>, x: f32, y: f32) -> bool {
+    let odd = false
+    let n = p.len() / 2
+    let (ax, ay) = (p[n * 2 - 2], p[n * 2 - 1])
+    for k in 0..n {
+        let (bx, by) = (p[k * 2], p[k * 2 + 1])
+        if (ay > y) != (by > y) && x < (bx - ax) * (y - ay) / (by - ay) + ax { odd = !odd }
+        ax = bx
+        ay = by
+    }
+    odd
+}
+/// Where a zone that moves is now, and how quickly it goes.
+fn Zone.shift(z: Zone, time: f32) -> (f32, f32, f32, f32) {
+    if z.period <= 0.0 { return (0.0, 0.0, 0.0, 0.0) }
+    let (s, c) = std.f32.sin_cos((time / z.period + z.phase) * TAU)
+    let w = TAU / z.period
+    (z.dx * s, z.dy * s, z.dx * c * w, z.dy * c * w)
+}
+/// The number of the zone at a point, or 99. The last one of the list is on top.
+fn Hole.zone_at(h: Hole, x: f32, y: f32, time: f32) -> u64 {
+    let n = h.zones.len()
+    for k in 0..n {
+        let i = n - 1 - k
+        let (dx, dy, _, _) = h.zones[i].shift(time)
+        let (px, py) = (x - dx, y - dy)
+        if px < h.zones[i].x0 || px > h.zones[i].x1 || py < h.zones[i].y0 || py > h.zones[i].y1 { continue }
+        if in_points(h.zones[i].points, px, py) { return i }
+    }
+    99
+}
+
+// ---------------------------------------------------------------------------------------------- heights
+
+/// The height of the ground, and how it goes up to the right and to the south. `kick`: with the ramps to jump from.
+fn Hole.ground(h: Hole, x: f32, y: f32, kick: bool) -> (f32, f32, f32) {
+    let (up, gx, gy): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for r in h.rises {
+        let (dx, dy) = (x - r.x, y - r.y)
+        match r.kind {
+            0 => {
+                let d2 = dx * dx + dy * dy
+                if d2 >= r.a * r.a { continue }
+                let d = std.f32.sqrt(d2)
+                let (s, c) = std.f32.sin_cos(d / r.a * 3.14159265)
+                up += r.b * (0.5 + 0.5 * c)
+                let k = -r.b * 0.5 * s * 3.14159265 / r.a / rk.max(d, 0.01)
+                gx += dx * k
+                gy += dy * k
+            }
+            1 => {
+                let d = std.f32.hypot(dx, dy)
+                if d >= r.b { continue }
+                if d <= r.a { up += r.c; continue }
+                let t = (d - r.a) / (r.b - r.a)
+                up += r.c * (1.0 - t * t * (3.0 - 2.0 * t))
+                let k = -r.c * 6.0 * t * (1.0 - t) / (r.b - r.a) / rk.max(d, 0.01)
+                gx += dx * k
+                gy += dy * k
+            }
+            _ => {
+                if r.kind == 3 && !kick { continue }
+                let l = std.f32.hypot(r.a, r.b)
+                let (ax, ay) = (r.a / l, r.b / l)
+                let along = dx * ax + dy * ay
+                let side = dx * ay - dy * ax
+                if along <= 0.0 || side > r.c || side < -r.c || along > l + r.e { continue }
+                if along >= l { up += r.d; continue }
+                let t = along / l
+                // A ramp to jump from ends steep. The other one is soft at both ends.
+                if r.kind == 3 { up += r.d * (t * t * 0.4 + t * 0.6); let k = r.d * (0.8 * t + 0.6) / l; gx += ax * k; gy += ay * k }
+                else { up += r.d * t * t * (3.0 - 2.0 * t); let k = r.d * 6.0 * t * (1.0 - t) / l; gx += ax * k; gy += ay * k }
+            }
+        }
+    }
+    (up, gx, gy)
+}
+fn Hole.up(h: Hole, x: f32, y: f32) -> f32 {
+    if h.rises.len() == 0 { return 0.0 }
+    let (up, _, _) = h.ground(x, y, false)
+    up
+}
+
+// ---------------------------------------------------------------------------------------------- the way to the cup
+
+const STEP: f32 = 20.0
+/// Whether a ball can lie here.
+fn Hole.free(h: Hole, x: f32, y: f32) -> bool {
+    if !h.inside(x, y) { return false }
+    for k in h.near[h.cell(x, y)] { if seg_far(h.segs[k.to_u64()], x, y) < BALL - 1.0 { return false } }
+    for t in h.things {
+        if t.kind == .Post && std.f32.hypot(x - t.x, y - t.y) < t.a + BALL { return false }
+        if t.kind == .Bump && std.f32.hypot(x - t.x, y - t.y) < t.a + BALL { return false }
+    }
+    let z = h.zone_at(x, y, 0.0)
+    if z < 99 && h.zones[z].kind == WATER {
+        // A bridge that moves can come here.
+        for q in h.zones { if q.period > 0.0 && x > q.x0 && x < q.x1 { return true } }
+        return false
+    }
+    true
+}
+/// Find how far it is to the cup from everywhere, also through pipes and over jumps.
+fn Hole.find_way(mut h: Hole) {
+    h.way_w = ((h.x1 - h.x0) / STEP).to_u64() + 2
+    h.way_h = ((h.y1 - h.y0) / STEP).to_u64() + 2
+    let (w, n) = (h.way_w, h.way_w * h.way_h)
+    let open: Vec<bool> = Vec.with_capacity(n)
+    for j in 0..h.way_h { for i in 0..w { let (x, y) = (h.x0 + i.to_f32() * STEP, h.y0 + j.to_f32() * STEP); open.push(h.free(x, y)) } }
+    let far = Vec.filled<f32>(n, 1.0e9)
+    // Lists of squares, sorted by their distance in steps of 10: a quick way to always take a near one.
+    let bins: Vec<Vec<u32>> = []
+    for _ in 0..900u32 { bins.push([]) }
+    let first = h.way_cell(h.cup_x, h.cup_y)
+    far[first] = 0.0
+    open[first] = true
+    bins[0].push(first.to_u32())
+    for b in 0..900u64 {
+        let k: u64 = 0
+        while k < bins[b].len() {
+            let at = bins[b][k].to_u64()
+            k += 1
+            let d = far[at]
+            if (d * 0.1).to_u64() != b { continue }
+            let (i, j) = (at % w, at / w)
+            for dj in 0..3u64 {
+                for di in 0..3u64 {
+                    if i + di < 1 || j + dj < 1 || i + di > w || j + dj > h.way_h { continue }
+                    let to = (j + dj - 1) * w + i + di - 1
+                    if !open[to] { continue }
+                    let more = d + (if di != 1 && dj != 1 { 28.3 } else { 20.0 })
+                    if more < far[to] - 0.1 && more < 8990.0 { far[to] = more; bins[(more * 0.1).to_u64()].push(to.to_u32()) }
+                }
+            }
+            for q in h.links {
+                if h.way_cell(q.x1, q.y1) != at { continue }
+                let from = h.way_cell(q.x0, q.y0)
+                let more = d + 60.0
+                if more < far[from] - 0.1 && more < 8990.0 { far[from] = more; open[from] = true; bins[(more * 0.1).to_u64()].push(from.to_u32()) }
+            }
+        }
+    }
+    h.way = move far
+}
+fn Hole.way_cell(h: Hole, x: f32, y: f32) -> u64 {
+    let i = rk.clamp((x - h.x0) / STEP + 0.5, 0.0, h.way_w.to_f32() - 1.0).to_u64()
+    let j = rk.clamp((y - h.y0) / STEP + 0.5, 0.0, h.way_h.to_f32() - 1.0).to_u64()
+    j * h.way_w + i
+}
+/// How far it is to the cup from here, on the floor.
+fn Hole.to_cup(h: Hole, x: f32, y: f32) -> f32 {
+    let best: f32 = 1.0e9
+    let c = h.way_cell(x, y)
+    let (i, j) = (c % h.way_w, c / h.way_w)
+    for dj in 0..3u64 {
+        for di in 0..3u64 {
+            if i + di < 1 || j + dj < 1 || i + di > h.way_w || j + dj > h.way_h { continue }
+            let q = (j + dj - 1) * h.way_w + i + di - 1
+            let (qx, qy) = (h.x0 + (i + di).to_f32() * STEP - STEP, h.y0 + (j + dj).to_f32() * STEP - STEP)
+            best = rk.min(best, h.way[q] + std.f32.hypot(qx - x, qy - y))
+        }
+    }
+    best
+}
+/// Whether a ball can roll straight from one point to another.
+fn Hole.clear(h: Hole, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+    let l = std.f32.hypot(x1 - x0, y1 - y0)
+    let n = (l / 14.0).to_u32() + 1
+    for i in 1..n {
+        let k = i.to_f32() / n.to_f32()
+        if !h.free(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k) { return false }
+    }
+    true
+}
+/// A good first direction: to the cup, or to the farthest point of the way that is free to see.
+fn Hole.hint(h: Hole, x: f32, y: f32) -> f32 {
+    if h.clear(x, y, h.cup_x, h.cup_y) { return std.f32.atan2(h.cup_y - y, h.cup_x - x) }
+    let (px, py, bx, by) = (x, y, h.cup_x, h.cup_y)
+    for _ in 0..70u32 {
+        let c = h.way_cell(px, py)
+        let (i, j) = (c % h.way_w, c / h.way_w)
+        let best = h.way[c]
+        let (nx, ny) = (px, py)
+        for dj in 0..3u64 {
+            for di in 0..3u64 {
+                if i + di < 1 || j + dj < 1 || i + di > h.way_w || j + dj > h.way_h { continue }
+                let q = (j + dj - 1) * h.way_w + i + di - 1
+                if h.way[q] < best { best = h.way[q]; nx = h.x0 + (i + di).to_f32() * STEP - STEP; ny = h.y0 + (j + dj).to_f32() * STEP - STEP }
+            }
+        }
+        if nx == px && ny == py { break }
+        px = nx
+        py = ny
+        if h.clear(x, y, px, py) { bx = px; by = py }
+    }
+    std.f32.atan2(by - y, bx - x)
+}

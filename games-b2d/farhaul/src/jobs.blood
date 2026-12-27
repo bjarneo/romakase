@@ -1,0 +1,143 @@
+/// Contracts of the stations, and what the game tells the journal about all that happens.
+namespace game
+
+const JOBS: u64 = 4
+// The kinds of contracts.
+const J_BRING: u32 = 0
+const J_HUNT: u32 = 1
+const J_PARCEL: u32 = 2
+const J_RAIDERS: u32 = 3
+const J_RESCUE: u32 = 4
+const J_GUEST: u32 = 5
+
+/// `what` is an item, a monster, or nothing. `to` is a planet for a hunt and a rescue, and a station for the others. `from` is the station that pays.
+@derive(Copy)
+struct Job { kind: u32, what: u32, many: u32, got: u32 = 0, to: u32, from: u32, pay: u32 }
+
+fn Job.title(j: Job) -> str {
+    match j.kind {
+        0 => "Bring ${j.many} ${ITEM_NAME[j.what.to_u64()]}"
+        1 => "Kill ${j.many} ${FOE_NAME[j.what.to_u64()]}s"
+        2 => "Crate for ${STATION_NAME[j.to.to_u64()]}"
+        3 => "Kill ${j.many} raiders"
+        4 => "Find the survivor"
+        _ => "Prisoner for ${STATION_NAME[j.to.to_u64()]}"
+    }
+}
+fn Job.text(j: Job) -> str {
+    match j.kind {
+        0 => "To ${STATION_NAME[j.from.to_u64()]}, in the hold"
+        1 => "On ${PLANET_NAME[j.to.to_u64()]}. ${j.got} of ${j.many}"
+        2 => "Around ${SUN_NAME[(j.to / 2).to_u64()]}. Do not open it"
+        3 => "Around any sun. ${j.got} of ${j.many}"
+        4 => if j.got > 0 { "Bring them to ${STATION_NAME[j.from.to_u64()]}" } else { "On ${PLANET_NAME[j.to.to_u64()]}" }
+        _ => "Around ${SUN_NAME[(j.to / 2).to_u64()]}, in a locked cell"
+    }
+}
+/// Whether a contract is done and one can take the coins at this station.
+fn Job.ready(j: Job, b: Book, station: u32) -> bool {
+    match j.kind {
+        0 => station == j.from && b.have(j.what) >= j.many
+        1 | 3 => station == j.from && j.got >= j.many
+        4 => station == j.from && j.got > 0
+        _ => station == j.to
+    }
+}
+/// Take the coins of all contracts that are done here. Returns how many there were.
+fn Book.cash(mut b: Book, station: u32) -> u32 {
+    let n: u32 = 0
+    let i: u64 = 0
+    while i < b.jobs.len() {
+        let j = b.jobs[i]
+        if j.ready(b, station) {
+            if j.kind == J_BRING { let _ = b.take(j.what, j.many) }
+            b.earn(j.pay)
+            b.say("${j.title()}: ${j.pay} coins", 101, 0xFFD24A)
+            let _ = try b.jobs.remove(i)
+            n += 1
+            b.tell(.Job, 0, station, 1)
+        } else { i += 1 }
+    }
+    n
+}
+/// The contracts that a station offers today. The same day always gives the same list.
+fn Book.offers(b: Book, station: u32) -> Vec<Job> {
+    let out: Vec<Job> = []
+    let r = b2d.Random.new((station.to_u64() + 3) * 15485863 + b.day.to_u64() * 32452843 + 11)
+    let _ = r.range(0.0, 1.0)
+    let sun = station / 2
+    for i in 0..4u64 {
+        // A planet of this sun that the gate and the rank allow.
+        let planet = sun * PER_SUN + r.below(if sun == 0 && b.lit() < 2 { 3 } else { 5 }).to_u32()
+        let q = PLANET[planet.to_u64()]
+        let rank = q.rank.to_f32()
+        let other = if r.chance(0.75) || !b.gate_open(sun) { station ^ 1 } else { (sun + 1) * 2 + r.below(2).to_u32() }
+        let far = if other / 2 == sun { 1.0f32 } else { 2.2 }
+        let kind = [J_BRING, J_HUNT, J_PARCEL, [J_RAIDERS, J_RESCUE, J_GUEST][r.below(3)]][i]
+        if kind == J_GUEST && b.ship.count(R_GUESTS) == 0 { kind = J_RESCUE }
+        let j = match kind {
+            0 => {
+                let item = q.ores[r.below(3)]
+                let many = 6 + r.below(8).to_u32() + (rank * 0.6).to_u32()
+                Job { kind, what: item, many, to: planet, from: station, pay: (ITEM[item.to_u64()].price.to_f32() * many.to_f32() * r.range(1.7, 2.2)).to_u32() + 30 }
+            }
+            1 => {
+                let many = 6 + r.below(7).to_u32()
+                Job { kind, what: q.land * 4 + r.below(4).to_u32(), many, to: planet, from: station, pay: ((14.0 + 11.0 * rank) * many.to_f32() * r.range(0.9, 1.2)).to_u32() + 40 }
+            }
+            2 | 5 => Job { kind, what: 0, many: 1, to: other, from: station, pay: ((110.0 + 120.0 * sun.to_f32()) * far * r.range(0.9, 1.3)).to_u32() }
+            3 => {
+                let many = 3 + r.below(5).to_u32()
+                Job { kind, what: 0, many, to: station, from: station, pay: ((40.0 + 46.0 * sun.to_f32()) * many.to_f32() * r.range(0.9, 1.2)).to_u32() }
+            }
+            _ => Job { kind, what: 0, many: 1, to: planet, from: station, pay: ((150.0 + 60.0 * rank) * r.range(0.9, 1.3)).to_u32() }
+        }
+        // Not one that the player has already.
+        let same = false
+        for k in b.jobs { if k.kind == j.kind && k.from == j.from && k.to == j.to && k.what == j.what { same = true } }
+        if !same { out.push(j) }
+    }
+    out
+}
+
+/// What the parts of the game tell the journal. `what` and `at` are numbers of the tables.
+/// Dug: item, planet. Beat: monster, planet. Guardian: monster, planet. Raider: 0, sun. Landed: 0, planet. Docked: 0, station.
+/// Talked: person, station. Lamp: 0, planet. Sold: item, station. Bought and Built: 0, 0. Found: secret, planet. Saved: 0, planet. Gate: 0, sun. Job: 0, station.
+@derive(Copy, Eq)
+enum Deed { Dug, Beat, Guardian, Raider, Landed, Docked, Talked, Lamp, Sold, Bought, Built, Found, Saved, Gate, Job }
+
+fn Book.tell(mut b: Book, deed: Deed, what: u32, at: u32, many: u32) {
+    match deed {
+        .Dug => { b.dug += many }
+        .Beat | .Guardian => { b.foes[what.to_u64()] += many; if deed == .Guardian && at < PLANETS.to_u32() { b.beaten[at.to_u64()] = true } }
+        .Raider => { b.raiders += many }
+        .Landed => { b.seen[at.to_u64()] = true }
+        .Docked => { b.day += 1; if b.grows > 0 { b.grows -= 1 } }
+        .Lamp => {
+            b.lamps[at.to_u64()] = true
+            let sun = at / PER_SUN
+            b.say("${b.lit_at(sun)} of 5 lamps burn around ${SUN_NAME[sun.to_u64()]}", 100, 0xFFF2A8)
+            if sun + 1 < SUNS.to_u32() && b.lit_at(sun) >= GATE_LAMPS && !b.gates[sun.to_u64()] { b.gates[sun.to_u64()] = true; b.say("The gate to ${SUN_NAME[sun.to_u64() + 1]} is open", 100, 0x74F2D6) }
+        }
+        .Sold => { b.sold += many }
+        .Found => { b.secrets[at.to_u64() * 5 + what.to_u64()] = true }
+        _ => {}
+    }
+    for i in 0..b.jobs.len() {
+        let j = b.jobs[i]
+        let was = j.got
+        if j.kind == J_HUNT && deed == .Beat && j.what == what && j.to == at { j.got = std.num.min(j.many, j.got + many) }
+        if j.kind == J_RAIDERS && deed == .Raider { j.got = std.num.min(j.many, j.got + many) }
+        if j.kind == J_RESCUE && deed == .Saved && j.to == at { j.got = 1 }
+        if j.got != was {
+            b.jobs[i] = j
+            if j.got >= j.many { b.say("Done. Go to ${STATION_NAME[j.from.to_u64()]}", 100, 0x9BE564) }
+        }
+    }
+    b.story(deed, what, at, many)
+}
+/// Whether someone waits for help on this planet.
+fn Book.lost_on(b: Book, planet: u32) -> bool {
+    for j in b.jobs { if j.kind == J_RESCUE && j.to == planet && j.got == 0 { return true } }
+    false
+}

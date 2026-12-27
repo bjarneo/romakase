@@ -1,0 +1,57 @@
+/// What one sees through a window of the ship while one walks around in it.
+namespace game
+
+/// A box of the screen with the sky, which moves with the flight. Used by the inside.
+fn Flight.window(f: Flight, mut g: b2d.Game, a: Art, b: Book, x: f32, y: f32, w: f32, h: f32) needs { b2d.Host } {
+    g.clip(x, y, w, h)
+    if f.tunnel.on && b.spot == .Space { f.tunnel_window(mut g, a, x, y, w, h) } else {
+        // The window looks to the side, so the world goes past from the front to the back.
+        let (vx, vy) = if b.spot == .Space { (f.vx, f.vy) } else { (0.0f32, 0.0f32) }
+        let ahead = hypot(vx, vy)
+        f.heaven.draw(mut g, a, b.sun, x, y, w, h, f.trip, 0.0, ahead * 0.5, 0.0, f.time)
+        if b.spot == .Ground {
+            // On the ground one sees the air and the land.
+            let p = PLANET[b.at.to_u64()]
+            let (top, low) = (hex(p.dark).mix(hex(p.air), 0.3), hex(p.air).mix(hex(p.color), 0.35))
+            rk.sky(mut g, a.white, x, y, w, h, top, low)
+            g.color(hex(p.color).mix(hex(p.dark), 0.5))
+            for i in 0..4u32 { g.circle(x + w * (0.1 + 0.27 * i.to_f32()), y + h * 1.15, h * (0.42 + 0.1 * sin(i.to_f32() * 2.0))) }
+            g.color(hex(p.color))
+            for i in 0..3u32 { g.circle(x + w * (0.02 + 0.45 * i.to_f32()), y + h * 1.3, h * 0.48) }
+            g.color(hex(0xFFFFFF))
+            let k = h / 260.0
+            let land = (p.land * 4).to_u64()
+            rk.put_with(mut g, a.space.features[land], x + w * 0.26, y + h * 0.9, 0.0, k, k)
+            rk.put_with(mut g, a.space.features[land + 1], x + w * 0.72, y + h * 0.94, 0.0, k * 0.8, k * 0.8)
+        } else if b.spot == .Dock {
+            g.color(hex(0xFFFFFF))
+            sp_station(mut g, a, b.at, x + w * 0.5, y + h * 0.62, h / 640.0, f.time)
+        } else {
+            // The nearest large thing stands in the window, and it gets larger.
+            let (best, what, wx, wy, wr) = (22000.0f32, 0u32, 0.0f32, 0.0f32, 0.0f32)
+            for i in 0..PER_SUN { let p = PLANET[(b.sun * PER_SUN + i).to_u64()]; let d = hypot(p.x - f.x, p.y - f.y) - p.r; if d < best { best = d; what = 1 + i; wx = p.x; wy = p.y; wr = p.r } }
+            for i in 0..2u32 { let s = STATION[(b.sun * 2 + i).to_u64()]; let d = hypot(s.x - f.x, s.y - f.y) - 500.0; if d < best * 0.4 { best = d; what = 10 + i; wx = s.x; wy = s.y; wr = 500.0 } }
+            if what > 0 {
+                let near = 2600.0 / (2600.0 + rk.max(0.0, best))
+                let side = rk.turn_to(f.angle, atan2(wy - f.y, wx - f.x))
+                let px = x + w * (0.5 + 0.42 * cos(side))
+                let r = h * 0.62 * near * wr / 1000.0
+                if what < 10 { let n = b.sun * PER_SUN + what - 1; sp_planet(mut g, a, n, px, y + h * (0.52 + 0.1 * near), r, SpPlanetPose { t: f.time, light: atan2(-wy, -wx), lamp: b.lamps[n.to_u64()], shut: n == LAST && !sp_last_open(b), px: r }) } else { sp_station(mut g, a, b.sun * 2 + what - 10, px, y + h * 0.55, h * near / 760.0, f.time) }
+            }
+            // Dust goes past.
+            let k = rk.min(1.0, ahead / 1500.0)
+            if k > 0.03 {
+                for i in 0..9u32 {
+                    let z = 0.5 + sp_hash(i.to_i64(), 1, 41)
+                    let px = x + w * 1.2 - sp_wrap(sp_hash(i.to_i64(), 2, 41) * w + f.time * ahead * 0.35 * z, w * 1.4)
+                    g.color(hex(0xFFFFFF).with_alpha(0.5 * k))
+                    g.line_width(2.0 * z)
+                    g.line(px, y + h * sp_hash(i.to_i64(), 3, 41), px + 90.0 * k * z, y + h * sp_hash(i.to_i64(), 3, 41))
+                }
+            }
+            if f.hurt > 0.0 { g.color(hex(0xFF6B6B).with_alpha(0.35 * f.hurt)); g.rect(x, y, w, h) }
+        }
+    }
+    g.color(hex(0xFFFFFF))
+    g.no_clip()
+}

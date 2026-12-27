@@ -1,0 +1,206 @@
+/// What the rooms do when somebody uses them, the dream, the test places, and the bot.
+namespace game
+
+fn Inside.use_room(mut i: Inside, mut b: Book, mut talk: Talk, mut ears: Ears, c: Cell) {
+    let _ = talk
+    let s = b.ship
+    i.act = i.cell(b)
+    let desk: u32 = match c.room {
+        R_HOLD => DK_HOLD
+        R_WORKSHOP => DK_SHOP
+        R_ARMOURY => DK_ARMS
+        R_KITCHEN => DK_COOK
+        R_GARDEN => DK_GROW
+        R_TROPHY => DK_ALBUM
+        R_PETS => DK_PETS
+        R_LAB => DK_LAB
+        R_MUSIC => DK_SONGS
+        R_COUNTER => DK_COUNTER
+        R_OBSERVATORY => DK_STARS
+        _ => 0
+    }
+    if desk != 0 { i.desk.open(desk, 99, mut ears); return }
+    if c.room == R_NONE { i.tell("It echoes. A yard can put a room here"); ears.play("in_knock"); return }
+    i.act_age = 0.0
+    let (x, y) = (i.col(b).to_f32() * IN_WIDE, i.deck.to_f32() * IN_HIGH)
+    match c.room {
+        R_ENGINE => { i.shake.add(5.0); ears.play("in_boost"); i.tell("${s.count(R_ENGINE)} engines, and none of them wants to. ${(s.speed() / 10.0).to_u32()} steps in a second") ; i.puff(x + 177.0, y + 114.0, 14, 0xFFB060, 240.0) }
+        R_CABIN => { i.sleep = 3.6; i.dream = (i.uses + b.day + b.seconds.to_u32()) % 6; ears.play("in_snore") }
+        R_SHIELD => { ears.play("in_zap"); i.tell("It bites. The shield holds ${s.shield().to_u32()} hits. Your fillings hum"); i.puff(x + 179.0, y + 112.0, 12, 0x9AB0B8, 260.0) }
+        R_TURRET => { i.shake.add(10.0); ears.play("in_boom"); i.tell("It works. It shoots at raiders by itself. It does not ask first"); i.puff(x + 180.0, y + 34.0, 12, 0xFFD27A, 230.0) }
+        R_WALLS => { ears.play("in_knock"); i.tell("More holes than wall. The hull takes ${s.life().to_u32()} hits") }
+        R_DRIVE => { ears.play("in_spin"); i.tell("On a set course the ship is ${(s.drive() * 10.0).to_u32() / 10}.${(s.drive() * 10.0).to_u32() % 10} times faster") }
+        R_BEAM => { ears.play("in_quack"); i.tell("Up goes the skull. The beam reaches ${(s.beam() / 10.0).to_u32()} steps. Nobody asks whose it was") }
+        R_RADAR => { ears.play("in_beep"); i.tell("It sees ${(s.radar() / 10.0).to_u32()} steps far. ${b.raiders} raiders do not come back") }
+        R_DRONES => { ears.play("in_drone"); i.tell("${s.power(R_DRONES)} drones dig and mend. At night they talk about you") }
+        R_SICKBAY => { ears.play("in_saw"); i.tell("Do not look down. All sewn. You have ${b.hearts()} hearts on a planet"); i.puff(x + 212.0, y + 150.0, 10, 0x9E1420, 160.0) }
+        R_AIR => { ears.play("in_wind"); i.tell("It tastes of rust. You have air for ${(b.air() / 60.0).to_u32()} minutes on a planet"); i.puff(x + 180.0, y + 90.0, 10, 0x9A9088, 150.0) }
+        R_GUESTS => {
+            let n: u32 = 0
+            for j in b.jobs { if j.kind == J_GUEST { n = 1 + j.to } }
+            ears.play("in_knock")
+            if n > 0 { i.tell("I paid for ${STATION_NAME[(n - 1).to_u64()]}, not for the smell") } else { i.tell("The cell is free. The last one scratched the wall. Look at the board of a station") }
+        }
+        R_CANNON => { i.shake.add(18.0); ears.play("in_boom"); i.tell("That was only the test. The real one makes widows"); i.puff(x + 286.0, y + 122.0, 18, 0xFFB060, 330.0) }
+        R_POOL => { ears.play("in_splash"); i.tell(["Warm, brown, and it moves. You stay in", "Nobody asks why it is red at the drain", "You wash off the blood. Most of it is yours"][(i.uses % 3).to_u64()]); i.puff(x + 176.0, y + 160.0, 16, 0x7A8A4A, 260.0) }
+        _ => {}
+    }
+}
+
+/// The nightmares. The dark runs down over the picture, and the crates are in it.
+const IN_DREAM: [str; 6] = [
+    "You knock on a crate. It knocks back"
+    "You carry a crate. It gets heavier, and it holds your hand"
+    "Somebody reads names in the dark. You wait for yours"
+    "The Coffin flies on. The lid is closed, and you are cargo"
+    "The debt sits on your chest. It is polite"
+    "A bar full of people. None of them breathes. They keep you a seat"
+]
+fn Inside.draw_dream(i: Inside, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let t = 3.6 - i.sleep
+    let k = rk.smooth(rk.clamp(t * 1.8, 0.0, 1.0)) * rk.smooth(rk.clamp(i.sleep * 2.2, 0.0, 1.0))
+    let u = i.time
+    // Ink runs down from above, each drop with its own speed.
+    let n = (v.w / 34.0).to_u32() + 1
+    for q in 0..n {
+        let e = q.to_f32()
+        let far = v.h * 1.35 * rk.clamp(k * (0.86 + 0.3 * abs(sin(e * 2.7))), 0.0, 1.0)
+        g.color(hex(0x07050A).with_alpha(0.97))
+        g.rect(e * 34.0 - 1.0, 0.0, 36.0, far)
+        g.circle(e * 34.0 + 17.0, far, 17.5)
+    }
+    if k < 0.6 { return }
+    let s = rk.smooth(rk.clamp((k - 0.6) * 2.5, 0.0, 1.0))
+    let (cx, cy) = (v.w * 0.5, v.h * 0.44)
+    let beat = rk.max(0.0, sin(u * 4.4)) * rk.max(0.0, sin(u * 4.4))
+    in_glow(mut g, a, cx, cy, 330.0 + 30.0 * beat, 0x8E1A14, (0.4 + 0.2 * beat) * s)
+    match i.dream % 6 {
+        0 => {
+            // A wall of crates, and one lid moves.
+            for q in 0..10u32 { let (c, r) = ((q % 5).to_f32(), (q / 5).to_f32()); in_dream_crate(mut g, a, cx - 236.0 + c * 118.0, cy - 60.0 + r * 116.0, 2.0 * s, if q == 7 { 0.5 + 0.5 * sin(u * 9.0) } else { 0.0 }, u + q.to_f32()) }
+        }
+        1 => {
+            in_dream_crate(mut g, a, cx + 8.0, cy - 66.0, 3.2 * s, 0.35 + 0.15 * sin(u * 2.0), u)
+            draw_hero(mut g, a, b.who, Pose { x: cx, y: cy + 150.0, size: 1.3 * s, walk: u * 4.0, speed: 0.4, helmet: false })
+            // Hands come out under the lid.
+            for q in 0..3u32 { g.color(hex(0x5A4A46)); in_hall_with(mut g, a, Z_TB_HAND0, cx - 62.0 + q.to_f32() * 52.0, cy - 96.0 + 5.0 * sin(u * 2.0 + q.to_f32()), 1.2, 0.8 * s, 0.8 * s) }
+        }
+        2 => {
+            // Eyes, more and more of them.
+            for q in 0..34u32 {
+                if q.to_f32() > t * 16.0 { continue }
+                let e = q.to_f32()
+                let (x, y) = (cx + cos(e * 2.4) * (50.0 + e * 9.4), cy + sin(e * 2.4) * (24.0 + e * 4.4))
+                let open = if (u * 0.6 + e * 0.37) % 1.0 > 0.93 { 0.15 } else { 1.0 }
+                for w in [-9.0f32, 9.0] { g.color(hex(0xB8A890)); g.ellipse(x + w, y, 5.6, 3.6 * open); g.color(hex(0x9E1420)); g.circle(x + w, y, 1.9 * open) }
+            }
+            draw_hero(mut g, a, b.who, Pose { x: cx, y: cy + 60.0, size: 0.9 * s, helmet: false, back: true })
+        }
+        3 => {
+            draw_ship_side(mut g, a, b.ship, cx, cy + 96.0, rk.min(1.0, rk.min(430.0 / (b.ship.wide().to_f32() * 90.0 + 60.0), 190.0 / (b.ship.decks().to_f32() * 69.0 + 40.0))) * s, u)
+            // The lid comes down in three pieces.
+            let down = rk.smooth(rk.clamp(t - 1.2, 0.0, 1.0))
+            g.color(hex(0x07050A))
+            g.polygon([cx - 330.0, cy - 420.0 + 300.0 * down, cx + 330.0, cy - 420.0 + 300.0 * down, cx + 260.0, cy - 210.0 + 300.0 * down, cx - 260.0, cy - 210.0 + 300.0 * down])
+            g.color(hex(0x3A2A24))
+            g.polygon([cx - 316.0, cy - 410.0 + 300.0 * down, cx + 316.0, cy - 410.0 + 300.0 * down, cx + 250.0, cy - 222.0 + 300.0 * down, cx - 250.0, cy - 222.0 + 300.0 * down])
+            for q in 0..5u32 { g.color(hex(0x8A8486)); g.circle(cx - 230.0 + q.to_f32() * 115.0, cy - 240.0 + 300.0 * down, 7.0) }
+        }
+        4 => {
+            g.color(hex(0xFFFFFF))
+            in_hall_with(mut g, a, Z_TB_BODY2, cx, cy + 190.0, 0.0, 1.7 * s, 1.7 * s)
+            in_hall_with(mut g, a, Z_TB_HEAD2, cx, cy - 104.0 + 4.0 * sin(u), 0.04 * sin(u * 0.8), 1.6 * s, 1.6 * s)
+            for w in [-30.0f32, 30.0] { in_glow(mut g, a, cx + w, cy - 101.0 + 4.0 * sin(u), 44.0, 0xFF5A1E, 0.9) }
+        }
+        _ => {
+            for q in 0..5u32 {
+                if q == 2 { continue }
+                draw_person(mut g, a, [P_GRUB, P_TINK, P_OLLA, P_OLLA, P_MALLOW][q.to_u64()], cx - 236.0 + q.to_f32() * 118.0, cy + 110.0, 1.0 * s, 1.0, 0.0, false)
+            }
+            // All of them are grey, and the seat in the middle has a light.
+            g.color(hex(0x07050A).with_alpha(0.62))
+            g.rect(cx - 330.0, cy - 100.0, 660.0, 230.0)
+            in_glow(mut g, a, cx, cy + 60.0, 110.0, 0xFF7A2A, 0.6)
+            g.color(hex(0xFFFFFF))
+            in_hall_with(mut g, a, Z_TB_BOTTLE, cx - 14.0, cy + 108.0, 0.0, 0.8 * s, 0.8 * s)
+        }
+    }
+    rk.words(mut g, l, IN_DREAM[(i.dream % 6).to_u64()], cx, v.h - 74.0, rk.min(32.0, v.w / 24.0), l.paper.with_alpha(k), .Middle)
+}
+/// A sealed crate of the Company with light at its edges. `open` lifts the lid.
+fn in_dream_crate(mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, open: f32, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.scale(size, size)
+    g.move_by(-92.0, -183.0 - 2.0 * open)
+    room_sealed(mut g, a, t)
+    if open > 0.02 {
+        g.color(hex(0xFF7A2A))
+        g.rect(68.0, 160.0 - 7.0 * open, 48.0, 7.0 * open + 2.0)
+        g.color(hex(INK))
+        g.round_rect(64.0, 154.0 - 7.0 * open, 56.0, 8.0, 2.0)
+        g.color(hex(0x46404A))
+        g.rect(67.0, 156.0 - 7.0 * open, 50.0, 3.4)
+    }
+    g.pop()
+}
+
+// ---------------------------------------------------------------------------------------------- tests
+
+/// The words of a scene behind its two numbers: "whole" shows the whole ship, "room N" goes to a kind of room, "use N" uses it too, "all" builds a ship with all rooms, "alarm" calls raiders, and "dream N" shows a nightmare.
+fn Inside.stage(mut i: Inside, mut b: Book, scene: str) {
+    let words = scene.split(" ")
+    for k in 3..words.len() {
+        let n = number_at(words, k + 1, 0.0).to_u32()
+        match words[k] {
+            "all" => {
+                b.ship = Ship.new()
+                for _ in 0..8 { b.ship.grow() }
+                for c in 0..GRID { b.ship.cells[c] = if c < 26 { Cell { room: c.to_u32(), level: std.num.max(1, std.num.min(3, n)) } } else if c < 34 { Cell { room: [1u32, 2, 3, 7, 8, 23, 6, 2][c - 26], level: std.num.max(1, std.num.min(3, n)) } } else { Cell {} } }
+                b.pets = 0xFFFFF
+                b.songs = 0x3FF
+                b.plant = 1 + n % 3
+                b.jobs.push(Job { kind: J_GUEST, what: 0, many: 1, to: 1, from: 0, pay: 200 })
+                i.run_to(b, R_COCKPIT)
+            }
+            "room" | "use" => { i.run_to(b, n); if words[k] == "use" { i.uses = 90 } }
+            "whole" => { i.whole = 1.0; i.uses = 91 }
+            "alarm" => { i.uses = 92 }
+            "dream" => { i.sleep = 3.6; i.dream = n }
+            "at" => { i.pick = n.to_u64() }
+            _ => {}
+        }
+    }
+    i.zoom = 0.0
+}
+
+// ---------------------------------------------------------------------------------------------- the bot
+
+/// The computer walks through the ship, uses three or four rooms, and goes back to the seat.
+fn Inside.bot(i: Inside, b: Book) -> rk.Hand {
+    let press = rk.Hand { a: true, a_hit: true }
+    if i.sleep > 0.0 { return rk.Hand {} }
+    if i.desk.on() { return i.desk.bot(b, i.beat) }
+    let c = i.room(b)
+    // Raiders: to the cockpit.
+    let done = i.uses >= 4 || i.time > 70.0 || i.alarm
+    if i.alarm && c.room != R_COCKPIT { return if i.beat { rk.Hand { c: true, c_hit: true } } else { rk.Hand {} } }
+    if i.climb != 0 || i.to_x >= 0.0 { return rk.Hand {} }
+    let want: u32 = if done { R_COCKPIT } else { i.bot_room(b) }
+    let (col, deck) = b.ship.find(want) ?? (i.col(b), i.deck)
+    if deck != i.deck { return if i.beat { if deck > i.deck { rk.Hand { y: 1.0, step_y: 1 } } else { rk.Hand { y: -1.0, step_y: -1 } } } else { rk.Hand {} } }
+    let goal = (col.to_f32() + 0.55) * IN_WIDE
+    if abs(goal - i.x) > 24.0 { return rk.Hand { x: if goal > i.x { 1.0 } else { -1.0 } } }
+    if i.beat && i.act_age > 1.6 { press } else { rk.Hand {} }
+}
+/// Which room the computer uses next.
+fn Inside.bot_room(i: Inside, b: Book) -> u32 {
+    let list = [R_WORKSHOP, R_ARMOURY, R_KITCHEN, R_GARDEN, R_LAB, R_PETS, R_CABIN, R_HOLD, R_TROPHY, R_MUSIC, R_POOL, R_ENGINE, R_OBSERVATORY, R_DRONES, R_BEAM, R_GUESTS]
+    let n = list.len()
+    for k in 0..n {
+        // The workshop comes first each time, and the others come in turn.
+        let room = if i.uses == 0 { list[k] } else { list[(b.day.to_u64() * 3 + i.uses.to_u64() * 2 + k) % n] }
+        if b.ship.count(room) > 0 { return room }
+    }
+    R_COCKPIT
+}

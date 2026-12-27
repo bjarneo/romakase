@@ -1,0 +1,184 @@
+/// The weapons: their names, how they fly and how hard they hit.
+namespace game
+
+const ARMS: u64 = 16
+const ROCKET: u64 = 0
+const EYE: u64 = 1
+const GUN: u64 = 2
+const AXE: u64 = 3
+const TEETH: u64 = 4
+const EGG: u64 = 5
+const BONE: u64 = 6
+const JAR: u64 = 7
+const BARREL: u64 = 8
+const TOAD: u64 = 9
+const CROWS: u64 = 10
+const MOON: u64 = 11
+const BAT: u64 = 12
+const SCROLL: u64 = 13
+const WALL: u64 = 14
+const SHOVEL: u64 = 15
+const ARM_NAMES: [str; 16] = [
+    "Skull Rocket", "Eye Bomb", "Blunderbuss", "Big Axe", "Bad Teeth", "Rotten Egg", "Boomerang Bone", "Bee Jar"
+    "Boom Barrel", "Hop Toad", "Crow Strike", "Falling Moon", "Bat Lift", "Old Scroll", "Stone Wall", "Shovel"
+]
+const ARM_HELP: [str; 16] = [
+    "Flies with the wind and blows up when it lands."
+    "Bounces, looks around and blows up after 3 seconds."
+    "Stand near and shoot: many small balls."
+    "One hit sends a neighbour far away."
+    "Breaks into six teeth that all bite."
+    "A cloud of stink that hurts for three turns."
+    "Cuts through the ground, and comes back."
+    "Eight bees look for the nearest enemy."
+    "Put it down and run: five seconds!"
+    "Hops to the enemy. Press A to blow it up."
+    "Choose a place. Five crows drop their stones."
+    "Choose a place, and the moon comes down."
+    "Two bats carry you. Your turn goes on."
+    "Choose a place, and you are there."
+    "Build a wall. Your turn goes on."
+    "Dig a tunnel. Your turn goes on."
+]
+/// How many each team has at the start. 99 never ends.
+const ARM_COUNT: [u32; 16] = [99, 99, 99, 99, 2, 2, 3, 2, 1, 1, 1, 0, 2, 2, 2, 3]
+
+/// How the player uses a weapon: hold to load it, press one time, or choose a place first.
+@derive(Copy, Eq)
+enum Use { Load, Now, Choose }
+fn use_of(arm: u64) -> Use {
+    match arm {
+        2 => .Now
+        3 => .Now
+        8 => .Now
+        12 => .Now
+        14 => .Now
+        15 => .Now
+        10 => .Choose
+        11 => .Choose
+        13 => .Choose
+        _ => .Load
+    }
+}
+
+@derive(Copy, Eq)
+enum Fly { Rocket, Eye, Teeth, Tooth, Barrel, Bone, Jar, Bee, Egg, Toad, Stone, Moon }
+
+@derive(Copy)
+struct Shot {
+    kind: Fly
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    face: f32 = 1.0
+    age: f32 = 0.0
+    fuse: f32 = 99.0
+    angle: f32 = 0.0
+    spin: f32 = 0.0
+    side: u32 = 0
+    who: u64 = 0
+    /// Blasts that are left, or how much ground the bone can still cut.
+    count: f32 = 0.0
+    /// The bone and the bees remember where they came from, and whom they hit.
+    x0: f32 = 0.0
+    y0: f32 = 0.0
+    hits: u32 = 0
+    trail: f32 = 0.0
+    dead: bool = false
+}
+@derive(Copy)
+struct Rule {
+    /// Its size, the size of its hole, and how much it hurts.
+    r: f32
+    hole: f32
+    dmg: f32
+    /// How much the earth and the wind pull it.
+    g: f32
+    wind: f32
+    bounce: f32
+    /// Whether it blows up when it touches something.
+    touch: bool
+}
+fn rule(k: Fly) -> Rule {
+    match k {
+        .Rocket => Rule { r: 9.0, hole: 64.0, dmg: 52.0, g: 1.0, wind: 1.0, bounce: 0.0, touch: true }
+        .Eye => Rule { r: 11.0, hole: 66.0, dmg: 56.0, g: 1.15, wind: 0.15, bounce: 0.52, touch: false }
+        .Teeth => Rule { r: 10.0, hole: 34.0, dmg: 16.0, g: 1.1, wind: 0.4, bounce: 0.0, touch: true }
+        .Tooth => Rule { r: 6.0, hole: 34.0, dmg: 17.0, g: 1.3, wind: 0.3, bounce: 0.0, touch: true }
+        .Barrel => Rule { r: 17.0, hole: 108.0, dmg: 76.0, g: 1.8, wind: 0.0, bounce: 0.1, touch: false }
+        .Bone => Rule { r: 10.0, hole: 15.0, dmg: 28.0, g: 0.0, wind: 0.0, bounce: 0.0, touch: false }
+        .Jar => Rule { r: 10.0, hole: 22.0, dmg: 6.0, g: 1.1, wind: 0.3, bounce: 0.0, touch: true }
+        .Bee => Rule { r: 6.0, hole: 0.0, dmg: 6.0, g: 0.0, wind: 0.0, bounce: 0.6, touch: false }
+        .Egg => Rule { r: 9.0, hole: 30.0, dmg: 10.0, g: 1.1, wind: 0.5, bounce: 0.0, touch: true }
+        .Toad => Rule { r: 13.0, hole: 78.0, dmg: 55.0, g: 1.9, wind: 0.0, bounce: 0.0, touch: false }
+        .Stone => Rule { r: 8.0, hole: 42.0, dmg: 26.0, g: 1.2, wind: 0.2, bounce: 0.0, touch: true }
+        .Moon => Rule { r: 28.0, hole: 128.0, dmg: 60.0, g: 1.0, wind: 0.0, bounce: 0.0, touch: true }
+    }
+}
+
+const DT: f32 = 0.0166667
+const PULL: f32 = 430.0
+fn speed_of(power: f32) -> f32 { 170.0 + 870.0 * power }
+
+@derive(Copy, Eq)
+enum Touch { Nothing, Ground, Body, Sea, Away }
+
+/// One step of a flight. The computer looks ahead with the same function, so that it knows what the weapons do.
+/// The second result is the number of the monster that it touched.
+fn fly_on(l: Land, mons: Vec<Mon>, mut s: Shot, wind: f32, sea: f32) -> (Touch, u64) {
+    let u = rule(s.kind)
+    s.age += DT
+    s.vx += wind * u.wind * DT
+    s.vy += PULL * u.g * DT
+    let long = std.f32.hypot(s.vx, s.vy) * DT
+    let n: u32 = if l.at(s.x, s.y) < -(long + u.r + 1.0) { 1 } else { (long * 0.2).to_u32() + 1 }
+    let part = DT / n.to_f32()
+    let touch: Touch = .Nothing
+    for _ in 0..n {
+        s.x += s.vx * part
+        s.y += s.vy * part
+        let d = l.at(s.x, s.y)
+        if d > -u.r {
+            if u.touch { return (.Ground, 0) }
+            touch = .Ground
+            let (nx, ny) = l.out(s.x, s.y)
+            s.x += nx * (d + u.r)
+            s.y += ny * (d + u.r)
+            if s.kind == .Toad {
+                // It hops on, and turns round at a wall.
+                if ny < -0.4 { s.vy = -330.0; s.vx = s.face * 165.0 } else if s.vx * nx < 0.0 { s.face = -s.face; s.vx = s.face * 120.0 }
+                continue
+            }
+            let into = s.vx * nx + s.vy * ny
+            if into < 0.0 {
+                let b = if into > -60.0 { 0.0 } else { u.bounce }
+                s.vx = (s.vx - nx * into) * 0.88 - nx * into * b
+                s.vy = (s.vy - ny * into) * 0.88 - ny * into * b
+            }
+        }
+    }
+    if s.y > sea + 6.0 { return (.Sea, 0) }
+    if s.x < -800.0 || s.x > WIDE + 800.0 || s.y < -4000.0 { return (.Away, 0) }
+    if u.touch || s.kind == .Toad {
+        for i in 0..mons.len() {
+            let b = mons[i]
+            if b.gone || (i == s.who && s.age < 0.3) { continue }
+            if apart(b, s.x, s.y) < u.r { return (.Body, i) }
+        }
+    }
+    (touch, 0)
+}
+/// How far a point is from the body of a monster.
+@inline
+fn apart(b: Mon, x: f32, y: f32) -> f32 {
+    let dy = rk.clamp(y, b.y - 48.0, b.y - 17.0) - y
+    std.f32.hypot(b.x - x, dy) - 15.0
+}
+/// How much a blast hurts a monster.
+fn harm(b: Mon, x: f32, y: f32, r: f32, dmg: f32) -> f32 {
+    let far = rk.max(0.0, apart(b, x, y))
+    let reach = r * 1.35
+    if far >= reach { return 0.0 }
+    dmg * rk.min(1.0, 1.15 - far / reach)
+}

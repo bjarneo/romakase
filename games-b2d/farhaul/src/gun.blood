@@ -1,0 +1,513 @@
+/// The fourteen weapons: how each one shoots, and what its shots do.
+namespace game
+
+/// How far each weapon looks for a monster to aim at.
+const GR_GUN_REACH: [f32; 14] = [430.0, 250.0, 380.0, 260.0, 330.0, 215.0, 470.0, 260.0, 440.0, 150.0, 480.0, 380.0, 430.0, 170.0]
+
+/// How each weapon ends a body.
+const GR_GUN_END: [u32; 14] = [TORN, TORN, CUT, BURNED, BURNED, BURNED, TORN, FROZEN, TORN, CRUSHED, CUT, MELTED, TORN, CRUSHED]
+
+/// The monster to aim at: near, and rather in front.
+fn Ground.aim_at(w: Ground, reach: f32) -> Option<u64> {
+    let q = w.hero
+    let (best, near): (Option<u64>, f32) = (.None, 1.0e9)
+    for i in 0..w.foes.len() {
+        let f = w.foes[i]
+        if f.life <= 0.0 || f.under || f.gone { continue }
+        let far = hypot(f.x - q.x, f.y - q.y) - f.r
+        if far > reach { continue }
+        let off = abs(rk.turn_to(q.way, atan2(f.y - q.y, f.x - q.x)))
+        let score = far * (1.0 + 0.55 * off) + 30.0
+        if score < near && (far < 60.0 || w.map.clear_line(q.x, q.y, f.x, f.y, true)) { near = score; best = .Some(i) }
+    }
+    // A nest is something to shoot at too.
+    best
+}
+fn Ground.nest_at(w: Ground, reach: f32) -> Option<u64> {
+    for i in 0..w.map.places.len() { let p = w.map.places[i]; if p.kind == 1 && p.life > 0.0 && hypot(p.x - w.hero.x, p.y - w.hero.y) < reach && w.map.clear_line(w.hero.x, w.hero.y, p.x, p.y, true) { return .Some(i) } }
+    .None
+}
+/// All that a hit in a circle does. Returns how many monsters it met.
+fn Ground.strike(mut w: Ground, mut b: Book, mut ears: Ears, x: f32, y: f32, r: f32, damage: f32, push: f32, effect: Effect, stone: bool, how: u32) -> u32 {
+    let n: u32 = 0
+    for i in 0..w.foes.len() {
+        let f = w.foes[i]
+        let far = hypot(f.x - x, f.y - y)
+        if f.life <= 0.0 || far > r + f.r { continue }
+        n += 1
+        let k = rk.max(1.0, far)
+        w.wound(mut b, mut ears, i, damage * (if far < r * 0.6 + f.r { 1.0 } else { 0.65 }), (f.x - x) / k * push, (f.y - y) / k * push, effect, how)
+    }
+    for i in 0..w.map.places.len() { let p = w.map.places[i]; if p.kind == 1 && p.life > 0.0 && hypot(p.x - x, p.y - y) < r + 40.0 { w.hurt_nest(mut ears, i, damage) } }
+    if stone {
+        let k = (r * 0.8 / TILE).to_i32() + 1
+        let (ci, cj) = (gr_whole_of(x / TILE), gr_whole_of(y / TILE))
+        for j in cj - k..=cj + k { for i in ci - k..=ci + k {
+            if w.map.at(i, j) == T_SOFT && hypot((i.to_f32() + 0.5) * TILE - x, (j.to_f32() + 0.5) * TILE - y) < r * 0.85 + 20.0 { let c = w.map.index(i, j); w.break_soft(c, mut ears) }
+        } }
+    }
+    n
+}
+/// The front end of the weapon: in units of the ground, and its height.
+fn Ground.muzzle(w: Ground) -> (f32, f32, f32) { let q = w.hero; (q.x + cos(q.aim) * 40.0, q.y + sin(q.aim) * 40.0, 25.0) }
+
+fn Ground.recoil(mut w: Ground, kick: f32, back: f32, shake: f32) {
+    w.hero.kick = rk.max(w.hero.kick, kick)
+    w.hero.px -= cos(w.hero.aim) * back
+    w.hero.py -= sin(w.hero.aim) * back
+    w.shake = rk.min(22.0, w.shake + shake)
+}
+/// Fire at the end of the weapon, and light.
+fn Ground.muzzle_fire(mut w: Ground, r: f32, color: u32) {
+    let (x, y, z) = w.muzzle()
+    let (turn, wide) = (atan2(sin(w.hero.aim) * Q, cos(w.hero.aim)), if r > 80.0 { 8u32 } else { 1u32 })
+    w.booms.push(GrBoom { x: x - cos(w.hero.aim) * 6.0, y: y - sin(w.hero.aim) * 6.0, z, r, kind: wide, color, turn, long: if r > 80.0 { 0.13 } else { 0.085 } })
+    // The fire lights up the place around, and smoke stays after it.
+    w.light_at(x + cos(w.hero.aim) * r, (y + sin(w.hero.aim) * r) * Q - z, 170.0 + r * 3.4, color, 0.12)
+    let n = (r / 26.0).to_u32()
+    for i in 0..n { let (v, s) = (w.random.range(40.0, 150.0), w.random.range(8.0, 15.0) + r * 0.08); if w.fx.len() < 280 { w.fx.push(Fx { x: x + cos(w.hero.aim) * 16.0 * i.to_f32(), y: y + sin(w.hero.aim) * 16.0 * i.to_f32(), z, vx: cos(w.hero.aim) * v, vy: sin(w.hero.aim) * v, vz: 24.0, kind: 1, color: 0x5A5054, size: s, left: 0.7, long: 0.7, pull: -36.0 }) } }
+}
+
+/// The weapon in the hands, in this frame.
+fn Ground.fire(mut w: Ground, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) {
+    let gun = b.hands[b.up.to_u64()]
+    let level = std.num.max(1, b.guns[gun.to_u64()])
+    let punch = b.punch(gun)
+    let s = w.gun
+    let on = h.a && w.hero.roll <= 0.0 && !w.dig.on && w.hero.life > 0
+    w.hero.wait = rk.max(0.0, w.hero.wait - dt)
+    s.swing = rk.max(0.0, s.swing - dt * 4.6)
+    s.beam = false
+    if gun != 8 || !on { s.spin = rk.max(0.0, s.spin - dt * 1.3) }
+    if gun == 10 {
+        // The lance gets hot, and then it rests.
+        if s.hot { s.heat -= dt * 0.95; if s.heat <= 0.0 { s.heat = 0.0; s.hot = false } } else if !on { s.heat = rk.max(0.0, s.heat - dt * 0.7) }
+    }
+    if h.a && w.hero.roll <= 0.0 && !w.dig.on {
+        let reach = GR_GUN_REACH[gun.to_u64()]
+        let want = w.hero.way
+        if w.aim_at(reach) is .Some(i) {
+            let f = w.foes[i]
+            // Aim a little ahead of a target that moves away.
+            want = atan2(f.y - w.hero.y, f.x - w.hero.x)
+        } else if w.nest_at(reach) is .Some(i) { let p = w.map.places[i]; want = atan2(p.y - w.hero.y, p.x - w.hero.x) }
+        w.hero.aim += rk.turn_to(w.hero.aim, want) * rk.ease(24.0, dt)
+        if abs(cos(w.hero.aim)) > 0.12 { w.hero.face = if cos(w.hero.aim) > 0.0 { 1.0 } else { -1.0 } }
+    }
+    let (ax, ay) = (cos(w.hero.aim), sin(w.hero.aim))
+    let (mx, my, mz) = w.muzzle()
+    // Last Rites: hold it, then let it fall.
+    if gun == 13 {
+        if on && w.hero.wait <= 0.0 {
+            if s.charge <= 0.0 { ears.play_with("gr_swap", 0.6, 0.7, 0.0) }
+            let was = s.charge
+            s.charge = rk.min(1.0, s.charge + dt * 1.05)
+            if was < 1.0 && s.charge >= 1.0 { ears.play("gr_ready"); w.light_at(w.hero.x, w.hero.y * Q - 60.0, 160.0, 0xC9B8FF, 0.3) }
+            if w.random.chance(dt * 30.0 * s.charge) { let (ox, oy) = (w.random.range(-70.0, 70.0), w.random.range(-50.0, 50.0)); w.fx.push(Fx { x: w.hero.x + ox, y: w.hero.y + oy, z: 60.0, vx: -ox * 2.6, vy: -oy * 2.6, vz: 60.0, kind: 6, color: 0xC9B8FF, size: 8.0, left: 0.36, long: 0.36, pull: 0.0 }) }
+        } else if s.charge > 0.0 {
+            let k = s.charge
+            s.charge = 0.0
+            s.swing = 1.0
+            w.hero.wait = 0.34
+            w.gun = s
+            let (x, y) = (w.hero.x + ax * 74.0, w.hero.y + ay * 74.0)
+            let r = 84.0 + 84.0 * k + 6.0 * level.to_f32()
+            let _ = w.strike(mut b, mut ears, x, y, r, (26.0 + 114.0 * k) * punch, 260.0 + 420.0 * k, if k > 0.9 { Effect.Lift } else { Effect.Hit }, k > 0.7, CRUSHED)
+            w.booms.push(GrBoom { x, y, r: r * 1.15, kind: 2, color: 0xC9B8FF, long: 0.42 })
+            w.booms.push(GrBoom { x, y, r, kind: 5, color: 0x9C8CFF, long: 1.6, turn: w.random.range(0.0, TURN) })
+            w.burst(x, y, 10.0, 3, PLANET[w.planet.to_u64()].dark, (6.0 + 10.0 * k).to_u32(), 330.0)
+            w.burst(x, y, 20.0, 0, 0xE8D8FF, (4.0 + 9.0 * k).to_u32(), 460.0)
+            w.burst(x, y, 8.0, 1, 0x4A4248, (4.0 + 8.0 * k).to_u32(), 240.0)
+            w.stain(x, y, r * 0.8, GO_BURN, 0x0C0709, 0.0)
+            w.light_at(x, y * Q - 20.0, 200.0 + 260.0 * k, 0xB8A8FF, 0.35)
+            w.recoil(1.0, 0.0, 8.0 + 18.0 * k)
+            w.stop = rk.max(w.stop, 0.03 + 0.06 * k)
+            ears.play_with("gr_slam", 0.6 + 0.4 * k, 1.25 - 0.35 * k, 0.0)
+            return
+        }
+        w.gun = s
+        return
+    }
+    if gun == 8 && on { s.spin = rk.min(1.0, s.spin + dt * 0.8) }
+    if !on || w.hero.wait > 0.0 && gun != 10 { w.gun = s; return }
+    w.gun = s
+    match gun {
+        0 => {
+            // The Rivet Gun: quick, and always the same.
+            w.hero.wait = 0.22
+            let n: u32 = if level >= 5 { 3 } else if level >= 3 { 2 } else { 1 }
+            for k in 0..n {
+                let side = (k.to_f32() - (n.to_f32() - 1.0) * 0.5) * 13.0
+                w.shots.push(Shot { x: mx - ay * side, y: my + ax * side, z: mz, vx: ax * 800.0, vy: ay * 800.0, gun, left: 0.62, hurt: 10.0 * punch / n.to_f32() * (if n > 1 { 1.12 } else { 1.0 }), r: 9.0 })
+            }
+            w.recoil(0.75, 10.0, 1.7)
+            w.muzzle_fire(40.0, 0xFFA850)
+            w.go_shell(GO_CASE)
+            ears.play_with("rivet", 1.0, w.random.range(0.94, 1.06), 0.0)
+        }
+        1 => {
+            // The Coach Gun: both barrels, and it pushes back.
+            w.hero.wait = 0.8
+            for _ in 0..8 + level {
+                let (turn, v, left) = (w.random.range(-0.36, 0.36), w.random.range(640.0, 960.0), w.random.range(0.2, 0.33))
+                let (sin_, cos_) = std.f32.sin_cos(turn)
+                w.shots.push(Shot { x: mx, y: my, z: mz, vx: (ax * cos_ - ay * sin_) * v, vy: (ay * cos_ + ax * sin_) * v, gun, left, hurt: 58.0 * punch / (8 + level).to_f32(), r: 9.0 })
+            }
+            w.recoil(1.0, 230.0, 13.0)
+            w.muzzle_fire(108.0, 0xFF9A40)
+            w.burst(mx, my, mz, 0, 0xFFC070, 7, 420.0)
+            w.go_shell(GO_HULL)
+            w.go_shell(GO_HULL)
+            ears.play_with("gr_pot", 1.0, w.random.range(0.94, 1.06), 0.0)
+        }
+        2 => {
+            // The Bone Saw: it flies out, and one catches it again.
+            let out: u32 = 0
+            for e in w.shots { if e.gun == 2 { out += 1 } }
+            if out >= 1 + (level - 1) / 2 { w.hero.wait = 0.05; return }
+            w.hero.wait = 0.3
+            w.shots.push(Shot { x: mx, y: my, z: 24.0, vx: ax * 640.0, vy: ay * 640.0, gun, left: 3.0, hurt: 29.0 * punch, holes: 9999, r: 24.0 })
+            w.recoil(0.7, 40.0, 2.0)
+            ears.play_with("gr_disc", 1.0, w.random.range(0.95, 1.05), 0.0)
+        }
+        3 => {
+            // The Tar Hose: a black stream that sticks, and it burns.
+            w.hero.wait = 0.055
+            let (turn, v) = (w.random.range(-0.13, 0.13), w.random.range(380.0, 500.0))
+            let (size, seed, vz) = (w.random.range(12.0, 19.0), w.random.range(0.0, 9.0), w.random.range(50.0, 110.0))
+            w.shots.push(Shot { x: mx, y: my, z: mz, vx: (ax - ay * turn) * v, vy: (ay + ax * turn) * v, vz, gun, left: 0.62, hurt: 3.9 * punch, r: size, effect: .Stick, seed })
+            w.recoil(0.24, 6.0, 0.4)
+            if w.random.chance(0.3) { w.light_at(mx + ax * 40.0, (my + ay * 40.0) * Q - 26.0, 130.0, 0xFF6A2A, 0.09) }
+            if w.random.chance(0.3) { ears.play_with("gr_foam", 0.7, w.random.range(0.9, 1.15), 0.0) }
+        }
+        4 => { w.lash(mut b, mut ears, level, punch) }
+        5 => {
+            // The Burner.
+            w.hero.wait = 0.05
+            let (turn, v, seed) = (0.2 * sin(w.time * 14.0) + w.random.range(-0.1, 0.1), w.random.range(330.0, 450.0), w.random.range(0.0, 9.0))
+            w.shots.push(Shot { x: mx, y: my, z: mz, vx: (ax - ay * turn) * v + w.walk_x * 0.3, vy: (ay + ax * turn) * v + w.walk_y * 0.3, gun, left: 0.52, hurt: 4.9 * punch, holes: 3, r: 15.0, effect: .Burn, seed })
+            w.recoil(0.2, 5.0, 0.6)
+            w.light_at(mx + ax * 70.0, (my + ay * 70.0) * Q - 26.0, 330.0, 0xFF7A2A, 0.1)
+            if w.random.chance(0.3) { let v = w.random.range(180.0, 300.0); w.fx.push(Fx { x: mx + ax * 60.0, y: my + ay * 60.0, z: 46.0, vx: ax * v, vy: ay * v, vz: 70.0, kind: 1, color: 0x18141A, size: 16.0, left: 0.9, long: 0.9, pull: -60.0 }) }
+            if w.random.chance(0.22) { ears.play_with("gr_flame", 0.8, w.random.range(0.85, 1.15), 0.0) }
+        }
+        6 => {
+            // The Widowmaker.
+            w.hero.wait = 0.98
+            w.shots.push(Shot { x: mx, y: my, z: mz, vx: ax * 220.0, vy: ay * 220.0, gun, left: 1.3, hurt: 92.0 * punch, r: 14.0 })
+            w.recoil(1.0, 250.0, 12.0)
+            w.muzzle_fire(78.0, 0xFF8A3A)
+            // Fire and smoke also come out at the back.
+            w.booms.push(GrBoom { x: w.hero.x - ax * 30.0, y: w.hero.y - ay * 30.0, z: 26.0, r: 60.0, kind: 1, color: 0xFF8A3A, turn: atan2(-ay * Q, -ax), long: 0.12 })
+            w.burst(w.hero.x - ax * 50.0, w.hero.y - ay * 50.0, 26.0, 1, 0x6A5E62, 9, 170.0)
+            ears.play_with("gr_tube", 1.0, w.random.range(0.95, 1.05), 0.0)
+        }
+        7 => {
+            // The Cryo Horn: a cold wave that opens like a fan.
+            w.hero.wait = 0.56
+            let reach = 236.0 + 10.0 * level.to_f32()
+            for i in 0..w.foes.len() {
+                let f = w.foes[i]
+                let far = hypot(f.x - w.hero.x, f.y - w.hero.y)
+                if f.life <= 0.0 || far > reach + f.r || abs(rk.turn_to(w.hero.aim, atan2(f.y - w.hero.y, f.x - w.hero.x))) > 0.62 + f.r / rk.max(30.0, far) { continue }
+                w.wound(mut b, mut ears, i, 50.0 * punch, ax * 150.0, ay * 150.0, .Freeze, FROZEN)
+            }
+            for i in 0..w.map.places.len() { let p = w.map.places[i]; if p.kind == 1 && p.life > 0.0 && hypot(p.x - w.hero.x - ax * 110.0, p.y - w.hero.y - ay * 110.0) < 140.0 { w.hurt_nest(mut ears, i, 50.0 * punch) } }
+            w.booms.push(GrBoom { x: w.hero.x, y: w.hero.y, z: 22.0, r: reach, kind: 3, color: 0xB6F3FF, turn: w.hero.aim, long: 0.42 })
+            for _ in 0..10u32 { let (t, v, size) = (w.random.range(-0.5, 0.5), w.random.range(220.0, 520.0), w.random.range(6.0, 14.0)); w.fx.push(Fx { x: mx, y: my, z: 26.0, vx: (ax - ay * t) * v, vy: (ay + ax * t) * v, vz: 40.0, kind: 5, color: 0xE8FBFF, size, left: 0.5, long: 0.5, pull: 60.0 }) }
+            w.light_at(mx + ax * 90.0, (my + ay * 90.0) * Q - 20.0, 260.0, 0x9BE8FF, 0.25)
+            for k in 0..3u32 { let far = 80.0 + 62.0 * k.to_f32(); w.stain(w.hero.x + ax * far, w.hero.y + ay * far, 34.0 + 15.0 * k.to_f32(), GO_FROST, 0xFFFFFF, 0.0) }
+            w.recoil(0.95, 60.0, 5.0)
+            ears.play_with("gr_horn", 1.0, w.random.range(0.95, 1.05), 0.0)
+        }
+        8 => {
+            // The Nail Storm: slow at first, then very fast.
+            w.hero.wait = 1.0 / rk.mix(5.0, 22.0, s.spin)
+            let turn = w.random.range(-1.0, 1.0) * (0.03 + 0.07 * s.spin)
+            let side = (w.gun.row % 3).to_f32() * 6.0 - 6.0
+            w.gun.row += 1
+            w.shots.push(Shot { x: mx - ay * side, y: my + ax * side, z: mz, vx: (ax - ay * turn) * 1000.0, vy: (ay + ax * turn) * 1000.0, gun, left: 0.48, hurt: 6.2 * punch, r: 8.0 })
+            w.recoil(0.45, 3.0 + 2.0 * s.spin, 0.6 + 1.1 * s.spin)
+            if w.gun.row % 2 == 0 { w.muzzle_fire(30.0 + 24.0 * s.spin, 0xFFA04A); w.go_shell(GO_CASE) }
+            ears.play_with("gr_needle", 0.8, 0.9 + 0.35 * s.spin, 0.0)
+        }
+        9 => {
+            // The Skull Maul: a wide swing that throws them away, and their shots too.
+            w.hero.wait = 0.52
+            w.gun.swing = 1.0
+            w.gun.side = -s.side
+            let reach = 122.0 + 5.0 * level.to_f32()
+            let n: u32 = 0
+            for i in 0..w.foes.len() {
+                let f = w.foes[i]
+                let far = hypot(f.x - w.hero.x, f.y - w.hero.y)
+                if f.life <= 0.0 || far > reach + f.r || abs(rk.turn_to(w.hero.aim, atan2(f.y - w.hero.y, f.x - w.hero.x))) > 1.45 && far > 60.0 { continue }
+                n += 1
+                w.wound(mut b, mut ears, i, 68.0 * punch, (f.x - w.hero.x) / rk.max(1.0, far) * 720.0, (f.y - w.hero.y) / rk.max(1.0, far) * 720.0, .Hit, CRUSHED)
+            }
+            for i in 0..w.map.places.len() { let p = w.map.places[i]; if p.kind == 1 && p.life > 0.0 && hypot(p.x - w.hero.x, p.y - w.hero.y) < reach + 40.0 { w.hurt_nest(mut ears, i, 68.0 * punch) } }
+            let i: u64 = 0
+            while i < w.bads.len() { let e = w.bads[i]; if hypot(e.vx, e.vy) > 20.0 && hypot(e.x - w.hero.x, e.y - w.hero.y) < reach + 16.0 { w.burst(e.x, e.y, e.z, 0, 0xFFD070, 4, 200.0); let _ = try w.bads.swap_remove(i) } else { i += 1 } }
+            w.booms.push(GrBoom { x: w.hero.x, y: w.hero.y, z: 22.0, r: reach, kind: 4, color: 0xFFC060, turn: w.hero.aim, long: 0.2 })
+            w.recoil(1.0, -50.0, if n > 0 { 12.0 } else { 2.0 })
+            if n > 0 { w.stop = rk.max(w.stop, 0.05); w.light_at(w.hero.x + ax * 80.0, (w.hero.y + ay * 80.0) * Q - 30.0, 150.0, 0xFFE0B0, 0.08); ears.play_with("gr_maul", 1.0, w.random.range(0.92, 1.05), 0.0) }
+            ears.play_with("gr_swish", 0.8, w.random.range(0.9, 1.1), 0.0)
+        }
+        10 => {
+            // The Sun Lance: one hot line through all.
+            if s.hot { return }
+            w.gun.beam = true
+            w.gun.heat = s.heat + dt * 0.34
+            if w.gun.heat >= 1.0 { w.gun.hot = true; ears.play("gr_hot"); w.burst(mx, my, 40.0, 1, 0xF4F0E0, 8, 120.0); return }
+            let long: f32 = 40.0
+            while long < 500.0 { let t = w.map.tile(w.hero.x + ax * long, w.hero.y + ay * long); if t == T_ROCK || t == T_SOFT { break }; long += 14.0 }
+            w.gun.beam_far = long
+            w.gun.tick += dt
+            w.recoil(0.14, 1.0, 0.8)
+            if w.random.chance(dt * 40.0) { w.burst(w.hero.x + ax * long, w.hero.y + ay * long, 24.0, 0, 0xFFF2A8, 1, 200.0) }
+            w.light_at(w.hero.x + ax * long * 0.5, (w.hero.y + ay * long * 0.5) * Q - 24.0, long * 0.7, 0xFFF2A8, 0.05)
+            if w.gun.tick < 0.1 { return }
+            w.gun.tick = 0.0
+            // It writes a black line into the floor.
+            let burnt = 90.0 + w.random.range(0.0, 1.0) * rk.max(0.0, long - 100.0)
+            w.stain(w.hero.x + ax * burnt, w.hero.y + ay * burnt, 26.0, GO_SMEAR, 0x0C0709, w.hero.aim)
+            w.stain(w.hero.x + ax * long, w.hero.y + ay * long, 17.0, GO_BURN, 0x0C0709, 0.0)
+            if w.random.chance(0.5) { w.fx.push(Fx { x: w.hero.x + ax * long, y: w.hero.y + ay * long, z: 20.0, vz: 60.0, kind: 1, color: 0x2A2228, size: 12.0, left: 0.8, long: 0.8, pull: -40.0 }) }
+            for i in 0..w.foes.len() {
+                let f = w.foes[i]
+                let along = (f.x - w.hero.x) * ax + (f.y - w.hero.y) * ay
+                let side = abs((f.x - w.hero.x) * ay - (f.y - w.hero.y) * ax)
+                if f.life > 0.0 && along > 0.0 && along < long + f.r && side < f.r + 13.0 { w.wound(mut b, mut ears, i, 15.5 * punch, ax * 26.0, ay * 26.0, .Burn, CUT) }
+            }
+            for i in 0..w.map.places.len() { let p = w.map.places[i]; let along = (p.x - w.hero.x) * ax + (p.y - w.hero.y) * ay; if p.kind == 1 && p.life > 0.0 && along > 0.0 && along < long + 30.0 && abs((p.x - w.hero.x) * ay - (p.y - w.hero.y) * ax) < 50.0 { w.hurt_nest(mut ears, i, 15.5 * punch) } }
+        }
+        11 => {
+            // The Acid Mortar: it flies high, and falls where they stand.
+            w.hero.wait = 0.86
+            let far: f32 = 250.0
+            if w.aim_at(GR_GUN_REACH[11]) is .Some(i) { far = hypot(w.foes[i].x - w.hero.x, w.foes[i].y - w.hero.y) }
+            far = rk.clamp(far - 40.0, 60.0, 380.0)
+            let time = 0.34 + far * 0.0008
+            w.shots.push(Shot { x: mx, y: my, z: 46.0, vx: ax * far / time, vy: ay * far / time, vz: 760.0 * time - 46.0 / time, gun, left: time, hurt: 94.0 * punch, r: 22.0, effect: .Lift, holes: 9999 })
+            w.recoil(0.95, 130.0, 7.0)
+            w.muzzle_fire(56.0, 0xB8E04A)
+            ears.play_with("gr_mortar", 1.0, w.random.range(0.94, 1.06), 0.0)
+        }
+        _ => {
+            // The Swarm Box: hungry flies.
+            let out: u32 = 0
+            for e in w.shots { if e.gun == 12 { out += 1 } }
+            if out >= 9 + level * 2 { w.hero.wait = 0.1; return }
+            w.hero.wait = 0.5
+            for k in 0..3u32 {
+                let a = w.hero.aim + (k.to_f32() - 1.0) * 0.7
+                let seed = w.random.range(0.0, 9.0)
+                w.shots.push(Shot { x: mx, y: my, z: 40.0, vx: cos(a) * 260.0, vy: sin(a) * 260.0, gun, left: 3.6, hurt: 11.0 * punch, holes: 2, r: 12.0, seed })
+            }
+            w.recoil(0.5, 20.0, 1.2)
+            ears.play_with("gr_bees", 0.9, w.random.range(0.9, 1.1), 0.0)
+        }
+    }
+}
+/// The Nerve Lash jumps from one to the next.
+fn Ground.lash(mut w: Ground, mut b: Book, mut ears: Ears, level: u32, punch: f32) {
+    w.hero.wait = 0.34
+    let (mx, my, mz) = w.muzzle()
+    let (x, y) = (mx, my * Q - mz)
+    let hit: Vec<u64> = []
+    let (px, py) = (w.hero.x, w.hero.y)
+    let damage = 31.0 * punch
+    for n in 0..2 + level {
+        let (best, near): (Option<u64>, f32) = (.None, if n == 0 { 330.0 } else { 200.0 })
+        for i in 0..w.foes.len() {
+            let f = w.foes[i]
+            if f.life <= 0.0 || f.under || hit.contains(i) { continue }
+            let far = hypot(f.x - px, f.y - py) - f.r
+            if far > near { continue }
+            if n == 0 && far > 50.0 && abs(rk.turn_to(w.hero.aim, atan2(f.y - py, f.x - px))) > 1.0 { continue }
+            near = far
+            best = .Some(i)
+        }
+        let .Some(i) = best else { break }
+        hit.push(i)
+        let f = w.foes[i]
+        let (tx, ty) = (f.x, f.y * Q - f.z - f.r)
+        w.bolts.push(GrBolt { x0: x, y0: y, x1: tx, y1: ty, color: 0x5CE1FF, seed: w.random.range(0.0, 90.0) })
+        w.light_at(tx, ty, 190.0, 0x5CE1FF, 0.2)
+        x = tx
+        y = ty
+        px = f.x
+        py = f.y
+        w.wound(mut b, mut ears, i, damage, cos(w.hero.aim) * 60.0, sin(w.hero.aim) * 60.0, .Shock, BURNED)
+        w.burst(f.x, f.y, 26.0, 0, 0xB8F4FF, 5, 280.0)
+        w.burst(f.x, f.y, 30.0, 1, 0x2A2228, 1, 50.0)
+        damage *= 0.82
+    }
+    if hit.len() == 0 {
+        // Nobody is there: it cracks in the air, or meets a nest.
+        let (ex, ey) = (mx + cos(w.hero.aim) * 150.0, my + sin(w.hero.aim) * 150.0)
+        if w.nest_at(330.0) is .Some(i) { let p = w.map.places[i]; ex = p.x; ey = p.y; w.hurt_nest(mut ears, i, damage) }
+        w.bolts.push(GrBolt { x0: x, y0: y, x1: ex, y1: ey * Q - 24.0, color: 0x5CE1FF, seed: w.random.range(0.0, 90.0), long: 0.14 })
+        w.burst(ex, ey, 24.0, 0, 0xB8F4FF, 3, 200.0)
+    }
+    w.light_at(mx, my * Q - mz, 170.0, 0x5CE1FF, 0.16)
+    w.recoil(0.8, 14.0, 3.4)
+    ears.play_with("gr_arc", 1.0, w.random.range(0.92, 1.1), 0.0)
+}
+
+/// Move all shots, and let them hit.
+fn Ground.step_shots(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    let i: u64 = 0
+    while i < w.shots.len() {
+        let s = w.shots[i]
+        s.age += dt
+        s.left -= dt
+        s.wait -= dt
+        let (ox, oy) = (s.x, s.y)
+        match s.gun {
+            2 => {
+                // Out, and back to the hand.
+                let (dx, dy) = (w.hero.x - s.x, w.hero.y - s.y)
+                let far = rk.max(1.0, hypot(dx, dy))
+                if s.age > 0.44 { s.back = true }
+                if s.back {
+                    let v = 380.0 + 560.0 * rk.min(1.0, (s.age - 0.4) * 1.3)
+                    s.vx += (dx / far * v - s.vx) * rk.ease(9.0, dt)
+                    s.vy += (dy / far * v - s.vy) * rk.ease(9.0, dt)
+                    if far < 36.0 { if s.last != 0xFFFFFFFF { w.bleed(w.hero.x, w.hero.y, 30.0, s.vx, s.vy, w.gore.wet_saw, 0.5) }; s.left = 0.0; w.hero.kick = rk.max(w.hero.kick, 0.5); w.hero.wait = rk.min(w.hero.wait, 0.06); ears.play_with("gr_catch", 0.7, 1.0, 0.0) }
+                }
+            }
+            6 => { w.light_at(s.x, s.y * Q - s.z, 120.0, 0xFF8A3A, 0.03); let k = 1.0 + 3.4 * dt; if hypot(s.vx, s.vy) < 780.0 { s.vx *= k; s.vy *= k }; if w.random.chance(dt * 40.0) { w.fx.push(Fx { x: s.x, y: s.y, z: s.z, kind: 1, color: 0x5A5054, size: 12.0, left: 0.8, long: 0.8, pull: -30.0 }) } }
+            3 => { s.vz -= 560.0 * dt; s.z += s.vz * dt; if s.z < 2.0 { s.left = 0.0 } }
+            11 => { s.vz -= 1520.0 * dt; s.z = rk.max(4.0, s.z + s.vz * dt) }
+            5 => { s.r += 34.0 * dt; let calm = std.f32.exp(-1.2 * dt); s.vx *= calm; s.vy *= calm }
+            12 => {
+                // Each fly looks for somebody to eat.
+                let (best, near): (Option<u64>, f32) = (.None, 460.0)
+                for k in 0..w.foes.len() { let f = w.foes[k]; if f.life <= 0.0 || f.under { continue }; let far = hypot(f.x - s.x, f.y - s.y) + (if k.to_u32() == s.last { 90.0 } else { 0.0 }); if far < near { near = far; best = .Some(k) } }
+                let (tx, ty) = if best is .Some(k) { (w.foes[k].x, w.foes[k].y) } else { (w.hero.x + cos(w.time * 2.0 + s.seed) * 90.0, w.hero.y + sin(w.time * 2.0 + s.seed) * 90.0) }
+                let far = rk.max(1.0, hypot(tx - s.x, ty - s.y))
+                let k = rk.ease(6.0, dt)
+                s.vx += ((tx - s.x) / far * 430.0 - s.vx) * k + cos(w.time * 17.0 + s.seed * 5.0) * 1100.0 * dt
+                s.vy += ((ty - s.y) / far * 430.0 - s.vy) * k + sin(w.time * 19.0 + s.seed * 7.0) * 1100.0 * dt
+                s.z = 34.0 + 8.0 * sin(w.time * 11.0 + s.seed)
+            }
+            _ => {}
+        }
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        // A saw that has met somebody throws blood along its way.
+        if s.gun == 2 && s.last != 0xFFFFFFFF && gr_h_tick(s.age, 0.045, dt) {
+            let (oy, size) = (w.random.range(-90.0, 90.0), w.random.range(3.0, 6.5))
+            w.gore.bits.push(GoBit { x: s.x, y: s.y, z: s.z, vx: s.vx * 0.3 - s.vy * oy * 0.004, vy: s.vy * 0.3 + s.vx * oy * 0.004, vz: 60.0, kind: GO_ONE, color: w.gore.wet_saw, size })
+        }
+        let done = s.left <= 0.0
+        // The mortar hits only where it falls.
+        if s.gun != 11 && !done && s.wait <= 0.0 {
+            for k in 0..w.foes.len() {
+                let f = w.foes[k]
+                if f.life <= 0.0 || f.under || k.to_u32() == s.last && s.gun != 2 && s.gun != 12 { continue }
+                // A quick shot can jump over a small monster, so look at the way too.
+                let (cx, cy) = gr_near_line(ox, oy, s.x, s.y, f.x, f.y)
+                if hypot(f.x - cx, f.y - cy) > f.r + s.r { continue }
+                if s.gun == 6 { done = true; break }
+                let v = rk.max(1.0, hypot(s.vx, s.vy))
+                let push = match s.gun { 0 => 70.0f32, 1 => 95.0f32, 2 => 60.0f32, 3 => 12.0f32, 5 => 16.0f32, 8 => 34.0f32, 12 => 30.0f32, _ => 60.0f32 }
+                w.wound(mut b, mut ears, k, s.hurt, s.vx / v * push, s.vy / v * push, s.effect, GR_GUN_END[s.gun.to_u64()])
+                w.shot_mark(mut ears, s, f.x, f.y)
+                if s.gun == 2 { w.gore.wet_saw = FO[f.kind.to_u64()].goo }
+                if s.gun == 8 && k < w.foes.len() && w.foes[k].life > 0.0 { let who = w.foes[k]; w.go_stick(who, atan2(s.vy * Q, s.vx)) }
+                s.last = k.to_u32()
+                s.holes -= std.num.min(1, s.holes)
+                if s.gun == 2 { s.wait = 0.13 }
+                if s.gun == 12 { s.wait = 0.3; s.vx = -s.vx * 0.7; s.vy = -s.vy * 0.7 }
+                if s.holes == 0 { done = true; break }
+                if s.gun == 2 || s.gun == 12 { break }
+            }
+            if !done { for k in 0..w.map.places.len() {
+                let p = w.map.places[k]
+                if p.kind == 1 && p.life > 0.0 && hypot(p.x - s.x, p.y - s.y) < 44.0 + s.r {
+                    if s.gun == 6 { done = true; break }
+                    w.hurt_nest(mut ears, k, s.hurt)
+                    w.shot_mark(mut ears, s, p.x, p.y)
+                    if s.gun == 2 { s.wait = 0.13 } else { done = true }
+                    break
+                }
+            } }
+        }
+        let t = w.map.tile(s.x, s.y)
+        if (t == T_ROCK || t == T_SOFT) && s.gun != 11 && s.gun != 12 {
+            if s.gun == 2 {
+                if !s.back { s.back = true; s.vx = -s.vx * 0.6; s.vy = -s.vy * 0.6; s.age = 0.44; w.burst(s.x, s.y, s.z, 0, 0xFFE9A0, 6, 240.0); ears.play_with("gr_dull", 0.6, 1.3, 0.0) }
+            } else {
+                done = true
+                if s.gun != 6 { w.shot_mark(mut ears, s, ox, oy) }
+                // The wall loses pieces and keeps the hole.
+                if s.gun < 2 || s.gun == 8 {
+                    let (at_x, at_y, r) = (s.x, s.y - s.z / Q, w.random.range(2.4, 4.4))
+                    if s.gun == 8 { w.gore.mark(GoMark { x: at_x, y: at_y, r: 0.3, kind: GO_NAIL, color: 0x111111, turn: atan2(s.vy * Q, s.vx), look: 0 }) } else { w.gore.mark(GoMark { x: at_x, y: at_y, r, kind: GO_HOLE, color: 0x111111, turn: 0.0, look: 0 }) }
+                    if w.random.chance(0.5) { w.burst(ox, oy, s.z, 3, PLANET[w.planet.to_u64()].dark, 1, 190.0); w.burst(ox, oy, s.z, 1, w.dust(), 1, 50.0) }
+                }
+            }
+        }
+        if done && s.gun == 6 { w.boom(mut b, mut ears, ox, oy, 108.0 + 7.0 * b.guns[6].to_f32(), s.hurt) }
+        if done && s.gun == 8 && s.left <= 0.0 { w.gore.mark(GoMark { x: s.x, y: s.y, r: 0.28, kind: GO_NAIL, color: 0x111111, turn: s.age * 40.0 + s.x, look: 0 }) }
+        if done && s.gun == 5 && w.random.chance(0.12) { w.stain(s.x, s.y, 24.0, GO_BURN, 0x0C0709, 0.0) }
+        if done && s.gun == 11 {
+            let r = 104.0 + 6.0 * b.guns[11].to_f32()
+            let _ = w.strike(mut b, mut ears, s.x, s.y, r, s.hurt, 40.0, .Lift, false, MELTED)
+            // The acid eats a hole into the floor, and it smokes.
+            w.stain(s.x, s.y, r * 0.78, GO_ACID, 0xB8E04A, 0.0)
+            w.bleed(s.x, s.y, 20.0, 1.0, 0.2, 0xA8D83A, 1.4)
+            w.bleed(s.x, s.y, 20.0, -1.0, -0.2, 0xA8D83A, 1.4)
+            w.booms.push(GrBoom { x: s.x, y: s.y, r, kind: 2, color: 0xB8E04A, long: 0.4 })
+            w.burst(s.x, s.y, 16.0, 8, 0xFFFFFF, 9, 210.0)
+            w.burst(s.x, s.y, 12.0, 1, 0x8AA03A, 7, 110.0)
+            w.light_at(s.x, s.y * Q - 20.0, 260.0, 0xA8E03A, 0.45)
+            w.shake += 6.0
+            ears.play_with("gr_bubble", 1.0, w.random.range(0.92, 1.08), 0.0)
+        }
+        if done && s.gun == 3 {
+            // The tar stays on the floor, and burns for a moment.
+            w.gore.mark(GoMark { x: s.x, y: s.y, r: s.r * 1.1, kind: GO_ONE, color: 0x120C10, turn: s.seed, look: 0 })
+            if w.random.chance(0.45) && w.gore.fires.len() < 26 { let left = w.random.range(1.0, 2.4); w.gore.fires.push(GoFlies { x: s.x, y: s.y, left, seed: s.seed }) }
+        }
+        if done { let _ = try w.shots.swap_remove(i) } else { w.shots[i] = s; i += 1 }
+    }
+}
+/// The point of a line that is nearest to another point.
+fn gr_near_line(x0: f32, y0: f32, x1: f32, y1: f32, x: f32, y: f32) -> (f32, f32) {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let l = dx * dx + dy * dy
+    let k = if l < 0.01 { 0.0 } else { rk.clamp(((x - x0) * dx + (y - y0) * dy) / l, 0.0, 1.0) }
+    (x0 + dx * k, y0 + dy * k)
+}
+/// What one sees and hears where a shot ends.
+fn Ground.shot_mark(mut w: Ground, mut ears: Ears, s: Shot, x: f32, y: f32) {
+    let (mx, my) = (rk.mix(s.x, x, 0.3), rk.mix(s.y, y, 0.3))
+    match s.gun {
+        0 => { w.burst(mx, my, s.z, 0, 0xFFC070, 5, 270.0); w.booms.push(GrBoom { x: mx, y: my, z: s.z, r: 24.0, kind: 7, color: 0xFFD8A0, long: 0.08 }); ears.play_with("gr_hit", 0.7, w.random.range(0.9, 1.15), 0.0) }
+        1 => { w.burst(mx, my, s.z, 0, 0xFFB060, 2, 220.0); ears.play_with("gr_hit", 0.6, w.random.range(0.75, 0.95), 0.0) }
+        2 => { w.burst(mx, my, s.z, 0, 0xFFFFFF, 5, 300.0); w.shake += 1.2; ears.play_with("gr_saw", 0.8, w.random.range(0.9, 1.1), 0.0) }
+        3 => { w.burst(mx, my, s.z, 4, 0x1A1216, 1, 110.0); if w.random.chance(0.3) { w.burst(mx, my, s.z, 0, 0xFF7A2A, 1, 120.0) } }
+        5 => { if w.random.chance(0.4) { w.burst(mx, my, s.z, 0, 0xFFB52E, 2, 180.0) } }
+        8 => { w.burst(mx, my, s.z, 0, 0xFFD8A0, 2, 220.0); ears.play_with("gr_hit", 0.45, w.random.range(1.2, 1.5), 0.0) }
+        12 => { ears.play_with("gr_sting", 0.6, w.random.range(0.9, 1.2), 0.0) }
+        _ => { w.burst(mx, my, s.z, 0, 0xFFE9A0, 3, 200.0) }
+    }
+}
+/// A large explosion of the hauler: it breaks soft stone too.
+fn Ground.boom(mut w: Ground, mut b: Book, mut ears: Ears, x: f32, y: f32, r: f32, damage: f32) {
+    let _ = w.strike(mut b, mut ears, x, y, r, damage, 420.0, .Hit, true, TORN)
+    w.booms.push(GrBoom { x, y, r, kind: 0, color: 0xFFA040, turn: w.random.range(0.0, TURN) })
+    w.booms.push(GrBoom { x, y, r: r * 1.5, kind: 2, color: 0xFFD090, long: 0.36 })
+    w.stain(x, y, r * 0.95, GO_BURN, 0x0C0709, 0.0)
+    w.burst(x, y, 20.0, 0, 0xFFB050, 16, 560.0)
+    w.burst(x, y, 20.0, 1, 0x3A3036, 12, 190.0)
+    w.burst(x, y, 10.0, 3, PLANET[w.planet.to_u64()].dark, 11, 420.0)
+    w.light_at(x, y * Q - 20.0, r * 6.0, 0xFF9A40, 0.5)
+    for _ in 0..3u32 { let (ox, oy, left) = (w.random.range(-0.6, 0.6) * r, w.random.range(-0.5, 0.5) * r, w.random.range(1.2, 2.8)); if w.gore.fires.len() < 26 && w.go_dry(x + ox, y + oy) { w.gore.fires.push(GoFlies { x: x + ox, y: y + oy, left, seed: ox }) } }
+    w.shake += 17.0
+    w.stop = rk.max(w.stop, 0.05)
+    ears.play_with("gr_boom", 1.0, w.random.range(0.92, 1.06), 0.0)
+}

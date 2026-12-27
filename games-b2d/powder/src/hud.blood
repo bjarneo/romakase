@@ -1,0 +1,393 @@
+/// Words and signs over the picture, and the screens between the runs.
+namespace game
+
+const MEDALS: [u32; 4] = [0x8A90AC, 0xDB8A4A, 0xDCE4F2, 0xFFC93C]
+const MEDAL_NAMES: [str; 4] = ["No medal", "Bronze", "Silver", "Gold"]
+/// Points for bronze, silver and gold in the trick park.
+const PARK: [u32; 3] = [15000, 40000, 80000]
+const BLUE: u32 = 0x2F8CFF
+const RED: u32 = 0xFF4F7D
+
+/// What the game keeps.
+@derive(Copy)
+struct Records { far: u32 = 0, points: u32 = 0, park: u32 = 0, times: [u32; 8] = [0; 8], one: u32 = 0, two: u32 = 1, runs: u32 = 0 }
+fn Records.text(r: Records) -> str {
+    let s = "${r.far} ${r.points} ${r.park} ${r.one} ${r.two} ${r.runs}"
+    for t in r.times { s.push(" ${t}") }
+    s
+}
+fn number(s: str) -> u32 { rk.clamp((std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32(), 0.0, 9.0e6).to_u32() }
+fn Records.read(s: str) -> Records {
+    let f = s.split(" ")
+    let r = Records {}
+    if f.len() < 14 { return r }
+    r.far = number(f[0])
+    r.points = number(f[1])
+    r.park = number(f[2])
+    r.one = number(f[3]) % 6
+    r.two = number(f[4]) % 6
+    r.runs = number(f[5])
+    for i in 0..8u64 { r.times[i] = number(f[6 + i]) }
+    r
+}
+fn hundredths(t: f32) -> u32 { (rk.max(0.0, t) * 100.0 + 0.5).to_u32() }
+/// 3 is gold, and 0 is nothing.
+fn medal_of(level: u32, time: u32) -> u32 {
+    let c = course(level)
+    if time == 0 { return 0 }
+    let t = time.to_f32() / 100.0
+    if t <= c.gold { 3 } else if t <= c.silver { 2 } else if t <= c.bronze { 1 } else { 0 }
+}
+fn park_medal(points: u32) -> u32 { if points >= PARK[2] { 3 } else if points >= PARK[1] { 2 } else if points >= PARK[0] { 1 } else { 0 } }
+
+/// Follows a skier, and looks ahead.
+@derive(Copy)
+struct Eye { x: f32 = 0.0, y: f32 = 330.0, zoom: f32 = 0.9, high: f32 = 0.0, meal: f32 = 0.0, fresh: bool = true }
+fn Eye.follow(mut e: Eye, r: Run, i: u64, dt: f32) {
+    let q = r.riders[i]
+    let v = q.speed()
+    let ride = q.state == .Ride || q.state == .Done
+    let meal = q.state == .Caught || q.state == .Eaten
+    let zoom = if meal { 0.98 } else if r.phase == .Ready { 0.98 } else if ride { rk.mix(0.9, 0.67, rk.smooth((v - 200.0) / 720.0)) } else { 0.84 }
+    let x = q.x + (if ride { q.vx * 0.32 } else { 0.0 })
+    if e.fresh { e.x = x; e.y = q.y; e.zoom = zoom; e.fresh = false }
+    e.x += (x - e.x) * rk.ease(4.2, dt)
+    // Down the hill it is stiff: a skier must not run out of the picture.
+    e.y += (q.y - e.y) * rk.ease(if meal { 5.0 } else { 26.0 }, dt)
+    e.zoom += (zoom - e.zoom) * rk.ease(1.9, dt)
+    e.high += (rk.min(q.z, 420.0) - e.high) * rk.ease(6.0, dt)
+    e.meal += ((if meal { 1.0 } else { 0.0 }) - e.meal) * rk.ease(3.5, dt)
+}
+fn Eye.cam(e: Eye, left: f32, w: f32, h: f32, half: bool, shake: rk.Shake) -> Cam {
+    let line = h * (0.415 + 0.26 * e.meal) + e.high * 0.42 * e.zoom
+    Cam { x: e.x, y: e.y, zoom: e.zoom * (if half { 0.84 } else { 1.0 }), left, w, h, mid: left + w * 0.5 + shake.x, line: line + shake.y, deep: rk.max(120.0, line - h * 0.155) }
+}
+
+/// Letters are drawn new for each size, which costs time. So a size that moves goes in steps.
+fn steps(size: f32) -> f32 { let k: f32 = if size > 100.0 { 14.0 } else if size > 50.0 { 7.0 } else { 4.0 }; rk.max(8.0, std.f32.round(size / k) * k) }
+
+/// Make the letters of all sizes that move, so that no picture in the game waits for them.
+/// Two rounds: when the page of letters gets larger, the engine forgets the first ones.
+fn warm_letters(mut g: b2d.Game, l: rk.Look) needs { b2d.Host } {
+    g.color(l.paper.with_alpha(0.0))
+    for round in 0..2u32 {
+        let size: f32 = 12.0
+        while size < 200.0 {
+            g.font(l.font.sized(size))
+            let s = if size > 100.0 { "Go!123" } else { "ABCDFGHILMNOPRSTWabcdefghiklmnopqrstuvwxyz0123456789+!.' " }
+            let turns: u32 = if size < 50.0 { 4 } else { 1 }
+            for q in 0..turns { g.text(s, 10.0 + q.to_f32() * 0.25, 300.0) }
+            size += if size >= 98.0 { 14.0 } else if size >= 49.0 { 7.0 } else if size >= 48.0 { 1.0 } else { 4.0 }
+        }
+    }
+}
+
+fn chip(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, w: f32, h: f32) needs { b2d.Host } { g.color(l.ink.with_alpha(0.42)); g.round_rect(x, y, w, h, h * 0.36) }
+
+/// The bar for the boost, and the chillies.
+fn draw_bar(mut g: b2d.Game, l: rk.Look, a: Art, q: Rider, x: f32, y: f32, w: f32, t: f32, key: str) needs { b2d.Host } {
+    let full = q.bar >= 0.25
+    g.color(l.ink)
+    g.round_rect(x - 4.0, y - 17.0, w + 8.0, 34.0, 17.0)
+    g.color(b2d.hex(0x4A4468))
+    g.round_rect(x, y - 13.0, w, 26.0, 13.0)
+    let k = rk.clamp(q.bar, 0.0, 1.0)
+    if k > 0.02 {
+        g.color(if q.boost { b2d.hex(0xFFFFFF).mix(b2d.hex(0x5FE3FF), 0.5 + 0.5 * sin(t * 30.0)) } else if full { b2d.hex(0x35C8FF) } else { b2d.hex(0x7C86B8) })
+        g.round_rect(x, y - 13.0, rk.max(26.0, w * k), 26.0, 13.0)
+        g.color(white().with_alpha(0.4))
+        g.round_rect(x + 9.0, y - 9.0, rk.max(8.0, w * k - 18.0), 5.0, 2.5)
+    }
+    // From this line on, the boost can start.
+    g.color(l.ink.with_alpha(0.6))
+    g.rect(x + w * 0.25 - 1.5, y - 13.0, 3.0, 26.0)
+    g.color(white())
+    let s = if q.boost { 1.0 + 0.12 * sin(t * 40.0) } else { 0.9 }
+    rk.put_with(mut g, a.flame, x - 4.0, y + 20.0, 0.08 * sin(t * 9.0), s, s)
+    if full && !q.boost { rk.words(mut g, l, key, x + w * 0.5 + 8.0, y - 2.0, 24.0, l.paper.with_alpha(0.75 + 0.25 * sin(t * 5.0)), .Middle) }
+    g.color(white())
+    for i in 0..q.chilis { rk.put_with(mut g, a.chili, x + w + 38.0 + i.to_f32() * 40.0, y - 2.0, 0.15 * sin(t * 4.0 + i.to_f32()), 0.78, 0.78) }
+}
+
+fn draw_pops(mut g: b2d.Game, l: rk.Look, r: Run, c: Cam, who: u64) needs { b2d.Host } {
+    let n: f32 = 0.0
+    for i in 0..r.pops.len() {
+        let p = r.pops[r.pops.len() - 1 - i]
+        if p.who != who { continue }
+        let q = r.riders[who]
+        let at = c.at(q.x, q.y)
+        let k = rk.pop(p.age * 5.0)
+        let soft = rk.clamp((1.5 - p.age) * 3.0, 0.0, 1.0)
+        let y = rk.max(150.0, at.y - q.z * TALL * at.s - 158.0 * at.s - 28.0 - p.age * 46.0) - n * 74.0
+        // The older words go when there is no more place for them.
+        if y < 76.0 || n > 0.0 && y < 140.0 { continue }
+        let size = steps((32.0 + 20.0 * p.good) * k * soft)
+        if size < 9.0 { continue }
+        let color = b2d.hex(0xFFFFFF).mix(l.main, rk.min(1.0, p.good * 1.6))
+        let x = rk.clamp(at.x, c.left + 170.0, c.left + c.w - 170.0)
+        rk.words(mut g, l, p.text, x, y, size, color, .Middle)
+        rk.words(mut g, l, p.more, x, y + size * 0.82, steps(size * 0.74), b2d.hex(0x9BF0FF), .Middle)
+        n += 1.0
+    }
+}
+
+/// The monster runs along a line to the head of the skier.
+fn draw_chase(mut g: b2d.Game, l: rk.Look, a: Art, r: Run, x: f32, y: f32, w: f32, t: f32) needs { b2d.Host } {
+    let b = r.beast
+    let q = r.riders[b.to]
+    let back = rk.clamp((q.y - b.y) / 1100.0, 0.0, 1.0)
+    let near = back < 0.3
+    let jump = if near { abs(sin(t * 14.0)) * 5.0 } else { 0.0 }
+    chip(mut g, l, x - w * 0.5 - 34.0, y - 22.0, w + 68.0, 44.0)
+    for i in 0..9u32 { let k = (i.to_f32() + 0.5) / 9.0; g.color((if k > 1.0 - back { b2d.hex(0xFFFFFF).with_alpha(0.75) } else { b2d.hex(0xFF5A5F).with_alpha(0.9) })); g.round_rect(x - w * 0.5 + k * w - 7.0, y - 3.0, 14.0, 6.0, 3.0) }
+    let act: Act = if b.act is .Stumble | .Tired | .Burn { b.act } else { .Chase }
+    draw_beast(mut g, a, Beast { act, t: b.t, legs: b.legs }, Spot { x: x - w * 0.5 + (1.0 - back) * (w - 40.0), y: y + 26.0 - jump, s: 0.33 }, white(), t, 1.0, false)
+    g.push()
+    g.move_by(x + w * 0.5, y - 2.0)
+    draw_head(mut g, a, q.figure, a.looks[q.figure.to_u64()], Pose { t, mood: if near { 1 } else { 0 } }, Joint { x: 0.0, y: 0.0, k: 0.0 }, 0.0, 0.8, 0.0, 0.5, 1.0, 0.0, 1.0)
+    g.pop()
+}
+
+fn Run.draw_hud(r: Run, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, c: Cam, who: u64, rec: Records, t: f32, busy: bool) needs { b2d.Host } {
+    let q = r.riders[who]
+    let half = r.mode == .Race
+    let (x0, x1) = (c.left + 26.0, c.left + c.w - 26.0)
+    draw_pops(mut g, l, r, c, who)
+    let live = r.phase != .Over
+    let hunted = r.beast.hunts() && r.beast.to == who && q.state != .Done
+    if live {
+        draw_bar(mut g, l, a, q, x0 + 26.0, v.h - 42.0, if half { 200.0 } else { 240.0 }, t, if half { "Hold" } else { "B" })
+        match r.mode {
+            .Free => {
+                let d = metres(r.distance(0))
+                rk.words(mut g, l, "${big(d)} m", x0, 44.0, 56.0, if d > rec.far && rec.far > 0 { l.main } else { l.paper }, .Left)
+                if rec.far > 0 { rk.words(mut g, l, "Best ${big(rec.far)} m", x0 + 2.0, 88.0, 26.0, l.paper.with_alpha(0.9), .Left) }
+                draw_points(mut g, l, q, x1, t)
+            }
+            .Slalom => {
+                rk.words(mut g, l, clock_text(r.clock), c.mid, 46.0, 62.0, l.paper, .Middle)
+                let n: u32 = 0
+                for k in r.slope.gates { if k.done == 1 { n += 1 } }
+                rk.words(mut g, l, "Gates ${n} of ${r.slope.gates.len()}", x0, 40.0, 32.0, l.paper, .Left)
+                if q.missed > 0 { rk.words(mut g, l, "${q.missed} missed", x0, 80.0, 26.0, b2d.hex(0xFF8A80), .Left) }
+                // The next medal that the clock still allows.
+                let k = course(r.level)
+                let (goal, m): (f32, u32) = if r.clock <= k.gold { (k.gold, 3) } else if r.clock <= k.silver { (k.silver, 2) } else { (k.bronze, 1) }
+                if r.clock <= k.bronze { g.color(b2d.hex(MEDALS[m.to_u64()])); rk.put_with(mut g, a.medal, x1 - 24.0, 48.0, 0.0, 0.62, 0.62); rk.words(mut g, l, clock_text(goal), x1 - 58.0, 42.0, 34.0, b2d.hex(MEDALS[m.to_u64()]).mix(white(), 0.3), .Right) }
+            }
+            .Park => {
+                let left = rk.max(0.0, 120.0 - r.clock)
+                let sec = left.to_u32()
+                let z = if sec % 60 < 10 { "0" } else { "" }
+                let hurry = left < 10.0
+                rk.words(mut g, l, "${sec / 60}:${z}${sec % 60}", c.mid, 48.0, if hurry { steps(66.0 + 8.0 * abs(sin(t * 3.14))) } else { 62.0 }, if hurry { b2d.hex(0xFF8A80) } else { l.paper }, .Middle)
+                draw_points(mut g, l, q, x1, t)
+                if rec.park > 0 { rk.words(mut g, l, "Best ${big(rec.park)}", x0, 40.0, 30.0, l.paper, .Left) }
+            }
+            .Race => {
+                // At the outer edge of each half.
+                let first = r.riders[who].y >= r.riders[1 - who].y
+                let (x, side): (f32, rk.At) = if who == 0 { (x0, .Left) } else { (x1, .Right) }
+                rk.words(mut g, l, if first { "1st" } else { "2nd" }, x, 46.0, 60.0, if first { l.main } else { l.paper }, side)
+                rk.words(mut g, l, FIGURES[q.figure.to_u64()], x, 92.0, 28.0, b2d.hex(if who == 0 { BLUE } else { RED }).mix(white(), 0.45), side)
+            }
+            _ => {}
+        }
+        if hunted && !busy {
+            let y: f32 = if half { 128.0 } else { 62.0 }
+            if half { rk.words(mut g, l, "Behind you!", c.mid, y, steps(38.0 + 4.0 * sin(t * 12.0)), b2d.hex(0xFF8A80), .Middle) } else {
+                draw_chase(mut g, l, a, r, c.mid, y, rk.min(300.0, c.w * 0.3), t)
+                if r.beast.act == .Far { rk.words(mut g, l, "It is hungry!", c.mid, 132.0, steps(54.0 * rk.pop(r.beast.t * 3.0)), b2d.hex(0xFF8A80), .Middle) }
+            }
+        }
+        // In a small half, the name of the zone and the words over the skier need the same place.
+        let said = false
+        for p in r.pops { if p.who == who { said = true } }
+        if r.flood.on && r.flood.t < 3.0 { rk.words(mut g, l, "Avalanche! Straight down!", c.mid, 118.0, steps(50.0 * rk.pop(r.flood.t * 3.0) + 4.0 * sin(t * 16.0)), l.main, .Middle) } else if r.zone_age < 3.2 && (r.mode == .Free || half && !said) && !hunted && r.phase == .Go && (q.state is .Ride | .Fall | .Rise) {
+            let k = rk.clamp(r.zone_age * 3.0, 0.0, 1.0) * rk.clamp((3.2 - r.zone_age) * 2.0, 0.0, 1.0)
+            rk.words(mut g, l, ZONES[r.zone.to_u64()], c.mid, if half { 128.0 } else { 50.0 }, steps((if half { 36.0 } else { 52.0 }) * rk.pop(k)), l.paper, .Middle)
+        }
+        if q.state == .Buried { rk.words(mut g, l, "Buried!", c.mid, v.h * 0.72, steps(90.0 * rk.pop(q.t * 3.0)), l.paper, .Middle) }
+    }
+    if r.phase == .Ready && r.said < 4 && r.age > 0.3 {
+        let part = std.f32.fract(3.0 - r.age * 1.3)
+        rk.words(mut g, l, "${r.said + 1}", c.mid, v.h * 0.64, steps((if half { 130.0 } else { 170.0 }) * (0.75 + 0.35 * rk.pop((1.0 - part) * 3.0))), l.main, .Middle)
+    }
+    if r.phase == .Go && r.age < 0.9 && r.mode != .Demo { rk.words(mut g, l, "Go!", c.mid, v.h * 0.64, steps(170.0 * rk.pop(r.age * 5.0) * rk.clamp((0.9 - r.age) * 5.0, 0.05, 1.0)), l.main, .Middle) }
+    if q.state == .Done && half && live { rk.words(mut g, l, if r.winner == who { "Winner!" } else { "Second" }, c.mid, v.h * 0.68, steps(84.0 * rk.pop(q.t * 3.0)), if r.winner == who { l.main } else { l.paper }, .Middle) }
+}
+fn draw_points(mut g: b2d.Game, l: rk.Look, q: Rider, x: f32, t: f32) needs { b2d.Host } {
+    rk.words(mut g, l, big(q.points), x, 44.0, 52.0, l.paper, .Right)
+    if q.chain > 1 {
+        let k = rk.clamp(q.chain_t / 4.5, 0.0, 1.0)
+        rk.words(mut g, l, "x${q.chain}", x, 92.0, 40.0 + 2.0 * q.chain.to_f32(), l.main, .Right)
+        g.color(l.ink)
+        g.round_rect(x - 154.0, 87.0, 88.0, 14.0, 7.0)
+        g.color(l.main)
+        g.round_rect(x - 151.0, 90.0, 82.0 * k, 8.0, 4.0)
+    }
+}
+/// The line between the two halves shows who is where.
+fn Run.draw_split(r: Run, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, wins: [u32; 2], t: f32) needs { b2d.Host } {
+    let x = v.w * 0.5
+    g.color(l.ink)
+    g.rect(x - 7.0, 0.0, 14.0, v.h)
+    let (top, low): (f32, f32) = (150.0, v.h - 110.0)
+    g.round_rect(x - 14.0, top - 20.0, 28.0, low - top + 40.0, 14.0)
+    g.color(white().with_alpha(0.25))
+    g.round_rect(x - 3.0, top, 6.0, low - top, 3.0)
+    for i in 0..4u32 { g.color(if i % 2 == 0 { white() } else { b2d.hex(0xFF4F45) }); g.rect(x - 8.0 + (i % 2).to_f32() * 8.0, low - 4.0 + (i / 2).to_f32() * 8.0, 8.0, 8.0) }
+    if r.beast.act != .Away { draw_beast(mut g, a, Beast { act: if r.beast.act == .Toss { .Chase } else { r.beast.act }, t: r.beast.t, legs: r.beast.legs }, Spot { x, y: rk.mix(top, low, rk.clamp(r.beast.y / r.slope.finish, 0.0, 1.0)) + 16.0, s: 0.26 }, white(), t, 0.0, false) }
+    for i in 0..2u64 {
+        let q = r.riders[i]
+        let y = rk.mix(top, low, rk.clamp(q.y / r.slope.finish, 0.0, 1.0))
+        let e = x + (if i == 0 { -13.0 } else { 13.0 })
+        g.color(b2d.hex(if i == 0 { BLUE } else { RED }))
+        g.circle(e, y, 23.0)
+        draw_head(mut g, a, q.figure, a.looks[q.figure.to_u64()], Pose { t }, Joint { x: e, y: y, k: 0.0 }, 0.0, 0.62, 0.0, 0.5, 1.0, 0.0, 1.0)
+        // Races that this player has won.
+        for k in 0..2u32 { g.color(l.ink); g.circle(x + (if i == 0 { -1.0 } else { 1.0 }) * (30.0 + k.to_f32() * 30.0), 30.0, 13.0); g.color(if wins[i] > k { l.main } else { b2d.hex(0x4A4468) }); g.circle(x + (if i == 0 { -1.0 } else { 1.0 }) * (30.0 + k.to_f32() * 30.0), 30.0, 9.0) }
+    }
+}
+
+/// Six skiers to choose from. `at` is where each player looks, and `ok` who is ready.
+fn draw_choose(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, at: [u64; 2], ok: [bool; 2], people: u32, t: f32, age: f32) needs { b2d.Host } {
+    let z = zone(2)
+    let c = Cam { x: 0.0, y: 0.0, zoom: 1.0, left: 0.0, w: v.w, h: v.h, mid: v.w * 0.5, line: v.h * 0.45, deep: v.h * 0.12 }
+    draw_sky(mut g, a, c, z, t)
+    fade(mut g, a.white, 0.0, c.top(), v.w, v.h - c.top(), z.sky_low.mix(z.snow, 0.4), z.snow.mix(white(), 0.3))
+    for i in 0..9u32 { let k = i.to_f32(); let far = hash(k, 2.0); let s = 0.7 + 0.5 * far; g.color(z.tint); rk.put_with(mut g, a.pines[i.to_u64() % 3], (k + 0.5) / 9.0 * v.w + (hash(k, 7.0) - 0.5) * 60.0, c.top() + 14.0 + 34.0 * far, 0.01 * sin(t + k), 0.55 * s, 0.55 * s) }
+    rk.words(mut g, l, if people == 2 { "Choose your skiers" } else { "Choose your skier" }, v.w * 0.5, 66.0, 62.0, l.paper, .Middle)
+    let step = rk.min(200.0, (v.w - 60.0) / 6.0)
+    let y = v.h * 0.6
+    for i in 0..6u64 {
+        let x = v.w * 0.5 + (i.to_f32() - 2.5) * step
+        let mine = at[0] == i
+        let other = people == 2 && at[1] == i
+        let here = mine || other
+        let k = rk.pop((age - i.to_f32() * 0.05) * 3.5)
+        // Each one stands on a small hill.
+        g.color(z.shade.mix(z.shadow.with_alpha(1.0), 0.3))
+        g.ellipse(x, y + 16.0, step * 0.47, 30.0)
+        g.color(z.snow.mix(white(), 0.5))
+        g.ellipse(x, y + 8.0, step * 0.47, 28.0)
+        if mine || other {
+            g.line_width(7.0)
+            if mine { g.color(b2d.hex(BLUE)); g.ellipse_line(x, y + 8.0, step * 0.43, 24.0) }
+            if other { g.color(b2d.hex(RED)); g.ellipse_line(x, y + 8.0, step * (if mine { 0.36 } else { 0.43 }), if mine { 19.0 } else { 24.0 }) }
+        }
+        let s = (if here { 1.5 } else { 1.12 }) * k * rk.min(1.0, step / 170.0)
+        let hop = if here { abs(sin(t * 5.0)) * 16.0 } else { 0.0 }
+        let glad = mine && ok[0] || other && ok[1]
+        let wave: [P3; 5] = [P3 { x: 5.0, z: -9.0 }, P3 { x: 13.0 + 3.0 * sin(t * 4.0), z: -14.0 }, P3 { x: 22.0, z: -16.0 + 4.0 * sin(t * 4.0 + 1.0) }, P3 { x: 32.0, z: -17.0 + 6.0 * sin(t * 4.0 + 2.0) }, P3 { x: 41.0, z: -20.0 + 8.0 * sin(t * 4.0 + 3.0) }]
+        draw_figure(mut g, a, i.to_u32(), Pose { yaw: if here { sin(t * 1.5 + i.to_f32()) * 0.7 } else { 0.35 }, bend: if here { 0.25 + 0.25 * sin(t * 10.0) } else { 0.12 + 0.05 * sin(t * 2.0 + i.to_f32()) }, arms: if glad { .Up } else { .Poles }, mood: if glad { 3 } else { 0 }, t: t + i.to_f32(), points: wave, blink: std.f32.fract(t * 0.27 + i.to_f32() * 0.37) < 0.04 }, x, y - hop, s)
+        if mine && people == 2 { tag(mut g, l, "1", x - (if other { 26.0 } else { 0.0 }), y - 210.0, BLUE, t) }
+        if other { tag(mut g, l, "2", x + (if mine { 26.0 } else { 0.0 }), y - 210.0, RED, t + 0.3) }
+    }
+    for i in 0..people.to_u64() {
+        let x = if people == 1 { v.w * 0.5 } else { v.w * (if i == 0 { 0.27 } else { 0.73 }) }
+        let w: f32 = if people == 1 { 480.0 } else { rk.min(430.0, v.w * 0.42) }
+        rk.panel(mut g, l, x - w * 0.5, v.h - 176.0, w, 104.0, b2d.hex(if i == 0 { 0x2F7FE0 } else { 0xD63F6C }))
+        rk.words(mut g, l, FIGURES[at[i]], x, v.h - 144.0, 44.0, l.paper, .Middle)
+        rk.words(mut g, l, if ok[i] { "Ready" } else { GIFTS[at[i]] }, x, v.h - 100.0, 28.0, if ok[i] { b2d.hex(0x9BF29B) } else { l.main }, .Middle)
+    }
+    rk.help(mut g, l, v, ["A", "Choose", "B", "Back"])
+}
+fn tag(mut g: b2d.Game, l: rk.Look, s: str, x: f32, y: f32, color: u32, t: f32) needs { b2d.Host } {
+    let y = y + 5.0 * sin(t * 5.0)
+    g.color(l.ink)
+    g.triangle(x - 15.0, y + 14.0, x + 15.0, y + 14.0, x, y + 38.0)
+    g.circle(x, y, 25.0)
+    g.color(b2d.hex(color))
+    g.circle(x, y, 20.0)
+    rk.words(mut g, l, s, x, y - 2.0, 30.0, l.paper, .Middle)
+}
+
+/// The eight courses with the best times.
+fn draw_courses(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, at: u64, rec: Records, t: f32, age: f32) needs { b2d.Host } {
+    g.color(l.ink.with_alpha(0.5))
+    g.rect(0.0, 0.0, v.w, v.h)
+    rk.words(mut g, l, "Slalom", v.w * 0.5, 66.0, 70.0, l.paper, .Middle)
+    let (w, h): (f32, f32) = (rk.min(470.0, v.w * 0.5 - 40.0), 104.0)
+    for i in 0..8u64 {
+        let k = rk.pop((age - i.to_f32() * 0.04) * 4.0)
+        let (x, y) = (v.w * 0.5 + (if i % 2 == 0 { -1.0 } else { 1.0 }) * (w * 0.5 + 13.0), 176.0 + (i / 2).to_f32() * 122.0)
+        let here = i == at
+        let c = course(i.to_u32())
+        g.push()
+        g.move_by(x, y)
+        let s = k * (if here { 1.03 + 0.01 * sin(t * 6.0) } else { 0.98 })
+        g.scale(s, s)
+        let light = zone(c.zone)
+        rk.panel(mut g, l, -w * 0.5, -h * 0.5, w, h, if here { b2d.hex(0xFF9F2E) } else { light.sky.mix(b2d.hex(0x2F5FC0), 0.45) })
+        rk.words(mut g, l, "${i + 1}", -w * 0.5 + 38.0, -4.0, 56.0, l.paper, .Middle)
+        rk.words(mut g, l, COURSES[i], -w * 0.5 + 76.0, -20.0, 34.0, l.paper, .Left)
+        let best = rec.times[i]
+        let m = medal_of(i.to_u32(), best)
+        rk.words(mut g, l, if best > 0 { "Best ${clock_text(best.to_f32() / 100.0)}" } else { "Gold ${clock_text(c.gold)}" }, -w * 0.5 + 76.0, 20.0, 25.0, l.paper.with_alpha(0.9), .Left)
+        g.color(b2d.hex(MEDALS[m.to_u64()]).with_alpha(if m == 0 { 0.4 } else { 1.0 }))
+        rk.put_with(mut g, a.medal, w * 0.5 - 46.0, 0.0, 0.0, 0.8, 0.8)
+        g.pop()
+    }
+    rk.help(mut g, l, v, ["A", "Start", "B", "Back"])
+}
+
+/// What came out of a run.
+fn Run.draw_end(r: Run, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, rec: Records, fresh: bool, menu: rk.Menu, wins: [u32; 2], t: f32) needs { b2d.Host } {
+    let k = rk.clamp(r.age * 2.5, 0.0, 1.0)
+    g.color(l.ink.with_alpha(0.45 * k))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let x = v.w * 0.5
+    let q = r.riders[0]
+    if r.mode == .Race {
+        let w = if r.winner < 2 { r.winner } else { 0 }
+        let all = wins[w] >= 2
+        let tint = b2d.hex(if w == 0 { BLUE } else { RED }).mix(white(), 0.35)
+        if all { g.color(white()); rk.put_with(mut g, a.cup, x, v.h * 0.5 - 40.0 + 8.0 * sin(t * 3.0), 0.06 * sin(t * 2.0), 2.0 * rk.pop(r.age * 2.0), 2.0 * rk.pop(r.age * 2.0)) }
+        rk.words(mut g, l, if all { "Player ${w + 1} wins the cup!" } else { "Player ${w + 1} wins the race" }, x, if all { 110.0 } else { v.h * 0.5 - 150.0 }, steps(74.0 * rk.pop(r.age * 2.5)), tint, .Middle)
+        if !all { rk.words(mut g, l, "${wins[0]} : ${wins[1]}", x, v.h * 0.5 - 40.0, 110.0, l.paper, .Middle) }
+        menu.draw(mut g, l, [if all { "New cup" } else { "Next race" }, "Main menu"], x, v.h - 190.0)
+        return
+    }
+    let (w, top, h): (f32, f32, f32) = (640.0, v.h * 0.5 - 290.0, 300.0)
+    rk.panel(mut g, l, x - w * 0.5, top + 40.0 * (1.0 - rk.pop(k)), w, h, b2d.hex(0x2F6FD6))
+    let left = x - w * 0.5 + 44.0
+    let right = x + w * 0.5 - 44.0
+    match r.mode {
+        .Free => {
+            let title = if q.state == .Eaten { "Yum! It ate you" } else { "Under the snow" }
+            rk.words(mut g, l, title, x, top + 48.0, 50.0, l.paper, .Middle)
+            let d = metres(r.distance(0))
+            rk.words(mut g, l, "${big(d)} m", x, top + 124.0, 88.0, l.main, .Middle)
+            rk.words(mut g, l, if fresh { "New best!" } else { "Best ${big(rec.far)} m" }, x, top + 186.0, 34.0, if fresh { b2d.hex(0x9BF29B).mix(white(), 0.3 + 0.3 * sin(t * 8.0)) } else { l.paper }, .Middle)
+            rk.words(mut g, l, "Points ${big(q.points)}", left, top + 244.0, 32.0, l.paper, .Left)
+            rk.words(mut g, l, "Escapes ${r.escapes}", right, top + 244.0, 32.0, l.paper, .Right)
+        }
+        .Slalom => {
+            let time = hundredths(q.time)
+            let m = medal_of(r.level, time)
+            rk.words(mut g, l, COURSES[r.level.to_u64()], x, top + 48.0, 48.0, l.paper, .Middle)
+            let pop = rk.pop((r.age - 0.4) * 2.5)
+            g.color(b2d.hex(MEDALS[m.to_u64()]))
+            rk.put_with(mut g, a.medal, x - 190.0, top + 150.0, 0.12 * sin(t * 2.0), 1.75 * pop, 1.75 * pop)
+            rk.words(mut g, l, clock_text(q.time), x + 70.0, top + 122.0, 80.0, l.main, .Middle)
+            rk.words(mut g, l, if fresh { "New best!" } else { "Best ${clock_text(rec.times[r.level.to_u64()].to_f32() / 100.0)}" }, x + 70.0, top + 182.0, 32.0, if fresh { b2d.hex(0x9BF29B) } else { l.paper }, .Middle)
+            let c = course(r.level)
+            let next = if m == 0 { "Bronze ${clock_text(c.bronze)}" } else if m == 1 { "Silver ${clock_text(c.silver)}" } else if m == 2 { "Gold ${clock_text(c.gold)}" } else { "Gold!" }
+            rk.words(mut g, l, next, right, top + 250.0, 30.0, l.paper, .Right)
+            rk.words(mut g, l, if q.missed == 0 { "All gates" } else { "${q.missed} missed" }, left, top + 250.0, 30.0, l.paper, .Left)
+        }
+        _ => {
+            let m = park_medal(q.points)
+            rk.words(mut g, l, "Time is up", x, top + 48.0, 50.0, l.paper, .Middle)
+            let pop = rk.pop((r.age - 0.4) * 2.5)
+            g.color(b2d.hex(MEDALS[m.to_u64()]))
+            rk.put_with(mut g, a.medal, x - 200.0, top + 150.0, 0.12 * sin(t * 2.0), 1.75 * pop, 1.75 * pop)
+            rk.words(mut g, l, big(q.points), x + 70.0, top + 124.0, 86.0, l.main, .Middle)
+            rk.words(mut g, l, if fresh { "New best!" } else { "Best ${big(rec.park)}" }, x + 70.0, top + 186.0, 32.0, if fresh { b2d.hex(0x9BF29B) } else { l.paper }, .Middle)
+            rk.words(mut g, l, if m < 3 { "${MEDAL_NAMES[(m + 1).to_u64()]} at ${big(PARK[m.to_u64()])}" } else { "Gold!" }, x, top + 250.0, 30.0, l.paper, .Middle)
+        }
+    }
+    let lines: [str; 3] = if r.mode == .Slalom { ["Again", "Next course", "Main menu"] } else { ["Again", "Other skier", "Main menu"] }
+    if r.age > 0.7 { menu.draw(mut g, l, lines, x, top + h + 66.0) }
+}

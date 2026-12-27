@@ -1,0 +1,116 @@
+/// Where a test starts. A test saves nothing.
+namespace game
+
+fn number_at(words: Vec<str>, i: u64, other: f32) -> f32 { if words.len() > i { number(words[i]) } else { other } }
+
+/// A hauler who has played for some time, so that a test sees a real journey. `suns` is how many suns are done.
+fn rich_book(silent: bool, suns: u32) -> Book {
+    let b = Book.new(silent)
+    b.begun = true
+    b.coins = 400 + suns * 4000
+    for i in 0..(suns * 5).to_u64() { b.lamps[i] = i % 5 != 4; b.seen[i] = true; b.beaten[i] = i % 5 != 4 }
+    for i in 0..suns.to_u64() { if i < 5 { b.gates[i] = true } }
+    b.sun = std.num.min(5, suns)
+    for _ in 0..std.num.min(8, suns * 3 / 2 + 1) { b.ship.grow() }
+    // Fill the free places with rooms.
+    let next: u32 = 6
+    for i in 0..GRID {
+        if i % GRID_WIDE >= b.ship.wide() || i / GRID_WIDE >= b.ship.decks() || b.ship.cells[i].room != R_NONE { continue }
+        let room = [R_ENGINE, R_HOLD, R_TURRET, R_SHIELD, R_KITCHEN, R_GARDEN, R_DRIVE, R_WALLS, R_PETS, R_TROPHY, R_GUESTS, R_DRONES, R_RADAR, R_LAB, R_MUSIC, R_SICKBAY, R_ENGINE, R_COUNTER, R_BEAM, R_AIR, R_OBSERVATORY, R_CANNON, R_POOL, R_HOLD, R_TURRET, R_ENGINE, R_CABIN, R_WALLS][(next - 6).to_u64() % 28]
+        next += 1
+        if b.ship.can_add(room) && next % 9 != 0 { b.ship.cells[i] = Cell { room, level: std.num.min(3, 1 + suns / 2) } }
+    }
+    for i in 0..GUNS { b.guns[i] = if i.to_u32() <= suns * 3 { std.num.min(5, 1 + suns) } else { 0 } }
+    b.hands[1] = if suns > 0 { 1 } else { 99 }
+    for i in 0..GADGETS { b.gadgets[i] = 3 }
+    for i in 0..CANNONS { b.cannons[i] = if i.to_u32() <= suns { 1 + suns / 2 } else { 0 } }
+    for i in 0..SUIT_UPS { b.suit[i] = std.num.min(SUIT_UP[i].levels, suns) }
+    for i in 0..ORES { if i.to_u32() < 3 + suns * 3 { b.hold[i] = 6 + (i.to_u32() * 7) % 11 } }
+    for i in 0..FOES { if i.to_u32() < suns * 10 { b.foes[i] = 3 + (i.to_u32() * 5) % 9 } }
+    if suns > 0 { b.pets = 1 << (suns * 3 % 20); b.pet = suns * 3 % 20 }
+    // The story stands after the gates that are open.
+    let gates: u32 = 0
+    for i in 0..STEPS - 1 { if gates >= suns { break }; b.step = i.to_u32() + 1; if STEP[i].deed == .Gate { gates += 1 } }
+    if suns > 5 { b.step = STEPS.to_u32() - 1 }
+    b.x = 4000.0
+    b.y = 2600.0
+    b
+}
+/// The scenes, with their numbers:
+/// "space SUN COURSE" flies by itself, "ground PLANET SUNS" walks by itself, "boss PLANET", "inside SUNS SPOT", "dock STATION SUNS",
+/// "chart SUN", "slots", "new", "end", and "auto" plays all. Add "hand" at the end to keep the hands off.
+fn start_at(mut w: World, mut menus: Menus, words: Vec<str>) {
+    let silent = w.b.silent
+    let n = number_at(words, 1, 0.0).to_u32()
+    let k = number_at(words, 2, 0.0).to_u32()
+    w.bot = words[words.len() - 1] != "hand"
+    match words[0] {
+        "space" => { w.b = rich_book(silent, n); w.b.course = if k > 0 { k } else { w.b.sun * 5 + 2 }; w.b.spot = .Space; w.resume() }
+        "ground" | "boss" => {
+            let planet = std.num.min(29, n)
+            w.b = rich_book(silent, if words.len() > 2 { k } else { planet / 5 })
+            w.b.sun = planet / 5
+            let _ = w.go(.Land { planet })
+            if words[0] == "boss" { w.ground.hero.x = w.ground.map.lair_x - 260.0; w.ground.hero.y = w.ground.map.lair_y + 120.0; w.ground.cam_x = w.ground.hero.x; w.ground.cam_y = w.ground.hero.y * Q; w.ground.wake_boss() }
+        }
+        "inside" => { w.b = rich_book(silent, n); w.b.spot = match k { 0 => Spot.Space, 1 => Spot.Ground, _ => Spot.Dock }; w.b.at = if k == 1 { w.b.sun * 5 } else { w.b.sun * 2 }; w.inside = Inside.new(w.b, w.b.spot); w.flight = Flight.new(w.b, 3); w.screen = .Inside }
+        "dock" => { w.b = rich_book(silent, if words.len() > 2 { k } else { n / 2 }); w.b.sun = n / 2; let _ = w.go(.Dock { station: std.num.min(11, n) }) }
+        "chart" => { w.b = rich_book(silent, n); w.chart = Chart.new(w.b); w.screen = .Chart }
+        "slots" => { menus.slots[0] = Slot { begun: true, who: 0, coins: 4210, lamps: 11, frame: 4, paint: 0, hours: 6.2, over: false }; w.screen = .Slots }
+        "new" => { menus.who = n; w.screen = .New }
+        "end" => { w.b = rich_book(silent, 6); w.screen = .End }
+        "auto" => {
+            // "auto SUN" goes on from the gate of this sun, and "auto" from the beginning.
+            if n > 0 { w.b = rich_book(silent, std.num.min(5, n)); w.b.spot = .Dock; w.b.at = w.b.sun * 2; w.b.seconds = 1.0 }
+            w.b.begun = true
+            w.resume()
+        }
+        "adult" => { w.bot = false; w.screen = .Adult }
+        _ => { w.bot = false; menus.show(mut w) }
+    }
+    // A test starts in the middle, so nobody tells the story from the beginning.
+    if words[0] != "auto" { w.talk.told = w.b.step + 1 }
+}
+
+/// "cast": all poses and all small pictures on one page. "cast 1" shows the haulers only.
+fn draw_cast(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, page: u32) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    g.color(hex(0x55698F))
+    g.rect(0.0, 0.0, v.w, v.h)
+    if page == 1 {
+        for who in 0..4u32 {
+            let y = 170.0 + who.to_f32() * 172.0
+            for i in 0..8u32 {
+                let x = 70.0 + i.to_f32() * 116.0
+                let p = Pose { x, y, size: 1.2, walk: t * 9.0, gun: (who * 4 + i) % 14 }
+                match i {
+                    0 => { p.helmet = false }
+                    1 => { p.speed = 1.0 }
+                    2 => { p.speed = 1.0; p.hold = 1; p.face = -1.0; p.aim = TURN * 0.5 }
+                    3 => { p.hold = 1; p.aim = -TURN * 0.25 }
+                    4 => { p.hold = 1; p.aim = TURN * 0.2 }
+                    5 => { p.hold = 2; p.kick = 0.5; p.hurt = 0.6 }
+                    6 => { p.glad = true; p.helmet = false }
+                    _ => { p.hold = 4; p.helmet = false }
+                }
+                draw_hero(mut g, a, who, p)
+            }
+        }
+        return
+    }
+    let n: u64 = 0
+    for i in 0..ITEMS { let (x, y) = cast_at(n); draw_item(mut g, a, i.to_u32(), x, y, 1.2); n += 1 }
+    for i in 0..GUNS { let (x, y) = cast_at(n); draw_gun(mut g, a, i.to_u32(), x, y, -0.3, 0.8); n += 1 }
+    for i in 0..GADGETS { let (x, y) = cast_at(n); draw_gadget(mut g, a, i.to_u32(), x, y, 1.2); n += 1 }
+    for i in 0..CANNONS { let (x, y) = cast_at(n); draw_cannon(mut g, a, i.to_u32(), x, y, 0.0, 1.0); n += 1 }
+    for i in 0..SUIT_UPS { let (x, y) = cast_at(n); draw_suit(mut g, a, i.to_u32(), x, y, 1.2); n += 1 }
+    for i in 0..6u32 { let (x, y) = cast_at(n); draw_sign(mut g, a, i, x, y, 0.0, 1.2); n += 1 }
+    for i in 0..3u32 { let (x, y) = cast_at(n); draw_heart(mut g, a, x, y, 1.2, i); n += 1 }
+    let (cx, cy) = cast_at(n)
+    draw_coin(mut g, a, cx, cy, 1.2)
+    draw_button(mut g, a, 100.0, 700.0, 2.0, 1.0, t)
+    for i in 0..4u32 { let x = 260.0 + i.to_f32() * 160.0; g.color(tone(HERO_COLORS[i.to_u64()], 0.6)); g.round_rect(x - 71.0, 549.0, 142.0, 142.0, 14.0); draw_hero_face(mut g, a, i, x, 620.0, 1.0) }
+    let _ = l
+}
+fn cast_at(i: u64) -> (f32, f32) { (44.0 + (i % 12).to_f32() * 78.0, 44.0 + (i / 12).to_f32() * 74.0) }

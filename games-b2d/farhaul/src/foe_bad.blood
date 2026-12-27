@@ -1,0 +1,445 @@
+/// What the monsters throw, and what lies on the ground after it. All that hurts has a warm, bright edge.
+namespace game
+
+/// Something bad that flies or lies on the ground.
+@derive(Copy)
+struct Bad {
+    x: f32
+    y: f32
+    z: f32 = 24.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+    kind: u32 = 0
+    /// How large it is.
+    r: f32 = 10.0
+    left: f32 = 3.0
+    age: f32 = 0.0
+    color: u32 = 0xFFFFFF
+    /// Falls in an arc to the point (tx, ty), and leaves a zone of the kind `after` there. 99 is none.
+    arc: bool = false
+    tx: f32 = 0.0
+    ty: f32 = 0.0
+    after: u32 = 99
+    /// The length of a line, the last size of a ring, and the angle of a line.
+    long: f32 = 0.0
+    a: f32 = 0.0
+    /// Seconds until a mark or a line hurts.
+    wait: f32 = 0.0
+    /// How quickly it turns to the hauler.
+    turn: f32 = 0.0
+    /// Seconds that the hauler stood in a cloud.
+    m: f32 = 0.0
+    /// 0 does not hurt, 1 is a normal hit, 2 a very large one.
+    hurt: u32 = 1
+}
+
+// What flies.
+const B_SHOT: u32 = 0
+const B_STONE: u32 = 1
+const B_SNOW: u32 = 2
+const B_THORN: u32 = 3
+const B_QUILL: u32 = 4
+const B_SPIT: u32 = 5
+const B_CAN: u32 = 6
+const B_NOTE: u32 = 7
+const B_DROP: u32 = 8
+const B_BOLT: u32 = 9
+const B_SEED: u32 = 10
+const B_TOOTH: u32 = 11
+const B_BUBBLE: u32 = 12
+const B_WIND: u32 = 13
+// What lies flat on the ground.
+const B_CLOUD: u32 = 20
+const B_HOT: u32 = 21
+const B_ICE: u32 = 22
+const B_GLUE: u32 = 23
+const B_RING: u32 = 24
+const B_MARK: u32 = 25
+const B_LINE: u32 = 26
+/// A mark, and then a mushroom that jumps out of the ground.
+const B_SHROOM: u32 = 27
+/// A mark on which lightning falls, or an icicle.
+const B_FLASH: u32 = 28
+const B_SPIKE: u32 = 29
+/// Light on the ground that only looks warm.
+const B_GLOW: u32 = 30
+/// A mark that only warns: the one who comes down there hurts.
+const B_SIGN: u32 = 31
+/// An egg of the Thunder Hen. It sleeps until somebody touches it.
+const B_EGG: u32 = 32
+
+/// The pictures, by number. The first 13 are the ones of the kinds.
+const FP_NAME: [str; 19] = ["shot", "stone", "snow", "thorn", "quill", "spit", "can", "note", "drop", "bolt", "seed", "tooth", "bubble", "puff", "blot", "ringo", "mark", "shroom", "light"]
+const FP_PUFF: u64 = 13
+const FP_BLOT: u64 = 14
+const FP_RING: u64 = 15
+const FP_MARK: u64 = 16
+const FP_SHROOM: u64 = 17
+const FP_LIGHT: u64 = 18
+
+// ---------------------------------------------------------------------------------------------- how they come
+
+fn Ground.fo_add(mut w: Ground, e: Bad) { if w.bads.len() < 260 { w.bads.push(e) } }
+/// One shot in a direction.
+fn Ground.fo_shoot(mut w: Ground, kind: u32, x: f32, y: f32, z: f32, angle: f32, speed: f32, color: u32) {
+    w.fo_add(Bad { x, y, z, vx: cos(angle) * speed, vy: sin(angle) * speed, kind, r: if kind == B_NOTE || kind == B_BUBBLE { 16.0 } else { 11.0 }, left: 3.2, color })
+}
+/// Some shots side by side: `wide` is the angle from the first to the last one.
+fn Ground.fo_fan(mut w: Ground, kind: u32, x: f32, y: f32, z: f32, angle: f32, wide: f32, many: u32, speed: f32, color: u32) {
+    for i in 0..many { let k = if many > 1 { i.to_f32() / (many - 1).to_f32() - 0.5 } else { 0.0 }; w.fo_shoot(kind, x, y, z, angle + k * wide, speed, color) }
+}
+/// Throw something in an arc, so that it comes down at a point after `time` seconds.
+fn Ground.fo_throw(mut w: Ground, kind: u32, x: f32, y: f32, z: f32, tx: f32, ty: f32, time: f32, r: f32, after: u32, color: u32) {
+    w.fo_add(Bad { x, y, z, vx: (tx - x) / time, vy: (ty - y) / time, vz: 350.0 * time - z / time, kind, r, left: time + 1.0, color, arc: true, tx, ty, after })
+}
+fn Ground.fo_zone(mut w: Ground, kind: u32, x: f32, y: f32, r: f32, left: f32, color: u32) {
+    // Two of the same kind at one place are one.
+    for i in 0..w.bads.len() { let e = w.bads[i]; if e.kind == kind && hypot(e.x - x, e.y - y) < r * 0.35 { e.left = rk.max(e.left, left); w.bads[i] = e; return } }
+    w.fo_add(Bad { x, y, z: 0.0, kind, r, left, color })
+}
+fn Ground.fo_ring(mut w: Ground, x: f32, y: f32, speed: f32, long: f32, color: u32) { w.fo_add(Bad { x, y, z: 0.0, kind: B_RING, r: 12.0, vx: 0.0, vz: speed, long, left: long / speed + 0.1, color }) }
+/// A circle on the ground that hurts after `wait` seconds: a mark, a mushroom, lightning or an icicle.
+fn Ground.fo_mark(mut w: Ground, kind: u32, x: f32, y: f32, r: f32, wait: f32, after: u32, color: u32) { w.fo_add(Bad { x, y, z: 0.0, kind, r, wait, left: wait + (if kind == B_SHROOM { 0.9 } else { 0.35 }), after, color }) }
+/// A line on the ground that hurts after `wait` seconds.
+fn Ground.fo_line(mut w: Ground, x: f32, y: f32, angle: f32, long: f32, r: f32, wait: f32, color: u32) { w.fo_add(Bad { x, y, z: 0.0, kind: B_LINE, r, a: angle, long, wait, left: wait + 0.22, color }) }
+/// A line that only warns, for one who runs or flies along it.
+fn Ground.fo_path(mut w: Ground, x: f32, y: f32, angle: f32, long: f32, r: f32, wait: f32) { w.fo_add(Bad { x, y, z: 0.0, kind: B_LINE, r, a: angle, long, wait: wait + 1.0, left: wait, hurt: 0 }) }
+/// A soft push without a wound.
+fn Ground.fo_wind(mut w: Ground, x: f32, y: f32, angle: f32, speed: f32, r: f32, left: f32, color: u32) { w.fo_add(Bad { x, y, z: 26.0, vx: cos(angle) * speed, vy: sin(angle) * speed, kind: B_WIND, r, left, color, hurt: 0 }) }
+
+/// How far a point is from a line that starts at (x, y).
+fn fo_beside(px: f32, py: f32, x: f32, y: f32, a: f32, long: f32) -> f32 {
+    let (dx, dy) = (px - x, py - y)
+    let along = rk.clamp(dx * cos(a) + dy * sin(a), 0.0, long)
+    hypot(dx - cos(a) * along, dy - sin(a) * along)
+}
+fn Ground.fo_hit(mut w: Ground, b: Book, mut ears: Ears, times: u32, x: f32, y: f32, push: f32) -> bool {
+    if times == 0 { return false }
+    let half = b.hurt() * times
+    w.hit_hero(b, mut ears, half, x, y, push)
+}
+
+// ---------------------------------------------------------------------------------------------- one frame
+
+fn Ground.step_bads(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    let i: u64 = 0
+    while i < w.bads.len() {
+        let e = w.bads[i]
+        e.age += dt
+        e.left -= dt
+        let (hx, hy) = (w.hero.x, w.hero.y)
+        let far = hypot(hx - e.x, hy - e.y)
+        if e.kind < 20 {
+            if e.turn > 0.0 && w.hero.life > 0 {
+                let now = atan2(e.vy, e.vx)
+                let speed = hypot(e.vx, e.vy)
+                let k = now + rk.clamp(rk.turn_to(now, atan2(hy - e.y, hx - e.x)), -e.turn * dt, e.turn * dt)
+                e.vx = cos(k) * speed
+                e.vy = sin(k) * speed
+            }
+            e.x += e.vx * dt
+            e.y += e.vy * dt
+            if e.arc { e.vz -= 700.0 * dt; e.z += e.vz * dt }
+            if e.kind == B_WIND {
+                e.r += 26.0 * dt
+                if far < e.r + 20.0 { let k = 7.0 * dt * rk.min(1.0, e.left * 2.0); w.hero.px += e.vx * k; w.hero.py += e.vy * k }
+            } else if far < e.r + 15.0 && e.z < 76.0 && e.left > 0.0 {
+                if w.fo_hit(b, mut ears, e.hurt, e.x - e.vx * 0.1, e.y - e.vy * 0.1, 170.0) {
+                    if e.kind == B_SNOW || e.kind == B_SPIT || e.kind == B_DROP { w.hero.slow = rk.max(w.hero.slow, 1.1) }
+                    if e.kind == B_BUBBLE { w.hero.slow = rk.max(w.hero.slow, 2.2) }
+                    e.left = 0.0
+                    if e.arc { e.after = 99 }
+                    w.fo_splat(mut ears, e)
+                }
+            }
+            if e.left > 0.0 && e.arc && e.z <= 0.0 && e.vz < 0.0 {
+                e.left = 0.0
+                e.z = 0.0
+                w.fo_splat(mut ears, e)
+                if far < e.r + 34.0 { let _ = w.fo_hit(b, mut ears, e.hurt, e.x, e.y, 200.0) }
+            }
+            if e.left > 0.0 && !e.arc && e.kind != B_WIND { let t = w.map.tile(e.x, e.y); if t == T_ROCK || t == T_SOFT { e.left = 0.0; w.fo_splat(mut ears, e) } }
+        } else {
+            let on = e.age > 0.3 && e.left > 0.25
+            match e.kind {
+                20 => { if on && far < e.r * 0.86 { e.m += dt; if e.m > 0.55 { e.m = 0.0; let _ = w.fo_hit(b, mut ears, e.hurt, e.x, e.y, 60.0) } } else { e.m = rk.max(0.0, e.m - dt * 0.5) } }
+                21 => { if on && far < e.r * 0.8 { let _ = w.fo_hit(b, mut ears, e.hurt, e.x, e.y, 130.0) } }
+                22 => { if far < e.r * 0.92 { let k = 520.0 * w.hero.speed * dt; w.hero.px += cos(w.hero.aim) * k; w.hero.py += sin(w.hero.aim) * k } }
+                23 => { if far < e.r * 0.9 { w.hero.slow = rk.max(w.hero.slow, 0.3) } }
+                24 => { e.r += e.vz * dt; if abs(far - e.r) < 15.0 && e.r < e.long { let _ = w.fo_hit(b, mut ears, e.hurt, e.x, e.y, 200.0) } }
+                25 | 27 | 28 | 29 => {
+                    if e.wait > 0.0 {
+                        e.wait -= dt
+                        if e.wait <= 0.0 {
+                            e.age = 0.0
+                            if far < e.r + 10.0 { let _ = w.fo_hit(b, mut ears, e.hurt, e.x, e.y, 240.0) }
+                            match e.kind {
+                                27 => { w.fo_say(mut ears, "fo_pop", e.x, e.y, 0.7, 1.0); w.burst(e.x, e.y, 6.0, 3, 0x7A5A40, 5, 170.0) }
+                                28 => { w.fo_say(mut ears, "fo_zap", e.x, e.y, 0.9, 1.0); w.burst(e.x, e.y, 10.0, 0, 0xFFF6A8, 9, 260.0); w.shake += 2.0 }
+                                29 => { w.fo_say(mut ears, "fo_ice", e.x, e.y, 0.8, 1.0); w.burst(e.x, e.y, 10.0, 3, 0xCFF3FF, 7, 220.0) }
+                                _ => { w.fo_say(mut ears, "fo_boom", e.x, e.y, 0.9, 1.0); w.burst(e.x, e.y, 8.0, 1, e.color, 8, 170.0); w.burst(e.x, e.y, 8.0, 0, 0xFFD24A, 8, 280.0); w.shake += 4.0 }
+                            }
+                            if e.after < 99 { w.fo_zone(e.after, e.x, e.y, e.r * 0.8, 2.6, e.color) }
+                        }
+                    }
+                }
+                26 => {
+                    let was = e.wait > 0.0
+                    e.wait -= dt
+                    if was && e.wait <= 0.0 { w.fo_say(mut ears, "fo_zap", e.x, e.y, 0.8, 0.8); w.shake += 3.0 }
+                    if e.wait <= 0.0 && e.left > 0.06 && fo_beside(hx, hy, e.x, e.y, e.a, e.long) < e.r + 12.0 { let _ = w.fo_hit(b, mut ears, e.hurt, e.x, e.y, 160.0) }
+                }
+                32 => {
+                    if e.left < 1.2 && e.m == 0.0 || e.age > 0.8 && far < e.r + 16.0 {
+                        if e.m == 0.0 { e.m = 1.0; e.left = 0.55; w.fo_say(mut ears, "fo_tick", e.x, e.y, 1.0, 1.3) }
+                    }
+                    if e.m > 0.0 && e.left <= 0.0 {
+                        w.burst(e.x, e.y, 20.0, 3, 0xFFF6DC, 8, 230.0)
+                        w.fo_say(mut ears, "fo_pop", e.x, e.y, 0.9, 1.2)
+                        w.bads[i] = e
+                        for q in 0..5u32 { let k = q.to_f32() * TURN / 5.0; let far = if q == 0 { 0.0 } else { 78.0 }; w.fo_mark(B_FLASH, e.x + cos(k) * far, e.y + sin(k) * far, 44.0, 0.45, 99, 0xFFFFFF) }
+                    }
+                }
+                _ => {}
+            }
+        }
+        w.bads[i] = e
+        if e.left <= 0.0 { let _ = try w.bads.swap_remove(i) } else { i += 1 }
+    }
+}
+/// What one sees when something hits the ground, a wall or the hauler.
+fn Ground.fo_splat(mut w: Ground, mut ears: Ears, e: Bad) {
+    match e.kind {
+        1 | 6 => { w.burst(e.x, e.y, e.z + 4.0, 3, 0xC98E60, 6, 190.0); w.burst(e.x, e.y, 4.0, 1, 0xD8C0A0, 4, 90.0); w.fo_say(mut ears, "fo_thud", e.x, e.y, 0.7, 1.0); if e.arc { w.shake += 1.5 } }
+        2 => { w.burst(e.x, e.y, e.z + 4.0, 5, 0xFFFFFF, 8, 150.0); w.fo_say(mut ears, "fo_soft", e.x, e.y, 0.6, 1.2) }
+        5 | 8 | 12 => { w.burst(e.x, e.y, e.z + 4.0, 4, e.color, 7, 150.0); w.fo_say(mut ears, "fo_splash", e.x, e.y, 0.6, 1.0) }
+        _ => { w.burst(e.x, e.y, e.z + 4.0, 0, 0xFFB84A, 6, 160.0); if e.arc { w.fo_say(mut ears, "fo_soft", e.x, e.y, 0.5, 1.0) } }
+    }
+    if e.after < 99 && e.arc { w.fo_zone(e.after, e.x, e.y, e.r * 3.2, 3.2, e.color) }
+}
+
+// ---------------------------------------------------------------------------------------------- pictures
+
+/// Draw all that the monsters throw, and the zones on the ground.
+/// `draw_zones` draws the flat ones alone, so that they can lie under all figures. Then `FO_APART` must be true.
+const FO_APART: bool = false
+fn draw_bads(mut g: b2d.Game, a: Art, w: Ground) needs { b2d.Host } {
+    if !w.boss.laid && w.boss.dead.len() > 0 && fo_first(w) == 9999 { fo_remains(mut g, a, w, true) }
+    if !FO_APART { fo_zones(mut g, a, w, 2) }
+    if w.boss.zoo == 3 { fo_page(mut g, a, w); return }
+    let white = hex(0xFFFFFF)
+    // The guardian that eats light makes it dark, and the last one takes the colours away. What hurts is still bright.
+    if w.boss.on && w.boss.b > 0.01 && (w.boss.kind == 52 || w.boss.kind == HUSH) {
+        let (r, c, k): (f32, u32, f32) = if w.boss.kind == HUSH { (1900.0, 0x77728C, 0.62) } else { (1500.0, 0x0C0820, 0.93) }
+        g.color(hex(c).with_alpha(k * rk.min(1.0, w.boss.b)))
+        rk.put_with(mut g, a.foes.dark, w.hero.x, w.hero.y * Q - 30.0, 0.0, r / 120.0, r / 120.0)
+    }
+    // Where the things in the air come down.
+    for e in w.bads {
+        if e.kind >= 20 || !e.arc { continue }
+        let k = rk.clamp(e.age * 2.0, 0.3, 1.0)
+        g.color(white.with_alpha(0.9))
+        rk.put_with(mut g, a.foes.bads[FP_MARK], e.tx, e.ty * Q, 0.0, (e.r + 30.0) / 80.0 * k, (e.r + 30.0) / 80.0 * k * Q)
+    }
+    for e in w.bads {
+        if e.kind >= 20 { continue }
+        let (x, y) = (e.x, e.y * Q - e.z)
+        if e.kind == B_WIND {
+            let k = rk.min(1.0, e.left * 2.0)
+            g.color(hex(e.color).with_alpha(0.55 * k))
+            for i in 0..3u32 { let q = e.age * 5.0 + i.to_f32() * 2.1; rk.put_with(mut g, a.foes.bads[FP_PUFF], x + cos(q) * e.r * 0.4, y + sin(q) * e.r * 0.25, q * 0.3, e.r / 90.0, e.r / 100.0) }
+            continue
+        }
+        g.color(hex(INK).with_alpha(0.28))
+        g.ellipse(x, e.y * Q, e.r * 0.9, e.r * 0.42)
+        // A warm light behind each thing that hurts.
+        g.blend(.Add)
+        g.color(hex(0xFF7A2A).with_alpha(if e.kind == B_BUBBLE { 0.22 } else { 0.5 }))
+        fo_light(mut g, a, x, y, e.r * 3.2)
+        g.blend(.Alpha)
+        let way = atan2(e.vy * Q - e.vz, e.vx)
+        let (angle, k): (f32, f32) = match e.kind {
+            3 | 4 | 9 | 10 => (way, e.r / 15.0)
+            5 => (way, e.r / 18.0)
+            0 => (0.0, e.r / 17.0 * (1.0 + 0.1 * sin(e.age * 30.0)))
+            7 => (0.25 * sin(e.age * 9.0), e.r / 17.0)
+            8 => (way - TURN / 4.0, e.r / 18.0)
+            12 => (0.2 * sin(e.age * 4.0), e.r / 62.0)
+            _ => (e.age * 7.0, e.r / 19.0)
+        }
+        g.color(if e.kind == B_SPIT || e.kind == B_DROP { hex(e.color) } else { white })
+        rk.put_with(mut g, if e.kind == B_BUBBLE { a.foes.more[1] } else { a.foes.bads[e.kind.to_u64()] }, x, y, angle, k, k)
+    }
+    // Mushrooms, icicles and lightning stand up from their marks.
+    for e in w.bads {
+        if e.wait > 0.0 { continue }
+        let (x, y) = (e.x, e.y * Q)
+        match e.kind {
+            27 => { let k = rk.pop(e.age * 7.0) * rk.min(1.0, e.left * 5.0) * e.r / 52.0; g.color(white); rk.put_with(mut g, a.foes.bads[FP_SHROOM], x, y + 6.0, 0.06 * sin(e.age * 16.0), k, k * (1.0 + 0.1 * sin(e.age * 20.0))) }
+            32 => { if !fo_behind(w, e.y) { fo_egg(mut g, a, w, e) } }
+            28 => { g.line_width(9.0); fo_zig(mut g, x + 40.0, y - 520.0, x, y, e.age * 2.0, 0xFFB84A); g.line_width(4.5); fo_zig(mut g, x + 40.0, y - 520.0, x, y, e.age * 2.0, 0xFFFFFF) }
+            _ => {}
+        }
+    }
+    g.color(white)
+}
+fn draw_zones(mut g: b2d.Game, a: Art, w: Ground) needs { b2d.Host } { fo_zones(mut g, a, w, 0) }
+/// Is this place surely on the screen now?
+fn fo_seen(w: Ground, x: f32, y: f32) -> bool { abs(x - w.cam_x) < w.view_w * 0.5 / w.zoom - 20.0 && abs(y * Q - w.cam_y) < w.view_h * 0.5 / w.zoom - 40.0 }
+/// The monster that stands at the back of all that one sees. 9999 is nobody.
+fn fo_first(w: Ground) -> u64 {
+    let at: u64 = 9999
+    let best: f32 = 1.0e9
+    for i in 0..w.foes.len() { let f = w.foes[i]; if !f.gone && f.y < best && fo_seen(w, f.x, f.y) { best = f.y; at = i } }
+    at
+}
+/// Can this zone lie under the figures? It is drawn with the first monster then, so it must not touch a hauler who stands behind that one.
+fn fo_low(w: Ground, e: Bad, first: u64) -> bool {
+    if first == 9999 || e.kind != B_HOT && e.kind != B_GLUE && e.kind != B_ICE { return false }
+    let q = w.hero
+    let off = (q.y - e.y) * Q
+    q.y >= w.foes[first].y || abs(q.x - e.x) > e.r + 34.0 || off < -e.r * Q - 8.0 || off > e.r * Q + 96.0
+}
+/// Does a guardian stand in front of this place?
+fn fo_behind(w: Ground, y: f32) -> bool {
+    for f in w.foes { if f.kind >= BOSS && f.part == 0 && !f.gone && f.y > y && fo_seen(w, f.x, f.y) { return true } }
+    false
+}
+fn fo_egg(mut g: b2d.Game, a: Art, w: Ground, e: Bad) needs { b2d.Host } {
+    let (x, y) = (e.x, e.y * Q)
+    let shake = if e.m > 0.0 { sin(e.age * 60.0) * 0.14 } else { 0.05 * sin(e.age * 2.0 + e.x) }
+    let k = e.r / 46.0 * rk.pop(e.age * 4.0)
+    // One can look through an egg when the hauler stands before it.
+    let clear = w.hero.y > e.y && abs(w.hero.x - e.x) < 40.0 && w.hero.y - e.y < 130.0
+    g.color(hex(INK).with_alpha(0.3))
+    g.ellipse(x, y, e.r * 1.1, e.r * 0.5)
+    g.push()
+    g.move_by(x, y)
+    g.turn(shake)
+    g.scale(k, k)
+    fo_figure(mut g, a, 38, FoPose { t: e.age, mood: if e.m > 0.0 { 0 } else { 1 }, wide: 1.0, p: if e.m > 0.0 { 1.0 } else { 0.0 } }, hex(0xFFF0B0).with_alpha(if clear { 0.4 } else { 1.0 }), 0.0)
+    g.pop()
+    g.color(hex(0xFFFFFF))
+}
+/// `what` is 0 for all, 1 for those that lie under the figures, and 2 for the others.
+fn fo_zones(mut g: b2d.Game, a: Art, w: Ground, what: u32) needs { b2d.Host } {
+    if w.bads.len() == 0 { return }
+    let white = hex(0xFFFFFF)
+    let first = if what == 0 { 9999 } else { fo_first(w) }
+    for e in w.bads {
+        if e.kind < 20 { continue }
+        if what > 0 && fo_low(w, e, first) != (what == 1) { continue }
+        let (x, y) = (e.x, e.y * Q)
+        let k = rk.pop(e.age * 4.0) * rk.min(1.0, e.left * 3.0 + 0.2)
+        let fade = rk.min(1.0, e.left * 2.5)
+        let turn = (e.x * 0.013 + e.y * 0.007) % TURN
+        match e.kind {
+            20 => {
+                let s = e.r / 74.0 * k
+                g.color(hex(0xFFB84A).with_alpha(0.5 * fade))
+                fo_flat(mut g, a.foes.bads[FP_BLOT], x, y, turn, s * 1.08)
+                g.color(hex(e.color).mix(hex(INK), 0.35).with_alpha(0.55 * fade))
+                fo_flat(mut g, a.foes.bads[FP_BLOT], x, y, turn, s)
+                for i in 0..6u32 {
+                    let q = i.to_f32() * 1.047 + e.age * 0.5
+                    let c = 0.55 + 0.45 * sin(e.age * 1.7 + i.to_f32() * 2.0)
+                    g.color(hex(e.color).mix(white, 0.25 * c).with_alpha(0.42 * fade))
+                    rk.put_with(mut g, a.foes.bads[FP_PUFF], x + cos(q) * e.r * 0.55, y - 12.0 - 10.0 * c + sin(q) * e.r * 0.36, q * 0.2, s * (0.72 + 0.2 * c), s * (0.66 + 0.2 * c))
+                }
+            }
+            21 => {
+                let s = e.r / 74.0 * k * (1.0 + 0.03 * sin(e.age * 8.0))
+                g.color(hex(0xFFE27A).with_alpha(fade))
+                fo_flat(mut g, a.foes.bads[FP_BLOT], x, y, turn, s * 1.05)
+                g.color(hex(0xFF6A2A).with_alpha(fade))
+                fo_flat(mut g, a.foes.bads[FP_BLOT], x, y, turn, s * 0.92)
+                g.color(hex(0xB8302A).with_alpha(fade))
+                fo_flat(mut g, a.foes.bads[FP_BLOT], x, y + 1.0, turn + 0.3, s * 0.6)
+                g.blend(.Add)
+                g.color(hex(0xFF6A2A).with_alpha(0.4 * fade))
+                fo_light(mut g, a, x, y, e.r * 1.7)
+                g.blend(.Alpha)
+                g.color(white.with_alpha(fade))
+                for i in 0..3u32 { let q = i.to_f32() * 2.09 + turn; let f = e.r / 190.0 * (0.8 + 0.3 * sin(e.age * 13.0 + q * 3.0)); rk.put_with(mut g, a.foes.more[2], x + cos(q) * e.r * 0.45, y + sin(q) * e.r * 0.3, 0.12 * sin(e.age * 8.0 + q), f, f * 1.2) }
+            }
+            22 | 23 => {
+                let s = e.r / 74.0 * k
+                g.color(white.with_alpha(0.75 * fade))
+                fo_flat(mut g, a.foes.bads[FP_BLOT], x, y, turn, s * 1.04)
+                g.color(hex(e.color).with_alpha(0.85 * fade))
+                fo_flat(mut g, a.foes.bads[FP_BLOT], x, y, turn, s * 0.94)
+                g.color(white.with_alpha(0.55 * fade))
+                g.ellipse(x - e.r * 0.3, y - e.r * 0.2, e.r * 0.22, e.r * 0.07)
+                g.ellipse(x + e.r * 0.25, y + e.r * 0.12, e.r * 0.12, e.r * 0.04)
+            }
+            24 => {
+                let q = rk.clamp((e.long - e.r) / 60.0, 0.0, 1.0)
+                g.line_width(15.0)
+                g.color(hex(0xFF7A3A).with_alpha(0.5 * q))
+                g.ellipse_line(x, y, e.r + 7.0, (e.r + 7.0) * Q)
+                g.line_width(7.0)
+                g.color(hex(0xFFF0B0).with_alpha(q))
+                g.ellipse_line(x, y, e.r + 2.0, (e.r + 2.0) * Q)
+            }
+            25 | 27 | 28 | 29 | 31 => {
+                if e.wait > 0.0 {
+                    let near = 1.0 / (1.0 + e.wait * 4.0)
+                    g.color(white.with_alpha(0.75 + 0.25 * sin(e.age * 18.0)))
+                    let s = e.r / 80.0 * rk.pop(e.age * 5.0)
+                    rk.put_with(mut g, a.foes.bads[FP_MARK], x, y, 0.0, s, s * Q)
+                    g.color(hex(0xFF5A3A).with_alpha(0.55))
+                    g.ellipse(x, y, e.r * near * 0.9, e.r * near * 0.9 * Q)
+                    // The icicle comes closer.
+                    if e.kind == B_SPIKE { g.color(white); let up = e.wait * 700.0; rk.put_with(mut g, a.foes.bads[B_THORN.to_u64()], x, y - up - 20.0, TURN / 4.0, 1.4, 1.4) }
+                } else if e.kind == B_MARK {
+                    let q = rk.clamp(e.left / 0.35, 0.0, 1.0)
+                    g.color(hex(0xFFE9A0).with_alpha(q))
+                    g.ellipse(x, y, e.r * (1.25 - 0.3 * q), e.r * (1.25 - 0.3 * q) * Q)
+                    g.color(hex(0xFF7A2A).with_alpha(q))
+                    g.ellipse(x, y, e.r * (0.9 - 0.4 * q), e.r * (0.9 - 0.4 * q) * Q)
+                }
+            }
+            26 => { fo_draw_line(mut g, a, e) }
+            30 => { g.blend(.Add); g.color(hex(e.color).with_alpha(0.5 * fade)); fo_light(mut g, a, x, y, e.r); g.blend(.Alpha) }
+            _ => {}
+        }
+    }
+    g.color(white)
+}
+/// A soft light from the sheet of the monsters. The caller sets the colour and `.Add`.
+fn fo_light(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32) needs { b2d.Host } { rk.put_with(mut g, a.foes.bads[FP_LIGHT], x, y, 0.0, r / 64.0, r / 64.0) }
+/// A picture that lies flat on the ground.
+fn fo_flat(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, turn: f32, k: f32) needs { b2d.Host } {
+    let _ = turn
+    rk.put_with(mut g, p, x, y, 0.0, if turn > 3.0 { -k } else { k }, k * Q)
+}
+fn fo_draw_line(mut g: b2d.Game, a: Art, e: Bad) needs { b2d.Host } {
+    if e.wait > 0.0 {
+        let q = 0.6 + 0.4 * sin(e.age * 22.0)
+        fo_band(mut g, a, e, 1.0, hex(0xFF5A3A).with_alpha(0.4 * q), hex(0xFF5A3A).with_alpha(0.12))
+        fo_band(mut g, a, e, 0.25, hex(0xFFD24A).with_alpha(0.9 * q), hex(0xFFD24A).with_alpha(0.3))
+    } else {
+        let q = rk.clamp(e.left / 0.2, 0.0, 1.0)
+        fo_band(mut g, a, e, 1.5 * q, hex(0xFF7A2A).with_alpha(0.6), hex(0xFF7A2A).with_alpha(0.4))
+        fo_band(mut g, a, e, 0.9 * q, hex(0xFFE27A), hex(0xFFE27A))
+        fo_band(mut g, a, e, 0.45 * q, hex(0xFFFFFF), hex(0xFFFFFF))
+    }
+}
+/// A flat band along a line on the ground. `k` is how wide it is against the line, and the colours are the ones at its start and its end.
+fn fo_band(mut g: b2d.Game, a: Art, e: Bad, k: f32, c: b2d.Color, d: b2d.Color) needs { b2d.Host } {
+    let (dx, dy) = (cos(e.a), sin(e.a))
+    let (nx, ny) = (-dy * e.r * k, dx * e.r * k)
+    let (x1, y1) = (e.x + dx * e.long, e.y + dy * e.long)
+    g.quad(a.white, b2d.Corner { x: e.x + nx, y: (e.y + ny) * Q, color: c }, b2d.Corner { x: x1 + nx, y: (y1 + ny) * Q, color: d }, b2d.Corner { x: x1 - nx, y: (y1 - ny) * Q, color: d }, b2d.Corner { x: e.x - nx, y: (e.y - ny) * Q, color: c })
+}
+/// A test scene: all monsters as cards. "boss 0 6", "boss 1 6" and "boss 2 6" are the three pages.
+fn fo_page(mut g: b2d.Game, a: Art, w: Ground) needs { b2d.Host } {
+    let page = w.planet
+    let from = page * 24
+    let many = if page == 2 { 13u32 } else { 24 }
+    let size: f32 = if page == 2 { 1.15 } else { 0.92 }
+    g.color(hex(0x4A5A78))
+    g.rect(w.cam_x - 700.0, w.cam_y - 500.0, 1400.0, 1000.0)
+    for i in 0..many { draw_foe_card(mut g, a, from + i, w.cam_x - 480.0 + (i % 6).to_f32() * 190.0, w.cam_y - 190.0 + (i / 6).to_f32() * (if page == 2 { 220.0 } else { 160.0 }), size, w.time) }
+}

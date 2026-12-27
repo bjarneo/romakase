@@ -229,7 +229,6 @@ GlRenderer::GlRenderer() {
 
 GlRenderer::~GlRenderer() {
     if (logo_tex_) glDeleteTextures(1, &logo_tex_);
-    if (dither_tex_) glDeleteTextures(1, &dither_tex_);
     if (field_fbo_) glDeleteFramebuffers(1, &field_fbo_);
     if (field_tex_) glDeleteTextures(1, &field_tex_);
     if (noise_tex_) glDeleteTextures(1, &noise_tex_);
@@ -405,12 +404,12 @@ void GlRenderer::build_noise_and_field_resources() {
 bool GlRenderer::init(bool overlay_only) {
     batch_prog_ = link_program(kBatchVS, kBatchFS);
     rounded_prog_ = link_program(kRoundedVS, kRoundedFS);
-    if (!batch_prog_ || !rounded_prog_) return false;
+    para_prog_ = link_program(kParaVS, kParaFS);
+    if (!batch_prog_ || !rounded_prog_ || !para_prog_) return false;
 
     if (!overlay_only) {
-        para_prog_ = link_program(kParaVS, kParaFS);
         field_prog_ = link_program(kFieldVS, kFieldFS);
-        if (!para_prog_ || !field_prog_) return false;
+        if (!field_prog_) return false;
     }
 
     // Cache every uniform location once.
@@ -423,20 +422,20 @@ bool GlRenderer::init(bool overlay_only) {
     u_round_size_ = glGetUniformLocation(rounded_prog_, "uSize");
     u_round_radius_ = glGetUniformLocation(rounded_prog_, "uRadius");
 
-    if (!overlay_only) {
-        u_para_has_tex_ = glGetUniformLocation(para_prog_, "uHasTex");
-        u_para_tex_ = glGetUniformLocation(para_prog_, "uTex");
-        u_para_fill_ = glGetUniformLocation(para_prog_, "uFillColor");
-        u_para_brightness_ = glGetUniformLocation(para_prog_, "uBrightness");
-        u_para_saturation_ = glGetUniformLocation(para_prog_, "uSaturation");
-        u_para_opacity_ = glGetUniformLocation(para_prog_, "uOpacity");
-        u_para_inner_w_ = glGetUniformLocation(para_prog_, "uInnerW");
-        u_para_height_ = glGetUniformLocation(para_prog_, "uHeight");
-        u_para_border_px_ = glGetUniformLocation(para_prog_, "uBorderPx");
-        u_para_border_color_ = glGetUniformLocation(para_prog_, "uBorderColor");
-        glUseProgram(para_prog_);
-        glUniform1i(u_para_tex_, 0);
+    u_para_has_tex_ = glGetUniformLocation(para_prog_, "uHasTex");
+    u_para_tex_ = glGetUniformLocation(para_prog_, "uTex");
+    u_para_fill_ = glGetUniformLocation(para_prog_, "uFillColor");
+    u_para_brightness_ = glGetUniformLocation(para_prog_, "uBrightness");
+    u_para_saturation_ = glGetUniformLocation(para_prog_, "uSaturation");
+    u_para_opacity_ = glGetUniformLocation(para_prog_, "uOpacity");
+    u_para_inner_w_ = glGetUniformLocation(para_prog_, "uInnerW");
+    u_para_height_ = glGetUniformLocation(para_prog_, "uHeight");
+    u_para_border_px_ = glGetUniformLocation(para_prog_, "uBorderPx");
+    u_para_border_color_ = glGetUniformLocation(para_prog_, "uBorderColor");
+    glUseProgram(para_prog_);
+    glUniform1i(u_para_tex_, 0);
 
+    if (!overlay_only) {
         u_field_time_ = glGetUniformLocation(field_prog_, "uTime");
         u_field_accent_ = glGetUniformLocation(field_prog_, "uAccent");
         u_field_opacity_ = glGetUniformLocation(field_prog_, "uOpacity");
@@ -490,33 +489,22 @@ bool GlRenderer::init(bool overlay_only) {
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 
+    // Preconfigured 6-float VAO (pos + uv + local) for parallelograms.
+    glGenVertexArrays(1, &single_vao_6_);
+    glGenBuffers(1, &single_vbo_6_);
+    glBindVertexArray(single_vao_6_);
+    glBindBuffer(GL_ARRAY_BUFFER, single_vbo_6_);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 4 * 6, nullptr, GL_STREAM_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
+    glBindVertexArray(0);
+
     if (!overlay_only) {
-        // Preconfigured 6-float VAO (pos + uv + local) for parallelograms.
-        glGenVertexArrays(1, &single_vao_6_);
-        glGenBuffers(1, &single_vbo_6_);
-        glBindVertexArray(single_vao_6_);
-        glBindBuffer(GL_ARRAY_BUFFER, single_vbo_6_);
-        glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 4 * 6, nullptr, GL_STREAM_DRAW);
-        glEnableVertexAttribArray(0);
-        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
-        glEnableVertexAttribArray(1);
-        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(2 * sizeof(float)));
-        glEnableVertexAttribArray(2);
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(4 * sizeof(float)));
-        glBindVertexArray(0);
-
         build_noise_and_field_resources();
-
-        const auto make_mask = [](GLuint& tex, int w, int h, const uint8_t* data, GLint wrap_t) {
-            glGenTextures(1, &tex);
-            glBindTexture(GL_TEXTURE_2D, tex);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, data);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        };
 
         // Stack one mask per ink.
         std::array<uint8_t, kLogoInks * kWordW * kLogoH> masks{};
@@ -526,18 +514,14 @@ bool GlRenderer::init(bool overlay_only) {
                 if (ink != '.') masks[((ink - '0') * kLogoH + y) * kWordW + x] = 255;
             }
         }
-        make_mask(logo_tex_, kWordW, kLogoInks * kLogoH, masks.data(), GL_CLAMP_TO_EDGE);
-
-        // One 4-row Bayer tile repeats down the edge.
-        constexpr int kBayer4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-        std::array<uint8_t, 4 * kDitherCols> edge{};
-        for (int y = 0; y < 4; ++y) {
-            for (int x = 0; x < kDitherCols; ++x) {
-                const float level = (1.0f - (x + 0.5f) / kDitherCols) * 16.0f;
-                edge[y * kDitherCols + x] = level > kBayer4[y][x % 4] + 0.5f ? 255 : 0;
-            }
-        }
-        make_mask(dither_tex_, kDitherCols, 4, edge.data(), GL_REPEAT);
+        glGenTextures(1, &logo_tex_);
+        glBindTexture(GL_TEXTURE_2D, logo_tex_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, kWordW, kLogoInks * kLogoH, 0, GL_RED, GL_UNSIGNED_BYTE, masks.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
     return true;
@@ -901,50 +885,6 @@ void GlRenderer::draw_parallelogram(
                      inner_w, h, border_px, border_color, fallback_fill);
 }
 
-void GlRenderer::draw_parallelogram_strip(
-    GLuint tex, int tex_w, int tex_h,
-    float cx, float cy, float inner_w, float h,
-    float band_cy, float strip_focus_y,
-    float opacity, float border_px, Color border_color, Color fallback_fill) {
-    float dx = h * SLOPE;
-    float tl_x = cx - inner_w * 0.5f + dx * 0.5f;
-    float tr_x = cx + inner_w * 0.5f + dx * 0.5f;
-    float bl_x = cx - inner_w * 0.5f - dx * 0.5f;
-    float br_x = cx + inner_w * 0.5f - dx * 0.5f;
-    float top_y = cy - h * 0.5f;
-    float bot_y = cy + h * 0.5f;
-
-    float v_off = 0.0f, v_span = 1.0f;
-    if (tex && tex_w > 0 && tex_h > 0) {
-        float strip_aspect = vw_ / h;
-        float tex_aspect = static_cast<float>(tex_w) / static_cast<float>(tex_h);
-        if (tex_aspect < strip_aspect) {
-            v_span = tex_aspect / strip_aspect;
-            v_off = std::clamp(strip_focus_y - v_span * 0.5f, 0.0f, 1.0f - v_span);
-        }
-    }
-
-    float strip_top = band_cy - h * 0.5f;
-    auto make_v = [&](float vx, float vy, float lx, float ly, float out[6]) {
-        to_ndc(vx, vy, out[0], out[1]);
-        float sx = vx / vw_;
-        float sy = (vy - strip_top) / h;
-        out[2] = sx;
-        out[3] = v_off + sy * v_span;
-        out[4] = lx;
-        out[5] = ly;
-    };
-
-    float verts[4 * 6];
-    make_v(tl_x, top_y, -0.5f, -0.5f, &verts[0]);
-    make_v(tr_x, top_y,  0.5f, -0.5f, &verts[6]);
-    make_v(bl_x, bot_y, -0.5f,  0.5f, &verts[12]);
-    make_v(br_x, bot_y,  0.5f,  0.5f, &verts[18]);
-
-    draw_para_common(tex, verts, 1.0f, 1.0f, opacity,
-                     inner_w, h, border_px, border_color, fallback_fill);
-}
-
 void GlRenderer::draw_logo(float x, float y_center, float height, const Scheme& scheme, float opacity,
                            bool centered) {
     if (!logo_tex_) return;
@@ -970,12 +910,6 @@ void GlRenderer::draw_tiles(float x, float y, int count, float unit, float head,
             draw_rect(x + (6 * i - row) * unit, y + row * 2 * unit, 4 * unit, 2 * unit, ink.with_alpha(opacity));
         }
     }
-}
-
-void GlRenderer::draw_dither_edge(float x, float y, float cell, float h, Color color) {
-    if (!dither_tex_) return;
-    cell = std::max(1.0f, std::round(cell * scale_)) / scale_;
-    draw_glyph(dither_tex_, x, y, kDitherCols * cell, h, 0.0f, 0.0f, 1.0f, h / (4.0f * cell), color);
 }
 
 bool GlRenderer::save_screenshot(const std::string& path) {

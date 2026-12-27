@@ -1,0 +1,73 @@
+/// Other people on the way, and small finds, so that a long way is never empty.
+namespace game
+
+/// A ship of somebody else: 0 a taxi, 1 a trader, 2 a barge, 3 a small round ship.
+@derive(Copy)
+struct SpCar { kind: u32, x: f32, y: f32, vx: f32, vy: f32, age: f32 = 0.0, waved: bool = false }
+struct SpTraffic { cars: Vec<SpCar>, dice: b2d.Random, wait: f32 = 2.5, find: f32 = 6.0 }
+const SP_CAR: [str; 4] = ["taxi", "trader", "barge", "lostship"]
+/// How far the front of each picture is from its middle: there the engines are behind.
+const SP_CAR_BACK: [f32; 4] = [78.0, 95.0, 125.0, 60.0]
+fn SpTraffic.new(seed: u64) -> SpTraffic { SpTraffic { cars: [], dice: b2d.Random.new(seed * 5 + 77) } }
+fn Flight.traffic_step(mut f: Flight, mut b: Book, mut ears: Ears, dt: f32) {
+    let fast = hypot(f.vx, f.vy)
+    let far = f.half_w + f.half_h
+    f.cars.wait -= dt
+    if f.cars.wait <= 0.0 && f.fight.near <= 0.0 && f.cars.cars.len() < 4 {
+        f.cars.wait = f.cars.dice.range(3.0, 9.0)
+        let kind = (f.time * 7.0).to_u32() % 4
+        let side: f32 = if f.cars.dice.chance(0.5) { 1.0 } else { -1.0 }
+        if fast > 500.0 {
+            // On a quick way one passes them slowly, or they come from the other side.
+            let (ux, uy) = (f.vx / fast, f.vy / fast)
+            let k: f32 = if f.cars.dice.chance(0.7) { f.cars.dice.range(0.72, 0.86) } else { -0.25 }
+            let off = side * f.cars.dice.range(300.0, 620.0)
+            f.cars.cars.push(SpCar { kind, x: f.x + ux * (far + 260.0) - uy * off, y: f.y + uy * (far + 260.0) + ux * off, vx: f.vx * k, vy: f.vy * k })
+        } else {
+            let y = f.cars.dice.range(-0.8, 0.8) * f.half_h
+            let v = f.cars.dice.range(260.0, 520.0)
+            f.cars.cars.push(SpCar { kind, x: f.x - side * (f.half_w + 260.0), y: f.y + y, vx: side * v, vy: f.cars.dice.range(-50.0, 50.0) })
+        }
+    }
+    let i: u64 = 0
+    while i < f.cars.cars.len() {
+        let c = f.cars.cars[i]
+        c.age += dt
+        c.x += c.vx * dt
+        c.y += c.vy * dt
+        let d = hypot(c.x - f.x, c.y - f.y)
+        if d > far * 2.2 + 600.0 { let _ = try f.cars.cars.swap_remove(i); continue }
+        if !c.waved && d < 640.0 && c.age > 1.0 { c.waved = true; if !f.inside { ears.play_with(if c.kind == 0 { "sp_beep" } else { "sp_horn" }, 0.35, 0.9 + 0.1 * c.kind.to_f32(), rk.clamp((c.x - f.x) / 700.0, -1.0, 1.0)) } }
+        f.cars.cars[i] = c
+        i += 1
+    }
+    // Small finds: a row of coins or something that somebody lost, right on the way.
+    if fast > 420.0 && f.fight.near <= 0.0 { f.cars.find -= dt }
+    if f.cars.find <= 0.0 && f.fight.loot.len() < 40 {
+        f.cars.find = f.cars.dice.range(7.0, 14.0)
+        let (ux, uy) = (f.vx / fast, f.vy / fast)
+        let start = far + 200.0
+        if f.cars.dice.chance(0.7) {
+            let (n, turn, wide) = (5 + f.cars.dice.below(4), f.cars.dice.range(0.4, 0.8), f.cars.dice.range(40.0, 170.0))
+            for j in 0..n { let k = start + j.to_f32() * rk.max(95.0, fast * 0.07); let o = sin(j.to_f32() * turn) * wide; f.fight.loot.push(SpLoot { what: 100, x: f.x + ux * k - uy * o, y: f.y + uy * k + ux * o, vx: 0.0, vy: 0.0, many: 1 + b.sun }) }
+        } else {
+            let what = if b.hull < 0.7 { 101 } else if f.cars.dice.chance(0.5) { I_CHIP } else { I_TRADE + f.cars.dice.below(4).to_u32() }
+            f.fight.loot.push(SpLoot { what, x: f.x + ux * start, y: f.y + uy * start, vx: 0.0, vy: 0.0 })
+        }
+    }
+}
+fn Flight.traffic_draw(f: Flight, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    for c in f.cars.cars {
+        if !f.sees(c.x, c.y, 260.0) { continue }
+        let q = atan2(c.vy, c.vx)
+        let w: f32 = if cos(q) < 0.0 { -1.0 } else { 1.0 }
+        let part = a.space.get(SP_CAR[c.kind.to_u64()])
+        let back = part.w * 0.5 * 0.86
+        let bob = 6.0 * sin(c.age * 2.0 + c.x * 0.001)
+        g.color(hex(0xFFFFFF))
+        rk.put_with(mut g, a.space.flame, c.x - cos(q) * back, c.y + bob - sin(q) * back, q, 0.75 + 0.12 * sin(c.age * 31.0), 0.7)
+        rk.put_with(mut g, part, c.x, c.y + bob, q, 0.95, 0.95 * w)
+        // A small light that greets.
+        if c.waved { let k = sin(c.age * 9.0); if k > 0.0 { sp_halo(mut g, a, c.x + cos(q) * back, c.y + bob + sin(q) * back, 60.0 * k, hex(0xFFF2B0).with_alpha(0.8)) } }
+    }
+}

@@ -1,0 +1,796 @@
+/// The picture of a run: the sky, the snow, the marks, and all things from far to near.
+namespace game
+
+/// One thing to draw: how near it is, and where to find it.
+@derive(Copy)
+struct Turn { y: f32, what: u32, i: u64, j: u64 }
+
+struct Painter { turns: Vec<Turn>, order: Vec<u64> }
+
+fn hash(a: f32, b: f32) -> f32 { std.f32.fract(abs(sin(a * 12.9898 + b * 78.233)) * 43758.547) }
+
+fn Cam.top(c: Cam) -> f32 { c.line - c.deep }
+
+fn draw_sky(mut g: b2d.Game, a: Art, c: Cam, z: Zone, t: f32) needs { b2d.Host } {
+    let low = c.top()
+    let y0 = -20.0f32
+    fade(mut g, a.white, c.left, y0, c.w, low - y0 + 30.0, z.sky, z.sky_low)
+    if z.stars > 0.02 {
+        for i in 0..46u32 {
+            let k = i.to_f32()
+            let (x, y) = (c.left + hash(k, 1.0) * c.w, hash(k, 2.0) * low * 0.9)
+            g.color(white().with_alpha(z.stars * (0.35 + 0.6 * abs(sin(t * 1.3 + k * 2.1)))))
+            g.circle(x, y, 1.2 + 1.5 * hash(k, 3.0))
+        }
+    }
+    if z.aurora > 0.02 {
+        // Curtains of light: their lower edge moves like cloth.
+        g.blend(.Add)
+        for band in 0..3u32 {
+            let q = band.to_f32()
+            let col = b2d.hex(match band { 0 => 0x2BFFA0, 1 => 0x33D6FF, _ => 0xB45CFF })
+            let step = c.w / 14.0
+            for i in 0..15u32 {
+                let (x0, x1) = (c.left - 18.0 + i.to_f32() * step, c.left - 18.0 + (i + 1).to_f32() * step)
+                let (e0, e1) = (curtain(x0, q, t, low), curtain(x1, q, t, low))
+                let (l0, l1) = (0.5 + 0.5 * sin(x0 * 0.013 + t * 0.9 + q * 2.0), 0.5 + 0.5 * sin(x1 * 0.013 + t * 0.9 + q * 2.0))
+                let high = low * 0.62
+                g.quad(a.white, b2d.Corner { x: x0 + 16.0, y: e0 - high, color: col.with_alpha(0.0) }, b2d.Corner { x: x1 + 16.0, y: e1 - high, color: col.with_alpha(0.0) }, b2d.Corner { x: x1, y: e1, color: col.with_alpha(z.aurora * (0.18 + 0.5 * l1)) }, b2d.Corner { x: x0, y: e0, color: col.with_alpha(z.aurora * (0.18 + 0.5 * l0)) })
+            }
+        }
+        g.blend(.Alpha)
+    }
+    let sx = c.left + c.w * 0.74 - c.x * 0.01
+    if z.sun > 0.3 && z.sun < 1.5 {
+        g.color(white().with_alpha(0.35))
+        rk.glow_at(mut g, a.glow, sx, low * 0.42, 120.0)
+        g.color(white())
+        rk.put_with(mut g, a.sun, sx, low * 0.42, 0.0, 0.8, 0.8)
+    } else if z.sun >= 1.5 && z.sun < 2.5 {
+        g.color(b2d.hex(0xFFD08A).with_alpha(0.75))
+        rk.glow_at(mut g, a.glow, sx, low - 12.0, 210.0)
+        g.color(b2d.hex(0xFFE9A0))
+        rk.put_with(mut g, a.sun, sx, low - 14.0, 0.0, 1.25, 1.25)
+    } else if z.sun >= 2.5 { g.color(white()); rk.put_with(mut g, a.moon, sx, low * 0.4, 0.0, 0.9, 0.9) }
+    // Far mountains in two rows, and clouds before them.
+    for row in 0..2u32 {
+        let deep = 0.018 + 0.02 * row.to_f32()
+        let wide: f32 = 500.0
+        let shift = c.x * deep + row.to_f32() * 210.0
+        let first = std.f32.floor((c.left - c.mid + shift) / wide) - 1.0
+        g.color(z.sky_low.mix(times(z.tint, b2d.hex(if row == 0 { 0xD9E4FA } else { 0xFFFFFF })), if row == 0 { 0.5 } else { 0.85 }))
+        for i in 0..(c.w / wide).to_u32() + 3 {
+            let n = first + i.to_f32()
+            let s = (if row == 0 { 0.82 } else { 0.62 }) + 0.12 * hash(n, 5.0 + row.to_f32())
+            rk.put_with(mut g, a.peaks[(abs(n)).to_u64() % 2], c.mid + n * wide - shift, low + 10.0, 0.0, if hash(n, 8.0) > 0.5 { s } else { -s }, s * (0.62 + 0.1 * row.to_f32()))
+        }
+    }
+    if z.aurora < 0.5 {
+        for i in 0..4u32 {
+            let k = i.to_f32()
+            let x = c.left - 120.0 + std.f32.fract(hash(k, 4.0) + t * 0.004 * (1.0 + k * 0.3)) * (c.w + 240.0)
+            g.color(z.sky_low.mix(white(), 0.6).with_alpha(0.8))
+            rk.put_with(mut g, a.cloud, x, low * (0.24 + 0.4 * hash(k, 6.0)), 0.0, 0.55 + 0.4 * hash(k, 7.0), 0.45)
+        }
+    }
+}
+fn curtain(x: f32, q: f32, t: f32, low: f32) -> f32 { low * (0.62 + 0.13 * q) + sin(x * 0.006 + t * 0.5 + q * 1.7) * 15.0 + sin(x * 0.017 - t * 0.8 + q) * 7.0 }
+
+fn corner(c: Cam, x: f32, y: f32, color: b2d.Color) -> b2d.Corner { let p = c.at(x, y); b2d.Corner { x: p.x, y: p.y, color } }
+
+fn Run.draw_snow(r: Run, mut g: b2d.Game, a: Art, c: Cam, z: Zone, t: f32) needs { b2d.Host } {
+    let low = c.top()
+    // The whole ground first, then soft hills over it.
+    fade(mut g, a.white, c.left, low, c.w, c.line - low + 2.0, z.snow.mix(z.sky_low, 0.55), z.snow)
+    g.color(z.snow)
+    g.rect(c.left, c.line, c.w, c.h - c.line + 4.0)
+    let (hw, end) = (c.w * 0.5 / c.zoom + 60.0, c.low())
+    let cell: f32 = 128.0
+    let (i0, j0) = (std.f32.floor((c.x - hw) / cell), std.f32.floor((c.y - 520.0) / cell))
+    let cols = (hw * 2.0 / cell).to_u32() + 2
+    let rows = ((end - c.y + 520.0) / cell).to_u32() + 2
+    for j in 0..rows {
+        let y = (j0 + j.to_f32()) * cell
+        let left = if j == 0 { 0.0 } else { hill(i0 * cell, y) }
+        let left2 = hill(i0 * cell, y + cell)
+        for i in 0..cols {
+            let x = (i0 + i.to_f32()) * cell
+            let (k1, k2) = (if j == 0 { 0.0 } else { hill(x + cell, y) }, hill(x + cell, y + cell))
+            if left + left2 + k1 + k2 > 0.04 {
+                g.quad(a.white, corner(c, x, y, z.shade.with_alpha(left)), corner(c, x + cell, y, z.shade.with_alpha(k1)), corner(c, x + cell, y + cell, z.shade.with_alpha(k2)), corner(c, x, y + cell, z.shade.with_alpha(left2)))
+            }
+            left = k1
+            left2 = k2
+        }
+    }
+    // The ground of the forest is darker.
+    let wood = z.shade.mix(times(z.tint, b2d.hex(0x7FB4CC)), 0.35)
+    let rows2 = ((end - c.y + 1980.0) / 180.0).to_u32() + 2
+    let j1 = std.f32.floor((c.y - 1980.0) / 180.0)
+    for j in 0..rows2 {
+        let (y, y2) = ((j1 + j.to_f32()) * 180.0, (j1 + j.to_f32() + 1.0) * 180.0)
+        for side in [-1.0f32, 1.0] {
+            let (e, e2) = (r.slope.middle(y) + side * (r.slope.half(y) - 40.0), r.slope.middle(y2) + side * (r.slope.half(y2) - 40.0))
+            let (p, q) = (c.at(e, y), c.at(e + side * 330.0, y))
+            if side < 0.0 && p.x < c.left || side > 0.0 && p.x > c.left + c.w { continue }
+            let (p2, q2) = (c.at(e2, y2), c.at(e2 + side * 330.0, y2))
+            let (soft, full) = (wood.with_alpha(0.0), wood.with_alpha(0.7))
+            g.quad(a.white, b2d.Corner { x: p.x, y: p.y, color: soft }, b2d.Corner { x: q.x, y: q.y, color: full }, b2d.Corner { x: q2.x, y: q2.y, color: full }, b2d.Corner { x: p2.x, y: p2.y, color: soft })
+            let far: f32 = if side < 0.0 { c.left - 10.0 } else { c.left + c.w + 10.0 }
+            if (far - q.x) * side > 0.0 || (far - q2.x) * side > 0.0 { g.quad(a.white, b2d.Corner { x: q.x, y: q.y, color: full }, b2d.Corner { x: rk.max(far * side, q.x * side) * side, y: q.y, color: full }, b2d.Corner { x: rk.max(far * side, q2.x * side) * side, y: q2.y, color: full }, b2d.Corner { x: q2.x, y: q2.y, color: full }) }
+        }
+    }
+    // Drifts: a bright edge and a soft shadow, drawn like with a brush.
+    let (di, dj) = (std.f32.floor((c.x - hw) / 260.0), std.f32.floor((c.y - 420.0) / 210.0))
+    for j in 0..((end - c.y + 420.0) / 210.0).to_u32() + 2 {
+        for i in 0..(hw * 2.0 / 260.0).to_u32() + 2 {
+            let (u, v) = (di + i.to_f32(), dj + j.to_f32())
+            let k = hash(u, v)
+            if k < 0.35 { continue }
+            let p = c.at((u + hash(v, u) * 0.8) * 260.0, (v + hash(u + 3.0, v) * 0.8) * 210.0)
+            if !c.sees(p, 80.0) { continue }
+            let s = p.s * (0.5 + k * 0.75)
+            let w = if hash(u, v + 9.0) > 0.5 { s } else { -s }
+            g.color(z.shade.mix(z.shadow, 0.18).with_alpha(0.75))
+            rk.put_with(mut g, a.drift, p.x, p.y + 6.0 * s, 0.0, w, s * 0.95)
+            g.color(z.snow.mix(white(), 0.5))
+            rk.put_with(mut g, a.drift, p.x, p.y, 0.0, w, s * 0.8)
+        }
+    }
+    // The light of the sky lies on the snow.
+    if z.aurora > 0.05 {
+        g.blend(.Add)
+        for i in 0..3u32 {
+            let k = i.to_f32()
+            g.color(b2d.hex(match i { 0 => 0x1FD98A, 1 => 0x2AA6E8, _ => 0x8A4BD9 }).with_alpha(0.2 * z.aurora * (0.6 + 0.4 * sin(t * 0.7 + k * 2.0))))
+            g.place(a.glow, b2d.Place { x: c.left + c.w * (0.2 + 0.3 * k) + sin(t * 0.3 + k * 2.1) * 90.0, y: c.line + 90.0 + 130.0 * k, angle: 0.25 * sin(t * 0.2 + k), sx: 6.4, sy: 1.7 })
+        }
+        g.blend(.Alpha)
+    }
+    if z.sun > 1.5 && z.sun < 2.5 {
+        g.blend(.Add)
+        g.color(b2d.hex(0xFF8A3C).with_alpha(0.22))
+        g.place(a.glow, b2d.Place { x: c.left + c.w * 0.76, y: c.line - 40.0, sx: 8.0, sy: 4.4 })
+        g.blend(.Alpha)
+    }
+}
+fn hill(x: f32, y: f32) -> f32 {
+    // Turned, so that the hills do not lie along the edges of the mesh.
+    let (u, v) = (x * 0.0025 + y * 0.0017 + 500.0, y * 0.0027 - x * 0.0019 + 900.0)
+    rk.clamp((b2d.noise(u, v, 21) * 0.68 + b2d.noise(u * 2.1, v * 2.1, 22) * 0.32 - 0.4) * 2.3, 0.0, 0.9)
+}
+
+/// A river of ice, or a gap.
+fn draw_cross(mut g: b2d.Game, a: Art, c: Cam, k: Cross, z: Zone, t: f32) needs { b2d.Host } {
+    let hw = c.w * 0.5 / c.zoom + 100.0
+    if k.y + 320.0 < c.y - 900.0 || k.y - 320.0 > c.low() { return }
+    let wide = if k.y < c.y { hw * 2.4 } else { hw }
+    let step = wide / 13.0
+    let first = std.f32.floor((c.x - wide) / step)
+    let deep: f32 = if k.gap { 150.0 } else { 17.0 }
+    let (rim, wall, bottom, bottom2) = if k.gap { (z.snow.mix(white(), 0.6), times(b2d.hex(0x7CC4F0), z.tint), times(b2d.hex(0x1C3F86), z.tint), times(b2d.hex(0x0C1840), z.tint)) } else { (z.snow.mix(white(), 0.6), times(b2d.hex(0x8CC4E6), z.tint), times(b2d.hex(0xA9E4FA), z.tint), times(b2d.hex(0x74C3EA), z.tint)) }
+    for pass in 0..3u32 {
+        for i in 0..27u32 {
+            let (x0, x1) = ((first + i.to_f32()) * step, (first + i.to_f32() + 1.0) * step)
+            let (l0, l1) = (k.line(x0), k.line(x1))
+            let (u0, u1) = (c.at(x0, l0 - k.half), c.at(x1, l1 - k.half))
+            let (d0, d1) = (c.at(x0, l0 + k.half), c.at(x1, l1 + k.half))
+            if rk.max(u0.x, d0.x) < c.left - 60.0 && rk.max(u1.x, d1.x) < c.left - 60.0 || rk.min(u0.x, d0.x) > c.left + c.w + 60.0 { continue }
+            if pass == 0 {
+                g.quad(a.white, b2d.Corner { x: u0.x, y: u0.y, color: bottom }, b2d.Corner { x: u1.x, y: u1.y, color: bottom }, b2d.Corner { x: d1.x, y: d1.y, color: bottom2 }, b2d.Corner { x: d0.x, y: d0.y, color: bottom2 })
+                // The wall under the upper edge.
+                let (h0, h1) = (rk.min(deep * u0.s, d0.y - u0.y), rk.min(deep * u1.s, d1.y - u1.y))
+                g.quad(a.white, b2d.Corner { x: u0.x, y: u0.y, color: wall }, b2d.Corner { x: u1.x, y: u1.y, color: wall }, b2d.Corner { x: u1.x, y: u1.y + h1, color: if k.gap { bottom } else { wall.mix(ink(), 0.25) } }, b2d.Corner { x: u0.x, y: u0.y + h0, color: if k.gap { bottom } else { wall.mix(ink(), 0.25) } })
+                if k.gap {
+                    g.color(times(b2d.hex(0xD9F3FF), z.tint).with_alpha(0.6))
+                    g.line_width(3.0 * u0.s)
+                    let m = 0.2 + 0.6 * hash(x0, 4.0)
+                    let (mx, my) = (rk.mix(u0.x, u1.x, m), rk.mix(u0.y, u1.y, m))
+                    g.line(mx, my + 8.0 * u0.s, mx - 5.0 * u0.s, my + h0 * (0.3 + 0.4 * hash(x0, 7.0)))
+                } else if hash(first + i.to_f32(), 2.0) > 0.35 {
+                    // Lines in the ice.
+                    g.color(white().with_alpha(0.65))
+                    g.line_width(3.4 * u0.s)
+                    let m = hash(x0, 3.0)
+                    let (px, py) = (rk.mix(u0.x, d1.x, m), rk.mix(u0.y, d1.y, 0.3 + 0.5 * m))
+                    g.line(px, py, px + 42.0 * u0.s, py - 9.0 * u0.s)
+                    g.line(px + 14.0 * u0.s, py + 9.0 * u0.s, px + 34.0 * u0.s, py + 5.0 * u0.s)
+                }
+            } else {
+                let w: f32 = if pass == 1 { 15.0 } else { 8.0 }
+                g.color(if pass == 1 { ink() } else { rim })
+                g.line_width(w * u0.s)
+                g.line(u0.x, u0.y - 2.0 * u0.s, u1.x, u1.y - 2.0 * u1.s)
+                g.line_width(w * d0.s)
+                g.line(d0.x, d0.y, d1.x, d1.y)
+            }
+        }
+    }
+    if k.gap { return }
+    for bx in [k.bridge1, k.bridge2] {
+        let n: u32 = 11
+        for i in 0..n {
+            let y0 = k.line(bx) - k.half - 26.0 + i.to_f32() * (k.half * 2.0 + 52.0) / n.to_f32()
+            let y1 = y0 + (k.half * 2.0 + 52.0) / n.to_f32() - 4.0
+            let (p, q) = (c.at(bx - 78.0, y0), c.at(bx + 78.0, y1))
+            g.color(ink())
+            g.round_rect(p.x - 5.0 * p.s, p.y - 6.0 * p.s, q.x - p.x + 10.0 * p.s, q.y - p.y + 9.0 * p.s, 4.0 * p.s)
+            g.color(times(b2d.hex(if i % 2 == 0 { 0xD9955A } else { 0xC57F48 }), z.tint))
+            g.round_rect(p.x, p.y - 2.0 * p.s, q.x - p.x, q.y - p.y + 1.0 * p.s, 3.0 * p.s)
+            g.color(z.snow.with_alpha(0.75))
+            g.round_rect(p.x + 14.0 * p.s, p.y - 1.0 * p.s, (30.0 + 60.0 * hash(i.to_f32(), bx)) * p.s, 4.0 * p.s, 2.0 * p.s)
+        }
+    }
+}
+/// The rail of a bridge, which stands before or behind a skier.
+fn draw_rail(mut g: b2d.Game, c: Cam, k: Cross, z: Zone, bx: f32, side: f32) needs { b2d.Host } {
+    let (y0, y1) = (k.line(bx) - k.half - 20.0, k.line(bx) + k.half + 20.0)
+    for pass in 0..2u32 {
+        g.color(if pass == 0 { ink() } else { times(b2d.hex(0x9A6238), z.tint) })
+        let last = c.at(bx + side * 82.0, y0)
+        for i in 0..4u32 {
+            let p = c.at(bx + side * 82.0, rk.mix(y0, y1, i.to_f32() / 3.0))
+            let w: f32 = if pass == 0 { 15.0 } else { 8.0 }
+            g.line_width(w * p.s)
+            g.line(p.x, p.y, p.x, p.y - 38.0 * p.s)
+            g.line(last.x, last.y - 34.0 * last.s, p.x, p.y - 34.0 * p.s)
+            last = p
+        }
+    }
+}
+
+/// The marks of the skis: two bands of quads that stay in the snow.
+fn draw_trail(mut g: b2d.Game, a: Art, c: Cam, l: Trail, z: Zone, now: Rider) needs { b2d.Host } {
+    let n = l.marks.len()
+    if n < 2 { return }
+    let deep = z.shade.mix(z.shadow.with_alpha(1.0), 0.42)
+    let edge = z.snow.mix(white(), 0.65)
+    for i in 1..n + 1 {
+        let m = l.marks[i - 1]
+        let o = if i < n { l.marks[i] } else { Mark { x: now.x, y: now.y, h: now.h, on: !now.air && now.state != .Down, wide: m.wide } }
+        if !m.on || !o.on || o.y < c.y - 900.0 || m.y > c.low() { continue }
+        let (dx, dy) = (o.x - m.x, o.y - m.y)
+        let far = std.f32.hypot(dx, dy)
+        if far < 1.0 || far > 120.0 { continue }
+        let (s0, c0) = std.f32.sin_cos(m.h)
+        let (s1, c1) = std.f32.sin_cos(o.h)
+        // In a turn, the skis stand across the way, and the marks get wide.
+        let slip = 1.0 + 2.6 * abs((dx * c1 - dy * s1) / far)
+        for side in [-1.0f32, 1.0] {
+            let w = 3.2 * slip
+            let (x0, y0, x1, y1) = (m.x + c0 * side * m.wide, m.y - s0 * side * m.wide, o.x + c1 * side * o.wide, o.y - s1 * side * o.wide)
+            let (p, q) = (c.at(x0, y0), c.at(x1, y1))
+            if !c.sees(p, 40.0) { continue }
+            let (nx, ny) = (dy / far, -dx / far)
+            let (ax, ay) = (nx * w, ny * w * FLAT)
+            g.quad(a.white, b2d.Corner { x: p.x - (ax + 2.6 * nx) * p.s, y: p.y - (ay + 2.6 * ny + 1.0) * p.s, color: edge }, b2d.Corner { x: p.x, y: p.y, color: edge }, b2d.Corner { x: q.x, y: q.y, color: edge }, b2d.Corner { x: q.x - (ax + 2.6 * nx) * q.s, y: q.y - (ay + 2.6 * ny + 1.0) * q.s, color: edge })
+            g.quad(a.white, b2d.Corner { x: p.x - ax * p.s, y: p.y - ay * p.s, color: deep }, b2d.Corner { x: p.x + ax * p.s, y: p.y + ay * p.s, color: deep }, b2d.Corner { x: q.x + ax * q.s, y: q.y + ay * q.s, color: deep }, b2d.Corner { x: q.x - ax * q.s, y: q.y - ay * q.s, color: deep })
+        }
+    }
+}
+
+/// A shadow that lies on the snow: the picture falls to the side.
+fn lay(mut g: b2d.Game, i: b2d.Image, p: Spot, wide: f32, high: f32, z: Zone) needs { b2d.Host } {
+    let (vx, vy) = (z.slant * high * p.s, z.long * high * 0.42 * p.s)
+    let w = wide * 0.5 * p.s
+    g.quad(i, b2d.Corner { x: p.x - w + vx, y: p.y + vy, color: z.shadow }, b2d.Corner { x: p.x + w + vx, y: p.y + vy, u: i.w, color: z.shadow }, b2d.Corner { x: p.x + w, y: p.y, u: i.w, v: i.h, color: z.shadow }, b2d.Corner { x: p.x - w, y: p.y, v: i.h, color: z.shadow })
+}
+fn round_shadow(mut g: b2d.Game, p: Spot, r: f32, z: Zone, k: f32) needs { b2d.Host } {
+    g.color(z.shadow.with_alpha(z.shadow.a * k))
+    g.ellipse(p.x + z.slant * r * 0.35 * p.s, p.y + 2.0 * p.s, r * p.s, r * 0.4 * p.s)
+}
+
+fn draw_flat(mut g: b2d.Game, a: Art, t: Thing, p: Spot, z: Zone, time: f32) needs { b2d.Host } {
+    let s = p.s * t.size
+    match t.kind {
+        .Pine | .Bare => { if t.kind == .Bare { round_shadow(mut g, p, 30.0 * t.size, z, 0.8) } else { lay(mut g, a.sh_pine.image, p, 128.0 * t.size, 200.0 * t.size, z) } }
+        .Cabin => { let q = Spot { x: p.x + 10.0 * s, y: p.y, s }; g.quad(a.white, b2d.Corner { x: q.x - 100.0 * s, y: q.y, color: z.shadow }, b2d.Corner { x: q.x + 96.0 * s, y: q.y, color: z.shadow }, b2d.Corner { x: q.x + (96.0 + z.slant * 120.0) * s, y: q.y + 44.0 * s, color: z.shadow }, b2d.Corner { x: q.x + (-100.0 + z.slant * 120.0) * s, y: q.y + 44.0 * s, color: z.shadow }) }
+        .Ice => {
+            g.color(times(b2d.hex(0x6FB9E8), z.tint).with_alpha(0.55))
+            g.ellipse(p.x, p.y, 200.0 * s, 98.0 * s)
+            g.color(times(b2d.hex(0xB5E8FC), z.tint))
+            g.ellipse(p.x, p.y, 188.0 * s, 91.0 * s)
+            g.color(times(b2d.hex(0x90D3F4), z.tint))
+            g.ellipse(p.x + 16.0 * s, p.y + 10.0 * s, 150.0 * s, 66.0 * s)
+            g.color(white().with_alpha(0.8))
+            g.line_width(5.0 * s)
+            for i in 0..4u32 { let k = i.to_f32(); let (x, y) = (p.x + (hash(t.seed, k) - 0.6) * 230.0 * s, p.y + (hash(k, t.seed) - 0.5) * 92.0 * s); g.line(x, y, x + (26.0 + 30.0 * hash(k, 2.0)) * s, y - 12.0 * s) }
+        }
+        .Hole => {
+            g.color(z.snow)
+            g.ellipse(p.x, p.y, 86.0 * s, 32.0 * s)
+            g.color(ink())
+            g.ellipse(p.x, p.y + 1.0 * s, 80.0 * s, 28.0 * s)
+            g.color(times(b2d.hex(0x2C7FC0), z.tint))
+            g.ellipse(p.x, p.y + 3.0 * s, 75.0 * s, 23.0 * s)
+            g.color(white().with_alpha(0.55))
+            g.line_width(3.0 * s)
+            let w = std.f32.fract(time * 0.5 + t.seed)
+            g.ellipse_line(p.x, p.y + 4.0 * s, (20.0 + 48.0 * w) * s, (6.0 + 14.0 * w) * s)
+        }
+        .Bump => { g.color(z.tint); rk.put_with(mut g, a.bump, p.x, p.y, 0.0, s, s) }
+        .Ramp => { g.quad(a.white, b2d.Corner { x: p.x - 80.0 * s, y: p.y, color: z.shadow }, b2d.Corner { x: p.x + 82.0 * s, y: p.y, color: z.shadow }, b2d.Corner { x: p.x + (82.0 + z.slant * 40.0) * s, y: p.y + 22.0 * s, color: z.shadow.with_alpha(0.1) }, b2d.Corner { x: p.x + (-80.0 + z.slant * 40.0) * s, y: p.y + 22.0 * s, color: z.shadow.with_alpha(0.1) }) }
+        .Moose => round_shadow(mut g, p, 84.0 * t.size, z, 1.0)
+        .Fan => round_shadow(mut g, p, 24.0, z, 1.0)
+        .Kid => round_shadow(mut g, p, 34.0, z, 1.0)
+        .Dog => round_shadow(mut g, p, 36.0, z, 1.0)
+        .Pylon => round_shadow(mut g, p, 30.0, z, 1.0)
+        .Balloon => { if t.state == 0 { round_shadow(mut g, p, 18.0, z, 0.8) } }
+        .Mug | .Chili => { if t.state == 0 { round_shadow(mut g, p, 22.0, z, 0.9) } }
+        .Snowman => { if t.state == 0 { round_shadow(mut g, p, 44.0, z, 1.0) } }
+        .Log => round_shadow(mut g, p, 92.0, z, 1.0)
+        _ => round_shadow(mut g, p, 34.0 * t.size, z, 1.0)
+    }
+}
+
+const COATS: [u32; 6] = [0xFF7DB0, 0x8FDC4A, 0x45C4FF, 0xFFC53D, 0xB79CFF, 0xFF7A5A]
+
+fn draw_thing(mut g: b2d.Game, a: Art, t: Thing, p: Spot, z: Zone, time: f32, glad: bool, veil: f32) needs { b2d.Host } {
+    let s = p.s * t.size
+    g.color(z.tint)
+    match t.kind {
+        .Pine => {
+            let k = rk.clamp(t.bend, -0.35, 0.35)
+            g.color(z.tint.with_alpha(veil))
+            let sway = 0.012 * sin(time * 1.4 + t.seed) + z.wind * 0.05 * sin(time * 3.0 + t.seed)
+            rk.put_with(mut g, a.pines[t.look.to_u64() % 3], p.x, p.y, k * 0.55 + sway, s * t.side * (1.0 - abs(k) * 0.2), s * (1.0 + k * 0.2))
+        }
+        .Bare => rk.put_with(mut g, a.bare, p.x, p.y, rk.clamp(t.bend, -0.3, 0.3) * 0.5, s * t.side, s)
+        .Stump => rk.put_with(mut g, a.stump, p.x, p.y, 0.0, s * t.side * 1.15, s * 1.15)
+        .Rock => rk.put_with(mut g, a.rocks[t.look.to_u64() % 2], p.x, p.y, 0.0, s * 1.05, s * 1.05)
+        .Log => rk.put_with(mut g, a.log, p.x, p.y - 14.0 * s - rk.max(0.0, t.bend) * 10.0 * s, 0.0, s, s)
+        .Ramp => rk.put_with(mut g, a.ramp, p.x, p.y, 0.0, s * 0.92, s * 0.92)
+        .Snowman => {
+            if t.state == 0 {
+                let w = sin(time * 2.0 + t.seed) * 0.03
+                for side in [-1.0f32, 1.0] { let (x, y) = (p.x + side * 24.0 * s, p.y - 72.0 * s); let up = 16.0 + 6.0 * sin(time * 3.0 + t.seed + side); g.color(ink()); g.line_width(8.0 * s); g.line(x, y, x + side * 34.0 * s, y - up * s); g.color(times(b2d.hex(0x9A6238), z.tint)); g.line_width(3.4 * s); g.line(x, y, x + side * 34.0 * s, y - up * s) }
+                g.color(z.tint)
+                rk.put_with(mut g, a.ball, p.x, p.y - 28.0 * s, 0.0, 1.25 * s, 1.1 * s)
+                rk.put_with(mut g, a.ball, p.x, p.y - 68.0 * s, w, 0.95 * s, 0.9 * s)
+                rk.put_with(mut g, a.man_head, p.x + w * 40.0 * s, p.y - 104.0 * s, w, 1.1 * s, 1.1 * s)
+                rk.put_with(mut g, a.knot, p.x, p.y - 89.0 * s, w, 1.05 * s, 1.05 * s)
+            } else {
+                // The balls fly apart, and the head goes highest.
+                let k = rk.min(t.age, 2.2)
+                for i in 0..5u32 {
+                    let q = i.to_f32()
+                    let (dx, up) = ((q - 2.0) * 95.0, 260.0 + 90.0 * hash(q, t.seed))
+                    let high = rk.max(0.0, 40.0 + up * k - 520.0 * k * k)
+                    let x = p.x + (dx * rk.min(k, 0.9) + t.vx * 0.3 * rk.min(k, 0.9)) * s
+                    let y = p.y + (t.vy * 0.3 * rk.min(k, 0.9) * FLAT - high - 10.0) * s
+                    if i == 2 { rk.put_with(mut g, a.man_head, x, y - 8.0 * s - rk.max(0.0, 90.0 * k - 90.0 * k * k) * s, rk.min(k, 0.9) * 9.0, s, s) } else { let r = (0.35 + 0.28 * hash(q, 3.0)) * s; rk.put_with(mut g, a.ball, x, y, 0.0, r, r) }
+                }
+            }
+        }
+        .Pylon => rk.put_with(mut g, a.pylon, p.x, p.y, rk.clamp(t.bend, -0.2, 0.2) * 0.2, s, s)
+        .Cabin => {
+            rk.put_with(mut g, a.cabin, p.x, p.y, 0.0, s, s)
+            if z.dark > 0.25 { g.color(white().with_alpha(rk.min(1.0, z.dark * 1.8))); rk.put_with(mut g, a.cabin_light, p.x, p.y, 0.0, s, s) }
+            // Smoke goes up from the chimney.
+            for i in 0..5u32 {
+                let k = std.f32.fract(time * 0.28 + i.to_f32() * 0.2 + t.seed)
+                let (x, y, r) = (p.x + (70.0 + k * 46.0 + sin(k * 6.0 + t.seed) * 9.0 + z.wind * 80.0 * k) * s, p.y - (212.0 + k * 120.0) * s, (8.0 + 20.0 * k) * s)
+                g.color(times(b2d.hex(0xE6E9F2), z.tint).with_alpha(0.85 * (1.0 - k)))
+                g.circle(x, y, r)
+            }
+        }
+        .Torch => {
+            rk.put_with(mut g, a.torch, p.x, p.y, rk.clamp(t.bend, -0.8, 0.8), s * 1.1, s * 1.1)
+            let k = 1.0 + 0.14 * sin(time * 17.0 + t.seed) + 0.1 * sin(time * 29.0 + t.seed * 3.0)
+            g.color(white())
+            rk.put_with(mut g, a.flame, p.x + sin(rk.clamp(t.bend, -0.8, 0.8)) * 80.0 * s, p.y - 82.0 * s, 0.1 * sin(time * 9.0 + t.seed) + z.wind * 0.4, s * 0.95, s * k)
+        }
+        .Sign => rk.put_with(mut g, a.signs[t.look.to_u64() % 2], p.x, p.y, rk.clamp(t.bend, -0.7, 0.7), s * 1.15, s * 1.15)
+        .Moose => {
+            let y = p.y - t.z * TALL * p.s
+            let run: f32 = if t.state == 0 { 5.0 } else if t.state == 1 && t.age > 1.2 { 15.0 } else { 0.0 }
+            let w = time * run + t.seed
+            for pass in 0..2u32 {
+                for i in 0..4u32 {
+                    let x = (if i < 2 { -44.0 } else { 40.0 }) + (if i % 2 == 0 { -8.0 } else { 9.0 })
+                    let q = if run > 0.0 { sin(w + i.to_f32() * 2.4) * 16.0 } else { 0.0 }
+                    let (x0, x1) = (p.x + x * t.side * s, p.x + (x + q) * t.side * s)
+                    g.color(if pass == 0 { ink() } else { times(b2d.hex(if i % 2 == 0 { 0x5B351F } else { 0x7A4A2D }), z.tint) })
+                    g.line_width((if pass == 0 { 21.0 } else { 12.0 }) * s)
+                    g.line(x0, y - 48.0 * s, x1, y - rk.max(6.0, 6.0 + q * 0.4) * s)
+                }
+            }
+            g.color(z.tint)
+            rk.put_with(mut g, a.moose, p.x, y, 0.0, s * t.side, s * (1.0 + 0.02 * sin(w * 2.0)))
+            // It looks at who comes, and then it chews on.
+            let nod = if t.state == 1 { 0.12 * sin(t.age * 16.0) * rk.max(0.0, 1.0 - t.age) } else { 0.08 * sin(time * 1.7 + t.seed) }
+            rk.put_with(mut g, a.moose_head, p.x + 62.0 * t.side * s, y - 98.0 * s, nod * t.side, s * t.side, s)
+        }
+        .Kid => {
+            let light = z.tint.mix(white(), 0.4)
+            let coat = b2d.hex(COATS[t.look.to_u64() % 6])
+            if t.state == 0 {
+                let w = sin(t.age * 9.0 + t.seed) * 0.14
+                draw_figure(mut g, a, 6, Pose { yaw: rk.clamp(t.vx * 0.008, -0.8, 0.8), lean: w, bend: 0.5 + 0.1 * sin(t.age * 5.0), brake: 1.0, arms: if t.age > 2.0 + std.f32.fract(t.seed) * 8.0 { .Wild } else { .Poles }, mood: if t.age > 2.0 + std.f32.fract(t.seed) * 8.0 { 1 } else { 0 }, t: time + t.seed, scarf: false, tint: light, coat, blink: std.f32.fract(time * 0.3 + t.seed) < 0.04 }, p.x, p.y, p.s * 0.92)
+            } else {
+                // It sits in the snow and sees stars.
+                let k = rk.min(1.0, t.age * 6.0)
+                draw_figure(mut g, a, 6, Pose { yaw: 0.3, lean: 1.2 * k, bend: 0.9, brake: 0.4, arms: .Up, mood: 2, t: time + t.seed, scarf: false, tint: light, coat }, p.x - 20.0 * p.s, p.y - 8.0 * p.s, p.s * 0.92)
+                g.color(white())
+                for i in 0..3u32 { let (sn, cs) = std.f32.sin_cos(time * 6.0 + i.to_f32() * 2.094); rk.put_with(mut g, a.star, p.x + (28.0 + cs * 30.0) * p.s, p.y - (52.0 - sn * 9.0) * p.s, time * 3.0, 0.34 * p.s, 0.34 * p.s) }
+            }
+        }
+        .Dog => {
+            let v = std.f32.hypot(t.vx, t.vy)
+            let run = t.state == 1 && v > 50.0
+            let way: f32 = if t.vx < -30.0 || abs(t.vx) <= 30.0 && t.side < 0.0 { -1.0 } else { 1.0 }
+            let w = time * 19.0
+            let y = p.y - (if run { abs(sin(w * 0.5)) * 13.0 } else { 0.0 }) * s
+            for pass in 0..2u32 {
+                for i in 0..4u32 {
+                    let x = (if i < 2 { -20.0 } else { 20.0 }) + (if i % 2 == 0 { -4.0 } else { 5.0 })
+                    let q = if run { sin(w + (if i < 2 { 0.0 } else { 2.2 }) + (i % 2).to_f32() * 0.5) * 16.0 } else { 0.0 }
+                    g.color(if pass == 0 { ink() } else { times(b2d.hex(0xF2E2CF), z.tint) })
+                    g.line_width((if pass == 0 { 14.0 } else { 7.0 }) * s)
+                    g.line(p.x + x * way * s, y - 18.0 * s, p.x + (x + q) * way * s, y - 4.0 * s)
+                }
+            }
+            g.color(z.tint)
+            rk.put_with(mut g, a.dog_tail, p.x - 30.0 * way * s, y - 28.0 * s, sin(time * 18.0) * 0.4, way * s, s)
+            rk.put_with(mut g, a.dog, p.x, y - 2.0 * s, if run { 0.12 * sin(w) } else { 0.0 }, way * s, s)
+            rk.put_with(mut g, a.dog_head, p.x + 34.0 * way * s, y - (46.0 + 3.0 * sin(w)) * s, if run { 0.1 * sin(w + 1.0) } else { 0.05 * sin(time * 2.0) }, way * s, s)
+            rk.put_with(mut g, a.barrel, p.x + 30.0 * way * s, y - 20.0 * s, 0.2 * sin(w), 0.8 * s, 0.8 * s)
+        }
+        .Mug | .Chili => {
+            let k = if t.state == 0 { 1.0 } else { rk.max(0.0, 1.0 - t.age * 3.0) }
+            if k <= 0.0 { return }
+            let up = 30.0 + 6.0 * sin(time * 3.4 + t.seed) + (1.0 - k) * 70.0
+            g.color((if t.kind == .Mug { b2d.hex(0xFFE7A0) } else { b2d.hex(0xFF9A5A) }).with_alpha(0.6 * k))
+            rk.glow_at(mut g, a.glow, p.x, p.y - up * p.s, 62.0 * p.s)
+            g.color(z.tint.mix(white(), 0.7).with_alpha(k))
+            let q = p.s * (1.12 + (1.0 - k) * 0.6)
+            rk.put_with(mut g, if t.kind == .Mug { a.mug } else { a.chili }, p.x, p.y - up * p.s, 0.13 * sin(time * 2.6 + t.seed), q, q)
+            if t.kind == .Mug { for i in 0..2u32 { let e = std.f32.fract(time * 0.7 + i.to_f32() * 0.5); g.color(white().with_alpha(0.7 * (1.0 - e) * k)); g.circle(p.x + (sin(e * 5.0 + i.to_f32() * 3.0) * 6.0 - 4.0) * p.s, p.y - (up + 36.0 + e * 32.0) * p.s, (4.0 + 5.0 * e) * p.s) } }
+        }
+        .Balloon => {
+            if t.state != 0 { return }
+            let (x, y) = (p.x + sin(time * 1.6 + t.seed) * 7.0 * p.s, p.y - (t.z + 6.0 * sin(time * 2.1 + t.seed)) * TALL * p.s)
+            g.color(ink())
+            g.line_width(3.0 * p.s)
+            g.line(p.x, p.y, x, y + 22.0 * p.s)
+            g.color(times(b2d.hex(BALLOONS[t.look.to_u64() % 5]), z.tint))
+            rk.put_with(mut g, a.balloon, x, y, 0.08 * sin(time * 1.6 + t.seed), 1.25 * p.s, 1.25 * p.s)
+        }
+        .Fan => {
+            let k = t.look.to_u64() % 4
+            let hop = abs(sin(time * (if glad { 9.0 } else { 4.0 }) + t.seed * 3.0)) * (if glad { 17.0 } else { 4.0 })
+            let y = p.y - hop * p.s
+            let coat = b2d.hex([0xFF7DB0u32, 0x45C4FF, 0x8FDC4A, 0xFFB52E][k])
+            for side in [-1.0f32, 1.0] { g.color(times(coat, z.tint)); rk.put_with(mut g, a.fan_arm, p.x + side * 17.0 * p.s, y - 34.0 * p.s, side * (0.55 + 0.45 * sin(time * 11.0 + t.seed * 2.0 + side)), p.s, p.s) }
+            g.color(z.tint)
+            rk.put_with(mut g, a.fans[k], p.x, y, 0.05 * sin(time * 8.0 + t.seed), p.s, p.s)
+        }
+        .Bump | .Ice | .Hole | .Flag => {}
+    }
+}
+
+/// A piece of cloth in the wind, at a pole.
+fn draw_cloth(mut g: b2d.Game, a: Art, x: f32, y: f32, w: f32, h: f32, way: f32, c: b2d.Color, t: f32) needs { b2d.Host } {
+    let dark = c.mix(ink(), 0.28)
+    let last = (x, y)
+    for pass in 0..2u32 {
+        let grow: f32 = if pass == 0 { 3.4 } else { 0.0 }
+        last = (x, y)
+        for i in 0..4u32 {
+            let k = (i + 1).to_f32() / 4.0
+            let nx = x + way * w * k
+            let ny = y + sin(t * 9.0 - k * 4.4) * h * 0.13 * k
+            let (lx, ly) = last
+            let (c0, c1) = if pass == 0 { (ink(), ink()) } else { (c.mix(dark, 0.5 + 0.5 * sin(t * 9.0 - k * 4.4 + 0.8)), c.mix(dark, 0.5 + 0.5 * sin(t * 9.0 - k * 4.4 - 0.3))) }
+            g.quad(a.white, b2d.Corner { x: lx - (if i == 0 { way * grow } else { 0.0 }), y: ly - grow, color: c0 }, b2d.Corner { x: nx + (if i == 3 { way * grow } else { 0.0 }), y: ny - grow, color: c1 }, b2d.Corner { x: nx + (if i == 3 { way * grow } else { 0.0 }), y: ny + h + grow, color: c1 }, b2d.Corner { x: lx - (if i == 0 { way * grow } else { 0.0 }), y: ly + h + grow, color: c0 })
+            last = (nx, ny)
+        }
+    }
+}
+fn draw_pole(mut g: b2d.Game, x: f32, y: f32, h: f32, w: f32, lean: f32, c: b2d.Color) needs { b2d.Host } {
+    let (tx, ty) = (x + sin(lean) * h, y - cos(lean) * h)
+    g.color(ink())
+    g.line_width(w * 2.1)
+    g.line(x, y, tx, ty)
+    g.color(c)
+    g.line_width(w)
+    g.line(x, y, tx, ty)
+}
+
+/// A gate of the slalom: two poles with cloth.
+fn draw_gate(mut g: b2d.Game, a: Art, c: Cam, n: Gate, right: bool, z: Zone, t: f32) needs { b2d.Host } {
+    let side: f32 = if right { 1.0 } else { -1.0 }
+    let p = c.at(n.x + side * n.wide * 0.5, n.y)
+    if !c.sees(p, 120.0) { return }
+    let s = p.s
+    let base = if n.done == 1 { b2d.hex(0x5DDC6A) } else if n.done == 2 { b2d.hex(0x8A8FA6) } else if n.red { b2d.hex(0xFF4F45) } else { b2d.hex(0x3F8CFF) }
+    let lean = rk.clamp(if right { n.bend2 } else { n.bend1 }, -1.1, 1.1)
+    draw_pole(mut g, p.x, p.y, 104.0 * s, 7.0 * s, lean, times(b2d.hex(0xFFF4E2), z.tint))
+    draw_cloth(mut g, a, p.x + sin(lean) * 104.0 * s, p.y - cos(lean) * 104.0 * s, 58.0 * s, 40.0 * s, side, times(base, z.tint.mix(white(), 0.4)), t + n.y)
+}
+
+/// The banner over the start and the finish.
+fn draw_banner(mut g: b2d.Game, a: Art, l: rk.Look, c: Cam, x: f32, y: f32, text: str, color: b2d.Color, z: Zone, t: f32) needs { b2d.Host } {
+    let (p, q) = (c.at(x - 215.0, y), c.at(x + 215.0, y))
+    let s = p.s
+    if p.y < c.top() + 4.0 { return }
+    for e in [p.x, q.x] { draw_pole(mut g, e, p.y, 190.0 * s, 12.0 * s, 0.0, times(b2d.hex(0xDDE6F5), z.tint)) }
+    let (top, h, n) = (p.y - 186.0 * s, 58.0 * s, 8u32)
+    for pass in 0..2u32 {
+        for i in 0..n {
+            let (k0, k1) = (i.to_f32() / n.to_f32(), (i + 1).to_f32() / n.to_f32())
+            let (x0, x1) = (rk.mix(p.x, q.x, k0), rk.mix(p.x, q.x, k1))
+            let (y0, y1) = (top + (sin(k0 * 3.1416) * 13.0 + sin(t * 3.0 + k0 * 7.0) * 3.0) * s, top + (sin(k1 * 3.1416) * 13.0 + sin(t * 3.0 + k1 * 7.0) * 3.0) * s)
+            let e: f32 = if pass == 0 { 5.0 * s } else { 0.0 }
+            let col = if pass == 0 { ink() } else { times(color, z.tint) }
+            let col2 = if pass == 0 { ink() } else { times(color.mix(ink(), 0.25), z.tint) }
+            g.quad(a.white, b2d.Corner { x: x0, y: y0 - e, color: col }, b2d.Corner { x: x1, y: y1 - e, color: col }, b2d.Corner { x: x1, y: y1 + h + e, color: col2 }, b2d.Corner { x: x0, y: y0 + h + e, color: col2 })
+        }
+    }
+    rk.words(mut g, l, text, (p.x + q.x) * 0.5, top + h * 0.5 + 11.0 * s, steps(46.0 * s), white(), .Middle)
+}
+
+/// `near` is true for those before the line `y`, and false for those behind it.
+fn Run.draw_puffs(r: Run, mut g: b2d.Game, c: Cam, z: Zone, line: f32, near: bool) needs { b2d.Host } {
+    let shade = z.shade.mix(z.shadow.with_alpha(1.0), 0.15)
+    let snow = z.snow.mix(white(), 0.45)
+    for pass in 0..2u32 {
+        for q in r.puffs {
+            if (q.y > line) != near { continue }
+            let p = c.at(q.x, q.y)
+            if !c.sees(p, 40.0) { continue }
+            let k = q.age / q.life
+            let y = p.y - q.z * TALL * p.s
+            if q.color == 0xFFFFFF {
+                let s = q.r * p.s * (1.0 - 0.7 * k)
+                if pass == 0 { g.color(shade); g.circle(p.x + 1.2 * p.s, y + 1.8 * p.s, s + 1.8 * p.s) } else { g.color(snow); g.circle(p.x, y, s) }
+            } else if pass == 1 {
+                let s = q.r * p.s * (0.6 + 0.8 * k)
+                g.color(b2d.hex(q.color).with_alpha(0.85 * (1.0 - k)))
+                g.circle(p.x, y, s)
+            }
+        }
+    }
+}
+
+/// The front of the avalanche: rolling balls and clouds, and white dust behind them.
+fn Run.draw_flood(r: Run, mut g: b2d.Game, a: Art, c: Cam, z: Zone, t: f32) needs { b2d.Host } {
+    let f = r.flood
+    let p = c.at(c.x, f.y)
+    let k = rk.clamp(f.t * 1.2, 0.0, 1.0) * rk.clamp(f.v / 260.0, 0.0, 1.0)
+    let high = 210.0 * p.s * k
+    // The dust that hides everything behind it.
+    let low = p.y
+    let dust = z.snow.mix(white(), 0.5)
+    fade(mut g, a.white, c.left, low - high * 1.7, c.w, high * 0.8, dust.with_alpha(0.0), dust.with_alpha(0.92 * k))
+    g.color(dust.with_alpha(0.92 * k))
+    if high > 2.0 { g.rect(c.left, low - high * 0.9, c.w, high * 0.9) }
+    for row in 0..3u32 {
+        let q = row.to_f32()
+        let step = (150.0 - 18.0 * q) * p.s
+        let n = (c.w / step).to_u32() + 3
+        for i in 0..rk.min(n.to_f32(), 60.0).to_u32() {
+            let e = i.to_f32()
+            let roll = t * (3.2 + q) + e * 1.9 + q * 2.0
+            let x = c.left + (e - 0.5) * step + sin(roll * 0.6) * 22.0 * p.s - std.f32.fract(c.x / 150.0) * 0.0
+            let y = low - (120.0 - 56.0 * q) * p.s * k + sin(roll) * 18.0 * p.s
+            let s = p.s * (1.45 + 0.35 * sin(roll * 0.8 + e)) * (0.35 + 0.65 * k)
+            g.color(z.tint)
+            rk.put_with(mut g, a.puff, x, y, 0.12 * sin(roll), if i % 2 == 0 { s } else { -s }, s)
+        }
+    }
+}
+
+/// Snow that falls before the camera, and lines of the wind of the ride.
+fn draw_weather(mut g: b2d.Game, c: Cam, z: Zone, t: f32, v: f32, wind: f32) needs { b2d.Host } {
+    if z.flakes > 0.03 {
+        let n = (130.0 * z.flakes * c.w / 1280.0 + 10.0).to_u32()
+        for i in 0..n {
+            let k = i.to_f32()
+            let deep = 0.45 + 0.75 * hash(k, 11.0)
+            let blow = wind * 420.0 * z.wind
+            let x = hash(k, 1.0) * 3000.0 + t * (18.0 + blow * 0.0) + sin(t * 1.3 + k) * 20.0 - c.x * deep * 0.9 + z.wind * 260.0 * sin(t * 0.55)
+            let y = hash(k, 2.0) * 3000.0 + t * (90.0 + 60.0 * deep + 330.0 * z.wind) - c.y * deep * 0.55
+            let (w, h) = (c.w + 40.0, c.h + 40.0)
+            let (sx, sy) = (c.left - 20.0 + std.f32.fract(x / w) * w, -20.0 + std.f32.fract(y / h) * h)
+            g.color(white().with_alpha(0.55 + 0.4 * deep))
+            if z.wind > 0.3 { g.line_width(5.0 * deep); g.line(sx, sy, sx - (10.0 * sin(t * 0.55) + 2.0) * deep, sy - 13.0 * deep) } else { g.circle(sx, sy, 1.6 + 3.2 * deep) }
+        }
+    }
+    let fast = rk.clamp((v - 560.0) / 400.0, 0.0, 1.0)
+    if fast > 0.02 {
+        for i in 0..16u32 {
+            let k = i.to_f32()
+            let q = std.f32.fract(hash(k, 5.0) - t * (1.3 + 0.7 * hash(k, 6.0)))
+            let edge = hash(k, std.f32.floor(t * 1.7 + k))
+            // They stay at the sides, where they do not hide the way.
+            let x = c.left + c.w * (if i % 2 == 0 { edge * 0.26 } else { 1.0 - edge * 0.26 })
+            let y = c.top() + (c.h - c.top()) * q
+            let long = (70.0 + 130.0 * fast) * (0.5 + 0.5 * hash(k, 8.0))
+            g.color(white().with_alpha(0.55 * fast * (1.0 - abs(q - 0.5) * 1.6)))
+            g.line_width(3.0 + 2.0 * hash(k, 9.0))
+            g.line(x, y, x + (c.mid - x) * 0.06, y - long)
+        }
+    }
+}
+
+/// Everything of a run in one part of the screen. `me` is the skier that the camera follows.
+fn Run.draw(r: Run, mut g: b2d.Game, l: rk.Look, a: Art, mut w: Painter, c: Cam, me: u64, t: f32, best: f32) needs { b2d.Host } {
+    let q = r.riders[me]
+    let z = r.slope.zone_at(c.y + 300.0)
+    draw_sky(mut g, a, c, z, t)
+    r.draw_snow(mut g, a, c, z, t)
+    for k in r.slope.crosses { draw_cross(mut g, a, c, k, z, t) }
+    for i in 0..r.trails.len() { draw_trail(mut g, a, c, r.trails[i], z, r.riders[i]) }
+    // The horizon goes into the haze.
+    let haze = z.sky_low.mix(z.snow, 0.35)
+    fade(mut g, a.white, c.left, c.top(), c.w, 30.0, haze.with_alpha(0.9), haze.with_alpha(0.0))
+    let (top, low) = (c.y - 1500.0, c.low())
+    w.turns.clear()
+    for p in 0..r.slope.pieces.len() {
+        let n = r.slope.pieces[p].n.to_f32() * PIECE
+        if n > low + 330.0 || n + PIECE < top { continue }
+        for k in 0..r.slope.pieces[p].things.len() {
+            let o = r.slope.pieces[p].things[k]
+            if o.y < top || o.y > low + 260.0 { continue }
+            let e = c.at(o.x, o.y)
+            if !c.sees(e, 230.0) { continue }
+            draw_flat(mut g, a, o, e, z, t)
+            if o.kind == .Ice || o.kind == .Hole || o.kind == .Bump { continue }
+            // A ramp lies under the skier who is on it.
+            w.turns.push(Turn { y: if o.kind == .Ramp { o.y - 110.0 * o.size } else { o.y }, what: 0, i: p, j: k })
+        }
+    }
+    for i in 0..r.riders.len() {
+        let o = r.riders[i]
+        if o.y < top || o.y > low + 200.0 { continue }
+        if o.state != .Caught && o.state != .Eaten { w.turns.push(Turn { y: o.y, what: 1, i, j: 0 }) }
+        if o.state is .Ride | .Rise | .Fall | .Done {
+            let e = c.at(o.x, o.y)
+            let k = rk.clamp(1.0 - o.z / 520.0, 0.35, 1.0)
+            round_shadow(mut g, e, 44.0 * k + 6.0, z, 1.25)
+            // Players are easy to see: a ring in their colour.
+            if r.mode == .Race { g.color(b2d.hex(if i == 0 { 0x2F8CFF } else { 0xFF4F7D }).with_alpha(0.9)); g.line_width(4.5 * e.s); g.ellipse_line(e.x, e.y + 2.0 * e.s, 56.0 * e.s, 25.0 * e.s) }
+        }
+    }
+    w.turns.push(Turn { y: q.y - 2.0, what: 9, i: 0, j: 0 })
+    let b = r.beast
+    if b.act != .Away && b.y > top && b.y < low + 300.0 { w.turns.push(Turn { y: b.y + 1.0, what: 2, i: 0, j: 0 }); let e = c.at(b.x, b.y); round_shadow(mut g, e, 98.0, z, 1.1) }
+    for i in 0..r.balls.len() { let o = r.balls[i]; w.turns.push(Turn { y: o.y, what: 3, i, j: 0 }); round_shadow(mut g, c.at(o.x, o.y), 20.0, z, 1.0) }
+    for i in 0..r.slope.gates.len() { let o = r.slope.gates[i]; if o.y > top && o.y < low + 160.0 { w.turns.push(Turn { y: o.y, what: 4, i, j: 0 }); w.turns.push(Turn { y: o.y, what: 4, i, j: 1 }); draw_gate_line(mut g, c, o, z) } }
+    if top < 330.0 { w.turns.push(Turn { y: 250.0, what: 5, i: 0, j: 0 }) }
+    if r.slope.finish > 0.0 && r.slope.finish < low + 260.0 { w.turns.push(Turn { y: r.slope.finish, what: 5, i: 1, j: 0 }); draw_checks(mut g, a, c, r.slope.middle(r.slope.finish), r.slope.finish, z) }
+    if best > 600.0 && best < low && best > top { w.turns.push(Turn { y: best, what: 6, i: 0, j: 0 }) }
+    if r.flood.on && r.flood.y > top - 300.0 { w.turns.push(Turn { y: rk.max(r.flood.y, top), what: 7, i: 0, j: 0 }) }
+    for i in 0..r.slope.crosses.len() { let k = r.slope.crosses[i]; if !k.gap && k.y < low + 200.0 && k.y > top { for n in 0..4u64 { w.turns.push(Turn { y: k.y + (if n % 2 == 0 { -10.0 } else { 10.0 }), what: 8, i, j: n }) } } }
+    w.turns.sort_by({ (x, y) -> Ordering => if x.y < y.y { Ordering.Less } else if x.y > y.y { Ordering.Greater } else { Ordering.Equal } })
+    let glad = q.state == .Done || r.phase == .Ready || abs(q.y - r.slope.finish) < 900.0
+    for n in 0..w.turns.len() {
+        let u = w.turns[n]
+        match u.what {
+            0 => { let o = r.slope.pieces[u.i].things[u.j]; 
+                // A tree before the skier must not hide the skier.
+                let (far, side) = (o.y - q.y, abs(o.x - q.x))
+                let veil = if far > 0.0 && far < 290.0 * o.size && side < 125.0 * o.size { rk.mix(0.38, 1.0, rk.clamp(rk.max((side / o.size - 85.0) / 40.0, (far / o.size - 240.0) / 50.0), 0.0, 1.0)) } else { 1.0 }
+                draw_thing(mut g, a, o, c.at(o.x, o.y), z, t, glad, veil) }
+            1 => { let o = r.riders[u.i]; draw_rider(mut g, a, o, c.at(o.x, o.y), z.tint.mix(white(), 0.35), t, u.i.to_u32()) }
+            2 => {
+                let e = c.at(b.x, b.y)
+                let to = r.riders[b.to]
+                draw_beast(mut g, a, b, e, z.tint.mix(white(), 0.3), t, rk.clamp((to.x - b.x) / 260.0, -1.0, 1.0), true)
+                if to.state == .Caught { let (mx, my, ms): (f32, f32, f32) = if b.act == .Toss { (70.0, -110.0 - 100.0 * rk.smooth(b.t / 0.8), 0.95) } else { meal_place(b.t) }; draw_rider(mut g, a, to, Spot { x: e.x + mx * e.s * 1.12, y: e.y + my * e.s * 1.12, s: e.s * ms }, z.tint.mix(white(), 0.35), t, b.to.to_u32()) }
+                // What is left of the skis comes out again.
+                if b.act == .Eat && b.t > 3.7 { let k = rk.min(1.6, b.t - 3.7); let ski = b2d.hex(a.looks[to.figure.to_u64()].ski); for i in 0..2u32 { let way: f32 = if i == 0 { -1.0 } else { 1.0 }; let (x, y) = (e.x + way * 150.0 * k * e.s, e.y - rk.max(0.0, 100.0 + 260.0 * k - 330.0 * k * k) * e.s + 40.0 * rk.min(1.0, k) * e.s); let (sn, cs) = std.f32.sin_cos(way * rk.min(k, 1.15) * 7.0); limb(mut g, Joint { x: x - cs * 36.0 * e.s, y: y - sn * 36.0 * e.s, k: 0.0 }, Joint { x, y, k: 0.0 }, Joint { x: x + cs * 36.0 * e.s, y: y + sn * 36.0 * e.s, k: 0.0 }, 7.0 * e.s, 3.0 * e.s, ski) } }
+            }
+            3 => { let o = r.balls[u.i]; let e = c.at(o.x, o.y); g.color(z.tint); rk.put_with(mut g, a.ball, e.x, e.y - o.z * TALL * e.s, 0.0, 0.8 * e.s, 0.8 * e.s); rk.put_with(mut g, a.ball_line, e.x, e.y - o.z * TALL * e.s, o.spin, 0.8 * e.s, 0.8 * e.s) }
+            4 => draw_gate(mut g, a, c, r.slope.gates[u.i], u.j == 1, z, t)
+            5 => { if u.i == 0 { draw_banner(mut g, a, l, c, r.slope.middle(250.0), 250.0, "START", b2d.hex(0x3F8CFF), z, t) } else { draw_banner(mut g, a, l, c, r.slope.middle(r.slope.finish), r.slope.finish, "FINISH", b2d.hex(0xFF4F45), z, t) } }
+            6 => {
+                for side in [-1.0f32, 1.0] {
+                    let e = c.at(r.slope.middle(best) + side * 250.0, best)
+                    draw_pole(mut g, e.x, e.y, 120.0 * e.s, 7.0 * e.s, 0.0, times(b2d.hex(0xFFF4E2), z.tint))
+                    draw_cloth(mut g, a, e.x, e.y - 120.0 * e.s, 104.0 * e.s, 44.0 * e.s, 1.0, times(b2d.hex(0xFFB52E), z.tint.mix(white(), 0.4)), t)
+                    rk.words(mut g, l, "BEST", e.x + 52.0 * e.s, e.y - 97.0 * e.s, steps(30.0 * e.s), white(), .Middle)
+                }
+            }
+            7 => r.draw_flood(mut g, a, c, z, t)
+            9 => r.draw_puffs(mut g, c, z, q.y + 6.0, false)
+            _ => { let k = r.slope.crosses[u.i]; draw_rail(mut g, c, k, z, if u.j < 2 { k.bridge1 } else { k.bridge2 }, if u.j % 2 == 0 { -1.0 } else { 1.0 }) }
+        }
+    }
+    r.draw_puffs(mut g, c, z, q.y + 6.0, true)
+    r.draw_over(mut g, a, c, z, t)
+    r.draw_lights(mut g, a, c, z, t)
+    draw_weather(mut g, c, z, t, if q.state == .Ride { q.speed() } else { 0.0 }, r.slope.wind_at(r.clock))
+}
+fn draw_gate_line(mut g: b2d.Game, c: Cam, n: Gate, z: Zone) needs { b2d.Host } {
+    let (p, q) = (c.at(n.x - n.wide * 0.5, n.y), c.at(n.x + n.wide * 0.5, n.y))
+    g.color((if n.done == 1 { b2d.hex(0x5DDC6A) } else if n.done == 2 { b2d.hex(0x8A8FA6) } else if n.red { b2d.hex(0xFF4F45) } else { b2d.hex(0x3F8CFF) }).with_alpha(0.5))
+    g.line_width(7.0 * p.s)
+    for i in 0..5u32 { let k = i.to_f32() / 5.0 + 0.05; g.line(rk.mix(p.x, q.x, k), p.y, rk.mix(p.x, q.x, k + 0.1), p.y) }
+}
+fn draw_checks(mut g: b2d.Game, a: Art, c: Cam, x: f32, y: f32, z: Zone) needs { b2d.Host } {
+    for row in 0..2u32 { for i in 0..14u32 {
+        let (x0, y0) = (x - 210.0 + i.to_f32() * 30.0, y - 24.0 + row.to_f32() * 24.0)
+        let col = if (i + row) % 2 == 0 { b2d.hex(0x2A2340) } else { z.snow.mix(white(), 0.6) }
+        g.quad(a.white, corner(c, x0, y0, col), corner(c, x0 + 30.0, y0, col), corner(c, x0 + 30.0, y0 + 24.0, col), corner(c, x0, y0 + 24.0, col))
+    } }
+}
+
+/// What hangs over the slope: the chairs of the lifts, the cable cars and birds.
+fn Run.draw_over(r: Run, mut g: b2d.Game, a: Art, c: Cam, z: Zone, t: f32) needs { b2d.Host } {
+    for l in r.slope.lifts {
+        for side in [-1.0f32, 1.0] {
+            let x = l.x + side * 58.0
+            // The rope, in short lines, because the ground bends.
+            let (from, to) = (rk.max(l.from, c.y - 1300.0), rk.min(l.to, c.low() + 500.0))
+            if from >= to { continue }
+            let last = c.at(x, from)
+            g.color(ink())
+            for i in 1..17u32 {
+                let p = c.at(x, rk.mix(from, to, i.to_f32() / 16.0))
+                g.line_width(4.0 * p.s)
+                g.line(last.x, last.y - 204.0 * last.s, p.x, p.y - 204.0 * p.s)
+                last = p
+            }
+            for i in 0..14u32 {
+                let y = l.from + ((i.to_f32() * 440.0 + side * t * 120.0 + 88000.0) - std.f32.floor((i.to_f32() * 440.0 + side * t * 120.0 + 88000.0) / 6160.0) * 6160.0)
+                if y < from || y > to || y > l.to { continue }
+                let p = c.at(x, y)
+                if !c.sees(p, 90.0) { continue }
+                g.color(z.tint)
+                let k = (i + pick(side > 0.0, 1.0, 0.0).to_u32()) % 2
+                rk.put_with(mut g, a.chairs[k.to_u64()], p.x, p.y - 202.0 * p.s, 0.05 * sin(t * 1.7 + i.to_f32()), p.s * 0.9 * (if i % 4 < 2 { 1.0 } else { -1.0 }), p.s * 0.9)
+            }
+        }
+    }
+    for l in r.slope.cables {
+        let p = c.at(l.mid, l.y)
+        if p.y < c.top() + 20.0 || l.y > c.low() + 420.0 { continue }
+        let high = 300.0 * p.s
+        g.color(ink())
+        g.line_width(5.0 * p.s)
+        g.line(c.left - 20.0, p.y - high - 14.0, c.left + c.w + 20.0, p.y - high + 14.0)
+        for i in 0..2u32 {
+            let q = std.f32.fract(t * 0.045 + l.phase + i.to_f32() * 0.5)
+            let e = c.at(l.mid + (q - 0.5) * 3600.0, l.y)
+            let k = (e.x - c.left) / c.w
+            if !c.sees(e, 130.0) { continue }
+            round_shadow(mut g, e, 88.0, z, 0.7)
+            g.color(z.tint)
+            rk.put_with(mut g, a.gondola, e.x, p.y - high - 14.0 + 28.0 * k, 0.04 * sin(t * 1.3 + i.to_f32() * 2.0), p.s, p.s)
+        }
+    }
+}
+
+/// Lamps, windows and fire shine when it is dark.
+fn Run.draw_lights(r: Run, mut g: b2d.Game, a: Art, c: Cam, z: Zone, t: f32) needs { b2d.Host } {
+    if z.dark < 0.1 { return }
+    g.blend(.Add)
+    for p in r.slope.pieces {
+        for o in p.things {
+            if o.kind != .Torch && o.kind != .Cabin { continue }
+            if o.y < c.y - 900.0 || o.y > c.low() + 200.0 { continue }
+            let e = c.at(o.x, o.y)
+            if !c.sees(e, 260.0) { continue }
+            let k = z.dark * (0.85 + 0.15 * sin(t * 13.0 + o.seed * 5.0))
+            if o.kind == .Torch {
+                g.color(b2d.hex(0xFF8A2E).with_alpha(0.5 * k))
+                rk.glow_at(mut g, a.glow, e.x, e.y - 96.0 * e.s, 130.0 * e.s)
+                g.color(b2d.hex(0xFF9A3C).with_alpha(0.42 * k))
+                g.place(a.glow, b2d.Place { x: e.x, y: e.y + 6.0 * e.s, sx: 3.4 * e.s, sy: 1.5 * e.s })
+            } else {
+                g.color(b2d.hex(0xFFB03C).with_alpha(0.5 * k))
+                g.place(a.glow, b2d.Place { x: e.x, y: e.y + 26.0 * e.s, sx: 3.6 * e.s, sy: 1.5 * e.s })
+                for side in [-1.0f32, 1.0] { rk.glow_at(mut g, a.glow, e.x + side * 61.0 * e.s, e.y - 50.0 * e.s, 78.0 * e.s) }
+            }
+        }
+    }
+    // Each skier has a lamp on the head.
+    for q in r.riders { if q.state == .Ride || q.state == .Rise { let e = c.at(q.x + sin(q.h) * 90.0, q.y + 120.0); g.color(b2d.hex(0xFFF2C0).with_alpha(0.34 * z.dark)); g.place(a.glow, b2d.Place { x: e.x, y: e.y, sx: 3.0 * e.s, sy: 2.1 * e.s }) } }
+    g.blend(.Alpha)
+}
+/// A box with one color at the top and one at the bottom.
+fn fade(mut g: b2d.Game, white: b2d.Image, x: f32, y: f32, w: f32, h: f32, top: b2d.Color, low: b2d.Color) needs { b2d.Host } {
+    g.quad(white, b2d.Corner { x, y, color: top }, b2d.Corner { x: x + w, y, color: top }, b2d.Corner { x: x + w, y: y + h, color: low }, b2d.Corner { x, y: y + h, color: low })
+}

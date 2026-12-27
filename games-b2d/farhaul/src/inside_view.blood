@@ -1,0 +1,319 @@
+/// The picture of the inside of the ship: what is outside, the hull, the rooms, the people, and the words over it.
+namespace game
+
+const IN_HULL: f32 = 30.0
+
+fn Inside.draw(mut i: Inside, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, f: Flight, dt: f32) needs { b2d.Host } {
+    i.shake.update(g)
+    // A test can call raiders.
+    if i.uses == 92 { i.alarm = true }
+    let (w, h) = (b.ship.wide().to_f32() * IN_WIDE, b.ship.decks().to_f32() * IN_HIGH)
+    // The camera: near the hauler, or far away to see the whole ship.
+    let near = rk.clamp(rk.min(v.w / 760.0, v.h / 570.0), 1.0, 1.4)
+    let all = rk.min(near, rk.min((v.w - 60.0) / (w + 320.0), (v.h - 200.0) / (h + 130.0)))
+    let s = rk.smooth(i.whole)
+    let zoom = near + (all - near) * s
+    let (hw, hh) = (v.w * 0.5 / near, v.h * 0.5 / near)
+    let (x0, x1) = (hw - 130.0, w + 150.0 - hw)
+    let (y0, y1) = (hh - 86.0, h + 90.0 - hh)
+    let tx = if x1 < x0 { (x0 + x1) * 0.5 } else { rk.clamp(i.x + i.face * 40.0, x0, x1) }
+    let ty = if y1 < y0 { (y0 + y1) * 0.5 } else { rk.clamp(i.y - 84.0, y0, y1) }
+    if i.zoom == 0.0 { i.cam_x = tx; i.cam_y = ty }
+    i.zoom = zoom
+    i.cam_x += (tx - i.cam_x) * rk.ease(4.5, dt)
+    i.cam_y += (ty - i.cam_y) * rk.ease(5.0, dt)
+    let (cx, cy) = (rk.mix(i.cam_x, w * 0.5 + 20.0, s), rk.mix(i.cam_y, h * 0.5 + 10.0, s))
+    v.hud(mut g)
+    // The window of a desk covers nearly all of the ship, so nothing behind it needs a picture.
+    if i.desk.covers(v) && i.sleep <= 0.0 && !i.alarm {
+        g.color(hex(0x0E0A10))
+        g.rect(0.0, 0.0, v.w, v.h)
+        i.desk.draw(mut g, v, l, a, b, i.time)
+        return
+    }
+    in_outside(mut g, v, a, b, f, i.spot, cx, cy, zoom, i.time)
+    v.camera(mut g, cx + i.shake.x, cy + i.shake.y, zoom, 0.0)
+    let (left, right) = (cx - v.w * 0.5 / zoom, cx + v.w * 0.5 / zoom)
+    let (high, low) = (cy - v.h * 0.5 / zoom, cy + v.h * 0.5 / zoom)
+    in_hull(mut g, a, b, i.spot, i.time, left, right, high, low)
+    let here = i.cell(b)
+    // How many rooms of each kind came before, so that each hold shows other boxes.
+    let count: [u32; 26] = [0; 26]
+    for pass in 0..2u32 {
+        for k in 0..26u64 { count[k] = 0 }
+        for d in 0..b.ship.decks() {
+            for c in 0..b.ship.wide() {
+                let n = d * GRID_WIDE + c
+                let e = b.ship.cells[n]
+                let nth = if e.room == R_NONE { 0 } else { count[e.room.to_u64()] }
+                if e.room != R_NONE { count[e.room.to_u64()] += 1 }
+                let (x, y) = (c.to_f32() * IN_WIDE, d.to_f32() * IN_HIGH)
+                if x > right || x + IN_WIDE < left || y > low || y + IN_HIGH < high { continue }
+                let k = RoomView { t: i.time, act: if n == i.act { i.act_age } else { 99.0 }, nth, alarm: i.alarm, dark: if n == here || i.whole > 0.5 { 0.0 } else { 0.3 }, top: d == 0, low: d + 1 == b.ship.decks(), seed: (n * 7).to_u32(), bed: i.sleep > 0.0 && n == here }
+                if pass == 0 {
+                    draw_room(mut g, a, b, e.room, e.level, x, y, k)
+                    if e.room == R_GUESTS { in_guests(mut g, a, b, x, y, nth, i.time) }
+                    in_frame(mut g, a, b, c, d, x, y)
+                } else { draw_room_front(mut g, a, e.room, x, y, k) }
+            }
+        }
+        if pass == 0 { i.people(mut g, a, b) }
+    }
+    for e in i.bits {
+        let k = 1.0 - e.age / e.life
+        if e.item < 99 { draw_item(mut g, a, e.item, e.x, e.y, 0.7 * rk.min(1.0, k * 3.0)); continue }
+        g.color(hex(e.color).with_alpha(rk.min(1.0, k * 2.0)))
+        g.circle(e.x, e.y, e.r * (0.4 + 0.6 * k))
+    }
+    if i.alarm { in_sirens(mut g, a, b, i.time, left, right, high, low) }
+    if i.whole > 0.02 { in_pointer(mut g, l, b, i.pick, i.whole, i.time) }
+    v.hud(mut g)
+    if i.sleep > 0.0 { i.draw_dream(mut g, v, l, a, b) } else if i.desk.on() { i.desk.draw(mut g, v, l, a, b, i.time) } else { i.words(mut g, v, l, a, b, zoom, cx, cy) }
+    if i.alarm {
+        let k = 0.5 + 0.5 * sin(i.time * 6.0)
+        g.color(hex(0xFF2A3A).with_alpha(0.1 + 0.1 * k))
+        g.rect(0.0, 0.0, v.w, 16.0)
+        g.rect(0.0, v.h - 16.0, v.w, 16.0)
+        g.rect(0.0, 0.0, 16.0, v.h)
+        g.rect(v.w - 16.0, 0.0, 16.0, v.h)
+        rk.panel(mut g, l, v.w * 0.5 - 250.0, 70.0, 500.0, 54.0, hex(0x7A1A20))
+        rk.words(mut g, l, "Raiders. Get to the cockpit", v.w * 0.5, 94.0, 32.0, hex(0xFFFFFF), .Middle)
+    }
+}
+
+/// The floor under a room, and its walls to the sides.
+fn in_frame(mut g: b2d.Game, a: Art, b: Book, c: u64, d: u64, x: f32, y: f32) needs { b2d.Host } {
+    in_put(mut g, a, X_SLAB, x, y + IN_FLOOR)
+    if d + 1 < b.ship.decks() { in_put(mut g, a, X_HATCH, x + IN_LADDER, y + IN_FLOOR); in_with(mut g, a, X_LADDER, x + IN_LADDER, y + IN_FLOOR + 14.0, 0.0, 1.0, 0.05) }
+    if c > 0 { in_put(mut g, a, X_WALL_TOP, x, y); in_put(mut g, a, X_WALL_FOOT, x, y) }
+    if d == 0 { g.color(hex(0x3A3230)); g.rect(x, y - 2.0, IN_WIDE, 13.0); g.color(hex(INK)); g.rect(x, y + 9.0, IN_WIDE, 3.0) }
+}
+
+/// The hull around the rooms, in the colour of the ship.
+fn in_hull(mut g: b2d.Game, a: Art, b: Book, spot: Spot, t: f32, left: f32, right: f32, high: f32, low: f32) needs { b2d.Host } {
+    let (w, h) = (b.ship.wide().to_f32() * IN_WIDE, b.ship.decks().to_f32() * IN_HIGH)
+    // Old paint: half of it is soot.
+    let paint = hex(PAINTS[b.ship.paint.to_u64()]).mix(hex(INK), 0.42)
+    let m = IN_HULL
+    // Legs on the ground, and fire at the back in space.
+    if spot != .Space { for i in 0..b.ship.wide() + 1 { if i % 2 == 0 { in_with(mut g, a, X_LEG, rk.min(w - 60.0, 60.0 + i.to_f32() * IN_WIDE), h + m - 8.0, 0.0, 1.0, 0.86) } } }
+    for d in 0..b.ship.decks() {
+        let y = (d.to_f32() + 0.5) * IN_HIGH
+        let strong = b.ship.cell(0, d).room == R_ENGINE
+        let k: f32 = if strong { 1.3 } else { 0.8 }
+        if spot == .Space {
+            let long = (if strong { 170.0 } else { 90.0 }) * (1.0 + 0.12 * sin(t * 31.0 + d.to_f32() * 2.0))
+            g.blend(.Add)
+            let (hot, cold) = (hex(0xFFA04A).with_alpha(0.8), hex(0xC03A1A).with_alpha(0.0))
+            g.quad(a.white, b2d.Corner { x: -m - 66.0 * k, y: y - 44.0 * k, color: hot }, b2d.Corner { x: -m - 66.0 * k, y: y + 44.0 * k, color: hot }, b2d.Corner { x: -m - 66.0 * k - long, y: y + 14.0 * k, color: cold }, b2d.Corner { x: -m - 66.0 * k - long, y: y - 14.0 * k, color: cold })
+            g.blend(.Alpha)
+            in_glow(mut g, a, -m - 74.0 * k, y, 76.0 * k, 0xFFB060, 0.7)
+        }
+        in_with(mut g, a, X_NOZZLE, -m + 6.0, y, 0.0, k, k)
+    }
+    // The nose is where the cockpit is, when it stands at the front.
+    let nose = b.ship.decks()
+    for d in 0..b.ship.decks() { if b.ship.cell(b.ship.wide() - 1, d).room == R_COCKPIT { nose = d } }
+    // The hull is a ring, so that one sees through the windows.
+    g.color(hex(INK))
+    g.line_width(m + 7.0)
+    g.rect_line(-m - 6.0, -m - 6.0, w + m * 2.0 + 12.0, h + m * 2.0 + 12.0, 52.0)
+    g.color(paint.mix(hex(INK), 0.28))
+    g.line_width(m - 6.0)
+    g.rect_line(-m, -m, w + m * 2.0, h + m * 2.0, 47.0)
+    g.color(paint)
+    g.line_width(m - 13.0)
+    g.rect_line(-m, -m, w + m * 2.0, h + m * 2.0 - 7.0, 47.0)
+    g.color(paint.mix(hex(0xFFFFFF), 0.12))
+    g.round_rect(-m + 34.0, -m + 5.0, w + m * 2.0 - 68.0, 5.0, 2.5)
+    g.color(hex(0x8A7C68))
+    g.rect(-m + 30.0, -m + 15.0, w + m * 2.0 - 60.0, 5.0)
+    let n = ((w + m) / 60.0).to_u32()
+    for i in 0..n + 1 {
+        let x = i.to_f32() * 60.0 + 10.0
+        if x < left - 20.0 || x > right + 20.0 { continue }
+        if -m > high - 30.0 { in_tint(mut g, a, X_RIVET, x, -m + 24.0, paint, 1.0) }
+        if h + m < low + 30.0 { in_tint(mut g, a, X_RIVET, x, h + 14.0, paint, 1.0); if i % 3 == 1 { in_tint(mut g, a, X_SKIRT, x, h + m - 4.0, paint.mix(hex(INK), 0.2), 1.0) } }
+    }
+    if nose < b.ship.decks() { in_tint(mut g, a, X_NOSE, w + m - 8.0, nose.to_f32() * IN_HIGH + 4.0, paint, 1.0) }
+}
+fn in_tint(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32, color: b2d.Color, size: f32) needs { b2d.Host } {
+    g.color(color)
+    rk.put_with(mut g, a.inside.p[i], x, y, 0.0, size, size)
+    g.color(hex(0xFFFFFF))
+}
+
+/// What is around the ship: space, a planet, or the hall of a dock.
+fn in_outside(mut g: b2d.Game, v: rk.View, a: Art, b: Book, f: Flight, spot: Spot, cx: f32, cy: f32, zoom: f32, t: f32) needs { b2d.Host } {
+    match spot {
+        .Space => { f.window(mut g, a, b, 0.0, 0.0, v.w, v.h) }
+        .Ground => {
+            let p = PLANET[std.num.min(29, b.at).to_u64()]
+            let sun = hex(SUN[(b.at / PER_SUN).to_u64() % SUNS].color)
+            rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, hex(p.dark).mix(hex(INK), 0.72), hex(p.air).mix(hex(0x3A2420), 0.62))
+            g.color(sun.mix(hex(0x3A1410), 0.35).with_alpha(0.9))
+            g.circle(v.w * 0.78 - cx * 0.03, v.h * 0.2 - cy * 0.03, 46.0)
+            in_glow(mut g, a, v.w * 0.78 - cx * 0.03, v.h * 0.2 - cy * 0.03, 190.0, SUN[(b.at / PER_SUN).to_u64() % SUNS].color, 0.6)
+            let floor_y = v.h * 0.5 + (b.ship.decks().to_f32() * IN_HIGH + 78.0 - cy) * zoom
+            for row in 0..3u32 {
+                let k = 0.12 + 0.16 * row.to_f32()
+                g.color(hex(p.color).mix(hex(p.air), 0.6 - 0.25 * row.to_f32()).mix(hex(p.dark), 0.1 + 0.12 * row.to_f32()).mix(hex(INK), 0.5 + 0.1 * row.to_f32()))
+                for i in 0..9u32 {
+                    let far = i.to_f32() * 210.0 + (row * 97).to_f32() - (cx * k * zoom) % 210.0 - 200.0
+                    let high = 90.0 + 50.0 * sin(i.to_f32() * 2.3 + row.to_f32() * 1.7 + b.at.to_f32())
+                    g.ellipse(far, floor_y - 40.0 + row.to_f32() * 24.0, 190.0, high + 50.0)
+                }
+            }
+            rk.sky(mut g, a.white, 0.0, floor_y, v.w, rk.max(0.0, v.h - floor_y), hex(p.color).mix(hex(INK), 0.62), hex(p.dark).mix(hex(INK), 0.8))
+            g.color(hex(0x9A8A80).with_alpha(0.4))
+            for i in 0..14u32 { let q = i.to_f32(); g.circle((q * 131.0 + t * (12.0 + q)) % v.w, (q * 67.0 + 20.0 * sin(t * 0.6 + q)) % (v.h * 0.8), 2.0 + (i % 3).to_f32()) }
+        }
+        .Dock => { hall_far(mut g, v, a, b, std.num.min(11, b.at), cx * 0.4 * zoom, t) }
+    }
+}
+fn in_sirens(mut g: b2d.Game, a: Art, b: Book, t: f32, left: f32, right: f32, high: f32, low: f32) needs { b2d.Host } {
+    for d in 0..b.ship.decks() {
+        for c in 0..b.ship.wide() {
+            let (x, y) = ((c.to_f32() + 0.5) * IN_WIDE, d.to_f32() * IN_HIGH + 16.0)
+            if x > right + 150.0 || x < left - 150.0 || y > low || y < high - 60.0 { continue }
+            let q = t * 5.0 + c.to_f32()
+            g.blend(.Add)
+            let (hot, cold) = (hex(0xFF3040).with_alpha(0.5), hex(0xFF3040).with_alpha(0.0))
+            let far = 150.0 * cos(q)
+            g.quad(a.white, b2d.Corner { x: x - 4.0, y, color: hot }, b2d.Corner { x: x + 4.0, y, color: hot }, b2d.Corner { x: x + far + 46.0, y: y + 180.0, color: cold }, b2d.Corner { x: x + far - 46.0, y: y + 180.0, color: cold })
+            g.blend(.Alpha)
+            in_put(mut g, a, X_SIREN, x, y - 4.0)
+        }
+    }
+}
+/// The mark on a room while one looks at the whole ship.
+fn in_pointer(mut g: b2d.Game, l: rk.Look, b: Book, cell: u64, k: f32, t: f32) needs { b2d.Host } {
+    let (x, y) = ((cell % GRID_WIDE).to_f32() * IN_WIDE, (cell / GRID_WIDE).to_f32() * IN_HIGH)
+    let grow = 6.0 + 5.0 * sin(t * 7.0)
+    g.color(hex(INK).with_alpha(k))
+    g.line_width(22.0)
+    g.rect_line(x - grow - 7.0, y - grow - 7.0, IN_WIDE + grow * 2.0 + 14.0, IN_HIGH + grow * 2.0 + 14.0, 24.0)
+    g.color(l.main.with_alpha(k))
+    g.line_width(10.0)
+    g.rect_line(x - grow, y - grow, IN_WIDE + grow * 2.0, IN_HIGH + grow * 2.0, 18.0)
+    let _ = b
+}
+
+/// The hauler, Button and the pet.
+fn Inside.people(i: Inside, mut g: b2d.Game, a: Art, b: Book) needs { b2d.Host } {
+    let c = i.room(b)
+    let in_pool = c.room == R_POOL && i.climb == 0 && i.x - i.col(b).to_f32() * IN_WIDE > 74.0
+    if i.pet < 20 { draw_pet(mut g, a, i.pet, i.pet_x, i.pet_y, 0.9, if i.x > i.pet_x { 1.0 } else { -1.0 }, i.time) }
+    draw_button(mut g, a, i.button_x, i.button_y - 26.0, 0.95, i.button_face, i.time)
+    if i.sleep > 0.0 {
+        let (x, y) = (i.col(b).to_f32() * IN_WIDE, i.deck.to_f32() * IN_HIGH)
+        draw_hero(mut g, a, b.who, Pose { x: x + 164.0, y: y + 190.0, size: 0.8, face: -1.0, helmet: false, asleep: true })
+        for k in 0..3u32 { let p = (i.time * 0.5 + k.to_f32() * 0.33) % 1.0; g.color(hex(0xFFFFFF).with_alpha(1.0 - p)); g.push(); g.move_by(x + 262.0 + 22.0 * p, y + 140.0 - 60.0 * p); g.scale(0.5 + 0.6 * p, 0.5 + 0.6 * p); g.line_width(5.0); g.lines([-8.0, -9.0, 8.0, -9.0, -8.0, 9.0, 8.0, 9.0]); g.pop() }
+        return
+    }
+    if i.sit { draw_hero(mut g, a, b.who, Pose { x: i.col(b).to_f32() * IN_WIDE + 160.0, y: i.y - 24.0, size: 0.86, face: 1.0, hold: 5, helmet: false }); return }
+    let glad = false
+    draw_hero(mut g, a, b.who, Pose { x: i.x, y: i.y + (if in_pool { 14.0 + 3.0 * sin(i.time * 2.0) } else { 0.0 }), size: 0.88, face: i.face, walk: i.walk, speed: if i.climb != 0 { 1.0 } else { i.speed }, helmet: false, back: i.climb != 0, glad })
+}
+
+/// Over the picture: coins, the hold, the name of the room, and what A does.
+fn Inside.words(i: Inside, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, zoom: f32, cx: f32, cy: f32) needs { b2d.Host } {
+    in_purse(mut g, v, l, a, b)
+    if i.whole > 0.5 {
+        let e = b.ship.cells[i.pick]
+        let name = if e.room == R_NONE { "An empty hole" } else { "${ROOM_NAME[e.room.to_u64()]}" }
+        rk.words(mut g, l, name, v.w * 0.5, 92.0, 46.0, l.main, .Middle)
+        rk.words(mut g, l, if e.room == R_NONE { "A yard can put a room here" } else { ROOM_WHAT[e.room.to_u64()] }, v.w * 0.5, 134.0, 26.0, l.paper, .Middle)
+        rk.help(mut g, l, v, ["D-pad", "Choose", "Let go of L", "Go there"])
+        return
+    }
+    let e = i.room(b)
+    let (sx, sy) = (v.w * 0.5 + (i.x - cx) * zoom, v.h * 0.5 + (i.y - 124.0 - cy) * zoom)
+    if i.say_age < 2.6 + i.say.len().to_f32() * 0.03 { in_bubble(mut g, l, v, i.say, sx, sy - 6.0, rk.pop(i.say_age * 5.0)) } else if i.climb == 0 && e.room != R_NONE && i.act_age > 0.6 && i.whole < 0.1 {
+        in_hint(mut g, l, "A", in_does(e.room, i.spot), sx, sy - 20.0 + 3.0 * sin(i.time * 4.0))
+    }
+    let name = if e.room == R_NONE { "An empty hole" } else { ROOM_NAME[e.room.to_u64()] }
+    rk.words(mut g, l, name, v.w * 0.5, 38.0, 38.0, if e.room == R_NONE { l.paper } else { tone(ROOM[e.room.to_u64()].color, 1.35).mix(hex(0xD8B87A), 0.7) }, .Middle)
+    if e.room != R_NONE { for k in 0..e.level { draw_sign(mut g, a, SIGN_STAR, v.w * 0.5 + (k.to_f32() - (e.level - 1).to_f32() * 0.5) * 30.0, 72.0, 0.0, 0.55) } }
+    if e.room == R_COCKPIT || i.time < 5.0 { rk.words(mut g, l, b.goal(), v.w * 0.5, 106.0, 26.0, l.paper, .Middle) }
+    let out = if i.spot == .Space { "To the seat" } else if i.spot == .Dock { "Into the station" } else { "Go out" }
+    if i.alarm { rk.help(mut g, l, v, ["X", "Run to the cockpit"]) } else { rk.help(mut g, l, v, ["B", out, "L", "Whole ship"]) }
+}
+/// What A does in a room.
+fn in_does(room: u32, spot: Spot) -> str {
+    match room {
+        0 => if spot == .Space { "Sit down" } else { "Fly" }
+        1 => "Kick it"
+        2 => "What is in it"
+        3 => "Sleep, if you can"
+        4 => "Make better"
+        5 => "Choose weapons"
+        6 => "Touch it"
+        7 => "Test it"
+        8 => "Count the holes"
+        9 => "Spin it"
+        10 => "Lift the skull"
+        11 => "Who is out there"
+        12 => "Cook something"
+        13 => "What grows there"
+        14 => "Read the dead book"
+        15 => "See who bites"
+        16 => "Melt"
+        17 => "Call a drone"
+        18 => "Lie down"
+        19 => "Breathe"
+        20 => "Put on a song"
+        21 => "Sell"
+        22 => "Listen"
+        23 => "Knock on the bars"
+        24 => "Load it"
+        _ => "Get in"
+    }
+}
+fn in_key(mut g: b2d.Game, l: rk.Look, key: str, x: f32, y: f32) -> f32 needs { b2d.Host } {
+    g.font(l.font.sized(24.0))
+    let w = rk.max(34.0, g.text_width(key) + 22.0)
+    g.color(l.ink)
+    g.round_rect(x, y - 19.0, w, 38.0, 12.0)
+    g.color(l.paper)
+    g.round_rect(x + 3.0, y - 16.0, w - 6.0, 30.0, 9.0)
+    rk.plain(mut g, l, key, x + w * 0.5, y - 2.0, 24.0, l.ink, .Middle)
+    w
+}
+fn in_hint(mut g: b2d.Game, l: rk.Look, key: str, what: str, x: f32, y: f32) needs { b2d.Host } {
+    g.font(l.font.sized(26.0))
+    let w = g.text_width(what) + 44.0
+    let k = in_key(mut g, l, key, x - w * 0.5, y)
+    rk.words(mut g, l, what, x - w * 0.5 + k + 8.0, y - 2.0, 26.0, l.paper, .Left)
+}
+/// Some words in a pale bubble over a head.
+fn in_bubble(mut g: b2d.Game, l: rk.Look, v: rk.View, s: str, x: f32, y: f32, k: f32) needs { b2d.Host } {
+    g.font(l.font.sized(25.0))
+    let wide = rk.min(430.0, g.text_width(s) + 2.0)
+    let high = g.text_height(s, wide)
+    let mid = rk.clamp(x, wide * 0.5 + 34.0, v.w - wide * 0.5 - 34.0)
+    g.push()
+    g.move_by(x, y)
+    g.scale(k, k)
+    g.move_by(mid - x, 0.0)
+    let (left, top) = (-wide * 0.5 - 18.0, -high - 34.0)
+    let tip = rk.clamp(x - mid, -wide * 0.5, wide * 0.5)
+    g.color(l.ink)
+    g.round_rect(left - 4.0, top - 4.0, wide + 44.0, high + 30.0, 20.0)
+    g.triangle(tip - 15.0, -14.0, tip + 15.0, -14.0, tip, 8.0)
+    g.color(hex(0xD8CCB4))
+    g.round_rect(left, top, wide + 36.0, high + 22.0, 16.0)
+    g.triangle(tip - 10.0, -15.0, tip + 10.0, -15.0, tip, 1.0)
+    g.font(l.font.sized(25.0))
+    g.color(l.ink)
+    g.text_in(s, -wide * 0.5, top + 10.0, wide, .Left)
+    g.pop()
+}
+/// The coins and the hold at the two upper corners.
+fn in_purse(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    draw_coin(mut g, a, 36.0, 38.0, 1.1)
+    rk.words(mut g, l, "${b.coins}", 62.0, 37.0, 32.0, l.main, .Left)
+    in_with(mut g, a, X_CRATE0, v.w - 38.0, 56.0, 0.0, 0.9, 0.9)
+    let full = b.in_hold() >= b.ship.hold()
+    rk.words(mut g, l, "${b.in_hold()}/${b.ship.hold()}", v.w - 66.0, 37.0, 30.0, if full { hex(0xFF7A6B) } else { l.paper }, .Right)
+}

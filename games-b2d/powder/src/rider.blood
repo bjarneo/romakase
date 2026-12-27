@@ -1,0 +1,378 @@
+/// One skier: how it turns, jumps, does tricks and falls.
+namespace game
+
+@derive(Copy, Eq)
+enum State {
+    /// On the snow, or in the air.
+    Ride
+    /// Rolls down as a snowball.
+    Fall
+    /// Stands up and shakes off the snow.
+    Rise
+    /// In a gap: it comes out again after a moment.
+    Down
+    /// The monster has it, or has eaten it.
+    Caught
+    Eaten
+    /// Under the snow of the avalanche.
+    Buried
+    /// Behind the finish.
+    Done
+}
+
+@derive(Copy)
+struct Rider {
+    x: f32 = 0.0
+    y: f32 = 0.0
+    /// How high it is over the snow, and how high the snow is there on a ramp.
+    z: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+    /// Where the skis point: 0 is straight down, and above 0 is to the right.
+    h: f32 = 0.0
+    lean: f32 = 0.0
+    bend: f32 = 0.0
+    bend_v: f32 = 0.0
+    state: State = .Ride
+    /// Seconds in this state.
+    t: f32 = 0.0
+    air: bool = false
+    air_t: f32 = 0.0
+    spin: f32 = 0.0
+    flip: f32 = 0.0
+    spin_way: f32 = 0.0
+    flip_way: f32 = 0.0
+    spins: u32 = 0
+    flips: u32 = 0
+    backs: u32 = 0
+    grab: f32 = 0.0
+    grabs: bool = false
+    big: bool = false
+    /// Seconds in which nothing hurts it.
+    safe: f32 = 0.0
+    bar: f32 = 0.35
+    boost: bool = false
+    /// Seconds with fire at the skis.
+    hot: f32 = 0.0
+    chilis: u32 = 0
+    /// Snow in the face, or a slow moment.
+    slow: f32 = 0.0
+    figure: u32 = 0
+    points: u32 = 0
+    chain: u32 = 1
+    chain_t: f32 = 0.0
+    crashes: u32 = 0
+    brake: f32 = 0.0
+    spray: f32 = 0.0
+    on_ice: bool = false
+    roll: f32 = 0.0
+    blink: f32 = 2.0
+    /// The scarf: points behind the neck, seen from the figure.
+    scarf: [P3; 5] = [P3 {}, P3 {}, P3 {}, P3 {}, P3 {}]
+    /// What the computer wants: a direction, and how good it is.
+    bot: bool = false
+    skill: f32 = 0.8
+    think: f32 = 0.0
+    ix: f32 = 0.0
+    iy: f32 = 0.0
+    want_jump: bool = false
+    want_trick: u32 = 0
+    /// Used in races: seconds at the finish, and gates that it missed.
+    time: f32 = 0.0
+    missed: u32 = 0
+    close: f32 = 0.0
+    was_a: bool = false
+    /// Seconds that the main button is down on the snow, for players with one button.
+    held: f32 = 0.0
+    help: f32 = 1.0
+    /// The direction from before a jump: it starts no trick until the player lets it go or holds A.
+    old_x: bool = false
+    old_y: bool = false
+    top: f32 = 0.0
+    /// The way it steers now, so that the eyes look there.
+    look: f32 = 0.0
+}
+
+/// What each figure is good at: speed, turns, jumps, and how quickly it stands up again.
+@derive(Copy)
+struct Gift { speed: f32, turn: f32, jump: f32, rise: f32 }
+const FIGURES: [str; 6] = ["Granny", "Viking", "Penguin", "Knight", "Astronaut", "Banana"]
+const GIFTS: [str; 6] = ["Sharp turns", "Fast", "Good on ice", "Up again at once", "High jumps", "More boost"]
+fn gift(i: u32) -> Gift {
+    match i {
+        0 => Gift { speed: 1.0, turn: 1.18, jump: 1.0, rise: 1.0 }
+        1 => Gift { speed: 1.05, turn: 0.96, jump: 1.0, rise: 1.0 }
+        3 => Gift { speed: 1.0, turn: 1.0, jump: 0.97, rise: 1.7 }
+        4 => Gift { speed: 0.99, turn: 1.0, jump: 1.14, rise: 1.0 }
+        _ => Gift { speed: 1.0, turn: 1.0, jump: 1.0, rise: 1.0 }
+    }
+}
+
+const PULL: f32 = 980.0
+const TURN: f32 = 6.2831853
+
+fn Rider.speed(r: Rider) -> f32 { std.f32.hypot(r.vx, r.vy) }
+fn Rider.free(r: Rider) -> bool { r.state == .Ride && r.safe <= 0.0 }
+
+fn Rider.leave(mut r: Rider, up: f32) {
+    r.air = true
+    r.air_t = 0.0
+    r.vz = up
+    r.spin = 0.0
+    r.flip = 0.0
+    r.spin_way = 0.0
+    r.flip_way = 0.0
+    r.spins = 0
+    r.flips = 0
+    r.backs = 0
+    r.grab = 0.0
+    r.grabs = false
+    r.old_x = true
+    r.old_y = true
+    r.bend_v -= 7.0
+}
+
+/// The skier hits something hard.
+fn Rider.crash(mut r: Rider, mut evs: Vec<Ev>, who: u64) {
+    if r.state != .Ride || r.safe > 0.0 { return }
+    r.state = .Fall
+    r.t = 0.0
+    r.air = false
+    r.crashes += 1
+    r.chain = 1
+    r.chain_t = 0.0
+    r.boost = false
+    r.hot = 0.0
+    r.bar = rk.max(0.0, r.bar - 0.12)
+    r.vx *= 0.75
+    r.vy = rk.max(120.0, r.vy * 0.75)
+    r.vz = 160.0
+    r.spin = 0.0
+    r.flip = 0.0
+    evs.push(Ev { what: .Crash, x: r.x, who })
+}
+
+/// Seconds that a skier needs to stand up.
+fn rise_time(figure: u32) -> f32 { 0.85 / gift(figure).rise }
+
+/// Move one skier by one step. `hand` is what the player or the computer wants.
+fn Rider.step(mut r: Rider, dt: f32, hand: rk.Hand, wind: f32, mut evs: Vec<Ev>, who: u64, mut pops: Vec<Pop>) {
+    let g = gift(r.figure)
+    r.t += dt
+    r.safe = rk.max(0.0, r.safe - dt)
+    r.slow = rk.max(0.0, r.slow - dt)
+    r.hot = rk.max(0.0, r.hot - dt)
+    r.close = rk.max(0.0, r.close - dt)
+    r.chain_t = rk.max(0.0, r.chain_t - dt)
+    if r.chain_t <= 0.0 && !r.air { r.chain = 1 }
+    r.blink -= dt
+    if r.blink < -0.12 { r.blink = 1.4 + std.f32.fract(r.x * 0.37 + r.t) * 3.0 }
+    // Knees: a spring.
+    r.bend_v += (0.0 - r.bend) * 170.0 * dt - r.bend_v * 13.0 * dt
+    r.bend = rk.clamp(r.bend + r.bend_v * dt, -0.6, 1.0)
+    r.spray = 0.0
+    let a_hit = hand.a && !r.was_a
+    r.was_a = hand.a
+    match r.state {
+        .Ride => {
+            r.look += (hand.x - r.look) * rk.ease(9.0, dt)
+            if r.air { r.fly(dt, hand, mut evs, who, mut pops) } else { r.ride(dt, hand, a_hit, g, wind, mut evs, who) }
+        }
+        .Fall => {
+            let slow = std.f32.exp(-0.9 * dt)
+            r.vx *= slow
+            r.vy *= slow
+            r.vz -= PULL * dt
+            r.z += r.vz * dt
+            if r.z < 0.0 { r.z = 0.0; r.vz = abs(r.vz) * 0.45 }
+            r.x += r.vx * dt
+            r.y += r.vy * dt
+            r.roll += (r.vx * 0.4 + r.vy) * dt / 34.0
+            r.spray = 0.5
+            if r.t > 1.0 / (0.5 + 0.5 * g.rise) { r.state = .Rise; r.t = 0.0; r.z = 0.0; evs.push(Ev { what: .Rise, x: r.x, who }) }
+        }
+        .Rise => {
+            r.vx *= std.f32.exp(-6.0 * dt)
+            r.vy *= std.f32.exp(-6.0 * dt)
+            r.x += r.vx * dt
+            r.y += r.vy * dt
+            r.h *= std.f32.exp(-8.0 * dt)
+            if r.t > rise_time(r.figure) { r.state = .Ride; r.t = 0.0; r.safe = rk.max(r.safe, 1.1); r.vy = 220.0 }
+        }
+        .Down => {
+            r.vx = 0.0
+            r.vy = 0.0
+            if r.t > 0.9 {
+                // Up and out, over the lower edge.
+                r.state = .Ride
+                r.t = 0.0
+                r.safe = 1.6
+                r.z = 0.0
+                r.y += 120.0
+                r.leave(430.0)
+                r.vy = 260.0
+            }
+        }
+        .Done => {
+            r.h += ((if r.vy > 60.0 { 1.3 } else { 0.0 }) - r.h) * rk.ease(5.0, dt)
+            if r.air { r.fly(dt, rk.Hand {}, mut evs, who, mut pops) } else {
+                let slow = std.f32.exp(-2.4 * dt)
+                if r.vy > 80.0 { r.spray = 0.9 }
+                r.vx *= slow
+                r.vy *= slow
+                r.x += r.vx * dt
+                r.y += r.vy * dt
+            }
+        }
+        _ => {}
+    }
+    r.top = rk.max(r.top, r.speed())
+    r.scarf_step(dt)
+}
+
+fn Rider.ride(mut r: Rider, dt: f32, hand: rk.Hand, a_hit: bool, g: Gift, wind: f32, mut evs: Vec<Ev>, who: u64) {
+    let side = abs(hand.x) > 0.28
+    let up = hand.y < -0.35
+    let down = hand.y > 0.35
+    // Left and right turn the skis. Nothing or down lets them go back to straight down.
+    let to: f32 = if side { sign(hand.x) * rk.clamp(abs(hand.x) * 1.12, 0.35, 1.0) * (if down { 0.62 } else if up { 1.3 } else { 0.98 }) } else { 0.0 }
+    let ice = r.on_ice && r.figure != 2
+    let quick = (if side { 5.6 } else { 3.4 }) * g.turn * (if ice { 0.35 } else { 1.0 })
+    let turn = rk.clamp((to - r.h) * rk.ease(quick, dt), -4.6 * dt, 4.6 * dt)
+    r.h += turn
+    r.lean += (rk.clamp(turn / rk.max(dt, 0.001) * 0.13 + r.h * 0.16, -0.55, 0.55) - r.lean) * rk.ease(10.0, dt)
+    let (s, c) = std.f32.sin_cos(r.h)
+    let front = r.vx * s + r.vy * c
+    let across = r.vx * c - r.vy * s
+    r.brake += ((if up && !side { 1.0 } else { 0.0 }) - r.brake) * rk.ease(9.0, dt)
+    // The boost: B, or the main button held down on the snow.
+    let wants = hand.b || (hand.c && r.bar > 0.02)
+    if wants && !r.boost && r.bar >= 0.25 { r.boost = true; evs.push(Ev { what: .Boost, x: r.x, who }) }
+    if !wants || r.bar <= 0.0 { r.boost = false }
+    if r.boost { r.bar = rk.max(0.0, r.bar - dt * (if r.figure == 5 { 0.22 } else { 0.3 })) }
+    let fast = r.boost || r.hot > 0.0
+    let most = (if fast { 960.0 } else if down { 680.0 } else { 520.0 }) * g.speed * r.help * (if r.on_ice { 1.1 } else { 1.0 }) * (if r.slow > 0.0 { 0.5 } else { 1.0 })
+    let aim = rk.max(70.0, most * std.f32.pow(rk.max(0.02, c), 0.75)) * (1.0 - 0.82 * r.brake)
+    front += (aim - front) * rk.ease(if front < aim { if fast { 2.6 } else { 1.25 } } else { 0.8 + 3.2 * r.brake }, dt)
+    let grip = std.f32.exp(-(if ice { 0.9 } else { 6.5 }) * dt)
+    let lost = abs(across) * (1.0 - grip)
+    across *= grip
+    // A clean turn gives some of the sideways speed back.
+    front += lost * 0.35
+    r.vx = front * s + across * c + wind * dt
+    r.vy = rk.max(front * c - across * s, 20.0)
+    r.x += r.vx * dt
+    r.y += r.vy * dt
+    r.spray = rk.clamp(abs(across) / 260.0 + r.brake * 0.8 * rk.min(1.0, front / 200.0) + (if fast { 0.35 } else { 0.0 }), 0.0, 1.0)
+    let crouch = (if down { 0.55 } else if fast { 0.7 } else { 0.12 + 0.2 * abs(r.lean) }) + 0.03 * sin(r.y * 0.05)
+    r.bend_v += (crouch - r.bend) * 150.0 * dt
+    if a_hit { r.leave(355.0 * g.jump); evs.push(Ev { what: .Jump, x: r.x, who }) }
+}
+
+fn Rider.fly(mut r: Rider, dt: f32, hand: rk.Hand, mut evs: Vec<Ev>, who: u64, mut pops: Vec<Pop>) {
+    r.air_t += dt
+    r.vz -= PULL * dt
+    r.z += r.vz * dt
+    r.vx += hand.x * 130.0 * dt
+    r.x += r.vx * dt
+    r.y += r.vy * dt
+    r.h *= std.f32.exp(-2.0 * dt)
+    r.lean *= std.f32.exp(-5.0 * dt)
+    // A direction starts a turn. The turn goes on until it is whole, and then the next one can start.
+    if abs(hand.x) < 0.4 || hand.a && r.air_t > 0.25 { r.old_x = false }
+    if abs(hand.y) < 0.4 || hand.a && r.air_t > 0.25 { r.old_y = false }
+    if r.air_t > 0.06 {
+        if r.spin_way == 0.0 && abs(hand.x) > 0.5 && !r.old_x { r.spin_way = sign(hand.x) }
+        if r.flip_way == 0.0 && abs(hand.y) > 0.5 && !r.old_y { r.flip_way = sign(hand.y) }
+    }
+    if r.spin_way != 0.0 {
+        r.spin += r.spin_way * 13.0 * dt
+        if abs(r.spin) >= TURN { r.spins += 1; r.spin = 0.0; r.spin_way = 0.0; evs.push(Ev { what: .Whoosh, x: r.x, who }) }
+    }
+    if r.flip_way != 0.0 {
+        r.flip += r.flip_way * 11.5 * dt
+        if abs(r.flip) >= TURN {
+            if r.flip_way > 0.0 { r.flips += 1 } else { r.backs += 1 }
+            r.flip = 0.0
+            r.flip_way = 0.0
+            evs.push(Ev { what: .Whoosh, x: r.x, who })
+        }
+    }
+    r.grabs = hand.a && r.air_t > 0.16
+    if r.grabs { r.grab += dt }
+    if r.z > 0.0 || r.vz > 0.0 { return }
+    // Down again.
+    r.z = 0.0
+    r.air = false
+    let hard = -r.vz
+    let off_flip = rk.min(abs(r.flip), TURN - abs(r.flip))
+    let off_spin = rk.min(abs(r.spin), TURN - abs(r.spin))
+    let near_flip = abs(r.flip) > 3.1415
+    let near_spin = abs(r.spin) > 3.1415
+    let bad = off_flip > 1.0 || off_spin > 1.55
+    if near_flip && !bad { if r.flip_way > 0.0 { r.flips += 1 } else { r.backs += 1 } }
+    if near_spin && !bad { r.spins += 1 }
+    if r.state == .Done { return }
+    r.bend_v += rk.clamp(hard * 0.016, 2.0, 13.0)
+    r.vz = 0.0
+    r.spin = 0.0
+    r.flip = 0.0
+    if bad { r.safe = 0.0; r.crash(mut evs, who); return }
+    evs.push(Ev { what: .Land, x: r.x, hard: rk.clamp(hard / 700.0, 0.2, 1.0), who })
+    r.score(mut evs, who, mut pops)
+    r.big = false
+}
+
+/// Points for the tricks of a jump.
+fn Rider.score(mut r: Rider, mut evs: Vec<Ev>, who: u64, mut pops: Vec<Pop>) {
+    let all = r.spins + r.flips + r.backs
+    let sum = r.spins * 100 + r.flips * 150 + r.backs * 170 + (if all > 1 { all * all * 40 } else { 0 })
+    let grab = r.grab > 0.25
+    if grab { sum += (r.grab * 120.0).to_u32() + 40 }
+    let long = r.air_t > 1.15
+    if long { sum += ((r.air_t - 1.0) * 160.0).to_u32() }
+    if sum == 0 { return }
+    let name = ""
+    if grab { name.push("Grab ") }
+    if r.backs > 0 { name.push(times_word(r.backs)); name.push("Backflip ") }
+    if r.backs > 0 && r.flips > 0 { name.push("+ ") }
+    if r.flips > 0 { name.push(times_word(r.flips)); name.push("Flip ") }
+    if r.spins > 0 { name.push("${r.spins * 360} ") }
+    if name.len() == 0 { name.push("Big air ") }
+    let got = sum / 10 * 10 * r.chain
+    r.points += got
+    r.bar = rk.min(1.0, r.bar + sum.to_f32() / (if r.figure == 5 { 750.0 } else { 1000.0 }))
+    let text = if r.chain > 1 { "${name}x${r.chain}" } else { name.clone() }
+    pops.push(Pop { text: move text, more: "+${big(got)}", x: r.x, y: r.y, who, age: 0.0, good: rk.clamp(sum.to_f32() / 500.0, 0.0, 1.0) })
+    if all > 0 || grab { r.chain = if r.chain < 8 { r.chain + 1 } else { 8 }; r.chain_t = 4.5 }
+    evs.push(Ev { what: .Trick, x: r.x, hard: rk.clamp(sum.to_f32() / 600.0, 0.1, 1.0), who })
+    if sum >= 500 { evs.push(Ev { what: .Cheer, x: r.x, who }) }
+}
+fn times_word(n: u32) -> str { match n { 1 => "", 2 => "Double ", 3 => "Triple ", _ => "Mega " } }
+
+/// The scarf hangs from the neck and flies in the wind of the ride.
+fn Rider.scarf_step(mut r: Rider, dt: f32) {
+    let v = r.speed()
+    let (s, c): (f32, f32) = if r.state == .Ride { (r.vx / rk.max(v, 1.0), r.vy / rk.max(v, 1.0)) } else { (0.0, 0.0) }
+    let blow = rk.clamp(v / 520.0, 0.0, 1.5)
+    let last = P3 {}
+    for i in 0..5u64 {
+        let p = r.scarf[i]
+        let k = i.to_f32() + 1.0
+        let wave = sin(r.y * 0.045 + r.t * 9.0 - k * 1.1) * 3.6 * blow
+        // Where it wants to be: behind the skier, and down when it is slow.
+        let (tx, ty, tz) = (last.x - s * 11.0 * blow + c * wave, last.y - c * 11.0 * blow - s * wave, last.z - 9.0 * rk.max(0.12, 1.0 - blow) + (if r.air { r.vz * -0.008 } else { 0.0 }) + wave * 0.5)
+        let k2 = rk.ease(26.0 - k * 3.0, dt)
+        p.x += (tx - p.x) * k2
+        p.y += (ty - p.y) * k2
+        p.z += (tz - p.z) * k2
+        // It never gets longer.
+        let (dx, dy, dz) = (p.x - last.x, p.y - last.y, p.z - last.z)
+        let d = rk.max(0.01, std.f32.sqrt(dx * dx + dy * dy + dz * dz))
+        let most = rk.min(1.0, 11.0 / d)
+        p = P3 { x: last.x + dx * most, y: last.y + dy * most, z: last.z + dz * most }
+        r.scarf[i] = p
+        last = p
+    }
+}

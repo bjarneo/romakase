@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package standalone LÖVE games and generate gamelist.xml."""
+"""Package the LÖVE and b2d games and generate gamelist.xml."""
 
 import argparse
 import shutil
@@ -47,8 +47,23 @@ def pack_love_dir(game_dir: Path, compressed: bool = True) -> bytes:
     return buf.getvalue()
 
 
-def build_cart(game_dir: Path, compressed: bool = True) -> tuple[bytes, dict, str]:
+def is_b2d(meta: dict) -> bool:
+    engine = meta.get("engine", "love")
+    if engine not in ("love", "b2d"):
+        die(f"unknown engine '{engine}'. Use love or b2d")
+    return engine == "b2d"
+
+
+def build_cart(game_dir: Path, compressed: bool = True, b2d: str | None = None) -> tuple[bytes, dict, str]:
+    """The file of a game. A b2d game is a finished program: b2d is its path, with {} for the name."""
     meta = load_meta(game_dir)
+    if is_b2d(meta):
+        if b2d is None:
+            return b"", meta, ".b2d"
+        program = Path(b2d.replace("{}", game_dir.name))
+        if not program.is_file() or program.read_bytes()[:4] != b"\x7fELF":
+            die(f"{program}: missing, or not a program")
+        return program.read_bytes(), meta, ".b2d"
     if not (game_dir / "main.lua").is_file():
         die(f"{game_dir}: missing main.lua")
     return pack_love_dir(game_dir, compressed=compressed), meta, ".love"
@@ -91,7 +106,9 @@ def write_gamelist(entries: list[tuple[str, str, dict]], out_path: Path) -> None
 def cmd_pack(args) -> int:
     game_dir = Path(args.game_dir)
     out_file = Path(args.output)
-    cart, _, _ = build_cart(game_dir)
+    cart, _, ext = build_cart(game_dir)
+    if ext == ".b2d":
+        die(f"{game_dir}: a b2d game packs itself. See docs/game-spec.md")
     out_file.parent.mkdir(parents=True, exist_ok=True)
     out_file.write_bytes(cart)
     return 0
@@ -106,10 +123,12 @@ def cmd_build_all(args) -> int:
 
     entries = []
     for game_dir in discover_games(games_dir):
+        if args.b2d is None and is_b2d(load_meta(game_dir)):
+            continue
         slug = game_dir.name
         # Store uncompressed inside .love so SquashFS/EROFS zstd solid-compresses
         # Lua and WAV assets once and LÖVE skips zlib inflate at game launch.
-        cart, meta, ext = build_cart(game_dir, compressed=False)
+        cart, meta, ext = build_cart(game_dir, compressed=False, b2d=args.b2d)
         (out_dir / f"{slug}{ext}").write_bytes(cart)
         shot = game_dir / "screenshot.png"
         if shot.is_file():
@@ -129,12 +148,13 @@ def cmd_validate(args) -> int:
         games = [template, *games]
     for game_dir in games:
         cart, meta, ext = build_cart(game_dir)
-        print(f"OK  {game_dir.name:20s}  {ext:5s}  {len(cart):6d} B  {meta['name']}")
+        size = "   from b2d" if ext == ".b2d" else f"{len(cart):9d} B"
+        print(f"OK  {game_dir.name:20s}  {ext:5s}  {size}  {meta['name']}")
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Pack Romakase LÖVE games")
+    parser = argparse.ArgumentParser(description="Pack the Romakase games")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_pack = sub.add_parser("pack", help="Pack one game directory into a .love file")
@@ -145,6 +165,7 @@ def main() -> int:
     p_all = sub.add_parser("build-all", help="Pack all games and generate gamelist.xml")
     p_all.add_argument("games_dir")
     p_all.add_argument("output_dir")
+    p_all.add_argument("--b2d", metavar="PATH", help="Path of the b2d games, with {} for the name. Without it, only LÖVE games")
     p_all.set_defaults(func=cmd_build_all)
 
     p_val = sub.add_parser("validate", help="Validate all games")

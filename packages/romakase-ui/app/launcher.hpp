@@ -27,6 +27,16 @@ int read_volume_percent();
 void set_volume_percent(int pct);
 void run_system_power_action(const char* systemctl_verb);
 
+// The number of times that the device slept, and that it could not sleep, since its start.
+struct SleepCounts {
+    int done = 0;
+    int failed = 0;
+};
+SleepCounts sleep_counts(const std::string& stats_dir = "/sys/power/suspend_stats");
+
+// Let the device sleep, and return true after it wakes. Returns false when it stays awake.
+bool sleep_device();
+
 // Set the password for SSH and Web Drop. `current` is empty when there is no password.
 // Returns the answer of romakase-access for the player.
 std::string set_access_password(const std::string& current, const std::string& password);

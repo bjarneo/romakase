@@ -1,0 +1,444 @@
+/// The flat ground. A net of small boxes carries how near each border is, and a shader makes one round, wavy line from it.
+/// All comes from the place in the world, so the squares of a canvas fit together.
+namespace game
+
+/// The size of one box of the net, and how many units one pattern covers. Both divide each other.
+const LA_NET: f32 = 16.0
+/// The ink of the ground is nearly black.
+const LA_BLACK: u32 = 0x0C080C
+const LA_WIDE: f32 = 384.0
+const LA_PX: f32 = 320.0
+const LA_EDGE: f32 = 8.0
+
+/// How much of each kind of ground there is around a point: from 0 to 1, with 0.5 at a border.
+@derive(Copy)
+struct LaPoint { rock: f32 = 0.0, soft: f32 = 0.0, deep: f32 = 0.0, slow: f32 = 0.0, road: f32 = 0.0, other: f32 = 0.0 }
+fn LaPoint.add(mut p: LaPoint, t: u8, w: f32) {
+    if t == T_ROCK { p.rock += w } else if t == T_SOFT { p.soft += w } else if t == T_DEEP { p.deep += w } else if t == T_SLOW { p.slow += w } else if t == T_ROAD { p.road += w } else if t == T_OTHER { p.other += w }
+}
+fn la_tile(m: Map, i: i32, j: i32) -> u8 {
+    if i < 0 || j < 0 { return T_ROCK }
+    let (a, b) = (i.to_u64(), j.to_u64())
+    if a >= m.wide || b >= m.deep { T_ROCK } else { m.tiles[b * m.wide + a] }
+}
+fn la_at(m: Map, x: f32, y: f32) -> LaPoint {
+    let (u, v) = (x / TILE - 0.5, y / TILE - 0.5)
+    let (i, j) = (floor(u + 0.5), floor(v + 0.5))
+    let (s, t) = (u - i, v - j)
+    let a = [0.5 * (0.5 - s) * (0.5 - s), 0.75 - s * s, 0.5 * (0.5 + s) * (0.5 + s)]
+    let b = [0.5 * (0.5 - t) * (0.5 - t), 0.75 - t * t, 0.5 * (0.5 + t) * (0.5 + t)]
+    let p = LaPoint {}
+    for k in 0..3u64 { for n in 0..3u64 { p.add(la_tile(m, i.to_i32() + n.to_i32() - 1, j.to_i32() + k.to_i32() - 1), a[n] * b[k]) } }
+    p
+}
+/// Stone that stops a walker. It is a little larger than its squares, so that a single one is easy to see.
+fn LaPoint.wall(p: LaPoint) -> f32 { rk.min(1.0, p.rock + p.soft + 0.07) }
+
+/// The shader of all flat kinds of ground. The colour of the net has: red how near the border is, green light and dark, blue how many details.
+const LA_FLAT: str = "
+vec4 raw_pixel(vec4 image, vec4 brush, vec2 uv) {
+    vec4 info = value(0);
+    vec3 n = raw_look(uv + value(1).xy).rgb;
+    vec3 t = image.rgb;
+    float v = smoothstep(0.42, 0.58, t.r + (n.b - 0.5) * 0.35) * 0.55 + t.r * 0.45;
+    vec3 c = mix(value(3).rgb, value(2).rgb, v);
+    float w = max(0.06, fwidth(t.g));
+    c = mix(c, value(4).rgb, smoothstep(0.5 - w, 0.5 + w, t.g - (1.0 - brush.b) * 0.45) * value(4).a);
+    c = mix(c, value(5).rgb, smoothstep(0.42, 0.58, t.b - (1.0 - brush.b) * 0.2) * value(5).a);
+    vec3 big = mix(value(6).rgb, vec3(1.0), smoothstep(0.08, 0.72, brush.g));
+    c = c * big + value(7).rgb * smoothstep(0.62, 1.0, brush.g) * value(7).a;
+    // Ink strokes where the ground is dark, as in a print.
+    float gone = 1.0 - smoothstep(0.1, 0.46, brush.g + (n.r - 0.5) * 0.3);
+    float ph = abs(fract((uv.x * value(1).z + uv.y * value(1).w) * 26.0 + (n.r - 0.5) * 0.9) - 0.5) * 2.0;
+    float pa = fwidth(ph) + 0.05;
+    c = mix(c, value(9).rgb, (1.0 - smoothstep(gone * 0.5 - pa, gone * 0.5 + pa, ph)) * step(0.02, gone) * 0.62);
+    if (info.w < 0.5) return vec4(c, 1.0);
+    float f = brush.r + (n.r - 0.5) * info.z;
+    float aa = max(0.004, fwidth(f) * 0.8);
+    float a = smoothstep(0.5 - aa, 0.5 + aa, f) * info.w;
+    float thick = 0.575 + (n.b - 0.5) * 0.12;
+    float line = 1.0 - smoothstep(thick - aa, thick + aa, f);
+    float lit = (1.0 - smoothstep(0.64 - aa, 0.64 + aa, f)) * (1.0 - line);
+    c = mix(c, value(8).rgb, lit * value(8).a);
+    c = mix(c, value(9).rgb, line * value(9).a);
+    a = max(a, line * step(0.5, f) * value(9).a);
+    float s = smoothstep(0.34, 0.5, f) * 0.22 * (1.0 - a);
+    return vec4(c * a + value(9).rgb * s, a + s);
+}
+"
+/// Stones and walls. Red: how near the edge of the top is, green: the edge of all of it, blue: how much of it breaks.
+const LA_WALL: str = "
+vec4 raw_pixel(vec4 image, vec4 brush, vec2 uv) {
+    vec3 n = raw_look(uv + value(1).xy).rgb;
+    float wob = (n.r - 0.5) * value(0).z;
+    float s = brush.g + wob, tp = brush.r + wob;
+    if (s < 0.36) return vec4(0.0);
+    float aa = max(0.004, fwidth(s) * 0.8), at = max(0.004, fwidth(tp) * 0.8);
+    vec3 t = image.rgb;
+    float w = max(0.06, fwidth(t.g));
+    float v = smoothstep(0.42, 0.58, t.r + (n.b - 0.5) * 0.3) * 0.6 + t.r * 0.4;
+    vec3 top = mix(value(3).rgb, value(2).rgb, v);
+    top = mix(top, value(4).rgb, smoothstep(0.5 - w, 0.5 + w, t.g) * value(4).a);
+    float cap = smoothstep(0.0, 0.16, n.g + (n.r - 0.5) * 0.5 - 0.52 + (0.74 - tp) * 1.1);
+    top = mix(top, value(5).rgb * mix(0.84, 1.06, v), cap * value(5).a);
+    vec3 f = raw_look(uv + value(8).xy).rgb;
+    float fw = max(0.06, fwidth(f.g));
+    vec3 face = mix(value(7).rgb * 0.72, value(7).rgb * 1.12, f.r);
+    face = mix(face, value(4).rgb, smoothstep(0.5 - fw, 0.5 + fw, f.g) * 0.75);
+    face = mix(face, value(2).rgb, smoothstep(0.42, 0.58, f.b) * 0.7);
+    face *= mix(0.62, 1.0, smoothstep(0.48, 0.12, tp)) * mix(0.66, 1.0, smoothstep(0.5, 0.86, s));
+    float soft = brush.b + (n.g - 0.5) * 0.16;
+    float as = max(0.004, fwidth(soft));
+    float is = smoothstep(0.5 - as, 0.5 + as, soft);
+    vec3 q = raw_look(uv + value(8).zw).rgb;
+    float qw = max(0.06, fwidth(q.g));
+    vec3 crumb = mix(value(10).rgb * 0.74, value(10).rgb * 1.12, q.r);
+    crumb = mix(crumb, value(4).rgb, smoothstep(0.5 - qw, 0.5 + qw, q.g) * 0.9);
+    float gem = smoothstep(0.4, 0.5, q.b);
+    crumb = mix(crumb, value(4).rgb, smoothstep(0.24, 0.34, q.b) * 0.9);
+    crumb = mix(crumb, mix(value(11).rgb, vec3(1.0), smoothstep(0.78, 0.9, q.b) * 0.5), gem);
+    top = mix(top, crumb, is);
+    face = mix(face, crumb * 0.66, is);
+    float over = 0.5 - value(5).a * (0.03 + 0.34 * max(0.0, f.r - 0.25)) * (1.0 - is);
+    float on = smoothstep(over - at, over + at, tp);
+    vec3 c = mix(face, mix(value(5).rgb, top, max(smoothstep(0.5 - at, 0.5 + at, tp), is)), on);
+    float rim = smoothstep(over - 0.055 - at, over - 0.055 + at, tp) * (1.0 - on);
+    c = mix(c, value(4).rgb, rim * 0.85);
+    float lit = on * (1.0 - smoothstep(0.62 - at, 0.62 + at, tp)) * smoothstep(0.5, 0.52, tp);
+    c = mix(c, value(9).rgb, lit * value(9).a);
+    float a = smoothstep(0.5 - aa, 0.5 + aa, s);
+    float line = 1.0 - smoothstep(0.585 - aa, 0.585 + aa, s);
+    c = mix(c, vec3(0.062, 0.04, 0.055), line);
+    float sh = smoothstep(0.36, 0.5, s) * 0.4 * (1.0 - a);
+    return vec4(c * a + vec3(0.062, 0.04, 0.055) * sh, a + sh);
+}
+"
+/// Water, lava and holes. Red: how near the edge is, green: the lower edge of the bank, blue: how far down the bank one is.
+const LA_DEEP: str = "
+vec4 raw_pixel(vec4 image, vec4 brush, vec2 uv) {
+    vec3 n = raw_look(uv + value(1).xy).rgb;
+    float wob = (n.r - 0.5) * value(0).z;
+    float s = brush.r + wob, low = brush.g + wob;
+    if (s < 0.36) return vec4(0.0);
+    float aa = max(0.004, fwidth(s) * 0.8), at = max(0.004, fwidth(low) * 0.8);
+    vec3 t = image.rgb;
+    float w = max(0.06, fwidth(t.g));
+    vec3 c = mix(value(3).rgb, value(2).rgb, smoothstep(0.35, 0.65, t.r + (n.b - 0.5) * 0.5) * 0.7 + 0.3 * n.b);
+    c = mix(c, value(4).rgb, smoothstep(0.5 - w, 0.5 + w, t.g) * value(4).a);
+    c = mix(c, value(5).rgb, smoothstep(0.42, 0.58, t.b) * value(5).a);
+    float gap = value(0).w;
+    vec3 f = raw_look(uv + value(8).xy).rgb;
+    float fw = max(0.06, fwidth(f.g));
+    vec3 face = mix(value(7).rgb * 0.7, value(7).rgb * 1.1, f.r);
+    face = mix(face, value(6).rgb, smoothstep(0.5 - fw, 0.5 + fw, f.g) * 0.75);
+    face *= mix(1.0, 0.6, smoothstep(0.3, 1.0, brush.b));
+    if (gap > 0.5) {
+        float gone = brush.b + (f.r - 0.5) * 0.35 + (n.g - 0.5) * 0.3;
+        face = mix(face, value(3).rgb, smoothstep(0.45, 1.0, gone));
+        c = mix(face, c, smoothstep(0.86, 0.9, gone));
+    } else {
+        float foam = (1.0 - smoothstep(0.585 - at, 0.585 + at, low + (n.g - 0.5) * 0.05)) + (1.0 - smoothstep(0.66 - aa, 0.66 + aa, s + (n.g - 0.5) * 0.08));
+        float ring = smoothstep(0.03 + at, 0.03, abs(min(low, s + 0.1) - 0.8 - (n.g - 0.5) * 0.12)) * step(0.35, n.g);
+        c = mix(c, value(9).rgb, clamp(max(foam, ring * 0.55), 0.0, 1.0) * value(9).a);
+        c = mix(face, c, smoothstep(0.5 - at, 0.5 + at, low));
+    }
+    float a = smoothstep(0.5 - aa, 0.5 + aa, s);
+    float line = 1.0 - smoothstep(0.575 - aa, 0.575 + aa, s);
+    c = mix(c, vec3(0.062, 0.04, 0.055), line);
+    float sh = smoothstep(0.38, 0.5, s) * 0.3 * (1.0 - a);
+    return vec4(c * a + vec3(0.062, 0.04, 0.055) * sh, a + sh);
+}
+"
+struct LaGroundArt { pat: b2d.Image, flat: b2d.Shader, wall: b2d.Shader, deep: b2d.Shader }
+fn LaGroundArt.load(mut g: b2d.Game) -> LaGroundArt needs { b2d.Host } fails { b2d.Error } {
+    LaGroundArt { pat: g.load_image("la_pat.png")?, flat: g.make_shader(LA_FLAT)?, wall: g.make_shader(LA_WALL)?, deep: g.make_shader(LA_DEEP)? }
+}
+/// The top left of a pattern in the picture.
+fn la_from(n: u32) -> (f32, f32) { ((n % 6).to_f32() * (LA_PX + LA_EDGE * 2.0) + LA_EDGE, (n / 6).to_f32() * (LA_PX + LA_EDGE * 2.0) + LA_EDGE) }
+/// The way from one pattern to another, as the shader wants it.
+fn LaGroundArt.way(q: LaGroundArt, from: u32, to: u32) -> (f32, f32) { let ((a, b), (c, d)) = (la_from(from), la_from(to)); ((c - a) / q.pat.w, (d - b) / q.pat.h) }
+fn la_value(mut g: b2d.Game, s: b2d.Shader, i: u32, c: b2d.Color, a: f32) needs { b2d.Host } { g.shader_value(s, i, c.r, c.g, c.b, a) }
+
+/// The net of one box of the map.
+struct LaNet { xs: Vec<f32>, ys: Vec<f32>, at: Vec<LaPoint>, light: Vec<f32>, more: Vec<f32> }
+fn la_steps(from: f32, to: f32) -> Vec<f32> {
+    let v: Vec<f32> = [from]
+    let k = (floor(from / LA_NET) + 1.0) * LA_NET
+    while k < to - 0.01 { v.push(k); k += LA_NET }
+    v.push(to)
+    v
+}
+fn LaNet.new(m: Map, x0: f32, y0: f32, x1: f32, y1: f32) -> LaNet {
+    let n = LaNet { xs: la_steps(x0, x1), ys: la_steps(y0, y1), at: [], light: [], more: [] }
+    let seed = m.planet * 7
+    for j in 0..n.ys.len() { for i in 0..n.xs.len() {
+        let (x, y) = (n.xs[i], n.ys[j])
+        n.at.push(la_at(m, x, y))
+        let l = b2d.noise(x / 430.0, y / 430.0, seed + 1) * 0.72 + b2d.noise(x / 150.0, y / 150.0, seed + 2) * 0.28
+        n.light.push(rk.clamp((l - 0.5) * 1.9 + 0.5, 0.0, 1.0))
+        n.more.push(rk.clamp(b2d.noise(x / 260.0, y / 260.0, seed + 3) * 2.2 - 0.4, 0.0, 1.0))
+    } }
+    n
+}
+/// Draw the boxes of the net where `v` has something. `v` has three numbers for each point.
+fn LaNet.draw(n: LaNet, mut g: b2d.Game, q: LaGroundArt, pattern: u32, v: Vec<b2d.Color>, least: f32) needs { b2d.Host } {
+    let wide = n.xs.len()
+    let (left, top) = la_from(pattern)
+    let k = LA_PX / LA_WIDE
+    for j in 0..n.ys.len() - 1 {
+        let (y0, y1) = (n.ys[j], n.ys[j + 1])
+        let from_y = floor((y0 + 0.01) / LA_WIDE) * LA_WIDE
+        let (v0, v1) = (top + (y0 - from_y) * k, top + (y1 - from_y) * k)
+        for i in 0..wide - 1 {
+            let (a, b, c, d) = (v[j * wide + i], v[j * wide + i + 1], v[(j + 1) * wide + i + 1], v[(j + 1) * wide + i])
+            if a.r < least && b.r < least && c.r < least && d.r < least && a.g < least && b.g < least && c.g < least && d.g < least { continue }
+            let (x0, x1) = (n.xs[i], n.xs[i + 1])
+            let from_x = floor((x0 + 0.01) / LA_WIDE) * LA_WIDE
+            let (u0, u1) = (left + (x0 - from_x) * k, left + (x1 - from_x) * k)
+            g.quad(q.pat, b2d.Corner { x: x0, y: y0 * Q, u: u0, v: v0, color: a }, b2d.Corner { x: x1, y: y0 * Q, u: u1, v: v0, color: b }, b2d.Corner { x: x1, y: y1 * Q, u: u1, v: v1, color: c }, b2d.Corner { x: x0, y: y1 * Q, u: u0, v: v1, color: d })
+        }
+    }
+}
+/// Set the shader for one flat kind of ground, and draw it. `solid` is 0 for the ground under all, and else how much one sees of it.
+fn LaNet.flat(n: LaNet, mut g: b2d.Game, q: LaGroundArt, v: Vec<b2d.Color>, pattern: u32, color: b2d.Color, shade: b2d.Color, dots: b2d.Color, line: f32, dot: f32, wobble: f32, solid: f32, lit: b2d.Color) needs { b2d.Host } {
+    let s = q.flat
+    let (nx, ny) = q.way(pattern, LA_NOISE)
+    g.shader(s)
+    g.shader_value(s, 0, 0.0, 0.0, wobble, solid)
+    g.shader_value(s, 1, nx, ny, q.pat.w / LA_PX, q.pat.h / LA_PX)
+    la_value(mut g, s, 2, color, 1.0)
+    la_value(mut g, s, 3, shade, 1.0)
+    la_value(mut g, s, 4, shade.mix(hex(LA_BLACK), 0.72), line)
+    la_value(mut g, s, 5, dots, dot)
+    // Snow and light sand stay light in the shade.
+    let bright = rk.clamp((color.r * 0.3 + color.g * 0.59 + color.b * 0.11 - 0.55) / 0.28, 0.0, 1.0)
+    la_value(mut g, s, 6, hex(0x6E6874).mix(hex(0x98A0AE), bright), 1.0)
+    la_value(mut g, s, 7, lit, 0.05)
+    la_value(mut g, s, 8, color.mix(lit, 0.25), 0.4)
+    la_value(mut g, s, 9, shade.mix(hex(LA_BLACK), 0.82), 1.0)
+    n.draw(mut g, q, pattern, v, if solid > 0.0 { 0.3 } else { -1.0 })
+}
+
+/// Large traces on the ground: old blood, graves, cracks, tracks, people in the ice. At most one in each square of 5 by 5 tiles, and only on free ground.
+fn la_traces(mut g: b2d.Game, a: Art, m: Map, l: LaLook, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let cell = 5.0 * TILE
+    for j in floor((y0 - 110.0) / cell).to_i32()..floor((y1 + 110.0) / cell).to_i32() + 1 { for i in floor((x0 - 110.0) / cell).to_i32()..floor((x1 + 110.0) / cell).to_i32() + 1 {
+        if la_hash(i, j, 101) > 0.6 { continue }
+        let (x, y) = ((i.to_f32() + 0.12 + 0.76 * la_hash(i, j, 102)) * cell, (j.to_f32() + 0.12 + 0.76 * la_hash(i, j, 103)) * cell)
+        let free = true
+        for (dx, dy) in [(0.0f32, 0.0f32), (-90.0, 0.0), (90.0, 0.0), (0.0, -70.0), (0.0, 70.0)] { let p = la_at(m, x + dx, y + dy); if p.rock + p.soft > 0.1 || p.deep > 0.05 || p.slow > 0.2 || (p.road > 0.4 && m.land != L_CITY) { free = false } }
+        if !free { continue }
+        let n = LA_TRACE[m.land.to_u64() * 6 + (la_hash(i, j, 104) * 5.99).to_u64()]
+        // Nothing on the ground burns in orange where the fire is blue.
+        if l.cold && n == LA_TRACE[6] { continue }
+        let s = 0.8 + 0.3 * la_hash(i, j, 105)
+        g.color(hex(0xFFFFFF).mix(hex(l.ground.0), 0.34).with_alpha(0.86))
+        rk.put_with(mut g, a.land.traces[n], x, y * Q, la_hash(i, j, 106) * 0.5 - 0.25, if la_hash(i, j, 107) > 0.5 { s } else { -s }, s)
+    } }
+    g.color(hex(0xFFFFFF))
+}
+
+
+/// Draw the flat ground in a box: `x0` to `x1`, and `y0` to `y1` in units of the ground. On the screen, y is y * Q.
+/// Small things can stand over the edge of the box, so clip to a square of a canvas.
+fn paint_ground(mut g: b2d.Game, a: Art, m: Map, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let q = a.land.ground
+    let k = la_kind(m.planet)
+    let l = la_look(m)
+    let sun = hex(SUN[(m.planet / PER_SUN).to_u64()].color)
+    let n = LaNet.new(m, x0, y0, x1, y1)
+    let many = n.at.len()
+    let (any_wall, any_deep, any_slow, any_road, any_other, any_soft) = (false, false, false, false, false, false)
+    for i in 0..many {
+        let p = n.at[i]
+        if p.slow > 0.2 { any_slow = true }
+        if p.road > 0.2 { any_road = true }
+        if p.other > 0.2 { any_other = true }
+        if p.deep > 0.2 { any_deep = true }
+        if p.soft > 0.2 { any_soft = true }
+    }
+    let base: Vec<b2d.Color> = Vec.with_capacity(many)
+    for i in 0..many { base.push(b2d.Color { r: 1.0, g: n.light[i], b: n.more[i] }) }
+    n.flat(mut g, q, base, k.ground, hex(l.ground.0), hex(l.ground.1), hex(l.dots), 0.8, 0.8, 0.0, 0.0, sun)
+    if any_other {
+        let v: Vec<b2d.Color> = Vec.with_capacity(many)
+        // The borders of deep and slow ground lie over it, so it goes a little below them.
+        for i in 0..many { let p = n.at[i]; v.push(b2d.Color { r: rk.min(1.0, p.other + p.deep * 0.4 + (p.rock + p.soft) * 0.4), g: n.light[i], b: n.more[i] }) }
+        n.flat(mut g, q, v, k.other, hex(l.other.0), hex(l.other.1), hex(l.dots), 0.8, 0.7, k.wobble, 1.0, sun)
+    }
+    if any_slow {
+        let v: Vec<b2d.Color> = Vec.with_capacity(many)
+        for i in 0..many { let p = n.at[i]; v.push(b2d.Color { r: rk.min(1.0, p.slow + p.deep + (p.rock + p.soft) * 0.5), g: n.light[i], b: 0.8 }) }
+        n.flat(mut g, q, v, k.slow, hex(l.slow), hex(l.slow).mix(hex(l.ground.1), 0.4), hex(l.foam), 0.4, 0.5, k.wobble, 0.92, hex(l.foam))
+    }
+    if any_road {
+        let v: Vec<b2d.Color> = Vec.with_capacity(many)
+        for i in 0..many { let p = n.at[i]; v.push(b2d.Color { r: rk.min(1.0, p.road + (p.rock + p.soft) * 0.3), g: n.light[i], b: n.more[i] * 0.6 + 0.4 }) }
+        n.flat(mut g, q, v, k.road, hex(l.road), hex(l.road).mix(hex(l.ground.1), 0.45), hex(l.road).mix(hex(l.c), 0.3), 0.85, 0.55, k.wobble * 0.7, 1.0, sun)
+    }
+    g.no_shader()
+    la_traces(mut g, a, m, l, x0, y0, x1, y1)
+    la_marks(mut g, a, m, l, x0, y0, x1, y1, false)
+    if any_deep {
+        let v: Vec<b2d.Color> = Vec.with_capacity(many)
+        let wide = n.xs.len()
+        for i in 0..many {
+            let p = n.at[i]
+            if p.deep < 0.02 { v.push(b2d.Color { r: 0.0, g: 0.0, b: 0.0 }); continue }
+            let (x, y) = (n.xs[i % wide], n.ys[i / wide])
+            let down: f32 = 0.0
+            let last: f32 = 0.0
+            for s in 1..5u32 { last = la_at(m, x, y - k.bank * s.to_f32() / 4.0).deep; down += last * 0.25 }
+            v.push(b2d.Color { r: p.deep, g: last, b: down })
+        }
+        let s = q.deep
+        let (nx, ny) = q.way(k.deep, LA_NOISE)
+        let (fx, fy) = q.way(k.deep, k.face)
+        g.shader(s)
+        g.shader_value(s, 0, 0.0, 0.0, k.wobble, if k.fluid == LA_AIR || k.fluid == LA_GAP { 1.0 } else { 0.0 })
+        g.shader_value(s, 1, nx, ny, 0.0, 0.0)
+        let (deep, foam) = (hex(l.deep), hex(l.foam))
+        match k.fluid {
+            LA_MELT => { la_value(mut g, s, 2, deep, 1.0); la_value(mut g, s, 3, deep.mix(hex(0xC02418), 0.35), 1.0); la_value(mut g, s, 4, hex(l.rock.1).mix(deep, 0.18), 0.92); la_value(mut g, s, 5, foam, 0.95) }
+            LA_AIR => { la_value(mut g, s, 2, deep.mix(foam, 0.4), 1.0); la_value(mut g, s, 3, deep, 1.0); la_value(mut g, s, 4, deep, 0.0); la_value(mut g, s, 5, foam, 0.0) }
+            LA_GAP => { la_value(mut g, s, 2, deep.mix(foam, 0.12), 1.0); la_value(mut g, s, 3, deep, 1.0); la_value(mut g, s, 4, foam, 0.22); la_value(mut g, s, 5, foam, 0.5) }
+            _ => { la_value(mut g, s, 2, deep.mix(foam, 0.12), 1.0); la_value(mut g, s, 3, deep.mix(hex(INK), 0.2), 1.0); la_value(mut g, s, 4, foam, 0.16); la_value(mut g, s, 5, foam, 0.35) }
+        }
+        la_value(mut g, s, 6, hex(l.rock.1).mix(hex(LA_BLACK), 0.75), 1.0)
+        la_value(mut g, s, 7, hex(l.rock.1).mix(hex(l.ground.1), 0.45), 1.0)
+        g.shader_value(s, 8, fx, fy, 0.0, 0.0)
+        la_value(mut g, s, 9, foam, if k.fluid == LA_MELT { 0.95 } else { 0.8 })
+        n.draw(mut g, q, k.deep, v, 0.3)
+        g.no_shader()
+        if k.fluid == LA_MELT || k.fluid == LA_GAP {
+            // The deep light shines on the ground beside it.
+            g.blend(.Add)
+            for j in 0..n.ys.len() - 1 { for i in 0..wide - 1 {
+                let c = [i + j * wide, i + 1 + j * wide, i + 1 + (j + 1) * wide, i + (j + 1) * wide]
+                let glow = [0.0f32, 0.0, 0.0, 0.0]
+                let some = false
+                for e in 0..4u64 { let p = n.at[c[e]]; glow[e] = la_far(m, n.xs[c[e] % wide], n.ys[c[e] / wide]) * (1.0 - p.deep) * 0.5; if glow[e] > 0.01 { some = true } }
+                if !some { continue }
+                let c0 = if k.fluid == LA_MELT { deep } else { foam.mix(deep, 0.5) }
+                let (xa, xb, ya, yb) = (n.xs[i], n.xs[i + 1], n.ys[j] * Q, n.ys[j + 1] * Q)
+                g.quad(a.white, b2d.Corner { x: xa, y: ya, color: c0.with_alpha(glow[0]) }, b2d.Corner { x: xb, y: ya, color: c0.with_alpha(glow[1]) }, b2d.Corner { x: xb, y: yb, color: c0.with_alpha(glow[2]) }, b2d.Corner { x: xa, y: yb, color: c0.with_alpha(glow[3]) })
+            } }
+            g.blend(.Alpha)
+        }
+    }
+    // Stones and walls: first the shadow, then the front side and the top.
+    let v: Vec<b2d.Color> = Vec.with_capacity(many)
+    let wide = n.xs.len()
+    for i in 0..many {
+        let (x, y) = (n.xs[i % wide], n.ys[i / wide])
+        let p = n.at[i]
+        let up = la_at(m, x, y + 20.0)
+        let far = la_at(m, x, y + 64.0)
+        let top = rk.min(up.wall(), far.wall())
+        let s = rk.max(p.wall(), top)
+        if s > 0.3 { any_wall = true }
+        let all = rk.max(0.01, up.rock + up.soft)
+        let all2 = rk.max(0.01, p.rock + p.soft)
+        v.push(b2d.Color { r: top, g: s, b: if any_soft { rk.max(up.soft / all * (if up.rock + up.soft > 0.2 { 1.0 } else { 0.0 }), p.soft / all2 * (if p.rock + p.soft > 0.2 { 1.0 } else { 0.0 })) } else { 0.0 } })
+    }
+    if any_wall {
+        g.no_shader()
+        let ink = hex(l.night).mix(hex(INK), 0.5)
+        for j in 0..n.ys.len() - 1 { for i in 0..wide - 1 {
+            let c = [i + j * wide, i + 1 + j * wide, i + 1 + (j + 1) * wide, i + (j + 1) * wide]
+            if v[c[0]].g > 0.7 && v[c[1]].g > 0.7 && v[c[2]].g > 0.7 && v[c[3]].g > 0.7 { continue }
+            let s = [0.0f32, 0.0, 0.0, 0.0]
+            let some = false
+            for e in 0..4u64 { s[e] = rk.clamp(la_at(m, n.xs[c[e] % wide] - 34.0, n.ys[c[e] / wide] - 26.0).wall() * 1.7 - 0.5, 0.0, 1.0) * 0.42; if s[e] > 0.01 { some = true } }
+            if !some { continue }
+            let (xa, xb, ya, yb) = (n.xs[i], n.xs[i + 1], n.ys[j] * Q, n.ys[j + 1] * Q)
+            g.quad(a.white, b2d.Corner { x: xa, y: ya, color: ink.with_alpha(s[0]) }, b2d.Corner { x: xb, y: ya, color: ink.with_alpha(s[1]) }, b2d.Corner { x: xb, y: yb, color: ink.with_alpha(s[2]) }, b2d.Corner { x: xa, y: yb, color: ink.with_alpha(s[3]) })
+        } }
+        let s = q.wall
+        let (nx, ny) = q.way(k.top, LA_NOISE)
+        let ((fx, fy), (sx, sy)) = (q.way(k.top, k.face), q.way(k.top, LA_SOFT))
+        let ore = ITEM[PLANET[m.planet.to_u64()].ores[0].to_u64()].color
+        g.shader(s)
+        g.shader_value(s, 0, 0.0, 0.0, k.wobble, 0.0)
+        g.shader_value(s, 1, nx, ny, 0.0, 0.0)
+        la_value(mut g, s, 2, hex(l.rock.0), 1.0)
+        la_value(mut g, s, 3, hex(l.rock.0).mix(hex(l.rock.1), 0.55), 1.0)
+        la_value(mut g, s, 4, hex(l.rock.1).mix(hex(LA_BLACK), 0.8), 0.85)
+        la_value(mut g, s, 5, hex(l.cap), if k.wobble < 0.1 { 0.0 } else { 0.92 })
+        la_value(mut g, s, 7, hex(l.rock.1), 1.0)
+        g.shader_value(s, 8, fx, fy, sx, sy)
+        la_value(mut g, s, 9, hex(l.cap).mix(sun, 0.3), 0.45)
+        la_value(mut g, s, 10, hex(l.rock.0).mix(hex(l.ground.0), 0.5).mix(hex(0xFFFFFF), 0.06), 1.0)
+        la_value(mut g, s, 11, hex(ore), 1.0)
+        n.draw(mut g, q, k.top, v, 0.3)
+    }
+    g.no_shader()
+    la_marks(mut g, a, m, l, x0, y0, x1, y1, true)
+}
+/// How much of the ground around a point is deep, in a wide circle.
+fn la_far(m: Map, x: f32, y: f32) -> f32 {
+    let (i, j) = (floor(x / TILE - 0.5), floor(y / TILE - 0.5))
+    let (s, t) = (rk.smooth(x / TILE - 0.5 - i), rk.smooth(y / TILE - 0.5 - j))
+    let sum = [0.0f32, 0.0, 0.0, 0.0]
+    for e in 0..4u64 {
+        let (a, b) = (i.to_i32() + (e % 2).to_i32(), j.to_i32() + (e / 2).to_i32())
+        for (dx, dy) in [(0i32, 0i32), (1, 0), (-1, 0), (0, 1), (0, -1)] { if la_tile(m, a + dx, b + dy) == T_DEEP { sum[e] += 0.2 } }
+    }
+    rk.mix(rk.mix(sum[0], sum[1], s), rk.mix(sum[2], sum[3], s), t)
+}
+/// A number from 0 to 1 that belongs to a square of the world.
+fn la_hash(i: i32, j: i32, n: u32) -> f32 {
+    let h = (i + 4096).to_u64() * 73856093 + (j + 4096).to_u64() * 19349663 + n.to_u64() * 83492791
+    let a = (h ^ (h >> 13)) % 1000003 * 7919 % 1000003
+    (a ^ (a >> 7)).to_f32() % 1000.0 / 1000.0
+}
+/// Small painted things on the ground: grass, pebbles, shells. `high` draws the ones on top of the stones.
+fn la_marks(mut g: b2d.Game, a: Art, m: Map, l: LaLook, x0: f32, y0: f32, x1: f32, y1: f32, high: bool) needs { b2d.Host } {
+    let first = m.land.to_u64() * 6
+    let (i0, j0, i1, j1) = (floor(x0 / TILE - 0.5).to_i32(), floor(y0 / TILE - 0.6).to_i32(), floor(x1 / TILE + 0.5).to_i32(), floor(y1 / TILE + 0.8).to_i32())
+    let ore = PLANET[m.planet.to_u64()].ores[0]
+    for j in j0..j1 + 1 { for i in i0..i1 + 1 {
+        let tile = la_tile(m, i, j)
+        if high {
+            if tile == T_SOFT {
+                // What one finds in it looks out.
+                for n in 0..2u32 {
+                    let (x, y) = ((i.to_f32() + 0.24 + 0.52 * la_hash(i, j, 40 + n)) * TILE, (j.to_f32() + (if n == 0 { -0.06 } else { 0.5 }) + 0.2 * la_hash(i, j, 42 + n)) * TILE)
+                    core_put(mut g, a.core.items[ore.to_u64()], x, y * Q, (la_hash(i, j, 44 + n) - 0.5) * 1.4, 0.27 + 0.1 * la_hash(i, j, 46 + n))
+                }
+                continue
+            }
+            if tile != T_ROCK || la_hash(i, j, 30) > 0.3 { continue }
+            let (x, y) = ((i.to_f32() + la_hash(i, j, 31)) * TILE, (j.to_f32() + la_hash(i, j, 32)) * TILE)
+            if la_at(m, x, y + 70.0).rock < 0.8 || la_at(m, x, y - 10.0).rock < 0.6 { continue }
+            la_mark(mut g, a, l, first + [0u64, 2, 3, 4, 5][(la_hash(i, j, 33) * 4.99).to_u64()], x, y, i, j)
+            continue
+        }
+        if tile == T_ROCK || tile == T_DEEP { continue }
+        // Each region has one or two kinds in front, so that they stand in groups.
+        let patch = b2d.noise(i.to_f32() / 4.0, j.to_f32() / 4.0, m.planet * 3 + 200)
+        let luck = la_hash(i, j, 91) * (if m.land == L_SCRAP || m.land == L_SAND { 1.6 } else { 1.0 })
+        let many: u32 = if patch > 0.66 { if luck < 0.5 { 2 } else { 1 } } else if patch > 0.54 { if luck < 0.55 { 1 } else { 0 } } else if luck < 0.11 { 1 } else { 0 }
+        for n in 0..many {
+            let (x, y) = ((i.to_f32() + la_hash(i, j, n * 4)) * TILE, (j.to_f32() + la_hash(i, j, n * 4 + 1)) * TILE)
+            let p = la_at(m, x, y)
+            if p.rock + p.soft > 0.24 || p.deep > 0.1 || p.slow > 0.3 { continue }
+            let kind = ((b2d.noise(i.to_f32() / 5.0, j.to_f32() / 5.0, m.planet * 3 + 201) * 9.0).to_u64() + (la_hash(i, j, n * 4 + 2) * 2.6).to_u64()) % 6
+            if p.road > 0.25 { if n > 0 || la_hash(i, j, 90) > 0.3 { continue }; kind = 3 }
+            // Bones and blood are rare, so that they mean something.
+            if LA_MARK_TINT[first + kind] == 0 && m.land != L_FIRE && la_hash(i, j, 93 + n) > 0.4 { continue }
+            la_mark(mut g, a, l, first + kind, x, y, i + n.to_i32() * 13, j)
+        }
+    } }
+}
+fn la_mark(mut g: b2d.Game, a: Art, l: LaLook, kind: u64, x: f32, y: f32, i: i32, j: i32) needs { b2d.Host } {
+    let n = kind
+    // Where the fire is blue, nothing on the ground glows in orange.
+    if l.cold { for _ in 0..5u32 { if LA_MARK_TINT[n] == 0 { n = n / 6 * 6 + (n + 1) % 6 } } }
+    let s = 0.7 + 0.42 * la_hash(i, j, 70)
+    let c = if LA_MARK_TINT[n] == 10 { hex(l.dots) } else { la_tint(l, LA_MARK_TINT[n]) }
+    // They belong to the ground, so they are a little darker than what stands on it.
+    g.color(if LA_MARK_TINT[n] == 0 { hex(0xE8E0EC) } else { c.mix(hex(l.ground.1), 0.3) })
+    rk.put_with(mut g, a.land.marks[n], x, y * Q, if LA_MARK_TINT[n] == 0 { la_hash(i, j, 72) * 1.6 - 0.8 } else { 0.0 }, if la_hash(i, j, 71) > 0.5 { s } else { -s }, s)
+    g.color(hex(0xFFFFFF))
+}

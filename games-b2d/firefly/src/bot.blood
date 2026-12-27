@@ -1,0 +1,140 @@
+/// Players that the computer moves: a good one, and a small child who walks around nearly at random.
+namespace game
+
+@derive(Copy)
+struct Bot { child: bool, t: f32, x: f32, y: f32, tap: f32, wait: f32, own: f32, want: u32 }
+fn Bot.new(child: bool) -> Bot { Bot { child, t: 0.0, x: 0.0, y: 0.0, tap: 0.0, wait: 0.0, own: 0.0, want: 0 } }
+
+fn Bot.hand(mut b: Bot, mut w: World, who: u64, dt: f32) -> rk.Hand {
+    let k = w.kids[who]
+    let h = rk.Hand {}
+    b.t -= dt
+    b.tap -= dt
+    if b.child {
+        // It goes somewhere for a second or two, stands still now and then, and presses A often.
+        // Now and then it goes to something bright, as children do.
+        if b.t <= 0.0 {
+            b.t = w.dice.range(0.5, 2.2)
+            let a = w.dice.range(0.0, 6.2832)
+            if w.dice.chance(0.22) { b.x = 0.0; b.y = 0.0 } else if w.dice.chance(0.3) && (w.flies.len() > 0) {
+                let f = w.flies[w.dice.below(w.flies.len())]
+                let d = std.f32.hypot(f.x - k.x, f.y - k.y) + 1.0
+                b.x = (f.x - k.x) / d
+                b.y = (f.y - k.y) / d
+            } else { b.x = std.f32.cos(a); b.y = std.f32.sin(a) }
+        }
+        h.x = b.x
+        h.y = b.y
+        if b.tap <= 0.0 { b.tap = w.dice.range(0.35, 1.6); h.a_hit = true }
+        return h
+    }
+    b.wait -= dt
+    if b.wait > 0.0 { return h }
+    // A good player also likes to play: it goes to each toy one time.
+    for i in 0..w.toys.len() {
+        let t = w.toys[i]
+        if t.found || t.x > w.right() || std.f32.abs(t.x - k.x) > 280.0 { continue }
+        let (tx, ty) = (t.x - k.x, rk.max(t.y, BACK + 4.0) - k.y)
+        let far = std.f32.hypot(tx, ty)
+        b.own += dt
+        if b.own > 6.0 { if b.own > 9.0 { b.own = 0.0 }; break }
+        if far < 60.0 { h.a_hit = b.tap <= 0.0; if h.a_hit { b.tap = 0.6; b.wait = 1.1 } }
+        h.x = tx / (far + 0.1)
+        h.y = ty / (far + 0.1)
+        return h
+    }
+    let g = w.goal(who)
+    let (dx, dy) = (g.x - k.x, g.y - k.y)
+    let d = std.f32.hypot(dx, dy) + 0.1
+    let near: f32 = match g.what { 0 => 84.0, 1 => 110.0, 2 => 30.0, _ => 60.0 }
+    if g.what == 0 && g.at < w.flies.len() {
+        let f = w.flies[g.at]
+        // Stand still for the shy one.
+        if f.kind == SHY && f.hides == 0 && d < 330.0 && d > near { b.own += dt; if b.own < 5.0 { return h } } else { b.own = 0.0 }
+        if d < near && b.tap <= 0.0 && f.z < 200.0 { h.a_hit = true; b.tap = 0.8; b.wait = 0.55; return h }
+    }
+    if g.what == 1 && d < 150.0 && b.tap <= 0.0 { h.a_hit = true; b.tap = 0.7; b.wait = 1.4; return h }
+    if d > near * 0.6 { h.x = dx / d; h.y = dy / d }
+    // A look at the toys on the way.
+    if w.dice.chance(dt * 0.16) { h.a_hit = true }
+    h
+}
+
+/// Many runs with other random numbers: one line for each forest, to find a forest that could stay dark.
+struct Many { text: str, n: u64, last: u64, people: u64, child: bool, runs: u64, seed: u64, w: World, bots: [Bot; 2], best: f32, worst: f32, sum: f32, quiet: f32, stuck: u32 }
+fn Many.new(first: u64, last: u64, people: u64, child: bool, runs: u64) -> Many { Many { text: "", n: first, last, people, child, runs, seed: 100, w: World.new(first, people, [0, 1], [0, 1], 100), bots: [Bot.new(child), Bot.new(child)], best: 9999.0, worst: 0.0, sum: 0.0, quiet: 0.0, stuck: 0 } }
+fn Many.step(mut m: Many, times: u32) {
+    for _ in 0..times {
+        if m.n > m.last { return }
+        let dt: f32 = 1.0 / 30.0
+        let hands = [rk.Hand {}, rk.Hand {}]
+        for i in 0..m.people { hands[i] = m.bots[i].hand(mut m.w, i, dt) }
+        m.w.step(dt, hands, 1350.0)
+        m.w.noises.clear()
+        if m.w.phase == .Play && m.w.time < 1200.0 { continue }
+        let t = m.w.time
+        if t > 1199.0 { m.stuck += 1 }
+        m.best = rk.min(m.best, t)
+        m.worst = rk.max(m.worst, t)
+        m.sum += t
+        m.quiet = rk.max(m.quiet, m.w.longest)
+        m.seed += 1
+        if m.seed >= 100 + m.runs {
+            m.text.push("${m.n + 1}: ${m.runs} runs, ${m.best.to_u32()} to ${m.worst.to_u32()} s, mean ${(m.sum / m.runs.to_f32()).to_u32()}, quiet ${m.quiet.to_u32()}, stuck ${m.stuck}\n")
+            m.seed = 100
+            m.n += 1
+            m.best = 9999.0
+            m.worst = 0.0
+            m.sum = 0.0
+            m.quiet = 0.0
+            m.stuck = 0
+            if m.n > m.last { m.text.push("ready\n"); return }
+        }
+        m.w = World.new(m.n, m.people, [0, 1], [0, 1], m.seed)
+        m.bots = [Bot.new(m.child), Bot.new(m.child)]
+    }
+}
+
+/// How the bots do in each forest: one line for each run.
+struct Report { text: str, n: u64, child: bool, w: World, bots: [Bot; 2], people: u64, all: f32, seed: u64, done: bool, last: u64, both: bool, marks: Vec<f32> }
+fn Report.new(first: u64, last: u64, people: u64, mode: u32, seed: u64) -> Report {
+    let child = mode == 1
+    Report { text: "", n: first, child, w: World.new(first, people, [0, 1], [0, 1], seed), bots: [Bot.new(child), Bot.new(child)], people, all: 0.0, seed, done: false, last, both: mode == 2, marks: [] }
+}
+fn Report.step(mut r: Report, times: u32) {
+    for _ in 0..times {
+        if r.done { return }
+        let dt: f32 = 1.0 / 30.0
+        let hands = [rk.Hand {}, rk.Hand {}]
+        for i in 0..r.people { hands[i] = r.bots[i].hand(mut r.w, i, dt) }
+        let before = r.w.woken()
+        r.w.step(dt, hands, 1350.0)
+        r.w.noises.clear()
+        if r.w.woken() > before { r.marks.push(r.w.time) }
+        if r.w.phase == .Play && r.w.time < 1500.0 { continue }
+        let w = r.w.time
+        let far = w > 1499.0
+        let toys = r.w.toys_found
+        let gates = if r.marks.len() > 13 { "gates ${(r.marks[4]).to_u32()} ${(r.marks[9]).to_u32()}" } else { "" }
+        r.text.push("${r.n + 1} ${if r.child { "child" } else { "good" }}: ${(w / 60.0).to_u32()} min ${(w % 60.0).to_u32()} s${if far { " NOT DONE, ${r.w.woken()} awake" } else { "" }}, caught ${r.w.caught}, quiet ${r.w.longest.to_u32()} s, toys ${toys} of 14, owl ${r.w.owl_came} gave ${r.w.owl_gave}, ${gates}\n")
+        if far {
+            let w = r.w
+            let k = w.kids[0]
+            let g = w.goal(0)
+            r.text.push("kid ${k.x.to_i32()} ${k.y.to_i32()} jar ${k.n} coming ${k.coming}: ")
+            for j in 0..k.n { r.text.push("${k.jar[j] % 4}") }
+            r.text.push(" goal ${g.what} at ${g.at} ${g.x.to_i32()} ${g.y.to_i32()} idle ${w.idle.to_u32()} level ${w.owl.level} toys ${w.toys.len()}\nflies ")
+            r.text.push("${w.flies.len()} spawn ${w.spawn} rare ${w.rare}\n")
+            for i in 0..w.flies.len() { let f = w.flies[i]; r.text.push("${f.kind}/${f.color}/${f.state} ${f.x.to_i32()}, ${if i % 5 == 4 { "\n" } else { "" }}") }
+            r.text.push("\nasleep ")
+            for i in 0..w.sleepers.len() { let s = w.sleepers[i]; if s.state != AWAKE { r.text.push("${i}:${s.x.to_i32()} ${s.lacks(0)}${s.lacks(1)}${s.lacks(2)} st ${s.state}, ") } }
+            r.text.push("\n")
+        }
+        r.all += w
+        r.marks.clear()
+        if r.both && !r.child { r.child = true } else { if r.both { r.child = false }; r.n += 1 }
+        if r.n > r.last { r.text.push("all ${(r.all / 60.0).to_u32()} minutes\n"); r.done = true; return }
+        r.w = World.new(r.n, r.people, [0, 1], [0, 1], r.seed)
+        r.bots = [Bot.new(r.child), Bot.new(r.child)]
+    }
+}

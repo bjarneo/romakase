@@ -1,0 +1,411 @@
+/// What moves over a land: light on the water, the weather, small animals, and the small pictures of the planets.
+namespace game
+
+// ---------------------------------------------------------------------------------------------- on the ground
+
+/// Draw what moves on the ground, over the canvas and under all that stands: water, lava, clouds below the islands, eels, rats and worms.
+/// The box is in units of the ground, as for `paint_ground`, and has only what is on the screen. Call it in each frame.
+fn land_live(mut g: b2d.Game, a: Art, m: Map, t: f32, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let k = la_kind(m.planet)
+    let l = la_look(m)
+    let (i0, j0, i1, j1) = (floor(x0 / TILE).to_i32(), floor(y0 / TILE).to_i32(), floor(x1 / TILE).to_i32() + 1, floor(y1 / TILE).to_i32() + 1)
+    // Two layers of one pattern go different ways. Each has: tile, speed to the right and down, how strong.
+    let foam = hex(l.foam)
+    let (p, q, add): ((u32, f32, f32, f32), (u32, f32, f32, f32), bool) = match k.fluid {
+        LA_WATER => ((0, 9.0, 5.0, 0.34), (3, -14.0, 3.0, 0.42), false)
+        LA_MELT => ((1, 7.0, 10.0, 0.7), (1, -9.0, 4.0, 0.5), true)
+        LA_AIR => ((2, 26.0, 4.0, 0.62), (2, 12.0, 0.0, 0.42), false)
+        LA_GAP => ((2, 10.0, -6.0, 0.13), (1, -4.0, -8.0, 0.16), true)
+        _ => ((3, 6.0, 3.0, 0.3), (0, -4.0, 5.0, 0.16), false)
+    }
+    let deep: Vec<(i32, i32)> = []
+    if add { g.blend(.Add) }
+    for j in j0..j1 + 1 { for i in i0..i1 + 1 {
+        if la_tile(m, i, j) != T_DEEP { continue }
+        // Only a corner with deep ground on all four sides has the pattern, so it gets thin at the shore.
+        let edge = [0.0f32, 0.0, 0.0, 0.0]
+        let sum: f32 = 0.0
+        for e in 0..4u64 {
+            let (a0, b0) = (i + (if e == 1 || e == 2 { 1 } else { 0 }), j + (if e >= 2 { 1 } else { 0 }))
+            if la_tile(m, a0 - 1, b0 - 1) == T_DEEP && la_tile(m, a0, b0 - 1) == T_DEEP && la_tile(m, a0 - 1, b0) == T_DEEP && la_tile(m, a0, b0) == T_DEEP { edge[e] = 1.0 }
+            // Below a long bank one sees the clouds only at the bottom.
+            if (k.fluid == LA_AIR || k.fluid == LA_GAP) && (la_tile(m, a0, b0 - 2) != T_DEEP || la_tile(m, a0 - 1, b0 - 2) != T_DEEP) { edge[e] = 0.0 }
+            sum += edge[e]
+        }
+        if sum <= 0.0 { continue }
+        if sum > 3.5 { deep.push((i, j)) }
+        let (x, y) = (i.to_f32() * TILE, j.to_f32() * TILE)
+        for (tile, vx, vy, how) in [p, q] {
+            let (u, v) = (la_wrap(x - vx * t), la_wrap(y - vy * t))
+            let left = tile.to_f32() * 256.0
+            let c = foam.with_alpha(how)
+            g.quad(a.land.places.live, b2d.Corner { x, y: y * Q, u: left + u, v, color: c.with_alpha(how * edge[0]) }, b2d.Corner { x: x + TILE, y: y * Q, u: left + u + 64.0, v, color: c.with_alpha(how * edge[1]) }, b2d.Corner { x: x + TILE, y: (y + TILE) * Q, u: left + u + 64.0, v: v + 64.0, color: c.with_alpha(how * edge[2]) }, b2d.Corner { x, y: (y + TILE) * Q, u: left + u, v: v + 64.0, color: c.with_alpha(how * edge[3]) })
+        }
+    } }
+    if add { g.blend(.Alpha) }
+    for (i, j) in deep {
+        let h = la_hash(i, j, 60)
+        let (x, y) = ((i.to_f32() + 0.2 + 0.6 * la_hash(i, j, 61)) * TILE, (j.to_f32() + 0.2 + 0.6 * la_hash(i, j, 62)) * TILE * Q)
+        let w = t * (0.25 + 0.2 * h) + h * 9.0
+        let f = w - floor(w)
+        match k.fluid {
+            LA_WATER => {
+                if h < 0.14 {
+                    // Something long and pale that swims in a circle.
+                    let (s, c) = std.f32.sin_cos(t * 0.7 + h * 60.0)
+                    g.color(hex(l.foam).mix(hex(l.deep), 0.35).with_alpha(0.34 + 0.2 * s))
+                    let turn = atan2(c * 0.6, -s)
+                    rk.put_with(mut g, a.land.places.alive[5], x + c * 34.0, y + s * 20.0, turn, 0.8 + h * 2.0, 0.7 + 0.12 * sin(t * 9.0))
+                } else if h > 0.9 && f < 0.4 { let s = sin(f / 0.4 * 3.1416); g.color(foam.with_alpha(0.6 * s)); rk.put_with(mut g, a.land.places.wind[6], x, y, 0.0, s * 0.9, s * 0.9) }
+            }
+            LA_MELT | LA_GOO => {
+                if h > 0.62 {
+                    // A bubble that grows and bursts.
+                    let c = if k.fluid == LA_MELT { hex(l.foam) } else { hex(l.deep).mix(foam, 0.55) }
+                    if f < 0.7 {
+                        let r = 3.0 + 13.0 * f * (0.6 + h * 0.6)
+                        g.color(hex(l.rock.1).mix(hex(INK), 0.5).with_alpha(0.8))
+                        g.ellipse(x, y, r + 2.6, (r + 2.6) * 0.8)
+                        g.color(c)
+                        g.ellipse(x, y, r, r * 0.8)
+                        g.color(hex(0xFFFFFF).with_alpha(0.3))
+                        g.ellipse(x - r * 0.35, y - r * 0.35, r * 0.26, r * 0.18)
+                    } else { let e = (f - 0.7) / 0.3; g.color(c.with_alpha(1.0 - e)); g.line_width(3.0); let r = 14.0 + e * 16.0; g.ellipse_line(x, y, r, r * 0.62) }
+                    if k.fluid == LA_MELT { la_glow(mut g, a, x, y, 60.0, hex(l.deep), 0.35) }
+                }
+            }
+            LA_AIR => {
+                if h > 0.86 {
+                    // A crow far below.
+                    let (bx, by) = (x + (f - 0.5) * 160.0, y + 10.0 * sin(f * 9.0))
+                    g.color(hex(0xFFFFFF).with_alpha(0.8 * sin(f * 3.1416)))
+                    rk.put_with(mut g, a.land.places.alive[0], bx, by, 0.0, 0.5, 0.5)
+                    rk.put_with(mut g, a.land.places.alive[1], bx, by, 0.0, 0.5, 0.5 * sin(t * 6.0 + h * 90.0))
+                }
+            }
+            _ => {
+                // Lights that rise out of the deep.
+                if h > 0.55 { g.blend(.Add); g.color(foam.with_alpha(0.8 * sin(f * 3.1416))); rk.glow_at(mut g, a.glow, x + 6.0 * sin(t + h * 30.0), y + 26.0 - f * 80.0, 7.0 + 8.0 * h); g.blend(.Alpha) }
+            }
+        }
+    }
+    // Rats and worms. Each has its own square of 10 by 10 tiles. They run away from the middle of the picture, where the lamp of the hauler is.
+    let w = la_air(m)
+    if w.crawl > 0.0 {
+        let big = 640.0f32
+        let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+        let worms = m.land == L_MOSS || m.land == L_HIVE || m.land == L_BOG || m.land == L_SAND
+        for j in floor(y0 / big).to_i32()..floor(y1 / big).to_i32() + 1 { for i in floor(x0 / big).to_i32()..floor(x1 / big).to_i32() + 1 {
+            for n in 0..3u32 {
+                if la_hash(i, j, 80 + n) > w.crawl { continue }
+                let k = t * 0.05 + la_hash(i, j, 82 + n) * 20.0
+                let (u, v) = (b2d.noise(k, 3.3 + n.to_f32(), 91), b2d.noise(k, 7.7 + n.to_f32(), 92))
+                let u2 = b2d.noise(k + 0.03, 3.3 + n.to_f32(), 91)
+                let (x, y) = ((i.to_f32() + 0.1 + 0.8 * u) * big, (j.to_f32() + 0.1 + 0.8 * v) * big)
+                let right = u2 > u
+                let far = rk.max(1.0, hypot(x - cx, y - cy))
+                let scared = rk.clamp((250.0 - far) / 250.0, 0.0, 1.0)
+                if scared > 0.0 { let push = (250.0 - far) / far; let (dx, dy) = ((x - cx) * push, (y - cy) * push); right = dx > 0.0; x += dx; y += dy }
+                let s = m.tile(x, y)
+                if s == T_ROCK || s == T_DEEP || s == T_SOFT || s == T_SLOW { continue }
+                let side: f32 = if right { 1.0 } else { -1.0 }
+                g.color(hex(INK).with_alpha(0.3))
+                g.ellipse(x, y * Q + 5.0, 16.0, 4.0)
+                g.color(hex(0xFFFFFF))
+                let fast = 14.0 + 12.0 * scared
+                if n == 1 && worms { rk.put_with(mut g, a.land.places.alive[9], x, y * Q, 0.04 * sin(t * 5.0), side * (0.8 + 0.1 * sin(t * 5.0)), 0.8 + 0.12 * sin(t * 5.0 + 1.6)) }
+                else { rk.put_with(mut g, a.land.places.alive[4], x, y * Q - abs(sin(t * fast + n.to_f32())) * (1.5 + 3.0 * scared), 0.06 * sin(t * fast), side * 0.8, 0.8) }
+            }
+        } }
+    }
+    g.color(hex(0xFFFFFF))
+}
+fn la_wrap(x: f32) -> f32 { x - floor(x / 192.0) * 192.0 }
+
+// ---------------------------------------------------------------------------------------------- the weather
+
+/// Something that the wind carries: which picture, how many, how fast to the right and down, how large, its colour, and whether it shines.
+@derive(Copy)
+struct LaWind { part: u32 = 0, many: u32 = 0, vx: f32 = 0.0, vy: f32 = 0.0, size: f32 = 1.0, color: u32 = 0xFFFFFF, alpha: f32 = 0.8, sway: f32 = 20.0, shine: bool = false, spin: f32 = 0.0 }
+/// The air of a planet: two things in the wind, fog, shadows of clouds, beams of light, what flies, and how many rats there are.
+/// `birds` are crows, `moths` are flies, `jellies` are lures and `drones` are the watchers of the Company.
+@derive(Copy)
+struct LaAirs { one: LaWind = LaWind {}, two: LaWind = LaWind {}, fog: f32 = 0.0, fog_color: u32 = 0xFFFFFF, cloud: f32 = 0.0, beam: f32 = 0.0, birds: u32 = 0, moths: u32 = 0, jellies: u32 = 0, drones: u32 = 0, crawl: f32 = 0.0 }
+const LA_AIRS: [LaAirs; 30] = [
+    LaAirs { one: LaWind { part: 2, many: 7, vx: 30.0, vy: 34.0, size: 1.0, color: 0x6E5A38, alpha: 0.9, spin: 1.2 }, two: LaWind { part: 0, many: 14, vx: 10.0, vy: -4.0, size: 0.14, color: 0x14120E, alpha: 0.8, sway: 60.0 }, fog: 0.1, fog_color: 0x52604A, birds: 3, moths: 3, crawl: 0.7 }
+    LaAirs { one: LaWind { part: 0, many: 30, vx: 14.0, vy: -46.0, size: 0.3, color: 0xFF7A2A, alpha: 1.0, shine: true }, two: LaWind { part: 3, many: 14, vx: 20.0, vy: 26.0, size: 0.6, color: 0x8A7E7C, alpha: 0.6, sway: 30.0, spin: 1.0 }, fog: 0.1, fog_color: 0x4A2220, birds: 1, crawl: 0.3 }
+    LaAirs { one: LaWind { part: 1, many: 32, vx: 40.0, vy: 62.0, size: 0.6, color: 0xC8D0D6, alpha: 0.85, spin: 0.8 }, two: LaWind { part: 4, many: 8, vx: 440.0, vy: 30.0, size: 1.1, color: 0xD8E4EA, alpha: 0.32, sway: 8.0 }, fog: 0.06, fog_color: 0x8A9CAA, birds: 1, crawl: 0.2 }
+    LaAirs { one: LaWind { part: 0, many: 26, vx: 190.0, vy: 14.0, size: 0.2, color: 0xC8A870, alpha: 0.8, sway: 30.0 }, two: LaWind { part: 4, many: 10, vx: 330.0, vy: 10.0, size: 1.3, color: 0xD8BC88, alpha: 0.28, sway: 12.0 }, cloud: 0.12, birds: 2, moths: 1, crawl: 0.6 }
+    LaAirs { one: LaWind { part: 4, many: 22, vx: 24.0, vy: 430.0, size: 0.26, color: 0x9CB0B0, alpha: 0.34, sway: 0.0 }, two: LaWind { part: 0, many: 8, vx: 8.0, vy: 12.0, size: 0.3, color: 0x1A1C1E, alpha: 0.7, sway: 30.0 }, fog: 0.12, fog_color: 0x5C6A68, birds: 4, moths: 1, crawl: 0.7 }
+    LaAirs { one: LaWind { part: 9, many: 6, vx: 70.0, vy: 26.0, size: 0.9, color: 0xC8B898, alpha: 0.9, sway: 40.0, spin: 1.6 }, two: LaWind { part: 0, many: 20, vx: 60.0, vy: 8.0, size: 0.2, color: 0xB87848, alpha: 0.8 }, fog: 0.08, fog_color: 0x7E5034, birds: 1, drones: 2, crawl: 0.8 }
+    LaAirs { one: LaWind { part: 3, many: 26, vx: 16.0, vy: 34.0, size: 0.6, color: 0x2A2426, alpha: 0.9, spin: 1.0 }, two: LaWind { part: 0, many: 24, vx: 10.0, vy: -60.0, size: 0.28, color: 0xFF5A1E, alpha: 1.0, shine: true }, fog: 0.17, fog_color: 0x201418, crawl: 0.4 }
+    LaAirs { one: LaWind { part: 0, many: 22, vx: 120.0, vy: 18.0, size: 0.2, color: 0xF0E4DC, alpha: 0.7, sway: 24.0 }, two: LaWind { part: 4, many: 6, vx: 240.0, vy: 8.0, size: 1.2, color: 0xF0DCD4, alpha: 0.26 }, cloud: 0.08, birds: 4, moths: 2, crawl: 0.3 }
+    LaAirs { one: LaWind { part: 5, many: 8, vx: 8.0, vy: -26.0, size: 0.8, color: 0xC88A5C, alpha: 0.5 }, two: LaWind { part: 8, many: 10, vx: 14.0, vy: -34.0, size: 0.8, color: 0xFF7A30, alpha: 1.0, sway: 30.0, shine: true, spin: 0.6 }, fog: 0.13, fog_color: 0x7E4A30, moths: 4, crawl: 0.7 }
+    LaAirs { one: LaWind { part: 9, many: 7, vx: 14.0, vy: 34.0, size: 0.8, color: 0xB8AC94, alpha: 0.9, sway: 40.0, spin: 1.2 }, two: LaWind { part: 4, many: 14, vx: 30.0, vy: 460.0, size: 0.26, color: 0xA8B0B4, alpha: 0.26, sway: 0.0 }, fog: 0.1, fog_color: 0x6A6660, birds: 1, drones: 3, crawl: 0.8 }
+    LaAirs { one: LaWind { part: 7, many: 8, vx: 34.0, vy: 26.0, size: 0.8, color: 0x3A3640, alpha: 0.95, sway: 60.0, spin: 0.7 }, two: LaWind { part: 4, many: 7, vx: 240.0, vy: -6.0, size: 1.3, color: 0xD8CCB8, alpha: 0.3 }, cloud: 0.14, birds: 7, moths: 2, crawl: 0.3 }
+    LaAirs { one: LaWind { part: 6, many: 12, vx: 0.0, vy: 0.0, size: 0.9, color: 0xA8DCF0, alpha: 0.9, sway: 2.0, shine: true }, two: LaWind { part: 3, many: 8, vx: 6.0, vy: 12.0, size: 0.5, color: 0x7C98AC, alpha: 0.6, spin: 0.6 }, fog: 0.06, fog_color: 0x3A5674, beam: 0.16, crawl: 0.2 }
+    LaAirs { one: LaWind { part: 4, many: 26, vx: 330.0, vy: 330.0, size: 0.34, color: 0xC8D4DC, alpha: 0.46, sway: 0.0 }, two: LaWind { part: 1, many: 20, vx: 120.0, vy: 120.0, size: 0.5, color: 0xC0CCD4, alpha: 0.8, spin: 1.0 }, fog: 0.09, fog_color: 0x7C90A2, crawl: 0.2 }
+    LaAirs { one: LaWind { part: 0, many: 14, vx: 6.0, vy: -8.0, size: 0.3, color: 0x7CC8FF, alpha: 0.9, sway: 40.0, shine: true }, two: LaWind { part: 3, many: 10, vx: 28.0, vy: 24.0, size: 0.7, color: 0x4C5668, alpha: 0.8, spin: 1.0 }, fog: 0.1, fog_color: 0x3C4C66, birds: 1, moths: 5, crawl: 0.7 }
+    LaAirs { one: LaWind { part: 4, many: 24, vx: 60.0, vy: 520.0, size: 0.3, color: 0xB0C4C8, alpha: 0.4, sway: 0.0 }, two: LaWind { part: 0, many: 8, vx: 8.0, vy: 12.0, size: 0.3, color: 0x15181A, alpha: 0.7, sway: 30.0 }, fog: 0.12, fog_color: 0x5A6C74, birds: 4, crawl: 0.8 }
+    LaAirs { one: LaWind { part: 0, many: 18, vx: 6.0, vy: -6.0, size: 0.34, color: 0x5CF0DC, alpha: 0.9, sway: 50.0, shine: true }, two: LaWind { part: 0, many: 8, vx: -4.0, vy: -10.0, size: 0.26, color: 0xD8FFF4, alpha: 0.8, sway: 50.0, shine: true }, fog: 0.08, fog_color: 0x14262E, jellies: 4, crawl: 0.6 }
+    LaAirs { one: LaWind { part: 0, many: 14, vx: 2.0, vy: 70.0, size: 0.34, color: 0x6A1420, alpha: 0.9, sway: 6.0 }, two: LaWind { part: 5, many: 6, vx: 4.0, vy: -20.0, size: 0.7, color: 0xC87070, alpha: 0.4 }, fog: 0.1, fog_color: 0x6A2430, moths: 6, crawl: 1.0 }
+    LaAirs { one: LaWind { part: 4, many: 24, vx: -30.0, vy: 520.0, size: 0.3, color: 0xA8B890, alpha: 0.32, sway: 0.0 }, two: LaWind { part: 5, many: 8, vx: 5.0, vy: -18.0, size: 0.8, color: 0xB8D060, alpha: 0.5, sway: 40.0 }, fog: 0.14, fog_color: 0x5A6A3C, moths: 4, crawl: 0.8 }
+    LaAirs { one: LaWind { part: 3, many: 22, vx: 12.0, vy: 16.0, size: 0.5, color: 0xB0A078, alpha: 0.85, sway: 40.0, spin: 1.4 }, two: LaWind { part: 0, many: 10, vx: 4.0, vy: 6.0, size: 0.24, color: 0xE0F070, alpha: 0.8, sway: 40.0, shine: true }, fog: 0.08, fog_color: 0x3E3450, moths: 3, jellies: 2, crawl: 0.4 }
+    LaAirs { one: LaWind { part: 0, many: 14, vx: 2.0, vy: 46.0, size: 0.36, color: 0xD89028, alpha: 0.95, sway: 6.0 }, two: LaWind { part: 0, many: 10, vx: 8.0, vy: -10.0, size: 0.14, color: 0x1C1208, alpha: 0.8, sway: 60.0 }, fog: 0.08, fog_color: 0x7E5420, moths: 9, crawl: 0.9 }
+    LaAirs { one: LaWind { part: 10, many: 9, vx: 3.0, vy: -22.0, size: 0.6, color: 0x8878B8, alpha: 0.9, sway: 14.0, spin: 0.6 }, two: LaWind { part: 6, many: 9, vx: 0.0, vy: 0.0, size: 0.8, color: 0xD0A0FF, alpha: 0.8, sway: 3.0, shine: true }, fog: 0.07, fog_color: 0x30264A, beam: 0.12, crawl: 0.2 }
+    LaAirs { one: LaWind { part: 1, many: 20, vx: 12.0, vy: 30.0, size: 0.7, color: 0xC8D4D4, alpha: 0.85, spin: 0.6 }, two: LaWind { part: 0, many: 8, vx: 4.0, vy: -6.0, size: 0.26, color: 0x7CF0E0, alpha: 0.8, sway: 30.0, shine: true }, fog: 0.09, fog_color: 0x7E9496, birds: 1, crawl: 0.2 }
+    LaAirs { one: LaWind { part: 4, many: 13, vx: 560.0, vy: 40.0, size: 1.3, color: 0xC0C4C8, alpha: 0.34, sway: 14.0 }, two: LaWind { part: 7, many: 6, vx: 130.0, vy: 36.0, size: 0.8, color: 0x34323C, alpha: 0.95, sway: 70.0, spin: 1.6 }, cloud: 0.14, birds: 6, crawl: 0.2 }
+    LaAirs { one: LaWind { part: 8, many: 12, vx: 8.0, vy: 70.0, size: 0.8, color: 0x80E0FF, alpha: 1.0, shine: true, spin: 0.6 }, two: LaWind { part: 10, many: 5, vx: 6.0, vy: 18.0, size: 0.6, color: 0x788894, alpha: 0.9, spin: 0.6 }, fog: 0.09, fog_color: 0x4A5C68, drones: 4, crawl: 0.6 }
+    LaAirs { one: LaWind { part: 0, many: 24, vx: 120.0, vy: 10.0, size: 0.2, color: 0xE8DCC0, alpha: 0.8, sway: 24.0 }, two: LaWind { part: 4, many: 8, vx: 260.0, vy: 8.0, size: 1.2, color: 0xE8DCC4, alpha: 0.28 }, cloud: 0.12, birds: 5, moths: 2, crawl: 0.5 }
+    LaAirs { one: LaWind { part: 0, many: 32, vx: 8.0, vy: -44.0, size: 0.3, color: 0x5CB0FF, alpha: 1.0, shine: true }, two: LaWind { part: 3, many: 14, vx: 14.0, vy: 20.0, size: 0.6, color: 0x5C6070, alpha: 0.7, spin: 1.0 }, fog: 0.1, fog_color: 0x1C2444, crawl: 0.3 }
+    LaAirs { one: LaWind { part: 0, many: 8, vx: 3.0, vy: -6.0, size: 0.3, color: 0xB8C0E8, alpha: 0.8, sway: 60.0, shine: true }, two: LaWind { part: 5, many: 3, vx: 3.0, vy: -10.0, size: 1.2, color: 0x7C80A0, alpha: 0.3 }, fog: 0.18, fog_color: 0x0C0C18, jellies: 4, crawl: 0.4 }
+    LaAirs { one: LaWind { part: 3, many: 14, vx: 22.0, vy: 24.0, size: 0.8, color: 0x8E2434, alpha: 0.9, spin: 1.0 }, two: LaWind { part: 0, many: 12, vx: 8.0, vy: -6.0, size: 0.14, color: 0x140C0E, alpha: 0.8, sway: 60.0 }, fog: 0.1, fog_color: 0x4E3A42, birds: 3, moths: 4, crawl: 0.8 }
+    LaAirs { one: LaWind { part: 5, many: 5, vx: 2.0, vy: -4.0, size: 1.8, color: 0x8CA4D8, alpha: 0.3, sway: 30.0 }, two: LaWind { part: 6, many: 8, vx: 0.0, vy: 0.0, size: 0.8, color: 0xC0D4F8, alpha: 0.8, sway: 2.0, shine: true }, fog: 0.12, fog_color: 0x1E2646, beam: 0.12, jellies: 1, crawl: 0.2 }
+    LaAirs { one: LaWind { part: 3, many: 20, vx: 4.0, vy: 18.0, size: 0.6, color: 0xA0A0A4, alpha: 0.75, spin: 0.8 }, two: LaWind { part: 9, many: 4, vx: 10.0, vy: 22.0, size: 0.7, color: 0xA8A090, alpha: 0.8, sway: 40.0, spin: 1.0 }, fog: 0.14, fog_color: 0x34363E, drones: 2, crawl: 0.5 }
+]
+fn la_air(m: Map) -> LaAirs {
+    let w = LA_AIRS[m.planet.to_u64()]
+    if m.cave {
+        // Under the ground there is no sky: no birds, clouds, sunbeams, wind or rain.
+        w.birds = 0
+        w.drones = 0
+        w.cloud = 0.0
+        w.beam = 0.0
+        if w.one.part == 4 || w.one.part == 1 { w.one.many = 0 }
+        if w.two.part == 4 || w.two.part == 1 { w.two.many = 0 }
+        return w
+    }
+    // Where a lamp burns, the fog goes away, and no lure waits any more.
+    if la_lit(m) { w.fog *= 0.35; w.jellies = 0 }
+    w
+}
+/// Where a thing of the wind is on the screen: it comes back on the other side. `far` is how much it moves with the ground.
+fn la_round(x: f32, w: f32) -> f32 { x - floor(x / w) * w }
+fn LaWind.draw(e: LaWind, mut g: b2d.Game, a: Art, v: rk.View, t: f32, cx: f32, cy: f32, seed: u32) needs { b2d.Host } {
+    if e.many == 0 { return }
+    let p = a.land.places.wind[e.part.to_u64()]
+    let (w, h) = (v.w + 160.0, v.h + 120.0)
+    let still = e.vx == 0.0 && e.vy == 0.0
+    // On a large screen there are more of them.
+    let many = (e.many.to_f32() * v.w / 960.0).to_u32()
+    let line = e.part == 4
+    if e.shine { g.blend(.Add) }
+    for i in 0..many {
+        let (r, r2, r3) = (la_hash(i.to_i32(), 1, seed), la_hash(i.to_i32(), 2, seed), la_hash(i.to_i32(), 3, seed))
+        let near = 0.7 + 0.6 * r3
+        let x = la_round(r * w * 7.0 + e.vx * near * t + e.sway * sin(t * (0.5 + r2) + r * 40.0) - cx * near, w) - 80.0
+        let y = la_round(r2 * h * 7.0 + e.vy * near * t + e.sway * 0.5 * sin(t * (0.4 + r) + r2 * 40.0) - cy * near, h) - 60.0
+        let k = if still || e.shine { 0.35 + 0.65 * abs(sin(t * (0.6 + r3) + r * 30.0)) } else { 1.0 }
+        let s = e.size * near * (if still { k } else { 1.0 })
+        g.color(hex(e.color).with_alpha(e.alpha * k))
+        let angle = if line { atan2(e.vy, e.vx) } else if e.spin != 0.0 { t * e.spin * (r - 0.5) * 3.0 + r * 6.0 } else { 0.0 }
+        if e.shine && e.part == 0 { rk.glow_at(mut g, a.glow, x, y, 24.0 * s) }
+        // A leaf turns over while it falls.
+        let flat = if e.part == 2 || e.part == 3 || e.part == 9 { 0.35 + 0.65 * abs(sin(t * 1.6 + r * 20.0)) } else { 1.0 }
+        rk.put_with(mut g, p, x, y, angle, s, s * flat)
+    }
+    if e.shine { g.blend(.Alpha) }
+}
+
+/// Snow, sparks, sand, fog and light over the whole picture. (cx, cy) is the middle of the picture in the world.
+fn draw_weather(mut g: b2d.Game, v: rk.View, a: Art, m: Map, t: f32, cx: f32, cy: f32, zoom: f32) needs { b2d.Host } {
+    let l = la_look(m)
+    let w = la_air(m)
+    let sun = hex(SUN[(m.planet / PER_SUN).to_u64()].color)
+    if a.land.test_ == "live" || a.land.test_ == "shine" { let (hw, hh) = (v.w * 0.5 / zoom, v.h * 0.5 / zoom); land_live(mut g, a, m, t, cx - hw, (cy - hh) / Q, cx + hw, (cy + hh) / Q) }
+    v.hud(mut g)
+    // Crows, flies and others, with their shadow on the ground.
+    for i in 0..w.birds + w.moths + w.jellies + w.drones {
+        let kind: u32 = if i < w.birds { 0 } else if i < w.birds + w.moths { 1 } else if i < w.birds + w.moths + w.jellies { 2 } else { 3 }
+        let (r, r2, r3) = (la_hash(i.to_i32(), 11, m.planet), la_hash(i.to_i32(), 12, m.planet), la_hash(i.to_i32(), 13, m.planet))
+        let speed: f32 = match kind { 0 => 62.0 + 50.0 * r, 1 => 14.0 + 10.0 * r, 2 => 7.0, _ => 26.0 + 20.0 * r }
+        let way = if r3 > 0.5 { 1.0 } else { -1.0 }
+        let wave: f32 = match kind { 0 => 26.0, 1 => 60.0, 2 => 30.0, _ => 12.0 }
+        let x = (la_round(r * 5000.0 + way * speed * t + (if kind == 1 { 50.0 * sin(t * 0.9 + r * 30.0) } else { 0.0 }) - cx, v.w / zoom + 300.0) - 150.0) * zoom
+        let y = (la_round(r2 * 4000.0 + wave * sin(t * (0.5 + r) + r2 * 20.0) - cy, v.h / zoom + 300.0) - 150.0) * zoom
+        let s = zoom * (match kind { 0 => 0.8 + 0.5 * r2, 1 => 0.75 + 0.4 * r2, 2 => 0.9 + 0.4 * r2, _ => 1.0 })
+        let up: f32 = match kind { 0 => 130.0, 1 => 44.0, _ => 60.0 }
+        let high = up * zoom
+        g.color(hex(INK).with_alpha(0.16))
+        g.ellipse(x + 20.0 * zoom, y + high, 17.0 * s, 5.0 * s)
+        let p = a.land.places.alive
+        match kind {
+            0 => {
+                let f = sin(t * (5.0 + 3.0 * r) + r * 20.0)
+                let flap = if sin(t * 0.6 + r2 * 20.0) > 0.3 { 0.45 } else { f }
+                g.color(hex(0xFFFFFF))
+                rk.put_with(mut g, p[1], x + 5.0 * way * s, y - 3.0 * s, 0.0, way * s * 0.86, s * flap * 0.8)
+                rk.put_with(mut g, p[0], x, y, 0.0, way * s, s)
+                rk.put_with(mut g, p[1], x, y, 0.0, way * s, s * flap)
+            }
+            1 => {
+                // Three flies that go around one point.
+                g.color(hex(0xFFFFFF))
+                for n in 0..3u32 {
+                    let q = t * (3.1 + n.to_f32() * 0.8) + r * 30.0 + n.to_f32() * 2.1
+                    let (fx, fy) = (x + (22.0 * sin(q) + 9.0 * sin(q * 2.7)) * zoom, y + (13.0 * cos(q * 1.3) + 6.0 * sin(q * 3.1)) * zoom)
+                    let (turn, e) = (0.7 * sin(q * 1.1), s * 0.62)
+                    for way2 in [-1.0f32, 1.0] { rk.put_with(mut g, p[3], fx, fy - 3.0 * e, turn, e * way2, e * (0.5 + 0.5 * abs(sin(t * 47.0 + n.to_f32())))) }
+                    rk.put_with(mut g, p[2], fx, fy, turn, e, e)
+                }
+            }
+            2 => {
+                let f = sin(t * 2.0 + r * 20.0)
+                la_glow(mut g, a, x, y, 80.0 * s, hex(l.a), 0.4)
+                g.color(hex(l.a).with_alpha(0.9))
+                rk.put_with(mut g, p[6], x, y, 0.1 * sin(t + r * 9.0), s * (1.1 - 0.1 * f), s * (1.1 + 0.14 * f))
+            }
+            _ => {
+                la_glow(mut g, a, x, y - 2.0 * s, 46.0 * s, hex(0xFF3A24), 0.5 + 0.2 * sin(t * 5.0))
+                g.color(hex(0xFFFFFF))
+                rk.put_with(mut g, p[7], x, y, 0.08 * way, way * s, s)
+                g.color(hex(0xFFFFFF))
+                for d in [-24.0f32, 24.0] { rk.put_with(mut g, p[8], x + d * s, y - 14.0 * s, 0.0, s * (0.3 + 0.7 * abs(sin(t * 23.0 + d))), s) }
+            }
+        }
+    }
+    w.one.draw(mut g, a, v, t, cx * zoom, cy * zoom, m.planet * 2 + 300)
+    w.two.draw(mut g, a, v, t, cx * zoom, cy * zoom, m.planet * 2 + 301)
+    if w.fog > 0.0 {
+        for i in 0..4u32 {
+            let f = i.to_f32()
+            let x = la_round(f * 430.0 + t * (12.0 + 5.0 * f) - cx * zoom * 0.8, v.w + 1000.0) - 500.0
+            let y = la_round(f * 330.0 + 20.0 * sin(t * 0.3 + f) - cy * zoom * 0.8, v.h + 500.0) - 250.0
+            g.color(hex(w.fog_color).with_alpha(w.fog * 2.2))
+            g.place(a.glow, b2d.Place { x, y, sx: 8.0, sy: 2.9 })
+        }
+    }
+    if w.beam > 0.0 {
+        // Light falls in from the left above.
+        g.blend(.Add)
+        for i in 0..3u32 {
+            let f = i.to_f32()
+            let x = v.w * (0.1 + 0.34 * f) + 50.0 * sin(t * 0.11 + f * 2.0) - la_round(cx * 0.12, 200.0) + 60.0
+            let k = w.beam * (0.13 + 0.05 * sin(t * 0.37 + f * 2.4))
+            let (c, wide, low) = (if m.land == L_GLASS { hex([0x7FC8E8u32, 0x8C9CD0, 0x9CD0D8][i.to_u64()]) } else { sun.mix(hex(0x9098A8), 0.5) }, 90.0 + 46.0 * f, v.h * 0.95)
+            let (off, on) = (c.with_alpha(0.0), c.with_alpha(k))
+            let slant = -230.0f32
+            for (l0, r0, cl, cr) in [(0.0f32, 0.5f32, off, on), (0.5, 1.0, on, off)] { g.quad(a.white, b2d.Corner { x: x + wide * l0, y: -10.0, color: cl }, b2d.Corner { x: x + wide * r0, y: -10.0, color: cr }, b2d.Corner { x: x + slant + wide * 1.9 * r0, y: low, color: off }, b2d.Corner { x: x + slant + wide * 1.9 * l0, y: low, color: off }) }
+        }
+        g.blend(.Alpha)
+    }
+    g.color(hex(0xFFFFFF))
+    if a.land.test_ == "shine" {
+        // Nearly the darkness of the real game, to see the lights.
+        g.color(hex(0xFFFFFF).mix(hex(l.night), l.dark))
+        g.blend(.Multiply)
+        g.rect(0.0, 0.0, v.w, v.h)
+        g.blend(.Alpha)
+        let (hw, hh) = (v.w * 0.5 / zoom, v.h * 0.5 / zoom)
+        v.camera(mut g, cx, cy, zoom, 0.0)
+        land_shine(mut g, a, m, t, cx - hw, (cy - hh) / Q, cx + hw, (cy + hh) / Q)
+    }
+    if a.land.test_ == "sheet" { la_sheet(mut g, v, a, m.planet, t) }
+    if a.land.test_ == "places" { la_places_sheet(mut g, v, a, m, t) }
+    if a.land.test_ == "cards" { la_cards_sheet(mut g, v, a, t) }
+}
+
+// ---------------------------------------------------------------------------------------------- cards
+
+/// A small landscape of a planet in a box, for the map and the album.
+fn draw_land_card(mut g: b2d.Game, a: Art, planet: u32, x: f32, y: f32, w: f32, h: f32, t: f32) needs { b2d.Host } {
+    let l = LA_LOOK[planet.to_u64()]
+    let p = PLANET[planet.to_u64()]
+    let s = SUN[(planet / PER_SUN).to_u64()]
+    let k = h / 200.0
+    g.clip(x, y, w, h)
+    // The sky is black smoke with a light behind it.
+    let (top, low) = (hex(l.night).mix(hex(s.sky), 0.16), hex(l.night).mix(hex(l.ground.0), 0.5).mix(hex(l.c), 0.14))
+    rk.sky(mut g, a.white, x, y, w, h * 0.66, top, low)
+    g.color(hex(0xD8D0C4).with_alpha(0.5))
+    for i in 0..9u32 { let (u, v) = (la_hash(i.to_i32(), 1, planet), la_hash(i.to_i32(), 2, planet)); g.circle(x + u * w, y + v * h * 0.3, (0.8 + v) * k * (0.7 + 0.3 * sin(t * 2.0 + u * 30.0))) }
+    let (sx, sy, sr) = (x + w * (0.2 + 0.6 * la_hash(planet.to_i32(), 5, 5)), y + h * 0.24, (16.0 + s.r * 0.008) * k)
+    la_glow(mut g, a, sx, sy, sr * 4.0, hex(l.c), 0.42)
+    g.color(hex(s.color).mix(hex(l.night), 0.3))
+    g.circle(sx, sy, sr)
+    // Hills far away, then the ground.
+    for row in 0..3u32 {
+        let f = row.to_f32()
+        let c = hex(l.rock.1).mix(low, 0.62 - 0.26 * f)
+        let steps: u32 = 16
+        for i in 0..steps {
+            let (u0, u1) = (i.to_f32() / steps.to_f32(), (i + 1).to_f32() / steps.to_f32())
+            let h0 = la_hill(p.land, u0 * (3.0 + f), planet * 5 + row)
+            let h1 = la_hill(p.land, u1 * (3.0 + f), planet * 5 + row)
+            let base = y + h * (0.56 + 0.06 * f)
+            g.quad(a.white, b2d.Corner { x: x + u0 * w, y: base - h0 * h * 0.3, color: c.mix(hex(l.night), 0.3) }, b2d.Corner { x: x + u1 * w + 0.6, y: base - h1 * h * 0.3, color: c.mix(hex(l.night), 0.3) }, b2d.Corner { x: x + u1 * w + 0.6, y: y + h, color: c }, b2d.Corner { x: x + u0 * w, y: y + h, color: c })
+        }
+    }
+    let line = y + h * 0.7
+    rk.sky(mut g, a.white, x, line, w, h * 0.3 + 1.0, hex(l.ground.0), hex(l.ground.1))
+    g.color(hex(INK).with_alpha(0.55))
+    g.rect(x, line - 2.0 * k, w, 3.0 * k)
+    g.color(hex(l.ground.0).mix(hex(l.c), 0.3))
+    g.rect(x, line + 1.0 * k, w, 1.6 * k)
+    // A pool of what is deep there.
+    g.color(hex(INK).with_alpha(0.7))
+    g.ellipse(x + w * 0.62, y + h * 0.9, w * 0.23 + 3.0 * k, h * 0.062 + 2.4 * k)
+    g.color(hex(l.deep))
+    g.ellipse(x + w * 0.62, y + h * 0.9, w * 0.23, h * 0.062)
+    g.color(hex(l.foam).with_alpha(0.8))
+    g.ellipse(x + w * (0.58 + 0.02 * sin(t)), y + h * 0.886, w * 0.1, h * 0.012)
+    // What only this planet has, and two things of its land.
+    let (first, second, third): (Option<u32>, Option<u32>, Option<u32>) = (.None, .None, .None)
+    let (best, next) = (0.0f32, 0.0f32)
+    for i in 0..LA_PROPS {
+        let e = LA_PROP[i]
+        if e.only == planet { first = .Some(i.to_u32()); continue }
+        let o = la_often(planet, i) + la_hash(i.to_i32(), planet.to_i32(), 3)
+        if e.sort == LA_LARGE && o > best { best = o; second = .Some(i.to_u32()) }
+        if e.sort == LA_MIDDLE && o > next { next = o; third = .Some(i.to_u32()) }
+    }
+    if second is .Some(n) { la_thing(mut g, a, l, Prop { x: 3.0, y: 1.0, kind: n, size: 0.52 * k }, x + w * 0.83, y + h * 0.79, t, 1.0) }
+    if first is .Some(n) { la_thing(mut g, a, l, Prop { x: 0.0, y: 0.0, kind: n, size: rk.min(0.62, 118.0 / a.land.things[n.to_u64()].high) * k }, x + w * 0.36, y + h * 0.84, t, 1.0) }
+    if third is .Some(n) { la_thing(mut g, a, l, Prop { x: 9.0, y: 4.0, kind: n, size: 0.56 * k, flip: true }, x + w * 0.1, y + h * 0.95, t, 1.0) }
+    // The night comes from both sides, and the light of the land stays in the middle.
+    let (dark, none) = (hex(l.night).with_alpha(0.72), hex(l.night).with_alpha(0.0))
+    for (x0, x1, c0, c1) in [(x, x + w * 0.4, dark, none), (x + w * 0.6, x + w, none, dark)] { g.quad(a.white, b2d.Corner { x: x0, y, color: c0 }, b2d.Corner { x: x1, y, color: c1 }, b2d.Corner { x: x1, y: y + h, color: c1 }, b2d.Corner { x: x0, y: y + h, color: c0 }) }
+    la_glow(mut g, a, x + w * 0.4, y + h * 0.66, h * 0.62, hex(l.c), 0.16)
+    // Its air.
+    let air = LA_AIRS[planet.to_u64()].one
+    if air.shine { g.blend(.Add) }
+    for i in 0..12u32 {
+        let (u, v) = (la_hash(i.to_i32(), 21, planet), la_hash(i.to_i32(), 22, planet))
+        let (px, py) = (x + la_round(u * w * 5.0 + air.vx * 0.25 * t * k, w), y + la_round(v * h * 5.0 + air.vy * 0.4 * t * k, h))
+        g.color(hex(air.color).with_alpha(air.alpha * 0.8))
+        let size = air.size * k * 0.62
+        rk.put_with(mut g, a.land.places.wind[air.part.to_u64()], px, py, if air.part == 4 { atan2(air.vy, air.vx) } else { u * 6.0 }, size, size)
+        if air.shine { rk.glow_at(mut g, a.glow, px, py, 9.0 * k) }
+    }
+    if air.shine { g.blend(.Alpha) }
+    g.no_clip()
+    g.color(hex(0xFFFFFF))
+}
+/// How high a hill is at this place: round, sharp or square, as the land wants it. From 0 to 1.
+fn la_hill(land: u32, u: f32, seed: u32) -> f32 {
+    let n = b2d.noise(u * 1.3, 0.5, seed) * 0.7 + b2d.noise(u * 4.0, 1.5, seed) * 0.3
+    match land {
+        L_CITY | L_SCRAP => floor(n * 7.0) / 6.0
+        L_FIRE | L_ICE | L_GLASS => { let f = u * 2.3 + seed.to_f32() * 0.37; let e = abs(f - floor(f) - 0.5) * 2.0; e * (0.5 + 0.6 * n) }
+        _ => n
+    }
+}
+fn la_cards_sheet(mut g: b2d.Game, v: rk.View, a: Art, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(hex(0x1D1A33))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let (w, h) = ((v.w - 14.0) / 6.0 - 8.0, (v.h - 14.0) / 5.0 - 8.0)
+    for i in 0..30u32 { draw_land_card(mut g, a, i, 11.0 + (i % 6).to_f32() * (w + 8.0), 11.0 + (i / 6).to_f32() * (h + 8.0), w, h, t) }
+}
+fn la_places_sheet(mut g: b2d.Game, v: rk.View, a: Art, m: Map, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let l = la_look(m)
+    g.color(hex(l.ground.0).mix(hex(l.ground.1), 0.5))
+    g.rect(0.0, 0.0, v.w, v.h)
+    draw_lamp(mut g, a, l, 150.0, 430.0, 1.0, 0.0, t)
+    draw_lamp(mut g, a, l, 480.0, 430.0, 1.0, 1.0, t)
+    for i in 0..5u32 { for d in 0..2u32 { draw_place(mut g, a, m, Place { x: 730.0 + i.to_f32() * 130.0, y: (120.0 + d.to_f32() * 160.0) / Q, kind: [0u32, 1, 2, 4, 5][i.to_u64()], done: d == 1 }, t) } }
+    for i in 0..22u32 { draw_vein(mut g, a, m, Vein { x: 70.0 + (i % 11).to_f32() * 112.0, y: (540.0 + (i / 11).to_f32() * 90.0) / Q, item: i, left: 1 + i % 5, hard: 0, life: 1.0 }, t) }
+    for i in 0..12u32 { g.color(hex(LA_LOOK[i.to_u64()].a)); rk.put(mut g, a.land.places.nests[i.to_u64()], 70.0 + i.to_f32() * 104.0, 705.0) }
+    g.color(hex(0xFFFFFF))
+}

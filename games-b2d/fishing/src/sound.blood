@@ -1,0 +1,294 @@
+/// All that one hears: sounds from files, sounds that the game makes from numbers, and the music of each place.
+namespace game
+
+@derive(Copy)
+struct Sounds {
+    splash: [b2d.Sound; 3]
+    bub: [b2d.Sound; 3]
+    bell: b2d.Sound
+    deep_bell: b2d.Sound
+    jingle: b2d.Sound
+    gong: b2d.Sound
+    coin: b2d.Sound
+    buy: b2d.Sound
+    page: b2d.Sound
+    door: b2d.Sound
+    move_: b2d.Sound
+    choose: b2d.Sound
+    no: b2d.Sound
+    spring: b2d.Sound
+    plop: b2d.Sound
+    snap: b2d.Sound
+    growl: b2d.Sound
+    roar: b2d.Sound
+    boom: b2d.Sound
+    swish: b2d.Sound
+    hit: b2d.Sound
+    wood: b2d.Sound
+    slime: b2d.Sound
+    win: b2d.Sound
+    /// Made from numbers.
+    chime: b2d.Sound
+    fresh: b2d.Sound
+    zap: b2d.Sound
+    cat: b2d.Sound
+    whale: b2d.Sound
+    /// Loops: water near the ear, the hum of the deep, the reel, the line, the wind and the stove.
+    water: b2d.Loop
+    hum: b2d.Loop
+    reel: b2d.Loop
+    strain: b2d.Loop
+    wind: b2d.Loop
+    fire: b2d.Loop
+}
+const RATE: f32 = 22050.0
+
+/// Noise that repeats without a gap. `soft` is how much the high tones are taken away, and `cut` how much the low ones.
+fn noise_loop(mut g: b2d.Game, seconds: f32, soft: f32, cut: f32, wave: f32, seed: u64) -> b2d.Sound needs { b2d.Host } {
+    let n = (seconds * RATE).to_u64()
+    let over: u64 = 4000
+    let d = b2d.Random.new(seed)
+    let raw: Vec<f32> = Vec.with_capacity(n + over)
+    let (a, b, low): (f32, f32, f32) = (0.0, 0.0, 0.0)
+    for i in 0..n + over {
+        a += (d.range(-1.0, 1.0) - a) * soft
+        b += (a - b) * rk.min(1.0, soft * 1.6)
+        low += (b - low) * cut
+        raw.push((b - low) * (1.0 - wave * 0.5 * (1.0 + sin(i.to_f32() / n.to_f32() * TURN * 2.0))))
+    }
+    let most: f32 = 0.001
+    for x in raw { most = rk.max(most, abs(x)) }
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        // The end goes over into the start.
+        let k = if i < over { i.to_f32() / over.to_f32() } else { 1.0 }
+        let x = if i < over { raw[i] * std.f32.sqrt(k) + raw[n + i] * std.f32.sqrt(1.0 - k) } else { raw[i] }
+        out.push((rk.clamp(x / most, -1.0, 1.0) * 26000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+/// Low tones that beat against each other. All of them fit in the length of the loop.
+fn hum_loop(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n = (RATE * 8.0).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        let t = i.to_f32() / RATE
+        let x = 0.42 * sin(t * TURN * 55.0) + 0.3 * sin(t * TURN * 55.25) + 0.22 * sin(t * TURN * 82.5) * (0.6 + 0.4 * sin(t * TURN * 0.25)) + 0.16 * sin(t * TURN * 110.125) * (0.5 + 0.5 * sin(t * TURN * 0.125)) + 0.05 * sin(t * TURN * 220.5) * (0.5 + 0.5 * sin(t * TURN * 0.375))
+        out.push((x * 0.8 * 26000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+/// The clicks of a reel: twelve in a second, with one in four that is harder.
+fn reel_loop(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n = (RATE * 1.0).to_u64()
+    let step = n / 12
+    let d = b2d.Random.new(4)
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        let k = (i % step).to_f32() / RATE
+        let hard: f32 = if i / step % 4 == 0 { 1.0 } else { 0.62 }
+        let x = (sin(k * TURN * 1900.0) * 0.5 + d.range(-0.6, 0.6)) * std.f32.exp(-k * 320.0) + 0.3 * sin(k * TURN * 620.0) * std.f32.exp(-k * 90.0)
+        out.push((rk.clamp(x * hard, -1.0, 1.0) * 24000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+/// A line that is too tight sings.
+fn strain_loop(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n = (RATE * 2.0).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n {
+        let t = i.to_f32() / RATE
+        let bend_ = 1.6 * sin(t * TURN * 7.0) + 0.7 * sin(t * TURN * 11.0)
+        let x = 0.5 * sin(t * TURN * 392.0 + bend_) + 0.3 * sin(t * TURN * 784.5 + bend_ * 1.7) + 0.16 * sin(t * TURN * 1176.0 + bend_)
+        out.push((x * (0.75 + 0.25 * sin(t * TURN * 14.0)) * 24000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+/// Tones of a small wooden instrument, one after the other. Each is a number of half tones above the first one.
+fn tune(mut g: b2d.Game, base: f32, notes: [f32], step: f32, long: f32, soft: f32) -> b2d.Sound needs { b2d.Host } {
+    let n = ((step * notes.len().to_f32() + long) * RATE).to_u64()
+    let mix: Vec<f32> = Vec.filled<f32>(n, 0.0)
+    for k in 0..notes.len() {
+        let f = base * std.f32.pow(2.0, notes[k] / 12.0)
+        let from = (step * k.to_f32() * RATE).to_u64()
+        for i in 0..(long * RATE).to_u64() {
+            let t = i.to_f32() / RATE
+            let rise = rk.min(1.0, t * 400.0)
+            let x = sin(t * TURN * f) * std.f32.exp(-t * soft) + 0.35 * sin(t * TURN * f * 3.98) * std.f32.exp(-t * soft * 3.2) + 0.12 * sin(t * TURN * f * 9.2) * std.f32.exp(-t * soft * 8.0)
+            if from + i < n { mix[from + i] += x * rise * 0.5 }
+        }
+    }
+    let out: Vec<i16> = Vec.with_capacity(n)
+    for i in 0..n { let end = rk.min(1.0, (n - i).to_f32() / 900.0); out.push((rk.clamp(mix[i] * end, -1.0, 1.0) * 25000.0).to_i16()) }
+    g.make_sound(22050, 1, move out)
+}
+/// An electric fish.
+fn zap_sound(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n = (RATE * 0.5).to_u64()
+    let d = b2d.Random.new(8)
+    let out: Vec<i16> = Vec.with_capacity(n)
+    let hold: f32 = 1.0
+    for i in 0..n {
+        let t = i.to_f32() / RATE
+        if i % 260 == 0 { hold = d.range(0.1, 1.0) }
+        let saw = fract(t * 118.0) * 2.0 - 1.0
+        let x = saw * hold * 0.7 + d.range(-0.5, 0.5) * hold
+        out.push((rk.clamp(x, -1.0, 1.0) * std.f32.exp(-t * 5.0) * 23000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+/// A small cat: a tone that goes up and down, and a mouth that opens and closes.
+fn cat_sound(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n = (RATE * 0.62).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    let phase: f32 = 0.0
+    let (y1, y2, z1, z2): (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0)
+    for i in 0..n {
+        let k = i.to_f32() / n.to_f32()
+        let f = 470.0 + 240.0 * sin(rk.min(1.0, k * 1.5) * 3.14) + 14.0 * sin(k * 60.0)
+        phase = fract(phase + f / RATE)
+        let raw = (if phase < 0.3 { 1.0f32 } else { -0.43f32 }) * 0.5
+        // Two bands of a voice: "ee" goes to "ow".
+        let (f1, f2) = (rk.mix(620.0, 980.0, rk.smooth(k * 2.0)) - 420.0 * rk.smooth(k * 2.0 - 1.0), rk.mix(2500.0, 1350.0, rk.smooth(k * 1.6)))
+        let (c1, c2) = (2.0 * 0.965 * cos(f1 / RATE * TURN), 2.0 * 0.955 * cos(f2 / RATE * TURN))
+        let y = raw * 0.05 + c1 * y1 - 0.9312 * y2
+        y2 = y1
+        y1 = y
+        let z = raw * 0.05 + c2 * z1 - 0.912 * z2
+        z2 = z1
+        z1 = z
+        let env = rk.smooth(k * 9.0) * rk.smooth((1.0 - k) * 3.4)
+        out.push((rk.clamp((y + 0.8 * z) * 0.52, -1.0, 1.0) * env * 22000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+/// The song of the Old Light.
+fn whale_sound(mut g: b2d.Game) -> b2d.Sound needs { b2d.Host } {
+    let n = (RATE * 3.4).to_u64()
+    let out: Vec<i16> = Vec.with_capacity(n)
+    let phase: f32 = 0.0
+    for i in 0..n {
+        let k = i.to_f32() / n.to_f32()
+        let f = 118.0 + 90.0 * rk.smooth(k * 2.4) - 70.0 * rk.smooth(k * 2.0 - 0.8) + 46.0 * rk.smooth(k * 5.0 - 3.6) + 3.0 * sin(k * 90.0)
+        phase = fract(phase + f / RATE)
+        let x = 0.55 * sin(phase * TURN) + 0.25 * sin(phase * TURN * 2.0) + 0.12 * sin(phase * TURN * 3.0)
+        out.push((x * rk.smooth(k * 7.0) * rk.smooth((1.0 - k) * 4.0) * 25000.0).to_i16())
+    }
+    g.make_sound(22050, 1, move out)
+}
+
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    let quiet = b2d.Play { volume: 0.0 }
+    let bell = g.load_sound("bell.ogg")?
+    let roar = g.load_sound("roar.ogg")?
+    let whale = whale_sound(mut g)
+    let far = b2d.Room { long: 2.6, echo: 0.6, soft: 0.5 }
+    let water = noise_loop(mut g, 5.0, 0.05, 0.004, 0.5, 5)
+    let wind = noise_loop(mut g, 6.0, 0.07, 0.012, 0.8, 11)
+    let hum = hum_loop(mut g)
+    let reel = reel_loop(mut g)
+    let strain = strain_loop(mut g)
+    let fire = g.load_sound("fire.ogg")?
+    Sounds {
+        splash: [g.load_sound("splash.ogg")?, g.load_sound("splash2.ogg")?, g.load_sound("splash3.ogg")?], bub: [g.load_sound("bub1.ogg")?, g.load_sound("bub2.ogg")?, g.load_sound("bub3.ogg")?]
+        bell, deep_bell: g.echo_sound(bell, far), jingle: g.load_sound("jingle.ogg")?, gong: g.load_sound("gong.ogg")?, coin: g.load_sound("coin.ogg")?, buy: g.load_sound("buy.ogg")?
+        page: g.load_sound("page.ogg")?, door: g.load_sound("door.ogg")?, move_: g.load_sound("move_.ogg")?, choose: g.load_sound("choose.ogg")?, no: g.load_sound("no.ogg")?
+        spring: g.load_sound("spring.ogg")?, plop: g.load_sound("plop.ogg")?, snap: g.load_sound("snap.ogg")?, growl: g.load_sound("growl.ogg")?, roar: g.echo_sound(roar, far)
+        boom: g.load_sound("boom.ogg")?, swish: g.load_sound("swish.ogg")?, hit: g.load_sound("hit.ogg")?, wood: g.load_sound("wood.ogg")?
+        slime: g.load_sound("slime.ogg")?, win: g.load_sound("win.ogg")?
+        chime: tune(mut g, 523.25, [0.0], 0.0, 0.5, 9.0), fresh: tune(mut g, 523.25, [0.0, 4.0, 7.0, 12.0, 16.0], 0.085, 0.8, 5.0), zap: zap_sound(mut g), cat: cat_sound(mut g), whale: g.echo_sound(whale, far)
+        water: g.play_loop(water, quiet), hum: g.play_loop(hum, quiet), reel: g.play_loop(reel, quiet), strain: g.play_loop(strain, quiet), wind: g.play_loop(wind, quiet), fire: g.play_loop(fire, quiet)
+    }
+}
+
+/// The steps of a melody without a wrong tone.
+const STEPS: [f32; 11] = [0.0, 2.0, 4.0, 7.0, 9.0, 12.0, 14.0, 16.0, 19.0, 21.0, 24.0]
+fn half(n: f32) -> f32 { std.f32.pow(2.0, n / 12.0) }
+
+/// Play what happened in this frame, and shake the picture and the gamepads.
+fn Sounds.tell(s: Sounds, mut g: b2d.Game, d: Dive, evs: Vec<Ev>, x: f32, mut shake: rk.Shake, loud: f32) needs { b2d.Host } {
+    for e in evs {
+        let pan = rk.clamp((e.x - x) / 760.0, -0.7, 0.7)
+        let any = g.random(0.93, 1.07)
+        let caught = std.num.min(10, d.bag.len())
+        let two: Option<b2d.Sound> = .None
+        let (what, volume, pitch): (Option<b2d.Sound>, f32, f32) = match e.what {
+            .Drop => (.Some(s.splash[0]), 0.65, any)
+            .Splash => (.Some(s.splash[g.random_below(3)]), 0.4, any)
+            .Bump => (.Some(s.bub[1]), 0.8, 0.6 * any)
+            .Ring => { two = .Some(s.jingle); (.Some(s.chime), 0.5, half(12.0)) }
+            .Coin => (.Some(s.coin), 0.34, 1.0 + e.hard * 0.4)
+            .Turn_ => (.Some(s.jingle), 0.5, 0.9)
+            .Out => (.Some(s.splash[1]), 0.5, any)
+            .Catch => { two = .Some(s.bub[g.random_below(3)]); (.Some(s.chime), 0.55, half(STEPS[caught])) }
+            .New => (.Some(s.fresh), 0.6, 1.0)
+            .Full => (.Some(s.chime), 0.5 * e.hard, 0.6)
+            .Fight => { two = .Some(s.splash[2]); (.Some(s.bell), 0.55, 1.15) }
+            .Won => (.Some(s.fresh), 0.5, half(5.0))
+            .Break => { two = .Some(s.spring); (.Some(s.snap), 0.8, 1.2) }
+            .Snap => (.Some(s.snap), 0.7, 1.3)
+            .Sting => (.Some(s.slime), 0.9, 1.3 * any)
+            .Shock => (.Some(s.zap), 0.75, any)
+            .Puff => (.Some(s.spring), 0.45, 1.5 * any)
+            .Bite => { two = .Some(s.splash[0]); (.Some(s.growl), 0.7, any) }
+            .Steal => { two = .Some(s.bub[0]); (.Some(s.growl), 0.55, 1.7) }
+            .Grab => (.Some(s.slime), 0.9, 0.6)
+            .Free => (.Some(s.slime), 0.7, 0.9)
+            .Warn => (.Some(s.gong), 0.6, 0.8)
+            .Dash => (.Some(s.swish), 0.5 * e.hard, 0.7 * any)
+            .Stick => (.Some(s.wood), 0.6, any)
+            .Ink => (.Some(s.slime), 0.7, 0.8)
+            .Stuck => (.Some(s.wood), 0.8, 0.7)
+            .Fuse => (.Some(s.zap), 0.35, 1.8)
+            .Boom => (.Some(s.boom), 0.95, 1.0)
+            .Chest => (.Some(s.coin), 0.7, 0.8)
+            .Bell => (.Some(s.deep_bell), 0.75, 0.6)
+            .Soup => { two = .Some(s.fresh); (.Some(s.bub[0]), 0.7, 0.7) }
+            .SoupEnd => (.Some(s.chime), 0.4, 0.75)
+            .Wake => (.Some(s.roar), 0.6, 0.7)
+            .Roar => (.Some(if d.gear.ring { s.whale } else { s.roar }), 0.9, 0.8)
+            .Up_ => { two = .Some(s.whale); (.Some(s.fresh), 0.6, 0.75) }
+            .Land => { two = .Some(s.plop); (.Some(s.splash[0]), 0.4 + 0.4 * e.hard, 0.9 * any) }
+            .Tick => (.Some(s.wood), 0.5, 1.2)
+            .Go => (.Some(s.bell), 0.7, 1.0)
+            .Hit => { two = .Some(s.bub[1]); (.Some(s.hit), 0.75, any) }
+            .Loose => (.Some(s.bub[2]), 0.5, any)
+            .Goal => (.Some(s.win), 0.75, 1.0)
+            .Quake => (.Some(s.boom), 0.5, 0.45)
+            .Lure => (.Some(s.chime), 0.5, half(-7.0))
+        }
+        if what is .Some(q) { g.play_with(q, b2d.Play { volume: volume * loud, pitch, pan }) }
+        if two is .Some(q) { g.play_with(q, b2d.Play { volume: 0.4 * loud, pitch: any, pan }) }
+        let (hard, rumble): (f32, f32) = match e.what { .Break => (9.0, 0.6), .Bite => (10.0, 0.7), .Shock => (8.0, 0.8), .Sting => (4.0, 0.4), .Boom => (17.0, 1.0), .Grab => (6.0, 0.6), .Hit => (6.0, 0.5), .Fight => (4.0, 0.5), .Roar => (11.0, 0.6), .Bump => (2.5, 0.25), .Steal => (4.0, 0.4), .Up_ => (8.0, 0.5), .Quake => (5.0, 0.3), .Catch => (1.2 * e.hard, 0.15), _ => (0.0, 0.0) }
+        if hard > 0.0 && loud > 0.6 { shake.add(hard); if rumble > 0.0 { g.rumble(e.who, rumble, 0.2) } }
+    }
+}
+
+/// The loops follow the depth, the reel and the line. `place` is 0 above or in the water, and 1 in the hut.
+fn Sounds.loops(s: Sounds, mut g: b2d.Game, d: Dive, y: f32, place: u32, storm: bool, loud: f32) needs { b2d.Host } {
+    let under = if place == 0 { rk.clamp((y + 60.0) / 260.0, 0.0, 1.0) } else { 0.0 }
+    let deep = rk.clamp((y - 5000.0) / 6000.0, 0.0, 1.0)
+    let h = d.hooks[0]
+    let busy = place == 0 && (h.phase is .Down | .Up | .Home)
+    let fast = abs(h.vy) / 400.0
+    g.change_loop(s.water, b2d.Play { volume: loud * under * (0.24 + 0.1 * rk.min(1.0, fast)), pitch: 1.0 - 0.35 * deep })
+    g.change_loop(s.hum, b2d.Play { volume: loud * under * deep * 0.5, pitch: 1.0 })
+    let reel: f32 = if !busy { 0.0 } else if h.phase == .Down { 0.13 } else if h.pulls { 0.24 } else { 0.07 }
+    g.change_loop(s.reel, b2d.Play { volume: loud * reel, pitch: rk.clamp(0.5 + fast * 0.9, 0.4, 2.0) })
+    g.change_loop(s.strain, b2d.Play { volume: if busy { loud * rk.clamp(h.tension - 0.5, 0.0, 0.5) * 0.5 } else { 0.0 }, pitch: 0.7 + 0.6 * h.tension })
+    g.change_loop(s.wind, b2d.Play { volume: loud * (1.0 - under) * (if storm { 0.55 } else { 0.14 }) * (if place == 1 { 0.35 } else { 1.0 }), pitch: if storm { 1.25 } else { 0.85 } })
+    g.change_loop(s.fire, b2d.Play { volume: if place == 1 { loud * 0.5 } else { 0.0 }, pitch: 1.0 })
+}
+
+/// One piece of music plays, and the next one comes in softly.
+struct Band { now: str, loud: f32, want: f32 }
+fn Band.new() -> Band { Band { now: "", loud: 0.0, want: 0.0 } }
+fn Band.play(mut b: Band, mut g: b2d.Game, name: str, volume: f32) needs { b2d.Host } {
+    b.want = volume
+    if b.now != name {
+        b.now = name.clone()
+        try { g.play_music_with("${name}.ogg", b2d.Song { fade: 1.4 })? } catch { _ => {} }
+    }
+    b.loud = toward(b.loud, b.want, g.dt() * 0.8)
+    g.music_volume(b.loud)
+}

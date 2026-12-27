@@ -1,0 +1,713 @@
+/// The desk: one large window for all lists and shops, in the ship and in the stations. On the left are the things, and on the right is one card with all about the chosen thing.
+namespace game
+
+const DK_HOLD: u32 = 1
+const DK_SHOP: u32 = 2
+const DK_ARMS: u32 = 3
+const DK_ALBUM: u32 = 4
+const DK_PETS: u32 = 5
+const DK_COOK: u32 = 6
+const DK_GROW: u32 = 7
+const DK_LAB: u32 = 8
+const DK_SONGS: u32 = 9
+const DK_STARS: u32 = 10
+const DK_COUNTER: u32 = 11
+const DK_TRADER: u32 = 12
+const DK_BO: u32 = 13
+const DK_BOARD: u32 = 14
+const DK_YARD: u32 = 15
+const DK_GRUB: u32 = 16
+const DK_RUMOUR: u32 = 17
+
+/// The pictures of a thing.
+const PIC_ITEM: u32 = 0
+const PIC_GUN: u32 = 1
+const PIC_GADGET: u32 = 2
+const PIC_CANNON: u32 = 3
+const PIC_SUIT: u32 = 4
+const PIC_FOE: u32 = 5
+const PIC_PET: u32 = 6
+const PIC_MEAL: u32 = 7
+const PIC_PLANT: u32 = 8
+const PIC_SONG: u32 = 9
+const PIC_JOB: u32 = 10
+const PIC_PLANET: u32 = 11
+const PIC_LAMP: u32 = 12
+const PIC_ORES: u32 = 13
+const PIC_DARK: u32 = 14
+const PIC_FACE: u32 = 15
+const PIC_DICE: u32 = 16
+const PIC_DRINK: u32 = 17
+
+/// One thing in a desk. `why` says why it is not possible now, and it is empty when it is possible.
+struct Thing {
+    pic: u32
+    id: u32
+    name: str
+    what: str
+    badge: str = ""
+    coins: u32 = 0
+    ore: u32 = 0
+    many: u32 = 0
+    /// The coins that one gets, for things to sell.
+    gives: u32 = 0
+    why: str = ""
+    /// What A and X do. Empty is nothing.
+    a: str = ""
+    x: str = ""
+    /// Up to three lines with a value now and later.
+    facts: Vec<(str, str, str)> = []
+    /// 0 none, 1 a tick, 2 a lock, 3 a star, 4 a good price, 5 a low price.
+    mark: u32 = 0
+    color: u32 = 0x5A4C44
+}
+struct Desk {
+    kind: u32
+    tab: u64
+    at: u64
+    age: f32
+    /// 99 is the own ship.
+    station: u32
+    top: f32
+    rep: f32
+    hold_a: f32
+    /// A happy or an unhappy answer to the last button.
+    glad: f32
+    sad: f32
+    /// Answers for the room around: a new song or a new pet.
+    song: str
+    pet: u32
+    bits: Vec<InBit>
+    beat: u32
+    did: u32
+    yard: Yard
+    dice: Dice
+    /// The number of things in the last list, so that the bot knows the end.
+    count: u64
+}
+fn Desk.new() -> Desk { Desk { kind: 0, tab: 0, at: 0, age: 0.0, station: 99, top: 0.0, rep: 0.0, hold_a: 0.0, glad: 9.0, sad: 9.0, song: "", pet: 99, bits: [], beat: 0, did: 0, yard: Yard.new(), dice: Dice.new(), count: 0 } }
+fn Desk.on(d: Desk) -> bool { d.kind != 0 }
+/// The window is open completely, and on this screen it leaves only a thin edge of what lies behind it.
+fn Desk.covers(d: Desk, v: rk.View) -> bool { d.kind != 0 && d.age > 0.5 && v.w < 1114.0 && d.dice.mode == DC_OFF && !(d.kind == DK_YARD && d.yard.mode == YD_GROW) }
+fn Desk.open(mut d: Desk, kind: u32, station: u32, mut ears: Ears) {
+    d.kind = kind
+    d.station = station
+    d.tab = 0
+    d.at = 0
+    d.age = 0.0
+    d.top = 0.0
+    d.hold_a = 0.0
+    d.beat = 0
+    d.did = 0
+    d.glad = 9.0
+    d.sad = 9.0
+    d.yard = Yard.new()
+    d.dice = Dice.new()
+    ears.play("in_open")
+}
+fn Desk.close(mut d: Desk) { d.kind = 0; d.bits.clear() }
+fn Desk.tabs(d: Desk) -> Vec<str> {
+    match d.kind {
+        DK_SHOP => ["Suit", "Weapons", "Ship guns"]
+        DK_ARMS => ["Weapons", "Gadgets", "Ship guns"]
+        DK_ALBUM => ["Monsters", "Big ones", "Lamps"]
+        DK_TRADER => ["Sell", "Buy"]
+        DK_BO => ["Weapons", "Gadgets", "Ship guns"]
+        DK_BOARD => ["New work", "Your work"]
+        DK_RUMOUR => ["Drinks", "Dice", "Rumours"]
+        _ => []
+    }
+}
+fn Desk.title(d: Desk) -> str {
+    match d.kind {
+        DK_HOLD => "The hold"
+        DK_SHOP => "Workshop"
+        DK_ARMS => "Armoury"
+        DK_ALBUM => "The dead book"
+        DK_PETS => "The kennel"
+        DK_COOK => "The still"
+        DK_GROW => "The grow room"
+        DK_LAB => "The smelter"
+        DK_SONGS => "The jukebox"
+        DK_STARS => "Listening post"
+        DK_COUNTER => "Black market"
+        DK_TRADER => "Pim Pockets"
+        DK_BO => "Bo, guns, no questions"
+        DK_BOARD => "Dirty work"
+        DK_YARD => "The yard"
+        DK_GRUB => "Eat, if you must"
+        _ => "Mallow's bar"
+    }
+}
+/// The person of a desk, or 99.
+fn Desk.who(d: Desk) -> u32 { match d.kind { DK_TRADER => P_PIM, DK_BO => P_BO, DK_GRUB => P_GRUB, DK_RUMOUR => P_MALLOW, DK_BOARD => if d.station < 12 { STATION[d.station.to_u64()].host } else { 99 }, _ => 99 } }
+fn Desk.color(d: Desk) -> u32 {
+    match d.kind {
+        DK_HOLD | DK_COUNTER => 0x4E3628
+        DK_SHOP => 0x5E4022
+        DK_ARMS | DK_BO => 0x6A2226
+        DK_ALBUM => 0x54402A
+        DK_PETS => 0x5A3A30
+        DK_COOK | DK_GRUB => 0x7A3A1E
+        DK_GROW => 0x3A4A26
+        DK_LAB => 0x6A3420
+        DK_SONGS => 0x4A2430
+        DK_STARS => 0x2E3A40
+        DK_TRADER => 0x6E4A1A
+        DK_BOARD => 0x4A3A28
+        DK_YARD => 0x3A3A34
+        _ => 0x5A2422
+    }
+}
+/// How many things stand in one row, how large they are, and how many rows one sees.
+fn Desk.grid(d: Desk) -> (u64, f32, u64) {
+    match d.kind {
+        DK_SHOP => if d.tab == 0 { (1u64, 82.0f32, 6u64) } else { (2, 98.0, 5) }
+        DK_COOK | DK_GRUB | DK_GROW | DK_BOARD | DK_RUMOUR | DK_SONGS | DK_STARS => (1, 82.0, 6)
+        DK_ARMS | DK_BO => if d.tab == 1 { (3, 116.0, 4) } else { (2, 98.0, 5) }
+        DK_ALBUM => if d.tab == 2 { (5, 80.0, 6) } else { (4, 116.0, 4) }
+        _ => (4, 116.0, 4)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- what is in the lists
+
+fn in_gun_cost(gun: Gun, level: u32) -> (u32, u32) {
+    let k = [1.0f32, 1.0, 1.8, 3.2, 5.5][std.num.min(4, level).to_u64()]
+    (((80.0 + gun.price.to_f32() * 0.35) * k / 10.0).to_u32() * 10, [8u32, 8, 12, 16, 22][std.num.min(4, level).to_u64()])
+}
+/// Why somebody cannot pay: a clear sentence, or nothing.
+fn in_poor(b: Book, coins: u32, ore: u32, many: u32) -> str {
+    if b.have(ore) < many { return "You need ${many - b.have(ore)} more ${ITEM_NAME[ore.to_u64()]}" }
+    if b.coins < coins { return "You need ${coins - b.coins} more coins" }
+    ""
+}
+fn in_after(b: Book, after: u32) -> str { if b.lit() < after { "After ${after} lamps. You have ${b.lit()}" } else { "" } }
+fn in_stars(n: u32) -> str { "Level ${n}" }
+
+const IN_MEAL_NAME: [str; 3] = ["Ichor Stew", "Canned Something", "Black Dust Broth"]
+const IN_MEAL_WHAT: [str; 3] = [
+    "Thick and green. Two more hearts on the next planets. Do not look at the bottom."
+    "The can has no name. Your legs are faster on the next planets, because they want to leave."
+    "Your weapons hurt more on the next planets. So does your head."
+]
+const IN_DRINK_NAME: [str; 3] = ["Widow's Milk", "Lamp Oil", "Rotgut"]
+const IN_DRINK_WHAT: [str; 3] = [
+    "Two more hearts on the next planets. You do not feel the wounds. You feel them all on the day after."
+    "Your legs are faster on the next planets. They know something. Your hands shake for a week."
+    "Your weapons hurt more on the next planets. So does the morning. Two guests are blind from it."
+]
+const IN_MEAL_ITEM: [u32; 3] = [16, 22, 28]
+const IN_MEAL_MANY: [u32; 3] = [4, 2, 1]
+const IN_PLANT_NAME: [str; 3] = ["Bleeders", "Sleepweed", "Black root"]
+const IN_PLANT_DAYS: [u32; 3] = [2, 3, 4]
+const IN_SONG_NAME: [str; 11] = ["Nobody Home", "Last Call", "Debt in C Minor", "Dig Your Own", "Forty Below", "Teeth in the Dirt", "Radio Silence", "Old Bones", "Far Haul", "Meat Dance", "Names"]
+const IN_SONG_FILE: [str; 11] = ["-", "dock", "space0", "land0", "space1", "land1", "space2", "land2", "title", "boss", "end"]
+fn in_yield(b: Book, plant: u32) -> u32 { let k = b.ship.power(R_GARDEN); match plant { 1 => 1 + k, 2 => 2 + k * 2, _ => 1 + k } }
+/// The highest mineral that the Star Lab makes.
+fn in_lab_top(b: Book) -> u32 { [0u32, 7, 11, 15][std.num.min(3, b.ship.power(R_LAB)).to_u64()] }
+
+fn Desk.things(d: Desk, b: Book) -> Vec<Thing> {
+    let out: Vec<Thing> = []
+    match d.kind {
+        DK_HOLD => {
+            for i in 0..ITEMS {
+                if b.hold[i] == 0 { continue }
+                let worth = ITEM[i].price * b.hold[i]
+                out.push(Thing { pic: PIC_ITEM, id: i.to_u32(), name: ITEM_NAME[i].clone(), what: in_item_what(b, i.to_u32()), badge: "${b.hold[i]}", color: ITEM[i].dark, facts: [("In the hold", "${b.hold[i]}", ""), ("Worth about", "${worth} coins", "")] })
+            }
+        }
+        DK_SHOP => { d.make_things(b, mut out) }
+        DK_ARMS => { d.arms_things(b, mut out) }
+        DK_BO => { d.bo_things(b, mut out) }
+        DK_ALBUM => {
+            if d.tab == 2 {
+                for i in 0..PLANETS {
+                    let n = count_true(b.secrets, i * 5, i * 5 + 5)
+                    let on = b.lamps[i]
+                    out.push(Thing { pic: PIC_LAMP, id: i.to_u32(), name: PLANET_NAME[i].clone(), what: if b.seen[i] { PLANET_WHAT[i].clone() } else { "You were not there yet. It can wait. It is patient." }, color: SUN[i / 5].cloud, mark: if on { 1 } else { 0 }, facts: [("Sun", "${SUN_NAME[i / 5]}", ""), ("Lamp", if on { "burns" } else { "is out" }, ""), ("Secrets", "${n} of 5", "")] })
+                }
+                return out
+            }
+            let (from, to) = if d.tab == 0 { (0u64, 48u64) } else { (48u64, 61u64) }
+            for i in from..to {
+                let n = b.foes[i]
+                let land = if i < 48 { LAND_NAMES[i / 4] } else if i < 60 { LAND_NAMES[i - 48] } else { "Stillhaven" }
+                if n == 0 { out.push(Thing { pic: PIC_DARK, id: i.to_u32(), name: "Not met yet", what: "It lives here: ${land}. It has not met you either.", color: 0x2A2226 }) } else { out.push(Thing { pic: PIC_FOE, id: i.to_u32(), name: FOE_NAME[i].clone(), what: FOE_WHAT[i].clone(), badge: "${n}", color: 0x4A3A34, facts: [("Lives in", "${land}", ""), ("You killed", "${n}", "")] }) }
+            }
+        }
+        DK_PETS => {
+            for i in 0..20u32 {
+                if in_has(b.pets, i) { out.push(Thing { pic: PIC_PET, id: i, name: IN_PET_NAME[i.to_u64()].clone(), what: IN_PET_WHAT[i.to_u64()].clone(), a: "Take it along", x: "Poke it", color: [0x6A3A34u32, 0x3E4A50, 0x54403A, 0x6E5024, 0x44502E][(i % 5).to_u64()], facts: [("Followed you from", "${PLANET_NAME[i.to_u64()]}", "")] }) } else { out.push(Thing { pic: PIC_DARK, id: i, name: "Still out there", what: if b.seen[i.to_u64()] { "Something scratches in a box on ${PLANET_NAME[i.to_u64()]}" } else { "It waits on a planet that you did not see yet" }, color: 0x2A2226 }) }
+            }
+        }
+        DK_COOK | DK_GRUB => {
+            for i in 0..3u64 {
+                let on = b.meal == i.to_u32() + 1
+                let coins = if d.kind == DK_GRUB { 25 + 15 * (d.station / 2) + 10 * i.to_u32() } else { 0 }
+                let (ore, many) = if d.kind == DK_GRUB { (0u32, 0u32) } else { (IN_MEAL_ITEM[i], IN_MEAL_MANY[i]) }
+                let why = if on { "You have had that. Look at you" } else { in_poor(b, coins, ore, many) }
+                out.push(Thing { pic: PIC_MEAL, id: i.to_u32(), name: IN_MEAL_NAME[i].clone(), what: IN_MEAL_WHAT[i].clone(), coins, ore, many, why, a: "Eat", mark: if on { 1 } else { 0 }, color: [0x4A5426u32, 0x6E4E1E, 0x6E2A20][i], facts: [("Until", "the next station", "")] })
+            }
+        }
+        DK_GROW => {
+            let ready = b.plant > 0 && b.grows == 0
+            for i in 0..3u64 {
+                let k = i.to_u32() + 1
+                let here = b.plant == k
+                let n = in_yield(b, k)
+                let gives = match k { 1 => "${n} ${GADGET_NAME[0]}s", 2 => "${n} ${ITEM_NAME[24]}", _ => "${n} ${ITEM_NAME[28]}" }
+                let why = if here && ready { "" } else if here { "It grows. ${b.grows} more days" } else if b.plant > 0 { "Something else grows here now" } else { in_poor(b, 0, 25, 1) }
+                out.push(Thing { pic: PIC_PLANT, id: i.to_u32(), name: IN_PLANT_NAME[i].clone(), what: ["Red, wet, and good on open wounds. It drinks what you spill.", "It ends pain, and at some point also mornings. Doctors pay well.", "It burns, and it sells. The plant before it died of the smell."][i].clone(), many: if here { 0 } else { 1 }, ore: 25, why, a: if here { "Pick" } else { "Plant" }, mark: if here { if ready { 3 } else { 1 } } else { 0 }, color: 0x3A4A26, facts: [("Gives", gives, ""), ("Grows for", "${IN_PLANT_DAYS[i]} days", ""), ("A day is", "one station", "")] })
+            }
+        }
+        DK_LAB => {
+            for i in 0..ORES - 1 {
+                let k = i.to_u32()
+                let why = if k + 1 > in_lab_top(b) { "Make the smelter better first" } else { in_poor(b, 0, k, 3) }
+                out.push(Thing { pic: PIC_ITEM, id: k + 1, name: ITEM_NAME[i + 1].clone(), what: "Three ${ITEM_NAME[i]} become one ${ITEM_NAME[i + 1]}", badge: "${b.have(k + 1)}", ore: k, many: 3, why, a: "Melt it", x: "Melt it all", mark: if k + 1 > in_lab_top(b) { 2 } else { 0 }, color: ITEM[i + 1].dark, facts: [("You have", "${b.have(k + 1)}", "")] })
+            }
+        }
+        DK_SONGS => {
+            for i in 0..11u32 {
+                let on = in_has(b.songs, i)
+                out.push(Thing { pic: PIC_SONG, id: i, name: if on { IN_SONG_NAME[i.to_u64()].clone() } else { "A lost disc" }, what: if on { "Loud enough to drown the noise in the pipes" } else if b.seen[i.to_u64()] { "It lies on ${PLANET_NAME[i.to_u64()]}" } else { "It lies on a planet that you did not see yet" }, why: if on { "" } else { "You did not find it yet" }, a: "Play", color: if on { [0x5A2A34u32, 0x34444A, 0x6A3E24, 0x3E4A34][(i % 4).to_u64()] } else { 0x2A2226 }, mark: if on { 0 } else { 2 } })
+            }
+        }
+        DK_STARS => {
+            let first = (b.sun * PER_SUN).to_u64()
+            for i in first..first + 5 {
+                let p = PLANET[i]
+                let n = count_true(b.secrets, i * 5, i * 5 + 5)
+                let left = in_left(b, i)
+                out.push(Thing { pic: PIC_PLANET, id: i.to_u32(), name: PLANET_NAME[i].clone(), what: if left == "" { "Nothing is left here. You took it all." } else { "Still hidden: ${left}" }, badge: "${n}/5", color: p.dark, a: "Set course", why: if b.spot == .Space || b.spot == .Dock || b.at.to_u64() != i { "" } else { "You are here" }, facts: [("To dig", in_ore_name(p.ores[0]), ""), ("And", in_ore_name(p.ores[1]), ""), ("Rare", in_ore_name(p.ores[2]), "")] })
+            }
+        }
+        DK_COUNTER => { d.sell_things(b, mut out) }
+        DK_TRADER => {
+            if d.tab == 0 { d.sell_things(b, mut out) } else {
+                for i in STATION[d.station.to_u64()].sells {
+                    let coins = b.buy_price(i, d.station)
+                    let full = b.in_hold() >= b.ship.hold()
+                    out.push(Thing { pic: PIC_ITEM, id: i, name: ITEM_NAME[i.to_u64()].clone(), what: in_trade_hint(b, i, d.station), badge: "${b.hold[i.to_u64()]}", coins, a: "Buy one", x: if full { "" } else { "Buy five" }, why: if full { "The hold is full" } else { in_poor(b, coins, 0, 0) }, color: ITEM[i.to_u64()].dark, facts: [("In the hold", "${b.hold[i.to_u64()]}", ""), ("Free places", "${b.ship.hold() - std.num.min(b.ship.hold(), b.in_hold())}", "")] })
+                }
+            }
+        }
+        DK_BOARD => {
+            if d.tab == 0 {
+                for j in b.offers(d.station) {
+                    let why = if b.jobs.len() >= JOBS { "Four contracts. You have two hands" } else if j.kind == J_GUEST && in_guest_count(b) >= b.ship.count(R_GUESTS) { "You need a free passenger cell" } else { "" }
+                    out.push(Thing { pic: PIC_JOB, id: in_job_pic(j), name: j.title(), what: j.text(), gives: j.pay, why, a: "Take it", color: in_job_color(j) })
+                }
+            } else {
+                for j in b.jobs {
+                    let done = d.station < 12 && j.ready(b, d.station)
+                    out.push(Thing { pic: PIC_JOB, id: in_job_pic(j), name: j.title(), what: j.text(), gives: j.pay, a: if done { "Take the coins" } else { "Set course" }, x: "Give back", mark: if done { 1 } else { 0 }, color: in_job_color(j) })
+                }
+            }
+        }
+        DK_RUMOUR => { match d.tab { 0 => { d.drinks(b, mut out) }, 1 => { d.dice_things(b, mut out) }, _ => { d.rumours(b, mut out) } } }
+        _ => {}
+    }
+    out
+}
+fn in_ore_name(i: u32) -> str { ITEM_NAME[i.to_u64()].clone() }
+/// What is still hidden on a planet.
+fn in_left(b: Book, planet: u64) -> str {
+    let s = ""
+    for k in 0..5u64 {
+        if b.secrets[planet * 5 + k] { continue }
+        if s != "" { s.push(", ") }
+        s.push(["coins", "a dead man's safe", "something alive", "a song", "an old machine"][k])
+    }
+    s
+}
+fn in_guest_count(b: Book) -> u32 { let n: u32 = 0; for j in b.jobs { if j.kind == J_GUEST { n += 1 } }; n }
+fn in_job_pic(j: Job) -> u32 { match j.kind { 0 => j.what, 1 => 100 + j.what, 2 => 200, 3 => 201, 4 => 202, _ => 210 + (j.to + j.from) % 8 } }
+fn in_job_color(j: Job) -> u32 { [0x5E4430u32, 0x6A2428, 0x6A5224, 0x74301E, 0x54383C, 0x38484C][j.kind.to_u64()] }
+fn in_trade_hint(b: Book, item: u32, station: u32) -> str {
+    // The next stations that want it.
+    for i in 0..STATIONS { if i.to_u32() != station && i.to_u32() / 2 <= b.sun { for w in STATION[i].wants { if w == item { return "${STATION_NAME[i]} wants it most" } } } }
+    "Sell it where they have none"
+}
+fn in_item_what(b: Book, item: u32) -> str {
+    for j in b.jobs { if j.kind == J_BRING && j.what == item { return "${STATION_NAME[j.from.to_u64()]} waits for ${j.many}" } }
+    let s = STEP[b.step.to_u64()]
+    if s.deed == .Dug && s.what == item { return "You need it for the job" }
+    for i in 0..STATIONS { if i.to_u32() / 2 == b.sun { for w in STATION[i].wants { if w == item { return "${STATION_NAME[i]} wants it most" } } } }
+    match ITEM[item.to_u64()].kind { 0 => "Sell it, or bolt it to the ship", 1 => "It was part of something. Somebody pays for it", _ => "Sell it at another station, and keep your mouth shut" }
+}
+fn Desk.price(d: Desk, b: Book, item: u32) -> u32 { if d.station < 12 { b.sell_price(item, d.station) } else { std.num.max(1, ITEM[item.to_u64()].price * 7 / 10) } }
+fn Desk.sell_things(d: Desk, b: Book, mut out: Vec<Thing>) {
+    let (n, sum) = (0u32, 0u32)
+    for i in 0..ORES { n += b.hold[i]; sum += b.hold[i] * d.price(b, i.to_u32()) }
+    if n > 0 { out.push(Thing { pic: PIC_ORES, id: 0, name: "All minerals", what: "Sell all ${n} at one time. Keep them if you want to build. The debt does not care.", gives: sum, a: "Sell all", badge: "${n}", color: 0x5A4634 }) }
+    // What this station wants most comes first.
+    for pass in 0..2u32 {
+        for i in 0..ITEMS {
+            if b.hold[i] == 0 { continue }
+            let k = i.to_u32()
+            let want = false
+            if d.station < 12 { for w in STATION[d.station.to_u64()].wants { if w == k { want = true } } }
+            if want != (pass == 0) { continue }
+            let one = d.price(b, k)
+            let good = one.to_f32() / ITEM[i].price.to_f32()
+            out.push(Thing { pic: PIC_ITEM, id: k, name: ITEM_NAME[i].clone(), what: if want { "They want it most here" } else if d.station > 11 { "You sell it from the ship, so you get less" } else if good > 1.12 { "A good price. Somebody is desperate" } else if good < 0.9 { "A bad price. Try another place" } else { in_item_what(b, k) }, badge: "${b.hold[i]}", gives: one, a: "Sell one", x: "Sell all ${b.hold[i]}", mark: if want { 3 } else if good > 1.12 { 4 } else if good < 0.9 { 5 } else { 0 }, color: ITEM[i].dark, facts: [("In the hold", "${b.hold[i]}", ""), ("All together", "${one * b.hold[i]} coins", "")] })
+        }
+    }
+}
+fn Desk.make_things(d: Desk, b: Book, mut out: Vec<Thing>) {
+    let top = 2 + std.num.max(1, b.ship.power(R_WORKSHOP))
+    if d.tab == 0 {
+        for i in 0..SUIT_UPS {
+            let (u, n) = (SUIT_UP[i], b.suit[i])
+            let done = n >= u.levels
+            let (coins, ore, many) = if done { (0u32, 0u32, 0u32) } else { (u.coins[n.to_u64()], u.ore[n.to_u64()], u.many[n.to_u64()]) }
+            let why = if done { "It does not get better than this" } else if n >= top { "Make the workshop better first" } else { in_poor(b, coins, ore, many) }
+            let (now, later) = in_suit_fact(b, i, n)
+            out.push(Thing { pic: PIC_SUIT, id: i.to_u32(), name: SUIT_UP_NAME[i].clone(), what: SUIT_UP_WHAT[i].clone(), badge: "${n}/${u.levels}", coins, ore, many, why, a: "Make better", mark: if done { 1 } else { 0 }, color: 0x5A4A34, facts: [(in_suit_word(i), now, if done { "" } else { later })] })
+        }
+        return
+    }
+    for i in 0..(if d.tab == 1 { GUNS } else { CANNONS }) {
+        let n = if d.tab == 1 { b.guns[i] } else { b.cannons[i] }
+        if n == 0 { continue }
+        let q = if d.tab == 1 { GUN[i] } else { CANNON[i] }
+        let done = n >= GUN_LEVELS
+        let (coins, many) = in_gun_cost(q, n)
+        let why = if done { "It does not get better than this" } else if n >= top { "Make the workshop better first" } else { in_poor(b, coins, q.ore, many) }
+        let force = [0u32, 100, 150, 220, 320, 460]
+        out.push(Thing { pic: if d.tab == 1 { PIC_GUN } else { PIC_CANNON }, id: i.to_u32(), name: if d.tab == 1 { GUN_NAME[i].clone() } else { CANNON_NAME[i].clone() }, what: if d.tab == 1 { GUN_WHAT[i].clone() } else { CANNON_WHAT[i].clone() }, badge: "${n}/5", coins: if done { 0 } else { coins }, ore: q.ore, many: if done { 0 } else { many }, why, a: "Make better", mark: if done { 1 } else { 0 }, color: q.color, facts: [("Force", "${force[n.to_u64()]}", if done { "" } else { "${force[n.to_u64() + 1]}" })] })
+    }
+}
+fn in_suit_word(i: u64) -> str { ["Hearts", "Air", "Bag", "Speed", "Drill", "Light"][i].clone() }
+fn in_suit_fact(b: Book, i: u64, n: u32) -> (str, str) {
+    match i {
+        0 => ("${b.hearts()}", "${b.hearts() + 1}")
+        1 => { let v = [180u32, 240, 320, 420, 560, 560]; ("${v[n.to_u64()]} sec", "${v[n.to_u64() + 1]} sec") }
+        2 => { let v = [16u32, 24, 36, 52, 72, 100, 100]; ("${v[n.to_u64()]} things", "${v[n.to_u64() + 1]}") }
+        3 => ("${100 + n * 10}", "${110 + n * 10}")
+        4 => { let v = [10u32, 15, 22, 31, 43, 60, 60]; ("${v[n.to_u64()]}", "${v[n.to_u64() + 1]}") }
+        _ => ("${n}", "${n + 1}")
+    }
+}
+fn Desk.arms_things(d: Desk, b: Book, mut out: Vec<Thing>) {
+    match d.tab {
+        0 => for i in 0..GUNS {
+            if b.guns[i] == 0 { continue }
+            let k = i.to_u32()
+            let (one, two) = (b.hands[0] == k, b.hands[1] == k)
+            out.push(Thing { pic: PIC_GUN, id: k, name: GUN_NAME[i].clone(), what: GUN_WHAT[i].clone(), badge: if one { "1" } else if two { "2" } else { "" }, a: "First hand", x: "Second hand", mark: if one || two { 1 } else { 0 }, color: GUN[i].color, facts: [("Level", "${b.guns[i]} of 5", ""), ("With you", if one { "first hand" } else if two { "second hand" } else { "no" }, "")] })
+        }
+        1 => for i in 0..GADGETS {
+            let k = i.to_u32()
+            let n = b.gadgets[i]
+            out.push(Thing { pic: PIC_GADGET, id: k, name: GADGET_NAME[i].clone(), what: GADGET_WHAT[i].clone(), badge: "${n}", a: "Take this one", why: if n == 0 { "Bo sells it. Bo sells everything" } else { "" }, mark: if b.gadget == k { 1 } else { 0 }, color: GADGET[i].color, facts: [("You have", "${n} of ${GADGET[i].most}", "")] })
+        }
+        _ => for i in 0..CANNONS {
+            if b.cannons[i] == 0 { continue }
+            out.push(Thing { pic: PIC_CANNON, id: i.to_u32(), name: CANNON_NAME[i].clone(), what: CANNON_WHAT[i].clone(), a: "Put on the ship", mark: if b.cannon == i.to_u32() { 1 } else { 0 }, color: CANNON[i].color, facts: [("Level", "${b.cannons[i]} of 5", ""), ("On the ship", if b.cannon == i.to_u32() { "yes" } else { "no" }, "")] })
+        }
+    }
+}
+fn Desk.bo_things(d: Desk, b: Book, mut out: Vec<Thing>) {
+    if d.tab == 1 {
+        for i in 0..GADGETS {
+            let (q, n) = (GADGET[i], b.gadgets[i])
+            out.push(Thing { pic: PIC_GADGET, id: i.to_u32(), name: GADGET_NAME[i].clone(), what: GADGET_WHAT[i].clone(), badge: "${n}", coins: q.price, a: "Buy", why: if n >= q.most { "One more, and you explode" } else { in_poor(b, q.price, 0, 0) }, color: q.color, facts: [("You have", "${n} of ${q.most}", "")] })
+        }
+        return
+    }
+    for i in 1..(if d.tab == 0 { GUNS } else { CANNONS }) {
+        let (q, own) = if d.tab == 0 { (GUN[i], b.guns[i] > 0) } else { (CANNON[i], b.cannons[i] > 0) }
+        let shut = b.lit() < q.after
+        let why = if own { "You have it. The workshop makes it better" } else if shut { in_after(b, q.after) } else { in_poor(b, q.price, 0, 0) }
+        out.push(Thing { pic: if d.tab == 0 { PIC_GUN } else { PIC_CANNON }, id: i.to_u32(), name: if d.tab == 0 { GUN_NAME[i].clone() } else { CANNON_NAME[i].clone() }, what: if d.tab == 0 { GUN_WHAT[i].clone() } else { CANNON_WHAT[i].clone() }, coins: if own { 0 } else { q.price }, a: "Buy", why, mark: if own { 1 } else if shut { 2 } else { 0 }, color: q.color })
+    }
+}
+/// The three bottles. They do the same as a meal, and each one has its price on the next morning.
+fn Desk.drinks(d: Desk, b: Book, mut out: Vec<Thing>) {
+    for i in 0..3u64 {
+        let on = b.meal == i.to_u32() + 1
+        let coins = 30 + 15 * (d.station / 2) + 10 * i.to_u32()
+        let why = if on { "You have had that. Look at you" } else { in_poor(b, coins, 0, 0) }
+        out.push(Thing { pic: PIC_DRINK, id: i.to_u32(), name: IN_DRINK_NAME[i].clone(), what: IN_DRINK_WHAT[i].clone(), coins, why, a: "Drink", mark: if on { 1 } else { 0 }, color: [0x4A4A3Cu32, 0x6E4E1E, 0x6E2A20][i], facts: [("Until", "the next station", ""), ("After that", "a bad morning", "")] })
+    }
+}
+/// What Mallow has heard. It is true, and it changes with the day.
+fn Desk.rumours(d: Desk, b: Book, mut out: Vec<Thing>) {
+    let r = b2d.Random.new(b.day.to_u64() * 7717 + d.station.to_u64() * 131 + 5)
+    let _ = r.range(0.0, 1.0)
+    let sun = (std.num.min(5, d.station / 2) * PER_SUN).to_u64()
+    let p = sun + r.below(5)
+    let ore = PLANET[p].ores[r.below(3)]
+    out.push(Thing { pic: PIC_ITEM, id: ore, name: "About the ground", what: "On ${PLANET_NAME[p]} there is ${ITEM_NAME[ore.to_u64()]} under the bodies. The man who told me paid with it.", a: "Set course", facts: [("Where", "${PLANET_NAME[p]}", "")], color: ITEM[ore.to_u64()].dark, many: 0, ore: p.to_u32() })
+    for k in 0..5u64 {
+        let q = sun + (p + k) % 5
+        let left = in_left(b, q)
+        if left == "" { continue }
+        out.push(Thing { pic: PIC_PLANET, id: q.to_u32(), name: "About what is left", what: "${PLANET_NAME[q]} still hides ${left}. The last one who looked is still there too.", a: "Set course", facts: [("Where", "${PLANET_NAME[q]}", "")], color: PLANET[q].dark, ore: q.to_u32() })
+        break
+    }
+    for k in 0..5u64 {
+        let q = sun + (p + 2 + k) % 5
+        if b.beaten[q] { continue }
+        let who = if q.to_u32() == LAST { HUSH } else { BOSS + PLANET[q].land }
+        out.push(Thing { pic: PIC_FOE, id: who, name: "About ${FOE_NAME[who.to_u64()].replace("The ", "the ")}", what: "${FOE_WHAT[who.to_u64()]}. It sits on the lamp of ${PLANET_NAME[q]}. Bring more bullets than you think.", a: "Set course", facts: [("Where", "${PLANET_NAME[q]}", "")], color: 0x5A2226, ore: q.to_u32() })
+        break
+    }
+    let s = (d.station ^ 1).to_u64()
+    let w = STATION[s].wants[r.below(3)]
+    out.push(Thing { pic: PIC_ITEM, id: w, name: "About prices", what: "${STATION_NAME[s]} pays far too much for ${ITEM_NAME[w.to_u64()]}. Do not tell Pim. Pim told me.", a: "Set course", facts: [("Where", "${STATION_NAME[s]}", "")], color: ITEM[w.to_u64()].dark, ore: 100 + s.to_u32() })
+    let pet = (sun + r.below(5)) % 20
+    if !in_has(b.pets, pet.to_u32()) { out.push(Thing { pic: PIC_PET, id: pet.to_u32(), name: "About something alive", what: "It sits on ${PLANET_NAME[pet]}, eats what dies there, and answers to ${IN_PET_NAME[pet]}. It wants to come with somebody.", a: "Set course", facts: [("Where", "${PLANET_NAME[pet]}", "")], color: 0x5A3A30, ore: pet.to_u32() }) }
+}
+
+// ---------------------------------------------------------------------------------------------- what the buttons do
+
+/// Steps through a list, also while one holds a direction.
+fn Desk.steps(mut d: Desk, h: rk.Hand, dt: f32) -> (i32, i32) {
+    if h.step_x != 0 || h.step_y != 0 { d.rep = 0.36; return (h.step_x, h.step_y) }
+    if abs(h.x) < 0.5 && abs(h.y) < 0.5 { d.rep = 0.36; return (0, 0) }
+    d.rep -= dt
+    if d.rep > 0.0 { return (0, 0) }
+    d.rep = 0.09
+    (if h.x > 0.5 { 1 } else if h.x < -0.5 { -1 } else { 0 }, if h.y > 0.5 { 1 } else if h.y < -0.5 { -1 } else { 0 })
+}
+/// Returns true when something good happened that the room around can show.
+fn Desk.update(mut d: Desk, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) -> bool {
+    d.age += dt
+    d.glad += dt
+    d.sad += dt
+    let k: u64 = 0
+    while k < d.bits.len() {
+        let e = d.bits[k]
+        e.age += dt
+        e.vy += e.pull * dt
+        e.x += e.vx * dt
+        e.y += e.vy * dt
+        d.bits[k] = e
+        if e.age > e.life { let _ = try d.bits.swap_remove(k) } else { k += 1 }
+    }
+    if d.kind == DK_YARD { return d.yard_update(mut b, mut ears, h, dt) }
+    if d.dice.mode != DC_OFF { return d.dice_update(mut b, mut ears, h, dt) }
+    if h.b_hit { d.close(); ears.play("in_close"); return false }
+    let tabs = d.tabs()
+    if tabs.len() > 1 && (h.l_hit || h.r_hit) {
+        d.tab = (d.tab + (if h.r_hit { 1 } else { tabs.len() - 1 })) % tabs.len()
+        d.at = 0
+        d.top = 0.0
+        ears.play("page")
+    }
+    let list = d.things(b)
+    d.count = list.len()
+    let (cols, _, _) = d.grid()
+    let (sx, sy) = d.steps(h, dt)
+    if list.len() > 0 {
+        if d.at >= list.len() { d.at = list.len() - 1 }
+        let was = d.at
+        if sx > 0 && d.at + 1 < list.len() { d.at += 1 }
+        if sx < 0 && d.at > 0 { d.at -= 1 }
+        if sy > 0 { if d.at + cols < list.len() { d.at += cols } else if d.at / cols < (list.len() - 1) / cols { d.at = list.len() - 1 } }
+        if sy < 0 && d.at >= cols { d.at -= cols }
+        if d.at != was { ears.play("move") }
+        // One can hold A to sell or to mix many.
+        let many = d.kind == DK_TRADER || d.kind == DK_COUNTER || d.kind == DK_LAB || d.kind == DK_BO && d.tab == 1
+        let again = false
+        if h.a && many { d.hold_a += dt; if d.hold_a > 0.45 { d.hold_a -= 0.09; again = true } } else { d.hold_a = 0.0 }
+        let e = list[d.at].clone()
+        if (h.a_hit || again) && e.a != "" { return d.act(mut b, mut ears, e, false) }
+        if h.c_hit && e.x != "" { return d.act(mut b, mut ears, e, true) }
+    }
+    false
+}
+fn Desk.no(mut d: Desk, mut ears: Ears) -> bool { if d.sad > 0.25 { d.sad = 0.0; ears.play("no") }; false }
+fn Desk.yes(mut d: Desk, mut ears: Ears, sound: str, coins: u32) -> bool {
+    d.glad = 0.0
+    d.did += 1
+    ears.play(sound)
+    for i in 0..(if coins > 0 { std.num.min(12, 3 + coins / 40) } else { 9 }) {
+        let q = i.to_f32() * 2.4 + d.age
+        if d.bits.len() < 80 { d.bits.push(InBit { x: 0.0, y: 0.0, vx: cos(q) * 210.0, vy: sin(q) * 170.0 - 190.0, life: 0.8, r: 6.0, color: if coins > 0 { 0xFFD24A } else { [0xFFC06Au32, 0xE0803A, 0xA89A80][(i % 3).to_u64()] }, pull: 900.0, item: if coins > 0 { 101 } else { 99 } }) }
+    }
+    true
+}
+fn Desk.set_course(mut d: Desk, mut b: Book, mut ears: Ears, course: u32) -> bool {
+    if course >= 101 && (course - 101) / 2 != b.sun || course < 100 && (course - 1) / PER_SUN != b.sun { b.say("That is at another sun. Use the gate", 99, 0xFF8A7A); return d.no(mut ears) }
+    b.course = course
+    b.say("Course: ${if course > 100 { STATION_NAME[(course - 101).to_u64()] } else { PLANET_NAME[(course - 1).to_u64()] }}", 100, 0x74F2D6)
+    d.yes(mut ears, "in_beep", 0)
+}
+/// Do what A or X says. `second` is X.
+fn Desk.act(mut d: Desk, mut b: Book, mut ears: Ears, e: Thing, second: bool) -> bool {
+    let i = e.id.to_u64()
+    if e.why != "" && !(second && d.kind == DK_PETS) { return d.no(mut ears) }
+    match d.kind {
+        DK_SHOP => {
+            if !b.pay(e.coins, e.ore, e.many) { return d.no(mut ears) }
+            match d.tab { 0 => { b.suit[i] += 1 }, 1 => { b.guns[i] += 1 }, _ => { b.cannons[i] += 1 } }
+            b.tell(.Bought, 0, 0, 1)
+            ears.play("buy")
+            d.yes(mut ears, "in_make", 0)
+        }
+        DK_ARMS => {
+            match d.tab {
+                0 => {
+                    let k = e.id
+                    if second {
+                        if b.hands[1] == k { b.hands[1] = 99; b.up = 0 } else if b.hands[0] == k { if b.hands[1] == 99 { return d.no(mut ears) }; b.hands = [b.hands[1], k] } else { b.hands = [b.hands[0], k] }
+                    } else if b.hands[0] == k { return d.no(mut ears) } else if b.hands[1] == k { b.hands = [k, b.hands[0]] } else { b.hands = [k, b.hands[1]] }
+                }
+                1 => { b.gadget = e.id }
+                _ => { b.cannon = e.id }
+            }
+            d.yes(mut ears, "in_arm", 0)
+        }
+        DK_BO => {
+            if !b.pay(e.coins, 0, 0) { return d.no(mut ears) }
+            match d.tab {
+                0 => { b.guns[i] = 1; if b.hands[1] == 99 { b.hands[1] = e.id } }
+                1 => { b.gadgets[i] += 1 }
+                _ => { b.cannons[i] = 1; b.cannon = e.id }
+            }
+            b.tell(.Bought, 0, 0, 1)
+            d.yes(mut ears, if d.tab == 1 { "buy" } else { "win" }, 0)
+        }
+        DK_PETS => { if e.pic == PIC_PET { if !second { d.pet = e.id }; d.yes(mut ears, "in_pet", 0) } else { d.no(mut ears) } }
+        DK_COOK | DK_GRUB => {
+            if !b.pay(e.coins, e.ore, e.many) { return d.no(mut ears) }
+            b.meal = e.id + 1
+            d.yes(mut ears, "in_eat", 0)
+        }
+        DK_GROW => {
+            if b.plant == e.id + 1 {
+                let n = in_yield(b, b.plant)
+                match b.plant {
+                    1 => { let free = GADGET[0].most - std.num.min(GADGET[0].most, b.gadgets[0]); let k = std.num.min(free, n); b.gadgets[0] += k; b.say("${k} ${GADGET_NAME[0]}s", 100, 0x9BE564); if k < n { b.earn((n - k) * 20); b.say("${(n - k) * 20} coins for the rest", 101, 0xFFD24A) } }
+                    2 | 3 => { let item: u32 = if b.plant == 2 { 24 } else { 28 }; let k = b.store(item, n); if k == 0 { b.say("The hold is full", 99, 0xFF6B6B); return d.no(mut ears) }; b.say("${k} ${ITEM_NAME[item.to_u64()]}", item, 0x9BE564) }
+                    _ => {}
+                }
+                b.plant = 0
+                b.grows = 0
+                return d.yes(mut ears, "win", 0)
+            }
+            if !b.take(25, 1) { return d.no(mut ears) }
+            b.plant = e.id + 1
+            b.grows = IN_PLANT_DAYS[i]
+            d.yes(mut ears, "in_plant", 0)
+        }
+        DK_LAB => {
+            let n: u32 = 0
+            while b.have(e.ore) >= 3 && (n == 0 || second) { let _ = b.take(e.ore, 3); b.hold[i] += 1; n += 1 }
+            if n > 0 { d.yes(mut ears, "in_mix", 0) } else { d.no(mut ears) }
+        }
+        DK_SONGS => { d.song = IN_SONG_FILE[i].clone(); d.yes(mut ears, "in_disc", 0) }
+        DK_STARS => d.set_course(mut b, mut ears, e.id + 1)
+        DK_RUMOUR => {
+            if d.tab == 1 { return d.dice_start(mut b, mut ears, e.id) }
+            if d.tab == 2 { return d.set_course(mut b, mut ears, e.ore + 1) }
+            if !b.pay(e.coins, 0, 0) { return d.no(mut ears) }
+            b.meal = e.id + 1
+            ears.play("in_glass")
+            d.yes(mut ears, "in_drink", 0)
+        }
+        DK_COUNTER | DK_TRADER => {
+            if d.kind == DK_TRADER && d.tab == 1 {
+                let n: u32 = 0
+                while n < (if second { 5 } else { 1 }) && b.coins >= e.coins && b.in_hold() < b.ship.hold() { b.coins -= e.coins; let _ = b.store(e.id, 1); n += 1 }
+                if n == 0 { return d.no(mut ears) }
+                b.tell(.Bought, e.id, d.station, n)
+                return d.yes(mut ears, "buy", 0)
+            }
+            let at = if d.station < 12 { d.station } else { b.sun * 2 }
+            if e.pic == PIC_ORES {
+                let sum: u32 = 0
+                for k in 0..ORES { let n = b.hold[k]; if n > 0 { let one = d.price(b, k.to_u32()); b.hold[k] = 0; b.earn(one * n); sum += one * n; b.tell(.Sold, k.to_u32(), at, n) } }
+                return d.yes(mut ears, "in_cash", sum)
+            }
+            let n = if second { b.hold[i] } else { std.num.min(1, b.hold[i]) }
+            if n == 0 { return d.no(mut ears) }
+            b.hold[i] -= n
+            b.earn(e.gives * n)
+            b.tell(.Sold, e.id, at, n)
+            d.yes(mut ears, if n > 1 { "in_cash" } else { "coin" }, e.gives * n)
+        }
+        DK_BOARD => {
+            if d.tab == 0 {
+                let list = b.offers(d.station)
+                if d.at >= list.len() { return d.no(mut ears) }
+                b.jobs.push(list[d.at])
+                return d.yes(mut ears, "in_stamp", 0)
+            }
+            if d.at >= b.jobs.len() { return d.no(mut ears) }
+            let j = b.jobs[d.at]
+            if second { let _ = try b.jobs.remove(d.at); ears.play("page"); return false }
+            if d.station < 12 && j.ready(b, d.station) { let _ = b.cash(d.station); return d.yes(mut ears, "in_cash", j.pay) }
+            let there = match j.kind { 1 => j.to + 1, 4 => if j.got > 0 { j.from + 101 } else { j.to + 1 }, 2 | 5 => j.to + 101, 0 => if b.have(j.what) >= j.many { j.from + 101 } else { j.to + 1 }, _ => j.from + 101 }
+            d.set_course(mut b, mut ears, there)
+        }
+        _ => false
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the bot
+
+/// What the computer does at a desk. It presses A at useful things, and it goes on through the list.
+/// True when the story waits for a frame, a room or a sale, so the computer keeps its coins and its minerals.
+fn in_saves(b: Book) -> bool { let deed = STEP[b.step.to_u64()].deed; deed == .Built || deed == .Sold }
+/// True when the story waits for a build or a sale that is not possible now.
+fn in_short(b: Book) -> bool {
+    if !in_saves(b) { return false }
+    if STEP[b.step.to_u64()].deed == .Sold { return b.in_hold() == 0 }
+    let what = STEP[b.step.to_u64()].what
+    if what >= 100 && what < 999 { in_frame_why(b) != "" } else { in_next_room(b) == R_NONE }
+}
+/// How the computer sells a mineral: 0 is not at all, 1 is one by one, 2 is all of it.
+fn in_sells(b: Book, ore: u32) -> u32 {
+    let n = b.hold[ore.to_u64()]
+    let next = std.num.min(FRAMES - 1, b.ship.frame.to_u64() + 1)
+    let sold = STEP[b.step.to_u64()].deed == .Sold
+    if FRAME[next].ore == ore && b.lit() + 3 >= FRAME[next].after {
+        // This one is for the next frame.
+        let others: u32 = 0
+        for i in 0..ORES { if i.to_u32() != ore { others += b.hold[i] } }
+        return if sold && others < 6 || n > FRAME[next].many + 12 { 1 } else { 0 }
+    }
+    let full = b.in_hold() * 10 > b.ship.hold() * 6
+    if n > 24 || sold || full && n > 8 || in_short(b) && n > 14 { 2 } else { 0 }
+}
+fn Desk.bot(d: Desk, b: Book, beat: bool) -> rk.Hand {
+    let none = rk.Hand {}
+    if !beat || d.age < 0.5 { return none }
+    if d.kind == DK_YARD { return d.yard_bot(b) }
+    if d.dice.mode != DC_OFF { return d.dice_bot(b, beat) }
+    let list = d.things(b)
+    let turn = (d.age * 2.2).to_u32()
+    let tabs = d.tabs().len().to_u32()
+    // Two seconds of looking, then the next tab, then the end.
+    if list.len() == 0 && turn > 3 || d.did > 9 || turn > 44 { return rk.Hand { b_hit: true } }
+    if list.len() == 0 { return if tabs > 1 && turn < 3 { rk.Hand { r_hit: true } } else { rk.Hand { b_hit: true } } }
+    let e = list[std.num.min(list.len() - 1, d.at)].clone()
+    let use_ = e.why == "" && e.a != "" && turn % 2 == 0
+    let press = match d.kind {
+        // Sell what the workshop does not need: finds, goods, and much of a mineral.
+        DK_TRADER | DK_COUNTER => d.tab == 0 && e.pic == PIC_ITEM && (e.id >= ORES.to_u32() && e.id != 25 || e.id < ORES.to_u32() && in_sells(b, e.id) > 0) || d.tab == 1 && e.id == 25 && b.hold[25] == 0
+        DK_SHOP => d.did < 3 && !in_saves(b)
+        DK_BO => d.did < 2 && !in_saves(b) && (d.tab != 1 || b.gadgets[e.id.to_u64()] < 3)
+        DK_ARMS => d.tab == 0 && d.did < 2 && e.mark == 0
+        // With no coins for the story it goes where a contract leads.
+        DK_BOARD => d.tab == 0 && d.did < 2 || d.tab == 1 && (e.mark == 1 || b.course == 0 && in_short(b) && d.at < b.jobs.len() && b.jobs[d.at].to < 30 && (b.jobs[d.at].kind == J_HUNT || b.jobs[d.at].kind == J_RESCUE || b.jobs[d.at].kind == J_BRING))
+        DK_LAB => b.have(e.ore) > 30
+        DK_GRUB => d.did < 1 && !in_saves(b)
+        // It drinks when it did not eat, and it plays when it can lose the stake.
+        DK_RUMOUR => d.did < 2 && !in_saves(b) && (d.tab == 0 && b.meal == 0 && d.did < 1 || d.tab == 1 && b.coins > e.coins * 5 && d.at.to_u32() == b.day / 3 % 3)
+        DK_COOK | DK_GROW | DK_PETS | DK_SONGS => d.did < 1
+        _ => false
+    }
+    if use_ && press { return if d.kind == DK_TRADER && d.tab == 0 && (e.id >= ORES.to_u32() || in_sells(b, e.id) == 2) { rk.Hand { c_hit: true, c: true } } else { rk.Hand { a_hit: true, a: true } } }
+    // The hand rests between two times of the same thing.
+    if press && e.why == "" && e.a != "" { return none }
+    if d.at + 1 < list.len() { return rk.Hand { x: 1.0, step_x: 1 } }
+    if d.tab.to_u32() + 1 < tabs { return rk.Hand { r_hit: true, r: true } }
+    rk.Hand { b_hit: true, b: true }
+}

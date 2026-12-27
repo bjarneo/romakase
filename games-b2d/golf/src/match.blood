@@ -1,0 +1,772 @@
+/// A round: whose turn it is, how a stroke is made, what counts, and where the camera looks.
+namespace game
+
+@derive(Copy, Eq, Show)
+enum Mode { Round, Tour, Practice, Demo }
+@derive(Copy, Eq, Show)
+enum Phase {
+    /// The flight over the hole, from the cup to the tee.
+    Fly
+    Aim
+    Load
+    Swing
+    Watch
+    /// What the stroke gave.
+    After
+    /// The score card between two holes, and the end of the round.
+    Card
+    End
+}
+
+struct Player {
+    who: u64
+    bot: bool
+    skill: f32
+    f: Figure
+    /// Strokes on this hole, and the strokes of all holes.
+    strokes: u32
+    score: Vec<u32>
+    done: bool
+    /// Where the last stroke began, and where the ball lay still at last.
+    bx: f32
+    by: f32
+    rx: f32
+    ry: f32
+    /// It hit the ball itself: then water costs a stroke.
+    own: bool
+    /// The power of its last stroke here: a mark on the bar.
+    last: f32
+    /// It lay on another ball at the stroke: they do not touch until they are free.
+    ghost: bool
+    /// A computer player: how it thinks, and when it plays.
+    mind: Bot
+    push: f32
+    late: f32
+    wait: f32
+    /// The place in the round: 1 is the best.
+    place: u32
+    angle: f32
+}
+fn Player.new(who: u64, bot: bool, skill: f32) -> Player {
+    Player { who, bot, skill, f: Figure.new(who, 0.0, 0.0), strokes: 0, score: [], done: false, bx: 0.0, by: 0.0, rx: 0.0, ry: 0.0, own: false, last: -1.0, ghost: false, mind: Bot.new(), push: 1.0, late: 0.0, wait: 1.0, place: 1, angle: 0.0 }
+}
+fn Player.total(p: Player) -> u32 { let n: u32 = 0; for s in p.score { n += s }; n }
+
+@derive(Copy)
+struct Dot { x: f32, y: f32, z: f32 }
+
+struct Match {
+    mode: Mode
+    course: u64
+    /// The hole that is played, and how many the round has.
+    n: u64
+    holes: u64
+    pars: Vec<u32>
+    names: Vec<str>
+    players: Vec<Player>
+    stage: Stage
+    turn: u64
+    phase: Phase
+    t: f32
+    age: f32
+    /// The direction of the stroke, its power, and how long the hand turns already.
+    angle: f32
+    power: f32
+    held: f32
+    fine: f32
+    dots: Vec<Dot>
+    /// The computer plays for the people too: for tests.
+    auto: bool
+    /// The camera.
+    cx: f32
+    cy: f32
+    zoom: f32
+    whole: bool
+    look_x: f32
+    look_y: f32
+    looks: f32
+    shake: rk.Shake
+    /// 1 is the normal speed. It gets slow when the ball rolls to the edge of the cup.
+    slow: f32
+    drama: bool
+    asked: bool
+    clock: f32
+    /// Large words over the picture.
+    big: str
+    small: str
+    big_color: b2d.Color
+    big_t: f32
+    /// The sign that shows whose turn it is.
+    sign: f32
+    /// The person of a tournament is done and looks at the others.
+    over: bool
+    dice: b2d.Random
+    /// Records that this round made, for the last screen.
+    record: bool
+    medal: u32
+    saved: bool
+    roll: f32
+}
+
+/// How good the three rivals are: 0 plays a course in its par, and 1 is ten strokes better.
+fn rivals(course: u64) -> [f32; 3] { match course { 0 => [-0.3, -0.1, 0.1], 1 => [-0.2, 0.05, 0.25], 2 => [-0.1, 0.15, 0.4], _ => [0.0, 0.3, 0.6] } }
+
+fn Match.new(mut g: b2d.Game, a: Art, mut book: Book, mode: Mode, course: u64, from: u64, who: Vec<u64>, seed: u64) -> Match needs { b2d.Host } fails { b2d.Error } {
+    let players: Vec<Player> = []
+    let dice = b2d.Random.new(seed)
+    for w in who { players.push(Player.new(w, mode == .Demo, 0.8)) }
+    if mode == .Tour {
+        // Three others, chosen by chance.
+        let skill = rivals(course)
+        for i in 0..3u64 {
+            let w = dice.below(WHO)
+            loop {
+                let free = true
+                for p in players { if p.who == w { free = false } }
+                if free { break }
+                w = (w + 1) % WHO
+            }
+            players.push(Player.new(w, true, skill[i]))
+        }
+    }
+    let pars: Vec<u32> = []
+    let names: Vec<str> = []
+    for i in 0..9u64 { pars.push(book.par[course * 9 + i]); names.push(book.name[course * 9 + i].clone()) }
+    let stage = Stage.new(mut g, a, book.hole(course * 9 + from))?
+    let m = Match {
+        mode, course, n: from, holes: if mode == .Round || mode == .Tour { 9 } else { 1 }, pars: move pars, names: move names, players: move players, stage: move stage, turn: 0, phase: .Fly, t: 0.0, age: 0.0
+        angle: 0.0, power: 0.0, held: 0.0, fine: 0.0, dots: [], auto: false, cx: 0.0, cy: 0.0, zoom: 1.0, whole: false, look_x: 0.0, look_y: 0.0, looks: 0.0, shake: rk.Shake.new(), slow: 1.0, drama: false, asked: false, clock: 0.0
+        big: "", small: "", big_color: hue(0xFFFFFF), big_t: 9.0, sign: 9.0, over: false, dice, record: false, medal: 0, saved: false, roll: 0.0
+    }
+    m.begin()
+    m
+}
+
+/// Get ready for the hole that is loaded.
+fn Match.begin(mut m: Match) {
+    let (tx, ty) = (m.stage.h.tee_x, m.stage.h.tee_y)
+    for i in 0..m.players.len() {
+        m.players[i].f = Figure.new(m.players[i].who, tx, ty)
+        m.players[i].f.b.st = .Off
+        m.players[i].strokes = 0
+        m.players[i].done = false
+        m.players[i].last = -1.0
+        m.players[i].wait = 1.2 + i.to_f32() * 0.9
+        m.players[i].mind.on = false
+    }
+    m.stage.time = m.dice.range(0.0, 20.0)
+    m.phase = .Fly
+    m.t = 0.0
+    m.whole = false
+    m.drama = false
+    m.over = false
+    m.slow = 1.0
+    m.big_t = 9.0
+    m.sign = 9.0
+    m.cx = m.stage.h.cup_x
+    m.cy = m.stage.h.cup_y * Q
+    m.zoom = 1.3
+    // The best of the last hole begins.
+    m.turn = 0
+    if m.mode == .Round && m.n > 0 {
+        let k = m.n - 1
+        for i in 0..m.players.len() { if m.players[i].score.len() > k && m.players[i].score[k] < m.players[m.turn].score[k] { m.turn = i } }
+    }
+    m.to_tee(m.turn)
+    m.angle = m.stage.h.hint(tx, ty)
+}
+fn Match.to_tee(mut m: Match, i: u64) {
+    // In a tournament all stand side by side at the tee, and go through each other.
+    let b = Ball.new(m.stage.h.tee_x, m.stage.h.tee_y)
+    b.z = m.stage.h.up(b.x, b.y)
+    m.players[i].f.b = b
+    m.players[i].rx = b.x
+    m.players[i].ry = b.y
+    m.players[i].bx = b.x
+    m.players[i].by = b.y
+    m.players[i].f.show = 0.0
+}
+/// Load the next hole. It takes a moment: the picture is closed then.
+fn Match.next_hole(mut m: Match, mut g: b2d.Game, a: Art, mut book: Book) needs { b2d.Host } fails { b2d.Error } {
+    m.n += 1
+    m.stage.ground.free(mut g)
+    m.stage = Stage.new(mut g, a, book.hole(m.course * 9 + m.n))?
+    m.begin()
+}
+
+fn Match.par(m: Match) -> u32 { m.pars[m.n] }
+/// Strokes above or below par, over all holes that are done.
+fn Match.under(m: Match, p: Player) -> i32 {
+    let v: i32 = 0
+    for i in 0..p.score.len() { v += p.score[i].to_i32() - (if m.mode == .Practice || m.mode == .Demo { m.par() } else { m.pars[i] }).to_i32() }
+    v
+}
+fn rel(v: i32) -> str { if v == 0 { "Par" } else if v > 0 { "+${v}" } else { "${v}" } }
+fn result_name(strokes: u32, par: u32) -> str {
+    if strokes == 1 { return "Hole in one!" }
+    let d = strokes.to_i32() - par.to_i32()
+    if d <= -3 { "Albatross!" } else if d == -2 { "Eagle!" } else if d == -1 { "Birdie!" } else if d == 0 { "Par" } else if d == 1 { "Bogey" } else if d == 2 { "Double bogey" } else { "${d} over par" }
+}
+
+fn Match.shout(mut m: Match, big: str, small: str, color: b2d.Color) { m.big = big.clone(); m.small = small.clone(); m.big_color = color; m.big_t = 0.0 }
+
+// ---------------------------------------------------------------------------------------------- the balls
+
+/// Move all balls for one short step.
+fn Match.step(mut m: Match, mut g: b2d.Game, s: Sounds) needs { b2d.Host } {
+    for i in 0..m.players.len() {
+        let f = m.players[i].f
+        if f.b.st == .Off { continue }
+        let (x, y, was) = (f.b.x, f.b.y, f.b.st)
+        m.stage.h.step(mut f.b, m.stage.time)
+        if f.b.st == .Roll || f.b.st == .Rest { f.roll(f.b.x - x, f.b.y - y) }
+        m.players[i].f = f
+        m.tell(mut g, s, f.b, i)
+        if f.b.st != was { m.changed(mut g, s, i, was) }
+    }
+    m.stage.time += DT
+    if m.mode != .Round || m.players.len() < 2 { return }
+    // Balls push each other.
+    for i in 0..m.players.len() {
+        for j in i + 1..m.players.len() {
+            let (a, b) = (m.players[i].f.b, m.players[j].f.b)
+            if (a.st != .Roll && a.st != .Rest) || (b.st != .Roll && b.st != .Rest) || std.f32.abs(a.z - b.z) > 20.0 { continue }
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let d = std.f32.hypot(dx, dy)
+            if d >= BALL * 2.0 { continue }
+            if m.players[i].ghost || m.players[j].ghost || d < BALL * 2.0 - 11.0 { continue }
+            let (nx, ny) = (dx / rk.max(d, 0.01), dy / rk.max(d, 0.01))
+            let come = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+            let over = (BALL * 2.0 - d) * 0.5
+            a.x -= nx * over
+            a.y -= ny * over
+            b.x += nx * over
+            b.y += ny * over
+            if come > 0.0 {
+                let k = come * 0.95
+                a.vx -= nx * k
+                a.vy -= ny * k
+                b.vx += nx * k
+                b.vy += ny * k
+                for q in 0..2u32 { let c = if q == 0 { a } else { b }; if c.st == .Rest && c.fast() > 4.0 { c.st = .Roll; c.t = 0.0; c.age = 0.0; c.check = 0.0; c.ox = c.x; c.oy = c.y }; if q == 0 { a = c } else { b = c } }
+                if come > 14.0 {
+                    s.say(mut g, s.knock, 0.3 + come / 500.0, 1.0)
+                    m.stage.burst(mut g, .Star, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, 3, 130.0, hue(0xFFFFFF))
+                    m.players[i].f.squash = 0.8
+                    m.players[j].f.squash = 0.8
+                    let other = if i == m.turn { j } else { i }
+                    m.players[other].f.feel(.Dizzy, 1.0)
+                }
+            }
+            m.players[i].f.b = a
+            m.players[j].f.b = b
+        }
+    }
+    for i in 0..m.players.len() {
+        if !m.players[i].ghost { continue }
+        let near = false
+        for j in 0..m.players.len() { if j != i && m.players[j].f.b.st != .Off && m.players[j].f.b.st != .Cup && std.f32.hypot(m.players[j].f.b.x - m.players[i].f.b.x, m.players[j].f.b.y - m.players[i].f.b.y) < BALL * 2.0 + 1.0 { near = true } }
+        if !near { m.players[i].ghost = false }
+    }
+}
+
+/// A ball came to rest, went in, or got lost.
+fn Match.changed(mut m: Match, mut g: b2d.Game, s: Sounds, i: u64, was: State) needs { b2d.Host } {
+    let st = m.players[i].f.b.st
+    if st == .Rest {
+        let b = m.players[i].f.b
+        let on = m.stage.h.zone_at(b.x, b.y, m.stage.time)
+        if on == 99 || m.stage.h.zones[on].period <= 0.0 { m.players[i].rx = b.x; m.players[i].ry = b.y }
+    }
+    if st == .Cup {
+        let own = i == m.turn || m.mode == .Round
+        s.say(mut g, s.cup, if own { 1.0 } else { 0.5 }, 1.0)
+        m.players[i].done = true
+        let n = if m.players[i].strokes < 1 { 1 } else { m.players[i].strokes }
+        m.players[i].score.push(n)
+        m.players[i].f.feel(.Proud, 4.0)
+        m.stage.burst(mut g, .Paper, m.stage.h.cup_x, m.stage.h.cup_y, if own { if n == 1 { 110 } else { 44 } } else { 16 }, 150.0, hue(0xFFFFFF))
+        m.stage.crowd.joy = if own { 2.4 } else { 0.9 }
+        if own && m.mode != .Demo {
+            s.say(mut g, s.ding, 0.55, if n == 1 { 1.3 } else { 1.0 })
+            s.say(mut g, s.clap, if n < m.par() { 0.75 } else { 0.4 }, 1.0)
+            if n == 1 { s.say(mut g, s.win, 0.8, 1.0); m.shake.add(8.0) }
+            let name = who_name(m.players[i].who)
+            m.shout(result_name(n, m.par()), if m.players.len() > 1 { "${name}: ${n} ${if n == 1 { "stroke" } else { "strokes" }}" } else { "${n} ${if n == 1 { "stroke" } else { "strokes" }}" }, if n < m.par() { hue(0xFFD23B) } else if n == m.par() { hue(0x9BF06A) } else { hue(0xFFFFFF) })
+        }
+    }
+    let _ = was
+}
+
+/// Put a lost ball back, and count.
+fn Match.back(mut m: Match, i: u64) {
+    let (x, y) = if m.players[i].own { (m.players[i].bx, m.players[i].by) } else { (m.players[i].rx, m.players[i].ry) }
+    let b = Ball.new(x, y)
+    b.z = m.stage.h.up(x, y)
+    m.players[i].f.b = b
+    m.players[i].f.show = 0.0
+    m.players[i].f.feel(.Sad, 1.3)
+    if m.players[i].own { m.players[i].strokes += 1 }
+}
+/// After the last stroke that is possible, a player writes one more and goes on.
+fn Match.enough(mut m: Match, i: u64) -> bool {
+    if m.players[i].done || m.players[i].strokes < LIMIT { return false }
+    m.players[i].done = true
+    m.players[i].score.push(LIMIT + 1)
+    m.players[i].f.b.st = .Off
+    true
+}
+fn Match.quiet(m: Match) -> bool {
+    for p in m.players { if p.f.b.moves() || p.f.b.st == .Wet || p.f.b.st == .Out { return false } }
+    true
+}
+fn Match.all_done(m: Match) -> bool { for p in m.players { if !p.done { return false } }; true }
+
+/// Hit the ball of a player.
+fn Match.hit(mut m: Match, mut g: b2d.Game, s: Sounds, i: u64, angle: f32, power: f32) needs { b2d.Host } {
+    let b = m.players[i].f.b
+    // A lost ball comes back to this place. A raft is no such place, because it swims away.
+    let on = m.stage.h.zone_at(b.x, b.y, m.stage.time)
+    if on == 99 || m.stage.h.zones[on].period <= 0.0 { m.players[i].bx = b.x; m.players[i].by = b.y }
+    m.players[i].own = true
+    m.players[i].strokes += 1
+    m.players[i].last = power
+    b.hit(angle, speed_of(power))
+    m.players[i].f.b = b
+    m.players[i].f.squash = 0.4 + power * 0.6
+    for j in 0..m.players.len() {
+        if j == i { continue }
+        m.players[j].own = false
+        if m.mode == .Round && m.players[j].f.b.st != .Off && m.players[j].f.b.st != .Cup && std.f32.hypot(m.players[j].f.b.x - b.x, m.players[j].f.b.y - b.y) < BALL * 2.0 - 1.0 { m.players[i].ghost = true }
+    }
+    let own = i == m.turn || m.mode == .Round
+    s.say(mut g, s.putt, (0.35 + power * 0.65) * (if own { 1.0 } else { 0.4 }), 0.9 + power * 0.25)
+    if power > 0.75 && own { s.say(mut g, s.swing, 0.4, 0.8); m.stage.burst(mut g, .Puff, b.x, b.y, 4, 70.0, hue(0xFFFFFF)) }
+}
+
+/// Computer players of a tournament think and play by themselves, while the player aims.
+fn Match.others(mut m: Match, mut g: b2d.Game, s: Sounds, dt: f32) needs { b2d.Host } {
+    if m.mode != .Tour && m.mode != .Demo { return }
+    // Nobody is ahead of the person: the others play after the stroke.
+    let me: u32 = if m.mode == .Tour { if m.players[0].done { 99 } else { m.players[0].strokes } } else { 99 }
+    let work: u64 = 2
+    for i in 0..m.players.len() {
+        if !m.players[i].bot || m.players[i].done { continue }
+        let b = m.players[i].f.b
+        if b.st == .Off {
+            // Come to the tee when it is free.
+            let free = m.players[i].strokes < me
+            for j in 0..m.players.len() { let q = m.players[j].f.b; if j != i && q.st != .Off && q.st != .Cup && std.f32.hypot(q.x - m.stage.h.tee_x, q.y - m.stage.h.tee_y) < 60.0 { free = false } }
+            if free { m.to_tee(i); m.players[i].wait = 0.35 }
+            continue
+        }
+        if b.st == .Wet || b.st == .Out { if b.t > 0.9 { m.back(i); let _ = m.enough(i) }; continue }
+        if b.st != .Rest { m.players[i].mind.on = false; continue }
+        if m.enough(i) { continue }
+        if m.players[i].strokes >= me { continue }
+        m.players[i].wait -= dt
+        if m.players[i].wait > 0.0 { continue }
+        let dice = m.dice
+        if !m.players[i].mind.on {
+            let (when, skill) = (m.stage.time + 0.95, m.players[i].skill)
+            // No nearer than before: hit harder.
+            let p = m.players[i]
+            let more = if p.strokes > 0 && m.stage.h.to_cup(b.x, b.y) > m.stage.h.to_cup(p.bx, p.by) - 50.0 { p.push * 1.3 } else { 1.0 }
+            m.players[i].push = more
+            m.players[i].mind.start(m.stage.h, b, when, 0.3 + skill * 0.4, human_tries(skill), mut dice)
+            m.players[i].late = dice.range(0.0, human_late(skill))
+        } else if m.stage.time >= m.players[i].mind.when + m.players[i].late {
+            let (angle, power) = m.players[i].mind.human(m.players[i].skill, m.players[i].push, mut dice)
+            m.players[i].mind.on = false
+            m.players[i].wait = 0.5
+            m.hit(mut g, s, i, angle, power)
+        } else if work > 0 { let _ = m.players[i].mind.think(m.stage.h, 1, mut dice); work -= 1; m.players[i].angle = m.players[i].mind.best.angle }
+        m.dice = dice
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- a turn
+
+fn Match.go(mut m: Match, phase: Phase) { m.phase = phase; m.t = 0.0 }
+
+/// The next player is the next one in the circle who is not done.
+fn Match.next_turn(mut m: Match) {
+    if m.all_done() {
+        m.place()
+        m.go(if m.mode == .Demo { .End } else { .Card })
+        return
+    }
+    if m.mode == .Tour {
+        // The people are done: watch the others.
+        if m.players[0].done { m.over = true; m.go(.Watch); return }
+        m.turn = 0
+    } else {
+        for k in 1..m.players.len() + 1 {
+            let i = (m.turn + k) % m.players.len()
+            if !m.players[i].done { m.turn = i; break }
+        }
+    }
+    m.aim_now()
+}
+fn Match.aim_now(mut m: Match) {
+    let i = m.turn
+    if m.players[i].f.b.st == .Off { m.to_tee(i) }
+    let b = m.players[i].f.b
+    m.angle = m.stage.h.hint(b.x, b.y)
+    m.power = 0.0
+    m.big_t = 9.0
+    m.held = 0.0
+    m.looks = 0.0
+    m.whole = false
+    m.sign = if m.mode == .Round && m.players.len() > 1 { 0.0 } else { 9.0 }
+    m.players[i].mind.on = false
+    m.go(.Aim)
+}
+
+/// The places after a hole: equal scores have the same place.
+fn Match.place(mut m: Match) {
+    for i in 0..m.players.len() {
+        let n: u32 = 1
+        for j in 0..m.players.len() { if m.players[j].total() < m.players[i].total() { n += 1 } }
+        m.players[i].place = n
+    }
+}
+
+/// One frame. Returns true when the score card is read and the next hole has to be loaded.
+fn Match.update(mut m: Match, mut g: b2d.Game, mut s: Sounds, hand: rk.Hand, v: rk.View) -> bool needs { b2d.Host } {
+    let dt = rk.min(g.dt(), 0.05)
+    m.t += dt
+    m.age += dt
+    m.big_t += dt
+    m.sign += dt
+    m.shake.update(g)
+    let want_next = false
+    // The rest of the tournament goes twice as fast when the player waits for it.
+    let rush = m.over && m.phase == .Watch && m.t > 0.6
+    m.clock += rk.min(dt * m.slow * (if rush { 2.2 } else { 1.0 }), 0.1)
+    while m.clock >= DT { m.clock -= DT; m.step(mut g, s) }
+    for i in 0..m.players.len() {
+        let f = m.players[i].f
+        f.show = rk.min(1.0, f.show + dt * 5.0)
+        let here = i == m.turn && (m.phase == .Aim || m.phase == .Load)
+        let (lx, ly) = if here { (f.b.x + std.f32.cos(m.angle) * 100.0, f.b.y + std.f32.sin(m.angle) * 100.0) } else if f.b.st == .Rest && i != m.turn && m.turn < m.players.len() { (m.players[m.turn].f.b.x, m.players[m.turn].f.b.y) } else { (m.stage.h.cup_x, m.stage.h.cup_y) }
+        f.update(m.stage.h, dt, lx, ly)
+        if here && m.phase == .Load && f.hold <= 0.0 { f.mood = .Strain }
+        m.players[i].f = f
+    }
+    if m.phase != .Fly { m.others(mut g, s, dt) }
+    m.lost()
+
+    match m.phase {
+        .Fly => {
+            let end: f32 = if m.mode == .Demo { 0.1 } else { 3.4 }
+            if m.t > end || (m.t > 0.5 && hand.a_hit) {
+                if m.mode == .Demo { m.go(.Watch) } else { m.aim_now() }
+            }
+        }
+        .Aim => { m.aim(mut g, s, hand, dt) }
+        .Load => {
+            m.power = bar(m.t)
+            m.trace(m.power)
+            if m.auto {
+                if m.stage.time >= m.players[m.turn].mind.when - 0.15 { m.power = m.players[m.turn].mind.best.power; m.go(.Swing) }
+            } else if hand.b_hit { s.say(mut g, s.tick, 0.5, 0.8); m.go(.Aim) }
+            else if !hand.a { m.go(.Swing) }
+        }
+        .Swing => {
+            if m.t >= 0.15 {
+                m.hit(mut g, s, m.turn, m.angle, m.power)
+                m.asked = false
+                m.drama = false
+                m.go(.Watch)
+            }
+        }
+        .Watch => { m.watch(mut g, s) }
+        .After => {
+            let long: f32 = if m.players[m.turn].done { 1.75 } else if m.big_t < 1.5 { 1.2 } else { 0.12 }
+            if m.t > long || (m.t > 0.5 && hand.a_hit) { m.next_turn() }
+        }
+        .Card => {
+            let last = m.n + 1 >= m.holes
+            if m.t > 0.6 && (hand.a_hit || (m.auto && m.t > 1.5)) {
+                s.say(mut g, s.choose, 0.7, 1.0)
+                if m.holes == 1 || last { m.go(.End); if m.mode != .Practice { s.say(mut g, s.fan, 0.8, 1.0) } } else { want_next = true }
+            }
+        }
+        .End => {}
+    }
+    // Look around, the whole hole, and the camera.
+    if m.phase == .Aim || m.phase == .Load { if hand.c_hit { m.whole = !m.whole; s.say(mut g, s.tick, 0.5, 1.2) } }
+    m.camera(v, dt)
+    let b = m.players[m.turn].f.b
+    m.stage.crowd.x = b.x
+    m.stage.crowd.y = b.y * Q
+    let near = std.f32.hypot(b.x - m.stage.h.cup_x, b.y - m.stage.h.cup_y)
+    let up: f32 = if near < 120.0 && b.st != .Off || (m.phase == .Card || m.phase == .After) { 1.0 } else { 0.0 }
+    m.stage.flag += (up - m.stage.flag) * rk.ease(6.0, dt)
+    m.stage.update(mut g, dt * m.slow)
+    // The loops of sound: how fast the ball rolls, how near it is to the cup, and the power of the stroke.
+    let fast: f32 = 0.0
+    for p in m.players { if p.f.b.st == .Roll && !p.f.b.air { fast = rk.max(fast, p.f.b.fast()) } }
+    let rise = m.drama && b.st == .Roll
+    m.roll = rk.clamp(fast / 900.0, 0.0, 0.8)
+    s.update_from(mut g, dt, m, rise, near)
+    want_next
+}
+/// The bar goes up and down while the button is down.
+fn bar(t: f32) -> f32 {
+    let k = std.f32.fract(t * 0.55) * 2.0
+    let x = if k < 1.0 { k } else { 2.0 - k }
+    // Slower at the start: short strokes need the most care.
+    x * (0.55 + 0.45 * x)
+}
+
+fn Match.lost(mut m: Match) {
+    for i in 0..m.players.len() {
+        if m.players[i].bot || m.phase == .Watch { continue }
+        let b = m.players[i].f.b
+        if (b.st == .Wet || b.st == .Out) && b.t > 0.9 { m.players[i].own = false; m.back(i) }
+    }
+}
+
+fn Match.aim(mut m: Match, mut g: b2d.Game, s: Sounds, hand: rk.Hand, dt: f32) needs { b2d.Host } {
+    let b = m.players[m.turn].f.b
+    // Something moved the ball: wait until it lies still.
+    if b.st != .Rest { m.dots.clear(); return }
+    if m.auto {
+        let i = m.turn
+        let dice = m.dice
+        if !m.players[i].mind.on {
+            let (when, skill) = (m.stage.time + 1.7, m.players[i].skill)
+            m.players[i].mind.start(m.stage.h, b, when, skill, 40, mut dice)
+        }
+        let _ = m.players[i].mind.think(m.stage.h, 2, mut dice)
+        m.dice = dice
+        let best = m.players[i].mind.best
+        m.angle += rk.turn_to(m.angle, best.angle) * rk.ease(6.0, dt)
+        if m.stage.time > m.players[i].mind.when - 0.75 { m.angle = best.angle; m.go(.Load) }
+        m.trace(0.5)
+        return
+    }
+    if hand.b {
+        // Look around with the camera.
+        m.looks = 1.0
+        m.look_x += hand.x * dt * 760.0
+        m.look_y += hand.y * dt * 760.0
+    } else {
+        m.looks = rk.max(0.0, m.looks - dt * 3.0)
+        if m.looks <= 0.0 { m.look_x = m.cx; m.look_y = m.cy }
+        // A short touch turns a little, and a long one turns fast.
+        if std.f32.abs(hand.x) > 0.3 { m.held += dt; m.angle += hand.x * dt * rk.min(2.6, 0.35 + m.held * 3.2) } else { m.held = 0.0 }
+        if std.f32.abs(hand.y) > 0.3 { m.fine += dt; m.angle += hand.y * dt * rk.min(0.5, 0.10 + m.fine * 0.25) } else { m.fine = 0.0 }
+        if hand.l_hit { m.angle -= 0.01745; s.say(mut g, s.tick, 0.4, 1.0) }
+        if hand.r_hit { m.angle += 0.01745; s.say(mut g, s.tick, 0.4, 1.0) }
+        if hand.a_hit { m.go(.Load); m.power = 0.0 }
+    }
+    m.trace(0.5)
+}
+
+/// The dots of the way: the real ball on a copy, for the first part only.
+fn Match.trace(mut m: Match, power: f32) {
+    m.dots.clear()
+    let b = m.players[m.turn].f.b
+    b.hit(m.angle, speed_of(rk.max(power, 0.05)))
+    let (way, next): (f32, f32) = (0.0, 26.0)
+    let time = m.stage.time
+    for _ in 0..240u32 {
+        let (x, y) = (b.x, b.y)
+        m.stage.h.step(mut b, time)
+        time += DT
+        if b.st != .Roll { break }
+        way += std.f32.hypot(b.x - x, b.y - y)
+        if way >= next { m.dots.push(Dot { x: b.x, y: b.y, z: b.z }); next += 21.0 }
+        if way > 250.0 { break }
+    }
+}
+
+fn Match.watch(mut m: Match, mut g: b2d.Game, s: Sounds) needs { b2d.Host } {
+    let i = m.turn
+    if m.mode == .Demo { if m.all_done() { m.place(); if m.t > 1.0 { m.go(.End) } }; return }
+    if m.over {
+        // Follow one of the others until all are done.
+        if m.players[m.turn].done || m.turn == 0 { for k in 0..m.players.len() { if !m.players[k].done { m.turn = k; break } } }
+        if m.all_done() { if m.stage.crowd.joy <= 0.3 { m.next_turn() } }
+        return
+    }
+    let b = m.players[i].f.b
+    // Near the cup and slow: ask how it ends. If it is close, the time gets slow and the sound rises.
+    let near = std.f32.hypot(b.x - m.stage.h.cup_x, b.y - m.stage.h.cup_y)
+    if b.st == .Roll && !m.asked && near < 105.0 && b.fast() < 260.0 {
+        m.asked = true
+        let q = b
+        let time = m.stage.time
+        let (least, slow): (f32, f32) = (999.0, 0.0)
+        for _ in 0..900u32 {
+            m.stage.h.step(mut q, time)
+            time += DT
+            let d = std.f32.hypot(q.x - m.stage.h.cup_x, q.y - m.stage.h.cup_y)
+            if d < least { least = d; slow = q.fast() }
+            if !q.moves() { break }
+        }
+        m.drama = q.st == .Cup || (least < CUP + 26.0 && slow < 330.0)
+    }
+    if near > 170.0 { m.asked = false; m.drama = false }
+    let to: f32 = if m.drama && b.st == .Roll { rk.mix(0.34, 0.8, rk.clamp((near - 25.0) / 90.0, 0.0, 1.0)) } else { 1.0 }
+    m.slow += (to - m.slow) * rk.ease(12.0, rk.min(g.dt(), 0.05))
+    if b.st == .Cup { m.drama = false; m.slow = 1.0; m.go(.After); return }
+    if b.st == .Wet || b.st == .Out {
+        if b.t < 1.05 { if b.t > 0.25 && m.big_t > 2.0 { m.shout(if b.st == .Wet { ["Splash!", "Splash!", "Lost in space!", "Into the chocolate!"][m.course] } else { "Over the edge!" }, "One more stroke", hue(0x8FE3FF)); s.say(mut g, s.sad, 0.5, 1.0) }; return }
+        m.back(i)
+    }
+    // Others that the ball pushed into the water go back without a stroke.
+    for j in 0..m.players.len() { let q = m.players[j].f.b; if j != i && !m.players[j].bot && (q.st == .Wet || q.st == .Out) && q.t > 0.9 { m.back(j) } }
+    let still = true
+    for j in 0..m.players.len() { let q = m.players[j].f.b; if !m.players[j].bot && (q.moves() || q.st == .Wet || q.st == .Out) { still = false } }
+    if !still { return }
+    if m.drama { m.drama = false; m.slow = 1.0; m.players[i].f.feel(.Sad, 1.2); m.stage.crowd.fright = 0.9; if near < CUP + 40.0 { m.shout("So close!", "", hue(0xFFFFFF)) } }
+    m.slow = 1.0
+    if m.enough(i) { m.shout("Eight is enough", "On to the next one", hue(0xFFFFFF)); s.say(mut g, s.sad, 0.6, 1.0) }
+    m.go(.After)
+}
+
+// ---------------------------------------------------------------------------------------------- the camera
+
+/// The least and the largest place for the camera, so that it does not show too much beside the hole.
+fn Match.hold_in(m: Match, v: rk.View, zoom: f32, x: f32, y: f32) -> (f32, f32) {
+    let h = m.stage.h
+    let (w, high) = (v.w / zoom * 0.5, v.h / zoom * 0.5)
+    let (x0, x1) = (h.x0 - 70.0, h.x1 + 70.0)
+    // The signs at the top and at the bottom take some room.
+    let (y0, y1) = (h.y0 * Q - 60.0 - 86.0 / zoom, h.y1 * Q + 44.0 + 84.0 / zoom)
+    let cx = if x1 - x0 < w * 2.0 { (x0 + x1) * 0.5 } else { rk.clamp(x, x0 + w, x1 - w) }
+    let cy = if y1 - y0 < high * 2.0 { (y0 + y1) * 0.5 } else { rk.clamp(y, y0 + high, y1 - high) }
+    (cx, cy)
+}
+/// The zoom that shows the whole hole.
+fn Match.all_zoom(m: Match, v: rk.View) -> f32 {
+    let h = m.stage.h
+    rk.min(v.w / (h.x1 - h.x0 + 140.0), (v.h - 170.0) / ((h.y1 - h.y0) * Q + 104.0))
+}
+
+fn Match.camera(mut m: Match, v: rk.View, dt: f32) {
+    let all = m.all_zoom(v)
+    let play = rk.clamp(all, 1.12, 1.42)
+    let b = m.players[m.turn].f.b
+    let (zoom, x, y, speed): (f32, f32, f32, f32) = (play, b.x, b.y * Q, 4.5)
+    match m.phase {
+        .Fly => {
+            let k = rk.smooth(rk.clamp((m.t - 0.5) / 2.3, 0.0, 1.0))
+            let (tx, ty) = (m.stage.h.tee_x, m.stage.h.tee_y * Q)
+            let mid = std.f32.sin(k * 3.14159)
+            zoom = rk.mix(1.5, play, k) * (1.0 - mid * 0.30)
+            if m.mode == .Demo { zoom = play }
+            let (px, py) = m.hold_in(v, zoom, rk.mix(m.stage.h.cup_x, tx, k), rk.mix(m.stage.h.cup_y * Q, ty, k))
+            m.zoom = zoom
+            m.cx = px
+            m.cy = py
+            return
+        }
+        .Aim => {
+            let (dy, dx) = std.f32.sin_cos(m.angle)
+            x += dx * 150.0
+            y += dy * 120.0
+            if m.sign < 1.0 { speed = 6.0 }
+        }
+        .Load => { let (dy, dx) = std.f32.sin_cos(m.angle); x += dx * 150.0; y += dy * 120.0; zoom = play * 1.03 }
+        .Swing => { let (dy, dx) = std.f32.sin_cos(m.angle); x += dx * 150.0; y += dy * 120.0 }
+        .Watch => {
+            x += b.vx * 0.32
+            y += b.vy * 0.26
+            if b.st == .Ride { let q = m.stage.h.things[b.ride]; if q.kind == .Cannon { x = q.b; y = q.c * Q; speed = 2.4 } }
+            if b.st == .Cup { x = m.stage.h.cup_x; y = m.stage.h.cup_y * Q }
+            if m.drama { zoom = play * 1.55; x = (b.x + m.stage.h.cup_x) * 0.5; y = (b.y + m.stage.h.cup_y) * 0.5 * Q - 14.0; speed = 5.0 }
+            if m.over || m.mode == .Demo { zoom = rk.max(all, 0.8); speed = 2.0 }
+            if m.mode == .Demo { zoom = play * 0.92; speed = 0.9 }
+        }
+        .After => { if b.st == .Cup { x = m.stage.h.cup_x; y = m.stage.h.cup_y * Q - 20.0; zoom = play * 1.32 } }
+        _ => { x = m.stage.h.cup_x; y = m.stage.h.cup_y * Q; zoom = play * 0.95; speed = 1.4 }
+    }
+    if m.whole && (m.phase == .Aim || m.phase == .Load) { zoom = rk.min(all, play); x = (m.stage.h.x0 + m.stage.h.x1) * 0.5; y = (m.stage.h.y0 + m.stage.h.y1) * 0.5 * Q; speed = 8.0 }
+    if m.looks > 0.0 {
+        let (lx, ly) = m.hold_in(v, zoom, m.look_x, m.look_y)
+        m.look_x = lx
+        m.look_y = ly
+        x = lx
+        y = ly
+        speed = 14.0
+    }
+    if !(m.drama && m.phase == .Watch) && m.phase != .After { let (hx, hy) = m.hold_in(v, zoom, x, y); x = hx; y = hy }
+    let k = rk.ease(speed, dt)
+    m.zoom += (zoom - m.zoom) * rk.ease(speed * 0.8, dt)
+    m.cx += (x - m.cx) * k
+    m.cy += (y - m.cy) * k
+}
+
+fn Sounds.update_from(mut s: Sounds, mut g: b2d.Game, dt: f32, m: Match, rise: bool, near: f32) needs { b2d.Host } {
+    let load: f32 = if m.phase == .Load { 0.16 } else { 0.0 }
+    s.update(mut g, dt, m.roll * 0.5 * m.slow, if rise { 0.34 } else { 0.0 }, 1.0 + 1.1 * (1.0 - rk.clamp(near / 110.0, 0.0, 1.0)), load, 0.8 + m.power * 1.4)
+}
+
+// ---------------------------------------------------------------------------------------------- the picture
+
+fn Match.draw(m: Match, mut g: b2d.Game, a: Art, v: rk.View) needs { b2d.Host } {
+    v.camera(mut g, m.cx + m.shake.x * 0.6, m.cy + m.shake.y * 0.6, m.zoom, 0.0)
+    let who: Vec<Figure> = []
+    for p in m.players { who.push(p.f) }
+    let aims = (m.phase == .Aim || m.phase == .Load || m.phase == .Swing) && m.players[m.turn].f.b.st == .Rest
+    m.stage.draw_ground(mut g, a, who)
+    if aims && m.phase != .Swing { m.draw_dots(mut g) }
+    m.stage.draw(mut g, a, who, if m.phase == .Aim || m.phase == .Load { m.turn } else { 99 })
+    if aims { m.club(mut g, a) }
+}
+
+fn Match.draw_dots(m: Match, mut g: b2d.Game) needs { b2d.Host } {
+    let n = m.dots.len()
+    let go = std.f32.fract(m.age * 1.6)
+    let c = who_color(m.players[m.turn].who)
+    for round in 0..2u32 {
+        for i in 0..n {
+            let d = m.dots[i]
+            let k = 1.0 - i.to_f32() / 12.0
+            if k <= 0.04 { continue }
+            let next = if i + 1 < n { m.dots[i + 1] } else { d }
+            let (x, y) = (rk.mix(d.x, next.x, go), rk.mix(d.y * Q - d.z, next.y * Q - next.z, go))
+            let r = 3.0 + 3.6 * k
+            if round == 0 { g.color(hue(rk.INK).with_alpha(rk.min(1.0, k * 2.0))); g.circle(x, y, r + 2.6) }
+            else { g.color(hue(0xFFFFFF).mix(c, 0.25).with_alpha(rk.min(1.0, k * 2.0))); g.circle(x, y, r) }
+        }
+    }
+}
+
+/// The club behind the ball. It goes back while the power loads, and swings through.
+fn Match.club(m: Match, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let b = m.players[m.turn].f.b
+    let (dy, dx) = std.f32.sin_cos(m.angle)
+    let back = match m.phase { .Load => 27.0 + m.power * 46.0, .Swing => rk.mix(27.0 + m.power * 46.0, 14.0, rk.smooth(m.t / 0.15)), _ => 27.0 + std.f32.sin(m.age * 3.0) * 2.0 }
+    let (x, y) = (b.x - dx * back, (b.y - dy * back) * Q - b.z - 4.0)
+    let lift = (back - 27.0) * 0.12
+    g.color(hue(rk.INK).with_alpha(0.25))
+    g.ellipse(x + 7.0, y + 8.0, 16.0, 9.0)
+    // The shaft goes up to a hand that is not on the picture.
+    // It leans to the side when the ball goes away from the player, so that the ball stays free.
+    let lean = rk.max(0.0, -dy)
+    let (tx, ty) = (x - dx * 34.0 + 10.0 + lean * 74.0, y - 104.0 + lean * 40.0 - lift)
+    g.color(hue(rk.INK))
+    g.line_width(10.0)
+    g.line(x, y - lift, tx, ty)
+    g.color(hue(0xD5DEEE))
+    g.line_width(4.5)
+    g.line(x, y - lift, tx, ty)
+    g.color(hue(rk.INK))
+    g.line_width(15.0)
+    g.line(rk.mix(x, tx, 0.7), rk.mix(y - lift, ty, 0.7), tx, ty)
+    g.color(who_color(m.players[m.turn].who))
+    g.line_width(8.0)
+    g.line(rk.mix(x, tx, 0.7), rk.mix(y - lift, ty, 0.7), tx, ty)
+    g.color(hue(0xFFFFFF))
+    g.push()
+    g.move_by(x, y - lift)
+    g.scale(1.0, 0.86)
+    a.put_with(mut g, "club_head", 0.0, 0.0, m.angle + 1.5707963, 0.92, 0.92)
+    g.pop()
+}

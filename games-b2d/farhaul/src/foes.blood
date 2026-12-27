@@ -1,0 +1,836 @@
+/// The monsters: how they live, see, think and fall. What each kind does is in foe_moss.blood and the files beside it,
+/// what they throw is in foe_bad.blood, how they look is in foe_draw.blood, and the guardians are in boss.blood.
+namespace game
+
+const FO_IDLE: u32 = 0
+const FO_WAKE: u32 = 1
+const FO_HUNT: u32 = 2
+const FO_SIGN: u32 = 3
+const FO_ACT: u32 = 4
+const FO_REST: u32 = 5
+/// The last scene of a guardian: it has no life, but it is still there.
+const FO_END: u32 = 9
+
+/// One monster. A guardian is one too, with a kind from BOSS on, and `Ground.boss` has what it plans.
+/// Other parts of the game read x, y, z, r, life, full, kind, awake and under.
+@derive(Copy)
+struct Foe {
+    x: f32
+    y: f32
+    z: f32 = 0.0
+    kind: u32
+    r: f32 = 22.0
+    life: f32
+    full: f32
+    /// A larger one with a crown, which has something good.
+    elder: bool = false
+    awake: bool = false
+    /// It is in the ground or far up: nobody can hit it, and nobody should aim at it.
+    under: bool = false
+    px: f32 = 0.0
+    py: f32 = 0.0
+    hit: f32 = 0.0
+    /// Seconds in this mood, and seconds of life.
+    t: f32 = 0.0
+    age: f32 = 0.0
+    face: f32 = 1.0
+    seed: f32 = 0.0
+    mood: u32 = 0
+    /// What it does while it sees nobody: 0 sleeps, 1 walks around, 2 plays, 3 eats, 4 stands still and hides.
+    play: u32 = 0
+    /// How it moves now, how it wants to move, and how quickly it changes.
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+    wx: f32 = 0.0
+    wy: f32 = 0.0
+    grip: f32 = 9.0
+    /// It ran against something, and it came down from a jump, in this frame.
+    bump: bool = false
+    landed: bool = false
+    /// Where it looks, as an angle, and the point or the direction of its attack.
+    dir: f32 = 0.0
+    ax: f32 = 0.0
+    ay: f32 = 0.0
+    /// Seconds until the next attack, a counter for the steps of an attack, and a side.
+    wait: f32 = 1.0
+    n: u32 = 0
+    m: f32 = 0.0
+    side: f32 = 1.0
+    hx: f32 = 0.0
+    hy: f32 = 0.0
+    hover: f32 = 0.0
+    /// How it looks: see `FoPose`.
+    p: f32 = 0.0
+    p_to: f32 = 0.0
+    q: f32 = 0.0
+    q_to: f32 = 0.0
+    open: f32 = 0.0
+    open_to: f32 = 0.0
+    sign: f32 = 0.0
+    act: f32 = 0.0
+    lean: f32 = 0.0
+    lean_to: f32 = 0.0
+    squash: f32 = 0.0
+    squash_v: f32 = 0.0
+    spin: f32 = 0.0
+    walk: f32 = 0.0
+    go: f32 = 0.0
+    look_x: f32 = 0.5
+    look_y: f32 = 0.0
+    shut: f32 = 0.0
+    wide: f32 = 0.0
+    sway: f32 = 0.0
+    size: f32 = 1.0
+    grow: f32 = 1.0
+    fade: f32 = 1.0
+    /// Effects of the weapons, in seconds.
+    burn: f32 = 0.0
+    burn_hurt: f32 = 0.0
+    burn_wait: f32 = 0.0
+    cold: f32 = 0.0
+    ice: f32 = 0.0
+    ice_long: f32 = 0.0
+    glue: f32 = 0.0
+    shock: f32 = 0.0
+    lift: f32 = 0.0
+    lift_hurt: f32 = 0.0
+    /// Seconds in which a shock or a bubble does nothing.
+    tough: f32 = 0.0
+    dizzy: f32 = 0.0
+    /// Another one protects it, or makes it stronger.
+    guard: f32 = 0.0
+    rage: f32 = 0.0
+    /// Seconds in which one sees how much life is left.
+    seen: f32 = 0.0
+    lost: f32 = 0.0
+    /// It goes away without a fall, and it has nothing with it.
+    gone: bool = false
+    empty: bool = false
+    /// Which part of a larger one it is: 0 is a whole one.
+    part: u32 = 0
+    /// Which one of its attacks it does.
+    how: u32 = 0
+    /// 1 while it hides, see `FoPose`, and how many counted parts it still has.
+    hide: f32 = 0.0
+    many: f32 = 9.0
+    /// Coins that it took from the hauler.
+    bag: u32 = 0
+}
+
+/// The numbers of each kind.
+@derive(Copy)
+struct FoKind { r: f32, high: f32, speed: f32, life: f32, sight: f32, sign: f32, voice: u32, goo: u32, heavy: f32 = 1.0, coins: u32 = 1, item: u32 = 16, fly: bool = false, rolls: bool = false }
+// The voices: 0 a small one, 1 a beast, 2 an insect, 3 a toad, 4 a machine, 5 stone, 6 a ghost, 7 a bird.
+/// The last 13 are the guardians.
+const FO: [FoKind; 61] = [
+    FoKind { r: 18.0, high: 48.0, speed: 150.0, life: 0.6, sight: 380.0, sign: 0.42, voice: 0, goo: 0x8E1A22, heavy: 0.8 }
+    FoKind { r: 25.0, high: 68.0, speed: 100.0, life: 0.9, sight: 400.0, sign: 0.45, voice: 3, goo: 0x7A8A2A }
+    FoKind { r: 36.0, high: 78.0, speed: 78.0, life: 1.6, sight: 440.0, sign: 0.8, voice: 1, goo: 0x6A1820, heavy: 2.6, coins: 2, item: 19 }
+    FoKind { r: 26.0, high: 98.0, speed: 84.0, life: 1.1, sight: 480.0, sign: 0.75, voice: 6, goo: 0x5A6A2A, coins: 2, item: 20 }
+    FoKind { r: 22.0, high: 58.0, speed: 178.0, life: 0.8, sight: 420.0, sign: 0.45, voice: 1, goo: 0xB0380E }
+    FoKind { r: 38.0, high: 66.0, speed: 62.0, life: 1.7, sight: 400.0, sign: 0.6, voice: 5, goo: 0x9E2A14, heavy: 3.0, coins: 2, item: 17 }
+    FoKind { r: 24.0, high: 62.0, speed: 135.0, life: 0.7, sight: 460.0, sign: 0.45, voice: 2, goo: 0x8A4A20, heavy: 0.6, fly: true }
+    FoKind { r: 48.0, high: 130.0, speed: 58.0, life: 3.4, sight: 480.0, sign: 0.75, voice: 1, goo: 0x5A1A10, heavy: 6.0, coins: 5, item: 19 }
+    FoKind { r: 20.0, high: 56.0, speed: 145.0, life: 0.7, sight: 460.0, sign: 0.55, voice: 0, goo: 0x7A2434 }
+    FoKind { r: 24.0, high: 54.0, speed: 150.0, life: 0.7, sight: 460.0, sign: 0.6, voice: 7, goo: 0x8E2030, heavy: 0.6, fly: true, item: 19 }
+    FoKind { r: 34.0, high: 66.0, speed: 46.0, life: 1.6, sight: 380.0, sign: 0.6, voice: 3, goo: 0x6E2A40, heavy: 2.4, coins: 2, item: 17 }
+    FoKind { r: 34.0, high: 100.0, speed: 72.0, life: 1.7, sight: 500.0, sign: 0.7, voice: 6, goo: 0x8A2434, heavy: 2.0, coins: 2, item: 19 }
+    FoKind { r: 24.0, high: 50.0, speed: 190.0, life: 0.8, sight: 460.0, sign: 0.5, voice: 0, goo: 0xA81E24 }
+    FoKind { r: 40.0, high: 94.0, speed: 88.0, life: 1.9, sight: 460.0, sign: 0.7, voice: 2, goo: 0x8A1A18, heavy: 2.4, coins: 2, item: 17 }
+    FoKind { r: 34.0, high: 86.0, speed: 62.0, life: 1.8, sight: 460.0, sign: 0.6, voice: 4, goo: 0x9A2A30, heavy: 2.6, coins: 3, item: 18 }
+    FoKind { r: 32.0, high: 106.0, speed: 105.0, life: 1.5, sight: 460.0, sign: 0.7, voice: 6, goo: 0x9E1C20, coins: 2, item: 20 }
+    FoKind { r: 22.0, high: 50.0, speed: 165.0, life: 1.0, sight: 480.0, sign: 0.6, voice: 2, goo: 0x2A8A7A, heavy: 0.8, fly: true }
+    FoKind { r: 38.0, high: 78.0, speed: 60.0, life: 1.8, sight: 150.0, sign: 0.4, voice: 3, goo: 0x4A2A6A, heavy: 3.0, coins: 3 }
+    FoKind { r: 26.0, high: 62.0, speed: 175.0, life: 1.1, sight: 460.0, sign: 0.5, voice: 1, goo: 0x8E1230 }
+    FoKind { r: 24.0, high: 68.0, speed: 95.0, life: 0.9, sight: 640.0, sign: 0.6, voice: 7, goo: 0x6A1A30, heavy: 0.7, fly: true, item: 19 }
+    FoKind { r: 13.0, high: 40.0, speed: 190.0, life: 0.3, sight: 460.0, sign: 0.4, voice: 2, goo: 0xA01E22, heavy: 0.5, fly: true }
+    FoKind { r: 24.0, high: 46.0, speed: 82.0, life: 0.9, sight: 420.0, sign: 0.5, voice: 3, goo: 0x9AA030 }
+    FoKind { r: 42.0, high: 98.0, speed: 74.0, life: 2.5, sight: 460.0, sign: 0.7, voice: 2, goo: 0x7A1A28, heavy: 5.0, coins: 4, item: 17 }
+    FoKind { r: 28.0, high: 94.0, speed: 0.0, life: 1.3, sight: 480.0, sign: 0.6, voice: 3, goo: 0xA86A1E, heavy: 9.0, coins: 2 }
+    FoKind { r: 26.0, high: 58.0, speed: 120.0, life: 1.0, sight: 420.0, sign: 0.5, voice: 5, goo: 0xA81E2A, item: 21 }
+    FoKind { r: 36.0, high: 66.0, speed: 92.0, life: 1.6, sight: 480.0, sign: 0.7, voice: 5, goo: 0x5A2A5A, fly: true, coins: 2, item: 21 }
+    FoKind { r: 48.0, high: 130.0, speed: 56.0, life: 2.6, sight: 440.0, sign: 0.75, voice: 5, goo: 0x9E1C2A, heavy: 6.0, coins: 4, item: 17 }
+    FoKind { r: 18.0, high: 50.0, speed: 120.0, life: 0.7, sight: 480.0, sign: 0.6, voice: 6, goo: 0xB03050, heavy: 0.6, fly: true }
+    FoKind { r: 30.0, high: 48.0, speed: 130.0, life: 1.3, sight: 420.0, sign: 0.6, voice: 4, goo: 0x3A2A22, heavy: 1.6, coins: 2, item: 18 }
+    FoKind { r: 24.0, high: 130.0, speed: 72.0, life: 1.6, sight: 170.0, sign: 0.55, voice: 4, goo: 0x5A1616, heavy: 2.0, coins: 3, item: 18 }
+    FoKind { r: 42.0, high: 126.0, speed: 66.0, life: 2.7, sight: 460.0, sign: 0.75, voice: 4, goo: 0x2E2420, heavy: 6.0, coins: 5, item: 18 }
+    FoKind { r: 34.0, high: 112.0, speed: 70.0, life: 2.2, sight: 480.0, sign: 0.6, voice: 6, goo: 0x4A2030, fly: true, coins: 4, item: 20 }
+    FoKind { r: 36.0, high: 60.0, speed: 125.0, life: 1.4, sight: 420.0, sign: 0.45, voice: 2, goo: 0x7A2A1E, heavy: 1.8, coins: 2, item: 17 }
+    FoKind { r: 28.0, high: 84.0, speed: 52.0, life: 1.0, sight: 420.0, sign: 0.6, voice: 3, goo: 0xA03044, fly: true }
+    FoKind { r: 30.0, high: 62.0, speed: 72.0, life: 1.4, sight: 440.0, sign: 0.6, voice: 0, goo: 0xA01C24, heavy: 1.6, rolls: true, item: 17 }
+    FoKind { r: 26.0, high: 94.0, speed: 0.0, life: 1.4, sight: 420.0, sign: 0.6, voice: 3, goo: 0x3E5A50, heavy: 9.0, coins: 2 }
+    FoKind { r: 36.0, high: 76.0, speed: 92.0, life: 1.6, sight: 460.0, sign: 0.7, voice: 1, goo: 0xA01820, coins: 2, item: 19 }
+    FoKind { r: 30.0, high: 50.0, speed: 160.0, life: 1.0, sight: 520.0, sign: 0.65, voice: 7, goo: 0x8E1E1E, fly: true }
+    FoKind { r: 22.0, high: 56.0, speed: 105.0, life: 0.8, sight: 440.0, sign: 0.8, voice: 7, goo: 0x98A030, item: 17 }
+    FoKind { r: 24.0, high: 94.0, speed: 125.0, life: 1.6, sight: 460.0, sign: 0.6, voice: 7, goo: 0x7E1420, coins: 3, item: 20 }
+    FoKind { r: 20.0, high: 46.0, speed: 205.0, life: 0.7, sight: 460.0, sign: 0.4, voice: 0, goo: 0x9A1A22, item: 18 }
+    FoKind { r: 34.0, high: 68.0, speed: 60.0, life: 1.7, sight: 440.0, sign: 0.6, voice: 4, goo: 0x6A2020, heavy: 2.4, coins: 2, item: 18 }
+    FoKind { r: 34.0, high: 130.0, speed: 78.0, life: 2.5, sight: 480.0, sign: 0.75, voice: 4, goo: 0x8A1A20, heavy: 4.0, coins: 4, item: 18 }
+    FoKind { r: 34.0, high: 66.0, speed: 82.0, life: 1.8, sight: 460.0, sign: 0.65, voice: 4, goo: 0x9A1420, heavy: 2.4, coins: 2, item: 18, rolls: true }
+    FoKind { r: 30.0, high: 58.0, speed: 92.0, life: 1.3, sight: 420.0, sign: 0.5, voice: 3, goo: 0x5A5A30 }
+    FoKind { r: 24.0, high: 122.0, speed: 0.0, life: 1.2, sight: 210.0, sign: 0.5, voice: 2, goo: 0x4A5A2A, coins: 2, item: 19 }
+    FoKind { r: 34.0, high: 68.0, speed: 90.0, life: 1.5, sight: 440.0, sign: 0.6, voice: 3, goo: 0x8A9A30, heavy: 1.8, coins: 2 }
+    FoKind { r: 18.0, high: 64.0, speed: 120.0, life: 0.8, sight: 520.0, sign: 0.6, voice: 6, goo: 0x4A8A70, heavy: 0.6, fly: true, item: 20 }
+    FoKind { r: 104.0, high: 215.0, speed: 66.0, life: 94.5, sight: 900.0, sign: 0.8, voice: 1, goo: 0x5A3A24, heavy: 60.0, item: 19 }
+    FoKind { r: 96.0, high: 230.0, speed: 54.0, life: 98.8, sight: 900.0, sign: 0.8, voice: 4, goo: 0xC0400E, heavy: 60.0, item: 18 }
+    FoKind { r: 96.0, high: 215.0, speed: 84.0, life: 98.8, sight: 900.0, sign: 0.75, voice: 6, goo: 0x5A2A48, heavy: 40.0, item: 20 }
+    FoKind { r: 92.0, high: 200.0, speed: 215.0, life: 101.4, sight: 900.0, sign: 0.8, voice: 3, goo: 0xA81820, heavy: 60.0, item: 19 }
+    FoKind { r: 86.0, high: 200.0, speed: 96.0, life: 125.6, sight: 900.0, sign: 0.75, voice: 3, goo: 0x3A2A5A, heavy: 40.0, fly: true, item: 20 }
+    FoKind { r: 86.0, high: 200.0, speed: 110.0, life: 128.6, sight: 900.0, sign: 0.7, voice: 2, goo: 0xA83A1E, heavy: 40.0, fly: true, item: 17 }
+    FoKind { r: 74.0, high: 200.0, speed: 105.0, life: 111.8, sight: 900.0, sign: 0.75, voice: 5, goo: 0xB01E2C, heavy: 40.0, fly: true, item: 17 }
+    FoKind { r: 86.0, high: 250.0, speed: 82.0, life: 114.4, sight: 900.0, sign: 0.8, voice: 4, goo: 0x2E2420, heavy: 60.0, item: 18 }
+    FoKind { r: 104.0, high: 220.0, speed: 130.0, life: 106.6, sight: 900.0, sign: 0.7, voice: 2, goo: 0x4A5A4A, heavy: 60.0, item: 17 }
+    FoKind { r: 88.0, high: 230.0, speed: 135.0, life: 162.1, sight: 900.0, sign: 0.75, voice: 7, goo: 0x8E141E, heavy: 40.0, item: 17 }
+    FoKind { r: 100.0, high: 250.0, speed: 72.0, life: 191.9, sight: 900.0, sign: 0.85, voice: 4, goo: 0x5A1A18, heavy: 60.0, item: 18 }
+    FoKind { r: 108.0, high: 210.0, speed: 80.0, life: 111.8, sight: 900.0, sign: 0.75, voice: 3, goo: 0x8A8A2A, heavy: 60.0, item: 20 }
+    FoKind { r: 88.0, high: 260.0, speed: 100.0, life: 162.5, sight: 900.0, sign: 0.7, voice: 6, goo: 0x2A2434, heavy: 60.0, fly: true, item: 20 }
+]
+
+/// What a monster knows in this frame.
+@derive(Copy)
+struct Sense {
+    see: bool
+    /// Where the hauler or the lure is, how far it is, the direction to it, and the way around stones.
+    x: f32
+    y: f32
+    far: f32
+    dx: f32
+    dy: f32
+    wx: f32
+    wy: f32
+    dt: f32
+    /// A little quicker on later planets.
+    quick: f32
+}
+
+/// Life of a normal monster on a planet of this rank. The rivet gun at level 1 does 45 damage in a second.
+fn foe_life(rank: u32) -> f32 { 26.0 * std.f32.pow(1.27, rank.to_f32()) }
+
+/// Put a new monster in the world.
+fn Ground.spawn(mut w: Ground, kind: u32, x: f32, y: f32, elder: bool) {
+    let seed = w.random.range(0.0, 100.0)
+    if kind >= BOSS { w.spawn_boss(kind, x, y, seed); return }
+    let k = FO[kind.to_u64()]
+    let size = if elder { 1.42 } else { w.random.range(0.94, 1.08) }
+    let life = foe_life(w.rank) * k.life * (if elder { 4.5 } else { 1.0 })
+    let play = match kind { 17 | 29 | 35 | 45 => 4u32, 20 | 6 | 16 | 27 | 33 | 47 => 1, 38 => 3, _ => w.random.below(4).to_u32() }
+    let side: f32 = if w.random.chance(0.5) { 1.0 } else { -1.0 }
+    let hide: f32 = if play == 4 && kind != 29 { 1.0 } else { 0.0 }
+    w.foes.push(Foe { x, y, hide, kind, life, full: life, elder, seed, r: k.r * size, size, play, side, face: side, hx: x, hy: y, hover: if k.fly { 34.0 } else { 0.0 }, z: if k.fly { 34.0 } else { 0.0 }, age: seed * 0.1, wait: w.random.range(0.3, 1.4) })
+    // One alone is no problem, so three more come with it.
+    if kind == 20 && !elder { for _ in 0..2u32 { let (dx, dy) = (w.random.range(-50.0, 50.0), w.random.range(-50.0, 50.0)); let f = w.foes[w.foes.len() - 1]; f.x = x + dx; f.y = y + dy; f.seed += 7.7; f.age += 3.1; f.empty = true; w.foes.push(f) } }
+}
+/// A smaller one that another one made. It has nothing with it.
+fn Ground.fo_child(mut w: Ground, kind: u32, x: f32, y: f32, size: f32, life: f32) {
+    if w.foes.len() > 90 { return }
+    w.spawn(kind, x, y, false)
+    let i = w.foes.len() - 1
+    let f = w.foes[i]
+    f.size = size
+    f.r = (if kind < BOSS { FO[kind.to_u64()].r } else { 20.0 }) * size
+    f.full *= life
+    f.life = f.full
+    f.empty = true
+    f.awake = true
+    f.mood = FO_HUNT
+    f.part = 1
+    f.grow = 0.3
+    w.foes[i] = f
+}
+
+// ---------------------------------------------------------------------------------------------- small helpers
+
+/// A sound at a place: it gets quiet far away, and comes from its side.
+fn Ground.fo_say(w: Ground, mut ears: Ears, name: str, x: f32, y: f32, loud: f32, pitch: f32) {
+    let far = hypot(x - w.hero.x, y - w.hero.y)
+    if far > 1000.0 { return }
+    ears.play_with(name, loud * rk.clamp(1.15 - far / 850.0, 0.1, 1.0), pitch, rk.clamp((x - w.hero.x) / 520.0, -0.8, 0.8))
+}
+/// The voice of a monster: a large one is deep.
+fn Ground.fo_voice(w: Ground, mut ears: Ears, f: Foe, what: str, loud: f32) {
+    let k = FO[f.kind.to_u64()]
+    w.fo_say(mut ears, "fo_${what}${k.voice}", f.x, f.y, loud, rk.clamp(1.55 - k.high * f.size / 135.0 * 0.75, 0.6, 1.5))
+}
+fn Foe.to(mut f: Foe, mood: u32) { f.mood = mood; f.t = 0.0; f.n = 0; f.lean_to = 0.0; f.open_to = 0.0; f.grip = 9.0 }
+/// Want to walk in a direction.
+fn Foe.want(mut f: Foe, dx: f32, dy: f32, speed: f32) { f.wx = dx * speed; f.wy = dy * speed }
+/// A jump of the size, as a drop of water does it: below 0 is flat, and above 0 is high.
+fn Foe.kick(mut f: Foe, hard: f32) { f.squash_v += hard * 14.0 }
+fn Foe.push(mut f: Foe, angle: f32, speed: f32) { f.vx = cos(angle) * speed; f.vy = sin(angle) * speed; f.wx = f.vx; f.wy = f.vy }
+/// True one time in a mood, for the number `n`, when its time is over `at`.
+fn Foe.once(mut f: Foe, n: u32, at: f32) -> bool { if f.n == n && f.t >= at { f.n = n + 1; return true }; false }
+/// Turn slowly to an angle.
+fn Foe.turn(mut f: Foe, to: f32, speed: f32, dt: f32) { f.dir += rk.clamp(rk.turn_to(f.dir, to), -speed * dt, speed * dt) }
+/// Keep a distance: come near, go back, or walk around the hauler.
+fn Foe.keep(mut f: Foe, s: Sense, lo: f32, hi: f32, speed: f32) {
+    if s.far > hi { f.want(s.wx, s.wy, speed); return }
+    if f.bump { f.side = -f.side }
+    let (tx, ty) = (-s.dy * f.side, s.dx * f.side)
+    if s.far < lo { let k = 0.75; f.want(-s.dx * k + tx * 0.6, -s.dy * k + ty * 0.6, speed); return }
+    f.want(tx, ty, speed * 0.6)
+}
+/// Hurt the hauler when they are so near.
+fn Ground.fo_bite(mut w: Ground, b: Book, mut ears: Ears, f: Foe, reach: f32, push: f32, times: u32) -> bool {
+    if hypot(w.hero.x - f.x, w.hero.y - f.y) > reach || f.z > 70.0 { return false }
+    w.fo_hit(b, mut ears, times, f.x, f.y, push)
+}
+/// Where the hauler is after `time` seconds, when they go on like this.
+fn Ground.fo_lead(w: Ground, s: Sense, time: f32) -> (f32, f32) {
+    if w.lure_left > 0.0 { return (s.x, s.y) }
+    let v = w.hero.speed * 170.0 * time
+    (s.x + cos(w.hero.aim) * v, s.y + sin(w.hero.aim) * v)
+}
+/// Whether something can lie or stand there.
+fn Ground.fo_open(w: Ground, x: f32, y: f32) -> bool { let t = w.map.tile(x, y); t != T_ROCK && t != T_DEEP && t != T_SOFT }
+
+// ---------------------------------------------------------------------------------------------- when a weapon meets one
+
+/// How much of a hit goes through: some have a shield in front, some hide in a shell.
+fn Ground.fo_shield(mut w: Ground, mut ears: Ears, mut f: Foe, push_x: f32, push_y: f32, damage: f32) -> f32 {
+    if f.dizzy > 0.0 { return 1.6 }
+    let hard = hypot(push_x, push_y)
+    // A hit from the front comes against the way that it looks.
+    let front = hard > 1.0 && -(push_x * cos(f.dir) + push_y * sin(f.dir)) / hard > 0.25 && f.mood != FO_IDLE && f.ice <= 0.0 && f.lift <= 0.0
+    let k: f32 = match f.kind {
+        5 => if front && f.mood != FO_REST { 0.12 } else { 1.0 }
+        10 => if f.p > 0.5 { 0.25 } else { 1.0 }
+        14 => if f.p > 0.5 { 0.3 } else { 1.0 }
+        22 => if front && f.mood != FO_REST { 0.15 } else { 1.0 }
+        23 => if f.p > 0.5 { 0.3 } else { 1.0 }
+        25 => if front && f.p > 0.5 { 0.0 } else { 1.0 }
+        30 => if front && f.mood != FO_ACT && f.mood != FO_REST { 0.3 } else { 1.0 }
+        39 => if front && f.p > 0.5 { 0.1 } else { 1.0 }
+        _ => 1.0
+    }
+    if k < 0.5 {
+        let a = atan2(-push_y, -push_x)
+        w.fo_say(mut ears, "fo_clang", f.x, f.y, 0.7, 1.0)
+        w.burst(f.x + cos(a) * f.r, f.y + sin(a) * f.r, 26.0, 0, 0xFFF2C0, 4, 220.0)
+        f.kick(-0.05)
+        // The mirror sends the shot back.
+        if f.kind == 25 && damage > 1.0 { let turn = w.random.range(-0.25, 0.25); w.fo_shoot(B_SHOT, f.x + cos(a) * (f.r + 14.0), f.y + sin(a) * (f.r + 14.0), 30.0, a + turn, 330.0, 0xFFFFFF); f.act = 1.0 }
+        if f.kind == 39 && f.mood == FO_HUNT { f.act = 1.0 }
+    }
+    k * (if f.guard > 0.0 { 0.35 } else { 1.0 })
+}
+/// Hurt monster number `i`. It falls when its life is 0, and then the journal hears of it.
+fn Ground.hurt_foe(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, damage: f32, push_x: f32, push_y: f32, effect: Effect) {
+    let f = w.foes[i]
+    if f.life <= 0.0 || f.under || f.gone { return }
+    w.boss.push_x = push_x
+    w.boss.push_y = push_y
+    if f.kind >= BOSS { w.hurt_boss(mut b, mut ears, i, damage, push_x, push_y, effect); return }
+    let k = FO[f.kind.to_u64()]
+    let through = w.fo_shield(mut ears, mut f, push_x, push_y, damage)
+    f.life -= damage * through
+    f.seen = 2.4
+    if through >= 0.5 {
+        f.hit = 1.0
+        f.kick(-0.10)
+        let soft = 1.0 / k.heavy
+        f.px += push_x * soft
+        f.py += push_y * soft
+        f.sway += rk.clamp(push_x * 0.004, -0.5, 0.5)
+        if damage > f.full * 0.05 { w.burst(f.x, f.y, f.z + k.high * f.size * 0.5, fo_bit(k.voice), k.goo, 3, 190.0); w.fo_voice(mut ears, f, "hit", 0.6) }
+        w.fo_effect(mut f, effect, damage)
+    }
+    if !f.awake || f.mood == FO_IDLE { f.awake = true; f.to(FO_WAKE); w.fo_alarm(f.x, f.y, 190.0) }
+    w.foes[i] = f
+    if f.life <= 0.0 { w.fo_fall(mut b, mut ears, i) }
+}
+fn fo_bit(voice: u32) -> u32 { match voice { 4 => 0u32, 5 => 3, 6 => 1, 7 => 5, _ => 4 } }
+fn Ground.fo_effect(mut w: Ground, mut f: Foe, effect: Effect, damage: f32) {
+    match effect {
+        .Hit => {}
+        .Burn => { if f.burn <= 0.0 { f.burn_wait = 0.4 }; f.burn = 3.2; f.burn_hurt = rk.max(f.burn_hurt, rk.max(damage * 0.7, f.full * 0.05)); f.cold = 0.0 }
+        .Freeze => {
+            f.burn = 0.0
+            if f.ice <= 0.0 && f.tough <= 0.0 { f.cold += 0.75; if f.cold > 2.4 { f.cold = 0.0; f.ice = 2.3; f.ice_long = 2.3; f.vx = 0.0; f.vy = 0.0; w.burst(f.x, f.y, 30.0, 5, 0xCFF3FF, 8, 160.0) } }
+        }
+        .Stick => { f.glue = rk.min(3.5, f.glue + 1.2) }
+        .Shock => { if f.tough <= 0.0 { f.shock = 0.38; f.tough = 1.5; if f.mood == FO_SIGN { f.to(FO_HUNT); f.wait = 0.8 } } }
+        .Lift => { if f.tough <= 0.0 && f.lift <= 0.0 { f.lift = 1.9; f.lift_hurt = damage * 0.8; f.tough = 3.4; if f.mood == FO_SIGN || f.mood == FO_ACT { f.to(FO_HUNT); f.wait = 1.0 } } }
+    }
+}
+/// Wake all others near a place.
+fn Ground.fo_alarm(mut w: Ground, x: f32, y: f32, far: f32) {
+    for i in 0..w.foes.len() {
+        let f = w.foes[i]
+        if f.kind < BOSS && f.mood == FO_IDLE && f.play != 4 && hypot(f.x - x, f.y - y) < far { f.awake = true; f.to(FO_WAKE); f.t = -w.random.range(0.0, 0.35); w.foes[i] = f }
+    }
+}
+/// A monster is beaten: it dies in its own way, and leaves something.
+fn Ground.fo_fall(mut w: Ground, mut b: Book, mut ears: Ears, i: u64) {
+    let f = w.foes[i]
+    let k = FO[f.kind.to_u64()]
+    // Some do not stay down the first time.
+    if f.kind == 26 && f.part == 0 && f.p_to < 0.5 { f.life = f.full * 0.35; f.mood = FO_REST; f.t = 0.0; f.n = 0; f.p_to = 1.0; f.hide = 1.0; f.kick(-0.3); f.vx = 0.0; f.vy = 0.0; f.px = 0.0; f.py = 0.0; f.part = 1; w.foes[i] = f; w.fo_say(mut ears, "fo_stones", f.x, f.y, 1.0, 0.9); w.burst(f.x, f.y, 60.0, 3, k.goo, 14, 240.0); w.shake += 6.0; return }
+    f.life = 0.0
+    f.gone = true
+    w.foes[i] = f
+    let large = k.high * f.size > 85.0
+    // Ice breaks, fire burns, and else the weapon says how it ends.
+    let fire = w.boss.tick || f.burn > 0.0 && w.how != CUT && w.how != CRUSHED && w.random.chance(0.6)
+    let how = if f.ice > 0.0 || f.cold > 1.3 { FROZEN } else if fire { BURNED } else { w.how }
+    let (dx, dy) = if w.boss.tick { (w.random.range(-40.0, 40.0), w.random.range(-40.0, 40.0)) } else { (w.boss.push_x, w.boss.push_y) }
+    w.fo_dies(mut ears, f, dx, dy, how)
+    w.how = TORN
+    w.fo_voice(mut ears, f, "end", 1.0)
+    w.shake += if large { 6.0 } else { 2.0 }
+    if large { w.stop = rk.max(w.stop, 0.05) }
+    w.fo_last(mut ears, f)
+    if f.empty { return }
+    let rank = w.rank
+    w.drop(f.x, f.y, 100, std.num.min(12, k.coins + rank / 3 + (if f.elder { 6 + rank / 2 } else { 0 })))
+    let roll = w.random.range(0.0, 1.0)
+    if f.elder {
+        w.drop(f.x, f.y, k.item, 2)
+        w.drop(f.x, f.y, if roll < 0.4 { I_MASK } else if roll < 0.75 { I_BONE } else { I_CHIP }, 1)
+        if rank >= 7 && roll > 0.8 { w.drop(f.x, f.y, I_SHARD, 1) }
+        w.drop(f.x, f.y, 101, 1)
+    } else {
+        let rare: f32 = match k.item { 16 => 0.34, 17 => 0.3, 18 => 0.24, 19 => 0.2, 20 => 0.12, _ => 0.08 }
+        if roll < rare { w.drop(f.x, f.y, k.item, 1) } else if roll < rare + 0.12 { w.drop(f.x, f.y, I_GOO, 1) } else if roll > 0.93 { w.drop(f.x, f.y, 101, 1) }
+    }
+    b.tell(.Beat, f.kind, w.planet, 1)
+}
+
+// ---------------------------------------------------------------------------------------------- one frame
+
+/// Move all monsters and all that they throw.
+fn Ground.step_foes(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    w.fo_zoo(mut b)
+    if w.boss.zoo == 1 && w.words.len() > 3 { w.fo_doom(mut b, mut ears) }
+    w.fo_rot(mut ears, dt)
+    w.fo_drip(dt)
+    w.step_bads(mut b, mut ears, dt)
+    let i: u64 = 0
+    while i < w.foes.len() {
+        let f = w.foes[i]
+        if f.gone || f.life <= 0.0 && f.mood != FO_END { let _ = try w.foes.swap_remove(i); continue }
+        f.t += dt
+        f.age += dt
+        // Far away, and it sees nobody: it needs no work.
+        if f.mood == FO_IDLE && f.kind < BOSS && abs(f.x - w.hero.x) + abs(f.y - w.hero.y) > 1500.0 { w.foes[i] = f; i += 1; continue }
+        if f.burn > 0.0 && f.kind < BOSS {
+            f.burn -= dt
+            f.burn_wait -= dt
+            if f.burn_wait <= 0.0 {
+                f.burn_wait = 0.45
+                let hurt = f.burn_hurt * 0.45
+                f.life -= hurt
+                f.hit = rk.max(f.hit, 0.35)
+                f.seen = 2.0
+                w.burst(f.x, f.y, f.z + 30.0, 0, 0xFF8A3D, 2, 120.0)
+                // The fire can jump to one beside it.
+                if w.random.chance(0.22) { for j in 0..w.foes.len() { let o = w.foes[j]; if j != i && o.kind < BOSS && o.burn <= 0.0 && !o.under && hypot(o.x - f.x, o.y - f.y) < f.r + o.r + 34.0 { o.burn = 2.4; o.burn_hurt = f.burn_hurt; o.burn_wait = 0.4; w.foes[j] = o; break } } }
+                if f.life <= 0.0 { w.foes[i] = f; w.boss.tick = true; w.fo_fall(mut b, mut ears, i); w.boss.tick = false; continue }
+            }
+        }
+        if f.kind >= BOSS { w.step_boss(mut b, mut ears, i, mut f, dt) } else { w.step_foe(mut b, mut ears, i, mut f, dt) }
+        w.foes[i] = f
+        i += 1
+    }
+}
+fn Ground.fo_sense(w: Ground, f: Foe, dt: f32, fly: bool) -> Sense {
+    let quick = (0.84 + 0.022 * w.rank.to_f32()) * (if f.rage > 0.0 { 1.25 } else { 1.0 })
+    // The fence of the arena keeps the others out of the fight with the guardian.
+    let shut = w.boss.on && w.fence > 0.4 && f.kind < BOSS && !f.empty && hypot(f.x - w.map.lair_x, f.y - w.map.lair_y) > GR_ARENA - 10.0
+    if !shut && w.target(f.x, f.y) is .Some((x, y)) {
+        let far = rk.max(1.0, hypot(x - f.x, y - f.y))
+        let (dx, dy) = ((x - f.x) / far, (y - f.y) / far)
+        let (wx, wy) = if fly || far > 1000.0 { (dx, dy) } else { w.way(f.x, f.y) }
+        return Sense { see: true, x, y, far, dx, dy, wx, wy, dt, quick }
+    }
+    Sense { see: false, x: f.x + f.face * 100.0, y: f.y, far: 9999.0, dx: f.face, dy: 0.0, wx: 0.0, wy: 0.0, dt, quick }
+}
+/// All that gets less with the time.
+fn Foe.clocks(mut f: Foe, dt: f32) {
+    f.wait -= dt
+    f.hit = rk.max(0.0, f.hit - dt * 6.0)
+    f.seen = rk.max(0.0, f.seen - dt)
+    f.guard = rk.max(0.0, f.guard - dt)
+    f.rage = rk.max(0.0, f.rage - dt)
+    f.tough = rk.max(0.0, f.tough - dt)
+    f.dizzy = rk.max(0.0, f.dizzy - dt)
+    f.cold = rk.max(0.0, f.cold - dt * 0.55)
+    f.glue = rk.max(0.0, f.glue - dt)
+    f.shock = rk.max(0.0, f.shock - dt)
+}
+fn Ground.step_foe(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, dt: f32) {
+    let kind = FO[f.kind.to_u64()]
+    let s = w.fo_sense(f, dt, kind.fly)
+    f.clocks(dt)
+    f.grow += (1.0 - f.grow) * rk.ease(6.0, dt)
+    if f.ice > 0.0 { f.ice -= dt; if f.ice <= 0.0 { f.tough = 2.5; w.burst(f.x, f.y, 30.0, 3, 0xCFF3FF, 10, 220.0); w.fo_say(mut ears, "fo_ice", f.x, f.y, 0.7, 1.1) } }
+    let held = f.ice > 0.0 || f.shock > 0.0 || f.lift > 0.0
+    if f.lift > 0.0 {
+        f.lift -= dt
+        f.z += (96.0 + 6.0 * sin(f.age * 5.0) - f.z) * rk.ease(3.0, dt)
+        f.vx *= 0.9
+        f.vy *= 0.9
+        if f.lift <= 0.0 { f.vz = 0.0; f.lift = 0.0; f.m = -7.0; w.burst(f.x, f.y, f.z + 30.0, 4, 0xDFFBFF, 8, 150.0) }
+    }
+    if held { f.t -= dt; f.wx = 0.0; f.wy = 0.0 } else { w.fo_mind(mut b, mut ears, i, mut f, s, kind) }
+    w.fo_move(mut b, mut ears, i, mut f, s, kind, held)
+}
+/// What it does now, by its mood.
+fn Ground.fo_mind(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind) {
+    if f.mood == FO_IDLE {
+        w.fo_idle(mut ears, mut f, s, kind)
+        let near = kind.sight * (if f.play == 0 { 0.62 } else { 1.0 }) * (if f.elder { 1.15 } else { 1.0 })
+        if s.see && s.far < near { f.awake = true; f.to(FO_WAKE); if f.play != 4 { w.fo_alarm(f.x, f.y, 150.0) } }
+        return
+    }
+    if f.mood == FO_WAKE {
+        f.wx = 0.0
+        f.wy = 0.0
+        f.wide = 1.0
+        if f.t >= 0.0 && f.n == 0 { f.n = 1; if f.hide > 0.0 { f.hide = 0.0; f.grow = 0.5; w.burst(f.x, f.y, 30.0, 1, kind.goo, 6, 130.0) }; f.kick(0.16); if !kind.fly { f.vz = 170.0 }; w.fo_voice(mut ears, f, "wake", 0.8); w.fo_open_eyes(mut ears, mut f) }
+        if f.t > 0.55 { f.to(FO_HUNT); f.wait = w.random.range(0.2, 0.9) }
+        return
+    }
+    if !s.see {
+        // Nobody is there any more.
+        f.lost += s.dt
+        f.wx = 0.0
+        f.wy = 0.0
+        if f.under { f.under = false }
+        if f.lost > 2.6 { f.lost = 0.0; f.awake = false; f.hx = f.x; f.hy = f.y; f.play = 1; f.to(FO_IDLE) }
+        if f.lost > 0.4 { return }
+    } else { f.lost = 0.0 }
+    if s.far > 1250.0 && f.mood == FO_HUNT { f.awake = false; f.hx = f.x; f.hy = f.y; f.play = 1; f.under = false; f.to(FO_IDLE); return }
+    if f.dizzy > 0.0 { f.wx = 0.0; f.wy = 0.0; f.lean_to = 0.1 * sin(f.age * 6.0); return }
+    // Look at the hauler, but not in the middle of an attack.
+    if f.mood == FO_HUNT || f.mood == FO_SIGN { f.turn(atan2(s.dy, s.dx), if f.kind == 5 || f.kind == 22 || f.kind == 30 { 1.7 } else { 9.0 }, s.dt) }
+    match f.kind / 4 {
+        0 => { w.fo_moss(mut b, mut ears, i, mut f, s, kind) }
+        1 => { w.fo_fire(mut b, mut ears, i, mut f, s, kind) }
+        2 => { w.fo_frost(mut b, mut ears, i, mut f, s, kind) }
+        3 => { w.fo_sand(mut b, mut ears, i, mut f, s, kind) }
+        4 => { w.fo_gloam(mut b, mut ears, i, mut f, s, kind) }
+        5 => { w.fo_nest(mut b, mut ears, i, mut f, s, kind) }
+        6 => { w.fo_glass(mut b, mut ears, i, mut f, s, kind) }
+        7 => { w.fo_city(mut b, mut ears, i, mut f, s, kind) }
+        8 => { w.fo_reef(mut b, mut ears, i, mut f, s, kind) }
+        9 => { w.fo_sky(mut b, mut ears, i, mut f, s, kind) }
+        10 => { w.fo_scrap(mut b, mut ears, i, mut f, s, kind) }
+        _ => { w.fo_bog(mut b, mut ears, i, mut f, s, kind) }
+    }
+}
+/// Go through the ground to a place near the hauler, as only a small hill. True when it comes out.
+fn Ground.fo_dig(mut w: Ground, mut ears: Ears, mut f: Foe, s: Sense, lo: f32, hi: f32, speed: f32) -> bool {
+    if !f.under { f.under = true; f.t = 0.0; w.burst(f.x, f.y, 6.0, 1, PLANET[w.planet.to_u64()].color, 7, 120.0); w.fo_say(mut ears, "fo_dig", f.x, f.y, 0.7, 1.0) }
+    f.keep(s, lo, hi, speed)
+    if f.t < 0.7 || s.far > hi + 40.0 && f.t < 4.0 || !w.map.free(f.x, f.y, 20.0) { return false }
+    f.under = false
+    f.grow = 0.3
+    f.kick(0.3)
+    f.hx = f.x
+    f.hy = f.y
+    w.burst(f.x, f.y, 6.0, 3, PLANET[w.planet.to_u64()].dark, 8, 200.0)
+    w.fo_say(mut ears, "fo_dig", f.x, f.y, 0.9, 1.2)
+    true
+}
+/// What they do when they see nobody: they sleep, walk around, play or eat.
+fn Ground.fo_idle(mut w: Ground, mut ears: Ears, mut f: Foe, s: Sense, kind: FoKind) {
+    f.wx = 0.0
+    f.wy = 0.0
+    match f.play {
+        0 => { f.open_to = 0.12 + 0.12 * sin(f.age * 2.3); f.p_to = 0.0; if s.far < 420.0 && w.random.chance(s.dt * 0.12) { w.fo_say(mut ears, "fo_snore", f.x, f.y, 0.5, rk.clamp(1.5 - kind.high / 130.0, 0.6, 1.4)) } }
+        1 => {
+            // To another point near home, then a look around.
+            if f.t > f.m { f.t = 0.0; f.m = w.random.range(1.6, 4.0); let k = w.random.range(0.0, TURN); let far = w.random.range(20.0, 150.0); f.ax = f.hx + cos(k) * far; f.ay = f.hy + sin(k) * far }
+            let (dx, dy) = (f.ax - f.x, f.ay - f.y)
+            let far = hypot(dx, dy)
+            if far > 14.0 { f.want(dx / far, dy / far, rk.max(26.0, kind.speed * 0.32)); f.dir = atan2(dy, dx) }
+        }
+        2 => {
+            // It plays: it jumps, and turns around.
+            if f.t > f.m { f.t = 0.0; f.m = w.random.range(0.5, 1.6); if !kind.fly { f.vz = w.random.range(110.0, 210.0) }; f.kick(0.12); if w.random.chance(0.4) { f.dir = if cos(f.dir) > 0.0 { TURN / 2.0 } else { 0.0 } } }
+            f.open_to = 0.35 + 0.35 * sin(f.age * 7.0)
+        }
+        3 => {
+            // It eats something on the ground.
+            let k = (f.age * 0.5 + f.seed) % 1.0
+            f.lean_to = if k < 0.6 { 0.2 } else { 0.0 }
+            f.open_to = if k < 0.6 { 0.3 + 0.3 * sin(f.age * 11.0) } else { 0.0 }
+            if k < 0.6 && w.random.chance(s.dt * 3.0) { w.burst(f.x + cos(f.dir) * f.r, f.y + 4.0, 5.0, 5, PLANET[w.planet.to_u64()].color, 1, 60.0) }
+        }
+        _ => {}
+    }
+}
+/// Move it by one frame, and make all its parts follow softly.
+fn Ground.fo_move(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind, held: bool) {
+    let dt = s.dt
+    let slow = if held { 0.0 } else { (if f.glue > 0.0 { 0.3 } else { 1.0 }) * (if f.cold > 0.0 { 0.55 } else { 1.0 }) }
+    // Keep away from each other.
+    let (sx, sy) = (0.0f32, 0.0f32)
+    if !f.under {
+        for j in 0..w.foes.len() {
+            if f.kind >= BOSS { break }
+            if j == i { continue }
+            let o = w.foes[j]
+            let (dx, dy) = (f.x - o.x, f.y - o.y)
+            let room = (f.r + o.r) * 0.92
+            if abs(dx) > room || abs(dy) > room || o.under { continue }
+            let far = hypot(dx, dy)
+            if far < room { let k = (room - far) / room * 260.0; if far > 0.5 { sx += dx / far * k; sy += dy / far * k } else { sx += k * f.side } }
+        }
+    }
+    let e = rk.ease(f.grip, dt)
+    f.vx += (f.wx * slow - f.vx) * e
+    f.vy += (f.wy * slow - f.vy) * e
+    if held { f.vx = 0.0; f.vy = 0.0 }
+    let calm = std.f32.exp(-7.0 * dt)
+    f.px *= calm
+    f.py *= calm
+    let soft = if f.mood == FO_ACT { 0.25 } else { 1.0 }
+    let (mx, my) = ((f.vx + f.px + sx * soft) * dt, (f.vy + f.py + sy * soft) * dt)
+    let (nx, ny) = (f.x + mx, f.y + my)
+    if kind.fly || f.under {
+        let edge = TILE * 2.0 + f.r
+        nx = rk.clamp(nx, edge, w.map.wide.to_f32() * TILE - edge)
+        ny = rk.clamp(ny, edge, w.map.deep.to_f32() * TILE - edge)
+        if f.under && w.map.tile(nx, ny) == T_ROCK { nx = f.x; ny = f.y }
+    } else { let (x, y) = w.map.walk(f.x, f.y, mx, my, rk.min(28.0, f.r * 0.7)); nx = x; ny = y }
+    let (step, full) = (hypot(nx - f.x, ny - f.y), hypot(mx, my))
+    f.bump = full > 0.6 && step < full * 0.45
+    f.x = nx
+    f.y = ny
+    f.landed = false
+    if f.lift <= 0.0 {
+        if kind.fly && f.m > -6.0 { f.z += (f.hover - f.z) * rk.ease(5.0, dt) } else if f.z > 0.0 || f.vz > 0.0 {
+            f.vz -= 900.0 * dt
+            f.z += f.vz * dt
+            if f.z <= 0.0 {
+                f.z = 0.0
+                f.landed = true
+                f.kick(-0.13)
+                // The way down from a bubble hurts.
+                if f.m < -6.0 { f.m = 0.0; w.shake += 2.0; w.burst(f.x, f.y, 4.0, 1, 0xE8D8C0, 6, 120.0); w.fo_say(mut ears, "fo_thud", f.x, f.y, 0.7, 1.0); f.dizzy = 0.6; f.life = rk.max(1.0, f.life - f.lift_hurt) }
+                f.vz = 0.0
+            }
+        }
+    }
+    // How it looks.
+    let speed = step / rk.max(0.001, dt)
+    f.walk += step * 0.115 / f.size * (if kind.high > 100.0 { 0.6 } else { 1.0 })
+    f.go += (rk.clamp(speed / 55.0, 0.0, 1.0) - f.go) * rk.ease(10.0, dt)
+    if !held { let c = cos(f.dir); if abs(c) > 0.12 { f.face = if c > 0.0 { 1.0 } else { -1.0 } } }
+    let (lx, ly) = if f.mood == FO_IDLE { (cos(f.dir) * 0.6 + 0.6 * sin(f.age * 0.7 + f.seed), 0.5 * sin(f.age * 0.9)) } else { (s.dx, s.dy) }
+    let k = rk.ease(9.0, dt)
+    f.look_x += (lx - f.look_x) * k
+    f.look_y += (ly - f.look_y) * k
+    f.wide += ((if f.mood == FO_WAKE { 1.0 } else { 0.0 }) - f.wide) * k
+    f.open += (f.open_to - f.open) * rk.ease(16.0, dt)
+    f.p += (f.p_to - f.p) * rk.ease(11.0, dt)
+    f.q += (f.q_to - f.q) * rk.ease(11.0, dt)
+    f.sign += ((if f.mood == FO_SIGN { rk.clamp(f.t / kind.sign, 0.0, 1.0) } else { 0.0 }) - f.sign) * rk.ease(20.0, dt)
+    f.act += ((if f.mood == FO_ACT { 1.0 } else { 0.0 }) - f.act) * rk.ease(if f.mood == FO_ACT { 26.0 } else { 7.0 }, dt)
+    f.lean += (f.lean_to + rk.clamp(f.vx * f.face * 0.0006, -0.14, 0.14) - f.lean) * rk.ease(10.0, dt)
+    f.sway += (rk.clamp(-f.vx * 0.0022, -0.5, 0.5) - f.sway) * rk.ease(6.0, dt)
+    f.squash_v += (-f.squash * 260.0 - f.squash_v * 13.0) * dt
+    f.squash = rk.clamp(f.squash + f.squash_v * dt, -0.45, 0.45)
+    if !kind.rolls { f.spin = 0.0 }
+    let _ = b
+}
+
+// ---------------------------------------------------------------------------------------------- what single kinds add
+
+/// Something special at the moment of a surprise.
+fn Ground.fo_open_eyes(mut w: Ground, mut ears: Ears, mut f: Foe) {
+    match f.kind {
+        19 => { w.fo_alarm(f.x, f.y, 700.0); w.fo_ring_soft(f.x, f.y, 0xE0C8FF); w.fo_say(mut ears, "fo_wake7", f.x, f.y, 1.0, 1.3) }
+        _ => {}
+    }
+}
+/// A ring in the air that hurts nobody.
+fn Ground.fo_ring_soft(mut w: Ground, x: f32, y: f32, color: u32) { for i in 0..3u32 { w.fx.push(Fx { x, y, z: 30.0, kind: 2, color, size: 20.0 + i.to_f32() * 26.0, left: 0.35 + 0.12 * i.to_f32(), long: 0.35 + 0.12 * i.to_f32() }) } }
+/// Something special at the end.
+fn Ground.fo_last(mut w: Ground, mut ears: Ears, f: Foe) {
+    let _ = ears
+    match f.kind {
+        1 => { w.fo_zone(B_CLOUD, f.x, f.y, 60.0 * f.size, 1.8, 0x98A83A) }
+        // Two small ones run out of the large one.
+        24 => if f.part == 0 { for q in 0..2u32 { let k: f32 = if q == 0 { -26.0 } else { 26.0 }; w.fo_child(24, f.x + k, f.y + k * 0.4, 0.62 * f.size, 0.3) } }
+        40 => if f.bag > 0 { w.drop(f.x, f.y, 100, f.bag) }
+        _ => {}
+    }
+}
+/// Pictures under and over a monster that are not in its figure.
+fn fo_before(mut g: b2d.Game, a: Art, w: Ground, f: Foe) needs { b2d.Host } {
+    // A guardian comes: its shadow is there first.
+    if f.kind >= BOSS && f.part == 0 {
+        if f.mood == FO_WAKE && f.how == 0 && f.t < 1.3 {
+            let k = rk.smooth(rk.min(1.0, f.t / 0.8)) * rk.min(1.0, (1.3 - f.t) * 2.5)
+            let r = FO[f.kind.to_u64()].r
+            g.color(hex(0x08040A).with_alpha(0.5 * k))
+            g.ellipse(f.x, f.y * Q, r * 3.4 * k, r * 3.4 * k * Q)
+            g.color(hex(0x08040A).with_alpha(0.8 * k))
+            g.ellipse(f.x, f.y * Q, r * 2.0 * k, r * 2.0 * k * Q)
+            // Hands reach out of it.
+            if f.t < 0.9 { for i in 0..9u32 { let q = i.to_f32() * 0.7 + f.seed; let long = (26.0 + 12.0 * sin(f.t * 21.0 + q * 3.0)) * k; let (x, y) = (f.x + cos(q) * r * 1.9 * k, (f.y + sin(q) * r * 1.9 * k) * Q); g.line_width(8.0); g.line(x, y, x + 9.0 * sin(q * 5.0 + f.t * 9.0), y - long * 1.6) } }
+        }
+    }
+    match f.kind {
+        // The wind that pulls.
+        15 => if f.q > 0.1 {
+            for i in 0..4u32 {
+                let k = 1.0 - (f.age * 1.1 + i.to_f32() * 0.25) % 1.0
+                g.line_width(3.0 + 5.0 * k)
+                g.color(hex(0xFFF0C8).with_alpha(0.55 * f.q * (1.0 - k) * rk.min(1.0, k * 4.0)))
+                g.ellipse_line(f.x, f.y * Q, 40.0 + 200.0 * k, (40.0 + 200.0 * k) * Q)
+            }
+        }
+        // The false lamp shines on the ground.
+        17 => { g.blend(.Add); g.color(hex(0xFFC860).with_alpha(0.32 + 0.05 * sin(w.time * 3.0))); fo_light(mut g, a, f.x + 50.0 * f.face * f.size, f.y * Q, 120.0 * f.size); g.blend(.Alpha) }
+        // The floor of Crusher Bill runs like a belt.
+        58 => if w.boss.b > 0.02 && f.mood != FO_END {
+            let (dx, dy) = (cos(w.boss.a), sin(w.boss.a))
+            g.line_width(9.0)
+            for i in 0..6u32 {
+                for j in 0..6u32 {
+                    let run = (i.to_f32() * 150.0 + w.boss.t * 90.0) % 900.0 - 450.0
+                    let off = j.to_f32() * 150.0 - 375.0
+                    let (x, y) = (w.map.lair_x + dx * run - dy * off, w.map.lair_y + dy * run + dx * off)
+                    let k = rk.clamp((500.0 - hypot(run, off)) / 120.0, 0.0, 1.0) * w.boss.b
+                    if k <= 0.0 { continue }
+                    g.color(hex(0xFFC83B).with_alpha(0.55 * k))
+                    let (tx, ty) = (x + dx * 20.0, (y + dy * 20.0) * Q)
+                    g.line(tx, ty, x - dx * 6.0 - dy * 26.0, (y - dy * 6.0 + dx * 26.0) * Q)
+                    g.line(tx, ty, x - dx * 6.0 + dy * 26.0, (y - dy * 6.0 - dx * 26.0) * Q)
+                }
+            }
+        }
+        // The magnet draws rings of its field.
+        41 | 58 | 59 | 51 => if if f.kind == 41 { f.p > 0.1 } else { f.q > 0.2 && f.mood == FO_ACT } {
+            let large: f32 = if f.kind == 41 { 1.0 } else { 2.4 }
+            let much = if f.kind == 41 { f.p } else { f.q }
+            for i in 0..3u32 {
+                let k = 1.0 - (f.age * 1.4 + i.to_f32() * 0.33) % 1.0
+                g.line_width(4.0)
+                g.color(hex(if f.kind > 50 { 0xFFE9B0 } else { 0x8FD8FF }).with_alpha(0.6 * much * rk.min(1.0, (1.0 - k) * 3.0)))
+                g.ellipse_line(f.x, f.y * Q, (30.0 + 160.0 * k) * large, (30.0 + 160.0 * k) * Q * large)
+            }
+        }
+        _ => {}
+    }
+}
+fn fo_after(mut g: b2d.Game, a: Art, w: Ground, f: Foe) needs { b2d.Host } {
+    // The arms of the lamp hold a guardian at its end.
+    if f.kind >= BOSS && f.part == 0 {
+        if f.mood == FO_END && f.m >= 100.0 && BO_END[(f.kind - BOSS).to_u64()] == 1 {
+            let (lx, ly) = (w.map.lair_x, (w.map.lair_y - 150.0) * Q - 60.0)
+            let k = rk.min(1.0, (f.t - 1.6) / 0.35)
+            let r = FO[f.kind.to_u64()].r * f.size * f.grow
+            let tall = FO[f.kind.to_u64()].high * f.size * f.grow
+            for i in 0..7u32 {
+                let q = i.to_f32()
+                let side = (q - 3.0) / 3.0
+                let (tx, ty) = (f.x + side * r * 1.15, f.y * Q - f.z - tall * (0.25 + 0.4 * fo_dice(f.seed, i.to_u64(), 1.0)))
+                // A soft bow from the lamp to the body.
+                let (mx, my) = ((lx + tx) * 0.5 + side * (90.0 + r), rk.min(ly, ty) - 20.0 + 14.0 * sin(q * 2.0 + f.t * 8.0))
+                for pass in 0..2u32 {
+                    let (ox, oy) = (lx, ly)
+                    for n in 1..9u32 {
+                        let c = n.to_f32() / 8.0 * k
+                        let e = 1.0 - c
+                        let (px, py) = (e * e * lx + 2.0 * e * c * mx + c * c * tx, e * e * ly + 2.0 * e * c * my + c * c * ty)
+                        g.color(hex(if pass == 0 { 0x07030A } else { 0x4A1420 }))
+                        g.line_width(if pass == 0 { 15.0 - 6.0 * c } else { 3.0 })
+                        g.line(ox, oy, px, py)
+                        if pass == 0 { g.circle(px, py, 7.5 - 3.0 * c) }
+                        ox = px
+                        oy = py
+                    }
+                    // Three long fingers in the flesh.
+                    if pass == 0 { g.line_width(5.0); for n in 0..3u32 { let c = 1.57 + (n.to_f32() - 1.0) * 0.6 - side * 0.5; g.line(ox, oy, ox + cos(c) * 26.0, oy + sin(c) * 26.0) } }
+                }
+            }
+        }
+    }
+    match f.kind {
+        // Lightning from hand to hand.
+        27 => {
+            let k = fo_volt(w.time)
+            if k <= 0.0 || f.mood < FO_HUNT { return }
+            for o in w.foes {
+                if o.kind != 27 || o.mood < FO_HUNT || o.x <= f.x || hypot(o.x - f.x, o.y - f.y) > VOLT { continue }
+                let (y0, y1) = (f.y * Q - f.z - 30.0, o.y * Q - o.z - 30.0)
+                if k < 1.0 { g.line_width(2.5); fo_zig(mut g, f.x, y0, o.x, y1, w.time, 0xFFC860) } else { g.line_width(10.0); fo_zig(mut g, f.x, y0, o.x, y1, w.time, 0xFF9A3A); g.line_width(4.5); fo_zig(mut g, f.x, y0, o.x, y1, w.time, 0xFFFFFF) }
+            }
+        }
+        // The rope and the point of the harpoon.
+        35 => if f.m > 2.0 && f.mood == FO_ACT {
+            let (x0, y0) = (f.x + 38.0 * f.face, f.y * Q - 74.0 * f.size)
+            let (x1, y1) = (f.x + cos(f.ax) * f.m, (f.y + sin(f.ax) * f.m) * Q - 26.0)
+            g.line_width(8.0)
+            g.color(hex(INK))
+            g.line(x0, y0, x1, y1)
+            g.line_width(3.0)
+            g.color(hex(0xE8C8A0))
+            g.line(x0, y0, x1, y1)
+            g.color(hex(0xFFFFFF))
+            rk.put_with(mut g, a.foes.bads[B_THORN.to_u64()], x1, y1, atan2(y1 - y0, x1 - x0), 1.2, 1.2)
+        }
+        // The tongue of the old toad.
+        59 => if f.m > 2.0 && f.how == 0 && f.mood == FO_ACT {
+            let (x0, y0) = (f.x + 60.0 * f.face, f.y * Q - 84.0)
+            let (x1, y1) = (f.x + cos(f.ax) * f.m, (f.y + sin(f.ax) * f.m) * Q - 24.0)
+            g.line_width(38.0)
+            g.color(hex(INK))
+            g.line(x0, y0, x1, y1)
+            g.circle(x1, y1, 32.0)
+            g.circle(x0, y0, 19.0)
+            g.line_width(24.0)
+            g.color(hex(0x8E3040))
+            g.line(x0, y0, x1, y1)
+            g.circle(x1, y1, 25.0)
+            g.circle(x0, y0, 12.0)
+            g.color(hex(0xC0686C))
+            g.ellipse(x1 - 7.0, y1 - 8.0, 10.0, 6.0)
+        }
+        _ => {}
+    }
+}
+/// The far end of the lightning, and when it is there: 0 no, under 1 a sign, and 1 it hurts.
+const VOLT: f32 = 270.0
+fn fo_volt(time: f32) -> f32 { let k = time % 2.8; if k < 1.0 { 0.0 } else if k < 1.65 { 0.5 } else { 1.0 } }
+/// For a test: a word such as `torn` or `cut` after `zoo` kills all of them after a moment, each second one from the other side. `weak` hurts them.
+fn Ground.fo_doom(mut w: Ground, mut b: Book, mut ears: Ears) {
+    if w.words.contains("hurt") { for i in 0..w.foes.len() { let f = w.foes[i]; if f.life > f.full * 0.3 { f.life = f.full * 0.3; f.awake = true; w.foes[i] = f } } }
+    if w.time < 0.9 || w.boss.zoo != 1 { return }
+    let how: u32 = 99
+    for (word, n) in [("torn", TORN), ("burned", BURNED), ("frozen", FROZEN), ("cut", CUT), ("crushed", CRUSHED), ("melted", MELTED)] { if w.words.contains(word) { how = n } }
+    if how == 99 { return }
+    w.boss.zoo = 2
+    for i in 0..w.foes.len() {
+        w.how = how
+        w.boss.push_x = if i % 2 == 0 { 150.0 } else { -150.0 }
+        w.boss.push_y = 30.0
+        w.boss.tick = how == BURNED
+        w.fo_fall(mut b, mut ears, i)
+        w.boss.tick = false
+    }
+}
+/// Words of a test scene: `zoo` shows the monsters of a land around the hauler, and `cards` shows all as cards.
+/// Such as "ground 11 2 play zoo hand", where `hand` keeps the hands off, or "boss 1 0 cards hand".
+fn Ground.fo_zoo(mut w: Ground, mut b: Book) {
+    if w.boss.zoo > 0 || w.words.len() == 0 { return }
+    w.boss.zoo = 1
+    // `dead` lays 8 bodies around the hauler, which are about 60 pieces, to measure the time.
+    if w.words.contains("dead") { for i in 0..8u32 { let f = if w.foes.len() > 0 { w.foes[i.to_u64() % w.foes.len()] } else { return }; f.x = w.hero.x + 170.0 * cos(i.to_f32() * 0.785); f.y = w.hero.y + 150.0 * sin(i.to_f32() * 0.785); w.boss.dead.push(Corpse { kind: f.kind, x: f.x, y: f.y, z: 0.0, face: 1.0, size: f.size, dx: 1.0, dy: 0.0, hard: 1.0, how: if i % 4 == 3 { CUT } else { TORN }, seed: i.to_f32() * 3.7, o: fo_pose(f), tint: hex(0xFFFFFF), goo: 0x8E1A22, many: 7 }) } }
+    if w.words.contains("cards") { w.boss.zoo = 3; return }
+    if !w.words.contains("zoo") { return }
+    b.beaten[w.planet.to_u64()] = true
+    w.map.lit = true
+    w.foes.clear()
+    w.put_hero(w.map.lair_x, w.map.lair_y + 190.0)
+    let land = w.map.land
+    for i in 0..4u32 {
+        w.spawn(land * 4 + i, w.hero.x + 180.0 + i.to_f32() * 5.0, w.hero.y - 250.0 + i.to_f32() * 130.0, false)
+        w.spawn(land * 4 + i, w.hero.x - 200.0 - i.to_f32() * 5.0, w.hero.y - 250.0 + i.to_f32() * 130.0, i % 2 == 1)
+    }
+}

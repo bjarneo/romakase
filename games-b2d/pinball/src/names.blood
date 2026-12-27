@@ -1,0 +1,99 @@
+/// The names of the pictures on the sheet, and their numbers in `Art.p`.
+namespace game
+
+const PARTS: [str; 83] = [
+    "apron0", "apron1", "apron2", "bolt", "bottle", "bubble", "clam", "clown"
+    "coil", "d_arm", "d_body", "d_flask", "d_head", "d_jaw", "disc", "eel_head"
+    "fan", "fish_a", "fish_b", "flip0", "flip1", "flip2", "ghost", "ghost2"
+    "gold", "horse", "lever", "lid", "m_arm", "m_chest", "m_eyes", "m_head"
+    "m_heart", "m_legs", "m_lids", "nose", "note0", "note1", "note2", "octo"
+    "octo_eye", "octo_lid", "octo_mouth", "octo_pupil", "plate", "pole", "ramp0a", "ramp0b"
+    "ramp1a", "ramp1b", "ramp2a", "ramp2b", "ring", "s_arm", "s_body", "s_cane"
+    "s_hat", "s_head", "s_jaw", "score0", "score1", "score2", "sling0", "sling1"
+    "sling2", "spin0", "spin1", "spin2", "star", "starfish", "strap", "sucker"
+    "teeth", "ticket", "train", "w_arm", "w_body", "w_hat", "w_head", "w_jaw"
+    "w_staff", "wagon", "whirl"
+]
+const A_APRON0: u64 = 0
+const A_APRON1: u64 = 1
+const A_APRON2: u64 = 2
+const A_BOLT: u64 = 3
+const A_BOTTLE: u64 = 4
+const A_BUBBLE: u64 = 5
+const A_CLAM: u64 = 6
+const A_CLOWN: u64 = 7
+const A_COIL: u64 = 8
+const A_D_ARM: u64 = 9
+const A_D_BODY: u64 = 10
+const A_D_FLASK: u64 = 11
+const A_D_HEAD: u64 = 12
+const A_D_JAW: u64 = 13
+const A_DISC: u64 = 14
+const A_EEL_HEAD: u64 = 15
+const A_FAN: u64 = 16
+const A_FISH_A: u64 = 17
+const A_FISH_B: u64 = 18
+const A_FLIP0: u64 = 19
+const A_FLIP1: u64 = 20
+const A_FLIP2: u64 = 21
+const A_GHOST: u64 = 22
+const A_GHOST2: u64 = 23
+const A_GOLD: u64 = 24
+const A_HORSE: u64 = 25
+const A_LEVER: u64 = 26
+const A_LID: u64 = 27
+const A_M_ARM: u64 = 28
+const A_M_CHEST: u64 = 29
+const A_M_EYES: u64 = 30
+const A_M_HEAD: u64 = 31
+const A_M_HEART: u64 = 32
+const A_M_LEGS: u64 = 33
+const A_M_LIDS: u64 = 34
+const A_NOSE: u64 = 35
+const A_NOTE0: u64 = 36
+const A_NOTE1: u64 = 37
+const A_NOTE2: u64 = 38
+const A_OCTO: u64 = 39
+const A_OCTO_EYE: u64 = 40
+const A_OCTO_LID: u64 = 41
+const A_OCTO_MOUTH: u64 = 42
+const A_OCTO_PUPIL: u64 = 43
+const A_PLATE: u64 = 44
+const A_POLE: u64 = 45
+const A_RAMP0A: u64 = 46
+const A_RAMP0B: u64 = 47
+const A_RAMP1A: u64 = 48
+const A_RAMP1B: u64 = 49
+const A_RAMP2A: u64 = 50
+const A_RAMP2B: u64 = 51
+const A_RING: u64 = 52
+const A_S_ARM: u64 = 53
+const A_S_BODY: u64 = 54
+const A_S_CANE: u64 = 55
+const A_S_HAT: u64 = 56
+const A_S_HEAD: u64 = 57
+const A_S_JAW: u64 = 58
+const A_SCORE0: u64 = 59
+const A_SCORE1: u64 = 60
+const A_SCORE2: u64 = 61
+const A_SLING0: u64 = 62
+const A_SLING1: u64 = 63
+const A_SLING2: u64 = 64
+const A_SPIN0: u64 = 65
+const A_SPIN1: u64 = 66
+const A_SPIN2: u64 = 67
+const A_STAR: u64 = 68
+const A_STARFISH: u64 = 69
+const A_STRAP: u64 = 70
+const A_SUCKER: u64 = 71
+const A_TEETH: u64 = 72
+const A_TICKET: u64 = 73
+const A_TRAIN: u64 = 74
+const A_W_ARM: u64 = 75
+const A_W_BODY: u64 = 76
+const A_W_HAT: u64 = 77
+const A_W_HEAD: u64 = 78
+const A_W_JAW: u64 = 79
+const A_W_STAFF: u64 = 80
+const A_WAGON: u64 = 81
+const A_WHIRL: u64 = 82

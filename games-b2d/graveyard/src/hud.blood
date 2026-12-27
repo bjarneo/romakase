@@ -1,0 +1,179 @@
+/// What the players see over the picture: hearts, weapons, the wave and the large signs.
+namespace game
+
+const MORE: [str; 4] = ["More of them", "Many more of them", "The ground moves", "They bring their friends"]
+/// What is new in a wave.
+fn news(place: u32, wave: u32) -> str {
+    if wave % 20 == 0 { return "The last wave before the sun" }
+    if wave % 5 == 0 { let k = boss_kind(place, wave).to_u64(); return "${BOSSES[k]}: ${TITLES[k]}" }
+    match wave + place {
+        3 => "Some of them can run"
+        4 => "Small ones that jump"
+        6 => "The fat ones burst. Keep away"
+        7 => "They spit. Look at the ground"
+        8 => "Something digs under the grass"
+        9 => "A gravestone stops your nails"
+        11 => "The bride calls her guests"
+        _ => if rain_of(place, wave) { "Rain. The ground gets soft" } else if wave == 1 { "They do not know that you work here" } else { MORE[(wave % 4).to_u64()] }
+    }
+}
+
+fn draw_hud(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, n: Night) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let mid = v.w * 0.5
+    let white = b2d.hex(0xFFFFFF)
+    for i in 0..n.people.to_u64() {
+        let h = n.heroes[i]
+        let left = i == 0
+        // Hearts.
+        for k in 0..n.hearts {
+            let x = if left { 36.0 + k.to_f32() * 33.0 } else { v.w - 36.0 - k.to_f32() * 33.0 }
+            let full = k < h.life
+            let beat = if h.life <= 1 && full { 1.0 + 0.13 * std.f32.sin(t * 11.0) } else { 1.0 }
+            g.color(white)
+            rk.put_with(mut g, if full { a.heart } else { a.heart0 }, x, 38.0, 0.0, 0.42 * beat, 0.42 * beat)
+        }
+        // The weapon and what is left in it.
+        let x = if left { 20.0 } else { v.w - 20.0 - 172.0 }
+        rk.panel(mut g, l, x, 66.0, 172.0, 50.0, b2d.hex(HERO_COLORS[i]).mix(l.ink, 0.55).with_alpha(0.92))
+        g.color(white)
+        let p = a.guns[h.gun]
+        let size = rk.min(74.0 / p.w, 40.0 / p.h) * (1.0 + 0.3 * h.swap)
+        g.push()
+        g.move_by(x + 46.0, 89.0)
+        g.scale(size, size)
+        g.image(p.image.anchored(0.5, 0.5), 0.0, 0.0)
+        g.pop()
+        if h.gun == 0 { g.color(l.main); for k in 0..2u32 { g.line_width(5.0); g.circle_line(x + 115.0 + k.to_f32() * 15.0, 90.0, 7.5) } } else {
+            let k = h.ammo[h.gun] / ammo_most(h.gun, n.guns[h.gun])
+            let low = k < 0.25
+            g.color(l.ink)
+            g.round_rect(x + 90.0, 80.0, 72.0, 19.0, 7.0)
+            g.color(if low && std.f32.fract(t * 3.0) > 0.5 { b2d.hex(0xFF6A6A) } else { l.main })
+            g.round_rect(x + 93.0, 83.0, 66.0 * k, 13.0, 5.0)
+        }
+    }
+    // The wave, and how many still come.
+    rk.words(mut g, l, "Wave ${n.wave}", mid, 32.0, 38.0, l.paper, .Middle)
+    let left = n.to_come + n.foes.len().to_u32()
+    let k = rk.clamp(left.to_f32() / rk.max(1.0, n.of_wave.to_f32()), 0.0, 1.0)
+    g.color(l.ink.with_alpha(0.85))
+    g.round_rect(mid - 104.0, 56.0, 208.0, 17.0, 8.0)
+    g.color(b2d.hex(0x8FE05A).mix(b2d.hex(0xFF7A4A), k))
+    g.round_rect(mid - 100.0, 60.0, 200.0 * k, 9.0, 4.0)
+    // The purse.
+    let (cx, cy) = if n.people == 1 { (v.w - 150.0, 36.0f32) } else { (mid - 40.0, 98.0f32) }
+    g.color(white)
+    rk.put_with(mut g, a.coin, cx, cy, 0.0, 0.66, 0.66)
+    rk.words(mut g, l, "${n.purse}", cx + 26.0, cy - 1.0, 32.0, l.main, .Left)
+    if n.combo >= 5 && n.phase == .Fight {
+        let k = rk.min(1.0, n.combo_left * 1.5)
+        let size = (46.0 + rk.min(34.0, n.combo.to_f32() * 0.16)) * (1.0 + 0.22 * n.combo_pop)
+        let c = b2d.hex(0xFFFFFF).mix(b2d.hex(0xFFD23B), rk.min(1.0, n.combo.to_f32() / 40.0)).mix(b2d.hex(0xFF5A3A), rk.clamp(n.combo.to_f32() / 200.0 - 0.3, 0.0, 1.0))
+        let x = if n.people == 1 { v.w - 40.0 } else { mid }
+        let y = if n.people == 1 { 112.0 } else { 152.0 }
+        rk.words(mut g, l, "x${n.combo}", x, y, size, c.with_alpha(k), if n.people == 1 { .Right } else { .Middle })
+    }
+    // The large ones have a bar.
+    for i in 0..n.bosses.len() {
+        let b = n.bosses[i]
+        let w: f32 = if n.bosses.len() > 1 { 380.0 } else { 520.0 }
+        let x = if n.bosses.len() > 1 { mid + (i.to_f32() - 0.5) * 410.0 - w * 0.5 } else { mid - w * 0.5 }
+        let y = v.h - 52.0
+        g.color(l.ink)
+        g.round_rect(x - 5.0, y - 5.0, w + 10.0, 30.0, 14.0)
+        g.color(b2d.hex(0x5A2440))
+        g.round_rect(x, y, w, 20.0, 9.0)
+        g.color(b2d.hex(0xFFE9A0))
+        g.round_rect(x, y, w * b.shown, 20.0, 9.0)
+        g.color(b2d.hex(0xF0405E).mix(white, b.hit * 0.5))
+        g.round_rect(x, y, w * rk.max(0.02, b.life / b.most), 20.0, 9.0)
+        rk.words(mut g, l, BOSSES[b.kind.to_u64()], x + w * 0.5, y - 20.0, 30.0, l.paper, .Middle)
+    }
+}
+
+/// Words that rise from the place where something happened. The camera is on.
+/// The words stay inside the picture, and below the line with the wave.
+fn draw_words(mut g: b2d.Game, v: rk.View, l: rk.Look, n: Night, s: Stage) needs { b2d.Host } {
+    // The large signs need the place for themselves.
+    if n.phase != .Fight { return }
+    for w in n.words {
+        let k = rk.pop(rk.min(1.0, w.age * 4.0))
+        let c = b2d.hex(w.color).with_alpha(rk.min(1.0, (1.3 - w.age) * 3.0))
+        let text = match w.what { 1 => "${w.n} in a row", 2 => "Ammunition", 3 => "Lunch", _ => GUNS[w.n.to_u64()] }
+        let wide = rk.max(20.0, v.w * 0.5 / s.zoom - 125.0)
+        let (x, y) = (rk.clamp(w.x, s.x - wide, s.x + wide), rk.max(w.y * Q - w.z, s.y - v.h * 0.5 / s.zoom + 190.0))
+        rk.words(mut g, l, text, x, y, w.size * k * 0.8, c, .Middle)
+    }
+}
+/// When only a few are left, arrows show where they are.
+fn draw_arrows(mut g: b2d.Game, v: rk.View, a: Art, n: Night, s: Stage) needs { b2d.Host } {
+    if n.phase != .Fight || n.to_come > 0 || n.foes.len() > 6 { return }
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    for f in n.foes {
+        let (dx, dy) = ((f.x - s.x) * s.zoom, (f.y * Q - 26.0 - s.y) * s.zoom)
+        let (hw, hh) = (v.w * 0.5 - 50.0, v.h * 0.5 - 60.0)
+        if std.f32.abs(dx) < hw && std.f32.abs(dy) < hh { continue }
+        let k = rk.min(hw / rk.max(1.0, std.f32.abs(dx)), hh / rk.max(1.0, std.f32.abs(dy)))
+        let out = 5.0 * std.f32.sin(t * 8.0)
+        let turn = std.f32.atan2(dy, dx)
+        let (sin, cos) = std.f32.sin_cos(turn)
+        g.color(b2d.hex(0xFFFFFF))
+        rk.put_with(mut g, a.arrow, v.w * 0.5 + dx * k + cos * out, v.h * 0.5 + dy * k + sin * out, turn, 0.75, 0.75)
+    }
+}
+
+fn draw_signs(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, n: Night) needs { b2d.Host } {
+    v.hud(mut g)
+    let mid = v.w * 0.5
+    let age = if n.phase == .Sign { n.age } else if n.phase == .Fight { n.age + 1.5 } else { 99.0 }
+    if age < 2.5 {
+        // The words fall into the picture and stay for a moment.
+        let k = rk.clamp(age * 3.4, 0.0, 1.0)
+        let size = 150.0 * (2.4 - 1.4 * rk.smooth(k))
+        let fade = rk.min(1.0, (2.5 - age) * 3.0) * k
+        let big = n.wave % 5 == 0
+        let y = v.h * 0.33 + (if k >= 1.0 { 5.0 * std.f32.sin(age * 40.0) * rk.max(0.0, 1.0 - (age - 0.3) * 4.0) } else { 0.0 })
+        g.color(l.ink.with_alpha(0.42 * fade))
+        g.rect(0.0, y - 82.0, v.w, 214.0)
+        g.color((if big { b2d.hex(0xFF5A6A) } else { b2d.hex(0x8FE05A) }).with_alpha(fade))
+        g.rect(0.0, y - 86.0, v.w * rk.smooth(rk.min(1.0, age * 2.0)), 5.0)
+        g.rect(v.w * (1.0 - rk.smooth(rk.min(1.0, age * 2.0))), y + 130.0, v.w, 5.0)
+        big_words(mut g, a.title, "Wave ${n.wave}", mid, y, size, (if big { b2d.hex(0xFF6A5A) } else { b2d.hex(0xC8F56A) }).with_alpha(fade), l.ink)
+        if age > 0.45 { rk.words(mut g, l, news(n.place, n.wave), mid, y + 96.0, 36.0, l.paper.with_alpha(fade * rk.min(1.0, (age - 0.45) * 5.0)), .Middle) }
+    }
+    if n.phase == .Clear {
+        let k = rk.pop(rk.clamp((n.age - 0.35) * 3.0, 0.0, 1.0))
+        if k > 0.0 {
+            big_words(mut g, a.title, "Wave ${n.wave} is over", mid, v.h * 0.3, 104.0 * k, b2d.hex(0xFFD23B), l.ink)
+            if n.age > 0.9 { rk.words(mut g, l, "${n.kills} back in the ground  ·  best row ${n.combo_best}", mid, v.h * 0.3 + 84.0, 34.0, l.paper, .Middle) }
+        }
+    }
+}
+
+/// The end of a night.
+fn draw_end(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, n: Night, record: bool, opened: bool) needs { b2d.Host } {
+    let won = n.phase == .Dawn
+    let from: f32 = if won { 3.0 } else { 1.6 }
+    if n.age < from { return }
+    let k = rk.min(1.0, (n.age - from) * 2.0)
+    v.hud(mut g)
+    let (mid, y) = (v.w * 0.5, v.h * 0.5)
+    g.color((if won { b2d.hex(0x5A2A4A) } else { l.ink }).with_alpha(0.6 * k))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let q = rk.pop(k)
+    big_words(mut g, a.title, if won { "The sun is up" } else { "They got you" }, mid, y - 215.0, 118.0 * q, if won { b2d.hex(0xFFD86A) } else { b2d.hex(0x9CF06A) }, l.ink)
+    rk.panel(mut g, l, mid - 330.0, y - 125.0, 660.0, 250.0, b2d.hex(0x3A2B5C))
+    let rows: [(str, str); 4] = [("Wave", "${n.wave}"), ("Back in the ground", "${n.kills}"), ("Best row", "${n.combo_best}"), ("Coins", "${n.earned}")]
+    for i in 0..4u64 {
+        let show = rk.clamp((n.age - from - 0.25 - i.to_f32() * 0.15) * 5.0, 0.0, 1.0)
+        let (name, value) = rows[i].clone()
+        rk.words(mut g, l, name, mid - 290.0, y - 85.0 + i.to_f32() * 56.0, 36.0, l.paper.with_alpha(show), .Left)
+        rk.words(mut g, l, value, mid + 290.0, y - 85.0 + i.to_f32() * 56.0, 42.0, l.main.with_alpha(show), .Right)
+    }
+    let word = if won && n.place == 3 { "All four places are quiet again" } else if opened { "The next place is open: ${PLACES[(n.place + 1).to_u64()]}" } else if record { "New record" } else if won { "You kept all of them in the ground" } else if !n.endless && n.wave > 1 { "You can go on from the last shop" } else { "They come back tomorrow, and so do you" }
+    rk.words(mut g, l, word, mid, y + 172.0, 38.0 * (if record || opened { 1.0 + 0.04 * std.f32.sin(n.age * 6.0) } else { 1.0 }), if record || opened { b2d.hex(0xFFE14A) } else { l.paper }, .Middle)
+    rk.help(mut g, l, v, ["A", if opened { "Go on" } else { "Again" }, "B", "Other places"])
+}

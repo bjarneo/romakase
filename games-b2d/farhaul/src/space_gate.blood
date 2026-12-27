@@ -1,0 +1,259 @@
+/// The flight through a star gate: a tunnel of light with things to catch and stones to avoid.
+namespace game
+
+/// What comes from the right: 0 a mineral, 1 a coin, 2 a stone, 3 a wrench, 4 a shot of the ship, 5 a jelly that one must not touch.
+@derive(Copy)
+struct SpGlide { kind: u32, x: f32, y: f32, vx: f32, vy: f32 = 0.0, r: f32, life: f32 = 1.0, item: u32 = 0, spin: f32 = 0.0, t: f32 = 0.0 }
+
+struct SpTunnel {
+    on: bool = false
+    from: u32 = 0
+    to: u32 = 0
+    t: f32 = 0.0
+    long: f32 = 34.0
+    /// The place of the ship in the tunnel, from the middle, and where its front looks.
+    x: f32 = -300.0
+    y: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    things: Vec<SpGlide>
+    dice: b2d.Random
+    wait: f32 = 1.5
+    cool: f32 = 0.0
+    got: u32 = 0
+    told: bool = false
+    said: bool = false
+}
+fn SpTunnel.new(seed: u64) -> SpTunnel { SpTunnel { things: [], dice: b2d.Random.new(seed * 7 + 3) } }
+fn SpTunnel.start(mut u: SpTunnel, from: u32, to: u32) {
+    u.on = true
+    u.from = from
+    u.to = to
+    u.t = 0.0
+    u.x = -300.0
+    u.y = 0.0
+    u.vx = 0.0
+    u.vy = 0.0
+    u.wait = 1.5
+    u.told = false
+    u.said = false
+    u.got = 0
+    u.things.clear()
+}
+const SP_TUBE: f32 = 285.0
+fn Flight.tunnel_step(mut f: Flight, mut b: Book, mut ears: Ears, hand: rk.Hand, dt: f32) -> Go {
+    let t = f.tunnel.t
+    f.trip += 2600.0 * dt
+    f.fire = 1.0
+    ears.hum("sp_tunnel", 0.8, 0.9 + 0.25 * t / f.tunnel.long)
+    // Inside of the ship nobody can miss the end: it waits for somebody at the wheel.
+    if f.inside && f.tunnel.t + dt > f.tunnel.long - 3.0 { if !f.tunnel.said { f.tunnel.said = true; b.say("The end of the tunnel. To the seat", 100, 0x74F2D6); ears.play("sp_there") } } else { f.tunnel.t += dt }
+    if hand.c_hit && t < f.tunnel.long - 3.0 { return .Inside }
+    let v = 520.0 + 0.1 * b.ship.speed()
+    f.tunnel.vx += (hand.x * v - f.tunnel.vx) * rk.ease(4.5, dt)
+    f.tunnel.vy += (hand.y * v - f.tunnel.vy) * rk.ease(4.5, dt)
+    f.tunnel.x = rk.clamp(f.tunnel.x + f.tunnel.vx * dt, -420.0, 260.0)
+    f.tunnel.y = rk.clamp(f.tunnel.y + f.tunnel.vy * dt, -SP_TUBE + 40.0, SP_TUBE - 40.0)
+    f.tunnel_rows(b, dt)
+    f.tunnel.cool -= dt
+    if hand.a && f.tunnel.cool <= 0.0 { f.tunnel.cool = 0.2; f.tunnel.things.push(SpGlide { kind: 4, x: f.tunnel.x + 70.0, y: f.tunnel.y, vx: 1300.0, r: 16.0 }); ears.play_with("sp_pea", 0.7, 1.2, 0.0) }
+    let i: u64 = 0
+    while i < f.tunnel.things.len() {
+        let o = f.tunnel.things[i]
+        o.t += dt
+        o.x += o.vx * dt
+        o.y += o.vy * dt + (if o.kind == 5 { sin(o.t * 2.0 + o.spin) * 60.0 * dt } else { 0.0 })
+        let gone = o.x < -800.0 || o.x > 1000.0
+        let near = hypot((o.x - f.tunnel.x) * 0.75, o.y - f.tunnel.y)
+        if !f.inside && o.kind < 4 && o.kind != 2 && near < 70.0 + o.r {
+            gone = true
+            f.tunnel.got += 1
+            if o.kind == 1 { b.earn(2 + 3 * f.tunnel.to); ears.play_with("sp_coin", 0.9, 0.9 + 0.03 * (f.tunnel.got % 12).to_f32(), 0.0) } else if o.kind == 0 { let n = b.store(o.item, 1); if n > 0 { b.tell(.Dug, o.item, 999, 1); b.say("${ITEM_NAME[o.item.to_u64()]}", o.item, ITEM[o.item.to_u64()].color) }; ears.play("sp_take") } else { b.hull = rk.min(1.0, b.hull + 0.12); ears.play("sp_mend") }
+            f.fight.sparks(o.x, o.y, 5, if o.kind == 1 { 0xFFE08A } else { 0x9BF0FF })
+        }
+        if !f.inside && (o.kind == 2 || o.kind == 5) && near < 44.0 + o.r * 0.8 {
+            gone = true
+            // In the tunnel the hull never breaks. It only shakes, and it costs a little.
+            let hull = b.hull
+            f.hit(mut b, mut ears, 6.0 + 2.0 * b.sun.to_f32(), 0.0)
+            b.hull = rk.max(b.hull, rk.min(hull, 0.15))
+            f.fight.shards(o.x, o.y, 8, 0.9, 0xC9C3D8)
+            f.tunnel.vx -= 380.0
+        }
+        if o.kind == 4 && !gone {
+            for j in 0..f.tunnel.things.len() {
+                let q = f.tunnel.things[j]
+                if (q.kind != 2 && q.kind != 5) || hypot(q.x - o.x, q.y - o.y) > q.r + 24.0 { continue }
+                q.life -= 0.5
+                gone = true
+                if q.life <= 0.0 { q.kind = 1; q.r = 26.0; f.fight.shards(q.x, q.y, 7, 0.8, 0xDCD8E8); ears.play("sp_break") } else { ears.play_with("sp_tick", 0.6, 1.0, 0.0); f.fight.sparks(o.x, o.y, 3, 0xFFFFFF) }
+                f.tunnel.things[j] = q
+                break
+            }
+        }
+        if gone { let _ = try f.tunnel.things.swap_remove(i); continue }
+        f.tunnel.things[i] = o
+        i += 1
+    }
+    f.fight.bits_step(dt)
+    if f.tunnel.t >= f.tunnel.long && !f.tunnel.told { f.tunnel.told = true; ears.play("sp_gate"); return .Jump { sun: f.tunnel.to } }
+    // Behind the title the way goes on here.
+    if f.tunnel.t > f.tunnel.long + 3.0 { f.tunnel.on = false; f.x += 2500.0; f.y += 2500.0 }
+    .Stay
+}
+/// New rows of things. There is always a way between the stones.
+fn Flight.tunnel_rows(mut f: Flight, b: Book, dt: f32) {
+    f.tunnel.wait -= dt
+    if f.tunnel.wait > 0.0 || f.tunnel.t > f.tunnel.long - 3.5 { return }
+    let quick = 420.0 + 7.0 * f.tunnel.t
+    let y = f.tunnel.dice.range(-SP_TUBE + 60.0, SP_TUBE - 60.0)
+    match f.tunnel.dice.below(6) {
+        0 | 1 => {
+            // A wave of coins.
+            let (high, turn) = (f.tunnel.dice.range(40.0, 130.0), f.tunnel.dice.range(0.5, 0.9))
+            for i in 0..8u32 { f.tunnel.things.push(SpGlide { kind: 1, x: 720.0 + i.to_f32() * 74.0, y: rk.clamp(y * 0.6 + sin(i.to_f32() * turn) * high, -SP_TUBE + 40.0, SP_TUBE - 40.0), vx: -quick, r: 26.0 }) }
+            f.tunnel.wait = 1.6
+        }
+        2 | 3 => {
+            // A wall of stones with a gap.
+            let gap = f.tunnel.dice.range(-150.0, 150.0)
+            for i in 0..5u32 { let q = -240.0 + i.to_f32() * 120.0; if abs(q - gap) < 125.0 { continue }; let (r, spin) = (f.tunnel.dice.range(40.0, 58.0), f.tunnel.dice.range(-2.0, 2.0)); f.tunnel.things.push(SpGlide { kind: 2, x: 760.0 + f.tunnel.dice.range(-50.0, 50.0), y: q, vx: -quick, r, spin, item: i }) }
+            f.tunnel.things.push(SpGlide { kind: 0, x: 760.0, y: gap, vx: -quick, r: 30.0, item: PLANET[(f.tunnel.to * PER_SUN).to_u64() + f.tunnel.dice.below(3)].ores[0] })
+            f.tunnel.wait = 1.9
+        }
+        4 => { for i in 0..3u32 { f.tunnel.things.push(SpGlide { kind: 5, x: 740.0 + i.to_f32() * 160.0, y: rk.clamp(y + (i.to_f32() - 1.0) * 150.0, -230.0, 230.0), vx: -quick * 0.75, r: 36.0, spin: i.to_f32() * 2.0 }) }; f.tunnel.wait = 1.7 }
+        _ => { f.tunnel.things.push(SpGlide { kind: if b.hull < 0.8 { 3 } else { 0 }, x: 740.0, y, vx: -quick, r: 30.0, item: PLANET[(f.tunnel.to * PER_SUN).to_u64()].ores[1] }); f.tunnel.wait = 0.7 }
+    }
+}
+/// How far a wall is from the middle, at a place from 0 to 1 along the picture.
+fn sp_edge(k: f32, d: f32, side: f32, h: f32, half: f32, t: f32) -> f32 {
+    let q = k * 6.0
+    half * (1.02 + 0.13 * d) + h * (0.035 * sin(q * 1.3 + t * (2.6 + d * 1.5) + d * 2.0 + side) + 0.02 * sin(q * 3.1 + t * (4.0 + d) + d))
+}
+/// The walls of the tunnel in a box of the screen. `m` is the middle, and `half` half the height of the way.
+fn sp_tube(mut g: b2d.Game, a: Art, x: f32, y: f32, w: f32, h: f32, half: f32, t: f32, from: u32, to: u32, k: f32) needs { b2d.Host } {
+    let (s0, s1) = (SUN[from.to_u64()], SUN[to.to_u64()])
+    let deep = hex(s0.sky).mix(hex(s1.sky), k)
+    let one = hex(s0.color).mix(hex(s1.color), k)
+    let two = hex(s0.cloud2).mix(hex(s1.cloud2), k)
+    let three = hex(s0.cloud).mix(hex(s1.cloud), k)
+    let m = y + h * 0.5
+    let core = three.mix(two, 0.35).mix(one, 0.18)
+    rk.sky(mut g, a.white, x, y, w, h * 0.5, two.mix(deep, 0.5), core)
+    rk.sky(mut g, a.white, x, m, w, h * 0.5, core, two.mix(deep, 0.5))
+    // Soft clouds of the two suns in the depth.
+    for i in 0..9u32 {
+        let z = 0.5 + sp_hash(i.to_i64(), 7, 61)
+        let px = x + w * 1.35 - sp_wrap(sp_hash(i.to_i64(), 8, 61) * w * 1.7 + t * w * 0.24 * z, w * 1.7)
+        let c = a.space.clouds[(i % 2).to_u64()]
+        let k2 = h * 0.34 * z / c.h
+        g.color((if i % 3 == 0 { two } else { one }).mix(core, 0.45).with_alpha(0.5))
+        rk.put_with(mut g, c, px, m + (sp_hash(i.to_i64(), 9, 61) - 0.5) * half * 1.7, 0.0, k2 * 1.7, k2)
+    }
+    // The end of the tunnel turns.
+    let eye = a.space.get("whirl")
+    let big = h * (0.2 + 0.75 * k * k) / eye.h
+    g.color(one.mix(hex(0xFFFFFF), 0.35).with_alpha(0.3 + 0.6 * k))
+    rk.put_with(mut g, eye, x + w * 0.93, m, -t * 0.9, big * 1.0, big * 1.6)
+    // The light at the end.
+    g.blend(.Add)
+    g.color(one.mix(hex(0xFFFFFF), 0.5).with_alpha(0.25 + 0.6 * k))
+    rk.glow_at(mut g, a.glow, x + w * 0.98, m, h * (0.3 + 0.9 * k * k))
+    // Rings that come along.
+    for i in 0..7u32 {
+        let q = sp_wrap(i.to_f32() / 7.0 - t * 0.42, 1.0)
+        let near = 1.0 - q
+        let px = x + w * (q * 1.24 - 0.12)
+        g.color(one.with_alpha(0.12 + 0.3 * near))
+        g.line_width(h * (0.008 + 0.024 * near))
+        g.ellipse_line(px, m, h * (0.05 + 0.13 * near), half * (0.95 + 0.42 * near))
+    }
+    g.blend(.Alpha)
+    // Waves of light above and below, in three layers.
+    let steps: u32 = 26
+    for layer in 0..3u32 {
+        let d = layer.to_f32()
+        let c = [three, two, one][layer.to_u64()]
+        let c2 = c.mix(deep, [0.55f32, 0.4, 0.25][layer.to_u64()])
+        for side in [-1.0f32, 1.0] {
+            for i in 0..steps {
+                let (x0, x1) = (x + w * i.to_f32() / steps.to_f32(), x + w * (i.to_f32() + 1.0) / steps.to_f32())
+                let (e0, e1) = (sp_edge(i.to_f32() / steps.to_f32(), d, side, h, half, t), sp_edge((i.to_f32() + 1.0) / steps.to_f32(), d, side, h, half, t))
+                g.quad(a.white, b2d.Corner { x: x0, y: m + side * e0, color: c }, b2d.Corner { x: x1, y: m + side * e1, color: c }, b2d.Corner { x: x1, y: m + side * (e1 + h * 0.17), color: c2 }, b2d.Corner { x: x0, y: m + side * (e0 + h * 0.17), color: c2 })
+                if layer == 2 { g.quad(a.white, b2d.Corner { x: x0, y: m + side * (e0 + h * 0.17), color: c2 }, b2d.Corner { x: x1, y: m + side * (e1 + h * 0.17), color: c2 }, b2d.Corner { x: x1, y: m + side * (h * 0.62), color: c2.mix(deep, 0.6) }, b2d.Corner { x: x0, y: m + side * (h * 0.62), color: c2.mix(deep, 0.6) }) }
+            }
+            g.color(c.mix(hex(0xFFFFFF), 0.55))
+            g.line_width(h * 0.006)
+            for i in 0..steps { let (e0, e1) = (sp_edge(i.to_f32() / steps.to_f32(), d, side, h, half, t), sp_edge((i.to_f32() + 1.0) / steps.to_f32(), d, side, h, half, t)); g.line(x + w * i.to_f32() / steps.to_f32(), m + side * e0, x + w * (i.to_f32() + 1.0) / steps.to_f32(), m + side * e1) }
+        }
+    }
+    // Streaks.
+    for i in 0..30u32 {
+        let z = 0.4 + sp_hash(i.to_i64(), 1, 61)
+        let px = x + w * 1.2 - sp_wrap(sp_hash(i.to_i64(), 2, 61) * w * 1.4 + t * w * (0.9 + z), w * 1.4)
+        let py = m + (sp_hash(i.to_i64(), 3, 61) - 0.5) * half * 1.9
+        g.color(hex(0xFFFFFF).with_alpha(0.12 + 0.3 * (z - 0.4)))
+        g.line_width(h * 0.004 * z + 0.5)
+        g.line(px, py, px + w * 0.09 * z, py)
+    }
+    g.color(hex(0xFFFFFF))
+}
+fn Flight.tunnel_draw(f: Flight, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, hud: bool) needs { b2d.Host } {
+    let u = f.tunnel
+    let k = rk.clamp(u.t / u.long, 0.0, 1.0)
+    v.hud(mut g)
+    sp_tube(mut g, a, 0.0, 0.0, v.w, v.h, SP_TUBE, f.time, u.from, u.to, k)
+    let (mx, my) = (v.w * 0.5, v.h * 0.5)
+    g.push()
+    g.move_by(mx + f.shake.x, my + f.shake.y)
+    for o in u.things {
+        match o.kind {
+            0 => { let c = hex(ITEM[o.item.to_u64()].color); sp_halo(mut g, a, o.x, o.y, 80.0, c.with_alpha(0.8)); draw_item(mut g, a, o.item, o.x, o.y, 1.1 + 0.08 * sin(o.t * 6.0)) }
+            1 => { sp_halo(mut g, a, o.x, o.y, 48.0, hex(0xFFD24A).with_alpha(0.6)); draw_coin(mut g, a, o.x, o.y, 0.95) }
+            2 => { g.color(hex(0xFFFFFF).mix(hex(SUN[u.to.to_u64()].color), 0.18)); rk.put_with(mut g, a.space.rocks[(o.item % 4).to_u64()], o.x, o.y, o.t * o.spin, o.r / 74.0, o.r / 74.0) }
+            3 => { sp_halo(mut g, a, o.x, o.y, 70.0, hex(0x9BE564).with_alpha(0.7)); sp_put(mut g, a, "wrench", o.x, o.y, sin(o.t * 2.0) * 0.4, 1.1, 1.1) }
+            4 => { sp_halo(mut g, a, o.x, o.y, 50.0, hex(0xFFE08A).with_alpha(0.7)); sp_put(mut g, a, "s_pea", o.x, o.y, 0.0, 1.0, 1.0) }
+            _ => {
+                let c = hex(0xFF9BE0)
+                sp_halo(mut g, a, o.x, o.y, 100.0, c.with_alpha(0.6))
+                for i in 0..4u32 { g.color(c); g.line_width(4.0); let y = o.y + (i.to_f32() - 1.5) * 15.0; g.line(o.x, y, o.x + 45.0, y + 8.0 * sin(o.t * 6.0 + i.to_f32())); g.line(o.x + 45.0, y + 8.0 * sin(o.t * 6.0 + i.to_f32()), o.x + 80.0, y - 8.0 * sin(o.t * 6.0 + i.to_f32())) }
+                g.color(hex(0xFFD8F4))
+                sp_put(mut g, a, "jelly", o.x, o.y, TURN * 0.5, 0.75, 0.75)
+            }
+        }
+        g.color(hex(0xFFFFFF))
+    }
+    // The ship is small here, so that the way is wide for every ship.
+    let long = SP_FRONT[b.ship.frame.to_u64()] - SP_BACK[b.ship.frame.to_u64()]
+    let z = 200.0 / long * rk.clamp(0.8 + long / 1400.0, 0.9, 1.35)
+    let q = rk.clamp(f.tunnel.vy * 0.0007, -0.4, 0.4)
+    let into = rk.smooth(rk.clamp(u.t * 1.2, 0.0, 1.0))
+    sp_ship(mut g, a, b.ship, u.x - 500.0 * (1.0 - into) + 900.0 * rk.smooth(rk.clamp((u.t - u.long + 0.8) * 1.4, 0.0, 1.0)), u.y, q, z, SpShipPose { fire: 1.0, boost: 0.5 + 0.3 * sin(f.time * 9.0), t: f.time, cannon: b.cannon, hurt: f.hurt, hull: b.hull })
+    if f.shield_hit > 0.0 { g.push(); g.move_by(u.x, u.y); g.scale(z, z); sp_shield(mut g, a, b.ship, 0.0, 0.0, q, 1.0, f.shield_hit, 0.0, f.time); g.pop() }
+    for o in f.fight.bits {
+        let r = o.age / o.life
+        g.color(hex(o.color).with_alpha(1.0 - r))
+        if o.kind == SP_B_SHARD { rk.put_with(mut g, a.space.shard, o.x, o.y, o.angle, o.size, o.size) } else if o.kind == SP_B_SPARK { rk.put_with(mut g, a.space.spark, o.x, o.y, o.angle, o.size * (1.0 - r), o.size * (1.0 - r)) }
+    }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+    if hud {
+        sp_hull_bar(mut g, l, a, b, f)
+        sp_purse(mut g, v, l, a, b)
+        // How far the end is: a line with the two suns.
+        let (x0, x1, y) = (v.w * 0.5 - 170.0, v.w * 0.5 + 170.0, v.h - 48.0)
+        g.color(hex(INK))
+        g.round_rect(x0 - 8.0, y - 9.0, x1 - x0 + 16.0, 18.0, 9.0)
+        g.color(hex(SUN[u.to.to_u64()].color))
+        g.round_rect(x0 - 4.0, y - 5.0, (x1 - x0 + 8.0) * k, 10.0, 5.0)
+        g.color(hex(0xFFFFFF))
+        g.circle(x0 + (x1 - x0) * k, y, 11.0)
+        rk.words(mut g, l, SUN_NAME[u.to.to_u64()], v.w * 0.5, y - 32.0, 28.0, hex(SUN[u.to.to_u64()].color).mix(hex(0xFFFFFF), 0.4), .Middle)
+        if u.t < 5.0 { rk.words(mut g, l, "Catch the light, and mind the stones", v.w * 0.5, 96.0, 28.0, hex(0xFFFFFF).with_alpha(rk.clamp(5.0 - u.t, 0.0, 1.0)), .Middle) }
+    }
+    let white = rk.max(1.0 - u.t * 1.6, rk.clamp((u.t - u.long + 0.7) / 0.7, 0.0, 1.0))
+    if white > 0.0 { g.color(hex(0xFFFFFF).with_alpha(rk.min(1.0, white))); g.rect(0.0, 0.0, v.w, v.h); g.color(hex(0xFFFFFF)) }
+}
+fn Flight.tunnel_window(f: Flight, mut g: b2d.Game, a: Art, x: f32, y: f32, w: f32, h: f32) needs { b2d.Host } {
+    sp_tube(mut g, a, x, y, w, h, h * 0.36, f.time, f.tunnel.from, f.tunnel.to, rk.clamp(f.tunnel.t / f.tunnel.long, 0.0, 1.0))
+}

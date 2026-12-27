@@ -1,0 +1,73 @@
+/// What the game keeps: the best round of each course, the best strokes of each hole, the cups, and the balls of the last game.
+namespace game
+
+struct Records {
+    /// 0 is "not yet".
+    round: Vec<u32>
+    hole: Vec<u32>
+    /// 1 is gold, 2 silver and 3 bronze.
+    cup: Vec<u32>
+    who: Vec<u32>
+    /// Holes in one, over all games.
+    aces: u32
+    /// A test does not keep anything.
+    keeps: bool
+}
+
+fn Records.new(keeps: bool) -> Records {
+    Records { round: Vec.filled<u32>(4, 0), hole: Vec.filled<u32>(36, 0), cup: Vec.filled<u32>(4, 0), who: [0, 1, 2, 3], aces: 0, keeps }
+}
+fn Records.load(mut g: b2d.Game, keeps: bool) -> Records needs { b2d.Host } {
+    let r = Records.new(keeps)
+    if !keeps { return r }
+    let found = g.load("golf.txt") catch { _ => .None }
+    if found is .Some(text) {
+        let n: Vec<u32> = []
+        for w in text.replace("\n", " ").split(" ") { if w != "" { let v = std.num.parse_u64(w) catch { _ => 0 }; n.push(if v > 999999 { 0 } else { v.to_u32() }) } }
+        if n.len() >= 50 && n[0] == 1 {
+            for i in 0..4u64 { r.round[i] = n[1 + i]; r.cup[i] = if n[5 + i] > 3 { 0 } else { n[5 + i] }; r.who[i] = if n[9 + i].to_u64() < WHO { n[9 + i] } else { i.to_u32() } }
+            for i in 0..36u64 { r.hole[i] = n[13 + i] }
+            r.aces = n[49]
+        }
+    }
+    r
+}
+fn Records.save(r: Records, mut g: b2d.Game) needs { b2d.Host } {
+    if !r.keeps { return }
+    let s = "1"
+    for v in r.round { s.push(" ${v}") }
+    for v in r.cup { s.push(" ${v}") }
+    for v in r.who { s.push(" ${v}") }
+    for v in r.hole { s.push(" ${v}") }
+    s.push(" ${r.aces}\n")
+    g.save("golf.txt", s) catch { _ => {} }
+}
+
+/// Keep what the people did on the hole that just ended.
+fn Records.note_hole(mut r: Records, m: Match) {
+    if m.auto || m.mode == .Demo { return }
+    let at = m.course * 9 + m.n
+    for p in m.players {
+        if p.bot || p.score.len() == 0 { continue }
+        let n = p.score[p.score.len() - 1]
+        if n > LIMIT { continue }
+        if n == 1 { r.aces += 1 }
+        if r.hole[at] == 0 || n < r.hole[at] { r.hole[at] = n }
+    }
+}
+/// Keep the round. It tells the match what is new.
+fn Records.note_round(mut r: Records, mut m: Match) {
+    if m.saved { return }
+    m.saved = true
+    if m.mode != .Round && m.mode != .Tour { return }
+    if m.mode == .Tour && m.players[0].place <= 3 {
+        let c = m.players[0].place
+        m.medal = c
+        if !m.auto && (r.cup[m.course] == 0 || c < r.cup[m.course]) { r.cup[m.course] = c }
+    }
+    for p in m.players {
+        if p.bot { continue }
+        let n = p.total()
+        if !m.auto && (r.round[m.course] == 0 || n < r.round[m.course]) { r.round[m.course] = n; m.record = true }
+    }
+}

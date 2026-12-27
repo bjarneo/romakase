@@ -1,0 +1,536 @@
+/// A planet on foot: the hauler, the world around them, and what happens in one frame. The other parts of the ground are in ground_*.blood, gun*.blood and gadget.blood.
+namespace game
+
+/// The hauler on foot. Life is counted in half hearts, and air in seconds.
+@derive(Copy)
+struct Hero {
+    x: f32
+    y: f32
+    /// The direction in which they look and shoot.
+    aim: f32 = 0.0
+    face: f32 = 1.0
+    walk: f32 = 0.0
+    speed: f32 = 0.0
+    /// A push that gets less.
+    px: f32 = 0.0
+    py: f32 = 0.0
+    life: u32
+    air: f32
+    /// Seconds in which nothing hurts, of a roll, and until the next shot.
+    safe: f32 = 0.0
+    roll: f32 = 0.0
+    wait: f32 = 0.0
+    kick: f32 = 0.0
+    hurt: f32 = 0.0
+    /// Slow for so many seconds: glue, mud and cold.
+    slow: f32 = 0.0
+    /// The direction of the roll, and the seconds until the next one.
+    rx: f32 = 1.0
+    ry: f32 = 0.0
+    rest: f32 = 0.0
+    /// The way in which they walk, as an angle.
+    way: f32 = 0.0
+    glad: f32 = 0.0
+    step: f32 = 0.0
+}
+/// What a weapon does to a monster besides the damage.
+@derive(Copy, Eq)
+enum Effect { Hit, Burn, Freeze, Stick, Shock, Lift }
+/// A shot of the hauler or of a helper.
+@derive(Copy)
+struct Shot { x: f32, y: f32, z: f32 = 30.0, vx: f32, vy: f32, gun: u32, left: f32, hurt: f32, holes: u32 = 1, r: f32 = 8.0, effect: Effect = Effect.Hit, age: f32 = 0.0, vz: f32 = 0.0, seed: f32 = 0.0, last: u32 = 0xFFFFFFFF, wait: f32 = 0.0, back: bool = false }
+/// Something that lies on the ground and that one picks up: an item, 100 for a coin, 101 for a heart.
+@derive(Copy)
+struct Loot { x: f32, y: f32, z: f32 = 0.0, vx: f32 = 0.0, vy: f32 = 0.0, vz: f32 = 0.0, item: u32, age: f32 = 0.0 }
+/// A small bit that flies: 0 a spark, 1 smoke, 2 a ring, 3 a chunk of stone, 4 a drop, 5 a leaf or snow.
+@derive(Copy)
+struct Fx { x: f32, y: f32, z: f32 = 0.0, vx: f32 = 0.0, vy: f32 = 0.0, vz: f32 = 0.0, kind: u32 = 0, color: u32 = 0xFFFFFF, size: f32 = 8.0, left: f32 = 0.5, long: f32 = 0.5, pull: f32 = 0.0 }
+
+/// A group of monsters that waits. It comes into the world when the hauler is near.
+@derive(Copy)
+struct GrCamp { x: f32, y: f32, kind: u32, many: u32, elder: bool = false }
+/// A gadget that stands in the world: the kinds are the numbers of GADGET.
+@derive(Copy)
+struct GrHelper { kind: u32, x: f32, y: f32, z: f32 = 0.0, vx: f32 = 0.0, vy: f32 = 0.0, vz: f32 = 0.0, left: f32, age: f32 = 0.0, wait: f32 = 0.0, aim: f32 = 0.0, kick: f32 = 0.0 }
+/// A large picture for a short time: 0 an explosion, 1 the fire of a weapon, 2 a ring on the ground, 3 a wave of cold, 4 the way of the maul, 5 a hole in the ground, 6 light that goes up.
+@derive(Copy)
+struct GrBoom { x: f32, y: f32, z: f32 = 20.0, r: f32, kind: u32, color: u32 = 0xFFC060, turn: f32 = 0.0, age: f32 = 0.0, long: f32 = 0.34 }
+/// Lightning and hot lines, in units of the picture.
+@derive(Copy)
+struct GrBolt { x0: f32, y0: f32, x1: f32, y1: f32, color: u32, age: f32 = 0.0, long: f32 = 0.2, seed: f32 = 0.0 }
+/// A light for a short time, in units of the picture.
+@derive(Copy)
+struct GrFlash { x: f32, y: f32, r: f32, color: u32, left: f32, long: f32 }
+/// What the weapon in the hands does now.
+@derive(Copy)
+struct GrGunState { heat: f32 = 0.0, hot: bool = false, charge: f32 = 0.0, spin: f32 = 0.0, swing: f32 = 0.0, side: f32 = 1.0, beam: bool = false, beam_far: f32 = 0.0, tick: f32 = 0.0, change: f32 = 0.0, row: u32 = 0 }
+/// What the drill works on: 0 nothing, 1 a vein, 2 soft stone, 3 a nest.
+@derive(Copy)
+struct GrDig { kind: u32 = 0, x: f32 = 0.0, y: f32 = 0.0, cell: u64 = 0, k: f32 = 0.0, on: bool = false }
+/// What B does now. The kinds are the numbers of ASK.
+@derive(Copy)
+struct GrAsk { kind: u32 = 0, i: u64 = 0, x: f32 = 0.0, y: f32 = 0.0, z: f32 = 90.0, age: f32 = 0.0 }
+const GR_ASK_NONE: u32 = 0
+const GR_ASK_SHIP: u32 = 1
+const GR_ASK_VEIN: u32 = 2
+const GR_ASK_SOFT: u32 = 3
+const GR_ASK_NEST: u32 = 4
+const GR_ASK_BOX: u32 = 5
+const GR_ASK_GATE: u32 = 6
+const GR_ASK_LAMP: u32 = 7
+const GR_ASK_LOST: u32 = 8
+const GR_ASK_READ: u32 = 9
+const GR_ASK_LEAVE: u32 = 10
+const GR_ASK_WORDS: [str; 11] = ["", "Go in", "Hold to dig", "Hold to dig", "Hold to break it", "Open", "Go down", "Feed the lamp", "Cut loose", "Read", "Hold to run"]
+
+// The scenes in which nobody plays for a moment.
+const GR_S_PLAY: u32 = 0
+const GR_S_LAND: u32 = 1
+const GR_S_STEP: u32 = 2
+const GR_S_CAVE: u32 = 3
+const GR_S_FALL: u32 = 4
+const GR_S_LAMP: u32 = 5
+const GR_S_HOME: u32 = 6
+
+/// A card over the picture: something that one found, or a name.
+struct GrCard { kind: u32, n: u32, title: str, text: str, t: f32 }
+
+struct Ground {
+    planet: u32
+    rank: u32
+    map: Map
+    hero: Hero
+    shots: Vec<Shot>
+    foes: Vec<Foe>
+    bads: Vec<Bad>
+    boss: Boss
+    loot: Vec<Loot>
+    fx: Vec<Fx>
+    /// The robot that follows.
+    pal_x: f32
+    pal_y: f32
+    /// Something that all monsters want more than the hauler, such as the Screaming Bait, for so many seconds.
+    lure: Option<(f32, f32)>
+    lure_left: f32
+    /// Nobody sees the hauler for so many seconds.
+    hidden: f32
+    random: b2d.Random
+    time: f32
+    shake: f32
+    /// Seconds in which everything stands still after a hard hit.
+    stop: f32
+    /// The camera, which follows the hauler: a point on the screen of the world.
+    cam_x: f32
+    cam_y: f32
+    zoom: f32
+    fell: f32
+    /// How fast the feet go now.
+    walk_x: f32
+    walk_y: f32
+    /// The map over the cave, while one is in it, and the gate to go back to.
+    outer: Vec<Map>
+    back_x: f32
+    back_y: f32
+    gate: u64
+    camps: Vec<GrCamp>
+    helpers: Vec<GrHelper>
+    booms: Vec<GrBoom>
+    bolts: Vec<GrBolt>
+    flashes: Vec<GrFlash>
+    /// The way for monsters: for each square around the goal, the steps to it.
+    flow: Vec<u16>
+    flow_from: u64
+    flow_wait: f32
+    flow_goal: (f32, f32)
+    flow_list: Vec<u32>
+    gun: GrGunState
+    dig: GrDig
+    ask: GrAsk
+    /// What Button says, and for how long.
+    say: str
+    say_left: f32
+    said: [f32; 4]
+    /// The level of the head lamp.
+    lamp: f32
+    scene: u32
+    scene_t: f32
+    /// The clock of the journal at the last frame. A jump means that the hauler was inside the ship.
+    clock: f32
+    floor: Vec<GrChunk>
+    /// Places where the floor changed since the last picture.
+    spoiled: Vec<(f32, f32)> = []
+    mist_wait: u32 = 0
+    /// The map of the planet over the picture.
+    plan: bool
+    plan_t: f32
+    plan_new: bool
+    /// L is down for so many seconds, and whether one chose with it.
+    pick_t: f32
+    picked: bool
+    nose: f32
+    /// How bright the land is, from 0 to 1, and how far the light of the new lamp is.
+    bright: f32
+    ring: f32
+    /// The fence of the arena is up, from 0 to 1.
+    fence: f32
+    friend: bool
+    friend_x: f32
+    friend_y: f32
+    cards: Vec<GrCard>
+    bag_full: f32
+    air_low: bool
+    air_beat: f32
+    view_w: f32
+    view_h: f32
+    /// Lists for the picture: what stands in each row, from the back to the front.
+    rows: Vec<u32>
+    links: Vec<u32>
+    things: Vec<u32>
+    /// For a test: the words of the scene, and what the bot plans.
+    words: Vec<str>
+    fresh: bool
+    bot_on: bool
+    plan_x: f32
+    plan_y: f32
+    plan_far: Vec<u16>
+    plan_wait: f32
+    plan_kind: u32
+    stuck: f32
+    old_x: f32
+    old_y: f32
+    skip: Vec<u32>
+    /// B is down for so many seconds at the fence of the arena.
+    hold_b: f32
+    /// The tips that Button gave on this visit, one bit for each.
+    tips: u32
+    /// How the next hit ends a body: TORN to MELTED. Each weapon sets it before `hurt_foe`, and a burning monster ends BURNED.
+    how: u32
+    gore: Gore
+}
+fn Ground.new(b: Book, planet: u32, seed: u64) -> Ground {
+    let map = Map.new(b, planet)
+    let (door_x, door_y) = map.door()
+    let hero = Hero { x: door_x + 50.0, y: door_y + 60.0, life: b.hearts() * 2, air: b.air() }
+    let bright: f32 = if map.lit { 1.0 } else { 0.0 }
+    let w = Ground {
+        planet, rank: PLANET[planet.to_u64()].rank, map: move map, hero, shots: [], foes: [], bads: [], boss: Boss.new(), loot: [], fx: [], pal_x: hero.x - 60.0, pal_y: hero.y, lure: .None, lure_left: 0.0, hidden: 0.0
+        random: b2d.Random.new(seed), time: 0.0, shake: 0.0, stop: 0.0, cam_x: hero.x, cam_y: hero.y * Q, zoom: 1.0, fell: 0.0, walk_x: 0.0, walk_y: 0.0
+        outer: [], back_x: 0.0, back_y: 0.0, gate: 0, camps: [], helpers: [], booms: [], bolts: [], flashes: [], flow: [], flow_from: 0, flow_wait: 0.0, flow_goal: (0.0f32, 0.0f32), flow_list: []
+        gun: GrGunState {}, dig: GrDig {}, ask: GrAsk {}, say: "", say_left: 0.0, said: [0.0, 0.0, 0.0, 0.0], lamp: b.suit[U_LAMP].to_f32(), scene: GR_S_PLAY, scene_t: 0.0, clock: b.seconds, floor: [], plan: false, plan_t: 0.0, plan_new: true
+        pick_t: 0.0, picked: false, nose: 0.0, bright, ring: 0.0, fence: 0.0, friend: false, friend_x: 0.0, friend_y: 0.0, cards: [], bag_full: 0.0, air_low: false, air_beat: 0.0, view_w: 960.0, view_h: 720.0
+        rows: [], links: [], things: [], words: [], fresh: true, bot_on: false, plan_x: 0.0, plan_y: 0.0, plan_far: [], plan_wait: 0.0, plan_kind: 0, stuck: 0.0, old_x: 0.0, old_y: 0.0, skip: [], hold_b: 0.0, tips: 0, how: TORN, gore: Gore.new()
+    }
+    w.make_camps()
+    w
+}
+/// The place in front of the door of the ship, which is at its right side.
+fn Map.door(m: Map) -> (f32, f32) { (m.ship_x + m.ship_w * 0.5 + 26.0, m.ship_y + 8.0) }
+
+/// Groups of monsters all over the map: more, larger and other ones further away from the ship.
+fn Ground.make_camps(mut w: Ground) {
+    let land = w.map.land
+    let n = w.map.wide * w.map.deep
+    let open: u32 = 0
+    let most: f32 = 1.0
+    for i in 0..n { if w.map.far[i] != GR_NO_WAY { open += 1; most = rk.max(most, w.map.far[i].to_f32()) } }
+    let want = (open / (if w.map.lit { 190 } else { 105 })).to_u64()
+    let tries: u32 = 0
+    while w.camps.len() < want && tries < 2500 {
+        tries += 1
+        let c = w.random.below(n)
+        let k = w.map.far[c]
+        if k == GR_NO_WAY || k < 17 { continue }
+        let (x, y) = (((c % w.map.wide).to_f32() + 0.5) * TILE, ((c / w.map.wide).to_f32() + 0.5) * TILE)
+        if hypot(x - w.map.lair_x, y - w.map.lair_y) < 900.0 || hypot(x - w.map.ship_x, y - w.map.ship_y) < 1050.0 || !w.map.free(x, y, 24.0) { continue }
+        let near = false
+        for e in w.camps { if hypot(e.x - x, e.y - y) < 400.0 { near = true } }
+        if near { continue }
+        let far = k.to_f32() / most
+        let roll = w.random.range(0.0, 1.0) + far * 0.75
+        let kind = land * 4 + (if roll < 0.5 { 0 } else if roll < 0.85 { 1 } else if roll < 1.25 { 2 } else { 3 })
+        let many = 1 + w.random.below(if far < 0.25 { 2 } else { 3 }).to_u32() + (if kind % 4 == 0 { 1 } else { 0 })
+        let elder = far > 0.3 && w.random.chance(0.16)
+        w.camps.push(GrCamp { x, y, kind, many: if elder { 1 } else { many }, elder })
+    }
+}
+/// Bring near groups into the world, and send far monsters back to sleep, so that only a few think at the same time.
+fn Ground.wake_camps(mut w: Ground) {
+    let q = w.hero
+    let far = rk.max(1150.0, w.view_w * 0.5 / w.zoom + 330.0)
+    let i: u64 = 0
+    while i < w.camps.len() {
+        let c = w.camps[i]
+        if w.foes.len() < 60 && hypot(c.x - q.x, c.y - q.y) < far {
+            for k in 0..c.many {
+                let a = k.to_f32() * 2.4 + c.x
+                let (x, y) = (c.x + cos(a) * 62.0 * (if k == 0 { 0.0 } else { 1.0 }), c.y + sin(a) * 62.0 * (if k == 0 { 0.0 } else { 1.0 }))
+                if w.map.free(x, y, 22.0) { w.spawn(c.kind, x, y, c.elder) } else { w.spawn(c.kind, c.x, c.y, c.elder) }
+            }
+            let _ = try w.camps.swap_remove(i)
+        } else { i += 1 }
+    }
+    let i: u64 = 0
+    while i < w.foes.len() {
+        let f = w.foes[i]
+        if f.kind < BOSS && f.life > 0.0 && hypot(f.x - q.x, f.y - q.y) > far + 620.0 {
+            w.camps.push(GrCamp { x: f.x, y: f.y, kind: f.kind, many: 1, elder: f.elder })
+            let _ = try w.foes.swap_remove(i)
+        } else { i += 1 }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- what the monsters use
+
+/// Hurt the hauler by so many half hearts. The number from `Book.hurt` is a normal hit. False when nothing happened.
+fn Ground.hit_hero(mut w: Ground, b: Book, mut ears: Ears, half: u32, from_x: f32, from_y: f32, push: f32) -> bool {
+    let _ = b
+    if w.hero.safe > 0.0 || w.hero.roll > 0.0 || w.hero.life == 0 || w.scene != GR_S_PLAY || w.walled(w.hero.x, w.hero.y) { return false }
+    w.hero.life -= std.num.min(w.hero.life, half)
+    let far = rk.max(1.0, hypot(w.hero.x - from_x, w.hero.y - from_y))
+    w.hero.px += (w.hero.x - from_x) / far * push
+    w.hero.py += (w.hero.y - from_y) / far * push
+    w.hero.safe = 1.1
+    w.hero.hurt = 1.0
+    w.shake += 9.0
+    w.stop = rk.max(w.stop, 0.05)
+    w.gun.charge = 0.0
+    // Red blood, away from the thing that bites, and some of it on the own glass.
+    let (dx, dy) = ((w.hero.x - from_x) / far, (w.hero.y - from_y) / far)
+    let much = 1.1 + 0.5 * half.to_f32()
+    w.bleed(w.hero.x, w.hero.y, 38.0, dx, dy, GORE_RED, much)
+    w.wet_glass(w.hero.x, w.hero.y, GORE_RED, 1.0)
+    if w.hero.life <= 2 { w.stain(w.hero.x, w.hero.y, 26.0, GO_POOL, GORE_RED, 0.0) }
+    ears.play_with("gr_hurt", 1.0, w.random.range(0.92, 1.08), 0.0)
+    true
+}
+/// Whether a Riot Dome is around this point.
+fn Ground.walled(w: Ground, x: f32, y: f32) -> bool {
+    for e in w.helpers { if e.kind == 2 && hypot(e.x - x, e.y - y) < GR_WALL_R { return true } }
+    false
+}
+/// Where a monster at this point wants to go: to the hauler, or to a lure. `.None` when it sees nobody.
+fn Ground.target(w: Ground, x: f32, y: f32) -> Option<(f32, f32)> {
+    let _ = x
+    let _ = y
+    if w.lure_left > 0.0 { return w.lure }
+    if w.hidden > 0.0 || w.hero.life == 0 || w.scene != GR_S_PLAY { return .None }
+    .Some((w.hero.x, w.hero.y))
+}
+/// The direction from a place to the hauler or the lure, around stones and water. It has the length 1, or 0 when there is no way.
+fn Ground.way(w: Ground, x: f32, y: f32) -> (f32, f32) {
+    let .Some((tx, ty)) = w.target(x, y) else { return (0.0, 0.0) }
+    let far = rk.max(1.0, hypot(tx - x, ty - y))
+    let straight = ((tx - x) / far, (ty - y) / far)
+    if far < 90.0 || w.flow.len() == 0 { return straight }
+    let c = w.map.cell(x, y)
+    let here = w.flow[c]
+    if here == GR_NO_WAY || here < 2 { return straight }
+    // A short free line is better than the squares.
+    if far < 330.0 && w.map.clear_line(x, y, tx, ty, false) { return straight }
+    let (i, j) = ((c % w.map.wide).to_i32(), (c / w.map.wide).to_i32())
+    let (bx, by, best) = (0i32, 0i32, here)
+    for dj in -1..=1i32 { for di in -1..=1i32 {
+        if di == 0 && dj == 0 || !w.map.inside(i + di, j + dj) { continue }
+        let k = w.flow[w.map.index(i + di, j + dj)]
+        if k >= best { continue }
+        // Not over the corner of a wall.
+        if di != 0 && dj != 0 && (w.flow[w.map.index(i + di, j)] == GR_NO_WAY || w.flow[w.map.index(i, j + dj)] == GR_NO_WAY) { continue }
+        best = k
+        bx = di
+        by = dj
+    } }
+    if bx == 0 && by == 0 { return straight }
+    let (gx, gy) = (((i + bx).to_f32() + 0.5) * TILE - x, ((j + by).to_f32() + 0.5) * TILE - y)
+    let l = rk.max(1.0, hypot(gx, gy))
+    (gx / l, gy / l)
+}
+/// Make the field of steps to the hauler or the lure again. It reaches 26 squares far.
+fn Ground.make_flow(mut w: Ground, dt: f32) {
+    w.flow_wait -= dt
+    let (tx, ty) = w.target(0.0, 0.0) ?? (w.hero.x, w.hero.y)
+    let from = w.map.cell(tx, ty)
+    if w.flow_wait > 0.0 || from == w.flow_from && w.flow.len() > 0 && w.flow_wait > -1.0 { return }
+    w.flow_wait = 0.16
+    w.flow_from = from
+    // Only the squares of the last time change back, not the whole map.
+    if w.flow.len() != w.map.tiles.len() { w.flow = Vec.filled<u16>(w.map.tiles.len(), GR_NO_WAY) } else { for c in w.flow_list { w.flow[c.to_u64()] = GR_NO_WAY } }
+    w.flow_list.clear()
+    w.flow[from] = 0
+    w.flow_list.push(from.to_u32())
+    let at: u64 = 0
+    let wide = w.map.wide
+    while at < w.flow_list.len() && at < 1500 {
+        let c = w.flow_list[at].to_u64()
+        at += 1
+        let d = w.flow[c] + 1
+        if d > 27 { break }
+        for k in 0..4u32 {
+            if k == 0 && c % wide == 0 || k == 1 && c % wide + 1 >= wide || k == 2 && c < wide || k == 3 && c / wide + 1 >= w.map.deep { continue }
+            let n = match k { 0 => c - 1, 1 => c + 1, 2 => c - wide, _ => c + wide }
+            if w.flow[n] != GR_NO_WAY || solid(w.map.tiles[n]) { continue }
+            w.flow[n] = d
+            w.flow_list.push(n.to_u32())
+        }
+    }
+}
+/// Let things fall out: an item, 100 for coins, 101 for a heart.
+fn Ground.drop(mut w: Ground, x: f32, y: f32, item: u32, many: u32) {
+    for _ in 0..many {
+        if w.loot.len() > 140 { return }
+        let (a, s) = (w.random.range(0.0, TURN), w.random.range(40.0, 130.0))
+        let vz = w.random.range(170.0, 300.0)
+        w.loot.push(Loot { x, y, z: 20.0, vx: cos(a) * s, vy: sin(a) * s, vz, item })
+    }
+}
+/// Bits that fly to all sides. The kinds are the ones of `Fx`.
+fn Ground.burst(mut w: Ground, x: f32, y: f32, z: f32, kind: u32, color: u32, many: u32, speed: f32) {
+    for _ in 0..many {
+        if w.fx.len() > 340 { return }
+        let (k, s) = (w.random.range(0.0, TURN), w.random.range(0.3, 1.0) * speed)
+        let long = w.random.range(0.25, 0.7) * (if kind == 3 { 1.5 } else { 1.0 })
+        let (vz, size) = (w.random.range(0.2, 1.0) * speed, w.random.range(4.0, 11.0))
+        w.fx.push(Fx { x, y, z, vx: cos(k) * s, vy: sin(k) * s, vz, kind, color, size, left: long, long, pull: if kind == 1 { -60.0 } else if kind == 5 { 120.0 } else { 620.0 } })
+    }
+}
+fn Ground.light_at(mut w: Ground, x: f32, y: f32, r: f32, color: u32, long: f32) { if w.flashes.len() < 40 { w.flashes.push(GrFlash { x, y, r, color, left: long, long }) } }
+/// The land around a hauler can be dark. How bright a point is, from 0 to 1, for those who are afraid of light.
+fn Ground.light(w: Ground, x: f32, y: f32) -> f32 {
+    let base = 1.0 - w.night()
+    if base > 0.75 { return 1.0 }
+    let (dx, dy) = (x - w.hero.x, y - w.hero.y)
+    let far = hypot(dx, dy)
+    let k = rk.clamp(1.25 - far / 150.0, 0.0, 1.0)
+    let long = w.lamp_long()
+    if far < long && abs(rk.turn_to(w.hero.aim, atan2(dy, dx))) < 0.42 { k = rk.max(k, rk.clamp((1.0 - far / long) * 2.2, 0.0, 1.0)) }
+    for e in w.flashes { let d = hypot(e.x - x, e.y / Q - y); if d < e.r { k = rk.max(k, (1.0 - d / e.r) * 0.9) } }
+    if w.map.lit && !w.map.cave { k = rk.max(k, rk.clamp(1.6 - hypot(x - w.map.lair_x, y - w.map.lair_y) / 500.0, 0.0, 1.0)) }
+    if !w.map.cave { let (sx, sy) = w.map.door(); k = rk.max(k, rk.clamp(1.5 - hypot(x - sx, y - sy) / 260.0, 0.0, 1.0)) }
+    rk.clamp(base + k, 0.0, 1.0)
+}
+/// How dark it is now, from 0 to 1.
+fn Ground.night(w: Ground) -> f32 {
+    if w.map.cave { return 0.84 }
+    let (k, _) = land_dark(w.map)
+    // Without its lamp, each land is a little dark. With it, the night is only an evening.
+    rk.mix(rk.max(k, 0.12), k * 0.45, w.bright)
+}
+/// How far the head lamp shines.
+fn Ground.lamp_long(w: Ground) -> f32 { 300.0 + 95.0 * w.lamp }
+
+// ---------------------------------------------------------------------------------------------- one frame
+
+/// Button says something short. The same thought comes again only after some time.
+fn Ground.pal_says(mut w: Ground, text: str) { w.say = text.clone(); w.say_left = 3.4 }
+fn Ground.card(mut w: Ground, kind: u32, n: u32, title: str, text: str) { w.cards.push(GrCard { kind, n, title: title.clone(), text: text.clone(), t: 0.0 }) }
+
+fn Ground.update(mut w: Ground, mut b: Book, mut talk: Talk, mut ears: Ears, h: rk.Hand, dt: f32) -> Go needs { std.sys.Env } {
+    if w.fresh { w.start(mut b) }
+    // A jump of the clock: nobody drew the ground for some time, so the hauler comes out of the ship. A talk is no jump, because the ground stays in the picture.
+    if b.seconds - w.clock > 0.35 && w.outer.len() == 0 { w.come_out(b) }
+    w.clock = b.seconds
+    w.lamp = b.suit[U_LAMP].to_f32()
+    // The map holds the world, so that one can look at it in peace.
+    if h.r_hit && w.scene == GR_S_PLAY && w.pick_t <= 0.0 { w.plan = !w.plan; w.plan_new = true; ears.play("gr_map") }
+    if w.plan && (h.a_hit || h.b_hit) { w.plan = false; ears.play("gr_map"); return .Stay }
+    w.plan_t = rk.clamp(w.plan_t + (if w.plan { dt } else { -dt }) * 6.0, 0.0, 1.0)
+    if w.plan { return .Stay }
+    w.time += dt
+    w.shake *= std.f32.exp(-6.0 * dt)
+    w.shake = rk.min(w.shake, 26.0)
+    if w.stop > 0.0 { w.stop -= dt; return .Stay }
+    if w.cards.len() > 0 { w.cards[0].t += dt; if w.cards[0].t > 3.2 { let _ = try w.cards.remove(0) } }
+    w.say_left = rk.max(0.0, w.say_left - dt)
+    w.noises(mut ears)
+    if w.scene != GR_S_PLAY {
+        let go = w.play_scene(mut b, mut ears, h, dt)
+        w.step_bits(dt)
+        w.step_gore(dt)
+        w.follow(b, dt)
+        return go
+    }
+    // The world gets slow while one chooses a gadget.
+    let real = dt
+    let dt = if w.pick_t > 0.22 { real * 0.2 } else { real }
+    if w.bot_on { w.think(b, real) }
+    w.choose_gadget(mut b, mut ears, h, real)
+    let hand = h
+    if w.pick_t > 0.22 { hand.x = 0.0; hand.y = 0.0; hand.a = false; hand.b = false }
+    w.find_ask(b, hand)
+    let go = w.press(mut b, mut talk, mut ears, hand, dt)
+    if go != .Stay { return go }
+    w.move_hero(mut b, mut ears, hand, dt)
+    w.fire(mut b, mut ears, hand, dt)
+    w.step_shots(mut b, mut ears, dt)
+    w.step_helpers(mut b, mut ears, dt)
+    w.step_loot(mut b, mut ears, dt)
+    w.step_nests(mut ears, dt)
+    w.make_flow(dt)
+    w.wake_camps()
+    w.step_foes(mut b, mut ears, dt)
+    w.guard(mut b, mut ears, dt)
+    w.step_bits(dt)
+    w.step_gore(dt)
+    w.breathe(mut b, mut ears, dt)
+    w.give_tips(b)
+    if w.words.contains("dps") { w.measure(mut b, dt) }
+    w.follow(b, dt)
+    if w.scene == GR_S_PLAY && (w.hero.life == 0 || w.hero.air <= 0.0) { w.gore.end = if w.hero.life > 0 { 2 } else if w.map.land == 1 { 1 } else { 0 }; w.gore.page = w.random.below(3); w.scene = GR_S_FALL; w.scene_t = 0.0; w.plan = false; w.cards.clear(); ears.play(if w.gore.end == 2 { "gr_choke" } else if w.gore.end == 1 { "gr_scream" } else { "gr_fall" }) }
+    .Stay
+}
+/// The first frame: a landing, or a test.
+fn Ground.start(mut w: Ground, mut b: Book) needs { std.sys.Env } {
+    w.fresh = false
+    let scene = rk.scene()
+    if scene != "" {
+        w.words = scene.split(" ")
+        w.bot_on = w.words[w.words.len() - 1] != "hand"
+    }
+    if b.seconds - w.clock < 0.35 { w.scene = GR_S_LAND; w.scene_t = 0.0; w.cards.clear(); w.card(0, 0, PLANET_NAME[w.planet.to_u64()], PLANET_WHAT[w.planet.to_u64()]) }
+    w.test_words(mut b)
+}
+/// The hauler steps out of the door again.
+fn Ground.come_out(mut w: Ground, b: Book) {
+    w.scene = GR_S_STEP
+    w.scene_t = 0.0
+    w.map.ship_w = b.ship.wide().to_f32() * 90.0
+    let (x, y) = w.map.door()
+    w.hero.x = x
+    w.hero.y = y
+    w.hero.aim = 0.6
+    w.hero.face = 1.0
+    w.pal_x = x - 20.0
+    w.pal_y = y
+    w.cam_x = x
+    w.cam_y = y * Q - 30.0
+    w.friend = false
+}
+/// The loops that one hears near things.
+fn Ground.noises(w: Ground, mut ears: Ears) {
+    if w.dig.on { ears.hum("gr_drill", 1.0, 0.9 + 0.25 * w.dig.k) }
+    if w.gun.beam { ears.hum("gr_beam", 1.0, 0.9 + 0.3 * w.gun.heat) }
+    if w.gun.spin > 0.05 { ears.hum("gr_spin", rk.min(1.0, w.gun.spin * 1.4), 0.6 + 0.9 * w.gun.spin) }
+    if w.gun.charge > 0.05 { ears.hum("gr_charge", rk.min(1.0, w.gun.charge * 1.5), 0.7 + 0.8 * w.gun.charge) }
+    if w.hero.air > 0.0 && w.map.lit && !w.map.cave { let far = hypot(w.hero.x - w.map.lair_x, w.hero.y - w.map.lair_y); if far < 700.0 { ears.hum("gr_lamp", 1.0 - far / 700.0, 1.0) } }
+}
+/// Bits, rings, lines and lights get older.
+fn Ground.step_bits(mut w: Ground, dt: f32) {
+    let i: u64 = 0
+    while i < w.fx.len() {
+        let e = w.fx[i]
+        e.left -= dt
+        e.vz -= e.pull * dt
+        e.x += e.vx * dt
+        e.y += e.vy * dt
+        e.z += e.vz * dt
+        if e.kind == 1 || e.kind == 5 { let calm = std.f32.exp(-2.4 * dt); e.vx *= calm; e.vy *= calm }
+        if e.z < 0.0 { e.z = 0.0; e.vz = abs(e.vz) * 0.4; e.vx *= 0.6; e.vy *= 0.6 }
+        w.fx[i] = e
+        if e.left <= 0.0 { let _ = try w.fx.swap_remove(i) } else { i += 1 }
+    }
+    let i: u64 = 0
+    while i < w.booms.len() { let e = w.booms[i]; e.age += dt; w.booms[i] = e; if e.age >= e.long { let _ = try w.booms.swap_remove(i) } else { i += 1 } }
+    let i: u64 = 0
+    while i < w.bolts.len() { let e = w.bolts[i]; e.age += dt; w.bolts[i] = e; if e.age >= e.long { let _ = try w.bolts.swap_remove(i) } else { i += 1 } }
+    let i: u64 = 0
+    while i < w.flashes.len() { let e = w.flashes[i]; e.left -= dt; w.flashes[i] = e; if e.left <= 0.0 { let _ = try w.flashes.swap_remove(i) } else { i += 1 } }
+}

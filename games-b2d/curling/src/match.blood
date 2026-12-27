@@ -1,0 +1,683 @@
+/// A match from the first stone to the last one. Nothing here draws or plays a sound: it leaves cues for that.
+namespace game
+
+@derive(Copy, Eq)
+enum Mode { Demo, One, Two, Cup, Puzzle }
+@derive(Copy, Eq)
+enum Phase { Open, Aim, Load, Glide, Run, Calm, Cat, Count, Board, Over, Judge }
+
+@derive(Copy, Eq)
+enum What { Clack, Boom, Split, Out, Pull, Hog, Let, Tick, Turn, Spin, Cheer, Ooh, Groan, Clap, Point, None_, Bell, Win, Lose, Sweep, Meow, Paw, Hop, Star, Fail, Heart, Shout, Stone }
+/// Something to hear and to see. `k` is how strong it is, or a number.
+@derive(Copy)
+struct Cue { what: What, x: f32 = 0.0, y: f32 = 0.0, k: f32 = 1.0 }
+
+/// What a match is made of.
+@derive(Copy)
+struct Rules {
+    mode: Mode = Mode.Demo
+    teams: [u32; 2] = [0, 1]
+    person: [bool; 2] = [false, false]
+    /// 0 to 2: how exact the help on the ice is, and how good the computer is.
+    level: u32 = 0
+    skill: [f32; 2] = [0.6, 0.6]
+    ends: u32 = 3
+    each: u32 = 4
+    wild: bool = false
+    puzzle: u32 = 0
+    seed: u64 = 1
+    /// Which round of the cup this is.
+    round: u32 = 0
+    /// The computer plays for the people. This is for tests.
+    auto: bool = false
+}
+
+/// Where a throw goes, for the line on the ice.
+@derive(Copy)
+struct Guess {
+    x: [f32; 40]
+    y: [f32; 40]
+    n: u64
+    /// Where the stone stops, or where it meets another one.
+    ex: f32
+    ey: f32
+    out: bool
+    met: bool
+    /// The stone that it meets, and where that one goes.
+    ox: f32
+    oy: f32
+    tx: f32
+    ty: f32
+}
+
+/// The cat of the village. It walks over the ice, and it cannot leave a stone alone.
+@derive(Copy)
+struct Cat {
+    on: bool = false
+    x: f32 = 0.0
+    y: f32 = 0.0
+    /// The way it looks: -1 or 1.
+    way: f32 = 1.0
+    /// 0 walks in, 1 looks at the stone, 2 hits it, 3 sits and is proud, 4 walks away, 5 rides on a stone.
+    part: u32 = 0
+    age: f32 = 0.0
+    to: u64 = 0
+    tx: f32 = 0.0
+    ty: f32 = 0.0
+    /// It visits one time after this many stones.
+    after: u32 = 99
+}
+
+struct Match {
+    r: Rules
+    rink: Rink
+    phase: Phase
+    age: f32
+    clock: f32
+    end: u32
+    score: [u32; 2]
+    /// The points of each end, for both sides in turn.
+    table: Vec<u32>
+    turn: u32
+    /// Stones thrown in this end.
+    n: u32
+    /// The side with the last stone.
+    hammer: u32
+    kinds: [Kind; 8]
+    t: Throw
+    /// The power from 0 to 1, and the way it goes.
+    power: f32
+    way: f32
+    guess: Guess
+    /// The mark in the flight: where the stone stops without the brooms, and with them.
+    stop: (f32, f32)
+    reach: (f32, f32)
+    stop_out: bool
+    next_guess: f32
+    strength: [f32; 2]
+    worn: bool
+    effort: f32
+    lean: f32
+    taps: f32
+    sweeps: f32
+    glide: f32
+    mind: Mind
+    plan: Throw
+    hand_age: f32
+    sweep_age: f32
+    sweep: (f32, f32)
+    dice: b2d.Random
+    cues: Vec<Cue>
+    /// Time left over for the next step of the stones, and how quickly the time goes.
+    rest: f32
+    pace: f32
+    hold: f32
+    /// 0 to 1: everybody holds their breath, and everybody is happy.
+    hush: f32
+    joy: f32
+    glad: u32
+    was: (u32, u32)
+    best_before: f32
+    /// The result of this end, and the stones in the order of the tape.
+    won: u32
+    points: u32
+    tape: Vec<u64>
+    counted: u32
+    cat: Cat
+    look: bool
+    /// The words of the skip, and their age.
+    say: str
+    say_age: f32
+    say_who: u32
+    next_say: f32
+    winner: u32
+    /// Puzzles: tries, and whether it is solved.
+    tries: u32
+    solved: bool
+    /// The puzzle shows a way that works.
+    hint: bool
+    /// It did so once, so the puzzle gives one star only.
+    helped: bool
+    known: Guess
+    fast: bool
+    /// Numbers for `measure`.
+    off_plan: f32
+    draws: u32
+    kept: u32
+    all: u32
+}
+
+const NO_GUESS: Guess = Guess { x: [0.0; 40], y: [0.0; 40], n: 0, ex: 0.0, ey: 0.0, out: false, met: false, ox: 0.0, oy: 0.0, tx: 0.0, ty: 0.0 }
+
+fn Match.new(r: Rules) -> Match {
+    let m = Match {
+        r, rink: Rink.new(), phase: .Open, age: 0.0, clock: 0.0, end: 0, score: [0, 0], table: [], turn: 0, n: 0, hammer: 1, kinds: [Kind.Plain; 8]
+        t: Throw { aim: 0.0, speed: speed_to(TEE), spin: 1.0 }, power: 0.0, way: 1.0, guess: NO_GUESS, stop: (0.0, 0.0), reach: (0.0, 0.0), stop_out: false, next_guess: 0.0
+        strength: [1.0, 1.0], worn: false, effort: 0.0, lean: 0.0, taps: 0.0, sweeps: 0.0, glide: 0.0, mind: Mind.new(r.seed + 9), plan: Throw {}, hand_age: 0.0, sweep_age: 0.0, sweep: (0.0, 0.0)
+        dice: b2d.Random.new(r.seed), cues: [], rest: 0.0, pace: 1.0, hold: 0.0, hush: 0.0, joy: 0.0, glad: 2, was: (2, 0), best_before: 9.0, won: 2, points: 0, tape: [], counted: 0
+        cat: Cat {}, look: false, say: "", say_age: 9.0, say_who: 0, next_say: 0.0, winner: 2, tries: 0, solved: false, hint: false, helped: false, known: NO_GUESS, fast: false, off_plan: 0.0, draws: 0, kept: 0, all: 0
+    }
+    m.hammer = if m.dice.chance(0.5) { 0 } else { 1 }
+    m.start_end()
+    m
+}
+fn Match.cue(mut m: Match, what: What, x: f32, y: f32, k: f32) { if !m.fast { m.cues.push(Cue { what, x, y, k }) } }
+fn Match.is_person(m: Match) -> bool { m.r.person[m.turn.to_u64()] }
+/// Whether the buttons of a person count now.
+fn Match.by_hand(m: Match) -> bool { m.is_person() && !m.r.auto }
+fn Match.team(m: Match) -> Team { TEAMS[m.r.teams[m.turn.to_u64()].to_u64()] }
+fn Match.total(m: Match) -> u32 { m.r.each * 2 }
+/// The kind of the stone that comes now.
+fn Match.kind(m: Match) -> Kind { if m.r.mode == .Puzzle { return PUZZLES[m.r.puzzle.to_u64()].kind }; if m.r.wild { m.kinds[(m.n / 2 % 8).to_u64()] } else { .Plain } }
+fn Match.stone(m: Match) -> Stone { if m.r.mode == .Puzzle { return puzzle_stone(PUZZLES[m.r.puzzle.to_u64()], m.r.teams[0]) }; make_stone(m.r.teams[m.turn.to_u64()], m.turn, m.kind()) }
+fn Match.go_to(mut m: Match, p: Phase) { m.phase = p; m.age = 0.0 }
+
+fn Match.start_end(mut m: Match) {
+    m.rink = Rink.new()
+    m.n = 0
+    m.turn = 1 - m.hammer
+    m.won = 2
+    m.points = 0
+    m.counted = 0
+    m.tape.clear()
+    m.cat = Cat {}
+    m.go_to(.Open)
+    m.strength = [1.0, 1.0]
+    if m.r.mode == .Puzzle { m.set_puzzle(); return }
+    if m.r.each < 8 {
+        // The quick game starts with two stones on the ice, so that there is something to do at once:
+        // a guard for the side that starts, and a stone in the house for the side with the last stone.
+        let a = make_stone(m.r.teams[m.turn.to_u64()], m.turn, .Plain)
+        a.y = TEE - 3.1
+        a.py = a.y
+        m.rink.add(a)
+        let b = make_stone(m.r.teams[m.hammer.to_u64()], m.hammer, .Plain)
+        b.y = TEE + 0.65
+        b.py = b.y
+        m.rink.add(b)
+    }
+    if m.r.wild {
+        let bag: [Kind; 6] = [.Bomb, .Ghost, .Heavy, .Magnet, .Hot, .Split]
+        let at = m.dice.below(6)
+        for i in 0..8u64 {
+            m.kinds[i] = if m.dice.chance(0.7) { bag[(at + i) % 6] } else { .Plain }
+        }
+        // A bomb has nothing to do on empty ice.
+        if m.kinds[0] == .Bomb || m.kinds[0] == .Ghost { m.kinds[0] = .Heavy }
+        // One rough place on the ice.
+        m.rink.patch[0] = Patch { x: m.dice.range(-1.1, 1.1), y: m.dice.range(8.4, 13.4), r: m.dice.range(0.42, 0.6), slow: 2.3 }
+        m.rink.np = 1
+        m.cat.after = 1 + m.dice.below((m.total() - 2).to_u64()).to_u32()
+    }
+}
+
+/// The speed for a power from 0 to 1. The first part stops on the ice, and the last part is for hits.
+const DRAW: f32 = 0.74
+fn speed_of(p: f32) -> f32 { if p < DRAW { speed_to(10.2 + p / DRAW * 10.0) } else { speed_to(20.2) + (p - DRAW) / (1.0 - DRAW) * 2.1 } }
+fn power_of(v: f32) -> f32 {
+    let top = speed_to(20.2)
+    if v <= top { rk.clamp((stops_at(v) - 10.2) / 10.0 * DRAW, 0.0, 1.0) } else { rk.clamp(DRAW + (v - top) / 2.1 * (1.0 - DRAW), 0.0, 1.0) }
+}
+
+/// Follow a throw until it stops or meets another stone.
+fn guess_of(r: Rink, s: Stone, t: Throw) -> Guess {
+    let k = r
+    k.ne = 0
+    k.throw(s, t)
+    let q = NO_GUESS
+    let i = k.thrown
+    let next = LET_GO
+    for _ in 0..2600u32 {
+        let was = k.s[i]
+        if was.y >= next && q.n < 40 { q.x[q.n] = was.x; q.y[q.n] = was.y; q.n += 1; next = was.y + 0.45 }
+        k.step()
+        if k.met {
+            q.met = true
+            q.ex = was.x
+            q.ey = was.y
+            for e in 0..k.ne { if k.ev[e].what == .Clack {
+                let o = r.s[k.ev[e].who]
+                let p = k.s[k.ev[e].who]
+                q.ox = o.x
+                q.oy = o.y
+                let v = rk.max(0.01, hypot(p.vx, p.vy))
+                q.tx = p.vx / v * rk.min(1.6, v * v)
+                q.ty = p.vy / v * rk.min(1.6, v * v)
+                break
+            } }
+            return q
+        }
+        k.ne = 0
+        let e = k.s[i]
+        // A bomb is gone after it went off, but its place was good.
+        if e.state == .Out { q.out = s.kind != .Bomb || e.y > BACK || e.y < HOG || abs(e.x) > SIDE - 0.15; q.ex = e.x; q.ey = e.y; return q }
+        if e.state == .Rest { q.ex = e.x; q.ey = e.y; return q }
+    }
+    q
+}
+/// How far the mark on the ice can be wrong.
+fn Match.blur(m: Match) -> f32 { (match m.r.level { 0 => 0.0, 1 => 0.3, _ => 0.62 }) * m.team().calm }
+
+fn Match.shout(mut m: Match, who: u32, words: str) {
+    if m.fast || m.next_say > 0.0 { return }
+    m.say = words.clone()
+    m.say_age = 0.0
+    m.say_who = who
+    m.next_say = 1.5
+    m.cue(.Shout, 0.0, TEE, who.to_f32())
+}
+
+/// Let time pass. `h` is the hand of the player whose turn it is.
+fn Match.update(mut m: Match, dt0: f32, h: rk.Hand) {
+    let dt = dt0
+    m.age += dt
+    m.clock += dt
+    m.say_age += dt
+    m.next_say -= dt
+    m.joy *= std.f32.exp(-0.75 * dt)
+    let person = m.by_hand()
+    for i in 0..2u64 { if m.phase != .Run || i != m.turn.to_u64() || m.effort < 0.1 { m.strength[i] = rk.min(1.0, m.strength[i] + dt * 0.04 * TEAMS[m.r.teams[i].to_u64()].rest) } }
+    if m.phase != .Run { m.hush *= std.f32.exp(-3.0 * dt); m.effort *= std.f32.exp(-8.0 * dt) }
+    match m.phase {
+        .Open => {
+            let long: f32 = if m.fast { 0.0 } else if m.r.mode == .Puzzle { 1.4 } else if m.r.mode == .Demo { 1.2 } else { 2.6 }
+            if m.age > long || (m.age > 0.5 && h.a_hit) { m.next_turn() }
+        }
+        .Aim => {
+            if person { m.aim_person(dt, h) } else { m.aim_computer(dt) }
+        }
+        .Load => { m.load(dt, h, person) }
+        .Glide => {
+            m.glide = rk.min(1.0, m.glide + dt / 1.05)
+            if m.glide >= 1.0 || m.fast {
+                m.rink.throw(m.stone(), m.t)
+                m.go_to(.Run)
+                m.rest = 0.0
+                m.pace = 1.0
+                m.effort = 0.0
+                m.taps = 0.0
+                m.sweeps = 0.0
+                m.next_guess = 0.0
+                m.sweep_age = 0.0
+                m.sweep = (0.0, 0.0)
+                m.worn = false
+                m.was = m.rink.count()
+                m.cue(.Let, m.t.aim * 0.2, LET_GO, m.t.speed / 6.0)
+                if m.t.speed > 4.6 { m.shout(m.turn, "Boom!") } else { m.shout(m.turn, "Good throw!") }
+            }
+        }
+        .Run => { m.fly(dt, h, person) }
+        .Calm => { m.calm() }
+        .Cat => { m.cat_step(dt) }
+        .Count => { m.count_step() }
+        .Board => {
+            let long: f32 = if m.fast { 0.0 } else if m.r.mode == .Demo { 2.0 } else { 7.0 }
+            if m.age > long || (m.age > 0.6 && h.a_hit) { m.after_end() }
+        }
+        .Judge => {}
+        .Over => {}
+    }
+    if m.phase != .Cat && m.cat.on { m.cat_step(dt) }
+}
+
+fn Match.next_turn(mut m: Match) {
+    if m.r.mode == .Puzzle && m.solved { return }
+    m.go_to(.Aim)
+    m.look = false
+    m.power = 0.0
+    m.way = 1.0
+    m.glide = 0.0
+    m.hand_age = 0.0
+    m.t = Throw { aim: m.t.aim * 0.3, speed: speed_to(TEE), spin: m.t.spin }
+    m.next_guess = 0.0
+    if m.is_person() { m.cue(.Turn, 0.0, 0.0, m.turn.to_f32()) }
+    if !m.by_hand() {
+        let left = m.total() - m.n - 1
+        let me = m.turn.to_u64()
+        let sight = Sight { side: m.turn, left, last: m.hammer == m.turn, ahead: m.score[me].to_i32() - m.score[1 - me].to_i32(), ends: if m.end + 1 >= m.r.ends { 0 } else { m.r.ends - m.end - 1 } }
+        m.mind.start(m.rink, m.stone(), sight, m.r.skill[me], m.r.teams[1 - me])
+    }
+}
+
+fn Match.see(mut m: Match, dt: f32) {
+    m.next_guess -= dt
+    if m.next_guess <= 0.0 && !m.fast { m.guess = guess_of(m.rink, m.stone(), m.t); m.next_guess = 0.03 }
+}
+
+fn Match.aim_person(mut m: Match, dt: f32, h: rk.Hand) {
+    m.steer(dt, h)
+    if h.b_hit { m.look = !m.look }
+    if h.a_hit && m.age > 0.2 {
+        m.go_to(.Load)
+        m.look = false
+        m.power = 0.0
+        m.way = 1.0
+    }
+    m.see(dt)
+}
+fn Match.steer(mut m: Match, dt: f32, h: rk.Hand) {
+    if abs(h.x) > 0.3 {
+        m.hand_age += dt
+        // A short press moves the aim a little, and a long one moves it quickly.
+        let v = rk.min(1.5, 0.22 + m.hand_age * m.hand_age * 1.6)
+        m.t.aim = rk.clamp(m.t.aim + h.x * v * dt, -2.6, 2.6)
+        m.next_guess = 0.0
+    } else { m.hand_age = 0.0 }
+    let s: f32 = if h.l_hit || h.step_y > 0 { -1.0 } else if h.r_hit || h.step_y < 0 { 1.0 } else { 0.0 }
+    let want: f32 = if h.l_hit { -1.0 } else if h.r_hit { 1.0 } else if s != 0.0 { -m.t.spin } else { m.t.spin }
+    if want != m.t.spin { m.t.spin = want; m.next_guess = 0.0; m.cue(.Spin, 0.0, 0.0, want) }
+}
+fn Match.load(mut m: Match, dt: f32, h: rk.Hand, person: bool) {
+    if person {
+        m.steer(dt, h)
+        let quick: f32 = match m.r.level { 0 => 0.27, 1 => 0.33, _ => 0.4 }
+        let was = m.power
+        m.power += m.way * dt * quick
+        if m.power >= 1.0 { m.power = 1.0; m.way = -1.0 }
+        if m.power <= 0.0 { m.power = 0.0; m.way = 1.0 }
+        if (m.power * 14.0).to_u32() != (was * 14.0).to_u32() { m.cue(.Tick, 0.0, 0.0, m.power) }
+        m.t.speed = speed_of(m.power)
+        m.next_guess = 0.0
+        m.see(dt)
+        if !h.a {
+            if m.age < 0.13 { m.go_to(.Aim); return }
+            // The hand is not perfect on the higher levels.
+            let k = m.blur()
+            m.t.aim += bell(mut m.dice) * k * 0.12
+            m.t.speed += bell(mut m.dice) * k * 0.7 * SLOW / m.t.speed
+            m.release()
+        }
+    } else {
+        let to = power_of(m.plan.speed)
+        m.power = rk.min(to, m.power + dt * 0.75)
+        m.t.speed = speed_of(m.power)
+        m.see(dt)
+        if m.power >= to || m.fast {
+            m.t = m.plan
+            m.release()
+        }
+    }
+}
+fn Match.release(mut m: Match) {
+    m.go_to(.Glide)
+    m.glide = 0.0
+}
+fn Match.aim_computer(mut m: Match, dt: f32) {
+    let ready = m.mind.think(m.rink, if m.fast { 400 } else { 5 })
+    if !ready {
+        // It looks around while it thinks.
+        m.t.aim += (sin(m.clock * 1.7) * 0.8 - m.t.aim) * rk.ease(2.0, dt)
+        m.see(dt)
+        return
+    }
+    let b = if m.r.mode == .Puzzle { HINTS[m.r.puzzle.to_u64()] } else { m.mind.best.t }
+    m.t.spin = b.spin
+    m.t.aim += (b.aim - m.t.aim) * rk.ease(5.0, dt)
+    m.see(dt)
+    if m.fast || (abs(b.aim - m.t.aim) < 0.03 && m.age > 0.9) {
+        m.plan = if m.r.mode == .Puzzle { b } else {
+            // A calm team throws better.
+            let e = spoil(b, m.r.skill[m.turn.to_u64()], mut m.dice)
+            let k = 0.6 + 0.4 * m.team().calm
+            Throw { aim: rk.mix(b.aim, e.aim, k), speed: rk.mix(b.speed, e.speed, k), spin: e.spin }
+        }
+        m.go_to(.Load)
+        m.power = 0.0
+    }
+}
+
+fn Match.fly(mut m: Match, dt0: f32, h: rk.Hand, person: bool) {
+    if m.hold > 0.0 { m.hold -= dt0; return }
+    let me = m.turn.to_u64()
+    let team = m.team()
+    let s = m.rink.s[m.rink.thrown]
+    let going = s.state == .Go && !m.rink.met && s.kind != .Chip
+    // The brooms.
+    let want: f32 = 0.0
+    if going && !m.worn {
+        if person {
+            if h.a_hit { m.taps = rk.min(1.0, m.taps + 0.42); if m.sweeps == 0.0 { m.cue(.Sweep, s.x, s.y, 1.0) } }
+            m.taps *= std.f32.exp(-2.6 * dt0)
+            want = rk.max(m.taps, if h.a { 0.68 } else { 0.0 })
+            m.lean += (rk.clamp(h.x, -1.0, 1.0) - m.lean) * rk.ease(10.0, dt0)
+        } else {
+            m.sweep_age -= dt0
+            if m.sweep_age <= 0.0 {
+                m.sweep_age = 0.14
+                let left = m.total() - m.n - 1
+                let sight = Sight { side: m.turn, left, last: m.hammer == m.turn, ahead: 0, ends: 1 }
+                m.sweep = if m.r.mode != .Puzzle && m.r.skill[me] > 0.15 && s.y > 6.0 { sweep_plan(m.rink, sight, m.r.skill[me]) } else { (0.0, 0.0) }
+            }
+            want = m.sweep.0
+            m.lean += (m.sweep.1 - m.lean) * rk.ease(10.0, dt0)
+        }
+    }
+    if want < 0.12 { want = 0.0 }
+    m.effort += (want - m.effort) * rk.ease(14.0, dt0)
+    if m.effort > 0.1 {
+        m.sweeps += dt0
+        m.strength[me] -= m.effort * dt0 / 3.6 * team.tired
+        if m.strength[me] <= 0.0 { m.strength[me] = 0.0; m.worn = true; m.shout(m.turn, "Phew!") }
+    }
+    if m.worn && m.strength[me] > 0.3 { m.worn = false }
+    m.rink.effort = m.effort
+    m.rink.lean = m.lean
+
+    // The time gets slow when it is close.
+    let close = false
+    for i in 0..m.rink.n {
+        let q = m.rink.s[i]
+        if q.state != .Go { continue }
+        let v = hypot(q.vx, q.vy)
+        if v > 0.8 || from_tee(q) > HOUSE + 0.4 { continue }
+        if from_tee(q) < 0.8 { close = true }
+        for k in 0..m.rink.n {
+            let o = m.rink.s[k]
+            if k == i || o.state != .Rest || !o.in_house() { continue }
+            if o.side != q.side && abs(from_tee(o) - from_tee(q)) < 0.3 { close = true }
+            if hypot(o.x - q.x, o.y - q.y) < o.r + q.r + 0.22 { close = true }
+        }
+    }
+    if m.r.mode == .Demo || m.fast { close = false }
+    m.hush += ((if close { 1.0 } else { 0.0 }) - m.hush) * rk.ease(if close { 5.0 } else { 3.0 }, dt0)
+    m.pace = 1.0 - 0.58 * m.hush
+    if close && (m.clock * 1.6).to_u32() != ((m.clock - dt0) * 1.6).to_u32() { m.cue(.Heart, 0.0, 0.0, m.hush) }
+
+    m.rest += dt0 * m.pace
+    if m.fast { m.rest = 0.1 }
+    while m.rest >= STEP {
+        m.rest -= STEP
+        m.rink.ne = 0
+        m.rink.step()
+        for i in 0..m.rink.ne { m.heard(m.rink.ev[i]) }
+        if m.hold > 0.0 { m.rest = 0.0; break }
+    }
+    m.rink.ne = 0
+    if going && s.y > m.hog_from() && !m.fast {
+        m.next_guess -= dt0
+        if m.next_guess <= 0.0 {
+            m.next_guess = 0.06
+            let a = m.rink
+            a.finish()
+            let e = a.s[a.thrown]
+            m.stop = (e.x, e.y)
+            m.stop_out = e.state == .Out && !(s.kind == .Bomb && e.y < BACK && e.y > HOG && abs(e.x) < SIDE - 0.15)
+            let b = m.rink
+            b.finish_swept(rk.max(0.0, m.strength[me]) * 3.6 / 0.85 / team.tired, 0.85, 0.0)
+            let f = b.s[b.thrown]
+            m.reach = (f.x, f.y)
+            m.advise(s, e, f, person)
+        }
+    }
+    if m.rink.quiet() { m.settle() }
+}
+/// From where on the mark shows in the flight.
+fn Match.hog_from(m: Match) -> f32 { match m.r.level { 0 => 0.0, 1 => 5.5, _ => 9.5 } }
+
+/// The skip shouts what the brooms must do.
+fn Match.advise(mut m: Match, s: Stone, e: Stone, f: Stone, person: bool) {
+    if s.y < 5.0 || m.t.speed > 4.4 || m.next_say > 0.0 { return }
+    if e.y < TEE - HOUSE && f.y > e.y + 0.3 && m.effort < 0.3 { m.shout(m.turn, if m.dice.chance(0.5) { "Sweep!" } else { "Hurry! Hard!" }) }
+    else if e.y > TEE + 0.1 && m.effort > 0.3 { m.shout(m.turn, "Brooms up!") }
+    else if m.effort > 0.4 && e.y < TEE + 0.1 { m.shout(m.turn, if m.dice.chance(0.5) { "Harder!" } else { "Yes! Yes!" }) }
+}
+
+fn Match.heard(mut m: Match, e: Happen) {
+    match e.what {
+        .Clack => {
+            m.cue(.Clack, e.x, e.y, e.hard)
+            if !m.fast { m.hold = rk.clamp(e.hard * 0.016, 0.0, 0.07) }
+            if e.hard > 2.0 { m.joy = rk.max(m.joy, 0.5) }
+        }
+        .Boom => { m.cue(.Boom, e.x, e.y, 1.0); if !m.fast { m.hold = 0.09 }; m.joy = 1.0 }
+        .Split => { m.cue(.Split, e.x, e.y, 1.0) }
+        .Out => { m.cue(if e.y < HOG + 0.3 { .Hog } else { .Out }, e.x, e.y, e.hard) }
+        .Pull => { m.cue(.Pull, e.x, e.y, 1.0) }
+        .Stop => { m.cue(.Stone, e.x, e.y, 1.0) }
+    }
+}
+
+/// Everything stands still: see what this stone did, and let the people cheer.
+fn Match.settle(mut m: Match) {
+    m.go_to(.Calm)
+    m.pace = 1.0
+    let (side, n) = m.rink.count()
+    let s = m.rink.s[m.rink.thrown]
+    let near = from_tee(s)
+    m.all += 1
+    if s.in_house() { m.kept += 1 }
+    if !m.by_hand() && m.mind.best.why == 1 && !s.hit { m.draws += 1; m.off_plan += hypot(s.x - m.mind_place().0, s.y - m.mind_place().1) }
+    if m.r.mode == .Puzzle { return }
+    let better = side == m.turn && (m.was.0 != m.turn || n > m.was.1)
+    if s.state == .Out && !s.hit && s.y < HOG + 0.3 { m.cue(.Groan, 0.0, 0.0, 0.7); m.shout(m.turn, "Too short!") }
+    else if better && near < 0.35 && s.in_house() { m.joy = 1.0; m.glad = m.turn; m.cue(.Cheer, 0.0, 0.0, 1.0); m.shout(m.turn, "On the button!") }
+    else if better { m.joy = 0.75; m.glad = m.turn; m.cue(.Cheer, 0.0, 0.0, 0.6); m.shout(m.turn, if m.dice.chance(0.5) { "Lovely stone!" } else { "That is it!" }) }
+    else if s.state == .Out && !s.hit { m.cue(.Ooh, 0.0, 0.0, 0.8); m.shout(m.turn, "Too far!") }
+    else if side == 1 - m.turn && m.was.0 != side { m.cue(.Ooh, 0.0, 0.0, 1.0); m.shout(m.turn, "Oh no!") }
+    else { m.cue(.Clap, 0.0, 0.0, 0.4) }
+}
+/// Where the plan of the computer wanted to stop.
+fn Match.mind_place(m: Match) -> (f32, f32) {
+    let k = m.rink
+    k.n = 0
+    k.throw(m.mind.stone, m.mind.best.t)
+    k.finish()
+    (k.s[k.thrown].x, k.s[k.thrown].y)
+}
+
+fn Match.calm(mut m: Match) {
+    let long: f32 = if m.fast { 0.0 } else if m.r.mode == .Demo { 1.0 } else { 1.5 }
+    if m.age < long { return }
+    if m.r.mode == .Puzzle { m.judge(); return }
+    m.n += 1
+    m.turn = 1 - m.turn
+    m.t.aim = 0.0
+    if m.n >= m.total() { m.start_count(); return }
+    if m.cat.after == m.n && !m.cat.on && m.start_cat() { return }
+    m.next_turn()
+}
+
+// ---------------------------------------------------------------------------------------------- the end
+
+fn Match.start_count(mut m: Match) {
+    let (side, n) = m.rink.count()
+    m.won = side
+    m.points = n
+    m.counted = 0
+    m.tape.clear()
+    // The stones in the house from the centre outwards, until the first one of the other side.
+    let from: f32 = -1.0
+    for _ in 0..n + 1 {
+        let (at, best): (u64, f32) = (99, 9.0)
+        for i in 0..m.rink.n {
+            let s = m.rink.s[i]
+            if s.in_house() && from_tee(s) > from && from_tee(s) < best { best = from_tee(s); at = i }
+        }
+        if at < 99 { m.tape.push(at); from = best }
+    }
+    m.go_to(.Count)
+}
+const TAPE: f32 = 0.95
+fn Match.count_step(mut m: Match) {
+    let shown = if m.age < 0.8 { 0 } else { ((m.age - 0.8) / TAPE).to_u32() + 1 }
+    if m.fast { shown = 99 }
+    if shown > m.counted && m.counted < m.tape.len().to_u32() {
+        m.counted += 1
+        let s = m.rink.s[m.tape[(m.counted - 1).to_u64()]]
+        m.cue(if m.counted <= m.points { .Point } else { .None_ }, s.x, s.y, m.counted.to_f32())
+    }
+    let long = 0.8 + TAPE * m.tape.len().to_f32() + (if m.points == 0 { 1.4 } else { 0.9 })
+    if m.age < long && !m.fast { return }
+    if m.points > 0 { m.score[m.won.to_u64()] += m.points; m.glad = m.won; m.joy = 1.0; m.cue(.Cheer, 0.0, 0.0, 1.0) } else { m.cue(.Clap, 0.0, 0.0, 0.5) }
+    m.table.push(if m.won == 0 { m.points } else { 0 })
+    m.table.push(if m.won == 1 { m.points } else { 0 })
+    // Who gets points gives the last stone away.
+    if m.won < 2 { m.hammer = 1 - m.won }
+    m.cue(.Bell, 0.0, 0.0, 1.0)
+    m.go_to(.Board)
+}
+fn Match.after_end(mut m: Match) {
+    m.end += 1
+    if m.end >= m.r.ends && m.score[0] != m.score[1] {
+        m.winner = if m.score[0] > m.score[1] { 0 } else { 1 }
+        m.glad = m.winner
+        m.joy = 1.0
+        m.cue(if m.r.person[m.winner.to_u64()] || m.r.mode == .Demo || m.r.mode == .Two { .Win } else { .Lose }, 0.0, 0.0, 1.0)
+        m.go_to(.Over)
+        return
+    }
+    m.start_end()
+}
+
+// ---------------------------------------------------------------------------------------------- the cat
+
+fn Match.start_cat(mut m: Match) -> bool {
+    // It takes a stone that is not too far away.
+    let to: u64 = 99
+    for _ in 0..12u32 {
+        if m.rink.n == 0 { return false }
+        let i = m.dice.below(m.rink.n)
+        if m.rink.s[i].state == .Rest { to = i }
+    }
+    if to == 99 { return false }
+    let way: f32 = if m.dice.chance(0.5) { 1.0 } else { -1.0 }
+    let s = m.rink.s[to]
+    m.cat = Cat { on: true, x: -way * 3.2, y: s.y - 0.02, way, to, tx: s.x - way * 0.52, ty: s.y - 0.02, after: 99 }
+    m.go_to(.Cat)
+    m.cue(.Meow, 0.0, 0.0, 1.0)
+    true
+}
+fn Match.cat_step(mut m: Match, dt: f32) {
+    let c = m.cat
+    c.age += dt
+    match c.part {
+        0 => {
+            c.x += c.way * dt * 1.15
+            if (c.tx - c.x) * c.way <= 0.0 || m.fast { c.x = c.tx; c.part = 1; c.age = 0.0 }
+        }
+        1 => {
+            if c.age > 1.0 || m.fast {
+                c.part = 2
+                c.age = 0.0
+                let s = m.rink.s[c.to]
+                s.vx = c.way * m.dice.range(0.55, 1.0)
+                s.vy = m.dice.range(-0.3, 0.3)
+                s.spin = 0.0
+                s.state = .Go
+                m.rink.s[c.to] = s
+                m.rink.thrown = 27
+                m.cue(.Paw, s.x, s.y, 1.0)
+            }
+        }
+        2 => {
+            m.rink.step()
+            m.rink.step()
+            for i in 0..m.rink.ne { m.heard(m.rink.ev[i]) }
+            m.rink.ne = 0
+            if m.rink.quiet() && c.age > 0.9 { c.part = 3; c.age = 0.0; m.cue(.Meow, 0.0, 0.0, 1.3); m.cue(.Ooh, 0.0, 0.0, 0.7) }
+        }
+        3 => { if c.age > 1.2 || m.fast { c.part = 4; c.age = 0.0; m.cat = c; if m.phase == .Cat { m.next_turn() } } }
+        _ => { c.x -= c.way * dt * 1.5; if abs(c.x) > 3.4 || m.fast { c.on = false } }
+    }
+    m.cat = c
+}

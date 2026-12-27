@@ -132,16 +132,43 @@ You can also patch `dtb.img` directly inside the `.img` file without mounting it
 ./scripts/select-h700-board.sh rg35xx-sp out/h700/romakase-h700.img
 ```
 
+## Add games on a second card
+
+Put a microSD card with games in the **TF2** slot. The launcher shows these games next to the games of the system card in TF1.
+
+1. Format the card as exFAT, FAT32 or ext4. A new card is already exFAT or FAT32.
+2. Copy your games to `roms/<system>/` on the card, for example `roms/snes/game.sfc`. The folder names are the same as in `/userdata/roms/`.
+3. Put the card in TF2. You can do this while the handheld is on.
+
+You can also start with an empty card and use Web Drop. When a card is in TF2:
+
+- Web Drop sends new games to TF2. The page shows the destination and the free space of both cards.
+- A game that is already in TF1 stays there when you upload it again.
+- BIOS files, saves, save states and settings stay in TF1.
+
+The handheld mounts the card at `/mnt/card`, so you can copy games over SSH too:
+
+```sh
+scp game.sfc romakase@romakase.local:/mnt/card/roms/snes/
+ssh romakase@romakase.local sync
+```
+
+The command `sync` writes the files to the card. Without it, you can lose the last files when you remove the card. Web Drop does this for you.
+
+If both cards have a game with the same file name, the launcher shows the game in TF1. To remove the card, close the game and wait until the page shows that the uploads are complete. When the handheld is on, the games of the card go away from the launcher.
+
+If the card has an older RomakaseOS installation, format it first. Two cards with the partition names `ROMAKASE` and `SHARE` can stop the start.
+
 ## Connect over Wi-Fi
 
 After the first flash of the microSD card, manage games, BIOS files, saves, settings, and OS updates over Wi-Fi. `romakase-webdrop.service` starts at boot, `sshd.service` starts when you set a password, and `systemd-resolved` advertises the device over mDNS as `romakase.local`.
 
 ### 1. Join your Wi-Fi network
 
-1. Press `START` or `M` on the handheld to open the settings menu.
-2. Select `Wi-Fi` to scan for networks.
+1. Press `START` or `M` on the handheld to open the menu.
+2. Open `Connections` and select `Wi-Fi` to scan for networks.
 3. Select your network and enter the password with the on-screen keyboard.
-4. Select `Upload games` to view the QR code, the LAN IP address, and the login code.
+4. Open `Games` and select `Upload games` to view the QR code, the LAN IP address, and the login code.
 
 NetworkManager saves Wi-Fi profiles in `/userdata/system/nm-connections`. Profiles persist across reboots and OS updates.
 
@@ -151,7 +178,7 @@ Scan the QR code in `Upload games` with your phone. On a computer, open `http://
 
 ### 3. Transfer files and run commands over SSH
 
-The image has no password, and SSH is off until you set one. Press `START`, select `Remote access`, then `Password`. The user name is `romakase`, and the same password opens Web Drop. SSH host keys live in `/userdata/system/ssh`, and user keys live in `/userdata/system/ssh-user`, which mounts at `/home/romakase/.ssh`.
+The image has no password, and SSH is off until you set one. Press `START`, open `Connections`, select `Remote access`, then `Password`. The user name is `romakase`, and the same password opens Web Drop. SSH host keys live in `/userdata/system/ssh`, and user keys live in `/userdata/system/ssh-user`, which mounts at `/home/romakase/.ssh`.
 
 ```sh
 ssh-copy-id romakase@romakase.local
@@ -168,7 +195,7 @@ scp -r romakase@romakase.local:/userdata/saves/ ./backup-saves/
 
 ### 4. Update the OS over Wi-Fi
 
-To install the newest release, press `START` and open **System update**. Select **Install**, then **Restart now**.
+To install the newest release, press `START`, open **System** and select **System update**. Select **Install**, then **Restart now**.
 
 To do the same over SSH:
 
@@ -242,7 +269,7 @@ Allwinner BROM loads U-Boot SPL from offset 8 KiB on the microSD card. GPT parti
 | `gba.scaling` | `fit` | Fills the full width (`640×427` sharp-bilinear on 4:3 panels, exact 3× `720×480` on 3:2/1:1 panels) instead of shrinking 240×160 to a 2× `480×320` box on 640×480 displays. |
 | `audio_latency` | `64` ms | Prevents audio crackles under Wayland when frame times vary, paired with Dynamic Rate Control. |
 | `rewind_buffer_mb` | `32` MiB | Keeps rewind memory bounded on 1 GiB handhelds. |
-| PSX renderer | `software` | Consistent frame pacing on Mali-G31; overridable via `psx.core_opt.beetle_psx_hw_renderer`. |
+| PSX core | [PCSX-ReARMed](../packages/libretro-pcsx-rearmed/PKGBUILD) | Uses the ARM64 recompiler and NEON renderer. Set `psx.core=mednafen_psx_hw` to use Beetle PSX HW and its existing save states. |
 | N64 GLideN64 options | `320x240`, `BilinearMode=standard`, `EnableCopyColorToRDRAM=Off`, `EnableCopyDepthToRDRAM=Off`, `EnableLODEmulation=False`, `HybridFilter=False`, `MaxTxCacheSize=1500`, `FrameDuping=True` | Avoids costly per-frame Panfrost GPU→CPU readbacks and 3-point shader emulation while keeping `EnableFBEmulation=True` for accurate framebuffer effects (2–3× faster on Mali-G31: *Super Mario 64* 55→107 FPS, *Ocarina of Time* 28→91 FPS uncapped). Keep `ThreadedRenderer=False` on Panfrost. |
 | CPU & GPU governors | `performance` | `romakase-h700-hwinit` locks Cortex-A53 cores (1.416 GHz) and Mali-G31 devfreq (648 MHz instead of idling at 420 MHz under `simple_ondemand`) to prevent frame-pacing dips. |
 | Compressed swap (`zram`) | `512` MiB (`zstd`/`lz4`) | Zero RAM cost when idle; prevents OOM kills on 1 GiB handhelds when loading large ROMs or N64 savestates. |
@@ -254,6 +281,7 @@ User settings in the `START` menu, the in-game Game Menu, or `/userdata/system/r
 
 ```ini
 gba.shader=lcd
+psx.core=mednafen_psx_hw
 psx.core_opt.beetle_psx_hw_cd_fastload=4x
 ```
 
@@ -287,11 +315,13 @@ grep 'menu on the screen' /run/romakase-launcher/cage.log
 
 Anbernic H700 handhelds use Nintendo face labels: East is `A`, South is `B`, North is `X`, and West is `Y`.
 
-- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b3,y:b2`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. The H700 device tree swaps the PA2/PA3 GPIOs relative to their printed labels, so hardware emits `b3` for physical `X` (North) and `b2` for physical `Y` (West), matching ROCKNIX's `gamecontrollerdb.txt`. With this mapping, each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE 2D games, and libretro cores.
+- `overlay-h700/etc/profile.d/romakase-h700.sh` exports `SDL_GAMECONTROLLERCONFIG` for `H700 Gamepad` (`a:b1,b:b0,x:b3,y:b2`) and `SDL_GAMECONTROLLER_USE_BUTTON_LABELS=1`. The H700 device tree swaps the PA2/PA3 GPIOs relative to their printed labels, so hardware emits `b3` for physical `X` (North) and `b2` for physical `Y` (West), matching ROCKNIX's `gamecontrollerdb.txt`. With this mapping, each printed face button (`A`, `B`, `X`, `Y`) maps 1:1 in `romakase-ui`, the in-game Game Menu, all LÖVE and b2d games, and libretro cores.
 - `romakase-play` detects Nintendo-labeled controllers (H700, Switch Pro, Joy-Con) and maps them to RetroPad by physical diamond position so `A`, `B`, `X`, and `Y` match Nintendo consoles both by label and by position while Xbox and PlayStation controllers keep standard positional mapping.
 - In game search, type with the on-screen keyboard, press `X` to delete, `Y` or `Up` from the top key row to jump to results, `SELECT` to switch between one system and all systems, and `A` on a result to launch the game.
-- Both `START` and the dedicated `M` menu button open and close the settings overlay in `romakase-ui`.
+- Both `START` and the dedicated `M` menu button open and close the menu in `romakase-ui`.
+- A short press of Power lets the handheld sleep, and the next press wakes it. Hold Power for 3 seconds to turn it off.
 - In games, press `M` (or hold `SELECT + B`) to open the native RomakaseOS Game Menu, or hold `SELECT` and press `START` to quit, `R1` to save state, and `L1` to load state.
+- The ten [b2d](https://github.com/bjarneo/b2d) games draw with OpenGL ES 3.1, which Panfrost has for the Mali-G31. `START` pauses, and `SELECT + START` quits.
 - In `chicken.love`, press `START` or `L1` to pause, and hold `SELECT + START` or `M + START` to quit back to `romakase-ui`.
 
 ## Emulation & Panfrost GLES 3.1 notes
@@ -308,7 +338,9 @@ Building or debugging hardware-accelerated cores (especially N64) on Mali-G31 Pa
 - **Display and compositor:** The Mali-G31 GPU uses Mesa Panfrost with OpenGL ES 3.1. RomakaseOS runs both `romakase-ui` and `romakase-play` natively on OpenGL ES 3.0 under `cage`.
 - **Gamepad driver:** `overlay-h700/etc/modules-load.d/romakase-h700.conf` loads `rocknix-singleadc-joypad` at boot. The kernel build compiles this driver from the ROCKNIX source.
 - **Audio:** `romakase-h700-hwinit.service` unmutes the Allwinner H616 `sun4i-codec` mixer at boot, setting `DAC` and `Line Out` to 100% and turning `Speaker` on.
-- **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in LÖVE games do not show the level.
+- **Second card:** The rule `92-romakase-card.rules` starts `romakase-card@.service` for a card in TF2. The service runs `romakase-card`, which mounts the first partition with a `roms` folder at `/mnt/card`. Without such a folder, it takes the largest partition and creates the folder. The service starts after the menu shows, so the games of the card appear a moment later.
+- **Volume keys:** `romakase-h700-keys.service` maps hardware Volume Up and Volume Down buttons to PipeWire volume. After each press it writes the level to `/run/romakase-volume`. `romakase-ui` and `romakase-play` read that file and show the level on screen. The built-in games do not show the level.
+- **Sleep:** A short press of Power runs `systemctl suspend`. The kernel stops, and Trusted Firmware-A puts the memory into self-refresh. A second press wakes the device. `romakase-ui` reads the result from `/sys/power/suspend_stats` and shows the power question when the device did not sleep.
 - **Wi-Fi:** `romakase-h700-hwinit.service` rebinds unbound RTL8821CS SDIO devices to `rtw88_8821cs` when the initial probe fails on boot.
 - **Kernel:** RomakaseOS builds Linux 7.2 with the H700 patches of ROCKNIX for the display engine, the panels, the joypad, the battery and suspend. The stock Arch Linux ARM kernel does not drive the panels of all models.
 - **Updates:** `romakase-update` detects `extlinux/extlinux.conf` and updates `Image`, `initramfs-romakase.img`, and `romakase.sfs` as one set (keeping `.prev` bootable via the Recovery entry without touching `/userdata`).

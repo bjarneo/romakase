@@ -1,0 +1,116 @@
+/// All sounds and the music. The zaps, the ghosts and the singer are made from numbers.
+namespace game
+
+struct Sounds {
+    /// For each kind of noise, the sounds to choose from.
+    kinds: Vec<Vec<b2d.Sound>>
+    /// Seconds until the same kind can be heard again.
+    rest: Vec<f32>
+    move_: b2d.Sound
+    choose: b2d.Sound
+    buy: b2d.Sound
+    no: b2d.Sound
+    dawn: b2d.Sound
+    lost: b2d.Sound
+    wind: b2d.Sound
+    song: str
+}
+
+/// A sound from a formula. `form` gets the time in seconds.
+fn made(mut g: b2d.Game, kind: u32, long: f32) -> b2d.Sound {
+    let rate: f32 = 32000.0
+    let n = (long * rate).to_u64()
+    let data: Vec<i16> = Vec.with_capacity(n)
+    let d = b2d.Random.new(9 + kind.to_u64())
+    let (low, phase, hold, held) = (0.0f32, 0.0f32, 0.0f32, 0u32)
+    for i in 0..n {
+        let t = i.to_f32() / rate
+        let k = t / long
+        let noise = d.range(-1.0, 1.0)
+        let v: f32 = 0.0
+        match kind {
+            0 => {
+                // Lightning: a rough buzz that breaks up.
+                if held == 0 { held = (d.range(20.0, 300.0)).to_u32(); hold = d.range(0.15, 1.0) }
+                held -= 1
+                phase += (90.0 + 40.0 * hold) / rate
+                let saw = std.f32.fract(phase) * 2.0 - 1.0
+                low += (noise - low) * 0.55
+                v = (saw * 0.35 + low * 0.9) * hold * std.f32.exp(-5.5 * t) * 1.3
+            }
+            1 => {
+                // The vacuum: air through a pipe.
+                low += (noise - low) * 0.1
+                phase += (150.0 + 60.0 * k) / rate
+                v = (low * 2.4 + 0.28 * std.f32.sin(phase * 6.2832) + 0.14 * std.f32.sin(phase * 12.566)) * std.f32.sin(k * 3.1416)
+            }
+            2 => {
+                // Ghosts that leave: a howl that falls.
+                phase += (720.0 - 470.0 * k + 26.0 * std.f32.sin(t * 38.0)) / rate
+                low += (noise - low) * 0.2
+                v = (0.5 * std.f32.sin(phase * 6.2832) + 0.22 * std.f32.sin(phase * 12.566 + 1.0) + low * 0.9) * rk.min(1.0, t * 40.0) * (1.0 - k) * (1.0 - k)
+            }
+            _ => {
+                // The singer: a high note with a strong tremble.
+                let f = 587.0 * (1.0 + 0.035 * std.f32.sin(t * 38.0) * rk.min(1.0, t * 4.0)) * (if t < 0.09 { 0.84 + t * 1.78 } else { 1.0 })
+                phase += f / rate
+                let p = phase * 6.2832
+                v = (0.42 * std.f32.sin(p) + 0.3 * std.f32.sin(p * 2.0) + 0.2 * std.f32.sin(p * 3.0) + 0.12 * std.f32.sin(p * 4.0) + 0.05 * std.f32.sin(p * 5.0)) * rk.min(1.0, t * 14.0) * rk.min(1.0, (long - t) * 5.0)
+            }
+        }
+        data.push((rk.clamp(v, -1.0, 1.0) * 26000.0).to_i32().to_i16())
+    }
+    g.make_sound(32000, 1, move data)
+}
+
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    // One line for each kind of noise, in the order of their numbers.
+    let names: [str; 36] = [
+        "nail", "shotgun", "reload", "salt", "fire", "*1", "gulp", "*2", "throw", "boom1 boom2", "*0", "cannon", "goo1 goo2 goo3 goo4"
+        "moan1 moan2 moan3 moan5 moan8 moan11 moan14 moan17 moan20 moan23", "growl1 growl2 growl3", "coin1 coin2", "hurt1 hurt2", "roll", "stone1 stone2", "dirt", "bell", "*3"
+        "spit", "slam", "bark1", "wood", "take", "clear", "help", "combo", "laugh", "fall", "empty", "gong", "owl", "hit"
+    ]
+    let kinds: Vec<Vec<b2d.Sound>> = []
+    for i in 0..names.len() {
+        let all: Vec<b2d.Sound> = []
+        for name in names[i].split(" ") {
+            if name == "*0" { all.push(made(mut g, 0, 0.42)) } else if name == "*1" { all.push(made(mut g, 1, 0.3)) } else if name == "*2" { all.push(made(mut g, 2, 0.7)) } else if name == "*3" { let s = made(mut g, 3, 1.3); all.push(g.echo_sound(s, b2d.Room { long: 1.4, echo: 0.4 })) } else {
+                let s = g.load_sound("${name}.ogg")?
+                // The dead and the bell sound as in the open night.
+                all.push(if i == 13 || i == 14 || i == 20 { g.echo_sound(s, b2d.Room { long: 1.5, echo: 0.3, soft: 0.6 }) } else { s })
+            }
+        }
+        kinds.push(move all)
+    }
+    Sounds {
+        kinds: move kinds, rest: Vec.filled<f32>(NOISES, 0.0), move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?, buy: g.load_sound("buy.ogg")?, no: g.load_sound("no.ogg")?
+        dawn: g.load_sound("dawn.ogg")?, lost: g.load_sound("lost.ogg")?, wind: g.load_sound("wind.ogg")?, song: ""
+    }
+}
+
+/// The shortest time between two sounds of one kind.
+fn pause_of(kind: u32) -> f32 { match kind { 0 => 0.05, 3 => 0.09, 4 => 0.28, 5 => 0.16, 12 => 0.05, 15 => 0.05, 18 => 0.07, 19 => 0.12, 35 => 0.09, 17 => 0.12, _ => 0.04 } }
+
+/// Play what happened in this frame, from where it happened.
+fn Sounds.play(mut s: Sounds, mut g: b2d.Game, mut n: Night, x: f32, half: f32, loud: f32) needs { b2d.Host } {
+    let dt = g.dt()
+    for i in 0..s.rest.len() { s.rest[i] = rk.max(0.0, s.rest[i] - dt) }
+    for q in n.noises {
+        let k = q.what.to_u64()
+        if s.rest[k] > 0.0 { continue }
+        s.rest[k] = pause_of(q.what)
+        let side = (q.x - x) / half
+        let far = rk.clamp(1.25 - 0.4 * std.f32.abs(side), 0.25, 1.0)
+        let pitch = q.pitch * (if n.slow > 0.0 && n.phase != .Sign { 0.62 } else { 1.0 })
+        g.play_with(s.kinds[k][g.random_below(s.kinds[k].len())], b2d.Play { volume: rk.clamp(q.loud * far * loud, 0.0, 1.0), pitch, pan: rk.clamp(side * 0.8, -0.9, 0.9) })
+    }
+    n.noises.clear()
+}
+
+/// Change the music, if it is not that one already.
+fn Sounds.music(mut s: Sounds, mut g: b2d.Game, name: str) needs { b2d.Host } fails { b2d.Error } {
+    if s.song == name { return }
+    s.song = name.clone()
+    g.play_music_with("${name}.ogg", b2d.Song { fade: 0.7 })?
+    g.music_volume(match name { "shop" => 0.6, "title" => 0.55, _ => 0.5 })
+}

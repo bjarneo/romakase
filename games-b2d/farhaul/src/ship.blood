@@ -1,0 +1,246 @@
+/// The ship: a grid of rooms that one builds larger and larger. The same grid makes the inside, the ship in space, and the ship that stands on a planet.
+namespace game
+
+/// The front is on the right, and deck 0 is the highest one. A larger frame has more places.
+const GRID_WIDE: u64 = 10
+const GRID_DECKS: u64 = 4
+const GRID: u64 = 40
+const FRAMES: u64 = 9
+@derive(Copy)
+struct Frame { wide: u32, decks: u32, price: u32, ore: u32, many: u32, after: u32 }
+const FRAME_NAME: [str; 9] = [
+    "Coffin"
+    "Long Coffin"
+    "Hearse"
+    "Slaughterhouse"
+    "Gunboat"
+    "Manor"
+    "Leviathan"
+    "Fortress"
+    "Flying Town"
+]
+const FRAME_WHAT: [str; 9] = [
+    "Six rooms and one bullet hole"
+    "Room for a second body"
+    "Slow to start, never empty"
+    "Three decks, and drains in the floor"
+    "Now they run from you"
+    "The west wing is haunted"
+    "Small moons move out of the way"
+    "Four decks, and no mercy"
+    "It has its own graveyard"
+]
+const FRAME: [Frame; 9] = [
+    Frame { wide: 3, decks: 2, price: 0, ore: 0, many: 0, after: 0 }
+    Frame { wide: 4, decks: 2, price: 350, ore: 0, many: 20, after: 0 }
+    Frame { wide: 5, decks: 2, price: 1100, ore: 4, many: 20, after: 2 }
+    Frame { wide: 5, decks: 3, price: 2800, ore: 6, many: 24, after: 5 }
+    Frame { wide: 6, decks: 3, price: 5500, ore: 7, many: 28, after: 8 }
+    Frame { wide: 7, decks: 3, price: 9500, ore: 9, many: 30, after: 12 }
+    Frame { wide: 8, decks: 3, price: 15000, ore: 11, many: 32, after: 16 }
+    Frame { wide: 8, decks: 4, price: 23000, ore: 12, many: 36, after: 20 }
+    Frame { wide: 10, decks: 4, price: 36000, ore: 13, many: 40, after: 25 }
+]
+
+/// The rooms that one builds. `most` is how many one ship can have, and 0 is as many as there is place for.
+/// A room has 3 levels. The next level costs twice the price and the minerals of the one before.
+const ROOMS: u64 = 26
+const ROOM_LEVELS: u32 = 3
+@derive(Copy)
+struct Room { price: u32, ore: u32, many: u32, after: u32, most: u32, color: u32 }
+const ROOM_NAME: [str; 26] = [
+    "Cockpit"
+    "Engine"
+    "Hold"
+    "Bunk"
+    "Workshop"
+    "Armoury"
+    "Shield Room"
+    "Turret"
+    "Blast Walls"
+    "Star Drive"
+    "Grapple Beam"
+    "Radar"
+    "Still"
+    "Grow Room"
+    "Head Wall"
+    "Kennel"
+    "Smelter"
+    "Drone Bay"
+    "Surgery"
+    "Air Plant"
+    "Jukebox Bar"
+    "Black Market"
+    "Listening Post"
+    "Passenger Cell"
+    "Godslayer"
+    "Hot Tub"
+]
+const ROOM_WHAT: [str; 26] = [
+    "Sit down here to fly"
+    "More engines, more speed"
+    "Place for 40 more crates"
+    "Sleep it off, and all hearts come back"
+    "Make weapons and the suit deadlier"
+    "Choose what you kill with"
+    "A bubble around the ship"
+    "Shoots raiders by itself, and enjoys it"
+    "The ship bleeds later"
+    "Very fast on a set course"
+    "Drags in wrecks and whoever is in them"
+    "Shows wrecks, stones and raiders"
+    "Food and moonshine for the next fight"
+    "Grows medicine, tobacco and worse"
+    "The heads of all that you have killed"
+    "For the things that follow you home"
+    "Melts three minerals into a better one"
+    "Drones dig stones, and patch the hull"
+    "One more heart on each planet"
+    "One more minute of air"
+    "Drink, and play what you found"
+    "Sell from the ship, no papers"
+    "Hears the secrets of a planet from space"
+    "They pay for the trip. The door locks"
+    "One very large shot"
+    "Nobody needs it. One dead so far"
+]
+const ROOM: [Room; 26] = [
+    Room { price: 150, ore: 0, many: 8, after: 0, most: 1, color: 0x5CE1FF }
+    Room { price: 180, ore: 0, many: 10, after: 0, most: 0, color: 0xFF8A3D }
+    Room { price: 90, ore: 0, many: 8, after: 0, most: 0, color: 0xC98E60 }
+    Room { price: 60, ore: 0, many: 4, after: 0, most: 0, color: 0x5B8DEF }
+    Room { price: 120, ore: 0, many: 8, after: 0, most: 1, color: 0xFFC83B }
+    Room { price: 80, ore: 0, many: 6, after: 0, most: 1, color: 0xD9483F }
+    Room { price: 420, ore: 1, many: 14, after: 1, most: 3, color: 0x7FC4FF }
+    Room { price: 380, ore: 2, many: 12, after: 1, most: 6, color: 0xE0703F }
+    Room { price: 240, ore: 0, many: 16, after: 0, most: 0, color: 0x9FB0C9 }
+    Room { price: 700, ore: 3, many: 12, after: 2, most: 2, color: 0x9C8CFF }
+    Room { price: 160, ore: 1, many: 8, after: 0, most: 2, color: 0x6FD98A }
+    Room { price: 200, ore: 1, many: 8, after: 0, most: 1, color: 0x4FC79A }
+    Room { price: 260, ore: 2, many: 8, after: 1, most: 1, color: 0xFFE08A }
+    Room { price: 600, ore: 3, many: 10, after: 3, most: 2, color: 0x8FD96F }
+    Room { price: 900, ore: 4, many: 12, after: 4, most: 1, color: 0xE8C15A }
+    Room { price: 1400, ore: 5, many: 14, after: 6, most: 1, color: 0xFFB0D9 }
+    Room { price: 2200, ore: 7, many: 14, after: 9, most: 1, color: 0x74F2D6 }
+    Room { price: 1800, ore: 6, many: 14, after: 7, most: 3, color: 0xFFD24A }
+    Room { price: 750, ore: 3, many: 12, after: 4, most: 2, color: 0xF4F0FF }
+    Room { price: 650, ore: 3, many: 10, after: 3, most: 2, color: 0xB6F3FF }
+    Room { price: 1200, ore: 5, many: 10, after: 5, most: 1, color: 0xC97BD1 }
+    Room { price: 3200, ore: 8, many: 14, after: 11, most: 1, color: 0xFF9BE0 }
+    Room { price: 2600, ore: 10, many: 12, after: 10, most: 1, color: 0x8C7BFF }
+    Room { price: 480, ore: 2, many: 10, after: 2, most: 4, color: 0xD98C5F }
+    Room { price: 5200, ore: 9, many: 16, after: 14, most: 1, color: 0xD9365A }
+    Room { price: 8800, ore: 5, many: 40, after: 17, most: 1, color: 0x4FC7C9 }
+]
+const R_COCKPIT: u32 = 0
+const R_ENGINE: u32 = 1
+const R_HOLD: u32 = 2
+const R_CABIN: u32 = 3
+const R_WORKSHOP: u32 = 4
+const R_ARMOURY: u32 = 5
+const R_SHIELD: u32 = 6
+const R_TURRET: u32 = 7
+const R_WALLS: u32 = 8
+const R_DRIVE: u32 = 9
+const R_BEAM: u32 = 10
+const R_RADAR: u32 = 11
+const R_KITCHEN: u32 = 12
+const R_GARDEN: u32 = 13
+const R_TROPHY: u32 = 14
+const R_PETS: u32 = 15
+const R_LAB: u32 = 16
+const R_DRONES: u32 = 17
+const R_SICKBAY: u32 = 18
+const R_AIR: u32 = 19
+const R_MUSIC: u32 = 20
+const R_COUNTER: u32 = 21
+const R_OBSERVATORY: u32 = 22
+const R_GUESTS: u32 = 23
+const R_CANNON: u32 = 24
+const R_POOL: u32 = 25
+/// A place in the grid without a room.
+const R_NONE: u32 = 99
+
+/// The colours of the ship.
+const PAINTS: [u32; 8] = [0xB85A2C, 0xB8902C, 0x5C7048, 0x4A6488, 0x8A2434, 0x5E5078, 0xB8B0A0, 0x3A3C44]
+
+@derive(Copy)
+struct Cell { room: u32 = 99, level: u32 = 0 }
+
+struct Ship {
+    frame: u32
+    paint: u32 = 0
+    /// Place number deck * GRID_WIDE + column.
+    cells: Vec<Cell>
+}
+fn Ship.new() -> Ship {
+    let s = Ship { frame: 0, cells: Vec.filled<Cell>(GRID, Cell {}) }
+    for (deck, col, room) in [(0u64, 0u64, R_CABIN), (0, 1, R_WORKSHOP), (0, 2, R_COCKPIT), (1, 0, R_ENGINE), (1, 1, R_HOLD), (1, 2, R_ARMOURY)] { s.cells[deck * GRID_WIDE + col] = Cell { room, level: 1 } }
+    s
+}
+/// How many columns and decks the ship has.
+fn Ship.wide(s: Ship) -> u64 { FRAME[s.frame.to_u64()].wide.to_u64() }
+fn Ship.decks(s: Ship) -> u64 { FRAME[s.frame.to_u64()].decks.to_u64() }
+fn Ship.cell(s: Ship, col: u64, deck: u64) -> Cell { s.cells[deck * GRID_WIDE + col] }
+fn Ship.places(s: Ship) -> u32 { FRAME[s.frame.to_u64()].wide * FRAME[s.frame.to_u64()].decks }
+/// How many rooms of a kind there are.
+fn Ship.count(s: Ship, room: u32) -> u32 {
+    let n: u32 = 0
+    for c in s.cells { if c.room == room { n += 1 } }
+    n
+}
+/// All levels of the rooms of a kind together. 0 means that there is none.
+fn Ship.power(s: Ship, room: u32) -> u32 {
+    let n: u32 = 0
+    for c in s.cells { if c.room == room { n += c.level } }
+    n
+}
+/// Where a room is: its column and its deck.
+fn Ship.find(s: Ship, room: u32) -> Option<(u64, u64)> {
+    for i in 0..GRID { if s.cells[i].room == room { return .Some((i % GRID_WIDE, i / GRID_WIDE)) } }
+    .None
+}
+/// What a room of this level costs: coins, and how much of its mineral.
+fn room_cost(room: u32, level: u32) -> (u32, u32) {
+    let r = ROOM[room.to_u64()]
+    match level { 0 | 1 => (r.price, r.many), 2 => (r.price * 2, r.many * 3 / 2), _ => (r.price * 4, r.many * 2) }
+}
+/// Whether one more room of this kind can go in the ship. The cockpit always stays.
+fn Ship.can_add(s: Ship, room: u32) -> bool { ROOM[room.to_u64()].most == 0 || s.count(room) < ROOM[room.to_u64()].most }
+/// Take the next frame. The rooms keep their place from the front, because the cockpit is there.
+fn Ship.grow(mut s: Ship) {
+    if s.frame + 1 >= FRAMES.to_u32() { return }
+    let (w, d) = (s.wide(), s.decks())
+    let old = s.cells.clone()
+    s.frame += 1
+    let more = s.wide() - w
+    s.cells = Vec.filled<Cell>(GRID, Cell {})
+    for deck in 0..d { for col in 0..w { s.cells[deck * GRID_WIDE + col + more] = old[deck * GRID_WIDE + col] } }
+}
+/// Put one room in the place of another one, and the other way round.
+fn Ship.swap(mut s: Ship, a: u64, b: u64) {
+    let c = s.cells[a]
+    s.cells[a] = s.cells[b]
+    s.cells[b] = c
+}
+
+// What the rooms do for the flight.
+
+/// Units in a second. A large ship is heavy, and more engines help.
+fn Ship.speed(s: Ship) -> f32 {
+    let push = s.power(R_ENGINE).to_f32()
+    let weight = 0.75 + s.places().to_f32() * 0.045
+    rk.clamp(420.0 + 190.0 * push / weight, 420.0, 1500.0)
+}
+/// How quickly it turns, in radians in a second.
+fn Ship.turn(s: Ship) -> f32 { rk.clamp(3.6 - s.places().to_f32() * 0.05 + 0.12 * s.power(R_ENGINE).to_f32(), 1.7, 4.2) }
+/// The speed on a set course is so many times higher.
+fn Ship.drive(s: Ship) -> f32 { 1.6 + 0.6 * s.power(R_DRIVE).to_f32() }
+fn Ship.life(s: Ship) -> f32 { 80.0 + s.places().to_f32() * 9.0 + 45.0 * s.power(R_WALLS).to_f32() }
+fn Ship.shield(s: Ship) -> f32 { 40.0 * s.power(R_SHIELD).to_f32() }
+/// The strength of all guns.
+fn Ship.strength(s: Ship) -> f32 { 1.0 + 0.3 * (s.power(R_COCKPIT).to_f32() - 1.0) + 0.12 * s.power(R_TURRET).to_f32() }
+fn Ship.hold(s: Ship) -> u32 { 20 + 40 * s.power(R_HOLD) }
+/// How far the tractor beam and the radar reach.
+fn Ship.beam(s: Ship) -> f32 { 150.0 + 170.0 * s.power(R_BEAM).to_f32() }
+fn Ship.radar(s: Ship) -> f32 { 2600.0 + 3400.0 * s.power(R_RADAR).to_f32() }

@@ -1,0 +1,568 @@
+/// Blood, pieces and stains on the ground. The colors come from the one who bleeds: `FO[kind].goo` for monsters, and GORE_RED for people.
+/// A weapon writes into `Ground.how` how its next hit ends a body, and the monsters give this number to `tear`.
+/// Drops and pieces fly for a moment. Then they are painted one time into the kept picture of the floor, so they stay and cost nothing.
+namespace game
+
+const GORE_RED: u32 = 0x9E1420
+/// How a body ends. Weapons and monsters both use these numbers.
+const TORN: u32 = 0
+const BURNED: u32 = 1
+const FROZEN: u32 = 2
+const CUT: u32 = 3
+const CRUSHED: u32 = 4
+const MELTED: u32 = 5
+
+// The kinds of marks on the floor. The first five are the kinds of `stain`.
+const GO_POOL: u32 = 0
+const GO_DROPS: u32 = 1
+const GO_SMEAR: u32 = 2
+const GO_BURN: u32 = 3
+const GO_ACID: u32 = 4
+const GO_FOOT: u32 = 5
+const GO_ONE: u32 = 6
+const GO_SPLASH: u32 = 7
+/// From here on a mark is a piece that lies there: 10 to 12 meat, 13 to 15 bone, 16 and 17 guts, 18 and 19 ice, 20 coal, 21 a nail, 22 and 23 empty shells.
+/// Kind 8 is frost on the floor, and 9 a hole of a shot in a wall.
+const GO_PIECE: u32 = 10
+const GO_BONE: u32 = 13
+const GO_GUT: u32 = 16
+const GO_ICE: u32 = 18
+const GO_COAL: u32 = 20
+const GO_NAIL: u32 = 21
+const GO_CASE: u32 = 22
+const GO_HULL: u32 = 23
+const GO_FROST: u32 = 8
+const GO_HOLE: u32 = 9
+
+const GO_BIG: u64 = 420
+const GO_SMALL: u64 = 380
+/// A mark that stays. `new` is true until it is in the kept picture.
+@derive(Copy)
+struct GoMark { x: f32, y: f32, r: f32, kind: u32, color: u32, turn: f32, look: u32, new: bool = true }
+/// A drop or a piece in the air.
+@derive(Copy)
+struct GoBit { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, kind: u32, color: u32, size: f32, turn: f32 = 0.0, spin: f32 = 0.0, hops: u32 = 0, age: f32 = 0.0 }
+/// A pool that still grows.
+@derive(Copy)
+struct GoPool { x: f32, y: f32, r: f32, to: f32, kind: u32, color: u32, turn: f32, look: u32 }
+/// Blood on the glass of the helmet: a place on the screen from 0 to 1.
+@derive(Copy)
+struct GoLens { x: f32, y: f32, r: f32, turn: f32, look: u64, color: u32, left: f32 }
+/// A nail that sits in a monster. `who` is the seed of the monster.
+@derive(Copy)
+struct GoStuck { who: f32, x: f32, y: f32, turn: f32 }
+/// Flies over remains.
+@derive(Copy)
+struct GoFlies { x: f32, y: f32, left: f32, seed: f32 }
+struct Gore {
+    big: Vec<GoMark>
+    big_at: u64
+    small: Vec<GoMark>
+    small_at: u64
+    bits: Vec<GoBit>
+    pools: Vec<GoPool>
+    lens: Vec<GoLens>
+    flies: Vec<GoFlies>
+    stuck: Vec<GoStuck>
+    /// Tar that burns on the floor, and other small fires: x, y, size, and how long they still burn.
+    fires: Vec<GoFlies>
+    /// Something new lies there, and frames until it is painted.
+    any: bool
+    wait: u32
+    /// How wet the boots are, from 0 to 1, with which color, and which foot is next.
+    wet: f32
+    wet_color: u32
+    side: f32
+    /// The blood on the Bone Saw.
+    wet_saw: u32
+    /// How often something bled and burst, so that nothing does it twice.
+    bleeds: u32
+    tears: u32
+    /// When the last hit stopped the world.
+    rest: f32
+    /// How the hauler died: 0 torn, 1 burned, 2 without air. And which page tells it.
+    end: u32
+    page: u64
+}
+fn Gore.new() -> Gore { Gore { big: [], big_at: 0, small: [], small_at: 0, bits: [], pools: [], lens: [], flies: [], stuck: [], fires: [], any: false, wait: 0, wet: 0.0, wet_color: GORE_RED, side: 1.0, wet_saw: GORE_RED, bleeds: 0, tears: 0, rest: 0.0, end: 0, page: 0 } }
+/// Another floor: nothing lies there.
+fn Gore.clean(mut o: Gore) { o.big.clear(); o.small.clear(); o.bits.clear(); o.pools.clear(); o.flies.clear(); o.stuck.clear(); o.fires.clear(); o.big_at = 0; o.small_at = 0; o.any = false; o.wet = 0.0 }
+
+/// Blood is dark. A bright color of a monster gets deep and wet.
+fn go_dark(c: u32, k: f32) -> b2d.Color {
+    let d = hex(c)
+    let most = rk.max(0.05, rk.max(d.r, rk.max(d.g, d.b)))
+    // Tar and oil stay black.
+    if most < 0.2 { return d }
+    // The strongest part of the color stays, and the others get weaker.
+    let (r, g, b) = (d.r / most, d.g / most, d.b / most)
+    let top = rk.mix(0.34, 0.56, rk.min(1.0, most)) * k
+    // Blood that is not red has some black and rust in it, so that it does not look like paint.
+    let c = b2d.Color { r: r * r * top, g: g * g * top, b: b * b * top }
+    if r > 0.99 && g < 0.4 { c } else { c.mix(b2d.Color { r: 0.2 * k, g: 0.12 * k, b: 0.1 * k }, 0.36) }
+}
+fn Gore.mark(mut o: Gore, m: GoMark) {
+    o.any = true
+    if m.kind == GO_ONE || m.kind == GO_FOOT || m.kind >= GO_NAIL || m.kind == GO_HOLE || m.kind == GO_DROPS && m.r < 30.0 {
+        if o.small.len() < GO_SMALL { o.small.push(m) } else { o.small[o.small_at] = m; o.small_at = (o.small_at + 1) % GO_SMALL }
+    } else if o.big.len() < GO_BIG { o.big.push(m) } else { o.big[o.big_at] = m; o.big_at = (o.big_at + 1) % GO_BIG }
+}
+/// Whether something can lie here: not in deep water, and not in a hole.
+fn Ground.go_dry(w: Ground, x: f32, y: f32) -> bool { w.map.tile(x, y) != T_DEEP }
+
+/// A wound: blood sprays from this point in the direction `dx`, `dy`, and leaves stains. `much` is 1 for a normal hit.
+fn Ground.bleed(mut w: Ground, x: f32, y: f32, z: f32, dx: f32, dy: f32, color: u32, much: f32) {
+    w.gore.bleeds += 1
+    let l = rk.max(0.01, hypot(dx, dy))
+    let (ax, ay) = (dx / l, dy / l)
+    let n = (2.0 + 5.0 * much).to_u32()
+    for i in 0..n {
+        if w.gore.bits.len() > 230 { break }
+        let (turn, v) = (w.random.range(-0.5, 0.5) * (if i % 4 == 3 { 3.0 } else { 1.0 }), w.random.range(0.25, 1.0))
+        let (up, size) = (w.random.range(20.0, 190.0), w.random.range(2.4, 7.0) * (0.7 + 0.3 * rk.min(3.0, much)) * (if i == 0 { 1.5 } else { 1.0 }))
+        let fast = v * (190.0 + 150.0 * rk.min(3.0, much))
+        w.gore.bits.push(GoBit { x, y, z, vx: (ax - ay * turn) * fast, vy: (ay + ax * turn) * fast, vz: up, kind: GO_ONE, color, size })
+    }
+    if much >= 0.8 {
+        // A thin red cloud for a moment.
+        let size = 11.0 + 5.0 * much
+        w.fx.push(Fx { x: x + ax * 10.0, y: y + ay * 10.0, z, vx: ax * 90.0, vy: ay * 90.0, vz: 20.0, kind: 10, color, size, left: 0.24, long: 0.24, pull: 0.0 })
+        let (far, look) = (w.random.range(46.0, 90.0), w.random.below(3).to_u32())
+        if w.go_dry(x + ax * far, y + ay * far) { w.gore.mark(GoMark { x: x + ax * far, y: y + ay * far, r: 24.0 + 12.0 * much, kind: GO_DROPS, color, turn: atan2(ay, ax), look }) }
+    }
+    if much >= 2.0 { w.wet_glass(x, y, color, much * 0.5) }
+}
+/// A body bursts: much blood, pieces that fly and lie around, and a large stain. `size` is 1 for something like a person. `how` is TORN to MELTED.
+fn Ground.tear(mut w: Ground, x: f32, y: f32, z: f32, dx: f32, dy: f32, color: u32, size: f32, how: u32) {
+    w.gore.tears += 1
+    let l = hypot(dx, dy)
+    let (ax, ay) = if l > 0.01 { (dx / l, dy / l) } else { (0.0f32, 0.0f32) }
+    let turn = if l > 0.01 { atan2(ay, ax) } else { w.random.range(0.0, TURN) }
+    let look = w.random.below(6).to_u32()
+    // How many pieces of each sort fly: drops, meat, bones, guts, ice, coal.
+    let (wet, meat, bone, gut, ice, coal) = match how {
+        BURNED => (4.0f32, 1.0f32, 2.0f32, 0.0f32, 0.0f32, 6.0f32)
+        FROZEN => (4.0f32, 2.0f32, 1.0f32, 0.0f32, 9.0f32, 0.0f32)
+        CUT => (24.0f32, 3.0f32, 1.0f32, 2.0f32, 0.0f32, 0.0f32)
+        CRUSHED => (22.0f32, 4.0f32, 3.0f32, 1.0f32, 0.0f32, 0.0f32)
+        MELTED => (9.0f32, 0.0f32, 4.0f32, 1.0f32, 0.0f32, 0.0f32)
+        _ => (18.0f32, 4.0f32, 2.0f32, 2.0f32, 0.0f32, 0.0f32)
+    }
+    let more = rk.clamp(size, 0.5, 3.0)
+    let drops = (wet * more).to_u32()
+    for _ in 0..drops {
+        if w.gore.bits.len() > 260 { break }
+        let (a, v, vz, big) = (w.random.range(0.0, TURN), w.random.range(60.0, 330.0) * (0.7 + 0.3 * more), w.random.range(60.0, 330.0), w.random.range(3.0, 9.0))
+        w.gore.bits.push(GoBit { x, y, z, vx: cos(a) * v + ax * 170.0, vy: sin(a) * v + ay * 170.0, vz, kind: GO_ONE, color, size: big })
+    }
+    for (many, first, looks) in [(meat, GO_PIECE, 3u64), (bone, GO_BONE, 3u64), (gut, GO_GUT, 2u64), (ice, GO_ICE, 2u64), (coal, GO_COAL, 1u64)] {
+        let n = (many * rk.min(2.4, 0.35 + 0.65 * more) + 0.4).to_u32()
+        for _ in 0..n {
+            if w.gore.bits.len() > 330 { break }
+            let (a, v, vz) = (w.random.range(0.0, TURN), w.random.range(50.0, 240.0), w.random.range(150.0, 400.0))
+            let (big, spin, kind) = (w.random.range(0.17, 0.32) * (0.72 + 0.28 * more), w.random.range(-14.0, 14.0), first + w.random.below(looks).to_u32())
+            // There is only one skull in a body, and small ones have none.
+            if kind == GO_BONE + 2 && (size < 0.8 || w.random.chance(0.6)) { kind = GO_BONE }
+            w.gore.bits.push(GoBit { x, y, z, vx: cos(a) * v + ax * 150.0, vy: sin(a) * v + ay * 150.0, vz, kind, color, size: big, spin })
+        }
+    }
+    let r = 40.0 * (0.45 + 0.55 * more)
+    match how {
+        BURNED => {
+            w.stain(x, y, r * 1.25, GO_BURN, 0x140C10, turn)
+            w.burst(x, y, z, 6, 0xFF8A3A, (5.0 * more).to_u32() + 3, 190.0)
+            w.burst(x, y, z, 1, 0x2A2226, (3.0 * more).to_u32() + 2, 90.0)
+            w.light_at(x, y * Q - z, 170.0 * more, 0xFF7A2A, 0.4)
+        }
+        FROZEN => {
+            w.stain(x, y, r * 0.75, GO_SPLASH, color, turn)
+            w.burst(x, y, z, 5, 0xE8FBFF, (7.0 * more).to_u32() + 4, 230.0)
+            w.booms.push(GrBoom { x, y, r: 52.0 * more, kind: 2, color: 0xCFF3FF, long: 0.26 })
+        }
+        CUT => {
+            // The blade throws a long line of blood.
+            w.stain(x + ax * r * 1.3, y + ay * r * 1.3, r * 1.9, GO_SMEAR, color, turn)
+            w.stain(x, y, r * 1.0, GO_POOL, color, turn)
+            w.stain(x + ax * r * 2.0, y + ay * r * 2.0, r * 1.3, GO_DROPS, color, turn)
+        }
+        CRUSHED => {
+            w.stain(x, y, r * 1.5, GO_SPLASH, color, turn)
+            w.stain(x, y, r * 1.1, GO_POOL, color, turn)
+            w.shake += 2.0 * more
+        }
+        MELTED => {
+            w.stain(x, y, r * 1.15, GO_ACID, 0xB8E04A, turn)
+            w.stain(x + ax * 12.0, y + ay * 12.0 + 4.0, r * 0.85, GO_POOL, color, turn)
+            w.burst(x, y, 10.0, 1, 0x9CB84A, (4.0 * more).to_u32() + 2, 60.0)
+        }
+        _ => {
+            w.stain(x, y, r * 1.2, GO_SPLASH, color, turn)
+            w.stain(x + ax * 10.0, y + ay * 10.0, r * 1.05, GO_POOL, color, turn)
+            if l > 0.01 { w.stain(x + ax * r, y + ay * r, r * 1.4, GO_SMEAR, color, turn) }
+        }
+    }
+    if how != BURNED && how != FROZEN {
+        for _ in 0..2u32 { let (vx, vy, big) = (w.random.range(-70.0, 70.0), w.random.range(-70.0, 70.0), w.random.range(20.0, 32.0) * more); w.fx.push(Fx { x, y, z, vx: vx + ax * 60.0, vy: vy + ay * 60.0, vz: 40.0, kind: 10, color, size: big, left: 0.34, long: 0.34, pull: 0.0 }) }
+        w.wet_glass(x, y, color, more)
+    }
+    if w.gore.flies.len() > 9 { let _ = try w.gore.flies.remove(0) }
+    if how != BURNED && size > 0.55 { w.gore.flies.push(GoFlies { x, y, left: 46.0, seed: look.to_f32() * 3.7 + x * 0.01 }) }
+}
+/// Hurt a monster with a weapon: `how` is the way in which this weapon ends a body. It bleeds, and it bursts when it dies.
+fn Ground.wound(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, damage: f32, push_x: f32, push_y: f32, effect: Effect, how: u32) {
+    let f = w.foes[i]
+    if f.life <= 0.0 || f.under || f.gone { return }
+    let (bleeds, tears) = (w.gore.bleeds, w.gore.tears)
+    w.how = how
+    w.hurt_foe(mut b, mut ears, i, damage, push_x, push_y, effect)
+    if i >= w.foes.len() { return }
+    let now = w.foes[i]
+    let k = FO[f.kind.to_u64()]
+    let mid = f.z + k.high * f.size * 0.5
+    let part = damage / rk.max(1.0, f.full)
+    let rest = w.time - w.gore.rest
+    // A shield that stops the hit also stops the blood.
+    let met = f.life - now.life > damage * 0.4 || now.life <= 0.0
+    if met && w.gore.bleeds == bleeds && part > 0.015 { w.bleed(f.x, f.y, mid, push_x, push_y, k.goo, rk.clamp(part * 4.0, 0.2, 2.2) * (if how == BURNED || how == FROZEN { 0.4 } else { 1.0 })) }
+    // A hard hit stops the world for one to three frames, but not in each frame of a large fight.
+    if met && (now.life <= 0.0 || part > 0.3) && rest > 0.16 { w.gore.rest = w.time; w.stop = rk.max(w.stop, if now.life <= 0.0 && k.high * f.size > 85.0 { 0.05 } else if now.life <= 0.0 { 0.034 } else { 0.018 }) }
+    if now.life <= 0.0 && w.gore.tears == tears && f.kind < BOSS { w.tear(f.x, f.y, mid, push_x, push_y, k.goo, k.high * f.size / 72.0, how) }
+}
+/// A stain that stays on the ground: `kind` 0 is a pool, 1 drops, 2 a long smear along `turn`, 3 burned ground, 4 acid.
+fn Ground.stain(mut w: Ground, x: f32, y: f32, r: f32, kind: u32, color: u32, turn: f32) {
+    if !w.go_dry(x, y) { return }
+    let look = w.random.below(6).to_u32()
+    // Pools and acid grow, and are painted when they stop.
+    if (kind == GO_POOL || kind == GO_ACID) && r > 15.0 && w.gore.pools.len() < 26 {
+        w.gore.pools.push(GoPool { x, y, r: r * (if kind == GO_ACID { 0.5 } else { 0.28 }), to: r, kind, color, turn, look })
+        return
+    }
+    w.gore.mark(GoMark { x, y, r, kind, color, turn, look })
+}
+/// Blood on the glass, when something bursts near the hauler.
+fn Ground.wet_glass(mut w: Ground, x: f32, y: f32, color: u32, much: f32) {
+    let far = hypot(x - w.hero.x, y - w.hero.y)
+    if far > 105.0 + 30.0 * much || w.gore.lens.len() > 4 { return }
+    let n = std.num.min(2, 1 + (much * 0.6).to_u32())
+    for _ in 0..n {
+        // Near the edge, so that the middle stays free.
+        let side = w.random.below(4)
+        let (along, deep) = (w.random.range(0.08, 0.92), w.random.range(-0.02, 0.1))
+        let (px, py) = match side { 0 => (deep, along), 1 => (1.0 - deep, along), 2 => (along, deep), _ => (along, 1.0 - deep) }
+        let (r, turn, left) = (w.random.range(46.0, 100.0), w.random.range(-0.4, 0.4), w.random.range(0.9, 1.5))
+        w.gore.lens.push(GoLens { x: px, y: py, r, turn, look: w.random.below(2), color, left })
+    }
+}
+/// Drops and pieces fly, pools grow, boots carry blood away, and the wounded leave a trail.
+fn Ground.step_gore(mut w: Ground, dt: f32) {
+    let i: u64 = 0
+    while i < w.gore.bits.len() {
+        let e = w.gore.bits[i]
+        e.age += dt
+        e.vz -= 900.0 * dt
+        e.x += e.vx * dt
+        e.y += e.vy * dt
+        e.z += e.vz * dt
+        e.turn += e.spin * dt
+        let drop = e.kind == GO_ONE
+        if !drop {
+            // Pieces do not fly through walls.
+            let t = w.map.tile(e.x, e.y)
+            if (t == T_ROCK || t == T_SOFT) && e.z < 60.0 { e.x -= e.vx * dt * 2.0; e.y -= e.vy * dt * 2.0; e.vx *= -0.35; e.vy *= -0.35; w.gore.mark(GoMark { x: e.x, y: e.y - e.z / Q, r: 20.0, kind: GO_DROPS, color: e.color, turn: 1.57, look: i.to_u32() }) }
+        }
+        let gone = false
+        if e.z <= 0.0 {
+            e.z = 0.0
+            let dry = w.go_dry(e.x, e.y)
+            if drop || !dry || e.hops >= 2 || abs(e.vz) < 90.0 {
+                gone = true
+                if dry {
+                    let turn = if drop { atan2(e.vy, e.vx) } else { e.turn }
+                    w.gore.mark(GoMark { x: e.x, y: e.y, r: if drop { e.size * 1.5 } else { e.size }, kind: e.kind, color: e.color, turn, look: i.to_u32() })
+                }
+            } else {
+                // It bounces, and leaves a spot where it touched the ground.
+                e.hops += 1
+                if e.kind < GO_ICE && e.kind != GO_BONE + 2 && e.kind != GO_NAIL { w.gore.mark(GoMark { x: e.x, y: e.y, r: 22.0, kind: GO_DROPS, color: e.color, turn: atan2(e.vy, e.vx), look: i.to_u32() }) }
+                e.vz = -e.vz * 0.38
+                e.vx *= 0.5
+                e.vy *= 0.5
+                e.spin *= 0.6
+            }
+        }
+        w.gore.bits[i] = e
+        if gone || e.age > 4.0 { let _ = try w.gore.bits.swap_remove(i) } else { i += 1 }
+    }
+    let i: u64 = 0
+    while i < w.gore.pools.len() {
+        let p = w.gore.pools[i]
+        p.r += (p.to * 1.06 - p.r) * rk.ease(if p.kind == GO_ACID { 1.3 } else { 1.7 }, dt)
+        w.gore.pools[i] = p
+        if p.r >= p.to { w.gore.mark(GoMark { x: p.x, y: p.y, r: p.to, kind: p.kind, color: p.color, turn: p.turn, look: p.look }); let _ = try w.gore.pools.swap_remove(i) } else { i += 1 }
+    }
+    let i: u64 = 0
+    while i < w.gore.lens.len() { let e = w.gore.lens[i]; e.left -= dt; e.y += dt * 0.012; w.gore.lens[i] = e; if e.left <= 0.0 { let _ = try w.gore.lens.swap_remove(i) } else { i += 1 } }
+    let i: u64 = 0
+    while i < w.gore.flies.len() { let e = w.gore.flies[i]; e.left -= dt; w.gore.flies[i] = e; if e.left <= 0.0 { let _ = try w.gore.flies.swap_remove(i) } else { i += 1 } }
+    let i: u64 = 0
+    while i < w.gore.fires.len() { let e = w.gore.fires[i]; e.left -= dt; w.gore.fires[i] = e; if w.random.chance(dt * 1.6) { w.fx.push(Fx { x: e.x, y: e.y, z: 22.0, vz: 50.0, kind: 1, color: 0x1C161A, size: 8.0, left: 0.8, long: 0.8, pull: -20.0 }) }; if e.left <= 0.0 { let _ = try w.gore.fires.swap_remove(i) } else { i += 1 } }
+    // The wounded leave a trail, and those who fly back after a hit leave a smear.
+    for i in 0..w.foes.len() {
+        let f = w.foes[i]
+        if f.life <= 0.0 || f.gone || f.under || f.z > 30.0 { continue }
+        let push = hypot(f.px, f.py)
+        let goo = FO[f.kind.to_u64()].goo
+        if push > 230.0 && gr_h_tick(w.time + f.seed, 0.06, dt) && w.go_dry(f.x, f.y) {
+            w.gore.mark(GoMark { x: f.x, y: f.y, r: rk.min(46.0, f.r * 1.2), kind: GO_SMEAR, color: goo, turn: atan2(f.py, f.px), look: i.to_u32() })
+        } else if f.life < f.full * 0.45 && gr_h_tick(w.time + f.seed, 0.24, dt) && hypot(f.vx, f.vy) > 24.0 && w.go_dry(f.x, f.y) {
+            let (ox, oy, r) = (w.random.range(-7.0, 7.0), w.random.range(-5.0, 5.0), w.random.range(5.0, 11.0))
+            w.gore.mark(GoMark { x: f.x + ox, y: f.y + oy, r, kind: GO_ONE, color: goo, turn: atan2(f.vy, f.vx), look: i.to_u32() })
+        }
+    }
+}
+/// An empty shell falls out of the weapon and stays on the floor.
+fn Ground.go_shell(mut w: Ground, kind: u32) {
+    if w.gore.bits.len() > 200 { return }
+    let q = w.hero
+    let side: f32 = if cos(q.aim) > 0.0 { -1.0 } else { 1.0 }
+    let (v, up, spin) = (w.random.range(60.0, 130.0), w.random.range(170.0, 260.0), w.random.range(-24.0, 24.0))
+    w.gore.bits.push(GoBit { x: q.x + cos(q.aim) * 10.0, y: q.y + sin(q.aim) * 10.0, z: 30.0, vx: side * v - cos(q.aim) * 30.0, vy: w.random.range(-20.0, 60.0), vz: up, kind, color: 0x111111, size: if kind == GO_HULL { 0.24 } else { 0.19 }, spin })
+}
+/// A nail stays in the monster that it hit.
+fn Ground.go_stick(mut w: Ground, f: Foe, turn: f32) {
+    if w.gore.stuck.len() > 44 { let _ = try w.gore.stuck.remove(0) }
+    let high = FO[f.kind.to_u64()].high * f.size
+    let (x, y) = (w.random.range(-0.4, 0.4) * f.r - cos(turn) * f.r * 0.5, high * w.random.range(0.25, 0.75))
+    w.gore.stuck.push(GoStuck { who: f.seed, x, y, turn })
+}
+fn Ground.go_nails(w: Ground, mut g: b2d.Game, a: Art, f: Foe) needs { b2d.Host } {
+    if f.life <= 0.0 { return }
+    for e in w.gore.stuck { if e.who == f.seed { g.color(hex(0xFFFFFF)); gr_put(mut g, a.fight.nail, f.x + e.x + cos(e.turn) * 8.0, f.y * Q - f.z - e.y, e.turn, 0.34) } }
+}
+/// The hauler puts a foot down: it gets wet in a pool, and a wet one leaves a print.
+fn Ground.go_foot(mut w: Ground, x: f32, y: f32) {
+    if w.map.tile(x, y) == T_SLOW { w.gore.wet = 0.0; return }
+    w.gore.side = -w.gore.side
+    let way = w.hero.way
+    if w.gore.wet > 0.05 && w.go_dry(x, y) {
+        let (ox, oy) = (-sin(way) * 8.0 * w.gore.side, cos(way) * 8.0 * w.gore.side)
+        let (color, k) = (w.gore.wet_color, w.gore.wet)
+        // How strong the print is goes into its size field: 11 is fresh, and less is older.
+        w.gore.mark(GoMark { x: x + ox, y: y + oy, r: 5.0 + 6.0 * k, kind: GO_FOOT, color, turn: way, look: 0 })
+        w.gore.wet -= 0.09
+    }
+    for m in w.gore.big {
+        if (m.kind == GO_POOL || m.kind == GO_SPLASH) && abs(m.x - x) < m.r && hypot(m.x - x, m.y - y) < m.r * 0.8 { w.gore.wet = 1.0; w.gore.wet_color = m.color; break }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the picture
+
+struct GoreArt { pool: Vec<rk.Part>, splash: Vec<rk.Part>, drops: Vec<rk.Part>, smear: Vec<rk.Part>, shine: rk.Part, one: rk.Part, foot: rk.Part, burnt: rk.Part, hole: rk.Part, blob: rk.Part, pieces: Vec<rk.Part>, lens: Vec<rk.Part>, crack: Vec<rk.Part> }
+fn GoreArt.load(s: rk.Sheet) -> GoreArt fails { b2d.Error } {
+    let pieces: Vec<rk.Part> = []
+    for n in ["meat0", "meat1", "meat2", "bone0", "bone1", "bone2", "gut0", "gut1", "shard0", "shard1", "coal", "nail", "case", "hull"] { pieces.push(s.part(n)?) }
+    GoreArt { pool: core_parts(s, "pool", 3)?, splash: core_parts(s, "splash", 2)?, drops: core_parts(s, "drops", 3)?, smear: core_parts(s, "smear", 2)?, shine: s.part("pool_shine")?, one: s.part("one")?, foot: s.part("foot")?, burnt: s.part("burnt")?, hole: s.part("hole")?, blob: s.part("blob")?, pieces: move pieces, lens: core_parts(s, "lens_shine", 2)?, crack: core_parts(s, "crack_shine", 2)? }
+}
+/// The angle on the picture of an angle on the ground.
+fn go_flat(turn: f32) -> f32 { atan2(sin(turn) * Q, cos(turn)) }
+/// Draw one mark that lies on the floor, in units of the picture.
+fn go_draw(mut g: b2d.Game, a: Art, m: GoMark) needs { b2d.Host } {
+    let o = a.fight.gore
+    let (x, y, k) = (m.x, m.y * Q, m.look.to_u64())
+    let turn = go_flat(m.turn)
+    match m.kind {
+        GO_POOL => {
+            let (sx, sy) = (m.r / 84.0 * (if k % 2 == 0 { 1.0 } else { -1.0 }), m.r / 84.0 * 0.66)
+            g.color(go_dark(m.color, 0.34).with_alpha(0.7))
+            rk.put_with(mut g, o.pool[k % 3], x, y + 1.0, 0.0, sx * 1.07, sy * 1.1)
+            g.color(go_dark(m.color, 0.8).with_alpha(0.95))
+            rk.put_with(mut g, o.pool[k % 3], x, y, 0.0, sx, sy)
+            g.color(hex(0xFFFFFF).with_alpha(0.3))
+            rk.put_with(mut g, o.shine, x, y, 0.0, sx * 0.85, sy * 0.85)
+        }
+        GO_SPLASH => { g.color(go_dark(m.color, 0.72).with_alpha(0.92)); rk.put_with(mut g, o.splash[k % 2], x, y, 0.0, m.r / 82.0 * (if k % 3 == 0 { -1.0 } else { 1.0 }), m.r / 82.0 * 0.66) }
+        GO_DROPS => { g.color(go_dark(m.color, 0.78).with_alpha(0.92)); rk.put_with(mut g, o.drops[if m.turn == 0.0 { 0 } else { 1 + k % 2 }], x - cos(turn) * m.r * 0.6, y - sin(turn) * m.r * 0.6, turn, m.r / 92.0, m.r / 92.0 * 0.8) }
+        GO_SMEAR => { g.color(go_dark(m.color, 0.66).with_alpha(0.85)); rk.put_with(mut g, o.smear[k % 2], x, y, turn, m.r / 92.0, rk.min(0.62, m.r / 92.0)) }
+        GO_BURN => {
+            g.color(hex(0x080406).with_alpha(0.75))
+            g.place(a.glow, b2d.Place { x, y, sx: m.r * 1.5 / 64.0, sy: m.r * 1.5 / 64.0 * 0.68 })
+            g.color(hex(0x0C0709).with_alpha(0.72))
+            rk.put_with(mut g, o.burnt, x, y, 0.0, m.r / 92.0 * (if k % 2 == 0 { 1.0 } else { -1.0 }), m.r / 92.0 * 0.66)
+        }
+        GO_ACID => {
+            // The floor is gone here: a dark hole with a poisonous edge.
+            let s = m.r / 72.0
+            g.color(go_dark(m.color, 1.5).with_alpha(0.8))
+            rk.put_with(mut g, o.hole, x, y, 0.0, s * 1.12, s * 0.76)
+            g.color(hex(0x0E0F08).with_alpha(0.9))
+            rk.put_with(mut g, o.hole, x, y + 2.0, 0.0, s * 0.98, s * 0.64)
+            g.color(go_dark(m.color, 0.9).with_alpha(0.55))
+            rk.put_with(mut g, o.pool[k % 3], x, y + 4.0, 0.0, s * 0.55, s * 0.34)
+        }
+        GO_FROST => {
+            g.color(hex(0xCFEFFF).with_alpha(0.3))
+            g.place(a.glow, b2d.Place { x, y, sx: m.r * 1.3 / 64.0, sy: m.r * 1.3 / 64.0 * 0.68 })
+            g.color(hex(0xE8FAFF).with_alpha(0.42))
+            rk.put_with(mut g, o.burnt, x, y, 0.0, m.r / 92.0 * (if k % 2 == 0 { 1.0 } else { -1.0 }), m.r / 92.0 * 0.66)
+        }
+        GO_HOLE => { g.color(hex(0x0A0608).with_alpha(0.85)); g.circle(x, y, m.r); g.color(hex(0xD8C8B8).with_alpha(0.35)); g.line_width(1.6); g.arc(x, y, m.r + 1.4, 0.4, 2.6) }
+        GO_FOOT => { g.color(go_dark(m.color, 0.75).with_alpha(rk.clamp((m.r - 4.5) / 6.5, 0.1, 0.9))); rk.put_with(mut g, o.foot, x, y, turn, 0.27, 0.24) }
+        GO_ONE => { g.color(go_dark(m.color, 0.8).with_alpha(0.93)); rk.put_with(mut g, o.one, x, y, turn, m.r / 30.0, m.r / 32.0 * 0.85) }
+        _ => {
+            // A piece, with its shadow and a little blood below.
+            let n = (m.kind - GO_PIECE).to_u64() % 14
+            if m.kind < GO_ICE { g.color(go_dark(m.color, 0.55).with_alpha(0.8)); rk.put_with(mut g, o.pool[k % 3], x, y + 3.0, 0.0, m.r * 0.72, m.r * 0.46) } else { g.color(hex(0x0A0508).with_alpha(0.4)); g.ellipse(x + 1.0, y + 4.0, m.r * 46.0, m.r * 22.0) }
+            g.color(go_tint(m.kind, m.color))
+            gr_put(mut g, o.pieces[n], x, y - 1.0, m.turn, m.r)
+        }
+    }
+}
+/// The light of each tar fire, and its flames.
+fn Ground.go_fires(w: Ground, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    for e in w.gore.fires {
+        if e.x < x0 - 40.0 || e.x > x1 + 40.0 { continue }
+        let (k, t) = (rk.min(1.0, e.left * 1.6), w.time * 11.0 + e.seed * 7.0)
+        g.color(hex(0xFFFFFF).with_alpha(0.95))
+        rk.put_with(mut g, a.fight.lamp_fire, e.x, e.y * Q + 2.0, 0.12 * sin(t * 0.7), k * (0.19 + 0.05 * sin(t)), k * (0.24 + 0.08 * sin(t * 1.3)))
+    }
+    g.color(hex(0xFFFFFF))
+}
+fn go_tint(kind: u32, color: u32) -> b2d.Color { if kind < GO_BONE || kind >= GO_GUT && kind < GO_ICE { go_dark(color, 1.5).mix(hex(0xE8B8A8), 0.16) } else { hex(0xFFFFFF) } }
+/// Whether a mark touches a square of the floor.
+fn go_near(m: GoMark, x0: f32, y0: f32) -> bool {
+    let r = (if m.kind >= GO_PIECE { m.r * 62.0 } else { m.r * 1.7 }) + 4.0
+    m.x > x0 - r && m.x < x0 + GR_CHUNK + r && m.y * Q > y0 - r && m.y * Q < y0 + GR_CHUNK + r
+}
+/// All marks that are in the kept picture already, for a square that is painted again. The canvas is open.
+fn Ground.go_again(w: Ground, mut g: b2d.Game, a: Art, x0: f32, y0: f32) needs { b2d.Host } {
+    for m in w.gore.big { if !m.new && go_near(m, x0, y0) { go_draw(mut g, a, m) } }
+    for m in w.gore.small { if !m.new && go_near(m, x0, y0) { go_draw(mut g, a, m) } }
+}
+/// Paint the new marks into the squares of the floor that are kept. This happens only every fourth frame, and one time for each mark.
+fn Ground.go_paint(mut w: Ground, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    if !w.gore.any { return }
+    if w.gore.wait > 0 { w.gore.wait -= 1; return }
+    w.gore.wait = 3
+    let new: Vec<GoMark> = []
+    for i in 0..w.gore.big.len() { let m = w.gore.big[i]; if m.new { new.push(m); m.new = false; w.gore.big[i] = m } }
+    for i in 0..w.gore.small.len() { let m = w.gore.small[i]; if m.new { new.push(m); m.new = false; w.gore.small[i] = m } }
+    w.gore.any = false
+    for k in 0..w.floor.len() {
+        let c = w.floor[k]
+        if !c.done { continue }
+        let (x0, y0) = (c.i.to_f32() * GR_CHUNK, c.j.to_f32() * GR_CHUNK)
+        let open = false
+        for m in new {
+            if !go_near(m, x0, y0) { continue }
+            if !open { open = true; w.open_chunk(mut g, a, k) }
+            go_draw(mut g, a, m)
+        }
+        if open { g.color(hex(0xFFFFFF)); g.end_canvas() }
+    }
+}
+/// Pools that still grow.
+fn Ground.go_pools(w: Ground, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    for p in w.gore.pools { go_draw(mut g, a, GoMark { x: p.x, y: p.y, r: p.r, kind: p.kind, color: p.color, turn: p.turn, look: p.look }) }
+    g.color(hex(0xFFFFFF))
+}
+/// Drops and pieces in the air, and the flies.
+fn Ground.go_flying(w: Ground, mut g: b2d.Game, a: Art, x0: f32, x1: f32) needs { b2d.Host } {
+    let o = a.fight.gore
+    for e in w.gore.bits {
+        if e.x < x0 - 40.0 || e.x > x1 + 40.0 { continue }
+        let (x, y) = (e.x, e.y * Q - e.z)
+        if e.kind == GO_ONE {
+            let (vx, vy) = (e.vx, e.vy * Q - e.vz)
+            g.color(go_dark(e.color, 1.05))
+            rk.put_with(mut g, o.blob, x, y, atan2(vy, vx), e.size / 26.0 * (1.0 + rk.min(1.6, hypot(vx, vy) * 0.0045)), e.size / 26.0)
+        } else { g.color(go_tint(e.kind, e.color)); gr_put(mut g, o.pieces[(e.kind - GO_PIECE).to_u64() % 14], x, y, e.turn, e.size) }
+    }
+    g.color(hex(0x0C080C).with_alpha(0.9))
+    for f in w.gore.flies {
+        if f.x < x0 || f.x > x1 || f.left > 43.0 { continue }
+        for i in 0..4u32 { let k = i.to_f32() * 2.1 + f.seed; g.circle(f.x + 22.0 * sin(w.time * (2.3 + 0.4 * i.to_f32()) + k) + 5.0 * sin(w.time * 13.0 + k), f.y * Q - 20.0 + 11.0 * cos(w.time * (3.1 + 0.3 * i.to_f32()) + k * 2.0), 1.7) }
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// Lost hearts are seen on the suit: more blood for each of them, and at one heart the glass of the helmet breaks.
+fn Ground.go_suit(w: Ground, mut g: b2d.Game, a: Art, b: Book, lying: f32) needs { b2d.Host } {
+    let most = rk.max(1.0, (b.hearts() * 2).to_f32())
+    let lost = 1.0 - w.hero.life.to_f32() / most
+    if lost < 0.12 || w.hero.roll > 0.0 { return }
+    let q = w.hero
+    let f = q.face
+    let s = GR_HERO_SIZE / 0.68
+    g.push()
+    g.move_by(q.x, q.y * Q + lying * 8.0)
+    g.turn(-1.35 * lying * f)
+    g.scale(f * s, s)
+    let spots: [(f32, f32, f32, f32); 7] = [(5.0, -27.0, 5.4, 4.2), (-6.0, -20.0, 4.6, 5.6), (1.0, -17.0, 6.6, 3.8), (-3.0, -29.0, 5.0, 3.6), (7.0, -13.0, 3.6, 4.6), (-7.0, -9.0, 3.4, 4.4), (2.0, -23.0, 7.4, 6.0)]
+    let many = rk.min(7.0, 1.0 + lost * 7.0).to_u64()
+    for i in 0..many {
+        let (x, y, rx, ry) = spots[i]
+        g.color(hex(0x5A0610).with_alpha(0.9))
+        g.ellipse(x, y, rx, ry)
+        // A drop runs down.
+        g.color(hex(0x6E0812).with_alpha(0.9))
+        g.round_rect(x - 1.1, y, 2.2, ry + 5.0 + (i % 3).to_f32() * 2.0, 1.1)
+        g.color(hex(0xB42430).with_alpha(0.6))
+        g.ellipse(x - rx * 0.3, y - ry * 0.35, rx * 0.3, ry * 0.22)
+    }
+    if q.life <= 2 {
+        g.color(hex(0xF4FAFF).with_alpha(0.85))
+        rk.put_with(mut g, a.fight.gore.crack[0], 8.0, -50.0, 0.4, 0.15, 0.15)
+        g.color(hex(0x5A0610).with_alpha(0.7))
+        g.ellipse(-3.0, -40.0, 9.0, 3.4)
+    }
+    g.pop()
+    g.color(hex(0xFFFFFF))
+}
+/// The dark page after a death: what happened, in two lines.
+fn Ground.death_page(w: Ground, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let t = w.scene_t
+    let k = rk.smooth((t - 1.9) / 0.9)
+    if k <= 0.0 { return }
+    v.hud(mut g)
+    g.color(hex(0x050204).with_alpha(0.96 * k))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let (x, y) = (v.w * 0.5, v.h * 0.46)
+    // Blood behind the words.
+    let grow = 1.0 + 0.06 * (t - 1.9)
+    let ink = match w.gore.end { 1 => 0x3A1408u32, 2 => 0x141C2A, _ => 0x4A0610 }
+    g.color(hex(ink).with_alpha(0.9 * k))
+    gr_put(mut g, a.fight.gore.splash[w.gore.page % 2], x, y - 26.0, 0.2, 2.6 * grow)
+    let n = (w.gore.end * 3).to_u64() + w.gore.page
+    big_words(mut g, a.title, GO_DEATH[w.gore.end.to_u64()], x, y - 24.0, 84.0, hex(0xE8DCC8).with_alpha(k))
+    let late = rk.clamp((t - 2.7) * 1.6, 0.0, 1.0)
+    rk.words(mut g, l, GO_DEATH_LINE[n], x, y + 58.0, 30.0, hex(0xC8B8A4).with_alpha(late), .Middle)
+    rk.words(mut g, l, "Death number ${b.falls + 1}. The Company still wants its 400,000.", x, y + 104.0, 24.0, hex(0x8A7A70).with_alpha(late), .Middle)
+    g.color(hex(0xFFFFFF))
+}
+const GO_DEATH: [str; 3] = ["Torn open", "Burned out", "No air left"]
+const GO_DEATH_LINE: [str; 9] = [
+    "It ate the left glove first. It took its time."
+    "The suit held. What was in it did not."
+    "They pulled in two directions. Both of them won."
+    "The skin of the suit melted, and then there was only one skin."
+    "It smells like the furnaces. You know that smell. You carried it."
+    "The fire here has no name. It has yours now."
+    "Two minutes of scratching at the glass, from the inside."
+    "The lungs still pull. There is nothing to pull."
+    "You wrote something on the visor. Nobody can read it."
+]
+/// Blood on the glass, over the picture and under the signs.
+fn Ground.go_glass(w: Ground, mut g: b2d.Game, v: rk.View, a: Art) needs { b2d.Host } {
+    for e in w.gore.lens {
+        let k = rk.min(1.0, e.left * 1.6)
+        g.color(go_dark(e.color, 0.62).with_alpha(0.8 * k))
+        gr_put(mut g, a.fight.gore.lens[e.look], e.x * v.w, e.y * v.h, e.turn, e.r / 84.0)
+    }
+    // At one heart the glass breaks at two corners.
+    if w.hero.life <= 2 && w.scene != GR_S_LAND && w.scene != GR_S_LAMP {
+        g.color(hex(0xDCE8F0).with_alpha(0.4))
+        rk.put_with(mut g, a.fight.gore.crack[0], v.w - 6.0, v.h * 0.3, 0.6, 1.0, 1.0)
+        if w.hero.life <= 1 { rk.put_with(mut g, a.fight.gore.crack[1], 40.0, v.h - 90.0, 2.2, 1.15, 1.15) }
+    }
+    g.color(hex(0xFFFFFF))
+}

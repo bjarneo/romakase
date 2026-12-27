@@ -1,0 +1,419 @@
+/// Graveyard Shift: the night guard keeps the dead in the ground until the sun comes up.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Join, Places, Play }
+
+/// A night that the computer plays, with what it bought in the waves before.
+fn show(place: u32, wave: u32, people: u32, seed: u64) -> Night {
+    let n = Night.new(place, people, true, false, seed)
+    n.purse = 40
+    for w in 1..wave { n.purse += w * w * 3 + w * 24; n.wave = w; n.bot_shop() }
+    n.start_wave(wave)
+    n.phase = .Fight
+    n.age = 1.1
+    n
+}
+
+/// How the bots do: one line for each wave.
+struct Report { n: Night, text: str, fails: u32, before: u32, hits: u32, most: u32, worst: f32, clock: f32, all: f32, done: bool }
+fn Report.new(place: u32, people: u32) -> Report {
+    let n = Night.new(place, people, true, false, 5)
+    n.start_wave(1)
+    Report { n, text: "${PLACES[place.to_u64()]}, ${people}\n", fails: 0, before: 0, hits: 0, most: 0, worst: 0.0, clock: 0.0, all: 0.0, done: false }
+}
+fn Report.step(mut r: Report, times: u32) {
+    let none = [rk.Hand {}, rk.Hand {}]
+    for _ in 0..times {
+        if r.done { return }
+        let dt: f32 = 1.0 / 40.0
+        r.n.age += dt
+        r.n.slow = 0.0
+        r.n.step(dt, none)
+        r.n.noises.clear()
+        r.n.marks.clear()
+        r.clock += dt
+        r.most = std.num.max(r.most, r.n.foes.len().to_u32())
+        let w = r.n.wave
+        if r.clock > 400.0 { r.text.push("wave ${w} does not end: ${r.n.foes.len()} left, ${r.n.to_come} to come\n"); r.done = true; return }
+        if r.n.phase == .Over {
+            r.fails += 1
+            r.text.push("${w}: LOST after ${r.clock.to_u32()} s\n")
+            r.all += r.clock
+            r.clock = 0.0
+            if r.fails > 16 { r.done = true; return }
+            // The same wave again with new life.
+            for i in 0..2u64 { r.n.heroes[i].life = r.n.hearts; r.n.heroes[i].down = false }
+            r.n.foes.clear()
+            r.n.bosses.clear()
+            r.n.shots.clear()
+            r.before = r.n.earned
+            r.hits = r.n.hits_taken
+            r.n.start_wave(w)
+            continue
+        }
+        if (r.n.phase == .Clear || r.n.phase == .Dawn) && r.n.age > 2.0 {
+            r.all += r.clock
+            r.text.push("${w}: ${(r.clock - 3.5).to_u32()} s, hit ${r.n.hits_taken - r.hits}, coins ${r.n.earned - r.before}, most ${r.most}, life ${r.n.heroes[0].life} of ${r.n.hearts}, left ${r.n.purse}, best row ${r.n.combo_best}\n")
+            r.clock = 0.0
+            r.most = 0
+            r.before = r.n.earned
+            r.hits = r.n.hits_taken
+            if r.n.phase == .Dawn { r.text.push("all ${(r.all / 60.0).to_u32()} minutes, lost ${r.fails} times\n"); r.done = true; return }
+            r.n.bot_shop()
+            r.n.go_on()
+        }
+    }
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let g = b2d.open(b2d.Setup { title: "Graveyard Shift", background: b2d.hex(0x171029) })?
+        defer g.close()
+        let l = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFC93B), box: b2d.hex(0x3F3268) }
+        let a = Art.load(mut g)?
+        let snd = Sounds.load(mut g)?
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let join = rk.Join.new()
+        let menu = rk.Menu.new()
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        let people: u32 = 1
+        let stage = Stage.new(mut g)
+        let shop = Shop.new()
+        // The place and the mode on the screen with the places: 0 is a new night, 1 goes on, 2 is without an end.
+        let (at, mode) = (0u64, 0u64)
+        let (picked, picked_mode) = (0u32, 0u64)
+        let (record, opened, told) = (false, false, false)
+        let start = rk.scene()
+        // A test does not save, unless RK_SAVE asks for it.
+        let book = Book.new(start != "" && rk.env("RK_SAVE") == "")
+        book.read(g)?
+        at = (book.open - 1).to_u64()
+        let seed = g.random_below(1000000)
+        let n = show(g.random_below(4).to_u32(), 7, 2, seed)
+        let measure = words_of(start) == "measure"
+        let report = Report.new(if measure { word(start, 1, 0) } else { 0 }, if measure { word(start, 2, 1) } else { 1 })
+        let worst_at: u32 = 0
+        let (frames, worst, sum, turns) = (0u32, 0.0f32, 0.0f32, 0u32)
+        // Tests start in the middle of the game: "night PLACE WAVE PEOPLE", "boss KIND", "shop", "join", "places", "over", "dawn", "sheet", "measure PLACE PEOPLE".
+        let words = start.split(" ")
+        match words[0] {
+            "night" => { n = show(word(start, 1, 0), word(start, 2, 3), word(start, 3, 1), 3); screen = .Play; people = word(start, 3, 1) }
+            "boss" => {
+                let k = word(start, 1, 0)
+                n = show(word(start, 2, k), 5, 1, 3)
+                n.bosses.clear()
+                n.bring_boss(k, 1100.0, 560.0)
+                n.to_come = 12
+                screen = .Play
+            }
+            "pause" => { n = show(word(start, 1, 0), word(start, 2, 9), 1, 3); screen = .Play; pause.on = true }
+            "down" => {
+                // One person has fallen, and the other one comes to help.
+                n = show(word(start, 1, 0), word(start, 2, 8), 2, 3)
+                n.heroes[1].life = 0
+                n.heroes[1].down = true
+                screen = .Play
+                people = 2
+            }
+            "crowd" => {
+                // The heaviest picture: all of them at one time, and nobody can fall.
+                n = show(word(start, 1, 0), 19, word(start, 2, 1), 3)
+                for _ in 0..word(start, 3, 440) { let at = (g.random(300.0, 1600.0), g.random(60.0, 1090.0)); let kind = n.pick_kind(); n.add(kind, at.0, at.1, false) }
+                for i in 0..2u64 { n.heroes[i].safe = 9999.0 }
+                screen = .Play
+            }
+            "shop" => { n = show(word(start, 1, 0), word(start, 2, 6), 1, 3); n.demo = false; n.phase = .Shop; n.foes.clear(); n.to_come = 0; n.purse = 220; screen = .Play }
+            "over" => { n = show(0, 12, 1, 3); n.demo = false; n.phase = .Over; n.kills = 734; n.combo_best = 86; n.earned = 1210; record = true; told = true; screen = .Play }
+            "dawn" => { n = show(word(start, 1, 0), 20, 1, 3); n.demo = false; n.phase = .Dawn; n.age = 0.0; n.foes.clear(); n.to_come = 0; n.kills = 2210; n.combo_best = 214; n.earned = 4210; opened = n.place < 3; told = true; screen = .Play }
+            "join" => { screen = .Join }
+            "places" => { screen = .Places; book.open = 3; book.best = [23, 14, 0, 0]; book.fell = [2140, 900, 0, 0]; book.night = [1, 1, 8, 90, 6, 1, 1, 2, 420, 60, 2, 1, 0, 1, 0, 0, 0, 0, 4, 5, 700]; at = 1; mode = 1 }
+            _ => {}
+        }
+
+        while g.next() {
+            let dt = g.dt()
+            hands.read(g)
+            let v = rk.View.of(g)
+            if words[0] == "flow" {
+                // A test presses the buttons, and goes through all screens.
+                n.bots = screen == .Play
+                let hit = frames % 45 == 30
+                let shop_time = screen == .Play && n.phase == .Shop
+                let way: i32 = if frames % 45 == 10 || frames % 45 == 20 { 1 } else { 0 }
+                let leave = shop_time && frames % 540 == 400
+                hands.all = rk.Hand { a_hit: hit, b_hit: leave, step_x: if shop_time { way } else { 0 }, step_y: if shop_time && frames % 45 == 5 || screen == .Title && word(start, 1, 1) == 2 && frames % 200 == 25 || screen == .Places && mode < word(start, 2, 0).to_u64() && frames % 5 == 0 { 1 } else { 0 } }
+            }
+            // A test for the speed and for long play counts the work of each frame.
+            frames += 1
+            let work = g.stats().work
+            if frames > 20 { if work > worst { worst = work; worst_at = frames }; sum += work; turns += 1 }
+            if measure {
+                report.step(260)
+                v.hud(mut g)
+                g.color(l.ink)
+                g.rect(0.0, 0.0, v.w, v.h)
+                g.color(l.paper)
+                g.font(l.font.sized(23.0))
+                g.text(report.text, 20.0, 10.0)
+                continue
+            }
+            let wish = pause.update(mut g, hands, screen == .Play || screen == .Places || screen == .Join)
+            if wish == .Again && screen == .Play {
+                // Start again at the last shop, if there was one.
+                if !n.endless && book.has(n.place.to_u64(), n.people) { picked = n.place; picked_mode = 1 }
+                next = .Play
+                wipe.close()
+            }
+            if wish == .Home { next = .Title; wipe.close() }
+            // A pause waits until the screen has changed, and does not keep the picture dark.
+            if pause.on { if wipe.busy() { pause.on = false; g.pause_music(false) } else { let _ = wipe.update(dt) } }
+            if !pause.on {
+                if (hands.all.step_y != 0 && screen == .Title) || ((hands.all.step_x != 0 || hands.all.step_y != 0) && screen == .Places) { g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+                match screen {
+                    .Title => {
+                        if menu.update(g, hands.all, 3) is .Some(i) {
+                            if !wipe.busy() {
+                                g.play(snd.choose)
+                                if i == 2 { g.quit() } else {
+                                    people = i.to_u32() + 1
+                                    next = if i == 0 { .Places } else { .Join }
+                                    wipe.close()
+                                }
+                            }
+                        }
+                    }
+                    .Join => {
+                        if join.update(g, mut hands) && !wipe.busy() { g.play(snd.choose); next = .Places; wipe.close() }
+                        if hands.all.b_hit && !wipe.busy() { next = .Title; wipe.close() }
+                    }
+                    .Places => {
+                        if hands.all.step_x != 0 { at = (at + (if hands.all.step_x > 0 { 1 } else { 3 })) % 4; mode = if book.has(at, people) { 1 } else { 0 } }
+                        if hands.all.step_y != 0 {
+                            mode = (mode + (if hands.all.step_y > 0 { 1 } else { 2 })) % 3
+                            if mode == 1 && !book.has(at, people) { mode = if hands.all.step_y > 0 { 2 } else { 0 } }
+                        }
+                        if hands.all.b_hit && !wipe.busy() { next = .Title; wipe.close() }
+                        if hands.all.a_hit && !wipe.busy() {
+                            if at < book.open.to_u64() {
+                                g.play(snd.choose)
+                                picked = at.to_u32()
+                                picked_mode = mode
+                                next = .Play
+                                wipe.close()
+                            } else { g.play_with(snd.no, b2d.Play { volume: 0.5 }) }
+                        }
+                    }
+                    .Play => {
+                        let ends = n.phase == .Over && n.age > 2.4 || n.phase == .Dawn && n.age > 4.0
+                        if ends && !n.demo && !wipe.busy() {
+                            if hands.all.a_hit { g.play(snd.choose); if opened { next = .Places; at = std.num.min(3, n.place.to_u64() + 1); mode = 0 } else { next = .Play }; wipe.close() }
+                            if hands.all.b_hit { next = .Places; wipe.close() }
+                        }
+                    }
+                }
+                if wipe.update(dt) {
+                    screen = next
+                    join = rk.Join.new()
+                    menu = rk.Menu.new()
+                    record = false
+                    opened = false
+                    told = false
+                    stage.clean()
+                    let luck = g.random_below(1000000)
+                    if screen == .Play {
+                        n = if picked_mode == 1 && book.has(picked.to_u64(), people) { book.go_on(luck) } else { fresh_night(picked, people, picked_mode == 2, luck) }
+                        if picked_mode == 1 { picked_mode = 0 }
+                    } else if screen == .Title { n = show(g.random_below(4).to_u32(), 7, 2, luck) }
+                }
+                if screen == .Play && n.phase == .Shop && !n.demo {
+                    n.age += dt
+                    if shop.update(mut g, mut n, if n.people == 1 { hands.all } else { hands.all }, snd) {
+                        g.play(snd.choose)
+                        if !n.endless { book.keep(n); book.write(mut g) }
+                        n.go_on()
+                    }
+                } else {
+                    n.update(dt, [if n.people == 1 { hands.all } else { hands.one }, hands.two])
+                }
+                if n.phase == .Clear && n.age > (if n.demo { 2.4 } else { 3.2 }) {
+                    if n.demo { n.bot_shop(); n.go_on() } else {
+                        n.phase = .Shop
+                        n.age = 0.0
+                        shop = Shop.new()
+                        // The record of the endless mode is safe at each shop.
+                        if n.endless { if book.mark(n) { record = true } } else { book.keep(n) }
+                        book.write(mut g)
+                    }
+                }
+                // The demo goes on for ever.
+                if n.demo && (n.phase == .Over && n.age > 3.0 || n.phase == .Dawn && n.age > 4.0) {
+                    let luck = g.random_below(1000000)
+                    let w = if n.phase == .Over { std.num.max(1, n.wave - n.wave / 3) } else { 1 }
+                    n = show((n.place + (if start == "" { 1 } else { 0 })) % 4, w, n.people, luck)
+                    stage.clean()
+                }
+                if !told && !n.demo && (n.phase == .Over || n.phase == .Dawn) {
+                    told = true
+                    g.play_with(if n.phase == .Dawn { snd.dawn } else { snd.lost }, b2d.Play { volume: 0.9 })
+                    let p = n.place.to_u64()
+                    if n.endless {
+                        if book.mark(n) { record = true }
+                    } else {
+                        // A lost night goes on from the last shop. A won one is over.
+                        if n.phase == .Dawn { if book.night.len() > 0 && book.night[0] == n.place { book.night.clear() }; if book.open < 4 && n.place + 2 > book.open { book.open = n.place + 2; opened = true } }
+                    }
+                    if n.phase == .Over && !n.endless && book.has(p, n.people) { picked = n.place; picked_mode = 1 }
+                    book.write(mut g)
+                }
+                let half = v.w * 0.5 / stage.zoom
+                if screen == .Play { snd.play(mut g, mut n, stage.x, half, 1.0) } else { snd.play(mut g, mut n, stage.x, half, 0.16) }
+            }
+            let song = if screen != .Play { "title" } else if n.phase == .Shop || n.phase == .Over || n.phase == .Dawn { "shop" } else if n.wave % 5 == 0 { "boss" } else if (n.wave / 5) % 2 == 0 { "fight1" } else { "fight2" }
+            snd.music(mut g, song)?
+
+            if words[0] == "sheet" { v.hud(mut g); a.bake(mut g, word(start, 1, 0), v.s * 1.12); g.color(b2d.hex(0x6A7A8A)); g.rect(0.0, 0.0, v.w, v.h); g.color(b2d.hex(0xFFFFFF)); g.place(a.crowd.canvas.image, b2d.Place { x: 0.0, y: 0.0, sx: v.w / a.crowd.canvas.image.w, sy: v.w / a.crowd.canvas.image.w }); continue }
+            stage.side = if screen == .Title && v.w > 1150.0 { v.w * 0.21 } else { 0.0 }
+            stage.draw(mut g, v, mut a, mut n, if pause.on { 0.0 } else { dt })
+            v.camera(mut g, stage.x, stage.y, stage.zoom, 0.0)
+            draw_words(mut g, v, l, n, stage)
+            if screen == .Play {
+                if n.phase != .Shop && !((n.phase == .Over || n.phase == .Dawn) && n.age > 1.5) { draw_hud(mut g, v, l, a, n) }
+                draw_arrows(mut g, v, a, n, stage)
+                draw_signs(mut g, v, l, a, n)
+                if n.phase == .Shop && !n.demo { shop.draw(mut g, v, l, a, n) }
+                if (n.phase == .Over || n.phase == .Dawn) && !n.demo { draw_end(mut g, v, l, a, n, record, opened) }
+                if n.wave == 1 && n.phase == .Fight && n.clock < 9.0 && !n.demo && hands.all.a == false {
+                    if n.people == 1 { rk.help(mut g, l, v, ["A", "Hold to shoot", "B", "Roll", "X", "Weapon"]) } else { rk.words(mut g, l, "Hold the main button to shoot. Roll with the second one", v.w * 0.5, v.h - 34.0, 28.0, l.paper, .Middle) }
+                }
+            }
+            if screen == .Title { draw_title(mut g, v, l, a, menu, book) }
+            if screen == .Join { join.draw(mut g, v, l, hands, "Shoot", "Roll", b2d.hex(0x3F63C9), b2d.hex(0xD9702F)) }
+            if screen == .Places { draw_places(mut g, v, l, a, book, at, mode, people) }
+            pause.draw(mut g, v, l)
+            wipe.draw(mut g, v, b2d.hex(0x171029))
+            if start != "" && rk.env("RK_WORK") != "" {
+                v.hud(mut g)
+                rk.words(mut g, l, "work ${(work * 100.0).to_u32()}  worst ${(worst * 100.0).to_u32()} at ${worst_at}  mean ${(sum / rk.max(1.0, turns.to_f32()) * 100.0).to_u32()}  draws ${g.stats().draws}  quads ${g.stats().quads}  foes ${n.foes.len()}  most ${n.most_alive}  frame ${frames}  wave ${n.wave}", 16.0, v.h - 90.0, 24.0, l.paper, .Left)
+            }
+        }
+    }
+}
+
+fn fresh_night(place: u32, people: u32, endless: bool, seed: u64) -> Night {
+    let n = Night.new(place, people, false, endless, seed)
+    n.purse = place * 25
+    n.start_wave(1)
+    n
+}
+/// Whether a night in this place can go on.
+fn Book.has(b: Book, place: u64, people: u32) -> bool { b.night.len() == 21 && b.night[0].to_u64() == place && b.night[1] == people && b.night[2] > 1 }
+
+fn draw_title(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, menu: rk.Menu, book: Book) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let mid = if v.w > 1150.0 { v.w * 0.28 } else { v.w * 0.5 }
+    g.color(b2d.hex(0x120B22).with_alpha(if v.w > 1150.0 { 0.16 } else { 0.36 }))
+    g.rect(0.0, 0.0, v.w, v.h)
+    // The moon behind the name.
+    g.blend(.Add)
+    g.color(b2d.hex(0x8A9AFF).with_alpha(0.5))
+    rk.glow_at(mut g, a.glow, mid, 170.0, 420.0)
+    g.blend(.Alpha)
+    g.color(b2d.hex(0xF4ECC8))
+    g.circle(mid, 170.0, 138.0)
+    g.color(b2d.hex(0xDCD0A8))
+    g.circle(mid - 60.0, 110.0, 22.0)
+    g.circle(mid + 74.0, 216.0, 30.0)
+    g.circle(mid + 40.0, 84.0, 13.0)
+    g.circle(mid - 84.0, 206.0, 15.0)
+    let drop = rk.pop(rk.min(1.0, menu.age * 1.6))
+    let sway = 0.012 * std.f32.sin(t * 1.3)
+    g.push()
+    g.move_by(mid, 168.0 - 120.0 * (1.0 - drop))
+    g.turn(sway - 0.03)
+    big_words(mut g, a.title, "Graveyard", 0.0, -48.0, 158.0, b2d.hex(0xB4F05A), l.ink)
+    big_words(mut g, a.title, "Shift", 30.0, 84.0, 158.0, b2d.hex(0xFFB53B), l.ink)
+    g.pop()
+    menu.draw(mut g, l, ["One guard", "Two guards", "Go home"], mid, v.h * 0.5 + 76.0)
+    rk.help(mut g, l, v, ["A", "Choose"])
+    let _ = book
+}
+
+fn draw_places(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, book: Book, at: u64, mode: u64, people: u32) needs { b2d.Host } {
+    v.hud(mut g)
+    let t = g.time().to_f32()
+    let mid = v.w * 0.5
+    g.color(b2d.hex(0x120B22).with_alpha(0.66))
+    g.rect(0.0, 0.0, v.w, v.h)
+    big_words(mut g, a.title, "Where do you work tonight?", mid, 70.0, 74.0, b2d.hex(0xFFD23B), l.ink)
+    for i in 0..4u64 {
+        let here = i == at
+        let open = i < book.open.to_u64()
+        let x = mid + (i.to_f32() - 1.5) * 232.0
+        let k = if here { 1.06 + 0.01 * std.f32.sin(t * 5.0) } else { 0.94 }
+        g.push()
+        g.move_by(x, 274.0)
+        g.scale(k, k)
+        rk.panel(mut g, l, -106.0, -134.0, 212.0, 268.0, if here { b2d.hex(PLACE_COLORS[i]) } else { b2d.hex(PLACE_COLORS[i]).mix(l.ink, 0.5) })
+        // A small picture of the place.
+        let sky = match i { 0 => 0x4A4F9E, 1 => 0x7A4A9E, 2 => 0x3A7A80, _ => 0x5A74C0 }
+        let land = match i { 0 => 0x5E9A78, 1 => 0xB08A9C, 2 => 0x6B8A62, _ => 0xE0EAF8 }
+        g.color(l.ink)
+        g.round_rect(-94.0, -122.0, 188.0, 176.0, 12.0)
+        sky_box(mut g, a.white, -89.0, -117.0, 178.0, 130.0, b2d.hex(sky).mix(l.ink, 0.3), b2d.hex(sky).mix(b2d.hex(0xFFFFFF), 0.25))
+        g.color(b2d.hex(0xFFF3C0))
+        g.circle(58.0, -92.0, 13.0)
+        g.color(b2d.hex(land).mix(b2d.hex(0x4A52A0), 0.35))
+        g.rect(-89.0, 6.0, 178.0, 43.0)
+        g.color(if open { b2d.hex(0xFFFFFF) } else { b2d.hex(0x4A4070) })
+        match i {
+            0 => { small_prop(mut g, a, "chapel", -10.0, 16.0, 0.27, open); small_prop(mut g, a, "grave1", -62.0, 36.0, 0.5, open); small_prop(mut g, a, "grave3", 60.0, 38.0, 0.5, open); small_prop(mut g, a, "lamp0", 26.0, 42.0, 0.42, open) }
+            1 => { rk.put_with(mut g, a.props[prop_named("wheel")], 30.0, -44.0, t * 0.2, 0.3, 0.3); small_prop(mut g, a, "tent1", -30.0, 24.0, 0.4, open); small_prop(mut g, a, "popcorn", 58.0, 42.0, 0.42, open) }
+            2 => { small_prop(mut g, a, "hut1", 4.0, 24.0, 0.42, open); small_prop(mut g, a, "shroom2", -60.0, 40.0, 0.7, open); small_prop(mut g, a, "reeds", 62.0, 42.0, 0.7, open) }
+            _ => { small_prop(mut g, a, "shop1", -40.0, 20.0, 0.34, open); small_prop(mut g, a, "xmas", 44.0, 38.0, 0.32, open); small_prop(mut g, a, "snowman", -10.0, 44.0, 0.45, open) }
+        }
+        g.color(b2d.hex(0xFFFFFF))
+        if !open { rk.put_with(mut g, a.lock, 0.0, -20.0, 0.0, 1.1, 1.1) }
+        rk.words(mut g, l, PLACES[i], 0.0, 80.0, 27.0, l.paper, .Middle)
+        rk.words(mut g, l, if !open { "Closed" } else if book.best[i] > 0 { "Endless: wave ${book.best[i]}" } else if i + 1 < book.open.to_u64() { "20 waves done" } else { "20 waves" }, 0.0, 111.0, 22.0, if open { l.main } else { b2d.hex(0xA89CC8) }, .Middle)
+        g.pop()
+    }
+    let open = at < book.open.to_u64()
+    if open {
+        let has = book.has(at, people)
+        let wave = if has { book.night[2] } else { 1 }
+        let lines: [str; 3] = ["New night, 20 waves", "Go on at wave ${wave}", "Endless"]
+        let y: f32 = 486.0
+        for i in 0..3u64 {
+            let here = mode == i
+            let dead = i == 1 && !has
+            let k = if here { 1.04 } else { 0.96 }
+            g.push()
+            g.move_by(mid, y + i.to_f32() * 66.0)
+            g.scale(k, k)
+            let c = if here { l.main } else { l.box }
+            rk.panel(mut g, l, -190.0, -25.0, 380.0, 50.0, if dead { l.box.mix(l.ink, 0.5) } else { c })
+            rk.words(mut g, l, if dead { "No night to go on with" } else { lines[i] }, 0.0, -2.0, 30.0, if dead { b2d.hex(0x8A7CB0) } else { l.paper }, .Middle)
+            g.pop()
+        }
+    } else {
+        rk.words(mut g, l, "Keep the ${PLACES[at - 1]} for 20 waves first", mid, 546.0, 36.0, l.paper, .Middle)
+    }
+    rk.words(mut g, l, STORIES[at], mid, 438.0, 26.0, b2d.hex(0xD8CCF4), .Middle)
+    rk.help(mut g, l, v, ["A", "Start", "B", "Back"])
+}
+fn small_prop(mut g: b2d.Game, a: Art, name: str, x: f32, y: f32, size: f32, open: bool) needs { b2d.Host } {
+    let q = prop_named(name)
+    rk.put_with(mut g, a.props[q], x, y, 0.0, size, size)
+    if a.has_on[q] && open { rk.put_with(mut g, a.ons[q], x, y, 0.0, size, size) }
+}
+/// A number from the name of a test.
+fn word(start: str, i: u64, other: u32) -> u32 {
+    let words = start.split(" ")
+    if words.len() > i { number(words[i]).to_u32() } else { other }
+}
+fn words_of(start: str) -> str { let words = start.split(" "); words[0].clone() }

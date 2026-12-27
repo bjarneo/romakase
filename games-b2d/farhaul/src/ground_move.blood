@@ -1,0 +1,577 @@
+/// What the hauler does with hands and feet: walk, roll, dig, open things, pick things up, breathe. And the camera and Button, who follow.
+namespace game
+
+/// How large the hauler is in this part of the game.
+const GR_HERO_SIZE: f32 = 0.68
+/// How far the arena reaches from the lair.
+const GR_ARENA: f32 = 560.0
+
+/// Find out what B does here.
+fn Ground.find_ask(mut w: Ground, b: Book, h: rk.Hand) {
+    let q = w.hero
+    let old = w.ask
+    let e = GrAsk {}
+    let best: f32 = 1.0e9
+    let moves = hypot(h.x, h.y) > 0.3
+    let (fx, fy) = (cos(q.way), sin(q.way))
+    // In a fight, B is a roll, unless the hauler walks right at the stones.
+    let need: f32 = -0.2
+    for f in w.foes { if f.awake && f.life > 0.0 && hypot(f.x - q.x, f.y - q.y) < 280.0 { need = 0.5 } }
+    // Work that one does with the drill, only when the hauler does not walk away from it.
+    for i in 0..w.map.veins.len() {
+        let v = w.map.veins[i]
+        if v.left == 0 || abs(v.x - q.x) > 90.0 || abs(v.y - q.y) > 90.0 { continue }
+        let far = hypot(v.x - q.x, v.y - q.y)
+        if far > 82.0 || moves && far > 24.0 && ((v.x - q.x) * fx + (v.y - q.y) * fy) / far < need { continue }
+        if far < best { best = far; e = GrAsk { kind: GR_ASK_VEIN, i, x: v.x, y: v.y, z: 62.0 } }
+    }
+    for i in 0..w.map.places.len() {
+        let p = w.map.places[i]
+        if abs(p.x - q.x) > 130.0 || abs(p.y - q.y) > 130.0 { continue }
+        let far = hypot(p.x - q.x, p.y - q.y)
+        let (kind, reach, z) = match p.kind {
+            0 => if p.done { (0u32, 0.0f32, 0.0f32) } else { (GR_ASK_BOX, 84.0f32, 84.0f32) }
+            1 => if p.life <= 0.0 { (0u32, 0.0f32, 0.0f32) } else { (GR_ASK_NEST, 98.0f32, 110.0f32) }
+            2 => (GR_ASK_GATE, 88.0f32, 128.0f32)
+            3 => if p.done || !b.beaten[w.planet.to_u64()] { (0u32, 0.0f32, 0.0f32) } else { (GR_ASK_LAMP, 118.0f32, 190.0f32) }
+            4 => if p.done { (0u32, 0.0f32, 0.0f32) } else { (GR_ASK_LOST, 88.0f32, 104.0f32) }
+            _ => (GR_ASK_READ, 86.0f32, 104.0f32)
+        }
+        if kind == 0 || far > reach { continue }
+        if far * 0.8 < best { best = far * 0.8; e = GrAsk { kind, i, x: p.x, y: p.y, z } }
+    }
+    if best > 60.0 {
+        // Soft stone right in front.
+        for k in 0..3u32 {
+            let far = 30.0 + 18.0 * k.to_f32()
+            let (x, y) = (q.x + fx * far, q.y + fy * far)
+            if w.map.tile(x, y) == T_SOFT { let c = w.map.cell(x, y); e = GrAsk { kind: GR_ASK_SOFT, i: c, x: ((c % w.map.wide).to_f32() + 0.5) * TILE, y: ((c / w.map.wide).to_f32() + 0.5) * TILE, z: 70.0 }; break }
+        }
+    }
+    if w.outer.len() == 0 {
+        let (dx, dy) = w.map.door()
+        if hypot((q.x - dx) * 0.8, q.y - dy) < 92.0 && (e.kind == 0 || e.kind == GR_ASK_SOFT) { e = GrAsk { kind: GR_ASK_SHIP, x: dx, y: dy, z: 112.0 } }
+        if w.fence > 0.9 && w.boss.on {
+            // At the fence one can give up.
+            let far = hypot(q.x - w.map.lair_x, q.y - w.map.lair_y)
+            if far > GR_ARENA - 62.0 { e = GrAsk { kind: GR_ASK_LEAVE, x: q.x, y: q.y, z: 120.0 } }
+        }
+    }
+    e.age = if e.kind == old.kind && e.i == old.i { old.age + 0.016 } else { 0.0 }
+    w.ask = e
+}
+
+/// B went down or is down: use what is here, dig, or roll.
+fn Ground.press(mut w: Ground, mut b: Book, mut talk: Talk, mut ears: Ears, h: rk.Hand, dt: f32) -> Go {
+    let digs = w.ask.kind >= GR_ASK_VEIN && w.ask.kind <= GR_ASK_NEST
+    if digs && h.b && w.hero.roll <= 0.0 && w.hero.life > 0 { w.drill(mut b, mut ears, dt); return .Stay }
+    if w.ask.kind == GR_ASK_LEAVE && h.b {
+        // A short press is a roll, and a long one leaves the guardian.
+        w.hold_b += dt
+        if w.hold_b > 1.0 { w.hold_b = 0.0; w.give_up(mut ears); return .Stay }
+    } else { w.hold_b = 0.0 }
+    w.dig.on = false
+    if w.dig.kind != 0 && !digs { w.dig = GrDig {} }
+    if !h.b_hit || w.hero.life == 0 { return .Stay }
+    let i = w.ask.i
+    match w.ask.kind {
+        1 => { w.scene = GR_S_HOME; w.scene_t = 0.0; ears.play("gr_door") }
+        5 => { w.open_box(mut b, mut ears, i) }
+        6 => { w.scene = GR_S_CAVE; w.scene_t = 0.0; w.gate = i; ears.play("gr_gate") }
+        7 => { w.scene = GR_S_LAMP; w.scene_t = 0.0; w.shots.clear(); w.bads.clear(); ears.play("gr_light") }
+        8 => {
+            let p = w.map.places[i]
+            p.done = true
+            w.map.places[i] = p
+            w.friend = true
+            w.friend_x = p.x
+            w.friend_y = p.y
+            w.hero.glad = 1.4
+            b.tell(.Saved, 0, w.planet, 1)
+            ears.play("win")
+            w.burst(p.x, p.y, 40.0, 0, 0xFFB0D9, 14, 220.0)
+            talk.say(P_LOST, "You came down here for me? I ate a glove. My own. Go first, I walk behind you.")
+        }
+        9 => { w.read_sign(mut b, mut talk, mut ears, i) }
+        _ => {
+            if w.hero.rest <= 0.0 && w.hero.roll <= 0.0 {
+                let a = if hypot(h.x, h.y) > 0.3 { atan2(h.y, h.x) } else { w.hero.way }
+                w.hero.rx = cos(a)
+                w.hero.ry = sin(a)
+                w.hero.roll = 0.36
+                w.hero.rest = 0.62
+                w.gun.charge = 0.0
+                if abs(cos(a)) > 0.2 { w.hero.face = if cos(a) > 0.0 { 1.0 } else { -1.0 } }
+                ears.play("gr_roll")
+                w.burst(w.hero.x, w.hero.y, 4.0, 1, w.dust(), 6, 90.0)
+            }
+        }
+    }
+    .Stay
+}
+/// The colour of the dust on this land.
+fn Ground.dust(w: Ground) -> u32 { if w.map.tile(w.hero.x, w.hero.y) == T_SLOW { PLANET[w.planet.to_u64()].air } else { [0xBFD9A0u32, 0xA8807A, 0xFFFFFF, 0xF2D49A, 0x8C7BCF, 0xE8A8C8, 0xC8DCF5, 0xC9B9A0, 0xFFF0C8, 0xF4F6FF, 0xB59A84, 0x9FA87A][w.map.land.to_u64()] } }
+
+/// Open a box: coins and hearts, or one of the secrets.
+fn Ground.open_box(mut w: Ground, mut b: Book, mut ears: Ears, i: u64) {
+    let p = w.map.places[i]
+    p.done = true
+    w.map.places[i] = p
+    w.hero.glad = 1.2
+    w.hero.kick = 0.6
+    w.burst(p.x, p.y, 40.0, 0, 0xFFE08A, 16, 260.0)
+    w.booms.push(GrBoom { x: p.x, y: p.y, r: 90.0, kind: 2, color: 0xFFE9A0, long: 0.4 })
+    w.light_at(p.x, p.y * Q - 30.0, 220.0, 0xFFE9A0, 0.6)
+    let rank = w.rank
+    ears.play("gr_open")
+    match p.n {
+        0 => { let n = 60 + 55 * rank; b.earn(n); w.card(2, 100, "${n} coins", "The owner is under the box"); w.drop(p.x, p.y, 100, 6) }
+        1 => {
+            // A find of great value, and it goes to the hold when the backpack is full.
+            let item = [I_MASK, I_SHARD][(w.planet % 2).to_u64()]
+            let n = 1 + rank / 4
+            if b.pick(item, n) < n { w.drop(p.x, p.y, item, 1) }
+            w.card(1, item, ITEM_NAME[item.to_u64()], if n > 1 { "${n} of them, in a dead hand" } else { "Its owner bled for it. Sell it" })
+        }
+        2 => { b.pets = b.pets | (1u32 << (w.planet % 20)); w.card(3, 0, "A living sac", "It is warm, and it kicks") }
+        3 => { b.songs = b.songs | (1u32 << (w.planet % 11)); w.card(4, 0, "A dead crew's record", "They played it to the end") }
+        97 => { let item = PLANET[w.planet.to_u64()].ores[2]; w.drop(p.x, p.y, item, 5); w.drop(p.x, p.y, 100, 8 + rank * 2); w.drop(p.x, p.y, 101, 1) }
+        _ => {
+            w.drop(p.x, p.y, 100, 5 + rank)
+            let roll = w.random.range(0.0, 1.0)
+            if roll < 0.35 { w.drop(p.x, p.y, 101, 2) } else if roll < 0.7 {
+                let k = w.random.below(GADGETS)
+                if b.gadgets[k] < GADGET[k].most { b.gadgets[k] += 1; b.say("${GADGET_NAME[k]}", 99, 0x9BE564) }
+            } else { w.drop(p.x, p.y, PLANET[w.planet.to_u64()].ores[1], 3) }
+        }
+    }
+    if p.n < 5 { b.tell(.Found, p.n, w.planet, 1); ears.play("win") }
+}
+/// The drill works on a vein, on soft stone or on a nest.
+fn Ground.drill(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    let e = w.ask
+    let d = w.dig
+    if d.kind != e.kind - 1 || d.cell != e.i { d = GrDig { kind: e.kind - 1, x: e.x, y: e.y, cell: e.i } }
+    let q = w.hero
+    q.aim = atan2(e.y - q.y, e.x - q.x)
+    if abs(e.x - q.x) > 8.0 { q.face = if e.x > q.x { 1.0 } else { -1.0 } }
+    w.hero = q
+    let power = b.drill()
+    d.on = true
+    let bits = w.random.chance(dt * 26.0)
+    let (sx, sy) = (rk.mix(q.x, e.x, 0.62), rk.mix(q.y, e.y, 0.62))
+    match e.kind {
+        2 => {
+            let v = w.map.veins[e.i]
+            if b.suit[U_DRILL] < v.hard {
+                // The stone is too hard for this drill, and the drill only makes sparks.
+                d.on = false
+                if gr_h_tick(w.time, 0.4, dt) { ears.play("gr_dull"); w.burst(sx, sy, 24.0, 0, 0xFFF0B0, 5, 260.0) }
+                if w.said[0] <= 0.0 { w.said[0] = 6.0; w.pal_says("Too hard. The drill needs level ${v.hard}, or good teeth.") }
+                w.dig = d
+                return
+            }
+            v.life -= dt * power / (0.85 + 0.55 * v.hard.to_f32())
+            v.shake = 1.0
+            d.k = 1.0 - v.life
+            if bits { w.burst(sx, sy, 22.0, 3, ITEM[v.item.to_u64()].color, 1, 190.0) }
+            if v.life <= 0.0 {
+                v.life = 1.0
+                v.left -= 1
+                w.drop(v.x, v.y, v.item, 1)
+                b.tell(.Dug, v.item, w.planet, 1)
+                w.burst(v.x, v.y, 20.0, 3, ITEM[v.item.to_u64()].color, 6, 260.0)
+                w.shake += 2.5
+                w.light_at(v.x, v.y * Q - 20.0, 120.0, ITEM[v.item.to_u64()].color, 0.25)
+                ears.play_with("gr_crack", 0.9, 1.0 + 0.08 * v.left.to_f32(), 0.0)
+                if v.left == 0 { w.booms.push(GrBoom { x: v.x, y: v.y, r: 60.0, kind: 2, color: ITEM[v.item.to_u64()].color, long: 0.35 }) }
+            }
+            w.map.veins[e.i] = v
+        }
+        3 => {
+            d.k += dt * power / 0.85
+            if bits { w.burst(sx, sy, 26.0, 3, PLANET[w.planet.to_u64()].dark, 2, 200.0) }
+            if d.k >= 1.0 { w.break_soft(e.i, mut ears); d = GrDig {} }
+        }
+        _ => {
+            let p = w.map.places[e.i]
+            d.k = rk.clamp(1.0 - p.life / (foe_life(w.rank) * 5.0), 0.0, 1.0)
+            if bits { w.burst(sx, sy, 30.0, 4, 0xD9365A, 1, 180.0) }
+            w.dig = d
+            w.hurt_nest(mut ears, e.i, dt * power * foe_life(w.rank) * 1.6)
+            return
+        }
+    }
+    w.dig = d
+}
+/// True one time in so many seconds.
+fn gr_h_tick(t: f32, long: f32, dt: f32) -> bool { floor(t / long) != floor((t - dt) / long) }
+/// Soft stone breaks, and there is a way.
+fn Ground.break_soft(mut w: Ground, c: u64, mut ears: Ears) {
+    if w.map.tiles[c] != T_SOFT { return }
+    w.map.tiles[c] = T_GROUND
+    let (x, y) = (((c % w.map.wide).to_f32() + 0.5) * TILE, ((c / w.map.wide).to_f32() + 0.5) * TILE)
+    w.spoil(x, y)
+    w.flow_wait = 0.0
+    let dark = PLANET[w.planet.to_u64()].dark
+    w.burst(x, y, 30.0, 3, dark, 10, 260.0)
+    w.burst(x, y, 20.0, 1, 0xD8C8C0, 6, 110.0)
+    w.shake += 5.0
+    if w.random.chance(0.16) { w.drop(x, y, 100, 2) }
+    ears.play("gr_break")
+}
+/// A shot or the drill hits a nest.
+fn Ground.hurt_nest(mut w: Ground, mut ears: Ears, i: u64, damage: f32) {
+    let p = w.map.places[i]
+    if p.kind != 1 || p.life <= 0.0 { return }
+    p.life -= damage
+    if p.life <= 0.0 {
+        p.life = 0.0
+        p.done = true
+        w.booms.push(GrBoom { x: p.x, y: p.y, r: 130.0, kind: 0, color: 0xFF8AA8 })
+        w.burst(p.x, p.y, 40.0, 4, 0xD9365A, 18, 300.0)
+        w.burst(p.x, p.y, 30.0, 1, 0xE8C0D0, 8, 160.0)
+        w.drop(p.x, p.y, 100, 6 + w.rank)
+        w.drop(p.x, p.y, I_GOO, 2)
+        if w.random.chance(0.6) { w.drop(p.x, p.y, 101, 1) }
+        w.shake += 12.0
+        w.stop = rk.max(w.stop, 0.06)
+        ears.play("gr_boom")
+    }
+    w.map.places[i] = p
+}
+/// Nests near the hauler make new monsters until one breaks them.
+fn Ground.step_nests(mut w: Ground, mut ears: Ears, dt: f32) {
+    if w.map.places.len() == 0 { return }
+    for i in 0..w.map.places.len() {
+        let p = w.map.places[i]
+        if p.kind != 1 || p.life <= 0.0 { continue }
+        let far = hypot(p.x - w.hero.x, p.y - w.hero.y)
+        if far > 760.0 || !gr_h_tick(w.time + p.x * 0.01, 5.5, dt) { continue }
+        let near: u32 = 0
+        for f in w.foes { if f.life > 0.0 && hypot(f.x - p.x, f.y - p.y) < 520.0 { near += 1 } }
+        if near >= 5 { continue }
+        let a = atan2(w.hero.y - p.y, w.hero.x - p.x) + w.random.range(-0.8, 0.8)
+        let (x, y) = (p.x + cos(a) * 66.0, p.y + sin(a) * 66.0)
+        if !w.map.free(x, y, 20.0) { continue }
+        let kind = w.map.land * 4 + w.random.below(2).to_u32()
+        w.spawn(kind, x, y, false)
+        w.burst(p.x, p.y, 40.0, 4, 0xD9365A, 7, 170.0)
+        ears.play_with("gr_nest", rk.clamp(1.2 - far / 700.0, 0.1, 1.0), 1.0, rk.clamp((p.x - w.hero.x) / 600.0, -0.8, 0.8))
+    }
+}
+
+fn Ground.move_hero(mut w: Ground, mut b: Book, mut ears: Ears, h: rk.Hand, dt: f32) {
+    let q = w.hero
+    let gun = b.hands[b.up.to_u64()]
+    let far = rk.min(1.0, hypot(h.x, h.y))
+    let under = w.map.tile(q.x, q.y)
+    q.speed += (far - q.speed) * rk.ease(11.0, dt)
+    if far > 0.2 { q.way = atan2(h.y, h.x) }
+    let v = 222.0 * b.legs()
+    if under == T_ROAD { v *= 1.08 }
+    if under == T_SLOW { v *= 0.58 }
+    if q.slow > 0.0 { v *= 0.55 }
+    if w.dig.on { v *= 0.12 }
+    // Heavy weapons slow the feet while they work.
+    if w.gun.charge > 0.05 { v *= 0.55 }
+    if w.gun.beam || w.gun.spin > 0.5 && gun == 8 { v *= 0.7 }
+    // The hauler gets faster and slower with weight.
+    let k = rk.ease(if far > 0.2 { 13.0 } else { 16.0 }, dt)
+    let (wx, wy) = (h.x * v, h.y * v)
+    q.rest = rk.max(0.0, q.rest - dt)
+    let (dx, dy) = (0.0f32, 0.0f32)
+    if q.roll > 0.0 {
+        q.roll = rk.max(0.0, q.roll - dt)
+        let fast = (430.0 + 60.0 * b.suit[U_BOOTS].to_f32()) * (0.55 + 0.9 * q.roll / 0.36)
+        dx = q.rx * fast * dt
+        dy = q.ry * fast * dt
+        q.safe = rk.max(q.safe, 0.1)
+        if w.random.chance(dt * 24.0) { let c = w.dust(); w.burst(q.x, q.y, 3.0, 1, c, 1, 50.0) }
+        w.walk_x = q.rx * v
+        w.walk_y = q.ry * v
+        if q.roll <= 0.0 { ears.play_with("gr_step", 0.8, 0.8, 0.0) }
+    } else {
+        w.walk_x += (wx - w.walk_x) * k
+        w.walk_y += (wy - w.walk_y) * k
+        dx = (w.walk_x + q.px) * dt
+        dy = (w.walk_y + q.py) * dt
+    }
+    let (nx, ny) = w.map.walk(q.x, q.y, dx, dy, 16.0)
+    let gone = hypot(nx - q.x, ny - q.y)
+    if q.roll <= 0.0 {
+        q.walk += gone * 0.052
+        q.step += gone
+        if q.step > 58.0 {
+            // A foot comes down: a sound and dust for each ground.
+            q.step = 0.0
+            w.go_foot(nx, ny)
+            let name = if under == T_SLOW { "gr_wade" } else if under == T_ROAD { "gr_floor" } else if under == T_OTHER { "gr_other" } else { "gr_step" }
+            ears.play_with(name, 0.55, w.random.range(0.92, 1.08), 0.0)
+            if under == T_SLOW { w.burst(nx, ny, 4.0, 4, w.dust(), 3, 120.0) } else { let c = w.dust(); w.fx.push(Fx { x: nx, y: ny, z: 4.0, vx: -h.x * 24.0, vy: -h.y * 24.0, vz: 12.0, kind: 1, color: c, size: 7.0, left: 0.45, long: 0.45, pull: -20.0 }) }
+        }
+    }
+    // Boxes, signs and the lamp stand in the way, softly.
+    for p in w.map.places {
+        if abs(p.x - nx) > 90.0 || abs(p.y - ny) > 90.0 { continue }
+        let r = match p.kind { 0 => if p.n == 3 { 0.0 } else { 30.0 }, 1 => if p.life > 0.0 { 46.0 } else { 0.0 }, 3 => 74.0, 4 => if p.done { 0.0 } else { 24.0 }, 5 => 30.0, _ => 0.0 }
+        // The ground is seen from the side, so a thing is not as deep as it is wide.
+        let (ox, oy) = (nx - p.x, (ny - p.y) * 1.3)
+        let far = hypot(ox, oy)
+        if far >= r || far < 0.1 { continue }
+        let (px, py) = (p.x + ox / far * r, p.y + oy / far * r / 1.3)
+        if w.map.free(px, py, 14.0) { nx = px; ny = py }
+    }
+    q.x = nx
+    q.y = ny
+    let calm = std.f32.exp(-7.0 * dt)
+    q.px *= calm
+    q.py *= calm
+    q.safe = rk.max(0.0, q.safe - dt)
+    q.slow = rk.max(0.0, q.slow - dt)
+    q.hurt = rk.max(0.0, q.hurt - dt * 3.0)
+    q.kick = rk.max(0.0, q.kick - dt * 8.0)
+    q.glad = rk.max(0.0, q.glad - dt)
+    if far > 0.2 && !h.a && !w.dig.on {
+        q.aim += rk.turn_to(q.aim, q.way) * rk.ease(16.0, dt)
+        if abs(h.x) > 0.25 { q.face = if h.x > 0.0 { 1.0 } else { -1.0 } }
+    }
+    w.hero = q
+    for i in 0..4u64 { w.said[i] = rk.max(0.0, w.said[i] - dt) }
+    w.map.see(q.x, q.y, 620.0)
+    if h.c_hit && b.hands[1] != 99 { b.up = 1 - b.up; w.gun = GrGunState { change: 1.0 }; w.hero.wait = 0.16; ears.play("gr_swap") }
+    w.gun.change = rk.max(0.0, w.gun.change - dt * 4.0)
+}
+
+/// Things that lie around fly to the hauler. Button brings what is further away.
+fn Ground.step_loot(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    let q = w.hero
+    let full = b.in_bag() >= b.pack()
+    w.bag_full = rk.max(0.0, w.bag_full - dt)
+    let (fetch, near): (Option<u64>, f32) = (.None, 520.0)
+    let i: u64 = 0
+    while i < w.loot.len() {
+        let e = w.loot[i]
+        e.age += dt
+        let far = hypot(e.x - q.x, e.y - q.y)
+        let wants = e.item >= 100 || !full
+        if e.item == 101 && w.hero.life >= b.hearts() * 2 { wants = false }
+        if e.age > 0.55 && wants && far < 150.0 && q.life > 0 {
+            // It flies, quicker and quicker.
+            let s = 260.0 + 900.0 * rk.min(1.0, (e.age - 0.55) * 1.4)
+            e.x += (q.x - e.x) / rk.max(1.0, far) * rk.min(far, s * dt)
+            e.y += (q.y - e.y) / rk.max(1.0, far) * rk.min(far, s * dt)
+            e.z += (24.0 - e.z) * rk.ease(9.0, dt)
+            e.vz = 0.0
+        } else {
+            e.vz -= 760.0 * dt
+            e.z += e.vz * dt
+            if e.z > 0.0 { let (x, y) = w.map.walk(e.x, e.y, e.vx * dt, e.vy * dt, 8.0); e.x = x; e.y = y } else { e.z = 0.0; e.vz = if e.vz < -90.0 { -e.vz * 0.45 } else { 0.0 }; e.vx *= 0.5; e.vy *= 0.5 }
+            if e.age > 1.6 && wants && far < near { near = far; fetch = .Some(i) }
+        }
+        let gone = false
+        if e.age > 0.55 && far < 34.0 {
+            if e.item == 100 { b.earn(1 + w.rank / 4); gone = true; ears.play_with("coin", 0.8, 1.0, 0.0) } else if e.item == 101 {
+                if w.hero.life < b.hearts() * 2 { w.hero.life = std.num.min(b.hearts() * 2, w.hero.life + 2); gone = true; ears.play("gr_heart"); w.burst(q.x, q.y, 40.0, 0, 0xFF6B8A, 8, 160.0) }
+            } else if b.pick(e.item, 1) > 0 { gone = true; ears.play_with("pick", 1.0, 0.9 + 0.012 * e.item.to_f32(), 0.0); w.bag_full = rk.max(w.bag_full, 0.3) } else if w.said[1] <= 0.0 {
+                w.said[1] = 14.0
+                w.bag_full = 2.0
+                ears.play("no")
+                w.pal_says("The bag is full. Back to the ship.")
+            }
+        }
+        w.loot[i] = e
+        if gone { let _ = try w.loot.swap_remove(i); fetch = .None; near = 0.0 } else { i += 1 }
+    }
+    // Button flies to it and pulls it along.
+    let (gx, gy, speed) = (q.x - 54.0 * q.face, q.y - 16.0, 4.0f32)
+    if fetch is .Some(k) {
+        let e = w.loot[k]
+        gx = e.x
+        gy = e.y
+        speed = 5.0
+        if hypot(w.pal_x - e.x, w.pal_y - e.y) < 50.0 {
+            let far = rk.max(1.0, hypot(q.x - e.x, q.y - e.y))
+            e.x += (q.x - e.x) / far * 330.0 * dt
+            e.y += (q.y - e.y) / far * 330.0 * dt
+            e.z = 16.0
+            e.vz = 0.0
+            w.loot[k] = e
+        }
+    }
+    let k = rk.ease(speed, dt)
+    w.pal_x += (gx - w.pal_x) * k
+    w.pal_y += (gy - w.pal_y) * k
+    if w.friend {
+        // The traveller walks behind them.
+        let far = hypot(q.x - w.friend_x, q.y - w.friend_y)
+        if far > 95.0 { let s = rk.min(far - 90.0, 240.0 * dt); w.friend_x += (q.x - w.friend_x) / far * s; w.friend_y += (q.y - w.friend_y) / far * s }
+    }
+}
+
+/// Air goes down, and it comes back near the ship and near a burning lamp.
+fn Ground.breathe(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    // At one heart the hauler hears only the own breath and the own heart.
+    if w.hero.life > 0 && w.hero.life <= 2 && w.scene == GR_S_PLAY {
+        let beat: f32 = if w.hero.life == 1 { 0.62 } else { 0.86 }
+        if gr_h_tick(w.time, beat, dt) { ears.play("gr_pulse") }
+        if gr_h_tick(w.time - 0.19, beat, dt) { ears.play_with("gr_pulse", 0.7, 1.2, 0.0) }
+        if gr_h_tick(w.time, 2.1, dt) { ears.play("gr_breath") }
+        if gr_h_tick(w.time - 0.95, 2.1, dt) { ears.play_with("gr_breath", 0.8, 0.8, 0.0) }
+    }
+    let most = b.air()
+    let q = w.hero
+    let (dx, dy) = w.map.door()
+    let home = !w.map.cave && hypot(q.x - dx, q.y - dy) < 330.0 || !w.map.cave && w.map.lit && hypot(q.x - w.map.lair_x, q.y - w.map.lair_y) < 420.0
+    if home { q.air = rk.min(most, q.air + most * 0.3 * dt) } else if !(w.boss.on && w.fence > 0.5) { q.air = rk.max(0.0, q.air - dt * (if w.map.lit { 0.6 } else { 1.0 })) }
+    w.hero = q
+    let k = q.air / most
+    if k < 0.25 && !w.air_low { w.air_low = true; w.pal_says("Your air is nearly gone. Follow the arrow."); ears.play("gr_air") }
+    if k > 0.4 { w.air_low = false }
+    if k < 0.25 {
+        // A calm sound, quicker near the end.
+        w.air_beat += dt * rk.mix(1.1, 0.35, k * 4.0)
+        if w.air_beat > 1.0 { w.air_beat = 0.0; ears.play_with("gr_breath", 1.0, 1.15 - k, 0.0); ears.play_with("gr_beep", 0.7, if k < 0.1 { 1.2 } else { 1.0 }, 0.0) }
+    }
+}
+
+/// The guardian: it wakes when the hauler comes to the lamp, and a fence of light closes the arena until one of them gives up.
+fn Ground.guard(mut w: Ground, mut b: Book, mut ears: Ears, dt: f32) {
+    if w.map.cave { return }
+    let q = w.hero
+    let far = hypot(q.x - w.map.lair_x, q.y - w.map.lair_y)
+    let done = b.beaten[w.planet.to_u64()] || w.map.lit
+    if !w.boss.on && !done && far < 400.0 && q.life > 0 {
+        w.wake_boss()
+        let kind = if w.planet == LAST { HUSH } else { BOSS + w.map.land }
+        w.card(5, kind, FOE_NAME[kind.to_u64()], FOE_WHAT[kind.to_u64()])
+        ears.play("gr_wake")
+        w.shake += 16.0
+        w.pal_x = q.x
+        w.pal_y = q.y
+    }
+    let fight = w.boss.on && !done
+    let was = w.fence
+    w.fence = rk.clamp(w.fence + (if fight { dt * 0.8 } else { -dt }), 0.0, 1.0)
+    if was < 0.5 && w.fence >= 0.5 { ears.play("gr_fence") }
+    if fight && w.fence >= 1.0 && far > GR_ARENA - 26.0 && q.life > 0 {
+        // The fence holds the hauler, softly.
+        w.hero.x = w.map.lair_x + (q.x - w.map.lair_x) / far * (GR_ARENA - 26.0)
+        w.hero.y = w.map.lair_y + (q.y - w.map.lair_y) / far * (GR_ARENA - 26.0)
+    }
+    if fight { for i in 0..w.foes.len() {
+        let f = w.foes[i]
+        let d = hypot(f.x - w.map.lair_x, f.y - w.map.lair_y)
+        if f.kind >= BOSS && d > GR_ARENA - 50.0 { f.x = w.map.lair_x + (f.x - w.map.lair_x) / d * (GR_ARENA - 50.0); f.y = w.map.lair_y + (f.y - w.map.lair_y) / d * (GR_ARENA - 50.0); w.foes[i] = f }
+    } }
+    if w.boss.on && done && !w.map.lit && w.said[2] <= 0.0 { w.said[2] = 30.0; w.pal_says("It is dead. Now it goes into the furnace."); w.stop = 0.25; w.shake += 18.0; w.bads.clear() }
+}
+/// Leave the arena. The guardian lies down again, and its life comes back.
+fn Ground.give_up(mut w: Ground, mut ears: Ears) {
+    let i: u64 = 0
+    while i < w.foes.len() { if hypot(w.foes[i].x - w.map.lair_x, w.foes[i].y - w.map.lair_y) < GR_ARENA + 200.0 { let _ = try w.foes.swap_remove(i) } else { i += 1 } }
+    w.boss = Boss.new()
+    w.bads.clear()
+    let far = rk.max(1.0, hypot(w.hero.x - w.map.lair_x, w.hero.y - w.map.lair_y))
+    for k in 0..12u32 {
+        let r = GR_ARENA + 40.0 + k.to_f32() * 20.0
+        let (x, y) = (w.map.lair_x + (w.hero.x - w.map.lair_x) / far * r, w.map.lair_y + (w.hero.y - w.map.lair_y) / far * r)
+        if w.map.free(x, y, 16.0) { w.hero.x = x; w.hero.y = y; break }
+    }
+    w.fence = 0.0
+    w.hero.safe = 1.5
+    w.pal_says("Good. The heroes who stayed are in the sand.")
+    ears.play("gr_door")
+}
+
+/// The camera looks a little ahead. It stays on the map.
+fn Ground.follow(mut w: Ground, b: Book, dt: f32) {
+    let _ = b
+    let q = w.hero
+    let (x, y, zoom) = (q.x + cos(q.way) * 46.0 * q.speed, q.y * Q - 34.0 + sin(q.way) * 26.0 * q.speed, 1.12f32)
+    let speed: f32 = 4.2
+    if w.boss.on && w.fence > 0.0 {
+        zoom = 0.94
+        for f in w.foes { if f.kind >= BOSS { x = rk.mix(q.x, f.x, 0.3); y = rk.mix(q.y, f.y, 0.3) * Q - 30.0 } }
+    }
+    match w.scene {
+        1 => {
+            // Down with the ship, and then to the door.
+            let (dx, dy) = w.map.door()
+            let k = rk.smooth((w.scene_t - 1.9) * 1.1)
+            x = rk.mix(w.map.ship_x + w.map.ship_w * 0.12, dx, k)
+            y = rk.mix(w.map.ship_y * Q - 130.0, dy * Q - 34.0, k)
+            zoom = rk.mix(rk.clamp(860.0 / (w.map.ship_w + 420.0), 0.72, 1.0), 1.12, k)
+            speed = if w.scene_t < 0.1 { 400.0 } else { 9.0 }
+        }
+        2 => { speed = if w.scene_t < 0.1 { 400.0 } else { 5.0 } }
+        5 => { x = w.map.lair_x; y = w.map.lair_y * Q - 90.0; zoom = if w.scene_t < GR_FIRE_AT { 1.25 } else { 0.78 }; speed = 2.2 }
+        _ => {}
+    }
+    w.cam_x += (x - w.cam_x) * rk.ease(speed, dt)
+    w.cam_y += (y - w.cam_y) * rk.ease(speed, dt)
+    w.zoom += (zoom - w.zoom) * rk.ease(if speed > 100.0 { 400.0 } else { 2.4 }, dt)
+    let (hw, hh) = (w.view_w * 0.5 / w.zoom, w.view_h * 0.5 / w.zoom)
+    let (mw, mh) = (w.map.wide.to_f32() * TILE, w.map.deep.to_f32() * TILE * Q)
+    if mw > hw * 2.0 { w.cam_x = rk.clamp(w.cam_x, hw, mw - hw) } else { w.cam_x = mw * 0.5 }
+    if mh > hh * 2.0 { w.cam_y = rk.clamp(w.cam_y, hh, mh - hh) } else { w.cam_y = mh * 0.5 }
+}
+
+/// For the test word `dps`: a monster with much life stands still, and after 12 seconds the screen shows the damage in one second. `dps 3` puts more of them around.
+fn Ground.measure(mut w: Ground, mut b: Book, dt: f32) {
+    let q = w.hero
+    let many: u64 = if w.words.contains("many") { 4 } else { 1 }
+    w.camps.clear()
+    let gun = b.hands[b.up.to_u64()]
+    if w.foes.len() != many || w.foes[0].life < 1000.0 {
+        w.foes.clear()
+        for _ in 0..many { w.spawn(w.map.land * 4, q.x + 100.0, q.y, false) }
+        for i in 0..w.foes.len() { w.foes[i].life = 1000000.0; w.foes[i].awake = true }
+        w.fell = w.time
+    }
+    let far = if gun == 9 || gun == 13 { 74.0 } else { 150.0 }
+    for i in 0..w.foes.len() {
+        let f = w.foes[i]
+        f.x = q.x + far + (i % 2).to_f32() * 60.0
+        f.y = q.y + 24.0 * i.to_f32() - 12.0 * (many.to_f32() - 1.0)
+        f.px = 0.0
+        f.py = 0.0
+        w.foes[i] = f
+    }
+    w.hero.life = b.hearts() * 2
+    let long = w.time - w.fell
+    if long >= 12.0 && long - dt < 12.0 {
+        let sum: f32 = 0.0
+        for f in w.foes { sum += 1000000.0 - f.life }
+        b.say("Gun ${gun} level ${b.guns[gun.to_u64()]}: ${(sum / 12.0).to_u32()} in a second", 99, 0xFFFFFF)
+    }
+}
+
+/// Button tells once on each visit what a new thing is. Those who lit many lamps know it already.
+fn Ground.give_tips(mut w: Ground, b: Book) {
+    if w.say_left > 0.0 || w.time < 6.0 || !gr_h_tick(w.time, 0.7, 0.017) { return }
+    let q = w.hero
+    let new = b.lit() < 5
+    let far = hypot(q.x - w.map.lair_x, q.y - w.map.lair_y)
+    if !w.map.cave && !w.map.lit && far < 1250.0 && far > 640.0 && w.tips & 1 == 0 { w.tips |= 1; w.pal_says("Something large eats near here. I hear bones."); return }
+    if w.said[3] <= 0.0 {
+        for f in w.foes {
+            let d = hypot(f.x - q.x, f.y - q.y)
+            if f.awake && f.life > 0.0 && !f.under && f.kind < BOSS && d < 230.0 && abs(rk.turn_to(q.aim, atan2(f.y - q.y, f.x - q.x))) > 2.2 { w.said[3] = 26.0; w.pal_says("BEHIND YOU."); return }
+        }
+    }
+    for p in w.map.places {
+        let d = hypot(p.x - q.x, p.y - q.y)
+        if d > 380.0 { continue }
+        if p.kind == 4 && !p.done && w.tips & 2 == 0 { w.tips |= 2; w.pal_says("Somebody screams. Over there. Still alive, then."); return }
+        if p.kind == 1 && p.life > 0.0 && w.tips & 4 == 0 && new { w.tips |= 4; w.pal_says("A nest. It makes more of them until you break it."); return }
+        if p.kind == 2 && !p.done && !w.map.cave && w.tips & 8 == 0 { w.tips |= 8; w.pal_says("A cave. Good ore, no light, and a smell."); return }
+        if p.kind == 0 && p.n == 2 && !p.done && w.tips & 16 == 0 { w.tips |= 16; w.pal_says("Something kicks in that sac. Take it, or shoot it."); return }
+        if p.kind == 5 && p.n == 4 && !p.done && w.tips & 32 == 0 { w.tips |= 32; w.pal_says("A log machine. The crew is around it. Listen to it."); return }
+    }
+    if new && w.tips & 64 == 0 {
+        for k in 0..8u32 { let a = k.to_f32() * 0.785; if w.map.tile(q.x + cos(a) * 90.0, q.y + sin(a) * 90.0) == T_SOFT { w.tips |= 64; w.pal_says("Cracked stone. The drill opens it, like most things."); return } }
+    }
+    if new && w.time > 45.0 && w.tips & 128 == 0 && b.in_bag() > 5 { w.tips |= 128; w.pal_says("The ship takes your bag. The Company takes the rest."); return }
+    if b.lit() == 0 && w.time > 16.0 && w.tips & 256 == 0 { w.tips |= 256; w.pal_says("B makes you roll. In a roll nothing hurts.") }
+}

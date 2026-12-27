@@ -1,0 +1,103 @@
+/// Fire fields: Cinder Pup, Slag Crab, Ember Moth and Kiln Brute.
+namespace game
+
+fn Ground.fo_fire(mut w: Ground, mut b: Book, mut ears: Ears, i: u64, mut f: Foe, s: Sense, kind: FoKind) {
+    let _ = i
+    let speed = kind.speed * s.quick
+    match f.kind {
+        // Wants to play: it runs around the hauler with a burning tail, and jumps at them.
+        4 => match f.mood {
+            2 => {
+                f.keep(s, 120.0, 210.0, speed)
+                f.open_to = 0.35 + 0.3 * sin(f.age * 12.0)
+                f.m -= s.dt
+                if f.m <= 0.0 && f.go > 0.5 { f.m = 0.5; w.fo_zone(B_HOT, f.x, f.y, 21.0, 1.7, 0xFF6A2A) }
+                if s.far < 260.0 && f.wait <= 0.0 { f.to(FO_SIGN); w.fo_voice(mut ears, f, "wake", 0.5) }
+            }
+            3 => { f.want(-s.dx, -s.dy, 24.0); f.lean_to = 0.2; f.squash = rk.max(-0.22, f.squash - s.dt * 1.4); f.sway = sin(f.age * 30.0) * 0.5; if f.t > kind.sign { f.to(FO_ACT); f.push(atan2(s.dy, s.dx), 430.0); f.vz = 190.0; f.kick(0.2); w.fo_voice(mut ears, f, "bite", 0.8) } }
+            4 => {
+                f.grip = 1.0
+                f.open_to = 1.0
+                f.lean_to = -0.12
+                if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 20.0, 210.0, 1) { f.n = 1 }
+                if f.landed || f.t > 0.6 { w.fo_zone(B_HOT, f.x, f.y, 34.0, 2.2, 0xFF6A2A); f.to(FO_REST) }
+            }
+            // It sits, and is proud of the fire.
+            _ => { f.want(0.0, 0.0, 0.0); f.open_to = 0.6 + 0.4 * sin(f.age * 16.0); f.sway = sin(f.age * 14.0) * 0.5; if f.t > 0.85 { f.to(FO_HUNT); f.wait = w.random.range(1.0, 2.0) } }
+        }
+        // A thick front and a soft back. It turns slowly, so one can run around it.
+        5 => match f.mood {
+            2 => {
+                if s.far > 210.0 { f.want(s.wx, s.wy, speed) } else { f.want(-s.dy * f.side, s.dx * f.side, speed * 0.5) }
+                if s.far < 380.0 && f.wait <= 0.0 { f.how = if s.far < 118.0 { 1 } else { 0 }; f.to(FO_SIGN) }
+            }
+            3 => { f.want(0.0, 0.0, 0.0); f.lean_to = if f.how == 1 { -0.14 } else { 0.0 }; f.squash = rk.max(-0.2, f.squash - s.dt); if w.random.chance(s.dt * 12.0) { w.burst(f.x - cos(f.dir) * 16.0, f.y, 60.0, 0, 0xFFB84A, 1, 130.0) }; if f.t > kind.sign { f.to(FO_ACT); if f.how == 1 { f.push(atan2(s.dy, s.dx), 330.0) }; f.kick(0.2); w.fo_voice(mut ears, f, "bite", 0.8) } }
+            4 => {
+                if f.how == 1 {
+                    if f.n == 0 && w.fo_bite(b, mut ears, f, f.r + 26.0, 260.0, 1) { f.n = 1 }
+                    if f.t > 0.4 { f.to(FO_REST) }
+                } else {
+                    f.want(0.0, 0.0, 0.0)
+                    let many = if f.elder { 5u32 } else { 3 }
+                    let q = f.n
+                    if q < many && f.t > q.to_f32() * 0.16 {
+                        f.n += 1
+                        f.kick(-0.14)
+                        let (x, y) = w.fo_lead(s, 0.5)
+                        let off = if q == 0 { 0.0 } else { 78.0 }
+                        w.fo_throw(B_SPIT, f.x - cos(f.dir) * 14.0, f.y, 74.0, x + w.random.range(-off, off), y + w.random.range(-off, off), 0.85, 15.0, B_HOT, 0xFF8A3D)
+                        w.fo_say(mut ears, "fo_bite3", f.x, f.y, 0.7, 0.8)
+                    }
+                    if q >= many && f.t > 0.9 { f.to(FO_REST) }
+                }
+            }
+            _ => { f.want(0.0, 0.0, 0.0); f.lean_to = 0.1; if f.t > 1.2 { f.to(FO_HUNT); f.wait = w.random.range(1.0, 1.9) } }
+        }
+        // An eight in the air over the hauler, and hot dust under it.
+        6 => {
+            let k = f.age * 0.95 + f.seed
+            let (dx, dy) = (s.x + cos(k) * 160.0 - f.x, s.y + sin(k * 2.0) * 95.0 - f.y)
+            let far = rk.max(1.0, hypot(dx, dy))
+            f.want(dx / far, dy / far, rk.min(speed, far * 3.0))
+            match f.mood {
+                2 => { f.hover = 52.0 + 8.0 * sin(f.age * 4.0); if s.far < 260.0 && f.wait <= 0.0 { f.to(FO_SIGN) } }
+                3 => { f.hover = 84.0; f.p_to = 1.0; f.want(f.wx * 0.01, f.wy * 0.01, 1.0); if f.t > kind.sign { f.to(FO_ACT); w.fo_voice(mut ears, f, "bite", 0.6) } }
+                4 => {
+                    let q = f.n
+                    if q < 4 && f.t > q.to_f32() * 0.17 { f.n += 1; w.fo_throw(B_DROP, f.x, f.y, f.z + 14.0, f.x + f.vx * 0.2, f.y + f.vy * 0.2, 0.42, 10.0, B_HOT, 0xFF8A3D) }
+                    f.p_to = 0.0
+                    if f.t > 0.8 { f.to(FO_REST) }
+                }
+                _ => { f.hover = 40.0; if f.t > 0.5 { f.to(FO_HUNT); f.wait = w.random.range(1.3, 2.4) } }
+            }
+        }
+        // Throws what it finds. When one is near, it hits the ground with both hands.
+        _ => match f.mood {
+            2 => { f.keep(s, 60.0, 330.0, speed); if s.far < 480.0 && f.wait <= 0.0 { f.how = if s.far < 165.0 { 1 } else { 0 }; f.to(FO_SIGN); w.fo_voice(mut ears, f, "wake", 0.7) } }
+            3 => { f.want(0.0, 0.0, 0.0); f.lean_to = -0.1; f.p_to = 1.0; f.open_to = 0.8; if f.t > kind.sign { f.to(FO_ACT); f.open_to = 1.0; f.kick(-0.25); w.fo_voice(mut ears, f, "bite", 0.9) } }
+            4 => {
+                f.want(0.0, 0.0, 0.0)
+                f.lean_to = 0.12
+                if f.once(0, 0.1) {
+                    if f.how == 1 {
+                        w.fo_ring(f.x + cos(f.dir) * 30.0, f.y + sin(f.dir) * 30.0, 300.0, 240.0 * f.size, 0xFFFFFF)
+                        w.shake += 8.0
+                        w.fo_say(mut ears, "fo_boom", f.x, f.y, 1.0, 0.8)
+                        w.burst(f.x, f.y, 6.0, 3, PLANET[w.planet.to_u64()].dark, 12, 260.0)
+                    } else {
+                        let many = if f.elder { 3u32 } else { 1 }
+                        for q in 0..many {
+                            let (x, y) = w.fo_lead(s, 0.6)
+                            let off = q.to_f32() * 70.0
+                            let what = match w.random.below(3) { 0 => B_CAN, 1 => B_TOOTH, _ => B_STONE }
+                            w.fo_throw(what, f.x + cos(f.dir) * 26.0, f.y, 110.0 * f.size, x + w.random.range(-off, off), y + w.random.range(-off, off), 0.95, 22.0, 99, 0xFFFFFF)
+                        }
+                        w.fo_say(mut ears, "fo_whoosh", f.x, f.y, 0.9, 0.8)
+                    }
+                }
+                if f.t > 0.5 { f.to(FO_REST) }
+            }
+            _ => { f.p_to = 0.0; f.want(0.0, 0.0, 0.0); f.open_to = 0.4; if f.t > 1.0 { f.to(FO_HUNT); f.wait = w.random.range(1.0, 2.0) } }
+        }
+    }
+}

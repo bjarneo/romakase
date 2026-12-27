@@ -1,0 +1,9 @@
+name: Gems
+desc: Swap two gems to make rows of three or more. Chains score more, and the clock gives you 90 seconds.
+genre: Puzzle
+players: "1"
+developer: b2d
+publisher: Romakase
+releasedate: "20261226T000000"
+kids: true
+engine: b2d

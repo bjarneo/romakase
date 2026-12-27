@@ -1,0 +1,613 @@
+/// The picture of the table: floor, lamps, everything that moves, the balls and the ramps above them.
+namespace game
+
+struct Art { p: Vec<rk.Part>, floor: [b2d.Image; 3], back: [b2d.Image; 3], glow: b2d.Image, white: b2d.Image, metal: b2d.Shader, title: b2d.Font }
+
+/// A ball of metal: its middle mirrors the light above the table, and its edge mirrors the floor around it.
+const METAL: str = "
+vec4 pixel(vec4 color, vec2 uv) {
+    vec2 c = value(0).xy, r = value(0).zw;
+    vec2 p = (uv - c) / r;
+    float d = dot(p, p);
+    float soft = value(1).x;
+    float a = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, d);
+    vec3 floor_ = look(clamp(c + p * r * (1.3 + 3.2 * d), vec2(0.01), vec2(0.99))).rgb;
+    vec3 side = look(clamp(c + vec2(p.x, -p.y) * r * 6.0, vec2(0.01), vec2(0.99))).rgb;
+    float z = sqrt(max(0.0, 1.0 - d));
+    float light = dot(vec3(p, z), normalize(vec3(-0.45, -0.65, 0.75)));
+    vec3 steel = mix(vec3(0.34, 0.37, 0.48), vec3(0.93, 0.96, 1.0), smoothstep(-0.2, 0.95, light));
+    vec3 m = mix(steel, floor_ * 1.5 + 0.10, smoothstep(0.10, 0.78, d) * 0.80);
+    m += side * 0.22 * (1.0 - d);
+    // The dark line of the horizon, and the lamps above.
+    m *= 1.0 - 0.45 * smoothstep(0.10, 0.02, abs(p.y - 0.22 + p.x * p.x * 0.5)) * (1.0 - d);
+    m += vec3(1.0) * smoothstep(0.075, 0.02, dot(p - vec2(-0.34, -0.42), p - vec2(-0.34, -0.42)));
+    m += vec3(0.9, 0.95, 1.0) * 0.6 * smoothstep(0.02, 0.0, dot(p - vec2(0.10, -0.62), p - vec2(0.10, -0.62)));
+    m += value(2).rgb * smoothstep(0.35, 0.8, d) * smoothstep(0.0, 0.7, p.y + p.x * 0.4) * 0.7;
+    m = mix(m, vec3(0.10, 0.07, 0.13), smoothstep(0.70, 0.80, d));
+    return vec4(m, a);
+}
+"
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let sheet = rk.Sheet.load(mut g)?
+    let p: Vec<rk.Part> = []
+    for name in PARTS { p.push(sheet.part(name)?) }
+    Art {
+        p, floor: [g.load_image("floor0.webp")?, g.load_image("floor1.webp")?, g.load_image("floor2.webp")?], back: [g.load_image("back0.webp")?, g.load_image("back1.webp")?, g.load_image("back2.webp")?]
+        glow: rk.glow(mut g), white: rk.white(mut g), metal: g.make_shader(METAL)?, title: g.load_font("title.ttf", 60.0)?
+    }
+}
+
+const WHITE: u32 = 0xFFFFFF
+fn hue(c: u32, a: f32) -> b2d.Color { b2d.hex(c).with_alpha(a) }
+fn wave(t: f32) -> f32 { 0.5 + 0.5 * std.f32.sin(t) }
+
+/// Where the table is on the screen.
+@derive(Copy)
+struct Cam { x: f32, y: f32, zoom: f32, top: f32, wide: bool, ready: bool }
+fn Cam.new() -> Cam { Cam { x: 0.0, y: 0.0, zoom: 1.0, top: 240.0, wide: false, ready: false } }
+/// Follow the ball. A square screen shows the whole table, and so does every screen while three balls roll.
+fn Cam.follow(mut c: Cam, v: rk.View, w: World, dt: f32) {
+    let all = v.h / 960.0
+    let out: u32 = 0
+    let low: f32 = 0.0
+    let quick: f32 = 0.0
+    for b in w.balls {
+        if in_lane(b) && b.y > 850.0 && w.balls.len() > 1 { continue }
+        out += 1
+        if b.y > low { low = b.y; quick = b.vy }
+    }
+    let zoom = if out > 1 { all } else { rk.max(all, 1.0) }
+    let k = if c.ready { rk.ease(2.6, dt) } else { 1.0 }
+    c.zoom += (zoom - c.zoom) * k
+    let seen = v.h / c.zoom
+    let goal = if out == 0 { 960.0 - seen } else { rk.clamp(low + quick * 0.09 - seen * 0.31, 0.0, rk.max(0.0, 960.0 - seen)) }
+    c.top += (goal - c.top) * (if c.ready { rk.ease(if goal > c.top { 9.0 } else { 5.0 }, dt) } else { 1.0 })
+    c.top = rk.clamp(c.top, 0.0, rk.max(0.0, 960.0 - seen))
+    c.wide = v.w > 1180.0
+    let middle = if c.wide { v.w * 0.5 } else { 292.0 }
+    c.x = middle - 280.0 * c.zoom
+    c.y = -c.top * c.zoom
+    c.ready = true
+}
+
+/// What the picture remembers from frame to frame.
+struct Show {
+    trail: Vec<Dot>
+    train: f32
+    fan: f32
+    storm: f32
+    storm_wait: f32
+    eye: f32
+    blink: f32
+    gulp: f32
+    shown: [f32; 9]
+    seen: u64
+    grow: f32
+}
+@derive(Copy)
+struct Dot { x: f32, y: f32, age: f32, h: f32 }
+fn Show.new() -> Show { Show { trail: [], train: 0.0, fan: 0.0, storm: 0.0, storm_wait: 5.0, eye: 0.0, blink: 2.0, gulp: 9.0, shown: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], seen: 0, grow: 0.0 } }
+fn Show.update(mut s: Show, w: World, r: Rules, mut g: b2d.Game, dt: f32) {
+    for d in mut s.trail { d.age += dt }
+    s.trail.retain({ (d) -> bool => d.age < 0.22 })
+    for b in w.balls { if std.f32.hypot(b.vx, b.vy) > 260.0 && b.mode != .Held && s.trail.len() < 90 { s.trail.push(Dot { x: b.x, y: b.y, age: 0.0, h: b.h }) } }
+    s.train += dt * 70.0
+    s.fan += dt * (if r.boss < 1.0 { 26.0 } else { 5.0 })
+    s.storm = rk.max(0.0, s.storm - dt * 1.6)
+    s.storm_wait -= dt
+    if s.storm_wait < 0.0 { s.storm_wait = g.random(6.0, 15.0); s.storm = 1.0 }
+    s.blink -= dt
+    if s.blink < -0.12 { s.blink = g.random(1.5, 4.5) }
+    s.gulp += dt
+    for b in w.balls { if b.mode == .Held { s.gulp = 0.0 } }
+    // The numbers of the score turn like wheels.
+    let now = r.players[r.now].score
+    if now != s.seen { s.seen = now; s.grow = 1.0 }
+    s.grow = rk.max(0.0, s.grow - dt * 4.0)
+    let left = now
+    for i in 0..9u64 {
+        let want = (left % 10).to_f32()
+        left = left / 10
+        let far = want - s.shown[i]
+        if far < 0.0 { far += 10.0 }
+        s.shown[i] = if far < 0.02 { want } else { std.f32.rem_euclid(s.shown[i] + far * rk.ease(11.0, dt), 10.0) }
+    }
+}
+
+/// A light: the lamp itself, and its shine on the floor.
+fn shine(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, c: u32, k: f32) needs { b2d.Host } {
+    g.blend(.Add)
+    g.color(hue(c, 0.62 * k))
+    rk.glow_at(mut g, a.glow, x, y, r)
+    g.blend(.Alpha)
+}
+fn lamp_round(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, c: u32, k: f32) needs { b2d.Host } {
+    if k <= 0.02 { return }
+    g.color(hue(c, k))
+    g.circle(x, y, r * 0.86)
+    g.color(hue(WHITE, 0.75 * k))
+    g.ellipse(x - r * 0.12, y - r * 0.18, r * 0.48, r * 0.40)
+    shine(mut g, a, x, y, r * 3.1, c, k)
+}
+fn lamp_arrow(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, c: u32, k: f32) needs { b2d.Host } {
+    if k <= 0.02 { return }
+    g.color(hue(c, k))
+    g.triangle(x, y - r * 1.12, x + r * 0.86, y + r * 0.12, x - r * 0.86, y + r * 0.12)
+    g.rect(x - r * 0.36, y + r * 0.06, r * 0.72, r * 0.84)
+    g.color(hue(WHITE, 0.75 * k))
+    g.triangle(x, y - r * 0.80, x + r * 0.46, y - r * 0.08, x - r * 0.46, y - r * 0.08)
+    shine(mut g, a, x, y - r * 0.1, r * 3.3, c, k)
+}
+
+/// All lamps of the floor.
+fn draw_lamps(mut g: b2d.Game, a: Art, w: World, r: Rules, t: f32) needs { b2d.Host } {
+    let id = r.table
+    let p = r.players[r.now]
+    let blink = if std.f32.sin(t * 9.0) > -0.2 { 1.0 } else { 0.12 }
+    let slow = 0.45 + 0.55 * wave(t * 4.0)
+    let party = r.flash > 0.0 || r.phase == .Bonus
+    let m = r.mission
+    let free = m < 0 && !r.multi && !r.tilted && r.phase != .Bonus
+    let lost = r.tilted
+    let hot = if lost { 0.0 } else { blink }
+    // Missions: done ones shine, the next one breathes, the one that runs blinks.
+    let wheel: [(f32, f32); 4] = if id == 0 { [(186.0, 592.0), (260.0, 518.0), (334.0, 592.0), (260.0, 666.0)] } else { [(190.0, 592.0), (260.0, 522.0), (330.0, 592.0), (260.0, 662.0)] }
+    let tones: [u32; 12] = [0x58D6FF, 0xFFB52E, 0xC78BFF, 0xFF4F8B, 0x7DFF5A, 0x58D6FF, 0xFFB52E, 0xB98BFF, 0xFF7DB0, 0xFFD23B, 0x58D6FF, 0xC56BFF]
+    let icons: [u64; 12] = [A_TRAIN, A_BOTTLE, A_HORSE, A_NOSE, A_M_HEAD, A_BOLT, A_D_FLASK, A_FAN, A_LID, A_BUBBLE, A_SUCKER, A_WHIRL]
+    let sizes: [f32; 12] = [0.46, 0.80, 0.52, 1.0, 0.50, 0.56, 0.34, 0.52, 0.34, 0.82, 0.78, 0.24]
+    for i in 0..4u64 {
+        let (x, y) = wheel[i]
+        let c = tones[id.to_u64() * 4 + i]
+        let k = if lost { 0.0 } else if m == 4 { 0.3 + 0.7 * wave(t * 12.0 - i.to_f32() * 1.57) } else if m == i.to_i32() { blink } else if p.done[i] { 0.95 } else if free && r.pick == i.to_u32() { slow } else { 0.0 }
+        lamp_round(mut g, a, x, y, 23.0, c, if party && !lost { wave(t * 14.0 + i.to_f32() * 1.57) } else { k })
+        g.color(hue(WHITE, if k > 0.1 { 1.0 } else { 0.55 }))
+        let n = id.to_u64() * 4 + i
+        let lift: f32 = match n { 2 => 7.0, 5 => 0.0, 6 => 4.0, 8 => 5.0, _ => 0.0 }
+        rk.put_with(mut g, a.p[icons[n]], x, y + lift, 0.0, sizes[n], sizes[n])
+    }
+    // The ball save, and the two kickers.
+    let safe = if r.save > 0.0 { (if r.save < 4.0 { blink } else { 1.0 }) } else if p.again > 0 { 0.6 } else { 0.0 }
+    lamp_round(mut g, a, 260.0, 792.0, 24.0, 0xFF5A5F, safe)
+    for s in 0..2u64 { if r.kick[s] && !lost { lamp_round(mut g, a, if s == 0 { 37.0 } else { 483.0 }, 722.0, 11.0, 0xFF5A5F, 0.75 + 0.25 * wave(t * 3.0)) } }
+    // The lanes at the top.
+    let top: [(f32, f32); 9] = [(218.0, 78.0), (262.0, 78.0), (306.0, 78.0), (91.0, 126.0), (133.0, 106.0), (175.0, 92.0), (174.0, 78.0), (218.0, 78.0), (262.0, 78.0)]
+    let top_hue: [u32; 3] = [0xFFE14A, 0x58D6FF, 0x7DFFE8]
+    for i in 0..3u64 {
+        let (x, y) = top[id.to_u64() * 3 + i]
+        let k = if r.top_age < 1.2 { blink } else if r.skill == i.to_u32() && r.phase == .Serve { blink } else if r.top[i] { 1.0 } else { 0.0 }
+        if !lost { lamp_round(mut g, a, x, y, 13.0, top_hue[id.to_u64()], k) }
+    }
+    let n: u64 = 0
+    for q in w.t.targets {
+        if q.bank != 0 || lost { continue }
+        lamp_round(mut g, a, if q.x < 260.0 { 66.0 } else { 455.0 }, q.y, 9.0, if id == 0 { 0xFFE14A } else { 0xFFB52E }, if p.lamps[q.n.to_u64()] { 1.0 } else { 0.0 })
+        n += 1
+    }
+    let final_ = m == 4
+    if id == 0 {
+        lamp_arrow(mut g, a, 262.0, 470.0, 17.0, 0xFF4F8B, if free || m == 3 || final_ || r.ready { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 435.0, 492.0, 17.0, 0x58D6FF, if m == 0 || final_ || (p.lit && !r.multi) || (r.multi && !r.ready) { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 85.0, 492.0, 17.0, 0xFFB52E, if final_ || (r.multi && !r.ready) { hot } else { 0.0 })
+        for q in w.t.targets { if q.bank == 1 && !lost { lamp_round(mut g, a, 455.0, q.y, 9.0, 0x58D6C8, if !q.up { 1.0 } else if m == 1 { blink } else { 0.0 }) } }
+        let spin = if r.combo > 0.0 && !lost { blink } else { 0.0 }
+        lamp_arrow(mut g, a, 37.0, 492.0, 12.0, 0xA7FF5A, spin)
+        lamp_arrow(mut g, a, 483.0, 492.0, 12.0, 0xA7FF5A, spin)
+    }
+    if id == 1 {
+        let open = w.t.holes[0].open
+        lamp_arrow(mut g, a, 254.0, 436.0, 18.0, 0x7DFF5A, if open || m == 0 || final_ || r.ready { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 466.0, 496.0, 17.0, 0xB98BFF, if free || m == 3 || final_ || (r.multi && !r.ready) { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 403.0, 498.0, 17.0, 0xFFB52E, if m == 2 || final_ || (r.multi && !r.ready) { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 357.0, 470.0, 14.0, 0x7DFF5A, if m == 1 { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 150.0, 424.0, 16.0, 0x58D6FF, if m == 1 { hot } else { 0.0 })
+        for q in w.t.targets { if q.bank == 1 && !lost { lamp_round(mut g, a, q.x, 396.0, 10.0, 0x7DFF5A, if !q.up { 1.0 } else if m == 0 { blink } else { 0.0 }) } }
+    }
+    if id == 2 {
+        lamp_arrow(mut g, a, 66.0, 492.0, 17.0, 0xFFD23B, if m == 0 || r.ready || (w.t.holes[0].open && !r.multi) { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 143.0, 494.0, 17.0, 0xFF7DB0, if final_ || (r.multi && !r.ready) { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 392.0, 456.0, 17.0, 0x58D6FF, if free || m == 3 || final_ || (r.multi && !r.ready) { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 250.0, 444.0, 17.0, 0xC56BFF, if m == 2 || final_ { hot } else { 0.0 })
+        lamp_arrow(mut g, a, 483.0, 492.0, 12.0, 0x7DFFB0, if r.combo > 0.0 { hot } else { 0.0 })
+        for q in w.t.targets { if q.bank == 1 && !lost { lamp_round(mut g, a, 455.0, q.y, 9.0, 0xFF7DB0, if !q.up { 1.0 } else { 0.0 }) } }
+    }
+    // Small lamps run around the frame.
+    let c = color_of(id)
+    if !lost {
+        for i in 0..34u32 {
+            let (x, y) = rim(i.to_f32() / 33.0)
+            let k = if party { wave(t * 16.0 + i.to_f32() * 1.2) } else if r.multi { wave(t * 9.0 - i.to_f32() * 0.8) } else { 0.32 + 0.5 * rk.max(0.0, std.f32.sin(t * 2.4 - i.to_f32() * 0.37)) }
+            g.color(b2d.hex(c).mix(b2d.hex(WHITE), 0.5 * k).with_alpha(0.35 + 0.65 * k))
+            g.circle(x, y, 3.6)
+            g.blend(.Add)
+            g.color(hue(c, 0.42 * k))
+            rk.glow_at(mut g, a.glow, x, y, 25.0)
+            g.blend(.Alpha)
+        }
+    }
+}
+/// A point on the frame of the table: 0 is at the left below, 1 at the right.
+fn rim(k: f32) -> (f32, f32) {
+    let (side, bow): (f32, f32) = (620.0, 226.2)
+    let s = k * (side * 2.0 + bow * 2.0 + 228.0)
+    if s < side { return (27.0, 786.0 - s) }
+    if s < side + bow { let q = (s - side) / bow * 1.5708; return (166.0 - std.f32.cos(q) * 139.0, 166.0 - std.f32.sin(q) * 139.0) }
+    if s < side + bow + 228.0 { return (166.0 + s - side - bow, 27.0) }
+    if s < side + bow * 2.0 + 228.0 { let q = (s - side - bow - 228.0) / bow * 1.5708; return (394.0 + std.f32.sin(q) * 139.0, 166.0 - std.f32.cos(q) * 139.0) }
+    (533.0, 166.0 + s - side - bow * 2.0 - 228.0)
+}
+
+fn Show.draw_ball(s: Show, mut g: b2d.Game, a: Art, id: u32, b: Ball, z: f32) needs { b2d.Host } {
+    let size = BALL * (1.0 + 0.12 * b.h) * (if b.mode == .Held { rk.clamp(b.wait * 3.0, 0.72, 0.92) } else { 1.0 })
+    let img = a.floor[id.to_u64()]
+    let k: f32 = 1.5
+    g.shader(a.metal)
+    g.shader_value(a.metal, 0, b.x / 560.0, b.y / 960.0, BALL / 560.0, BALL / 960.0)
+    g.shader_value(a.metal, 1, 1.6 / (size * z), 0.0, 0.0, 0.0)
+    let c = b2d.hex(color_of(id))
+    g.shader_value(a.metal, 2, c.r, c.g, c.b, 1.0)
+    let o = size * 1.12
+    let u = BALL * 1.12 * k
+    let (cu, cv) = (b.x * k, b.y * k)
+    // The picture ends at its edge, so a ball at the border takes a part of the floor beside it.
+    g.quad(img, b2d.Corner { x: b.x - o, y: b.y - o, u: cu - u, v: cv - u }, b2d.Corner { x: b.x + o, y: b.y - o, u: cu + u, v: cv - u }, b2d.Corner { x: b.x + o, y: b.y + o, u: cu + u, v: cv + u }, b2d.Corner { x: b.x - o, y: b.y + o, u: cu - u, v: cv + u })
+    g.no_shader()
+}
+fn draw_shadow(mut g: b2d.Game, b: Ball) needs { b2d.Host } {
+    if b.mode == .Held { return }
+    g.color(b2d.hex(0x000000).with_alpha(0.42 - 0.16 * b.h))
+    let far = 4.0 + 13.0 * b.h
+    g.ellipse(b.x + far * 0.7, b.y + far, BALL * 1.02, BALL * 0.96)
+}
+
+/// A flash of electricity between two points.
+fn bolt(mut g: b2d.Game, x0: f32, y0: f32, x1: f32, y1: f32, t: f32, k: f32, c: u32) needs { b2d.Host } {
+    let n: u32 = 7
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let l = rk.max(1.0, std.f32.hypot(dx, dy))
+    let step = std.f32.floor(t * 24.0)
+    for pass in 0..3u32 {
+        g.line_width(match pass { 0 => 11.0, 1 => 5.0, _ => 2.0 })
+        g.color(match pass { 0 => hue(c, 0.22 * k), 1 => hue(c, 0.8 * k), _ => hue(WHITE, k) })
+        let (px, py) = (x0, y0)
+        for i in 1..n + 1 {
+            let q = i.to_f32() / n.to_f32()
+            let off = if i == n { 0.0 } else { (b2d.noise(i.to_f32() * 7.3 + step * 3.1, x0, 5) - 0.5) * l * 0.42 }
+            let (nx, ny) = (x0 + dx * q - dy / l * off, y0 + dy * q + dx / l * off)
+            g.line(px, py, nx, ny)
+            px = nx
+            py = ny
+        }
+    }
+}
+
+/// The arms of the octopus lie on the floor, and their ends are bumpers.
+fn draw_arms(mut g: b2d.Game, w: World, t: f32) needs { b2d.Host } {
+    for pass in 0..4u32 {
+        for i in 0..w.movers.len() {
+            let m = w.movers[i]
+            let (dx, dy) = (m.x - 250.0, m.y - 214.0)
+            let l = rk.max(1.0, std.f32.hypot(dx, dy))
+            let (nx, ny) = (-dy / l, dx / l)
+            let long = if m.on { 1.0 } else { 0.55 }
+            for k in 0..15u32 {
+                let q = k.to_f32() / 14.0
+                let bend = std.f32.sin(q * 3.1416 + 0.4) * std.f32.sin(t * 1.6 + i.to_f32() * 1.1) * 13.0 * (1.0 - q * 0.4)
+                let (x, y) = (250.0 + dx * q * long + nx * bend * (1.0 - q * q), 214.0 + dy * q * long + ny * bend * (1.0 - q * q))
+                let r = rk.mix(21.0, 10.5, q)
+                if pass == 0 { g.color(b2d.hex(0x000000).with_alpha(0.10)); g.circle(x + 5.0, y + 9.0, r) }
+                if pass == 1 { g.color(b2d.hex(rk.INK)); g.circle(x, y, r + 4.5) }
+                if pass == 2 { g.color(b2d.hex(0xFF6A5A)); g.circle(x, y, r) }
+                if pass == 3 && k % 2 == 1 && k > 4 { g.color(b2d.hex(0xFFD0C0)); g.circle(x + nx * r * 0.45, y + ny * r * 0.45, r * 0.24) }
+            }
+        }
+    }
+}
+
+/// The monster lies on its bed. Each part that was hit wakes up.
+fn draw_monster(mut g: b2d.Game, a: Art, w: World, r: Rules, s: Show, t: f32) needs { b2d.Host } {
+    let on: [bool; 5] = [false, false, false, false, false]
+    for q in w.t.targets { if q.bank == 1 { on[q.n.to_u64()] = !q.up } }
+    let final_ = r.mission == 4 || (r.multi && r.table == 1)
+    let live = { let n: u32 = 0; for i in 0..5u64 { if on[i] || final_ { n += 1 } }; n }
+    let cold = b2d.hex(0x7E97A6)
+    let warm = b2d.hex(WHITE)
+    // Its order: left arm, legs, heart, head, right arm.
+    let up = if final_ { 5.0 * wave(t * 5.0) } else { 0.0 }
+    let jerk = fn_jerk(r, t)
+    let tone = if on[1] || final_ { warm } else { cold }
+    g.color(tone)
+    rk.put_with(mut g, a.p[A_M_LEGS], 268.0, 283.0, jerk[1] * 0.10 + (if final_ { std.f32.sin(t * 9.0) * 0.06 } else { 0.0 }), 0.92, 0.92)
+    g.color(if on[2] || final_ { warm } else { cold })
+    rk.put_with(mut g, a.p[A_M_CHEST], 240.0, 283.0 - up * 0.3, 1.5708 * 0.0 + jerk[2] * 0.05, 0.92, 0.98 + jerk[2] * 0.06)
+    if on[2] || final_ {
+        let beat = 1.0 + 0.3 * rk.max(0.0, std.f32.sin(t * 7.0))
+        shine(mut g, a, 251.0, 290.0, 42.0 * beat, 0xFF3F6C, 0.9)
+        g.color(warm)
+        rk.put_with(mut g, a.p[A_M_HEART], 251.0, 291.0, 0.0, beat, beat)
+    }
+    g.color(if on[0] || final_ { warm } else { cold })
+    rk.put_with(mut g, a.p[A_M_ARM], 214.0, 268.0, 2.5 + jerk[0] * 0.5 + (if final_ { std.f32.sin(t * 8.0) * 0.4 } else if on[0] { std.f32.sin(t * 2.0) * 0.08 } else { 0.0 }), 0.74, -0.74)
+    g.color(if on[4] || final_ { warm } else { cold })
+    rk.put_with(mut g, a.p[A_M_ARM], 262.0, 266.0, -0.62 - jerk[4] * 0.5 + (if final_ { std.f32.sin(t * 8.0 + 2.0) * 0.4 } else if on[4] { std.f32.sin(t * 2.3) * 0.08 } else { 0.0 }), 0.74, 0.74)
+    g.color(if on[3] || final_ { warm } else { cold })
+    let turn = jerk[3] * 0.2 + (if final_ { std.f32.sin(t * 6.0) * 0.12 } else { 0.0 })
+    rk.put_with(mut g, a.p[A_M_HEAD], 240.0, 246.0 - up, turn, 0.86, 0.86)
+    if on[3] || final_ { rk.put_with(mut g, a.p[A_M_EYES], 240.0, 241.0 - up, turn, 0.86, 0.86) } else { rk.put_with(mut g, a.p[A_M_LIDS], 240.0, 242.0 - up, turn, 0.86, 0.86) }
+    if live > 0 { shine(mut g, a, 250.0, 280.0, 60.0 + live.to_f32() * 22.0, 0x7DFF5A, 0.10 + 0.07 * live.to_f32()) }
+    g.color(warm)
+    if s.storm > 0.3 && live > 2 { bolt(mut g, 210.0, 236.0, 300.0, 280.0, t, s.storm, 0x9FF5FF) }
+}
+fn fn_jerk(r: Rules, t: f32) -> [f32; 5] {
+    let j: [f32; 5] = [0.0, 0.0, 0.0, 0.0, 0.0]
+    for i in 0..5u64 { if r.alive[i] < 0.6 && r.table == 1 { j[i] = std.f32.sin(t * 40.0) * (1.0 - r.alive[i] / 0.6) } }
+    j
+}
+
+/// The table with everything on it, in units of the table.
+fn draw_table(mut g: b2d.Game, a: Art, w: World, r: Rules, s: Show, z: f32, t: f32) needs { b2d.Host } {
+    let id = r.table
+    let n = id.to_u64()
+    g.color(b2d.hex(WHITE))
+    if r.tilted { g.color(b2d.hex(0x5A5470)) }
+    g.place(a.floor[n], b2d.Place { x: 0.0, y: 0.0, sx: 0.6666667, sy: 0.6666667 })
+    g.color(b2d.hex(WHITE))
+
+    // What turns on the floor.
+    if id == 0 {
+        rk.put_with(mut g, a.p[A_DISC], 262.0, 205.0, w.turn, 0.92, 0.92)
+        shine(mut g, a, 262.0, 205.0, 150.0, 0xFFC83B, 0.20 + 0.10 * w.turn_speed)
+        g.color(b2d.hex(WHITE))
+    }
+    if id == 2 {
+        rk.put_with(mut g, a.p[A_WHIRL], 392.0, 372.0, t * 3.2, 0.98, 0.98)
+        g.color(hue(WHITE, 0.6))
+        rk.put_with(mut g, a.p[A_WHIRL], 392.0, 372.0, t * 4.6, 0.55, 0.55)
+        g.color(b2d.hex(0x020A20))
+        g.circle(392.0, 372.0, 13.0)
+        g.color(b2d.hex(WHITE))
+        rk.put_with(mut g, a.p[A_GOLD], 66.0, 424.0, 0.0, 0.85, 0.85)
+        if w.t.holes[0].open { shine(mut g, a, 66.0, 420.0, 80.0, 0xFFD23B, 0.7 + 0.3 * wave(t * 6.0)) }
+        draw_arms(mut g, w, t)
+    }
+    if id == 1 {
+        g.color(b2d.hex(WHITE))
+        rk.put_with(mut g, a.p[A_FAN], 466.0, 420.0, s.fan, 0.82, 0.82)
+        if w.t.holes[0].open { shine(mut g, a, 254.0, 336.0, 110.0, 0x7DFF5A, 0.6 + 0.4 * wave(t * 6.0)) }
+    }
+    draw_lamps(mut g, a, w, r, t)
+    g.color(b2d.hex(WHITE))
+
+    // Targets: they fall, or they shake.
+    for q in w.t.targets {
+        let shake = if q.age < 0.25 { std.f32.sin(q.age * 90.0) * (0.25 - q.age) * 14.0 } else { 0.0 }
+        let side: f32 = if q.nx < 0.0 || q.x > 260.0 { 1.0 } else { -1.0 }
+        if q.bank == 2 {
+            let k = if q.up { 0.0 } else { rk.pop(q.age * 4.0) }
+            rk.put_with(mut g, a.p[A_LID], 66.0, 440.0 - 32.0 * k + shake, 0.0, 1.0, 1.0 - 0.45 * k)
+            continue
+        }
+        if id == 1 && q.bank == 1 {
+            if q.up { rk.put_with(mut g, a.p[A_PLATE], q.x, q.y + shake * 0.4, 0.0, 1.0, 1.0) } else { g.color(hue(0x000000, 0.4)); g.round_rect(q.x - 13.0, q.y - 3.0, 26.0, 6.0, 3.0); g.color(b2d.hex(WHITE)) }
+            continue
+        }
+        let face = match id { 0 => if q.bank == 0 { A_TICKET } else { A_BOTTLE }, 1 => A_LEVER, _ => if q.bank == 0 { A_STARFISH } else { A_CLAM } }
+        if q.up { rk.put_with(mut g, a.p[face], q.x + shake * side + side * 3.0, q.y, 0.0, 0.92, 0.92) } else {
+            let k = rk.clamp(q.age * 5.0, 0.0, 1.0)
+            g.color(hue(WHITE, 1.0 - 0.72 * k))
+            rk.put_with(mut g, a.p[face], q.x + 5.0 + 6.0 * k, q.y + 4.0 * k, 1.4 * k, 0.92, 0.92 * (1.0 - 0.3 * k))
+            g.color(b2d.hex(WHITE))
+            if id == 0 && q.bank == 1 { rk.put_with(mut g, a.p[A_RING], q.x + 4.0, q.y + 4.0 - 46.0 * (1.0 - rk.smooth(q.age * 3.0)), 0.0, 0.8, 0.8) }
+        }
+    }
+    for q in w.t.spins {
+        let k = std.f32.cos(q.angle)
+        let x = (q.x1 + q.x2) * 0.5
+        g.color(b2d.hex(rk.INK))
+        g.line_width(5.0)
+        g.line(q.x1, q.y1, q.x2, q.y1)
+        g.color(b2d.hex(WHITE).mix(b2d.hex(0x7A6A8A), rk.max(0.0, -k) * 0.7))
+        rk.put_with(mut g, a.p[A_SPIN0 + n], x, q.y1, 0.0, 0.92, rk.max(0.16, std.f32.abs(k)))
+        if std.f32.abs(q.speed) > 8.0 { shine(mut g, a, x, q.y1, 46.0, color_of(id), 0.6) }
+        g.color(b2d.hex(WHITE))
+    }
+
+    for b in w.balls { if b.mode != .Path { draw_shadow(mut g, b) } }
+    // The trail is light.
+    g.blend(.Add)
+    for d in s.trail {
+        let k = 1.0 - d.age / 0.22
+        g.color(hue(color_of(id), 0.20 * k * k))
+        g.circle(d.x, d.y, BALL * (0.35 + 0.6 * k))
+    }
+    g.blend(.Alpha)
+    g.color(b2d.hex(WHITE))
+    for f in w.t.flips {
+        let k = f.long / 80.0
+        let side: f32 = if f.side == 1 { 1.0 } else { 1.0 }
+        g.color(hue(0x000000, 0.34))
+        let (sin, cos) = std.f32.sin_cos(f.angle)
+        g.line_width(17.0 * k)
+        g.line(f.x + 5.0, f.y + 9.0, f.x + 5.0 + cos * f.long, f.y + 9.0 + sin * f.long)
+        g.color(if r.tilted { b2d.hex(0x7A7090) } else { b2d.hex(WHITE) })
+        rk.put_with(mut g, a.p[A_FLIP0 + n], f.x, f.y, f.angle, k, k * side * (if f.side == 1 { -1.0 } else { 1.0 }))
+    }
+    // Bumpers behind the balls, then the balls, then the bumpers before them.
+    if id == 0 && !hides(w, 262.0, 205.0) { rk.put(mut g, a.p[A_POLE], 262.0, 205.0) }
+    draw_bumps(mut g, a, w, r, s, t, false)
+    g.color(b2d.hex(WHITE))
+    for b in w.balls { if b.mode != .Path { s.draw_ball(mut g, a, id, b, z) } }
+    if id == 0 && hides(w, 262.0, 205.0) { rk.put(mut g, a.p[A_POLE], 262.0, 205.0) }
+    draw_bumps(mut g, a, w, r, s, t, true)
+    g.color(b2d.hex(WHITE))
+
+    // Slingshots jump when they hit.
+    for i in 0..2u64 {
+        let k = rk.max(0.0, 1.0 - r.alive[3 + i] * 6.0)
+        let (x, sx): (f32, f32) = if i == 0 { (98.0, 1.0) } else { (422.0, -1.0) }
+        rk.put_with(mut g, a.p[A_SLING0 + n], x + k * 5.0 * sx, 668.0 - k * 2.0, 0.0, sx * (1.0 + 0.08 * k), 1.0 + 0.04 * k)
+        if k > 0.0 { shine(mut g, a, x + 28.0 * sx, 728.0, 90.0, color_of(id), k); g.color(b2d.hex(WHITE)) }
+    }
+    if id == 0 { draw_clown(mut g, a, w, r, s, t) }
+    if id == 1 { draw_monster(mut g, a, w, r, s, t) }
+    if id == 2 {
+        for b in r.bubbles {
+            let k = if b.pop >= 0.0 { 1.0 + b.pop * 4.0 } else { rk.pop(b.age * 3.0) + 0.05 * std.f32.sin(b.age * 5.0) }
+            g.color(hue(WHITE, if b.pop >= 0.0 { rk.max(0.0, 1.0 - b.pop * 4.0) } else if r.mission == 1 { 1.0 } else { 0.8 }))
+            rk.put_with(mut g, a.p[A_BUBBLE], b.x, b.y, std.f32.sin(b.age) * 0.2, k * b.r / 18.0, (2.0 - k) * b.r / 18.0 * (if b.pop >= 0.0 { 1.0 } else { 1.0 }))
+        }
+        g.color(b2d.hex(WHITE))
+    }
+
+    // The ramps above the table, with the balls on them. A tube lies over its ball.
+    for b in w.balls { if b.mode == .Path { draw_shadow(mut g, b) } }
+    g.color(b2d.hex(WHITE))
+    let over = id == 1
+    if over { for b in w.balls { if b.mode == .Path { s.draw_ball(mut g, a, id, b, z) } } }
+    g.color(hue(WHITE, if id == 0 { 1.0 } else { 0.94 }))
+    if id == 0 { rk.put(mut g, a.p[A_RAMP0B], 0.0, 0.0); draw_train(mut g, a, w, r, s, t); rk.put(mut g, a.p[A_RAMP0A], 0.0, 0.0) }
+    if id == 1 { rk.put(mut g, a.p[A_RAMP1B], 0.0, 0.0); rk.put(mut g, a.p[A_RAMP1A], 0.0, 0.0) }
+    if id == 2 { rk.put(mut g, a.p[A_RAMP2A], 0.0, 0.0); rk.put(mut g, a.p[A_RAMP2B], 0.0, 0.0) }
+    g.color(b2d.hex(WHITE))
+    if id == 2 { rk.put_with(mut g, a.p[A_EEL_HEAD], 408.0, 346.0, 2.25 + 0.06 * std.f32.sin(t * 2.0), 0.72, 0.72) }
+    if !over { for b in w.balls { if b.mode == .Path { s.draw_ball(mut g, a, id, b, z) } } }
+    g.color(if r.tilted { b2d.hex(0x8A80A0) } else { b2d.hex(WHITE) })
+    rk.put(mut g, a.p[A_APRON0 + n], 0.0, 0.0)
+
+    // The plunger.
+    let pull = w.pull * 26.0
+    g.color(b2d.hex(rk.INK))
+    g.round_rect(513.0, 903.0 + pull, 22.0, 12.0, 4.0)
+    g.color(b2d.hex(0xC9D4E6))
+    g.round_rect(516.0, 905.0 + pull, 16.0, 7.0, 3.0)
+    g.color(b2d.hex(rk.INK))
+    g.rect(520.0, 914.0 + pull, 8.0, 46.0)
+    g.color(b2d.hex(0xFF5A7D))
+    for i in 0..4u32 { let y = 918.0 + pull + i.to_f32() * (11.0 - pull * 0.16); g.round_rect(513.0, y, 22.0, 4.0, 2.0) }
+    if w.pull > 0.0 {
+        g.color(b2d.hex(0xFFE14A).mix(b2d.hex(0xFF4338), w.pull))
+        g.round_rect(508.0, 880.0 - 240.0 * w.pull, 5.0, 240.0 * w.pull, 2.0)
+    }
+
+    // Sparks and the points that fly up.
+    g.blend(.Add)
+    for q in r.sparks {
+        let k = 1.0 - q.age / q.long
+        g.color(hue(q.color, k))
+        g.line_width(q.size * k + 0.6)
+        g.line(q.x, q.y, q.x - q.vx * 0.035, q.y - q.vy * 0.035)
+    }
+    if r.flash > 0.0 {
+        g.color(hue(r.flash_color, 0.30 * r.flash))
+        g.round_rect(14.0, 14.0, 532.0, 1120.0, 152.0)
+    }
+    g.blend(.Alpha)
+}
+fn hides(w: World, x: f32, y: f32) -> bool {
+    for b in w.balls { if std.f32.abs(b.x - x) < 42.0 && b.y < y && b.y > y - 62.0 { return true } }
+    false
+}
+fn draw_bumps(mut g: b2d.Game, a: Art, w: World, r: Rules, s: Show, t: f32, front: bool) needs { b2d.Host } {
+    let id = r.table
+    if id == 1 && !front {
+        // Light jumps between the coils.
+        for i in 0..3u64 {
+            let (p, q) = (w.t.bumpers[i], w.t.bumpers[(i + 1) % 3])
+            let hot = p.hit < 0.35 || q.hit < 0.35
+            let k: f32 = if hot { 1.0 } else if b2d.noise(t * 2.2 + i.to_f32() * 9.0, 3.0, 8) > 0.62 { 0.7 } else { 0.0 }
+            if k > 0.0 { bolt(mut g, p.x, p.y - 38.0, q.x, q.y - 38.0, t + i.to_f32(), k, 0x7DF3FF) }
+        }
+        g.color(b2d.hex(WHITE))
+    }
+    for i in 0..w.t.bumpers.len() {
+        let m = w.t.bumpers[i]
+        if hides(w, m.x, m.y) != front { continue }
+        let k = rk.max(0.0, 1.0 - m.hit * 5.0)
+        if id == 1 {
+            rk.put_with(mut g, a.p[A_COIL], m.x, m.y, 0.0, 1.0 + 0.16 * k, 1.0 - 0.10 * k)
+            shine(mut g, a, m.x, m.y - 38.0, 36.0 + 60.0 * k, 0x7DF3FF, 0.5 + 0.5 * k)
+            g.color(b2d.hex(WHITE))
+        } else { draw_octopus(mut g, a, w, r, s, t, k) }
+    }
+    for i in 0..w.movers.len() {
+        let m = w.movers[i]
+        if !m.on || hides(w, m.x, m.y) != front { continue }
+        let k = rk.max(0.0, 1.0 - m.hit * 5.0)
+        let hop = if id == 0 { 4.0 * wave(t * 4.0 + i.to_f32() * 2.1) } else { 0.0 }
+        rk.put_with(mut g, a.p[if id == 0 { A_HORSE } else { A_SUCKER }], m.x, m.y - hop * 0.4, if id == 0 { std.f32.sin(t * 4.0 + i.to_f32()) * 0.06 } else { 0.0 }, 1.0 + 0.2 * k, 1.0 + 0.2 * k)
+        if k > 0.0 { shine(mut g, a, m.x, m.y, 74.0, if id == 0 { 0xFFC83B } else { 0xFF7DB0 }, k); g.color(b2d.hex(WHITE)) }
+    }
+}
+fn draw_octopus(mut g: b2d.Game, a: Art, w: World, r: Rules, s: Show, t: f32, k: f32) needs { b2d.Host } {
+    let mad = r.mission == 4
+    let swell = 1.0 + 0.03 * std.f32.sin(t * 2.2) + 0.10 * k
+    let (x, y): (f32, f32) = (250.0, 214.0)
+    g.color(b2d.hex(WHITE).mix(b2d.hex(0xFF6A6A), if mad { 0.4 * wave(t * 9.0) } else { 0.0 }))
+    rk.put_with(mut g, a.p[A_OCTO], x, y, 0.02 * std.f32.sin(t * 1.3), swell, 2.0 - swell)
+    g.color(b2d.hex(WHITE))
+    // Its eyes go with the ball.
+    let (bx, by): (f32, f32) = if w.balls.len() > 0 { (w.balls[0].x, w.balls[0].y) } else { (260.0, 700.0) }
+    let l = rk.max(1.0, std.f32.hypot(bx - x, by - y))
+    for side in [-1.0f32, 1.0] {
+        let (ex, ey) = (x + side * 17.0, y - 6.0)
+        if s.blink < 0.0 || k > 0.3 { rk.put(mut g, a.p[A_OCTO_LID], ex, ey) } else {
+            rk.put(mut g, a.p[A_OCTO_EYE], ex, ey)
+            rk.put(mut g, a.p[A_OCTO_PUPIL], ex + (bx - x) / l * 5.0, ey + (by - y) / l * 7.0)
+        }
+        if mad {
+            g.color(b2d.hex(rk.INK))
+            g.line_width(6.0)
+            g.line(ex - side * 14.0, ey - 12.0, ex + side * 13.0, ey - 21.0)
+            g.color(b2d.hex(WHITE))
+        }
+    }
+    rk.put_with(mut g, a.p[A_OCTO_MOUTH], x, y + 19.0, 0.0, 1.0 + 0.3 * k, (if mad { -1.0 } else { 1.0 }) * (1.0 + 0.6 * k))
+}
+fn draw_clown(mut g: b2d.Game, a: Art, w: World, r: Rules, s: Show, t: f32) needs { b2d.Host } {
+    let mad = r.mission == 4
+    let laugh = r.mood > 0.4 || mad
+    let hop = if laugh { std.f32.abs(std.f32.sin(t * 13.0)) * 4.0 } else { std.f32.sin(t * 2.0) * 1.2 }
+    let y = 352.0 - hop
+    if s.gulp < 0.12 {
+        rk.put_with(mut g, a.p[A_TEETH], 262.0, 376.0, 0.0, 0.92, 0.94)
+    }
+    rk.put(mut g, a.p[A_CLOWN], 262.0, y)
+    let (bx, by): (f32, f32) = if w.balls.len() > 0 { (w.balls[0].x, w.balls[0].y) } else { (260.0, 700.0) }
+    let l = rk.max(1.0, std.f32.hypot(bx - 262.0, by - 322.0))
+    for side in [-1.0f32, 1.0] {
+        if s.blink < 0.0 {
+            g.color(b2d.hex(0x8FE0FF))
+            g.ellipse(262.0 + side * 14.0, y - 30.0, 8.0, 10.0)
+            g.color(b2d.hex(rk.INK))
+            g.line_width(3.5)
+            g.line(262.0 + side * 14.0 - 7.0, y - 27.0, 262.0 + side * 14.0 + 7.0, y - 27.0)
+        } else {
+            g.color(b2d.hex(if mad { 0xFF2F4F } else { rk.INK }))
+            g.circle(262.0 + side * 14.0 + (bx - 262.0) / l * 3.5, y - 30.0 + (by - 322.0) / l * 4.5, 4.4)
+            g.color(b2d.hex(WHITE))
+            g.circle(262.0 + side * 14.0 + (bx - 262.0) / l * 3.5 - 1.4, y - 32.0 + (by - 322.0) / l * 4.5, 1.6)
+        }
+    }
+    g.color(b2d.hex(WHITE))
+    rk.put_with(mut g, a.p[A_NOSE], 262.0, y - 12.0, 0.0, 1.0 + 0.1 * wave(t * 6.0), 1.0 + 0.1 * wave(t * 6.0))
+    if laugh || r.mission < 0 { shine(mut g, a, 262.0, y - 12.0, 44.0, 0xFF2F4F, 0.5 + 0.5 * wave(t * 6.0)) }
+    g.color(b2d.hex(WHITE))
+}
+/// The ghost train goes round on its track, when the ball is not there.
+fn draw_train(mut g: b2d.Game, a: Art, w: World, r: Rules, s: Show, t: f32) needs { b2d.Host } {
+    let p = r.players[r.now]
+    let long = w.t.paths[1].long
+    let cars: u32 = if p.lit || r.mission == 0 || r.multi || r.mission == 4 { 3 } else { 0 }
+    let from: f32 = 170.0
+    if cars == 0 { return }
+    for k in 0..cars {
+        let at = from + std.f32.rem_euclid(s.train * 1.6 + 600.0 - k.to_f32() * 60.0, long - 330.0)
+        for b in w.balls { if b.mode == .Path && b.at == 1 { return } }
+        let (x, y, _, dx, dy) = w.t.paths[1].at(at)
+        let angle = std.f32.atan2(dy, dx)
+        rk.put_with(mut g, a.p[if k == 0 { A_TRAIN } else { A_WAGON }], x, y, angle, 0.72, 0.72)
+        if k == 0 { shine(mut g, a, x + dx * 30.0, y + dy * 30.0, 40.0, 0xFFE14A, 0.8) }
+        g.color(b2d.hex(WHITE))
+        if k > 0 { rk.put_with(mut g, a.p[if k == 1 { A_GHOST } else { A_GHOST2 }], x, y - 9.0 + std.f32.sin(t * 5.0 + k.to_f32()) * 2.0, 0.0, 0.52, 0.52) }
+    }
+}

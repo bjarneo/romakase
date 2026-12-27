@@ -1,0 +1,143 @@
+/// All sounds. The ball makes a sound for each thing that happens to it.
+namespace game
+
+struct Sounds {
+    putt: b2d.Sound
+    wall: b2d.Sound
+    wood: b2d.Sound
+    bump: b2d.Sound
+    gum: b2d.Sound
+    jelly: b2d.Sound
+    sand: b2d.Sound
+    splash: b2d.Sound
+    goo: b2d.Sound
+    cup: b2d.Sound
+    ding: b2d.Sound
+    boost: b2d.Sound
+    swing: b2d.Sound
+    pipe: b2d.Sound
+    exit: b2d.Sound
+    fire: b2d.Sound
+    land: b2d.Sound
+    knock: b2d.Sound
+    tick: b2d.Sound
+    choose: b2d.Sound
+    turn: b2d.Sound
+    clap: b2d.Sound
+    sad: b2d.Sound
+    win: b2d.Sound
+    fan: b2d.Sound
+    /// Loops: the ball on the ground, the sound that rises at the cup, the bar of the power, and the fuse.
+    roll: b2d.Loop
+    rise: b2d.Loop
+    load: b2d.Loop
+    /// How loud the loops are now, and the pitch of two of them.
+    roll_now: f32
+    rise_now: f32
+    rise_pitch: f32
+    load_now: f32
+    load_pitch: f32
+    /// Sounds of the title are quiet.
+    all: f32
+}
+
+fn Sounds.load(mut g: b2d.Game) -> Sounds needs { b2d.Host } fails { b2d.Error } {
+    // The ball on grass: soft noise. It repeats after one second without a step.
+    let rate: i32 = 22050
+    let dice = b2d.Random.new(5)
+    let noise: Vec<f32> = []
+    for _ in 0..22050u32 { noise.push(dice.range(-1.0, 1.0)) }
+    let grass: Vec<i16> = []
+    let (a, b): (f32, f32) = (0.0, 0.0)
+    for round in 0..2u32 {
+        for i in 0..22050u64 {
+            a += (noise[i] - a) * 0.16
+            b += (a - b) * 0.03
+            if round == 1 { grass.push(((a - b) * 21000.0).to_i16()) }
+        }
+    }
+    // A soft tone with two overtones: whole turns in a second, so that it repeats well.
+    let tone: Vec<i16> = []
+    for i in 0..22050u32 {
+        let t = i.to_f32() / 22050.0 * TAU
+        let v = std.f32.sin(t * 220.0) * 0.6 + std.f32.sin(t * 440.0) * 0.22 + std.f32.sin(t * 660.0) * 0.10 + std.f32.sin(t * 221.0) * 0.3
+        tone.push((v * (0.8 + 0.2 * std.f32.sin(t * 8.0)) * 12000.0).to_i16())
+    }
+    let hum: Vec<i16> = []
+    for i in 0..22050u32 {
+        let t = i.to_f32() / 22050.0 * TAU
+        hum.push(((std.f32.sin(t * 180.0) * 0.7 + std.f32.sin(t * 360.0) * 0.25) * 11000.0).to_i16())
+    }
+    let quiet = b2d.Play { volume: 0.0 }
+    let (s1, s2, s3) = (g.make_sound(rate, 1, move grass), g.make_sound(rate, 1, move tone), g.make_sound(rate, 1, move hum))
+    let (roll, rise, load) = (g.play_loop(s1, quiet), g.play_loop(s2, quiet), g.play_loop(s3, quiet))
+    Sounds {
+        putt: g.load_sound("putt.ogg")?, wall: g.load_sound("wall.ogg")?, wood: g.load_sound("wood.ogg")?, bump: g.load_sound("bump.ogg")?, gum: g.load_sound("gum.ogg")?, jelly: g.load_sound("jelly.ogg")?
+        sand: g.load_sound("sand.ogg")?, splash: g.load_sound("splash.ogg")?, goo: g.load_sound("goo.ogg")?, cup: g.load_sound("cup.ogg")?, ding: g.load_sound("ding.ogg")?, boost: g.load_sound("boost.ogg")?
+        swing: g.load_sound("swing.ogg")?, pipe: g.load_sound("pipe.ogg")?, exit: g.load_sound("exit.ogg")?, fire: g.load_sound("fire.ogg")?, land: g.load_sound("land.ogg")?, knock: g.load_sound("knock.ogg")?
+        tick: g.load_sound("tick.ogg")?, choose: g.load_sound("choose.ogg")?, turn: g.load_sound("turn.ogg")?, clap: g.load_sound("clap.ogg")?, sad: g.load_sound("sad.ogg")?, win: g.load_sound("win.ogg")?, fan: g.load_sound("fan.ogg")?
+        roll, rise, load, roll_now: 0.0, rise_now: 0.0, rise_pitch: 1.0, load_now: 0.0, load_pitch: 1.0, all: 1.0
+    }
+}
+
+fn Sounds.say(s: Sounds, mut g: b2d.Game, what: b2d.Sound, volume: f32, pitch: f32) needs { b2d.Host } {
+    if s.all <= 0.02 { return }
+    g.play_with(what, b2d.Play { volume: rk.min(1.0, volume) * s.all, pitch: pitch * g.random(0.94, 1.06) })
+}
+/// The loops follow what the game asks for in this frame.
+fn Sounds.update(mut s: Sounds, mut g: b2d.Game, dt: f32, roll: f32, rise: f32, rise_pitch: f32, load: f32, load_pitch: f32) needs { b2d.Host } {
+    let k = rk.ease(14.0, dt)
+    s.roll_now += (roll - s.roll_now) * k
+    s.rise_now += (rise - s.rise_now) * k
+    s.rise_pitch += (rise_pitch - s.rise_pitch) * k
+    s.load_now += (load - s.load_now) * rk.ease(30.0, dt)
+    s.load_pitch = load_pitch
+    g.change_loop(s.roll, b2d.Play { volume: s.roll_now * s.all, pitch: 0.7 + s.roll_now * 1.1 })
+    g.change_loop(s.rise, b2d.Play { volume: s.rise_now * s.all, pitch: s.rise_pitch })
+    g.change_loop(s.load, b2d.Play { volume: s.load_now * s.all, pitch: s.load_pitch })
+}
+
+/// The sounds and the sparks for what a ball did in one step.
+fn Match.tell(mut m: Match, mut g: b2d.Game, s: Sounds, b: Ball, i: u64) needs { b2d.Host } {
+    if b.ev == 0 { return }
+    let hard = rk.clamp(b.hard / 620.0, 0.0, 1.0)
+    let theme = m.stage.h.theme
+    let quiet: f32 = if i == m.turn || m.mode == .Round { 1.0 } else { 0.45 }
+    if b.at < m.stage.hits.len() { m.stage.hits[b.at] = 1.0 }
+    if b.ev & E_WALL != 0 && b.hard > 12.0 {
+        s.say(mut g, if theme == 1 { s.wood } else { s.wall }, (0.12 + hard * 0.85) * quiet, if theme == 2 { 1.35 } else if theme == 3 { 1.2 } else { 1.0 })
+        m.players[i].f.squash = rk.min(1.0, hard * 1.3)
+        if b.hard > 150.0 { m.stage.burst(mut g, .Puff, b.x, b.y, 3, 60.0, hue(0xFFFFFF)) }
+        if b.hard > 380.0 { m.shake.add(3.0) }
+    }
+    if b.ev & E_POST != 0 && b.hard > 12.0 { s.say(mut g, s.wood, (0.2 + hard) * quiet, 1.1); m.players[i].f.squash = rk.min(1.0, hard * 1.3); m.stage.burst(mut g, .Star, b.x, b.y, 2, 90.0, hue(0xFFFFFF)) }
+    if b.ev & E_BUMP != 0 { s.say(mut g, if theme == 3 { s.gum } else { s.bump }, 0.7 * quiet, 1.0); m.players[i].f.squash = 1.0; m.stage.burst(mut g, .Star, b.x, b.y, 5, 190.0, hue(0xFFFFFF)); m.shake.add(3.0) }
+    if b.ev & E_MOVER != 0 && b.hard > 10.0 { s.say(mut g, s.wood, (0.25 + hard) * quiet, 0.85); m.players[i].f.squash = 0.8; m.stage.burst(mut g, .Star, b.x, b.y, 3, 120.0, hue(0xFFFFFF)) }
+    if b.ev & E_MOLE != 0 { s.say(mut g, s.bump, 0.6 * quiet, 1.4); m.players[i].f.squash = 1.0; m.stage.burst(mut g, .Star, b.x, b.y, 4, 150.0, hue(0xFFFFFF)) }
+    if b.ev & E_SAND != 0 { s.say(mut g, s.sand, (0.3 + hard) * quiet, 1.0); m.stage.burst(mut g, .Sand, b.x, b.y, 9, 110.0, hue(m.stage.ground.paint.sand)) }
+    if b.ev & E_BOOST != 0 { s.say(mut g, s.boost, 0.55 * quiet, 0.7); m.stage.burst(mut g, .Star, b.x, b.y, 3, 100.0, hue(0xFFFFFF)) }
+    if b.ev & E_PIPE != 0 { s.say(mut g, s.pipe, 0.8 * quiet, if theme == 2 { 1.4 } else { 1.0 }) }
+    if b.ev & E_EXIT != 0 { s.say(mut g, s.exit, 0.8 * quiet, 1.0); m.stage.burst(mut g, .Ring, b.x, b.y, 1, 0.0, hue(0xFFFFFF)) }
+    if b.ev & E_LOAD != 0 { s.say(mut g, s.pipe, 0.8 * quiet, 0.7) }
+    if b.ev & E_LOOP != 0 { s.say(mut g, s.boost, 0.6 * quiet, 0.5) }
+    if b.ev & E_FIRE != 0 {
+        s.say(mut g, s.fire, 0.9 * quiet, 1.0)
+        m.shake.add(9.0)
+        let q = m.stage.h.things[b.at]
+        m.stage.burst(mut g, .Puff, q.x, q.y - 20.0, 9, 130.0, hue(0xE8E4F0))
+        m.stage.burst(mut g, .Spark, q.x, q.y - 20.0, 7, 210.0, hue(0xFFC93C))
+        if m.stage.crowd.joy <= 0.0 { m.stage.crowd.clap = 1.2 }
+    }
+    if b.ev & E_JELLY != 0 { s.say(mut g, s.jelly, 0.9 * quiet, 1.0); m.players[i].f.squash = 1.0 }
+    if b.ev & E_JUMP != 0 { s.say(mut g, s.boost, 0.4 * quiet, 0.55); if m.stage.crowd.joy <= 0.0 { m.stage.crowd.clap = 0.9 } }
+    if b.ev & E_LAND != 0 { s.say(mut g, s.land, (0.2 + b.hard / 500.0) * quiet, 0.9); m.players[i].f.squash = 0.9; m.stage.burst(mut g, .Puff, b.x, b.y, 4, 70.0, hue(0xFFFFFF)) }
+    if b.ev & E_WET != 0 {
+        s.say(mut g, if theme == 3 { s.goo } else { s.splash }, 0.9 * quiet, if theme == 2 { 0.6 } else { 1.0 })
+        m.stage.splash = 0.0
+        m.stage.splash_x = b.x
+        m.stage.splash_y = b.y
+        m.stage.burst(mut g, .Drop, b.x, b.y, 12, 190.0, match theme { 2 => hue(0x9C86FF), 3 => hue(0x9A5C34), _ => hue(0xBFF0FF) })
+        m.stage.crowd.fright = 1.2
+    }
+    if b.ev & E_OUT != 0 { s.say(mut g, s.land, 0.5 * quiet, 0.7); m.stage.crowd.fright = 1.2; m.stage.burst(mut g, .Puff, b.x, b.y, 5, 80.0, hue(0xFFFFFF)) }
+}

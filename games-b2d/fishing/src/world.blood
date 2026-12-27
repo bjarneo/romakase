@@ -1,0 +1,401 @@
+/// What happens after each other: the days on the ice, the hut, the match of two players, and the last night.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Join, Who, Morning, Play, Haul, Hut, Evening, End, Duel, Score, Album }
+
+/// How long the flight of a fish to the bucket takes.
+const FLY: f32 = 0.55
+const HOURS: [f32; 5] = [0.3, 1.0, 1.9, 2.6, 2.9]
+const NIGHTS: [f32; 5] = [1.7, 2.3, 2.7, 3.0, 3.0]
+
+struct World {
+    screen: Screen
+    age: f32
+    t: f32
+    book: Book
+    /// The book as it was when the day began, for "Again".
+    dawn: str
+    dive: Dive
+    people: Vec<Person>
+    holes: Vec<f32>
+    /// A mood stays for some seconds.
+    hold: [f32; 2]
+    bored: f32
+    cat: u32
+    cat_for: f32
+    sky: Sky
+    /// The name of a new depth.
+    seen: u64
+    zone: u64
+    zone_age: f32
+    /// The catch lands on the ice: which one now, since when, and the card.
+    at: u64
+    fly: f32
+    card: bool
+    card_age: f32
+    fresh: bool
+    sold: u32
+    goal_age: f32
+    gift: u32
+    hut: Hut
+    menu: rk.Menu
+    /// The choice of a person.
+    two: bool
+    who: [u64; 2]
+    ready: [bool; 2]
+    /// The match.
+    round: u64
+    coins: [u32; 2]
+    seed: u64
+    /// The computer plays: 0 is no, and a number is how good it is.
+    bot: f32
+    bot_age: f32
+    log: str
+}
+fn World.new(l: Lake, move book: Book, seed: u64) -> World {
+    let w = World {
+        screen: .Title, age: 0.0, t: 0.0, book, dawn: "", dive: Dive.new(l, Gear {}, [0.0], false, 0.0, seed), people: [], holes: [0.0], hold: [0.0, 0.0], bored: 0.0, cat: 0, cat_for: 0.0
+        sky: Sky { hour: 1.0, weather: .Sun }, seen: 0, zone: 0, zone_age: 99.0, at: 0, fly: 0.0, card: false, card_age: 0.0, fresh: false, sold: 0, goal_age: 99.0, gift: 0, hut: Hut.new(Book.new(true), 0)
+        menu: rk.Menu.new(), two: false, who: [0, 1], ready: [false, false], round: 0, coins: [0, 0], seed, bot: 0.0, bot_age: 0.0, log: ""
+    }
+    w
+}
+
+fn World.go(mut w: World, s: Screen) { w.screen = s; w.age = 0.0; w.bot_age = 0.0 }
+fn World.one(mut w: World, who: u64) { w.people = [Person { who }]; w.holes = [0.0]; w.hold = [0.0, 0.0]; w.bored = 0.0 }
+fn World.new_dive(mut w: World, l: Lake) {
+    w.seed += 1
+    w.dive = Dive.new(l, w.book.gear(), [0.0], false, 0.0, w.seed)
+    w.one(w.book.who.to_u64())
+    let weather = w.book.weather()
+    let i = std.num.min(4, w.book.dive).to_u64()
+    w.sky = Sky { hour: if weather == .Northern { NIGHTS[i] } else { HOURS[i] }, weather }
+    w.seen = (w.book.deepest / 100).to_u64()
+    w.zone = 0
+    w.zone_age = 99.0
+}
+fn World.new_round(mut w: World, l: Lake) {
+    w.seed += 1
+    w.holes = [-170.0, 170.0]
+    w.dive = Dive.new(l, duel_gear(w.round), w.holes.view_of(), true, ROUNDS[w.round] * METRE, w.seed)
+    w.people = [Person { who: w.who[0] }, Person { who: w.who[1] }]
+    w.hold = [0.0, 0.0]
+    w.sky = Sky { hour: [1.0f32, 1.8, 2.7][w.round], weather: [Weather.Sun, Weather.Snow, Weather.Northern][w.round] }
+}
+/// The title shows a dive of the computer, each time in another depth.
+fn World.new_demo(mut w: World, l: Lake) {
+    w.seed += 1
+    let n = w.seed % 5
+    let g = Gear { reach: 12000.0, strength: 3.0, room: 13, lamp: 3, bait: 3, has_bell: false }
+    w.dive = Dive.new(l, g, [0.0], false, 0.0, w.seed)
+    w.one(w.seed % 4)
+    w.sky = Sky { hour: [2.4f32, 1.0, 2.8, 0.4, 1.9][n], weather: [Weather.Northern, Weather.Sun, Weather.Northern, Weather.Snow, Weather.Sun][n] }
+}
+
+/// A screen begins, while the picture is dark.
+fn World.enter(mut w: World, l: Lake, s: Screen, mut stage: Stage) {
+    match s {
+        .Title => { w.new_demo(l); w.menu = rk.Menu.new() }
+        .Who => { w.ready = [false, false]; w.who = if w.two { w.who } else { [w.book.who.to_u64(), 1] }; w.dive = Dive.new(l, Gear {}, [0.0], false, 0.0, w.seed); w.people = []; w.holes = [0.0]; w.sky = Sky { hour: 1.2, weather: .Sun } }
+        .Morning => { w.dawn = w.book.text(); w.gift = w.book.take_gift(); w.new_dive(l) }
+        .Play => w.new_dive(l)
+        .Hut => { w.hut = Hut.new(w.book, w.sold); w.sold = 0 }
+        .Album => { w.hut = Hut.new(w.book, 0); w.hut.book = true }
+        .Duel => { if w.screen != .Score { w.round = 0; w.coins = [0, 0] }; w.new_round(l) }
+        .End => { w.one(w.book.who.to_u64()); w.people = []; w.holes = [0.0]; w.dive = Dive.new(l, Gear {}, [0.0], false, 0.0, w.seed); w.sky = Sky { hour: 3.0, weather: .Northern } }
+        _ => {}
+    }
+    w.go(s)
+    stage.way = match s { .Morning | .Evening | .Score => 1, .End => 2, .Title => 3, _ => 0 }
+    stage.x = if s == .Title { 160.0 } else { 0.0 }
+    stage.y = if stage.way == 1 { -270.0 } else { -118.0 }
+    stage.zoom = if s == .End { 0.8 } else if s == .Duel { 1.12 } else { 1.3 }
+}
+
+/// Pause, then "Again": the day starts again, or the match.
+fn World.again(mut w: World) -> Screen {
+    if w.screen is .Duel | .Score { w.screen = .Title; return .Duel }
+    if w.dawn != "" { let silent = w.book.silent; w.book = Book.new(silent); w.book.parse(w.dawn) }
+    .Morning
+}
+
+/// A step of the screen. It returns the next screen when the picture must close.
+fn World.update(mut w: World, l: Lake, mut g: b2d.Game, hands: rk.Hands, s: Sounds, busy: bool) -> Option<Screen> needs { b2d.Host } {
+    let dt = g.dt()
+    w.t += dt
+    w.age += dt
+    w.goal_age += dt
+    w.zone_age += dt
+    w.dive.evs.clear()
+    let hand = hands.all
+    if w.bot > 0.0 { hand = w.robot(l, dt) }
+    if busy { hand = rk.Hand {} }
+    for i in 0..w.people.len() { w.people[i].age += dt; w.hold[i] = rk.max(0.0, w.hold[i] - dt) }
+    w.cat_for = rk.max(0.0, w.cat_for - dt)
+    w.weather_step(mut g, s, dt)
+    let next: Option<Screen> = .None
+    match w.screen {
+        .Title => { w.demo_step(l, dt); next = w.title_step(mut g, hand, s) }
+        .Join => {}
+        .Who => { next = w.who_step(mut g, hands, hand, s) }
+        .Morning => { if hand.a_hit && w.age > 0.5 { g.play_with(s.choose, b2d.Play { volume: 0.6 }); w.go(.Play) } }
+        .Play => { w.play_step(l, g, hand, dt) }
+        .Haul => { next = w.haul_step(hand, dt) }
+        .Hut => {
+            if w.hut.update(mut g, mut w.book, hand, s) && !busy {
+                g.play_with(s.door, b2d.Play { volume: 0.7 })
+                next = if w.book.dive >= DIVES { .Some(Screen.Evening) } else { .Some(Screen.Play) }
+                if w.book.dive >= DIVES { w.dive = Dive.new(l, Gear {}, [0.0], false, 0.0, w.seed); w.one(w.book.who.to_u64()); w.sky.hour = 3.0 }
+            }
+        }
+        .Album => { if !w.hut.book { next = .Some(.Title) } else { let _ = w.hut.update(mut g, mut w.book, hand, s) } }
+        .Evening => {
+            if w.age > 0.9 && w.book.done && w.age - dt <= 0.9 { w.dive.say(.New, 0.0, 0.0, 1.0, 0) }
+            if hand.a_hit && w.age > 0.7 && !busy {
+                w.book.sleep()
+                w.book.write(mut g)
+                next = .Some(.Morning)
+            }
+        }
+        .End => { if hand.a_hit && w.age > 6.0 && !busy { w.book.sleep(); w.book.write(mut g); next = .Some(.Title) } }
+        .Duel => { w.duel_step(l, hands, dt) }
+        .Score => {
+            if w.round < 2 { if (hand.a_hit && w.age > 0.8 || w.age > 6.0) && !busy { w.round += 1; next = .Some(.Duel) } } else if w.age > 1.6 && !busy {
+                if hand.a_hit { w.screen = .Title; next = .Some(.Duel) } else if hand.b_hit { next = .Some(.Title) }
+            }
+        }
+    }
+    w.cat = if w.cat_for > 0.0 { 1 } else if w.screen == .Haul { 3 } else if w.screen == .Evening { 2 } else { 0 }
+    next
+}
+
+/// Lightning in a storm.
+fn World.weather_step(mut w: World, mut g: b2d.Game, s: Sounds, dt: f32) needs { b2d.Host } {
+    let was = w.sky.flash
+    w.sky.flash = rk.max(0.0, was - dt * 2.4)
+    if w.sky.weather == .Storm && w.screen != .Hut && g.chance(dt * 0.14) {
+        w.sky.flash = 1.0
+        let deep = if w.dive.hooks[0].y > 1500.0 { 0.25f32 } else { 0.7f32 }
+        g.play_with(s.boom, b2d.Play { volume: deep, pitch: g.random(0.4, 0.6) })
+    }
+}
+
+fn World.title_step(mut w: World, mut g: b2d.Game, hand: rk.Hand, s: Sounds) -> Option<Screen> needs { b2d.Host } {
+    let _ = s
+    let n: u64 = if w.book.begun { 5 } else { 3 }
+    if w.menu.update(g, hand, n) is .Some(i) {
+        let k = if w.book.begun { i } else { [1u64, 2, 4][i] }
+        return match k {
+            0 => { w.two = false; .Some(if w.book.dive > 0 { w.dawn = w.book.text(); Screen.Hut } else { Screen.Morning }) }
+            1 => { w.two = false; .Some(.Who) }
+            2 => { w.two = true; .Some(.Join) }
+            3 => .Some(.Album)
+            _ => { g.quit(); .None }
+        }
+    }
+    .None
+}
+fn World.demo_step(mut w: World, l: Lake, dt: f32) {
+    if w.age > 2.6 { w.dive.drop(0) }
+    let hand = w.dive.think(l, 0, 0.9)
+    w.dive.update(l, dt, [hand, rk.Hand {}])
+    w.moods(l)
+    if w.dive.over() { if w.hold[1] <= 0.0 { w.hold[1] = 3.0; w.people[0].set(.Cheer); w.hold[0] = 3.0 } else if w.hold[1] - dt <= 0.05 { w.age = 0.0; w.new_demo(l) } else { w.hold[1] -= dt } }
+}
+
+/// Choose who sits on the ice. Two players choose at the same time.
+fn World.who_step(mut w: World, mut g: b2d.Game, hands: rk.Hands, hand: rk.Hand, s: Sounds) -> Option<Screen> needs { b2d.Host } {
+    let n: u64 = if w.two { 2 } else { 1 }
+    for i in 0..n {
+        let h = if w.bot > 0.0 || !w.two { hand } else if i == 0 { hands.one } else { hands.two }
+        if !w.ready[i] && h.step_x != 0 { w.who[i] = (w.who[i] + (if h.step_x > 0 { 1 } else { 3 })) % 4; g.play_with(s.move_, b2d.Play { volume: 0.5 }) }
+        if h.a_hit && !w.ready[i] && w.age > 0.35 { w.ready[i] = true; g.play_with(s.fresh, b2d.Play { volume: 0.5, pitch: if i == 0 { 1.0 } else { 1.12 } }); w.hold[i] = 0.7 }
+        if h.b_hit && w.age > 0.35 { if w.ready[i] { w.ready[i] = false } else { return .Some(.Title) } }
+    }
+    w.hold[0] = rk.max(0.0, w.hold[0] - g.dt())
+    w.hold[1] = rk.max(0.0, w.hold[1] - g.dt())
+    if w.ready[0] && (!w.two || w.ready[1]) && w.hold[0] <= 0.0 && (!w.two || w.hold[1] <= 0.0) {
+        if w.two { return .Some(.Duel) }
+        w.book.fresh(w.who[0].to_u32())
+        w.dawn = ""
+        return .Some(.Morning)
+    }
+    .None
+}
+
+/// The person shows what happens in the water.
+fn World.moods(mut w: World, l: Lake) {
+    let _ = l
+    let evs = w.dive.evs.len()
+    for n in 0..evs {
+        let e = w.dive.evs[n]
+        let i = if e.who < w.people.len() { e.who } else { 0 }
+        let (m, long): (Mood, f32) = match e.what {
+            .Break => (.Fall, 1.9)
+            .Won => (.Cheer, 1.3)
+            .Bite | .Steal | .Free => (.Sad, 1.8)
+            .Soup => (.Drink, 2.4)
+            .Hit => (.Cheer, 0.8)
+            .Up_ => (.Cheer, 2.0)
+            _ => { continue }
+        }
+        w.people[i].set(m)
+        w.hold[i] = long
+        if e.what is .Won | .Break { w.cat_for = 0.9 }
+        if e.what == .Hit && w.people.len() > 1 { w.people[1 - i].set(.Sad); w.hold[1 - i] = 0.9 }
+    }
+    for i in 0..w.people.len() {
+        let h = w.dive.hooks[i]
+        let to = rk.clamp(h.y * 0.4, 30.0, 90.0)
+        w.people[i].look_x = rk.mix(w.people[i].look_x, 90.0, 0.1)
+        w.people[i].look_y = rk.mix(w.people[i].look_y, to, 0.1)
+        w.people[i].hard = h.tension
+        if w.hold[i] > 0.0 { continue }
+        let cold = w.sky.weather is .Storm | .Snow
+        let m: Mood = if h.fight > 0 || h.pulls && h.tension > 0.25 { .Pull } else if h.phase == .Wait && (w.bored > 9.0 || cold && fract(w.t * 0.12 + i.to_f32() * 0.4) > 0.6) || h.phase != .Wait && cold && fract(w.t * 0.09) > 0.75 { .Shiver } else { .Sit }
+        w.people[i].set(m)
+    }
+}
+
+fn World.play_step(mut w: World, l: Lake, g: b2d.Game, hand: rk.Hand, dt: f32) {
+    let _ = g
+    let h = w.dive.hooks[0]
+    if h.phase == .Wait {
+        w.bored += dt
+        if hand.a_hit && w.age > 0.25 { w.dive.drop(0) }
+    }
+    w.dive.update(l, dt, [hand, rk.Hand {}])
+    w.moods(l)
+    let q = w.dive.hooks[0]
+    if q.phase == .Down {
+        let z = zone_of(q.y)
+        if z > w.zone { w.zone = z; if z > w.seen || w.book.dive == 0 { w.zone_age = 0.0; w.seen = std.num.max(w.seen, z) } }
+        if w.age > 0.0 && q.y < 60.0 && w.book.deepest == 0 && w.zone_age > 90.0 { w.zone_age = 0.0 }
+    }
+    if w.dive.over() {
+        // The dive is over: what is on the hook comes to the ice.
+        w.book.soup = w.dive.gear.soup
+        w.book.tnt = w.dive.gear.tnt
+        w.book.bait = 0
+        w.book.dives += 1
+        w.book.dive += 1
+        w.book.breaks += q.breaks
+        w.book.reach(metres(q.deep))
+        if w.dive.seen_seal && w.book.many[SEAL.to_u64()] == 0 { w.book.many[SEAL.to_u64()] = 1 }
+        w.sold = w.dive.worth(0) + q.coins
+        w.at = 0
+        w.fly = 0.0
+        w.card = false
+        if w.dive.bag.len() == 0 { w.people[0].set(.Sad); w.hold[0] = 2.0 }
+        w.go(.Haul)
+    }
+}
+
+/// One after the other, the fish fly from the hole to the bucket. A new one or a very large one gets a card.
+fn World.haul_step(mut w: World, hand: rk.Hand, dt: f32) -> Option<Screen> {
+    let n = w.dive.bag.len()
+    w.dive.bubbles.clear()
+    if w.age < 0.35 { return .None }
+    if w.card {
+        w.card_age += dt
+        if hand.a_hit && w.card_age > 0.35 || w.card_age > 7.0 { w.card = false; w.at += 1; w.fly = 0.0 }
+        return .None
+    }
+    if w.at < n {
+        // Many small fish come quickly.
+        let c = w.dive.bag[w.at]
+        let fast: f32 = if c.kind == SMELT || c.kind == LANTERN { 2.4 } else if n > 8 { 1.7 } else { 1.0 }
+        if w.fly == 0.0 { w.dive.say(.Splash, 0.0, 0.0, 1.0, 0) }
+        w.fly += dt / FLY * fast * (if hand.a { 2.0 } else { 1.0 })
+        if w.fly >= 1.0 {
+            let i = c.kind.to_u64()
+            let before = if i < 48 { w.book.kg[i] } else { 0.0 }
+            w.fresh = w.book.land(c)
+            w.dive.say(.Land, 190.0, 0.0, 0.2, 0)
+            w.cat_for = 0.5
+            let large = before > 0.0 && c.kg > before * 1.15 && c.kg > 1.0
+            if w.fresh || large { w.card = true; w.card_age = 0.0; w.dive.say(.New, 0.0, 0.0, 1.0, 0); w.people[0].set(if w.fresh { .Cheer } else { .Dance }); w.hold[0] = 2.2 } else { w.at += 1 }
+            w.fly = 0.0
+        }
+        return .None
+    }
+    // All of it is there.
+    if w.sold > 0 || w.dive.legend || w.fly == 0.0 {
+        if w.fly == 0.0 {
+            w.book.earn(w.sold)
+            if w.dive.legend { w.book.got = 1; w.book.many[WHALE.to_u64()] = 1; w.book.kg[WHALE.to_u64()] = 48000.0 }
+            if w.book.check() { w.goal_age = 0.0; w.dive.say(.Goal, 0.0, 0.0, 1.0, 0); w.people[0].set(.Dance); w.hold[0] = 4.0 }
+        }
+    }
+    w.fly += dt
+    let long: f32 = if w.goal_age < 60.0 && w.book.done && w.goal_age <= w.fly + 0.1 { 2.8 } else if n == 0 { 1.4 } else { 0.7 }
+    if w.fly > long || hand.a_hit && w.fly > 0.3 {
+        if w.dive.legend { w.book.over = true; return .Some(.End) }
+        w.fly = 1.0
+        return .Some(.Hut)
+    }
+    .None
+}
+
+/// Two hooks in the same water.
+fn World.duel_step(mut w: World, l: Lake, hands: rk.Hands, dt: f32) {
+    if w.dive.hooks[0].phase == .Wait {
+        // Three, two, one.
+        let was = (w.age - dt) / 0.7
+        let now = w.age / 0.7
+        for i in 1..4u32 { if was < i.to_f32() && now >= i.to_f32() { w.dive.say(.Tick, 0.0, 0.0, 1.0, 0) } }
+        if now >= 4.0 { w.dive.say(.Go, 0.0, 0.0, 1.0, 0); w.dive.drop(0); w.dive.drop(1) }
+    }
+    let q = if w.bot > 0.0 { [w.dive.think(l, 0, w.bot), w.dive.think(l, 1, w.bot)] } else { [hands.one, hands.two] }
+    w.dive.update(l, dt, q)
+    w.moods(l)
+    if w.dive.over() {
+        for i in 0..2u64 { w.coins[i] += w.dive.worth(i) + w.dive.hooks[i].coins }
+        w.go(.Score)
+        let a = if w.round < 2 { w.dive.worth(0) + w.dive.hooks[0].coins } else { w.coins[0] }
+        let b = if w.round < 2 { w.dive.worth(1) + w.dive.hooks[1].coins } else { w.coins[1] }
+        w.people[0].set(if a > b { .Dance } else if a == b { .Drink } else { .Sad })
+        w.people[1].set(if b > a { .Dance } else if a == b { .Drink } else { .Sad })
+        w.hold = [99.0, 99.0]
+        w.dive.say(if w.round == 2 { .Goal } else { .Won }, 0.0, 0.0, 1.0, 0)
+        if w.round == 2 {
+            if a > b { w.book.wins[0] += 1 } else if b > a { w.book.wins[1] += 1 }
+            w.book.best_duel = std.num.max(w.book.best_duel, std.num.max(a, b))
+        }
+    }
+}
+/// Seconds until the hooks are back at the ice.
+fn World.left(w: World) -> f32 {
+    let d = w.dive
+    if d.hooks[0].phase == .Wait { return d.goal / 440.0 + d.goal / 205.0 }
+    if d.over() { return 0.0 }
+    if d.rising { d.path / 205.0 } else { (d.goal - d.path) / 440.0 + d.goal / 205.0 }
+}
+
+/// The hand of the computer, for tests: it plays each screen.
+fn World.robot(mut w: World, l: Lake, dt: f32) -> rk.Hand {
+    w.bot_age += dt
+    let hand = rk.Hand {}
+    let click = w.bot_age > 1.1
+    match w.screen {
+        .Play => {
+            if w.dive.hooks[0].phase == .Wait { if click { hand.a_hit = true } } else {
+                hand = w.dive.think(l, 0, w.bot)
+            }
+            return hand
+        }
+        .Hut => {
+            if w.hut.book { if click { hand.b_hit = true; w.bot_age = 0.0 }; return hand }
+            if click {
+                if w.hut.at == DOOR || w.bot_age > 3.0 { for i in w.book.shop() { let _ = i }; w.hut.at = DOOR }
+                hand.a_hit = true
+                w.bot_age = 0.0
+            }
+            return hand
+        }
+        _ => {}
+    }
+    if click { hand.a_hit = true; w.bot_age = 0.0 }
+    hand
+}

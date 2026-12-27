@@ -1,0 +1,244 @@
+/// The map of a planet: a grid that says where one can walk, with minerals, plants, secrets and the lamp. `map_make.blood` makes the lands.
+namespace game
+
+/// The world is flat, and the camera looks down at an angle: lengths from the back to the front are drawn at this part of their size.
+const Q: f32 = 0.7
+/// One square of the grid, in units of the ground.
+const TILE: f32 = 64.0
+
+// What a square is.
+const T_GROUND: u8 = 0
+/// Stone or a wall: nobody walks there, and shots stop.
+const T_ROCK: u8 = 1
+/// Deep water, lava, or no ground at all: nobody walks there, but shots fly over it.
+const T_DEEP: u8 = 2
+/// Shallow water, mud or deep snow: slow.
+const T_SLOW: u8 = 3
+/// A road or a floor.
+const T_ROAD: u8 = 4
+/// The second kind of ground of this land, which only looks different.
+const T_OTHER: u8 = 5
+/// Soft stone: like T_ROCK, but the drill makes a way through it.
+const T_SOFT: u8 = 6
+
+/// A thing that stands on the ground and that the land draws. `r` is how much of it stops a walker, and 0 is nothing.
+@derive(Copy)
+struct Prop { x: f32, y: f32, kind: u32, size: f32 = 1.0, flip: bool = false, r: f32 = 0.0 }
+/// Minerals in the ground. `left` is how many come out, and `hard` the drill level that one needs.
+@derive(Copy)
+struct Vein { x: f32, y: f32, item: u32, left: u32, hard: u32, life: f32, shake: f32 = 0.0 }
+/// A place with something to do: 0 a box, 1 a nest that makes monsters, 2 an old gate to a small cave, 3 the lamp, 4 a lost traveller, 5 a sign or an old machine that tells something.
+/// `n` is the number of the secret (0 to 4), or 99. `done` is true after it was used. A box with secret 2 is the egg of a pet, and one with secret 3 is a song disc.
+@derive(Copy)
+struct Place { x: f32, y: f32, kind: u32, n: u32 = 99, done: bool = false, life: f32 = 0.0 }
+
+// What an area is like.
+const GR_A_SHIP: u32 = 0
+const GR_A_LAIR: u32 = 1
+const GR_A_FIELD: u32 = 2
+const GR_A_LAKE: u32 = 3
+const GR_A_RUIN: u32 = 4
+const GR_A_QUARRY: u32 = 5
+const GR_A_NESTS: u32 = 6
+const GR_A_CAMP: u32 = 7
+const GR_A_PILLARS: u32 = 8
+const GR_A_CIRCLE: u32 = 9
+/// A part of the map with its own character. `r` is its size in units, and `far` how far it is from the ship on foot, from 0 to 1.
+@derive(Copy)
+struct GrArea { x: f32, y: f32, r: f32, look: u32, far: f32 = 0.0 }
+
+const GR_NOTHING: u32 = 0xFFFFFFFF
+/// A square that nobody can reach.
+const GR_NO_WAY: u16 = 65535
+
+struct Map {
+    planet: u32
+    land: u32
+    wide: u64
+    deep: u64
+    tiles: Vec<u8>
+    props: Vec<Prop>
+    veins: Vec<Vein>
+    places: Vec<Place>
+    /// Where the ship stands, and where the guardian sleeps beside the lamp.
+    ship_x: f32
+    ship_y: f32
+    lair_x: f32
+    lair_y: f32
+    /// The width of the ship, and how far its walls reach to the back.
+    ship_w: f32
+    ship_d: f32
+    areas: Vec<GrArea>
+    /// A small dark map under the ground.
+    cave: bool
+    /// The lamp of this planet burns.
+    lit: bool
+    /// Squares of the ways, where nothing stands.
+    keep: Vec<bool>
+    /// Where the hauler has been.
+    known: Vec<bool>
+    /// Steps from the ship to each square, without the drill.
+    far: Vec<u16>
+    /// The solid props of each square, so that a walker looks only at a few.
+    heads: Vec<u32>
+    links: Vec<u32>
+    names: Vec<u32>
+    big: f32
+}
+fn Map.blank(planet: u32, wide: u64, deep: u64, fill: u8) -> Map {
+    let n = wide * deep
+    Map {
+        planet, land: PLANET[planet.to_u64()].land, wide, deep, tiles: Vec.filled<u8>(n, fill), props: [], veins: [], places: [], ship_x: 0.0, ship_y: 0.0, lair_x: 0.0, lair_y: 0.0, ship_w: 270.0, ship_d: 200.0
+        areas: [], cave: false, lit: false, keep: Vec.filled<bool>(n, false), known: Vec.filled<bool>(n, false), far: Vec.filled<u16>(n, GR_NO_WAY), heads: [], links: [], names: [], big: 0.0
+    }
+}
+fn Map.tile(m: Map, x: f32, y: f32) -> u8 {
+    if x < 0.0 || y < 0.0 { return T_ROCK }
+    let (i, j) = ((x / TILE).to_u64(), (y / TILE).to_u64())
+    if i >= m.wide || j >= m.deep { T_ROCK } else { m.tiles[j * m.wide + i] }
+}
+/// The number of the square at a point. A point outside gives the nearest square.
+fn Map.cell(m: Map, x: f32, y: f32) -> u64 {
+    let i = rk.clamp(x / TILE, 0.0, m.wide.to_f32() - 1.0).to_u64()
+    let j = rk.clamp(y / TILE, 0.0, m.deep.to_f32() - 1.0).to_u64()
+    j * m.wide + i
+}
+fn solid(t: u8) -> bool { t == T_ROCK || t == T_DEEP || t == T_SOFT }
+/// Whether the squares under something of this size are open. It does not look at things that stand there.
+fn Map.open(m: Map, x: f32, y: f32, r: f32) -> bool {
+    !(solid(m.tile(x - r, y)) || solid(m.tile(x + r, y)) || solid(m.tile(x, y - r)) || solid(m.tile(x, y + r)))
+}
+/// Whether the ship stands here.
+fn Map.in_ship(m: Map, x: f32, y: f32, r: f32) -> bool {
+    !m.cave && abs(x - m.ship_x) < m.ship_w * 0.5 + r * 0.6 && y > m.ship_y - m.ship_d && y < m.ship_y + 10.0 + r * 0.5
+}
+/// The first solid prop that something of this size touches.
+fn Map.touch(m: Map, x: f32, y: f32, r: f32) -> Option<u64> {
+    if m.heads.len() == 0 {
+        for i in 0..m.props.len() { let p = m.props[i]; if p.r > 0.0 && hypot(p.x - x, p.y - y) < p.r + r { return .Some(i) } }
+        return .None
+    }
+    let reach = r + m.big
+    let (i0, i1) = (rk.clamp((x - reach) / TILE, 0.0, m.wide.to_f32() - 1.0).to_u64(), rk.clamp((x + reach) / TILE, 0.0, m.wide.to_f32() - 1.0).to_u64())
+    let (j0, j1) = (rk.clamp((y - reach) / TILE, 0.0, m.deep.to_f32() - 1.0).to_u64(), rk.clamp((y + reach) / TILE, 0.0, m.deep.to_f32() - 1.0).to_u64())
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let at = m.heads[j * m.wide + i]
+            while at != GR_NOTHING {
+                let n = m.names[at.to_u64()].to_u64()
+                at = m.links[at.to_u64()]
+                let p = m.props[n]
+                if hypot(p.x - x, p.y - y) < p.r + r { return .Some(n) }
+            }
+        }
+    }
+    .None
+}
+/// Note where the solid props stand. Call it after the props are there.
+fn Map.sort_props(mut m: Map) {
+    m.heads = Vec.filled<u32>(m.wide * m.deep, GR_NOTHING)
+    m.links.clear()
+    m.names.clear()
+    m.big = 0.0
+    for i in 0..m.props.len() {
+        let p = m.props[i]
+        if p.r <= 0.0 { continue }
+        m.big = rk.max(m.big, p.r)
+        let c = m.cell(p.x, p.y)
+        m.links.push(m.heads[c])
+        m.names.push(i.to_u32())
+        m.heads[c] = m.links.len().to_u32() - 1
+    }
+}
+/// Whether something of this size can stand here.
+fn Map.free(m: Map, x: f32, y: f32, r: f32) -> bool {
+    if !m.open(x, y, r) || m.in_ship(x, y, r) { return false }
+    if m.touch(x, y, r) is .Some(_) { return false }
+    true
+}
+/// Walk from a place by a step, and slide along what stands in the way. Returns the new place.
+fn Map.walk(m: Map, x: f32, y: f32, dx: f32, dy: f32, r: f32) -> (f32, f32) {
+    let far = hypot(dx, dy)
+    if far < 0.0001 { return (x, y) }
+    let n = std.num.min(12, (far / 22.0).to_u32() + 1)
+    let k = 1.0 / n.to_f32()
+    let (px, py) = (x, y)
+    for _ in 0..n { let (nx, ny) = m.one_step(px, py, dx * k, dy * k, r); px = nx; py = ny }
+    (px, py)
+}
+fn Map.one_step(m: Map, x: f32, y: f32, dx: f32, dy: f32, r: f32) -> (f32, f32) {
+    // Who is in a wall already may leave it.
+    if !m.open(x, y, r) || m.in_ship(x, y, r) { return m.leave(x, y, dx, dy, r) }
+    let (nx, ny) = (x, y)
+    if m.open(nx + dx, ny, r) && !m.in_ship(nx + dx, ny, r) { nx += dx }
+    if m.open(nx, ny + dy, r) && !m.in_ship(nx, ny + dy, r) { ny += dy }
+    // Slide around round things.
+    for _ in 0..2u32 {
+        if m.touch(nx, ny, r) is .Some(i) {
+            let p = m.props[i]
+            let far = rk.max(0.1, hypot(nx - p.x, ny - p.y))
+            let out = p.r + r + 0.05
+            let (sx, sy) = (p.x + (nx - p.x) / far * out, p.y + (ny - p.y) / far * out)
+            if !m.open(sx, sy, r) || m.in_ship(sx, sy, r) { return (x, y) }
+            nx = sx
+            ny = sy
+        } else { return (nx, ny) }
+    }
+    if m.touch(nx, ny, r) is .Some(_) { (x, y) } else { (nx, ny) }
+}
+fn Map.leave(m: Map, x: f32, y: f32, dx: f32, dy: f32, r: f32) -> (f32, f32) {
+    // To the nearest open place, a little in each frame.
+    for ring in 1..7u32 {
+        for k in 0..12u32 {
+            let a = k.to_f32() / 12.0 * TURN
+            let far = ring.to_f32() * 26.0
+            if m.free(x + cos(a) * far, y + sin(a) * far, r) { return (x + cos(a) * 5.0, y + sin(a) * 5.0) }
+        }
+    }
+    (x + dx, y + dy)
+}
+/// Whether a line over the ground meets no stone. Water and gaps do not stop it when `fly` is true.
+fn Map.clear_line(m: Map, x0: f32, y0: f32, x1: f32, y1: f32, fly: bool) -> bool {
+    let n = (hypot(x1 - x0, y1 - y0) / 24.0).to_u32() + 1
+    for i in 0..=n {
+        let k = i.to_f32() / n.to_f32()
+        let t = m.tile(rk.mix(x0, x1, k), rk.mix(y0, y1, k))
+        if t == T_ROCK || t == T_SOFT || t == T_DEEP && !fly { return false }
+    }
+    true
+}
+/// Count the steps from a square to all others. `soft` also goes through soft stone.
+fn Map.steps(m: Map, x: f32, y: f32, soft: bool) -> Vec<u16> { m.count_steps(x, y, soft, false) }
+/// The same through soft stone, but around the ship.
+fn Map.steps_round(m: Map, x: f32, y: f32) -> Vec<u16> { m.count_steps(x, y, true, true) }
+fn Map.count_steps(m: Map, x: f32, y: f32, soft: bool, round: bool) -> Vec<u16> {
+    let far = Vec.filled<u16>(m.wide * m.deep, GR_NO_WAY)
+    let list: Vec<u32> = []
+    let start = m.cell(x, y)
+    far[start] = 0
+    list.push(start.to_u32())
+    let at: u64 = 0
+    while at < list.len() {
+        let c = list[at].to_u64()
+        at += 1
+        let (i, j, d) = (c % m.wide, c / m.wide, far[c] + 1)
+        for k in 0..4u32 {
+            if k == 0 && i == 0 || k == 1 && i + 1 >= m.wide || k == 2 && j == 0 || k == 3 && j + 1 >= m.deep { continue }
+            let n = match k { 0 => c - 1, 1 => c + 1, 2 => c - m.wide, _ => c + m.wide }
+            if far[n] != GR_NO_WAY { continue }
+            let t = m.tiles[n]
+            if t == T_ROCK || t == T_DEEP || t == T_SOFT && !soft { continue }
+            if round && m.in_ship(((n % m.wide).to_f32() + 0.5) * TILE, ((n / m.wide).to_f32() + 0.5) * TILE, 16.0) { continue }
+            far[n] = d
+            list.push(n.to_u32())
+        }
+    }
+    far
+}
+/// Show the map around a point.
+fn Map.see(mut m: Map, x: f32, y: f32, r: f32) {
+    let (i0, i1) = (rk.clamp((x - r) / TILE, 0.0, m.wide.to_f32() - 1.0).to_u64(), rk.clamp((x + r) / TILE, 0.0, m.wide.to_f32() - 1.0).to_u64())
+    let (j0, j1) = (rk.clamp((y - r) / TILE, 0.0, m.deep.to_f32() - 1.0).to_u64(), rk.clamp((y + r) / TILE, 0.0, m.deep.to_f32() - 1.0).to_u64())
+    for j in j0..=j1 { for i in i0..=i1 { if hypot((i.to_f32() + 0.5) * TILE - x, (j.to_f32() + 0.5) * TILE - y) < r { m.known[j * m.wide + i] = true } } }
+}
+fn Map.knows(m: Map, x: f32, y: f32) -> bool { m.known[m.cell(x, y)] }

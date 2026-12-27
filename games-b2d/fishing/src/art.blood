@@ -1,0 +1,177 @@
+/// The pictures: parts from the sheet, and how a flat drawing bends like a body.
+namespace game
+
+/// A part with its size and the place of its pivot, so that it can bend.
+@derive(Copy)
+struct Pic { p: rk.Part, flat: b2d.Image, px: f32, py: f32, w: f32, h: f32, k: f32 }
+/// Where a creature has its eyes, its fin and its mouth.
+@derive(Copy)
+struct Fact { long: f32 = 100.0, high: f32 = 50.0, ex: f32 = 0.0, ey: f32 = 0.0, er: f32 = 0.0, fx: f32 = 0.0, fy: f32 = 0.0, mx: f32 = 0.0, my: f32 = 0.0 }
+
+@derive(Copy)
+struct Man { torso: Pic, head: Pic, hand: Pic, boot: Pic, face: Fact, sleeve: u32, leg: u32 }
+
+struct Art {
+    pics: Map<str, Pic>
+    facts: Map<str, Fact>
+    /// For each kind.
+    body: Vec<Pic>
+    fin: Vec<Pic>
+    fact: Vec<Fact>
+    has_fin: Vec<bool>
+    men: [Man; 4]
+    puffed: Pic
+    puffed_fact: Fact
+    glow: b2d.Image
+    white: b2d.Image
+    hook: Pic
+    floats: [Pic; 2]
+    lamp: Pic
+    coin: Pic
+    star: Pic
+    spark: Pic
+    ring: Pic
+    tick: Pic
+    heart: Pic
+    lock: Pic
+    cloud: Pic
+    splash: Pic
+    kelp: [Pic; 2]
+    glasses: Pic
+}
+
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { Malformed { .. } => 0.0 }).to_f32() }
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let sheet = g.load_image("art.png")?
+    let text = std.text.from_utf8(b2d.read_file("art.txt")?) ?? ""
+    let pics: Map<str, Pic> = Map.new()
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f.len() < 8 { continue }
+        let (x, y, w, h) = (number(f[1]), number(f[2]), number(f[3]), number(f[4]))
+        let (px, py) = (number(f[5]), number(f[6]))
+        let k = 1.0 / number(f[7])
+        let flat = sheet.part(x, y, w, h)
+        pics.insert(f[0].clone(), Pic { p: rk.Part { image: flat.anchored(px / w, py / h), w: w * k, h: h * k, k }, flat, px, py, w, h, k })
+    }
+    let facts: Map<str, Fact> = Map.new()
+    let more = std.text.from_utf8(b2d.read_file("fish.txt")?) ?? ""
+    for line in more.lines() {
+        let f = line.split(" ")
+        if f.len() < 10 { continue }
+        facts.insert(f[0].clone(), Fact { long: number(f[1]), high: number(f[2]), ex: number(f[3]), ey: number(f[4]), er: number(f[5]), fx: number(f[6]), fy: number(f[7]), mx: number(f[8]), my: number(f[9]) })
+    }
+    let body: Vec<Pic> = []
+    let fin: Vec<Pic> = []
+    let fact: Vec<Fact> = []
+    let has_fin: Vec<bool> = []
+    for name in PARTS {
+        let own = find(pics, "f_${name}")?
+        body.push(own)
+        if pics.contains("fin_${name}") { fin.push(find(pics, "fin_${name}")?); has_fin.push(true) } else { fin.push(own); has_fin.push(false) }
+        fact.push(facts.lookup(name) ?? Fact {})
+    }
+    for name in ["jelly", "jelly2"] { body.push(find(pics, name)?); fin.push(find(pics, name)?); has_fin.push(false); fact.push(Fact { long: 96.0, high: 62.0 }) }
+    let men = [
+        man(pics, facts, "captain", 0xFFC83B, 0x5A4070)?, man(pics, facts, "kid", 0x4F8FE8, 0x3A4A80)?
+        man(pics, facts, "granny", 0xB06BE0, 0x6A4F9A)?, man(pics, facts, "yeti", 0xE8F4FF, 0xE8F4FF)?
+    ]
+    Art {
+        puffed: find(pics, "f_puffed")?, puffed_fact: facts.lookup("puffed") ?? Fact {}, hook: find(pics, "hook")?, floats: [find(pics, "float1")?, find(pics, "float2")?], lamp: find(pics, "lamp")?
+        coin: find(pics, "coin")?, star: find(pics, "star")?, spark: find(pics, "spark")?, ring: find(pics, "ring")?, tick: find(pics, "tick")?, heart: find(pics, "heart")?, lock: find(pics, "lock")?
+        cloud: find(pics, "cloud")?, splash: find(pics, "splash")?, kelp: [find(pics, "kelp1")?, find(pics, "kelp2")?], glasses: find(pics, "glasses")?
+        pics: move pics, facts: move facts, body: move body, fin: move fin, fact: move fact, has_fin: move has_fin, men, glow: rk.glow(mut g), white: rk.white(mut g)
+    }
+}
+fn find(pics: Map<str, Pic>, name: str) -> Pic fails { b2d.Error } {
+    if pics.lookup(name) is .Some(p) { return p }
+    fail .NoFile { path: "art.txt has no part ${name}" }
+}
+fn man(pics: Map<str, Pic>, facts: Map<str, Fact>, name: str, sleeve: u32, leg: u32) -> Man fails { b2d.Error } {
+    Man { torso: find(pics, "torso_${name}")?, head: find(pics, "head_${name}")?, hand: find(pics, "hand_${name}")?, boot: find(pics, "boot_${name}")?, face: facts.lookup("head_${name}") ?? Fact {}, sleeve, leg }
+}
+/// A part by its name. It is for pictures that are drawn a few times in a frame.
+fn Art.pic(a: Art, name: str) -> Pic { a.pics.lookup(name) ?? a.star }
+
+fn put(mut g: b2d.Game, p: Pic, x: f32, y: f32) needs { b2d.Host } { rk.put(mut g, p.p, x, y) }
+fn put_with(mut g: b2d.Game, p: Pic, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } { rk.put_with(mut g, p.p, x, y, angle, sx, sy) }
+/// A light on top of what is there.
+fn glow_at(mut g: b2d.Game, a: Art, x: f32, y: f32, r: f32, color: b2d.Color) needs { b2d.Host } {
+    g.color(color)
+    rk.glow_at(mut g, a.glow, x, y, r)
+}
+
+/// Draw a picture that looks to the right with a wave through its body. The head moves little, and the tail moves much.
+/// `amp` is in units, and `waves` is how many waves the body has.
+fn bend(mut g: b2d.Game, p: Pic, n: u32, phase: f32, amp: f32, waves: f32, color: b2d.Color) needs { b2d.Host } {
+    let top = -p.py * p.k
+    let low = (p.h - p.py) * p.k
+    let (px, py): (f32, f32) = (-p.px * p.k, 0.0)
+    let long = p.w * p.k
+    for i in 0..=n {
+        let t = i.to_f32() / n.to_f32()
+        let back = 1.0 - t
+        let k = 0.08 + back * back * 0.92
+        let dy = amp * k * sin(phase - back * waves * TURN)
+        // A tail that swings to us looks shorter.
+        let x = -p.px * p.k + t * long + amp * 0.35 * back * back * (1.0 + sin(phase * 1.0 + 1.3))
+        let u = t * p.w
+        if i > 0 {
+            let pu = (i - 1).to_f32() / n.to_f32() * p.w
+            g.quad(p.flat, b2d.Corner { x: px, y: top + py, u: pu, v: 0.0, color }, b2d.Corner { x, y: top + dy, u, v: 0.0, color }, b2d.Corner { x, y: low + dy, u, v: p.h, color }, b2d.Corner { x: px, y: low + py, u: pu, v: p.h, color })
+        }
+        px = x
+        py = dy
+    }
+}
+/// The same for something that stands: the foot stays, and the top moves.
+fn sway(mut g: b2d.Game, p: Pic, x: f32, y: f32, size: f32, phase: f32, amp: f32, mirror: f32, color: b2d.Color) needs { b2d.Host } {
+    let n: u32 = 6
+    let k = p.k * size
+    let (l, r) = (-p.px * k * mirror, (p.w - p.px) * k * mirror)
+    let (ox, oy): (f32, f32) = (0.0, (p.h - p.py) * k)
+    for i in 0..=n {
+        let t = i.to_f32() / n.to_f32()
+        let yy = (p.h - p.py) * k - t * p.h * k
+        let xx = amp * t * t * sin(phase + t * 2.2) + amp * 0.3 * t * sin(phase * 0.6 + t)
+        let v = (1.0 - t) * p.h
+        if i > 0 {
+            let pv = (1.0 - (i - 1).to_f32() / n.to_f32()) * p.h
+            g.quad(p.flat, b2d.Corner { x: x + l + xx, y: y + yy, u: 0.0, v, color }, b2d.Corner { x: x + r + xx, y: y + yy, u: p.w, v, color }, b2d.Corner { x: x + r + ox, y: y + oy, u: p.w, v: pv, color }, b2d.Corner { x: x + l + ox, y: y + oy, u: 0.0, v: pv, color })
+        }
+        ox = xx
+        oy = yy
+    }
+}
+
+/// An eye with a pupil that looks at something. `lid` closes it from above: 0 is open, and 1 is shut.
+fn eye(mut g: b2d.Game, x: f32, y: f32, r: f32, lx: f32, ly: f32, lid: f32, skin: b2d.Color, shade: b2d.Color) needs { b2d.Host } {
+    g.color(times(ink(), shade))
+    g.circle(x, y, r + 2.7)
+    if lid > 0.95 {
+        g.color(skin)
+        g.circle(x, y, r)
+        g.color(times(ink(), shade))
+        g.line_width(3.2)
+        g.arc(x, y - r * 0.5, r * 0.9, 0.5, 2.64)
+        return
+    }
+    g.color(shade)
+    g.circle(x, y, r)
+    let l = rk.max(1.0, hypot(lx, ly))
+    let (px, py) = (x + lx / l * r * 0.36, y + ly / l * r * 0.36)
+    g.color(times(ink(), shade))
+    g.circle(px, py, r * 0.58)
+    g.color(shade)
+    g.circle(px - r * 0.2, py - r * 0.24, r * 0.21)
+    if lid > 0.05 {
+        g.color(skin)
+        let open = 1.5708 - lid * 1.5
+        g.pie(x, y, r + 0.4, 3.14159 + open - 1.5708 + 0.0, TURN - open + 1.5708)
+        g.color(times(ink(), shade))
+        g.line_width(2.6)
+        let yy = y - r + lid * r * 1.7
+        g.line(x - r, yy, x + r, yy)
+    }
+}

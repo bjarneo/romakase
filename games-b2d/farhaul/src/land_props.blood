@@ -1,0 +1,316 @@
+/// What stands on the ground: plants, stones and ruins. land_table.blood has the list, and `Prop.kind` is a number of that list.
+namespace game
+
+const LA_MARK: u32 = 0
+const LA_LARGE: u32 = 1
+const LA_MIDDLE: u32 = 2
+const LA_SMALL: u32 = 3
+const LA_RIM: u32 = 4
+const LA_IN: u32 = 5
+
+/// One layer of a thing, ready to draw.
+@derive(Copy)
+struct LaPart { part: rk.Part, cold: rk.Part, tint: u32, moves: u32, x: f32, y: f32,
+    /// The middle of the picture, from its pivot.
+    mid_x: f32, mid_y: f32 }
+struct LaThing { parts: Vec<LaPart>, high: f32, half: f32 }
+fn la_things(first: rk.Sheet, second: rk.Sheet, third: rk.Sheet) -> Vec<LaThing> needs { b2d.Host } fails { b2d.Error } {
+    let out: Vec<LaThing> = []
+    // How far each part goes up and to the sides from its pivot, from the list of the sheet.
+    let ends: std.Map<str, (f32, f32, f32, f32)> = std.Map.new()
+    for file in ["land.txt", "la_land_b.txt", "la_land_c.txt"] {
+        let bytes = b2d.read_file(file)?
+        let text = std.text.from_utf8(bytes) ?? ""
+        for line in text.lines() {
+            let f = line.split(" ")
+            if f.len() < 8 { continue }
+            let k = 1.0 / number(f[7])
+            ends.insert(f[0].clone(), (number(f[6]) * k, rk.max(number(f[5]), number(f[3]) - number(f[5])) * k, (number(f[3]) * 0.5 - number(f[5])) * k, (number(f[4]) * 0.5 - number(f[6])) * k))
+        }
+    }
+    for i in 0..LA_PROPS {
+        let p = LA_PROP[i]
+        let t = LaThing { parts: [], high: 0.0, half: 0.0 }
+        for k in 0..p.layers {
+            let l = LA_LAYER[p.from + k]
+            let name = if l.moves == 3 || l.moves == 6 || l.moves == 8 || l.moves == 10 { "t${i}.${k}glow" } else { "t${i}.${k}" }
+            let part = if p.land < 3 { first.part(name)? } else if p.land < 7 { second.part(name)? } else { third.part(name)? }
+            let (up, half, mid_x, mid_y) = ends.lookup(name) ?? (part.h, part.w * 0.5, 0.0, part.h * -0.5)
+            let cold = if l.cold { first.part("${name}c")? } else { part }
+            t.parts.push(LaPart { part, cold, tint: l.tint, moves: l.moves, x: l.x, y: l.y, mid_x, mid_y })
+            t.high = rk.max(t.high, up - l.y)
+            t.half = rk.max(t.half, half + abs(l.x))
+        }
+        out.push(move t)
+    }
+    out
+}
+/// How high and how wide a thing is, to know whether it is on the screen.
+fn prop_high(a: Art, p: Prop) -> f32 { a.land.things[p.kind.to_u64() % LA_PROPS].high * p.size + 30.0 }
+fn prop_half(a: Art, p: Prop) -> f32 { a.land.things[p.kind.to_u64() % LA_PROPS].half * p.size + 30.0 }
+
+fn la_tint(l: LaLook, n: u32) -> b2d.Color {
+    match n { 0 => hex(0xFFFFFF), 1 => hex(l.a), 2 => hex(l.b), 3 => hex(l.c), 4 => hex(l.rock.0).mix(hex(0xFFFFFF), 0.1), 5 => hex(l.cap), 6 => hex(l.other.0), 7 => hex(l.foam), 8 => hex(l.road), _ => hex(l.rock.1).mix(hex(0xFFFFFF), 0.12) }
+}
+/// Draw a thing with its foot at its place. `(hx, hy)` is the hauler: what hides them gets thin.
+fn draw_prop_over(mut g: b2d.Game, a: Art, m: Map, p: Prop, t: f32, hx: f32, hy: f32) needs { b2d.Host } {
+    let k = a.land.things[p.kind.to_u64() % LA_PROPS].high * p.size
+    let half = a.land.things[p.kind.to_u64() % LA_PROPS].half * p.size
+    let back = (p.y - hy) * Q
+    let see: f32 = 1.0
+    if k > 80.0 && back > 4.0 && back < k && abs(hx - p.x) < half + 20.0 {
+        let in_x = rk.clamp((half + 20.0 - abs(hx - p.x)) / 40.0, 0.0, 1.0)
+        let in_y = rk.min(rk.clamp((back - 4.0) / 20.0, 0.0, 1.0), rk.clamp((k - back) / 40.0, 0.0, 1.0))
+        see = 1.0 - 0.58 * in_x * in_y
+    }
+    la_thing(mut g, a, la_look(m), p, p.x, p.y * Q, t, see)
+}
+fn draw_prop(mut g: b2d.Game, a: Art, m: Map, p: Prop, t: f32) needs { b2d.Host } { la_thing(mut g, a, la_look(m), p, p.x, p.y * Q, t, 1.0) }
+/// Draw a thing at a place of the picture. The cards use this too.
+fn la_thing(mut g: b2d.Game, a: Art, l: LaLook, p: Prop, x: f32, y: f32, t: f32, see: f32) needs { b2d.Host } {
+    let n = p.kind.to_u64() % LA_PROPS
+    let q = LA_PROP[n]
+    let phase = p.x * 0.013 + p.y * 0.021
+    let s = p.size
+    let side: f32 = if p.flip && !q.text { -1.0 } else { 1.0 }
+    if q.wide > 0.0 && q.sort != LA_IN {
+        g.color(hex(l.night).mix(hex(INK), 0.5).with_alpha(0.3 * see))
+        g.ellipse(x + 5.0 * s, y + 3.0 * s, q.wide * s, q.wide * s * 0.3)
+    }
+    let lean = q.sway * (sin(t * 1.15 + phase) + 0.4 * sin(t * 2.7 + phase * 2.0))
+    let float = if q.sort == LA_IN { 3.0 * sin(t * 1.1 + phase) } else { 0.0 }
+    let (ls, lc) = (sin(lean), cos(lean))
+    for i in 0..a.land.things[n].parts.len() {
+        let e = a.land.things[n].parts[i]
+        let (px, py) = (e.x * s * side, e.y * s)
+        let (ox, oy) = (x + px * lc - py * ls, y + px * ls + py * lc + float)
+        let (angle, sx, sy) = (lean, s * side, s)
+        let c = la_tint(l, e.tint)
+        let light: f32 = see
+        let beat = phase * 3.0 + i.to_f32()
+        match e.moves {
+            1 => { angle += 0.05 * sin(t * 1.7 + beat) }
+            2 => { let b = 0.018 * sin(t * 1.4 + phase); sx *= 1.0 - b; sy *= 1.0 + b * 1.6 }
+            3 | 6 | 8 | 10 => {
+                let f = match e.moves { 3 => 0.72 + 0.28 * sin(t * 2.1 + beat), 6 | 8 => 0.72 + 0.4 * (b2d.noise(t * 5.0, beat, 5) - 0.2), _ => 0.9 }
+                // Light around it. The colour of a flame is its own, so its glow is warm or cold as the lamp colour of the land.
+                g.blend(.Add)
+                g.color((if e.tint == 0 { hex(l.c) } else { c }).with_alpha(0.34 * f * see))
+                let r = rk.max(e.part.w, e.part.h) * s
+                rk.glow_at(mut g, a.glow, ox + e.mid_x * s * side, oy + e.mid_y * s, r * (0.9 + 0.2 * f))
+                g.blend(.Alpha)
+                if e.moves == 8 { sy *= 0.86 + 0.28 * f; sx *= 1.08 - 0.12 * f; angle += 0.06 * sin(t * 6.0 + beat) } else if e.moves != 10 { light = see * rk.clamp(0.45 + 0.6 * f, 0.0, 1.0) }
+            }
+            4 => { angle += t * 0.5 * side }
+            5 => { oy += 5.0 * sin(t * 1.5 + beat) * s }
+            7 => { angle += 0.16 * sin(t * 1.8 + beat) }
+            9 => {
+                // Drops that fall, one after the other.
+                let k = t * 0.7 + beat * 0.37
+                let f = k - floor(k)
+                oy += (f * 44.0 - 10.0) * s
+                light = see * rk.clamp(rk.min(f * 6.0, (1.0 - f) * 4.0), 0.0, 1.0)
+            }
+            _ => {}
+        }
+        g.color(c.with_alpha(light))
+        rk.put_with(mut g, if l.cold { e.cold } else { e.part }, ox, oy, angle, sx, sy)
+    }
+    g.color(hex(0xFFFFFF))
+}
+
+/// What shines by itself, over the darkness: lamp plants, flames, windows and lava. Call it after the darkness, with the camera of the land.
+/// The box is in units of the ground, as for `land_live`. On light planets it does nothing.
+fn land_shine(mut g: b2d.Game, a: Art, m: Map, t: f32, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let l = la_look(m)
+    let k = rk.clamp((land_dark(m).0 - 0.1) * 2.4, 0.0, 1.0)
+    if k <= 0.0 { return }
+    g.blend(.Add)
+    for p in m.props {
+        if p.x < x0 - 200.0 || p.x > x1 + 200.0 || p.y < y0 - 60.0 || p.y > y1 + 460.0 { continue }
+        let n = p.kind.to_u64() % LA_PROPS
+        let q = LA_PROP[n]
+        let phase = p.x * 0.013 + p.y * 0.021
+        let (s, side) = (p.size, if p.flip && !q.text { -1.0f32 } else { 1.0f32 })
+        for i in 0..a.land.things[n].parts.len() {
+            let e = a.land.things[n].parts[i]
+            if e.moves != 3 && e.moves != 6 && e.moves != 8 && e.moves != 10 { continue }
+            let beat = phase * 3.0 + i.to_f32()
+            let f = if e.moves == 3 { 0.72 + 0.28 * sin(t * 2.1 + beat) } else if e.moves == 10 { 0.9 } else { 0.72 + 0.4 * (b2d.noise(t * 5.0, beat, 5) - 0.2) }
+            let (x, y) = (p.x + e.x * s * side, p.y * Q + e.y * s + (if q.sort == LA_IN { 3.0 * sin(t * 1.1 + phase) } else { 0.0 }))
+            let c = if e.tint == 0 { hex(l.c) } else { la_tint(l, e.tint) }
+            // The thing itself, and a soft light around it and on the ground.
+            g.color((if e.tint == 0 { hex(0xFFFFFF) } else { c }).with_alpha(0.42 * f * k))
+            rk.put_with(mut g, if l.cold { e.cold } else { e.part }, x, y, 0.0, s * side, s)
+            g.color(c.with_alpha(0.24 * f * k))
+            rk.glow_at(mut g, a.glow, x + e.mid_x * s * side, y + e.mid_y * s, rk.max(e.part.w, e.part.h) * s * 0.9 + 46.0)
+        }
+    }
+    if la_kind(m.planet).fluid == LA_MELT {
+        // Lava lights its shores.
+        let c = hex(l.deep)
+        for j in floor(y0 / TILE).to_i32() - 1..floor(y1 / TILE).to_i32() + 2 { for i in floor(x0 / TILE).to_i32() - 1..floor(x1 / TILE).to_i32() + 2 {
+            if la_tile(m, i, j) != T_DEEP || (i + j) % 2 != 0 { continue }
+            g.color(c.with_alpha(k * (0.17 + 0.05 * sin(t * 1.3 + i.to_f32() * 0.9 + j.to_f32()))))
+            rk.glow_at(mut g, a.glow, (i.to_f32() + 0.5) * TILE, (j.to_f32() + 0.5) * TILE * Q, 120.0)
+        } }
+    }
+    // Eyes at the edge of the light. They look at the hauler, and are gone when the light comes near.
+    let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5)
+    let cell = 290.0f32
+    let pale = hex(l.c).mix(hex(0xFFF0D0), 0.4)
+    for j in floor(y0 / cell).to_i32()..floor(y1 / cell).to_i32() + 1 { for i in floor(x0 / cell).to_i32()..floor(x1 / cell).to_i32() + 1 {
+        let h = la_hash(i, j, 95)
+        if h > 0.34 { continue }
+        let (x, y) = ((i.to_f32() + 0.1 + 0.8 * la_hash(i, j, 96)) * cell, (j.to_f32() + 0.1 + 0.8 * la_hash(i, j, 97)) * cell)
+        let see = rk.clamp((hypot(x - cx, y - cy) - 250.0) / 60.0, 0.0, 1.0)
+        // Each pair opens for some seconds, and closes again.
+        let w = t * (0.09 + 0.1 * h) + h * 40.0
+        let f = w - floor(w)
+        if see <= 0.0 || f > 0.62 { continue }
+        let s = m.tile(x, y)
+        if s == T_ROCK || s == T_DEEP { continue }
+        let open_ = see * rk.min(1.0, rk.min(f, 0.62 - f) * 14.0) * (if sin(t * 2.3 + h * 90.0) > 0.96 { 0.1 } else { 1.0 })
+        let wide = 5.0 + 9.0 * h
+        for n in 0..(if h < 0.05 { 3u32 } else { 2u32 }) {
+            let (ex, ey) = (x + (n.to_f32() - 0.5) * wide * 1.6, y * Q - 14.0 - 30.0 * h - (if n == 2 { 7.0 } else { 0.0 }))
+            g.color(pale.with_alpha(0.95 * open_))
+            rk.glow_at(mut g, a.glow, ex, ey, 4.0 + 7.0 * h)
+        }
+    } }
+    g.blend(.Alpha)
+    g.color(hex(0xFFFFFF))
+}
+
+// ---------------------------------------------------------------------------------------------- a new map
+
+/// How often a thing grows on this planet. Planets with the same land have other things in front.
+fn la_often(planet: u32, n: u64) -> f32 {
+    let p = LA_PROP[n]
+    if p.only == planet { return 1.0 }
+    if p.only != 99 || p.land != PLANET[planet.to_u64()].land { return 0.0 }
+    let h = la_hash(planet.to_i32() * 7 + 3, n.to_i32() * 5 + 1, 17)
+    p.many.to_f32() * (if h < 0.22 { 0.12 } else if h > 0.72 { 2.6 } else { 1.0 })
+}
+/// One thing of a size, by chance.
+fn la_pick(planet: u32, sort: u32, mut r: b2d.Random) -> Option<u32> {
+    let sum: f32 = 0.0
+    for i in 0..LA_PROPS { if LA_PROP[i].sort == sort && LA_PROP[i].only == 99 { sum += la_often(planet, i) } }
+    if sum <= 0.0 { return .None }
+    let k = r.range(0.0, sum)
+    for i in 0..LA_PROPS { if LA_PROP[i].sort == sort && LA_PROP[i].only == 99 { k -= la_often(planet, i); if k <= 0.0 && la_often(planet, i) > 0.0 { return .Some(i.to_u32()) } } }
+    .None
+}
+/// Whether a thing with this radius can stand here, with a way around it.
+fn la_room(m: Map, x: f32, y: f32, r: f32, way: f32) -> bool {
+    if hypot(x - m.ship_x, y - m.ship_y) < 330.0 + r || hypot(x - m.lair_x, y - m.lair_y) < 430.0 + r { return false }
+    let far = r + way
+    let t = m.tile(x, y)
+    if t == T_ROAD || t == T_ROCK || t == T_DEEP || t == T_SOFT { return false }
+    for i in 0..8u32 {
+        let (s, c) = std.f32.sin_cos(i.to_f32() * TURN / 8.0)
+        let u = m.tile(x + c * far, y + s * far)
+        if u == T_ROCK || u == T_DEEP || u == T_SOFT || (u == T_ROAD && way > 20.0) { return false }
+    }
+    for p in m.places { if hypot(p.x - x, p.y - y) < r + 110.0 { return false } }
+    for v in m.veins { if hypot(v.x - x, v.y - y) < r + 56.0 { return false } }
+    for p in m.props { if r + p.r > 0.0 && hypot(p.x - x, p.y - y) < r + p.r + (if r > 0.0 && p.r > 0.0 { way } else { 8.0 }) { return false } }
+    true
+}
+fn la_grow(mut m: Map, mut r: b2d.Random, kind: u32, x: f32, y: f32, size: f32) { m.props.push(Prop { x, y, kind, size, flip: r.chance(0.5), r: LA_PROP[kind.to_u64()].r * size }) }
+
+/// Put plants, stones and ruins on a new map. The walls, the water, the ship and the lair are there already, and must stay free.
+fn dress(mut m: Map, mut r: b2d.Random) {
+    let (w, h) = (m.wide.to_f32() * TILE, m.deep.to_f32() * TILE)
+    let area = m.wide.to_f32() * m.deep.to_f32()
+    let planet = m.planet
+    // The one thing that only this planet has, not far from the ship, so that everybody sees it.
+    for i in 0..LA_PROPS {
+        if LA_PROP[i].only != planet { continue }
+        for n in 0..400u32 {
+            let far = 520.0 + n.to_f32() * 6.0
+            let k = r.range(0.0, TURN)
+            let (x, y) = (m.ship_x + cos(k) * far, m.ship_y + sin(k) * far)
+            if x < 200.0 || y < 200.0 || x > w - 200.0 || y > h - 200.0 { continue }
+            if la_room(m, x, y, LA_PROP[i].r, if n < 260 { 60.0 } else { 34.0 }) { la_grow(mut m, mut r, i.to_u32(), x, y, 1.0); break }
+        }
+    }
+    // Landmarks, far from each other.
+    let marks: u32 = 0
+    for _ in 0..500u32 {
+        if marks >= (area / 620.0).to_u32() + 1 { break }
+        let (x, y) = (r.range(220.0, w - 220.0), r.range(260.0, h - 200.0))
+        if la_pick(planet, LA_MARK, mut r) is .Some(kind) {
+            let near = false
+            for p in m.props { if LA_PROP[p.kind.to_u64()].sort == LA_MARK && hypot(p.x - x, p.y - y) < 760.0 { near = true } }
+            if near || !la_room(m, x, y, LA_PROP[kind.to_u64()].r, 56.0) { continue }
+            let size = r.range(0.92, 1.08)
+            la_grow(mut m, mut r, kind, x, y, size)
+            marks += 1
+        }
+    }
+    // Groups: a large thing with others around it.
+    for _ in 0..(area / 22.0).to_u32() {
+        let (x, y) = (r.range(120.0, w - 120.0), r.range(150.0, h - 100.0))
+        if m.tile(x, y) == T_ROAD { continue }
+        let first = la_pick(planet, if r.chance(0.6) { LA_LARGE } else { LA_MIDDLE }, mut r)
+        let low = [la_pick(planet, LA_MIDDLE, mut r), la_pick(planet, LA_SMALL, mut r), la_pick(planet, LA_SMALL, mut r)]
+        if first is .Some(kind) {
+            if la_room(m, x, y, LA_PROP[kind.to_u64()].r, 46.0) { let size = r.range(0.82, 1.15); la_grow(mut m, mut r, kind, x, y, size) } else { continue }
+        }
+        for n in 0..3 + r.below(5) {
+            let kind = low[if n == 0 { 0 } else { 1 + r.below(2) }]
+            if kind is .Some(k) {
+                let size = r.range(0.75, 1.12)
+                let (c, far) = (r.range(0.0, TURN), r.range(60.0, 150.0))
+                let (u, v) = (x + cos(c) * far, y + sin(c) * far * 1.1)
+                let own = LA_PROP[k.to_u64()].r * size
+                if la_room(m, u, v, own, if own > 0.0 { 40.0 } else { 6.0 }) { la_grow(mut m, mut r, k, u, v, size) }
+            }
+        }
+    }
+    // Small things at the foot of the stones and on the shores.
+    for j in 1..m.deep - 1 { for i in 1..m.wide - 1 {
+        let t = m.tiles[j * m.wide + i]
+        let (x, y) = ((i.to_f32() + r.range(0.15, 0.85)) * TILE, (j.to_f32() + r.range(0.1, 0.9)) * TILE)
+        if t == T_ROCK {
+            // On top of the stones: a wood that nobody can enter.
+            if m.tile(x, y + 84.0) != T_ROCK || m.tile(x, y + 40.0) != T_ROCK || m.tile(x - 34.0, y) != T_ROCK || m.tile(x + 34.0, y) != T_ROCK || m.tile(x, y - 20.0) != T_ROCK { continue }
+            if hypot(x - m.lair_x, y - m.lair_y) < 200.0 { continue }
+            let sort = if r.chance(0.16) { LA_LARGE } else if r.chance(0.35) { LA_MIDDLE } else if r.chance(0.5) { LA_SMALL } else { 9 }
+            if r.chance(0.52) || sort == 9 { continue }
+            if la_pick(planet, sort, mut r) is .Some(kind) { m.props.push(Prop { x, y, kind, size: r.range(0.72, 1.0), flip: r.chance(0.5) }) }
+            continue
+        }
+        if t == T_DEEP {
+            if !r.chance(0.12) { continue }
+            let inside = true
+            for (dx, dy) in [(-60.0f32, 0.0f32), (60.0, 0.0), (0.0, -90.0), (0.0, 50.0)] { if m.tile(x + dx, y + dy) != T_DEEP { inside = false } }
+            if !inside { continue }
+            if la_pick(planet, LA_IN, mut r) is .Some(kind) { m.props.push(Prop { x, y, kind, size: r.range(0.8, 1.1), flip: r.chance(0.5) }) }
+            continue
+        }
+        if t != T_GROUND && t != T_OTHER { continue }
+        let near = m.tiles[(j - 1) * m.wide + i] == T_ROCK || m.tiles[j * m.wide + i - 1] == T_ROCK || m.tiles[j * m.wide + i + 1] == T_ROCK || m.tiles[(j + 1) * m.wide + i] == T_DEEP
+        if !r.chance(if near { 0.24 } else { 0.05 }) { continue }
+        if la_pick(planet, LA_SMALL, mut r) is .Some(kind) { let size = r.range(0.7, 1.05); if la_room(m, x, y, LA_PROP[kind.to_u64()].r * size, 5.0) { la_grow(mut m, mut r, kind, x, y, size) } }
+    } }
+}
+/// A test: all things of one land in a row, on its colours.
+fn la_sheet(mut g: b2d.Game, v: rk.View, a: Art, planet: u32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let l = LA_LOOK[planet.to_u64()]
+    g.color(hex(l.ground.0).mix(hex(l.ground.1), 0.5))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let (x, y, row) = (20.0f32, 10.0f32, 0.0f32)
+    for i in 0..LA_PROPS {
+        let p = LA_PROP[i]
+        if p.land != PLANET[planet.to_u64()].land { continue }
+        let k: f32 = 0.86
+        let (wide, high) = (a.land.things[i].half * 2.0 * k, a.land.things[i].high * k)
+        if x + wide > v.w - 10.0 { x = 20.0; y += row + 16.0; row = 0.0 }
+        row = rk.max(row, high)
+        la_thing(mut g, a, if p.only != 99 { LA_LOOK[p.only.to_u64()] } else { l }, Prop { x: 0.0, y: 0.0, kind: i.to_u32(), size: k }, x + wide * 0.5, y + high, t, 1.0)
+        x += wide + 12.0
+    }
+}

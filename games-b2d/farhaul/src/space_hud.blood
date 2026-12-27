@@ -1,0 +1,285 @@
+/// What stands over the picture of the flight: hull, shield, coins, the weapon with the heat, the course, the radar, and the radio.
+namespace game
+
+struct SpHud {
+    door: u32 = 0
+    door_at: u32 = 0
+    /// The goal of the story, and how long one sees it already.
+    goal: str = ""
+    goal_t: f32 = 0.0
+    boss_t: f32 = 9.0
+    /// The hull and the coins as they are shown, which follow slowly.
+    hull: f32 = 1.0
+    coins: f32 = 0.0
+    hint: f32 = 0.0
+}
+fn SpHud.new() -> SpHud { SpHud {} }
+fn SpHud.update(mut h: SpHud, b: Book, dt: f32) {
+    let now = b.goal()
+    if now != h.goal { h.goal = now; h.goal_t = 0.0 }
+    h.goal_t += dt
+    h.boss_t += dt
+    h.hint += dt
+    h.hull += (b.hull - h.hull) * rk.ease(3.0, dt)
+}
+/// A round bar with an ink edge, a part that is full, and a light line.
+fn sp_gauge(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, full: f32, slow: f32, c: b2d.Color) needs { b2d.Host } {
+    g.color(hex(INK))
+    g.round_rect(x - 4.0, y - 4.0, w + 8.0, h + 8.0, h * 0.5 + 4.0)
+    g.color(hex(0x3A3560))
+    g.round_rect(x, y, w, h, h * 0.5)
+    if slow > full { g.color(hex(0xFFFFFF)); g.round_rect(x, y, rk.max(h, w * slow), h, h * 0.5) }
+    if full > 0.01 {
+        g.color(c)
+        g.round_rect(x, y, rk.max(h, w * full), h, h * 0.5)
+        g.color(hex(0xFFFFFF).with_alpha(0.4))
+        g.round_rect(x + 5.0, y + 3.0, rk.max(4.0, w * full - 10.0), h * 0.22, h * 0.11)
+    }
+}
+fn sp_hull_bar(mut g: b2d.Game, l: rk.Look, a: Art, b: Book, f: Flight) needs { b2d.Host } {
+    let low = b.hull < 0.3
+    let beat = if low { 1.0 + 0.12 * sin(f.time * 9.0) } else { 1.0 + 0.2 * f.hurt }
+    g.color(hex(0xFFFFFF))
+    draw_heart(mut g, a, 38.0, 38.0, 1.0 * beat, if b.hull > 0.5 { 2 } else if b.hull > 0.02 { 1 } else { 0 })
+    let long = rk.min(260.0, 120.0 + b.ship.life() * 0.28)
+    sp_gauge(mut g, 68.0, 24.0, long, 20.0, b.hull, f.hud.hull, if low { hex(0xFF4A5C) } else if b.hull < 0.6 { hex(0xFFC83B) } else { hex(0x6FD98A) })
+    if b.ship.shield() > 0.0 { sp_gauge(mut g, 68.0, 54.0, rk.min(260.0, 60.0 + b.ship.shield()), 11.0, f.shield / b.ship.shield(), 0.0, hex(0x5CD8FF)) }
+    let _ = l
+}
+fn sp_purse(mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    g.color(hex(0xFFFFFF))
+    draw_coin(mut g, a, v.w - 38.0, 38.0, 1.05)
+    rk.words(mut g, l, "${b.coins}", v.w - 66.0, 36.0, 32.0, hex(0xFFE08A), .Right)
+}
+/// The place on the edge of the picture in a direction from the ship. `None` when it is in the picture.
+fn Flight.edge(f: Flight, v: rk.View, x: f32, y: f32, margin: f32) -> Option<(f32, f32, f32)> {
+    // The course mark stays below the line of the goal and the bar of a guardian.
+    let top = if margin > 100.0 && (f.hud.goal_t < 8.0 || f.hud.boss_t < 1.0) { 156.0 } else { margin }
+    let (sx, sy) = (v.w * 0.5 + (x - f.cam_x) * f.zoom, v.h * 0.5 + (y - f.cam_y) * f.zoom)
+    if sx > margin && sx < v.w - margin && sy > top && sy < v.h - margin { return .None }
+    let (px, py) = (v.w * 0.5 + (f.x - f.cam_x) * f.zoom, v.h * 0.5 + (f.y - f.cam_y) * f.zoom)
+    let (dx, dy) = (sx - px, sy - py)
+    let kx = if dx > 0.0 { (v.w - margin - px) / dx } else if dx < 0.0 { (margin - px) / dx } else { 1.0e9 }
+    let ky = if dy > 0.0 { (v.h - margin - py) / dy } else if dy < 0.0 { (top - py) / dy } else { 1.0e9 }
+    let k = rk.max(0.0, rk.min(kx, ky))
+    .Some((px + dx * k, py + dy * k, atan2(dy, dx)))
+}
+/// A distance in words that one can compare: 100 units of the world are 1 km.
+fn sp_far(d: f32) -> str { "${(d / 100.0).to_u32()} km" }
+/// The seconds that the ship needs for the way that is left.
+fn Flight.seconds_left(f: Flight, b: Book) -> f32 { let fast = b.ship.speed() * b.ship.drive(); f.left / rk.max(200.0, if f.auto && f.drive > 0.8 { rk.max(fast * 0.8, hypot(f.vx, f.vy)) } else { fast }) + (if f.auto { 0.0 } else { 1.0 }) }
+
+fn Flight.draw_hud(f: Flight, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let t = f.time
+    // Red light at the edges when the hull is thin.
+    if b.hull < 0.3 || f.hurt > 0.0 {
+        let c = hex(0xFF3A4C).with_alpha(rk.max(0.42 * f.hurt, if b.hull < 0.3 { 0.2 + 0.1 * sin(t * 6.0) } else { 0.0 }))
+        let n = c.with_alpha(0.0)
+        let (w, h, m) = (v.w, v.h, 90.0f32)
+        g.quad(a.white, b2d.Corner { x: 0.0, y: 0.0, color: c }, b2d.Corner { x: w, y: 0.0, color: c }, b2d.Corner { x: w, y: m, color: n }, b2d.Corner { x: 0.0, y: m, color: n })
+        g.quad(a.white, b2d.Corner { x: 0.0, y: h, color: c }, b2d.Corner { x: w, y: h, color: c }, b2d.Corner { x: w, y: h - m, color: n }, b2d.Corner { x: 0.0, y: h - m, color: n })
+        g.quad(a.white, b2d.Corner { x: 0.0, y: 0.0, color: c }, b2d.Corner { x: 0.0, y: h, color: c }, b2d.Corner { x: m, y: h, color: n }, b2d.Corner { x: m, y: 0.0, color: n })
+        g.quad(a.white, b2d.Corner { x: w, y: 0.0, color: c }, b2d.Corner { x: w, y: h, color: c }, b2d.Corner { x: w - m, y: h, color: n }, b2d.Corner { x: w - m, y: 0.0, color: n })
+    }
+    f.radar(mut g, v, a, b)
+    sp_hull_bar(mut g, l, a, b, f)
+    sp_purse(mut g, v, l, a, b)
+    f.dial(mut g, v, l, a, b)
+    f.course_mark(mut g, v, l, a, b)
+    // The goal of the story: one quiet line that goes away.
+    let k = rk.clamp(f.hud.goal_t * 2.0, 0.0, 1.0) * rk.clamp(8.0 - f.hud.goal_t, 0.0, 1.0)
+    let boss = f.boss_bar(mut g, v, l, b)
+    if k > 0.0 && !boss && b.begun {
+        g.font(l.font.sized(26.0))
+        let wide = g.text_width(f.hud.goal) > v.w - 660.0
+        rk.words(mut g, l, f.hud.goal, v.w * 0.5, if wide { 92.0 } else { 38.0 }, 26.0, hex(0xFFF2C8).with_alpha(k), .Middle)
+    }
+    f.radio(mut g, v, l, a, b)
+    // What A does here.
+    let n = f.hud.door_at.to_u64()
+    if !f.ev.ask {
+        match f.hud.door {
+            1 => rk.help(mut g, l, v, ["A", "Land on ${PLANET_NAME[n]}", "R", "Map", "X", "Leave the seat"])
+            2 => rk.help(mut g, l, v, ["A", "Dock at ${STATION_NAME[n]}", "R", "Map", "X", "Leave the seat"])
+            3 | 4 => rk.words(mut g, l, "Fly into the gate to ${SUN_NAME[n]}", v.w * 0.5, v.h - 36.0, 27.0, hex(SUN[n].color).mix(hex(0xFFFFFF), 0.45), .Middle)
+            5 => rk.words(mut g, l, if b.lit_at(5) == 3 { "The Hush keeps it closed. 1 lamp is missing" } else { "The Hush keeps it closed. ${4 - std.num.min(4, b.lit_at(5))} lamps are missing" }, v.w * 0.5, v.h - 36.0, 27.0, hex(0xC8B8FF), .Middle)
+            6 => { let miss = GATE_LAMPS - std.num.min(GATE_LAMPS, b.lit_at(b.sun)); rk.words(mut g, l, if miss == 1 { "The gate sleeps. 1 lamp is missing" } else { "The gate sleeps. ${miss} lamps are missing" }, v.w * 0.5, v.h - 36.0, 27.0, hex(0xFFE08A), .Middle) }
+            _ => { if b.step < 6 && b.begun && f.hud.hint < 16.0 && f.fight.near <= 0.0 && f.drive < 0.3 { rk.help(mut g, l, v, ["A", "Shoot", "B", "Boost", "R", "Map", "X", "Leave the seat"]) } }
+        }
+    }
+}
+/// The round dial at the bottom right: the weapon, the heat around it, and the speed.
+fn Flight.dial(f: Flight, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let (x, y, r) = (v.w - 74.0, v.h - 78.0, 46.0f32)
+    let speed = rk.clamp(hypot(f.vx, f.vy) / (b.ship.speed() * b.ship.drive() * 1.6), 0.0, 1.0)
+    let c = hex(CANNON[b.cannon.to_u64()].color)
+    g.color(hex(INK))
+    g.circle(x, y, r + 14.0)
+    g.color(hex(0x3A3560))
+    g.circle(x, y, r + 10.0)
+    g.color(hex(0x262347))
+    g.circle(x, y, r - 1.0)
+    // Speed on the left side and heat on the right side.
+    let (lo, hi) = (TURN * 0.29, TURN * 0.71)
+    g.line_width(7.0)
+    if speed > 0.02 { g.color(hex(0x74F2D6)); g.arc(x, y, r + 7.5, lo, lo + (hi - lo) * speed) }
+    if f.heat > 0.02 { g.color(if f.hot { if sin(f.time * 16.0) > 0.0 { hex(0xFF4A5C) } else { hex(0xFFFFFF) } } else { hex(0xFFC83B).mix(hex(0xFF4A5C), f.heat) }); g.arc(x, y, r + 7.5, TURN * 0.21 - TURN * 0.42 * f.heat, TURN * 0.21) }
+    g.color(hex(0xFFFFFF))
+    draw_cannon(mut g, a, b.cannon, x - 17.0 - 6.0 * f.fight.kick, y - 5.0, -0.35, 1.15)
+    // The level of the weapon as small points.
+    let n = b.cannons[b.cannon.to_u64()]
+    for i in 0..n { let px = x + (i.to_f32() - (n.to_f32() - 1.0) * 0.5) * 11.0; g.color(hex(INK)); g.circle(px, y + 28.0, 5.5); g.color(c); g.circle(px, y + 28.0, 3.5) }
+    // The big cannon loads.
+    if b.ship.power(R_CANNON) > 0 {
+        let k = 1.0 - rk.clamp(f.fight.big_cool / 6.0, 0.0, 1.0)
+        let (px, py) = (x - 74.0, y + 22.0)
+        g.color(hex(INK))
+        g.circle(px, py, 25.0)
+        g.color(if k >= 1.0 { hex(0x9C8CFF) } else { hex(0x3A3560) })
+        g.circle(px, py, 21.0)
+        g.color(hex(0xE8DCFF))
+        g.line_width(5.0)
+        if k < 1.0 { g.arc(px, py, 21.0, -TURN * 0.25, -TURN * 0.25 + TURN * rk.max(0.02, k)) }
+        rk.words(mut g, l, "L", px, py - 2.0, 24.0, if k >= 1.0 { l.paper } else { hex(0x8F88B8) }, .Middle)
+    }
+}
+/// The arrow to the course with the way that is left.
+fn Flight.course_mark(f: Flight, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    if course_place(b) is .Some((x, y, name)) {
+        let c = if b.course > 200 { hex(0x74F2D6) } else if b.course > 100 { hex(STATION[(b.course - 101).to_u64()].color) } else { hex(PLANET[b.course.to_u64() - 1].air) }
+        let secs = f.seconds_left(b).to_u32() + 1
+        if f.edge(v, x, y, 108.0) is .Some((edge_x, edge_y, q)) {
+            // Not on the dial.
+            let px = if edge_y > v.h - 200.0 { rk.min(edge_x, v.w - 236.0) } else { edge_x }
+            // Not below the words of the radio.
+            let up = if f.ev.text == "" { 0.0 } else { rk.clamp(f.ev.shown * 5.0, 0.0, 1.0) * rk.clamp(f.ev.left * 4.0, 0.0, 1.0) }
+            let py = rk.min(edge_y, rk.mix(edge_y, v.h - 250.0, up))
+            let bob = 5.0 * sin(f.time * 4.0)
+            g.push()
+            g.move_by(px + cos(q) * bob, py + sin(q) * bob)
+            g.turn(q)
+            g.color(hex(INK))
+            g.polygon([58.0, 0.0, 16.0, -31.0, 16.0, 31.0])
+            g.color(c)
+            g.polygon([49.0, 0.0, 21.0, -20.0, 21.0, 20.0])
+            g.pop()
+            g.color(hex(INK))
+            g.circle(px, py, 25.0)
+            g.color(c.mix(hex(INK), 0.25))
+            g.circle(px, py, 20.0)
+            g.color(hex(0xFFFFFF))
+            if b.course < 101 { g.color(c); g.circle(px, py, 12.0) } else { draw_sign(mut g, a, SIGN_STAR, px, py, 0.0, 0.62) }
+            g.color(hex(0xFFFFFF))
+            // The numbers stand beside the mark at the top and at the bottom, so that they do not lie on the ship.
+            let flat = px > 170.0 && px < v.w - 170.0
+            let ty = if flat { py - 13.0 } else if py > v.h * 0.5 { py - 62.0 } else { py + 46.0 }
+            let tx = if flat { px + (if px > v.w * 0.5 { -78.0 } else { 78.0 }) } else { rk.clamp(px, 100.0, v.w - 100.0) }
+            // On the star drive the same numbers stand below in the middle.
+            if f.drive < 0.3 && f.fight.near <= 0.0 {
+                rk.words(mut g, l, "${secs} s", tx, ty, 30.0, l.paper, .Middle)
+                rk.words(mut g, l, sp_far(f.left), tx, ty + 27.0, 23.0, c.mix(hex(0xFFFFFF), 0.35), .Middle)
+            }
+        }
+        if f.auto && f.drive > 0.3 && f.hud.door == 0 {
+            // On the way: the name, the way and the seconds in the middle below.
+            let k = rk.smooth((f.drive - 0.3) / 0.7)
+            let fast = if f.road > 0.5 { "Star road to ${name}" } else { "Star drive to ${name}" }
+            rk.words(mut g, l, fast, v.w * 0.5, v.h - 64.0, 26.0, c.mix(hex(0xFFFFFF), 0.45).with_alpha(k), .Middle)
+            rk.words(mut g, l, "${sp_far(f.left)} · ${secs} s", v.w * 0.5, v.h - 33.0, 26.0, hex(0xFFFFFF).with_alpha(k), .Middle)
+        }
+    }
+}
+/// Points at the edge of the picture for all that the radar sees.
+fn Flight.radar(f: Flight, mut g: b2d.Game, v: rk.View, a: Art, b: Book) needs { b2d.Host } {
+    let far = b.ship.radar() * (1.0 - 0.95 * f.blind())
+    // Planets and stations are large, so the radar sees them from farther away.
+    for i in 0..PER_SUN {
+        let n = b.sun * PER_SUN + i
+        let p = PLANET[n.to_u64()]
+        let d = hypot(p.x - f.x, p.y - f.y)
+        if n + 1 == b.course || d > far * 5.0 || f.sees(p.x, p.y, p.r * 0.9) { continue }
+        if f.edge(v, p.x, p.y, 30.0) is .Some((x, y, _)) {
+            let r = 8.0 + 6.0 * (1.0 - d / (far * 5.0))
+            g.color(hex(INK))
+            g.circle(x, y, r + 4.0)
+            g.color(hex(p.color))
+            g.circle(x, y, r)
+            if b.lamps[n.to_u64()] { g.color(hex(0xFFF2A8)); g.circle(x, y, r * 0.45) }
+        }
+    }
+    for i in 0..2u32 {
+        let n = b.sun * 2 + i
+        let s = STATION[n.to_u64()]
+        if n + 101 == b.course || hypot(s.x - f.x, s.y - f.y) > far * 5.0 { continue }
+        if f.edge(v, s.x, s.y, 30.0) is .Some((x, y, _)) { g.color(hex(INK)); g.round_rect(x - 14.0, y - 14.0, 28.0, 28.0, 8.0); g.color(hex(s.color)); g.round_rect(x - 10.0, y - 10.0, 20.0, 20.0, 5.0) }
+    }
+    for e in f.fight.foes {
+        if e.kind >= SP_K_JELLY || hypot(e.x - f.x, e.y - f.y) > far { continue }
+        if f.edge(v, e.x, e.y, 34.0) is .Some((x, y, q)) {
+            g.push()
+            g.move_by(x, y)
+            g.turn(q)
+            let k = if e.kind >= SP_K_GUARD { 1.5 } else { 1.0 + 0.1 * sin(f.time * 8.0) }
+            g.scale(k, k)
+            g.color(hex(INK))
+            g.polygon([20.0, 0.0, -13.0, -17.0, -13.0, 17.0])
+            g.color(hex(0xFF4A5C))
+            g.polygon([12.0, 0.0, -8.0, -10.0, -8.0, 10.0])
+            g.pop()
+        }
+    }
+    if f.ev.kind != SP_E_NONE && f.ev.kind != SP_E_METEORS && f.ev.kind != SP_E_STARS && f.ev.kind != SP_E_MOTHS && f.ev.kind != SP_E_CLOUD {
+        if f.edge(v, f.ev.x, f.ev.y, 44.0) is .Some((x, y, _)) { sp_halo(mut g, a, x, y, 44.0, hex(0xFFE08A).with_alpha(0.7)); draw_sign(mut g, a, SIGN_STAR, x, y, 0.2 * sin(f.time * 3.0), 0.8) }
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// The name and the life of a guardian. True when there is one.
+fn Flight.boss_bar(f: Flight, mut g: b2d.Game, v: rk.View, l: rk.Look, b: Book) -> bool needs { b2d.Host } {
+    let (life, full) = (0.0f32, 0.0f32)
+    for e in f.fight.foes { if e.kind >= SP_K_GUARD && e.kind < SP_K_JELLY && hypot(e.x - f.x, e.y - f.y) < 3200.0 { life += e.life; full += e.full } }
+    if full <= 0.0 { return false }
+    if b.sun == 2 { full = rk.max(full, 0.0) }
+    let w = rk.min(420.0, v.w - 620.0)
+    let y = if v.w > 1100.0 { 46.0 } else { 104.0 }
+    let wide = rk.max(w, 340.0)
+    rk.words(mut g, l, SP_GUARD_NAME[b.sun.to_u64()], v.w * 0.5, y - 12.0, 30.0, hex(0xFFB0B0), .Middle)
+    sp_gauge(mut g, (v.w - wide) * 0.5, y + 10.0, wide, 16.0, life / full, 0.0, hex(0xFF4A5C))
+    true
+}
+/// The radio: a small box with a face and short words, and the two answers when somebody asks.
+fn Flight.radio(f: Flight, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book) needs { b2d.Host } {
+    let e = f.ev
+    if e.left <= 0.0 || e.text == "" { return }
+    let k = rk.pop(rk.clamp(e.shown * 5.0, 0.0, 1.0)) * rk.clamp(e.left * 4.0, 0.0, 1.0)
+    let alpha = rk.min(1.0, k)
+    g.font(l.font.sized(27.0))
+    let pic = e.who != 99
+    let w = rk.min(v.w - 60.0, g.text_width(e.text) + (if pic { 128.0 } else { 60.0 }))
+    let h = if pic { 74.0 } else { 52.0 }
+    let (x, y) = ((v.w - w) * 0.5, v.h - (if e.ask { 188.0 } else { 172.0 }) + (74.0 - h) * 0.5 + 24.0 * (1.0 - alpha) - (if w > v.w - 290.0 { 34.0 } else { 0.0 }))
+    let c = if e.who < 20 { hex(PERSON[e.who.to_u64()].color) } else { hex(0x5B8DEF) }
+    rk.panel(mut g, l, x, y, w, h, hex(0x26222A).mix(c, 0.12).with_alpha(alpha))
+    let tx = x + (if pic { 106.0 } else { 30.0 })
+    if pic {
+        g.color(c.mix(hex(0xFFFFFF), 0.25).with_alpha(alpha))
+        g.round_rect(x + 9.0, y + 8.0, 84.0, h - 20.0, 14.0)
+        g.color(hex(0xFFFFFF).with_alpha(alpha))
+        if e.who < 20 { draw_face(mut g, a, e.who, x + 51.0, y + 34.0, 0.52, f.time, e.shown < 2.0) } else {
+            let p = a.space.get(SP_FACES[(e.who - 200).to_u64()])
+            let z = rk.min(86.0 / p.w, 72.0 / p.h)
+            rk.put_with(mut g, p, x + 51.0 + (if e.who == 207 { 0.0 } else { 3.0 }), y + 35.0 + (if e.who == 208 { -8.0 } else { 0.0 }), 0.05 * sin(f.time * 9.0), z, z)
+        }
+    } else {
+        // A small mark for a voice without a face.
+        g.color(hex(0x74F2D6).with_alpha(alpha))
+        g.circle(x + 15.0, y + h * 0.5 - 3.0, 5.0 + 1.5 * sin(f.time * 10.0))
+    }
+    rk.plain(mut g, l, e.text, tx, y + h * 0.5 - 3.0, 27.0, hex(0xFFFFFF).with_alpha(alpha), .Left)
+    if e.ask {
+        // The time that is left for an answer, and the two buttons.
+        g.color(hex(0xFFC83B).with_alpha(alpha))
+        g.round_rect(x + 18.0, y + h - 12.0, (w - 36.0) * rk.clamp(e.left / 13.0, 0.0, 1.0), 5.0, 2.5)
+        rk.help(mut g, l, v, if e.kind == SP_E_TOLL { ["A", "Pay", "B", "Fight"] } else if e.kind == SP_E_RACE { ["A", "Race", "B", "Not today"] } else if e.kind == SP_E_CUSTOMS { ["A", "Show it", "B", "Fly away"] } else { ["A", "Yes, please", "B", "No, thanks"] })
+    }
+    let _ = b
+}

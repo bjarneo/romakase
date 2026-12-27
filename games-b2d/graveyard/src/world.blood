@@ -1,0 +1,612 @@
+/// The night: everything that is in a place at one time, and the four places.
+namespace game
+
+/// The world is flat, and the camera looks down at an angle: lengths from the back to the front are drawn at this part of their size.
+const Q: f32 = 0.7
+/// Where people can walk: from 0 to these, in units of the ground.
+const WIDE: f32 = 1900.0
+const DEEP: f32 = 1120.0
+/// What the picture of the ground covers, in units of the screen.
+const TOP: f32 = -330.0
+const LOW: f32 = 880.0
+
+const PLACES: [str; 4] = ["Old Graveyard", "Moonlight Fair", "Foggy Moor", "Winter Street"]
+const STORIES: [str; 4] = ["They do not stay in the ground", "The last ride is not over", "The fog has teeth", "They came for the sale"]
+const PLACE_COLORS: [u32; 4] = [0x5C6FD6, 0xB04FC0, 0x2F9C7F, 0x4F9FE0]
+const LAST_WAVE: u32 = 20
+
+@derive(Copy)
+struct Prop { x: f32, y: f32, kind: u64, size: f32 = 1.0, flip: bool = false, r: f32 = 0.0 }
+/// A thing that nobody walks through.
+@derive(Copy)
+struct Block { x: f32, y: f32, r: f32 }
+@derive(Copy)
+struct Lamp { x: f32, y: f32, high: f32, r: f32, color: u32, seed: f32 }
+/// Water: slow for all, and nice to look at.
+@derive(Copy)
+struct Pool { x: f32, y: f32, rx: f32, ry: f32 }
+
+@derive(Copy, Eq)
+enum Phase { Sign, Fight, Clear, Shop, Over, Dawn }
+
+/// One of the crowd.
+@derive(Copy)
+struct Foe {
+    x: f32
+    y: f32
+    /// A push that gets less, and the height over the ground.
+    px: f32 = 0.0
+    py: f32 = 0.0
+    z: f32 = 0.0
+    vz: f32 = 0.0
+    kind: u32
+    look: u64
+    life: f32
+    /// The gravestone in front of the porter.
+    slab: f32 = 0.0
+    /// 0 rises, 1 walks, 2 strikes, 3 does its own thing, 4 is stunned, 5 is under the ground.
+    state: u32 = 0
+    t: f32 = 0.0
+    wait: f32 = 0.0
+    phase: f32 = 0.0
+    speed: f32
+    face: f32 = 1.0
+    hit: f32 = 0.0
+    burn: f32 = 0.0
+    salt: f32 = 0.0
+    /// Seconds in which the same slow shot does not hurt it again.
+    mute: f32 = 0.0
+    size: f32 = 1.0
+    who: u64 = 0
+    side: f32 = 1.0
+    /// How it died, for the figure that falls: its speed.
+    done: bool = false
+}
+/// A figure that falls and becomes goo.
+@derive(Copy)
+struct Corpse { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, look: u64, face: f32, size: f32, t: f32, turn: f32, spin: f32, how: u32 }
+
+@derive(Copy)
+struct Shot {
+    x: f32
+    y: f32
+    z: f32 = 26.0
+    vx: f32
+    vy: f32
+    vz: f32 = 0.0
+    kind: u32
+    left: f32
+    hurt: f32
+    holes: u32 = 1
+    r: f32 = 8.0
+    push: f32 = 60.0
+    spin: f32 = 0.0
+    who: u64 = 0
+    age: f32 = 0.0
+}
+const S_NAIL: u32 = 0
+const S_PELLET: u32 = 1
+const S_SALT: u32 = 2
+const S_FIRE: u32 = 3
+const S_GHOST: u32 = 4
+const S_GARLIC: u32 = 5
+const S_COFFIN: u32 = 6
+const S_SPIT: u32 = 10
+const S_NOTE: u32 = 11
+const S_BOMB: u32 = 12
+const S_STONE: u32 = 13
+
+/// Something flat that does harm, or that glows: goo, fire, garlic, and the warnings of the bosses.
+@derive(Copy)
+struct Patch { x: f32, y: f32, r: f32, kind: u32, left: f32, age: f32 = 0.0, seed: u32 = 0 }
+const P_GOO: u32 = 0
+const P_FIRE: u32 = 1
+const P_GARLIC: u32 = 2
+const P_WARN: u32 = 3
+const P_RING: u32 = 4
+
+@derive(Copy)
+struct Coin { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, worth: u32, pull: f32 = -0.5, age: f32 = 0.0 }
+/// Things to take: 0 ammunition, 1 lunch, 2 a present with a weapon.
+@derive(Copy)
+struct Item { x: f32, y: f32, kind: u32, gun: u64 = 0, age: f32 = 0.0, left: f32 = 22.0 }
+
+/// Small things that fly: 0 goo, 1 dust, 2 a spark, 3 salt, 4 flame, 5 earth, 6 a shell, 7 a bone, 8 a star, 9 smoke that stays.
+@derive(Copy)
+struct Bit { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, kind: u32, color: u32, size: f32, life: f32, age: f32 = 0.0, turn: f32 = 0.0, spin: f32 = 0.0 }
+/// A head or an arm that bounces.
+@derive(Copy)
+struct Limb { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, look: u64, what: u32, size: f32, turn: f32, spin: f32, age: f32 = 0.0 }
+@derive(Copy)
+struct Word { x: f32, y: f32, z: f32, n: u32, what: u32, age: f32 = 0.0, size: f32 = 30.0, color: u32 = 0xFFFFFF }
+@derive(Copy)
+struct Light { x: f32, y: f32, r: f32, color: u32, life: f32, age: f32 = 0.0 }
+/// A burst that one sees for a moment.
+@derive(Copy)
+struct Boom { x: f32, y: f32, r: f32, kind: u32, age: f32 = 0.0, turn: f32 = 0.0 }
+@derive(Copy)
+struct Bolt { x0: f32, y0: f32, x1: f32, y1: f32, age: f32, seed: f32 }
+/// What stays on the ground for ever: 0 to 2 goo, 3 a shell, 4 burnt ground, 5 a hole, 6 dirt.
+@derive(Copy)
+struct Mark { x: f32, y: f32, kind: u32, size: f32, turn: f32, color: u32 }
+/// Something to hear.
+@derive(Copy)
+struct Noise { what: u32, x: f32, loud: f32, pitch: f32 }
+
+@derive(Copy)
+struct Owl { x: f32, y: f32, life: f32, wait: f32 = 0.0, ax: f32 = 1.0, ay: f32 = 0.0, kick: f32 = 0.0, hit: f32 = 0.0, age: f32 = 0.0 }
+@derive(Copy)
+struct Fence { x: f32, y: f32, life: f32, hit: f32 = 0.0, age: f32 = 0.0 }
+@derive(Copy)
+struct Dog { level: u32 = 0, x: f32 = 0.0, y: f32 = 0.0, vx: f32 = 0.0, vy: f32 = 0.0, face: f32 = 1.0, wait: f32 = 0.0, bite: f32 = 0.0, step: f32 = 0.0, z: f32 = 0.0, vz: f32 = 0.0 }
+
+const MOST: u64 = 640
+const CELL: f32 = 46.0
+const GX: u64 = 46
+const GY: u64 = 29
+const NONE: u32 = 0xFFFFFFFF
+
+struct Night {
+    place: u32
+    people: u32
+    /// The computer plays for all.
+    demo: bool
+    /// A test: the computer plays, but the shop and the end wait for buttons.
+    bots: bool
+    endless: bool
+    wave: u32
+    phase: Phase
+    /// Seconds in this phase, and in this place.
+    age: f32
+    time: f32
+    /// Seconds of this wave.
+    clock: f32
+    dice: b2d.Random
+    heroes: [Hero; 2]
+    foes: Vec<Foe>
+    corpses: Vec<Corpse>
+    bosses: Vec<Boss>
+    shots: Vec<Shot>
+    patches: Vec<Patch>
+    coins: Vec<Coin>
+    items: Vec<Item>
+    bits: Vec<Bit>
+    limbs: Vec<Limb>
+    words: Vec<Word>
+    lights: Vec<Light>
+    booms: Vec<Boom>
+    bolts: Vec<Bolt>
+    marks: Vec<Mark>
+    noises: Vec<Noise>
+    owls: Vec<Owl>
+    fences: Vec<Fence>
+    dog: Dog
+    props: Vec<Prop>
+    blocks: Vec<Block>
+    lamps: Vec<Lamp>
+    pools: Vec<Pool>
+    head: Vec<u32>
+    after: Vec<u32>
+    /// Who still has to come in this wave, and how many it has.
+    to_come: u32
+    of_wave: u32
+    come: f32
+    purse: u32
+    /// The level of each weapon: 0 is not there.
+    guns: [u32; 8]
+    hearts: u32
+    combo: u32
+    combo_left: f32
+    combo_best: u32
+    combo_pop: f32
+    kills: u32
+    earned: u32
+    hits_taken: u32
+    most_alive: u32
+    /// Slow time after the last one of a wave, and a short stop after a hard hit.
+    slow: f32
+    still: f32
+    shake: f32
+    flash: f32
+    flash_color: u32
+    /// Where the last one fell, for the camera.
+    last_x: f32
+    last_y: f32
+    moan: f32
+    /// Another large one still waits.
+    second: bool
+}
+
+fn Night.new(place: u32, people: u32, demo: bool, endless: bool, seed: u64) -> Night {
+    let n = Night {
+        place, people, demo, bots: false, endless, wave: 1, phase: .Sign, age: 0.0, time: 0.0, clock: 0.0, dice: b2d.Random.new(seed)
+        heroes: [Hero { x: WIDE * 0.5 - (if people == 2 { 60.0 } else { 0.0 }), y: DEEP * 0.72 }, Hero { x: WIDE * 0.5 + 60.0, y: DEEP * 0.72, here: people == 2, look_x: -1.0 }]
+        foes: [], corpses: [], bosses: [], shots: [], patches: [], coins: [], items: [], bits: [], limbs: [], words: [], lights: [], booms: [], bolts: [], marks: [], noises: []
+        owls: [], fences: [], dog: Dog {}, props: [], blocks: [], lamps: [], pools: [], head: Vec.filled<u32>(GX * GY, NONE), after: Vec.filled<u32>(MOST + 8, NONE)
+        to_come: 0, of_wave: 1, come: 0.0, purse: 0, guns: [1, 0, 0, 0, 0, 0, 0, 0], hearts: 5, combo: 0, combo_left: 0.0, combo_best: 0, combo_pop: 0.0, kills: 0, earned: 0, hits_taken: 0, most_alive: 0
+        slow: 0.0, still: 0.0, shake: 0.0, flash: 0.0, flash_color: 0xFFFFFF, last_x: WIDE * 0.5, last_y: DEEP * 0.5, moan: 1.0, second: false
+    }
+    n.build()
+    n
+}
+
+// ---------------------------------------------------------------------------------------------- the places
+
+fn prop_named(name: str) -> u64 {
+    for i in 0..PROPS.len() { if PROPS[i] == name { return i } }
+    0
+}
+fn Night.put(mut n: Night, name: str, x: f32, y: f32, r: f32) {
+    n.props.push(Prop { x, y, kind: prop_named(name), r })
+    if r > 0.0 { n.blocks.push(Block { x, y, r }) }
+}
+fn Night.put_size(mut n: Night, name: str, x: f32, y: f32, r: f32, size: f32, flip: bool) {
+    n.props.push(Prop { x, y, kind: prop_named(name), r, size, flip })
+    if r > 0.0 { n.blocks.push(Block { x, y, r }) }
+}
+fn Night.lamp(mut n: Night, name: str, x: f32, y: f32, high: f32, r: f32, color: u32) {
+    n.put(name, x, y, 15.0)
+    let seed = n.dice.range(0.0, 99.0)
+    n.lamps.push(Lamp { x, y, high, r, color, seed })
+}
+fn Night.shine(mut n: Night, x: f32, y: f32, high: f32, r: f32, color: u32) {
+    let seed = n.dice.range(0.0, 99.0)
+    n.lamps.push(Lamp { x, y, high, r, color, seed })
+}
+/// A fence around the place, with gates where the dead come in.
+fn Night.around(mut n: Night, rail: str, post: str) {
+    for i in 0..18u32 {
+        let x = 60.0 + i.to_f32() * 104.0
+        if std.f32.abs(x - 520.0) < 110.0 || std.f32.abs(x - 1400.0) < 110.0 { continue }
+        n.put(rail, x, DEEP + 26.0, 0.0)
+    }
+    for x in [410.0f32, 630.0, 1290.0, 1510.0] { n.put(post, x, DEEP + 28.0, 0.0) }
+}
+
+/// The gates: from where the dead walk in.
+fn gate(i: u64) -> (f32, f32) {
+    match i { 0 => (-40.0, 330.0), 1 => (-40.0, 830.0), 2 => (WIDE + 40.0, 330.0), 3 => (WIDE + 40.0, 830.0), 4 => (520.0, DEEP + 90.0), _ => (1400.0, DEEP + 90.0) }
+}
+/// The places for owls and for fences.
+fn owl_spot(i: u64) -> (f32, f32) { match i { 0 => (760.0, 560.0), 1 => (1140.0, 560.0), 2 => (950.0, 800.0), _ => (950.0, 330.0) } }
+fn fence_spot(i: u64) -> (f32, f32) { match i { 0 => (700.0, 760.0), 1 => (1200.0, 760.0), 2 => (640.0, 420.0), 3 => (1260.0, 420.0), 4 => (860.0, 960.0), _ => (1040.0, 960.0) } }
+
+fn Night.build(mut n: Night) {
+    let d = b2d.Random.new(71 + n.place.to_u64() * 13)
+    match n.place {
+        0 => {
+            for i in 0..19u32 {
+                let x = 40.0 + i.to_f32() * 104.0
+                if x > 400.0 && x < 800.0 || x > 1210.0 && x < 1440.0 { continue }
+                n.put("rail", x, -14.0, 0.0)
+            }
+            n.put("chapel", 600.0, -8.0, 0.0)
+            n.put("crypt", 1325.0, -6.0, 0.0)
+            n.shine(634.0, 20.0, 40.0, 300.0, 0xFFC46A)
+            for x in [100.0f32, 940.0, 1080.0, 1620.0, 1800.0] { let size = d.range(0.95, 1.25); let flip = d.chance(0.5); n.put_size("tree0", x, -30.0, 0.0, size, flip) }
+            for p in [(230.0f32, -2.0f32), (850.0, -6.0), (1170.0, 0.0), (1500.0, -4.0), (1860.0, 0.0)] { n.put("bush", p.0, p.1, 0.0) }
+            let kinds: [str; 4] = ["grave1", "grave2", "grave3", "grave4"]
+            for c in [(230.0f32, 250.0f32, 3u32, 2u32), (1330.0, 250.0, 3, 2), (240.0, 820.0, 3, 2), (1330.0, 820.0, 3, 2)] {
+                for j in 0..c.3 {
+                    for i in 0..c.2 {
+                        if d.chance(0.12) { continue }
+                        let (x, y) = (c.0 + i.to_f32() * 150.0 + d.range(-10.0, 10.0), c.1 + j.to_f32() * 170.0 + d.range(-8.0, 8.0))
+                        n.put(kinds[d.below(4)], x, y, 24.0)
+                    }
+                }
+            }
+            n.put_size("angel", 950.0, 560.0, 36.0, 1.25, false)
+            for p in [(720.0f32, 300.0f32), (1180.0, 300.0), (720.0, 850.0), (1180.0, 850.0)] { n.lamp("lamp0", p.0, p.1, 112.0, 330.0, 0xFFC873) }
+            for p in [(60.0f32, 620.0f32), (1845.0, 560.0), (905.0, 1075.0)] { n.put("tree0", p.0, p.1, 20.0) }
+            for p in [(690.0f32, 40.0f32), (560.0, 46.0), (1130.0, 420.0), (780.0, 960.0), (1225.0, 60.0), (90.0, 960.0)] { n.put_size("pumpkin", p.0, p.1, 0.0, d.range(0.75, 1.1), d.chance(0.5)); n.shine(p.0, p.1, 14.0, 105.0, 0xFF9A3A) }
+            n.around("rail", "pillar")
+        }
+        1 => {
+            n.put("wheel_leg", 900.0, -70.0, 0.0)
+            n.put("tent1", 260.0, -14.0, 0.0)
+            n.put("tent2", 1560.0, -14.0, 0.0)
+            n.put_size("tent2", 590.0, -44.0, 0.0, 0.72, true)
+            n.put_size("tent1", 1255.0, -44.0, 0.0, 0.72, true)
+            n.put("booth", 930.0, 0.0, 0.0)
+            n.shine(930.0, 14.0, 52.0, 240.0, 0xFFC46A)
+            n.put("booth", 1790.0, 0.0, 0.0)
+            n.shine(1790.0, 14.0, 52.0, 200.0, 0xFFC46A)
+            n.put("round_low", 950.0, 545.0, 0.0)
+            n.blocks.push(Block { x: 950.0, y: 545.0, r: 106.0 })
+            n.shine(950.0, 560.0, 60.0, 300.0, 0xFF9AC8)
+            n.put("popcorn", 430.0, 420.0, 44.0)
+            n.shine(430.0, 430.0, 70.0, 170.0, 0xFFD98A)
+            n.put("popcorn", 1500.0, 900.0, 44.0)
+            n.shine(1500.0, 910.0, 70.0, 170.0, 0xFFD98A)
+            n.put("striker", 1480.0, 360.0, 30.0)
+            n.put("balloons", 610.0, 900.0, 12.0)
+            n.put("balloons", 1300.0, 250.0, 12.0)
+            n.put("balloons", 160.0, 640.0, 12.0)
+            for p in [(700.0f32, 290.0f32), (1200.0, 290.0), (700.0, 830.0), (1200.0, 830.0), (190.0, 260.0), (1710.0, 600.0)] { n.lamp("lamp1", p.0, p.1, 106.0, 320.0, 0xFF9FE0) }
+            for i in 0..19u32 { let x = 30.0 + i.to_f32() * 108.0; if x < 90.0 || x > 420.0 && x < 480.0 || x > 720.0 && x < 860.0 || x > 1000.0 && x < 1110.0 || x > 1380.0 && x < 1420.0 { n.put("rail1", x, -10.0, 0.0) } }
+            n.around("rail1", "balloons")
+        }
+        2 => {
+            for p in [(270.0f32, 560.0f32, 170.0f32, 120.0f32), (1610.0, 330.0, 190.0, 110.0), (1480.0, 930.0, 180.0, 100.0), (700.0, 1010.0, 130.0, 70.0)] { n.pools.push(Pool { x: p.0, y: p.1, rx: p.2, ry: p.3 }) }
+            n.put("hut1", 330.0, -10.0, 0.0)
+            n.put("hut2", 990.0, -16.0, 0.0)
+            n.put_size("hut1", 1640.0, -8.0, 0.0, 1.0, true)
+            for x in [330.0f32, 990.0, 1640.0] { n.shine(x, 26.0, 40.0, 300.0, 0xFFC46A) }
+            for p in [(90.0f32, 20.0f32), (650.0, -10.0), (1330.0, -14.0), (1850.0, 40.0)] { n.put_size("willow", p.0, p.1, 0.0, d.range(1.0, 1.2), d.chance(0.5)) }
+            n.put("willow", 560.0, 740.0, 26.0)
+            n.put_size("willow", 1290.0, 560.0, 26.0, 1.0, true)
+            n.put("totem", 950.0, 560.0, 32.0)
+            n.put("boat", 1600.0, 350.0, 0.0)
+            n.blocks.push(Block { x: 1560.0, y: 345.0, r: 34.0 })
+            n.blocks.push(Block { x: 1640.0, y: 345.0, r: 34.0 })
+            for p in [(720.0f32, 330.0f32), (1200.0, 840.0), (420.0, 300.0), (1760.0, 640.0)] { n.lamp("lamp2", p.0, p.1, 108.0, 320.0, 0xD8FF9A) }
+            for p in [(480.0f32, 560.0f32, 0u32), (1130.0, 330.0, 1), (820.0, 850.0, 1), (1700.0, 900.0, 0), (120.0, 860.0, 1), (1060.0, 1060.0, 0), (1390.0, 200.0, 0), (180.0, 240.0, 0)] {
+                n.put(if p.2 == 0 { "shroom" } else { "shroom2" }, p.0, p.1, 0.0)
+                n.shine(p.0, p.1, 26.0, 150.0, if p.2 == 0 { 0x5FF5E6 } else { 0xC48AFF })
+            }
+            for p in [(420.0f32, 640.0f32), (140.0, 470.0), (330.0, 690.0), (1440.0, 250.0), (1800.0, 400.0), (1330.0, 1000.0), (1640.0, 1010.0), (590.0, 1060.0), (820.0, 980.0), (1490.0, 440.0)] { n.put("reeds", p.0, p.1, 0.0) }
+            for p in [(820.0f32, 200.0f32), (330.0, 920.0), (1060.0, 780.0)] { n.put("stump", p.0, p.1, 28.0) }
+            for p in [(600.0f32, 470.0f32), (1300.0, 760.0), (1750.0, 180.0)] { n.put("rock", p.0, p.1, 36.0) }
+            n.around("reeds", "rock")
+        }
+        _ => {
+            let shops: [str; 3] = ["shop1", "shop2", "shop3"]
+            for i in 0..7u32 {
+                let x = 110.0 + i.to_f32() * 280.0
+                n.put(shops[(i.to_u64() * 2 + 1) % 3], x, -14.0, 0.0)
+                n.shine(x - 38.0, 14.0, 40.0, 250.0, 0xFFC46A)
+            }
+            n.put("xmas", 950.0, 560.0, 50.0)
+            n.shine(950.0, 575.0, 90.0, 330.0, 0xFFD98A)
+            for p in [(560.0f32, 300.0f32), (1340.0, 300.0), (560.0, 850.0), (1340.0, 850.0)] { n.lamp("lamp3", p.0, p.1, 110.0, 330.0, 0xFFD08A) }
+            n.put("car", 330.0, 560.0, 0.0)
+            for x in [265.0f32, 330.0, 395.0] { n.blocks.push(Block { x, y: 552.0, r: 36.0 }) }
+            n.put_size("car", 1600.0, 480.0, 0.0, 1.0, true)
+            for x in [1535.0f32, 1600.0, 1665.0] { n.blocks.push(Block { x, y: 472.0, r: 36.0 }) }
+            n.put("snowman", 1210.0, 700.0, 32.0)
+            n.put("snowman", 180.0, 900.0, 32.0)
+            n.put("bench", 740.0, 180.0, 0.0)
+            for x in [700.0f32, 740.0, 780.0] { n.blocks.push(Block { x, y: 176.0, r: 22.0 }) }
+            n.put("mailbox", 1120.0, 130.0, 20.0)
+            n.put("sled", 700.0, 760.0, 34.0)
+            for p in [(90.0f32, 280.0f32), (1810.0, 260.0), (1800.0, 940.0), (1010.0, 1040.0)] { n.put("fir", p.0, p.1, 24.0) }
+            for p in [(480.0f32, 1080.0f32), (1500.0, 1000.0), (1840.0, 620.0), (60.0, 700.0), (1430.0, 130.0), (420.0, 160.0)] { n.put("heap", p.0, p.1, 0.0) }
+            n.around("heap", "fir")
+        }
+    }
+}
+
+/// The colour of the night, which goes from dusk over midnight to dawn in 20 waves.
+fn ambient(place: u32, wave: u32) -> b2d.Color {
+    let base = match place { 0 => b2d.hex(0x6E78C8), 1 => b2d.hex(0x8468B4), 2 => b2d.hex(0x5F9494), _ => b2d.hex(0x7F96D4) }
+    let dusk = match place { 0 => b2d.hex(0xB08AC0), 1 => b2d.hex(0xC880B0), 2 => b2d.hex(0xA0A48C), _ => b2d.hex(0xB4A8D8) }
+    let deep = match place { 0 => b2d.hex(0x4A52A0), 1 => b2d.hex(0x5C4690), 2 => b2d.hex(0x3F6E78), _ => b2d.hex(0x5C74B8) }
+    let w = ((wave + 19) % 20).to_f32()
+    if w < 5.0 { return dusk.mix(base, w / 5.0) }
+    if w < 14.0 { return base.mix(deep, rk.min(1.0, (w - 5.0) / 6.0)) }
+    if w < 18.0 { return deep.mix(base, (w - 14.0) / 4.0) }
+    base.mix(b2d.hex(0xD89AA8), (w - 17.0) / 3.0)
+}
+/// How thick the fog is.
+fn fog_of(place: u32, wave: u32) -> f32 {
+    let more = if wave % 5 == 3 { 0.35 } else { 0.0 }
+    more + (match place { 0 => 0.3, 1 => 0.14, 2 => 0.85, _ => 0.12 })
+}
+/// Rain in some waves of the graveyard and the moor.
+fn rain_of(place: u32, wave: u32) -> bool { (place == 0 || place == 2) && (wave % 7 == 4 || wave % 7 == 5) }
+
+// ---------------------------------------------------------------------------------------------- the picture of the ground
+
+/// A box with a colour that changes from the top to the bottom.
+fn sky_box(mut g: b2d.Game, white: b2d.Image, x: f32, y: f32, w: f32, h: f32, top: b2d.Color, low: b2d.Color) needs { b2d.Host } {
+    g.quad(white, b2d.Corner { x, y, color: top }, b2d.Corner { x: x + w, y, color: top }, b2d.Corner { x: x + w, y: y + h, color: low }, b2d.Corner { x, y: y + h, color: low })
+}
+/// A soft, uneven spot from ovals that lie over each other.
+fn spot(mut g: b2d.Game, mut d: b2d.Random, x: f32, y: f32, r: f32) needs { b2d.Host } {
+    for _ in 0..7u32 {
+        let (s, c) = std.f32.sin_cos(d.range(0.0, 6.2832))
+        let k = d.range(0.35, 0.7)
+        g.ellipse(x + c * r * 0.55, y + s * r * 0.4, r * k, r * k * 0.66)
+    }
+    g.ellipse(x, y, r * 0.8, r * 0.52)
+}
+/// A path from point to point, with stones along its edge.
+fn trail(mut g: b2d.Game, points: [(f32, f32)], w: f32, edge: b2d.Color, fill: b2d.Color) needs { b2d.Host } {
+    for pass in 0..2u32 {
+        g.color(if pass == 0 { edge } else { fill })
+        for i in 0..points.len() - 1 {
+            let (a, b) = (points[i], points[i + 1])
+            let steps = rk.max(1.0, std.f32.hypot(b.0 - a.0, b.1 - a.1) / 15.0).to_u32()
+            for k in 0..steps {
+                let t = k.to_f32() / steps.to_f32()
+                let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t)
+                let r = w * (0.86 + 0.3 * b2d.noise(x * 0.02, y * 0.02, 5)) - (if pass == 0 { 0.0 } else { 7.0 })
+                g.ellipse(x, y * Q, r, r * 0.74)
+            }
+        }
+    }
+}
+
+fn paint(mut g: b2d.Game, a: Art, n: Night) needs { b2d.Host } {
+    let d = b2d.Random.new(500 + n.place.to_u64())
+    let (sky, sky2, base, tone, tone2, lit) = match n.place {
+        0 => (0x4A4F9Eu32, 0xA58AD0u32, 0x5E9A78u32, 0x528A70u32, 0x6BA880u32, 0x8CC890u32)
+        1 => (0x5A3F98u32, 0xE08AB8u32, 0xB08A9Cu32, 0xA07C94u32, 0xC09CA4u32, 0xE0C0B8u32)
+        2 => (0x3A6A78u32, 0x8AC0A8u32, 0x6B8A62u32, 0x5C7A5Au32, 0x7A9A68u32, 0x9ABA78u32)
+        _ => (0x4A64B0u32, 0xB8C4F0u32, 0xE0EAF8u32, 0xCBDAF0u32, 0xF0F6FFu32, 0xFFFFFFu32)
+    }
+    // The sky, with stars and far hills.
+    sky_box(mut g, a.white, -10.0, TOP - 10.0, WIDE + 20.0, 330.0, b2d.hex(sky), b2d.hex(sky2))
+    for _ in 0..120u32 {
+        g.color(b2d.hex(0xFFFFFF).with_alpha(d.range(0.3, 0.9)))
+        g.circle(d.range(0.0, WIDE), d.range(TOP, -90.0), d.range(1.0, 2.6))
+    }
+    for band in 0..3u32 {
+        let c = b2d.hex(sky).mix(b2d.hex(sky2), 0.62 - band.to_f32() * 0.27).mix(b2d.hex(rk.INK), 0.12 + band.to_f32() * 0.1)
+        g.color(c)
+        let x: f32 = -20.0
+        while x < WIDE + 40.0 {
+            let h = 60.0 + 90.0 * b2d.noise(x * 0.006 + 40.0, band.to_f32() * 7.0, 3) - band.to_f32() * 22.0
+            if n.place == 3 || n.place == 1 && band == 0 {
+                // Roofs of a town.
+                let w = d.range(46.0, 90.0)
+                g.rect(x, -h - 26.0, w, h + 40.0)
+                g.triangle(x - 6.0, -h - 26.0, x + w + 6.0, -h - 26.0, x + w * 0.5, -h - 26.0 - w * 0.5)
+                x += w * 0.92
+            } else {
+                // Trees.
+                let w = d.range(24.0, 44.0)
+                if n.place == 0 { g.triangle(x - w, 0.0, x + w, 0.0, x, -h - 40.0); g.triangle(x - w * 0.7, -h * 0.4, x + w * 0.7, -h * 0.4, x, -h - 56.0) } else { g.ellipse(x, -h * 0.55, w * 1.3, h * 0.66 + 20.0) }
+                x += w * 1.1
+            }
+        }
+    }
+    // The ground itself, in flat tones.
+    g.color(b2d.hex(base).mix(b2d.hex(rk.INK), 0.3))
+    g.rect(-10.0, -34.0, WIDE + 20.0, 40.0)
+    g.color(b2d.hex(base))
+    g.rect(-10.0, -26.0, WIDE + 20.0, LOW + 40.0)
+    for i in 0..70u32 {
+        let (x, y, r) = (d.range(0.0, WIDE), d.range(0.0, LOW), d.range(40.0, 130.0))
+        g.color(b2d.hex(if i % 2 == 0 { tone } else { tone2 }))
+        spot(mut g, mut d, x, y, r)
+    }
+    match n.place {
+        0 => {
+            let (edge, fill) = (b2d.hex(0x7A6A72), b2d.hex(0xA8949A))
+            trail(mut g, [(634.0, 0.0), (650.0, 140.0), (800.0, 420.0), (950.0, 560.0)], 52.0, edge, fill)
+            trail(mut g, [(1325.0, 0.0), (1290.0, 170.0), (1100.0, 440.0), (950.0, 560.0)], 44.0, edge, fill)
+            trail(mut g, [(-20.0, 640.0), (400.0, 690.0), (950.0, 690.0), (1500.0, 690.0), (1920.0, 640.0)], 52.0, edge, fill)
+            trail(mut g, [(950.0, 560.0), (930.0, 820.0), (960.0, 1200.0)], 56.0, edge, fill)
+            g.color(edge)
+            g.ellipse(950.0, 560.0 * Q, 172.0, 122.0)
+            g.color(fill)
+            g.ellipse(950.0, 560.0 * Q, 164.0, 115.0)
+            for i in 0..26u32 {
+                let (s, c) = std.f32.sin_cos(i.to_f32() / 26.0 * 6.2832)
+                g.color(b2d.hex(0xC8B8BC).mix(b2d.hex(0x9A8890), d.range(0.0, 1.0)))
+                rk.put_with(mut g, a.flat[SLAB], 950.0 + c * 146.0, 560.0 * Q + s * 101.0, d.range(-0.3, 0.3), 0.42, 0.42)
+            }
+            for _ in 0..90u32 {
+                let (x, y) = (d.range(500.0, 1400.0), d.range(0.0, DEEP))
+                g.color(b2d.hex(0x8A7880))
+                if std.f32.abs(y - 690.0) < 34.0 || std.f32.abs(x - 940.0) < 32.0 && y > 700.0 { rk.put_with(mut g, a.flat[SLAB], x, y * Q, d.range(-0.4, 0.4), d.range(0.2, 0.42), d.range(0.2, 0.36)) }
+            }
+            // Earth in front of the stones, and two open graves.
+            for p in n.props {
+                if p.r != 24.0 { continue }
+                g.color(b2d.hex(0x4C8468))
+                g.round_rect(p.x - 36.0, p.y * Q - 2.0, 72.0, 64.0, 14.0)
+                g.color(b2d.hex(0x77846F))
+                g.round_rect(p.x - 30.0, p.y * Q, 60.0, 56.0, 10.0)
+                g.color(b2d.hex(0x8A9680))
+                g.round_rect(p.x - 27.0, p.y * Q + 3.0, 54.0, 48.0, 8.0)
+                g.color(b2d.hex(0x6E7A68))
+                for _ in 0..7u32 { g.ellipse(p.x + d.range(-21.0, 21.0), p.y * Q + d.range(14.0, 46.0), d.range(2.0, 5.0), d.range(1.5, 3.0)) }
+            }
+            g.color(b2d.hex(0xFFFFFF))
+            rk.put(mut g, a.flat[PIT], 860.0, 175.0 * Q)
+            rk.put(mut g, a.flat[PIT], 1660.0, 730.0 * Q)
+            rk.put(mut g, a.flat[PIT], 120.0, 800.0 * Q)
+        }
+        1 => {
+            // A star of boards in the middle, and paths of light sand.
+            trail(mut g, [(260.0, 0.0), (420.0, 300.0), (950.0, 545.0), (1500.0, 300.0), (1560.0, 0.0)], 62.0, b2d.hex(0xC8A09C), b2d.hex(0xE8CCB4))
+            trail(mut g, [(-20.0, 830.0), (500.0, 760.0), (950.0, 545.0), (1400.0, 760.0), (1920.0, 830.0)], 62.0, b2d.hex(0xC8A09C), b2d.hex(0xE8CCB4))
+            trail(mut g, [(930.0, 0.0), (950.0, 545.0), (950.0, 1200.0)], 56.0, b2d.hex(0xC8A09C), b2d.hex(0xE8CCB4))
+            g.color(b2d.hex(rk.INK))
+            g.ellipse(950.0, 545.0 * Q + 5.0, 236.0, 168.0)
+            for i in 0..16u32 {
+                g.color(b2d.hex(if i % 2 == 0 { 0xF07A8A } else { 0xFFF0DC }))
+                let (s0, c0) = std.f32.sin_cos(i.to_f32() / 16.0 * 6.2832)
+                let (s1, c1) = std.f32.sin_cos((i + 1).to_f32() / 16.0 * 6.2832)
+                g.triangle(950.0, 545.0 * Q, 950.0 + c0 * 230.0, 545.0 * Q + s0 * 160.0, 950.0 + c1 * 230.0, 545.0 * Q + s1 * 160.0)
+            }
+            g.color(b2d.hex(0xFFD23B))
+            g.line_width(9.0)
+            g.ellipse_line(950.0, 545.0 * Q, 231.0, 162.0)
+            for _ in 0..240u32 {
+                let colors: [u32; 5] = [0xFF7A8A, 0xFFD96A, 0x7AD8E8, 0xB88AF0, 0xFFF4E4]
+                g.color(b2d.hex(colors[d.below(5)]))
+                let (x, y) = (d.range(0.0, WIDE), d.range(0.0, DEEP) * Q)
+                if d.chance(0.12) { rk.put_with(mut g, a.flat[TICKET], x, y, d.range(0.0, 6.0), 0.9, 0.7) } else { let r = d.range(2.0, 4.5); g.ellipse(x, y, r, r * 0.7) }
+            }
+        }
+        2 => {
+            for p in n.pools {
+                for ring in 0..4u32 {
+                    let r = ring.to_f32()
+                    g.color(match ring { 0 => b2d.hex(0x4A5E4C), 1 => b2d.hex(0x7FAE9A), 2 => b2d.hex(0x3F7F88), _ => b2d.hex(0x35707C) })
+                    for i in 0..13u32 {
+                        let (s, c) = std.f32.sin_cos(i.to_f32() / 13.0 * 6.2832)
+                        let k = 0.5 + 0.2 * b2d.noise(c * 2.0 + p.x, s * 2.0, 8)
+                        g.ellipse(p.x + c * p.rx * 0.5, (p.y + s * p.ry * 0.5) * Q, p.rx * k + 16.0 - r * 7.0, p.ry * Q * k + 14.0 - r * 6.0)
+                    }
+                }
+                g.color(b2d.hex(0x9FE0D0).with_alpha(0.6))
+                g.line_width(3.0)
+                for _ in 0..7u32 { let (x, y) = (p.x + d.range(-0.7, 0.7) * p.rx, (p.y + d.range(-0.6, 0.6) * p.ry) * Q); let w = d.range(10.0, 34.0); g.line(x, y, x + w, y) }
+                g.color(b2d.hex(0xFFFFFF))
+                for _ in 0..5u32 { let k = d.range(0.6, 1.0); rk.put_with(mut g, a.flat[LILY], p.x + d.range(-0.75, 0.75) * p.rx, (p.y + d.range(-0.7, 0.7) * p.ry) * Q, d.range(-0.3, 0.3), k, k * 0.8) }
+            }
+            // Boards over the mud.
+            for way in [(330.0f32, 60.0f32, 700.0f32, 420.0f32), (700.0, 420.0, 950.0, 650.0), (990.0, 60.0, 960.0, 480.0), (950.0, 650.0, 1250.0, 700.0), (1250.0, 700.0, 1640.0, 60.0), (950.0, 650.0, 930.0, 1140.0)] {
+                let far = std.f32.hypot(way.2 - way.0, way.3 - way.1)
+                let count = (far / 31.0).to_u32()
+                let turn = std.f32.atan2((way.3 - way.1) * Q, way.2 - way.0) + 1.5708
+                for i in 0..count {
+                    if d.chance(0.08) { continue }
+                    let t = i.to_f32() / count.to_f32()
+                    g.color(b2d.hex(0xC09A78).mix(b2d.hex(0x8E6E62), d.range(0.0, 1.0)))
+                    rk.put_with(mut g, a.flat[PLANK], way.0 + (way.2 - way.0) * t, (way.1 + (way.3 - way.1) * t) * Q, turn + d.range(-0.09, 0.09), 0.95, 0.95)
+                }
+            }
+        }
+        _ => {
+            // The street: stones that show under the snow, with the marks of wheels.
+            g.color(b2d.hex(0x8FA0C8))
+            g.rect(-10.0, 380.0 * Q, WIDE + 20.0, 380.0 * Q)
+            for j in 0..13u32 {
+                for i in 0..37u32 {
+                    let (x, y) = (i.to_f32() * 53.0 + (if j % 2 == 0 { 0.0 } else { 26.0 }) + d.range(-3.0, 3.0), (396.0 + j.to_f32() * 29.0) * Q)
+                    let snow = b2d.noise(x * 0.006, y * 0.012, 6)
+                    if snow > 0.62 { continue }
+                    g.color(b2d.hex(0xA8B6D8).mix(b2d.hex(0xC0CCE8), d.range(0.0, 1.0)))
+                    rk.put_with(mut g, a.flat[SLAB], x, y, d.range(-0.05, 0.05), 0.68, 0.4)
+                }
+            }
+            g.color(b2d.hex(base))
+            for k in 0..64u32 {
+                let x = k.to_f32() * 31.0
+                for y in [380.0f32, 762.0] { let r = d.range(14.0, 30.0); g.ellipse(x, y * Q, r * 1.7, r) }
+                if d.chance(0.35) { let (y, r) = (d.range(400.0, 740.0) * Q, d.range(18.0, 50.0)); spot(mut g, mut d, x, y, r) }
+            }
+            g.line_width(9.0)
+            for y in [500.0f32, 640.0] {
+                for off in [0.0f32, 46.0] {
+                    g.color(b2d.hex(0xB4C6E6))
+                    for k in 0..48u32 { let x = k.to_f32() * 41.0; let wave = std.f32.sin(x * 0.006 + y) * 12.0; if k % 9 != 4 { g.line(x, (y + off + wave) * Q, x + 24.0, (y + off + wave) * Q) } }
+                }
+            }
+            for k in 0..14u32 {
+                // Steps in the snow.
+                let (x, y) = (d.range(100.0, 1800.0), if d.chance(0.5) { d.range(60.0, 340.0) } else { d.range(800.0, 1080.0) })
+                let (s, c) = std.f32.sin_cos(d.range(0.0, 6.28))
+                g.color(b2d.hex(0xA8BEE4))
+                for i in 0..9u32 { let f = i.to_f32() * 17.0; let side: f32 = if (i + k) % 2 == 0 { 6.0 } else { -6.0 }; g.ellipse(x + c * f - s * side, (y + s * f + c * side) * Q, 6.0, 4.2) }
+            }
+        }
+    }
+    // Grass, flowers and leaves.
+    let count: u32 = match n.place { 0 => 420, 1 => 90, 2 => 380, _ => 60 }
+    for i in 0..count {
+        let (x, y) = (d.range(0.0, WIDE), d.range(6.0, DEEP + 160.0) * Q)
+        let k = d.range(0.5, 0.95)
+        if n.place == 3 { g.color(b2d.hex(lit)); g.ellipse(x, y, 5.0 * k, 3.0 * k); continue }
+        g.color(b2d.hex(if i % 3 == 0 { lit } else { tone2 }).mix(b2d.hex(lit), 0.4))
+        rk.put_with(mut g, a.flat[TUFT], x, y, d.range(-0.2, 0.2), k * 0.8, k * 0.8)
+        if n.place == 0 && i % 9 == 0 { g.color(b2d.hex(if i % 2 == 0 { 0xF0D0F0 } else { 0xD8E8FF })); rk.put_with(mut g, a.flat[FLOWER], x + 14.0, y, 0.0, 0.7, 0.7) }
+        if n.place == 0 && i % 7 == 0 { g.color(b2d.hex(if i % 2 == 0 { 0xE0864A } else { 0xC8604A })); rk.put_with(mut g, a.flat[LEAF], x - 20.0, y + 8.0, d.range(0.0, 6.0), 0.9, 0.8) }
+    }
+    g.color(b2d.hex(0xFFFFFF))
+}

@@ -1,0 +1,203 @@
+/// The numbers and the menus at the edge of the picture.
+namespace game
+
+/// The box of a team: its head, its name and all its health.
+fn Match.team_box(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, side: u32, t: f32) needs { b2d.Host } {
+    let s = side.to_u64()
+    let kind = m.order.kinds[s]
+    let c = b2d.hex(TEAM_COLORS[kind.to_u64()])
+    let left = side == 0
+    let way: f32 = if left { 1.0 } else { -1.0 }
+    let x: f32 = if left { 0.0 } else { v.w }
+    let on = m.side == side && m.phase != .Intro && m.phase != .Over
+    let full = (m.order.size[s].to_f32()) * m.order.hp[s].to_f32()
+    let k = rk.clamp(m.health(side) / full, 0.0, 1.0)
+    let (bx, wide): (f32, f32) = (74.0, 250.0)
+    let from = if left { bx } else { v.w - bx - wide }
+    g.color(l.ink)
+    g.round_rect(from - 6.0, 40.0, wide + 12.0, 34.0, 15.0)
+    g.color(b2d.hex(0x4A3A55))
+    g.round_rect(from, 46.0, wide, 22.0, 10.0)
+    if k > 0.01 {
+        let w = rk.max(20.0, wide * k)
+        let at = if left { from } else { from + wide - w }
+        g.color(c)
+        g.round_rect(at, 46.0, w, 22.0, 10.0)
+        g.color(b2d.hex(0xFFFFFF).with_alpha(0.4))
+        g.round_rect(at + 6.0, 49.0, rk.max(4.0, w - 12.0), 5.0, 2.5)
+    }
+    let name = if m.order.human[0] && m.order.human[1] { "${if left { "1" } else { "2" }}: ${TEAM_NAMES[kind.to_u64()]}" } else { TEAM_NAMES[kind.to_u64()].clone() }
+    rk.words(mut g, l, name, if left { from + 26.0 } else { from + wide - 26.0 }, 23.0, 27.0, if on { l.main } else { l.paper }, if left { .Left } else { .Right })
+    // Little heads show who is left.
+    let i: u32 = 0
+    for b in m.mons {
+        if b.team != side { continue }
+        let hx = if left { from + 24.0 + i.to_f32() * 44.0 } else { from + wide - 24.0 - i.to_f32() * 44.0 }
+        g.color(if b.gone { b2d.hex(0x5A4A66) } else { b2d.hex(0xFFFFFF) })
+        draw_head(mut g, a, b.kind, b.who, hx - 3.0 * way, 116.0, 0.24 * way, if b.gone { 2 } else { 0 })
+        i += 1
+    }
+    let bob = if on { std.f32.sin(t * 6.0) * 4.0 } else { 0.0 }
+    g.color(b2d.hex(0xFFFFFF))
+    draw_head(mut g, a, kind, 0, x + 32.0 * way, 82.0 + bob, 0.5 * way, if m.phase == .Over { if m.winner == side { 1 } else { 2 } } else { 0 })
+}
+
+fn Match.draw_hud(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    if m.phase == .Intro { return }
+    m.team_box(mut g, v, l, a, 0, t)
+    m.team_box(mut g, v, l, a, 1, t)
+    let mid = v.w * 0.5
+    if m.phase == .Act || m.phase == .Ready {
+        let c = std.f32.ceil(rk.max(0.0, m.clock)).to_i32()
+        let hot = c <= 5
+        let beat = if hot { 1.0 + 0.12 * std.f32.abs(std.f32.sin(m.clock * 3.1416)) } else { 1.0 }
+        g.color(l.ink)
+        g.circle(mid, 50.0, 44.0 * beat)
+        g.color(b2d.hex(0x4A3A55))
+        g.circle(mid, 50.0, 38.0 * beat)
+        g.color(if hot { b2d.hex(0xFF5A4A) } else { l.main })
+        g.pie(mid, 50.0, 38.0 * beat, -1.5708, -1.5708 + 6.2832 * rk.clamp(m.clock / 30.0, 0.001, 1.0))
+        g.color(l.ink)
+        g.circle(mid, 50.0, 29.0 * beat)
+        rk.words(mut g, l, "${c}", mid, 47.0, if hot { 40.0 } else { 36.0 }, l.paper, .Middle)
+    }
+    if m.phase != .Over {
+        // The wind: a flag that blows, and marks for how strong it is.
+        let k = m.wind / 130.0
+        let y: f32 = 122.0
+        let strong = std.f32.ceil(std.f32.sqrt(std.f32.abs(k)) * 5.0).to_i32()
+        for i in 0..5i32 {
+            let x = mid + (if k < 0.0 { -1.0 } else { 1.0 }) * (i.to_f32() * 17.0 - 34.0)
+            let way: f32 = if k < 0.0 { -1.0 } else { 1.0 }
+            let shift = std.f32.sin(t * 7.0 - i.to_f32()) * (if i < strong { 2.0 } else { 0.0 })
+            for pass in 0..2u32 {
+                g.color(if pass == 0 { l.ink } else if i < strong { b2d.hex(0x7FE3FF) } else { b2d.hex(0x6A5A78) })
+                let r: f32 = if pass == 0 { 12.5 } else { 8.0 }
+                g.triangle(x - way * r * 0.7 + shift, y - r, x + way * r + shift, y, x - way * r * 0.7 + shift, y + r)
+            }
+        }
+    }
+    if m.phase == .Act && m.is_human() && !m.menu { m.draw_arm(mut g, v, l, a) }
+    if m.news_age < 2.4 {
+        let k = steps(rk.pop(m.news_age * 3.0) * rk.min(1.0, (2.4 - m.news_age) * 4.0))
+        rk.words(mut g, l, m.news, mid, 200.0, 46.0 * k, l.main, .Middle)
+    }
+    if m.phase == .Ready { m.draw_banner(mut g, v, l, a, t) }
+}
+
+/// The weapon in the hand, at the bottom of the picture.
+fn Match.draw_arm(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art) needs { b2d.Host } {
+    let s = m.side.to_u64()
+    let arm = m.arm[s]
+    let (x, y): (f32, f32) = (24.0, v.h - 104.0)
+    rk.panel(mut g, l, x, y, 292.0, 74.0, l.box)
+    g.color(b2d.hex(0xFFFFFF))
+    icon(mut g, a, arm, x + 46.0, y + 34.0, 72.0)
+    rk.words(mut g, l, ARM_NAMES[arm], x + 92.0, y + 24.0, 25.0, l.paper, .Left)
+    let n = m.ammo[s][arm]
+    rk.words(mut g, l, if n >= 99 { "No limit" } else { "${n} left" }, x + 92.0, y + 50.0, 22.0, l.main, .Left)
+    let lines: Vec<str> = []
+    if m.choosing { lines = ["D-pad", "Move", "A", "Here", "B", "Back"] } else if m.lift > 0.0 { lines = ["D-pad", "Fly", "A", "Let go"] } else if m.dig > 0.0 { lines = ["Up, down", "Direction", "B", "Stop"] } else if m.turns < 5 || m.age > 12.0 {
+        match use_of(arm) {
+            .Load => { lines = ["Hold A", "Load", "B", "Jump", "X", "Weapons"] }
+            .Now => { lines = ["A", "Use", "B", "Jump", "X", "Weapons"] }
+            .Choose => { lines = ["A", "Choose a place", "X", "Weapons"] }
+        }
+    }
+    if lines.len() > 0 {
+        let long: f32 = 0.0
+        g.font(l.font.sized(24.0))
+        for i in 0..lines.len() { long += g.text_width(lines[i]) + (if i % 2 == 0 { 34.0 } else { 22.0 }) }
+        keys(mut g, l, lines, v.w - 20.0 - long, v.h - 42.0)
+    }
+}
+/// Buttons and what they do, from left to right.
+fn keys(mut g: b2d.Game, l: rk.Look, lines: Vec<str>, from: f32, y: f32) needs { b2d.Host } {
+    let x = from
+    for i in 0..lines.len() {
+        g.font(l.font.sized(24.0))
+        let w = g.text_width(lines[i])
+        if i % 2 == 0 {
+            g.color(l.ink)
+            g.round_rect(x, y - 19.0, w + 22.0, 38.0, 12.0)
+            g.color(l.paper)
+            g.round_rect(x + 3.0, y - 16.0, w + 16.0, 30.0, 9.0)
+            rk.plain(mut g, l, lines[i], x + 11.0, y - 2.0, 24.0, l.ink, .Left)
+            x += w + 34.0
+        } else {
+            rk.words(mut g, l, lines[i], x - 4.0, y - 2.0, 24.0, l.paper, .Left)
+            x += w + 22.0
+        }
+    }
+}
+/// A weapon in a box of `size` units.
+fn icon(mut g: b2d.Game, a: Art, arm: u64, x: f32, y: f32, size: f32) needs { b2d.Host } {
+    let p = a.arms[arm]
+    let k = size / rk.max(p.w, p.h)
+    // The pivot of a part is where a hand holds it, so take the middle of the picture.
+    let (w, h) = (p.w * k, p.h * k)
+    g.place(p.image.anchored(0.5, 0.5), b2d.Place { x, y, sx: p.k * k, sy: p.k * k })
+    let _ = (w, h)
+}
+
+fn Match.draw_banner(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    let b = m.mons[m.active]
+    let two = m.order.human[0] && m.order.human[1]
+    let c = b2d.hex(TEAM_COLORS[b.kind.to_u64()])
+    let k = rk.pop(m.age * 3.0)
+    let h: f32 = if two { 150.0 } else { 104.0 }
+    // It lies at the bottom, so that it does not cover the monster.
+    let y = v.h - h * 0.5 - 6.0
+    g.push()
+    g.move_by(v.w * 0.5, y + (1.0 - rk.min(1.0, k)) * (h + 60.0))
+    g.color(l.ink)
+    g.rect(-v.w * 0.5, -h * 0.5 - 6.0, v.w, h + 12.0)
+    g.color(c.mix(l.ink, 0.25))
+    g.rect(-v.w * 0.5, -h * 0.5, v.w, h)
+    // Slanted stripes run through it.
+    g.color(c.mix(l.ink, 0.12))
+    let x = -v.w * 0.5 - 200.0 + std.f32.fract(t * 0.5) * 120.0
+    while x < v.w * 0.5 { g.polygon([x, h * 0.5, x + 60.0, h * 0.5, x + 60.0 + h * 0.6, -h * 0.5, x + h * 0.6, -h * 0.5]); x += 120.0 }
+    g.color(b2d.hex(0xFFFFFF))
+    let name = MON_NAMES[b.kind.to_u64()][b.who.to_u64()]
+    if two {
+        rk.words(mut g, l, "Player ${m.side + 1}, your turn!", 76.0, -26.0, 62.0, l.paper, .Middle)
+        rk.words(mut g, l, "${name} is ready. Press A", 76.0, 38.0, 32.0, l.main, .Middle)
+    } else {
+        rk.words(mut g, l, if m.is_human() { "Your turn, ${name}!" } else { "${name} thinks" }, 50.0, -4.0, 54.0, l.paper, .Middle)
+    }
+    g.color(b2d.hex(0xFFFFFF))
+    draw_head(mut g, a, b.kind, b.who, if two { -372.0 } else { -340.0 }, h * 0.5 + 4.0, if two { 1.15 } else { 0.85 }, 0)
+    g.pop()
+}
+
+/// All weapons in a square. Those that are used up are dark.
+fn Match.draw_menu(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    if !m.menu { return }
+    v.hud(mut g)
+    g.color(l.ink.with_alpha(0.5))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let s = m.side.to_u64()
+    let c = b2d.hex(TEAM_COLORS[m.order.kinds[s].to_u64()])
+    let (w, h): (f32, f32) = (640.0, 640.0)
+    let (x, y) = (v.w * 0.5 - w * 0.5, v.h * 0.5 - h * 0.5)
+    rk.panel(mut g, l, x, y, w, h, l.box)
+    rk.words(mut g, l, "Weapons", x + w * 0.5, y + 36.0, 42.0, c.mix(l.paper, 0.3), .Middle)
+    for i in 0..ARMS {
+        let (cx, cy) = (x + 20.0 + (i % 4).to_f32() * 150.0 + 75.0, y + 70.0 + (i / 4).to_f32() * 116.0 + 56.0)
+        let n = m.ammo[s][i]
+        let here = i == m.menu_at
+        g.color(l.ink)
+        g.round_rect(cx - 70.0, cy - 53.0, 140.0, 106.0, 18.0)
+        g.color(if here { l.main } else if n > 0 { b2d.hex(0x5B4680) } else { b2d.hex(0x33264A) })
+        g.round_rect(cx - 65.0, cy - 48.0, 130.0, 96.0, 14.0)
+        g.color(b2d.hex(0xFFFFFF).with_alpha(if n > 0 { 1.0 } else { 0.22 }))
+        let beat = if here { 92.0 + 5.0 * std.f32.sin(t * 7.0) } else { 78.0 }
+        icon(mut g, a, i, cx, cy, beat)
+        if n > 0 && n < 99 { rk.words(mut g, l, "${n}", cx + 50.0, cy + 32.0, 28.0, l.paper, .Middle) }
+    }
+    let arm = m.menu_at
+    rk.words(mut g, l, ARM_NAMES[arm], x + w * 0.5, y + h - 84.0, 36.0, l.main, .Middle)
+    rk.words(mut g, l, if m.ammo[s][arm] > 0 { ARM_HELP[arm] } else { "Find more in the boxes that fall." }, x + w * 0.5, y + h - 40.0, 24.0, l.paper, .Middle)
+}

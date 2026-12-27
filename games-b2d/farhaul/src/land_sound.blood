@@ -1,0 +1,88 @@
+/// What one hears on a land: the wind, the water, chains, crows, flies, and voices from far away.
+namespace game
+
+/// Ask for the sounds of this land. Call it in each frame on the ground and in a cave, with the place of the hauler in units of the ground.
+/// `t` is the clock of the scene and `dt` the time since the last frame. All of it is soft, so that the music and the fight stay clear.
+fn land_sound(m: Map, mut ears: Ears, t: f32, dt: f32, x: f32, y: f32) {
+    let k = la_kind(m.planet)
+    let w = LA_AIRS[m.planet.to_u64()]
+    if m.cave {
+        // Under the ground there is a deep hum, drops, and somebody who breathes.
+        ears.hum("la_deep", 0.9, 0.8)
+        ears.hum("la_wind", 0.3, 0.6)
+        la_call(mut ears, "la_tap", t, dt, 2.6, 0.55, 1.3, 1)
+        la_call(mut ears, "la_breath", t, dt, 11.0, 0.8, 0.8, 30)
+        la_call(mut ears, "la_moan", t, dt, 23.0, 0.7, 0.72, 31)
+        la_call(mut ears, "la_chain", t, dt, 17.0, 0.5, 0.8, 32)
+        return
+    }
+    // The wind is as strong as it looks. It gets stronger and weaker in slow waves.
+    let blow: f32 = 0.16
+    let rain: f32 = 0.0
+    for e in [w.one, w.two] {
+        if e.part != 4 { continue }
+        if e.vy > 300.0 && e.vx < 200.0 { rain = 1.0 } else { blow = rk.max(blow, hypot(e.vx, e.vy) / 460.0) }
+    }
+    let wave = 0.75 + 0.25 * sin(t * 0.37) + 0.12 * sin(t * 1.1)
+    ears.hum("la_wind", rk.min(1.2, blow * wave), 0.85 + 0.25 * blow + 0.06 * sin(t * 0.23))
+    if rain > 0.0 { ears.hum("la_rain", rain, 1.0) }
+    // Water, lava and mud sound near their shore.
+    let near = la_near(m, x, y)
+    if near > 0.02 {
+        match k.fluid {
+            LA_WATER => ears.hum("la_water", near, 1.0)
+            LA_MELT => { ears.hum("la_lava", near, 0.7); ears.hum("la_fire", near * 0.6, 0.8) }
+            LA_GOO => ears.hum("la_blubs", near, 0.8)
+            LA_AIR => ears.hum("la_wind", rk.max(near * 0.8, blow * wave), 1.05)
+            _ => ears.hum("la_deep", near, 1.1)
+        }
+    }
+    // Flies come and go. There are more of them where there are more in the picture.
+    if w.moths > 0 { ears.hum("la_flies", rk.min(1.6, 0.3 * w.moths.to_f32()) * rk.max(0.0, 0.35 + 0.65 * sin(t * 0.31) + 0.3 * sin(t * 0.83)), 0.94 + 0.08 * sin(t * 0.7)) }
+    if w.birds > 0 { la_call(mut ears, "la_crow", t, dt, 26.0 / (2.0 + w.birds.to_f32()), 0.9, 1.0, 1) }
+    // Far voices. Where a lamp burns, they are not so near.
+    let rest: f32 = if m.lit { 2.2 } else { 1.0 }
+    match m.land {
+        0 => { la_call(mut ears, "la_moan", t, dt, 16.0 * rest, 0.7, 1.0, 2); la_call(mut ears, "la_bug", t, dt, 6.3, 0.4, 0.7, 3); la_call(mut ears, "la_creak", t, dt, 7.9, 0.5, 0.6, 4) }
+        1 => { ears.hum("la_fire", 0.45, 0.8); la_call(mut ears, "la_blub", t, dt, 4.7, 0.6, 0.6, 5); la_call(mut ears, "la_scream", t, dt, 21.0 * rest, 0.8, 0.9, 6); la_call(mut ears, "la_chain", t, dt, 9.0, 0.7, 0.9, 7) }
+        2 => { la_call(mut ears, "la_creak", t, dt, 5.0, 0.7, 0.5, 8); la_call(mut ears, "la_howl", t, dt, 19.0 * rest, 0.9, 1.0, 9); la_call(mut ears, "la_knell", t, dt, 13.0, 0.3, 1.9, 10) }
+        3 => { la_call(mut ears, "la_bug", t, dt, 5.3, 0.6, 0.7, 11); la_call(mut ears, "la_howl", t, dt, 23.0 * rest, 0.8, 0.8, 12); la_call(mut ears, "la_creak", t, dt, 8.7, 0.5, 0.7, 13) }
+        4 => { ears.hum("la_deep", 0.8, 0.9); la_call(mut ears, "la_breath", t, dt, 6.0 * rest, 0.9, 0.9, 14); la_call(mut ears, "la_moan", t, dt, 14.0 * rest, 0.8, 1.35, 15) }
+        5 => { ears.hum("la_blubs", 0.4, 0.55); la_call(mut ears, "la_eat", t, dt, 3.7, 0.8, 0.8, 16); la_call(mut ears, "la_blub", t, dt, 4.1, 0.7, 0.6, 17); la_call(mut ears, "la_moan", t, dt, 13.0 * rest, 0.9, 1.0, 18) }
+        6 => { ears.hum("la_deep", 0.7, 1.3); la_call(mut ears, "la_knell", t, dt, 7.0, 0.35, 2.3, 19); la_call(mut ears, "la_scream", t, dt, 15.0 * rest, 0.8, 1.2, 20) }
+        7 => {
+            // The clock of the city counts for somebody.
+            ears.hum("la_hum", 0.7, 0.6)
+            la_call(mut ears, "la_knell", t, dt, 11.0, 1.0, 0.9, 21)
+            la_call(mut ears, "la_creak", t, dt, 8.3, 0.5, 0.6, 22)
+            la_call(mut ears, "la_scream", t, dt, 27.0 * rest, 0.6, 0.9, 23)
+        }
+        8 => { ears.hum("la_blubs", 0.3, 0.8); la_call(mut ears, "la_creak", t, dt, 4.9, 0.8, 0.45, 24); la_call(mut ears, "la_chain", t, dt, 8.0, 0.8, 0.8, 25); la_call(mut ears, "la_knell", t, dt, 17.0, 0.5, 1.3, 26) }
+        9 => { la_call(mut ears, "la_creak", t, dt, 3.6, 0.9, 0.6, 27); la_call(mut ears, "la_chain", t, dt, 6.0, 0.9, 1.0, 28); la_call(mut ears, "la_scream", t, dt, 24.0 * rest, 0.7, 0.8, 29) }
+        10 => { ears.hum("la_hum", 0.5, 0.45); la_call(mut ears, "la_creak", t, dt, 4.7, 0.9, 0.7, 33); la_call(mut ears, "la_chain", t, dt, 7.0, 0.9, 0.7, 34); la_call(mut ears, "la_knell", t, dt, 12.0, 0.6, 1.5, 35) }
+        _ => { ears.hum("la_deep", 0.5, 0.7); la_call(mut ears, "la_blub", t, dt, 4.1, 0.7, 0.6, 36); la_call(mut ears, "la_eat", t, dt, 8.0, 0.6, 0.6, 37); la_call(mut ears, "la_moan", t, dt, 15.0 * rest, 0.9, 0.85, 38) }
+    }
+}
+
+/// Play a small sound now and then. The time is cut in slots of `every` seconds, and each slot has its own moment, side and loudness.
+fn la_call(mut ears: Ears, name: str, t: f32, dt: f32, every: f32, volume: f32, pitch: f32, seed: u32) {
+    let slot = floor(t / every)
+    let n = slot.to_i32()
+    let (luck, when) = (la_hash(n, seed.to_i32(), 71), slot * every + la_hash(n, seed.to_i32(), 72) * every * 0.9)
+    // One in four stays silent, so that it does not sound like a clock.
+    if luck < 0.25 || t < when || t - dt >= when { return }
+    ears.play_with(name, volume * (0.45 + 0.55 * la_hash(n, seed.to_i32(), 73)), pitch * (0.88 + 0.24 * la_hash(n, seed.to_i32(), 74)), la_hash(n, seed.to_i32(), 75) * 1.5 - 0.75)
+}
+
+/// How near the next deep ground is: 1 at the shore, 0 at eight squares away.
+fn la_near(m: Map, x: f32, y: f32) -> f32 {
+    let (i, j) = (floor(x / TILE).to_i32(), floor(y / TILE).to_i32())
+    let best: i32 = 82
+    for v in -8..=8i32 { for u in -8..=8i32 {
+        let far = u * u + v * v
+        if far < best && la_tile(m, i + u, j + v) == T_DEEP { best = far }
+    } }
+    if best > 64 { return 0.0 }
+    let near = 1.0 - rk.max(0.0, std.f32.sqrt(best.to_f32()) - 1.0) / 8.0
+    near * near
+}

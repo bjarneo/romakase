@@ -1,0 +1,405 @@
+/// The people of the stations, the travellers and the pets. The bodies are parts, and the eyes and mouths come from here, so that all of them live.
+namespace game
+
+/// The eyes of a head: their number, the distance from the middle, the height, the size and the kind.
+/// Kind 0 is a tired eye with a small pupil, 2 a hard light behind a visor, 3 a lens, 4 a cold ring, 5 an ember, 6 a glint in a black eye.
+/// `c0` and `c1` are the colours of the left and the right eye. 1 is a lens of metal. A pale blue eye does not see any more.
+/// Then the mouth: its place, its half width and its kind. Kind 0 is a crooked line, 1 has bars like a radio, 2 is none, 3 is a grin with too many teeth, 4 opens under a beard, 5 has a gold tooth, and 6 has fire in it.
+@derive(Copy)
+struct InHead { part: u64, eyes: u32, far: f32, ey: f32, er: f32, kind: u32, c0: u32, c1: u32, mx: f32, my: f32, mw: f32, mouth: u32, lid: u32 }
+const IN_HEAD: [InHead; 20] = [
+    InHead { part: Y_HEAD0, eyes: 2, far: 21.0, ey: -13.0, er: 7.5, kind: 0, c0: 0xC9CFD6, c1: 0xD9CF9A, mx: 3.0, my: 49.0, mw: 8.0, mouth: 4, lid: 0x9A7F86 }
+    InHead { part: Y_HEAD1, eyes: 2, far: 27.0, ey: -33.0, er: 9.0, kind: 0, c0: 0xD8B23A, c1: 0x000001, mx: 2.0, my: 26.0, mw: 22.0, mouth: 0, lid: 0x7F9F68 }
+    InHead { part: Y_HEAD2, eyes: 2, far: 17.5, ey: -8.0, er: 7.5, kind: 0, c0: 0xC9D07A, c1: 0x000001, mx: 1.0, my: 30.0, mw: 9.0, mouth: 0, lid: 0x8A9C58 }
+    InHead { part: Y_HEAD3, eyes: 2, far: 17.0, ey: 8.0, er: 8.0, kind: 2, c0: 0xFFB43A, c1: 0xFFB43A, mx: 0.0, my: 34.0, mw: 15.0, mouth: 1, lid: 0x141A22 }
+    InHead { part: Y_HEAD4, eyes: 2, far: 27.0, ey: -4.0, er: 7.5, kind: 0, c0: 0xE0C36A, c1: 0xE0C36A, mx: 1.0, my: 34.0, mw: 10.0, mouth: 5, lid: 0x4A3F5C }
+    InHead { part: Y_HEAD5, eyes: 2, far: 20.0, ey: -9.0, er: 8.5, kind: 0, c0: 0xD9C98A, c1: 0xD9C98A, mx: 0.0, my: 30.0, mw: 14.0, mouth: 0, lid: 0xB56A42 }
+    InHead { part: Y_HEAD6, eyes: 2, far: 23.0, ey: -2.0, er: 8.0, kind: 3, c0: 0xE04A2A, c1: 0xE04A2A, mx: -10.0, my: 48.0, mw: 13.0, mouth: 1, lid: 0x7B8196 }
+    InHead { part: 0, eyes: 0, far: 0.0, ey: 0.0, er: 0.0, kind: 0, c0: 0x000000, c1: 0x000000, mx: 0.0, my: 0.0, mw: 0.0, mouth: 2, lid: 0x000000 }
+    InHead { part: Y_HEAD8, eyes: 1, far: 22.0, ey: -11.0, er: 8.5, kind: 0, c0: 0xC9A07A, c1: 0x000000, mx: 2.0, my: 37.0, mw: 10.0, mouth: 0, lid: 0xA8605A }
+    InHead { part: Y_HEAD9, eyes: 3, far: 21.0, ey: -4.0, er: 8.0, kind: 0, c0: 0xE8E0D0, c1: 0xE8E0D0, mx: 0.0, my: 33.0, mw: 9.0, mouth: 0, lid: 0xB795A0 }
+    InHead { part: Y_HEAD10, eyes: 2, far: 21.0, ey: -8.0, er: 7.0, kind: 6, c0: 0xE8B04A, c1: 0xE8B04A, mx: 0.0, my: 28.0, mw: 9.0, mouth: 0, lid: 0xB8ABA6 }
+    InHead { part: Y_HEAD11, eyes: 2, far: 16.0, ey: -6.0, er: 8.0, kind: 4, c0: 0xBFC8F0, c1: 0xBFC8F0, mx: 0.0, my: 0.0, mw: 0.0, mouth: 2, lid: 0x07070F }
+    InHead { part: Y_HEAD12, eyes: 2, far: 23.0, ey: 15.0, er: 5.5, kind: 0, c0: 0xD9A07A, c1: 0xD9A07A, mx: 0.0, my: 50.0, mw: 9.0, mouth: 4, lid: 0x7D5C4A }
+    InHead { part: Y_HEAD13, eyes: 2, far: 24.0, ey: -9.0, er: 7.0, kind: 0, c0: 0xD8D0C0, c1: 0xD8D0C0, mx: -26.0, my: 24.0, mw: 0.0, mouth: 2, lid: 0x8F868C }
+    InHead { part: Y_HEAD14, eyes: 4, far: 11.0, ey: -4.0, er: 5.0, kind: 0, c0: 0xC9B48A, c1: 0xC9B48A, mx: 35.0, my: 24.0, mw: 6.0, mouth: 2, lid: 0xA5785C }
+    InHead { part: Y_HEAD15, eyes: 0, far: 0.0, ey: 0.0, er: 0.0, kind: 0, c0: 0x000000, c1: 0x000000, mx: 4.0, my: 27.0, mw: 20.0, mouth: 3, lid: 0x000000 }
+    InHead { part: Y_HEAD16, eyes: 2, far: 20.0, ey: -5.0, er: 6.0, kind: 0, c0: 0xBFE0EA, c1: 0xBFE0EA, mx: 0.0, my: 0.0, mw: 0.0, mouth: 2, lid: 0xA88478 }
+    InHead { part: Y_HEAD17, eyes: 1, far: -18.0, ey: -5.0, er: 8.0, kind: 0, c0: 0xD9D67A, c1: 0x000000, mx: 1.0, my: 28.0, mw: 10.0, mouth: 0, lid: 0x8FA78A }
+    InHead { part: Y_HEAD18, eyes: 2, far: 15.5, ey: -2.0, er: 5.0, kind: 5, c0: 0xFFB43A, c1: 0xFFB43A, mx: 0.0, my: 27.0, mw: 8.0, mouth: 6, lid: 0x5C4644 }
+    InHead { part: Y_HEAD19, eyes: 2, far: 19.0, ey: -4.0, er: 7.0, kind: 5, c0: 0x7FE0E4, c1: 0x7FE0E4, mx: 0.0, my: 32.0, mw: 8.0, mouth: 4, lid: 0x98A0A8 }
+]
+/// How large each head is in the talk box, and how far it moves down, so that hats and leaves fit in it too.
+const IN_FACE: [f32; 20] = [0.8, 0.96, 0.75, 0.85, 0.9, 0.83, 0.86, 2.0, 0.99, 0.98, 0.78, 0.88, 0.99, 0.76, 1.12, 0.89, 0.92, 0.96, 0.78, 0.77]
+const IN_DOWN: [f32; 20] = [0.8, 9.5, 12.0, 14.6, 12.9, 16.2, 12.4, 5.0, 5.8, -8.4, 1.8, 0.2, -6.1, 2.6, -14.1, -0.9, -5.3, 14.9, 10.9, 5.8]
+
+/// A head with its middle at the point. `alive` is the time.
+fn in_head(mut g: b2d.Game, a: Art, who: u32, x: f32, y: f32, size: f32, face: f32, t: f32, talks: bool) needs { b2d.Host } {
+    let h = IN_HEAD[who.to_u64() % PEOPLE]
+    let own = t + who.to_f32() * 2.7
+    g.push()
+    g.move_by(x, y)
+    g.turn(0.035 * sin(own * 1.1) + (if talks { 0.05 * sin(t * 5.0) } else { 0.0 }))
+    let breath = 0.012 * sin(own * 2.2) + (if talks { 0.02 * sin(t * 12.0) } else { 0.0 })
+    g.scale(size * face, size * (1.0 + breath))
+    if who == P_BUTTON { g.pop(); draw_button(mut g, a, x, y + 36.0 * size, size * 1.25, face, t); return }
+    // Behind the head of Io there is what is left of the lamp.
+    if who == 18 { in_glow(mut g, a, 0.0, 6.0, 70.0, 0xE8702A, 0.4 + 0.1 * sin(own * 7.0)) }
+    in_people(mut g, a, h.part, 0.0, 0.0, 0.0, 1.0, 1.0)
+    let shut = (own * 0.23) % 1.0 < 0.045
+    let (lx, ly) = (sin(own * 0.63) * sin(own * 0.21), 0.5 * sin(own * 0.47))
+    for i in 0..h.eyes {
+        let ex = match h.eyes { 1 => h.far, 3 => (i.to_f32() - 1.0) * h.far, 4 => (if i < 2 { -35.0 } else { 35.0 }) + (if i % 2 == 0 { -h.far } else { h.far }), _ => if i == 0 { -h.far } else { h.far } }
+        let ey = h.ey - (if h.eyes == 3 && i == 1 { 9.0 } else { 0.0 })
+        let c = if i % 2 == 0 { h.c0 } else { h.c1 }
+        in_eye(mut g, a, h, c, ex, ey, lx, ly, shut && who != 9 || h.eyes == 4 && i / 2 == 0 && (own * 0.4) % 1.0 > 0.9, own, ex > 0.0)
+    }
+    // The mouth.
+    let open = if talks { 0.25 + 0.75 * abs(sin(t * 11.0)) * (0.6 + 0.4 * sin(t * 4.7)) } else { 0.0 }
+    if h.mouth == 1 {
+        for i in 0..5u32 {
+            let high = 3.0 + (if talks { 9.0 * abs(sin(t * 13.0 + i.to_f32() * 1.7)) } else { 1.5 * abs(sin(own * 2.0 + i.to_f32())) })
+            g.color(hex(INK))
+            g.rect(h.mx + (i.to_f32() - 2.0) * h.mw * 0.4 - 3.0, h.my - high * 0.5 - 1.0, 6.0, high + 2.0)
+            g.color(hex(if who == 3 { 0xE8A03A } else { 0xE0602A }))
+            g.rect(h.mx + (i.to_f32() - 2.0) * h.mw * 0.4 - 1.6, h.my - high * 0.5, 3.2, high)
+        }
+    } else if h.eyes == 4 {
+        // One twin talks through a beard, and the other one through a plate of steel.
+        let left = sin(t * 2.6) > 0.0
+        in_mouth(mut g, -35.0, 24.0, 8.0, if left { open } else { 0.0 }, 0)
+        if talks && !left { g.color(hex(0xE0602A)); g.rect(23.0, 22.0, 24.0 * open, 2.4) }
+    } else if h.mouth != 2 { in_mouth(mut g, h.mx, h.my, h.mw, open, h.mouth) }
+    // Small habits. Most of them are bad.
+    match who {
+        3 => { in_glow(mut g, a, 0.0, -39.0, 34.0 + 10.0 * sin(own * 1.8) * sin(own * 7.3), 0xFFB43A, 0.6) }
+        6 => { in_glow(mut g, a, 45.0, 56.0, 9.0 + 4.0 * abs(sin(own * 1.3)), 0xFF7A2E, 0.9); in_smoke(mut g, a, 46.0, 52.0, own, 60.0) }
+        8 => { in_glow(mut g, a, 38.0, 45.0, 9.0 + 4.0 * abs(sin(own * 1.3)), 0xFF7A2E, 0.9); in_smoke(mut g, a, 39.0, 41.0, own, 60.0) }
+        10 => { in_glow(mut g, a, 55.0, 12.0, 7.0 + 3.0 * abs(sin(own * 1.1)), 0xFF7A2E, 0.9); in_smoke(mut g, a, 56.0, 8.0, own, 70.0) }
+        12 => { if talks { in_smoke(mut g, a, 4.0, 56.0, own, 26.0) } }
+        15 => { let p = (own * 0.21) % 1.0; if p < 0.24 { let gx = -40.0 + 330.0 * p; if gx < 36.0 { g.color(hex(0xD8D0E8).with_alpha(0.7)); g.line_width(2.4); g.line(gx, -4.0, gx + 7.0, -18.0) } } }
+        16 => { in_steam(mut g, a, 26.0, 20.0, 0xC8DCE6, own, 36.0, if talks { 0.7 } else { 0.3 }) }
+        18 => { in_glow(mut g, a, 0.0, -102.0, 20.0 + 5.0 * sin(own * 9.0), 0xFFA23A, 0.9); g.color(hex(0xFFD27A)); g.ellipse(0.8 * sin(own * 8.0), -106.0, 3.2, 8.0 + sin(own * 11.0)) }
+        19 => { in_glow(mut g, a, 36.0, -72.0, 26.0, 0x5CC8D0, 0.35 + 0.12 * sin(own * 2.0)) }
+        _ => {}
+    }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}
+/// Smoke of a cigar. It is thin, and it goes to the right.
+fn in_smoke(mut g: b2d.Game, a: Art, x: f32, y: f32, t: f32, high: f32) needs { b2d.Host } {
+    for i in 0..3u32 {
+        let p = (t * 0.22 + i.to_f32() / 3.0) % 1.0
+        g.color(hex(0x9A95A0).with_alpha(0.3 * (1.0 - p) * rk.min(1.0, p * 8.0)))
+        rk.glow_at(mut g, a.glow, x + 9.0 * p + 5.0 * sin(t * 1.1 + i.to_f32() * 2.4 + p * 5.0) * p, y - high * p, 4.0 + 13.0 * p)
+    }
+    g.color(hex(0xFFFFFF))
+}
+/// One eye. A tired eye is flat, and a heavy lid with the colour of the skin hangs over it.
+fn in_eye(mut g: b2d.Game, a: Art, h: InHead, c: u32, x: f32, y: f32, lx: f32, ly: f32, shut: bool, own: f32, right: bool) needs { b2d.Host } {
+    let r = h.er
+    let kind = if c == 1 { 3u32 } else { h.kind }
+    match kind {
+        2 => {
+            g.color(hex(c))
+            g.rect(x - r + lx * 4.0, if shut { y } else { y - r * 0.5 }, r * 2.0, if shut { 2.0 } else { r })
+            in_glow(mut g, a, x + lx * 4.0, y, r * 2.2, c, 0.55)
+        }
+        3 => {
+            let k = 0.55 + 0.15 * sin(own * 3.1)
+            let red = if c == 1 { 0xE0662A } else { c }
+            in_glow(mut g, a, x, y, r * 2.4, red, 0.6)
+            g.color(hex(red))
+            g.circle(x + lx * r * 0.3, y + ly * r * 0.3, r * k)
+            g.color(hex(0xFFD9A0))
+            g.circle(x + lx * r * 0.3 - r * 0.12, y + ly * r * 0.3 - r * 0.12, r * 0.2)
+        }
+        4 => {
+            in_glow(mut g, a, x, y, 22.0, 0x7F8CD0, 0.55)
+            g.color(hex(c))
+            g.circle(x + lx * 3.0, y + ly * 3.0, if shut { 1.4 } else { 3.6 + 0.6 * sin(own * 2.0) })
+        }
+        5 => {
+            in_glow(mut g, a, x, y, r * 3.0, c, 0.6)
+            if shut { return }
+            g.color(hex(c))
+            g.ellipse(x + lx * 2.0, y, r * 0.7, r * 0.5)
+            g.color(hex(0xFFF2D0))
+            g.circle(x + lx * 2.0, y, r * 0.24)
+        }
+        6 => {
+            if shut { g.color(hex(h.lid)); g.ellipse(x, y, r * 2.0, r * 1.5); g.color(hex(INK)); g.line_width(3.0); g.line(x - r * 2.0, y + 2.0, x + r * 2.0, y + 2.0); return }
+            g.color(hex(c))
+            g.circle(x + lx * r * 0.8, y + ly * r * 0.7, 2.4)
+        }
+        _ => {
+            g.color(hex(INK))
+            g.ellipse(x, y, r * 1.24, r * 0.92)
+            if !shut {
+                g.color(hex(c).mix(hex(INK), 0.35))
+                g.ellipse(x, y, r, r * 0.66)
+                g.color(hex(c))
+                g.ellipse(x - r * 0.08, y + r * 0.08, r * 0.86, r * 0.5)
+                let blind = c == 0xC9CFD6
+                g.color(hex(if blind { 0x8FA0AE } else { INK }))
+                if blind { g.circle(x, y, r * 0.3) } else { g.ellipse(x + lx * r * 0.45, y + ly * r * 0.2, r * 0.26, r * 0.36) }
+            }
+            // The lid goes down on the outer side.
+            let side = if right { 1.0f32 } else { -1.0 }
+            let low = if shut { 0.5f32 } else { -0.12 + 0.06 * sin(own * 0.9) }
+            g.color(hex(h.lid).mix(hex(INK), 0.35))
+            g.polygon([x - side * r * 1.3, y - r * 1.0, x + side * r * 1.3, y - r * 0.8, x + side * r * 1.3, y + r * (low + 0.16), x - side * r * 1.3, y + r * (low - 0.16)])
+            g.color(hex(INK))
+            g.line_width(r * 0.34)
+            g.line(x - side * r * 1.25, y + r * (low - 0.16), x + side * r * 1.3, y + r * (low + 0.18))
+        }
+    }
+}
+/// The mouth. `open` 0 is shut. `kind` is the kind of the head.
+fn in_mouth(mut g: b2d.Game, x: f32, y: f32, w: f32, open: f32, kind: u32) needs { b2d.Host } {
+    if kind == 3 {
+        // The grin of Slick: it goes further on one side, and it does not stop when it talks.
+        let jaw = 9.0 + 7.0 * open
+        g.color(hex(INK))
+        g.polygon([x - w - 3.0, y - 3.0, x, y + 3.0, x + w + 2.0, y - 9.0, x + w - 4.0, y + jaw * 0.6, x, y + jaw + 4.0, x - w + 5.0, y + jaw * 0.7])
+        for i in 0..9u32 {
+            let k = (i.to_f32() - 4.0) / 4.5
+            let top = y - (if k > 0.0 { 8.0 * k * k } else { 2.0 * k * k }) + 3.0 * (1.0 - abs(k))
+            let h = (jaw * 0.5) * (1.0 - 0.45 * abs(k)) * [0.9f32, 1.1, 0.8, 1.15, 1.0, 0.85, 1.1, 0.95, 0.8][i.to_u64()]
+            g.color(hex(if i == 6 { 0xC9A050 } else { 0xD9CFA8 }))
+            g.rect(x + k * w - w * 0.095, top - 0.5, w * 0.17, h)
+            g.color(hex(0xB8AC84))
+            g.rect(x + k * w - w * 0.095, y + jaw * (1.0 - 0.5 * abs(k)) - h * 0.7 + open * 3.0 - 1.0, w * 0.17, h * 0.7)
+        }
+        return
+    }
+    if open < 0.08 {
+        if kind == 4 { return }
+        g.color(hex(INK))
+        g.line_width(3.6)
+        g.lines([x - w, y + w * 0.2, x - w * 0.45, y - w * 0.04, x + w * 0.3, y, x + w, y + w * 0.3])
+        if kind == 5 { g.color(hex(0xE0B040)); g.rect(x + w * 0.2, y - 0.5, 4.6, 5.4) }
+        if kind == 6 { g.color(hex(0xFF8A2E)); g.line_width(1.4); g.line(x - w * 0.4, y, x + w * 0.4, y + 0.6) }
+        return
+    }
+    let high = w * (0.3 + 0.62 * open)
+    let ww = w * (1.0 - 0.14 * open)
+    let my = y + high * 0.35
+    g.color(hex(INK))
+    g.ellipse(x, my, ww + 2.8, high + 2.8)
+    g.color(hex(if kind == 6 { 0xE8702A } else { 0x4A1018 }))
+    g.ellipse(x, my, ww, high)
+    if kind == 6 { g.color(hex(0xFFD27A)); g.ellipse(x, my + high * 0.3, ww * 0.5, high * 0.5); return }
+    // Bad teeth, with a gap.
+    let n: u32 = if w > 12.0 { 6 } else { 4 }
+    for i in 0..n {
+        let k = (i.to_f32() + 0.5) / n.to_f32() * 2.0 - 1.0
+        let edge = high * std.f32.sqrt(rk.max(0.05, 1.0 - k * k * 0.86))
+        let tw = ww * 1.5 / n.to_f32() - 0.9
+        if i != 1 { g.color(hex(if kind == 5 && i == 2 { 0xE0B040 } else { 0xC9B87C })); g.rect(x + k * ww * 0.8 - tw * 0.5, my - edge + 0.6, tw, high * (0.34 + 0.12 * (i % 2).to_f32())) }
+        if i != 2 { g.color(hex(0xA8955E)); g.rect(x + k * ww * 0.8 - tw * 0.5, my + edge - high * 0.34, tw, high * (0.3 - 0.08 * (i % 2).to_f32())) }
+    }
+}
+fn in_people(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } {
+    g.color(hex(0xFFFFFF))
+    rk.put_with(mut g, a.inside.q[i], x, y, angle, sx, sy)
+}
+
+/// The face of a person in a talk box, about 130 units high, with its middle at the point. `t` is the time.
+fn draw_face(mut g: b2d.Game, a: Art, who: u32, x: f32, y: f32, size: f32, t: f32, talks: bool) needs { b2d.Host } {
+    let k = IN_FACE[who.to_u64() % PEOPLE]
+    in_head(mut g, a, who, x, y + IN_DOWN[who.to_u64() % PEOPLE] * size, size * k, 1.0, t, talks)
+    g.color(hex(0xFFFFFF))
+}
+
+/// The body: its part, how high the neck is, how far the shoulders are, and the colours of the sleeve and the hand.
+/// Then what the right hand holds, what the left hand is, the size of the head, and how high the head sits. 999 is nothing.
+@derive(Copy)
+struct InBody { part: u64, neck: f32, wide: f32, sleeve: u32, hand: u32, has: u64, left: u64, head: f32, up: f32 }
+const IN_BODY: [InBody; 20] = [
+    InBody { part: Y_BODY0, neck: 122.0, wide: 44.0, sleeve: 0x34466E, hand: 0x9A7F86, has: 999, left: Y_HOOKHAND, head: 0.62, up: 40.0 }
+    InBody { part: Y_BODY1, neck: 98.0, wide: 27.0, sleeve: 0x7F9F68, hand: 0x7F9F68, has: Y_H_WRENCH, left: 999, head: 0.62, up: 42.0 }
+    InBody { part: Y_BODY2, neck: 134.0, wide: 24.0, sleeve: 0xB8B8A8, hand: 0x8A9C58, has: Y_H_SHEARS, left: Y_CLAW, head: 0.60, up: 46.0 }
+    InBody { part: Y_BODY3, neck: 112.0, wide: 38.0, sleeve: 0x7A7F90, hand: 0xA89A80, has: Y_H_LANTERN, left: Y_CLAW, head: 0.66, up: 56.0 }
+    InBody { part: Y_BODY4, neck: 118.0, wide: 31.0, sleeve: 0x8A6A34, hand: 0x8D8287, has: 999, left: 999, head: 0.62, up: 44.0 }
+    InBody { part: Y_BODY5, neck: 114.0, wide: 46.0, sleeve: 0xB56A42, hand: 0xB56A42, has: Y_H_LADLE, left: 999, head: 0.68, up: 44.0 }
+    InBody { part: Y_BODY6, neck: 116.0, wide: 48.0, sleeve: 0x7B8196, hand: 0x8F94A3, has: 999, left: Y_CLAW, head: 0.64, up: 54.0 }
+    InBody { part: Y_BODY0, neck: 0.0, wide: 0.0, sleeve: 0x000000, hand: 0x000000, has: 999, left: 999, head: 1.00, up: 0.0 }
+    InBody { part: Y_BODY8, neck: 120.0, wide: 46.0, sleeve: 0x80593F, hand: 0x80593F, has: 999, left: Y_CLAW, head: 0.64, up: 46.0 }
+    InBody { part: Y_BODY9, neck: 108.0, wide: 24.0, sleeve: 0x6A6474, hand: 0xB795A0, has: 999, left: 999, head: 0.60, up: 48.0 }
+    InBody { part: Y_BODY10, neck: 106.0, wide: 21.0, sleeve: 0xB8ABA6, hand: 0xB8ABA6, has: Y_H_CUP, left: 999, head: 0.60, up: 34.0 }
+    InBody { part: Y_HEAD11, neck: 0.0, wide: 0.0, sleeve: 0x000000, hand: 0x000000, has: 999, left: 999, head: 1.20, up: 0.0 }
+    InBody { part: Y_BODY12, neck: 112.0, wide: 33.0, sleeve: 0x8A5A2A, hand: 0x7D5C4A, has: Y_H_HORN, left: 999, head: 0.58, up: 46.0 }
+    InBody { part: Y_BODY13, neck: 122.0, wide: 49.0, sleeve: 0x3F4C66, hand: 0x8F868C, has: Y_H_TORCH, left: Y_CLAW, head: 0.64, up: 32.0 }
+    InBody { part: Y_BODY14, neck: 112.0, wide: 61.0, sleeve: 0x2C3A58, hand: 0xA5785C, has: 999, left: 999, head: 0.92, up: 40.0 }
+    InBody { part: Y_BODY15, neck: 130.0, wide: 29.0, sleeve: 0x3C3258, hand: 0x7E6695, has: 999, left: 999, head: 0.62, up: 58.0 }
+    InBody { part: Y_BODY16, neck: 114.0, wide: 50.0, sleeve: 0x6E3430, hand: 0x4A5A70, has: Y_H_CUP, left: 999, head: 0.62, up: 44.0 }
+    InBody { part: Y_BODY17, neck: 116.0, wide: 25.0, sleeve: 0x3F5A44, hand: 0x8FA78A, has: Y_H_SHEARS, left: 999, head: 0.62, up: 48.0 }
+    InBody { part: Y_BODY18, neck: 116.0, wide: 24.0, sleeve: 0x3A3448, hand: 0x5C4644, has: Y_H_LANTERN, left: 999, head: 0.64, up: 52.0 }
+    InBody { part: Y_BODY19, neck: 114.0, wide: 37.0, sleeve: 0x55606E, hand: 0x98A0A8, has: Y_H_PICK, left: Y_CLAW, head: 0.62, up: 36.0 }
+]
+/// A person who stands in a hall, with the feet at the point. Size 1 is a little larger than the hauler.
+fn draw_person(mut g: b2d.Game, a: Art, who: u32, x: f32, y: f32, size: f32, face: f32, t: f32, talks: bool) needs { b2d.Host } {
+    let e = IN_BODY[who.to_u64() % PEOPLE]
+    let own = t + who.to_f32() * 1.9
+    g.color(hex(INK).with_alpha(0.3))
+    g.ellipse(x, y, 44.0 * size, 8.0 * size)
+    if who == P_BUTTON { draw_button(mut g, a, x, y - 34.0 * size, size * 1.1, face, t); return }
+    g.push()
+    g.move_by(x, y)
+    g.scale(size * 0.86 * face, size * 0.86)
+    if who == P_HUSH { g.pop(); in_head(mut g, a, who, x, y - 70.0 * size + 5.0 * sin(own * 1.3), size * 0.95, face, t, talks); return }
+    let breath = 1.0 + 0.012 * sin(own * 2.2)
+    let sway = if talks { 0.24 * sin(t * 6.0) } else { 0.05 * sin(own * 1.4) }
+    // The arm at the back, then the body, then the arm at the front with what it holds.
+    in_arm(mut g, a, e, -e.wide, e.neck - 18.0, 0.22 + sway, 999, e.left, own)
+    in_people(mut g, a, e.part, 0.0, 0.0, 0.0, 1.0, breath)
+    let lift = match e.has { Y_H_LANTERN | Y_H_PICK => 0.5, Y_H_HORN => 1.5, Y_H_CUP => 0.9, Y_H_SHEARS => 0.7, 999 => 0.2, _ => 0.7 }
+    in_arm(mut g, a, e, e.wide, e.neck - 18.0, -(lift + (if e.has == 999 { sway } else { sway * 0.6 })), e.has, 999, own)
+    g.pop()
+    // The head sits low between the shoulders.
+    in_head(mut g, a, who, x, y - (e.neck * breath + e.up * e.head) * size * 0.86, size * 0.86 * e.head, face, t, talks)
+}
+fn in_arm(mut g: b2d.Game, a: Art, e: InBody, x: f32, y: f32, angle: f32, has: u64, hand: u64, own: f32) needs { b2d.Host } {
+    if e.wide <= 0.0 { return }
+    let (s, c) = (sin(angle), cos(angle))
+    let (hx, hy) = (x - s * 46.0, -y + c * 46.0)
+    if has != 999 { in_people(mut g, a, has, hx, hy, 0.06 * sin(own * 1.8) + (if has == Y_H_HORN { 0.0 } else { 0.1 }), 1.0, 1.0) }
+    g.color(hex(e.sleeve))
+    rk.put_with(mut g, a.inside.q[Y_ARM], x, -y, angle, 1.0, 1.0)
+    if hand != 999 { in_people(mut g, a, hand, hx, hy, angle, 1.0, 1.0); return }
+    g.color(hex(e.hand))
+    rk.put_with(mut g, a.inside.q[Y_HAND], hx, hy, angle, 1.0, 1.0)
+}
+
+/// A traveller in the hall: 0 a drunk, 1 a miner with one leg, 2 a soldier without an army, 3 one in bandages, 4 a guard of the Company,
+/// 5 somebody on a bench, 6 a preacher of nothing, 7 a debtor with a chain, 8 a robot that moves the dirt, and 9 a robot that takes the dead away.
+fn draw_traveller(mut g: b2d.Game, a: Art, kind: u32, x: f32, y: f32, size: f32, face: f32, walk: f32, moves: bool) needs { b2d.Host } {
+    g.color(hex(INK).with_alpha(0.28))
+    g.ellipse(x, y, 32.0 * size, 6.0 * size)
+    let hop = if moves && kind < 8 { abs(sin(walk)) * 4.0 } else { 0.0 }
+    let lean = if kind == 5 { 0.0 } else if kind == 0 { 0.09 * sin(walk * 0.5) } else if moves { 0.05 * sin(walk) } else { 0.02 * sin(walk * 0.3) }
+    let breath = 1.0 + (if moves { 0.0 } else { 0.02 * sin(walk * 0.5 + kind.to_f32()) })
+    in_people(mut g, a, [Y_PASS0, Y_PASS1, Y_PASS2, Y_PASS3, Y_PASS4, Y_PASS5, Y_PASS6, Y_PASS7, Y_BOT0, Y_BOT1][(kind % 10).to_u64()], x, y - hop * size, lean, size * face, size * breath)
+}
+/// The passengers in the cell: one for each contract that has a passenger.
+fn in_guests(mut g: b2d.Game, a: Art, b: Book, x: f32, y: f32, nth: u32, t: f32) needs { b2d.Host } {
+    let n: u32 = 0
+    for j in b.jobs {
+        if j.kind != J_GUEST { continue }
+        if n == nth { draw_traveller(mut g, a, (j.to + j.from) % 8, x + 206.0, y + IN_FLOOR, 0.86, if sin(t * 0.4) > 0.0 { 1.0 } else { -1.0 }, t * 4.0, false) }
+        n += 1
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- pets
+
+const IN_PET_NAME: [str; 20] = [
+    "Landlord"
+    "The Professor"
+    "Private Slug"
+    "Arson"
+    "Headstone"
+    "Patience"
+    "Tripod"
+    "The Widow"
+    "Splinter"
+    "Needles"
+    "Tin Tooth"
+    "Uncle"
+    "Mutton"
+    "Rust"
+    "Witness"
+    "Taxman"
+    "Coroner"
+    "Boot"
+    "Leftover"
+    "Furnace"
+]
+const IN_PET_WHAT: [str; 20] = [
+    "A louse. Pays no rent"
+    "A brain. Regrets the jar"
+    "Kept the helmet"
+    "Sleeps near the fuel"
+    "The date on it is open"
+    "A vulture. It can wait"
+    "Three legs. Do not ask"
+    "Ate the wedding coat"
+    "Stings first, hums later"
+    "All of them were used"
+    "Bit a hull. The hull lost"
+    "That skull was somebody"
+    "Half shorn, half awake"
+    "Bites the hand, keeps it"
+    "Saw it all. Will not talk"
+    "Takes a little each night"
+    "Reads the lists at night"
+    "The foot is still in it"
+    "Hums names in the dark"
+    "Ate a lamp. Purrs warm"
+]
+/// The eyes of a pet: two places, a size and a colour. Size 0 has no eyes, and does not need them.
+const IN_PET_EYES: [(f32, f32, f32, f32, f32, u32); 20] = [
+    (22.0, -23.0, 29.0, -21.0, 2.2, 0xD9A03A)
+    (-6.0, -34.0, 7.0, -34.0, 2.6, 0xFFB43A)
+    (20.0, -43.0, 36.0, -41.0, 3.4, 0xD9CF7A)
+    (29.0, -33.0, 29.0, -33.0, 3.2, 0xFFC23A)
+    (31.0, -25.0, 31.0, -25.0, 2.6, 0xD9CF9A)
+    (26.0, -70.0, 26.0, -70.0, 2.8, 0xE0C03A)
+    (31.0, -46.0, 31.0, -46.0, 2.8, 0xD9A03A)
+    (9.0, -30.0, 20.0, -30.0, 2.6, 0xE0602A)
+    (15.0, -33.0, 27.0, -31.0, 3.2, 0xE0402A)
+    (27.0, -23.0, 27.0, -23.0, 2.4, 0xE0402A)
+    (28.0, -29.0, 28.0, -29.0, 2.6, 0xFF5A3A)
+    (-8.0, -28.0, 11.0, -28.0, 2.4, 0xFF4A2E)
+    (27.0, -35.0, 27.0, -35.0, 2.8, 0xD9B84A)
+    (28.0, -44.0, 28.0, -44.0, 3.0, 0xFF4A2E)
+    (-8.0, -49.0, 18.0, -47.0, 5.4, 0xD9C03A)
+    (0.0, 0.0, 0.0, 0.0, 0.0, 0x000000)
+    (-10.0, -35.0, 12.0, -35.0, 6.4, 0xE0A03A)
+    (0.0, 0.0, 0.0, 0.0, 0.0, 0x000000)
+    (-4.0, -31.0, 10.0, -31.0, 2.6, 0xBFC8F0)
+    (9.0, -38.0, 24.0, -38.0, 3.6, 0xFF9A3A)
+]
+/// A pet with its feet at the point, about 60 units high. `t` is its own time, and `run` moves its legs.
+fn draw_pet(mut g: b2d.Game, a: Art, kind: u32, x: f32, y: f32, size: f32, face: f32, t: f32) needs { b2d.Host } {
+    let k = kind.to_u64() % 20
+    let own = t + kind.to_f32() * 1.37
+    let fly = kind == 7 || kind == 8 || kind == 18 || kind == 1
+    let hop = if fly { 16.0 + 6.0 * sin(own * 2.4) } else if kind == 6 { 5.0 * abs(sin(own * 3.0)) } else { 1.6 * abs(sin(own * 4.0)) }
+    let squash = 1.0 + 0.025 * sin(own * (if fly { 4.8 } else { 6.0 }))
+    g.color(hex(INK).with_alpha(0.4))
+    g.ellipse(x, y, 26.0 * size, 5.0 * size)
+    g.push()
+    g.move_by(x, y - hop * size)
+    g.scale(size * face / squash, size * squash)
+    g.turn(0.03 * sin(own * 2.0))
+    if kind == 19 || kind == 3 { in_glow(mut g, a, if kind == 3 { 0.0 } else { -10.0 }, if kind == 3 { -36.0 } else { -20.0 }, 34.0, 0xFF8A2E, 0.45 + 0.12 * sin(own * 5.0)) }
+    in_people(mut g, a, Y_PET0 + k, 0.0, 0.0, 0.0, 1.0, 1.0)
+    let (x0, y0, x1, y1, r, c) = IN_PET_EYES[k]
+    let shut = (own * 0.23) % 1.0 < 0.04
+    if r > 0.0 {
+        for (ex, ey) in [(x0, y0), (x1, y1)] {
+            g.color(hex(INK))
+            g.ellipse(ex, ey, r * 1.5, r * 1.3)
+            if shut { continue }
+            g.color(hex(c))
+            g.ellipse(ex, ey, r, r * 0.8)
+            if r > 3.0 { g.color(hex(INK)); g.ellipse(ex + r * 0.3 * sin(own * 0.7), ey, r * 0.22, r * 0.6) }
+        }
+    }
+    g.color(hex(0xFFFFFF))
+    g.pop()
+}
+/// All that followed the hauler home lives in the kennel.
+fn room_pets(mut g: b2d.Game, a: Art, b: Book, t: f32, hot: f32) needs { b2d.Host } {
+    let n: u32 = 0
+    for i in 0..20u32 {
+        if !in_has(b.pets, i) { continue }
+        let q = t * (0.22 + 0.03 * (i % 5).to_f32()) + i.to_f32() * 1.7
+        let x = 180.0 + 88.0 * sin(q)
+        draw_pet(mut g, a, i, x, IN_FLOOR - 2.0 + (n % 3).to_f32() * 2.0 - 20.0 * hot * abs(sin(t * 5.0 + i.to_f32())), 0.62, if cos(q) > 0.0 { 1.0 } else { -1.0 }, t)
+        n += 1
+        if n >= 9 { return }
+    }
+}

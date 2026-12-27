@@ -268,4 +268,17 @@ bool InputManager::poll(double now_seconds, std::vector<Action>& out_actions) {
     return activity;
 }
 
+Action action_named(const std::string& name) {
+    static const std::pair<const char*, Action> kNames[] = {
+        {"left", Action::Left}, {"right", Action::Right}, {"up", Action::Up}, {"down", Action::Down},
+        {"a", Action::Accept}, {"b", Action::Back}, {"x", Action::ActionX}, {"y", Action::ActionY},
+        {"l1", Action::PagePrev}, {"r1", Action::PageNext}, {"start", Action::Menu}, {"select", Action::Filter},
+    };
+    for (const auto& [key, action] : kNames) {
+        if (name == key) return action;
+    }
+    std::fprintf(stderr, "romakase-ui: unknown button '%s'\n", name.c_str());
+    std::exit(2);
+}
+
 } // namespace rk

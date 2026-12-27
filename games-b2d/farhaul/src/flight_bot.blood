@@ -1,0 +1,103 @@
+/// The computer at the wheel: it flies the course, goes to what is good, avoids stones and fights raiders.
+namespace game
+
+/// What the computer does at the wheel, for the title and for tests.
+fn Flight.bot(f: Flight, b: Book) -> rk.Hand {
+    let h = rk.Hand {}
+    if f.tunnel.on { return f.bot_tunnel() }
+    if f.film != SP_F_NONE { return h }
+    // A press goes down in one frame of 24.
+    let press = (f.time * 60.0).to_u32() % 24 == 0
+    if !b.begun { return f.bot_tour(b) }
+    let far = SP_FRONT[b.ship.frame.to_u64()]
+    if f.peek { h.r_hit = true; return h }
+    if f.walk && f.drive > 0.8 && press { h.c_hit = true; return h }
+    if f.ev.ask && f.ev.ask_t > 1.6 { if f.ev.kind == SP_E_TOLL && b.coins < f.ev.k.to_u32() * 3 { h.b_hit = press } else { h.a_hit = press } }
+    // Raiders first.
+    let (best, x, y, big) = (2300.0f32, 0.0f32, 0.0f32, false)
+    for e in f.fight.foes { let d = hypot(e.x - f.x, e.y - f.y); if e.kind < SP_K_JELLY && d < best { best = d; x = e.x + e.vx * 0.25; y = e.y + e.vy * 0.25; big = e.kind >= SP_K_GUARD } }
+    if best < 2300.0 {
+        let q = atan2(y - f.y, x - f.x)
+        let keep = far + (if big { 560.0 } else { 330.0 })
+        let way: f32 = if sin(f.time * 0.4) > 0.0 { 1.0 } else { -1.0 }
+        let go = if best > keep + 250.0 { q + 0.2 * way } else if best < keep - 90.0 { q + 1.9 * way } else { q + 0.75 * way }
+        // Shots that come: to the side.
+        for s in f.fight.shots { if s.foe && hypot(s.x + s.vx * 0.35 - f.x, s.y + s.vy * 0.35 - f.y) < far + 60.0 { go = atan2(s.vy, s.vx) + 1.4 * way; break } }
+        // A wrench that floats near is worth more than all else.
+        if b.hull < 0.75 { for o in f.fight.loot { if o.what == 101 && o.age > 0.3 && hypot(o.x - f.x, o.y - f.y) < 900.0 { go = atan2(o.y - f.y, o.x - f.x) } } }
+        h.x = cos(go)
+        h.y = sin(go)
+        h.a = best < 1200.0 && abs(rk.turn_to(f.angle, q)) < 2.3
+        h.b = (best > 1300.0 || b.hull < 0.3) && f.heat < 0.6
+        h.l_hit = press && f.fight.big_cool <= 0.0 && best < 900.0
+        return h
+    }
+    // The door of the course.
+    let (door, at) = f.door(b)
+    if (door == 1 && b.course == at + 1) || (door == 2 && b.course == at + 101) { h.a_hit = press && !f.ev.ask; return h }
+    if (door == 3 && b.course == 201) || (door == 4 && b.course == 202) {
+        let s = SUN[b.sun.to_u64()]
+        let (gx, gy) = if door == 3 { (s.gate_x, s.gate_y) } else { (s.back_x, s.back_y) }
+        let q = atan2(gy - f.y, gx - f.x)
+        h.x = cos(q)
+        h.y = sin(q)
+        return h
+    }
+    // Good things on the way.
+    let d = hypot(f.ev.x - f.x, f.ev.y - f.y)
+    if f.ev.kind != SP_E_NONE && f.ev.t < 26.0 && d < 4000.0 {
+        match f.ev.kind {
+            SP_E_HELP | SP_E_PICNIC => { if f.ev.step == 0 { if d > 300.0 { f.bot_go(mut h, f.ev.x, f.ev.y) }; return h } }
+            SP_E_PARCEL => { f.bot_go(mut h, f.ev.x, f.ev.y); return h }
+            SP_E_STONE => { if f.ev.step == 0 { if d > 420.0 { f.bot_go(mut h, f.ev.x, f.ev.y) }; return h } }
+            SP_E_WRECK | SP_E_COMET => { if f.ev.step == 0 { if d > 520.0 || abs(rk.turn_to(f.angle, atan2(f.ev.y - f.y, f.ev.x - f.x))) > 0.3 { f.bot_go(mut h, f.ev.x, f.ev.y) }; h.a = d < 900.0; return h } }
+            SP_E_WHALE => { if f.ev.step == 0 { f.bot_go(mut h, f.ev.x, f.ev.y); h.b = f.heat < 0.6; return h }; if f.ev.k < 10.0 { return h } }
+            SP_E_RACE => { if f.ev.step == 1 && f.ev.k >= 0.0 { for o in f.ev.toys { if o.on { f.bot_go(mut h, o.x, o.y); h.b = f.heat < 0.85; return h } } } }
+            SP_E_MINES => { if d < 1200.0 { h.a = true } }
+            _ => {}
+        }
+    }
+    // Stones that fly loose, when there is no hurry: shoot at those with a mineral.
+    if f.drive < 0.3 { for r in f.fight.rocks { if r.ore != 99 && hypot(r.x - f.x, r.y - f.y) < 700.0 && f.time % 40.0 < 14.0 { let q = atan2(r.y - f.y, r.x - f.x); h.x = cos(q) * 0.6; h.y = sin(q) * 0.6; h.a = true; return h } } }
+    if f.fight.loot.len() > 0 && f.time % 40.0 < 20.0 { let o = f.fight.loot[0]; if hypot(o.x - f.x, o.y - f.y) < 1000.0 && o.age > 0.0 && b.in_hold() < b.ship.hold() { f.bot_go(mut h, o.x, o.y) } }
+    h
+}
+/// A direction, but around the stones in front.
+fn Flight.dodge(f: Flight, q: f32) -> f32 {
+    let (best, turn) = (900.0f32, q)
+    for r in f.fight.rocks {
+        let d = hypot(r.x - f.x, r.y - f.y)
+        if d > best { continue }
+        let off = rk.turn_to(atan2(r.y - f.y, r.x - f.x), q)
+        let need = std.f32.asin(rk.min(1.0, (r.r + 110.0) / rk.max(1.0, d)))
+        if abs(off) < need { best = d; turn = q + (if off >= 0.0 { need - off } else { -need - off }) }
+    }
+    turn
+}
+/// Behind the title: from planet to planet, and around each of them. It never lands.
+fn Flight.bot_tour(f: Flight, b: Book) -> rk.Hand {
+    let h = rk.Hand {}
+    let n = (b.sun * PER_SUN + (f.time / 34.0).to_u32() % 3).to_u64()
+    let p = PLANET[[0u64, 3, 1][n % 3] + (b.sun * PER_SUN).to_u64()]
+    let d = hypot(p.x - f.x, p.y - f.y)
+    let q = atan2(p.y - f.y, p.x - f.x)
+    let want = f.around(b, p.x, p.y)
+    let go = if d > p.r + 1300.0 { want } else { q + 1.45 + rk.clamp((p.r + 640.0 - d) * 0.002, -0.6, 0.9) }
+    h.x = cos(go)
+    h.y = sin(go)
+    h.b = d > p.r + 3000.0 && f.heat < 0.9
+    h
+}
+/// In the tunnel: to the coins and between the stones.
+fn Flight.bot_tunnel(f: Flight) -> rk.Hand {
+    let h = rk.Hand {}
+    let u = f.tunnel
+    let (best, y) = (900.0f32, 0.0f32)
+    for o in u.things { let d = o.x - u.x; if o.kind != 2 && o.kind != 4 && o.kind != 5 && d > 0.0 && d < best { best = d; y = o.y } }
+    for o in u.things { let d = o.x - u.x; if (o.kind == 2 || o.kind == 5) && d > -40.0 && d < 300.0 && abs(o.y - u.y) < o.r + 70.0 { y = u.y + (if o.y > u.y { -200.0 } else { 200.0 }); h.a = true; if y > SP_TUBE - 50.0 { y = o.y - 170.0 }; if y < -SP_TUBE + 50.0 { y = o.y + 170.0 } } }
+    h.y = rk.clamp((y - u.y) / 60.0, -1.0, 1.0)
+    h.x = rk.clamp((-260.0 - u.x) / 100.0, -1.0, 1.0) * 0.5
+    h
+}
+/// Steer to a point.
+fn Flight.bot_go(f: Flight, mut h: rk.Hand, x: f32, y: f32) { let q = f.dodge(atan2(y - f.y, x - f.x)); h.x = cos(q); h.y = sin(q) }

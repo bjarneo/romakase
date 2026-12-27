@@ -1,0 +1,258 @@
+/// The pictures: the parts from the sheet, and the crowd, which is drawn one time into frames.
+namespace game
+
+const PROPS: [str; 52] = [
+    "grave1", "grave2", "grave3", "grave4", "angel", "bush", "tree0", "pumpkin", "rail", "pillar", "lamp0", "chapel", "crypt"
+    "tent1", "tent2", "wheel_leg", "popcorn", "booth", "striker", "balloons", "rail1", "lamp1"
+    "hut1", "hut2", "willow", "shroom", "shroom2", "reeds", "totem", "boat", "stump", "lamp2", "rock"
+    "shop1", "shop2", "shop3", "fir", "xmas", "snowman", "car", "heap", "bench", "mailbox", "sled", "lamp3"
+    "round_low", "round_top", "horse", "wheel", "cabin1", "cabin2", "cabin3"
+]
+/// The props that have a part for their light.
+const LIT: [str; 15] = ["pumpkin", "lamp0", "chapel", "booth", "lamp1", "hut1", "hut2", "lamp2", "shop1", "shop2", "shop3", "xmas", "lamp3", "shroom", "shroom2"]
+const FLAT: [str; 9] = ["tuft", "hole", "pit", "slab", "flower", "lily", "plank", "leaf", "ticket"]
+const TUFT: u64 = 0
+const HOLE: u64 = 1
+const PIT: u64 = 2
+const SLAB: u64 = 3
+const FLOWER: u64 = 4
+const LILY: u64 = 5
+const PLANK: u64 = 6
+const LEAF: u64 = 7
+const TICKET: u64 = 8
+
+/// The looks of the dead. The first four of a place walk, and the others are in each place.
+const WALKERS: [str; 16] = ["suit", "granny", "worker", "lady", "clown", "vendor", "tourist", "magician", "fisher", "lumber", "weed", "scout", "santa", "skier", "shopper", "elf"]
+const OTHERS: [str; 9] = ["runner", "runner2", "cook", "spit", "dig", "stone", "stone", "bride", "gnome"]
+const LOOKS: u64 = 13
+const FRAMES: u64 = 13
+const F_WIND: u64 = 8
+const F_STRIKE: u64 = 9
+const F_BACK: u64 = 10
+const F_HURT: u64 = 11
+const F_WHITE: u64 = 12
+
+/// Where the parts of a figure hang together, in the units of the drawings.
+@derive(Copy)
+struct Bones { hip: f32 = -42.0, legs: f32 = 12.0, arm_x: f32 = -8.0, arm_y: f32 = -88.0, neck_x: f32 = 1.0, neck_y: f32 = -102.0, left: f32 = 92.0, right: f32 = 122.0, up: f32 = 236.0, size: f32 = 0.335 }
+fn bones(look: u64) -> Bones {
+    match look {
+        0 | 1 | 2 | 3 => Bones { up: 252.0 }
+        4 | 5 => Bones { up: 226.0 }
+        6 => Bones { legs: 22.0, arm_x: 12.0, arm_y: -108.0, neck_x: 14.0, neck_y: -132.0, right: 136.0, up: 272.0, size: 0.4 }
+        7 => Bones { neck_x: 4.0, neck_y: -146.0, up: 266.0, size: 0.34 }
+        8 => Bones { right: 156.0, up: 230.0, size: 0.34 }
+        9 | 10 => Bones { legs: 18.0, arm_x: -6.0, arm_y: -112.0, neck_x: 2.0, neck_y: -124.0, right: 132.0, up: 240.0, size: 0.38 }
+        11 => Bones { hip: -8.0, legs: 0.0, arm_x: -6.0, arm_y: -98.0, neck_x: 0.0, neck_y: -110.0, right: 140.0, up: 236.0, size: 0.37 }
+        _ => Bones { hip: -20.0, legs: 11.0, arm_x: -6.0, arm_y: -50.0, neck_x: 0.0, neck_y: -62.0, left: 62.0, right: 92.0, up: 216.0, size: 0.36 }
+    }
+}
+
+@derive(Copy)
+struct Figure { head: rk.Part, body: rk.Part, arm: rk.Part, leg: rk.Part }
+
+struct Crowd {
+    /// For each look and each frame, with the feet as the anchor.
+    cells: Vec<b2d.Image>
+    /// Units for one pixel of a cell.
+    k: f32
+    place: u32
+    canvas: b2d.Canvas
+    pixels: f32
+}
+
+struct Art {
+    props: Vec<rk.Part>
+    /// The light of each prop, or its picture again if it has none.
+    ons: Vec<rk.Part>
+    has_on: Vec<bool>
+    flat: Vec<rk.Part>
+    walkers: Vec<Figure>
+    others: Vec<Figure>
+    slab: rk.Part
+    slab2: rk.Part
+    heads: [rk.Part; 2]
+    backs: [rk.Part; 2]
+    bodies: [rk.Part; 2]
+    bodies2: [rk.Part; 2]
+    legs: [rk.Part; 2]
+    gloves: [rk.Part; 2]
+    guns: Vec<rk.Part>
+    goos: [rk.Part; 3]
+    mort: [rk.Part; 6]
+    diva: [rk.Part; 6]
+    worm: [rk.Part; 4]
+    king: [rk.Part; 5]
+    dog: [rk.Part; 6]
+    crow: [rk.Part; 6]
+    owl_base: rk.Part
+    owl_head: rk.Part
+    owl_gun: rk.Part
+    fence: rk.Part
+    fence2: rk.Part
+    ghost: rk.Part
+    garlic: rk.Part
+    coffin: rk.Part
+    nail: rk.Part
+    shell: rk.Part
+    note: rk.Part
+    bomb: rk.Part
+    coin: rk.Part
+    medal: rk.Part
+    heart: rk.Part
+    heart0: rk.Part
+    crate: rk.Part
+    gift: rk.Part
+    lunch: rk.Part
+    drop: rk.Part
+    boom: rk.Part
+    puff: rk.Part
+    flame: rk.Part
+    spit: rk.Part
+    dirt: rk.Part
+    chunk: rk.Part
+    bone: rk.Part
+    star: rk.Part
+    moon: rk.Part
+    lock: rk.Part
+    tick: rk.Part
+    arrow: rk.Part
+    tomb: rk.Part
+    glow: b2d.Image
+    white: b2d.Image
+    crowd: Crowd
+    title: b2d.Font
+}
+
+fn figure(s: rk.Sheet, name: str) -> Figure fails { b2d.Error } {
+    let head = s.part("${name}_head")?
+    Figure { head, body: s.part("${name}_body")?, arm: s.part("${name}_arm")?, leg: s.part("${name}_leg") catch { _ => head } }
+}
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.load(mut g)?
+    let props: Vec<rk.Part> = []
+    let ons: Vec<rk.Part> = []
+    let has_on: Vec<bool> = []
+    for name in PROPS {
+        let p = s.part(name)?
+        props.push(p)
+        let lit = false
+        for o in LIT { if o == name && name != "shroom" && name != "shroom2" { lit = true } }
+        ons.push(if lit { s.part("${name}_on")? } else { p })
+        has_on.push(lit)
+    }
+    let flat: Vec<rk.Part> = []
+    for name in FLAT { flat.push(s.part(name)?) }
+    let walkers: Vec<Figure> = []
+    for name in WALKERS { walkers.push(figure(s, name)?) }
+    let others: Vec<Figure> = []
+    for name in OTHERS { others.push(figure(s, name)?) }
+    let guns: Vec<rk.Part> = []
+    for i in 0..8u32 { guns.push(s.part("gun${i}")?) }
+    let canvas = g.make_canvas(4, 4)
+    Art {
+        props: move props, ons: move ons, has_on: move has_on, flat: move flat, walkers: move walkers, others: move others, guns: move guns
+        slab: s.part("stone_slab")?, slab2: s.part("stone_slab2")?
+        heads: [s.part("one_head")?, s.part("two_head")?], backs: [s.part("one_back")?, s.part("two_back")?]
+        bodies: [s.part("one_body")?, s.part("two_body")?], bodies2: [s.part("one_body2")?, s.part("two_body2")?]
+        legs: [s.part("one_leg")?, s.part("two_leg")?], gloves: [s.part("glove")?, s.part("glove2")?]
+        goos: [s.part("goo1")?, s.part("goo2")?, s.part("goo3")?]
+        mort: [s.part("mort_body")?, s.part("mort_head")?, s.part("mort_jaw")?, s.part("mort_arm")?, s.part("mort_leg")?, s.part("mort_hammer")?]
+        diva: [s.part("diva_tail")?, s.part("diva_body")?, s.part("diva_head")?, s.part("diva_mouth")?, s.part("diva_mouth2")?, s.part("diva_arm")?]
+        worm: [s.part("worm_head")?, s.part("worm_seg")?, s.part("worm_tail")?, s.part("worm_hole")?]
+        king: [s.part("king_head")?, s.part("king_glow")?, s.part("king_body")?, s.part("king_arm")?, s.part("king_leg")?]
+        dog: [s.part("dog_body")?, s.part("dog_head")?, s.part("dog_jaw")?, s.part("dog_leg")?, s.part("dog_tail")?, s.part("dog_scarf")?]
+        crow: [s.part("crow_body")?, s.part("crow_wing")?, s.part("crow_head")?, s.part("crow_beak")?, s.part("crow_beak2")?, s.part("crow_lid")?]
+        owl_base: s.part("owl_base")?, owl_head: s.part("owl_head")?, owl_gun: s.part("owl_gun")?, fence: s.part("fence")?, fence2: s.part("fence2")?
+        ghost: s.part("ghosted")?, garlic: s.part("garlic")?, coffin: s.part("coffin")?, nail: s.part("nail")?, shell: s.part("shell")?
+        note: s.part("note")?, bomb: s.part("pumpkin_bomb")?, coin: s.part("coin")?, medal: s.part("skullcoin")?, heart: s.part("heart")?, heart0: s.part("heart0")?
+        crate: s.part("crate")?, gift: s.part("gift")?, lunch: s.part("lunch")?, drop: s.part("drop")?, boom: s.part("boom")?, puff: s.part("puff")?, flame: s.part("flame")?
+        spit: s.part("spit")?, dirt: s.part("dirt")?, chunk: s.part("chunk")?, bone: s.part("bone")?, star: s.part("star")?, moon: s.part("moon")?
+        lock: s.part("lock")?, tick: s.part("tick")?, arrow: s.part("arrow")?, tomb: s.part("tomb")?
+        glow: rk.glow(mut g), white: rk.white(mut g), title: g.load_font("title.ttf", 60.0)?
+        crowd: Crowd { cells: [], k: 1.0, place: 99, canvas, pixels: 0.0 }
+    }
+}
+
+fn Art.figure(a: Art, place: u32, look: u64) -> Figure { if look < 4 { a.walkers[place.to_u64() * 4 + look] } else { a.others[look - 4] } }
+
+/// One figure of the crowd in one frame, in the units of the drawings. Its feet are at (0, 0), and it looks to the right.
+fn pose(mut g: b2d.Game, a: Art, place: u32, look: u64, frame: u64) needs { b2d.Host } {
+    let f = a.figure(place, look)
+    let b = bones(look)
+    let (lean, head, arms, step, hop, squash) = (0.05f32, 0.0f32, -0.12f32, 0.0f32, 0.0f32, 1.0f32)
+    let run = look == 4 || look == 5
+    if frame < 8 {
+        let t = frame.to_f32() / 8.0 * 6.2832
+        let s = std.f32.sin(t)
+        step = s * (if run { 0.95 } else { 0.5 })
+        lean = (if run { 0.2 } else { 0.05 }) + 0.05 * std.f32.sin(t + 0.6)
+        head = 0.13 * std.f32.sin(t + 1.4)
+        arms = -0.14 + 0.16 * std.f32.sin(t + 0.9)
+        hop = std.f32.abs(std.f32.cos(t)) * (if run { 15.0 } else { 5.0 })
+        if look == 12 { hop = 0.0; squash = 1.0 + 0.05 * s }
+    }
+    if frame == F_WIND { lean = -0.2; head = -0.22; arms = -1.25; squash = if look == 12 { 0.72 } else { 1.0 } }
+    if frame == F_STRIKE { lean = 0.32; head = 0.2; arms = 0.35; step = 0.4; squash = if look == 12 { 1.12 } else { 1.0 } }
+    if frame == F_BACK { lean = 0.16; head = 0.1; arms = 0.05; step = 0.2 }
+    if frame >= F_HURT { lean = -0.26; head = -0.38; arms = -0.75; step = -0.3 }
+    let fly = look == 11
+    let (sin, cos) = std.f32.sin_cos(lean)
+    g.push()
+    g.scale(2.0 - squash, squash)
+    let hip = b.hip - hop
+    // The point (x, y) of the upper body, when the body leans.
+    let near = (b.arm_x * cos - (b.arm_y - b.hip) * sin, hip + b.arm_x * sin + (b.arm_y - b.hip) * cos)
+    let far = ((b.arm_x + 26.0) * cos - (b.arm_y - b.hip) * sin, hip + (b.arm_x + 26.0) * sin + (b.arm_y - b.hip) * cos - 2.0)
+    let neck = (b.neck_x * cos - (b.neck_y - b.hip) * sin, hip + b.neck_x * sin + (b.neck_y - b.hip) * cos)
+    let swing = if frame < 8 { 0.18 * std.f32.sin(frame.to_f32() / 8.0 * 6.2832) } else { 0.0 }
+    g.color(b2d.hex(0xD8CDE6))
+    rk.put_with(mut g, f.arm, far.0, far.1, arms - 0.16 - swing, 1.0, 1.0)
+    if !fly { rk.put_with(mut g, f.leg, b.legs, b.hip - (if step > 0.0 { hop } else { 0.0 }), step, 1.0, 1.0) }
+    g.color(b2d.hex(0xFFFFFF))
+    if !fly { rk.put_with(mut g, f.leg, -b.legs, b.hip - (if step < 0.0 { hop } else { 0.0 }), -step, 1.0, 1.0) }
+    rk.put_with(mut g, f.body, 0.0, hip, lean, 1.0, 1.0)
+    rk.put_with(mut g, f.head, neck.0, neck.1, lean * 0.5 + head, 1.0, 1.0)
+    if look == 9 { rk.put_with(mut g, a.slab, 66.0 + lean * 40.0, -66.0 - hop * 0.6, 0.06 + lean * 0.4, 1.0, 1.0) }
+    rk.put_with(mut g, f.arm, near.0, near.1, arms + swing, 1.0, 1.0)
+    g.pop()
+}
+
+/// Draw each look in each frame one time, as large as the screen shows it. After that, one of the dead costs one image.
+fn Art.bake(mut a: Art, mut g: b2d.Game, place: u32, pixels: f32) needs { b2d.Host } {
+    let p = rk.clamp(pixels, 0.5, 1.7)
+    if a.crowd.place == place && std.f32.abs(a.crowd.pixels - p) < 0.04 { return }
+    let side = if p > 1.05 { 4096.0f32 } else { 2048.0f32 }
+    if a.crowd.canvas.image.w < side { a.crowd.canvas = g.make_canvas(side.to_u32(), 2048) }
+    let sheet = a.crowd.canvas
+    let cells: Vec<b2d.Image> = []
+    g.begin_canvas(sheet)
+    g.clear(b2d.hex(0).with_alpha(0.0))
+    let (x, y, row) = (2.0f32, 2.0f32, 0.0f32)
+    for look in 0..LOOKS {
+        let b = bones(look)
+        let k = b.size * p
+        let w = std.f32.ceil((b.left + b.right) * k)
+        let h = std.f32.ceil((b.up + 12.0) * k)
+        for frame in 0..FRAMES {
+            if x + w + 2.0 > side { x = 2.0; y += row + 3.0; row = 0.0 }
+            for turn in 0..(if frame == F_WHITE { 4u32 } else { 1u32 }) {
+                // The white frame is the hurt one with its own light over it.
+                g.blend(if turn == 0 { .Alpha } else { .Add })
+                g.push()
+                g.move_by(x + b.left * k, y + b.up * k)
+                g.scale(k, k)
+                pose(mut g, a, place, look, frame)
+                g.pop()
+            }
+            g.blend(.Alpha)
+            cells.push(sheet.image.part(x, y, w, h).anchored(b.left * k / w, b.up * k / h))
+            x += w + 3.0
+            row = rk.max(row, h)
+        }
+    }
+    g.end_canvas()
+    a.crowd = Crowd { cells: move cells, k: 1.0 / p, place, canvas: sheet, pixels: p }
+}
+fn Art.cell(a: Art, look: u64, frame: u64) -> b2d.Image { a.crowd.cells[look * FRAMES + frame] }

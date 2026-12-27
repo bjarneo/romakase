@@ -69,4 +69,7 @@ private:
     std::string typed_;
 };
 
+// The button with this name on the pad, for the options that press buttons before a screenshot.
+Action action_named(const std::string& name);
+
 } // namespace rk

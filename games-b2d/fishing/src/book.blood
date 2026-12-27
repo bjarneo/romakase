@@ -1,0 +1,291 @@
+/// The journey: the days with their goals, what a person owns, the album, and the file that keeps it.
+namespace game
+
+@derive(Copy, Eq)
+enum Need { Kind, Reach, Kinds, Heavy, Earn, Junk, Deep, Ring }
+struct Goal { text: str, story: str, what: Need, n: u32, kind: u32 = 9999, pay: u32, weather: Weather }
+
+const GOALS: [Goal; 16] = [
+    Goal { text: "Bring up 3 perches", story: "The ice is strong, and the soup is warm. Start with something small.", what: .Kind, n: 3, kind: PERCH, pay: 20, weather: .Sun }
+    Goal { text: "Bring up 8 silver smelts", story: "The cat looks at you. It has a very clear plan.", what: .Kind, n: 8, kind: SMELT, pay: 30, weather: .Snow }
+    Goal { text: "Go down to 110 metres", story: "Below the blue there is a green forest. You need a longer line.", what: .Reach, n: 110, pay: 40, weather: .Sun }
+    Goal { text: "Bring up 3 lost things", story: "People lose so much in this lake. Let us clean it.", what: .Junk, n: 3, pay: 50, weather: .Northern }
+    Goal { text: "5 kinds of fish in one day", story: "The shopkeeper wants a colourful window.", what: .Kinds, n: 5, pay: 60, weather: .Sun }
+    Goal { text: "Find the old radio", story: "The hut is so quiet. A radio stands on a ledge at 168 metres.", what: .Kind, n: 1, kind: RADIO, pay: 80, weather: .Snow }
+    Goal { text: "A fish of more than 4 kg", story: "Somebody at the coast says that this lake has only small fish.", what: .Heavy, n: 4, pay: 100, weather: .Sun }
+    Goal { text: "Catch the pike", story: "It has eaten enough of your fish. Hold A when it bites.", what: .Kind, n: 1, kind: PIKE, pay: 140, weather: .Sun }
+    Goal { text: "Bring up the church bell", story: "The village sank a hundred years ago. Its bell still hangs at 253 metres.", what: .Kind, n: 1, kind: BELL, pay: 220, weather: .Northern }
+    Goal { text: "Earn 1500 coins in the storm", story: "The wind pushes the line to the side. The brave ones earn well.", what: .Earn, n: 1500, pay: 200, weather: .Storm }
+    Goal { text: "Free a stuck chest", story: "Stones hold it. The shop sells dynamite. The shop does not ask.", what: .Kind, n: 1, kind: CHEST, pay: 250, weather: .Snow }
+    Goal { text: "Bring up 2 ruby fish", story: "Below the village the caves begin, and everything in them shines.", what: .Kind, n: 2, kind: RUBY, pay: 300, weather: .Sun }
+    Goal { text: "Bring up the lost submarine", story: "It left in 1931 for a short trip. It drives around at 347 metres.", what: .Kind, n: 1, kind: SUB, pay: 450, weather: .Snow }
+    Goal { text: "3 kinds from the black deep", story: "Below 400 metres no sun ever shone. The fish bring their own light.", what: .Deep, n: 3, pay: 500, weather: .Storm }
+    Goal { text: "Wake the giant catfish", story: "It sleeps at 455 metres. Bring a strong line, and good manners.", what: .Kind, n: 1, kind: GIANT, pay: 900, weather: .Sun }
+    Goal { text: "Ring the bell on the ground", story: "They say that an old light comes when the bell rings at 500 metres.", what: .Ring, n: 1, pay: 0, weather: .Northern }
+]
+const DIVES: u32 = 4
+
+/// What the hut sells. The first four have levels.
+const REACH: [u32; 7] = [75, 130, 200, 280, 370, 450, 500]
+const LINE_PRICE: [u32; 7] = [0, 60, 240, 650, 1500, 3000, 5200]
+const STRONG_PRICE: [u32; 5] = [0, 120, 500, 1600, 4000]
+const ROOM: [u32; 5] = [3, 5, 7, 10, 13]
+const ROOM_PRICE: [u32; 5] = [0, 80, 380, 1400, 3500]
+const LAMP_PRICE: [u32; 4] = [0, 200, 900, 2600]
+const BAIT_PRICE: [u32; 4] = [0, 12, 30, 80]
+const SOUP_PRICE: u32 = 25
+const TNT_PRICE: u32 = 60
+const CAT_PRICE: u32 = 5
+
+struct Book {
+    who: u32 = 0
+    /// How many days have passed, which goal is next, and the dive of this day.
+    day: u32 = 1
+    goal: u32 = 0
+    dive: u32 = 0
+    coins: u32 = 0
+    line: u32 = 0
+    strong: u32 = 0
+    hook: u32 = 0
+    lamp: u32 = 0
+    bait: u32 = 0
+    soup: u32 = 0
+    tnt: u32 = 0
+    radio: bool = false
+    bell: bool = false
+    /// The goal: how much of it is done, and if it was done today.
+    got: u32 = 0
+    done: bool = false
+    /// Today: coins, dives, the kinds, and the best fish.
+    earned: u32 = 0
+    today: Vec<bool>
+    best_kind: u32 = 9999
+    best_kg: f32 = 0.0
+    /// The album: the largest weight in kilos, and how many.
+    kg: Vec<f32>
+    many: Vec<u32>
+    cat: u32 = 0
+    fed: bool = false
+    /// The cat brings this in the morning: 0 is nothing.
+    gift: u32 = 0
+    over: bool = false
+    deepest: u32 = 0
+    total: u32 = 0
+    dives: u32 = 0
+    breaks: u32 = 0
+    /// It has a journey that can go on.
+    begun: bool = false
+    wins: [u32; 2]
+    best_duel: u32 = 0
+    /// A test does not change the files of the player.
+    silent: bool
+}
+fn Book.new(silent: bool) -> Book { Book { today: Vec.filled<bool>(48, false), kg: Vec.filled<f32>(48, 0.0), many: Vec.filled<u32>(48, 0), wins: [0, 0], silent } }
+/// Start the journey again. The matches of two players stay.
+fn Book.fresh(mut b: Book, who: u32) {
+    let n = Book.new(b.silent)
+    n.who = who
+    n.begun = true
+    n.wins = b.wins
+    n.best_duel = b.best_duel
+    b = move n
+}
+
+fn Book.read(mut b: Book, g: b2d.Game) needs { b2d.Host } fails { b2d.Error } {
+    if b.silent { return }
+    if g.load("lake.txt")? is .Some(text) { b.parse(text) }
+}
+fn Book.parse(mut b: Book, text: str) {
+    for line in text.lines() {
+        let f = line.split(" ")
+        if f.len() < 2 { continue }
+        let n = rk.clamp(number(f[1]), 0.0, 9000000.0).to_u32()
+        match f[0] {
+            "who" => { b.who = std.num.min(3, n) }
+            "day" => { b.day = std.num.max(1, n) }
+            "goal" => { b.goal = std.num.min(15, n) }
+            "coins" => { b.coins = n }
+            "line" => { b.line = std.num.min(6, n) }
+            "strong" => { b.strong = std.num.min(4, n) }
+            "hook" => { b.hook = std.num.min(4, n) }
+            "lamp" => { b.lamp = std.num.min(3, n) }
+            "bait" => { b.bait = std.num.min(3, n) }
+            "soup" => { b.soup = std.num.min(3, n) }
+            "tnt" => { b.tnt = std.num.min(3, n) }
+            "radio" => { b.radio = n > 0 }
+            "bell" => { b.bell = n > 0 }
+            "got" => { b.got = n }
+            "cat" => { b.cat = std.num.min(12, n) }
+            "gift" => { b.gift = std.num.min(4, n) }
+            "over" => { b.over = n > 0 }
+            "deepest" => { b.deepest = n }
+            "total" => { b.total = n }
+            "dives" => { b.dives = n }
+            "breaks" => { b.breaks = n }
+            "dive" => { b.dive = std.num.min(DIVES, n) }
+            "done" => { b.done = n > 0 }
+            "fed" => { b.fed = n > 0 }
+            "earned" => { b.earned = n }
+            "today" => { if n < 48 { b.today[n.to_u64()] = true } }
+            "best" => { if f.len() > 2 && n < 48 { b.best_kind = n; b.best_kg = rk.clamp(number(f[2]), 0.0, 999999.0) } }
+            "begun" => { b.begun = n > 0 }
+            "wins1" => { b.wins[0] = n }
+            "wins2" => { b.wins[1] = n }
+            "duel" => { b.best_duel = n }
+            "fish" => { if f.len() > 3 && n < 48 { b.kg[n.to_u64()] = rk.clamp(number(f[2]), 0.0, 999999.0); b.many[n.to_u64()] = rk.clamp(number(f[3]), 0.0, 99999.0).to_u32() } }
+            _ => {}
+        }
+    }
+}
+fn one(on: bool) -> u32 { if on { 1 } else { 0 } }
+fn Book.write(b: Book, mut g: b2d.Game) needs { b2d.Host } {
+    if b.silent { return }
+    let s = b.text()
+    try { g.save("lake.txt", s)? } catch { _ => {} }
+}
+fn Book.text(b: Book) -> str {
+    let s = "who ${b.who}\nday ${b.day}\ngoal ${b.goal}\ncoins ${b.coins}\nline ${b.line}\nstrong ${b.strong}\nhook ${b.hook}\nlamp ${b.lamp}\nbait ${b.bait}\nsoup ${b.soup}\ntnt ${b.tnt}\n"
+    s.push("radio ${one(b.radio)}\nbell ${one(b.bell)}\ngot ${b.got}\ncat ${b.cat}\ngift ${b.gift}\nover ${one(b.over)}\ndeepest ${b.deepest}\ntotal ${b.total}\ndives ${b.dives}\nbreaks ${b.breaks}\nbegun ${one(b.begun)}\nwins1 ${b.wins[0]}\nwins2 ${b.wins[1]}\nduel ${b.best_duel}\n")
+    s.push("dive ${b.dive}\ndone ${one(b.done)}\nfed ${one(b.fed)}\nearned ${b.earned}\n")
+    if b.best_kind < 48 { s.push("best ${b.best_kind} ${b.best_kg}\n") }
+    for i in 0..48u64 { if b.today[i] { s.push("today ${i}\n") } }
+    for i in 0..48u64 { if b.many[i] > 0 { s.push("fish ${i} ${b.kg[i]} ${b.many[i]}\n") } }
+    s
+}
+
+fn Book.want(b: Book) -> u32 { if b.over || b.done { 9999 } else { GOALS[b.goal.to_u64()].kind } }
+fn Book.rings(b: Book) -> bool { !b.over && !b.done && GOALS[b.goal.to_u64()].what == .Ring && b.line >= 6 }
+fn Book.weather(b: Book) -> Weather { if b.over { [Weather.Northern, Weather.Sun, Weather.Snow, Weather.Sun, Weather.Storm][(b.day % 5).to_u64()] } else { GOALS[b.goal.to_u64()].weather } }
+
+fn Book.gear(b: Book) -> Gear {
+    Gear {
+        reach: REACH[b.line.to_u64()].to_f32() * METRE, strength: STRONG[b.strong.to_u64()], room: ROOM[b.hook.to_u64()], lamp: b.lamp, bait: b.bait, soup: b.soup, tnt: b.tnt
+        has_bell: b.bell, has_radio: b.radio, bell_waits: b.goal < 8, junk: !b.over && !b.done && GOALS[b.goal.to_u64()].what == .Junk, want: b.want(), storm: b.weather() == .Storm, ring: b.rings()
+    }
+}
+
+/// How much of the goal is needed, and how much is there.
+fn Book.count(b: Book) -> (u32, u32) {
+    if b.over { return (0, 0) }
+    let q = GOALS[b.goal.to_u64()]
+    (std.num.min(q.n, b.got), q.n)
+}
+
+/// One creature lands on the ice. Returns true when it is a new one for the album.
+fn Book.land(mut b: Book, c: Caught) -> bool {
+    let i = c.kind.to_u64()
+    if i >= 48 { return false }
+    let fresh = b.many[i] == 0
+    b.many[i] += 1
+    b.kg[i] = rk.max(b.kg[i], c.kg)
+    if c.kind == RADIO { b.radio = true }
+    if c.kind == BELL { b.bell = true }
+    if c.kg > b.best_kg && !is_junk(c.kind) { b.best_kg = c.kg; b.best_kind = c.kind }
+    let first_today = !b.today[i]
+    b.today[i] = true
+    if !b.over && !b.done {
+        let q = GOALS[b.goal.to_u64()]
+        match q.what {
+            .Kind => { if c.kind == q.kind { b.got += 1 } }
+            .Kinds => { if first_today && !is_junk(c.kind) { b.got += 1 } }
+            .Heavy => { if c.kg > q.n.to_f32() && !is_junk(c.kind) { b.got = q.n } }
+            .Junk => { if is_junk(c.kind) { b.got += 1 } }
+            .Deep => { if first_today && kind_of(c.kind).zone == 4 { b.got += 1 } }
+            _ => {}
+        }
+    }
+    fresh
+}
+/// Coins come in, from fish and from the water.
+fn Book.earn(mut b: Book, n: u32) {
+    b.coins += n
+    b.earned += n
+    b.total += n
+    if !b.over && !b.done && GOALS[b.goal.to_u64()].what == .Earn { b.got += n }
+}
+fn Book.reach(mut b: Book, m: u32) {
+    b.deepest = std.num.max(b.deepest, m)
+    if !b.over && !b.done && GOALS[b.goal.to_u64()].what == .Reach { b.got = std.num.max(b.got, m) }
+}
+/// The goal is reached now. It pays one time.
+fn Book.check(mut b: Book) -> bool {
+    if b.over || b.done { return false }
+    let q = GOALS[b.goal.to_u64()]
+    if b.got < q.n { return false }
+    b.done = true
+    b.coins += q.pay
+    b.total += q.pay
+    true
+}
+/// The night: a new day, and the next goal if this one is done.
+fn Book.sleep(mut b: Book) {
+    b.day += 1
+    b.dive = 0
+    if b.done { if b.goal < 15 { b.goal += 1 }; b.got = 0 } else if !b.over {
+        // Goals for one day start again.
+        if GOALS[b.goal.to_u64()].what is .Kinds | .Earn { b.got = 0 }
+        if GOALS[b.goal.to_u64()].what is .Deep { b.got = 0 }
+    }
+    b.done = false
+    b.earned = 0
+    b.today = Vec.filled<bool>(48, false)
+    b.best_kind = 9999
+    b.best_kg = 0.0
+    b.fed = false
+}
+
+/// The things in the hut by number: line, strength, hook, lamp, corn, cheese, glow worms, soup, dynamite, cat.
+fn Book.price(b: Book, i: u64) -> u32 {
+    match i {
+        0 => if b.line < 6 { LINE_PRICE[b.line.to_u64() + 1] } else { 0 }
+        1 => if b.strong < 4 { STRONG_PRICE[b.strong.to_u64() + 1] } else { 0 }
+        2 => if b.hook < 4 { ROOM_PRICE[b.hook.to_u64() + 1] } else { 0 }
+        3 => if b.lamp < 3 { LAMP_PRICE[b.lamp.to_u64() + 1] } else { 0 }
+        4 | 5 | 6 => BAIT_PRICE[i - 3]
+        7 => SOUP_PRICE
+        8 => TNT_PRICE
+        _ => CAT_PRICE
+    }
+}
+/// There is no more of this for the person now.
+fn Book.sold_out(b: Book, i: u64) -> bool {
+    match i { 0 => b.line >= 6, 1 => b.strong >= 4, 2 => b.hook >= 4, 3 => b.lamp >= 3, 4 => b.bait == 1, 5 => b.bait == 2, 6 => b.bait == 3, 7 => b.soup >= 3, 8 => b.tnt >= 3, _ => b.fed }
+}
+fn Book.buy(mut b: Book, i: u64) -> bool {
+    let p = b.price(i)
+    if b.sold_out(i) || b.coins < p { return false }
+    b.coins -= p
+    match i {
+        0 => { b.line += 1 }
+        1 => { b.strong += 1 }
+        2 => { b.hook += 1 }
+        3 => { b.lamp += 1 }
+        4 => { b.bait = 1 }
+        5 => { b.bait = 2 }
+        6 => { b.bait = 3 }
+        7 => { b.soup += 1 }
+        8 => { b.tnt += 1 }
+        _ => { b.fed = true; b.cat = std.num.min(12, b.cat + 1); if b.cat % 2 == 0 { b.gift = 1 + (b.cat / 2 - 1) % 4 } }
+    }
+    true
+}
+/// The present of the cat, in the morning.
+fn Book.take_gift(mut b: Book) -> u32 {
+    let n = b.gift
+    b.gift = 0
+    match n { 1 => { b.soup = std.num.min(3, b.soup + 1) }, 2 => { b.coins += 60 }, 3 => { b.bait = 3 }, 4 => { b.tnt = std.num.min(3, b.tnt + 1) }, _ => {} }
+    n
+}
+/// The next goal needs this from the shop: the shopkeeper shows it.
+fn Book.advice(b: Book) -> u64 {
+    if b.over { return 99 }
+    let m: u32 = match b.goal { 0 | 1 => 0, 2 => 110, 3 | 4 => 100, 5 => 168, 6 => 130, 7 => 150, 8 => 255, 9 => 200, 10 => 285, 11 => 340, 12 => 348, 13 => 440, 14 => 450, _ => 500 }
+    if REACH[b.line.to_u64()] < m { return 0 }
+    if b.goal == 10 && b.tnt == 0 && !b.done { return 8 }
+    if b.goal >= 13 && b.lamp < 2 { return 3 }
+    if b.goal >= 10 && b.lamp < 1 { return 3 }
+    if b.goal == 14 && b.strong < 3 { return 1 }
+    if b.goal >= 7 && b.strong < 1 { return 1 }
+    if b.goal >= 1 && b.hook < 1 { return 2 }
+    99
+}

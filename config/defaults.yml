@@ -53,13 +53,13 @@ global:
     pause: west
 
 systems:
-  # Romakase Originals (built-in LÖVE games)
+  # Romakase Originals (built-in LÖVE and b2d games)
   romakase:
     core: love
     shader: crt
     fullname: Romakase
     path: "%ROMPATH%/romakase"
-    extension: ".love .LOVE"
+    extension: ".love .LOVE .b2d .B2D"
     platform: love
     theme: romakase
 
