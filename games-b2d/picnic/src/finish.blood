@@ -194,7 +194,7 @@ fn Party.draw(p: Party, mut g: b2d.Game, a: Art, s: Scene, w: World, e: Effects,
     let l = w.level
     v.camera(mut g, l.w * 0.5, l.h * 0.5, 1.0, 0.0)
     g.color(b2d.hex(0xC8C4E8))
-    g.layer(s.ground.base)
+    s.ground.show(mut g, a, l, l.w * 0.5 - v.w * 0.5, l.h * 0.5 - v.h * 0.5, l.w * 0.5 + v.w * 0.5, l.h * 0.5 + v.h * 0.5)
     v.hud(mut g)
     let k = rk.min(1.0, v.h / 720.0)
     g.push()

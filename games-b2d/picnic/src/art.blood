@@ -1,6 +1,8 @@
 /// All pictures of the game, and small helpers to draw with them.
 namespace game
 
+const FLOOR_W: f32 = 2840.0
+const FLOOR_H: f32 = 1820.0
 struct Art {
     /// The crowd, the food, the four places, all that lives, and the menus.
     ants: b2d.Image
@@ -15,6 +17,9 @@ struct Art {
     glow: b2d.Image
     look: rk.Look
     none: rk.Part
+    /// The ground of a place as one still picture, with this number of pixels for one unit. 0 is a large screen, which has none.
+    floor: b2d.Canvas
+    floor_k: f32
 }
 fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
     let ants = g.load_image("ants.png")?
@@ -28,7 +33,11 @@ fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
     for n in PROPS { props.push(land.part(n)?) }
     let none = ui.part("tick")?
     let look = rk.Look { font: g.load_font("font.ttf", 40.0)?, main: b2d.hex(0xFFD23B), box: b2d.hex(0x4A2E5C) }
-    Art { ants, food, land, life, ui, foods, props, white: rk.white(mut g), glow: rk.glow(mut g), look, none }
+    // The largest place needs this many units. A small graphics chip shows one picture much quicker than hundreds of shapes.
+    let k = rk.View.of(g).s
+    let fits = FLOOR_W * k <= 4096.0
+    let floor = if fits { g.make_canvas((FLOOR_W * k).to_u32(), (FLOOR_H * k).to_u32()) } else { g.make_canvas(4, 4) }
+    Art { floor, floor_k: if fits { k } else { 0.0 }, ants, food, land, life, ui, foods, props, white: rk.white(mut g), glow: rk.glow(mut g), look, none }
 }
 fn Art.living(a: Art, name: str) -> rk.Part { a.life.part(name) catch { _ => a.none } }
 fn Art.icon(a: Art, name: str) -> rk.Part { a.ui.part(name) catch { _ => a.none } }

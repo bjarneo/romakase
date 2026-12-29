@@ -112,7 +112,7 @@ fn Scene.draw(mut s: Scene, mut g: b2d.Game, a: Art, w: World, v: rk.View, c: Ca
     let (x0, y0, x1, y1) = (c.x - hw, c.y - hh, c.x + hw, c.y + hh)
     s.sort(w, x0, y0, x1, y1)
     g.color(white())
-    g.layer(s.ground.base)
+    s.ground.show(mut g, a, l, x0, y0, x1, y1)
     s.wet(mut g, a, w, time)
     if l.sea { wet_sand(mut g, a, w); sea(mut g, a, l, time, y0, y1) }
     s.trail(mut g, a, w, dt)

@@ -21,6 +21,18 @@ fn tone(place: u8) -> Tone {
         _ => Tone { ground: b2d.hex(0x3F6E8E), light: b2d.hex(0x4C7F9C), dark: b2d.hex(0x355F80), high: b2d.hex(0x1F1B4A), low: b2d.hex(0x53468E), haze: b2d.hex(0x5A4FA8), water: b2d.hex(0xF29A2E), water_light: b2d.hex(0xFFD37A), bank: b2d.hex(0x2A4766) }
     }
 }
+/// The top left corner of the still picture. It is larger than the place on all sides, because the camera sees a little more.
+const FLOOR_X: f32 = -190.0
+const FLOOR_Y: f32 = -60.0
+/// Draw the ground: the still picture, or the shapes where the camera sees more than the picture has.
+fn Ground.show(o: Ground, mut g: b2d.Game, a: Art, l: Level, x0: f32, y0: f32, x1: f32, y1: f32) needs { b2d.Host } {
+    let (w, h) = (rk.min(FLOOR_W, l.w + 380.0), rk.min(FLOOR_H, l.h + 270.0))
+    // Above FLOOR_Y are the rows behind the picnic.
+    let inside = a.floor_k > 0.0 && x0 >= FLOOR_X && x1 <= FLOOR_X + w && y1 <= FLOOR_Y + h
+    if !inside { g.layer(o.base); return }
+    g.place(a.floor.image.part(0.0, 0.0, w * a.floor_k, h * a.floor_k), b2d.Place { x: FLOOR_X, y: FLOOR_Y, sx: 1.0 / a.floor_k, sy: 1.0 / a.floor_k })
+    let _ = y0
+}
 fn Ground.free(mut o: Ground, mut g: b2d.Game) needs { b2d.Host } {
     if !o.made { return }
     g.free_layer(o.base)
@@ -36,6 +48,15 @@ fn Ground.make(mut g: b2d.Game, a: Art, w: World) -> Ground needs { b2d.Host } {
     g.begin_layer()
     floor(mut g, a, w, t, mut dice)
     let base = g.end_layer()
+    if a.floor_k > 0.0 {
+        g.begin_canvas(a.floor)
+        g.clear(t.ground)
+        g.scale(a.floor_k, a.floor_k)
+        g.move_by(-FLOOR_X, -FLOOR_Y)
+        g.color(white())
+        g.layer(base)
+        g.end_canvas()
+    }
     let rows: Vec<b2d.Layer> = []
     for i in 0..3u32 {
         g.begin_layer()
