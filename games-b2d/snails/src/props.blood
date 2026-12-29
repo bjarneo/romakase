@@ -1,0 +1,165 @@
+/// Plants and small things of a garden that do nothing in the rules. They are pencil drawings until paint reaches
+/// the ground beside them. Then they jump into their colours.
+namespace game
+
+@derive(Copy)
+struct Prop {
+    x: f32
+    y: f32
+    size: f32
+    flip: f32 = 1.0
+    flower: bool = false
+    pic: Two
+    head: Two
+    /// The cell that decides the colour.
+    cell: u64
+    c: u8 = 0
+    /// The jump of its size, and how it leans.
+    k: f32 = 1.0
+    kv: f32 = 0.0
+    lean: f32 = 0.0
+    lv: f32 = 0.0
+    phase: f32
+    /// A stiff thing does not move in the wind.
+    stiff: bool = true
+    wait: f32 = 0.0
+    /// The size of the yellow middle of a flower.
+    eye: f32 = 0.0
+}
+
+const EDGES: [[str; 3]; 9] = [["e0a", "e0c", "e0b"], ["e1a", "e1b", "e1b"], ["e2a", "e2a", "e2b"], ["e3a", "e3b", "e3a"], ["e4a", "e4a", "e4b"], ["e5a", "e5a", "e5b"], ["e6a", "e6a", "e6b"], ["e7a", "e7c", "e7b"], ["e8a", "e8b", "e8c"]]
+const BIGS: [[str; 4]; 9] = [["tree", "can", "bigshroom", "barrow"], ["tomato", "cactus", "can", "tomato"], ["king", "tree", "king", "can"], ["station", "signal", "tree", "signal"], ["tower", "aerial", "cactus", "tower"], ["snowman", "igloo", "e5b", "snowman"], ["rocket", "rover", "alien", "rocket"], ["lolly", "cupcake", "ginger", "lolly"], ["pot", "e8a", "pot", "e8b"]]
+/// Low things for the lower side: only a square screen shows them.
+const LOWS: [str; 9] = ["can", "cactus", "can", "station", "cactus", "igloo", "rover", "cupcake", "e8a"]
+const MIDDLES: [f32; 3] = [5.4, 0.0, 3.6]
+/// How far apart the things along the fence stand.
+const GAPS: [f32; 9] = [38.0, 46.0, 44.0, 23.0, 42.0, 46.0, 42.0, 37.0, 150.0]
+
+/// The nearest cell of the field for a place outside of it.
+fn World.near_cell(w: World, x0: f32, y0: f32) -> u64 {
+    let (x, y) = (if w.a.wraps { x0 - std.f32.floor(x0 / FW) * FW } else { x0 }, y0)
+    for _ in 0..40u32 {
+        let d = w.a.space(x, y, true)
+        if d > 12.0 { break }
+        let (nx, ny) = w.a.away(x, y, true)
+        if nx == 0.0 && ny == 0.0 { break }
+        x += nx * rk.max(6.0, (12.0 - d) * 0.8)
+        y += ny * rk.max(6.0, (12.0 - d) * 0.8)
+    }
+    cell_at(x, y)
+}
+
+fn plant(w: World, a: Art, mut d: b2d.Random, mut out: Vec<Prop>) {
+    let none = a.two("stem0")
+    let kind = w.a.kind
+    // Along the fence.
+    let small: [Two; 3] = [a.two(EDGES[kind][0]), a.two(EDGES[kind][1]), a.two(EDGES[kind][2])]
+    for f in w.a.land {
+        let n = (f.long() / GAPS[kind]).to_u32()
+        for i in 0..n {
+            let (x, y, q) = f.walk((i.to_f32() + 0.5) * f.long() / n.to_f32())
+            if w.a.edge(x, y) > 3.0 || (!w.a.wraps && (x < -30.0 || x > FW + 30.0)) { continue }
+            if w.a.wraps && std.f32.abs(y - 300.0) < 250.0 { continue }
+            let (s, c) = std.f32.sin_cos(q)
+            // (s, -c) points away from the field. Low things stand at the lower side, so that they hide nothing.
+            let down = -c > 0.35
+            let which: u64 = if down { d.below(2) } else { d.below(3) }
+            if kind == POND && down { which = 0 }
+            if kind == GLASS && down { which = 0 }
+            let off: f32 = if down { 17.0 } else { 9.0 }
+            let low: f32 = if -c < -0.35 { 6.0 } else { 0.0 }
+            let stiff = kind != POND && kind != CHESS && kind != SWEET
+            out.push(Prop { x: x + s * off, y: y - c * off + low + (if kind == CHESS { 6.0 } else { 0.0 }), size: d.range(0.86, 1.06), flip: if d.chance(0.5) { 1.0 } else { -1.0 }, pic: small[which], head: none, cell: w.near_cell(x, y), phase: d.range(0.0, 6.0), stiff, wait: d.range(0.0, 0.12) })
+        }
+    }
+    // Plants in the beds of the glass house, and the house of the station.
+    if kind == GLASS { for f in w.a.walls { for i in 0..4u32 { let x = f.x - 60.0 + i.to_f32() * 40.0; let kind_ = d.below(3); out.push(Prop { x, y: f.y + 9.0, size: 1.0, flip: if i % 2 == 0 { 1.0 } else { -1.0 }, flower: true, pic: a.stem[(i % 2).to_u64()], head: a.head[kind_], eye: MIDDLES[kind_], cell: w.near_cell(x, f.y + (if i % 2 == 0 { 40.0 } else { -40.0 })), phase: d.range(0.0, 6.0), stiff: false }) } } }
+    if kind == TRAIN { out.push(Prop { x: 450.0, y: 320.0, size: 1.06, pic: a.two("station"), head: none, cell: w.near_cell(450.0, 350.0), phase: 0.0 }) }
+    // Large things at the sides, for a wide screen, and above and below for a square one.
+    let large: [Two; 4] = [a.two(BIGS[kind][0]), a.two(BIGS[kind][1]), a.two(BIGS[kind][2]), a.two(BIGS[kind][3])]
+    let places: [(f32, f32, u64); 11] = [(170.0, -104.0, 1), (720.0, -104.0, 0), (450.0, -106.0, 3), (260.0, 742.0, 9), (650.0, 744.0, 9), (-104.0, 178.0, 0), (-92.0, 372.0, 1), (-112.0, 575.0, 2), (1002.0, 190.0, 3), (996.0, 390.0, 2), (1012.0, 590.0, 0)]
+    for i in 0..places.len() {
+        let q = places[i]
+        // The moon has no sides: there it goes on.
+        if w.a.wraps && i >= 5 { continue }
+        out.push(Prop { x: q.0, y: q.1, size: if kind == SHEET { 1.25 } else { 1.0 }, flip: if q.0 > 450.0 { -1.0 } else { 1.0 }, pic: if q.2 == 9 { a.two(LOWS[kind]) } else { large[q.2] }, head: none, cell: w.near_cell(q.0, q.1), phase: d.range(0.0, 6.0), stiff: kind == TRAIN || kind == ROOF || kind == CHESS, wait: 0.1 })
+    }
+    // Flowers and grass, outside and a few on the field.
+    let inner: u32 = if kind == SHEET { 0 } else if kind == CHESS { 6 } else { 13 }
+    let outer: u32 = if kind == MOON || kind == ROOF || kind == SHEET { 0 } else { 40 }
+    let (put_in, put_out): (u32, u32) = (0, 0)
+    for _ in 0..900u32 {
+        if put_in >= inner && put_out >= outer { break }
+        let (x, y) = (d.range(-170.0, 1070.0), d.range(-20.0, 640.0))
+        let e = w.a.edge(x, y)
+        let inside = e > 0.0
+        if inside && (put_in >= inner || w.a.space(x, y, true) < 24.0) { continue }
+        if !inside && (put_out >= outer || e > -34.0) { continue }
+        let free = true
+        for o in out { if std.f32.hypot(o.x - x, (o.y - y) * 1.4) < (if inside { 92.0 } else { 46.0 }) { free = false; break } }
+        for q in w.things { if std.f32.hypot(q.x - x, q.y - y) < 62.0 { free = false } }
+        for q in w.a.starts { if std.f32.hypot(q.0 - x, q.1 - y) < 70.0 { free = false } }
+        if !free { continue }
+        if inside { put_in += 1 } else { put_out += 1 }
+        let flower = inside || d.chance(0.6)
+        let kind_ = d.below(3)
+        let other: str = if kind == SNOW { "e5a" } else if kind == SWEET { "e7a" } else if d.chance(0.35) { "shroom" } else if d.chance(0.5) { "grass" } else { "tuft" }
+        out.push(Prop { x, y, size: d.range(0.85, 1.1), flip: if d.chance(0.5) { 1.0 } else { -1.0 }, flower, pic: if flower { a.stem[d.below(2)] } else { a.two(other) }, head: a.head[kind_], eye: MIDDLES[kind_], cell: w.near_cell(x, y), phase: d.range(0.0, 6.0), stiff: false, wait: d.range(0.0, 0.15) })
+    }
+    // From the back to the front.
+    out.sort_by({ (p: Prop, q: Prop) -> Ordering => if p.y < q.y { Ordering.Less } else if p.y > q.y { Ordering.Greater } else { Ordering.Equal } })
+}
+
+/// Returns true when it jumps into a new colour now.
+fn Prop.update(mut p: Prop, w: World, dt: f32) -> bool {
+    let now = w.own[p.cell]
+    let new_ = false
+    if now != p.c {
+        p.wait -= dt
+        if p.wait <= 0.0 {
+            new_ = p.c == 0 || p.flower
+            p.c = now
+            p.kv = if now == 0 { -4.0 } else { 8.5 }
+            p.k = if now == 0 { 1.1 } else { 0.55 }
+            p.wait = 0.06 + p.phase * 0.02
+        }
+    }
+    p.kv += (1.0 - p.k) * 170.0 * dt - p.kv * 8.5 * dt
+    p.k += p.kv * dt
+    p.lv += -p.lean * 90.0 * dt - p.lv * 5.0 * dt
+    p.lean = rk.clamp(p.lean + p.lv * dt, -0.9, 0.9)
+    if p.flower {
+        for s in w.snails {
+            let (dx, dy) = (p.x - s.x, p.y - s.y)
+            if std.f32.abs(dx) < 40.0 && std.f32.abs(dy) < 36.0 && s.z < 20.0 { p.lv += (if dx < 0.0 { -1.0 } else { 1.0 }) * (40.0 - std.f32.abs(dx)) * 0.9 * dt * (1.0 + s.v * 0.004) }
+        }
+    }
+    new_
+}
+fn Prop.draw(p: Prop, mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    let wind: f32 = if p.stiff { 0.0 } else { std.f32.sin(t * 1.6 + p.phase + p.x * 0.01) * 0.055 }
+    let angle = wind + p.lean
+    let s = p.size
+    if !p.flower {
+        rk.put_with(mut g, if p.c == 0 { p.pic.grey } else { p.pic.real }, p.x, p.y, angle, s * p.flip * (2.0 - p.k), s * p.k)
+        return
+    }
+    if p.c == 0 {
+        rk.put_with(mut g, p.pic.grey, p.x, p.y, angle, s * p.flip * 0.86, s * 0.74)
+        let (sn, cs) = std.f32.sin_cos(angle)
+        rk.put_with(mut g, a.bud.grey, p.x + sn * 26.0 * s, p.y - cs * 26.0 * s, angle + p.flip * 0.35, s, s)
+        return
+    }
+    rk.put_with(mut g, p.pic.real, p.x, p.y, angle, s * p.flip * (2.0 - p.k), s * p.k)
+    let (sn, cs) = std.f32.sin_cos(angle * 1.2)
+    let long = 34.0 * s * p.k
+    tinted(mut g, p.head.real, p.x + sn * long, p.y - cs * long, angle * 1.6, s * p.k, s * p.k, hue(p.c))
+    if p.eye > 0.0 {
+        // The middle stays yellow.
+        g.color(ink())
+        g.circle(p.x + sn * long, p.y - cs * long, (p.eye + 2.4) * s * p.k)
+        g.color(b2d.hex(0xFFE14A))
+        g.circle(p.x + sn * long, p.y - cs * long, p.eye * s * p.k)
+        g.color(paper())
+    }
+}

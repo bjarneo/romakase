@@ -1,0 +1,132 @@
+/// The first minute: three small tasks with pictures, one button at a time.
+namespace game
+
+/// Where the ring for the second task lies.
+const RING_X: f32 = 700.0
+const RING_Y: f32 = 340.0
+const RING_R: f32 = 84.0
+
+struct Lesson { step: u32, t: f32, k: f32, done: f32, turns: f32, last: f32, loops: u32, shots: u32 }
+fn Lesson.new() -> Lesson { Lesson { step: 0, t: 0.0, k: 0.0, done: 0.0, turns: 0.0, last: 0.0, loops: 0, shots: 0 } }
+
+/// Look at what happened. Returns 1 when a task is done, and 2 at the end.
+fn Lesson.update(mut q: Lesson, w: World, dt: f32) -> u32 {
+    q.t += dt
+    if q.done > 0.0 {
+        q.done -= dt
+        if q.done > 0.0 { return 0 }
+        q.step += 1
+        q.t = 0.0
+        q.k = 0.0
+        return if q.step >= 4 { 2 } else { 0 }
+    }
+    let s = w.snails[0]
+    for e in w.events {
+        if e.what == .Fill && e.size > 45.0 { q.loops += 1 }
+        if e.what == .Shoot && e.size > 0.4 { q.shots += 1 }
+    }
+    match q.step {
+        0 => {
+            // Turn around for a while.
+            q.turns += std.f32.abs(rk.turn_to(q.last, s.dir))
+            q.last = s.dir
+            q.k = rk.min(1.0, q.turns / 9.0)
+            q.loops = 0
+            q.shots = 0
+        }
+        1 => { q.k = if q.loops > 0 { 1.0 } else { 0.0 }; q.shots = 0 }
+        2 => { q.k = rk.min(1.0, q.shots.to_f32() / 2.0) }
+        _ => { q.k = 1.0 }
+    }
+    if q.k >= 1.0 { q.done = if q.step == 3 { 2.0 } else { 1.3 }; return 1 }
+    0
+}
+/// What lies on the ground: the ring to draw.
+fn Lesson.ground(q: Lesson, mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    if q.step != 1 || q.done > 0.0 { return }
+    let n: u32 = 18
+    for i in 0..n {
+        let z = i.to_f32() / n.to_f32() * 6.2832
+        let (s, c) = std.f32.sin_cos(z)
+        // A light runs around the ring.
+        let f = t * 0.55 - i.to_f32() / n.to_f32()
+        let near = 1.0 - (f - std.f32.floor(f))
+        let r = 6.0 + 7.0 * near * near * near
+        g.color(ink())
+        g.circle(RING_X + c * RING_R, RING_Y + s * RING_R, r + 3.0)
+        g.color(hue(1).mix(paper(), 1.0 - near * near))
+        g.circle(RING_X + c * RING_R, RING_Y + s * RING_R, r)
+    }
+    g.color(paper())
+    let (s, c) = std.f32.sin_cos(t * 3.456)
+    rk.put_with(mut g, a.get("arrow"), RING_X + c * RING_R, RING_Y + s * RING_R, t * 3.456 + 1.5708, 1.0, 1.0)
+}
+/// The board with the picture of the button.
+fn Lesson.draw(q: Lesson, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let mid = v.w * 0.5
+    let up = rk.pop(q.t * 2.5)
+    let y = v.h - 92.0 + (1.0 - up) * 220.0
+    if q.step < 3 {
+        board(mut g, l, mid - 290.0, y - 66.0, 580.0, 132.0, l.box)
+        match q.step {
+            0 => {
+                // The cross, and the side that is pressed now.
+                rk.put_with(mut g, a.get("pad"), mid - 210.0, y - 2.0, 0.0, 1.15, 1.15)
+                let i = (t * 1.1).to_u32() % 4
+                let (s, c) = std.f32.sin_cos(i.to_f32() * 1.5708)
+                g.color(b2d.hex(0xFFC21A))
+                g.circle(mid - 210.0 + c * 33.0, y - 2.0 + s * 33.0, 13.0)
+                g.color(paper())
+                rk.put_with(mut g, a.get("pad_arrow"), mid - 210.0 + c * 33.0, y - 2.0 + s * 33.0, i.to_f32() * 1.5708 + 1.5708, 0.8, 0.8)
+                mug(mut g, a, mid - 104.0 + c * 14.0, y + s * 10.0, 1, 0, 1.0, false, t)
+                say(mut g, l, "Turn", mid - 40.0, y - 18.0, 44.0, l.paper, .Left)
+                tube(mut g, mid - 36.0, y + 18.0, 280.0, 24.0, [(1u8, q.k)], t)
+            }
+            1 => {
+                // A snail draws a ring, and it fills.
+                let f = t * 0.4 - std.f32.floor(t * 0.4)
+                let k = rk.min(1.0, f * 1.5)
+                g.color(ink())
+                g.circle(mid - 200.0, y - 2.0, 53.0)
+                g.color(b2d.hex(0xF8F5EE))
+                g.circle(mid - 200.0, y - 2.0, 49.0)
+                g.color(hue(1))
+                g.line_width(15.0)
+                g.arc(mid - 200.0, y - 2.0, 33.0, -1.5708, -1.5708 + k * 6.2832)
+                if k >= 1.0 { g.circle(mid - 200.0, y - 2.0, 38.0 * rk.pop((f - 0.667) * 8.0)) }
+                g.color(paper())
+                if k < 1.0 { let (s, c) = std.f32.sin_cos(-1.5708 + k * 6.2832); mug(mut g, a, mid - 200.0 + c * 33.0, y - 2.0 + s * 33.0, 1, 0, 0.62, false, t) } else { rk.put_with(mut g, a.star, mid - 200.0, y - 4.0, 0.0, 0.9, 0.9) }
+                say(mut g, l, "Paint a ring", mid - 116.0, y - 4.0, 50.0, l.paper, .Left)
+            }
+            _ => {
+                // Hold the button, and let go.
+                let f = t * 0.5 - std.f32.floor(t * 0.5)
+                let hold = f < 0.55
+                let z: f32 = if hold { 1.0 } else { 0.0 }
+                key(mut g, l, "A", mid - 226.0, y - 4.0, z)
+                if hold { g.color(b2d.hex(0xFFC21A)); g.line_width(7.0); g.arc(mid - 226.0, y - 2.0, 36.0, -1.5708, -1.5708 + f / 0.55 * 6.28); g.color(paper()) }
+                let sx = mid - 156.0 + (if hold { 0.0 } else { rk.ease(5.0, f - 0.55) * 190.0 })
+                if !hold { g.color(hue(1)); g.line_width(24.0); g.line(mid - 156.0, y + 6.0, sx, y + 6.0); g.color(paper()) }
+                let shake = if hold { std.f32.sin(t * 70.0) * f * 5.0 } else { 0.0 }
+                tinted(mut g, a.shell_low, sx + shake, y + 4.0, 0.0, 0.95, 0.95, deep(1))
+                tinted(mut g, a.shell, sx + shake, y - 1.0, 0.0, 0.95, 0.95, hue(1))
+                rk.put_with(mut g, a.pat[0], sx + shake, y - 1.0, t * 14.0, 0.95, 0.95)
+                rk.put_with(mut g, a.shine, sx + shake, y - 1.0, 0.0, 0.95, 0.95)
+                say(mut g, l, if hold { "Hold" } else { "Let go" }, mid + 88.0, y - 4.0, 46.0, l.paper, .Left)
+            }
+        }
+        if q.done > 0.0 { let z = rk.pop((1.3 - q.done) * 4.0); rk.put_with(mut g, a.get("tick"), mid + 258.0, y - 58.0, 0.0, 2.2 * z, 2.2 * z) }
+        // How far the lesson is.
+        for i in 0..3u32 { g.color(ink()); g.circle(mid + (i.to_f32() - 1.0) * 30.0, y - 74.0, 10.0); g.color(if i < q.step || (i == q.step && q.done > 0.0) { b2d.hex(0xFFC21A) } else { b2d.hex(0xD6D2DC) }); g.circle(mid + (i.to_f32() - 1.0) * 30.0, y - 74.0, 6.5) }
+        g.color(paper())
+    } else {
+        let z = rk.pop(q.t * 2.6)
+        rk.put_with(mut g, a.star, mid, v.h * 0.42, std.f32.sin(t * 3.0) * 0.12, 3.4 * z, 3.4 * z)
+        g.push()
+        g.move_by(mid, v.h * 0.42 + 150.0)
+        g.scale(z, z)
+        say(mut g, l, "Super", 0.0, 0.0, 110.0, l.main, .Middle)
+        g.pop()
+    }
+}

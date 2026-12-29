@@ -1,0 +1,250 @@
+/// After a round: jars that fill with paint, the way of the cup, and the party for the winner.
+namespace game
+
+/// A large jar. `k` is how full it is.
+fn jar(mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, k: f32, c: u8, t: f32) needs { b2d.Host } {
+    g.color(ink().with_alpha(0.25))
+    g.ellipse(x, y + 54.0 * size, 36.0 * size, 8.0 * size)
+    g.color(paper())
+    rk.put_with(mut g, a.get("jar"), x, y, 0.0, size, size)
+    if k > 0.01 {
+        let (low, top): (f32, f32) = (47.0, 47.0 - 92.0 * rk.min(1.0, k))
+        let (wl, wt): (f32, f32) = (28.5, 28.5 + 4.6 * rk.min(1.0, k))
+        let color = hue(c)
+        let deep_ = color.mix(b2d.hex(0x2A1050), 0.22)
+        let wave = std.f32.sin(t * 6.0 + x) * 2.2 * (1.0 - rk.min(1.0, t * 0.3))
+        g.color(color)
+        g.polygon([x - wt * size, y + (top + wave) * size, x + wt * size, y + (top - wave) * size, x + wl * size, y + low * size, x - wl * size, y + low * size])
+        g.ellipse(x, y + low * size, wl * size, 5.0 * size)
+        g.color(deep_)
+        g.polygon([x + wt * size * 0.45, y + (top - wave) * size, x + wt * size, y + (top - wave) * size, x + wl * size, y + low * size, x + wl * size * 0.4, y + low * size])
+        g.color(color.mix(paper(), 0.4))
+        g.ellipse(x, y + top * size, wt * size, 5.5 * size)
+        g.color(paper())
+    }
+    rk.put_with(mut g, a.get("jar_front"), x, y, 0.0, size, size)
+}
+
+struct Result {
+    t: f32
+    /// The jars that are shown: the first snail of each colour.
+    who: Vec<u64>
+    told: u32
+    shell: u64
+}
+fn Result.new(m: Match) -> Result {
+    let who: Vec<u64> = []
+    for i in 0..m.w.snails.len() { if !(m.set.teams && i % 2 == 1) { who.push(i) } }
+    Result { t: 0.0, who, told: 0, shell: 99 }
+}
+/// Returns true when the player goes on.
+fn Result.update(mut r: Result, m: Match, mut s: Stage, mut snd: Snd, mut g: b2d.Game, h: rk.Hand, dt: f32) -> bool needs { b2d.Host } {
+    r.t += dt
+    let solo = m.mode == .Solo
+    let marks: [f32; 4] = if solo { [0.7, 1.15, 1.6, 2.1] } else { [0.35, 2.2, 2.3, 99.0] }
+    if r.told < 4 && r.t > marks[r.told.to_u64()] {
+        let n = r.told
+        r.told += 1
+        if solo {
+            if n < 3 && n < m.solo_stars() { snd.ui(mut g, "star", 0.6, 1.0 + n.to_f32() * 0.12); s.party(450.0 + (n.to_f32() - 1.0) * 120.0, 330.0, 12) }
+            if n == 3 { snd.ui(mut g, "clap", 0.5, 1.0) }
+        } else {
+            if n == 0 { snd.ui(mut g, "rise", 0.5, 1.0) }
+            if n == 1 { snd.ui(mut g, "jingle", 0.6, 1.0); if m.person_won() { snd.ui(mut g, "cheer", 0.6, 1.1); snd.ui(mut g, "clap", 0.5, 1.0) } }
+            if n == 2 { for i in 0..3u32 { s.party(230.0 + i.to_f32() * 220.0, 200.0, 26) } }
+        }
+    }
+    h.a_hit && r.t > (if solo { 2.0 } else { 2.5 })
+}
+fn Result.draw(r: Result, m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let mid = v.w * 0.5
+    let up = rk.pop(r.t * 2.4)
+    let top = v.h - 346.0 * up
+    if m.mode == .Solo {
+        board(mut g, l, mid - 330.0, top + 20.0, 660.0, 260.0, l.box)
+        stars(mut g, a, mid, top + 118.0, rk.clamp((r.t - 0.7) * 2.2, 0.0, m.solo_stars().to_f32()), 2.5, 158.0)
+        rk.put_with(mut g, a.get("i_clock"), mid - 210.0, top + 216.0, 0.0, 0.62, 0.62)
+        say(mut g, l, "${m.used.to_u32()} s", mid - 176.0, top + 218.0, 40.0, l.paper, .Left)
+        let best = b.best[m.garden % 8]
+        say(mut g, l, "Best", mid + 90.0, top + 218.0, 34.0, l.main, .Middle)
+        say(mut g, l, "${best} s", mid + 140.0, top + 218.0, 40.0, l.paper, .Left)
+        if r.shell != 99 && r.t > 2.0 { new_shell(mut g, l, a, mid, r.shell, r.t - 2.0, t) }
+    } else {
+        board(mut g, l, mid - 440.0, top + 46.0, 880.0, 234.0, l.box)
+        let most: f32 = 0.05
+        for i in r.who { most = rk.max(most, m.share[i]) }
+        let n = r.who.len()
+        for q in 0..n {
+            let i = r.who[q]
+            let s = m.w.snails[i]
+            let x = mid + (q.to_f32() - (n.to_f32() - 1.0) * 0.5) * (if n == 2 { 380.0 } else { 212.0 }) - 24.0
+            let k = rk.smooth((r.t - 0.4) / 1.7)
+            let won = r.t > 2.2 && m.share[i] >= m.share[m.rank[0]]
+            let grow = m.share[i] * k
+            jar(mut g, a, x, top + 158.0, 1.42, rk.min(grow, most) / most * 0.94, s.c, r.t)
+            let hop = if won { std.f32.abs(std.f32.sin(r.t * 6.0)) * 18.0 } else { 0.0 }
+            let y = top + 54.0 - hop
+            if m.set.teams { mug(mut g, a, x - 38.0, y, s.c, s.shell, 1.05, won, t); mug(mut g, a, x + 30.0, y, s.c, m.w.snails[i + 1].shell, 1.05, won, t + 1.0) } else { mug(mut g, a, x - 6.0, y, s.c, s.shell, 1.2, won, t) }
+            if won { let z = rk.pop((r.t - 2.2) * 3.0); rk.put_with(mut g, a.crown, x - 8.0, y - 46.0, std.f32.sin(t * 5.0) * 0.08, 0.72 * z, 0.72 * z) }
+            say(mut g, l, "${(grow * 100.0 + 0.5).to_u32()}", x + 72.0, top + 176.0, 50.0, l.paper, .Left)
+            if s.person >= 0 && !m.set.teams { say(mut g, l, if s.person == 0 { "P1" } else { "P2" }, x + 72.0, top + 126.0, 30.0, l.main, .Left) }
+            if m.mode == .Cup && r.t > 2.5 { let z = rk.pop((r.t - 2.5) * 3.0); rk.put_with(mut g, a.star, x + 84.0, top + 226.0, 0.0, 0.42 * z, 0.42 * z); say(mut g, l, "+${m.gain[i]}", x + 102.0, top + 226.0, 32.0 , l.main, .Left) }
+        }
+    }
+    if r.t > 1.9 { if m.kept { hint(mut g, l, v, ["A", "Go on"]) } else { hint(mut g, l, v, ["A", "Go on", "X", "Keep the picture"]) } }
+}
+/// A shell opened: show it large.
+fn new_shell(mut g: b2d.Game, l: rk.Look, a: Art, x: f32, shell: u64, age: f32, t: f32) needs { b2d.Host } {
+    let k = rk.pop(age * 2.6)
+    g.push()
+    g.move_by(x, 236.0)
+    g.scale(k, k)
+    board(mut g, l, -190.0, -118.0, 380.0, 220.0, l.main)
+    for i in 0..8u32 { let (s, c) = std.f32.sin_cos(t * 0.8 + i.to_f32() * 0.7854); g.color(paper().with_alpha(0.7)); g.line_width(9.0); g.line(c * 74.0, -22.0 + s * 60.0, c * 98.0, -22.0 + s * 78.0) }
+    g.color(paper())
+    tinted(mut g, a.shell_low, 0.0, -14.0, 0.0, 1.7, 1.7, deep(4))
+    tinted(mut g, a.shell, 0.0, -22.0, 0.0, 1.7, 1.7, hue(4))
+    rk.put_with(mut g, a.pat[shell], 0.0, -22.0, t, 1.7, 1.7)
+    rk.put_with(mut g, a.shine, 0.0, -22.0, 0.0, 1.7, 1.7)
+    say(mut g, l, "New shell", 0.0, 66.0, 42.0, l.paper, .Middle)
+    g.pop()
+}
+
+/// The way of the cup: each point is a piece of the way, and the paint shows it.
+struct Table { t: f32, from: [u32; 4], to: [u32; 4], round: u64 }
+fn Table.new(from: [u32; 4], gain: [u32; 4], round: u64) -> Table {
+    let to = from
+    for i in 0..4u64 { to[i] += gain[i] }
+    Table { t: 0.0, from, to, round }
+}
+fn Table.draw(q: Table, m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    dim(mut g, v, 0.5)
+    let mid = v.w * 0.5
+    let k = rk.pop(q.t * 3.0)
+    // Paper with lanes.
+    let (x, y, w, h): (f32, f32, f32, f32) = (mid - 440.0, 66.0 + (1.0 - k) * 400.0, 880.0, 430.0)
+    g.color(ink())
+    g.round_rect(x - 6.0, y - 6.0, w + 12.0, h + 16.0, 22.0)
+    g.color(b2d.hex(0xD9D2C6))
+    g.round_rect(x, y, w, h + 4.0, 17.0)
+    g.color(b2d.hex(0xFBF8F1))
+    g.round_rect(x, y, w, h - 4.0, 17.0)
+    let rows = if m.set.teams { 2u64 } else { 4 }
+    let gap = h / rows.to_f32()
+    g.color(b2d.hex(0xB9B4C2))
+    for i in 1..rows { for z in 0..29u32 { g.round_rect(x + 14.0 + z.to_f32() * 30.0, y + gap * i.to_f32() - 2.0, 16.0, 4.0, 2.0) } }
+    // The goal: a line of squares.
+    let goal = x + w - 92.0
+    for i in 0..21u32 { for z in 0..2u32 { g.color(if (i + z) % 2 == 0 { ink() } else { paper() }); g.rect(goal + z.to_f32() * 20.0, y + 4.0 + i.to_f32() * 20.0, 20.0, 20.0) } }
+    g.color(paper())
+    let most: f32 = if m.set.teams { 24.0 } else { 40.0 }
+    let first: u32 = 0
+    for i in 0..4u64 { first = std.num.max(first, q.to[i]) }
+    for r in 0..rows {
+        let i = if m.set.teams { r * 2 } else { r }
+        let s = m.w.snails[i]
+        let go = rk.smooth((q.t - 0.6) / 1.2)
+        let now = rk.mix(q.from[i].to_f32(), q.to[i].to_f32(), go)
+        let x0 = x + 34.0
+        let x1 = x0 + (goal - x0 - 40.0) * rk.min(1.0, now / most)
+        let ly = y + gap * (r.to_f32() + 0.5) + 6.0
+        for pass in 0..4u32 {
+            let (c, wide, dy): (b2d.Color, f32, f32) = match pass { 0 => (ink(), 60.0, 0.0), 1 => (hue(s.c).mix(b2d.hex(0x2A1050), 0.3), 50.0, 0.0), 2 => (hue(s.c), 42.0, -3.0), _ => (paper().with_alpha(0.75), 5.0, -16.0) }
+            g.color(c)
+            g.line_width(wide)
+            if pass == 3 { if x1 > x0 + 60.0 { g.line(x0 + 4.0, ly + dy, x1 - 40.0, ly + dy) } } else { g.line(x0, ly + dy, x1, ly + dy) }
+        }
+        g.color(paper())
+        let bob = if go > 0.0 && go < 1.0 { std.f32.sin(q.t * 18.0) * 3.0 } else { 0.0 }
+        let lead = q.to[i] == first && go >= 1.0
+        mug(mut g, a, x1 + 8.0, ly - 12.0 + bob, s.c, s.shell, 1.25, lead, t)
+        if m.set.teams { mug(mut g, a, x1 - 62.0, ly - 12.0 - bob, s.c, m.w.snails[i + 1].shell, 1.25, lead, t + 1.0) }
+        if lead { rk.put_with(mut g, a.crown, x1 + 6.0, ly - 58.0, std.f32.sin(t * 5.0) * 0.08, 0.66, 0.66) }
+        say(mut g, l, "${now.to_u32()}", x + w - 26.0, ly, 40.0, l.paper, .Middle)
+    }
+    // What comes next.
+    let y2 = v.h - 106.0
+    for i in 0..8u64 {
+        let px = mid + (i.to_f32() - 3.5) * 104.0
+        let here = i == q.round + 1
+        let z = rk.pop((q.t - 0.3 - i.to_f32() * 0.05) * 4.0) * (if here { 1.12 + 0.03 * std.f32.sin(t * 5.0) } else { 0.86 })
+        if z <= 0.0 { continue }
+        let (_, bright) = mood_of(i)
+        card(mut g, px, y2, 92.0, 92.0, z, b2d.hex(bright), i <= q.round || here)
+        badge(mut g, a, i, px, y2 - 3.0, z * 0.66, i <= q.round || here, if here { t } else { 0.0 })
+        if i <= q.round { rk.put_with(mut g, a.get("tick"), px + 26.0, y2 + 28.0, 0.0, 0.62 * z, 0.62 * z) }
+    }
+    if q.t > 1.6 { hint(mut g, l, v, ["A", "Go on"]) }
+}
+
+/// The end of the cup: three steps, the trophy, and paper from the sky.
+struct Feast { t: f32, rank: [u64; 4], points: [u32; 4], shell: bool, next: f32 }
+fn Feast.new(points: [u32; 4], shell: bool) -> Feast {
+    let rank: [u64; 4] = [0, 1, 2, 3]
+    for _ in 0..4u32 { for k in 0..3u64 { if points[rank[k + 1]] > points[rank[k]] { let q = rank[k]; rank[k] = rank[k + 1]; rank[k + 1] = q } } }
+    Feast { t: 0.0, rank, points, shell, next: 0.5 }
+}
+fn Feast.update(mut f: Feast, mut s: Stage, mut snd: Snd, mut g: b2d.Game, dt: f32) needs { b2d.Host } {
+    let was = f.t
+    f.t += dt
+    for at in [0.5f32, 1.2, 1.9] { if was < at && f.t >= at { let i = snd.dice.below(4); g.play_with(snd.splat[i], b2d.Play { volume: 0.8, pitch: 0.8 + at * 0.15 }) } }
+    if was < 2.4 && f.t >= 2.4 { snd.ui(mut g, "jingle", 0.7, 1.0); snd.ui(mut g, "clap", 0.7, 1.0); snd.ui(mut g, "cheer", 0.6, 1.1); s.shake.add(6.0) }
+    f.next -= dt
+    if f.t > 2.4 && f.next <= 0.0 { f.next = 0.45; let x = s.dice.range(100.0, 800.0); s.party(x, 420.0, 12) }
+}
+fn Feast.draw(f: Feast, m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let mid = v.w * 0.5
+    let floor = v.h - 96.0
+    dim(mut g, v, 0.66 * rk.min(1.0, f.t * 2.0))
+    let steps: u64 = if m.set.teams { 2 } else { 3 }
+    // The third comes first, and the winner at the end.
+    for n in 0..steps {
+        let place = steps - 1 - n
+        let k = rk.pop((f.t - 0.5 - 0.7 * (n.to_f32() + (if steps == 2 { 1.0 } else { 0.0 }))) * 2.6)
+        if k <= 0.0 { continue }
+        let i = if m.set.teams { f.team_at(place) } else { f.rank[place] }
+        let s = m.w.snails[i]
+        let (dx, high, wide): (f32, f32, f32) = match place { 0 => (0.0, 230.0, 270.0), 1 => (-268.0, 150.0, 240.0), _ => (268.0, 100.0, 240.0) }
+        let (x, h) = (mid + dx, high * k)
+        let c = hue(s.c)
+        g.color(ink())
+        g.round_rect(x - wide * 0.5 - 6.0, floor - h - 6.0, wide + 12.0, h + 12.0, 16.0)
+        g.color(c.mix(b2d.hex(0x2A1050), 0.3))
+        g.round_rect(x - wide * 0.5, floor - h, wide, h, 11.0)
+        g.color(c.mix(paper(), 0.35))
+        g.round_rect(x - wide * 0.5, floor - h, wide, 26.0, 11.0)
+        // Paint runs down from the step.
+        g.color(c)
+        g.round_rect(x - wide * 0.5, floor - h + 8.0, wide, 18.0, 6.0)
+        for z in 0..6u32 { let o = std.f32.abs(std.f32.sin(z.to_f32() * 2.4 + dx)); g.round_rect(x - wide * 0.5 + 12.0 + z.to_f32() * (wide - 34.0) / 5.0 - 8.0, floor - h + 14.0, 24.0, rk.min(h - 18.0, 24.0 + o * 46.0), 12.0) }
+        g.color(paper())
+        say(mut g, l, "${place + 1}", x, floor - h * 0.5 + (if place == 0 { 24.0 } else if place == 1 { 18.0 } else { 14.0 }), if place == 0 { 100.0 } else if place == 1 { 70.0 } else { 56.0 }, l.paper, .Middle)
+        let joy = place == 0 && f.t > 2.4
+        let hop = if joy { std.f32.abs(std.f32.sin(f.t * 5.0)) * 34.0 } else { 0.0 }
+        let size: f32 = if place == 0 { 2.0 } else { 1.6 }
+        let y = floor - h - 34.0 * size + 6.0 - hop
+        if m.set.teams { mug(mut g, a, x - 62.0, y, s.c, s.shell, 1.5, joy, t); mug(mut g, a, x + 48.0, y, s.c, m.w.snails[i + 1].shell, 1.5, joy, t + 1.0) } else { mug(mut g, a, x - 14.0, y, s.c, s.shell, size, joy, t) }
+        if joy {
+            let z = rk.pop((f.t - 2.4) * 2.0)
+            let (sn, _) = std.f32.sin_cos(t * 4.0)
+            rk.put_with(mut g, a.get("i_cup"), x + 6.0, y - 118.0 - 6.0 * sn, sn * 0.07, 1.25 * z, 1.25 * z)
+        }
+    }
+    if f.t > 2.6 {
+        let best = m.w.snails[if m.set.teams { f.team_at(0) } else { f.rank[0] }]
+        let word = if m.set.teams { if best.c == 1 { "Your team wins the cup" } else { "Good try" } } else if best.person == 0 { if m.set.people == 1 { "You win the cup" } else { "Player 1 wins the cup" } } else if best.person == 1 { "Player 2 wins the cup" } else { "Good try" }
+        let z = rk.pop((f.t - 2.6) * 2.4)
+        g.push()
+        g.move_by(mid, 62.0)
+        g.scale(z, z)
+        say(mut g, l, word, 0.0, 0.0, 64.0, l.main, .Middle)
+        g.pop()
+        if f.shell && f.t > 4.2 { new_shell(mut g, l, a, mid - 285.0, 7, f.t - 4.2, t) }
+    }
+    if f.t > 3.4 { hint(mut g, l, v, ["A", "Go on"]) }
+}
+/// In teams, two snails have the same points.
+fn Feast.team_at(f: Feast, place: u64) -> u64 { let one: u64 = if f.points[0] >= f.points[2] { 0 } else { 2 }; if place == 0 { one } else { 2 - one } }

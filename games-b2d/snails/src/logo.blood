@@ -1,0 +1,101 @@
+/// The name of the game, written with thick wet paint. It is drawn one time on its own canvas.
+namespace game
+
+/// Letters as brush strokes: lines from point to point, on a grid of 10 by 14. A step to -1 lifts the brush.
+const LETTERS: [(u8, str); 9] = [
+    ('P', "1,13 1,1 5,0.6 8,2 8.4,4.4 7,6.8 4,7.6 1.4,7.4"), ('A', "0,13 4.4,0.6 9,13 - 2,8.8 7,8.8"), ('I', "2,1 2,13"), ('N', "1,13 1,1 8,13 8,1"), ('T', "0,1 9,1 - 4.5,1 4.5,13")
+    ('S', "8.4,2.6 6,0.8 3,0.9 0.9,2.8 1.4,5.2 4.4,6.8 7.6,8.2 8.6,10.4 7,12.7 4,13.2 0.8,11.6"), ('L', "1,1 1,13 7,13"), ('Q', "0,0 1,1"), ('Z', "0,0 1,1")
+]
+const TOP: str = "PAINT"
+const LOW: str = "SNAILS"
+
+struct Logo { canvas: b2d.Canvas, flat: b2d.Canvas, k: f32 }
+const LW: f32 = 760.0
+const LH: f32 = 330.0
+
+fn wide_of(c: u8) -> f32 { if c == 'I' { 4.0 } else if c == 'L' { 7.6 } else { 9.4 } }
+fn word_long(s: str) -> f32 { let n: f32 = 0.0; for c in std.bytes.of_str(s) { n += wide_of(c) + 3.4 }; n - 3.4 }
+/// Draw one word with round strokes.
+fn strokes(mut g: b2d.Game, word: str, x0: f32, y0: f32, unit: f32, r: f32, flat: b2d.Color, own: bool, tilt: f32) needs { b2d.Host } {
+    let x = x0 - word_long(word) * unit * 0.5
+    let n: u32 = 0
+    for c in std.bytes.of_str(word) {
+        let color = if own { hue([1u8, 2, 3, 4, 5, 6][(n % 6).to_u64()]) } else { flat }
+        let lift = std.f32.sin(n.to_f32() * 1.9 + tilt) * 7.0
+        n += 1
+        for q in LETTERS {
+            if q.0 != c { continue }
+            let (px, py, down) = (0.0f32, 0.0f32, false)
+            g.color(color)
+            g.line_width(r * 2.0)
+            for p in q.1.split(" ") {
+                if p == "-" { down = false; continue }
+                let f = p.split(",")
+                let (qx, qy) = (x + number(f[0]) * unit, y0 + number(f[1]) * unit * 0.94 + lift)
+                if down { g.line(px, py, qx, qy) } else { g.circle(qx, qy, r) }
+                px = qx
+                py = qy
+                down = true
+            }
+            // Drops run down from the feet of the letters.
+            let long = 12.0 + std.f32.abs(std.f32.sin(n.to_f32() * 2.7 + tilt)) * 26.0
+            g.line_width(r * 0.8)
+            g.line(px, py, px, py + long)
+            g.circle(px, py + long, r * 0.52)
+        }
+        x += (wide_of(c) + 3.4) * unit
+    }
+}
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { _ => 0.0 }).to_f32() }
+
+fn Logo.new(mut g: b2d.Game, p: Paint) -> Logo needs { b2d.Host } fails { b2d.Error } {
+    let v = rk.View.of(g)
+    let k = rk.clamp(v.s, 0.6, 2.0)
+    let (w, h) = ((LW * k).to_u32(), (LH * k).to_u32())
+    let none = b2d.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+    let flat = g.make_canvas(w, h)
+    let canvas = g.make_canvas(w, h)
+    // The bright colours, on black.
+    g.begin_canvas(flat)
+    g.clear(b2d.hex(0x000000))
+    g.scale(k, k)
+    strokes(mut g, TOP, LW * 0.5 - 18.0, 40.0, 8.2, 14.0, paper(), true, 0.0)
+    strokes(mut g, LOW, LW * 0.5 + 10.0, 176.0, 7.9, 14.0, paper(), true, 2.0)
+    g.color(paper())
+    g.end_canvas()
+    // The light of the paint: the same shader as in the garden, for the size of this canvas.
+    let shader = g.make_shader(WET)?
+    g.shader_value(shader, 0, 1.0 / LW, 1.0 / LH, 0.0, 0.0)
+    let wet = g.make_canvas(w, h)
+    g.begin_canvas(wet)
+    g.clear(none)
+    g.blend(.Replace)
+    g.shader(shader)
+    g.color(paper())
+    g.image(flat.image, 0.0, 0.0)
+    g.no_shader()
+    g.blend(.Alpha)
+    g.end_canvas()
+    // A white and a dark outline around it.
+    g.begin_canvas(canvas)
+    g.clear(none)
+    g.push()
+    g.scale(k, k)
+    for ring in 0..3u32 {
+        let (r, c, dy): (f32, b2d.Color, f32) = match ring { 0 => (30.0, ink(), 5.0), 1 => (24.5, paper(), 0.0), _ => (18.5, ink(), 0.0) }
+        strokes(mut g, TOP, LW * 0.5 - 18.0, 40.0 + dy, 8.2, r, c, false, 0.0)
+        strokes(mut g, LOW, LW * 0.5 + 10.0, 176.0 + dy, 7.9, r, c, false, 2.0)
+    }
+    g.pop()
+    g.color(paper())
+    g.image(wet.image, 0.0, 0.0)
+    g.end_canvas()
+    let _ = p.k
+    Logo { canvas, flat: wet, k }
+}
+fn Logo.draw(q: Logo, mut g: b2d.Game, x: f32, y: f32, age: f32) needs { b2d.Host } {
+    let k = rk.pop(age * 2.2)
+    if k <= 0.0 { return }
+    g.color(paper())
+    g.place(q.canvas.image.centered(), b2d.Place { x, y, sx: k * 0.98 / q.k, sy: (2.0 - k) * k * 0.98 / q.k, angle: (1.0 - k) * 0.3 })
+}

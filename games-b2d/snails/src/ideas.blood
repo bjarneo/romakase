@@ -1,0 +1,425 @@
+/// The idea of each garden: flowers that throw paint, chess pieces that hop, a train, vents, snow balls and jelly.
+/// Also the salt, the frog and the rain cloud.
+namespace game
+
+/// How far a point is from a line between two points, and the nearest place on it.
+fn near_line(x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32) -> (f32, f32, f32) {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let k = rk.clamp(((x - x0) * dx + (y - y0) * dy) / rk.max(0.01, dx * dx + dy * dy), 0.0, 1.0)
+    let (px, py) = (x0 + dx * k, y0 + dy * k)
+    (std.f32.hypot(x - px, y - py), px, py)
+}
+
+/// Salt does not hurt. A snail does not like it, and turns. A shell sweeps it away for a while.
+fn World.salt(mut w: World, mut q: Thing, dt: f32) {
+    q.t = rk.max(0.0, q.t - dt)
+    if q.t > 0.0 { return }
+    for i in 0..w.snails.len() {
+        let s = w.snails[i]
+        if s.z > 8.0 || s.st == .Fly || s.st == .Load { continue }
+        let (far, px, py) = near_line(s.x, s.y, q.x, q.y, q.hx, q.hy)
+        if far > q.r + BODY { continue }
+        if s.st == .Shot || s.st == .Dizzy {
+            q.t = 9.0
+            w.say(.Salt, px, py, 1.0, s.c, i.to_u32())
+            return
+        }
+        let l = rk.max(0.5, far)
+        let (nx, ny) = ((s.x - px) / l, (s.y - py) / l)
+        let (sn, cs) = std.f32.sin_cos(s.dir)
+        let come = -(cs * nx + sn * ny)
+        s.x += nx * (q.r + BODY - far)
+        s.y += ny * (q.r + BODY - far)
+        if come > 0.0 {
+            s.dir = std.f32.atan2(sn + 2.0 * come * ny, cs + 2.0 * come * nx)
+            s.oh = 0.5
+            s.plan = 0.0
+            s.hop(130.0)
+            w.say(.Eek, s.x, s.y, 0.5, s.c, i.to_u32())
+        }
+        w.snails[i] = s
+    }
+}
+
+/// A frog that drinks paint. When a snail bumps into it, everything comes out again, in the colour of that snail.
+/// `a` is what it does: 0 sits, 1 jumps, 2 drinks. `n` counts the gulps.
+fn World.frog(mut w: World, mut q: Thing, dt: f32) {
+    q.t -= dt
+    if q.n > 0 && q.a != 1.0 {
+        let i = w.touch(q.x, q.y, q.r + 4.0)
+        if i != 99 {
+            let s = w.snails[i]
+            w.splash(s.c, q.x, q.y, 52.0 + 17.0 * q.n.to_f32())
+            w.fresh(s.c)
+            w.say(.Burp, q.x, q.y, q.n.to_f32(), s.c, i.to_u32())
+            q.n = 0
+            q.c = 0
+            q.squash_v -= 9.0
+            q.a = 0.0
+            q.t = 2.2
+            return
+        }
+    }
+    if q.a == 1.0 {
+        let k = rk.clamp(1.0 - q.t / 0.5, 0.0, 1.0)
+        q.x = rk.mix(q.vx, q.hx, k)
+        q.y = rk.mix(q.vy, q.hy, k)
+        q.z = std.f32.sin(k * 3.14159) * 54.0
+        if q.t <= 0.0 {
+            q.z = 0.0
+            q.squash_v -= 7.0
+            q.a = if w.owner(q.x, q.y) != 0 && q.n < 4 { 2.0 } else { 0.0 }
+            q.t = if q.a == 2.0 { 0.7 } else { 1.4 }
+        }
+        return
+    }
+    if q.a == 2.0 {
+        if q.t <= 0.0 {
+            q.c = w.owner(q.x, q.y)
+            let _ = w.dab(0, q.x, q.y + 6.0, q.x, q.y + 6.0, 47.0)
+            q.n += 1
+            q.squash_v += 8.0
+            q.a = 0.0
+            q.t = 1.5 + q.n.to_f32() * 0.5
+            w.say(.Gulp, q.x, q.y, q.n.to_f32(), q.c, 0)
+        }
+        return
+    }
+    if q.t > 0.0 || w.rule == .Lesson { return }
+    // Look for the nearest paint of some places by chance.
+    let best: f32 = 9999.0
+    for _ in 0..10u32 {
+        let (s, c) = std.f32.sin_cos(w.dice.range(0.0, 6.28))
+        let far = w.dice.range(90.0, 210.0)
+        let (x, y) = (q.x + c * far, q.y + s * far)
+        if w.a.space(x, y, true) < 26.0 || w.kind[cell_at(x, y)] != 0 { continue }
+        let score = (if w.owner(x, y) != 0 && q.n < 4 { 0.0 } else { 500.0 }) + far
+        if score < best { best = score; q.hx = x; q.hy = y }
+    }
+    if best > 9000.0 { q.t = 0.5; return }
+    q.a = 1.0
+    q.t = 0.5
+    q.vx = q.x
+    q.vy = q.y
+    q.squash_v += 6.0
+    w.say(.Hop, q.x, q.y, 1.0, 0, 0)
+}
+
+/// A rain cloud washes paint away. A quick shell under it scares it off.
+fn World.cloud(mut w: World, mut q: Thing, dt: f32) {
+    q.t -= dt
+    let (dx, dy) = (q.hx - q.x, q.hy - q.y)
+    let far = rk.max(1.0, std.f32.hypot(dx, dy))
+    let fast: f32 = if q.n > 0 { 420.0 } else { 44.0 }
+    q.vx += (dx / far * fast - q.vx) * rk.ease(3.0, dt)
+    q.vy += (dy / far * fast - q.vy) * rk.ease(3.0, dt)
+    q.x += q.vx * dt
+    q.y += q.vy * dt
+    if far < 24.0 || q.t < -9.0 {
+        q.n = 0
+        q.t = 0.0
+        // Go where paint is.
+        for _ in 0..12u32 {
+            q.hx = w.dice.range(60.0, FW - 60.0)
+            q.hy = w.dice.range(60.0, FH - 60.0)
+            if w.owner(q.hx, q.hy) != 0 && std.f32.hypot(q.hx - q.x, q.hy - q.y) < 420.0 { break }
+        }
+    }
+    if q.n > 0 { return }
+    for i in 0..w.snails.len() {
+        let s = w.snails[i]
+        if (s.st == .Shot || s.st == .Fly) && std.f32.hypot(s.x - q.x, s.y - q.y) < 62.0 {
+            q.n = 1
+            q.t = 0.0
+            q.squash_v += 10.0
+            q.hx = if q.x < 450.0 { 830.0 } else { 70.0 }
+            q.hy = w.dice.range(80.0, 520.0)
+            w.say(.Wash, q.x, q.y, 2.0, s.c, i.to_u32())
+            return
+        }
+    }
+    q.a += dt
+    if q.a > 0.2 {
+        q.a = 0.0
+        let (x, y) = (q.x + w.dice.range(-22.0, 22.0), q.y + w.dice.range(-12.0, 12.0))
+        if w.owner(x, y) != 0 && w.age_ok() { let _ = w.dab(0, x, y, x, y, w.dice.range(13.0, 21.0)) }
+    }
+}
+/// At the start, a cloud only shows itself.
+fn World.age_ok(w: World) -> bool { w.time > 4.0 }
+
+/// Someone touches a thing that takes the colour of a snail. Returns the snail, or 99.
+fn World.takes(mut w: World, mut q: Thing, what: Ev, size: f32) -> u64 {
+    let i = w.bump(q)
+    if i == 99 { return 99 }
+    let s = w.snails[i]
+    if s.c == q.c { return 99 }
+    q.c = s.c
+    q.squash_v += 8.0
+    w.say(what, q.x, q.y, size, s.c, i.to_u32())
+    i
+}
+
+/// A flower in a pot: for some seconds it throws paint around in the colour of who touched it.
+fn World.tulip(mut w: World, mut q: Thing, dt: f32) {
+    q.t = rk.max(0.0, q.t - dt)
+    let i = w.bump(q)
+    if i != 99 {
+        let c = w.snails[i].c
+        if c != q.c || q.t <= 0.0 {
+            q.c = c
+            q.t = 8.0
+            q.squash_v += 9.0
+            w.say(.Bloom, q.x, q.y, 1.0, c, i.to_u32())
+        }
+    }
+    if q.t <= 0.0 { return }
+    q.a += dt * 2.1
+    q.vx += dt
+    if q.vx < 0.09 { return }
+    q.vx = 0.0
+    q.vy += 1.0
+    for k in 0..2u32 {
+        let (s, c) = std.f32.sin_cos(q.a + k.to_f32() * 3.14159)
+        let far = 46.0 + (std.f32.sin(q.vy * 0.9) * 0.5 + 0.5) * 72.0
+        let _ = w.dab(q.c, q.x + c * far, q.y + s * far, q.x + c * (far + 6.0), q.y + s * (far + 6.0), w.dice.range(8.0, 14.0))
+    }
+    w.fresh(q.c)
+}
+
+/// A chess piece hops from square to square, and each square gets its colour. `n` is its kind.
+fn World.piece(mut w: World, mut q: Thing, dt: f32) {
+    if q.a > 0.0 {
+        // In the air.
+        q.a = rk.max(0.0, q.a - dt)
+        let k = 1.0 - q.a / 0.5
+        q.x = rk.mix(q.vx, q.hx, k)
+        q.y = rk.mix(q.vy, q.hy, k)
+        q.z = std.f32.sin(k * 3.14159) * 64.0
+        if q.a <= 0.0 {
+            q.z = 0.0
+            q.squash_v -= 9.0
+            w.paint_square(q.c, q.x, q.y)
+            w.fresh(q.c)
+            w.say(.Square, q.x, q.y, 1.0, q.c, 0)
+            for i in 0..w.snails.len() {
+                let s = w.snails[i]
+                if std.f32.hypot(s.x - q.x, s.y - q.y) < 44.0 && s.st == .Slide { s.hop(240.0); s.oh = 0.7; w.snails[i] = s }
+            }
+        }
+        return
+    }
+    if w.takes(mut q, .Gnome, 0.6) != 99 { q.t = 0.25 }
+    if q.c == 0 { return }
+    q.t -= dt
+    if q.t > 0.0 { return }
+    q.t = 2.3
+    let cx = std.f32.floor((q.x - 45.0) / 90.0)
+    let cy = std.f32.floor((q.y - 30.0) / 90.0)
+    for _ in 0..12u32 {
+        let (mx, my): (f32, f32) = match q.n {
+            0 => { let a: f32 = if w.dice.chance(0.5) { 1.0 } else { -1.0 }; let b: f32 = if w.dice.chance(0.5) { 2.0 } else { -2.0 }; if w.dice.chance(0.5) { (a, b) } else { (b, a) } }
+            1 => { let a = w.dice.below(4); [(2.0f32, 0.0f32), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)][a] }
+            _ => { let a = w.dice.below(4); [(1.0f32, 1.0f32), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)][a] }
+        }
+        let (tx, ty) = (cx + mx, cy + my)
+        if tx < 0.0 || tx > 8.0 || ty < 0.0 || ty > 5.0 { continue }
+        let (x, y) = (90.0 + tx * 90.0, 75.0 + ty * 90.0)
+        let free = true
+        for o in w.things { if o.kind == .Piece && (std.f32.hypot(o.x - x, o.y - y) < 40.0 || std.f32.hypot(o.hx - x, o.hy - y) < 40.0) && (o.x != q.x || o.y != q.y) { free = false } }
+        if !free { continue }
+        q.vx = q.x
+        q.vy = q.y
+        q.hx = x
+        q.hy = y
+        q.a = 0.5
+        q.squash_v += 7.0
+        w.say(.Hop, q.x, q.y, 0.5, q.c, 0)
+        return
+    }
+}
+fn World.paint_square(mut w: World, c: u8, x: f32, y: f32) {
+    let cx = std.f32.floor((x - 45.0) / 90.0) * 90.0 + 90.0
+    let cy = std.f32.floor((y - 30.0) / 90.0) * 90.0 + 75.0
+    for k in 0..5u32 { let o = k.to_f32() * 16.0 - 32.0; let _ = w.dab(c, cx - 32.0, cy + o, cx + 32.0, cy + o, 12.5) }
+}
+
+/// The track of the train: a round box around the middle.
+fn rails() -> Form { block(450.0, 300.0, 300.0, 180.0, 100.0) }
+
+/// The engine takes the colour of who touched it last. `t` is its way on the track.
+fn World.engine(mut w: World, mut q: Thing, dt: f32) {
+    q.t += (if q.c == 0 { 82.0 } else { 128.0 }) * dt
+    let (x, y, a) = rails().walk(q.t)
+    q.x = x
+    q.y = y
+    q.a = a
+    let i = w.bump(q)
+    if i == 99 { return }
+    let c = w.snails[i].c
+    if c != q.c {
+        q.c = c
+        q.squash_v += 8.0
+        w.say(.Train, q.x, q.y, 1.0, c, i.to_u32())
+        w.splash(c, q.x, q.y, 50.0)
+    }
+    w.throw_off(q, i)
+}
+/// The train throws a snail to the side, so that nobody gets caught between two wagons.
+fn World.throw_off(mut w: World, q: Thing, i: u64) {
+    let s = w.snails[i]
+    if s.st == .Shot || s.st == .Fly || s.z > 0.0 { return }
+    let (sn, cs) = std.f32.sin_cos(q.a)
+    let side: f32 = if (s.x - q.x) * -sn + (s.y - q.y) * cs > 0.0 { 1.0 } else { -1.0 }
+    s.dir = std.f32.atan2(cs * side + sn * 0.45, -sn * side + cs * 0.45)
+    s.v = 270.0
+    s.hop(190.0)
+    s.plan = 0.0
+    w.say(.Hop, s.x, s.y, 1.0, s.c, i.to_u32())
+    w.snails[i] = s
+}
+fn World.wagon(mut w: World, mut q: Thing, i: u64, dt: f32) {
+    // The engine is before its wagons in the list.
+    let k = i
+    while k > 0 && w.things[k].kind != .Engine { k -= 1 }
+    let e = w.things[k]
+    let (x, y, a) = rails().walk(e.t - 72.0 - 62.0 * (i - k - 1).to_f32())
+    let (ox, oy) = (q.x, q.y)
+    q.x = x
+    q.y = y
+    q.a = a
+    q.c = e.c
+    let who = w.bump(q)
+    if who != 99 { w.throw_off(q, who) }
+    if q.c == 0 { return }
+    // The last wagon spills its paint.
+    if i - k == 2 && std.f32.hypot(x - ox, y - oy) < 60.0 {
+        let _ = w.dab(q.c, ox, oy, x, y, 19.0 + std.f32.sin(e.t * 0.05) * 3.0)
+        if w.dice.chance(dt * 5.0) {
+            let (s, c) = std.f32.sin_cos(a)
+            let side: f32 = if w.dice.chance(0.5) { 1.0 } else { -1.0 }
+            let far = w.dice.range(24.0, 44.0)
+            let _ = w.dab(q.c, x - s * side * far, y + c * side * far, x - s * side * far, y + c * side * far, w.dice.range(5.0, 11.0))
+        }
+        w.fresh(q.c)
+    }
+}
+
+/// A vent on a roof blows a snail over the gap.
+fn World.vent(mut w: World, mut q: Thing, dt: f32) {
+    q.a += (if q.t > 0.0 { 26.0 } else { 7.0 }) * dt
+    q.t = rk.max(0.0, q.t - dt)
+    if q.t > 0.0 { return }
+    for i in 0..w.snails.len() {
+        let s = w.snails[i]
+        if s.st == .Fly || s.z > 20.0 || std.f32.hypot(s.x - q.x, s.y - q.y) > 25.0 { continue }
+        s.st = .Fly
+        s.t = 0.0
+        s.fx = q.hx + w.dice.range(-20.0, 20.0)
+        s.fy = q.hy + w.dice.range(-20.0, 20.0)
+        s.dir = std.f32.atan2(s.fy - s.y, s.fx - s.x)
+        s.squash_v += 9.0
+        s.plan = 0.0
+        w.snails[i] = s
+        q.t = 1.0
+        w.say(.Jump, q.x, q.y, 1.0, s.c, i.to_u32())
+        return
+    }
+}
+
+/// A snow ball rolls where a snail pushes it, and paints its way. After a long way it bursts.
+fn World.ball(mut w: World, mut q: Thing, dt: f32) {
+    if q.t < 0.0 {
+        // It is away for a moment, and then a new one falls.
+        q.t += dt
+        q.z = 0.0
+        if q.t >= 0.0 { q.t = 0.0; q.x = q.hx; q.y = q.hy; q.r = 25.0; q.c = 0; q.vx = 0.0; q.vy = 0.0; q.age = 0.0; q.squash = 0.6 }
+        return
+    }
+    for i in 0..w.snails.len() {
+        let s = w.snails[i]
+        if s.st == .Fly || s.z > 40.0 { continue }
+        let (dx, dy) = (q.x - s.x, q.y - s.y)
+        let far = rk.max(0.5, std.f32.hypot(dx, dy))
+        let over = q.r + BODY - far
+        if over <= 0.0 { continue }
+        let (nx, ny) = (dx / far, dy / far)
+        let (sn, cs) = std.f32.sin_cos(s.dir)
+        let push = rk.max(0.0, (cs * s.v - q.vx) * nx + (sn * s.v - q.vy) * ny)
+        let quick = std.f32.hypot(q.vx, q.vy)
+        if push < 30.0 && quick > 190.0 && q.c != s.c && s.st == .Slide {
+            // The ball of another one rolls over it.
+            s.struck(-nx, -ny, true, quick)
+            w.say(.Hit, s.x, s.y, quick, q.c, i.to_u32())
+        } else if push > 0.0 {
+            q.vx += nx * push * 1.7
+            q.vy += ny * push * 1.7
+            if q.c != s.c || push > 160.0 { q.squash_v += 5.0; w.say(.Hop, q.x, q.y, 1.5, s.c, i.to_u32()) }
+            q.c = s.c
+            if s.st == .Shot { s.v *= 0.55 }
+        }
+        s.x -= nx * over * 0.6
+        s.y -= ny * over * 0.6
+        q.x += nx * over * 0.4
+        q.y += ny * over * 0.4
+        w.snails[i] = s
+    }
+    let v = std.f32.hypot(q.vx, q.vy)
+    if v > 520.0 { q.vx *= 520.0 / v; q.vy *= 520.0 / v }
+    let slow = std.f32.exp(-0.75 * dt)
+    q.vx *= slow
+    q.vy *= slow
+    if v < 14.0 { return }
+    let (ox, oy) = (q.x, q.y)
+    q.x += q.vx * dt
+    q.y += q.vy * dt
+    q.a += (if q.vx >= 0.0 { v } else { -v }) * dt / q.r
+    let d = w.a.space(q.x, q.y, true)
+    if d < q.r {
+        let (nx, ny) = w.a.away(q.x, q.y, true)
+        q.x += nx * (q.r - d)
+        q.y += ny * (q.r - d)
+        let come = -(q.vx * nx + q.vy * ny)
+        if come > 0.0 { q.vx += nx * come * 1.75; q.vy += ny * come * 1.75; if come > 60.0 { q.squash_v -= 5.0; w.say(.Bounce, q.x - nx * q.r, q.y - ny * q.r, come, q.c, 9) } }
+    }
+    if q.c == 0 { return }
+    let _ = w.dab(q.c, ox, oy, q.x, q.y, q.r * 0.86)
+    q.t += v * dt
+    q.r = rk.min(38.0, 25.0 + q.t * 0.009)
+    if w.dice.chance(dt * 4.0) { w.fresh(q.c) }
+    if q.t > 1700.0 {
+        w.splash(q.c, q.x, q.y, 104.0)
+        w.fresh(q.c)
+        w.say(.Burst, q.x, q.y, 104.0, q.c, 0)
+        q.t = -3.0
+    }
+}
+
+/// Jelly throws a snail back, quicker than it came.
+fn World.jelly(mut w: World, mut q: Thing) {
+    for i in 0..w.snails.len() {
+        let s = w.snails[i]
+        if s.st == .Fly || s.z > 40.0 { continue }
+        let (dx, dy) = (s.x - q.x, s.y - q.y)
+        let far = rk.max(0.5, std.f32.hypot(dx, dy))
+        let over = q.r + BODY - far
+        if over <= 0.0 { continue }
+        let (nx, ny) = (dx / far, dy / far)
+        s.x += nx * over
+        s.y += ny * over
+        let (sn, cs) = std.f32.sin_cos(s.dir)
+        let come = -(cs * nx + sn * ny)
+        if come > 0.0 {
+            s.dir = std.f32.atan2(sn + 2.0 * come * ny + ny * 0.4, cs + 2.0 * come * nx + nx * 0.4)
+            s.v = rk.clamp(s.v * 1.2, 430.0, 900.0)
+            if s.st != .Load { s.st = .Shot; s.t = 0.0; s.load = rk.max(s.load, 0.25) }
+            s.squash_v -= 6.0
+            s.plan = 0.0
+            q.c = s.c
+            q.squash_v += 12.0
+            w.splash(s.c, q.x - nx * -30.0, q.y - ny * -30.0, 44.0)
+            w.say(.Jelly, q.x, q.y, 1.0, s.c, i.to_u32())
+        }
+        w.snails[i] = s
+    }
+}

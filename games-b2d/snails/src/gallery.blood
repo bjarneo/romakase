@@ -1,0 +1,174 @@
+/// The gallery: twelve frames on a wall. Each picture is drawn again from its saved grid.
+namespace game
+
+/// The size of a small picture in units.
+const SW: f32 = 198.0
+const SH: f32 = 132.0
+
+struct Gallery {
+    /// All small pictures lie on one canvas, four in a row.
+    canvas: b2d.Canvas
+    k: f32
+    /// Which places are drawn, and how long they are there.
+    ready: [bool; 12]
+    age: [f32; 12]
+    at: u64
+    t: f32
+    pop: f32
+    /// A picture that is open, or 99.
+    open: u64
+    open_t: f32
+    /// Seconds that the button to take a picture away is down.
+    away: f32
+}
+fn Gallery.new(mut g: b2d.Game) -> Gallery needs { b2d.Host } {
+    let k = rk.clamp(rk.View.of(g).s * 1.2, 0.8, 2.0)
+    Gallery { canvas: g.make_canvas((SW * 4.0 * k).to_u32(), (SH * 3.0 * k).to_u32()), k, ready: [false, false, false, false, false, false, false, false, false, false, false, false], age: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], at: 0, t: 0.0, pop: 1.0, open: 99, open_t: 0.0, away: 0.0 }
+}
+fn Gallery.enter(mut q: Gallery) { q.t = 0.0; q.open = 99; q.pop = 1.0; for i in 0..SLOTS { q.age[i] = 0.0 } }
+/// A place changed: draw it again.
+fn Gallery.renew(mut q: Gallery) { for i in 0..SLOTS { q.ready[i] = false } }
+
+/// The world of a saved picture.
+fn world_of(b: Book, g: b2d.Game, i: u64, fine: u64) -> World needs { b2d.Host } {
+    let kind = (b.pics[i] + 8) % 9
+    let w = if b.keeps { World.new(kind, .Free, 3 + i) } else { sample(i, kind) }
+    if b.keeps { w.from_text(b.picture(g, i)) }
+    // The gnomes stand in the paint, so they have its colour.
+    for k in 0..w.things.len() { let t = w.things[k]; if t.kind == .Gnome || t.kind == .Tulip || t.kind == .Jelly || t.kind == .Piece || t.kind == .Ball || t.kind == .Engine { t.c = w.own[w.near_cell(t.x, t.y + 34.0)]; w.things[k] = t } }
+    w.things.retain({ (t) -> bool => t.kind != .Salt && t.kind != .Cloud && t.kind != .Balloon && t.kind != .Berry && t.kind != .Brush })
+    w.stamp_all(fine)
+    w
+}
+/// Draw one small picture that is still missing. The stage of the game does the work, so the garden behind changes.
+fn Gallery.develop(mut q: Gallery, mut g: b2d.Game, mut s: Stage, a: Art, b: Book) -> bool needs { b2d.Host } {
+    for i in 0..SLOTS {
+        if b.pics[i] == 0 || q.ready[i] { continue }
+        let w = world_of(b, g, i, 2)
+        s.set(mut g, a, w)
+        s.all_wet(mut g, mut w)
+        q.take(mut g, i, s, a)
+        return true
+    }
+    false
+}
+/// Copy the garden of the stage to its place on the canvas.
+fn Gallery.take(mut q: Gallery, mut g: b2d.Game, i: u64, s: Stage, a: Art) needs { b2d.Host } {
+    let (x, y) = ((i % 4).to_f32() * SW * q.k, (i / 4).to_f32() * SH * q.k)
+    let zoom = SW / 930.0 * q.k
+    g.begin_canvas(q.canvas)
+    g.clip(x, y, SW * q.k, SH * q.k)
+    g.move_by(x + SW * q.k * 0.5, y + SH * q.k * 0.5)
+    g.scale(zoom, zoom)
+    g.move_by(-450.0, -300.0)
+    s.ground.draw(mut g, s.kind, 0.7)
+    s.paint.draw(mut g)
+    for p in s.props { if !p.flower && p.x > -20.0 && p.x < 920.0 && p.y > -10.0 { p.draw(mut g, a, 0.0) } }
+    g.no_clip()
+    g.end_canvas()
+    q.ready[i] = true
+    q.age[i] = 0.0
+}
+
+/// A wooden frame around a box.
+fn frame(mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, thick: f32, tone: b2d.Color) needs { b2d.Host } {
+    g.color(ink().with_alpha(0.3))
+    g.round_rect(x - thick - 2.0, y - thick + 8.0, w + thick * 2.0 + 8.0, h + thick * 2.0 + 4.0, 9.0)
+    g.color(ink())
+    g.round_rect(x - thick - 4.0, y - thick - 4.0, w + thick * 2.0 + 8.0, h + thick * 2.0 + 8.0, 9.0)
+    g.color(tone)
+    g.round_rect(x - thick, y - thick, w + thick * 2.0, h + thick * 2.0, 6.0)
+    g.color(tone.mix(paper(), 0.45))
+    g.rect(x - thick + 4.0, y - thick + 3.0, w + thick * 2.0 - 8.0, 4.0)
+    g.color(tone.mix(b2d.hex(0x4A2030), 0.4))
+    g.rect(x - thick + 2.0, y + h + thick - 5.0, w + thick * 2.0 - 4.0, 5.0)
+    g.color(ink())
+    g.rect(x - 4.0, y - 4.0, w + 8.0, h + 8.0)
+    g.color(paper())
+}
+
+/// Returns 1 when a picture opens, 2 when it closes, 3 when it goes away, and 4 to leave.
+fn Gallery.update(mut q: Gallery, mut b: Book, h: rk.Hand, dt: f32) -> u32 {
+    q.t += dt
+    q.pop = rk.min(1.0, q.pop + dt * 5.0)
+    for i in 0..SLOTS { if q.ready[i] { q.age[i] += dt } }
+    if q.open != 99 {
+        q.open_t += dt
+        if (h.b_hit || h.a_hit) && q.open_t > 0.4 { q.open = 99; return 2 }
+        return 0
+    }
+    let was = q.at
+    if h.step_x > 0 { q.at = (q.at + 1) % SLOTS }
+    if h.step_x < 0 { q.at = (q.at + SLOTS - 1) % SLOTS }
+    if h.step_y > 0 { q.at = (q.at + 4) % SLOTS }
+    if h.step_y < 0 { q.at = (q.at + SLOTS - 4) % SLOTS }
+    if was != q.at { q.pop = 0.0; q.away = 0.0 }
+    if h.b_hit { return 4 }
+    if b.pics[q.at] == 0 { q.away = 0.0; return 0 }
+    // Hold X to take a picture away, so that no picture gets lost by chance.
+    q.away = if h.c { q.away + dt } else { 0.0 }
+    if q.away > 1.0 { q.away = 0.0; b.pics[q.at] = 0; q.ready[q.at] = false; return 3 }
+    if h.a_hit && q.ready[q.at] && q.t > 0.4 { q.open = q.at; q.open_t = 0.0; return 1 }
+    0
+}
+fn Gallery.draw(q: Gallery, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, b: Book, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    if q.open != 99 {
+        // The picture lives: only a frame at the edge of the screen shows that it is one.
+        let k = rk.pop(q.open_t * 3.0)
+        let e = 16.0 + (1.0 - k) * 90.0
+        g.color(ink())
+        for r in [(0.0f32, 0.0f32, v.w, e + 4.0), (0.0, v.h - e - 50.0, v.w, e + 50.0), (0.0, 0.0, e + 4.0, v.h), (v.w - e - 4.0, 0.0, e + 4.0, v.h)] { g.rect(r.0, r.1, r.2, r.3) }
+        g.color(b2d.hex(0xF0A35E))
+        for r in [(0.0f32, 0.0f32, v.w, e), (0.0, v.h - e - 46.0, v.w, e + 46.0), (0.0, 0.0, e, v.h), (v.w - e, 0.0, e, v.h)] { g.rect(r.0, r.1, r.2, r.3) }
+        g.color(b2d.hex(0xFFD0A0))
+        g.rect(4.0, 4.0, v.w - 8.0, 4.0)
+        g.color(paper())
+        rk.help(mut g, l, v, ["B", "Back"])
+        return
+    }
+    // The wall.
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, b2d.hex(0x7FD0E8), b2d.hex(0x59A9DC))
+    g.color(b2d.hex(0x6FC2E2))
+    for i in 0..18u32 { g.rect(i.to_f32() * 80.0 + (v.w * 0.5 - 720.0), 0.0, 40.0, v.h) }
+    g.color(ink())
+    g.rect(0.0, v.h - 78.0, v.w, 6.0)
+    g.color(b2d.hex(0xF2F7FF))
+    g.rect(0.0, v.h - 72.0, v.w, 24.0)
+    g.color(b2d.hex(0xD98C52))
+    g.rect(0.0, v.h - 48.0, v.w, 48.0)
+    g.color(paper())
+    let mid = v.w * 0.5
+    say(mut g, l, "Gallery", mid, 46.0, 54.0, l.paper, .Middle)
+    for i in 0..SLOTS {
+        let on = i == q.at
+        let x = mid + ((i % 4).to_f32() - 1.5) * 228.0
+        let y = 172.0 + (i / 4).to_f32() * 186.0 + (v.h - 720.0) * 0.42
+        let k = rk.pop((q.t - i.to_f32() * 0.03) * 4.0) * (if on { 1.0 + 0.07 * rk.pop(q.pop) } else { 0.96 })
+        if k <= 0.0 { continue }
+        g.push()
+        g.move_by(x, y)
+        g.turn(std.f32.sin(i.to_f32() * 2.3) * 0.014 + (if on { std.f32.sin(t * 3.0) * 0.012 } else { 0.0 }))
+        g.scale(k, k)
+        let full = b.pics[i] != 0
+        frame(mut g, -SW * 0.5, -SH * 0.5, SW, SH, 11.0, if !full { b2d.hex(0xBFD8E6) } else if on { b2d.hex(0xFFC21A) } else { b2d.hex(0xF0A35E) })
+        if full && q.ready[i] {
+            let part = q.canvas.image.part((i % 4).to_f32() * SW * q.k, (i / 4).to_f32() * SH * q.k, SW * q.k, SH * q.k)
+            g.color(paper())
+            g.place(part, b2d.Place { x: -SW * 0.5, y: -SH * 0.5, sx: 1.0 / q.k, sy: 1.0 / q.k })
+            // It comes out of white.
+            if q.age[i] < 0.5 { g.color(paper().with_alpha(1.0 - q.age[i] * 2.0)); g.rect(-SW * 0.5, -SH * 0.5, SW, SH) }
+            g.color(paper().with_alpha(0.22))
+            g.triangle(-SW * 0.5, SH * 0.1, -SW * 0.5, -SH * 0.5, -SW * 0.02, -SH * 0.5)
+        } else {
+            g.color(b2d.hex(0xF8F5EE))
+            g.rect(-SW * 0.5, -SH * 0.5, SW, SH)
+            g.color(paper())
+            if !full { rk.put_with(mut g, a.two("i_palette").grey, 0.0, 0.0, 0.0, 0.7, 0.7) }
+        }
+        if on && q.away > 0.05 { g.color(b2d.hex(0xFF4A5A).with_alpha(0.85)); g.rect(-SW * 0.5, SH * 0.5 - SH * rk.min(1.0, q.away), SW, SH * rk.min(1.0, q.away)) }
+        g.color(paper())
+        g.pop()
+    }
+    if b.pics[q.at] != 0 { rk.help(mut g, l, v, ["A", "Look", "X", "Hold: take away", "B", "Back"]) } else { rk.help(mut g, l, v, ["B", "Back"]) }
+}

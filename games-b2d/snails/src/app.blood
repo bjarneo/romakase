@@ -1,0 +1,454 @@
+/// The game around the rounds: the screens, how one leads to the next, and the scenes for tests.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Ask, Join, Pick, Play, Result, Table, Feast, Shells, Gallery, Keep }
+
+fn Screen.place(s: Screen) -> u64 { match s { .Title => 0, .Ask => 1, .Join => 2, .Pick => 3, .Play => 4, .Result => 5, .Table => 6, .Feast => 7, .Shells => 8, .Gallery => 9, .Keep => 10 } }
+fn number_in(s: str) -> u64 {
+    let n: u64 = 0
+    for c in std.bytes.of_str(s) { if c >= '0' && c <= '9' { n = n * 10 + (c - '0').to_u64() } }
+    n
+}
+const SONGS: [str; 9] = ["slide", "slide", "slide", "wheels", "wheels", "wheels", "sugar", "sugar", "calm"]
+
+/// What the game knows between the screens.
+struct App {
+    screen: Screen
+    next: Screen
+    mode: Mode
+    set: Setup
+    garden: u64
+    /// The next round of the cup, and its points before the last round.
+    round: u64
+    points: [u32; 4]
+    /// The mode that waits until the lesson is over.
+    after: Mode
+    seed: u64
+    title: Title
+    ask: Ask
+    pick: Pick
+    shells: Shells
+    join: rk.Join
+    result: Result
+    table: Table
+    feast: Feast
+    lesson: Lesson
+    /// The colour of each person in the free mode, and how long the row of colours is shown.
+    flash: f32
+    kept: f32
+    t: f32
+}
+
+fn App.new(b: Book, m: Match, seed: u64) -> App {
+    App {
+        screen: .Title, next: .Title, mode: .Demo, set: Setup {}, garden: 0, round: 0, points: [0, 0, 0, 0], after: .One, seed, title: Title.new(), ask: Ask.new(b, 3), pick: Pick.new(8, 0), shells: Shells.new(b)
+        join: rk.Join.new(), result: Result.new(m), table: Table.new([0, 0, 0, 0], [0, 0, 0, 0], 0), feast: Feast.new([0, 0, 0, 0], false), lesson: Lesson.new(), flash: 0.0, kept: 0.0, t: 0.0
+    }
+}
+/// Go to a screen when the picture is closed.
+fn App.go(mut p: App, mut wipe: rk.Wipe, to: Screen) { if !wipe.busy() { p.next = to; wipe.close() } }
+
+/// A new round of the mode that is chosen.
+fn App.start(mut p: App, mut g: b2d.Game, b: Book, mut m: Match, mut s: Stage, a: Art) needs { b2d.Host } {
+    p.seed += 1
+    m = Match.new(p.mode, p.set, p.garden, b, p.seed)
+    s.set(mut g, a, m.w)
+    p.lesson = Lesson.new()
+    p.kept = 0.0
+}
+/// The game plays itself behind the title.
+fn App.demo(mut p: App, mut g: b2d.Game, b: Book, mut m: Match, mut s: Stage, a: Art) needs { b2d.Host } {
+    p.seed += 1
+    m = Match.new(.Demo, Setup {}, p.seed * 3 % 8, b, p.seed)
+    // The snails painted for a while before somebody looks.
+    paint_alone(mut m.w, 7.0)
+    s.set(mut g, a, m.w)
+}
+
+/// The first round of a mode. Somebody who plays for the first time gets the lesson before it.
+fn App.begin(mut p: App, mut wipe: rk.Wipe, b: Book) {
+    if !b.taught { p.after = p.mode; p.mode = .Lesson; p.garden = POND }
+    p.go(mut wipe, .Play)
+}
+
+/// Keep the picture of this round, with a flash.
+fn App.photo(mut p: App, mut g: b2d.Game, mut b: Book, mut m: Match, mut q: Gallery, mut snd: Snd) needs { b2d.Host } {
+    if m.kept { return }
+    m.kept = m.mode != .Free
+    let _ = b.hang(mut g, m.w)
+    q.renew()
+    p.flash = 1.0
+    p.kept = 2.2
+    snd.ui(mut g, "photo", 0.8, 1.0)
+}
+
+fn run(mut g: b2d.Game) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let scene = rk.scene()
+    let art = Art.load(mut g)?
+    let font = g.load_font("font.ttf", 34.0)?
+    let look = rk.Look { font, main: b2d.hex(0xFFD23A), box: b2d.hex(0x4A3A78) }
+    let snd = Snd.load(mut g)?
+    let stage = Stage.new(mut g)?
+    let logo = Logo.new(mut g, stage.paint)?
+    let gallery = Gallery.new(mut g)
+    let book = if scene == "" { Book.read(g) } else { Book {} }
+    let hands = rk.Hands.new()
+    let pause = rk.Pause.new()
+    let wipe = rk.Wipe.new()
+    let seed = if scene == "" { (g.random(1.0, 60000.0)).to_u64() } else { 1 + number_in(scene) / 10 }
+    let m = Match.new(.Demo, Setup {}, seed * 3 % 8, book, seed)
+    let p = App.new(book, m, seed)
+    paint_alone(mut m.w, 7.0)
+    let auto = false
+    try_scene(scene, mut g, mut p, mut m, mut book, mut hands, mut auto, art)
+    stage.set(mut g, art, m.w)
+    if m.w.stamps.len() == 0 && scene.starts_with("full") { stage.fill_up(mut g, mut m) }
+
+    // The scene `monkey1` presses keys by chance: it finds screens that stop the game.
+    let monkey = scene.starts_with("monkey")
+    let paw = rk.Hand {}
+    let luck = b2d.Random.new(seed + 99)
+
+    let n: u32 = 0
+    let works: Vec<u32> = Vec.filled<u32>(500, 0)
+    let quads: u64 = 0
+    let seen: Vec<u32> = Vec.filled<u32>(11, 0)
+    let last: Screen = .Title
+    if scene.starts_with("work") { g.frame_rate(60.0) }
+    if scene.starts_with("pause") { pause.on = true }
+    while g.next() {
+        let dt = rk.min(g.dt(), 0.033)
+        p.t += dt
+        hands.read(g)
+        // The scene `look` opens the first picture of the gallery.
+        if scene.starts_with("look") { paw.next(rk.Hand { a: p.t > 1.2 && p.t < 1.3 }); hands.all = paw }
+        if monkey { paw.next(monkey_hand(mut luck, paw)); hands.all = paw; hands.one = paw }
+        if scene.starts_with("learn") && m.phase == .Go { paw.next(p.pupil(mut m, dt)); hands.all = paw; hands.one = paw }
+        let v = rk.View.of(g)
+        let h = hands.all
+        let free = !wipe.busy()
+        p.flash = rk.max(0.0, p.flash - dt * 2.4)
+        p.kept = rk.max(0.0, p.kept - dt)
+
+        let wish = pause.update(mut g, hands, p.screen != .Title)
+        if monkey && pause.on && luck.chance(0.2) { pause.on = false }
+        if monkey && p.screen != .Title && luck.chance(0.0006) { wish = .Home }
+        if wish == .Again { p.go(mut wipe, if p.screen == .Play || p.screen == .Result { .Play } else { p.screen }) }
+        if wish == .Home {
+            // Nobody loses a picture of the free mode by chance.
+            let has = p.screen == .Play && m.mode == .Free && 1.0 - m.w.share(0) > 0.04 && !m.kept
+            if has { p.screen = .Keep; p.next = .Keep } else { p.go(mut wipe, .Title) }
+        }
+
+        if !pause.on {
+            match p.screen {
+                .Title => {
+                    if h.step_x != 0 { snd.ui(mut g, "move", 0.5, 1.0 + p.title.at.to_f32() * 0.05) }
+                    if p.title.update(g, v, h, dt) is .Some(n) {
+                        if free {
+                            snd.ui(mut g, "choose", 0.6, 1.0)
+                            p.mode = match n { 0 => .Cup, 1 => .One, 2 => .Solo, _ => .Free }
+                            if n == 0 || n == 1 { p.ask = Ask.new(book, 3); p.ask.age = 0.0; p.go(mut wipe, .Ask) }
+                            if n == 2 { p.set = Setup {}; p.pick = Pick.new(8, p.garden % 8); p.go(mut wipe, .Pick) }
+                            if n == 3 { p.ask = Ask.new(book, 1); p.go(mut wipe, .Ask) }
+                            if n == 4 { p.go(mut wipe, .Gallery) }
+                            if n == 5 { p.shells = Shells.new(book); p.go(mut wipe, .Shells) }
+                        }
+                    }
+                }
+                .Ask => {
+                    if h.step_x != 0 || h.step_y != 0 { snd.ui(mut g, "move", 0.5, 1.0) }
+                    if h.b_hit && free { snd.ui(mut g, "move", 0.5, 0.8); p.go(mut wipe, .Title) }
+                    if p.ask.update(h, dt) && free {
+                        snd.ui(mut g, "choose", 0.6, 1.0)
+                        p.set = p.ask.set
+                        book.people = p.set.people
+                        if p.ask.rows > 1 { book.teams = p.set.teams; book.speed = p.set.speed }
+                        book.keep(mut g)
+                        p.join = rk.Join.new()
+                        p.go(mut wipe, if p.set.people == 2 { .Join } else { p.where_next(mut book) })
+                    }
+                }
+                .Join => {
+                    if h.b_hit && free { p.go(mut wipe, .Ask) }
+                    if p.join.update(g, mut hands) && free { snd.ui(mut g, "choose", 0.6, 1.0); p.go(mut wipe, p.where_next(mut book)) }
+                }
+                .Pick => {
+                    if h.step_x != 0 || h.step_y != 0 { snd.ui(mut g, "move", 0.5, 1.0) }
+                    if h.b_hit && free { snd.ui(mut g, "move", 0.5, 0.8); p.go(mut wipe, .Title) }
+                    if p.pick.update(h, dt) && free { snd.ui(mut g, "choose", 0.6, 1.0); p.garden = p.pick.at; p.begin(mut wipe, book) }
+                }
+                .Shells => {
+                    if h.step_x != 0 || h.step_y != 0 { snd.ui(mut g, "move", 0.5, 1.0) }
+                    if h.b_hit && free { snd.ui(mut g, "move", 0.5, 0.8); p.go(mut wipe, .Title) }
+                    let n = p.shells.update(mut book, h, dt)
+                    if n == 1 { snd.ui(mut g, "pop1", 0.8, 1.1); book.keep(mut g) }
+                    if n == 2 { snd.ui(mut g, "no", 0.6, 1.0) }
+                }
+                .Gallery => {
+                    let was = gallery.at
+                    let n = gallery.update(mut book, h, dt)
+                    if gallery.at != was { snd.ui(mut g, "move", 0.5, 1.0) }
+                    if n == 1 { m = Match.new(.Free, Setup {}, 0, book, 1); m.w = world_of(book, g, gallery.open, 5); stage.set(mut g, art, m.w); stage.all_wet(mut g, mut m.w); snd.ui(mut g, "choose", 0.6, 1.0) }
+                    if n == 2 { snd.ui(mut g, "move", 0.5, 0.8) }
+                    if n == 3 { snd.ui(mut g, "salt", 0.7, 1.0); book.keep(mut g) }
+                    if n == 4 && free { p.go(mut wipe, .Title) }
+                    if gallery.open == 99 { let _ = gallery.develop(mut g, mut stage, art, book) } else { stage.update(mut g, mut m.w, dt) }
+                }
+                .Play => { if free || p.next == .Play { p.play(mut g, mut wipe, mut m, mut stage, mut snd, mut book, mut gallery, hands, auto, dt) } }
+                .Result => {
+                    stage.update(mut g, mut m.w, dt)
+                    let _ = m.step(dt, [rk.Hand {}, rk.Hand {}])
+                    if h.c_hit && p.result.t > 1.9 { p.photo(mut g, mut book, mut m, mut gallery, mut snd) }
+                    if (p.result.update(m, mut stage, mut snd, mut g, h, dt) || (auto && p.result.t > 4.5)) && free {
+                        snd.ui(mut g, "choose", 0.6, 1.0)
+                        if m.mode == .Cup { p.table = Table.new(p.points, m.gain, p.round); for i in 0..4u64 { p.points[i] = p.table.to[i] }; p.go(mut wipe, .Table) } else { p.pick = Pick.new(8, if m.mode == .Solo && p.garden < 7 { p.garden + 1 } else { p.garden }); p.go(mut wipe, .Pick) }
+                    }
+                }
+                .Table => {
+                    let was = p.table.t
+                    p.table.t += dt
+                    stage.update(mut g, mut m.w, dt)
+                    if was < 0.6 && p.table.t >= 0.6 { snd.ui(mut g, "rise", 0.5, 1.2) }
+                    if (h.a_hit || auto) && p.table.t > 1.6 && free {
+                        snd.ui(mut g, "choose", 0.6, 1.0)
+                        p.round += 1
+                        if p.round >= 8 {
+                            let f = Feast.new(p.points, false)
+                            let best = if p.set.teams { f.team_at(0) } else { f.rank[0] }
+                            let won = m.w.snails[best].person >= 0
+                            p.feast = Feast.new(p.points, won && book.cups == 0)
+                            if won { book.cups += 1 }
+                            book.round = 0
+                            book.points = [0, 0, 0, 0]
+                            p.go(mut wipe, .Feast)
+                        } else { book.round = p.round; book.points = p.points; p.garden = p.round; p.go(mut wipe, .Play) }
+                        book.keep(mut g)
+                    }
+                }
+                .Feast => { p.feast.update(mut stage, mut snd, mut g, dt); stage.update(mut g, mut m.w, dt); if (h.a_hit || (auto && p.feast.t > 7.0)) && p.feast.t > 3.4 && free { p.round = 0; p.go(mut wipe, .Title) } }
+                .Keep => {
+                    stage.update(mut g, mut m.w, dt)
+                    if h.a_hit && free { p.photo(mut g, mut book, mut m, mut gallery, mut snd); p.go(mut wipe, .Title) }
+                    if h.b_hit && free { p.go(mut wipe, .Title) }
+                }
+            }
+            if p.screen == .Title || p.screen == .Ask || p.screen == .Join || p.screen == .Pick || p.screen == .Shells {
+                // The garden behind the menus plays itself.
+                if m.mode == .Demo { m.w.step(dt, [rk.Hand {}, rk.Hand {}]) }
+                for e in m.w.events { stage.hear(e) }
+                m.w.events.clear()
+                stage.update(mut g, mut m.w, dt)
+                if p.screen == .Title && (m.w.time > 45.0 || m.w.share(0) < 0.04) && m.mode == .Demo { p.go(mut wipe, .Title) }
+            }
+        }
+
+        // The music that fits.
+        if !pause.on {
+            snd.music(match p.screen { .Play => if m.mode == .Lesson { "calm" } else if m.mode == .Free { "calm" } else { SONGS[p.garden] }, .Result => SONGS[p.garden], .Table => "win", .Feast => "win", .Gallery => "calm", .Keep => "calm", _ => "title" })
+            snd.update(mut g, if p.screen == .Play && m.mode != .Free { 0.5 } else { 0.55 })
+        }
+
+        // The picture.
+        g.clear(b2d.hex(0x59A9DC))
+        if p.screen != .Gallery || gallery.open != 99 {
+            let party = p.screen == .Feast
+            stage.zoom += ((if p.screen == .Result || party { 1.04 } else { 1.0 }) - stage.zoom) * rk.ease(3.0, dt)
+            // A picture of the gallery shows the whole garden inside its frame.
+            stage.y = if p.screen == .Gallery { 322.0 } else { 268.0 }
+            if p.screen == .Gallery { stage.zoom = 0.93 }
+            stage.draw(mut g, v, art, m.w)
+            if p.screen == .Play && (m.mode == .One || m.mode == .Cup) && (m.phase == .Ready || m.phase == .Go) { stage.marks(mut g, v, look, m) }
+            if p.screen == .Play && m.mode == .Solo && m.phase == .Go { stage.rest(mut g, v, art, m.w) }
+            if p.screen == .Play && m.mode == .Lesson { stage.camera(mut g, v); p.lesson.ground(mut g, art, p.t) }
+        }
+        match p.screen {
+            .Title => { p.title.draw(mut g, v, look, art, logo, p.t) }
+            .Ask => { p.ask.draw(mut g, v, look, art, book, p.t) }
+            .Join => { p.join.draw(mut g, v, look, hands, "Shell", if p.mode == .Free { "Colour" } else { "" }, hue(1), hue(3)) }
+            .Pick => { p.pick.draw(mut g, v, look, art, book, p.mode == .Solo, p.t) }
+            .Shells => { p.shells.draw(mut g, v, look, art, book, p.t) }
+            .Gallery => { gallery.draw(mut g, v, look, art, book, p.t) }
+            .Play => {
+                m.draw(mut g, v, look, art, p.t)
+                if m.mode == .Lesson { p.lesson.draw(mut g, v, look, art, p.t) }
+                if m.mode == .Free { p.colors(mut g, v, look, art, m) }
+            }
+            .Result => { p.result.draw(m, mut g, v, look, art, book, p.t) }
+            .Table => { p.table.draw(m, mut g, v, look, art, p.t) }
+            .Feast => { p.feast.draw(m, mut g, v, look, art, p.t); stage.front(mut g, v, art) }
+            .Keep => { p.ask_keep(mut g, v, look, art) }
+        }
+        p.snap(mut g, v, look, art)
+        if wipe.update(dt) { p.enter(mut g, mut m, mut stage, art, book, mut gallery, mut wipe) }
+        wipe.draw(mut g, v, b2d.hex(0x2A1B4A))
+        pause.draw(mut g, v, look)
+        if (monkey || scene.starts_with("cup")) && rk.env("RK_OUT") != "" {
+            // How often each screen was there, for RK_OUT.
+            if p.screen != last { seen[p.screen.place()] += 1; last = p.screen; let list = "${scene}:"; for i in 0..11u64 { list.push(" ${seen[i]}") }; write_out("${list}\n")? }
+            if m.w.odd() > 0 { let list = "${scene}: something is at a wrong place in ${NAMES[m.garden]}"; for q in m.w.snails { list.push(" snail ${q.x} ${q.y} v ${q.v} z ${q.z} edge ${m.w.a.edge(q.x, q.y)}") }; for q in m.w.things { list.push(" thing ${q.x.to_i32()} ${q.y.to_i32()}") }; write_out("${list}\n")?; return }
+        }
+        if scene.starts_with("work") {
+            // The work of the middle picture and of the 95th of 100, for RK_OUT. Other programs disturb a mean.
+            n += 1
+            if n > 30 { works[rk.min(499.0, g.stats().work * 50.0).to_u64()] += 1; quads = std.num.max(quads, g.stats().quads) }
+            if n == 2030 {
+                let (seen, half, most): (u32, f32, f32) = (0, -1.0, -1.0)
+                for i in 0..500u64 { seen += works[i]; if half < 0.0 && seen >= 1000 { half = i.to_f32() / 50.0 }; if most < 0.0 && seen >= 1900 { most = i.to_f32() / 50.0 } }
+                write_out("${scene}: middle ${half} ms, 95 of 100 below ${most} ms, up to ${quads} pictures\n")?
+                return
+            }
+        }
+    }
+}
+
+/// The cup starts at once, or goes on where it was. The other modes ask for a garden.
+fn App.where_next(mut p: App, mut b: Book) -> Screen {
+    if p.mode == .Cup {
+        p.round = b.round
+        p.points = b.points
+        p.garden = p.round
+        if !b.taught { p.after = .Cup; p.mode = .Lesson; p.garden = POND }
+        return .Play
+    }
+    p.pick = Pick.new(if p.mode == .Free { 9 } else { 8 }, if p.mode == .Free { 8 } else { p.garden % 8 })
+    .Pick
+}
+
+/// The picture is closed: change the screen.
+fn App.enter(mut p: App, mut g: b2d.Game, mut m: Match, mut s: Stage, a: Art, b: Book, mut q: Gallery, mut wipe: rk.Wipe) needs { b2d.Host } {
+    let from = p.screen
+    p.screen = p.next
+    match p.screen {
+        .Title => { p.demo(mut g, b, mut m, mut s, a); if from != .Title { let at = p.title.at; p.title = Title.new(); p.title.at = at } }
+        .Play => { p.start(mut g, b, mut m, mut s, a) }
+        .Gallery => { q.enter() }
+        .Ask => { p.ask.age = 0.0 }
+        .Join => { p.join = rk.Join.new() }
+        .Shells => { p.shells.age = 0.0 }
+        .Result => { p.result = Result.new(m) }
+        _ => {}
+    }
+    let _ = wipe.k
+}
+
+/// One frame of a round.
+fn App.play(mut p: App, mut g: b2d.Game, mut wipe: rk.Wipe, mut m: Match, mut s: Stage, mut snd: Snd, mut b: Book, mut q: Gallery, hands: rk.Hands, auto: bool, dt: f32) needs { b2d.Host } {
+    let two = m.set.people == 2 && m.mode != .Solo && m.mode != .Lesson
+    let one = if two { hands.one } else { hands.all }
+    match m.step(dt, [one, hands.two]) {
+        .Count => { snd.ui(mut g, "bell", 0.5, 0.8) }
+        .Go => { snd.ui(mut g, "bell", 0.7, 1.3) }
+        .Tick => { snd.ui(mut g, "knock", 0.7, 1.4) }
+        .Stop => { snd.ui(mut g, "toot", 0.6, 0.9) }
+        .Nothing => {}
+    }
+    if m.mode == .Lesson {
+        let n = p.lesson.update(m.w, dt)
+        if n == 1 { snd.ui(mut g, "star", 0.6, 1.0); s.party(m.w.snails[0].x, m.w.snails[0].y, 16); if p.lesson.step == 3 { snd.ui(mut g, "cheer", 0.6, 1.0); s.party(450.0, 420.0, 40) } }
+        if n == 2 {
+            b.taught = true
+            b.keep(mut g)
+            p.mode = p.after
+            p.garden = if p.mode == .Cup { p.round } else { p.pick.at }
+            p.go(mut wipe, .Play)
+        }
+    }
+    if m.mode == .Free {
+        for i in 0..m.w.snails.len() {
+            let h = if !two { hands.all } else if i == 0 { hands.one } else { hands.two }
+            let way: i32 = if h.b_hit || (!two && h.r_hit) { 1 } else if !two && h.l_hit { -1 } else { 0 }
+            if way != 0 {
+                let c = m.w.snails[i].c
+                m.w.snails[i].c = if way > 0 { c % 8 + 1 } else { (c + 6) % 8 + 1 }
+                m.w.snails[i].squash_v += 5.0
+                snd.ui(mut g, "pop1", 0.5, 0.8 + m.w.snails[i].c.to_f32() * 0.07)
+                let k = m.w.snails[i]
+                s.drops(k.x, k.y, hue(k.c), 7, 90.0)
+            }
+        }
+        if !two && hands.all.c_hit { p.photo(mut g, mut b, mut m, mut q, mut snd) }
+    }
+    for e in m.w.events {
+        s.hear(e)
+        let mine = false
+        for k in m.w.snails { if k.person >= 0 && k.c == e.c { mine = true } }
+        snd.hear(mut g, e, mine)
+    }
+    m.w.events.clear()
+    s.update(mut g, mut m.w, dt)
+    if m.phase == .Done && !wipe.busy() && p.screen == .Play && p.next == .Play {
+        // The numbers of the round go into the book, and then the jars come.
+        p.result = Result.new(m)
+        if m.mode == .Solo {
+            let before = b
+            let i = m.garden % 8
+            b.stars[i] = std.num.max(b.stars[i], m.solo_stars())
+            let used = std.num.max(1, m.used.to_u32())
+            if b.best[i] == 0 || used < b.best[i] { b.best[i] = used }
+            for k in 0..8u64 { if b.has_shell(k) && !before.has_shell(k) { p.result.shell = k } }
+        } else if m.person_won() { b.wins += 1 }
+        b.keep(mut g)
+        p.screen = .Result
+        p.next = .Result
+    }
+    let _ = auto
+}
+
+/// The colours of the free mode at the top.
+fn App.colors(p: App, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, m: Match) needs { b2d.Host } {
+    v.hud(mut g)
+    let mid = v.w * 0.5
+    let x0 = mid - 7.0 * 29.0
+    g.color(ink().with_alpha(0.3))
+    g.round_rect(x0 - 40.0, 20.0, 486.0, 62.0, 31.0)
+    g.color(ink())
+    g.round_rect(x0 - 42.0, 12.0, 490.0, 64.0, 32.0)
+    g.color(b2d.hex(0xFFD0A0))
+    g.round_rect(x0 - 37.0, 17.0, 480.0, 54.0, 27.0)
+    for c in 1..9u64 {
+        let x = x0 + (c - 1).to_f32() * 58.0
+        let on: u32 = 0
+        for s in m.w.snails { if s.c.to_u64() == c { on += 1 } }
+        let r: f32 = if on > 0 { 23.0 + std.f32.sin(p.t * 5.0) } else { 17.0 }
+        g.color(ink())
+        g.circle(x, 44.0, r + 4.0)
+        g.color(hue(c.to_u8()))
+        g.circle(x, 44.0, r)
+        g.color(paper().with_alpha(0.85))
+        g.ellipse(x - r * 0.35, 44.0 - r * 0.42, r * 0.28, r * 0.18)
+    }
+    g.color(paper())
+    if m.set.people == 1 { hint(mut g, l, v, ["A", "Shell", "B", "Colour", "X", "Keep the picture"]) } else { hint(mut g, l, v, ["Start", "The end"]) }
+    let _ = a
+}
+
+/// The flash of the camera, and the sign that the picture hangs in the gallery.
+fn App.snap(p: App, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art) needs { b2d.Host } {
+    if p.flash <= 0.0 && p.kept <= 0.0 { return }
+    v.hud(mut g)
+    if p.flash > 0.0 { g.color(paper().with_alpha(p.flash * p.flash)); g.rect(0.0, 0.0, v.w, v.h); g.color(paper()) }
+    if p.kept > 0.0 {
+        let k = rk.pop((2.2 - p.kept) * 3.0) * rk.min(1.0, p.kept * 4.0)
+        g.push()
+        g.move_by(v.w * 0.5, 150.0)
+        g.scale(k, k)
+        board(mut g, l, -205.0, -46.0, 410.0, 92.0, l.box)
+        rk.put_with(mut g, a.get("i_frame"), -142.0, 0.0, -0.08, 0.9, 0.9)
+        say(mut g, l, "In the gallery", -84.0, -2.0, 34.0, l.paper, .Left)
+        g.pop()
+    }
+}
+fn App.ask_keep(p: App, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art) needs { b2d.Host } {
+    v.hud(mut g)
+    let mid = v.w * 0.5
+    let y = v.h - 150.0
+    board(mut g, l, mid - 300.0, y - 70.0, 600.0, 140.0, l.box)
+    rk.put_with(mut g, a.get("cam"), mid - 218.0, y, std.f32.sin(p.t * 4.0) * 0.08, 1.5, 1.5)
+    say(mut g, l, "Keep the picture?", mid - 130.0, y - 28.0, 40.0, l.paper, .Left)
+    key(mut g, l, "A", mid - 104.0, y + 30.0, 0.0)
+    say(mut g, l, "Yes", mid - 68.0, y + 28.0, 34.0, l.main, .Left)
+    key(mut g, l, "B", mid + 52.0, y + 30.0, 0.0)
+    say(mut g, l, "No", mid + 88.0, y + 28.0, 34.0, l.paper, .Left)
+}

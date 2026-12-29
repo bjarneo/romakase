@@ -1,0 +1,218 @@
+/// The ground of a garden as a pencil drawing on paper. It is drawn one time on a canvas.
+namespace game
+
+const LEAD: u32 = 0x7C7688
+
+/// The canvas shows this part of the world: more than any screen sees.
+struct Ground { canvas: b2d.Canvas, x: f32, y: f32, w: f32, h: f32, k: f32 }
+fn Ground.new(mut g: b2d.Game) -> Ground needs { b2d.Host } {
+    let v = rk.View.of(g)
+    let (w, h) = (rk.max(1360.0, v.w + 90.0), rk.max(1050.0, v.h + 90.0))
+    let k = rk.clamp(v.s, 0.6, 1.5)
+    Ground { canvas: g.make_canvas((w * k).to_u32(), (h * k).to_u32()), x: 450.0 - w * 0.5, y: 268.0 - h * 0.5, w, h, k }
+}
+/// The colour of the paper around the field, and the colour that comes with the paint.
+fn mood_of(kind: u64) -> (u32, u32) {
+    match kind {
+        0 => (0xDEE2D6, 0xB4F07E), 1 => (0xE6E0D6, 0xFFD9A0), 2 => (0xDCE1D8, 0xACEF88), 3 => (0xE6DFD2, 0xFFDC86), 4 => (0x8E92AE, 0xFFC4A0)
+        5 => (0xDDE4EE, 0xA8DCFF), 6 => (0x383257, 0xB8A2FF), 7 => (0xF0DEE4, 0xFFB4D8), _ => (0xDCCFBF, 0xFFD9A8)
+    }
+}
+
+/// A line by hand: two strokes that do not meet exactly.
+fn sketch(mut g: b2d.Game, mut d: b2d.Random, x0: f32, y0: f32, x1: f32, y1: f32, w: f32, c: b2d.Color) needs { b2d.Host } {
+    let far = std.f32.hypot(x1 - x0, y1 - y0)
+    let n = (far / 46.0).to_u32() + 1
+    for pass in 0..2u32 {
+        g.color(c.with_alpha(c.a * (if pass == 0 { 0.8 } else { 0.45 })))
+        g.line_width(if pass == 0 { w } else { w * 0.7 })
+        let wild = 0.8 + rk.min(1.6, far * 0.01)
+        let (px, py) = (x0 + d.range(-wild, wild), y0 + d.range(-wild, wild))
+        for i in 1..n + 1 {
+            let k = i.to_f32() / n.to_f32()
+            let (qx, qy) = (x0 + (x1 - x0) * k + d.range(-wild, wild), y0 + (y1 - y0) * k + d.range(-wild, wild))
+            g.line(px, py, qx, qy)
+            px = qx
+            py = qy
+        }
+    }
+}
+/// Short lines side by side, as a pencil makes a shade.
+fn hatch(mut g: b2d.Game, mut d: b2d.Random, x: f32, y: f32, w: f32, h: f32, c: b2d.Color) needs { b2d.Host } {
+    let n = ((w + h) / 9.0).to_u32()
+    g.color(c)
+    g.line_width(2.2)
+    for i in 1..n {
+        let o = i.to_f32() * 9.0 + d.range(-1.5, 1.5)
+        // From the top or the right side down to the left or the bottom side.
+        let (ax, ay) = if o < w { (x + o, y) } else { (x + w, y + o - w) }
+        let (bx, by) = if o < h { (x, y + o) } else { (x + o - h, y + h) }
+        g.line(ax + d.range(-2.0, 2.0), ay + d.range(-2.0, 2.0), bx + d.range(-2.0, 2.0), by + d.range(-2.0, 2.0))
+    }
+}
+/// Three blades of grass.
+fn blades(mut g: b2d.Game, mut d: b2d.Random, x: f32, y: f32, c: b2d.Color) needs { b2d.Host } {
+    for i in 0..3u32 { let o = i.to_f32() * 6.0 - 6.0; let j1 = d.range(-2.0, 2.0); let j2 = d.range(9.0, 16.0); sketch(mut g, mut d, x + o * 0.4, y, x + o * 1.3 + j1, y - j2, 2.2, c) }
+}
+
+fn Ground.bake(b: Ground, mut g: b2d.Game, a: Garden) needs { b2d.Host } {
+    let d = b2d.Random.new(a.kind * 71 + 11)
+    let (around, _) = mood_of(a.kind)
+    let night = a.kind == MOON
+    let out = b2d.hex(around)
+    let lead = b2d.hex(LEAD)
+    let soft = lead.with_alpha(0.34)
+    let low = out.mix(if night { b2d.hex(0x120E28) } else { b2d.hex(0x6E6880) }, 0.24)
+    g.begin_canvas(b.canvas)
+    g.clear(out)
+    g.scale(b.k, b.k)
+    g.move_by(-b.x, -b.y)
+    let (x1, y1) = (b.x + b.w, b.y + b.h)
+
+    // Around the field.
+    match a.kind {
+        ROOF => { city(mut g, mut d, b, low, lead) }
+        MOON => { for _ in 0..150u32 { let r = d.range(1.0, 3.2); g.color(b2d.hex(0xFFF6D8).with_alpha(d.range(0.25, 0.8))); g.circle(d.range(b.x, x1), d.range(b.y, y1), r) } }
+        TRAIN => { for i in 0..13u32 { let y = b.y + i.to_f32() * 84.0; let j3 = d.range(-8.0, 8.0); sketch(mut g, mut d, b.x, y, x1, y + j3, 2.4, lead.with_alpha(0.25)) }; for _ in 0..60u32 { let j4 = d.range(b.x, x1); let j5 = d.range(b.y, y1); blades(mut g, mut d, j4, j5, lead.with_alpha(0.4)) } }
+        GLASS => { for i in 0..19u32 { let q = b.x + i.to_f32() * 76.0; sketch(mut g, mut d, q, b.y, q, y1, 2.2, lead.with_alpha(0.26)) }; for i in 0..15u32 { let q = b.y + i.to_f32() * 76.0; sketch(mut g, mut d, b.x, q, x1, q, 2.2, lead.with_alpha(0.26)) } }
+        SHEET => { for i in 0..12u32 { let y = b.y + i.to_f32() * 96.0; sketch(mut g, mut d, b.x, y, x1, y, 3.0, lead.with_alpha(0.32)); for _ in 0..3u32 { let x = d.range(b.x, x1); g.color(lead.with_alpha(0.22)); g.line_width(2.4); g.ellipse_line(x, y + 48.0, d.range(26.0, 60.0), 11.0); g.ellipse_line(x, y + 48.0, 14.0, 5.0) } } }
+        SWEET => { for _ in 0..170u32 { let (x, y) = (d.range(b.x, x1), d.range(b.y, y1)); let (s, c) = std.f32.sin_cos(d.range(0.0, 3.14)); sketch(mut g, mut d, x, y, x + c * 13.0, y + s * 13.0, 4.0, lead.with_alpha(0.3)) } }
+        SNOW => { for _ in 0..46u32 { let (x, y, r) = (d.range(b.x, x1), d.range(b.y, y1), d.range(30.0, 80.0)); g.color(lead.with_alpha(0.22)); g.line_width(2.6); g.arc(x, y, r, 3.7, 5.6); g.arc(x + 4.0, y + 5.0, r, 3.9, 5.2) } }
+        _ => {
+            for _ in 0..130u32 { let j6 = d.range(b.x, x1); let j7 = d.range(b.y, y1); blades(mut g, mut d, j6, j7, lead.with_alpha(0.42)) }
+            for _ in 0..16u32 { let j8 = d.range(b.x, x1); let j9 = d.range(b.y, y1); let j10 = d.range(50.0, 110.0); let j11 = d.range(30.0, 60.0); hatch(mut g, mut d, j8, j9, j10, j11, lead.with_alpha(0.13)) }
+        }
+    }
+
+    // The field: a shadow around it, a line, and clean paper.
+    let page = if night { b2d.hex(0xE9E4F6) } else { b2d.hex(0xFBF8F1) }
+    if a.kind == ROOF { for f in a.land { let q = f; q.y += 34.0; g.color(b2d.hex(0x8E8798)); q.draw(mut g, 8.0) }; for f in a.land { let q = f; q.y += 34.0; g.color(b2d.hex(0xA9A2B2)); q.draw(mut g, 3.0) } }
+    for f in a.land { let q = f; q.y += 7.0; g.color(low); q.draw(mut g, 13.0) }
+    for f in a.land { g.color(lead); f.draw(mut g, 6.5) }
+    for f in a.land { g.color(page.mix(lead, 0.16)); f.draw(mut g, 3.0) }
+    for f in a.land { g.color(page); f.draw(mut g, -4.0) }
+
+    // What is drawn on the field.
+    match a.kind {
+        POND => {
+            for _ in 0..40u32 { spot(mut g, mut d, a, 0, soft) }
+            for _ in 0..9u32 { spot(mut g, mut d, a, 1, soft) }
+        }
+        GLASS => {
+            for i in 0..12u32 { let q = 18.0 + i.to_f32() * 72.0; sketch(mut g, mut d, q, 20.0, q, 580.0, 2.2, soft) }
+            for i in 0..8u32 { let q = 12.0 + i.to_f32() * 72.0; sketch(mut g, mut d, 20.0, q, 880.0, q, 2.2, soft) }
+            for _ in 0..14u32 { let (i, k) = (d.below(12).to_f32(), d.below(7).to_f32()); hatch(mut g, mut d, 24.0 + i * 72.0, 18.0 + k * 72.0, 60.0, 60.0, lead.with_alpha(0.16)) }
+        }
+        CHESS => {
+            for cy in 0..6u32 { for cx in 0..9u32 { let (x, y) = (45.0 + cx.to_f32() * 90.0, 30.0 + cy.to_f32() * 90.0); if (cx + cy) % 2 == 1 { g.color(lead.with_alpha(0.13)); g.rect(x, y, 90.0, 90.0); hatch(mut g, mut d, x + 4.0, y + 4.0, 82.0, 82.0, lead.with_alpha(0.30)) } } }
+            for i in 0..8u32 { let q = 135.0 + i.to_f32() * 90.0; sketch(mut g, mut d, q, 30.0, q, 570.0, 2.4, lead.with_alpha(0.5)) }
+            for i in 0..5u32 { let q = 120.0 + i.to_f32() * 90.0; sketch(mut g, mut d, 45.0, q, 855.0, q, 2.4, lead.with_alpha(0.5)) }
+        }
+        TRAIN => {
+            for _ in 0..44u32 { spot(mut g, mut d, a, 0, soft) }
+            // The bed of the track.
+            let r = rails()
+            g.color(lead.with_alpha(0.16))
+            g.line_width(46.0)
+            let n = (r.long() / 14.0).to_u32()
+            for i in 0..n { let (x, y, q) = r.walk(i.to_f32() * 14.0); let (s, c) = std.f32.sin_cos(q); g.line_width(5.0); g.color(lead.with_alpha(0.34)); g.line(x - s * 21.0, y + c * 21.0, x + s * 21.0, y - c * 21.0) }
+            for side in [-12.0f32, 12.0] { rail(mut g, r, side, 5.0, lead.with_alpha(0.75)) }
+        }
+        ROOF => {
+            // Tiles in rows, each as a small arc.
+            for i in 0..19u32 { for k in 0..31u32 {
+                let (x, y) = (k.to_f32() * 30.0 + (if i % 2 == 0 { 0.0 } else { 15.0 }), 24.0 + i.to_f32() * 30.0)
+                if a.edge(x, y) < 16.0 || a.edge(x, y + 14.0) < 6.0 { continue }
+                g.color(lead.with_alpha(0.24 + d.range(-0.05, 0.05)))
+                g.line_width(2.4)
+                g.arc(x, y, 15.0, 0.1, 3.04)
+            } }
+        }
+        SNOW => {
+            for _ in 0..24u32 { spot(mut g, mut d, a, 2, soft) }
+            // Ice in the middle.
+            g.color(b2d.hex(0xD5E6F2))
+            g.circle(450.0, 300.0, 128.0)
+            g.color(lead.with_alpha(0.7))
+            g.line_width(3.4)
+            g.circle_line(450.0, 300.0, 129.0)
+            for _ in 0..13u32 { let (x, y) = (450.0 + d.range(-88.0, 70.0), 300.0 + d.range(-80.0, 80.0)); let l = d.range(12.0, 40.0); sketch(mut g, mut d, x, y, x + l, y - l * 0.7, 2.6, paper().with_alpha(0.95)) }
+        }
+        MOON => { for _ in 0..34u32 { spot(mut g, mut d, a, 1, soft) } }
+        SWEET => {
+            for i in 0..46u32 { let q = -300.0 + i.to_f32() * 36.0; for k in 0..22u32 { let y = k.to_f32() * 28.0; let (x, x2) = (q + y * 0.6, q + (y + 28.0) * 0.6); if a.edge(x, y) > 10.0 && a.edge(x2, y + 28.0) > 10.0 { sketch(mut g, mut d, x, y, x2, y + 28.0, 2.0, soft) }; let (u, u2) = (900.0 - x, 900.0 - x2); if a.edge(u, y) > 10.0 && a.edge(u2, y + 28.0) > 10.0 { sketch(mut g, mut d, u, y, u2, y + 28.0, 2.0, soft) } } }
+        }
+        _ => {
+            for i in 0..18u32 { let y = 44.0 + i.to_f32() * 30.0; sketch(mut g, mut d, 20.0, y, 880.0, y, 1.8, b2d.hex(0x8AB4DC).with_alpha(0.42)) }
+            sketch(mut g, mut d, 92.0, 16.0, 92.0, 584.0, 2.2, b2d.hex(0xF08AA0).with_alpha(0.6))
+        }
+    }
+    // Water keeps a cool tone, so that everybody sees where it is.
+    for f in a.water { g.color(lead); f.draw(mut g, 11.0) }
+    for f in a.water { g.color(b2d.hex(0xD9D4CC)); f.draw(mut g, 7.0) }
+    for f in a.water { g.color(lead.with_alpha(0.8)); f.draw(mut g, 0.5) }
+    for f in a.water { g.color(b2d.hex(0x9FCBE0)); f.draw(mut g, -3.0) }
+    for f in a.water { let q = f; q.y += 5.0; g.color(b2d.hex(0xBFE2EF)); q.draw(mut g, -9.0) }
+    g.color(paper())
+    g.end_canvas()
+}
+/// The two lines of a track.
+fn rail(mut g: b2d.Game, r: Form, side: f32, w: f32, c: b2d.Color) needs { b2d.Host } {
+    let q = Form { hw: r.hw + side, hh: r.hh + side, r: r.r + side, ..r }
+    g.color(c)
+    g.line_width(w)
+    g.rect_line(q.x - q.hw - w * 0.5, q.y - q.hh - w * 0.5, q.hw * 2.0 + w, q.hh * 2.0 + w, q.r + w * 0.5)
+}
+/// A small drawing at a place by chance: 0 is grass, 1 is a stone or a small crater, and 2 is a wave in the snow.
+fn spot(mut g: b2d.Game, mut d: b2d.Random, a: Garden, what: u32, c: b2d.Color) needs { b2d.Host } {
+    let (x, y) = (d.range(30.0, 870.0), d.range(30.0, 570.0))
+    if a.space(x, y, true) < 34.0 { return }
+    if what == 0 { blades(mut g, mut d, x, y, c); return }
+    if what == 1 {
+        let r = d.range(9.0, 24.0)
+        g.color(c.with_alpha(0.10))
+        g.ellipse(x, y, r, r * 0.8)
+        g.color(c)
+        g.line_width(2.4)
+        g.ellipse_line(x, y, r, r * 0.8)
+        g.arc(x + 1.0, y + 1.5, r * 0.72, 3.4, 5.4)
+        return
+    }
+    let r = d.range(22.0, 50.0)
+    g.color(c)
+    g.line_width(2.4)
+    g.arc(x, y + r * 0.8, r, 3.9, 5.5)
+}
+/// Roofs and streets far below the roof garden.
+fn city(mut g: b2d.Game, mut d: b2d.Random, b: Ground, low: b2d.Color, lead0: b2d.Color) needs { b2d.Host } {
+    let lead = lead0.mix(b2d.hex(0x3A3860), 0.5)
+    g.color(low.mix(b2d.hex(0x4A4C74), 0.4))
+    g.rect(b.x, b.y, b.w, b.h)
+    let y = b.y - 20.0
+    while y < b.y + b.h {
+        let x = b.x - 30.0
+        while x < b.x + b.w {
+            let w = d.range(58.0, 98.0)
+            let h: f32 = 78.0
+            if std.f32.abs(x + w * 0.5 - 430.0) > 78.0 {
+                g.color(lead.with_alpha(0.5))
+                g.round_rect(x - 2.0, y - 2.0, w + 4.0, h + 4.0, 5.0)
+                g.color(b2d.hex(0xA3A3BC).mix(b2d.hex(0x8688A6), d.range(0.0, 1.0)))
+                g.round_rect(x, y, w, h, 4.0)
+                g.color(b2d.hex(0xB9BACE).with_alpha(0.8))
+                g.rect(x + 5.0, y + 5.0, w - 10.0, h * 0.42)
+                sketch(mut g, mut d, x + 4.0, y + h * 0.5, x + w - 4.0, y + h * 0.5, 2.0, lead.with_alpha(0.5))
+                if d.chance(0.5) { hatch(mut g, mut d, x + 5.0, y + h * 0.55, w - 10.0, h * 0.4, lead.with_alpha(0.28)) }
+            }
+            x += w + (if d.chance(0.25) { 34.0 } else { 10.0 })
+        }
+        y += 78.0 + 30.0
+    }
+}
+
+fn Ground.draw(b: Ground, mut g: b2d.Game, kind: u64, share: f32) needs { b2d.Host } {
+    let (_, bright) = mood_of(kind)
+    g.color(paper().mix(b2d.hex(bright), 0.55 * share * share))
+    g.place(b.canvas.image, b2d.Place { x: b.x, y: b.y, sx: 1.0 / b.k, sy: 1.0 / b.k })
+    g.color(paper())
+}

@@ -1,0 +1,297 @@
+/// The picture of a world: ground, paint, plants, things, snails, and all that flies through the air.
+namespace game
+
+@derive(Copy, Eq)
+enum Speck { Drop, Star, Puff, Heart, Paper, Ring, Grain, Zed, Glint, Flake }
+/// Something small that flies for a moment.
+@derive(Copy)
+struct Bit { what: Speck, x: f32, y: f32, z: f32 = 0.0, vx: f32 = 0.0, vy: f32 = 0.0, vz: f32 = 0.0, a: f32 = 0.0, va: f32 = 0.0, age: f32 = 0.0, life: f32 = 1.0, size: f32 = 1.0, color: b2d.Color }
+
+/// A moth, a bee or a ladybird. It has a colour after it flew over paint.
+@derive(Copy)
+struct Bugs { kind: u32, x: f32, y: f32, a: f32, c: u8, phase: f32, wait: f32 = 0.0 }
+
+struct Stage {
+    ground: Ground
+    paint: Paint
+    props: Vec<Prop>
+    bits: Vec<Bit>
+    bugs: Vec<Bugs>
+    shake: rk.Shake
+    dice: b2d.Random
+    kind: u64
+    t: f32
+    /// The middle of the camera, and its zoom.
+    x: f32
+    y: f32
+    zoom: f32
+}
+fn Stage.new(mut g: b2d.Game) -> Stage needs { b2d.Host } fails { b2d.Error } {
+    Stage { ground: Ground.new(mut g), paint: Paint.new(mut g)?, props: [], bits: [], bugs: [], shake: rk.Shake.new(), dice: b2d.Random.new(5), kind: 99, t: 0.0, x: 450.0, y: 268.0, zoom: 1.0 }
+}
+/// A new garden. The ground is drawn again only when it is another one.
+fn Stage.set(mut s: Stage, mut g: b2d.Game, a: Art, w: World) needs { b2d.Host } {
+    if s.kind != w.a.kind { s.ground.bake(mut g, w.a); s.kind = w.a.kind }
+    s.paint.clean(mut g, w.a)
+    s.props.clear()
+    s.bits.clear()
+    s.bugs.clear()
+    let d = b2d.Random.new(w.a.kind * 13 + 3)
+    plant(w, a, mut d, mut s.props)
+    if w.a.kind != MOON && w.a.kind != SNOW && w.a.kind != SHEET {
+        for i in 0..7u32 { s.bugs.push(Bugs { kind: i % 3, x: s.dice.range(-100.0, 1000.0), y: s.dice.range(40.0, 560.0), a: s.dice.range(0.0, 6.0), c: 0, phase: s.dice.range(0.0, 6.0) }) }
+    }
+}
+
+fn Stage.add(mut s: Stage, b: Bit) { if s.bits.len() < 260 { s.bits.push(b) } }
+/// Drops of paint jump up from a place.
+fn Stage.drops(mut s: Stage, x: f32, y: f32, c: b2d.Color, n: u32, hard: f32) {
+    for _ in 0..n {
+        let (sn, cs) = std.f32.sin_cos(s.dice.range(0.0, 6.2832))
+        let v = hard * s.dice.range(0.3, 1.0)
+        s.add(Bit { what: .Drop, x, y, vx: cs * v, vy: sn * v * 0.7, vz: hard * s.dice.range(0.8, 1.7), z: 4.0, life: 1.4, size: s.dice.range(0.35, 0.8), color: c })
+    }
+}
+fn Stage.puffs(mut s: Stage, x: f32, y: f32, c: b2d.Color, n: u32, hard: f32) {
+    for _ in 0..n {
+        let (sn, cs) = std.f32.sin_cos(s.dice.range(0.0, 6.2832))
+        let v = hard * s.dice.range(0.4, 1.0)
+        s.add(Bit { what: .Puff, x: x + cs * 8.0, y: y + sn * 6.0, vx: cs * v, vy: sn * v * 0.7, vz: 20.0, life: s.dice.range(0.35, 0.6), size: s.dice.range(0.4, 0.8), color: c })
+    }
+}
+/// Paper of all colours falls down: for a win.
+fn Stage.party(mut s: Stage, x: f32, y: f32, n: u32) {
+    for _ in 0..n { s.add(Bit { what: .Paper, x: x + s.dice.range(-30.0, 30.0), y, z: 20.0, vx: s.dice.range(-260.0, 260.0), vy: s.dice.range(-60.0, 60.0), vz: s.dice.range(260.0, 620.0), a: s.dice.range(0.0, 6.0), va: s.dice.range(-9.0, 9.0), life: s.dice.range(1.6, 2.8), size: s.dice.range(0.7, 1.3), color: rainbow(s.dice.range(0.0, 1.0)) }) }
+}
+
+/// The answer of the picture to one event.
+fn Stage.hear(mut s: Stage, e: Event) {
+    let c = if e.c > 0 { hue(e.c) } else { paper() }
+    match e.what {
+        .Shoot => { s.puffs(e.x, e.y, c.mix(paper(), 0.4), 6, 90.0); if e.size > 0.6 { s.shake.add(2.0) } }
+        .Splash => { s.drops(e.x, e.y, c, (4.0 + e.size * 0.12).to_u32(), 60.0 + e.size * 1.6); if e.size > 70.0 { s.shake.add(3.0); s.add(Bit { what: .Ring, x: e.x, y: e.y, life: 0.42, size: e.size * 1.25, color: paper() }) } }
+        .Fill => {
+            // The main joy: a ring, drops and stars over the whole loop.
+            let r = std.f32.sqrt(e.size * 100.0 / 3.14159)
+            s.shake.add(rk.min(9.0, 2.0 + e.size * 0.007))
+            s.add(Bit { what: .Ring, x: e.x, y: e.y, life: 0.5, size: r * 1.3, color: paper() })
+            s.add(Bit { what: .Ring, x: e.x, y: e.y, life: 0.7, size: r * 1.6, color: c })
+            let n = (6.0 + rk.min(34.0, e.size * 0.045)).to_u32()
+            for _ in 0..n {
+                let (sn, cs) = std.f32.sin_cos(s.dice.range(0.0, 6.2832))
+                let far = r * std.f32.sqrt(s.dice.range(0.0, 1.0))
+                s.add(Bit { what: .Drop, x: e.x + cs * far, y: e.y + sn * far, vx: cs * 50.0, vy: sn * 36.0, vz: s.dice.range(160.0, 380.0), age: -far / (r + 1.0) * 0.3, life: 1.4, size: s.dice.range(0.5, 1.1), color: c })
+            }
+            for _ in 0..(3.0 + rk.min(7.0, e.size * 0.01)).to_u32() {
+                let (sn, cs) = std.f32.sin_cos(s.dice.range(0.0, 6.2832))
+                let far = r * s.dice.range(0.1, 0.9)
+                s.add(Bit { what: .Glint, x: e.x + cs * far, y: e.y + sn * far, vz: 24.0, life: s.dice.range(0.5, 0.9), age: -s.dice.range(0.1, 0.4), size: s.dice.range(0.8, 1.5), color: paper() })
+            }
+        }
+        .Bounce => { s.puffs(e.x, e.y, paper(), 4, 80.0); if e.size > 420.0 { s.shake.add(2.0) } }
+        .Hit => { s.shake.add(5.0); s.add(Bit { what: .Ring, x: e.x, y: e.y - 10.0, life: 0.3, size: 54.0, color: paper() }); for _ in 0..5u32 { s.add(Bit { what: .Star, x: e.x, y: e.y, z: 18.0, vx: s.dice.range(-160.0, 160.0), vy: s.dice.range(-110.0, 110.0), vz: s.dice.range(120.0, 260.0), va: s.dice.range(-8.0, 8.0), life: 0.7, size: 0.55, color: paper() }) } }
+        .Get => { for _ in 0..7u32 { s.add(Bit { what: .Glint, x: e.x, y: e.y, z: 14.0, vx: s.dice.range(-130.0, 130.0), vy: s.dice.range(-90.0, 90.0), vz: s.dice.range(40.0, 190.0), life: 0.6, size: s.dice.range(0.6, 1.1), color: paper() }) } }
+        .Burst => { s.shake.add(6.0); s.drops(e.x, e.y, c, 16, 230.0) }
+        .Gnome => { s.shake.add(3.0); for _ in 0..4u32 { s.add(Bit { what: .Heart, x: e.x + s.dice.range(-20.0, 20.0), y: e.y, z: 50.0, vx: s.dice.range(-30.0, 30.0), vz: s.dice.range(60.0, 120.0), life: 1.1, size: s.dice.range(0.4, 0.7), color: paper() }) } }
+        .Gulp => { s.puffs(e.x, e.y + 8.0, c, 4, 50.0) }
+        .Burp => { s.shake.add(8.0); s.drops(e.x, e.y, c, 22, 250.0) }
+        .Salt => { for _ in 0..14u32 { s.add(Bit { what: .Grain, x: e.x + s.dice.range(-12.0, 12.0), y: e.y + s.dice.range(-30.0, 30.0), vx: s.dice.range(-190.0, 190.0), vy: s.dice.range(-130.0, 130.0), vz: s.dice.range(80.0, 260.0), va: s.dice.range(-12.0, 12.0), life: 0.9, size: s.dice.range(0.6, 1.0), color: paper() }) } }
+        .Jump => { s.puffs(e.x, e.y, paper(), 10, 130.0) }
+        .Land => { s.shake.add(4.0) }
+        .Bloom => { s.drops(e.x, e.y - 30.0, c, 8, 130.0) }
+        .Square => { s.shake.add(2.5); s.puffs(e.x, e.y + 8.0, c.mix(paper(), 0.5), 7, 110.0) }
+        .Train => { s.shake.add(3.0) }
+        .Jelly => { s.shake.add(4.0) }
+        .Wash => { s.puffs(e.x, e.y - 60.0, paper(), 8, 120.0) }
+        .Skip => { s.drops(e.x, e.y, b2d.hex(0x8AD8F8), 3, 110.0); s.add(Bit { what: .Ring, x: e.x, y: e.y, life: 0.5, size: 34.0, color: paper() }) }
+        .Star => { s.party(e.x, e.y, 20) }
+        _ => {}
+    }
+}
+
+/// Draw all the paint that waits, at once: for a saved picture.
+fn Stage.all_wet(mut s: Stage, mut g: b2d.Game, mut w: World) needs { b2d.Host } { for _ in 0..4u32 { s.paint.update(mut g, mut w.stamps) }; for i in 0..s.props.len() { let p = s.props[i]; p.c = w.own[p.cell]; s.props[i] = p } }
+/// Only the paper that flies, once more in front of a screen.
+fn Stage.front(s: Stage, mut g: b2d.Game, v: rk.View, a: Art) needs { b2d.Host } { s.camera(mut g, v); for b in s.bits { if b.what == .Paper { b.draw(mut g, a) } } }
+
+/// One step of all that only the eye needs.
+fn Stage.update(mut s: Stage, mut g: b2d.Game, mut w: World, dt: f32) needs { b2d.Host } {
+    s.t += dt
+    s.paint.update(mut g, mut w.stamps)
+    for i in 0..s.props.len() {
+        let p = s.props[i]
+        if p.update(w, dt) && p.c > 0 && s.dice.chance(0.4) { s.add(Bit { what: .Glint, x: p.x, y: p.y, z: 30.0, vz: 30.0, life: 0.5, size: 0.7, color: paper() }) }
+        s.props[i] = p
+    }
+    for i in 0..s.bits.len() {
+        let b = s.bits[i]
+        b.age += dt
+        if b.age >= 0.0 {
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            b.z += b.vz * dt
+            b.a += b.va * dt
+            if b.what == .Drop || b.what == .Star || b.what == .Grain { b.vz -= 900.0 * dt; if b.z < 0.0 { b.age = b.life } }
+            if b.what == .Paper { b.vz -= (260.0 + b.vz * 1.6) * dt; b.vx *= std.f32.exp(-1.2 * dt); if b.z < 0.0 { b.z = 0.0; b.vx = 0.0; b.va = 0.0 } }
+        }
+        s.bits[i] = b
+    }
+    s.bits.retain({ (b) -> bool => b.age < b.life })
+    // The train makes steam, and a slow computer snail is a little sleepy.
+    for q in w.things { if q.kind == .Engine && s.dice.chance(dt * 5.0) { let (sn, cs) = std.f32.sin_cos(q.a); s.add(Bit { what: .Puff, x: q.x + cs * 18.0, y: q.y + sn * 18.0, z: 16.0, vz: 44.0, life: 1.0, size: s.dice.range(0.5, 0.8), color: if q.c > 0 { hue(q.c).mix(paper(), 0.6) } else { paper() } }) } }
+    for k in w.snails { if k.person < 0 && k.skill < 0.25 && w.rule != .Demo && k.st == .Slide && s.dice.chance(dt * 0.7) { s.add(Bit { what: .Zed, x: k.x + 14.0, y: k.y, z: 44.0, vx: 10.0, vz: 26.0, life: 1.3, size: 0.55, color: paper() }) } }
+    if s.kind == SNOW && s.dice.chance(dt * 16.0) { s.add(Bit { what: .Flake, x: s.dice.range(-190.0, 1090.0), y: s.dice.range(-60.0, 640.0), z: 240.0, vx: 24.0, vz: -70.0, life: 3.4, size: s.dice.range(2.5, 5.0), color: paper() }) }
+    for i in 0..s.bugs.len() {
+        let b = s.bugs[i]
+        b.phase += dt
+        b.wait -= dt
+        let v: f32 = if b.kind == 2 { 26.0 } else { 62.0 }
+        if b.wait <= 0.0 { b.wait = s.dice.range(0.5, 1.6); let want = std.f32.atan2(300.0 - b.y, 450.0 - b.x); b.a += s.dice.range(-1.2, 1.2) + rk.turn_to(b.a, want) * (if std.f32.hypot((b.x - 450.0) * 0.7, b.y - 300.0) > 360.0 { 0.7 } else { 0.05 }) }
+        let (sn, cs) = std.f32.sin_cos(b.a)
+        b.x += cs * v * dt
+        b.y += sn * v * dt
+        if b.x > 0.0 && b.x < FW && b.y > 0.0 && b.y < FH { let o = w.owner(b.x, b.y); if o > 0 { b.c = o } }
+        s.bugs[i] = b
+    }
+}
+
+fn Bugs.draw(b: Bugs, mut g: b2d.Game, a: Art, t: f32) needs { b2d.Host } {
+    if b.kind == 2 {
+        // A ladybird walks.
+        if b.c == 0 { g.color(b2d.hex(0xBDB8C6)) }
+        rk.put_with(mut g, a.bug, b.x, b.y, b.a + 1.5708, 0.8, 0.8 + 0.05 * std.f32.sin(b.phase * 16.0))
+        g.color(paper())
+        return
+    }
+    let y = b.y - 40.0 + std.f32.sin(b.phase * 3.0) * 7.0
+    shadow(mut g, b.x, b.y, 9.0, 5.0, 0.7)
+    if b.kind == 1 {
+        if b.c == 0 { g.color(b2d.hex(0xC9C4D0)) }
+        let (_, cs) = std.f32.sin_cos(b.a)
+        rk.put_with(mut g, a.bee, b.x, y, std.f32.sin(b.phase * 3.0) * 0.2, if cs < 0.0 { 0.9 } else { -0.9 }, 0.9)
+        g.color(paper())
+        return
+    }
+    let flap = 0.35 + 0.65 * std.f32.abs(std.f32.sin(b.phase * 11.0))
+    let (sn, _) = std.f32.sin_cos(b.a)
+    let lean = sn * 0.3
+    let c = if b.c > 0 { hue(b.c) } else { b2d.hex(0xD9D5DE) }
+    tinted(mut g, a.wing, b.x, y, lean, flap * 0.9, 0.9, c)
+    tinted(mut g, a.wing, b.x, y, lean, -flap * 0.9, 0.9, c)
+    rk.put_with(mut g, a.moth, b.x, y, lean, 0.9, 0.9)
+    let _ = t
+}
+
+fn Bit.draw(b: Bit, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    if b.age < 0.0 { return }
+    let k = b.age / b.life
+    let y = b.y - b.z
+    match b.what {
+        .Drop => { let turn = std.f32.atan2(b.vx, b.vz); tinted(mut g, a.drop, b.x, y, turn, b.size * 0.72, b.size * 0.72, b.color) }
+        .Star => { rk.put_with(mut g, a.star, b.x, y, b.a, b.size * (1.2 - k * 0.6), b.size * (1.2 - k * 0.6)) }
+        .Puff => { tinted(mut g, a.puff, b.x, y, 0.0, b.size * (0.5 + k * 0.7) * (1.0 - k * k), b.size * (0.5 + k * 0.7) * (1.0 - k * k), b.color) }
+        .Heart => { let z = b.size * rk.pop(k * 4.0) * (1.0 - rk.max(0.0, k - 0.7) * 3.0); rk.put_with(mut g, a.get("heart"), b.x + std.f32.sin(b.age * 6.0) * 5.0, y, 0.0, z, z) }
+        .Paper => { g.color(b.color); g.push(); g.move_by(b.x, y); g.turn(b.a); g.scale(1.0, 0.35 + 0.65 * std.f32.abs(std.f32.sin(b.a * 1.7))); g.round_rect(-6.0 * b.size, -8.0 * b.size, 12.0 * b.size, 16.0 * b.size, 3.0); g.pop(); g.color(paper()) }
+        .Ring => { let z = 1.0 - (1.0 - k) * (1.0 - k); g.color(b.color.with_alpha(1.0 - k)); g.line_width(rk.max(1.0, 16.0 * (1.0 - k))); g.circle_line(b.x, b.y, b.size * z); g.color(paper()) }
+        .Grain => { rk.put_with(mut g, a.grain, b.x, y, b.a, b.size, b.size) }
+        .Zed => { let z = b.size * (0.6 + k * 0.7); g.color(paper().with_alpha(1.0 - k)); rk.put_with(mut g, a.zed, b.x + std.f32.sin(b.age * 4.0) * 5.0, y, 0.2, z, z); g.color(paper()) }
+        .Glint => { let z = b.size * std.f32.sin(k * 3.14159) * 0.9; rk.put_with(mut g, a.glint, b.x, y, k * 1.2, z, z) }
+        .Flake => { g.color(ink().with_alpha(0.16)); g.circle(b.x + 2.0, y + 2.5, b.size); g.color(paper()); g.circle(b.x + std.f32.sin(b.age * 2.0) * 8.0, y, b.size) }
+    }
+}
+
+/// The camera drifts a little, so that the picture is never stiff.
+fn Stage.camera(s: Stage, mut g: b2d.Game, v: rk.View) {
+    let (dx, dy) = (std.f32.sin(s.t * 0.31) * 4.0, std.f32.sin(s.t * 0.23) * 2.5)
+    v.camera(mut g, s.x + dx + s.shake.x, s.y + dy + s.shake.y, s.zoom, 0.0)
+}
+
+/// An arrow over the snail of each person: large with a name while the count runs, and small after it.
+fn Stage.marks(s: Stage, mut g: b2d.Game, v: rk.View, l: rk.Look, m: Match) needs { b2d.Host } {
+    s.camera(mut g, v)
+    let big: f32 = if m.phase == .Ready { 1.0 } else { rk.max(0.0, 1.0 - m.t * 1.4) }
+    let k = 0.82 + 0.55 * big
+    for i in 0..m.w.snails.len() {
+        let q = m.w.snails[i]
+        if q.person < 0 { continue }
+        let (x, y) = (q.x, q.y - q.z - 56.0 - 5.0 * std.f32.sin(s.t * 6.0) * (0.5 + big))
+        if big > 0.0 {
+            // A ring on the ground, which gets smaller and shows the place.
+            let f = s.t * 0.9 - std.f32.floor(s.t * 0.9)
+            g.color(hue(q.c).with_alpha(big * (1.0 - f)))
+            g.line_width(6.0)
+            g.circle_line(q.x, q.y, 82.0 - 44.0 * f)
+        }
+        g.color(ink())
+        g.polygon([x - 20.0 * k, y - 17.0 * k, x + 20.0 * k, y - 17.0 * k, x, y + 14.0 * k])
+        g.color(paper().mix(hue(q.c), big))
+        g.polygon([x - 12.5 * k, y - 12.5 * k, x + 12.5 * k, y - 12.5 * k, x, y + 6.5 * k])
+        g.color(paper())
+        g.rect(x - 8.0 * k, y - 12.5 * k, 16.0 * k, 3.0 * k)
+        if big > 0.02 { say(mut g, l, if q.person == 0 { "P1" } else { "P2" }, x, y - 42.0, 38.0, paper().with_alpha(big), .Middle) }
+    }
+}
+
+/// Stars on the last grey places, so that a child who paints alone finds them.
+fn Stage.rest(s: Stage, mut g: b2d.Game, v: rk.View, a: Art, w: World) needs { b2d.Host } {
+    let k = rk.clamp((w.share(1) - 0.72) * 8.0, 0.0, 1.0)
+    if k <= 0.0 { return }
+    s.camera(mut g, v)
+    g.color(paper())
+    for i in 0..CELLS {
+        if w.kind[i] != 0 || w.own[i] != 0 || (i * 7 + i / GW * 3) % 11 != 0 { continue }
+        let beat = std.f32.sin(s.t * 3.2 + (i % 17).to_f32() * 1.3)
+        if beat <= 0.0 { continue }
+        rk.put_with(mut g, a.glint, cell_x(i), cell_y(i) - 6.0 * beat, s.t, beat * k * 0.95, beat * k * 0.95)
+    }
+}
+
+/// Draw the whole world. The heads-up part comes later.
+fn Stage.draw(mut s: Stage, mut g: b2d.Game, v: rk.View, a: Art, w: World) needs { b2d.Host } {
+    let t = s.t
+    s.shake.update(g)
+    s.camera(mut g, v)
+    s.ground.draw(mut g, s.kind, 1.0 - w.share(0))
+    s.paint.draw(mut g)
+    if w.a.wraps { s.paint.draw_at(mut g, -FW); s.paint.draw_at(mut g, FW) }
+    walls(mut g, a, w, t)
+    // Everything that stands is drawn from the back to the front.
+    let row: Vec<(f32, u32)> = []
+    for i in 0..w.things.len() { let q = w.things[i]; if q.kind == .Vent || q.kind == .Salt { q.draw(mut g, a, w, t) } else if q.kind != .Cloud { row.push((q.y, i.to_u32())) } }
+    for b in s.bugs { if b.kind == 2 { b.draw(mut g, a, t) } }
+    for i in 0..w.snails.len() { let k = w.snails[i]; row.push((k.y + (if k.st == .Fly { 400.0 } else { 0.0 }), 1000 + i.to_u32())) }
+    row.sort_by({ (p: (f32, u32), q: (f32, u32)) -> Ordering => if p.0 < q.0 { Ordering.Less } else if p.0 > q.0 { Ordering.Greater } else { Ordering.Equal } })
+    let at: u64 = 0
+    for p in s.props {
+        while at < row.len() && row[at].0 < p.y { w.stand(mut g, a, row[at].1, t); at += 1 }
+        p.draw(mut g, a, t)
+    }
+    while at < row.len() { w.stand(mut g, a, row[at].1, t); at += 1 }
+    for b in s.bugs { if b.kind != 2 { b.draw(mut g, a, t) } }
+    for b in s.bits { b.draw(mut g, a) }
+    for q in w.things { if q.kind == .Cloud { rain_cloud(mut g, a, q, t) } }
+    if w.a.wraps {
+        // Outside of the field is the same place again. It gets dark there.
+        let (dark, none) = (b2d.hex(0x1C1740).with_alpha(0.86), b2d.hex(0x1C1740).with_alpha(0.12))
+        fade(mut g, a.white, 0.0, -200.0, dark, none)
+        fade(mut g, a.white, FW, FW + 200.0, dark, none)
+        g.color(paper().with_alpha(0.8))
+        for i in 0..22u32 { let o = t * 0.5 + i.to_f32(); let y = 24.0 + (o - std.f32.floor(o / 22.0) * 22.0) * 25.0; for x in [0.0f32, FW] { g.round_rect(x - 2.5, y, 5.0, 13.0, 2.5) } }
+        g.color(paper())
+    }
+}
+/// A box from the field to the side that gets darker.
+fn fade(mut g: b2d.Game, white: b2d.Image, x: f32, to: f32, dark: b2d.Color, light: b2d.Color) needs { b2d.Host } {
+    g.color(paper())
+    g.quad(white, b2d.Corner { x, y: -300.0, color: light }, b2d.Corner { x: to, y: -300.0, color: dark }, b2d.Corner { x: to, y: 900.0, color: dark }, b2d.Corner { x, y: 900.0, color: light })
+}
+fn World.stand(w: World, mut g: b2d.Game, a: Art, n: u32, t: f32) needs { b2d.Host } {
+    if n < 1000 { w.things[n.to_u64()].draw(mut g, a, w, t); return }
+    let k = w.snails[(n - 1000).to_u64()]
+    k.draw(mut g, a, t)
+    if w.a.wraps {
+        // Near an edge, it is also at the other side.
+        if k.x < 190.0 { let o = k; o.x += FW; for i in 0..4u64 { o.bx[i] += FW }; o.draw(mut g, a, t) }
+        if k.x > FW - 190.0 { let o = k; o.x -= FW; for i in 0..4u64 { o.bx[i] -= FW }; o.draw(mut g, a, t) }
+    }
+}

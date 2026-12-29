@@ -1,0 +1,116 @@
+/// Scenes for tests: where the game starts, a hand that presses keys by chance, and numbers for the speed.
+namespace game
+
+fn monkey_hand(mut luck: b2d.Random, was: rk.Hand) -> rk.Hand {
+    if !luck.chance(0.09) { return rk.Hand { x: was.x, y: was.y, a: was.a, b: was.b, c: was.c, l: was.l, r: was.r } }
+    let h = rk.Hand { a: luck.chance(0.4), b: luck.chance(0.06), c: luck.chance(0.07), l: luck.chance(0.05), r: luck.chance(0.05) }
+    if luck.chance(0.6) { h.x = luck.range(-1.0, 1.0); h.y = luck.range(-1.0, 1.0) }
+    h
+}
+
+/// Paint a garden as if people had played: for pictures of the end.
+fn Stage.fill_up(mut s: Stage, mut g: b2d.Game, mut m: Match) needs { b2d.Host } {
+    for i in 0..m.w.snails.len() { m.w.snails[i].person = -1; m.w.snails[i].skill = 0.7 }
+    for _ in 0..1500u32 { m.w.step(0.03, [rk.Hand {}, rk.Hand {}]); m.w.events.clear(); if m.w.stamps.len() > 300 { s.paint.update(mut g, mut m.w.stamps) } }
+    for i in 0..m.w.snails.len() { m.w.snails[i].person = if i == 0 { 0 } else { -1 } }
+}
+
+/// A hand that does what the lesson asks.
+fn App.pupil(p: App, mut m: Match, dt: f32) -> rk.Hand {
+    let s = m.w.snails[0]
+    if p.screen != .Play || m.mode != .Lesson { return m.w.drive(0, 0.8, dt) }
+    let t = p.lesson.t
+    match p.lesson.step {
+        0 => { let (sn, cs) = std.f32.sin_cos(t * 2.0); rk.Hand { x: cs, y: sn } }
+        1 => {
+            let (dx, dy) = (s.x - RING_X, s.y - RING_Y)
+            let far = rk.max(1.0, std.f32.hypot(dx, dy))
+            let pull = rk.clamp((far - RING_R) / 26.0, -1.0, 1.0)
+            rk.Hand { x: -dy / far - dx / far * pull, y: dx / far - dy / far * pull }
+        }
+        _ => rk.Hand { x: 450.0 - s.x, y: 300.0 - s.y, a: t - std.f32.floor(t / 1.4) * 1.4 < 0.8 }
+    }
+}
+
+/// Let computer snails paint for some seconds, without a picture.
+fn paint_alone(mut w: World, seconds: f32) {
+    let was: Vec<i32> = []
+    for i in 0..w.snails.len() { was.push(w.snails[i].person); w.snails[i].person = -1; if was[i] >= 0 { w.snails[i].skill = 0.75 } }
+    for _ in 0..(seconds * 50.0).to_u32() { w.step(0.02, [rk.Hand {}, rk.Hand {}]); w.events.clear() }
+    for i in 0..w.snails.len() { w.snails[i].person = was[i] }
+}
+/// A picture for the wall of the gallery, when a test has no saved ones.
+fn sample(i: u64, kind: u64) -> World {
+    let w = World.new(kind, .Free, 3 + i)
+    for k in 0..3u64 { let (x, y) = w.a.starts[k]; let s = Snail.new(x, y, 1.0, ((i + k * 3) % 8 + 1).to_u8()); s.skill = 0.6; w.snails.push(s) }
+    paint_alone(mut w, 9.0 + i.to_f32())
+    w.snails.clear()
+    w.stamps.clear()
+    w
+}
+
+/// The test of a restart: `restart1` keeps three pictures and a book, and `restart2` opens the gallery in a new run.
+/// It writes only when RK_SAVE_TEST is `yes`, so that no test touches the pictures of a child.
+fn restart(first: bool, mut g: b2d.Game, mut b: Book) needs { b2d.Host, std.sys.Env } {
+    if rk.env("RK_SAVE_TEST") != "yes" { return }
+    b = Book.read(g)
+    b.taught = true
+    if !first { return }
+    for i in 0..3u64 { let w = sample(i, [3u64, 6, 8][i]); let _ = b.hang(mut g, w) }
+    b.stars = [3, 2, 1, 0, 0, 0, 0, 0]
+    b.keep(mut g)
+}
+
+/// Start at a scene. The names are explained in main.blood.
+fn try_scene(scene: str, mut g: b2d.Game, mut p: App, mut m: Match, mut b: Book, mut hands: rk.Hands, mut auto: bool, a: Art) needs { b2d.Host, std.sys.Env } {
+    if scene == "" { return }
+    let n = number_in(scene)
+    let garden = n % 10 % 9
+    let kind = name_of(scene)
+    b.taught = true
+    p.title.age = 2.0
+    let show: Option<Screen> = .None
+    if kind == "pick" || kind == "solo" { p.mode = if kind == "solo" { .Solo } else if n == 9 { .Free } else { .One }; b.stars = [3, 2, 1, 3, 0, 2, 0, 0]; p.pick = Pick.new(if n == 9 { 9 } else { 8 }, n % 9); show = .Some(.Pick) }
+    if kind == "ask" { p.ask = Ask.new(b, if n == 1 { 1 } else { 3 }); p.ask.set.teams = n == 2; p.ask.row = if n == 2 { 1 } else { 0 }; show = .Some(.Ask) }
+    if kind == "join" { p.mode = .One; show = .Some(.Join) }
+    if kind == "shells" { b.stars = [3, 2, 1, 3, 0, 2, 0, 0]; b.shells = [n % 8, 4]; p.shells = Shells.new(b); show = .Some(.Shells) }
+    if kind == "restart" { restart(n == 1, mut g, mut b); show = .Some(.Gallery) }
+    if kind == "gallery" || kind == "look" { for i in 0..8u64 { b.pics[i] = (i * 2) % 9 + 1 }; show = .Some(.Gallery) }
+    // Rounds: `round3` plays itself in garden 3, `hand3` waits for a person, `teams3`, `duo3`, `alone3` and `free3` are the other modes.
+    let mode: Option<Mode> = match kind { "round" => .Some(.One), "work" => .Some(.One), "pause" => .Some(.One), "hand" => .Some(.One), "teams" => .Some(.One), "duo" => .Some(.One), "cup" => .Some(.Cup), "alone" => .Some(.Solo), "free" => .Some(.Free), "lesson" => .Some(.Lesson), "learn" => .Some(.Lesson), "result" => .Some(.One), "won" => .Some(.Solo), "table" => .Some(.Cup), "feast" => .Some(.Cup), "keep" => .Some(.Free), _ => .None }
+    if mode is .Some(q) {
+        p.mode = q
+        p.garden = garden
+        p.set = Setup { people: if kind == "duo" || (kind == "free" && n >= 10) { 2 } else { 1 }, teams: kind == "teams" || (n >= 20 && kind != "round" && kind != "free"), speed: 1 }
+        if kind == "lesson" || kind == "learn" { p.garden = POND; p.after = .Cup }
+        if kind == "cup" || kind == "table" { p.round = garden % 8 }
+        m = Match.new(p.mode, p.set, p.garden, b, p.seed)
+        auto = kind != "hand" && kind != "lesson" && kind != "learn"
+        if auto { for i in 0..m.w.snails.len() { if m.w.snails[i].person >= 0 { m.w.snails[i].person = -1; m.w.snails[i].skill = 0.75 } } }
+        show = .Some(.Play)
+        if kind == "lesson" { p.lesson.step = garden.to_u32() }
+        if kind == "result" || kind == "table" || kind == "feast" || kind == "keep" || kind == "won" {
+            m.w.snails[0].person = 0
+            paint_alone(mut m.w, 30.0)
+            m.phase = .Done
+            m.judge()
+            m.used = 82.0
+            b.best = [82, 82, 82, 82, 82, 82, 82, 82]
+            if kind == "won" { m.finish_solo() }
+            p.points = [9, 14, 6, 11]
+            if kind == "result" || kind == "won" { p.result = Result.new(m); if kind == "won" && n >= 10 { p.result.shell = 4 }; show = .Some(.Result) }
+            if kind == "table" { p.table = Table.new(p.points, m.gain, p.round); show = .Some(.Table) }
+            if kind == "feast" { p.feast = Feast.new(if n >= 20 { [20, 20, 14, 14] } else { [31, 26, 14, 17] }, n >= 10 && n < 20); show = .Some(.Feast) }
+            if kind == "keep" { show = .Some(.Keep) }
+        }
+    }
+    if show is .Some(s) { p.screen = s; p.next = s }
+    let _ = hands.share
+    let _ = a.white
+    let _ = g.time()
+}
+/// The name of a scene without its number.
+fn name_of(s: str) -> str {
+    for n in ["title", "ask", "join", "pick", "solo", "shells", "gallery", "round", "work", "hand", "teams", "duo", "cup", "alone", "free", "lesson", "learn", "result", "won", "table", "feast", "keep", "monkey", "restart", "pause", "look"] { if s.starts_with(n) { return n.clone() } }
+    ""
+}

@@ -1,0 +1,220 @@
+/// One round from the count to the end, and the cup of eight rounds.
+namespace game
+
+@derive(Copy, Eq)
+enum Mode { One, Cup, Solo, Free, Demo, Lesson }
+@derive(Copy, Eq)
+enum Phase { Ready, Go, Stop, Done }
+
+/// How the people want to play.
+@derive(Copy)
+struct Setup { people: u64 = 1, teams: bool = false, speed: u64 = 1 }
+
+const ROUND: f32 = 60.0
+/// The part of the garden that is enough when somebody paints alone.
+const ENOUGH: f32 = 0.95
+/// Seconds for three stars and for two stars.
+const THREE: [f32; 8] = [75.0, 100.0, 70.0, 80.0, 95.0, 70.0, 105.0, 85.0]
+const TWO: [f32; 8] = [150.0, 170.0, 140.0, 150.0, 180.0, 150.0, 180.0, 160.0]
+/// The colours of the four places: the two people are easy to tell apart.
+const ORDER: [u8; 4] = [1, 3, 2, 4]
+
+struct Match {
+    mode: Mode
+    set: Setup
+    garden: u64
+    phase: Phase
+    /// Seconds in this phase, and the clock of the round.
+    t: f32
+    left: f32
+    used: f32
+    beat: i32
+    /// The places at the end: the numbers of the snails, the best one first.
+    rank: [u64; 4]
+    share: [f32; 4]
+    gain: [u32; 4]
+    kept: bool
+    w: World
+}
+fn Match.new(mode: Mode, set: Setup, garden: u64, book: Book, seed: u64) -> Match {
+    let rule: Rule = match mode { .One => .Race, .Cup => .Race, .Solo => .Solo, .Free => .Free, .Demo => .Demo, .Lesson => .Lesson }
+    let w = World.new(garden, rule, seed)
+    let count: u64 = match mode { .Solo => 1, .Lesson => 1, .Free => set.people, _ => 4 }
+    let dice = b2d.Random.new(seed + 77)
+    for i in 0..count {
+        let (x, y) = w.a.starts[i]
+        let s = Snail.new(x, y, std.f32.atan2(300.0 - y, 450.0 - x), ORDER[i])
+        let human = mode != .Demo && i < (if mode == .Free { set.people } else if mode == .Solo || mode == .Lesson { 1 } else { set.people })
+        if human { s.person = i.to_i32(); s.shell = book.shells[i] } else {
+            s.shell = (dice.below(4) + i * 2 + 1) % 7
+            s.skill = [0.05f32, 0.42, 0.9][set.speed] + i.to_f32() * 0.05
+            if mode == .Demo { s.skill = 0.5 + i.to_f32() * 0.12 }
+        }
+        // In teams, two snails have the same colour.
+        if set.teams && (mode == .One || mode == .Cup) { let c: u8 = if i < 2 { 1 } else { 3 }; s.c = c; s.team = c }
+        w.snails.push(s)
+    }
+    if mode == .Free && set.people == 2 { w.snails[1].c = 3 }
+    // Two shells of one colour must not look the same.
+    for i in 0..count { for k in i + 1..count { if w.snails[i].shell == w.snails[k].shell && w.snails[k].person < 0 { w.snails[k].shell = (w.snails[k].shell + 1) % 7 } } }
+    Match { mode, set, garden, phase: .Ready, t: 0.0, left: ROUND, used: 0.0, beat: 0, rank: [0, 1, 2, 3], share: [0.0, 0.0, 0.0, 0.0], gain: [0, 0, 0, 0], kept: false, w: move w }
+}
+
+/// What the match tells the sounds.
+@derive(Copy, Eq)
+enum Tell { Nothing, Count, Go, Tick, Stop }
+
+fn Match.step(mut m: Match, dt: f32, hands: [rk.Hand; 2]) -> Tell {
+    m.t += dt
+    let tell: Tell = .Nothing
+    match m.phase {
+        .Ready => {
+            let long: f32 = if m.mode == .Cup || m.mode == .One || m.mode == .Solo { 3.3 } else { 0.0 }
+            let beat = (m.t - 0.9).to_i32() + (if m.t >= 0.9 { 1 } else { 0 })
+            if beat != m.beat && long > 0.0 { m.beat = beat; if beat <= 3 { tell = .Count } }
+            for i in 0..m.w.snails.len() { let s = m.w.snails[i]; s.show(m.t, dt); m.w.snails[i] = s }
+            if m.t >= long { m.phase = .Go; m.t = 0.0; m.beat = 0; if long > 0.0 { tell = .Go } }
+        }
+        .Go => {
+            m.balance()
+            m.w.step(dt, hands)
+            m.used += dt
+            match m.mode {
+                .Solo => { if m.w.share(1) >= ENOUGH { m.phase = .Stop; m.t = 0.0; m.finish_solo(); tell = .Stop } }
+                .One => { tell = m.count_down(dt) }
+                .Cup => { tell = m.count_down(dt) }
+                _ => {}
+            }
+        }
+        .Stop => {
+            // The last waves still run.
+            m.w.flow(dt)
+            for i in 0..m.w.snails.len() { let s = m.w.snails[i]; s.v *= std.f32.exp(-6.0 * dt); s.st = .Slide; s.z = 0.0; if m.rank[0] == i || m.mode == .Solo { s.glad = 1.0; if s.z <= 0.0 { s.z = std.f32.abs(std.f32.sin(m.t * 6.0)) * 24.0 } }; s.show(m.t, dt); m.w.snails[i] = s }
+            if m.t > 1.7 { m.phase = .Done; m.t = 0.0 }
+        }
+        .Done => { for i in 0..m.w.snails.len() { let s = m.w.snails[i]; s.show(m.t, dt); if m.rank[0] == i { s.glad = 1.0 }; m.w.snails[i] = s } }
+    }
+    tell
+}
+fn Match.count_down(mut m: Match, dt: f32) -> Tell {
+    let was = std.f32.ceil(m.left).to_u32()
+    m.left = rk.max(0.0, m.left - dt)
+    if m.left <= 0.0 { m.phase = .Stop; m.t = 0.0; m.judge(); return .Stop }
+    let now = std.f32.ceil(m.left).to_u32()
+    if now != was && now <= 10 { return .Tick }
+    .Nothing
+}
+/// Computer snails slow down a little when they are far in front of all people.
+fn Match.balance(mut m: Match) {
+    if m.mode != .One && m.mode != .Cup { return }
+    let best: f32 = 0.0
+    for s in m.w.snails { if s.person >= 0 { best = rk.max(best, m.w.share(s.c.to_u64())) } }
+    for i in 0..m.w.snails.len() {
+        let s = m.w.snails[i]
+        if s.person >= 0 { continue }
+        let ahead = m.w.share(s.c.to_u64()) - best
+        let base = [0.05f32, 0.42, 0.9][m.set.speed] + i.to_f32() * 0.05
+        let brake = rk.clamp(ahead * 2.2, 0.0, 0.4)
+        s.skill = rk.max(0.02, base - brake)
+        s.pace = [0.70f32, 0.84, 0.97][m.set.speed] - brake * [0.8f32, 0.55, 0.2][m.set.speed]
+        m.w.snails[i] = s
+    }
+}
+/// When a person painted enough alone, the rest fills itself.
+fn Match.finish_solo(mut m: Match) {
+    let s = m.w.snails[0]
+    let cells: Vec<u32> = []
+    for i in 0..CELLS { if m.w.kind[i] == 0 && m.w.own[i] != s.c { m.w.give(i, s.c); cells.push(i.to_u32()) } }
+    m.w.fills.push(Fill { c: s.c, cells: move cells, at: 0, t: 0.0, long: 0.9, x: s.x, y: s.y })
+    m.w.say(.Fill, 450.0, 300.0, 2200.0, s.c, 0)
+    m.share[0] = 1.0
+}
+fn Match.solo_stars(m: Match) -> u32 { if m.used <= THREE[m.garden % 8] { 3 } else if m.used <= TWO[m.garden % 8] { 2 } else { 1 } }
+
+/// Who has how much, and the points for the cup.
+fn Match.judge(mut m: Match) {
+    for i in 0..m.w.snails.len() { m.share[i] = m.w.share(m.w.snails[i].c.to_u64()) }
+    for _ in 0..4u32 { for k in 0..3u64 { if m.share[m.rank[k + 1]] > m.share[m.rank[k]] { let q = m.rank[k]; m.rank[k] = m.rank[k + 1]; m.rank[k + 1] = q } } }
+    if m.set.teams {
+        for i in 0..4u64 { m.gain[i] = if m.share[i] >= m.share[m.rank[0]] { 3 } else { 1 } }
+    } else { for i in 0..4u64 { m.gain[m.rank[i]] = [5u32, 3, 2, 1][i] } }
+}
+/// The people win: one of them, or their team.
+fn Match.person_won(m: Match) -> bool {
+    let best = m.w.snails[m.rank[0]]
+    for s in m.w.snails { if s.person >= 0 && s.c == best.c { return true } }
+    false
+}
+
+/// The parts of the bar at the top.
+fn Match.parts(m: Match) -> Vec<(u8, f32)> {
+    let out: Vec<(u8, f32)> = []
+    if m.mode == .Free { for c in 1..9u64 { out.push((c.to_u8(), m.w.share(c))) }; return out }
+    for s in m.w.snails {
+        let new_ = true
+        for o in out { if o.0 == s.c { new_ = false } }
+        if new_ { out.push((s.c, m.w.share(s.c.to_u64()))) }
+    }
+    out
+}
+/// The leader now, or 99.
+fn Match.first(m: Match) -> u64 {
+    let (at, best): (u64, f32) = (99, 0.03)
+    for i in 0..m.w.snails.len() { let k = m.w.share(m.w.snails[i].c.to_u64()); if k > best { best = k; at = i } }
+    at
+}
+
+fn Match.draw(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let mid = v.w * 0.5
+    if m.mode == .One || m.mode == .Cup {
+        let wide: f32 = 610.0
+        let x = mid - wide * 0.5 - 34.0
+        tube(mut g, x, 32.0, wide, 30.0, m.parts(), t)
+        // A head at the end of each colour, and a crown for the first.
+        let sum: f32 = 0.0
+        let first = m.first()
+        let seen: u32 = 0
+        for i in 0..4u64 {
+            let s = m.w.snails[i]
+            if m.set.teams && i % 2 == 1 { continue }
+            let k = m.w.share(s.c.to_u64())
+            sum += k
+            seen += 1
+            let hx = x + rk.max(24.0 + seen.to_f32() * 34.0 - 34.0, wide * sum - 26.0)
+            mug(mut g, a, hx, 48.0, s.c, s.shell, 0.72, first == i, t)
+            if first == i || (m.set.teams && first == i + 1) { rk.put_with(mut g, a.crown, hx - 2.0, 24.0 + std.f32.sin(t * 5.0) * 1.5, -0.1, 0.42, 0.42) }
+        }
+        clock(mut g, l, x + wide + 68.0, 47.0, m.left, ROUND, t)
+        if m.mode == .Cup { rk.put_with(mut g, a.get("i_cup"), x - 48.0, 38.0, 0.0, 0.62, 0.62); say(mut g, l, "${m.garden + 1}/8", x - 48.0, 76.0, 24.0, l.paper, .Middle) }
+    }
+    if m.mode == .Solo {
+        let k = rk.min(1.0, m.w.share(1) / ENOUGH)
+        let x = mid - 290.0
+        tube(mut g, x, 32.0, 520.0, 30.0, [(1u8, k)], t)
+        mug(mut g, a, x + rk.max(24.0, 520.0 * k - 20.0), 48.0, 1, m.w.snails[0].shell, 0.78, k > 0.9, t)
+        // The stars go away one after the other.
+        let (three, two) = (THREE[m.garden % 8], TWO[m.garden % 8])
+        let goal: f32 = if m.used < three { three } else { two }
+        let from: f32 = if m.used < three { 0.0 } else { three }
+        if m.used < two { clock(mut g, l, x + 588.0, 47.0, goal - m.used, goal - from, t) }
+        let n: f32 = if m.used < three { 3.0 } else if m.used < two { 2.0 } else { 1.0 }
+        for i in 0..3u32 { rk.put_with(mut g, if i.to_f32() < n { a.star } else { a.star_grey }, x + 650.0 + i.to_f32() * 34.0, 47.0, 0.0, 0.5, 0.5) }
+    }
+    // The count at the start, with the name of the garden and its idea.
+    if m.phase == .Ready && (m.mode == .One || m.mode == .Cup || m.mode == .Solo) {
+        let k = rk.min(1.0, (3.3 - m.t) * 4.0) * rk.pop(m.t * 3.0)
+        g.push()
+        g.move_by(mid, v.h - 82.0)
+        g.scale(k, k)
+        board(mut g, l, -250.0, -52.0, 500.0, 96.0, l.box)
+        say(mut g, l, NAMES[m.garden], 0.0, -24.0, 44.0, l.main, .Middle)
+        say(mut g, l, HINTS[m.garden], 0.0, 18.0, 27.0, l.paper, .Middle)
+        g.pop()
+        for i in 0..3u32 { shout(mut g, l, v, ["3", "2", "1"][i.to_u64()], m.t - 0.9 - i.to_f32() * 0.8, 0.78, v.h * 0.45, 190.0, hue([1u8, 2, 3][i.to_u64()])) }
+    }
+    if m.phase == .Go && (m.mode == .One || m.mode == .Cup || m.mode == .Solo) { shout(mut g, l, v, "Go", m.t, 0.8, v.h * 0.45, 200.0, hue(6)) }
+    if m.phase == .Go && m.left < 5.0 && m.mode != .Solo { let n = std.f32.ceil(m.left); shout(mut g, l, v, "${n.to_u32()}", n - m.left, 0.9, 150.0, 90.0, paper()) }
+    if m.phase == .Stop { shout(mut g, l, v, if m.mode == .Solo { "All done" } else { "Stop" }, m.t, 1.6, v.h * 0.45, if m.mode == .Solo { 130.0 } else { 180.0 }, hue(2)) }
+}
+const HINTS: [str; 9] = ["Shoot over the water", "Touch the flower pots", "Touch the chess men", "Touch the train", "Ride on the wind", "Push the snow balls", "Go around the moon", "Bounce on the jelly", "Paint what you like"]
