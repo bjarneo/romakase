@@ -1,0 +1,69 @@
+/// Small paper bits that fly: stars, hearts, dust, and scraps of coloured paper.
+namespace game
+
+@derive(Copy)
+struct Bit { kind: u32, x: f32, y: f32, vx: f32, vy: f32, age: f32, life: f32, size: f32, turn: f32, spin: f32, heavy: f32, color: b2d.Color }
+const B_DOT: u32 = 0
+const B_STAR: u32 = 1
+const B_PAPER: u32 = 2
+const B_HEART: u32 = 3
+const B_LIGHT: u32 = 4
+struct Bits { list: Vec<Bit> }
+fn Bits.add(mut b: Bits, one: Bit) { if b.list.len() < 260 { b.list.push(one) } }
+fn Bits.update(mut b: Bits, dt: f32) {
+    let i = 0u64
+    while i < b.list.len() {
+        let q = b.list[i]
+        q.age += dt
+        if q.age >= q.life { let last = b.list[b.list.len() - 1]; b.list[i] = last; let _ = b.list.pop() catch { _ => q }; continue }
+        q.vy += q.heavy * dt
+        let brake = std.f32.exp(-1.7 * dt)
+        q.vx *= brake
+        q.vy *= brake
+        q.x += (q.vx + (if q.kind == B_PAPER { sin(q.age * 6.0 + q.turn) * 40.0 } else { 0.0 })) * dt
+        q.y += q.vy * dt
+        q.turn += q.spin * dt
+        b.list[i] = q
+        i += 1
+    }
+}
+const GAY: [u32; 6] = [0xFF5F7A, 0xFFC83B, 0x5EC6F0, 0x7ED36A, 0xB78CF2, 0xFFFAF0]
+/// A burst in all directions.
+fn Bits.burst(mut b: Bits, mut g: b2d.Game, kind: u32, n: u32, x: f32, y: f32, speed: f32, size: f32, life: f32, color: b2d.Color) {
+    for i in 0..n {
+        let a = g.random(0.0, 6.28319)
+        let v = speed * g.random(0.35, 1.0)
+        let c = if kind == B_PAPER { b2d.hex(GAY[(i % 6).to_u64()]) } else { color }
+        b.add(Bit { kind, x, y, vx: cos(a) * v, vy: sin(a) * v - (if kind == B_DOT { 20.0 } else { 70.0 }), age: 0.0, life: life * g.random(0.6, 1.0), size: size * g.random(0.6, 1.1), turn: g.random(0.0, 6.0), spin: g.random(-5.0, 5.0), heavy: if kind == B_HEART || kind == B_LIGHT { -30.0 } else if kind == B_DOT { 60.0 } else { 260.0 }, color: c })
+    }
+}
+fn Bits.draw(b: Bits, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    for q in b.list {
+        let left = 1.0 - q.age / q.life
+        let k = q.size * rk.min(1.0, left * 3.0) * rk.min(1.0, q.age * 14.0)
+        match q.kind {
+            1 => { g.color(white()); a.put(mut g, "star", q.x, q.y, q.turn, k / 25.0, k / 25.0) }
+            2 => {
+                g.color(q.color.mix(b2d.hex(0x2A1222), 0.18 + 0.18 * sin(q.turn * 2.0)))
+                g.push()
+                g.move_by(q.x, q.y)
+                g.turn(q.turn)
+                g.rect(-k * 0.5, -k * 0.32 * abs(cos(q.turn * 1.7)), k, k * 0.64 * abs(cos(q.turn * 1.7)) + 1.0)
+                g.pop()
+            }
+            3 => {
+                g.color(b2d.hex(0xFFFAF0).with_alpha(rk.min(1.0, left * 2.0)))
+                heart(mut g, q.x, q.y, k + 3.0)
+                g.color(q.color.with_alpha(rk.min(1.0, left * 2.0)))
+                heart(mut g, q.x, q.y, k)
+            }
+            4 => { g.color(q.color.with_alpha(left)); g.circle(q.x, q.y, k) }
+            _ => { g.color(q.color.with_alpha(q.color.a * left)); g.circle(q.x, q.y, q.size * (0.5 + 0.7 * q.age / q.life)) }
+        }
+    }
+}
+fn heart(mut g: b2d.Game, x: f32, y: f32, r: f32) needs { b2d.Host } {
+    g.circle(x - r * 0.46, y - r * 0.3, r * 0.54)
+    g.circle(x + r * 0.46, y - r * 0.3, r * 0.54)
+    g.triangle(x - r * 0.93, y - r * 0.04, x + r * 0.93, y - r * 0.04, x, y + r)
+}

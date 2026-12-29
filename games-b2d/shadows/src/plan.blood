@@ -1,0 +1,174 @@
+/// The scenes, as data/scenes.txt tells them. Its first lines explain each word.
+namespace game
+
+/// A toy between the lamp and the wall.
+@derive(Copy)
+struct ToyPlan {
+    shape: u64 = 0
+    set: u64 = 0
+    /// Its place in the picture and its size, compared with the drawing.
+    x: f32 = 0.0, y: f32 = 0.0, size: f32 = 1.0
+    /// How far it is on the way from the lamp to the wall: 0 is the lamp, and 1 is the wall.
+    z: f32 = 0.5
+    angle: f32 = 0.0
+    flip: f32 = 1.0
+    /// L and R turn it.
+    turns: bool = false
+    /// It moves alone: it swings on its string, it goes there and back, it runs in one direction, or it turns.
+    swing: f32 = 0.0, glide_x: f32 = 0.0, glide_y: f32 = 0.0, long: f32 = 4.0, phase: f32 = 0.0
+    run: f32 = 0.0, spin: f32 = 0.0
+    /// It comes down when a bell rings.
+    bell: bool = false
+    /// It wakes up when the hero stands on it.
+    ride: bool = false
+    /// The lamps that shine on it: 1 is amber, 2 is blue, and 3 is both.
+    lamps: u32 = 3
+}
+@derive(Copy)
+struct LampPlan { set: u64 = 0, color: u64 = 0, x: f32 = 430.0, y: f32 = 160.0, x0: f32 = 430.0, y0: f32 = 160.0, x1: f32 = 430.0, y1: f32 = 160.0, near: bool = false, z0: f32 = 0.0, z1: f32 = 0.0, z: f32 = 0.0 }
+/// Ground of card on the wall: a line of points from left to right. A shelf is thin, and a cliff goes down to the end of the paper.
+struct Land { points: Vec<(f32, f32)>, shelf: bool }
+@derive(Copy)
+struct Spot { x: f32, y: f32 }
+/// Small things that live on the wall.
+@derive(Copy)
+struct Life { kind: u64, x: f32, y: f32 }
+
+/// One order for the computer player.
+@derive(Copy)
+struct Order { op: u8, a: f32 = 0.0, b: f32 = 0.0, c: f32 = 0.0 }
+
+struct SetPlan {
+    bow: Spot
+    moon: Spot
+    orders: Vec<Order>
+    /// The special use of L and R: 0 is none, 1 is near and far, 2 turns a toy, and 3 changes the colour.
+    special: u32
+    /// How fast the lamp moves.
+    quick: f32
+}
+struct Plan {
+    act: u64
+    n: u64
+    sets: Vec<SetPlan>
+    land: Vec<Land>
+    toys: Vec<ToyPlan>
+    lamps: Vec<LampPlan>
+    star: Spot
+    blooms: Vec<Spot>
+    bells: Vec<Spot>
+    life: Vec<Life>
+    /// The top of the water, or 0.
+    water: f32
+    /// The hero wears a colour, because there are two lamps.
+    colors: bool
+    /// The last scene of all: the moon goes back to the sky.
+    last: bool
+}
+fn Plan.wide(p: Plan) -> f32 { p.sets.len().to_f32() * SET_W }
+
+const LIVES: [str; 10] = ["mouse", "moth", "bird", "snail", "frog", "bug", "crab", "jelly", "bat", "cat"]
+
+/// `key=1,2` as numbers.
+fn values(word: str) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let f = word.split("=")
+    if f.len() < 2 { return out }
+    for x in f[1].split(",") { out.push(number(x)) }
+    out
+}
+fn pick(v: Vec<f32>, i: u64, other: f32) -> f32 { if i < v.len() { v[i] } else { other } }
+
+fn read_plans(text: str) -> Vec<Plan> {
+    let out: Vec<Plan> = []
+    for raw in text.lines() {
+        let f: Vec<str> = []
+        for w in raw.trim().split(" ") { if w != "" { f.push(w.clone()) } }
+        if f.len() == 0 || f[0].starts_with("#") { continue }
+        let v: Vec<f32> = []
+        for i in 1..f.len() { v.push(if f[i].contains("=") { 0.0 } else { number(f[i]) }) }
+        if f[0] == "scene" {
+            out.push(Plan { act: pick(v, 0, 1.0).to_u64() - 1, n: out.len(), sets: [], land: [], toys: [], lamps: [], star: Spot { x: 0.0, y: 0.0 }, blooms: [], bells: [], life: [], water: 0.0, colors: false, last: false })
+            continue
+        }
+        if out.len() == 0 { continue }
+        let p = out.len() - 1
+        if f[0] == "set" { out[p].sets.push(SetPlan { bow: Spot { x: 60.0, y: 470.0 }, moon: Spot { x: 800.0, y: 470.0 }, orders: [], special: 0, quick: 260.0 }); continue }
+        if f[0] == "water" { out[p].water = pick(v, 0, 600.0); continue }
+        if f[0] == "last" { out[p].last = true; continue }
+        if out[p].sets.len() == 0 { continue }
+        let at = out[p].sets.len() - 1
+        let left = at.to_f32() * SET_W
+        match f[0] {
+            "ground" | "shelf" => {
+                let points: Vec<(f32, f32)> = []
+                for i in 0..v.len() / 2 { points.push((v[i * 2] + left, v[i * 2 + 1])) }
+                out[p].land.push(Land { points, shelf: f[0] == "shelf" })
+            }
+            "lamp" => {
+                let l = LampPlan { set: at, x: v[0] + left, y: v[1], x0: v[0] + left, y0: v[1], x1: v[0] + left, y1: v[1] }
+                for i in 3..f.len() {
+                    let q = values(f[i])
+                    if f[i].starts_with("rail=") { l.x0 = pick(q, 0, 0.0) + left; l.y0 = pick(q, 1, 0.0); l.x1 = pick(q, 2, 0.0) + left; l.y1 = pick(q, 3, 0.0) }
+                    if f[i].starts_with("near=") { l.near = true; l.z0 = pick(q, 0, -0.2); l.z1 = pick(q, 1, 0.2); l.z = pick(q, 2, 0.0); out[p].sets[at].special = 1 }
+                    if f[i] == "blue" { l.color = 1; out[p].colors = true; out[p].sets[at].special = 3 }
+                }
+                out[p].lamps.push(l)
+            }
+            "toy" => {
+                let home = Spot { x: 430.0 + left, y: 160.0 }
+                let found = false
+                // The place of the shadow is that of the first lamp, or of the blue lamp for a blue toy.
+                let blue: u64 = 0
+                for w in f { if w == "blue" { blue = 1 } }
+                for l in out[p].lamps { if l.set == at && !found && l.color >= blue { home = Spot { x: l.x, y: l.y }; found = true } }
+                let s = rk.max(1.05, number(f[4]))
+                let k = number(f[5])
+                let t = ToyPlan { shape: shape_no(f[1]), set: at, x: home.x + (number(f[2]) + left - home.x) / s, y: home.y + (number(f[3]) - home.y) / s, size: k / s, z: 1.0 / s }
+                for i in 6..f.len() {
+                    let q = values(f[i])
+                    let a = pick(q, 0, 0.0)
+                    if f[i].starts_with("a=") { t.angle = a * 0.0174533 }
+                    if f[i] == "flip" { t.flip = -1.0 }
+                    if f[i] == "turns" { t.turns = true; out[p].sets[at].special = 2 }
+                    if f[i].starts_with("swing=") { t.swing = a * 0.0174533; t.long = pick(q, 1, 4.0); t.phase = pick(q, 2, 0.0) }
+                    if f[i].starts_with("glide=") { t.glide_x = a / s; t.glide_y = pick(q, 1, 0.0) / s; t.long = pick(q, 2, 4.0); t.phase = pick(q, 3, 0.0) }
+                    if f[i].starts_with("run=") { t.run = a / s; t.long = pick(q, 1, 1400.0) / s; t.phase = pick(q, 2, 0.0) }
+                    if f[i].starts_with("spin=") { t.spin = a * 0.0174533 }
+                    if f[i] == "bell" { t.bell = true }
+                    if f[i] == "ride" { t.ride = true }
+                    if f[i] == "amber" { t.lamps = 1 }
+                    if f[i] == "blue" { t.lamps = 2 }
+                }
+                // A lamp far from its toy moves the shadow quickly, so the lamp goes slower.
+                out[p].sets[at].quick = rk.min(out[p].sets[at].quick, 330.0 / rk.max(0.8, s - 1.0))
+                out[p].toys.push(t)
+            }
+            "bow" => { out[p].sets[at].bow = Spot { x: v[0] + left, y: v[1] } }
+            "moon" => { out[p].sets[at].moon = Spot { x: v[0] + left, y: v[1] } }
+            "star" => { out[p].star = Spot { x: v[0] + left, y: v[1] } }
+            "bloom" => { out[p].blooms.push(Spot { x: v[0] + left, y: v[1] }) }
+            "bell" => { out[p].bells.push(Spot { x: v[0] + left, y: v[1] }) }
+            "life" => { for i in 0..LIVES.len() { if LIVES[i] == f[1] { out[p].life.push(Life { kind: i, x: v[1] + left, y: v[2] }) } } }
+            "do" => { read_orders(raw.trim()[3..], left, mut out[p].sets[at].orders) }
+            _ => {}
+        }
+    }
+    out
+}
+/// The orders of one line: `w 300; l 420 160; j 500`.
+fn read_orders(text: str, left: f32, mut out: Vec<Order>) {
+    for one in text.split(";") {
+        let q = one.trim()
+        if q == "" { continue }
+        if q.starts_with("(") { out.push(Order { op: q.byte(0) }); q = q[1..].trim() }
+        if q == "" { continue }
+        let v: Vec<f32> = []
+        for w in q.split(" ") { v.push(number(w)) }
+        let o = Order { op: q.byte(0), a: pick(v, 1, 0.0), b: pick(v, 2, 0.0), c: pick(v, 3, 0.0) }
+        if o.op == 'w' || o.op == 'j' || o.op == 'l' { o.a += left }
+        if o.op == 'f' { o.a += left }
+        if o.op == 'v' || o.op == 'f' { o.b += left }
+        out.push(o)
+    }
+}

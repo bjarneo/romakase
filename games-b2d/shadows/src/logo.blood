@@ -1,0 +1,46 @@
+/// The logo: letters on strings. Each letter swings alone, and throws a shadow on the paper.
+namespace game
+
+struct Logo { sheet: rk.Sheet, letters: Vec<rk.Part>, wide: Vec<f32> }
+fn Logo.load(mut g: b2d.Game) -> Logo needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "logo")?
+    let letters: Vec<rk.Part> = []
+    let wide: Vec<f32> = []
+    for i in 0..13u64 {
+        let n = if i < 6 { "a${i}" } else { "b${i - 6}" }
+        letters.push(s.part(n)?)
+        wide.push(s.part("w${n}")?.w)
+    }
+    Logo { sheet: move s, letters, wide }
+}
+/// The first word has its foot at `y`.
+fn Logo.draw(q: Logo, mut g: b2d.Game, x: f32, y: f32, k: f32, age: f32, t: f32) needs { b2d.Host } {
+    let long: [f32; 2] = [0.0, 0.0]
+    for i in 0..13u64 { long[if i < 6 { 0 } else { 1 }] += q.wide[i] + 3.0 }
+    for pass in 0..3u32 {
+        let at: [f32; 2] = [x - long[0] * 0.5 * k, x - long[1] * 0.5 * k]
+        for i in 0..13u64 {
+            let r: u64 = if i < 6 { 0 } else { 1 }
+            let w = q.wide[i] + 3.0
+            let come = rk.pop(rk.clamp((age - 0.15 - i.to_f32() * 0.06) * 2.2, 0.0, 1.0))
+            let turn = 0.05 * sin(t * 1.5 + i.to_f32() * 1.1) + (1.0 - come) * 0.5
+            let cx = at[r] + w * 0.5 * k
+            let foot = (if r == 0 { y } else { y + 116.0 * k }) - (1.0 - come) * 460.0
+            // The letter turns around the end of its string, over its head.
+            let high: f32 = if r == 0 { 150.0 } else { 270.0 }
+            let (px, py) = (cx - sin(turn) * high * k, foot - high * k + cos(turn) * high * k)
+            if pass == 0 {
+                g.color(b2d.hex(0xFFE9B8).with_alpha(0.9))
+                g.line_width(2.5)
+                g.line(cx, foot - high * k - 60.0, px + sin(turn) * 100.0 * k, py - 100.0 * k)
+            } else if pass == 1 {
+                g.color(b2d.hex(0x1C1440).with_alpha(0.34))
+                rk.put_with(mut g, q.letters[i], px + 12.0 * k, py + 17.0 * k, turn, k * 1.05, k * 1.05)
+            } else {
+                g.color(white())
+                rk.put_with(mut g, q.letters[i], px, py, turn, k, k)
+            }
+            at[r] += w * k
+        }
+    }
+}

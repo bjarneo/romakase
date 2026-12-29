@@ -1,0 +1,538 @@
+# The scenes of the theatre. Each set is one picture of 860 units. All places are from the left side of the set.
+# scene ACT           a new scene in this act, from 1 to 4
+# set                 a new set: one lamp, or two, and its toys
+# ground X Y X Y ...  card from the left to the right, with solid sides
+# shelf X Y X Y ...   thin card. The hero can come from below.
+# lamp X Y            rail=X0,Y0,X1,Y1 is where it can go, near=Z0,Z1,Z lets L and R move it to the wall, blue is the second lamp
+# toy NAME X Y S K    X and Y are the place of its shadow, S is how many times larger the shadow is, K is the size of the shadow
+#                     a=degrees flip turns swing=degrees,seconds,start glide=x,y,seconds,start run=speed,way spin=degrees
+#                     bell comes with the bell, ride wakes up under the hero, amber and blue are for one lamp only
+# bow, moon, star, bloom, bell X Y, life KIND X Y, water Y, last
+# do ORDER; ORDER     the way for the computer player and for the help. bot.blood explains the orders.
+
+# Act 1: the nursery.
+scene 1
+set
+ground 0 470 320 470
+ground 540 470 690 470 690 400 860 400
+lamp 430 170
+toy spoon 430 484 2 0.9
+bow 80 470
+moon 775 400
+life moth 300 230
+life mouse 160 470
+do w 640; j 740 0.3; w 884
+set
+ground 0 400 110 400 110 470 290 470
+ground 590 470 860 470
+lamp 300 165 rail=300,165,560,165
+toy spoon 660 484 2 1.0
+toy ball 750 330 2.1 0.75
+bow 60 400
+moon 790 470
+star 600 360
+life bird 690 470
+do l 300 165; w 240; l 500 165; w 600; ( j 602 0.3; ); w 800
+
+scene 1
+set
+ground 0 470 560 470 560 280 860 280
+lamp 560 170 rail=330,170,560,170
+toy blocks 210 380 2.2 1.0
+bow 70 470
+moon 760 280
+life mouse 420 470
+life moth 300 200
+do l 560 170; w 200; l 353 170; w 320; j 394; j 458; j 522; w 640; w 884
+set
+ground 0 280 200 280
+ground 690 280 860 280
+lamp 540 120 rail=330,120,560,120
+toy arch 210 332 1.8 1.15
+toy block 320 342 2.8 1.35
+toy ball 470 170 1.5 0.7
+bow 60 280
+moon 780 280
+star 560 190
+life cat 712 280
+do l 540 120; w 180; l 390 120; w 440; ( l 350 120; j 590 0.3; ); j 600; w 640; j 720; w 780
+
+scene 1
+set
+ground 0 470 340 470
+ground 560 200 860 200
+lamp 250 100 rail=250,100,250,265
+toy book 452 492 2.6 0.86
+toy ball 452 212 1.6 0.6
+bow 70 470
+moon 770 200
+star 452 106
+life snail 180 470
+do l 250 100; w 330; w 452; l 250 265; ( j 452; ); w 540; j 600 0.2; w 884
+set
+ground 0 200 210 200
+ground 650 380 860 380
+lamp 250 90 rail=250,90,480,250
+toy spoon 700 560 2.2 1.05
+toy bear 760 520 1.8 0.6
+bow 60 200
+moon 780 380
+life bird 130 200
+do l 250 90; w 190; l 455 250; w 440; w 640; w 780
+
+scene 1
+set
+ground 0 380 150 380 150 470 300 470
+ground 610 470 860 470
+lamp 455 150 near=-0.3,0.28,-0.3
+toy book 455 385 2 0.82
+toy horse 720 330 1.4 0.5
+bow 60 380
+moon 780 470
+life mouse 210 470
+do w 280; n 0.26; w 600; w 884
+set
+ground 0 470 170 470
+ground 700 470 760 470 760 390 860 390
+lamp 430 130 rail=400,130,600,130
+toy train 330 472 1.6 0.95 glide=235,0,14
+toy ball 640 285 2.2 0.75
+bow 60 470
+moon 800 390
+star 430 285
+life bird 730 470
+do l 430 130; w 150; (l 600 130; l 430 130; ); v 1 330 14; w 200; j 290; (v 1 470 14; j 430 0.2; b; ); v 1 565 14; j 700; w 735; j 800 0.3
+
+scene 1
+set
+ground 0 470 230 470
+ground 690 380 860 380
+lamp 520 130 rail=300,130,520,250
+toy dino 330 520 2.6 0.8 ride
+toy horse 760 560 1.5 0.4
+bow 60 470
+moon 780 380
+life cat 716 380
+do l 520 130; w 215; w 300; l 330 200; w 660; j 720 0.2; w 884
+set
+ground 0 380 190 380
+shelf 640 190 860 190
+lamp 560 120 rail=350,120,560,270
+toy dino 300 430 2.6 0.8 ride
+toy bear 700 420 1.5 0.5
+bow 60 380
+moon 770 190
+star 556 345
+life bat 480 250
+do l 560 120; w 170; w 250; (l 448 120; e 1 1; ); l 372 240; w 640; j 745; j 772; w 772
+
+# Act 2: the forest.
+scene 2
+set
+ground 0 470 700 470 700 250 860 250
+lamp 430 110 rail=280,110,430,200
+toy leafb 270 480 1.5 0.75
+toy leafb 270 480 2.2 0.75
+toy leafb 270 480 3.0 0.75
+bow 60 470
+moon 780 250
+life snail 560 470
+life bug 200 470
+do l 430 110; w 180; l 280 200; j 330; j 450; j 600; j 720; w 884
+set
+ground 0 250 180 250
+ground 690 330 860 330
+lamp 430 120 rail=300,120,560,120
+toy leafb 430 395 1.7 0.85 run=55,960,0
+toy leafb 430 395 1.7 0.85 run=55,960,0.33
+toy leafb 430 395 1.7 0.85 run=55,960,0.67
+toy shroom 600 290 2.0 0.6
+bow 60 250
+moon 780 330
+star 475 290
+life frog 740 330
+do l 430 120; w 165; (l 550 120; l 430 120; ); v 1 300 20; j 300; (v 1 465 20; j 475 0.3; b; ); v 1 540 30; w 620; j 720; w 780
+
+scene 2
+set
+ground 0 250 90 250 90 470 270 470
+ground 610 470 860 470
+lamp 440 130 rail=380,130,500,130
+toy twig 440 492 2.0 1.0 a=60 turns
+bow 50 250
+moon 780 470
+life frog 200 470
+do w 250; a -60; w 620; w 884
+set
+ground 0 470 640 470 640 290 860 290
+lamp 440 120 rail=330,120,520,120
+toy twig 430 392 1.9 1.2 a=75 turns
+bow 60 470
+moon 760 290
+star 270 312
+life snail 330 470
+life moth 500 200
+do (w 590; a -45; w 272; e -1 0.2; w 200; ); w 200; a -105; w 600; j 680; w 760
+
+scene 2
+set
+ground 0 470 560 470 560 240 860 240
+lamp 480 120 rail=330,120,520,120
+toy leafc 220 430 2.3 1.15
+bloom 430 470
+bow 60 470
+moon 770 240
+life bug 200 470
+do l 480 120; w 330; l 330 120; f 430 640; w 884
+set
+ground 0 240 150 240 150 540 860 540
+shelf 380 390 620 390
+ground 720 200 860 200
+lamp 560 110 rail=330,110,560,260
+toy leafb 270 534 2.5 0.95
+bloom 260 540
+bloom 580 390
+bow 60 240
+moon 790 200
+star 420 300
+life snail 660 540
+do l 560 110; w 200; f 260 440; (l 460 255; j 420 0.3; b; ); l 353 212; f 580 760; w 780
+
+scene 2
+set
+ground 0 540 190 540
+ground 400 370 470 370
+ground 700 470 860 470
+lamp 560 110 rail=360,110,560,260
+toy fist 290 575 2.6 0.85 ride
+bow 60 540
+moon 790 470
+life bird 435 370
+do l 560 110; w 175; w 260; l 540 240; l 400 240; l 375 130; w 690; j 740 0.2; w 884
+set
+ground 0 470 170 470
+ground 700 470 860 470
+lamp 430 130 rail=330,130,530,130
+toy hound 200 515 1.8 0.9 glide=120,0,9
+toy hound 670 515 1.8 0.9 glide=-120,0,9 flip
+toy leafa 575 330 2.4 0.6
+bow 60 470
+moon 790 470
+star 435 330
+life snail 760 470
+do (l 530 130; l 430 130; ); w 150; v 1 200 10; w 250; v 1 318 10; w 435; (j 435 0.3; b; ); w 520; v 2 668 10; w 720; w 790
+
+scene 2
+set
+ground 0 470 285 470
+ground 575 470 860 470
+lamp 430 110
+toy swing 400 420 1.8 1.1 swing=10,6.6
+bow 60 470
+moon 780 470
+life bat 600 200
+do w 268; v 1 335 16; j 350 0.2; v 1 512 16; j 615 0.2; w 884
+set
+ground 0 470 200 470
+shelf 560 290 680 290
+shelf 690 200 860 200
+lamp 250 80 rail=250,80,250,240
+toy hand 390 500 2.3 1.0
+toy leafc 480 200 1.5 0.6
+bow 60 470
+moon 780 200
+star 297 262
+life snail 640 290
+do l 250 80; w 180; w 240; j 420; (l 250 240; w 330; w 440; ); l 250 205; w 520; j 610 0.3; w 660; j 730; w 780
+
+# Act 3: the sea of combs and spoons.
+scene 3
+water 575
+set
+ground 0 470 210 470
+ground 700 470 860 470
+lamp 530 130 rail=330,130,530,130
+toy comb 300 512 2.3 0.85
+toy shell 560 250 1.5 0.5
+bow 60 470
+moon 780 470
+life crab 780 470
+do l 530 130; w 195; w 300; l 340 130; w 720; w 884
+set
+ground 0 470 160 470
+ground 690 440 860 440
+lamp 430 120 rail=370,120,490,120
+toy shell 270 515 1.7 0.75 glide=0,60,4,0
+toy shell 440 500 1.7 0.75 glide=0,60,4,0.5
+toy shell 610 490 1.7 0.75 glide=0,60,4,0
+toy fish 520 330 2.1 0.5 glide=-160,0,9
+bow 60 470
+moon 790 440
+star 440 330
+life jelly 640 330
+do w 145; u 1 515 16; j 270; u 2 500 16; j 440; (b; j 440 0.2; b; ); u 3 490 16; j 610; u 3 500 12; j 750; w 780
+
+scene 3
+water 575
+set
+ground 0 470 170 470
+ground 720 470 860 470
+lamp 430 130 rail=380,130,480,130
+toy boat 430 500 1.7 0.95 run=60,1080,0
+toy boat 430 500 1.7 0.95 run=60,1080,0.333
+toy boat 430 500 1.7 0.95 run=60,1080,0.667
+toy shell 700 250 1.5 0.4
+bow 60 470
+moon 790 470
+life crab 780 470
+do w 155; v 1 110 14; j 200; v 1 650 14; j 750; w 884
+set
+ground 0 470 190 470
+ground 400 470 500 470
+ground 720 400 860 400
+lamp 450 120 rail=400,120,500,120
+toy ladle 295 488 2.0 0.78 turns
+toy fork 612 480 2.0 0.78 a=90 turns
+bow 60 470
+moon 790 400
+star 612 330
+life jelly 450 330
+do a 0; w 175; w 450; a -90; (w 612; j 612 0.3; b; ); w 700; j 750; w 790
+
+scene 3
+water 575
+set
+ground 0 470 200 470
+ground 470 290 860 290
+lamp 430 100 rail=300,100,430,100
+toy fish 330 625 1.8 0.9 glide=0,-300,6
+bow 60 470
+moon 780 290
+life crab 120 470
+do w 185; u 1 560 60; j 330; w 410; u 1 338 12; j 520; w 884
+set
+ground 0 290 150 290
+ground 720 290 860 290
+lamp 430 90 rail=350,90,510,90
+toy fish 300 555 1.8 0.8 glide=0,-200,6.4,0
+toy fish 572 555 1.8 0.8 glide=0,-200,6.4,0.5 flip
+toy shell 515 215 2.5 0.6
+bow 60 290
+moon 790 290
+star 395 215
+life jelly 780 480
+do (l 510 90; l 430 90; ); w 135; u 1 380 24; j 270; w 390; (u 1 366 10; j 395 0.4; b; ); u 1 455 14; j 520; w 610; u 2 366 12; j 750; w 790
+
+scene 3
+water 575
+set
+ground 0 470 170 470
+ground 690 240 860 240
+lamp 520 110 rail=320,110,520,240
+toy umbrella 320 560 2.4 0.95
+bow 60 470
+moon 780 240
+life crab 100 470
+do l 520 110; w 155; j 300; l 520 225; l 350 225; w 600; j 720; w 884
+set
+ground 0 240 130 240 130 470 730 470
+ground 730 210 860 210
+lamp 505 110 rail=440,110,570,110 near=-0.3,0.3,-0.3
+toy umbrella 505 325 2 0.7
+bloom 370 470
+bloom 640 470
+bow 60 240
+moon 800 210
+star 450 255
+life crab 250 470
+do w 200; n 0.3; (f 370 450; ); w 460; n 0.3; f 640 780; w 800
+
+scene 3
+water 575
+set
+ground 0 470 200 470
+ground 400 380 470 380
+lamp 560 120 rail=300,120,560,270
+ground 720 470 860 470
+toy brush 330 545 2.6 0.85 ride
+bow 60 470
+moon 790 470
+life bird 435 380
+do l 560 120; w 185; w 300; l 540 240; l 400 240; l 345 130; w 700; j 750 0.2; w 884
+set
+ground 0 470 180 470
+shelf 330 420 470 420
+shelf 640 170 860 170
+lamp 560 110 rail=350,110,560,290
+toy brush 310 560 2.6 0.85 ride
+toy shell 640 330 1.5 0.5
+bow 60 470
+moon 780 170
+star 190 272
+life jelly 640 420
+do l 560 110; w 165; w 260; l 540 270; (w 205; w 300; ); l 400 270; w 640; w 780
+
+# Act 4: the castle with two lamps.
+scene 4
+set
+ground 0 470 220 470
+ground 660 470 860 470
+lamp 300 130 rail=240,130,360,130
+lamp 560 130 rail=500,130,620,130 blue
+toy key 330 482 1.8 0.85 amber
+toy key 545 482 1.8 0.85 blue flip
+bow 60 470
+moon 780 470
+life bat 430 260
+do c 0; w 205; j 270; w 440; c 1; j 640; w 690; w 884
+set
+ground 0 470 200 470
+shelf 390 470 490 470
+ground 690 470 860 470
+lamp 330 130 rail=160,130,360,200
+lamp 530 130 rail=440,130,640,130 blue
+toy key 430 482 2.0 0.75
+bow 60 470
+moon 790 470
+star 325 405
+life mouse 780 470
+do (c 0; l 330 200; l 330 130; ); c 1; w 185; j 280; (w 325; j 325 0.1; b; ); w 440; c 0; l 170 130; j 520; w 720; w 790
+
+scene 4
+set
+ground 0 470 170 470
+shelf 320 390 430 390
+shelf 550 310 660 310
+ground 720 240 860 240
+lamp 300 110 rail=200,110,420,110
+lamp 560 110 rail=440,110,660,110 blue
+toy crown 250 470 1.8 0.6 amber
+toy crown 490 390 1.8 0.6 blue
+bow 60 470
+moon 790 240
+do c 0; w 155; j 250; j 370; c 1; j 490; j 610; j 740; w 884
+set
+ground 0 240 150 240
+shelf 440 400 545 400
+ground 770 470 860 470
+lamp 300 110 rail=200,110,420,110
+lamp 560 110 rail=440,110,680,110 blue
+toy fan 300 400 2 0.8
+toy crown 675 460 2 0.8 blue
+bow 60 240
+moon 800 470
+star 440 330
+life cat 112 240
+do c 0; l 300 110; w 300; (l 200 110; w 430; l 300 110; ); w 400; w 490; c 1; w 525; j 640; j 790; w 800
+
+scene 4
+set
+ground 0 470 190 470
+ground 680 470 860 470
+lamp 330 120 rail=280,120,380,120
+lamp 540 120 rail=490,120,590,120 blue
+toy gear 335 560 1.7 1.0 spin=4 amber
+toy gear 517 560 1.7 1.0 spin=-4 blue
+bow 60 470
+moon 790 470
+life bat 430 250
+do c 0; w 175; j 300; w 426; c 1; w 520; w 590; j 720; w 884
+set
+ground 0 470 170 470
+shelf 640 210 860 210
+lamp 330 90 rail=330,90,330,250
+lamp 540 90 rail=540,90,540,250 blue
+toy key 330 500 2.4 0.8 amber
+toy fan 560 420 2.0 0.7 blue
+bow 60 470
+moon 790 210
+star 225 240
+do c 0; l 330 90; w 155; w 330; l 330 250; (w 228; ); w 460; c 1; l 540 250; w 588; j 700; w 790
+
+scene 4
+set
+ground 0 470 200 470
+ground 740 470 860 470
+lamp 330 120 rail=300,120,360,120
+lamp 540 120 rail=510,120,570,120 blue
+toy candles 380 484 1.6 1.2 bell amber
+toy fan 620 520 1.6 0.62 bell blue
+bell 120 330
+bow 60 470
+moon 790 470
+life bat 600 230
+do c 0; w 120; j 120; w 185; t 1.5; j 286; j 380; j 474; j 568; c 1; w 660; j 770; w 884
+set
+ground 0 470 170 470
+shelf 400 330 470 330
+shelf 680 170 860 170
+lamp 300 90 rail=300,90,300,230
+lamp 560 90 rail=560,90,560,230 blue
+toy crown 280 490 2.4 0.75 amber
+toy crown 580 350 2.4 0.75 blue
+bow 60 470
+moon 790 170
+star 525 185
+life cat 440 330
+do c 0; l 300 90; w 155; w 280; l 300 175; j 430; c 1; l 560 90; j 580; (l 560 215; l 560 150; w 530; w 580; ); l 560 180; j 710; w 790
+
+scene 4
+last
+set
+ground 0 470 180 470
+ground 700 470 860 470
+lamp 300 120 rail=270,120,330,120
+lamp 560 120 rail=530,120,590,120 blue
+toy crown 280 502 1.8 0.95 amber glide=115,0,12
+toy crown 600 502 1.8 0.95 blue glide=-115,0,12
+bow 60 470
+moon 790 470
+life bat 430 260
+do c 0; w 165; v 1 285 10; j 260; w 280; v 1 388 8; w 455; c 1; w 520; v 2 594 8; w 640; j 740; w 884
+set
+ground 0 470 180 470
+shelf 350 330 440 330
+shelf 640 200 860 200
+lamp 330 110 rail=290,110,370,110
+lamp 530 110 rail=530,110,530,230 blue
+toy rook 265 493 1.9 0.8 amber
+toy rook 535 422 2.2 0.8 blue
+bow 60 470
+moon 790 200
+star 500 235
+life cat 740 200
+do c 0; w 165; j 265; j 395; c 1; l 530 110; j 520; l 530 220; (l 530 110; w 510; l 530 220; ); j 670; w 884
+set
+ground 0 200 100 200 100 470 200 470
+ground 440 335 500 335
+shelf 710 200 860 200
+lamp 430 110 rail=370,110,480,220
+lamp 290 110 rail=230,110,340,280 blue
+toy dino 310 525 3 0.7 ride
+bow 50 200
+moon 790 200
+do c 0; l 430 110; w 180; w 290; l 430 186; l 372 186; w 465; c 1; l 290 110; b; l 290 186; w 580; l 230 262; w 725; w 790
+
+# The stage of the story at the start, and of the last picture at the end. Nobody plays here.
+scene 1
+set
+ground 0 470 860 470
+lamp 306 110
+toy horse 90 420 1.9 0.62
+bow -300 470
+moon 600 470
+life mouse 740 470
+set
+ground 0 470 860 470
+bow -300 470
+moon 800 470
+
+# The stage behind the title. The logo and the menu leave the two sides free.
+scene 1
+set
+ground 0 470 860 470
+lamp 800 96
+toy dino 700 392 1.9 0.62 glide=26,-14,5,0
+bow 64 470
+moon -300 470
+life mouse 640 470

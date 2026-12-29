@@ -1,0 +1,35 @@
+bell | https://opengameart.org/content/bell-dingschimes | CC0 | by PWL
+boing | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+bow | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+cheer | https://opengameart.org/content/freesound-346898-euphoric-cheer | CC0 | by mutantoide | https://freesound.org/people/mutantoide/sounds/346898/
+chime | https://opengameart.org/content/bell-dingschimes | CC0 | by PWL
+choose | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+clap | https://opengameart.org/content/applause-in-a-large-hall-or-church | CC0 | by eXpl0it3r
+color | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+creak | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by Kenney
+curtain | https://opengameart.org/content/rpg-sound-pack | CC0 | by artisticdude
+drop | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+flap | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by Kenney
+fold | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+grab | https://opengameart.org/content/50-rpg-sound-effects | CC0 | by Kenney
+jump | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+land | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+m_act1 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_act2 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_act3 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_act4 | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_end | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+move | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+m_title | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+m_win | made for this game with art/music.py, FluidSynth and the sound font FluidR3 GM (MIT licence) | own tune
+no | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+open | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+plane | https://opengameart.org/content/swishes-sound-pack | CC0 | by artisticdude
+roar | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+snap | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+star | https://opengameart.org/content/correct-bell | CC0 | by Fupi
+step1 | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+step2 | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+throw | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+wood | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck

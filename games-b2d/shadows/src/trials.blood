@@ -1,0 +1,51 @@
+/// Scenes that only run in tests. The top of main.blood says how to start them.
+namespace game
+
+/// The computer plays each scene, without a picture. It writes one line for each game.
+fn measure(plans: Vec<Plan>, shapes: Shapes, times: u64, only: u64, slow: f32) -> str {
+    let text = ""
+    for n in 0..SCENES {
+        if only > 0 && only != n + 1 { continue }
+        for k in 0..times {
+            let w = World.new(plans[n], shapes)
+            let b = Bot.new(slow, 3 + k * 17)
+            let marks = ""
+            let at = 0u64
+            while w.won < 0.0 && w.time < 420.0 {
+                // Every second play has 30 pictures each second, and a direction button knows only on and off.
+                let dt: f32 = if k % 2 == 1 { 1.0 / 30.0 } else { 1.0 / 60.0 }
+                let d = b.drive(w, dt).tapped(w.time)
+                w.turn_toys(d)
+                w.step(d, dt)
+                w.notes.clear()
+                if w.at != at { marks.push(" ${w.time.to_u32()}"); at = w.at }
+            }
+            text.push("scene ${n + 1} act ${w.plan.act + 1}: ${if w.won >= 0.0 { "won" } else { "NOT WON" }} in ${w.time.to_u32()} s, star ${if w.got { "yes" } else { "NO" }}, falls ${w.falls}, sets at$marks${if b.stuck != "" { ", stuck" } else { "" }}${b.stuck}")
+            if w.won < 0.0 { text.push(", now set ${b.set + 1} order ${b.i + 1} x ${(w.h.x - w.at.to_f32() * SET_W).to_i32()} y ${w.h.y.to_i32()}") }
+            text.push("\n")
+        }
+    }
+    text
+}
+/// For the author of a scene: a net of 100 units, and all edges that carry the hero.
+fn World.grid(w: World, mut g: b2d.Game, a: Art, v: rk.View, s: Show) needs { b2d.Host } {
+    v.hud(mut g)
+    g.push()
+    g.move_by(v.w * 0.5 - s.cam, paper_y(v))
+    let left = w.at.to_f32() * SET_W
+    for i in 0..9u32 { g.color(b2d.hex(0x000000).with_alpha(0.25)); g.line_width(1.0); let x = left + i.to_f32() * 100.0; g.line(x, 0.0, x, 640.0); g.line(left, i.to_f32() * 100.0, left + 860.0, i.to_f32() * 100.0) }
+    g.color(b2d.hex(0xFF0000))
+    g.line_width(3.0)
+    for q in w.pairs {
+        for e in w.shapes.all[w.toys[q.toy].plan.shape].edges {
+            let (ax, ay) = q.now.to(e.x0, e.y0)
+            let (bx, by) = q.now.to(e.x1, e.y1)
+            if (bx - ax) * sign(q.now.kx) <= 0.0 || abs(by - ay) > STEEP * abs(bx - ax) { continue }
+            g.line(ax, ay, bx, by)
+        }
+    }
+    g.color(b2d.hex(0x000000))
+    g.font(a.look.font.sized(30.0))
+    g.text("${(w.h.x - left).to_i32()} ${w.h.y.to_i32()}  lamp ${(w.lamps[w.my_lamp()].x - left).to_i32()} ${w.lamps[w.my_lamp()].y.to_i32()}", left + 10.0, 560.0)
+    g.pop()
+}

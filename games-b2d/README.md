@@ -19,6 +19,7 @@ These games are for RomakaseOS. They use [b2d](https://github.com/bjarneo/b2d), 
 | `picnic` | Picnic Heist: lead up to 1,000 ants to a picnic, and carry all of it home | 1-2 |
 | `pinball` | Midnight Pinball: three haunted tables with missions | 1-4 |
 | `powder` | Powder Panic: ski down for ever, before the snow monster eats you | 1-2 |
+| `shadows` | A paper hero walks on the shadows of toys, and you move the lamp. Puzzle and platform game with 20 scenes. | 1-2 |
 | `snails` | Paint Snails: four snails race over a grey garden and leave thick bright paint | 1-2 |
 | `spin` | A sock looks for its friends in a washing machine, and the whole drum turns by a quarter. Puzzle with 24 rooms. | 1 |
 | `sumo` | Sumo Slimes: push the others off the ice | 1-2 |

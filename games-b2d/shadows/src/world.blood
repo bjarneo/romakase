@@ -1,0 +1,322 @@
+/// The rules: lamps, toys, their shadows on the wall, and the moon. This file draws nothing.
+namespace game
+
+/// What happened in a step, for sounds and effects.
+const N_STEP: u32 = 1
+const N_JUMP: u32 = 2
+const N_LAND: u32 = 3
+const N_LOST: u32 = 4
+const N_BACK: u32 = 5
+const N_BOW: u32 = 6
+const N_SHOW: u32 = 7
+const N_STAR: u32 = 8
+const N_MOON: u32 = 9
+const N_HOP: u32 = 10
+const N_BELL: u32 = 11
+const N_DOWN: u32 = 12
+const N_OPEN: u32 = 13
+const N_THROW: u32 = 14
+const N_COLOR: u32 = 15
+const N_WAKE: u32 = 16
+const N_GRAB: u32 = 17
+const N_SET: u32 = 18
+const N_FLAP: u32 = 19
+const N_WINGS: u32 = 20
+/// After so many falls on the same way, the hero gets paper wings and glides.
+const TUMBLES: u32 = 4
+
+@derive(Copy)
+struct Note { what: u32, x: f32, y: f32 }
+
+/// What the players do in this step. The lamp has its own direction, so that a second player can move it.
+@derive(Copy)
+struct Drive { x: f32 = 0.0, jump: bool = false, jump_hit: bool = false, down: bool = false, grab: bool = false, lx: f32 = 0.0, ly: f32 = 0.0, l: bool = false, r: bool = false, swap: bool = false }
+
+@derive(Copy)
+struct Lamp { plan: LampPlan, x: f32, y: f32, z: f32, vx: f32 = 0.0, vy: f32 = 0.0, vz: f32 = 0.0, held: f32 = 0.0, bright: f32 = 0.0 }
+@derive(Copy)
+struct Toy {
+    plan: ToyPlan
+    x: f32, y: f32, a: f32
+    /// The turn that L and R gave it.
+    turn: f32 = 0.0, turning: f32 = 0.0
+    /// 1 is far above the stage, and 0 is in its place.
+    up: f32 = 0.0
+    /// How awake a toy is that one can ride.
+    awake: f32 = 0.0, flap: f32 = 0.0
+}
+/// One shadow: this toy in the light of this lamp, now and one step before.
+@derive(Copy)
+struct Pair { toy: u64, lamp: u64, color: u64, now: Proj = Proj {}, was: Proj = Proj {}, s: f32 = 2.0, reach: f32 = 100.0 }
+@derive(Copy)
+struct Moon { set: u64, x: f32, y: f32, hop: f32 = 1.0, fx: f32 = 0.0, fy: f32 = 0.0, turn: f32 = 0.0 }
+@derive(Copy)
+struct Bloom { x: f32, y: f32, dark: f32 = 0.0, open: f32 = 0.0, hit: f32 = 9.0 }
+
+struct World {
+    plan: Plan
+    shapes: Shapes
+    lamps: Vec<Lamp>
+    toys: Vec<Toy>
+    pairs: Vec<Pair>
+    h: Hero
+    /// The set where the hero is.
+    at: u64
+    moon: Moon
+    star: Spot
+    /// The star shows itself in the dark. Then it stays.
+    shown: f32, got: bool
+    blooms: Vec<Bloom>
+    rung: f32
+    time: f32
+    /// Seconds since the hero has the moon, or a number below 0.
+    won: f32
+    falls: u32
+    /// The falls since the last bow, and the wings that they bring.
+    tumbles: u32, wings: bool
+    notes: Vec<Note>
+}
+
+fn World.new(plan: Plan, shapes: Shapes) -> World {
+    let lamps: Vec<Lamp> = []
+    for l in plan.lamps { lamps.push(Lamp { plan: l, x: l.x, y: l.y, z: l.z }) }
+    let toys: Vec<Toy> = []
+    let pairs: Vec<Pair> = []
+    for i in 0..plan.toys.len() {
+        let t = plan.toys[i]
+        toys.push(Toy { plan: t, x: t.x, y: t.y, a: t.angle, up: if t.bell { 1.0 } else { 0.0 } })
+        for j in 0..plan.lamps.len() {
+            let l = plan.lamps[j]
+            if l.set == t.set && t.lamps & (if l.color == 0 { 1u32 } else { 2u32 }) != 0 { pairs.push(Pair { toy: i, lamp: j, color: l.color }) }
+        }
+    }
+    let blooms: Vec<Bloom> = []
+    for b in plan.blooms { blooms.push(Bloom { x: b.x, y: b.y }) }
+    let bow = plan.sets[0].bow
+    let moon = plan.sets[0].moon
+    let w = World {
+        plan: plan.clone(), shapes: shapes.clone(), lamps, toys, pairs, h: Hero.new(bow), at: 0, moon: Moon { set: 0, x: moon.x, y: moon.y }, star: plan.star, shown: 0.0, got: false, blooms, rung: -1.0
+        time: 0.0, won: -1.0, falls: 0, tumbles: 0, wings: false, notes: []
+    }
+    w.move_toys(0.0)
+    w.throw_shadows()
+    w.throw_shadows()
+    w
+}
+/// Start in a later set. Only tests do this.
+fn World.jump_to(mut w: World, set: u64) {
+    if set == 0 || set >= w.plan.sets.len() { return }
+    let bow = w.plan.sets[set].bow
+    w.h = Hero { bow_set: set, color: w.h.color, ..Hero.new(bow) }
+    w.at = set
+    w.moon.set = set
+    w.moon.x = w.plan.sets[set].moon.x
+    w.moon.y = w.plan.sets[set].moon.y
+}
+fn World.note(mut w: World, what: u32, x: f32, y: f32) { if w.notes.len() < 60 { w.notes.push(Note { what, x, y }) } }
+fn World.special(w: World) -> u32 { w.plan.sets[w.at].special }
+/// The lamp that the player moves now: the one of this set, in the colour of the hero.
+fn World.my_lamp(w: World) -> u64 {
+    let any = 0u64
+    for i in 0..w.lamps.len() {
+        if w.lamps[i].plan.set != w.at { continue }
+        any = i
+        if w.lamps[i].plan.color == w.h.color { return i }
+    }
+    any
+}
+
+fn World.step(mut w: World, d: Drive, dt: f32) {
+    w.time += dt
+    if w.won >= 0.0 { w.won += dt }
+    let calm = w.won >= 0.0 || w.h.lost > 0.0
+    if !calm {
+        // The hero goes a little into the next set before the light changes.
+        let left = w.at.to_f32() * SET_W
+        if w.h.x > left + SET_W + 14.0 && w.at + 1 < w.plan.sets.len() { w.at += 1; w.note(N_SET, w.h.x, w.h.y) }
+        else if w.h.x < left - 14.0 && w.at > 0 { w.at -= 1; w.note(N_SET, w.h.x, w.h.y) }
+    }
+    w.move_lamps(if w.won >= 0.0 { Drive {} } else { d }, dt)
+    w.move_toys(dt)
+    w.throw_shadows()
+    w.light_things(dt)
+    w.move_hero(if w.won >= 0.0 { Drive {} } else { d }, dt)
+    w.move_moon(dt)
+}
+
+fn World.move_lamps(mut w: World, d: Drive, dt: f32) {
+    let mine = w.my_lamp()
+    let special = w.special()
+    let quick = w.plan.sets[w.at].quick
+    if special == 3 && (d.swap || d.l || d.r) && !w.h.swapped && w.won < 0.0 {
+        w.h.color = 1 - w.h.color
+        w.h.flash = 1.0
+        w.note(N_COLOR, w.h.x, w.h.y)
+    }
+    w.h.swapped = special == 3 && (d.swap || d.l || d.r)
+    for i in 0..w.lamps.len() {
+        let l = w.lamps[i]
+        let held = i == mine && d.grab
+        if held && l.held < 0.02 { w.note(N_GRAB, l.x, l.y) }
+        let (gx, gy) = if held { (d.lx * quick, d.ly * quick) } else { (0.0f32, 0.0f32) }
+        let k = rk.ease(if held { 9.0 } else { 14.0 }, dt)
+        l.vx += (gx - l.vx) * k
+        l.vy += (gy - l.vy) * k
+        let (x, y) = (rk.clamp(l.x + l.vx * dt, l.plan.x0, l.plan.x1), rk.clamp(l.y + l.vy * dt, l.plan.y0, l.plan.y1))
+        if dt > 0.0 { l.vx = (x - l.x) / dt; l.vy = (y - l.y) / dt }
+        l.x = x
+        l.y = y
+        if w.plan.colors && w.h.lost > 0.0 && l.plan.set == w.at {
+            // With two lamps a new try starts like the first one, because the shadows of both must fit together.
+            let home = rk.ease(7.0, dt)
+            l.x += (l.plan.x - l.x) * home
+            l.y += (l.plan.y - l.y) * home
+            if w.h.lost < 0.1 { l.x = l.plan.x; l.y = l.plan.y }
+        }
+        let gz: f32 = if i == mine && special == 1 && l.plan.near { (if d.r { 0.26 } else { 0.0 }) - (if d.l { 0.26 } else { 0.0 }) } else { 0.0 }
+        l.vz += (gz - l.vz) * rk.ease(10.0, dt)
+        l.z = rk.clamp(l.z + l.vz * dt, l.plan.z0, l.plan.z1)
+        let busy = held || abs(gz) > 0.0
+        l.held = rk.clamp(l.held + (if busy { dt } else { -dt }) * 6.0, 0.0, 1.0)
+        l.bright = toward(l.bright, if l.plan.set == w.at { 1.0 } else { 0.35 }, dt * 1.4)
+        w.lamps[i] = l
+    }
+}
+
+fn World.move_toys(mut w: World, dt: f32) {
+    let special = w.special()
+    for i in 0..w.toys.len() {
+        let t = w.toys[i]
+        let p = t.plan
+        let time = w.time + p.phase * p.long
+        let (x, y, a) = (p.x, p.y, p.angle)
+        if p.glide_x != 0.0 || p.glide_y != 0.0 {
+            // There and back, with a rest at both ends.
+            let k = rk.smooth(0.5 - 0.62 * cos(time * 6.28319 / p.long))
+            x += p.glide_x * k
+            y += p.glide_y * k
+        }
+        if p.run != 0.0 {
+            let far = w.time * p.run / p.long + 0.5 + p.phase
+            x += (far - floor(far) - 0.5) * p.long
+        }
+        if p.swing != 0.0 {
+            let long = y + 60.0
+            let b = p.swing * sin(time * 6.28319 / p.long)
+            x += sin(b) * long
+            y += (cos(b) - 1.0) * long
+            a -= b
+        }
+        a += p.spin * w.time
+        if p.turns {
+            let want: f32 = if special == 2 && p.set == w.at { if t.turning > 0.0 { 1.3 } else if t.turning < 0.0 { -1.3 } else { 0.0 } } else { 0.0 }
+            t.turn += want * dt
+            // It stops at the next 15 degrees, so that a good place is easy to find.
+            if want == 0.0 { let near = floor(t.turn / 0.261799 + 0.5) * 0.261799; t.turn += (near - t.turn) * rk.ease(9.0, dt) }
+        }
+        a += t.turn
+        if p.bell { t.up = if w.rung >= 0.0 { rk.max(0.0, t.up - dt * 0.75) } else { 1.0 } }
+        y -= (y + 420.0) * rk.smooth(t.up)
+        let near = w.h.on == 2 && w.h.pair < w.pairs.len() && w.pairs[w.h.pair].toy == i && w.h.lost <= 0.0
+        if p.ride {
+            if near && t.awake <= 0.0 { w.note(N_WAKE, w.h.x, w.h.y) }
+            t.awake = rk.clamp(t.awake + (if near { dt } else if w.won >= 0.0 { 0.0 } else { -dt * 0.5 }) * 1.6, 0.0, 1.0)
+            let was = floor(t.flap)
+            t.flap += dt * (0.5 + 0.9 * t.awake)
+            if near && t.awake > 0.9 && floor(t.flap) != was { w.note(N_FLAP, w.h.x, w.h.y) }
+        }
+        t.x = x
+        t.y = y
+        t.a = a
+        w.toys[i] = t
+    }
+}
+/// L and R of this step go to the toys that turn.
+fn World.turn_toys(mut w: World, d: Drive) {
+    let way: f32 = (if d.r { 1.0 } else { 0.0 }) - (if d.l { 1.0 } else { 0.0 })
+    for i in 0..w.toys.len() { if w.toys[i].plan.turns { w.toys[i].turning = way } }
+}
+
+/// How large the shadow of a toy is, compared with the toy.
+fn grows(toy: f32, lamp: f32) -> f32 { (1.0 - lamp) / rk.max(0.06, toy - lamp) }
+
+fn World.throw_shadows(mut w: World) {
+    for i in 0..w.pairs.len() {
+        let q = w.pairs[i]
+        let (t, l) = (w.toys[q.toy], w.lamps[q.lamp])
+        q.s = grows(t.plan.z, l.z)
+        q.was = q.now
+        let k = t.plan.size * q.s
+        q.now = Proj { x: l.x + (t.x - l.x) * q.s, y: l.y + (t.y - l.y) * q.s, kx: k * t.plan.flip, ky: k, c: cos(t.a), s: sin(t.a) }
+        let o = w.shapes.all[t.plan.shape]
+        q.reach = hypot(rk.max(-o.x0, o.x1), rk.max(-o.y0, o.y1)) * k
+        w.pairs[i] = q
+    }
+}
+fn World.dark(w: World, x: f32, y: f32) -> bool {
+    for q in w.pairs {
+        if abs(x - q.now.x) > q.reach || abs(y - q.now.y) > q.reach { continue }
+        if w.shapes.all[w.toys[q.toy].plan.shape].covers(q.now, x, y) { return true }
+    }
+    false
+}
+
+/// The star, the flowers and the bells: what light and shadow do with them.
+fn World.light_things(mut w: World, dt: f32) {
+    let hx = w.h.x
+    let hy = w.h.y - 34.0
+    if !w.got && w.star.x > 0.0 {
+        if w.shown < 1.0 {
+            let was = w.shown
+            w.shown = if w.dark(w.star.x, w.star.y) { rk.min(1.0, w.shown + dt * 4.0) } else { rk.max(0.0, w.shown - dt * 1.6) }
+            if w.shown >= 1.0 && was < 1.0 { w.note(N_SHOW, w.star.x, w.star.y) }
+        } else if hypot(hx - w.star.x, hy - w.star.y) < 56.0 && w.h.lost <= 0.0 { w.got = true; w.note(N_STAR, w.star.x, w.star.y) }
+    }
+    for i in 0..w.blooms.len() {
+        let b = w.blooms[i]
+        b.dark = if w.dark(b.x, b.y - 22.0) { rk.min(1.0, b.dark + dt * 3.0) } else { rk.max(0.0, b.dark - dt * 0.55) }
+        let was = b.open
+        b.open = toward(b.open, if b.dark > 0.45 { 1.0 } else { 0.0 }, dt * 2.6)
+        if was < 0.6 && b.open >= 0.6 { w.note(N_OPEN, b.x, b.y) }
+        b.hit += dt
+        if b.open > 0.6 && b.hit > 0.4 && abs(w.h.x - b.x) < 32.0 && w.h.y > b.y - 90.0 && w.h.y < b.y + 6.0 && w.h.vy >= 0.0 && w.h.lost <= 0.0 && w.won < 0.0 {
+            b.hit = 0.0
+            w.h.fly_up(945.0)
+            w.note(N_THROW, b.x, b.y)
+        }
+        w.blooms[i] = b
+    }
+    if w.rung >= 0.0 { w.rung += dt }
+    for b in w.plan.bells {
+        if w.rung < 0.0 && abs(hx - b.x) < 30.0 && hy > b.y - 40.0 && hy < b.y + 130.0 {
+            w.rung = 0.0
+            w.note(N_BELL, b.x, b.y)
+            w.note(N_DOWN, b.x, b.y)
+        }
+    }
+}
+
+/// The moon waits for the hero. Then it hops to the next set, and in the last one he can catch it.
+fn World.move_moon(mut w: World, dt: f32) {
+    let m = w.moon
+    if m.hop < 1.0 {
+        m.hop = rk.min(1.0, m.hop + dt * 0.8)
+        let to = w.plan.sets[m.set].moon
+        m.x = rk.mix(m.fx, to.x, m.hop)
+        m.y = rk.mix(m.fy, to.y, m.hop) - sin(m.hop * 3.14159) * 190.0
+        m.turn = rk.smooth(m.hop) * 6.28319
+        w.moon = m
+        return
+    }
+    let (dx, dy) = (m.x - w.h.x, m.y - 40.0 - (w.h.y - 36.0))
+    if m.set + 1 < w.plan.sets.len() {
+        if w.h.lost <= 0.0 && w.h.x > m.x - 150.0 && (abs(dy) < 170.0 || w.at > m.set) {
+            m.set += 1
+            m.fx = m.x
+            m.fy = m.y
+            m.hop = 0.0
+            w.note(N_HOP, m.x, m.y)
+        }
+    } else if w.won < 0.0 && w.h.lost <= 0.0 && hypot(dx, dy) < 74.0 { w.won = 0.0; w.note(N_MOON, m.x, m.y - 40.0) }
+    w.moon = m
+}

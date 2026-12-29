@@ -1,0 +1,86 @@
+/// The small theatre around the paper: the curtains, the valance, the wooden floor, and the toys that watch.
+namespace game
+
+const CROWD: [str; 8] = ["w_bear", "w_bunny", "w_robot", "w_duck", "w_king", "w_eleph", "w_doll", "w_croc"]
+
+/// One curtain from x0 to x1. Its folds get narrow when it opens. `wind` moves the lower end.
+fn curtain(mut g: b2d.Game, w: b2d.Image, x0: f32, x1: f32, top: f32, low: f32, folds: u32, time: f32, wind: f32) needs { b2d.Host } {
+    if x1 <= x0 + 1.0 { return }
+    let n = folds * 6
+    let (dark, light) = (b2d.hex(0x5E0F24), b2d.hex(0xE2434E))
+    let bend = 7.0 + wind * 16.0
+    for i in 0..n {
+        let (a, b) = (i.to_f32() / n.to_f32(), (i + 1).to_f32() / n.to_f32())
+        let (pa, pb) = (a * folds.to_f32() * 6.28319, b * folds.to_f32() * 6.28319)
+        let (ka, kb) = (0.5 - 0.5 * cos(pa), 0.5 - 0.5 * cos(pb))
+        let (sa, sb) = (sin(time * 1.1 + a * 9.0) * bend * a * (1.0 - a) * 2.0, sin(time * 1.1 + b * 9.0) * bend * b * (1.0 - b) * 2.0)
+        let (xa, xb) = (rk.mix(x0, x1, a), rk.mix(x0, x1, b))
+        let (ca, cb) = (dark.mix(light, ka), dark.mix(light, kb))
+        let (la, lb) = (low - ka * 7.0, low - kb * 7.0)
+        g.quad(w, b2d.Corner { x: xa, y: top, color: ca.mix(b2d.hex(0x2A0816), 0.35) }, b2d.Corner { x: xb, y: top, color: cb.mix(b2d.hex(0x2A0816), 0.35) }, b2d.Corner { x: xb + sb, y: lb, color: cb }, b2d.Corner { x: xa + sa, y: la, color: ca })
+        // The golden hem.
+        let (ga, gb) = (b2d.hex(0x9A5A14).mix(b2d.hex(0xFFD86A), ka), b2d.hex(0x9A5A14).mix(b2d.hex(0xFFD86A), kb))
+        g.quad(w, b2d.Corner { x: xa + sa, y: la - 15.0, color: ga }, b2d.Corner { x: xb + sb, y: lb - 15.0, color: gb }, b2d.Corner { x: xb + sb, y: lb, color: gb }, b2d.Corner { x: xa + sa, y: la, color: ga })
+        g.quad(w, b2d.Corner { x: xa + sa, y: la - 22.0, color: ga }, b2d.Corner { x: xb + sb, y: lb - 22.0, color: gb }, b2d.Corner { x: xb + sb, y: lb - 19.0, color: gb }, b2d.Corner { x: xa + sa, y: la - 19.0, color: ga })
+    }
+}
+
+/// Everything around the scene. `closed` is 0 for an open stage, and 1 when the curtains meet in the middle.
+fn Art.house(a: Art, mut g: b2d.Game, v: rk.View, left: f32, right: f32, closed: f32, clap: f32, time: f32, crowd: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let (py, fy) = (paper_y(v), floor_y(v))
+    g.color(white())
+    g.place(a.floor.image, b2d.Place { x: 0.0, y: fy, sx: 1.0 / a.floor_k, sy: 1.0 / a.floor_k })
+    let k = rk.smooth(closed)
+    let half = v.w * 0.5 + 8.0
+    let wind = rk.min(1.0, closed * (1.0 - closed) * 4.0)
+    let (lw, rw) = (rk.mix(left, half, k), rk.mix(right, half, k))
+    // A soft shadow of the curtains on the paper.
+    let shade = b2d.hex(0x2A0A1C)
+    if k < 0.98 { for q in 0..2u32 {
+        let x = if q == 0 { lw } else { v.w - rw }
+        let far: f32 = if q == 0 { 30.0 } else { -30.0 }
+        g.quad(a.white, b2d.Corner { x, y: py - 30.0, color: shade.with_alpha(0.5) }, b2d.Corner { x: x + far, y: py - 30.0, color: shade.with_alpha(0.0) }, b2d.Corner { x: x + far, y: fy, color: shade.with_alpha(0.0) }, b2d.Corner { x, y: fy, color: shade.with_alpha(0.5) })
+    } }
+    curtain(mut g, a.white, -6.0, lw, 0.0, fy + 9.0, folds_of(lw, half), time, wind)
+    curtain(mut g, a.white, v.w - rw, v.w + 6.0, 0.0, fy + 9.0, folds_of(rw, half), time + 2.0, wind)
+    a.valance(mut g, v, py)
+    if crowd > 0.0 { a.crowd(mut g, v, clap, time, crowd) }
+}
+fn folds_of(wide: f32, half: f32) -> u32 { 2 + (rk.clamp(wide / half, 0.0, 1.0) * 4.0).to_u32() }
+
+/// The red cloth over the stage, with its golden sign in the middle.
+fn Art.valance(a: Art, mut g: b2d.Game, v: rk.View, py: f32) needs { b2d.Host } {
+    let y = py - 40.0
+    if y > 0.0 { g.color(b2d.hex(0x8C1A30)); g.rect(0.0, 0.0, v.w, y + 2.0) }
+    let n = (v.w / 124.0).to_u32() + 1
+    let wide = v.w / n.to_f32()
+    g.color(white())
+    for i in 0..n { a.prop(mut g, "swag", (i.to_f32() + 0.5) * wide, y, 0.0, wide / 120.0, 0.86) }
+    for i in 1..n { a.prop(mut g, "tassel", i.to_f32() * wide, y - 4.0, 0.0, 0.8, 0.8) }
+}
+
+/// The toys in the first row. They look at the stage, and they clap.
+fn Art.crowd(a: Art, mut g: b2d.Game, v: rk.View, clap: f32, time: f32, k: f32) needs { b2d.Host } {
+    let rows: u32 = if v.h > 850.0 { 2 } else { 1 }
+    for r in 0..rows {
+        let size: f32 = if rows == 2 && r == 1 { 1.12 } else { 0.86 }
+        let gap = 132.0 * size
+        let n = (v.w / gap).to_u32() + 2
+        let base = v.h + 48.0 * size + (if rows == 2 && r == 0 { -88.0 } else { 0.0 }) + (1.0 - k) * 190.0
+        for i in 0..n {
+            let q = (i * 5 + r * 3 + 1) % 8
+            let x = v.w * 0.5 + (i.to_f32() - (n - 1).to_f32() * 0.5) * gap + sin(i.to_f32() * 2.3) * 9.0
+            let t = time + i.to_f32() * 0.77 + r.to_f32() * 0.4
+            let on = rk.min(1.0, clap)
+            let hop = abs(sin(t * 7.4)) * 15.0 * on
+            let lean = sin(t * 0.7) * 0.035 + sin(t * 7.4) * 0.05 * on
+            g.color(if rows == 2 && r == 0 { gray(0.82) } else { white() })
+            if on > 0.02 {
+                let beat = abs(sin(t * 11.0)) * 0.55
+                for s in 0..2u32 { let w: f32 = if s == 0 { -1.0 } else { 1.0 }; a.prop(mut g, "paw", x + w * (13.0 + beat * 24.0) * size, base - (112.0 + 26.0 * on) * size - hop, w * beat * 0.7, size * 0.92, size * 0.92) }
+            }
+            a.prop(mut g, CROWD[q.to_u64()], x, base - hop, lean, size, size * (1.0 + 0.012 * sin(t * 2.0)))
+        }
+    }
+}

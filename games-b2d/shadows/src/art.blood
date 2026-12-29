@@ -1,0 +1,98 @@
+/// All pictures of the game, and the still pictures of a scene that are drawn one time.
+namespace game
+
+/// The paper of a scene is so high. It hangs a little lower than the stage floor.
+const PAPER_H: f32 = 660.0
+/// The widest scene has 3 sets. The view shows more on both sides on a wide screen.
+const MOST_W: f32 = 2580.0
+const SIDE: f32 = 230.0
+
+struct Art {
+    toys: rk.Sheet, shade: rk.Sheet, cast: rk.Sheet, stage: rk.Sheet
+    /// The toys and their shadows, in the order of NAMES. Each shadow has four grades.
+    toy: Vec<rk.Part>
+    dark: Vec<rk.Part>
+    backs: Vec<rk.Sheet>
+    look: rk.Look
+    white: b2d.Image
+    glow: b2d.Image
+    fibre: b2d.Image
+    none: rk.Part
+    far: b2d.Canvas, near: b2d.Canvas, card: b2d.Canvas, floor: b2d.Canvas
+    far_k: f32, near_k: f32, card_k: f32, floor_k: f32
+    far_w: f32, near_w: f32, card_w: f32, floor_w: f32, floor_h: f32
+}
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let toys = rk.Sheet.open(mut g, "toys")?
+    let shade = rk.Sheet.open(mut g, "shade")?
+    let cast = rk.Sheet.open(mut g, "cast")?
+    let stage = rk.Sheet.open(mut g, "stage")?
+    let toy: Vec<rk.Part> = []
+    let dark: Vec<rk.Part> = []
+    for n in NAMES {
+        toy.push(toys.part(n)?)
+        for i in 0..4u32 { dark.push(shade.part("${n}.${i}")?) }
+    }
+    // The dragon and its wing once more in white, which take the colour of a lamp.
+    for n in ["dragon", "sail"] { for i in 0..4u32 { dark.push(shade.part("${n}.${i}")?) } }
+    let backs: Vec<rk.Sheet> = []
+    for i in 1..5u32 { backs.push(rk.Sheet.open(mut g, "back${i}")?) }
+    let none = cast.part("pin")?
+    let look = rk.Look { font: g.load_font("font.ttf", 40.0)?, ink: b2d.hex(0x2A1222), paper: b2d.hex(0xFFF6E0), main: b2d.hex(0xFFC83B), box: b2d.hex(0x8C2038) }
+    let v = rk.View.of(g)
+    let (far_w, near_w, card_w, floor_w) = (v.w + 0.25 * (MOST_W - SET_W) + 60.0, v.w + 0.6 * (MOST_W - SET_W) + 80.0, MOST_W + SIDE * 2.0, v.w)
+    let floor_h = v.h - floor_y(v) + 4.0
+    let k = v.s
+    let far_k = rk.min(k, 4000.0 / far_w)
+    let near_k = rk.min(k, 4000.0 / near_w)
+    let card_k = rk.min(k, 4000.0 / card_w)
+    let floor_k = rk.min(k, 4000.0 / floor_w)
+    Art {
+        toys, shade, cast, stage, toy, dark, backs, look, white: rk.white(mut g), glow: rk.glow(mut g), fibre: fibre(mut g), none
+        far: g.make_canvas((far_w * far_k).to_u32(), (PAPER_H * far_k).to_u32()), near: g.make_canvas((near_w * near_k).to_u32(), (PAPER_H * near_k).to_u32())
+        card: g.make_canvas((card_w * card_k).to_u32(), (PAPER_H * card_k).to_u32()), floor: g.make_canvas((floor_w * floor_k).to_u32(), (floor_h * floor_k).to_u32())
+        far_k, near_k, card_k, floor_k, far_w, near_w, card_w, floor_w, floor_h
+    }
+}
+fn Art.cast_part(a: Art, name: str) -> rk.Part { a.cast.part(name) catch { _ => a.none } }
+fn Art.stage_part(a: Art, name: str) -> rk.Part { a.stage.part(name) catch { _ => a.none } }
+/// Draw a figure or a thing: its name, its place, its turn and its size.
+fn Art.put(a: Art, mut g: b2d.Game, name: str, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } { rk.put_with(mut g, a.cast_part(name), x, y, angle, sx, sy) }
+fn Art.prop(a: Art, mut g: b2d.Game, name: str, x: f32, y: f32, angle: f32, sx: f32, sy: f32) needs { b2d.Host } { rk.put_with(mut g, a.stage_part(name), x, y, angle, sx, sy) }
+fn Art.light(a: Art, mut g: b2d.Game, x: f32, y: f32, r: f32, color: b2d.Color) needs { b2d.Host } {
+    g.blend(.Add)
+    g.color(color)
+    rk.glow_at(mut g, a.glow, x, y, r)
+    g.blend(.Alpha)
+}
+
+/// A square of paper with short pale and dark fibres. It repeats.
+fn fibre(mut g: b2d.Game) -> b2d.Image needs { b2d.Host } {
+    let n = 256u64
+    let v: Vec<f32> = Vec.filled<f32>(n * n, 0.0)
+    let dice = b2d.Random.new(77)
+    for i in 0..1500u32 {
+        let (x, y) = (dice.range(0.0, 256.0), dice.range(0.0, 256.0))
+        let a = dice.range(0.0, 6.28)
+        let bend = dice.range(-0.05, 0.05)
+        let strong = if i % 2 == 0 { dice.range(0.05, 0.16) } else { -dice.range(0.05, 0.13) }
+        for _ in 0..dice.range(12.0, 46.0).to_u32() {
+            a += bend
+            x += cos(a)
+            y += sin(a)
+            let (ux, uy) = ((x + 2560.0).to_u64() % n, (y + 2560.0).to_u64() % n)
+            v[uy * n + ux] += strong
+        }
+    }
+    let px: Vec<u8> = Vec.with_capacity(n * n * 4)
+    for i in 0..n * n {
+        let k = v[i] + dice.range(-0.025, 0.025)
+        let c: u8 = if k > 0.0 { 255 } else { 60 }
+        px.push(c)
+        px.push(if k > 0.0 { 250 } else { 30 })
+        px.push(if k > 0.0 { 235 } else { 20 })
+        px.push((rk.clamp(abs(k), 0.0, 0.5) * 255.0).to_u8())
+    }
+    g.make_image(256, 256, move px)
+}

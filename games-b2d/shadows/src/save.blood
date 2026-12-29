@@ -1,0 +1,50 @@
+/// What stays after the game: the finished scenes and the stars.
+namespace game
+
+const SCENES: u64 = 20
+
+@derive(Copy)
+struct Saved {
+    /// One bit for each scene.
+    done: u32 = 0
+    star: u32 = 0
+    /// The scene that the player chose the last time.
+    at: u64 = 0
+    /// The last curtain fell.
+    ended: bool = false
+    /// True for a player, and false for a test: a test keeps nothing.
+    keeps: bool = false
+}
+fn has(bits: u32, i: u64) -> bool { bits >> i.to_u32() & 1 == 1 }
+fn with_bit(bits: u32, i: u64) -> u32 { bits | 1u32 << i.to_u32() }
+fn count(bits: u32) -> u32 { let n: u32 = 0; for i in 0..SCENES { if has(bits, i) { n += 1 } }; n }
+
+/// The first scene is open. After a scene the next two are open, so nobody gets stuck.
+fn Saved.open(s: Saved, i: u64) -> bool {
+    if i == 0 { return true }
+    for k in 0..SCENES { if has(s.done, k) && i <= k + 2 { return true } }
+    false
+}
+/// The next scene to play.
+fn Saved.next(s: Saved) -> u64 { for i in 0..SCENES { if !has(s.done, i) { return i } }; s.at }
+
+fn Saved.keep(s: Saved, mut g: b2d.Game) needs { b2d.Host } {
+    if !s.keeps { return }
+    // A full disk must not end the game.
+    g.save("shadows.txt", "shadows1 ${s.done} ${s.star} ${s.at} ${if s.ended { 1u32 } else { 0u32 }}") catch { _ => {} }
+}
+fn Saved.read(g: b2d.Game) -> Saved needs { b2d.Host } {
+    let s = Saved { keeps: true }
+    let found = g.load("shadows.txt") catch { _ => .None }
+    let text = found ?? ""
+    let f = text.trim().split(" ")
+    if f.len() != 5 || f[0] != "shadows1" { return s }
+    let n: Vec<u64> = []
+    for i in 1..5u64 { n.push(std.num.parse_u64(f[i]) catch { _ => 0 }) }
+    // A file with wrong numbers must not stop the game.
+    s.done = (n[0] % 1048576).to_u32()
+    s.star = (n[1] % 1048576).to_u32()
+    s.at = n[2] % SCENES
+    s.ended = n[3] == 1
+    s
+}

@@ -1,0 +1,94 @@
+/// The hero as a paper puppet with loose joints, and the moon with its face.
+namespace game
+
+struct Figure {
+    tail: Spring, squash: Spring, tilt: Spring, look: Spring, arm: Spring
+    blink: f32, step: f32
+    /// Seconds of a special face: 1 is glad, and 2 is a fright.
+    mood: u32, mood_for: f32
+    turn: f32
+}
+fn Figure.new() -> Figure { Figure { tail: Spring {}, squash: Spring {}, tilt: Spring {}, look: Spring {}, arm: Spring {}, blink: 1.0, step: 0.0, mood: 0, mood_for: 0.0, turn: 1.0 } }
+fn Figure.feel(mut f: Figure, mood: u32, seconds: f32) { f.mood = mood; f.mood_for = seconds }
+
+/// `reach` is the direction to the lamp while he moves it, or 9.
+fn Figure.update(mut f: Figure, g: b2d.Game, h: Hero, reach: f32, dt: f32) {
+    f.blink -= dt
+    if f.blink < -0.12 { f.blink = 1.6 + 2.4 * b2d.noise(g.time().to_f32() * 3.0, 0.3, 2) }
+    f.mood_for = rk.max(0.0, f.mood_for - dt)
+    f.turn = toward(f.turn, h.face, dt * 9.0)
+    let speed = h.vx / WALK
+    f.tail.go(-speed * 0.7 * h.face - h.vy * 0.0016, 90.0, 7.0, dt)
+    f.squash.go(if h.on == 0 { rk.clamp(-h.vy * 0.00026, -0.10, 0.14) } else { 0.0 }, 320.0, 15.0, dt)
+    f.tilt.go(if h.on == 2 { rk.clamp(h.slope * 0.4, -0.35, 0.35) } else { 0.0 } + speed * 0.07, 130.0, 14.0, dt)
+    f.arm.go(if reach < 8.0 { 1.0 } else { 0.0 }, 120.0, 14.0, dt)
+    f.step = if h.on == 0 { toward(f.step, 0.9, dt * 6.0) } else { toward(f.step, 0.0, dt * 9.0) }
+}
+/// Draw him with his feet at (x, y).
+fn Figure.draw(f: Figure, mut g: b2d.Game, a: Art, h: Hero, colors: bool, x: f32, y: f32, size: f32, reach: f32, time: f32) needs { b2d.Host } {
+    let coat = if !colors { "r" } else if h.color == 0 { "a" } else { "b" }
+    let speed = abs(h.vx) / WALK
+    let walk = h.walked * 0.115
+    let air = f.step
+    let glad = f.mood == 1 && f.mood_for > 0.0
+    let breath = sin(time * 2.6) * 0.012
+    g.color(white())
+    g.push()
+    g.move_by(x, y)
+    g.turn(f.tilt.x)
+    let flip = if abs(f.turn) < 0.15 { 0.15 * sign(f.turn) } else { f.turn }
+    let sq = 1.0 + f.squash.x + breath
+    g.scale(flip * size / rk.max(0.6, sq), size * sq)
+    let hop = if glad && h.on != 0 { abs(sin(time * 9.0)) * 9.0 } else { abs(sin(walk)) * 3.0 * speed * (1.0 - air) }
+    g.move_by(0.0, -hop)
+    let hip: f32 = -15.0
+    let shoulder = hip - 23.0
+    let neck = hip - 26.5
+    let swing = sin(walk) * 0.75 * speed * (1.0 - air)
+    // The arm behind, the legs, the coat, the arm in front.
+    let up = if glad { 2.5 + 0.3 * sin(time * 16.0) } else { air * (if h.vy > 60.0 { 2.4 + 0.25 * sin(time * 26.0) } else { 1.5 }) }
+    a.put(mut g, "arm_${coat}", -5.0, shoulder, swing + up * 0.9, 1.0, 1.0)
+    a.put(mut g, "leg", -5.0, hip - 2.0, -swing + air * 0.7, 1.0, 1.0)
+    a.put(mut g, "leg", 5.0, hip - 2.0, swing - air * 0.55, 1.0, 1.0)
+    a.put(mut g, "body_${coat}", 0.0, hip + 4.0, 0.0, 1.0, 1.0)
+    a.put(mut g, "pin", -9.0, hip - 1.0, 0.0, 1.0, 1.0)
+    let point = rk.mix(-swing - up, if reach < 8.0 { (if h.face < 0.0 { 3.14159 - reach } else { reach }) - 1.5708 } else { 0.0 }, rk.clamp(f.arm.x, 0.0, 1.0))
+    a.put(mut g, "scarf", 0.0, neck + 3.0, 0.0, 1.0, 1.0)
+    // The head nods a little, and the end of the cap swings.
+    g.push()
+    g.move_by(0.0, neck)
+    g.turn(-f.tilt.x * 0.6 + sin(time * 1.7) * 0.03 + (if air > 0.0 { rk.clamp(h.vy * 0.0004, -0.2, 0.2) } else { 0.0 }))
+    let tail = f.tail.x
+    g.push()
+    g.move_by(-9.0, -36.0)
+    g.turn(-tail * 0.8 + sin(time * 2.1) * 0.05)
+    a.put(mut g, "tail_${coat}", 0.0, 0.0, 0.0, 1.0, 1.0)
+    a.put(mut g, "pom", -25.0, 13.0, tail * 1.6, 1.0, 1.0)
+    g.pop()
+    a.put(mut g, "face", 0.0, 0.0, 0.0, 1.0, 1.0)
+    let fright = h.on == 0 && h.vy > 330.0 && !h.thrown || f.mood == 2 && f.mood_for > 0.0
+    a.put(mut g, if glad { "happy" } else if fright { "scared" } else if f.blink < 0.0 { "blink" } else { "eyes" }, f.look.x, 0.0, 0.0, 1.0, 1.0)
+    a.put(mut g, if glad { "laugh" } else if fright { "ooh" } else { "smile" }, 0.0, 0.0, 0.0, 1.0, 1.0)
+    a.put(mut g, "cap_${coat}", 0.0, 0.0, 0.0, 1.0, 1.0)
+    g.pop()
+    a.put(mut g, "arm_${coat}", 6.0, shoulder, point, 1.0, 1.0)
+    a.put(mut g, "pin", 6.0, shoulder, 0.0, 1.0, 1.0)
+    g.pop()
+}
+
+/// The moon. 0 looks, 1 laughs, 2 sleeps, 3 yawns, and 4 is glad.
+fn Art.moon(a: Art, mut g: b2d.Game, x: f32, y: f32, size: f32, turn: f32, face: u32, look: f32, cap: bool, time: f32) needs { b2d.Host } {
+    let k = size * (1.0 + 0.02 * sin(time * 2.2))
+    a.light(mut g, x, y, 118.0 * k, b2d.hex(0xFFD870).with_alpha(0.55))
+    g.color(white())
+    g.push()
+    g.move_by(x, y)
+    g.turn(turn)
+    g.scale(k, k)
+    a.put(mut g, "moon", 0.0, 0.0, 0.0, 1.0, 1.0)
+    let shut = face == 0 && b2d.noise(time * 0.9, 4.0, 3) > 0.74 && floor(time * 7.0) % 9.0 == 0.0
+    a.put(mut g, match face { 1 => "m_glad", 2 => "m_shut", 3 => "m_shut", 4 => "m_glad", _ => if shut { "m_shut" } else { "m_open" } }, look, 0.0, 0.0, 1.0, 1.0)
+    a.put(mut g, match face { 1 => "m_laugh", 3 => "m_yawn", 4 => "m_smile", 2 => "m_smile", _ => "m_smile" }, look * 0.8, 0.0, 0.0, 1.0, 1.0)
+    if cap { a.put(mut g, "m_cap", 0.0, 0.0, 0.0, 1.0, 1.0) }
+    g.pop()
+}

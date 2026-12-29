@@ -1,0 +1,268 @@
+/// The still paper of a scene: the painted sheets behind it, the ground of card, and the wooden floor. All of it lies on canvases.
+namespace game
+
+/// The colours of an act.
+@derive(Copy)
+struct Tone {
+    /// The light far from the lamp, and the colour of the paper.
+    dim: b2d.Color
+    paper: b2d.Color
+    /// The card: its tone, its shade, its pattern, and its rim.
+    card: b2d.Color, low: b2d.Color, mark: b2d.Color, rim: b2d.Color
+    /// How strong the near sheet is.
+    near: f32
+}
+fn tone(act: u64) -> Tone {
+    match act {
+        0 => Tone { dim: b2d.hex(0x9A5E54), paper: b2d.hex(0xFFE6B0), card: b2d.hex(0x2F9C94), low: b2d.hex(0x1C6C74), mark: b2d.hex(0x62C8B4), rim: b2d.hex(0xF4FFF0), near: 0.62 }
+        1 => Tone { dim: b2d.hex(0x6E7A48), paper: b2d.hex(0xF4EFAE), card: b2d.hex(0xB5643C), low: b2d.hex(0x7E3E2C), mark: b2d.hex(0xDC9058), rim: b2d.hex(0xFFF4DC), near: 0.66 }
+        2 => Tone { dim: b2d.hex(0x9C6A72), paper: b2d.hex(0xFFE3BD), card: b2d.hex(0xE8963C), low: b2d.hex(0xB8602C), mark: b2d.hex(0xFFC46A), rim: b2d.hex(0xFFF8E4), near: 0.75 }
+        _ => Tone { dim: b2d.hex(0x6A5490), paper: b2d.hex(0xECDCF6), card: b2d.hex(0x6E3F8E), low: b2d.hex(0x46265F), mark: b2d.hex(0xA06CC0), rim: b2d.hex(0xFFF2FF), near: 0.60 }
+    }
+}
+
+/// Where the paper starts on the screen, and where the floor starts.
+fn paper_y(v: rk.View) -> f32 { 40.0 + (v.h - 720.0) * 0.36 }
+fn floor_y(v: rk.View) -> f32 { paper_y(v) + 606.0 }
+
+/// Draw all still pictures of a scene.
+fn Art.scene(a: Art, mut g: b2d.Game, p: Plan) needs { b2d.Host } {
+    let t = tone(p.act)
+    let shift = [0.0f32, 430.0, 815.0, 210.0, 640.0][p.n % 5]
+    let sheet = a.backs[p.act]
+    let far = sheet.part("far${p.act + 1}") catch { _ => a.none }
+    let near = sheet.part("near${p.act + 1}") catch { _ => a.none }
+    g.begin_canvas(a.far)
+    g.reset()
+    g.clear(t.paper)
+    g.scale(a.far_k, a.far_k)
+    g.color(white())
+    a.roll(mut g, far, shift, a.far_w)
+    a.fibres(mut g, a.far_w)
+    g.end_canvas()
+    g.begin_canvas(a.near)
+    g.reset()
+    g.clear(clear_white(0.0))
+    g.scale(a.near_k, a.near_k)
+    g.color(clear_white(t.near))
+    a.roll(mut g, near, shift * 1.4, a.near_w)
+    g.end_canvas()
+    g.begin_canvas(a.card)
+    g.reset()
+    g.clear(clear_white(0.0))
+    g.scale(a.card_k, a.card_k)
+    g.move_by(SIDE, 0.0)
+    for i in 0..p.land.len() {
+        a.land(mut g, p.land[i], p.act, t, i.to_u32() + p.n.to_u32() * 7)
+        a.weave(mut g, p.land[i])
+    }
+    g.end_canvas()
+    g.reset()
+}
+/// Repeat a painted sheet from left to right. Its outer pixels stay out, so that no line shows between two copies.
+fn Art.roll(a: Art, mut g: b2d.Game, p: rk.Part, shift: f32, wide: f32) needs { b2d.Host } {
+    let x = -(shift - floor(shift / 1200.0) * 1200.0)
+    while x < wide {
+        rk.put_with(mut g, p, x, 0.0, 0.0, 1.0012, 1.0)
+        x += 1200.0
+    }
+}
+fn Art.fibres(a: Art, mut g: b2d.Game, wide: f32) needs { b2d.Host } {
+    g.color(clear_white(0.62))
+    for i in 0..(wide / 256.0).to_u32() + 1 { for j in 0..3u32 { g.image(a.fibre, i.to_f32() * 256.0, j.to_f32() * 256.0) } }
+}
+
+/// The fibres on one piece of card. They follow its upper edge.
+fn Art.weave(a: Art, mut g: b2d.Game, l: Land) needs { b2d.Host } {
+    let c = clear_white(0.6)
+    let x = l.points[0].0
+    let end = l.points[l.points.len() - 1].0
+    while x < end - 0.5 {
+        let cell = floor(x / 256.0 + 0.001)
+        let to = rk.min(end, rk.min(x + 32.0, (cell + 1.0) * 256.0))
+        let (ya, yb) = (l.top(x + 0.1) + 5.0, l.top(to - 0.1) + 5.0)
+        let low = if l.shelf { rk.min(ya, yb) + 21.0 } else { PAPER_H }
+        for j in 0..3u32 {
+            let (r0, r1) = (j.to_f32() * 256.0, rk.min(low, (j + 1).to_f32() * 256.0))
+            let (ta, tb) = (rk.max(r0, ya), rk.max(r0, yb))
+            if ta >= r1 || tb >= r1 { continue }
+            let (u0, u1) = (x - cell * 256.0, to - cell * 256.0)
+            g.quad(a.fibre, b2d.Corner { x, y: ta, u: u0, v: ta - r0, color: c }, b2d.Corner { x: to, y: tb, u: u1, v: tb - r0, color: c }, b2d.Corner { x: to, y: r1, u: u1, v: r1 - r0, color: c }, b2d.Corner { x, y: r1, u: u0, v: r1 - r0, color: c })
+        }
+        x = to
+    }
+}
+
+fn slab(mut g: b2d.Game, w: b2d.Image, x0: f32, y0: f32, x1: f32, y1: f32, low0: f32, low1: f32, top: b2d.Color, low: b2d.Color) needs { b2d.Host } {
+    g.quad(w, b2d.Corner { x: x0, y: y0, color: top }, b2d.Corner { x: x1, y: y1, color: top }, b2d.Corner { x: x1, y: low1, color: low }, b2d.Corner { x: x0, y: low0, color: low })
+}
+/// Does the card go from x0 to x1 at this height? A pattern must not hang over its side.
+fn Land.holds(l: Land, x0: f32, x1: f32, y: f32) -> bool {
+    for i in 0..5u32 {
+        let top = l.top(rk.mix(x0, x1, i.to_f32() * 0.25))
+        if top == NOTHING || top > y { return false }
+    }
+    true
+}
+/// One piece of ground from card, with a pale rim, a pattern of its act, and small things on its upper edge.
+fn Art.land(a: Art, mut g: b2d.Game, l: Land, act: u64, t: Tone, seed: u32) needs { b2d.Host } {
+    let n = l.points.len()
+    if n < 2 { return }
+    let (left, _) = l.points[0]
+    let (right, _) = l.points[n - 1]
+    let deep: f32 = if l.shelf { 26.0 } else { 700.0 }
+    let shadow = b2d.hex(0x2A1222).with_alpha(0.22)
+    for pass in 0..3u32 {
+        for i in 1..n {
+            let (x0, y0) = l.points[i - 1]
+            let (x1, y1) = l.points[i]
+            if x1 <= x0 { continue }
+            // A side is open at the end of the piece, and at a step.
+            let (a0, a1) = (if i == 1 || i >= 2 && l.points[i - 2].0 >= x0 && l.points[i - 2].1 > y0 { 1.0f32 } else { 0.0 }, if i == n - 1 || i + 1 < n && l.points[i + 1].0 <= x1 && l.points[i + 1].1 > y1 { 1.0f32 } else { 0.0 })
+            let (b0, b1) = (if l.shelf { y0 + deep } else { deep }, if l.shelf { y1 + deep } else { deep })
+            match pass {
+                0 => slab(mut g, a.white, x0 - a0 * 12.0, y0 - 8.0, x1 + a1 * 6.0, y1 - 8.0, b0 + 4.0, b1 + 4.0, shadow, shadow)
+                1 => slab(mut g, a.white, x0 - a0 * 5.0, y0 - 1.0, x1 + a1 * 5.0, y1 - 1.0, b0 + 5.0, b1 + 5.0, t.rim, t.rim)
+                _ => slab(mut g, a.white, x0, y0 + 5.0, x1, y1 + 5.0, b0, b1, t.card, if l.shelf { t.low } else { t.low.mix(t.card, 0.35) })
+            }
+        }
+    }
+    let dice = b2d.Random.new(seed.to_u64() * 31 + 5)
+    if l.shelf {
+        // A shelf hangs on two strings and has a row of small holes.
+        let x = left + 16.0
+        while x < right - 8.0 {
+            g.color(t.mark)
+            g.circle(x, l.top(x) + 16.0, 3.6)
+            x += 20.0
+        }
+        return
+    }
+    // The pattern of the act.
+    let x = left + 34.0
+    let i = 0u32
+    while x < right - 20.0 {
+        let y = l.top(x)
+        match act {
+            0 => {
+                // Stitches and buttons, as on a blanket.
+                for j in 0..5u32 {
+                    let yy = y + 46.0 + j.to_f32() * 44.0
+                    let xx = x + (if j % 2 == 0 { 0.0 } else { 22.0 })
+                    if !l.holds(xx - 13.0, xx + 13.0, yy - 13.0) { continue }
+                    g.color(t.mark.with_alpha(0.75))
+                    if (i + j) % 3 == 0 { star5(mut g, xx, yy, 9.0) } else { g.circle(xx, yy, 6.0); g.color(t.card); g.circle(xx - 2.0, yy, 1.4); g.circle(xx + 2.0, yy, 1.4) }
+                }
+                g.color(t.rim.with_alpha(0.8))
+                g.line_width(3.0)
+                stitch(mut g, l, x - 14.0, x + 4.0)
+                stitch(mut g, l, x + 14.0, rk.min(right - 6.0, x + 30.0))
+                x += 44.0
+            }
+            1 => {
+                // Roots and leaves, and grass on the edge.
+                let yy = y + dice.range(52.0, 170.0)
+                let lean_ = dice.range(-0.9, 0.9)
+                if l.holds(x - 18.0, x + 18.0, yy - 18.0) {
+                    g.color(t.mark.with_alpha(0.7))
+                    g.push()
+                    g.move_by(x, yy)
+                    g.turn(lean_)
+                    g.ellipse(0.0, 0.0, 15.0, 6.5)
+                    g.color(t.card)
+                    g.line_width(1.8)
+                    g.line(-12.0, 0.0, 13.0, 0.0)
+                    g.pop()
+                }
+                for k in 0..3u32 {
+                    let gx = x + k.to_f32() * 12.0 - 12.0
+                    let gy = l.top(gx) + 3.0
+                    if gy < 5.0 { continue }
+                    for c in 0..2u32 {
+                        let w: f32 = if c == 0 { 3.0 } else { 0.0 }
+                        g.color(if c == 0 { t.rim } else if (i + k) % 2 == 0 { b2d.hex(0x7DB648) } else { b2d.hex(0x5E9A3C) })
+                        for q in 0..3u32 {
+                            let lean = (q.to_f32() - 1.0) * 5.0 + dice.range(-0.5, 0.5)
+                            let high = if q == 1 { 15.0 } else { 11.0 }
+                            g.triangle(gx + q.to_f32() * 3.0 - 6.0 - w, gy + 4.0, gx + q.to_f32() * 3.0 - 3.0 + lean, gy - high - w * 1.6, gx + q.to_f32() * 3.0 + w, gy + 4.0)
+                        }
+                    }
+                }
+                x += 36.0
+            }
+            2 => {
+                // Scales of sand with shells.
+                for j in 0..5u32 {
+                    let yy = y + 40.0 + j.to_f32() * 30.0
+                    let xx = x + (if j % 2 == 0 { 0.0 } else { 24.0 })
+                    if !l.holds(xx - 25.0, xx + 25.0, yy - 4.0) { continue }
+                    g.color(t.mark.with_alpha(0.8))
+                    g.line_width(4.0)
+                    g.arc(xx, yy, 21.0, 0.25, 2.9)
+                }
+                if i % 3 == 1 {
+                    g.color(t.rim)
+                    g.pie(x, y + 6.0, 13.0, 3.1416, 6.2832)
+                    g.color(b2d.hex(0xFF8FA0))
+                    g.pie(x, y + 5.0, 9.5, 3.1416, 6.2832)
+                    g.color(t.rim)
+                    g.line_width(1.6)
+                    for k in 0..3u32 { let b = 3.9 + k.to_f32() * 0.8; g.line(x, y + 5.0, x + cos(b) * 9.0, y + 5.0 + sin(b) * 9.0) }
+                }
+                x += 48.0
+            }
+            _ => {
+                // Bricks, and small windows with light.
+                for j in 0..6u32 {
+                    let yy = y + 30.0 + j.to_f32() * 27.0
+                    let xx = x + (if j % 2 == 0 { -8.0 } else { 20.0 })
+                    if !l.holds(xx - 5.0, xx + 45.0, yy - 10.0) { continue }
+                    if (i * 5 + j * 3 + seed) % 11 == 4 {
+                        g.color(b2d.hex(0xFFD98A))
+                        g.round_rect(xx + 8.0, yy - 6.0, 18.0, 26.0, 9.0)
+                        g.color(t.low)
+                        g.rect(xx + 15.6, yy - 6.0, 2.6, 26.0)
+                    } else {
+                        g.color(t.mark.with_alpha(0.55))
+                        g.round_rect(xx, yy, 40.0, 14.0, 4.0)
+                    }
+                }
+                x += 56.0
+            }
+        }
+        i += 1
+    }
+}
+fn stitch(mut g: b2d.Game, l: Land, x0: f32, x1: f32) needs { b2d.Host } {
+    let (y0, y1) = (l.top(x0), l.top(x1))
+    if x1 > x0 && abs(y1 - y0) < 10.0 && y0 > 0.0 && y1 > 0.0 { g.line(x0, y0 + 20.0, x1, y1 + 20.0) }
+}
+fn star5(mut g: b2d.Game, x: f32, y: f32, r: f32) needs { b2d.Host } {
+    for i in 0..5u32 {
+        let a = i.to_f32() * 1.256637 - 1.570796
+        g.triangle(x + cos(a) * r, y + sin(a) * r, x + cos(a + 1.9) * r * 0.42, y + sin(a + 1.9) * r * 0.42, x + cos(a - 1.9) * r * 0.42, y + sin(a - 1.9) * r * 0.42)
+    }
+}
+
+/// The boards of the stage, drawn one time for this screen.
+fn Art.boards(a: Art, mut g: b2d.Game, v: rk.View) needs { b2d.Host } {
+    g.begin_canvas(a.floor)
+    g.reset()
+    g.clear(b2d.hex(0x5A2E1E))
+    g.scale(a.floor_k, a.floor_k)
+    let (w, h) = (a.floor_w, a.floor_h)
+    rk.sky(mut g, a.white, 0.0, 0.0, w, h, b2d.hex(0xB8683A), b2d.hex(0x3E1A1C))
+    g.color(b2d.hex(0x5A2418).with_alpha(0.8))
+    g.line_width(3.0)
+    for i in 0..41u32 {
+        let x = (i.to_f32() - 20.0) * 58.0
+        g.line(w * 0.5 + x, 0.0, w * 0.5 + x * (1.0 + h / 170.0), h)
+    }
+    g.color(b2d.hex(0xFFD8A0).with_alpha(0.5))
+    g.rect(0.0, 0.0, w, 4.0)
+    g.color(b2d.hex(0x2A1018))
+    g.rect(0.0, 4.0, w, 3.0)
+    g.end_canvas()
+    g.reset()
+    let _ = v
+}

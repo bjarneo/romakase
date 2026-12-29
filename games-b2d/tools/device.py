@@ -48,6 +48,7 @@ SCENES = {
     "picnic": ["long 10 100", "long 8 100", "long 9 100"],
     "pinball": ["table0", "multi1", "multi2"],
     "powder": ["zone2", "night", "race1"],
+    "shadows": ["scene 5", "scene2 18", "scene 11", "title"],
     "snails": ["work6", "work3", "work7"],
     "spin": ["way 9 5", "way 17 4", "way 24 4", "title"],
     "sumo": ["title", "arena1"],
