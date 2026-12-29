@@ -509,7 +509,7 @@ stage_image() {
         fi
       fi
 
-      OPTIONS="console=ttyS0,115200 console=tty1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 nowatchdog"
+      OPTIONS="console=ttyS0,115200 console=tty1 quiet loglevel=3 rd.udev.log_level=3 systemd.show_status=auto vt.global_cursor_default=0 nowatchdog rtw88_core.disable_lps_deep=y"
       cat >"$STAGE/boot/extlinux/extlinux.conf" <<EOF
 TIMEOUT 1
 DEFAULT romakase
