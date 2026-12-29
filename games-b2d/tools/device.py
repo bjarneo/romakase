@@ -34,6 +34,7 @@ ROMS, PICTURES = "/userdata/roms/romakase", "/userdata/media/romakase/screenshot
 # A scene with much on the screen for each game. The games explain their scenes in src/main.blood.
 SCENES = {
     "curling": ["title", "run2"],
+    "dragon": ["day5-work", "day10-work", "day15-work"],
     "farhaul": ["title", "space 2 11", "ground 0 0", "ground 16 3", "boss 9", "inside 6 0", "dock 2 1"],
     "firefly": ["title", "play 4 10 2 1 2", "feast 7 0 2"],
     "fishing": ["title", "dive 0", "dive 300", "duel 2"],

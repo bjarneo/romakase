@@ -1,0 +1,486 @@
+/// The kitchen while it runs: the dragons, the pans, the crates and the rules. It draws nothing and plays nothing:
+/// it writes events, and `fx.blood` turns them into sound and particles.
+namespace game
+
+const FLOOR_X: f32 = 338.0
+const FLOOR_TOP: f32 = 376.0
+const FLOOR_LOW: f32 = 604.0
+const COUNTER: f32 = 300.0
+/// The numbers of the seats, as a place where a dragon works.
+const SEAT: u32 = 50
+
+@derive(Copy)
+struct Dragon {
+    on: bool = false
+    x: f32 = 0.0
+    y: f32 = 480.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    face: f32 = 1.0
+    /// A thing from a crate, or a dish.
+    hold: u32 = NONE
+    dish: u32 = NONE
+    p: f32 = 0.0
+    /// Where button A works now.
+    mark: u32 = NONE
+    /// Where the breath goes: a place, and its point.
+    aim: u32 = NONE
+    ax: f32 = 0.0
+    ay: f32 = 0.0
+    breath: f32 = 0.0
+    kind: u32 = FIRE
+    a_age: f32 = 9.0
+    /// Button A went down at a pan that needs breath, so it breathes while it is down.
+    puff: bool = false
+    /// The seconds without a useful action.
+    idle: f32 = 0.0
+    step: f32 = 0.0
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    glad: f32 = 0.0
+    no: f32 = 0.0
+    /// The plan of a computer player.
+    goal: Goal = Goal {}
+    rest: f32 = 0.0
+    /// A computer child breathes too long, and it walks to a wrong place at times.
+    late: f32 = 0.0
+    stray: f32 = 0.0
+    stray_x: f32 = 0.0
+    stray_y: f32 = 0.0
+}
+@derive(Copy)
+struct Station {
+    kind: u32 = CRATE
+    on: bool = true
+    x: f32 = 0.0
+    y: f32 = 0.0
+    home: f32 = 0.0
+    what: u32 = NONE
+    has: [u32; 4] = [NONE, NONE, NONE, NONE]
+    n: u64 = 0
+    dish: u32 = NONE
+    p: f32 = 0.0
+    /// It feels breath now: from 1 down to 0.
+    hot: f32 = 0.0
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    no: f32 = 0.0
+    age: f32 = 0.0
+}
+@derive(Copy)
+struct Event { what: u32, x: f32, y: f32, k: u32 = 0, who: u32 = 0 }
+
+const E_TAKE: u32 = 0
+const E_BACK: u32 = 1
+const E_PUT: u32 = 2
+const E_NO: u32 = 3
+const E_READY: u32 = 4      // everything is in the pan
+const E_GOOD: u32 = 5
+const E_PERFECT: u32 = 6
+const E_BURNT: u32 = 7
+const E_LIFT: u32 = 8       // the dish is out of the pan
+const E_SERVE: u32 = 9
+const E_GULP: u32 = 10
+const E_JOY: u32 = 11
+const E_SAD: u32 = 12
+const E_COME: u32 = 13
+const E_LEAVE: u32 = 14
+const E_FEED: u32 = 15
+const E_PAT: u32 = 16
+const E_CLEAN: u32 = 17
+const E_STEAL: u32 = 18
+const E_GIGGLE: u32 = 19
+const E_SING: u32 = 20
+const E_BURP: u32 = 21
+const E_POP: u32 = 22       // popcorn is ready
+const E_RISE: u32 = 23      // the large pan comes
+const E_JUMP: u32 = 24      // the large dish flies
+const E_END: u32 = 25
+const E_YAWN: u32 = 26
+const E_GUST: u32 = 27
+const E_FLOWER: u32 = 28
+const E_WISH: u32 = 29
+const E_STEP: u32 = 30
+const E_CHEW: u32 = 31
+const E_ROLL: u32 = 32
+
+struct World {
+    n: u64
+    day: Day
+    dice: b2d.Random
+    /// All dishes that somebody wants on this day.
+    menu: Vec<u32>
+    d: [Dragon; 2]
+    people: u64
+    st: Vec<Station>
+    guests: [Guest; 3]
+    /// Dirty plates at each seat, from 1 to 0, and the seconds until the next guest.
+    dirt: [f32; 3]
+    gap: [f32; 3]
+    next: u64 = 0
+    /// How each guest left: 0 is not yet, 1 is glad, 2 is sad, and 3 is glad with a perfect dish.
+    ends: Vec<u32>
+    giant: Giant
+    events: Vec<Event>
+    /// The small soot animal that eats burnt food.
+    pet_x: f32 = 380.0
+    pet_y: f32 = 545.0
+    pet_vx: f32 = 0.0
+    pet_eat: f32 = 0.0
+    pet_step: f32 = 0.0
+    time: f32 = 0.0
+    /// Nobody leaves and nothing burns in the calm kitchen.
+    calm: bool = false
+    /// The fast kitchen: food cooks quicker, and it is easier to burn it.
+    fast: bool = false
+    /// More time after a day that went wrong.
+    help: f32 = 1.0
+    lean: f32 = 0.0
+    slide: f32 = 0.0
+    slide_v: f32 = 0.0
+    wind: f32 = 0.0
+    gust: u32 = 0
+    coins: u32 = 0
+    perfect: u32 = 0
+    served: u32 = 0
+    burnt: u32 = 0
+    over: bool = false
+    /// The seconds since the last guest left.
+    after: f32 = 0.0
+    party: bool = false
+}
+
+fn World.new(n: u64, people: u64, seed: u32) -> World {
+    let w = World {
+        n, day: day(n), dice: b2d.Random.new(seed.to_u64() + 7), menu: [], d: [Dragon { on: true, x: -60.0 }, Dragon { on: people > 1, x: 60.0, face: -1.0 }], people
+        st: [], guests: [Guest {}, Guest {}, Guest {}], dirt: [0.0, 0.0, 0.0], gap: [0.9, 2.2, 3.6], ends: [], giant: Giant {}, events: [], party: n == PARTY
+    }
+    if people == 1 { w.d[0].x = 0.0 }
+    if w.party { w.day.place = (seed % 3).to_u64() }
+    // Two cooks get more guests.
+    if people > 1 && n > 0 && n < DAYS {
+        let more: u64 = if n < 3 { 1 } else { 3 }
+        for i in 0..more { if w.day.feast { w.day.wishes.push(w.day.wishes[i]) } else { w.day.guests.push(w.day.guests[(i * 2 + 1) % w.day.guests.len()]) } }
+    }
+    let count = w.day.crates.len()
+    let wide: f32 = if count > 5 { 112.0 } else { 126.0 }
+    for i in 0..count {
+        let x = (i.to_f32() - (count.to_f32() - 1.0) * 0.5) * wide
+        w.st.push(Station { kind: CRATE, x, home: x, y: 676.0, what: w.day.crates[i] })
+    }
+    for p in w.day.pans { w.st.push(Station { kind: p.kind, x: p.x, home: p.x, y: p.y }) }
+    w.st.push(Station { kind: PET, x: w.pet_x, y: w.pet_y })
+    if w.day.feast {
+        w.st.push(Station { kind: BIG, on: false, x: 0.0, y: 496.0 })
+        w.giant = Giant { on: true, kind: w.day.place.to_u32() }
+    }
+    if w.party { w.day.seats = 3 }
+    for q in w.day.guests { for k in 0..q.n { w.add_menu(q.wants[k]) } }
+    for q in w.day.wishes { w.add_menu(q) }
+    if w.party { for q in [PANCAKES, TOAST, SOUP, BERRY_ICE] { w.add_menu(q) } }
+    for _ in 0..w.day.guests.len() { w.ends.push(0) }
+    w
+}
+fn World.add_menu(mut w: World, dish: u32) {
+    if dish == NONE { return }
+    for m in w.menu { if m == dish { return } }
+    w.menu.push(dish)
+}
+fn World.tell(mut w: World, what: u32, x: f32, y: f32, k: u32) { w.events.push(Event { what, x, y, k }) }
+fn World.tell_who(mut w: World, what: u32, x: f32, y: f32, k: u32, who: u64) { w.events.push(Event { what, x, y, k, who: who.to_u32() }) }
+
+// ---------------------------------------------------------------------------------------------- pans
+
+fn Station.pan(s: Station) -> bool { s.kind == STOVE || s.kind == TABLE || s.kind == BIG }
+fn Station.breath(s: Station, big: u32) -> u32 {
+    if s.kind == TABLE { return ICE }
+    if s.kind == BIG && big != NONE { return DISHES[big.to_u64()].breath }
+    FIRE
+}
+/// Everything is in it, and it needs breath.
+fn Station.raw(s: Station) -> bool { s.pan() && s.on && s.dish != NONE && s.p < GOOD_AT }
+/// Breath can still do something here.
+fn Station.breathes(s: Station) -> bool { s.pan() && s.on && s.dish != NONE && s.p < 1.0 }
+
+/// Whether a dish can come out of this pan.
+fn World.cooks(w: World, s: Station, dish: u32) -> bool {
+    if s.kind == BIG || dish >= VOLCANO { return s.kind == BIG && dish == w.day.big }
+    let d = DISHES[dish.to_u64()]
+    s.kind == STOVE && d.breath == FIRE || s.kind == TABLE && d.breath == ICE
+}
+/// Whether this dish can still come from what is in the pan.
+fn Station.leads(s: Station, dish: u32) -> bool {
+    let d = DISHES[dish.to_u64()]
+    for i in 0..s.n { if !d.has(s.has[i]) { return false } }
+    true
+}
+fn Station.holds(s: Station, thing: u32) -> bool {
+    for i in 0..s.n { if s.has[i] == thing { return true } }
+    false
+}
+/// Whether this thing fits to what is in the pan.
+fn World.fits(w: World, s: Station, thing: u32) -> bool {
+    if !s.pan() || !s.on || s.p >= GOOD_AT || s.n >= 4 || s.holds(thing) { return false }
+    if s.kind == BIG { return DISHES[w.day.big.to_u64()].has(thing) }
+    for m in w.menu { if w.cooks(s, m) && s.leads(m) && DISHES[m.to_u64()].has(thing) { return true } }
+    false
+}
+/// The dish that is complete in this pan.
+fn World.made(w: World, s: Station) -> u32 {
+    if s.kind == BIG { return if s.n == DISHES[w.day.big.to_u64()].n { w.day.big } else { NONE } }
+    for m in w.menu { if w.cooks(s, m) && s.leads(m) && DISHES[m.to_u64()].n == s.n { return m } }
+    NONE
+}
+fn Station.clear(mut s: Station) {
+    s.has = [NONE, NONE, NONE, NONE]
+    s.n = 0
+    s.dish = NONE
+    s.p = 0.0
+}
+
+// ---------------------------------------------------------------------------------------------- where a dragon works
+
+/// The point where a dragon uses a place, and the point where its breath goes.
+fn World.point(w: World, id: u32) -> (f32, f32) {
+    if id >= SEAT { return (seat_x(w.day.seats, (id - SEAT).to_u64()), 352.0) }
+    let s = w.st[id.to_u64()]
+    if s.kind == CRATE { (s.x, 628.0) } else { (s.x, s.y) }
+}
+/// How far a dragon is from a place, without the size of the place.
+fn World.far(w: World, d: Dragon, id: u32) -> f32 {
+    let (x, y) = w.point(id)
+    let wide: f32 = if id >= SEAT { 40.0 } else if w.st[id.to_u64()].kind == CRATE { 18.0 } else if w.st[id.to_u64()].kind == PET { 20.0 } else if w.st[id.to_u64()].kind == BIG { 100.0 } else { 62.0 }
+    rk.max(0.0, std.f32.hypot(rk.max(0.0, std.f32.abs(x - d.x) - wide), (y - d.y) * 1.1))
+}
+/// Whether button A does something good here with what the dragon holds.
+fn World.useful(w: World, d: Dragon, id: u32) -> bool {
+    if id >= SEAT {
+        let k = (id - SEAT).to_u64()
+        if d.dish != NONE { return done(d.p) != .Burnt && (if w.giant.on { w.giant.wants(d.dish) } else { w.guests[k].wants_dish(d.dish) }) }
+        return d.hold == NONE && w.dirt[k] > 0.0
+    }
+    let s = w.st[id.to_u64()]
+    if !s.on { return false }
+    if s.kind == CRATE { return d.dish == NONE }
+    if s.kind == PET { return d.dish != NONE && done(d.p) == .Burnt }
+    if d.hold != NONE { return w.fits(s, d.hold) }
+    // A dish goes back into a pan, but not when a guest waits for it.
+    if d.dish != NONE { return s.kind != BIG && s.n == 0 && w.cooks(s, d.dish) && !w.wanted(d.dish) }
+    s.dish != NONE && !(s.kind == BIG && s.p >= PERFECT_AT)
+}
+fn World.wanted(w: World, dish: u32) -> bool {
+    if w.giant.on { return w.giant.wants(dish) }
+    for o in w.guests { if o.wants_dish(dish) { return true } }
+    false
+}
+fn World.find_mark(w: World, d: Dragon) -> u32 {
+    let best = NONE
+    let least: f32 = 126.0
+    for i in 0..w.st.len() {
+        if !w.st[i].on { continue }
+        let id = i.to_u32()
+        let far = w.far(d, id)
+        if far > (if w.st[i].kind == CRATE { 104.0 } else { 126.0 }) { continue }
+        let (x, _) = w.point(id)
+        let k = far - (if w.useful(d, id) { 70.0 } else { 0.0 }) - (if (x - d.x) * d.face > 0.0 { 14.0 } else { 0.0 }) - (if d.mark == id { 12.0 } else { 0.0 }) + (if w.st[i].kind == PET { 30.0 } else { 0.0 })
+        if k < least { least = k; best = id }
+    }
+    for i in 0..w.day.seats {
+        let id = SEAT + i.to_u32()
+        let far = w.far(d, id)
+        if far > 104.0 || !w.giant.on && !w.guests[i].on && w.dirt[i] <= 0.0 { continue }
+        let k = far - (if w.useful(d, id) { 70.0 } else { 0.0 }) - (if d.mark == id { 12.0 } else { 0.0 })
+        if k < least { least = k; best = id }
+    }
+    best
+}
+/// Where the breath goes: the best thing near the dragon that needs it.
+fn World.find_aim(w: World, d: Dragon) -> u32 {
+    let best = NONE
+    let least: f32 = 215.0
+    for i in 0..w.st.len() {
+        let s = w.st[i]
+        if !s.breathes() || s.kind == BIG && s.p >= 0.9 { continue }
+        let id = i.to_u32()
+        let k = w.far(d, id) - (if d.aim == id { 60.0 } else { 0.0 }) - (if d.mark == id { 40.0 } else { 0.0 }) - (if (s.x - d.x) * d.face > 0.0 { 40.0 } else { 0.0 }) + (if s.p > PERFECT_AT { 50.0 } else { 0.0 })
+        if k < least { least = k; best = id }
+    }
+    if w.day.plates {
+        for i in 0..w.day.seats {
+            if w.dirt[i] <= 0.0 { continue }
+            let id = SEAT + i.to_u32()
+            let k = w.far(d, id) - (if d.aim == id { 60.0 } else { 0.0 }) - (if d.mark == id { 40.0 } else { 0.0 })
+            if k < least { least = k; best = id }
+        }
+    }
+    if w.giant.on && w.giant.dirt > 0.0 { best = SEAT + 1 }
+    best
+}
+
+// ---------------------------------------------------------------------------------------------- one step
+
+fn World.update(mut w: World, dt: f32, hands: [rk.Hand; 2]) {
+    w.time += dt
+    w.update_floor(dt)
+    for i in 0..2u64 { if w.d[i].on { w.update_dragon(i, hands[i], dt) } }
+    if w.people > 1 {
+        let (dx, dy) = (w.d[1].x - w.d[0].x, w.d[1].y - w.d[0].y)
+        let far = std.f32.hypot(dx, dy * 1.5)
+        if far < 74.0 {
+            // Two dragons push each other softly. They can always walk past each other.
+            let k = rk.min((74.0 - far) * 0.5, 62.0 * dt)
+            let (nx, ny): (f32, f32) = if far > 1.0 { (dx / far, dy * 1.5 / far) } else { (1.0, 0.0) }
+            w.d[0].x -= nx * k; w.d[0].y -= ny * k * 0.7
+            w.d[1].x += nx * k; w.d[1].y += ny * k * 0.7
+            for i in 0..2u64 { w.d[i].x = rk.clamp(w.d[i].x, -FLOOR_X, FLOOR_X); w.d[i].y = rk.clamp(w.d[i].y, FLOOR_TOP, FLOOR_LOW) }
+        }
+    }
+    for i in 0..w.st.len() {
+        let s = w.st[i]
+        s.hot = rk.max(0.0, s.hot - dt * 3.0)
+        s.no = rk.max(0.0, s.no - dt * 2.2)
+        s.sv += (-s.s * 210.0 - s.sv * 11.0) * dt
+        s.s += s.sv * dt
+        s.age += dt
+        w.st[i] = s
+    }
+    w.update_pet(dt)
+    if w.giant.on { w.update_giant(dt) } else { w.update_guests(dt) }
+    if w.over { w.after += dt }
+}
+
+/// The ship leans and the wind blows.
+fn World.update_floor(mut w: World, dt: f32) {
+    let rough = w.day.rough
+    if w.day.place == SHIP {
+        w.lean = rough * (0.72 * std.f32.sin(w.time * 0.62) + 0.34 * std.f32.sin(w.time * 1.07 + 1.0))
+        w.slide_v += (w.lean * 420.0 - w.slide * 3.2 - w.slide_v * 1.9) * dt
+        let was = w.slide
+        w.slide += w.slide_v * dt
+        if was * w.slide < 0.0 && std.f32.abs(w.slide_v) > 34.0 { w.tell(E_ROLL, 0.0, 660.0, 0) }
+    } else if w.day.place == CLOUD && rough > 0.0 {
+        // A gust comes every eleven seconds, from the left and from the right in turn.
+        let t = w.time / 11.0
+        let k = std.f32.fract(t)
+        let turn = std.f32.floor(t).to_u32()
+        let blow = rk.smooth((k - 0.45) * 7.0) * rk.smooth((0.88 - k) * 7.0)
+        w.wind = rough * blow * (if turn % 2 == 0 { 1.0 } else { -1.0 })
+        if k > 0.45 && w.gust != turn + 1 { w.gust = turn + 1; w.tell(E_GUST, 0.0, 400.0, turn % 2) }
+        w.slide_v += (w.wind * 520.0 - w.slide * 5.0 - w.slide_v * 1.6) * dt
+        w.slide += w.slide_v * dt
+    }
+    w.slide = rk.clamp(w.slide, -64.0, 64.0)
+    for i in 0..w.st.len() { if w.st[i].kind == CRATE { w.st[i].x = w.st[i].home + w.slide } }
+}
+
+fn World.update_dragon(mut w: World, i: u64, h: rk.Hand, dt: f32) {
+    let d = w.d[i]
+    let slow = 1.0 - 0.72 * d.breath
+    let speed = 315.0 * slow
+    let k = rk.ease(13.0, dt)
+    d.vx += (h.x * speed - d.vx) * k
+    d.vy += (h.y * speed * 0.86 - d.vy) * k
+    if std.f32.abs(h.x) > 0.3 && d.breath < 0.3 { d.face = if h.x > 0.0 { 1.0 } else { -1.0 } }
+    let push = w.lean * 78.0 + w.wind * 105.0
+    d.x += (d.vx + push) * dt
+    d.y += d.vy * dt
+    // Go around the things that stand on the floor.
+    for s in w.st {
+        if !s.on || !s.pan() { continue }
+        let (rx, ry): (f32, f32) = if s.kind == BIG { (132.0, 64.0) } else { (86.0, 44.0) }
+        let (dx, dy) = ((d.x - s.x) / rx, (d.y - s.y + 4.0) / ry)
+        let far = std.f32.hypot(dx, dy)
+        if far < 1.0 {
+            let (nx, ny): (f32, f32) = if far > 0.02 { (dx / far, dy / far) } else { (0.0, 1.0) }
+            d.x = s.x + nx * rx
+            d.y = s.y - 4.0 + ny * ry
+            // Slide around it, when the way goes straight at it.
+            if std.f32.abs(nx) > 0.75 && std.f32.abs(h.x) > 0.5 { d.y += (if ny >= 0.0 { 1.0 } else { -1.0 }) * 150.0 * dt }
+            if std.f32.abs(ny) > 0.75 && std.f32.abs(h.y) > 0.5 { d.x += (if nx >= 0.0 { 1.0 } else { -1.0 }) * 190.0 * dt }
+        }
+    }
+    d.x = rk.clamp(d.x, -FLOOR_X, FLOOR_X)
+    d.y = rk.clamp(d.y, FLOOR_TOP, FLOOR_LOW)
+    let go = std.f32.hypot(d.vx, d.vy)
+    let was = d.step
+    d.step += go * dt * 0.036
+    if go > 90.0 && std.f32.floor(was / 3.14159) != std.f32.floor(d.step / 3.14159) { w.tell_who(E_STEP, d.x, d.y, 0, i) }
+    d.sv += (-d.s * 190.0 - d.sv * 10.0) * dt
+    d.s += d.sv * dt
+    d.glad = rk.max(0.0, d.glad - dt * 0.9)
+    d.no = rk.max(0.0, d.no - dt * 2.4)
+    d.idle += dt
+    d.a_age += dt
+    d.mark = w.find_mark(d)
+    w.d[i] = d
+    if h.a_hit { w.act(i) }
+    if !h.a { w.d[i].puff = false }
+    w.breathe(i, h.b || w.d[i].puff, dt)
+    // Hold A at a pan that is not complete: the last thing comes back out.
+    let e = w.d[i]
+    if h.a && !e.puff && e.mark < SEAT && e.hold == NONE && e.dish == NONE && e.a_age > 0.55 && e.a_age < 0.55 + dt * 1.5 {
+        let q = e.mark.to_u64()
+        let s = w.st[q]
+        if s.pan() && s.dish == NONE && s.n > 0 {
+            s.n -= 1
+            e.hold = s.has[s.n]
+            s.has[s.n] = NONE
+            s.sv += 6.0
+            w.st[q] = s
+            w.d[i] = e
+            w.tell_who(E_TAKE, s.x, s.y - 60.0, e.hold, i)
+        }
+    }
+}
+
+/// The pet runs to a dragon that holds burnt food. Else it walks around at the edge.
+fn World.update_pet(mut w: World, dt: f32) {
+    w.pet_eat = rk.max(0.0, w.pet_eat - dt)
+    let to = 372.0 * std.f32.sin(w.time * 0.21 + 1.4)
+    let y: f32 = 548.0 + 30.0 * std.f32.sin(w.time * 0.33)
+    let quick: f32 = 60.0
+    for d in w.d {
+        if d.on && d.dish != NONE && done(d.p) == .Burnt {
+            let side: f32 = if w.pet_x > d.x { 1.0 } else { -1.0 }
+            to = d.x + side * 86.0
+            y = d.y + 6.0
+            quick = 330.0
+        }
+    }
+    if w.pet_eat > 0.0 { quick = 0.0 }
+    let (dx, dy) = (to - w.pet_x, y - w.pet_y)
+    let far = std.f32.hypot(dx, dy)
+    let go = rk.min(quick, far * 5.0)
+    w.pet_vx = if far > 1.0 { dx / far * go } else { 0.0 }
+    if far > 1.0 { w.pet_x += dx / far * go * dt; w.pet_y += dy / far * go * dt }
+    for s in w.st {
+        if !s.on || !s.pan() { continue }
+        let (rx, ry): (f32, f32) = if s.kind == BIG { (196.0, 84.0) } else { (92.0, 48.0) }
+        let (ex, ey) = ((w.pet_x - s.x) / rx, (w.pet_y - s.y) / ry)
+        let r = std.f32.hypot(ex, ey)
+        if r < 1.0 && r > 0.01 { w.pet_x = s.x + ex / r * rx; w.pet_y = s.y + ey / r * ry }
+    }
+    w.pet_step += go * dt * 0.09
+    for i in 0..w.st.len() { if w.st[i].kind == PET { w.st[i].x = w.pet_x; w.st[i].y = w.pet_y } }
+}
+
+// ---------------------------------------------------------------------------------------------- the end of a day
+
+/// How many stars the day has now: 0 to 3.
+fn World.stars(w: World) -> u32 {
+    if w.day.feast {
+        if w.giant.state != .Party { return 0 }
+        let n: u32 = 1
+        if w.giant.time < w.day.candle * w.help { n += 1 }
+        if w.perfect * 10 >= w.served * 7 { n += 1 }
+        return n
+    }
+    let (glad, sad): (u32, u32) = (0, 0)
+    for e in w.ends { if e == 2 { sad += 1 } else if e > 0 { glad += 1 } }
+    let all = w.ends.len().to_u32()
+    if glad * 2 < all { return 0 }
+    let n: u32 = 1
+    if sad == 0 || sad == 1 && all > 5 { n += 1 }
+    if sad == 0 && w.perfect * 10 >= w.served * 7 { n += 1 }
+    n
+}

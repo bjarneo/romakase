@@ -1,0 +1,336 @@
+/// What the guests do: come, wait, eat, and go home glad or sad. Nobody gets angry here.
+namespace game
+
+@derive(Copy, Eq)
+enum Mood { Come, Wait, Get, Shy, Chew, Joy, Sad, Leave }
+
+@derive(Copy)
+struct Guest {
+    on: bool = false
+    kind: u32 = GULP
+    state: Mood = .Come
+    /// The seconds in this state.
+    t: f32 = 0.0
+    wants: [u32; 3] = [NONE, NONE, NONE]
+    n: u64 = 0
+    got: [bool; 3] = [false, false, false]
+    /// From 1 down to 0.
+    patience: f32 = 1.0
+    /// What it eats now, and how good it is.
+    eats: u32 = NONE
+    p: f32 = 0.0
+    /// The worst dish so far was perfect too.
+    best: bool = true
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    no: f32 = 0.0
+    pats: u32 = 0
+    /// The long arm of the thief: how far it goes, and to which pan.
+    arm: f32 = 0.0
+    arm_to: u32 = NONE
+    arm_wait: f32 = 5.0
+    /// Its own number, for its colour and its blinking.
+    seed: f32 = 0.0
+    /// It got fire on its face: it laughs and sneezes.
+    soot: f32 = 0.0
+}
+fn Guest.go(mut o: Guest, m: Mood) { o.state = m; o.t = 0.0 }
+/// The dish that it wants next.
+fn Guest.wish(o: Guest) -> u32 {
+    for i in 0..o.n { if !o.got[i] { return o.wants[i] } }
+    NONE
+}
+fn Guest.left(o: Guest) -> u64 {
+    let n: u64 = 0
+    for i in 0..o.n { if !o.got[i] { n += 1 } }
+    n
+}
+fn Guest.wants_dish(o: Guest, dish: u32) -> bool {
+    if !o.on || o.state != .Wait && o.state != .Come { return false }
+    for i in 0..o.n { if !o.got[i] && o.wants[i] == dish { return true } }
+    false
+}
+fn Guest.serve(mut o: Guest, dish: u32, p: f32) {
+    for i in 0..o.n { if !o.got[i] && o.wants[i] == dish { o.got[i] = true; break } }
+    o.eats = dish
+    o.p = p
+    if done(p) != .Perfect { o.best = false }
+    o.go(.Get)
+}
+/// How it feels, for its face: 3 is glad, 2 is fine, 1 is bored, and 0 is sad.
+fn Guest.feels(o: Guest) -> u32 {
+    if o.patience > 0.66 { 3 } else if o.patience > 0.4 { 2 } else if o.patience > 0.2 { 1 } else { 0 }
+}
+
+/// The seconds from the counter to the mouth.
+const FLY: f32 = 0.55
+
+fn World.update_guests(mut w: World, dt: f32) {
+    let sings = false
+    for o in w.guests { if o.on && o.kind == LALA && o.state == .Wait && o.t > 1.0 { sings = true } }
+    for k in 0..w.day.seats {
+        let o = w.guests[k]
+        let x = seat_x(w.day.seats, k)
+        if !o.on {
+            if w.dirt[k] > 0.0 || w.over { continue }
+            w.gap[k] -= dt
+            if w.gap[k] <= 0.0 { w.invite(k) }
+            continue
+        }
+        o.t += dt
+        o.sv += (-o.s * 170.0 - o.sv * 9.0) * dt
+        o.s += o.sv * dt
+        o.no = rk.max(0.0, o.no - dt * 1.8)
+        o.soot = rk.max(0.0, o.soot - dt)
+        match o.state {
+            .Come => { if o.t > 0.8 { o.go(.Wait); o.sv += 5.0; w.tell_who(E_WISH, x, 150.0, o.wish(), k) } }
+            .Wait => {
+                let quick: f32 = if o.kind == DOZY { 0.6 } else { 1.0 }
+                if sings && o.kind != LALA { quick *= 0.35 }
+                if o.kind == LALA { quick *= 0.75; if std.f32.fract(o.t * 0.16) < dt * 0.16 && o.t > 1.0 { w.tell_who(E_SING, x, 130.0, 0, k) } }
+                if w.day.lesson { quick *= 0.5 }
+                o.patience -= dt * quick / (w.day.wait * w.help)
+                if w.calm { o.patience = rk.max(o.patience, 0.22) }
+                if o.patience <= 0.0 { o.arm = 0.0; o.go(.Sad); w.tell_who(E_SAD, x, 150.0, o.kind, k) }
+                else if o.kind == PINCH { w.steal(k, mut o, dt) }
+                // Fire near a face: it laughs with soot on its nose.
+                for d in w.d {
+                    if d.on && d.breath > 0.7 && d.aim == NONE && d.y < 440.0 && std.f32.abs(d.ax - x) < 130.0 && o.soot <= 0.0 && o.state == .Wait { o.soot = 2.6; o.sv += 9.0; w.tell_who(E_GIGGLE, x, 160.0, 1, k) }
+                }
+            }
+            .Get => {
+                if o.t > FLY {
+                    if o.kind == PEEP { o.go(.Shy) } else { o.go(.Chew); o.sv += 10.0; w.tell_who(E_GULP, x, 170.0, o.eats, k) }
+                }
+            }
+            .Shy => {
+                let near = false
+                for d in w.d { if d.on && std.f32.hypot(d.x - x, d.y - 330.0) < 165.0 { near = true } }
+                if near { o.t = rk.min(o.t, 0.1) }
+                if o.t > 0.6 { o.go(.Chew); o.sv += 10.0; w.tell_who(E_GULP, x, 170.0, o.eats, k) }
+            }
+            .Chew => {
+                if o.t > 0.25 && std.f32.fract(o.t * 3.2) < dt * 3.2 { w.tell_who(E_CHEW, x, 170.0, o.eats, k) }
+                if o.t > 1.45 {
+                    let coins: u32 = (if done(o.p) == .Perfect { 3 } else { 2 }) + (if o.patience > 0.5 { 1 } else { 0 })
+                    w.coins += coins
+                    w.tell_who(E_JOY, x, 150.0, coins, k)
+                    o.sv += 9.0
+                    if o.left() > 0 {
+                        // It wants more, and it has new patience.
+                        o.patience = rk.min(1.0, o.patience + 0.45)
+                        o.eats = NONE
+                        o.go(.Wait)
+                        w.tell_who(E_WISH, x, 150.0, o.wish(), k)
+                    } else { o.go(.Joy); if o.kind == CRUNCH || o.kind == GULP { w.tell_who(E_BURP, x, 150.0, o.kind, k) } }
+                }
+            }
+            .Joy => { if o.t > 1.25 { w.finish(k, if o.best { 3 } else { 1 }); o.go(.Leave); w.tell_who(E_LEAVE, x, 150.0, 1, k); if w.day.plates && o.kind != CRUNCH { w.dirt[k] = 1.0 } } }
+            .Sad => { if o.t > 2.3 { w.finish(k, 2); o.go(.Leave); w.tell_who(E_FLOWER, x, COUNTER - 20.0, 0, k) } }
+            .Leave => { if o.t > 0.6 { o.on = false; w.gap[k] = 0.9 } }
+        }
+        w.guests[k] = o
+    }
+    // The day ends when everybody was here.
+    if w.over { return }
+    if w.party {
+        // The party is over when three guests went home hungry. Guests wait a little less each time.
+        let sad: u32 = 0
+        for e in w.ends { if e == 2 { sad += 1 } }
+        w.day.wait = rk.max(26.0, 70.0 - 1.1 * w.ends.len().to_f32())
+        if sad >= 3 { w.over = true; for k in 0..3u64 { w.guests[k].on = false }; w.tell(E_END, 0.0, 200.0, 1) }
+        return
+    }
+    if w.next >= w.day.guests.len() {
+        for o in w.guests { if o.on { return } }
+        w.over = true
+        w.tell(E_END, 0.0, 200.0, w.stars())
+    }
+}
+/// Write down how a guest left. The list has the order of the plan.
+fn World.finish(mut w: World, k: u64, how: u32) {
+    if w.party { w.ends.push(how); return }
+    let n = w.guests[k].seed.to_u64()
+    if n < w.ends.len() { w.ends[n] = how }
+}
+fn World.invite(mut w: World, k: u64) {
+    let q = Plan { kind: 0, wants: [NONE, NONE, NONE], n: 0 }
+    if w.party {
+        let kind = w.dice.below(8).to_u32()
+        let n: u64 = if kind == BIT { 3 } else if kind == TWINS { 2 } else { 1 }
+        q.kind = kind
+        q.n = n
+        for i in 0..n { q.wants[i] = w.menu[w.dice.below(w.menu.len())] }
+        if n > 1 && q.wants[0] == q.wants[1] { q.wants[1] = w.menu[(w.dice.below(w.menu.len() - 1) + 1) % w.menu.len()] }
+    } else {
+        if w.next >= w.day.guests.len() { return }
+        q = w.day.guests[w.next]
+    }
+    let o = Guest { on: true, kind: q.kind, wants: q.wants, n: q.n, seed: w.next.to_f32() }
+    w.next += 1
+    w.guests[k] = o
+    w.tell_who(E_COME, seat_x(w.day.seats, k), 220.0, o.kind, k)
+}
+
+/// The long arm goes to a pan with food that is ready. A dragon beside it makes it giggle and go back.
+fn World.steal(mut w: World, k: u64, mut o: Guest, dt: f32) {
+    if o.arm_to == NONE {
+        o.arm = rk.max(0.0, o.arm - dt * 2.4)
+        o.arm_wait -= dt
+        if o.arm_wait > 0.0 || o.t < 1.0 { return }
+        for i in 0..w.st.len() {
+            let s = w.st[i]
+            if s.kind != STOVE && s.kind != TABLE || s.dish == NONE || s.p < GOOD_AT || s.p >= 1.0 || s.hot > 0.0 { continue }
+            o.arm_to = i.to_u32()
+            w.tell_who(E_GIGGLE, seat_x(w.day.seats, k), 170.0, 0, k)
+            break
+        }
+        return
+    }
+    let q = o.arm_to.to_u64()
+    let s = w.st[q]
+    if s.dish == NONE || s.hot > 0.0 { o.arm_to = NONE; o.arm_wait = 5.0; return }
+    o.arm += dt / 3.4
+    for d in w.d {
+        if d.on && w.far(d, o.arm_to) < 74.0 && o.arm > 0.25 {
+            o.arm_to = NONE
+            o.arm_wait = 8.0
+            o.sv += 9.0
+            w.tell_who(E_GIGGLE, s.x, s.y - 60.0, 2, k)
+            return
+        }
+    }
+    if o.arm >= 1.0 {
+        // It has the dish, and it pays one coin for it.
+        w.coins += 1
+        w.tell_who(E_STEAL, s.x, s.y - 60.0, s.dish, k)
+        let right = o.wants_dish(s.dish)
+        if right { if done(s.p) == .Perfect { w.perfect += 1 }; w.served += 1; o.serve(s.dish, s.p) } else { o.patience = rk.min(1.0, o.patience + 0.25) }
+        s.clear()
+        s.sv += 8.0
+        w.st[q] = s
+        o.arm_to = NONE
+        o.arm_wait = 14.0
+    }
+}
+
+// ---------------------------------------------------------------------------------------------- the giants
+
+@derive(Copy, Eq)
+enum Act { Come, Eat, Ask, Swallow, Dirty, Party }
+
+/// The guest of a feast. It fills the whole counter, and it never leaves before it is full.
+@derive(Copy)
+struct Giant {
+    on: bool = false
+    kind: u32 = 0
+    state: Act = .Come
+    t: f32 = 0.0
+    /// The seconds since it sat down, for the candle.
+    time: f32 = 0.0
+    /// Three wishes at a time.
+    want: [u32; 3] = [NONE, NONE, NONE]
+    age: [f32; 3] = [0.0, 0.0, 0.0]
+    next: u64 = 0
+    eaten: u64 = 0
+    eats: u32 = NONE
+    chew: f32 = 9.0
+    from: f32 = 0.0
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    no: f32 = 0.0
+    dirt: f32 = 0.0
+    yawn: f32 = 6.0
+}
+fn Giant.go(mut o: Giant, a: Act) { o.state = a; o.t = 0.0 }
+fn Giant.wants(o: Giant, dish: u32) -> bool {
+    if !o.on || o.state != .Eat { return false }
+    for q in o.want { if q == dish { return true } }
+    false
+}
+fn World.feed_giant(mut w: World, dish: u32, p: f32, x: f32) {
+    let o = w.giant
+    let best: u64 = 9
+    let near: f32 = 9999.0
+    for i in 0..3u64 {
+        let far = std.f32.abs(seat_x(3, i) - x)
+        if o.want[i] == dish && far < near { near = far; best = i }
+    }
+    if best < 3 { o.want[best] = NONE; o.age[best] = -0.7 }
+    o.eats = dish
+    o.chew = 0.0
+    o.from = x
+    o.eaten += 1
+    let good = done(p) == .Perfect
+    w.served += 1
+    if good { w.perfect += 1 }
+    w.coins += if good { 3 } else { 2 }
+    w.giant = o
+}
+fn World.update_giant(mut w: World, dt: f32) {
+    let o = w.giant
+    o.t += dt
+    if o.state == .Eat || o.state == .Ask { o.time += dt }
+    o.sv += (-o.s * 90.0 - o.sv * 7.0) * dt
+    o.s += o.sv * dt
+    o.no = rk.max(0.0, o.no - dt * 1.6)
+    let was = o.chew
+    o.chew += dt
+    if was < FLY && o.chew >= FLY { o.sv += 7.0; w.tell(E_GULP, 0.0, 190.0, o.eats) }
+    if was < 1.7 && o.chew >= 1.7 && o.eats != NONE { o.sv += 4.0; w.tell(E_JOY, 0.0, 170.0, 3); o.eats = NONE }
+    let all = w.day.wishes.len()
+    match o.state {
+        .Come => { if o.t > 2.6 { o.go(.Eat) } }
+        .Eat => {
+            // First one wish, then two, then three at a time.
+            let open: u64 = if o.eaten == 0 { 1 } else if o.eaten < 3 { 2 } else { 3 }
+            let now: u64 = 0
+            for i in 0..3u64 { if o.want[i] != NONE { now += 1 } }
+            for i in [1u64, 0, 2] {
+                o.age[i] += dt
+                if o.want[i] == NONE && o.age[i] > 0.0 && now < open && o.next < all {
+                    o.want[i] = w.day.wishes[o.next]
+                    o.next += 1
+                    o.age[i] = 0.0
+                    now += 1
+                    w.tell(E_WISH, seat_x(3, i), 170.0, o.want[i])
+                }
+            }
+            o.yawn -= dt
+            if o.yawn <= 0.0 && o.chew > 2.0 { o.yawn = 13.0; o.sv -= 5.0; w.tell(E_YAWN, 0.0, 170.0, o.kind) }
+            if o.eaten >= all && o.chew > 2.4 {
+                o.go(.Ask)
+                for i in 0..w.st.len() { if w.st[i].kind == BIG { let s = w.st[i]; s.on = true; s.age = 0.0; w.st[i] = s; w.tell(E_RISE, s.x, s.y, 0) } }
+                for i in 0..2u64 { if std.f32.hypot((w.d[i].x) / 150.0, (w.d[i].y - 496.0) / 74.0) < 1.0 { w.d[i].y = 590.0 } }
+            }
+        }
+        .Ask => {
+            for i in 0..w.st.len() {
+                let s = w.st[i]
+                if s.kind != BIG || s.p < 0.88 || s.hot > 0.2 { continue }
+                w.tell(E_JUMP, s.x, s.y - 90.0, w.day.big)
+                s.on = false
+                s.clear()
+                w.st[i] = s
+                o.go(.Swallow)
+            }
+        }
+        .Swallow => {
+            if o.t - dt < 1.15 && o.t >= 1.15 { o.sv += 16.0; w.tell(E_GULP, 0.0, 190.0, w.day.big); w.tell(E_BURP, 0.0, 170.0, 100) }
+            if o.t > 2.8 {
+                w.coins += 15
+                w.perfect += 1
+                w.served += 1
+                if w.day.place == CLOUD { o.dirt = 1.0; o.go(.Dirty); w.tell(E_WISH, 0.0, 170.0, NONE) } else { o.go(.Party) }
+            }
+        }
+        .Dirty => {}
+        .Party => {
+            if !w.over { w.over = true; w.giant = o; w.tell(E_END, 0.0, 200.0, w.stars()) }
+            if std.f32.fract(o.t * 0.9) < dt * 0.9 { o.sv += 7.0 }
+        }
+    }
+    let (state, dirt, time) = (o.state, o.dirt, o.t)
+    w.giant = o
+    let _ = (state, dirt, time)
+}

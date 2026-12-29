@@ -1,0 +1,47 @@
+/// The pictures, and small helpers to draw them.
+namespace game
+
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+fn white() -> b2d.Color { b2d.hex(0xFFFFFF) }
+fn col(c: u32) -> b2d.Color { b2d.hex(c) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+/// A number from 0 to 1 that is always the same for the same place.
+fn dot(i: f32, k: f32) -> f32 { let x = sin(i * 12.9898 + k * 78.233) * 4375.8547; x - std.f32.floor(x) }
+
+/// The parts of one dragon.
+struct DragonArt {
+    tail: rk.Part, body: rk.Part, knot: rk.Part, leg: rk.Part, arm: rk.Part, wing: [rk.Part; 2]
+    jaw: rk.Part, chin: rk.Part, maw: rk.Part, head: rk.Part, smile: rk.Part, lid: rk.Part, horn: [rk.Part; 3]
+}
+fn DragonArt.load(s: rk.Sheet, n: str) -> DragonArt fails { b2d.Error } {
+    DragonArt {
+        tail: s.part("${n}_tail")?, body: s.part("${n}_body")?, knot: s.part("${n}_knot")?, leg: s.part("${n}_leg")?, arm: s.part("${n}_arm")?, wing: [s.part("${n}_wing1")?, s.part("${n}_wing2")?]
+        jaw: s.part("${n}_jaw")?, chin: s.part("${n}_chin")?, maw: s.part("${n}_maw")?, head: s.part("${n}_head")?, smile: s.part("${n}_smile")?, lid: s.part("${n}_lid")?, horn: [s.part("${n}_horn1")?, s.part("${n}_horn2")?, s.part("${n}_horn3")?]
+    }
+}
+
+struct Art {
+    main: rk.Sheet
+    dragons: [DragonArt; 2]
+    hats: [rk.Part; 8]
+    eye: rk.Part, pupil: rk.Part, eye_glad: rk.Part, eye_shut: rk.Part, brow: rk.Part
+    things: [rk.Part; 14]
+    food: [rk.Part; 19]
+    pop: rk.Part, plate: rk.Part, plate_bad: rk.Part, smoke_hat: rk.Part, puff: rk.Part, steam: rk.Part
+    glow: b2d.Image
+    white: b2d.Image
+}
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.open(mut g, "art")?
+    Art {
+        dragons: [DragonArt.load(s, "d0")?, DragonArt.load(s, "d1")?]
+        hats: [s.part("hat0")?, s.part("hat1")?, s.part("hat2")?, s.part("hat3")?, s.part("hat4")?, s.part("hat5")?, s.part("hat6")?, s.part("hat7")?]
+        eye: s.part("eye")?, pupil: s.part("pupil")?, eye_glad: s.part("eye_glad")?, eye_shut: s.part("eye_shut")?, brow: s.part("brow")?
+        things: [s.part("i0")?, s.part("i1")?, s.part("i2")?, s.part("i3")?, s.part("i4")?, s.part("i5")?, s.part("i6")?, s.part("i7")?, s.part("i8")?, s.part("i9")?, s.part("i10")?, s.part("i11")?, s.part("i12")?, s.part("i13")?]
+        food: [s.part("f0")?, s.part("f1")?, s.part("f2")?, s.part("f3")?, s.part("f4")?, s.part("f5")?, s.part("f6")?, s.part("f7")?, s.part("f8")?, s.part("f9")?, s.part("f10")?, s.part("f11")?, s.part("f12")?, s.part("f13")?, s.part("f14")?, s.part("f15")?, s.part("f16")?, s.part("f17")?, s.part("f18")?]
+        pop: s.part("pop")?, plate: s.part("plate")?, plate_bad: s.part("plate_bad")?, smoke_hat: s.part("smoke_hat")?, puff: s.part("puff")?, steam: s.part("steam")?
+        glow: rk.glow(mut g), white: rk.white(mut g), main: move s
+    }
+}

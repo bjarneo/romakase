@@ -1,0 +1,180 @@
+/// Sounds. Most of them are files. The breath and the voices of the guests are made here from numbers.
+namespace game
+
+const SONGS: [str; 3] = ["m_cave.ogg", "m_ship.ogg", "m_cloud.ogg"]
+/// The music that plays now. The same song does not start again.
+struct Tune { now: str, quiet: f32 }
+fn Tune.play(mut t: Tune, mut g: b2d.Game, name: str) needs { b2d.Host } {
+    if t.now == name { return }
+    t.now = name.clone()
+    g.play_music_with(name, b2d.Song { fade: 0.5 }) catch { _ => {} }
+}
+/// After a jingle the music comes back slowly.
+fn Tune.update(mut t: Tune, mut g: b2d.Game, dt: f32) needs { b2d.Host } {
+    t.quiet = rk.max(0.0, t.quiet - dt)
+    g.music_volume(0.42 * (1.0 - 0.92 * rk.smooth(t.quiet)))
+}
+
+struct Snd {
+    take: b2d.Sound, put: b2d.Sound, back: b2d.Sound, dish: b2d.Sound, serve: b2d.Sound, no: b2d.Sound, ready: b2d.Sound, perfect: b2d.Sound, puff: b2d.Sound, rise: b2d.Sound, boing: b2d.Sound
+    coin: b2d.Sound, coin2: b2d.Sound, gulp: b2d.Sound, eat: [b2d.Sound; 3], burp: b2d.Sound, burp2: b2d.Sound, snore: b2d.Sound, ooh: b2d.Sound, cute: [b2d.Sound; 8]
+    ice: b2d.Sound, wash: b2d.Sound, bubble: b2d.Sound, splash: b2d.Sound, pop: b2d.Sound, buy: b2d.Sound, move_: b2d.Sound, choose: b2d.Sound, firework: b2d.Sound, wind: b2d.Sound
+    win: b2d.Sound, oops: b2d.Sound, sing: [b2d.Sound; 3], sad: b2d.Sound, yum: b2d.Sound, step: b2d.Sound
+    /// The breath of the two dragons: fire, ice and bubbles go on all the time, without sound until somebody blows.
+    blow: [b2d.Loop; 3]
+    loud: [f32; 3]
+    fry: b2d.Loop
+    frying: f32
+}
+
+const RATE: f32 = 22050.0
+fn push(mut v: Vec<i16>, x: f32) { v.push((rk.clamp(x, -1.0, 1.0) * 32000.0).to_i16()) }
+
+/// A voice that sings the tones of a list, each one with a soft start. `open` is the shape of the mouth.
+fn voice(mut g: b2d.Game, tones: [f32], long: f32, open: f32, slide: f32) -> b2d.Sound needs { b2d.Host } {
+    let n = (long * RATE).to_u32()
+    let data: Vec<i16> = []
+    let phase: f32 = 0.0
+    for q in 0..tones.len() {
+        for i in 0..n {
+            let t = i.to_f32() / RATE
+            let k = t / long
+            let tone = tones[q] * (1.0 + 0.012 * std.f32.sin(t * 36.0) * rk.smooth(t * 4.0)) * (1.0 + slide * k - 0.10 * rk.max(0.0, 1.0 - t * 18.0))
+            phase = std.f32.fract(phase + tone / RATE)
+            let wide = 0.5 + 0.5 * rk.smooth(t * 12.0)
+            let sum: f32 = 0.0
+            for h in 1..11u32 {
+                let hz = tone * h.to_f32()
+                if hz > 7000.0 { break }
+                let a = (hz - open * wide) / 380.0
+                let b = (hz - open * 2.4) / 640.0
+                sum += (0.26 / h.to_f32() + 0.5 * std.f32.exp(-a * a) + 0.26 * std.f32.exp(-b * b)) * std.f32.sin(phase * 6.2832 * h.to_f32())
+            }
+            push(mut data, sum * 0.55 * rk.min(1.0, t * 40.0) * rk.min(1.0, (long - t) * 12.0))
+        }
+    }
+    g.make_sound(RATE.to_i32(), 1, move data)
+}
+/// Two seconds of breath without a seam: 0 is fire, 1 is ice and 2 is bubbles.
+fn breath_loop(mut g: b2d.Game, kind: u64) -> b2d.Sound needs { b2d.Host } {
+    let n: u32 = 44100
+    let more: u32 = 4410
+    let raw: Vec<f32> = []
+    let (low, mid, slow, ring, tone): (f32, f32, f32, f32, f32) = (0.0, 0.0, 0.0, 0.0, 2200.0)
+    let phase: f32 = 0.0
+    for i in 0..n + more {
+        let t = i.to_f32() / RATE
+        let x = g.random(-1.0, 1.0)
+        let out: f32 = 0.0
+        if kind == 0 {
+            // A deep roar that flickers, with small cracks.
+            low += (x - low) * 0.045
+            mid += (x - mid) * 0.22
+            slow += (g.random(-1.0, 1.0) - slow) * 0.0016
+            if g.random(0.0, 1.0) < 0.0009 { ring = 1.0 }
+            ring *= 0.985
+            out = low * (2.9 + 26.0 * slow) + mid * 0.34 + ring * x * 0.4
+        } else if kind == 1 {
+            // Cold air, and small bells of ice.
+            low += (x - low) * 0.35
+            if g.random(0.0, 1.0) < 0.00085 { ring = 1.0; tone = 1900.0 + g.random(0.0, 2600.0) }
+            ring *= 0.99935
+            phase = std.f32.fract(phase + tone / RATE)
+            out = (x - low) * 0.24 * (0.8 + 0.2 * std.f32.sin(t * 18.85)) + ring * 0.3 * std.f32.sin(phase * 6.2832)
+        } else {
+            // Many small drops that go up in tone.
+            if g.random(0.0, 1.0) < 0.0011 { ring = 1.0; tone = 320.0 + g.random(0.0, 700.0) }
+            ring *= 0.9986
+            tone *= 1.00035
+            phase = std.f32.fract(phase + tone / RATE)
+            low += (x - low) * 0.12
+            out = ring * 0.62 * std.f32.sin(phase * 6.2832) + low * 0.22
+        }
+        raw.push(out)
+    }
+    let data: Vec<i16> = []
+    for i in 0..n {
+        let k = rk.min(1.0, i.to_f32() / more.to_f32())
+        push(mut data, raw[i.to_u64()] * k + (if i < more { raw[(n + i).to_u64()] * (1.0 - k) } else { 0.0 }))
+    }
+    g.make_sound(RATE.to_i32(), 1, move data)
+}
+
+fn Snd.load(mut g: b2d.Game) -> Snd needs { b2d.Host } fails { b2d.Error } {
+    let still = b2d.Play { volume: 0.0 }
+    let (a, b, c, fry) = (breath_loop(mut g, 0), breath_loop(mut g, 1), breath_loop(mut g, 2), g.load_sound("fire.ogg")?)
+    Snd {
+        take: g.load_sound("take.ogg")?, put: g.load_sound("put.ogg")?, back: g.load_sound("back.ogg")?, dish: g.load_sound("dish.ogg")?, serve: g.load_sound("serve.ogg")?, no: g.load_sound("no.ogg")?, ready: g.load_sound("ready.ogg")?, perfect: g.load_sound("perfect.ogg")?, puff: g.load_sound("puff.ogg")?, rise: g.load_sound("rise.ogg")?, boing: g.load_sound("boing.ogg")?
+        coin: g.load_sound("coin.ogg")?, coin2: g.load_sound("coin2.ogg")?, gulp: g.load_sound("gulp.ogg")?, eat: [g.load_sound("eat0.ogg")?, g.load_sound("eat1.ogg")?, g.load_sound("eat2.ogg")?], burp: g.load_sound("burp.ogg")?, burp2: g.load_sound("burp2.ogg")?, snore: g.load_sound("snore.ogg")?, ooh: g.load_sound("ooh.ogg")?
+        cute: [g.load_sound("cute1.ogg")?, g.load_sound("cute2.ogg")?, g.load_sound("cute3.ogg")?, g.load_sound("cute4.ogg")?, g.load_sound("cute5.ogg")?, g.load_sound("cute6.ogg")?, g.load_sound("cute7.ogg")?, g.load_sound("cute8.ogg")?]
+        ice: g.load_sound("ice.ogg")?, wash: g.load_sound("wash.ogg")?, bubble: g.load_sound("bubble.ogg")?, splash: g.load_sound("splash.ogg")?, pop: g.load_sound("pop.ogg")?, buy: g.load_sound("buy.ogg")?, move_: g.load_sound("move.ogg")?, choose: g.load_sound("choose.ogg")?, firework: g.load_sound("firework.ogg")?, wind: g.load_sound("wind.ogg")?
+        win: g.load_sound("m_win.ogg")?, oops: g.load_sound("m_oops.ogg")?
+        sing: [voice(mut g, [523.3, 659.3, 784.0], 0.26, 900.0, 0.0), voice(mut g, [784.0, 698.5, 587.3], 0.26, 950.0, 0.0), voice(mut g, [659.3, 784.0, 1046.5], 0.26, 1000.0, 0.0)]
+        sad: voice(mut g, [392.0, 311.1], 0.36, 620.0, -0.08), yum: voice(mut g, [330.0, 494.0], 0.17, 780.0, 0.10), step: g.load_sound("back.ogg")?
+        blow: [g.play_loop(a, still), g.play_loop(b, still), g.play_loop(c, still)], loud: [0.0, 0.0, 0.0], fry: g.play_loop(fry, still), frying: 0.0
+    }
+}
+/// How high the voice of each guest is.
+const VOICE: [f32; 8] = [0.72, 0.62, 1.25, 1.0, 1.5, 0.55, 1.8, 1.12]
+
+/// Play the sounds of what happened in the kitchen. `k` is how loud: the game behind the title is quiet.
+fn Snd.events(s: Snd, mut g: b2d.Game, w: World, k: f32) needs { b2d.Host } {
+    for e in w.events {
+        let pan = rk.clamp(e.x / 900.0, -0.6, 0.6)
+        let wild = g.random(0.94, 1.06)
+        let one = b2d.Play { volume: 0.6 * k, pitch: wild, pan }
+        match e.what {
+            0 => { g.play_with(s.take, one) }
+            1 => { g.play_with(s.back, one) }
+            2 => { g.play_with(s.put, b2d.Play { volume: 0.42 * k, pitch: wild, pan }); g.play_with(s.splash, b2d.Play { volume: 0.2 * k, pitch: 1.3 * wild, pan }) }
+            3 => { g.play_with(s.no, b2d.Play { volume: 0.45 * k, pitch: wild, pan }) }
+            4 => { g.play_with(s.ready, b2d.Play { volume: 0.5 * k, pitch: 1.2, pan }) }
+            5 => { if e.k < 19 && DISHES[e.k.to_u64()].breath == ICE { g.play_with(s.ice, b2d.Play { volume: 0.4 * k, pitch: 1.1 * wild, pan }) }; g.play_with(s.ready, b2d.Play { volume: 0.6 * k, pitch: 1.5, pan }) }
+            6 => { g.play_with(s.perfect, b2d.Play { volume: 0.55 * k, pan }) }
+            7 => { g.play_with(s.puff, b2d.Play { volume: 0.8 * k, pitch: 0.7, pan }); g.play_with(s.no, b2d.Play { volume: 0.5 * k, pitch: 0.6, pan }) }
+            8 => { g.play_with(s.dish, one) }
+            9 => { g.play_with(s.serve, one) }
+            10 => { g.play_with(s.gulp, b2d.Play { volume: 0.8 * k, pitch: (if w.giant.on { 0.6 } else { 1.0 }) * wild, pan }) }
+            11 => { g.play_with(s.yum, b2d.Play { volume: 0.5 * k, pitch: s.pitch(w, e), pan }); g.play_with(s.coin, b2d.Play { volume: 0.35 * k, pitch: wild, pan }) }
+            12 => { g.play_with(s.sad, b2d.Play { volume: 0.5 * k, pitch: s.pitch(w, e), pan }) }
+            13 => { g.play_with(s.cute[(e.k % 8).to_u64()], b2d.Play { volume: 0.5 * k, pitch: 0.7 + 0.3 * s.pitch(w, e), pan }) }
+            14 => { g.play_with(s.boing, b2d.Play { volume: 0.25 * k, pitch: wild, pan }) }
+            15 => { if e.k < 19 && DISHES[e.k.to_u64()].breath == ICE { g.play_with(s.ice, b2d.Play { volume: 0.4 * k, pitch: 1.1 * wild, pan }) }; g.play_with(s.eat[1], b2d.Play { volume: 0.6 * k, pitch: 1.5, pan }); g.play_with(s.cute[2], b2d.Play { volume: 0.5 * k, pitch: 1.5, pan }) }
+            16 => { g.play_with(s.cute[(e.k % 8).to_u64()], b2d.Play { volume: 0.5 * k, pitch: 1.2 * wild, pan }) }
+            17 => { g.play_with(s.wash, one); g.play_with(s.ready, b2d.Play { volume: 0.4 * k, pitch: 1.7, pan }) }
+            18 => { g.play_with(s.boing, b2d.Play { volume: 0.6 * k, pitch: 1.2, pan }) }
+            19 => { g.play_with(s.cute[(4 + e.k % 4).to_u64()], b2d.Play { volume: 0.55 * k, pitch: 1.1 * wild, pan }) }
+            20 => { g.play_with(s.sing[g.random_below(3)], b2d.Play { volume: 0.32 * k, pan }) }
+            21 => { g.play_with(if e.k == 100 { s.burp2 } else { s.burp }, b2d.Play { volume: 0.75 * k, pitch: if e.k == 100 { 0.55 } else { s.pitch(w, e) }, pan }) }
+            22 => { for i in 0..5u32 { g.play_with(s.pop, b2d.Play { volume: 0.5 * k, pitch: 0.9 + 0.17 * i.to_f32(), pan: -0.5 + 0.25 * i.to_f32() }) } }
+            23 => { g.play_with(s.rise, b2d.Play { volume: 0.7 * k, pitch: 0.8 }) }
+            24 => { g.play_with(s.firework, b2d.Play { volume: 0.7 * k }); g.play_with(s.boing, b2d.Play { volume: 0.6 * k, pitch: 0.7 }) }
+            26 => { g.play_with(s.snore, b2d.Play { volume: 0.6 * k, pitch: 0.7 }) }
+            27 => { g.play_with(s.wind, b2d.Play { volume: 0.7 * k, pan: if e.k == 0 { -0.4 } else { 0.4 } }) }
+            28 => { g.play_with(s.ooh, b2d.Play { volume: 0.4 * k, pitch: 1.2, pan }) }
+            29 => { g.play_with(s.bubble, b2d.Play { volume: 0.4 * k, pitch: 1.3 * wild, pan }) }
+            30 => { g.play_with(s.step, b2d.Play { volume: 0.10 * k, pitch: 0.7 * wild, pan }) }
+            31 => { g.play_with(s.eat[g.random_below(3)], b2d.Play { volume: 0.5 * k, pitch: if w.giant.on { 0.62 } else { s.pitch(w, e) }, pan }) }
+            32 => { g.play_with(s.dish, b2d.Play { volume: 0.12 * k, pitch: 0.6 }) }
+            _ => {}
+        }
+    }
+}
+fn Snd.pitch(s: Snd, w: World, e: Event) -> f32 { if w.giant.on || e.who > 2 { 0.62 } else { 0.6 + 0.4 * VOICE[w.guests[e.who.to_u64()].kind.to_u64()] } }
+/// The breath and the pans that cook. `k` is 0 when the game stops.
+fn Snd.breath(mut s: Snd, mut g: b2d.Game, blow: [f32; 3], k: f32, dt: f32) needs { b2d.Host } {
+    let hard: f32 = 0.0
+    for i in 0..3u64 {
+        s.loud[i] = rk.mix(s.loud[i], blow[i], rk.ease(14.0, dt))
+        hard = rk.max(hard, s.loud[i])
+        g.change_loop(s.blow[i], b2d.Play { volume: s.loud[i] * [0.55f32, 0.42, 0.5][i] * k, pitch: 0.9 + 0.12 * s.loud[i] })
+    }
+    s.frying = rk.mix(s.frying, blow[0], rk.ease(3.0, dt))
+    g.change_loop(s.fry, b2d.Play { volume: s.frying * 0.5 * k })
+}
+/// How hard each kind of breath goes now.
+fn World.blows(w: World) -> [f32; 3] {
+    let out: [f32; 3] = [0.0, 0.0, 0.0]
+    for d in w.d { if d.on && d.breath > 0.02 { let i = d.kind.to_u64() % 3; out[i] = rk.max(out[i], d.breath) } }
+    out
+}

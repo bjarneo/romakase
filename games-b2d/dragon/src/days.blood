@@ -1,0 +1,162 @@
+/// The fifteen days: who comes, what they want, and what stands in the kitchen.
+namespace game
+
+const CAVE: u64 = 0
+const SHIP: u64 = 1
+const CLOUD: u64 = 2
+const DAYS: u64 = 15
+/// The party after the last day: guests without an end.
+const PARTY: u64 = 15
+
+/// The guests.
+const GULP: u32 = 0       // eats everything, with a very large mouth
+const DOZY: u32 = 1       // sleeps while it waits
+const LALA: u32 = 2       // sings, and gives time to all
+const PINCH: u32 = 3      // has a long arm, and takes food from the pans
+const PEEP: u32 = 4       // is shy: it eats when no dragon stands near
+const CRUNCH: u32 = 5     // eats the plate too
+const BIT: u32 = 6        // is very small, and wants very much
+const TWINS: u32 = 7      // has two heads, and each one wants its own dish
+const KINDS: u64 = 8
+
+/// What stands in a kitchen.
+const CRATE: u32 = 0
+const STOVE: u32 = 1
+const TABLE: u32 = 2      // for the ice breath
+const PET: u32 = 3
+const BIG: u32 = 4        // the large pan at the end of a feast
+
+@derive(Copy)
+struct Plan {
+    kind: u32
+    wants: [u32; 3]
+    n: u64
+}
+@derive(Copy)
+struct Spot {
+    kind: u32
+    x: f32
+    y: f32
+}
+
+struct Day {
+    place: u64
+    /// How many guests sit at the counter at the same time.
+    seats: u64
+    guests: Vec<Plan>
+    pans: Vec<Spot>
+    crates: Vec<u32>
+    /// The seconds that a guest waits.
+    wait: f32
+    /// A feast has one giant guest, who wants these dishes, and then the large one.
+    feast: bool = false
+    wishes: Vec<u32>
+    big: u32 = NONE
+    /// The seconds until the candle of a feast is down.
+    candle: f32 = 0.0
+    /// The guests leave dirty plates.
+    plates: bool = false
+    /// How much the ship leans, or how hard the wind blows: 0 to 1.
+    rough: f32 = 0.0
+    /// The arrows help all the time.
+    lesson: bool = false
+}
+
+fn one(kind: u32, a: u32) -> Plan { Plan { kind, wants: [a, NONE, NONE], n: 1 } }
+fn two_(kind: u32, a: u32, b: u32) -> Plan { Plan { kind, wants: [a, b, NONE], n: 2 } }
+fn three(kind: u32, a: u32, b: u32, c: u32) -> Plan { Plan { kind, wants: [a, b, c], n: 3 } }
+fn at_(kind: u32, x: f32, y: f32) -> Spot { Spot { kind, x, y } }
+
+/// The places for pans: left, right, and in the middle of the floor.
+const LEFT: f32 = -388.0
+const RIGHT: f32 = 388.0
+
+fn day(n: u64) -> Day {
+    match n {
+        0 => Day {
+            place: CAVE, seats: 1, wait: 120.0, lesson: true, wishes: []
+            guests: [one(GULP, PANCAKES), one(DOZY, PANCAKES), one(GULP, PANCAKES)]
+            pans: [at_(STOVE, 250.0, 500.0)], crates: [BATTER]
+        }
+        1 => Day {
+            place: CAVE, seats: 2, wait: 100.0, wishes: []
+            guests: [one(GULP, TOAST), one(DOZY, PANCAKES), one(PEEP, TOAST), one(GULP, PANCAKES), one(DOZY, TOAST)]
+            pans: [at_(STOVE, LEFT, 470.0), at_(STOVE, RIGHT, 470.0)], crates: [BATTER, BREAD]
+        }
+        2 => Day {
+            place: CAVE, seats: 2, wait: 95.0, wishes: []
+            guests: [one(GULP, POPCORN), one(LALA, SOUP), one(DOZY, SOUP), one(PEEP, POPCORN), one(GULP, SOUP), one(LALA, POPCORN)]
+            pans: [at_(STOVE, LEFT, 470.0), at_(STOVE, RIGHT, 470.0)], crates: [TOMATO, CARROT, CORN]
+        }
+        3 => Day {
+            place: CAVE, seats: 3, wait: 105.0, wishes: []
+            guests: [one(GULP, PIZZA), one(PINCH, SOUP), one(LALA, PIZZA), one(PEEP, SOUP), one(DOZY, PIZZA), one(PINCH, TOAST), one(GULP, SOUP)]
+            pans: [at_(STOVE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, RIGHT, 596.0)], crates: [DOUGH, TOMATO, CHEESE, CARROT, BREAD]
+        }
+        4 => Day {
+            place: CAVE, seats: 3, wait: 100.0, feast: true, candle: 150.0
+            guests: [], wishes: [PANCAKES, PUDDING, POPCORN, PUDDING, PANCAKES, POPCORN, PUDDING, PANCAKES], big: VOLCANO
+            pans: [at_(STOVE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, LEFT, 596.0), at_(STOVE, RIGHT, 596.0)], crates: [BATTER, MILK, LAVA, CORN]
+        }
+        5 => Day {
+            place: SHIP, seats: 2, wait: 110.0, rough: 0.25, wishes: []
+            guests: [one(GULP, BERRY_ICE), one(CRUNCH, GRILLED), one(LALA, BERRY_ICE), one(DOZY, GRILLED), one(CRUNCH, BERRY_ICE), one(PEEP, GRILLED)]
+            pans: [at_(TABLE, LEFT, 480.0), at_(STOVE, RIGHT, 480.0)], crates: [MILK, BERRY, FISH]
+        }
+        6 => Day {
+            place: SHIP, seats: 3, wait: 105.0, rough: 0.55, wishes: []
+            guests: [one(PINCH, BERRY_ICE), one(GULP, BOAT), one(CRUNCH, TOAST), one(LALA, BERRY_ICE), one(PEEP, BOAT), one(GULP, TOAST), one(DOZY, BOAT)]
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(TABLE, LEFT, 596.0)], crates: [MILK, BERRY, BANANA, BREAD]
+        }
+        7 => Day {
+            place: SHIP, seats: 3, wait: 105.0, rough: 0.6, wishes: []
+            guests: [one(GULP, BURGER), three(BIT, POPS, GRILLED, POPS), one(CRUNCH, BURGER), one(LALA, POPS), one(PINCH, GRILLED), one(PEEP, BURGER)]
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, RIGHT, 596.0)], crates: [BREAD, FISH, CHEESE, BERRY, BANANA]
+        }
+        8 => Day {
+            place: SHIP, seats: 3, wait: 100.0, rough: 1.0, wishes: []
+            guests: [one(CRUNCH, PIZZA), one(GULP, BOAT), three(BIT, GRILLED, BOAT, GRILLED), one(PINCH, PIZZA), one(DOZY, BOAT), one(LALA, GRILLED), one(CRUNCH, BOAT), one(GULP, PIZZA)]
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, RIGHT, 596.0), at_(STOVE, 0.0, 500.0)], crates: [DOUGH, TOMATO, CHEESE, FISH, MILK, BANANA]
+        }
+        9 => Day {
+            place: SHIP, seats: 3, wait: 100.0, rough: 0.7, feast: true, candle: 190.0
+            guests: [], wishes: [GRILLED, BERRY_ICE, POPS, GRILLED, BOAT, BERRY_ICE, POPS, GRILLED, BOAT], big: TREASURE
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(TABLE, LEFT, 596.0), at_(STOVE, RIGHT, 596.0)], crates: [FISH, MILK, BERRY, BANANA]
+        }
+        10 => Day {
+            place: CLOUD, seats: 2, wait: 105.0, plates: true, wishes: []
+            guests: [one(GULP, OMELETTE), one(CRUNCH, TOAST), one(LALA, OMELETTE), two_(TWINS, TOAST, OMELETTE), one(DOZY, TOAST), one(GULP, OMELETTE)]
+            pans: [at_(STOVE, LEFT, 480.0), at_(STOVE, RIGHT, 480.0)], crates: [EGG, CHEESE, BREAD]
+        }
+        11 => Day {
+            place: CLOUD, seats: 3, wait: 105.0, plates: true, rough: 0.45, wishes: []
+            guests: [one(GULP, COOKIES), one(PEEP, STAR_ICE), two_(TWINS, COOKIES, OMELETTE), one(LALA, STAR_ICE), one(PINCH, COOKIES), one(CRUNCH, OMELETTE), one(DOZY, STAR_ICE)]
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, RIGHT, 596.0)], crates: [DOUGH, STAR, MILK, EGG, CHEESE]
+        }
+        12 => Day {
+            place: CLOUD, seats: 3, wait: 105.0, plates: true, rough: 0.7, wishes: []
+            guests: [one(CRUNCH, CAKE), one(GULP, POPCORN), one(LALA, CAKE), three(BIT, POPCORN, BERRY_ICE, POPCORN), two_(TWINS, CAKE, BERRY_ICE), one(PINCH, POPCORN), one(PEEP, CAKE)]
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, RIGHT, 596.0), at_(STOVE, 0.0, 500.0)], crates: [BATTER, EGG, BERRY, MILK, CORN]
+        }
+        13 => Day {
+            place: CLOUD, seats: 3, wait: 105.0, plates: true, rough: 1.0, wishes: []
+            guests: [one(GULP, SUN_SOUP), one(CRUNCH, COOKIES), two_(TWINS, SUN_SOUP, STAR_ICE), one(LALA, COOKIES), three(BIT, STAR_ICE, COOKIES, STAR_ICE), one(PINCH, SUN_SOUP), one(PEEP, COOKIES), one(GULP, STAR_ICE)]
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, RIGHT, 596.0), at_(STOVE, 0.0, 500.0)], crates: [EGG, CARROT, STAR, DOUGH, MILK]
+        }
+        14 => Day {
+            place: CLOUD, seats: 3, wait: 100.0, rough: 0.6, feast: true, candle: 230.0
+            guests: [], wishes: [COOKIES, STAR_ICE, CAKE, COOKIES, STAR_ICE, CAKE, COOKIES, STAR_ICE, CAKE], big: TOWER
+            pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, LEFT, 596.0), at_(STOVE, RIGHT, 596.0)], crates: [BATTER, EGG, BERRY, DOUGH, STAR, MILK]
+        }
+        _ => Day {
+            place: CAVE, seats: 3, wait: 70.0, plates: false, wishes: []
+            guests: [], pans: [at_(TABLE, LEFT, 440.0), at_(STOVE, RIGHT, 440.0), at_(STOVE, RIGHT, 596.0), at_(STOVE, 0.0, 500.0)], crates: [BATTER, BREAD, TOMATO, CARROT, MILK, BERRY]
+        }
+    }
+}
+/// Where the guests sit.
+fn seat_x(seats: u64, k: u64) -> f32 {
+    if seats == 1 { return 0.0 }
+    if seats == 2 { return if k == 0 { -190.0 } else { 190.0 } }
+    (k.to_f32() - 1.0) * 310.0
+}
