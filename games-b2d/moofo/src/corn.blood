@@ -1,0 +1,84 @@
+/// Pictures in the corn: the beam lies on the hill as a round light, and presses the corn flat.
+namespace game
+
+/// One point of a picture. `start` begins a new line.
+@derive(Copy)
+struct Mark { x: f32, y: f32, flat: bool = false, t: f32 = 0.0, start: bool = false }
+
+/// The points of a picture on the hill. The hill leans back, so a picture is wider than it is high.
+fn picture(kind: u64, x: f32) -> Vec<Mark> {
+    let out: Vec<Mark> = []
+    let y: f32 = -235.0
+    match kind {
+        1 => { arc(mut out, x, y, 250.0, 120.0, 30, 0.0, 6.2832); arc(mut out, x, y, 84.0, 40.0, 11, 0.0, 6.2832) }
+        2 => {
+            arc(mut out, x, y, 270.0, 130.0, 32, 0.0, 6.2832)
+            arc(mut out, x - 95.0, y - 36.0, 22.0, 12.0, 4, 0.0, 6.2832)
+            arc(mut out, x + 95.0, y - 36.0, 22.0, 12.0, 4, 0.0, 6.2832)
+            arc(mut out, x, y + 6.0, 150.0, 74.0, 12, 0.35, 2.79)
+        }
+        3 => {
+            arc(mut out, x, y + 8.0, 190.0, 108.0, 26, 0.0, 6.2832)
+            arc(mut out, x, y + 34.0, 104.0, 44.0, 11, 0.12, 3.02)
+            arc(mut out, x - 70.0, y - 22.0, 18.0, 11.0, 4, 0.0, 6.2832)
+            arc(mut out, x + 70.0, y - 22.0, 18.0, 11.0, 4, 0.0, 6.2832)
+            arc(mut out, x - 205.0, y - 92.0, 58.0, 44.0, 7, 0.9, 3.9)
+            arc(mut out, x + 205.0, y - 92.0, 58.0, 44.0, 7, -0.76, 2.24)
+        }
+        _ => {}
+    }
+    out
+}
+fn arc(mut out: Vec<Mark>, x: f32, y: f32, rx: f32, ry: f32, n: u32, from: f32, to: f32) {
+    let whole = to - from > 6.2
+    let parts = if whole { n } else { n - 1 }
+    for i in 0..n {
+        let a = from + (to - from) * i.to_f32() / parts.to_f32()
+        out.push(Mark { x: x + cos(a) * rx, y: y + sin(a) * ry, start: i == 0 })
+    }
+    if whole { out.push(Mark { x: x + cos(from) * rx, y: y + sin(from) * ry }) }
+}
+
+/// Where the light of the beam lies on the hill.
+fn Ship.spot(s: Ship) -> (f32, f32) { (s.axis(150.0), s.lamp() + 150.0) }
+
+const TUNE: [f32; 8] = [0.0, 2.0, 4.0, 7.0, 9.0, 12.0, 14.0, 16.0]
+
+fn Farm.press(mut f: Farm, dt: f32) {
+    if f.marks.len() == 0 { return }
+    f.drawn_t += dt
+    for i in 0..f.marks.len() { f.marks[i].t += dt }
+    if f.drawn { return }
+    let flat: u64 = 0
+    for i in 0..f.marks.len() {
+        let m = f.marks[i]
+        for k in 0..f.people {
+            let s = f.ships[k]
+            let (x, y) = s.spot()
+            if m.flat || s.beam < 0.5 || len(m.x - x, (m.y - y) * 1.1) > 52.0 { continue }
+            m.flat = true
+            m.t = 0.0
+            f.pressed += 1
+            f.marks[i] = m
+            f.burst(B_STRAW, 3, m.x, m.y, 170.0, 130.0, 0.8, 0.9, 0xFFFFFF)
+            f.noise(N_PRESS, m.x, 0.4, std.f32.pow(1.05946, TUNE[f.pressed % 8]))
+        }
+        if m.flat { flat += 1 }
+    }
+    f.share = flat.to_f32() / f.marks.len().to_f32()
+    // The last points come by themselves.
+    if flat * 100 >= f.marks.len() * 93 {
+        for i in 0..f.marks.len() {
+            let m = f.marks[i]
+            if !m.flat { m.flat = true; m.t = 0.0; f.marks[i] = m }
+            if i % 3 == 0 { f.burst(B_DOT, 3, m.x, m.y, 120.0, 160.0, 1.2, 1.0, 0x9CFF6A) }
+        }
+        f.drawn = true
+        f.drawn_t = 0.0
+        f.share = 1.0
+        f.shake += 6.0
+        f.noise(N_WISH, f.plan.hill, 0.8, 1.0)
+        f.score[0] += 500
+        f.pop("500", f.plan.hill, -330.0, 60.0, 0x9CFF6A)
+    }
+}

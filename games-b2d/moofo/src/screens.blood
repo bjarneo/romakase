@@ -1,0 +1,344 @@
+/// The screens around the game: the title, the map of the nights, the ships, the album, the results and the end.
+namespace game
+
+/// The name of the game. The eyes of the letters look around, and each letter breathes.
+fn View2.logo(q: View2, mut g: b2d.Game, p: Logo, x: f32, y: f32, k: f32, age: f32) needs { b2d.Host } {
+    let places: [f32; 6] = [-258.0, -126.0, 0.0, 86.0, 166.0, 290.0]
+    g.color(white())
+    for i in 0..6u64 {
+        let w = i.to_f32()
+        let up = (1.0 - rk.pop(age * 2.2 - w * 0.13)) * -260.0
+        let hop = sin(age * 2.0 - w * 0.7) * 5.0
+        let part = match i { 0 => p.m, 1 => p.o0, 2 => p.o1, 3 => p.dash, 4 => p.f, _ => p.u }
+        let py = y + k * (up + hop + (if i == 3 { -46.0 } else { 0.0 }))
+        rk.put_with(mut g, part, x + places[i] * k, py, sin(age * 1.7 + w) * 0.025 + (if i == 5 { sin(age * 1.3) * 0.06 } else { 0.0 }), k, k)
+        if i == 1 || i == 2 {
+            // Both look at the ship in the last letter, and sometimes at each other.
+            let look = sin(age * 0.6) * 11.0 + 4.0
+            let open = if std.f32.fract(age * 0.23) < 0.03 { 0.15 } else { 1.0 }
+            rk.put_with(mut g, p.pupil, x + (places[i] + look) * k, py + (-51.0 + sin(age * 0.9) * 7.0) * k, 0.0, k * 0.95, k * 0.95 * open)
+        }
+    }
+}
+@derive(Copy)
+struct Logo { m: rk.Part, o0: rk.Part, o1: rk.Part, dash: rk.Part, f: rk.Part, u: rk.Part, pupil: rk.Part }
+fn Logo.load(s: rk.Sheet) -> Logo fails { b2d.Error } {
+    Logo { m: s.part("logo_m")?, o0: s.part("logo_o0")?, o1: s.part("logo_o1")?, dash: s.part("logo_dash")?, f: s.part("logo_f")?, u: s.part("logo_u")?, pupil: s.part("logo_pupil")? }
+}
+
+/// A dark veil over the farm, so that signs can be read.
+fn veil(mut g: b2d.Game, v: rk.View, k: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(b2d.hex(0x120E3A).with_alpha(k))
+    g.rect(0.0, 0.0, v.w, v.h)
+}
+
+// ---------------------------------------------------------------------------------------------- the map of the nights
+
+const FARMS: [str; 4] = ["The meadow", "The corn", "The snow", "The park"]
+/// Where the sign of a night is on the map: four farms side by side, and the last night below.
+fn spot_of(v: rk.View, n: u64) -> (f32, f32) {
+    let x0 = v.w * 0.5 - 336.0
+    if n >= 12 { return (v.w * 0.5, 588.0) }
+    (x0 + (n / 3).to_f32() * 224.0, 222.0 + (n % 3).to_f32() * 116.0)
+}
+/// Move on the map. The hand goes to the next open night in its direction.
+fn map_step(s: Saved, at: u64, dx: i32, dy: i32) -> u64 {
+    let to = at
+    if at >= 12 { if dy < 0 { to = 5 } }
+    else if dy > 0 { to = if at % 3 == 2 { 12 } else { at + 1 } }
+    else if dy < 0 { if at % 3 > 0 { to = at - 1 } }
+    else if dx > 0 { if at < 9 { to = at + 3 } }
+    else if dx < 0 { if at >= 3 { to = at - 3 } }
+    if s.open(to) { to } else { at }
+}
+fn View2.map(q: View2, mut g: b2d.Game, v: rk.View, s: Saved, at: u64, age: f32) needs { b2d.Host } {
+    veil(mut g, v, 0.5)
+    let a = q.a
+    let title = if at < 12 { TITLES[at] } else { TITLES[12] }
+    rk.words(mut g, q.l, title, v.w * 0.5, 56.0, 50.0, white(), .Middle)
+    g.color(white())
+    rk.put_with(mut g, a.star_on, v.w - 122.0, 50.0, 0.0, 0.6, 0.6)
+    rk.words(mut g, q.l, "${s.total()}", v.w - 96.0, 50.0, 34.0, b2d.hex(0xFFE27A), .Left)
+    for k in 0..4u64 {
+        let x = v.w * 0.5 - 336.0 + k.to_f32() * 224.0
+        let here = at / 3 == k && at < 12
+        let paint = PAINTS[k]
+        g.color(ink().with_alpha(0.75))
+        g.round_rect(x - 104.0, 98.0, 208.0, 424.0, 24.0)
+        g.color(b2d.hex(paint.low).mix(b2d.hex(paint.top), 0.55).with_alpha(if here { 1.0 } else { 0.82 }))
+        g.round_rect(x - 99.0, 103.0, 198.0, 414.0, 20.0)
+        g.color(b2d.hex(paint.grass).with_alpha(0.9))
+        g.round_rect(x - 99.0, 488.0, 198.0, 29.0, 14.0)
+        rk.words(mut g, q.l, FARMS[k], x, 132.0, 27.0, white(), .Middle)
+    }
+    for n in 0..NIGHTS {
+        let (x, y) = spot_of(v, n)
+        let open = s.open(n)
+        let here = n == at
+        let big: f32 = if n == 12 { 1.2 } else { 1.0 }
+        let k = big * (if here { 1.08 + 0.04 * sin(age * 6.0) } else { 1.0 })
+        if here { g.color(b2d.hex(0xFFD34A)); g.circle(x, y, 47.0 * k) }
+        g.color(ink())
+        g.circle(x, y, 41.0 * k)
+        g.color(if open { if s.stars[n] > 0 { white() } else { white().mix(b2d.hex(0xB8FFC4), 0.5 + 0.5 * sin(age * 4.0)) } } else { b2d.hex(0x5A5690) })
+        if a.land.parts.lookup("moon") is .Some(p) { rk.put_with(mut g, p, x, y, -0.15 + n.to_f32(), 0.25 * k, 0.25 * k) }
+        if !open { g.color(white()); rk.put_with(mut g, a.lock, x, y + 2.0, 0.0, 0.95, 0.95); continue }
+        if n == 12 { a.icon(mut g, COW, 0, x, y + 6.0, 1.05 * k, age, white()) } else { rk.words(mut g, q.l, "${n + 1}", x, y - 3.0, 42.0, white(), .Middle) }
+        a.stars(mut g, s.stars[n], x, y + 40.0 * big, 0.36)
+    }
+    rk.help(mut g, q.l, v, ["A", "Fly", "B", "Back"])
+}
+
+// ---------------------------------------------------------------------------------------------- the ships
+
+fn View2.ships(q: View2, mut g: b2d.Game, v: rk.View, s: Saved, at: u64, age: f32) needs { b2d.Host } {
+    veil(mut g, v, 0.6)
+    let a = q.a
+    let cx = v.w * 0.5
+    let has = s.has(at)
+    rk.words(mut g, q.l, if has { SHIPS[at] } else { "?" }, cx, 54.0, 50.0, white(), .Middle)
+    // The one that is chosen now flies above, with a cow in its light.
+    let big = Ship { x: cx, y: 190.0 + sin(age * 1.8) * 6.0, beam: if has { 1.0 } else { 0.0 }, age, tilt: sin(age * 1.3) * 0.06, joy: if has && sin(age * 0.9) > 0.3 { 1.0 } else { 0.0 }, blink: if std.f32.fract(age * 0.3) < 0.03 { -1.0 } else { 1.0 } }
+    if has {
+        g.push()
+        g.move_by(cx, 190.0)
+        g.scale(1.15, 1.15)
+        g.move_by(-cx, -190.0)
+        q.beam(mut g, big, b2d.hex(BEAMS[at]), 390.0, false)
+        a.being(mut g, Look2 { kind: COW, skin: at, x: cx + sin(age * 1.4) * 8.0, y: 300.0 + sin(age * 2.0) * 7.0, a: sin(age * 1.1) * 0.25, air: true, walk: 1.0, step: age * 5.0, joy: 1.0, age, k: 0.9 })
+        a.ship(mut g, big, at, 0, age, 1.0)
+        g.pop()
+    } else {
+        rk.put_with(mut g, tinted(mut g, a.hulls[at], 0x17123F), cx, 190.0, 0.0, 1.5, 1.5)
+        g.color(white())
+        rk.put_with(mut g, a.lock, cx, 190.0, 0.0, 1.5, 1.5)
+        if at == 7 { rk.words(mut g, q.l, "Bring the giant cow home", cx, 300.0, 34.0, b2d.hex(0xFFE27A), .Middle) } else {
+            rk.put_with(mut g, a.star_on, cx - 62.0, 300.0, 0.0, 0.8, 0.8)
+            rk.words(mut g, q.l, "${s.total()} / ${PRICE[at]}", cx - 24.0, 298.0, 42.0, b2d.hex(0xFFE27A), .Left)
+        }
+    }
+    for i in 0..8u64 {
+        let (x, y) = (cx - 330.0 + (i % 4).to_f32() * 220.0, 452.0 + (i / 4).to_f32() * 122.0)
+        let here = i == at
+        if here { g.color(b2d.hex(0xFFD34A)); g.round_rect(x - 104.0, y - 56.0, 208.0, 112.0, 24.0) }
+        g.color(ink())
+        g.round_rect(x - 99.0, y - 51.0, 198.0, 102.0, 21.0)
+        g.color(b2d.hex(if here { 0x5A4FB8 } else { 0x3B3480 }))
+        g.round_rect(x - 94.0, y - 46.0, 188.0, 92.0, 18.0)
+        if s.has(i) { g.color(white()); rk.put_with(mut g, a.hulls[i], x, y + (if here { sin(age * 4.0) * 4.0 } else { 0.0 }), 0.0, 0.88, 0.88) }
+        else { rk.put_with(mut g, tinted(mut g, a.hulls[i], 0x1C1648), x, y, 0.0, 0.88, 0.88); g.color(white()); rk.put_with(mut g, a.lock, x + 74.0, y + 26.0, 0.0, 0.7, 0.7) }
+        for p in 0..2u64 {
+            if s.looks[p] != i { continue }
+            let px = x - 72.0 + p.to_f32() * 34.0
+            g.color(ink())
+            g.circle(px, y - 30.0, 18.0)
+            g.color(b2d.hex(SIDES[p]))
+            g.circle(px, y - 30.0, 14.0)
+            rk.plain(mut g, q.l, "${p + 1}", px, y - 31.0, 22.0, white(), .Middle)
+        }
+    }
+    rk.help(mut g, q.l, v, ["A", "Player 1", "X", "Player 2", "B", "Back"])
+}
+/// The same picture in one dark colour: `color` multiplies, so a dark colour hides what is on it.
+fn tinted(mut g: b2d.Game, p: rk.Part, color: u32) -> rk.Part { g.color(b2d.hex(color)); p }
+
+// ---------------------------------------------------------------------------------------------- the album
+
+fn View2.album(q: View2, mut g: b2d.Game, v: rk.View, s: Saved, age: f32) needs { b2d.Host } {
+    veil(mut g, v, 0.6)
+    let n: u32 = 0
+    for i in 0..KINDS { if (s.met >> i) % 2 == 1 { n += 1 } }
+    rk.words(mut g, q.l, "Who came along?", v.w * 0.5, 52.0, 48.0, white(), .Middle)
+    rk.words(mut g, q.l, "${n} / ${KINDS}", v.w - 40.0, 52.0, 32.0, b2d.hex(0xFFE27A), .Right)
+    for i in 0..KINDS {
+        let (x, y) = (v.w * 0.5 - 396.0 + (i % 7).to_f32() * 132.0, 178.0 + (i / 7).to_f32() * 182.0)
+        let got = (s.met >> i) % 2 == 1
+        g.color(ink())
+        g.round_rect(x - 61.0, y - 76.0, 122.0, 160.0, 20.0)
+        g.color(b2d.hex(if got { 0x4A6AC8 } else { 0x2F2A6A }))
+        g.round_rect(x - 56.0, y - 71.0, 112.0, 150.0, 17.0)
+        if got {
+            g.color(b2d.hex(0x6CFF8C).with_alpha(0.22))
+            g.ellipse(x, y + 36.0, 46.0, 12.0)
+            let k = rk.min(1.0, 92.0 / rk.max(KIND[i].w * 1.25, KIND[i].h * 1.15))
+            q.a.any(mut g, Look2 { kind: i, x: x - (if KIND[i].beast { 5.0 } else { 0.0 }), y: y + 4.0 - abs(sin(age * 2.0 + i.to_f32())) * 5.0, k, age: age + i.to_f32(), joy: if sin(age * 0.7 + i.to_f32() * 1.3) > 0.0 { 1.0 } else { 0.0 }, step: age * 5.0, walk: if i == TOILET { 0.5 + 0.5 * sin(age) } else { 0.0 } })
+        } else { rk.words(mut g, q.l, "?", x, y - 6.0, 66.0, b2d.hex(0x7A74C0), .Middle) }
+        if got {
+            // A long name gets a little smaller, so that it stays on its card.
+            g.font(q.l.font.sized(22.0))
+            let size = rk.min(22.0, 22.0 * 108.0 / rk.max(1.0, g.text_width(NAMES[i])))
+            rk.words(mut g, q.l, NAMES[i], x, y + 60.0, size, white(), .Middle)
+        }
+    }
+    rk.help(mut g, q.l, v, ["B", "Back"])
+}
+
+// ---------------------------------------------------------------------------------------------- the results
+
+/// The card after a night. `fresh` is a ship that is new now, or 99.
+fn View2.card(q: View2, mut g: b2d.Game, v: rk.View, f: Farm, age: f32, menu: rk.Menu, lines: [str], fresh: u64) needs { b2d.Host } {
+    let a = q.a
+    veil(mut g, v, 0.35 * rk.min(1.0, age * 2.0))
+    let x = v.w * 0.5
+    let k = rk.pop(age * 2.4)
+    g.push()
+    g.move_by(x, 200.0)
+    g.scale(k, k)
+    rk.panel(mut g, q.l, -330.0, -176.0, 660.0, 330.0, b2d.hex(0x4A3FA0))
+    rk.words(mut g, q.l, if f.plan.giant { "The giant cow flies" } else { "Everybody is on board" }, 0.0, -136.0, 42.0, white(), .Middle)
+    let got: [bool; 3] = [true, !f.late, f.wished]
+    for i in 0..3u64 {
+        let w = i.to_f32()
+        let sx = (w - 1.0) * 200.0
+        let t = age - 0.45 - w * 0.4
+        let here = got[i] && t > 0.0
+        g.color(white())
+        let z = if here { 1.45 * rk.pop(t * 3.0) } else { 1.45 }
+        rk.put_with(mut g, if here { a.star_on } else { a.star_off }, sx, -50.0 + (if here { sin(age * 3.0 + w) * 3.0 } else { 0.0 }), if here { sin(age * 2.0 + w) * 0.06 } else { 0.0 }, z, z)
+        // Why: the mother ship is full, the moon still shone, and the wish.
+        g.color(ink().with_alpha(0.5))
+        g.circle(sx, 52.0, 42.0)
+        g.color(white())
+        match i {
+            0 => { rk.put_with(mut g, a.mother, sx, 42.0, 0.0, 0.10, 0.10); rk.put_with(mut g, a.hatch_front, sx, 34.0, 0.0, 0.15, 0.15) }
+            1 => if a.land.parts.lookup("moon") is .Some(p) { rk.put_with(mut g, p, sx, 52.0, -0.15, 0.19, 0.19) }
+            _ => q.wish_icon(mut g, f.plan, sx, 52.0, f.time)
+        }
+    }
+    rk.words(mut g, q.l, "${f.score[0]}", 0.0, 118.0, 38.0, b2d.hex(0xFFE27A), .Middle)
+    g.pop()
+    if fresh < 8 && age > 1.9 {
+        let z = rk.pop((age - 1.9) * 2.4)
+        g.push()
+        g.move_by(x, 398.0)
+        g.scale(z, z)
+        rk.panel(mut g, q.l, -200.0, -38.0, 400.0, 76.0, b2d.hex(0x2F9A6A))
+        rk.words(mut g, q.l, "New ship", -176.0, -2.0, 34.0, white(), .Left)
+        g.color(white())
+        rk.put_with(mut g, a.hulls[fresh], 104.0, -2.0, sin(age * 3.0) * 0.08, 0.95, 0.95)
+        g.pop()
+    }
+    if age > 1.7 { menu.draw(mut g, q.l, lines, x, MENU_Y) }
+}
+const MENU_Y: f32 = 486.0
+
+/// The result of two ships against each other.
+fn View2.result(q: View2, mut g: b2d.Game, v: rk.View, f: Farm, age: f32, menu: rk.Menu, robot: bool) needs { b2d.Host } {
+    veil(mut g, v, 0.4 * rk.min(1.0, age * 2.0))
+    let x = v.w * 0.5
+    let (a, b) = (f.score[0], f.score[1])
+    let k = rk.pop(age * 2.4)
+    g.push()
+    g.move_by(x, 230.0)
+    g.scale(k, k)
+    rk.panel(mut g, q.l, -330.0, -196.0, 660.0, 380.0, b2d.hex(if a == b { 0x4A3FA0 } else if a > b { 0xD06A3A } else { 0x6A4AC8 }))
+    let who = if a == b { "Both win" } else if a > b { "Player 1 wins" } else if robot { "The computer wins" } else { "Player 2 wins" }
+    rk.words(mut g, q.l, who, 0.0, -150.0, 52.0, white(), .Middle)
+    for i in 0..2u64 {
+        let w: f32 = if i == 0 { -160.0 } else { 160.0 }
+        let won = f.score[i] >= f.score[1 - i]
+        let s = Ship { x: w, y: 4.0 - (if won { abs(sin(age * 4.0)) * 22.0 } else { 0.0 }), joy: if won { 1.0 } else { 0.0 }, blink: if std.f32.fract(age * 0.3) < 0.04 { -1.0 } else { 1.0 }, tilt: if won { sin(age * 4.0) * 0.12 } else { 0.0 } }
+        q.a.ship(mut g, s, q.looks[i], i, age, 1.1)
+        rk.words(mut g, q.l, "${(f.score[i].to_f32() * rk.smooth(age * 0.9)).to_u32()}", w, 98.0, 54.0, b2d.hex(0xFFE27A), .Middle)
+    }
+    g.pop()
+    if age > 1.2 { menu.draw(mut g, q.l, ["Again", "Other farm", "Main menu"], x, MENU_Y) }
+}
+
+/// The four farms where two ships play against each other.
+fn View2.places(q: View2, mut g: b2d.Game, v: rk.View, at: u64, age: f32) needs { b2d.Host } {
+    veil(mut g, v, 0.55)
+    rk.words(mut g, q.l, "Where?", v.w * 0.5, 80.0, 60.0, white(), .Middle)
+    for k in 0..4u64 {
+        let (x, y) = (v.w * 0.5 + (if k % 2 == 0 { -215.0 } else { 215.0 }), if k < 2 { 246.0f32 } else { 484.0 })
+        let here = k == at
+        let paint = PAINTS[k]
+        let z = if here { 1.03 + 0.015 * sin(age * 5.0) } else { 0.96 }
+        g.push()
+        g.move_by(x, y)
+        g.scale(z, z)
+        g.color(b2d.hex(if here { 0xFFD34A } else { rk.INK }))
+        g.round_rect(-203.0, -108.0, 406.0, 216.0, 28.0)
+        g.color(b2d.hex(paint.low).mix(b2d.hex(paint.top), 0.4))
+        g.round_rect(-195.0, -100.0, 390.0, 200.0, 22.0)
+        g.color(b2d.hex(paint.grass))
+        g.round_rect(-195.0, 60.0, 390.0, 40.0, 20.0)
+        g.rect(-195.0, 58.0, 390.0, 18.0)
+        let names: [str; 2] = match k { 0 => ["house", "tree0"], 1 => ["corn0", "sunflower"], 2 => ["cabin", "spruce"], _ => ["castle", "lamp"] }
+        for i in 0..2u64 { if q.a.land.parts.lookup(names[i]) is .Some(p) { g.color(white()); let size: f32 = if k == 3 { 0.5 } else if k == 1 { 0.74 } else { 0.64 }; rk.put_with(mut g, p, if i == 0 { -88.0 } else { 118.0 }, 62.0, 0.0, size, size) } }
+        q.a.being(mut g, Look2 { kind: if k == 2 { SHEEP } else if k == 3 { PIG } else { COW }, skin: k, x: 34.0, y: 36.0 - (if here { abs(sin(age * 5.0)) * 16.0 } else { 0.0 }), k: 0.85, age, joy: if here { 1.0 } else { 0.0 } })
+        rk.words(mut g, q.l, FARMS[k], 0.0, -72.0, 36.0, white(), .Middle)
+        g.pop()
+    }
+    rk.help(mut g, q.l, v, ["A", "Play", "B", "Back"])
+}
+
+// ---------------------------------------------------------------------------------------------- the end
+
+/// The cow jumps over the moon, and everybody goes on holiday.
+fn View2.ending(q: View2, mut g: b2d.Game, v: rk.View, s: Scenery, age: f32, n: u32) needs { b2d.Host } {
+    let a = q.a
+    v.hud(mut g)
+    g.color(white())
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, v.h, b2d.hex(0x0E0F40), b2d.hex(0x7A55C0))
+    if a.land.parts.lookup("star") is .Some(p) {
+        for t in s.stars {
+            let x = t.x * v.w - age * 9.0 * t.size
+            g.color(b2d.hex(0xFFF6D8).with_alpha(0.5 + 0.5 * sin(age * 2.0 + t.angle * 2.0)))
+            rk.put_with(mut g, p, x - std.f32.floor(x / v.w) * v.w, t.y * v.h * 1.5, 0.0, t.size, t.size)
+        }
+    }
+    let (mx, my) = (v.w * 0.5, v.h * 0.47)
+    g.blend(.Add)
+    g.color(b2d.hex(0xFFDF9A).with_alpha(0.5))
+    rk.glow_at(mut g, a.glow, mx, my, 440.0)
+    g.blend(.Alpha)
+    if a.land.parts.lookup("moon") is .Some(p) { g.color(white()); rk.put_with(mut g, p, mx, my, -0.15 + age * 0.01, 1.35, 1.35) }
+    // The cow goes over the moon in a bow, with the farmer at its tail.
+    let k = std.f32.fract(age / 7.0) * 1.3 - 0.15
+    let (x, y) = (mx - 620.0 + 1240.0 * k, my + 40.0 - 330.0 * sin(rk.clamp(k, 0.0, 1.0) * 3.1416))
+    let turn = -0.6 + 1.2 * k
+    a.beast(mut g, a.giant, Look2 { kind: COW, x, y, a: turn, k: 2.3, step: age * 7.0, walk: 1.0, air: true, joy: 1.0, age })
+    let (sa, ca) = std.f32.sin_cos(turn)
+    a.being(mut g, Look2 { kind: FARMER, x: x - 150.0 * ca - 20.0 * sa, y: y - 150.0 * sa + 20.0 * ca, a: turn + sin(age * 3.0) * 0.3, k: 0.72, air: true, walk: 1.0, step: age * 9.0, joy: 1.0, age, wear: 3 })
+    // The mother ship goes by with all of them.
+    let m = Mother { guests: [PIG, SHEEP, COW, CHICKEN, GOAT, BULL, DOG], skins: [30, 40, 11, 0, 20, 0, 30] }
+    let my2 = v.h - 292.0 + sin(age * 1.2) * 8.0
+    let bx = mx + sin(age * 0.5) * 60.0
+    g.push()
+    g.move_by(bx, my2)
+    g.scale(0.86, 0.86)
+    g.turn(sin(age * 0.9) * 0.02)
+    g.color(white())
+    rk.put(mut g, a.hatch_back, 0.0, 0.0)
+    a.being(mut g, Look2 { kind: CALF, x: 0.0, y: -18.0 - abs(sin(age * 4.0)) * 14.0, joy: 1.0, age, air: true, walk: 1.0, step: age * 8.0 })
+    g.color(white())
+    rk.put(mut g, a.mother, 0.0, 52.0)
+    for w in 0..7u64 {
+        let wx = -246.0 + 82.0 * w.to_f32()
+        let wy = 118.0 + wx * wx / 8100.0 * 1.6
+        a.bust(mut g, Look2 { kind: m.guests[w], skin: m.skins[w] % 10, wear: (m.skins[w] / 10).to_u32(), age: age + w.to_f32(), look: if w < 4 { 1.0 } else { -1.0 }, joy: 1.0 }, wx, wy + 12.0 - abs(sin(age * 5.0 + w.to_f32())) * 7.0, 0.6)
+        g.color(white())
+        rk.put(mut g, a.frame, wx, wy)
+    }
+    rk.put(mut g, a.hatch_front, 0.0, 0.0)
+    g.pop()
+    // Two small ships fly along and draw loops.
+    for i in 0..2u64 {
+        let w = age * 1.1 + i.to_f32() * 3.1416
+        a.ship(mut g, Ship { x: bx + cos(w) * 390.0, y: my2 - 40.0 + sin(w * 2.0) * 60.0, joy: 1.0, tilt: cos(w * 2.0) * 0.2, vx: -sin(w) * 300.0 }, q.looks[i], i, age, 0.74)
+    }
+    for i in 0..26u32 {
+        // Paper and stars rain down.
+        let w = i.to_f32()
+        let px = w * 97.3 + sin(age * 1.4 + w) * 40.0
+        let py = w * 53.0 + age * (60.0 + (i % 5).to_f32() * 16.0)
+        g.color(b2d.hex([0xFF8FB0u32, 0xFFE27A, 0x8FE8FF, 0x9CFF6A, 0xC4A0FF][(i % 5).to_u64()]))
+        rk.put_with(mut g, a.bits[if i % 6 == 0 { 1u64 } else { 10 }], px - std.f32.floor(px / v.w) * v.w, py - std.f32.floor(py / (v.h + 60.0)) * (v.h + 60.0) - 30.0, age * 2.0 + w, 1.5, 1.5 * cos(age * 3.0 + w))
+    }
+    let row = rk.clamp(age / 4.5, 0.0, 3.99).to_u64()
+    let lines: [str; 4] = ["All cows are on board", "Holiday on the moon", "You got ${n} stars", "The end. Moo!"]
+    rk.words(mut g, q.l, lines[row], mx, 62.0, 56.0, white(), .Middle)
+    if age > 4.0 { rk.help(mut g, q.l, v, ["A", "Go on"]) }
+}

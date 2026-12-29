@@ -1,0 +1,61 @@
+/// Everything that a beam can lift: how large and how heavy it is, and what it gives.
+namespace game
+
+const COW: u64 = 0
+const CALF: u64 = 1
+const SHEEP: u64 = 2
+const PIG: u64 = 3
+const CHICKEN: u64 = 4
+const BULL: u64 = 5
+const GOAT: u64 = 6
+const DOG: u64 = 7
+const FARMER: u64 = 8
+const HAY: u64 = 9
+const TRACTOR: u64 = 10
+const SCARE: u64 = 11
+const TOILET: u64 = 12
+const SNOWMAN: u64 = 13
+const SLEDGE: u64 = 14
+const CAN: u64 = 15
+const PUMPKIN: u64 = 16
+const BENCH: u64 = 17
+const ICECART: u64 = 18
+const TAXI: u64 = 19
+const BOTTLE: u64 = 20
+const KINDS: u64 = 21
+
+/// `heavy` slows the lift and the ship. `bounce` is how much it jumps after a fall. `high` is its place in a tower.
+@derive(Copy)
+struct Kind { w: f32, h: f32, heavy: f32, points: u32, beast: bool, walk: f32, bounce: f32, round: f32, high: f32 }
+const KIND: [Kind; 21] = [
+    Kind { w: 92.0, h: 74.0, heavy: 1.0, points: 100, beast: true, walk: 36.0, bounce: 0.18, round: 16.0, high: 86.0 }
+    Kind { w: 60.0, h: 52.0, heavy: 0.5, points: 150, beast: true, walk: 70.0, bounce: 0.25, round: 12.0, high: 62.0 }
+    Kind { w: 78.0, h: 62.0, heavy: 0.8, points: 100, beast: true, walk: 40.0, bounce: 0.45, round: 24.0, high: 76.0 }
+    Kind { w: 76.0, h: 54.0, heavy: 0.9, points: 120, beast: true, walk: 52.0, bounce: 0.55, round: 22.0, high: 68.0 }
+    Kind { w: 40.0, h: 44.0, heavy: 0.3, points: 150, beast: true, walk: 62.0, bounce: 0.15, round: 14.0, high: 56.0 }
+    Kind { w: 112.0, h: 88.0, heavy: 1.9, points: 300, beast: true, walk: 48.0, bounce: 0.12, round: 16.0, high: 102.0 }
+    Kind { w: 72.0, h: 66.0, heavy: 0.7, points: 200, beast: true, walk: 58.0, bounce: 0.2, round: 14.0, high: 80.0 }
+    Kind { w: 56.0, h: 46.0, heavy: 0.4, points: 200, beast: true, walk: 130.0, bounce: 0.2, round: 12.0, high: 56.0 }
+    Kind { w: 46.0, h: 92.0, heavy: 0.9, points: 50, beast: true, walk: 76.0, bounce: 0.1, round: 14.0, high: 112.0 }
+    Kind { w: 78.0, h: 78.0, heavy: 0.9, points: 60, beast: false, walk: 0.0, bounce: 0.3, round: 0.0, high: 82.0 }
+    Kind { w: 156.0, h: 108.0, heavy: 3.4, points: 500, beast: false, walk: 0.0, bounce: 0.22, round: 18.0, high: 116.0 }
+    Kind { w: 44.0, h: 116.0, heavy: 0.7, points: 120, beast: false, walk: 0.0, bounce: 0.2, round: 10.0, high: 118.0 }
+    Kind { w: 74.0, h: 126.0, heavy: 1.8, points: 300, beast: false, walk: 0.0, bounce: 0.15, round: 6.0, high: 130.0 }
+    Kind { w: 64.0, h: 104.0, heavy: 1.2, points: 200, beast: false, walk: 0.0, bounce: 0.1, round: 24.0, high: 108.0 }
+    Kind { w: 108.0, h: 36.0, heavy: 0.8, points: 150, beast: false, walk: 0.0, bounce: 0.25, round: 8.0, high: 46.0 }
+    Kind { w: 38.0, h: 52.0, heavy: 0.5, points: 80, beast: false, walk: 0.0, bounce: 0.35, round: 8.0, high: 56.0 }
+    Kind { w: 62.0, h: 50.0, heavy: 0.6, points: 100, beast: false, walk: 0.0, bounce: 0.4, round: 20.0, high: 54.0 }
+    Kind { w: 118.0, h: 54.0, heavy: 1.1, points: 150, beast: false, walk: 0.0, bounce: 0.2, round: 4.0, high: 58.0 }
+    Kind { w: 116.0, h: 100.0, heavy: 1.8, points: 300, beast: false, walk: 0.0, bounce: 0.2, round: 10.0, high: 110.0 }
+    Kind { w: 176.0, h: 78.0, heavy: 3.6, points: 500, beast: false, walk: 0.0, bounce: 0.3, round: 20.0, high: 86.0 }
+    Kind { w: 42.0, h: 66.0, heavy: 0.6, points: 200, beast: false, walk: 0.0, bounce: 0.4, round: 14.0, high: 72.0 }
+]
+const NAMES: [str; 21] = ["Cow", "Calf", "Sheep", "Pig", "Chicken", "Bull", "Goat", "Dog", "Farmer", "Hay", "Tractor", "Scarecrow", "Toilet", "Snowman", "Sledge", "Milk can", "Pumpkin", "Bench", "Ice cream", "Taxi", "Moon milk"]
+
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn sign(x: f32) -> f32 { if x < 0.0 { -1.0 } else { 1.0 } }
+fn len(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn white() -> b2d.Color { b2d.hex(0xFFFFFF) }
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }

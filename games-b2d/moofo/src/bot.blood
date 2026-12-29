@@ -1,0 +1,150 @@
+/// A player that the computer moves. It plays behind the title, races against one player, and tests every night.
+namespace game
+
+/// `dream` also tries for the wish of the night. `skill` 1 is good. A lower skill waits longer, stops less well, and makes slips with its thumb like a child.
+@derive(Copy)
+struct Bot { skill: f32 = 1.0, dice: b2d.Random = b2d.Random.new(7), wait: f32 = 0.0, slip: f32 = 0.0, hold: bool = false, side: f32 = 1.0, x: f32 = 0.0, y: f32 = 0.0, old: rk.Hand = rk.Hand {}, late: f32 = 0.0, deliver: bool = false, stuck: f32 = 0.0, ox: f32 = 0.0, rest: f32 = 0.0, dream: bool = false }
+
+fn Bot.new(skill: f32, seed: u64) -> Bot { Bot { skill, dice: b2d.Random.new(seed) } }
+
+fn Bot.hand(mut b: Bot, f: Farm, who: u64, dt: f32) -> rk.Hand {
+    let now = b.think(f, who, dt)
+    let h = b.old
+    h.next(now)
+    b.old = h
+    h
+}
+fn Bot.think(mut b: Bot, f: Farm, who: u64, dt: f32) -> rk.Hand {
+    let s = f.ships[who]
+    let h = rk.Hand {}
+    let m = f.mothers[if f.against { who } else { 0 }]
+    if f.done >= 0.0 { return h }
+    b.wait -= dt
+    b.slip -= dt
+    b.rest -= dt
+    // A child looks again only a few times in a second.
+    if b.wait > 0.0 { h.x = b.old.x; h.y = b.old.y; h.a = b.old.a && b.slip <= 0.0; return h }
+    b.wait = if b.skill >= 1.0 { 0.0 } else { b.dice.range(0.1, 0.8) * (1.0 - b.skill) }
+    // Sometimes it only looks, and sometimes it presses the wrong way.
+    if b.skill < 0.5 && b.dice.chance(0.09) { b.wait = b.dice.range(0.7, 2.2); h.a = b.old.a; return h }
+    if b.skill < 0.5 && b.dice.chance(0.06) { b.wait = 0.4; h.x = -b.old.x; h.a = b.old.a; return h }
+    if b.skill < 1.0 && b.dice.chance(0.012 * (1.0 - b.skill)) { b.slip = 0.22 }
+
+    // The last night: hold the light on the cow.
+    if f.plan.giant && f.wants[0].got >= 3 && s.n == 0 {
+        b.go(mut h, f, s, f.giant.x + (if who == 0 { -60.0 } else { 90.0 }), f.giant_back() - 250.0)
+        h.a = abs(s.x - f.giant.x) < 240.0
+        return h
+    }
+    // The picture in the corn comes first.
+    if f.marks.len() > 0 && !f.drawn && s.n == 0 {
+        let best = NOBODY
+        let near: f32 = 1.0e9
+        let (sx, sy) = s.spot()
+        for i in 0..f.marks.len() {
+            let p = f.marks[i]
+            let d = len(p.x - sx, (p.y - sy) * 1.3) + (if who == 1 { -0.3 * p.x } else { 0.0 })
+            if !p.flat && d < near { near = d; best = i }
+        }
+        if best != NOBODY || near < 1.0e9 {
+            let p = f.marks[best]
+            b.go(mut h, f, s, p.x + (s.x - s.axis(150.0)), p.y - 174.0)
+            h.a = abs(sx - p.x) < 200.0
+            if s.n == 0 { return h }
+        }
+    }
+    let wish = if b.dream && !f.wished && !f.against && f.time < 100.0 { f.plan.wish } else { 99 }
+    if s.n > 0 && b.wish_way(mut h, f, s, wish) { if !h.a { b.rest = 2.6 }; return h }
+    if wish == W_JUMP && b.rest > 0.0 { return h }
+    // What it still needs, without what already hangs there.
+    let hung: [u32; 21] = [0; 21]
+    for i in 0..s.n { hung[f.things[s.held[i]].kind] += 1 }
+    let best = NOBODY
+    let near: f32 = 1.0e9
+    let most: u64 = if f.against { 2 } else { rk.max(2.0, f.plan.wish_n.to_f32()).to_u64() }
+    let one = if wish == W_FARMER && f.awake { FARMER } else if wish == W_DOG { DOG } else { NOBODY }
+    if !(b.deliver && s.n > 0) && s.n < std.num.min(5u64, most) && (s.load < 3.0 || wish == W_TOWER) {
+        for i in 0..f.things.len() {
+            let t = f.things[i]
+            if !catchable(t) { continue }
+            let use_it = if f.against { t.kind != FARMER && (KIND[t.kind].heavy < 3.0 || s.n == 0) } else {
+                let left: u32 = 0
+                for q in f.wants { if q.kind == t.kind { left = q.need - q.got } }
+                if f.people > 1 { for o in 0..f.ships[1 - who].n { if f.things[f.ships[1 - who].held[o]].kind == t.kind && left > 0 { left -= 1 } } }
+                left > hung[t.kind]
+            }
+            if one != NOBODY { use_it = t.kind == one }
+            if wish == W_TOWER { use_it = KIND[t.kind].heavy < 1.6 && t.kind != FARMER }
+            if wish == W_WEAR || wish == W_JUMP { use_it = KIND[t.kind].beast && t.kind != FARMER && s.n == 0 }
+            if !use_it { continue }
+            let d = abs(t.x - s.x) + (if t.state == PIN { 400.0 } else { 0.0 }) + (if who == 1 && !f.against { -t.x * 0.2 } else { 0.0 }) + (if f.against { abs(t.x - m.x) * 0.3 - KIND[t.kind].points.to_f32() * 0.4 } else { 0.0 })
+            if d < near { near = d; best = i }
+        }
+    }
+    // With something in the beam, a thing that is far away waits for the next flight.
+    if s.n > 0 && wish != W_TOWER && best != NOBODY && abs(f.things[best].x - s.x) > 900.0 && abs(m.x - s.x) < 900.0 { best = NOBODY }
+    b.deliver = s.n > 0 && best == NOBODY
+    let stack: f32 = 0.0
+    for i in 0..s.n { stack += KIND[f.things[s.held[i]].kind].high }
+    let settle = false
+    for i in 0..s.n { let t = f.things[s.held[i]]; if t.t < 1.0 + KIND[t.kind].heavy * 0.35 { settle = true } }
+    h.a = s.n > 0
+    if best != NOBODY {
+        let t = f.things[best]
+        let high = rk.min(LONG - 50.0, 120.0 + stack)
+        b.go(mut h, f, s, t.x + t.vx * 0.35, t.y - 24.0 - high)
+        if abs(t.x - s.x) < 80.0 && s.y + 24.0 + LONG > t.y { h.a = true }
+        if settle && b.skill >= 0.5 { h.x = 0.0; h.y = 0.0 }
+    } else if s.n > 0 {
+        if settle && s.t_low(f) { h.y = -1.0; return h }
+        let top = m.y - 70.0 - rk.min(130.0, stack * 0.3)
+        let to = m.x
+        // First up, then over the hatch, so that the tower does not brush the ground.
+        b.go(mut h, f, s, to, rk.max(SKY + 40.0, top))
+        if s.y > m.y - 40.0 && abs(m.x - s.x) < 380.0 { h.x = 0.0 }
+        if abs(s.x - m.x) < 70.0 && s.y < m.y - 45.0 && !settle { h.a = false }
+    } else { b.go(mut h, f, s, m.x + 300.0 * sin(f.time * 0.3 + who.to_f32()), m.y - 60.0) }
+    // Out of the light of the torch.
+    for t in f.things {
+        if t.kind == FARMER && t.state == WALK && t.mood > 0.45 && b.skill >= 1.0 && abs(t.x - s.x) < 640.0 && s.hurt <= 0.0 && h.x == 0.0 { h.x = if sin(f.time * 2.0) > 0.0 { 1.0 } else { -1.0 } }
+    }
+    for q in f.slippers {
+        if !q.still && b.skill >= 1.0 && abs(q.x - s.x) < 220.0 && abs(q.y - s.y) < 260.0 { h.x = if q.vx > 0.0 { 1.0 } else { -1.0 }; if s.cool <= 0.0 { h.b = true } }
+    }
+    // Something holds it: go another way for a moment.
+    if abs(s.x - b.ox) > 60.0 { b.ox = s.x; b.stuck = 0.0 } else { b.stuck += dt }
+    if b.stuck > 9.0 { h.y = -1.0; h.x = b.side; if b.stuck > 10.0 { b.stuck = 0.0; b.side = -b.side } }
+    h
+}
+/// With something in the light: the way through the washing line, or over the castle.
+fn Bot.wish_way(b: Bot, mut h: rk.Hand, f: Farm, s: Ship, wish: u32) -> bool {
+    let t = f.things[s.held[0]]
+    if !KIND[t.kind].beast || t.t < 1.0 { return false }
+    if wish == W_WEAR && t.wear == 0 {
+        let best = NOBODY
+        let near: f32 = 1.0e9
+        for i in 0..f.washing.len() { let c = f.washing[i]; if c.gone <= 0.0 && abs(c.x - s.x) < near { near = abs(c.x - s.x); best = i } }
+        if best == NOBODY { return false }
+        let x = f.washing[best].x
+        b.go(mut h, f, s, x, f.land(x) - 112.0 - (t.y - s.y))
+        h.a = true
+        return true
+    }
+    if wish == W_JUMP {
+        b.go(mut h, f, s, f.plan.castle, f.land(f.plan.castle) - 420.0)
+        h.a = abs(s.x - f.plan.castle) > 40.0
+        return true
+    }
+    false
+}
+/// Whether the ship is so low that its tower stands on the ground.
+fn Ship.t_low(s: Ship, f: Farm) -> bool { s.y > f.land(s.x) - 380.0 }
+/// Press the cross like a thumb: only full steps, and stop before the place.
+fn Bot.go(b: Bot, mut h: rk.Hand, f: Farm, s: Ship, x: f32, y: f32) {
+    let ahead = if b.skill >= 1.0 { 0.24 } else { 0.24 * b.skill }
+    let _ = f
+    let (dx, dy) = (x - s.x - s.vx * ahead, y - s.y - s.vy * ahead)
+    let wide = if b.skill >= 1.0 { 12.0 } else { 34.0 - 20.0 * b.skill }
+    if abs(dx) > wide { h.x = sign(dx) }
+    if abs(dy) > wide { h.y = sign(dy) }
+}

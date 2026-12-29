@@ -1,0 +1,324 @@
+/// Which screen is on, and how one leads to the next.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Duo, Nights, Places, Ready, Ships, Album, Play, End }
+
+// Who plays.
+const ALONE: u32 = 0
+const TOGETHER: u32 = 1
+const AGAINST: u32 = 2
+const ROBOT: u32 = 3
+
+const MUSIC: f32 = 0.6
+
+struct App {
+    on: Screen
+    next: Screen
+    q: View2
+    logo: Logo
+    band: Band
+    save: Saved
+    f: Farm
+    s: Scenery
+    c: Cam
+    bots: [Bot; 2]
+    wipe: rk.Wipe
+    pause: rk.Pause
+    join: rk.Join
+    menu: rk.Menu
+    mode: u32
+    /// The night, the farm of a race, and the ship that is chosen.
+    night: u64
+    farm: u64
+    ship: u64
+    age: f32
+    /// Seconds since the card of the result came up, or below 0.
+    card: f32
+    fresh: u64
+    idle: f32
+    boosted: bool
+    seed: u64
+    /// The bots play, also in a real game: for tests.
+    auto: bool
+    skill: f32
+}
+
+fn App.go(mut a: App, to: Screen) { if !a.wipe.busy() { a.next = to; a.wipe.close() } }
+
+/// Make a new farm. The world of the physics stays the same.
+fn App.build(mut a: App, mut g: b2d.Game, mut w: b2d.World, move plan: Night, people: u64, against: bool) needs { b2d.Host } fails { b2d.Error } {
+    a.f.clear(mut w)
+    a.s.free(mut g)
+    a.seed += 1
+    a.s = Scenery.new(mut g, a.q.a, plan)?
+    a.f = Farm.new(mut w, plan, people, against, a.seed)
+    a.c = Cam {}
+    a.c.follow(a.f, rk.View.of(g), 0.0, true)
+    a.card = -1.0
+    a.idle = 0.0
+    a.boosted = false
+    if !against { a.f.leash = (rk.View.of(g).w - 250.0) / 0.44 }
+    a.bots = [Bot.new(a.skill, a.seed), Bot.new(a.skill, a.seed + 50)]
+}
+/// The farm behind the title: the computer plays there.
+fn App.demo(mut a: App, mut g: b2d.Game, mut w: b2d.World) needs { b2d.Host } fails { b2d.Error } {
+    let n = [1u64, 6, 9, 3, 10, 7][a.seed % 6]
+    a.build(mut g, mut w, night(n), 2, false)?
+    a.f.demo = true
+    a.f.plan.farmer = 0.0
+    a.bots = [Bot.new(1.0, a.seed), Bot.new(0.8, a.seed + 9)]
+}
+
+/// The picture is closed now: change to the next screen.
+fn App.enter(mut a: App, mut g: b2d.Game, mut w: b2d.World) needs { b2d.Host } fails { b2d.Error } {
+    let was = a.on
+    a.on = a.next
+    // Only the farm behind the title changes. The menu stays as it is.
+    if was == .Title && a.on == .Title { a.demo(mut g, mut w)?; return }
+    a.age = 0.0
+    g.music_volume(MUSIC)
+    a.menu = rk.Menu.new()
+    a.join = rk.Join.new()
+    match a.on {
+        Play => {
+            a.q.looks = a.save.looks
+            if a.mode == ALONE || a.mode == TOGETHER { a.build(mut g, mut w, night(a.night), if a.mode == ALONE { 1 } else { 2 }, false)?; a.band.tune(mut g, song_of(a.f.plan.place)) }
+            else { a.build(mut g, mut w, duel(a.farm), 2, true)?; a.band.tune(mut g, song_of(a.farm)) }
+            if a.mode == ROBOT { a.bots[1] = Bot.new(0.55, a.seed) }
+            // Two players in the same ship would not know who is who.
+            if a.f.people > 1 && a.q.looks[0] == a.q.looks[1] { a.q.looks[1] = if a.q.looks[0] == 0 { 5 } else { 0 } }
+        }
+        End => a.band.tune(mut g, "title")
+        _ => { a.band.tune(mut g, "title"); if was == .Play || was == .End { a.q.looks = a.save.looks; a.demo(mut g, mut w)? } }
+    }
+}
+
+fn App.step(mut a: App, mut g: b2d.Game, mut w: b2d.World, mut hands: rk.Hands, dt: f32) needs { b2d.Host } fails { b2d.Error } {
+    a.age += dt
+    let v = rk.View.of(g)
+    let wish = a.pause.update(mut g, hands, a.on != .Title)
+    if wish == .Home { a.go(.Title) }
+    if wish == .Again { a.go(if a.on == .Play { .Play } else { a.on }) }
+    if a.wipe.update(dt) { a.enter(mut g, mut w)? }
+    if a.pause.on { a.band.hush(mut g); return }
+    let h = if a.wipe.busy() { rk.Hand {} } else { hands.all }
+    if a.on == .Play { a.play(mut g, mut w, hands, h, v, dt)?; return }
+    if a.on == .End {
+        a.band.hush(mut g)
+        if (a.age * 1000.0).to_u32() / 7000 != ((a.age - dt) * 1000.0).to_u32() / 7000 { a.band.play(mut g, N_MOO, 0.6, 1.3, 0.0) }
+        if a.age > 2.0 && h.a_hit { a.go(.Nights) }
+        return
+    }
+    // Behind the menus the computer plays.
+    let two: [rk.Hand; 2] = [a.bots[0].hand(a.f, 0, dt), a.bots[1].hand(a.f, 1, dt)]
+    a.f.step(mut w, dt, two)
+    a.c.follow(a.f, v, dt, false)
+    a.f.noises.clear()
+    a.band.hush(mut g)
+    if (a.f.done > 5.0 || a.f.time > 100.0) && a.on == .Title && !a.wipe.busy() { a.go(.Title) }
+    let was = a.menu.at
+    match a.on {
+        Title => {
+            let chosen = a.menu.update(g, h, 4)
+            if a.menu.tap(g, v, 4, v.w * 0.5, TITLE_Y) is .Some(n) { chosen = .Some(n) }
+            if chosen is .Some(n) {
+                a.pip(mut g, N_POP)
+                if n == 0 { a.mode = ALONE; a.night = a.save.next(); a.go(.Nights) }
+                if n == 1 { a.go(.Duo) }
+                if n == 2 { a.ship = a.save.looks[0]; a.go(.Ships) }
+                if n == 3 { a.go(.Album) }
+            }
+        }
+        Duo => {
+            let chosen = a.menu.update(g, h, 3)
+            if a.menu.tap(g, v, 3, v.w * 0.5, DUO_Y) is .Some(n) { chosen = .Some(n) }
+            if chosen is .Some(n) { a.pip(mut g, N_POP); a.mode = TOGETHER + n.to_u32(); a.night = a.save.next(); a.go(if n == 2 { .Places } else { .Ready }) }
+            if h.b_hit { a.back(mut g, .Title) }
+        }
+        Ready => {
+            let all = hands.all
+            if a.wipe.busy() { all.a_hit = false }
+            if a.join.update(g, mut hands) && all.a_hit { a.pip(mut g, N_POP); a.go(if a.mode == TOGETHER { .Nights } else { .Places }) }
+            if h.b_hit { a.back(mut g, .Duo) }
+        }
+        Nights => {
+            let to = map_step(a.save, a.night, h.step_x, h.step_y)
+            if to != a.night { a.night = to; a.pip(mut g, N_MOVE) }
+            let go = h.a_hit && a.age > 0.3
+            if g.mouse_pressed(.Left) && !a.wipe.busy() {
+                let p = g.mouse()
+                for n in 0..NIGHTS { let (x, y) = spot_of(v, n); if len(p.x / v.s - x, p.y / v.s - y) < 48.0 && a.save.open(n) { a.night = n; go = true } }
+            }
+            if go { a.pip(mut g, N_POP); a.go(.Play) }
+            if h.b_hit { a.back(mut g, .Title) }
+        }
+        Places => {
+            if h.step_x != 0 { a.farm = if a.farm % 2 == 0 { a.farm + 1 } else { a.farm - 1 }; a.pip(mut g, N_MOVE) }
+            if h.step_y != 0 { a.farm = (a.farm + 2) % 4; a.pip(mut g, N_MOVE) }
+            let go = h.a_hit && a.age > 0.3
+            if g.mouse_pressed(.Left) && !a.wipe.busy() { let p = g.mouse(); for n in 0..4u64 { if abs(p.x / v.s - v.w * 0.5 - (if n % 2 == 0 { -215.0 } else { 215.0 })) < 195.0 && abs(p.y / v.s - (if n < 2 { 246.0 } else { 484.0 })) < 100.0 { a.farm = n; go = true } } }
+            if go { a.pip(mut g, N_POP); a.go(.Play) }
+            if h.b_hit { a.back(mut g, .Duo) }
+        }
+        Ships => {
+            let old = a.ship
+            if h.step_x > 0 { a.ship = (a.ship + 1) % 8 }
+            if h.step_x < 0 { a.ship = (a.ship + 7) % 8 }
+            if h.step_y != 0 { a.ship = (a.ship + 4) % 8 }
+            if a.ship != old { a.pip(mut g, N_MOVE) }
+            if (h.a_hit || h.c_hit) && a.age > 0.3 {
+                let who: u64 = if h.a_hit { 0 } else { 1 }
+                if a.save.has(a.ship) {
+                    a.save.looks[who] = a.ship
+                    a.q.looks[who] = a.ship
+                    a.save.keep(mut g)
+                    a.band.play(mut g, N_STAR, 0.8, if who == 0 { 1.0 } else { 1.2 }, 0.0)
+                } else { a.band.play(mut g, N_DROP, 0.8, 0.8, 0.0) }
+            }
+            if h.b_hit { a.back(mut g, .Title) }
+        }
+        Album => { if h.b_hit || (h.a_hit && a.age > 0.3) { a.back(mut g, .Title) } }
+        _ => {}
+    }
+    if a.menu.at != was { a.pip(mut g, N_MOVE) }
+}
+fn App.pip(a: App, mut g: b2d.Game, what: u32) needs { b2d.Host } { a.band.play(mut g, what, 0.9, 1.0, 0.0) }
+fn App.back(mut a: App, mut g: b2d.Game, to: Screen) needs { b2d.Host } { a.pip(mut g, N_DROP); a.go(to) }
+
+const TITLE_Y: f32 = 356.0
+const DUO_Y: f32 = 330.0
+
+fn App.play(mut a: App, mut g: b2d.Game, mut w: b2d.World, hands: rk.Hands, h: rk.Hand, v: rk.View, dt: f32) needs { b2d.Host } fails { b2d.Error } {
+    let two: [rk.Hand; 2] = [hands.all, rk.Hand {}]
+    if a.f.people > 1 && a.mode != ROBOT { two = [hands.one, hands.two] }
+    if a.mode == ROBOT { two[1] = a.bots[1].hand(a.f, 1, dt) }
+    if a.auto { for i in 0..a.f.people { two[i] = a.bots[i].hand(a.f, i, dt) } }
+    if a.card >= 0.0 || (a.f.against && a.f.done >= 0.0) { two = [rk.Hand {}, rk.Hand {}] }
+    for i in 0..a.f.people { if two[i].b_hit { a.boosted = true } }
+    // How long nothing was caught: then the pictures come that help.
+    a.idle += dt
+    if a.f.ships[0].n > 0 && a.f.done < 0.0 && a.f.ships[0].joy > 0.7 { a.idle = 0.0 }
+    let hits = a.f.hits
+    a.f.step(mut w, dt, two)
+    if a.f.hits > hits { g.rumble(0, 0.5, 0.25) }
+    a.c.follow(a.f, v, dt, false)
+    a.band.farm(mut g, mut a.f, a.c, 1.0)
+    a.band.hum(mut g, a.f, if a.card >= 0.0 { 0.0 } else { 1.0 })
+    // The song steps back while the tune of the win plays.
+    let done = a.f.done
+    g.music_volume(MUSIC * (if done < 0.0 { 1.0 } else if done < 4.5 { rk.mix(1.0, 0.2, rk.min(1.0, done * 5.0)) } else { rk.mix(0.2, 0.8, rk.min(1.0, (done - 4.5) * 0.7)) }))
+    if a.f.against {
+        if a.f.done < 0.0 && a.f.time >= a.f.plan.limit { a.f.finish(); a.f.done = 0.01; a.card = 0.0; a.menu = rk.Menu.new() }
+        if a.f.done < 0.0 && a.f.plan.limit - a.f.time < 5.0 && (a.f.time + 0.0).to_u32() != (a.f.time - dt).to_u32() { a.pip(mut g, N_MOVE) }
+        if a.f.stock() == 0 { a.f.refill(mut w) }
+        if a.card >= 0.0 {
+            a.card += dt
+            if a.card > 1.2 {
+                let chosen = a.menu.update(g, h, 3)
+                if a.menu.tap(g, v, 3, v.w * 0.5, MENU_Y) is .Some(n) { chosen = .Some(n) }
+                if chosen is .Some(n) { a.pip(mut g, N_POP); a.go(if n == 0 { .Play } else if n == 1 { .Places } else { .Title }) }
+            }
+        }
+        return
+    }
+    let wait: f32 = if a.f.plan.giant { 5.6 } else { 2.4 }
+    if a.f.done > wait && a.card < 0.0 { a.finish(mut g) }
+    if a.card >= 0.0 {
+        let old = a.card
+        a.card += dt
+        for i in 0..3u32 {
+            let at = 0.45 + i.to_f32() * 0.4
+            let got = if i == 0 { true } else if i == 1 { !a.f.late } else { a.f.wished }
+            if old < at && a.card >= at && got { a.band.play(mut g, N_STAR, 0.9, 0.84 + 0.16 * i.to_f32(), 0.0) }
+        }
+        if a.fresh < 8 && old < 1.9 && a.card >= 1.9 { a.band.play(mut g, N_WISH, 0.9, 1.0, 0.0) }
+        if a.card > 1.7 {
+            let was = a.menu.at
+            let chosen = a.menu.update(g, h, 3)
+            if a.menu.at != was { a.pip(mut g, N_MOVE) }
+            if a.menu.tap(g, v, 3, v.w * 0.5, MENU_Y) is .Some(n) { chosen = .Some(n) }
+            if chosen is .Some(n) {
+                a.pip(mut g, N_POP)
+                if n == 0 { if a.f.plan.giant { a.go(.End) } else { a.night += 1; a.go(.Play) } }
+                if n == 1 { a.go(.Play) }
+                if n == 2 { a.go(.Nights) }
+            }
+        }
+    }
+}
+/// The night is done: count the stars, keep them, and see whether a new ship came free.
+fn App.finish(mut a: App, mut g: b2d.Game) needs { b2d.Host } {
+    a.card = 0.0
+    a.menu = rk.Menu.new()
+    let had: [bool; 8] = [false; 8]
+    for i in 0..8u64 { had[i] = a.save.has(i) }
+    let n = a.f.stars()
+    if n > a.save.stars[a.f.plan.n] { a.save.stars[a.f.plan.n] = n }
+    if a.f.plan.giant { a.save.ended = true }
+    a.save.met = a.save.met | a.f.met
+    a.fresh = 99
+    for i in 0..8u64 { if a.save.has(i) && !had[i] { a.fresh = i } }
+    a.save.keep(mut g)
+}
+
+fn App.draw(mut a: App, mut g: b2d.Game, hands: rk.Hands) needs { b2d.Host } {
+    let v = rk.View.of(g)
+    let l = a.q.l
+    // The demo behind the logo shows no points.
+    if a.on == .Title { a.f.pops.clear() }
+    if a.on == .End { a.q.ending(mut g, v, a.s, a.age, a.save.total()) } else { a.q.farm(mut g, v, a.f, a.s, a.c) }
+    match a.on {
+        Title => {
+            // A soft shade behind the letters.
+            v.hud(mut g)
+            rk.sky(mut g, a.q.a.white, 0.0, 0.0, v.w, v.h * 0.55, b2d.hex(0x120E3A).with_alpha(0.62), b2d.hex(0x120E3A).with_alpha(0.0))
+            a.q.logo(mut g, a.logo, v.w * 0.5, 232.0, 1.14, a.age)
+            a.menu.draw(mut g, l, ["Play", "Two players", "Ships", "Album"], v.w * 0.5, TITLE_Y)
+            g.color(white())
+            rk.put_with(mut g, a.q.a.star_on, v.w - 122.0, v.h - 42.0, 0.0, 0.6, 0.6)
+            rk.words(mut g, l, "${a.save.total()}", v.w - 96.0, v.h - 42.0, 34.0, b2d.hex(0xFFE27A), .Left)
+        }
+        Duo => {
+            veil(mut g, v, 0.5)
+            rk.words(mut g, l, "Two ships", v.w * 0.5, 84.0, 66.0, white(), .Middle)
+            for i in 0..2u64 { a.q.a.ship(mut g, Ship { x: v.w * 0.5 + (if i == 0 { -130.0 } else { 130.0 }), y: 232.0, joy: 1.0, tilt: sin(a.age * 3.0 + i.to_f32() * 3.0) * 0.1 }, a.q.looks[i], i, a.age, 0.95) }
+            a.menu.draw(mut g, l, ["Together", "Against each other", "Against the computer"], v.w * 0.5, DUO_Y)
+            rk.help(mut g, l, v, ["A", "Choose", "B", "Back"])
+        }
+        Ready => a.join.draw(mut g, v, l, hands, "Beam: hold", "Boost", b2d.hex(SIDES[0]), b2d.hex(SIDES[1]))
+        Nights => a.q.map(mut g, v, a.save, a.night, a.age)
+        Places => a.q.places(mut g, v, a.farm, a.age)
+        Ships => a.q.ships(mut g, v, a.save, a.ship, a.age)
+        Album => a.q.album(mut g, v, a.save, a.age)
+        Play => {
+            if a.pause.on { }
+            else if a.card < 0.0 {
+                a.q.signs(mut g, v, a.f)
+                a.q.hints(mut g, v, a.f, a.c, 0, a.idle, a.boosted)
+                a.q.opening(mut g, v, a.f)
+            } else if a.f.against { a.q.result(mut g, v, a.f, a.card, a.menu, a.mode == ROBOT) }
+            else { a.q.card(mut g, v, a.f, a.card, a.menu, if a.f.plan.giant { ["Holiday", "Again", "Map"] } else { ["Next night", "Again", "Map"] }, a.fresh) }
+        }
+        _ => {}
+    }
+    a.pause.draw(mut g, v, l)
+    a.wipe.draw(mut g, v, b2d.hex(0x120E3A))
+}
+
+/// How many things are left for two that play against each other.
+fn Farm.stock(f: Farm) -> u64 { let n: u64 = 0; for t in f.things { if t.state != GONE && t.state != SUCK && t.kind != FARMER { n += 1 } }; if n < 4 { 0 } else { n } }
+/// New ones come with a parachute, so that nobody has to search.
+fn Farm.refill(mut f: Farm, mut w: b2d.World) needs { b2d.Host } {
+    let kinds: [u64; 4] = match f.plan.place { 0 => [COW, PIG, HAY, CALF], 1 => [COW, CHICKEN, PUMPKIN, SCARE], 2 => [SHEEP, COW, SHEEP, SNOWMAN], _ => [PIG, GOAT, COW, BENCH] }
+    for i in 0..4u64 {
+        let x = f.plan.wide * 0.5 + (i.to_f32() - 1.5) * 170.0
+        f.add(mut w, kinds[i], x, i % 3)
+        let t = f.things[f.things.len() - 1]
+        w.remove(t.body)
+        t.state = CHUTE
+        t.y = -900.0 - 60.0 * (i % 2).to_f32()
+        t.vy = 1.0
+        f.things[f.things.len() - 1] = t
+    }
+}

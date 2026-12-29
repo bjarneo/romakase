@@ -1,0 +1,246 @@
+/// The ones with a will of their own: the farmer with his torch and his slipper, the dog, the bull and the goat.
+/// Also what the farm itself does: washing, wind, lamps and the bouncy castle.
+namespace game
+
+const SLIP: f32 = 520.0
+
+@derive(Copy)
+struct Slipper { x: f32, y: f32, vx: f32, vy: f32, a: f32 = 0.0, spin: f32, age: f32 = 0.0, hit: bool = false, still: bool = false }
+@derive(Copy)
+struct Cloth { x: f32, kind: u32, gone: f32 = 0.0, a: f32 = 0.0, v: f32 = 0.0 }
+@derive(Copy)
+struct Lamp { x: f32, off: f32 = 0.0 }
+
+/// The ship that is nearest to a point.
+fn Farm.nearest(f: Farm, x: f32) -> u64 { if f.people > 1 && abs(f.ships[1].x - x) < abs(f.ships[0].x - x) { 1 } else { 0 } }
+
+/// The farmer looks for the light with his torch. When he sees it for a moment, he throws a slipper.
+/// `phase` is where the torch points, `mood` how sure he is, and `far` the time until the slipper flies.
+fn Farm.watch(mut f: Farm, mut t: Thing, dt: f32) {
+    let s = f.ships[f.nearest(t.x)]
+    let (dx, dy) = (s.x - t.x, s.y - (t.y - 20.0))
+    let far = len(dx, dy)
+    let want = std.f32.atan2(dy, dx)
+    let play = f.done < 0.0
+    let off = abs(rk.turn_to(t.phase, want))
+    if t.far <= 0.0 && play { t.phase += rk.clamp(rk.turn_to(t.phase, want), -1.0, 1.0) * rk.ease(1.9, dt) }
+    let sees = off < 0.2 && far < 640.0 && s.hurt <= 0.0 && play
+    t.mood = rk.clamp(t.mood + (if sees { dt / 1.1 } else { -dt / 0.8 }), 0.0, 1.0)
+    t.goal = 0.0
+    t.look = if cos(t.phase) < 0.0 { -1.0 } else { 1.0 }
+    if t.far > 0.0 {
+        t.far -= dt
+        if t.far <= 0.0 {
+            // It flies in a high bow to where the ship is now. So a ship that moves is safe.
+            let long = rk.clamp(far / 460.0, 0.75, 1.4)
+            f.slippers.push(Slipper { x: t.x + t.look * 20.0, y: t.y - 40.0, vx: dx / long, vy: (dy - 20.0) / long - 0.5 * SLIP * long, spin: t.look * 9.0 })
+            t.far = 0.0
+            t.think = 4.6
+            t.mood = 0.0
+            t.sv += 5.0
+            f.noise(N_THROW, t.x, 0.7, 1.0)
+        }
+    } else if t.mood >= 1.0 && t.think <= 0.0 {
+        t.far = 0.7
+        t.wow = 0.8
+        f.noise(N_HEY, t.x, 0.7, f.dice.range(0.9, 1.1))
+        f.bit(Bit { part: B_BANG, x: t.x, y: t.y - 110.0, vx: 0.0, vy: -30.0, life: 0.7, size: 1.2 })
+    } else if abs(dx) > 230.0 && play && t.think < 3.0 && abs(t.x + sign(dx) * 60.0 - t.home) < 900.0 { t.goal = sign(dx) }
+}
+
+/// The dog runs to the light and barks. It wants to come along.
+fn Farm.chase(mut f: Farm, mut w: b2d.World, mut t: Thing, dt: f32) needs { b2d.Host } {
+    let s = f.ships[f.nearest(t.x)]
+    let dx = s.x - t.x
+    if abs(dx) > 520.0 || f.done >= 0.0 { return }
+    t.goal = if abs(dx) > 70.0 { sign(dx) } else { 0.0 }
+    t.look = sign(dx)
+    t.think = 0.5
+    t.mood -= dt
+    if t.mood <= 0.0 && abs(dx) < 200.0 {
+        t.mood = f.dice.range(0.7, 1.9)
+        w.set_speed(t.body, t.vx, -250.0)
+        t.joy = 0.6
+        f.voice(t, 0.5, 1.0)
+    }
+}
+
+/// The goat walks to a lamp that shines, and eats the light.
+fn Farm.graze(mut f: Farm, mut t: Thing, dt: f32) {
+    let best: u64 = NOBODY
+    let near: f32 = 460.0
+    for i in 0..f.lamps.len() {
+        let l = f.lamps[i]
+        if l.off <= 0.0 && abs(l.x - t.x) < near && abs(l.x - t.home) < 500.0 { near = abs(l.x - t.x); best = i }
+    }
+    if best == NOBODY || t.glow > 0.4 || t.lit > 0.4 { return }
+    let l = f.lamps[best]
+    t.think = 0.4
+    t.look = sign(l.x - t.x)
+    if near > 44.0 { t.goal = t.look; t.mood = 0.0; return }
+    t.goal = 0.0
+    t.mood += dt
+    t.joy = 0.3
+    if t.mood > 1.4 {
+        t.mood = 0.0
+        t.glow = 1.0
+        t.sv += 7.0
+        f.lamps[best].off = 26.0
+        f.noise(N_GULP, t.x, 0.7, 1.0)
+        f.burst(B_DOT, 12, l.x, f.land(l.x) - 210.0, 160.0, 40.0, 0.8, 0.9, 0xFFE27A)
+    }
+}
+
+/// What a being does while it hangs in the beam.
+fn Farm.fuss(mut f: Farm, mut t: Thing, dt: f32) {
+    let s = f.ships[t.ship]
+    if t.kind == BULL && t.t < 2.4 && !t.helped {
+        // The bull runs in the air and pulls the ship with it. Then it gives up, and finds that it likes to fly.
+        s.vx += t.look * 640.0 * sin(rk.min(1.0, t.t * 2.0) * 1.57) * dt
+        s.tilt_v += t.look * 3.0 * dt
+        t.step += dt * 14.0
+        t.wow = 0.0
+        t.joy = 0.0
+        if (t.t * 3.0).to_u32() != ((t.t - dt) * 3.0).to_u32() { f.burst(B_DUST, 1, t.x - t.look * 60.0, t.y - 40.0, 60.0, 40.0, 0.6, 0.6, 0xFFFFFF) }
+        if t.t + dt >= 2.4 { f.burst(B_HEART, 4, t.x, t.y - 60.0, 130.0, 120.0, 0.9, 0.8, 0xFFFFFF) }
+    }
+    if t.kind == GOAT && t.t > 7.0 && t.glow < 0.9 && s.dark <= 0.0 && f.done < 0.0 {
+        s.dark = 2.2
+        s.wow = 1.4
+        s.sv += 6.0
+        t.glow = 1.0
+        t.joy = 3.0
+        f.noise(N_GULP, t.x, 0.9, 0.9)
+        f.noise(N_DARK, t.x, 0.7, 1.0)
+        f.burst(B_DOT, 14, s.x, s.lamp(), 200.0, 0.0, 0.8, 1.0, 0x9CFF6A)
+    }
+    f.ships[t.ship] = s
+}
+
+fn Farm.step_slippers(mut f: Farm, dt: f32) {
+    for i in 0..f.slippers.len() {
+        let q = f.slippers[i]
+        q.age += dt
+        if !q.still {
+            q.vy += SLIP * dt
+            q.x += q.vx * dt
+            q.y += q.vy * dt
+            q.a += q.spin * dt
+            let low = f.land(q.x) - 10.0
+            if q.y > low && q.vy > 0.0 { q.y = low; q.still = true; q.a = 0.0; q.age = 0.0; f.noise(N_LAND, q.x, 0.3, 1.4) }
+            for k in 0..f.people {
+                let s = f.ships[k]
+                if q.hit || s.hurt > 0.0 || len((q.x - s.x) * 0.8, q.y - s.y + 8.0) > 52.0 { continue }
+                q.hit = true
+                s.hurt = 1.3
+                s.off = 9.0
+                s.wow = 1.6
+                s.vx += rk.clamp(q.vx, -400.0, 400.0) * 0.6
+                s.tilt_v += 9.0 * sign(q.vx)
+                s.sv += 6.0
+                f.ships[k] = s
+                f.hits += 1
+                f.shake += 10.0
+                q.vx = -q.vx * 0.4
+                q.vy = -260.0
+                f.noise(N_BONK, s.x, 0.8, 1.0)
+                f.burst(B_STAR, 9, s.x, s.y - 20.0, 320.0, 120.0, 0.9, 0.9, 0xFFFFFF)
+            }
+        }
+        f.slippers[i] = q
+    }
+    f.slippers.retain({ (q) -> bool => q.age < (if q.still { 3.0 } else { 9.0 }) })
+}
+
+/// How hard the wind blows now, below 0 to the left. It comes in gusts.
+fn Farm.gust(f: Farm) -> f32 {
+    if !f.plan.wind { return 0.0 }
+    let q = f.time / 10.0
+    let k = std.f32.fract(q)
+    if k < 0.6 || k > 0.92 { return 0.0 }
+    let way: f32 = if q.to_u32() % 2 == 0 { 1.0 } else { -1.0 }
+    way * sin((k - 0.6) / 0.32 * 3.1416)
+}
+
+fn Farm.step_farm(mut f: Farm, mut w: b2d.World, dt: f32) needs { b2d.Host } {
+    // The farmer comes out of his house.
+    if f.plan.farmer > 0.0 && !f.awake && f.time > f.plan.farmer && f.done < 0.0 && !f.giant.tail {
+        f.awake = true
+        let x = f.plan.house - 10.0
+        f.add(mut w, FARMER, x, if f.plan.place == 3 { 1 } else { 0 })
+        let k = f.things.len() - 1
+        let t = f.things[k]
+        t.think = 2.0
+        t.far = 0.0
+        t.phase = -1.5
+        t.mood = 0.0
+        f.things[k] = t
+        f.noise(N_DOOR, x, 0.8, 1.0)
+        f.noise(N_HEY, x, 0.6, 1.0)
+        f.bit(Bit { part: B_BANG, x, y: f.land(x) - 190.0, vx: 0.0, vy: -20.0, life: 1.4, size: 1.6 })
+    }
+    f.step_washing(dt)
+    for i in 0..f.lamps.len() { f.lamps[i].off = rk.max(0.0, f.lamps[i].off - dt) }
+    f.mat_v += (-f.mat * 260.0 - f.mat_v * 9.0) * dt
+    f.mat = rk.clamp(f.mat + f.mat_v * dt, -0.5, 0.9)
+    // The wind pushes the ships, and so does the wind wheel.
+    let gust = f.gust()
+    f.blow = gust
+    f.drift += gust * 620.0 * dt
+    for i in 0..f.people {
+        let s = f.ships[i]
+        s.vx += gust * 380.0 * dt
+        if f.plan.mill > 0.0 {
+            let (dx, dy) = (s.x - f.plan.mill, s.y - (f.land(f.plan.mill) - 202.0))
+            let d = len(dx, dy)
+            if d < 200.0 { let k = (200.0 - d) / 200.0; s.vx += sign(dx) * 900.0 * k * dt; f.mill_v = rk.max(f.mill_v, 5.0) }
+        }
+        f.ships[i] = s
+    }
+    f.mill_v += (1.1 + abs(gust) * 6.0 - f.mill_v) * rk.ease(1.2, dt)
+    f.mill_a += f.mill_v * dt
+}
+
+/// Washing swings, and goes on the head of a being that flies through it.
+fn Farm.step_washing(mut f: Farm, dt: f32) needs { b2d.Host } {
+    for i in 0..f.washing.len() {
+        let c = f.washing[i]
+        c.gone = rk.max(0.0, c.gone - dt)
+        c.v += (-c.a * 26.0 - c.v * 1.6 + sin(f.time * 1.3 + c.x * 0.01) * 1.2 + f.blow * 12.0) * dt
+        c.a += c.v * dt
+        let y = f.land(c.x) - 112.0
+        for k in 0..f.things.len() {
+            if c.gone > 0.0 { break }
+            let t = f.things[k]
+            if (t.state != HELD && t.state != FALL) || abs(t.x - c.x) > 50.0 || abs(t.y - y) > 66.0 { continue }
+            c.v += rk.clamp(t.vx * 0.02, -3.0, 3.0)
+            if !KIND[t.kind].beast || t.wear > 0 || t.t < 0.2 { continue }
+            t.wear = c.kind
+            t.joy = 1.5
+            t.sv += 5.0
+            f.things[k] = t
+            c.gone = 9.0
+            f.noise(N_CLOTH, c.x, 0.7, 1.0)
+            f.burst(B_HEART, 5, c.x, y, 160.0, 120.0, 0.9, 0.7, 0xFFFFFF)
+        }
+        f.washing[i] = c
+    }
+}
+
+/// The mat of the bouncy castle throws everything up again. Returns true when it did.
+fn Farm.bounce(mut f: Farm, mut w: b2d.World, mut t: Thing) -> bool needs { b2d.Host } {
+    if f.plan.castle <= 0.0 || abs(t.x - f.plan.castle) > 150.0 { return false }
+    if t.y + KIND[t.kind].h * 0.5 < f.land(t.x) - 34.0 || t.vy < -20.0 { return false }
+    let up = if t.state == FALL { rk.clamp(abs(t.vy) * 1.25, 260.0, 640.0) * (if t.hop >= 3 { 0.4 } else { 1.0 }) } else { f.dice.range(210.0, 360.0) }
+    f.mat_v += rk.min(9.0, up * 0.016)
+    f.mat = rk.max(f.mat, 0.1)
+    t.vy = -up
+    let x = t.vx * 0.8
+    if abs(t.x - f.plan.castle) > 110.0 { x = -sign(t.x - f.plan.castle) * 60.0 }
+    w.set_speed(t.body, x, t.vy)
+    if KIND[t.kind].beast { w.set_spin(t.body, w.spin(t.body) * 0.3 + f.dice.range(-2.0, 2.0)) }
+    t.sv += up * 0.012
+    t.joy = 0.8
+    f.noise(N_BOING, t.x, if t.state == FALL { 0.7 } else { 0.16 }, f.dice.range(0.85, 1.2) * (if KIND[t.kind].heavy > 1.4 { 0.7 } else { 1.0 }))
+    true
+}

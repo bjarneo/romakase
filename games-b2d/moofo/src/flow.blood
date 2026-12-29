@@ -1,0 +1,44 @@
+/// A walk through the whole game for the scene `flow`: it presses the buttons like a player, from an empty book to the end.
+namespace game
+
+struct Flow { log: str = "", last: str = "", t: f32 = 0.0, all: f32 = 0.0, part: u32 = 0, nights: u32 = 0, done: bool = false, k: u32 = 0 }
+
+fn screen_name(s: Screen) -> str {
+    match s { Title => "title", Duo => "duo", Nights => "map", Places => "places", Ready => "join", Ships => "ships", Album => "album", Play => "play", End => "end" }
+}
+/// Press a button about once in half a second, as the screen needs it.
+fn Flow.press(mut q: Flow, a: App, mut hands: rk.Hands, dt: f32) {
+    q.t += dt
+    q.all += dt
+    let h = rk.Hand {}
+    let now = if a.on == .Play { "play ${a.f.plan.n + 1}" } else { screen_name(a.on) }
+    if now != q.last { q.log = "${q.log}${(q.all).to_u32()} s: ${now}, ${a.save.total()} stars\n"; if a.on == .Title && q.last != "" { q.part += 1; q.nights = 0 }; if a.on == .Play { q.nights += 1 }; q.last = now.clone(); q.k = 0 }
+    hands.all = h
+    hands.one = h
+    hands.two = h
+    if q.t < 0.5 || a.wipe.busy() { return }
+    q.t = 0.0
+    q.k += 1
+    match a.on {
+        Title => {
+            // First the whole game, then each other item of the menu.
+            let want: u64 = match q.part { 0 => 0, 1 | 2 | 3 => 1, 4 => 2, 5 => 3, _ => 9 }
+            if want == 9 { q.done = true; return }
+            if a.menu.at != want { h.step_y = 1 } else { h.a_hit = true }
+        }
+        Duo => { let want: u64 = (q.part - 1).to_u64(); if a.menu.at != want { h.step_y = 1 } else { h.a_hit = true } }
+        Ready => h.a_hit = true
+        Nights => { if q.part == 0 && !a.save.ended { h.a_hit = true } else if q.part == 1 && q.nights == 0 { h.a_hit = true } else { h.b_hit = true } }
+        Places => { if q.k == 1 { h.step_x = 1 } else { h.a_hit = true } }
+        Ships => { if q.k < 9 { h.step_x = 1; if q.k == 4 { h.step_x = 0; h.a_hit = true }; if q.k == 6 { h.step_x = 0; h.c_hit = true } } else { h.b_hit = true } }
+        Album => { if q.k > 3 { h.b_hit = true } }
+        Play => {
+            if a.card > 2.0 {
+                let want: u64 = if a.f.against { 2 } else if q.part == 1 { 2 } else { 0 }
+                if a.menu.at != want { h.step_y = 1 } else { h.a_hit = true }
+            }
+        }
+        End => { if a.age > 8.0 { h.a_hit = true } }
+    }
+    hands.all = h
+}

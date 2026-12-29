@@ -1,0 +1,272 @@
+/// The signs on the screen: the order, the moon, the wish, arrows, and pictures that help.
+namespace game
+
+/// A small picture of a kind, about 60 units wide.
+fn Art.icon(a: Art, mut g: b2d.Game, kind: u64, skin: u64, x: f32, y: f32, k: f32, age: f32, light: b2d.Color) needs { b2d.Host } {
+    if KIND[kind].beast {
+        a.bust(mut g, Look2 { kind, skin, age, blink: if std.f32.fract(age * 0.27) < 0.03 { -1.0 } else { 1.0 }, light }, x, y, 0.72 * k)
+    } else {
+        let size = 58.0 / rk.max(KIND[kind].w, KIND[kind].h)
+        a.thing(mut g, Look2 { kind, x, y, k: size * k, a: sin(age * 1.6) * 0.06, age, light })
+    }
+}
+/// The three stars of a night.
+fn Art.stars(a: Art, mut g: b2d.Game, n: u32, x: f32, y: f32, k: f32) needs { b2d.Host } {
+    g.color(white())
+    for i in 0..3u32 { rk.put_with(mut g, if i < n { a.star_on } else { a.star_off }, x + (i.to_f32() - 1.0) * 66.0 * k, y + (if i == 1 { -8.0 * k } else { 0.0 }), 0.0, k, k) }
+}
+/// A round button with its letter. `down` presses it.
+fn button(mut g: b2d.Game, l: rk.Look, x: f32, y: f32, letter: str, down: f32, color: u32) needs { b2d.Host } {
+    g.color(ink())
+    g.circle(x, y + 4.0, 34.0)
+    g.color(b2d.hex(color).mix(ink(), 0.35))
+    g.circle(x, y + 2.0, 29.0)
+    g.color(b2d.hex(color))
+    g.circle(x, y - 6.0 + down * 7.0, 29.0)
+    rk.words(mut g, l, letter, x, y - 8.0 + down * 7.0, 36.0, white(), .Middle)
+}
+/// The cross for the thumb. The arm that points to (dx, dy) shines.
+fn cross(mut g: b2d.Game, x: f32, y: f32, dx: f32, dy: f32, age: f32) needs { b2d.Host } {
+    let on = 0.5 + 0.5 * sin(age * 7.0)
+    g.color(ink())
+    g.round_rect(x - 19.0, y - 45.0, 38.0, 94.0, 11.0)
+    g.round_rect(x - 45.0, y - 19.0, 90.0, 42.0, 11.0)
+    g.color(b2d.hex(0x5A5F92))
+    g.round_rect(x - 14.0, y - 40.0, 28.0, 80.0, 8.0)
+    g.round_rect(x - 40.0, y - 14.0, 80.0, 28.0, 8.0)
+    g.color(b2d.hex(0xFFD34A).with_alpha(0.35 + 0.65 * on))
+    if abs(dx) > abs(dy) { g.round_rect(if dx > 0.0 { x + 12.0 } else { x - 40.0 }, y - 14.0, 28.0, 28.0, 8.0) } else { g.round_rect(x - 14.0, if dy > 0.0 { y + 12.0 } else { y - 40.0 }, 28.0, 28.0, 8.0) }
+}
+
+fn View2.box(q: View2, mut g: b2d.Game, x: f32, y: f32, w: f32, h: f32, on: bool) needs { b2d.Host } {
+    let _ = q
+    g.color(ink().with_alpha(0.88))
+    g.round_rect(x - 4.0, y - 4.0, w + 8.0, h + 9.0, 20.0)
+    g.color(b2d.hex(if on { 0x3E9A5C } else { 0x3B3480 }))
+    g.round_rect(x, y, w, h, 16.0)
+    g.color(white().with_alpha(0.14))
+    g.round_rect(x + 8.0, y + 4.0, w - 16.0, 5.0, 2.5)
+}
+
+/// What gives the third star, as a picture and as words.
+fn View2.wish_icon(q: View2, mut g: b2d.Game, p: Night, x: f32, y: f32, age: f32) needs { b2d.Host } {
+    let a = q.a
+    match p.wish {
+        W_TOWER => {
+            for i in 0..3u32 { let k = i.to_f32(); a.bust(mut g, Look2 { kind: if p.place == 2 { SHEEP } else if p.place == 3 { PIG } else { COW }, skin: i.to_u64(), age: age + k }, x - 14.0 + sin(age * 2.0 + k) * 3.0, y + 18.0 - k * 18.0, 0.36) }
+            rk.words(mut g, q.l, "${p.wish_n}", x + 21.0, y, 34.0, white(), .Middle)
+        }
+        W_DRY => {
+            g.color(white())
+            rk.put_with(mut g, a.slipper, x, y + 4.0, sin(age * 2.0) * 0.1, 1.1, 1.1)
+            g.color(b2d.hex(0xFF4D5E))
+            g.line_width(6.0)
+            g.circle_line(x, y, 29.0)
+            g.line(x - 20.0, y - 20.0, x + 20.0, y + 20.0)
+        }
+        W_WEAR => { g.color(white()); rk.put_with(mut g, a.wears[2], x, y + 4.0, sin(age * 2.0) * 0.1, 0.84, 0.84) }
+        W_FARMER => a.icon(mut g, FARMER, 0, x, y + 6.0, 0.8, age, white())
+        W_DOG => a.icon(mut g, DOG, 0, x, y + 4.0, 0.85, age, white())
+        _ => {
+            a.icon(mut g, PIG, 0, x - 13.0, y - abs(sin(age * 3.0)) * 11.0 + 6.0, 0.58, age, white())
+            rk.words(mut g, q.l, "${p.wish_n}", x + 22.0, y, 34.0, white(), .Middle)
+        }
+    }
+}
+fn wish_words(p: Night) -> str {
+    match p.wish {
+        W_TOWER => "Bring a tower of ${p.wish_n}"
+        W_DRY => "No slipper hits you"
+        W_WEAR => "Bring one with clothes on"
+        W_FARMER => "Bring the farmer"
+        W_DOG => "Bring the dog"
+        _ => "Drop them on the castle: ${p.wish_n} jumps"
+    }
+}
+
+/// A small picture of the drawing in the corn. The pressed part shines.
+fn little_picture(mut g: b2d.Game, f: Farm, x: f32, y: f32, k: f32) needs { b2d.Host } {
+    for i in 0..f.marks.len() {
+        let m = f.marks[i]
+        g.color(b2d.hex(if m.flat { 0xFFE98A } else { 0x7A74C0 }))
+        let r: f32 = if m.flat { 3.4 } else { 2.5 }
+        g.circle(x + (m.x - f.plan.hill) * k, y + (m.y + 235.0) * k * 1.25, r)
+    }
+}
+
+/// The signs at the top while the player flies.
+fn View2.signs(q: View2, mut g: b2d.Game, v: rk.View, f: Farm) needs { b2d.Host } {
+    v.hud(mut g)
+    let a = q.a
+    let n = f.wants.len() + (if f.marks.len() > 0 { 1 } else { 0 }) + (if f.plan.giant && f.wants[0].got >= 3 { 1 } else { 0 })
+    let wide = n.to_f32() * 122.0 - 10.0
+    let x = v.w * 0.5 - wide * 0.5
+    let slide = (1.0 - rk.pop(rk.min(1.0, f.time * 1.6))) * -120.0
+    for i in 0..f.wants.len() {
+        let w = f.wants[i]
+        let full = w.got >= w.need
+        let jump = rk.max(0.0, 1.0 - w.t * 2.2)
+        q.box(mut g, x, 14.0 + slide, 112.0, 74.0, full)
+        a.icon(mut g, w.kind, if w.kind == COW { i } else { 0 }, x + 36.0, 54.0 + slide - jump * 12.0, 0.84 + jump * 0.3, f.time + i.to_f32(), white())
+        if full { g.color(white()); rk.put_with(mut g, a.check, x + 86.0, 52.0 + slide, 0.0, 1.0 + jump * 0.6, 1.0 + jump * 0.6) } else { rk.words(mut g, q.l, "${w.got}/${w.need}", x + 84.0, 50.0 + slide, 28.0, white(), .Middle) }
+        x += 122.0
+    }
+    if f.marks.len() > 0 {
+        q.box(mut g, x, 14.0 + slide, 112.0, 74.0, f.drawn)
+        little_picture(mut g, f, x + 56.0, 52.0 + slide, 0.17)
+        if f.drawn { g.color(white()); rk.put_with(mut g, a.check, x + 92.0, 70.0 + slide, 0.0, 0.8, 0.8) }
+        x += 122.0
+    }
+    if f.plan.giant && f.wants[0].got >= 3 {
+        q.box(mut g, x, 14.0, 112.0, 74.0, f.giant.lift >= 1.0)
+        a.icon(mut g, COW, 0, x + 34.0, 56.0, 0.9, f.time, white())
+        g.color(ink())
+        g.round_rect(x + 72.0, 22.0, 24.0, 58.0, 8.0)
+        g.color(b2d.hex(0x9CFF6A))
+        let h = 50.0 * f.giant.lift
+        g.round_rect(x + 76.0, 76.0 - h, 16.0, h, 5.0)
+    }
+    if f.against { q.duel_signs(mut g, v, f); return }
+    // On the right: the moon, with the light that is left. On the left: the wish.
+    let left = rk.clamp(1.0 - f.time / f.plan.limit, 0.0, 1.0)
+    let (mx, my) = (v.w - 56.0, 52.0 + slide)
+    g.color(ink().with_alpha(0.88))
+    g.circle(mx, my, 42.0)
+    if f.late {
+        g.color(b2d.hex(0xFF9A4A))
+        for i in 0..8u32 { let (s, c) = std.f32.sin_cos(i.to_f32() * 0.785 + f.time * 0.4); g.line_width(6.0); g.line(mx + c * 23.0, my + s * 23.0, mx + c * 33.0, my + s * 33.0) }
+        g.color(b2d.hex(0xFFD34A))
+        g.circle(mx, my, 19.0)
+    } else {
+        g.color(b2d.hex(0x5A55A8))
+        g.line_width(7.0)
+        g.circle_line(mx, my, 34.0)
+        let low = left < 0.2 && sin(f.time * 8.0) > 0.0
+        g.color(b2d.hex(if low { 0xFF7A5A } else { 0xFFE9A0 }))
+        if left > 0.01 { g.arc(mx, my, 34.0, -1.5708, -1.5708 + 6.2832 * left) }
+        if a.land.parts.lookup("moon") is .Some(p) { g.color(white()); rk.put_with(mut g, p, mx, my, -0.15, 0.165, 0.165) }
+    }
+    let pop = 1.0 + 0.5 * rk.max(0.0, 1.0 - f.wished_t * 1.5)
+    q.box(mut g, 16.0, 14.0 + slide, 116.0, 74.0, f.wished && f.plan.wish != W_DRY)
+    q.wish_icon(mut g, f.plan, 52.0, 51.0 + slide, f.time)
+    g.color(white())
+    rk.put_with(mut g, if f.wished { a.star_on } else { a.star_off }, 105.0, 53.0 + slide, 0.0, 0.62 * pop, 0.62 * pop)
+}
+
+/// Two players: a rope that is pulled to one side, and the time.
+fn View2.duel_signs(q: View2, mut g: b2d.Game, v: rk.View, f: Farm) needs { b2d.Host } {
+    let (a, b) = (f.score[0].to_f32(), f.score[1].to_f32())
+    let wide = v.w * 0.5 - 130.0
+    let share = 0.5 + rk.clamp((a - b) / 2400.0, -0.46, 0.46)
+    for i in 0..2u32 { let x = if i == 0 { 60.0 } else { v.w - 60.0 }; rk.words(mut g, q.l, "${f.score[i.to_u64()]}", if i == 0 { 24.0 } else { v.w - 24.0 }, 84.0, 40.0, b2d.hex(SIDES[i.to_u64()]), if i == 0 { .Left } else { .Right }); let _ = x }
+    g.color(ink())
+    g.round_rect(v.w * 0.5 - wide - 5.0, 21.0, wide * 2.0 + 10.0, 36.0, 17.0)
+    g.color(b2d.hex(SIDES[1]))
+    g.round_rect(v.w * 0.5 - wide, 26.0, wide * 2.0, 26.0, 13.0)
+    g.color(b2d.hex(SIDES[0]))
+    g.round_rect(v.w * 0.5 - wide, 26.0, wide * 2.0 * share, 26.0, 13.0)
+    q.a.icon(mut g, COW, 0, v.w * 0.5 - wide + wide * 2.0 * share, 42.0, 0.8, f.time, white())
+    let left = rk.max(0.0, f.plan.limit - f.time)
+    rk.words(mut g, q.l, "${(left + 0.99).to_u32()}", v.w * 0.5, 92.0, if left < 10.0 { 54.0 } else { 40.0 }, if left < 10.0 && sin(f.time * 9.0) > 0.0 { b2d.hex(0xFF7A5A) } else { white() }, .Middle)
+}
+
+/// From the world to the signs.
+fn on_screen(v: rk.View, c: Cam, x: f32, y: f32) -> (f32, f32) { (v.w * 0.5 + (x - c.x) * c.z, v.h * 0.5 + (y - c.y) * c.z) }
+
+/// An arrow at the edge that shows where something is.
+fn View2.pointer(q: View2, mut g: b2d.Game, v: rk.View, c: Cam, x: f32, y: f32, kind: u64, age: f32) needs { b2d.Host } {
+    let (sx, sy) = on_screen(v, c, x, y)
+    let edge: f32 = if kind == KINDS { -230.0 } else { -6.0 }
+    if sx > edge && sx < v.w - edge { return }
+    let side = sign(sx - v.w * 0.5)
+    let px = if side > 0.0 { v.w - 62.0 } else { 62.0 }
+    let py = rk.clamp(sy, 170.0, v.h - 150.0)
+    let push = sin(age * 6.0) * 5.0
+    g.color(ink().with_alpha(0.8))
+    g.circle(px, py, 40.0)
+    g.color(b2d.hex(if kind == KINDS { 0x8B63DC } else { 0x3B3480 }))
+    g.circle(px, py, 35.0)
+    if kind == KINDS { g.color(white()); rk.put_with(mut g, q.a.mother, px, py - 5.0, 0.0, 0.082, 0.082); rk.put_with(mut g, q.a.hatch_front, px, py - 13.0, 0.0, 0.13, 0.13) } else { q.a.icon(mut g, kind, 0, px, py + 3.0, 0.72, age, white()) }
+    g.color(white())
+    rk.put_with(mut g, q.a.arrow, px + side * (48.0 + push), py, 0.0, side, 1.0)
+}
+
+/// Pictures that help. The first night shows each step, and later nights show them only to a player who waits.
+fn View2.hints(q: View2, mut g: b2d.Game, v: rk.View, f: Farm, c: Cam, who: u64, idle: f32, boosted: bool) needs { b2d.Host } {
+    if f.done >= 0.0 { return }
+    v.hud(mut g)
+    let s = f.ships[who]
+    let (sx, sy) = on_screen(v, c, s.x, s.y)
+    let m = f.mothers[if f.against { who } else { 0 }]
+    // The nearest one that the order still needs.
+    let best = NOBODY
+    let near: f32 = 99999.0
+    for i in 0..f.things.len() {
+        let t = f.things[i]
+        if !catchable(t) || !f.wanted(t.kind) { continue }
+        let d = abs(t.x - s.x)
+        if d < near { near = d; best = i }
+    }
+    let ready = false
+    for i in 0..s.n { if f.wanted(f.things[s.held[i]].kind) { ready = true } }
+    if f.against { ready = s.n > 0 }
+    let first = f.plan.n == 0 || idle > 14.0
+    if s.n > 0 && (ready || best == NOBODY) { q.pointer(mut g, v, c, m.x, m.y + 60.0, KINDS, f.time) }
+    else if best != NOBODY && f.plan.n < 20 { q.pointer(mut g, v, c, f.things[best].x, f.things[best].y, f.things[best].kind, f.time) }
+    else if f.marks.len() > 0 && !f.drawn { q.pointer(mut g, v, c, f.plan.hill, -235.0, PUMPKIN, f.time) }
+    let hunted = false
+    let side: f32 = 1.0
+    for t in f.things { if t.kind == FARMER && t.state == WALK && abs(t.x - s.x) < 620.0 { hunted = true; side = -sign(t.x - s.x) } }
+    if f.plan.n < 9 && hunted && !boosted { button(mut g, q.l, sx + 104.0 * side, sy - 40.0, "B", if sin(f.time * 7.0) > 0.0 { 1.0 } else { 0.0 }, 0xFF6A5C); return }
+    if !first || f.time < 3.4 { return }
+    if s.n == 0 && best != NOBODY {
+        let t = f.things[best]
+        let (tx, ty) = on_screen(v, c, t.x, t.y)
+        let over = near < 90.0 && t.y - s.y < LONG && t.y > s.y
+        g.color(white())
+        if !over { rk.put_with(mut g, q.a.arrow, tx, ty - 92.0 + sin(f.time * 6.0) * 9.0, 1.5708, 1.4, 1.4); cross(mut g, sx, sy - 128.0, t.x - s.x, t.y - 240.0 - s.y, f.time) }
+        else { button(mut g, q.l, sx + 116.0, sy - 20.0, "A", 1.0, 0x3FB86A); hold_line(mut g, sx + 116.0, sy + 34.0, f.time) }
+    } else if s.n > 0 {
+        let (tx, ty) = on_screen(v, c, m.x, m.y)
+        let over = abs(s.x - m.x) < 120.0 && s.y < m.y - 20.0
+        if over { button(mut g, q.l, sx + 116.0, sy - 20.0, "A", 0.0, 0x3FB86A); g.color(white()); rk.put_with(mut g, q.a.arrow, sx + 116.0, sy - 86.0 + sin(f.time * 8.0) * 6.0, -1.5708, 1.1, 1.1) }
+        else {
+            g.color(white())
+            rk.put_with(mut g, q.a.arrow, tx, ty - 70.0 + sin(f.time * 6.0) * 9.0, 1.5708, 1.5, 1.5)
+            button(mut g, q.l, sx + 116.0, sy - 20.0, "A", 1.0, 0x3FB86A)
+            hold_line(mut g, sx + 116.0, sy + 34.0, f.time)
+            cross(mut g, sx, sy - 128.0, m.x - s.x, if s.y > m.y - 130.0 && abs(m.x - s.x) < 700.0 { -4000.0 } else { 0.0 }, f.time)
+        }
+    }
+}
+/// Dots that run below a button: keep it down.
+fn hold_line(mut g: b2d.Game, x: f32, y: f32, age: f32) needs { b2d.Host } {
+    for i in 0..4u32 {
+        let on = std.f32.fract(age * 0.8) * 5.0 > i.to_f32()
+        g.color(ink())
+        g.circle(x - 27.0 + i.to_f32() * 18.0, y, 8.0)
+        g.color(b2d.hex(if on { 0x9CFF6A } else { 0x5A5F92 }))
+        g.circle(x - 27.0 + i.to_f32() * 18.0, y, 5.0)
+    }
+}
+/// Whether the order still needs this kind.
+fn Farm.wanted(f: Farm, kind: u64) -> bool {
+    if f.against { return kind != FARMER }
+    for w in f.wants { if w.kind == kind && w.got < w.need { return true } }
+    false
+}
+
+/// The name of the night at its start.
+fn View2.opening(q: View2, mut g: b2d.Game, v: rk.View, f: Farm) needs { b2d.Host } {
+    if f.time > 3.6 || f.against { return }
+    v.hud(mut g)
+    let k = rk.clamp(f.time * 3.0, 0.0, 1.0) * rk.clamp((3.6 - f.time) * 2.5, 0.0, 1.0)
+    let x = v.w * 0.5
+    let y: f32 = 138.0
+    rk.words(mut g, q.l, TITLES[f.plan.n], x, y, 58.0, white().with_alpha(k), .Middle)
+    rk.words(mut g, q.l, wish_words(f.plan), x + 22.0, y + 54.0, 30.0, b2d.hex(0xFFE27A).with_alpha(k), .Middle)
+    g.font(q.l.font.sized(30.0))
+    let w = g.text_width(wish_words(f.plan))
+    g.color(white().with_alpha(k))
+    rk.put_with(mut g, q.a.star_on, x - w * 0.5 - 8.0, y + 54.0, 0.0, 0.55, 0.55)
+}

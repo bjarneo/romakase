@@ -1,0 +1,124 @@
+/// The nights: where they are, who lives there, and what the mother ship wants.
+namespace game
+
+const NIGHTS: u64 = 13
+
+// The wish of a night gives the third star.
+const W_TOWER: u32 = 0
+const W_DRY: u32 = 1
+const W_WEAR: u32 = 2
+const W_FARMER: u32 = 3
+const W_DOG: u32 = 4
+const W_JUMP: u32 = 5
+
+@derive(Copy)
+struct Herd { kind: u64, x: f32, skin: u64 = 0 }
+
+/// A place is 0 when the night does not have the thing.
+struct Night {
+    n: u64 = 0
+    place: u64 = 0
+    wide: f32 = 2800.0
+    mother: f32 = 1400.0
+    hatch: f32 = -450.0
+    /// Where the ship starts, seen from the mother ship.
+    start: f32 = -430.0
+    /// Seconds until the moon goes down.
+    limit: f32 = 100.0
+    house: f32 = 0.0
+    mill: f32 = 0.0
+    line: f32 = 0.0
+    hill: f32 = 0.0
+    castle: f32 = 0.0
+    pond: f32 = 0.0
+    lamps: Vec<f32>
+    /// Seconds until the farmer wakes up, or 0 when he sleeps well.
+    farmer: f32 = 0.0
+    wind: bool = false
+    /// What to draw in the corn: 1 a ring, 2 a face, 3 a cow.
+    figure: u64 = 0
+    giant: bool = false
+    wish: u32 = W_TOWER
+    wish_n: u32 = 2
+    wants: Vec<Want>
+    herd: Vec<Herd>
+}
+fn dust_of(place: u64) -> u32 { match place { 1 => 0xE6C98A, 2 => 0xF2F8FF, 3 => 0xC4B8E0, _ => 0xB4C8A0 } }
+
+const TITLES: [str; 13] = [
+    "First flight", "Washing day", "Who is there?", "A ring in the corn", "A happy face", "The big tractor", "Warm wool"
+    "The bull", "Please knock", "The hungry goat", "Jump, pig, jump!", "Taxi!", "The giant cow"
+]
+
+fn need(kind: u64, n: u32) -> Want { Want { kind, need: n } }
+fn on(kind: u64, x: f32, skin: u64) -> Herd { Herd { kind, x, skin } }
+
+fn night(n: u64) -> Night {
+    match n {
+        // ------------------------------------------------ the meadow
+        0 => Night { n, wide: 2500.0, mother: 1500.0, start: -640.0, limit: 75.0, house: 2140.0, lamps: [], wish_n: 2, wants: [need(COW, 3)]
+            herd: [on(COW, 860.0, 0), on(COW, 560.0, 1), on(COW, 330.0, 2), on(COW, 1930.0, 0), on(CHICKEN, 2230.0, 0), on(HAY, 700.0, 0)] }
+        1 => Night { n, wide: 2900.0, mother: 1300.0, start: 430.0, limit: 95.0, house: 2560.0, line: 1880.0, mill: 420.0, lamps: [], wish: W_WEAR, wants: [need(COW, 2), need(CALF, 1), need(HAY, 1)]
+            herd: [on(COW, 2360.0, 2), on(CALF, 2470.0, 0), on(COW, 1780.0, 0), on(HAY, 900.0, 0), on(HAY, 620.0, 0), on(SHEEP, 760.0, 0), on(CHICKEN, 2700.0, 0), on(COW, 250.0, 1)] }
+        2 => Night { n, wide: 3000.0, mother: 1500.0, start: -430.0, limit: 110.0, house: 2350.0, farmer: 12.0, mill: 2760.0, lamps: [], wish: W_DRY, wants: [need(COW, 2), need(PIG, 2), need(SCARE, 1)]
+            herd: [on(PIG, 560.0, 0), on(PIG, 760.0, 0), on(COW, 330.0, 1), on(COW, 2010.0, 0), on(SCARE, 940.0, 0), on(COW, 2560.0, 2), on(CAN, 2200.0, 0), on(CHICKEN, 2480.0, 0)] }
+        // ------------------------------------------------ the corn
+        3 => Night { n, place: 1, wide: 2900.0, mother: 760.0, start: 420.0, limit: 100.0, hill: 1780.0, house: 2660.0, lamps: [], figure: 1, wish_n: 3, wants: [need(COW, 2)]
+            herd: [on(COW, 330.0, 1), on(COW, 520.0, 0), on(PUMPKIN, 900.0, 0), on(COW, 2470.0, 2), on(PUMPKIN, 2380.0, 0)] }
+        4 => Night { n, place: 1, wide: 3000.0, mother: 2200.0, start: -430.0, limit: 135.0, hill: 1180.0, house: 280.0, farmer: 25.0, lamps: [], figure: 2, wish: W_DOG, wants: [need(CHICKEN, 3), need(PUMPKIN, 1)]
+            herd: [on(CHICKEN, 480.0, 0), on(CHICKEN, 1760.0, 0), on(CHICKEN, 2660.0, 0), on(CHICKEN, 2800.0, 0), on(PUMPKIN, 1860.0, 0), on(PUMPKIN, 2540.0, 0), on(DOG, 420.0, 0), on(COW, 560.0, 1)] }
+        5 => Night { n, place: 1, wide: 3200.0, mother: 1000.0, start: -400.0, limit: 165.0, hill: 1980.0, house: 2900.0, farmer: 15.0, lamps: [], figure: 3, wish: W_FARMER, wants: [need(TRACTOR, 1), need(COW, 2)]
+            herd: [on(TRACTOR, 440.0, 0), on(COW, 700.0, 2), on(COW, 240.0, 0), on(COW, 2620.0, 1), on(SCARE, 1380.0, 0), on(DOG, 2760.0, 0), on(PUMPKIN, 1300.0, 0)] }
+        // ------------------------------------------------ the snow
+        6 => Night { n, place: 2, wide: 3000.0, mother: 1500.0, start: -430.0, limit: 110.0, pond: 2160.0, house: 380.0, wind: true, lamps: [], wish_n: 4, wants: [need(SHEEP, 4), need(SNOWMAN, 1)]
+            herd: [on(SHEEP, 2040.0, 0), on(SHEEP, 2240.0, 0), on(SHEEP, 860.0, 0), on(SHEEP, 700.0, 0), on(SHEEP, 2700.0, 0), on(SNOWMAN, 2520.0, 0), on(COW, 560.0, 0)] }
+        7 => Night { n, place: 2, wide: 3100.0, mother: 1000.0, start: 430.0, limit: 125.0, pond: 1800.0, house: 2820.0, farmer: 20.0, wind: true, lamps: [], wish: W_DRY, wants: [need(BULL, 1), need(COW, 2), need(SLEDGE, 1)]
+            herd: [on(BULL, 2360.0, 0), on(COW, 1700.0, 1), on(COW, 480.0, 0), on(SLEDGE, 1920.0, 0), on(SHEEP, 2620.0, 0), on(COW, 300.0, 2)] }
+        8 => Night { n, place: 2, wide: 3200.0, mother: 1900.0, start: -430.0, limit: 130.0, pond: 1100.0, house: 2820.0, line: 2300.0, farmer: 18.0, wind: true, lamps: [], wish: W_WEAR, wants: [need(TOILET, 1), need(PIG, 2), need(SHEEP, 2)]
+            herd: [on(TOILET, 560.0, 0), on(PIG, 1020.0, 0), on(PIG, 1180.0, 0), on(SHEEP, 2380.0, 0), on(SHEEP, 340.0, 0), on(SHEEP, 2640.0, 0), on(SNOWMAN, 780.0, 0), on(DOG, 2720.0, 0)] }
+        // ------------------------------------------------ the park
+        9 => Night { n, place: 3, wide: 3000.0, mother: 1500.0, start: -430.0, limit: 125.0, lamps: [420.0, 1010.0, 2010.0, 2620.0], wish_n: 4, wants: [need(GOAT, 2), need(PIG, 1), need(BENCH, 1)]
+            herd: [on(GOAT, 700.0, 0), on(GOAT, 2300.0, 0), on(PIG, 540.0, 0), on(BENCH, 860.0, 0), on(BENCH, 2460.0, 0), on(CHICKEN, 2160.0, 0), on(CHICKEN, 330.0, 0), on(PIG, 2780.0, 0)] }
+        10 => Night { n, place: 3, wide: 3100.0, mother: 960.0, start: 430.0, limit: 140.0, castle: 1960.0, house: 2850.0, farmer: 22.0, lamps: [360.0, 1480.0, 2460.0], wish: W_JUMP, wish_n: 6, wants: [need(PIG, 3), need(ICECART, 1), need(CALF, 1)]
+            herd: [on(PIG, 1860.0, 0), on(PIG, 1960.0, 0), on(PIG, 2060.0, 0), on(ICECART, 2580.0, 0), on(CALF, 440.0, 0), on(COW, 560.0, 2), on(CHICKEN, 1420.0, 0), on(BENCH, 260.0, 0)] }
+        11 => Night { n, place: 3, wide: 3300.0, mother: 1650.0, start: -430.0, limit: 165.0, house: 3020.0, farmer: 14.0, line: 760.0, lamps: [380.0, 1180.0, 2140.0, 2740.0], wish_n: 5, wants: [need(TAXI, 1), need(BULL, 1), need(GOAT, 1), need(COW, 2)]
+            herd: [on(TAXI, 2440.0, 0), on(BULL, 560.0, 0), on(GOAT, 2040.0, 0), on(COW, 960.0, 0), on(COW, 2800.0, 1), on(COW, 300.0, 2), on(DOG, 2900.0, 0), on(CHICKEN, 1260.0, 0), on(PIG, 2260.0, 0)] }
+        // ------------------------------------------------ the last night
+        _ => Night { n: 12, place: 4, wide: 3400.0, mother: 700.0, start: 430.0, limit: 170.0, house: 3100.0, farmer: 30.0, lamps: [], giant: true, wish: W_DRY, wants: [need(BOTTLE, 3)]
+            herd: [on(BOTTLE, 1180.0, 0), on(BOTTLE, 2800.0, 0), on(BOTTLE, GIANT_X, 0), on(HAY, 1500.0, 0), on(HAY, 2900.0, 0), on(COW, 400.0, 0), on(CHICKEN, 2980.0, 0)] }
+    }
+}
+
+/// The four places where two ships play against each other.
+fn duel(place: u64) -> Night {
+    let herd: Vec<Herd> = match place {
+        0 => [on(COW, 840.0, 0), on(COW, 1070.0, 1), on(COW, 1360.0, 2), on(PIG, 960.0, 0), on(PIG, 1240.0, 0), on(HAY, 700.0, 0), on(HAY, 1500.0, 0), on(BULL, 1140.0, 0), on(CALF, 1100.0, 0)]
+        1 => [on(COW, 800.0, 0), on(COW, 1400.0, 2), on(CHICKEN, 1000.0, 0), on(CHICKEN, 1200.0, 0), on(PUMPKIN, 720.0, 0), on(PUMPKIN, 1480.0, 0), on(TRACTOR, 1100.0, 0), on(SCARE, 900.0, 0), on(SCARE, 1300.0, 0)]
+        2 => [on(SHEEP, 800.0, 0), on(SHEEP, 1000.0, 0), on(SHEEP, 1200.0, 0), on(SHEEP, 1400.0, 0), on(SNOWMAN, 1100.0, 0), on(COW, 900.0, 0), on(COW, 1300.0, 1), on(SLEDGE, 660.0, 0), on(SLEDGE, 1540.0, 0)]
+        _ => [on(PIG, 1000.0, 0), on(PIG, 1100.0, 0), on(PIG, 1200.0, 0), on(GOAT, 800.0, 0), on(GOAT, 1400.0, 0), on(ICECART, 660.0, 0), on(TAXI, 1580.0, 0), on(COW, 900.0, 2)]
+    }
+    let lamps: Vec<f32> = if place == 3 { [560.0, 1640.0] } else { [] }
+    Night {
+        n: 20 + place, place, wide: 2200.0, limit: 90.0, lamps: move lamps, wants: [], herd: move herd, wish_n: 99
+        house: if place == 0 { 1100.0 } else { 0.0 }, farmer: if place == 0 { 25.0 } else { 0.0 }
+        pond: if place == 2 { 1100.0 } else { 0.0 }, wind: place == 2, castle: if place == 3 { 1100.0 } else { 0.0 }
+    }
+}
+
+/// The height of the ground. It is flat below a house, and flat where the water has frozen.
+fn Night.land(n: Night, x: f32) -> f32 {
+    let y = slope(n.place, x)
+    if n.house > 0.0 { y = rk.mix(slope(n.place, n.house), y, rk.smooth((abs(x - n.house) - 130.0) / 160.0)) }
+    if n.pond > 0.0 { y = rk.mix(slope(n.place, n.pond) + 8.0, y, rk.smooth((abs(x - n.pond) - 290.0) / 160.0)) }
+    if n.giant { y = rk.mix(slope(n.place, GIANT_X), y, rk.smooth((abs(x - GIANT_X) - 300.0) / 240.0)) }
+    y
+}
+fn slope(place: u64, x: f32) -> f32 {
+    match place {
+        0 => sin(x * 0.0026) * 22.0 + sin(x * 0.0061 + 1.0) * 9.0
+        1 => sin(x * 0.0021 + 2.0) * 18.0 + sin(x * 0.0072) * 6.0
+        2 => sin(x * 0.0023 + 4.0) * 26.0 + sin(x * 0.0055 + 2.0) * 10.0
+        3 => 0.0
+        _ => sin(x * 0.0018 + 1.0) * 20.0
+    }
+}

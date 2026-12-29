@@ -1,0 +1,109 @@
+/// Numbers for each night, without a picture.
+namespace game
+
+struct Run { won: bool, time: f32, stars: u32, odd: u32, tallest: u32, hits: u32, wished: bool }
+
+/// Play one night to its end, or for four times as long as the moon shines.
+fn run(mut w: b2d.World, plan: Night, people: u64, against: bool, skill: f32, dream: bool, seed: u64, most: f32) -> Run needs { b2d.Host, std.sys.Env } {
+    let limit = plan.limit
+    let f = Farm.new(mut w, plan.clone(), people, against, seed)
+    let bots: [Bot; 2] = [Bot.new(skill, seed * 3 + 1), Bot.new(skill, seed * 5 + 2)]
+    bots[0].dream = dream
+    // The picture of a small screen keeps two ships this near to each other.
+    if !against { f.leash = 1610.0 }
+    let odd: u32 = 0
+    let end = if most > 0.0 { most } else { limit * 4.0 }
+    let done_at: f32 = 0.0
+    let dt: f32 = 1.0 / 60.0
+    while f.time < end {
+        let hands: [rk.Hand; 2] = [bots[0].hand(f, 0, dt), if people > 1 { bots[1].hand(f, 1, dt) } else { rk.Hand {} }]
+        f.step(mut w, dt, hands)
+        f.noises.clear()
+        if against && f.stock() == 0 { f.refill(mut w) }
+        for i in 0..people { let s = f.ships[i]; if !(s.x > -200.0 && s.x < f.plan.wide + 200.0 && s.y > -1600.0 && s.y < 200.0) { odd += 1 } }
+        for t in f.things { if t.state != GONE && !(t.x > -100.0 && t.x < f.plan.wide + 100.0 && t.y > -1700.0 && t.y < 300.0) { odd += 1 } }
+        if most <= 0.0 && f.done > 1.0 { done_at = f.time; break }
+    }
+    let out = Run { won: f.done >= 0.0, time: if done_at > 0.0 { done_at } else { f.time }, stars: f.stars(), odd, tallest: f.tallest, hits: f.hits, wished: f.wished }
+    if f.done < 0.0 && most <= 0.0 {
+        // It did not end: write down where everything is.
+        let text = "night ${plan.n + 1} seed ${seed}: ship ${f.ships[0].x.to_i32()} ${f.ships[0].y.to_i32()} holds ${f.ships[0].n} dark ${f.ships[0].dark} mother ${f.mothers[0].x.to_i32()} hops ${f.hops} wished ${f.wished}\n"
+        for q in f.wants { text = "${text}  wants ${NAMES[q.kind]} ${q.got}/${q.need}\n" }
+        for t in f.things { text = "${text}  ${NAMES[t.kind]} state ${t.state} at ${t.x.to_i32()} ${t.y.to_i32()} speed ${t.vx.to_i32()} ${t.vy.to_i32()} t ${t.t.to_i32()} hop ${t.hop}\n" }
+        b2d.write_file("${rk.env("RK_OUT")}.stall-${plan.n + 1}-${seed}", std.bytes.of_str(text)) catch { _ => {} }
+    }
+    f.clear(mut w)
+    out
+}
+
+fn measure(mut w: b2d.World) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = "night  who     won  time  limit  stars  wish  hits  tower  odd\n"
+    for n in 0..NIGHTS {
+        for who in 0..4u32 {
+            let (won, time, stars, wish, hits, odd, tall): (u32, f32, u32, u32, u32, u32, u32) = (0, 0.0, 0, 0, 0, 0, 0)
+            for i in 0..5u64 {
+                let r = run(mut w, night(n), if who == 2 { 2 } else { 1 }, false, if who == 1 { 0.1 } else { 1.0 }, who == 3, 10 + i, 0.0)
+                if r.won { won += 1 }
+                if r.wished { wish += 1 }
+                time += r.time / 5.0
+                stars += r.stars
+                hits += r.hits
+                odd += r.odd
+                tall = std.num.max(tall, r.tallest)
+            }
+            out = "${out}${n + 1}  ${["good ", "child", "two  ", "wish "][who.to_u64()]}  ${won}/5  ${time.to_u32()}  ${night(n).limit.to_u32()}  ${stars}/15  ${wish}/5  ${hits}  ${tall}  ${odd}\n"
+            b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+        }
+    }
+    for n in 0..4u64 {
+        let odd: u32 = 0
+        for i in 0..5u64 { let r = run(mut w, duel(n), 2, true, if i % 2 == 0 { 1.0 } else { 0.5 }, false, 30 + i, 90.0); odd += r.odd }
+        out = "${out}duel ${n + 1}: 5 rounds of 90 s, odd ${odd}\n"
+    }
+    out = "${out}tractor 200 units up: one beam ${tractor(mut w, 1)} s, two beams ${tractor(mut w, 2)} s\n"
+    b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+}
+/// Seconds until a tractor hangs 200 units above the ground, with one beam or with two.
+fn tractor(mut w: b2d.World, people: u64) -> f32 needs { b2d.Host } {
+    let plan = duel(1)
+    let f = Farm.new(mut w, plan, people, false, 5)
+    let i: u64 = 6
+    let dt: f32 = 1.0 / 60.0
+    let time: f32 = 0.0
+    let floor = f.things[i].y
+    let middle = f.things[i].x
+    while time < 20.0 && f.things[i].y > floor - 200.0 {
+        for k in 0..people {
+            // The ships hold their place, so that only the beams work.
+            f.ships[k].x = middle + (if k == 0 { -30.0 } else { 30.0 })
+            f.ships[k].y = -400.0
+            f.ships[k].vx = 0.0
+            f.ships[k].vy = 0.0
+        }
+        let h = rk.Hand { a: true }
+        f.step(mut w, dt, [h, h])
+        f.noises.clear()
+        time += dt
+    }
+    f.clear(mut w)
+    time
+}
+
+/// Five minutes of play in two places. After a win, the same night starts again with other dice.
+fn long_run(mut w: b2d.World) needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let out = ""
+    for n in [5u64, 11] {
+        let (time, odd, won, rounds): (f32, u32, u32, u64) = (0.0, 0, 0, 0)
+        while time < 300.0 {
+            let r = run(mut w, night(n), 1, false, if rounds % 2 == 0 { 0.5 } else { 0.1 }, rounds % 3 == 2, 77 + rounds, 0.0)
+            time += r.time
+            odd += r.odd
+            rounds += 1
+            if r.won { won += 1 }
+        }
+        out = "${out}night ${n + 1}: ${time.to_u32()} s of play in ${rounds} rounds, ${won} won, outside the farm ${odd} times\n"
+    }
+    let r = run(mut w, duel(2), 2, true, 0.8, false, 78, 300.0)
+    out = "${out}duel in the snow: ${r.time.to_u32()} s in one round, outside the farm ${r.odd} times\n"
+    b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str(out))?
+}

@@ -1,0 +1,106 @@
+/// The last night: a cow as large as a house. It needs three bottles of moon milk, the light of the mother ship, and yours.
+namespace game
+
+const GIANT_X: f32 = 2200.0
+/// The drawing of a cow, this many times larger. Its feet are 37 units below its middle.
+const GIANT: f32 = 5.4
+
+@derive(Copy)
+struct Giant {
+    x: f32 = GIANT_X
+    /// How far it is above the ground.
+    up: f32 = 0.0
+    /// 0 to 1: how much of the lift is done. A third that is done stays.
+    lift: f32 = 0.0
+    third: u32 = 0
+    a: f32 = 0.0
+    s: f32 = 0.0
+    sv: f32 = 0.0
+    blink: f32 = 2.0
+    wow: f32 = 0.0
+    joy: f32 = 0.0
+    chew: f32 = 0.0
+    /// How bright the light of the mother ship is, and whether a small ship helps now.
+    beam: f32 = 0.0
+    pull: bool = false
+    /// The farmer holds the tail.
+    tail: bool = false
+    /// Seconds since it left the ground for good.
+    away: f32 = -1.0
+}
+
+/// The height of its middle, and of its back.
+fn Farm.giant_y(f: Farm) -> f32 { f.land(f.giant.x) - 37.0 * GIANT - f.giant.up }
+fn Farm.giant_back(f: Farm) -> f32 { f.giant_y() - 26.0 * GIANT }
+
+fn Farm.step_giant(mut f: Farm, mut w: b2d.World, dt: f32) needs { b2d.Host } {
+    if !f.plan.giant { return }
+    let q = f.giant
+    q.blink -= dt
+    if q.blink < -0.14 { q.blink = f.dice.range(1.4, 4.5) }
+    q.wow = rk.max(0.0, q.wow - dt)
+    q.joy = rk.max(0.0, q.joy - dt)
+    q.chew += dt
+    q.sv += (-q.s * 60.0 - q.sv * 4.0) * dt
+    q.s = rk.clamp(q.s + q.sv * dt, -0.2, 0.2)
+    // The mother ship is strong again: it flies over the cow and makes its large light.
+    let full = f.wants.len() > 0 && f.wants[0].got >= 3
+    if full {
+        let m = f.mothers[0]
+        let k = rk.ease(1.1, dt)
+        if abs(m.x - q.x) > 4.0 { m.x += rk.clamp((q.x - m.x) * k, -520.0 * dt, 520.0 * dt) }
+        m.y += rk.clamp((-1080.0 - m.y) * k, -300.0 * dt, 300.0 * dt)
+        f.mothers[0] = m
+        let there = abs(m.x - q.x) < 60.0 && m.y < -1020.0
+        if there && q.beam < 0.05 { f.noise(N_BIG, q.x, 0.9, 1.0) }
+        q.beam += ((if there { 1.0f32 } else { 0.0 }) - q.beam) * rk.ease(2.4, dt)
+        if q.away < 0.0 {
+            let pulls: u32 = 0
+            for i in 0..f.people {
+                let s = f.ships[i]
+                let d = f.giant_back() - s.lamp()
+                if s.beam > 0.5 && abs(s.x - q.x) < 300.0 && d > -60.0 && d < LONG + 90.0 { pulls += 1 }
+            }
+            q.pull = pulls > 0 && q.beam > 0.6
+            let floor = q.third.to_f32() / 3.0
+            if q.pull { q.lift += dt / (if pulls > 1 { 7.0 } else { 10.0 }) } else { q.lift = rk.max(floor, q.lift - dt / 16.0) }
+            if q.pull { f.shake = rk.max(f.shake, 1.6) }
+            if q.lift >= (q.third + 1).to_f32() / 3.0 {
+                q.third += 1
+                q.sv += 1.6
+                q.joy = 2.0
+                f.shake += 12.0
+                f.noise(N_MOO, q.x, 1.0, 1.0)
+                f.burst(B_NOTE, 8, q.x + 150.0, f.giant_y() - 150.0, 260.0, 160.0, 1.6, 1.8, 0xFFFFFF)
+                f.burst(B_DUST, 14, q.x, f.land(q.x), 420.0, 60.0, 1.0, 1.6, 0xB4C8A0)
+                if q.third == 2 { q.tail = true; f.take_farmer(mut w) }
+                if q.third >= 3 {
+                    q.away = 0.0
+                    f.finish()
+                }
+            }
+            let to = q.lift * 190.0 + (if q.lift > 0.02 { sin(f.time * 2.2) * 7.0 } else { 0.0 })
+            q.up += (rk.max(0.0, to) - q.up) * rk.ease(2.0, dt)
+            q.a += (sin(f.time * 1.3) * 0.05 * q.lift - q.a) * rk.ease(2.0, dt)
+        } else {
+            q.away += dt
+            q.joy = 1.0
+            let k = rk.min(1.0, q.away * 0.6)
+            q.up += (90.0 + 700.0 * k * k) * dt
+            q.a += (0.2 + k * 1.1) * dt
+        }
+    }
+    f.giant = q
+}
+/// The farmer holds the tail of the cow now. He comes along.
+fn Farm.take_farmer(mut f: Farm, mut w: b2d.World) needs { b2d.Host } {
+    for i in 0..f.things.len() {
+        let t = f.things[i]
+        if t.kind != FARMER || t.state == GONE { continue }
+        if t.state == HELD { f.slip(t.ship, t.slot) }
+        t.state = GONE
+        w.remove(t.body)
+        f.things[i] = t
+    }
+    f.noise(N_HEY, f.giant.x, 0.9, 1.2)
+}

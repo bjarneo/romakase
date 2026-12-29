@@ -1,0 +1,380 @@
+/// All pictures, and how a being is put together from its parts.
+namespace game
+
+/// The parts of one being and where they sit, from the middle of its box.
+@derive(Copy)
+struct Rig {
+    body: rk.Part
+    head: rk.Part
+    leg: rk.Part
+    ear: rk.Part
+    tail: rk.Part
+    k: f32 = 1.0
+    /// The body, the neck, the legs from the back to the front, and the tail.
+    bx: f32 = -8.0
+    by: f32 = -2.0
+    nx: f32 = 22.0
+    ny: f32 = -16.0
+    lx: [f32; 4] = [-32.0, -20.0, 8.0, 20.0]
+    ly: f32 = 10.0
+    tx: f32 = -46.0
+    ty: f32 = -14.0
+    /// On the head: the ear, both eyes with their size, the mouth, and where a hat sits.
+    ex: f32 = -6.0
+    ey: f32 = -36.0
+    ax: f32 = 9.0
+    bx2: f32 = 28.0
+    ay: f32 = -30.0
+    es: f32 = 0.82
+    mx: f32 = 21.0
+    my: f32 = 7.0
+    wx: f32 = 17.0
+    wy: f32 = -50.0
+    ws: f32 = 1.0
+    big: f32 = 1.0
+}
+
+/// How a being looks in this moment.
+@derive(Copy)
+struct Look2 {
+    kind: u64 = COW
+    skin: u64 = 0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    a: f32 = 0.0
+    /// 1 to the right, -1 to the left, and between them while it turns around.
+    look: f32 = 1.0
+    k: f32 = 1.0
+    s: f32 = 0.0
+    step: f32 = 0.0
+    /// How far the legs swing.
+    walk: f32 = 0.0
+    air: bool = false
+    blink: f32 = 1.0
+    wow: f32 = 0.0
+    joy: f32 = 0.0
+    wear: u32 = 0
+    glow: f32 = 0.0
+    age: f32 = 0.0
+    /// Where the eyes look, from -1 to 1.
+    gx: f32 = 0.0
+    gy: f32 = 0.0
+    light: b2d.Color = b2d.hex(0xFFFFFF)
+    /// The farmer: where his torch points, or 9 for no torch. He lifts his arm to throw.
+    torch: f32 = 9.0
+    throws: f32 = 0.0
+}
+
+struct Art {
+    rigs: Vec<Rig>
+    /// The colours of a cow: the parts of each skin.
+    cows: Vec<Rig>
+    guard: Rig
+    giant: Rig
+    arm: rk.Part
+    arm2: rk.Part
+    slipper: rk.Part
+    torch: rk.Part
+    collar: rk.Part
+    wing: rk.Part
+    eye: rk.Part
+    pupil: rk.Part
+    shut: rk.Part
+    glad: rk.Part
+    brow: rk.Part
+    smile: rk.Part
+    oh: rk.Part
+    wide: rk.Part
+    chew: rk.Part
+    dummy: rk.Part
+    cheek: rk.Part
+    grass: rk.Part
+    peg: rk.Part
+    wears: Vec<rk.Part>
+    things: Vec<rk.Part>
+    big_wheel: rk.Part
+    small_wheel: rk.Part
+    cart_wheel: rk.Part
+    door: rk.Part
+    raccoon: rk.Part
+    chute: rk.Part
+    bits: Vec<rk.Part>
+    hulls: Vec<rk.Part>
+    dome_back: rk.Part
+    dome_front: rk.Part
+    pilots: Vec<rk.Part>
+    horns: Vec<rk.Part>
+    hands: Vec<rk.Part>
+    mother: rk.Part
+    frame: rk.Part
+    hatch_back: rk.Part
+    hatch_front: rk.Part
+    star_on: rk.Part
+    star_off: rk.Part
+    check: rk.Part
+    arrow: rk.Part
+    lock: rk.Part
+    land: rk.Sheet
+    white: b2d.Image
+    glow: b2d.Image
+}
+
+fn rig_of(s: rk.Sheet, name: str) -> Rig fails { b2d.Error } {
+    Rig { body: s.part("${name}_body")?, head: s.part("${name}_head")?, leg: s.part("${name}_leg")?, ear: s.part("${name}_ear")?, tail: s.part("${name}_tail")? }
+}
+fn parts_of(s: rk.Sheet, names: [str]) -> Vec<rk.Part> fails { b2d.Error } {
+    let out: Vec<rk.Part> = []
+    for n in names { out.push(s.part(n)?) }
+    out
+}
+
+fn Art.load(mut g: b2d.Game) -> Art needs { b2d.Host } fails { b2d.Error } {
+    let s = rk.Sheet.load(mut g)?
+    let cows: Vec<Rig> = [rig_of(s, "cow0")?, rig_of(s, "cow1")?, rig_of(s, "cow2")?]
+    let man = Rig { leg: s.part("man_leg")?, body: s.part("farmer_body")?, head: s.part("farmer_head")?, ear: s.part("lamp_eye")?, tail: s.part("lamp_eye")?, bx: 0.0, by: 0.0, nx: 0.0, ny: -31.0, lx: [-11.0, 11.0, 0.0, 0.0], ly: 29.0, ax: 4.0, bx2: 34.0, ay: -23.0, es: 0.5, mx: 18.0, my: -1.0, wx: 2.0, wy: -58.0, ws: 1.05 }
+    let rigs: Vec<Rig> = [
+        cows[0]
+        Rig { k: 0.68, big: 1.2, ny: -12.0, ..rig_of(s, "calf")? }
+        Rig { bx: -7.0, by: -6.0, nx: 19.0, ny: -15.0, lx: [-26.0, -15.0, 5.0, 15.0], ly: 8.0, tx: -40.0, ty: -14.0, ex: -3.0, ey: -26.0, ax: 9.0, bx2: 27.0, ay: -19.0, es: 0.76, my: 7.0, wx: 17.0, wy: -46.0, ..rig_of(s, "sheep")? }
+        Rig { bx: -6.0, by: -6.0, nx: 18.0, ny: -15.0, lx: [-28.0, -16.0, 5.0, 16.0], ly: 8.0, tx: -41.0, ty: -12.0, ex: 0.0, ey: -40.0, ax: 7.0, bx2: 31.0, ay: -31.0, es: 0.72, mx: 22.0, my: 4.0, wx: 17.0, wy: -46.0, ..rig_of(s, "pig")? }
+        Rig { bx: -4.0, by: -7.0, nx: 8.0, ny: -18.0, lx: [-8.0, 4.0, 0.0, 0.0], ly: 5.0, ax: 3.0, bx2: 16.0, ay: -20.0, es: 0.6, wx: 7.0, wy: -34.0, ws: 0.62, ..rig_of(s, "chicken")? }
+        Rig { bx: -8.0, by: 0.0, nx: 30.0, ny: -14.0, lx: [-42.0, -28.0, 14.0, 28.0], ly: 15.0, tx: -56.0, ty: -14.0, ex: -9.0, ey: -38.0, ax: 10.0, bx2: 33.0, ay: -32.0, es: 0.82, mx: 24.0, my: 13.0, wx: 19.0, wy: -54.0, ws: 1.1, ..rig_of(s, "bull")? }
+        Rig { bx: -7.0, by: -3.0, nx: 20.0, ny: -16.0, lx: [-28.0, -18.0, 8.0, 18.0], ly: 8.0, tx: -40.0, ty: -18.0, ex: -5.0, ey: -30.0, ax: 5.0, bx2: 26.0, ay: -26.0, es: 0.74, mx: 22.0, my: 3.0, wx: 15.0, wy: -44.0, ..rig_of(s, "goat")? }
+        Rig { bx: -7.0, by: -3.0, nx: 13.0, ny: -13.0, lx: [-26.0, -18.0, 6.0, 13.0], ly: 5.0, tx: -32.0, ty: -10.0, ex: -5.0, ey: -26.0, ax: 7.0, bx2: 24.0, ay: -20.0, es: 0.64, mx: 26.0, my: 2.0, wx: 12.0, wy: -36.0, ws: 0.85, ..rig_of(s, "dog")? }
+        man
+    ]
+    Art {
+        rigs, cows, guard: Rig { body: s.part("guard_body")?, head: s.part("guard_head")?, ..man }, giant: rig_of(s, "giant")?
+        arm: s.part("farmer_arm")?, arm2: s.part("guard_arm")?, slipper: s.part("slipper")?, torch: s.part("torch")?, collar: s.part("collar")?, wing: s.part("chicken_wing")?
+        eye: s.part("eye")?, pupil: s.part("pupil")?, shut: s.part("shut")?, glad: s.part("glad")?, brow: s.part("brow")?
+        smile: s.part("m_smile")?, oh: s.part("m_oh")?, wide: s.part("m_wide")?, chew: s.part("m_chew")?, dummy: s.part("m_dummy")?, cheek: s.part("cheek")?, grass: s.part("grass")?, peg: s.part("peg")?
+        wears: parts_of(s, ["wear1", "wear2", "wear3", "wear4"])?
+        things: parts_of(s, ["hay", "tractor", "scarecrow", "toilet", "snowman", "sledge", "can", "pumpkin", "bench", "icecart", "taxi", "bottle"])?
+        big_wheel: s.part("wheel_big")?, small_wheel: s.part("wheel_small")?, cart_wheel: s.part("cart_wheel")?, door: s.part("toilet_door")?, raccoon: s.part("raccoon")?, chute: s.part("chute")?
+        bits: parts_of(s, ["b_dust", "b_star", "b_feather", "b_note", "b_heart", "b_ring", "b_dot", "b_straw", "b_flake", "b_what", "b_paper", "b_bang", "b_zed"])?
+        hulls: parts_of(s, ["ship0", "ship1", "ship2", "ship3", "ship4", "ship5", "ship6", "ship7"])?
+        dome_back: s.part("dome_back")?, dome_front: s.part("dome_front")?
+        pilots: parts_of(s, ["pilot0_head", "pilot1_head"])?, horns: parts_of(s, ["pilot0_horn", "pilot1_horn"])?, hands: parts_of(s, ["pilot0_hand", "pilot1_hand"])?
+        mother: s.part("mother")?, frame: s.part("frame")?, hatch_back: s.part("hatch_back")?, hatch_front: s.part("hatch_front")?
+        star_on: s.part("star_on")?, star_off: s.part("star_off")?, check: s.part("check")?, arrow: s.part("arrow")?, lock: s.part("lock")?
+        land: rk.Sheet.open(mut g, "land")?, white: rk.white(mut g), glow: rk.glow(mut g)
+    }
+}
+
+/// The eyes and the mouth on a head whose pivot is at 0, 0.
+fn Art.face(a: Art, mut g: b2d.Game, r: Rig, m: Look2) needs { b2d.Host } {
+    g.color(m.light)
+    let shut = m.blink < 0.0
+    let glad = m.joy > 0.0 && m.wow <= 0.0
+    if glad { rk.put(mut g, a.cheek, r.ax - 5.0, r.ay + 13.0); if m.kind != CHICKEN && m.kind != DOG { rk.put(mut g, a.cheek, r.bx2 + 7.0, r.ay + 13.0) } }
+    for i in 0..2u32 {
+        let x = if i == 0 { r.ax } else { r.bx2 }
+        let y = if m.kind == FARMER && i == 1 { r.ay - 2.0 } else { r.ay }
+        let e = r.es * (if m.wow > 0.0 { 1.0 + rk.min(0.22, m.wow) } else { 1.0 })
+        if glad { rk.put_with(mut g, a.glad, x, y, 0.0, r.es * 1.1, r.es * 1.1); continue }
+        if shut { rk.put_with(mut g, a.shut, x, y, 0.0, r.es * 1.1, r.es * 1.1); continue }
+        rk.put_with(mut g, a.eye, x, y, 0.0, e, e)
+        let small: f32 = if m.wow > 0.0 { 0.72 } else { 1.0 }
+        rk.put_with(mut g, a.pupil, x + m.gx * 3.0 * e, y + m.gy * 3.2 * e, 0.0, e * small, e * small)
+        if m.kind == BULL { rk.put_with(mut g, a.brow, x + (if i == 0 { 1.0 } else { -1.0 }), y - 11.0, 0.0, if i == 0 { 0.9 } else { -0.9 }, 0.9) }
+    }
+    if m.kind == CHICKEN { return }
+    let q: f32 = if m.kind == FARMER { 0.8 } else { 0.9 }
+    if m.wow > 0.0 { rk.put_with(mut g, a.oh, r.mx, r.my, 0.0, q, q) }
+    else if m.joy > 0.0 { rk.put_with(mut g, a.wide, r.mx, r.my - 1.0, 0.0, q, q) }
+    else if m.kind == CALF { rk.put_with(mut g, a.dummy, r.mx, r.my + sin(m.age * 7.0) * 1.0, sin(m.age * 3.0) * 0.08, 1.25, 1.25) }
+    else { rk.put_with(mut g, if m.kind <= CALF && sin(m.age * 0.7) > 0.0 { a.chew } else { a.smile }, r.mx, r.my + sin(m.age * 5.0) * 0.6, 0.0, q, q) }
+}
+
+/// Draw a being. All of its parts lean, breathe and look around.
+fn Art.being(a: Art, mut g: b2d.Game, m: Look2) needs { b2d.Host } {
+    if m.kind == FARMER { a.man(mut g, m); return }
+    let r = if m.kind == COW { a.cows[m.skin % 3] } else { a.rigs[m.kind] }
+    a.beast(mut g, r, m)
+}
+fn Art.beast(a: Art, mut g: b2d.Game, r: Rig, m: Look2) needs { b2d.Host } {
+    let breath = sin(m.age * 2.3) * 0.5 + 0.5
+    let dark = m.light.mix(b2d.hex(0x2A1650), 0.28)
+    g.push()
+    g.move_by(m.x, m.y)
+    g.turn(m.a)
+    let turn = if abs(m.look) < 0.2 { 0.2 * sign(m.look) } else { m.look }
+    // It squashes with its feet on the ground.
+    let foot = KIND[m.kind].h * 0.5 * m.k
+    g.move_by(0.0, foot)
+    g.scale(turn * (1.0 - m.s * 0.6), 1.0 + m.s)
+    g.move_by(0.0, -foot)
+    g.scale(r.k * m.k, r.k * m.k)
+    let wide: f32 = if m.air { 0.75 } else { 0.55 }
+    let n: u64 = if m.kind == CHICKEN { 2 } else { 4 }
+    // Far legs, the tail, near legs, the body, the head.
+    g.color(dark)
+    for i in 0..n { if i % 2 == 1 { rk.put_with(mut g, r.leg, r.lx[i], r.ly, sin(m.step + i.to_f32() * 2.2) * wide * m.walk, 1.0, 1.0) } }
+    g.color(m.light)
+    if m.kind != CHICKEN { rk.put_with(mut g, r.tail, r.tx, r.ty - breath, sin(m.age * (if m.kind == DOG { 13.0 } else { 2.0 })) * 0.28 + (if m.air { 0.5 } else { 0.0 }), 1.0, 1.0) }
+    for i in 0..n { if i % 2 == 0 { rk.put_with(mut g, r.leg, r.lx[i], r.ly, sin(m.step + i.to_f32() * 2.2) * wide * m.walk, 1.0, 1.0) } }
+    rk.put_with(mut g, r.body, r.bx, r.by, 0.0, 1.0 + breath * 0.012, 1.0 + breath * 0.03)
+    if m.glow > 0.0 {
+        // The light that the goat ate shines through it.
+        g.color(b2d.hex(0xFFE27A).with_alpha(0.55 * m.glow))
+        g.blend(.Add)
+        rk.glow_at(mut g, a.glow, r.bx, r.by, 46.0)
+        g.blend(.Alpha)
+    }
+    if m.kind == CHICKEN { g.color(m.light); rk.put_with(mut g, a.wing, -4.0, -8.0, if m.air { sin(m.age * 34.0) * 0.9 + 0.3 } else { sin(m.age * 3.0) * 0.05 }, 1.0, 1.0) }
+    // The head follows a little late, and looks at the light.
+    g.push()
+    let nod = sin(m.step * 1.0) * 0.05 * m.walk + sin(m.age * 1.4) * 0.03 + m.gy * 0.10
+    g.move_by(r.nx, r.ny - breath * 1.2)
+    g.turn(nod - m.s * 0.4)
+    g.scale(r.big, r.big)
+    g.color(dark)
+    if m.kind != CHICKEN && m.kind != DOG { rk.put_with(mut g, r.ear, r.bx2 + 14.0, r.ey + 2.0, 0.2 - sin(m.age * 3.1) * 0.08, -0.8, 0.8) }
+    g.color(m.light)
+    if m.kind == DOG { rk.put(mut g, a.collar, 0.0, 6.0) }
+    rk.put(mut g, r.head, 0.0, 0.0)
+    if m.kind != CHICKEN { rk.put_with(mut g, r.ear, r.ex, r.ey, sin(m.age * 3.1 + 1.0) * 0.08 - (if m.air { 0.5 } else { 0.0 }) + m.s, 1.0, 1.0) }
+    a.face(mut g, r, m)
+    a.hat(mut g, r, m)
+    g.pop()
+    g.pop()
+}
+fn Art.hat(a: Art, mut g: b2d.Game, r: Rig, m: Look2) needs { b2d.Host } {
+    if m.wear == 0 { return }
+    g.color(m.light)
+    rk.put_with(mut g, a.wears[(m.wear - 1).to_u64()], r.wx, r.wy + (if m.wear == 1 { -2.0 } else if m.wear == 2 { 4.0 } else { 0.0 }), sin(m.age * 2.0) * 0.05 - 0.08, r.ws * (if m.wear == 2 { 0.8 } else { 1.0 }), r.ws * (if m.wear == 2 { 0.8 } else { 1.0 }))
+}
+
+/// The farmer in his nightshirt, or the guard of the park.
+fn Art.man(a: Art, mut g: b2d.Game, m: Look2) needs { b2d.Host } {
+    let r = if m.skin == 0 { a.rigs[FARMER] } else { a.guard }
+    let arm = if m.skin == 0 { a.arm } else { a.arm2 }
+    let breath = sin(m.age * 2.3)
+    g.push()
+    g.move_by(m.x, m.y)
+    g.turn(m.a)
+    g.move_by(0.0, 46.0 * m.k)
+    let turn = if abs(m.look) < 0.2 { 0.2 * sign(m.look) } else { m.look }
+    g.scale(turn * m.k * (1.0 - m.s * 0.6), m.k * (1.0 + m.s))
+    g.move_by(0.0, -46.0)
+    g.color(m.light)
+    for i in 0..2u64 {
+        let q = sin(m.step + i.to_f32() * 3.14) * 0.6 * m.walk
+        g.push()
+        g.move_by(r.lx[i], r.ly)
+        g.turn(q)
+        rk.put(mut g, r.leg, 0.0, 0.0)
+        rk.put_with(mut g, a.slipper, 2.0, 11.0, 0.0, 0.56, 0.56)
+        g.pop()
+    }
+    // The far arm is up when he is glad, or when he flies.
+    let up: f32 = if m.air || m.joy > 0.0 { 2.6 + sin(m.age * 9.0) * 0.35 } else { 0.2 + sin(m.step) * 0.4 * m.walk }
+    rk.put_with(mut g, arm, 17.0, -20.0, -up, 0.95, 0.95)
+    rk.put_with(mut g, r.body, 0.0, 0.0, sin(m.step) * 0.03 * m.walk, 1.0, 1.0 + breath * 0.012)
+    // The near arm holds the torch, or the slipper that he wants to throw.
+    g.color(m.light)
+    g.push()
+    g.move_by(if m.torch < 8.0 && m.throws <= 0.0 { 15.0 } else { -15.0 }, -15.0)
+    if m.throws > 0.0 {
+        g.turn(2.9 + sin(m.age * 20.0) * 0.1)
+        rk.put(mut g, arm, 0.0, 0.0)
+        rk.put_with(mut g, a.slipper, 2.0, 40.0, 3.0, 0.8, 0.8)
+    } else if m.torch < 8.0 {
+        // The angle of the torch, seen from a figure that may be mirrored.
+        let q = if m.look < 0.0 { 3.1416 - m.torch } else { m.torch }
+        g.turn(rk.turn_to(0.0, q) - 1.5708)
+        rk.put(mut g, arm, 0.0, 0.0)
+        rk.put_with(mut g, a.torch, 0.0, 33.0, 1.5708, 1.0, 1.0)
+    } else {
+        g.turn(if m.air { 2.6 - sin(m.age * 9.0) * 0.35 } else { 0.1 })
+        rk.put(mut g, arm, 0.0, 0.0)
+    }
+    g.pop()
+    g.color(m.light)
+    g.push()
+    g.move_by(r.nx, r.ny - breath * 0.7)
+    g.turn(m.gy * 0.12 + sin(m.age * 1.7) * 0.02)
+    rk.put(mut g, r.head, 0.0, 0.0)
+    a.face(mut g, r, m)
+    a.hat(mut g, r, m)
+    g.pop()
+    g.pop()
+}
+
+/// Draw a thing that is not alive.
+fn Art.thing(a: Art, mut g: b2d.Game, m: Look2) needs { b2d.Host } {
+    let h = KIND[m.kind].h
+    g.push()
+    g.move_by(m.x, m.y)
+    g.turn(m.a)
+    g.move_by(0.0, h * 0.5 * m.k)
+    g.scale(m.k * (1.0 - m.s * 0.6), m.k * (1.0 + m.s))
+    g.move_by(0.0, -h * 0.5)
+    g.color(m.light)
+    let p = a.things[m.kind - HAY]
+    match m.kind {
+        TRACTOR => {
+            rk.put(mut g, p, 0.0, 3.0)
+            rk.put_with(mut g, a.big_wheel, -36.0, 14.0, m.step, 1.0, 1.0)
+            rk.put_with(mut g, a.small_wheel, 46.0, 28.0, m.step * 1.5, 1.0, 1.0)
+        }
+        TOILET => {
+            // The door swings open in the air. Somebody is at home.
+            let open = rk.clamp(m.walk, 0.0, 1.0)
+            if open > 0.03 { rk.put(mut g, a.things[TOILET - HAY], 0.0, 0.0); rk.put(mut g, a.raccoon, 0.0, 10.0) } else { rk.put(mut g, p, 0.0, 0.0) }
+            rk.put_with(mut g, a.door, -27.0, 8.0, 0.0, rk.mix(1.0, -0.35, open), 1.0)
+        }
+        ICECART => { rk.put(mut g, p, 0.0, 14.0); rk.put_with(mut g, a.cart_wheel, -30.0, 40.0, m.step, 0.8, 0.8); rk.put_with(mut g, a.cart_wheel, 30.0, 40.0, m.step, 0.8, 0.8) }
+        TAXI => { rk.put(mut g, p, 0.0, 3.0); rk.put_with(mut g, a.small_wheel, -48.0, 24.0, m.step, 0.86, 0.86); rk.put_with(mut g, a.small_wheel, 50.0, 24.0, m.step, 0.86, 0.86) }
+        SNOWMAN => rk.put(mut g, p, 0.0, 0.0)
+        BOTTLE => {
+            rk.put(mut g, p, 0.0, 0.0)
+            g.blend(.Add)
+            g.color(b2d.hex(0x9CFF9A).with_alpha(0.35 + 0.15 * sin(m.age * 4.0)))
+            rk.glow_at(mut g, a.glow, 0.0, 6.0, 70.0)
+            g.blend(.Alpha)
+        }
+        _ => rk.put(mut g, p, 0.0, 0.0)
+    }
+    g.pop()
+}
+fn Art.any(a: Art, mut g: b2d.Game, m: Look2) needs { b2d.Host } { if KIND[m.kind].beast { a.being(mut g, m) } else { a.thing(mut g, m) } }
+
+/// The colour of the beam of each ship.
+const BEAMS: [u32; 8] = [0x6CFF8C, 0xFF9CC8, 0xFF8CE8, 0xFFA63C, 0xFFE05A, 0xFF7A6A, 0x6CF0E0, 0xFFE27A]
+
+/// The small ship with its pilot. The middle of the hull is at x, y.
+fn Art.ship(a: Art, mut g: b2d.Game, s: Ship, look: u64, who: u64, age: f32, k: f32) needs { b2d.Host } {
+    let shake = if s.hurt > 0.0 { sin(age * 46.0) * 5.0 * s.hurt } else { 0.0 }
+    g.push()
+    g.move_by(s.x + shake, s.y + sin(age * 2.1) * 3.0)
+    g.turn(s.tilt)
+    g.scale(k * (1.0 - s.s * 0.6), k * (1.0 + s.s))
+    g.color(white())
+    rk.put(mut g, a.dome_back, 0.0, -20.0)
+    // The pilot leans against the way, and looks down when the beam is on.
+    let (px, py) = (rk.clamp(-s.vx * 0.012, -7.0, 7.0), if s.wow > 0.0 { sin(age * 30.0) * 2.0 } else { 0.0 })
+    let lean = rk.clamp(-s.vx * 0.0004, -0.25, 0.25) - s.tilt * 0.5
+    for i in 0..2u32 {
+        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+        rk.put_with(mut g, a.horns[who], px + side * 11.0 + lean * 30.0, -56.0 + py, side * 0.42 + sin(age * 5.0 + i.to_f32()) * 0.12 - s.vx * 0.0006, 0.8, 0.8)
+    }
+    rk.put_with(mut g, a.pilots[who], px, -25.0 + py, lean, 0.94, 0.94)
+    let down: f32 = if s.beam > 0.4 { 0.8 } else { rk.clamp(s.vy * 0.003, -0.7, 0.7) }
+    for i in 0..2u32 {
+        let x = px + lean * 18.0 + (if i == 0 { -9.0 } else { 9.0 }) + s.face * 3.0
+        let y = -43.0 + py
+        if s.joy > 0.0 && s.wow <= 0.0 { rk.put_with(mut g, a.glad, x, y, 0.0, 0.72, 0.72) }
+        else if s.blink < 0.0 && s.wow <= 0.0 { rk.put_with(mut g, a.shut, x, y, 0.0, 0.72, 0.72) }
+        else {
+            let e: f32 = if s.wow > 0.0 { 0.84 } else { 0.7 }
+            rk.put_with(mut g, a.eye, x, y, 0.0, e, e)
+            rk.put_with(mut g, a.pupil, x + rk.clamp(s.vx * 0.006, -2.0, 2.0), y + down * 2.4, 0.0, e * (if s.wow > 0.0 { 0.6 } else { 0.95 }), e * (if s.wow > 0.0 { 0.6 } else { 0.95 }))
+        }
+    }
+    if s.wow > 0.0 { rk.put_with(mut g, a.oh, px + lean * 12.0 + s.face * 3.0, -30.0 + py, 0.0, 0.62, 0.62) }
+    else { rk.put_with(mut g, if s.joy > 0.0 { a.wide } else { a.smile }, px + lean * 12.0 + s.face * 3.0, -31.0 + py, 0.0, 0.62, 0.62) }
+    rk.put(mut g, a.dome_front, 0.0, -20.0)
+    rk.put(mut g, a.hulls[look], 0.0, 0.0)
+    g.pop()
+}
