@@ -34,7 +34,7 @@ const FILES: [str; 26] = ["land", "thud", "in", "beam", "catch", "drop", "boost"
 const LOUD: [f32; 26] = [0.55, 0.9, 0.7, 0.45, 0.55, 0.45, 0.5, 0.6, 0.8, 0.7, 0.8, 0.8, 0.5, 0.8, 0.6, 0.5, 0.8, 0.6, 1.0, 0.8, 1.0, 0.6, 0.7, 0.5, 0.7, 0.8]
 const VOICES: [str; 9] = ["v_cow", "v_calf", "v_sheep", "v_pig", "v_chicken", "v_bull", "v_goat", "v_dog", "v_whoa"]
 
-struct Band { sounds: Vec<b2d.Sound>, voices: Vec<b2d.Sound>, cow2: b2d.Sound, beams: [b2d.Loop; 2], wind: b2d.Loop, song: str }
+struct Band { sounds: Vec<b2d.Sound>, voices: Vec<b2d.Sound>, cow2: b2d.Sound, beams: [b2d.Loop; 2], wind: b2d.Loop, song: str, want: str }
 
 fn Band.load(mut g: b2d.Game) -> Band needs { b2d.Host } fails { b2d.Error } {
     let sounds: Vec<b2d.Sound> = []
@@ -44,7 +44,7 @@ fn Band.load(mut g: b2d.Game) -> Band needs { b2d.Host } fails { b2d.Error } {
     let hum = g.load_sound("l_beam.ogg")?
     let whine = g.load_sound("l_wind.ogg")?
     let quiet = b2d.Play { volume: 0.0 }
-    Band { sounds, voices, cow2: g.load_sound("v_cow2.ogg")?, beams: [g.play_loop(hum, quiet), g.play_loop(hum, b2d.Play { volume: 0.0, pitch: 1.26 })], wind: g.play_loop(whine, quiet), song: "" }
+    Band { sounds, voices, cow2: g.load_sound("v_cow2.ogg")?, beams: [g.play_loop(hum, quiet), g.play_loop(hum, b2d.Play { volume: 0.0, pitch: 1.26 })], wind: g.play_loop(whine, quiet), song: "", want: "" }
 }
 fn Band.play(b: Band, mut g: b2d.Game, what: u32, volume: f32, pitch: f32, pan: f32) needs { b2d.Host } {
     if what >= N_VOICE {
@@ -78,9 +78,12 @@ fn Band.hush(b: Band, mut g: b2d.Game) needs { b2d.Host } {
     for i in 0..2u64 { g.change_loop(b.beams[i], b2d.Play { volume: 0.0 }) }
     g.change_loop(b.wind, b2d.Play { volume: 0.0 })
 }
-fn Band.tune(mut b: Band, mut g: b2d.Game, name: str) needs { b2d.Host } {
-    if b.song == name { return }
-    b.song = name.clone()
-    g.play_music_with("m_${name}.ogg", b2d.Song { fade: 0.7, again: -1.0 }) catch { _ => {} }
+/// Ask for a song. `music` starts it when it is read.
+fn Band.tune(mut b: Band, name: str) { b.want = name.clone() }
+/// Call this in each frame. A song is read in the background first, so that no frame gets long.
+fn Band.music(mut b: Band, mut g: b2d.Game) needs { b2d.Host } {
+    if b.song == b.want || !g.prepare_music("m_${b.want}.ogg") { return }
+    b.song = b.want.clone()
+    g.play_music_with("m_${b.song}.ogg", b2d.Song { fade: 0.7 }) catch { _ => {} }
 }
 fn song_of(place: u64) -> str { match place { 0 => "meadow", 1 => "corn", 2 => "snow", 3 => "city", _ => "giant" } }

@@ -37,7 +37,7 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
         }
         g.music_volume(MUSIC)
         a.test(scene)
-        if a.on == .Title || a.on == .Play || a.on == .End { a.next = a.on; if a.on == .Title { a.demo(mut g, mut w)?; a.band.tune(mut g, "title") } else { a.enter(mut g, mut w)? } } else { a.demo(mut g, mut w)?; a.band.tune(mut g, "title") }
+        if a.on == .Title || a.on == .Play || a.on == .End { a.next = a.on; if a.on == .Title { a.demo(mut g, mut w)?; a.band.tune("title") } else { a.enter(mut g, mut w)? } } else { a.demo(mut g, mut w)?; a.band.tune("title") }
         // Without a window nothing holds the speed. A full queue of the graphics would then count as work.
         if rk.env("RK_OUT") != "" && scene != "flow" { g.frame_rate(60.0) }
         let age: f32 = 0.0
@@ -58,6 +58,7 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
             if scene == "farmer" && age < 0.2 { a.f.time = 11.0; a.f.ships[0].x = a.f.plan.house - 330.0; a.f.ships[0].y = -380.0 }
             if (scene == "card" || scene == "result") && a.f.time > 1.0 && a.f.done < 0.0 { a.cheat() }
             a.step(mut g, mut w, mut hands, dt)?
+            a.band.music(mut g)
             a.draw(mut g, hands)
             n += 1
             if n > 60 { let q = g.stats().work; sum += q; most = rk.max(most, q); if q > 4.0 { slow += 1; if slow < 40 { when = "${when} ${(age * 10.0).to_u32()}:${q.to_u32()}" } } }

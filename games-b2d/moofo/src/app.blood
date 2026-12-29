@@ -83,14 +83,14 @@ fn App.enter(mut a: App, mut g: b2d.Game, mut w: b2d.World) needs { b2d.Host } f
     match a.on {
         Play => {
             a.q.looks = a.save.looks
-            if a.mode == ALONE || a.mode == TOGETHER { a.build(mut g, mut w, night(a.night), if a.mode == ALONE { 1 } else { 2 }, false)?; a.band.tune(mut g, song_of(a.f.plan.place)) }
-            else { a.build(mut g, mut w, duel(a.farm), 2, true)?; a.band.tune(mut g, song_of(a.farm)) }
+            if a.mode == ALONE || a.mode == TOGETHER { a.build(mut g, mut w, night(a.night), if a.mode == ALONE { 1 } else { 2 }, false)?; a.band.tune(song_of(a.f.plan.place)) }
+            else { a.build(mut g, mut w, duel(a.farm), 2, true)?; a.band.tune(song_of(a.farm)) }
             if a.mode == ROBOT { a.bots[1] = Bot.new(0.55, a.seed) }
             // Two players in the same ship would not know who is who.
             if a.f.people > 1 && a.q.looks[0] == a.q.looks[1] { a.q.looks[1] = if a.q.looks[0] == 0 { 5 } else { 0 } }
         }
-        End => a.band.tune(mut g, "title")
-        _ => { a.band.tune(mut g, "title"); if was == .Play || was == .End { a.q.looks = a.save.looks; a.demo(mut g, mut w)? } }
+        End => a.band.tune("title")
+        _ => { a.band.tune("title"); if was == .Play || was == .End { a.q.looks = a.save.looks; a.demo(mut g, mut w)? } }
     }
 }
 

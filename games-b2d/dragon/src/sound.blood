@@ -2,10 +2,11 @@
 namespace game
 
 const SONGS: [str; 3] = ["m_cave.ogg", "m_ship.ogg", "m_cloud.ogg"]
-/// The music that plays now. The same song does not start again.
+/// The music that plays now. The same song does not start again. Call `play` in each frame.
 struct Tune { now: str, quiet: f32 }
 fn Tune.play(mut t: Tune, mut g: b2d.Game, name: str) needs { b2d.Host } {
-    if t.now == name { return }
+    // The song is read in the background first, so that no frame gets long.
+    if t.now == name || !g.prepare_music(name) { return }
     t.now = name.clone()
     g.play_music_with(name, b2d.Song { fade: 0.5 }) catch { _ => {} }
 }
