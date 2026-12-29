@@ -1,0 +1,79 @@
+/// Who sails in the tubs, and which soap there is.
+namespace game
+
+// The kinds of ships.
+const DUCK: u64 = 0
+const PUNK: u64 = 1
+const GUNNER: u64 = 2
+const FISH: u64 = 3
+const KNIGHT: u64 = 4
+const SQUID: u64 = 5
+const SUB: u64 = 6
+const FROG: u64 = 7
+const SWAN: u64 = 8
+const BOAT: u64 = 9
+const FIZZ: u64 = 10
+const BUOY: u64 = 11
+const BOSS: u64 = 12
+
+@derive(Copy)
+struct Kind {
+    /// How much room it needs, how fast it goes, and how many simple soap balls it takes.
+    r: f32
+    top: f32
+    hp: f32
+    heavy: f32
+    /// Seconds between two shots, how far it shoots, and how much foam one of its balls gives.
+    wait: f32
+    reach: f32
+    power: f32
+    /// How many pearls it has.
+    pearls: u32
+    size: f32
+}
+const KIND: [Kind; 13] = [
+    Kind { r: 44.0, top: 275.0, hp: 7.0, heavy: 1.0, wait: 0.45, reach: 600.0, power: 0.14, pearls: 3, size: 1.0 }
+    Kind { r: 36.0, top: 140.0, hp: 2.0, heavy: 0.7, wait: 2.7, reach: 460.0, power: 0.12, pearls: 2, size: 0.8 }
+    Kind { r: 50.0, top: 118.0, hp: 5.0, heavy: 1.7, wait: 3.2, reach: 520.0, power: 0.11, pearls: 4, size: 1.16 }
+    Kind { r: 38.0, top: 110.0, hp: 2.6, heavy: 0.8, wait: 2.4, reach: 430.0, power: 0.16, pearls: 2, size: 0.95 }
+    Kind { r: 48.0, top: 112.0, hp: 3.6, heavy: 1.6, wait: 3.0, reach: 460.0, power: 0.15, pearls: 4, size: 1.08 }
+    Kind { r: 52.0, top: 60.0, hp: 5.0, heavy: 2.2, wait: 3.4, reach: 900.0, power: 0.12, pearls: 5, size: 1.1 }
+    Kind { r: 46.0, top: 165.0, hp: 3.2, heavy: 1.4, wait: 2.2, reach: 700.0, power: 0.18, pearls: 4, size: 1.05 }
+    Kind { r: 42.0, top: 0.0, hp: 3.0, heavy: 1.0, wait: 2.2, reach: 560.0, power: 0.13, pearls: 3, size: 1.0 }
+    Kind { r: 48.0, top: 185.0, hp: 4.2, heavy: 1.3, wait: 3.0, reach: 520.0, power: 0.14, pearls: 5, size: 1.15 }
+    Kind { r: 40.0, top: 165.0, hp: 3.0, heavy: 0.6, wait: 99.0, reach: 0.0, power: 0.0, pearls: 6, size: 1.0 }
+    Kind { r: 46.0, top: 135.0, hp: 3.6, heavy: 1.3, wait: 3.6, reach: 700.0, power: 0.2, pearls: 4, size: 1.05 }
+    Kind { r: 38.0, top: 0.0, hp: 1.0, heavy: 3.0, wait: 99.0, reach: 0.0, power: 0.0, pearls: 1, size: 0.9 }
+    Kind { r: 120.0, top: 100.0, hp: 60.0, heavy: 40.0, wait: 2.0, reach: 900.0, power: 0.14, pearls: 24, size: 1.0 }
+]
+
+// The kinds of soap that a player can buy. The later ones belong to foes.
+const BALL: u64 = 0
+const BIG: u64 = 1
+const TRIPLE: u64 = 2
+const BOOMERANG: u64 = 3
+const TRAP: u64 = 4
+const SPIT: u64 = 5
+const TORPEDO: u64 = 6
+const PASTE: u64 = 7
+
+@derive(Copy)
+struct Soap {
+    wait: f32
+    speed: f32
+    /// How many simple soap balls it counts for.
+    power: f32
+    r: f32
+    push: f32
+    splash: f32
+}
+const SOAP: [Soap; 8] = [
+    Soap { wait: 0.45, speed: 580.0, power: 1.0, r: 14.0, push: 60.0, splash: 0.0 }
+    Soap { wait: 0.92, speed: 460.0, power: 2.5, r: 27.0, push: 230.0, splash: 110.0 }
+    Soap { wait: 0.6, speed: 540.0, power: 0.62, r: 12.0, push: 40.0, splash: 0.0 }
+    Soap { wait: 0.85, speed: 520.0, power: 1.0, r: 22.0, push: 50.0, splash: 0.0 }
+    Soap { wait: 1.25, speed: 360.0, power: 0.7, r: 34.0, push: 0.0, splash: 0.0 }
+    Soap { wait: 1.0, speed: 290.0, power: 1.0, r: 14.0, push: 50.0, splash: 0.0 }
+    Soap { wait: 1.0, speed: 300.0, power: 1.3, r: 18.0, push: 170.0, splash: 0.0 }
+    Soap { wait: 1.0, speed: 260.0, power: 1.0, r: 18.0, push: 40.0, splash: 0.0 }
+]

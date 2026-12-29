@@ -1,0 +1,190 @@
+/// The water: two drawn nets of light and shade that move against each other over a flat ground. No shader.
+namespace game
+
+/// The colours of one bath.
+@derive(Copy)
+struct Tone {
+    /// The water: near the edge, further in, and in the middle.
+    near: b2d.Color
+    mid: b2d.Color
+    deep: b2d.Color
+    /// The net of shade, and the net of light.
+    dark: b2d.Color
+    light: b2d.Color
+    /// The tub: the top of its rim, its shade, its wall, and a line on it.
+    rim: b2d.Color
+    low: b2d.Color
+    wall: b2d.Color
+    band: b2d.Color
+}
+fn tone(place: u64) -> Tone {
+    match place {
+        0 => Tone { near: hue(0x5CE0DC), mid: hue(0x36CBD2), deep: hue(0x20B4C6), dark: hue(0x0F8FB4), light: hue(0xF0FFFC), rim: hue(0xFFFFFF), low: hue(0xC3D6EE), wall: hue(0xDDEBFA), band: hue(0xFF86B4) }
+        1 => Tone { near: hue(0x58C8E6), mid: hue(0x35A8D8), deep: hue(0x2A8ACA), dark: hue(0x2A62B4), light: hue(0xFFF0C4), rim: hue(0xF2BC4A), low: hue(0xB0702A), wall: hue(0x8E7FB4), band: hue(0xFFF0A8) }
+        2 => Tone { near: hue(0x74E2B4), mid: hue(0x46CDB0), deep: hue(0x2CB2AE), dark: hue(0x14889C), light: hue(0xFBFFDC), rim: hue(0xC9C2DC), low: hue(0x8A80AC), wall: hue(0x9A90BA), band: hue(0xE6E0F2) }
+        _ => Tone { near: hue(0x86DCF6), mid: hue(0x58C2F0), deep: hue(0x3EA4E6), dark: hue(0x3C78D0), light: hue(0xFFF2FA), rim: hue(0xFFF0EE), low: hue(0xE2B2C4), wall: hue(0xF4D2DA), band: hue(0x34BFB8) }
+    }
+}
+const BOMB_TONES: [u32; 5] = [0xFF7DB4, 0xAE7CF6, 0x86E05A, 0xFFB84A, 0x5CBCFF]
+
+const TURNS: u64 = 72
+const STEPS: u64 = 8
+
+/// The water as a round grid that ends exactly at the edge of the tub.
+struct Water {
+    /// All points on the water, first the middle, from the inside to the outside. y is not flat yet.
+    pts: Vec<(f32, f32)>
+    /// The points on the edge, and the way in from there.
+    rim: Vec<(f32, f32, f32, f32)>
+    us: Vec<f32>
+    vs: Vec<f32>
+    cs: Vec<b2d.Color>
+}
+fn Water.new(tub: Tub) -> Water {
+    let pts: Vec<(f32, f32)> = []
+    let rim: Vec<(f32, f32, f32, f32)> = []
+    for k in 0..TURNS {
+        let (x, y) = tub.edge(k.to_f32() / TURNS.to_f32() * 2.0 * PI)
+        let (nx, ny) = tub.inward(x * 0.99, y * 0.99)
+        rim.push((x, y, nx, ny))
+    }
+    for s in 0..=STEPS {
+        // The fields are smaller near the edge.
+        let u = s.to_f32() / STEPS.to_f32()
+        for k in 0..TURNS { let (x, y, _, _) = rim[k]; pts.push((x * u, y * u)) }
+    }
+    let n = pts.len()
+    Water { pts, rim, us: Vec.filled<f32>(n, 0.0), vs: Vec.filled<f32>(n, 0.0), cs: Vec.filled<b2d.Color>(n, white()) }
+}
+
+/// The nets of light over the flat ground. `glow` makes the light stronger.
+fn Water.draw(mut q: Water, mut g: b2d.Game, a: Art, w: World, t: Tone, time: f32) needs { b2d.Host } {
+    let bomb = if w.tint > 0 { hue(BOMB_TONES[(w.tint - 1).to_u64() % 5]) } else { t.dark }
+    let k = rk.clamp(w.tint_k * 3.0, 0.0, 1.0)
+    if k > 0.01 { q.fill(mut g, a, bomb.with_alpha(0.5 * k)) }
+    for net in 0..2u64 {
+        let lit = net == 1
+        let base = if lit { t.light } else { t.dark.mix(bomb.mix(ink(), 0.25), k * 0.85) }
+        for i in 0..q.pts.len() {
+            let (x, wy) = q.pts[i]
+            let y = wy * Q
+            // Slow waves bend the net, so that it swims.
+            let (dx, dy): (f32, f32) = if lit { (9.0 * sin(y * 0.019 + time * 1.25) + 5.0 * sin(x * 0.016 - time * 1.7), 6.0 * sin(x * 0.014 + time * 1.05) + 4.0 * sin(y * 0.03 + time * 1.9)) } else { (8.0 * sin(y * 0.014 - time * 0.9), 6.0 * sin(x * 0.012 - time * 1.1)) }
+            for r in w.waves {
+                // The ring of a splash runs through the water.
+                let (ex, ey) = (x - r.x, wy - r.y)
+                let d = rk.max(1.0, hyp(ex, ey))
+                let off = (d - r.r) / 62.0
+                if off > -1.0 && off < 1.0 { let p = (1.0 - off * off) * rk.min(24.0, r.hard * 0.09) * (1.0 - r.t / r.long); dx -= ex / d * p; dy -= ey / d * p * Q }
+            }
+            q.us[i] = x + dx + (if lit { -time * 9.0 } else { time * 13.0 }) + 9000.0
+            q.vs[i] = y + dy + (if lit { time * 5.0 } else { -time * 4.0 }) + 9000.0
+            // The light is not the same everywhere, and it changes slowly.
+            let n = b2d.noise(x * 0.0042 + time * 0.16, y * 0.0056 - time * 0.11, 5)
+            q.cs[i] = base.with_alpha(if lit { rk.clamp((n - 0.26) * 1.7, 0.08, 0.86) } else { 0.20 + 0.36 * n })
+        }
+        let sheet = if lit { a.light } else { a.dark }
+        for s in 0..STEPS {
+            for e in 0..TURNS {
+                let f = (e + 1) % TURNS
+                let (i, j, m, n) = (s * TURNS + e, s * TURNS + f, (s + 1) * TURNS + f, (s + 1) * TURNS + e)
+                let u0 = std.f32.floor(rk.min(rk.min(q.us[i], q.us[j]), rk.min(q.us[m], q.us[n])) / 512.0) * 512.0
+                let v0 = std.f32.floor(rk.min(rk.min(q.vs[i], q.vs[j]), rk.min(q.vs[m], q.vs[n])) / 512.0) * 512.0
+                g.quad(sheet, q.corner(i, u0, v0), q.corner(j, u0, v0), q.corner(m, u0, v0), q.corner(n, u0, v0))
+            }
+        }
+    }
+}
+@inline
+fn Water.corner(q: Water, i: u64, u0: f32, v0: f32) -> b2d.Corner {
+    let (x, y) = q.pts[i]
+    b2d.Corner { x, y: y * Q, u: q.us[i] - u0, v: q.vs[i] - v0, color: q.cs[i] }
+}
+/// One flat colour over all of the water.
+fn Water.fill(q: Water, mut g: b2d.Game, a: Art, c: b2d.Color) needs { b2d.Host } { q.disc(mut g, a, 0.0, c) }
+/// The water, but `less` units smaller on each side.
+fn Water.disc(q: Water, mut g: b2d.Game, a: Art, less: f32, c: b2d.Color) needs { b2d.Host } {
+    let mid = b2d.Corner { x: 0.0, y: 0.0, color: c }
+    for k in 0..TURNS {
+        let (x0, y0, nx, ny) = q.rim[k]
+        let (x1, y1, mx, my) = q.rim[(k + 1) % TURNS]
+        g.quad(a.white, mid, b2d.Corner { x: x0 + nx * less, y: (y0 + ny * less) * Q, color: c }, b2d.Corner { x: x1 + mx * less, y: (y1 + my * less) * Q, color: c }, mid)
+    }
+}
+
+/// The hole at the bottom, under the nets of light.
+fn draw_hole(mut g: b2d.Game, a: Art, w: World, t: Tone) needs { b2d.Host } {
+    let p = w.plug
+    if !p.on { return }
+    let (x, y) = (p.x, p.y * Q)
+    let k = p.open
+    for i in 0..4u32 {
+        let u = 1.0 - i.to_f32() * 0.22
+        g.color(t.deep.mix(hue(0x0B2A5A), 0.16 + 0.2 * i.to_f32()).with_alpha(rk.min(1.0, k * 1.4)))
+        let r = p.reach * 0.62 * u * u * rk.min(1.0, 0.3 + k)
+        if k > 0.02 { a.flat(mut g, F_DISC, x, y + i.to_f32() * 5.0 * k, r) }
+    }
+    // The steel ring with its dark hole and a small cross.
+    g.color(ink())
+    a.flat(mut g, F_DISC, x, y, 50.0)
+    g.color(hue(0xC4D2EA))
+    a.flat(mut g, F_DISC, x, y, 45.0)
+    g.color(hue(0x7D8CB6))
+    a.flat(mut g, F_DISC, x, y + 1.5, 37.0)
+    g.color(ink())
+    a.flat(mut g, F_DISC, x, y + 2.0, 33.0)
+    g.color(hue(0x4A5280))
+    g.line_width(5.0)
+    g.line(x - 30.0, y + 2.0, x + 30.0, y + 2.0)
+    g.line(x, y - 20.0, x, y + 24.0)
+    g.color(white())
+    if k < 0.5 {
+        // The plug sits in it, until it hops out.
+        rk.put_with(mut g, a.props[P_PLUG], x, y + 4.0 - k * 60.0, k * 1.2, 1.25, 1.25)
+    }
+}
+/// Arms of foam turn around the open hole, on the water.
+fn draw_whirl(mut g: b2d.Game, a: Art, w: World, mut spots: Vec<b2d.Spot>) needs { b2d.Host } {
+    let p = w.plug
+    if !p.on || p.open < 0.02 { return }
+    for arm in 0..4u32 {
+        for i in 0..26u32 {
+            let u = i.to_f32() / 26.0
+            let far = rk.mix(34.0, p.reach * 0.96, u) * rk.min(1.0, 0.4 + p.open * 0.8)
+            let turn = p.spin * 0.62 + arm.to_f32() * PI * 0.5 - std.f32.ln(far / 30.0) * 1.35
+            let r = rk.mix(7.0, 17.0, sin(u * PI)) * p.open * (0.85 + 0.15 * sin(p.spin * 3.0 + i.to_f32()))
+            spots.push(b2d.Spot { x: p.x + cos(turn) * far, y: p.y + sin(turn) * far, size: r / 30.0, cell: F_DISC, tint: white().with_alpha(0.94 - 0.55 * u).bits() })
+        }
+    }
+}
+/// The stream of a tap: foam runs along it, and marks show where it goes.
+fn draw_stream(mut g: b2d.Game, w: World, time: f32, mut spots: Vec<b2d.Spot>) needs { b2d.Host } {
+    for t in w.things {
+        if t.kind != T_TAP || t.on < 0.03 { continue }
+        let (c, s) = (cos(t.a), sin(t.a))
+        for i in 0..40u32 {
+            let fi = i.to_f32()
+            let u = std.f32.fract(time * 0.34 * (1.0 + 0.25 * std.f32.fract(fi * 0.37)) + fi * 0.618)
+            let along = 24.0 + u * (t.r - 60.0)
+            let side = (std.f32.fract(fi * 0.381) - 0.5) * 2.0 * (46.0 + along * 0.13) + 8.0 * sin(time * 3.0 + fi)
+            let k = t.on * rk.min(1.0, u * 7.0) * (1.0 - u)
+            let wave = i % 3 == 0
+            spots.push(b2d.Spot { x: t.x + c * along - s * side, y: t.y + s * along + c * side, angle: t.a + (if wave { PI * 0.5 } else { 0.0 }), size: (if wave { 1.0 } else { 0.34 }) * (0.5 + 0.5 * k), cell: if wave { F_BOW } else { F_DISC }, tint: white().with_alpha(0.85 * k).bits() })
+        }
+    }
+}
+/// Small waves and sparkles that come and go.
+fn draw_glints(w: World, time: f32, mut spots: Vec<b2d.Spot>) {
+    for i in 0..34u32 {
+        let fi = i.to_f32()
+        let life = time * 0.22 + fi * 0.137
+        let turn = std.f32.floor(life)
+        let u = life - turn
+        let x = (b2d.noise(fi * 3.7, turn * 1.31, 11) - 0.5) * 2.5 * w.tub.hx
+        let y = (b2d.noise(fi * 5.1, turn * 1.73, 12) - 0.5) * 2.5 * w.tub.hy
+        if w.tub.depth(x, y) < 40.0 { continue }
+        let k = sin(u * PI)
+        if i % 3 == 0 { spots.push(b2d.Spot { x, y, angle: time * 0.6 + fi, size: 0.42 * k, cell: F_SPARK, tint: white().with_alpha(0.95).bits() }) }
+        else { spots.push(b2d.Spot { x: x + u * 16.0, y, size: 0.5 + 0.35 * k, cell: F_WAVE, tint: white().with_alpha(0.8 * k).bits() }) }
+    }
+}

@@ -1,0 +1,179 @@
+/// The shop: hats, sails and soaps for pearls, and a small wash tub where the captain shows them.
+namespace game
+
+@derive(Copy)
+struct Shop { row: u64 = 0, col: u64 = 0, who: u64 = 0, t: f32 = 0.0, no: f32 = 0.0, joy: f32 = 0.0 }
+const ROWS: [u64; 3] = [9, 8, 5]
+
+fn cost(row: u64, col: u64) -> u32 { match row { 0 => HAT_COST[col], 1 => SAIL_COST[col], _ => SOAP_COST[col] } }
+fn owns(s: Saved, row: u64, col: u64) -> bool { has(match row { 0 => s.hats, 1 => s.sails, _ => s.soaps }, col) }
+fn wears(s: Saved, row: u64, col: u64, who: u64) -> bool { (match row { 0 => s.hat[who], 1 => s.sail[who], _ => s.soap[who] }) == col }
+
+/// Returns 1 for a move, 2 for something new, 3 for a change of clothes, 4 for not enough pearls.
+fn Shop.step(mut q: Shop, mut s: Saved, h: rk.Hand, dt: f32) -> u32 {
+    q.t += dt
+    q.no = rk.max(0.0, q.no - dt * 2.4)
+    q.joy = rk.max(0.0, q.joy - dt)
+    if h.c_hit || h.l_hit || h.r_hit { q.who = 1 - q.who; return 1 }
+    if h.step_x != 0 { q.col = if h.step_x > 0 { (q.col + 1) % ROWS[q.row] } else { (q.col + ROWS[q.row] - 1) % ROWS[q.row] }; return 1 }
+    if h.step_y != 0 {
+        let x = Shop.x_of(q.row, q.col)
+        q.row = if h.step_y > 0 { (q.row + 1) % 3 } else { (q.row + 2) % 3 }
+        // The nearest cell in the other row.
+        let best: f32 = 1.0e9
+        for c in 0..ROWS[q.row] { let d = abs(Shop.x_of(q.row, c) - x); if d < best { best = d; q.col = c } }
+        return 1
+    }
+    if !h.a_hit { return 0 }
+    if owns(s, q.row, q.col) {
+        s.wear(q.row, q.col, q.who)
+        q.joy = 0.6
+        return 3
+    }
+    let price = cost(q.row, q.col)
+    if s.pearls < price { q.no = 1.0; return 4 }
+    s.pearls -= price
+    let bit = 1u32 << q.col.to_u32()
+    match q.row { 0 => { s.hats = s.hats | bit }, 1 => { s.sails = s.sails | bit }, _ => { s.soaps = s.soaps | bit } }
+    s.wear(q.row, q.col, q.who)
+    q.joy = 1.6
+    2
+}
+fn Saved.wear(mut s: Saved, row: u64, col: u64, who: u64) { match row { 0 => { s.hat[who] = col }, 1 => { s.sail[who] = col }, _ => { s.soap[who] = col } } }
+fn Shop.x_of(row: u64, col: u64) -> f32 { (col.to_f32() - (ROWS[row] - 1).to_f32() * 0.5) * (if row == 2 { 132.0 } else { 98.0 }) }
+
+/// A picture that fits in a cell, with its middle at a point.
+fn icon(mut g: b2d.Game, p: rk.Part, x: f32, y: f32, most: f32) needs { b2d.Host } {
+    let k = rk.min(1.1, most / rk.max(p.w, p.h)) * p.k
+    g.place(p.image.centered(), b2d.Place { x, y, sx: k, sy: k })
+}
+fn draw_shop(mut g: b2d.Game, v: rk.View, a: Art, q: Shop, s: Saved, water: Water, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    // Tiles, and a shelf for each row.
+    g.color(hue(0x8ED6EA))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let side: f32 = 96.0
+    for j in 0..(v.h / side).to_u32() + 1 { for i in 0..(v.w / side).to_u32() + 1 { g.color(if (i + j) % 2 == 0 { hue(0xBDEAF6) } else { hue(0xA9E0F0) }); g.round_rect(i.to_f32() * side + 3.0, j.to_f32() * side + 3.0, side - 6.0, side - 6.0, 12.0); g.color(white().with_alpha(0.5)); g.round_rect(i.to_f32() * side + 14.0, j.to_f32() * side + 12.0, 30.0, 6.0, 3.0) } }
+    let mid = v.w * 0.5
+    let top = (v.h - 720.0) * 0.5
+    let mine = owns(s, q.row, q.col)
+    // The wash tub with the captain.
+    let (px, py) = (mid - 226.0, top + 214.0)
+    g.push()
+    g.move_by(px, py)
+    let tone1 = tone(0)
+    g.color(ink().with_alpha(0.2))
+    g.ellipse(10.0, 24.0, 214.0, 112.0)
+    g.color(ink())
+    g.ellipse(0.0, 14.0, 206.0, 112.0)
+    g.color(hue(0xFF8AB8).mix(ink(), 0.2))
+    g.ellipse(0.0, 12.0, 200.0, 106.0)
+    g.color(ink())
+    g.ellipse(0.0, 0.0, 206.0, 106.0)
+    g.color(hue(0xFF8AB8))
+    g.ellipse(0.0, 0.0, 200.0, 100.0)
+    g.color(hue(0xFFC2DC))
+    g.line_width(5.0)
+    g.ellipse_line(0.0, -2.0, 190.0, 91.0)
+    g.color(ink())
+    g.ellipse(0.0, 0.0, 180.0, 82.0)
+    g.color(tone1.mid)
+    g.ellipse(0.0, 3.0, 175.0, 76.0)
+    g.push()
+    g.move_by(0.0, 3.0)
+    g.scale(0.25, 0.25)
+    water.small(mut g, a, tone1, t)
+    g.pop()
+    // What is under the mark is tried on, also when it is not bought yet.
+    let (hat, sail, soap) = (if q.row == 0 { q.col } else { s.hat[q.who] }, if q.row == 1 { q.col } else { s.sail[q.who] }, if q.row == 2 { q.col } else { s.soap[q.who] })
+    let turn = if q.row == 1 { PI * 0.5 + 1.25 + 0.7 * sin(t * 0.9) } else if q.row == 2 { 0.35 + 0.15 * sin(t) } else { PI * 0.5 + 0.7 * sin(t * 1.1) }
+    g.color(white().with_alpha(0.9))
+    g.ellipse(0.0, 16.0, 88.0, 42.0)
+    g.color(tone1.near)
+    g.ellipse(1.0, 14.0, 80.0, 36.0)
+    let hop = abs(sin(q.joy * 9.0)) * 30.0 * rk.min(1.0, q.joy)
+    g.push()
+    g.move_by(0.0, 14.0 - hop + 3.0 * sin(t * 2.0))
+    g.scale(1.62, 1.62)
+    draw_duck(mut g, a, q.who, hat, sail, turn, q.joy > 0.2, 0.0, if q.joy > 0.0 { M_GLAD } else if std.f32.fract(t * 0.3) > 0.96 { M_SHUT } else { M_OPEN }, 0.3, 0.1, 0.0, false)
+    g.pop()
+    if q.row == 2 {
+        // It shows how this soap flies.
+        let u = std.f32.fract(t * 0.75)
+        g.color(white())
+        let n: u32 = if soap == TRIPLE { 3 } else { 1 }
+        for i in 0..n {
+            let far = 60.0 + 120.0 * (if soap == BOOMERANG { sin(u * PI) } else { u })
+            let (bx, by) = (far, -46.0 - 60.0 * sin(u * PI) * (if soap == TRAP { 0.4 } else { 1.0 }) + u * 40.0 + (i.to_f32() - (n - 1).to_f32() * 0.5) * 44.0 * u)
+            let k = [0.62f32, 1.15, 0.5, 0.95, 1.2][soap] * (if u > 0.9 && soap != BOOMERANG { (1.0 - u) * 10.0 } else { 1.0 })
+            rk.put_with(mut g, a.soaps[soap], bx, by, if soap == BOOMERANG { t * 14.0 } else { 0.0 }, k, k)
+        }
+    }
+    g.pop()
+    // Its name and its price.
+    let tx = mid + 24.0
+    let name = match q.row { 0 => HAT_NAMES[q.col].clone(), 1 => SAIL_NAMES[q.col].clone(), _ => SOAP_NAMES[q.col].clone() }
+    rk.panel(mut g, a.look, tx, top + 104.0, 420.0, 196.0, a.look.box)
+    rk.words(mut g, a.look, name, tx + 210.0, top + 146.0, 42.0, hue(0xFFE14A), .Middle)
+    let shake = 9.0 * q.no * sin(t * 50.0)
+    if mine { let on = wears(s, q.row, q.col, q.who); g.color(white()); if on { rk.put_with(mut g, a.tick, tx + 116.0, top + 208.0, 0.0, 0.62, 0.62) } else { rk.put_with(mut g, a.key_a, tx + 116.0, top + 208.0, 0.0, 0.54, 0.54) }; rk.words(mut g, a.look, if on { "On board" } else { "Take it" }, tx + 156.0, top + 206.0, 34.0, white(), .Left) }
+    else {
+        let enough = s.pearls >= cost(q.row, q.col)
+        g.color(white())
+        rk.put_with(mut g, a.pearl, tx + 100.0 + shake, top + 208.0, 0.0, 1.2, 1.2)
+        rk.words(mut g, a.look, "${cost(q.row, q.col)}", tx + 132.0 + shake, top + 206.0, 44.0, if enough { white() } else { hue(0xFF8A8A) }, .Left)
+        g.color(white().with_alpha(if enough { 1.0 } else { 0.35 }))
+        rk.put_with(mut g, a.key_a, tx + 266.0, top + 208.0, 0.0, 0.54, 0.54)
+        rk.words(mut g, a.look, "Buy", tx + 302.0, top + 206.0, 34.0, if enough { white() } else { hue(0x8FA6C4) }, .Left)
+    }
+    // Who gets it.
+    for i in 0..2u64 {
+        let on = i == q.who
+        rk.words(mut g, a.look, if i == 0 { "Player 1" } else { "Player 2" }, tx + 116.0 + i.to_f32() * 190.0, top + 266.0, 27.0, if on { hue(TEAM[i]) } else { hue(0x7E9ABF) }, .Middle)
+    }
+    // This key changes the player.
+    g.color(ink())
+    g.round_rect(tx + 193.0, top + 246.0, 36.0, 38.0, 12.0)
+    g.color(white())
+    g.round_rect(tx + 196.0, top + 249.0, 30.0, 30.0, 9.0)
+    rk.plain(mut g, a.look, "X", tx + 211.0, top + 263.0, 24.0, ink(), .Middle)
+    // The shelves.
+    for r in 0..3u64 {
+        let y = top + 394.0 + r.to_f32() * 112.0
+        let wide = Shop.x_of(r, ROWS[r] - 1) * 2.0 + 116.0
+        g.color(ink())
+        g.round_rect(mid - wide * 0.5 - 5.0, y + 33.0, wide + 10.0, 24.0, 10.0)
+        g.color(hue(0xE0A060))
+        g.round_rect(mid - wide * 0.5, y + 38.0, wide, 14.0, 6.0)
+        g.color(hue(0xF6C68A))
+        g.round_rect(mid - wide * 0.5 + 6.0, y + 38.0, wide - 12.0, 5.0, 2.5)
+        for c in 0..ROWS[r] {
+            let x = mid + Shop.x_of(r, c)
+            let here = r == q.row && c == q.col
+            let got = owns(s, r, c)
+            let (k, j) = if here { (1.12f32, 1.0 + 0.02 * sin(t * 7.0)) } else { (1.0f32, 1.0f32) }
+            g.push()
+            g.move_by(x, y)
+            g.scale(k * j, k / j)
+            g.color(ink())
+            g.round_rect(-42.0, -42.0, 84.0, 80.0, 20.0)
+            g.color(if here { hue(0xFFE14A) } else if got { hue(0x4FC3DE) } else { hue(0x5B7FAE) })
+            g.round_rect(-37.0, -37.0, 74.0, 70.0, 16.0)
+            g.color(if here { hue(0xFFF2A8) } else if got { hue(0x86E2F2) } else { hue(0x7C9CC6) })
+            g.round_rect(-32.0, -32.0, 64.0, 58.0, 13.0)
+            g.color(white().with_alpha(if got || here { 1.0 } else { 0.75 }))
+            match r {
+                0 => icon(mut g, a.hats[c * VIEWS + 11], 0.0, -7.0, 58.0)
+                1 => icon(mut g, a.sails[c * VIEWS + 1], 0.0, -7.0, 56.0)
+                _ => { let e = [0.86f32, 1.0, 0.8, 0.86, 0.72][c]; if c == TRIPLE { for (dx, dy) in [(-13.0f32, 8.0f32), (13.0, 8.0), (0.0, -12.0)] { rk.put_with(mut g, a.soaps[0], dx, dy - 3.0, 0.0, 0.56, 0.56) } } else { rk.put_with(mut g, a.soaps[c], 0.0, -3.0, 0.0, e * 0.8, e * 0.8) } }
+            }
+            g.color(white())
+            if !got { rk.put_with(mut g, a.pearl, -20.0, 30.0, 0.0, 0.5, 0.5); rk.words(mut g, a.look, "${cost(r, c)}", -6.0, 29.0, 24.0, white(), .Left) }
+            for i in 0..2u64 { if wears(s, r, c, i) { g.color(ink()); g.circle(if i == 0 { -30.0 } else { 30.0 }, -32.0, 12.0); g.color(hue(TEAM[i])); g.circle(if i == 0 { -30.0 } else { 30.0 }, -32.0, 8.5) } }
+            g.color(white())
+            g.pop()
+        }
+    }
+    rk.words(mut g, a.look, "Shop", mid - 446.0, top + 50.0, 60.0, white(), .Left)
+    purse(mut g, a, v, s)
+}

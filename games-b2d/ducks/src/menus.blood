@@ -1,0 +1,379 @@
+/// The title, the map of the four baths, the choice of a duel, and the end of a fight.
+namespace game
+
+/// The logo with its middle at `x`. The letters hop in a wave, like ducks on the water.
+fn draw_logo(mut g: b2d.Game, a: Art, x: f32, y: f32, k: f32, age: f32, t: f32) needs { b2d.Host } {
+    let long: [f32; 2] = [0.0, 0.0]
+    for i in 0..10u64 { long[if i < 4 { 0 } else { 1 }] += a.logo_w[i] - 1.0 }
+    let at: [f32; 2] = [x - long[0] * 0.5 * k, x - long[1] * 0.5 * k]
+    // Thick foam behind the words.
+    let f = Foam.new()
+    for i in 0..15u32 {
+        let c = i.to_f32() / 15.0 * 2.0 * PI
+        let come = rk.pop((age - 0.1 - i.to_f32() * 0.02) * 2.5)
+        f.add(x + cos(c) * 252.0 * k, y - 18.0 * k + sin(c) * 88.0 * k, (54.0 + 13.0 * sin(i.to_f32() * 2.3) + 3.0 * sin(t * 2.0 + i.to_f32())) * k * come)
+    }
+    for i in 0..4u32 { f.add(x + (i.to_f32() - 1.5) * 116.0 * k, y - 14.0 * k, 92.0 * k * rk.pop(age * 2.5)) }
+    f.draw(mut g, a, 7.0, hue(0xDFF6FF))
+    g.color(white())
+    for i in 0..10u64 {
+        let r: u64 = if i < 4 { 0 } else { 1 }
+        let w = a.logo_w[i] - 1.0
+        let come = rk.pop((age - 0.25 - i.to_f32() * 0.06) * 3.0)
+        let hop = 8.0 * rk.max(0.0, sin(t * 2.4 - i.to_f32() * 0.5)) * k
+        let base = if r == 0 { y } else { y + 104.0 * k }
+        rk.put_with(mut g, a.logo[i], at[r] + w * 0.5 * k, base - hop, 0.035 * sin(t * 1.7 + i.to_f32() * 1.3), k * come, k * come)
+        at[r] += w * k
+    }
+}
+
+fn draw_title(mut g: b2d.Game, v: rk.View, a: Art, m: rk.Menu, saved: Saved, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    // Two large captains look at the menu from the lower corners.
+    let k = rk.clamp(v.w / 1280.0, 0.74, 1.0) * 2.5
+    for i in 0..2u64 {
+        let come = rk.pop((age - 0.35 - 0.12 * i.to_f32()) * 2.0)
+        let m2: f32 = if i == 0 { 1.0 } else { -1.0 }
+        let x = if i == 0 { v.w * 0.5 - rk.min(430.0, v.w * 0.36) } else { v.w * 0.5 + rk.min(430.0, v.w * 0.36) }
+        let y = v.h - 26.0 + (1.0 - come) * 420.0 + 7.0 * sin(t * 1.9 + i.to_f32() * 2.0)
+        g.color(white().with_alpha(0.9))
+        a.flat(mut g, F_DISC, x, y - 14.0, 66.0 * k)
+        g.color(hue(0x2FC4CE))
+        a.flat(mut g, F_DISC, x, y - 16.0, 61.0 * k)
+        g.color(white())
+        rk.put_with(mut g, a.props[P_HERO + i], x, y, 0.03 * sin(t * 1.4 + i.to_f32() * 3.0), k * 0.96, k * (0.96 + 0.012 * sin(t * 2.6)))
+        // Its eyes follow the menu, and it blinks.
+        draw_hero_eyes(mut g, a, i, x, y, k * 0.96, (330.0 + m.at.to_f32() * 78.0 - v.h * 0.5) / 330.0, t)
+        let _ = m2
+    }
+    draw_logo(mut g, a, v.w * 0.5, 142.0 + (v.h - 720.0) * 0.2, 0.84, age, t)
+    m.draw(mut g, a.look, ["Play", "Two players", "Duel", "Shop", "Quit"], v.w * 0.5, menu_y(v))
+    if saved.found() > 0 || saved.pearls > 0 { purse(mut g, a, v, saved) }
+}
+fn menu_y(v: rk.View) -> f32 { v.h * 0.5 - 12.0 }
+/// Pearls and stars in the upper right corner.
+fn purse(mut g: b2d.Game, a: Art, v: rk.View, saved: Saved) needs { b2d.Host } {
+    let wide: f32 = 262.0
+    let x = v.w - wide - 20.0
+    g.color(ink().with_alpha(0.62))
+    g.round_rect(x, 16.0, wide, 56.0, 28.0)
+    g.color(white())
+    rk.put_with(mut g, a.pearl, x + 32.0, 44.0, 0.0, 0.95, 0.95)
+    rk.words(mut g, a.look, "${saved.pearls}", x + 58.0, 42.0, 34.0, white(), .Left)
+    rk.put_with(mut g, a.star, x + 158.0, 43.0, 0.0, 0.44, 0.44)
+    rk.words(mut g, a.look, "${saved.all_stars()}", x + 186.0, 42.0, 34.0, hue(0xFFE14A), .Left)
+    g.color(white())
+}
+
+// ------------------------------------------------------------------------------------------------ the map
+
+/// The four small baths on the map: the place of each one on the screen.
+@derive(Copy)
+struct Panel { x: f32, y: f32, w: f32, h: f32, k: f32 }
+fn panels(v: rk.View) -> [Panel; 4] {
+    let (top, low, gap): (f32, f32, f32) = (88.0, 96.0, 18.0)
+    let wide = rk.min(v.w - 40.0, 1240.0)
+    let w = (wide - gap) * 0.5
+    let h = rk.min((v.h - top - low - gap) * 0.5, 330.0)
+    let y0 = top + (v.h - top - low - h * 2.0 - gap) * 0.5
+    let k = rk.max(0.272, w / 2120.0)
+    let out: [Panel; 4] = [Panel { x: 0.0, y: 0.0, w, h, k }, Panel { x: 0.0, y: 0.0, w, h, k }, Panel { x: 0.0, y: 0.0, w, h, k }, Panel { x: 0.0, y: 0.0, w, h, k }]
+    for i in 0..4u64 { out[i].x = v.w * 0.5 - wide * 0.5 + (i % 2).to_f32() * (w + gap); out[i].y = y0 + (i / 2).to_f32() * (h + gap) }
+    out
+}
+fn Panel.at(p: Panel, x: f32, y: f32) -> (f32, f32) { (p.x + p.w * 0.5 + x * p.k, p.y + p.h * 0.5 + 6.0 + y * Q * p.k) }
+
+/// Four baths as small pictures: for the map, or for the choice of a duel. The still part is drawn one time.
+struct Atlas { places: Vec<Place>, tubs: Vec<Tub>, duel: bool, w: f32, h: f32 }
+fn Atlas.new(mut g: b2d.Game, a: Art, duel: bool) -> Atlas needs { b2d.Host } {
+    let v = rk.View.of(g)
+    let q = Atlas { places: [], tubs: [], duel, w: v.w, h: v.h }
+    for i in 0..4u64 {
+        let f = if duel { duel_tub(i) } else { fight(i * 4 + 1) }
+        q.tubs.push(f.tub)
+        q.places.push(Place.new(f.place, f.tub))
+    }
+    g.begin_canvas(a.ground)
+    g.clear(hue(0x1B6E9C))
+    // The canvas has fewer pixels than the screen in some windows.
+    let s = Atlas.fine(a, v)
+    let list = panels(v)
+    for i in 0..4u64 {
+        let p = list[i]
+        g.reset()
+        g.scale(s, s)
+        g.clip(p.x, p.y, p.w, p.h)
+        g.move_by(p.x + p.w * 0.5, p.y + p.h * 0.5 + 6.0)
+        g.scale(p.k, p.k)
+        q.places[i].still(mut g, a)
+        g.no_clip()
+    }
+    g.end_canvas()
+    q
+}
+/// Pixels of the canvas for one unit of the view.
+fn Atlas.fine(a: Art, v: rk.View) -> f32 { rk.min(v.s, rk.min(a.ground.image.w / v.w, a.ground.image.h / v.h)) }
+
+/// The four baths with moving water. `open` is how many of them the player can go to.
+fn Atlas.draw(mut q: Atlas, mut g: b2d.Game, v: rk.View, a: Art, here: u64, open: u64, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let s = Atlas.fine(a, v)
+    g.color(white())
+    g.place(a.ground.image, b2d.Place { sx: 1.0 / s, sy: 1.0 / s })
+    let list = panels(v)
+    for i in 0..4u64 {
+        let p = list[i]
+        g.push()
+        g.move_by(p.x + p.w * 0.5, p.y + p.h * 0.5 + 6.0)
+        g.scale(p.k, p.k)
+        q.places[i].water.small(mut g, a, q.places[i].tone, t + i.to_f32() * 7.0)
+        g.pop()
+        if i >= open {
+            g.color(hue(0x10284A).with_alpha(0.62))
+            g.rect(p.x, p.y, p.w, p.h)
+        }
+        // A frame with round corners.
+        g.color(hue(0x1B6E9C))
+        g.line_width(14.0)
+        g.rect_line(p.x - 13.0, p.y - 13.0, p.w + 26.0, p.h + 26.0, 36.0)
+        g.color(ink())
+        g.line_width(7.0)
+        g.rect_line(p.x - 5.0, p.y - 5.0, p.w + 10.0, p.h + 10.0, 28.0)
+        g.color(if i == here { hue(0xFFE14A) } else { white().with_alpha(0.85) })
+        g.line_width(if i == here { 7.0 + 1.5 * sin(t * 6.0) } else { 4.0 })
+        g.rect_line(p.x + 1.0, p.y + 1.0, p.w - 2.0, p.h - 2.0, 22.0)
+        g.color(white())
+    }
+}
+/// The nets of light for a small bath: one picture over the whole tub.
+fn Water.small(q: Water, mut g: b2d.Game, a: Art, t: Tone, time: f32) needs { b2d.Host } {
+    let most: f32 = 0.0
+    for k in 0..TURNS { let (x, y, _, _) = q.rim[k]; most = rk.max(most, rk.max(abs(x), abs(y))) }
+    let f = 300.0 / most
+    for net in 0..2u64 {
+        let lit = net == 1
+        let c = if lit { t.light.with_alpha(0.62) } else { t.dark.with_alpha(0.36) }
+        let (u0, v0) = (336.0 + 26.0 * sin(time * (if lit { 0.31 } else { 0.23 })) * (if lit { 1.0 } else { -1.0 }), 336.0 + 26.0 * cos(time * (if lit { 0.27 } else { 0.35 })))
+        let mid = b2d.Corner { x: 0.0, y: 0.0, u: u0, v: v0, color: c }
+        for k in 0..TURNS {
+            let (x0, y0, _, _) = q.rim[k]
+            let (x1, y1, _, _) = q.rim[(k + 1) % TURNS]
+            g.quad(if lit { a.light } else { a.dark }, mid, b2d.Corner { x: x0, y: y0 * Q, u: u0 + x0 * f, v: v0 + y0 * Q * f, color: c }, b2d.Corner { x: x1, y: y1 * Q, u: u0 + x1 * f, v: v0 + y1 * Q * f, color: c }, mid)
+        }
+    }
+}
+
+const SPOT_Y: [f32; 4] = [0.30, -0.20, 0.34, -0.06]
+/// Where a fight is on the map.
+fn spot_at(v: rk.View, n: u64) -> (f32, f32) {
+    let p = panels(v)[n / 4]
+    let i = n % 4
+    p.at(-560.0 + 373.0 * i.to_f32(), SPOT_Y[i] * 420.0)
+}
+/// Move on the map. 0 to 15 are the fights, 16 is the shop and 17 is the title.
+fn map_step(at: u64, h: rk.Hand) -> u64 {
+    if at >= 16 {
+        if h.step_y < 0 { return if at == 16 { 10 } else { 13 } }
+        if h.step_x != 0 { return 33 - at }
+        return at
+    }
+    if h.step_x > 0 { return rk_min(at + 1, 15) }
+    if h.step_x < 0 { return if at > 0 { at - 1 } else { 0 } }
+    if h.step_y > 0 { return if at < 8 { at + 8 } else if at < 12 { 16 } else { 17 } }
+    if h.step_y < 0 { return if at >= 8 { at - 8 } else { at } }
+    at
+}
+fn rk_min(x: u64, y: u64) -> u64 { if x < y { x } else { y } }
+
+fn draw_map(mut g: b2d.Game, v: rk.View, a: Art, mut q: Atlas, saved: Saved, at: u64, boat: (f32, f32, f32), no: f32, age: f32, t: f32) needs { b2d.Host } {
+    q.draw(mut g, v, a, if at < 16 { at / 4 } else { 99 }, saved.now() / 4 + 1, t)
+    let list = panels(v)
+    for p in 0..4u64 {
+        let open = saved.open(p * 4)
+        // A dotted way from fight to fight.
+        for i in 0..3u64 {
+            let ((x0, y0), (x1, y1)) = (spot_at(v, p * 4 + i), spot_at(v, p * 4 + i + 1))
+            for k in 1..6u32 { let u = k.to_f32() / 6.0; g.color(white().with_alpha(if open { 0.9 } else { 0.3 })); g.ellipse(rk.mix(x0, x1, u), rk.mix(y0, y1, u) + 6.0 * sin(u * PI), 4.4, 3.4) }
+        }
+        rk.words(mut g, a.look, BATHS[p], list[p].x + 20.0, list[p].y + 26.0, 28.0, if open { hue(0xFFE14A) } else { hue(0xB8C8E0) }, .Left)
+        for i in 0..4u64 {
+            let n = p * 4 + i
+            let (x, y) = spot_at(v, n)
+            let r: f32 = (if i == 3 { 31.0 } else { 26.0 }) * rk.pop((age - n.to_f32() * 0.025) * 4.0)
+            let can = saved.open(n)
+            let bob = 2.0 * sin(t * 2.0 + n.to_f32())
+            g.color(ink())
+            g.circle(x, y + bob + 2.0, r + 5.0)
+            g.color(if !can { hue(0x7488A8) } else if saved.stars[n] > 0 { hue(0x5FD66A) } else { hue(0xFF6A6A) })
+            g.circle(x, y + bob, r)
+            g.color(white().with_alpha(0.55))
+            g.ellipse(x - r * 0.3, y + bob - r * 0.5, r * 0.42, r * 0.2)
+            if !can { g.color(white()); rk.put_with(mut g, a.lock, x, y + bob + 2.0, 0.0, 0.42, 0.42) }
+            else { rk.words(mut g, a.look, if i == 3 { "!" } else { "${n + 1}" }, x, y + bob - 2.0, if i == 3 { 42.0 } else { 30.0 }, white(), .Middle) }
+            g.color(white())
+            if saved.stars[n] > 0 { for k in 0..3u32 { rk.put_with(mut g, if k < saved.stars[n] { a.star } else { a.star_off }, x + (k.to_f32() - 1.0) * 19.0, y + bob + r + 6.0 - (if k == 1 { 0.0 } else { 3.0 }), 0.0, 0.23, 0.23) } }
+            if has(saved.chicks, n) { draw_chick(mut g, a, x + r * 0.95, y + bob - r * 0.45, PI * 0.42, 0.0, t, 0.42, (n % 8)) }
+        }
+    }
+    // The captain swims to the fight that is chosen.
+    let (bx, by, turn) = boat
+    if at < 16 {
+        let f = Foam.new()
+        g.color(ink().with_alpha(0.22))
+        a.flat(mut g, F_DISC, bx + 3.0, by - 30.0, 26.0)
+        g.push()
+        g.move_by(bx, by - 34.0 + 3.0 * sin(t * 3.0))
+        g.scale(0.72, 0.72)
+        draw_duck(mut g, a, 0, saved.hat[0], saved.sail[0], turn, false, 0.0, if std.f32.fract(t * 0.3) > 0.95 { M_SHUT } else { M_OPEN }, cos(turn), sin(turn), 0.0, false)
+        g.pop()
+        f.draw(mut g, a, 0.0, white())
+    }
+    // The two boards at the bottom, and what is chosen.
+    let y = v.h - 48.0
+    let shake = if no > 0.0 { 9.0 * no * sin(t * 50.0) } else { 0.0 }
+    if at < 16 {
+        let say = if saved.open(at) { "${TITLES[at]}" } else { "Win the fight before it" }
+        rk.words(mut g, a.look, say, v.w * 0.5 + shake, 44.0, 44.0, white(), .Middle)
+    } else { rk.words(mut g, a.look, if at == 16 { "Hats, sails and soaps" } else { "Back to the title" }, v.w * 0.5, 44.0, 40.0, white(), .Middle) }
+    for i in 0..2u64 {
+        let here = at == 16 + i
+        let (k, q) = if here { (1.05f32, 1.0 + 0.012 * sin(t * 6.0)) } else { (1.0f32, 1.0f32) }
+        g.push()
+        g.move_by(v.w * 0.5 + (if i == 0 { -150.0 } else { 150.0 }), y)
+        g.scale(k * q, k / q)
+        rk.panel(mut g, a.look, -130.0, -28.0, 260.0, 56.0, if here { a.look.main } else { a.look.box })
+        rk.words(mut g, a.look, if i == 0 { "Shop" } else { "Title" }, if i == 0 { 14.0 } else { 0.0 }, -3.0, 33.0, white(), .Middle)
+        if i == 0 { g.color(white()); icon(mut g, a.hats[11], -72.0, -4.0, 54.0) }
+        g.pop()
+    }
+    g.color(white())
+}
+
+// ------------------------------------------------------------------------------------------------ the duel
+
+fn draw_duel(mut g: b2d.Game, v: rk.View, a: Art, mut q: Atlas, at: u64, people: u64, t: f32) needs { b2d.Host } {
+    q.draw(mut g, v, a, at, 4, t)
+    rk.words(mut g, a.look, if at < 4 { DUELS[at] } else { "Who plays?" }, v.w * 0.5, 44.0, 44.0, white(), .Middle)
+    let list = panels(v)
+    for p in 0..4u64 {
+        let q2 = list[p]
+        // Four small ships wait in each tub.
+        for i in 0..4u64 {
+            let c = PI * 0.75 + i.to_f32() * PI * 0.5 + (if p == at { t * 0.5 } else { 0.0 })
+            let (x, y) = q2.at(cos(c) * 380.0, sin(c) * 260.0)
+            g.push()
+            g.move_by(x, y + 2.0 * sin(t * 2.4 + i.to_f32() * 1.7))
+            g.scale(0.42, 0.42)
+            draw_duck(mut g, a, i, [0u64, 1, 3, 5][i], i, c + PI * (if p == at { 0.55 } else { 1.0 }), false, 0.0, M_OPEN, 0.0, 0.0, 0.0, false)
+            g.pop()
+        }
+        let (mx, my) = q2.at(0.0, 0.0)
+        match p {
+            0 => { g.color(white().with_alpha(0.9)); for i in 0..9u32 { let c = i.to_f32() * 0.7 - t * 2.4; let r = 10.0 + i.to_f32() * 5.6; g.circle(mx + cos(c) * r, my + sin(c) * r * Q, 2.4 + i.to_f32() * 0.36) } }
+            1 => { let f = Foam.new(); for i in 0..5u32 { f.add(mx + (i.to_f32() - 2.0) * 26.0, my + 8.0 * sin(i.to_f32() * 2.0), 17.0 + 3.0 * sin(i.to_f32() * 3.0 + t)) }; f.draw(mut g, a, 3.4, white()) }
+            2 => { g.color(white()); for i in 0..3u32 { rk.put_with(mut g, a.props[P_LILY + (i % 2).to_u64()], mx + (i.to_f32() - 1.0) * 58.0, my + 12.0 * sin(i.to_f32() * 2.4), 0.05 * sin(t + i.to_f32()), 0.42, 0.42) } }
+            _ => { let f = Foam.new(); for i in 0..4u32 { let (dx, dy) = [(-46.0f32, 0.0f32), (46.0, 0.0), (0.0, -24.0), (0.0, 26.0)][i.to_u64()]; let up = rk.max(0.0, sin(t * 2.0 + i.to_f32() * 1.6)); f.add(mx + dx, my + dy, 9.0); f.add(mx + dx, my + dy - 14.0 * up, 11.0 * up + 2.0); f.add(mx + dx, my + dy - 27.0 * up, 9.0 * up + 1.0) }; f.draw(mut g, a, 3.0, hue(0xA8E8FF)) }
+        }
+        g.color(white())
+    }
+    let (k, q) = if at == 4 { (1.05f32, 1.0 + 0.012 * sin(t * 6.0)) } else { (1.0f32, 1.0f32) }
+    g.push()
+    g.move_by(v.w * 0.5, v.h - 48.0)
+    g.scale(k * q, k / q)
+    rk.panel(mut g, a.look, -180.0, -28.0, 360.0, 56.0, if at == 4 { a.look.main } else { a.look.box })
+    rk.words(mut g, a.look, if people == 1 { "1 player" } else { "2 players" }, 0.0, -3.0, 33.0, white(), .Middle)
+    g.color(white())
+    rk.put_with(mut g, a.arrow, -146.0, -1.0, PI, 0.42, 0.42)
+    rk.put_with(mut g, a.arrow, 146.0, -1.0, 0.0, 0.42, 0.42)
+    g.pop()
+}
+
+// ------------------------------------------------------------------------------------------------ the end of a fight
+
+fn draw_result(mut g: b2d.Game, v: rk.View, a: Art, w: World, more: u32, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    let (x, y) = (v.w * 0.5, v.h * 0.5 - 6.0)
+    let come = grown(rk.pop(age * 2.2))
+    g.color(ink().with_alpha(0.35 * rk.min(1.0, age * 3.0)))
+    g.rect(0.0, 0.0, v.w, v.h)
+    g.push()
+    g.move_by(x, y)
+    g.scale(come, come)
+    // A towel with stripes is the board.
+    rk.panel(mut g, a.look, -310.0, -210.0, 620.0, 440.0, hue(0x2E9FD0))
+    g.color(white().with_alpha(0.13))
+    for i in 0..4u32 { g.rect(-310.0 + 40.0 + i.to_f32() * 150.0, -198.0, 62.0, 416.0) }
+    let f = Foam.new()
+    for i in 0..13u32 { f.add(-312.0 + i.to_f32() * 52.0, -214.0 + 8.0 * sin(i.to_f32() * 2.2), 33.0 + 8.0 * sin(i.to_f32() * 1.7 + 0.4) + 2.0 * sin(t * 2.0 + i.to_f32())) }
+    f.draw(mut g, a, 6.0, white())
+    let title = if w.plan.boss > 0 { "Boss full of soap!" } else { "Bath is yours!" }
+    rk.words(mut g, a.look, title, 0.0, -204.0, 54.0, hue(0xFFE14A), .Middle)
+    let stars = [true, w.heaps == 0, w.found]
+    for i in 0..3u64 {
+        let sx = (i.to_f32() - 1.0) * 178.0
+        let sy: f32 = if i == 1 { -86.0 } else { -70.0 }
+        g.color(white())
+        rk.put_with(mut g, a.star_off, sx, sy, 0.0, 1.16, 1.16)
+        let u = rk.pop((age - 0.5 - 0.35 * i.to_f32()) * 3.0)
+        if stars[i] && u > 0.0 { rk.put_with(mut g, a.star, sx, sy, 0.1 * sin(t * 3.0 + i.to_f32()) + (1.0 - u) * 2.0, 1.16 * u, 1.16 * u) }
+        // What each star is for, as a picture: the win, no heap of foam, the duckling.
+        let py: f32 = 40.0
+        g.color(ink().with_alpha(0.35))
+        g.circle(sx, py, 38.0)
+        g.color(white())
+        match i {
+            0 => rk.put_with(mut g, a.tick, sx, py, 0.0, 0.86, 0.86)
+            1 => { rk.put_with(mut g, a.heart, sx, py + 2.0, 0.0, 0.78 + 0.03 * sin(t * 6.0), 0.78) }
+            _ => draw_chick(mut g, a, sx, py + 24.0, PI * 0.45, b2f(w.found), t, 1.0, 99)
+        }
+        rk.plain(mut g, a.look, ["Won", "No heap", "Duckling"][i], sx, 94.0, 25.0, if stars[i] { white() } else { hue(0xA6D4EA) }, .Middle)
+    }
+    g.color(white())
+    rk.put_with(mut g, a.pearl, -120.0, 152.0, 0.0, 1.3, 1.3)
+    let shown = (w.got.to_f32() * rk.clamp((age - 0.6) * 1.2, 0.0, 1.0)).to_u32()
+    rk.words(mut g, a.look, "+${shown}", -84.0, 150.0, 50.0, white(), .Left)
+    if more > 0 && age > 1.7 { rk.words(mut g, a.look, "+${more} for stars", 34.0, 151.0, 30.0, hue(0xFFE14A), .Left) }
+    if age > 1.6 {
+        g.push()
+        g.move_by(0.0, 232.0)
+        let q = 1.0 + 0.018 * sin(t * 6.0)
+        g.scale(q, 1.0 / q)
+        rk.panel(mut g, a.look, -120.0, -30.0, 240.0, 60.0, a.look.main)
+        rk.words(mut g, a.look, "Next", 16.0, -3.0, 36.0, white(), .Middle)
+        g.color(white())
+        rk.put_with(mut g, a.key_a, -76.0, -1.0, 0.0, 0.46, 0.46)
+        g.pop()
+    }
+    g.pop()
+}
+/// The end of a duel: the winner stands on the highest step.
+fn draw_podium(mut g: b2d.Game, v: rk.View, a: Art, w: World, won: u32, age: f32, t: f32) needs { b2d.Host } {
+    v.hud(mut g)
+    g.color(ink().with_alpha(0.45 * rk.min(1.0, age * 3.0)))
+    g.rect(0.0, 0.0, v.w, v.h)
+    let (x, y) = (v.w * 0.5, v.h * 0.5 + 178.0)
+    // Sort the four by their score.
+    let order: [u64; 4] = [0, 1, 2, 3]
+    for i in 0..4u64 { for j in i + 1..4u64 { let better = w.ships[order[j]].score > w.ships[order[i]].score || order[j] == w.winner; if better && order[i] != w.winner { let k = order[i]; order[i] = order[j]; order[j] = k } } }
+    let say = if w.winner < w.people { if w.people > 1 { "Player ${w.winner + 1} wins!" } else { "You win!" } } else { ["", "Pink wins!", "Green wins!", "Blue wins!"][w.winner % 4] }
+    rk.words(mut g, a.look, say, x, v.h * 0.5 - 262.0, 76.0, hue(0xFFE14A), .Middle)
+    for i in 0..4u64 {
+        let q = order[i]
+        let s = w.ships[q]
+        let sx = x + [0.0f32, -178.0, 178.0, 340.0][i]
+        let high: f32 = [178.0f32, 118.0, 78.0, 34.0][i] * rk.smooth((age - 0.2 * (3 - i).to_f32()) * 2.0)
+        let wide: f32 = if i == 3 { 134.0 } else { 172.0 }
+        rk.panel(mut g, a.look, sx - wide * 0.5, y - high, wide, high + 8.0, hue(TEAM[q]).mix(hue(0x2E6FA8), 0.35))
+        g.color(white())
+        for k in 0..s.score { rk.put_with(mut g, a.star, sx + (k.to_f32() - (s.score - 1).to_f32() * 0.5) * 29.0, y - rk.max(16.0, high * 0.42), 0.0, 0.3, 0.3) }
+        g.push()
+        g.move_by(sx, y - high - 2.0 - (if i == 0 { abs(sin(t * 5.0)) * 24.0 } else { 0.0 }))
+        let k = [1.5f32, 1.16, 1.06, 0.92][i]
+        g.scale(k, k)
+        draw_duck(mut g, a, q, if i == 0 { 5 } else { s.hat }, 99, PI * 0.5 + 0.24 * sin(t * 1.4 + i.to_f32()), i == 0 && sin(t * 5.0) > 0.4, 0.0, if i == 0 { M_GLAD } else { M_OPEN }, 0.0, 0.3, 0.0, false)
+        g.pop()
+    }
+    if won > 0 && age > 1.0 { g.color(white()); rk.put_with(mut g, a.pearl, x - 40.0, y + 50.0, 0.0, 1.2, 1.2); rk.words(mut g, a.look, "+${won}", x - 6.0, y + 48.0, 46.0, white(), .Left) }
+    if age > 1.4 { rk.help(mut g, a.look, v, ["A", "Again", "B", "Other tub"]) }
+    g.color(white())
+}

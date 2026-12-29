@@ -1,0 +1,92 @@
+/// The end: all toys have a bath together, and the four bosses too.
+namespace game
+
+struct Party { w: World, scene: Scene, friends: Vec<World> }
+fn Party.new(mut g: b2d.Game, a: Art, saved: Saved) -> Party needs { b2d.Host } {
+    let plan = Fight { n: 99, name: "All in one bath", place: SPA, tub: Tub { form: BOX, hx: 800.0, hy: 540.0, r: 230.0 }, foam: [(-600.0, -330.0, 70.0), (600.0, -330.0, 70.0), (-640.0, 330.0, 62.0), (640.0, 330.0, 62.0)], things: [jet(-330.0, 0.0, 0.0), jet(330.0, 0.0, 2.4)], lost: IN_NOTHING }
+    let w = World.new(plan, 2, false, saved.crew(), 5)
+    for i in 0..2u64 { w.ships[i].x = -70.0 + 140.0 * i.to_f32(); w.ships[i].y = 40.0; w.ships[i].yaw = PI * 0.5 }
+    let friends: Vec<World> = []
+    for k in 0..4u64 {
+        let f = World.new(fight(k * 4 + 3), 1, false, saved.crew(), 3)
+        let j = f.boss.ship
+        f.ships[j].state = S_SAIL
+        f.ships[j].z = 0.0
+        f.ships[j].mode = B_END
+        f.ships[j].foam = 0.42
+        f.boss.size = [0.86f32, 0.9, 0.86, 0.8][k]
+        friends.push(f)
+    }
+    let scene = Scene.new(mut g, a, w)
+    Party { w, scene, friends }
+}
+fn Party.step(mut q: Party, g: b2d.Game, dt: f32) {
+    let t = q.scene.time
+    q.w.time += dt
+    q.w.step_things(dt)
+    q.w.step_islands(dt)
+    // The two captains turn around in the middle.
+    for i in 0..2u64 {
+        let s = q.w.ships[i]
+        s.state = S_SAIL
+        s.t += dt
+        s.z = abs(sin(t * 4.0 + i.to_f32() * 1.6)) * 24.0
+        s.x = (if i == 0 { -76.0 } else { 76.0 }) + 10.0 * sin(t)
+        s.y = 30.0 + 10.0 * cos(t * 0.8)
+        s.yaw = PI * 0.5 + 0.7 * sin(t * 1.3 + i.to_f32() * 2.0)
+        s.joy = 1.0
+        s.foam = 0.24
+        s.quack = if sin(t * 4.0 + i.to_f32() * 1.6) > 0.8 { 0.1 } else { 0.0 }
+        s.flat.go(0.0, 170.0, 9.0, dt)
+        q.w.ships[i] = s
+    }
+    // The bosses swim around them, and look nice.
+    for k in 0..4u64 {
+        let j = q.friends[k].boss.ship
+        let kind = q.friends[k].boss.kind
+        let s = q.friends[k].ships[j]
+        let c = t * 0.22 + k.to_f32() * PI * 0.5
+        s.x = cos(c) * 520.0
+        s.y = sin(c) * 330.0
+        s.yaw = angle_of(-sin(c) * 520.0, cos(c) * 330.0)
+        if kind == SNIP || kind == HIPPO { s.yaw = PI * 0.5 + 0.8 * sin(t * 0.6 + k.to_f32()) }
+        s.mode_t += dt
+        s.flat.go(0.0, 150.0, 8.0, dt)
+        if std.f32.fract(t * 0.4 + k.to_f32() * 0.25) < dt * 0.4 { s.flat.v += 5.0; q.scene.fx.burst(s.x, s.y - 30.0, 60.0, 0.7) }
+        q.friends[k].ships[j] = s
+        q.friends[k].boss.key += dt * 5.0
+        q.friends[k].boss.mouth = if kind == HIPPO { 0.0 } else { 0.5 + 0.5 * sin(t * 6.0) }
+    }
+    if std.f32.fract(t * 0.55) < dt * 0.55 { q.scene.fx.confetti(q.scene.fx.dice.range(-560.0, 560.0), q.scene.fx.dice.range(-300.0, 100.0), 26) }
+    q.scene.place.joy = 1.0
+    q.scene.step(g, q.w, dt)
+    q.w.events.clear()
+}
+fn Party.draw(mut q: Party, mut g: b2d.Game, a: Art, saved: Saved, age: f32) needs { b2d.Host } {
+    let v = rk.View.of(g)
+    let t = q.scene.time
+    // One picture of the whole tub.
+    q.scene.zoom = rk.max(rk.max(v.w / GROUND_W, v.h / GROUND_H) * 1.01, rk.min(v.w / 1840.0, v.h / 1130.0))
+    q.scene.x = 0.0
+    q.scene.y = rk.clamp(-30.0, GY + v.h * 0.5 / q.scene.zoom + 6.0, GY + GROUND_H - v.h * 0.5 / q.scene.zoom - 6.0)
+    let extra: Vec<(f32, u32, u64)> = []
+    for k in 0..4u64 { extra.push((q.friends[k].ships[q.friends[k].boss.ship].y, 6, k)) }
+    // All ducklings go around the captains.
+    let spots: Vec<(f32, f32, f32)> = []
+    for i in 0..16u64 { let c = -t * 0.42 + i.to_f32() / 16.0 * 2.0 * PI; spots.push((cos(c) * 250.0, 20.0 + sin(c) * 175.0, c - PI * 0.5)); extra.push((spots[i].1, 7, i)) }
+    q.scene.draw_with(mut g, a, q.w, 0xFFFF, extra, q.friends, spots, saved.chicks)
+    v.hud(mut g)
+    let u = grown(rk.pop((age - 0.6) * 1.6))
+    g.push()
+    g.move_by(v.w * 0.5, 74.0 + (v.h - 720.0) * 0.12)
+    g.scale(u, u)
+    if age > 0.6 { rk.words(mut g, a.look, "All in one bath!", 0.0, 0.0, 88.0, hue(0xFFE14A), .Middle) }
+    g.pop()
+    if age > 2.0 {
+        let found = saved.found()
+        let say = if found >= 16 { "You found all 16 ducklings. Thank you, Captain!" } else { "${found} of 16 ducklings are home. Who finds the rest?" }
+        rk.words(mut g, a.look, say, v.w * 0.5, v.h - 84.0, 34.0, white(), .Middle)
+    }
+    if age > 4.0 { rk.help(mut g, a.look, v, ["A", "Main menu"]) }
+    g.color(white())
+}

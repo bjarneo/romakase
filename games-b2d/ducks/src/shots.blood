@@ -1,0 +1,234 @@
+/// Soap balls: who they are for, how they fly, and what they do when they hit.
+namespace game
+
+/// The foe that a ship aims at: one more than its number, or 0. It keeps its foe until another one is much nearer.
+fn World.target(w: World, i: u64, reach: f32) -> u64 {
+    let s = w.ships[i]
+    let (best, to): (f32, u64) = (1.0e9, 0)
+    for j in 0..w.ships.len() {
+        let o = w.ships[j]
+        if j == i || o.team == s.team || !(o.state == S_SAIL || o.state == S_TRAP) { continue }
+        let d = hyp(o.x - s.x, o.y - s.y) - o.r
+        if d > reach { continue }
+        let turn = abs(rk.turn_to(s.yaw, angle_of(o.x - s.x, o.y - s.y)))
+        let score = d + 34.0 * turn - (if s.aim == j + 1 { 110.0 } else { 0.0 }) + (if o.safe > 0.0 { 260.0 } else { 0.0 })
+        if score < best { best = score; to = j + 1 }
+    }
+    to
+}
+/// Send a ball from the side of the ship that is nearer to the goal. `turn` sends it a little beside the goal.
+fn World.shoot(mut w: World, i: u64, tx: f32, ty: f32, tvx: f32, tvy: f32, kind: u64, power: f32, turn: f32, quick: f32) {
+    let s = w.ships[i]
+    let q = SOAP[kind]
+    let speed = q.speed * quick
+    let (c, n) = (cos(s.yaw), sin(s.yaw))
+    let side: f32 = if (tx - s.x) * -n + (ty - s.y) * c >= 0.0 { 1.0 } else { -1.0 }
+    let out = 24.0 * KIND[s.kind].size
+    let (x, y) = (s.x - n * side * out, s.y + c * side * out)
+    // It flies to where the foe is when the ball comes.
+    let ahead = rk.min(1.1, hyp(tx - x, ty - y) / speed) * 0.85
+    let (gx, gy) = (tx + tvx * ahead, ty + tvy * ahead)
+    let far = rk.max(90.0, hyp(gx - x, gy - y))
+    let a = angle_of(gx - x, gy - y) + turn
+    let z0 = 30.0 * KIND[s.kind].size
+    let b = Ball { kind, team: s.team, who: i, x, y, z: z0, vx: cos(a) * speed, vy: sin(a) * speed, long: far / speed, z0, peak: 18.0 + far * 0.075, r: q.r, power }
+    match kind {
+        3 => { b.long = rk.max(0.62, far * 1.25 / speed); b.peak = 0.0; b.z0 = 26.0 }
+        4 => { b.long = rk.max(0.5, far * 1.1 / speed); b.peak = 0.0; b.z0 = 22.0 }
+        6 => { b.long = 2.6; b.peak = 0.0; b.z0 = 6.0 }
+        5 => { b.long *= 1.12 }
+        _ => {}
+    }
+    w.balls.push(b)
+    s.vx -= cos(a) * 26.0
+    s.vy -= sin(a) * 26.0
+    s.quack = 0.22
+    s.lean.v += side * 2.4
+    s.flat.v += 2.2
+    w.ships[i] = s
+    if turn == 0.0 { w.events.push(Event { what: E_SHOOT, x, y, z: z0, k: kind.to_f32(), who: i }) }
+}
+/// A person or a computer duck shoots with the soap that it has.
+fn World.fire(mut w: World, i: u64) {
+    let s = w.ships[i]
+    let kind = s.soap
+    let q = SOAP[kind]
+    let (tx, ty, vx, vy): (f32, f32, f32, f32) = (s.x + cos(s.yaw) * 300.0 - sin(s.yaw) * 120.0, s.y + sin(s.yaw) * 300.0 + cos(s.yaw) * 120.0, 0.0, 0.0)
+    if s.aim > 0 {
+        let o = w.ships[s.aim - 1]
+        tx = o.x
+        ty = o.y
+        vx = o.vx
+        vy = o.vy
+    } else {
+        // Without a foe, the soap goes to the next foam or bath bomb.
+        let near: f32 = 400.0
+        for q in w.islands { let d = hyp(q.x - s.x, q.y - s.y) - q.r; if q.want > 0.0 && d < near { near = d; tx = q.x; ty = q.y } }
+        for t in w.things { if t.kind == T_BOMB && t.state == 0 { let d = hyp(t.x - s.x, t.y - s.y); if d < near { near = d; tx = t.x; ty = t.y } } }
+    }
+    s.wait = q.wait
+    w.ships[i] = s
+    w.shoot(i, tx, ty, vx, vy, kind, q.power, 0.0, 1.0)
+    if kind == TRIPLE {
+        w.shoot(i, tx, ty, vx, vy, kind, q.power, 0.17, 1.0)
+        w.shoot(i, tx, ty, vx, vy, kind, q.power, -0.17, 1.0)
+    }
+}
+
+fn World.step_balls(mut w: World, dt: f32) {
+    let k: u64 = 0
+    while k < w.balls.len() {
+        let b = w.balls[k]
+        b.t += dt
+        b.x += b.vx * dt
+        b.y += b.vy * dt
+        let u = b.t / b.long
+        match b.kind {
+            3 => {
+                // Out in a soft curve, and back to the one who threw it.
+                if !b.back {
+                    let e = std.f32.exp(-0.9 * dt)
+                    b.vx = b.vx * e - b.vy * 0.9 * dt
+                    b.vy = b.vy * e + b.vx * 0.9 * dt
+                    if u > 1.0 { b.back = true; b.met = 0 }
+                } else {
+                    let o = w.ships[b.who]
+                    let (dx, dy) = (o.x - b.x, o.y - b.y)
+                    let d = rk.max(1.0, hyp(dx, dy))
+                    let e = rk.ease(6.0, dt)
+                    b.vx += (dx / d * 620.0 - b.vx) * e
+                    b.vy += (dy / d * 620.0 - b.vy) * e
+                    if d < 46.0 || b.t > 4.0 || !o.here() { b.dead = true }
+                }
+            }
+            4 => {
+                // It gets slow, and waits on the water.
+                if u > 0.55 { let e = std.f32.exp(-4.0 * dt); b.vx *= e; b.vy *= e }
+                let (fx, fy) = w.flow(b.x, b.y)
+                b.x += fx * dt
+                b.y += fy * dt
+                if b.t > 7.0 { b.dead = true; w.tell(E_POP, b.x, b.y, 0.6, 99) }
+            }
+            6 => {
+                if b.t > b.long { b.dead = true; w.tell(E_MISS, b.x, b.y, 1.0, 99) }
+            }
+            _ => {
+                b.z = b.z0 * (1.0 - u) + 4.0 * b.peak * u * (1.0 - u)
+                if u >= 1.0 {
+                    b.dead = true
+                    w.tell(E_MISS, b.x, b.y, b.r / 14.0, b.kind)
+                    if SOAP[b.kind].splash > 0.0 { w.splash(b, 99) }
+                    if b.kind == PASTE && w.tub.depth(b.x, b.y) > 10.0 { w.things.push(Thing { kind: T_PASTE, x: b.x, y: b.y, r: 46.0, seed: b.x }) }
+                }
+            }
+        }
+        if w.tub.depth(b.x, b.y) < 4.0 && b.z < 70.0 && !b.dead {
+            if b.kind == BOOMERANG { b.back = true } else { b.dead = true; w.tell(E_BUMP, b.x, b.y, 0.25, 99) }
+        }
+        if !b.dead { w.ball_meets(mut b) }
+        w.balls[k] = b
+        k += 1
+    }
+    w.balls.retain({ (b) -> bool => !b.dead })
+}
+/// What a ball touches now: foam, bath bombs and ships.
+fn World.ball_meets(mut w: World, mut b: Ball) {
+    if b.z < 58.0 {
+        for n in 0..w.islands.len() {
+            let q = w.islands[n]
+            if q.want <= 0.0 || hyp(q.x - b.x, q.y - b.y) > q.r * 0.94 + b.r * 0.5 { continue }
+            if b.kind == BOOMERANG {
+                if b.back { continue }
+                b.back = true
+            } else { b.dead = true }
+            w.hit_island(n, rk.min(2.6, if b.kind == SPIT || b.kind == TORPEDO { 0.7 } else { b.power * 1.2 }))
+            return
+        }
+        for n in 0..w.things.len() {
+            let t = w.things[n]
+            if t.kind == T_BOMB && t.state == 0 && hyp(t.x - b.x, t.y - b.y) < t.r + b.r { t.state = 1; t.t = 0.0; w.things[n] = t; b.dead = b.kind != BOOMERANG; w.tell(E_WIND, t.x, t.y, 1.0, 99); return }
+        }
+    }
+    for j in 0..w.ships.len() {
+        let s = w.ships[j]
+        if s.team == b.team || !s.open() || (b.met >> (j % 32).to_u32()) & 1 == 1 { continue }
+        if b.z > (if s.kind == BOSS { 120.0 } else { 84.0 * KIND[s.kind].size }) || s.z > 60.0 { continue }
+        let far = hyp(s.x - b.x, s.y - b.y)
+        if s.kind == BOSS { if w.boss_gap(b.x, b.y) > b.r * 0.7 || w.boss.under > 0.5 { continue } } else if far > s.r + b.r * 0.7 { continue }
+        if s.dash > 0.0 && s.kind == DUCK {
+            // A ship that dashes throws the soap back.
+            let v = hyp(b.vx, b.vy)
+            let a = angle_of(b.x - s.x, b.y - s.y)
+            b.vx = cos(a) * v * 1.2
+            b.vy = sin(a) * v * 1.2
+            b.team = s.team
+            b.who = j
+            b.t = b.long * 0.2
+            b.long = rk.max(b.long, 0.8)
+            if b.kind != BOOMERANG && b.kind != TRAP { b.power = if j < 2 && !w.duel { 1.2 } else { b.power } }
+            w.tell(E_BOUNCE, b.x, b.y, 1.0, j)
+            return
+        }
+        b.met = b.met | (1u32 << (j % 32).to_u32())
+        if s.kind == KNIGHT && s.state != S_TRAP {
+            let turn = abs(rk.turn_to(s.yaw, angle_of(b.x - s.x, b.y - s.y)))
+            if turn < 1.0 {
+                // The shield holds.
+                w.tell(E_CLINK, b.x, b.y, 1.0, j)
+                s.flat.v -= 3.0
+                s.vx += b.vx * 0.12
+                s.vy += b.vy * 0.12
+                w.ships[j] = s
+                b.dead = b.kind != BOOMERANG
+                if b.kind == BOOMERANG { b.back = true }
+                return
+            }
+        }
+        w.ball_hits(mut b, j)
+        return
+    }
+}
+fn World.ball_hits(mut w: World, mut b: Ball, j: u64) {
+    let s = w.ships[j]
+    let q = SOAP[b.kind]
+    if s.kind == BOSS {
+        b.dead = b.kind != BOOMERANG
+        if b.kind == BOOMERANG { b.back = true }
+        w.boss_hit(j, b)
+        return
+    }
+    let person = j < 2 && !w.duel
+    let much = if person { b.power * w.ease } else { b.power / s.hp * (if s.state == S_TRAP { 1.6 } else { 1.0 }) }
+    let v = rk.max(1.0, hyp(b.vx, b.vy))
+    s.vx += b.vx / v * q.push / KIND[s.kind].heavy
+    s.vy += b.vy / v * q.push / KIND[s.kind].heavy
+    w.ships[j] = s
+    w.events.push(Event { what: E_HIT, x: b.x, y: b.y, z: b.z, k: rk.min(2.0, 0.6 + b.power * 0.4), who: j })
+    if b.who < w.ships.len() && b.who < 4 { w.ships[b.who].joy = rk.max(w.ships[b.who].joy, 0.3) }
+    if b.kind == TRAP && s.state != S_TRAP {
+        w.soap_up(j, much, b.who)
+        let t = w.ships[j]
+        if t.state == S_SAIL { t.state = S_TRAP; t.t = 0.0; w.ships[j] = t; w.tell(E_TRAP, s.x, s.y, 1.0, j) }
+        b.dead = true
+        return
+    }
+    w.soap_up(j, much, b.who)
+    if q.splash > 0.0 { w.splash(b, j) }
+    b.dead = b.kind != BOOMERANG
+}
+/// A large ball also gives foam to all who are near. `not` had enough already.
+fn World.splash(mut w: World, b: Ball, not: u64) {
+    let reach = SOAP[b.kind].splash
+    w.tell(E_BURST, b.x, b.y, reach / 110.0, 99)
+    for j in 0..w.ships.len() {
+        let s = w.ships[j]
+        if j == not || s.team == b.team || !s.open() || s.kind == BOSS { continue }
+        let (dx, dy) = (s.x - b.x, s.y - b.y)
+        let far = rk.max(1.0, hyp(dx, dy))
+        if far > reach + s.r * 0.5 { continue }
+        s.vx += dx / far * 150.0
+        s.vy += dy / far * 150.0
+        w.ships[j] = s
+        w.soap_up(j, if j < 2 && !w.duel { b.power * 0.5 * w.ease } else { b.power * 0.45 / s.hp }, b.who)
+    }
+}

@@ -1,0 +1,42 @@
+/// Numbers and small helpers that all files use.
+namespace game
+
+/// How flat a circle on the water looks, because the camera looks down at an angle, and how high a height looks.
+const Q: f32 = 0.72
+const UP: f32 = 0.69
+const PI: f32 = 3.1415927
+
+fn hyp(x: f32, y: f32) -> f32 { std.f32.hypot(x, y) }
+fn sin(x: f32) -> f32 { std.f32.sin(x) }
+fn cos(x: f32) -> f32 { std.f32.cos(x) }
+fn abs(x: f32) -> f32 { std.f32.abs(x) }
+fn b2f(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
+fn white() -> b2d.Color { b2d.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } }
+fn ink() -> b2d.Color { b2d.hex(rk.INK) }
+fn hue(c: u32) -> b2d.Color { b2d.hex(c) }
+/// The angle of a direction. 0 is to the right, and a quarter turn is to the viewer.
+fn angle_of(x: f32, y: f32) -> f32 { std.f32.atan2(y, x) }
+
+/// A size that grows in 12 steps. The engine draws new letters for each new size of text, and that takes time.
+fn grown(k: f32) -> f32 { rk.max(1.0, std.f32.round(k * 12.0)) / 12.0 }
+
+/// A number that goes to its goal like a weight on a spring.
+@derive(Copy)
+struct Spring { at: f32 = 0.0, v: f32 = 0.0 }
+fn Spring.go(mut s: Spring, goal: f32, hard: f32, soft: f32, dt: f32) {
+    let h = rk.min(dt, 0.033)
+    s.v += ((goal - s.at) * hard - s.v * soft) * h
+    s.at += s.v * h
+}
+
+/// The number in a text, or 0.
+fn number(s: str) -> f32 { (std.num.parse_f64(s) catch { _ => 0.0 }).to_f32() }
+fn word_of(s: str, i: u64, other: f32) -> f32 {
+    let f = s.split(" ")
+    if i < f.len() { number(f[i]) } else { other }
+}
+/// A number with one digit after the point.
+fn digit(x: f32) -> str {
+    let n = (abs(x) * 10.0 + 0.5).to_u32()
+    "${if x < 0.0 { "-" } else { "" }}${n / 10}.${n % 10}"
+}

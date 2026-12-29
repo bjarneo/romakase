@@ -1,0 +1,246 @@
+/// The ships: their body, eyes, beak, hat, sail and the foam on them.
+namespace game
+
+/// An eye on the right side of a toy: where it is, and where it looks. x is forward, and z is up.
+@derive(Copy)
+struct Eye { x: f32, y: f32, z: f32, nx: f32, ny: f32, nz: f32, k: f32 = 1.0 }
+const EYE_DUCK: Eye = Eye { x: 44.6, y: 17.9, z: 74.6, nx: 0.768, ny: 0.558, nz: 0.36, k: 0.92 }
+const EYE_CHICK: Eye = Eye { x: 26.6, y: 11.0, z: 45.0, nx: 0.768, ny: 0.558, nz: 0.36, k: 0.56 }
+const EYE_SWAN: Eye = Eye { x: 42.5, y: 12.8, z: 97.5, nx: 0.655, ny: 0.678, nz: 0.34, k: 0.5 }
+const EYE_FISH: Eye = Eye { x: 31.6, y: 15.8, z: 32.5, nx: 0.378, ny: 0.72, nz: 0.58, k: 0.72 }
+const EYE_SQUID: Eye = Eye { x: 34.0, y: 16.6, z: 45.0, nx: 0.89, ny: 0.43, nz: 0.14, k: 0.95 }
+const EYE_SUB: Eye = Eye { x: 41.0, y: 13.6, z: 31.0, nx: 0.455, ny: 0.63, nz: 0.628, k: 0.66 }
+const EYE_FROG: Eye = Eye { x: 29.5, y: 22.0, z: 60.0, nx: 0.80, ny: 0.34, nz: 0.50, k: 0.82 }
+const EYE_CRAB: Eye = Eye { x: 48.0, y: 28.0, z: 128.0, nx: 0.88, ny: 0.12, nz: 0.46, k: 1.5 }
+const EYE_HIPPO: Eye = Eye { x: 32.0, y: 39.0, z: 111.0, nx: 0.62, ny: 0.48, nz: 0.62, k: 1.15 }
+const EYE_SHARK: Eye = Eye { x: 62.0, y: 35.0, z: 68.0, nx: 0.42, ny: 0.68, nz: 0.60, k: 1.35 }
+const EYE_CAPTAIN: Eye = Eye { x: -60.3, y: 11.1, z: 86.2, nx: 0.768, ny: 0.558, nz: 0.36, k: 0.6 }
+
+// How eyes look.
+const M_OPEN: u32 = 0
+const M_SHUT: u32 = 1
+const M_GLAD: u32 = 2
+const M_DIZZY: u32 = 3
+
+/// Where a point of a toy is on the screen, from the place of the toy.
+fn seen(x: f32, y: f32, z: f32, yaw: f32) -> (f32, f32) {
+    let (c, s) = (cos(yaw), sin(yaw))
+    (x * c - y * s, (x * s + y * c) * Q - z * UP)
+}
+
+/// Both eyes. `lx` and `ly` say where they look, from -1 to 1. `angry` gives them brows.
+fn draw_eyes(mut g: b2d.Game, a: Art, e: Eye, yaw: f32, mood: u32, lx: f32, ly: f32, angry: f32) needs { b2d.Host } {
+    let (c, s) = (cos(yaw), sin(yaw))
+    for side in [-1.0f32, 1.0] {
+        let ny = e.ny * side
+        let (wx, wy) = (e.nx * c - ny * s, e.nx * s + ny * c)
+        let front = wy * UP + e.nz * Q
+        if front < 0.16 { continue }
+        let (x, y) = seen(e.x, e.y * side, e.z, yaw)
+        // An eye at the side of a head looks narrow.
+        let thin = rk.max(0.42, std.f32.sqrt(rk.max(0.0, 1.0 - wx * wx))) * rk.min(1.0, 0.5 + front * 1.6)
+        let (kx, ky) = (e.k * thin, e.k * rk.min(1.0, 0.72 + front * 0.4))
+        match mood {
+            1 => rk.put_with(mut g, a.shut, x, y, 0.0, kx, ky)
+            2 => rk.put_with(mut g, a.glad, x, y, 0.0, kx, ky)
+            3 => rk.put_with(mut g, a.dizzy, x, y, 0.0, kx * side, ky)
+            _ => {
+                rk.put_with(mut g, a.eye, x, y, 0.0, kx, ky)
+                rk.put_with(mut g, a.pupil, x + (c * 1.6 + lx * 3.2) * kx, y + (s * 1.4 + ly * 3.6) * ky, 0.0, kx, ky)
+            }
+        }
+        if angry > 0.0 && mood == M_OPEN {
+            // The inner end of a brow is low.
+            let inner: f32 = if x < c * e.x + 0.001 { 1.0 } else { -1.0 }
+            rk.put_with(mut g, a.brow, x, y - 12.0 * ky, 0.14 * inner, kx * inner * 1.05, ky)
+        }
+    }
+}
+
+/// How a ship feels, for its eyes.
+fn mood_of(s: Ship) -> u32 {
+    if s.state == S_DOWN || s.state == S_TRAP { return M_DIZZY }
+    if s.hurt > 0.0 || s.blink < 0.0 { return M_SHUT }
+    if s.joy > 0.0 { return M_GLAD }
+    M_OPEN
+}
+/// The skin, the hat and the sail of a duck. 99 is nothing.
+fn dress(s: Ship) -> (u64, u64, u64) {
+    match s.kind {
+        0 => (s.skin, s.hat, s.sail)
+        1 => (4, 1, 99)
+        2 => (5, 0, 1)
+        4 => (6, 8, 99)
+        10 => (7, 7, 99)
+        _ => (0, 99, 99)
+    }
+}
+
+/// A rubber duck at (0, 0) with its colours, hat and sail. `talk` opens its beak, and `hop` lifts its hat.
+fn draw_duck(mut g: b2d.Game, a: Art, skin: u64, hat: u64, sail: u64, yaw: f32, talk: bool, hop: f32, mood: u32, lx: f32, ly: f32, angry: f32, shield: bool) needs { b2d.Host } {
+    let (v, flip) = view_of(yaw)
+    let m: f32 = if flip { -1.0 } else { 1.0 }
+    g.color(white())
+    rk.put_with(mut g, a.skins[skin * VIEWS + v], 0.0, 0.0, 0.0, m, 1.0)
+    draw_eyes(mut g, a, EYE_DUCK, yaw_of(yaw), mood, lx, ly, angry)
+    if talk { rk.put_with(mut g, a.beaks[(if skin == 4 || skin == 5 || skin == 7 { VIEWS } else { 0 }) + v], 0.0, 0.0, 0.0, m, 1.0) }
+    let away = v < 6
+    for turn in 0..2u32 {
+        if (turn == 0) == away { if hat < 9 { rk.put_with(mut g, a.hats[hat * VIEWS + v], 0.0, -rk.max(0.0, hop), hop * 0.006, m, 1.0) } }
+        else if sail < 8 { rk.put_with(mut g, a.sails[sail * VIEWS + v], 0.0, 0.0, 0.0, m, 1.0) }
+    }
+    if shield { rk.put_with(mut g, a.shields[v], 0.0, 0.0, 0.0, m, 1.0) }
+}
+
+const SPOTS: [(f32, f32, f32, f32); 11] = [(-22.0, 22.0, 34.0, 13.0), (-24.0, -20.0, 36.0, 14.0), (22.0, 27.0, 22.0, 13.0), (22.0, -27.0, 22.0, 13.0), (-44.0, 2.0, 40.0, 12.0), (34.0, 4.0, 24.0, 15.0), (-6.0, 34.0, 24.0, 14.0), (-6.0, -34.0, 24.0, 14.0), (-8.0, 4.0, 48.0, 16.0), (12.0, 18.0, 88.0, 13.0), (14.0, -14.0, 90.0, 14.0)]
+/// Foam that sticks to a ship.
+fn foam_on(mut f: Foam, s: Ship, x: f32, y: f32, k: f32, yaw: f32, time: f32) {
+    let much = s.foam * 11.0
+    for i in 0..11u64 {
+        let u = rk.clamp(much - i.to_f32(), 0.0, 1.0)
+        if u <= 0.0 { break }
+        let (px, py, pz, r) = SPOTS[(i * 4 + (s.seed.to_u64() % 5)) % 11]
+        let near = px * sin(yaw) + py * cos(yaw)
+        if near < -10.0 && pz < 60.0 { continue }
+        let (sx, sy) = seen(px, py, pz, yaw)
+        f.add(x + sx * k, y + sy * k, r * u * k * (1.0 + 0.07 * sin(time * 5.0 + i.to_f32() * 2.1)) * (0.8 + 0.5 * s.foam))
+    }
+}
+
+/// A heap of foam that hides a ship: it giggles.
+fn draw_heap(mut g: b2d.Game, a: Art, mut f: Foam, s: Ship, x: f32, y: f32, time: f32) needs { b2d.Host } {
+    let grow = rk.pop(s.t * 4.0) * (1.0 - rk.clamp((s.t - 1.42) * 7.0, 0.0, 1.0) * 0.3)
+    let k = KIND[s.kind].size * grow
+    let giggle = 3.0 * sin(s.t * 34.0) * rk.max(0.0, sin(s.t * 7.0))
+    for (px, py, r) in [(-42.0f32, -6.0f32, 22.0f32), (42.0, -6.0, 22.0), (-24.0, 8.0, 22.0), (24.0, 8.0, 22.0), (0.0, 10.0, 23.0), (-32.0, -26.0, 23.0), (32.0, -26.0, 23.0), (0.0, -22.0, 32.0), (-15.0, -50.0, 22.0), (17.0, -49.0, 21.0), (1.0, -66.0, 16.0)] {
+        f.add(x + px * k + giggle, y + py * k + abs(giggle) * 0.5, r * k * (1.0 + 0.06 * sin(time * 9.0 + px * 0.3 + py)))
+    }
+    f.draw(mut g, a, 4.6, white())
+    g.color(hue(0xFF9AC4).with_alpha(0.8))
+    g.ellipse(x - 24.0 * k + giggle, y - 14.0 * k, 7.0 * k, 4.4 * k)
+    g.ellipse(x + 24.0 * k + giggle, y - 14.0 * k, 7.0 * k, 4.4 * k)
+    g.color(white())
+    let mood = if s.t < 0.3 { a.dizzy } else { a.glad }
+    rk.put_with(mut g, mood, x - 13.0 * k + giggle, y - 24.0 * k, 0.0, k * 0.9, k * 0.9)
+    rk.put_with(mut g, mood, x + 13.0 * k + giggle, y - 24.0 * k, 0.0, k * 0.9, k * 0.9)
+}
+
+/// Where a ship looks: at its foe, or where it swims.
+fn gaze(w: World, i: u64) -> (f32, f32) {
+    let s = w.ships[i]
+    let o = if s.team == 0 && s.aim > 0 && s.aim <= w.ships.len() { w.ships[s.aim - 1] } else if s.team != 0 { w.ships[w.person(s.x, s.y)] } else { return (cos(s.yaw) * 0.5, sin(s.yaw) * 0.5) }
+    let (dx, dy) = (o.x - s.x, o.y - s.y)
+    let l = rk.max(1.0, hyp(dx, dy))
+    (dx / l, dy / l)
+}
+
+/// One ship that is not a boss.
+fn draw_ship(mut g: b2d.Game, a: Art, mut f: Foam, w: World, i: u64, time: f32) needs { b2d.Host } {
+    let s = w.ships[i]
+    if !s.here() || s.kind == BOSS { return }
+    let size = KIND[s.kind].size * (if s.z < 0.0 { rk.max(0.02, 1.0 + s.z / 78.0) } else { 1.0 })
+    let bob = 2.4 * sin(time * 2.3 + s.seed) - 1.0
+    let (x, y) = (s.x, s.y * Q - rk.max(0.0, s.z) * UP + bob)
+    if s.state == S_HEAP { draw_heap(mut g, a, mut f, s, x, y, time); return }
+    if s.state == S_DIVE && s.t > 0.4 { return }
+    // A ship without harm shows it with a soft bubble.
+    let stretch = rk.clamp(s.flat.at, -0.8, 0.8)
+    g.push()
+    g.move_by(x, y)
+    g.turn(rk.clamp(s.lean.at, -0.3, 0.3) + 0.025 * sin(time * 1.7 + s.seed))
+    g.scale(size * (1.0 - stretch * 0.26), size * (1.0 + stretch * 0.34))
+    g.color(white())
+    let (lx, ly) = gaze(w, i)
+    let mood = mood_of(s)
+    let (v, flip) = view_of(s.yaw)
+    let m: f32 = if flip { -1.0 } else { 1.0 }
+    let yaw = yaw_of(s.yaw)
+    match s.kind {
+        0 | 1 | 2 | 4 | 10 => {
+            let (skin, hat, sail) = dress(s)
+            draw_duck(mut g, a, skin, hat, sail, s.yaw, s.quack > 0.05 || s.mode == 1 && s.team == 9, s.hop.at, mood, lx, ly, if s.kind == DUCK { 0.0 } else { 1.0 }, s.kind == KNIGHT && s.state != S_TRAP)
+        }
+        3 => {
+            // The key on its back turns, quicker when it winds itself up.
+            let wind = if s.mode == 1 { time * 26.0 } else { time * 4.0 }
+            rk.put_with(mut g, a.toys[v], if s.mode == 1 { 2.0 * sin(time * 60.0) } else { 0.0 }, 0.0, 0.0, m, 1.0)
+            draw_eyes(mut g, a, EYE_FISH, yaw, mood, lx, ly, if s.mode == 1 || s.mode == 2 { 1.0 } else { 0.0 })
+            let (kx, ky) = seen(-8.0, 0.0, 50.0, yaw)
+            let wide = cos(wind)
+            g.color(ink())
+            g.round_rect(kx - 4.0, ky - 14.0, 8.0, 18.0, 3.0)
+            g.ellipse(kx - 13.0 * wide, ky - 18.0, 13.0 * abs(wide) + 4.0, 12.0)
+            g.ellipse(kx + 13.0 * wide, ky - 18.0, 13.0 * abs(wide) + 4.0, 12.0)
+            g.color(hue(0xFFCF2E))
+            g.ellipse(kx - 13.0 * wide, ky - 18.0, 10.0 * abs(wide) + 1.4, 8.6)
+            g.ellipse(kx + 13.0 * wide, ky - 18.0, 10.0 * abs(wide) + 1.4, 8.6)
+            g.color(white())
+        }
+        5 => {
+            let n = std.f32.round(s.yaw / (PI / 12.0)).to_i32()
+            let q = ((n % 3) + 3) % 3
+            rk.put_with(mut g, a.squid[q.to_u64()], 0.0, 0.0, 0.0, 1.0, 1.0)
+            draw_eyes(mut g, a, EYE_SQUID, yaw, mood, lx, ly, if s.mode == 1 { 1.0 } else { 0.0 })
+            let (mx, my) = seen(38.0, 0.0, 26.0, yaw)
+            if sin(yaw) > 0.0 { g.color(ink()); g.ellipse(mx, my, if s.mode == 1 { 10.0 } else { 6.0 }, if s.mode == 1 { 9.0 } else { 3.4 }); g.color(white()) }
+        }
+        6 => { rk.put_with(mut g, a.toys[VIEWS + v], 0.0, 0.0, 0.0, m, 1.0); draw_eyes(mut g, a, EYE_SUB, yaw, mood, lx, ly, if s.mode == 0 { 1.0 } else { 0.0 }) }
+        7 => {
+            rk.put_with(mut g, a.toys[VIEWS * 2 + v], 0.0, 0.0, 0.0, m, 1.0)
+            draw_eyes(mut g, a, EYE_FROG, yaw, mood, lx, ly, 0.0)
+            // A wide mouth.
+            if sin(yaw) > -0.5 {
+                let (mx, my) = seen(41.0, 0.0, 40.0, yaw)
+                let wide = 15.0 * rk.max(0.3, abs(sin(yaw)))
+                g.color(ink())
+                if s.quack > 0.02 { g.ellipse(mx, my, wide * 0.6, 7.0); g.color(hue(0xFF5A78)); g.ellipse(mx, my + 1.5, wide * 0.4, 4.0) } else { g.line_width(4.0); g.lines([mx - wide, my - 3.0, mx - wide * 0.5, my + 2.0, mx, my + 3.6, mx + wide * 0.5, my + 2.0, mx + wide, my - 3.0]) }
+                g.color(white())
+            }
+        }
+        8 => { rk.put_with(mut g, a.toys[VIEWS * 3 + v], 0.0, 0.0, 0.0, m, 1.0); draw_eyes(mut g, a, EYE_SWAN, yaw, mood, lx, ly, 0.0) }
+        9 => { rk.put_with(mut g, a.toys[VIEWS * 4 + v], 0.0, 0.0, 0.0, m, 1.0) }
+        _ => { rk.put_with(mut g, a.buoy, 0.0, 0.0, 0.0, 1.0, 1.0) }
+    }
+    g.pop()
+    if s.chick && s.state != S_IN { draw_chick(mut g, a, x, y - 40.0, s.yaw, 0.0, time, 0.62, 99) }
+    if s.foam > 0.02 && s.z > -4.0 { foam_on(mut f, s, x, y, size, yaw, time); f.draw(mut g, a, 3.6, white()) }
+    if s.state == S_TRAP {
+        let k = s.r * 1.62 / 50.0 * rk.pop(s.t * 5.0)
+        g.color(white())
+        rk.put_with(mut g, a.bubble, x, y - 34.0 * size, 0.0, k * (1.0 + 0.04 * sin(time * 9.0)), k * (1.0 - 0.04 * sin(time * 9.0)))
+    }
+    if s.safe > 0.05 && s.kind == DUCK {
+        g.color(white().with_alpha(rk.min(1.0, s.safe) * (0.55 + 0.3 * sin(time * 14.0))))
+        let k = 1.32 + 0.03 * sin(time * 8.0)
+        rk.put_with(mut g, a.bubble, x, y - 34.0, 0.0, k, k)
+        g.color(white())
+    }
+}
+
+/// A duckling, with a hat if it has one.
+fn draw_chick(mut g: b2d.Game, a: Art, x: f32, y: f32, yaw: f32, joy: f32, time: f32, k: f32, hat: u64) needs { b2d.Host } {
+    let (v, flip) = view_of(yaw)
+    let m: f32 = if flip { -1.0 } else { 1.0 }
+    g.push()
+    g.move_by(x, y)
+    g.turn(0.07 * sin(time * 5.0 + x * 0.1))
+    g.scale(k, k)
+    g.color(white())
+    rk.put_with(mut g, a.toys[VIEWS * 5 + v], 0.0, 0.0, 0.0, m, 1.0)
+    let blink = std.f32.fract(time * 0.31 + x * 0.013) > 0.95
+    draw_eyes(mut g, a, EYE_CHICK, yaw_of(yaw), if joy > 0.0 { M_GLAD } else if blink { M_SHUT } else { M_OPEN }, cos(yaw) * 0.5, sin(yaw) * 0.5, 0.0)
+    // The hats are for the head of a duck, which is larger.
+    if hat < 9 { rk.put_with(mut g, a.hats[hat * VIEWS + v], 0.0, 0.0, 0.0, 0.6 * m, 0.6) }
+    g.pop()
+}
+/// The eyes of the large captains on the title.
+fn draw_hero_eyes(mut g: b2d.Game, a: Art, i: u64, x: f32, y: f32, k: f32, ly: f32, t: f32) needs { b2d.Host } {
+    g.push()
+    g.move_by(x, y)
+    g.turn(0.03 * sin(t * 1.4 + i.to_f32() * 3.0))
+    g.scale(k, k)
+    g.color(white())
+    let yaw = (if i == 0 { 52.0 } else { 128.0 }) * PI / 180.0
+    draw_eyes(mut g, a, EYE_DUCK, yaw, if std.f32.fract(t * 0.27 + i.to_f32() * 0.4) > 0.965 { M_SHUT } else { M_OPEN }, if i == 0 { 0.9 } else { -0.9 }, rk.clamp(ly, -1.0, 1.0), 0.0)
+    g.pop()
+}

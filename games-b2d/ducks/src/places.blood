@@ -1,0 +1,243 @@
+/// The four baths: floor, tub, and the things around it. All that is still is one picture, which the game draws when a
+/// fight starts. The near side of the tub comes from the same picture again, over the ships.
+namespace game
+
+/// The rim: how wide it is, and how high it is over the water, on the screen.
+const RIM: f32 = 74.0
+const HIGH: f32 = 36.0
+const GX: f32 = -1080.0
+const GY: f32 = -745.0
+
+/// A thing at the tub: which one, its direction from the middle in turns, how far from the water, and its size.
+@derive(Copy)
+struct Stand { p: u64, a: f32, out: f32, k: f32 = 1.0, flip: bool = false }
+/// Somebody who watches the fight. `kind`: 0 cat, 1 owl, 2 hedgehog, 3 snail, 4 flamingo, 5 sloth, 6 gnome, 7 armour.
+@derive(Copy)
+struct Fan { kind: u32, a: f32, out: f32, k: f32 = 1.0, flip: bool = false }
+
+struct Place {
+    n: u64
+    tone: Tone
+    water: Water
+    stands: Vec<Stand>
+    fans: Vec<Fan>
+    /// Where the ducklings sit that the player found in this bath.
+    seats: Vec<(f32, f32)>
+    joy: f32
+}
+
+fn stand(p: u64, a: f32, out: f32, k: f32) -> Stand { Stand { p, a, out, k } }
+fn fan(kind: u32, a: f32, out: f32, k: f32) -> Fan { Fan { kind, a, out, k } }
+
+/// A point at the tub: `out` units away from the water.
+fn Water.beside(q: Water, a: f32, out: f32) -> (f32, f32) {
+    let t = std.f32.fract(a) * TURNS.to_f32()
+    let i = t.to_u64() % TURNS
+    let u = t - std.f32.floor(t)
+    let (x0, y0, nx, ny) = q.rim[i]
+    let (x1, y1, mx, my) = q.rim[(i + 1) % TURNS]
+    (rk.mix(x0, x1, u) - rk.mix(nx, mx, u) * out, rk.mix(y0, y1, u) - rk.mix(ny, my, u) * out)
+}
+/// How high something stands: on the rim or on the floor.
+fn lift(out: f32) -> f32 { if out < RIM { HIGH } else { 0.0 } }
+
+fn Place.new(n: u64, tub: Tub) -> Place {
+    // A quarter turn is the near side, and three quarters the far side.
+    let stands: Vec<Stand> = match n {
+        0 => [
+            stand(P_TOWELS, 0.625, 175.0, 1.15), stand(P_PLANT, 0.905, 190.0, 1.2), stand(P_STOOL, 0.79, 160.0, 1.25)
+            stand(P_BPINK, 0.70, 38.0, 1.0), stand(P_BPUMP, 0.722, 38.0, 0.95), stand(P_BDUCK, 0.752, 36.0, 0.95), stand(P_CUP, 0.86, 38.0, 0.95), stand(P_SOAP, 0.60, 38.0, 0.85)
+            stand(P_SLIPPERS, 0.13, 175.0, 1.15), stand(P_BRUSH, 0.335, 36.0, 0.95), stand(P_BDUCK, 0.40, 180.0, 1.1), stand(P_BPINK, 0.425, 170.0, 1.1), stand(P_SOAP, 0.12, 36.0, 0.8), stand(P_TOWELS, 0.02, 200.0, 1.1), stand(P_PLANT, 0.485, 210.0, 1.1)
+        ]
+        1 => [
+            stand(P_CHEST, 0.625, 170.0, 1.2), stand(P_BARREL, 0.585, 200.0, 1.1), stand(P_BANNER, 0.70, 140.0, 1.1), stand(P_BANNER, 0.80, 140.0, 1.1), stand(P_CANDELABRA, 0.665, 40.0, 0.95), stand(P_CANDELABRA, 0.835, 40.0, 0.95)
+            stand(P_SOAP, 0.725, 38.0, 0.8), stand(P_BARREL, 0.92, 190.0, 1.15), stand(P_BARREL, 0.955, 170.0, 1.0), stand(P_CHEST, 0.10, 190.0, 1.1), stand(P_CANDELABRA, 0.40, 170.0, 1.2), stand(P_SOAP, 0.33, 36.0, 0.85), stand(P_TOWELS, 0.13, 36.0, 0.8)
+        ]
+        2 => [
+            stand(P_FLOWERS, 0.60, 110.0, 1.2), stand(P_FLOWERS + 1, 0.655, 120.0, 1.2), stand(P_SUNFLOWER, 0.695, 150.0, 1.2), stand(P_SUNFLOWER, 0.72, 130.0, 1.0), stand(P_MUSHROOM, 0.785, 120.0, 1.1), stand(P_STONES, 0.815, 120.0, 1.2)
+            stand(P_FLOWERS, 0.86, 130.0, 1.25), stand(P_FLOWERS + 1, 0.93, 150.0, 1.2), stand(P_MUSHROOM, 0.55, 160.0, 1.1), stand(P_STONES, 0.02, 160.0, 1.1), stand(P_FLOWERS, 0.10, 140.0, 1.2), stand(P_FLOWERS + 1, 0.40, 140.0, 1.2), stand(P_MUSHROOM, 0.345, 150.0, 1.0), stand(P_STONES, 0.17, 150.0, 1.0), stand(P_FLOWERS, 0.47, 170.0, 1.1)
+        ]
+        _ => [
+            stand(P_PALM, 0.61, 180.0, 1.35), stand(P_PALM, 0.89, 180.0, 1.35), stand(P_COLUMN, 0.685, 150.0, 1.1), stand(P_COLUMN, 0.815, 150.0, 1.1), stand(P_ROLLS, 0.655, 38.0, 0.8), stand(P_HOT, 0.845, 38.0, 0.9)
+            stand(P_DRINK, 0.725, 38.0, 0.75), stand(P_ROLLS, 0.965, 180.0, 1.15), stand(P_PALM, 0.10, 220.0, 1.3), stand(P_PALM, 0.40, 220.0, 1.3), stand(P_HOT, 0.16, 36.0, 0.85), stand(P_DRINK, 0.345, 36.0, 0.8), stand(P_TOWELS, 0.53, 190.0, 1.1)
+        ]
+    }
+    let fans: Vec<Fan> = match n {
+        0 => [fan(0, 0.79, 150.0, 1.15)]
+        1 => [fan(7, 0.75, 135.0, 1.2), fan(1, 0.89, 38.0, 1.0), fan(1, 0.61, 38.0, 0.9)]
+        2 => [fan(6, 0.745, 38.0, 0.95), fan(2, 0.88, 38.0, 0.95), fan(3, 0.15, 36.0, 0.9), fan(6, 0.635, 36.0, 0.85)]
+        _ => [fan(5, 0.75, 135.0, 1.35), fan(4, 0.615, 36.0, 1.0), fan(4, 0.925, 150.0, 1.25)]
+    }
+    let seats: Vec<(f32, f32)> = [(0.775, 38.0), (0.705, 38.0), (0.815, 38.0), (0.57, 38.0)]
+    Place { n, tone: tone(n), water: Water.new(tub), stands, fans, seats, joy: 0.0 }
+}
+
+fn quad4(mut g: b2d.Game, a: Art, x0: f32, y0: f32, x1: f32, y1: f32, x2: f32, y2: f32, x3: f32, y3: f32, c: b2d.Color) needs { b2d.Host } {
+    g.quad(a.white, b2d.Corner { x: x0, y: y0, color: c }, b2d.Corner { x: x1, y: y1, color: c }, b2d.Corner { x: x2, y: y2, color: c }, b2d.Corner { x: x3, y: y3, color: c })
+}
+
+/// Draw the still picture of this bath.
+fn Place.paint(p: Place, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    g.begin_canvas(a.ground)
+    g.clear(white())
+    g.scale(a.ground_k, a.ground_k)
+    g.move_by(-GX, -GY)
+    p.still(mut g, a)
+    g.end_canvas()
+}
+fn Place.still(p: Place, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    match p.n { 0 => floor_home(mut g, a), 1 => floor_castle(mut g, a), 2 => floor_garden(mut g, a), _ => floor_spa(mut g, a) }
+    p.tub(mut g, a)
+    // Still things, from the far ones to the near ones.
+    let order: Vec<u64> = []
+    for i in 0..p.stands.len() { if sin(p.stands[i].a * 2.0 * PI) < 0.2 || p.stands[i].out > 90.0 { order.push(i) } }
+    for i in 0..order.len() { for j in i + 1..order.len() { let (_, yi) = p.water.beside(p.stands[order[i]].a, p.stands[order[i]].out); let (_, yj) = p.water.beside(p.stands[order[j]].a, p.stands[order[j]].out); if yj < yi { let k = order[i]; order[i] = order[j]; order[j] = k } } }
+    for i in order { p.stand_at(mut g, a, p.stands[i]) }
+}
+fn Place.stand_at(p: Place, mut g: b2d.Game, a: Art, s: Stand) needs { b2d.Host } {
+    let (x, y) = p.water.beside(s.a, s.out)
+    let q = a.props[s.p]
+    let base = y * Q - lift(s.out)
+    g.color(ink().with_alpha(0.20))
+    a.flat(mut g, F_DISC, x + 12.0, base + 6.0, q.w * 0.40 * s.k)
+    g.color(white())
+    rk.put_with(mut g, q, x, base, 0.0, if s.flip { -s.k } else { s.k }, s.k)
+}
+
+/// The tub: its shadow on the floor, its outer wall, the flat water, the far wall and the rim.
+fn Place.tub(p: Place, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let t = p.tone
+    let w = p.water
+    let n = TURNS
+    let shade = ink().with_alpha(0.22)
+    let mid = b2d.Corner { x: 0.0, y: 0.0, color: shade }
+    for k in 0..n {
+        let ((x0, y0), (x1, y1)) = (w.edge_at(k, RIM + 16.0), w.edge_at(k + 1, RIM + 16.0))
+        g.quad(a.white, mid, b2d.Corner { x: x0 + 14.0, y: y0 * Q + 20.0, color: shade }, b2d.Corner { x: x1 + 14.0, y: y1 * Q + 20.0, color: shade }, mid)
+    }
+    // The outer wall, with its line at the floor.
+    for pass in 0..2u32 {
+        for k in 0..n {
+            let ((x0, y0), (x1, y1)) = (w.edge_at(k, RIM + (if pass == 0 { 6.0 } else { 0.0 })), w.edge_at(k + 1, RIM + (if pass == 0 { 6.0 } else { 0.0 })))
+            let c = if pass == 0 { ink() } else { t.low.mix(ink(), 0.12 + 0.12 * cos((k.to_f32() / n.to_f32()) * 2.0 * PI)) }
+            quad4(mut g, a, x0, y0 * Q - HIGH, x1, y1 * Q - HIGH, x1, y1 * Q + (if pass == 0 { 9.0 } else { 3.0 }), x0, y0 * Q + (if pass == 0 { 9.0 } else { 3.0 }), c)
+        }
+    }
+    // The flat water in three tones, each with a line that is not quite round.
+    w.disc(mut g, a, -2.0, t.near)
+    for (less, c) in [(46.0f32, t.mid), (150.0, t.deep)] {
+        let centre = b2d.Corner { x: 0.0, y: 0.0, color: c }
+        for k in 0..n {
+            let ((x0, y0), (x1, y1)) = (w.edge_at(k, -less - 9.0 * sin(k.to_f32() * 0.7)), w.edge_at(k + 1, -less - 9.0 * sin((k + 1).to_f32() * 0.7 - (if k + 1 == n { n.to_f32() * 0.7 } else { 0.0 }))))
+            g.quad(a.white, centre, b2d.Corner { x: x0, y: y0 * Q, color: c }, b2d.Corner { x: x1, y: y1 * Q, color: c }, centre)
+        }
+    }
+    // The far wall over the water, darker where it is wet.
+    for k in 0..n {
+        let ((x0, y0), (x1, y1)) = (w.edge_at(k, 0.0), w.edge_at(k + 1, 0.0))
+        quad4(mut g, a, x0, y0 * Q - HIGH, x1, y1 * Q - HIGH, x1, y1 * Q, x0, y0 * Q, t.wall.mix(ink(), 0.10))
+        quad4(mut g, a, x0, y0 * Q - 11.0, x1, y1 * Q - 11.0, x1, y1 * Q, x0, y0 * Q, t.wall.mix(t.dark, 0.42))
+    }
+    if p.n == 2 { p.stones(mut g, a); return }
+    // The rim: its top, a band, a shine, and round lines at both edges.
+    for (from, to, c) in [(0.0f32, RIM, t.rim), (RIM * 0.74, RIM, t.low)] {
+        for k in 0..n {
+            let ((x0, y0), (x1, y1)) = (w.edge_at(k, from), w.edge_at(k + 1, from))
+            let ((u0, v0), (u1, v1)) = (w.edge_at(k, to), w.edge_at(k + 1, to))
+            quad4(mut g, a, x0, y0 * Q - HIGH, x1, y1 * Q - HIGH, u1, v1 * Q - HIGH, u0, v0 * Q - HIGH, c)
+        }
+    }
+    w.around(mut g, RIM * 0.74, -HIGH, 3.0, t.low.mix(ink(), 0.06), 0)
+    w.around(mut g, RIM * 0.37, -HIGH, 9.0, t.band, 0)
+    w.around(mut g, RIM * 0.14, -HIGH, 6.0, t.rim.mix(white(), 0.8), 1)
+    w.around(mut g, RIM + 1.0, 4.0, 6.0, ink(), 2)
+    w.around(mut g, RIM + 1.0, -HIGH, 6.0, ink(), 0)
+    w.around(mut g, -1.0, -HIGH, 6.0, ink(), 0)
+    // The line where the far wall meets the water.
+    w.around(mut g, 0.0, 0.0, 4.0, t.wall.mix(t.dark, 0.75), 3)
+    if p.n == 1 || p.n == 3 {
+        // Studs of gold, or small tiles.
+        for k in 0..n {
+            let (x, y) = w.edge_at(k, RIM * 0.56)
+            if p.n == 1 {
+                if k % 2 == 0 { continue }
+                g.color(ink())
+                a.flat(mut g, F_DISC, x, y * Q - HIGH, 10.0)
+                g.color(hue([0xF0346Au32, 0x4FB4FF, 0x5FD06A][k % 3]))
+                a.flat(mut g, F_DISC, x, y * Q - HIGH, 7.0)
+                g.color(white())
+                a.flat(mut g, F_DISC, x - 2.0, y * Q - HIGH - 1.6, 2.2)
+            } else {
+                g.color(hue([0x34BFB8u32, 0xFF9EC4, 0xFFD23B][k % 3]))
+                a.flat(mut g, F_DISC, x, y * Q - HIGH, 5.6)
+            }
+        }
+    }
+    g.color(white())
+}
+/// A round line along the tub, `out` units from the water and `y` lower. `part`: 0 all around, 1 with gaps, 2 the near side, 3 the far side.
+fn Water.around(w: Water, mut g: b2d.Game, out: f32, y: f32, wide: f32, c: b2d.Color, part: u32) needs { b2d.Host } {
+    g.color(c)
+    for k in 0..TURNS {
+        g.line_width(wide)
+        let up = sin((k.to_f32() + 0.5) / TURNS.to_f32() * 2.0 * PI)
+        if part == 1 && sin(k.to_f32() * 0.35) < -0.3 || part == 2 && up < -0.15 || part == 3 && up > 0.1 { continue }
+        // The line gets thin where it ends.
+        if part == 3 { g.line_width(wide * rk.clamp(0.1 - up, 0.1, 0.4) * 2.5) }
+        let ((x0, y0), (x1, y1)) = (w.edge_at(k, out), w.edge_at(k + 1, out))
+        g.line(x0, y0 * Q + y, x1, y1 * Q + y)
+    }
+    g.color(white())
+}
+fn Water.edge_at(w: Water, k: u64, out: f32) -> (f32, f32) { let (x, y, nx, ny) = w.rim[k % TURNS]; (x - nx * out, y - ny * out) }
+
+/// The pond in the garden has a rim of round stones.
+fn Place.stones(p: Place, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let w = p.water
+    let n = TURNS
+    for k in 0..n {
+        let ((x0, y0), (x1, y1)) = (w.edge_at(k, -3.0), w.edge_at(k + 1, -3.0))
+        let ((u0, v0), (u1, v1)) = (w.edge_at(k, RIM + 3.0), w.edge_at(k + 1, RIM + 3.0))
+        quad4(mut g, a, x0, y0 * Q - HIGH + 6.0, x1, y1 * Q - HIGH + 6.0, u1, v1 * Q - HIGH + 6.0, u0, v0 * Q - HIGH + 6.0, ink())
+    }
+    let list: Vec<(f32, f32, f32, u32)> = []
+    let m: u32 = 58
+    for i in 0..m {
+        let (x, y) = w.beside(i.to_f32() / m.to_f32(), RIM * 0.5)
+        list.push((x, y, 41.0 + 7.0 * sin(i.to_f32() * 2.3), i))
+    }
+    for i in 0..list.len() { for j in i + 1..list.len() { if list[j].1 < list[i].1 { let k = list[i]; list[i] = list[j]; list[j] = k } } }
+    let tones: [(u32, u32); 4] = [(0xD5CEE6, 0x9A90BE), (0xC2D3DC, 0x8399B4), (0xE6D8CE, 0xB79C9C), (0xB9B1D2, 0x7F76A6)]
+    for (x, y, r, i) in list {
+        let (c, s) = tones[(i % 4).to_u64()]
+        let q = y * Q - HIGH
+        g.color(ink())
+        g.ellipse(x, q + 3.0, r + 5.0, r * 0.76 + 7.0)
+        g.color(hue(s))
+        g.ellipse(x, q + 3.0, r, r * 0.76 + 2.0)
+        g.color(hue(c))
+        g.ellipse(x - 1.0, q - 3.0, r * 0.95, r * 0.66)
+        g.color(white().with_alpha(0.65))
+        g.ellipse(x - r * 0.3, q - r * 0.33, r * 0.32, r * 0.13)
+        if i % 5 == 2 { g.color(hue(0x5CC957)); g.ellipse(x + r * 0.35, q - r * 0.3, r * 0.42, r * 0.2); g.color(hue(0x93E879)); g.ellipse(x + r * 0.3, q - r * 0.36, r * 0.24, r * 0.09) }
+    }
+    g.color(white())
+}
+
+/// The near side of the rim again, from the still picture, and what stands on it.
+fn Place.front(p: Place, mut g: b2d.Game, a: Art) needs { b2d.Host } {
+    let w = p.water
+    let k = a.ground_k
+    for i in 0..TURNS / 2 + 3 {
+        let e = (i + TURNS - 1) % TURNS
+        let ((x0, y0), (x1, y1)) = (w.edge_at(e, -5.0), w.edge_at(e + 1, -5.0))
+        let ((u0, v0), (u1, v1)) = (w.edge_at(e, RIM + 6.0), w.edge_at(e + 1, RIM + 6.0))
+        let (a0, a1, b0, b1) = (y0 * Q - HIGH, y1 * Q - HIGH, v0 * Q - HIGH, v1 * Q - HIGH)
+        if p.n == 2 {
+            // Stones are not even: take some more of the picture.
+            g.quad(a.ground.image, corner(x0, a0 - 5.0, k), corner(x1, a1 - 5.0, k), corner(u1, b1 + 14.0, k), corner(u0, b0 + 14.0, k))
+        } else { g.quad(a.ground.image, corner(x0, a0, k), corner(x1, a1, k), corner(u1, b1, k), corner(u0, b0, k)) }
+    }
+    for s in p.stands { if sin(s.a * 2.0 * PI) >= 0.2 && s.out <= 90.0 { p.stand_at(mut g, a, s) } }
+}
+fn corner(x: f32, y: f32, k: f32) -> b2d.Corner { b2d.Corner { x, y, u: (x - GX) * k, v: (y - GY) * k } }

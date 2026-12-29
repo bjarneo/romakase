@@ -1,0 +1,413 @@
+/// One fight in a tub: the ships, the soap, the foam, and what happens between them. It knows nothing about pictures.
+namespace game
+
+// What a ship does now.
+const S_SAIL: u32 = 0
+/// It comes up from the water.
+const S_IN: u32 = 1
+/// It is a heap of foam that slides away and giggles.
+const S_HEAP: u32 = 2
+/// It turns in the plughole, and goes down.
+const S_DOWN: u32 = 3
+/// It comes out of the tap, and falls into the water.
+const S_FALL: u32 = 4
+/// It is in a large bubble.
+const S_TRAP: u32 = 5
+/// It is under the water.
+const S_DIVE: u32 = 6
+const S_GONE: u32 = 7
+
+@derive(Copy)
+struct Ship {
+    kind: u64 = 0
+    team: u32 = 0
+    /// Its colours, its hat, its sail and its soap.
+    skin: u64 = 0
+    hat: u64 = 0
+    sail: u64 = 0
+    soap: u64 = 0
+    state: u32 = 7
+    /// Seconds in this state.
+    t: f32 = 0.0
+    x: f32 = 0.0
+    y: f32 = 0.0
+    z: f32 = 0.0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    vz: f32 = 0.0
+    yaw: f32 = 1.57
+    r: f32 = 44.0
+    hp: f32 = 1.0
+    foam: f32 = 0.0
+    /// Seconds: until the next shot, of the dash, until the next dash, without harm, and of a blow that it feels.
+    wait: f32 = 0.0
+    dash: f32 = 0.0
+    dash_wait: f32 = 0.0
+    safe: f32 = 0.0
+    hurt: f32 = 0.0
+    /// The way that it wants to go, and what it does with its hands.
+    ax: f32 = 0.0
+    ay: f32 = 0.0
+    /// The foe that it aims at, and one more than its number, so that 0 is nobody.
+    aim: u64 = 0
+    /// The computer: when it thinks again, what it does, and for how long.
+    think: f32 = 0.0
+    mode: u32 = 0
+    mode_t: f32 = 0.0
+    gx: f32 = 0.0
+    gy: f32 = 0.0
+    skill: f32 = 0.6
+    /// Springs for the picture: how flat it is, how far it leans, and how high its hat is.
+    flat: Spring = Spring {}
+    lean: Spring = Spring {}
+    hop: Spring = Spring {}
+    blink: f32 = 1.0
+    quack: f32 = 0.0
+    joy: f32 = 0.0
+    seed: f32 = 0.0
+    /// How many ships it filled with foam, and the ship that hit it last.
+    score: u32 = 0
+    by: u64 = 99
+    /// Foes with a mark have the lost duckling.
+    chick: bool = false
+}
+fn Ship.here(s: Ship) -> bool { s.state != S_GONE }
+/// It can be hit now.
+fn Ship.open(s: Ship) -> bool { (s.state == S_SAIL || s.state == S_TRAP) && s.safe <= 0.0 }
+fn Ship.speed(s: Ship) -> f32 { hyp(s.vx, s.vy) }
+
+@derive(Copy)
+struct Ball {
+    kind: u64
+    team: u32
+    who: u64
+    x: f32
+    y: f32
+    z: f32
+    vx: f32
+    vy: f32
+    t: f32 = 0.0
+    /// Seconds that it flies, where it starts above the water, and how high it goes.
+    long: f32 = 1.0
+    z0: f32 = 30.0
+    peak: f32 = 40.0
+    r: f32 = 14.0
+    /// Simple soap balls that it counts for against foes, or how much foam it gives to a player.
+    power: f32 = 1.0
+    /// One bit for each ship that it hit already.
+    met: u32 = 0
+    back: bool = false
+    dead: bool = false
+}
+/// An island of foam. It gets smaller when soap hits it.
+@derive(Copy)
+struct Island { x: f32, y: f32, r: f32, want: f32, seed: f32, vx: f32 = 0.0, vy: f32 = 0.0, shake: f32 = 0.0, chick: bool = false, grows: f32 = 0.0, hue: u32 = 0 }
+@derive(Copy)
+struct Pearl { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, t: f32 = 0.0, gold: bool = false }
+/// The hole at the bottom of the tub. `open` is 0 when the plug is in it.
+@derive(Copy)
+struct Plug { on: bool = false, x: f32 = 0.0, y: f32 = 0.0, reach: f32 = 330.0, open: f32 = 0.0, want: bool = false, t: f32 = 0.0, shut: f32 = 6.0, run: f32 = 9.0, spin: f32 = 0.0 }
+/// A wave that goes out in a ring and pushes everything.
+@derive(Copy)
+struct Wave { x: f32, y: f32, r: f32, speed: f32, hard: f32, t: f32 = 0.0, long: f32 = 1.4 }
+
+/// What happened, for sounds and pictures.
+@derive(Copy)
+struct Event { what: u32, x: f32, y: f32, z: f32 = 0.0, k: f32 = 1.0, who: u64 = 99 }
+const E_SHOOT: u32 = 0
+const E_HIT: u32 = 1
+const E_MISS: u32 = 2
+const E_HEAP: u32 = 3
+const E_BURST: u32 = 4
+const E_DASH: u32 = 5
+const E_BUMP: u32 = 6
+const E_COME: u32 = 7
+const E_PEARL: u32 = 8
+const E_FOAM: u32 = 9
+const E_DOWN: u32 = 10
+const E_FALL: u32 = 11
+const E_CLINK: u32 = 12
+const E_TRAP: u32 = 13
+const E_POP: u32 = 14
+const E_BOMB: u32 = 15
+const E_CHICK: u32 = 16
+const E_PLUG: u32 = 17
+const E_DIVE: u32 = 18
+const E_HOP: u32 = 19
+const E_WAVE: u32 = 20
+const E_WASH: u32 = 21
+const E_WIN: u32 = 22
+const E_WIND: u32 = 23
+const E_BOSS: u32 = 24
+const E_ANGRY: u32 = 25
+const E_BITE: u32 = 26
+const E_JET: u32 = 27
+const E_ISLE: u32 = 28
+const E_NEXT: u32 = 29
+const E_SAD: u32 = 30
+const E_BOUNCE: u32 = 31
+
+struct World {
+    plan: Fight
+    tub: Tub
+    people: u64
+    dice: b2d.Random
+    time: f32
+    ships: Vec<Ship>
+    balls: Vec<Ball>
+    islands: Vec<Island>
+    pearls: Vec<Pearl>
+    waves: Vec<Wave>
+    things: Vec<Thing>
+    chicks: Vec<Chick>
+    plug: Plug
+    boss: Boss
+    events: Vec<Event>
+    /// The part of the fight, the seconds until the next one, and the seconds in this one.
+    part: u64
+    pause: f32
+    part_t: f32
+    /// Seconds since the end, or below 0.
+    done: f32
+    got: u32
+    heaps: u32
+    found: bool
+    /// People play better with softer foes after a bad moment.
+    ease: f32
+    /// The four ships of a duel fight each other. The first with this many points wins.
+    duel: bool
+    goal: u32
+    winner: u64
+    lesson: Lesson
+    /// The water gets a new colour from bath bombs.
+    tint: u32
+    tint_k: f32
+    /// Seconds in which everything stands still after a hard hit.
+    hold: f32
+}
+
+fn World.tell(mut w: World, what: u32, x: f32, y: f32, k: f32, who: u64) { if w.events.len() < 90 { w.events.push(Event { what, x, y, k, who }) } }
+
+/// Where the water goes at a point.
+fn World.flow(w: World, x: f32, y: f32) -> (f32, f32) {
+    let (fx, fy): (f32, f32) = (0.0, 0.0)
+    let p = w.plug
+    if p.on && p.open > 0.01 {
+        let (dx, dy) = (p.x - x, p.y - y)
+        let d = rk.max(1.0, hyp(dx, dy))
+        if d < p.reach {
+            let k = (1.0 - d / p.reach) * p.open
+            fx += (dx / d * 250.0 - dy / d * 210.0) * k
+            fy += (dy / d * 250.0 + dx / d * 210.0) * k
+        }
+    }
+    for t in w.things {
+        if t.kind == T_TAP && t.on > 0.02 {
+            // The stream goes out from the tap in its direction, and gets wide and soft.
+            let (c, s) = (cos(t.a), sin(t.a))
+            let (dx, dy) = (x - t.x, y - t.y)
+            let along = dx * c + dy * s
+            let side = -dx * s + dy * c
+            let wide = 80.0 + along * 0.16
+            if along > -40.0 && along < t.r && abs(side) < wide {
+                let k = (1.0 - abs(side) / wide) * rk.min(1.0, (t.r - along) / 260.0) * t.on
+                fx += c * 330.0 * rk.min(1.0, k * 1.6)
+                fy += s * 330.0 * rk.min(1.0, k * 1.6)
+            }
+        }
+    }
+    for q in w.waves {
+        let (dx, dy) = (x - q.x, y - q.y)
+        let d = rk.max(1.0, hyp(dx, dy))
+        let off = abs(d - q.r)
+        if off < 70.0 {
+            let k = (1.0 - off / 70.0) * q.hard * (1.0 - q.t / q.long)
+            fx += dx / d * k
+            fy += dy / d * k
+        }
+    }
+    (fx, fy)
+}
+
+/// Give foam to a ship. Returns true when it is full.
+fn World.soap_up(mut w: World, i: u64, much: f32, by: u64) -> bool {
+    let s = w.ships[i]
+    if s.state != S_SAIL && s.state != S_TRAP { return false }
+    s.foam = rk.min(1.0, s.foam + much)
+    s.hurt = 0.32
+    s.flat.v -= 5.0
+    s.hop.v += 260.0
+    s.by = by
+    w.ships[i] = s
+    if s.foam >= 0.999 && s.kind != BOSS { w.heap(i, by); return true }
+    false
+}
+/// Turn a ship into a heap of foam.
+fn World.heap(mut w: World, i: u64, by: u64) {
+    let s = w.ships[i]
+    if s.state == S_HEAP || s.state == S_GONE { return }
+    s.state = S_HEAP
+    s.t = 0.0
+    s.foam = 1.0
+    s.dash = 0.0
+    s.flat.v += 7.0
+    let v = rk.max(1.0, s.speed())
+    let push = rk.max(1.0, 210.0 / v)
+    s.vx *= push
+    s.vy *= push
+    w.ships[i] = s
+    w.tell(E_HEAP, s.x, s.y, KIND[s.kind].size, i)
+    if by < w.ships.len() && by != i { let q = w.ships[by]; q.score += 1; q.joy = 1.4; w.ships[by] = q }
+    if !w.duel && i < 2 { w.heaps += 1; w.ease = rk.max(0.4, w.ease * 0.75) }
+    if i >= 2 && !w.duel { w.hold = 0.05 }
+}
+fn World.spill(mut w: World, x: f32, y: f32, n: u32, up: f32) {
+    for _ in 0..n {
+        let a = w.dice.range(0.0, 2.0 * PI)
+        let v = w.dice.range(50.0, 190.0)
+        let vz = w.dice.range(170.0, 300.0) + up
+        w.pearls.push(Pearl { x, y, z: 20.0, vx: cos(a) * v, vy: sin(a) * v, vz })
+    }
+}
+
+/// Move one ship on the water. `ix` and `iy` are the way that it wants to go, at most 1 long.
+fn World.sail(mut w: World, i: u64, ix: f32, iy: f32, dt: f32) {
+    let s = w.ships[i]
+    let k = KIND[s.kind]
+    let l = hyp(ix, iy)
+    let (fx, fy) = if s.z > 12.0 { (0.0f32, 0.0f32) } else { w.flow(s.x, s.y) }
+    let top = k.top * (1.0 - 0.22 * s.foam)
+    // Toothpaste on the water makes a ship slow.
+    if s.dash <= 0.0 { for t in w.things { if t.kind == T_PASTE && t.state == 0 && hyp(t.x - s.x, t.y - s.y) < t.r + 14.0 { top *= 0.45; break } } }
+    let (ox, oy) = (s.vx, s.vy)
+    if s.dash > 0.0 {
+        s.dash -= dt
+        if s.dash <= 0.0 { s.vx *= 0.62; s.vy *= 0.62 }
+    } else if l > 0.2 {
+        // Soft, but it does what the hand says: against the way it goes, it brakes harder.
+        let along = (s.vx * ix + s.vy * iy) / rk.max(1.0, hyp(s.vx, s.vy))
+        let grip = if s.speed() > top * 1.15 { 1.9 } else if along < 0.0 { 5.0 } else { 3.6 }
+        let e = rk.ease(grip, dt)
+        s.vx += (ix * top - s.vx) * e
+        s.vy += (iy * top - s.vy) * e
+    } else {
+        let e = std.f32.exp(-1.7 * dt)
+        s.vx *= e
+        s.vy *= e
+    }
+    if l > 0.2 { s.yaw += rk.turn_to(s.yaw, angle_of(ix, iy)) * rk.ease(if s.kind == DUCK { 10.0 } else { 4.5 }, dt) }
+    s.x += (s.vx + fx) * dt
+    s.y += (s.vy + fy) * dt
+    // Lean out of a turn.
+    let side = -(s.vx - ox) * sin(s.yaw) + (s.vy - oy) * cos(s.yaw)
+    s.lean.go(rk.clamp(side / rk.max(dt, 0.004) * 0.00016, -0.22, 0.22), 90.0, 9.0, dt)
+    w.ships[i] = s
+    w.walls(i)
+}
+/// Keep a ship in the water, and away from islands and the parts of a boss.
+fn World.walls(mut w: World, i: u64) {
+    let s = w.ships[i]
+    let d = w.tub.depth(s.x, s.y)
+    if d < s.r {
+        let (nx, ny) = w.tub.inward(s.x, s.y)
+        s.x += nx * (s.r - d)
+        s.y += ny * (s.r - d)
+        let into = -(s.vx * nx + s.vy * ny)
+        if into > 0.0 {
+            s.vx += nx * into * 1.35
+            s.vy += ny * into * 1.35
+            if into > 130.0 { s.flat.v -= rk.min(6.0, into * 0.012); w.tell(E_BUMP, s.x, s.y, into / 500.0, i) }
+        }
+    }
+    if s.z < 26.0 {
+        for n in 0..w.islands.len() {
+            let q = w.islands[n]
+            let (dx, dy) = (s.x - q.x, s.y - q.y)
+            let far = rk.max(1.0, hyp(dx, dy))
+            let over = q.r + s.r * 0.72 - far
+            if over <= 0.0 { continue }
+            let (nx, ny) = (dx / far, dy / far)
+            let into = -(s.vx * nx + s.vy * ny)
+            if s.dash > 0.0 && into > 120.0 {
+                // A dash breaks through the foam.
+                w.hit_island(n, 2.6)
+                s.vx *= 0.8
+                s.vy *= 0.8
+                s.x += nx * over * 0.5
+                s.y += ny * over * 0.5
+                continue
+            }
+            s.x += nx * over
+            s.y += ny * over
+            if into > 0.0 {
+                s.vx += nx * into * 1.2
+                s.vy += ny * into * 1.2
+                w.islands[n].shake = rk.max(q.shake, rk.min(1.0, into / 240.0))
+            }
+        }
+    }
+    w.ships[i] = s
+}
+fn World.hit_island(mut w: World, n: u64, power: f32) {
+    let q = w.islands[n]
+    q.want -= 13.0 * power
+    q.shake = 1.0
+    w.tell(E_FOAM, q.x, q.y, q.r / 80.0, 99)
+    if q.want < 30.0 {
+        q.want = 0.0
+        w.tell(E_ISLE, q.x, q.y, 1.0, 99)
+        if q.chick { q.chick = false; w.free_chick(q.x, q.y) } else { let n = w.dice.below(3).to_u32(); w.spill(q.x, q.y, n, 0.0) }
+    }
+    w.islands[n] = q
+}
+
+/// Ships push each other. A dash gives foam to the one that it hits.
+fn World.bumps(mut w: World) {
+    let n = w.ships.len()
+    for i in 0..n {
+        for j in i + 1..n {
+            let a = w.ships[i]
+            let b = w.ships[j]
+            if a.kind == BOSS || b.kind == BOSS { continue }
+            if !(a.state == S_SAIL || a.state == S_TRAP) || !(b.state == S_SAIL || b.state == S_TRAP) { continue }
+            if abs(a.z - b.z) > 60.0 { continue }
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let far = rk.max(1.0, hyp(dx, dy))
+            let over = a.r + b.r - far
+            if over <= 0.0 { continue }
+            let (nx, ny) = (dx / far, dy / far)
+            let (ma, mb) = (KIND[a.kind].heavy, KIND[b.kind].heavy)
+            let share = mb / (ma + mb)
+            a.x -= nx * over * share
+            a.y -= ny * over * share
+            b.x += nx * over * (1.0 - share)
+            b.y += ny * over * (1.0 - share)
+            let come = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny
+            let (da, db) = (a.dash > 0.0, b.dash > 0.0)
+            if come > 0.0 {
+                let hit = come * 1.5 / (1.0 / ma + 1.0 / mb)
+                a.vx -= hit / ma * nx
+                a.vy -= hit / ma * ny
+                b.vx += hit / mb * nx
+                b.vy += hit / mb * ny
+                a.flat.v -= rk.min(7.0, come * 0.012)
+                b.flat.v -= rk.min(7.0, come * 0.012)
+                if come > 90.0 { w.tell(E_BUMP, (a.x + b.x) * 0.5, (a.y + b.y) * 0.5, come / 420.0, i) }
+            }
+            w.ships[i] = a
+            w.ships[j] = b
+            if come > 170.0 && a.team != b.team {
+                if da && !db { w.rammed(j, i) }
+                if db && !da { w.rammed(i, j) }
+            }
+        }
+    }
+}
+/// `by` hit this ship with a dash.
+fn World.rammed(mut w: World, i: u64, by: u64) {
+    let s = w.ships[i]
+    if s.kind == BOSS || s.safe > 0.0 || s.dash > 0.0 { return }
+    w.tell(E_HIT, s.x, s.y, 1.2, i)
+    let much = if i < 2 || w.duel { 0.16 * w.ease } else { 1.4 / s.hp }
+    let _ = w.soap_up(i, much, by)
+}

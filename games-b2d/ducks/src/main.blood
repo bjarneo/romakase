@@ -1,0 +1,300 @@
+/// Duck Armada: rubber ducks are pirates in bathtubs.
+///
+/// RK_SCENE starts a test. A test does not read or change the saved game.
+///   title, join, map, map2, shop, shop2, duels, pause   one screen. "map2" and "shop2" have everything open
+///   fight N [2] [work]        fight N from 0 to 15, played by the computer, for one or two, or with the time of one frame
+///   lesson N                  the first fight, where the computer waits in part N of the lesson
+///   duel N [2] [work]         a duel in tub N from 0 to 3, played by the computer
+///   win, win1, podium, podium2, ending                  the end of a fight, of a duel, and of the game
+///   tour [2]                  the computer plays the whole game: menus, fights, shop, duel and ending
+///   save                      "tour" with the real saved game: use it with XDG_DATA_HOME in a temporary folder
+///   monkey                    all buttons without a plan, in all screens
+///   measure FROM TO PEOPLE SKILL TIMES                  numbers instead of pictures: the computer plays these fights
+///   duels-measure, feel, long N                         numbers of the duels, of the drift, and 5 minutes in one bath
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Join, Map, Shop, Play, Result, Tubs, Podium, Ending }
+
+/// Any buttons, for the test "monkey".
+fn any_hand(mut g: b2d.Game, was: rk.Hand) -> rk.Hand {
+    let h = was
+    if g.random(0.0, 1.0) > 0.12 { h.next(was); return h }
+    let (x, y): (f32, f32) = (g.random_below(3).to_f32() - 1.0, g.random_below(3).to_f32() - 1.0)
+    h.next(rk.Hand { x, y, a: g.random(0.0, 1.0) < 0.4, b: g.random(0.0, 1.0) < 0.2, c: g.random(0.0, 1.0) < 0.1 })
+    h
+}
+/// The fight that plays itself behind the title.
+fn show_fight(saved: Saved, mut g: b2d.Game) -> World {
+    let open = saved.now() / 4 + 1
+    let n = [1u64, 5, 8, 13][g.random_below(open)]
+    let w = World.new(fight(n), 2, false, Crew { hats: [0, 1], sails: [0, 1], soaps: [0, 0], ducklings: 0 }, g.random_below(9000))
+    w
+}
+
+pub fn main() needs { std.sys.Env } fails { b2d.Error } {
+    provide { b2d.Host } {
+        let start = rk.scene()
+        let trial = std.text.trim(start).split(" ")[0].clone()
+        if numbers(start)? { return }
+        let g = b2d.open(b2d.Setup { title: "Duck Armada", background: b2d.hex(0x123048) })?
+        defer g.close()
+        let a = Art.load(mut g)?
+        let snd = Snd.load(mut g)?
+        let real = start == "" || trial == "save"
+        let robot = trial == "tour" || trial == "save"
+        let monkey = trial == "monkey"
+        let saved = if real { Saved.read(g) } else { Saved {} }
+        let hands = rk.Hands.new()
+        let pause = rk.Pause.new()
+        let wipe = rk.Wipe.new()
+        let join = rk.Join.new()
+        let menu = rk.Menu.new()
+        let shop = Shop {}
+        let tune = Tune { now: "", quiet: 0.0 }
+        let screen: Screen = .Title
+        let next: Screen = .Title
+        // Where the shop and the join screen lead to.
+        let from: Screen = .Title
+        let after: Screen = .Map
+        let people: u64 = 1
+        let at: u64 = saved.now()
+        let tub: u64 = 0
+        let duel = false
+        let auto = false
+        let age: f32 = 0.0
+        let no: f32 = 0.0
+        let more: u32 = 0
+        let ends = false
+        // The captain on the map: its place and its direction.
+        let boat: (f32, f32, f32) = (0.0, 0.0, PI * 0.5)
+        let first = word_of(start, 1, 0.0).to_u64()
+
+        // ------------------------------------------------------------ places where a test starts
+        if trial == "map2" || trial == "shop2" || trial == "ending" || trial == "win" || monkey { saved = Saved { stars: [3, 3, 2, 3, 3, 1, 3, 3, 2, 3, 3, 3, 3, 3, 2, 3], pearls: 384, hats: 511, sails: 255, soaps: 31, hat: [2, 5], sail: [5, 7], soap: [3, 1], chicks: 0xFFFF, duels: 3, ended: 1 } }
+        if trial == "map" || trial == "shop" { saved = Saved { stars: [3, 2, 3, 1, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], pearls: 87, hats: 0b1011, sails: 7, soaps: 3, chicks: 0b101101 } }
+        let w = show_fight(saved, mut g)
+        if trial == "fight" || trial == "duel" || trial == "lesson" || trial == "pause" || trial.starts_with("win") || trial.starts_with("podium") {
+            screen = .Play
+            auto = true
+            people = if start.contains(" 2") && trial != "win" && word_of(start, 2, 0.0) == 2.0 || trial == "podium2" { 2 } else { 1 }
+            duel = trial == "duel" || trial.starts_with("podium")
+            let n = if trial == "pause" { 5 } else if trial == "win" { 7 } else if trial == "win1" { 1 } else if trial == "lesson" { 0 } else { first }
+            at = if duel { 0 } else { n }
+            w = World.new(if duel { duel_tub(n) } else { fight(n) }, people, duel, if n > 3 { Crew { hats: [2, 6], sails: [2, 4], soaps: [0, 0], ducklings: 6 } } else { saved.crew() }, 3)
+            if trial.starts_with("win") || trial.starts_with("podium") {
+                let steps: u32 = 0
+                while w.done < 2.0 && steps < 20000 { steps += 1; let h: [rk.Hand; 2] = [w.drive(0, 1.0 / 60.0), w.drive(1, 1.0 / 60.0)]; w.step(1.0 / 60.0, h); w.events.clear() }
+                screen = if duel { .Podium } else { .Result }
+                more = 10
+            }
+            if trial == "pause" { for _ in 0..900u32 { let h: [rk.Hand; 2] = [w.drive(0, 1.0 / 60.0), rk.Hand {}]; w.step(1.0 / 60.0, h); w.events.clear() }; pause.on = true }
+        }
+        if trial == "join" { screen = .Join }
+        if trial == "map" || trial == "map2" { screen = .Map; at = if trial == "map" { 6 } else { 13 } }
+        if trial == "shop" || trial == "shop2" { screen = .Shop; if trial == "shop2" { shop = Shop { row: 2, col: 3, who: 1 } } else { shop.col = 2 } }
+        if trial == "duels" { screen = .Tubs }
+        if trial == "ending" { screen = .Ending }
+        if robot && start.contains("2") { people = 2 }
+
+        let scene = Scene.new(mut g, a, w)
+        let atlas = Atlas { places: [], tubs: [], duel: false, w: 0.0, h: 0.0 }
+        if screen == .Map || screen == .Tubs { atlas = Atlas.new(mut g, a, screen == .Tubs); let (x, y) = spot_at(rk.View.of(g), at); boat = (x, y, PI * 0.5) }
+        // Empty, or the end.
+        let party: Vec<Party> = []
+        if screen == .Ending { party.push(Party.new(mut g, a, saved)) }
+        let basin = Water.new(Tub { form: OVAL, hx: 690.0, hy: 424.0 })
+        let (work, worst, when): (f32, f32, f32) = (0.0, 0.0, 0.0)
+        let frames: u32 = 0
+        let clock = start.ends_with("work")
+        if clock { g.frame_rate(60.0) }
+
+        while g.next() {
+            let dt = g.dt()
+            let t = g.time().to_f32()
+            let v = rk.View.of(g)
+            age += dt
+            no = rk.max(0.0, no - dt * 2.4)
+            hands.read(g)
+            if robot { hands.all = robot_hand(hands.all, screen, t, at, saved) }
+            if monkey { hands.all = any_hand(mut g, hands.all); hands.one = any_hand(mut g, hands.one); hands.two = any_hand(mut g, hands.two); if g.random(0.0, 1.0) < 0.002 { pause.on = !pause.on } }
+            let wish = pause.update(mut g, hands, screen != .Title)
+            if wish == .Again && (screen == .Play || screen == .Result || screen == .Podium) { next = .Play; wipe.close() }
+            if wish == .Home { next = .Title; wipe.close() }
+            let free = !wipe.busy() && !pause.on
+            let h = hands.all
+            if free && screen != .Play && screen != .Result && (h.step_x != 0 && screen != .Title || h.step_y != 0) { g.play_with(snd.move_, b2d.Play { volume: 0.5 }) }
+
+            // -------------------------------------------------------- one step of the game
+            if !pause.on {
+                if screen == .Title || screen == .Join || screen == .Play || screen == .Result || screen == .Podium {
+                    let plays = screen == .Play && !auto && !robot
+                    let q: [rk.Hand; 2] = [rk.Hand {}, rk.Hand {}]
+                    for i in 0..w.people { q[i] = if plays { if w.people == 1 { hands.all } else if i == 0 { hands.one } else { hands.two } } else { w.drive(i, dt) } }
+                    if trial == "lesson" && w.lesson.step.to_u64() == first && w.lesson.t > 1.2 { q[0] = rk.Hand {} }
+                    w.step(dt, q)
+                    scene.step(g, w, dt)
+                    snd.events(mut g, w, scene.x, if screen == .Title || screen == .Join { 0.0 } else { 1.0 }, dt)
+                    w.events.clear()
+                }
+                if party.len() > 0 && screen == .Ending { party[0].step(g, dt); if std.f32.fract(t * 0.42) < dt * 0.42 { g.play_with(snd.giggles[g.random_below(3)], b2d.Play { volume: 0.3, pitch: g.random(0.8, 1.3), pan: g.random(-0.6, 0.6) }); g.play_with(snd.quacks[g.random_below(3)], b2d.Play { volume: 0.3, pitch: g.random(0.9, 1.3) }) } }
+                match screen {
+                    .Title => {
+                        if (w.done > 3.0 || w.time > 70.0) && free { w = show_fight(saved, mut g); scene = Scene.new(mut g, a, w) }
+                        let chosen = menu.update(g, h, 5)
+                        if menu.tap(g, v, 5, v.w * 0.5, menu_y(v)) is .Some(n) { chosen = .Some(n) }
+                        if chosen is .Some(n) {
+                            if free {
+                                g.play(snd.choose)
+                                g.play_with(snd.quacks[g.random_below(2)], b2d.Play { volume: 0.4 })
+                                duel = n == 2
+                                match n {
+                                    0 => { people = if robot && start.contains("2") { 2 } else { 1 }; next = .Map; wipe.close() }
+                                    1 => { people = 2; after = .Map; next = .Join; wipe.close() }
+                                    2 => { people = 1; next = .Tubs; wipe.close() }
+                                    3 => { from = .Title; next = .Shop; wipe.close() }
+                                    _ => { if !monkey { g.quit() } }
+                                }
+                            }
+                        }
+                    }
+                    .Join => {
+                        if join.update(g, mut hands) && free { g.play(snd.choose); next = after; wipe.close() }
+                        if hands.all.b_hit && free { next = if duel { .Tubs } else { .Title }; wipe.close() }
+                    }
+                    .Map => {
+                        if free { at = map_step(at, h) }
+                        let (gx, gy) = if at < 16 { spot_at(v, at) } else { (boat.0, boat.1) }
+                        let (dx, dy) = (gx - boat.0, gy - boat.1)
+                        let turn = if hyp(dx, dy) > 14.0 { angle_of(dx, dy) } else { PI * 0.42 }
+                        boat = (boat.0 + dx * rk.ease(7.0, dt), boat.1 + dy * rk.ease(7.0, dt), boat.2 + rk.turn_to(boat.2, turn) * rk.ease(9.0, dt))
+                        if h.b_hit && free { next = .Title; wipe.close() }
+                        if h.a_hit && free && age > 0.35 {
+                            if at == 17 { g.play(snd.choose); next = .Title; wipe.close() }
+                            else if at == 16 { g.play(snd.choose); from = .Map; next = .Shop; wipe.close() }
+                            else if saved.open(at) { g.play(snd.choose); g.play_with(snd.quacks[1], b2d.Play { volume: 0.5 }); next = .Play; wipe.close() }
+                            else { no = 1.0; g.play_with(snd.no, b2d.Play { volume: 0.6 }) }
+                        }
+                    }
+                    .Shop => {
+                        if free {
+                            let what = shop.step(mut saved, h, dt)
+                            if what == 2 { g.play(snd.buy); g.play_with(snd.hurra, b2d.Play { volume: 0.6 }); if real { saved.write(mut g) } }
+                            if what == 3 { g.play_with(snd.quacks[g.random_below(2)], b2d.Play { volume: 0.5, pitch: 1.1 }); if real { saved.write(mut g) } }
+                            if what == 4 { g.play_with(snd.no, b2d.Play { volume: 0.6 }) }
+                            if h.b_hit || robot && age > 7.0 { next = if from == .Title { .Title } else { .Map }; wipe.close() }
+                        }
+                    }
+                    .Play => {
+                        if w.done > 2.4 && free && (!auto || trial == "long") {
+                            tune.quiet = 3.6
+                            g.play_with(snd.win, b2d.Play { volume: 0.7 })
+                            age = 0.0
+                            if duel { more = if w.winner < w.people { 8 } else { 3 }; saved.pearls = least((saved.pearls + more).to_u64(), 99999); if w.winner < w.people { saved.duels += 1 }; screen = .Podium }
+                            else { more = saved.count(w); ends = w.plan.n == 15; screen = .Result }
+                            if real { saved.write(mut g) }
+                        }
+                    }
+                    .Result => {
+                        let stars = [true, w.heaps == 0, w.found]
+                        for i in 0..3u64 { let k = 0.62 + 0.35 * i.to_f32(); if stars[i] && age >= k && age - dt < k { g.play_with(snd.star, b2d.Play { volume: 0.5, pitch: 0.9 + 0.14 * i.to_f32() }) } }
+                        if age > 1.7 && free && !auto && (h.a_hit || h.b_hit) {
+                            g.play(snd.choose)
+                            if ends && h.a_hit { next = .Ending } else { if w.plan.n < 15 { at = w.plan.n + 1 }; next = .Map }
+                            // The test goes to the shop after some fights, and to a duel after others.
+                            if robot && !ends && w.plan.n % 4 == 1 { from = .Map; next = .Shop }
+                            if robot && !ends && w.plan.n % 4 == 2 { duel = true; tub = w.plan.n / 4; next = .Tubs }
+                            wipe.close()
+                        }
+                    }
+                    .Tubs => {
+                        if free {
+                            if at_tub(mut tub, mut people, h) == 1 { g.play_with(snd.bubble2, b2d.Play { volume: 0.5 }) }
+                            if h.b_hit { next = .Title; wipe.close() }
+                            if h.a_hit && age > 0.35 && tub < 4 { g.play(snd.choose); after = .Play; next = if people == 2 { .Join } else { .Play }; wipe.close() }
+                        }
+                    }
+                    .Podium => { if age > 1.5 && free && !auto { if h.a_hit && !robot { g.play(snd.choose); next = .Play; wipe.close() } else if h.b_hit || h.a_hit { next = if robot { .Title } else { .Tubs }; wipe.close() } } }
+                    .Ending => { if age > 4.0 && free && (h.a_hit && (!robot || age > 12.0) || h.b_hit || age > 90.0) { g.play(snd.choose); saved.ended = 1; if real { saved.write(mut g) }; next = .Title; wipe.close() } }
+                }
+                tune.play(mut g, match screen { .Play | .Result => if w.duel { "m_duel.ogg" } else if w.boss.kind > 0 { "m_boss.ogg" } else { SONGS[w.plan.place] }, .Podium | .Tubs => "m_duel.ogg", .Ending => "m_end.ogg", _ => "m_title.ogg" })
+                tune.update(mut g, dt)
+            }
+            snd.flows(mut g, w, if pause.on || !(screen == .Play || screen == .Result || screen == .Podium) { 0.0 } else { 1.0 }, dt)
+
+            // The circle is closed: this is the time to change the screen.
+            if wipe.update(dt) {
+                screen = next
+                age = 0.0
+                menu = rk.Menu.new()
+                join = rk.Join.new()
+                if screen == .Shop { shop = Shop { who: 0 } }
+                if screen == .Title { people = 1; duel = false; w = show_fight(saved, mut g); scene = Scene.new(mut g, a, w) }
+                if screen == .Join && (from == .Map || !w.plan.lesson) { w = show_fight(saved, mut g); scene = Scene.new(mut g, a, w) }
+                if screen == .Map || screen == .Tubs {
+                    atlas = Atlas.new(mut g, a, screen == .Tubs)
+                    if at > 15 { at = saved.now() }
+                    let (x, y) = spot_at(v, at)
+                    if w.plan.n < 15 && w.plan.n + 1 == at { let (x0, y0) = spot_at(v, at - 1); boat = (x0, y0, PI * 0.5) } else { boat = (x, y, PI * 0.5) }
+                }
+                if screen == .Play {
+                    w = World.new(if duel { duel_tub(tub % 4) } else { fight(at % 16) }, people, duel, saved.crew(), g.random_below(100000))
+                    scene = Scene.new(mut g, a, w)
+                }
+                party.clear()
+                if screen == .Ending { party.push(Party.new(mut g, a, saved)) }
+            }
+            // The window has a new size: the small baths need a new picture.
+            if (screen == .Map || screen == .Tubs) && (atlas.w != v.w || atlas.h != v.h) { atlas = Atlas.new(mut g, a, screen == .Tubs) }
+
+            // -------------------------------------------------------- the picture
+            match screen {
+                .Title | .Join | .Play | .Result | .Podium => {
+                    scene.bare = screen == .Title || screen == .Join
+                    scene.draw(mut g, a, w, saved.chicks)
+                    if screen == .Play { draw_hud(mut g, v, a, scene, w, t) }
+                    if screen == .Result { draw_result(mut g, v, a, w, more, age, t) }
+                    if screen == .Podium { draw_podium(mut g, v, a, w, more, age, t) }
+                    if screen == .Title { draw_title(mut g, v, a, menu, saved, age, t) }
+                    if screen == .Join { join.draw(mut g, v, a.look, hands, "Soap", "Dash", hue(0xD9A21E), hue(0xE0609C)) }
+                }
+                .Map => draw_map(mut g, v, a, mut atlas, saved, at, boat, no, age, t)
+                .Tubs => draw_duel(mut g, v, a, mut atlas, tub, people, t)
+                .Shop => draw_shop(mut g, v, a, shop, saved, basin, t)
+                .Ending => { if party.len() > 0 { party[0].draw(mut g, a, saved, age) } }
+            }
+            pause.draw(mut g, v, a.look)
+            wipe.draw(mut g, v, hue(0x123048))
+            if clock || robot {
+                frames += 1
+                let k = g.stats().work
+                if frames > 60 { work += k; if k > worst { worst = k; when = t } }
+                if frames % 300 == 0 { b2d.write_file(rk.env("RK_OUT"), std.bytes.of_str("${start}: mean ${(work / (frames - 60).to_f32() * 1000.0).to_u32()} us, most ${(worst * 1000.0).to_u32()} us at ${digit(when)} s, ${g.stats().quads} quads, ${digit(t)} s, fight ${at}, stars ${saved.all_stars()}, pearls ${saved.pearls}\n"))? }
+            }
+        }
+    }
+}
+/// Choose a tub, or how many people play. Returns 1 when the number of people changes.
+fn at_tub(mut tub: u64, mut people: u64, h: rk.Hand) -> u32 {
+    if tub == 4 {
+        if h.step_y < 0 { tub = 2; return 0 }
+        if h.step_x != 0 || h.a_hit { people = 3 - people; return 1 }
+        return 0
+    }
+    if h.step_x != 0 { tub = if tub % 2 == 0 { tub + 1 } else { tub - 1 } }
+    if h.step_y > 0 { tub = if tub < 2 { tub + 2 } else { 4 } }
+    if h.step_y < 0 && tub >= 2 { tub -= 2 }
+    0
+}
+/// The computer goes through all screens.
+fn robot_hand(was: rk.Hand, screen: Screen, t: f32, at: u64, saved: Saved) -> rk.Hand {
+    let h = was
+    let push = std.f32.fract(t * 0.9) < 0.3
+    // In the shop it goes to the next thing, tries to buy it, and changes the row now and then.
+    let beat = (t * 0.9).to_u32() % 6
+    if screen == .Shop { h.next(rk.Hand { a: push && beat % 2 == 1, x: if push && (beat == 0 || beat == 2) { 1.0 } else { 0.0 }, y: if push && beat == 4 { 1.0 } else { 0.0 } }) }
+    else { h.next(rk.Hand { a: push && screen != .Play }) }
+    let _ = at
+    let _ = saved
+    h
+}
