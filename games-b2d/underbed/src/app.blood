@@ -1,0 +1,244 @@
+/// The whole game: which screen is on, and how one follows the other.
+namespace game
+
+@derive(Copy, Eq)
+enum Page { Title, Level, Cups, Maps, Garage, Race, Table, Podium, Stars, Morning, Card }
+/// What to do when the picture is closed.
+@derive(Copy, Eq)
+enum Job { Nothing, Open, Start, Home, Podium, Morning }
+
+
+struct App {
+    page: Page
+    /// The page that a job opens.
+    next: Page = .Title
+    job: Job = .Nothing
+    w: World
+    props: Props
+    art: Art
+    look: rk.Look
+    ears: Ears
+    fx: Fx
+    save: Save
+    hands: rk.Hands
+    pause: rk.Pause
+    wipe: rk.Wipe
+    hud: Hud
+    menu: rk.Menu
+    /// The chosen card of each page, and how long the page is open.
+    at: u32 = 0
+    kept: Vec<u32>
+    age: f32 = 0.0
+    time: f32 = 0.0
+    mode: Mode = .Single
+    cup: u32 = 0
+    leg: u32 = 0
+    map: u32 = 1
+    points: Vec<u32>
+    gain: Vec<u32>
+    ghost: Option<Ghost> = .None
+    /// The stars of this track before the race.
+    before: u32 = 0
+    record: bool = false
+    opened: u32 = 99
+    /// Frames of the card before a track loads.
+    card: u32 = 0
+    seed: u64 = 11
+    frozen: bool = false
+    film: f32 = 8.0
+}
+
+fn App.new(mut g: b2d.Game, map: u32) -> App needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let save = Save.load(g)?
+    let look = rk.Look { font: g.load_font("font.ttf", 40.0)?, ink: b2d.hex(0x15103A), box: b2d.hex(0x3D3A9E), main: b2d.hex(0xF5762E) }
+    let w = World.new(mut g, map, .Demo, 1, save.car, 7)?
+    // The race behind the title is on its way already.
+    for _ in 0..560u32 { w.step(Steer {}, 1.0 / 60.0) }
+    let hud = Hud.new(w.t)
+    App {
+        page: .Title, w, props: Props.load(mut g)?, art: Art.load(mut g)?, look, ears: Ears.load(mut g)?, fx: Fx.new(mut g), save, hands: rk.Hands.new(), pause: rk.Pause.new(), wipe: rk.Wipe.new(), hud, menu: rk.Menu.new()
+        kept: Vec.filled<u32>(8, 0), points: Vec.filled<u32>(8, 0), gain: Vec.filled<u32>(8, 0), map
+    }
+}
+
+/// Put another track on the graphics card. The old one goes first, so that two are never there together.
+fn App.load(mut a: App, mut g: b2d.Game, n: u32, mode: Mode) needs { b2d.Host } fails { b2d.Error } {
+    a.seed += 17
+    let who = a.save.car
+    if a.w.stage.n != n {
+        a.w.stage.free(mut g)
+        a.w = World.new(mut g, n, mode, a.save.level, who, a.seed)?
+        a.hud = Hud.new(a.w.t)
+    } else {
+        a.w.race = Race.new(a.w.t, n, mode, a.save.level, who, a.seed)
+        a.w.eye = Eye.new(a.w.race.cars[0])
+    }
+    a.fx.bits.clear()
+}
+
+fn App.go(mut a: App, p: Page) { a.page = p; a.age = 0.0; a.at = if p == .Title { a.kept[0] } else if p == .Cups { a.cup } else if p == .Maps { a.map - 1 } else if p == .Garage { a.save.car } else if p == .Level { a.save.level } else { 0 }; a.menu = rk.Menu.new() }
+fn App.close(mut a: App, j: Job) { if !a.wipe.busy() { a.job = j; a.wipe.close() } }
+
+/// The picture is closed now: change the world.
+fn App.work(mut a: App, mut g: b2d.Game) needs { b2d.Host } fails { b2d.Error } {
+    let j = a.job
+    a.job = .Nothing
+    match j {
+        .Nothing => {}
+        .Open => { a.go(a.next) }
+        .Start => {
+            if a.mode == .Cup { a.map = a.cup * 4 + a.leg + 1 }
+            a.page = .Card
+            a.next = .Race
+            a.card = 0
+        }
+        .Morning => { a.page = .Card; a.next = .Morning; a.map = 9; a.card = 0 }
+        .Home => {
+            // "Other track" after a race goes to the tracks, all the rest to the title.
+            if a.page == .Podium && a.cup == 0 && a.save.cups[1] == 0 { a.cup = 1 }
+            let to: Page = if a.kept[3] == 1 { .Maps } else { .Title }
+            a.kept[3] = 0
+            if a.w.stage.n > 8 { a.page = .Card; a.next = to; a.map = 1; a.card = 0 } else { a.load(mut g, a.w.stage.n, .Demo)?; a.go(to) }
+            a.ears.music("title")
+        }
+        .Podium => { a.go(.Podium); a.set_podium(mut g)?; }
+    }
+}
+
+/// The name of the track is on the screen while it loads.
+fn App.card_step(mut a: App, mut g: b2d.Game, v: rk.View) needs { b2d.Host } fails { b2d.Error } {
+    a.card += 1
+    v.hud(mut g)
+    g.color(a.look.ink)
+    g.rect(0.0, 0.0, v.w, v.h)
+    g.color(b2d.hex(0xFFFFFF))
+    if a.next != .Morning {
+        a.art.card(mut g, a.map, v.w * 0.5, v.h * 0.5 - 40.0, 420.0)
+        if a.next == .Race { rk.words(mut g, a.look, NAMES[(a.map - 1).to_u64()], v.w * 0.5, v.h * 0.5 + 130.0, 56.0, a.look.paper, .Middle) }
+        if a.mode == .Cup && a.next == .Race { rk.words(mut g, a.look, "Race ${a.leg + 1} of 4", v.w * 0.5, v.h * 0.5 + 190.0, 32.0, a.look.main, .Middle) }
+    }
+    if a.card < 3 { return }
+    let mode = if a.next == .Race { a.mode } else { Mode.Demo }
+    a.load(mut g, a.map, mode)?
+    if a.next == .Race {
+        a.before = if a.map <= 8 { a.save.stars[(a.map - 1).to_u64()] } else { 0 }
+        a.record = false
+        a.opened = 99
+        a.ghost = if mode == .Clock { Ghost.load(g, a.map, a.save.times[(a.map - 1).to_u64()])? } else { .None }
+        a.ears.music(if a.map == 9 { "morning" } else { "race${a.w.stage.air.song}" })
+    }
+    if a.next == .Morning { a.ears.music("morning") }
+    a.go(a.next)
+}
+
+/// One frame of everything.
+fn App.frame(mut a: App, mut g: b2d.Game, dt: f32) needs { b2d.Host } fails { b2d.Error } {
+    let v = rk.View.of(g)
+    a.time += dt
+    a.age += dt
+    let playing = a.page != .Title && a.page != .Card && a.page != .Morning
+    let wish = a.pause.update(mut g, a.hands, a.page == .Race && !a.w.race.over)
+    if a.page == .Title && g.pressed(.Escape) { g.quit() }
+    if playing && a.page != .Race && g.pressed(.Escape) { a.close(.Home) }
+    if wish == .Again { a.close(.Start) }
+    if wish == .Home { a.close(.Home) }
+    if a.page == .Card { a.card_step(mut g, v)?; return }
+    let h = a.hands.all
+    if a.wipe.busy() || a.pause.on { h = rk.Hand {} }
+    if !a.pause.on {
+        match a.page {
+            .Title | .Level | .Cups | .Maps | .Stars => { a.demo(dt) }
+            .Garage => { a.garage_eye(dt) }
+            .Race | .Table => { a.race_step(mut g, h, dt)? }
+            .Podium => { a.podium_step(dt) }
+            .Morning => { a.demo(dt) }
+            .Card => {}
+        }
+        a.fx.step(dt)
+    }
+    // The world.
+    let air = a.w.stage.air
+    let show = a.page != .Garage && a.page != .Podium
+    a.w.draw_all(mut g, a.props, a.fx, air, a.time, show, a.ghost)
+    if a.page == .Garage || a.page == .Podium { a.extra(mut g) }
+    a.w.finish(mut g, a.props, a.fx, air, a.time)
+    // The screen.
+    match a.page {
+        .Title => { a.title(mut g, v, h) }
+        .Level => { a.level_page(mut g, v, h) }
+        .Cups => { a.cups_page(mut g, v, h) }
+        .Maps => { a.maps_page(mut g, v, h) }
+        .Garage => { a.garage_page(mut g, v, h) }
+        .Stars => { a.stars_page(mut g, v, h) }
+        .Race => { a.hud.draw(mut g, v, a.look, a.art, a.w.race, a.before, a.time); if a.w.race.over { a.result_page(mut g, v, h)? } }
+        .Table => { a.table_page(mut g, v, h) }
+        .Podium => { a.podium_page(mut g, v, h) }
+        .Morning => { a.morning_page(mut g, v, h) }
+        .Card => {}
+    }
+    a.pause.draw(mut g, v, a.look)
+    if a.wipe.update(dt) { a.work(mut g)? }
+    a.ears.play(mut g)
+    if a.page != .Card { a.wipe.draw(mut g, v, a.look.ink) }
+}
+
+/// The computers race behind the menus, and the camera films them.
+fn App.demo(mut a: App, dt: f32) {
+    a.w.step(Steer {}, dt)
+    a.fx.follow(a.w.race, a.w.eye.at, dt)
+    a.fx.hear(a.w.race, a.w.eye.at)
+    a.film += dt
+    a.w.film(a.film, dt)
+}
+
+fn App.race_step(mut a: App, mut g: b2d.Game, h: rk.Hand, dt: f32) needs { b2d.Host } fails { b2d.Error } {
+    let small = a.save.level == 0
+    let use_ = h.l_hit || h.r_hit || h.c_hit || small && h.a_hit
+    // A small child who forgets the thing in the box: the car uses it alone.
+    if small && a.w.race.cars[0].item != .Nothing && a.hud.give_age > 5.0 && a.save.taught & TEACH_USE != 0 { use_ = true }
+    let was = a.w.race.over
+    a.w.step(Steer { x: -h.x, go: h.a || h.y < -0.6, brake: h.y > 0.6 && !h.a, drift: h.b, use_ }, dt)
+    a.hud.step(mut a.save, a.w.race, a.w.t, h, dt)
+    a.fx.follow(a.w.race, a.w.eye.at, dt)
+    a.fx.hear(a.w.race, a.w.eye.at)
+    a.ears.hear(mut g, a.w.race, a.w.eye.at)
+    for e in a.w.race.evs { if e.who == 0 { match e.what { .Wall => { a.w.eye.shake = rk.max(a.w.eye.shake, e.hard * 0.8) }, .Hit | .Tail => { a.w.eye.shake = 1.0 }, .Land => { a.w.eye.shake = rk.max(a.w.eye.shake, e.hard * 0.7) }, .Boost | .Pad => { a.w.eye.shake = rk.max(a.w.eye.shake, 0.35) }, _ => {} } } }
+    if a.w.race.over && !was { a.finish(mut g) ; a.age = 0.0 }
+    if a.w.race.over && a.w.race.age < 6.0 && a.fx.dice.chance(dt * 3.0) && a.w.race.cars[0].place <= 3 { a.fx.confetti(a.w.race.cars[0].at.add(b2d.v3(0.0, 6.0, 0.0)), 16, 7.0) }
+}
+
+/// The player is in: keep the stars and the time, and count the points.
+fn App.finish(mut a: App, mut g: b2d.Game) needs { b2d.Host } {
+    let r = a.w.race
+    let i = (a.map - 1).to_u64()
+    let had = a.save.total()
+    if a.map <= 8 { a.save.stars[i] |= r.stars }
+    for k in 0..8u32 { if NEED[k.to_u64()] > had && a.save.has_car(k) { a.opened = k } }
+    if r.mode == .Clock && (a.save.times[i] == 0.0 || r.clock < a.save.times[i]) {
+        a.record = true
+        a.save.times[i] = r.clock
+        keep_ghost(mut g, a.map, r)
+    }
+    a.save.keep(mut g)
+}
+
+/// The places of the race as points, when the player goes on.
+fn App.count(mut a: App) {
+    let t = a.w.race.table()
+    for i in 0..t.len() { let k = a.w.race.cars[t[i].to_u64()].kind.to_u64(); a.gain[k] = POINTS[i]; a.points[k] += POINTS[i] }
+}
+/// The cars from the most points to the fewest. With equal points, the better last race counts.
+fn App.ranks(a: App) -> Vec<u32> {
+    let out: Vec<u32> = [0, 1, 2, 3, 4, 5, 6, 7]
+    for i in 1..8u64 {
+        let k = i
+        while k > 0 {
+            let (p, q) = (out[k - 1].to_u64(), out[k].to_u64())
+            if a.points[q] * 16 + a.gain[q] <= a.points[p] * 16 + a.gain[p] { break }
+            out[k - 1] = q.to_u32()
+            out[k] = p.to_u32()
+            k -= 1
+        }
+    }
+    out
+}

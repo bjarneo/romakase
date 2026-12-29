@@ -48,6 +48,7 @@ SCENES = {
     "powder": ["zone2", "night", "race1"],
     "snails": ["work6", "work3", "work7"],
     "sumo": ["title", "arena1"],
+    "underbed": ["race 7", "race 4", "race 3"],
 }
 
 

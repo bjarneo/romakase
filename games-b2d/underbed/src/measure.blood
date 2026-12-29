@@ -1,0 +1,95 @@
+/// Races without a picture, to see that every track can be won and how long it takes.
+namespace game
+
+/// Who is at the buttons in a test.
+@derive(Copy, Eq)
+enum Driver { Nobody, Child, Good, Seeker }
+
+/// A child holds the buttons for too long, steers late, and forgets the thing in its box.
+fn child_hand(mut c: Car, t: Track, mut held: Steer, mut until: f32, mut dice: b2d.Random, level: u32) -> Steer {
+    if c.clock < until { return held }
+    until = c.clock + dice.range(0.12, 0.45)
+    let h = c.think(t, 0.0, 1.0)
+    let x = if h.x > 0.35 { 1.0f32 } else if h.x < -0.35 { -1.0 } else { 0.0 }
+    if dice.chance(0.16) { x = dice.range(-1.4, 1.4); x = if x > 0.4 { 1.0 } else if x < -0.4 { -1.0 } else { 0.0 } }
+    held = Steer { x, go: level == 0 || !dice.chance(0.06), use_: dice.chance(0.2) }
+    held
+}
+
+/// One race. Returns the text of its results, and the place.
+fn one_race(t: Track, n: u32, level: u32, who: Driver, seed: u64) -> (str, u32, u32) {
+    let r = Race.new(t, n, .Single, level, (seed % 8).to_u32(), seed)
+    let dice = b2d.Random.new(seed + 99)
+    let held = Steer {}
+    let until: f32 = 0.0
+    let (walls, boosts, hits, got, worst): (u32, u32, u32, u32, f32) = (0, 0, 0, 0, 0.0)
+    let stuck: f32 = 0.0
+    while !r.over && r.clock < 400.0 {
+        let h = Steer { go: level == 0 }
+        if who == .Child { h = child_hand(mut r.cars[0], t, mut held, mut until, mut dice, level) }
+        if who == .Good || who == .Seeker {
+            let c = r.cars[0]
+            r.cars[0].skill = 0.8
+            let q = dice.range(0.0, 1.0)
+            h = r.cars[0].think(t, 1.0 / 60.0, q)
+            r.cars[0].skill = 0.0
+            if who == .Seeker {
+                r.cars[0].mind.short = seed % 2 == 0
+                // On its way into a short way it looks at no star.
+                let left = (t.lanes[t.lanes.len() - 1].from + t.lanes[0].nodes.len().to_u32() - c.foot.node) % t.lanes[0].nodes.len().to_u32()
+                let busy = seed % 2 == 0 && c.foot.lane == 0 && (left < 20 || left > t.lanes[0].nodes.len().to_u32() - 14)
+                // It leaves its line for a star, and for nothing else.
+                for i in 0..t.stars.len() {
+                    let to = t.stars[i].sub(c.at)
+                    let flat = b2d.v3(to.x, 0.0, to.z).len()
+                    if r.stars & (1 << i.to_u32()) != 0 || busy || flat > 42.0 || to.dot(way(c.yaw)) < 1.0 || std.f32.abs(to.y) > 14.0 { continue }
+                    h.x = rk.clamp(rk.turn_to(c.yaw, std.f32.atan2(to.x, to.z)) * 4.0, -1.0, 1.0)
+                    h.drift = false
+                    h.use_ = c.item == .Spring && to.y > 3.0 && flat < 14.0
+                }
+            }
+        }
+        r.evs.clear()
+        r.step(t, h, 1.0 / 60.0)
+        if r.wait <= 0.0 && r.cars[0].speed < 6.0 { stuck += 1.0 / 60.0 }
+        for e in r.evs { if e.who == 0 { match e.what { .Wall => { walls += 1 }, .Boost | .Pad => { boosts += 1 }, .Hit | .Tail | .Stick => { hits += 1 }, .Box => { got += 1 }, _ => {} } } }
+        for i in 0..r.cars.len() {
+            let c = r.cars[i]
+            let off = std.f32.abs(c.foot.side) - c.foot.wide
+            worst = rk.max(worst, off)
+            if off > 6.0 || c.at.y < -30.0 || c.at.y > 200.0 { return ("CAR ${i} IS OUTSIDE at ${c.at.x} ${c.at.y} ${c.at.z} node ${c.foot.node} lane ${c.foot.lane}\n", 9, 0) }
+        }
+    }
+    let c = r.cars[0]
+    let last: u32 = 0
+    for q in r.cars { if q.lap.to_u32() < 90 { last += 1 } }
+    (" place ${c.place} ${clock_text(r.clock)} lap ${clock_text(r.best_lap)} falls ${c.falls} walls ${walls} boosts ${boosts} hits ${hits} boxes ${got} stars ${bits_of(r.stars)} slow ${clock_text(stuck)}", c.place, r.stars)
+}
+fn bits_of(x: u32) -> u32 {
+    let n: u32 = 0
+    for i in 0..16u32 { if x & (1 << i) != 0 { n += 1 } }
+    n
+}
+
+/// All kinds of drivers on one track, or on all of them with 0.
+fn measure(only: u32) -> str needs { b2d.Host } fails { b2d.Error } {
+    let out = ""
+    for n in 1..MAPS + 2 {
+        if only != 0 && n != only { continue }
+        let t = Track.load(n)?
+        out = "${out}${n} ${NAMES[(n - 1).to_u64()]}, ${t.long().to_u32()} units, ${t.lanes.len() - 1} short ways, ${t.boxes.len()} boxes, ${t.stars.len()} stars\n"
+        for (name, level, who, times) in [("easy, no buttons", 0u32, Driver.Nobody, 1u64), ("easy, child     ", 0u32, Driver.Child, 5u64), ("normal, child   ", 1u32, Driver.Child, 5u64), ("normal, good    ", 1u32, Driver.Good, 5u64), ("fast, good      ", 2u32, Driver.Good, 5u64)] {
+            let places = ""
+            for k in 0..times {
+                let (s, p, _) = one_race(t, n, level, who, n.to_u64() * 100 + k * 7)
+                places = "${places} ${p}"
+                if k == 0 || p == 9 { out = "${out}  ${name}${s}\n" }
+            }
+            out = "${out}      places${places}\n"
+        }
+        let all: u32 = 0
+        for k in 0..12u64 { let (_, _, got) = one_race(t, n, 1, .Seeker, k); all |= got }
+        out = "${out}  stars that a player can reach: ${bits_of(all)} of ${t.stars.len()}, bits ${all}\n"
+    }
+    out
+}

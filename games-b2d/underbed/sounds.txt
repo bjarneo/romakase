@@ -1,0 +1,11 @@
+bump | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+choose | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+drop | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+hop | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+land | https://opengameart.org/content/100-cc0-metal-and-wood-sfx | CC0 | by rubberduck
+light | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by Kenney
+move | https://opengameart.org/content/51-ui-sound-effects-buttons-switches-and-clicks | CC0 | by Kenney
+pop | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+spring | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+stick | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck

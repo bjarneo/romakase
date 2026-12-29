@@ -1,0 +1,58 @@
+/// The computer players: they look along the road, choose a line, drift in long bends, and use their things.
+namespace game
+
+/// What a computer player thinks of.
+@derive(Copy)
+struct Mind { line: f32 = 0.0, wait: f32 = 0.0, short: bool = false, held: f32 = 0.0, seen: u32 = 0 }
+
+/// How much the road bends in front of the car, between two ways. Above 0 is to the left.
+fn Track.bend(t: Track, f: Foot, a: f32, b: f32) -> f32 {
+    let l = f.lane.to_u64()
+    let p = t.lanes[l].node(f.node, (a / STEP).to_i32())
+    let q = t.lanes[l].node(f.node, (b / STEP).to_i32())
+    rk.turn_to(p.yaw, q.yaw) / rk.max(b - a, 1.0)
+}
+
+/// What the computer does with this car. `dice` gives a number from 0 to 1.
+fn Car.think(mut c: Car, t: Track, dt: f32, dice: f32) -> Steer {
+    let far = 7.0 + c.speed * 0.42
+    let bow = t.bend(c.foot, 4.0, 34.0)
+    let l = c.foot.lane.to_u64()
+    let n = t.lanes[l].node(c.foot.node, (far / STEP).to_i32())
+    // The line goes to the inner side of a bend. Each driver has an own place on the road too.
+    let free = n.wide - 1.9
+    let side = rk.clamp(c.mind.line * free * 0.62 + rk.clamp(bow * 22.0, -0.75, 0.75) * free * c.skill, -free, free)
+    if c.foot.lane == 0 && c.mind.short {
+        // The mouth of a short way is near: go to its side.
+        for k in 1..t.lanes.len() {
+            let from = t.lanes[k].from
+            let to = (from + t.lanes[0].nodes.len().to_u32() - c.foot.node) % t.lanes[0].nodes.len().to_u32()
+            if to < 16 || to > t.lanes[0].nodes.len().to_u32() - 14 { side = t.lanes[k].side * (n.wide + 3.0) }
+        }
+    }
+    let p = n.at.plus(left_of(n.yaw), side)
+    let to = std.f32.atan2(p.x - c.at.x, p.z - c.at.z)
+    let x = rk.clamp(rk.turn_to(c.yaw, to) * 3.2, -1.0, 1.0)
+    let h = Steer { x, go: true }
+    // A long bend is good for a drift.
+    if c.drift != 0.0 {
+        c.mind.held += dt
+        let same = bow * c.drift
+        h.drift = same > 0.008 && c.mind.held < 3.2 && std.f32.abs(c.foot.side) < c.foot.wide - 1.2
+        h.x = rk.clamp(x * 1.4, -1.0, 1.0)
+    } else {
+        c.mind.held = 0.0
+        if c.skill > 0.35 && std.f32.abs(bow) > 0.021 && c.speed > 19.0 && !c.air && x * bow > 0.0 && std.f32.abs(x) > 0.3 { h.drift = dice < c.skill * dt * 9.0; if h.drift { h.x = if bow > 0.0 { 1.0 } else { -1.0 } } }
+    }
+    c.mind.wait -= dt
+    if c.item != .Nothing && c.roll <= 0.0 && c.mind.wait <= 0.0 {
+        h.use_ = match c.item {
+            .Spring => c.boost <= 0.0 && std.f32.abs(bow) < 0.015
+            .Balloon => std.f32.abs(bow) < 0.03
+            .Marble => c.place > 1 && std.f32.abs(bow) < 0.012
+            _ => true
+        }
+        c.mind.wait = 0.4
+    }
+    h
+}

@@ -1,0 +1,138 @@
+/// One track on the graphics card: its pieces, the floor, the room around it, and the lamps.
+namespace game
+
+/// The things that all tracks use. They stay on the graphics card.
+struct Props {
+    cars: Vec<b2d.Mesh>, tops: Vec<b2d.Mesh>, mids: Vec<b2d.Mesh>, far: Vec<b2d.Mesh>, wheels: Vec<b2d.Mesh>, marbles: Vec<b2d.Mesh>, sweets: Vec<b2d.Mesh>
+    ghosts: Vec<b2d.Mesh>, veils: Vec<b2d.Mesh>, steps: Vec<b2d.Mesh>, table: b2d.Mesh, trophy: b2d.Mesh
+    dot: b2d.Image, key: b2d.Mesh, box: b2d.Mesh, star: b2d.Mesh, pad: b2d.Mesh, beam: b2d.Mesh, balloon: b2d.Mesh, flame: b2d.Mesh, spring: b2d.Mesh, torch: b2d.Mesh, rope: Rope, water: Rope
+}
+
+fn Props.load(mut g: b2d.Game) -> Props needs { b2d.Host } fails { b2d.Error } {
+    let m = Models.load("models.png")?
+    let toy = b2d.Look { rim: 0.45, gloss: 0.3 }
+    let (cars, tops, mids, far, wheels, marbles, sweets): (Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>) = ([], [], [], [], [], [], [])
+    for i in 0..CARS {
+        cars.push(m.mesh(mut g, "car${i}", toy)?)
+        tops.push(m.mesh(mut g, "top${i}", toy)?)
+        mids.push(m.mesh(mut g, "mid${i}", b2d.Look { rim: 0.45 })?)
+        far.push(m.mesh(mut g, "far${i}", b2d.Look { rim: 0.3 })?)
+        wheels.push(m.mesh(mut g, "wheel${i}", b2d.Look { rim: 0.3 })?)
+    }
+    let (ghosts, veils, steps): (Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>) = ([], [], [])
+    for i in 0..CARS { veils.push(m.mesh(mut g, "mid${i}", b2d.Look { cover: .Clear, rim: 0.5 })?) }
+    for i in 0..CARS { ghosts.push(m.mesh(mut g, "mid${i}", b2d.Look { cover: .Add, glow: 0.6, rim: 0.8 })?) }
+    for i in 0..3u32 { steps.push(m.mesh(mut g, "step${i}", b2d.Look { rim: 0.3, glow: 0.35 })?) }
+    for i in 0..4u32 { marbles.push(m.mesh(mut g, "marble${i}", toy)?) }
+    for i in 0..3u32 { sweets.push(m.mesh(mut g, "sweet${i}", toy)?) }
+    Props {
+        cars: move cars, tops: move tops, mids: move mids, far: move far, wheels: move wheels, marbles: move marbles, sweets: move sweets, ghosts: move ghosts, veils: move veils, steps: move steps, table: m.mesh(mut g, "table", toy)?, trophy: m.mesh(mut g, "trophy", b2d.Look { rim: 0.6, gloss: 0.6, glow: 0.25 })?, dot: g.soft_dot(), key: m.mesh(mut g, "key", toy)?, box: m.mesh(mut g, "box", toy)?
+        star: m.mesh(mut g, "star", b2d.Look { glow: 0.75, rim: 0.4 })?, pad: m.mesh(mut g, "pad", b2d.Look { glow: 1.0 })?, beam: cone(mut g), balloon: m.mesh(mut g, "balloon", toy)?
+        flame: m.mesh(mut g, "flame", b2d.Look { glow: 1.0, cover: .Add })?, spring: m.mesh(mut g, "spring", toy)?, torch: m.mesh(mut g, "torch", toy)?, rope: Rope.new(mut g), water: Rope.water(mut g)
+    }
+}
+/// The light of a lamp on the ground in front of a car.
+fn cone(mut g: b2d.Game) -> b2d.Mesh needs { b2d.Host } {
+    let px: Vec<u8> = Vec.with_capacity(64 * 64 * 4)
+    for y in 0..64u32 { for x in 0..64u32 {
+        let far = 1.0 - (y.to_f32() + 0.5) / 64.0
+        let wide = 0.16 + 0.8 * far
+        let side = std.f32.abs((x.to_f32() + 0.5) / 32.0 - 1.0) / wide
+        let k = rk.smooth(1.0 - side) * rk.smooth(rk.min(1.0, far * 9.0)) * (1.0 - far) * (1.0 - far * 0.3)
+        let v = (rk.clamp(k, 0.0, 1.0) * 255.0).to_u8()
+        px.push(v); px.push(v); px.push(v); px.push(255)
+    } }
+    let image = g.make_texture(64, 64, move px, b2d.Coat { repeat: false })
+    let s = b2d.Shape3 {}
+    s.quad(b2d.v3(3.4, 0.0, 0.0), b2d.v3(-3.4, 0.0, 0.0), b2d.v3(-3.4, 0.0, 13.0), b2d.v3(3.4, 0.0, 13.0), 0xFFFFFFFF)
+    for i in 0..4u64 { s.points[i].u = if i == 0 || i == 3 { 1.0 } else { 0.0 }; s.points[i].v = if i < 2 { 1.0 } else { 0.0 }; s.points[i].ny = 1.0 }
+    // The front of the surface looks up.
+    s.order = [0, 2, 1, 0, 3, 2]
+    g.make_mesh(s, b2d.Look { image: .Some(image), cover: .Add, glow: 1.0, on_ground: true, both_sides: true })
+}
+
+struct Stage { n: u32, air: Air, pieces: Vec<b2d.Mesh>, parts: Vec<b2d.Mesh>, names: Vec<str>, homes: Vec<b2d.V3>, floor: Option<b2d.Mesh>, sky: Vec<b2d.Mesh>, images: Vec<b2d.Image> }
+
+fn Stage.new(mut g: b2d.Game, t: Track, n: u32) -> Stage needs { b2d.Host } fails { b2d.Error } {
+    let s = Stage { n, air: air_of(n), pieces: [], parts: [], names: [], homes: [], floor: .None, sky: [], images: [] }
+    for q in t.marks { if q.0.starts_with("part_") { s.names.push(q.0.replace("part_", "")); s.homes.push(b2d.v3(q.1[0], q.1[1], q.1[2])) } }
+    let r = Reader.open("map_${n}.png")?
+    let many = r.u16()
+    let scale = r.u16().to_f32()
+    for _ in 0..many {
+        let kind = r.u8()
+        let m = g.make_mesh(r.shape(scale), b2d.Look { glow: 1.0 })
+        if kind == 2 { s.parts.push(m); continue }
+        g.far(m, b2d.Far { end: if kind == 1 { s.air.end * 1.3 } else if kind == 3 { 130.0 } else { 85.0 } })
+        s.pieces.push(m)
+    }
+    if t.floor.len() > 4 {
+        let image = g.load_texture("floor_${n}.webp", b2d.Coat { repeat: false, slant: 4.0 })?
+        s.images.push(image)
+        let (x0, z0, x1, z1, y) = (t.floor[0], t.floor[1], t.floor[2], t.floor[3], t.floor[4])
+        let f = b2d.Shape3 {}
+        f.quad(b2d.v3(x0, y, z1), b2d.v3(x1, y, z1), b2d.v3(x1, y, z0), b2d.v3(x0, y, z0), 0xFFFFFFFF)
+        for i in 0..4u64 { f.points[i].u = if i == 1 || i == 2 { 1.0 } else { 0.0 }; f.points[i].v = if i < 2 { 1.0 } else { 0.0 } }
+        s.floor = .Some(g.make_mesh(f, b2d.Look { image: .Some(image), glow: 1.0 }))
+    }
+    let far = g.load_texture("room_${n}.webp", b2d.Coat { repeat: true })?
+    s.images.push(far)
+    s.sky.push(g.make_mesh(dome(), b2d.Look { image: .Some(far), glow: 1.0, fog: false, both_sides: true }))
+    s
+}
+/// A large ball around the camera with the picture of the room. The middle of the picture is the way to z.
+fn dome() -> b2d.Shape3 {
+    let s = b2d.Shape3 {}
+    let (around, rows): (u32, u32) = (28, 16)
+    for r in 0..rows + 1 { for i in 0..around + 1 {
+        let (u, v) = (i.to_f32() / around.to_f32(), r.to_f32() / rows.to_f32())
+        let (a, b) = ((0.5 - u) * PI * 2.0, (0.5 - v) * PI)
+        let flat = std.f32.cos(b)
+        let _ = s.point(b2d.Vertex { x: std.f32.sin(a) * flat * 900.0, y: std.f32.sin(b) * 900.0, z: std.f32.cos(a) * flat * 900.0, ny: 1.0, u, v, color: 0xFFFFFFFF })
+    } }
+    for r in 0..rows { for i in 0..around {
+        let a = r * (around + 1) + i
+        for k in [a, a + 1, a + around + 2, a, a + around + 2, a + around + 1] { s.order.push(k) }
+    } }
+    s
+}
+/// Give the memory of a track back.
+fn Stage.free(mut s: Stage, mut g: b2d.Game) needs { b2d.Host } {
+    for m in s.pieces { g.free_mesh(m) }
+    for m in s.parts { g.free_mesh(m) }
+    if s.floor is .Some(m) { g.free_mesh(m) }
+    for m in s.sky { g.free_mesh(m) }
+    for i in s.images { g.free_image(i) }
+    s.pieces.clear()
+    s.parts.clear()
+    s.floor = .None
+    s.sky.clear()
+    s.images.clear()
+}
+fn Stage.light(s: Stage, mut g: b2d.Game) {
+    g.sun(b2d.Sun { way: s.air.sun.unit(), color: s.air.light, sky: s.air.around, ground: s.air.around.mix(b2d.hex(0x000000), 0.35), soft: 0.2, rim: b2d.hex(0xBFD2FF) })
+    g.fog(b2d.Fog { color: s.air.fog, start: s.air.start, end: s.air.end, most: s.air.most })
+}
+fn Stage.draw(s: Stage, mut g: b2d.Game, t: Track, p: Props, eye: b2d.V3, time: f32) needs { b2d.Host } {
+    for m in s.sky { g.mesh(m, b2d.Place3 { at: eye }) }
+    if s.floor is .Some(m) { g.mesh(m, b2d.Place3 {}) }
+    for m in s.pieces { g.mesh(m, b2d.Place3 {}) }
+    // The arrows on the road shine in turn.
+    let pads: Vec<b2d.Place3> = []
+    let k = 0.75 + 0.25 * std.f32.sin(time * 9.0)
+    for q in t.pads { pads.push(b2d.Place3 { at: q.at.add(b2d.v3(0.0, 0.05, 0.0)), turn: b2d.Turn.angles(q.yaw, 0.0, 0.0), tint: b2d.Color { r: k, g: k, b: k }.bits() }) }
+    if pads.len() > 0 { g.meshes(p.pad, pads) }
+}
+/// The soft lights around the lamps, all in one draw.
+fn Stage.glow(s: Stage, mut g: b2d.Game, t: Track, p: Props, eye: b2d.V3, time: f32) needs { b2d.Host } {
+    let spots: Vec<b2d.Spot3> = []
+    for i in 0..t.glows.len() {
+        let q = t.glows[i]
+        let far = q.at.far(eye)
+        if far > 190.0 || far < 1.5 { continue }
+        let k = (0.8 + 0.2 * std.f32.sin(time * 2.0 + i.to_f32() * 1.7)) * rk.clamp((190.0 - far) / 60.0, 0.0, 1.0) * rk.clamp((far - 1.5) / 5.0, 0.0, 1.0)
+        spots.push(b2d.Spot3 { at: q.at, size: q.size, tint: b2d.Color { r: q.color.r * k, g: q.color.g * k, b: q.color.b * k }.bits() })
+    }
+    if spots.len() > 0 { g.sprites(b2d.Look { image: .Some(p.dot.anchored(0.5, 0.5)), cover: .Add, glow: 1.0, fog: false }, .Camera, spots) }
+}
+

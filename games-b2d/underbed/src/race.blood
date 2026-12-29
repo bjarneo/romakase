@@ -1,0 +1,357 @@
+/// One race: eight cars, the things from the boxes, laps and places.
+namespace game
+
+@derive(Copy, Eq)
+enum Mode { Cup, Single, Clock, Demo }
+
+@derive(Copy, Eq)
+enum What {
+    Count, Go, Jump, Land, Wall, Boost, Level, Fall, Hop, Back, Bump, Box, Give, Throw, Spring, Drop, Float, Light, Hit, Stick, Star, Lap, Last, Finish, Tail, Pad, Pop
+}
+/// Something that happened, for the sounds, the sparks and the words.
+@derive(Copy)
+struct Event { what: What, who: u32, hard: f32 = 0.0, at: b2d.V3 = b2d.V3 { x: 0.0, y: 0.0, z: 0.0 } }
+
+/// A marble that rolls along the road.
+@derive(Copy)
+struct Marble { foot: Foot, at: b2d.V3, side: f32, age: f32, by: u32, tone: u32, vy: f32 }
+/// A sticky sweet on the road.
+@derive(Copy)
+struct Sweet { at: b2d.V3, age: f32, by: u32, left: u32, tone: u32 }
+
+const CARS: u32 = 8
+const LAPS: i32 = 3
+/// The points of a cup, from the first place to the last one.
+const POINTS: [u32; 8] = [10, 8, 6, 5, 4, 3, 2, 1]
+
+struct Race {
+    mode: Mode
+    n: u32
+    /// 0 drives alone for small children, 1 is normal, and 2 is fast.
+    level: u32
+    cars: Vec<Car>
+    laps: i32
+    /// Before the start, this counts down to 0.
+    wait: f32
+    clock: f32 = 0.0
+    age: f32 = 0.0
+    over: bool = false
+    evs: Vec<Event>
+    /// The seconds until each box comes back.
+    boxes: Vec<f32>
+    /// The stars of this track that the player has now, as bits.
+    stars: u32 = 0
+    marbles: Vec<Marble>
+    sweets: Vec<Sweet>
+    dice: b2d.Random
+    /// The cars in the order in which they came in.
+    order: Vec<u32>
+    lap_from: f32 = 0.0
+    best_lap: f32 = 0.0
+    movers: Movers
+    /// Where the player was, for the ghost of a time race: five places in each second.
+    path: Vec<b2d.V3>
+    turns: Vec<f32>
+}
+
+fn Race.new(t: Track, n: u32, mode: Mode, level: u32, who: u32, seed: u64) -> Race {
+    let cars: Vec<Car> = []
+    let many: u32 = if mode == .Clock { 1 } else { CARS }
+    let dice = b2d.Random.new(seed)
+    // The other cars in another order each time.
+    let kinds: Vec<u32> = []
+    for i in 0..CARS { if i != who { kinds.push(i) } }
+    for i in 0..kinds.len() { let j = i + dice.below(kinds.len() - i); let k = kinds[i]; kinds[i] = kinds[j]; kinds[j] = k }
+    // The player starts in the fifth place.
+    let grid: [u32; 8] = [4, 0, 1, 2, 3, 5, 6, 7]
+    for i in 0..many {
+        let q = if mode == .Clock { 0u32 } else { grid[i.to_u64()] }
+        let side: f32 = if q % 2 == 0 { 2.3 } else { -2.3 }
+        let (at, yaw) = t.spot(-6.0 - q.to_f32() * 3.4, side, 0.0)
+        let node = ((((t.start - 6.0 - q.to_f32() * 3.4) / STEP).to_i32() + t.lanes[0].nodes.len().to_i32()) % t.lanes[0].nodes.len().to_i32()).to_u32()
+        let bot = i > 0 || mode == .Demo
+        let kind = if i == 0 { who } else { kinds[(i - 1).to_u64()] }
+        let skill = if bot { 0.42 + 0.08 * (i % 7).to_f32() } else { 0.0 }
+        let c = Car { who: i, kind, good: GOOD[kind.to_u64()], at, foot: t.lanes[0].foot(0, at, node), yaw, go: yaw, skill, helped: !bot && level == 0 }
+        c.at.y = c.foot.y
+        c.far = t.far(c.foot)
+        c.lap = -1
+        c.way_far = c.far - t.long()
+        c.place = q + 1
+        c.light = t.lanes[0].nodes[node.to_u64()].light
+        c.mind.line = [0.0f32, -0.8, 0.6, -0.3, 0.9, 0.2, -0.6, 0.4][i.to_u64()]
+        cars.push(c)
+    }
+    Race {
+        mode, n, level, cars: move cars, laps: if mode == .Demo { 999 } else { LAPS }, wait: if mode == .Demo { 0.6 } else { 3.9 }, evs: [], boxes: Vec.filled<f32>(t.boxes.len(), 0.0), marbles: [], sweets: [], dice, order: []
+        movers: Movers.new(t, n), path: [], turns: []
+    }
+}
+
+fn Race.tell(mut r: Race, what: What, i: u64) { r.evs.push(Event { what, who: r.cars[i].who, hard: r.cars[i].hard, at: r.cars[i].at }) }
+
+fn Race.step(mut r: Race, t: Track, hand: Steer, dt: f32) {
+    r.movers.step(t, r.clock + r.age, dt)
+    if r.wait > 0.0 {
+        let was = std.f32.ceil(r.wait)
+        r.wait -= dt
+        for i in 0..r.cars.len() { r.cars[i].looks(t, Steer { x: if i == 0 { hand.x } else { 0.0 } }, dt); r.cars[i].clock += dt }
+        if r.wait <= 0.0 { r.evs.push(Event { what: .Go, who: 0 }); if hand.go && r.level > 0 { r.cars[0].speed = 14.0 } } else if std.f32.ceil(r.wait) != was && r.wait < 3.0 { r.evs.push(Event { what: .Count, who: 0, hard: std.f32.ceil(r.wait) }) }
+        return
+    }
+    if !r.over { r.clock += dt } else { r.age += dt }
+    let long = t.long()
+    let me = r.cars[0].way_far
+    for i in 0..r.cars.len() {
+        let bot = r.cars[i].skill > 0.0
+        let h = hand
+        if bot || r.cars[i].done {
+            if bot { r.cars[i].pace = r.pace(i, r.cars[i].way_far - me) }
+            let c = r.cars[i]
+            if r.cars[i].skill == 0.0 { r.cars[i].skill = 0.5; r.cars[i].helped = false }
+            let q = r.dice.range(0.0, 1.0)
+            h = r.cars[i].think(t, dt, q)
+            if c.done && r.cars[i].speed > 22.0 { h.go = false }
+        } else if r.cars[i].helped { h.go = true; h.brake = false }
+        if r.cars[i].item != .Nothing && r.cars[i].roll <= 0.0 && h.use_ && r.cars[i].can_steer() { r.use_item(t, i) }
+        r.cars[i].step(t, h, dt)
+        r.said(i)
+        r.touch(t, i, dt)
+        r.lap(t, i, long)
+    }
+    r.bump()
+    r.roll_marbles(t, dt)
+    r.stick(dt)
+    r.places()
+    if (r.path.len().to_f32()) * 0.2 <= r.clock && !r.over { r.path.push(r.cars[0].at); r.turns.push(r.cars[0].yaw) }
+}
+
+/// How fast a computer player may go, so that a race stays a race. `ahead` is its way to the player.
+fn Race.pace(r: Race, i: u64, ahead: f32) -> f32 {
+    let s = r.cars[i].skill
+    let base = match r.level { 0 => 0.70 + 0.16 * s, 1 => 0.79 + 0.15 * s, _ => 0.92 + 0.10 * s }
+    if r.mode == .Demo { return 0.9 + 0.1 * s }
+    // Who is far in front waits, and who is far behind comes near, so that a race always has company.
+    let (wait, least, come, most): (f32, f32, f32, f32) = match r.level { 0 => (0.0018, 0.76, 0.003, 1.07), 1 => (0.0034, 0.68, 0.006, 1.17), _ => (0.0011, 0.93, 0.005, 1.14) }
+    if ahead > 0.0 { return base * rk.max(1.0 - ahead * wait, least) }
+    base * rk.clamp(1.0 + (-ahead - 10.0) * come, 1.0, most)
+}
+
+/// Turn what a car said into events.
+fn Race.said(mut r: Race, i: u64) {
+    let said = r.cars[i].said
+    if said == 0 { return }
+    r.cars[i].said = 0
+    for (bit, what) in [(SAID_JUMP, What.Jump), (SAID_LAND, What.Land), (SAID_WALL, What.Wall), (SAID_BOOST, What.Boost), (SAID_LEVEL, What.Level), (SAID_FALL, What.Fall), (SAID_HOP, What.Hop), (SAID_BACK, What.Back)] { if said & bit != 0 { r.tell(what, i) } }
+}
+
+/// Boxes, arrows, stars, and the things that move over the road.
+fn Race.touch(mut r: Race, t: Track, i: u64, dt: f32) {
+    let c = r.cars[i]
+    if c.roll > 0.0 { r.cars[i].roll -= dt; if r.cars[i].roll <= 0.0 { r.tell(.Give, i) } }
+    if r.mode != .Clock {
+        for k in 0..t.boxes.len() {
+            if i == 0 { r.boxes[k] = rk.max(0.0, r.boxes[k] - dt) }
+            if r.boxes[k] > 0.0 { continue }
+            let d = c.at.sub(t.boxes[k])
+            if d.x * d.x + d.z * d.z < 3.6 && std.f32.abs(d.y + 1.0) < 2.6 {
+                r.boxes[k] = 3.5
+                r.evs.push(Event { what: .Box, who: c.who, at: t.boxes[k] })
+                if r.cars[i].item == .Nothing { r.cars[i].item = r.gift(c.place); r.cars[i].roll = if i == 0 { 0.9 } else { 0.4 }; r.cars[i].mind.wait = r.dice.range(0.8, 4.5) }
+            }
+        }
+    }
+    for p in t.pads {
+        let d = c.at.sub(p.at)
+        let f = way(p.yaw)
+        if std.f32.abs(d.y) < 1.2 && std.f32.abs(d.x * f.x + d.z * f.z) < 2.4 && std.f32.abs(d.x * f.z - d.z * f.x) < 2.1 && c.boost < 0.55 && c.can_steer() {
+            r.cars[i].give_boost(0.95)
+            r.cars[i].said = r.cars[i].said & ~SAID_BOOST
+            r.tell(.Pad, i)
+        }
+    }
+    if i == 0 && r.mode != .Demo {
+        for k in 0..t.stars.len() {
+            if r.stars & (1 << k.to_u32()) != 0 { continue }
+            if t.stars[k].far(c.at.add(b2d.v3(0.0, 0.8, 0.0))) < 2.3 { r.stars |= 1 << k.to_u32(); r.evs.push(Event { what: .Star, who: 0, at: t.stars[k], hard: k.to_f32() }) }
+        }
+    }
+    if r.cars[i].lift > 0.0 || c.balloon > 0.0 { return }
+    for b in r.movers.bumps {
+        let d = c.at.sub(b.at)
+        if std.f32.abs(d.y) > b.high || d.x * d.x + d.z * d.z > (b.r + 1.0) * (b.r + 1.0) { continue }
+        if b.up > 0.0 {
+            // It throws the car up, and nothing bad happens.
+            if !c.air || c.vy < 2.0 { r.cars[i].vy = b.up; r.cars[i].air = true; r.cars[i].air_t = 0.0; r.cars[i].at.y += 0.3; r.cars[i].speed = rk.max(c.speed, 24.0); r.tell(.Spring, i) }
+            continue
+        }
+        if r.cars[i].hit(b.spin) {
+            let away = b2d.v3(d.x, 0.0, d.z).unit()
+            r.cars[i].push = r.cars[i].push.add(b.push).plus(away, 6.0)
+            r.cars[i].hard = 1.0
+            r.tell(.Tail, i)
+        }
+    }
+}
+
+/// What a box gives: a car far behind gets better things.
+fn Race.gift(mut r: Race, place: u32) -> Item {
+    let q = r.dice.range(0.0, 1.0)
+    let back = (place - 1).to_f32() / 7.0
+    if place == 1 { return if q < 0.42 { .Sweet } else if q < 0.75 { .Spring } else { .Torch } }
+    if q < 0.34 { .Marble } else if q < 0.34 + 0.3 * back { .Balloon } else if q < 0.66 + 0.12 * back { .Spring } else if q < 0.86 { .Torch } else { .Sweet }
+}
+
+fn Race.use_item(mut r: Race, t: Track, i: u64) {
+    let c = r.cars[i]
+    r.cars[i].item = .Nothing
+    match c.item {
+        .Marble => {
+            r.marbles.push(Marble { foot: c.foot, at: c.at.plus(way(c.yaw), 2.4).add(b2d.v3(0.0, 0.7, 0.0)), side: c.foot.side, age: 0.0, by: c.who, tone: (r.marbles.len() % 4).to_u32(), vy: 0.0 })
+            r.tell(.Throw, i)
+        }
+        .Spring => {
+            r.cars[i].vy = 12.5
+            r.cars[i].air = true
+            r.cars[i].air_t = 0.0
+            r.cars[i].at.y += 0.1
+            r.cars[i].give_boost(1.0)
+            r.cars[i].said = r.cars[i].said & ~SAID_BOOST
+            r.cars[i].jolt(6.0)
+            r.tell(.Spring, i)
+        }
+        .Sweet => {
+            let at = c.at.plus(way(c.yaw), -2.8)
+            let f = t.follow(c.foot, at)
+            if !f.hole { r.sweets.push(Sweet { at: b2d.v3(at.x, f.y, at.z), age: 0.0, by: c.who, left: 2, tone: (r.sweets.len() % 3).to_u32() }) }
+            r.tell(.Drop, i)
+        }
+        .Balloon => { r.cars[i].balloon = 3.2; r.cars[i].drift = 0.0; r.tell(.Float, i) }
+        .Torch => { r.cars[i].torch = 7.0; r.cars[i].mind.short = true; r.tell(.Light, i) }
+        .Nothing => {}
+    }
+}
+
+fn Race.roll_marbles(mut r: Race, t: Track, dt: f32) {
+    let k: u64 = 0
+    while k < r.marbles.len() {
+        let m = r.marbles[k]
+        m.age += dt
+        let old = m.at
+        // It rolls along the road, and goes softly to the next car in front.
+        let near: f32 = 60.0
+        for i in 0..r.cars.len() {
+            if r.cars[i].who == m.by || r.cars[i].lift > 0.0 { continue }
+            let ahead = r.cars[i].far - t.far(m.foot)
+            if ahead > 0.0 && ahead < near && r.cars[i].foot.lane == m.foot.lane { near = ahead; m.side += (r.cars[i].foot.side - m.side) * rk.ease(2.4, dt) }
+        }
+        let f = way(m.foot.yaw)
+        m.at = m.at.plus(f, 47.0 * dt)
+        m.at = m.at.plus(left_of(m.foot.yaw), (m.side - m.foot.side) * rk.ease(6.0, dt))
+        m.foot = t.follow(m.foot, m.at)
+        let floor = m.foot.y + 0.7
+        m.vy -= PULL * dt
+        m.at.y += m.vy * dt
+        if !m.foot.hole && m.at.y <= floor { m.vy = rk.max(0.0, (floor - old.y) / dt * 0.6); if m.vy > 12.0 { m.vy = 12.0 }; m.at.y = floor }
+        let gone = m.age > 4.5 || m.at.y < floor - 12.0
+        for i in 0..r.cars.len() {
+            let c = r.cars[i]
+            if gone || c.who == m.by && m.age < 1.5 || c.lift > 0.0 { continue }
+            if c.at.add(b2d.v3(0.0, 0.7, 0.0)).far(m.at) < 1.8 {
+                gone = true
+                if r.cars[i].hit(1.0) { r.cars[i].push = r.cars[i].push.plus(f, 7.0); r.cars[i].hard = 0.8; r.tell(.Hit, i) } else { r.tell(.Bump, i) }
+            }
+        }
+        if gone { r.evs.push(Event { what: .Pop, who: m.by, at: m.at }); let _ = try r.marbles.swap_remove(k); continue }
+        r.marbles[k] = m
+        k += 1
+    }
+}
+
+fn Race.stick(mut r: Race, dt: f32) {
+    let k: u64 = 0
+    while k < r.sweets.len() {
+        r.sweets[k].age += dt
+        let s = r.sweets[k]
+        for i in 0..r.cars.len() {
+            let c = r.cars[i]
+            if s.age < 0.7 && c.who == s.by || c.slow > 0.0 || c.air || c.lift > 0.0 || c.spin != 0.0 { continue }
+            if c.at.far(s.at) < 1.9 && r.sweets[k].left > 0 { r.cars[i].slow = 1.5; r.cars[i].drift = 0.0; r.cars[i].boost = 0.0; r.cars[i].jolt(-3.0); r.sweets[k].left -= 1; r.tell(.Stick, i) }
+        }
+        if s.age > 24.0 || r.sweets[k].left == 0 { let _ = try r.sweets.swap_remove(k); continue }
+        k += 1
+    }
+}
+
+/// Cars push each other. A heavy one pushes more.
+fn Race.bump(mut r: Race) {
+    for i in 0..r.cars.len() { for j in i + 1..r.cars.len() {
+        let d = r.cars[j].at.sub(r.cars[i].at)
+        if std.f32.abs(d.y) > 1.6 || d.x * d.x + d.z * d.z > 4.6 { continue }
+        let far = std.f32.hypot(d.x, d.z)
+        if far < 0.01 { continue }
+        let n = b2d.v3(d.x / far, 0.0, d.z / far)
+        let over = 2.14 - far
+        if over <= 0.0 { continue }
+        let (a, b) = (r.cars[i].good.3, r.cars[j].good.3)
+        let k = b / (a + b)
+        r.cars[i].at = r.cars[i].at.plus(n, -over * k)
+        r.cars[j].at = r.cars[j].at.plus(n, over * (1.0 - k))
+        let va = way(r.cars[i].go).mul(r.cars[i].speed)
+        let vb = way(r.cars[j].go).mul(r.cars[j].speed)
+        let into = va.sub(vb).dot(n)
+        let hard = rk.clamp(into, 1.5, 9.0)
+        r.cars[i].push = r.cars[i].push.plus(n, -hard * k * 0.9)
+        r.cars[j].push = r.cars[j].push.plus(n, hard * (1.0 - k) * 0.9)
+        if into > 2.5 { r.cars[i].hard = rk.min(1.0, into / 12.0); r.cars[i].jolt(-1.5); r.cars[j].jolt(-1.5); r.tell(.Bump, i) }
+    } }
+}
+
+fn Race.lap(mut r: Race, t: Track, i: u64, long: f32) {
+    let c = r.cars[i]
+    let total = c.lap.to_f32() * long + c.far
+    let lap = c.lap
+    if total - c.way_far < -long * 0.5 { lap += 1 } else if total - c.way_far > long * 0.5 { lap -= 1 }
+    r.cars[i].way_far = lap.to_f32() * long + c.far
+    if lap == c.lap { return }
+    r.cars[i].lap = lap
+    if lap <= c.best && lap > 0 || lap < c.lap || c.done { return }
+    r.cars[i].best = rk.max(lap.to_f32(), 0.0).to_i32()
+    if lap >= 1 && i == 0 && r.mode != .Demo {
+        let time = r.clock - r.lap_from
+        if r.best_lap == 0.0 || time < r.best_lap { r.best_lap = time }
+    }
+    if i == 0 { r.lap_from = r.clock }
+    // In each lap, one of four computer players tries the short way.
+    if i != 0 || r.mode == .Demo { r.cars[i].mind.short = r.dice.chance(0.25) }
+    if lap >= r.laps {
+        r.cars[i].done = true
+        r.cars[i].time = r.clock
+        r.order.push(r.cars[i].who)
+        r.cars[i].place = r.order.len().to_u32()
+        if i == 0 { r.over = true; r.tell(.Finish, 0) }
+    } else if i == 0 && lap > 0 { r.tell(if lap + 1 == r.laps { .Last } else { .Lap }, 0) }
+}
+
+fn Race.places(mut r: Race) {
+    for i in 0..r.cars.len() {
+        if r.cars[i].done { continue }
+        let n: u32 = 1
+        for j in 0..r.cars.len() { if j != i && (r.cars[j].done || r.cars[j].way_far > r.cars[i].way_far) { n += 1 } }
+        r.cars[i].place = n
+    }
+}
+
+/// The cars from the first to the last one, as they are now.
+fn Race.table(r: Race) -> Vec<u32> {
+    let to = Vec.filled<u32>(r.cars.len(), 0)
+    for i in 0..r.cars.len() { to[(r.cars[i].place - 1).to_u64()] = i.to_u32() }
+    to
+}
+
+/// 83.42 seconds are 1:23.4.
+fn clock_text(t: f32) -> str {
+    let h = (t * 10.0 + 0.5).to_u32()
+    let (m, s, q) = (h / 600, h / 10 % 60, h % 10)
+    "${m}:${if s < 10 { "0" } else { "" }}${s}.${q}"
+}

@@ -1,0 +1,50 @@
+/// The eight tracks and the eight cars: names, colours, and how good they are.
+namespace game
+
+const MAPS: u32 = 8
+
+/// The light and the air of a track. The things themselves have their light already.
+@derive(Copy)
+struct Air {
+    /// The colour of far things, and where they go.
+    fog: b2d.Color
+    start: f32
+    end: f32
+    most: f32
+    /// The main light for the cars: its direction and its colour, and the light from all sides.
+    sun: b2d.V3
+    light: b2d.Color
+    around: b2d.Color
+    /// Dust, snow or steam in the air.
+    dust: b2d.Color
+    snow: bool
+    /// How fast the dust goes up, or down below 0.
+    rise: f32
+    /// The number of its music.
+    song: u32
+}
+const NAMES: [str; 9] = ["Under the Bed", "Desk Lamp Hill", "Shelf Jump", "Block Castle", "Bath Tub Edge", "Breakfast Club", "Doll House", "Window Sill", "Sunny Rug"]
+
+fn air_of(n: u32) -> Air {
+    let warm = b2d.hex(0xFFC98A)
+    let moon = b2d.hex(0x9CB8FF)
+    let base = Air { fog: b2d.hex(0x141A38), start: 70.0, end: 260.0, most: 0.92, sun: b2d.v3(0.5, 0.8, 0.3), light: warm, around: b2d.hex(0x9098C0), dust: warm, snow: false, rise: 0.25, song: 1 }
+    match n {
+        1 => base
+        2 => Air { fog: b2d.hex(0x1C1E40), sun: b2d.v3(-0.3, 0.9, -0.2), song: 2, ..base }
+        3 => Air { fog: b2d.hex(0x171C40), sun: b2d.v3(-0.5, 0.8, 0.5), light: moon, dust: moon, song: 4, ..base }
+        4 => Air { fog: b2d.hex(0x171C40), sun: b2d.v3(-0.5, 0.8, -0.3), song: 4, ..base }
+        5 => Air { fog: b2d.hex(0x1A3450), sun: b2d.v3(0.3, 0.9, 0.3), dust: b2d.hex(0xA8E0FF), rise: 0.9, song: 3, ..base }
+        6 => Air { fog: b2d.hex(0x2A2036), sun: b2d.v3(0.2, 0.95, 0.1), song: 3, ..base }
+        7 => Air { fog: b2d.hex(0x1A1C40), sun: b2d.v3(-0.4, 0.8, 0.5), song: 2, ..base }
+        8 => Air { fog: b2d.hex(0x24386C), start: 80.0, end: 330.0, sun: b2d.v3(-0.2, 0.6, 0.8), light: b2d.hex(0xC4D4FF), around: b2d.hex(0xA0ACD8), dust: b2d.hex(0xE8F0FF), snow: true, rise: -2.6, song: 1, ..base }
+        _ => Air { fog: b2d.hex(0xF3D9B0), start: 120.0, end: 420.0, most: 0.7, sun: b2d.v3(0.6, 0.7, 0.4), light: b2d.hex(0xFFE6B8), around: b2d.hex(0xB8B4C8), dust: b2d.hex(0xFFE9B0), song: 5, ..base }
+    }
+}
+
+const CAR_NAMES: [str; 8] = ["Tin Racer", "Wooden Bus", "Wind-up Mouse", "Brick Truck", "Sock Car", "Robo Roller", "Moon Rocket", "Bath Duck"]
+/// How good each car is: speed, turns, start, weight.
+const GOOD: [(f32, f32, f32, f32); 8] = [
+    (1.0, 1.0, 1.0, 1.0), (1.03, 0.9, 0.88, 1.7), (0.97, 1.14, 1.14, 0.7), (1.02, 0.92, 0.92, 1.9)
+    (0.98, 1.08, 1.06, 0.8), (1.0, 0.97, 1.08, 1.4), (1.045, 0.94, 0.94, 0.9), (0.985, 1.1, 1.0, 0.85)
+]
