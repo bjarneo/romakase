@@ -96,7 +96,10 @@ fn Wall.paint(mut o: Wall, mut g: b2d.Game, a: Art, place: u32, z: f32, off_x: f
     g.circle(0.0, 0.0, r + 5.0)
     g.blend(.Replace)
     g.color(white.with_alpha(0.0))
-    g.circle(0.0, 0.0, r - 3.0)
+    // A polygon and not a circle: with .Replace, the graphics chip of the handheld clears the whole square around a circle.
+    let hole: Vec<f32> = []
+    for i in 0..120u32 { let (s, c) = std.f32.sin_cos(i.to_f32() / 120.0 * PI * 2.0); hole.push(c * (r - 3.0)); hole.push(s * (r - 3.0)) }
+    g.polygon(hole)
     g.blend(.Alpha)
     g.end_canvas()
     g.color(white)
