@@ -107,7 +107,7 @@ if __name__ == "__main__":
     f = a[5] + 38
     t.put(gate(), r.spot(f, 0, -.8), r.turn(f))
     r.under(f - 12, f + 12, 13.5)
-    for x, z, rr, h, roof in ((-106, -52, 11, 46, 0x5B7BE8), (-100, 56, 10, 42, RED), (22, 78 - 12 - 40, 0, 0, None), (74, -66, 11, 46, RED), (66, 18, 9, 38, 0x5B7BE8), (-8, -29, 13, 58, 0xF07BA8)):
+    for x, z, rr, h, roof in ((-106, -52, 11, 46, 0x5B7BE8), (-68, 64, 10, 42, RED), (22, 78 - 12 - 40, 0, 0, None), (74, -66, 11, 46, RED), (66, 18, 9, 38, 0x5B7BE8), (-8, -29, 13, 58, 0xF07BA8)):
         if rr:
             t.put(tower(rr, h, STONE, roof), (x, 0, z), x)
     t.put(tower(7, 74, 0xD5CFF0, 0xF7C948).move((0, 0, 0)), (12, 0, -31))

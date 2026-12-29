@@ -193,7 +193,6 @@ if __name__ == "__main__":
     for f in (w.long * .42, w.long * .58):
         t.put(arch, w.spot(f, 0, -.8), w.turn(f))
     w.under(w.long * .36, w.long * .64, 10.5)
-    t.part("ball", ball(1, SNOW, 12, 8), (at[0] + 6, at[1] + 20, at[2] - 14))
     f = a[12] + 24
     t.mark("snowball", at[0] + 4, at[1] + 40, at[2] - 12, *r.spot(f), np.radians(r.turn(f)))
     f = a[16] + 2

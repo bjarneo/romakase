@@ -27,7 +27,8 @@ fn Eye.follow(mut e: Eye, c: Car, t: Track, dt: f32) {
     let l = t.lanes[c.foot.lane.to_u64()]
     let near = l.next(c.foot.node, if c.done { 3 } else { -(back / STEP).to_i32() })
     let f = l.foot(c.foot.lane, at, near)
-    let free = f.wide - 0.2
+    // It goes as far to the side as the car, so no post or wall beside the road comes near to it.
+    let free = f.wide - 1.3
     let q = l.nodes[f.node.to_u64()]
     if std.f32.abs(f.side) > free && std.f32.abs(f.along) < 4.0 { at = at.plus(left_of(f.yaw), rk.clamp(f.side, -free, free) - f.side) }
     if !f.hole { at.y = rk.max(at.y, q.at.y + 1.7) }

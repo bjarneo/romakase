@@ -50,7 +50,35 @@ fn clear_view(eye: b2d.V3, me: b2d.V3, at: b2d.V3) -> f32 {
     rk.mix(1.0, rk.mix(0.2, 1.0, open), near)
 }
 
-fn Race.draw_cars(r: Race, mut g: b2d.Game, t: Track, p: Props, eye: b2d.V3, time: f32, night: f32) needs { b2d.Host } {
+/// How much of a thing shows, from 0 to 1. `r` is about its size. Nothing may cover the picture: a thing goes away
+/// when it comes near to the camera, or between the camera and the car.
+fn Eye.shows(e: Eye, at: b2d.V3, r: f32) -> f32 {
+    let to = e.look.sub(e.at).mul(0.36)
+    let d = at.sub(e.at)
+    let k = rk.clamp(d.dot(to) / rk.max(to.dot(to), 0.01), 0.0, 1.0)
+    let far = d.sub(to.mul(k)).len() - r
+    rk.smooth(rk.clamp((far - 0.5) / (2.8 - 1.4 * k), 0.0, 1.0))
+}
+/// The same for a small thing on the road. It hides no car, so only the camera counts.
+fn Eye.shows_small(e: Eye, at: b2d.V3, r: f32) -> f32 { rk.smooth(rk.clamp((at.far(e.at) - r - 0.5) / 2.4, 0.0, 1.0)) }
+/// Draw a mesh that shows only in part. `most` is how solid it can be then: little for a form with many layers.
+fn mesh_seen(mut g: b2d.Game, m: b2d.Mesh, q: b2d.Place3, look: b2d.Look, seen: f32, most: f32) needs { b2d.Host } {
+    if seen > 0.97 { g.mesh(m, q); return }
+    if seen < 0.04 { return }
+    g.mesh_as(m, b2d.Place3 { tint: (q.tint & 0x00FFFFFF) | ((seen * most * 255.0).to_u32() << 24), ..q }, b2d.Look { cover: .Clear, ..look })
+}
+/// Draw many copies of a small mesh. Only the ones near the camera need a draw of their own.
+fn meshes_seen(mut g: b2d.Game, m: b2d.Mesh, all: [b2d.Place3], look: b2d.Look, e: Eye, r: f32) needs { b2d.Host } {
+    let solid: Vec<b2d.Place3> = []
+    for q in all {
+        let seen = e.shows_small(q.at, r * q.size)
+        if seen > 0.97 { solid.push(q) } else { mesh_seen(mut g, m, q, look, seen, 0.6) }
+    }
+    if solid.len() > 0 { g.meshes(m, solid) }
+}
+
+fn Race.draw_cars(r: Race, mut g: b2d.Game, t: Track, p: Props, e: Eye, time: f32, night: f32) needs { b2d.Host } {
+    let eye = e.at
     let beams: Vec<b2d.Place3> = []
     let flames: Vec<b2d.Place3> = []
     let balloons: Vec<b2d.Place3> = []
@@ -66,13 +94,15 @@ fn Race.draw_cars(r: Race, mut g: b2d.Game, t: Track, p: Props, eye: b2d.V3, tim
         if seen < 0.6 { g.mesh(p.veils[c.kind.to_u64()], b2d.Place3 { tint: light.with_alpha(rk.min(seen, 0.38)).bits(), ..q }) } else { draw_car(mut g, p, c, q, far) }
         let f = way(c.yaw)
         let m = q.matrix()
-        if c.boost > 0.0 && far < 90.0 && seen > 0.6 {
+        if c.boost > 0.0 && far < 90.0 && seen > 0.6 && (i == 0 || e.shows(c.at, 1.5) > 0.6) {
             let k = rk.min(1.0, c.boost * 3.0) * (0.85 + 0.25 * std.f32.sin(time * 47.0 + i.to_f32()))
             for s in [-0.3f32, 0.3] { flames.push(b2d.Place3 { at: m.point(b2d.v3(s, 0.55, -1.55)), turn: q.turn, size: k * 0.95, tint: b2d.hex(0xFFC890).bits() }) }
         }
         if (c.balloon > 0.0 || c.lift > 0.0) && seen > 0.5 {
             let k = rk.pop(rk.clamp(if c.lift > 0.0 { (1.7 - c.lift) * 4.0 } else { (3.2 - c.balloon) * 4.0 }, 0.0, 1.0))
-            balloons.push(b2d.Place3 { at: m.point(b2d.v3(0.0, 1.0, -0.2)), turn: b2d.Turn.angles(c.yaw + 0.3 * std.f32.sin(time * 2.0), 0.0, 0.1 * std.f32.sin(time * 3.1)), size: k })
+            let at = b2d.Place3 { at: m.point(b2d.v3(0.0, 1.0, -0.2)), turn: b2d.Turn.angles(c.yaw + 0.3 * std.f32.sin(time * 2.0), 0.0, 0.1 * std.f32.sin(time * 3.1)), size: k }
+            let near = e.shows(at.at.add(b2d.v3(0.0, 3.8 * k, 0.0)), 1.5)
+            if near > 0.97 { balloons.push(at) } else { mesh_seen(mut g, p.balloon, at, TOY, near, 0.6) }
         }
         if c.torch > 0.0 && far < 60.0 && seen > 0.6 { g.mesh(p.torch, b2d.Place3 { at: m.point(b2d.v3(0.0, 1.9, 0.2)), turn: q.turn, size: 0.75 }) }
         if c.foot.hole { continue }
@@ -91,7 +121,8 @@ fn Race.draw_cars(r: Race, mut g: b2d.Game, t: Track, p: Props, eye: b2d.V3, tim
 }
 
 /// Boxes, stars, marbles and sweets.
-fn Race.draw_things(r: Race, mut g: b2d.Game, t: Track, p: Props, eye: b2d.V3, time: f32) needs { b2d.Host } {
+fn Race.draw_things(r: Race, mut g: b2d.Game, t: Track, p: Props, e: Eye, time: f32) needs { b2d.Host } {
+    let eye = e.at
     let boxes: Vec<b2d.Place3> = []
     for i in 0..t.boxes.len() {
         if r.mode == .Clock || t.boxes[i].far(eye) > 150.0 { continue }
@@ -101,20 +132,27 @@ fn Race.draw_things(r: Race, mut g: b2d.Game, t: Track, p: Props, eye: b2d.V3, t
         let up = 0.35 + 0.22 * std.f32.sin(time * 2.6 + i.to_f32() * 0.9)
         boxes.push(b2d.Place3 { at: t.boxes[i].add(b2d.v3(0.0, up, 0.0)), turn: b2d.Turn.angles(time * 1.3 + i.to_f32() * 0.5, 0.18, 0.12), size: k })
     }
-    if boxes.len() > 0 { g.meshes(p.box, boxes) }
+    meshes_seen(mut g, p.box, boxes, TOY, e, 1.1)
     let stars: Vec<b2d.Place3> = []
     if r.mode != .Demo { for i in 0..t.stars.len() {
         if r.stars & (1 << i.to_u32()) != 0 || t.stars[i].far(eye) > 150.0 { continue }
         stars.push(b2d.Place3 { at: t.stars[i].add(b2d.v3(0.0, 0.25 * std.f32.sin(time * 2.2 + i.to_f32()), 0.0)), turn: b2d.Turn.angles(time * 1.7, 0.0, 0.12 * std.f32.sin(time * 3.0)), size: 1.05 })
     } }
-    if stars.len() > 0 { g.meshes(p.star, stars) }
+    meshes_seen(mut g, p.star, stars, STAR, e, 1.0)
     for q in r.marbles {
         let f = way(q.foot.yaw)
-        g.mesh(p.marbles[(q.tone % 4).to_u64()], b2d.Place3 { at: q.at, turn: b2d.Turn.angles(0.0, q.age * 60.0, 0.0).then(b2d.Turn.angles(q.foot.yaw, 0.0, 0.0)) })
-        g.shade(b2d.Shade { at: b2d.v3(q.at.x, q.foot.y + 0.05, q.at.z), wide: 0.8, long: 0.8, way: f, color: b2d.Color { r: 0.04, g: 0.03, b: 0.1, a: 0.6 } })
+        let seen = e.shows_small(q.at, 0.8)
+        mesh_seen(mut g, p.marbles[(q.tone % 4).to_u64()], b2d.Place3 { at: q.at, turn: b2d.Turn.angles(0.0, q.age * 60.0, 0.0).then(b2d.Turn.angles(q.foot.yaw, 0.0, 0.0)) }, TOY, seen, 0.85)
+        if seen > 0.5 { g.shade(b2d.Shade { at: b2d.v3(q.at.x, q.foot.y + 0.05, q.at.z), wide: 0.8, long: 0.8, way: f, color: b2d.Color { r: 0.04, g: 0.03, b: 0.1, a: 0.6 } }) }
     }
     for q in r.sweets {
         let k = rk.pop(rk.clamp(q.age * 3.0, 0.0, 1.0)) * (if q.age > 22.5 { rk.max(0.0, 24.0 - q.age) / 1.5 } else { 1.0 })
-        g.mesh(p.sweets[(q.tone % 3).to_u64()], b2d.Place3 { at: q.at, size: k * 1.15, stretch: b2d.v3(1.0, 1.0 + 0.08 * std.f32.sin(time * 4.0), 1.0) })
+        mesh_seen(mut g, p.sweets[(q.tone % 3).to_u64()], b2d.Place3 { at: q.at, size: k * 1.15, stretch: b2d.v3(1.0, 1.0 + 0.08 * std.f32.sin(time * 4.0), 1.0) }, TOY, e.shows_small(q.at, 0.9), 0.85)
+    }
+    // A spring stays on the road for a moment after the jump, and it still swings.
+    for q in r.springs {
+        let long = 1.0 + 0.75 * std.f32.exp(-4.0 * q.1) * std.f32.cos(q.1 * 26.0)
+        let k = rk.clamp((0.95 - q.1) * 6.0, 0.0, 1.0)
+        mesh_seen(mut g, p.spring, b2d.Place3 { at: q.0, size: 1.25 * k, stretch: b2d.v3(1.0, long, 1.0) }, TOY, e.shows_small(q.0.add(b2d.v3(0.0, 0.7, 0.0)), 1.0), 0.85)
     }
 }

@@ -175,11 +175,18 @@ fn tail_swing(time: f32) -> (f32, f32) {
 }
 
 /// A soft tube that has a new form in each frame, such as a tail.
-struct Rope { mesh: b2d.Mesh }
+struct Rope { mesh: b2d.Mesh, clear: bool = false }
 fn Rope.new(mut g: b2d.Game) -> Rope needs { b2d.Host } { Rope { mesh: g.make_mesh(b2d.Shape3 {}, b2d.Look { glow: 1.0 }) } }
 /// Water is a rope that lets the light through, so that it never hides the road.
-fn Rope.water(mut g: b2d.Game) -> Rope needs { b2d.Host } { Rope { mesh: g.make_mesh(b2d.Shape3 {}, b2d.Look { glow: 1.0, color: b2d.hex(0xFFFFFF).with_alpha(0.5), cover: .Clear }) } }
-fn Rope.draw(r: Rope, mut g: b2d.Game, spine: [b2d.V3], thick: fn(f32) -> f32, tone: fn(f32) -> b2d.Color, light: b2d.Color) needs { b2d.Host } {
+fn Rope.water(mut g: b2d.Game) -> Rope needs { b2d.Host } { Rope { mesh: g.make_mesh(b2d.Shape3 {}, b2d.Look { glow: 1.0, color: b2d.hex(0xFFFFFF).with_alpha(0.5), cover: .Clear }), clear: true } }
+/// How much of a long thing shows: the part that is nearest to the camera counts.
+fn Eye.shows_all(e: Eye, spine: [b2d.V3], r: f32) -> f32 {
+    let k: f32 = 1.0
+    for q in spine { k = rk.min(k, e.shows(q, r)) }
+    k
+}
+fn Rope.draw(r: Rope, mut g: b2d.Game, spine: [b2d.V3], thick: fn(f32) -> f32, tone: fn(f32) -> b2d.Color, light: b2d.Color, seen: f32) needs { b2d.Host } {
+    if seen < 0.04 { return }
     let s = b2d.Shape3 {}
     let around: u32 = 9
     let n = spine.len()
@@ -210,7 +217,7 @@ fn Rope.draw(r: Rope, mut g: b2d.Game, spine: [b2d.V3], thick: fn(f32) -> f32, t
         s.face(a, b + 1, b)
     } }
     g.change_mesh(r.mesh, s)
-    g.mesh(r.mesh, b2d.Place3 {})
+    if r.clear { g.mesh(r.mesh, b2d.Place3 { tint: b2d.hex(0xFFFFFF).with_alpha(seen).bits() }) } else { mesh_seen(mut g, r.mesh, b2d.Place3 {}, BAKED, seen, 0.5) }
 }
 
 /// The number of a moving part of the track in `Stage.parts`, and its place.
@@ -219,11 +226,12 @@ fn Stage.part(s: Stage, name: str) -> Option<(b2d.Mesh, b2d.V3)> {
     .None
 }
 /// Draw a part at its own place, turned or stretched.
-fn Stage.put(s: Stage, mut g: b2d.Game, name: str, by: b2d.V3, turn: b2d.Turn, stretch: b2d.V3) needs { b2d.Host } {
-    if s.part(name) is .Some(q) { g.mesh(q.0, b2d.Place3 { at: q.1.add(by), turn, stretch }) }
+fn Stage.put(s: Stage, mut g: b2d.Game, name: str, by: b2d.V3, turn: b2d.Turn, stretch: b2d.V3, seen: f32 = 1.0) needs { b2d.Host } {
+    if s.part(name) is .Some(q) { mesh_seen(mut g, q.0, b2d.Place3 { at: q.1.add(by), turn, stretch }, BAKED, seen, 0.5) }
 }
 
-fn Movers.draw(m: Movers, mut g: b2d.Game, t: Track, s: Stage, p: Props, eye: b2d.V3) needs { b2d.Host } {
+fn Movers.draw(m: Movers, mut g: b2d.Game, t: Track, s: Stage, p: Props, e: Eye) needs { b2d.Host } {
+    let one = b2d.v3(1.0, 1.0, 1.0)
     let still = b2d.Turn.angles(0.0, 0.0, 0.0)
     match m.n {
         1 => {
@@ -231,23 +239,29 @@ fn Movers.draw(m: Movers, mut g: b2d.Game, t: Track, s: Stage, p: Props, eye: b2
             let k = std.f32.sin(m.time * 1.6)
             s.put(mut g, "cat", b2d.V3 {}, still, b2d.v3(1.0 + 0.008 * k, 1.0 + 0.022 * k, 1.0 + 0.004 * k))
             let light = t.lanes[0].nodes[t.lanes[0].nodes.len() * 3 / 4].light
-            p.rope.draw(mut g, m.spine, |k| 2.5 - 0.7 * k, |k| if k > 0.86 { b2d.hex(0xFFF0DC) } else if (k * 10.0 + 0.5).to_u32() % 2 == 0 { b2d.hex(0xF09A4A) } else { b2d.hex(0xD9772F) }, light.mix(b2d.hex(0xFFFFFF), 0.35))
+            p.rope.draw(mut g, m.spine, |k| 2.5 - 0.7 * k, |k| if k > 0.86 { b2d.hex(0xFFF0DC) } else if (k * 10.0 + 0.5).to_u32() % 2 == 0 { b2d.hex(0xF09A4A) } else { b2d.hex(0xD9772F) }, light.mix(b2d.hex(0xFFFFFF), 0.35), e.shows_all(m.spine, 2.2))
         }
-        2 => { s.put(mut g, "ball", b2d.V3 {}, swing(t.mark("ball")[3], 0.72 * std.f32.sin(m.time * 2.0 * PI / 2.7)), b2d.v3(1.0, 1.0, 1.0)) }
-        3 => { for i in 0..2u32 { let (_, turn) = m.arm(t, i); s.put(mut g, if i == 0 { "arm_l" } else { "arm_r" }, b2d.V3 {}, turn, b2d.v3(1.0, 1.0, 1.0)) } }
+        2 => { let (at, _, _) = m.ball(t, "ball", 19.6, 0.72, 2.7); s.put(mut g, "ball", b2d.V3 {}, swing(t.mark("ball")[3], 0.72 * std.f32.sin(m.time * 2.0 * PI / 2.7)), one, e.shows(at, 4.6)) }
+        3 => { for i in 0..2u32 {
+            let (at, turn) = m.arm(t, i)
+            let name = if i == 0 { "arm_l" } else { "arm_r" }
+            let from = m.home(name)
+            let seen = rk.min(e.shows(at, 3.4), e.shows_all([at.mix(from, 0.2), at.mix(from, 0.35), at.mix(from, 0.5), at.mix(from, 0.65), at.mix(from, 0.8)], 1.6))
+            s.put(mut g, name, b2d.V3 {}, turn, one, seen)
+        } }
         4 => {
             for k in 0..4u32 {
                 let (at, yaw) = m.wagon(k)
-                // A wagon that stands before the camera goes away, so that the player always sees the car.
-                if at.far(eye) < 10.5 { continue }
+                // A wagon that comes near to the camera goes away, so that the player always sees the car.
+                let up = b2d.v3(0.0, 4.5, 0.0)
+                let seen = e.shows_all([at.add(up), at.add(up).plus(way(yaw), 4.0), at.add(up).plus(way(yaw), -4.0)], 4.8)
                 if s.part(if k == 0 { "engine" } else { "wagon${k - 1}" }) is .Some(q) {
                     let hop = 0.12 * std.f32.abs(std.f32.sin(m.time * 9.0 + k.to_f32()))
-                    g.mesh(q.0, b2d.Place3 { at: at.add(b2d.v3(0.0, hop, 0.0)), turn: b2d.Turn.angles(yaw, 0.0, 0.02 * std.f32.sin(m.time * 7.0 + k.to_f32() * 2.0)) })
+                    mesh_seen(mut g, q.0, b2d.Place3 { at: at.add(b2d.v3(0.0, hop, 0.0)), turn: b2d.Turn.angles(yaw, 0.0, 0.02 * std.f32.sin(m.time * 7.0 + k.to_f32() * 2.0)) }, BAKED, seen, 0.45)
                 }
             }
         }
         5 => {
-            let one = b2d.v3(1.0, 1.0, 1.0)
             let jet = m.jet()
             s.put(mut g, "whale", b2d.v3(0.0, 0.5 * std.f32.sin(m.time * 1.4), 0.0), b2d.Turn.angles(0.0, 0.05 * std.f32.sin(m.time * 1.1), 0.05 * std.f32.sin(m.time * 1.7)), b2d.v3(1.0, 1.0 + 0.05 * jet, 1.0))
             s.put(mut g, "boat", b2d.v3(0.0, 0.4 * std.f32.sin(m.time * 1.3 + 1.0), 0.0), b2d.Turn.angles(0.2 * std.f32.sin(m.time * 0.5), 0.09 * std.f32.sin(m.time * 1.2), 0.1 * std.f32.sin(m.time * 1.6)), one)
@@ -259,19 +273,30 @@ fn Movers.draw(m: Movers, mut g: b2d.Game, t: Track, s: Stage, p: Props, eye: b2
                 let spine: Vec<b2d.V3> = []
                 let end = (jet * 10.0 + 0.5).to_u32()
                 for k in 0..end + 1 { let u = k.to_f32() / 10.0; let at = from.mix(to, u); at.y += std.f32.sin(u * PI) * 11.0 + 0.2 * std.f32.sin(m.time * 20.0 + u * 9.0); spine.push(at) }
-                p.water.draw(mut g, spine, |k| 1.0 + 0.4 * k, |k| b2d.hex(0x9BE4FF).mix(b2d.hex(0xFFFFFF), k * 0.7), b2d.hex(0xFFFFFF))
+                p.water.draw(mut g, spine, |k| 1.0 + 0.4 * k, |k| b2d.hex(0x9BE4FF).mix(b2d.hex(0xFFFFFF), k * 0.7), b2d.hex(0xFFFFFF), e.shows_all(spine, 1.6))
             }
         }
-        6 => { for i in 0..2u32 { s.put(mut g, "toast${i}", b2d.v3(0.0, 15.0 * m.bread_up(i), 0.0), still, b2d.v3(1.0, 1.0, 1.0)) } }
+        6 => { for i in 0..2u32 {
+            let up = 15.0 * m.bread_up(i)
+            let at = m.home("toast${i}").add(b2d.v3(0.0, up + 7.5, 0.0))
+            let l = b2d.v3(4.5, 0.0, 0.0)
+            s.put(mut g, "toast${i}", b2d.v3(0.0, up, 0.0), still, one, e.shows_all([at, at.add(l), at.sub(l)], 5.0))
+        } }
         7 => {
-            s.put(mut g, "pendulum", b2d.V3 {}, swing(t.mark("pendulum")[3], 0.52 * std.f32.sin(m.time * 2.0 * PI / 3.3)), b2d.v3(1.0, 1.0, 1.0))
+            s.put(mut g, "pendulum", b2d.V3 {}, swing(t.mark("pendulum")[3], 0.52 * std.f32.sin(m.time * 2.0 * PI / 3.3)), one, e.shows(m.ball(t, "pendulum", 15.4, 0.52, 3.3).0, 3.4))
             s.put(mut g, "dancer", b2d.v3(0.0, 0.3 * std.f32.abs(std.f32.sin(m.time * 2.0)), 0.0), b2d.Turn.angles(m.time * 1.8, 0.0, 0.0), b2d.v3(1.0, 1.0, 1.0))
         }
         8 => {
             s.put(mut g, "globe", b2d.V3 {}, still, b2d.v3(1.0, 1.0, 1.0))
             for i in 0..2u32 {
                 let (at, size, _) = m.snowball(t, i)
-                if size > 0.0 { if s.part("ball") is .Some(q) { g.mesh(q.0, b2d.Place3 { at, turn: b2d.Turn.angles(0.0, m.time * 5.0, 0.0), size }); g.shade(b2d.Shade { at: b2d.v3(at.x, at.y - size + 0.1, at.z), wide: size, long: size, color: b2d.Color { r: 0.1, g: 0.12, b: 0.3, a: 0.45 } }) } }
+                if size <= 0.0 { continue }
+                let seen = e.shows(at, size)
+                // It rolls across the road, on the way from its side to the other one.
+                let v = t.mark(if i == 0 { "snowball" } else { "snowball2" })
+                let to: f32 = if b2d.v3(v[0] - v[3], 0.0, v[2] - v[5]).dot(left_of(v[6])) > 0.0 { 1.0 } else { -1.0 }
+                mesh_seen(mut g, p.snow, b2d.Place3 { at, turn: b2d.Turn.around(way(v[6]), m.time * 3.4 * to), size }, SNOW, seen, 0.85)
+                if seen > 0.5 { g.shade(b2d.Shade { at: b2d.v3(at.x, at.y - size + 0.1, at.z), wide: size, long: size, color: b2d.Color { r: 0.1, g: 0.12, b: 0.3, a: 0.45 } }) }
             }
         }
         9 => { let k = 0.02 * std.f32.sin(m.time * 1.5); s.put(mut g, "cat", b2d.V3 {}, still, b2d.v3(1.0 - k * 0.4, 1.0 + k, 1.0 - k * 0.4)) }

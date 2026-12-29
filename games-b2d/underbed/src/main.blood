@@ -8,6 +8,7 @@
 ///   show N L        a race on track N with level L. The computer drives, and the picture is the one of a player. The word short sends it into each short way
 ///   self SECONDS    the computer plays the whole game: menus, both cups and the end. It writes what it saw to log.txt
 ///   level, cups, maps, clock, garage N, stars, result P, record, table, podium P, morning, pause   one screen of the game
+/// The word thingK with hands or show gives the player the thing K from 1 to 5 again and again: marble, spring, sweet, balloon, torch.
 /// With the word n at the end, a picture shows its numbers. The word all opens everything, without a change of the saved game.
 namespace game
 
@@ -89,7 +90,7 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
             while g.next() {
                 let dt = rk.min(g.dt(), 0.05)
                 a.time += dt
-                if start == "race" { a.w.step(Steer {}, dt); a.fx.follow(a.w.race, a.w.eye.at, dt); a.fx.hear(a.w.race, a.w.eye.at) } else {
+                if start == "race" { a.w.step(Steer {}, dt); a.fx.follow(a.w.race, a.w.eye.at, dt); a.fx.hear(a.w.race, a.w.eye.at); a.ears.hear(mut g, a.w.race, a.w.eye.at); a.ears.motor(mut g, a.w.race.cars[0], true) } else {
                     a.w.race.movers.step(a.w.t, a.time, dt)
                     a.w.eye.at = node.at.plus(left_of(node.yaw), q[2]).add(b2d.v3(0.0, q[3], 0.0))
                     a.w.eye.yaw = node.yaw + q[4] * PI / 180.0
@@ -107,6 +108,7 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
         if start != "" { a.ears.want = "" } else { a.ears.music("title") }
         while g.next() {
             if start == "show" { let h = a.driver(1.0 / 60.0, tick); a.hands.all.next(h); tick += 1 } else if start == "hands" { a.hands.all.next(pressed(words, tick)); tick += 1 } else { a.hands.read(g) }
+            for k in 1..6u32 { if words.contains("thing${k}") && a.page == .Race && a.w.race.wait <= 0.0 && a.w.race.cars[0].item == .Nothing { a.w.race.cars[0].item = [Item.Marble, Item.Spring, Item.Sweet, Item.Balloon, Item.Torch][(k - 1).to_u64()]; a.w.race.cars[0].roll = 0.0 } }
             if start == "pause" && a.page == .Race && a.w.race.wait < 1.0 { a.pause.on = true }
             let dt = rk.min(g.dt(), 0.05)
             a.frame(mut g, dt)?

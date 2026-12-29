@@ -20,6 +20,14 @@ def wall(x0, x1, y0, y1, holes, c, thick=2.2, back=None):
                 continue
             n, k = max(1, round((b - a) / 24)), max(1, round((q - p) / 18))
             m.add(patch((a, p, thick / 2), (b - a, 0, 0), (0, q - p, 0), n, k, c), patch((b, p, -thick / 2), (a - b, 0, 0), (0, q - p, 0), n, k, c if back is None else back))
+            # Wallpaper: stripes, and a white board above the floor. So a wall without light is not one flat colour.
+            for side, tone in ((1, c), (-1, c if back is None else back)):
+                z = side * (thick / 2 + .07)
+                for x in np.arange(np.ceil(a / 7) * 7, b - 2.4, 7):
+                    m.add(patch((x if side > 0 else x + 2.4, p, z), (2.4 * side, 0, 0), (0, q - p, 0), 1, k, mix(tone, WHITE, .42)))
+                # The strip below a door is thinner than the board, so no board crosses a door.
+                if p == y0 and q - p > 3:
+                    m.add(patch((a if side > 0 else b, p, z + side * .06), ((b - a) * side, 0, 0), (0, 3, 0), n, 1, WHITE))
     for h in holes:
         w, y, hh = h[2], h[1], h[3]
         for s in (-1, 1):

@@ -116,6 +116,10 @@ if __name__ == "__main__":
         tops = []
         for f in far:
             b = r.spot(f, side * 9.4)
+            # No post stands in the short way or beside its walls.
+            i, d, h = w.nearest(V(b[0], b[1], b[2])[None])
+            if abs(d[0]) < w.wide[i[0]] + 2 and np.hypot(w.x[i[0]] - b[0], w.z[i[0]] - b[2]) < 9:
+                continue
             t.put(lathe([(.5, 0), (.5, b[1] + 8), (0, b[1] + 8.4)], 5, 0xF2D49A, 80), (b[0], 0, b[2]))
             tops.append((b[0], b[1] + 8.2, b[2]))
         t.lights(tops, FAIRY, .62, 4.0)

@@ -22,10 +22,10 @@ fn World.draw_all(w: World, mut g: b2d.Game, p: Props, fx: Fx, air: Air, time: f
     g.begin_3d(w.eye.lens())
     w.stage.light(mut g)
     w.stage.draw(mut g, w.t, p, w.eye.at, time)
-    w.race.movers.draw(mut g, w.t, w.stage, p, w.eye.at)
+    w.race.movers.draw(mut g, w.t, w.stage, p, w.eye)
     if !cars { return }
-    w.race.draw_things(mut g, w.t, p, w.eye.at, time)
-    w.race.draw_cars(mut g, w.t, p, w.eye.at, time, if w.stage.n == 9 { 0.0 } else { 1.0 })
+    w.race.draw_things(mut g, w.t, p, w.eye, time)
+    w.race.draw_cars(mut g, w.t, p, w.eye, time, if w.stage.n == 9 { 0.0 } else { 1.0 })
     if ghost is .Some(q) {
         if w.race.wait <= 0.0 && !w.race.over {
             let (at, yaw) = q.place(w.race.clock)

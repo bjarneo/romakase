@@ -2,15 +2,22 @@
 namespace game
 
 /// The things that all tracks use. They stay on the graphics card.
+/// How the toys take the light, and how the stars do it.
+const TOY: b2d.Look = b2d.Look { rim: 0.45, gloss: 0.3 }
+const STAR: b2d.Look = b2d.Look { glow: 0.75, rim: 0.4 }
+/// The parts of a track have their light already. Snow takes the light of the sun.
+const BAKED: b2d.Look = b2d.Look { glow: 1.0 }
+const SNOW: b2d.Look = b2d.Look { rim: 0.3 }
+
 struct Props {
     cars: Vec<b2d.Mesh>, tops: Vec<b2d.Mesh>, mids: Vec<b2d.Mesh>, far: Vec<b2d.Mesh>, wheels: Vec<b2d.Mesh>, marbles: Vec<b2d.Mesh>, sweets: Vec<b2d.Mesh>
     ghosts: Vec<b2d.Mesh>, veils: Vec<b2d.Mesh>, steps: Vec<b2d.Mesh>, table: b2d.Mesh, trophy: b2d.Mesh
-    dot: b2d.Image, key: b2d.Mesh, box: b2d.Mesh, star: b2d.Mesh, pad: b2d.Mesh, beam: b2d.Mesh, balloon: b2d.Mesh, flame: b2d.Mesh, spring: b2d.Mesh, torch: b2d.Mesh, rope: Rope, water: Rope
+    dot: b2d.Image, key: b2d.Mesh, box: b2d.Mesh, star: b2d.Mesh, pad: b2d.Mesh, beam: b2d.Mesh, balloon: b2d.Mesh, flame: b2d.Mesh, spring: b2d.Mesh, torch: b2d.Mesh, snow: b2d.Mesh, rope: Rope, water: Rope
 }
 
 fn Props.load(mut g: b2d.Game) -> Props needs { b2d.Host } fails { b2d.Error } {
     let m = Models.load("models.png")?
-    let toy = b2d.Look { rim: 0.45, gloss: 0.3 }
+    let toy = TOY
     let (cars, tops, mids, far, wheels, marbles, sweets): (Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>, Vec<b2d.Mesh>) = ([], [], [], [], [], [], [])
     for i in 0..CARS {
         cars.push(m.mesh(mut g, "car${i}", toy)?)
@@ -27,9 +34,24 @@ fn Props.load(mut g: b2d.Game) -> Props needs { b2d.Host } fails { b2d.Error } {
     for i in 0..3u32 { sweets.push(m.mesh(mut g, "sweet${i}", toy)?) }
     Props {
         cars: move cars, tops: move tops, mids: move mids, far: move far, wheels: move wheels, marbles: move marbles, sweets: move sweets, ghosts: move ghosts, veils: move veils, steps: move steps, table: m.mesh(mut g, "table", toy)?, trophy: m.mesh(mut g, "trophy", b2d.Look { rim: 0.6, gloss: 0.6, glow: 0.25 })?, dot: g.soft_dot(), key: m.mesh(mut g, "key", toy)?, box: m.mesh(mut g, "box", toy)?
-        star: m.mesh(mut g, "star", b2d.Look { glow: 0.75, rim: 0.4 })?, pad: m.mesh(mut g, "pad", b2d.Look { glow: 1.0 })?, beam: cone(mut g), balloon: m.mesh(mut g, "balloon", toy)?
-        flame: m.mesh(mut g, "flame", b2d.Look { glow: 1.0, cover: .Add })?, spring: m.mesh(mut g, "spring", toy)?, torch: m.mesh(mut g, "torch", toy)?, rope: Rope.new(mut g), water: Rope.water(mut g)
+        star: m.mesh(mut g, "star", STAR)?, pad: m.mesh(mut g, "pad", b2d.Look { glow: 1.0 })?, beam: cone(mut g), balloon: m.mesh(mut g, "balloon", toy)?
+        flame: m.mesh(mut g, "flame", b2d.Look { glow: 1.0, cover: .Add })?, spring: m.mesh(mut g, "spring", toy)?, torch: m.mesh(mut g, "torch", toy)?, snow: g.make_mesh(snowball(), SNOW), rope: Rope.new(mut g), water: Rope.water(mut g)
     }
+}
+/// A ball of snow with soft lumps and blue dents, so that everybody sees it roll. It has no light in it: it rolls, and
+/// light that is painted on it would turn with it.
+fn snowball() -> b2d.Shape3 {
+    let s = b2d.Shape3.ball(1.0, 20)
+    for i in 0..s.points.len() {
+        let q = s.points[i]
+        let k = std.f32.sin(q.x * 4.3 + 1.1) * std.f32.sin(q.y * 4.9 + 0.4) * std.f32.sin(q.z * 4.1 + 2.0) + 0.45 * std.f32.sin(q.x * 9.1) * std.f32.sin(q.y * 8.3 + 1.7) * std.f32.sin(q.z * 9.7)
+        let r = 0.97 + 0.055 * k
+        s.points[i].x = q.x * r
+        s.points[i].y = q.y * r
+        s.points[i].z = q.z * r
+        s.points[i].color = b2d.hex(0x8093D8).mix(b2d.hex(0xD6DEF8), rk.clamp(0.7 + k * 1.3, 0.0, 1.0)).bits()
+    }
+    s
 }
 /// The light of a lamp on the ground in front of a car.
 fn cone(mut g: b2d.Game) -> b2d.Mesh needs { b2d.Host } {

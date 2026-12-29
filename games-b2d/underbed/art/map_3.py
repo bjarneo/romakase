@@ -94,13 +94,17 @@ if __name__ == "__main__":
     t.put(board(X0, Z0, X1, Z1 - 6, H * 2 + 3))
     for x in (X0 - 2, X1 + 2):
         t.put(rbox(4.5, H * 2 + 10, Z1 - Z0, 1, 0xC98A4A, (1, 5, 4)).move((x, -4, (Z0 + Z1) / 2)))
-    t.put(patch((X0, 0, Z0), (X1 - X0, 0, 0), (0, H * 2, 0), 9, 5, 0xA9733E))
+    # The back is a little in front of the wall of the room. In the same plane, that wall would take all light from it.
+    for k in range(12):
+        wide = (X1 - X0) / 12
+        t.put(patch((X0 + k * wide, 0, Z0 + 1.2), (wide - .5, 0, 0), (0, H * 2, 0), 2, 9, [0xA9733E, 0xB98048, 0x9A6636][k % 3]))
+    t.put(patch((X0, 0, Z0 + 1), (X1 - X0, 0, 0), (0, H * 2, 0), 9, 5, 0x5E3D22))
 
     t.low = .22
     rng = np.random.default_rng(5)
     for k in range(26):
         s = rng.uniform(1.6, 3.6)
-        t.mid(flatcut(star(s, .52), 0xD4FFA0).shine(.8), (rng.uniform(X0 + 8, X1 - 8), rng.uniform(8, H * 2 - 6), Z0 + .5), 0)
+        t.mid(flatcut(star(s, .52), 0xD4FFA0).shine(.8), (rng.uniform(X0 + 8, X1 - 8), rng.uniform(8, H * 2 - 6), Z0 + 1.8), 0)
     # Books in the middle of both boards, which hide the road behind them.
     t.put(standing(118, 3), (-62, 0, -4))
     t.put(standing(112, 8, deep=14), (-58, 0, -23), 0)

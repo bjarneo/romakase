@@ -43,6 +43,8 @@ struct Race {
     stars: u32 = 0
     marbles: Vec<Marble>
     sweets: Vec<Sweet>
+    /// The springs that a car just used: where they are, and for how long.
+    springs: Vec<(b2d.V3, f32)> = []
     dice: b2d.Random
     /// The cars in the order in which they came in.
     order: Vec<u32>
@@ -212,6 +214,7 @@ fn Race.use_item(mut r: Race, t: Track, i: u64) {
         }
         .Spring => {
             r.cars[i].vy = 12.5
+            if !c.foot.hole { r.springs.push((b2d.v3(c.at.x, c.foot.y, c.at.z), 0.0)) }
             r.cars[i].air = true
             r.cars[i].air_t = 0.0
             r.cars[i].at.y += 0.1
@@ -270,6 +273,11 @@ fn Race.roll_marbles(mut r: Race, t: Track, dt: f32) {
 
 fn Race.stick(mut r: Race, dt: f32) {
     let k: u64 = 0
+    while k < r.springs.len() {
+        r.springs[k].1 += dt
+        if r.springs[k].1 > 0.95 { let _ = try r.springs.swap_remove(k) } else { k += 1 }
+    }
+    k = 0
     while k < r.sweets.len() {
         r.sweets[k].age += dt
         let s = r.sweets[k]

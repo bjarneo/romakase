@@ -125,12 +125,15 @@ fn Fx.draw(f: Fx, mut g: b2d.Game, air: Air, eye: b2d.V3, time: f32) needs { b2d
     let smoke: Vec<b2d.Spot3> = []
     let paper: Vec<b2d.Spot3> = []
     for b in f.bits {
+        // Near the camera a small thing would be very large, so it goes away there.
+        let near = rk.clamp((b.at.far(eye) - 1.4) / 2.6, 0.0, 1.0)
+        if near < 0.03 { continue }
         let k = b.age / b.life
         let size = b.size * rk.max(0.05, 1.0 + b.grow * k)
         match b.kind {
-            .Spark => { let a = 1.0 - k * k; shine.push(b2d.Spot3 { at: b.at, size, tint: b2d.Color { r: b.color.r * a, g: b.color.g * a, b: b.color.b * a }.bits() }) }
-            .Smoke => { smoke.push(b2d.Spot3 { at: b.at, size, tint: b.color.with_alpha(b.color.a * (1.0 - k)).bits() }) }
-            .Paper => { paper.push(b2d.Spot3 { at: b.at, size, angle: b.age * 7.0 + b.at.x, tint: b.color.with_alpha(rk.min(1.0, (1.0 - k) * 5.0)).bits() }) }
+            .Spark => { let a = (1.0 - k * k) * near; shine.push(b2d.Spot3 { at: b.at, size, tint: b2d.Color { r: b.color.r * a, g: b.color.g * a, b: b.color.b * a }.bits() }) }
+            .Smoke => { smoke.push(b2d.Spot3 { at: b.at, size, tint: b.color.with_alpha(b.color.a * (1.0 - k) * near).bits() }) }
+            .Paper => { paper.push(b2d.Spot3 { at: b.at, size, angle: b.age * 7.0 + b.at.x, tint: b.color.with_alpha(rk.min(1.0, (1.0 - k) * 5.0) * near).bits() }) }
         }
     }
     let n: u64 = if air.snow { 70 } else { 44 }
