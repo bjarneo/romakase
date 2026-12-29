@@ -1,0 +1,43 @@
+/// What the game remembers: which picnics are done, with which stars.
+namespace game
+
+const DONE: u32 = 1
+/// The three stars: all food, a quick time, and the golden sugar.
+const STAR_FOOD: u32 = 2
+const STAR_TIME: u32 = 4
+const STAR_GOLD: u32 = 8
+
+struct Book { marks: Vec<u32>, times: Vec<f32>, ended: bool }
+fn Book.new() -> Book { Book { marks: Vec.filled<u32>(PICNICS, 0), times: Vec.filled<f32>(PICNICS, 0.0), ended: false } }
+fn Book.read(s: str) -> Book {
+    let b = Book.new()
+    for n in 0..PICNICS {
+        b.marks[n] = word_of(s, n + 1, 0.0).to_u32() & 15
+        b.times[n] = word_of(s, n + 1 + PICNICS, 0.0)
+    }
+    b.ended = word_of(s, 1 + PICNICS * 2, 0.0) > 0.0
+    b
+}
+fn Book.write(b: Book) -> str {
+    let s = "1"
+    for m in b.marks { s.push(" $m") }
+    for t in b.times { s.push(" ${t.to_u32()}") }
+    s.push(if b.ended { " 1" } else { " 0" })
+    s
+}
+/// How many stars are in these marks.
+fn stars(m: u32) -> u32 { (m >> 1 & 1) + (m >> 2 & 1) + (m >> 3 & 1) }
+fn Book.stars(b: Book) -> u32 { let n = 0u32; for m in b.marks { n += stars(m) }; n }
+fn Book.done(b: Book) -> u64 { let n = 0u64; for m in b.marks { if m & DONE > 0 { n += 1 } }; n }
+/// A picnic is open when the one before it is done.
+fn Book.open(b: Book, n: u64) -> bool { n == 0 || n < PICNICS && b.marks[n - 1] & DONE > 0 }
+/// The first picnic that is not done.
+fn Book.next(b: Book) -> u64 { for n in 0..PICNICS { if b.marks[n] & DONE == 0 { return n } }; PICNICS - 1 }
+/// The marks of a picnic that ended.
+fn World.marks(w: World) -> u32 { DONE | (if w.got >= w.all { STAR_FOOD } else { 0 }) | (if w.time - rk.max(0.0, w.won) <= w.level.par { STAR_TIME } else { 0 }) | (if w.gold { STAR_GOLD } else { 0 }) }
+fn Book.note(mut b: Book, w: World) {
+    let n = w.level.n
+    let t = w.time - rk.max(0.0, w.won)
+    b.marks[n] |= w.marks()
+    if b.times[n] < 1.0 || t < b.times[n] { b.times[n] = t }
+}

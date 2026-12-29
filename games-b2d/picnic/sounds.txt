@@ -1,0 +1,5 @@
+drop | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx | CC0 | by rubberduck
+giggle | https://opengameart.org/content/80-cc0-creature-sfx | CC0 | by rubberduck
+rattle | https://opengameart.org/content/100-cc0-sfx | CC0 | by rubberduck
+splash | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck
+wave | https://opengameart.org/content/40-cc0-water-splash-slime-sfx | CC0 | by rubberduck

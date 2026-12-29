@@ -1,0 +1,241 @@
+/// The ground as a grid of cells, and fields: for each cell, the way to a goal. All ants read the same fields, so
+/// a thousand ants cost no more than one field and a look at it.
+namespace game
+
+/// The side of a cell.
+const C: f32 = 32.0
+/// What a cell is.
+const FREE: u8 = 0
+/// Nobody goes here.
+const WALL: u8 = 1
+/// Water or a gap: only a bridge of ants makes a way.
+const WATER: u8 = 2
+/// Syrup: slow.
+const GOO: u8 = 3
+/// Water or a gap with a finished bridge on it.
+const SPANNED: u8 = 4
+
+/// A way that costs this much goes through a wall or through water.
+const SHUT: u32 = 40000
+
+struct Land {
+    w: u64
+    h: u64
+    kind: Vec<u8>
+    /// How much a step into this cell costs, in tenths, without the trail.
+    price: Vec<u32>
+    /// How fresh the trail of the scouts is: 0 to 255.
+    trail: Vec<u8>
+    /// The number of the zone that is here, such as a sprinkler, or 0.
+    zone: Vec<u8>
+    /// The thing that stands here plus 1, or 0.
+    cover: Vec<u8>
+    /// It grows when cells change, so that fields know that they are old.
+    age: u32
+}
+fn Land.new(w: f32, h: f32) -> Land {
+    let cw = (w / C).to_u64() + 1
+    let ch = (h / C).to_u64() + 1
+    let n = cw * ch
+    Land { w: cw, h: ch, kind: Vec.filled<u8>(n, FREE), price: Vec.filled<u32>(n, 10), trail: Vec.filled<u8>(n, 0), zone: Vec.filled<u8>(n, 0), cover: Vec.filled<u8>(n, 0), age: 1 }
+}
+fn Land.cell(l: Land, x: f32, y: f32) -> u64 {
+    let cx = rk.clamp(x / C, 0.0, l.w.to_f32() - 1.0).to_u64()
+    let cy = rk.clamp(y / C, 0.0, l.h.to_f32() - 1.0).to_u64()
+    cy * l.w + cx
+}
+fn Land.mid(l: Land, c: u64) -> (f32, f32) { (((c % l.w).to_f32() + 0.5) * C, ((c / l.w).to_f32() + 0.5) * C) }
+fn open(kind: u8) -> bool { kind != WALL && kind != WATER }
+fn Land.open(l: Land, x: f32, y: f32) -> bool { open(l.kind[l.cell(x, y)]) }
+
+/// Work out the prices again after the cells changed.
+fn Land.settle(mut l: Land) {
+    for c in 0..l.kind.len() {
+        let k = l.kind[c]
+        let p: u32 = match k { 1 => 40000, 2 => 40000, 3 => 34, _ => 10 }
+        if open(k) {
+            // Keep away from the edges a little.
+            let (x, y) = (c % l.w, c / l.w)
+            let near = 0u32
+            for (dx, dy) in [(0u64, 1u64), (2, 1), (1, 0), (1, 2)] {
+                if x + dx < 1 || y + dy < 1 || x + dx > l.w || y + dy > l.h { near += 1; continue }
+                if !open(l.kind[(y + dy - 1) * l.w + x + dx - 1]) { near += 1 }
+            }
+            if near > 0 && k != SPANNED { p += 7 }
+            if l.zone[c] > 0 { p += 9 }
+            if l.cover[c] > 0 { p += 24 }
+        }
+        l.price[c] = p
+    }
+    l.age += 1
+}
+/// Whether the straight way between two points is free.
+fn Land.sees(l: Land, x0: f32, y0: f32, x1: f32, y1: f32) -> bool {
+    let far = hyp(x1 - x0, y1 - y0)
+    let n = (far / 20.0).to_u32() + 1
+    for i in 1..=n {
+        let k = i.to_f32() / n.to_f32()
+        if !l.open(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k) { return false }
+    }
+    true
+}
+/// The nearest open place to a point.
+fn Land.near_open(l: Land, x: f32, y: f32) -> (f32, f32) {
+    if l.open(x, y) { return (x, y) }
+    let (bx, by, best) = (x, y, 1.0e9f32)
+    for ring in 1..12u32 {
+        for k in 0..16u32 {
+            let a = k.to_f32() * 0.3927
+            let (px, py) = (x + cos(a) * ring.to_f32() * C, y + sin(a) * ring.to_f32() * C)
+            if px < C || py < C || px > (l.w.to_f32() - 1.0) * C || py > (l.h.to_f32() - 1.0) * C { continue }
+            if l.open(px, py) {
+                let (mx, my) = l.mid(l.cell(px, py))
+                let d = hyp(mx - x, my - y)
+                if d < best { best = d; bx = mx; by = my }
+            }
+        }
+        if best < 1.0e8 { return (bx, by) }
+    }
+    (bx, by)
+}
+
+struct Field {
+    /// The price of the whole way from each cell to the goal.
+    cost: Vec<u32>
+    dx: Vec<f32>
+    dy: Vec<f32>
+    /// The field that is in the making.
+    next: Vec<u32>
+    queue: Vec<u32>
+    head: u64
+    waits: Vec<bool>
+    busy: bool
+    ready: bool
+    gx: f32
+    gy: f32
+    /// The goal of the field in the making.
+    nx: f32
+    ny: f32
+    land_age: u32
+    use_trail: bool
+}
+fn Field.new(l: Land, use_trail: bool) -> Field {
+    let n = l.kind.len()
+    Field {
+        cost: Vec.filled<u32>(n, 4000000000), dx: Vec.filled<f32>(n, 0.0), dy: Vec.filled<f32>(n, 0.0), next: Vec.filled<u32>(n, 4000000000), queue: [], head: 0
+        waits: Vec.filled<bool>(n, false), busy: false, ready: false, gx: -1.0, gy: -1.0, nx: 0.0, ny: 0.0, land_age: 0, use_trail
+    }
+}
+/// Begin a new field to this goal. The old one works until the new one is finished.
+fn Field.begin(mut f: Field, l: Land, x: f32, y: f32) {
+    for i in 0..f.next.len() { f.next[i] = 4000000000; f.waits[i] = false }
+    f.queue.clear()
+    f.head = 0
+    let c = l.cell(x, y)
+    f.next[c] = 0
+    f.queue.push(c.to_u32())
+    f.nx = x
+    f.ny = y
+    f.land_age = l.age
+    f.busy = true
+}
+/// Go on with the field for so many cells. Returns true when it got ready now.
+fn Field.work(mut f: Field, l: Land, most: u64) -> bool {
+    if !f.busy { return false }
+    let w = l.w
+    let h = l.h
+    let done: u64 = 0
+    while f.head < f.queue.len() && done < most {
+        let c = f.queue[f.head].to_u64()
+        f.head += 1
+        done += 1
+        f.waits[c] = false
+        let here = f.next[c]
+        let (x, y) = (c % w, c / w)
+        let left = x > 0
+        let right = x + 1 < w
+        let up = y > 0
+        let down = y + 1 < h
+        if left { f.reach(l, c - 1, here, 10) }
+        if right { f.reach(l, c + 1, here, 10) }
+        if up { f.reach(l, c - w, here, 10) }
+        if down { f.reach(l, c + w, here, 10) }
+        // No way cuts a corner.
+        if left && up && open(l.kind[c - 1]) && open(l.kind[c - w]) { f.reach(l, c - w - 1, here, 14) }
+        if right && up && open(l.kind[c + 1]) && open(l.kind[c - w]) { f.reach(l, c - w + 1, here, 14) }
+        if left && down && open(l.kind[c - 1]) && open(l.kind[c + w]) { f.reach(l, c + w - 1, here, 14) }
+        if right && down && open(l.kind[c + 1]) && open(l.kind[c + w]) { f.reach(l, c + w + 1, here, 14) }
+    }
+    if f.head < f.queue.len() { return false }
+    f.finish(l)
+    true
+}
+@inline
+fn Field.reach(mut f: Field, l: Land, c: u64, here: u32, long: u32) {
+    let p = l.price[c]
+    if f.use_trail && l.trail[c] > 40 && p < 40 { p = p * 6 / 10 }
+    let v = here + p * long / 10
+    if v < f.next[c] {
+        f.next[c] = v
+        if !f.waits[c] { f.waits[c] = true; f.queue.push(c.to_u32()) }
+    }
+}
+fn Field.finish(mut f: Field, l: Land) {
+    let w = l.w
+    let h = l.h
+    for c in 0..f.next.len() {
+        let here = f.next[c]
+        f.cost[c] = here
+        let (x, y) = (c % w, c / w)
+        let best = here
+        let (bx, by): (f32, f32) = (0.0, 0.0)
+        let free = open(l.kind[c])
+        for k in 0..8u32 {
+            let (ix, iy): (f32, f32) = match k { 0 => (-1.0, 0.0), 1 => (1.0, 0.0), 2 => (0.0, -1.0), 3 => (0.0, 1.0), 4 => (-1.0, -1.0), 5 => (1.0, -1.0), 6 => (-1.0, 1.0), _ => (1.0, 1.0) }
+            let px = x.to_f32() + ix
+            let py = y.to_f32() + iy
+            if px < 0.0 || py < 0.0 || px >= w.to_f32() || py >= h.to_f32() { continue }
+            let n = py.to_u64() * w + px.to_u64()
+            if k > 3 && free && !(open(l.kind[y * w + px.to_u64()]) && open(l.kind[py.to_u64() * w + x])) { continue }
+            let v = f.next[n] + (if k > 3 { l.price[n] * 4 / 10 } else { 0 })
+            if v < best { best = v; bx = ix; by = iy }
+        }
+        let long = rk.max(1.0, hyp(bx, by))
+        f.dx[c] = bx / long
+        f.dy[c] = by / long
+    }
+    f.gx = f.nx
+    f.gy = f.ny
+    f.busy = false
+    f.ready = true
+}
+/// Work out the whole field at once.
+fn Field.now(mut f: Field, l: Land, x: f32, y: f32) {
+    f.begin(l, x, y)
+    let _ = f.work(l, 1000000)
+}
+/// Whether there is a way from here to the goal.
+fn Field.reaches(f: Field, l: Land, x: f32, y: f32) -> bool { f.ready && f.cost[l.cell(x, y)] < SHUT }
+
+/// The direction to the goal at a point: soft between the cells.
+fn Field.way(f: Field, l: Land, x: f32, y: f32) -> (f32, f32) {
+    let far = hyp(f.gx - x, f.gy - y)
+    if far < C * 1.2 { return ((f.gx - x) / rk.max(far, 1.0), (f.gy - y) / rk.max(far, 1.0)) }
+    let px = rk.clamp(x / C - 0.5, 0.0, l.w.to_f32() - 1.01)
+    let py = rk.clamp(y / C - 0.5, 0.0, l.h.to_f32() - 1.01)
+    let ix = px.to_u64()
+    let iy = py.to_u64()
+    let kx = px - ix.to_f32()
+    let ky = py - iy.to_f32()
+    let c = iy * l.w + ix
+    let (vx, vy) = (0.0f32, 0.0f32)
+    // Only cells of the same kind count, so that a wall beside the way does not pull.
+    let here = l.cell(x, y)
+    let same = open(l.kind[here])
+    for (n, k) in [(c, (1.0 - kx) * (1.0 - ky)), (c + 1, kx * (1.0 - ky)), (c + l.w, (1.0 - kx) * ky), (c + l.w + 1, kx * ky)] {
+        if open(l.kind[n]) == same { vx += f.dx[n] * k; vy += f.dy[n] * k }
+    }
+    let long = hyp(vx, vy)
+    if long < 0.05 { return (f.dx[here], f.dy[here]) }
+    (vx / long, vy / long)
+}

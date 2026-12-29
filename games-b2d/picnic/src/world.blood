@@ -1,0 +1,440 @@
+/// One picnic: the scouts, the crowd, the food and all that is in the way.
+namespace game
+
+// What an ant does.
+const FOLLOW: u8 = 0
+/// It runs to its place at a thing, holds it, or carries it.
+const GO: u8 = 1
+const HOLD: u8 = 2
+/// It runs to its place in a bridge, or is a part of it.
+const SPAN_GO: u8 = 3
+const SPAN: u8 = 4
+/// It is in the air, or it laughs because it was.
+const FLY: u8 = 5
+const LAUGH: u8 = 6
+
+@derive(Copy)
+struct Ant {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+    /// Where it looks.
+    fx: f32
+    fy: f32
+    /// How high it is, and how quickly it rises.
+    z: f32
+    vz: f32
+    /// Its place at a thing, seen from the middle of the thing. In a bridge: the place itself.
+    ox: f32
+    oy: f32
+    /// The turn of its legs, 0 to 1.
+    step: f32
+    /// The time in this state.
+    age: f32
+    /// How long it did not come closer.
+    stuck: f32
+    /// Its own number from 0 to 1, for size, colour and small differences.
+    luck: f32
+    /// The thing or the bridge that it works on.
+    to: u32
+    state: u8
+    team: u8
+    /// It does not see its goal, and follows the field.
+    lost: bool
+}
+
+/// The way that a scout walked: one point for each PACE.
+const PACE: f32 = 6.0
+const PATH: u64 = 256
+struct Path { x: Vec<f32>, y: Vec<f32>, head: u64 }
+fn Path.new(x: f32, y: f32) -> Path { Path { x: Vec.filled<f32>(PATH, x), y: Vec.filled<f32>(PATH, y), head: 0 } }
+fn Path.add(mut p: Path, x: f32, y: f32) { p.head = (p.head + 1) % PATH; p.x[p.head] = x; p.y[p.head] = y }
+/// The point of the way that lies so far behind the scout.
+fn Path.back(p: Path, far: f32) -> (f32, f32) {
+    let n = rk.min(far / PACE, 250.0).to_u64()
+    let i = (p.head + PATH - n) % PATH
+    (p.x[i], p.y[i])
+}
+
+@derive(Copy)
+struct Scout {
+    x: f32
+    y: f32
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    fx: f32 = 0.0
+    fy: f32 = 1.0
+    step: f32 = 0.0
+    /// Seconds without a step, and how much the crowd gathers around: 0 is a line, 1 is a circle.
+    still: f32 = 0.0
+    gather: f32 = 1.0
+    /// How many ants follow it.
+    crowd: u32 = 0
+    /// The thing or the bridge in front: its number plus 1, or 0.
+    thing: u32 = 0
+    span: u32 = 0
+    /// The whistle: how long B is down, and the ring that runs out from the last call.
+    call: f32 = 0.0
+    ring: f32 = 9.0
+    ring_big: bool = false
+    /// Wet or sneezed at: it slides and cannot steer.
+    dizzy: f32 = 0.0
+    hop: Spring = Spring { at: 0.0, v: 0.0 }
+    point: f32 = 0.0
+    sad: f32 = 0.0
+    glad: f32 = 0.0
+}
+
+// What a thing does.
+const REST: u8 = 0
+const MOVES: u8 = 1
+/// It slides into the nest.
+const SINKS: u8 = 2
+const GONE: u8 = 3
+/// A tool that is at its place.
+const PLACED: u8 = 4
+
+// Where a thing goes.
+const HOME: u8 = 0
+const TO_PLACE: u8 = 1
+const TO_PUPPY: u8 = 2
+const TO_LADY: u8 = 3
+
+@derive(Copy)
+struct Thing {
+    x: f32
+    y: f32
+    /// Where it stood at the start.
+    sx: f32
+    sy: f32
+    kind: u8
+    state: u8 = 0
+    /// Where it goes, and that place.
+    to: u8 = 0
+    dx: f32 = 0.0
+    dy: f32 = 0.0
+    need: u32 = 1
+    /// How many new ants the queen gives for it.
+    worth: u32 = 0
+    /// How many ants hold it, how many are on their way, and how many places were given.
+    held: [u32; 2] = [0, 0]
+    coming: u32 = 0
+    places: u32 = 0
+    vx: f32 = 0.0
+    vy: f32 = 0.0
+    lift: Spring = Spring { at: 0.0, v: 0.0 }
+    /// The time in this state.
+    age: f32 = 0.0
+    /// It cannot go on: there is no way.
+    waits: f32 = 0.0
+    /// The nest that got it, or gets it now.
+    team: u8 = 0
+    /// This is the last thing of the picnic.
+    last: bool = false
+    /// It hides until a napkin is gone or a scout is near.
+    hidden: bool = false
+    /// It moves a little when something touches it.
+    shake: f32 = 0.0
+    walked: f32 = 0.0
+}
+/// A place for a bridge of ants, from one side to the other.
+@derive(Copy)
+struct Span { x0: f32, y0: f32, x1: f32, y1: f32, wide: f32, need: u32, held: u32 = 0, coming: u32 = 0, done: bool = false, age: f32 = 0.0 }
+
+@derive(Copy)
+struct Nest { x: f32, y: f32, hatch: f32 = 0.0, wait: f32 = 0.0, squash: Spring = Spring { at: 0.0, v: 0.0 }, glad: f32 = 0.0, stock: u32 = 0, points: u32 = 0 }
+
+/// Something happened: the pictures and the sounds answer it.
+@derive(Copy)
+struct Note { what: u8, x: f32, y: f32, much: f32 }
+const N_SEND: u8 = 0
+const N_LIFT: u8 = 1
+const N_HOME: u8 = 2
+const N_BORN: u8 = 3
+const N_CALL: u8 = 4
+const N_NONE: u8 = 5
+const N_SPAN: u8 = 6
+const N_WET: u8 = 7
+const N_SNEEZE: u8 = 8
+const N_SNIFF: u8 = 9
+const N_LAUGH: u8 = 10
+const N_DROP: u8 = 11
+const N_PLACED: u8 = 12
+const N_GOLD: u8 = 13
+const N_LADY: u8 = 14
+const N_SPAN_OFF: u8 = 15
+const N_SPAN_ANT: u8 = 16
+const N_HOLD: u8 = 17
+const N_LAST: u8 = 18
+const N_RATTLE: u8 = 19
+const N_HOP: u8 = 20
+const N_FOUND: u8 = 21
+
+struct World {
+    level: Level
+    land: Land
+    people: u64
+    /// Red against blue: two nests.
+    race: bool
+    ants: Vec<Ant>
+    scouts: [Scout; 2]
+    paths: Vec<Path>
+    /// The ways to the two nests and to the two scouts.
+    home: Vec<Field>
+    near: Vec<Field>
+    things: Vec<Thing>
+    /// For each thing the way to it, and later the way to its own place.
+    ways: Vec<Field>
+    spans: Vec<Span>
+    span_ways: Vec<Field>
+    nests: [Nest; 2]
+    puppy: Puppy
+    lady: Lady
+    rains: Vec<Rain>
+    notes: Vec<Note>
+    dice: b2d.Random
+    /// Lists for the neighbours: the first ant of each cell, and the ants in the order of the cells.
+    first: Vec<u32>
+    sorted: Vec<u32>
+    time: f32
+    frame: u32
+    /// Seconds since the last thing came home, or below 0.
+    won: f32
+    /// Food that is home, all food, and the golden sugar.
+    got: u32
+    all: u32
+    gold: bool
+    /// Time until the fields begin again.
+    fresh: f32
+    /// Time until the next food falls in a race.
+    fresh_food: f32
+    longest: f32
+    hops: u32
+    /// For a race: the seconds that are left.
+    clock: f32
+}
+
+fn World.new(move level: Level, people: u64, seed: u64) -> World {
+    let race = level.race
+    let land = Land.new(level.w, level.h)
+    level.carve(mut land)
+    let nests = [Nest { x: level.nx, y: level.ny }, Nest { x: if race { level.nx2 } else { level.nx }, y: if race { level.ny2 } else { level.ny } }]
+    let s = Scout { x: level.nx, y: level.ny + 100.0 }
+    let s2 = if race { Scout { x: level.nx2, y: level.ny2 + 100.0 } } else { Scout { x: level.nx + 90.0, y: level.ny + 100.0 } }
+    let things: Vec<Thing> = []
+    let ways: Vec<Field> = []
+    let all = 0u32
+    for t in level.things { things.push(t); if t.to == HOME && t.kind != SUGAR { all += 1 } }
+    let w = World {
+        land, people, race, ants: Vec.with_capacity<Ant>(MOST), scouts: [s, s2], paths: [Path.new(s.x, s.y), Path.new(s2.x, s2.y)], home: [], near: [], things, ways, spans: [], span_ways: [], nests
+        puppy: Puppy.new(level), lady: Lady.new(level), rains: level.rains.clone(), notes: [], dice: b2d.Random.new(seed * 977 + 13), first: [], sorted: [], time: 0.0, frame: 0, won: -1.0, got: 0, all, gold: false
+        fresh: 0.0, fresh_food: 6.0, longest: 0.0, hops: 0, clock: level.clock, level
+    }
+    for p in w.level.spans { w.spans.push(p) }
+    w.cover()
+    for i in 0..2u64 {
+        w.home.push(Field.new(w.land, true))
+        w.near.push(Field.new(w.land, false))
+        w.home[i].now(w.land, w.nests[i].x, w.nests[i].y)
+        w.near[i].now(w.land, w.scouts[i].x, w.scouts[i].y)
+    }
+    for t in w.things { let _ = t; w.ways.push(Field.new(w.land, false)) }
+    for p in w.spans { let _ = p; w.span_ways.push(Field.new(w.land, false)) }
+    let start = w.level.start
+    for i in 0..start {
+        let team = if people == 2 { i % 2 } else { 0 }
+        let a = w.dice.range(0.0, 6.28)
+        let r = w.dice.range(20.0, 90.0)
+        w.birth(team.to_u8(), w.scouts[team.to_u64()].x + cos(a) * r, w.scouts[team.to_u64()].y + sin(a) * r)
+    }
+    w
+}
+fn World.birth(mut w: World, team: u8, x: f32, y: f32) {
+    if w.ants.len() >= MOST { return }
+    w.ants.push(Ant { x, y, vx: 0.0, vy: 0.0, fx: 0.0, fy: 1.0, z: 0.0, vz: 0.0, ox: 0.0, oy: 0.0, step: w.dice.range(0.0, 1.0), age: 0.0, stuck: 0.0, luck: w.dice.range(0.0, 1.0), to: 0, state: FOLLOW, team, lost: false })
+}
+fn World.note(mut w: World, what: u8, x: f32, y: f32, much: f32) { if w.notes.len() < 200 { w.notes.push(Note { what, x, y, much }) } }
+
+/// Mark the cells below the things that stand, so that the crowd goes around them.
+fn World.cover(mut w: World) {
+    for c in 0..w.land.cover.len() { w.land.cover[c] = 0 }
+    for i in 0..w.things.len() {
+        let t = w.things[i]
+        if t.state != REST || t.hidden || t.kind == NAPKIN { continue }
+        let k = kind_of(t.kind)
+        let nx = (k.rx / C).to_i32() + 1
+        let ny = (k.ry / C).to_i32() + 1
+        for iy in -ny..=ny { for ix in -nx..=nx {
+            let (x, y) = (t.x + ix.to_f32() * C, t.y + iy.to_f32() * C)
+            let c = w.land.cell(x, y)
+            let (mx, my) = w.land.mid(c)
+            if oval(mx - t.x, my - t.y, k.rx + 10.0, k.ry + 10.0) < 1.0 { w.land.cover[c] = (i + 1).to_u8() }
+        } }
+    }
+    w.land.settle()
+}
+
+/// One step of the picnic.
+fn World.step(mut w: World, dt: f32, hands: [rk.Hand; 2]) {
+    w.time += dt
+    w.frame += 1
+    if w.race && w.won < 0.0 { w.clock = rk.max(0.0, w.clock - dt) }
+    if w.won >= 0.0 { w.won += dt }
+    for i in 0..w.people { w.walk(i, hands[i], dt) }
+    w.refresh(dt)
+    w.crowd(dt)
+    w.carry(dt)
+    w.build(dt)
+    w.hatch(dt)
+    w.weather(dt)
+    w.beasts(dt)
+    if w.race { w.refill(dt) }
+}
+
+/// Keep the fields young, a part of the work in each frame.
+fn World.refresh(mut w: World, dt: f32) {
+    let old = w.land.age
+    w.fresh -= dt
+    if w.fresh <= 0.0 {
+        w.fresh = 0.6
+        // The trail of the scouts gets weaker.
+        for c in 0..w.land.trail.len() { if w.land.trail[c] > 0 { w.land.trail[c] -= 1 } }
+        for i in 0..(if w.race { 2u64 } else { 1u64 }) { if !w.home[i].busy { w.home[i].begin(w.land, w.nests[i].x, w.nests[i].y) } }
+    }
+    for i in 0..(if w.race { 2u64 } else { 1u64 }) {
+        if w.home[i].land_age != old && !w.home[i].busy { w.home[i].begin(w.land, w.nests[i].x, w.nests[i].y) }
+        let _ = w.home[i].work(w.land, 900)
+    }
+    for i in 0..w.people {
+        let s = w.scouts[i]
+        if !w.near[i].busy && (w.near[i].land_age != old || hyp(w.near[i].gx - s.x, w.near[i].gy - s.y) > 40.0) { w.near[i].begin(w.land, s.x, s.y) }
+        let _ = w.near[i].work(w.land, 900)
+    }
+    // The ways to the things that ants run to now. A new one is made at once when a scout sends them.
+    for i in 0..w.things.len() {
+        let t = w.things[i]
+        let on = t.state == REST && t.coming > 0 || t.state == MOVES && t.to != HOME
+        if on && !w.ways[i].busy && w.ways[i].land_age != old {
+            let (x, y) = if t.state == MOVES { (t.dx, t.dy) } else { (t.x, t.y) }
+            w.ways[i].begin(w.land, x, y)
+        }
+        if w.ways[i].busy { let _ = w.ways[i].work(w.land, 900) }
+    }
+    for i in 0..w.spans.len() {
+        if w.spans[i].coming > w.spans[i].held && !w.span_ways[i].busy && w.span_ways[i].land_age != old { w.span_ways[i].begin(w.land, w.spans[i].x0, w.spans[i].y0) }
+        if w.span_ways[i].busy { let _ = w.span_ways[i].work(w.land, 900) }
+    }
+}
+
+/// Move a scout with the hand of its player.
+fn World.walk(mut w: World, i: u64, h: rk.Hand, dt: f32) {
+    let s = w.scouts[i]
+    let free = s.dizzy <= 0.0
+    let (hx, hy): (f32, f32) = if free { (h.x, h.y) } else { (0.0, 0.0) }
+    let on = w.land.kind[w.land.cell(s.x, s.y)]
+    let fast = SCOUT_SPEED * (if on == GOO { 0.45 } else { 1.0 })
+    let soft = rk.ease(if free { 11.0 } else { 2.5 }, dt)
+    s.vx += (hx * fast - s.vx) * soft
+    s.vy += (hy * fast - s.vy) * soft
+    s.dizzy = rk.max(0.0, s.dizzy - dt)
+    let push = hyp(hx, hy)
+    if push > 0.25 {
+        let turn = rk.ease(12.0, dt)
+        s.fx += (hx / push - s.fx) * turn
+        s.fy += (hy / push - s.fy) * turn
+        let l = rk.max(0.05, hyp(s.fx, s.fy))
+        s.fx /= l
+        s.fy /= l
+        s.still = 0.0
+    } else { s.still += dt }
+    let (ox, oy) = (s.x, s.y)
+    let (nx, ny) = (s.x + s.vx * dt, s.y + s.vy * dt)
+    // Slide along walls and water.
+    if w.free_for_scout(nx, s.y) { s.x = nx } else { s.vx *= 0.5 }
+    if w.free_for_scout(s.x, ny) { s.y = ny } else { s.vy *= 0.5 }
+    if !w.land.open(s.x, s.y) { let (x, y) = w.land.near_open(s.x, s.y); s.x += (x - s.x) * 0.3; s.y += (y - s.y) * 0.3 }
+    // Food that stands is in the way.
+    for t in w.things {
+        if t.state != REST || t.hidden || t.kind == NAPKIN { continue }
+        let k = kind_of(t.kind)
+        if k.need < 10 { continue }
+        let d = oval(s.x - t.x, s.y - t.y, k.rx + 14.0, k.ry + 12.0)
+        if d < 1.0 && d > 0.02 { s.x = t.x + (s.x - t.x) / d; s.y = t.y + (s.y - t.y) / d }
+    }
+    let gone = hyp(s.x - ox, s.y - oy)
+    s.step = std.f32.fract(s.step + gone / 46.0)
+    if hyp(s.x - w.paths[i].x[w.paths[i].head], s.y - w.paths[i].y[w.paths[i].head]) > PACE { w.paths[i].add(s.x, s.y) }
+    // The scent of the scout: carriers like to go there.
+    if gone > 0.1 {
+        let c = w.land.cell(s.x, s.y)
+        w.land.trail[c] = 255
+        if c > 0 && w.land.trail[c - 1] < 120 { w.land.trail[c - 1] = 120 }
+        if c + 1 < w.land.trail.len() && w.land.trail[c + 1] < 120 { w.land.trail[c + 1] = 120 }
+    }
+    let goal: f32 = if s.still > 0.35 { 1.0 } else { 0.0 }
+    s.gather += (goal - s.gather) * rk.ease(if goal > 0.5 { 2.2 } else { 5.0 }, dt)
+    s.hop.go(0.0, 260.0, 14.0, dt)
+    s.point = rk.max(0.0, s.point - dt)
+    s.sad = rk.max(0.0, s.sad - dt)
+    s.glad = rk.max(0.0, s.glad - dt)
+    s.ring += dt
+    w.scouts[i] = s
+    w.aim(i)
+    if w.won >= 0.0 { return }
+    if h.a_hit { w.send(i) } else if s.still > 0.5 && s.point <= 0.0 { w.join(i) }
+    // B: a tap calls those who wait and run. A long press calls really all.
+    if h.b { w.scouts[i].call += dt } else { w.scouts[i].call = 0.0 }
+    if h.b_hit { w.whistle(i, false) }
+    if w.scouts[i].call > 0.8 { w.scouts[i].call = -99.0; w.whistle(i, true) }
+}
+const SCOUT_SPEED: f32 = 225.0
+fn World.free_for_scout(w: World, x: f32, y: f32) -> bool {
+    if x < 26.0 || y < 26.0 || x > w.level.w - 26.0 || y > w.level.h - 26.0 { return false }
+    w.land.open(x - 9.0, y) && w.land.open(x + 9.0, y) && w.land.open(x, y - 7.0) && w.land.open(x, y + 7.0)
+}
+
+/// New ants come out of the nest.
+fn World.hatch(mut w: World, dt: f32) {
+    for i in 0..2u64 {
+        let n = w.nests[i]
+        n.squash.go(0.0, 180.0, 11.0, dt)
+        n.glad = rk.max(0.0, n.glad - dt)
+        n.wait -= dt
+        if n.hatch >= 1.0 && n.wait <= 0.0 {
+            // A large meal hatches quicker, so that nobody waits long.
+            n.wait = rk.clamp(1.6 / n.hatch, 0.012, 0.09)
+            n.hatch -= 1.0
+            // In a race each side has at most a half of all ants.
+            let full = w.ants.len() >= MOST
+            if w.race { let mine = 0u64; for a in w.ants { if a.team.to_u64() == i { mine += 1 } }; full = mine >= MOST / 2 }
+            if !full {
+                let team = if w.race { i } else if w.people == 2 { if w.scouts[0].crowd <= w.scouts[1].crowd { 0 } else { 1 } } else { 0u64 }
+                w.birth(team.to_u8(), n.x, n.y - 12.0)
+                let k = w.ants.len() - 1
+                let a = w.dice.range(0.35, 2.8)
+                let r = w.dice.range(60.0, 130.0)
+                let (tx, ty) = w.land.near_open(n.x + cos(a) * r, n.y + 14.0 + sin(a) * r * 0.8)
+                let ant = w.ants[k]
+                ant.z = 34.0
+                throw(mut ant, tx, ty, w.dice.range(0.42, 0.6))
+                w.ants[k] = ant
+                n.squash.kick(0.9)
+                w.nests[i] = n
+                w.note(N_BORN, n.x, n.y, 0.0)
+                n = w.nests[i]
+            }
+        }
+        w.nests[i] = n
+    }
+}
+/// Throw an ant so that it lands at a point after some seconds.
+const FALL: f32 = 900.0
+fn throw(mut a: Ant, x: f32, y: f32, long: f32) {
+    a.vx = (x - a.x) / long
+    a.vy = (y - a.y) / long
+    a.vz = FALL * long * 0.5 - a.z / long
+    a.state = FLY
+    a.age = 0.0
+    a.stuck = 0.0
+}

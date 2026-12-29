@@ -1,0 +1,169 @@
+/// Scenes that only run in tests. The top of main.blood says how to start them.
+namespace game
+
+/// The computer plays each picnic, without a picture. It writes one line for each game.
+fn measure(times: u64, only: i32, slow: f32) -> str {
+    let text = ""
+    for n in 0..PICNICS {
+        if only >= 0 && only.to_u64() != n { continue }
+        for k in 0..times {
+            let w = World.new(level(n), 1, 3 + k * 7)
+            let b = Bot.new(w, slow)
+            let long: f32 = 0.0
+            let most = 0u64
+            let (sneezes, wet) = (0u32, 0u32)
+            while w.won < 0.0 && w.time < 900.0 {
+                let h = b.hand(w, 0, 1.0 / 30.0)
+                w.step(1.0 / 30.0, [h, rk.Hand {}])
+                for q in w.notes { if q.what == N_SNEEZE { sneezes += 1 }; if q.what == N_WET { wet += 1 } }
+                w.notes.clear()
+                if w.ants.len() > most { most = w.ants.len() }
+                if w.scouts[0].crowd == 0 { long += 1.0 / 30.0 }
+            }
+            let out = 0u32
+            for a in w.ants { if a.x < -20.0 || a.y < -20.0 || a.x > w.level.w + 20.0 || a.y > w.level.h + 20.0 { out += 1 } }
+            let left = ""
+            if w.won < 0.0 { for t in w.things { if t.state < SINKS { left.push(" ${ARTS[t.kind.to_u64()]}:${t.coming}/${t.need}") } } }
+            text.push("picnic ${n + 1} ${w.level.name}: ${if w.won >= 0.0 { "won" } else { "NOT WON" }} in ${w.time.to_u32()} s, star for ${w.level.par.to_u32()} s, food ${w.got}/${w.all}, sugar ${w.gold}, ants $most, sneezes $sneezes, wet $wet, jumps of lost ants ${w.hops}, outside $out$left\n")
+        }
+    }
+    text
+}
+/// Two computers play each picnic together, and race in each place.
+fn measure_two(times: u64) -> str {
+    let text = ""
+    for n in 0..PICNICS + 4 {
+        for k in 0..times {
+            let race = n >= PICNICS
+            let w = World.new(start_level(if race { n - PICNICS } else { n }, if race { RACE } else { TOGETHER }, false), 2, 5 + k * 11)
+            let bots = [Bot.new(w, 0.3), Bot.new(w, if race { 0.9 } else { 0.3 })]
+            let dt: f32 = 1.0 / 30.0
+            while w.won < 0.0 && w.time < 900.0 {
+                let one = bots[0].hand(w, 0, dt)
+                let two = bots[1].hand(w, 1, dt)
+                w.step(dt, [one, two])
+                w.notes.clear()
+                if race && w.finished() { w.won = 0.0 }
+            }
+            if race { text.push("race ${n - PICNICS + 1}: quick computer ${w.nests[0].points}, slow computer ${w.nests[1].points}, ants ${w.ants.len()}, jumps of lost ants ${w.hops}\n") } else {
+                text.push("together ${n + 1}: ${if w.won >= 0.0 { "won" } else { "NOT WON" }} in ${w.time.to_u32()} s, food ${w.got}/${w.all}, sugar ${w.gold}, ants ${w.ants.len()}, jumps of lost ants ${w.hops}\n")
+            }
+        }
+    }
+    text
+}
+/// Look at each picnic: does every thing stand on free ground, can one reach it, and are there enough ants?
+fn check_levels() -> str {
+    let text = ""
+    // The book reads what it wrote.
+    let b = Book.new()
+    for i in 0..PICNICS { b.marks[i] = (i * 5 % 16).to_u32(); b.times[i] = i.to_f32() * 31.0 }
+    b.ended = true
+    text.push("book: ${if Book.read(b.write()).write() == b.write() && Book.read("").next() == 0 { "good" } else { "WRONG" }}, ${b.write()}\n")
+    for n in 0..PICNICS + 4 {
+        let l = if n < PICNICS { level(n) } else { arena(n - PICNICS) }
+        let sum = l.start
+        let need = 0u32
+        for t in l.things { if t.last { need = t.need } else if t.to == HOME { sum += t.worth } }
+        let w = World.new(l, if n < PICNICS { 1 } else { 2 }, 1)
+        // Open all bridges, ramps and doors.
+        for i in 0..w.spans.len() { w.open_span(i, true) }
+        for c in 0..w.land.kind.len() {
+            let (x, y) = w.land.mid(c)
+            for t in w.things { if t.kind == FORK && abs(x - t.dx) < 48.0 && abs(y - t.dy) < 60.0 && w.land.kind[c] == WALL { w.land.kind[c] = FREE } }
+        }
+        if w.lady.on { w.free_oval(w.lady.x, w.lady.y, LADY_ROOM + 10.0) }
+        w.land.settle()
+        w.home[0].now(w.land, w.nests[0].x, w.nests[0].y)
+        text.push("level ${n + 1} ${w.level.name}: ants $sum, the last thing needs $need\n")
+        for t in w.things {
+            if !w.land.open(t.x, t.y) || !w.home[0].reaches(w.land, t.x, t.y) { text.push("   ${ARTS[t.kind.to_u64()]} at ${t.x.to_i32()} ${t.y.to_i32()}: open ${w.land.open(t.x, t.y)}, a way ${w.home[0].reaches(w.land, t.x, t.y)}\n") }
+            if t.to != HOME && !w.home[0].reaches(w.land, t.dx, t.dy) { text.push("   ${ARTS[t.kind.to_u64()]}: no way to its place\n") }
+        }
+        for p in w.spans { for (x, y) in [(p.x0, p.y0), (p.x1, p.y1)] { if !w.home[0].reaches(w.land, x, y) { text.push("   a bridge has no way to ${x.to_i32()} ${y.to_i32()}\n") } } }
+    }
+    text
+}
+/// Go to the screen that a test asks for.
+fn App.stage(mut o: App, mut g: b2d.Game, start: str) needs { b2d.Host } {
+    let words = start.split(" ")
+    let kind = words[0].clone()
+    let n = rk.max(1.0, word_of(start, 1, 1.0)).to_u64() - 1
+    let skip = word_of(start, 2, 0.0)
+    let v = rk.View.of(g)
+    o.auto = true
+    o.wipe = rk.Wipe { k: 0.0, way: 0.0 }
+    o.age = 9.0
+    // A book in which the picnics before N are done.
+    for i in 0..n { if i < PICNICS { o.book.marks[i] = DONE | [14u32, 6, 10, 2, 14, 12, 8, 14, 14, 14][i]; o.book.times[i] = 80.0 } }
+    o.n = n
+    match kind {
+        "demo" | "look" | "pause" | "won" | "long" | "sneeze" | "last" => { o.mode = ALONE; o.next = .Play }
+        "two" => { o.mode = TOGETHER; o.next = .Play }
+        "race" | "raced" => { o.mode = RACE; o.next = .Play }
+        "rival" => { o.mode = RACE_BOT; o.next = .Play }
+        "who" => { o.next = .Who }
+        "join" => { o.next = .Join }
+        "map" => { o.mode = ALONE; o.next = .Map }
+        "places" => { o.mode = RACE; o.next = .Map }
+        "nest" => { o.next = .Nest }
+        "tour" => { o.tour.on = true; return }
+        "party" => { for i in 0..PICNICS { o.book.marks[i] = 15 }; o.p = Play.new(9, ALONE, 1); o.s.set(mut g, o.a, o.p.w); o.next = .Party }
+        _ => {
+            // The title after some seconds of its picnic.
+            for _ in 0..240u32 { o.p.step(o.hands, v, 0.0333); o.p.w.notes.clear() }
+            o.p.look(v)
+            return
+        }
+    }
+    o.enter(mut g)
+    o.age = 9.0
+    if o.screen == .Play && kind != "long" {
+        let t = 0.0f32
+        let end = kind == "won" || kind == "raced" || kind == "rival"
+        // Until the puppy sneezes, or until the last thing moves, and then S seconds more.
+        let waits = kind == "sneeze" || kind == "last"
+        while if end { o.p.w.won < 3.0 && t < 600.0 } else if waits { t < 600.0 } else { t < skip } {
+            o.p.watch(v, 0.0333)
+            if kind == "sneeze" { for q in o.p.w.notes { if q.what == N_SNEEZE { waits = false } } }
+            if kind == "last" { for q in o.p.w.things { if q.last && q.state == MOVES { waits = false } } }
+            if (kind == "sneeze" || kind == "last") && !waits { t = 0.0; kind = "" }
+            o.p.w.notes.clear()
+            if o.p.w.race && o.p.w.won < 0.0 && o.p.w.finished() { o.p.w.won = 0.0 }
+            t += 0.0333
+        }
+        o.p.fresh = 0
+        o.p.look(v)
+        o.s.last = [(o.p.w.scouts[0].x, o.p.w.scouts[0].y), (o.p.w.scouts[1].x, o.p.w.scouts[1].y)]
+        if end { o.finish = Finish.new(o.p.w.marks()); o.finish.age = 1.0; o.screen = .Finish }
+        if kind == "pause" { o.pause.on = true }
+    }
+}
+/// The whole place in one picture.
+fn App.whole(mut o: App, mut g: b2d.Game) needs { b2d.Host } {
+    let v = rk.View.of(g)
+    let l = o.p.w.level
+    o.p.cam = Cam { x: l.w * 0.5, y: l.h * 0.5 - 60.0, zoom: rk.min(v.w / (l.w + 300.0), v.h / (l.h + 360.0)) }
+    o.p.draw(mut g, o.a, mut o.s, mut o.e, v, 0.0, false)
+}
+/// How much work the frames of a long play take, and whether something went wrong.
+struct Report { works: Vec<f32> = [], time: f32 = 0.0, frames: u32 = 0, sum: f32 = 0.0, worst: f32 = 0.0, worst_at: u32 = 0, slow: u32 = 0, most: u64 = 0, won: u32 = 0, out: u32 = 0, draws: u32 = 0, hops: u32 = 0 }
+fn Report.add(mut r: Report, mut g: b2d.Game, mut o: App, long: f32) -> bool needs { b2d.Host } {
+    let s = g.stats()
+    let w = s.work
+    r.time += g.dt()
+    r.frames += 1
+    if r.frames > 30 { r.works.push(w); r.sum += w; if w > r.worst { r.worst = w; r.worst_at = r.frames }; if w > 3.0 { r.slow += 1 } }
+    if s.draws.to_u32() > r.draws { r.draws = s.draws.to_u32() }
+    if o.p.w.ants.len() > r.most { r.most = o.p.w.ants.len() }
+    for a in o.p.w.ants { if a.x < -40.0 || a.y < -40.0 || a.x > o.p.w.level.w + 40.0 || a.y > o.p.w.level.h + 40.0 { r.out += 1 } }
+    // Play the next picnic when this one is done.
+    if o.screen == .Finish && o.finish.age > 2.0 && !o.wipe.busy() { r.won += 1; r.hops += o.p.w.hops; o.n = (o.n + 1) % PICNICS; o.go(.Play) }
+    r.time >= long
+}
+fn Report.text(r: Report, o: App) -> str {
+    let s = r.works.clone()
+    s.sort()
+    let n = s.len()
+    "picnics won ${r.won}, now at ${o.n + 1}, frames ${r.frames}, work in the middle ${s[n / 2]} ms, 95 of 100 below ${s[n * 95 / 100]} ms, mean ${r.sum / rk.max(1.0, r.frames.to_f32() - 30.0)} ms, worst ${r.worst} ms in frame ${r.worst_at}, frames over 3 ms ${r.slow}, most ants ${r.most}, most draws ${r.draws}, outside ${r.out}, jumps of lost ants ${r.hops}\n"
+}

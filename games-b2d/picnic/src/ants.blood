@@ -1,0 +1,297 @@
+/// The crowd. Each ant has cheap rules: follow the way of its scout, run to its place, keep away from its neighbours.
+namespace game
+
+const ANT_SPEED: f32 = 330.0
+
+/// Put all ants in the grid, so that each one finds its neighbours quickly.
+fn World.sort(mut w: World) {
+    let cells = w.land.kind.len()
+    if w.first.len() != cells + 1 { w.first = Vec.filled<u32>(cells + 1, 0) }
+    for i in 0..w.first.len() { w.first[i] = 0 }
+    while w.sorted.len() < w.ants.len() { w.sorted.push(0) }
+    for a in w.ants { w.first[w.land.cell(a.x, a.y)] += 1 }
+    let sum = 0u32
+    for i in 0..w.first.len() { sum += w.first[i]; w.first[i] = sum }
+    let i = w.ants.len()
+    while i > 0 {
+        i -= 1
+        let c = w.land.cell(w.ants[i].x, w.ants[i].y)
+        w.first[c] -= 1
+        w.sorted[w.first[c].to_u64()] = i.to_u32()
+    }
+}
+
+/// How far the neighbours push an ant.
+fn World.push(w: World, i: u64, a: Ant, room: f32) -> (f32, f32) {
+    let (px, py) = (0.0f32, 0.0f32)
+    let cw = w.land.w
+    let cx = rk.clamp(a.x / C - 0.5, 0.0, cw.to_f32() - 2.0).to_u64()
+    let cy = rk.clamp(a.y / C - 0.5, 0.0, w.land.h.to_f32() - 2.0).to_u64()
+    for c in [cy * cw + cx, cy * cw + cx + 1, (cy + 1) * cw + cx, (cy + 1) * cw + cx + 1] {
+        let from = w.first[c].to_u64()
+        // A crowded cell does not cost more than a full one.
+        let to = std.num.min(w.first[c + 1].to_u64(), from + 9)
+        for k in from..to {
+            let j = w.sorted[k].to_u64()
+            if j == i { continue }
+            let b = w.ants[j]
+            if b.state == HOLD || b.state == FLY { continue }
+            let (dx, dy) = (a.x - b.x, a.y - b.y)
+            let d2 = dx * dx + dy * dy
+            if d2 < room * room {
+                if d2 < 0.01 { px += a.luck - 0.5; py += 0.5 - a.luck; continue }
+                let d = std.f32.sqrt(d2)
+                let p = (room - d) / d
+                px += dx * p
+                py += dy * p
+            }
+        }
+    }
+    (px, py)
+}
+
+fn World.crowd(mut w: World, dt: f32) {
+    w.sort()
+    let counts = [0u32, 0u32]
+    let old = [w.scouts[0].crowd, w.scouts[1].crowd]
+    let rows: [f32; 2] = [rk.clamp(1.6 + std.f32.sqrt(old[0].to_f32()) * 0.42, 2.0, 15.0), rk.clamp(1.6 + std.f32.sqrt(old[1].to_f32()) * 0.42, 2.0, 15.0)]
+    for i in 0..w.ants.len() {
+        let a = w.ants[i]
+        a.age += dt
+        let was = (a.x, a.y)
+        match a.state {
+            0 => {
+                let team = a.team.to_u64()
+                let rank = counts[team]
+                counts[team] += 1
+                w.follow(i.to_u32(), mut a, rank, rows[team], dt)
+                let (px, py) = w.push(i, a, 14.0)
+                w.slide(mut a, (a.vx + px * 9.0) * dt, (a.vy + py * 9.0) * dt)
+            }
+            1 => {
+                w.run(i.to_u32(), mut a, dt)
+                let (px, py) = w.push(i, a, 11.0)
+                w.slide(mut a, (a.vx + px * 7.0) * dt, (a.vy + py * 7.0) * dt)
+            }
+            2 => w.hold(mut a, dt)
+            3 => {
+                w.run_span(i.to_u32(), mut a, dt)
+                a.x += a.vx * dt
+                a.y += a.vy * dt
+            }
+            4 => { a.x += (a.ox - a.x) * rk.ease(12.0, dt); a.y += (a.oy - a.y) * rk.ease(12.0, dt); a.vx = 0.0; a.vy = 0.0 }
+            5 => {
+                a.x += a.vx * dt
+                a.y += a.vy * dt
+                a.vz -= FALL * dt
+                a.z += a.vz * dt
+                if a.z <= 0.0 && a.vz < 0.0 {
+                    a.z = 0.0
+                    let (x, y) = w.land.near_open(rk.clamp(a.x, 20.0, w.level.w - 20.0), rk.clamp(a.y, 20.0, w.level.h - 20.0))
+                    a.x = x
+                    a.y = y
+                    a.vx = 0.0
+                    a.vy = 0.0
+                    // Those who flew far laugh about it.
+                    a.state = if a.stuck < 0.0 { LAUGH } else { FOLLOW }
+                    if a.state == LAUGH && w.dice.chance(0.12) { w.note(N_LAUGH, a.x, a.y, a.luck) }
+                    a.age = 0.0
+                    a.stuck = 0.0
+                    a.lost = true
+                }
+            }
+            _ => { if a.age > 0.7 + a.luck * 0.5 { a.state = FOLLOW; a.age = 0.0 } }
+        }
+        // Look where it goes, and move the legs as quickly as it runs.
+        let (dx, dy) = (a.x - was.0, a.y - was.1)
+        let gone = hyp(dx, dy)
+        if gone > 26.0 * dt && a.state != FLY {
+            let soft = rk.ease(9.0, dt)
+            a.fx += (dx / gone - a.fx) * soft
+            a.fy += (dy / gone - a.fy) * soft
+        }
+        a.step = std.f32.fract(a.step + rk.min(gone / 24.0, 0.24))
+        w.ants[i] = a
+    }
+    w.scouts[0].crowd = counts[0]
+    w.scouts[1].crowd = counts[1]
+}
+
+/// Move an ant, and let it slide along walls and water.
+fn World.slide(w: World, mut a: Ant, dx: f32, dy: f32) {
+    let (nx, ny) = (a.x + dx, a.y + dy)
+    if w.land.open(nx, ny) || !w.land.open(a.x, a.y) { a.x = nx; a.y = ny; return }
+    if w.land.open(nx, a.y) { a.x = nx; return }
+    if w.land.open(a.x, ny) { a.y = ny }
+}
+
+/// The place of one ant in the line behind its scout, or in the circle around it.
+fn World.place_of(w: World, team: u64, rank: u32, wide: f32, luck: f32) -> (f32, f32) {
+    let s = w.scouts[team]
+    let row = std.f32.floor(rank.to_f32() / wide)
+    let col = rank.to_f32() - row * wide
+    // Nobody walks exactly in the row, so that the line looks alive: thin at its front, and wide and narrow in turn.
+    let wild = std.f32.fract(luck * 7.31) - 0.5
+    let far = 40.0 + row * 15.5 + wild * 20.0
+    let (bx, by) = w.paths[team].back(far)
+    let (tx, ty) = (0.0f32, 0.0f32)
+    if s.gather < 0.97 {
+        let (cx, cy) = w.paths[team].back(far + 24.0)
+        let l = rk.max(1.0, hyp(bx - cx, by - cy))
+        let thin = rk.min(1.0, 0.4 + row * 0.12) * (0.92 + 0.26 * sin(row * 0.55 - w.time * 1.6))
+        let side = (col - (wide - 1.0) * 0.5 + (luck - 0.5) * 1.1) * 15.0 * thin + sin(w.time * 3.0 + luck * 40.0) * 3.0
+        tx = bx - (by - cy) / l * side
+        ty = by + (bx - cx) / l * side
+        if !w.land.open(tx, ty) { tx = bx; ty = by }
+    }
+    if s.gather > 0.03 {
+        let r = 34.0 + 12.0 * std.f32.sqrt(rank.to_f32())
+        let turn = rank.to_f32() * 2.39996
+        let (gx, gy) = (s.x + cos(turn) * r, s.y + sin(turn) * r * 0.84)
+        // A place in the water is none: come closer.
+        for _ in 0..4u32 { if w.land.open(gx, gy) { break }; gx += (s.x - gx) * 0.35; gy += (s.y - gy) * 0.35 }
+        tx += (gx - tx) * s.gather
+        ty += (gy - ty) * s.gather
+    }
+    (tx, ty)
+}
+
+fn World.follow(mut w: World, i: u32, mut a: Ant, rank: u32, wide: f32, dt: f32) {
+    let team = a.team.to_u64()
+    let (tx, ty) = w.place_of(team, rank, wide, a.luck)
+    let (dx, dy) = (tx - a.x, ty - a.y)
+    let far = hyp(dx, dy)
+    // Look for the way only from time to time. Each ant has its own turn.
+    if (i + w.frame) % 11 == 0 { a.lost = far > 420.0 || !w.land.sees(a.x, a.y, tx, ty) }
+    let (gx, gy) = (0.0f32, 0.0f32)
+    if a.lost && far > 40.0 {
+        let (wx, wy) = w.near[team].way(w.land, a.x, a.y)
+        gx = wx * ANT_SPEED
+        gy = wy * ANT_SPEED
+    } else {
+        let v = rk.min(far * 5.0, ANT_SPEED)
+        if far > 1.0 { gx = dx / far * v; gy = dy / far * v }
+    }
+    if w.land.kind[w.land.cell(a.x, a.y)] == GOO { gx *= 0.45; gy *= 0.45 }
+    let soft = rk.ease(9.0, dt)
+    a.vx += (gx - a.vx) * soft
+    a.vy += (gy - a.vy) * soft
+    w.avoid(mut a, 999, dt)
+    // An ant that finds no way jumps over what is between.
+    w.patience(mut a, a.lost && far > 90.0, w.scouts[team].x, w.scouts[team].y, dt)
+}
+/// Count how long an ant does not get closer. In the end, it jumps.
+fn World.patience(mut w: World, mut a: Ant, wants: bool, tx: f32, ty: f32, dt: f32) {
+    if !wants { a.stuck = 0.0; return }
+    let shut = !w.near[a.team.to_u64()].reaches(w.land, a.x, a.y) && a.state == FOLLOW
+    if shut || hyp(a.vx, a.vy) < 40.0 || (w.frame % 64 == 0 && a.stuck > 0.0) { a.stuck += dt } else { a.stuck = rk.max(0.0, a.stuck - dt * 0.5) }
+    if a.stuck > w.longest { w.longest = a.stuck }
+    if a.stuck > 1.0 + a.luck * 0.8 {
+        let (x, y) = w.land.near_open(tx + w.dice.range(-50.0, 50.0), ty + w.dice.range(-40.0, 40.0))
+        let far = hyp(x - a.x, y - a.y)
+        throw(mut a, x, y, rk.clamp(far / 420.0, 0.35, 1.5))
+        w.hops += 1
+        w.note(N_HOP, a.x, a.y, a.luck)
+    }
+}
+
+/// Things that stand push the crowd to their side.
+fn World.avoid(w: World, mut a: Ant, but: u32, dt: f32) {
+    let c = w.land.cover[w.land.cell(a.x, a.y)].to_u64()
+    if c == 0 || c - 1 == but.to_u64() { return }
+    let t = w.things[c - 1]
+    let k = kind_of(t.kind)
+    let (dx, dy) = (a.x - t.x, a.y - t.y)
+    let d = oval(dx, dy, k.rx + 8.0, k.ry + 8.0)
+    if d >= 1.0 { return }
+    let l = rk.max(1.0, hyp(dx, dy))
+    let (nx, ny) = (dx / l, dy / l)
+    // Out, and around on the side to which it already goes.
+    let side: f32 = if a.vx * -ny + a.vy * nx > 0.0 { 1.0 } else { -1.0 }
+    let hard = (1.0 - d) * 900.0 + 140.0
+    a.vx += (nx * hard - ny * side * 160.0) * rk.min(1.0, dt * 9.0)
+    a.vy += (ny * hard + nx * side * 160.0) * rk.min(1.0, dt * 9.0)
+}
+
+/// Run to the place at a thing.
+fn World.run(mut w: World, i: u32, mut a: Ant, dt: f32) {
+    let n = a.to.to_u64()
+    let t = w.things[n]
+    if t.state != REST && t.state != MOVES { a.state = FOLLOW; a.age = 0.0; a.lost = true; return }
+    let (tx, ty) = (t.x + a.ox, t.y + a.oy)
+    let (dx, dy) = (tx - a.x, ty - a.y)
+    let far = hyp(dx, dy)
+    if (i + w.frame) % 11 == 0 || a.age < dt * 1.5 { a.lost = far > 460.0 || !w.land.sees(a.x, a.y, tx, ty) }
+    let (gx, gy) = (0.0f32, 0.0f32)
+    let fast = ANT_SPEED * (0.92 + a.luck * 0.3)
+    if a.lost && far > 40.0 && t.state == REST {
+        let (wx, wy) = w.ways[n].way(w.land, a.x, a.y)
+        gx = wx * fast
+        gy = wy * fast
+    } else if far > 1.0 {
+        let v = rk.min(far * 9.0 + 60.0, fast)
+        gx = dx / far * v
+        gy = dy / far * v
+    }
+    if w.land.kind[w.land.cell(a.x, a.y)] == GOO { gx *= 0.55; gy *= 0.55 }
+    let soft = rk.ease(12.0, dt)
+    a.vx += (gx - a.vx) * soft
+    a.vy += (gy - a.vy) * soft
+    w.avoid(mut a, a.to, dt)
+    // One that needs too long takes its place with a jump. Nobody waits for a lost ant.
+    if far < 13.0 || a.age > 7.0 && t.state == REST || a.age > 14.0 {
+        a.state = HOLD
+        a.age = 0.0
+        a.stuck = 0.0
+        t.held[a.team.to_u64()] += 1
+        t.shake = rk.min(1.0, t.shake + 0.3)
+        w.things[n] = t
+        if t.state == REST { w.note(N_HOLD, tx, ty, t.held[0].to_f32() / t.need.to_f32()) }
+    }
+}
+/// Hold a thing, and walk with it.
+fn World.hold(w: World, mut a: Ant, dt: f32) {
+    let t = w.things[a.to.to_u64()]
+    let (tx, ty) = (t.x + a.ox, t.y + a.oy)
+    // Where there is no ground, the ants go closer together below the thing.
+    if t.state == MOVES && !w.land.open(tx, ty) { tx = t.x + a.ox * 0.3; ty = t.y + a.oy * 0.3 }
+    let soft = rk.ease(if a.age < 0.4 { 14.0 } else { 9.0 }, dt)
+    a.x += (tx - a.x) * soft + t.vx * dt * 0.9
+    a.y += (ty - a.y) * soft + t.vy * dt * 0.9
+    a.vx = t.vx
+    a.vy = t.vy
+    if t.state == REST {
+        // Look at the thing.
+        let l = rk.max(1.0, hyp(a.ox, a.oy))
+        a.fx += (-a.ox / l - a.fx) * soft
+        a.fy += (-a.oy / l - a.fy) * soft
+    }
+}
+/// Run to the place in a bridge: first to its near end, then over the others.
+fn World.run_span(mut w: World, i: u32, mut a: Ant, dt: f32) {
+    let n = a.to.to_u64()
+    let p = w.spans[n]
+    let long = rk.max(1.0, hyp(p.x1 - p.x0, p.y1 - p.y0))
+    let (ux, uy) = ((p.x1 - p.x0) / long, (p.y1 - p.y0) / long)
+    let along = (a.x - p.x0) * ux + (a.y - p.y0) * uy
+    let side = (a.x - p.x0) * -uy + (a.y - p.y0) * ux
+    let on = along > -26.0 && abs(side) < p.wide * 0.5 + 16.0
+    let (tx, ty) = if on { (a.ox, a.oy) } else {
+        let s = (a.ox - p.x0) * -uy + (a.oy - p.y0) * ux
+        (p.x0 - ux * 16.0 - uy * s, p.y0 - uy * 16.0 + ux * s)
+    }
+    let (dx, dy) = (tx - a.x, ty - a.y)
+    let far = hyp(dx, dy)
+    if (i + w.frame) % 11 == 0 || a.age < dt * 1.5 { a.lost = !on && (far > 420.0 || !w.land.sees(a.x, a.y, tx, ty)) }
+    let (gx, gy) = if a.lost { w.span_ways[n].way(w.land, a.x, a.y) } else { (dx / rk.max(far, 1.0), dy / rk.max(far, 1.0)) }
+    let v = if on { rk.min(far * 9.0 + 50.0, 250.0) } else { ANT_SPEED }
+    let soft = rk.ease(14.0, dt)
+    a.vx += (gx * v - a.vx) * soft
+    a.vy += (gy * v - a.vy) * soft
+    if on && far < 9.0 || a.age > 8.0 {
+        a.state = SPAN
+        a.age = 0.0
+        w.spans[n].held += 1
+        w.note(N_SPAN_ANT, a.ox, a.oy, w.spans[n].held.to_f32() / p.need.to_f32())
+    }
+}

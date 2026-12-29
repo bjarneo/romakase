@@ -1,0 +1,246 @@
+/// Numbers on the food, the bar at the top, arrows to what is far, and the lesson of the first picnic.
+namespace game
+
+fn on_screen(v: rk.View, c: Cam, x: f32, y: f32) -> (f32, f32) { ((x - c.x) * c.zoom + v.w * 0.5, (y - c.y) * c.zoom + v.h * 0.5) }
+/// Sizes in steps, so that the letters are not made again in each frame.
+fn step_size(size: f32) -> f32 { std.f32.floor(size / 4.0 + 0.5) * 4.0 }
+
+/// A round button with its letter.
+fn button(mut g: b2d.Game, a: Art, main: bool, x: f32, y: f32, k: f32) needs { b2d.Host } {
+    g.color(white())
+    a.sign(mut g, if main { "key_go" } else { "key_back" }, x, y, 0.0, k)
+    let letter = if g.has_pad(0) || g.has_touch() { if main { "A" } else { "B" } } else if main { "Z" } else { "X" }
+    rk.words(mut g, a.look, letter, x, y - 1.0, step_size(40.0 * k), white(), .Middle)
+}
+
+/// The numbers: how many ants a thing still wants.
+fn tags(mut g: b2d.Game, a: Art, w: World, v: rk.View, c: Cam, time: f32) needs { b2d.Host } {
+    let l = a.look
+    for n in 0..w.things.len() {
+        let t = w.things[n]
+        if t.state != REST || t.hidden || t.lift.at > 60.0 || w.won >= 0.0 { continue }
+        let k = kind_of(t.kind)
+        let up = w.level.high(t.x, t.y)
+        let (x, y) = on_screen(v, c, t.x, t.y - up - rk.min(k.tall, 100.0) - 16.0)
+        if x < -40.0 || y < -40.0 || x > v.w + 40.0 || y > v.h + 40.0 { continue }
+        let aimed = w.scouts[0].thing == (n + 1).to_u32() || w.people == 2 && w.scouts[1].thing == (n + 1).to_u32()
+        let held = t.held[0] + t.held[1]
+        let left = if held < t.need { t.need - held } else { 0 }
+        let free = if w.scouts[0].thing == (n + 1).to_u32() { w.scouts[0].crowd } else { w.scouts[1].crowd }
+        let some = t.coming > 0
+        let color = if some { b2d.hex(0xFFE45C) } else if aimed { b2d.hex(if free >= t.need { 0xB9F76E } else { 0xFFA08C }) } else { white() }
+        let size: f32 = if aimed { 48.0 } else if some { 40.0 } else { 32.0 }
+        let bump = if t.shake > 0.0 { t.shake * 5.0 } else { 0.0 }
+        rk.words(mut g, l, "$left", x, y - bump, size, color, .Middle)
+        if aimed && t.coming < t.need && free > 0 && (free >= t.need - t.coming || w.time < 60.0) && !w.race { button(mut g, a, true, x + 52.0 + (if left > 99 { 16.0 } else { 0.0 }), y - 3.0 + sin(time * 6.0) * 3.0, 0.62) }
+        if !some && aimed && free < t.need { a.sign(mut g, "ant", x - 46.0 - (if left > 99 { 16.0 } else { 0.0 }), y, sin(time * 8.0) * 0.12, 0.5) }
+    }
+    for n in 0..w.spans.len() {
+        let p = w.spans[n]
+        if p.done || w.won >= 0.0 { continue }
+        let i = if w.people == 2 && hyp(w.scouts[1].x - p.x0, w.scouts[1].y - p.y0) < hyp(w.scouts[0].x - p.x0, w.scouts[0].y - p.y0) { 1u64 } else { 0u64 }
+        let s = w.scouts[i]
+        let aimed = s.span == (n + 1).to_u32()
+        let (ex, ey) = if p.coming > 0 || hyp(p.x0 - s.x, p.y0 - s.y) < hyp(p.x1 - s.x, p.y1 - s.y) { (p.x0, p.y0) } else { (p.x1, p.y1) }
+        let (x, y) = on_screen(v, c, ex, ey - 40.0)
+        let left = p.need - std.num.min(p.held, p.need)
+        rk.words(mut g, l, "$left", x, y, if aimed { 48.0 } else { 36.0 }, if p.coming > 0 { b2d.hex(0xFFE45C) } else if aimed { b2d.hex(if s.crowd >= p.need { 0xB9F76E } else { 0xFFA08C }) } else { b2d.hex(0xD6F4FF) }, .Middle)
+        if aimed && p.coming < p.need && s.crowd >= p.need - p.coming { button(mut g, a, true, x + 52.0, y - 3.0 + sin(time * 6.0) * 3.0, 0.62) }
+    }
+}
+/// What rises from the nest: new ants, or a star.
+fn Effects.numbers(e: Effects, mut g: b2d.Game, a: Art, v: rk.View, c: Cam) needs { b2d.Host } {
+    for p in e.pops {
+        let (x, y) = on_screen(v, c, p.x, p.y)
+        let up = rk.smooth(rk.min(1.0, p.age * 1.4)) * 74.0
+        let soft = rk.min(1.0, (1.5 - p.age) * 3.0)
+        g.color(white().with_alpha(soft))
+        if p.what == 2 { a.sign(mut g, "golden", x, y - up, sin(p.age * 6.0) * 0.2, rk.pop(rk.min(1.0, p.age * 3.0)) * 1.3); continue }
+        a.sign(mut g, if p.what == 1 { "ant_blue" } else { "ant" }, x + 34.0, y - up, 0.0, 0.62)
+        rk.words(mut g, a.look, "+${p.n}", x + 6.0, y - up, 44.0, b2d.hex(0xFFF3B0).with_alpha(soft), .Right)
+    }
+    g.color(white())
+}
+
+/// Time as minutes and seconds.
+fn clock_text(t: f32) -> str {
+    let s = t.to_u32()
+    let r = s % 60
+    if r < 10 { "${s / 60}:0$r" } else { "${s / 60}:$r" }
+}
+/// The top of the picture for one team: ants, the way to the last thing, time and golden sugar.
+fn top_bar(mut g: b2d.Game, a: Art, w: World, v: rk.View, time: f32, bump: f32) needs { b2d.Host } {
+    let l = a.look
+    g.color(white())
+    if w.race {
+        for i in 0..2u64 {
+            let x: f32 = if i == 0 { 20.0 } else { v.w - 190.0 }
+            rk.panel(mut g, l, x, 14.0, 170.0, 62.0, b2d.hex(if i == 0 { 0xE0502C } else { 0x4C58B0 }))
+            g.color(white())
+            a.sign(mut g, if i == 0 { "ant" } else { "ant_blue" }, x + 36.0, 45.0, 0.0, 0.72)
+            rk.words(mut g, l, "${w.nests[i].points}", x + 154.0, 44.0, 44.0, white(), .Right)
+        }
+        rk.panel(mut g, l, v.w * 0.5 - 70.0, 14.0, 140.0, 58.0, l.box)
+        rk.words(mut g, l, clock_text(w.clock), v.w * 0.5, 42.0, 40.0, if w.clock < 10.0 { b2d.hex(0xFF8A7A) } else { white() }, .Middle)
+        return
+    }
+    let room: f32 = if w.ants.len() >= 1000 { 178.0 } else { 152.0 }
+    rk.panel(mut g, l, 16.0, 14.0, room, 60.0, b2d.hex(0xE0502C))
+    g.color(white())
+    a.sign(mut g, "ant", 50.0, 44.0, 0.0, 0.74 + bump * 0.2)
+    rk.words(mut g, l, "${w.ants.len()}", room + 2.0, 43.0, if bump > 0.4 { 48.0 } else { 44.0 }, white(), .Right)
+    // The bar fills with the ants that the last thing needs.
+    for t in w.things {
+        if !t.last { continue }
+        // On a narrow picture the bar is shorter.
+        let wide = rk.min(300.0, v.w - 472.0)
+        let x = rk.max(v.w * 0.5 - 150.0, 210.0)
+        if wide < 300.0 { x = 204.0 }
+        let k = rk.min(1.0, w.ants.len().to_f32() / t.need.to_f32())
+        g.color(l.ink)
+        g.round_rect(x - 5.0, 25.0, wide + 10.0, 40.0, 20.0)
+        g.color(b2d.hex(0x6A4A7C))
+        g.round_rect(x, 30.0, wide, 30.0, 15.0)
+        g.color(b2d.hex(if k >= 1.0 { 0x8BE05C } else { 0xFFB02E }))
+        g.round_rect(x, 30.0, rk.max(30.0, wide * k), 30.0, 15.0)
+        g.color(white().with_alpha(0.4))
+        g.round_rect(x + 10.0, 34.0, rk.max(12.0, wide * k - 20.0), 7.0, 3.5)
+        g.color(white())
+        let p = a.foods[t.kind.to_u64()]
+        let s = 74.0 / rk.max(p.w, p.h)
+        let beat = if k >= 1.0 && t.state == REST { 1.0 + 0.12 * abs(sin(time * 5.0)) } else { 1.0 }
+        g.push()
+        g.move_by(x + wide + 12.0, 46.0)
+        g.scale(s * beat, s * beat)
+        rk.put(mut g, p, 0.0, p.h * 0.25)
+        g.pop()
+        rk.words(mut g, l, "${t.need}", x + wide * 0.5, 44.0, 26.0, white(), .Middle)
+    }
+    // How much of the food is at home.
+    rk.panel(mut g, l, 16.0, 84.0, 118.0, 42.0, l.box)
+    g.color(white())
+    let cherry = a.foods[CHERRY.to_u64()]
+    let small = 40.0 / rk.max(cherry.w, cherry.h)
+    g.push()
+    g.move_by(40.0, 114.0)
+    g.scale(small, small)
+    rk.put(mut g, cherry, 0.0, 0.0)
+    g.pop()
+    rk.words(mut g, l, "${w.got}/${w.all}", 124.0, 103.0, 26.0, if w.got >= w.all { b2d.hex(0xFFE45C) } else { white() }, .Right)
+    rk.panel(mut g, l, v.w - 206.0, 14.0, 190.0, 60.0, l.box)
+    g.color(white())
+    a.sign(mut g, if w.gold { "golden" } else { "golden_no" }, v.w - 46.0, 42.0, 0.0, 0.72)
+    a.sign(mut g, "clock", v.w - 176.0, 42.0, 0.0, 0.7)
+    rk.words(mut g, l, clock_text(w.time), v.w - 152.0, 42.0, 32.0, if w.time <= w.level.par { white() } else { b2d.hex(0xD9C8DC) }, .Left)
+}
+
+/// Draw all numbers in all their sizes one time, out of the picture. Later no frame has to make new letters.
+fn warm(mut g: b2d.Game, a: Art, v: rk.View) needs { b2d.Host } {
+    v.hud(mut g)
+    for i in 0..8u64 { rk.words(mut g, a.look, "0123456789+:/ABZX?!", -3000.0, -3000.0, [24.0f32, 26.0, 28.0, 32.0, 36.0, 40.0, 44.0, 48.0][i], white(), .Left) }
+    g.color(white())
+}
+/// The start of a picnic: its name, and the thing that all want.
+fn banner(mut g: b2d.Game, a: Art, w: World, v: rk.View, age: f32) needs { b2d.Host } {
+    if age > 3.2 { return }
+    let k = rk.pop(rk.clamp(age * 2.6, 0.0, 1.0)) * (1.0 - rk.smooth(rk.clamp((age - 2.7) * 2.2, 0.0, 1.0)))
+    let l = a.look
+    let y = v.h - 96.0 + (1.0 - k) * 190.0
+    rk.panel(mut g, l, v.w * 0.5 - 250.0, y - 50.0, 500.0, 100.0, l.box)
+    rk.words(mut g, l, if w.race { "Ready? Go!" } else { "Picnic ${w.level.n + 1}" }, v.w * 0.5 - 120.0, y - 24.0, 28.0, white(), .Left)
+    rk.words(mut g, l, if w.race { "More food wins" } else { level_name(w.level.n) }, v.w * 0.5 - 120.0, y + 14.0, 40.0, l.main, .Left)
+    let p = a.foods[if w.race { CHERRY.to_u64() } else { FINALS[w.level.n] .to_u64() }]
+    let s = 124.0 / rk.max(p.w, p.h)
+    g.color(white())
+    g.push()
+    g.move_by(v.w * 0.5 - 186.0, y + 2.0)
+    g.scale(s, s)
+    rk.put_with(mut g, p, 0.0, p.h * 0.28, sin(age * 5.0) * 0.08, 1.0, 1.0)
+    g.pop()
+}
+/// An arrow at the edge of the picture to a place that is not on it.
+fn far_arrow(mut g: b2d.Game, a: Art, v: rk.View, c: Cam, x: f32, y: f32, time: f32) needs { b2d.Host } {
+    let (sx, sy) = on_screen(v, c, x, y)
+    let (cx, cy) = (rk.clamp(sx, 70.0, v.w - 70.0), rk.clamp(sy, 120.0, v.h - 80.0))
+    let k = 1.0 + 0.12 * sin(time * 7.0)
+    g.color(white())
+    if abs(cx - sx) < 1.0 && abs(cy - sy) < 1.0 {
+        // It is on the picture: the arrow hangs over it.
+        a.sign(mut g, "arrow", sx, sy - 66.0 + sin(time * 6.0) * 9.0, 1.5708, k)
+        return
+    }
+    let turn = std.f32.atan2(sy - v.h * 0.5, sx - v.w * 0.5)
+    a.sign(mut g, "arrow", cx + cos(turn) * sin(time * 6.0) * 8.0, cy + sin(turn) * sin(time * 6.0) * 8.0, turn, k)
+}
+
+/// The lesson of the first picnic. It uses pictures only, and one button at a time.
+@derive(Copy)
+struct Teach { step: u32 = 0, age: f32 = 0.0, idle: f32 = 0.0, walked: f32 = 0.0 }
+fn Teach.update(mut t: Teach, w: World, h: rk.Hand, dt: f32) {
+    t.age += dt
+    let s = w.scouts[0]
+    t.walked += hyp(s.vx, s.vy) * dt
+    let next = match t.step {
+        0 => t.walked > 90.0
+        1 => s.thing > 0
+        2 => { let on = false; for q in w.things { if q.coming >= q.need || q.state > REST { on = true } }; on }
+        3 => w.got > 0
+        4 => w.got > 1 || t.age > 14.0
+        5 => h.b_hit || t.age > 9.0
+        _ => false
+    }
+    if next { t.step += 1; t.age = 0.0 }
+    // Nothing happens for some time: show where to go.
+    let busy = false
+    for q in w.things { if q.state == MOVES || q.state == REST && q.coming > q.held[0] + q.held[1] { busy = true } }
+    if h.a_hit || busy || w.won >= 0.0 { t.idle = 0.0 } else { t.idle += dt }
+}
+/// The next thing that a player can bring home now: the nearest one that is not too heavy.
+fn next_thing(w: World, i: u64) -> (bool, f32, f32) {
+    let s = w.scouts[i]
+    let (best, bx, by) = (1.0e9f32, 0.0f32, 0.0f32)
+    for t in w.things {
+        if t.state != REST || t.hidden || t.coming >= t.need || t.need > s.crowd + t.coming { continue }
+        if !w.near[i].reaches(w.land, t.x, t.y) { continue }
+        let d = hyp(t.x - s.x, t.y - s.y) - t.need.to_f32()
+        if d < best { best = d; bx = t.x; by = t.y - rk.min(60.0, kind_of(t.kind).tall) }
+    }
+    for p in w.spans {
+        if p.done || p.coming >= p.need || p.need > s.crowd { continue }
+        for (x, y) in [(p.x0, p.y0), (p.x1, p.y1)] {
+            let d = hyp(x - s.x, y - s.y) + 60.0
+            if d < best && w.near[i].reaches(w.land, x, y) { best = d; bx = x; by = y }
+        }
+    }
+    (best < 1.0e8, bx, by)
+}
+fn Teach.draw(t: Teach, mut g: b2d.Game, a: Art, w: World, v: rk.View, c: Cam, time: f32) needs { b2d.Host } {
+    let s = w.scouts[0]
+    let (sx, sy) = on_screen(v, c, s.x, s.y)
+    let k = rk.pop(rk.min(1.0, t.age * 2.5))
+    let first = w.level.n == 0
+    if first && t.step == 0 {
+        // The cross, and a scout that shows the way with it.
+        g.color(white())
+        a.sign(mut g, "cross", sx - 118.0 * k, sy - 30.0, 0.0, 0.95 * k)
+        let f = sin(time * 5.0) * 8.0
+        a.sign(mut g, "arrow", sx + 100.0 + f, sy - 20.0, 0.0, 0.9 * k)
+    }
+    if first && (t.step == 1 || t.step == 4) || t.idle > 7.0 {
+        let (ok, x, y) = next_thing(w, 0)
+        if ok { far_arrow(mut g, a, v, c, x, y, time) }
+    }
+    if first && t.step == 2 && s.thing > 0 {
+        let q = w.things[(s.thing - 1).to_u64()]
+        let (x, y) = on_screen(v, c, q.x, q.y - 90.0)
+        button(mut g, a, true, x, y - 70.0 + abs(sin(time * 5.0)) * -14.0, 1.35 * k)
+    }
+    if first && t.step == 3 { for q in w.things { if q.state == MOVES { let n = w.nests[0]; far_arrow(mut g, a, v, c, n.x, n.y - 70.0, time); break } } }
+    if first && t.step == 5 {
+        // B with the whistle: all ants come back.
+        button(mut g, a, false, sx - 40.0, sy - 130.0, 1.15 * k)
+        g.color(white())
+        a.live(mut g, "whistle", sx + 34.0, sy - 130.0 + sin(time * 9.0) * 3.0, 0.0, 2.2 * k, 2.2 * k)
+    }
+    g.color(white())
+}

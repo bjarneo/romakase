@@ -1,0 +1,241 @@
+/// The large figures, made of parts that move: the scouts, the queens, the puppy, the ladybird and sleeping feet.
+namespace game
+
+// The faces.
+const CALM: u8 = 0
+const GLAD: u8 = 1
+const SAD: u8 = 2
+const WOW: u8 = 3
+const DIZZY: u8 = 4
+
+/// Two eyes and a mouth. `lx` and `ly` say where it looks, from -1 to 1.
+fn face(mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, mood: u8, lx: f32, ly: f32, time: f32) needs { b2d.Host } {
+    let blink = std.f32.fract(time * 0.23 + x * 0.001) > 0.965
+    let shift = lx * 5.0
+    for side in [-1.0f32, 1.0] {
+        let ex = x + (side * 10.5 + shift) * size
+        // The eye on the far side of a turned head is narrower.
+        let thin = 1.0 - rk.max(0.0, side * lx) * 0.32
+        if mood == GLAD { a.live(mut g, "lid_glad", ex, y - size, 0.0, size * 1.05 * thin, size * 1.05); continue }
+        if mood == DIZZY { a.live(mut g, "lid_x", ex, y, 0.0, size * 0.9 * thin, size * 0.9); continue }
+        if blink { a.live(mut g, "lid", ex, y, 0.0, size * thin, size); continue }
+        let big: f32 = if mood == WOW { 1.18 } else { 1.0 }
+        a.live(mut g, "eye", ex, y, 0.0, size * thin * big, size * big)
+        a.live(mut g, "pupil", ex + lx * 2.8 * size, y + ly * 3.0 * size, 0.0, size * thin, size)
+    }
+    let mx = x + shift * 1.5 * size
+    match mood {
+        1 => a.live(mut g, "grin", mx, y + 10.0 * size, 0.0, size * 0.75, size * 0.7)
+        2 => a.live(mut g, "sad", mx, y + 13.0 * size, 0.0, size, size)
+        3 => a.live(mut g, "oh", mx, y + 14.0 * size, 0.0, size, size)
+        4 => a.live(mut g, "oh", mx, y + 14.0 * size, 0.0, size * 0.8, size * 0.8)
+        _ => a.live(mut g, "smile", mx, y + 12.0 * size, 0.0, size * 0.9, size * 0.9)
+    }
+}
+
+/// A scout. Its feet are at (x, y).
+fn scout(mut g: b2d.Game, a: Art, s: Scout, blue: bool, x: f32, y: f32, k: f32, time: f32) needs { b2d.Host } {
+    let c = if blue { "blue" } else { "red" }
+    let air = abs(s.hop.at) * 6.0
+    let fast = rk.min(1.0, hyp(s.vx, s.vy) / SCOUT_SPEED)
+    let spin: f32 = if s.dizzy > 0.0 { sin(s.dizzy * 14.0) * 0.35 } else { 0.0 }
+    let bob = abs(sin(s.step * 12.566)) * 4.0 * fast + sin(time * 2.6) * 1.2
+    let (fx, fy) = (s.fx, s.fy)
+    g.push()
+    g.move_by(x, y - air)
+    g.scale(k, k)
+    if spin != 0.0 { g.turn(spin) }
+    // Six legs, three of them always on the ground.
+    g.line_width(6.0)
+    g.color(ink())
+    for i in 0..3u32 { for side in [-1.0f32, 1.0] {
+        let f = 12.0 - i.to_f32() * 13.0
+        let tri: f32 = if (i % 2 == 0) == (side > 0.0) { 0.0 } else { 0.5 }
+        let swing = sin((s.step * 2.0 + tri) * 6.283) * 8.0 * fast
+        let lift = rk.max(0.0, cos((s.step * 2.0 + tri) * 6.283)) * 6.0 * fast + (if s.dizzy > 0.0 { 9.0 * sin(time * 30.0 + tri * 6.0) } else { 0.0 })
+        let (hx, hy) = (fx * f * 0.5 - fy * side * 6.0, (fy * f * 0.5 + fx * side * 6.0) * Q - 13.0)
+        let (px, py) = (fx * (f * 1.5 + swing) - fy * side * 26.0, (fy * (f * 1.5 + swing) + fx * side * 26.0) * Q - lift)
+        g.lines([hx, hy, (hx + px) * 0.5 + (px - hx) * 0.12, (hy + py) * 0.5 - 9.0, px, py])
+    } }
+    g.color(white())
+    let tail = (fx * -21.0, fy * -15.0 - 15.0 - bob * 0.6)
+    let head = (fx * 15.0, fy * 8.0 - 29.0 - bob)
+    let back = fy < -0.35
+    let far = fx > 0.35 || back
+    let h = ScoutHead { blue, bob, spin, fast, back, time, x: head.0, y: head.1 }
+    if far { s.flag(mut g, a, h) }
+    if back { s.head(mut g, a, h) } else { a.live(mut g, "tail_$c", tail.0, tail.1, fx * fy * 0.4, if fx < 0.0 { 1.0 } else { -1.0 }, 1.0) }
+    a.live(mut g, "chest_$c", 0.0, -16.0 - bob * 0.8, 0.0, 1.0, 1.0)
+    if back { a.live(mut g, "tail_$c", tail.0, tail.1, fx * fy * 0.4, if fx < 0.0 { 1.0 } else { -1.0 }, 1.0) } else { s.head(mut g, a, h) }
+    if !far { s.flag(mut g, a, h) }
+    if s.dizzy > 0.0 { for i in 0..3u32 { let t = time * 7.0 + i.to_f32() * 2.09; a.sign(mut g, "star", head.0 + cos(t) * 30.0, head.1 - 38.0 + sin(t) * 8.0, 0.0, 0.26) } }
+    g.pop()
+}
+
+@derive(Copy)
+struct ScoutHead { blue: bool, bob: f32, spin: f32, fast: f32, back: bool, time: f32, x: f32, y: f32 }
+fn Scout.flag(s: Scout, mut g: b2d.Game, a: Art, h: ScoutHead) needs { b2d.Host } {
+    let wave: f32 = if s.point > 0.0 { sin(s.point * 25.0) * 0.4 } else { 0.0 }
+    let lean = rk.clamp(-s.vx * 0.0012, -0.4, 0.4) + sin(h.time * 3.0) * 0.05 - wave
+    let side: f32 = if s.fx > 0.35 { -1.0 } else { 1.0 }
+    a.live(mut g, if h.blue { "flag_blue" } else { "flag" }, side * 25.0, -8.0 - h.bob, lean + side * 0.12, side * 1.12, 1.12)
+}
+fn Scout.head(s: Scout, mut g: b2d.Game, a: Art, h: ScoutHead) needs { b2d.Host } {
+    let (x, y, time) = (h.x, h.y, h.time)
+    let tilt = h.spin * 0.5 + s.fx * 0.06
+    a.live(mut g, "feeler", x - 10.0, y - 20.0, -0.25 + sin(time * 5.0) * 0.12 - h.fast * s.fx * 0.3, -1.0, 1.0)
+    a.live(mut g, "feeler", x + 10.0, y - 20.0, 0.25 + sin(time * 5.0 + 1.0) * 0.12 - h.fast * s.fx * 0.3, 1.0, 1.0)
+    a.live(mut g, if h.blue { "head_blue" } else { "head_red" }, x, y, tilt, 1.0, 1.0)
+    if !h.back {
+        let mood = if s.dizzy > 0.0 { DIZZY } else if s.sad > 0.0 { SAD } else if s.glad > 0.0 { GLAD } else if s.ring < 0.5 { WOW } else { CALM }
+        for side in [-1.0f32, 1.0] { a.live(mut g, "cheek", x + side * 19.0 + s.fx * 5.0, y + 8.0, 0.0, 1.0, 1.0) }
+        face(mut g, a, x + s.fx * 4.0, y + s.fy * 2.0, 0.94, mood, s.fx, s.fy * 0.8, time)
+        if s.ring < 0.5 { a.live(mut g, "whistle", x + s.fx * 14.0 - 6.0, y + 17.0, 0.0, 1.0, 1.0) }
+    }
+    a.live(mut g, if h.blue { "petals" } else { "cap" }, x - s.fx * 2.0, y - 19.0, tilt * 1.5, 0.92, 0.92)
+}
+
+/// The back of an ant hill, with its queen in the hole.
+fn hill_back(mut g: b2d.Game, a: Art, n: Nest, blue: bool, time: f32, lx: f32, ly: f32) needs { b2d.Host } {
+    g.color(white())
+    let q = n.squash.at * 0.05
+    g.push()
+    g.move_by(n.x, n.y + 24.0)
+    g.scale(1.0 + q, 1.0 - q)
+    a.live(mut g, "hill_back", 0.0, -24.0, 0.0, 1.0, 1.0)
+    let peek = 24.0 + sin(time * 1.3) * 3.0 - rk.min(1.0, n.glad * 2.0) * (14.0 + abs(sin(time * 11.0)) * 9.0)
+    let k: f32 = 0.66
+    let y = -48.0 + peek
+    a.live(mut g, if blue { "queen_blue" } else { "queen_red" }, 0.0, y, 0.0, k, k)
+    a.live(mut g, "feeler", -12.0, y - 52.0 * k, -0.4, -k, k)
+    a.live(mut g, "feeler", 12.0, y - 52.0 * k, 0.4, k, k)
+    face(mut g, a, 0.0, y - 40.0 * k, 0.95, if n.glad > 0.0 { GLAD } else { CALM }, lx, ly, time)
+    a.live(mut g, "crown", 0.0, y - 78.0 * k, sin(time * 1.3) * 0.05, 0.6, 0.6)
+    g.pop()
+}
+fn hill_front(mut g: b2d.Game, a: Art, n: Nest, blue: bool, time: f32) needs { b2d.Host } {
+    let q = n.squash.at * 0.05
+    g.color(white())
+    a.live(mut g, "hill_front", n.x, n.y + 24.0 - 24.0 * (1.0 - q), 0.0, 1.0 + q, 1.0 - q)
+    a.live(mut g, if blue { "flag_blue" } else { "flag" }, n.x + 82.0, n.y + 12.0, 0.1 + sin(time * 2.2) * 0.06, 1.0, 1.0)
+}
+
+/// The puppy: (x, y) is the tip of its nose.
+fn puppy(mut g: b2d.Game, a: Art, p: Puppy, time: f32) needs { b2d.Host } {
+    let k: f32 = 0.86
+    let breath = sin(time * (if p.state == P_CHEW { 1.6 } else { 3.0 }))
+    let sleeps = p.state == P_CHEW && p.age > 3.0
+    // It lifts the head when it breathes in, and throws it down when it sneezes.
+    let up: f32 = match p.state { 1 => -54.0 * rk.smooth(p.age / 1.1), 2 => 26.0 * (1.0 - rk.smooth(p.age / 0.5)), 4 => 16.0, _ => sin(p.sniff * 24.0) * 3.0 }
+    let jolt: f32 = if p.state == P_BREATHE { sin(time * 44.0) * 2.4 * p.age } else { 0.0 }
+    let bx = p.x + (p.nose - p.x) * 0.55
+    g.color(white())
+    a.live(mut g, "pup_tail", bx + 150.0, p.y - 390.0, 0.2 + sin(time * (if sleeps { 1.0 } else { 9.0 })) * 0.3, 1.0, 1.0)
+    a.live(mut g, "pup_back", bx, p.y - 210.0, 0.0, 0.95, 0.95 + breath * 0.012)
+    a.live(mut g, "pup_paw", bx - 170.0, p.y - 16.0, 0.0, 0.9, 0.9)
+    a.live(mut g, "pup_paw", bx + 170.0, p.y - 16.0, 0.0, -0.9, 0.9)
+    g.push()
+    g.move_by(p.nose + jolt, p.y - 18.0 + up)
+    g.turn(rk.clamp(p.speed * 0.0008, -0.1, 0.1))
+    g.scale(k, k)
+    let flap = rk.clamp(p.speed * 0.003, -0.3, 0.3)
+    let toss: f32 = match p.state { 2 => 0.8 * (1.0 - rk.smooth(p.age / 0.5)), 1 => -0.12, _ => 0.0 }
+    a.live(mut g, "pup_ear", -112.0, -286.0, 0.12 + flap + toss + breath * 0.02, 0.95, 0.95)
+    a.live(mut g, "pup_ear", 112.0, -286.0, -0.12 + flap - toss - breath * 0.02, -0.95, 0.95)
+    a.live(mut g, "pup_head", 0.0, 0.0, 0.0, 1.0, 1.0)
+    let lx = rk.clamp((p.goal - p.nose) / 150.0, -1.0, 1.0)
+    for side in [-1.0f32, 1.0] {
+        let ex = side * 62.0
+        if sleeps || p.state == P_CHEW { a.live(mut g, "pup_shut", ex, -190.0, 0.0, 1.0, 1.0) } else if p.state == P_SNEEZE || p.state == P_BREATHE && p.age > 0.7 { a.live(mut g, "pup_tight", ex, -190.0, 0.0, side * -1.0, 1.0) } else {
+            a.live(mut g, "pup_eye", ex, -194.0, 0.0, 1.0, 1.0)
+            // It squints at its own nose.
+            a.live(mut g, "pup_pupil", ex + lx * 7.0 - side * 4.0, -186.0, 0.0, 1.0, 1.0)
+        }
+        a.live(mut g, "pup_brow", ex, -244.0 - (if p.state == P_BREATHE { 14.0 } else { 0.0 }) + sin(time * 2.0 + side) * 2.0, side * (if p.state == P_BREATHE { 0.3 } else { 0.05 }), side, 1.0)
+    }
+    match p.state {
+        1 => a.live(mut g, "pup_aah", 0.0, -42.0, 0.0, 0.7 + p.age * 0.35, 0.5 + p.age * 0.5)
+        2 => a.live(mut g, "pup_choo", 0.0, -40.0, 0.0, 1.0, 0.8)
+        _ => a.live(mut g, "pup_calm", 0.0, -38.0, 0.0, 1.0, if p.state == P_CHEW && !sleeps { 0.8 + sin(time * 16.0) * 0.3 } else { 1.0 })
+    }
+    let sn = 1.0 + sin(p.sniff * 24.0) * 0.05 + p.tickle * 0.08
+    a.live(mut g, "pup_nose", 0.0, -42.0, 0.0, sn, 2.0 - sn)
+    g.pop()
+    if sleeps { snore(mut g, a, p.nose + 150.0, p.y - 300.0, time) }
+}
+/// Letters of a sleeper that rise.
+fn snore(mut g: b2d.Game, a: Art, x: f32, y: f32, time: f32) needs { b2d.Host } {
+    for i in 0..3u32 {
+        let t = std.f32.fract(time * 0.32 + i.to_f32() / 3.0)
+        g.color(white().with_alpha(rk.min(1.0, (1.0 - t) * 3.0) * rk.min(1.0, t * 6.0)))
+        a.live(mut g, "zed", x + t * 50.0 + sin(t * 9.0) * 9.0, y - t * 100.0, sin(t * 7.0) * 0.2, 0.7 + t * 1.1, 0.7 + t * 1.1)
+    }
+    g.color(white())
+}
+
+/// The ladybird waits for a sweet, then it flies away.
+fn lady(mut g: b2d.Game, a: Art, l: Lady, time: f32, near: bool) needs { b2d.Host } {
+    let k: f32 = 0.95
+    let t: f32 = if l.fed { rk.max(0.0, l.age - 1.3) } else { 0.0 }
+    if t > 3.0 { return }
+    let (x, y) = (l.x + t * t * 120.0 + sin(t * 6.0) * 20.0, l.y - t * t * 210.0)
+    let bob = sin(time * 2.4) * 2.0
+    g.color(white())
+    if t > 0.0 {
+        let f = sin(time * 70.0) * 0.5
+        a.live(mut g, "lady_veil", x - 10.0, y - 30.0, 0.5 + f, k, k)
+        a.live(mut g, "lady_veil", x + 10.0, y - 30.0, -0.5 - f, -k, k)
+    }
+    a.live(mut g, "lady_body", x, y - 8.0 + bob * 0.5, 0.0, k, k * (1.0 + bob * 0.01))
+    if t > 0.0 {
+        a.live(mut g, "lady_wing", x - 6.0, y - 44.0, 0.7, k, k)
+        a.live(mut g, "lady_wing", x + 6.0, y - 44.0, -0.7, -k, k)
+    }
+    a.live(mut g, "lady_face", x, y + 2.0 + bob, sin(time * 1.7) * 0.06, k, k)
+    face(mut g, a, x, y + bob, 0.86, if l.fed { GLAD } else if near { WOW } else { SAD }, 0.0, 0.3, time)
+    if !l.fed {
+        let p = 1.0 + sin(time * 3.0) * 0.04
+        a.live(mut g, "bubble", x + 34.0, y - 66.0, 0.0, p, p)
+        rk.put_with(mut g, a.foods[SWEET.to_u64()], x + 40.0, y - 124.0 * p, sin(time * 2.0) * 0.15, 0.95, 0.95)
+    } else { for i in 0..3u32 {
+        let h = std.f32.fract(l.age * 0.7 + i.to_f32() * 0.33)
+        g.color(white().with_alpha(1.0 - h))
+        a.live(mut g, "heart", x + (i.to_f32() - 1.0) * 34.0 + sin(h * 8.0) * 6.0, y - 70.0 - h * 80.0, 0.0, 0.6 + h * 0.4, 0.6 + h * 0.4)
+    } }
+    g.color(white())
+}
+
+/// Two feet of a sleeper. Look 0 and 1 are bare, 2 are socks, 3 are shoes.
+fn feet(mut g: b2d.Game, a: Art, x: f32, y: f32, look: u8, time: f32) needs { b2d.Host } {
+    g.color(white())
+    for side in [-1.0f32, 1.0] {
+        let t = time * 0.7 + side
+        let lean = side * 0.13 + sin(t) * 0.03
+        g.push()
+        g.move_by(x + side * 72.0, y)
+        g.turn(lean)
+        g.scale(side * 0.86, 0.86)
+        if look > 1 { a.live(mut g, if look == 2 { "sock" } else { "sneaker" }, 0.0, 0.0, 0.0, 1.0, 1.0) } else {
+            let n = if look == 0 { "a" } else { "b" }
+            // From time to time the toes move, one after the other.
+            let when = std.f32.fract(time * 0.16 + side * 0.2)
+            for i in 0..5u32 {
+                let f = i.to_f32()
+                let w: f32 = if when < 0.2 { sin(when * 78.0 + f * 1.1) * 0.2 } else { 0.0 }
+                let big: f32 = if i == 0 { 1.45 } else { 1.05 - f * 0.07 }
+                a.live(mut g, "toe_$n", -42.0 + f * 24.0 + (if i == 0 { -4.0 } else { 4.0 }), -206.0 - (if i == 0 { 2.0 } else { 10.0 - f * f * 1.6 }), -0.12 + f * 0.09 + w, big, big)
+            }
+            a.live(mut g, "foot_$n", 0.0, 0.0, 0.0, 1.0, 1.0)
+        }
+        g.pop()
+    }
+    snore(mut g, a, x, y - 260.0, time * 0.8 + x)
+}
+fn butterfly(mut g: b2d.Game, a: Art, x: f32, y: f32, size: f32, tint: u32, time: f32) needs { b2d.Host } {
+    let f = abs(sin(time * 11.0)) * 0.85 + 0.15
+    g.color(b2d.hex(tint))
+    a.live(mut g, "fly_wing", x, y, 0.1, size * f, size)
+    a.live(mut g, "fly_wing", x, y, -0.1, -size * f, size)
+    g.color(white())
+    a.live(mut g, "fly_body", x, y, 0.0, size, size)
+}

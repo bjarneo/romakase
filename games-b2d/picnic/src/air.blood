@@ -1,0 +1,150 @@
+/// What moves above the crowd: rain from a sprinkler, lamps, light, butterflies, snow, and the leaves close to the eye.
+namespace game
+
+fn Scene.air(s: Scene, mut g: b2d.Game, a: Art, w: World, v: rk.View, c: Cam) needs { b2d.Host } {
+    let time = s.time
+    let l = w.level
+    let (hw, hh) = (v.w * 0.5 / c.zoom, v.h * 0.5 / c.zoom)
+    let (x0, y0, x1, y1) = (c.x - hw, c.y - hh, c.x + hw, c.y + hh)
+    for r in w.rains { if r.kind == SPRINKLER { sprinkler(mut g, a, r, w.time, time) } }
+    if w.puppy.on && w.puppy.state == P_SNEEZE { gust(mut g, w.puppy) }
+    match l.place {
+        0 => {
+            for i in 0..5u32 {
+                let f = i.to_f32()
+                let t = time * 0.22 + f * 2.3
+                butterfly(mut g, a, l.w * (0.5 + 0.46 * sin(t * 0.9 + f)), l.h * (0.45 + 0.4 * cos(t * 0.7 + f * 1.7)) + sin(time * 2.0 + f) * 16.0, 0.55 + f * 0.05, [0xFFD84Au32, 0xFF9AC4, 0x9FD6FF, 0xFFFFFF, 0xFFA65C][i.to_u64()], time + f)
+            }
+            for i in 0..2u32 {
+                // A bee in loops.
+                let t = time * 0.8 + i.to_f32() * 3.0
+                let (x, y) = (l.w * (0.3 + 0.4 * i.to_f32()) + sin(t) * 260.0 + cos(t * 3.0) * 40.0, 210.0 + i.to_f32() * 330.0 + sin(t * 2.0) * 90.0)
+                let k: f32 = if cos(t) > 0.0 { -0.8 } else { 0.8 }
+                g.color(white())
+                a.live(mut g, "bee_wing", x, y - 10.0, 0.4 + sin(time * 60.0) * 0.4, k, 0.8)
+                a.live(mut g, "bee", x, y, 0.0, k, 0.8)
+            }
+            // Light that falls through the leaves, and their shadows.
+            for i in 0..7u32 {
+                let f = i.to_f32()
+                let (x, y) = (std.f32.fract(f * 0.37 + 0.1) * l.w + sin(time * 0.4 + f) * 26.0, std.f32.fract(f * 0.61 + 0.2) * l.h + cos(time * 0.33 + f) * 14.0)
+                if x < x0 - 300.0 || x > x1 + 300.0 { continue }
+                a.light(mut g, x, y, 270.0, b2d.hex(0xFFE9A0).with_alpha(0.08))
+            }
+        }
+        1 => {
+            // The shadow of a gull goes over the sand.
+            let t = std.f32.fract(time * 0.05)
+            let (x, y) = (rk.mix(-400.0, l.w + 400.0, t), l.h * 0.55 + sin(t * 9.0) * 170.0)
+            let f = 0.72 + 0.28 * sin(time * 4.0)
+            g.color(ink().with_alpha(0.16))
+            g.ellipse(x, y, 40.0, 13.0)
+            g.triangle(x - 12.0, y - 6.0, x + 22.0, y - 6.0, x - 34.0, y - 100.0 * f)
+            g.triangle(x - 12.0, y + 6.0, x + 22.0, y + 6.0, x - 34.0, y + 82.0 * f)
+        }
+        2 => {
+            g.color(white())
+            for i in 0..46u32 {
+                let f = i.to_f32()
+                let fall = std.f32.fract(time * (0.05 + std.f32.fract(f * 0.31) * 0.05) + f * 0.618)
+                let x = x0 + std.f32.fract(f * 0.377 + sin(time * 0.2 + f) * 0.02 - x0 * 0.0002) * (x1 - x0)
+                g.color(white().with_alpha(0.85))
+                g.circle(x + sin(time + f) * 16.0, y0 + fall * (y1 - y0), 2.6 + std.f32.fract(f * 0.71) * 3.4)
+            }
+        }
+        _ => {
+            lamps(mut g, a, l, time)
+            for i in 0..26u32 {
+                let f = i.to_f32()
+                let (x, y) = (std.f32.fract(f * 0.618) * l.w + sin(time * 0.5 + f * 2.0) * 60.0, std.f32.fract(f * 0.377) * l.h + cos(time * 0.4 + f) * 40.0)
+                let k = rk.max(0.0, sin(time * 1.6 + f * 1.3))
+                if k > 0.05 { a.light(mut g, x, y, 24.0, b2d.hex(0xD8FF7A).with_alpha(k * 0.9)) }
+            }
+        }
+    }
+    // The leaves close to the eye move more than the ground.
+    if y1 > l.h - 60.0 {
+        g.push()
+        g.move_by((l.w * 0.5 - c.x) * 0.22 + sin(time * 0.8) * 5.0, 0.0)
+        g.color(white())
+        g.layer(s.ground.front)
+        g.pop()
+    }
+}
+/// Paper lamps on strings, with their light on the ground.
+fn lamps(mut g: b2d.Game, a: Art, l: Level, time: f32) needs { b2d.Host } {
+    let colors: [u32; 5] = [0xFF8FB8, 0xFFD45A, 0x86E6D0, 0xFFA45C, 0x9FBEFF]
+    let n = (l.w / 330.0).to_u32() + 1
+    for row in 0..2u32 {
+        let y = -120.0 + row.to_f32() * (l.h * 0.56 + 60.0)
+        for i in 0..n {
+            let f = (i * 3 + row).to_f32()
+            let x = (i.to_f32() + 0.5 + row.to_f32() * 0.35) * l.w / n.to_f32()
+            let swing = sin(time * 0.9 + f * 1.4) * 0.09
+            let c = b2d.hex(colors[((i + row * 2) % 5).to_u64()])
+            let (lx, ly) = (x + swing * -90.0, y + 60.0)
+            // Its light falls on the ground below it.
+            a.light(mut g, lx, ly + 250.0, 300.0, c.with_alpha(0.32))
+            if row == 0 {
+                g.color(ink())
+                g.line_width(4.0)
+                let x2 = x + l.w / n.to_f32()
+                let last = (x, y - 70.0)
+                for k in 1..=8u32 {
+                    let q = k.to_f32() / 8.0
+                    let p = (rk.mix(x, x2, q), y - 70.0 + sin(q * 3.1416) * 42.0)
+                    g.line(last.0, last.1, p.0, p.1)
+                    last = p
+                }
+                a.light(mut g, lx, ly - 62.0, 150.0, c.with_alpha(0.5))
+                g.color(c)
+                rk.put_with(mut g, a.plant("lamp"), x, y - 70.0, swing, 1.0, 1.0)
+                g.color(white())
+            }
+        }
+    }
+}
+fn sprinkler(mut g: b2d.Game, a: Art, r: Rain, now: f32, time: f32) needs { b2d.Host } {
+    let k = r.state(now)
+    let on = k >= 0.0
+    let shakes: f32 = if k > -1.1 && k < 0.0 { sin(time * 50.0) * 2.5 } else { 0.0 }
+    let turn = if on { now * 9.0 } else { r.phase * 3.0 }
+    g.color(white())
+    rk.put(mut g, a.plant("sprinkler"), r.x + shakes, r.y)
+    let wide = cos(turn)
+    rk.put_with(mut g, a.plant("spray_head"), r.x + shakes, r.y - 52.0, sin(turn) * 0.1, if abs(wide) < 0.16 { 0.16 } else { wide }, 1.0)
+    if !on { return }
+    // Drops on their way: each one flies in an arc from the middle to the edge.
+    let power = rk.min(1.0, k * 6.0) * rk.min(1.0, (1.0 - k) * 6.0)
+    for arm in 0..2u32 { for i in 0..38u32 {
+        let f = std.f32.fract(i.to_f32() / 38.0 + time * 1.7)
+        let born = turn + arm.to_f32() * 3.1416 - f * 5.2
+        let far = f * power
+        let (x, y) = (r.x + cos(born) * r.rx * far, r.y + sin(born) * r.ry * far - sin(f * 3.1416) * 90.0 - 52.0 * (1.0 - f))
+        g.color(b2d.hex(0xD8F5FF).with_alpha(0.95))
+        let s = 5.0 + f * 4.5
+        g.ellipse(x, y, s * 0.8, s)
+        if f > 0.93 { g.color(white().with_alpha(0.8)); g.line_width(3.0); g.ellipse_line(x, y + 6.0, 12.0, 7.0) }
+    } }
+    g.color(white().with_alpha(0.14 * power))
+    g.ellipse(r.x, r.y - 20.0, r.rx * 0.9, r.ry * 0.9)
+}
+/// The wind of a sneeze: lines and rings that shoot down from the nose.
+fn gust(mut g: b2d.Game, p: Puppy) needs { b2d.Host } {
+    let k = p.age / 0.55
+    for i in 0..26u32 {
+        let f = i.to_f32() / 25.0 * 2.0 - 1.0
+        let long = SNEEZE * rk.smooth(rk.min(1.0, k * 1.5)) * (0.7 + 0.3 * std.f32.fract(i.to_f32() * 0.618))
+        let (x, y) = (p.nose + f * 40.0, p.y - 10.0)
+        let (dx, dy) = (f * 0.55 * long, long)
+        g.color(white().with_alpha((1.0 - k) * 0.85))
+        g.line_width(9.0 * (1.0 - k) + 2.0)
+        g.line(x + dx * k * 0.75, y + dy * k * 0.75, x + dx, y + dy)
+    }
+    for i in 0..3u32 {
+        let q = rk.clamp(k * 1.3 - i.to_f32() * 0.15, 0.0, 1.0)
+        g.color(b2d.hex(0xE8F8FF).with_alpha((1.0 - q) * 0.7))
+        g.line_width(12.0 * (1.0 - q) + 1.0)
+        g.ellipse_line(p.nose, p.y + q * SNEEZE * 0.8, 50.0 + q * 190.0, 20.0 + q * 60.0)
+    }
+}

@@ -1,0 +1,103 @@
+/// The nest from the side: each picnic fills one more room below the ground.
+namespace game
+
+const ROOM_AT_X: [f32; 10] = [-352.0, 352.0, -360.0, -122.0, 122.0, 360.0, -360.0, -122.0, 122.0, 360.0]
+const ROOM_AT_Y: [f32; 10] = [-104.0, -104.0, 66.0, 84.0, 84.0, 66.0, 232.0, 246.0, 246.0, 232.0]
+const FINALS: [u8; 10] = [14, 17, 19, 20, 21, 22, 23, 24, 26, 25]
+
+/// The tunnels: from one point to the next.
+const WAYS: [(f32, f32, f32, f32); 14] = [
+    (0.0, -260.0, 0.0, -110.0), (0.0, -110.0, -352.0, -104.0), (0.0, -110.0, 352.0, -104.0), (-352.0, -104.0, -360.0, 66.0), (352.0, -104.0, 360.0, 66.0), (0.0, -110.0, -122.0, 84.0), (0.0, -110.0, 122.0, 84.0)
+    (-360.0, 66.0, -122.0, 84.0), (122.0, 84.0, 360.0, 66.0), (-360.0, 66.0, -360.0, 232.0), (-122.0, 84.0, -122.0, 246.0), (122.0, 84.0, 122.0, 246.0), (360.0, 66.0, 360.0, 232.0), (-122.0, 246.0, 122.0, 246.0)
+]
+fn draw_nest(mut g: b2d.Game, a: Art, b: Book, v: rk.View, time: f32, age: f32) needs { b2d.Host } {
+    let l = a.look
+    // Sky, grass and layers of soil.
+    rk.sky(mut g, a.white, 0.0, 0.0, v.w, 150.0, b2d.hex(0xFFE9B0), b2d.hex(0xBFE57A))
+    let cy = v.h * 0.5
+    g.color(b2d.hex(0x8A5630))
+    g.rect(0.0, 104.0, v.w, v.h)
+    g.push()
+    g.move_by(v.w * 0.5, cy)
+    let top = 112.0 - cy
+    for i in 0..4u32 { blob(mut g, a.white, sin(i.to_f32() * 2.0) * 90.0, top + 230.0 + i.to_f32() * 150.0, v.w * 0.75, 110.0, i + 3, 0.12, b2d.hex([0x94603Au32, 0x7E4C2A, 0x8E5832, 0x74441F][i.to_u64()])) }
+    let dice = b2d.Random.new(8)
+    for i in 0..70u32 {
+        let (x, y) = (dice.range(-v.w * 0.5, v.w * 0.5), dice.range(top + 40.0, v.h * 0.5))
+        g.color(b2d.hex([0xA87246u32, 0x6B3F20, 0xC79A66][(i % 3).to_u64()]))
+        g.ellipse(x, y, dice.range(4.0, 11.0), dice.range(3.0, 7.0))
+    }
+    for i in 0..(v.w / 46.0).to_u32() + 2 {
+        let x = i.to_f32() * 46.0 - v.w * 0.5
+        g.color(b2d.hex(0xFFFFFF))
+        rk.put_with(mut g, a.plant("tuft"), x, top + 10.0, sin(time * 1.4 + x) * 0.05, if i % 2 == 0 { 0.7 } else { -0.8 }, 0.62)
+    }
+    g.color(ink())
+    g.rect(-v.w * 0.5, top + 4.0, v.w, 7.0)
+    a.live(mut g, "hill_back", 0.0, top - 6.0, 0.0, 1.0, 1.0)
+    // The tunnels, then the rooms: first their dark lines, then the inside.
+    for step in 0..2u32 {
+        g.color(if step == 0 { ink() } else { b2d.hex(0x4A2A1C) })
+        g.line_width(if step == 0 { 56.0 } else { 44.0 })
+        for (x0, y0, x1, y1) in WAYS { g.line(x0, if y0 < -250.0 { top + 22.0 } else { y0 }, x1, y1) }
+        for i in 0..10u64 { let d: f32 = if step == 0 { 6.0 } else { 0.0 }; g.ellipse(ROOM_AT_X[i], ROOM_AT_Y[i], 102.0 + d, 66.0 + d) }
+        let d: f32 = if step == 0 { 6.0 } else { 0.0 }
+        g.ellipse(0.0, -96.0, 160.0 + d, 92.0 + d)
+    }
+    g.color(white())
+    a.live(mut g, "hill_front", 0.0, top - 6.0, 0.0, 1.0, 1.0)
+    // Light where something lies.
+    for i in 0..10u64 { if b.marks[i] & DONE > 0 { a.light(mut g, ROOM_AT_X[i], ROOM_AT_Y[i], 120.0, b2d.hex(0xFFB45A).with_alpha(0.28)) } }
+    a.light(mut g, 0.0, -96.0, 190.0, b2d.hex(0xFFC86A).with_alpha(0.4))
+    let ants: Vec<b2d.Spot> = []
+    let many = 6 + b.done() * 7
+    for i in 0..many {
+        let w = WAYS[(i * 5 + 3) % 14]
+        // The first tunnel begins at the hill.
+        let from = if w.1 < -250.0 { top - 20.0 } else { w.1 }
+        let far = hyp(w.2 - w.0, w.3 - from)
+        let f = std.f32.fract(time * 40.0 / far + i.to_f32() * 0.381)
+        let back = i % 2 == 0
+        let k = if back { 1.0 - f } else { f }
+        let s: f32 = if back { -1.0 } else { 1.0 }
+        small_ant(mut ants, rk.mix(w.0, w.2, k) + (if back { 6.0 } else { -6.0 }), rk.mix(from, w.3, k) + (if back { 7.0 } else { -5.0 }), (w.2 - w.0) / far * s, (w.3 - from) / far * s, time * 2.4 + i.to_f32() * 0.3, i % 4 == 1, false, 0.7)
+    }
+    g.color(white())
+    g.many(a.ants, 72.0, 72.0, ants)
+    for i in 0..10u64 {
+        let (x, y) = (ROOM_AT_X[i], ROOM_AT_Y[i])
+        let pop = rk.pop(rk.clamp((age - 0.15 - i.to_f32() * 0.06) * 3.0, 0.0, 1.0))
+        if b.marks[i] & DONE == 0 { rk.words(mut g, l, "?", x, y, 56.0, b2d.hex(0x8E6248), .Middle); continue }
+        let p = a.foods[FINALS[i].to_u64()]
+        let k = 118.0 / rk.max(p.w, p.h * 1.15) * pop
+        // Small food at its sides.
+        g.color(white())
+        for (n, dx) in [(0u64, -62.0f32), (1, 60.0), (2, -38.0), (3, 40.0)] {
+            let q = a.foods[[RASPBERRY, GRAPE, STRAWBERRY, CHERRY, CHEESE, BISCUIT, MALLOW, POPCORN][(i * 3 + n) % 8].to_u64()]
+            let s = 34.0 / rk.max(q.w, q.h) * pop
+            rk.put_with(mut g, q, x + dx, y + 36.0 + (if n > 1 { 9.0 } else { 0.0 }), 0.0, s, s)
+        }
+        g.push()
+        g.move_by(x, y + 34.0)
+        g.scale(k, k)
+        rk.put_with(mut g, p, 0.0, 0.0, sin(time * 1.4 + x) * 0.03, 1.0, 1.0)
+        g.pop()
+        if b.marks[i] & STAR_GOLD > 0 { a.sign(mut g, "golden", x + 74.0, y - 30.0 + sin(time * 2.0 + x) * 3.0, 0.0, 0.62 * pop) }
+        for s in 0..3u32 { a.sign(mut g, if s < stars(b.marks[i]) { "star" } else { "star_no" }, x + (s.to_f32() - 1.0) * 24.0, y - 54.0, 0.0, 0.32) }
+    }
+    // The queen in her room.
+    let glad = b.done() > 0
+    g.color(white())
+    let y = -56.0 + (if glad { abs(sin(time * 4.0)) * -5.0 } else { 0.0 })
+    a.live(mut g, "queen_red", 0.0, y, 0.0, 0.92, 0.92)
+    a.live(mut g, "feeler", -17.0, y - 70.0, -0.4, -0.95, 0.95)
+    a.live(mut g, "feeler", 17.0, y - 70.0, 0.4, 0.95, 0.95)
+    face(mut g, a, 0.0, y - 36.0, 1.3, if glad { GLAD } else { CALM }, sin(time * 0.7), 0.2, time)
+    a.live(mut g, "crown", 0.0, y - 72.0, sin(time * 1.3) * 0.05, 0.84, 0.84)
+    g.pop()
+    rk.words(mut g, l, "My nest", 40.0, 46.0, 52.0, white(), .Left)
+    g.color(white())
+    a.sign(mut g, "star", v.w - 150.0, 46.0, 0.0, 0.7)
+    rk.words(mut g, l, "${b.stars()}/30", v.w - 122.0, 45.0, 36.0, white(), .Left)
+    button(mut g, a, false, v.w - 48.0, v.h - 46.0, 0.8)
+}

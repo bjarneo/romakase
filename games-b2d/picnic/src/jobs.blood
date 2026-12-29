@@ -1,0 +1,426 @@
+/// Work for the crowd: which thing is in front of a scout, who goes to it, how it is carried, and bridges of ants.
+namespace game
+
+/// How far the edge of a thing is from a point.
+fn edge(t: Thing, x: f32, y: f32) -> f32 {
+    let k = kind_of(t.kind)
+    let (dx, dy) = (x - t.x, y - t.y)
+    let far = rk.max(1.0, hyp(dx, dy))
+    far - 1.0 / rk.max(0.0001, hyp(dx / far / k.rx, dy / far / k.ry))
+}
+/// Find what is in front of a scout.
+fn World.aim(mut w: World, i: u64) {
+    let s = w.scouts[i]
+    let best: f32 = 105.0
+    s.thing = 0
+    s.span = 0
+    for n in 0..w.things.len() {
+        let t = w.things[n]
+        if t.state > MOVES || t.hidden { continue }
+        let e = edge(t, s.x, s.y)
+        if e > 96.0 { continue }
+        let far = rk.max(1.0, hyp(t.x - s.x, t.y - s.y))
+        let ahead = ((t.x - s.x) * s.fx + (t.y - s.y) * s.fy) / far
+        let score = e - ahead * 34.0 + (if t.state == MOVES { 90.0 } else { 0.0 }) + (if t.coming >= t.need { 40.0 } else { 0.0 })
+        if score < best { best = score; s.thing = (n + 1).to_u32() }
+    }
+    for n in 0..w.spans.len() {
+        let p = w.spans[n]
+        if p.done { continue }
+        let near = rk.min(hyp(p.x0 - s.x, p.y0 - s.y), hyp(p.x1 - s.x, p.y1 - s.y))
+        if near > 120.0 { continue }
+        let score = near - 30.0 + (if p.coming >= p.need { 60.0 } else { 0.0 })
+        if score < best { best = score; s.span = (n + 1).to_u32(); s.thing = 0 }
+    }
+    w.scouts[i] = s
+}
+
+/// The place number `n` around a thing: one ring at its edge, then one outside, one below it, and so on.
+fn place_at(k: Kind, n: u32) -> (f32, f32) {
+    let left = n
+    for ring in 0..60u32 {
+        let off = ((ring + 1) / 2).to_f32() * 14.0 * (if ring % 2 == 1 { 1.0 } else { -1.0 })
+        let (a, b) = (k.rx + off, k.ry + 2.0 + off * 0.82)
+        if a < 7.0 || b < 7.0 { continue }
+        let round = 3.1416 * (3.0 * (a + b) - std.f32.sqrt((3.0 * a + b) * (a + 3.0 * b)))
+        let most = rk.max(3.0, std.f32.floor(round / 14.5)).to_u32()
+        if left < most {
+            // Opposite places come first, so that a few ants stand all around.
+            let turn = (left.to_f32() * 0.61803 + ring.to_f32() * 0.37) * 6.28319
+            let even = std.f32.floor(std.f32.fract(turn / 6.28319) * most.to_f32()) / most.to_f32() * 6.28319
+            return (cos(even + ring.to_f32() * 0.4) * a, sin(even + ring.to_f32() * 0.4) * b)
+        }
+        left -= most
+    }
+    (0.0, 0.0)
+}
+/// How many ants stand side by side in a bridge, and the place number `n` in it.
+fn lanes(p: Span) -> u32 { rk.max(2.0, std.f32.floor(p.wide / 15.0)).to_u32() }
+fn span_need(p: Span) -> u32 { lanes(p) * std.f32.ceil(hyp(p.x1 - p.x0, p.y1 - p.y0) / 15.0).to_u32() }
+fn span_place(p: Span, n: u32) -> (f32, f32) {
+    let long = rk.max(1.0, hyp(p.x1 - p.x0, p.y1 - p.y0))
+    let (ux, uy) = ((p.x1 - p.x0) / long, (p.y1 - p.y0) / long)
+    let l = lanes(p)
+    let along = ((n / l).to_f32() + 0.5) * 15.0
+    // From the middle to the sides.
+    let c = n % l
+    let col = if c % 2 == 0 { (c / 2).to_f32() } else { -((c + 1) / 2).to_f32() }
+    let side = (col + (if l % 2 == 0 { 0.5 } else { 0.0 })) * p.wide / l.to_f32()
+    (p.x0 + ux * along - uy * side, p.y0 + uy * along + ux * side)
+}
+
+/// Choose the nearest ants that follow this scout, and give them work. Returns how many went.
+fn World.choose(mut w: World, team: u8, x: f32, y: f32, many: u32, state: u8, to: u32) -> u32 {
+    let far = [0u32; 64]
+    for a in w.ants { if a.state == FOLLOW && a.team == team { far[rk.min(63.0, hyp(a.x - x, a.y - y) / 24.0).to_u64()] += 1 } }
+    let (edge, sum) = (0u64, 0u32)
+    while edge < 64 && sum + far[edge] <= many { sum += far[edge]; edge += 1 }
+    let last = many - sum
+    let went = 0u32
+    for i in 0..w.ants.len() {
+        let a = w.ants[i]
+        if a.state != FOLLOW || a.team != team { continue }
+        let d = rk.min(63.0, hyp(a.x - x, a.y - y) / 24.0).to_u64()
+        if d > edge || went >= many { continue }
+        if d == edge { if last == 0 { continue }; last -= 1 }
+        let (ox, oy) = if state == GO {
+            let n = to.to_u64()
+            let p = w.things[n].places
+            w.things[n].places += 1
+            place_at(kind_of(w.things[n].kind), p)
+        } else {
+            let n = to.to_u64()
+            let p = w.free_lane(n)
+            span_place(w.spans[n], p)
+        }
+        a.ox = ox
+        a.oy = oy
+        a.state = state
+        a.to = to
+        a.age = 0.0
+        a.stuck = 0.0
+        w.ants[i] = a
+        went += 1
+    }
+    went
+}
+/// The next place in a bridge that no ant has. `coming` counts them.
+fn World.free_lane(mut w: World, n: u64) -> u32 {
+    let k = w.spans[n].coming
+    w.spans[n].coming += 1
+    k
+}
+
+/// A: send ants to what is in front.
+fn World.send(mut w: World, i: u64) {
+    let s = w.scouts[i]
+    s.point = 0.5
+    s.hop.kick(3.0)
+    let team = i.to_u8()
+    if s.span > 0 {
+        let n = (s.span - 1).to_u64()
+        let p = w.spans[n]
+        // A bridge begins on the side of the scout.
+        if p.coming == 0 && hyp(p.x1 - s.x, p.y1 - s.y) < hyp(p.x0 - s.x, p.y0 - s.y) {
+            let (x, y) = (p.x0, p.y0)
+            p.x0 = p.x1
+            p.y0 = p.y1
+            p.x1 = x
+            p.y1 = y
+            w.spans[n] = p
+        }
+        w.span_ways[n].now(w.land, p.x0, p.y0)
+        let went = if p.need > p.coming { w.choose(team, p.x0, p.y0, p.need - p.coming, SPAN_GO, n.to_u32()) } else { 1 }
+        if went > 0 { w.note(N_SEND, s.x, s.y, went.to_f32()) } else { s.sad = 0.8; w.note(N_NONE, s.x, s.y, 0.0) }
+        w.scouts[i] = s
+        return
+    }
+    if s.thing == 0 { w.note(N_NONE, s.x, s.y, 0.0); w.scouts[i] = s; return }
+    let n = (s.thing - 1).to_u64()
+    let t = w.things[n]
+    if t.coming == 0 { w.things[n].places = 0 }
+    let more = if t.coming < t.need { t.need - t.coming } else if t.coming < t.need * 2 { std.num.max(2u32, t.need / 3) } else { 0 }
+    if t.state == REST { w.ways[n].now(w.land, t.x, t.y) }
+    let went = if more > 0 { w.choose(team, t.x, t.y, more, GO, n.to_u32()) } else { 0 }
+    if went > 0 {
+        w.things[n].coming += went
+        w.things[n].shake = 0.6
+        w.note(N_SEND, s.x, s.y, went.to_f32())
+    } else { s.sad = 0.8; w.note(N_NONE, s.x, s.y, 0.0) }
+    w.scouts[i] = s
+}
+
+/// A scout that stands at a thing where ants wait for more sends the new ones by itself.
+fn World.join(mut w: World, i: u64) {
+    let s = w.scouts[i]
+    if s.crowd == 0 { return }
+    if s.thing > 0 {
+        let t = w.things[(s.thing - 1).to_u64()]
+        if t.state == REST && t.coming > 0 && t.coming < t.need { w.send(i) }
+    } else if s.span > 0 {
+        let p = w.spans[(s.span - 1).to_u64()]
+        if p.coming > 0 && p.coming < p.need { w.send(i) }
+    }
+}
+/// B: call the ants back. `big` calls also those who carry, and those in finished bridges.
+fn World.whistle(mut w: World, i: u64, big: bool) {
+    let team = i.to_u8()
+    w.scouts[i].ring = 0.0
+    w.scouts[i].ring_big = big
+    w.scouts[i].hop.kick(4.0)
+    w.note(N_CALL, w.scouts[i].x, w.scouts[i].y, if big { 1.0 } else { 0.0 })
+    let went = false
+    for k in 0..w.ants.len() {
+        let a = w.ants[k]
+        if a.team != team { continue }
+        let n = a.to.to_u64()
+        let back = match a.state {
+            1 => big || w.things[n].state == REST
+            2 => big && w.things[n].state <= MOVES || w.things[n].state == REST
+            3 => true
+            4 => !w.spans[n].done || big && !w.busy_span(n)
+            _ => false
+        }
+        if back {
+            if a.state == SPAN && w.spans[n].done { went = true }
+            a.state = FOLLOW
+            a.age = 0.0
+            a.stuck = 0.0
+            a.lost = true
+            w.ants[k] = a
+        }
+    }
+    if went {
+        for n in 0..w.spans.len() { if w.spans[n].done && !w.busy_span(n) { w.open_span(n, false) } }
+    }
+}
+/// Whether something heavy is on a bridge now.
+fn World.busy_span(w: World, n: u64) -> bool {
+    let p = w.spans[n]
+    for t in w.things { if t.state == MOVES && near_line(p, t.x, t.y, 60.0) { return true } }
+    false
+}
+fn near_line(p: Span, x: f32, y: f32, more: f32) -> bool {
+    let long = rk.max(1.0, hyp(p.x1 - p.x0, p.y1 - p.y0))
+    let (ux, uy) = ((p.x1 - p.x0) / long, (p.y1 - p.y0) / long)
+    let along = (x - p.x0) * ux + (y - p.y0) * uy
+    let side = (x - p.x0) * -uy + (y - p.y0) * ux
+    along > -more && along < long + more && abs(side) < p.wide * 0.5 + more
+}
+/// Open the cells below a bridge, or close them again.
+fn World.open_span(mut w: World, n: u64, on: bool) {
+    let p = w.spans[n]
+    for c in 0..w.land.kind.len() {
+        let (x, y) = w.land.mid(c)
+        if !near_line(p, x, y, 8.0) { continue }
+        if on && w.land.kind[c] == WATER { w.land.kind[c] = SPANNED }
+        if !on && w.land.kind[c] == SPANNED { w.land.kind[c] = WATER }
+    }
+    w.spans[n].done = on
+    w.spans[n].age = 0.0
+    w.land.settle()
+    w.note(if on { N_SPAN } else { N_SPAN_OFF }, (p.x0 + p.x1) * 0.5, (p.y0 + p.y1) * 0.5, 0.0)
+}
+fn World.build(mut w: World, dt: f32) {
+    for n in 0..w.spans.len() {
+        w.spans[n].age += dt
+        if !w.spans[n].done && w.spans[n].held >= w.spans[n].need { w.open_span(n, true) }
+    }
+}
+
+/// Count who holds what. It is right in each frame, whatever happened to the ants.
+fn World.tally(mut w: World) {
+    for n in 0..w.things.len() { w.things[n].held = [0, 0]; w.things[n].coming = 0 }
+    for n in 0..w.spans.len() { w.spans[n].held = 0; w.spans[n].coming = 0 }
+    for a in w.ants {
+        let n = a.to.to_u64()
+        match a.state {
+            1 => w.things[n].coming += 1
+            2 => { w.things[n].coming += 1; w.things[n].held[a.team.to_u64()] += 1 }
+            3 => w.spans[n].coming += 1
+            4 => { w.spans[n].coming += 1; w.spans[n].held += 1 }
+            _ => {}
+        }
+    }
+}
+/// All ants at a thing are free again. `glad`: they jump for joy.
+fn World.release(mut w: World, n: u64, glad: bool) {
+    for i in 0..w.ants.len() {
+        let a = w.ants[i]
+        if a.to.to_u64() != n || a.state != GO && a.state != HOLD { continue }
+        if glad && a.state == HOLD {
+            let (x, y) = w.land.near_open(a.x + w.dice.range(-26.0, 26.0), a.y + w.dice.range(0.0, 34.0))
+            throw(mut a, x, y, 0.22 + a.luck * 0.2)
+        } else { a.state = FOLLOW; a.age = 0.0; a.stuck = 0.0 }
+        a.lost = true
+        w.ants[i] = a
+    }
+}
+
+/// Lift, carry and bring home.
+fn World.carry(mut w: World, dt: f32) {
+    w.tally()
+    for n in 0..w.things.len() {
+        let t = w.things[n]
+        t.age += dt
+        t.shake = rk.max(0.0, t.shake - dt * 2.5)
+        let held = t.held[0] + t.held[1]
+        match t.state {
+            0 => {
+                if t.lift.at > 34.0 {
+                    // It falls from above in a race.
+                    t.lift.v -= 1500.0 * dt
+                    t.lift.at += t.lift.v * dt
+                    if t.lift.at <= 34.0 { t.shake = 1.0; t.lift.v = -160.0; w.note(N_DROP, t.x, t.y, t.need.to_f32()) }
+                } else { t.lift.go(0.0, 300.0, 16.0, dt) }
+                t.vx = 0.0
+                t.vy = 0.0
+                if t.hidden { w.uncover(mut t) } else if held >= t.need && w.won < 0.0 {
+                    t.state = MOVES
+                    t.age = 0.0
+                    t.lift.kick(150.0)
+                    w.things[n] = t
+                    w.cover()
+                    if t.to != HOME { w.ways[n].now(w.land, t.dx, t.dy) }
+                    w.note(if t.last { N_LAST } else { N_LIFT }, t.x, t.y, t.need.to_f32())
+                }
+            }
+            1 => {
+                t.lift.go(11.0, 220.0, 11.0, dt)
+                if held < t.need {
+                    // Not enough ants are left: down it goes.
+                    t.state = REST
+                    t.age = 0.0
+                    t.vx = 0.0
+                    t.vy = 0.0
+                    w.things[n] = t
+                    w.note(N_DROP, t.x, t.y, t.need.to_f32())
+                    w.cover()
+                    w.ways[n].now(w.land, t.x, t.y)
+                    continue
+                }
+                w.haul(n, mut t, held, dt)
+            }
+            2 => {
+                let e = w.nests[t.team.to_u64()]
+                t.x += (e.x - t.x) * rk.ease(7.0, dt)
+                t.y += (e.y - t.y) * rk.ease(7.0, dt)
+                if t.age > 0.62 { t.state = GONE; w.things[n] = t; w.arrive(t); continue }
+            }
+            _ => {}
+        }
+        w.things[n] = t
+    }
+}
+/// Walk one step with a thing.
+fn World.haul(mut w: World, n: u64, mut t: Thing, held: u32, dt: f32) {
+    if w.race && t.to == HOME { t.team = if t.held[1] > t.held[0] { 1 } else { 0 } }
+    let home = t.to == HOME
+    let k = kind_of(t.kind)
+    let team = t.team.to_u64()
+    let (gx, gy) = if home { (w.nests[team].x, w.nests[team].y) } else { (t.dx, t.dy) }
+    let far = hyp(gx - t.x, gy - t.y)
+    let (wx, wy) = if home { w.home[team].way(w.land, t.x, t.y) } else { w.ways[n].way(w.land, t.x, t.y) }
+    let goes = if home { w.home[team].reaches(w.land, t.x, t.y) } else { w.ways[n].reaches(w.land, t.x, t.y) }
+    // More ants than needed carry quicker.
+    let extra = rk.clamp((held - t.need).to_f32() / t.need.to_f32(), 0.0, 1.0)
+    let fast = (CARRY_SPEED - rk.min(30.0, t.need.to_f32() * 0.034)) * (1.0 + 0.45 * extra)
+    if w.race && home {
+        // Both pull: the difference counts.
+        let (a, b) = (t.held[0].to_f32(), t.held[1].to_f32())
+        fast *= rk.clamp(abs(a - b) / rk.max(1.0, a + b) * 1.6, 0.04, 1.0)
+    }
+    let c = w.land.cell(t.x, t.y)
+    if w.land.trail[c] > 40 { fast *= 1.25 }
+    if w.land.kind[c] == GOO { fast *= 0.42 }
+    let next = w.land.cell(t.x + wx * 40.0, t.y + wy * 40.0)
+    if w.land.zone[c] == 0 && w.wet(w.land.zone[next]) { fast = 0.0 }
+    if !goes { if !open(w.land.kind[next]) || !w.land.open(t.x + wx * (k.rx * 0.5 + 24.0), t.y + wy * (k.rx * 0.5 + 24.0)) { fast = 0.0 }; t.waits += dt } else { t.waits = 0.0 }
+    // Let the one in front go first.
+    for j in 0..w.things.len() {
+        let o = w.things[j]
+        if j == n || o.state != MOVES || o.to != t.to || o.team != t.team { continue }
+        let (dx, dy) = (o.x - t.x, o.y - t.y)
+        let d = hyp(dx, dy)
+        if d < (k.rx + kind_of(o.kind).rx) * 0.8 + 14.0 {
+            let ofar = hyp(gx - o.x, gy - o.y)
+            if ofar < far || ofar == far && j < n { fast *= 0.25 }
+        }
+    }
+    let soft = rk.ease(5.0, dt)
+    t.vx += (wx * fast - t.vx) * soft
+    t.vy += (wy * fast - t.vy) * soft
+    let (nx, ny) = (t.x + t.vx * dt, t.y + t.vy * dt)
+    let was = !w.land.open(t.x, t.y)
+    if was || w.land.open(nx, t.y) { t.x = nx }
+    if was || w.land.open(t.x, ny) { t.y = ny }
+    t.walked += hyp(t.vx, t.vy) * dt
+    let reach: f32 = if home { 58.0 } else { 16.0 }
+    if far < reach {
+        if home {
+            t.state = SINKS
+            t.age = 0.0
+            w.things[n] = t
+            w.nests[team].squash.kick(4.0)
+            w.nests[team].glad = 1.6
+            w.release(n, true)
+        } else {
+            t.state = if t.to == TO_PLACE { PLACED } else { GONE }
+            t.age = 0.0
+            t.x = t.dx
+            t.y = t.dy
+            w.things[n] = t
+            w.release(n, true)
+            w.place(t)
+        }
+        t = w.things[n]
+    }
+}
+const CARRY_SPEED: f32 = 128.0
+
+/// A thing is in the nest: the queen thanks with new ants.
+fn World.arrive(mut w: World, t: Thing) {
+    let e = t.team.to_u64()
+    w.nests[e].hatch += t.worth.to_f32()
+    w.nests[e].stock += 1
+    w.nests[e].points += t.need
+    if t.kind == SUGAR { w.gold = true; w.note(N_GOLD, w.nests[e].x, w.nests[e].y, 1.0); return }
+    w.got += 1
+    w.note(N_HOME, w.nests[e].x, w.nests[e].y, t.need.to_f32())
+    if t.last { w.won = 0.0 }
+}
+/// A tool is where it belongs.
+fn World.place(mut w: World, t: Thing) {
+    w.note(N_PLACED, t.x, t.y, t.need.to_f32())
+    match t.to {
+        1 => {
+            if t.kind == FORK {
+                for c in 0..w.land.kind.len() {
+                    let (x, y) = w.land.mid(c)
+                    if abs(x - t.x) < 48.0 && abs(y - t.y) < 60.0 && w.land.kind[c] == WALL { w.land.kind[c] = FREE }
+                }
+            }
+        }
+        2 => w.puppy.feed()
+        _ => w.lady.feed()
+    }
+    if t.to == TO_LADY { w.free_oval(w.lady.x, w.lady.y, LADY_ROOM + 10.0) }
+    w.cover()
+}
+fn World.free_oval(mut w: World, x: f32, y: f32, r: f32) {
+    for c in 0..w.land.kind.len() {
+        let (mx, my) = w.land.mid(c)
+        if oval(mx - x, my - y, r, r * 0.8) < 1.0 && w.land.kind[c] == WALL && w.land.zone[c] == LADY_ZONE { w.land.kind[c] = FREE; w.land.zone[c] = 0 }
+    }
+}
+/// Something hidden shows up when its napkin is away, or when a scout comes near.
+fn World.uncover(mut w: World, mut t: Thing) {
+    for o in w.things { if o.kind == NAPKIN && o.state == REST && hyp(o.x - t.x, o.y - t.y) < 60.0 { return } }
+    for i in 0..w.people {
+        if hyp(w.scouts[i].x - t.x, w.scouts[i].y - t.y) < 120.0 {
+            t.hidden = false
+            t.lift.kick(260.0)
+            w.note(N_FOUND, t.x, t.y, 0.0)
+        }
+    }
+}

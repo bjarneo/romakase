@@ -1,0 +1,206 @@
+/// What moves flat on the ground, below the crowd: water, waves, the trail, shadows, and the places that wait for ants.
+namespace game
+
+/// Light on the water, and bubbles in it.
+fn Scene.wet(s: Scene, mut g: b2d.Game, a: Art, w: World, time: f32) needs { b2d.Host } {
+    let t = tone(w.level.place)
+    for i in 0..w.level.patches.len() {
+        let p = w.level.patches[i]
+        if p.look == GAP { continue }
+        let n = rk.clamp(p.rx * p.ry / 3200.0, 3.0, 12.0).to_u32()
+        for k in 0..n {
+            let f = k.to_f32()
+            let turn = f * 2.4 + i.to_f32()
+            let r = std.f32.sqrt((f + 0.6) / n.to_f32()) * 0.74
+            let breath = sin(time * 1.1 + f * 1.9)
+            let (x, y) = (p.x + cos(turn) * p.rx * r + breath * 7.0, p.y + sin(turn) * p.ry * r)
+            if p.look == SYRUP { g.color(b2d.hex(0xFFD98A).with_alpha(0.55 + breath * 0.25)); g.ellipse(x, y - 3.0, 9.0 + breath * 3.0, 5.0 + breath); continue }
+            g.color(t.water_light.with_alpha(0.6 + breath * 0.3))
+            g.round_rect(x - 22.0 - breath * 9.0, y, 44.0 + breath * 18.0, 5.0, 2.5)
+            if k % 3 == 0 { g.color(white().with_alpha(0.7 + breath * 0.3)); g.round_rect(x - 9.0, y - 9.0, 18.0, 4.0, 2.0) }
+        }
+        if p.look == SYRUP { continue }
+        // Rings that grow.
+        let q = std.f32.fract(time * 0.35 + i.to_f32() * 0.37)
+        g.color(t.water_light.with_alpha((1.0 - q) * 0.8))
+        g.line_width(4.0)
+        g.ellipse_line(p.x + p.rx * 0.3, p.y - p.ry * 0.2, 8.0 + q * p.rx * 0.32, 5.0 + q * p.ry * 0.3)
+    }
+}
+/// The edge of the sea at the right side comes and goes.
+fn sea(mut g: b2d.Game, a: Art, l: Level, time: f32, y0: f32, y1: f32) needs { b2d.Host } {
+    let t = tone(BEACH)
+    for (out, color) in [(-46.0f32, b2d.hex(0xD9B06A).with_alpha(0.5)), (-8.0, white()), (8.0, t.water), (90.0, b2d.hex(0x2AA0C8)), (240.0, b2d.hex(0x1F86B8))] {
+        let y = rk.max(-20.0, y0 - 40.0)
+        let last = (0.0f32, 0.0f32)
+        let first = true
+        while y < y1 + 60.0 {
+            let x = l.w - 40.0 + out + sin(time * 0.8 + y * 0.004) * 14.0 + sin(y * 0.017 + time * 1.1 + out) * 9.0
+            if !first { g.quad(a.white, b2d.Corner { x: last.0, y: last.1, color }, b2d.Corner { x: l.w + 700.0, y: last.1, color }, b2d.Corner { x: l.w + 700.0, y, color }, b2d.Corner { x, y, color }) }
+            first = false
+            last = (x, y)
+            y += 30.0
+        }
+    }
+    for k in 0..14u32 {
+        let f = std.f32.fract(time * 0.09 + k.to_f32() * 0.618)
+        let y = rk.mix(0.0, l.h + 200.0, std.f32.fract(k.to_f32() * 0.377))
+        g.color(white().with_alpha(sin(f * 3.14) * 0.8))
+        g.round_rect(l.w + 260.0 - f * 200.0, y, 60.0 + f * 30.0, 6.0, 3.0)
+    }
+}
+/// The dots that show the way of a scout. Their light gets weaker.
+fn Scene.trail(mut s: Scene, mut g: b2d.Game, a: Art, w: World, dt: f32) needs { b2d.Host } {
+    for i in 0..w.people {
+        let p = w.scouts[i]
+        if hyp(p.x - s.last[i].0, p.y - s.last[i].1) > 26.0 {
+            s.last[i] = (p.x, p.y)
+            if s.steps.len() < 420 { s.steps.push((p.x, p.y, if i == 1 { 100.0 } else { 0.0 })) }
+        }
+    }
+    let k = 0u64
+    while k < s.steps.len() {
+        let (x, y, age) = s.steps[k]
+        let blue = age >= 100.0
+        let old = if blue { age - 100.0 } else { age }
+        if old > 24.0 { s.steps[k] = s.steps[s.steps.len() - 1]; s.steps.truncate(s.steps.len() - 1); continue }
+        s.steps[k] = (x, y, age + dt)
+        let light = rk.min(1.0, (24.0 - old) / 14.0) * rk.min(1.0, old * 2.0)
+        let up = w.level.high(x, y)
+        g.color((if blue { b2d.hex(0xBFD4FF) } else { b2d.hex(0xFFF3B8) }).with_alpha(0.75 * light))
+        g.ellipse(x, y - up, 5.5, 4.0)
+        k += 1
+    }
+}
+/// Waves that run over the sand, and the wet place around a sprinkler.
+/// The place of a wave is dark, wet sand. The sea lies over its end.
+fn wet_sand(mut g: b2d.Game, a: Art, w: World) needs { b2d.Host } {
+    for r in w.rains {
+        if r.kind == SPRINKLER { continue }
+        tongue(mut g, a, r, r.rx * 2.0, 6.0, b2d.hex(0xC99A55).with_alpha(0.3), 1.0)
+        tongue(mut g, a, r, r.rx * 2.0, -12.0, b2d.hex(0xC99A55).with_alpha(0.3), 2.0)
+    }
+}
+/// Water, or wet sand, that comes in from the right side: round at both ends, wild at the front.
+fn tongue(mut g: b2d.Game, a: Art, r: Rain, front: f32, out: f32, color: b2d.Color, turn: f32) needs { b2d.Host } {
+    let end = r.x + r.rx
+    let last = (0.0f32, 0.0f32)
+    for i in 0..=20u32 {
+        let f = i.to_f32() / 20.0
+        let y = r.y - r.ry + f * r.ry * 2.0
+        let round = r.round(y)
+        let x = rk.min(end + 34.0, end + 30.0 - (front + 30.0 + out) * round + sin(f * 17.0 + turn) * 9.0 * round)
+        if i > 0 { g.quad(a.white, b2d.Corner { x: last.0, y: last.1, color }, b2d.Corner { x: end + 34.0, y: last.1, color }, b2d.Corner { x: end + 34.0, y, color }, b2d.Corner { x, y, color }) }
+        last = (x, y)
+    }
+}
+fn Scene.waves(s: Scene, mut g: b2d.Game, a: Art, w: World, time: f32) needs { b2d.Host } {
+    let t = tone(w.level.place)
+    for r in w.rains {
+        let k = r.state(w.time)
+        if r.kind == SPRINKLER {
+            g.color(b2d.hex(0x2F6E8E).with_alpha(0.16))
+            g.ellipse(r.x, r.y, r.rx, r.ry)
+            // The edge shows when the rain comes: it blinks before.
+            let soon: f32 = if k < 0.0 && k > -1.1 { 0.5 + 0.5 * sin(time * 22.0) } else if k >= 0.0 { 1.0 } else { 0.25 }
+            g.color(b2d.hex(0xBFEFFF).with_alpha(0.75 * soon))
+            g.line_width(5.0)
+            for i in 0..22u32 {
+                let q = i.to_f32() / 22.0 * 6.283 + time * 0.1
+                g.line(r.x + cos(q) * r.rx, r.y + sin(q) * r.ry, r.x + cos(q + 0.13) * r.rx, r.y + sin(q + 0.13) * r.ry)
+            }
+            continue
+        }
+        let soon: f32 = if k < 0.0 && k > -1.1 { 24.0 + 10.0 * sin(time * 20.0) } else { 0.0 }
+        let front = rk.max(r.front(w.time) * r.rx * 2.0, soon)
+        if front < 3.0 { continue }
+        let end = r.x + r.rx
+        let _ = t
+        for (out, color) in [(16.0f32, b2d.hex(0xB98A48).with_alpha(0.35)), (4.0, white()), (-14.0, t.water_light), (-44.0, t.water)] { tongue(mut g, a, r, front, out, color, time * 4.0) }
+        for i in 0..9u32 {
+            let f = std.f32.fract(i.to_f32() * 0.618)
+            g.color(white().with_alpha(0.75))
+            g.round_rect(end - front * (0.2 + 0.6 * std.f32.fract(i.to_f32() * 0.37)), r.y - r.ry * 0.85 + f * r.ry * 1.7, 46.0, 6.0, 3.0)
+        }
+    }
+}
+
+/// Shadows of everything, in one go.
+fn Scene.shadows(mut s: Scene, mut g: b2d.Game, a: Art, w: World) needs { b2d.Host } {
+    let l = w.level
+    let deep: f32 = if l.place == PARTY { 0.34 } else { 0.24 }
+    g.color(ink().with_alpha(deep))
+    for p in l.props {
+        let (rx, ry) = prop_room(p.art)
+        g.ellipse(p.x + 9.0 * p.size, p.y + 5.0 * p.size - l.high(p.x, p.y), rx * p.size * 1.12, ry * p.size * 1.12)
+    }
+    for t in w.things {
+        if t.state > SINKS && t.state != PLACED || t.hidden || t.kind == FORK && t.state == PLACED { continue }
+        let k = kind_of(t.kind)
+        let small = 1.0 - rk.clamp(t.lift.at / 90.0, 0.0, 0.3) - (if t.state == SINKS { rk.min(1.0, t.age * 1.6) * 0.7 } else { 0.0 })
+        g.ellipse(t.x + 7.0, t.y + 6.0 - l.high(t.x, t.y), (k.rx + 5.0) * small, (k.ry + 4.0) * small)
+    }
+    for i in 0..w.people { let p = w.scouts[i]; g.ellipse(p.x + 2.0, p.y + 2.0 - l.high(p.x, p.y), 25.0, 15.0) }
+    for f in l.feet { g.ellipse(f.x + 14.0, f.y + 12.0, 150.0, 36.0) }
+    if w.lady.on && !w.lady.fed { g.ellipse(w.lady.x + 4.0, w.lady.y + 14.0, 62.0, 26.0) }
+    if w.puppy.on { g.ellipse(w.puppy.x + (w.puppy.nose - w.puppy.x) * 0.55, w.puppy.y + 4.0, 270.0, 44.0); g.ellipse(w.puppy.nose, w.puppy.y + 12.0, 100.0, 26.0) }
+    s.dark.clear()
+    let high = l.ledges.len() > 0
+    for a in w.ants {
+        let up = if high { l.high(a.x, a.y) } else { 0.0 }
+        s.dark.push(b2d.Spot { x: a.x + 1.5, y: a.y - up, angle: 0.0, size: 0.62 * (1.0 - rk.min(0.5, a.z / 260.0)), cell: 120, tint: 0xFFFFFFFF })
+    }
+    g.color(white())
+    g.many(a.ants, 72.0, 72.0, s.dark)
+}
+/// The ring around what is in front, and the empty places of a bridge.
+fn Scene.guides(s: Scene, mut g: b2d.Game, a: Art, w: World, time: f32) needs { b2d.Host } {
+    for n in 0..w.spans.len() {
+        let p = w.spans[n]
+        if p.done { continue }
+        let aimed = w.scouts[0].span == (n + 1).to_u32() || w.people == 2 && w.scouts[1].span == (n + 1).to_u32()
+        let l = lanes(p)
+        for i in p.coming..p.need {
+            // Only the middle and the sides, so that it looks like a path of small steps.
+            if i % l > 1 && !aimed { continue }
+            let (x, y) = span_place(p, i)
+            let blink = 0.4 + 0.35 * sin(time * 5.0 - (i / l).to_f32() * 0.7)
+            g.color(white().with_alpha(if aimed { blink + 0.2 } else { blink }))
+            g.ellipse(x, y, 5.0, 3.8)
+        }
+        for (x, y) in [(p.x0, p.y0), (p.x1, p.y1)] {
+            g.color(b2d.hex(0xFFE45C).with_alpha(0.65 + 0.3 * sin(time * 4.0)))
+            g.line_width(6.0)
+            g.ellipse_line(x, y, p.wide * 0.42 + sin(time * 4.0) * 4.0, p.wide * 0.3)
+        }
+    }
+    for i in 0..w.people {
+        let q = w.scouts[i]
+        // The place of the scout, so that nobody loses it in the crowd.
+        let c = if i == 1 { b2d.hex(0x9FC0FF) } else { b2d.hex(0xFFE45C) }
+        g.color(c.with_alpha(0.85))
+        g.line_width(5.0)
+        g.ellipse_line(q.x, q.y - w.level.high(q.x, q.y), 33.0 + sin(time * 5.0) * 1.5, 22.0)
+        if q.ring < 0.7 {
+            let k = q.ring / 0.7
+            let r = (if q.ring_big { 900.0 } else { 520.0 }) * rk.smooth(k)
+            g.color(white().with_alpha((1.0 - k) * 0.8))
+            g.line_width(16.0 * (1.0 - k) + 3.0)
+            g.ellipse_line(q.x, q.y, r, r * Q)
+        }
+        if q.thing == 0 { continue }
+        let t = w.things[(q.thing - 1).to_u64()]
+        if t.state != REST { continue }
+        let k = kind_of(t.kind)
+        // Small dashes run around the thing.
+        g.color(c)
+        g.line_width(6.0)
+        let up = w.level.high(t.x, t.y)
+        let n = rk.max(8.0, std.f32.floor((k.rx + k.ry) / 13.0)).to_u32()
+        for j in 0..n {
+            let f = j.to_f32() / n.to_f32() * 6.2832 + time * 0.8
+            let f2 = f + 3.3 / n.to_f32()
+            g.line(t.x + cos(f) * (k.rx + 13.0), t.y - up + sin(f) * (k.ry + 11.0), t.x + cos(f2) * (k.rx + 13.0), t.y - up + sin(f2) * (k.ry + 11.0))
+        }
+    }
+}

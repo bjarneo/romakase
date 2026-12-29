@@ -43,6 +43,7 @@ SCENES = {
     "graveyard": ["night 0 2 1", "night 1 13 2", "crowd 1 2"],
     "grudge": ["title", "map 6", "map 11"],
     "moofo": ["n-5", "t-11", "album"],
+    "picnic": ["long 10 100", "long 8 100", "long 9 100"],
     "pinball": ["table0", "multi1", "multi2"],
     "powder": ["zone2", "night", "race1"],
     "sumo": ["title", "arena1"],

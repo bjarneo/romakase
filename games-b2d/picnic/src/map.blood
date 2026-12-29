@@ -1,0 +1,167 @@
+/// The map: four plates on a cloth, and a trail of ants from picnic to picnic. For a race: only the four plates.
+namespace game
+
+const PLATES: [str; 4] = ["isle_garden", "isle_beach", "isle_cabin", "isle_party"]
+/// The middle of each plate, seen from the middle of the picture.
+const PLATE_X: [f32; 4] = [-290.0, 30.0, 300.0, -60.0]
+const PLATE_Y: [f32; 4] = [30.0, 100.0, -62.0, -176.0]
+const NODE_X: [f32; 10] = [-400.0, -300.0, -196.0, -50.0, 52.0, 150.0, 262.0, 362.0, 30.0, -130.0]
+const NODE_Y: [f32; 10] = [62.0, 94.0, 54.0, 138.0, 164.0, 120.0, 16.0, -26.0, -128.0, -106.0]
+
+struct Map { at: u64, race: bool, layer: b2d.Layer, made: bool, age: f32, x: f32, y: f32, steps: f32, fx: f32, fy: f32, no: f32 }
+fn Map.new(mut g: b2d.Game, a: Art) -> Map needs { b2d.Host } {
+    // The cloth below everything.
+    g.begin_layer()
+    let (s, t): (f32, f32) = (62.0, 62.0)
+    for iy in 0..18u32 { for ix in 0..34u32 {
+        let (x, y) = ((ix.to_f32() - 17.0) * s, (iy.to_f32() - 9.0) * t)
+        let (ex, ey) = (ix % 2 == 0, iy % 2 == 0)
+        let c = b2d.hex(if ex && ey { 0x5CBF9C } else if ex || ey { 0x8FDCC0 } else { 0xD6F5E6 })
+        let l0 = 0.9 + 0.1 * b2d.noise(ix.to_f32() * 0.23, iy.to_f32() * 0.31, 4)
+        let l1 = 0.9 + 0.1 * b2d.noise(ix.to_f32() * 0.23 + 0.23, iy.to_f32() * 0.31, 4)
+        g.quad(a.white, b2d.Corner { x, y, color: shade(c, l0) }, b2d.Corner { x: x + s, y, color: shade(c, l1) }, b2d.Corner { x: x + s, y: y + t, color: shade(c, l1) }, b2d.Corner { x, y: y + t, color: shade(c, l0) })
+    } }
+    Map { at: 0, race: false, layer: g.end_layer(), made: true, age: 0.0, x: NODE_X[0], y: NODE_Y[0], steps: 0.0, fx: 1.0, fy: 0.0, no: 0.0 }
+}
+fn Map.open(mut m: Map, race: bool, at: u64) {
+    m.race = race
+    m.at = if race { at % 4 } else { at }
+    m.age = 0.0
+    let (x, y) = m.spot(m.at)
+    m.x = x
+    m.y = y
+}
+fn Map.spot(m: Map, n: u64) -> (f32, f32) { if m.race { (PLATE_X[n], PLATE_Y[n] + 40.0) } else { (NODE_X[n], NODE_Y[n]) } }
+/// Returns true when the player chose the picnic at `at`.
+fn Map.update(mut m: Map, mut g: b2d.Game, mut e: Effects, h: rk.Hand, b: Book, v: rk.View, dt: f32) -> bool needs { b2d.Host } {
+    m.age += dt
+    m.no = rk.max(0.0, m.no - dt)
+    let n = if m.race { 4u64 } else { PICNICS }
+    let was = m.at
+    let step = if h.step_x != 0 { h.step_x } else { -h.step_y }
+    if step > 0 && m.at + 1 < n { if m.race || b.open(m.at + 1) { m.at += 1 } else { m.no = 0.5; e.say(mut g, 5, 0.5, 1.0, 0.2) } }
+    if step < 0 && m.at > 0 { m.at -= 1 }
+    let tap = false
+    if g.mouse_pressed(.Left) && m.age > 0.3 {
+        let p = g.mouse()
+        for i in 0..n {
+            let (x, y) = m.spot(i)
+            if hyp(p.x / v.s - v.w * 0.5 - x, p.y / v.s - v.h * 0.5 - y) < (if m.race { 110.0 } else { 46.0 }) && (m.race || b.open(i)) { if m.at == i { tap = true }; m.at = i }
+        }
+    }
+    if m.at != was { e.say(mut g, S_TICK, 0.6, 1.0, 0.03) }
+    // The scout walks along the trail to the chosen place.
+    let (gx, gy) = m.spot(m.at)
+    let far = hyp(gx - m.x, gy - m.y)
+    if far > 2.0 {
+        let go = rk.min(far, dt * rk.max(260.0, far * 4.0))
+        m.fx = (gx - m.x) / far
+        m.fy = (gy - m.y) / far
+        m.x += m.fx * go
+        m.y += m.fy * go
+        m.steps += go / 40.0
+    } else { m.fy += (1.0 - m.fy) * rk.ease(6.0, dt); m.fx *= 1.0 - rk.ease(6.0, dt) }
+    m.age > 0.35 && (h.a_hit || tap)
+}
+/// Only the cloth, a little darker.
+fn Map.backdrop(m: Map, mut g: b2d.Game, v: rk.View) needs { b2d.Host } {
+    v.hud(mut g)
+    g.push()
+    g.move_by(v.w * 0.5, v.h * 0.5)
+    g.color(b2d.hex(0xB8C4D8))
+    g.layer(m.layer)
+    g.pop()
+}
+fn Map.draw(m: Map, mut g: b2d.Game, a: Art, b: Book, v: rk.View, mode: u8, time: f32) needs { b2d.Host } {
+    let l = a.look
+    g.push()
+    g.move_by(v.w * 0.5, v.h * 0.5)
+    g.color(white())
+    g.layer(m.layer)
+    let ants: Vec<b2d.Spot> = []
+    if !m.race {
+        // The trail between the picnics, and ants on the part that is open.
+        for i in 0..PICNICS - 1 {
+            let (x0, y0) = (NODE_X[i], NODE_Y[i])
+            let (x1, y1) = (NODE_X[i + 1], NODE_Y[i + 1])
+            let far = hyp(x1 - x0, y1 - y0)
+            let n = (far / 17.0).to_u32()
+            let open = b.open(i + 1)
+            for k in 0..=n {
+                let f = k.to_f32() / n.to_f32()
+                let bow = sin(f * 3.1416) * 18.0
+                g.color(if open { b2d.hex(0xFFF3B8) } else { b2d.hex(0x3E8E74) })
+                g.ellipse(rk.mix(x0, x1, f), rk.mix(y0, y1, f) - bow, 5.0, 4.0)
+            }
+            if open { for k in 0..(far / 44.0).to_u32() {
+                let f = std.f32.fract(time * 46.0 / far + k.to_f32() * 44.0 / far)
+                let bow = sin(f * 3.1416) * 18.0
+                small_ant(mut ants, rk.mix(x0, x1, f), rk.mix(y0, y1, f) - bow - 6.0, (x1 - x0) / far, (y1 - y0) / far - cos(f * 3.1416) * 0.4, time * 2.6 + f * 9.0, false, false, 0.66)
+            } }
+        }
+    }
+    for i in 0..4u64 {
+        let first: [u64; 4] = [0, 3, 6, 8]
+        let open = m.race || b.open(first[i])
+        g.color(ink().with_alpha(0.2))
+        g.ellipse(PLATE_X[i] + 10.0, PLATE_Y[i] + 34.0, 150.0, 78.0)
+        g.color(if open { white() } else { b2d.hex(0x8C86A8) })
+        let k = if m.race && m.at == i { 1.32 + 0.04 * sin(time * 5.0) } else { 1.2 }
+        a.sign(mut g, PLATES[i], PLATE_X[i], PLATE_Y[i], 0.0, k)
+    }
+    g.color(white())
+    if ants.len() > 0 { g.many(a.ants, 72.0, 72.0, ants) }
+    if !m.race { for i in 0..PICNICS {
+        let (x, y) = (NODE_X[i], NODE_Y[i])
+        let open = b.open(i)
+        let here = m.at == i
+        let k: f32 = if here { 1.16 + 0.05 * sin(time * 6.0) } else { 0.92 }
+        g.color(ink())
+        g.circle(x, y + 3.0, 27.0 * k)
+        g.color(if !open { b2d.hex(0x6E6488) } else if b.marks[i] & DONE > 0 { b2d.hex(0xFF7A4A) } else { b2d.hex(0xFFD23B) })
+        g.circle(x, y, 22.0 * k)
+        g.color(white().with_alpha(0.45))
+        g.ellipse(x - 6.0, y - 10.0, 10.0 * k, 5.0 * k)
+        g.color(white())
+        if open { rk.words(mut g, l, "${i + 1}", x, y - 1.0, 30.0, white(), .Middle) } else { a.sign(mut g, "lock", x, y, if m.no > 0.0 && i == m.at + 1 { sin(m.no * 40.0) * 0.3 } else { 0.0 }, 0.56) }
+        g.color(white())
+        // Its three stars.
+        if b.marks[i] & DONE > 0 { for s in 0..3u32 { a.sign(mut g, if s < stars(b.marks[i]) { "star" } else { "star_no" }, x + (s.to_f32() - 1.0) * 21.0, y + 31.0 + (if s == 1 { 4.0 } else { 0.0 }), 0.0, 0.3) } }
+    } }
+    g.color(ink().with_alpha(0.25))
+    g.ellipse(m.x, m.y - 26.0, 22.0, 12.0)
+    let s = Scout { x: 0.0, y: 0.0, fx: m.fx, fy: m.fy, step: m.steps, vx: if abs(m.fx) > 0.05 { m.fx * 120.0 } else { 0.0 } }
+    scout(mut g, a, s, false, m.x, m.y - 28.0 - abs(sin(time * 4.0)) * 5.0, 0.8, time)
+    g.pop()
+
+    // What waits there.
+    rk.words(mut g, l, if m.race { "Choose a place" } else if mode == TOGETHER { "Picnics for two" } else { "Choose a picnic" }, v.w * 0.5, 44.0, 52.0, white(), .Middle)
+    if !m.race {
+        a.sign(mut g, "star", v.w - 146.0, 44.0, 0.0, 0.66)
+        rk.words(mut g, l, "${b.stars()}/30", v.w - 120.0, 43.0, 34.0, white(), .Left)
+        let y = v.h - 72.0
+        rk.panel(mut g, l, v.w * 0.5 - 330.0, y - 52.0, 660.0, 96.0, l.box)
+        let i = m.at
+        let final_ = [DOUGHNUT, SANDWICH, BURGER, CONE, PIZZA, MELON, WHEEL, PANCAKES, BASKET, CAKE][i]
+        let part = a.foods[final_.to_u64()]
+        let k = 116.0 / rk.max(part.w, part.h)
+        g.color(white())
+        g.push()
+        g.move_by(v.w * 0.5 - 256.0, y - 12.0)
+        g.scale(k, k)
+        rk.put_with(mut g, part, 0.0, part.h * 0.26, sin(time * 2.0) * 0.06, 1.0, 1.0)
+        g.pop()
+        rk.words(mut g, l, level_name(i), v.w * 0.5 - 180.0, y - 22.0, 36.0, l.main, .Left)
+        let marks = b.marks[i]
+        for (k, icon, flag, what) in [(0u32, "tick", STAR_FOOD, "All food"), (1, "clock", STAR_TIME, "Fast"), (2, "golden", STAR_GOLD, "Sugar")] {
+            let x = v.w * 0.5 - 164.0 + [0.0f32, 154.0, 262.0][k.to_u64()]
+            g.color(white())
+            a.sign(mut g, if marks & flag > 0 { "star" } else { "star_no" }, x, y + 20.0, 0.0, 0.42)
+            let _ = icon
+            rk.words(mut g, l, what, x + 22.0, y + 19.0, 26.0, if marks & flag > 0 { white() } else { b2d.hex(0xB8A8C4) }, .Left)
+        }
+        g.color(white())
+    }
+    button(mut g, a, true, v.w * 0.5 + 286.0, v.h - (if m.race { 70.0 } else { 76.0 }) + sin(time * 5.0) * 3.0, 0.9)
+}
+fn level_name(n: u64) -> str { ["First crumbs", "The stream", "The sprinkler", "The waves", "The hungry ladybird", "The cool box", "The old floor", "The curious puppy", "The paper lamps", "The whole cake"][n].clone() }

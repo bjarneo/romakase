@@ -1,0 +1,255 @@
+/// All screens of the game, and the way from one to the next.
+namespace game
+
+@derive(Copy, Eq)
+enum Screen { Title, Who, Join, Map, Play, Finish, Nest, Party }
+
+/// Songs start when they are read, so that no frame gets long.
+struct Band { now: str, want: str, once: bool, loud: f32 }
+fn Band.play(mut b: Band, name: str, once: bool) { b.want = name.clone(); b.once = once }
+fn Band.update(mut b: Band, mut g: b2d.Game, loud: f32, dt: f32) needs { b2d.Host } {
+    if b.want != b.now && g.prepare_music("${b.want}.ogg") {
+        b.now = b.want.clone()
+        g.play_music_with("${b.now}.ogg", b2d.Song { fade: if b.once { 0.15 } else { 0.7 }, again: if b.once { -1.0 } else { 0.0 } }) catch { _ => {} }
+    }
+    b.loud += (loud - b.loud) * rk.ease(4.0, dt)
+    g.music_volume(b.loud)
+}
+
+struct App {
+    a: Art
+    e: Effects
+    p: Play
+    s: Scene
+    map: Map
+    book: Book
+    band: Band
+    screen: Screen
+    next: Screen
+    /// The next picnic, and who plays it.
+    n: u64
+    mode: u8
+    /// The number of a demo.
+    turn: u64
+    age: f32
+    time: f32
+    menu: rk.Menu
+    finish: Finish
+    party: Party
+    pause: rk.Pause
+    wipe: rk.Wipe
+    join: rk.Join
+    hands: rk.Hands
+    /// The game may write what the player did. A test may not.
+    saves: bool
+    /// In a test the computer plays also for the people.
+    auto: bool
+    tour: Tour
+    noted: bool
+}
+fn App.new(mut g: b2d.Game, testing: bool) -> App needs { b2d.Host, std.sys.Env } fails { b2d.Error } {
+    let a = Art.load(mut g)?
+    let e = Effects.load(mut g)?
+    let book = Book.new()
+    if !testing { let found = g.load("picnic.txt") catch { _ => .None }; if found is .Some(s) { book = Book.read(s) } }
+    let turn = if testing { 0u64 } else { g.random_below(4) }
+    let p = show_play(turn)
+    let s = Scene.new(mut g, a, p.w)
+    let map = Map.new(mut g, a)
+    App {
+        a, e, p, s, map, book, band: Band { now: "", want: "", once: false, loud: 0.5 }, screen: .Title, next: .Title, n: 0, mode: ALONE, turn, age: 0.0, time: 0.0
+        menu: rk.Menu.new(), finish: Finish.new(0), party: Party.new(), pause: rk.Pause.new(), wipe: rk.Wipe.new(), join: rk.Join.new(), hands: rk.Hands.new(), saves: !testing, auto: false, tour: Tour {}, noted: false
+    }
+}
+/// The picnic behind the title: the computer plays with a big crowd from the start.
+fn show_play(turn: u64) -> Play {
+    let p = Play.make([2u64, 3, 9, 7][turn % 4], DEMO, 5 + turn, true)
+    p
+}
+fn App.go(mut o: App, to: Screen) { if !o.wipe.busy() { o.next = to; o.wipe.close() } }
+/// The picture is closed: change to the next screen.
+fn App.enter(mut o: App, mut g: b2d.Game) needs { b2d.Host } {
+    let from = o.screen
+    o.screen = o.next
+    o.age = 0.0
+    o.menu = rk.Menu.new()
+    o.e.hush(mut g)
+    o.e.clear()
+    match o.screen {
+        .Title => {
+            if from == .Play || from == .Finish || from == .Party || from == .Title { o.turn += 1; o.p = show_play(o.turn); o.s.set(mut g, o.a, o.p.w) }
+        }
+        .Join => { o.join = rk.Join.new() }
+        .Map => { o.map.open(o.mode == RACE || o.mode == RACE_BOT, o.n) }
+        .Play => {
+            o.p = Play.new(o.n, o.mode, g.random_below(9000) + 1)
+            o.p.look(rk.View.of(g))
+            o.s.set(mut g, o.a, o.p.w)
+            o.noted = false
+        }
+        .Finish => { o.finish = Finish.new(o.p.w.marks()) }
+        .Party => { o.party = Party.new() }
+        _ => {}
+    }
+}
+fn App.choose(mut o: App, mut g: b2d.Game) needs { b2d.Host } { o.e.say(mut g, S_CHOOSE, 0.8, 1.0, 0.05) }
+
+/// One frame.
+fn App.frame(mut o: App, mut g: b2d.Game) needs { b2d.Host } {
+    let dt = rk.min(g.dt(), 0.05)
+    let v = rk.View.of(g)
+    o.hands.read(g)
+    o.time += dt
+    if o.tour.on { let t = o.tour.clone(); let _ = t.step(mut o, dt); o.tour = t }
+    let playing = o.screen == .Play
+    match o.pause.update(mut g, o.hands, o.screen != .Title) {
+        .Nothing => {}
+        .Again => { if playing { o.go(.Play) } }
+        .Home => { o.go(.Title) }
+    }
+    if o.pause.on { o.e.hush(mut g) } else {
+        o.age += dt
+        // The hands do nothing while the picture closes.
+        if o.wipe.busy() { o.hands.all = rk.Hand {}; o.hands.one = rk.Hand {}; o.hands.two = rk.Hand {} }
+        o.update(mut g, v, dt)
+    }
+    if o.wipe.update(dt) { o.enter(mut g) }
+    if o.time < 0.2 { warm(mut g, o.a, v) }
+    o.draw(mut g, v, if o.pause.on { 0.0 } else { dt })
+    o.pause.draw(mut g, v, o.a.look)
+    o.wipe.draw(mut g, v, b2d.hex(0x3A1622))
+    o.music(mut g, dt)
+}
+fn App.music(mut o: App, mut g: b2d.Game, dt: f32) needs { b2d.Host } {
+    let loud: f32 = 0.66
+    match o.screen {
+        .Play => {
+            let last = false
+            for t in o.p.w.things { if t.last && (t.state == MOVES || t.state == SINKS) { last = true } }
+            if o.p.w.won >= 0.0 { o.band.play("win", true) } else if last || o.p.w.race && o.p.w.clock < 20.0 { o.band.play("carry", false) } else { o.band.play(["garden", "beach", "cabin", "party"][o.p.w.level.place.to_u64()], false) }
+            loud = 0.6
+        }
+        .Finish => { if o.age > 5.0 { o.band.play("title", false); loud = 0.5 } }
+        .Party => { o.band.play("carry", false) }
+        _ => { o.band.play("title", false) }
+    }
+    if o.pause.on { loud = 0.0 }
+    o.band.update(mut g, loud, dt)
+}
+
+fn App.update(mut o: App, mut g: b2d.Game, v: rk.View, dt: f32) needs { b2d.Host } {
+    let h = o.hands.all
+    let was = o.menu.at
+    match o.screen {
+        .Title => {
+            o.p.step(o.hands, v, dt)
+            // A picnic that is done, or that takes long, makes room for another one.
+            if o.p.w.won > 5.0 || o.p.age > 100.0 { o.go(.Title) }
+            let c = o.menu.update(g, h, 4)
+            if o.menu.tap(g, v, 4, v.w * 0.5, 404.0) is .Some(n) { c = .Some(n) }
+            if c is .Some(n) {
+                o.choose(mut g)
+                match n {
+                    0 => { o.mode = ALONE; o.n = o.book.next(); o.go(.Map) }
+                    1 => { o.mode = TOGETHER; o.n = o.book.next(); o.go(.Join) }
+                    2 => { o.go(.Who) }
+                    _ => { o.go(.Nest) }
+                }
+            }
+        }
+        .Who => {
+            let c = o.menu.update(g, h, 2)
+            if o.menu.tap(g, v, 2, v.w * 0.5, 470.0) is .Some(n) { c = .Some(n) }
+            if c is .Some(n) { o.choose(mut g); o.n = 0; o.mode = if n == 0 { RACE } else { RACE_BOT }; o.go(if n == 0 { .Join } else { .Map }) }
+            if h.b_hit { o.go(.Title) }
+        }
+        .Join => {
+            if o.join.update(g, mut o.hands) || (o.age > 0.5 && g.mouse_pressed(.Left)) { o.choose(mut g); o.go(.Map) }
+            if h.b_hit { o.go(.Title) }
+        }
+        .Map => {
+            if o.map.update(mut g, mut o.e, h, o.book, v, dt) { o.choose(mut g); o.n = o.map.at; o.go(.Play) }
+            if h.b_hit { o.go(.Title) }
+        }
+        .Play => {
+            if o.wipe.k < 0.6 {
+                // A sneeze holds the time for a short moment.
+                let d = if o.e.slow > 0.0 { o.e.slow -= dt; dt * 0.15 } else { dt }
+                if o.auto { o.p.watch(v, d) } else { o.p.step(o.hands, v, d) }
+            }
+            if o.p.w.race && o.p.w.won < 0.0 && o.p.w.finished() { o.p.w.won = 0.0; o.e.say(mut g, 4, 0.8, 1.0, 0.1) }
+            if o.p.w.won >= 0.0 && !o.noted {
+                o.noted = true
+                if !o.p.w.race { o.book.note(o.p.w); o.save(mut g) }
+            }
+            if o.p.w.won > (if o.p.w.race { 1.6 } else { 4.4 }) || o.p.w.won > 1.2 && h.a_hit { o.finish = Finish.new(o.p.w.marks()); o.screen = .Finish; o.age = 0.0 }
+        }
+        .Finish => {
+            if o.p.w.race { o.p.eye(v, dt) } else { o.p.rest(v, dt) }
+            if o.finish.update(mut g, mut o.e, h, v, dt) is .Some(n) {
+                o.choose(mut g)
+                if o.p.w.race { match n { 0 => o.go(.Play), 1 => o.go(.Map), _ => o.go(.Title) } } else {
+                    match n {
+                        0 => { if o.n + 1 < PICNICS { o.n += 1; o.go(.Play) } else { o.go(.Party) } }
+                        1 => { o.go(.Play) }
+                        _ => { if o.n + 1 < PICNICS { o.n += 1 }; o.go(.Map) }
+                    }
+                }
+            }
+        }
+        .Nest => {
+            if h.b_hit || h.a_hit && o.age > 0.4 || g.mouse_pressed(.Left) && o.age > 0.4 { o.choose(mut g); o.go(.Title) }
+        }
+        .Party => {
+            o.party.update(mut o.e, mut g, dt)
+            o.e.update(mut g, o.p.w, dt)
+            if !o.book.ended { o.book.ended = true; o.save(mut g) }
+            if o.party.all > 4.0 && (h.a_hit || h.b_hit || g.mouse_pressed(.Left)) { o.choose(mut g); o.go(.Nest) }
+        }
+    }
+    if o.menu.at != was { o.e.say(mut g, S_TICK, 0.6, 1.0, 0.03) }
+}
+fn App.save(o: App, mut g: b2d.Game) needs { b2d.Host } { if o.saves { g.save("picnic.txt", o.book.write()) catch { _ => {} } } }
+
+fn App.draw(mut o: App, mut g: b2d.Game, v: rk.View, dt: f32) needs { b2d.Host } {
+    let l = o.a.look
+    match o.screen {
+        .Title => {
+            o.e.quiet = 0.0
+            o.p.draw(mut g, o.a, mut o.s, mut o.e, v, dt, false)
+            o.e.quiet = 1.0
+            veil(mut g, o.a, v, 0.42)
+            logo(mut g, o.a, v.w * 0.5, 118.0, rk.min(1.0, v.w / 700.0), o.age + (if o.auto { 9.0 } else { 0.0 }), o.time)
+            o.menu.draw(mut g, l, ["One player", "Two players", "Race", "My nest"], v.w * 0.5, 404.0)
+            if o.book.stars() > 0 {
+                g.color(white())
+                o.a.sign(mut g, "star", v.w * 0.5 + 178.0, 640.0, sin(o.time * 2.0) * 0.1, 0.66)
+                rk.words(mut g, l, "${o.book.stars()}/30", v.w * 0.5 + 204.0, 639.0, 32.0, white(), .Left)
+            }
+        }
+        .Who => {
+            o.map.backdrop(mut g, v)
+            rk.words(mut g, l, "Race", v.w * 0.5, 78.0, 76.0, white(), .Middle)
+            rk.words(mut g, l, "Who brings more food home?", v.w * 0.5, 146.0, 36.0, l.main, .Middle)
+            g.color(white())
+            let run = abs(sin(o.time * 6.0)) * 12.0
+            o.a.sign(mut g, "ant", v.w * 0.5 - 120.0, 300.0 - run, 0.0, 2.2)
+            o.a.sign(mut g, "cup_", v.w * 0.5, 292.0, sin(o.time * 2.0) * 0.08, 1.5)
+            o.a.sign(mut g, "ant_blue", v.w * 0.5 + 120.0, 300.0 - (12.0 - run), 0.0, 2.2)
+            o.menu.draw(mut g, l, ["Against a friend", "Against the computer"], v.w * 0.5, 470.0)
+            button(mut g, o.a, false, v.w - 48.0, v.h - 46.0, 0.8)
+        }
+        .Join => {
+            o.map.backdrop(mut g, v)
+            o.join.draw(mut g, v, l, o.hands, "Send ants", "Call back", b2d.hex(0xD8482E), b2d.hex(0x4A5CD8))
+        }
+        .Map => { v.hud(mut g); o.map.draw(mut g, o.a, o.book, v, o.mode, o.time); button(mut g, o.a, false, 46.0, 44.0, 0.7) }
+        .Play => { o.p.draw(mut g, o.a, mut o.s, mut o.e, v, dt, true) }
+        .Finish => {
+            o.p.draw(mut g, o.a, mut o.s, mut o.e, v, dt, false)
+            o.finish.draw(mut g, o.a, o.p.w, v, o.time)
+        }
+        .Nest => { v.hud(mut g); draw_nest(mut g, o.a, o.book, v, o.time, o.age) }
+        .Party => { o.party.draw(mut g, o.a, o.s, o.p.w, o.e, o.book, v, o.time) }
+    }
+}
