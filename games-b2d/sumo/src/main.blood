@@ -880,6 +880,8 @@ fn Match.draw_log(m: Match, mut g: b2d.Game) needs { b2d.Host } {
     g.ellipse(-8.0, -28.0, 11.0, 7.0)
 }
 
+/// The size of a text that grows, in 12 steps. The engine draws new letters for each new size, and that takes time on a handheld.
+fn grown(size: f32, k: f32) -> f32 { size * rk.max(1.0, std.f32.round(k * 12.0)) / 12.0 }
 /// The crowns of each slime, at the top.
 fn Match.draw_score(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art) needs { b2d.Host } {
     v.hud(mut g)
@@ -905,11 +907,11 @@ fn Match.draw_score(m: Match, mut g: b2d.Game, v: rk.View, l: rk.Look, a: Art) n
         let n = (3.0 - k * 1.35).to_u32() + 1
         let part = std.f32.fract(k * 1.35)
         rk.words(mut g, l, ARENAS[m.arena.to_u64()], v.w * 0.5, 160.0, 50.0, l.paper, .Middle)
-        if k > 0.35 { rk.words(mut g, l, "${rk.max(1.0, n.to_f32()).to_u32()}", v.w * 0.5, v.h * 0.5 - 20.0, 170.0 * (1.35 - 0.35 * rk.pop(part * 3.0)), l.main, .Middle) }
+        if k > 0.35 { rk.words(mut g, l, "${rk.max(1.0, n.to_f32()).to_u32()}", v.w * 0.5, v.h * 0.5 - 20.0, grown(170.0, 1.35 - 0.35 * rk.pop(part * 3.0)), l.main, .Middle) }
     }
-    if m.phase == .Fight && k < 0.9 && m.people > 0 { rk.words(mut g, l, "Push!", v.w * 0.5, v.h * 0.5 - 20.0, 150.0 * rk.pop(k * 5.0), l.main.with_alpha(rk.clamp((0.9 - k) * 4.0, 0.0, 1.0)), .Middle) }
+    if m.phase == .Fight && k < 0.9 && m.people > 0 { rk.words(mut g, l, "Push!", v.w * 0.5, v.h * 0.5 - 20.0, grown(150.0, rk.pop(k * 5.0)), l.main.with_alpha(rk.clamp((0.9 - k) * 4.0, 0.0, 1.0)), .Middle) }
     if m.phase == .Won {
-        rk.words(mut g, l, "${NAMES[m.winner]} takes the crown", v.w * 0.5, 170.0, 62.0 * rk.pop(k * 4.0), b2d.hex(COLORS[m.winner]).mix(l.paper, 0.25), .Middle)
+        rk.words(mut g, l, "${NAMES[m.winner]} takes the crown", v.w * 0.5, 170.0, grown(62.0, rk.pop(k * 4.0)), b2d.hex(COLORS[m.winner]).mix(l.paper, 0.25), .Middle)
     }
     v.camera(mut g, 0.0, 0.0, 1.0, 0.0)
     for c in m.confetti {
@@ -1083,7 +1085,7 @@ pub fn main() needs { std.sys.Env } fails { b2d.Error } {
                     v.hud(mut g)
                     if m.phase == .Final {
                         let k = rk.pop(m.age * 2.0)
-                        rk.words(mut g, l, "${NAMES[m.winner]} is the champion!", v.w * 0.5, 180.0, 76.0 * k, b2d.hex(COLORS[m.winner]).mix(l.paper, 0.2), .Middle)
+                        rk.words(mut g, l, "${NAMES[m.winner]} is the champion!", v.w * 0.5, 180.0, grown(76.0, k), b2d.hex(COLORS[m.winner]).mix(l.paper, 0.2), .Middle)
                         if m.age > 2.0 { rk.words(mut g, l, "Press A for a new match", v.w * 0.5, v.h - 60.0, 36.0, l.main, .Middle) }
                     } else if m.round == 0 && m.age < 6.0 && people > 0 && m.phase != .Won {
                         if people == 1 { rk.help(mut g, l, v, ["Hold A", "Load a dash", "B", "Brace"]) } else { rk.help(mut g, l, v, ["Hold 1", "Load a dash", "Hold 2", "Brace"]) }
